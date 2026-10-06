@@ -29,6 +29,8 @@
 - 專案目錄 `/home/jason/project/iini-city`，後端 `api/`、前端 `web/`、正式環境設定 `deploy/`
 - 只做 IINI 一個專案；單號沿用 Jira（`IINI-123`），新單從最大號往下接
 - 角色只有 admin、member；member 可新增、修改所有單；刪除只有 admin，一律軟刪除
+- 停用帳號會讓該帳號所有登入立刻失效，重新啟用後要重新登入（2026-10-06 使用者決定）
+- 系統至少保留一位啟用中的 admin
 - 狀態固定為 IINI 現有 5 個，不開放自訂
 - 描述存 Markdown；匯入時從 Jira ADF 轉換
 - 匯入以 Jira 單號比對、可重複執行；重匯以 Jira 為準，覆寫本地修改
@@ -177,6 +179,8 @@
 ### 測試清單（使用者 2026-10-06 批准）
 
 - `api/internal/auth/auth_test.go`：登入成功；密碼錯 401；停用帳號 401；member 建帳號 403；DB 存的是雜湊
+- `api/internal/auth/auth_test.go`（S2 code review 後追加，2026-10-06 批准）：停用、沒設密碼、不存在的帳號登入都會跑一次密碼比對；密碼超過 72 bytes 回 400
+- `api/internal/user/user_test.go`（S2 code review 後追加，2026-10-06 批准）：兩個 admin 同時互相降級或停用後仍至少剩 1 位啟用中的 admin；清空 Email 存成 NULL
 - `api/internal/issue/issue_test.go`：新增、修改、查詢；子任務父層規則；缺標題或狀態不合法 400；member 刪除 403、admin 刪除為軟刪除
 - `api/internal/sprint/sprint_test.go`：同時只能一個進行中 Sprint；把單移進 Sprint
 - `api/internal/comment/comment_test.go`：只有作者能改自己的留言

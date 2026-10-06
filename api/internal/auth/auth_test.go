@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	"iini-city/api/internal/auth"
 	"iini-city/api/internal/server"
 	"iini-city/api/internal/testutil"
 	"iini-city/api/internal/user"
@@ -146,5 +147,51 @@ func TestPasswordIsHashed(t *testing.T) {
 	}
 	if hash == "dave-plain-pass" || !strings.HasPrefix(hash, "$2") {
 		t.Fatalf("DB 應存 bcrypt 雜湊，實際 %q", hash)
+	}
+}
+
+func TestLoginAlwaysChecksPassword(t *testing.T) {
+	e := setup(t)
+	e.seedUser("alice", "correct-horse", user.RoleMember, true)
+	e.seedUser("bob", "correct-horse", user.RoleMember, false)
+	// Jira 匯入的帳號沒有密碼
+	if err := e.db.Create(&user.User{Username: "jira", DisplayName: "jira", Role: user.RoleMember, Active: false}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	orig := *auth.CheckPasswordFunc
+	t.Cleanup(func() { *auth.CheckPasswordFunc = orig })
+	calls := 0
+	*auth.CheckPasswordFunc = func(hash *string, password string) bool {
+		calls++
+		return orig(hash, password)
+	}
+
+	// 每種登入失敗都要跑一次密碼比對，回應時間才不會洩漏帳號狀態
+	for _, username := range []string{"alice", "nobody", "bob", "jira"} {
+		calls = 0
+		w := e.do("POST", "/api/auth/login", "", map[string]string{"username": username, "password": "wrong-password"})
+		if w.Code != http.StatusUnauthorized {
+			t.Errorf("%s 登入應回 401，實際 %d", username, w.Code)
+		}
+		if calls != 1 {
+			t.Errorf("%s 登入應比對密碼 1 次，實際 %d 次", username, calls)
+		}
+	}
+}
+
+func TestPasswordTooLong(t *testing.T) {
+	e := setup(t)
+	e.seedUser("admin", "admin-pass", user.RoleAdmin, true)
+	token := e.login("admin", "admin-pass")
+	long := strings.Repeat("密", 25) // 75 bytes，超過 bcrypt 的 72 bytes 上限
+
+	w := e.do("POST", "/api/users", token, map[string]string{"username": "erin", "display_name": "Erin", "password": long, "role": "member"})
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "72") {
+		t.Errorf("建帳號密碼過長應回 400 並說明上限，實際 %d: %s", w.Code, w.Body)
+	}
+	w = e.do("PUT", "/api/me/password", token, map[string]string{"old_password": "admin-pass", "new_password": long})
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "72") {
+		t.Errorf("改密碼過長應回 400 並說明上限，實際 %d: %s", w.Code, w.Body)
 	}
 }

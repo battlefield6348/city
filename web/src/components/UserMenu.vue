@@ -17,11 +17,17 @@ const options = computed(() => [
 ]);
 
 async function onSelect(key: string) {
-  if (key === 'members') await router.push({ name: 'members' });
-  else if (key === 'password') showPassword.value = true;
-  else if (key === 'logout') {
-    await auth.logout();
-    await router.replace({ name: 'login' });
+  switch (key) {
+    case 'members':
+      await router.push({ name: 'members' });
+      break;
+    case 'password':
+      showPassword.value = true;
+      break;
+    case 'logout':
+      await auth.logout();
+      await router.replace({ name: 'login' });
+      break;
   }
 }
 </script>

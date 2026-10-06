@@ -8,15 +8,16 @@
   - `Register(api, db)`：`POST /auth/login`（公開）；`POST /auth/logout`、`GET /me`、`PUT /me/password`（需登入）
   - `Middleware(db)`：讀 `Authorization: Bearer <token>`，查 `sessions`（未過期）→ 查 `users`（必須 active），把登入者用 `user.SetCurrent` 放進 context；任一不符回 401
   - `RequireAdmin`：非 admin 回 403，必須掛在 `Middleware` 之後
-  - `RevokeSessions(tx, userID)`：刪掉該帳號所有 session，交給 `user.Register` 在重設密碼時用
+  - `RevokeSessions(tx, userID)`：刪掉該帳號所有 session，交給 `user.Register` 在重設密碼、停用帳號時用
 - `auth_test.go`：打真實路由（`server.NewRouter`）+ 測試 DB `iini_test_auth`
+- `export_test.go`：把 `checkPassword` 開放給外部測試替換（計算 bcrypt 呼叫次數）
 
 ## 慣例與約束
 
 - token 是 32 bytes 隨機數的 hex（64 字元），DB 只存 SHA-256；有效期 `SessionTTL` = 7 天，不滑動延長
-- 帳號不存在時也跑一次 bcrypt（`dummyHash`），密碼錯與帳號不存在一律回 401「帳號或密碼錯誤」
-- 停用帳號不刪 session，靠 middleware 每次檢查 `active` 擋下
-- 本人改密碼：舊密碼要對，成功後刪掉其他 session、保留目前這個
+- 登入一律先跑一次 bcrypt 再判斷：帳號不存在或沒設密碼（Jira 匯入的停用帳號）就比對 `dummyHash`，最後才看 `active`；任何失敗都回 401「帳號或密碼錯誤」，回應時間不洩漏帳號狀態
+- 停用帳號時刪掉該帳號全部 session（使用者 2026-10-06 決定：重新啟用後舊登入不會恢復，要重新登入）；middleware 也每次檢查 `active`
+- 本人改密碼：舊密碼要對，新密碼過 `user.ValidatePassword`，成功後刪掉其他 session、保留目前這個
 - 錯誤回應格式 `{"error": "<中文訊息>"}`
 
 ## 與上層的關係

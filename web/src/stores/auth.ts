@@ -49,13 +49,14 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  // 有 token 但還沒載入使用者時（例如重新整理頁面）向後端確認；token 失效會被 api() 清掉
+  // 有 token 但還沒載入使用者時（例如重新整理頁面）向後端確認。
+  // token 失效（401）會被 api() 清掉；API 暫時連不上等其他錯誤保留 token，下次換頁再試
   async function ensureUser() {
     if (token.value && !user.value) {
       try {
         user.value = await api<User>('GET', '/me');
       } catch {
-        clear();
+        // 401 已由 api() 處理
       }
     }
   }

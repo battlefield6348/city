@@ -6,7 +6,7 @@
 
 - `HomeView.vue`：mount 時 `fetch('/healthz')`，用 `NTag` 顯示「檢查中 / 正常 / 無法連線」三種狀態（網路錯誤也算無法連線）
 - `LoginView.vue`：帳密登入，成功後跳到 `?redirect=`（沒有就回 `/`）；錯誤顯示後端訊息
-- `MembersView.vue`：admin 的成員管理，`n-data-table` 列出帳號；新增與編輯共用一個 modal（`editing` 為 null 是新增）；編輯時密碼留空代表不重設；編輯自己時角色與啟用開關停用
+- `MembersView.vue`：admin 的成員管理，`n-data-table` 列出帳號；新增與編輯共用一個 modal（`editing` 為 null 是新增）；編輯時密碼留空代表不重設；編輯自己時角色與啟用開關停用、不顯示重設密碼（改自己的密碼走頁首選單）；Email 清空時送空字串（送 null 後端會當成不改）
 
 ## 慣例與約束
 

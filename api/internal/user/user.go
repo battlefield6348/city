@@ -2,7 +2,12 @@
 package user
 
 import (
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"golang.org/x/crypto/bcrypt"
@@ -15,8 +20,34 @@ const (
 	RoleMember Role = "member"
 )
 
-// MinPasswordLength 是密碼最短長度。
-const MinPasswordLength = 8
+const (
+	// MinPasswordLength 是密碼最短長度（字元數）。
+	MinPasswordLength = 8
+	// MaxPasswordBytes 是 bcrypt 能處理的上限，超過會回 ErrPasswordTooLong。
+	MaxPasswordBytes = 72
+)
+
+var usernamePattern = regexp.MustCompile(`^[a-z0-9._-]{2,32}$`)
+
+// NormalizeUsername 去空白、轉小寫，並檢查格式。
+func NormalizeUsername(username string) (string, error) {
+	username = strings.ToLower(strings.TrimSpace(username))
+	if !usernamePattern.MatchString(username) {
+		return "", errors.New("帳號限 2–32 個小寫英數字或 . _ -")
+	}
+	return username, nil
+}
+
+// ValidatePassword 回傳給使用者看的錯誤訊息；nil 代表可用。
+func ValidatePassword(password string) error {
+	if utf8.RuneCountInString(password) < MinPasswordLength {
+		return fmt.Errorf("密碼至少 %d 個字元", MinPasswordLength)
+	}
+	if len(password) > MaxPasswordBytes {
+		return fmt.Errorf("密碼太長：最多 %d bytes（中文字一個佔 3 bytes）", MaxPasswordBytes)
+	}
+	return nil
+}
 
 type User struct {
 	ID           int64     `json:"id"`

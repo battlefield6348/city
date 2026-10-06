@@ -67,7 +67,8 @@ function openEdit(u: User) {
 
 async function save() {
   saving.value = true;
-  const email = form.email.trim() || null;
+  // 清空時送空字串，後端存成 NULL（送 null 會被當成「沒給」而不改）
+  const email = form.email.trim();
   try {
     if (editing.value) {
       await api('PATCH', `/users/${editing.value.id}`, {
@@ -142,7 +143,8 @@ onMounted(load);
       <n-form-item label="Email（選填）">
         <n-input v-model:value="form.email" />
       </n-form-item>
-      <n-form-item :label="editing ? '重設密碼（留空不改）' : '初始密碼'">
+      <!-- 改自己的密碼走頁首的「修改密碼」（需要舊密碼，也不會把自己登出） -->
+      <n-form-item v-if="editing?.id !== auth.user?.id" :label="editing ? '重設密碼（留空不改）' : '初始密碼'">
         <n-input v-model:value="form.password" type="password" show-password-on="click" placeholder="至少 8 個字元" />
       </n-form-item>
       <n-form-item label="角色">

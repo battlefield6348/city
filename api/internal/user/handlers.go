@@ -3,7 +3,7 @@ package user
 import (
 	"errors"
 	"net/http"
-	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -11,15 +11,31 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
-var usernamePattern = regexp.MustCompile(`^[a-z0-9._-]{2,32}$`)
+// beforeUpdate 在通過權限檢查、寫入 DB 之前呼叫；只給測試插入同步點用。
+var beforeUpdate = func() {}
 
 // RevokeFunc 讓指定帳號的所有登入失效；由 auth 提供，避免兩個套件互相 import。
 type RevokeFunc func(tx *gorm.DB, userID int64) error
 
+// errBadRequest 是 transaction 內的驗證失敗，訊息直接回給使用者。
+type errBadRequest struct{ msg string }
+
+func (e errBadRequest) Error() string { return e.msg }
+
 func abort(c *gin.Context, code int, msg string) {
 	c.AbortWithStatusJSON(code, gin.H{"error": msg})
+}
+
+// emptyToNil 把空字串轉成 nil，讓清空的 Email 存成 NULL。
+func emptyToNil(s *string) *string {
+	if s == nil || strings.TrimSpace(*s) == "" {
+		return nil
+	}
+	v := strings.TrimSpace(*s)
+	return &v
 }
 
 // Register 掛上帳號管理 API；呼叫端要先掛好登入與 admin 檢查。
@@ -53,19 +69,21 @@ func create(db *gorm.DB) gin.HandlerFunc {
 			abort(c, http.StatusBadRequest, "格式錯誤")
 			return
 		}
-		req.Username = strings.ToLower(strings.TrimSpace(req.Username))
-		req.DisplayName = strings.TrimSpace(req.DisplayName)
-		switch {
-		case !usernamePattern.MatchString(req.Username):
-			abort(c, http.StatusBadRequest, "帳號限 2–32 個小寫英數字或 . _ -")
+		username, err := NormalizeUsername(req.Username)
+		if err != nil {
+			abort(c, http.StatusBadRequest, err.Error())
 			return
-		case req.DisplayName == "":
+		}
+		req.DisplayName = strings.TrimSpace(req.DisplayName)
+		if req.DisplayName == "" {
 			abort(c, http.StatusBadRequest, "請輸入顯示名稱")
 			return
-		case len(req.Password) < MinPasswordLength:
-			abort(c, http.StatusBadRequest, "密碼至少 8 個字元")
+		}
+		if err := ValidatePassword(req.Password); err != nil {
+			abort(c, http.StatusBadRequest, err.Error())
 			return
-		case req.Role != RoleAdmin && req.Role != RoleMember:
+		}
+		if req.Role != RoleAdmin && req.Role != RoleMember {
 			abort(c, http.StatusBadRequest, "角色只能是 admin 或 member")
 			return
 		}
@@ -74,7 +92,7 @@ func create(db *gorm.DB) gin.HandlerFunc {
 			abort(c, http.StatusInternalServerError, "建立帳號失敗")
 			return
 		}
-		u := User{Username: req.Username, DisplayName: req.DisplayName, Email: req.Email, PasswordHash: &hash, Role: req.Role, Active: true}
+		u := User{Username: username, DisplayName: req.DisplayName, Email: emptyToNil(req.Email), PasswordHash: &hash, Role: req.Role, Active: true}
 		if err := db.Create(&u).Error; err != nil {
 			if isUniqueViolation(err) {
 				abort(c, http.StatusConflict, "帳號已存在")
@@ -87,7 +105,7 @@ func create(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
-// update 修改帳號；欄位沒給就不動。重設密碼會讓該帳號所有登入失效。
+// update 修改帳號；欄位沒給就不動。重設密碼、停用帳號都會讓該帳號所有登入失效。
 func update(db *gorm.DB, revoke RevokeFunc) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id, err := strconv.ParseInt(c.Param("id"), 10, 64)
@@ -107,15 +125,17 @@ func update(db *gorm.DB, revoke RevokeFunc) gin.HandlerFunc {
 			return
 		}
 
-		var u User
-		if err := db.First(&u, id).Error; err != nil {
-			abort(c, http.StatusNotFound, "找不到帳號")
-			return
-		}
-		// 不能拔掉自己的 admin 或停用自己，避免系統沒有任何 admin
-		if u.ID == Current(c).ID && ((req.Role != nil && *req.Role != RoleAdmin) || (req.Active != nil && !*req.Active)) {
-			abort(c, http.StatusBadRequest, "不能移除自己的管理員權限或停用自己")
-			return
+		me := Current(c)
+		// 不能拔掉自己的 admin 或停用自己；改自己的密碼要走 PUT /me/password（需舊密碼、不會登出自己）
+		if id == me.ID {
+			if (req.Role != nil && *req.Role != RoleAdmin) || (req.Active != nil && !*req.Active) {
+				abort(c, http.StatusBadRequest, "不能移除自己的管理員權限或停用自己")
+				return
+			}
+			if req.Password != nil {
+				abort(c, http.StatusBadRequest, "修改自己的密碼請用「修改密碼」")
+				return
+			}
 		}
 
 		changes := map[string]any{"updated_at": time.Now()}
@@ -128,7 +148,7 @@ func update(db *gorm.DB, revoke RevokeFunc) gin.HandlerFunc {
 			changes["display_name"] = name
 		}
 		if req.Email != nil {
-			changes["email"] = req.Email
+			changes["email"] = emptyToNil(req.Email)
 		}
 		if req.Role != nil {
 			if *req.Role != RoleAdmin && *req.Role != RoleMember {
@@ -141,8 +161,8 @@ func update(db *gorm.DB, revoke RevokeFunc) gin.HandlerFunc {
 			changes["active"] = *req.Active
 		}
 		if req.Password != nil {
-			if len(*req.Password) < MinPasswordLength {
-				abort(c, http.StatusBadRequest, "密碼至少 8 個字元")
+			if err := ValidatePassword(*req.Password); err != nil {
+				abort(c, http.StatusBadRequest, err.Error())
 				return
 			}
 			hash, err := HashPassword(*req.Password)
@@ -153,24 +173,50 @@ func update(db *gorm.DB, revoke RevokeFunc) gin.HandlerFunc {
 			changes["password_hash"] = hash
 		}
 
+		beforeUpdate()
+
+		var u User
 		err = db.Transaction(func(tx *gorm.DB) error {
+			// 鎖住所有啟用中的 admin：同時有兩個 admin 互相降級或停用時，後到的會等前一個 commit 後重新判斷
+			var admins []int64
+			if err := tx.Model(&User{}).Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("role = ? AND active", RoleAdmin).Order("id").Pluck("id", &admins).Error; err != nil {
+				return err
+			}
+			// middleware 檢查之後，操作者可能已被別人降級或停用
+			if !slices.Contains(admins, me.ID) {
+				return errBadRequest{"你已不是啟用中的管理員"}
+			}
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&u, id).Error; err != nil {
+				return err
+			}
+			losesAdmin := slices.Contains(admins, u.ID) &&
+				((req.Role != nil && *req.Role != RoleAdmin) || (req.Active != nil && !*req.Active))
+			if losesAdmin && len(admins) <= 1 {
+				return errBadRequest{"至少要保留一位啟用中的管理員"}
+			}
+
 			if err := tx.Model(&u).Updates(changes).Error; err != nil {
 				return err
 			}
-			if req.Password != nil {
-				return revoke(tx, u.ID)
+			if req.Password != nil || (req.Active != nil && !*req.Active) {
+				if err := revoke(tx, u.ID); err != nil {
+					return err
+				}
 			}
-			return nil
+			return tx.First(&u, id).Error
 		})
-		if err != nil {
+		var bad errBadRequest
+		switch {
+		case errors.As(err, &bad):
+			abort(c, http.StatusBadRequest, bad.msg)
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			abort(c, http.StatusNotFound, "找不到帳號")
+		case err != nil:
 			abort(c, http.StatusInternalServerError, "更新帳號失敗")
-			return
+		default:
+			c.JSON(http.StatusOK, u)
 		}
-		if err := db.First(&u, id).Error; err != nil {
-			abort(c, http.StatusInternalServerError, "更新帳號失敗")
-			return
-		}
-		c.JSON(http.StatusOK, u)
 	}
 }
 

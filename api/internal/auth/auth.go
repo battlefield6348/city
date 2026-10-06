@@ -29,8 +29,11 @@ type Session struct {
 	CreatedAt time.Time
 }
 
-// dummyHash 讓「帳號不存在」也跑一次 bcrypt，回應時間不會洩漏帳號是否存在。
+// dummyHash 讓帳號不存在、沒設密碼時也跑一次 bcrypt，回應時間不會洩漏帳號狀態。
 var dummyHash, _ = user.HashPassword("dummy-password-for-timing")
+
+// checkPassword 可在測試中替換，用來確認每條登入路徑都有比對密碼。
+var checkPassword = user.CheckPassword
 
 func hashToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
@@ -84,7 +87,7 @@ func RequireAdmin(c *gin.Context) {
 	c.Next()
 }
 
-// RevokeSessions 讓該帳號所有已登入的 token 失效（admin 重設密碼時用）。
+// RevokeSessions 讓該帳號所有已登入的 token 失效（admin 重設密碼、停用帳號時用）。
 func RevokeSessions(tx *gorm.DB, userID int64) error {
 	return tx.Where("user_id = ?", userID).Delete(&Session{}).Error
 }
@@ -111,13 +114,18 @@ func login(db *gorm.DB) gin.HandlerFunc {
 		}
 		var u user.User
 		err := db.Where("username = ?", strings.ToLower(strings.TrimSpace(req.Username))).First(&u).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			user.CheckPassword(&dummyHash, req.Password)
-		} else if err != nil {
+		found := err == nil
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			abort(c, http.StatusInternalServerError, "登入失敗")
 			return
 		}
-		if err != nil || !u.Active || !user.CheckPassword(u.PasswordHash, req.Password) {
+		// 不論帳號存不存在、有沒有密碼、是否停用，都先跑一次 bcrypt 再判斷
+		hash := u.PasswordHash
+		if !found || hash == nil {
+			hash = &dummyHash
+		}
+		passwordOK := checkPassword(hash, req.Password)
+		if !found || u.PasswordHash == nil || !u.Active || !passwordOK {
 			abort(c, http.StatusUnauthorized, "帳號或密碼錯誤")
 			return
 		}
@@ -162,8 +170,8 @@ func changePassword(db *gorm.DB) gin.HandlerFunc {
 			abort(c, http.StatusBadRequest, "舊密碼錯誤")
 			return
 		}
-		if len(req.NewPassword) < user.MinPasswordLength {
-			abort(c, http.StatusBadRequest, "新密碼至少 8 個字元")
+		if err := user.ValidatePassword(req.NewPassword); err != nil {
+			abort(c, http.StatusBadRequest, "新"+err.Error())
 			return
 		}
 		hash, err := user.HashPassword(req.NewPassword)

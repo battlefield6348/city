@@ -4,7 +4,7 @@ pinia store（setup 寫法）。
 
 ## 關鍵檔案
 
-- `auth.ts`：`useAuthStore`，狀態 `token`、`user`、`isAdmin`；動作 `login`、`logout`（不論後端成功與否都清掉）、`clear`、`ensureUser`（有 token 沒 user 時打 `/me`，失敗就清掉）
+- `auth.ts`：`useAuthStore`，狀態 `token`、`user`、`isAdmin`；動作 `login`、`logout`（不論後端成功與否都清掉）、`clear`、`ensureUser`（有 token 沒 user 時打 `/me`；401 由 `api()` 清掉 token，其他錯誤〔API 暫時連不上〕保留 token）
 
 ## 慣例與約束
 

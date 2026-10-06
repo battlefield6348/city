@@ -4,15 +4,18 @@
 
 ## 關鍵檔案
 
-- `user.go`：`User`（`PasswordHash` 標 `json:"-"`，永不輸出）、`Role`（`admin` / `member`）、`HashPassword` / `CheckPassword`（bcrypt；`hash == nil` 一律不通過）、`SetCurrent` / `Current`（登入者存在 gin context）
+- `user.go`：`User`（`PasswordHash` 標 `json:"-"`，永不輸出）、`Role`（`admin` / `member`）、`HashPassword` / `CheckPassword`（bcrypt；`hash == nil` 一律不通過）、`SetCurrent` / `Current`（登入者存在 gin context）、`NormalizeUsername`（trim + 小寫 + 格式檢查）、`ValidatePassword`（至少 8 個字元〔算字數〕、最多 72 bytes〔bcrypt 上限，超過會讓 bcrypt 回錯〕）
 - `handlers.go`：`Register(g, db, revoke)` 掛 `GET ""`、`POST ""`、`PATCH "/:id"`
+- `user_test.go`：同時互相降級／停用仍保留 admin、清空 Email；`export_test.go` 開放 `beforeUpdate` 讓測試讓兩個請求在寫 DB 前互等
 
 ## 慣例與約束
 
-- 帳號存小寫，格式 `^[a-z0-9._-]{2,32}$`；密碼至少 `MinPasswordLength`（8）字元
+- 帳號、密碼的規則只寫在 `NormalizeUsername` / `ValidatePassword`，handler 與 `cmd/admin` 都呼叫它們
+- Email 傳空字串存成 NULL（`emptyToNil`）；JSON 的 `null` 跟沒給這個欄位一樣，都是「不改」
 - 帳號重複回 409（判斷 PostgreSQL 錯誤碼 23505）
-- PATCH 只改有給的欄位；重設密碼時在同一個 transaction 呼叫 `revoke` 讓該帳號全部登入失效
-- admin 不能把自己降成 member 或停用自己（回 400），避免系統沒有任何 admin
+- PATCH 只改有給的欄位；重設密碼或停用時在同一個 transaction 呼叫 `revoke` 讓該帳號全部登入失效
+- PATCH 的 transaction 先 `SELECT ... FOR UPDATE` 鎖住所有啟用中的 admin，再檢查：操作者仍是啟用中的 admin、改完後至少剩 1 位啟用中的 admin（兩個 admin 同時互相降級時，後到的會等前一個 commit 再判斷）
+- 對自己：不能降成 member、不能停用、不能用 PATCH 重設密碼（要走 `PUT /me/password`），都回 400
 - 不 import `internal/auth`；session 失效邏輯由呼叫端用 `RevokeFunc` 注入
 - 建立 `User` 時 `Active` 要明確給值：欄位沒有 gorm `default` tag，零值 false 會照實寫進 DB
 

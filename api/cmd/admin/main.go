@@ -30,8 +30,12 @@ func main() {
 		log.Fatal("請從 stdin 輸入密碼")
 	}
 	password = strings.TrimRight(password, "\r\n")
-	if len(password) < user.MinPasswordLength {
-		log.Fatalf("密碼至少 %d 個字元", user.MinPasswordLength)
+	if err := user.ValidatePassword(password); err != nil {
+		log.Fatal(err)
+	}
+	normalized, err := user.NormalizeUsername(*username)
+	if err != nil {
+		log.Fatal(err)
 	}
 
 	dsn := os.Getenv("DATABASE_URL")
@@ -51,7 +55,7 @@ func main() {
 		log.Fatal(err)
 	}
 	u := user.User{
-		Username:     strings.ToLower(*username),
+		Username:     normalized,
 		DisplayName:  *name,
 		PasswordHash: &hash,
 		Role:         user.RoleAdmin,
