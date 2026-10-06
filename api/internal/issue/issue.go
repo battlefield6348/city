@@ -1,0 +1,234 @@
+// Package issue 定義單（issue）的模型、父子層級規則與 API。
+package issue
+
+import (
+	"database/sql/driver"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// KeyPrefix 是單號前綴，單號格式 IINI-<number>。
+const KeyPrefix = "IINI-"
+
+type Type string
+
+const (
+	TypeEpic    Type = "epic"
+	TypeStory   Type = "story"
+	TypeTask    Type = "task"
+	TypeBug     Type = "bug"
+	TypeFeature Type = "feature"
+	TypeSubtask Type = "subtask"
+)
+
+var types = []Type{TypeEpic, TypeStory, TypeTask, TypeBug, TypeFeature, TypeSubtask}
+
+type Status string
+
+var statuses = []Status{"todo", "idea", "in_progress", "in_review", "done"}
+
+type Priority string
+
+var priorities = []Priority{"highest", "high", "medium", "low", "lowest"}
+
+type LinkType string
+
+var linkTypes = []LinkType{"blocks", "clones", "duplicates", "relates"}
+
+func (t Type) Valid() bool     { return slices.Contains(types, t) }
+func (s Status) Valid() bool   { return slices.Contains(statuses, s) }
+func (p Priority) Valid() bool { return slices.Contains(priorities, p) }
+func (l LinkType) Valid() bool { return slices.Contains(linkTypes, l) }
+
+// storyLevel 是可以掛在大型工作底下、自己底下可以有子任務的類型。
+func (t Type) storyLevel() bool {
+	return t == TypeStory || t == TypeTask || t == TypeBug || t == TypeFeature
+}
+
+// checkParent 檢查父子層級（照 IINI 實際資料）：
+// 大型工作不能有父層；Story / Task / Bug / Feature 的父層只能是大型工作（可不填）；
+// 子任務的父層必填，只能是 Story / Task / Bug / Feature。
+func checkParent(child Type, parent *Type) error {
+	switch {
+	case child == TypeEpic && parent != nil:
+		return errors.New("大型工作不能有父層")
+	case child.storyLevel() && parent != nil && *parent != TypeEpic:
+		return errors.New("Story / Task / Bug / Feature 的父層只能是大型工作")
+	case child == TypeSubtask && (parent == nil || !parent.storyLevel()):
+		return errors.New("子任務必須掛在 Story / Task / Bug / Feature 底下")
+	}
+	return nil
+}
+
+// Key 把 number 轉成單號。
+func Key(number int64) string { return KeyPrefix + strconv.FormatInt(number, 10) }
+
+// parseKey 解析單號（不分大小寫），回傳 number。
+func parseKey(key string) (int64, bool) {
+	if len(key) <= len(KeyPrefix) || !strings.EqualFold(key[:len(KeyPrefix)], KeyPrefix) {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(key[len(KeyPrefix):], 10, 64)
+	return n, err == nil && n > 0
+}
+
+// Labels 存成 JSONB 字串陣列。
+type Labels []string
+
+func (l Labels) Value() (driver.Value, error) {
+	if l == nil {
+		l = Labels{}
+	}
+	b, err := json.Marshal([]string(l))
+	return string(b), err
+}
+
+func (l *Labels) Scan(src any) error {
+	switch v := src.(type) {
+	case []byte:
+		return json.Unmarshal(v, (*[]string)(l))
+	case string:
+		return json.Unmarshal([]byte(v), (*[]string)(l))
+	case nil:
+		*l = Labels{}
+		return nil
+	}
+	return fmt.Errorf("labels: 不支援的型別 %T", src)
+}
+
+// Date 是不含時間的日期，JSON 格式 YYYY-MM-DD。
+type Date struct{ time.Time }
+
+const dateLayout = "2006-01-02"
+
+func parseDate(s string) (Date, error) {
+	t, err := time.Parse(dateLayout, s)
+	return Date{t}, err
+}
+
+func (d Date) Value() (driver.Value, error) { return d.Format(dateLayout), nil }
+
+func (d *Date) Scan(src any) error {
+	t, ok := src.(time.Time)
+	if !ok {
+		return fmt.Errorf("due_date: 不支援的型別 %T", src)
+	}
+	d.Time = t
+	return nil
+}
+
+func (d Date) MarshalJSON() ([]byte, error) { return json.Marshal(d.Format(dateLayout)) }
+
+type Issue struct {
+	ID          int64
+	Number      int64 `gorm:"default:(-)"`
+	Type        Type
+	Status      Status
+	Priority    Priority
+	Summary     string
+	Description string
+	ParentID    *int64
+	AssigneeID  *int64
+	ReporterID  *int64
+	Labels      Labels
+	DueDate     *Date
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	DeletedAt   *time.Time
+}
+
+type Link struct {
+	ID        int64
+	SourceID  int64
+	TargetID  int64
+	Type      LinkType
+	CreatedAt time.Time
+}
+
+func (Link) TableName() string { return "issue_links" }
+
+// summaryJSON 是清單、子項目、關聯對象共用的精簡格式。
+type summaryJSON struct {
+	Key        string     `json:"key"`
+	Type       Type       `json:"type"`
+	Status     Status     `json:"status"`
+	Priority   Priority   `json:"priority"`
+	Summary    string     `json:"summary"`
+	ParentKey  *string    `json:"parent_key"`
+	AssigneeID *int64     `json:"assignee_id"`
+	ReporterID *int64     `json:"reporter_id"`
+	Labels     Labels     `json:"labels"`
+	DueDate    *Date      `json:"due_date"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+	DeletedAt  *time.Time `json:"deleted_at"`
+}
+
+func (i *Issue) summary(parentNumber *int64) summaryJSON {
+	var parentKey *string
+	if parentNumber != nil {
+		k := Key(*parentNumber)
+		parentKey = &k
+	}
+	labels := i.Labels
+	if labels == nil {
+		labels = Labels{}
+	}
+	return summaryJSON{
+		Key: Key(i.Number), Type: i.Type, Status: i.Status, Priority: i.Priority, Summary: i.Summary,
+		ParentKey: parentKey, AssigneeID: i.AssigneeID, ReporterID: i.ReporterID, Labels: labels,
+		DueDate: i.DueDate, CreatedAt: i.CreatedAt, UpdatedAt: i.UpdatedAt, DeletedAt: i.DeletedAt,
+	}
+}
+
+type linkJSON struct {
+	ID   int64    `json:"id"`
+	Type LinkType `json:"type"`
+	// outward：本單 <type> 對方（例如本單 blocks 對方）；inward 反之
+	Direction string      `json:"direction"`
+	Issue     summaryJSON `json:"issue"`
+}
+
+type detailJSON struct {
+	summaryJSON
+	Description string        `json:"description"`
+	Children    []summaryJSON `json:"children"`
+	Links       []linkJSON    `json:"links"`
+}
+
+// normalizeLabels 去空白、去重複（保留順序），並檢查數量與長度。
+func normalizeLabels(in []string) (Labels, error) {
+	out := Labels{}
+	for _, l := range in {
+		l = strings.TrimSpace(l)
+		if l == "" || slices.Contains(out, l) {
+			continue
+		}
+		if len([]rune(l)) > 50 {
+			return nil, errors.New("每個標籤最多 50 個字")
+		}
+		out = append(out, l)
+	}
+	if len(out) > 20 {
+		return nil, errors.New("標籤最多 20 個")
+	}
+	return out, nil
+}
+
+func normalizeSummary(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	switch {
+	case s == "":
+		return "", errors.New("請輸入標題")
+	case len([]rune(s)) > 255:
+		return "", errors.New("標題最多 255 個字")
+	}
+	return s, nil
+}
+
+const maxDescriptionRunes = 100_000

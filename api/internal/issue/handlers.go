@@ -1,0 +1,699 @@
+package issue
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5/pgconn"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	"iini-city/api/internal/user"
+)
+
+// errBadRequest 是 transaction 內的驗證失敗，訊息直接回給使用者。
+type errBadRequest struct{ msg string }
+
+func (e errBadRequest) Error() string { return e.msg }
+
+func badRequest(format string, args ...any) error { return errBadRequest{fmt.Sprintf(format, args...)} }
+
+var errNotFound = errors.New("找不到這張單")
+
+func abort(c *gin.Context, code int, msg string) {
+	c.AbortWithStatusJSON(code, gin.H{"error": msg})
+}
+
+// respondErr 把 transaction 回傳的錯誤轉成 HTTP 回應。
+func respondErr(c *gin.Context, err error, fallback string) {
+	var bad errBadRequest
+	switch {
+	case errors.As(err, &bad):
+		abort(c, http.StatusBadRequest, bad.msg)
+	case errors.Is(err, errNotFound), errors.Is(err, gorm.ErrRecordNotFound):
+		abort(c, http.StatusNotFound, errNotFound.Error())
+	default:
+		abort(c, http.StatusInternalServerError, fallback)
+	}
+}
+
+// Register 掛上單的 API；g 要先掛好登入，requireAdmin 用在刪除與救回。
+func Register(g *gin.RouterGroup, db *gorm.DB, requireAdmin gin.HandlerFunc) {
+	g.GET("", list(db))
+	g.POST("", create(db))
+	g.GET("/:key", get(db))
+	g.PATCH("/:key", update(db))
+	g.DELETE("/:key", requireAdmin, remove(db))
+	g.POST("/:key/restore", requireAdmin, restore(db))
+	g.POST("/:key/links", addLink(db))
+	g.DELETE("/:key/links/:id", removeLink(db))
+}
+
+// row 是清單查詢結果：單本身加上父層的 number。
+type row struct {
+	Issue        `gorm:"embedded"`
+	ParentNumber *int64
+}
+
+func splitParam(c *gin.Context, name string) []string {
+	v := c.Query(name)
+	if v == "" {
+		return nil
+	}
+	return strings.Split(v, ",")
+}
+
+// list 依條件列出單，依單號新到舊。
+// 參數：status、type（逗號分隔多個）、assignee（id 或 none）、label、parent（單號）、q（標題或單號關鍵字）、
+// deleted=only（只列已刪除，admin 限定）。
+func list(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		q := db.Table("issues").Select("issues.*, p.number AS parent_number").
+			Joins("LEFT JOIN issues p ON p.id = issues.parent_id")
+
+		if c.Query("deleted") == "only" {
+			if user.Current(c).Role != user.RoleAdmin {
+				abort(c, http.StatusForbidden, "需要管理員權限")
+				return
+			}
+			q = q.Where("issues.deleted_at IS NOT NULL")
+		} else {
+			q = q.Where("issues.deleted_at IS NULL")
+		}
+		if v := splitParam(c, "status"); v != nil {
+			for _, s := range v {
+				if !Status(s).Valid() {
+					abort(c, http.StatusBadRequest, "狀態不合法："+s)
+					return
+				}
+			}
+			q = q.Where("issues.status IN ?", v)
+		}
+		if v := splitParam(c, "type"); v != nil {
+			for _, t := range v {
+				if !Type(t).Valid() {
+					abort(c, http.StatusBadRequest, "類型不合法："+t)
+					return
+				}
+			}
+			q = q.Where("issues.type IN ?", v)
+		}
+		switch a := c.Query("assignee"); a {
+		case "":
+		case "none":
+			q = q.Where("issues.assignee_id IS NULL")
+		default:
+			id, err := strconv.ParseInt(a, 10, 64)
+			if err != nil {
+				abort(c, http.StatusBadRequest, "負責人參數不合法")
+				return
+			}
+			q = q.Where("issues.assignee_id = ?", id)
+		}
+		if l := c.Query("label"); l != "" {
+			b, _ := json.Marshal([]string{l})
+			q = q.Where("issues.labels @> ?::jsonb", string(b))
+		}
+		if p := c.Query("parent"); p != "" {
+			n, ok := parseKey(p)
+			if !ok {
+				abort(c, http.StatusBadRequest, "父層單號不合法")
+				return
+			}
+			q = q.Where("p.number = ?", n)
+		}
+		if kw := strings.TrimSpace(c.Query("q")); kw != "" {
+			like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(kw) + "%"
+			q = q.Where("issues.summary ILIKE ? OR ('IINI-' || issues.number) ILIKE ?", like, like)
+		}
+
+		var rows []row
+		if err := q.Order("issues.number DESC").Limit(5000).Scan(&rows).Error; err != nil {
+			abort(c, http.StatusInternalServerError, "讀取單失敗")
+			return
+		}
+		out := make([]summaryJSON, len(rows))
+		for i := range rows {
+			out[i] = rows[i].summary(rows[i].ParentNumber)
+		}
+		c.JSON(http.StatusOK, out)
+	}
+}
+
+// findLocked 依單號找未刪除的單並鎖住該列，給 transaction 內修改前使用。
+func findLocked(tx *gorm.DB, key string) (*Issue, error) {
+	n, ok := parseKey(key)
+	if !ok {
+		return nil, errNotFound
+	}
+	var i Issue
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("number = ? AND deleted_at IS NULL", n).First(&i).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, errNotFound
+	}
+	return &i, err
+}
+
+// resolveParent 依父層單號找未刪除的單並鎖住；nil 代表沒有父層。
+// 鎖住父層是為了和「刪除父層時檢查有沒有子項目」互斥。
+func resolveParent(tx *gorm.DB, key *string) (*Issue, error) {
+	if key == nil {
+		return nil, nil
+	}
+	p, err := findLocked(tx, *key)
+	if errors.Is(err, errNotFound) {
+		return nil, badRequest("父層 %s 不存在", *key)
+	}
+	return p, err
+}
+
+func checkAssignee(tx *gorm.DB, id *int64) error {
+	if id == nil {
+		return nil
+	}
+	var active bool
+	err := tx.Model(&user.User{}).Select("active").Where("id = ?", *id).Scan(&active).Error
+	if err != nil {
+		return err
+	}
+	if !active {
+		return badRequest("負責人不存在或已停用")
+	}
+	return nil
+}
+
+// loadDetail 組出單的完整資料：父層單號、子項目、雙向關聯（都排除已刪除的單）。
+func loadDetail(tx *gorm.DB, i *Issue) (*detailJSON, error) {
+	var parentNumber *int64
+	if i.ParentID != nil {
+		var n int64
+		if err := tx.Model(&Issue{}).Select("number").Where("id = ?", *i.ParentID).Scan(&n).Error; err != nil {
+			return nil, err
+		}
+		parentNumber = &n
+	}
+
+	d := &detailJSON{summaryJSON: i.summary(parentNumber), Description: i.Description, Children: []summaryJSON{}, Links: []linkJSON{}}
+
+	var children []Issue
+	if err := tx.Where("parent_id = ? AND deleted_at IS NULL", i.ID).Order("number").Find(&children).Error; err != nil {
+		return nil, err
+	}
+	for k := range children {
+		d.Children = append(d.Children, children[k].summary(&i.Number))
+	}
+
+	var links []Link
+	if err := tx.Where("source_id = ? OR target_id = ?", i.ID, i.ID).Order("id").Find(&links).Error; err != nil {
+		return nil, err
+	}
+	if len(links) == 0 {
+		return d, nil
+	}
+	otherIDs := make([]int64, len(links))
+	for k, l := range links {
+		otherIDs[k] = l.TargetID
+		if l.TargetID == i.ID {
+			otherIDs[k] = l.SourceID
+		}
+	}
+	var others []row
+	if err := tx.Table("issues").Select("issues.*, p.number AS parent_number").
+		Joins("LEFT JOIN issues p ON p.id = issues.parent_id").
+		Where("issues.id IN ? AND issues.deleted_at IS NULL", otherIDs).Scan(&others).Error; err != nil {
+		return nil, err
+	}
+	byID := map[int64]*row{}
+	for k := range others {
+		byID[others[k].ID] = &others[k]
+	}
+	for k, l := range links {
+		o, ok := byID[otherIDs[k]]
+		if !ok {
+			continue
+		}
+		dir := "outward"
+		if l.TargetID == i.ID {
+			dir = "inward"
+		}
+		d.Links = append(d.Links, linkJSON{ID: l.ID, Type: l.Type, Direction: dir, Issue: o.summary(o.ParentNumber)})
+	}
+	return d, nil
+}
+
+func get(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		n, ok := parseKey(c.Param("key"))
+		if !ok {
+			abort(c, http.StatusNotFound, errNotFound.Error())
+			return
+		}
+		var i Issue
+		if err := db.Where("number = ? AND deleted_at IS NULL", n).First(&i).Error; err != nil {
+			respondErr(c, err, "讀取單失敗")
+			return
+		}
+		d, err := loadDetail(db, &i)
+		if err != nil {
+			respondErr(c, err, "讀取單失敗")
+			return
+		}
+		c.JSON(http.StatusOK, d)
+	}
+}
+
+func create(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var req struct {
+			Type        Type      `json:"type"`
+			Summary     string    `json:"summary"`
+			Description string    `json:"description"`
+			Status      *Status   `json:"status"`
+			Priority    *Priority `json:"priority"`
+			ParentKey   *string   `json:"parent_key"`
+			AssigneeID  *int64    `json:"assignee_id"`
+			Labels      []string  `json:"labels"`
+			DueDate     *string   `json:"due_date"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			abort(c, http.StatusBadRequest, "格式錯誤")
+			return
+		}
+		i := Issue{Type: req.Type, Status: "todo", Priority: "medium", Description: req.Description, AssigneeID: req.AssigneeID}
+		reporter := user.Current(c).ID
+		i.ReporterID = &reporter
+
+		var err error
+		if !i.Type.Valid() {
+			abort(c, http.StatusBadRequest, "類型不合法")
+			return
+		}
+		if i.Summary, err = normalizeSummary(req.Summary); err != nil {
+			abort(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		if len([]rune(i.Description)) > maxDescriptionRunes {
+			abort(c, http.StatusBadRequest, "描述太長")
+			return
+		}
+		if req.Status != nil {
+			if !req.Status.Valid() {
+				abort(c, http.StatusBadRequest, "狀態不合法")
+				return
+			}
+			i.Status = *req.Status
+		}
+		if req.Priority != nil {
+			if !req.Priority.Valid() {
+				abort(c, http.StatusBadRequest, "優先度不合法")
+				return
+			}
+			i.Priority = *req.Priority
+		}
+		if i.Labels, err = normalizeLabels(req.Labels); err != nil {
+			abort(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		if req.DueDate != nil {
+			d, err := parseDate(*req.DueDate)
+			if err != nil {
+				abort(c, http.StatusBadRequest, "到期日格式應為 YYYY-MM-DD")
+				return
+			}
+			i.DueDate = &d
+		}
+
+		var d *detailJSON
+		err = db.Transaction(func(tx *gorm.DB) error {
+			parent, err := resolveParent(tx, req.ParentKey)
+			if err != nil {
+				return err
+			}
+			var parentType *Type
+			if parent != nil {
+				parentType, i.ParentID = &parent.Type, &parent.ID
+			}
+			if err := checkParent(i.Type, parentType); err != nil {
+				return badRequest("%s", err.Error())
+			}
+			if err := checkAssignee(tx, i.AssigneeID); err != nil {
+				return err
+			}
+			if err := tx.Create(&i).Error; err != nil {
+				return err
+			}
+			d, err = loadDetail(tx, &i)
+			return err
+		})
+		if err != nil {
+			respondErr(c, err, "建立單失敗")
+			return
+		}
+		c.JSON(http.StatusCreated, d)
+	}
+}
+
+// decodeField 若 body 有這個欄位就解進 dst 並回傳 true；JSON null 會讓指標型別變成 nil。
+func decodeField(body map[string]json.RawMessage, name string, dst any) (bool, error) {
+	raw, ok := body[name]
+	if !ok {
+		return false, nil
+	}
+	if err := json.Unmarshal(raw, dst); err != nil {
+		return true, badRequest("%s 格式錯誤", name)
+	}
+	return true, nil
+}
+
+// update 修改單；只改 body 裡有的欄位。parent_key、assignee_id、due_date 送 null 代表清空。
+func update(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var body map[string]json.RawMessage
+		if err := c.ShouldBindJSON(&body); err != nil {
+			abort(c, http.StatusBadRequest, "格式錯誤")
+			return
+		}
+
+		var (
+			typ                 Type
+			summary, desc       string
+			status              Status
+			priority            Priority
+			parentKey, dueDate  *string
+			assigneeID          *int64
+			labels              []string
+			hasType, hasParent  bool
+			hasAssignee, hasDue bool
+		)
+		changes := map[string]any{}
+		err := func() error {
+			var ok bool
+			var err error
+			if hasType, err = decodeField(body, "type", &typ); err != nil {
+				return err
+			} else if hasType {
+				if !typ.Valid() {
+					return badRequest("類型不合法")
+				}
+				changes["type"] = typ
+			}
+			if ok, err = decodeField(body, "summary", &summary); err != nil {
+				return err
+			} else if ok {
+				if summary, err = normalizeSummary(summary); err != nil {
+					return badRequest("%s", err.Error())
+				}
+				changes["summary"] = summary
+			}
+			if ok, err = decodeField(body, "description", &desc); err != nil {
+				return err
+			} else if ok {
+				if len([]rune(desc)) > maxDescriptionRunes {
+					return badRequest("描述太長")
+				}
+				changes["description"] = desc
+			}
+			if ok, err = decodeField(body, "status", &status); err != nil {
+				return err
+			} else if ok {
+				if !status.Valid() {
+					return badRequest("狀態不合法")
+				}
+				changes["status"] = status
+			}
+			if ok, err = decodeField(body, "priority", &priority); err != nil {
+				return err
+			} else if ok {
+				if !priority.Valid() {
+					return badRequest("優先度不合法")
+				}
+				changes["priority"] = priority
+			}
+			if ok, err = decodeField(body, "labels", &labels); err != nil {
+				return err
+			} else if ok {
+				l, err := normalizeLabels(labels)
+				if err != nil {
+					return badRequest("%s", err.Error())
+				}
+				changes["labels"] = l
+			}
+			if hasDue, err = decodeField(body, "due_date", &dueDate); err != nil {
+				return err
+			} else if hasDue {
+				if dueDate == nil {
+					changes["due_date"] = nil
+				} else {
+					d, err := parseDate(*dueDate)
+					if err != nil {
+						return badRequest("到期日格式應為 YYYY-MM-DD")
+					}
+					changes["due_date"] = d
+				}
+			}
+			if hasParent, err = decodeField(body, "parent_key", &parentKey); err != nil {
+				return err
+			}
+			if hasAssignee, err = decodeField(body, "assignee_id", &assigneeID); err != nil {
+				return err
+			}
+			return nil
+		}()
+		if err != nil {
+			respondErr(c, err, "更新單失敗")
+			return
+		}
+
+		var d *detailJSON
+		err = db.Transaction(func(tx *gorm.DB) error {
+			i, err := findLocked(tx, c.Param("key"))
+			if err != nil {
+				return err
+			}
+			newType := i.Type
+			if hasType {
+				newType = typ
+			}
+
+			// 類型或父層有變，才需要重新檢查層級
+			if hasType || hasParent {
+				parentID := i.ParentID
+				var parentType *Type
+				if hasParent {
+					parent, err := resolveParent(tx, parentKey)
+					if err != nil {
+						return err
+					}
+					parentID = nil
+					if parent != nil {
+						parentID, parentType = &parent.ID, &parent.Type
+					}
+					changes["parent_id"] = parentID
+				} else if parentID != nil {
+					var p Issue
+					if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&p, *parentID).Error; err != nil {
+						return err
+					}
+					parentType = &p.Type
+				}
+				if err := checkParent(newType, parentType); err != nil {
+					return badRequest("%s", err.Error())
+				}
+			}
+			// 改類型不能讓既有子項目變得不合法
+			if hasType && newType != i.Type {
+				var childTypes []Type
+				if err := tx.Model(&Issue{}).Where("parent_id = ? AND deleted_at IS NULL", i.ID).
+					Distinct().Pluck("type", &childTypes).Error; err != nil {
+					return err
+				}
+				for _, ct := range childTypes {
+					if err := checkParent(ct, &newType); err != nil {
+						return badRequest("底下的子項目不能掛在這個類型下：%s", err.Error())
+					}
+				}
+			}
+			if hasAssignee {
+				if err := checkAssignee(tx, assigneeID); err != nil {
+					return err
+				}
+				changes["assignee_id"] = assigneeID
+			}
+
+			if len(changes) > 0 {
+				changes["updated_at"] = time.Now()
+				if err := tx.Model(i).Updates(changes).Error; err != nil {
+					return err
+				}
+				if err := tx.First(i, i.ID).Error; err != nil {
+					return err
+				}
+			}
+			d, err = loadDetail(tx, i)
+			return err
+		})
+		if err != nil {
+			respondErr(c, err, "更新單失敗")
+			return
+		}
+		c.JSON(http.StatusOK, d)
+	}
+}
+
+// remove 軟刪除；還有未刪除的子項目時擋下（使用者決定）。
+func remove(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		err := db.Transaction(func(tx *gorm.DB) error {
+			i, err := findLocked(tx, c.Param("key"))
+			if err != nil {
+				return err
+			}
+			var children int64
+			if err := tx.Model(&Issue{}).Where("parent_id = ? AND deleted_at IS NULL", i.ID).Count(&children).Error; err != nil {
+				return err
+			}
+			if children > 0 {
+				return badRequest("還有 %d 個子項目，請先移走或刪除", children)
+			}
+			now := time.Now()
+			return tx.Model(i).Updates(map[string]any{"deleted_at": now, "updated_at": now}).Error
+		})
+		if err != nil {
+			respondErr(c, err, "刪除單失敗")
+			return
+		}
+		c.Status(http.StatusNoContent)
+	}
+}
+
+// restore 救回已刪除的單；父層也被刪除時要先救回父層。
+func restore(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		n, ok := parseKey(c.Param("key"))
+		if !ok {
+			abort(c, http.StatusNotFound, errNotFound.Error())
+			return
+		}
+		var d *detailJSON
+		err := db.Transaction(func(tx *gorm.DB) error {
+			var i Issue
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("number = ?", n).First(&i).Error; err != nil {
+				return err
+			}
+			if i.DeletedAt == nil {
+				return badRequest("這張單沒有被刪除")
+			}
+			if i.ParentID != nil {
+				var p Issue
+				if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&p, *i.ParentID).Error; err != nil {
+					return err
+				}
+				if p.DeletedAt != nil {
+					return badRequest("父層 %s 也已刪除，請先救回父層", Key(p.Number))
+				}
+			}
+			if err := tx.Model(&i).Updates(map[string]any{"deleted_at": nil, "updated_at": time.Now()}).Error; err != nil {
+				return err
+			}
+			if err := tx.First(&i, i.ID).Error; err != nil {
+				return err
+			}
+			var err error
+			d, err = loadDetail(tx, &i)
+			return err
+		})
+		if err != nil {
+			respondErr(c, err, "救回單失敗")
+			return
+		}
+		c.JSON(http.StatusOK, d)
+	}
+}
+
+// addLink 新增「本單 <type> 對方」的關聯，回傳本單完整資料。
+func addLink(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var req struct {
+			Type      LinkType `json:"type"`
+			TargetKey string   `json:"target_key"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			abort(c, http.StatusBadRequest, "格式錯誤")
+			return
+		}
+		if !req.Type.Valid() {
+			abort(c, http.StatusBadRequest, "關聯類型不合法")
+			return
+		}
+		var d *detailJSON
+		err := db.Transaction(func(tx *gorm.DB) error {
+			src, err := findLocked(tx, c.Param("key"))
+			if err != nil {
+				return err
+			}
+			dst, err := findLocked(tx, req.TargetKey)
+			if errors.Is(err, errNotFound) {
+				return badRequest("關聯對象 %s 不存在", req.TargetKey)
+			} else if err != nil {
+				return err
+			}
+			if src.ID == dst.ID {
+				return badRequest("不能關聯到自己")
+			}
+			if err := tx.Create(&Link{SourceID: src.ID, TargetID: dst.ID, Type: req.Type}).Error; err != nil {
+				var pgErr *pgconn.PgError
+				if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+					return badRequest("已經有相同的關聯")
+				}
+				return err
+			}
+			d, err = loadDetail(tx, src)
+			return err
+		})
+		if err != nil {
+			respondErr(c, err, "新增關聯失敗")
+			return
+		}
+		c.JSON(http.StatusCreated, d)
+	}
+}
+
+// removeLink 刪除本單的某條關聯（本單是 source 或 target 都可以）。
+func removeLink(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		linkID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+		if err != nil {
+			abort(c, http.StatusNotFound, "找不到這條關聯")
+			return
+		}
+		err = db.Transaction(func(tx *gorm.DB) error {
+			i, err := findLocked(tx, c.Param("key"))
+			if err != nil {
+				return err
+			}
+			res := tx.Where("id = ? AND (source_id = ? OR target_id = ?)", linkID, i.ID, i.ID).Delete(&Link{})
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected == 0 {
+				return errNotFound
+			}
+			return nil
+		})
+		if errors.Is(err, errNotFound) {
+			abort(c, http.StatusNotFound, "找不到這條關聯")
+			return
+		}
+		if err != nil {
+			respondErr(c, err, "刪除關聯失敗")
+			return
+		}
+		c.Status(http.StatusNoContent)
+	}
+}

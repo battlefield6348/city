@@ -31,6 +31,9 @@
 - 角色只有 admin、member；member 可新增、修改所有單；刪除只有 admin，一律軟刪除
 - 停用帳號會讓該帳號所有登入立刻失效，重新啟用後要重新登入（2026-10-06 使用者決定）
 - 系統至少保留一位啟用中的 admin
+- 刪除還有子項目（未刪除）的單會被擋下，要先移走或刪掉子項目（2026-10-06 使用者決定）；admin 可救回已刪除的單
+- 優先度沿用 Jira 5 級（Highest～Lowest），預設 Medium；關聯類型沿用 Jira 4 種（Blocks、Cloners、Duplicate、Relates）
+- 父子層級照 IINI 實際資料：大型工作不能有父層；Story / Task / Feature / Bug 的父層只能是大型工作（可不填）；子任務的父層必填，只能是 Story / Task / Feature / Bug
 - 狀態固定為 IINI 現有 5 個，不開放自訂
 - 描述存 Markdown；匯入時從 Jira ADF 轉換
 - 匯入以 Jira 單號比對、可重複執行；重匯以 Jira 為準，覆寫本地修改
@@ -46,7 +49,7 @@
 |---|---|---|---|---|---|
 | S1 | 專案骨架 | DONE | — | `docker compose up` 後 `curl /healthz` 回 200 且 DB 連線正常；前端頁殼打得開 | 4b825dc642cb6eb9a060e54bf8d69288fbee4904..37bcfae |
 | S2 | 帳號與權限 | DONE | S1 | curl 登入拿到 token；密碼錯回 401；member 建帳號回 403；登入頁可登入登出 | 5fe77a7..c76d0f9 |
-| S3 | 單的管理 | TODO | S2 | curl 新增、修改、查詢單正確；清單頁可篩選，詳細面板改完能存 | |
+| S3 | 單的管理 | IN_PROGRESS | S2 | curl 新增、修改、查詢單正確；清單頁可篩選，詳細面板改完能存 | 30fdac0.. |
 | S4 | Sprint 與 2D 看板 | TODO | S3 | 建 Sprint、排單、開始 Sprint；看板拖卡片後狀態跟著改 | |
 | S5 | 留言與附件 | TODO | S3 | 留言、上傳下載附件可用；未登入下載回 401 | |
 | S6 | Jira 匯入 | TODO | S4, S5 | 匯入後 840 單、14 大型工作、15 Sprint 對得上；再跑一次數量不變；Jira 改一張後重跑會更新 | |

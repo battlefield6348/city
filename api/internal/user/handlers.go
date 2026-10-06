@@ -224,3 +224,22 @@ func isUniqueViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
+
+// RegisterDirectory 掛上 GET /people：所有登入者都能看的成員清單（選負責人、顯示名字用）。
+// 包含停用帳號，舊單的負責人才顯示得出名字；不含 Email 等管理資訊。
+func RegisterDirectory(g *gin.RouterGroup, db *gorm.DB) {
+	g.GET("/people", func(c *gin.Context) {
+		type person struct {
+			ID          int64  `json:"id"`
+			Username    string `json:"username"`
+			DisplayName string `json:"display_name"`
+			Active      bool   `json:"active"`
+		}
+		var people []person
+		if err := db.Model(&User{}).Select("id, username, display_name, active").Order("display_name").Scan(&people).Error; err != nil {
+			abort(c, http.StatusInternalServerError, "讀取成員失敗")
+			return
+		}
+		c.JSON(http.StatusOK, people)
+	})
+}

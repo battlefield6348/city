@@ -5,6 +5,7 @@
 ## 關鍵檔案
 
 - `testutil.go`：`NewDB(t, name)` 建立（若不存在）資料庫 `iini_test_<name>`、跑 migration、TRUNCATE 所有表（`migrations` 表除外），並在測試結束時關閉連線
+- `http.go`：`NewEnv(t, name)` 回傳 `Env{DB, R}`（R 是 `server.NewRouter`）；`Env.SeedUser`、`Env.Do`（送 JSON）、`Env.Login`（回 token）、`Decode`
 
 ## 慣例與約束
 
@@ -14,4 +15,4 @@
 
 ## 與上層的關係
 
-依賴 `internal/db` 與 `api/migrations`。
+依賴 `internal/db`、`api/migrations`、`internal/server`、`internal/user`；只給 `_test.go` 用，正式程式碼不可 import（否則 server → testutil 會循環）。auth、user 的測試是在 `http.go` 之前寫的，各自有一份同樣的輔助函式，新測試用 `Env`
