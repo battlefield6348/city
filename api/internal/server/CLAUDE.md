@@ -1,0 +1,16 @@
+# api/internal/server/
+
+組裝 gin 路由。
+
+## 關鍵檔案
+
+- `server.go`：`NewRouter(db)` 用 `gin.Default()` 建 router 並掛路由；`healthz` 用 2 秒 timeout ping DB，成功回 200 `{"status":"ok","db":"ok"}`，失敗回 503 `{"status":"error","db":"unavailable"}`
+
+## 慣例與約束
+
+- `/healthz` 不需登入，錯誤原文只能 `log.Printf`，不可放進回應
+- gin 目前是 debug 模式、未設 trusted proxies；用到 `c.ClientIP()` 前要先處理（code review S1 Minor）
+
+## 與上層的關係
+
+由 `cmd/server/main.go` 建立並啟動；前端 dev server 把 `/healthz`、`/api` 代理到這裡。
