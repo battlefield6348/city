@@ -1,0 +1,31 @@
+# 開發環境：資料庫 + API。正式環境設定在 deploy/（S9）
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: iini
+      POSTGRES_PASSWORD: iini
+      POSTGRES_DB: iini
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U iini -d iini"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  api:
+    build: ./api
+    environment:
+      DATABASE_URL: postgres://iini:iini@postgres:5432/iini?sslmode=disable
+      PORT: "8080"
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres:

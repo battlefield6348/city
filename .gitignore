@@ -1,0 +1,6 @@
+.env
+*.env
+.screenshots/
+node_modules/
+dist/
+/api/bin/

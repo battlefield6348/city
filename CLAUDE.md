@@ -1,0 +1,11 @@
+# IINI City
+
+把 Jira 專案 IINI（深耕計畫）搬進自建的 3D 城市風專案管理工具，部署在公司內部給團隊共用。設計與決策見 `docs/designs/2026-10-06-iini-city-design.md`。
+
+進度以 docs/designs/2026-10-06-iini-city-design.md 的「進度表」為準：開工先讀表，照表下方的規則做。
+
+## 技術棧
+
+- 後端 `api/`：Go + gin，PostgreSQL 18
+- 前端 `web/`：Vue 3 + Vite + TypeScript + naive-ui + pinia，3D 用 Three.js
+- Jira 連線設定在 `~/.config/jira.env`（`JIRA_URL`、`JIRA_USERNAME`、`JIRA_API_TOKEN`），不可複製進 repo

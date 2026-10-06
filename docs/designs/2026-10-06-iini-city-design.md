@@ -1,0 +1,186 @@
+# IINI City — 3D 城市風專案管理工具
+
+把 Jira 專案 IINI（深耕計畫）搬進自建工具，用簡單幾何方塊風的 3D 城市呈現進度，部署在公司內部主機給團隊共用，最終取代 Jira。
+
+## 來源
+
+使用者口頭需求（2026-10-06 對話）：
+
+- 只做 IINI 深耕計畫；部署給團隊一起用；之後不用 Jira，直接用這個做專案管理；畫風為簡單幾何方塊
+- 登入：自建帳密
+- 搬遷：可重跑匯入；過渡期重匯時以 Jira 為準（覆寫新工具內的修改）
+- 第一版功能：城市畫面、單的新增修改、狀態、負責人（必做），加上 Sprint、2D 看板、即時同步、留言與附件
+- 刪除權限：只有 admin，軟刪除
+- 部署：公司內部 Linux 主機，docker compose
+
+2026-10-06 實查 Jira（Cloud，REST API v3 + Agile 1.0，設定在 `~/.config/jira.env`：`JIRA_URL`、`JIRA_USERNAME`、`JIRA_API_TOKEN`）：
+
+- IINI 為 team-managed（next-gen）專案，看板 id 34
+- 單數：共 840（大型工作 14、Story 305、Feature 45、Task 49、Bug 3、子任務 424）
+- 狀態：To Do（new）、IDEA / In Progress / IN REVIEW（indeterminate）、Done（done）
+- Sprint：15 個，「IINI 衝刺 15」進行中
+- 欄位使用率（最新 100 張）：parent 99%、description 67%、assignee 56%、sprint（customfield_10020）37%、issuelinks 29%、duedate 25%、labels 22%、attachment 7%，留言近乎沒有
+- 查單數用 `POST /rest/api/3/search/approximate-count`、列單用 `POST /rest/api/3/search/jql`
+
+技術棧沿用團隊既有專案（讀自 `/home/jason/project/*` 的 go.mod、package.json、docker-compose.yml）：Go + gin + gorm / pgx、PostgreSQL 18、Vue 3 + Vite + TypeScript + naive-ui + pinia。
+
+## 假設
+
+- 專案目錄 `/home/jason/project/iini-city`，後端 `api/`、前端 `web/`、正式環境設定 `deploy/`
+- 只做 IINI 一個專案；單號沿用 Jira（`IINI-123`），新單從最大號往下接
+- 角色只有 admin、member；member 可新增、修改所有單；刪除只有 admin，一律軟刪除
+- 狀態固定為 IINI 現有 5 個，不開放自訂
+- 描述存 Markdown；匯入時從 Jira ADF 轉換
+- 匯入以 Jira 單號比對、可重複執行；重匯以 Jira 為準，覆寫本地修改
+- Jira 使用者匯入成停用帳號，由 admin 啟用並發密碼
+- 城市對應：大型工作 = 街區；Story / Task / Feature / Bug = 建築；子任務 = 樓層（已完成樓層數代表進度）；狀態決定外觀（To Do 空地、IDEA 鷹架、In Progress 施工中、IN REVIEW 驗收中、Done 完工）
+- 3D 城市只支援桌機，手機用 2D 看板
+- 附件存 docker volume，單檔上限 20MB
+- Go 測試連 docker 起的測試資料庫；前端測試用 vitest
+
+## 進度表
+
+| ID | 段落 | 狀態 | 依賴 | 驗收（步驟 5 要看到什麼） | commits |
+|---|---|---|---|---|---|
+| S1 | 專案骨架 | IN_PROGRESS | — | `docker compose up` 後 `curl /healthz` 回 200 且 DB 連線正常；前端頁殼打得開 | 4b825dc642cb6eb9a060e54bf8d69288fbee4904.. |
+| S2 | 帳號與權限 | TODO | S1 | curl 登入拿到 token；密碼錯回 401；member 建帳號回 403；登入頁可登入登出 | |
+| S3 | 單的管理 | TODO | S2 | curl 新增、修改、查詢單正確；清單頁可篩選，詳細面板改完能存 | |
+| S4 | Sprint 與 2D 看板 | TODO | S3 | 建 Sprint、排單、開始 Sprint；看板拖卡片後狀態跟著改 | |
+| S5 | 留言與附件 | TODO | S3 | 留言、上傳下載附件可用；未登入下載回 401 | |
+| S6 | Jira 匯入 | TODO | S4, S5 | 匯入後 840 單、14 大型工作、15 Sprint 對得上；再跑一次數量不變；Jira 改一張後重跑會更新 | |
+| S7 | 3D 城市 | TODO | S6 | 看到 14 個街區；點建築開詳細面板，改狀態後外觀跟著變；840 棟時實測 FPS 可操作 | |
+| S8 | 即時同步 | TODO | S7 | 兩個瀏覽器，一邊改狀態，另一邊看板與城市 2 秒內更新 | |
+| S9 | 部署 | TODO | S8 | 公司內部主機啟動後，成員從自己電腦登入得了；每日備份檔有產生 | |
+
+- 狀態只有 `TODO`、`IN_PROGRESS`、`BLOCKED`、`DONE`；同一時間最多一段 `IN_PROGRESS`
+- 下一段：由上往下第一個 `TODO`，而且它依賴的段落都已 `DONE`。有段落 `BLOCKED` 時先停下來問使用者，不自己跳去做別段
+- 開工：`~/.claude/scripts/check-claude-md.sh --start-segment` 記起點；這段標 `IN_PROGRESS`，commits 欄先填 `<起點>..`（短 SHA；起點是空樹時填它印出的完整 SHA；回頭做 `BLOCKED` 過的段落時，欄裡原本的起點保留不改）；該段有「開工前提」就先查完，結果寫進「段落與小任務」該段底下。這些改動跟第一個小任務的 commit 一起送
+- 每個小任務：照「段落與小任務」列的做，實作、驗證、commit，commit 訊息第一行結尾帶編號（例如 `（S2-1）`）。可用 `SKIP_DOC_CHECK=1` 先跳過 CLAUDE.md 檢查，gate 會記帳。測試照文件裡的測試清單加；想加清單以外的測試，先問使用者
+- 小任務 commit 了不等於段落完成。小任務全部 commit 完，而且 SKIP 欠下的 CLAUDE.md 都補上了，才對整段跑步驟 3–8，範圍從表上這段的起點算。最後一個小任務用正常 commit；補 SKIP 改過的目錄的 CLAUDE.md 時，用 `git diff <起點> -- <目錄>` 看整段改了什麼，不要只看這次 staged 的（gate 只查 CLAUDE.md 有沒有一起送，不查寫了什麼）。步驟 6、7、8 的 commit 訊息第一行結尾帶段落編號（例如 `（S2）`）
+- 標 `DONE`：步驟 3–8 全部跑完才標；commits 欄補上終點（標 `DONE` 之前最後一個 commit 的短 SHA，所以標 `DONE` 的 commit 自己不在範圍內），跟步驟 7、8 的 commit 一起送，7、8 都沒改檔就單獨開一個 docs commit。標到表上每段都 `DONE` 的那個 commit，刪掉根目錄 CLAUDE.md 的指路那段
+- 接手：`IN_PROGRESS` 那段就是目前這段。拿「段落與小任務」的清單對 `git log --oneline <表上這段的起點>..HEAD` 裡結尾帶 `（S2-` 的 commit（不加範圍會對到別份文件的同編號 commit）。
+  **前綴是「這一段自己的 ID 加一個 `-`」**，不是固定字串：插隊進來的 `S2.5` 要找的是 `（S2.5-`，
+  拿 `（S2-` 去比對不到它，拿 `（S2` 又會把 S2.5 的 commit 誤算成 S2 的，還沒 commit 的小任務先做完。小任務都做完了，再看同一範圍裡有沒有帶 `（S2）` 的 commit：有，代表步驟 6 之後的步驟做到一半；沒有就從步驟 3 開始
+- `BLOCKED` 用在這段要先停：外部卡住（等使用者決定、環境壞了），或使用者要先做別的事（別段、臨時修 bug）。狀態格寫 `BLOCKED` 和原因，外部卡住時停下來問使用者。先停之前，用正常 commit 補完這段 SKIP 欠下的 CLAUDE.md（不然 `--start-segment` 會拒絕）；回頭做這段時，範圍一樣從表上這段的起點算。依賴還沒完成的段落維持 `TODO`
+- 做到一半冒出新工作：先問使用者，同意才加一列 `TODO` 排進該在的位置；ID 不重編，插在中間用 `S2.5`。
+  **同一批要在「段落與小任務」補上這一段的小任務**（名稱、要動的檔案、驗證方式、commit 訊息）——
+  只加表上那一列的話，接手的 session 照上面「接手」那條去對 commit，清單本來就是空的，
+  它會判定「小任務都做完了」而直接跳到步驟 3，整段程式碼從頭到尾沒人寫。
+  沒有小任務條目的段落不得標 `IN_PROGRESS`
+- 每列一行，細節寫進 commit 訊息
+
+## 段落與小任務
+
+假設見上方「假設」一節。
+
+### S1 專案骨架
+
+- **S1-1** 建立 git repo、docker-compose（postgres:18）、Go API 骨架（gin、`/healthz` 含 DB ping、migration 機制）
+  - 檔案：`.gitignore`、`docker-compose.yml`、`api/cmd/server/`、`api/internal/db/`、`api/migrations/`；本設計文件與根目錄 `CLAUDE.md` 一起 commit；`--start-segment` 在 `git init` 之後跑
+  - 驗證：`docker compose up -d` 後 `curl localhost:8080/healthz` 回 200，停掉 DB 時回非 200（骨架無業務邏輯，用 curl 驗比寫測試合適）
+  - commit：`chore: 建立專案骨架與 API 健康檢查（S1-1）`
+- **S1-2** 建立 Vue 前端骨架（vite + ts + naive-ui + pinia + router，`/api` 走 dev proxy）
+  - 檔案：`web/`
+  - 驗證：`npm run build` 成功；dev server 開頁看得到頁殼並截圖到 `.screenshots/`（只有頁殼，無邏輯可測）
+  - commit：`chore: 建立前端骨架（S1-2）`
+
+### S2 帳號與權限
+
+- **S2-1** 新增帳號資料表、登入 / 我的資料 / 改密碼 API、admin 管帳號 API、建第一個 admin 的 CLI
+  - 檔案：`api/migrations/`、`api/internal/auth/`、`api/internal/user/`、`api/cmd/admin/`
+  - 驗證：先寫 `api/internal/auth/auth_test.go` 確認失敗再實作，`go test ./internal/auth/...`；再 curl 登入
+  - commit：`feat: 新增帳號登入與權限（S2-1）`
+- **S2-2** 新增登入頁、路由守衛、成員管理頁
+  - 檔案：`web/src/views/Login.vue`、`web/src/views/Members.vue`、`web/src/stores/auth.ts`、`web/src/router/`
+  - 驗證：playwright 登入、登出、未登入被導回登入頁，截圖到 `.screenshots/`
+  - commit：`feat: 新增登入頁與成員管理（S2-2）`
+
+### S3 單的管理
+
+- **S3-1** 新增單的資料表與 API（類型、狀態、優先度、父層、負責人、回報人、標籤、到期日、Markdown 描述、關聯；admin 軟刪除）
+  - 檔案：`api/migrations/`、`api/internal/issue/`
+  - 驗證：先寫 `api/internal/issue/issue_test.go`，`go test ./internal/issue/...`；再 curl CRUD
+  - commit：`feat: 新增單的資料模型與 API（S3-1）`
+- **S3-2** 新增清單頁與詳細面板
+  - 檔案：`web/src/views/IssueList.vue`、`web/src/components/IssueDetail.vue`
+  - 驗證：playwright 篩選、開詳細、改欄位存檔後重整仍在
+  - commit：`feat: 新增單的清單與詳細面板（S3-2）`
+
+### S4 Sprint 與 2D 看板
+
+- **S4-1** 新增 Sprint 資料表與 API（建立、開始、結束、排單）
+  - 檔案：`api/migrations/`、`api/internal/sprint/`
+  - 驗證：先寫 `api/internal/sprint/sprint_test.go`，`go test ./internal/sprint/...`
+  - commit：`feat: 新增 Sprint API（S4-1）`
+- **S4-2** 新增看板頁、Backlog 與 Sprint 規劃頁
+  - 檔案：`web/src/views/Board.vue`、`web/src/views/Backlog.vue`
+  - 驗證：playwright 拖卡片換欄後重整狀態仍正確
+  - commit：`feat: 新增 2D 看板與 Backlog（S4-2）`
+
+### S5 留言與附件
+
+- **S5-1** 新增留言與附件的資料表與 API（附件存 volume，上限 20MB）
+  - 檔案：`api/migrations/`、`api/internal/comment/`、`api/internal/attachment/`
+  - 驗證：先寫 `comment_test.go`、`attachment_test.go`，`go test ./internal/comment/... ./internal/attachment/...`
+  - commit：`feat: 新增留言與附件 API（S5-1）`
+- **S5-2** 詳細面板加上留言串與附件上傳
+  - 檔案：`web/src/components/IssueDetail.vue`、`web/src/components/CommentThread.vue`
+  - 驗證：playwright 留言、上傳、下載
+  - commit：`feat: 詳細面板加入留言與附件（S5-2）`
+
+### S6 Jira 匯入
+
+開工前提：查清 Jira ADF 格式、附件下載 API、使用者 email 是否可見（隱私設定可能藏起來），結果寫在本段底下。
+
+- **S6-1** 新增匯入程式：使用者、Sprint、單、父層、關聯、標籤；ADF 轉 Markdown；以 Jira 單號 upsert
+  - 檔案：`api/cmd/import-jira/`、`api/internal/importer/`
+  - 驗證：先寫 `api/internal/importer/importer_test.go`（固定樣本資料），`go test ./internal/importer/...`；再對真實 IINI 實跑並核對數量
+  - commit：`feat: 新增 Jira 匯入（S6-1）`
+- **S6-2** 匯入留言與附件
+  - 檔案：`api/internal/importer/`
+  - 驗證：`importer_test.go` 加案例；實跑後抽查有附件的單
+  - commit：`feat: Jira 匯入加入留言與附件（S6-2）`
+
+### S7 3D 城市
+
+- **S7-1** 新增城市佈局純函式（街區排列、樓層數、狀態對應外觀）
+  - 檔案：`web/src/city/layout.ts`
+  - 驗證：先寫 `web/src/city/layout.test.ts`，`npx vitest run src/city`
+  - commit：`feat: 新增城市佈局計算（S7-1）`
+- **S7-2** 新增 Three.js 城市場景（方塊建築、拖曳旋轉、滾輪縮放、點擊開詳細面板、依 Sprint / 負責人篩選）
+  - 檔案：`web/src/city/CityScene.ts`、`web/src/views/City.vue`
+  - 驗證：playwright 截圖、點建築開面板；量測 840 棟時的 FPS（3D 畫面無法用單元測試驗）
+  - commit：`feat: 新增 3D 城市畫面（S7-2）`
+
+### S8 即時同步
+
+- **S8-1** 新增 WebSocket 廣播（單、Sprint、留言變更）
+  - 檔案：`api/internal/realtime/`
+  - 驗證：先寫 `api/internal/realtime/hub_test.go`，`go test ./internal/realtime/...`
+  - commit：`feat: 新增即時同步廣播（S8-1）`
+- **S8-2** 前端訂閱廣播並更新資料
+  - 檔案：`web/src/realtime.ts`、`web/src/stores/`
+  - 驗證：playwright 開兩個 browser context，一邊改另一邊 2 秒內更新
+  - commit：`feat: 前端接上即時同步（S8-2）`
+
+### S9 部署
+
+- **S9-1** 新增正式環境 compose（nginx 提供前端並代理 API、資料 volume、每日 `pg_dump` 備份）
+  - 檔案：`deploy/`
+  - 驗證：在公司內部主機實跑，從另一台電腦登入；確認備份檔產生（部署設定只能實機驗）
+  - commit：`feat: 新增正式環境部署設定（S9-1）`
+- **S9-2** 撰寫部署與匯入操作文件
+  - 檔案：`docs/deploy.md`
+  - 驗證：照文件在乾淨環境走一次
+  - commit：`docs: 新增部署文件（S9-2）`
+
+### 測試清單（使用者 2026-10-06 批准）
+
+- `api/internal/auth/auth_test.go`：登入成功；密碼錯 401；停用帳號 401；member 建帳號 403；DB 存的是雜湊
+- `api/internal/issue/issue_test.go`：新增、修改、查詢；子任務父層規則；缺標題或狀態不合法 400；member 刪除 403、admin 刪除為軟刪除
+- `api/internal/sprint/sprint_test.go`：同時只能一個進行中 Sprint；把單移進 Sprint
+- `api/internal/comment/comment_test.go`：只有作者能改自己的留言
+- `api/internal/attachment/attachment_test.go`：超過 20MB 被擋；未登入下載 401
+- `api/internal/importer/importer_test.go`：ADF 轉 Markdown 各寫法；連跑兩次數量不變；欄位變更會更新；子任務先於父層出現仍接得上
+- `web/src/city/layout.test.ts`：同資料排出同城市；樓層數 = 子任務數；狀態對應外觀
+- `api/internal/realtime/hub_test.go`：有訂閱的連線收得到變更；未登入連線被拒
