@@ -4,7 +4,7 @@
 
 ## 關鍵檔案
 
-- `main.go`：`echo -n '<密碼>' | DATABASE_URL=... go run ./cmd/admin -username <帳號> -name <顯示名稱>`；會先跑 migration，帳號轉小寫，建立 role=admin、active=true 的帳號
+- `main.go`：`echo -n '<密碼>' | DATABASE_URL=... go run ./cmd/admin -username <帳號> -name <顯示名稱>`；帳號過 `user.NormalizeUsername`（去空白、轉小寫、檢查格式）、密碼過 `user.ValidatePassword`，接著跑 migration，建立 role=admin、active=true 的帳號
 
 ## 慣例與約束
 
