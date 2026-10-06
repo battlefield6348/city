@@ -4,6 +4,7 @@ Go 後端（gin + gorm + PostgreSQL），提供 IINI City 的 REST API。
 
 ## 關鍵檔案
 
+- `cmd/admin/`：建立第一個 admin 的 CLI（密碼走 stdin）
 - `cmd/server/main.go`：進入點。讀環境變數 `DATABASE_URL`（必填）、`PORT`（預設 8080），連 DB、跑 migration、啟動 gin
 - `internal/db/db.go`：`Open(dsn)` 建立 gorm 連線
 - `internal/server/server.go`：`NewRouter(db)` 掛路由；`/healthz` 會 ping DB，連不上回 503 並固定回 `"db":"unavailable"`（錯誤原文只寫 log；此端點不需登入，不可回傳連線細節）
@@ -14,7 +15,8 @@ Go 後端（gin + gorm + PostgreSQL），提供 IINI City 的 REST API。
 
 - migration 寫法跟團隊其他專案一樣用 gormigrate；清單為空時 gormigrate 會回 `ErrNoMigrationDefined`，所以 `Run` 遇到空清單直接跳過
 - go.mod 宣告 `go 1.25.0`；本機 Go 1.22 靠 `GOTOOLCHAIN=auto` 自動下載 1.25 工具鏈
-- 檢查：`go vet ./...`；測試：`go test ./...`
+- 檢查：`go vet ./...`；測試：`go test ./...`（要先 `docker compose up -d postgres`；每個套件用 `testutil.NewDB` 拿獨立的測試資料庫）
+- 加依賴後用 `GOTOOLCHAIN=go1.25.0 go mod tidy`：`go get` 抓最新版時可能把 go.mod 的 `go` 拉到 1.26（實際發生過，x/crypto v0.57 需要 1.26），Dockerfile 的 golang:1.25 就 build 不過
 
 ## 與上層的關係
 

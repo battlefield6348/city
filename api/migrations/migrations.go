@@ -6,7 +6,9 @@ import (
 )
 
 // all 依時間順序列出所有 migration；ID 用 YYYYMMDDHHMM_描述。
-var all = []*gormigrate.Migration{}
+var all = []*gormigrate.Migration{
+	createUsersAndSessions,
+}
 
 // Run 套用尚未執行的 migration。
 func Run(db *gorm.DB) error {

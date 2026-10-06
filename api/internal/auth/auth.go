@@ -1,0 +1,186 @@
+// Package auth 處理登入 session、驗證 middleware 與本人帳號 API。
+package auth
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+
+	"iini-city/api/internal/user"
+)
+
+// SessionTTL 是登入後 token 的有效期限。
+const SessionTTL = 7 * 24 * time.Hour
+
+const sessionKey = "currentSessionID"
+
+type Session struct {
+	ID        int64
+	TokenHash string
+	UserID    int64
+	ExpiresAt time.Time
+	CreatedAt time.Time
+}
+
+// dummyHash 讓「帳號不存在」也跑一次 bcrypt，回應時間不會洩漏帳號是否存在。
+var dummyHash, _ = user.HashPassword("dummy-password-for-timing")
+
+func hashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+func newToken() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+func abort(c *gin.Context, code int, msg string) {
+	c.AbortWithStatusJSON(code, gin.H{"error": msg})
+}
+
+// Middleware 驗證 Authorization: Bearer <token>，把登入者放進 context；
+// token 不存在、過期或帳號已停用都回 401。
+func Middleware(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		token, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
+		if !ok || token == "" {
+			abort(c, http.StatusUnauthorized, "請先登入")
+			return
+		}
+		var s Session
+		err := db.Where("token_hash = ? AND expires_at > now()", hashToken(token)).First(&s).Error
+		if err != nil {
+			abort(c, http.StatusUnauthorized, "登入已失效，請重新登入")
+			return
+		}
+		var u user.User
+		if err := db.First(&u, s.UserID).Error; err != nil || !u.Active {
+			abort(c, http.StatusUnauthorized, "登入已失效，請重新登入")
+			return
+		}
+		user.SetCurrent(c, &u)
+		c.Set(sessionKey, s.ID)
+		c.Next()
+	}
+}
+
+// RequireAdmin 必須掛在 Middleware 之後。
+func RequireAdmin(c *gin.Context) {
+	if user.Current(c).Role != user.RoleAdmin {
+		abort(c, http.StatusForbidden, "需要管理員權限")
+		return
+	}
+	c.Next()
+}
+
+// RevokeSessions 讓該帳號所有已登入的 token 失效（admin 重設密碼時用）。
+func RevokeSessions(tx *gorm.DB, userID int64) error {
+	return tx.Where("user_id = ?", userID).Delete(&Session{}).Error
+}
+
+// Register 掛上 /auth/login（不需登入）與 /auth/logout、/me、/me/password（需登入）。
+func Register(api *gin.RouterGroup, db *gorm.DB) {
+	api.POST("/auth/login", login(db))
+
+	authed := api.Group("", Middleware(db))
+	authed.POST("/auth/logout", logout(db))
+	authed.GET("/me", func(c *gin.Context) { c.JSON(http.StatusOK, user.Current(c)) })
+	authed.PUT("/me/password", changePassword(db))
+}
+
+func login(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var req struct {
+			Username string `json:"username"`
+			Password string `json:"password"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			abort(c, http.StatusBadRequest, "請輸入帳號與密碼")
+			return
+		}
+		var u user.User
+		err := db.Where("username = ?", strings.ToLower(strings.TrimSpace(req.Username))).First(&u).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			user.CheckPassword(&dummyHash, req.Password)
+		} else if err != nil {
+			abort(c, http.StatusInternalServerError, "登入失敗")
+			return
+		}
+		if err != nil || !u.Active || !user.CheckPassword(u.PasswordHash, req.Password) {
+			abort(c, http.StatusUnauthorized, "帳號或密碼錯誤")
+			return
+		}
+
+		token, err := newToken()
+		if err != nil {
+			abort(c, http.StatusInternalServerError, "登入失敗")
+			return
+		}
+		s := Session{TokenHash: hashToken(token), UserID: u.ID, ExpiresAt: time.Now().Add(SessionTTL)}
+		if err := db.Create(&s).Error; err != nil {
+			abort(c, http.StatusInternalServerError, "登入失敗")
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"token": token, "expires_at": s.ExpiresAt, "user": u})
+	}
+}
+
+func logout(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if err := db.Delete(&Session{}, c.MustGet(sessionKey)).Error; err != nil {
+			abort(c, http.StatusInternalServerError, "登出失敗")
+			return
+		}
+		c.Status(http.StatusNoContent)
+	}
+}
+
+// changePassword 改本人密碼；成功後其他裝置的登入失效，目前這個保留。
+func changePassword(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var req struct {
+			OldPassword string `json:"old_password"`
+			NewPassword string `json:"new_password"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			abort(c, http.StatusBadRequest, "格式錯誤")
+			return
+		}
+		u := user.Current(c)
+		if !user.CheckPassword(u.PasswordHash, req.OldPassword) {
+			abort(c, http.StatusBadRequest, "舊密碼錯誤")
+			return
+		}
+		if len(req.NewPassword) < user.MinPasswordLength {
+			abort(c, http.StatusBadRequest, "新密碼至少 8 個字元")
+			return
+		}
+		hash, err := user.HashPassword(req.NewPassword)
+		if err != nil {
+			abort(c, http.StatusInternalServerError, "更新密碼失敗")
+			return
+		}
+		err = db.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Model(u).Updates(map[string]any{"password_hash": hash, "updated_at": time.Now()}).Error; err != nil {
+				return err
+			}
+			return tx.Where("user_id = ? AND id <> ?", u.ID, c.MustGet(sessionKey)).Delete(&Session{}).Error
+		})
+		if err != nil {
+			abort(c, http.StatusInternalServerError, "更新密碼失敗")
+			return
+		}
+		c.Status(http.StatusNoContent)
+	}
+}

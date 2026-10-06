@@ -5,6 +5,7 @@
 ## 關鍵檔案
 
 - `server.go`：`NewRouter(db)` 用 `gin.Default()` 建 router 並掛路由；`healthz` 用 2 秒 timeout ping DB，成功回 200 `{"status":"ok","db":"ok"}`，失敗回 503 `{"status":"error","db":"unavailable"}`
+  - `/api`：`auth.Register` 掛登入與本人 API；`/api/users` 先掛 `auth.Middleware` + `auth.RequireAdmin` 再交給 `user.Register`（注入 `auth.RevokeSessions`）
 
 ## 慣例與約束
 

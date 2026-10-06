@@ -8,12 +8,19 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+
+	"iini-city/api/internal/auth"
+	"iini-city/api/internal/user"
 )
 
 // NewRouter 建立 API 路由。
 func NewRouter(db *gorm.DB) *gin.Engine {
 	r := gin.Default()
 	r.GET("/healthz", healthz(db))
+
+	api := r.Group("/api")
+	auth.Register(api, db)
+	user.Register(api.Group("/users", auth.Middleware(db), auth.RequireAdmin), db, auth.RevokeSessions)
 	return r
 }
 
