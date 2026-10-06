@@ -142,7 +142,8 @@ func list(db *gorm.DB) gin.HandlerFunc {
 		switch sp := c.Query("sprint"); sp {
 		case "":
 		case "none":
-			q = q.Where("issues.sprint_id IS NULL")
+			// Backlog 包含停在已結束 Sprint 裡的單（例如重新打開或救回的，使用者決定），跟 Jira 一樣
+			q = q.Where("issues.sprint_id IS NULL OR issues.sprint_id IN (SELECT id FROM sprints WHERE state = 'closed')")
 		case "active":
 			q = q.Where("issues.sprint_id = (SELECT id FROM sprints WHERE state = 'active')")
 		default:
@@ -590,20 +591,21 @@ func update(db *gorm.DB) gin.HandlerFunc {
 				changes["assignee_id"] = assigneeID
 			}
 			// 改 Sprint、或改類型時都要確認排得進去（大型工作、子任務不能在 Sprint 裡）
-			if hasSprint || (hasType && newType != i.Type) {
-				newSprint := i.SprintID
-				if hasSprint {
-					newSprint = sprintID
-					changes["sprint_id"] = sprintID
+			if hasSprint {
+				if err := checkSprint(tx, sprintID, newType); err != nil {
+					return err
 				}
-				if !hasSprint && newSprint != nil && !newType.storyLevel() {
+				changes["sprint_id"] = sprintID
+			} else if hasType && newType != i.Type && i.SprintID != nil && !newType.storyLevel() {
+				// 已結束的 Sprint 只是歷史紀錄：直接移出（使用者決定）；進行中或未開始的才擋
+				var state string
+				if err := tx.Raw(`SELECT state FROM sprints WHERE id = ? FOR SHARE`, *i.SprintID).Scan(&state).Error; err != nil {
+					return err
+				}
+				if state != "closed" {
 					return badRequest("這張單在 Sprint 裡，請先移回 Backlog 再改類型")
 				}
-				if hasSprint {
-					if err := checkSprint(tx, newSprint, newType); err != nil {
-						return err
-					}
-				}
+				changes["sprint_id"] = nil
 			}
 
 			if len(changes) > 0 {

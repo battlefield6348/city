@@ -3,7 +3,9 @@ package sprint_test
 import (
 	"fmt"
 	"net/http"
+	"sync"
 	"testing"
+	"time"
 
 	"iini-city/api/internal/testutil"
 	"iini-city/api/internal/user"
@@ -115,5 +117,126 @@ func TestMoveIssueIntoSprint(t *testing.T) {
 	e.Do("POST", fmt.Sprintf("/api/sprints/%d/complete", s.ID), token, map[string]any{"move_to": nil})
 	if w := e.Do("PATCH", "/api/issues/"+story, token, map[string]any{"sprint_id": s.ID}); w.Code != http.StatusBadRequest {
 		t.Errorf("排進已結束的 Sprint 應回 400，實際 %d: %s", w.Code, w.Body)
+	}
+}
+
+// 一人結束 Sprint（未完成移到 S2），同時另一人把單移到 S2，不能死鎖。
+func TestCompleteAndMoveNoDeadlock(t *testing.T) {
+	e := testutil.NewEnv(t, "sprint")
+	e.SeedUser("ruby", "ruby-pass", user.RoleMember)
+	token := e.Login("ruby", "ruby-pass")
+
+	for round := 0; round < 20; round++ {
+		s1 := createSprint(t, e, token, fmt.Sprintf("R%d-1", round))
+		s2 := createSprint(t, e, token, fmt.Sprintf("R%d-2", round))
+		keys := make([]string, 3)
+		for k := range keys {
+			keys[k] = createIssue(t, e, token, map[string]any{"type": "story", "summary": "x", "sprint_id": s1.ID})
+		}
+		e.Do("POST", fmt.Sprintf("/api/sprints/%d/start", s1.ID), token, map[string]any{})
+
+		codes := make([]int, len(keys)+1)
+		var wg sync.WaitGroup
+		wg.Add(len(codes))
+		go func() {
+			defer wg.Done()
+			codes[0] = e.Do("POST", fmt.Sprintf("/api/sprints/%d/complete", s1.ID), token, map[string]any{"move_to": s2.ID}).Code
+		}()
+		for k, key := range keys {
+			go func() {
+				defer wg.Done()
+				codes[k+1] = e.Do("PATCH", "/api/issues/"+key, token, map[string]any{"sprint_id": s2.ID}).Code
+			}()
+		}
+		wg.Wait()
+		for _, c := range codes {
+			if c != http.StatusOK {
+				t.Fatalf("第 %d 輪結束 Sprint 與搬單同時進行應都回 200，實際 %v", round, codes)
+			}
+		}
+	}
+}
+
+// 已結束 Sprint 裡沒 Done 的單算 Backlog；也能改成大型工作（順便移出舊 Sprint）。
+func TestClosedSprintUnfinishedIsBacklog(t *testing.T) {
+	e := testutil.NewEnv(t, "sprint")
+	e.SeedUser("ruby", "ruby-pass", user.RoleMember)
+	token := e.Login("ruby", "ruby-pass")
+	s := createSprint(t, e, token, "IINI 衝刺 1")
+	reopened := createIssue(t, e, token, map[string]any{"type": "story", "summary": "重新打開", "sprint_id": s.ID, "status": "done"})
+	done := createIssue(t, e, token, map[string]any{"type": "story", "summary": "維持 Done", "sprint_id": s.ID, "status": "done"})
+	e.Do("POST", fmt.Sprintf("/api/sprints/%d/start", s.ID), token, map[string]any{})
+	e.Do("POST", fmt.Sprintf("/api/sprints/%d/complete", s.ID), token, map[string]any{"move_to": nil})
+
+	if w := e.Do("PATCH", "/api/issues/"+reopened, token, map[string]any{"status": "todo"}); w.Code != http.StatusOK {
+		t.Fatalf("重新打開應回 200，實際 %d", w.Code)
+	}
+	var list []struct {
+		Key string `json:"key"`
+	}
+	testutil.Decode(t, e.Do("GET", "/api/issues?sprint=none", token, nil), &list)
+	got := map[string]bool{}
+	for _, i := range list {
+		got[i.Key] = true
+	}
+	if !got[reopened] {
+		t.Errorf("已結束 Sprint 裡重新打開的 %s 應出現在 Backlog，實際 %v", reopened, list)
+	}
+	// Backlog 只看沒 Done 的是前端的事；API 的 sprint=none 也會回 Done 的，這裡只確認重新打開的有出現
+
+	w := e.Do("PATCH", "/api/issues/"+done, token, map[string]any{"type": "epic"})
+	if w.Code != http.StatusOK {
+		t.Fatalf("已結束 Sprint 裡的單改成大型工作應回 200，實際 %d: %s", w.Code, w.Body)
+	}
+	var d struct {
+		SprintID *int64 `json:"sprint_id"`
+	}
+	testutil.Decode(t, w, &d)
+	if d.SprintID != nil {
+		t.Errorf("改成大型工作後應移出舊 Sprint，實際 sprint_id=%d", *d.SprintID)
+	}
+}
+
+// 開始 Sprint 一律從今天開始；結束日＝今天＋原計畫長度（沒有就 14 天）。
+func TestStartDates(t *testing.T) {
+	e := testutil.NewEnv(t, "sprint")
+	e.SeedUser("ruby", "ruby-pass", user.RoleMember)
+	token := e.Login("ruby", "ruby-pass")
+	y, m, d := time.Now().Date()
+	today := time.Date(y, m, d, 0, 0, 0, 0, time.Local)
+	ymd := func(t time.Time) string { return t.Format("2006-01-02") }
+
+	start := func(id int64, body map[string]any) (int, map[string]any) {
+		w := e.Do("POST", fmt.Sprintf("/api/sprints/%d/start", id), token, body)
+		var s map[string]any
+		testutil.Decode(t, w, &s)
+		return w.Code, s
+	}
+	complete := func(id int64) {
+		e.Do("POST", fmt.Sprintf("/api/sprints/%d/complete", id), token, map[string]any{"move_to": nil})
+	}
+
+	// 有計畫日期（10 天）：從今天開始，長度沿用 10 天
+	w := e.Do("POST", "/api/sprints", token, map[string]any{"name": "計畫", "start_date": "2026-01-01", "end_date": "2026-01-11"})
+	var planned sprintJSON
+	testutil.Decode(t, w, &planned)
+	code, s := start(planned.ID, map[string]any{})
+	if code != http.StatusOK || s["start_date"] != ymd(today) || s["end_date"] != ymd(today.AddDate(0, 0, 10)) {
+		t.Fatalf("有計畫日期時應從今天開始、長度 10 天，實際 %d %v", code, s)
+	}
+	complete(planned.ID)
+
+	// 沒有計畫日期：今天 + 14 天
+	plain := createSprint(t, e, token, "沒有日期")
+	code, s = start(plain.ID, map[string]any{})
+	if code != http.StatusOK || s["start_date"] != ymd(today) || s["end_date"] != ymd(today.AddDate(0, 0, 14)) {
+		t.Fatalf("沒有計畫日期時應今天起 14 天，實際 %d %v", code, s)
+	}
+	complete(plain.ID)
+
+	// 結束日早於今天（開始日）回 400，不能默默改掉
+	bad := createSprint(t, e, token, "錯的結束日")
+	if code, s = start(bad.ID, map[string]any{"end_date": ymd(today.AddDate(0, 0, -1))}); code != http.StatusBadRequest {
+		t.Fatalf("結束日早於開始日應回 400，實際 %d %v", code, s)
 	}
 }

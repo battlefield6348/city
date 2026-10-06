@@ -6,7 +6,7 @@
 
 - `issue.go`：類型 / 狀態 / 優先度 / 關聯類型的列舉與 `Valid()`；`checkParent`（層級規則）；`Key` / `parseKey`（`IINI-<number>`，不分大小寫）；`Labels`（JSONB 字串陣列）、`Date` / `ParseDate`（`YYYY-MM-DD`，sprint 套件也用）；回應格式 `summaryJSON`（清單用）、`detailJSON`（加描述、子項目、關聯）
 - `handlers.go`：`Register(g, db, requireAdmin)` 掛
-  - `GET ""`：篩選參數 `status`、`type`（逗號分隔多個）、`assignee`（id 或 `none`）、`label`、`parent`（單號）、`q`（標題或單號，ILIKE）、`sprint`（id、`none`＝Backlog、`active`＝進行中的 Sprint）、`deleted=only`（只列已刪除，admin 限定）；依單號新到舊，上限 5000（超過會被截斷且沒有提示）；只讀 `summaryColumns`，不讀 description；另加 `childCountColumns`，回應多 `children_total`、`children_done`（未刪除的子項目數與 Done 數；只有清單有，詳細資料不帶）
+  - `GET ""`：篩選參數 `status`、`type`（逗號分隔多個）、`assignee`（id 或 `none`）、`label`、`parent`（單號）、`q`（標題或單號，ILIKE）、`sprint`（id、`none`＝Backlog〔沒排 Sprint，或停在已結束 Sprint 裡〕、`active`＝進行中的 Sprint）、`deleted=only`（只列已刪除，admin 限定）；依單號新到舊，上限 5000（超過會被截斷且沒有提示）；只讀 `summaryColumns`，不讀 description；另加 `childCountColumns`，回應多 `children_total`、`children_done`（未刪除的子項目數與 Done 數；只有清單有，詳細資料不帶）
   - `POST ""`、`GET/PATCH "/:key"`、`DELETE "/:key"` 與 `POST "/:key/restore"`（admin）、`POST "/:key/links"`、`DELETE "/:key/links/:id"`
 - `issue_test.go`：新增修改查詢、層級規則、輸入驗證、刪除權限與軟刪除、救回時的層級、同時互相加關聯不死鎖、關聯 API、關鍵字與標籤篩選（測試 DB `iini_test_issue`）
 
@@ -21,7 +21,7 @@
 - 鎖：`findLocked(tx, key, lock)`。要修改的單用 `forUpdate`；只需要「存在且不會被刪」的單（父層、關聯兩端）用 `forShare`。兩個 SHARE 互不阻擋，所以同時互相加關聯不會死鎖（全用 FOR UPDATE 時實測會 `deadlock detected`）；SHARE 仍會擋住刪除的 FOR UPDATE，「刪父層」與「新增或改到這個父層底下」照樣互斥。新增會鎖兩張單以上的路徑時，照這個原則選強度
 - PATCH 用 `map[string]json.RawMessage` 判斷欄位有沒有給：`parent_key`、`assignee_id`、`due_date` 送 null 代表清空，沒給代表不動；`description`、`labels` 送 null 也會變成空字串、空陣列；`type`、`status`、`summary`、`priority` 送 null 回 400
 - 負責人必須是存在且啟用的帳號；回報人是建立者
-- `sprint_id`：只有 Story / Task / Bug / Feature 能排進 Sprint，已結束的 Sprint 不能排（`checkSprint`，對 Sprint 加 FOR SHARE）；在 Sprint 裡的單不能改成大型工作或子任務，要先移回 Backlog
+- `sprint_id`：只有 Story / Task / Bug / Feature 能排進 Sprint，已結束的 Sprint 不能排（`checkSprint`，對 Sprint 加 FOR SHARE）；在進行中或未開始 Sprint 裡的單不能改成大型工作或子任務，要先移回 Backlog；在已結束 Sprint 裡的單可以改，改的同時清掉 `sprint_id`（使用者決定）
 - 關聯存單向（source <type> target），查詢時兩個方向都列出，`direction` 標 `outward` / `inward`；指向已刪除單的關聯不顯示、也不能刪（回 404），救回後會再出現；所有成員都能刪關聯（使用者決定）
 - 錯誤訊息用 `badRequest(...)` 包成 400，`respondErr` 統一轉成 HTTP 回應
 

@@ -29,3 +29,10 @@ export function daysLeft(s: Sprint): number | null {
   const end = new Date(`${s.end_date}T23:59:59`);
   return Math.ceil((end.getTime() - Date.now()) / 86_400_000);
 }
+
+// 看板標題用：「剩 N 天」，過了結束日顯示「已到期」
+export function daysLeftLabel(s: Sprint): string | null {
+  const n = daysLeft(s);
+  if (n === null) return null;
+  return n > 0 ? `剩 ${n} 天` : '已到期';
+}

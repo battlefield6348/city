@@ -34,6 +34,7 @@
 - 刪除還有子項目（未刪除）的單會被擋下，要先移走或刪掉子項目（2026-10-06 使用者決定）；admin 可救回已刪除的單
 - 改類型只檢查未刪除的子項目，救回時再檢查層級（2026-10-06 使用者決定）；所有成員都能刪關聯（2026-10-06 使用者決定）
 - Sprint：所有成員都能建立、開始、結束；同時只能有一個進行中；只有 Story / Task / Bug / Feature 能排進 Sprint（子任務跟著父層，大型工作不排，照 IINI 衝刺 15 的實際內容）；結束時未 Done 的單由操作者選擇移到 Backlog 或某個未開始的 Sprint（2026-10-06 使用者決定）
+- 已結束 Sprint 裡沒 Done 的單算 Backlog；開始 Sprint 一律從今天開始，結束日＝今天＋原計畫長度（沒有就 14 天）；已結束 Sprint 裡的單可以改類型，改時移出舊 Sprint（2026-10-06 使用者決定）
 - 看板欄位順序照 Jira 看板 34：IDEA → To Do → In Progress → IN REVIEW → Done；卡片顯示子任務完成數
 - 優先度沿用 Jira 5 級（Highest～Lowest），預設 Medium；關聯類型沿用 Jira 4 種（Blocks、Cloners、Duplicate、Relates）
 - 父子層級照 IINI 實際資料：大型工作不能有父層；Story / Task / Feature / Bug 的父層只能是大型工作（可不填）；子任務的父層必填，只能是 Story / Task / Feature / Bug
@@ -140,6 +141,8 @@
 
 開工前提：查清 Jira ADF 格式、附件下載 API、使用者 email 是否可見（隱私設定可能藏起來），結果寫在本段底下。
 
+注意（S4 code review）：Jira 的子任務會繼承父層的 sprint 欄位，匯入時只能替 Story / Task / Bug / Feature 寫 `sprint_id`；`complete` 搬單不分類型，DB 也沒有限制。
+
 - **S6-1** 新增匯入程式：使用者、Sprint、單、父層、關聯、標籤；ADF 轉 Markdown；以 Jira 單號 upsert
   - 檔案：`api/cmd/import-jira/`、`api/internal/importer/`
   - 驗證：先寫 `api/internal/importer/importer_test.go`（固定樣本資料），`go test ./internal/importer/...`；再對真實 IINI 實跑並核對數量
@@ -190,6 +193,7 @@
 - `api/internal/issue/issue_test.go`：新增、修改、查詢；子任務父層規則；缺標題或狀態不合法 400；member 刪除 403、admin 刪除為軟刪除
 - `api/internal/issue/issue_test.go`（S3 code review 後追加，2026-10-06 批准）：救回時層級不合法回 400；同時互相加關聯不死鎖；關聯 API（新增、雙向顯示、重複擋下、刪除、指向已刪除單的關聯不能刪）；關鍵字 % 跳脫與含空白的標籤篩選
 - `api/internal/sprint/sprint_test.go`：同時只能一個進行中 Sprint；把單移進 Sprint
+- `api/internal/sprint/sprint_test.go`（S4 code review 後追加，2026-10-06 批准）：結束 Sprint 與搬單同時進行不死鎖；已結束 Sprint 裡未完成的單算 Backlog、可改類型；開始日期規則
 - `api/internal/comment/comment_test.go`：只有作者能改自己的留言
 - `api/internal/attachment/attachment_test.go`：超過 20MB 被擋；未登入下載 401
 - `api/internal/importer/importer_test.go`：ADF 轉 Markdown 各寫法；連跑兩次數量不變；欄位變更會更新；子任務先於父層出現仍接得上

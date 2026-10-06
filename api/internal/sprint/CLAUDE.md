@@ -8,16 +8,18 @@ Sprint 的模型與 API（建立、修改、開始、結束）。
   - `GET ""`：排序為進行中 → 未開始（舊到新）→ 已結束（新到舊）
   - `POST ""`：沒給名稱就用「IINI 衝刺 <目前 Sprint 數 + 1>」
   - `PATCH "/:id"`：改名稱、目標、日期；已結束的不能改
-  - `POST "/:id/start"`：只能開始未開始的；開始日預設今天（本地時區）、結束日預設開始日 + 14 天（`DefaultLength`）
+  - `POST "/:id/start"`：只能開始未開始的；開始日預設今天（本地時區），**不用**預先存的計畫開始日（使用者決定）；結束日預設今天 + 原計畫長度（存的 end − start），沒有計畫就 + 14 天（`DefaultLength`）；有給結束日但早於開始日回 400
   - `POST "/:id/complete"`：body `{"move_to": <未開始的 Sprint id> | null}`；把還沒 Done 的單搬過去（null 回 Backlog），回 `{"sprint", "moved"}`
-- `sprint_test.go`：同時只能一個進行中、把單排進 Sprint（測試 DB `iini_test_sprint`）
+- `sprint_test.go`：同時只能一個進行中、把單排進 Sprint、結束與搬單同時進行不死鎖、已結束 Sprint 裡未完成的單算 Backlog、開始日期規則（測試 DB `iini_test_sprint`）
 
 ## 慣例與約束
 
 - 所有登入者都能操作 Sprint（使用者決定），沒有掛 `RequireAdmin`
 - 「同時只能一個進行中」由 DB 唯一索引 `sprints_one_active_idx` 保證，`start` 撞到 23505 轉成 400
-- `lockSprint` 用 FOR UPDATE；`issue.checkSprint` 排單時對 Sprint 用 FOR SHARE，所以結束 Sprint 搬單與同時排單互斥
+- 鎖：`lockSprint`（要改狀態的 Sprint）用 FOR UPDATE；`complete` 的 move_to 目標只需要「存在、狀態不變」，用 FOR SHARE；`issue.checkSprint` 排單時也用 FOR SHARE。目標曾用 FOR UPDATE，跟「同時把單排進目標」實測會死鎖
 - 今天的日期要用 `time.Now().Date()` 組本地時區，不要用 `Truncate(24*time.Hour)`（以 UTC 切，台北早上 8 點前會變前一天）
+- 已結束的 Sprint 只是歷史：裡面沒 Done 的單算 Backlog（`/api/issues?sprint=none` 會列出），可以直接排進新的 Sprint（使用者決定）
+- `complete` 的 UPDATE 不分類型；子任務、大型工作不該有 `sprint_id`，這只靠 API 擋，DB 沒有限制（S6 匯入時要注意）
 - 單的 `sprint_id` 由 issue 套件管（`PATCH /api/issues/:key {"sprint_id": ...}`），本套件只在結束 Sprint 時直接 UPDATE issues
 
 ## 與上層的關係

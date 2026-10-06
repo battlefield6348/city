@@ -5,7 +5,7 @@ import { NButton, NDrawer, NDrawerContent, NEmpty, NSelect, NSpace, NSpin, NTag,
 
 import { api } from '@/api/client';
 import { PRIORITY_LABELS, STATUS_LABELS, TYPE_LABELS, type IssueDetail, type IssueStatus, type IssueSummary } from '@/api/issues';
-import { BOARD_COLUMNS, SPRINT_TYPES, daysLeft, type Sprint } from '@/api/sprints';
+import { BOARD_COLUMNS, SPRINT_TYPES, daysLeftLabel, type Sprint } from '@/api/sprints';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
 import { useAuthStore } from '@/stores/auth';
@@ -63,7 +63,8 @@ async function drop(status: IssueStatus) {
   try {
     await api('PATCH', `/issues/${card.key}`, { status });
   } catch (e) {
-    card.status = before;
+    // 失敗前若又被拖到別欄，就不蓋掉後來的狀態
+    if (card.status === status) card.status = before;
     message.error((e as Error).message);
   }
 }
@@ -78,8 +79,10 @@ function close() {
 }
 function onUpdated(updated: IssueDetail) {
   const idx = issues.value.findIndex((i) => i.key === updated.key);
+  if (idx < 0) return;
+  const card = issues.value[idx]!;
   // 詳細資料不帶子項目數，保留卡片上原本的數字
-  if (idx >= 0) issues.value[idx] = { ...issues.value[idx], ...updated, children_total: issues.value[idx]!.children_total, children_done: issues.value[idx]!.children_done };
+  issues.value[idx] = { ...card, ...updated, children_total: card.children_total, children_done: card.children_done };
 }
 // 面板裡可能把單移出 Sprint、改了子任務，關掉時重新載入
 watch(openKey, (key, prev) => {
@@ -103,7 +106,7 @@ const showComplete = ref(false);
           <h2 style="margin: 0">{{ active.name }}</h2>
           <span class="muted">
             {{ active.start_date }} ～ {{ active.end_date }}
-            <template v-if="daysLeft(active) !== null">（剩 {{ daysLeft(active) }} 天）</template>
+            <template v-if="daysLeftLabel(active)">（{{ daysLeftLabel(active) }}）</template>
             <template v-if="active.goal"> · {{ active.goal }}</template>
           </span>
         </div>

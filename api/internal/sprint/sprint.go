@@ -230,7 +230,8 @@ func update(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
-// start 開始 Sprint；開始日預設今天、結束日預設開始日加兩週。同時只能有一個進行中（DB 唯一索引保證）。
+// start 開始 Sprint。開始日預設今天（不用預先存的計畫日期，使用者決定）；
+// 結束日預設今天加上原計畫長度，沒有計畫就加兩週。同時只能有一個進行中（DB 唯一索引保證）。
 func start(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var req dateBody
@@ -252,18 +253,18 @@ func start(db *gorm.DB) gin.HandlerFunc {
 				return err
 			}
 			if startDate == nil {
-				startDate = s.StartDate
-			}
-			if startDate == nil {
 				// 用本地時區（容器設 Asia/Taipei）的今天；Truncate 是以 UTC 切，台北早上 8 點前會變成前一天
 				y, m, d := time.Now().Date()
 				startDate = &issue.Date{Time: time.Date(y, m, d, 0, 0, 0, 0, time.Local)}
 			}
 			if endDate == nil {
-				endDate = s.EndDate
-			}
-			if endDate == nil || endDate.Before(startDate.Time) {
-				endDate = &issue.Date{Time: startDate.Add(DefaultLength)}
+				length := DefaultLength
+				if s.StartDate != nil && s.EndDate != nil && s.EndDate.After(s.StartDate.Time) {
+					length = s.EndDate.Sub(s.StartDate.Time)
+				}
+				endDate = &issue.Date{Time: startDate.AddDate(0, 0, int(length.Hours()/24))}
+			} else if endDate.Before(startDate.Time) {
+				return badRequest("結束日不能早於開始日")
 			}
 			err = tx.Model(s).Updates(map[string]any{
 				"state": StateActive, "start_date": *startDate, "end_date": *endDate, "updated_at": time.Now(),
@@ -309,7 +310,8 @@ func complete(db *gorm.DB) gin.HandlerFunc {
 			}
 			if req.MoveTo != nil {
 				var target Sprint
-				if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&target, *req.MoveTo).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+				// 目標只需要「存在、狀態不變」，用 SHARE；用 UPDATE 會和「同時把單排進目標」死鎖（實測過）
+				if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).First(&target, *req.MoveTo).Error; errors.Is(err, gorm.ErrRecordNotFound) {
 					return badRequest("要移入的 Sprint 不存在")
 				} else if err != nil {
 					return err

@@ -19,6 +19,8 @@ const message = useMessage();
 const sprints = ref<Sprint[]>([]);
 const issues = ref<IssueSummary[]>([]);
 const loading = ref(false);
+// 每次 load 遞增；Sprint 名稱、目標的輸入框用它當 key，load 後重新掛載，存檔失敗時回到伺服器上的值
+const renderSeq = ref(0);
 
 // 只載入進行中與未開始的 Sprint 裡的單，加上 Backlog（沒排 Sprint、還沒 Done）
 async function load() {
@@ -33,6 +35,7 @@ async function load() {
       ...sprints.value.map((s) => api<IssueSummary[]>('GET', `/issues?sprint=${s.id}&type=${types}`))
     ]);
     issues.value = lists.flat();
+    renderSeq.value++;
   } catch (e) {
     message.error((e as Error).message);
   } finally {
@@ -43,12 +46,15 @@ onMounted(load);
 
 // 由舊到新排，跟 Jira backlog 的預設順序接近（尚未支援手動排序）
 const byNumber = (a: IssueSummary, b: IssueSummary) => Number(a.key.slice(5)) - Number(b.key.slice(5));
+// 停在已結束 Sprint 裡的單也算 Backlog（使用者決定），所以判斷「不在任何進行中／未開始的 Sprint」
+const openSprintIds = computed(() => new Set(sprints.value.map((s) => s.id)));
+const inBacklog = (i: IssueSummary) => i.sprint_id === null || !openSprintIds.value.has(i.sprint_id);
 const sections = computed(() => [
   ...sprints.value.map((s) => ({
     sprint: s as Sprint | null,
     issues: issues.value.filter((i) => i.sprint_id === s.id).sort(byNumber)
   })),
-  { sprint: null, issues: issues.value.filter((i) => i.sprint_id === null && i.status !== 'done').sort(byNumber) }
+  { sprint: null, issues: issues.value.filter((i) => inBacklog(i) && i.status !== 'done').sort(byNumber) }
 ]);
 
 const moveOptions = computed(() => [
@@ -116,8 +122,10 @@ function close() {
   router.push({ name: 'backlog' });
 }
 function onUpdated(updated: IssueDetail) {
-  const idx = issues.value.findIndex((i) => i.key === updated.key);
-  if (idx >= 0) Object.assign(issues.value[idx]!, { ...updated, children_total: issues.value[idx]!.children_total, children_done: issues.value[idx]!.children_done });
+  const row = issues.value.find((i) => i.key === updated.key);
+  if (!row) return;
+  // 詳細資料不帶子項目數，保留原本的數字
+  Object.assign(row, { ...updated, children_total: row.children_total, children_done: row.children_done });
 }
 watch(openKey, (key, prev) => {
   if (!key && prev) load();
@@ -134,7 +142,7 @@ watch(openKey, (key, prev) => {
       </n-space>
     </n-space>
 
-    <section v-for="sec in sections" :key="sec.sprint?.id ?? 'backlog'" class="section" :data-sprint="sec.sprint?.id ?? 'backlog'">
+    <section v-for="sec in sections" :key="`${sec.sprint?.id ?? 'backlog'}-${renderSeq}`" class="section" :data-sprint="sec.sprint?.id ?? 'backlog'">
       <n-space justify="space-between" align="center" class="section-head">
         <n-space v-if="sec.sprint" align="center">
           <n-input
@@ -171,7 +179,7 @@ watch(openKey, (key, prev) => {
         <n-tag size="small" :type="STATUS_TAG[i.status]">{{ STATUS_LABELS[i.status] }}</n-tag>
         <span class="assignee muted">{{ people.nameOf(i.assignee_id) }}</span>
         <n-select
-          :value="i.sprint_id ?? BACKLOG"
+          :value="inBacklog(i) ? BACKLOG : i.sprint_id!"
           :options="moveOptions"
           size="small"
           style="width: 150px"
