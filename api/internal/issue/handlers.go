@@ -55,6 +55,11 @@ func Register(g *gin.RouterGroup, db *gorm.DB, requireAdmin gin.HandlerFunc) {
 	g.DELETE("/:key/links/:id", removeLink(db))
 }
 
+// summaryColumns 是清單用的欄位（不含可能很長的 description）加上父層的 number。
+const summaryColumns = "issues.id, issues.number, issues.type, issues.status, issues.priority, issues.summary, " +
+	"issues.parent_id, issues.assignee_id, issues.reporter_id, issues.labels, issues.due_date, " +
+	"issues.created_at, issues.updated_at, issues.deleted_at, p.number AS parent_number"
+
 // row 是清單查詢結果：單本身加上父層的 number。
 type row struct {
 	Issue        `gorm:"embedded"`
@@ -74,7 +79,7 @@ func splitParam(c *gin.Context, name string) []string {
 // deleted=only（只列已刪除，admin 限定）。
 func list(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		q := db.Table("issues").Select("issues.*, p.number AS parent_number").
+		q := db.Table("issues").Select(summaryColumns).
 			Joins("LEFT JOIN issues p ON p.id = issues.parent_id")
 
 		if c.Query("deleted") == "only" {
@@ -146,27 +151,35 @@ func list(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
-// findLocked 依單號找未刪除的單並鎖住該列，給 transaction 內修改前使用。
-func findLocked(tx *gorm.DB, key string) (*Issue, error) {
+// 鎖的強度：要修改的單用 forUpdate；只需要它「存在且不會被刪」的單（父層、關聯兩端）用 forShare。
+// 兩個 SHARE 互不阻擋，同時互相加關聯、或改 X 的同時從 X 的父層加關聯到 X 都不會死鎖；
+// SHARE 仍會擋住刪除時的 FOR UPDATE，所以「刪父層」與「新增或改到這個父層底下」互斥。
+var (
+	forUpdate = clause.Locking{Strength: "UPDATE"}
+	forShare  = clause.Locking{Strength: "SHARE"}
+)
+
+// findLocked 依單號找未刪除的單並鎖住該列，給 transaction 內使用。
+func findLocked(tx *gorm.DB, key string, lock clause.Locking) (*Issue, error) {
 	n, ok := parseKey(key)
 	if !ok {
 		return nil, errNotFound
 	}
 	var i Issue
-	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("number = ? AND deleted_at IS NULL", n).First(&i).Error
+	err := tx.Clauses(lock).Where("number = ? AND deleted_at IS NULL", n).First(&i).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, errNotFound
 	}
 	return &i, err
 }
 
-// resolveParent 依父層單號找未刪除的單並鎖住；nil 代表沒有父層。
+// resolveParent 依父層單號找未刪除的單並加共享鎖；nil 代表沒有父層。
 // 鎖住父層是為了和「刪除父層時檢查有沒有子項目」互斥。
 func resolveParent(tx *gorm.DB, key *string) (*Issue, error) {
 	if key == nil {
 		return nil, nil
 	}
-	p, err := findLocked(tx, *key)
+	p, err := findLocked(tx, *key, forShare)
 	if errors.Is(err, errNotFound) {
 		return nil, badRequest("父層 %s 不存在", *key)
 	}
@@ -224,7 +237,7 @@ func loadDetail(tx *gorm.DB, i *Issue) (*detailJSON, error) {
 		}
 	}
 	var others []row
-	if err := tx.Table("issues").Select("issues.*, p.number AS parent_number").
+	if err := tx.Table("issues").Select(summaryColumns).
 		Joins("LEFT JOIN issues p ON p.id = issues.parent_id").
 		Where("issues.id IN ? AND issues.deleted_at IS NULL", otherIDs).Scan(&others).Error; err != nil {
 		return nil, err
@@ -472,7 +485,7 @@ func update(db *gorm.DB) gin.HandlerFunc {
 
 		var d *detailJSON
 		err = db.Transaction(func(tx *gorm.DB) error {
-			i, err := findLocked(tx, c.Param("key"))
+			i, err := findLocked(tx, c.Param("key"), forUpdate)
 			if err != nil {
 				return err
 			}
@@ -497,7 +510,7 @@ func update(db *gorm.DB) gin.HandlerFunc {
 					changes["parent_id"] = parentID
 				} else if parentID != nil {
 					var p Issue
-					if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&p, *parentID).Error; err != nil {
+					if err := tx.Clauses(forShare).First(&p, *parentID).Error; err != nil {
 						return err
 					}
 					parentType = &p.Type
@@ -550,7 +563,7 @@ func update(db *gorm.DB) gin.HandlerFunc {
 func remove(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		err := db.Transaction(func(tx *gorm.DB) error {
-			i, err := findLocked(tx, c.Param("key"))
+			i, err := findLocked(tx, c.Param("key"), forUpdate)
 			if err != nil {
 				return err
 			}
@@ -583,7 +596,7 @@ func restore(db *gorm.DB) gin.HandlerFunc {
 		var d *detailJSON
 		err := db.Transaction(func(tx *gorm.DB) error {
 			var i Issue
-			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("number = ?", n).First(&i).Error; err != nil {
+			if err := tx.Clauses(forUpdate).Where("number = ?", n).First(&i).Error; err != nil {
 				return err
 			}
 			if i.DeletedAt == nil {
@@ -591,11 +604,15 @@ func restore(db *gorm.DB) gin.HandlerFunc {
 			}
 			if i.ParentID != nil {
 				var p Issue
-				if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&p, *i.ParentID).Error; err != nil {
+				if err := tx.Clauses(forShare).First(&p, *i.ParentID).Error; err != nil {
 					return err
 				}
 				if p.DeletedAt != nil {
 					return badRequest("父層 %s 也已刪除，請先救回父層", Key(p.Number))
+				}
+				// 刪除期間父層可能改過類型（已刪除的子項目不擋改類型，使用者決定），救回時才檢查
+				if err := checkParent(i.Type, &p.Type); err != nil {
+					return badRequest("父層 %s 的類型已改變，無法救回：%s", Key(p.Number), err.Error())
 				}
 			}
 			if err := tx.Model(&i).Updates(map[string]any{"deleted_at": nil, "updated_at": time.Now()}).Error; err != nil {
@@ -633,11 +650,11 @@ func addLink(db *gorm.DB) gin.HandlerFunc {
 		}
 		var d *detailJSON
 		err := db.Transaction(func(tx *gorm.DB) error {
-			src, err := findLocked(tx, c.Param("key"))
+			src, err := findLocked(tx, c.Param("key"), forShare)
 			if err != nil {
 				return err
 			}
-			dst, err := findLocked(tx, req.TargetKey)
+			dst, err := findLocked(tx, req.TargetKey, forShare)
 			if errors.Is(err, errNotFound) {
 				return badRequest("關聯對象 %s 不存在", req.TargetKey)
 			} else if err != nil {
@@ -665,6 +682,7 @@ func addLink(db *gorm.DB) gin.HandlerFunc {
 }
 
 // removeLink 刪除本單的某條關聯（本單是 source 或 target 都可以）。
+// 對方已刪除的關聯在面板上看不到，也不能刪，救回對方後關聯還在。
 func removeLink(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		linkID, err := strconv.ParseInt(c.Param("id"), 10, 64)
@@ -673,11 +691,15 @@ func removeLink(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 		err = db.Transaction(func(tx *gorm.DB) error {
-			i, err := findLocked(tx, c.Param("key"))
+			i, err := findLocked(tx, c.Param("key"), forShare)
 			if err != nil {
 				return err
 			}
-			res := tx.Where("id = ? AND (source_id = ? OR target_id = ?)", linkID, i.ID, i.ID).Delete(&Link{})
+			res := tx.Exec(`
+DELETE FROM issue_links l USING issues s, issues t
+WHERE l.id = ? AND (l.source_id = ? OR l.target_id = ?)
+  AND s.id = l.source_id AND t.id = l.target_id
+  AND s.deleted_at IS NULL AND t.deleted_at IS NULL`, linkID, i.ID, i.ID)
 			if res.Error != nil {
 				return res.Error
 			}

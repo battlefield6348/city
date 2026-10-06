@@ -2,6 +2,9 @@ package issue_test
 
 import (
 	"net/http"
+	"net/url"
+	"strconv"
+	"sync"
 	"testing"
 
 	"iini-city/api/internal/testutil"
@@ -195,5 +198,155 @@ func TestDeletePermission(t *testing.T) {
 	}
 	if w := e.Do("GET", "/api/issues/"+epic.Key, member, nil); w.Code != http.StatusOK {
 		t.Errorf("救回後應查得到，實際 %d", w.Code)
+	}
+}
+
+// 救回子項目時，父層類型可能已經改過；不能救回成不合法的層級。
+func TestRestoreChecksHierarchy(t *testing.T) {
+	e := testutil.NewEnv(t, "issue")
+	e.SeedUser("admin", "admin-pass", user.RoleAdmin)
+	admin := e.Login("admin", "admin-pass")
+
+	story := create(t, e, admin, map[string]any{"type": "story", "summary": "Story"})
+	sub := create(t, e, admin, map[string]any{"type": "subtask", "summary": "子任務", "parent_key": story.Key})
+	if w := e.Do("DELETE", "/api/issues/"+sub.Key, admin, nil); w.Code != http.StatusNoContent {
+		t.Fatalf("刪除子任務應回 204，實際 %d", w.Code)
+	}
+	// 已刪除的子項目不擋改類型（使用者決定）
+	if w := e.Do("PATCH", "/api/issues/"+story.Key, admin, map[string]any{"type": "epic"}); w.Code != http.StatusOK {
+		t.Fatalf("底下只有已刪除子項目時改類型應回 200，實際 %d: %s", w.Code, w.Body)
+	}
+	if w := e.Do("POST", "/api/issues/"+sub.Key+"/restore", admin, nil); w.Code != http.StatusBadRequest {
+		t.Fatalf("子任務救回到大型工作底下應回 400，實際 %d: %s", w.Code, w.Body)
+	}
+}
+
+// 兩個人同時互相加關聯（A→B、B→A）不能死鎖。
+func TestConcurrentLinksNoDeadlock(t *testing.T) {
+	e := testutil.NewEnv(t, "issue")
+	e.SeedUser("ruby", "ruby-pass", user.RoleMember)
+	token := e.Login("ruby", "ruby-pass")
+
+	for round := 0; round < 20; round++ {
+		a := create(t, e, token, map[string]any{"type": "task", "summary": "A"})
+		b := create(t, e, token, map[string]any{"type": "task", "summary": "B"})
+		codes := make([]int, 2)
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			codes[0] = e.Do("POST", "/api/issues/"+a.Key+"/links", token, map[string]any{"type": "relates", "target_key": b.Key}).Code
+		}()
+		go func() {
+			defer wg.Done()
+			codes[1] = e.Do("POST", "/api/issues/"+b.Key+"/links", token, map[string]any{"type": "blocks", "target_key": a.Key}).Code
+		}()
+		wg.Wait()
+		if codes[0] != http.StatusCreated || codes[1] != http.StatusCreated {
+			t.Fatalf("第 %d 輪同時互相加關聯應都回 201，實際 %v", round, codes)
+		}
+	}
+}
+
+type linkJSON struct {
+	ID        int64  `json:"id"`
+	Type      string `json:"type"`
+	Direction string `json:"direction"`
+	Issue     struct {
+		Key string `json:"key"`
+	} `json:"issue"`
+}
+
+func TestLinks(t *testing.T) {
+	e := testutil.NewEnv(t, "issue")
+	e.SeedUser("admin", "admin-pass", user.RoleAdmin)
+	e.SeedUser("ruby", "ruby-pass", user.RoleMember)
+	admin, member := e.Login("admin", "admin-pass"), e.Login("ruby", "ruby-pass")
+	a := create(t, e, member, map[string]any{"type": "task", "summary": "A"})
+	b := create(t, e, member, map[string]any{"type": "task", "summary": "B"})
+	c := create(t, e, member, map[string]any{"type": "task", "summary": "C"})
+
+	links := func(key string) []linkJSON {
+		t.Helper()
+		var d struct {
+			Links []linkJSON `json:"links"`
+		}
+		testutil.Decode(t, e.Do("GET", "/api/issues/"+key, member, nil), &d)
+		return d.Links
+	}
+
+	if w := e.Do("POST", "/api/issues/"+a.Key+"/links", member, map[string]any{"type": "blocks", "target_key": b.Key}); w.Code != http.StatusCreated {
+		t.Fatalf("新增關聯應回 201，實際 %d: %s", w.Code, w.Body)
+	}
+	if l := links(a.Key); len(l) != 1 || l[0].Direction != "outward" || l[0].Issue.Key != b.Key {
+		t.Fatalf("A 應看到 outward blocks B，實際 %+v", l)
+	}
+	lb := links(b.Key)
+	if len(lb) != 1 || lb[0].Direction != "inward" || lb[0].Issue.Key != a.Key {
+		t.Fatalf("B 應看到 inward（被 A blocks），實際 %+v", lb)
+	}
+	for _, c := range []struct {
+		name string
+		body map[string]any
+	}{
+		{"重複關聯", map[string]any{"type": "blocks", "target_key": b.Key}},
+		{"關聯自己", map[string]any{"type": "relates", "target_key": a.Key}},
+		{"對象不存在", map[string]any{"type": "relates", "target_key": "IINI-999"}},
+		{"類型不合法", map[string]any{"type": "parent", "target_key": b.Key}},
+	} {
+		if w := e.Do("POST", "/api/issues/"+a.Key+"/links", member, c.body); w.Code != http.StatusBadRequest {
+			t.Errorf("%s應回 400，實際 %d: %s", c.name, w.Code, w.Body)
+		}
+	}
+	// 從另一端（B）也能刪
+	if w := e.Do("DELETE", "/api/issues/"+b.Key+"/links/"+strconv.FormatInt(lb[0].ID, 10), member, nil); w.Code != http.StatusNoContent {
+		t.Fatalf("從 B 刪關聯應回 204，實際 %d: %s", w.Code, w.Body)
+	}
+	if l := links(a.Key); len(l) != 0 {
+		t.Fatalf("刪除後 A 不應有關聯，實際 %+v", l)
+	}
+
+	// 指向已刪除單的關聯看不到也刪不掉，救回後還在
+	e.Do("POST", "/api/issues/"+a.Key+"/links", member, map[string]any{"type": "relates", "target_key": c.Key})
+	hidden := links(a.Key)[0].ID
+	e.Do("DELETE", "/api/issues/"+c.Key, admin, nil)
+	if l := links(a.Key); len(l) != 0 {
+		t.Fatalf("對方已刪除時不應顯示關聯，實際 %+v", l)
+	}
+	if w := e.Do("DELETE", "/api/issues/"+a.Key+"/links/"+strconv.FormatInt(hidden, 10), member, nil); w.Code != http.StatusNotFound {
+		t.Errorf("刪除指向已刪除單的關聯應回 404，實際 %d", w.Code)
+	}
+	e.Do("POST", "/api/issues/"+c.Key+"/restore", admin, nil)
+	if l := links(a.Key); len(l) != 1 || l[0].Issue.Key != c.Key {
+		t.Fatalf("救回 C 後關聯應還在，實際 %+v", l)
+	}
+}
+
+func TestSearchAndLabelFilter(t *testing.T) {
+	e := testutil.NewEnv(t, "issue")
+	e.SeedUser("ruby", "ruby-pass", user.RoleMember)
+	token := e.Login("ruby", "ruby-pass")
+	pct := create(t, e, token, map[string]any{"type": "task", "summary": "完成率 50% 報表", "labels": []string{"會議 2026"}})
+	create(t, e, token, map[string]any{"type": "task", "summary": "完成率報表"})
+
+	keys := func(query string) []string {
+		t.Helper()
+		var list []issueJSON
+		testutil.Decode(t, e.Do("GET", "/api/issues?"+query, token, nil), &list)
+		out := []string{}
+		for _, i := range list {
+			out = append(out, i.Key)
+		}
+		return out
+	}
+	// % 要當成一般字元，不是萬用字元
+	if got := keys("q=" + url.QueryEscape("50%")); len(got) != 1 || got[0] != pct.Key {
+		t.Errorf("搜尋 50%% 應只回 %s，實際 %v", pct.Key, got)
+	}
+	if got := keys("q=" + url.QueryEscape("%")); len(got) != 1 || got[0] != pct.Key {
+		t.Errorf("搜尋 %% 應只回標題含 %% 的 %s，實際 %v", pct.Key, got)
+	}
+	if got := keys("label=" + url.QueryEscape("會議 2026")); len(got) != 1 || got[0] != pct.Key {
+		t.Errorf("標籤含空白應查得到 %s，實際 %v", pct.Key, got)
 	}
 }

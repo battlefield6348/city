@@ -46,50 +46,66 @@ const md = new MarkdownIt({ linkify: true, breaks: true });
 
 const issue = ref<IssueDetail | null>(null);
 const loading = ref(false);
+// 草稿與編輯狀態要宣告在下面 immediate watch 之前，否則 setup 時存取會 TDZ 錯誤
+const summaryDraft = ref('');
+const editingDescription = ref(false);
+const descriptionDraft = ref('');
 
+// 回應回來時面板可能已經換到別張單（例如改完狀態馬上點子項目），換了就丟掉，免得蓋掉新的單
 async function load() {
+  const key = props.issueKey;
   loading.value = true;
   try {
     await people.ensure();
-    issue.value = await api<IssueDetail>('GET', `/issues/${props.issueKey}`);
-    summaryDraft.value = issue.value.summary;
-    editingDescription.value = false;
+    const loaded = await api<IssueDetail>('GET', `/issues/${key}`);
+    if (key !== props.issueKey) return;
+    issue.value = loaded;
+    summaryDraft.value = loaded.summary;
   } catch (e) {
+    if (key !== props.issueKey) return;
     issue.value = null;
     message.error((e as Error).message);
   } finally {
-    loading.value = false;
+    if (key === props.issueKey) loading.value = false;
   }
 }
-watch(() => props.issueKey, load, { immediate: true });
+watch(
+  () => props.issueKey,
+  () => {
+    editingDescription.value = false;
+    load();
+  },
+  { immediate: true }
+);
 
-// 每個欄位改完就存；失敗時重新載入，畫面回到伺服器上的值
-async function patch(fields: Record<string, unknown>) {
-  if (!issue.value) return;
+// 每個欄位改完就存；失敗時重新載入，畫面回到伺服器上的值。回傳是否成功
+async function patch(fields: Record<string, unknown>): Promise<boolean> {
+  if (!issue.value) return false;
+  const key = issue.value.key;
   try {
-    issue.value = await api<IssueDetail>('PATCH', `/issues/${issue.value.key}`, fields);
-    emit('updated', issue.value);
+    const updated = await api<IssueDetail>('PATCH', `/issues/${key}`, fields);
+    emit('updated', updated);
+    if (key === props.issueKey) issue.value = updated;
+    return true;
   } catch (e) {
     message.error((e as Error).message);
-    await load();
+    if (key === props.issueKey) await load();
+    return false;
   }
 }
 
-const summaryDraft = ref('');
 function saveSummary() {
   if (issue.value && summaryDraft.value.trim() !== issue.value.summary) patch({ summary: summaryDraft.value });
 }
 
-const editingDescription = ref(false);
-const descriptionDraft = ref('');
 const descriptionHtml = computed(() => md.render(issue.value?.description ?? ''));
 function startEditDescription() {
   descriptionDraft.value = issue.value?.description ?? '';
   editingDescription.value = true;
 }
+// 存檔失敗時留在編輯狀態，草稿不會不見
 async function saveDescription() {
-  await patch({ description: descriptionDraft.value });
-  editingDescription.value = false;
+  if (await patch({ description: descriptionDraft.value })) editingDescription.value = false;
 }
 
 // 父層候選：依目前類型能掛的類型，打開下拉時才載入

@@ -6,30 +6,35 @@ import { api } from '@/api/client';
 import { TYPE_LABELS, parentTypesFor, toOptions, type IssueDetail, type IssueSummary, type IssueType } from '@/api/issues';
 
 const show = defineModel<boolean>('show', { required: true });
-const props = defineProps<{ issues: IssueSummary[] }>();
 const emit = defineEmits<{ created: [issue: IssueDetail] }>();
 const message = useMessage();
 
 const form = reactive({ type: 'story' as IssueType, summary: '', parent_key: null as string | null });
 const saving = ref(false);
 
+// 父層候選直接向後端查能掛的類型（不受清單篩選影響），換類型時重查
+const candidates = ref<IssueSummary[]>([]);
+async function loadCandidates() {
+  const allowed = parentTypesFor(form.type);
+  candidates.value = allowed.length ? await api<IssueSummary[]>('GET', `/issues?type=${allowed.join(',')}`) : [];
+}
+
 watch(show, (v) => {
-  if (v) Object.assign(form, { type: 'story', summary: '', parent_key: null });
+  if (v) {
+    Object.assign(form, { type: 'story', summary: '', parent_key: null });
+    loadCandidates().catch((e) => message.error((e as Error).message));
+  }
 });
 // 換類型後原本選的父層可能不合法
 watch(
   () => form.type,
   () => {
     form.parent_key = null;
+    loadCandidates().catch((e) => message.error((e as Error).message));
   }
 );
 
-const parentOptions = computed(() => {
-  const allowed = parentTypesFor(form.type);
-  return props.issues
-    .filter((i) => allowed.includes(i.type))
-    .map((i) => ({ label: `${i.key} ${i.summary}`, value: i.key }));
-});
+const parentOptions = computed(() => candidates.value.map((i) => ({ label: `${i.key} ${i.summary}`, value: i.key })));
 
 async function save() {
   saving.value = true;

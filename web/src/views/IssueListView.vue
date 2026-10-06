@@ -49,7 +49,10 @@ const filters = reactive({
   deleted: false
 });
 
+// 篩選連續改動時只採用最後一次請求的結果，舊的回應晚到也不會蓋掉
+let loadSeq = 0;
 async function load() {
+  const seq = ++loadSeq;
   loading.value = true;
   const params = new URLSearchParams();
   if (filters.q.trim()) params.set('q', filters.q.trim());
@@ -60,11 +63,12 @@ async function load() {
   if (filters.deleted) params.set('deleted', 'only');
   try {
     await people.ensure();
-    issues.value = await api<IssueSummary[]>('GET', `/issues?${params}`);
+    const list = await api<IssueSummary[]>('GET', `/issues?${params}`);
+    if (seq === loadSeq) issues.value = list;
   } catch (e) {
-    message.error((e as Error).message);
+    if (seq === loadSeq) message.error((e as Error).message);
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 
@@ -94,6 +98,10 @@ function open(key: string) {
 function close() {
   router.push({ name: 'issues' });
 }
+// 面板裡改過的單可能已不符合目前篩選，關掉面板時重新查一次
+watch(openKey, (key, prev) => {
+  if (!key && prev) load();
+});
 
 function onUpdated(updated: IssueDetail) {
   const idx = issues.value.findIndex((i) => i.key === updated.key);
@@ -140,7 +148,18 @@ const columns = computed<DataTableColumns<IssueSummary>>(() => [
           key: 'restore',
           width: 80,
           render: (i: IssueSummary) =>
-            h(NButton, { size: 'small', onClick: (e: MouseEvent) => (e.stopPropagation(), restore(i.key)) }, () => '救回')
+            h(
+              NButton,
+              {
+                size: 'small',
+                // 不讓點擊冒泡到整列的 onClick
+                onClick: (e: MouseEvent) => {
+                  e.stopPropagation();
+                  restore(i.key);
+                }
+              },
+              () => '救回'
+            )
         }
       ]
     : [])
@@ -187,7 +206,7 @@ const rowProps = (i: IssueSummary) => ({
     </n-drawer-content>
   </n-drawer>
 
-  <issue-create-modal v-model:show="showCreate" :issues="issues" @created="onCreated" />
+  <issue-create-modal v-model:show="showCreate" @created="onCreated" />
 </template>
 
 <style scoped>
