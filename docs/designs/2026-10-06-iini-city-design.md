@@ -135,7 +135,7 @@
   - 驗證：先寫 `comment_test.go`、`attachment_test.go`，`go test ./internal/comment/... ./internal/attachment/...`
   - commit：`feat: 新增留言與附件 API（S5-1）`
 - **S5-2** 詳細面板加上留言串與附件上傳
-  - 檔案：`web/src/components/IssueDetail.vue`、`web/src/components/CommentThread.vue`
+  - 檔案：`web/src/issues/IssueDetail.vue`、`web/src/issues/CommentThread.vue`、`web/src/issues/IssueAttachments.vue`、`web/src/issues/markdown.ts`、`web/src/api/client.ts`
   - 驗證：playwright 留言、上傳、下載
   - commit：`feat: 詳細面板加入留言與附件（S5-2）`
 

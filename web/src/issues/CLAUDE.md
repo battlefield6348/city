@@ -8,9 +8,13 @@
   - 下拉與日期欄位改了就 PATCH；標題在 blur / Enter 時存；描述按「編輯」→「儲存」才存。PATCH 失敗時重新載入，畫面回到伺服器上的值；描述存檔失敗時留在編輯狀態、草稿保留（`patch()` 回傳是否成功）
   - 回應回來時若面板已換到別張單（`props.issueKey` 對不上）就丟掉，避免蓋掉新的單
   - `summaryDraft`、`editingDescription`、`descriptionDraft` 必須宣告在 `watch(..., { immediate: true })` 之前：immediate watch 在 setup 當下就執行，存取後面才宣告的 ref 會丟 TDZ 錯誤、整個面板空白（實際發生過）
-  - 描述用 `markdown-it`（`html: false`）渲染後 `v-html`；原始 HTML 會被跳脫、`javascript:` 不會變連結
+  - 描述用 `markdown.ts` 的 `renderMarkdown` 渲染後 `v-html`
+  - 面板底部依序放 `IssueAttachments`、關聯、`CommentThread`
   - 父層下拉打開時才依 `parentTypesFor` 載入候選
   - 刪除按鈕只給 admin，`n-popconfirm` 確認
+- `markdown.ts`：`renderMarkdown`，描述與留言共用的 markdown-it 設定（`html: false`，原始 HTML 會被跳脫、`javascript:` 不會變連結）；要給 `v-html` 的 Markdown 一律走這裡
+- `CommentThread.vue`：留言串，prop `issueKey`；只有作者看得到「編輯」，作者或 admin 看得到「刪除」（popconfirm，刪了無法救回）；編輯失敗保留草稿
+- `IssueAttachments.vue`：附件區，prop `issueKey`；多檔上傳（隱藏的 `<input type="file">`，`data-testid="attachment-input"`）、前端先擋 20MB；`previewable` 的圖片用 `apiBlob(...?inline=1)` 取成 object URL 顯示縮圖，換單或卸載時 `revokeObjectURL`；下載也走 blob（附件要登入，不能直接 `<a href>`）；上傳者或 admin 看得到「刪除」
 - `IssueCreateModal.vue`：新增單（類型、標題、父層）；父層候選在打開與換類型時向 `/api/issues?type=...` 查（不受清單篩選影響）；emit `created`
 
 ## 慣例與約束

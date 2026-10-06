@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import MarkdownIt from 'markdown-it';
 import {
   NButton,
   NDatePicker,
@@ -28,6 +27,9 @@ import {
   type IssueSummary,
   type LinkType
 } from '@/api/issues';
+import IssueAttachments from '@/issues/IssueAttachments.vue';
+import CommentThread from '@/issues/CommentThread.vue';
+import { renderMarkdown } from '@/issues/markdown';
 import { useAuthStore } from '@/stores/auth';
 import { usePeopleStore } from '@/stores/people';
 
@@ -41,8 +43,6 @@ const emit = defineEmits<{
 const auth = useAuthStore();
 const people = usePeopleStore();
 const message = useMessage();
-// html: false（預設）會把原始 HTML 跳脫，javascript: 之類的連結也不會變成連結
-const md = new MarkdownIt({ linkify: true, breaks: true });
 
 const issue = ref<IssueDetail | null>(null);
 const loading = ref(false);
@@ -98,7 +98,7 @@ function saveSummary() {
   if (issue.value && summaryDraft.value.trim() !== issue.value.summary) patch({ summary: summaryDraft.value });
 }
 
-const descriptionHtml = computed(() => md.render(issue.value?.description ?? ''));
+const descriptionHtml = computed(() => renderMarkdown(issue.value?.description ?? ''));
 function startEditDescription() {
   descriptionDraft.value = issue.value?.description ?? '';
   editingDescription.value = true;
@@ -263,6 +263,8 @@ async function remove() {
         </div>
       </section>
 
+      <issue-attachments :issue-key="issue.key" />
+
       <section>
         <h4>關聯</h4>
         <div v-for="l in issue.links" :key="l.id" class="row">
@@ -277,6 +279,8 @@ async function remove() {
           <n-button size="small" @click="addLink">新增關聯</n-button>
         </n-space>
       </section>
+
+      <comment-thread :issue-key="issue.key" />
     </div>
   </n-spin>
 </template>
