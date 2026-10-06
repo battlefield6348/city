@@ -28,6 +28,12 @@ const uploading = ref(false);
 const fileInput = ref<HTMLInputElement | null>(null);
 // 下載要帶 token，所以圖片預覽先 fetch 成 blob 再產生 object URL；換單或卸載時釋放
 const thumbs = ref<Record<number, string>>({});
+let unmounted = false;
+
+// 後端回的 url 帶 /api 前綴，api 函式會自己補上
+function pathOf(a: Attachment) {
+  return a.url.replace(/^\/api/, '');
+}
 
 function releaseThumbs() {
   Object.values(thumbs.value).forEach((u) => URL.revokeObjectURL(u));
@@ -35,8 +41,11 @@ function releaseThumbs() {
 }
 
 async function loadThumb(a: Attachment) {
+  const key = props.issueKey;
   try {
-    const blob = await apiBlob(`${a.url.replace(/^\/api/, '')}?inline=1`);
+    const blob = await apiBlob(`${pathOf(a)}?inline=1`);
+    // 回來時已換單或面板已關：不放進 thumbs（放了就沒人 revoke）
+    if (unmounted || key !== props.issueKey) return;
     thumbs.value[a.id] = URL.createObjectURL(blob);
   } catch {
     // 預覽失敗就只顯示檔名
@@ -56,34 +65,42 @@ async function load() {
   }
 }
 watch(() => props.issueKey, load, { immediate: true });
-onBeforeUnmount(releaseThumbs);
+onBeforeUnmount(() => {
+  unmounted = true;
+  releaseThumbs();
+});
 
+// 一次選多個檔時，中途換單也照樣傳到選檔當下那張單；換單後回來的結果不放進新單的清單
 async function onPick(e: Event) {
   const input = e.target as HTMLInputElement;
   const files = [...(input.files ?? [])];
   input.value = '';
-  for (const f of files) {
-    if (f.size > MAX_SIZE) {
-      message.error(`${f.name} 超過 20MB，無法上傳`);
-      continue;
+  const key = props.issueKey;
+  uploading.value = true;
+  try {
+    for (const f of files) {
+      if (f.size > MAX_SIZE) {
+        message.error(`${f.name} 超過 20MB，無法上傳`);
+        continue;
+      }
+      try {
+        const a = await apiUpload<Attachment>(`/issues/${key}/attachments`, f);
+        if (key !== props.issueKey) continue;
+        list.value.push(a);
+        if (a.previewable) loadThumb(a);
+      } catch (err) {
+        message.error(`${f.name}：${(err as Error).message}`);
+      }
     }
-    uploading.value = true;
-    try {
-      const a = await apiUpload<Attachment>(`/issues/${props.issueKey}/attachments`, f);
-      list.value.push(a);
-      if (a.previewable) loadThumb(a);
-    } catch (err) {
-      message.error(`${f.name}：${(err as Error).message}`);
-    } finally {
-      uploading.value = false;
-    }
+  } finally {
+    uploading.value = false;
   }
 }
 
 // 用 blob 下載，瀏覽器才不會因為沒帶 token 拿到 401
 async function download(a: Attachment) {
   try {
-    const url = URL.createObjectURL(await apiBlob(a.url.replace(/^\/api/, '')));
+    const url = URL.createObjectURL(await apiBlob(pathOf(a)));
     const link = document.createElement('a');
     link.href = url;
     link.download = a.filename;
@@ -96,7 +113,7 @@ async function download(a: Attachment) {
 
 async function remove(a: Attachment) {
   try {
-    await api('DELETE', a.url.replace(/^\/api/, ''));
+    await api('DELETE', pathOf(a));
     list.value = list.value.filter((x) => x.id !== a.id);
     if (thumbs.value[a.id]) {
       URL.revokeObjectURL(thumbs.value[a.id]!);
@@ -109,14 +126,18 @@ async function remove(a: Attachment) {
 
 // 上傳者或 admin 能刪（使用者決定）
 const canDelete = (a: Attachment) => auth.isAdmin || (a.uploader_id !== null && a.uploader_id === auth.user?.id);
-const size = (n: number) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).toFixed(1)} KB` : `${(n / (1 << 20)).toFixed(1)} MB`);
+function size(n: number) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1 << 20) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1 << 20)).toFixed(1)} MB`;
+}
 </script>
 
 <template>
   <section>
     <n-space justify="space-between" align="center">
       <h4>附件（{{ list.length }}）</h4>
-      <n-button size="tiny" :loading="uploading" @click="fileInput?.click()">上傳</n-button>
+      <n-button size="tiny" :loading="uploading" :disabled="uploading" @click="fileInput?.click()">上傳</n-button>
       <input ref="fileInput" type="file" multiple hidden data-testid="attachment-input" @change="onPick" />
     </n-space>
     <div v-for="a in list" :key="a.id" class="item" :data-attachment="a.id">

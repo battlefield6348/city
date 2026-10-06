@@ -6,9 +6,9 @@ Go 後端（gin + gorm + PostgreSQL），提供 IINI City 的 REST API。
 
 - 環境變數：`DATABASE_URL`（必填）、`PORT`、`ATTACHMENTS_DIR`（附件存檔目錄，compose 掛 `attachments` volume）
 - `cmd/admin/`：建立第一個 admin 的 CLI（密碼走 stdin）
-- `cmd/server/main.go`：進入點。讀環境變數 `DATABASE_URL`（必填）、`PORT`（預設 8080），連 DB、跑 migration、啟動 gin
+- `cmd/server/main.go`：進入點。讀環境變數 `DATABASE_URL`（必填）、`PORT`（預設 8080）、`ATTACHMENTS_DIR`（預設 `/data/attachments`），連 DB、跑 migration、啟動 gin
 - `internal/db/db.go`：`Open(dsn)` 建立 gorm 連線
-- `internal/server/server.go`：`NewRouter(db)` 掛路由；`/healthz` 會 ping DB，連不上回 503 並固定回 `"db":"unavailable"`（錯誤原文只寫 log；此端點不需登入，不可回傳連線細節）
+- `internal/server/server.go`：`NewRouter(db, cfg)` 掛路由；`/healthz` 會 ping DB，連不上回 503 並固定回 `"db":"unavailable"`（錯誤原文只寫 log；此端點不需登入，不可回傳連線細節）
 - `migrations/migrations.go`：gormigrate 清單 `all`；ID 格式 `YYYYMMDDHHMM_描述`，依時間順序往後加
 - `Dockerfile`：`golang:1.25-alpine` 編譯、`alpine:3.21` 執行，時區 Asia/Taipei
 

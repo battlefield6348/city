@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,6 +30,9 @@ const MaxSize = 20 << 20
 
 // previewable 是可以在頁面上直接預覽的類型；svg 可夾帶腳本，不在其中。
 var previewable = []string{"image/png", "image/jpeg", "image/gif", "image/webp"}
+
+// storageKeyPattern 是 newKey 產生的格式；讀檔前檢查，DB 被直接寫入（例如 S6 匯入）時也不會讀到目錄外
+var storageKeyPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 type Attachment struct {
 	ID          int64     `json:"id"`
@@ -214,6 +218,11 @@ func (h *handler) load(c *gin.Context) (*Attachment, bool) {
 	}
 	if err != nil {
 		abort(c, http.StatusInternalServerError, "讀取附件失敗")
+		return nil, false
+	}
+	if !storageKeyPattern.MatchString(a.StorageKey) {
+		log.Printf("attachment: storage_key 格式不對 id=%d", a.ID)
+		abort(c, http.StatusNotFound, "附件檔案不存在")
 		return nil, false
 	}
 	return &a, true

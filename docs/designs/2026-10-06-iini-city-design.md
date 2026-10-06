@@ -145,6 +145,8 @@
 
 注意（S4 code review）：Jira 的子任務會繼承父層的 sprint 欄位，匯入時只能替 Story / Task / Bug / Feature 寫 `sprint_id`；`complete` 搬單不分類型，DB 也沒有限制。
 
+注意（S5 code review）：匯入附件時 `storage_key` 要用跟 `attachment.newKey` 相同的 32 字元 hex（下載時會檢查格式，不符就 404）；`content_type` 要跟 `save()` 一樣用 `http.DetectContentType` 從內容判斷，不要用 Jira 給的 mimeType；檔名要比照 `cleanFilename`。
+
 - **S6-1** 新增匯入程式：使用者、Sprint、單、父層、關聯、標籤；ADF 轉 Markdown；以 Jira 單號 upsert
   - 檔案：`api/cmd/import-jira/`、`api/internal/importer/`
   - 驗證：先寫 `api/internal/importer/importer_test.go`（固定樣本資料），`go test ./internal/importer/...`；再對真實 IINI 實跑並核對數量

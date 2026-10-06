@@ -48,9 +48,13 @@ watch(
 
 async function post() {
   if (!draft.value.trim()) return;
+  const key = props.issueKey;
   posting.value = true;
   try {
-    comments.value.push(await api<Comment>('POST', `/issues/${props.issueKey}/comments`, { body: draft.value }));
+    const c = await api<Comment>('POST', `/issues/${key}/comments`, { body: draft.value });
+    // 送出後已換到別張單：留言已存在原本那張，不放進新單的留言串
+    if (key !== props.issueKey) return;
+    comments.value.push(c);
     draft.value = '';
   } catch (e) {
     message.error((e as Error).message);

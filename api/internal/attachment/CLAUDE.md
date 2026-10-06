@@ -10,9 +10,10 @@
 ## 慣例與約束
 
 - 上傳：`http.MaxBytesReader` 限制 MaxSize + 1MB（multipart 開銷），撞到回 413；類型用 `http.DetectContentType` 從內容判斷，不信任用戶端；檔名只留 base name、最長 200 字；先寫 `.tmp` 再 rename，DB 寫入失敗會刪檔
-- 下載：一律 `Content-Disposition: attachment`、`X-Content-Type-Options: nosniff`、`Content-Security-Policy: default-src 'none'; sandbox`；只有 `previewable`（png / jpeg / gif / webp）加 `?inline=1` 才是 inline。svg 會被判成 text/plain，不能預覽（svg 可夾帶腳本）
+- 下載：一律 `Content-Disposition: attachment`、`X-Content-Type-Options: nosniff`、`Content-Security-Policy: default-src 'none'; sandbox`；只有 `previewable`（png / jpeg / gif / webp）加 `?inline=1` 才是 inline。svg 會被判成 `text/plain`（帶 `<?xml` 宣告時是 `text/xml`），都不在 `previewable` 裡，不能預覽（svg 可夾帶腳本）
 - 下載需要 Bearer token，所以前端不能直接用 `<img src>`，要 fetch 成 blob 再顯示
 - 刪除：上傳者或 admin；先刪 DB 再刪檔，刪檔失敗只記 log（使用者決定：刪了就沒了）
+- `load` 會檢查 `storage_key` 符合 `^[0-9a-f]{32}$`（`newKey` 的格式），不符就 404 並記 log；DB 被直接寫入（S6 匯入）時也不會讀出 `ATTACHMENTS_DIR` 外的檔案
 - 單已刪除時，它底下的附件一律 404
 - 回應 JSON 有 `url`（下載路徑）與 `previewable`；`storage_key` 不輸出
 
