@@ -42,7 +42,7 @@
 
 | ID | 段落 | 狀態 | 依賴 | 驗收（步驟 5 要看到什麼） | commits |
 |---|---|---|---|---|---|
-| S1 | 專案骨架 | IN_PROGRESS | — | `docker compose up` 後 `curl /healthz` 回 200 且 DB 連線正常；前端頁殼打得開 | 4b825dc642cb6eb9a060e54bf8d69288fbee4904.. |
+| S1 | 專案骨架 | DONE | — | `docker compose up` 後 `curl /healthz` 回 200 且 DB 連線正常；前端頁殼打得開 | 4b825dc642cb6eb9a060e54bf8d69288fbee4904..37bcfae |
 | S2 | 帳號與權限 | TODO | S1 | curl 登入拿到 token；密碼錯回 401；member 建帳號回 403；登入頁可登入登出 | |
 | S3 | 單的管理 | TODO | S2 | curl 新增、修改、查詢單正確；清單頁可篩選，詳細面板改完能存 | |
 | S4 | Sprint 與 2D 看板 | TODO | S3 | 建 Sprint、排單、開始 Sprint；看板拖卡片後狀態跟著改 | |

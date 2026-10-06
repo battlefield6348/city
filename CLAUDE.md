@@ -7,7 +7,7 @@
 ## 技術棧
 
 - 後端 `api/`：Go + gin，PostgreSQL 18
-- 前端 `web/`：Vue 3 + Vite + TypeScript + naive-ui + pinia，3D 用 Three.js
+- 前端 `web/`：Vue 3 + Vite + TypeScript + naive-ui + pinia；3D 預計用 Three.js（S7 才加入，目前尚未安裝）
 - Jira 連線設定在 `~/.config/jira.env`（`JIRA_URL`、`JIRA_USERNAME`、`JIRA_API_TOKEN`），不可複製進 repo
 
 ## 開發
