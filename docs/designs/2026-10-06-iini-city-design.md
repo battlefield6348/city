@@ -50,7 +50,7 @@
 |---|---|---|---|---|---|
 | S1 | 專案骨架 | DONE | — | `docker compose up` 後 `curl /healthz` 回 200 且 DB 連線正常；前端頁殼打得開 | 4b825dc642cb6eb9a060e54bf8d69288fbee4904..37bcfae |
 | S2 | 帳號與權限 | DONE | S1 | curl 登入拿到 token；密碼錯回 401；member 建帳號回 403；登入頁可登入登出 | 5fe77a7..c76d0f9 |
-| S3 | 單的管理 | IN_PROGRESS | S2 | curl 新增、修改、查詢單正確；清單頁可篩選，詳細面板改完能存 | 30fdac0.. |
+| S3 | 單的管理 | DONE | S2 | curl 新增、修改、查詢單正確；清單頁可篩選，詳細面板改完能存 | 30fdac0..34ed1c0 |
 | S4 | Sprint 與 2D 看板 | TODO | S3 | 建 Sprint、排單、開始 Sprint；看板拖卡片後狀態跟著改 | |
 | S5 | 留言與附件 | TODO | S3 | 留言、上傳下載附件可用；未登入下載回 401 | |
 | S6 | Jira 匯入 | TODO | S4, S5 | 匯入後 840 單、14 大型工作、15 Sprint 對得上；再跑一次數量不變；Jira 改一張後重跑會更新 | |
