@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"log"
 	"net/http"
 	"time"
 
@@ -26,7 +27,9 @@ func healthz(db *gorm.DB) gin.HandlerFunc {
 			err = sqlDB.PingContext(ctx)
 		}
 		if err != nil {
-			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "error", "db": err.Error()})
+			// 錯誤原文只記在伺服器端；/healthz 不需登入，不對外透露連線細節
+			log.Printf("healthz: %v", err)
+			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "error", "db": "unavailable"})
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{"status": "ok", "db": "ok"})

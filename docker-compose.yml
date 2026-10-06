@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: iini
       POSTGRES_DB: iini
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres:/var/lib/postgresql
     healthcheck:
@@ -18,11 +18,12 @@ services:
 
   api:
     build: ./api
+    restart: unless-stopped
     environment:
       DATABASE_URL: postgres://iini:iini@postgres:5432/iini?sslmode=disable
       PORT: "8080"
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     depends_on:
       postgres:
         condition: service_healthy
