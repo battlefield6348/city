@@ -11,6 +11,7 @@ import (
 
 	"iini-city/api/internal/auth"
 	"iini-city/api/internal/issue"
+	"iini-city/api/internal/sprint"
 	"iini-city/api/internal/user"
 )
 
@@ -26,6 +27,7 @@ func NewRouter(db *gorm.DB) *gin.Engine {
 	authed := api.Group("", auth.Middleware(db))
 	user.RegisterDirectory(authed, db)
 	issue.Register(authed.Group("/issues"), db, auth.RequireAdmin)
+	sprint.Register(authed.Group("/sprints"), db)
 	return r
 }
 

@@ -6,7 +6,7 @@
 
 - `server.go`：`NewRouter(db)` 用 `gin.Default()` 建 router 並掛路由；`healthz` 用 2 秒 timeout ping DB，成功回 200 `{"status":"ok","db":"ok"}`，失敗回 503 `{"status":"error","db":"unavailable"}`
   - `/api`：`auth.Register` 掛登入與本人 API；`/api/users` 先掛 `auth.Middleware` + `auth.RequireAdmin` 再交給 `user.Register`（注入 `auth.RevokeSessions`）
-  - 其他需登入的 API 掛在 `authed := api.Group("", auth.Middleware(db))`：`user.RegisterDirectory`（`/api/people`）、`issue.Register`（`/api/issues`）
+  - 其他需登入的 API 掛在 `authed := api.Group("", auth.Middleware(db))`：`user.RegisterDirectory`（`/api/people`）、`issue.Register`（`/api/issues`）、`sprint.Register`（`/api/sprints`）
 
 ## 慣例與約束
 

@@ -9,6 +9,7 @@ import (
 var all = []*gormigrate.Migration{
 	createUsersAndSessions,
 	createIssues,
+	createSprints,
 }
 
 // Run 套用尚未執行的 migration。

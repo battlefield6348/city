@@ -106,7 +106,8 @@ type Date struct{ time.Time }
 
 const dateLayout = "2006-01-02"
 
-func parseDate(s string) (Date, error) {
+// ParseDate 解析 YYYY-MM-DD。
+func ParseDate(s string) (Date, error) {
 	t, err := time.Parse(dateLayout, s)
 	return Date{t}, err
 }
@@ -137,6 +138,7 @@ type Issue struct {
 	ReporterID  *int64
 	Labels      Labels
 	DueDate     *Date
+	SprintID    *int64
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	DeletedAt   *time.Time
@@ -154,19 +156,23 @@ func (Link) TableName() string { return "issue_links" }
 
 // summaryJSON 是清單、子項目、關聯對象共用的精簡格式。
 type summaryJSON struct {
-	Key        string     `json:"key"`
-	Type       Type       `json:"type"`
-	Status     Status     `json:"status"`
-	Priority   Priority   `json:"priority"`
-	Summary    string     `json:"summary"`
-	ParentKey  *string    `json:"parent_key"`
-	AssigneeID *int64     `json:"assignee_id"`
-	ReporterID *int64     `json:"reporter_id"`
-	Labels     Labels     `json:"labels"`
-	DueDate    *Date      `json:"due_date"`
-	CreatedAt  time.Time  `json:"created_at"`
-	UpdatedAt  time.Time  `json:"updated_at"`
-	DeletedAt  *time.Time `json:"deleted_at"`
+	Key        string   `json:"key"`
+	Type       Type     `json:"type"`
+	Status     Status   `json:"status"`
+	Priority   Priority `json:"priority"`
+	Summary    string   `json:"summary"`
+	ParentKey  *string  `json:"parent_key"`
+	AssigneeID *int64   `json:"assignee_id"`
+	ReporterID *int64   `json:"reporter_id"`
+	Labels     Labels   `json:"labels"`
+	DueDate    *Date    `json:"due_date"`
+	SprintID   *int64   `json:"sprint_id"`
+	// 子項目數量只在清單回應裡有（看板卡片、城市樓層用）
+	ChildrenTotal *int64     `json:"children_total,omitempty"`
+	ChildrenDone  *int64     `json:"children_done,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
+	DeletedAt     *time.Time `json:"deleted_at"`
 }
 
 func (i *Issue) summary(parentNumber *int64) summaryJSON {
@@ -182,7 +188,7 @@ func (i *Issue) summary(parentNumber *int64) summaryJSON {
 	return summaryJSON{
 		Key: Key(i.Number), Type: i.Type, Status: i.Status, Priority: i.Priority, Summary: i.Summary,
 		ParentKey: parentKey, AssigneeID: i.AssigneeID, ReporterID: i.ReporterID, Labels: labels,
-		DueDate: i.DueDate, CreatedAt: i.CreatedAt, UpdatedAt: i.UpdatedAt, DeletedAt: i.DeletedAt,
+		DueDate: i.DueDate, SprintID: i.SprintID, CreatedAt: i.CreatedAt, UpdatedAt: i.UpdatedAt, DeletedAt: i.DeletedAt,
 	}
 }
 

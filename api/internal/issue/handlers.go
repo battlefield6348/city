@@ -57,13 +57,19 @@ func Register(g *gin.RouterGroup, db *gorm.DB, requireAdmin gin.HandlerFunc) {
 
 // summaryColumns 是清單用的欄位（不含可能很長的 description）加上父層的 number。
 const summaryColumns = "issues.id, issues.number, issues.type, issues.status, issues.priority, issues.summary, " +
-	"issues.parent_id, issues.assignee_id, issues.reporter_id, issues.labels, issues.due_date, " +
+	"issues.parent_id, issues.assignee_id, issues.reporter_id, issues.labels, issues.due_date, issues.sprint_id, " +
 	"issues.created_at, issues.updated_at, issues.deleted_at, p.number AS parent_number"
+
+// childCountColumns 只有清單會加：未刪除的子項目總數與已完成數。
+const childCountColumns = ", (SELECT count(*) FROM issues c WHERE c.parent_id = issues.id AND c.deleted_at IS NULL) AS children_total" +
+	", (SELECT count(*) FROM issues c WHERE c.parent_id = issues.id AND c.deleted_at IS NULL AND c.status = 'done') AS children_done"
 
 // row 是清單查詢結果：單本身加上父層的 number。
 type row struct {
-	Issue        `gorm:"embedded"`
-	ParentNumber *int64
+	Issue         `gorm:"embedded"`
+	ParentNumber  *int64
+	ChildrenTotal *int64
+	ChildrenDone  *int64
 }
 
 func splitParam(c *gin.Context, name string) []string {
@@ -76,10 +82,10 @@ func splitParam(c *gin.Context, name string) []string {
 
 // list 依條件列出單，依單號新到舊。
 // 參數：status、type（逗號分隔多個）、assignee（id 或 none）、label、parent（單號）、q（標題或單號關鍵字）、
-// deleted=only（只列已刪除，admin 限定）。
+// sprint（id、none＝Backlog、active＝進行中的 Sprint）、deleted=only（只列已刪除，admin 限定）。
 func list(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		q := db.Table("issues").Select(summaryColumns).
+		q := db.Table("issues").Select(summaryColumns + childCountColumns).
 			Joins("LEFT JOIN issues p ON p.id = issues.parent_id")
 
 		if c.Query("deleted") == "only" {
@@ -133,6 +139,20 @@ func list(db *gorm.DB) gin.HandlerFunc {
 			}
 			q = q.Where("p.number = ?", n)
 		}
+		switch sp := c.Query("sprint"); sp {
+		case "":
+		case "none":
+			q = q.Where("issues.sprint_id IS NULL")
+		case "active":
+			q = q.Where("issues.sprint_id = (SELECT id FROM sprints WHERE state = 'active')")
+		default:
+			id, err := strconv.ParseInt(sp, 10, 64)
+			if err != nil {
+				abort(c, http.StatusBadRequest, "Sprint 參數不合法")
+				return
+			}
+			q = q.Where("issues.sprint_id = ?", id)
+		}
 		if kw := strings.TrimSpace(c.Query("q")); kw != "" {
 			like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(kw) + "%"
 			q = q.Where("issues.summary ILIKE ? OR ('IINI-' || issues.number) ILIKE ?", like, like)
@@ -146,6 +166,7 @@ func list(db *gorm.DB) gin.HandlerFunc {
 		out := make([]summaryJSON, len(rows))
 		for i := range rows {
 			out[i] = rows[i].summary(rows[i].ParentNumber)
+			out[i].ChildrenTotal, out[i].ChildrenDone = rows[i].ChildrenTotal, rows[i].ChildrenDone
 		}
 		c.JSON(http.StatusOK, out)
 	}
@@ -197,6 +218,28 @@ func checkAssignee(tx *gorm.DB, id *int64) error {
 	}
 	if !active {
 		return badRequest("負責人不存在或已停用")
+	}
+	return nil
+}
+
+// checkSprint 檢查能不能把這個類型的單排進這個 Sprint；nil 代表 Backlog。
+// 對 Sprint 加共享鎖，和「結束 Sprint 時搬移未完成的單」互斥。
+func checkSprint(tx *gorm.DB, sprintID *int64, t Type) error {
+	if sprintID == nil {
+		return nil
+	}
+	if !t.storyLevel() {
+		return badRequest("只有 Story / Task / Bug / Feature 能排進 Sprint")
+	}
+	var state string
+	if err := tx.Raw(`SELECT state FROM sprints WHERE id = ? FOR SHARE`, *sprintID).Scan(&state).Error; err != nil {
+		return err
+	}
+	switch state {
+	case "":
+		return badRequest("Sprint 不存在")
+	case "closed":
+		return badRequest("Sprint 已結束，不能再排單")
 	}
 	return nil
 }
@@ -293,12 +336,13 @@ func create(db *gorm.DB) gin.HandlerFunc {
 			AssigneeID  *int64    `json:"assignee_id"`
 			Labels      []string  `json:"labels"`
 			DueDate     *string   `json:"due_date"`
+			SprintID    *int64    `json:"sprint_id"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			abort(c, http.StatusBadRequest, "格式錯誤")
 			return
 		}
-		i := Issue{Type: req.Type, Status: "todo", Priority: "medium", Description: req.Description, AssigneeID: req.AssigneeID}
+		i := Issue{Type: req.Type, Status: "todo", Priority: "medium", Description: req.Description, AssigneeID: req.AssigneeID, SprintID: req.SprintID}
 		reporter := user.Current(c).ID
 		i.ReporterID = &reporter
 
@@ -334,7 +378,7 @@ func create(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 		if req.DueDate != nil {
-			d, err := parseDate(*req.DueDate)
+			d, err := ParseDate(*req.DueDate)
 			if err != nil {
 				abort(c, http.StatusBadRequest, "到期日格式應為 YYYY-MM-DD")
 				return
@@ -356,6 +400,9 @@ func create(db *gorm.DB) gin.HandlerFunc {
 				return badRequest("%s", err.Error())
 			}
 			if err := checkAssignee(tx, i.AssigneeID); err != nil {
+				return err
+			}
+			if err := checkSprint(tx, i.SprintID, i.Type); err != nil {
 				return err
 			}
 			if err := tx.Create(&i).Error; err != nil {
@@ -394,15 +441,16 @@ func update(db *gorm.DB) gin.HandlerFunc {
 		}
 
 		var (
-			typ                 Type
-			summary, desc       string
-			status              Status
-			priority            Priority
-			parentKey, dueDate  *string
-			assigneeID          *int64
-			labels              []string
-			hasType, hasParent  bool
-			hasAssignee, hasDue bool
+			typ                  Type
+			summary, desc        string
+			status               Status
+			priority             Priority
+			parentKey, dueDate   *string
+			assigneeID, sprintID *int64
+			hasSprint            bool
+			labels               []string
+			hasType, hasParent   bool
+			hasAssignee, hasDue  bool
 		)
 		changes := map[string]any{}
 		err := func() error {
@@ -463,7 +511,7 @@ func update(db *gorm.DB) gin.HandlerFunc {
 				if dueDate == nil {
 					changes["due_date"] = nil
 				} else {
-					d, err := parseDate(*dueDate)
+					d, err := ParseDate(*dueDate)
 					if err != nil {
 						return badRequest("到期日格式應為 YYYY-MM-DD")
 					}
@@ -474,6 +522,9 @@ func update(db *gorm.DB) gin.HandlerFunc {
 				return err
 			}
 			if hasAssignee, err = decodeField(body, "assignee_id", &assigneeID); err != nil {
+				return err
+			}
+			if hasSprint, err = decodeField(body, "sprint_id", &sprintID); err != nil {
 				return err
 			}
 			return nil
@@ -537,6 +588,22 @@ func update(db *gorm.DB) gin.HandlerFunc {
 					return err
 				}
 				changes["assignee_id"] = assigneeID
+			}
+			// 改 Sprint、或改類型時都要確認排得進去（大型工作、子任務不能在 Sprint 裡）
+			if hasSprint || (hasType && newType != i.Type) {
+				newSprint := i.SprintID
+				if hasSprint {
+					newSprint = sprintID
+					changes["sprint_id"] = sprintID
+				}
+				if !hasSprint && newSprint != nil && !newType.storyLevel() {
+					return badRequest("這張單在 Sprint 裡，請先移回 Backlog 再改類型")
+				}
+				if hasSprint {
+					if err := checkSprint(tx, newSprint, newType); err != nil {
+						return err
+					}
+				}
 			}
 
 			if len(changes) > 0 {

@@ -33,6 +33,8 @@
 - 系統至少保留一位啟用中的 admin
 - 刪除還有子項目（未刪除）的單會被擋下，要先移走或刪掉子項目（2026-10-06 使用者決定）；admin 可救回已刪除的單
 - 改類型只檢查未刪除的子項目，救回時再檢查層級（2026-10-06 使用者決定）；所有成員都能刪關聯（2026-10-06 使用者決定）
+- Sprint：所有成員都能建立、開始、結束；同時只能有一個進行中；只有 Story / Task / Bug / Feature 能排進 Sprint（子任務跟著父層，大型工作不排，照 IINI 衝刺 15 的實際內容）；結束時未 Done 的單由操作者選擇移到 Backlog 或某個未開始的 Sprint（2026-10-06 使用者決定）
+- 看板欄位順序照 Jira 看板 34：IDEA → To Do → In Progress → IN REVIEW → Done；卡片顯示子任務完成數
 - 優先度沿用 Jira 5 級（Highest～Lowest），預設 Medium；關聯類型沿用 Jira 4 種（Blocks、Cloners、Duplicate、Relates）
 - 父子層級照 IINI 實際資料：大型工作不能有父層；Story / Task / Feature / Bug 的父層只能是大型工作（可不填）；子任務的父層必填，只能是 Story / Task / Feature / Bug
 - 狀態固定為 IINI 現有 5 個，不開放自訂
@@ -51,7 +53,7 @@
 | S1 | 專案骨架 | DONE | — | `docker compose up` 後 `curl /healthz` 回 200 且 DB 連線正常；前端頁殼打得開 | 4b825dc642cb6eb9a060e54bf8d69288fbee4904..37bcfae |
 | S2 | 帳號與權限 | DONE | S1 | curl 登入拿到 token；密碼錯回 401；member 建帳號回 403；登入頁可登入登出 | 5fe77a7..c76d0f9 |
 | S3 | 單的管理 | DONE | S2 | curl 新增、修改、查詢單正確；清單頁可篩選，詳細面板改完能存 | 30fdac0..34ed1c0 |
-| S4 | Sprint 與 2D 看板 | TODO | S3 | 建 Sprint、排單、開始 Sprint；看板拖卡片後狀態跟著改 | |
+| S4 | Sprint 與 2D 看板 | IN_PROGRESS | S3 | 建 Sprint、排單、開始 Sprint；看板拖卡片後狀態跟著改 | cc580df.. |
 | S5 | 留言與附件 | TODO | S3 | 留言、上傳下載附件可用；未登入下載回 401 | |
 | S6 | Jira 匯入 | TODO | S4, S5 | 匯入後 840 單、14 大型工作、15 Sprint 對得上；再跑一次數量不變；Jira 改一張後重跑會更新 | |
 | S7 | 3D 城市 | TODO | S6 | 看到 14 個街區；點建築開詳細面板，改狀態後外觀跟著變；840 棟時實測 FPS 可操作 | |
