@@ -9,3 +9,9 @@
 - 後端 `api/`：Go + gin，PostgreSQL 18
 - 前端 `web/`：Vue 3 + Vite + TypeScript + naive-ui + pinia，3D 用 Three.js
 - Jira 連線設定在 `~/.config/jira.env`（`JIRA_URL`、`JIRA_USERNAME`、`JIRA_API_TOKEN`），不可複製進 repo
+
+## 開發
+
+- 起 DB + API：`docker compose up -d --build`，檢查 `curl localhost:8080/healthz`
+- 前端：`cd web && npm install && npm run dev`，開 http://localhost:5173
+- 截圖存 `.screenshots/`（已 gitignore）。本機沒有系統版 Chrome，playwright MCP 不能用；Chromium 裝在 `~/.cache/ms-playwright`（`npx playwright install chromium`）。WSL 沒有中文字型，截圖中文會變方塊，已把 Windows 的微軟正黑體 symlink 到 `~/.local/share/fonts`

@@ -1,0 +1,21 @@
+# api/
+
+Go 後端（gin + gorm + PostgreSQL），提供 IINI City 的 REST API。
+
+## 關鍵檔案
+
+- `cmd/server/main.go`：進入點。讀環境變數 `DATABASE_URL`（必填）、`PORT`（預設 8080），連 DB、跑 migration、啟動 gin
+- `internal/db/db.go`：`Open(dsn)` 建立 gorm 連線
+- `internal/server/server.go`：`NewRouter(db)` 掛路由；`/healthz` 會 ping DB，連不上回 503
+- `migrations/migrations.go`：gormigrate 清單 `all`；ID 格式 `YYYYMMDDHHMM_描述`，依時間順序往後加
+- `Dockerfile`：`golang:1.25-alpine` 編譯、`alpine:3.21` 執行，時區 Asia/Taipei
+
+## 慣例與約束
+
+- migration 寫法跟團隊其他專案一樣用 gormigrate；清單為空時 gormigrate 會回 `ErrNoMigrationDefined`，所以 `Run` 遇到空清單直接跳過
+- go.mod 宣告 `go 1.25.0`；本機 Go 1.22 靠 `GOTOOLCHAIN=auto` 自動下載 1.25 工具鏈
+- 檢查：`go vet ./...`；測試：`go test ./...`
+
+## 與上層的關係
+
+由根目錄 `docker-compose.yml` 的 `api` 服務 build 與啟動，等 `postgres` healthy 後才起。

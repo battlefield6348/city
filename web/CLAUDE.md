@@ -1,0 +1,21 @@
+# web/
+
+Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與版本照團隊 `categorized-push/efai-pd-smart-888plus-admin` 的 create-vue 架構精簡而來。
+
+## 關鍵檔案
+
+- `vite.config.ts`：dev server 跑在 5173；`/api`、`/healthz` 代理到 `VITE_API_ORIGIN`（預設 `http://localhost:8080`）
+- `src/main.ts`：掛 pinia 與 router
+- `src/App.vue`：naive-ui 外框（頁首 + 內容區）
+- `src/router/index.ts`：路由表，頁面一律 lazy import
+- `src/views/HomeView.vue`：首頁，打 `/healthz` 顯示 API 狀態
+
+## 慣例與約束
+
+- import 用 `@/` 別名指向 `src/`
+- `npm run build` 會同時跑 `vue-tsc` 型別檢查（`noUncheckedIndexedAccess` 開著）
+- 尚未加 eslint / oxlint
+
+## 與上層的關係
+
+開發時依賴根目錄 `docker compose up` 起的 API；正式環境由 nginx 提供（S9）。
