@@ -1,0 +1,16 @@
+# web/src/stores/
+
+pinia store（setup 寫法）。
+
+## 關鍵檔案
+
+- `auth.ts`：`useAuthStore`，狀態 `token`、`user`、`isAdmin`；動作 `login`、`logout`（不論後端成功與否都清掉）、`clear`、`ensureUser`（有 token 沒 user 時打 `/me`，失敗就清掉）
+
+## 慣例與約束
+
+- token 存 `localStorage` 的 `iini.token`；讀寫都包 try/catch，存不了只是重新整理後要再登入
+- `ensureUser` 只在還沒載入 user 時打 API；被停用的帳號要等下一次 API 回 401 才會被登出
+
+## 與上層的關係
+
+`router/index.ts` 的守衛每次換頁呼叫 `ensureUser`；`api/client.ts` 從這裡取 token。

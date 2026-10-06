@@ -1,0 +1,17 @@
+# web/src/api/
+
+呼叫後端的共用函式與型別。
+
+## 關鍵檔案
+
+- `client.ts`：`api<T>(method, path, body?)` 打 `/api${path}`，自動帶 `Authorization: Bearer`；非 2xx 丟 `ApiError(status, 後端 error 訊息)`；204 回 `undefined`；收到 401 且原本有 token 時呼叫 `auth.clear()`
+- `types.ts`：對應後端 JSON 的型別（`User`、`Role`），欄位名稱與後端一致用 snake_case
+
+## 慣例與約束
+
+- 頁面不直接用 `fetch` 打 `/api`，一律走 `api()`（`views/HomeView.vue` 打的是 `/healthz`，不在此限）
+- 錯誤顯示直接用 `(e as Error).message`，後端訊息已是中文
+
+## 與上層的關係
+
+`client.ts` 依賴 `stores/auth` 取 token；401 清掉登入狀態後，由 `App.vue` 的 watch 導回登入頁。

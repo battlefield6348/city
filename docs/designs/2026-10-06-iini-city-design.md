@@ -91,7 +91,7 @@
   - 驗證：先寫 `api/internal/auth/auth_test.go` 確認失敗再實作，`go test ./internal/auth/...`；再 curl 登入
   - commit：`feat: 新增帳號登入與權限（S2-1）`
 - **S2-2** 新增登入頁、路由守衛、成員管理頁
-  - 檔案：`web/src/views/Login.vue`、`web/src/views/Members.vue`、`web/src/stores/auth.ts`、`web/src/router/`
+  - 檔案：`web/src/views/LoginView.vue`、`web/src/views/MembersView.vue`、`web/src/stores/auth.ts`、`web/src/router/`、`web/src/api/`、`web/src/components/`（使用者選單與改密碼）
   - 驗證：playwright 登入、登出、未登入被導回登入頁，截圖到 `.screenshots/`
   - commit：`feat: 新增登入頁與成員管理（S2-2）`
 

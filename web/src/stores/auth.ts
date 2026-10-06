@@ -1,0 +1,64 @@
+import { computed, ref } from 'vue';
+import { defineStore } from 'pinia';
+
+import { api } from '@/api/client';
+import type { User } from '@/api/types';
+
+const TOKEN_KEY = 'iini.token';
+
+function readToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeToken(token: string | null) {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // 無痕模式等情況存不了，只是重新整理後要再登入
+  }
+}
+
+export const useAuthStore = defineStore('auth', () => {
+  const token = ref<string | null>(readToken());
+  const user = ref<User | null>(null);
+  const isAdmin = computed(() => user.value?.role === 'admin');
+
+  function clear() {
+    token.value = null;
+    user.value = null;
+    writeToken(null);
+  }
+
+  async function login(username: string, password: string) {
+    const res = await api<{ token: string; user: User }>('POST', '/auth/login', { username, password });
+    token.value = res.token;
+    user.value = res.user;
+    writeToken(res.token);
+  }
+
+  async function logout() {
+    try {
+      await api('POST', '/auth/logout');
+    } finally {
+      clear();
+    }
+  }
+
+  // 有 token 但還沒載入使用者時（例如重新整理頁面）向後端確認；token 失效會被 api() 清掉
+  async function ensureUser() {
+    if (token.value && !user.value) {
+      try {
+        user.value = await api<User>('GET', '/me');
+      } catch {
+        clear();
+      }
+    }
+  }
+
+  return { token, user, isAdmin, clear, login, logout, ensureUser };
+});

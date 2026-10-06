@@ -1,0 +1,157 @@
+<script setup lang="ts">
+import { h, onMounted, reactive, ref } from 'vue';
+import {
+  NButton,
+  NDataTable,
+  NForm,
+  NFormItem,
+  NInput,
+  NModal,
+  NSelect,
+  NSpace,
+  NSwitch,
+  NTag,
+  useMessage,
+  type DataTableColumns
+} from 'naive-ui';
+
+import { api } from '@/api/client';
+import type { Role, User } from '@/api/types';
+import { useAuthStore } from '@/stores/auth';
+
+const auth = useAuthStore();
+const message = useMessage();
+
+const users = ref<User[]>([]);
+const loading = ref(false);
+const roleOptions = [
+  { label: '成員', value: 'member' },
+  { label: '管理員', value: 'admin' }
+];
+
+async function load() {
+  loading.value = true;
+  try {
+    users.value = await api<User[]>('GET', '/users');
+  } catch (e) {
+    message.error((e as Error).message);
+  } finally {
+    loading.value = false;
+  }
+}
+
+// 新增與編輯共用同一個表單；editing 為 null 代表新增
+const showForm = ref(false);
+const editing = ref<User | null>(null);
+const form = reactive({ username: '', display_name: '', email: '', password: '', role: 'member' as Role, active: true });
+const saving = ref(false);
+
+function openCreate() {
+  editing.value = null;
+  Object.assign(form, { username: '', display_name: '', email: '', password: '', role: 'member', active: true });
+  showForm.value = true;
+}
+
+function openEdit(u: User) {
+  editing.value = u;
+  Object.assign(form, {
+    username: u.username,
+    display_name: u.display_name,
+    email: u.email ?? '',
+    password: '',
+    role: u.role,
+    active: u.active
+  });
+  showForm.value = true;
+}
+
+async function save() {
+  saving.value = true;
+  const email = form.email.trim() || null;
+  try {
+    if (editing.value) {
+      await api('PATCH', `/users/${editing.value.id}`, {
+        display_name: form.display_name,
+        email,
+        role: form.role,
+        active: form.active,
+        // 留空代表不重設密碼
+        ...(form.password ? { password: form.password } : {})
+      });
+      message.success('已更新');
+    } else {
+      await api('POST', '/users', {
+        username: form.username,
+        display_name: form.display_name,
+        email,
+        password: form.password,
+        role: form.role
+      });
+      message.success('已建立帳號');
+    }
+    showForm.value = false;
+    await load();
+  } catch (e) {
+    message.error((e as Error).message);
+  } finally {
+    saving.value = false;
+  }
+}
+
+const columns: DataTableColumns<User> = [
+  { title: '帳號', key: 'username' },
+  { title: '顯示名稱', key: 'display_name' },
+  { title: 'Email', key: 'email', render: (u) => u.email ?? '—' },
+  {
+    title: '角色',
+    key: 'role',
+    render: (u) => h(NTag, { type: u.role === 'admin' ? 'warning' : 'default', size: 'small' }, () => (u.role === 'admin' ? '管理員' : '成員'))
+  },
+  {
+    title: '狀態',
+    key: 'active',
+    render: (u) => h(NTag, { type: u.active ? 'success' : 'error', size: 'small' }, () => (u.active ? '啟用' : '停用'))
+  },
+  {
+    title: '',
+    key: 'actions',
+    render: (u) => h(NButton, { size: 'small', onClick: () => openEdit(u) }, () => '編輯')
+  }
+];
+
+onMounted(load);
+</script>
+
+<template>
+  <n-space vertical>
+    <n-space justify="space-between" align="center">
+      <h2 style="margin: 0">成員管理</h2>
+      <n-button type="primary" @click="openCreate">新增成員</n-button>
+    </n-space>
+    <n-data-table :columns="columns" :data="users" :loading="loading" :row-key="(u: User) => u.id" />
+  </n-space>
+
+  <n-modal v-model:show="showForm" preset="card" :title="editing ? `編輯 ${editing.username}` : '新增成員'" style="max-width: 420px">
+    <n-form @submit.prevent="save">
+      <n-form-item label="帳號">
+        <n-input v-model:value="form.username" :disabled="!!editing" placeholder="小寫英數字，例如 ruby.chen" />
+      </n-form-item>
+      <n-form-item label="顯示名稱">
+        <n-input v-model:value="form.display_name" />
+      </n-form-item>
+      <n-form-item label="Email（選填）">
+        <n-input v-model:value="form.email" />
+      </n-form-item>
+      <n-form-item :label="editing ? '重設密碼（留空不改）' : '初始密碼'">
+        <n-input v-model:value="form.password" type="password" show-password-on="click" placeholder="至少 8 個字元" />
+      </n-form-item>
+      <n-form-item label="角色">
+        <n-select v-model:value="form.role" :options="roleOptions" :disabled="editing?.id === auth.user?.id" />
+      </n-form-item>
+      <n-form-item v-if="editing" label="啟用">
+        <n-switch v-model:value="form.active" :disabled="editing.id === auth.user?.id" />
+      </n-form-item>
+      <n-button type="primary" attr-type="submit" block :loading="saving">儲存</n-button>
+    </n-form>
+  </n-modal>
+</template>

@@ -1,16 +1,17 @@
 # web/src/router/
 
-前端路由表。
+前端路由表與登入守衛。
 
 ## 關鍵檔案
 
-- `index.ts`：`createWebHistory()`；目前只有 `/` → `views/HomeView.vue`
+- `index.ts`：`/`（HomeView）、`/login`（LoginView，`meta.public`）、`/members`（MembersView，`meta.admin`）；`beforeEach` 先 `auth.ensureUser()`，未登入導到 `login?redirect=<原路徑>`，非 admin 進 `meta.admin` 頁導回首頁，已登入進 `/login` 導回首頁
 
 ## 慣例與約束
 
 - 頁面元件一律用 `() => import('@/views/...')` lazy 載入
 - 每條路由都要給 `name`
+- `RouteMeta` 的型別擴充（`public`、`admin`）寫在本檔；新增 meta 欄位要一起補
 
 ## 與上層的關係
 
-由 `src/main.ts` 掛載。
+由 `src/main.ts` 掛載；依賴 `stores/auth`。

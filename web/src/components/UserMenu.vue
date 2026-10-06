@@ -1,0 +1,34 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import { useRouter } from 'vue-router';
+import { NButton, NDropdown } from 'naive-ui';
+
+import ChangePasswordModal from '@/components/ChangePasswordModal.vue';
+import { useAuthStore } from '@/stores/auth';
+
+const auth = useAuthStore();
+const router = useRouter();
+const showPassword = ref(false);
+
+const options = computed(() => [
+  ...(auth.isAdmin ? [{ label: '成員管理', key: 'members' }] : []),
+  { label: '修改密碼', key: 'password' },
+  { label: '登出', key: 'logout' }
+]);
+
+async function onSelect(key: string) {
+  if (key === 'members') await router.push({ name: 'members' });
+  else if (key === 'password') showPassword.value = true;
+  else if (key === 'logout') {
+    await auth.logout();
+    await router.replace({ name: 'login' });
+  }
+}
+</script>
+
+<template>
+  <n-dropdown :options="options" trigger="click" @select="onSelect">
+    <n-button quaternary>{{ auth.user?.display_name }}</n-button>
+  </n-dropdown>
+  <change-password-modal v-model:show="showPassword" />
+</template>
