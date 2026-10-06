@@ -22,11 +22,15 @@ services:
     environment:
       DATABASE_URL: postgres://iini:iini@postgres:5432/iini?sslmode=disable
       PORT: "8080"
+      ATTACHMENTS_DIR: /data/attachments
     ports:
       - "127.0.0.1:8080:8080"
+    volumes:
+      - attachments:/data/attachments
     depends_on:
       postgres:
         condition: service_healthy
 
 volumes:
   postgres:
+  attachments:

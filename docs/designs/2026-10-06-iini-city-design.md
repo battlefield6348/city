@@ -45,6 +45,8 @@
 - 城市對應：大型工作 = 街區；Story / Task / Feature / Bug = 建築；子任務 = 樓層（已完成樓層數代表進度）；狀態決定外觀（To Do 空地、IDEA 鷹架、In Progress 施工中、IN REVIEW 驗收中、Done 完工）
 - 3D 城市只支援桌機，手機用 2D 看板
 - 附件存 docker volume，單檔上限 20MB
+- 留言只有作者能改；留言與附件由本人或 admin 刪除，刪了就真的刪掉、不能救回（附件檔案一併移除）（2026-10-06 使用者決定）
+- 留言用 Markdown（跟描述同一套渲染）；附件下載一律 `Content-Disposition: attachment` + `nosniff`，只有 png / jpeg / gif / webp 能在頁面上預覽（svg 可夾帶腳本，不預覽）
 - Go 測試連 docker 起的測試資料庫；前端測試用 vitest
 
 ## 進度表
@@ -55,7 +57,7 @@
 | S2 | 帳號與權限 | DONE | S1 | curl 登入拿到 token；密碼錯回 401；member 建帳號回 403；登入頁可登入登出 | 5fe77a7..c76d0f9 |
 | S3 | 單的管理 | DONE | S2 | curl 新增、修改、查詢單正確；清單頁可篩選，詳細面板改完能存 | 30fdac0..34ed1c0 |
 | S4 | Sprint 與 2D 看板 | DONE | S3 | 建 Sprint、排單、開始 Sprint；看板拖卡片後狀態跟著改 | cc580df..b64bd60 |
-| S5 | 留言與附件 | TODO | S3 | 留言、上傳下載附件可用；未登入下載回 401 | |
+| S5 | 留言與附件 | IN_PROGRESS | S3 | 留言、上傳下載附件可用；未登入下載回 401 | 89da71d.. |
 | S6 | Jira 匯入 | TODO | S4, S5 | 匯入後 840 單、14 大型工作、15 Sprint 對得上；再跑一次數量不變；Jira 改一張後重跑會更新 | |
 | S7 | 3D 城市 | TODO | S6 | 看到 14 個街區；點建築開詳細面板，改狀態後外觀跟著變；840 棟時實測 FPS 可操作 | |
 | S8 | 即時同步 | TODO | S7 | 兩個瀏覽器，一邊改狀態，另一邊看板與城市 2 秒內更新 | |

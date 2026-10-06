@@ -9,14 +9,22 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	"iini-city/api/internal/attachment"
 	"iini-city/api/internal/auth"
+	"iini-city/api/internal/comment"
 	"iini-city/api/internal/issue"
 	"iini-city/api/internal/sprint"
 	"iini-city/api/internal/user"
 )
 
+// Config 是 API 的執行設定。
+type Config struct {
+	// AttachmentsDir 是附件存檔目錄，必須已存在
+	AttachmentsDir string
+}
+
 // NewRouter 建立 API 路由。
-func NewRouter(db *gorm.DB) *gin.Engine {
+func NewRouter(db *gorm.DB, cfg Config) *gin.Engine {
 	r := gin.Default()
 	r.GET("/healthz", healthz(db))
 
@@ -28,6 +36,8 @@ func NewRouter(db *gorm.DB) *gin.Engine {
 	user.RegisterDirectory(authed, db)
 	issue.Register(authed.Group("/issues"), db, auth.RequireAdmin)
 	sprint.Register(authed.Group("/sprints"), db)
+	comment.Register(authed, db)
+	attachment.Register(authed, db, cfg.AttachmentsDir)
 	return r
 }
 

@@ -10,6 +10,7 @@ var all = []*gormigrate.Migration{
 	createUsersAndSessions,
 	createIssues,
 	createSprints,
+	createCommentsAttachments,
 }
 
 // Run 套用尚未執行的 migration。

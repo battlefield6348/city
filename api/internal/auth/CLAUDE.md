@@ -9,7 +9,7 @@
   - `Middleware(db)`：讀 `Authorization: Bearer <token>`，查 `sessions`（未過期）→ 查 `users`（必須 active），把登入者用 `user.SetCurrent` 放進 context；任一不符回 401
   - `RequireAdmin`：非 admin 回 403，必須掛在 `Middleware` 之後
   - `RevokeSessions(tx, userID)`：刪掉該帳號所有 session，交給 `user.Register` 在重設密碼、停用帳號時用
-- `auth_test.go`：打真實路由（`server.NewRouter`）+ 測試 DB `iini_test_auth`
+- `auth_test.go`：打真實路由（`server.NewRouter`，附件目錄用 `t.TempDir()`）+ 測試 DB `iini_test_auth`
 - `export_test.go`：把 `checkPassword` 開放給外部測試替換（計算 bcrypt 呼叫次數）
 
 ## 慣例與約束

@@ -4,7 +4,7 @@ API 伺服器的進入點（`main.go`）。
 
 ## 關鍵檔案
 
-- `main.go`：讀 `DATABASE_URL`（必填，缺了直接 `log.Fatal`）與 `PORT`（預設 8080）→ `db.Open` → `migrations.Run` → `server.NewRouter(conn).Run`
+- `main.go`：讀 `DATABASE_URL`（必填，缺了直接 `log.Fatal`）、`PORT`（預設 8080）、`ATTACHMENTS_DIR`（預設 `/data/attachments`，啟動時 `MkdirAll`）→ `db.Open` → `migrations.Run` → `server.NewRouter(conn, server.Config{...}).Run`
 
 ## 慣例與約束
 

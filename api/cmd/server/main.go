@@ -18,6 +18,13 @@ func main() {
 	if port == "" {
 		port = "8080"
 	}
+	attachmentsDir := os.Getenv("ATTACHMENTS_DIR")
+	if attachmentsDir == "" {
+		attachmentsDir = "/data/attachments"
+	}
+	if err := os.MkdirAll(attachmentsDir, 0o750); err != nil {
+		log.Fatalf("建立附件目錄失敗: %v", err)
+	}
 
 	conn, err := db.Open(dsn)
 	if err != nil {
@@ -27,7 +34,7 @@ func main() {
 		log.Fatalf("執行 migration 失敗: %v", err)
 	}
 
-	if err := server.NewRouter(conn).Run(":" + port); err != nil {
+	if err := server.NewRouter(conn, server.Config{AttachmentsDir: attachmentsDir}).Run(":" + port); err != nil {
 		log.Fatal(err)
 	}
 }

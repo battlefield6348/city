@@ -24,7 +24,7 @@ type Env struct {
 func NewEnv(t *testing.T, name string) *Env {
 	gin.SetMode(gin.TestMode)
 	db := NewDB(t, name)
-	return &Env{T: t, DB: db, R: server.NewRouter(db)}
+	return &Env{T: t, DB: db, R: server.NewRouter(db, server.Config{AttachmentsDir: t.TempDir()})}
 }
 
 // SeedUser 直接寫 DB 建立啟用中的帳號，回傳 id。

@@ -4,6 +4,7 @@ Go 後端（gin + gorm + PostgreSQL），提供 IINI City 的 REST API。
 
 ## 關鍵檔案
 
+- 環境變數：`DATABASE_URL`（必填）、`PORT`、`ATTACHMENTS_DIR`（附件存檔目錄，compose 掛 `attachments` volume）
 - `cmd/admin/`：建立第一個 admin 的 CLI（密碼走 stdin）
 - `cmd/server/main.go`：進入點。讀環境變數 `DATABASE_URL`（必填）、`PORT`（預設 8080），連 DB、跑 migration、啟動 gin
 - `internal/db/db.go`：`Open(dsn)` 建立 gorm 連線

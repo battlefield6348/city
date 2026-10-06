@@ -26,7 +26,7 @@ type env struct {
 func setup(t *testing.T) *env {
 	gin.SetMode(gin.TestMode)
 	db := testutil.NewDB(t, "user")
-	return &env{t: t, db: db, r: server.NewRouter(db)}
+	return &env{t: t, db: db, r: server.NewRouter(db, server.Config{AttachmentsDir: t.TempDir()})}
 }
 
 func (e *env) seedUser(username, password string, role user.Role, email *string) int64 {

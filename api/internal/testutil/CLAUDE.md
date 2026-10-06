@@ -5,7 +5,7 @@
 ## 關鍵檔案
 
 - `testutil.go`：`NewDB(t, name)` 建立（若不存在）資料庫 `iini_test_<name>`、跑 migration、TRUNCATE 所有表（`migrations` 表除外），並在測試結束時關閉連線
-- `http.go`：`NewEnv(t, name)` 回傳 `Env{DB, R}`（R 是 `server.NewRouter`）；`Env.SeedUser`、`Env.Do`（送 JSON）、`Env.Login`（回 token）、`Decode`
+- `http.go`：`NewEnv(t, name)` 回傳 `Env{DB, R}`（R 是 `server.NewRouter`，附件目錄用 `t.TempDir()`）；`Env.SeedUser`、`Env.Do`（送 JSON）、`Env.Login`（回 token）、`Decode`
 
 ## 慣例與約束
 

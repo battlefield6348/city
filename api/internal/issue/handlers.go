@@ -26,6 +26,23 @@ func badRequest(format string, args ...any) error { return errBadRequest{fmt.Spr
 
 var errNotFound = errors.New("找不到這張單")
 
+// ErrNotFound 給其他套件判斷「單不存在或已刪除」。
+var ErrNotFound = errNotFound
+
+// FindActive 依單號找未刪除的單；給留言、附件等掛在單底下的功能用。找不到回 ErrNotFound。
+func FindActive(db *gorm.DB, key string) (*Issue, error) {
+	n, ok := parseKey(key)
+	if !ok {
+		return nil, ErrNotFound
+	}
+	var i Issue
+	err := db.Where("number = ? AND deleted_at IS NULL", n).First(&i).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNotFound
+	}
+	return &i, err
+}
+
 func abort(c *gin.Context, code int, msg string) {
 	c.AbortWithStatusJSON(code, gin.H{"error": msg})
 }

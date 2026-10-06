@@ -23,6 +23,7 @@
 - 負責人必須是存在且啟用的帳號；回報人是建立者
 - `sprint_id`：只有 Story / Task / Bug / Feature 能排進 Sprint，已結束的 Sprint 不能排（`checkSprint`，對 Sprint 加 FOR SHARE）；在進行中或未開始 Sprint 裡的單不能改成大型工作或子任務，要先移回 Backlog；在已結束 Sprint 裡的單可以改，改的同時清掉 `sprint_id`（使用者決定）
 - 關聯存單向（source <type> target），查詢時兩個方向都列出，`direction` 標 `outward` / `inward`；指向已刪除單的關聯不顯示、也不能刪（回 404），救回後會再出現；所有成員都能刪關聯（使用者決定）
+- `FindActive(db, key)` / `ErrNotFound`：給留言、附件等掛在單底下的套件找未刪除的單
 - 錯誤訊息用 `badRequest(...)` 包成 400，`respondErr` 統一轉成 HTTP 回應
 
 ## 與上層的關係
