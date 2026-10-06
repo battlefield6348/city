@@ -7,6 +7,8 @@
 - `HomeView.vue`：mount 時 `fetch('/healthz')`，用 `NTag` 顯示「檢查中 / 正常 / 無法連線」三種狀態（網路錯誤也算無法連線）
 - `LoginView.vue`：帳密登入，成功後跳到 `?redirect=`（沒有就回 `/`）；錯誤顯示後端訊息
 - `IssueListView.vue`：單的清單（`/issues` 與 `/issues/:key` 共用）；篩選關鍵字（停 300ms 才查）、狀態、類型、負責人（含「未指派」）、標籤、admin 的「只看已刪除」（可救回）；點列推到 `/issues/:key`，`n-drawer` 依路由參數打開 `IssueDetail`；關掉面板時重新查一次（改過的單可能已不符合篩選）；`load()` 用遞增序號，只採用最後一次請求的結果；每頁 50 列
+- `BoardView.vue`：進行中 Sprint 的看板（`/board` 與 `/board/:key` 共用）；欄位照 `BOARD_COLUMNS`；只放 Story / Task / Bug / Feature，卡片顯示子任務 `children_done/children_total`；原生 HTML5 拖拉換欄，先改畫面再 PATCH，失敗移回；負責人篩選（全部 / 我的 / 某人，前端過濾）；「結束 Sprint」開 `CompleteSprintModal`；沒有進行中的 Sprint 時顯示空狀態與「到 Backlog」
+- `BacklogView.vue`：Backlog 規劃（`/backlog` 與 `/backlog/:key` 共用）；區塊依序是進行中 / 未開始的 Sprint，最後是 Backlog（沒排 Sprint 且未 Done）；每列用下拉「移到」別的 Sprint；Sprint 名稱與目標 blur 時存；建立 Sprint（不給名稱，後端自動命名）、開始、結束；單依單號舊到新排（尚未支援手動排序）
 - `MembersView.vue`：admin 的成員管理，`n-data-table` 列出帳號；新增與編輯共用一個 modal（`editing` 為 null 是新增）；編輯時密碼留空代表不重設；編輯自己時角色與啟用開關停用、不顯示重設密碼（改自己的密碼走頁首選單）；Email 清空時送空字串（送 null 後端會當成不改）
 
 ## 慣例與約束

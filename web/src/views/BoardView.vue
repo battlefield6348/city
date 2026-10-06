@@ -1,0 +1,212 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { NButton, NDrawer, NDrawerContent, NEmpty, NSelect, NSpace, NSpin, NTag, useMessage } from 'naive-ui';
+
+import { api } from '@/api/client';
+import { PRIORITY_LABELS, STATUS_LABELS, TYPE_LABELS, type IssueDetail, type IssueStatus, type IssueSummary } from '@/api/issues';
+import { BOARD_COLUMNS, SPRINT_TYPES, daysLeft, type Sprint } from '@/api/sprints';
+import IssueDetailPanel from '@/issues/IssueDetail.vue';
+import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
+import { useAuthStore } from '@/stores/auth';
+import { usePeopleStore } from '@/stores/people';
+
+const route = useRoute();
+const router = useRouter();
+const auth = useAuthStore();
+const people = usePeopleStore();
+const message = useMessage();
+
+const sprints = ref<Sprint[]>([]);
+const issues = ref<IssueSummary[]>([]);
+const loading = ref(false);
+const active = computed(() => sprints.value.find((s) => s.state === 'active') ?? null);
+
+async function load() {
+  loading.value = true;
+  try {
+    await people.ensure();
+    sprints.value = await api<Sprint[]>('GET', '/sprints');
+    issues.value = active.value
+      ? await api<IssueSummary[]>('GET', `/issues?sprint=${active.value.id}&type=${SPRINT_TYPES.join(',')}`)
+      : [];
+  } catch (e) {
+    message.error((e as Error).message);
+  } finally {
+    loading.value = false;
+  }
+}
+onMounted(load);
+
+// 負責人篩選：null＝全部、'me'＝我的、數字＝某人
+const assignee = ref<number | 'me' | null>(null);
+const assigneeOptions = computed(() => [{ label: '我的', value: 'me' as const }, ...people.assigneeOptions]);
+const visible = computed(() => {
+  const id = assignee.value === 'me' ? auth.user?.id : assignee.value;
+  return id == null ? issues.value : issues.value.filter((i) => i.assignee_id === id);
+});
+const columns = computed(() =>
+  BOARD_COLUMNS.map((status) => ({ status, cards: visible.value.filter((i) => i.status === status) }))
+);
+const unfinished = computed(() => issues.value.filter((i) => i.status !== 'done').length);
+
+// 拖拉：先在畫面上移過去，PATCH 失敗再移回來
+const dragging = ref<string | null>(null);
+const overColumn = ref<IssueStatus | null>(null);
+async function drop(status: IssueStatus) {
+  overColumn.value = null;
+  const card = issues.value.find((i) => i.key === dragging.value);
+  dragging.value = null;
+  if (!card || card.status === status) return;
+  const before = card.status;
+  card.status = status;
+  try {
+    await api('PATCH', `/issues/${card.key}`, { status });
+  } catch (e) {
+    card.status = before;
+    message.error((e as Error).message);
+  }
+}
+
+// 詳細面板跟著網址 /board/:key
+const openKey = computed(() => (typeof route.params.key === 'string' ? route.params.key : null));
+function open(key: string) {
+  router.push({ name: 'board-issue', params: { key } });
+}
+function close() {
+  router.push({ name: 'board' });
+}
+function onUpdated(updated: IssueDetail) {
+  const idx = issues.value.findIndex((i) => i.key === updated.key);
+  // 詳細資料不帶子項目數，保留卡片上原本的數字
+  if (idx >= 0) issues.value[idx] = { ...issues.value[idx], ...updated, children_total: issues.value[idx]!.children_total, children_done: issues.value[idx]!.children_done };
+}
+// 面板裡可能把單移出 Sprint、改了子任務，關掉時重新載入
+watch(openKey, (key, prev) => {
+  if (!key && prev) load();
+});
+
+const showComplete = ref(false);
+</script>
+
+<template>
+  <n-spin :show="loading">
+    <n-empty v-if="!loading && !active" description="目前沒有進行中的 Sprint">
+      <template #extra>
+        <n-button @click="router.push({ name: 'backlog' })">到 Backlog 規劃 Sprint</n-button>
+      </template>
+    </n-empty>
+
+    <template v-if="active">
+      <n-space justify="space-between" align="center" style="margin-bottom: 12px">
+        <div>
+          <h2 style="margin: 0">{{ active.name }}</h2>
+          <span class="muted">
+            {{ active.start_date }} ～ {{ active.end_date }}
+            <template v-if="daysLeft(active) !== null">（剩 {{ daysLeft(active) }} 天）</template>
+            <template v-if="active.goal"> · {{ active.goal }}</template>
+          </span>
+        </div>
+        <n-space>
+          <n-select v-model:value="assignee" :options="assigneeOptions" clearable placeholder="全部負責人" style="width: 160px" />
+          <n-button @click="showComplete = true">結束 Sprint</n-button>
+        </n-space>
+      </n-space>
+
+      <div class="board">
+        <div
+          v-for="col in columns"
+          :key="col.status"
+          class="column"
+          :class="{ over: overColumn === col.status }"
+          :data-status="col.status"
+          @dragover.prevent="overColumn = col.status"
+          @dragleave="overColumn = null"
+          @drop.prevent="drop(col.status)"
+        >
+          <div class="column-title">{{ STATUS_LABELS[col.status] }} <span class="muted">{{ col.cards.length }}</span></div>
+          <div
+            v-for="c in col.cards"
+            :key="c.key"
+            class="card"
+            :data-key="c.key"
+            draggable="true"
+            @dragstart="dragging = c.key"
+            @dragend="dragging = null"
+            @click="open(c.key)"
+          >
+            <div class="summary">{{ c.summary }}</div>
+            <n-space size="small" align="center">
+              <span class="key">{{ c.key }}</span>
+              <n-tag size="tiny">{{ TYPE_LABELS[c.type] }}</n-tag>
+              <span v-if="c.priority !== 'medium'" class="muted">{{ PRIORITY_LABELS[c.priority] }}</span>
+              <span v-if="c.children_total" class="muted">子任務 {{ c.children_done }}/{{ c.children_total }}</span>
+            </n-space>
+            <div class="assignee muted">{{ people.nameOf(c.assignee_id) }}</div>
+          </div>
+        </div>
+      </div>
+
+      <complete-sprint-modal
+        v-model:show="showComplete"
+        :sprint="active"
+        :sprints="sprints"
+        :unfinished="unfinished"
+        @completed="load"
+      />
+    </template>
+  </n-spin>
+
+  <n-drawer :show="!!openKey" :width="560" @update:show="(v: boolean) => !v && close()">
+    <n-drawer-content closable>
+      <issue-detail-panel v-if="openKey" :issue-key="openKey" @updated="onUpdated" @deleted="close" @open="open" />
+    </n-drawer-content>
+  </n-drawer>
+</template>
+
+<style scoped>
+.board {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(200px, 1fr));
+  gap: 12px;
+  overflow-x: auto;
+}
+.column {
+  background: #f4f5f7;
+  border-radius: 6px;
+  padding: 8px;
+  min-height: 60vh;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.column.over {
+  outline: 2px dashed #18a058;
+}
+.column-title {
+  font-weight: 600;
+  font-size: 13px;
+  padding: 4px;
+}
+.card {
+  background: #fff;
+  border-radius: 4px;
+  padding: 8px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.summary {
+  font-size: 14px;
+}
+.key {
+  font-family: monospace;
+  font-size: 12px;
+}
+.muted {
+  color: #888;
+  font-size: 12px;
+}
+</style>

@@ -28,7 +28,11 @@ watch(
         <n-layout-header bordered class="header">
           <nav class="nav">
             <router-link to="/" class="brand">IINI City</router-link>
-            <router-link v-if="auth.user" :to="{ name: 'issues' }">單</router-link>
+            <template v-if="auth.user">
+              <router-link :to="{ name: 'board' }">看板</router-link>
+              <router-link :to="{ name: 'backlog' }">Backlog</router-link>
+              <router-link :to="{ name: 'issues' }">單</router-link>
+            </template>
           </nav>
           <user-menu v-if="auth.user" />
         </n-layout-header>

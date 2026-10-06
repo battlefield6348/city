@@ -1,0 +1,239 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { NButton, NDrawer, NDrawerContent, NEmpty, NInput, NSelect, NSpace, NSpin, NTag, useMessage } from 'naive-ui';
+
+import { api } from '@/api/client';
+import { STATUS_LABELS, STATUS_TAG, TYPE_LABELS, type IssueDetail, type IssueSummary } from '@/api/issues';
+import { BACKLOG, SPRINT_TYPES, toSprintId, type Sprint } from '@/api/sprints';
+import IssueCreateModal from '@/issues/IssueCreateModal.vue';
+import IssueDetailPanel from '@/issues/IssueDetail.vue';
+import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
+import { usePeopleStore } from '@/stores/people';
+
+const route = useRoute();
+const router = useRouter();
+const people = usePeopleStore();
+const message = useMessage();
+
+const sprints = ref<Sprint[]>([]);
+const issues = ref<IssueSummary[]>([]);
+const loading = ref(false);
+
+// 只載入進行中與未開始的 Sprint 裡的單，加上 Backlog（沒排 Sprint、還沒 Done）
+async function load() {
+  loading.value = true;
+  try {
+    await people.ensure();
+    const all = await api<Sprint[]>('GET', '/sprints');
+    sprints.value = all.filter((s) => s.state !== 'closed');
+    const types = SPRINT_TYPES.join(',');
+    const lists = await Promise.all([
+      api<IssueSummary[]>('GET', `/issues?sprint=none&type=${types}`),
+      ...sprints.value.map((s) => api<IssueSummary[]>('GET', `/issues?sprint=${s.id}&type=${types}`))
+    ]);
+    issues.value = lists.flat();
+  } catch (e) {
+    message.error((e as Error).message);
+  } finally {
+    loading.value = false;
+  }
+}
+onMounted(load);
+
+// 由舊到新排，跟 Jira backlog 的預設順序接近（尚未支援手動排序）
+const byNumber = (a: IssueSummary, b: IssueSummary) => Number(a.key.slice(5)) - Number(b.key.slice(5));
+const sections = computed(() => [
+  ...sprints.value.map((s) => ({
+    sprint: s as Sprint | null,
+    issues: issues.value.filter((i) => i.sprint_id === s.id).sort(byNumber)
+  })),
+  { sprint: null, issues: issues.value.filter((i) => i.sprint_id === null && i.status !== 'done').sort(byNumber) }
+]);
+
+const moveOptions = computed(() => [
+  ...sprints.value.map((s) => ({ label: s.name, value: s.id as number | typeof BACKLOG })),
+  { label: 'Backlog', value: BACKLOG as number | typeof BACKLOG }
+]);
+
+async function move(issue: IssueSummary, sprintId: number | null) {
+  try {
+    await api('PATCH', `/issues/${issue.key}`, { sprint_id: sprintId });
+    issue.sprint_id = sprintId;
+  } catch (e) {
+    message.error((e as Error).message);
+  }
+}
+
+async function createSprint() {
+  try {
+    const s = await api<Sprint>('POST', '/sprints', {});
+    message.success(`已建立 ${s.name}`);
+    await load();
+  } catch (e) {
+    message.error((e as Error).message);
+  }
+}
+
+async function startSprint(s: Sprint) {
+  try {
+    await api('POST', `/sprints/${s.id}/start`, {});
+    message.success(`${s.name} 已開始`);
+    await load();
+  } catch (e) {
+    message.error((e as Error).message);
+  }
+}
+
+// 名稱與目標：改完離開欄位時存
+async function saveSprint(s: Sprint, field: 'name' | 'goal', value: string) {
+  if (value.trim() === s[field]) return;
+  try {
+    Object.assign(s, await api<Sprint>('PATCH', `/sprints/${s.id}`, { [field]: value }));
+  } catch (e) {
+    message.error((e as Error).message);
+    await load();
+  }
+}
+
+const completing = ref<Sprint | null>(null);
+const showComplete = computed({
+  get: () => completing.value !== null,
+  set: (v) => {
+    if (!v) completing.value = null;
+  }
+});
+const unfinishedOf = (s: Sprint) => issues.value.filter((i) => i.sprint_id === s.id && i.status !== 'done').length;
+
+const showCreate = ref(false);
+
+// 詳細面板跟著網址 /backlog/:key
+const openKey = computed(() => (typeof route.params.key === 'string' ? route.params.key : null));
+function open(key: string) {
+  router.push({ name: 'backlog-issue', params: { key } });
+}
+function close() {
+  router.push({ name: 'backlog' });
+}
+function onUpdated(updated: IssueDetail) {
+  const idx = issues.value.findIndex((i) => i.key === updated.key);
+  if (idx >= 0) Object.assign(issues.value[idx]!, { ...updated, children_total: issues.value[idx]!.children_total, children_done: issues.value[idx]!.children_done });
+}
+watch(openKey, (key, prev) => {
+  if (!key && prev) load();
+});
+</script>
+
+<template>
+  <n-spin :show="loading">
+    <n-space justify="space-between" align="center" style="margin-bottom: 12px">
+      <h2 style="margin: 0">Backlog</h2>
+      <n-space>
+        <n-button @click="showCreate = true">新增單</n-button>
+        <n-button type="primary" @click="createSprint">建立 Sprint</n-button>
+      </n-space>
+    </n-space>
+
+    <section v-for="sec in sections" :key="sec.sprint?.id ?? 'backlog'" class="section" :data-sprint="sec.sprint?.id ?? 'backlog'">
+      <n-space justify="space-between" align="center" class="section-head">
+        <n-space v-if="sec.sprint" align="center">
+          <n-input
+            :default-value="sec.sprint.name"
+            size="small"
+            style="width: 180px"
+            @blur="(e: FocusEvent) => saveSprint(sec.sprint!, 'name', (e.target as HTMLInputElement).value)"
+          />
+          <n-tag size="small" :type="sec.sprint.state === 'active' ? 'success' : 'default'">
+            {{ sec.sprint.state === 'active' ? '進行中' : '未開始' }}
+          </n-tag>
+          <span class="muted">{{ sec.sprint.start_date ?? '' }}{{ sec.sprint.end_date ? ` ～ ${sec.sprint.end_date}` : '' }}</span>
+          <n-input
+            :default-value="sec.sprint.goal"
+            size="small"
+            placeholder="Sprint 目標"
+            style="width: 220px"
+            @blur="(e: FocusEvent) => saveSprint(sec.sprint!, 'goal', (e.target as HTMLInputElement).value)"
+          />
+        </n-space>
+        <strong v-else>Backlog</strong>
+        <n-space align="center">
+          <span class="muted">{{ sec.issues.length }} 張</span>
+          <n-button v-if="sec.sprint?.state === 'future'" size="small" @click="startSprint(sec.sprint)">開始 Sprint</n-button>
+          <n-button v-if="sec.sprint?.state === 'active'" size="small" @click="completing = sec.sprint">結束 Sprint</n-button>
+        </n-space>
+      </n-space>
+
+      <n-empty v-if="!sec.issues.length" size="small" description="沒有單" />
+      <div v-for="i in sec.issues" :key="i.key" class="row" :data-key="i.key">
+        <span class="key" @click="open(i.key)">{{ i.key }}</span>
+        <n-tag size="tiny">{{ TYPE_LABELS[i.type] }}</n-tag>
+        <span class="summary" @click="open(i.key)">{{ i.summary }}</span>
+        <n-tag size="small" :type="STATUS_TAG[i.status]">{{ STATUS_LABELS[i.status] }}</n-tag>
+        <span class="assignee muted">{{ people.nameOf(i.assignee_id) }}</span>
+        <n-select
+          :value="i.sprint_id ?? BACKLOG"
+          :options="moveOptions"
+          size="small"
+          style="width: 150px"
+          @update:value="(v: number | 'backlog') => move(i, toSprintId(v))"
+        />
+      </div>
+    </section>
+
+    <complete-sprint-modal
+      v-if="completing"
+      v-model:show="showComplete"
+      :sprint="completing"
+      :sprints="sprints"
+      :unfinished="unfinishedOf(completing)"
+      @completed="load"
+    />
+    <issue-create-modal v-model:show="showCreate" @created="load" />
+  </n-spin>
+
+  <n-drawer :show="!!openKey" :width="560" @update:show="(v: boolean) => !v && close()">
+    <n-drawer-content closable>
+      <issue-detail-panel v-if="openKey" :issue-key="openKey" @updated="onUpdated" @deleted="close" @open="open" />
+    </n-drawer-content>
+  </n-drawer>
+</template>
+
+<style scoped>
+.section {
+  background: #f4f5f7;
+  border-radius: 6px;
+  padding: 12px;
+  margin-bottom: 16px;
+}
+.section-head {
+  margin-bottom: 8px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #fff;
+  padding: 6px 8px;
+  border-bottom: 1px solid #eee;
+}
+.key {
+  font-family: monospace;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.summary {
+  flex: 1;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.assignee {
+  width: 90px;
+}
+.muted {
+  color: #888;
+  font-size: 12px;
+}
+</style>

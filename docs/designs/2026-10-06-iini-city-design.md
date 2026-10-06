@@ -121,7 +121,7 @@
   - 驗證：先寫 `api/internal/sprint/sprint_test.go`，`go test ./internal/sprint/...`
   - commit：`feat: 新增 Sprint API（S4-1）`
 - **S4-2** 新增看板頁、Backlog 與 Sprint 規劃頁
-  - 檔案：`web/src/views/Board.vue`、`web/src/views/Backlog.vue`
+  - 檔案：`web/src/views/BoardView.vue`、`web/src/views/BacklogView.vue`、`web/src/sprints/CompleteSprintModal.vue`、`web/src/api/sprints.ts`
   - 驗證：playwright 拖卡片換欄後重整狀態仍正確
   - commit：`feat: 新增 2D 看板與 Backlog（S4-2）`
 

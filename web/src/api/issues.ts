@@ -15,6 +15,10 @@ export interface IssueSummary {
   reporter_id: number | null;
   labels: string[];
   due_date: string | null;
+  sprint_id: number | null;
+  // 只有清單回應有：未刪除的子項目數與 Done 數
+  children_total?: number;
+  children_done?: number;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
