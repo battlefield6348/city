@@ -16,6 +16,9 @@ const router = createRouter({
   routes: [
     { path: '/', name: 'home', component: () => import('@/views/HomeView.vue') },
     { path: '/login', name: 'login', component: () => import('@/views/LoginView.vue'), meta: { public: true } },
+    { path: '/issues', name: 'issues', component: () => import('@/views/IssueListView.vue') },
+    // 同一個頁面，網址帶單號時打開詳細面板
+    { path: '/issues/:key', name: 'issue', component: () => import('@/views/IssueListView.vue') },
     { path: '/members', name: 'members', component: () => import('@/views/MembersView.vue'), meta: { admin: true } }
   ]
 });

@@ -1,0 +1,318 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import MarkdownIt from 'markdown-it';
+import {
+  NButton,
+  NDatePicker,
+  NDynamicTags,
+  NEmpty,
+  NInput,
+  NPopconfirm,
+  NSelect,
+  NSpace,
+  NSpin,
+  NTag,
+  useMessage
+} from 'naive-ui';
+
+import { api } from '@/api/client';
+import {
+  LINK_LABELS,
+  PRIORITY_LABELS,
+  STATUS_LABELS,
+  STATUS_TAG,
+  TYPE_LABELS,
+  parentTypesFor,
+  toOptions,
+  type IssueDetail,
+  type IssueSummary,
+  type LinkType
+} from '@/api/issues';
+import { useAuthStore } from '@/stores/auth';
+import { usePeopleStore } from '@/stores/people';
+
+const props = defineProps<{ issueKey: string }>();
+const emit = defineEmits<{
+  updated: [issue: IssueDetail];
+  deleted: [key: string];
+  open: [key: string];
+}>();
+
+const auth = useAuthStore();
+const people = usePeopleStore();
+const message = useMessage();
+// html: false（預設）會把原始 HTML 跳脫，javascript: 之類的連結也不會變成連結
+const md = new MarkdownIt({ linkify: true, breaks: true });
+
+const issue = ref<IssueDetail | null>(null);
+const loading = ref(false);
+
+async function load() {
+  loading.value = true;
+  try {
+    await people.ensure();
+    issue.value = await api<IssueDetail>('GET', `/issues/${props.issueKey}`);
+    summaryDraft.value = issue.value.summary;
+    editingDescription.value = false;
+  } catch (e) {
+    issue.value = null;
+    message.error((e as Error).message);
+  } finally {
+    loading.value = false;
+  }
+}
+watch(() => props.issueKey, load, { immediate: true });
+
+// 每個欄位改完就存；失敗時重新載入，畫面回到伺服器上的值
+async function patch(fields: Record<string, unknown>) {
+  if (!issue.value) return;
+  try {
+    issue.value = await api<IssueDetail>('PATCH', `/issues/${issue.value.key}`, fields);
+    emit('updated', issue.value);
+  } catch (e) {
+    message.error((e as Error).message);
+    await load();
+  }
+}
+
+const summaryDraft = ref('');
+function saveSummary() {
+  if (issue.value && summaryDraft.value.trim() !== issue.value.summary) patch({ summary: summaryDraft.value });
+}
+
+const editingDescription = ref(false);
+const descriptionDraft = ref('');
+const descriptionHtml = computed(() => md.render(issue.value?.description ?? ''));
+function startEditDescription() {
+  descriptionDraft.value = issue.value?.description ?? '';
+  editingDescription.value = true;
+}
+async function saveDescription() {
+  await patch({ description: descriptionDraft.value });
+  editingDescription.value = false;
+}
+
+// 父層候選：依目前類型能掛的類型，打開下拉時才載入
+const parentCandidates = ref<IssueSummary[]>([]);
+async function loadParentCandidates(open: boolean) {
+  if (!open || !issue.value) return;
+  const allowed = parentTypesFor(issue.value.type);
+  if (allowed.length === 0) return;
+  parentCandidates.value = await api<IssueSummary[]>('GET', `/issues?type=${allowed.join(',')}`);
+}
+const parentOptions = computed(() => {
+  const opts = parentCandidates.value.map((i) => ({ label: `${i.key} ${i.summary}`, value: i.key }));
+  const current = issue.value?.parent_key;
+  if (current && !opts.some((o) => o.value === current)) opts.unshift({ label: current, value: current });
+  return opts;
+});
+
+const newLink = ref<{ type: LinkType; target: string }>({ type: 'relates', target: '' });
+const linkTypeOptions = (Object.keys(LINK_LABELS) as LinkType[]).map((t) => ({ label: LINK_LABELS[t][0], value: t }));
+async function addLink() {
+  if (!issue.value || !newLink.value.target.trim()) return;
+  try {
+    issue.value = await api<IssueDetail>('POST', `/issues/${issue.value.key}/links`, {
+      type: newLink.value.type,
+      target_key: newLink.value.target.trim()
+    });
+    newLink.value.target = '';
+  } catch (e) {
+    message.error((e as Error).message);
+  }
+}
+async function removeLink(id: number) {
+  if (!issue.value) return;
+  try {
+    await api('DELETE', `/issues/${issue.value.key}/links/${id}`);
+    await load();
+  } catch (e) {
+    message.error((e as Error).message);
+  }
+}
+
+async function remove() {
+  if (!issue.value) return;
+  try {
+    await api('DELETE', `/issues/${issue.value.key}`);
+    message.success(`已刪除 ${issue.value.key}`);
+    emit('deleted', issue.value.key);
+  } catch (e) {
+    message.error((e as Error).message);
+  }
+}
+</script>
+
+<template>
+  <n-spin :show="loading">
+    <div v-if="issue" class="detail">
+      <n-space align="center" justify="space-between">
+        <n-space align="center">
+          <strong>{{ issue.key }}</strong>
+          <n-select
+            :value="issue.type"
+            :options="toOptions(TYPE_LABELS)"
+            size="small"
+            style="width: 120px"
+            @update:value="(v) => patch({ type: v })"
+          />
+        </n-space>
+        <n-popconfirm v-if="auth.isAdmin" @positive-click="remove">
+          <template #trigger>
+            <n-button size="small" type="error" ghost>刪除</n-button>
+          </template>
+          確定刪除 {{ issue.key }}？（可由管理員救回）
+        </n-popconfirm>
+      </n-space>
+
+      <n-input
+        v-model:value="summaryDraft"
+        class="summary"
+        maxlength="255"
+        @blur="saveSummary"
+        @keyup.enter="saveSummary"
+      />
+
+      <div class="fields">
+        <label>狀態</label>
+        <n-select
+          :value="issue.status"
+          :options="toOptions(STATUS_LABELS)"
+          @update:value="(v) => patch({ status: v })"
+        />
+        <label>優先度</label>
+        <n-select
+          :value="issue.priority"
+          :options="toOptions(PRIORITY_LABELS)"
+          @update:value="(v) => patch({ priority: v })"
+        />
+        <label>負責人</label>
+        <n-select
+          :value="issue.assignee_id"
+          :options="people.assigneeOptions"
+          :placeholder="people.nameOf(issue.assignee_id)"
+          filterable
+          clearable
+          @update:value="(v) => patch({ assignee_id: v ?? null })"
+        />
+        <label>回報人</label>
+        <span>{{ people.nameOf(issue.reporter_id) }}</span>
+        <template v-if="issue.type !== 'epic'">
+          <label>父層</label>
+          <n-select
+            :value="issue.parent_key"
+            :options="parentOptions"
+            filterable
+            :clearable="issue.type !== 'subtask'"
+            placeholder="無"
+            @update:show="loadParentCandidates"
+            @update:value="(v) => patch({ parent_key: v ?? null })"
+          />
+        </template>
+        <label>到期日</label>
+        <n-date-picker
+          :formatted-value="issue.due_date"
+          value-format="yyyy-MM-dd"
+          type="date"
+          clearable
+          @update:formatted-value="(v: string | null) => patch({ due_date: v })"
+        />
+        <label>標籤</label>
+        <n-dynamic-tags :value="issue.labels" @update:value="(v: string[]) => patch({ labels: v })" />
+      </div>
+
+      <section>
+        <n-space justify="space-between" align="center">
+          <h4>描述</h4>
+          <n-button v-if="!editingDescription" size="tiny" @click="startEditDescription">編輯</n-button>
+        </n-space>
+        <template v-if="editingDescription">
+          <n-input v-model:value="descriptionDraft" type="textarea" :autosize="{ minRows: 6 }" placeholder="支援 Markdown" />
+          <n-space style="margin-top: 8px">
+            <n-button size="small" type="primary" @click="saveDescription">儲存</n-button>
+            <n-button size="small" @click="editingDescription = false">取消</n-button>
+          </n-space>
+        </template>
+        <!-- markdown-it 已跳脫原始 HTML，v-html 只會有它產生的標籤 -->
+        <div v-else-if="issue.description" class="markdown" v-html="descriptionHtml" />
+        <n-empty v-else description="沒有描述" size="small" />
+      </section>
+
+      <section v-if="issue.children.length">
+        <h4>{{ issue.type === 'epic' ? '底下的單' : '子任務' }}（{{ issue.children.length }}）</h4>
+        <div v-for="c in issue.children" :key="c.key" class="row" @click="emit('open', c.key)">
+          <span class="key">{{ c.key }}</span>
+          <span class="grow">{{ c.summary }}</span>
+          <n-tag size="small" :type="STATUS_TAG[c.status]">{{ STATUS_LABELS[c.status] }}</n-tag>
+        </div>
+      </section>
+
+      <section>
+        <h4>關聯</h4>
+        <div v-for="l in issue.links" :key="l.id" class="row">
+          <span class="muted">{{ LINK_LABELS[l.type][l.direction === 'outward' ? 0 : 1] }}</span>
+          <a class="key" @click="emit('open', l.issue.key)">{{ l.issue.key }}</a>
+          <span class="grow">{{ l.issue.summary }}</span>
+          <n-button size="tiny" quaternary @click="removeLink(l.id)">移除</n-button>
+        </div>
+        <n-space style="margin-top: 8px">
+          <n-select v-model:value="newLink.type" :options="linkTypeOptions" size="small" style="width: 130px" />
+          <n-input v-model:value="newLink.target" size="small" placeholder="單號，例如 IINI-12" style="width: 180px" />
+          <n-button size="small" @click="addLink">新增關聯</n-button>
+        </n-space>
+      </section>
+    </div>
+  </n-spin>
+</template>
+
+<style scoped>
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.summary :deep(input) {
+  font-size: 18px;
+  font-weight: 600;
+}
+.fields {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: 8px 12px;
+  align-items: center;
+}
+.fields label {
+  color: #888;
+  font-size: 13px;
+}
+h4 {
+  margin: 0 0 8px;
+}
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 0;
+  cursor: pointer;
+}
+.key {
+  font-family: monospace;
+  white-space: nowrap;
+}
+.grow {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.muted {
+  color: #888;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.markdown :deep(pre) {
+  background: #f5f5f5;
+  padding: 8px;
+  overflow-x: auto;
+}
+</style>

@@ -26,7 +26,10 @@ watch(
     <n-message-provider>
       <n-layout class="app">
         <n-layout-header bordered class="header">
-          <router-link to="/" class="brand">IINI City</router-link>
+          <nav class="nav">
+            <router-link to="/" class="brand">IINI City</router-link>
+            <router-link v-if="auth.user" :to="{ name: 'issues' }">單</router-link>
+          </nav>
           <user-menu v-if="auth.user" />
         </n-layout-header>
         <n-layout-content content-style="padding: 24px">
@@ -49,6 +52,19 @@ body {
   align-items: center;
   justify-content: space-between;
   padding: 8px 24px;
+}
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+.nav a {
+  color: inherit;
+  text-decoration: none;
+}
+.nav a.router-link-active:not(.brand) {
+  color: #18a058;
+  font-weight: 600;
 }
 .brand {
   font-size: 18px;

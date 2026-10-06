@@ -10,6 +10,7 @@ pinia store（setup 寫法）。
 
 - token 存 `localStorage` 的 `iini.token`；讀寫都包 try/catch，存不了只是重新整理後要再登入
 - `ensureUser` 只在還沒載入 user 時打 API；被停用的帳號要等下一次 API 回 401 才會被登出
+- `people.ts`：`usePeopleStore`，`ensure()` 載入 `/api/people`（同一頁面生命週期只載一次，失敗會重試）；`assigneeOptions`（只列啟用中）、`nameOf(id)`（null 顯示「未指派」，找不到顯示 `#id`）
 
 ## 與上層的關係
 

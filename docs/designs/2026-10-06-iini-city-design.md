@@ -107,7 +107,7 @@
   - 驗證：先寫 `api/internal/issue/issue_test.go`，`go test ./internal/issue/...`；再 curl CRUD
   - commit：`feat: 新增單的資料模型與 API（S3-1）`
 - **S3-2** 新增清單頁與詳細面板
-  - 檔案：`web/src/views/IssueList.vue`、`web/src/components/IssueDetail.vue`
+  - 檔案：`web/src/views/IssueListView.vue`、`web/src/issues/IssueDetail.vue`、`web/src/issues/IssueCreateModal.vue`、`web/src/api/issues.ts`、`web/src/stores/people.ts`
   - 驗證：playwright 篩選、開詳細、改欄位存檔後重整仍在
   - commit：`feat: 新增單的清單與詳細面板（S3-2）`
 

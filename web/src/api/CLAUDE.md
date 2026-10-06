@@ -6,6 +6,7 @@
 
 - `client.ts`：`api<T>(method, path, body?)` 打 `/api${path}`，自動帶 `Authorization: Bearer`；非 2xx 丟 `ApiError(status, 後端 error 訊息)`；204 回 `undefined`；收到 401 且原本有 token 時呼叫 `auth.clear()`
 - `types.ts`：對應後端 JSON 的型別（`User`、`Role`），欄位名稱與後端一致用 snake_case
+- `issues.ts`：單的型別（`IssueSummary`、`IssueDetail`、`IssueLink`）、中文／Jira 顯示名稱（`TYPE_LABELS`、`STATUS_LABELS`、`PRIORITY_LABELS`、`LINK_LABELS`）、狀態標籤顏色 `STATUS_TAG`、`toOptions`（轉成下拉選項）、`parentTypesFor`（跟後端 `checkParent` 一致，改規則要兩邊一起改）
 
 ## 慣例與約束
 
