@@ -27,6 +27,7 @@ import {
   type IssueSummary,
   type IssueType
 } from '@/api/issues';
+import { groupByEpic } from '@/issues/groupByEpic';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import { useAuthStore } from '@/stores/auth';
@@ -40,6 +41,8 @@ const people = usePeopleStore();
 const message = useMessage();
 
 const issues = ref<IssueSummary[]>([]);
+// 區塊標題要用大型工作的名稱；篩選後大型工作本身可能不在清單裡，所以另外抓
+const epics = ref<IssueSummary[]>([]);
 const loading = ref(false);
 const filters = reactive({
   q: '',
@@ -64,8 +67,13 @@ async function load() {
   if (filters.deleted) params.set('deleted', 'only');
   try {
     await people.ensure();
-    const list = await api<IssueSummary[]>('GET', `/issues?${params}`);
-    if (seq === loadSeq) issues.value = list;
+    const [list, ep] = await Promise.all([
+      api<IssueSummary[]>('GET', `/issues?${params}`),
+      api<IssueSummary[]>('GET', '/issues?type=epic')
+    ]);
+    if (seq !== loadSeq) return;
+    issues.value = list;
+    epics.value = ep;
   } catch (e) {
     if (seq === loadSeq) message.error((e as Error).message);
   } finally {
@@ -109,8 +117,43 @@ function onUpdated(updated: IssueDetail) {
   loadSeq++;
   loading.value = false;
   const idx = issues.value.findIndex((i) => i.key === updated.key);
-  if (idx >= 0) issues.value[idx] = updated;
+  if (idx < 0) return;
+  const old = issues.value[idx]!;
+  // 詳細資料不帶 epic_key 與子項目數，保留清單上的（不然這一列會跳到「未分類」）
+  issues.value[idx] = { ...old, ...updated, epic_key: old.epic_key, children_total: old.children_total, children_done: old.children_done };
 }
+
+// 分區塊：每個大型工作一個區塊（使用者決定可切換、預設開、可收合），子任務跟著父層的大型工作；
+// 開關與收合記在這個瀏覽器
+const GROUP_KEY = 'iini.issues.groupByEpic';
+const COLLAPSED_KEY = 'iini.issues.collapsed';
+const readStore = (k: string) => {
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+};
+const writeStore = (k: string, v: string) => {
+  try {
+    localStorage.setItem(k, v);
+  } catch {
+    // 存不了只是重新整理後回到預設
+  }
+};
+const grouped = ref(readStore(GROUP_KEY) !== '0');
+watch(grouped, (v) => writeStore(GROUP_KEY, v ? '1' : '0'));
+const collapsed = ref(new Set<string>(JSON.parse(readStore(COLLAPSED_KEY) ?? '[]') as string[]));
+const groupId = (key: string | null) => key ?? '__none';
+function toggleGroup(key: string | null) {
+  const id = groupId(key);
+  const next = new Set(collapsed.value);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  collapsed.value = next;
+  writeStore(COLLAPSED_KEY, JSON.stringify([...next]));
+}
+const groups = computed(() => groupByEpic(issues.value, epics.value));
 function onDeleted(key: string) {
   issues.value = issues.value.filter((i) => i.key !== key);
   close();
@@ -197,7 +240,43 @@ onBeforeUnmount(offChange);
       </n-space>
     </n-space>
     <span class="count">共 {{ issues.length }} 張</span>
+    <n-space align="center" :size="4">
+      <n-switch v-model:value="grouped" size="small" data-testid="group-switch" />
+      <span>依大型工作分區塊</span>
+    </n-space>
+    <template v-if="grouped">
+      <section v-for="g in groups" :key="groupId(g.key)" class="group" :data-group="groupId(g.key)">
+        <div class="group-title">
+          <button
+            type="button"
+            class="toggle"
+            :aria-expanded="!collapsed.has(groupId(g.key))"
+            :aria-label="collapsed.has(groupId(g.key)) ? `展開 ${g.name}` : `收合 ${g.name}`"
+            @click="toggleGroup(g.key)"
+          >
+            <span class="chevron" :class="{ open: !collapsed.has(groupId(g.key)) }">▸</span>
+          </button>
+          <!-- 名稱點了打開這張大型工作；未分類沒有單可開 -->
+          <a v-if="g.key" class="group-name" href="#" @click.prevent="open(g.key)">{{ g.name }}</a>
+          <span v-else class="group-name">{{ g.name }}</span>
+          <span v-if="g.key" class="key">{{ g.key }}</span>
+          <n-tag v-if="g.status" size="tiny" :type="STATUS_TAG[g.status]">{{ STATUS_LABELS[g.status] }}</n-tag>
+          <span class="count">{{ g.items.length }} 張</span>
+        </div>
+        <n-data-table
+          v-if="!collapsed.has(groupId(g.key))"
+          :columns="columns"
+          :data="g.items"
+          :loading="loading"
+          :row-key="(i: IssueSummary) => i.key"
+          :row-props="rowProps"
+          :pagination="g.items.length > 20 ? { pageSize: 20 } : false"
+          size="small"
+        />
+      </section>
+    </template>
     <n-data-table
+      v-else
       :columns="columns"
       :data="issues"
       :loading="loading"
@@ -221,5 +300,56 @@ onBeforeUnmount(offChange);
 .count {
   color: #888;
   font-size: 13px;
+}
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+.group-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid #e5e7eb;
+  padding: 4px 0;
+}
+.toggle {
+  background: none;
+  border: none;
+  padding: 0 4px;
+  cursor: pointer;
+  font: inherit;
+}
+.toggle:focus-visible,
+.group-name:focus-visible {
+  outline: 2px solid #18a058;
+  outline-offset: 2px;
+}
+.group-name {
+  font-weight: 600;
+  color: inherit;
+  text-decoration: none;
+}
+a.group-name:hover {
+  color: #18a058;
+}
+.key {
+  font-family: monospace;
+  font-size: 12px;
+  color: #666;
+}
+.chevron {
+  display: inline-block;
+  transition: transform 0.15s;
+  color: #888;
+}
+.chevron.open {
+  transform: rotate(90deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .chevron {
+    transition: none;
+  }
 }
 </style>
