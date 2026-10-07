@@ -12,7 +12,8 @@
 ## 慣例與約束
 
 - `/healthz` 不需登入，錯誤原文只能 `log.Printf`，不可放進回應
-- gin 目前是 debug 模式、未設 trusted proxies；用到 `c.ClientIP()` 前要先處理（code review S1 Minor）
+- debug / release 由環境變數 `GIN_MODE` 決定（gin 自己讀；正式環境 `deploy/docker-compose.yml` 設 `release`）
+- `SetTrustedProxies(nil)`：不信任任何代理，`c.ClientIP()` 拿到的是直接連進來的位址（正式環境就是 nginx 容器）；目前沒有程式用 `ClientIP`，之後要用（例如登入次數限制）要改成信任 nginx 並讀 `X-Real-IP`
 
 ## 與上層的關係
 

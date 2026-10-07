@@ -28,6 +28,10 @@ type Config struct {
 // NewRouter 建立 API 路由。
 func NewRouter(db *gorm.DB, cfg Config) *gin.Engine {
 	r := gin.Default()
+	// 目前沒有用到 c.ClientIP()；不信任任何代理的 X-Forwarded-For，之後要用（例如登入次數限制）再改成 nginx 的位址
+	if err := r.SetTrustedProxies(nil); err != nil {
+		panic(err)
+	}
 	r.GET("/healthz", healthz(db))
 
 	// 即時同步：修改類 API 成功後通知所有登入中的分頁；/api/ws 在 Use 之前掛，不受 middleware 影響

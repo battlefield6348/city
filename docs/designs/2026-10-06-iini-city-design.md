@@ -66,7 +66,7 @@
 | S7 | 3D 城市 | DONE | S6 | 看到 14 個街區；點建築開詳細面板，改狀態後外觀跟著變；840 棟時實測 FPS 可操作 | c22fce3..252f45c |
 | S8 | 即時同步 | DONE | S7 | 兩個瀏覽器，一邊改狀態，另一邊看板與城市 2 秒內更新 | 0fc57bf..68724ee |
 | S8.5 | 依大型工作分區塊 | DONE | S8 | 看板分成每個大型工作一條泳道、單清單分成每個大型工作一個區塊（子任務跟著父層），都能切換與收合；拖卡片只改狀態 | a0942c0..5aabad9 |
-| S9 | 部署 | TODO | S8.5 | 公司內部主機啟動後，成員從自己電腦登入得了；每日備份檔有產生 | |
+| S9 | 部署 | IN_PROGRESS | S8.5 | 公司內部主機啟動後，成員從自己電腦登入得了；每日備份檔有產生 | b32c461.. |
 
 - 狀態只有 `TODO`、`IN_PROGRESS`、`BLOCKED`、`DONE`；同一時間最多一段 `IN_PROGRESS`
 - 下一段：由上往下第一個 `TODO`，而且它依賴的段落都已 `DONE`。有段落 `BLOCKED` 時先停下來問使用者，不自己跳去做別段
@@ -226,6 +226,13 @@
   - commit：`feat: 單清單依大型工作分區塊（S8.5-3）`
 
 ### S9 部署
+
+開工前提（使用者 2026-10-07 決定）：
+- 主機：`jason10225@192.168.50.155`，放在 `/srv/iini-city/`；程式 clone 到 `/srv/iini-city/app`，附件 `/srv/iini-city/attachments`，備份 `/srv/iini-city/backups`（子資料夾名稱是假設）
+- 資料庫：測試站既有 PostgreSQL `192.168.50.149`，資料庫 `iini` 已建好、owner 是 `pd`，API 用帳號 `dev` 連；所以 compose 不起資料庫容器。`dev` 不是 owner，要確認它在 `public` schema 有 CREATE 權限，migration 才建得了表
+- 先用 http（port 80），沒有網域；之後有網域再補 https
+- 備份每日一次（`pg_dump` + 附件目錄打包），保留 30 天
+- 登入失敗次數限制、清理過期 session 不在這段做（內網、9 位成員）；之後要再加
 
 - **S9-1** 新增正式環境 compose（nginx 提供前端並代理 API、資料 volume、每日 `pg_dump` 備份）
   - 檔案：`deploy/`；nginx 要給 `/api/ws` 設 `proxy_http_version 1.1`、`Upgrade` / `Connection` 標頭、`proxy_read_timeout 120s`（S8 code review）；API 只開一個程序（即時同步的 Hub 在記憶體裡）
