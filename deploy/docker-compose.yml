@@ -40,7 +40,7 @@ services:
       - ${IINI_DATA:-/srv/iini-city}/attachments:/data/attachments:ro
       - ${IINI_DATA:-/srv/iini-city}/backups:/backups
     # 每天 02:30 跑一次（BACKUP_CRON 可改）；log 用 docker compose logs backup 看
-    # crond 執行的工作拿不到容器的環境變數，所以啟動時先存成 /tmp/backup-env（只有容器裡看得到），執行前載入；
+    # 啟動時把環境變數存成 /tmp/backup-env（只有容器裡看得到），cron 執行前先載入：不依賴 crond 會不會把環境變數傳給工作；
     # 輸出導到 PID 1（crond）的 stdout，docker logs 才看得到
     entrypoint:
       - /bin/sh

@@ -39,7 +39,7 @@ IINI City 部署在公司內網給團隊共用的設定、步驟與日常操作�
 
 | 設定 | 用途 | 目前的值 |
 |---|---|---|
-| `DATABASE_URL` | API 與備份連的資料庫。密碼有 `@ : / ? # %` 要先 URL 編碼；**不要加引號**（下面的 `docker run --env-file` 會把引號當成值） | `postgres://dev:<密碼>@192.168.50.149:5432/iini?sslmode=disable` |
+| `DATABASE_URL` | API 與備份連的資料庫。密碼有 `@ : / ? # % $` 要先 URL 編碼（例如 `$` 寫成 `%24`）；**不要加引號**（`docker run --env-file` 會把引號當成值）。`$` 特別要注意：compose 會把它當成變數展開，api 拿到截斷的密碼一直重啟，`docker run` 跑的管理員與匯入卻正常，很難查 | `postgres://dev:<密碼>@192.168.50.149:5432/iini?sslmode=disable` |
 | `IINI_DATA` | 附件與備份的上層目錄（`$IINI_DATA/attachments`、`$IINI_DATA/backups`） | `/srv/iini-city` |
 | `HTTP_PORT` | 對外的 port。主機有防火牆的話要放行 | `8090` |
 | `BACKUP_KEEP_DAYS` | 備份保留天數 | `30` |
@@ -133,23 +133,28 @@ docker run --rm --env-file ../deploy/.env --env-file /root/jira.env -e ATTACHMEN
 
 ### 撞號的處理
 
-撞號 = 新工具自己開的單（包括已軟刪除的）佔了 Jira 的單號。把那些單改成不會撞的號碼（例如加 100000）。父子、關聯、留言、附件都是用內部 id 連，改號不會斷：
+撞號 = Jira 的某個單號在本地已經被別的單佔走，通常是新工具自己開的單（包括已軟刪除的）。報告會列成 `IINI-842`、`IINI-843（已刪除）`，把數字填進下面的 `IN (...)`。
+
+把那些單改成不會撞的號碼（加 100000）。父子、關聯、留言、附件都是用內部 id 連，改號不會斷；軟刪除的單也會一起改到：
 
 ```sql
--- 報告列出的號碼填進 IN (...)；jira_id IS NULL 確保只動新工具自己開的單
+-- jira_id IS NULL 確保只動新工具自己開的單
 UPDATE issues SET number = number + 100000 WHERE jira_id IS NULL AND number IN (842, 843);
 ```
 
-改完再跑一次試跑確認撞號是空的。注意：之後新工具再開單，號碼還是會接著 Jira 的號碼往下編，所以根本的做法是過渡期不在新工具開單。
+改完再跑一次試跑確認撞號是空的，再正式匯入。
+
+- **改號之後，新工具新開的單會從 100000 以上編號**：正式匯入完會把單號計數器設成目前最大的單號（例如 100843），之後新單是 IINI-100844、100845…。這樣也就不會再跟 Jira 撞號
+- 上面的 SQL 改了號碼還是撞號的話，代表佔著那個號碼的是一張對到「另一張 Jira 單」的單（Jira 上搬過專案或改過號），不要用 SQL 硬改，先停下來查
 
 ## 更新程式
 
 ```bash
 cd /srv/iini-city/app && git pull
-cd deploy && docker compose up -d --build api web
+cd deploy && docker compose up -d --build api web && docker compose restart web
 ```
 
-只改了 `deploy/nginx.conf` 的話，`docker compose restart web` 就好。
+最後的 `restart web` 不能省：api 容器重建後可能換了 IP，nginx 只在啟動時查一次 `api` 的位址，不重啟會一直連舊的、整個 `/api` 回 502。只改了 `deploy/nginx.conf` 的話，`docker compose restart web` 就好。
 
 ## 備份與還原
 
@@ -160,24 +165,25 @@ cd deploy && docker compose up -d --build api web
 ```bash
 cd /srv/iini-city/app/deploy
 docker compose up -d backup
-# 立刻手動跑一次確認可用（crond 的工作拿不到容器環境變數，要先載入 /tmp/backup-env）
-docker compose exec backup sh -c '. /tmp/backup-env && sh /backup.sh'
+docker compose exec backup date               # 要看到 CST（台北時間）；看到 UTC 代表時區沒生效，備份會在台北 10:30 才跑
+docker compose exec backup sh /backup.sh      # 立刻手動跑一次確認可用
 ls -l /srv/iini-city/backups
-docker compose logs backup        # 之後每天的結果也在這裡
+docker compose logs backup                    # 之後每天的結果也在這裡
 ```
 
-每次產生兩個檔：`db-<時間>.dump`（`pg_dump -Fc --no-owner`）與 `attachments-<時間>.tar.gz`，超過 `BACKUP_KEEP_DAYS` 天的自動刪掉。備份只放在同一台主機上，主機壞了會一起不見；需要的話再定期複製到別台。
+每次產生兩個檔：`db-<時間>.dump`（`pg_dump -Fc --no-owner`）與 `attachments-<時間>.tar.gz`，超過 `BACKUP_KEEP_DAYS` 天的自動刪掉。失敗時只會出現在 `docker compose logs backup`，沒有其他通知，偶爾看一下備份目錄最新檔案的日期。備份只放在同一台主機上，主機壞了會一起不見；需要的話再定期複製到別台。
 
 ### 還原
 
 ```bash
 # 資料庫：還原到一個空的資料庫（先建好、授權同第一次部署的第 1 步）
-docker run --rm -v /srv/iini-city/backups:/b:ro postgres:18-alpine pg_restore --no-owner -d 'postgres://dev:<密碼>@192.168.50.149:5432/<空的資料庫>?sslmode=disable' /b/db-<時間>.dump
+# 映像版本用 .env 的 PG_CLIENT_VERSION（不能比產生備份的 pg_dump 舊）；密碼用 read 輸入，不留在指令紀錄
+read -rs PGPASSWORD && export PGPASSWORD && docker run --rm -e PGPASSWORD -v /srv/iini-city/backups:/b:ro postgres:<PG_CLIENT_VERSION>-alpine pg_restore --no-owner -d 'postgres://dev@192.168.50.149:5432/<空的資料庫>?sslmode=disable' /b/db-<時間>.dump; unset PGPASSWORD
 # 附件：解到附件目錄的上一層
 tar -xzf /srv/iini-city/backups/attachments-<時間>.tar.gz -C /srv/iini-city
 ```
 
-還原後把 `DATABASE_URL` 指到新的資料庫，再 `docker compose up -d api`。
+還原後把 `DATABASE_URL` 指到新的資料庫，再 `docker compose up -d api backup && docker compose restart web`。`backup` 也要一起重建，不然它會繼續備份舊的資料庫而且不報錯（還沒啟用備份時只寫 `api`）。
 
 ## 之後要補的
 

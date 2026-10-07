@@ -16,9 +16,12 @@
 ## 慣例與約束
 
 - compose 的變數從 `deploy/.env` 讀（compose 預設讀「compose 檔所在目錄」的 `.env`），不是根目錄的 `.env`（那是開發用的 `IINI_DB`）
-- busybox `crond` 執行的工作拿不到容器的環境變數：entrypoint 先 `export -p > /tmp/backup-env`，cron 那行先載入它；手動備份也要先載入：`docker compose -f deploy/docker-compose.yml exec backup sh -c '. /tmp/backup-env && sh /backup.sh'`
+- entrypoint 先 `export -p > /tmp/backup-env`，cron 那行先載入它，不依賴 crond 傳不傳環境變數（S9 審查時在 alpine 3.21 的 busybox 實測有傳，但這是保險）；手動備份 `docker compose -f deploy/docker-compose.yml exec backup sh /backup.sh`（exec 本來就帶容器的環境變數）
 - 工作的輸出要導到 `/proc/1/fd/1`，`docker compose logs backup` 才看得到
 - `pg_dump` 的版本不能比資料庫伺服器舊，`PG_CLIENT_VERSION` 要跟著伺服器調
+- nginx 的 `proxy_pass http://api:8080` 只在啟動時解析一次：重建 api 容器後要 `docker compose restart web`，不然可能連舊 IP、`/api` 全部 502
+- `.env` 的值裡有 `$` 會被 compose 當變數展開（`docker run --env-file` 不會），密碼要用 URL 編碼 `%24`
+- `backup.sh` 失敗時 trap 會刪掉這次的 `.tmp`；保留天數用 `-mtime +$((keep - 1))`
 - `api` 用的資料庫帳號若不是資料庫的 owner，要有 `public` schema 的 `CREATE` 權限，migration 才建得了表（PostgreSQL 15 起 `public` 預設不給 CREATE）
 
 ## 與上層的關係
