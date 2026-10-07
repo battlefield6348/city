@@ -5,6 +5,7 @@
 //	DATABASE_URL=postgres://... go run ./cmd/import-jira            # 正式匯入
 //
 // Jira 連線讀 JIRA_URL、JIRA_USERNAME、JIRA_API_TOKEN；不要把它們寫進 repo。
+// 附件存到 ATTACHMENTS_DIR，要跟 API 用的是同一個目錄（docker compose 的 attachments volume）。
 package main
 
 import (
@@ -46,7 +47,11 @@ func main() {
 		log.Fatalf("執行 migration 失敗: %v", err)
 	}
 
-	rep, err := importer.Run(context.Background(), conn, src, importer.Options{DryRun: *dryRun})
+	attachmentsDir := env("ATTACHMENTS_DIR")
+	if err := os.MkdirAll(attachmentsDir, 0o750); err != nil {
+		log.Fatalf("建立附件目錄失敗: %v", err)
+	}
+	rep, err := importer.Run(context.Background(), conn, src, importer.Options{DryRun: *dryRun, AttachmentsDir: attachmentsDir})
 	printReport(rep, *dryRun)
 	switch {
 	case errors.Is(err, importer.ErrCollision):
@@ -70,6 +75,8 @@ func printReport(r *importer.Report, dryRun bool) {
 	line("Sprint", r.Sprints)
 	line("單", r.Issues)
 	line("關聯", r.Links)
+	line("留言", r.Comments)
+	line("附件", r.Attachments)
 	if len(r.Collisions) > 0 {
 		fmt.Println("撞號（新工具自己開的單）：", strings.Join(r.Collisions, ", "))
 	}

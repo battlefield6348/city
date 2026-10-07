@@ -102,8 +102,8 @@ func (h *handler) list(c *gin.Context) {
 	c.JSON(http.StatusOK, list)
 }
 
-// cleanFilename 只留檔名本身（去掉路徑），限制長度。
-func cleanFilename(name string) string {
+// CleanFilename 只留檔名本身（去掉路徑），限制長度。匯入 Jira 附件也用這個。
+func CleanFilename(name string) string {
 	name = strings.TrimSpace(filepath.Base(strings.ReplaceAll(name, `\`, "/")))
 	if name == "" || name == "." || name == "/" {
 		name = "file"
@@ -151,27 +151,32 @@ func (h *handler) upload(c *gin.Context) {
 	}
 	defer src.Close()
 
-	key, err := newKey()
-	if err != nil {
-		abort(c, http.StatusInternalServerError, "上傳失敗")
-		return
-	}
-	path := filepath.Join(h.dir, key)
-	size, contentType, err := save(src, path)
+	key, size, contentType, err := Store(h.dir, src)
 	if err != nil {
 		log.Printf("attachment: 存檔失敗 %v", err)
 		abort(c, http.StatusInternalServerError, "上傳失敗")
 		return
 	}
+	path := filepath.Join(h.dir, key)
 
 	uploader := user.Current(c).ID
-	a := Attachment{IssueID: i.ID, UploaderID: &uploader, Filename: cleanFilename(fh.Filename), ContentType: contentType, Size: size, StorageKey: key}
+	a := Attachment{IssueID: i.ID, UploaderID: &uploader, Filename: CleanFilename(fh.Filename), ContentType: contentType, Size: size, StorageKey: key}
 	if err := h.db.Create(&a).Error; err != nil {
 		os.Remove(path)
 		abort(c, http.StatusInternalServerError, "上傳失敗")
 		return
 	}
 	c.JSON(http.StatusCreated, a.fill())
+}
+
+// Store 把內容存進 dir，回傳新產生的 storage_key、大小與從內容判斷的類型。
+// 上傳與 Jira 匯入共用，storage_key 格式才會一致（下載時會檢查）。
+func Store(dir string, src io.Reader) (key string, size int64, contentType string, err error) {
+	if key, err = newKey(); err != nil {
+		return "", 0, "", err
+	}
+	size, contentType, err = save(src, filepath.Join(dir, key))
+	return key, size, contentType, err
 }
 
 // save 先寫到暫存檔再改名，回傳大小與從內容判斷的類型（不信任用戶端給的 Content-Type）。

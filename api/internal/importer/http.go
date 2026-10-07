@@ -81,10 +81,28 @@ func (s *HTTPSource) Issues(ctx context.Context) ([]JiraIssue, error) {
 		}
 		all = append(all, page.Issues...)
 		if page.NextPageToken == "" {
-			return all, nil
+			break
 		}
 		token = page.NextPageToken
 	}
+	// 單上內嵌的留言有上限；不夠的另外分頁抓完
+	for k := range all {
+		c := &all[k].Fields.Comment
+		for c.Total > len(c.Comments) {
+			var page struct {
+				Comments []JiraComment `json:"comments"`
+			}
+			path := fmt.Sprintf("/rest/api/3/issue/%s/comment?startAt=%d&maxResults=100", url.PathEscape(all[k].ID), len(c.Comments))
+			if err := s.do(ctx, "GET", path, nil, &page); err != nil {
+				return nil, err
+			}
+			if len(page.Comments) == 0 {
+				break
+			}
+			c.Comments = append(c.Comments, page.Comments...)
+		}
+	}
+	return all, nil
 }
 
 // Sprints 用 Agile API 分頁讀看板上所有 Sprint。

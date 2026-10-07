@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -13,6 +15,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"iini-city/api/internal/attachment"
 	"iini-city/api/internal/issue"
 	"iini-city/api/internal/user"
 )
@@ -38,6 +41,8 @@ func mustLoadLocation(name string) *time.Location {
 type Options struct {
 	// DryRun 跑完整流程但最後回滾，用來先看報告
 	DryRun bool
+	// AttachmentsDir 是附件存檔目錄（跟 API 的 ATTACHMENTS_DIR 同一個）
+	AttachmentsDir string
 }
 
 type Counts struct {
@@ -46,7 +51,7 @@ type Counts struct {
 
 // Report 是匯入結果；出錯時也會盡量填好（例如撞號清單）。
 type Report struct {
-	Users, Sprints, Issues, Links Counts
+	Users, Sprints, Issues, Links, Comments, Attachments Counts
 	// Collisions：被新工具自己開的單佔走的單號（有的話整批不寫）
 	Collisions []string
 	// MissingInJira：上次匯入過、這次 Jira 已經沒有的單；不刪，只列出來（使用者決定）
@@ -88,8 +93,15 @@ func issueNumber(key string) (int64, error) {
 func parseJiraID(s string) (int64, error) { return strconv.ParseInt(s, 10, 64) }
 
 type run struct {
-	tx  *gorm.DB
-	rep *Report
+	ctx  context.Context
+	tx   *gorm.DB
+	rep  *Report
+	src  Source
+	opts Options
+	// Jira issue id → 這次匯入的單
+	imported map[string]*importedIssue
+	// 這次寫進附件目錄的檔案；整批失敗時要刪掉，不然會留下孤兒檔
+	written []string
 	// Jira accountId → 新工具 user id
 	users map[string]int64
 	// Jira sprint id → 新工具 sprint id
@@ -110,8 +122,10 @@ func Run(ctx context.Context, db *gorm.DB, src Source, opts Options) (*Report, e
 	}
 
 	errDryRun := errors.New("dry run")
+	var runRef *run
 	err = db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		r := &run{tx: tx, rep: rep, users: map[string]int64{}, sprints: map[int64]int64{}}
+		r := &run{ctx: ctx, tx: tx, rep: rep, src: src, opts: opts, users: map[string]int64{}, sprints: map[int64]int64{}}
+		runRef = r
 		if err := r.checkCollisions(jiraIssues); err != nil {
 			return err
 		}
@@ -119,6 +133,12 @@ func Run(ctx context.Context, db *gorm.DB, src Source, opts Options) (*Report, e
 			return err
 		}
 		if err := r.importIssues(jiraIssues); err != nil {
+			return err
+		}
+		if err := r.importComments(); err != nil {
+			return err
+		}
+		if err := r.importAttachments(); err != nil {
 			return err
 		}
 		if err := r.reportMissing(jiraIssues); err != nil {
@@ -135,6 +155,12 @@ func Run(ctx context.Context, db *gorm.DB, src Source, opts Options) (*Report, e
 	})
 	if errors.Is(err, errDryRun) {
 		return rep, nil
+	}
+	if err != nil && runRef != nil {
+		// 資料已回滾，這次寫進附件目錄的檔案也一起刪掉
+		for _, p := range runRef.written {
+			os.Remove(p)
+		}
 	}
 	return rep, err
 }
@@ -357,6 +383,7 @@ type importedIssue struct {
 // importIssues：第一輪 upsert 每張單（父層先清空），第二輪再接父層，所以子任務出現在父層前面也接得上。
 func (r *run) importIssues(jiraIssues []JiraIssue) error {
 	byJiraID := map[string]*importedIssue{}
+	r.imported = byJiraID
 	for k := range jiraIssues {
 		j := &jiraIssues[k]
 		imp, err := r.upsertIssue(j)
@@ -534,6 +561,110 @@ func (r *run) reportMissing(jiraIssues []JiraIssue) error {
 	}
 	for _, n := range numbers {
 		r.rep.MissingInJira = append(r.rep.MissingInJira, issue.Key(n))
+	}
+	return nil
+}
+
+// importComments 用 jira_id upsert 留言；Jira 為準覆寫內容。新工具自己的留言（jira_id 是 NULL）不動。
+func (r *run) importComments() error {
+	for _, imp := range r.imported {
+		for _, c := range imp.jira.Fields.Comment.Comments {
+			jiraID, err := parseJiraID(c.ID)
+			if err != nil {
+				return fmt.Errorf("%s 的留言 id 格式不對: %w", imp.jira.Key, err)
+			}
+			body, unknown := ADFToMarkdown(c.Body)
+			if len(unknown) > 0 {
+				r.rep.warn("%s 的留言 %s 有不認得的格式 %v，只保留文字", imp.jira.Key, c.ID, unknown)
+			}
+			if body == "" {
+				body = "（空白留言）"
+			}
+			author, err := r.user(c.Author)
+			if err != nil {
+				return err
+			}
+			created, err := parseJiraTime(c.Created)
+			if err != nil {
+				return fmt.Errorf("%s 的留言時間格式不對: %w", imp.jira.Key, err)
+			}
+			updated, err := parseJiraTime(c.Updated)
+			if err != nil {
+				updated = created
+			}
+			var existing struct{ ID int64 }
+			if err := r.tx.Raw(`SELECT id FROM comments WHERE jira_id = ?`, jiraID).Scan(&existing).Error; err != nil {
+				return err
+			}
+			if existing.ID == 0 {
+				err = r.tx.Exec(`INSERT INTO comments (issue_id, author_id, body, created_at, updated_at, jira_id) VALUES (?, ?, ?, ?, ?, ?)`,
+					imp.id, author, body, created, updated, jiraID).Error
+				r.rep.Comments.Created++
+			} else {
+				err = r.tx.Exec(`UPDATE comments SET issue_id = ?, author_id = ?, body = ?, created_at = ?, updated_at = ? WHERE id = ?`,
+					imp.id, author, body, created, updated, existing.ID).Error
+				r.rep.Comments.Updated++
+			}
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// importAttachments：已匯入過的（jira_id 已存在）不重新下載；新的下載後用 attachment.Store 存檔，
+// storage_key 格式與內容判斷類型都跟上傳一致。超過上限的略過。DryRun 不下載。
+func (r *run) importAttachments() error {
+	for _, imp := range r.imported {
+		for _, a := range imp.jira.Fields.Attachment {
+			jiraID, err := parseJiraID(a.ID)
+			if err != nil {
+				return fmt.Errorf("%s 的附件 id 格式不對: %w", imp.jira.Key, err)
+			}
+			var existing struct{ ID int64 }
+			if err := r.tx.Raw(`SELECT id FROM attachments WHERE jira_id = ?`, jiraID).Scan(&existing).Error; err != nil {
+				return err
+			}
+			if existing.ID != 0 {
+				if err := r.tx.Exec(`UPDATE attachments SET issue_id = ? WHERE id = ?`, imp.id, existing.ID).Error; err != nil {
+					return err
+				}
+				r.rep.Attachments.Updated++
+				continue
+			}
+			if a.Size > attachment.MaxSize {
+				r.rep.warn("%s 的附件 %s 超過 20MB，略過", imp.jira.Key, a.Filename)
+				r.rep.Attachments.Skipped++
+				continue
+			}
+			r.rep.Attachments.Created++
+			if r.opts.DryRun {
+				continue
+			}
+			uploader, err := r.user(a.Author)
+			if err != nil {
+				return err
+			}
+			created, err := parseJiraTime(a.Created)
+			if err != nil {
+				return fmt.Errorf("%s 的附件時間格式不對: %w", imp.jira.Key, err)
+			}
+			body, err := r.src.Attachment(r.ctx, a.ID)
+			if err != nil {
+				return fmt.Errorf("下載 %s 的附件 %s 失敗: %w", imp.jira.Key, a.Filename, err)
+			}
+			key, size, contentType, err := attachment.Store(r.opts.AttachmentsDir, body)
+			body.Close()
+			if err != nil {
+				return fmt.Errorf("存 %s 的附件 %s 失敗: %w", imp.jira.Key, a.Filename, err)
+			}
+			r.written = append(r.written, filepath.Join(r.opts.AttachmentsDir, key))
+			if err := r.tx.Exec(`INSERT INTO attachments (issue_id, uploader_id, filename, content_type, size, storage_key, created_at, jira_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, imp.id, uploader, attachment.CleanFilename(a.Filename), contentType, size, key, created, jiraID).Error; err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

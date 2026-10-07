@@ -80,6 +80,7 @@ type JiraIssue struct {
 			OutwardIssue *jiraRef `json:"outwardIssue"`
 		} `json:"issuelinks"`
 		Comment struct {
+			Total    int           `json:"total"`
 			Comments []JiraComment `json:"comments"`
 		} `json:"comment"`
 		Attachment []JiraAttachment `json:"attachment"`

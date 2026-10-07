@@ -1,11 +1,14 @@
 package importer_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -21,17 +24,28 @@ import (
 type fakeSource struct {
 	issues  []importer.JiraIssue
 	sprints []importer.JiraSprint
+	// 附件內容（Jira 附件 id → 內容）與下載次數
+	files     map[string][]byte
+	downloads int
 }
 
 func (f *fakeSource) Issues(context.Context) ([]importer.JiraIssue, error)   { return f.issues, nil }
 func (f *fakeSource) Sprints(context.Context) ([]importer.JiraSprint, error) { return f.sprints, nil }
-func (f *fakeSource) Attachment(context.Context, string) (io.ReadCloser, error) {
-	return nil, errors.New("fakeSource 沒有附件")
+func (f *fakeSource) Attachment(_ context.Context, id string) (io.ReadCloser, error) {
+	b, ok := f.files[id]
+	if !ok {
+		return nil, errors.New("fakeSource 沒有附件 " + id)
+	}
+	f.downloads++
+	return io.NopCloser(bytes.NewReader(b)), nil
 }
+
+// 1x1 PNG
+var pngBytes, _ = base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
 
 func newSource(t *testing.T) *fakeSource {
 	t.Helper()
-	f := &fakeSource{}
+	f := &fakeSource{files: map[string][]byte{"30001": pngBytes, "30002": []byte("<html><script>alert(1)</script></html>")}}
 	for name, dst := range map[string]any{"testdata/issues.json": &f.issues, "testdata/sprints.json": &f.sprints} {
 		b, err := os.ReadFile(name)
 		if err != nil {
@@ -55,7 +69,12 @@ func (f *fakeSource) issue(key string) *importer.JiraIssue {
 
 func run(t *testing.T, db *gorm.DB, src importer.Source) *importer.Report {
 	t.Helper()
-	rep, err := importer.Run(context.Background(), db, src, importer.Options{})
+	return runIn(t, db, src, t.TempDir())
+}
+
+func runIn(t *testing.T, db *gorm.DB, src importer.Source, dir string) *importer.Report {
+	t.Helper()
+	rep, err := importer.Run(context.Background(), db, src, importer.Options{AttachmentsDir: dir})
 	if err != nil {
 		t.Fatalf("匯入失敗: %v（報告 %+v）", err, rep)
 	}
@@ -138,10 +157,10 @@ func TestImportIdempotent(t *testing.T) {
 	src := newSource(t)
 
 	first := run(t, db, src)
-	if first.Issues.Created != 4 || first.Sprints.Created != 3 || first.Users.Created != 3 || first.Links.Created != 1 {
+	if first.Issues.Created != 4 || first.Sprints.Created != 3 || first.Users.Created != 4 || first.Links.Created != 1 {
 		t.Fatalf("第一次匯入數量不對: %+v", first)
 	}
-	tables := []string{"issues", "sprints", "users", "issue_links"}
+	tables := []string{"issues", "sprints", "users", "issue_links", "comments", "attachments"}
 	before := map[string]int64{}
 	for _, tb := range tables {
 		before[tb] = count(t, db, tb)
@@ -233,7 +252,7 @@ func TestCollisionAborts(t *testing.T) {
 	}
 	usersBefore := count(t, e.DB, "users")
 
-	rep, err := importer.Run(context.Background(), e.DB, newSource(t), importer.Options{})
+	rep, err := importer.Run(context.Background(), e.DB, newSource(t), importer.Options{AttachmentsDir: t.TempDir()})
 	if !errors.Is(err, importer.ErrCollision) {
 		t.Fatalf("撞號應回 ErrCollision，實際 %v", err)
 	}
@@ -276,8 +295,8 @@ func TestUserMapping(t *testing.T) {
 	e.DB.Raw(`SELECT password_hash FROM users WHERE id = ?`, henryID).Scan(&hashBefore)
 
 	rep := run(t, e.DB, newSource(t))
-	if rep.Users.Linked != 1 || rep.Users.Created != 2 {
-		t.Fatalf("應接上 1 個、新建 2 個帳號，實際 %+v", rep.Users)
+	if rep.Users.Linked != 1 || rep.Users.Created != 3 {
+		t.Fatalf("應接上 1 個、新建 3 個帳號（含只在留言出現的 abao），實際 %+v", rep.Users)
 	}
 
 	type u struct {
@@ -299,21 +318,81 @@ func TestUserMapping(t *testing.T) {
 
 	var created []u
 	e.DB.Raw(`SELECT username, role, active, password_hash, email, jira_account_id FROM users WHERE id <> ? ORDER BY username`, henryID).Scan(&created)
-	if len(created) != 2 {
-		t.Fatalf("應新建 2 個帳號，實際 %+v", created)
+	if len(created) != 3 {
+		t.Fatalf("應新建 3 個帳號，實際 %+v", created)
 	}
 	for _, c := range created {
 		if c.Active || c.PasswordHash != nil || c.Role != "member" {
 			t.Errorf("新建的 %s 應為停用、沒有密碼的 member: %+v", c.Username, c)
 		}
 	}
-	if created[0].Username != "jason.lin" || created[0].Email == nil || *created[0].Email != "jason@example.com" || created[1].Username != "yuying" {
-		t.Errorf("新建帳號應為 jason.lin（含 email）與 yuying: %+v", created)
+	if created[0].Username != "abao" || created[1].Username != "jason.lin" || created[1].Email == nil || *created[1].Email != "jason@example.com" || created[2].Username != "yuying" {
+		t.Errorf("新建帳號應為 abao、jason.lin（含 email）、yuying: %+v", created)
 	}
 	// 匯進來的單，負責人對到這些帳號
 	var assignee string
 	e.DB.Raw(`SELECT u.username FROM issues i JOIN users u ON u.id = i.assignee_id WHERE i.number = 2`).Scan(&assignee)
 	if !strings.EqualFold(assignee, "yuying") {
 		t.Errorf("IINI-2 的負責人應為 yuying，實際 %q", assignee)
+	}
+}
+
+func TestImportCommentsAndAttachments(t *testing.T) {
+	db := testutil.NewDB(t, "importer")
+	src := newSource(t)
+	dir := t.TempDir()
+
+	rep := runIn(t, db, src, dir)
+	if rep.Comments.Created != 2 || rep.Attachments.Created != 2 || src.downloads != 2 {
+		t.Fatalf("第一次應匯入 2 則留言、下載 2 個附件，實際 留言 %+v 附件 %+v 下載 %d 次", rep.Comments, rep.Attachments, src.downloads)
+	}
+
+	type comment struct {
+		Body     string
+		Username string
+	}
+	var comments []comment
+	db.Raw(`SELECT c.body, u.username FROM comments c JOIN users u ON u.id = c.author_id JOIN issues i ON i.id = c.issue_id
+WHERE i.number = 2 ORDER BY c.created_at`).Scan(&comments)
+	if len(comments) != 2 || comments[0].Body != "**看過了**" || comments[0].Username != "yuying" ||
+		comments[1].Body != "附上截圖\n\n📎 附件：screen.png" || comments[1].Username != "abao" {
+		t.Fatalf("留言內容或作者不對: %+v", comments)
+	}
+
+	type att struct {
+		Filename    string
+		ContentType string
+		Size        int64
+		StorageKey  string
+	}
+	var atts []att
+	db.Raw(`SELECT filename, content_type, size, storage_key FROM attachments ORDER BY jira_id`).Scan(&atts)
+	if len(atts) != 2 {
+		t.Fatalf("應有 2 個附件，實際 %+v", atts)
+	}
+	// 類型從內容判斷（跟上傳一樣），檔名去掉路徑；檔案真的存在附件目錄
+	if atts[0].Filename != "screen.png" || atts[0].ContentType != "image/png" || atts[0].Size != int64(len(pngBytes)) {
+		t.Errorf("screen.png 的中繼資料不對: %+v", atts[0])
+	}
+	if atts[1].Filename != "報告.html" || atts[1].ContentType != "text/html" {
+		t.Errorf("../報告.html 應存成 報告.html、類型 text/html: %+v", atts[1])
+	}
+	for _, a := range atts {
+		b, err := os.ReadFile(filepath.Join(dir, a.StorageKey))
+		if err != nil || int64(len(b)) != a.Size {
+			t.Errorf("%s 的檔案應存在附件目錄，大小 %d: %v", a.Filename, a.Size, err)
+		}
+	}
+
+	// 重跑：不重複下載、不重複新增；Jira 上改了留言就跟著更新
+	src.issue("IINI-2").Fields.Comment.Comments[0].Body = json.RawMessage(`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"改過了"}]}]}`)
+	rep = runIn(t, db, src, dir)
+	if rep.Comments.Created != 0 || rep.Comments.Updated != 2 || rep.Attachments.Created != 0 || src.downloads != 2 {
+		t.Fatalf("重跑不應新增或重新下載，實際 留言 %+v 附件 %+v 下載 %d 次", rep.Comments, rep.Attachments, src.downloads)
+	}
+	var body string
+	db.Raw(`SELECT body FROM comments WHERE jira_id = 20001`).Scan(&body)
+	if body != "改過了" {
+		t.Errorf("Jira 上改過的留言應更新，實際 %q", body)
 	}
 }

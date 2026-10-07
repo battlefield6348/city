@@ -1,36 +1,311 @@
 [
-  {"id": "10003", "key": "IINI-3", "fields": {
-    "summary": "子任務：畫街區", "issuetype": {"name": "子任務"},
-    "status": {"name": "In Progress", "statusCategory": {"key": "indeterminate"}}, "priority": {"name": "Medium"},
-    "description": null, "parent": {"id": "10002", "key": "IINI-2"},
-    "assignee": {"accountId": "acc-yuying", "displayName": "yuying"},
-    "reporter": {"accountId": "acc-henry", "displayName": "henry.hung"},
-    "labels": [], "duedate": null, "created": "2026-09-30T10:00:00.000+0800", "updated": "2026-10-01T11:00:00.000+0800",
-    "customfield_10020": [{"id": 486, "name": "IINI 衝刺 15", "state": "active"}],
-    "issuelinks": [], "comment": {"comments": []}, "attachment": []}},
-  {"id": "10002", "key": "IINI-2", "fields": {
-    "summary": "街區配置", "issuetype": {"name": "Story"},
-    "status": {"name": "IN REVIEW", "statusCategory": {"key": "indeterminate"}}, "priority": {"name": "Medium"},
-    "description": {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "依 ", "marks": []}, {"type": "text", "text": "規格", "marks": [{"type": "strong"}]}, {"type": "text", "text": " 配置"}]}]},
-    "parent": {"id": "10001", "key": "IINI-1"},
-    "assignee": {"accountId": "acc-yuying", "displayName": "yuying"},
-    "reporter": {"accountId": "acc-jason", "displayName": "jason.lin", "emailAddress": "jason@example.com"},
-    "labels": ["P0", "為恭會議-20261001"], "duedate": "2026-10-31", "created": "2026-09-01T09:00:00.000+0800", "updated": "2026-10-02T12:30:00.000+0800",
-    "customfield_10020": [{"id": 35, "name": "IINI 衝刺 1", "state": "closed"}, {"id": 486, "name": "IINI 衝刺 15", "state": "active"}],
-    "issuelinks": [{"type": {"name": "Relates"}, "outwardIssue": {"id": "10005", "key": "IINI-5"}}, {"type": {"name": "Blocks"}, "outwardIssue": {"id": "99999", "key": "OTHER-1"}}],
-    "comment": {"comments": []}, "attachment": []}},
-  {"id": "10001", "key": "IINI-1", "fields": {
-    "summary": "城市地圖", "issuetype": {"name": "大型工作"},
-    "status": {"name": "Done", "statusCategory": {"key": "done"}}, "priority": {"name": "Medium"},
-    "description": null, "parent": null, "assignee": null,
-    "reporter": {"accountId": "acc-henry", "displayName": "henry.hung"},
-    "labels": [], "duedate": null, "created": "2026-08-01T09:00:00.000+0800", "updated": "2026-08-02T09:00:00.000+0800",
-    "customfield_10020": null, "issuelinks": [], "comment": {"comments": []}, "attachment": []}},
-  {"id": "10005", "key": "IINI-5", "fields": {
-    "summary": "研究 Three.js", "issuetype": {"name": "Task"},
-    "status": {"name": "IDEA", "statusCategory": {"key": "indeterminate"}}, "priority": {"name": "Medium"},
-    "description": null, "parent": null, "assignee": null,
-    "reporter": {"accountId": "acc-henry", "displayName": "henry.hung"},
-    "labels": [], "duedate": null, "created": "2026-09-10T09:00:00.000+0800", "updated": "2026-09-10T09:00:00.000+0800",
-    "customfield_10020": null, "issuelinks": [], "comment": {"comments": []}, "attachment": []}}
+  {
+    "id": "10003",
+    "key": "IINI-3",
+    "fields": {
+      "summary": "子任務：畫街區",
+      "issuetype": {
+        "name": "子任務"
+      },
+      "status": {
+        "name": "In Progress",
+        "statusCategory": {
+          "key": "indeterminate"
+        }
+      },
+      "priority": {
+        "name": "Medium"
+      },
+      "description": null,
+      "parent": {
+        "id": "10002",
+        "key": "IINI-2"
+      },
+      "assignee": {
+        "accountId": "acc-yuying",
+        "displayName": "yuying"
+      },
+      "reporter": {
+        "accountId": "acc-henry",
+        "displayName": "henry.hung"
+      },
+      "labels": [],
+      "duedate": null,
+      "created": "2026-09-30T10:00:00.000+0800",
+      "updated": "2026-10-01T11:00:00.000+0800",
+      "customfield_10020": [
+        {
+          "id": 486,
+          "name": "IINI 衝刺 15",
+          "state": "active"
+        }
+      ],
+      "issuelinks": [],
+      "comment": {
+        "comments": []
+      },
+      "attachment": []
+    }
+  },
+  {
+    "id": "10002",
+    "key": "IINI-2",
+    "fields": {
+      "summary": "街區配置",
+      "issuetype": {
+        "name": "Story"
+      },
+      "status": {
+        "name": "IN REVIEW",
+        "statusCategory": {
+          "key": "indeterminate"
+        }
+      },
+      "priority": {
+        "name": "Medium"
+      },
+      "description": {
+        "type": "doc",
+        "version": 1,
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "依 ",
+                "marks": []
+              },
+              {
+                "type": "text",
+                "text": "規格",
+                "marks": [
+                  {
+                    "type": "strong"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": " 配置"
+              }
+            ]
+          }
+        ]
+      },
+      "parent": {
+        "id": "10001",
+        "key": "IINI-1"
+      },
+      "assignee": {
+        "accountId": "acc-yuying",
+        "displayName": "yuying"
+      },
+      "reporter": {
+        "accountId": "acc-jason",
+        "displayName": "jason.lin",
+        "emailAddress": "jason@example.com"
+      },
+      "labels": [
+        "P0",
+        "為恭會議-20261001"
+      ],
+      "duedate": "2026-10-31",
+      "created": "2026-09-01T09:00:00.000+0800",
+      "updated": "2026-10-02T12:30:00.000+0800",
+      "customfield_10020": [
+        {
+          "id": 35,
+          "name": "IINI 衝刺 1",
+          "state": "closed"
+        },
+        {
+          "id": 486,
+          "name": "IINI 衝刺 15",
+          "state": "active"
+        }
+      ],
+      "issuelinks": [
+        {
+          "type": {
+            "name": "Relates"
+          },
+          "outwardIssue": {
+            "id": "10005",
+            "key": "IINI-5"
+          }
+        },
+        {
+          "type": {
+            "name": "Blocks"
+          },
+          "outwardIssue": {
+            "id": "99999",
+            "key": "OTHER-1"
+          }
+        }
+      ],
+      "comment": {
+        "total": 2,
+        "comments": [
+          {
+            "id": "20001",
+            "author": {
+              "accountId": "acc-yuying",
+              "displayName": "yuying"
+            },
+            "body": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "看過了",
+                      "marks": [
+                        {
+                          "type": "strong"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "created": "2026-09-02T10:00:00.000+0800",
+            "updated": "2026-09-02T10:00:00.000+0800"
+          },
+          {
+            "id": "20002",
+            "author": {
+              "accountId": "acc-abao",
+              "displayName": "abao"
+            },
+            "body": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "附上截圖"
+                    }
+                  ]
+                },
+                {
+                  "type": "mediaSingle",
+                  "content": [
+                    {
+                      "type": "media",
+                      "attrs": {
+                        "alt": "screen.png"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "created": "2026-09-03T10:00:00.000+0800",
+            "updated": "2026-09-03T11:00:00.000+0800"
+          }
+        ]
+      },
+      "attachment": [
+        {
+          "id": "30001",
+          "filename": "screen.png",
+          "author": {
+            "accountId": "acc-abao",
+            "displayName": "abao"
+          },
+          "created": "2026-09-03T10:00:00.000+0800",
+          "size": 70
+        },
+        {
+          "id": "30002",
+          "filename": "../報告.html",
+          "author": {
+            "accountId": "acc-yuying",
+            "displayName": "yuying"
+          },
+          "created": "2026-09-04T10:00:00.000+0800",
+          "size": 30
+        }
+      ]
+    }
+  },
+  {
+    "id": "10001",
+    "key": "IINI-1",
+    "fields": {
+      "summary": "城市地圖",
+      "issuetype": {
+        "name": "大型工作"
+      },
+      "status": {
+        "name": "Done",
+        "statusCategory": {
+          "key": "done"
+        }
+      },
+      "priority": {
+        "name": "Medium"
+      },
+      "description": null,
+      "parent": null,
+      "assignee": null,
+      "reporter": {
+        "accountId": "acc-henry",
+        "displayName": "henry.hung"
+      },
+      "labels": [],
+      "duedate": null,
+      "created": "2026-08-01T09:00:00.000+0800",
+      "updated": "2026-08-02T09:00:00.000+0800",
+      "customfield_10020": null,
+      "issuelinks": [],
+      "comment": {
+        "comments": []
+      },
+      "attachment": []
+    }
+  },
+  {
+    "id": "10005",
+    "key": "IINI-5",
+    "fields": {
+      "summary": "研究 Three.js",
+      "issuetype": {
+        "name": "Task"
+      },
+      "status": {
+        "name": "IDEA",
+        "statusCategory": {
+          "key": "indeterminate"
+        }
+      },
+      "priority": {
+        "name": "Medium"
+      },
+      "description": null,
+      "parent": null,
+      "assignee": null,
+      "reporter": {
+        "accountId": "acc-henry",
+        "displayName": "henry.hung"
+      },
+      "labels": [],
+      "duedate": null,
+      "created": "2026-09-10T09:00:00.000+0800",
+      "updated": "2026-09-10T09:00:00.000+0800",
+      "customfield_10020": null,
+      "issuelinks": [],
+      "comment": {
+        "comments": []
+      },
+      "attachment": []
+    }
+  }
 ]

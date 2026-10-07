@@ -4,7 +4,7 @@ Jira 匯入的指令。
 
 ## 關鍵檔案
 
-- `main.go`：flag `-project`（預設 IINI）、`-board`（預設 34）、`-dry-run`；環境變數 `JIRA_URL`、`JIRA_USERNAME`、`JIRA_API_TOKEN`、`DATABASE_URL`；先跑 migration，再 `importer.Run`，印出報告（新增／更新／接上／救回／略過、撞號、Jira 已沒有的單、警告）
+- `main.go`：flag `-project`（預設 IINI）、`-board`（預設 34）、`-dry-run`；環境變數 `JIRA_URL`、`JIRA_USERNAME`、`JIRA_API_TOKEN`、`DATABASE_URL`、`ATTACHMENTS_DIR`（附件存檔目錄，要跟 API 用同一個；不存在會建立）；先跑 migration，再 `importer.Run`，印出報告（成員、Sprint、單、關聯、留言、附件各自的新增／更新／接上／救回／略過，撞號、Jira 已沒有的單、警告）
 
 ## 慣例與約束
 
