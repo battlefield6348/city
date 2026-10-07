@@ -246,7 +246,7 @@ func checkSprint(tx *gorm.DB, sprintID *int64, t Type) error {
 	if sprintID == nil {
 		return nil
 	}
-	if !t.storyLevel() {
+	if !t.StoryLevel() {
 		return badRequest("只有 Story / Task / Bug / Feature 能排進 Sprint")
 	}
 	var state string
@@ -391,7 +391,7 @@ func create(db *gorm.DB) gin.HandlerFunc {
 			}
 			i.Priority = *req.Priority
 		}
-		if i.Labels, err = normalizeLabels(req.Labels); err != nil {
+		if i.Labels, err = NormalizeLabels(req.Labels); err != nil {
 			abort(c, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -414,7 +414,7 @@ func create(db *gorm.DB) gin.HandlerFunc {
 			if parent != nil {
 				parentType, i.ParentID = &parent.Type, &parent.ID
 			}
-			if err := checkParent(i.Type, parentType); err != nil {
+			if err := CheckParent(i.Type, parentType); err != nil {
 				return badRequest("%s", err.Error())
 			}
 			if err := checkAssignee(tx, i.AssigneeID); err != nil {
@@ -517,7 +517,7 @@ func update(db *gorm.DB) gin.HandlerFunc {
 			if ok, err = decodeField(body, "labels", &labels); err != nil {
 				return err
 			} else if ok {
-				l, err := normalizeLabels(labels)
+				l, err := NormalizeLabels(labels)
 				if err != nil {
 					return badRequest("%s", err.Error())
 				}
@@ -584,7 +584,7 @@ func update(db *gorm.DB) gin.HandlerFunc {
 					}
 					parentType = &p.Type
 				}
-				if err := checkParent(newType, parentType); err != nil {
+				if err := CheckParent(newType, parentType); err != nil {
 					return badRequest("%s", err.Error())
 				}
 			}
@@ -596,7 +596,7 @@ func update(db *gorm.DB) gin.HandlerFunc {
 					return err
 				}
 				for _, ct := range childTypes {
-					if err := checkParent(ct, &newType); err != nil {
+					if err := CheckParent(ct, &newType); err != nil {
 						return badRequest("底下的子項目不能掛在這個類型下：%s", err.Error())
 					}
 				}
@@ -613,7 +613,7 @@ func update(db *gorm.DB) gin.HandlerFunc {
 					return err
 				}
 				changes["sprint_id"] = sprintID
-			} else if hasType && newType != i.Type && i.SprintID != nil && !newType.storyLevel() {
+			} else if hasType && newType != i.Type && i.SprintID != nil && !newType.StoryLevel() {
 				// 已結束的 Sprint 只是歷史紀錄：直接移出（使用者決定）；進行中或未開始的才擋
 				var state string
 				if err := tx.Raw(`SELECT state FROM sprints WHERE id = ? FOR SHARE`, *i.SprintID).Scan(&state).Error; err != nil {
@@ -697,7 +697,7 @@ func restore(db *gorm.DB) gin.HandlerFunc {
 					return badRequest("父層 %s 也已刪除，請先救回父層", Key(p.Number))
 				}
 				// 刪除期間父層可能改過類型（已刪除的子項目不擋改類型，使用者決定），救回時才檢查
-				if err := checkParent(i.Type, &p.Type); err != nil {
+				if err := CheckParent(i.Type, &p.Type); err != nil {
 					return badRequest("父層 %s 的類型已改變，無法救回：%s", Key(p.Number), err.Error())
 				}
 			}

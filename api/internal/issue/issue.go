@@ -45,21 +45,21 @@ func (s Status) Valid() bool   { return slices.Contains(statuses, s) }
 func (p Priority) Valid() bool { return slices.Contains(priorities, p) }
 func (l LinkType) Valid() bool { return slices.Contains(linkTypes, l) }
 
-// storyLevel 是可以掛在大型工作底下、自己底下可以有子任務的類型。
-func (t Type) storyLevel() bool {
+// StoryLevel 是可以掛在大型工作底下、自己底下可以有子任務的類型。
+func (t Type) StoryLevel() bool {
 	return t == TypeStory || t == TypeTask || t == TypeBug || t == TypeFeature
 }
 
-// checkParent 檢查父子層級（照 IINI 實際資料）：
+// CheckParent 檢查父子層級（照 IINI 實際資料）：
 // 大型工作不能有父層；Story / Task / Bug / Feature 的父層只能是大型工作（可不填）；
 // 子任務的父層必填，只能是 Story / Task / Bug / Feature。
-func checkParent(child Type, parent *Type) error {
+func CheckParent(child Type, parent *Type) error {
 	switch {
 	case child == TypeEpic && parent != nil:
 		return errors.New("大型工作不能有父層")
-	case child.storyLevel() && parent != nil && *parent != TypeEpic:
+	case child.StoryLevel() && parent != nil && *parent != TypeEpic:
 		return errors.New("Story / Task / Bug / Feature 的父層只能是大型工作")
-	case child == TypeSubtask && (parent == nil || !parent.storyLevel()):
+	case child == TypeSubtask && (parent == nil || !parent.StoryLevel()):
 		return errors.New("子任務必須掛在 Story / Task / Bug / Feature 底下")
 	}
 	return nil
@@ -207,8 +207,8 @@ type detailJSON struct {
 	Links       []linkJSON    `json:"links"`
 }
 
-// normalizeLabels 去空白、去重複（保留順序），並檢查數量與長度。
-func normalizeLabels(in []string) (Labels, error) {
+// NormalizeLabels 去空白、去重複（保留順序），並檢查數量與長度。
+func NormalizeLabels(in []string) (Labels, error) {
 	out := Labels{}
 	for _, l := range in {
 		l = strings.TrimSpace(l)

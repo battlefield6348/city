@@ -4,7 +4,7 @@
 
 ## 關鍵檔案
 
-- `issue.go`：類型 / 狀態 / 優先度 / 關聯類型的列舉與 `Valid()`；`checkParent`（層級規則）；`Key` / `parseKey`（`IINI-<number>`，不分大小寫）；`Labels`（JSONB 字串陣列）、`Date` / `ParseDate`（`YYYY-MM-DD`，sprint 套件也用）；回應格式 `summaryJSON`（清單用）、`detailJSON`（加描述、子項目、關聯）
+- `issue.go`：類型 / 狀態 / 優先度 / 關聯類型的列舉與 `Valid()`；`CheckParent`（層級規則）、`NormalizeLabels`、`Type.StoryLevel()`（Story / Task / Bug / Feature；這三個匯出給 importer 用）；`Key` / `parseKey`（`IINI-<number>`，不分大小寫）；`Labels`（JSONB 字串陣列）、`Date` / `ParseDate`（`YYYY-MM-DD`，sprint 套件也用）；回應格式 `summaryJSON`（清單用）、`detailJSON`（加描述、子項目、關聯）
 - `handlers.go`：`Register(g, db, requireAdmin)` 掛
   - `GET ""`：篩選參數 `status`、`type`（逗號分隔多個）、`assignee`（id 或 `none`）、`label`、`parent`（單號）、`q`（標題或單號，ILIKE）、`sprint`（id、`none`＝Backlog〔沒排 Sprint，或停在已結束 Sprint 裡〕、`active`＝進行中的 Sprint）、`deleted=only`（只列已刪除，admin 限定）；依單號新到舊，上限 5000（超過會被截斷且沒有提示）；只讀 `summaryColumns`，不讀 description；另加 `childCountColumns`，回應多 `children_total`、`children_done`（未刪除的子項目數與 Done 數；只有清單有，詳細資料不帶）
   - `POST ""`、`GET/PATCH "/:key"`、`DELETE "/:key"` 與 `POST "/:key/restore"`（admin）、`POST "/:key/links"`、`DELETE "/:key/links/:id"`

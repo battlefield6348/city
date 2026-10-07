@@ -58,7 +58,7 @@
 | S3 | 單的管理 | DONE | S2 | curl 新增、修改、查詢單正確；清單頁可篩選，詳細面板改完能存 | 30fdac0..34ed1c0 |
 | S4 | Sprint 與 2D 看板 | DONE | S3 | 建 Sprint、排單、開始 Sprint；看板拖卡片後狀態跟著改 | cc580df..b64bd60 |
 | S5 | 留言與附件 | DONE | S3 | 留言、上傳下載附件可用；未登入下載回 401 | 89da71d..a56424b |
-| S6 | Jira 匯入 | TODO | S4, S5 | 匯入後 840 單、14 大型工作、15 Sprint 對得上；再跑一次數量不變；Jira 改一張後重跑會更新 | |
+| S6 | Jira 匯入 | IN_PROGRESS | S4, S5 | 匯入後 840 單、14 大型工作、15 Sprint 對得上；再跑一次數量不變；Jira 改一張後重跑會更新 | 0cfd106.. |
 | S7 | 3D 城市 | TODO | S6 | 看到 14 個街區；點建築開詳細面板，改狀態後外觀跟著變；840 棟時實測 FPS 可操作 | |
 | S8 | 即時同步 | TODO | S7 | 兩個瀏覽器，一邊改狀態，另一邊看板與城市 2 秒內更新 | |
 | S9 | 部署 | TODO | S8 | 公司內部主機啟動後，成員從自己電腦登入得了；每日備份檔有產生 | |
@@ -143,6 +143,24 @@
 
 開工前提：查清 Jira ADF 格式、附件下載 API、使用者 email 是否可見（隱私設定可能藏起來），結果寫在本段底下。
 
+開工前提查證結果（2026-10-07，唯讀查 Jira）：
+
+- 資料量：840 張單（單號 IINI-1～859，有空號）、151 則留言（都內嵌在 `fields.comment.comments`，不用另外分頁）、100 個附件（共 31MB，最大 3.9MB，沒有超過 20MB）
+- 使用者：單與留言上出現 10 位，**只有 1 位拿得到 email**（其他被 Jira 隱私設定藏起來）；displayName 都是 `henry.hung`、`yuying` 這種形式
+- ADF 用到的節點：doc、paragraph、text、hardBreak、heading、bulletList、orderedList、listItem、taskList、taskItem、codeBlock、blockquote、rule、table / tableRow / tableHeader / tableCell、inlineCard、blockCard、mediaSingle、mediaGroup、media、emoji；mark：strong、em、code、strike、link、underline、textColor
+- 內嵌圖片（media）39 處，34 處的 `attrs.alt` 是附件檔名
+- 附件下載：`GET /rest/api/3/attachment/content/{id}`（Basic Auth，會轉址到 media 服務）
+- Sprint：Jira 欄位 `customfield_10020` 是陣列（一張單待過的所有 Sprint，240 張有多個）；15 個 Sprint（14 closed、1 active，看板 34）；子任務 405 張也帶這個欄位（Jira 讓子任務沿用父層）
+- 狀態：Done 721、IDEA 79、In Progress 20、IN REVIEW 20；優先度全是 Medium；關聯 Relates 272、Blocks 24、Cloners 2
+- 時間格式：單與留言 `2026-03-09T10:00:50.994+0800`；Sprint `2026-03-09T02:00:50.994Z`
+
+使用者決定（2026-10-07）：
+
+- 撞號（新工具自己開的單佔了 Jira 的單號）就整批中止、不寫任何資料，回報撞號清單；過渡期建議只在 Jira 開單
+- 上次匯入後在 Jira 被刪除或搬走的單：不動，只列在匯入報告
+- 成員用 Jira displayName 轉小寫當帳號；已有同名帳號就接上（不改密碼、角色、啟用狀態），沒有就建成停用帳號等 admin 啟用
+- 描述與留言裡的內嵌圖片轉成文字「📎 附件：檔名」，圖片本身在附件區看
+
 注意（S4 code review）：Jira 的子任務會繼承父層的 sprint 欄位，匯入時只能替 Story / Task / Bug / Feature 寫 `sprint_id`；`complete` 搬單不分類型，DB 也沒有限制。
 
 注意（S5 code review）：匯入附件時 `storage_key` 要用跟 `attachment.newKey` 相同的 32 字元 hex（下載時會檢查格式，不符就 404）；`content_type` 要跟 `save()` 一樣用 `http.DetectContentType` 從內容判斷，不要用 Jira 給的 mimeType；檔名要比照 `cleanFilename`。
@@ -201,5 +219,6 @@
 - `api/internal/comment/comment_test.go`：只有作者能改自己的留言
 - `api/internal/attachment/attachment_test.go`：超過 20MB 被擋；未登入下載 401
 - `api/internal/importer/importer_test.go`：ADF 轉 Markdown 各寫法；連跑兩次數量不變；欄位變更會更新；子任務先於父層出現仍接得上
+- `api/internal/importer/importer_test.go`（S6 開工時追加，2026-10-07 批准）：撞號整批中止、不寫資料；Jira 已沒有的單不刪、只列在報告；成員對應（同名帳號接上且不改密碼角色、沒有的建成停用帳號）
 - `web/src/city/layout.test.ts`：同資料排出同城市；樓層數 = 子任務數；狀態對應外觀
 - `api/internal/realtime/hub_test.go`：有訂閱的連線收得到變更；未登入連線被拒

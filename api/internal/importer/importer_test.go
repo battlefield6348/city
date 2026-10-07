@@ -1,0 +1,319 @@
+package importer_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"gorm.io/gorm"
+
+	"iini-city/api/internal/importer"
+	"iini-city/api/internal/testutil"
+	"iini-city/api/internal/user"
+)
+
+// fakeSource 讀 testdata 的假資料；測試可以直接改 issues / sprints 模擬 Jira 上的變動。
+type fakeSource struct {
+	issues  []importer.JiraIssue
+	sprints []importer.JiraSprint
+}
+
+func (f *fakeSource) Issues(context.Context) ([]importer.JiraIssue, error)   { return f.issues, nil }
+func (f *fakeSource) Sprints(context.Context) ([]importer.JiraSprint, error) { return f.sprints, nil }
+func (f *fakeSource) Attachment(context.Context, string) (io.ReadCloser, error) {
+	return nil, errors.New("fakeSource 沒有附件")
+}
+
+func newSource(t *testing.T) *fakeSource {
+	t.Helper()
+	f := &fakeSource{}
+	for name, dst := range map[string]any{"testdata/issues.json": &f.issues, "testdata/sprints.json": &f.sprints} {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(b, dst); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return f
+}
+
+func (f *fakeSource) issue(key string) *importer.JiraIssue {
+	for k := range f.issues {
+		if f.issues[k].Key == key {
+			return &f.issues[k]
+		}
+	}
+	return nil
+}
+
+func run(t *testing.T, db *gorm.DB, src importer.Source) *importer.Report {
+	t.Helper()
+	rep, err := importer.Run(context.Background(), db, src, importer.Options{})
+	if err != nil {
+		t.Fatalf("匯入失敗: %v（報告 %+v）", err, rep)
+	}
+	return rep
+}
+
+func count(t *testing.T, db *gorm.DB, table string) int64 {
+	t.Helper()
+	var n int64
+	if err := db.Table(table).Count(&n).Error; err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+type issueRow struct {
+	Number      int64
+	Type        string
+	Status      string
+	Summary     string
+	Description string
+	ParentID    *int64
+	SprintID    *int64
+	AssigneeID  *int64
+	DeletedAt   *string
+}
+
+func getIssue(t *testing.T, db *gorm.DB, number int64) issueRow {
+	t.Helper()
+	var r issueRow
+	if err := db.Raw(`SELECT number, type, status, summary, description, parent_id, sprint_id, assignee_id, deleted_at::text FROM issues WHERE number = ?`, number).Scan(&r).Error; err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func TestADFToMarkdown(t *testing.T) {
+	for _, c := range []struct{ name, adf, want string }{
+		{"段落與粗斜體、程式碼、刪除線、連結",
+			`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"粗","marks":[{"type":"strong"}]},{"type":"text","text":"斜","marks":[{"type":"em"}]},{"type":"text","text":"x := 1","marks":[{"type":"code"}]},{"type":"text","text":"刪","marks":[{"type":"strike"}]},{"type":"text","text":"官網","marks":[{"type":"link","attrs":{"href":"https://example.com"}}]},{"type":"text","text":"紅字","marks":[{"type":"textColor","attrs":{"color":"#f00"}}]}]}]}`,
+			"**粗***斜*`x := 1`~~刪~~[官網](https://example.com)紅字"},
+		{"標題與換行",
+			`{"type":"doc","content":[{"type":"heading","attrs":{"level":2},"content":[{"type":"text","text":"目標"}]},{"type":"paragraph","content":[{"type":"text","text":"第一行"},{"type":"hardBreak"},{"type":"text","text":"第二行"}]}]}`,
+			"## 目標\n\n第一行\n第二行"},
+		{"巢狀清單與編號清單",
+			`{"type":"doc","content":[{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"A"}]},{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"A1"}]}]}]}]}]},{"type":"orderedList","attrs":{"order":3},"content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"三"}]}]},{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"四"}]}]}]}]}`,
+			"- A\n  - A1\n\n3. 三\n4. 四"},
+		{"待辦清單",
+			`{"type":"doc","content":[{"type":"taskList","content":[{"type":"taskItem","attrs":{"state":"DONE"},"content":[{"type":"text","text":"做完"}]},{"type":"taskItem","attrs":{"state":"TODO"},"content":[{"type":"text","text":"還沒"}]}]}]}`,
+			"- [x] 做完\n- [ ] 還沒"},
+		{"巢狀待辦（taskList 直接包 taskList，IINI-282 實際的寫法）",
+			`{"type":"doc","content":[{"type":"taskList","content":[{"type":"taskItem","attrs":{"state":"TODO"},"content":[{"type":"text","text":"父"}]},{"type":"taskList","content":[{"type":"taskItem","attrs":{"state":"DONE"},"content":[{"type":"text","text":"子"}]}]}]}]}`,
+			"- [ ] 父\n  - [x] 子"},
+		{"程式碼區塊、引用、分隔線",
+			`{"type":"doc","content":[{"type":"codeBlock","attrs":{"language":"go"},"content":[{"type":"text","text":"a := 1\nb := 2"}]},{"type":"blockquote","content":[{"type":"paragraph","content":[{"type":"text","text":"引用"}]}]},{"type":"rule"}]}`,
+			"```go\na := 1\nb := 2\n```\n\n> 引用\n\n---"},
+		{"表格（| 要跳脫）",
+			`{"type":"doc","content":[{"type":"table","content":[{"type":"tableRow","content":[{"type":"tableHeader","content":[{"type":"paragraph","content":[{"type":"text","text":"欄位"}]}]},{"type":"tableHeader","content":[{"type":"paragraph","content":[{"type":"text","text":"說明"}]}]}]},{"type":"tableRow","content":[{"type":"tableCell","content":[{"type":"paragraph","content":[{"type":"text","text":"a|b"}]}]},{"type":"tableCell","content":[{"type":"paragraph","content":[{"type":"text","text":"x"}]}]}]}]}]}`,
+			"| 欄位 | 說明 |\n| --- | --- |\n| a\\|b | x |"},
+		{"連結卡片、內嵌圖片、表情",
+			`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"inlineCard","attrs":{"url":"https://a.tw/x"}},{"type":"emoji","attrs":{"shortName":":smile:","text":"😄"}}]},{"type":"blockCard","attrs":{"url":"https://b.tw"}},{"type":"mediaSingle","content":[{"type":"media","attrs":{"alt":"設計圖.png","id":"u1"}}]},{"type":"mediaGroup","content":[{"type":"media","attrs":{"id":"u2"}}]}]}`,
+			"<https://a.tw/x>😄\n\n<https://b.tw>\n\n📎 附件：設計圖.png\n\n📎 附件"},
+		{"一般文字裡的 Markdown 符號要跳脫",
+			`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"a*b_c [x]"}]}]}`,
+			`a\*b\_c \[x\]`},
+		{"不認得的節點取裡面的文字",
+			`{"type":"doc","content":[{"type":"panel","attrs":{"panelType":"info"},"content":[{"type":"paragraph","content":[{"type":"text","text":"注意"}]}]}]}`,
+			"注意"},
+		{"空描述", `null`, ""},
+	} {
+		got, _ := importer.ADFToMarkdown(json.RawMessage(c.adf))
+		if got != c.want {
+			t.Errorf("%s\n想要：%q\n實際：%q", c.name, c.want, got)
+		}
+	}
+}
+
+func TestImportIdempotent(t *testing.T) {
+	db := testutil.NewDB(t, "importer")
+	src := newSource(t)
+
+	first := run(t, db, src)
+	if first.Issues.Created != 4 || first.Sprints.Created != 3 || first.Users.Created != 3 || first.Links.Created != 1 {
+		t.Fatalf("第一次匯入數量不對: %+v", first)
+	}
+	tables := []string{"issues", "sprints", "users", "issue_links"}
+	before := map[string]int64{}
+	for _, tb := range tables {
+		before[tb] = count(t, db, tb)
+	}
+
+	second := run(t, db, src)
+	if second.Issues.Created != 0 || second.Sprints.Created != 0 || second.Users.Created != 0 || second.Links.Created != 0 {
+		t.Fatalf("第二次匯入不應新增: %+v", second)
+	}
+	for _, tb := range tables {
+		if n := count(t, db, tb); n != before[tb] {
+			t.Errorf("%s 數量從 %d 變成 %d", tb, before[tb], n)
+		}
+	}
+
+	// 匯入後 sequence 要接在最大單號後面，新開的單不會撞號
+	var next int64
+	db.Raw(`SELECT nextval('issue_number_seq')`).Scan(&next)
+	if next != 6 {
+		t.Errorf("匯入後下一個單號應為 6，實際 %d", next)
+	}
+
+	// 欄位對應：類型、狀態、描述、Sprint 只給 Story 層級
+	story := getIssue(t, db, 2)
+	if story.Type != "story" || story.Status != "in_review" || story.Description != "依 **規格** 配置" || story.SprintID == nil {
+		t.Errorf("IINI-2 欄位不對: %+v", story)
+	}
+	if sub := getIssue(t, db, 3); sub.Type != "subtask" || sub.Status != "in_progress" || sub.SprintID != nil {
+		t.Errorf("IINI-3 應為進行中的子任務且沒有 sprint_id: %+v", sub)
+	}
+	if epic := getIssue(t, db, 1); epic.Type != "epic" || epic.Status != "done" {
+		t.Errorf("IINI-1 應為 Done 的大型工作: %+v", epic)
+	}
+}
+
+func TestImportUpdates(t *testing.T) {
+	db := testutil.NewDB(t, "importer")
+	src := newSource(t)
+	run(t, db, src)
+
+	// 過渡期有人在新工具改了，Jira 上也改了：重匯以 Jira 為準
+	db.Exec(`UPDATE issues SET summary = '新工具裡改的', status = 'todo' WHERE number = 2`)
+	j := src.issue("IINI-2")
+	j.Fields.Summary = "街區配置（Jira 改）"
+	j.Fields.Status.Name = "Done"
+	j.Fields.Status.StatusCategory.Key = "done"
+	j.Fields.Assignee = nil
+
+	rep := run(t, db, src)
+	if rep.Issues.Updated != 4 {
+		t.Errorf("Jira 上的 4 張單都應被更新，實際 %+v", rep.Issues)
+	}
+	got := getIssue(t, db, 2)
+	if got.Summary != "街區配置（Jira 改）" || got.Status != "done" || got.AssigneeID != nil {
+		t.Fatalf("重匯後應以 Jira 為準: %+v", got)
+	}
+}
+
+func TestSubtaskBeforeParent(t *testing.T) {
+	db := testutil.NewDB(t, "importer")
+	src := newSource(t)
+	if src.issues[0].Key != "IINI-3" {
+		t.Fatal("假資料第一張應是子任務 IINI-3")
+	}
+	run(t, db, src)
+
+	sub, story, epic := getIssue(t, db, 3), getIssue(t, db, 2), getIssue(t, db, 1)
+	var storyID, epicID int64
+	db.Raw(`SELECT id FROM issues WHERE number = 2`).Scan(&storyID)
+	db.Raw(`SELECT id FROM issues WHERE number = 1`).Scan(&epicID)
+	if sub.ParentID == nil || *sub.ParentID != storyID {
+		t.Errorf("子任務 IINI-3 的父層應為 IINI-2，實際 %v", sub.ParentID)
+	}
+	if story.ParentID == nil || *story.ParentID != epicID {
+		t.Errorf("Story IINI-2 的父層應為 IINI-1，實際 %v", story.ParentID)
+	}
+	if epic.ParentID != nil {
+		t.Errorf("大型工作不應有父層")
+	}
+}
+
+func TestCollisionAborts(t *testing.T) {
+	e := testutil.NewEnv(t, "importer")
+	e.SeedUser("admin", "admin-pass", user.RoleAdmin)
+	token := e.Login("admin", "admin-pass")
+	// 新工具自己開了 IINI-1、IINI-2，佔了 Jira 的單號
+	for range 2 {
+		e.Do("POST", "/api/issues", token, map[string]any{"type": "task", "summary": "新工具開的"})
+	}
+	usersBefore := count(t, e.DB, "users")
+
+	rep, err := importer.Run(context.Background(), e.DB, newSource(t), importer.Options{})
+	if !errors.Is(err, importer.ErrCollision) {
+		t.Fatalf("撞號應回 ErrCollision，實際 %v", err)
+	}
+	if rep == nil || !slices.Equal(rep.Collisions, []string{"IINI-1", "IINI-2"}) {
+		t.Fatalf("報告應列出撞號 IINI-1、IINI-2，實際 %+v", rep)
+	}
+	// 整批不寫：單、Sprint、成員都沒有變
+	if n := count(t, e.DB, "issues"); n != 2 {
+		t.Errorf("撞號時不應寫入任何單，實際 %d 張", n)
+	}
+	if n := count(t, e.DB, "sprints"); n != 0 {
+		t.Errorf("撞號時不應寫入 Sprint，實際 %d 個", n)
+	}
+	if n := count(t, e.DB, "users"); n != usersBefore {
+		t.Errorf("撞號時不應新增成員，%d → %d", usersBefore, n)
+	}
+}
+
+func TestMissingInJiraReported(t *testing.T) {
+	db := testutil.NewDB(t, "importer")
+	src := newSource(t)
+	run(t, db, src)
+
+	// IINI-5 在 Jira 被刪掉了
+	src.issues = slices.DeleteFunc(src.issues, func(i importer.JiraIssue) bool { return i.Key == "IINI-5" })
+	rep := run(t, db, src)
+	if !slices.Equal(rep.MissingInJira, []string{"IINI-5"}) {
+		t.Fatalf("報告應列出 Jira 已沒有的 IINI-5，實際 %v", rep.MissingInJira)
+	}
+	if got := getIssue(t, db, 5); got.Number != 5 || got.DeletedAt != nil {
+		t.Fatalf("IINI-5 不應被刪除（使用者決定只列報告）: %+v", got)
+	}
+}
+
+func TestUserMapping(t *testing.T) {
+	e := testutil.NewEnv(t, "importer")
+	// 已經有同名的 henry.hung（admin、有密碼）
+	henryID := e.SeedUser("henry.hung", "henry-pass", user.RoleAdmin)
+	var hashBefore string
+	e.DB.Raw(`SELECT password_hash FROM users WHERE id = ?`, henryID).Scan(&hashBefore)
+
+	rep := run(t, e.DB, newSource(t))
+	if rep.Users.Linked != 1 || rep.Users.Created != 2 {
+		t.Fatalf("應接上 1 個、新建 2 個帳號，實際 %+v", rep.Users)
+	}
+
+	type u struct {
+		Username      string
+		Role          string
+		Active        bool
+		PasswordHash  *string
+		Email         *string
+		JiraAccountID *string
+	}
+	var henry u
+	e.DB.Raw(`SELECT username, role, active, password_hash, email, jira_account_id FROM users WHERE id = ?`, henryID).Scan(&henry)
+	if henry.JiraAccountID == nil || *henry.JiraAccountID != "acc-henry" || henry.Role != "admin" || !henry.Active ||
+		henry.PasswordHash == nil || *henry.PasswordHash != hashBefore {
+		t.Errorf("同名帳號應只接上 Jira id，密碼、角色、啟用不變: %+v", henry)
+	}
+	// 登入照常
+	e.Login("henry.hung", "henry-pass")
+
+	var created []u
+	e.DB.Raw(`SELECT username, role, active, password_hash, email, jira_account_id FROM users WHERE id <> ? ORDER BY username`, henryID).Scan(&created)
+	if len(created) != 2 {
+		t.Fatalf("應新建 2 個帳號，實際 %+v", created)
+	}
+	for _, c := range created {
+		if c.Active || c.PasswordHash != nil || c.Role != "member" {
+			t.Errorf("新建的 %s 應為停用、沒有密碼的 member: %+v", c.Username, c)
+		}
+	}
+	if created[0].Username != "jason.lin" || created[0].Email == nil || *created[0].Email != "jason@example.com" || created[1].Username != "yuying" {
+		t.Errorf("新建帳號應為 jason.lin（含 email）與 yuying: %+v", created)
+	}
+	// 匯進來的單，負責人對到這些帳號
+	var assignee string
+	e.DB.Raw(`SELECT u.username FROM issues i JOIN users u ON u.id = i.assignee_id WHERE i.number = 2`).Scan(&assignee)
+	if !strings.EqualFold(assignee, "yuying") {
+		t.Errorf("IINI-2 的負責人應為 yuying，實際 %q", assignee)
+	}
+}

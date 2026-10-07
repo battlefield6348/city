@@ -83,7 +83,7 @@ export const LINK_LABELS: Record<LinkType, [string, string]> = {
 export const toOptions = <K extends string>(labels: Record<K, string>) =>
   (Object.keys(labels) as K[]).map((value) => ({ label: labels[value], value }));
 
-// 父層可以是哪些類型（跟後端 checkParent 一致）
+// 父層可以是哪些類型（跟後端 issue.CheckParent 一致）
 export function parentTypesFor(type: IssueType): IssueType[] {
   if (type === 'epic') return [];
   if (type === 'subtask') return ['story', 'task', 'bug', 'feature'];

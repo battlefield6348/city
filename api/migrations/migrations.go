@@ -11,6 +11,7 @@ var all = []*gormigrate.Migration{
 	createIssues,
 	createSprints,
 	createCommentsAttachments,
+	addJiraIDs,
 }
 
 // Run 套用尚未執行的 migration。
