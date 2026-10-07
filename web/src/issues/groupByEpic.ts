@@ -2,6 +2,7 @@ import type { IssueStatus, IssueSummary } from '@/api/issues';
 
 // 看板泳道與單清單分區塊共用：依所屬大型工作（清單 API 的 epic_key）分組。
 // 順序跟城市街區一樣是單數多的在前、一樣多依單號；「未分類」（沒有大型工作）永遠最後（使用者決定）。
+// 區塊裡大型工作本身排第一列。
 
 export interface EpicGroup<T> {
   // 大型工作的單號；null 是未分類
@@ -26,12 +27,16 @@ export function groupByEpic<T extends Pick<IssueSummary, 'key' | 'type' | 'epic_
     groups.get(k)!.push(i);
   }
   return [...groups.entries()]
-    .map(([key, list]) => ({
-      key,
-      name: key === null ? '未分類' : (info.get(key)?.summary ?? key),
-      status: key === null ? null : (info.get(key)?.status ?? null),
-      items: list
-    }))
+    .map(([key, list]) => {
+      const epic = key === null ? undefined : info.get(key);
+      return {
+        key,
+        name: key === null ? '未分類' : (epic?.summary ?? key),
+        status: epic?.status ?? null,
+        // 大型工作本身排第一，其他維持傳進來的順序（使用者決定）
+        items: [...list.filter((i) => i.key === key), ...list.filter((i) => i.key !== key)]
+      };
+    })
     .sort((a, b) => {
       if (a.key === null) return 1;
       if (b.key === null) return -1;

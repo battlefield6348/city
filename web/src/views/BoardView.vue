@@ -7,6 +7,7 @@ import { api } from '@/api/client';
 import { PRIORITY_LABELS, STATUS_LABELS, STATUS_TAG, TYPE_LABELS, type IssueDetail, type IssueStatus, type IssueSummary } from '@/api/issues';
 import { BOARD_COLUMNS, SPRINT_TYPES, daysLeftLabel, type Sprint } from '@/api/sprints';
 import { groupByEpic } from '@/issues/groupByEpic';
+import { groupId, useGroupPrefs } from '@/issues/useGroupPrefs';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
 import { useAuthStore } from '@/stores/auth';
@@ -63,35 +64,7 @@ const columns = computed(() =>
 );
 
 // 分區塊：每個大型工作一條泳道（使用者決定可切換、預設開、可收合）；開關與收合記在這個瀏覽器
-const GROUP_KEY = 'iini.board.groupByEpic';
-const COLLAPSED_KEY = 'iini.board.collapsed';
-const readStore = (k: string) => {
-  try {
-    return localStorage.getItem(k);
-  } catch {
-    return null;
-  }
-};
-const writeStore = (k: string, v: string) => {
-  try {
-    localStorage.setItem(k, v);
-  } catch {
-    // 存不了只是重新整理後回到預設
-  }
-};
-const grouped = ref(readStore(GROUP_KEY) !== '0');
-watch(grouped, (v) => writeStore(GROUP_KEY, v ? '1' : '0'));
-const collapsed = ref(new Set<string>(JSON.parse(readStore(COLLAPSED_KEY) ?? '[]') as string[]));
-// 未分類的泳道 key 是 null，存成這個字串
-const laneId = (key: string | null) => key ?? '__none';
-function toggleLane(key: string | null) {
-  const id = laneId(key);
-  const next = new Set(collapsed.value);
-  if (next.has(id)) next.delete(id);
-  else next.add(id);
-  collapsed.value = next;
-  writeStore(COLLAPSED_KEY, JSON.stringify([...next]));
-}
+const { grouped, collapsed, toggle: toggleLane } = useGroupPrefs('iini.board');
 
 // 每條泳道各自分成 5 欄；不分區塊時只有一條沒有標題的泳道
 const lanes = computed(() => {
@@ -100,7 +73,7 @@ const lanes = computed(() => {
     : [{ key: null, name: '', status: null, items: visible.value }];
   return groups.map((g) => ({
     ...g,
-    id: grouped.value ? laneId(g.key) : '__all',
+    id: grouped.value ? groupId(g.key) : '__all',
     cells: BOARD_COLUMNS.map((status) => ({ status, cards: g.items.filter((i) => i.status === status) }))
   }));
 });
@@ -196,7 +169,7 @@ onBeforeUnmount(offChange);
             type="button"
             class="lane-title"
             :aria-expanded="!collapsed.has(lane.id)"
-            @click="toggleLane(lane.key)"
+            @click="toggleLane(lane.id)"
           >
             <span class="chevron" :class="{ open: !collapsed.has(lane.id) }">▸</span>
             <span class="lane-name">{{ lane.name }}</span>
@@ -257,12 +230,14 @@ onBeforeUnmount(offChange);
 </template>
 
 <style scoped>
-/* 欄位標題一列固定在上面；每條泳道是 5 格（不分區塊時只有一條，格子拉高） */
+/* 欄位標題一列固定在上面；每條泳道是 5 格（不分區塊時只有一條，格子拉高）
+   有 overflow-x 時 sticky 只認 .board 自己的捲動，所以限高、讓看板在框裡上下捲 */
 .board {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  overflow-x: auto;
+  overflow: auto;
+  max-height: calc(100vh - 150px);
 }
 .head,
 .cells {

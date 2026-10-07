@@ -46,11 +46,16 @@ describe('groupByEpic', () => {
     expect(groups[0]!.items.map((i) => i.key)).toEqual(['IINI-10', 'IINI-16']);
   });
 
-  it('大型工作本身歸在自己的區塊；找不到名稱的大型工作用單號', () => {
-    const groups = groupByEpic([issue('IINI-1', 'epic'), issue('IINI-20', 'story', 'IINI-9')], epics);
+  it('大型工作本身歸在自己的區塊、排第一列；找不到名稱的大型工作用單號', () => {
+    const groups = groupByEpic(
+      [issue('IINI-21', 'story', 'IINI-1'), issue('IINI-1', 'epic'), issue('IINI-20', 'story', 'IINI-9'), issue('IINI-22', 'task', 'IINI-1')],
+      epics
+    );
     expect(groups.map((g) => [g.key, g.name])).toEqual([
       ['IINI-1', '數據中台'],
       ['IINI-9', 'IINI-9']
     ]);
+    // 大型工作本身排在區塊第一列，其他照原順序
+    expect(groups[0]!.items.map((i) => i.key)).toEqual(['IINI-1', 'IINI-21', 'IINI-22']);
   });
 });

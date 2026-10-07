@@ -28,6 +28,7 @@ import {
   type IssueType
 } from '@/api/issues';
 import { groupByEpic } from '@/issues/groupByEpic';
+import { groupId, useGroupPrefs } from '@/issues/useGroupPrefs';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import { useAuthStore } from '@/stores/auth';
@@ -125,35 +126,10 @@ function onUpdated(updated: IssueDetail) {
 
 // 分區塊：每個大型工作一個區塊（使用者決定可切換、預設開、可收合），子任務跟著父層的大型工作；
 // 開關與收合記在這個瀏覽器
-const GROUP_KEY = 'iini.issues.groupByEpic';
-const COLLAPSED_KEY = 'iini.issues.collapsed';
-const readStore = (k: string) => {
-  try {
-    return localStorage.getItem(k);
-  } catch {
-    return null;
-  }
-};
-const writeStore = (k: string, v: string) => {
-  try {
-    localStorage.setItem(k, v);
-  } catch {
-    // 存不了只是重新整理後回到預設
-  }
-};
-const grouped = ref(readStore(GROUP_KEY) !== '0');
-watch(grouped, (v) => writeStore(GROUP_KEY, v ? '1' : '0'));
-const collapsed = ref(new Set<string>(JSON.parse(readStore(COLLAPSED_KEY) ?? '[]') as string[]));
-const groupId = (key: string | null) => key ?? '__none';
-function toggleGroup(key: string | null) {
-  const id = groupId(key);
-  const next = new Set(collapsed.value);
-  if (next.has(id)) next.delete(id);
-  else next.add(id);
-  collapsed.value = next;
-  writeStore(COLLAPSED_KEY, JSON.stringify([...next]));
-}
-const groups = computed(() => groupByEpic(issues.value, epics.value));
+const { grouped, collapsed, toggle: toggleGroup } = useGroupPrefs('iini.issues');
+// 「只看已刪除」不分區塊：已刪除的單不多，而且已刪除的大型工作開不了（使用者決定）
+const showGroups = computed(() => grouped.value && !filters.deleted);
+const groups = computed(() => groupByEpic(issues.value, epics.value).map((g) => ({ ...g, id: groupId(g.key) })));
 function onDeleted(key: string) {
   issues.value = issues.value.filter((i) => i.key !== key);
   close();
@@ -241,30 +217,31 @@ onBeforeUnmount(offChange);
     </n-space>
     <span class="count">共 {{ issues.length }} 張</span>
     <n-space align="center" :size="4">
-      <n-switch v-model:value="grouped" size="small" data-testid="group-switch" />
+      <n-switch v-model:value="grouped" size="small" :disabled="filters.deleted" data-testid="group-switch" />
       <span>依大型工作分區塊</span>
     </n-space>
-    <template v-if="grouped">
-      <section v-for="g in groups" :key="groupId(g.key)" class="group" :data-group="groupId(g.key)">
+    <!-- 沒有任何區塊時（載入中、查無結果）退回下面的單一表格，才有載入中與「無資料」 -->
+    <template v-if="showGroups && groups.length">
+      <section v-for="g in groups" :key="g.id" class="group" :data-group="g.id">
         <div class="group-title">
           <button
             type="button"
             class="toggle"
-            :aria-expanded="!collapsed.has(groupId(g.key))"
-            :aria-label="collapsed.has(groupId(g.key)) ? `展開 ${g.name}` : `收合 ${g.name}`"
-            @click="toggleGroup(g.key)"
+            :aria-expanded="!collapsed.has(g.id)"
+            :aria-label="collapsed.has(g.id) ? `展開 ${g.name}` : `收合 ${g.name}`"
+            @click="toggleGroup(g.id)"
           >
-            <span class="chevron" :class="{ open: !collapsed.has(groupId(g.key)) }">▸</span>
+            <span class="chevron" :class="{ open: !collapsed.has(g.id) }">▸</span>
           </button>
           <!-- 名稱點了打開這張大型工作；未分類沒有單可開 -->
-          <a v-if="g.key" class="group-name" href="#" @click.prevent="open(g.key)">{{ g.name }}</a>
+          <router-link v-if="g.key" class="group-name" :to="{ name: 'issue', params: { key: g.key } }">{{ g.name }}</router-link>
           <span v-else class="group-name">{{ g.name }}</span>
           <span v-if="g.key" class="key">{{ g.key }}</span>
           <n-tag v-if="g.status" size="tiny" :type="STATUS_TAG[g.status]">{{ STATUS_LABELS[g.status] }}</n-tag>
           <span class="count">{{ g.items.length }} 張</span>
         </div>
         <n-data-table
-          v-if="!collapsed.has(groupId(g.key))"
+          v-if="!collapsed.has(g.id)"
           :columns="columns"
           :data="g.items"
           :loading="loading"
