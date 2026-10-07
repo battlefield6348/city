@@ -3,6 +3,9 @@
 package realtime
 
 import (
+	"errors"
+	"log"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -26,6 +29,8 @@ type Event struct {
 const (
 	// CloseUnauthorized 是登入失敗、逾時或 token 失效時的關閉碼
 	CloseUnauthorized = 4401
+	// CloseAuthTimeout：連上後沒在 AuthTimeout 內送登入訊息（網路慢也會碰到，前端要重連）
+	CloseAuthTimeout = 4408
 	// AuthTimeout：連上後要在這段時間內送 {"type":"auth","token":"..."}
 	AuthTimeout = 3 * time.Second
 	// pingEvery：多久 ping 一次，同時重新檢查 token（登出、被停用就斷線）
@@ -33,7 +38,16 @@ const (
 	// sendBuffer：每條連線最多積幾則；塞滿代表對方太慢，直接斷掉，不拖慢其他人
 	sendBuffer = 64
 	writeWait  = 5 * time.Second
+	// maxMessage：前端只會送登入訊息（一個 token），超過就斷線；不設的話 gorilla 會把整則訊息讀進記憶體（實測能灌爆）
+	maxMessage = 4096
+	// pongWait：這段時間內沒收到 pong 就當對方斷線（斷電、斷網的半開連線）
+	pongWait = pingEvery * 2
+	// maxOrigin：X-Client-Id 會廣播給所有人，限制長度
+	maxOrigin = 64
 )
+
+// ErrUnauthorized 是 Authenticator 在「token 無效」時要回的錯誤；其他錯誤當成伺服器暫時有問題（前端會重連）。
+var ErrUnauthorized = errors.New("unauthorized")
 
 // Authenticator 驗證 token（由 auth 提供，避免 import 循環）。
 type Authenticator func(token string) error
@@ -92,20 +106,48 @@ func (h *Hub) Handler(authenticate Authenticator) gin.HandlerFunc {
 			return // Upgrade 已回應錯誤
 		}
 		defer conn.Close()
+		conn.SetReadLimit(maxMessage)
 
-		reject := func() {
-			conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(CloseUnauthorized, "unauthorized"), time.Now().Add(writeWait))
+		closeWith := func(code int, reason string) {
+			conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(code, reason), time.Now().Add(writeWait))
 		}
+		// 關閉碼：4401 token 無效（前端不重連）、4408 登入逾時、1011 伺服器出錯（這兩種前端會重連）
+		closeForAuth := func(err error) {
+			if errors.Is(err, ErrUnauthorized) {
+				closeWith(CloseUnauthorized, "unauthorized")
+				return
+			}
+			log.Printf("realtime: 驗證 token 失敗: %v", err)
+			closeWith(websocket.CloseInternalServerErr, "server error")
+		}
+
 		conn.SetReadDeadline(time.Now().Add(AuthTimeout))
 		var hello struct {
 			Type  string `json:"type"`
 			Token string `json:"token"`
 		}
-		if err := conn.ReadJSON(&hello); err != nil || hello.Type != "auth" || authenticate(hello.Token) != nil {
-			reject()
+		if err := conn.ReadJSON(&hello); err != nil {
+			var ne net.Error
+			switch {
+			case errors.Is(err, websocket.ErrReadLimit):
+				// gorilla 已回 1009 關閉
+			case errors.As(err, &ne) && ne.Timeout():
+				closeWith(CloseAuthTimeout, "auth timeout")
+			default:
+				closeWith(CloseUnauthorized, "unauthorized")
+			}
 			return
 		}
-		conn.SetReadDeadline(time.Time{})
+		if hello.Type != "auth" {
+			closeWith(CloseUnauthorized, "unauthorized")
+			return
+		}
+		if err := authenticate(hello.Token); err != nil {
+			closeForAuth(err)
+			return
+		}
+		conn.SetReadDeadline(time.Now().Add(pongWait))
+		conn.SetPongHandler(func(string) error { return conn.SetReadDeadline(time.Now().Add(pongWait)) })
 
 		cl := &client{send: make(chan Event, sendBuffer)}
 		h.add(cl)
@@ -137,9 +179,12 @@ func (h *Hub) Handler(authenticate Authenticator) gin.HandlerFunc {
 					return
 				}
 			case <-ticker.C:
-				if authenticate(hello.Token) != nil {
-					reject()
+				// 只有 token 真的失效才斷線；資料庫暫時出錯就等下一輪
+				if err := authenticate(hello.Token); errors.Is(err, ErrUnauthorized) {
+					closeWith(CloseUnauthorized, "unauthorized")
 					return
+				} else if err != nil {
+					log.Printf("realtime: 重新驗證 token 失敗，下一輪再試: %v", err)
 				}
 				if err := conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(writeWait)); err != nil {
 					return
@@ -156,8 +201,19 @@ func writeJSON(conn *websocket.Conn, e Event) error {
 	return conn.WriteJSON(e)
 }
 
+const keysKey = "realtime.keys"
+
+// SetKeys 讓 handler 補上路由沒有的相關單號（例如 PATCH /comments/:id 的那張單、關聯的另一端、新建的單與它的父層），
+// middleware 會每個單號各發一則通知。
+func SetKeys(c *gin.Context, keys ...string) {
+	if prev, ok := c.Get(keysKey); ok {
+		keys = append(prev.([]string), keys...)
+	}
+	c.Set(keysKey, keys)
+}
+
 // Middleware 在修改類請求（POST / PATCH / PUT / DELETE）成功（< 400）後發通知；
-// 依路由樣板判斷資料種類，所以 handler 不用各自呼叫 Publish。
+// 依路由樣板判斷資料種類，所以 handler 不用各自呼叫 Publish（相關單號用 SetKeys 補）。
 func (h *Hub) Middleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Next()
@@ -168,7 +224,30 @@ func (h *Hub) Middleware() gin.HandlerFunc {
 		if res == "" {
 			return
 		}
-		h.Publish(Event{Type: "changed", Resource: res, Key: strings.ToUpper(c.Param("key")), Origin: c.GetHeader("X-Client-Id")})
+		origin := c.GetHeader("X-Client-Id")
+		if len(origin) > maxOrigin {
+			origin = origin[:maxOrigin]
+		}
+		var keys []string
+		seen := map[string]bool{}
+		add := func(k string) {
+			if k = strings.ToUpper(k); k != "" && !seen[k] {
+				seen[k] = true
+				keys = append(keys, k)
+			}
+		}
+		add(c.Param("key"))
+		if extra, ok := c.Get(keysKey); ok {
+			for _, k := range extra.([]string) {
+				add(k)
+			}
+		}
+		if len(keys) == 0 {
+			keys = []string{""}
+		}
+		for _, k := range keys {
+			h.Publish(Event{Type: "changed", Resource: res, Key: k, Origin: origin})
+		}
 	}
 }
 

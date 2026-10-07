@@ -50,7 +50,8 @@ function open() {
   ws.onclose = (ev) => {
     if (socket !== ws) return;
     socket = null;
-    // token 失效（登出、被停用）就不重連；等 start() 拿到新 token
+    // 只有 4401（token 失效：登出、被停用）不重連，等 start() 拿到新 token；
+    // 4408（登入逾時）、1011（伺服器暫時出錯）、斷網都照常退避重連
     if (ev.code === CLOSE_UNAUTHORIZED || !token) return;
     retry = Math.min(retry + 1, 5);
     retryTimer = setTimeout(open, Math.min(1000 * 2 ** (retry - 1), 15000));

@@ -136,11 +136,8 @@ const stageSwatches: { stage: Stage; color: string }[] = [
 const typeSwatches = (Object.keys(TYPE_COLORS) as (keyof typeof TYPE_COLORS)[]).map((t) => ({ t, color: TYPE_COLORS[t] }));
 
 // 即時同步：別人改了相關資料就重抓（300ms 內的多個通知合併成一次）
-let offChange: (() => void) | undefined;
-onMounted(() => {
-  offChange = onDataChange(() => load(false), ['issues', 'sprints', 'users']);
-});
-onBeforeUnmount(() => offChange?.());
+const offChange = onDataChange(() => load(false), ['issues', 'sprints', 'users']);
+onBeforeUnmount(offChange);
 </script>
 
 <template>

@@ -15,7 +15,9 @@
 ## 慣例與約束
 
 - `<script setup lang="ts">`；檔名 `XxxView.vue`
-- 即時同步：Board、Backlog、City 訂閱 `issues`、`sprints`、`users`，IssueList 訂閱 `issues`、`users`；收到別人的變更就呼叫自己的 `load()`（City 是 `load(false)`，鏡頭不動），`onBeforeUnmount` 取消訂閱
+- 即時同步：Board、Backlog、City 訂閱 `issues`、`sprints`、`users`，IssueList 訂閱 `issues`、`users`；收到別人的變更就重抓（City 是 `load(false)` 鏡頭不動；Board、Backlog 是 `load(true)`＝quiet：不顯示載入遮罩，Backlog 也不重建 Sprint 名稱與目標的輸入框，正在打的字才不會不見），`onBeforeUnmount` 取消訂閱
+- 所有頁面的 `load()` 都有遞增序號；自己改了資料（Board 拖卡片、Backlog 移單、面板 `onUpdated`）時把序號往前推，讓進行中、可能讀到舊資料的重抓作廢
+- 子元件 emit 的事件要接 `load` 時寫 `() => load()`，不要直接 `@created="load"`（事件參數會被當成 `quiet`）
 
 ## 與上層的關係
 

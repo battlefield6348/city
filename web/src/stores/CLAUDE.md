@@ -10,7 +10,7 @@ pinia store（setup 寫法）。
 
 - token 存 `localStorage` 的 `iini.token`；讀寫都包 try/catch，存不了只是重新整理後要再登入
 - `ensureUser` 只在還沒載入 user 時打 API；被停用的帳號要等下一次 API 回 401 才會被登出
-- `people.ts`：`usePeopleStore`，`ensure()` 載入 `/api/people`（同一頁面生命週期只載一次，失敗會重試）；`assigneeOptions`（只列啟用中，指派用）、`filterOptions`（啟用中＋停用但 `assigned_count > 0`，標「（停用）」，篩選用；Jira 匯入的帳號都是停用）、`nameOf(id)`（null 顯示「未指派」，找不到顯示 `#id`）
+- `people.ts`：`usePeopleStore`，`ensure()` 載入 `/api/people`（同一頁面生命週期只載一次，失敗會重試）；`refresh()`（清快取重抓；store 自己訂閱即時同步的 `users`，別人改名、停用、新增成員就重抓）；`assigneeOptions`（只列啟用中，指派用）、`filterOptions`（啟用中＋停用但 `assigned_count > 0`，標「（停用）」，篩選用；Jira 匯入的帳號都是停用）、`nameOf(id)`（null 顯示「未指派」，找不到顯示 `#id`）
 
 ## 與上層的關係
 

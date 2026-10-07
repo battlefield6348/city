@@ -7,7 +7,7 @@
 - `auth.go`
   - `Register(api, db)`：`POST /auth/login`（公開）；`POST /auth/logout`、`GET /me`、`PUT /me/password`（需登入）
   - `Middleware(db)`：讀 `Authorization: Bearer <token>`，查 `sessions`（未過期）→ 查 `users`（必須 active），把登入者用 `user.SetCurrent` 放進 context；任一不符回 401
-  - `Authenticate(db, token)`：不走 HTTP 標頭時驗證 token（WebSocket 第一則訊息用），規則跟 `Middleware` 同一個 `authenticate`
+  - `Authenticate(db, token)`：不走 HTTP 標頭時驗證 token（WebSocket 第一則訊息用），規則跟 `Middleware` 同一個 `authenticate`；token 無效回 `ErrInvalidToken`，資料庫出錯回其他錯誤（Middleware 對後者回 500，不當成 401）
   - `RequireAdmin`：非 admin 回 403，必須掛在 `Middleware` 之後
   - `RevokeSessions(tx, userID)`：刪掉該帳號所有 session，交給 `user.Register` 在重設密碼、停用帳號時用
 - `auth_test.go`：打真實路由（`server.NewRouter`，附件目錄用 `t.TempDir()`）+ 測試 DB `iini_test_auth`

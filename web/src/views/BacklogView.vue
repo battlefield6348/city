@@ -24,23 +24,29 @@ const loading = ref(false);
 const renderSeq = ref(0);
 
 // 只載入進行中與未開始的 Sprint 裡的單，加上 Backlog（沒排 Sprint、還沒 Done）
-async function load() {
-  loading.value = true;
+// 只採用最後一次 load 的結果。quiet（即時同步觸發）：不顯示遮罩、不重建 Sprint 名稱與目標的輸入框，
+// 不然正在打的字會不見（輸入框是 default-value，重建才會回到伺服器上的值）
+let loadSeq = 0;
+async function load(quiet = false) {
+  const seq = ++loadSeq;
+  if (!quiet) loading.value = true;
   try {
     await people.ensure();
     const all = await api<Sprint[]>('GET', '/sprints');
-    sprints.value = all.filter((s) => s.state !== 'closed');
+    const open = all.filter((s) => s.state !== 'closed');
     const types = SPRINT_TYPES.join(',');
     const lists = await Promise.all([
       api<IssueSummary[]>('GET', `/issues?sprint=none&type=${types}`),
-      ...sprints.value.map((s) => api<IssueSummary[]>('GET', `/issues?sprint=${s.id}&type=${types}`))
+      ...open.map((s) => api<IssueSummary[]>('GET', `/issues?sprint=${s.id}&type=${types}`))
     ]);
+    if (seq !== loadSeq) return;
+    sprints.value = open;
     issues.value = lists.flat();
-    renderSeq.value++;
+    if (!quiet) renderSeq.value++;
   } catch (e) {
-    message.error((e as Error).message);
+    if (seq === loadSeq) message.error((e as Error).message);
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 onMounted(load);
@@ -64,6 +70,9 @@ const moveOptions = computed(() => [
 ]);
 
 async function move(issue: IssueSummary, sprintId: number | null) {
+  // 進行中的重抓可能讀到移動之前的資料，讓它作廢
+  loadSeq++;
+  loading.value = false;
   try {
     await api('PATCH', `/issues/${issue.key}`, { sprint_id: sprintId });
     issue.sprint_id = sprintId;
@@ -133,11 +142,8 @@ watch(openKey, (key, prev) => {
 });
 
 // 即時同步：別人改了相關資料就重抓（300ms 內的多個通知合併成一次）
-let offChange: (() => void) | undefined;
-onMounted(() => {
-  offChange = onDataChange(() => load(), ['issues', 'sprints', 'users']);
-});
-onBeforeUnmount(() => offChange?.());
+const offChange = onDataChange(() => load(true), ['issues', 'sprints', 'users']);
+onBeforeUnmount(offChange);
 </script>
 
 <template>
@@ -202,9 +208,9 @@ onBeforeUnmount(() => offChange?.());
       :sprint="completing"
       :sprints="sprints"
       :unfinished="unfinishedOf(completing)"
-      @completed="load"
+      @completed="() => load()"
     />
-    <issue-create-modal v-model:show="showCreate" @created="load" />
+    <issue-create-modal v-model:show="showCreate" @created="() => load()" />
   </n-spin>
 
   <n-drawer :show="!!openKey" :width="560" @update:show="(v: boolean) => !v && close()">

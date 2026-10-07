@@ -14,6 +14,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"iini-city/api/internal/realtime"
 	"iini-city/api/internal/user"
 )
 
@@ -426,6 +427,11 @@ func create(db *gorm.DB) gin.HandlerFunc {
 			if err := tx.Create(&i).Error; err != nil {
 				return err
 			}
+			// 即時同步：新單號（路由上沒有）與父層（它的子項目變了）
+			realtime.SetKeys(c, Key(i.Number))
+			if parent != nil {
+				realtime.SetKeys(c, Key(parent.Number))
+			}
 			d, err = loadDetail(tx, &i)
 			return err
 		})
@@ -575,8 +581,16 @@ func update(db *gorm.DB) gin.HandlerFunc {
 					parentID = nil
 					if parent != nil {
 						parentID, parentType = &parent.ID, &parent.Type
+						realtime.SetKeys(c, Key(parent.Number))
 					}
 					changes["parent_id"] = parentID
+					// 即時同步：原本的父層也少了一個子項目
+					if i.ParentID != nil {
+						var old int64
+						if err := tx.Model(&Issue{}).Select("number").Where("id = ?", *i.ParentID).Scan(&old).Error; err == nil && old > 0 {
+							realtime.SetKeys(c, Key(old))
+						}
+					}
 				} else if parentID != nil {
 					var p Issue
 					if err := tx.Clauses(forShare).First(&p, *parentID).Error; err != nil {
@@ -749,6 +763,7 @@ func addLink(db *gorm.DB) gin.HandlerFunc {
 			if src.ID == dst.ID {
 				return badRequest("不能關聯到自己")
 			}
+			realtime.SetKeys(c, Key(dst.Number))
 			if err := tx.Create(&Link{SourceID: src.ID, TargetID: dst.ID, Type: req.Type}).Error; err != nil {
 				var pgErr *pgconn.PgError
 				if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -780,6 +795,12 @@ func removeLink(db *gorm.DB) gin.HandlerFunc {
 			i, err := findLocked(tx, c.Param("key"), forShare)
 			if err != nil {
 				return err
+			}
+			var other int64
+			tx.Raw(`SELECT CASE WHEN l.source_id = ? THEN t.number ELSE s.number END FROM issue_links l
+JOIN issues s ON s.id = l.source_id JOIN issues t ON t.id = l.target_id WHERE l.id = ?`, i.ID, linkID).Scan(&other)
+			if other > 0 {
+				realtime.SetKeys(c, Key(other))
 			}
 			res := tx.Exec(`
 DELETE FROM issue_links l USING issues s, issues t

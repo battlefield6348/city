@@ -105,6 +105,9 @@ watch(openKey, (key, prev) => {
 });
 
 function onUpdated(updated: IssueDetail) {
+  // 進行中的重抓可能讀到改之前的資料，讓它作廢（關面板時會重新查）
+  loadSeq++;
+  loading.value = false;
   const idx = issues.value.findIndex((i) => i.key === updated.key);
   if (idx >= 0) issues.value[idx] = updated;
 }
@@ -172,11 +175,8 @@ const rowProps = (i: IssueSummary) => ({
 });
 
 // 即時同步：別人改了相關資料就重抓（300ms 內的多個通知合併成一次）
-let offChange: (() => void) | undefined;
-onMounted(() => {
-  offChange = onDataChange(() => load(), ['issues', 'users']);
-});
-onBeforeUnmount(() => offChange?.());
+const offChange = onDataChange(() => load(), ['issues', 'users']);
+onBeforeUnmount(offChange);
 </script>
 
 <template>

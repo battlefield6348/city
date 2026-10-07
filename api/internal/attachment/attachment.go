@@ -22,6 +22,7 @@ import (
 	"gorm.io/gorm"
 
 	"iini-city/api/internal/issue"
+	"iini-city/api/internal/realtime"
 	"iini-city/api/internal/user"
 )
 
@@ -268,6 +269,11 @@ func (h *handler) remove(c *gin.Context) {
 	if (a.UploaderID == nil || *a.UploaderID != u.ID) && u.Role != user.RoleAdmin {
 		abort(c, http.StatusForbidden, "只能刪除自己上傳的附件")
 		return
+	}
+	// /attachments/:id 的路由上沒有單號，補給即時同步的通知
+	var number int64
+	if h.db.Table("issues").Select("number").Where("id = ?", a.IssueID).Scan(&number).Error == nil && number > 0 {
+		realtime.SetKeys(c, issue.Key(number))
 	}
 	if err := h.db.Delete(a).Error; err != nil {
 		abort(c, http.StatusInternalServerError, "刪除附件失敗")

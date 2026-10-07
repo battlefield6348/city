@@ -161,7 +161,9 @@ async function removeLink(id: number) {
 }
 
 const offChange = onChange((e) => {
-  if (e.type === 'resync' || (e.key && e.key === props.issueKey)) stale.value = true;
+  // 通知的單號一律大寫；網址可能是小寫，所以用載入後的單號比對
+  const key = issue.value?.key ?? props.issueKey.toUpperCase();
+  if (e.type === 'resync' || (e.key && e.key === key)) stale.value = true;
 });
 onBeforeUnmount(offChange);
 

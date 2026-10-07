@@ -5,7 +5,7 @@
 ## 關鍵檔案
 
 - `main.ts`：建立 Vue app，掛 pinia 與 router，mount 到 `#app`
-- `realtime.ts`：即時同步。`start(token)` / `stop()`（`App.vue` 跟著登入狀態呼叫）；`onChange(handler)`（原始通知）、`onDataChange(reload, resources?)`（頁面用，300ms 內合併成一次重抓）；`clientId`（每個分頁一個，api client 放進 `X-Client-Id`，自己造成的通知會被忽略）。連上後第一則訊息送 token；斷線依 1→15 秒退避重連，4401（token 失效）不重連；重連成功發 `{type:'resync'}` 讓頁面補抓斷線期間的變更
+- `realtime.ts`：即時同步。`start(token)` / `stop()`（`App.vue` 跟著登入狀態呼叫）；`onChange(handler)`（原始通知）、`onDataChange(reload, resources?)`（頁面用，300ms 內合併成一次重抓）；`clientId`（每個分頁一個，api client 放進 `X-Client-Id`，自己造成的通知會被忽略）。連上後第一則訊息送 token；斷線依 1→15 秒退避重連，只有 4401（token 失效）不重連（4408 逾時、1011 伺服器出錯都會重連）；重連成功發 `{type:'resync'}` 讓頁面補抓斷線期間的變更
 - `App.vue`：`n-config-provider`（繁中語系 `zhTW` / `dateZhTW`）+ `n-message-provider` + `n-layout`；頁首左邊是回首頁的「IINI City」與登入後才顯示的導覽（城市、看板、Backlog、單），右邊是 `UserMenu`；watch `auth.token`（immediate）：有 token 就 `realtime.start`、沒有就 `realtime.stop`；被清掉時若在需登入頁面就導回登入頁
 - `api/`：呼叫後端；`stores/`：pinia；`router/`：路由與守衛；`views/`：頁面；`components/`：跨功能共用元件；`issues/`：單功能專用元件；`sprints/`：Sprint 功能專用元件；`city/`：3D 城市
 

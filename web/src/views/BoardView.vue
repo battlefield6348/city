@@ -23,18 +23,23 @@ const issues = ref<IssueSummary[]>([]);
 const loading = ref(false);
 const active = computed(() => sprints.value.find((s) => s.state === 'active') ?? null);
 
-async function load() {
-  loading.value = true;
+// 只採用最後一次 load 的結果；quiet（即時同步觸發）不顯示載入遮罩
+let loadSeq = 0;
+async function load(quiet = false) {
+  const seq = ++loadSeq;
+  if (!quiet) loading.value = true;
   try {
     await people.ensure();
-    sprints.value = await api<Sprint[]>('GET', '/sprints');
-    issues.value = active.value
-      ? await api<IssueSummary[]>('GET', `/issues?sprint=${active.value.id}&type=${SPRINT_TYPES.join(',')}`)
-      : [];
+    const sp = await api<Sprint[]>('GET', '/sprints');
+    const act = sp.find((s) => s.state === 'active');
+    const list = act ? await api<IssueSummary[]>('GET', `/issues?sprint=${act.id}&type=${SPRINT_TYPES.join(',')}`) : [];
+    if (seq !== loadSeq) return;
+    sprints.value = sp;
+    issues.value = list;
   } catch (e) {
-    message.error((e as Error).message);
+    if (seq === loadSeq) message.error((e as Error).message);
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 onMounted(load);
@@ -59,6 +64,9 @@ async function drop(status: IssueStatus) {
   const card = issues.value.find((i) => i.key === dragging.value);
   dragging.value = null;
   if (!card || card.status === status) return;
+  // 進行中的重抓可能讀到改之前的資料，讓它作廢，不然卡片會跳回原欄
+  loadSeq++;
+  loading.value = false;
   const before = card.status;
   card.status = status;
   try {
@@ -93,11 +101,8 @@ watch(openKey, (key, prev) => {
 const showComplete = ref(false);
 
 // 即時同步：別人改了相關資料就重抓（300ms 內的多個通知合併成一次）
-let offChange: (() => void) | undefined;
-onMounted(() => {
-  offChange = onDataChange(() => load(), ['issues', 'sprints', 'users']);
-});
-onBeforeUnmount(() => offChange?.());
+const offChange = onDataChange(() => load(true), ['issues', 'sprints', 'users']);
+onBeforeUnmount(offChange);
 </script>
 
 <template>
@@ -163,7 +168,7 @@ onBeforeUnmount(() => offChange?.());
         :sprint="active"
         :sprints="sprints"
         :unfinished="unfinished"
-        @completed="load"
+        @completed="() => load()"
       />
     </template>
   </n-spin>

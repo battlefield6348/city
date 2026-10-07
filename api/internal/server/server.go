@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"time"
@@ -33,6 +34,9 @@ func NewRouter(db *gorm.DB, cfg Config) *gin.Engine {
 	hub := realtime.NewHub()
 	r.GET("/api/ws", hub.Handler(func(token string) error {
 		_, err := auth.Authenticate(db, token)
+		if errors.Is(err, auth.ErrInvalidToken) {
+			return realtime.ErrUnauthorized
+		}
 		return err
 	}))
 

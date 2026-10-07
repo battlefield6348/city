@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm"
 
 	"iini-city/api/internal/issue"
+	"iini-city/api/internal/realtime"
 	"iini-city/api/internal/user"
 )
 
@@ -120,6 +121,14 @@ func load(c *gin.Context, db *gorm.DB) (*Comment, bool) {
 	return &cm, true
 }
 
+// notifyIssue：/comments/:id 的路由上沒有單號，補給即時同步的通知
+func notifyIssue(c *gin.Context, db *gorm.DB, cm *Comment) {
+	var number int64
+	if db.Table("issues").Select("number").Where("id = ?", cm.IssueID).Scan(&number).Error == nil && number > 0 {
+		realtime.SetKeys(c, issue.Key(number))
+	}
+}
+
 func isAuthor(cm *Comment, u *user.User) bool { return cm.AuthorID != nil && *cm.AuthorID == u.ID }
 
 // update 只有作者能改自己的留言（admin 也不行）。
@@ -145,6 +154,7 @@ func update(db *gorm.DB) gin.HandlerFunc {
 			abort(c, http.StatusForbidden, "只能修改自己的留言")
 			return
 		}
+		notifyIssue(c, db, cm)
 		if err := db.Model(cm).Updates(map[string]any{"body": body, "updated_at": time.Now()}).Error; err != nil {
 			abort(c, http.StatusInternalServerError, "修改留言失敗")
 			return
@@ -165,6 +175,7 @@ func remove(db *gorm.DB) gin.HandlerFunc {
 			abort(c, http.StatusForbidden, "只能刪除自己的留言")
 			return
 		}
+		notifyIssue(c, db, cm)
 		if err := db.Delete(cm).Error; err != nil {
 			abort(c, http.StatusInternalServerError, "刪除留言失敗")
 			return

@@ -2,6 +2,7 @@ import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 
 import { api } from '@/api/client';
+import { onDataChange } from '@/realtime';
 
 export interface Person {
   id: number;
@@ -42,10 +43,17 @@ export const usePeopleStore = defineStore('people', () => {
       .map((p) => ({ label: p.active ? p.display_name : `${p.display_name}（停用）`, value: p.id }))
   );
 
+  // 別人改了成員（改名、停用、新增）：清掉快取重抓；整個 app 只訂閱一次
+  function refresh() {
+    loading = null;
+    return ensure().catch(() => {});
+  }
+  onDataChange(refresh, ['users']);
+
   function nameOf(id: number | null) {
     if (id === null) return '未指派';
     return byId.value.get(id)?.display_name ?? `#${id}`;
   }
 
-  return { people, assigneeOptions, filterOptions, ensure, nameOf };
+  return { people, assigneeOptions, filterOptions, ensure, refresh, nameOf };
 });

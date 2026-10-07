@@ -209,7 +209,7 @@
 ### S9 部署
 
 - **S9-1** 新增正式環境 compose（nginx 提供前端並代理 API、資料 volume、每日 `pg_dump` 備份）
-  - 檔案：`deploy/`
+  - 檔案：`deploy/`；nginx 要給 `/api/ws` 設 `proxy_http_version 1.1`、`Upgrade` / `Connection` 標頭、`proxy_read_timeout 120s`（S8 code review）；API 只開一個程序（即時同步的 Hub 在記憶體裡）
   - 驗證：在公司內部主機實跑，從另一台電腦登入；確認備份檔產生（部署設定只能實機驗）
   - commit：`feat: 新增正式環境部署設定（S9-1）`
 - **S9-2** 撰寫部署與匯入操作文件
@@ -233,3 +233,4 @@
 - `api/internal/importer/importer_test.go`（S6 開工時追加，2026-10-07 批准）：撞號整批中止、不寫資料；Jira 已沒有的單不刪、只列在報告；成員對應（同名帳號接上且不改密碼角色、沒有的建成停用帳號）
 - `web/src/city/layout.test.ts`：同資料排出同城市；樓層數 = 子任務數；狀態對應外觀
 - `api/internal/realtime/hub_test.go`：有訂閱的連線收得到變更；未登入連線被拒
+- `api/internal/realtime/hub_test.go`（S8 code review 後追加，2026-10-07 批准）：訊息太大被擋；資料庫出錯不當成登入失效（逾時也改用不同關閉碼）；留言／附件／關聯通知帶單號

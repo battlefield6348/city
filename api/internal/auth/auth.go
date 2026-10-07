@@ -62,8 +62,12 @@ func Middleware(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 		u, sessionID, err := authenticate(db, token)
-		if err != nil {
+		if errors.Is(err, ErrInvalidToken) {
 			abort(c, http.StatusUnauthorized, "登入已失效，請重新登入")
+			return
+		}
+		if err != nil {
+			abort(c, http.StatusInternalServerError, "驗證登入失敗")
 			return
 		}
 		user.SetCurrent(c, u)
@@ -72,22 +76,33 @@ func Middleware(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
-var errInvalidToken = errors.New("登入已失效")
+// ErrInvalidToken：token 不存在、過期或帳號已停用。其他錯誤（資料庫連不上）不是登入失效，呼叫端要分開處理。
+var ErrInvalidToken = errors.New("登入已失效")
 
 // authenticate 用 token 找出未過期的 session 與啟用中的帳號。
 func authenticate(db *gorm.DB, token string) (*user.User, int64, error) {
 	var s Session
 	if err := db.Where("token_hash = ? AND expires_at > now()", hashToken(token)).First(&s).Error; err != nil {
-		return nil, 0, errInvalidToken
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, 0, ErrInvalidToken
+		}
+		return nil, 0, err
 	}
 	var u user.User
-	if err := db.First(&u, s.UserID).Error; err != nil || !u.Active {
-		return nil, 0, errInvalidToken
+	if err := db.First(&u, s.UserID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, 0, ErrInvalidToken
+		}
+		return nil, 0, err
+	}
+	if !u.Active {
+		return nil, 0, ErrInvalidToken
 	}
 	return &u, s.ID, nil
 }
 
 // Authenticate 給不走 HTTP 標頭的地方（WebSocket 第一則訊息）驗證 token；規則跟 Middleware 相同。
+// 登入失效回 ErrInvalidToken，資料庫出錯回其他錯誤。
 func Authenticate(db *gorm.DB, token string) (*user.User, error) {
 	u, _, err := authenticate(db, token)
 	return u, err
