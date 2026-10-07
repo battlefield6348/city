@@ -61,21 +61,36 @@ func Middleware(db *gorm.DB) gin.HandlerFunc {
 			abort(c, http.StatusUnauthorized, "請先登入")
 			return
 		}
-		var s Session
-		err := db.Where("token_hash = ? AND expires_at > now()", hashToken(token)).First(&s).Error
+		u, sessionID, err := authenticate(db, token)
 		if err != nil {
 			abort(c, http.StatusUnauthorized, "登入已失效，請重新登入")
 			return
 		}
-		var u user.User
-		if err := db.First(&u, s.UserID).Error; err != nil || !u.Active {
-			abort(c, http.StatusUnauthorized, "登入已失效，請重新登入")
-			return
-		}
-		user.SetCurrent(c, &u)
-		c.Set(sessionKey, s.ID)
+		user.SetCurrent(c, u)
+		c.Set(sessionKey, sessionID)
 		c.Next()
 	}
+}
+
+var errInvalidToken = errors.New("登入已失效")
+
+// authenticate 用 token 找出未過期的 session 與啟用中的帳號。
+func authenticate(db *gorm.DB, token string) (*user.User, int64, error) {
+	var s Session
+	if err := db.Where("token_hash = ? AND expires_at > now()", hashToken(token)).First(&s).Error; err != nil {
+		return nil, 0, errInvalidToken
+	}
+	var u user.User
+	if err := db.First(&u, s.UserID).Error; err != nil || !u.Active {
+		return nil, 0, errInvalidToken
+	}
+	return &u, s.ID, nil
+}
+
+// Authenticate 給不走 HTTP 標頭的地方（WebSocket 第一則訊息）驗證 token；規則跟 Middleware 相同。
+func Authenticate(db *gorm.DB, token string) (*user.User, error) {
+	u, _, err := authenticate(db, token)
+	return u, err
 }
 
 // RequireAdmin 必須掛在 Middleware 之後。

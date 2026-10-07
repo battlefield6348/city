@@ -13,6 +13,7 @@ import (
 	"iini-city/api/internal/auth"
 	"iini-city/api/internal/comment"
 	"iini-city/api/internal/issue"
+	"iini-city/api/internal/realtime"
 	"iini-city/api/internal/sprint"
 	"iini-city/api/internal/user"
 )
@@ -28,7 +29,15 @@ func NewRouter(db *gorm.DB, cfg Config) *gin.Engine {
 	r := gin.Default()
 	r.GET("/healthz", healthz(db))
 
+	// 即時同步：修改類 API 成功後通知所有登入中的分頁；/api/ws 在 Use 之前掛，不受 middleware 影響
+	hub := realtime.NewHub()
+	r.GET("/api/ws", hub.Handler(func(token string) error {
+		_, err := auth.Authenticate(db, token)
+		return err
+	}))
+
 	api := r.Group("/api")
+	api.Use(hub.Middleware())
 	auth.Register(api, db)
 	user.Register(api.Group("/users", auth.Middleware(db), auth.RequireAdmin), db, auth.RevokeSessions)
 

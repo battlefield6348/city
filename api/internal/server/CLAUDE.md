@@ -5,6 +5,7 @@
 ## 關鍵檔案
 
 - `server.go`：`NewRouter(db, cfg)` 用 `gin.Default()` 建 router 並掛路由（`Config.AttachmentsDir` 是附件存檔目錄）；`healthz` 用 2 秒 timeout ping DB，成功回 200 `{"status":"ok","db":"ok"}`，失敗回 503 `{"status":"error","db":"unavailable"}`
+  - 即時同步：`realtime.NewHub()`；`GET /api/ws` 掛在最前面（token 驗證用 `auth.Authenticate`），`/api` 群組 `Use(hub.Middleware())`，之後掛的修改類路由成功時都會發通知
   - `/api`：`auth.Register` 掛登入與本人 API；`/api/users` 先掛 `auth.Middleware` + `auth.RequireAdmin` 再交給 `user.Register`（注入 `auth.RevokeSessions`）
   - 其他需登入的 API 掛在 `authed := api.Group("", auth.Middleware(db))`：`user.RegisterDirectory`（`/api/people`）、`issue.Register`（`/api/issues`）、`sprint.Register`（`/api/sprints`）、`comment.Register`（`/api/issues/:key/comments`、`/api/comments/:id`）、`attachment.Register`（`/api/issues/:key/attachments`、`/api/attachments/:id`）
 
