@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import {
+  NAlert,
   NButton,
   NDatePicker,
   NDynamicTags,
@@ -30,6 +31,7 @@ import {
 import IssueAttachments from '@/issues/IssueAttachments.vue';
 import CommentThread from '@/issues/CommentThread.vue';
 import { renderMarkdown } from '@/issues/markdown';
+import { onChange } from '@/realtime';
 import { useAuthStore } from '@/stores/auth';
 import { usePeopleStore } from '@/stores/people';
 
@@ -46,6 +48,10 @@ const message = useMessage();
 
 const issue = ref<IssueDetail | null>(null);
 const loading = ref(false);
+// 別人改了這張單（或斷線重連後）：只提示，不自動覆蓋正在看或編輯的內容（使用者決定）
+const stale = ref(false);
+// 按「重新載入」時遞增，讓留言、附件也跟著重抓
+const refreshSeq = ref(0);
 // 草稿與編輯狀態要宣告在下面 immediate watch 之前，否則 setup 時存取會 TDZ 錯誤
 const summaryDraft = ref('');
 // 下拉只列啟用中的帳號；目前的負責人若已停用（例如 Jira 匯入的帳號）也放進去，才顯示得出名字
@@ -67,6 +73,7 @@ async function load() {
     if (key !== props.issueKey) return;
     issue.value = loaded;
     summaryDraft.value = loaded.summary;
+    stale.value = false;
   } catch (e) {
     if (key !== props.issueKey) return;
     issue.value = null;
@@ -153,6 +160,16 @@ async function removeLink(id: number) {
   }
 }
 
+const offChange = onChange((e) => {
+  if (e.type === 'resync' || (e.key && e.key === props.issueKey)) stale.value = true;
+});
+onBeforeUnmount(offChange);
+
+function reloadStale() {
+  refreshSeq.value++;
+  load();
+}
+
 async function remove() {
   if (!issue.value) return;
   try {
@@ -168,6 +185,12 @@ async function remove() {
 <template>
   <n-spin :show="loading">
     <div v-if="issue" class="detail">
+      <n-alert v-if="stale" type="info" :show-icon="false" class="stale" data-testid="stale-banner">
+        <n-space justify="space-between" align="center">
+          <span>這張單有人更新了</span>
+          <n-button size="small" @click="reloadStale">重新載入</n-button>
+        </n-space>
+      </n-alert>
       <n-space align="center" justify="space-between">
         <n-space align="center">
           <strong>{{ issue.key }}</strong>
@@ -269,7 +292,7 @@ async function remove() {
         </div>
       </section>
 
-      <issue-attachments :issue-key="issue.key" />
+      <issue-attachments :issue-key="issue.key" :refresh="refreshSeq" />
 
       <section>
         <h4>關聯</h4>
@@ -286,7 +309,7 @@ async function remove() {
         </n-space>
       </section>
 
-      <comment-thread :issue-key="issue.key" />
+      <comment-thread :issue-key="issue.key" :refresh="refreshSeq" />
     </div>
   </n-spin>
 </template>

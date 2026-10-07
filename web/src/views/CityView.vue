@@ -11,6 +11,7 @@ import { layoutCity, STAGE_LABELS, type Building, type Stage } from '@/city/layo
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import { useAuthStore } from '@/stores/auth';
 import { usePeopleStore } from '@/stores/people';
+import { onDataChange } from '@/realtime';
 
 const route = useRoute();
 const router = useRouter();
@@ -133,6 +134,13 @@ const stageSwatches: { stage: Stage; color: string }[] = [
   { stage: 'done', color: TYPE_COLORS.story }
 ];
 const typeSwatches = (Object.keys(TYPE_COLORS) as (keyof typeof TYPE_COLORS)[]).map((t) => ({ t, color: TYPE_COLORS[t] }));
+
+// 即時同步：別人改了相關資料就重抓（300ms 內的多個通知合併成一次）
+let offChange: (() => void) | undefined;
+onMounted(() => {
+  offChange = onDataChange(() => load(false), ['issues', 'sprints', 'users']);
+});
+onBeforeUnmount(() => offChange?.());
 </script>
 
 <template>

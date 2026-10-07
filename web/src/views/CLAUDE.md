@@ -15,6 +15,7 @@
 ## 慣例與約束
 
 - `<script setup lang="ts">`；檔名 `XxxView.vue`
+- 即時同步：Board、Backlog、City 訂閱 `issues`、`sprints`、`users`，IssueList 訂閱 `issues`、`users`；收到別人的變更就呼叫自己的 `load()`（City 是 `load(false)`，鏡頭不動），`onBeforeUnmount` 取消訂閱
 
 ## 與上層的關係
 

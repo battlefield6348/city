@@ -17,7 +17,8 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 5173,
       proxy: {
-        '/api': { target: apiTarget, changeOrigin: true },
+        // ws: true 讓 /api/ws（即時同步）也能經過 proxy
+        '/api': { target: apiTarget, changeOrigin: true, ws: true },
         '/healthz': { target: apiTarget, changeOrigin: true }
       }
     }

@@ -1,3 +1,4 @@
+import { clientId } from '@/realtime';
 import { useAuthStore } from '@/stores/auth';
 
 export class ApiError extends Error {
@@ -15,6 +16,8 @@ async function request(path: string, init: RequestInit): Promise<Response> {
   const auth = useAuthStore();
   const headers = new Headers(init.headers);
   if (auth.token) headers.set('Authorization', `Bearer ${auth.token}`);
+  // 即時同步用：伺服器把它放進通知，這個分頁收到自己造成的通知時會忽略
+  headers.set('X-Client-Id', clientId);
   const res = await fetch(`/api${path}`, { ...init, headers });
   if (res.status === 401 && auth.token) auth.clear();
   if (!res.ok) {

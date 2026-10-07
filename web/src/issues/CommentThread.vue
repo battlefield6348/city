@@ -15,7 +15,8 @@ interface Comment {
   updated_at: string;
 }
 
-const props = defineProps<{ issueKey: string }>();
+// refresh：父層按「重新載入」時遞增，跟著重抓
+const props = defineProps<{ issueKey: string; refresh?: number }>();
 const auth = useAuthStore();
 const people = usePeopleStore();
 const message = useMessage();
@@ -45,6 +46,8 @@ watch(
   },
   { immediate: true }
 );
+// 重新載入時保留正在打的留言與編輯中的草稿
+watch(() => props.refresh, load);
 
 async function post() {
   if (!draft.value.trim()) return;

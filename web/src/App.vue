@@ -4,20 +4,25 @@ import { useRouter } from 'vue-router';
 import { NConfigProvider, NLayout, NLayoutHeader, NLayoutContent, NMessageProvider, dateZhTW, zhTW } from 'naive-ui';
 
 import UserMenu from '@/components/UserMenu.vue';
+import * as realtime from '@/realtime';
 import { useAuthStore } from '@/stores/auth';
 
 const auth = useAuthStore();
 const router = useRouter();
 
 // 任何 API 回 401 會清掉登入狀態；這時若停在需登入的頁面就導回登入頁
+// 即時同步跟著登入狀態開關
 watch(
   () => auth.token,
   (token) => {
+    if (token) realtime.start(token);
+    else realtime.stop();
     const route = router.currentRoute.value;
     if (!token && !route.meta.public) {
       router.replace({ name: 'login', query: { redirect: route.fullPath } });
     }
-  }
+  },
+  { immediate: true }
 );
 </script>
 

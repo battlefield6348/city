@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, h, onMounted, reactive, ref, watch } from 'vue';
+import { computed, h, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   NButton,
@@ -31,6 +31,7 @@ import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import { useAuthStore } from '@/stores/auth';
 import { usePeopleStore } from '@/stores/people';
+import { onDataChange } from '@/realtime';
 
 const route = useRoute();
 const router = useRouter();
@@ -169,6 +170,13 @@ const rowProps = (i: IssueSummary) => ({
   style: filters.deleted ? '' : 'cursor: pointer',
   onClick: () => !filters.deleted && open(i.key)
 });
+
+// 即時同步：別人改了相關資料就重抓（300ms 內的多個通知合併成一次）
+let offChange: (() => void) | undefined;
+onMounted(() => {
+  offChange = onDataChange(() => load(), ['issues', 'users']);
+});
+onBeforeUnmount(() => offChange?.());
 </script>
 
 <template>

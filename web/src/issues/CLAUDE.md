@@ -7,6 +7,7 @@
 - `IssueDetail.vue`：詳細面板，prop `issueKey`；emit `updated`（存檔後回傳最新資料）、`deleted`、`open`（點子項目或關聯對象）
   - 下拉與日期欄位改了就 PATCH；標題在 blur / Enter 時存；描述按「編輯」→「儲存」才存。PATCH 失敗時重新載入，畫面回到伺服器上的值；描述存檔失敗時留在編輯狀態、草稿保留（`patch()` 回傳是否成功）
   - 回應回來時若面板已換到別張單（`props.issueKey` 對不上）就丟掉，避免蓋掉新的單
+  - 即時同步：別人改了這張單（通知的 key 相同）或斷線重連（resync），只顯示「這張單有人更新了」提示與「重新載入」按鈕，不自動覆蓋（使用者決定）；按下後 `refreshSeq` 遞增，`CommentThread`、`IssueAttachments` 的 `refresh` prop 跟著重抓。關聯只通知 source 那一端的單號，target 那端不會提示
   - `summaryDraft`、`editingDescription`、`descriptionDraft` 必須宣告在 `watch(..., { immediate: true })` 之前：immediate watch 在 setup 當下就執行，存取後面才宣告的 ref 會丟 TDZ 錯誤、整個面板空白（實際發生過）
   - 描述用 `markdown.ts` 的 `renderMarkdown` 渲染後 `v-html`
   - 面板底部依序放 `IssueAttachments`、關聯、`CommentThread`

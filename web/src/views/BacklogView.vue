@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { NButton, NDrawer, NDrawerContent, NEmpty, NInput, NSelect, NSpace, NSpin, NTag, useMessage } from 'naive-ui';
 
@@ -10,6 +10,7 @@ import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
 import { usePeopleStore } from '@/stores/people';
+import { onDataChange } from '@/realtime';
 
 const route = useRoute();
 const router = useRouter();
@@ -130,6 +131,13 @@ function onUpdated(updated: IssueDetail) {
 watch(openKey, (key, prev) => {
   if (!key && prev) load();
 });
+
+// 即時同步：別人改了相關資料就重抓（300ms 內的多個通知合併成一次）
+let offChange: (() => void) | undefined;
+onMounted(() => {
+  offChange = onDataChange(() => load(), ['issues', 'sprints', 'users']);
+});
+onBeforeUnmount(() => offChange?.());
 </script>
 
 <template>

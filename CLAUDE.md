@@ -13,6 +13,7 @@
 ## 開發
 
 - 起 DB + API：`docker compose up -d --build`，檢查 `curl localhost:8080/healthz`
+- API 在容器裡、不會熱重載：改了後端一定要 `docker compose up -d --build api` 才生效（S8 曾因此打到舊版、`/api/ws` 回 404）
 - API 連哪個庫由 `IINI_DB` 決定（預設 `iini`，是測試用的少量資料）；要用 Jira 匯入的真實資料就在根目錄 `.env`（已 gitignore）寫 `IINI_DB=iini_jira`。兩個庫共用 compose 的 `attachments` volume；匯入到 `iini_jira` 時 `ATTACHMENTS_DIR` 要指到這個 volume（或匯入後用 `docker compose cp <目錄>/. api:/data/attachments/` 複製進去）
 - 前端：`cd web && npm install && npm run dev`，開 http://localhost:5173
 - 匯入 Jira：`cd api && set -a && source ~/.config/jira.env && set +a && DATABASE_URL=... ATTACHMENTS_DIR=... go run ./cmd/import-jira -dry-run`（先試跑看報告，拿掉 `-dry-run` 才寫入）；開發 DB `iini` 有自己開的測試單，會被判定撞號，匯入的資料在另一個庫 `iini_jira`

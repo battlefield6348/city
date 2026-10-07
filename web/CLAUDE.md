@@ -4,7 +4,7 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 
 ## 關鍵檔案
 
-- `vite.config.ts`：dev server 跑在 5173；`/api`、`/healthz` 代理到 `VITE_API_ORIGIN`（預設 `http://localhost:8080`）
+- `vite.config.ts`：dev server 跑在 5173；`/api`（含 `ws: true`，即時同步的 `/api/ws` 也走這裡）、`/healthz` 代理到 `VITE_API_ORIGIN`（預設 `http://localhost:8080`）；改了 vite.config 要重開 dev server
 - `src/main.ts`：掛 pinia 與 router
 - `src/App.vue`：naive-ui 外框（頁首 + 內容區）
 - `src/router/index.ts`：路由表，頁面一律 lazy import

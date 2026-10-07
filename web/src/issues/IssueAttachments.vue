@@ -19,7 +19,8 @@ interface Attachment {
 // 跟後端 attachment.MaxSize 一致；先在前端擋，省得傳完 20MB 才被拒
 const MAX_SIZE = 20 << 20;
 
-const props = defineProps<{ issueKey: string }>();
+// refresh：父層按「重新載入」時遞增，跟著重抓
+const props = defineProps<{ issueKey: string; refresh?: number }>();
 const auth = useAuthStore();
 const message = useMessage();
 
@@ -65,6 +66,7 @@ async function load() {
   }
 }
 watch(() => props.issueKey, load, { immediate: true });
+watch(() => props.refresh, load);
 onBeforeUnmount(() => {
   unmounted = true;
   releaseThumbs();

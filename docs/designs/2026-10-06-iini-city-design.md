@@ -202,7 +202,7 @@
   - 驗證：先寫 `api/internal/realtime/hub_test.go`，`go test ./internal/realtime/...`
   - commit：`feat: 新增即時同步廣播（S8-1）`
 - **S8-2** 前端訂閱廣播並更新資料
-  - 檔案：`web/src/realtime.ts`、`web/src/stores/`
+  - 檔案：`web/src/realtime.ts`、`web/src/api/client.ts`、`web/src/App.vue`、各 view 與 `web/src/issues/IssueDetail.vue`（詳細面板的提示）
   - 驗證：playwright 開兩個 browser context，一邊改另一邊 2 秒內更新
   - commit：`feat: 前端接上即時同步（S8-2）`
 
