@@ -20,7 +20,8 @@ services:
     build: ./api
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgres://iini:iini@postgres:5432/iini?sslmode=disable
+      # 連哪個庫由 IINI_DB 決定（預設 iini）；本機要用 Jira 匯入的資料就在 .env 設 IINI_DB=iini_jira
+      DATABASE_URL: postgres://iini:iini@postgres:5432/${IINI_DB:-iini}?sslmode=disable
       PORT: "8080"
       ATTACHMENTS_DIR: /data/attachments
     ports:
