@@ -104,7 +104,7 @@ DATABASE_URL='postgres://...' ATTACHMENTS_DIR=<附件目錄> go run ./cmd/import
 
 ## 部署
 
-見 [`docs/deploy.md`](docs/deploy.md)：架構、環境變數、改用既有資料庫的做法、部署步驟與待決定事項。
+正式環境：http://192.168.50.155:8090 。設定與步驟見 [`docs/deploy.md`](docs/deploy.md)：架構、`deploy/.env`、第一次部署、從 Jira 同步、撞號處理、更新程式、備份與還原。
 
 ## 其他文件
 
