@@ -168,11 +168,13 @@ type summaryJSON struct {
 	DueDate    *Date    `json:"due_date"`
 	SprintID   *int64   `json:"sprint_id"`
 	// 子項目數量只在清單回應裡有（看板卡片、城市樓層用）
-	ChildrenTotal *int64     `json:"children_total,omitempty"`
-	ChildrenDone  *int64     `json:"children_done,omitempty"`
-	CreatedAt     time.Time  `json:"created_at"`
-	UpdatedAt     time.Time  `json:"updated_at"`
-	DeletedAt     *time.Time `json:"deleted_at"`
+	ChildrenTotal *int64 `json:"children_total,omitempty"`
+	ChildrenDone  *int64 `json:"children_done,omitempty"`
+	// EpicKey 是所屬的大型工作（Story 層級是父層、子任務是祖父層）；也只有清單回應有，大型工作與沒有父層的單不帶
+	EpicKey   *string    `json:"epic_key,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
+	DeletedAt *time.Time `json:"deleted_at"`
 }
 
 func (i *Issue) summary(parentNumber *int64) summaryJSON {

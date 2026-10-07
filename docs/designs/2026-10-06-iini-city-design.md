@@ -44,6 +44,7 @@
 - Jira 使用者匯入成停用帳號，由 admin 啟用並發密碼
 - 城市對應：大型工作 = 街區；Story / Task / Feature / Bug = 建築；子任務 = 樓層（已完成樓層數代表進度）；狀態決定外觀（To Do 空地、IDEA 鷹架、In Progress 施工中、IN REVIEW 驗收中、Done 完工）
 - 3D 城市只支援桌機，手機用 2D 看板
+- 看板與單清單依「所屬大型工作」分區塊（看板是泳道），可切換、預設分區塊、區塊可收合，選擇記在各人瀏覽器；單清單的子任務跟著父層所屬的大型工作；沒有大型工作的放「未分類」排最後；區塊依單數由多到少（跟城市街區一致）（2026-10-07 使用者決定，S8 後追加為 S8.5）
 - 即時同步：伺服器只廣播「哪種資料、哪張單變了」，前端自己重新抓；詳細面板開著時別人改了同一張單，只顯示「有人更新了」提示與重新載入按鈕，不自動覆蓋（2026-10-07 使用者決定）
 - 沒有子任務、To Do 的建築只畫地基（不畫藍圖樓層）；城市、看板、單清單的負責人篩選列出停用但有單的帳號（2026-10-07 使用者決定，S7 code review 後）
 - 實際資料（2026-10-07）建築是 402 棟（Story / Task / Bug / Feature），子任務 425 個是樓層；驗收「840 棟」改以全部真實資料（402 棟、14 個街區＋未分類）量測
@@ -64,7 +65,8 @@
 | S6 | Jira 匯入 | DONE | S4, S5 | 匯入後 840 單、14 大型工作、15 Sprint 對得上；再跑一次數量不變；Jira 改一張後重跑會更新 | 0cfd106..bef40f7 |
 | S7 | 3D 城市 | DONE | S6 | 看到 14 個街區；點建築開詳細面板，改狀態後外觀跟著變；840 棟時實測 FPS 可操作 | c22fce3..252f45c |
 | S8 | 即時同步 | DONE | S7 | 兩個瀏覽器，一邊改狀態，另一邊看板與城市 2 秒內更新 | 0fc57bf..68724ee |
-| S9 | 部署 | TODO | S8 | 公司內部主機啟動後，成員從自己電腦登入得了；每日備份檔有產生 | |
+| S8.5 | 依大型工作分區塊 | IN_PROGRESS | S8 | 看板分成每個大型工作一條泳道、單清單分成每個大型工作一個區塊（子任務跟著父層），都能切換與收合；拖卡片只改狀態 | a0942c0.. |
+| S9 | 部署 | TODO | S8.5 | 公司內部主機啟動後，成員從自己電腦登入得了；每日備份檔有產生 | |
 
 - 狀態只有 `TODO`、`IN_PROGRESS`、`BLOCKED`、`DONE`；同一時間最多一段 `IN_PROGRESS`
 - 下一段：由上往下第一個 `TODO`，而且它依賴的段落都已 `DONE`。有段落 `BLOCKED` 時先停下來問使用者，不自己跳去做別段
@@ -206,6 +208,23 @@
   - 驗證：playwright 開兩個 browser context，一邊改另一邊 2 秒內更新
   - commit：`feat: 前端接上即時同步（S8-2）`
 
+### S8.5 依大型工作分區塊
+
+（2026-10-07 使用者在測試看板與單清單後追加）
+
+- **S8.5-1** 清單 API 加 `epic_key`（所屬大型工作：Story 層級是父層、子任務是祖父層、大型工作與沒有父層的是空值）
+  - 檔案：`api/internal/issue/handlers.go`、`api/internal/issue/issue.go`
+  - 驗證：先在 `api/internal/issue/issue_test.go` 加案例，`go test ./internal/issue/...`；再 curl 抽查真實資料
+  - commit：`feat: 清單 API 回傳所屬大型工作（S8.5-1）`
+- **S8.5-2** 共用分組函式與看板泳道（每個大型工作一條泳道橫跨 5 欄、可收合；分區塊開關記在 localStorage；拖卡片只改狀態）
+  - 檔案：`web/src/issues/groupByEpic.ts`、`web/src/views/BoardView.vue`、`web/src/api/issues.ts`
+  - 驗證：先寫 `web/src/issues/groupByEpic.test.ts`，`npm test`；再 playwright 看泳道、拖卡片、切換與收合
+  - commit：`feat: 看板依大型工作分泳道（S8.5-2）`
+- **S8.5-3** 單清單依大型工作分區塊（區塊標題點了開那張大型工作；每個區塊各自分頁）
+  - 檔案：`web/src/views/IssueListView.vue`
+  - 驗證：playwright 看分組、子任務歸屬、切換與收合、篩選後分組仍正確（畫面行為，無單元測試可測）
+  - commit：`feat: 單清單依大型工作分區塊（S8.5-3）`
+
 ### S9 部署
 
 - **S9-1** 新增正式環境 compose（nginx 提供前端並代理 API、資料 volume、每日 `pg_dump` 備份）
@@ -233,4 +252,6 @@
 - `api/internal/importer/importer_test.go`（S6 開工時追加，2026-10-07 批准）：撞號整批中止、不寫資料；Jira 已沒有的單不刪、只列在報告；成員對應（同名帳號接上且不改密碼角色、沒有的建成停用帳號）
 - `web/src/city/layout.test.ts`：同資料排出同城市；樓層數 = 子任務數；狀態對應外觀
 - `api/internal/realtime/hub_test.go`：有訂閱的連線收得到變更；未登入連線被拒
+- `api/internal/issue/issue_test.go`（S8.5，2026-10-07 批准）：`epic_key` 對 Story 層級、子任務、大型工作、沒有父層的單都正確
+- `web/src/issues/groupByEpic.test.ts`（S8.5，2026-10-07 批准）：依大型工作分組、未分類排最後、區塊依單數由多到少
 - `api/internal/realtime/hub_test.go`（S8 code review 後追加，2026-10-07 批准）：訊息太大被擋；資料庫出錯不當成登入失效（逾時也改用不同關閉碼）；留言／附件／關聯通知帶單號

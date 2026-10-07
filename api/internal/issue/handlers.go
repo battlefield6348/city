@@ -78,6 +78,11 @@ const summaryColumns = "issues.id, issues.number, issues.type, issues.status, is
 	"issues.parent_id, issues.assignee_id, issues.reporter_id, issues.labels, issues.due_date, issues.sprint_id, " +
 	"issues.created_at, issues.updated_at, issues.deleted_at, p.number AS parent_number"
 
+// epicColumn 與 epicJoin 只有清單會加：所屬大型工作的單號（看板、單清單依大型工作分區塊用）。
+// 子任務要往上找兩層，所以多 join 一次祖父層；篩選後父層 Story 不在結果裡也算得出來。
+const epicColumn = ", CASE WHEN issues.type = 'subtask' AND gp.type = 'epic' THEN gp.number WHEN p.type = 'epic' THEN p.number END AS epic_number"
+const epicJoin = "LEFT JOIN issues gp ON gp.id = p.parent_id"
+
 // childCountColumns 只有清單會加：未刪除的子項目總數與已完成數。
 const childCountColumns = ", (SELECT count(*) FROM issues c WHERE c.parent_id = issues.id AND c.deleted_at IS NULL) AS children_total" +
 	", (SELECT count(*) FROM issues c WHERE c.parent_id = issues.id AND c.deleted_at IS NULL AND c.status = 'done') AS children_done"
@@ -86,6 +91,7 @@ const childCountColumns = ", (SELECT count(*) FROM issues c WHERE c.parent_id = 
 type row struct {
 	Issue         `gorm:"embedded"`
 	ParentNumber  *int64
+	EpicNumber    *int64
 	ChildrenTotal *int64
 	ChildrenDone  *int64
 }
@@ -103,8 +109,8 @@ func splitParam(c *gin.Context, name string) []string {
 // sprint（id、none＝Backlog、active＝進行中的 Sprint）、deleted=only（只列已刪除，admin 限定）。
 func list(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		q := db.Table("issues").Select(summaryColumns + childCountColumns).
-			Joins("LEFT JOIN issues p ON p.id = issues.parent_id")
+		q := db.Table("issues").Select(summaryColumns + childCountColumns + epicColumn).
+			Joins("LEFT JOIN issues p ON p.id = issues.parent_id").Joins(epicJoin)
 
 		if c.Query("deleted") == "only" {
 			if user.Current(c).Role != user.RoleAdmin {
@@ -186,6 +192,10 @@ func list(db *gorm.DB) gin.HandlerFunc {
 		for i := range rows {
 			out[i] = rows[i].summary(rows[i].ParentNumber)
 			out[i].ChildrenTotal, out[i].ChildrenDone = rows[i].ChildrenTotal, rows[i].ChildrenDone
+			if n := rows[i].EpicNumber; n != nil {
+				k := Key(*n)
+				out[i].EpicKey = &k
+			}
 		}
 		c.JSON(http.StatusOK, out)
 	}

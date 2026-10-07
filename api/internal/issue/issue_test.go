@@ -350,3 +350,49 @@ func TestSearchAndLabelFilter(t *testing.T) {
 		t.Errorf("標籤含空白應查得到 %s，實際 %v", pct.Key, got)
 	}
 }
+
+// 清單的 epic_key：Story 層級是父層、子任務是祖父層、大型工作與沒有父層的是空值；
+// 只篩子任務（父層 Story 不在結果裡）也算得出來
+func TestEpicKey(t *testing.T) {
+	e := testutil.NewEnv(t, "issue")
+	e.SeedUser("ruby", "ruby-pass", user.RoleMember)
+	token := e.Login("ruby", "ruby-pass")
+	epic := create(t, e, token, map[string]any{"type": "epic", "summary": "大型工作"})
+	story := create(t, e, token, map[string]any{"type": "story", "summary": "Story", "parent_key": epic.Key})
+	sub := create(t, e, token, map[string]any{"type": "subtask", "summary": "子任務", "parent_key": story.Key})
+	orphan := create(t, e, token, map[string]any{"type": "task", "summary": "沒有父層"})
+
+	epicOf := func(query string) map[string]*string {
+		t.Helper()
+		var list []struct {
+			Key     string  `json:"key"`
+			EpicKey *string `json:"epic_key"`
+		}
+		testutil.Decode(t, e.Do("GET", "/api/issues"+query, token, nil), &list)
+		out := map[string]*string{}
+		for _, i := range list {
+			out[i.Key] = i.EpicKey
+		}
+		return out
+	}
+	got := epicOf("")
+	for _, c := range []struct {
+		key  string
+		want *string
+	}{{story.Key, &epic.Key}, {sub.Key, &epic.Key}, {epic.Key, nil}, {orphan.Key, nil}} {
+		g := got[c.key]
+		if (g == nil) != (c.want == nil) || (g != nil && *g != *c.want) {
+			t.Errorf("%s 的 epic_key 應為 %v，實際 %v", c.key, deref(c.want), deref(g))
+		}
+	}
+	if g := epicOf("?type=subtask")[sub.Key]; g == nil || *g != epic.Key {
+		t.Errorf("只篩子任務時 %s 的 epic_key 也應為 %s，實際 %v", sub.Key, epic.Key, deref(g))
+	}
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return "null"
+	}
+	return *s
+}
