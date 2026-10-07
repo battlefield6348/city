@@ -212,7 +212,7 @@
   - 檔案：`deploy/`；nginx 要給 `/api/ws` 設 `proxy_http_version 1.1`、`Upgrade` / `Connection` 標頭、`proxy_read_timeout 120s`（S8 code review）；API 只開一個程序（即時同步的 Hub 在記憶體裡）
   - 驗證：在公司內部主機實跑，從另一台電腦登入；確認備份檔產生（部署設定只能實機驗）
   - commit：`feat: 新增正式環境部署設定（S9-1）`
-- **S9-2** 撰寫部署與匯入操作文件
+- **S9-2** 撰寫部署與匯入操作文件（2026-10-07 已先寫好 S9-1 之前的規劃版 `docs/deploy.md` 與 `README.md`，S9-2 要依 S9-1 實際做法更新並照文件走一次）
   - 檔案：`docs/deploy.md`；要寫：Jira 匯入步驟（先 `-dry-run` 確認同名接上與撞號）、撞號的處理（新工具自己開的單要先在 DB 永久刪除或改號，含已軟刪除的）
   - 驗證：照文件在乾淨環境走一次
   - commit：`docs: 新增部署文件（S9-2）`

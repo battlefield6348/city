@@ -1,0 +1,112 @@
+# IINI City
+
+把 Jira 專案 IINI（深耕計畫）搬進自建的專案管理工具，用 SimCity 風的 3D 方塊城市呈現進度，部署在公司內網給團隊共用。
+
+- 大型工作是街區，Story / Task / Bug / Feature 是建築，子任務是樓層；還沒完成的部分畫成半透明的「藍圖樓層」
+- 狀態決定外觀：To Do 空地、IDEA 鷹架、In Progress 施工中（起重機）、IN REVIEW 驗收中（旗子）、Done 完工
+
+## 功能
+
+| 頁面 | 網址 | 做什麼 |
+|---|---|---|
+| 城市 | `/city` | 3D 城市；拖曳旋轉、滾輪縮放、點建築看單；依 Sprint 或負責人篩選 |
+| 看板 | `/board` | 進行中 Sprint 的 5 欄看板，拖卡片改狀態 |
+| Backlog | `/backlog` | 規劃 Sprint、把單移進移出、建立／開始／結束 Sprint |
+| 單 | `/issues` | 清單與篩選；詳細面板可改欄位、留言、附件、關聯 |
+| 成員管理 | `/members` | admin 建帳號、改角色、停用、重設密碼 |
+
+- 有人改了資料，其他人的畫面會即時更新（WebSocket）
+- 可以從 Jira 匯入、重複匯入（以 Jira 為準），過渡期兩邊並行
+
+## 技術棧
+
+- 後端 `api/`：Go 1.25、gin、gorm、PostgreSQL 18、gorilla/websocket
+- 前端 `web/`：Vue 3、Vite、TypeScript、naive-ui、pinia、Three.js
+- 開發環境用 docker compose 起 PostgreSQL 與 API
+
+## 目錄
+
+```
+api/                Go 後端
+  cmd/server/       API 伺服器
+  cmd/admin/        建立第一個管理員
+  cmd/import-jira/  從 Jira 匯入
+  internal/         各功能套件（每個資料夾的 CLAUDE.md 說明職責與慣例）
+  migrations/       資料庫結構（API 啟動時自動套用）
+web/                Vue 前端
+  src/city/         3D 城市
+docs/
+  deploy.md         部署手冊
+  designs/          設計文件與段落進度表
+docker-compose.yml  開發環境
+```
+
+## 本機開發
+
+需要：docker 與 docker compose、Go 1.25（本機較舊的 Go 會自動下載）、Node.js 22 或 24。
+
+1. 起資料庫與 API：
+
+   ```bash
+   docker compose up -d --build
+   curl localhost:8080/healthz      # {"db":"ok","status":"ok"}
+   ```
+
+   API 在容器裡、不會熱重載：改了後端要再跑一次 `docker compose up -d --build api`。
+
+2. 建第一個管理員（密碼從 stdin 讀）：
+
+   ```bash
+   cd api
+   echo -n '<密碼>' | DATABASE_URL='postgres://iini:iini@localhost:5432/iini?sslmode=disable' \
+     go run ./cmd/admin -username <帳號> -name <顯示名稱>
+   ```
+
+3. 起前端：
+
+   ```bash
+   cd web
+   npm install
+   npm run dev                      # http://localhost:5173
+   ```
+
+### 用 Jira 的真實資料開發
+
+預設的資料庫 `iini` 只有少量測試資料。要用 Jira 匯入的資料，先匯入到另一個資料庫（例如 `iini_jira`），再在根目錄 `.env`（已 gitignore）寫：
+
+```
+IINI_DB=iini_jira
+```
+
+然後 `docker compose up -d api`。刪掉 `.env` 再重啟就切回 `iini`。
+
+## 測試
+
+```bash
+docker compose up -d postgres        # 後端測試連真實資料庫
+cd api && go vet ./... && go test ./...
+cd web && npm test && npm run build  # build 會同時做型別檢查
+```
+
+後端測試每個套件用自己的測試資料庫（`iini_test_<套件>`），會自動建立與清空。
+
+## 從 Jira 匯入
+
+Jira 連線設定放在 `~/.config/jira.env`（`JIRA_URL`、`JIRA_USERNAME`、`JIRA_API_TOKEN`），不要放進 repo。只讀 Jira，不會改 Jira 上的資料。
+
+```bash
+cd api
+set -a; source ~/.config/jira.env; set +a
+DATABASE_URL='postgres://...' ATTACHMENTS_DIR=<附件目錄> go run ./cmd/import-jira -dry-run
+```
+
+先試跑看報告，確認「撞號」是空的、「同名接上的成員」都是同一個人，再拿掉 `-dry-run` 正式匯入。細節見 [`docs/deploy.md`](docs/deploy.md)。
+
+## 部署
+
+見 [`docs/deploy.md`](docs/deploy.md)：架構、環境變數、改用既有資料庫的做法、部署步驟與待決定事項。
+
+## 其他文件
+
+- [`docs/designs/2026-10-06-iini-city-design.md`](docs/designs/2026-10-06-iini-city-design.md)：需求來源、所有設計決定、段落進度表、測試清單
+- 各資料夾的 `CLAUDE.md`：該層的職責、關鍵檔案與慣例（給 Claude Code 與接手的人看）
