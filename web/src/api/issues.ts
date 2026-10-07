@@ -19,6 +19,8 @@ export interface IssueSummary {
   // 只有清單回應有：未刪除的子項目數與 Done 數
   children_total?: number;
   children_done?: number;
+  // 只有清單回應有：所屬大型工作（Story 層級是父層、子任務是祖父層；大型工作與沒有父層的沒有）
+  epic_key?: string;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;

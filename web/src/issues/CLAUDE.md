@@ -17,6 +17,8 @@
 - `CommentThread.vue`：留言串，prop `issueKey`；送出時先記下單號，回應回來時已換單就不放進新單的留言串；只有作者看得到「編輯」，作者或 admin 看得到「刪除」（popconfirm，刪了無法救回）；編輯失敗保留草稿
 - `IssueAttachments.vue`：附件區，prop `issueKey`；多檔上傳（隱藏的 `<input type="file">`，`data-testid="attachment-input"`）、前端先擋 20MB；`previewable` 的圖片用 `apiBlob(...?inline=1)` 取成 object URL 顯示縮圖，換單或卸載時 `revokeObjectURL`；下載也走 blob（附件要登入，不能直接 `<a href>`）；上傳者或 admin 看得到「刪除」
   - 父層 `IssueDetail` 換單時不會卸載本元件（只換 prop），所以非同步回來的結果都要比對當下的 `issueKey`：多檔上傳中途換單，剩下的照樣傳到選檔時那張單、結果不放進新單清單；縮圖晚到時已換單或已卸載就直接丟掉（否則 object URL 不會被 revoke）；上傳中「上傳」按鈕停用
+- `groupByEpic.ts`：`groupByEpic(items, epics)` 依清單 API 的 `epic_key` 分組（大型工作本身歸在自己的區塊），回傳 `{ key, name, status, items }[]`；單數多的在前、一樣多依單號，「未分類」（`key: null`）永遠最後（使用者決定）；看板泳道與單清單分區塊共用
+- `groupByEpic.test.ts`：分組、排序、未分類最後、大型工作歸自己、找不到名稱用單號（`npm test`）
 - `IssueCreateModal.vue`：新增單（類型、標題、父層）；父層候選在打開與換類型時向 `/api/issues?type=...` 查（不受清單篩選影響）；emit `created`
 
 ## 慣例與約束

@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { NButton, NDrawer, NDrawerContent, NEmpty, NSelect, NSpace, NSpin, NTag, useMessage } from 'naive-ui';
+import { NButton, NDrawer, NDrawerContent, NEmpty, NSelect, NSpace, NSpin, NSwitch, NTag, useMessage } from 'naive-ui';
 
 import { api } from '@/api/client';
-import { PRIORITY_LABELS, STATUS_LABELS, TYPE_LABELS, type IssueDetail, type IssueStatus, type IssueSummary } from '@/api/issues';
+import { PRIORITY_LABELS, STATUS_LABELS, STATUS_TAG, TYPE_LABELS, type IssueDetail, type IssueStatus, type IssueSummary } from '@/api/issues';
 import { BOARD_COLUMNS, SPRINT_TYPES, daysLeftLabel, type Sprint } from '@/api/sprints';
+import { groupByEpic } from '@/issues/groupByEpic';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
 import { useAuthStore } from '@/stores/auth';
@@ -20,6 +21,8 @@ const message = useMessage();
 
 const sprints = ref<Sprint[]>([]);
 const issues = ref<IssueSummary[]>([]);
+// 泳道標題要用大型工作的名稱與狀態
+const epics = ref<IssueSummary[]>([]);
 const loading = ref(false);
 const active = computed(() => sprints.value.find((s) => s.state === 'active') ?? null);
 
@@ -32,10 +35,14 @@ async function load(quiet = false) {
     await people.ensure();
     const sp = await api<Sprint[]>('GET', '/sprints');
     const act = sp.find((s) => s.state === 'active');
-    const list = act ? await api<IssueSummary[]>('GET', `/issues?sprint=${act.id}&type=${SPRINT_TYPES.join(',')}`) : [];
+    const [list, ep] = await Promise.all([
+      act ? api<IssueSummary[]>('GET', `/issues?sprint=${act.id}&type=${SPRINT_TYPES.join(',')}`) : Promise.resolve([]),
+      api<IssueSummary[]>('GET', '/issues?type=epic')
+    ]);
     if (seq !== loadSeq) return;
     sprints.value = sp;
     issues.value = list;
+    epics.value = ep;
   } catch (e) {
     if (seq === loadSeq) message.error((e as Error).message);
   } finally {
@@ -52,15 +59,59 @@ const visible = computed(() => {
   return id == null ? issues.value : issues.value.filter((i) => i.assignee_id === id);
 });
 const columns = computed(() =>
-  BOARD_COLUMNS.map((status) => ({ status, cards: visible.value.filter((i) => i.status === status) }))
+  BOARD_COLUMNS.map((status) => ({ status, count: visible.value.filter((i) => i.status === status).length }))
 );
+
+// 分區塊：每個大型工作一條泳道（使用者決定可切換、預設開、可收合）；開關與收合記在這個瀏覽器
+const GROUP_KEY = 'iini.board.groupByEpic';
+const COLLAPSED_KEY = 'iini.board.collapsed';
+const readStore = (k: string) => {
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+};
+const writeStore = (k: string, v: string) => {
+  try {
+    localStorage.setItem(k, v);
+  } catch {
+    // 存不了只是重新整理後回到預設
+  }
+};
+const grouped = ref(readStore(GROUP_KEY) !== '0');
+watch(grouped, (v) => writeStore(GROUP_KEY, v ? '1' : '0'));
+const collapsed = ref(new Set<string>(JSON.parse(readStore(COLLAPSED_KEY) ?? '[]') as string[]));
+// 未分類的泳道 key 是 null，存成這個字串
+const laneId = (key: string | null) => key ?? '__none';
+function toggleLane(key: string | null) {
+  const id = laneId(key);
+  const next = new Set(collapsed.value);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  collapsed.value = next;
+  writeStore(COLLAPSED_KEY, JSON.stringify([...next]));
+}
+
+// 每條泳道各自分成 5 欄；不分區塊時只有一條沒有標題的泳道
+const lanes = computed(() => {
+  const groups = grouped.value
+    ? groupByEpic(visible.value, epics.value)
+    : [{ key: null, name: '', status: null, items: visible.value }];
+  return groups.map((g) => ({
+    ...g,
+    id: grouped.value ? laneId(g.key) : '__all',
+    cells: BOARD_COLUMNS.map((status) => ({ status, cards: g.items.filter((i) => i.status === status) }))
+  }));
+});
 const unfinished = computed(() => issues.value.filter((i) => i.status !== 'done').length);
 
 // 拖拉：先在畫面上移過去，PATCH 失敗再移回來
+// 拖到別條泳道的格子也只改狀態，不改所屬大型工作（使用者決定）
 const dragging = ref<string | null>(null);
-const overColumn = ref<IssueStatus | null>(null);
+const overCell = ref<string | null>(null);
 async function drop(status: IssueStatus) {
-  overColumn.value = null;
+  overCell.value = null;
   const card = issues.value.find((i) => i.key === dragging.value);
   dragging.value = null;
   if (!card || card.status === status) return;
@@ -114,7 +165,7 @@ onBeforeUnmount(offChange);
     </n-empty>
 
     <template v-if="active">
-      <n-space justify="space-between" align="center" style="margin-bottom: 12px">
+      <n-space justify="space-between" align="center" style="margin-bottom: 12px" class="bar">
         <div>
           <h2 style="margin: 0">{{ active.name }}</h2>
           <span class="muted">
@@ -123,44 +174,69 @@ onBeforeUnmount(offChange);
             <template v-if="active.goal"> · {{ active.goal }}</template>
           </span>
         </div>
-        <n-space>
+        <n-space align="center">
+          <label class="switch">
+            <n-switch v-model:value="grouped" size="small" data-testid="group-switch" />
+            依大型工作分區塊
+          </label>
           <n-select v-model:value="assignee" :options="assigneeOptions" clearable placeholder="全部負責人" style="width: 160px" />
           <n-button @click="showComplete = true">結束 Sprint</n-button>
         </n-space>
       </n-space>
 
-      <div class="board">
-        <div
-          v-for="col in columns"
-          :key="col.status"
-          class="column"
-          :class="{ over: overColumn === col.status }"
-          :data-status="col.status"
-          @dragover.prevent="overColumn = col.status"
-          @dragleave="overColumn = null"
-          @drop.prevent="drop(col.status)"
-        >
-          <div class="column-title">{{ STATUS_LABELS[col.status] }} <span class="muted">{{ col.cards.length }}</span></div>
-          <div
-            v-for="c in col.cards"
-            :key="c.key"
-            class="card"
-            :data-key="c.key"
-            draggable="true"
-            @dragstart="dragging = c.key"
-            @dragend="dragging = null"
-            @click="open(c.key)"
-          >
-            <div class="summary">{{ c.summary }}</div>
-            <n-space size="small" align="center">
-              <span class="key">{{ c.key }}</span>
-              <n-tag size="tiny">{{ TYPE_LABELS[c.type] }}</n-tag>
-              <span v-if="c.priority !== 'medium'" class="muted">{{ PRIORITY_LABELS[c.priority] }}</span>
-              <span v-if="c.children_total" class="muted">子任務 {{ c.children_done }}/{{ c.children_total }}</span>
-            </n-space>
-            <div class="assignee muted">{{ people.nameOf(c.assignee_id) }}</div>
+      <div class="board" :class="{ grouped }">
+        <div class="head">
+          <div v-for="col in columns" :key="col.status" class="column-title">
+            {{ STATUS_LABELS[col.status] }} <span class="muted">{{ col.count }}</span>
           </div>
         </div>
+        <section v-for="lane in lanes" :key="lane.id" class="lane" :data-lane="lane.id">
+          <button
+            v-if="grouped"
+            type="button"
+            class="lane-title"
+            :aria-expanded="!collapsed.has(lane.id)"
+            @click="toggleLane(lane.key)"
+          >
+            <span class="chevron" :class="{ open: !collapsed.has(lane.id) }">▸</span>
+            <span class="lane-name">{{ lane.name }}</span>
+            <span v-if="lane.key" class="key">{{ lane.key }}</span>
+            <n-tag v-if="lane.status" size="tiny" :type="STATUS_TAG[lane.status]">{{ STATUS_LABELS[lane.status] }}</n-tag>
+            <span class="muted">{{ lane.items.length }} 張</span>
+          </button>
+          <div v-if="!grouped || !collapsed.has(lane.id)" class="cells">
+            <div
+              v-for="cell in lane.cells"
+              :key="cell.status"
+              class="column"
+              :class="{ over: overCell === `${lane.id}:${cell.status}` }"
+              :data-status="cell.status"
+              @dragover.prevent="overCell = `${lane.id}:${cell.status}`"
+              @dragleave="overCell = null"
+              @drop.prevent="drop(cell.status)"
+            >
+              <div
+                v-for="c in cell.cards"
+                :key="c.key"
+                class="card"
+                :data-key="c.key"
+                draggable="true"
+                @dragstart="dragging = c.key"
+                @dragend="dragging = null"
+                @click="open(c.key)"
+              >
+                <div class="summary">{{ c.summary }}</div>
+                <n-space size="small" align="center">
+                  <span class="key">{{ c.key }}</span>
+                  <n-tag size="tiny">{{ TYPE_LABELS[c.type] }}</n-tag>
+                  <span v-if="c.priority !== 'medium'" class="muted">{{ PRIORITY_LABELS[c.priority] }}</span>
+                  <span v-if="c.children_total" class="muted">子任務 {{ c.children_done }}/{{ c.children_total }}</span>
+                </n-space>
+                <div class="assignee muted">{{ people.nameOf(c.assignee_id) }}</div>
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
 
       <complete-sprint-modal
@@ -181,11 +257,25 @@ onBeforeUnmount(offChange);
 </template>
 
 <style scoped>
+/* 欄位標題一列固定在上面；每條泳道是 5 格（不分區塊時只有一條，格子拉高） */
 .board {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-x: auto;
+}
+.head,
+.cells {
   display: grid;
   grid-template-columns: repeat(5, minmax(200px, 1fr));
   gap: 12px;
-  overflow-x: auto;
+}
+.head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #fff;
+  padding-bottom: 2px;
 }
 .column {
   background: #f4f5f7;
@@ -196,6 +286,9 @@ onBeforeUnmount(offChange);
   flex-direction: column;
   gap: 8px;
 }
+.board.grouped .column {
+  min-height: 64px;
+}
 .column.over {
   outline: 2px dashed #18a058;
 }
@@ -203,6 +296,50 @@ onBeforeUnmount(offChange);
   font-weight: 600;
   font-size: 13px;
   padding: 4px;
+}
+.lane {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.lane-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: none;
+  border: none;
+  border-bottom: 1px solid #e5e7eb;
+  padding: 6px 2px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lane-title:focus-visible {
+  outline: 2px solid #18a058;
+  outline-offset: 2px;
+}
+.lane-name {
+  font-weight: 600;
+}
+.chevron {
+  display: inline-block;
+  transition: transform 0.15s;
+  color: #888;
+}
+.chevron.open {
+  transform: rotate(90deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .chevron {
+    transition: none;
+  }
+}
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  cursor: pointer;
 }
 .card {
   background: #fff;
