@@ -6,7 +6,7 @@
 
 - `main.ts`：建立 Vue app，掛 pinia 與 router，mount 到 `#app`
 - `App.vue`：`n-config-provider`（繁中語系 `zhTW` / `dateZhTW`）+ `n-message-provider` + `n-layout`；頁首左邊是回首頁的「IINI City」與登入後才顯示的導覽（看板、Backlog、單），右邊是 `UserMenu`；watch `auth.token`，被清掉時若在需登入頁面就導回登入頁
-- `api/`：呼叫後端；`stores/`：pinia；`router/`：路由與守衛；`views/`：頁面；`components/`：跨功能共用元件；`issues/`：單功能專用元件；`sprints/`：Sprint 功能專用元件
+- `api/`：呼叫後端；`stores/`：pinia；`router/`：路由與守衛；`views/`：頁面；`components/`：跨功能共用元件；`issues/`：單功能專用元件；`sprints/`：Sprint 功能專用元件；`city/`：3D 城市
 
 ## 慣例與約束
 

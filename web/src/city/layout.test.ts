@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest';
+
+import type { IssueSummary, IssueStatus, IssueType } from '@/api/issues';
+import { layoutCity } from './layout';
+
+let n = 0;
+function issue(type: IssueType, status: IssueStatus, parent: string | null, children = 0, done = 0): IssueSummary {
+  n++;
+  return {
+    key: `IINI-${n}`,
+    type,
+    status,
+    priority: 'medium',
+    summary: `單 ${n}`,
+    parent_key: parent,
+    assignee_id: null,
+    reporter_id: null,
+    labels: [],
+    due_date: null,
+    sprint_id: null,
+    children_total: children,
+    children_done: done,
+    created_at: '2026-10-01T00:00:00Z',
+    updated_at: '2026-10-01T00:00:00Z',
+    deleted_at: null
+  };
+}
+
+// 2 個街區（IINI-1 有 5 棟、IINI-2 有 2 棟）、1 個空街區、1 棟沒有父層；子任務不會變成建築
+function sample(): IssueSummary[] {
+  n = 0;
+  const list = [issue('epic', 'in_progress', null), issue('epic', 'idea', null), issue('epic', 'idea', null)];
+  list.push(
+    issue('story', 'done', 'IINI-1', 3, 3),
+    issue('story', 'in_progress', 'IINI-1', 4, 1),
+    issue('task', 'todo', 'IINI-1'),
+    issue('bug', 'in_review', 'IINI-1', 2, 2),
+    issue('feature', 'idea', 'IINI-1'),
+    issue('story', 'done', 'IINI-2'),
+    issue('story', 'todo', 'IINI-2'),
+    issue('task', 'in_progress', null),
+    issue('subtask', 'done', 'IINI-4')
+  );
+  return list;
+}
+
+describe('layoutCity', () => {
+  it('同樣的資料排出同樣的城市（跟輸入順序無關），建築都在自己的街區裡且不重疊', () => {
+    const a = layoutCity(sample());
+    const b = layoutCity([...sample()].reverse());
+    expect(b).toEqual(a);
+
+    expect(a.districts.map((d) => d.key)).toEqual(['IINI-1', 'IINI-2', null, 'IINI-3']);
+    expect(a.buildings).toHaveLength(8);
+    expect(a.buildings.some((x) => x.type === 'subtask' || x.type === 'epic')).toBe(false);
+
+    const spots = new Set(a.buildings.map((x) => `${x.x},${x.z}`));
+    expect(spots.size).toBe(a.buildings.length);
+    for (const bld of a.buildings) {
+      const d = a.districts.find((x) => x.key === bld.districtKey)!;
+      expect(bld.x).toBeGreaterThanOrEqual(d.x);
+      expect(bld.x).toBeLessThanOrEqual(d.x + d.width);
+      expect(bld.z).toBeGreaterThanOrEqual(d.z);
+      expect(bld.z).toBeLessThanOrEqual(d.z + d.depth);
+    }
+  });
+
+  it('樓層數 = 子任務數（沒有子任務算 1 層），蓋好的樓層 = Done 的子任務數', () => {
+    const { buildings } = layoutCity(sample());
+    const by = (key: string) => buildings.find((x) => x.key === key)!;
+    expect([by('IINI-4').floors, by('IINI-4').builtFloors]).toEqual([3, 3]);
+    expect([by('IINI-5').floors, by('IINI-5').builtFloors]).toEqual([4, 1]);
+    // 沒有子任務：1 層，Done 才算蓋好
+    expect([by('IINI-6').floors, by('IINI-6').builtFloors]).toEqual([1, 0]);
+    expect([by('IINI-9').floors, by('IINI-9').builtFloors]).toEqual([1, 1]);
+  });
+
+  it('狀態對應外觀：To Do 空地、IDEA 鷹架、In Progress 施工中、IN REVIEW 驗收中、Done 完工', () => {
+    const { buildings } = layoutCity(sample());
+    const stage = (key: string) => buildings.find((x) => x.key === key)!.stage;
+    expect(stage('IINI-6')).toBe('lot');
+    expect(stage('IINI-8')).toBe('scaffold');
+    expect(stage('IINI-5')).toBe('construction');
+    expect(stage('IINI-7')).toBe('review');
+    expect(stage('IINI-4')).toBe('done');
+  });
+});

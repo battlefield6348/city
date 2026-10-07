@@ -14,6 +14,7 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 
 - import 用 `@/` 別名指向 `src/`
 - `npm run build` 會同時跑 `vue-tsc` 型別檢查（`noUncheckedIndexedAccess` 開著）
+- 單元測試用 vitest：`npm test`（`vitest run`），測試檔放在被測檔旁邊 `*.test.ts`
 - 尚未加 eslint / oxlint
 
 ## 與上層的關係
