@@ -80,8 +80,16 @@ func printReport(r *importer.Report, dryRun bool) {
 	if len(r.Collisions) > 0 {
 		fmt.Println("撞號（新工具自己開的單）：", strings.Join(r.Collisions, ", "))
 	}
-	if len(r.MissingInJira) > 0 {
-		fmt.Println("Jira 已經沒有、新工具還留著（沒有刪，請自行確認）：", strings.Join(r.MissingInJira, ", "))
+	if len(r.LinkedUsers) > 0 {
+		fmt.Println("同名接上的成員（請確認是同一個人；接上後改用 Jira 內部 id 對應）：", strings.Join(r.LinkedUsers, ", "))
+	}
+	for _, m := range []struct {
+		name string
+		list []string
+	}{{"單", r.MissingInJira}, {"留言", r.MissingComments}, {"附件", r.MissingAttachments}, {"關聯", r.MissingLinks}} {
+		if len(m.list) > 0 {
+			fmt.Printf("Jira 已經沒有、新工具還留著的%s（沒有刪，請自行確認）：%s\n", m.name, strings.Join(m.list, ", "))
+		}
 	}
 	for _, w := range r.Warnings {
 		fmt.Println("注意：", w)

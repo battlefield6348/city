@@ -143,6 +143,21 @@ func TestADFToMarkdown(t *testing.T) {
 		{"不認得的節點取裡面的文字",
 			`{"type":"doc","content":[{"type":"panel","attrs":{"panelType":"info"},"content":[{"type":"paragraph","content":[{"type":"text","text":"注意"}]}]}]}`,
 			"注意"},
+		{"連結網址裡的 ) 與空白要編碼，不能插入圖片",
+			`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"點我","marks":[{"type":"link","attrs":{"href":"https://a.tw/x) ![p](https://evil.example/t.png"}}]},{"type":"inlineCard","attrs":{"url":"https://a.tw/<b>"}}]}]}`,
+			"[點我](https://a.tw/x%29%20!%5Bp%5D%28https://evil.example/t.png)<https://a.tw/%3Cb%3E>"},
+		{"程式碼區塊內含 ``` 要用更長的圍欄",
+			"{\"type\":\"doc\",\"content\":[{\"type\":\"codeBlock\",\"content\":[{\"type\":\"text\",\"text\":\"```\\n# 不是標題\"}]}]}",
+			"````\n```\n# 不是標題\n````"},
+		{"粗體前後的空白放到記號外面",
+			`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"前"},{"type":"text","text":" 粗 ","marks":[{"type":"strong"}]},{"type":"text","text":"後"}]}]}`,
+			"前 **粗** 後"},
+		{"行首的 # 與編號要跳脫，才不會變成標題或清單",
+			`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"# 不是標題"},{"type":"hardBreak"},{"type":"text","text":"1. 不是清單"},{"type":"hardBreak"},{"type":"text","text":"> 不是引用"}]}]}`,
+			"\\# 不是標題\n1\\. 不是清單\n\\> 不是引用"},
+		{"提及使用者的名稱要跳脫",
+			`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"mention","attrs":{"text":"@a_b"}}]}]}`,
+			`@a\_b`},
 		{"空描述", `null`, ""},
 	} {
 		got, _ := importer.ADFToMarkdown(json.RawMessage(c.adf))
@@ -250,14 +265,16 @@ func TestCollisionAborts(t *testing.T) {
 	for range 2 {
 		e.Do("POST", "/api/issues", token, map[string]any{"type": "task", "summary": "新工具開的"})
 	}
+	// IINI-2 已被刪除，還是佔著單號；報告要標出來，方便照部署文件處理
+	e.Do("DELETE", "/api/issues/IINI-2", token, nil)
 	usersBefore := count(t, e.DB, "users")
 
 	rep, err := importer.Run(context.Background(), e.DB, newSource(t), importer.Options{AttachmentsDir: t.TempDir()})
 	if !errors.Is(err, importer.ErrCollision) {
 		t.Fatalf("撞號應回 ErrCollision，實際 %v", err)
 	}
-	if rep == nil || !slices.Equal(rep.Collisions, []string{"IINI-1", "IINI-2"}) {
-		t.Fatalf("報告應列出撞號 IINI-1、IINI-2，實際 %+v", rep)
+	if rep == nil || !slices.Equal(rep.Collisions, []string{"IINI-1", "IINI-2（已刪除）"}) {
+		t.Fatalf("報告應列出撞號 IINI-1、IINI-2（已刪除），實際 %+v", rep)
 	}
 	// 整批不寫：單、Sprint、成員都沒有變
 	if n := count(t, e.DB, "issues"); n != 2 {
@@ -276,11 +293,24 @@ func TestMissingInJiraReported(t *testing.T) {
 	src := newSource(t)
 	run(t, db, src)
 
-	// IINI-5 在 Jira 被刪掉了
+	// IINI-5 在 Jira 被刪掉了；IINI-2 的第二則留言、screen.png、指向 IINI-5 的關聯也被刪了
 	src.issues = slices.DeleteFunc(src.issues, func(i importer.JiraIssue) bool { return i.Key == "IINI-5" })
+	f := &src.issue("IINI-2").Fields
+	f.Comment.Comments = f.Comment.Comments[:1]
+	f.Attachment = f.Attachment[1:]
+	f.IssueLinks = f.IssueLinks[1:]
 	rep := run(t, db, src)
 	if !slices.Equal(rep.MissingInJira, []string{"IINI-5"}) {
 		t.Fatalf("報告應列出 Jira 已沒有的 IINI-5，實際 %v", rep.MissingInJira)
+	}
+	if !slices.Equal(rep.MissingComments, []string{"IINI-2 的留言 20002"}) || !slices.Equal(rep.MissingAttachments, []string{"IINI-2 的附件 screen.png"}) ||
+		!slices.Equal(rep.MissingLinks, []string{"IINI-2 relates IINI-5"}) {
+		t.Fatalf("報告應列出 Jira 已刪的留言、附件、關聯，實際 %v %v %v", rep.MissingComments, rep.MissingAttachments, rep.MissingLinks)
+	}
+	for table, want := range map[string]int64{"comments": 2, "attachments": 2, "issue_links": 1} {
+		if n := count(t, db, table); n != want {
+			t.Errorf("%s 不應被刪（使用者決定只列報告），應有 %d 筆，實際 %d", table, want, n)
+		}
 	}
 	if got := getIssue(t, db, 5); got.Number != 5 || got.DeletedAt != nil {
 		t.Fatalf("IINI-5 不應被刪除（使用者決定只列報告）: %+v", got)
@@ -297,6 +327,10 @@ func TestUserMapping(t *testing.T) {
 	rep := run(t, e.DB, newSource(t))
 	if rep.Users.Linked != 1 || rep.Users.Created != 3 {
 		t.Fatalf("應接上 1 個、新建 3 個帳號（含只在留言出現的 abao），實際 %+v", rep.Users)
+	}
+	// 同名接上要列在報告，讓 admin 試跑時確認（使用者決定）
+	if !slices.Equal(rep.LinkedUsers, []string{"henry.hung → henry.hung"}) {
+		t.Errorf("報告應列出同名接上的對應，實際 %v", rep.LinkedUsers)
 	}
 
 	type u struct {
@@ -394,5 +428,49 @@ WHERE i.number = 2 ORDER BY c.created_at`).Scan(&comments)
 	db.Raw(`SELECT body FROM comments WHERE jira_id = 20001`).Scan(&body)
 	if body != "改過了" {
 		t.Errorf("Jira 上改過的留言應更新，實際 %q", body)
+	}
+}
+
+// 試跑不能改到單號 sequence（sequence 不受交易回滾保護）。
+func TestDryRunKeepsSequence(t *testing.T) {
+	db := testutil.NewDB(t, "importer")
+	rep, err := importer.Run(context.Background(), db, newSource(t), importer.Options{DryRun: true, AttachmentsDir: t.TempDir()})
+	if err != nil {
+		t.Fatalf("試跑失敗: %v", err)
+	}
+	if rep.Issues.Created != 4 || count(t, db, "issues") != 0 {
+		t.Fatalf("試跑應報 4 張、實際不寫入，實際報 %d、寫了 %d", rep.Issues.Created, count(t, db, "issues"))
+	}
+	var next int64
+	db.Raw(`SELECT nextval('issue_number_seq')`).Scan(&next)
+	if next != 1 {
+		t.Errorf("試跑後下一個單號應仍為 1，實際 %d", next)
+	}
+}
+
+// Jira 改了類型，讓新工具自己建、掛在它底下的子項目層級不合法時，要在報告警告。
+func TestLocalChildInvalidWarns(t *testing.T) {
+	e := testutil.NewEnv(t, "importer")
+	src := newSource(t)
+	run(t, e.DB, src)
+	e.SeedUser("admin", "admin-pass", user.RoleAdmin)
+	token := e.Login("admin", "admin-pass")
+	w := e.Do("POST", "/api/issues", token, map[string]any{"type": "subtask", "summary": "新工具自己建的子任務", "parent_key": "IINI-2"})
+	var local struct {
+		Key string `json:"key"`
+	}
+	testutil.Decode(t, w, &local)
+
+	// Jira 把 IINI-2 從 Story 改成大型工作
+	j := src.issue("IINI-2")
+	j.Fields.IssueType.Name = "大型工作"
+	j.Fields.Parent = nil
+	rep := run(t, e.DB, src)
+	found := false
+	for _, w := range rep.Warnings {
+		found = found || strings.Contains(w, local.Key) && strings.Contains(w, "IINI-2")
+	}
+	if !found {
+		t.Fatalf("報告應警告 %s 掛在 IINI-2 底下已不合層級，實際 %v", local.Key, rep.Warnings)
 	}
 }

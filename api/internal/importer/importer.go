@@ -54,6 +54,10 @@ type Report struct {
 	Users, Sprints, Issues, Links, Comments, Attachments Counts
 	// Collisions：被新工具自己開的單佔走的單號（有的話整批不寫）
 	Collisions []string
+	// LinkedUsers：同名接上的成員（「Jira displayName → 帳號」），試跑時請確認（使用者決定）
+	LinkedUsers []string
+	// Jira 上已刪掉、新工具還留著的留言、附件、關聯；不刪，只列出來（使用者決定）
+	MissingComments, MissingAttachments, MissingLinks []string
 	// MissingInJira：上次匯入過、這次 Jira 已經沒有的單；不刪，只列出來（使用者決定）
 	MissingInJira []string
 	Warnings      []string
@@ -122,10 +126,9 @@ func Run(ctx context.Context, db *gorm.DB, src Source, opts Options) (*Report, e
 	}
 
 	errDryRun := errors.New("dry run")
-	var runRef *run
+	r := &run{ctx: ctx, rep: rep, src: src, opts: opts, users: map[string]int64{}, sprints: map[int64]int64{}}
 	err = db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		r := &run{ctx: ctx, tx: tx, rep: rep, src: src, opts: opts, users: map[string]int64{}, sprints: map[int64]int64{}}
-		runRef = r
+		r.tx = tx
 		if err := r.checkCollisions(jiraIssues); err != nil {
 			return err
 		}
@@ -144,21 +147,25 @@ func Run(ctx context.Context, db *gorm.DB, src Source, opts Options) (*Report, e
 		if err := r.reportMissing(jiraIssues); err != nil {
 			return err
 		}
+		if err := r.reportMissingChildren(jiraIssues); err != nil {
+			return err
+		}
+		// sequence 不受交易回滾保護：試跑一定要在 setval 之前就結束
+		if opts.DryRun {
+			return errDryRun
+		}
 		// sequence 接在最大單號後面，之後新開的單才不會撞號
 		if err := tx.Exec(`SELECT setval('issue_number_seq', GREATEST((SELECT COALESCE(max(number), 1) FROM issues), (SELECT last_value FROM issue_number_seq)))`).Error; err != nil {
 			return err
-		}
-		if opts.DryRun {
-			return errDryRun
 		}
 		return nil
 	})
 	if errors.Is(err, errDryRun) {
 		return rep, nil
 	}
-	if err != nil && runRef != nil {
+	if err != nil {
 		// 資料已回滾，這次寫進附件目錄的檔案也一起刪掉
-		for _, p := range runRef.written {
+		for _, p := range r.written {
 			os.Remove(p)
 		}
 	}
@@ -182,23 +189,26 @@ func (r *run) checkCollisions(jiraIssues []JiraIssue) error {
 		numbers = append(numbers, n)
 	}
 	var taken []struct {
-		Number int64
-		JiraID *int64
+		Number  int64
+		JiraID  *int64
+		Deleted bool
 	}
-	if err := r.tx.Raw(`SELECT number, jira_id FROM issues WHERE number IN ?`, numbers).Scan(&taken).Error; err != nil {
+	if err := r.tx.Raw(`SELECT number, jira_id, deleted_at IS NOT NULL AS deleted FROM issues WHERE number IN ? ORDER BY number`, numbers).
+		Scan(&taken).Error; err != nil {
 		return err
 	}
 	for _, t := range taken {
-		if t.JiraID == nil || *t.JiraID != want[t.Number] {
-			r.rep.Collisions = append(r.rep.Collisions, issue.Key(t.Number))
+		if t.JiraID != nil && *t.JiraID == want[t.Number] {
+			continue
 		}
+		key := issue.Key(t.Number)
+		if t.Deleted {
+			// 已刪除還是佔著單號；產品內沒有永久刪除，照部署文件處理（使用者決定）
+			key += "（已刪除）"
+		}
+		r.rep.Collisions = append(r.rep.Collisions, key)
 	}
 	if len(r.rep.Collisions) > 0 {
-		sort.Slice(r.rep.Collisions, func(a, b int) bool {
-			na, _ := issueNumber(r.rep.Collisions[a])
-			nb, _ := issueNumber(r.rep.Collisions[b])
-			return na < nb
-		})
 		return ErrCollision
 	}
 	return nil
@@ -241,10 +251,11 @@ func (r *run) user(u *JiraUser) (*int64, error) {
 			}
 			existing.ID = same.ID
 			r.rep.Users.Linked++
+			r.rep.LinkedUsers = append(r.rep.LinkedUsers, u.DisplayName+" → "+username)
 		default:
 			if same.ID != 0 {
 				// 同名帳號已對到另一個 Jira 使用者
-				username = ("jira-" + unsafeUsernameChars.ReplaceAllString(strings.ToLower(u.AccountID), ""))
+				username = "jira-" + unsafeUsernameChars.ReplaceAllString(strings.ToLower(u.AccountID), "")
 				username = username[:min(len(username), 32)]
 				r.rep.warn("Jira 使用者 %s 的帳號名稱已被占用，改用 %s", u.DisplayName, username)
 			}
@@ -414,6 +425,10 @@ func (r *run) importIssues(jiraIssues []JiraIssue) error {
 		}
 	}
 
+	if err := r.warnLocalChildren(); err != nil {
+		return err
+	}
+
 	for _, imp := range byJiraID {
 		for _, l := range imp.jira.Fields.IssueLinks {
 			if l.OutwardIssue == nil {
@@ -432,12 +447,21 @@ func (r *run) importIssues(jiraIssues []JiraIssue) error {
 				r.rep.Links.Skipped++
 				continue
 			}
-			res := r.tx.Exec(`INSERT INTO issue_links (source_id, target_id, type) VALUES (?, ?, ?)
-ON CONFLICT (source_id, target_id, type) DO NOTHING`, imp.id, target.id, lt)
+			linkID, _ := parseJiraID(l.ID)
+			res := r.tx.Exec(`INSERT INTO issue_links (source_id, target_id, type, jira_id) VALUES (?, ?, ?, ?)
+ON CONFLICT (source_id, target_id, type) DO NOTHING`, imp.id, target.id, lt, linkID)
 			if res.Error != nil {
 				return res.Error
 			}
-			r.rep.Links.Created += int(res.RowsAffected)
+			if res.RowsAffected > 0 {
+				r.rep.Links.Created++
+				continue
+			}
+			// 已經有同一條（新工具自己加過、或之前匯入時還沒有 jira_id）：補上 jira_id
+			if err := r.tx.Exec(`UPDATE issue_links SET jira_id = ? WHERE source_id = ? AND target_id = ? AND type = ? AND jira_id IS NULL`,
+				linkID, imp.id, target.id, lt).Error; err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -465,8 +489,8 @@ func (r *run) upsertIssue(j *JiraIssue) (*importedIssue, error) {
 	}
 
 	summary := strings.TrimSpace(f.Summary)
-	if r := []rune(summary); len(r) > 255 {
-		summary = string(r[:255])
+	if runes := []rune(summary); len(runes) > 255 {
+		summary = string(runes[:255])
 	}
 	if summary == "" {
 		summary = "（沒有標題）"
@@ -639,12 +663,13 @@ func (r *run) importAttachments() error {
 				continue
 			}
 			r.rep.Attachments.Created++
-			if r.opts.DryRun {
-				continue
-			}
+			// 先對應上傳者再判斷試跑，試跑報告的成員數才會跟正式跑一樣
 			uploader, err := r.user(a.Author)
 			if err != nil {
 				return err
+			}
+			if r.opts.DryRun {
+				continue
 			}
 			created, err := parseJiraTime(a.Created)
 			if err != nil {
@@ -665,6 +690,99 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, imp.id, uploader, attachment.CleanFilename(a.F
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+// warnLocalChildren：新工具自己建（jira_id 是 NULL）、掛在匯入單底下的子項目，
+// 在 Jira 改了類型後可能已不合層級；不動它，只警告請人工調整。
+func (r *run) warnLocalChildren() error {
+	var rows []struct {
+		Child, Parent         int64
+		ChildType, ParentType issue.Type
+	}
+	if err := r.tx.Raw(`SELECT c.number AS child, p.number AS parent, c.type AS child_type, p.type AS parent_type
+FROM issues c JOIN issues p ON p.id = c.parent_id
+WHERE c.jira_id IS NULL AND c.deleted_at IS NULL AND p.jira_id IS NOT NULL ORDER BY c.number`).Scan(&rows).Error; err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if err := issue.CheckParent(row.ChildType, &row.ParentType); err != nil {
+			r.rep.warn("%s（新工具自己建的）掛在 %s 底下已不符合層級規則（%v），請手動調整", issue.Key(row.Child), issue.Key(row.Parent), err)
+		}
+	}
+	return nil
+}
+
+// reportMissingChildren：這次有匯入的單上，Jira 已刪掉、新工具還留著的留言、附件、關聯，只列出來不刪（使用者決定）。
+// 單本身在 Jira 已沒有的，只列在 MissingInJira。
+func (r *run) reportMissingChildren(jiraIssues []JiraIssue) error {
+	var issueIDs, commentIDs, attachmentIDs, linkIDs []int64
+	for _, j := range jiraIssues {
+		id, _ := parseJiraID(j.ID)
+		issueIDs = append(issueIDs, id)
+		for _, c := range j.Fields.Comment.Comments {
+			if id, err := parseJiraID(c.ID); err == nil {
+				commentIDs = append(commentIDs, id)
+			}
+		}
+		for _, a := range j.Fields.Attachment {
+			if id, err := parseJiraID(a.ID); err == nil {
+				attachmentIDs = append(attachmentIDs, id)
+			}
+		}
+		for _, l := range j.Fields.IssueLinks {
+			if id, err := parseJiraID(l.ID); err == nil {
+				linkIDs = append(linkIDs, id)
+			}
+		}
+	}
+	// NOT IN 空清單在 SQL 裡不合法，用 -1（不可能的 id）墊
+	orNone := func(ids []int64) []int64 {
+		if len(ids) == 0 {
+			return []int64{-1}
+		}
+		return ids
+	}
+
+	var comments []struct {
+		Number int64
+		JiraID int64
+	}
+	if err := r.tx.Raw(`SELECT i.number, c.jira_id FROM comments c JOIN issues i ON i.id = c.issue_id
+WHERE c.jira_id IS NOT NULL AND c.jira_id NOT IN ? AND i.jira_id IN ? ORDER BY i.number, c.jira_id`,
+		orNone(commentIDs), orNone(issueIDs)).Scan(&comments).Error; err != nil {
+		return err
+	}
+	for _, c := range comments {
+		r.rep.MissingComments = append(r.rep.MissingComments, fmt.Sprintf("%s 的留言 %d", issue.Key(c.Number), c.JiraID))
+	}
+
+	var attachments []struct {
+		Number   int64
+		Filename string
+	}
+	if err := r.tx.Raw(`SELECT i.number, a.filename FROM attachments a JOIN issues i ON i.id = a.issue_id
+WHERE a.jira_id IS NOT NULL AND a.jira_id NOT IN ? AND i.jira_id IN ? ORDER BY i.number, a.jira_id`,
+		orNone(attachmentIDs), orNone(issueIDs)).Scan(&attachments).Error; err != nil {
+		return err
+	}
+	for _, a := range attachments {
+		r.rep.MissingAttachments = append(r.rep.MissingAttachments, fmt.Sprintf("%s 的附件 %s", issue.Key(a.Number), a.Filename))
+	}
+
+	var links []struct {
+		Source, Target int64
+		Type           string
+	}
+	if err := r.tx.Raw(`SELECT s.number AS source, t.number AS target, l.type FROM issue_links l
+JOIN issues s ON s.id = l.source_id JOIN issues t ON t.id = l.target_id
+WHERE l.jira_id IS NOT NULL AND l.jira_id NOT IN ? AND s.jira_id IN ? ORDER BY s.number, t.number`,
+		orNone(linkIDs), orNone(issueIDs)).Scan(&links).Error; err != nil {
+		return err
+	}
+	for _, l := range links {
+		r.rep.MissingLinks = append(r.rep.MissingLinks, fmt.Sprintf("%s %s %s", issue.Key(l.Source), l.Type, issue.Key(l.Target)))
 	}
 	return nil
 }

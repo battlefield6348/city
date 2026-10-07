@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -134,7 +135,12 @@ func (s *HTTPSource) Attachment(ctx context.Context, id string) (io.ReadCloser, 
 	req.SetBasicAuth(s.Username, s.Token)
 	res, err := s.client().Do(req)
 	if err != nil {
-		return nil, err
+		// url.Error 會帶上最後一跳的網址（media 服務的網址可能含短效 token），只留底層錯誤
+		var uerr *url.Error
+		if errors.As(err, &uerr) {
+			err = uerr.Err
+		}
+		return nil, fmt.Errorf("下載 Jira 附件 %s 失敗: %w", id, err)
 	}
 	if res.StatusCode >= 300 {
 		res.Body.Close()

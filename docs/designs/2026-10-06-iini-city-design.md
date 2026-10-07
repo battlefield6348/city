@@ -161,6 +161,13 @@
 - 成員用 Jira displayName 轉小寫當帳號；已有同名帳號就接上（不改密碼、角色、啟用狀態），沒有就建成停用帳號等 admin 啟用
 - 描述與留言裡的內嵌圖片轉成文字「📎 附件：檔名」，圖片本身在附件區看
 
+使用者決定（2026-10-07，S6 code review 後）：
+
+- 過渡期在新工具裡刪掉的 Jira 資料（單、留言、附件、關聯），重匯時都會回來（Jira 為準）
+- Jira 上已刪的留言、附件、關聯，跟單一樣只列在匯入報告、不刪（關聯因此也記 `jira_id`）
+- 新工具自己開又刪掉的單仍佔單號：撞號清單標「（已刪除）」，處理步驟寫進部署文件（S9-2）
+- 同名接上的成員列在匯入報告，正式匯入前先試跑確認
+
 注意（S4 code review）：Jira 的子任務會繼承父層的 sprint 欄位，匯入時只能替 Story / Task / Bug / Feature 寫 `sprint_id`；`complete` 搬單不分類型，DB 也沒有限制。
 
 注意（S5 code review）：匯入附件時 `storage_key` 要用跟 `attachment.newKey` 相同的 32 字元 hex（下載時會檢查格式，不符就 404）；`content_type` 要跟 `save()` 一樣用 `http.DetectContentType` 從內容判斷，不要用 Jira 給的 mimeType；檔名要比照 `cleanFilename`。
@@ -203,7 +210,7 @@
   - 驗證：在公司內部主機實跑，從另一台電腦登入；確認備份檔產生（部署設定只能實機驗）
   - commit：`feat: 新增正式環境部署設定（S9-1）`
 - **S9-2** 撰寫部署與匯入操作文件
-  - 檔案：`docs/deploy.md`
+  - 檔案：`docs/deploy.md`；要寫：Jira 匯入步驟（先 `-dry-run` 確認同名接上與撞號）、撞號的處理（新工具自己開的單要先在 DB 永久刪除或改號，含已軟刪除的）
   - 驗證：照文件在乾淨環境走一次
   - commit：`docs: 新增部署文件（S9-2）`
 
@@ -219,6 +226,7 @@
 - `api/internal/comment/comment_test.go`：只有作者能改自己的留言
 - `api/internal/attachment/attachment_test.go`：超過 20MB 被擋；未登入下載 401
 - `api/internal/importer/importer_test.go`：ADF 轉 Markdown 各寫法；連跑兩次數量不變；欄位變更會更新；子任務先於父層出現仍接得上
+- `api/internal/importer/importer_test.go`（S6 code review 後追加，2026-10-07 批准）：試跑不改單號 sequence；新工具自己建的子項目因 Jira 改類型不合層級時警告
 - `api/internal/importer/importer_test.go`（S6 開工時追加，2026-10-07 批准）：撞號整批中止、不寫資料；Jira 已沒有的單不刪、只列在報告；成員對應（同名帳號接上且不改密碼角色、沒有的建成停用帳號）
 - `web/src/city/layout.test.ts`：同資料排出同城市；樓層數 = 子任務數；狀態對應外觀
 - `api/internal/realtime/hub_test.go`：有訂閱的連線收得到變更；未登入連線被拒

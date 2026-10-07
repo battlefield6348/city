@@ -74,6 +74,7 @@ type JiraIssue struct {
 		// IINI 的 Sprint 欄位是 customfield_10020（一張單待過的所有 Sprint，依時間先後）
 		Sprints    []JiraSprint `json:"customfield_10020"`
 		IssueLinks []struct {
+			ID   string `json:"id"`
 			Type struct {
 				Name string `json:"name"`
 			} `json:"type"`

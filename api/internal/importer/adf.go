@@ -3,6 +3,7 @@ package importer
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -73,7 +74,7 @@ func (c *adfConverter) blocks(nodes []adfNode) string {
 func (c *adfConverter) block(n adfNode) string {
 	switch n.Type {
 	case "paragraph":
-		return c.inline(n.Content)
+		return escapeLineStarts(c.inline(n.Content))
 	case "heading":
 		return strings.Repeat("#", min(max(attrInt(n.Attrs, "level", 1), 1), 6)) + " " + c.inline(n.Content)
 	case "bulletList":
@@ -99,7 +100,10 @@ func (c *adfConverter) block(n adfNode) string {
 		}
 		return strings.Join(lines, "\n")
 	case "codeBlock":
-		return "```" + attrString(n.Attrs, "language") + "\n" + plainText(n.Content) + "\n```"
+		code := plainText(n.Content)
+		// 內容有 ``` 時圍欄要比它長，不然會提早結束
+		fence := strings.Repeat("`", max(3, longestRun(code, '`')+1))
+		return fence + attrString(n.Attrs, "language") + "\n" + code + "\n" + fence
 	case "blockquote":
 		lines := strings.Split(c.blocks(n.Content), "\n")
 		for i, l := range lines {
@@ -120,7 +124,7 @@ func (c *adfConverter) block(n adfNode) string {
 		return mediaText(n)
 	case "blockCard", "embedCard":
 		if url := attrString(n.Attrs, "url"); url != "" {
-			return "<" + url + ">"
+			return "<" + escapeURL(url) + ">"
 		}
 		return ""
 	case "expand", "nestedExpand":
@@ -212,16 +216,16 @@ func (c *adfConverter) inline(nodes []adfNode) string {
 			b.WriteString("\n")
 		case "inlineCard":
 			if url := attrString(n.Attrs, "url"); url != "" {
-				b.WriteString("<" + url + ">")
+				b.WriteString("<" + escapeURL(url) + ">")
 			}
 		case "emoji":
 			if t := attrString(n.Attrs, "text"); t != "" && !strings.HasPrefix(t, ":") {
 				b.WriteString(t)
 			} else {
-				b.WriteString(attrString(n.Attrs, "shortName"))
+				b.WriteString(escapeText(attrString(n.Attrs, "shortName")))
 			}
 		case "mention":
-			b.WriteString("@" + strings.TrimPrefix(attrString(n.Attrs, "text"), "@"))
+			b.WriteString("@" + escapeText(strings.TrimPrefix(attrString(n.Attrs, "text"), "@")))
 		case "status":
 			b.WriteString("[" + escapeText(attrString(n.Attrs, "text")) + "]")
 		case "date":
@@ -241,7 +245,18 @@ func (c *adfConverter) inline(nodes []adfNode) string {
 }
 
 // applyMarks 套用文字格式；程式碼 mark 裡的文字不跳脫。底線、文字顏色等 Markdown 沒有的格式直接忽略。
+// 前後的空白放到記號外面（Jira 常把空白切進粗體的 text node），`** 粗 **` 在 Markdown 不會變粗體。
 func applyMarks(text string, marks []adfMark) string {
+	if len(marks) > 0 {
+		trimmed := strings.TrimSpace(text)
+		if trimmed == "" {
+			return text
+		}
+		if trimmed != text {
+			lead := text[:strings.Index(text, trimmed)]
+			return lead + applyMarks(trimmed, marks) + text[len(lead)+len(trimmed):]
+		}
+	}
 	has := func(t string) *adfMark {
 		for k := range marks {
 			if marks[k].Type == t {
@@ -269,7 +284,7 @@ func applyMarks(text string, marks []adfMark) string {
 	}
 	if l := has("link"); l != nil {
 		if href := attrString(l.Attrs, "href"); href != "" {
-			s = "[" + s + "](" + href + ")"
+			s = "[" + s + "](" + escapeURL(href) + ")"
 		}
 	}
 	return s
@@ -279,6 +294,43 @@ var markdownEscaper = strings.NewReplacer(`\`, `\\`, "*", `\*`, "_", `\_`, "`", 
 
 // escapeText 跳脫一般文字裡會被當成 Markdown 格式的符號。
 func escapeText(s string) string { return markdownEscaper.Replace(s) }
+
+// escapeURL 把網址裡會讓 Markdown 提早結束連結的字元編碼（例如 `)` 後面接 `![...](...)` 會插入外部圖片）。
+var escapeURL = strings.NewReplacer(" ", "%20", "(", "%28", ")", "%29", "<", "%3C", ">", "%3E", "[", "%5B", "]", "%5D").Replace
+
+// lineStartPattern 是行首會被當成標題、引用、清單的寫法。
+var lineStartPattern = regexp.MustCompile(`^(#{1,6}\s|>|[-+]\s|\d+[.)]\s)`)
+
+// escapeLineStarts：段落裡每一行開頭的 # > - + 1. 是一般文字，要跳脫才不會變成標題、引用或清單。
+func escapeLineStarts(s string) string {
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		m := lineStartPattern.FindString(l)
+		switch {
+		case m == "":
+		case m[0] >= '0' && m[0] <= '9':
+			// 「1. 」把 . 或 ) 跳脫
+			lines[i] = m[:len(m)-2] + `\` + l[len(m)-2:]
+		default:
+			lines[i] = `\` + l
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// longestRun 回傳 s 裡連續出現 c 的最長長度。
+func longestRun(s string, c rune) int {
+	best, cur := 0, 0
+	for _, r := range s {
+		if r == c {
+			cur++
+			best = max(best, cur)
+		} else {
+			cur = 0
+		}
+	}
+	return best
+}
 
 // plainText 取節點裡的純文字（程式碼區塊用，不跳脫）。
 func plainText(nodes []adfNode) string {
