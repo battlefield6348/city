@@ -40,7 +40,7 @@ onMounted(load);
 
 // 負責人篩選：null＝全部、'me'＝我的、數字＝某人
 const assignee = ref<number | 'me' | null>(null);
-const assigneeOptions = computed(() => [{ label: '我的', value: 'me' as const }, ...people.assigneeOptions]);
+const assigneeOptions = computed(() => [{ label: '我的', value: 'me' as const }, ...people.filterOptions]);
 const visible = computed(() => {
   const id = assignee.value === 'me' ? auth.user?.id : assignee.value;
   return id == null ? issues.value : issues.value.filter((i) => i.assignee_id === id);

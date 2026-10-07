@@ -5,7 +5,7 @@
 ## 關鍵檔案
 
 - `user.go`：`User`（`PasswordHash` 標 `json:"-"`，永不輸出）、`Role`（`admin` / `member`）、`HashPassword` / `CheckPassword`（bcrypt；`hash == nil` 一律不通過）、`SetCurrent` / `Current`（登入者存在 gin context）、`NormalizeUsername`（trim + 小寫 + 格式檢查）、`ValidatePassword`（至少 8 個字元〔算字數〕、最多 72 bytes〔bcrypt 上限，超過會讓 bcrypt 回錯〕）
-- `handlers.go`：`Register(g, db, revoke)` 掛 `GET ""`、`POST ""`、`PATCH "/:id"`（admin 限定）；`RegisterDirectory(g, db)` 掛 `GET /people`（所有登入者，只回 id、帳號、顯示名稱、啟用狀態，含停用帳號）
+- `handlers.go`：`Register(g, db, revoke)` 掛 `GET ""`、`POST ""`、`PATCH "/:id"`（admin 限定）；`RegisterDirectory(g, db)` 掛 `GET /people`（所有登入者，只回 id、帳號、顯示名稱、啟用狀態、`assigned_count`〔指派給他的未刪除單數，含子任務〕，含停用帳號）
 - `user_test.go`（打 `server.NewRouter`，附件目錄用 `t.TempDir()`）：同時互相降級／停用仍保留 admin、清空 Email；`export_test.go` 開放 `beforeUpdate` 讓測試讓兩個請求在寫 DB 前互等
 
 ## 慣例與約束

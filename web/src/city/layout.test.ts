@@ -65,13 +65,14 @@ describe('layoutCity', () => {
     }
   });
 
-  it('樓層數 = 子任務數（沒有子任務算 1 層），蓋好的樓層 = Done 的子任務數', () => {
+  it('樓層數 = 子任務數（沒有子任務算 1 層，To Do 是空地 0 層），蓋好的樓層 = Done 的子任務數', () => {
     const { buildings } = layoutCity(sample());
     const by = (key: string) => buildings.find((x) => x.key === key)!;
     expect([by('IINI-4').floors, by('IINI-4').builtFloors]).toEqual([3, 3]);
     expect([by('IINI-5').floors, by('IINI-5').builtFloors]).toEqual([4, 1]);
-    // 沒有子任務：1 層，Done 才算蓋好
-    expect([by('IINI-6').floors, by('IINI-6').builtFloors]).toEqual([1, 0]);
+    // 沒有子任務：To Do 只有地基（0 層，使用者決定）；其他狀態 1 層，Done 才算蓋好
+    expect([by('IINI-6').floors, by('IINI-6').builtFloors]).toEqual([0, 0]);
+    expect([by('IINI-8').floors, by('IINI-8').builtFloors]).toEqual([1, 0]);
     expect([by('IINI-9').floors, by('IINI-9').builtFloors]).toEqual([1, 1]);
   });
 

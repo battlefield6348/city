@@ -5,18 +5,19 @@
 ## 關鍵檔案
 
 - `layout.ts`：`layoutCity(issues)` → `{ districts, buildings, width, depth }`；`STAGE_BY_STATUS`、`STAGE_LABELS`；尺寸常數 `CELL`、`BUILDING_SIZE`
-- `CityScene.ts`：`CityScene` 類別，建構時掛在容器上（WebGL canvas＋CSS2D 標籤層），`setLayout(layout, fitCamera)` 整城重建、`setDimmed(keys)` 篩選、`dispose()`；events `pick(key)`（點建築，拖曳旋轉後放開不算）、`hover(building, x, y)`；`fps`（每秒更新，開發模式下掛在 `window.__city` 給 playwright 量）；配色常數 `TYPE_COLORS`、`SKY`、`BLUEPRINT`、`SCAFFOLD`、`CRANE`、`FLAG`
+- `CityScene.ts`：`CityScene` 類別，建構時掛在容器上（WebGL canvas＋CSS2D 標籤層），`setLayout(layout, fitCamera)` 整城重建、`setDimmed(keys)` 篩選、`dispose()`；events `pick(key)`（只有左鍵、拖曳旋轉後放開不算；右鍵是平移）、`hover(building, x, y)`；`fps`（每秒更新，開發模式下掛在 `window.__city` 給 playwright 量）；配色常數 `TYPE_COLORS`、`SKY`、`BLUEPRINT`、`SCAFFOLD`、`CRANE`、`FLAG`、`LOT_COLOR`（圖例用的地基色，跟場景同一個算法）
 - `layout.test.ts`：同資料排出同城市（跟輸入順序無關、不重疊、在街區內）、樓層數、狀態對應外觀（`npm test`）
 
 ## 慣例與約束
 
 - 對應（設計文件「假設」）：大型工作＝街區；Story / Task / Bug / Feature＝建築（一格一棟）；子任務不是建築，是樓層；父層不是這批資料裡的大型工作的建築歸「未分類」（`districtKey: null`）
-- 樓層：總樓層 = `children_total`（沒有子任務算 1 層）；蓋好的樓層 = `children_done`（沒有子任務時 Done 才算 1）。所以輸入要用清單 API 的回應（只有清單帶子項目數）
+- 樓層：總樓層 = `children_total`；沒有子任務時 To Do 是 0 層（只有地基，使用者決定）、其他狀態算 1 層；蓋好的樓層 = `children_done`（沒有子任務時 Done 才算 1）。所以輸入要用清單 API 的回應（只有清單帶子項目數）
 - 外觀：To Do→`lot` 空地、IDEA→`scaffold` 鷹架、In Progress→`construction` 施工中、IN REVIEW→`review` 驗收中、Done→`done` 完工
 - 排列：街區依建築數由多到少（一樣多依單號，「未分類」排同數量最後），每個街區排成接近正方形的格子，街區之間留道路，用 shelf packing 一排一排擺、整座城市以原點為中心；建築依單號排。改排列規則時 `layout.test.ts` 的街區順序要跟著改
 - `layout.ts` 只算座標，不碰 Three.js；畫面相關的東西放 `CityScene.ts`
-- 畫法：同類方塊各一個 InstancedMesh（實心樓層、藍圖樓層、藍圖線框、地基、鷹架立柱），點擊用 instanceId 對回單號；起重機（施工中）與旗子（驗收中）棟數少，一棟一組。四百多棟整城重建很快，不做差異更新
-- 配色：類型用 SimCity 分區色（Story 綠、Task 藍、Feature 紫、Bug 琥珀）；招牌是「藍圖樓層」：還沒完成的子任務畫成半透明＋藍色線框，疊在實心樓層上
+- 畫法：同類方塊各一個 InstancedMesh（實心樓層、藍圖樓層、藍圖線框、地基、鷹架立柱），點擊用 instanceId 對回單號；起重機（施工中）與旗子（驗收中）棟數少，一棟一組。四百多棟整城重建很快，不做差異更新；重建時 InstancedMesh 要呼叫自己的 `dispose()`（只 dispose geometry / material 不會釋放 instance buffer）
+- 模組層級的常數（例如 `LOT_COLOR`）在載入時就會執行，用到的 `const` 函式要宣告在它前面，不然是 TDZ 錯誤
+- 配色：類型用 SimCity 分區色（Story 綠、Task 藍、Feature 紫、Bug 琥珀）；招牌是「藍圖樓層」：還沒完成的部分（未 Done 的子任務；沒有子任務且非 To Do、非 Done 的那 1 層）畫成半透明＋藍色線框，疊在實心樓層上
 - 篩選：InstancedMesh 材質整組共用，不能單棟改透明度，所以不符合的建築把顏色往天空色混（`DIM_MIX`），起重機、旗子直接隱藏；也不能被點或 hover。上色一律從 `Layer.base`（原色）算，不會越混越淡
 - 路牌是 CSS2DObject 的 HTML，樣式寫在 `CityView.vue` 不加 scoped 的區塊；滑鼠事件掛在 CSS2D 標籤層（它蓋在 canvas 上面）
 - headless Chromium 要 `--use-angle=swiftshader --enable-unsafe-swiftshader` 才有 WebGL；軟體繪圖量到的 FPS（約 24–29）比有 GPU 的瀏覽器低很多，只能證明跑得動

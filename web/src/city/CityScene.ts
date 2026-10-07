@@ -34,6 +34,9 @@ const FLOOR_GAP = 0.06; // 樓層之間留一點縫，看得出幾層
 const DIM_MIX = 0.88; // 變淡的建築往天空色混多少
 
 const typeColor = (t: IssueType) => new THREE.Color(TYPE_COLORS[t as keyof typeof TYPE_COLORS] ?? '#999999');
+// 空地地基：類型色往白混 35%（圖例用 Story 的）
+const lotColor = (t: IssueType) => typeColor(t).lerp(new THREE.Color('#ffffff'), 0.35);
+export const LOT_COLOR = '#' + lotColor('story').getHexString();
 
 export interface CitySceneEvents {
   // 點到建築（單號）；點到空白處給 null
@@ -182,8 +185,11 @@ export class CityScene {
 
     // 路牌：街區北緣中間，名稱加棟數
     const sign = document.createElement('div');
-    // 還沒有單的街區用小一號的半透明路牌，免得一排空街區的路牌疊在一起
-    sign.className = !d.key ? 'city-sign city-sign--none' : d.buildingCount === 0 ? 'city-sign city-sign--empty' : 'city-sign';
+    // 未分類用灰底；還沒有單的街區用小一號的半透明路牌，免得一排空街區的路牌疊在一起
+    let signClass = 'city-sign';
+    if (!d.key) signClass += ' city-sign--none';
+    else if (d.buildingCount === 0) signClass += ' city-sign--empty';
+    sign.className = signClass;
     sign.textContent = d.buildingCount === 0 ? `${d.name}（尚無單）` : `${d.name} · ${d.buildingCount} 棟`;
     const label = new CSS2DObject(sign);
     label.position.set(d.x + d.width / 2, PLATE_TOP + 0.1, d.z);
@@ -227,7 +233,7 @@ export class CityScene {
     this.addLayer(
       new THREE.BoxGeometry(BUILDING_SIZE + 0.4, 0.12, BUILDING_SIZE + 0.4),
       new THREE.MeshLambertMaterial(),
-      pads.map((b) => ({ b, x: b.x, y: PLATE_TOP + 0.06, z: b.z, color: typeColor(b.type).lerp(new THREE.Color('#ffffff'), 0.35) })),
+      pads.map((b) => ({ b, x: b.x, y: PLATE_TOP + 0.06, z: b.z, color: lotColor(b.type) })),
       { pickable: true }
     );
 
@@ -324,6 +330,8 @@ export class CityScene {
 
   private clearCity() {
     this.city.traverse((o) => {
+      // InstancedMesh 的 instanceMatrix / instanceColor buffer 要靠它自己的 dispose 才會釋放
+      if (o instanceof THREE.InstancedMesh) o.dispose();
       if (o instanceof THREE.Mesh) {
         o.geometry.dispose();
         (Array.isArray(o.material) ? o.material : [o.material]).forEach((mt) => mt.dispose());
@@ -340,10 +348,7 @@ export class CityScene {
     this.pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     this.raycaster.setFromCamera(this.pointer, this.camera);
     const pickable = this.layers.filter((l) => l.pickable);
-    const hits = this.raycaster.intersectObjects(
-      pickable.map((l) => l.mesh),
-      false
-    );
+    const hits = this.raycaster.intersectObjects(pickable.map((l) => l.mesh), false);
     for (const h of hits) {
       const layer = pickable.find((l) => l.mesh === h.object);
       const b = layer && h.instanceId !== undefined ? layer.owners[h.instanceId] : undefined;
@@ -368,8 +373,9 @@ export class CityScene {
     this.downAt = { x: e.clientX, y: e.clientY };
   };
 
-  // 拖曳旋轉後放開不算點擊
+  // 只有左鍵算點擊（右鍵是平移）；拖曳旋轉後放開也不算
   private onUp = (e: PointerEvent) => {
+    if (e.button !== 0) return;
     if (Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) > 4) return;
     this.events.pick(this.pick(e)?.key ?? null);
   };

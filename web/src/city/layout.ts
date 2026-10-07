@@ -32,7 +32,8 @@ export interface Building {
   // 建築中心點（世界座標，地面 y = 0）
   x: number;
   z: number;
-  // 總樓層 = 子任務數（沒有子任務算 1 層）；蓋好的樓層 = Done 的子任務數（沒有子任務時 Done 才算 1）
+  // 總樓層 = 子任務數；沒有子任務時 To Do 是空地 0 層（使用者決定）、其他算 1 層
+  // 蓋好的樓層 = Done 的子任務數（沒有子任務時 Done 才算 1）
   floors: number;
   builtFloors: number;
 }
@@ -141,6 +142,9 @@ export function layoutCity(issues: IssueSummary[]): CityLayout {
       const col = idx % d.cols;
       const row = Math.floor(idx / d.cols);
       const total = i.children_total ?? 0;
+      // 沒有子任務時 Done 才算蓋好 1 層
+      let builtFloors = i.status === 'done' ? 1 : 0;
+      if (total > 0) builtFloors = i.children_done ?? 0;
       buildings.push({
         key: i.key,
         summary: i.summary,
@@ -150,8 +154,8 @@ export function layoutCity(issues: IssueSummary[]): CityLayout {
         districtKey: d.key,
         x: dx + ox + PADDING + col * CELL + CELL / 2,
         z: dz + oz + PADDING + row * CELL + CELL / 2,
-        floors: Math.max(total, 1),
-        builtFloors: total > 0 ? (i.children_done ?? 0) : i.status === 'done' ? 1 : 0
+        floors: total > 0 ? total : i.status === 'todo' ? 0 : 1,
+        builtFloors
       });
     });
   }

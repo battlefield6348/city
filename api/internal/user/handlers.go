@@ -226,7 +226,7 @@ func isUniqueViolation(err error) bool {
 }
 
 // RegisterDirectory 掛上 GET /people：所有登入者都能看的成員清單（選負責人、顯示名字用）。
-// 包含停用帳號，舊單的負責人才顯示得出名字；不含 Email 等管理資訊。
+// 包含停用帳號，舊單的負責人才顯示得出名字；不含 Email 等管理資訊。assigned_count 是指派給他的未刪除單數。
 func RegisterDirectory(g *gin.RouterGroup, db *gorm.DB) {
 	g.GET("/people", func(c *gin.Context) {
 		type person struct {
@@ -234,9 +234,13 @@ func RegisterDirectory(g *gin.RouterGroup, db *gorm.DB) {
 			Username    string `json:"username"`
 			DisplayName string `json:"display_name"`
 			Active      bool   `json:"active"`
+			// 指派給他、還沒刪除的單數；篩選時列出「停用但有單」的帳號用
+			AssignedCount int64 `json:"assigned_count"`
 		}
 		var people []person
-		if err := db.Model(&User{}).Select("id, username, display_name, active").Order("display_name").Scan(&people).Error; err != nil {
+		if err := db.Model(&User{}).Select("id, username, display_name, active, " +
+			"(SELECT count(*) FROM issues i WHERE i.assignee_id = users.id AND i.deleted_at IS NULL) AS assigned_count").
+			Order("display_name").Scan(&people).Error; err != nil {
 			abort(c, http.StatusInternalServerError, "讀取成員失敗")
 			return
 		}

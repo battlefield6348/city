@@ -6,7 +6,7 @@ import { NDrawer, NDrawerContent, NSelect, NSpace, NSpin, useMessage } from 'nai
 import { api } from '@/api/client';
 import { STATUS_LABELS, TYPE_LABELS, type IssueDetail, type IssueSummary } from '@/api/issues';
 import type { Sprint } from '@/api/sprints';
-import { BLUEPRINT, CRANE, CityScene, FLAG, SCAFFOLD, TYPE_COLORS } from '@/city/CityScene';
+import { BLUEPRINT, CRANE, CityScene, FLAG, LOT_COLOR, SCAFFOLD, TYPE_COLORS } from '@/city/CityScene';
 import { layoutCity, STAGE_LABELS, type Building, type Stage } from '@/city/layout';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import { useAuthStore } from '@/stores/auth';
@@ -36,7 +36,7 @@ const sprintOptions = computed(() => [
   { label: '進行中的 Sprint', value: 'active' as const },
   ...sprints.value.map((s) => ({ label: s.state === 'active' ? `${s.name}（進行中）` : s.name, value: s.id }))
 ]);
-const assigneeOptions = computed(() => [{ label: '我的', value: 'me' as const }, ...people.assigneeOptions]);
+const assigneeOptions = computed(() => [{ label: '我的', value: 'me' as const }, ...people.filterOptions]);
 const activeSprintId = computed(() => sprints.value.find((s) => s.state === 'active')?.id ?? null);
 
 const dimmed = computed(() => {
@@ -44,29 +44,35 @@ const dimmed = computed(() => {
   const who = assigneeFilter.value === 'me' ? (auth.user?.id ?? null) : assigneeFilter.value;
   const out = new Set<string>();
   if (sprintFilter.value === null && who === null) return out;
+  // 選了「進行中的 Sprint」但現在沒有進行中的：全部退到背景（不能把沒排 Sprint 的單當成符合）
+  const noActive = sprintFilter.value === 'active' && activeSprintId.value === null;
   for (const b of layout.value.buildings) {
     const i = byKey.value.get(b.key);
     if (!i) continue;
-    if (sprintFilter.value !== null && i.sprint_id !== sprint) out.add(b.key);
+    if (noActive || (sprintFilter.value !== null && i.sprint_id !== sprint)) out.add(b.key);
     else if (who !== null && i.assignee_id !== who) out.add(b.key);
   }
   return out;
 });
 const shown = computed(() => layout.value.buildings.length - dimmed.value.size);
 
+// 只採用最後一次 load 的結果；晚到的舊回應不能蓋掉 onUpdated 剛改好的外觀
+let loadSeq = 0;
 async function load(fitCamera: boolean) {
+  const seq = ++loadSeq;
   loading.value = true;
   try {
     await people.ensure();
     const [list, sp] = await Promise.all([api<IssueSummary[]>('GET', '/issues'), api<Sprint[]>('GET', '/sprints')]);
+    if (seq !== loadSeq) return;
     issues.value = list;
     sprints.value = sp;
     scene.value?.setLayout(layout.value, fitCamera);
     scene.value?.setDimmed(dimmed.value);
   } catch (e) {
-    message.error((e as Error).message);
+    if (seq === loadSeq) message.error((e as Error).message);
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 
@@ -74,6 +80,15 @@ watch(dimmed, (d) => scene.value?.setDimmed(d));
 
 // 滑過建築的提示
 const tip = ref<{ b: Building; x: number; y: number } | null>(null);
+const TIP_W = 300;
+const TIP_H = 90;
+const tipStyle = computed(() => {
+  if (!tip.value || !host.value) return {};
+  const { x, y } = tip.value;
+  const flipX = x + 14 + TIP_W > host.value.clientWidth;
+  const flipY = y + 14 + TIP_H > host.value.clientHeight;
+  return { left: `${flipX ? x - 14 - TIP_W : x + 14}px`, top: `${flipY ? y - 14 - TIP_H : y + 14}px` };
+});
 
 onMounted(async () => {
   scene.value = new CityScene(host.value!, {
@@ -94,6 +109,9 @@ function close() {
   router.push({ name: 'city' });
 }
 function onUpdated(updated: IssueDetail) {
+  // 比進行中的 load 新，讓它回來時丟掉
+  loadSeq++;
+  loading.value = false;
   const idx = issues.value.findIndex((i) => i.key === updated.key);
   if (idx < 0) return;
   const old = issues.value[idx]!;
@@ -108,7 +126,7 @@ watch(openKey, (key, prev) => {
 });
 
 const stageSwatches: { stage: Stage; color: string }[] = [
-  { stage: 'lot', color: '#cfe8d3' },
+  { stage: 'lot', color: LOT_COLOR },
   { stage: 'scaffold', color: SCAFFOLD },
   { stage: 'construction', color: CRANE },
   { stage: 'review', color: FLAG },
@@ -123,7 +141,8 @@ const typeSwatches = (Object.keys(TYPE_COLORS) as (keyof typeof TYPE_COLORS)[]).
       <div>
         <h2 style="margin: 0">城市</h2>
         <span class="muted">
-          {{ districtCount }} 個街區{{ hasUnsorted ? '＋未分類' : '' }} · 顯示 {{ shown }} / {{ layout.buildings.length }} 棟 · 拖曳旋轉、滾輪縮放、點建築看單
+          {{ districtCount }} 個街區{{ hasUnsorted ? '＋未分類' : '' }} · 顯示 {{ shown }} / {{ layout.buildings.length }} 棟 · 拖曳旋轉、滾輪縮放、點建築看單 ·
+          <router-link :to="{ name: 'issues' }">改用清單</router-link>
         </span>
       </div>
       <n-space>
@@ -134,7 +153,7 @@ const typeSwatches = (Object.keys(TYPE_COLORS) as (keyof typeof TYPE_COLORS)[]).
 
     <n-spin :show="loading" class="stage-wrap">
       <div ref="host" class="stage" data-testid="city-stage">
-        <div v-if="tip" class="tip" :style="{ left: `${tip.x + 14}px`, top: `${tip.y + 14}px` }">
+        <div v-if="tip" class="tip" :style="tipStyle">
           <div class="tip-key">{{ tip.b.key }} · {{ TYPE_LABELS[tip.b.type] }}</div>
           <div class="tip-summary">{{ tip.b.summary }}</div>
           <div class="tip-meta">
@@ -149,7 +168,7 @@ const typeSwatches = (Object.keys(TYPE_COLORS) as (keyof typeof TYPE_COLORS)[]).
             <span class="swatch" :class="`swatch--${s.stage}`" :style="{ '--c': s.color, '--bp': BLUEPRINT }" />
             {{ STAGE_LABELS[s.stage] }}
           </div>
-          <div class="legend-note">藍圖樓層＝還沒完成的子任務</div>
+          <div class="legend-note">藍圖樓層＝還沒完成的部分</div>
           <div class="legend-title">類型</div>
           <div v-for="s in typeSwatches" :key="s.t" class="legend-row">
             <span class="swatch" :style="{ background: s.color }" />
@@ -198,6 +217,7 @@ const typeSwatches = (Object.keys(TYPE_COLORS) as (keyof typeof TYPE_COLORS)[]).
   position: absolute;
   z-index: 3;
   pointer-events: none;
+  width: max-content;
   max-width: 280px;
   background: #ffffff;
   border-radius: 6px;

@@ -84,7 +84,7 @@ watch(
 watch(() => [filters.status, filters.type, filters.assignee, filters.label, filters.deleted], load, { deep: true });
 onMounted(load);
 
-const assigneeOptions = computed(() => [{ label: '未指派', value: 'none' as const }, ...people.assigneeOptions]);
+const assigneeOptions = computed(() => [{ label: '未指派', value: 'none' as const }, ...people.filterOptions]);
 // 標籤選項取自目前清單裡出現過的標籤
 const labelOptions = computed(() =>
   [...new Set(issues.value.flatMap((i) => i.labels))].sort().map((l) => ({ label: l, value: l }))
