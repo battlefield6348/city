@@ -23,6 +23,8 @@ const router = createRouter({
     { path: '/board/:key', name: 'board-issue', component: () => import('@/views/BoardView.vue') },
     { path: '/backlog', name: 'backlog', component: () => import('@/views/BacklogView.vue') },
     { path: '/backlog/:key', name: 'backlog-issue', component: () => import('@/views/BacklogView.vue') },
+    { path: '/city', name: 'city', component: () => import('@/views/CityView.vue') },
+    { path: '/city/:key', name: 'city-issue', component: () => import('@/views/CityView.vue') },
     { path: '/members', name: 'members', component: () => import('@/views/MembersView.vue'), meta: { admin: true } }
   ]
 });

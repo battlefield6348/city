@@ -1,0 +1,302 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { NDrawer, NDrawerContent, NSelect, NSpace, NSpin, useMessage } from 'naive-ui';
+
+import { api } from '@/api/client';
+import { STATUS_LABELS, TYPE_LABELS, type IssueDetail, type IssueSummary } from '@/api/issues';
+import type { Sprint } from '@/api/sprints';
+import { BLUEPRINT, CRANE, CityScene, FLAG, SCAFFOLD, TYPE_COLORS } from '@/city/CityScene';
+import { layoutCity, STAGE_LABELS, type Building, type Stage } from '@/city/layout';
+import IssueDetailPanel from '@/issues/IssueDetail.vue';
+import { useAuthStore } from '@/stores/auth';
+import { usePeopleStore } from '@/stores/people';
+
+const route = useRoute();
+const router = useRouter();
+const auth = useAuthStore();
+const people = usePeopleStore();
+const message = useMessage();
+
+const issues = ref<IssueSummary[]>([]);
+const sprints = ref<Sprint[]>([]);
+const loading = ref(false);
+const host = ref<HTMLDivElement | null>(null);
+const scene = shallowRef<CityScene | null>(null);
+
+const layout = computed(() => layoutCity(issues.value));
+const districtCount = computed(() => layout.value.districts.filter((d) => d.key).length);
+const hasUnsorted = computed(() => layout.value.districts.some((d) => !d.key));
+const byKey = computed(() => new Map(issues.value.map((i) => [i.key, i])));
+
+// 篩選：Sprint（全部 / 進行中 / 某個）、負責人（全部 / 我的 / 某人）；不符合的建築退到背景
+const sprintFilter = ref<'active' | number | null>(null);
+const assigneeFilter = ref<'me' | number | null>(null);
+const sprintOptions = computed(() => [
+  { label: '進行中的 Sprint', value: 'active' as const },
+  ...sprints.value.map((s) => ({ label: s.state === 'active' ? `${s.name}（進行中）` : s.name, value: s.id }))
+]);
+const assigneeOptions = computed(() => [{ label: '我的', value: 'me' as const }, ...people.assigneeOptions]);
+const activeSprintId = computed(() => sprints.value.find((s) => s.state === 'active')?.id ?? null);
+
+const dimmed = computed(() => {
+  const sprint = sprintFilter.value === 'active' ? activeSprintId.value : sprintFilter.value;
+  const who = assigneeFilter.value === 'me' ? (auth.user?.id ?? null) : assigneeFilter.value;
+  const out = new Set<string>();
+  if (sprintFilter.value === null && who === null) return out;
+  for (const b of layout.value.buildings) {
+    const i = byKey.value.get(b.key);
+    if (!i) continue;
+    if (sprintFilter.value !== null && i.sprint_id !== sprint) out.add(b.key);
+    else if (who !== null && i.assignee_id !== who) out.add(b.key);
+  }
+  return out;
+});
+const shown = computed(() => layout.value.buildings.length - dimmed.value.size);
+
+async function load(fitCamera: boolean) {
+  loading.value = true;
+  try {
+    await people.ensure();
+    const [list, sp] = await Promise.all([api<IssueSummary[]>('GET', '/issues'), api<Sprint[]>('GET', '/sprints')]);
+    issues.value = list;
+    sprints.value = sp;
+    scene.value?.setLayout(layout.value, fitCamera);
+    scene.value?.setDimmed(dimmed.value);
+  } catch (e) {
+    message.error((e as Error).message);
+  } finally {
+    loading.value = false;
+  }
+}
+
+watch(dimmed, (d) => scene.value?.setDimmed(d));
+
+// 滑過建築的提示
+const tip = ref<{ b: Building; x: number; y: number } | null>(null);
+
+onMounted(async () => {
+  scene.value = new CityScene(host.value!, {
+    pick: (key) => key && router.push({ name: 'city-issue', params: { key } }),
+    hover: (b, x, y) => (tip.value = b ? { b, x, y } : null)
+  });
+  if (import.meta.env.DEV) (window as unknown as { __city: CityScene }).__city = scene.value;
+  await load(true);
+});
+onBeforeUnmount(() => scene.value?.dispose());
+
+// 詳細面板跟著網址 /city/:key；面板裡改了狀態或子任務，建築外觀要跟著變
+const openKey = computed(() => (typeof route.params.key === 'string' ? route.params.key : null));
+function open(key: string) {
+  router.push({ name: 'city-issue', params: { key } });
+}
+function close() {
+  router.push({ name: 'city' });
+}
+function onUpdated(updated: IssueDetail) {
+  const idx = issues.value.findIndex((i) => i.key === updated.key);
+  if (idx < 0) return;
+  const old = issues.value[idx]!;
+  // 詳細資料不帶子項目數，保留清單上的
+  issues.value[idx] = { ...old, ...updated, children_total: old.children_total, children_done: old.children_done };
+  scene.value?.setLayout(layout.value, false);
+  scene.value?.setDimmed(dimmed.value);
+}
+// 關掉面板時重新載入（子任務改了狀態，樓層數要更新），鏡頭不動
+watch(openKey, (key, prev) => {
+  if (!key && prev) load(false);
+});
+
+const stageSwatches: { stage: Stage; color: string }[] = [
+  { stage: 'lot', color: '#cfe8d3' },
+  { stage: 'scaffold', color: SCAFFOLD },
+  { stage: 'construction', color: CRANE },
+  { stage: 'review', color: FLAG },
+  { stage: 'done', color: TYPE_COLORS.story }
+];
+const typeSwatches = (Object.keys(TYPE_COLORS) as (keyof typeof TYPE_COLORS)[]).map((t) => ({ t, color: TYPE_COLORS[t] }));
+</script>
+
+<template>
+  <div class="city-page">
+    <n-space justify="space-between" align="center" class="bar">
+      <div>
+        <h2 style="margin: 0">城市</h2>
+        <span class="muted">
+          {{ districtCount }} 個街區{{ hasUnsorted ? '＋未分類' : '' }} · 顯示 {{ shown }} / {{ layout.buildings.length }} 棟 · 拖曳旋轉、滾輪縮放、點建築看單
+        </span>
+      </div>
+      <n-space>
+        <n-select v-model:value="sprintFilter" :options="sprintOptions" clearable placeholder="全部 Sprint" style="width: 200px" />
+        <n-select v-model:value="assigneeFilter" :options="assigneeOptions" clearable filterable placeholder="全部負責人" style="width: 160px" />
+      </n-space>
+    </n-space>
+
+    <n-spin :show="loading" class="stage-wrap">
+      <div ref="host" class="stage" data-testid="city-stage">
+        <div v-if="tip" class="tip" :style="{ left: `${tip.x + 14}px`, top: `${tip.y + 14}px` }">
+          <div class="tip-key">{{ tip.b.key }} · {{ TYPE_LABELS[tip.b.type] }}</div>
+          <div class="tip-summary">{{ tip.b.summary }}</div>
+          <div class="tip-meta">
+            {{ STATUS_LABELS[tip.b.status] }} · 子任務 {{ tip.b.builtFloors }}/{{ tip.b.floors }} ·
+            {{ people.nameOf(byKey.get(tip.b.key)?.assignee_id ?? null) }}
+          </div>
+        </div>
+
+        <aside class="legend" aria-label="圖例">
+          <div class="legend-title">建築外觀</div>
+          <div v-for="s in stageSwatches" :key="s.stage" class="legend-row">
+            <span class="swatch" :class="`swatch--${s.stage}`" :style="{ '--c': s.color, '--bp': BLUEPRINT }" />
+            {{ STAGE_LABELS[s.stage] }}
+          </div>
+          <div class="legend-note">藍圖樓層＝還沒完成的子任務</div>
+          <div class="legend-title">類型</div>
+          <div v-for="s in typeSwatches" :key="s.t" class="legend-row">
+            <span class="swatch" :style="{ background: s.color }" />
+            {{ TYPE_LABELS[s.t] }}
+          </div>
+        </aside>
+      </div>
+    </n-spin>
+  </div>
+
+  <n-drawer :show="!!openKey" :width="560" @update:show="(v: boolean) => !v && close()">
+    <n-drawer-content closable>
+      <issue-detail-panel v-if="openKey" :issue-key="openKey" @updated="onUpdated" @deleted="close" @open="open" />
+    </n-drawer-content>
+  </n-drawer>
+</template>
+
+<style scoped>
+.city-page {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 48px - 48px);
+  min-height: 480px;
+}
+.bar {
+  margin-bottom: 12px;
+}
+.muted {
+  color: #888;
+  font-size: 12px;
+}
+.stage-wrap {
+  flex: 1;
+  min-height: 0;
+}
+.stage-wrap :deep(.n-spin-content) {
+  height: 100%;
+}
+.stage {
+  position: relative;
+  height: 100%;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.tip {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  max-width: 280px;
+  background: #ffffff;
+  border-radius: 6px;
+  padding: 8px 10px;
+  box-shadow: 0 4px 14px rgba(30, 50, 60, 0.18);
+  font-size: 13px;
+}
+.tip-key {
+  font-family: monospace;
+  font-size: 12px;
+  color: #556;
+}
+.tip-summary {
+  font-weight: 600;
+  margin: 2px 0 4px;
+}
+.tip-meta {
+  color: #777;
+  font-size: 12px;
+}
+.legend {
+  position: absolute;
+  z-index: 2;
+  left: 12px;
+  bottom: 12px;
+  background: rgba(255, 255, 255, 0.92);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.8;
+  pointer-events: none;
+}
+.legend-title {
+  font-weight: 700;
+  color: #2f3a45;
+  margin-top: 4px;
+}
+.legend-note {
+  color: #888;
+  font-size: 11px;
+}
+.legend-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background: var(--c);
+  flex: none;
+}
+/* 空地：平的地基；鷹架、施工、驗收：藍圖框加上各自的標記色；完工：實心 */
+.swatch--lot {
+  height: 6px;
+  margin: 4px 0;
+}
+.swatch--scaffold {
+  background: transparent;
+  border: 2px solid var(--c);
+}
+.swatch--construction,
+.swatch--review {
+  background: linear-gradient(var(--c) 0 35%, rgba(255, 255, 255, 0.6) 35%);
+  outline: 1px solid var(--bp);
+}
+</style>
+
+<style>
+/* 路牌與標籤層是 Three.js 直接建的 DOM，scoped 樣式管不到 */
+.city-labels {
+  position: absolute;
+  inset: 0;
+  cursor: grab;
+}
+.city-sign {
+  background: #1e6b52;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 3px 9px;
+  border-radius: 4px;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  white-space: nowrap;
+  transform: translateY(-14px);
+  pointer-events: none;
+}
+.city-sign--none {
+  background: #6b7480;
+}
+.city-sign--empty {
+  font-size: 10px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-width: 1px;
+  opacity: 0.7;
+  box-shadow: none;
+}
+</style>

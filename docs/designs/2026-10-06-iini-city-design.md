@@ -189,7 +189,7 @@
   - 驗證：先寫 `web/src/city/layout.test.ts`，`npx vitest run src/city`
   - commit：`feat: 新增城市佈局計算（S7-1）`
 - **S7-2** 新增 Three.js 城市場景（方塊建築、拖曳旋轉、滾輪縮放、點擊開詳細面板、依 Sprint / 負責人篩選）
-  - 檔案：`web/src/city/CityScene.ts`、`web/src/views/City.vue`
+  - 檔案：`web/src/city/CityScene.ts`、`web/src/views/CityView.vue`
   - 驗證：playwright 截圖、點建築開面板；量測 840 棟時的 FPS（3D 畫面無法用單元測試驗）
   - commit：`feat: 新增 3D 城市畫面（S7-2）`
 

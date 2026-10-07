@@ -48,6 +48,12 @@ const issue = ref<IssueDetail | null>(null);
 const loading = ref(false);
 // 草稿與編輯狀態要宣告在下面 immediate watch 之前，否則 setup 時存取會 TDZ 錯誤
 const summaryDraft = ref('');
+// 下拉只列啟用中的帳號；目前的負責人若已停用（例如 Jira 匯入的帳號）也放進去，才顯示得出名字
+const assigneeOptions = computed(() => {
+  const id = issue.value?.assignee_id;
+  if (id == null || people.assigneeOptions.some((o) => o.value === id)) return people.assigneeOptions;
+  return [{ label: `${people.nameOf(id)}（停用）`, value: id, disabled: true }, ...people.assigneeOptions];
+});
 const editingDescription = ref(false);
 const descriptionDraft = ref('');
 
@@ -205,7 +211,7 @@ async function remove() {
         <label>負責人</label>
         <n-select
           :value="issue.assignee_id"
-          :options="people.assigneeOptions"
+          :options="assigneeOptions"
           :placeholder="people.nameOf(issue.assignee_id)"
           filterable
           clearable
