@@ -7,7 +7,7 @@
 ## 技術棧
 
 - 後端 `api/`：Go + gin，PostgreSQL 18
-- 前端 `web/`：Vue 3 + Vite + TypeScript + naive-ui + pinia；3D 預計用 Three.js（S7 才加入，目前尚未安裝）
+- 前端 `web/`：Vue 3 + Vite + TypeScript + naive-ui + pinia；3D 用 Three.js（`web/src/city/`）
 - Jira 連線設定在 `~/.config/jira.env`（`JIRA_URL`、`JIRA_USERNAME`、`JIRA_API_TOKEN`），不可複製進 repo
 
 ## 開發
@@ -18,3 +18,59 @@
 - 前端：`cd web && npm install && npm run dev`，開 http://localhost:5173
 - 匯入 Jira：`cd api && set -a && source ~/.config/jira.env && set +a && DATABASE_URL=... ATTACHMENTS_DIR=... go run ./cmd/import-jira -dry-run`（先試跑看報告，拿掉 `-dry-run` 才寫入）；開發 DB `iini` 有自己開的測試單，會被判定撞號，匯入的資料在另一個庫 `iini_jira`
 - 截圖存 `.screenshots/`（已 gitignore）。本機沒有系統版 Chrome，playwright MCP 不能用；Chromium 裝在 `~/.cache/ms-playwright`（`npx playwright install chromium`）。WSL 沒有中文字型，截圖中文會變方塊，已把 Windows 的微軟正黑體 symlink 到 `~/.local/share/fonts`
+
+## 開發流程（每個功能段落依序走）
+<!-- dd-loop-version: 8step；dd-loop-rev: 4；供 /dd-init 判斷是否提議升級，勿刪 -->
+
+段落開始前先記起點：`~/.claude/scripts/check-claude-md.sh --start-segment`，印出「段落起點：…」才算記好。
+沒印出這行就是沒記好；若是舊版 gate（grep 不到 `--start-segment`），它會照常檢查 staged，印出「commit 已擋下」也不要照著補檔或 commit，
+先到 claude-dd repo 跑 `git pull && ./install-dd-pipeline.sh --force`。
+一段常有好幾個 commit，步驟 3、4、8 都看「起點到現在」的整段；`<起點>` = `~/.claude/scripts/check-claude-md.sh --segment-base` 的輸出
+（exit 非 0 或輸出是空的 = 範圍沒算出來，不是範圍為空）。忘了記下一段的起點時，範圍會連上一段一起算——只會多審，不會漏；
+但這只在起點檔已經存在時成立：從沒跑過 `--start-segment` 的專案要等第一個 `SKIP_DOC_CHECK=1` commit 才會自動補記，
+起點就落在段落中間，它前面的 commit 步驟 3、4、8 全看不到，而 gate 印「記下段落起點 …」、`--segment-base` 也正常 exit 0，兩個訊號都看不出範圍縮水。
+**有進度表時 `--segment-base` 不是最終答案**：專案有 `task-planner` 產的進度表（根目錄 CLAUDE.md 開頭的指路句會寫明檔名，通常在 `docs/designs/`）時，
+`<起點>` 以**表上這段 commits 欄的起點**為準。回頭做 `BLOCKED` 過的段落時兩者會不一樣 —— 中間插做別段會把 `--segment-base` 往後推，
+用它就漏掉這段先前已經寫好的部分；表上那個較舊、較寬，只會多審。
+
+1. **實作功能 + 首輪測試通過**（相關既有測試跑綠 + 基本手動驗證，不可帶紅燈進 commit）
+2. **commit**（第一次 — 保留簡化前還原點）
+3. 跑 **code-simplifier**（對該段新增/修改的程式碼：`git diff <起點>`，官方 agent）
+4. 跑 **code-review**（該段 diff；每段全量跑；修掉 Critical/Important 才續行）
+   - 範圍要明講給 reviewer：依序跑時 `git diff <起點>` 加上 `git ls-files --others --exclude-standard`（步驟 3 新增、還沒 commit 的檔案 `git diff` 看不到）
+   - 與步驟 3 並行時用 `git diff <起點> HEAD`，並要求 reviewer 一律用 `git show HEAD:<路徑>` 取檔案、不讀工作目錄（simplifier 正在改，讀到一半會被換掉）
+   - 發現若是「行為變了，但**無從判定哪個才是預期**」（程式碼、測試、文件都沒寫明語意），**用 AskUserQuestion 把選擇交回使用者**，
+     不要自己選一邊也不要讓 reviewer 選。金額、權限、資料保留期這類決定選錯了不會報錯，只會靜靜地錯下去
+5. **再測一次** — 確認步驟 3、4 沒破壞行為，不可只跑單元測試：
+   - 重跑步驟 1 的相關測試：後端 `cd api && gofmt -l . && go vet ./... && go test ./...`（先 `docker compose up -d postgres`；動到 realtime 再加 `go test -race ./internal/realtime/...`）；前端 `cd web && npm test && npm run build`
+   - curl 打真實 API 驗證後端邏輯（登入／CRUD／權限…）：**先 `docker compose up -d --build api`**（容器不會熱重載），登入 `POST localhost:8080/api/auth/login` 拿 token，再帶 `Authorization: Bearer <token>` 打要驗的端點；JSON body 用 `printf` 組，不要在 `"$(...)"` 裡用 `\"`
+   - playwright 真的開瀏覽器登入、操作 UI、截圖驗證前端可用（dev server `cd web && npm run dev`，http://localhost:5173）
+     - 截圖一律存 `.screenshots/`（已 gitignore）；勿丟專案根目錄
+     - 本機沒有系統版 Chrome，playwright MCP 不能用；用 node + `playwright` 套件跑 `~/.cache/ms-playwright` 的 Chromium。3D 城市要 WebGL，啟動參數加 `--use-angle=swiftshader --enable-unsafe-swiftshader`
+     - naive-ui 元件的定位寫法（`getByLabel` 找不到表單欄位、下拉選項要用 `:visible`、popconfirm 按鈕是「確定」）見 `web/src/CLAUDE.md`
+     - **判斷有沒有真的送出，看後端有沒有收到請求，不是看畫面**：`docker compose logs api` 看得到每個請求
+     - 測試改過的開發資料（`iini_jira`）測完要改回原狀
+6. **再 commit**（最終版本）
+7. **沉澱本輪所學**（有才做）— 本輪若留下踩雷、指令或慣例，用
+   claude-md-management plugin 的 /revise-claude-md 寫進 CLAUDE.md；
+   它會先列出建議、等你同意才寫檔。沒有值得留的就跳過
+8. **評分 & 修正本輪動過的 CLAUDE.md** — 第一個動作是算範圍，不是開始審。
+   下面這行是**沒有進度表**時的寫法；有進度表時 `base` 改填表上這段 commits 欄的起點
+   （步驟 3、4 寫 `<起點>` 會自動套用上面那條例外，只有這裡把指令寫死）：
+   `base=$(~/.claude/scripts/check-claude-md.sh --segment-base) && [ -n "$base" ] && { git -c core.quotePath=false diff --name-only "$base" HEAD; git -c core.quotePath=false diff --name-only HEAD; git -c core.quotePath=false ls-files --others --exclude-standard; } | grep 'CLAUDE\.md$' | sort -u`
+   算出幾份就只審那幾份（用 claude-md-improver）。該 skill 預設會 find 全部，
+   不先算範圍會全 repo 掃。範圍是空的才跳過（指令 exit 非 0 是範圍沒算出來，不算空）。
+   後兩條抓「還沒 commit 的」；**不要改用 `status --porcelain -uall | awk '{print $NF}'`** —— 含空白的路徑
+   git 會加引號，`$NF` 切開後比對不到，少列一份卻照樣 exit 0 不報錯
+
+驗證不過 → 修完重跑步驟 5，不可帶著紅燈進步驟 6。
+
+## CLAUDE.md 維護
+
+- 每個有程式碼的資料夾都要有 CLAUDE.md（說明該層職責與慣例）
+- 功能落地後，受影響目錄的 CLAUDE.md 逐層堆疊更新（程式碼改了 → 文件跟著改）。
+  **gate 只擋改碼的那一層**（缺 CLAUDE.md 或沒同批更新）；往上逐層堆疊是這裡的工作流規則，
+  gate 不檢查，上層過期不會有任何訊號
+- 步驟 7 處理的是「本輪學到什麼」，與上一條的「程式碼改了所以文件要同步」是兩件事
+- **步驟 7 跳過不代表步驟 8 跳過**：步驟 2、6 被 gate 逼著更新的 CLAUDE.md
+  也要進步驟 8 的範圍 — gate 只確認「有寫」、不確認「寫得對」
