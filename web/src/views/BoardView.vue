@@ -10,6 +10,7 @@ import { groupByEpic } from '@/issues/groupByEpic';
 import { groupId, useGroupPrefs } from '@/issues/useGroupPrefs';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
+import { sumPoints } from '@/sprints/points';
 import { useAuthStore } from '@/stores/auth';
 import { usePeopleStore } from '@/stores/people';
 import { onDataChange } from '@/realtime';
@@ -26,6 +27,8 @@ const issues = ref<IssueSummary[]>([]);
 const epics = ref<IssueSummary[]>([]);
 const loading = ref(false);
 const active = computed(() => sprints.value.find((s) => s.state === 'active') ?? null);
+// 整個 Sprint 的點數，不受負責人篩選影響
+const points = computed(() => sumPoints(issues.value));
 
 // 只採用最後一次 load 的結果；quiet（即時同步觸發）不顯示載入遮罩
 let loadSeq = 0;
@@ -144,6 +147,7 @@ onBeforeUnmount(offChange);
           <span class="muted">
             {{ active.start_date }} ～ {{ active.end_date }}
             <template v-if="daysLeftLabel(active)">（{{ daysLeftLabel(active) }}）</template>
+            <span data-testid="sprint-points"> · {{ points.total }} 點／已完成 {{ points.done }} 點</span>
             <template v-if="active.goal"> · {{ active.goal }}</template>
           </span>
         </div>

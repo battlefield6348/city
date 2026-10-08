@@ -9,6 +9,7 @@ import { BACKLOG, SPRINT_TYPES, toSprintId, type Sprint } from '@/api/sprints';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
+import { sumPoints } from '@/sprints/points';
 import { usePeopleStore } from '@/stores/people';
 import { onDataChange } from '@/realtime';
 
@@ -179,7 +180,9 @@ onBeforeUnmount(offChange);
         </n-space>
         <strong v-else>Backlog</strong>
         <n-space align="center">
-          <span class="muted">{{ sec.issues.length }} 張</span>
+          <span class="muted" data-testid="section-points">
+            {{ sec.issues.length }} 張 · {{ sumPoints(sec.issues).total }} 點<template v-if="sec.sprint">／已完成 {{ sumPoints(sec.issues).done }} 點</template>
+          </span>
           <n-button v-if="sec.sprint?.state === 'future'" size="small" @click="startSprint(sec.sprint)">開始 Sprint</n-button>
           <n-button v-if="sec.sprint?.state === 'active'" size="small" @click="completing = sec.sprint">結束 Sprint</n-button>
         </n-space>

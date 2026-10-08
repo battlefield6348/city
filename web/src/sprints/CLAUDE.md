@@ -5,6 +5,8 @@ Sprint 功能專用的元件。
 ## 關鍵檔案
 
 - `CompleteSprintModal.vue`：結束 Sprint 對話框；props `sprint`、`sprints`（候選，只列 `future`）、`unfinished`（未 Done 張數）；未完成的單選擇移到 Backlog 或某個未開始的 Sprint（使用者決定），打 `POST /api/sprints/:id/complete`；emit `completed`
+- `points.ts`：`sumPoints(issues)` 回傳 `{ total, done }`；沒填點數的單不計入，「已完成」只算 Done（使用者決定）；加總後四捨五入到一位小數（避免浮點誤差）
+- `points.test.ts`：加總、未估不計入、小數誤差（`npm test`）
 
 ## 慣例與約束
 
