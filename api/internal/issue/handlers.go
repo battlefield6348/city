@@ -75,7 +75,7 @@ func Register(g *gin.RouterGroup, db *gorm.DB, requireAdmin gin.HandlerFunc) {
 
 // summaryColumns 是清單用的欄位（不含可能很長的 description）加上父層的 number。
 const summaryColumns = "issues.id, issues.number, issues.type, issues.status, issues.priority, issues.summary, " +
-	"issues.parent_id, issues.assignee_id, issues.reporter_id, issues.labels, issues.due_date, issues.sprint_id, " +
+	"issues.parent_id, issues.assignee_id, issues.reporter_id, issues.labels, issues.due_date, issues.sprint_id, issues.story_points, " +
 	"issues.created_at, issues.updated_at, issues.deleted_at, p.number AS parent_number"
 
 // epicColumn 與 epicJoin 只有清單會加：所屬大型工作的單號（看板、單清單依大型工作分區塊用）。
@@ -366,12 +366,13 @@ func create(db *gorm.DB) gin.HandlerFunc {
 			Labels      []string  `json:"labels"`
 			DueDate     *string   `json:"due_date"`
 			SprintID    *int64    `json:"sprint_id"`
+			StoryPoints *float64  `json:"story_points"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			abort(c, http.StatusBadRequest, "格式錯誤")
 			return
 		}
-		i := Issue{Type: req.Type, Status: "todo", Priority: "medium", Description: req.Description, AssigneeID: req.AssigneeID, SprintID: req.SprintID}
+		i := Issue{Type: req.Type, Status: "todo", Priority: "medium", Description: req.Description, AssigneeID: req.AssigneeID, SprintID: req.SprintID, StoryPoints: req.StoryPoints}
 		reporter := user.Current(c).ID
 		i.ReporterID = &reporter
 
@@ -413,6 +414,10 @@ func create(db *gorm.DB) gin.HandlerFunc {
 				return
 			}
 			i.DueDate = &d
+		}
+		if err := checkStoryPoints(i.StoryPoints, i.Type); err != nil {
+			abort(c, http.StatusBadRequest, err.Error())
+			return
 		}
 
 		var d *detailJSON
@@ -465,7 +470,7 @@ func decodeField(body map[string]json.RawMessage, name string, dst any) (bool, e
 	return true, nil
 }
 
-// update 修改單；只改 body 裡有的欄位。parent_key、assignee_id、due_date 送 null 代表清空。
+// update 修改單；只改 body 裡有的欄位。parent_key、assignee_id、due_date、story_points 送 null 代表清空。
 func update(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var body map[string]json.RawMessage
@@ -481,7 +486,8 @@ func update(db *gorm.DB) gin.HandlerFunc {
 			priority             Priority
 			parentKey, dueDate   *string
 			assigneeID, sprintID *int64
-			hasSprint            bool
+			storyPoints          *float64
+			hasSprint, hasPoints bool
 			labels               []string
 			hasType, hasParent   bool
 			hasAssignee, hasDue  bool
@@ -559,6 +565,9 @@ func update(db *gorm.DB) gin.HandlerFunc {
 				return err
 			}
 			if hasSprint, err = decodeField(body, "sprint_id", &sprintID); err != nil {
+				return err
+			}
+			if hasPoints, err = decodeField(body, "story_points", &storyPoints); err != nil {
 				return err
 			}
 			return nil
@@ -647,6 +656,15 @@ func update(db *gorm.DB) gin.HandlerFunc {
 					return badRequest("這張單在 Sprint 裡，請先移回 Backlog 再改類型")
 				}
 				changes["sprint_id"] = nil
+			}
+			// 點數要照改完的類型檢查；改成大型工作或子任務時自動清空（使用者決定）
+			if hasPoints {
+				if err := checkStoryPoints(storyPoints, newType); err != nil {
+					return badRequest("%s", err.Error())
+				}
+				changes["story_points"] = storyPoints
+			} else if hasType && !newType.StoryLevel() && i.StoryPoints != nil {
+				changes["story_points"] = nil
 			}
 
 			if len(changes) > 0 {

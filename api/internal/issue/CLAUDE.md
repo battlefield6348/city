@@ -4,11 +4,11 @@
 
 ## 關鍵檔案
 
-- `issue.go`：類型 / 狀態 / 優先度 / 關聯類型的列舉與 `Valid()`；`CheckParent`（層級規則）、`NormalizeLabels`、`Type.StoryLevel()`（Story / Task / Bug / Feature；這三個匯出給 importer 用）；`Key` / `parseKey`（`IINI-<number>`，不分大小寫）；`Labels`（JSONB 字串陣列）、`Date` / `ParseDate`（`YYYY-MM-DD`，sprint 套件也用）；回應格式 `summaryJSON`（清單用）、`detailJSON`（加描述、子項目、關聯）
+- `issue.go`：類型 / 狀態 / 優先度 / 關聯類型的列舉與 `Valid()`；`CheckParent`（層級規則）、`NormalizeLabels`、`checkStoryPoints`、`Type.StoryLevel()`（Story / Task / Bug / Feature；這三個匯出給 importer 用）；`Key` / `parseKey`（`IINI-<number>`，不分大小寫）；`Labels`（JSONB 字串陣列）、`Date` / `ParseDate`（`YYYY-MM-DD`，sprint 套件也用）；回應格式 `summaryJSON`（清單用）、`detailJSON`（加描述、子項目、關聯）
 - `handlers.go`：`Register(g, db, requireAdmin)` 掛
   - `GET ""`：篩選參數 `status`、`type`（逗號分隔多個）、`assignee`（id 或 `none`）、`label`、`parent`（單號）、`q`（標題或單號，ILIKE）、`sprint`（id、`none`＝Backlog〔沒排 Sprint，或停在已結束 Sprint 裡〕、`active`＝進行中的 Sprint）、`deleted=only`（只列已刪除，admin 限定）；依單號新到舊，上限 5000（超過會被截斷且沒有提示）；只讀 `summaryColumns`，不讀 description；另加 `childCountColumns`，回應多 `children_total`、`children_done`（未刪除的子項目數與 Done 數；只有清單有，詳細資料不帶）；另加 `epicColumn` + `epicJoin`（多 join 祖父層 `gp`），回應多 `epic_key`（所屬大型工作：Story 層級是父層、子任務是祖父層；不合層級的子任務直接掛在大型工作底下時歸給父層；大型工作與沒有父層的不帶，詳細資料也不帶；`p`、`gp` 的 join 沒過濾 `deleted_at`，所以 `deleted=only` 時已刪除的大型工作照樣帶出）
   - `POST ""`、`GET/PATCH "/:key"`、`DELETE "/:key"` 與 `POST "/:key/restore"`（admin）、`POST "/:key/links"`、`DELETE "/:key/links/:id"`
-- `issue_test.go`：新增修改查詢、層級規則、輸入驗證、刪除權限與軟刪除、救回時的層級、同時互相加關聯不死鎖、關聯 API、關鍵字與標籤篩選、`epic_key`（`TestEpicKey`；測試 DB `iini_test_issue`）
+- `issue_test.go`：新增修改查詢、層級規則、輸入驗證、刪除權限與軟刪除、救回時的層級、同時互相加關聯不死鎖、關聯 API、關鍵字與標籤篩選、`epic_key`（`TestEpicKey`）、點數（`TestStoryPoints`；測試 DB `iini_test_issue`）
 
 ## 慣例與約束
 
@@ -19,9 +19,10 @@
 - 刪除：還有未刪除的子項目就回 400（使用者決定）
 - 改類型只檢查未刪除的子項目（使用者決定）；所以救回時要重新檢查層級：父層已刪除、或父層類型已不能掛這張單，都回 400
 - 鎖：`findLocked(tx, key, lock)`。要修改的單用 `forUpdate`；只需要「存在且不會被刪」的單（父層、關聯兩端）用 `forShare`。兩個 SHARE 互不阻擋，所以同時互相加關聯不會死鎖（全用 FOR UPDATE 時實測會 `deadlock detected`）；SHARE 仍會擋住刪除的 FOR UPDATE，「刪父層」與「新增或改到這個父層底下」照樣互斥。新增會鎖兩張單以上的路徑時，照這個原則選強度
-- PATCH 用 `map[string]json.RawMessage` 判斷欄位有沒有給：`parent_key`、`assignee_id`、`due_date` 送 null 代表清空，沒給代表不動；`description`、`labels` 送 null 也會變成空字串、空陣列；`type`、`status`、`summary`、`priority` 送 null 回 400
+- PATCH 用 `map[string]json.RawMessage` 判斷欄位有沒有給：`parent_key`、`assignee_id`、`due_date`、`story_points` 送 null 代表清空，沒給代表不動；`description`、`labels` 送 null 也會變成空字串、空陣列；`type`、`status`、`summary`、`priority` 送 null 回 400
 - 負責人必須是存在且啟用的帳號；回報人是建立者
 - `sprint_id`：只有 Story / Task / Bug / Feature 能排進 Sprint，已結束的 Sprint 不能排（`checkSprint`，對 Sprint 加 FOR SHARE）；在進行中或未開始 Sprint 裡的單不能改成大型工作或子任務，要先移回 Backlog；在已結束 Sprint 裡的單可以改，改的同時清掉 `sprint_id`（使用者決定）
+- `story_points`（點數，`*float64`，DB 是 `NUMERIC(4,1)`）：0～999、最多一位小數，NULL＝還沒估；只有 Story / Task / Bug / Feature 能填，大型工作與子任務填了回 400；改類型成大型工作或子任務時自動清空（使用者決定）。DB 另有 CHECK 擋非 Story 層級的點數
 - 關聯存單向（source <type> target），查詢時兩個方向都列出，`direction` 標 `outward` / `inward`；指向已刪除單的關聯不顯示、也不能刪（回 404），救回後會再出現；所有成員都能刪關聯（使用者決定）
 - `FindActive(db, key)` / `ErrNotFound`：給留言、附件等掛在單底下的套件找未刪除的單
 - 即時同步：建單時 `realtime.SetKeys` 新單號與父層、改父層時新舊父層、加刪關聯時另一端

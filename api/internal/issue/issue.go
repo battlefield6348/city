@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -139,6 +140,7 @@ type Issue struct {
 	Labels      Labels
 	DueDate     *Date
 	SprintID    *int64
+	StoryPoints *float64
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	DeletedAt   *time.Time
@@ -167,6 +169,8 @@ type summaryJSON struct {
 	Labels     Labels   `json:"labels"`
 	DueDate    *Date    `json:"due_date"`
 	SprintID   *int64   `json:"sprint_id"`
+	// 點數：NULL 代表還沒估；只有 Story / Task / Bug / Feature 會有
+	StoryPoints *float64 `json:"story_points"`
 	// 子項目數量只在清單回應裡有（看板卡片、城市樓層用）
 	ChildrenTotal *int64 `json:"children_total,omitempty"`
 	ChildrenDone  *int64 `json:"children_done,omitempty"`
@@ -190,7 +194,7 @@ func (i *Issue) summary(parentNumber *int64) summaryJSON {
 	return summaryJSON{
 		Key: Key(i.Number), Type: i.Type, Status: i.Status, Priority: i.Priority, Summary: i.Summary,
 		ParentKey: parentKey, AssigneeID: i.AssigneeID, ReporterID: i.ReporterID, Labels: labels,
-		DueDate: i.DueDate, SprintID: i.SprintID, CreatedAt: i.CreatedAt, UpdatedAt: i.UpdatedAt, DeletedAt: i.DeletedAt,
+		DueDate: i.DueDate, SprintID: i.SprintID, StoryPoints: i.StoryPoints, CreatedAt: i.CreatedAt, UpdatedAt: i.UpdatedAt, DeletedAt: i.DeletedAt,
 	}
 }
 
@@ -240,3 +244,18 @@ func normalizeSummary(s string) (string, error) {
 }
 
 const maxDescriptionRunes = 100_000
+
+// checkStoryPoints 檢查點數：0～999、最多一位小數；只有 Story / Task / Bug / Feature 能填（使用者決定）。
+func checkStoryPoints(p *float64, t Type) error {
+	if p == nil {
+		return nil
+	}
+	if !t.StoryLevel() {
+		return errors.New("只有 Story / Task / Bug / Feature 能填點數")
+	}
+	tenths := *p * 10
+	if *p < 0 || *p > 999 || math.Abs(tenths-math.Round(tenths)) > 1e-9 {
+		return errors.New("點數要是 0～999 的數字，最多一位小數")
+	}
+	return nil
+}

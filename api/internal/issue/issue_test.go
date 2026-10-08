@@ -23,6 +23,7 @@ type issueJSON struct {
 	ParentKey   *string  `json:"parent_key"`
 	AssigneeID  *int64   `json:"assignee_id"`
 	ReporterID  *int64   `json:"reporter_id"`
+	StoryPoints *float64 `json:"story_points"`
 	Children    []struct {
 		Key string `json:"key"`
 	} `json:"children"`
@@ -387,6 +388,80 @@ func TestEpicKey(t *testing.T) {
 	}
 	if g := epicOf("?type=subtask")[sub.Key]; g == nil || *g != epic.Key {
 		t.Errorf("只篩子任務時 %s 的 epic_key 也應為 %s，實際 %v", sub.Key, epic.Key, deref(g))
+	}
+}
+
+func TestStoryPoints(t *testing.T) {
+	e := testutil.NewEnv(t, "issue")
+	e.SeedUser("ruby", "ruby-pass", user.RoleMember)
+	token := e.Login("ruby", "ruby-pass")
+	points := func(key string) *float64 {
+		t.Helper()
+		var got issueJSON
+		testutil.Decode(t, e.Do("GET", "/api/issues/"+key, token, nil), &got)
+		return got.StoryPoints
+	}
+
+	s := create(t, e, token, map[string]any{"type": "story", "summary": "有點數", "story_points": 0.5})
+	if s.StoryPoints == nil || *s.StoryPoints != 0.5 {
+		t.Fatalf("建立時帶 0.5 點，實際 %v", s.StoryPoints)
+	}
+	if w := e.Do("PATCH", "/api/issues/"+s.Key, token, map[string]any{"story_points": 8}); w.Code != http.StatusOK {
+		t.Fatalf("改點數應回 200，實際 %d: %s", w.Code, w.Body)
+	}
+	if p := points(s.Key); p == nil || *p != 8 {
+		t.Fatalf("改成 8 點，實際 %v", p)
+	}
+	var list []issueJSON
+	testutil.Decode(t, e.Do("GET", "/api/issues?type=story", token, nil), &list)
+	if len(list) != 1 || list[0].StoryPoints == nil || *list[0].StoryPoints != 8 {
+		t.Fatalf("清單應回傳點數 8，實際 %+v", list)
+	}
+	// 沒給不動、送 null 清空
+	e.Do("PATCH", "/api/issues/"+s.Key, token, map[string]any{"summary": "改標題"})
+	if p := points(s.Key); p == nil || *p != 8 {
+		t.Fatalf("沒給點數時應維持 8，實際 %v", p)
+	}
+	e.Do("PATCH", "/api/issues/"+s.Key, token, map[string]any{"story_points": nil})
+	if p := points(s.Key); p != nil {
+		t.Fatalf("送 null 應清空點數，實際 %v", *p)
+	}
+
+	for _, v := range []any{-1, 1000, 1.25, "3"} {
+		if w := e.Do("PATCH", "/api/issues/"+s.Key, token, map[string]any{"story_points": v}); w.Code != http.StatusBadRequest {
+			t.Errorf("點數 %v 應回 400，實際 %d", v, w.Code)
+		}
+	}
+	epic := create(t, e, token, map[string]any{"type": "epic", "summary": "大型工作"})
+	if w := e.Do("POST", "/api/issues", token, map[string]any{"type": "epic", "summary": "x", "story_points": 3}); w.Code != http.StatusBadRequest {
+		t.Errorf("大型工作建立時帶點數應回 400，實際 %d", w.Code)
+	}
+	if w := e.Do("PATCH", "/api/issues/"+epic.Key, token, map[string]any{"story_points": 3}); w.Code != http.StatusBadRequest {
+		t.Errorf("大型工作填點數應回 400，實際 %d", w.Code)
+	}
+	sub := create(t, e, token, map[string]any{"type": "subtask", "summary": "子任務", "parent_key": s.Key})
+	if w := e.Do("PATCH", "/api/issues/"+sub.Key, token, map[string]any{"story_points": 1}); w.Code != http.StatusBadRequest {
+		t.Errorf("子任務填點數應回 400，實際 %d", w.Code)
+	}
+	// 同一次 PATCH 改成大型工作又給點數也擋
+	task := create(t, e, token, map[string]any{"type": "task", "summary": "改類型", "story_points": 5})
+	if w := e.Do("PATCH", "/api/issues/"+task.Key, token, map[string]any{"type": "epic", "story_points": 5}); w.Code != http.StatusBadRequest {
+		t.Errorf("改成大型工作同時給點數應回 400，實際 %d", w.Code)
+	}
+
+	// 改成大型工作或子任務時自動清空（使用者決定）
+	if w := e.Do("PATCH", "/api/issues/"+task.Key, token, map[string]any{"type": "epic"}); w.Code != http.StatusOK {
+		t.Fatalf("Task 改成大型工作應回 200，實際 %d: %s", w.Code, w.Body)
+	}
+	if p := points(task.Key); p != nil {
+		t.Errorf("改成大型工作後點數應清空，實際 %v", *p)
+	}
+	bug := create(t, e, token, map[string]any{"type": "bug", "summary": "改子任務", "story_points": 2})
+	if w := e.Do("PATCH", "/api/issues/"+bug.Key, token, map[string]any{"type": "subtask", "parent_key": s.Key}); w.Code != http.StatusOK {
+		t.Fatalf("Bug 改成子任務應回 200，實際 %d: %s", w.Code, w.Body)
+	}
+	if p := points(bug.Key); p != nil {
+		t.Errorf("改成子任務後點數應清空，實際 %v", *p)
 	}
 }
 

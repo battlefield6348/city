@@ -552,14 +552,16 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?) RETURNING id`,
 		r.rep.Issues.Created++
 	} else {
 		// Jira 為準：覆寫所有欄位；新工具裡刪掉的也救回來（父層在第二輪重接）
+		// 點數不從 Jira 匯入、保留本地填的（使用者決定），只有類型變成不能填點數時清掉（DB 有 CHECK）
 		if existing.DeletedAt != nil {
 			r.rep.Issues.Restored++
 		}
 		err = r.tx.Exec(`UPDATE issues SET number = ?, type = ?, status = ?, priority = ?, summary = ?, description = ?,
 	assignee_id = ?, reporter_id = ?, labels = ?::jsonb, due_date = ?, sprint_id = ?, parent_id = NULL,
+	story_points = CASE WHEN ? THEN story_points END,
 	created_at = ?, updated_at = ?, deleted_at = NULL
 WHERE id = ?`, number, typ, status, priority, summary, desc, assignee, reporter, string(labelsJSON), due, sprintID,
-			created, updated, existing.ID).Error
+			typ.StoryLevel(), created, updated, existing.ID).Error
 		r.rep.Issues.Updated++
 	}
 	if err != nil {
