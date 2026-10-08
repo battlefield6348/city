@@ -67,12 +67,21 @@ export interface Intersection {
   arms: number;
 }
 
+// 紅綠燈的位置：axis 是它管哪個方向的車（東西向 ew、南北向 ns）
+export interface SignalPost {
+  x: number;
+  z: number;
+  axis: 'ew' | 'ns';
+}
+
 export interface CityLayout {
   districts: District[];
   buildings: Building[];
   // 路網：街區之間與整座城市外圍一圈的道路（寬 ROAD）
   roads: RoadSegment[];
   intersections: Intersection[];
+  // 丁字與十字路口各兩座紅綠燈
+  signals: SignalPost[];
   // 整座城市的範圍（以原點為中心）
   width: number;
   depth: number;
@@ -98,6 +107,10 @@ export function buildingSize(points: number | null): number {
 }
 
 const BUILDING_TYPES: IssueType[] = ['story', 'task', 'bug', 'feature'];
+
+// 排好的街區（左上角，尚未移到以原點為中心）與一排排的街區（給路網用）
+type Placed = { d: { key: string | null; list: IssueSummary[]; cols: number; width: number; depth: number }; x: number; z: number };
+type Row = { z: number; depth: number; items: Placed[] };
 
 const keyNumber = (key: string) => Number(key.slice(key.indexOf('-') + 1));
 
@@ -135,10 +148,7 @@ export function layoutCity(issues: IssueSummary[]): CityLayout {
   // 街區一排一排擺（shelf packing）；每排目標寬度取總面積開根號，讓整座城市接近正方形
   const totalArea = sized.reduce((s, d) => s + (d.width + ROAD) * (d.depth + ROAD), 0);
   const targetWidth = Math.max(Math.sqrt(totalArea), ...sized.map((d) => d.width));
-  type Placed = { d: (typeof sized)[number]; x: number; z: number };
-  const placed: Placed[] = [];
-  // 每一排的街區（給路網用）
-  const rows: { z: number; depth: number; items: Placed[] }[] = [];
+  const rows: Row[] = [];
   let x = 0;
   let z = 0;
   for (const d of sized) {
@@ -149,12 +159,11 @@ export function layoutCity(issues: IssueSummary[]): CityLayout {
       row = { z, depth: 0, items: [] };
       rows.push(row);
     }
-    const p = { d, x, z };
-    placed.push(p);
-    row.items.push(p);
+    row.items.push({ d, x, z });
     x += d.width + ROAD;
     row.depth = Math.max(row.depth, d.depth);
   }
+  const placed = rows.flatMap((r) => r.items);
   const width = Math.max(...placed.map((p) => p.x + p.d.width), 0);
   const depth = Math.max(...placed.map((p) => p.z + p.d.depth), 0);
   // 整座城市移到以原點為中心
@@ -200,13 +209,14 @@ export function layoutCity(issues: IssueSummary[]): CityLayout {
   }
 
   const { roads, intersections } = roadNetwork(rows, width, ox, oz);
-  return { districts, buildings, roads, intersections, width, depth };
+  const signals = signalPosts(intersections, roads, districts);
+  return { districts, buildings, roads, intersections, signals, width, depth };
 }
 
 // 路網：每排上下各一條東西向的路（第一排上方、最後一排下方是外圍），左右外圍各一條南北向的路，
 // 同一排相鄰街區之間是南北向的路、接到上下兩條東西向的路。座標都在路中心線上
 function roadNetwork(
-  rows: { z: number; depth: number; items: { d: { width: number }; x: number }[] }[],
+  rows: Row[],
   width: number,
   ox: number,
   oz: number
@@ -239,4 +249,27 @@ function roadNetwork(
     }
   }
   return { roads, intersections: [...nodes.values()] };
+}
+
+const SIGNAL_INSET = ROAD / 2 + 0.3; // 紅綠燈離路口中心（沿兩個軸）多遠，剛好在路口轉角外
+
+// 紅綠燈：丁字和十字路口各兩座，一座管東西向、一座管南北向，立在路口的轉角。
+// 站在街區上的轉角優先，其次照對角順序；轉角可能落在隔壁路口的路上（兩排的南北向路剛好錯開一個路寬時很常見），那種不能用
+function signalPosts(intersections: Intersection[], roads: RoadSegment[], districts: District[]): SignalPost[] {
+  const inRoad = (x: number, z: number) =>
+    roads.some((r) => x > r.x1 - ROAD / 2 && x < r.x2 + ROAD / 2 && z > r.z1 - ROAD / 2 && z < r.z2 + ROAD / 2);
+  const onDistrict = (x: number, z: number) =>
+    districts.some((d) => x > d.x && x < d.x + d.width && z > d.z && z < d.z + d.depth);
+  const posts: SignalPost[] = [];
+  for (const n of intersections) {
+    if (n.arms < 3) continue;
+    const corners = [[-1, -1], [1, 1], [1, -1], [-1, 1]]
+      .map(([sx, sz]) => ({ x: n.x + sx! * SIGNAL_INSET, z: n.z + sz! * SIGNAL_INSET }))
+      .filter((c) => !inRoad(c.x, c.z));
+    const ranked = [...corners.filter((c) => onDistrict(c.x, c.z)), ...corners.filter((c) => !onDistrict(c.x, c.z))];
+    const [a, b] = ranked;
+    if (a) posts.push({ ...a, axis: 'ew' });
+    if (b) posts.push({ ...b, axis: 'ns' });
+  }
+  return posts;
 }

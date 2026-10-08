@@ -144,6 +144,37 @@ describe('路網', () => {
     expect(intersections.every((i) => i.arms >= 2 && i.arms <= 4)).toBe(true);
   });
 
+  it('紅綠燈立在路邊，不會站在路中間；丁字和十字路口各兩座', () => {
+    // 各種街區數與大小，會排出相鄰兩排錯開一個路寬的丁字路口（審查抓到燈桿站在隔壁路口的路中間）
+    // 固定種子的亂數（LCG），每次跑都是同樣 300 座城市
+    let seed = 42;
+    const rand = (max: number) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed % max;
+    };
+    for (let city = 0; city < 300; city++) {
+      n = 0;
+      const list: IssueSummary[] = [];
+      const epics = 1 + rand(12);
+      for (let e = 0; e < epics; e++) list.push(issue('epic', 'in_progress', null));
+      for (let e = 0; e < epics; e++) {
+        const count = rand(30);
+        for (let k = 0; k < count; k++) list.push(issue('story', 'done', `IINI-${e + 1}`));
+      }
+      const { roads, intersections, signals } = layoutCity(list);
+      for (const s of signals) {
+        const inRoad = roads.some(
+          (r) => s.x > Math.min(r.x1, r.x2) - ROAD / 2 && s.x < Math.max(r.x1, r.x2) + ROAD / 2 &&
+            s.z > Math.min(r.z1, r.z2) - ROAD / 2 && s.z < Math.max(r.z1, r.z2) + ROAD / 2
+        );
+        expect(inRoad).toBe(false);
+      }
+      const busy = intersections.filter((i) => i.arms >= 3).length;
+      expect(signals).toHaveLength(busy * 2);
+      expect(signals.filter((s) => s.axis === 'ew')).toHaveLength(busy);
+    }
+  });
+
   it('沒有資料就沒有路', () => {
     const empty = layoutCity([]);
     expect(empty.roads).toEqual([]);

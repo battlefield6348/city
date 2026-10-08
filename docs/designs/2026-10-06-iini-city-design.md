@@ -293,7 +293,7 @@
 假設：街道家具照真實比例（1 單位約 3.75 公尺），之後第一人稱不用重做；是環境不是單，不能點、篩選時不變淡；紅綠燈全城同步、東西向與南北向輪流放行。
 
 - **S13-1** 道路與街道家具
-  - 檔案：`web/src/city/layout.ts`（`roads`、`intersections`：街區之間與外圍一圈的路網）、`web/src/city/layout.test.ts`、`web/src/city/CityScene.ts`（人行道緣、中心虛線、斑馬線、路燈＋夜晚光暈、會換燈的紅綠燈）
+  - 檔案：`web/src/city/layout.ts`（`roads`、`intersections`：街區之間與外圍一圈的路網；`signals`：紅綠燈站哪個轉角）、`web/src/city/layout.test.ts`、`web/src/city/CityScene.ts`（人行道緣、中心虛線、斑馬線、路燈＋夜晚光暈、會換燈的紅綠燈）
   - 驗證：`npm test && npm run build`；playwright 開 WebGL 截淺色與深色的全景與路口近景，讀紅綠燈顏色確認會換相位
   - commit：`feat: 城市加上道路與街道家具（S13-1）`
 
