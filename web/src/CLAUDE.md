@@ -17,6 +17,7 @@
 - `crypto.randomUUID` 只有 https 或 localhost 才有；內網用 http 部署時不能直接用（`realtime.ts` 有退回亂數的寫法）
 - naive-ui 的 `n-form-item` 標籤沒有用 `<label for>` 綁輸入框，playwright 的 `getByLabel` 找不到；要用 `.n-form-item` 搭配 `.n-form-item-label` 文字定位
 - naive-ui 繁中語系的 `n-popconfirm` 按鈕文字是「確定 / 取消」；選下拉選項要完全比對（「High」會先對到「Highest」）；`innerText` 讀不到 input 的值（日期、標題），要用 `inputValue()`；頁面上有多個下拉時，選項要用 `.n-base-select-option:visible` 找，收起來的選單裡也有同名選項
+- `n-input-number`：設了 `min` / `max` 時，blur 會把超出範圍的值悄悄夾到邊界再送出；受控的 `:value` 在存檔失敗、重新載入後如果值沒變，輸入框會停在打錯的值，要換 `key` 重新掛載；回應回來前，失焦和卸載都會再觸發一次 `update:value`（實作見 `issues/IssueDetail.vue` 的 `saveStoryPoints`）
 - Vue template 裡的箭頭函式型別標註不能用 `typeof X`（會被當成 JS 的 typeof），要寫字面型別，例如 `(v: number | 'backlog') => ...`
 
 ## 與上層的關係

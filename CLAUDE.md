@@ -18,6 +18,7 @@
 - 前端：`cd web && npm install && npm run dev`，開 http://localhost:5173
 - 匯入 Jira：`cd api && set -a && source ~/.config/jira.env && set +a && DATABASE_URL=... ATTACHMENTS_DIR=... go run ./cmd/import-jira -dry-run`（先試跑看報告，拿掉 `-dry-run` 才寫入）；開發 DB `iini` 有自己開的測試單，會被判定撞號，匯入的資料在另一個庫 `iini_jira`
 - 開發環境連 `iini_jira` 時，不要跑會「新增單」的瀏覽器或 API 測試：新單號（861 以後）之後會跟 Jira 新開的單撞號，重新匯入會整批中止；要測新增請切回 `iini` 或用測試資料庫
+- 要測新增單時用 `IINI_DB=iini docker compose up -d --build api`（shell 變數蓋過 `.env`），測完不帶變數再跑一次切回；`iini` 沒有已知密碼的帳號，用 `echo -n '<密碼>' | DATABASE_URL=postgres://iini:iini@localhost:5432/iini?sslmode=disable go run ./cmd/admin -username <帳號> -name <名稱>` 自建
 - 截圖存 `.screenshots/`（已 gitignore）。本機沒有系統版 Chrome，playwright MCP 不能用；Chromium 裝在 `~/.cache/ms-playwright`（`npx playwright install chromium`）。WSL 沒有中文字型，截圖中文會變方塊，已把 Windows 的微軟正黑體 symlink 到 `~/.local/share/fonts`
 
 ## 開發流程（每個功能段落依序走）
@@ -47,7 +48,7 @@
    - curl 打真實 API 驗證後端邏輯（登入／CRUD／權限…）：**先 `docker compose up -d --build api`**（容器不會熱重載），登入 `POST localhost:8080/api/auth/login` 拿 token，再帶 `Authorization: Bearer <token>` 打要驗的端點；JSON body 用 `printf` 組，不要在 `"$(...)"` 裡用 `\"`
    - playwright 真的開瀏覽器登入、操作 UI、截圖驗證前端可用（dev server `cd web && npm run dev`，http://localhost:5173）
      - 截圖一律存 `.screenshots/`（已 gitignore）；勿丟專案根目錄
-     - 本機沒有系統版 Chrome，playwright MCP 不能用；用 node + `playwright` 套件跑 `~/.cache/ms-playwright` 的 Chromium。3D 城市要 WebGL，啟動參數加 `--use-angle=swiftshader --enable-unsafe-swiftshader`
+     - 本機沒有系統版 Chrome，playwright MCP 不能用；用 node + `playwright` 套件跑 `~/.cache/ms-playwright` 的 Chromium（repo 沒裝這個套件，在 scratchpad 跑 `npm install playwright`；套件版本跟快取的 Chromium 對不上時，`launch` 要指定 `executablePath`，例如 `~/.cache/ms-playwright/chromium-1243/chrome-linux64/chrome`）。3D 城市要 WebGL，啟動參數加 `--use-angle=swiftshader --enable-unsafe-swiftshader`
      - naive-ui 元件的定位寫法（`getByLabel` 找不到表單欄位、下拉選項要用 `:visible`、popconfirm 按鈕是「確定」）見 `web/src/CLAUDE.md`
      - **判斷有沒有真的送出，看後端有沒有收到請求，不是看畫面**：`docker compose logs api` 看得到每個請求
      - 測試改過的開發資料（`iini_jira`）測完要改回原狀
