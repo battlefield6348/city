@@ -474,3 +474,35 @@ func TestLocalChildInvalidWarns(t *testing.T) {
 		t.Fatalf("報告應警告 %s 掛在 IINI-2 底下已不合層級，實際 %v", local.Key, rep.Warnings)
 	}
 }
+
+// 點數不從 Jira 匯入：重匯保留本地填的；Jira 把類型改成不能填點數時清空，整批不能因 DB 的 CHECK 失敗（使用者決定）
+func TestReimportKeepsStoryPoints(t *testing.T) {
+	db := testutil.NewDB(t, "importer")
+	src := newSource(t)
+	run(t, db, src)
+	db.Exec(`UPDATE issues SET story_points = 5 WHERE number = 2`)
+	db.Exec(`UPDATE issues SET story_points = 3 WHERE number = 5`)
+
+	j := src.issue("IINI-5")
+	j.Fields.IssueType.Name = "大型工作"
+	j.Fields.Parent = nil
+	run(t, db, src)
+
+	points := func(number int64) *float64 {
+		t.Helper()
+		var p *float64
+		if err := db.Raw(`SELECT story_points FROM issues WHERE number = ?`, number).Scan(&p).Error; err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if p := points(2); p == nil || *p != 5 {
+		t.Errorf("重匯後 IINI-2 應保留本地的 5 點，實際 %v", p)
+	}
+	if got := getIssue(t, db, 5); got.Type != "epic" {
+		t.Fatalf("IINI-5 應改成大型工作，實際 %s", got.Type)
+	}
+	if p := points(5); p != nil {
+		t.Errorf("改成大型工作後點數應清空，實際 %v", *p)
+	}
+}

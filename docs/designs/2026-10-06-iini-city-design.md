@@ -306,5 +306,6 @@
 - `web/src/issues/groupByEpic.test.ts`（S8.5，2026-10-07 批准）：依大型工作分組、未分類排最後、區塊依單數由多到少
 - `api/internal/realtime/hub_test.go`（S8 code review 後追加，2026-10-07 批准）：訊息太大被擋；資料庫出錯不當成登入失效（逾時也改用不同關閉碼）；留言／附件／關聯通知帶單號
 - `api/internal/issue/issue_test.go`（S11，2026-10-08 批准）：新增、修改帶點數；送 null 清空；負數、超過 999、超過一位小數回 400；大型工作與子任務填點數回 400；改類型成大型工作或子任務時點數清空；清單回傳 `story_points`
+- `api/internal/importer/importer_test.go`（S11 code review 後追加，2026-10-08 批准）：重匯保留本地點數；Jira 把類型改成大型工作時點數清空、匯入不因 CHECK 失敗
 - `web/src/sprints/points.test.ts`（S11，2026-10-08 批准）：總點數與已完成點數正確；沒填點數的單不計入；小數相加沒有浮點誤差（0.1＋0.2 顯示 0.3）
 - `web/src/city/layout.test.ts`（S12，2026-10-08 批准）：點數越多占地越大；沒填點數用預設大小；點數再大也有上限、不超出格子

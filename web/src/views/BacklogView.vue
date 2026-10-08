@@ -57,13 +57,15 @@ const byNumber = (a: IssueSummary, b: IssueSummary) => Number(a.key.slice(5)) - 
 // 停在已結束 Sprint 裡的單也算 Backlog（使用者決定），所以判斷「不在任何進行中／未開始的 Sprint」
 const openSprintIds = computed(() => new Set(sprints.value.map((s) => s.id)));
 const inBacklog = (i: IssueSummary) => i.sprint_id === null || !openSprintIds.value.has(i.sprint_id);
-const sections = computed(() => [
-  ...sprints.value.map((s) => ({
-    sprint: s as Sprint | null,
-    issues: issues.value.filter((i) => i.sprint_id === s.id).sort(byNumber)
-  })),
-  { sprint: null, issues: issues.value.filter((i) => inBacklog(i) && i.status !== 'done').sort(byNumber) }
-]);
+const sections = computed(() =>
+  [
+    ...sprints.value.map((s) => ({
+      sprint: s as Sprint | null,
+      issues: issues.value.filter((i) => i.sprint_id === s.id).sort(byNumber)
+    })),
+    { sprint: null, issues: issues.value.filter((i) => inBacklog(i) && i.status !== 'done').sort(byNumber) }
+  ].map((sec) => ({ ...sec, points: sumPoints(sec.issues) }))
+);
 
 const moveOptions = computed(() => [
   ...sprints.value.map((s) => ({ label: s.name, value: s.id as number | typeof BACKLOG })),
@@ -181,7 +183,7 @@ onBeforeUnmount(offChange);
         <strong v-else>Backlog</strong>
         <n-space align="center">
           <span class="muted" data-testid="section-points">
-            {{ sec.issues.length }} 張 · {{ sumPoints(sec.issues).total }} 點<template v-if="sec.sprint">／已完成 {{ sumPoints(sec.issues).done }} 點</template>
+            {{ sec.issues.length }} 張 · {{ sec.points.total }} 點<template v-if="sec.sprint">／已完成 {{ sec.points.done }} 點</template>
           </span>
           <n-button v-if="sec.sprint?.state === 'future'" size="small" @click="startSprint(sec.sprint)">開始 Sprint</n-button>
           <n-button v-if="sec.sprint?.state === 'active'" size="small" @click="completing = sec.sprint">結束 Sprint</n-button>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import {
   NAlert,
   NButton,
@@ -109,9 +109,20 @@ async function patch(fields: Record<string, unknown>): Promise<boolean> {
   }
 }
 
-// 點數在 blur / Enter 時才存（輸入中不送）；沒變就不送
-function saveStoryPoints(v: number | null) {
-  if (issue.value && v !== issue.value.story_points) patch({ story_points: v });
+// 點數在 blur / Enter 時才存（輸入中不送）；沒變就不送。
+// 失敗時重新載入的值常跟原本一樣，輸入框不會重畫、會停在打錯的值，所以換 key 重新掛載。
+// 回應回來前 :value 還是舊值，Enter 之後失焦會再觸發一次；換 key 卸載舊輸入框時也會觸發，
+// 所以等重新掛載完才解除「存檔中」
+const storyPointsSeq = ref(0);
+let savingStoryPoints = false;
+async function saveStoryPoints(v: number | null) {
+  if (!issue.value || v === issue.value.story_points || savingStoryPoints) return;
+  savingStoryPoints = true;
+  if (!(await patch({ story_points: v }))) {
+    storyPointsSeq.value++;
+    await nextTick();
+  }
+  savingStoryPoints = false;
 }
 
 function saveSummary() {
@@ -243,9 +254,8 @@ async function remove() {
         <template v-if="hasStoryPoints(issue.type)">
           <label>點數</label>
           <n-input-number
+            :key="storyPointsSeq"
             :value="issue.story_points"
-            :min="0"
-            :max="999"
             :update-value-on-input="false"
             clearable
             placeholder="未估"
