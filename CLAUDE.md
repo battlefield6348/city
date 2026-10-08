@@ -2,8 +2,6 @@
 
 把 Jira 專案 IINI（深耕計畫）搬進自建的 3D 城市風專案管理工具，部署在公司內部給團隊共用。設計與決策見 `docs/designs/2026-10-06-iini-city-design.md`；給人看的入口是 `README.md`，部署手冊是 `docs/deploy.md`（改了環境變數、部署方式或匯入流程時要一起更新）。
 
-進度以 docs/designs/2026-10-06-iini-city-design.md 的「進度表」為準：開工先讀表，照表下方的規則做。
-
 ## 技術棧
 
 - 後端 `api/`：Go + gin，PostgreSQL 18
