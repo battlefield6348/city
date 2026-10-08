@@ -249,11 +249,11 @@ onBeforeUnmount(offChange);
   position: sticky;
   top: 0;
   z-index: 1;
-  background: #fff;
+  background: var(--iini-page);
   padding-bottom: 2px;
 }
 .column {
-  background: #f4f5f7;
+  background: var(--iini-sunken);
   border-radius: 6px;
   padding: 8px;
   min-height: 60vh;
@@ -265,7 +265,7 @@ onBeforeUnmount(offChange);
   min-height: 64px;
 }
 .column.over {
-  outline: 2px dashed #18a058;
+  outline: 2px dashed var(--iini-accent);
 }
 .column-title {
   font-weight: 600;
@@ -283,14 +283,14 @@ onBeforeUnmount(offChange);
   gap: 8px;
   background: none;
   border: none;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--iini-border);
   padding: 6px 2px;
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 .lane-title:focus-visible {
-  outline: 2px solid #18a058;
+  outline: 2px solid var(--iini-accent);
   outline-offset: 2px;
 }
 .lane-name {
@@ -299,7 +299,7 @@ onBeforeUnmount(offChange);
 .chevron {
   display: inline-block;
   transition: transform 0.15s;
-  color: #888;
+  color: var(--iini-text-muted);
 }
 .chevron.open {
   transform: rotate(90deg);
@@ -317,10 +317,10 @@ onBeforeUnmount(offChange);
   cursor: pointer;
 }
 .card {
-  background: #fff;
+  background: var(--iini-card);
   border-radius: 4px;
   padding: 8px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 1px 2px var(--iini-shadow);
   cursor: pointer;
   display: flex;
   flex-direction: column;
@@ -334,7 +334,7 @@ onBeforeUnmount(offChange);
   font-size: 12px;
 }
 .muted {
-  color: #888;
+  color: var(--iini-text-muted);
   font-size: 12px;
 }
 </style>

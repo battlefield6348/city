@@ -275,7 +275,7 @@ onBeforeUnmount(offChange);
 
 <style scoped>
 .count {
-  color: #888;
+  color: var(--iini-text-muted);
   font-size: 13px;
 }
 .group {
@@ -288,7 +288,7 @@ onBeforeUnmount(offChange);
   display: flex;
   align-items: center;
   gap: 8px;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--iini-border);
   padding: 4px 0;
 }
 .toggle {
@@ -300,7 +300,7 @@ onBeforeUnmount(offChange);
 }
 .toggle:focus-visible,
 .group-name:focus-visible {
-  outline: 2px solid #18a058;
+  outline: 2px solid var(--iini-accent);
   outline-offset: 2px;
 }
 .group-name {
@@ -309,17 +309,17 @@ onBeforeUnmount(offChange);
   text-decoration: none;
 }
 a.group-name:hover {
-  color: #18a058;
+  color: var(--iini-accent);
 }
 .key {
   font-family: monospace;
   font-size: 12px;
-  color: #666;
+  color: var(--iini-text-key);
 }
 .chevron {
   display: inline-block;
   transition: transform 0.15s;
-  color: #888;
+  color: var(--iini-text-muted);
 }
 .chevron.open {
   transform: rotate(90deg);

@@ -202,7 +202,7 @@ onBeforeUnmount(offChange);
   margin-bottom: 12px;
 }
 .muted {
-  color: #888;
+  color: var(--iini-text-muted);
   font-size: 12px;
 }
 .stage-wrap {
@@ -224,23 +224,23 @@ onBeforeUnmount(offChange);
   pointer-events: none;
   width: max-content;
   max-width: 280px;
-  background: #ffffff;
+  background: var(--iini-card);
   border-radius: 6px;
   padding: 8px 10px;
-  box-shadow: 0 4px 14px rgba(30, 50, 60, 0.18);
+  box-shadow: 0 4px 14px var(--iini-shadow);
   font-size: 13px;
 }
 .tip-key {
   font-family: monospace;
   font-size: 12px;
-  color: #556;
+  color: var(--iini-text-key);
 }
 .tip-summary {
   font-weight: 600;
   margin: 2px 0 4px;
 }
 .tip-meta {
-  color: #777;
+  color: var(--iini-text-muted);
   font-size: 12px;
 }
 .legend {
@@ -248,7 +248,7 @@ onBeforeUnmount(offChange);
   z-index: 2;
   left: 12px;
   bottom: 12px;
-  background: rgba(255, 255, 255, 0.92);
+  background: var(--iini-overlay);
   border-radius: 8px;
   padding: 10px 12px;
   font-size: 12px;
@@ -257,11 +257,11 @@ onBeforeUnmount(offChange);
 }
 .legend-title {
   font-weight: 700;
-  color: #2f3a45;
+  color: var(--iini-text-strong);
   margin-top: 4px;
 }
 .legend-note {
-  color: #888;
+  color: var(--iini-text-muted);
   font-size: 11px;
 }
 .legend-row {

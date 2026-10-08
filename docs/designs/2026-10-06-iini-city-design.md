@@ -67,6 +67,7 @@
 | S8 | 即時同步 | DONE | S7 | 兩個瀏覽器，一邊改狀態，另一邊看板與城市 2 秒內更新 | 0fc57bf..68724ee |
 | S8.5 | 依大型工作分區塊 | DONE | S8 | 看板分成每個大型工作一條泳道、單清單分成每個大型工作一個區塊（子任務跟著父層），都能切換與收合；拖卡片只改狀態 | a0942c0..5aabad9 |
 | S9 | 部署 | DONE | S8.5 | 公司內部主機啟動後，成員從自己電腦登入得了；每日備份檔有產生 | b32c461..1c45108 |
+| S10 | 深色模式 | IN_PROGRESS | S9 | 頁首按鈕在跟隨系統／淺色／深色間切換、重新整理後記得；5 個頁面與詳細面板在深色下沒有刺眼的白底或看不見的字；深色時城市變成夜晚、藍圖樓層發亮 | 1cc3185.. |
 
 - 狀態只有 `TODO`、`IN_PROGRESS`、`BLOCKED`、`DONE`；同一時間最多一段 `IN_PROGRESS`
 - 下一段：由上往下第一個 `TODO`，而且它依賴的段落都已 `DONE`。有段落 `BLOCKED` 時先停下來問使用者，不自己跳去做別段
@@ -242,6 +243,20 @@
   - 檔案：`docs/deploy.md`；要寫：Jira 匯入步驟（先 `-dry-run` 確認同名接上與撞號）、撞號的處理（新工具自己開的單要先在 DB 永久刪除或改號，含已軟刪除的）
   - 驗證：照文件在乾淨環境走一次
   - commit：`docs: 新增部署文件（S9-2）`
+
+### S10 深色模式
+
+使用者 2026-10-08 決定：預設跟隨系統；切換放在頁首右上的圖示按鈕（點一下輪流「跟隨系統 → 淺色 → 深色」，滑鼠移上去顯示目前模式）；深色時 3D 城市是夜晚（天空、地面深藍黑、月光，建築顏色不變，藍圖樓層發亮）。選擇存在這個瀏覽器（localStorage）。
+
+- **S10-1** 新增主題切換並讓各頁支援深色
+  - 檔案：`web/src/stores/theme.ts`（新）、`web/src/App.vue`（`n-config-provider` 換 `darkTheme`、頁首按鈕、全域顏色變數）、各頁與元件把寫死的淺色換成顏色變數（`views/` 的 Board、Backlog、IssueList、City，`issues/` 的 IssueDetail、CommentThread、IssueAttachments）
+  - 驗證：`npm test && npm run build`；playwright 在淺色與深色下各截 5 個頁面與詳細面板，切換後重新整理仍記得
+  - commit：`feat: 新增深色模式切換（S10-1）`
+- **S10-2** 深色時 3D 城市改成夜晚
+  - 檔案：`web/src/city/CityScene.ts`（`setTheme`，只換顏色與燈光、不重建、不動鏡頭）、`web/src/views/CityView.vue`（跟著主題呼叫、圖例顏色）
+  - 驗證：`npm test && npm run build`；playwright 開 WebGL 截淺色與深色的城市，切換時鏡頭不跳
+  - commit：`feat: 深色模式的夜晚城市（S10-2）`
+- 不新增測試（行為在畫面上，用截圖驗）
 
 ### 測試清單（使用者 2026-10-06 批准）
 

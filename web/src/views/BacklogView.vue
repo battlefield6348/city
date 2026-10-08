@@ -222,7 +222,7 @@ onBeforeUnmount(offChange);
 
 <style scoped>
 .section {
-  background: #f4f5f7;
+  background: var(--iini-sunken);
   border-radius: 6px;
   padding: 12px;
   margin-bottom: 16px;
@@ -234,9 +234,9 @@ onBeforeUnmount(offChange);
   display: flex;
   align-items: center;
   gap: 8px;
-  background: #fff;
+  background: var(--iini-card);
   padding: 6px 8px;
-  border-bottom: 1px solid #eee;
+  border-bottom: 1px solid var(--iini-border);
 }
 .key {
   font-family: monospace;
@@ -255,7 +255,7 @@ onBeforeUnmount(offChange);
   width: 90px;
 }
 .muted {
-  color: #888;
+  color: var(--iini-text-muted);
   font-size: 12px;
 }
 </style>

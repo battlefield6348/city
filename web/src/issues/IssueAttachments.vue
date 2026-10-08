@@ -171,7 +171,7 @@ h4 {
   height: 48px;
   object-fit: cover;
   border-radius: 4px;
-  border: 1px solid #eee;
+  border: 1px solid var(--iini-border);
 }
 .name {
   cursor: pointer;
@@ -181,7 +181,7 @@ h4 {
   white-space: nowrap;
 }
 .muted {
-  color: #888;
+  color: var(--iini-text-muted);
   font-size: 12px;
 }
 </style>

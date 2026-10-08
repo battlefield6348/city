@@ -1,14 +1,36 @@
 <script setup lang="ts">
-import { watch } from 'vue';
+import { computed, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { NConfigProvider, NLayout, NLayoutHeader, NLayoutContent, NMessageProvider, dateZhTW, zhTW } from 'naive-ui';
+import {
+  NButton,
+  NConfigProvider,
+  NGlobalStyle,
+  NLayout,
+  NLayoutHeader,
+  NLayoutContent,
+  NMessageProvider,
+  NTooltip,
+  darkTheme,
+  dateZhTW,
+  zhTW
+} from 'naive-ui';
 
 import UserMenu from '@/components/UserMenu.vue';
 import * as realtime from '@/realtime';
 import { useAuthStore } from '@/stores/auth';
+import { THEME_LABELS, useThemeStore } from '@/stores/theme';
 
 const auth = useAuthStore();
 const router = useRouter();
+const theme = useThemeStore();
+
+// 深色：naive-ui 元件換 darkTheme；自己寫的樣式用 <html data-theme> 切換下面 :root 的顏色變數
+watch(
+  () => theme.isDark,
+  (dark) => (document.documentElement.dataset.theme = dark ? 'dark' : 'light'),
+  { immediate: true }
+);
+const themeIcon = computed(() => ({ system: '◐', light: '☀', dark: '☾' })[theme.mode]);
 
 // 任何 API 回 401 會清掉登入狀態；這時若停在需登入的頁面就導回登入頁
 // 即時同步跟著登入狀態開關
@@ -27,7 +49,9 @@ watch(
 </script>
 
 <template>
-  <n-config-provider :locale="zhTW" :date-locale="dateZhTW">
+  <n-config-provider :locale="zhTW" :date-locale="dateZhTW" :theme="theme.isDark ? darkTheme : null">
+    <!-- body 的底色與字色跟著主題 -->
+    <n-global-style />
     <n-message-provider>
       <n-layout class="app">
         <n-layout-header bordered class="header">
@@ -40,7 +64,24 @@ watch(
               <router-link :to="{ name: 'issues' }">單</router-link>
             </template>
           </nav>
-          <user-menu v-if="auth.user" />
+          <div class="header-right">
+            <n-tooltip>
+              <template #trigger>
+                <n-button
+                  quaternary
+                  circle
+                  class="theme-toggle"
+                  :aria-label="`外觀：${THEME_LABELS[theme.mode]}，點一下切換`"
+                  data-testid="theme-toggle"
+                  @click="theme.cycle()"
+                >
+                  {{ themeIcon }}
+                </n-button>
+              </template>
+              外觀：{{ THEME_LABELS[theme.mode] }}（點一下切換）
+            </n-tooltip>
+            <user-menu v-if="auth.user" />
+          </div>
         </n-layout-header>
         <n-layout-content content-style="padding: 24px">
           <router-view />
@@ -51,6 +92,33 @@ watch(
 </template>
 
 <style>
+/* 自己寫的樣式一律用這些變數，不寫死顏色；深色的值配合 naive-ui darkTheme（頁面底 #101014） */
+:root {
+  --iini-page: #ffffff; /* 頁面底色（看板固定的欄位標題列要跟它一樣） */
+  --iini-card: #ffffff; /* 卡片、列、浮動提示 */
+  --iini-sunken: #f4f5f7; /* 看板欄、Backlog 區塊、程式碼區塊 */
+  --iini-border: #e5e7eb;
+  --iini-text-muted: #888888;
+  --iini-text-key: #666666; /* 單號 */
+  --iini-text-strong: #2f3a45;
+  --iini-accent: #18a058; /* 跟 naive-ui 的 primary 一致 */
+  --iini-shadow: rgba(0, 0, 0, 0.12);
+  --iini-overlay: rgba(255, 255, 255, 0.92); /* 疊在 3D 城市上的圖例 */
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  --iini-page: #101014;
+  --iini-card: #26262b;
+  --iini-sunken: #18181c;
+  --iini-border: #2e2e35;
+  --iini-text-muted: #8c8c96;
+  --iini-text-key: #a3a3ad;
+  --iini-text-strong: #dfe3e8;
+  --iini-accent: #63e2b7;
+  --iini-shadow: rgba(0, 0, 0, 0.45);
+  --iini-overlay: rgba(16, 16, 20, 0.86);
+  color-scheme: dark;
+}
 body {
   margin: 0;
 }
@@ -73,7 +141,7 @@ body {
   text-decoration: none;
 }
 .nav a.router-link-active:not(.brand) {
-  color: #18a058;
+  color: var(--iini-accent);
   font-weight: 600;
 }
 .brand {
@@ -81,5 +149,13 @@ body {
   font-weight: 600;
   color: inherit;
   text-decoration: none;
+}
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.theme-toggle {
+  font-size: 16px;
 }
 </style>

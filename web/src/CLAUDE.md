@@ -6,13 +6,14 @@
 
 - `main.ts`：建立 Vue app，掛 pinia 與 router，mount 到 `#app`
 - `realtime.ts`：即時同步。`start(token)` / `stop()`（`App.vue` 跟著登入狀態呼叫）；`onChange(handler)`（原始通知）、`onDataChange(reload, resources?)`（頁面用，300ms 內合併成一次重抓）；`clientId`（每個分頁一個，api client 放進 `X-Client-Id`，自己造成的通知會被忽略）。連上後第一則訊息送 token；斷線依 1→15 秒退避重連，只有 4401（token 失效）不重連（4408 逾時、1011 伺服器出錯都會重連）；重連成功發 `{type:'resync'}` 讓頁面補抓斷線期間的變更
-- `App.vue`：`n-config-provider`（繁中語系 `zhTW` / `dateZhTW`）+ `n-message-provider` + `n-layout`；頁首左邊是回首頁的「IINI City」與登入後才顯示的導覽（城市、看板、Backlog、單），右邊是 `UserMenu`；watch `auth.token`（immediate）：有 token 就 `realtime.start`、沒有就 `realtime.stop`；被清掉時若在需登入頁面就導回登入頁
+- `App.vue`：`n-config-provider`（繁中語系 `zhTW` / `dateZhTW`；`theme.isDark` 時換 `darkTheme`）+ `n-global-style`（body 底色跟著主題）+ `n-message-provider` + `n-layout`；`<html data-theme>` 跟著 `theme.isDark` 設成 `light` / `dark`，全域樣式在 `:root` 與 `:root[data-theme='dark']` 定義顏色變數；頁首右邊是外觀切換按鈕（`data-testid="theme-toggle"`，◐ 跟隨系統／☀ 淺色／☾ 深色）與 `UserMenu`；頁首左邊是回首頁的「IINI City」與登入後才顯示的導覽（城市、看板、Backlog、單）；watch `auth.token`（immediate）：有 token 就 `realtime.start`、沒有就 `realtime.stop`；被清掉時若在需登入頁面就導回登入頁
 - `api/`：呼叫後端；`stores/`：pinia；`router/`：路由與守衛；`views/`：頁面；`components/`：跨功能共用元件；`issues/`：單功能專用元件；`sprints/`：Sprint 功能專用元件；`city/`：3D 城市
 
 ## 慣例與約束
 
 - naive-ui 元件逐一 import（例如 `import { NTag } from 'naive-ui'`），沒有全域註冊
 - `@/` 指向本目錄
+- 深色模式：自己寫的樣式不寫死顏色，一律用 `App.vue` 定義的變數——`--iini-page`（頁面底）、`--iini-card`（卡片、列、浮動提示）、`--iini-sunken`（看板欄、Backlog 區塊、程式碼區塊）、`--iini-border`、`--iini-text-muted`、`--iini-text-key`（單號）、`--iini-text-strong`、`--iini-accent`（同 naive-ui primary）、`--iini-shadow`、`--iini-overlay`（疊在城市上的圖例）；naive-ui 元件不用處理，`darkTheme` 會換。例外：3D 城市的街區招牌在兩種模式都是同一個綠底白字
 - `crypto.randomUUID` 只有 https 或 localhost 才有；內網用 http 部署時不能直接用（`realtime.ts` 有退回亂數的寫法）
 - naive-ui 的 `n-form-item` 標籤沒有用 `<label for>` 綁輸入框，playwright 的 `getByLabel` 找不到；要用 `.n-form-item` 搭配 `.n-form-item-label` 文字定位
 - naive-ui 繁中語系的 `n-popconfirm` 按鈕文字是「確定 / 取消」；選下拉選項要完全比對（「High」會先對到「Highest」）；`innerText` 讀不到 input 的值（日期、標題），要用 `inputValue()`；頁面上有多個下拉時，選項要用 `.n-base-select-option:visible` 找，收起來的選單裡也有同名選項

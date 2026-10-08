@@ -333,7 +333,7 @@ async function remove() {
   align-items: center;
 }
 .fields label {
-  color: #888;
+  color: var(--iini-text-muted);
   font-size: 13px;
 }
 h4 {
@@ -357,12 +357,12 @@ h4 {
   white-space: nowrap;
 }
 .muted {
-  color: #888;
+  color: var(--iini-text-muted);
   font-size: 13px;
   white-space: nowrap;
 }
 .markdown :deep(pre) {
-  background: #f5f5f5;
+  background: var(--iini-sunken);
   padding: 8px;
   overflow-x: auto;
 }

@@ -24,6 +24,7 @@
 
 ## 慣例與約束
 
+- 樣式裡的顏色用 `--iini-*` 變數，不寫死（深色模式，變數表見 `src/CLAUDE.md`）
 - 欄位顯示名稱、狀態顏色、父層規則一律從 `@/api/issues` 取，不在元件裡寫死
 - 送 `null` 代表清空（`assignee_id`、`parent_key`、`due_date`），跟後端 PATCH 的約定一致
 - 負責人名字用 `stores/people` 的 `nameOf`，下拉只列啟用中的帳號；目前的負責人若已停用（Jira 匯入的帳號都是），`IssueDetail` 會把他以「名字（停用）」加進選項（disabled），否則下拉只顯示 id
