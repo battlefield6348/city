@@ -68,6 +68,8 @@
 | S8.5 | 依大型工作分區塊 | DONE | S8 | 看板分成每個大型工作一條泳道、單清單分成每個大型工作一個區塊（子任務跟著父層），都能切換與收合；拖卡片只改狀態 | a0942c0..5aabad9 |
 | S9 | 部署 | DONE | S8.5 | 公司內部主機啟動後，成員從自己電腦登入得了；每日備份檔有產生 | b32c461..1c45108 |
 | S10 | 深色模式 | DONE | S9 | 頁首按鈕在跟隨系統／淺色／深色間切換、重新整理後記得；5 個頁面與詳細面板在深色下沒有刺眼的白底或看不見的字；深色時城市變成夜晚、藍圖樓層發亮 | 1cc3185..d38835a |
+| S11 | 點數 | TODO | S10 | curl 設定、清空點數正確，大型工作與子任務填點數回 400、改成這兩種類型時點數清空；詳細面板可編輯點數；單清單有點數欄；Backlog 每個 Sprint 與看板標題顯示總點數／已完成點數 | |
+| S12 | 城市反映點數 | TODO | S11 | 點數不同的建築占地看得出大小差別；沒填點數的用預設大小；點數再大也不超出格子 | |
 
 - 狀態只有 `TODO`、`IN_PROGRESS`、`BLOCKED`、`DONE`；同一時間最多一段 `IN_PROGRESS`
 - 下一段：由上往下第一個 `TODO`，而且它依賴的段落都已 `DONE`。有段落 `BLOCKED` 時先停下來問使用者，不自己跳去做別段
@@ -258,6 +260,32 @@
   - commit：`feat: 深色模式的夜晚城市（S10-2）`
 - 不新增測試（行為在畫面上，用截圖驗）
 
+### S11 點數
+
+使用者 2026-10-08 決定：Story / Task / Bug / Feature 可以填點數，大型工作與子任務不行；任意非負數字，可留空；改類型成大型工作或子任務時自動清空（跟移出 Sprint 一樣）；Jira 匯入不帶點數（IINI 的 `customfield_10016` Story point estimate 沒有單填過，不帶入重匯才不會清掉本地填的點數）；詳細面板編輯、單清單一欄、Sprint 顯示總點數／已完成點數；3D 城市用建築占地反映點數（高度已是子任務數）。
+
+假設：範圍 0～999、最多一位小數，空白代表未估；「已完成點數」只算 Done 的單，沒填點數的單不計入加總；建立單的視窗不加點數欄，建好後在詳細面板填。
+
+- **S11-1** 後端新增點數欄位
+  - 檔案：`api/migrations/`（新 migration：`issues.story_points NUMERIC(4,1)` 可為空、`CHECK (story_points >= 0)`，並在 `migrations.go` 註冊）、`api/internal/issue/issue.go`（model 與 `summaryJSON` 加 `story_points`）、`api/internal/issue/handlers.go`（新增、修改時驗證，送 null 清空；改類型成大型工作或子任務時清空）
+  - 驗證：先在 `api/internal/issue/issue_test.go` 寫會失敗的案例，`go test ./internal/issue/...`；再 `docker compose up -d --build api` 用 curl 打真實 API（`iini` 庫）
+  - commit：`feat: 單新增點數欄位（S11-1）`
+- **S11-2** 詳細面板編輯點數、單清單加點數欄
+  - 檔案：`web/src/api/issues.ts`、`web/src/issues/IssueDetail.vue`、`web/src/views/IssueListView.vue`
+  - 驗證：`npm test && npm run build`；playwright 在 `iini` 庫編輯一張單的點數、清空，看清單欄位（畫面行為，無單元測試可測）
+  - commit：`feat: 詳細面板與單清單顯示點數（S11-2）`
+- **S11-3** Sprint 顯示點數加總
+  - 檔案：`web/src/sprints/points.ts`（新）、`web/src/views/BacklogView.vue`（每個 Sprint 區塊標題）、`web/src/views/BoardView.vue`（進行中 Sprint 標題）
+  - 驗證：先寫 `web/src/sprints/points.test.ts`，`npm test`；再 playwright 截 Backlog 與看板標題
+  - commit：`feat: Sprint 顯示點數加總（S11-3）`
+
+### S12 城市反映點數
+
+- **S12-1** 建築占地依點數變大
+  - 檔案：`web/src/city/layout.ts`（`Building` 加占地尺寸：一格 `CELL` = 3，目前固定 `BUILDING_SIZE` = 2，改成依點數約在 1.2～2.6 之間、沒填用預設、有上限）、`web/src/city/layout.test.ts`、`web/src/city/CityScene.ts`（各部位照占地畫）、`web/src/views/CityView.vue`（圖例說明）
+  - 驗證：先在 `layout.test.ts` 寫會失敗的案例，`npx vitest run src/city`；再 playwright 開 WebGL 截淺色與深色城市
+  - commit：`feat: 城市建築占地反映點數（S12-1）`
+
 ### 測試清單（使用者 2026-10-06 批准）
 
 - `api/internal/auth/auth_test.go`：登入成功；密碼錯 401；停用帳號 401；member 建帳號 403；DB 存的是雜湊
@@ -277,3 +305,6 @@
 - `api/internal/issue/issue_test.go`（S8.5，2026-10-07 批准）：`epic_key` 對 Story 層級、子任務、大型工作、沒有父層的單都正確
 - `web/src/issues/groupByEpic.test.ts`（S8.5，2026-10-07 批准）：依大型工作分組、未分類排最後、區塊依單數由多到少
 - `api/internal/realtime/hub_test.go`（S8 code review 後追加，2026-10-07 批准）：訊息太大被擋；資料庫出錯不當成登入失效（逾時也改用不同關閉碼）；留言／附件／關聯通知帶單號
+- `api/internal/issue/issue_test.go`（S11，2026-10-08 批准）：新增、修改帶點數；送 null 清空；負數、超過 999、超過一位小數回 400；大型工作與子任務填點數回 400；改類型成大型工作或子任務時點數清空；清單回傳 `story_points`
+- `web/src/sprints/points.test.ts`（S11，2026-10-08 批准）：總點數與已完成點數正確；沒填點數的單不計入；小數相加沒有浮點誤差（0.1＋0.2 顯示 0.3）
+- `web/src/city/layout.test.ts`（S12，2026-10-08 批准）：點數越多占地越大；沒填點數用預設大小；點數再大也有上限、不超出格子
