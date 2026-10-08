@@ -16,7 +16,7 @@
 - 對應用各表的 `jira_id`（users 是 `jira_account_id`）；新工具自己建的資料這欄是 NULL
 - 撞號：Jira 單號已被 `jira_id` 是 NULL 或不同的單佔走 → `ErrCollision`，整批不寫，`Report.Collisions` 列出，已軟刪除的本地單標「（已刪除）」（產品內沒有永久刪除，處理步驟見部署文件；使用者決定）
 - Jira 已經沒有的單：不刪，只列在 `Report.MissingInJira`；這次有匯入的單上，Jira 已刪的留言、附件、關聯也只列在 `MissingComments` / `MissingAttachments` / `MissingLinks`（使用者決定）。關聯因此也有 `jira_id`
-- 重匯時 Jira 為準：所有欄位覆寫、新工具裡刪掉的 Jira 資料都會回來——軟刪除的單救回（`Issues.Restored`），硬刪除的留言、附件（重新下載）、關聯重建（使用者決定）；父層先清空再重接
+- 重匯時 Jira 為準：所有欄位覆寫（點數除外，見下）、新工具裡刪掉的 Jira 資料都會回來——軟刪除的單救回（`Issues.Restored`），硬刪除的留言、附件（重新下載）、關聯重建（使用者決定）；父層先清空再重接
 - 成員：先比 `jira_account_id`，再用 displayName 轉小寫比帳號；同名就接上（只補 Jira id 與原本沒有的 email，不改密碼、角色、啟用），沒有就建成停用、沒有密碼的 member（使用者決定）。同名接上的列在 `Report.LinkedUsers`，試跑時請確認是同一個人（Jira displayName 可以自己改，接上後改用 accountId 對應；使用者決定）。displayName 不是合法帳號時改用 `jira-<accountId>`。對應 assignee、reporter、留言作者、附件上傳者（creator 不用）；試跑也會對應附件上傳者，成員數才跟正式跑一樣
 - Sprint：看板上的加上單上提到的；依 closed → future → active 順序寫，避免唯一索引中途撞到；新工具已有自己建的進行中 Sprint 就 `ErrSprintConflict`。日期換成台北的日期
 - 點數不從 Jira 匯入（IINI 沒人填 `customfield_10016`；不匯入重匯才不會清掉本地填的點數，使用者決定）：UPDATE 保留原值，只有新類型不是 Story 層級時清空（DB 的 CHECK 會擋）；`TestReimportKeepsStoryPoints` 鎖住這兩件事
