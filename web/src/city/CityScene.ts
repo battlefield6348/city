@@ -12,20 +12,37 @@ export const TYPE_COLORS: Record<'story' | 'task' | 'feature' | 'bug', string> =
   feature: '#8A6FD1',
   bug: '#E39B2E'
 };
-export const SKY = '#DCEFF2';
-const ROAD = '#6B7480';
 export const BLUEPRINT = '#2F6FD0';
 export const SCAFFOLD = '#A9A08C';
 export const CRANE = '#F2C230';
 export const FLAG = '#EF6F5E';
-// 街區人行道依大型工作的狀態上淡色；未分類用灰
-const DISTRICT_COLORS: Record<IssueStatus | 'none', string> = {
-  todo: '#E3E6DA',
-  idea: '#E3E6DA',
-  in_progress: '#CBE3C0',
-  in_review: '#E9E0C8',
-  done: '#D6DCE6',
-  none: '#D9D9D9'
+
+// 白天（淺色模式）與夜晚（深色模式）只差在環境：天空、道路、人行道、燈光、藍圖樓層；建築本身的類型色不變（使用者決定）
+interface Palette {
+  sky: string;
+  road: string;
+  // 街區人行道依大型工作的狀態上色；未分類用灰
+  district: Record<IssueStatus | 'none', string>;
+  hemi: { sky: string; ground: string; intensity: number };
+  sun: { color: string; intensity: number };
+  // 藍圖樓層：半透明的面往 tint 混 mix，加上藍圖線；夜晚面跟線都偏亮藍、線更實，看起來在發光
+  ghost: { tint: string; mix: number; opacity: number; wire: string; wireOpacity: number };
+}
+const DAY: Palette = {
+  sky: '#DCEFF2',
+  road: '#6B7480',
+  district: { todo: '#E3E6DA', idea: '#E3E6DA', in_progress: '#CBE3C0', in_review: '#E9E0C8', done: '#D6DCE6', none: '#D9D9D9' },
+  hemi: { sky: '#ffffff', ground: '#9aa3ad', intensity: 1.1 },
+  sun: { color: '#fff6e5', intensity: 1.6 },
+  ghost: { tint: '#ffffff', mix: 0.75, opacity: 0.3, wire: BLUEPRINT, wireOpacity: 0.6 }
+};
+const NIGHT: Palette = {
+  sky: '#0D1524',
+  road: '#28303D',
+  district: { todo: '#3A403C', idea: '#3A403C', in_progress: '#2E4636', in_review: '#4A4333', done: '#323A48', none: '#38393D' },
+  hemi: { sky: '#9db4d8', ground: '#1c2230', intensity: 0.85 },
+  sun: { color: '#c4d6f5', intensity: 1.1 },
+  ghost: { tint: '#3d8bff', mix: 0.6, opacity: 0.35, wire: '#7cc4ff', wireOpacity: 0.95 }
 };
 
 const PLATE_TOP = 0.3; // 街區人行道的高度
@@ -72,6 +89,10 @@ export class CityScene {
   // 起重機、旗子：一棟一組，篩選掉時直接隱藏
   private props: THREE.Object3D[] = [];
   private dimmed = new Set<string>();
+  private palette = DAY;
+  private layout: CityLayout | null = null;
+  private hemi = new THREE.HemisphereLight();
+  private sun = new THREE.DirectionalLight();
   private hovered: string | null = null;
   private frame = 0;
   private resizeObserver: ResizeObserver;
@@ -96,10 +117,10 @@ export class CityScene {
     this.labels.domElement.className = 'city-labels';
     container.appendChild(this.labels.domElement);
 
-    this.scene.background = new THREE.Color(SKY);
-    this.scene.fog = new THREE.Fog(SKY, 180, 460);
-    this.scene.add(new THREE.HemisphereLight('#ffffff', '#9aa3ad', 1.1));
-    const sun = new THREE.DirectionalLight('#fff6e5', 1.6);
+    this.scene.fog = new THREE.Fog(DAY.sky, 180, 460);
+    this.applyPalette();
+    this.scene.add(this.hemi);
+    const sun = this.sun;
     sun.position.set(-60, 110, 40);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -131,12 +152,13 @@ export class CityScene {
 
   /** 換一份佈局就整座城市重建（四百多棟重建很快，不必做差異更新）。fitCamera 為 true 時鏡頭拉到看得到全城。 */
   setLayout(layout: CityLayout, fitCamera: boolean) {
+    this.layout = layout;
     this.clearCity();
 
     // 地面整片是道路，街區是墊高的人行道
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(layout.width + 24, layout.depth + 24),
-      new THREE.MeshLambertMaterial({ color: ROAD })
+      new THREE.MeshLambertMaterial({ color: this.palette.road })
     );
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
@@ -151,6 +173,26 @@ export class CityScene {
       this.controls.target.set(0, 0, 0);
       this.controls.update();
     }
+  }
+
+  /** 深色模式是夜晚：換天空與燈光，再用同一份佈局重建（顏色在建立時決定），鏡頭不動。 */
+  setTheme(dark: boolean) {
+    const next = dark ? NIGHT : DAY;
+    if (next === this.palette) return;
+    this.palette = next;
+    this.applyPalette();
+    if (this.layout) this.setLayout(this.layout, false);
+  }
+
+  private applyPalette() {
+    const p = this.palette;
+    this.scene.background = new THREE.Color(p.sky);
+    (this.scene.fog as THREE.Fog).color.set(p.sky);
+    this.hemi.color.set(p.hemi.sky);
+    this.hemi.groundColor.set(p.hemi.ground);
+    this.hemi.intensity = p.hemi.intensity;
+    this.sun.color.set(p.sun.color);
+    this.sun.intensity = p.sun.intensity;
   }
 
   /** 篩選：不符合的建築退到背景（不移除，城市格局才不會跳動），也不能點。 */
@@ -177,7 +219,7 @@ export class CityScene {
   private addDistrict(d: District) {
     const plate = new THREE.Mesh(
       new THREE.BoxGeometry(d.width, PLATE_TOP, d.depth),
-      new THREE.MeshLambertMaterial({ color: DISTRICT_COLORS[d.status ?? 'none'] })
+      new THREE.MeshLambertMaterial({ color: this.palette.district[d.status ?? 'none'] })
     );
     plate.position.set(d.x + d.width / 2, PLATE_TOP / 2, d.z + d.depth / 2);
     plate.receiveShadow = true;
@@ -215,16 +257,17 @@ export class CityScene {
 
     // 藍圖樓層（招牌）：還沒完成的子任務畫成半透明＋藍圖線，建築看起來正在往上長
     const ghostItems = ghost.map(([b, f]) => ({ b, x: b.x, y: floorY(f), z: b.z }));
+    const gp = this.palette.ghost;
     this.addLayer(
       floorGeo,
-      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.3, depthWrite: false }),
-      ghostItems.map((g) => ({ ...g, color: new THREE.Color('#ffffff').lerp(typeColor(g.b.type), 0.25) })),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: gp.opacity, depthWrite: false }),
+      ghostItems.map((g) => ({ ...g, color: typeColor(g.b.type).lerp(new THREE.Color(gp.tint), gp.mix) })),
       { pickable: true }
     );
     this.addLayer(
       floorGeo,
-      new THREE.MeshBasicMaterial({ wireframe: true, transparent: true, opacity: 0.6 }),
-      ghostItems.map((g) => ({ ...g, color: new THREE.Color(BLUEPRINT) })),
+      new THREE.MeshBasicMaterial({ wireframe: true, transparent: true, opacity: gp.wireOpacity }),
+      ghostItems.map((g) => ({ ...g, color: new THREE.Color(gp.wire) })),
       {}
     );
 
@@ -314,7 +357,7 @@ export class CityScene {
 
   // 依篩選與 hover 重新上色：從原色算，不會越混越淡
   private paint() {
-    const sky = new THREE.Color(SKY);
+    const sky = new THREE.Color(this.palette.sky);
     const c = new THREE.Color();
     for (const { mesh, owners, base } of this.layers) {
       owners.forEach((b, i) => {

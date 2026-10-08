@@ -253,7 +253,7 @@
   - 驗證：`npm test && npm run build`；playwright 在淺色與深色下各截 5 個頁面與詳細面板，切換後重新整理仍記得
   - commit：`feat: 新增深色模式切換（S10-1）`
 - **S10-2** 深色時 3D 城市改成夜晚
-  - 檔案：`web/src/city/CityScene.ts`（`setTheme`，只換顏色與燈光、不重建、不動鏡頭）、`web/src/views/CityView.vue`（跟著主題呼叫、圖例顏色）
+  - 檔案：`web/src/city/CityScene.ts`（`setTheme`：換天空與燈光，再用同一份佈局重建，人行道與藍圖的顏色在建立時決定；鏡頭不動）、`web/src/views/CityView.vue`（跟著主題呼叫、圖例顏色）
   - 驗證：`npm test && npm run build`；playwright 開 WebGL 截淺色與深色的城市，切換時鏡頭不跳
   - commit：`feat: 深色模式的夜晚城市（S10-2）`
 - 不新增測試（行為在畫面上，用截圖驗）

@@ -11,12 +11,14 @@ import { layoutCity, STAGE_LABELS, type Building, type Stage } from '@/city/layo
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import { useAuthStore } from '@/stores/auth';
 import { usePeopleStore } from '@/stores/people';
+import { useThemeStore } from '@/stores/theme';
 import { onDataChange } from '@/realtime';
 
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
 const people = usePeopleStore();
+const theme = useThemeStore();
 const message = useMessage();
 
 const issues = ref<IssueSummary[]>([]);
@@ -97,8 +99,14 @@ onMounted(async () => {
     hover: (b, x, y) => (tip.value = b ? { b, x, y } : null)
   });
   if (import.meta.env.DEV) (window as unknown as { __city: CityScene }).__city = scene.value;
+  scene.value.setTheme(theme.isDark);
   await load(true);
 });
+// 深色模式是夜晚的城市；切換時鏡頭不動
+watch(
+  () => theme.isDark,
+  (dark) => scene.value?.setTheme(dark)
+);
 onBeforeUnmount(() => scene.value?.dispose());
 
 // 詳細面板跟著網址 /city/:key；面板裡改了狀態或子任務，建築外觀要跟著變
@@ -204,6 +212,9 @@ onBeforeUnmount(offChange);
 .muted {
   color: var(--iini-text-muted);
   font-size: 12px;
+}
+.muted a {
+  color: var(--iini-accent);
 }
 .stage-wrap {
   flex: 1;
