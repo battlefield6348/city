@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 
 import type { IssueStatus, IssueType } from '@/api/issues';
-import { LOT_PAD, type Building, type CityLayout, type District } from './layout';
+import { LOT_PAD, ROAD, type Building, type CityLayout, type District, type Intersection, type RoadSegment } from './layout';
 
 // 配色：SimCity 的分區色（住宅綠、商業藍、公共紫、工業琥珀）對應單的類型；其餘都是安靜的中性色
 export const TYPE_COLORS: Record<'story' | 'task' | 'feature' | 'bug', string> = {
@@ -27,6 +27,8 @@ interface Palette {
   sun: { color: string; intensity: number };
   // 藍圖樓層：半透明的面往 tint 混 mix，加上藍圖線；夜晚面跟線都偏亮藍、線更實，看起來在發光
   ghost: { tint: string; mix: number; opacity: number; wire: string; wireOpacity: number };
+  // 街道家具：人行道緣（街區外圈）、路面標線、燈桿、路燈燈頭；glow 是路燈照在地上的光暈（白天 0 不畫）
+  street: { curb: string; marking: string; pole: string; lamp: string; glow: number };
 }
 const DAY: Palette = {
   sky: '#DCEFF2',
@@ -34,7 +36,8 @@ const DAY: Palette = {
   district: { todo: '#E3E6DA', idea: '#E3E6DA', in_progress: '#CBE3C0', in_review: '#E9E0C8', done: '#D6DCE6', none: '#D9D9D9' },
   hemi: { sky: '#ffffff', ground: '#9aa3ad', intensity: 1.1 },
   sun: { color: '#fff6e5', intensity: 1.6 },
-  ghost: { tint: '#ffffff', mix: 0.75, opacity: 0.3, wire: BLUEPRINT, wireOpacity: 0.6 }
+  ghost: { tint: '#ffffff', mix: 0.75, opacity: 0.3, wire: BLUEPRINT, wireOpacity: 0.6 },
+  street: { curb: '#C3C8CE', marking: '#F7F4EA', pole: '#5C636B', lamp: '#E4E0D2', glow: 0 }
 };
 const NIGHT: Palette = {
   sky: '#0D1524',
@@ -42,7 +45,8 @@ const NIGHT: Palette = {
   district: { todo: '#5E6862', idea: '#5E6862', in_progress: '#4C7258', in_review: '#7A6E52', done: '#56637A', none: '#5C5E64' },
   hemi: { sky: '#9db4d8', ground: '#1c2230', intensity: 0.85 },
   sun: { color: '#c4d6f5', intensity: 1.1 },
-  ghost: { tint: '#3d8bff', mix: 0.6, opacity: 0.35, wire: '#7cc4ff', wireOpacity: 0.95 }
+  ghost: { tint: '#3d8bff', mix: 0.6, opacity: 0.35, wire: '#7cc4ff', wireOpacity: 0.95 },
+  street: { curb: '#76808F', marking: '#C9CCD3', pole: '#9AA3B2', lamp: '#FFD68A', glow: 0.5 }
 };
 
 const PLATE_TOP = 0.3; // 街區人行道的高度
@@ -50,16 +54,54 @@ const FLOOR_HEIGHT = 0.8;
 const FLOOR_GAP = 0.06; // 樓層之間留一點縫，看得出幾層
 const DIM_MIX = 0.88; // 變淡的建築往天空色混多少
 
+// 街道家具照真實比例（1 單位約 3.75 公尺，樓層 0.8 約一層樓），之後第一人稱走進城市時不用重做
+const CURB_WIDTH = 0.6; // 街區外圈的人行道寬
+const DASH = 0.8; // 中心虛線一段的長度
+const DASH_GAP = 0.7;
+const ZEBRA_STRIPES = 6;
+const LAMP_SPACING = 7; // 路燈間距
+// 紅綠燈週期（秒）：東西向綠 → 黃 → 紅，南北向反過來；全城同步
+const GREEN_SECONDS = 6;
+const YELLOW_SECONDS = 2;
+const SIGNAL_ON = { red: '#FF3B30', yellow: '#FFC400', green: '#2EE66B' } as const;
+const SIGNAL_OFF = '#2A2F36';
+type SignalColor = keyof typeof SIGNAL_ON;
+
 const typeColor = (t: IssueType) => new THREE.Color(TYPE_COLORS[t as keyof typeof TYPE_COLORS] ?? '#999999');
 // 空地地基：類型色往白混 35%（圖例用 Story 的）
 const lotColor = (t: IssueType) => typeColor(t).lerp(new THREE.Color('#ffffff'), 0.35);
 export const LOT_COLOR = '#' + lotColor('story').getHexString();
+
+// 路燈光暈：中間亮、往外淡掉的圓（畫在 canvas 上當貼圖），不然看起來是一塊硬邊的圓盤
+function glowTexture() {
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  return new THREE.CanvasTexture(canvas);
+}
 
 export interface CitySceneEvents {
   // 點到建築（單號）；點到空白處給 null
   pick: (key: string | null) => void;
   // 滑過建築時給 tooltip 用的資料與容器內座標；離開建築給 null
   hover: (b: Building | null, x: number, y: number) => void;
+}
+
+// 一個街道家具 instance：位置、三軸縮放、（要逐個上色時）顏色
+interface Decor {
+  x: number;
+  y: number;
+  z: number;
+  sx?: number;
+  sy?: number;
+  sz?: number;
+  color?: THREE.Color;
 }
 
 // 一組 InstancedMesh：第 i 個 instance 屬於 owners[i]，base[i] 是它原本的顏色
@@ -88,6 +130,9 @@ export class CityScene {
   private layers: Layer[] = [];
   // 起重機、旗子：一棟一組，篩選掉時直接隱藏
   private props: THREE.Object3D[] = [];
+  // 紅綠燈的燈：每座三顆（紅、黃、綠），axis 是它管哪個方向的車；phase 變了才重新上色
+  private signals: { mesh: THREE.InstancedMesh; lights: { axis: 'ew' | 'ns'; color: SignalColor }[] } | null = null;
+  private signalPhase = -1;
   private dimmed = new Set<string>();
   private palette = DAY;
   private layout: CityLayout | null = null;
@@ -164,6 +209,7 @@ export class CityScene {
     ground.receiveShadow = true;
     this.city.add(ground);
     for (const d of layout.districts) this.addDistrict(d);
+    this.addStreets(layout);
     this.addBuildings(layout.buildings);
     this.paint();
 
@@ -236,6 +282,152 @@ export class CityScene {
     const label = new CSS2DObject(sign);
     label.position.set(d.x + d.width / 2, PLATE_TOP + 0.1, d.z);
     this.city.add(label);
+  }
+
+  /** 道路與街道家具：人行道、中心虛線、斑馬線、紅綠燈、路燈。不能點、篩選時也不變淡（是環境不是單）。 */
+  private addStreets(layout: CityLayout) {
+    const st = this.palette.street;
+    const box = new THREE.BoxGeometry(1, 1, 1);
+    const lambert = (color: string) => new THREE.MeshLambertMaterial({ color });
+
+    // 人行道：街區最外圈一條淺灰的緣，比街區略高
+    const curbs: Decor[] = [];
+    for (const d of layout.districts) {
+      const y = PLATE_TOP + 0.03;
+      const cx = d.x + d.width / 2;
+      const cz = d.z + d.depth / 2;
+      curbs.push(
+        { x: cx, y, z: d.z + CURB_WIDTH / 2, sx: d.width, sy: 0.06, sz: CURB_WIDTH },
+        { x: cx, y, z: d.z + d.depth - CURB_WIDTH / 2, sx: d.width, sy: 0.06, sz: CURB_WIDTH },
+        { x: d.x + CURB_WIDTH / 2, y, z: cz, sx: CURB_WIDTH, sy: 0.06, sz: d.depth },
+        { x: d.x + d.width - CURB_WIDTH / 2, y, z: cz, sx: CURB_WIDTH, sy: 0.06, sz: d.depth }
+      );
+    }
+    this.addDecor(box, lambert(st.curb), curbs);
+
+    // 路面標線：每段路中間一條虛線，兩端（路口外）各一道斑馬線
+    const marks: Decor[] = [];
+    const lamps: { x: number; z: number; dx: number; dz: number }[] = [];
+    layout.roads.forEach((r, ri) => {
+      const ew = r.z1 === r.z2;
+      const len = ew ? r.x2 - r.x1 : r.z2 - r.z1;
+      // 沿路方向的位置 t（0 是起點路口中心）→ 世界座標；across 是橫跨路面的偏移
+      const at = (t: number, across = 0) => (ew ? { x: r.x1 + t, z: r.z1 + across } : { x: r.x1 + across, z: r.z1 + t });
+      const along = (l: number, w: number) => (ew ? { sx: l, sz: w } : { sx: w, sz: l });
+      const zebraDepth = 0.7;
+      const start = ROAD / 2 + 0.25 + zebraDepth + 0.4; // 路口、斑馬線之後才開始畫虛線
+      const free = len - start * 2;
+      if (free < DASH) return; // 太短的路段（兩個路口幾乎貼著）不畫標線也不放路燈
+      const n = Math.floor((free + DASH_GAP) / (DASH + DASH_GAP));
+      const used = n * DASH + (n - 1) * DASH_GAP;
+      for (let i = 0; i < n; i++) {
+        const t = start + (free - used) / 2 + i * (DASH + DASH_GAP) + DASH / 2;
+        marks.push({ ...at(t), y: 0.01, sy: 0.02, ...along(DASH, 0.12) });
+      }
+      for (const t of [ROAD / 2 + 0.25 + zebraDepth / 2, len - ROAD / 2 - 0.25 - zebraDepth / 2]) {
+        for (let k = 0; k < ZEBRA_STRIPES; k++) {
+          const across = -ROAD / 2 + (ROAD / ZEBRA_STRIPES) * (k + 0.5);
+          marks.push({ ...at(t, across), y: 0.01, sy: 0.02, ...along(zebraDepth, (ROAD / ZEBRA_STRIPES) * 0.55) });
+        }
+      }
+      // 路燈：沿路每 LAMP_SPACING 一盞，立在路邊，每段路換一邊
+      const side = ri % 2 ? 1 : -1;
+      const lampCount = Math.floor(free / LAMP_SPACING);
+      for (let i = 1; i <= lampCount; i++) {
+        const p = at(start + (free / (lampCount + 1)) * i, side * (ROAD / 2 + 0.25));
+        lamps.push({ ...p, dx: ew ? 0 : -side, dz: ew ? -side : 0 });
+      }
+    });
+    this.addDecor(box, lambert(st.marking), marks);
+
+    // 路燈：燈桿、往路面伸出去的橫桿、燈頭（不受光照，夜晚看起來亮著），夜晚再加一圈地上的光暈
+    const reach = 0.45;
+    const poleH = 2;
+    this.addDecor(box, lambert(st.pole), lamps.flatMap((l) => [
+      { x: l.x, y: poleH / 2, z: l.z, sx: 0.07, sy: poleH, sz: 0.07 },
+      { x: l.x + (l.dx * reach) / 2, y: poleH, z: l.z + (l.dz * reach) / 2, sx: l.dx ? reach : 0.05, sy: 0.05, sz: l.dz ? reach : 0.05 }
+    ]), true);
+    this.addDecor(box, new THREE.MeshBasicMaterial({ color: st.lamp }), lamps.map((l) => (
+      { x: l.x + l.dx * reach, y: poleH - 0.04, z: l.z + l.dz * reach, sx: 0.3, sy: 0.06, sz: 0.3 }
+    )));
+    if (st.glow > 0) {
+      const glow = new THREE.MeshBasicMaterial({
+        color: st.lamp, map: glowTexture(), transparent: true, opacity: st.glow, depthWrite: false, blending: THREE.AdditiveBlending
+      });
+      const disc = new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2);
+      this.addDecor(disc, glow, lamps.map((l) => ({ x: l.x + l.dx * reach, y: 0.03, z: l.z + l.dz * reach, sx: 1.3, sz: 1.3 })));
+    }
+
+    this.addSignals(layout.intersections, box, lambert(st.pole));
+  }
+
+  // 紅綠燈：丁字和十字路口對角各一座，一座管東西向、一座管南北向；燈頭兩面都有燈
+  private addSignals(nodes: Intersection[], box: THREE.BoxGeometry, poleMat: THREE.Material) {
+    const c = ROAD / 2 + 0.3;
+    const posts = nodes
+      .filter((n) => n.arms >= 3)
+      .flatMap((n) => [
+        { x: n.x - c, z: n.z - c, axis: 'ew' as const },
+        { x: n.x + c, z: n.z + c, axis: 'ns' as const }
+      ]);
+    if (!posts.length) return;
+    const poleH = 1.3;
+    const headH = 0.55;
+    this.addDecor(box, poleMat, posts.flatMap((p) => [
+      { x: p.x, y: poleH / 2, z: p.z, sx: 0.07, sy: poleH, sz: 0.07 },
+      { x: p.x, y: poleH + headH / 2, z: p.z, sx: 0.2, sy: headH, sz: 0.2 }
+    ]), true);
+    // 燈：沿著它管的方向凸出燈頭兩面
+    const lights: { axis: 'ew' | 'ns'; color: SignalColor }[] = [];
+    const items: Decor[] = [];
+    for (const p of posts) {
+      (['red', 'yellow', 'green'] as const).forEach((color, i) => {
+        lights.push({ axis: p.axis, color });
+        const along = p.axis === 'ew' ? { sx: 0.26, sz: 0.13 } : { sx: 0.13, sz: 0.26 };
+        items.push({ x: p.x, y: poleH + headH - 0.1 - i * 0.17, z: p.z, sy: 0.13, ...along, color: new THREE.Color(SIGNAL_OFF) });
+      });
+    }
+    const mesh = this.addDecor(box, new THREE.MeshBasicMaterial(), items)!;
+    this.signals = { mesh, lights };
+    this.signalPhase = -1;
+    this.updateSignals();
+  }
+
+  // 依時間決定每個方向亮哪一顆，週期內換相位時才重新上色
+  private updateSignals() {
+    if (!this.signals) return;
+    const cycle = (GREEN_SECONDS + YELLOW_SECONDS) * 2;
+    const t = (performance.now() / 1000) % cycle;
+    const half = GREEN_SECONDS + YELLOW_SECONDS;
+    const phase = t < GREEN_SECONDS ? 0 : t < half ? 1 : t < half + GREEN_SECONDS ? 2 : 3;
+    if (phase === this.signalPhase) return;
+    this.signalPhase = phase;
+    // 相位 0、1 是東西向放行（綠、黃），2、3 是南北向
+    const lit = (axis: 'ew' | 'ns'): SignalColor => {
+      const go = axis === 'ew' ? phase < 2 : phase >= 2;
+      if (!go) return 'red';
+      return phase % 2 === 0 ? 'green' : 'yellow';
+    };
+    const { mesh, lights } = this.signals;
+    const c = new THREE.Color();
+    lights.forEach((l, i) => mesh.setColorAt(i, c.set(lit(l.axis) === l.color ? SIGNAL_ON[l.color] : SIGNAL_OFF)));
+    mesh.instanceColor!.needsUpdate = true;
+  }
+
+  // 環境用的 InstancedMesh：不能點、不參與篩選；sx/sy/sz 是三個軸的縮放（沒給是 1）
+  private addDecor(geo: THREE.BufferGeometry, mat: THREE.Material, items: Decor[], castShadow = false) {
+    if (!items.length) return null;
+    const mesh = new THREE.InstancedMesh(geo, mat, items.length);
+    const m = new THREE.Matrix4();
+    items.forEach((it, i) => {
+      m.makeScale(it.sx ?? 1, it.sy ?? 1, it.sz ?? 1).setPosition(it.x, it.y, it.z);
+      mesh.setMatrixAt(i, m);
+      if (it.color) mesh.setColorAt(i, it.color);
+    });
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = true;
+    this.city.add(mesh);
+    return mesh;
   }
 
   private addBuildings(list: Building[]) {
@@ -381,13 +573,18 @@ export class CityScene {
       if (o instanceof THREE.InstancedMesh) o.dispose();
       if (o instanceof THREE.Mesh) {
         o.geometry.dispose();
-        (Array.isArray(o.material) ? o.material : [o.material]).forEach((mt) => mt.dispose());
+        // 材質的 dispose 不會連貼圖一起釋放（路燈光暈有貼圖）
+        (Array.isArray(o.material) ? o.material : [o.material]).forEach((mt) => {
+          (mt as THREE.MeshBasicMaterial).map?.dispose();
+          mt.dispose();
+        });
       }
       if (o instanceof CSS2DObject) o.element.remove();
     });
     this.city.clear();
     this.layers = [];
     this.props = [];
+    this.signals = null;
   }
 
   private pick(e: PointerEvent): Building | null {
@@ -447,6 +644,7 @@ export class CityScene {
   private loop = () => {
     this.frame = requestAnimationFrame(this.loop);
     this.controls.update();
+    this.updateSignals();
     this.renderer.render(this.scene, this.camera);
     this.labels.render(this.scene, this.camera);
     this.frames++;

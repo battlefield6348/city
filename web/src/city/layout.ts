@@ -52,9 +52,27 @@ export interface District {
   buildingCount: number;
 }
 
+// 道路中心線的一段：兩端都是路口中心，沿 x 或沿 z（x1 <= x2、z1 <= z2）
+export interface RoadSegment {
+  x1: number;
+  z1: number;
+  x2: number;
+  z2: number;
+}
+
+// 路口：arms 是接了幾段路（2 轉角、3 丁字、4 十字）
+export interface Intersection {
+  x: number;
+  z: number;
+  arms: number;
+}
+
 export interface CityLayout {
   districts: District[];
   buildings: Building[];
+  // 路網：街區之間與整座城市外圍一圈的道路（寬 ROAD）
+  roads: RoadSegment[];
+  intersections: Intersection[];
   // 整座城市的範圍（以原點為中心）
   width: number;
   depth: number;
@@ -65,7 +83,7 @@ export const CELL = 3;
 export const BUILDING_SIZE = 2; // 沒填點數時的占地
 export const LOT_PAD = 0.4; // 地基比樓層每邊多出的總寬
 const PADDING = 1.5; // 街區內四周留白
-const ROAD = 3; // 街區之間的道路寬
+export const ROAD = 3; // 街區之間的道路寬
 const EMPTY_DISTRICT_CELLS = 1; // 沒有建築的街區也留一格空地
 
 // 點數對應占地（使用者決定用占地反映點數，高度已是子任務數）：0 點最小，13 點以上封頂；
@@ -117,19 +135,25 @@ export function layoutCity(issues: IssueSummary[]): CityLayout {
   // 街區一排一排擺（shelf packing）；每排目標寬度取總面積開根號，讓整座城市接近正方形
   const totalArea = sized.reduce((s, d) => s + (d.width + ROAD) * (d.depth + ROAD), 0);
   const targetWidth = Math.max(Math.sqrt(totalArea), ...sized.map((d) => d.width));
-  const placed: { d: (typeof sized)[number]; x: number; z: number }[] = [];
+  type Placed = { d: (typeof sized)[number]; x: number; z: number };
+  const placed: Placed[] = [];
+  // 每一排的街區（給路網用）
+  const rows: { z: number; depth: number; items: Placed[] }[] = [];
   let x = 0;
   let z = 0;
-  let rowDepth = 0;
   for (const d of sized) {
-    if (x > 0 && x + d.width > targetWidth) {
+    let row = rows[rows.length - 1];
+    if (!row || (x > 0 && x + d.width > targetWidth)) {
+      if (row) z += row.depth + ROAD;
       x = 0;
-      z += rowDepth + ROAD;
-      rowDepth = 0;
+      row = { z, depth: 0, items: [] };
+      rows.push(row);
     }
-    placed.push({ d, x, z });
+    const p = { d, x, z };
+    placed.push(p);
+    row.items.push(p);
     x += d.width + ROAD;
-    rowDepth = Math.max(rowDepth, d.depth);
+    row.depth = Math.max(row.depth, d.depth);
   }
   const width = Math.max(...placed.map((p) => p.x + p.d.width), 0);
   const depth = Math.max(...placed.map((p) => p.z + p.d.depth), 0);
@@ -175,5 +199,44 @@ export function layoutCity(issues: IssueSummary[]): CityLayout {
     });
   }
 
-  return { districts, buildings, width, depth };
+  const { roads, intersections } = roadNetwork(rows, width, ox, oz);
+  return { districts, buildings, roads, intersections, width, depth };
+}
+
+// 路網：每排上下各一條東西向的路（第一排上方、最後一排下方是外圍），左右外圍各一條南北向的路，
+// 同一排相鄰街區之間是南北向的路、接到上下兩條東西向的路。座標都在路中心線上
+function roadNetwork(
+  rows: { z: number; depth: number; items: { d: { width: number }; x: number }[] }[],
+  width: number,
+  ox: number,
+  oz: number
+): { roads: RoadSegment[]; intersections: Intersection[] } {
+  if (!rows.length) return { roads: [], intersections: [] };
+  const ewZ = [-ROAD / 2, ...rows.map((r) => r.z + r.depth + ROAD / 2)];
+  const edges = [-ROAD / 2, width + ROAD / 2];
+  // 第 i 排街區之間南北向道路的 x
+  const between = rows.map((r) => r.items.slice(0, -1).map((p) => p.x + p.d.width + ROAD / 2));
+
+  const roads: RoadSegment[] = [];
+  const seg = (x1: number, z1: number, x2: number, z2: number) =>
+    roads.push({ x1: x1 + ox, z1: z1 + oz, x2: x2 + ox, z2: z2 + oz });
+  for (let i = 0; i < rows.length; i++) {
+    for (const ex of [...edges, ...between[i]!]) seg(ex, ewZ[i]!, ex, ewZ[i + 1]!);
+  }
+  // 東西向的路被接上來的南北向道路切成一段一段（上一排往下接、這一排往上接，還有左右外圍）
+  ewZ.forEach((ez, k) => {
+    const xs = [...new Set([...edges, ...(between[k - 1] ?? []), ...(between[k] ?? [])])].sort((a, b) => a - b);
+    for (let j = 0; j + 1 < xs.length; j++) seg(xs[j]!, ez, xs[j + 1]!, ez);
+  });
+
+  const nodes = new Map<string, Intersection>();
+  for (const r of roads) {
+    for (const [px, pz] of [[r.x1, r.z1], [r.x2, r.z2]] as const) {
+      const k = `${px},${pz}`;
+      const node = nodes.get(k) ?? { x: px, z: pz, arms: 0 };
+      node.arms++;
+      nodes.set(k, node);
+    }
+  }
+  return { roads, intersections: [...nodes.values()] };
 }

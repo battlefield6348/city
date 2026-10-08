@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { IssueSummary, IssueStatus, IssueType } from '@/api/issues';
-import { BUILDING_SIZE, CELL, LOT_PAD, layoutCity } from './layout';
+import { BUILDING_SIZE, CELL, LOT_PAD, ROAD, layoutCity } from './layout';
 
 let n = 0;
 function issue(type: IssueType, status: IssueStatus, parent: string | null, children = 0, done = 0): IssueSummary {
@@ -108,5 +108,45 @@ describe('建築占地反映點數', () => {
   it('點數再大也有上限，連地基都不超出格子', () => {
     expect(sizeOf(999)).toBe(sizeOf(100));
     expect(sizeOf(999) + LOT_PAD).toBeLessThan(CELL);
+  });
+});
+
+describe('路網', () => {
+  it('道路不壓到街區，每段兩端都是路口', () => {
+    const { roads, intersections, districts } = layoutCity(sample());
+    expect(roads.length).toBeGreaterThan(0);
+    for (const r of roads) {
+      expect(r.x1 === r.x2 || r.z1 === r.z2).toBe(true);
+      // 路面（中心線往兩側各 ROAD/2）不含兩端路口，和每個街區都不重疊
+      const ew = r.z1 === r.z2;
+      const minX = ew ? r.x1 + ROAD / 2 : r.x1 - ROAD / 2;
+      const maxX = ew ? r.x2 - ROAD / 2 : r.x2 + ROAD / 2;
+      const minZ = ew ? r.z1 - ROAD / 2 : r.z1 + ROAD / 2;
+      const maxZ = ew ? r.z2 + ROAD / 2 : r.z2 - ROAD / 2;
+      for (const d of districts) {
+        const overlap = minX < d.x + d.width && maxX > d.x && minZ < d.z + d.depth && maxZ > d.z;
+        expect(overlap).toBe(false);
+      }
+      for (const [x, z] of [[r.x1, r.z1], [r.x2, r.z2]]) {
+        expect(intersections.some((i) => i.x === x && i.z === z)).toBe(true);
+      }
+    }
+  });
+
+  it('外圍一圈路包住整座城市，四個角是轉角', () => {
+    const { intersections, width, depth } = layoutCity(sample());
+    const corners = intersections.filter((i) => i.arms === 2);
+    expect(corners).toHaveLength(4);
+    for (const c of corners) {
+      expect(Math.abs(c.x)).toBe(width / 2 + ROAD / 2);
+      expect(Math.abs(c.z)).toBe(depth / 2 + ROAD / 2);
+    }
+    expect(intersections.every((i) => i.arms >= 2 && i.arms <= 4)).toBe(true);
+  });
+
+  it('沒有資料就沒有路', () => {
+    const empty = layoutCity([]);
+    expect(empty.roads).toEqual([]);
+    expect(empty.intersections).toEqual([]);
   });
 });

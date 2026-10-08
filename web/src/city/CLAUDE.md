@@ -4,9 +4,9 @@
 
 ## 關鍵檔案
 
-- `layout.ts`：`layoutCity(issues)` → `{ districts, buildings, width, depth }`；`STAGE_BY_STATUS`、`STAGE_LABELS`；尺寸常數 `CELL`、`BUILDING_SIZE`（沒填點數時的占地）、`LOT_PAD`；`buildingSize(points)`（點數→占地）
+- `layout.ts`：`layoutCity(issues)` → `{ districts, buildings, roads, intersections, width, depth }`；`STAGE_BY_STATUS`、`STAGE_LABELS`；尺寸常數 `CELL`、`BUILDING_SIZE`（沒填點數時的占地）、`LOT_PAD`、`ROAD`（路寬）；`buildingSize(points)`（點數→占地）
 - `CityScene.ts`：`CityScene` 類別，建構時掛在容器上（WebGL canvas＋CSS2D 標籤層），`setLayout(layout, fitCamera)` 整城重建、`setDimmed(keys)` 篩選、`setTheme(dark)`（深色模式是夜晚：換天空、霧、燈光後用上次的佈局 `setLayout(layout, false)` 重建，鏡頭不動）、`dispose()`；events `pick(key)`（只有左鍵、拖曳旋轉後放開不算；右鍵是平移）、`hover(building, x, y)`；`fps`（每秒更新，開發模式下掛在 `window.__city` 給 playwright 量）；配色常數 `TYPE_COLORS`、`BLUEPRINT`、`SCAFFOLD`、`CRANE`、`FLAG`、`LOT_COLOR`（圖例用的地基色，跟場景同一個算法）
-- `layout.test.ts`：同資料排出同城市（跟輸入順序無關、不重疊、在街區內）、樓層數、狀態對應外觀、占地反映點數（`npm test`）；測試資料要填齊 `IssueSummary` 的必填欄位（含 `story_points`），`npm run build` 的 vue-tsc 也會檢查測試檔
+- `layout.test.ts`：同資料排出同城市（跟輸入順序無關、不重疊、在街區內）、樓層數、狀態對應外觀、占地反映點數、路網（路不壓街區、兩端是路口、外圍四角是轉角）（`npm test`）；測試資料要填齊 `IssueSummary` 的必填欄位（含 `story_points`），`npm run build` 的 vue-tsc 也會檢查測試檔
 
 ## 慣例與約束
 
@@ -17,13 +17,17 @@
 - 排列：街區依建築數由多到少（一樣多依單號，「未分類」排同數量最後），每個街區排成接近正方形的格子，街區之間留道路，用 shelf packing 一排一排擺、整座城市以原點為中心；建築依單號排。改排列規則時 `layout.test.ts` 的街區順序要跟著改
 - `layout.ts` 只算座標，不碰 Three.js；畫面相關的東西放 `CityScene.ts`
 - 畫法：同類方塊各一個 InstancedMesh（實心樓層、藍圖樓層、藍圖線框、地基、鷹架立柱），點擊用 instanceId 對回單號；樓層與地基的幾何是單位寬，`addLayer` 的 `w` 依每棟占地水平縮放（raycast 會算進 instance matrix，縮放後照樣點得到）；起重機（施工中）與旗子（驗收中）棟數少，一棟一組；起重機立柱在 `size / 2 - 0.3`（跟著占地內縮，不然 0 點的建築起重機會懸在屋頂外）。四百多棟整城重建很快，不做差異更新；重建時 InstancedMesh 要呼叫自己的 `dispose()`（只 dispose geometry / material 不會釋放 instance buffer）
+- 路網（`roadNetwork`）：`roads` 是路中心線的一段、兩端都是路口中心；每排上下各一條東西向的路（第一排上方、最後一排下方是外圍），左右外圍各一條南北向的路，同排相鄰街區之間是南北向的路。街區寬都是 3 的倍數，不同排的南北向路要嘛對齊（十字）、要嘛至少錯開一個路寬，不會半重疊；太短的路段（兩路口貼著）不畫標線、不放路燈。排尾到城市右緣、矮街區下方的空白是沒有標線的柏油
+- 街道家具（`addStreets`）：街區外圈一條人行道緣、每段路的中心虛線、兩端斑馬線、路燈（夜晚加上 canvas 漸層貼圖的光暈，白天 `glow` 為 0 不畫）、丁字與十字路口對角兩座紅綠燈（一座管東西向、一座管南北向）。照真實比例做（1 單位約 3.75 公尺），之後第一人稱走進城市用得上。是環境不是單：用 `addDecor` 畫、不進 `layers`，不能點也不參與篩選；顏色在 `Palette.street`。紅綠燈的燈是一個 InstancedMesh，`loop` 每格呼叫 `updateSignals`，相位變了才重新上色
+- 貼圖要自己釋放：`clearCity` 會 dispose 材質的 `map`（`material.dispose()` 不會連貼圖一起放）
+- 效能：街道家具多 7 個 draw call、不到一千個 instance，有 GPU 時預期無感（沒在實機量過）；swiftshader 下 FPS 從約 24 降到約 18（逐項關掉量過，標線最貴，影子不是主因），只能證明跑得動
 - 模組層級的常數（例如 `LOT_COLOR`）在載入時就會執行，用到的 `const` 函式要宣告在它前面，不然是 TDZ 錯誤
 - 配色：類型用 SimCity 分區色（Story 綠、Task 藍、Feature 紫、Bug 琥珀）；招牌是「藍圖樓層」：還沒完成的部分（未 Done 的子任務；沒有子任務且非 To Do、非 Done 的那 1 層）畫成半透明＋藍色線框，疊在實心樓層上
-- 白天／夜晚：`DAY`、`NIGHT` 兩組 `Palette`（天空、道路、街區人行道、半球光與主光、藍圖樓層的面與線），建築類型色兩組共用（使用者決定）；夜晚的藍圖樓層往亮藍混、線框更實，看起來在發光。夜晚的道路、人行道要比天空亮好幾階（目前道路 `#3A4558`、人行道 `#4C`～`#7A` 一帶）：Lambert 材質在暗燈光下實際畫出來比色碼暗很多，太接近天空色時整片地面會融進背景（使用者回報過）。人行道、道路、藍圖顏色是建立時決定的，所以換主題要重建；篩選退到背景是往目前的天空色混
+- 白天／夜晚：`DAY`、`NIGHT` 兩組 `Palette`（天空、道路、街區人行道、半球光與主光、藍圖樓層的面與線、街道家具 `street`），建築類型色兩組共用（使用者決定）；夜晚的藍圖樓層往亮藍混、線框更實，看起來在發光。夜晚的道路、人行道要比天空亮好幾階（目前道路 `#3A4558`、人行道 `#4C`～`#7A` 一帶）：Lambert 材質在暗燈光下實際畫出來比色碼暗很多，太接近天空色時整片地面會融進背景（使用者回報過）。人行道、道路、藍圖顏色是建立時決定的，所以換主題要重建；篩選退到背景是往目前的天空色混
 - 驗證鏡頭有沒有動時，先等拖曳的慣性停下（`enableDamping`，swiftshader 下 2.5 秒後還在轉），不然會誤判
 - 篩選：InstancedMesh 材質整組共用，不能單棟改透明度，所以不符合的建築把顏色往天空色混（`DIM_MIX`），起重機、旗子直接隱藏；也不能被點或 hover。上色一律從 `Layer.base`（原色）算，不會越混越淡
 - 路牌是 CSS2DObject 的 HTML，樣式寫在 `CityView.vue` 不加 scoped 的區塊；滑鼠事件掛在 CSS2D 標籤層（它蓋在 canvas 上面）
-- headless Chromium 要 `--use-angle=swiftshader --enable-unsafe-swiftshader` 才有 WebGL；軟體繪圖量到的 FPS（約 24–29）比有 GPU 的瀏覽器低很多，只能證明跑得動
+- headless Chromium 要 `--use-angle=swiftshader --enable-unsafe-swiftshader` 才有 WebGL；軟體繪圖量到的 FPS（加街道家具後約 18，數字每秒跳動大、偶爾掉到 12，要取多個樣本比）比有 GPU 的瀏覽器低很多，只能證明跑得動
 
 ## 與上層的關係
 
