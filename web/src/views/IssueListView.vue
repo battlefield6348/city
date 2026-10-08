@@ -162,6 +162,7 @@ const columns = computed<DataTableColumns<IssueSummary>>(() => [
     render: (i) => h(NTag, { size: 'small', type: STATUS_TAG[i.status] }, () => STATUS_LABELS[i.status])
   },
   { title: '優先度', key: 'priority', width: 90, render: (i) => PRIORITY_LABELS[i.priority] },
+  { title: '點數', key: 'story_points', width: 70, render: (i) => i.story_points ?? '' },
   { title: '負責人', key: 'assignee_id', width: 110, render: (i) => people.nameOf(i.assignee_id) },
   { title: '到期日', key: 'due_date', width: 110, render: (i) => i.due_date ?? '' },
   ...(filters.deleted

@@ -7,6 +7,7 @@ import {
   NDynamicTags,
   NEmpty,
   NInput,
+  NInputNumber,
   NPopconfirm,
   NSelect,
   NSpace,
@@ -22,6 +23,7 @@ import {
   STATUS_LABELS,
   STATUS_TAG,
   TYPE_LABELS,
+  hasStoryPoints,
   parentTypesFor,
   toOptions,
   type IssueDetail,
@@ -105,6 +107,11 @@ async function patch(fields: Record<string, unknown>): Promise<boolean> {
     if (key === props.issueKey) await load();
     return false;
   }
+}
+
+// 點數在 blur / Enter 時才存（輸入中不送）；沒變就不送
+function saveStoryPoints(v: number | null) {
+  if (issue.value && v !== issue.value.story_points) patch({ story_points: v });
 }
 
 function saveSummary() {
@@ -233,6 +240,19 @@ async function remove() {
           :options="toOptions(PRIORITY_LABELS)"
           @update:value="(v) => patch({ priority: v })"
         />
+        <template v-if="hasStoryPoints(issue.type)">
+          <label>點數</label>
+          <n-input-number
+            :value="issue.story_points"
+            :min="0"
+            :max="999"
+            :update-value-on-input="false"
+            clearable
+            placeholder="未估"
+            data-testid="story-points"
+            @update:value="saveStoryPoints"
+          />
+        </template>
         <label>負責人</label>
         <n-select
           :value="issue.assignee_id"

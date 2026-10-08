@@ -16,6 +16,8 @@ export interface IssueSummary {
   labels: string[];
   due_date: string | null;
   sprint_id: number | null;
+  // 點數；null 是還沒估，只有 Story / Task / Bug / Feature 會有
+  story_points: number | null;
   // 只有清單回應有：未刪除的子項目數與 Done 數
   children_total?: number;
   children_done?: number;
@@ -84,6 +86,9 @@ export const LINK_LABELS: Record<LinkType, [string, string]> = {
 
 export const toOptions = <K extends string>(labels: Record<K, string>) =>
   (Object.keys(labels) as K[]).map((value) => ({ label: labels[value], value }));
+
+// 能填點數的類型（跟後端 checkStoryPoints 一致）
+export const hasStoryPoints = (type: IssueType) => type === 'story' || type === 'task' || type === 'bug' || type === 'feature';
 
 // 父層可以是哪些類型（跟後端 issue.CheckParent 一致）
 export function parentTypesFor(type: IssueType): IssueType[] {

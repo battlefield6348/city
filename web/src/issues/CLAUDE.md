@@ -12,6 +12,7 @@
   - 描述用 `markdown.ts` 的 `renderMarkdown` 渲染後 `v-html`
   - 面板底部依序放 `IssueAttachments`、關聯、`CommentThread`
   - 父層下拉打開時才依 `parentTypesFor` 載入候選
+  - 點數（`data-testid="story-points"`）只在 `hasStoryPoints(type)` 時顯示；`n-input-number` 設 `update-value-on-input=false`，blur / Enter 才送（不然打「13」會先送一次 1）；清空送 null；超過一位小數由後端回 400 後重新載入
   - 刪除按鈕只給 admin，`n-popconfirm` 確認
 - `markdown.ts`：`renderMarkdown`，描述與留言共用的 markdown-it 設定（`html: false`，原始 HTML 會被跳脫、`javascript:` 不會變連結）；要給 `v-html` 的 Markdown 一律走這裡
 - `CommentThread.vue`：留言串，prop `issueKey`；送出時先記下單號，回應回來時已換單就不放進新單的留言串；只有作者看得到「編輯」，作者或 admin 看得到「刪除」（popconfirm，刪了無法救回）；編輯失敗保留草稿
@@ -26,7 +27,7 @@
 
 - 樣式裡的顏色用 `--iini-*` 變數，不寫死（深色模式，變數表見 `src/CLAUDE.md`）
 - 欄位顯示名稱、狀態顏色、父層規則一律從 `@/api/issues` 取，不在元件裡寫死
-- 送 `null` 代表清空（`assignee_id`、`parent_key`、`due_date`），跟後端 PATCH 的約定一致
+- 送 `null` 代表清空（`assignee_id`、`parent_key`、`due_date`、`story_points`），跟後端 PATCH 的約定一致
 - 負責人名字用 `stores/people` 的 `nameOf`，下拉只列啟用中的帳號；目前的負責人若已停用（Jira 匯入的帳號都是），`IssueDetail` 會把他以「名字（停用）」加進選項（disabled），否則下拉只顯示 id
 - 目前無法在面板把 Story 改成子任務（類型與父層要同一次 PATCH 送，UI 是分開送的）；API 本身支援
 

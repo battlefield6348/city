@@ -6,7 +6,7 @@
 
 - `layout.ts`：`layoutCity(issues)` → `{ districts, buildings, width, depth }`；`STAGE_BY_STATUS`、`STAGE_LABELS`；尺寸常數 `CELL`、`BUILDING_SIZE`
 - `CityScene.ts`：`CityScene` 類別，建構時掛在容器上（WebGL canvas＋CSS2D 標籤層），`setLayout(layout, fitCamera)` 整城重建、`setDimmed(keys)` 篩選、`setTheme(dark)`（深色模式是夜晚：換天空、霧、燈光後用上次的佈局 `setLayout(layout, false)` 重建，鏡頭不動）、`dispose()`；events `pick(key)`（只有左鍵、拖曳旋轉後放開不算；右鍵是平移）、`hover(building, x, y)`；`fps`（每秒更新，開發模式下掛在 `window.__city` 給 playwright 量）；配色常數 `TYPE_COLORS`、`BLUEPRINT`、`SCAFFOLD`、`CRANE`、`FLAG`、`LOT_COLOR`（圖例用的地基色，跟場景同一個算法）
-- `layout.test.ts`：同資料排出同城市（跟輸入順序無關、不重疊、在街區內）、樓層數、狀態對應外觀（`npm test`）
+- `layout.test.ts`：同資料排出同城市（跟輸入順序無關、不重疊、在街區內）、樓層數、狀態對應外觀（`npm test`）；測試資料要填齊 `IssueSummary` 的必填欄位（含 `story_points`），`npm run build` 的 vue-tsc 也會檢查測試檔
 
 ## 慣例與約束
 

@@ -18,6 +18,7 @@ function issue(type: IssueType, status: IssueStatus, parent: string | null, chil
     labels: [],
     due_date: null,
     sprint_id: null,
+    story_points: null,
     children_total: children,
     children_done: done,
     created_at: '2026-10-01T00:00:00Z',

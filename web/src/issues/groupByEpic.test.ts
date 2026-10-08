@@ -16,6 +16,7 @@ function issue(key: string, type: IssueType, epicKey?: string, summary = key): I
     labels: [],
     due_date: null,
     sprint_id: null,
+    story_points: null,
     epic_key: epicKey,
     created_at: '2026-10-01T00:00:00Z',
     updated_at: '2026-10-01T00:00:00Z',
