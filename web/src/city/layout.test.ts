@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { IssueSummary, IssueStatus, IssueType } from '@/api/issues';
-import { layoutCity } from './layout';
+import { BUILDING_SIZE, CELL, LOT_PAD, layoutCity } from './layout';
 
 let n = 0;
 function issue(type: IssueType, status: IssueStatus, parent: string | null, children = 0, done = 0): IssueSummary {
@@ -85,5 +85,28 @@ describe('layoutCity', () => {
     expect(stage('IINI-5')).toBe('construction');
     expect(stage('IINI-7')).toBe('review');
     expect(stage('IINI-4')).toBe('done');
+  });
+});
+
+describe('建築占地反映點數', () => {
+  const sizeOf = (points: number | null) => {
+    n = 0;
+    const story = { ...issue('story', 'in_progress', null), story_points: points };
+    return layoutCity([story]).buildings[0]!.size;
+  };
+
+  it('點數越多占地越大', () => {
+    expect(sizeOf(1)).toBeLessThan(sizeOf(3));
+    expect(sizeOf(3)).toBeLessThan(sizeOf(8));
+    expect(sizeOf(0)).toBeGreaterThan(0);
+  });
+
+  it('沒填點數用預設大小', () => {
+    expect(sizeOf(null)).toBe(BUILDING_SIZE);
+  });
+
+  it('點數再大也有上限，連地基都不超出格子', () => {
+    expect(sizeOf(999)).toBe(sizeOf(100));
+    expect(sizeOf(999) + LOT_PAD).toBeLessThan(CELL);
   });
 });

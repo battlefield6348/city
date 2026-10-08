@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 
 import type { IssueStatus, IssueType } from '@/api/issues';
-import { BUILDING_SIZE, type Building, type CityLayout, type District } from './layout';
+import { LOT_PAD, type Building, type CityLayout, type District } from './layout';
 
 // 配色：SimCity 的分區色（住宅綠、商業藍、公共紫、工業琥珀）對應單的類型；其餘都是安靜的中性色
 export const TYPE_COLORS: Record<'story' | 'task' | 'feature' | 'bug', string> = {
@@ -244,19 +244,20 @@ export class CityScene {
     for (const b of list) {
       for (let f = 0; f < b.floors; f++) (f < b.builtFloors ? solid : ghost).push([b, f]);
     }
-    const floorGeo = new THREE.BoxGeometry(BUILDING_SIZE, FLOOR_HEIGHT - FLOOR_GAP, BUILDING_SIZE);
+    // 樓層與地基的幾何是單位寬，每棟依占地（點數）縮放
+    const floorGeo = new THREE.BoxGeometry(1, FLOOR_HEIGHT - FLOOR_GAP, 1);
     const floorY = (f: number) => PLATE_TOP + f * FLOOR_HEIGHT + (FLOOR_HEIGHT - FLOOR_GAP) / 2;
 
     // 實心樓層：已完成的子任務，顏色依類型
     this.addLayer(
       floorGeo,
       new THREE.MeshLambertMaterial(),
-      solid.map(([b, f]) => ({ b, x: b.x, y: floorY(f), z: b.z, color: typeColor(b.type) })),
+      solid.map(([b, f]) => ({ b, x: b.x, y: floorY(f), z: b.z, w: b.size, color: typeColor(b.type) })),
       { pickable: true, shadow: true }
     );
 
     // 藍圖樓層（招牌）：還沒完成的子任務畫成半透明＋藍圖線，建築看起來正在往上長
-    const ghostItems = ghost.map(([b, f]) => ({ b, x: b.x, y: floorY(f), z: b.z }));
+    const ghostItems = ghost.map(([b, f]) => ({ b, x: b.x, y: floorY(f), z: b.z, w: b.size }));
     const gp = this.palette.ghost;
     this.addLayer(
       floorGeo,
@@ -274,16 +275,16 @@ export class CityScene {
     // 空地（To Do）：分區色的地基
     const pads = list.filter((b) => b.stage === 'lot');
     this.addLayer(
-      new THREE.BoxGeometry(BUILDING_SIZE + 0.4, 0.12, BUILDING_SIZE + 0.4),
+      new THREE.BoxGeometry(1, 0.12, 1),
       new THREE.MeshLambertMaterial(),
-      pads.map((b) => ({ b, x: b.x, y: PLATE_TOP + 0.06, z: b.z, color: lotColor(b.type) })),
+      pads.map((b) => ({ b, x: b.x, y: PLATE_TOP + 0.06, z: b.z, w: b.size + LOT_PAD, color: lotColor(b.type) })),
       { pickable: true }
     );
 
     // 鷹架（IDEA）：四個角的立柱，跟空地分得出來
     const poles: { b: Building; x: number; y: number; z: number; h: number }[] = [];
-    const off = BUILDING_SIZE / 2 + 0.12;
     for (const b of list.filter((x) => x.stage === 'scaffold')) {
+      const off = b.size / 2 + 0.12;
       const h = b.floors * FLOOR_HEIGHT + 0.3;
       for (const [dx, dz] of [[-off, -off], [off, -off], [-off, off], [off, off]] as const) {
         poles.push({ b, x: b.x + dx, y: PLATE_TOP + h / 2, z: b.z + dz, h });
@@ -307,14 +308,15 @@ export class CityScene {
   private addLayer(
     geo: THREE.BufferGeometry,
     mat: THREE.Material,
-    items: { b: Building; x: number; y: number; z: number; h?: number; color: THREE.Color }[],
+    // w：水平縮放（寬與深），h：垂直縮放；沒給是 1
+    items: { b: Building; x: number; y: number; z: number; w?: number; h?: number; color: THREE.Color }[],
     opts: { pickable?: boolean; shadow?: boolean }
   ) {
     if (!items.length) return;
     const mesh = new THREE.InstancedMesh(geo, mat, items.length);
     const m = new THREE.Matrix4();
     items.forEach((it, i) => {
-      m.makeScale(1, it.h ?? 1, 1).setPosition(it.x, it.y, it.z);
+      m.makeScale(it.w ?? 1, it.h ?? 1, it.w ?? 1).setPosition(it.x, it.y, it.z);
       mesh.setMatrixAt(i, m);
       mesh.setColorAt(i, it.color);
     });

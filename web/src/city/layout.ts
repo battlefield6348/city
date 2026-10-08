@@ -36,6 +36,8 @@ export interface Building {
   // 蓋好的樓層 = Done 的子任務數（沒有子任務時 Done 才算 1）
   floors: number;
   builtFloors: number;
+  // 占地邊長（樓層方塊的寬與深），依點數變化，見 buildingSize
+  size: number;
 }
 
 export interface District {
@@ -60,7 +62,18 @@ export interface CityLayout {
 
 // 尺寸（世界單位）：一格放一棟，建築佔 CELL - GAP
 export const CELL = 3;
-export const BUILDING_SIZE = 2;
+export const BUILDING_SIZE = 2; // 沒填點數時的占地
+export const LOT_PAD = 0.4; // 地基比樓層每邊多出的總寬
+// 點數對應占地（使用者決定用占地反映點數，高度已是子任務數）：0 點最小，13 點以上封頂；
+// 用平方根，小點數之間也看得出差別。最大占地加上地基仍小於一格，相鄰建築不會碰在一起
+const MIN_SIZE = 1.2;
+const MAX_SIZE = 2.5;
+const POINTS_CAP = 13;
+
+export function buildingSize(points: number | null): number {
+  if (points == null) return BUILDING_SIZE;
+  return MIN_SIZE + (MAX_SIZE - MIN_SIZE) * Math.sqrt(Math.min(points, POINTS_CAP) / POINTS_CAP);
+}
 const PADDING = 1.5; // 街區內四周留白
 const ROAD = 3; // 街區之間的道路寬
 const EMPTY_DISTRICT_CELLS = 1; // 沒有建築的街區也留一格空地
@@ -155,7 +168,8 @@ export function layoutCity(issues: IssueSummary[]): CityLayout {
         x: dx + ox + PADDING + col * CELL + CELL / 2,
         z: dz + oz + PADDING + row * CELL + CELL / 2,
         floors: total > 0 ? total : i.status === 'todo' ? 0 : 1,
-        builtFloors
+        builtFloors,
+        size: buildingSize(i.story_points)
       });
     });
   }

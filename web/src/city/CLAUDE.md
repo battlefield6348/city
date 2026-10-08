@@ -4,18 +4,19 @@
 
 ## 關鍵檔案
 
-- `layout.ts`：`layoutCity(issues)` → `{ districts, buildings, width, depth }`；`STAGE_BY_STATUS`、`STAGE_LABELS`；尺寸常數 `CELL`、`BUILDING_SIZE`
+- `layout.ts`：`layoutCity(issues)` → `{ districts, buildings, width, depth }`；`STAGE_BY_STATUS`、`STAGE_LABELS`；尺寸常數 `CELL`、`BUILDING_SIZE`（沒填點數時的占地）、`LOT_PAD`；`buildingSize(points)`（點數→占地）
 - `CityScene.ts`：`CityScene` 類別，建構時掛在容器上（WebGL canvas＋CSS2D 標籤層），`setLayout(layout, fitCamera)` 整城重建、`setDimmed(keys)` 篩選、`setTheme(dark)`（深色模式是夜晚：換天空、霧、燈光後用上次的佈局 `setLayout(layout, false)` 重建，鏡頭不動）、`dispose()`；events `pick(key)`（只有左鍵、拖曳旋轉後放開不算；右鍵是平移）、`hover(building, x, y)`；`fps`（每秒更新，開發模式下掛在 `window.__city` 給 playwright 量）；配色常數 `TYPE_COLORS`、`BLUEPRINT`、`SCAFFOLD`、`CRANE`、`FLAG`、`LOT_COLOR`（圖例用的地基色，跟場景同一個算法）
-- `layout.test.ts`：同資料排出同城市（跟輸入順序無關、不重疊、在街區內）、樓層數、狀態對應外觀（`npm test`）；測試資料要填齊 `IssueSummary` 的必填欄位（含 `story_points`），`npm run build` 的 vue-tsc 也會檢查測試檔
+- `layout.test.ts`：同資料排出同城市（跟輸入順序無關、不重疊、在街區內）、樓層數、狀態對應外觀、占地反映點數（`npm test`）；測試資料要填齊 `IssueSummary` 的必填欄位（含 `story_points`），`npm run build` 的 vue-tsc 也會檢查測試檔
 
 ## 慣例與約束
 
 - 對應（設計文件「假設」）：大型工作＝街區；Story / Task / Bug / Feature＝建築（一格一棟）；子任務不是建築，是樓層；父層不是這批資料裡的大型工作的建築歸「未分類」（`districtKey: null`）
 - 樓層：總樓層 = `children_total`；沒有子任務時 To Do 是 0 層（只有地基，使用者決定）、其他狀態算 1 層；蓋好的樓層 = `children_done`（沒有子任務時 Done 才算 1）。所以輸入要用清單 API 的回應（只有清單帶子項目數）
+- 占地（`Building.size`）＝點數（使用者決定；高度已是子任務數）：0 點 1.2、平方根成長、13 點以上封頂 2.5，沒填用 `BUILDING_SIZE` 2；最大占地加 `LOT_PAD` 仍小於 `CELL`，相鄰地基不會碰在一起
 - 外觀：To Do→`lot` 空地、IDEA→`scaffold` 鷹架、In Progress→`construction` 施工中、IN REVIEW→`review` 驗收中、Done→`done` 完工
 - 排列：街區依建築數由多到少（一樣多依單號，「未分類」排同數量最後），每個街區排成接近正方形的格子，街區之間留道路，用 shelf packing 一排一排擺、整座城市以原點為中心；建築依單號排。改排列規則時 `layout.test.ts` 的街區順序要跟著改
 - `layout.ts` 只算座標，不碰 Three.js；畫面相關的東西放 `CityScene.ts`
-- 畫法：同類方塊各一個 InstancedMesh（實心樓層、藍圖樓層、藍圖線框、地基、鷹架立柱），點擊用 instanceId 對回單號；起重機（施工中）與旗子（驗收中）棟數少，一棟一組。四百多棟整城重建很快，不做差異更新；重建時 InstancedMesh 要呼叫自己的 `dispose()`（只 dispose geometry / material 不會釋放 instance buffer）
+- 畫法：同類方塊各一個 InstancedMesh（實心樓層、藍圖樓層、藍圖線框、地基、鷹架立柱），點擊用 instanceId 對回單號；樓層與地基的幾何是單位寬，`addLayer` 的 `w` 依每棟占地水平縮放（raycast 會算進 instance matrix，縮放後照樣點得到）；起重機（施工中）與旗子（驗收中）棟數少，一棟一組。四百多棟整城重建很快，不做差異更新；重建時 InstancedMesh 要呼叫自己的 `dispose()`（只 dispose geometry / material 不會釋放 instance buffer）
 - 模組層級的常數（例如 `LOT_COLOR`）在載入時就會執行，用到的 `const` 函式要宣告在它前面，不然是 TDZ 錯誤
 - 配色：類型用 SimCity 分區色（Story 綠、Task 藍、Feature 紫、Bug 琥珀）；招牌是「藍圖樓層」：還沒完成的部分（未 Done 的子任務；沒有子任務且非 To Do、非 Done 的那 1 層）畫成半透明＋藍色線框，疊在實心樓層上
 - 白天／夜晚：`DAY`、`NIGHT` 兩組 `Palette`（天空、道路、街區人行道、半球光與主光、藍圖樓層的面與線），建築類型色兩組共用（使用者決定）；夜晚的藍圖樓層往亮藍混、線框更實，看起來在發光。夜晚的道路、人行道要比天空亮好幾階（目前道路 `#3A4558`、人行道 `#4C`～`#7A` 一帶）：Lambert 材質在暗燈光下實際畫出來比色碼暗很多，太接近天空色時整片地面會融進背景（使用者回報過）。人行道、道路、藍圖顏色是建立時決定的，所以換主題要重建；篩選退到背景是往目前的天空色混

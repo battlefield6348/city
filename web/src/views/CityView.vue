@@ -31,6 +31,8 @@ const layout = computed(() => layoutCity(issues.value));
 const districtCount = computed(() => layout.value.districts.filter((d) => d.key).length);
 const hasUnsorted = computed(() => layout.value.districts.some((d) => !d.key));
 const byKey = computed(() => new Map(issues.value.map((i) => [i.key, i])));
+// 提示框的點數；沒填顯示「未估」
+const pointsText = (p: number | null | undefined) => (p == null ? '未估' : `${p} 點`);
 
 // 篩選：Sprint（全部 / 進行中 / 某個）、負責人（全部 / 我的 / 某人）；不符合的建築退到背景
 const sprintFilter = ref<'active' | number | null>(null);
@@ -171,6 +173,7 @@ onBeforeUnmount(offChange);
           <div class="tip-summary">{{ tip.b.summary }}</div>
           <div class="tip-meta">
             {{ STATUS_LABELS[tip.b.status] }} · 子任務 {{ tip.b.builtFloors }}/{{ tip.b.floors }} ·
+            {{ pointsText(byKey.get(tip.b.key)?.story_points) }} ·
             {{ people.nameOf(byKey.get(tip.b.key)?.assignee_id ?? null) }}
           </div>
         </div>
@@ -182,6 +185,7 @@ onBeforeUnmount(offChange);
             {{ STAGE_LABELS[s.stage] }}
           </div>
           <div class="legend-note">藍圖樓層＝還沒完成的部分</div>
+          <div class="legend-note">高度＝子任務數，占地＝點數</div>
           <div class="legend-title">類型</div>
           <div v-for="s in typeSwatches" :key="s.t" class="legend-row">
             <span class="swatch" :style="{ background: s.color }" />
