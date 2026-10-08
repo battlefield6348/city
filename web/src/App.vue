@@ -158,4 +158,8 @@ body {
 .theme-toggle {
   font-size: 16px;
 }
+.theme-toggle:focus-visible {
+  outline: 2px solid var(--iini-accent);
+  outline-offset: 2px;
+}
 </style>
