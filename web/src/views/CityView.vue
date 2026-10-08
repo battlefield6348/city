@@ -85,6 +85,7 @@ watch(dimmed, (d) => scene.value?.setDimmed(d));
 
 // 滑過建築的提示
 const tip = ref<{ b: Building; x: number; y: number } | null>(null);
+const tipIssue = computed(() => (tip.value ? byKey.value.get(tip.value.b.key) : undefined));
 const TIP_W = 300;
 const TIP_H = 90;
 const tipStyle = computed(() => {
@@ -173,8 +174,8 @@ onBeforeUnmount(offChange);
           <div class="tip-summary">{{ tip.b.summary }}</div>
           <div class="tip-meta">
             {{ STATUS_LABELS[tip.b.status] }} · 子任務 {{ tip.b.builtFloors }}/{{ tip.b.floors }} ·
-            {{ pointsText(byKey.get(tip.b.key)?.story_points) }} ·
-            {{ people.nameOf(byKey.get(tip.b.key)?.assignee_id ?? null) }}
+            {{ pointsText(tipIssue?.story_points) }} ·
+            {{ people.nameOf(tipIssue?.assignee_id ?? null) }}
           </div>
         </div>
 

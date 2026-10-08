@@ -16,7 +16,7 @@
 - 外觀：To Do→`lot` 空地、IDEA→`scaffold` 鷹架、In Progress→`construction` 施工中、IN REVIEW→`review` 驗收中、Done→`done` 完工
 - 排列：街區依建築數由多到少（一樣多依單號，「未分類」排同數量最後），每個街區排成接近正方形的格子，街區之間留道路，用 shelf packing 一排一排擺、整座城市以原點為中心；建築依單號排。改排列規則時 `layout.test.ts` 的街區順序要跟著改
 - `layout.ts` 只算座標，不碰 Three.js；畫面相關的東西放 `CityScene.ts`
-- 畫法：同類方塊各一個 InstancedMesh（實心樓層、藍圖樓層、藍圖線框、地基、鷹架立柱），點擊用 instanceId 對回單號；樓層與地基的幾何是單位寬，`addLayer` 的 `w` 依每棟占地水平縮放（raycast 會算進 instance matrix，縮放後照樣點得到）；起重機（施工中）與旗子（驗收中）棟數少，一棟一組。四百多棟整城重建很快，不做差異更新；重建時 InstancedMesh 要呼叫自己的 `dispose()`（只 dispose geometry / material 不會釋放 instance buffer）
+- 畫法：同類方塊各一個 InstancedMesh（實心樓層、藍圖樓層、藍圖線框、地基、鷹架立柱），點擊用 instanceId 對回單號；樓層與地基的幾何是單位寬，`addLayer` 的 `w` 依每棟占地水平縮放（raycast 會算進 instance matrix，縮放後照樣點得到）；起重機（施工中）與旗子（驗收中）棟數少，一棟一組；起重機立柱在 `size / 2 - 0.3`（跟著占地內縮，不然 0 點的建築起重機會懸在屋頂外）。四百多棟整城重建很快，不做差異更新；重建時 InstancedMesh 要呼叫自己的 `dispose()`（只 dispose geometry / material 不會釋放 instance buffer）
 - 模組層級的常數（例如 `LOT_COLOR`）在載入時就會執行，用到的 `const` 函式要宣告在它前面，不然是 TDZ 錯誤
 - 配色：類型用 SimCity 分區色（Story 綠、Task 藍、Feature 紫、Bug 琥珀）；招牌是「藍圖樓層」：還沒完成的部分（未 Done 的子任務；沒有子任務且非 To Do、非 Done 的那 1 層）畫成半透明＋藍色線框，疊在實心樓層上
 - 白天／夜晚：`DAY`、`NIGHT` 兩組 `Palette`（天空、道路、街區人行道、半球光與主光、藍圖樓層的面與線），建築類型色兩組共用（使用者決定）；夜晚的藍圖樓層往亮藍混、線框更實，看起來在發光。夜晚的道路、人行道要比天空亮好幾階（目前道路 `#3A4558`、人行道 `#4C`～`#7A` 一帶）：Lambert 材質在暗燈光下實際畫出來比色碼暗很多，太接近天空色時整片地面會融進背景（使用者回報過）。人行道、道路、藍圖顏色是建立時決定的，所以換主題要重建；篩選退到背景是往目前的天空色混

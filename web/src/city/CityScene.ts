@@ -300,7 +300,7 @@ export class CityScene {
     // 起重機（施工中）與驗收旗（IN REVIEW）：棟數少，一棟一組
     for (const b of list) {
       const top = PLATE_TOP + b.floors * FLOOR_HEIGHT;
-      if (b.stage === 'construction') this.addProp(this.crane(), b, top);
+      if (b.stage === 'construction') this.addProp(this.crane(b.size), b, top);
       if (b.stage === 'review') this.addProp(this.flag(), b, top);
     }
   }
@@ -334,15 +334,17 @@ export class CityScene {
     this.props.push(obj);
   }
 
-  private crane() {
+  // 立柱立在屋頂角落，跟著占地內縮（占地 2 時在 0.7），小點數的建築起重機才不會懸空
+  private crane(size: number) {
     const g = new THREE.Group();
     const mat = new THREE.MeshLambertMaterial({ color: CRANE });
+    const c = size / 2 - 0.3;
     const mast = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.2, 0.18), mat);
-    mast.position.set(0.7, 1.1, 0.7);
+    mast.position.set(c, 1.1, c);
     const jib = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.14, 0.14), mat);
-    jib.position.set(0.1, 2.15, 0.7);
+    jib.position.set(c - 0.6, 2.15, c);
     const cable = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.9, 0.04), new THREE.MeshBasicMaterial({ color: '#444444' }));
-    cable.position.set(-0.9, 1.65, 0.7);
+    cable.position.set(c - 1.6, 1.65, c);
     g.add(mast, jib, cable);
     return g;
   }
