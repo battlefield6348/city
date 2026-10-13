@@ -1,0 +1,86 @@
+import type { CityLayout } from './layout';
+import { ROAD } from './layout';
+
+// 第一人稱行走的移動與碰撞：純函式，只看 layout 的 2D 占地方框，不碰 Three.js。
+// 碰撞方框已經加上人的半徑，所以人可以當成一個點來算。
+
+export interface Point {
+  x: number;
+  z: number;
+}
+
+export interface Box {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+export const PLAYER_RADIUS = 0.15; // 約 55 公分寬的人
+const EPS = 1e-3; // 停在牆前留的一點縫，下一格才不會算成在牆裡
+
+/** 擋路的方框：有樓層（含藍圖樓層、鷹架）的建築；To Do 空地只有地基，走得過去。 */
+export function blockers(layout: CityLayout): Box[] {
+  return layout.buildings
+    .filter((b) => b.floors > 0)
+    .map((b) => {
+      const h = b.size / 2 + PLAYER_RADIUS;
+      return { minX: b.x - h, maxX: b.x + h, minZ: b.z - h, maxZ: b.z + h };
+    });
+}
+
+/** 能走的範圍：到城市外圍道路的外緣。 */
+export function walkBounds(layout: CityLayout): Box {
+  const hx = layout.width / 2 + ROAD;
+  const hz = layout.depth / 2 + ROAD;
+  return { minX: -hx, maxX: hx, minZ: -hz, maxZ: hz };
+}
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
+
+function clampToBounds(p: Point, bounds: Box): Point {
+  return {
+    x: clamp(p.x, bounds.minX + PLAYER_RADIUS, bounds.maxX - PLAYER_RADIUS),
+    z: clamp(p.z, bounds.minZ + PLAYER_RADIUS, bounds.maxZ - PLAYER_RADIUS)
+  };
+}
+
+// 沿一個軸走：路徑上碰到方框就停在牆前（一步再大也不會穿過去）；起點已在方框裡的不擋，才走得出來
+function sweep(from: number, to: number, across: number, boxes: Box[], axis: 'x' | 'z'): number {
+  let end = to;
+  for (const b of boxes) {
+    const [lo, hi, alo, ahi] = axis === 'x' ? [b.minX, b.maxX, b.minZ, b.maxZ] : [b.minZ, b.maxZ, b.minX, b.maxX];
+    if (across <= alo || across >= ahi) continue;
+    if (from <= lo && end > lo) end = lo - EPS;
+    else if (from >= hi && end < hi) end = hi + EPS;
+  }
+  return end;
+}
+
+/** 從 pos 走 (dx, dz)：兩個軸分開算，撞牆時另一個軸照走，就是沿牆滑；不出邊界。 */
+export function moveWithin(pos: Point, dx: number, dz: number, boxes: Box[], bounds: Box): Point {
+  const x = sweep(pos.x, pos.x + dx, pos.z, boxes, 'x');
+  const z = sweep(pos.z, pos.z + dz, x, boxes, 'z');
+  return clampToBounds({ x, z }, bounds);
+}
+
+/** 落地點：先拉回城裡，落在建築上就推到最近的那一面牆外。 */
+export function landingSpot(point: Point, boxes: Box[], bounds: Box): Point {
+  const p = clampToBounds(point, bounds);
+  // 建築彼此不相碰（占地加地基小於一格），推出一棟不會落進另一棟；保險起見多推幾次
+  for (let i = 0; i < 4; i++) {
+    const b = boxes.find((b) => p.x > b.minX && p.x < b.maxX && p.z > b.minZ && p.z < b.maxZ);
+    if (!b) break;
+    const options: Point[] = [
+      { x: b.minX - EPS, z: p.z },
+      { x: b.maxX + EPS, z: p.z },
+      { x: p.x, z: b.minZ - EPS },
+      { x: p.x, z: b.maxZ + EPS }
+    ];
+    const dist = (o: Point) => Math.abs(o.x - p.x) + Math.abs(o.z - p.z);
+    const next = clampToBounds(options.reduce((a, o) => (dist(o) < dist(a) ? o : a)), bounds);
+    p.x = next.x;
+    p.z = next.z;
+  }
+  return p;
+}

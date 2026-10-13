@@ -6,6 +6,7 @@
 
 - `layout.ts`：`layoutCity(issues)` → `{ districts, buildings, roads, intersections, signals, width, depth }`；`STAGE_BY_STATUS`、`STAGE_LABELS`；尺寸常數 `CELL`、`BUILDING_SIZE`（沒填點數時的占地）、`LOT_PAD`、`ROAD`（路寬）；`buildingSize(points)`（點數→占地）
 - `CityScene.ts`：`CityScene` 類別，建構時掛在容器上（WebGL canvas＋CSS2D 標籤層），`setLayout(layout, fitCamera)` 整城重建、`setDimmed(keys)` 篩選、`setTheme(dark)`（深色模式是夜晚：換天空、霧、燈光後用上次的佈局 `setLayout(layout, false)` 重建，鏡頭不動）、`dispose()`；events `pick(key)`（只有左鍵、拖曳旋轉後放開不算；右鍵是平移）、`hover(building, x, y)`；`fps`（每秒更新，開發模式下掛在 `window.__city` 給 playwright 量）；配色常數 `TYPE_COLORS`、`BLUEPRINT`、`SCAFFOLD`、`CRANE`、`FLAG`、`LOT_COLOR`（圖例用的地基色，跟場景同一個算法）
+- `walk.ts`：第一人稱行走的移動與碰撞（純函式，不碰 Three.js）：`blockers(layout)` 擋路方框（`floors > 0` 的建築，占地加 `PLAYER_RADIUS`；To Do 空地走得過去）、`walkBounds(layout)`（外圍道路外緣）、`moveWithin(pos, dx, dz, boxes, bounds)`（x、z 分開沿軸掃過，撞牆停在牆前、另一軸照走＝沿牆滑，一步再大也不穿牆）、`landingSpot(point, boxes, bounds)`（落點拉回城裡、在建築上就推到最近那面牆外）；`walk.test.ts` 測這些
 - `layout.test.ts`：同資料排出同城市（跟輸入順序無關、不重疊、在街區內）、樓層數、狀態對應外觀、占地反映點數、路網（路不壓街區、兩端是路口、外圍四角是轉角、紅綠燈不站在路上）（`npm test`）；測試資料要填齊 `IssueSummary` 的必填欄位（含 `story_points`），`npm run build` 的 vue-tsc 也會檢查測試檔
 
 ## 慣例與約束
