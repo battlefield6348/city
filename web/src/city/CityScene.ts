@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockControls.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 
 import type { IssueStatus, IssueType } from '@/api/issues';
 import { LOT_PAD, ROAD, type Building, type CityLayout, type District, type SignalPost } from './layout';
+import { blockers, landingSpot, moveWithin, walkBounds, type Box, type Point } from './walk';
 
 // 配色：SimCity 的分區色（住宅綠、商業藍、公共紫、工業琥珀）對應單的類型；其餘都是安靜的中性色
 export const TYPE_COLORS: Record<'story' | 'task' | 'feature' | 'bug', string> = {
@@ -68,6 +70,29 @@ const SIGNAL_ON = { red: '#FF3B30', yellow: '#FFC400', green: '#2EE66B' } as con
 const SIGNAL_OFF = '#2A2F36';
 type SignalColor = keyof typeof SIGNAL_ON;
 
+// 第一人稱行走：人眼 1.6 公尺；速度取好走而非寫實（真實步速走完城市要好幾分鐘）
+const EYE_HEIGHT = 0.43;
+const WALK_SPEED = 4; // 單位/秒
+const RUN_FACTOR = 2.5; // 按住 Shift
+const SIGN_RANGE = 40; // 行走時只顯示這個距離內的街區路牌，不然滿畫面都是
+const FLY_SECONDS = 0.8; // 進出行走時鏡頭飛過去的時間
+// 俯瞰與行走的相機、霧：行走時近處要看得清楚（near 小），遠處早點淡出
+interface View {
+  fov: number;
+  near: number;
+  far: number;
+  fogNear: number;
+  fogFar: number;
+}
+const ORBIT_VIEW: View = { fov: 45, near: 0.5, far: 1000, fogNear: 180, fogFar: 460 };
+const WALK_VIEW: View = { fov: 70, near: 0.05, far: 300, fogNear: 25, fogFar: 110 };
+const MOVE_KEYS: Record<string, [number, number]> = {
+  KeyW: [1, 0], ArrowUp: [1, 0], KeyS: [-1, 0], ArrowDown: [-1, 0],
+  KeyA: [0, -1], ArrowLeft: [0, -1], KeyD: [0, 1], ArrowRight: [0, 1]
+};
+const isEditable = (t: EventTarget | null) =>
+  t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
+
 const typeColor = (t: IssueType) => new THREE.Color(TYPE_COLORS[t as keyof typeof TYPE_COLORS] ?? '#999999');
 // 空地地基：類型色往白混 35%（圖例用 Story 的）
 const lotColor = (t: IssueType) => typeColor(t).lerp(new THREE.Color('#ffffff'), 0.35);
@@ -87,11 +112,16 @@ function glowTexture() {
   return new THREE.CanvasTexture(canvas);
 }
 
+// orbit 俯瞰；choose 按了「走進城市」、等著點地面選落腳處；walk 第一人稱行走
+export type CityMode = 'orbit' | 'choose' | 'walk';
+
 export interface CitySceneEvents {
   // 點到建築（單號）；點到空白處給 null
   pick: (key: string | null) => void;
   // 滑過建築時給 tooltip 用的資料與容器內座標；離開建築給 null
   hover: (b: Building | null, x: number, y: number) => void;
+  // 模式或游標鎖定變了（行走時 locked 為 false 代表要點一下畫面才能轉頭）
+  mode: (mode: CityMode, locked: boolean) => void;
 }
 
 // 一個街道家具 instance：位置、三軸縮放、（要逐個上色時）顏色
@@ -145,6 +175,19 @@ export class CityScene {
   private frame = 0;
   private resizeObserver: ResizeObserver;
   private downAt = { x: 0, y: 0 };
+  // 行走：鎖定游標轉頭、按著的移動鍵、碰撞方框與邊界、進入前的俯瞰位置、正在飛的鏡頭
+  private mode: CityMode = 'orbit';
+  private look: PointerLockControls;
+  private keys = new Set<string>();
+  private walkBoxes: Box[] = [];
+  private walkArea: Box | null = null;
+  private orbitPose: { position: THREE.Vector3; target: THREE.Vector3 } | null = null;
+  private flight: {
+    from: THREE.Vector3; to: THREE.Vector3; fromLook: THREE.Vector3; toLook: THREE.Vector3;
+    fromFov: number; toFov: number; start: number; done: () => void;
+  } | null = null;
+  private signs: CSS2DObject[] = [];
+  private lastFrame = performance.now();
   // 量 FPS 用：最近一秒畫了幾格
   private frames = 0;
   private fpsSince = performance.now();
@@ -165,7 +208,7 @@ export class CityScene {
     this.labels.domElement.className = 'city-labels';
     container.appendChild(this.labels.domElement);
 
-    this.scene.fog = new THREE.Fog(DAY.sky, 180, 460);
+    this.scene.fog = new THREE.Fog(DAY.sky, ORBIT_VIEW.fogNear, ORBIT_VIEW.fogFar);
     this.applyPalette();
     this.scene.add(this.hemi);
     const sun = this.sun;
@@ -179,13 +222,23 @@ export class CityScene {
     this.scene.add(sun);
     this.scene.add(this.city);
 
-    this.camera = new THREE.PerspectiveCamera(45, 1, 0.5, 1000);
+    this.camera = new THREE.PerspectiveCamera(ORBIT_VIEW.fov, 1, ORBIT_VIEW.near, ORBIT_VIEW.far);
     this.controls = new OrbitControls(this.camera, this.labels.domElement);
     this.controls.enableDamping = true;
     // 不讓鏡頭鑽到地底下
     this.controls.maxPolarAngle = Math.PI * 0.47;
     this.controls.minDistance = 12;
     this.controls.maxDistance = 380;
+    // 行走時轉頭：鎖在標籤層（它蓋在 canvas 上面）；上下看不到正上正下
+    this.look = new PointerLockControls(this.camera, this.labels.domElement);
+    this.look.minPolarAngle = 0.1;
+    this.look.maxPolarAngle = Math.PI - 0.1;
+    // 它先發事件才改 isLocked，所以鎖定狀態照事件給，不能讀 isLocked
+    this.look.addEventListener('lock', () => this.emitMode(true));
+    this.look.addEventListener('unlock', () => this.emitMode(false));
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.onBlur);
 
     const el = this.labels.domElement;
     el.addEventListener('pointermove', this.onMove);
@@ -216,7 +269,16 @@ export class CityScene {
     this.addBuildings(layout.buildings);
     this.paint();
 
-    if (fitCamera) {
+    this.walkBoxes = blockers(layout);
+    this.walkArea = walkBounds(layout);
+    // 行走中重建（即時同步、換主題）：人留在原地；原地被新建築占住就推到最近的可走位置
+    if (this.mode === 'walk' && !this.flight) {
+      const p = landingSpot({ x: this.camera.position.x, z: this.camera.position.z }, this.walkBoxes, this.walkArea);
+      this.camera.position.x = p.x;
+      this.camera.position.z = p.z;
+      return;
+    }
+    if (fitCamera && this.mode === 'orbit') {
       const r = Math.max(layout.width, layout.depth, 30);
       this.camera.position.set(r * 0.55, r * 0.7, r * 0.85);
       this.controls.target.set(0, 0, 0);
@@ -250,8 +312,142 @@ export class CityScene {
     this.paint();
   }
 
+  /** 「走進城市」：等使用者在俯瞰畫面點一處地面（還是可以拖曳旋轉找位置）。 */
+  chooseLanding() {
+    if (this.mode !== 'orbit' || this.flight) return;
+    this.setMode('choose');
+  }
+
+  cancelChoose() {
+    if (this.mode === 'choose') this.setMode('orbit');
+  }
+
+  /** 回到俯瞰：鏡頭飛回走進去之前的位置。 */
+  exitWalk() {
+    if (this.mode !== 'walk' || this.flight || !this.orbitPose) return;
+    const pose = this.orbitPose;
+    this.look.unlock();
+    this.keys.clear();
+    this.setMode('orbit');
+    for (const s of this.signs) s.visible = true;
+    const ahead = this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(5).add(this.camera.position);
+    this.fly(pose.position, ahead, pose.target, ORBIT_VIEW.fov, () => {
+      this.applyView(ORBIT_VIEW);
+      this.controls.target.copy(pose.target);
+      this.controls.enabled = true;
+      this.controls.update();
+    });
+  }
+
+  private enterWalk(point: Point) {
+    if (!this.walkArea) return;
+    const spot = landingSpot(point, this.walkBoxes, this.walkArea);
+    this.orbitPose = { position: this.camera.position.clone(), target: this.controls.target.clone() };
+    this.controls.enabled = false;
+    this.setMode('walk');
+    const eye = new THREE.Vector3(spot.x, this.groundAt(spot) + EYE_HEIGHT, spot.z);
+    // 面向城市中心；落在中心附近就面向北
+    const toward = new THREE.Vector3(-spot.x, 0, -spot.z);
+    if (toward.lengthSq() < 1) toward.set(0, 0, -1);
+    const lookAt = eye.clone().add(toward.normalize());
+    this.applyView(WALK_VIEW);
+    this.fly(eye, this.controls.target.clone(), lookAt, WALK_VIEW.fov, () => {});
+  }
+
+  private fly(to: THREE.Vector3, fromLook: THREE.Vector3, toLook: THREE.Vector3, toFov: number, done: () => void) {
+    this.flight = {
+      from: this.camera.position.clone(), to: to.clone(), fromLook, toLook: toLook.clone(),
+      fromFov: this.camera.fov, toFov, start: performance.now(), done
+    };
+  }
+
+  private updateFlight(now: number) {
+    const f = this.flight!;
+    const t = Math.min((now - f.start) / 1000 / FLY_SECONDS, 1);
+    const k = t * t * (3 - 2 * t); // 頭尾放慢
+    this.camera.position.lerpVectors(f.from, f.to, k);
+    this.camera.lookAt(new THREE.Vector3().lerpVectors(f.fromLook, f.toLook, k));
+    this.camera.fov = f.fromFov + (f.toFov - f.fromFov) * k;
+    this.camera.updateProjectionMatrix();
+    if (t < 1) return;
+    this.flight = null;
+    f.done();
+  }
+
+  // 每格依按著的鍵走一步：方向跟著視線（只取水平），撞牆沿牆滑；腳下是街區（墊高的人行道）時眼睛跟著抬高
+  private walk(dt: number) {
+    let fw = 0;
+    let st = 0;
+    for (const k of this.keys) {
+      const m = MOVE_KEYS[k];
+      if (m) [fw, st] = [fw + m[0], st + m[1]];
+    }
+    const pos = this.camera.position;
+    if ((fw || st) && this.walkArea) {
+      const f = this.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
+      const dx = f.x * fw - f.z * st;
+      const dz = f.z * fw + f.x * st;
+      const len = Math.hypot(dx, dz) || 1;
+      const speed = WALK_SPEED * (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? RUN_FACTOR : 1) * dt;
+      const p = moveWithin({ x: pos.x, z: pos.z }, (dx / len) * speed, (dz / len) * speed, this.walkBoxes, this.walkArea);
+      pos.x = p.x;
+      pos.z = p.z;
+    }
+    pos.y += (this.groundAt(pos) + EYE_HEIGHT - pos.y) * Math.min(1, dt * 12);
+    for (const s of this.signs) s.visible = Math.hypot(s.position.x - pos.x, s.position.z - pos.z) < SIGN_RANGE;
+  }
+
+  private groundAt(p: Point) {
+    const onDistrict = this.layout?.districts.some((d) => p.x > d.x && p.x < d.x + d.width && p.z > d.z && p.z < d.z + d.depth);
+    return onDistrict ? PLATE_TOP : 0;
+  }
+
+  private applyView(v: View) {
+    this.camera.near = v.near;
+    this.camera.far = v.far;
+    this.camera.updateProjectionMatrix();
+    const fog = this.scene.fog as THREE.Fog;
+    fog.near = v.fogNear;
+    fog.far = v.fogFar;
+  }
+
+  private setMode(mode: CityMode) {
+    this.mode = mode;
+    if (mode !== 'orbit' && this.hovered !== null) {
+      this.hovered = null;
+      this.paint();
+      this.events.hover(null, 0, 0);
+    }
+    this.labels.domElement.style.cursor = mode === 'orbit' ? 'grab' : mode === 'choose' ? 'crosshair' : 'default';
+    this.emitMode();
+  }
+
+  private emitMode(locked = this.look.isLocked) {
+    this.events.mode(this.mode, locked);
+  }
+
+  private onKeyDown = (e: KeyboardEvent) => {
+    if (isEditable(e.target)) return;
+    if (this.mode === 'choose' && e.code === 'Escape') this.cancelChoose();
+    if (this.mode !== 'walk') return;
+    if (e.code === 'KeyQ') this.exitWalk();
+    else if (MOVE_KEYS[e.code] || e.code.startsWith('Shift')) {
+      this.keys.add(e.code);
+      e.preventDefault(); // 方向鍵不要捲動頁面
+    }
+  };
+
+  private onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.code);
+
+  // 切到別的視窗時放開的鍵收不到 keyup，全部當成放開，不然會一直走
+  private onBlur = () => this.keys.clear();
+
   dispose() {
     cancelAnimationFrame(this.frame);
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onBlur);
+    this.look.dispose();
     this.resizeObserver.disconnect();
     const el = this.labels.domElement;
     el.removeEventListener('pointermove', this.onMove);
@@ -286,6 +482,7 @@ export class CityScene {
     const label = new CSS2DObject(sign);
     label.position.set(d.x + d.width / 2, PLATE_TOP + 0.1, d.z);
     this.city.add(label);
+    this.signs.push(label);
   }
 
   /** 道路與街道家具：人行道、中心虛線、斑馬線、紅綠燈、路燈。不能點、篩選時也不變淡（是環境不是單）。 */
@@ -572,13 +769,25 @@ export class CityScene {
     this.city.clear();
     this.layers = [];
     this.props = [];
+    this.signs = [];
     this.signals = null;
   }
 
-  private pick(e: PointerEvent): Building | null {
+  private aim(e: PointerEvent) {
     const rect = this.labels.domElement.getBoundingClientRect();
     this.pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     this.raycaster.setFromCamera(this.pointer, this.camera);
+  }
+
+  // 選落腳處：滑鼠指到的地面（y = 0 的平面）；指到天空給 null
+  private groundPoint(e: PointerEvent): Point | null {
+    this.aim(e);
+    const hit = this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+    return hit ? { x: hit.x, z: hit.z } : null;
+  }
+
+  private pick(e: PointerEvent): Building | null {
+    this.aim(e);
     const pickable = this.layers.filter((l) => l.pickable);
     const hits = this.raycaster.intersectObjects(pickable.map((l) => l.mesh), false);
     for (const h of hits) {
@@ -590,6 +799,7 @@ export class CityScene {
   }
 
   private onMove = (e: PointerEvent) => {
+    if (this.mode !== 'orbit') return;
     const b = this.pick(e);
     const key = b?.key ?? null;
     if (key !== this.hovered) {
@@ -609,10 +819,21 @@ export class CityScene {
   private onUp = (e: PointerEvent) => {
     if (e.button !== 0) return;
     if (Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) > 4) return;
+    if (this.mode === 'choose') {
+      const p = this.groundPoint(e);
+      if (p) this.enterWalk(p);
+      return;
+    }
+    // 行走中點畫面：鎖定游標，之後移動滑鼠就是轉頭
+    if (this.mode === 'walk') {
+      if (!this.flight && !this.look.isLocked) this.look.lock();
+      return;
+    }
     this.events.pick(this.pick(e)?.key ?? null);
   };
 
   private onLeave = () => {
+    if (this.mode !== 'orbit') return;
     if (this.hovered !== null) {
       this.hovered = null;
       this.paint();
@@ -631,12 +852,16 @@ export class CityScene {
 
   private loop = () => {
     this.frame = requestAnimationFrame(this.loop);
-    this.controls.update();
+    const now = performance.now();
+    const dt = Math.min((now - this.lastFrame) / 1000, 0.1); // 分頁切回來時不要一步跨太遠
+    this.lastFrame = now;
+    if (this.flight) this.updateFlight(now);
+    else if (this.mode === 'walk') this.walk(dt);
+    else this.controls.update();
     this.updateSignals();
     this.renderer.render(this.scene, this.camera);
     this.labels.render(this.scene, this.camera);
     this.frames++;
-    const now = performance.now();
     if (now - this.fpsSince >= 1000) {
       this.fps = Math.round((this.frames * 1000) / (now - this.fpsSince));
       this.frames = 0;

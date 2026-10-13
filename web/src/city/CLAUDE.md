@@ -5,7 +5,7 @@
 ## 關鍵檔案
 
 - `layout.ts`：`layoutCity(issues)` → `{ districts, buildings, roads, intersections, signals, width, depth }`；`STAGE_BY_STATUS`、`STAGE_LABELS`；尺寸常數 `CELL`、`BUILDING_SIZE`（沒填點數時的占地）、`LOT_PAD`、`ROAD`（路寬）；`buildingSize(points)`（點數→占地）
-- `CityScene.ts`：`CityScene` 類別，建構時掛在容器上（WebGL canvas＋CSS2D 標籤層），`setLayout(layout, fitCamera)` 整城重建、`setDimmed(keys)` 篩選、`setTheme(dark)`（深色模式是夜晚：換天空、霧、燈光後用上次的佈局 `setLayout(layout, false)` 重建，鏡頭不動）、`dispose()`；events `pick(key)`（只有左鍵、拖曳旋轉後放開不算；右鍵是平移）、`hover(building, x, y)`；`fps`（每秒更新，開發模式下掛在 `window.__city` 給 playwright 量）；配色常數 `TYPE_COLORS`、`BLUEPRINT`、`SCAFFOLD`、`CRANE`、`FLAG`、`LOT_COLOR`（圖例用的地基色，跟場景同一個算法）
+- `CityScene.ts`：`CityScene` 類別，建構時掛在容器上（WebGL canvas＋CSS2D 標籤層），`setLayout(layout, fitCamera)` 整城重建、`setDimmed(keys)` 篩選、`setTheme(dark)`（深色模式是夜晚：換天空、霧、燈光後用上次的佈局 `setLayout(layout, false)` 重建，鏡頭不動）、`dispose()`；events `pick(key)`（只有左鍵、拖曳旋轉後放開不算；右鍵是平移）、`hover(building, x, y)`、`mode(mode, locked)`（`CityMode`：`orbit` 俯瞰／`choose` 等著點地面／`walk` 行走；`locked` 是游標鎖住）；行走：`chooseLanding()`、`cancelChoose()`、`exitWalk()`；`fps`（每秒更新，開發模式下掛在 `window.__city` 給 playwright 量）；配色常數 `TYPE_COLORS`、`BLUEPRINT`、`SCAFFOLD`、`CRANE`、`FLAG`、`LOT_COLOR`（圖例用的地基色，跟場景同一個算法）
 - `walk.ts`：第一人稱行走的移動與碰撞（純函式，不碰 Three.js）：`blockers(layout)` 擋路方框（`floors > 0` 的建築，占地加 `PLAYER_RADIUS`；To Do 空地走得過去）、`walkBounds(layout)`（外圍道路外緣）、`moveWithin(pos, dx, dz, boxes, bounds)`（x、z 分開沿軸掃過，撞牆停在牆前、另一軸照走＝沿牆滑，一步再大也不穿牆）、`landingSpot(point, boxes, bounds)`（落點拉回城裡、在建築上就推到最近那面牆外）；`walk.test.ts` 測這些
 - `layout.test.ts`：同資料排出同城市（跟輸入順序無關、不重疊、在街區內）、樓層數、狀態對應外觀、占地反映點數、路網（路不壓街區、兩端是路口、外圍四角是轉角、紅綠燈不站在路上）（`npm test`）；測試資料要填齊 `IssueSummary` 的必填欄位（含 `story_points`），`npm run build` 的 vue-tsc 也會檢查測試檔
 
@@ -25,6 +25,9 @@
 - 模組層級的常數（例如 `LOT_COLOR`）在載入時就會執行，用到的 `const` 函式要宣告在它前面，不然是 TDZ 錯誤
 - 配色：類型用 SimCity 分區色（Story 綠、Task 藍、Feature 紫、Bug 琥珀）；招牌是「藍圖樓層」：還沒完成的部分（未 Done 的子任務；沒有子任務且非 To Do、非 Done 的那 1 層）畫成半透明＋藍色線框，疊在實心樓層上
 - 白天／夜晚：`DAY`、`NIGHT` 兩組 `Palette`（天空、道路、街區人行道、半球光與主光、藍圖樓層的面與線、街道家具 `street`），建築類型色兩組共用（使用者決定）；夜晚的藍圖樓層往亮藍混、線框更實，看起來在發光。夜晚的道路、人行道要比天空亮好幾階（目前道路 `#3A4558`、人行道 `#4C`～`#7A` 一帶）：Lambert 材質在暗燈光下實際畫出來比色碼暗很多，太接近天空色時整片地面會融進背景（使用者回報過）。人行道、道路、藍圖顏色是建立時決定的，所以換主題要重建；篩選退到背景是往目前的天空色混
+- 第一人稱行走：`chooseLanding` 後左鍵點地面（y = 0 平面）→ `landingSpot` 落點 → 鏡頭飛 `FLY_SECONDS` 降到眼高 `EYE_HEIGHT`（站在街區上再加 `PLATE_TOP`，走上下人行道時眼高平滑跟著變）、面向城市中心；`exitWalk`（按鈕或 `Q`）飛回進入前記下的俯瞰位置與 target。俯瞰與行走的 fov / near / far / 霧是 `ORBIT_VIEW`、`WALK_VIEW`。轉頭用 `PointerLockControls`（鎖在標籤層），行走中點畫面才鎖；移動鍵用 `e.code`（WASD、方向鍵、Shift 跑），掛在 window，焦點在輸入框時不算，鎖不鎖都能走；視窗失焦時清掉按著的鍵。`loop` 依序：飛行中只跑飛行、行走跑 `walk(dt)`（`dt` 封頂 0.1）、其他才 `controls.update()`——OrbitControls 的 update 會 `lookAt(target)`，行走或飛行時呼叫會把視線拉走。行走中重建（即時同步、換主題）人留在原地，被新建築占住就推出去；`fitCamera` 只在俯瞰時有效。街區路牌行走時只顯示 `SIGN_RANGE` 內的（CSS2DObject `visible`）
+- `PointerLockControls` 先發 `lock` / `unlock` 事件才改 `isLocked`，事件處理裡讀 `isLocked` 會拿到舊值；鎖定狀態要照事件類型給
+- playwright：headless 按 Esc 不會解除游標鎖定（要 `document.exitPointerLock()` 模擬）；游標鎖著時 `click` 其他按鈕會被標籤層擋下，要先解鎖。行走狀態可從 `window.__city` 讀（`mode`、`camera`、`walkBoxes`、`walkArea`）
 - 驗證鏡頭有沒有動時，先等拖曳的慣性停下（`enableDamping`，swiftshader 下 2.5 秒後還在轉），不然會誤判
 - 篩選：InstancedMesh 材質整組共用，不能單棟改透明度，所以不符合的建築把顏色往天空色混（`DIM_MIX`），起重機、旗子直接隱藏；也不能被點或 hover。上色一律從 `Layer.base`（原色）算，不會越混越淡
 - 路牌是 CSS2DObject 的 HTML，樣式寫在 `CityView.vue` 不加 scoped 的區塊；滑鼠事件掛在 CSS2D 標籤層（它蓋在 canvas 上面）

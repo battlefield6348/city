@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { NDrawer, NDrawerContent, NSelect, NSpace, NSpin, useMessage } from 'naive-ui';
+import { NButton, NDrawer, NDrawerContent, NSelect, NSpace, NSpin, useMessage } from 'naive-ui';
 
 import { api } from '@/api/client';
 import { STATUS_LABELS, TYPE_LABELS, type IssueDetail, type IssueSummary } from '@/api/issues';
 import type { Sprint } from '@/api/sprints';
-import { BLUEPRINT, CRANE, CityScene, FLAG, LOT_COLOR, SCAFFOLD, TYPE_COLORS } from '@/city/CityScene';
+import { BLUEPRINT, CRANE, CityScene, FLAG, LOT_COLOR, SCAFFOLD, TYPE_COLORS, type CityMode } from '@/city/CityScene';
 import { layoutCity, STAGE_LABELS, type Building, type Stage } from '@/city/layout';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import { useAuthStore } from '@/stores/auth';
@@ -96,10 +96,18 @@ const tipStyle = computed(() => {
   return { left: `${flipX ? x - 14 - TIP_W : x + 14}px`, top: `${flipY ? y - 14 - TIP_H : y + 14}px` };
 });
 
+// 第一人稱行走：orbit 俯瞰、choose 等著點地面、walk 行走；locked 是游標鎖住（滑鼠在轉頭）
+const cityMode = ref<CityMode>('orbit');
+const locked = ref(false);
+
 onMounted(async () => {
   scene.value = new CityScene(host.value!, {
     pick: (key) => key && router.push({ name: 'city-issue', params: { key } }),
-    hover: (b, x, y) => (tip.value = b ? { b, x, y } : null)
+    hover: (b, x, y) => (tip.value = b ? { b, x, y } : null),
+    mode: (m, l) => {
+      cityMode.value = m;
+      locked.value = l;
+    }
   });
   if (import.meta.env.DEV) (window as unknown as { __city: CityScene }).__city = scene.value;
   scene.value.setTheme(theme.isDark);
@@ -157,7 +165,7 @@ onBeforeUnmount(offChange);
       <div>
         <h2 style="margin: 0">城市</h2>
         <span class="muted">
-          {{ districtCount }} 個街區{{ hasUnsorted ? '＋未分類' : '' }} · 顯示 {{ shown }} / {{ layout.buildings.length }} 棟 · 拖曳旋轉、滾輪縮放、點建築看單 ·
+          {{ districtCount }} 個街區{{ hasUnsorted ? '＋未分類' : '' }} · 顯示 {{ shown }} / {{ layout.buildings.length }} 棟 · 拖曳旋轉、滾輪縮放、點建築看單、右上角可走進城市 ·
           <router-link :to="{ name: 'issues' }">改用清單</router-link>
         </span>
       </div>
@@ -178,6 +186,19 @@ onBeforeUnmount(offChange);
             {{ people.nameOf(tipIssue?.assignee_id ?? null) }}
           </div>
         </div>
+
+        <div class="walk-bar">
+          <n-button v-if="cityMode === 'orbit'" size="small" data-testid="walk-enter" @click="scene?.chooseLanding()">走進城市</n-button>
+          <template v-else-if="cityMode === 'choose'">
+            <span class="walk-hint">點地面選一個落腳處</span>
+            <n-button size="small" @click="scene?.cancelChoose()">取消</n-button>
+          </template>
+          <template v-else>
+            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · Esc 放開滑鼠</span>
+            <n-button size="small" data-testid="walk-exit" @click="scene?.exitWalk()">回到俯瞰（Q）</n-button>
+          </template>
+        </div>
+        <div v-if="cityMode === 'walk' && !locked" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
 
         <aside class="legend" aria-label="圖例">
           <div class="legend-title">建築外觀</div>
@@ -258,6 +279,35 @@ onBeforeUnmount(offChange);
 .tip-meta {
   color: var(--iini-text-muted);
   font-size: 12px;
+}
+.walk-bar {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.walk-hint {
+  background: var(--iini-overlay);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+/* 疊在畫面中央，不擋點擊：點下去是標籤層收到、鎖定游標 */
+.walk-resume {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--iini-overlay);
+  color: var(--iini-text-strong);
+  border-radius: 8px;
+  padding: 10px 16px;
+  font-size: 14px;
+  pointer-events: none;
 }
 .legend {
   position: absolute;
