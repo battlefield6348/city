@@ -74,7 +74,10 @@ type SignalColor = keyof typeof SIGNAL_ON;
 const EYE_HEIGHT = 0.43;
 const WALK_SPEED = 4; // 單位/秒
 const RUN_FACTOR = 2.5; // 按住 Shift
+const TARGET_RANGE = 30; // 準心對得到多遠的建築
 const SIGN_RANGE = 40; // 行走時只顯示這個距離內的街區路牌，不然滿畫面都是
+const SIGN_Y = PLATE_TOP + 0.1; // 俯瞰時路牌貼在街區上
+const WALK_SIGN_Y = 2.8; // 行走時抬到約 10 公尺：放在眼高會壓在地平線、蓋住準心；抬太低的話遠處的路牌透視收回地平線一樣會蓋到（40 單位外約高出準心 35px）
 const FLY_SECONDS = 0.8; // 進出行走時鏡頭飛過去的時間
 // 俯瞰與行走的相機、霧：行走時近處要看得清楚（near 小），遠處早點淡出
 interface View {
@@ -329,7 +332,10 @@ export class CityScene {
     this.look.unlock();
     this.keys.clear();
     this.setMode('orbit');
-    for (const s of this.signs) s.visible = true;
+    for (const s of this.signs) {
+      s.visible = true;
+      s.position.y = SIGN_Y;
+    }
     const ahead = this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(5).add(this.camera.position);
     this.fly(pose.position, ahead, pose.target, ORBIT_VIEW.fov, () => {
       this.applyView(ORBIT_VIEW);
@@ -394,7 +400,25 @@ export class CityScene {
       pos.z = p.z;
     }
     pos.y += (this.groundAt(pos) + EYE_HEIGHT - pos.y) * Math.min(1, dt * 12);
-    for (const s of this.signs) s.visible = Math.hypot(s.position.x - pos.x, s.position.z - pos.z) < SIGN_RANGE;
+    for (const s of this.signs) {
+      s.visible = Math.hypot(s.position.x - pos.x, s.position.z - pos.z) < SIGN_RANGE;
+      s.position.y = WALK_SIGN_Y;
+    }
+    this.updateTarget();
+  }
+
+  // 準心（畫面中央）對準的建築：跟俯瞰的 hover 一樣變亮、給浮框，浮框放在準心旁
+  private updateTarget() {
+    this.pointer.set(0, 0);
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    this.raycaster.far = TARGET_RANGE;
+    const b = this.firstBuilding();
+    this.raycaster.far = Infinity;
+    const key = b?.key ?? null;
+    if (key === this.hovered) return;
+    this.hovered = key;
+    this.paint();
+    this.events.hover(b, this.container.clientWidth / 2, this.container.clientHeight / 2);
   }
 
   private groundAt(p: Point) {
@@ -413,7 +437,7 @@ export class CityScene {
 
   private setMode(mode: CityMode) {
     this.mode = mode;
-    if (mode !== 'orbit' && this.hovered !== null) {
+    if (this.hovered !== null) {
       this.hovered = null;
       this.paint();
       this.events.hover(null, 0, 0);
@@ -480,7 +504,7 @@ export class CityScene {
     sign.className = signClass;
     sign.textContent = d.buildingCount === 0 ? `${d.name}（尚無單）` : `${d.name} · ${d.buildingCount} 棟`;
     const label = new CSS2DObject(sign);
-    label.position.set(d.x + d.width / 2, PLATE_TOP + 0.1, d.z);
+    label.position.set(d.x + d.width / 2, SIGN_Y, d.z);
     this.city.add(label);
     this.signs.push(label);
   }
@@ -788,6 +812,11 @@ export class CityScene {
 
   private pick(e: PointerEvent): Building | null {
     this.aim(e);
+    return this.firstBuilding();
+  }
+
+  // raycaster 打到的第一棟（沒被篩掉的）建築
+  private firstBuilding(): Building | null {
     const pickable = this.layers.filter((l) => l.pickable);
     const hits = this.raycaster.intersectObjects(pickable.map((l) => l.mesh), false);
     for (const h of hits) {
@@ -824,9 +853,14 @@ export class CityScene {
       if (p) this.enterWalk(p);
       return;
     }
-    // 行走中點畫面：鎖定游標，之後移動滑鼠就是轉頭
+    // 行走中：沒鎖游標時點畫面是鎖定（之後移動滑鼠就是轉頭）；鎖著時點的是準心對準的建築，開面板要用滑鼠，所以放開游標
     if (this.mode === 'walk') {
-      if (!this.flight && !this.look.isLocked) this.look.lock();
+      if (this.flight) return;
+      if (!this.look.isLocked) this.look.lock();
+      else if (this.hovered) {
+        this.look.unlock();
+        this.events.pick(this.hovered);
+      }
       return;
     }
     this.events.pick(this.pick(e)?.key ?? null);

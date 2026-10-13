@@ -198,6 +198,7 @@ onBeforeUnmount(offChange);
             <n-button size="small" data-testid="walk-exit" @click="scene?.exitWalk()">回到俯瞰（Q）</n-button>
           </template>
         </div>
+        <div v-if="cityMode === 'walk'" class="crosshair" data-testid="crosshair" />
         <div v-if="cityMode === 'walk' && !locked" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
 
         <aside class="legend" aria-label="圖例">
@@ -295,13 +296,28 @@ onBeforeUnmount(offChange);
   padding: 4px 10px;
   font-size: 12px;
 }
-/* 疊在畫面中央，不擋點擊：點下去是標籤層收到、鎖定游標 */
-.walk-resume {
+/* 準心：畫面正中央的十字，白線加深色描邊，亮暗背景都看得到 */
+.crosshair {
   position: absolute;
   z-index: 2;
   top: 50%;
   left: 50%;
+  width: 18px;
+  height: 18px;
   transform: translate(-50%, -50%);
+  pointer-events: none;
+  background:
+    linear-gradient(#fff, #fff) center / 2px 100% no-repeat,
+    linear-gradient(#fff, #fff) center / 100% 2px no-repeat;
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9));
+}
+/* 疊在準心上方（準心右下是建築浮框），不擋點擊：點下去是標籤層收到、鎖定游標 */
+.walk-resume {
+  position: absolute;
+  z-index: 2;
+  top: calc(50% - 32px);
+  left: 50%;
+  transform: translate(-50%, -100%);
   background: var(--iini-overlay);
   color: var(--iini-text-strong);
   border-radius: 8px;
@@ -360,9 +376,11 @@ onBeforeUnmount(offChange);
 
 <style>
 /* 路牌與標籤層是 Three.js 直接建的 DOM，scoped 樣式管不到 */
+/* z-index 自成一層：CSS2DRenderer 依距離給每個路牌很大的 z-index，不圈起來會蓋過圖例、提示、浮框 */
 .city-labels {
   position: absolute;
   inset: 0;
+  z-index: 1;
   cursor: grab;
 }
 .city-sign {
