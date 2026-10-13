@@ -52,6 +52,10 @@ describe('walk', () => {
     expect(p.x).toBeLessThanOrEqual(-edge);
     expect(p.x).toBeGreaterThan(-edge - 0.01);
     expect(p.z).toBe(0);
+    // 反方向、沿 z 軸也一樣擋住
+    expect(moveWithin({ x: 5, z: 0 }, -10, 0, boxes, bounds).x).toBeGreaterThanOrEqual(edge);
+    expect(moveWithin({ x: 0, z: -5 }, 0, 10, boxes, bounds).z).toBeLessThanOrEqual(-edge);
+    expect(moveWithin({ x: 0, z: 5 }, 0, -10, boxes, bounds).z).toBeGreaterThanOrEqual(edge);
   });
 
   it('斜著撞牆時沿牆滑', () => {

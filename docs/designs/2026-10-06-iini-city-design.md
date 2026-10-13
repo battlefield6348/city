@@ -312,8 +312,10 @@
 
 假設：碰撞只看 layout 的 2D 占地方框，不對網格做 raycast；只支援桌機鍵盤滑鼠。
 
+S14 code review 後使用者決定（2026-10-13）：行走中開了詳細面板時暫停行走（移動鍵、Q 都交給面板，關掉面板後點畫面繼續走）；被篩選變淡的建築會擋住準心（跟碰撞一致，不會隔牆對到後面那棟）。使用者試走後回報「比例太奇怪」，同段一起調成真實比例：街區墊高約 19 公分、路面標線約 2 公分厚、紅綠燈約 4 公尺高，行走的視角以水平 90° 為準換算（寬畫面不會像魚眼）。
+
 - **S14-1** 行走的移動與碰撞（純函式）
-  - 檔案：`web/src/city/walk.ts`（`blockers(layout)`：擋路的方框；`moveWithin(pos, delta, boxes, bounds)`：沿牆滑、不出邊界；`landingSpot(point, boxes, bounds)`：落地點在方框裡就推到最近的可走位置）、`web/src/city/walk.test.ts`
+  - 檔案：`web/src/city/walk.ts`（`blockers(layout)`：擋路的方框；`moveWithin(pos, dx, dz, boxes, bounds)`：沿牆滑、不出邊界；`landingSpot(point, boxes, bounds)`：落地點在方框裡就推到最近的可走位置）、`web/src/city/walk.test.ts`
   - 驗證：先寫會失敗的測試，`npx vitest run src/city`；`npm run build`
   - commit：`feat: 城市行走的移動與碰撞計算（S14-1）`
 - **S14-2** 進出行走模式與移動

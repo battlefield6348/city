@@ -59,17 +59,18 @@ function sweep(from: number, to: number, across: number, boxes: Box[], axis: 'x'
 
 /** 從 pos 走 (dx, dz)：兩個軸分開算，撞牆時另一個軸照走，就是沿牆滑；不出邊界。 */
 export function moveWithin(pos: Point, dx: number, dz: number, boxes: Box[], bounds: Box): Point {
-  const x = sweep(pos.x, pos.x + dx, pos.z, boxes, 'x');
+  // x 先夾進邊界再掃 z，z 才是用實際站的位置算
+  const { x } = clampToBounds({ x: sweep(pos.x, pos.x + dx, pos.z, boxes, 'x'), z: pos.z }, bounds);
   const z = sweep(pos.z, pos.z + dz, x, boxes, 'z');
   return clampToBounds({ x, z }, bounds);
 }
 
 /** 落地點：先拉回城裡，落在建築上就推到最近的那一面牆外。 */
 export function landingSpot(point: Point, boxes: Box[], bounds: Box): Point {
-  const p = clampToBounds(point, bounds);
+  let p = clampToBounds(point, bounds);
   // 建築彼此不相碰（占地加地基小於一格），推出一棟不會落進另一棟；保險起見多推幾次
   for (let i = 0; i < 4; i++) {
-    const b = boxes.find((b) => p.x > b.minX && p.x < b.maxX && p.z > b.minZ && p.z < b.maxZ);
+    const b = boxes.find((o) => p.x > o.minX && p.x < o.maxX && p.z > o.minZ && p.z < o.maxZ);
     if (!b) break;
     const options: Point[] = [
       { x: b.minX - EPS, z: p.z },
@@ -78,9 +79,7 @@ export function landingSpot(point: Point, boxes: Box[], bounds: Box): Point {
       { x: p.x, z: b.maxZ + EPS }
     ];
     const dist = (o: Point) => Math.abs(o.x - p.x) + Math.abs(o.z - p.z);
-    const next = clampToBounds(options.reduce((a, o) => (dist(o) < dist(a) ? o : a)), bounds);
-    p.x = next.x;
-    p.z = next.z;
+    p = clampToBounds(options.reduce((a, o) => (dist(o) < dist(a) ? o : a)), bounds);
   }
   return p;
 }

@@ -51,7 +51,7 @@ const NIGHT: Palette = {
   street: { curb: '#76808F', marking: '#C9CCD3', pole: '#9AA3B2', lamp: '#FFD68A', glow: 0.5 }
 };
 
-const PLATE_TOP = 0.3; // 街區人行道的高度
+const PLATE_TOP = 0.05; // 街區人行道的高度（約 19 公分，跟真的路緣差不多；太高走在路上像站在溝裡）
 const FLOOR_HEIGHT = 0.8;
 const FLOOR_GAP = 0.06; // 樓層之間留一點縫，看得出幾層
 const DIM_MIX = 0.88; // 變淡的建築往天空色混多少
@@ -59,6 +59,9 @@ const DIM_MIX = 0.88; // 變淡的建築往天空色混多少
 // 街道家具照真實比例（1 單位約 3.75 公尺，樓層 0.8 約一層樓），之後第一人稱走進城市時不用重做
 const CURB_WIDTH = 0.6; // 街區外圈的人行道寬
 const ROADSIDE = ROAD / 2 + 0.25; // 從路中心線到路邊（斑馬線從這裡開始、路燈立在這裡）
+// 路面標線薄薄一層（約 2 公分）：太厚的話走在路上看像一塊塊凸起的板子
+const MARK_H = 0.006;
+const MARK_Y = MARK_H / 2;
 const DASH = 0.8; // 中心虛線一段的長度
 const DASH_GAP = 0.7;
 const ZEBRA_STRIPES = 6;
@@ -89,6 +92,12 @@ interface View {
 }
 const ORBIT_VIEW: View = { fov: 45, near: 0.5, far: 1000, fogNear: 180, fogFar: 460 };
 const WALK_VIEW: View = { fov: 70, near: 0.05, far: 300, fogNear: 25, fogFar: 110 };
+// 行走的視角以水平 90° 為準換算垂直 fov（夾在 45°～70°）：寬畫面固定垂直 70° 時水平會到 120°，邊緣像魚眼一樣拉長
+const WALK_HFOV = 90;
+function walkFov(aspect: number) {
+  const v = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(WALK_HFOV / 2)) / aspect));
+  return THREE.MathUtils.clamp(v, 45, WALK_VIEW.fov);
+}
 const MOVE_KEYS: Record<string, [number, number]> = {
   KeyW: [1, 0], ArrowUp: [1, 0], KeyS: [-1, 0], ArrowDown: [-1, 0],
   KeyA: [0, -1], ArrowLeft: [0, -1], KeyD: [0, 1], ArrowRight: [0, 1]
@@ -182,6 +191,8 @@ export class CityScene {
   private mode: CityMode = 'orbit';
   private look: PointerLockControls;
   private keys = new Set<string>();
+  // 詳細面板開著：行走暫停，鍵盤留給面板（使用者決定）
+  private paused = false;
   private walkBoxes: Box[] = [];
   private walkArea: Box | null = null;
   private orbitPose: { position: THREE.Vector3; target: THREE.Vector3 } | null = null;
@@ -274,11 +285,9 @@ export class CityScene {
 
     this.walkBoxes = blockers(layout);
     this.walkArea = walkBounds(layout);
-    // 行走中重建（即時同步、換主題）：人留在原地；原地被新建築占住就推到最近的可走位置
-    if (this.mode === 'walk' && !this.flight) {
-      const p = landingSpot({ x: this.camera.position.x, z: this.camera.position.z }, this.walkBoxes, this.walkArea);
-      this.camera.position.x = p.x;
-      this.camera.position.z = p.z;
+    // 行走中重建（即時同步、換主題）：人留在原地；原地被新建築占住就推到最近的可走位置（還在飛就等落地再推）
+    if (this.mode === 'walk') {
+      if (!this.flight) this.settle();
       return;
     }
     if (fitCamera && this.mode === 'orbit') {
@@ -315,33 +324,44 @@ export class CityScene {
     this.paint();
   }
 
-  /** 「走進城市」：等使用者在俯瞰畫面點一處地面（還是可以拖曳旋轉找位置）。 */
+  /** 「走進城市」：等使用者在俯瞰畫面點一處地面（還是可以拖曳旋轉找位置）。城市還沒載入時不理會。 */
   chooseLanding() {
-    if (this.mode !== 'orbit' || this.flight) return;
+    if (this.mode !== 'orbit' || this.flight || !this.walkArea) return;
     this.setMode('choose');
+  }
+
+  /** 詳細面板開著時暫停行走：移動鍵、Q 都交給面板（方向鍵才能捲面板），按著的鍵當成放開。 */
+  setPaused(paused: boolean) {
+    this.paused = paused;
+    if (paused) this.keys.clear();
   }
 
   cancelChoose() {
     if (this.mode === 'choose') this.setMode('orbit');
   }
 
-  /** 回到俯瞰：鏡頭飛回走進去之前的位置。 */
+  /**
+   * 回到俯瞰：鏡頭飛回走進去之前的位置，落定才切回 orbit（飛行中按鈕維持「回到俯瞰」）。
+   * 走進去的飛行還沒結束也可以按，直接從半路飛回去；重複按就從目前位置重新飛。
+   */
   exitWalk() {
-    if (this.mode !== 'walk' || this.flight || !this.orbitPose) return;
+    if (this.mode !== 'walk' || !this.orbitPose) return;
     const pose = this.orbitPose;
     this.look.unlock();
     this.keys.clear();
-    this.setMode('orbit');
+    if (this.hovered !== null) this.setHovered(null);
     for (const s of this.signs) {
       s.visible = true;
       s.position.y = SIGN_Y;
     }
+    // 先換回俯瞰的霧與遠裁切面，飛高時城市才不會整片淡掉或被裁掉
+    this.applyView(ORBIT_VIEW);
     const ahead = this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(5).add(this.camera.position);
     this.fly(pose.position, ahead, pose.target, ORBIT_VIEW.fov, () => {
-      this.applyView(ORBIT_VIEW);
       this.controls.target.copy(pose.target);
       this.controls.enabled = true;
       this.controls.update();
+      this.setMode('orbit');
     });
   }
 
@@ -356,11 +376,23 @@ export class CityScene {
     const toward = new THREE.Vector3(-spot.x, 0, -spot.z);
     if (toward.lengthSq() < 1) toward.set(0, 0, -1);
     const lookAt = eye.clone().add(toward.normalize());
-    this.applyView(WALK_VIEW);
-    this.fly(eye, this.controls.target.clone(), lookAt, WALK_VIEW.fov, () => {});
+    // 行走的霧很近，落地後才換，不然從高處往下飛時整座城市先淡成天空色
+    this.fly(eye, this.controls.target.clone(), lookAt, walkFov(this.camera.aspect), () => {
+      this.applyView(WALK_VIEW);
+      this.settle();
+    });
   }
 
-  private fly(to: THREE.Vector3, fromLook: THREE.Vector3, toLook: THREE.Vector3, toFov: number, done: () => void) {
+  // 被建築占住就推到最近的可走位置（行走中重建、飛行中重建後落地）
+  private settle() {
+    if (!this.walkArea) return;
+    const pos = this.camera.position;
+    const p = landingSpot({ x: pos.x, z: pos.z }, this.walkBoxes, this.walkArea);
+    pos.x = p.x;
+    pos.z = p.z;
+  }
+
+  private fly(to: THREE.Vector3, fromLook: THREE.Vector3, toLook: THREE.Vector3, toFov: number, done = () => {}) {
     this.flight = {
       from: this.camera.position.clone(), to: to.clone(), fromLook, toLook: toLook.clone(),
       fromFov: this.camera.fov, toFov, start: performance.now(), done
@@ -386,10 +418,12 @@ export class CityScene {
     let st = 0;
     for (const k of this.keys) {
       const m = MOVE_KEYS[k];
-      if (m) [fw, st] = [fw + m[0], st + m[1]];
+      if (!m) continue;
+      fw += m[0];
+      st += m[1];
     }
     const pos = this.camera.position;
-    if ((fw || st) && this.walkArea) {
+    if ((fw || st) && this.walkArea && !this.paused) {
       const f = this.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
       const dx = f.x * fw - f.z * st;
       const dz = f.z * fw + f.x * st;
@@ -412,11 +446,14 @@ export class CityScene {
     this.pointer.set(0, 0);
     this.raycaster.setFromCamera(this.pointer, this.camera);
     this.raycaster.far = TARGET_RANGE;
-    const b = this.firstBuilding();
+    // 變淡的建築也擋準心（使用者決定）：跟碰撞一致，不會隔著牆對到後面那棟
+    const b = this.firstHit(true)?.b ?? null;
     this.raycaster.far = Infinity;
-    const key = b?.key ?? null;
-    if (key === this.hovered) return;
-    this.hovered = key;
+    if ((b?.key ?? null) !== this.hovered) this.setHovered(b);
+  }
+
+  private setHovered(b: Building | null) {
+    this.hovered = b?.key ?? null;
     this.paint();
     this.events.hover(b, this.container.clientWidth / 2, this.container.clientHeight / 2);
   }
@@ -437,11 +474,7 @@ export class CityScene {
 
   private setMode(mode: CityMode) {
     this.mode = mode;
-    if (this.hovered !== null) {
-      this.hovered = null;
-      this.paint();
-      this.events.hover(null, 0, 0);
-    }
+    if (this.hovered !== null) this.setHovered(null);
     this.labels.domElement.style.cursor = mode === 'orbit' ? 'grab' : mode === 'choose' ? 'crosshair' : 'default';
     this.emitMode();
   }
@@ -451,15 +484,23 @@ export class CityScene {
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
-    if (isEditable(e.target)) return;
+    // 組合鍵（Ctrl+S、Ctrl+D…）是瀏覽器或面板的快捷鍵，不算走路
+    if (isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
     if (this.mode === 'choose' && e.code === 'Escape') this.cancelChoose();
-    if (this.mode !== 'walk') return;
+    if (this.mode !== 'walk' || this.paused) return;
     if (e.code === 'KeyQ') this.exitWalk();
     else if (MOVE_KEYS[e.code] || e.code.startsWith('Shift')) {
       this.keys.add(e.code);
       e.preventDefault(); // 方向鍵不要捲動頁面
     }
   };
+
+  // 自己 requestPointerLock 才接得到 promise：Esc 後一秒內再鎖 Chrome 會拒絕，沒接住會變成 Uncaught (in promise)；
+  // 被拒時「點一下繼續走」維持顯示，再點一次就好
+  private lockPointer() {
+    const req = this.labels.domElement.requestPointerLock() as unknown as Promise<void> | undefined;
+    req?.catch(() => {});
+  }
 
   private onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.code);
 
@@ -518,14 +559,14 @@ export class CityScene {
     // 人行道：街區最外圈一條淺灰的緣，比街區略高
     const curbs: Decor[] = [];
     for (const d of layout.districts) {
-      const y = PLATE_TOP + 0.03;
+      const y = PLATE_TOP + 0.01; // 比街區高約 4 公分
       const cx = d.x + d.width / 2;
       const cz = d.z + d.depth / 2;
       curbs.push(
-        { x: cx, y, z: d.z + CURB_WIDTH / 2, sx: d.width, sy: 0.06, sz: CURB_WIDTH },
-        { x: cx, y, z: d.z + d.depth - CURB_WIDTH / 2, sx: d.width, sy: 0.06, sz: CURB_WIDTH },
-        { x: d.x + CURB_WIDTH / 2, y, z: cz, sx: CURB_WIDTH, sy: 0.06, sz: d.depth },
-        { x: d.x + d.width - CURB_WIDTH / 2, y, z: cz, sx: CURB_WIDTH, sy: 0.06, sz: d.depth }
+        { x: cx, y, z: d.z + CURB_WIDTH / 2, sx: d.width, sy: 0.02, sz: CURB_WIDTH },
+        { x: cx, y, z: d.z + d.depth - CURB_WIDTH / 2, sx: d.width, sy: 0.02, sz: CURB_WIDTH },
+        { x: d.x + CURB_WIDTH / 2, y, z: cz, sx: CURB_WIDTH, sy: 0.02, sz: d.depth },
+        { x: d.x + d.width - CURB_WIDTH / 2, y, z: cz, sx: CURB_WIDTH, sy: 0.02, sz: d.depth }
       );
     }
     this.addDecor(box, lambert(st.curb), curbs);
@@ -547,12 +588,12 @@ export class CityScene {
       const used = n * DASH + (n - 1) * DASH_GAP;
       for (let i = 0; i < n; i++) {
         const t = start + (free - used) / 2 + i * (DASH + DASH_GAP) + DASH / 2;
-        marks.push({ ...at(t), y: 0.01, sy: 0.02, ...along(DASH, 0.12) });
+        marks.push({ ...at(t), y: MARK_Y, sy: MARK_H, ...along(DASH, 0.12) });
       }
       for (const t of [ROADSIDE + zebraDepth / 2, len - ROADSIDE - zebraDepth / 2]) {
         for (let k = 0; k < ZEBRA_STRIPES; k++) {
           const across = -ROAD / 2 + (ROAD / ZEBRA_STRIPES) * (k + 0.5);
-          marks.push({ ...at(t, across), y: 0.01, sy: 0.02, ...along(zebraDepth, (ROAD / ZEBRA_STRIPES) * 0.55) });
+          marks.push({ ...at(t, across), y: MARK_Y, sy: MARK_H, ...along(zebraDepth, (ROAD / ZEBRA_STRIPES) * 0.55) });
         }
       }
       // 路燈：沿路每 LAMP_SPACING 一盞，立在靠城市中心那一側的路邊（同一條街各段都在同一側）
@@ -591,8 +632,9 @@ export class CityScene {
   // 紅綠燈（位置由 layout 選好）：燈頭兩面都有燈。這裡只畫燈，桿子與燈箱回傳給 addStreets 跟路燈桿一起畫
   private addSignals(posts: SignalPost[], box: THREE.BoxGeometry): Decor[] {
     if (!posts.length) return [];
-    const poleH = 1.3;
-    const headH = 0.55;
+    // 照真實比例：桿高約 3 公尺、燈箱約 1.1 公尺、一顆燈約 26 公分
+    const poleH = 0.8;
+    const headH = 0.3;
 
     // 燈：沿著它管的方向凸出燈頭兩面
     const lights: { axis: 'ew' | 'ns'; color: SignalColor }[] = [];
@@ -600,8 +642,8 @@ export class CityScene {
     for (const p of posts) {
       (['red', 'yellow', 'green'] as const).forEach((color, i) => {
         lights.push({ axis: p.axis, color });
-        const along = p.axis === 'ew' ? { sx: 0.26, sz: 0.13 } : { sx: 0.13, sz: 0.26 };
-        items.push({ x: p.x, y: poleH + headH - 0.1 - i * 0.17, z: p.z, sy: 0.13, ...along, color: new THREE.Color(SIGNAL_OFF) });
+        const along = p.axis === 'ew' ? { sx: 0.14, sz: 0.07 } : { sx: 0.07, sz: 0.14 };
+        items.push({ x: p.x, y: poleH + headH - 0.055 - i * 0.095, z: p.z, sy: 0.07, ...along, color: new THREE.Color(SIGNAL_OFF) });
       });
     }
     const mesh = this.addDecor(box, new THREE.MeshBasicMaterial(), items)!;
@@ -609,8 +651,8 @@ export class CityScene {
     this.signalPhase = -1;
     this.updateSignals();
     return posts.flatMap((p) => [
-      { x: p.x, y: poleH / 2, z: p.z, sx: 0.07, sy: poleH, sz: 0.07 },
-      { x: p.x, y: poleH + headH / 2, z: p.z, sx: 0.2, sy: headH, sz: 0.2 }
+      { x: p.x, y: poleH / 2, z: p.z, sx: 0.05, sy: poleH, sz: 0.05 },
+      { x: p.x, y: poleH + headH / 2, z: p.z, sx: 0.11, sy: headH, sz: 0.11 }
     ]);
   }
 
@@ -803,26 +845,30 @@ export class CityScene {
     this.raycaster.setFromCamera(this.pointer, this.camera);
   }
 
-  // 選落腳處：滑鼠指到的地面（y = 0 的平面）；指到天空給 null
-  private groundPoint(e: PointerEvent): Point | null {
+  // 選落腳處：點到建築就用打到的那一點（landingSpot 會推到朝鏡頭那面牆外），否則是滑鼠指到的地面（y = 0）；指到天空給 null。
+  // 只看地面的話，點建築的牆或屋頂時射線會穿過建築落到後面，常常隔了一條路
+  private landingPoint(e: PointerEvent): Point | null {
     this.aim(e);
-    const hit = this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+    const hit = this.firstHit(false)?.point ?? this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
     return hit ? { x: hit.x, z: hit.z } : null;
   }
 
   private pick(e: PointerEvent): Building | null {
     this.aim(e);
-    return this.firstBuilding();
+    return this.firstHit(false)?.b ?? null;
   }
 
-  // raycaster 打到的第一棟（沒被篩掉的）建築
-  private firstBuilding(): Building | null {
+  // raycaster 打到的第一棟建築與打到的點。dimmedBlocks 為 false 時穿過篩掉的建築（俯瞰點擊）；
+  // true 時篩掉的建築擋住射線、回傳 null（行走準心）
+  private firstHit(dimmedBlocks: boolean): { b: Building; point: THREE.Vector3 } | null {
     const pickable = this.layers.filter((l) => l.pickable);
     const hits = this.raycaster.intersectObjects(pickable.map((l) => l.mesh), false);
     for (const h of hits) {
       const layer = pickable.find((l) => l.mesh === h.object);
       const b = layer && h.instanceId !== undefined ? layer.owners[h.instanceId] : undefined;
-      if (b && !this.dimmed.has(b.key)) return b;
+      if (!b) continue;
+      if (!this.dimmed.has(b.key)) return { b, point: h.point };
+      if (dimmedBlocks) return null;
     }
     return null;
   }
@@ -849,14 +895,14 @@ export class CityScene {
     if (e.button !== 0) return;
     if (Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) > 4) return;
     if (this.mode === 'choose') {
-      const p = this.groundPoint(e);
+      const p = this.landingPoint(e);
       if (p) this.enterWalk(p);
       return;
     }
     // 行走中：沒鎖游標時點畫面是鎖定（之後移動滑鼠就是轉頭）；鎖著時點的是準心對準的建築，開面板要用滑鼠，所以放開游標
     if (this.mode === 'walk') {
       if (this.flight) return;
-      if (!this.look.isLocked) this.look.lock();
+      if (!this.look.isLocked) this.lockPointer();
       else if (this.hovered) {
         this.look.unlock();
         this.events.pick(this.hovered);
@@ -879,6 +925,7 @@ export class CityScene {
     const { clientWidth: w, clientHeight: h } = this.container;
     if (!w || !h) return;
     this.camera.aspect = w / h;
+    if (this.mode === 'walk' && !this.flight) this.camera.fov = walkFov(this.camera.aspect);
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
     this.labels.setSize(w, h);

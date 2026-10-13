@@ -111,6 +111,7 @@ onMounted(async () => {
   });
   if (import.meta.env.DEV) (window as unknown as { __city: CityScene }).__city = scene.value;
   scene.value.setTheme(theme.isDark);
+  scene.value.setPaused(!!openKey.value);
   await load(true);
 });
 // 深色模式是夜晚的城市；切換時鏡頭不動
@@ -141,6 +142,8 @@ function onUpdated(updated: IssueDetail) {
   scene.value?.setDimmed(dimmed.value);
 }
 // 關掉面板時重新載入（子任務改了狀態，樓層數要更新），鏡頭不動
+// 行走中開了詳細面板：暫停行走，鍵盤留給面板（使用者決定）
+watch(openKey, (key) => scene.value?.setPaused(!!key));
 watch(openKey, (key, prev) => {
   if (!key && prev) load(false);
 });
