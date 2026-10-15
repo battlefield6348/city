@@ -480,8 +480,7 @@ func TestLocalChildInvalidWarns(t *testing.T) {
 func TestImportStoryPoints(t *testing.T) {
 	db := testutil.NewDB(t, "importer")
 	src := newSource(t)
-	eight, thirteen := 8.0, 13.0
-	src.issue("IINI-2").Fields.StoryPoints = &eight
+	thirteen := 13.0 // IINI-2 的 8 點來自 testdata，順便驗 customfield_10016 的解碼
 	src.issue("IINI-1").Fields.StoryPoints = &thirteen
 	run(t, db, src)
 

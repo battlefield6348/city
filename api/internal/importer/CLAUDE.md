@@ -8,7 +8,7 @@
 - `http.go`：`HTTPSource` 打真實 Jira（Basic Auth）；單用 `POST /rest/api/3/search/jql` 的 `nextPageToken` 分頁（內嵌留言少於 `comment.total` 時另打 `/issue/{id}/comment` 分頁補齊），Sprint 用 `/rest/agile/1.0/board/{id}/sprint` 分頁，附件用 `/rest/api/3/attachment/content/{id}`
 - `adf.go`：`ADFToMarkdown`，回傳 Markdown 與不認得的節點類型；內嵌圖片轉成「📎 附件：檔名」（使用者決定）
 - `importer.go`：`Run(ctx, db, src, opts)` 回傳 `Report`（成員、Sprint、單、關聯、留言、附件的新增／更新／接上／救回／略過數；救回的單也算在更新裡；`Collisions`、`LinkedUsers`、`MissingInJira`、`MissingComments`、`MissingAttachments`、`MissingLinks`、`Warnings`）；`ErrCollision`、`ErrSprintConflict`；`Options.AttachmentsDir` 必須跟 API 的 `ATTACHMENTS_DIR` 是同一個目錄
-- `importer_test.go` + `testdata/`：假資料照 Jira 回應的形狀；子任務刻意排第一張（測父層接得上）；`fakeSource.files` 是附件內容、`downloads` 算下載次數
+- `importer_test.go` + `testdata/`：假資料照 Jira 回應的形狀；子任務刻意排第一張（測父層接得上）；IINI-2 帶 `customfield_10016: 8`（測點數欄位的 JSON tag，不要改成在測試裡直接指派）；`fakeSource.files` 是附件內容、`downloads` 算下載次數
 
 ## 慣例與約束
 
