@@ -23,9 +23,9 @@ type HTTPSource struct {
 	Client   *http.Client
 }
 
-// issueFields 是匯入用到的欄位；customfield_10020 是 IINI 的 Sprint 欄位。
+// issueFields 是匯入用到的欄位；customfield_10020 是 IINI 的 Sprint 欄位，customfield_10016 是點數。
 var issueFields = []string{"summary", "issuetype", "status", "priority", "description", "parent", "assignee", "reporter",
-	"labels", "duedate", "created", "updated", "customfield_10020", "issuelinks", "comment", "attachment"}
+	"labels", "duedate", "created", "updated", "customfield_10020", "customfield_10016", "issuelinks", "comment", "attachment"}
 
 func (s *HTTPSource) client() *http.Client {
 	if s.Client != nil {

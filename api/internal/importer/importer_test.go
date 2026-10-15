@@ -475,17 +475,14 @@ func TestLocalChildInvalidWarns(t *testing.T) {
 	}
 }
 
-// 點數不從 Jira 匯入：重匯保留本地填的；Jira 把類型改成不能填點數時清空，整批不能因 DB 的 CHECK 失敗（使用者決定）
-func TestReimportKeepsStoryPoints(t *testing.T) {
+// 點數：Jira 有填就覆寫本地，沒填就保留本地；大型工作與子任務不帶點數；Jira 改成不能填點數的類型時清空；
+// 超出 0～999 不寫入、列在警告，整批不能因 DB 的 CHECK 失敗（使用者決定）
+func TestImportStoryPoints(t *testing.T) {
 	db := testutil.NewDB(t, "importer")
 	src := newSource(t)
-	run(t, db, src)
-	db.Exec(`UPDATE issues SET story_points = 5 WHERE number = 2`)
-	db.Exec(`UPDATE issues SET story_points = 3 WHERE number = 5`)
-
-	j := src.issue("IINI-5")
-	j.Fields.IssueType.Name = "大型工作"
-	j.Fields.Parent = nil
+	eight, thirteen := 8.0, 13.0
+	src.issue("IINI-2").Fields.StoryPoints = &eight
+	src.issue("IINI-1").Fields.StoryPoints = &thirteen
 	run(t, db, src)
 
 	points := func(number int64) *float64 {
@@ -496,8 +493,38 @@ func TestReimportKeepsStoryPoints(t *testing.T) {
 		}
 		return p
 	}
-	if p := points(2); p == nil || *p != 5 {
-		t.Errorf("重匯後 IINI-2 應保留本地的 5 點，實際 %v", p)
+	if p := points(2); p == nil || *p != 8 {
+		t.Errorf("新匯入的 IINI-2 應帶 Jira 的 8 點，實際 %v", p)
+	}
+	if p := points(1); p != nil {
+		t.Errorf("大型工作 IINI-1 不應帶點數，實際 %v", *p)
+	}
+
+	db.Exec(`UPDATE issues SET story_points = 5 WHERE number = 2`)
+	db.Exec(`UPDATE issues SET story_points = 3 WHERE number = 5`)
+	run(t, db, src)
+	if p := points(2); p == nil || *p != 8 {
+		t.Errorf("Jira 有填時重匯應覆寫成 8，實際 %v", p)
+	}
+	if p := points(5); p == nil || *p != 3 {
+		t.Errorf("Jira 沒填時重匯應保留本地的 3 點，實際 %v", p)
+	}
+
+	tooMany := 1500.0
+	src.issue("IINI-2").Fields.StoryPoints = &tooMany
+	j := src.issue("IINI-5")
+	j.Fields.IssueType.Name = "大型工作"
+	j.Fields.Parent = nil
+	rep := run(t, db, src)
+	if p := points(2); p == nil || *p != 8 {
+		t.Errorf("超出範圍時應保留原本的 8 點，實際 %v", p)
+	}
+	found := false
+	for _, w := range rep.Warnings {
+		found = found || strings.Contains(w, "IINI-2") && strings.Contains(w, "1500")
+	}
+	if !found {
+		t.Errorf("報告應警告 IINI-2 的點數 1500 超出範圍，實際 %v", rep.Warnings)
 	}
 	if got := getIssue(t, db, 5); got.Type != "epic" {
 		t.Fatalf("IINI-5 應改成大型工作，實際 %s", got.Type)

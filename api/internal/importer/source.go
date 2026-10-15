@@ -72,8 +72,10 @@ type JiraIssue struct {
 		Created     string          `json:"created"`
 		Updated     string          `json:"updated"`
 		// IINI 的 Sprint 欄位是 customfield_10020（一張單待過的所有 Sprint，依時間先後）
-		Sprints    []JiraSprint `json:"customfield_10020"`
-		IssueLinks []struct {
+		Sprints []JiraSprint `json:"customfield_10020"`
+		// IINI 的點數欄位是 customfield_10016（Story point estimate），沒填是 null
+		StoryPoints *float64 `json:"customfield_10016"`
+		IssueLinks  []struct {
 			ID   string `json:"id"`
 			Type struct {
 				Name string `json:"name"`

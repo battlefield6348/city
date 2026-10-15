@@ -535,6 +535,14 @@ func (r *run) upsertIssue(j *JiraIssue) (*importedIssue, error) {
 	}
 	jiraID, _ := parseJiraID(j.ID)
 	sprintID := r.pickSprint(typ, f.Sprints)
+	var points *float64
+	if f.StoryPoints != nil && typ.StoryLevel() {
+		if *f.StoryPoints < 0 || *f.StoryPoints > 999 {
+			r.rep.warn("%s 的點數 %v 超出 0～999，略過", j.Key, *f.StoryPoints)
+		} else {
+			points = f.StoryPoints
+		}
+	}
 
 	var existing struct {
 		ID        int64
@@ -545,23 +553,23 @@ func (r *run) upsertIssue(j *JiraIssue) (*importedIssue, error) {
 	}
 	if existing.ID == 0 {
 		err = r.tx.Raw(`INSERT INTO issues (number, type, status, priority, summary, description, assignee_id, reporter_id,
-	labels, due_date, sprint_id, created_at, updated_at, jira_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?) RETURNING id`,
-			number, typ, status, priority, summary, desc, assignee, reporter, string(labelsJSON), due, sprintID, created, updated, jiraID).
+	labels, due_date, sprint_id, story_points, created_at, updated_at, jira_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?) RETURNING id`,
+			number, typ, status, priority, summary, desc, assignee, reporter, string(labelsJSON), due, sprintID, points, created, updated, jiraID).
 			Scan(&existing).Error
 		r.rep.Issues.Created++
 	} else {
 		// Jira 為準：覆寫所有欄位；新工具裡刪掉的也救回來（父層在第二輪重接）
-		// 點數不從 Jira 匯入、保留本地填的（使用者決定），只有類型變成不能填點數時清掉（DB 有 CHECK）
+		// 點數：Jira 有填才覆寫，沒填保留本地填的（使用者決定）；類型變成不能填點數時清掉（DB 有 CHECK）
 		if existing.DeletedAt != nil {
 			r.rep.Issues.Restored++
 		}
 		err = r.tx.Exec(`UPDATE issues SET number = ?, type = ?, status = ?, priority = ?, summary = ?, description = ?,
 	assignee_id = ?, reporter_id = ?, labels = ?::jsonb, due_date = ?, sprint_id = ?, parent_id = NULL,
-	story_points = CASE WHEN ? THEN story_points END,
+	story_points = CASE WHEN ? THEN COALESCE(?, story_points) END,
 	created_at = ?, updated_at = ?, deleted_at = NULL
 WHERE id = ?`, number, typ, status, priority, summary, desc, assignee, reporter, string(labelsJSON), due, sprintID,
-			typ.StoryLevel(), created, updated, existing.ID).Error
+			typ.StoryLevel(), points, created, updated, existing.ID).Error
 		r.rep.Issues.Updated++
 	}
 	if err != nil {
