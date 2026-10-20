@@ -4,7 +4,7 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 
 ## 關鍵檔案
 
-- `vite.config.ts`：dev server 跑在 5173；`/api`（含 `ws: true`，即時同步的 `/api/ws` 也走這裡）、`/healthz` 代理到 `VITE_API_ORIGIN`（預設 `http://localhost:8080`）；改了 vite.config 要重開 dev server
+- `vite.config.ts`：dev server 跑在 5173；`/api/`（結尾要有斜線，跟 nginx 一樣，不然 `/api-docs` 這種前端頁面也會被轉給 API；含 `ws: true`，即時同步的 `/api/ws` 也走這裡）、`/healthz` 代理到 `VITE_API_ORIGIN`（預設 `http://localhost:8080`）；`server.fs.allow` 多放行 `../docs`（`ApiDocsView` 讀 repo 根目錄的 `docs/api.md`）；改了 vite.config 要重開 dev server
 - `index.html`：`<head>` 裡有一段 inline script，JS 載入前就照 localStorage `iini.theme` 與系統深淺色設好 `<html data-theme>`，深色時先塗 `#101014` 底，重新整理不會閃白；判斷規則要跟 `src/stores/theme.ts` 一致，改一邊要改另一邊
 - `src/main.ts`：掛 pinia 與 router
 - `src/App.vue`：naive-ui 外框（頁首 + 內容區）

@@ -26,7 +26,8 @@ const router = createRouter({
     { path: '/city', name: 'city', component: () => import('@/views/CityView.vue') },
     { path: '/city/:key', name: 'city-issue', component: () => import('@/views/CityView.vue') },
     { path: '/members', name: 'members', component: () => import('@/views/MembersView.vue'), meta: { admin: true } },
-    { path: '/tokens', name: 'tokens', component: () => import('@/views/TokensView.vue') }
+    { path: '/tokens', name: 'tokens', component: () => import('@/views/TokensView.vue') },
+    { path: '/api-docs', name: 'api-docs', component: () => import('@/views/ApiDocsView.vue') }
   ]
 });
 

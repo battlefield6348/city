@@ -1,0 +1,8 @@
+# 只有 deploy/web.Dockerfile 用 repo 根目錄當 build context（api 的 context 是 api/，不受影響）
+# 白名單：只送前端原始碼與 API 說明，不把 api/、資料、.env 送進 build
+*
+!web/
+!docs/api.md
+web/node_modules
+web/dist
+web/.env*

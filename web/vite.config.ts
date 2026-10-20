@@ -1,6 +1,6 @@
 import { fileURLToPath, URL } from 'node:url';
 
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig, loadEnv, searchForWorkspaceRoot } from 'vite';
 import vue from '@vitejs/plugin-vue';
 
 export default defineConfig(({ mode }) => {
@@ -16,9 +16,12 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       port: 5173,
+      // ApiDocsView 讀 repo 根目錄的 docs/api.md；vite 預設只准讀 web/ 底下
+      fs: { allow: [searchForWorkspaceRoot(process.cwd()), '../docs'] },
       proxy: {
         // ws: true 讓 /api/ws（即時同步）也能經過 proxy
-        '/api': { target: apiTarget, changeOrigin: true, ws: true },
+        // 結尾要有斜線（跟 nginx 的 location /api/ 一樣），不然 /api-docs 這種前端頁面也會被轉給 API
+        '/api/': { target: apiTarget, changeOrigin: true, ws: true },
         '/healthz': { target: apiTarget, changeOrigin: true }
       }
     }

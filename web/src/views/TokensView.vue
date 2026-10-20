@@ -133,8 +133,8 @@ onMounted(load);
       <n-button type="primary" @click="openCreate">建立 token</n-button>
     </n-space>
     <p class="muted">
-      給自己的 AI 或服務呼叫 API 用，請求帶 <code>Authorization: Bearer &lt;token&gt;</code>；權限跟你本人一樣（不能做管理動作），用法見 repo 的
-      <code>docs/api.md</code>。
+      給自己的 AI 或服務呼叫 API 用，請求帶 <code>Authorization: Bearer &lt;token&gt;</code>；權限跟你本人一樣（不能做管理動作），用法見
+      <router-link :to="{ name: 'api-docs' }">API 說明</router-link>。
     </p>
     <n-data-table :columns="columns" :data="tokens" :loading="loading" :row-key="(t: ApiToken) => t.id" />
   </n-space>
@@ -142,7 +142,10 @@ onMounted(load);
   <!-- 關掉後清掉原文，不留在記憶體 -->
   <n-modal v-model:show="showForm" preset="card" @after-leave="created = null" :title="created ? 'Token 已建立' : '建立 token'" style="max-width: 480px">
     <template v-if="created">
-      <n-alert type="warning" :show-icon="false" style="margin-bottom: 12px">這是唯一一次顯示，關掉後就查不到了，請先存好。</n-alert>
+      <n-alert type="warning" :show-icon="false" style="margin-bottom: 12px">這是唯一一次顯示，關掉後就查不到了，請先存好。怎麼用見
+        <!-- 開新分頁：在這裡跳頁會讓還沒存的 token 消失 -->
+        <a href="/api-docs" target="_blank" rel="noopener">API 說明</a>。</n-alert
+      >
       <n-input :value="created" readonly data-testid="created-token" @focus="(e: FocusEvent) => (e.target as HTMLInputElement).select()" />
       <n-space justify="end" style="margin-top: 12px">
         <n-button type="primary" @click="copy">複製</n-button>
