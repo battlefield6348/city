@@ -15,6 +15,7 @@ var all = []*gormigrate.Migration{
 	addIssueLinkJiraID,
 	addIssueStoryPoints,
 	addViewerRole,
+	createAPITokens,
 }
 
 // Run 套用尚未執行的 migration。

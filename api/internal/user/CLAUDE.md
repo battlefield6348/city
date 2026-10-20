@@ -13,7 +13,7 @@
 - 帳號、密碼的規則只寫在 `NormalizeUsername` / `ValidatePassword`，handler 與 `cmd/admin` 都呼叫它們
 - Email 傳空字串存成 NULL（`emptyToNil`）；JSON 的 `null` 跟沒給這個欄位一樣，都是「不改」
 - 帳號重複回 409（判斷 PostgreSQL 錯誤碼 23505）
-- PATCH 只改有給的欄位；重設密碼或停用時在同一個 transaction 呼叫 `revoke` 讓該帳號全部登入失效
+- PATCH 只改有給的欄位；重設密碼或停用時在同一個 transaction 呼叫 `revoke` 讓該帳號全部登入與 API token 失效
 - PATCH 的 transaction 先 `SELECT ... FOR UPDATE` 鎖住所有啟用中的 admin，再檢查：操作者仍是啟用中的 admin、改完後至少剩 1 位啟用中的 admin（兩個 admin 同時互相降級時，後到的會等前一個 commit 再判斷）
 - 對自己：不能降成 member 或 viewer、不能停用、不能用 PATCH 重設密碼（要走 `PUT /me/password`），都回 400
 - 不 import `internal/auth`；session 失效邏輯由呼叫端用 `RevokeFunc` 注入

@@ -1,0 +1,70 @@
+# IINI City API（給 AI 與服務用）
+
+這份寫給要用 API token 操作 IINI City 的 AI 或程式。可以整份交給 AI 當說明。
+
+## 驗證
+
+1. 在網頁右上角選單 →「API Token」→「建立 token」，選唯讀或可讀寫、選效期。token 只顯示一次，先存好。
+2. 每個請求帶標頭 `Authorization: Bearer iini_...`。
+
+```bash
+export IINI_URL=http://192.168.50.155:8090   # 正式環境；開發時是 http://localhost:5173 或 http://localhost:8080
+export IINI_TOKEN=iini_...
+curl -s "$IINI_URL/api/me" -H "Authorization: Bearer $IINI_TOKEN"
+```
+
+- 權限跟建立 token 的人一樣，再多兩個限制：唯讀 token 只能 GET；不能做管理動作（成員管理、刪單、救回、看已刪除的單），管理員的 token 也一樣
+- 用 token 不能登出、改密碼、建立或撤銷 token，這些要在網頁上做
+- 錯誤一律回 `{"error": "中文訊息"}`：401 是 token 無效、過期或已撤銷；403 是權限不夠；400 是輸入不合法（訊息會說明原因）
+- token 不要寫進程式碼或 commit；外洩了就到「API Token」頁撤銷
+
+## 列舉值
+
+| 欄位 | 可用值 |
+|---|---|
+| `type` | `epic`（大型工作）、`story`、`task`、`bug`、`feature`、`subtask`（子任務） |
+| `status` | `todo`、`idea`、`in_progress`、`in_review`、`done` |
+| `priority` | `highest`、`high`、`medium`、`low`、`lowest` |
+| 關聯 `type` | `blocks`、`clones`、`duplicates`、`relates` |
+
+層級：`epic` 不能有父層；`story` / `task` / `bug` / `feature` 的父層只能是 `epic` 或不填；`subtask` 一定要有父層，而且只能掛在 `story` / `task` / `bug` / `feature` 下。
+
+## 讀取
+
+```bash
+# 查單：可組合篩選，逗號分隔多個值
+curl -s "$IINI_URL/api/issues?type=story&status=todo,in_progress" -H "Authorization: Bearer $IINI_TOKEN"
+```
+
+| 端點 | 說明 |
+|---|---|
+| `GET /api/issues` | 單的清單（不含描述）。篩選：`status`、`type`（逗號分隔）、`assignee`（帳號 id 或 `none`）、`label`、`parent`（單號）、`q`（標題或單號關鍵字）、`sprint`（id、`none`＝Backlog、`active`＝進行中的 Sprint） |
+| `GET /api/issues/IINI-12` | 單的詳細資料，含描述（Markdown）、子項目、關聯 |
+| `GET /api/issues/IINI-12/comments` | 留言 |
+| `GET /api/issues/IINI-12/attachments` | 附件清單；`GET /api/attachments/<id>` 下載 |
+| `GET /api/sprints` | Sprint 清單（`state`：`future` 未開始、`active` 進行中） |
+| `GET /api/people` | 成員清單（`id`、顯示名稱）；`assignable: true` 的人才能當負責人 |
+| `GET /api/me` | token 的主人（管理員的 token 在這裡顯示成 `member`，因為 token 不能做管理動作） |
+
+## 修改（要可讀寫的 token）
+
+```bash
+# 開一張 Story，掛在大型工作 IINI-1 底下；JSON 用 printf 或檔案組，不要在 "$(...)" 裡跳脫引號
+body=$(printf '{"type":"story","summary":"%s","description":"%s","parent_key":"IINI-1"}' '登入頁加上忘記密碼' '## 需求\n- 寄重設信')
+curl -s -X POST "$IINI_URL/api/issues" -H "Authorization: Bearer $IINI_TOKEN" -H 'Content-Type: application/json' -d "$body"
+```
+
+| 端點 | 說明 |
+|---|---|
+| `POST /api/issues` | 開單。必填 `type`、`summary`；選填 `description`、`status`（預設 `todo`）、`priority`（預設 `medium`）、`parent_key`、`assignee_id`、`labels`（字串陣列）、`due_date`（`YYYY-MM-DD`）、`sprint_id`、`story_points`（0～999、最多一位小數，只有 story / task / bug / feature 能填）。回應是新單，含 `key` |
+| `PATCH /api/issues/IINI-12` | 改單，只送要改的欄位（欄位同上，另有 `type`）。`parent_key`、`assignee_id`、`due_date`、`story_points`、`sprint_id` 送 `null` 是清空 |
+| `POST /api/issues/IINI-12/comments` | 留言，`{"body": "Markdown 內容"}` |
+| `POST /api/issues/IINI-12/links` | 加關聯，`{"type": "blocks", "target_key": "IINI-30"}`（IINI-12 blocks IINI-30） |
+
+常見操作：
+
+- 改狀態：`PATCH /api/issues/IINI-12`，`{"status": "in_progress"}`
+- 排進 Sprint：`{"sprint_id": 5}`；移回 Backlog：`{"sprint_id": null}`（只有 story / task / bug / feature 能排）
+- 指派：`{"assignee_id": 3}`，id 從 `/api/people` 查
+
+改了的資料會即時出現在其他人的畫面上。

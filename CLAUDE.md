@@ -1,6 +1,6 @@
 # IINI City
 
-把 Jira 專案 IINI（深耕計畫）搬進自建的 3D 城市風專案管理工具，部署在公司內部給團隊共用。設計與決策見 `docs/designs/2026-10-06-iini-city-design.md`；給人看的入口是 `README.md`，部署手冊是 `docs/deploy.md`（改了環境變數、部署方式或匯入流程時要一起更新）。
+把 Jira 專案 IINI（深耕計畫）搬進自建的 3D 城市風專案管理工具，部署在公司內部給團隊共用。設計與決策見 `docs/designs/2026-10-06-iini-city-design.md`；給人看的入口是 `README.md`，部署手冊是 `docs/deploy.md`（改了環境變數、部署方式或匯入流程時要一起更新）；給 AI 用 API token 呼叫的說明是 `docs/api.md`（改了 API 的欄位、端點或 token 規則時要一起更新）。
 
 ## 技術棧
 

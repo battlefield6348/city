@@ -1,23 +1,30 @@
 # api/internal/auth/
 
-登入 session、驗證 middleware、本人帳號 API。
+登入 session、個人 API token、驗證 middleware、本人帳號 API。
 
 ## 關鍵檔案
 
 - `auth.go`
-  - `Register(api, db)`：`POST /auth/login`（公開）；`POST /auth/logout`、`GET /me`、`PUT /me/password`（需登入）
-  - `Middleware(db)`：讀 `Authorization: Bearer <token>`，查 `sessions`（未過期）→ 查 `users`（必須 active），把登入者用 `user.SetCurrent` 放進 context；任一不符回 401
+  - `Register(api, db)`：`POST /auth/login`（公開）；`POST /auth/logout`、`GET /me`、`PUT /me/password`、`GET/POST /tokens`、`DELETE /tokens/:id`（需登入；除了 `/me` 都掛 `sessionOnly`，用 API token 打回 403）
+  - `Middleware(db)`：讀 `Authorization: Bearer <token>`；`iini_` 開頭走 `authenticateAPIToken`（context 放 `apiTokenKey`），其他查 `sessions`（未過期，context 放 `sessionKey`）→ 查 `users`（必須 active），把登入者用 `user.SetCurrent` 放進 context；任一不符回 401
   - `Authenticate(db, token)`：不走 HTTP 標頭時驗證 token（WebSocket 第一則訊息用），規則跟 `Middleware` 同一個 `authenticate`；token 無效回 `ErrInvalidToken`，資料庫出錯回其他錯誤（Middleware 對後者回 500，不當成 401）
-  - `RequireAdmin`：非 admin 回 403，必須掛在 `Middleware` 之後
-  - `RequireWriter`：檢視者（`viewer`）送 GET、HEAD 以外的請求回 403「檢視者只能查看」，必須掛在 `Middleware` 之後；登出與 `PUT /me/password` 掛在 `Register` 自己的群組，不受影響
-  - `RevokeSessions(tx, userID)`：刪掉該帳號所有 session，交給 `user.Register` 在重設密碼、停用帳號時用
+  - `RequireAdmin`：非 admin 回 403，用 API token 一律 403「管理動作只能在網頁操作」；必須掛在 `Middleware` 之後
+  - `RequireWriter`：檢視者（`viewer`）或唯讀 API token 送 GET、HEAD 以外的請求回 403，必須掛在 `Middleware` 之後；登出、`PUT /me/password`、`/tokens` 掛在 `Register` 自己的群組，不受影響（檢視者也能建唯讀 token）
+  - `RevokeSessions(tx, userID)`：刪掉該帳號所有 session 與 API token（token 一起撤銷是使用者決定），交給 `user.Register` 在重設密碼、停用帳號時用
+- `apitoken.go`：個人 API token（給成員的 AI 或服務用，對外說明在 `docs/api.md`）
+  - 原文 `iini_` + 64 字元 hex，DB（`api_tokens`）只存 SHA-256 與開頭 11 字元（`prefix`，清單上給人認）；原文只在 `POST /tokens` 回一次
+  - `authenticateAPIToken`：未過期（`expires_at` NULL＝不過期）+ 帳號 active；**管理員的 token 在這裡被降成 member**，所以 `RequireAdmin` 與 handler 裡各種 admin 判斷（刪別人留言、附件、`deleted=only`）都會擋（使用者決定：管理動作只能在網頁做）；副作用是用 token 打 `/me` 看到的角色是 member；`last_used_at` 一分鐘內只寫一次
+  - `createToken`：`name`（1～100 字）、`read_only`（必填）、`expires_in_days`（30 / 90 / 365，null＝不過期）；檢視者送 `read_only: false` 回 400
+  - `revokeToken`：只能刪自己的，別人的回 404
+  - WebSocket（`Authenticate`）只認登入 session，不認 API token
 - `auth_test.go`：打真實路由（`server.NewRouter`，附件目錄用 `t.TempDir()`）+ 測試 DB `iini_test_auth`
-- `viewer_test.go`（測試 DB `iini_test_auth_viewer`）：檢視者讀取 200；遍歷 `e.R.Routes()` 的每條非 GET 路由都要 403（白名單只有登入、登出、`PUT /me/password`），新加的寫入 API 沒擋到檢視者會在這裡失敗
+- `viewer_test.go`（測試 DB `iini_test_auth_viewer`）：檢視者讀取 200；遍歷 `e.R.Routes()` 的每條非 GET 路由都要 403（白名單只有登入、登出、`PUT /me/password`、`POST /tokens`、`DELETE /tokens/:id`），新加的寫入 API 沒擋到檢視者會在這裡失敗
+- `apitoken_test.go`（測試 DB `iini_test_auth_apitoken`）：可讀寫／唯讀 token 的讀寫、清單不含原文與雜湊、token 不能管理 token／改密碼／登出、撤銷與過期後 401、輸入驗證、檢視者只能建唯讀、管理員 token 不能做管理動作、重設密碼與停用撤銷 token
 - `export_test.go`：把 `checkPassword` 開放給外部測試替換（計算 bcrypt 呼叫次數）
 
 ## 慣例與約束
 
-- token 是 32 bytes 隨機數的 hex（64 字元），DB 只存 SHA-256；有效期 `SessionTTL` = 7 天，不滑動延長
+- session token 是 32 bytes 隨機數的 hex（64 字元，不會以 `iini_` 開頭），DB 只存 SHA-256；有效期 `SessionTTL` = 7 天，不滑動延長
 - 登入一律先跑一次 bcrypt 再判斷：帳號不存在或沒設密碼（Jira 匯入的停用帳號）就比對 `dummyHash`，最後才看 `active`；任何失敗都回 401「帳號或密碼錯誤」，回應時間不洩漏帳號狀態
 - 停用帳號時刪掉該帳號全部 session（使用者 2026-10-06 決定：重新啟用後舊登入不會恢復，要重新登入）；middleware 也每次檢查 `active`
 - 本人改密碼：舊密碼要對，新密碼過 `user.ValidatePassword`，成功後刪掉其他 session、保留目前這個

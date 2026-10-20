@@ -12,6 +12,7 @@ const showPassword = ref(false);
 
 const options = computed(() => [
   ...(auth.isAdmin ? [{ label: '成員管理', key: 'members' }] : []),
+  { label: 'API Token', key: 'tokens' },
   { label: '修改密碼', key: 'password' },
   { label: '登出', key: 'logout' }
 ]);
@@ -20,6 +21,9 @@ async function onSelect(key: string) {
   switch (key) {
     case 'members':
       await router.push({ name: 'members' });
+      break;
+    case 'tokens':
+      await router.push({ name: 'tokens' });
       break;
     case 'password':
       showPassword.value = true;

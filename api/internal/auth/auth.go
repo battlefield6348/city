@@ -53,7 +53,7 @@ func abort(c *gin.Context, code int, msg string) {
 }
 
 // Middleware 驗證 Authorization: Bearer <token>，把登入者放進 context；
-// token 不存在、過期或帳號已停用都回 401。
+// token 不存在、過期或帳號已停用都回 401。iini_ 開頭的是 API token，其他是登入 session。
 func Middleware(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		token, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
@@ -61,7 +61,17 @@ func Middleware(db *gorm.DB) gin.HandlerFunc {
 			abort(c, http.StatusUnauthorized, "請先登入")
 			return
 		}
-		u, sessionID, err := authenticate(db, token)
+		var (
+			u         *user.User
+			sessionID int64
+			apiToken  *APIToken
+			err       error
+		)
+		if strings.HasPrefix(token, APITokenPrefix) {
+			u, apiToken, err = authenticateAPIToken(db, token)
+		} else {
+			u, sessionID, err = authenticate(db, token)
+		}
 		if errors.Is(err, ErrInvalidToken) {
 			abort(c, http.StatusUnauthorized, "登入已失效，請重新登入")
 			return
@@ -71,7 +81,11 @@ func Middleware(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 		user.SetCurrent(c, u)
-		c.Set(sessionKey, sessionID)
+		if apiToken != nil {
+			c.Set(apiTokenKey, apiToken)
+		} else {
+			c.Set(sessionKey, sessionID)
+		}
 		c.Next()
 	}
 }
@@ -110,6 +124,11 @@ func Authenticate(db *gorm.DB, token string) (*user.User, error) {
 
 // RequireAdmin 必須掛在 Middleware 之後。
 func RequireAdmin(c *gin.Context) {
+	// 用 API token 時管理員已被當成員（authenticateAPIToken），這裡給比較清楚的訊息
+	if _, ok := c.Get(apiTokenKey); ok {
+		abort(c, http.StatusForbidden, "管理動作只能在網頁操作，不能用 API token")
+		return
+	}
 	if user.Current(c).Role != user.RoleAdmin {
 		abort(c, http.StatusForbidden, "需要管理員權限")
 		return
@@ -117,30 +136,44 @@ func RequireAdmin(c *gin.Context) {
 	c.Next()
 }
 
-// RequireWriter 擋下檢視者的寫入請求（GET、HEAD 以外）；必須掛在 Middleware 之後。
-// 登出與改自己的密碼掛在 Register 自己的群組，不受影響。
+// RequireWriter 擋下檢視者與唯讀 API token 的寫入請求（GET、HEAD 以外）；必須掛在 Middleware 之後。
+// 登出、改自己的密碼、管理 API token 掛在 Register 自己的群組，不受影響。
 func RequireWriter(c *gin.Context) {
 	isRead := c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead
 	if user.Current(c).Role == user.RoleViewer && !isRead {
 		abort(c, http.StatusForbidden, "檢視者只能查看")
 		return
 	}
+	if readOnlyToken(c) && !isRead {
+		abort(c, http.StatusForbidden, "這個 API token 是唯讀的")
+		return
+	}
 	c.Next()
 }
 
-// RevokeSessions 讓該帳號所有已登入的 token 失效（admin 重設密碼、停用帳號時用）。
+// RevokeSessions 讓該帳號所有登入 session 與 API token 失效（admin 重設密碼、停用帳號時用；token 一起撤銷是使用者決定）。
 func RevokeSessions(tx *gorm.DB, userID int64) error {
-	return tx.Where("user_id = ?", userID).Delete(&Session{}).Error
+	if err := tx.Where("user_id = ?", userID).Delete(&Session{}).Error; err != nil {
+		return err
+	}
+	return tx.Where("user_id = ?", userID).Delete(&APIToken{}).Error
 }
 
-// Register 掛上 /auth/login（不需登入）與 /auth/logout、/me、/me/password（需登入）。
+// Register 掛上 /auth/login（不需登入）與 /auth/logout、/me、/me/password、/tokens（需登入）。
+// 除了 /me，都只接受登入 session，不接受 API token。
 func Register(api *gin.RouterGroup, db *gorm.DB) {
 	api.POST("/auth/login", login(db))
 
 	authed := api.Group("", Middleware(db))
-	authed.POST("/auth/logout", logout(db))
+	authed.POST("/auth/logout", sessionOnly, logout(db))
 	authed.GET("/me", func(c *gin.Context) { c.JSON(http.StatusOK, user.Current(c)) })
-	authed.PUT("/me/password", changePassword(db))
+	authed.PUT("/me/password", sessionOnly, changePassword(db))
+
+	// 檢視者也能建 token（只能唯讀），所以不掛 RequireWriter
+	tokens := authed.Group("/tokens", sessionOnly)
+	tokens.GET("", listTokens(db))
+	tokens.POST("", createToken(db))
+	tokens.DELETE("/:id", revokeToken(db))
 }
 
 func login(db *gorm.DB) gin.HandlerFunc {

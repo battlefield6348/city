@@ -5,7 +5,7 @@
 ## 關鍵檔案
 
 - `client.ts`：底層 `request()` 打 `/api${path}`，自動帶 `Authorization: Bearer` 與 `X-Client-Id`（即時同步用）；非 2xx 丟 `ApiError(status, 後端 error 訊息)`；收到 401 且原本有 token 時呼叫 `auth.clear()`。對外三個：`api<T>(method, path, body?)`（JSON，204 回 `undefined`）、`apiUpload<T>(path, file)`（multipart 欄位 `file`）、`apiBlob(path)`（帶 token 下載成 Blob）
-- `types.ts`：對應後端 JSON 的型別（`User`、`Role`＝`admin` / `member` / `viewer`），欄位名稱與後端一致用 snake_case
+- `types.ts`：對應後端 JSON 的型別（`User`、`Role`＝`admin` / `member` / `viewer`、`ApiToken`），欄位名稱與後端一致用 snake_case
 - `sprints.ts`：`Sprint` 型別、`BOARD_COLUMNS`（看板欄位順序，照 Jira 看板 34）、`SPRINT_TYPES`（能排進 Sprint 的類型，跟後端 `checkSprint` 一致）、`BACKLOG` / `toSprintId`（下拉用的 Backlog 代號）、`daysLeft` / `daysLeftLabel`（過了結束日顯示「已到期」）
 - `issues.ts`：單的型別（`IssueSummary`〔清單才有 `children_total`、`children_done`、`epic_key`〕、`IssueDetail`、`IssueLink`）、中文／Jira 顯示名稱（`TYPE_LABELS`、`STATUS_LABELS`、`PRIORITY_LABELS`、`LINK_LABELS`）、狀態標籤顏色 `STATUS_TAG`、`toOptions`（轉成下拉選項）、`parentTypesFor`（跟後端 `issue.CheckParent` 一致，改規則要兩邊一起改）、`hasStoryPoints`（能填點數的類型，跟後端 `checkStoryPoints` 一致；`IssueSummary.story_points` 是 `number | null`，null＝未估）
 
