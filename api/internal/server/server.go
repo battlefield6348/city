@@ -49,7 +49,7 @@ func NewRouter(db *gorm.DB, cfg Config) *gin.Engine {
 	auth.Register(api, db)
 	user.Register(api.Group("/users", auth.Middleware(db), auth.RequireAdmin), db, auth.RevokeSessions)
 
-	authed := api.Group("", auth.Middleware(db))
+	authed := api.Group("", auth.Middleware(db), auth.RequireWriter)
 	user.RegisterDirectory(authed, db)
 	issue.Register(authed.Group("/issues"), db, auth.RequireAdmin)
 	sprint.Register(authed.Group("/sprints"), db)

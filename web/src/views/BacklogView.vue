@@ -10,11 +10,13 @@ import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
 import { sumPoints } from '@/sprints/points';
+import { useAuthStore } from '@/stores/auth';
 import { usePeopleStore } from '@/stores/people';
 import { onDataChange } from '@/realtime';
 
 const route = useRoute();
 const router = useRouter();
+const auth = useAuthStore();
 const people = usePeopleStore();
 const message = useMessage();
 
@@ -153,7 +155,7 @@ onBeforeUnmount(offChange);
   <n-spin :show="loading">
     <n-space justify="space-between" align="center" style="margin-bottom: 12px">
       <h2 style="margin: 0">Backlog</h2>
-      <n-space>
+      <n-space v-if="auth.canEdit">
         <n-button @click="showCreate = true">新增單</n-button>
         <n-button type="primary" @click="createSprint">建立 Sprint</n-button>
       </n-space>
@@ -166,6 +168,7 @@ onBeforeUnmount(offChange);
             :default-value="sec.sprint.name"
             size="small"
             style="width: 180px"
+            :disabled="!auth.canEdit"
             @blur="(e: FocusEvent) => saveSprint(sec.sprint!, 'name', (e.target as HTMLInputElement).value)"
           />
           <n-tag size="small" :type="sec.sprint.state === 'active' ? 'success' : 'default'">
@@ -176,6 +179,7 @@ onBeforeUnmount(offChange);
             :default-value="sec.sprint.goal"
             size="small"
             placeholder="Sprint 目標"
+            :disabled="!auth.canEdit"
             style="width: 220px"
             @blur="(e: FocusEvent) => saveSprint(sec.sprint!, 'goal', (e.target as HTMLInputElement).value)"
           />
@@ -185,8 +189,8 @@ onBeforeUnmount(offChange);
           <span class="muted" data-testid="section-points">
             {{ sec.issues.length }} 張 · {{ sec.points.total }} 點<template v-if="sec.sprint">／已完成 {{ sec.points.done }} 點</template>
           </span>
-          <n-button v-if="sec.sprint?.state === 'future'" size="small" @click="startSprint(sec.sprint)">開始 Sprint</n-button>
-          <n-button v-if="sec.sprint?.state === 'active'" size="small" @click="completing = sec.sprint">結束 Sprint</n-button>
+          <n-button v-if="auth.canEdit && sec.sprint?.state === 'future'" size="small" @click="startSprint(sec.sprint)">開始 Sprint</n-button>
+          <n-button v-if="auth.canEdit && sec.sprint?.state === 'active'" size="small" @click="completing = sec.sprint">結束 Sprint</n-button>
         </n-space>
       </n-space>
 
@@ -202,6 +206,7 @@ onBeforeUnmount(offChange);
           :options="moveOptions"
           size="small"
           style="width: 150px"
+          :disabled="!auth.canEdit"
           @update:value="(v: number | 'backlog') => move(i, toSprintId(v))"
         />
       </div>

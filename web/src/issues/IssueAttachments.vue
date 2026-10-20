@@ -127,7 +127,8 @@ async function remove(a: Attachment) {
 }
 
 // 上傳者或 admin 能刪（使用者決定）
-const canDelete = (a: Attachment) => auth.isAdmin || (a.uploader_id !== null && a.uploader_id === auth.user?.id);
+const canDelete = (a: Attachment) =>
+  auth.canEdit && (auth.isAdmin || (a.uploader_id !== null && a.uploader_id === auth.user?.id));
 function size(n: number) {
   if (n < 1024) return `${n} B`;
   if (n < 1 << 20) return `${(n / 1024).toFixed(1)} KB`;
@@ -139,7 +140,7 @@ function size(n: number) {
   <section>
     <n-space justify="space-between" align="center">
       <h4>附件（{{ list.length }}）</h4>
-      <n-button size="tiny" :loading="uploading" :disabled="uploading" @click="fileInput?.click()">上傳</n-button>
+      <n-button v-if="auth.canEdit" size="tiny" :loading="uploading" :disabled="uploading" @click="fileInput?.click()">上傳</n-button>
       <input ref="fileInput" type="file" multiple hidden data-testid="attachment-input" @change="onPick" />
     </n-space>
     <div v-for="a in list" :key="a.id" class="item" :data-attachment="a.id">

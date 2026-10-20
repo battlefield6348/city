@@ -18,7 +18,13 @@ type Role string
 const (
 	RoleAdmin  Role = "admin"
 	RoleMember Role = "member"
+	// RoleViewer 只能看、不能改（開給團隊外的人）
+	RoleViewer Role = "viewer"
 )
+
+func (r Role) valid() bool {
+	return r == RoleAdmin || r == RoleMember || r == RoleViewer
+}
 
 const (
 	// MinPasswordLength 是密碼最短長度（字元數）。

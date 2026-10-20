@@ -103,7 +103,7 @@ const fmt = (s: string) => new Date(s).toLocaleString('zh-TW', { hour12: false }
           <strong>{{ people.nameOf(c.author_id) }}</strong>
           <span class="muted">{{ fmt(c.created_at) }}<template v-if="c.updated_at !== c.created_at">（已編輯）</template></span>
         </span>
-        <n-space v-if="editingId !== c.id" size="small">
+        <n-space v-if="editingId !== c.id && auth.canEdit" size="small">
           <n-button v-if="isMine(c)" size="tiny" quaternary @click="startEdit(c)">編輯</n-button>
           <n-popconfirm v-if="isMine(c) || auth.isAdmin" @positive-click="remove(c)">
             <template #trigger>
@@ -123,10 +123,12 @@ const fmt = (s: string) => new Date(s).toLocaleString('zh-TW', { hour12: false }
       <!-- renderMarkdown 已跳脫原始 HTML -->
       <div v-else class="markdown" v-html="renderMarkdown(c.body)" />
     </div>
-    <n-input v-model:value="draft" type="textarea" :autosize="{ minRows: 2 }" placeholder="寫下留言（支援 Markdown）" />
-    <n-button size="small" type="primary" style="margin-top: 6px" :loading="posting" :disabled="!draft.trim()" @click="post">
-      送出留言
-    </n-button>
+    <template v-if="auth.canEdit">
+      <n-input v-model:value="draft" type="textarea" :autosize="{ minRows: 2 }" placeholder="寫下留言（支援 Markdown）" />
+      <n-button size="small" type="primary" style="margin-top: 6px" :loading="posting" :disabled="!draft.trim()" @click="post">
+        送出留言
+      </n-button>
+    </template>
   </section>
 </template>
 

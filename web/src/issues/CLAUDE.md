@@ -14,9 +14,10 @@
   - 父層下拉打開時才依 `parentTypesFor` 載入候選
   - 點數（`data-testid="story-points"`）只在 `hasStoryPoints(type)` 時顯示；`n-input-number` 設 `update-value-on-input=false`，blur / Enter 才送（不然打「13」會先送一次 1）；清空送 null；範圍與小數位數交給後端回 400 後重新載入，失敗時遞增 `storyPointsSeq` 當 key 重新掛載（重新載入的值沒變時輸入框不會重畫，會停在打錯的值）——不設 `min` / `max`，naive-ui 會在 blur 時把超出的值悄悄夾到邊界再送出（1000 存成 999）
   - 刪除按鈕只給 admin，`n-popconfirm` 確認
+  - 檢視者（`auth.canEdit` 為 false）：下拉、日期、點數、標籤停用，標題 `readonly`，不顯示描述「編輯」、關聯的移除與新增
 - `markdown.ts`：`renderMarkdown`，描述與留言共用的 markdown-it 設定（`html: false`，原始 HTML 會被跳脫、`javascript:` 不會變連結）；要給 `v-html` 的 Markdown 一律走這裡
-- `CommentThread.vue`：留言串，prop `issueKey`；送出時先記下單號，回應回來時已換單就不放進新單的留言串；只有作者看得到「編輯」，作者或 admin 看得到「刪除」（popconfirm，刪了無法救回）；編輯失敗保留草稿
-- `IssueAttachments.vue`：附件區，prop `issueKey`；多檔上傳（隱藏的 `<input type="file">`，`data-testid="attachment-input"`）、前端先擋 20MB；`previewable` 的圖片用 `apiBlob(...?inline=1)` 取成 object URL 顯示縮圖，換單或卸載時 `revokeObjectURL`；下載也走 blob（附件要登入，不能直接 `<a href>`）；上傳者或 admin 看得到「刪除」
+- `CommentThread.vue`：留言串，prop `issueKey`；送出時先記下單號，回應回來時已換單就不放進新單的留言串；只有作者看得到「編輯」，作者或 admin 看得到「刪除」（popconfirm，刪了無法救回）；編輯失敗保留草稿；檢視者看不到輸入框與編輯、刪除
+- `IssueAttachments.vue`：附件區，prop `issueKey`；多檔上傳（隱藏的 `<input type="file">`，`data-testid="attachment-input"`）、前端先擋 20MB；`previewable` 的圖片用 `apiBlob(...?inline=1)` 取成 object URL 顯示縮圖，換單或卸載時 `revokeObjectURL`；下載也走 blob（附件要登入，不能直接 `<a href>`）；上傳者或 admin 看得到「刪除」；檢視者看不到「上傳」與「刪除」，仍可下載
   - 父層 `IssueDetail` 換單時不會卸載本元件（只換 prop），所以非同步回來的結果都要比對當下的 `issueKey`：多檔上傳中途換單，剩下的照樣傳到選檔時那張單、結果不放進新單清單；縮圖晚到時已換單或已卸載就直接丟掉（否則 object URL 不會被 revoke）；上傳中「上傳」按鈕停用
 - `groupByEpic.ts`：`groupByEpic(items, epics)` 依清單 API 的 `epic_key` 分組（大型工作本身歸在自己的區塊），回傳 `{ key, name, status, items }[]`，區塊裡大型工作本身排第一列（使用者決定）、其他照傳入順序；單數多的在前、一樣多依單號，「未分類」（`key: null`）永遠最後（使用者決定）；看板泳道與單清單分區塊共用
 - `groupByEpic.test.ts`：分組、排序、未分類最後、大型工作歸自己且排第一列、找不到名稱用單號（`npm test`）

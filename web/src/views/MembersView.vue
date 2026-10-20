@@ -24,9 +24,11 @@ const message = useMessage();
 
 const users = ref<User[]>([]);
 const loading = ref(false);
+const ROLE_LABELS: Record<Role, string> = { admin: '管理員', member: '成員', viewer: '檢視者' };
 const roleOptions = [
   { label: '成員', value: 'member' },
-  { label: '管理員', value: 'admin' }
+  { label: '管理員', value: 'admin' },
+  { label: '檢視者', value: 'viewer' }
 ];
 
 async function load() {
@@ -106,7 +108,7 @@ const columns: DataTableColumns<User> = [
   {
     title: '角色',
     key: 'role',
-    render: (u) => h(NTag, { type: u.role === 'admin' ? 'warning' : 'default', size: 'small' }, () => (u.role === 'admin' ? '管理員' : '成員'))
+    render: (u) => h(NTag, { type: u.role === 'admin' ? 'warning' : u.role === 'viewer' ? 'info' : 'default', size: 'small' }, () => ROLE_LABELS[u.role])
   },
   {
     title: '狀態',

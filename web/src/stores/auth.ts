@@ -27,6 +27,8 @@ export const useAuthStore = defineStore('auth', () => {
   const token = ref<string | null>(readToken());
   const user = ref<User | null>(null);
   const isAdmin = computed(() => user.value?.role === 'admin');
+  // 檢視者只能看，所有修改入口都要藏起來或停用（後端也會擋）
+  const canEdit = computed(() => !!user.value && user.value.role !== 'viewer');
 
   function clear() {
     token.value = null;
@@ -61,5 +63,5 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  return { token, user, isAdmin, clear, login, logout, ensureUser };
+  return { token, user, isAdmin, canEdit, clear, login, logout, ensureUser };
 });

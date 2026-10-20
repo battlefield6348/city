@@ -203,7 +203,7 @@ onBeforeUnmount(offChange);
   <n-space vertical>
     <n-space justify="space-between" align="center">
       <h2 style="margin: 0">單</h2>
-      <n-button type="primary" @click="showCreate = true">新增單</n-button>
+      <n-button v-if="auth.canEdit" type="primary" @click="showCreate = true">新增單</n-button>
     </n-space>
     <n-space>
       <n-input v-model:value="filters.q" placeholder="搜尋標題或單號" clearable style="width: 200px" />

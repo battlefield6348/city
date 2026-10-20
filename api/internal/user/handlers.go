@@ -83,8 +83,8 @@ func create(db *gorm.DB) gin.HandlerFunc {
 			abort(c, http.StatusBadRequest, err.Error())
 			return
 		}
-		if req.Role != RoleAdmin && req.Role != RoleMember {
-			abort(c, http.StatusBadRequest, "角色只能是 admin 或 member")
+		if !req.Role.valid() {
+			abort(c, http.StatusBadRequest, "角色只能是 admin、member 或 viewer")
 			return
 		}
 		hash, err := HashPassword(req.Password)
@@ -151,8 +151,8 @@ func update(db *gorm.DB, revoke RevokeFunc) gin.HandlerFunc {
 			changes["email"] = emptyToNil(req.Email)
 		}
 		if req.Role != nil {
-			if *req.Role != RoleAdmin && *req.Role != RoleMember {
-				abort(c, http.StatusBadRequest, "角色只能是 admin 或 member")
+			if !req.Role.valid() {
+				abort(c, http.StatusBadRequest, "角色只能是 admin、member 或 viewer")
 				return
 			}
 			changes["role"] = *req.Role

@@ -219,6 +219,7 @@ async function remove() {
             :options="toOptions(TYPE_LABELS)"
             size="small"
             style="width: 120px"
+            :disabled="!auth.canEdit"
             @update:value="(v) => patch({ type: v })"
           />
         </n-space>
@@ -234,6 +235,7 @@ async function remove() {
         v-model:value="summaryDraft"
         class="summary"
         maxlength="255"
+        :readonly="!auth.canEdit"
         @blur="saveSummary"
         @keyup.enter="saveSummary"
       />
@@ -243,12 +245,14 @@ async function remove() {
         <n-select
           :value="issue.status"
           :options="toOptions(STATUS_LABELS)"
+          :disabled="!auth.canEdit"
           @update:value="(v) => patch({ status: v })"
         />
         <label>優先度</label>
         <n-select
           :value="issue.priority"
           :options="toOptions(PRIORITY_LABELS)"
+          :disabled="!auth.canEdit"
           @update:value="(v) => patch({ priority: v })"
         />
         <template v-if="hasStoryPoints(issue.type)">
@@ -260,6 +264,7 @@ async function remove() {
             clearable
             placeholder="未估"
             data-testid="story-points"
+            :disabled="!auth.canEdit"
             @update:value="saveStoryPoints"
           />
         </template>
@@ -269,6 +274,7 @@ async function remove() {
           :options="assigneeOptions"
           :placeholder="people.nameOf(issue.assignee_id)"
           filterable
+          :disabled="!auth.canEdit"
           clearable
           @update:value="(v) => patch({ assignee_id: v ?? null })"
         />
@@ -282,6 +288,7 @@ async function remove() {
             filterable
             :clearable="issue.type !== 'subtask'"
             placeholder="無"
+            :disabled="!auth.canEdit"
             @update:show="loadParentCandidates"
             @update:value="(v) => patch({ parent_key: v ?? null })"
           />
@@ -292,16 +299,17 @@ async function remove() {
           value-format="yyyy-MM-dd"
           type="date"
           clearable
+          :disabled="!auth.canEdit"
           @update:formatted-value="(v: string | null) => patch({ due_date: v })"
         />
         <label>標籤</label>
-        <n-dynamic-tags :value="issue.labels" @update:value="(v: string[]) => patch({ labels: v })" />
+        <n-dynamic-tags :value="issue.labels" :disabled="!auth.canEdit" @update:value="(v: string[]) => patch({ labels: v })" />
       </div>
 
       <section>
         <n-space justify="space-between" align="center">
           <h4>描述</h4>
-          <n-button v-if="!editingDescription" size="tiny" @click="startEditDescription">編輯</n-button>
+          <n-button v-if="!editingDescription && auth.canEdit" size="tiny" @click="startEditDescription">編輯</n-button>
         </n-space>
         <template v-if="editingDescription">
           <n-input v-model:value="descriptionDraft" type="textarea" :autosize="{ minRows: 6 }" placeholder="支援 Markdown" />
@@ -332,9 +340,9 @@ async function remove() {
           <span class="muted">{{ LINK_LABELS[l.type][l.direction === 'outward' ? 0 : 1] }}</span>
           <a class="key" @click="emit('open', l.issue.key)">{{ l.issue.key }}</a>
           <span class="grow">{{ l.issue.summary }}</span>
-          <n-button size="tiny" quaternary @click="removeLink(l.id)">移除</n-button>
+          <n-button v-if="auth.canEdit" size="tiny" quaternary @click="removeLink(l.id)">移除</n-button>
         </div>
-        <n-space style="margin-top: 8px">
+        <n-space v-if="auth.canEdit" style="margin-top: 8px">
           <n-select v-model:value="newLink.type" :options="linkTypeOptions" size="small" style="width: 130px" />
           <n-input v-model:value="newLink.target" size="small" placeholder="單號，例如 IINI-12" style="width: 180px" />
           <n-button size="small" @click="addLink">新增關聯</n-button>
