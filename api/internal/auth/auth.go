@@ -125,7 +125,7 @@ func Authenticate(db *gorm.DB, token string) (*user.User, error) {
 // RequireAdmin 必須掛在 Middleware 之後。
 func RequireAdmin(c *gin.Context) {
 	// 用 API token 時管理員已被當成員（authenticateAPIToken），這裡給比較清楚的訊息
-	if _, ok := c.Get(apiTokenKey); ok {
+	if currentAPIToken(c) != nil {
 		abort(c, http.StatusForbidden, "管理動作只能在網頁操作，不能用 API token")
 		return
 	}

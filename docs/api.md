@@ -13,7 +13,7 @@ export IINI_TOKEN=iini_...
 curl -s "$IINI_URL/api/me" -H "Authorization: Bearer $IINI_TOKEN"
 ```
 
-- 權限跟建立 token 的人一樣，再多兩個限制：唯讀 token 只能 GET；不能做管理動作（成員管理、刪單、救回、看已刪除的單），管理員的 token 也一樣
+- 權限跟建立 token 的人一樣，再多兩個限制：唯讀 token 只能 GET；不能做管理動作（成員管理、刪單、救回、看已刪除的單、刪別人的留言或附件），管理員的 token 也一樣
 - 用 token 不能登出、改密碼、建立或撤銷 token，這些要在網頁上做
 - 錯誤一律回 `{"error": "中文訊息"}`：401 是 token 無效、過期或已撤銷；403 是權限不夠；400 是輸入不合法（訊息會說明原因）
 - token 不要寫進程式碼或 commit；外洩了就到「API Token」頁撤銷
@@ -42,7 +42,7 @@ curl -s "$IINI_URL/api/issues?type=story&status=todo,in_progress" -H "Authorizat
 | `GET /api/issues/IINI-12` | 單的詳細資料，含描述（Markdown）、子項目、關聯 |
 | `GET /api/issues/IINI-12/comments` | 留言 |
 | `GET /api/issues/IINI-12/attachments` | 附件清單；`GET /api/attachments/<id>` 下載 |
-| `GET /api/sprints` | Sprint 清單（`state`：`future` 未開始、`active` 進行中） |
+| `GET /api/sprints` | Sprint 清單（`state`：`future` 未開始、`active` 進行中、`closed` 已結束） |
 | `GET /api/people` | 成員清單（`id`、顯示名稱）；`assignable: true` 的人才能當負責人 |
 | `GET /api/me` | token 的主人（管理員的 token 在這裡顯示成 `member`，因為 token 不能做管理動作） |
 

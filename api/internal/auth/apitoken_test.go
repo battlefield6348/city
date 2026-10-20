@@ -86,12 +86,15 @@ func TestAPITokenReadWrite(t *testing.T) {
 	e.SeedUser("tom", "tom-pass", user.RoleMember)
 	tom := e.Login("tom", "tom-pass")
 	expectCode(t, e, "DELETE", fmt.Sprintf("/api/tokens/%d", rw.APIToken.ID), tom, nil, http.StatusNotFound)
+	expectCode(t, e, "DELETE", "/api/tokens/abc", session, nil, http.StatusNotFound)
 	expectCode(t, e, "GET", "/api/issues", rw.Token, nil, http.StatusOK)
 	expectCode(t, e, "DELETE", fmt.Sprintf("/api/tokens/%d", rw.APIToken.ID), session, nil, http.StatusNoContent)
 	expectCode(t, e, "GET", "/api/issues", rw.Token, nil, http.StatusUnauthorized)
 
 	// 過期
-	e.DB.Exec("UPDATE api_tokens SET expires_at = now() - interval '1 second' WHERE id = ?", ro.APIToken.ID)
+	if err := e.DB.Exec("UPDATE api_tokens SET expires_at = now() - interval '1 second' WHERE id = ?", ro.APIToken.ID).Error; err != nil {
+		t.Fatal(err)
+	}
 	expectCode(t, e, "GET", "/api/issues", ro.Token, nil, http.StatusUnauthorized)
 }
 
@@ -131,6 +134,23 @@ func TestAPITokenAdminAndRevoke(t *testing.T) {
 	expectCode(t, e, "GET", "/api/users", at.Token, nil, http.StatusForbidden)
 	expectCode(t, e, "DELETE", "/api/issues/IINI-1", at.Token, nil, http.StatusForbidden)
 	expectCode(t, e, "GET", "/api/issues?deleted=only", at.Token, nil, http.StatusForbidden)
+	// 刪別人的留言也算管理動作（使用者決定）；/me 看到的角色是 member
+	ruby0 := e.Login("ruby", "ruby-pass")
+	expectCode(t, e, "POST", "/api/issues", ruby0, map[string]any{"type": "task", "summary": "y"}, http.StatusCreated)
+	w := e.Do("POST", "/api/issues/IINI-2/comments", ruby0, map[string]any{"body": "ruby 的留言"})
+	var cm struct {
+		ID int64 `json:"id"`
+	}
+	testutil.Decode(t, w, &cm)
+	expectCode(t, e, "DELETE", fmt.Sprintf("/api/comments/%d", cm.ID), at.Token, nil, http.StatusForbidden)
+	var me struct {
+		Role string `json:"role"`
+	}
+	testutil.Decode(t, e.Do("GET", "/api/me", at.Token, nil), &me)
+	if me.Role != "member" {
+		t.Errorf("admin token 的 /me 角色應為 member，實際 %q", me.Role)
+	}
+	expectCode(t, e, "DELETE", fmt.Sprintf("/api/comments/%d", cm.ID), admin, nil, http.StatusNoContent)
 	expectCode(t, e, "DELETE", "/api/issues/IINI-1", admin, nil, http.StatusNoContent)
 
 	ruby := e.Login("ruby", "ruby-pass")

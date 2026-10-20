@@ -39,7 +39,7 @@ async function load() {
   }
 }
 
-// 效期選項跟後端 tokenLifetimes 一致；null 是不過期
+// 效期選項跟後端 tokenLifetimes 一致；選 NEVER 時送 null（不過期）
 const NEVER = 0;
 const lifetimeOptions = [
   { label: '30 天', value: 30 },
@@ -139,7 +139,8 @@ onMounted(load);
     <n-data-table :columns="columns" :data="tokens" :loading="loading" :row-key="(t: ApiToken) => t.id" />
   </n-space>
 
-  <n-modal v-model:show="showForm" preset="card" :title="created ? 'Token 已建立' : '建立 token'" style="max-width: 480px">
+  <!-- 關掉後清掉原文，不留在記憶體 -->
+  <n-modal v-model:show="showForm" preset="card" @after-leave="created = null" :title="created ? 'Token 已建立' : '建立 token'" style="max-width: 480px">
     <template v-if="created">
       <n-alert type="warning" :show-icon="false" style="margin-bottom: 12px">這是唯一一次顯示，關掉後就查不到了，請先存好。</n-alert>
       <n-input :value="created" readonly data-testid="created-token" @focus="(e: FocusEvent) => (e.target as HTMLInputElement).select()" />

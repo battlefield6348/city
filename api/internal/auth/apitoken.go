@@ -2,8 +2,10 @@ package auth
 
 import (
 	"errors"
+	"log"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -61,20 +63,29 @@ func authenticateAPIToken(db *gorm.DB, raw string) (*user.User, *APIToken, error
 		u.Role = user.RoleMember
 	}
 	// 一分鐘內只寫一次，AI 連續呼叫時不會每個請求都寫 DB；寫失敗不影響這次請求
-	db.Model(&APIToken{}).Where("id = ? AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')", t.ID).
-		Update("last_used_at", gorm.Expr("now()"))
+	if err := db.Model(&APIToken{}).Where("id = ? AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')", t.ID).
+		Update("last_used_at", gorm.Expr("now()")).Error; err != nil {
+		log.Printf("更新 API token %d 最後使用時間失敗: %v", t.ID, err)
+	}
 	return &u, &t, nil
+}
+
+// currentAPIToken 回傳這次請求用的 API token；用登入 session 時回 nil。
+func currentAPIToken(c *gin.Context) *APIToken {
+	t, _ := c.Get(apiTokenKey)
+	apiToken, _ := t.(*APIToken)
+	return apiToken
 }
 
 // readOnlyToken 回報這次請求是不是用唯讀的 API token。
 func readOnlyToken(c *gin.Context) bool {
-	t, ok := c.Get(apiTokenKey)
-	return ok && t.(*APIToken).ReadOnly
+	t := currentAPIToken(c)
+	return t != nil && t.ReadOnly
 }
 
 // sessionOnly 擋下用 API token 的請求：登出、改密碼、管理 token 只能在網頁登入後做。
 func sessionOnly(c *gin.Context) {
-	if _, ok := c.Get(apiTokenKey); ok {
+	if currentAPIToken(c) != nil {
 		abort(c, http.StatusForbidden, "這個操作不能用 API token")
 		return
 	}
@@ -123,8 +134,8 @@ func createToken(db *gorm.DB) gin.HandlerFunc {
 				abort(c, http.StatusBadRequest, "效期只能是 30、90、365 天或不過期")
 				return
 			}
-			t := time.Now().AddDate(0, 0, *req.ExpiresInDays)
-			expiresAt = &t
+			expires := time.Now().AddDate(0, 0, *req.ExpiresInDays)
+			expiresAt = &expires
 		}
 		secret, err := newToken()
 		if err != nil {
@@ -144,7 +155,12 @@ func createToken(db *gorm.DB) gin.HandlerFunc {
 
 func revokeToken(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		res := db.Where("id = ? AND user_id = ?", c.Param("id"), user.Current(c).ID).Delete(&APIToken{})
+		id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+		if err != nil {
+			abort(c, http.StatusNotFound, "找不到這個 token")
+			return
+		}
+		res := db.Where("id = ? AND user_id = ?", id, user.Current(c).ID).Delete(&APIToken{})
 		if res.Error != nil {
 			abort(c, http.StatusInternalServerError, "撤銷 token 失敗")
 			return
