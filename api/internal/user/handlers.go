@@ -43,12 +43,13 @@ func Register(g *gin.RouterGroup, db *gorm.DB, revoke RevokeFunc) {
 	g.GET("", list(db))
 	g.POST("", create(db))
 	g.PATCH("/:id", update(db, revoke))
+	g.DELETE("/:id", remove(db, revoke))
 }
 
 func list(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var users []User
-		if err := db.Order("id").Find(&users).Error; err != nil {
+		if err := db.Where("deleted_at IS NULL").Order("id").Find(&users).Error; err != nil {
 			abort(c, http.StatusInternalServerError, "讀取帳號失敗")
 			return
 		}
@@ -95,7 +96,7 @@ func create(db *gorm.DB) gin.HandlerFunc {
 		u := User{Username: username, DisplayName: req.DisplayName, Email: emptyToNil(req.Email), PasswordHash: &hash, Role: req.Role, Active: true}
 		if err := db.Create(&u).Error; err != nil {
 			if isUniqueViolation(err) {
-				abort(c, http.StatusConflict, "帳號已存在")
+				abort(c, http.StatusConflict, "帳號已存在（已移除的成員也會占用帳號名稱）")
 				return
 			}
 			abort(c, http.StatusInternalServerError, "建立帳號失敗")
@@ -187,7 +188,8 @@ func update(db *gorm.DB, revoke RevokeFunc) gin.HandlerFunc {
 			if !slices.Contains(admins, me.ID) {
 				return errBadRequest{"你已不是啟用中的管理員"}
 			}
-			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&u, id).Error; err != nil {
+			// 已移除的帳號當作不存在，不能再改（包括重新啟用）
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("deleted_at IS NULL").First(&u, id).Error; err != nil {
 				return err
 			}
 			losesAdmin := slices.Contains(admins, u.ID) &&
@@ -220,13 +222,53 @@ func update(db *gorm.DB, revoke RevokeFunc) gin.HandlerFunc {
 	}
 }
 
+// remove 移除成員：只能移除停用中的帳號，資料保留、只是不出現在成員管理與篩選（使用者決定）。
+// 停用時登入與 API token 已經撤銷，這裡再撤銷一次保險。
+func remove(db *gorm.DB, revoke RevokeFunc) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+		if err != nil {
+			abort(c, http.StatusNotFound, "找不到帳號")
+			return
+		}
+		if id == Current(c).ID {
+			abort(c, http.StatusBadRequest, "不能移除自己")
+			return
+		}
+		err = db.Transaction(func(tx *gorm.DB) error {
+			var u User
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("deleted_at IS NULL").First(&u, id).Error; err != nil {
+				return err
+			}
+			if u.Active {
+				return errBadRequest{"要先停用才能移除"}
+			}
+			if err := tx.Model(&u).Updates(map[string]any{"deleted_at": time.Now(), "updated_at": time.Now()}).Error; err != nil {
+				return err
+			}
+			return revoke(tx, u.ID)
+		})
+		var bad errBadRequest
+		switch {
+		case errors.As(err, &bad):
+			abort(c, http.StatusBadRequest, bad.msg)
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			abort(c, http.StatusNotFound, "找不到帳號")
+		case err != nil:
+			abort(c, http.StatusInternalServerError, "移除帳號失敗")
+		default:
+			c.Status(http.StatusNoContent)
+		}
+	}
+}
+
 func isUniqueViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
 // RegisterDirectory 掛上 GET /people：所有登入者都能看的成員清單（選負責人、顯示名字用）。
-// 包含停用帳號，舊單的負責人才顯示得出名字；不含 Email 等管理資訊。assigned_count 是指派給他的未刪除單數。
+// 包含停用與已移除的帳號，舊單的負責人才顯示得出名字（removed 給前端從篩選拿掉）；不含 Email 等管理資訊。assigned_count 是指派給他的未刪除單數。
 func RegisterDirectory(g *gin.RouterGroup, db *gorm.DB) {
 	g.GET("/people", func(c *gin.Context) {
 		type person struct {
@@ -236,11 +278,13 @@ func RegisterDirectory(g *gin.RouterGroup, db *gorm.DB) {
 			Active      bool   `json:"active"`
 			// 能不能被指派成負責人：啟用中且不是檢視者
 			Assignable bool `json:"assignable"`
+			// 成員管理移除了這個帳號；篩選不列，但名字照樣顯示
+			Removed bool `json:"removed"`
 			// 指派給他、還沒刪除的單數；篩選時列出「停用但有單」的帳號用
 			AssignedCount int64 `json:"assigned_count"`
 		}
 		var people []person
-		if err := db.Model(&User{}).Select("id, username, display_name, active, active AND role <> 'viewer' AS assignable, " +
+		if err := db.Model(&User{}).Select("id, username, display_name, active, active AND role <> 'viewer' AS assignable, deleted_at IS NOT NULL AS removed, " +
 			"(SELECT count(*) FROM issues i WHERE i.assignee_id = users.id AND i.deleted_at IS NULL) AS assigned_count").
 			Order("display_name").Scan(&people).Error; err != nil {
 			abort(c, http.StatusInternalServerError, "讀取成員失敗")

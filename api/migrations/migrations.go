@@ -16,6 +16,7 @@ var all = []*gormigrate.Migration{
 	addIssueStoryPoints,
 	addViewerRole,
 	createAPITokens,
+	addUserDeletedAt,
 }
 
 // Run 套用尚未執行的 migration。

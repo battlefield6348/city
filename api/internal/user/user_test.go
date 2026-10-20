@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -126,5 +127,74 @@ func TestClearEmail(t *testing.T) {
 	}
 	if got != nil {
 		t.Fatalf("清空後 DB 的 email 應為 NULL，實際 %q", *got)
+	}
+}
+
+// 移除成員：只能移除停用中的帳號、不能移除自己；移除後不在成員管理清單、不能再改，/people 仍有名字並標 removed
+func TestRemoveUser(t *testing.T) {
+	e := setup(t)
+	adminID := e.seedUser("admin", "admin-pass", user.RoleAdmin, nil)
+	id := e.seedUser("ruby", "ruby-pass", user.RoleMember, nil)
+	admin := e.login("admin", "admin-pass")
+	path := fmt.Sprintf("/api/users/%d", id)
+
+	if w := e.do("DELETE", path, admin, nil); w.Code != http.StatusBadRequest {
+		t.Errorf("啟用中的帳號移除應 400，實際 %d: %s", w.Code, w.Body)
+	}
+	if w := e.do("DELETE", fmt.Sprintf("/api/users/%d", adminID), admin, nil); w.Code != http.StatusBadRequest {
+		t.Errorf("移除自己應 400，實際 %d: %s", w.Code, w.Body)
+	}
+	ruby := e.login("ruby", "ruby-pass")
+	if w := e.do("DELETE", path, ruby, nil); w.Code != http.StatusForbidden {
+		t.Errorf("成員移除帳號應 403，實際 %d: %s", w.Code, w.Body)
+	}
+
+	if w := e.do("PATCH", path, admin, map[string]any{"active": false}); w.Code != http.StatusOK {
+		t.Fatalf("停用應 200，實際 %d: %s", w.Code, w.Body)
+	}
+	if w := e.do("DELETE", path, admin, nil); w.Code != http.StatusNoContent {
+		t.Fatalf("移除停用中的帳號應 204，實際 %d: %s", w.Code, w.Body)
+	}
+	for _, r := range []struct {
+		method string
+		body   any
+	}{{"DELETE", nil}, {"PATCH", map[string]any{"active": true}}} {
+		if w := e.do(r.method, path, admin, r.body); w.Code != http.StatusNotFound {
+			t.Errorf("已移除的帳號 %s 應 404，實際 %d: %s", r.method, w.Code, w.Body)
+		}
+	}
+	if w := e.do("DELETE", "/api/users/abc", admin, nil); w.Code != http.StatusNotFound {
+		t.Errorf("id 不是數字應 404，實際 %d", w.Code)
+	}
+
+	w := e.do("GET", "/api/users", admin, nil)
+	if strings.Contains(w.Body.String(), `"ruby"`) {
+		t.Errorf("成員管理清單不應有已移除的帳號：%s", w.Body)
+	}
+	var people []struct {
+		Username string `json:"username"`
+		Removed  bool   `json:"removed"`
+	}
+	if err := json.Unmarshal(e.do("GET", "/api/people", admin, nil).Body.Bytes(), &people); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, p := range people {
+		if p.Username == "ruby" {
+			found = true
+			if !p.Removed {
+				t.Error("/people 的 ruby 應標 removed")
+			}
+		} else if p.Removed {
+			t.Errorf("%s 不應標 removed", p.Username)
+		}
+	}
+	if !found {
+		t.Error("/people 仍要有已移除的帳號（舊單顯示名字用）")
+	}
+	// 帳號名稱仍被占用
+	body := map[string]string{"username": "ruby", "display_name": "x", "password": "ruby-pass-2", "role": "member"}
+	if w := e.do("POST", "/api/users", admin, body); w.Code != http.StatusConflict {
+		t.Errorf("用已移除的帳號名稱建立應 409，實際 %d: %s", w.Code, w.Body)
 	}
 }

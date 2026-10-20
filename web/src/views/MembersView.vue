@@ -7,6 +7,7 @@ import {
   NFormItem,
   NInput,
   NModal,
+  NPopconfirm,
   NSelect,
   NSpace,
   NSwitch,
@@ -115,9 +116,33 @@ const columns: DataTableColumns<User> = [
   {
     title: '',
     key: 'actions',
-    render: (u) => h(NButton, { size: 'small', onClick: () => openEdit(u) }, () => '編輯')
+    render: (u) =>
+      h(NSpace, { size: 'small' }, () => [
+        h(NButton, { size: 'small', onClick: () => openEdit(u) }, () => '編輯'),
+        // 只能移除停用中的帳號（後端也擋）；資料保留，只是不再出現在清單與篩選
+        !u.active && u.id !== auth.user?.id
+          ? h(
+              NPopconfirm,
+              { onPositiveClick: () => remove(u) },
+              {
+                trigger: () => h(NButton, { size: 'small', type: 'error', ghost: true }, () => '移除'),
+                default: () => `移除 ${u.display_name}？不會再出現在成員清單與篩選，舊單、留言仍顯示名字；無法從網頁復原`
+              }
+            )
+          : null
+      ])
   }
 ];
+
+async function remove(u: User) {
+  try {
+    await api('DELETE', `/users/${u.id}`);
+    message.success(`已移除 ${u.display_name}`);
+    await load();
+  } catch (e) {
+    message.error((e as Error).message);
+  }
+}
 
 onMounted(load);
 </script>

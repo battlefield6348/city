@@ -11,6 +11,8 @@ export interface Person {
   active: boolean;
   // 啟用中且不是檢視者
   assignable: boolean;
+  // 成員管理移除了；篩選不列，名字照樣顯示
+  removed: boolean;
   assigned_count: number;
 }
 
@@ -38,10 +40,10 @@ export const usePeopleStore = defineStore('people', () => {
     return loading;
   }
 
-  // 篩選負責人用：啟用中的人，加上停用但還有單的人（Jira 匯入的帳號都是停用，使用者決定要篩得到）
+  // 篩選負責人用：啟用中的人，加上停用但還有單的人（Jira 匯入的帳號都是停用，使用者決定要篩得到）；成員管理移除的不列
   const filterOptions = computed(() =>
     people.value
-      .filter((p) => p.active || p.assigned_count > 0)
+      .filter((p) => !p.removed && (p.active || p.assigned_count > 0))
       .map((p) => ({ label: p.active ? p.display_name : `${p.display_name}（停用）`, value: p.id }))
   );
 
