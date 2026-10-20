@@ -1,2 +1,3 @@
+# 已停用：deploy/web.Dockerfile 的 build context 改成 repo 根目錄，排除規則在根目錄的 .dockerignore
 node_modules
 dist

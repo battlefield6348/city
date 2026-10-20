@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { computed } from 'vue';
 import { NButton, NSpace, useMessage } from 'naive-ui';
 
 import { renderMarkdown } from '@/issues/markdown';
@@ -11,7 +10,7 @@ const message = useMessage();
 // 範例的網址換成目前這個網站，複製下來就能用
 const source = raw.replace(/^export IINI_URL=.*$/m, `export IINI_URL=${window.location.origin}`);
 // markdown-it 已跳脫原始 HTML（html: false），v-html 只會有它產生的標籤
-const html = computed(() => renderMarkdown(source));
+const html = renderMarkdown(source);
 
 // 網址打開的是前端頁面，AI 抓不到內容；要給 AI 就複製或下載 Markdown 原文
 async function copy() {
@@ -30,7 +29,8 @@ function download() {
   a.href = url;
   a.download = 'iini-api.md';
   a.click();
-  URL.revokeObjectURL(url);
+  // 跟附件下載一樣延後釋放，部分瀏覽器在下載開始前就 revoke 會下載失敗
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 </script>
 

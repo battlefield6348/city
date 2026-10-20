@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { h, onMounted, reactive, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import {
   NAlert,
   NButton,
@@ -23,6 +24,9 @@ import type { ApiToken } from '@/api/types';
 import { useAuthStore } from '@/stores/auth';
 
 const auth = useAuthStore();
+const router = useRouter();
+// 對話框裡的連結開新分頁用；照路由解析，部署到子路徑時也對
+const docsHref = router.resolve({ name: 'api-docs' }).href;
 const message = useMessage();
 
 const tokens = ref<ApiToken[]>([]);
@@ -144,7 +148,7 @@ onMounted(load);
     <template v-if="created">
       <n-alert type="warning" :show-icon="false" style="margin-bottom: 12px">這是唯一一次顯示，關掉後就查不到了，請先存好。怎麼用見
         <!-- 開新分頁：在這裡跳頁會讓還沒存的 token 消失 -->
-        <a href="/api-docs" target="_blank" rel="noopener">API 說明</a>。</n-alert
+        <a :href="docsHref" target="_blank" rel="noopener">API 說明</a>。</n-alert
       >
       <n-input :value="created" readonly data-testid="created-token" @focus="(e: FocusEvent) => (e.target as HTMLInputElement).select()" />
       <n-space justify="end" style="margin-top: 12px">
