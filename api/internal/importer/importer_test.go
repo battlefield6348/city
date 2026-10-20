@@ -371,6 +371,37 @@ func TestUserMapping(t *testing.T) {
 	}
 }
 
+// 成員管理移除的同名帳號不接上，另建 jira-<accountId> 停用帳號（使用者決定）
+func TestUserMappingSkipsRemoved(t *testing.T) {
+	e := testutil.NewEnv(t, "importer")
+	removedID := e.SeedUser("yuying", "yuying-pass", user.RoleMember)
+	if err := e.DB.Exec(`UPDATE users SET active = false, deleted_at = now() WHERE id = ?`, removedID).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	rep := run(t, e.DB, newSource(t))
+	if slices.ContainsFunc(rep.LinkedUsers, func(s string) bool { return strings.Contains(s, "yuying") }) {
+		t.Errorf("不應接上已移除的 yuying：%v", rep.LinkedUsers)
+	}
+	var removed struct {
+		JiraAccountID *string
+		Removed       bool
+	}
+	e.DB.Raw(`SELECT jira_account_id, deleted_at IS NOT NULL AS removed FROM users WHERE id = ?`, removedID).Scan(&removed)
+	if removed.JiraAccountID != nil || !removed.Removed {
+		t.Errorf("已移除的帳號應維持原狀：%+v", removed)
+	}
+	var assignee struct {
+		ID       int64
+		Username string
+		Active   bool
+	}
+	e.DB.Raw(`SELECT u.id, u.username, u.active FROM issues i JOIN users u ON u.id = i.assignee_id WHERE i.number = 2`).Scan(&assignee)
+	if assignee.ID == removedID || !strings.HasPrefix(assignee.Username, "jira-") || assignee.Active {
+		t.Errorf("IINI-2 的負責人應是新建的停用 jira- 帳號，實際 %+v", assignee)
+	}
+}
+
 func TestImportCommentsAndAttachments(t *testing.T) {
 	db := testutil.NewDB(t, "importer")
 	src := newSource(t)

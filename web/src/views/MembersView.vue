@@ -19,8 +19,12 @@ import {
 import { api } from '@/api/client';
 import type { Role, User } from '@/api/types';
 import { useAuthStore } from '@/stores/auth';
+import { usePeopleStore } from '@/stores/people';
 
 const auth = useAuthStore();
+const people = usePeopleStore();
+// 名下的未刪除單數（/users 沒有，從 /people 取），移除前提示用
+const assignedCount = (u: User) => people.people.find((p) => p.id === u.id)?.assigned_count ?? 0;
 const message = useMessage();
 
 const users = ref<User[]>([]);
@@ -126,7 +130,8 @@ const columns: DataTableColumns<User> = [
               { onPositiveClick: () => remove(u) },
               {
                 trigger: () => h(NButton, { size: 'small', type: 'error', ghost: true }, () => '移除'),
-                default: () => `移除 ${u.display_name}？不會再出現在成員清單與篩選，舊單、留言仍顯示名字；無法從網頁復原`
+                default: () =>
+                  `移除 ${u.display_name}？${assignedCount(u) ? `名下還有 ${assignedCount(u)} 張單，移除後無法用負責人篩選找到；` : ''}不會再出現在成員清單與篩選，舊單、留言仍顯示名字；無法從網頁復原`
               }
             )
           : null
@@ -138,13 +143,18 @@ async function remove(u: User) {
   try {
     await api('DELETE', `/users/${u.id}`);
     message.success(`已移除 ${u.display_name}`);
+    // 自己造成的即時通知會被忽略，篩選用的成員清單要自己重抓
+    people.refresh();
     await load();
   } catch (e) {
     message.error((e as Error).message);
   }
 }
 
-onMounted(load);
+onMounted(() => {
+  load();
+  people.ensure().catch(() => {});
+});
 </script>
 
 <template>

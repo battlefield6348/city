@@ -6,7 +6,7 @@
 
 - `user.go`：`User`（`PasswordHash` 標 `json:"-"`，永不輸出）、`Role`（`admin` / `member` / `viewer`〔只能看，開給團隊外的人；寫入由 `auth.RequireWriter` 擋〕，`valid()` 檢查合法值）、`HashPassword` / `CheckPassword`（bcrypt；`hash == nil` 一律不通過）、`SetCurrent` / `Current`（登入者存在 gin context）、`NormalizeUsername`（trim + 小寫 + 格式檢查）、`ValidatePassword`（至少 8 個字元〔算字數〕、最多 72 bytes〔bcrypt 上限，超過會讓 bcrypt 回錯〕）
 - `handlers.go`：`Register(g, db, revoke)` 掛 `GET ""`（不含已移除）、`POST ""`、`PATCH "/:id"`、`DELETE "/:id"`（admin 限定）；`RegisterDirectory(g, db)` 掛 `GET /people`（所有登入者，只回 id、帳號、顯示名稱、啟用狀態、`assignable`〔啟用中且不是檢視者〕、`removed`〔已移除〕、`assigned_count`〔指派給他的未刪除單數，含子任務〕，含停用與已移除的帳號，舊單才顯示得出名字）
-- 移除成員（`remove`，使用者決定）：只是設 `deleted_at`，資料不刪，單、留言、附件仍指向這個帳號；只能移除停用中的帳號（啟用中回 400「要先停用才能移除」）、不能移除自己；移除時再撤銷一次登入與 API token；移除後 `GET ""` 不列、`PATCH` 與再次 `DELETE` 回 404（網頁上無法復原，要改 DB 的 `deleted_at`）；帳號名稱仍被占用，新建同名回 409；Jira 重新匯入用 `jira_account_id` 接回同一個帳號、不改 `deleted_at`，所以不會冒回來
+- 移除成員（`remove`，使用者決定）：transaction 裡先確認操作者仍是啟用中的 admin（FOR SHARE，跟 `update` 鎖 admins 排隊）；只是設 `deleted_at`，資料不刪，單、留言、附件仍指向這個帳號；只能移除停用中的帳號（啟用中回 400「要先停用才能移除」）、不能移除自己；移除時再撤銷一次登入與 API token；移除後 `GET ""` 不列、`PATCH` 與再次 `DELETE` 回 404（網頁上無法復原，要改 DB 的 `deleted_at`）；帳號名稱仍被占用，新建同名回 409；Jira 重新匯入用 `jira_account_id` 接回同一個帳號、不改 `deleted_at`，所以不會冒回來；名下還有單也能移除（前端確認框提示張數，使用者決定）
 - `user_test.go`（打 `server.NewRouter`，附件目錄用 `t.TempDir()`）：同時互相降級／停用仍保留 admin、清空 Email；`export_test.go` 開放 `beforeUpdate` 讓測試讓兩個請求在寫 DB 前互等
 
 ## 慣例與約束

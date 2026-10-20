@@ -236,6 +236,16 @@ func remove(db *gorm.DB, revoke RevokeFunc) gin.HandlerFunc {
 			return
 		}
 		err = db.Transaction(func(tx *gorm.DB) error {
+			// 跟 update 一樣：middleware 檢查之後，操作者可能已被別人降級或停用
+			// FOR SHARE：同時有人把操作者降級時（update 鎖 admins 用 FOR UPDATE），兩邊會排隊
+			var me []int64
+			if err := tx.Model(&User{}).Clauses(clause.Locking{Strength: "SHARE"}).
+				Where("id = ? AND role = ? AND active", Current(c).ID, RoleAdmin).Pluck("id", &me).Error; err != nil {
+				return err
+			}
+			if len(me) == 0 {
+				return errBadRequest{"你已不是啟用中的管理員"}
+			}
 			var u User
 			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("deleted_at IS NULL").First(&u, id).Error; err != nil {
 				return err
@@ -243,7 +253,8 @@ func remove(db *gorm.DB, revoke RevokeFunc) gin.HandlerFunc {
 			if u.Active {
 				return errBadRequest{"要先停用才能移除"}
 			}
-			if err := tx.Model(&u).Updates(map[string]any{"deleted_at": time.Now(), "updated_at": time.Now()}).Error; err != nil {
+			now := time.Now()
+			if err := tx.Model(&u).Updates(map[string]any{"deleted_at": now, "updated_at": now}).Error; err != nil {
 				return err
 			}
 			return revoke(tx, u.ID)

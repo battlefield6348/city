@@ -239,12 +239,14 @@ func (r *run) user(u *JiraUser) (*int64, error) {
 		var same struct {
 			ID            int64
 			JiraAccountID *string
+			Removed       bool
 		}
-		if err := r.tx.Raw(`SELECT id, jira_account_id FROM users WHERE username = ?`, username).Scan(&same).Error; err != nil {
+		if err := r.tx.Raw(`SELECT id, jira_account_id, deleted_at IS NOT NULL AS removed FROM users WHERE username = ?`, username).Scan(&same).Error; err != nil {
 			return nil, err
 		}
 		switch {
-		case same.ID != 0 && same.JiraAccountID == nil:
+		// 成員管理移除的帳號不接上（通常是別人或建錯的帳號），改建停用帳號，這個 Jira 使用者才篩選得到（使用者決定）
+		case same.ID != 0 && same.JiraAccountID == nil && !same.Removed:
 			// 接上既有帳號：只補 Jira id 與（原本沒有的）email
 			if err := r.tx.Exec(`UPDATE users SET jira_account_id = ?, email = COALESCE(email, NULLIF(?, '')) WHERE id = ?`, u.AccountID, u.EmailAddress, same.ID).Error; err != nil {
 				return nil, err
@@ -254,7 +256,7 @@ func (r *run) user(u *JiraUser) (*int64, error) {
 			r.rep.LinkedUsers = append(r.rep.LinkedUsers, u.DisplayName+" → "+username)
 		default:
 			if same.ID != 0 {
-				// 同名帳號已對到另一個 Jira 使用者
+				// 同名帳號已對到另一個 Jira 使用者，或已被移除
 				username = "jira-" + unsafeUsernameChars.ReplaceAllString(strings.ToLower(u.AccountID), "")
 				username = username[:min(len(username), 32)]
 				r.rep.warn("Jira 使用者 %s 的帳號名稱已被占用，改用 %s", u.DisplayName, username)
