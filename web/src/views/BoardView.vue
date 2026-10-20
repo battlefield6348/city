@@ -90,7 +90,8 @@ async function drop(status: IssueStatus) {
   overCell.value = null;
   const card = issues.value.find((i) => i.key === dragging.value);
   dragging.value = null;
-  if (!card || card.status === status) return;
+  // 檢視者的卡片不能拖，但拖選取的文字仍會觸發 dragstart，這裡再擋一次
+  if (!auth.canEdit || !card || card.status === status) return;
   // 進行中的重抓可能讀到改之前的資料，讓它作廢，不然卡片會跳回原欄
   loadSeq++;
   loading.value = false;

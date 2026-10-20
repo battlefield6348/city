@@ -9,6 +9,8 @@ export interface Person {
   username: string;
   display_name: string;
   active: boolean;
+  // 啟用中且不是檢視者
+  assignable: boolean;
   assigned_count: number;
 }
 
@@ -18,9 +20,9 @@ export const usePeopleStore = defineStore('people', () => {
   let loading: Promise<void> | null = null;
 
   const byId = computed(() => new Map(people.value.map((p) => [p.id, p])));
-  // 選負責人只列啟用中的帳號
+  // 選負責人只列能指派的帳號（啟用中、不是檢視者）
   const assigneeOptions = computed(() =>
-    people.value.filter((p) => p.active).map((p) => ({ label: p.display_name, value: p.id }))
+    people.value.filter((p) => p.assignable).map((p) => ({ label: p.display_name, value: p.id }))
   );
 
   function ensure() {

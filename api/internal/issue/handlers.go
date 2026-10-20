@@ -240,13 +240,20 @@ func checkAssignee(tx *gorm.DB, id *int64) error {
 	if id == nil {
 		return nil
 	}
-	var active bool
-	err := tx.Model(&user.User{}).Select("active").Where("id = ?", *id).Scan(&active).Error
+	var u struct {
+		Active bool
+		Role   user.Role
+	}
+	err := tx.Model(&user.User{}).Select("active, role").Where("id = ?", *id).Scan(&u).Error
 	if err != nil {
 		return err
 	}
-	if !active {
+	if !u.Active {
 		return badRequest("負責人不存在或已停用")
+	}
+	// 檢視者只能看，不能當負責人（使用者決定）
+	if u.Role == user.RoleViewer {
+		return badRequest("不能指派給檢視者")
 	}
 	return nil
 }

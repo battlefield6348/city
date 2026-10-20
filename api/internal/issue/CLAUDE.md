@@ -20,7 +20,7 @@
 - 改類型只檢查未刪除的子項目（使用者決定）；所以救回時要重新檢查層級：父層已刪除、或父層類型已不能掛這張單，都回 400
 - 鎖：`findLocked(tx, key, lock)`。要修改的單用 `forUpdate`；只需要「存在且不會被刪」的單（父層、關聯兩端）用 `forShare`。兩個 SHARE 互不阻擋，所以同時互相加關聯不會死鎖（全用 FOR UPDATE 時實測會 `deadlock detected`）；SHARE 仍會擋住刪除的 FOR UPDATE，「刪父層」與「新增或改到這個父層底下」照樣互斥。新增會鎖兩張單以上的路徑時，照這個原則選強度
 - PATCH 用 `map[string]json.RawMessage` 判斷欄位有沒有給：`parent_key`、`assignee_id`、`due_date`、`story_points` 送 null 代表清空，沒給代表不動；`description`、`labels` 送 null 也會變成空字串、空陣列；`type`、`status`、`summary`、`priority` 送 null 回 400
-- 負責人必須是存在且啟用的帳號；回報人是建立者
+- 負責人必須是存在且啟用的帳號，且不能是檢視者（`checkAssignee`，使用者決定）；回報人是建立者
 - `sprint_id`：只有 Story / Task / Bug / Feature 能排進 Sprint，已結束的 Sprint 不能排（`checkSprint`，對 Sprint 加 FOR SHARE）；在進行中或未開始 Sprint 裡的單不能改成大型工作或子任務，要先移回 Backlog；在已結束 Sprint 裡的單可以改，改的同時清掉 `sprint_id`（使用者決定）
 - `story_points`（點數，`*float64`，DB 是 `NUMERIC(4,1)`）：0～999、最多一位小數，NULL＝還沒估；只有 Story / Task / Bug / Feature 能填，大型工作與子任務填了回 400；改類型成大型工作或子任務時自動清空（使用者決定）。DB 另有 CHECK 擋非 Story 層級的點數
 - 關聯存單向（source <type> target），查詢時兩個方向都列出，`direction` 標 `outward` / `inward`；指向已刪除單的關聯不顯示、也不能刪（回 404），救回後會再出現；所有成員都能刪關聯（使用者決定）
@@ -30,4 +30,4 @@
 
 ## 與上層的關係
 
-由 `internal/server` 掛在 `/api/issues`（先掛 `auth.Middleware`），刪除與救回再掛 `auth.RequireAdmin`；依賴 `internal/user` 取登入者與檢查負責人。
+由 `internal/server` 掛在 `/api/issues`（先掛 `auth.Middleware` 與 `auth.RequireWriter`），刪除與救回再掛 `auth.RequireAdmin`；依賴 `internal/user` 取登入者與檢查負責人。

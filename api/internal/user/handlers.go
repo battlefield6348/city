@@ -234,11 +234,13 @@ func RegisterDirectory(g *gin.RouterGroup, db *gorm.DB) {
 			Username    string `json:"username"`
 			DisplayName string `json:"display_name"`
 			Active      bool   `json:"active"`
+			// 能不能被指派成負責人：啟用中且不是檢視者
+			Assignable bool `json:"assignable"`
 			// 指派給他、還沒刪除的單數；篩選時列出「停用但有單」的帳號用
 			AssignedCount int64 `json:"assigned_count"`
 		}
 		var people []person
-		if err := db.Model(&User{}).Select("id, username, display_name, active, " +
+		if err := db.Model(&User{}).Select("id, username, display_name, active, active AND role <> 'viewer' AS assignable, " +
 			"(SELECT count(*) FROM issues i WHERE i.assignee_id = users.id AND i.deleted_at IS NULL) AS assigned_count").
 			Order("display_name").Scan(&people).Error; err != nil {
 			abort(c, http.StatusInternalServerError, "讀取成員失敗")

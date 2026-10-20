@@ -471,3 +471,30 @@ func deref(s *string) string {
 	}
 	return *s
 }
+
+// 檢視者不能當負責人（使用者決定）；/people 標出誰能指派
+func TestCannotAssignViewer(t *testing.T) {
+	e := testutil.NewEnv(t, "issue")
+	e.SeedUser("ruby", "ruby-pass", user.RoleMember)
+	viewerID := e.SeedUser("pm", "pm-password", user.RoleViewer)
+	token := e.Login("ruby", "ruby-pass")
+
+	if w := e.Do("POST", "/api/issues", token, map[string]any{"type": "task", "summary": "x", "assignee_id": viewerID}); w.Code != http.StatusBadRequest {
+		t.Errorf("建立時指派給檢視者應 400，實際 %d: %s", w.Code, w.Body)
+	}
+	s := create(t, e, token, map[string]any{"type": "task", "summary": "x"})
+	if w := e.Do("PATCH", "/api/issues/"+s.Key, token, map[string]any{"assignee_id": viewerID}); w.Code != http.StatusBadRequest {
+		t.Errorf("改負責人成檢視者應 400，實際 %d: %s", w.Code, w.Body)
+	}
+
+	var people []struct {
+		Username   string `json:"username"`
+		Assignable bool   `json:"assignable"`
+	}
+	testutil.Decode(t, e.Do("GET", "/api/people", token, nil), &people)
+	for _, p := range people {
+		if want := p.Username != "pm"; p.Assignable != want {
+			t.Errorf("%s 的 assignable 應為 %v", p.Username, want)
+		}
+	}
+}

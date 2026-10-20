@@ -12,6 +12,7 @@
   - `RequireWriter`：檢視者（`viewer`）送 GET、HEAD 以外的請求回 403「檢視者只能查看」，必須掛在 `Middleware` 之後；登出與 `PUT /me/password` 掛在 `Register` 自己的群組，不受影響
   - `RevokeSessions(tx, userID)`：刪掉該帳號所有 session，交給 `user.Register` 在重設密碼、停用帳號時用
 - `auth_test.go`：打真實路由（`server.NewRouter`，附件目錄用 `t.TempDir()`）+ 測試 DB `iini_test_auth`
+- `viewer_test.go`（測試 DB `iini_test_auth_viewer`）：檢視者讀取 200；遍歷 `e.R.Routes()` 的每條非 GET 路由都要 403（白名單只有登入、登出、`PUT /me/password`），新加的寫入 API 沒擋到檢視者會在這裡失敗
 - `export_test.go`：把 `checkPassword` 開放給外部測試替換（計算 bcrypt 呼叫次數）
 
 ## 慣例與約束

@@ -56,11 +56,12 @@ const stale = ref(false);
 const refreshSeq = ref(0);
 // 草稿與編輯狀態要宣告在下面 immediate watch 之前，否則 setup 時存取會 TDZ 錯誤
 const summaryDraft = ref('');
-// 下拉只列啟用中的帳號；目前的負責人若已停用（例如 Jira 匯入的帳號）也放進去，才顯示得出名字
+// 下拉只列能指派的帳號；目前的負責人若已停用（例如 Jira 匯入的帳號）或後來改成檢視者也放進去，才顯示得出名字
 const assigneeOptions = computed(() => {
   const id = issue.value?.assignee_id;
   if (id == null || people.assigneeOptions.some((o) => o.value === id)) return people.assigneeOptions;
-  return [{ label: `${people.nameOf(id)}（停用）`, value: id, disabled: true }, ...people.assigneeOptions];
+  const why = people.people.find((p) => p.id === id)?.active ? '檢視者' : '停用';
+  return [{ label: `${people.nameOf(id)}（${why}）`, value: id, disabled: true }, ...people.assigneeOptions];
 });
 const editingDescription = ref(false);
 const descriptionDraft = ref('');

@@ -2,6 +2,7 @@ package auth_test
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	"iini-city/api/internal/testutil"
@@ -25,21 +26,22 @@ func TestViewerIsReadOnly(t *testing.T) {
 			t.Errorf("GET %s 應 200，實際 %d: %s", path, w.Code, w.Body)
 		}
 	}
-	for _, r := range []struct{ method, path string }{
-		{"POST", "/api/issues"},
-		{"PATCH", "/api/issues/IINI-1"},
-		{"POST", "/api/issues/IINI-1/links"},
-		{"POST", "/api/sprints"},
-		{"POST", "/api/sprints/1/start"},
-		{"POST", "/api/issues/IINI-1/comments"},
-		{"DELETE", "/api/comments/1"},
-		{"POST", "/api/issues/IINI-1/attachments"},
-		{"DELETE", "/api/attachments/1"},
-		{"POST", "/api/users"},
-	} {
-		if w := e.Do(r.method, r.path, token, map[string]any{}); w.Code != http.StatusForbidden {
-			t.Errorf("%s %s 應 403，實際 %d: %s", r.method, r.path, w.Code, w.Body)
+
+	// 遍歷所有路由：之後新加的寫入 API 沒擋到檢視者，這裡會失敗
+	allowed := map[string]bool{"POST /api/auth/login": true, "POST /api/auth/logout": true, "PUT /api/me/password": true}
+	n := 0
+	for _, r := range e.R.Routes() {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead || allowed[r.Method+" "+r.Path] {
+			continue
 		}
+		path := strings.NewReplacer(":key", "IINI-1", ":id", "1").Replace(r.Path)
+		if w := e.Do(r.Method, path, token, map[string]any{}); w.Code != http.StatusForbidden {
+			t.Errorf("%s %s 應 403，實際 %d: %s", r.Method, r.Path, w.Code, w.Body)
+		}
+		n++
+	}
+	if n < 15 {
+		t.Errorf("只檢查了 %d 條寫入路由，路由表可能沒取到", n)
 	}
 
 	if w := e.Do("PUT", "/api/me/password", token, map[string]string{"old_password": "pm-password", "new_password": "pm-password-2"}); w.Code != http.StatusNoContent && w.Code != http.StatusOK {

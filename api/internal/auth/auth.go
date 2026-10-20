@@ -120,7 +120,8 @@ func RequireAdmin(c *gin.Context) {
 // RequireWriter 擋下檢視者的寫入請求（GET、HEAD 以外）；必須掛在 Middleware 之後。
 // 登出與改自己的密碼掛在 Register 自己的群組，不受影響。
 func RequireWriter(c *gin.Context) {
-	if user.Current(c).Role == user.RoleViewer && c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+	isRead := c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead
+	if user.Current(c).Role == user.RoleViewer && !isRead {
 		abort(c, http.StatusForbidden, "檢視者只能查看")
 		return
 	}
