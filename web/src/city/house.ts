@@ -19,6 +19,8 @@ export const PARTS: Record<HousePart, { file: string; halfX: number; halfZ: numb
 
 // 模型一層樓高 2.4，等比縮成 FLOOR_HEIGHT
 const KIT = FLOOR_HEIGHT / PARTS.window.height;
+// 屋頂（含女兒牆）縮放後的高度：屋頂上的起重機、旗子要站在它上面
+export const ROOF_HEIGHT = PARTS.roof.height * KIT;
 
 // 模型 +x 是牆的外側；rotY 讓它朝向那一面（+x 轉 θ 後是 (cos θ, -sin θ)）
 const ROT: Record<Side, number> = { e: 0, n: Math.PI / 2, w: Math.PI, s: -Math.PI / 2 };
@@ -40,32 +42,45 @@ export function housePieces(b: Building, door: Side): HousePiece[] {
   const half = b.size / 2;
   // 一面牆分幾片：照模型原本的牆寬算，占地小的至少一片
   const n = Math.max(1, Math.round(b.size / (2 * PARTS.window.halfZ * KIT)));
-  const seg = b.size / n;
-  const inset = half - PARTS.window.halfX * KIT; // 牆外側貼齊占地邊緣
+  const thick = 2 * PARTS.window.halfX * KIT;
+  const inset = half - thick / 2; // 牆外側貼齊占地邊緣
 
   for (let f = 0; f < b.builtFloors; f++) {
     for (const side of ['e', 'n', 'w', 's'] as const) {
+      // 東西向的牆蓋滿整邊；南北向的兩端各讓一個牆厚，轉角不會兩面牆疊在同一平面上閃爍
+      const span = side === 'e' || side === 'w' ? b.size : b.size - 2 * thick;
+      const seg = span / n;
       for (let i = 0; i < n; i++) {
-        const along = -half + (i + 0.5) * seg;
+        const along = -span / 2 + (i + 0.5) * seg;
         const isDoor = f === 0 && side === door && i === Math.floor(n / 2);
-        const [x, z] =
-          side === 'e' ? [inset, along] : side === 'w' ? [-inset, along] : side === 'n' ? [along, -inset] : [along, inset];
+        const [x, z] = wallPosition(side, inset, along);
         const part = isDoor ? 'door' : 'window';
         pieces.push({ part, x, y: f * FLOOR_HEIGHT, z, rotY: ROT[side], sx: KIT, sy: KIT, sz: seg / 2 / PARTS[part].halfZ });
       }
     }
   }
 
-  const top = b.builtFloors * FLOOR_HEIGHT;
-  if (b.builtFloors > 0 && b.builtFloors === b.floors) {
-    const s = half / PARTS.roof.halfX;
-    pieces.push({ part: 'roof', x: 0, y: top, z: 0, rotY: 0, sx: s, sy: KIT, sz: s });
-  } else if (b.builtFloors > 0) {
-    // 還沒蓋完：蓋好的最上層封一片樓板，從藍圖樓層看下去不會是空心的
-    const s = half / PARTS.slab.halfX;
-    pieces.push({ part: 'slab', x: 0, y: top, z: 0, rotY: 0, sx: s, sy: KIT, sz: s });
+  if (b.builtFloors > 0) {
+    // 全部蓋好加屋頂；還沒蓋完就在蓋好的最上層封一片樓板，從藍圖樓層看下去不會是空心的
+    const part = b.builtFloors === b.floors ? 'roof' : 'slab';
+    const s = half / PARTS[part].halfX;
+    pieces.push({ part, x: 0, y: b.builtFloors * FLOOR_HEIGHT, z: 0, rotY: 0, sx: s, sy: KIT, sz: s });
   }
   return pieces;
+}
+
+// 牆片中心：inset 是牆離建築中心的距離，along 是沿著牆的位置
+function wallPosition(side: Side, inset: number, along: number): [number, number] {
+  switch (side) {
+    case 'e':
+      return [inset, along];
+    case 'w':
+      return [-inset, along];
+    case 'n':
+      return [along, -inset];
+    case 's':
+      return [along, inset];
+  }
 }
 
 // 門開在離街區外緣最近的那一面（街區外圈是人行道與道路）；一樣近時依 s、e、n、w 的順序

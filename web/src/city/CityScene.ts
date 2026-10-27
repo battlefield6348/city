@@ -5,7 +5,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 
 import type { IssueStatus, IssueType } from '@/api/issues';
-import { FLOOR_HEIGHT, PARTS, doorSide, housePieces, type HousePart } from './house';
+import { FLOOR_HEIGHT, PARTS, ROOF_HEIGHT, doorSide, housePieces, type HousePart } from './house';
 import { LOT_PAD, ROAD, type Building, type CityLayout, type District, type SignalPost } from './layout';
 import { blockers, landingSpot, moveWithin, walkBounds, type Box, type Point } from './walk';
 
@@ -126,7 +126,7 @@ function glowTexture() {
 }
 
 // 房子零件的幾何與貼圖（每次重建用的是 clone，這裡放的是原件）
-function disposeKit(kit: Record<string, { geo: THREE.BufferGeometry; map: THREE.Texture | null }[]>) {
+function disposeKit(kit: Kit) {
   for (const meshes of Object.values(kit)) {
     for (const m of meshes) {
       m.geo.dispose();
@@ -167,10 +167,12 @@ interface KitMesh {
   color: THREE.Color;
   opacity: number;
 }
+type Kit = Record<HousePart, KitMesh[]>;
 
 // Kenney Building Kit（CC0），放在 web/public/models/
 const KIT_URL = `${import.meta.env.BASE_URL}models/building-kit/`;
-// 牆面在色票貼圖上的主色（解碼 colormap.png 讀到的）。材質色設成它的倒數，牆面乘上類型色後剛好是類型色，
+// 牆面在色票貼圖上的主色：解碼 colormap.png 後，牆片 UV 落在的那一欄是 #777c93～#686d85 的漸層，取中間的近似值
+// （審查用面積加權取樣得到不同的分布，以截圖看起來牆面是類型色為準）。材質色設成它的倒數，牆面乘上類型色後剛好是類型色，
 // 窗框等較亮的部分變成淺色；不補償的話灰紫色牆面會把類型色壓到只剩兩三成，整片墨綠。
 // 打 85 折：全補的話窗框亮成螢光色
 const WALL_TEXEL = new THREE.Color('#707590');
@@ -208,7 +210,7 @@ export class CityScene {
   // 路燈光暈的貼圖：整個場景共用一張，重建時不釋放，dispose() 才放
   private glowMap = glowTexture();
   // 房子零件：載入完成前（或載入失敗）建築照舊畫成方塊；貼圖跟光暈一樣重建時不放，dispose() 才放
-  private kit: Record<HousePart, KitMesh[]> | null = null;
+  private kit: Kit | null = null;
   private disposed = false;
   private dimmed = new Set<string>();
   private palette = DAY;
@@ -322,7 +324,7 @@ export class CityScene {
         return meshes;
       })
     );
-    const kit = Object.fromEntries(parts.map((p, i) => [p, loaded[i]!])) as Record<HousePart, KitMesh[]>;
+    const kit = Object.fromEntries(parts.map((p, i) => [p, loaded[i]!])) as Kit;
     if (this.disposed) {
       disposeKit(kit);
       return;
@@ -827,16 +829,17 @@ export class CityScene {
       { shadow: true }
     );
 
-    // 起重機（施工中）與驗收旗（IN REVIEW）：棟數少，一棟一組
+    // 起重機（施工中）與驗收旗（IN REVIEW）：棟數少，一棟一組；房子有屋頂時站在屋頂上，不然底部會埋進去
     for (const b of list) {
-      const top = PLATE_TOP + b.floors * FLOOR_HEIGHT;
+      const roofed = this.kit && b.builtFloors > 0 && b.builtFloors === b.floors;
+      const top = PLATE_TOP + b.floors * FLOOR_HEIGHT + (roofed ? ROOF_HEIGHT : 0);
       if (b.stage === 'construction') this.addProp(this.crane(b.size), b, top);
       if (b.stage === 'review') this.addProp(this.flag(), b, top);
     }
   }
 
   // 每種零件的每個 mesh 一個 InstancedMesh；玻璃不乘類型色
-  private addHouses(kit: Record<HousePart, KitMesh[]>, list: Building[], districts: District[]) {
+  private addHouses(kit: Kit, list: Building[], districts: District[]) {
     const byKey = new Map(districts.map((d) => [d.key, d]));
     const placed = new Map<HousePart, ({ b: Building } & Omit<Decor, 'color'>)[]>();
     for (const b of list) {
@@ -853,14 +856,15 @@ export class CityScene {
       const tinted = part === 'window' || part === 'door';
       for (const km of kit[part]) {
         const glass = km.opacity < 1;
+        const typed = tinted && !glass;
         const mat = new THREE.MeshLambertMaterial({
           map: km.map,
-          color: tinted && !glass ? KIT_TINT : km.color,
+          color: typed ? KIT_TINT : km.color,
           transparent: glass,
           opacity: km.opacity,
           depthWrite: !glass
         });
-        this.addLayer(km.geo.clone(), mat, pieces.map((it) => ({ ...it, color: tinted && !glass ? typeColor(it.b.type) : white })), {
+        this.addLayer(km.geo.clone(), mat, pieces.map((it) => ({ ...it, color: typed ? typeColor(it.b.type) : white })), {
           pickable: true
         });
       }
