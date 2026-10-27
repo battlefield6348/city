@@ -73,6 +73,8 @@
 | S13 | 城市道路與街道家具 | DONE | S12 | 街區之間與外圍有路，路上有中心虛線與斑馬線，街區外圈有人行道；丁字與十字路口有會換燈的紅綠燈、不站在路中間；路燈夜晚會亮 | 089e693..a0397a3 |
 | S14 | 城市第一人稱漫遊 | DONE | S13 | 按「走進城市」再點地面，鏡頭降到人眼高度；鎖定游標用滑鼠轉頭、WASD 走、Shift 跑；建築擋得住、可沿牆滑、空地走得過去、出不了城；準心對準建築有浮框、點了開詳細面板；Q 或按鈕回到俯瞰，鏡頭回到進入前的位置 | 12d0785..a45981a |
 | S14.5 | Jira 匯入帶入點數 | DONE | S6, S11 | Jira 有填點數的單匯入後點數一致；Jira 沒填的保留本地填的；大型工作與子任務不帶點數；超出 0～999 的不寫入並列在警告 | 9452349..a462e0c |
+| S19 | 城市房子外觀 | TODO | S14 | 建築是 Kenney 零件拼的房子（有窗、一樓有門、蓋完有屋頂），外牆是類型色、未完成樓層仍是藍圖，空地／鷹架／起重機／旗子照舊；點擊開面板、篩選變淡、行走碰撞照常；白天夜晚截圖；FPS 記錄並跟改前約 18（swiftshader）比較 | |
+| S20 | 城市街景裝飾 | TODO | S19 | 街區空地有樹與花台，不壓建築、不在路上、不跟路燈紅綠燈重疊；點不到、篩選不變淡；白天夜晚截圖 | |
 
 - 狀態只有 `TODO`、`IN_PROGRESS`、`BLOCKED`、`DONE`；同一時間最多一段 `IN_PROGRESS`
 - 下一段：由上往下第一個 `TODO`，而且它依賴的段落都已 `DONE`。有段落 `BLOCKED` 時先停下來問使用者，不自己跳去做別段
@@ -339,6 +341,36 @@ S14 code review 後使用者決定（2026-10-13）：行走中開了詳細面板
   - 驗證：先改測試確認會失敗，`go test ./internal/importer/...`；`go vet ./...`
   - commit：`fix: Jira 匯入帶入點數（S14.5-1）`
 
+### S19 城市房子外觀
+
+使用者 2026-10-27 決定：建築改成模擬城市風的低多邊形房子（不走 GTA／絕地求生的寫實風：免費寫實素材找不到、整棟模型高度固定疊不了樓層、寫實貼圖跟藍圖樓層不搭）；素材用 Kenney 的 CC0 素材包；照舊一層一子任務。沿用 S13 定下的「保留進度語意」（類型色當外牆主色、未完成樓層仍是藍圖、起重機與旗子照留）。
+
+素材查證（2026-10-27 下載檢查）：Building Kit 1.0（CC0）是零件式，牆 `wall*.glb` 寬 2、高 2.4，有帶窗（`wall-window-*`）、帶門（`wall-doorway-*`）、轉角（`wall-corner*`）、平屋頂（`roof-flat-*`）；全部共用一張色票貼圖 `Textures/colormap.png`（glb 以相對路徑引用，不內嵌），材質沒有底色係數，所以設材質色＝類型色就能染外牆；帶窗的牆另有半透明的 `glass` 材質。City Kit Commercial／Suburban 是整棟固定高度的模型，不能疊樓層，只拿 Suburban 的樹與花台當 S20 的裝飾。下載點：kenney.nl/assets/building-kit、city-kit-suburban。
+
+假設：素材放 `web/public/models/`（glb 用相對路徑找貼圖；不是程式碼，不另寫 CLAUDE.md），只放用到的檔案並附 `License.txt`；樓層高維持 `FLOOR_HEIGHT` 0.8（約 3 公尺），牆高 2.4 等比縮放；一面牆放幾片依占地決定，占地與碰撞方框不變；門開在朝街區外緣、離路最近那面；屋頂只在全部樓層都蓋好時加；夜晚窗戶不另外發光；模型載入完成前只畫路與地基。
+
+- **S19-1** 房子零件配置（純函式）與素材
+  - 檔案：`web/public/models/building-kit/`（用到的 glb、`Textures/colormap.png`、`License.txt`）、`web/src/city/house.ts`（`housePieces(building)`：每層每面放哪個零件、位置、縮放）、`web/src/city/house.test.ts`
+  - 驗證：先寫會失敗的測試，`npx vitest run src/city`；`npm run build`
+  - commit：`feat: 新增城市房子的零件配置（S19-1）`
+- **S19-2** 城市場景改用零件畫房子
+  - 檔案：`web/src/city/CityScene.ts`（GLTFLoader 載入、一個零件一個 InstancedMesh、外牆乘類型色、點擊對回單號、篩選、換主題）、`web/src/views/CityView.vue`（載入中狀態、圖例）
+  - 驗證：`npm test && npm run build`；playwright 開 WebGL 截白天夜晚的全景與近景、點房子開面板、篩選變淡、走進城市撞牆不穿過、`window.__city.fps` 取多個樣本
+  - commit：`feat: 城市建築改成 Kenney 零件拼的房子（S19-2）`
+
+### S20 城市街景裝飾
+
+使用者 2026-10-27 決定與 S19 一起做。假設：樹與花台是環境（同街道家具），不能點、篩選不變淡，行走時不擋路（跟路燈一樣）。
+
+- **S20-1** 裝飾擺放位置（純函式）
+  - 檔案：`web/src/city/decor.ts`（`decorSpots(layout)`）、`web/src/city/decor.test.ts`
+  - 驗證：先寫會失敗的測試，`npx vitest run src/city`
+  - commit：`feat: 新增城市街景裝飾的擺放計算（S20-1）`
+- **S20-2** 場景畫出樹與花台
+  - 檔案：`web/public/models/city-kit-suburban/`（`tree-large`、`tree-small`、`planter` 與 `License.txt`）、`web/src/city/CityScene.ts`（`addDecor` 畫、不進 `layers`）
+  - 驗證：`npm test && npm run build`；playwright 截白天夜晚、點樹不開面板、篩選時樹不變淡
+  - commit：`feat: 城市街區加上樹與花台（S20-2）`
+
 ### 測試清單（使用者 2026-10-06 批准）
 
 - `api/internal/auth/auth_test.go`：登入成功；密碼錯 401；停用帳號 401；member 建帳號 403；DB 存的是雜湊
@@ -363,3 +395,5 @@ S14 code review 後使用者決定（2026-10-13）：行走中開了詳細面板
 - `web/src/sprints/points.test.ts`（S11，2026-10-08 批准）：總點數與已完成點數正確；沒填點數的單不計入；小數相加沒有浮點誤差（0.1＋0.2 顯示 0.3）
 - `web/src/city/layout.test.ts`（S12，2026-10-08 批准）：點數越多占地越大；沒填點數用預設大小；點數再大也有上限、不超出格子
 - `web/src/city/walk.test.ts`（S14，2026-10-13 批准）：撞到建築沿牆滑、不穿過；To Do 空地走得過去；走不出城市邊界；落地點在建築上時推到最近的可走位置
+- `web/src/city/house.test.ts`（S19，2026-10-27 批准）：蓋好的每層四面都有牆；只有一樓有門；屋頂只在全部樓層蓋好時加；藍圖樓層不放牆；零件縮放後不超出占地；To Do 空地（0 層）沒有零件
+- `web/src/city/decor.test.ts`（S20，2026-10-27 批准）：同資料擺出同位置；不壓建築占地；不在路上；不跟路燈、紅綠燈重疊；都在街區內
