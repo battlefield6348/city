@@ -75,6 +75,7 @@
 | S14.5 | Jira 匯入帶入點數 | DONE | S6, S11 | Jira 有填點數的單匯入後點數一致；Jira 沒填的保留本地填的；大型工作與子任務不帶點數；超出 0～999 的不寫入並列在警告 | 9452349..a462e0c |
 | S19 | 城市房子外觀 | DONE | S14 | 建築是 Kenney 零件拼的房子（有窗、一樓有門、蓋完有屋頂），外牆是類型色、未完成樓層仍是藍圖，空地／鷹架／起重機／旗子照舊；點擊開面板、篩選變淡、行走碰撞照常；白天夜晚截圖；FPS 記錄並跟改前約 18（swiftshader）比較 | 9fcbd37..4c72841 |
 | S20 | 城市街景裝飾 | DONE | S19 | 街區空地有樹與花台，不壓建築、不在路上、不跟路燈紅綠燈重疊；點不到、篩選不變淡；白天夜晚截圖 | ac0e828..de37d97 |
+| S21 | 城市房子改用整棟模型 | TODO | S20 | 蓋好的建築是 Suburban 住宅／Commercial 大樓／摩天樓（依蓋好層數挑），高度等於蓋好層數 × 層高、上面接藍圖樓層；牆是素材原色、點綴色換成類型色；點擊、篩選、碰撞照常；白天夜晚截圖；FPS 記錄 | |
 
 - 狀態只有 `TODO`、`IN_PROGRESS`、`BLOCKED`、`DONE`；同一時間最多一段 `IN_PROGRESS`
 - 下一段：由上往下第一個 `TODO`，而且它依賴的段落都已 `DONE`。有段落 `BLOCKED` 時先停下來問使用者，不自己跳去做別段
@@ -368,6 +369,25 @@ S19 code review 後使用者決定（2026-10-27）：效能先接受，使用者
 
 S20 code review 後調整（2026-10-27）：裝飾與房子模型分開載入，裝飾載入失敗只是不畫樹，房子不受影響。
 
+### S21 城市房子改用整棟模型
+
+使用者 2026-10-27 看了 S19 的零件房子後決定：房子要像 Kenney City Kit Commercial／Suburban 官網圖那樣，改用整棟模型（推翻 S19「零件一層層疊」的做法；樓層語意改成「高度對得上」，窗戶排數不再等於子任務數）。類型顯示：牆維持素材原色，只把招牌、遮雨棚、屋頂這類點綴色換成類型色；點綴色在色票貼圖上分不出來時退回「整棟淡淡染類型色」並告知使用者。
+
+素材查證（2026-10-27 解析 glb）：Commercial 一層約高 0.4（`building-c`／`e` 0.893 約 2 層、`a`／`b`／`d`／`h` 1.293 約 3 層、`f`／`g`／`i`／`j` 約 1.69 約 4 層、`l` 2.27、`n` 2.48、`m` 3.15），摩天樓 `building-skyscraper-a`～`e` 高 2.88～5.47；Suburban 住宅 `building-type-a`～`u` 高 0.74～1.24（1～2 層）。依占地放大約 2 倍時一層約 0.8，跟 `FLOOR_HEIGHT` 相近。每棟約 800～5,000 個三角形。真實資料（`iini_jira`）蓋好的層數：0 層 85 棟、1 層 234、2 層 27、3～7 層 41、8 層以上 15（最高 17）。
+
+開工前提：從 Commercial、Suburban 的 `colormap.png` 找出點綴色（招牌、遮雨棚、屋頂）在色票上的位置，確認換色不會連牆一起換。
+
+假設：依蓋好層數挑區間內的模型，同區間依單號輪流（同一張單永遠同一個模型）；縮放讓模型較長的一邊等於占地、高度剛好等於蓋好層數 × `FLOOR_HEIGHT`（垂直會小幅伸縮）；超過最高摩天樓的層數就拉高；大樓正面朝 `doorSide` 那面；藍圖樓層、地基、鷹架、起重機、旗子照舊；影子照舊由看不見的方塊代投；效能預期比零件版低，做完記錄。
+
+- **S21-1** 模型挑選（純函式）
+  - 檔案：`web/src/city/model.ts`（新：模型表、`pickModel(building, door)` → 模型、縮放、朝向）、`web/src/city/model.test.ts`（新）；刪除 `web/src/city/house.ts`、`house.test.ts`（S19 批准的測試由 `model.test.ts` 取代，使用者 2026-10-27 批准）
+  - 驗證：先寫會失敗的測試，`npx vitest run src/city`；`npm run build`
+  - commit：`feat: 新增城市建築的整棟模型挑選（S21-1）`
+- **S21-2** 場景改用整棟模型、類型色換到點綴色
+  - 檔案：`web/src/city/CityScene.ts`（載入用到的模型、每個模型一個 InstancedMesh、依類型換點綴色）、`web/public/models/`（放入用到的 Commercial／Suburban 模型與色票，拿掉 Building Kit）、`web/src/views/CityView.vue`（圖例需要時調整）
+  - 驗證：`npm test && npm run build`；playwright 開 WebGL 截白天夜晚全景與近景、點房子開面板、篩選變淡、走進城市撞牆不穿過、`window.__city.fps` 取多個樣本
+  - commit：`feat: 城市建築改成 Kenney 整棟模型（S21-2）`
+
 - **S20-1** 裝飾擺放位置（純函式）
   - 檔案：`web/src/city/decor.ts`（`decorSpots(layout)`）、`web/src/city/decor.test.ts`
   - 驗證：先寫會失敗的測試，`npx vitest run src/city`
@@ -402,4 +422,5 @@ S20 code review 後調整（2026-10-27）：裝飾與房子模型分開載入，
 - `web/src/city/layout.test.ts`（S12，2026-10-08 批准）：點數越多占地越大；沒填點數用預設大小；點數再大也有上限、不超出格子
 - `web/src/city/walk.test.ts`（S14，2026-10-13 批准）：撞到建築沿牆滑、不穿過；To Do 空地走得過去；走不出城市邊界；落地點在建築上時推到最近的可走位置
 - `web/src/city/house.test.ts`（S19，2026-10-27 批准）：蓋好的每層四面都有牆；只有一樓有門；屋頂只在全部樓層蓋好時加；藍圖樓層不放牆；零件縮放後不超出占地；To Do 空地（0 層）沒有零件
+- `web/src/city/model.test.ts`（S21，2026-10-27 批准，取代 `house.test.ts`）：依蓋好層數挑對應區間的模型；同一張單永遠同一個模型；縮放後不超出占地；高度等於蓋好層數 × 層高；0 層不放模型
 - `web/src/city/decor.test.ts`（S20，2026-10-27 批准）：同資料擺出同位置；不壓建築占地；不在路上；不跟路燈、紅綠燈重疊；都在街區內
