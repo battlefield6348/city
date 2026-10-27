@@ -75,7 +75,7 @@
 | S14.5 | Jira 匯入帶入點數 | DONE | S6, S11 | Jira 有填點數的單匯入後點數一致；Jira 沒填的保留本地填的；大型工作與子任務不帶點數；超出 0～999 的不寫入並列在警告 | 9452349..a462e0c |
 | S19 | 城市房子外觀 | DONE | S14 | 建築是 Kenney 零件拼的房子（有窗、一樓有門、蓋完有屋頂），外牆是類型色、未完成樓層仍是藍圖，空地／鷹架／起重機／旗子照舊；點擊開面板、篩選變淡、行走碰撞照常；白天夜晚截圖；FPS 記錄並跟改前約 18（swiftshader）比較 | 9fcbd37..4c72841 |
 | S20 | 城市街景裝飾 | DONE | S19 | 街區空地有樹與花台，不壓建築、不在路上、不跟路燈紅綠燈重疊；點不到、篩選不變淡；白天夜晚截圖 | ac0e828..de37d97 |
-| S21 | 城市房子改用整棟模型 | IN_PROGRESS | S20 | 蓋好的建築是 Suburban 住宅／Commercial 大樓／摩天樓（依蓋好層數挑），高度等於蓋好層數 × 層高、上面接藍圖樓層；牆是素材原色、點綴色換成類型色；點擊、篩選、碰撞照常；白天夜晚截圖；FPS 記錄 | 4d8e6d5.. |
+| S21 | 城市房子改用整棟模型 | DONE | S20 | 蓋好的建築是 Suburban 住宅／Commercial 大樓／摩天樓（依蓋好層數挑），高度等於蓋好層數 × 層高、上面接藍圖樓層；牆是素材原色、點綴色換成類型色；點擊、篩選、碰撞照常；白天夜晚截圖；FPS 記錄 | 4d8e6d5..a456493 |
 
 - 狀態只有 `TODO`、`IN_PROGRESS`、`BLOCKED`、`DONE`；同一時間最多一段 `IN_PROGRESS`
 - 下一段：由上往下第一個 `TODO`，而且它依賴的段落都已 `DONE`。有段落 `BLOCKED` 時先停下來問使用者，不自己跳去做別段
@@ -389,6 +389,8 @@ S20 code review 後調整（2026-10-27）：裝飾與房子模型分開載入，
   - 檔案：`web/src/city/CityScene.ts`（載入用到的模型、每個模型一個 InstancedMesh、依類型換點綴色）、`web/public/models/`（放入用到的 Commercial／Suburban 模型與色票，拿掉 Building Kit）、`web/src/views/CityView.vue`（圖例需要時調整）
   - 驗證：`npm test && npm run build`；playwright 開 WebGL 截白天夜晚全景與近景、點房子開面板、篩選變淡、走進城市撞牆不穿過、`window.__city.fps` 取多個樣本
   - commit：`feat: 城市建築改成 Kenney 整棟模型（S21-2）`
+
+S21 實作與 code review 後（2026-10-27）：`house.ts` 延到 S21-2 才刪（S21-1 時場景還在用）；模型正面其實是 −z（店面、門廊），一開始照 +z 做、整城背對馬路，審查抓到後修正；有貼圖的模型篩選改在 shader 裡往天空色混（白天原本幾乎看不出變淡）；hover 改成乘倍數。真實資料全景約 49 萬三角形、swiftshader 約 4～8 FPS，模型檔約 5.4 MB。審查的 Minor（重建時幾何重複上傳、窄模型或斜屋頂上起重機可能懸空、影子與碰撞方框比窄模型大、藍圖樓層底面壓在斜屋脊上）未處理，列給使用者。
 
 - **S20-1** 裝飾擺放位置（純函式）
   - 檔案：`web/src/city/decor.ts`（`decorSpots(layout)`）、`web/src/city/decor.test.ts`
