@@ -59,7 +59,9 @@ export function decorSpots(layout: CityLayout): DecorSpot[] {
     }
     // 沒有建築的空格（最後一排沒排滿、空街區）
     for (let c = d.buildingCount; c < cols * rows; c++) {
-      add('tree-large', d.x + PADDING + (c % cols) * CELL + CELL / 2, d.z + PADDING + Math.floor(c / cols) * CELL + CELL / 2);
+      const x = d.x + PADDING + (c % cols) * CELL + CELL / 2;
+      const z = d.z + PADDING + Math.floor(c / cols) * CELL + CELL / 2;
+      add('tree-large', x, z);
     }
   }
   return spots;

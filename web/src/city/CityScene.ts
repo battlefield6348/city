@@ -322,27 +322,29 @@ export class CityScene {
     this.resizeObserver.observe(container);
     this.resize();
     this.loop();
-    this.loadKit().catch((err) => console.error('房子模型載入失敗，改畫方塊', err));
+    this.loadKits();
   }
 
-  // 載入房子零件與街景裝飾，完成後用目前的佈局重建
-  private async loadKit() {
+  // 載入房子零件與街景裝飾，各自完成後用目前的佈局重建；兩組分開載入，裝飾失敗不會讓房子退回方塊
+  private loadKits() {
     const loader = new GLTFLoader();
     const parts = Object.keys(PARTS) as HousePart[];
     const kinds = Object.keys(DECOR_MODELS) as DecorKind[];
-    const [houses, decor] = await Promise.all([
-      Promise.all(parts.map((p) => loadMeshes(loader, KIT_URL + PARTS[p].file))),
-      Promise.all(kinds.map((k) => loadMeshes(loader, DECOR_URL + DECOR_MODELS[k].file)))
-    ]);
-    const kit = Object.fromEntries(parts.map((p, i) => [p, houses[i]!])) as Kit;
-    const decorKit = Object.fromEntries(kinds.map((k, i) => [k, decor[i]!])) as DecorKit;
+    Promise.all(parts.map((p) => loadMeshes(loader, KIT_URL + PARTS[p].file)))
+      .then((houses) => this.useKit(Object.fromEntries(parts.map((p, i) => [p, houses[i]!])) as Kit, (k) => (this.kit = k)))
+      .catch((err) => console.error('房子模型載入失敗，改畫方塊', err));
+    Promise.all(kinds.map((k) => loadMeshes(loader, DECOR_URL + DECOR_MODELS[k].file)))
+      .then((decor) => this.useKit(Object.fromEntries(kinds.map((k, i) => [k, decor[i]!])) as DecorKit, (k) => (this.decorKit = k)))
+      .catch((err) => console.error('街景裝飾模型載入失敗，不畫樹', err));
+  }
+
+  // 載入完成：場景已經 dispose 就放掉，否則記下來並重建
+  private useKit<T extends Record<string, KitMesh[]>>(kit: T, assign: (kit: T) => void) {
     if (this.disposed) {
       disposeKit(kit);
-      disposeKit(decorKit);
       return;
     }
-    this.kit = kit;
-    this.decorKit = decorKit;
+    assign(kit);
     if (this.layout) this.setLayout(this.layout, false);
   }
 
@@ -857,9 +859,9 @@ export class CityScene {
   private addTrees(kit: DecorKit, layout: CityLayout) {
     const byKind = new Map<DecorKind, Decor[]>();
     for (const s of decorSpots(layout)) {
-      const k = DECOR_MODELS[s.kind].scale;
+      const scale = DECOR_MODELS[s.kind].scale;
       const arr = byKind.get(s.kind) ?? [];
-      arr.push({ x: s.x, y: PLATE_TOP, z: s.z, ry: s.rotY, sx: k, sy: k, sz: k });
+      arr.push({ x: s.x, y: PLATE_TOP, z: s.z, ry: s.rotY, sx: scale, sy: scale, sz: scale });
       byKind.set(s.kind, arr);
     }
     for (const [kind, items] of byKind) {
