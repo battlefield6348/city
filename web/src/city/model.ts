@@ -1,0 +1,92 @@
+import type { Building, District } from './layout';
+
+// 建築的整棟模型挑選：純函式，不碰 Three.js。蓋好的樓層用 Kenney City Kit Suburban（住宅）／
+// Commercial（大樓、摩天樓）的整棟模型，依蓋好的層數挑層數最接近的一款，高度縮放到剛好等於蓋好層數 × 層高，
+// 上面再由場景接藍圖樓層。窗戶排數不等於子任務數，只有高度對得上（使用者 2026-10-27 決定）。
+
+export const FLOOR_HEIGHT = 0.8; // 一層約 3 公尺（1 單位 ≈ 3.75 公尺）
+
+export type Side = 'n' | 'e' | 's' | 'w';
+export type Kit = 'suburban' | 'commercial';
+
+// 模型表：原始尺寸是下載後解析 glb 量到的（半寬、半深、高），floors 是看高度估的層數
+// （Commercial 一層約 0.4；Suburban 高 0.95 以下是平房）。
+// Suburban 只收斜屋頂的款：類型色換在屋頂的綠色格上，平頂的 type-p、q 換了也看不出類型
+export const MODELS: Record<string, { kit: Kit; floors: number; halfX: number; halfZ: number; height: number }> = {
+  'building-type-a': { kit: 'suburban', floors: 1, halfX: 0.65, halfZ: 0.514, height: 0.834 },
+  'building-type-g': { kit: 'suburban', floors: 1, halfX: 0.725, halfZ: 0.589, height: 0.768 },
+  'building-type-h': { kit: 'suburban', floors: 1, halfX: 0.65, halfZ: 0.458, height: 0.737 },
+  'building-type-i': { kit: 'suburban', floors: 1, halfX: 0.643, halfZ: 0.514, height: 0.737 },
+  'building-type-m': { kit: 'suburban', floors: 1, halfX: 0.714, halfZ: 0.714, height: 0.737 },
+  'building-type-b': { kit: 'suburban', floors: 2, halfX: 0.914, halfZ: 0.57, height: 1.138 },
+  'building-type-c': { kit: 'suburban', floors: 2, halfX: 0.643, halfZ: 0.514, height: 1.034 },
+  'building-type-d': { kit: 'suburban', floors: 2, halfX: 0.878, halfZ: 0.514, height: 1.238 },
+  'building-type-e': { kit: 'suburban', floors: 2, halfX: 0.65, halfZ: 0.514, height: 1.138 },
+  'building-type-f': { kit: 'suburban', floors: 2, halfX: 0.714, halfZ: 0.703, height: 1.138 },
+  'building-type-j': { kit: 'suburban', floors: 2, halfX: 0.685, halfZ: 0.458, height: 1.038 },
+  'building-type-k': { kit: 'suburban', floors: 2, halfX: 0.46, halfZ: 0.51, height: 1.15 },
+  'building-type-n': { kit: 'suburban', floors: 2, halfX: 0.892, halfZ: 0.689, height: 1.138 },
+  'building-type-o': { kit: 'suburban', floors: 2, halfX: 0.635, halfZ: 0.514, height: 1.138 },
+  'building-type-r': { kit: 'suburban', floors: 2, halfX: 0.514, halfZ: 0.51, height: 1.141 },
+  'building-type-s': { kit: 'suburban', floors: 2, halfX: 0.703, halfZ: 0.543, height: 1.138 },
+  'building-type-t': { kit: 'suburban', floors: 2, halfX: 0.664, halfZ: 0.703, height: 1.156 },
+  'building-type-u': { kit: 'suburban', floors: 2, halfX: 0.714, halfZ: 0.543, height: 1.138 },
+  'building-c': { kit: 'commercial', floors: 2, halfX: 0.442, halfZ: 0.545, height: 0.893 },
+  'building-e': { kit: 'commercial', floors: 2, halfX: 0.82, halfZ: 0.504, height: 0.893 },
+  'building-a': { kit: 'commercial', floors: 3, halfX: 0.442, halfZ: 0.47, height: 1.293 },
+  'building-b': { kit: 'commercial', floors: 3, halfX: 0.485, halfZ: 0.47, height: 1.293 },
+  'building-d': { kit: 'commercial', floors: 3, halfX: 0.42, halfZ: 0.45, height: 1.293 },
+  'building-h': { kit: 'commercial', floors: 3, halfX: 0.442, halfZ: 0.504, height: 1.293 },
+  'building-k': { kit: 'commercial', floors: 3, halfX: 1.042, halfZ: 0.471, height: 1.47 },
+  'building-f': { kit: 'commercial', floors: 4, halfX: 0.42, halfZ: 0.515, height: 1.693 },
+  'building-g': { kit: 'commercial', floors: 4, halfX: 0.485, halfZ: 0.461, height: 1.693 },
+  'building-i': { kit: 'commercial', floors: 4, halfX: 0.62, halfZ: 0.651, height: 1.68 },
+  'building-j': { kit: 'commercial', floors: 4, halfX: 1.042, halfZ: 0.67, height: 1.693 },
+  'building-l': { kit: 'commercial', floors: 5, halfX: 0.685, halfZ: 0.701, height: 2.27 },
+  'building-n': { kit: 'commercial', floors: 6, halfX: 1.16, halfZ: 0.91, height: 2.48 },
+  'building-skyscraper-a': { kit: 'commercial', floors: 7, halfX: 0.68, halfZ: 0.68, height: 2.88 },
+  'building-m': { kit: 'commercial', floors: 8, halfX: 0.62, halfZ: 0.621, height: 3.15 },
+  'building-skyscraper-c': { kit: 'commercial', floors: 10, halfX: 0.64, halfZ: 0.694, height: 4.08 },
+  'building-skyscraper-e': { kit: 'commercial', floors: 10, halfX: 0.648, halfZ: 0.621, height: 4.08 },
+  'building-skyscraper-b': { kit: 'commercial', floors: 11, halfX: 0.68, halfZ: 0.68, height: 4.48 },
+  'building-skyscraper-d': { kit: 'commercial', floors: 13, halfX: 0.64, halfZ: 0.694, height: 5.47 }
+};
+
+// 模型正面是 +z；rotY 讓它朝門那一面（+z 轉 θ 後是 (sin θ, cos θ)）
+const ROT: Record<Side, number> = { s: 0, e: Math.PI / 2, n: Math.PI, w: -Math.PI / 2 };
+
+export interface ModelPlacement {
+  model: string;
+  rotY: number;
+  // 對原始模型的縮放：水平等比（較長的一邊等於占地），垂直讓高度剛好等於蓋好層數 × 層高
+  sx: number;
+  sy: number;
+  sz: number;
+}
+
+const NAMES = Object.keys(MODELS);
+const keyNumber = (key: string) => Number(key.slice(key.indexOf('-') + 1)) || 0;
+
+// 還沒蓋好任何一層回 null（空地、鷹架、純藍圖）
+export function pickModel(b: Building, door: Side): ModelPlacement | null {
+  if (b.builtFloors <= 0) return null;
+  // 層數最接近的那幾款，依單號輪流
+  const dist = (n: string) => Math.abs(MODELS[n]!.floors - b.builtFloors);
+  const best = Math.min(...NAMES.map(dist));
+  const candidates = NAMES.filter((n) => dist(n) === best);
+  const model = candidates[keyNumber(b.key) % candidates.length]!;
+  const m = MODELS[model]!;
+  const s = b.size / (2 * Math.max(m.halfX, m.halfZ));
+  return { model, rotY: ROT[door], sx: s, sy: (b.builtFloors * FLOOR_HEIGHT) / m.height, sz: s };
+}
+
+// 門開在離街區外緣最近的那一面（街區外圈是人行道與道路）；一樣近時依 s、e、n、w 的順序
+export function doorSide(b: Building, d: District): Side {
+  const dist: [Side, number][] = [
+    ['s', d.z + d.depth - b.z],
+    ['e', d.x + d.width - b.x],
+    ['n', b.z - d.z],
+    ['w', b.x - d.x]
+  ];
+  return dist.reduce((best, cur) => (cur[1] < best[1] ? cur : best))[0];
+}
