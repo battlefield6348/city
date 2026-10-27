@@ -6,7 +6,7 @@ import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRe
 
 import type { IssueStatus, IssueType } from '@/api/issues';
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
-import { FLOOR_HEIGHT, PARTS, ROOF_HEIGHT, doorSide, housePieces, type HousePart } from './house';
+import { FLOOR_HEIGHT, MODELS, doorSide, pickModel, type Kit as ModelKit } from './model';
 import { LOT_PAD, ROAD, type Building, type CityLayout, type District, type SignalPost } from './layout';
 import { blockers, landingSpot, moveWithin, walkBounds, type Box, type Point } from './walk';
 
@@ -57,6 +57,8 @@ const NIGHT: Palette = {
 const PLATE_TOP = 0.05; // 街區人行道的高度（約 19 公分，跟真的路緣差不多；太高走在路上像站在溝裡）
 const FLOOR_GAP = 0.06; // 樓層之間留一點縫，看得出幾層
 const DIM_MIX = 0.88; // 變淡的建築往天空色混多少
+// hover 變亮：乘上倍數（可以超過 1）。建築模型的 instance 色是白色，用 offsetHSL 調亮度對白色沒有作用
+const HOVER_GAIN = 1.3;
 
 // 街道家具照真實比例（1 單位約 3.75 公尺，樓層 0.8 約一層樓），之後第一人稱走進城市時不用重做
 const CURB_WIDTH = 0.6; // 街區外圈的人行道寬
@@ -146,7 +148,7 @@ async function loadMeshes(loader: GLTFLoader, url: string): Promise<KitMesh[]> {
   return meshes;
 }
 
-// 房子零件、街景裝飾的幾何與貼圖（每次重建用的是 clone，這裡放的是原件）
+// 建築模型、街景裝飾的幾何與貼圖（每次重建用的是 clone，這裡放的是原件）
 function disposeKit(kit: Record<string, KitMesh[]>) {
   for (const meshes of Object.values(kit)) {
     for (const m of meshes) {
@@ -154,6 +156,11 @@ function disposeKit(kit: Record<string, KitMesh[]>) {
       m.map?.dispose();
     }
   }
+}
+
+function disposeModels(set: ModelSet) {
+  disposeKit(set.meshes);
+  for (const byType of Object.values(set.accents)) for (const tex of Object.values(byType)) tex.dispose();
 }
 
 // orbit 俯瞰；choose 按了「走進城市」、等著點地面選落腳處；walk 第一人稱行走
@@ -181,25 +188,63 @@ interface Decor {
   color?: THREE.Color;
 }
 
-// 房子零件的一個 mesh（帶窗的牆另有一片玻璃）：節點位移已烘進幾何
+// 模型的一個 mesh：節點位移已烘進幾何
 interface KitMesh {
   geo: THREE.BufferGeometry;
   map: THREE.Texture | null;
   color: THREE.Color;
   opacity: number;
 }
-type Kit = Record<HousePart, KitMesh[]>;
+// 建築模型（依模型名稱）與換好點綴色的色票（依 kit、類型）
+type ModelSet = { meshes: Record<string, KitMesh[]>; accents: Record<ModelKit, Record<BuildingType, THREE.CanvasTexture>> };
 type DecorKit = Record<DecorKind, KitMesh[]>;
+type BuildingType = keyof typeof TYPE_COLORS;
+const BUILDING_TYPES = Object.keys(TYPE_COLORS) as BuildingType[];
 
-// Kenney Building Kit 與 City Kit Suburban（CC0），放在 web/public/models/
-const KIT_URL = `${import.meta.env.BASE_URL}models/building-kit/`;
-const DECOR_URL = `${import.meta.env.BASE_URL}models/city-kit-suburban/`;
-// 牆面在色票貼圖上的主色：解碼 colormap.png 後，牆片 UV 落在的那一欄是 #777c93～#686d85 的漸層，取中間的近似值
-// （審查用面積加權取樣得到不同的分布，以截圖看起來牆面是類型色為準）。材質色設成它的倒數，牆面乘上類型色後剛好是類型色，
-// 窗框等較亮的部分變成淺色；不補償的話灰紫色牆面會把類型色壓到只剩兩三成，整片墨綠。
-// 打 85 折：全補的話窗框亮成螢光色
-const WALL_TEXEL = new THREE.Color('#707590');
-const KIT_TINT = new THREE.Color(0.85 / WALL_TEXEL.r, 0.85 / WALL_TEXEL.g, 0.85 / WALL_TEXEL.b);
+// Kenney City Kit Commercial／Suburban（CC0），放在 web/public/models/
+const KIT_URLS: Record<ModelKit, string> = {
+  commercial: `${import.meta.env.BASE_URL}models/city-kit-commercial/`,
+  suburban: `${import.meta.env.BASE_URL}models/city-kit-suburban/`
+};
+const DECOR_URL = KIT_URLS.suburban;
+// 換成類型色的色格（欄, 列；色票 8 欄 × 4 列）：Suburban 的綠屋頂；Commercial 的一樓底座與屋頂面（深灰）、遮雨棚（綠）。
+// 牆的白、窗框的灰紫不動，看起來跟官網一樣，只有點綴帶類型色（查證見設計文件 S21「開工前提查證結果」）
+const ACCENT_CELLS: Record<ModelKit, [number, number][]> = {
+  suburban: [[0, 1]],
+  commercial: [[1, 2], [0, 1]]
+};
+
+// 把色票上指定的色格換成某個顏色：保留格子裡原本的明暗（漸層），格子的平均亮度對到該顏色
+function accentTexture(src: THREE.Texture, cells: [number, number][], color: THREE.Color) {
+  const img = src.image as CanvasImageSource & { width: number; height: number };
+  const canvas = document.createElement('canvas');
+  canvas.width = img.width;
+  canvas.height = img.height;
+  const g = canvas.getContext('2d')!;
+  g.drawImage(img, 0, 0);
+  const hex = color.getHex(); // sRGB
+  const rgb = [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
+  const cw = img.width / 8;
+  const ch = img.height / 4;
+  for (const [cx, cy] of cells) {
+    const d = g.getImageData(cx * cw, cy * ch, cw, ch);
+    const lum = (k: number) => 0.3 * d.data[k]! + 0.59 * d.data[k + 1]! + 0.11 * d.data[k + 2]!;
+    let mean = 0;
+    for (let k = 0; k < d.data.length; k += 4) mean += lum(k);
+    mean /= d.data.length / 4;
+    for (let k = 0; k < d.data.length; k += 4) {
+      const s = Math.min(1.3, lum(k) / mean);
+      for (let c = 0; c < 3; c++) d.data[k + c] = Math.min(255, rgb[c]! * s);
+    }
+    g.putImageData(d, cx * cw, cy * ch);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.flipY = src.flipY;
+  tex.colorSpace = src.colorSpace;
+  tex.magFilter = src.magFilter;
+  tex.minFilter = src.minFilter;
+  return tex;
+}
 
 // 一組 InstancedMesh：第 i 個 instance 屬於 owners[i]，base[i] 是它原本的顏色
 interface Layer {
@@ -232,8 +277,8 @@ export class CityScene {
   private signalPhase = -1;
   // 路燈光暈的貼圖：整個場景共用一張，重建時不釋放，dispose() 才放
   private glowMap = glowTexture();
-  // 房子零件：載入完成前（或載入失敗）建築照舊畫成方塊；貼圖跟光暈一樣重建時不放，dispose() 才放
-  private kit: Kit | null = null;
+  // 建築模型：載入完成前（或載入失敗）建築照舊畫成方塊；貼圖跟光暈一樣重建時不放，dispose() 才放
+  private models: ModelSet | null = null;
   // 街景裝飾（樹、花台）：跟房子零件一起載入，載入前不畫
   private decorKit: DecorKit | null = null;
   private disposed = false;
@@ -325,23 +370,34 @@ export class CityScene {
     this.loadKits();
   }
 
-  // 載入房子零件與街景裝飾，各自完成後用目前的佈局重建；兩組分開載入，裝飾失敗不會讓房子退回方塊
+  // 載入建築模型與街景裝飾，各自完成後用目前的佈局重建；兩組分開載入，裝飾失敗不會讓建築退回方塊
   private loadKits() {
     const loader = new GLTFLoader();
-    const parts = Object.keys(PARTS) as HousePart[];
+    const names = Object.keys(MODELS);
     const kinds = Object.keys(DECOR_MODELS) as DecorKind[];
-    Promise.all(parts.map((p) => loadMeshes(loader, KIT_URL + PARTS[p].file)))
-      .then((houses) => this.useKit(Object.fromEntries(parts.map((p, i) => [p, houses[i]!])) as Kit, (k) => (this.kit = k)))
-      .catch((err) => console.error('房子模型載入失敗，改畫方塊', err));
+    Promise.all(names.map((n) => loadMeshes(loader, `${KIT_URLS[MODELS[n]!.kit]}${n}.glb`)))
+      .then((loaded) => {
+        const meshes = Object.fromEntries(names.map((n, i) => [n, loaded[i]!]));
+        // 每個 kit 拿第一個模型的色票（同一包共用同一張）換出四種類型色
+        const accents = {} as ModelSet['accents'];
+        for (const kit of Object.keys(KIT_URLS) as ModelKit[]) {
+          const src = names.filter((n) => MODELS[n]!.kit === kit).map((n) => meshes[n]![0]?.map).find(Boolean)!;
+          accents[kit] = Object.fromEntries(
+            BUILDING_TYPES.map((t) => [t, accentTexture(src, ACCENT_CELLS[kit], typeColor(t))])
+          ) as Record<BuildingType, THREE.CanvasTexture>;
+        }
+        this.useKit({ meshes, accents }, disposeModels, (m) => (this.models = m));
+      })
+      .catch((err) => console.error('建築模型載入失敗，改畫方塊', err));
     Promise.all(kinds.map((k) => loadMeshes(loader, DECOR_URL + DECOR_MODELS[k].file)))
-      .then((decor) => this.useKit(Object.fromEntries(kinds.map((k, i) => [k, decor[i]!])) as DecorKit, (k) => (this.decorKit = k)))
+      .then((decor) => this.useKit(Object.fromEntries(kinds.map((k, i) => [k, decor[i]!])) as DecorKit, disposeKit, (k) => (this.decorKit = k)))
       .catch((err) => console.error('街景裝飾模型載入失敗，不畫樹', err));
   }
 
   // 載入完成：場景已經 dispose 就放掉，否則記下來並重建
-  private useKit<T extends Record<string, KitMesh[]>>(kit: T, assign: (kit: T) => void) {
+  private useKit<T>(kit: T, dispose: (kit: T) => void, assign: (kit: T) => void) {
     if (this.disposed) {
-      disposeKit(kit);
+      dispose(kit);
       return;
     }
     assign(kit);
@@ -593,7 +649,7 @@ export class CityScene {
 
   dispose() {
     this.disposed = true;
-    if (this.kit) disposeKit(this.kit);
+    if (this.models) disposeModels(this.models);
     if (this.decorKit) disposeKit(this.decorKit);
     cancelAnimationFrame(this.frame);
     window.removeEventListener('keydown', this.onKeyDown);
@@ -794,8 +850,8 @@ export class CityScene {
     const floorGeo = new THREE.BoxGeometry(1, FLOOR_HEIGHT - FLOOR_GAP, 1);
     const floorY = (f: number) => PLATE_TOP + f * FLOOR_HEIGHT + (FLOOR_HEIGHT - FLOOR_GAP) / 2;
 
-    // 蓋好的樓層：房子零件拼的牆、門、屋頂，外牆乘類型色；模型還沒載入就畫實心方塊
-    if (this.kit) this.addHouses(this.kit, list, districts);
+    // 蓋好的樓層：整棟模型（點綴色是類型色）；模型還沒載入就畫實心方塊
+    if (this.models) this.addModels(this.models, list, districts);
     else {
       this.addLayer(
         floorGeo,
@@ -846,10 +902,9 @@ export class CityScene {
       { shadow: true }
     );
 
-    // 起重機（施工中）與驗收旗（IN REVIEW）：棟數少，一棟一組；房子有屋頂時站在屋頂上，不然底部會埋進去
+    // 起重機（施工中）與驗收旗（IN REVIEW）：棟數少，一棟一組；模型高度剛好是蓋好層數 × 層高，站在最上面
     for (const b of list) {
-      const roofed = this.kit && b.builtFloors > 0 && b.builtFloors === b.floors;
-      const top = PLATE_TOP + b.floors * FLOOR_HEIGHT + (roofed ? ROOF_HEIGHT : 0);
+      const top = PLATE_TOP + b.floors * FLOOR_HEIGHT;
       if (b.stage === 'construction') this.addProp(this.crane(b.size), b, top);
       if (b.stage === 'review') this.addProp(this.flag(), b, top);
     }
@@ -871,39 +926,31 @@ export class CityScene {
     }
   }
 
-  // 每種零件的每個 mesh 一個 InstancedMesh；玻璃不乘類型色
-  private addHouses(kit: Kit, list: Building[], districts: District[]) {
+  // 每個「模型 × 類型」一組 InstancedMesh：類型不同用不同的色票（點綴色換好的），instance 色白色（篩選往天空色混）
+  private addModels(set: ModelSet, list: Building[], districts: District[]) {
     const byKey = new Map(districts.map((d) => [d.key, d]));
-    const placed = new Map<HousePart, ({ b: Building } & Omit<Decor, 'color'>)[]>();
+    const placed = new Map<string, ({ b: Building } & Omit<Decor, 'color'>)[]>();
     for (const b of list) {
       const d = byKey.get(b.districtKey);
-      for (const p of housePieces(b, d ? doorSide(b, d) : 's')) {
-        const arr = placed.get(p.part) ?? [];
-        arr.push({ b, x: b.x + p.x, y: PLATE_TOP + p.y, z: b.z + p.z, ry: p.rotY, sx: p.sx, sy: p.sy, sz: p.sz });
-        placed.set(p.part, arr);
-      }
+      const p = pickModel(b, d ? doorSide(b, d) : 's');
+      if (!p) continue;
+      const group = `${p.model}|${b.type}`;
+      const arr = placed.get(group) ?? [];
+      arr.push({ b, x: b.x, y: PLATE_TOP, z: b.z, ry: p.rotY, sx: p.sx, sy: p.sy, sz: p.sz });
+      placed.set(group, arr);
     }
     const white = new THREE.Color('#ffffff');
-    for (const [part, pieces] of placed) {
-      // 只有牆乘類型色；玻璃、屋頂、樓板保留素材原色（灰屋頂）
-      const tinted = part === 'window' || part === 'door';
-      for (const km of kit[part]) {
-        const glass = km.opacity < 1;
-        const typed = tinted && !glass;
-        const mat = new THREE.MeshLambertMaterial({
-          map: km.map,
-          color: typed ? KIT_TINT : km.color,
-          transparent: glass,
-          opacity: km.opacity,
-          depthWrite: !glass
-        });
-        this.addLayer(km.geo.clone(), mat, pieces.map((it) => ({ ...it, color: typed ? typeColor(it.b.type) : white })), {
+    for (const [group, items] of placed) {
+      const [model, type] = group.split('|') as [string, BuildingType];
+      const map = set.accents[MODELS[model]!.kit][type] ?? null;
+      for (const km of set.meshes[model]!) {
+        this.addLayer(km.geo.clone(), new THREE.MeshLambertMaterial({ map, color: km.color }), items.map((it) => ({ ...it, color: white })), {
           pickable: true
         });
       }
     }
 
-    // 影子由看不見的方塊代投（一棟一個、高到蓋好的樓層）：零件三角形多，再畫一輪影子太貴
+    // 影子由看不見的方塊代投（一棟一個、高到蓋好的樓層）：模型三角形多，再畫一輪影子太貴
     const built = list.filter((b) => b.builtFloors > 0);
     this.addDecor(
       new THREE.BoxGeometry(1, 1, 1),
@@ -974,7 +1021,7 @@ export class CityScene {
       owners.forEach((b, i) => {
         c.copy(base[i]!);
         if (this.dimmed.has(b.key)) c.lerp(sky, DIM_MIX);
-        else if (this.hovered === b.key) c.offsetHSL(0, 0, 0.12);
+        else if (this.hovered === b.key) c.multiplyScalar(HOVER_GAIN);
         mesh.setColorAt(i, c);
       });
       mesh.instanceColor!.needsUpdate = true;

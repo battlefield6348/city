@@ -1,9 +1,9 @@
 	
 
-	Building Kit (1.0)
+	City Kit Commercial (2.1)
 
 	Created/distributed by Kenney (www.kenney.nl)
-	Creation date: 29-03-2025 11:38
+	Creation date: 21-07-2025 18:16
 	
 			------------------------------
 
@@ -23,6 +23,6 @@
 	
 	Follow on social media for updates:
 
-	• Twitter:   twitter.com/KenneyNL
+	• Twitter:	 twitter.com/KenneyNL
+	• BlueSky:	 kenney.bsky.social
 	• Instagram: instagram.com/kenney_nl
-	• Mastodon:  mastodon.gamedev.place/@kenney
