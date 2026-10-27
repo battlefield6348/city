@@ -252,6 +252,25 @@ interface Layer {
   owners: Building[];
   base: THREE.Color[];
   pickable: boolean;
+  // 有貼圖的建築模型：instance 色是乘在貼圖上的，怎麼混都混不成天空色，篩選改由 shader 在貼圖之後混（dimInShader）
+  dim?: THREE.InstancedBufferAttribute;
+}
+
+// 讓貼圖材質能逐棟變淡：每個 instance 一個 instanceDim（0 或 1），在 map_fragment（貼圖取色）之後往天空色混 DIM_MIX，
+// 跟沒貼圖的 layer 把 instance 色往天空色混是同一個效果。sky 在建立時決定（換主題會重建）
+function dimInShader(mat: THREE.MeshLambertMaterial, sky: THREE.Color) {
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.dimColor = { value: sky };
+    shader.vertexShader =
+      'attribute float instanceDim;\nvarying float vDim;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvDim = instanceDim;');
+    shader.fragmentShader =
+      'uniform vec3 dimColor;\nvarying float vDim;\n' +
+      shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>\n\tdiffuseColor.rgb = mix(diffuseColor.rgb, dimColor, vDim * ${DIM_MIX.toFixed(2)});`
+      );
+  };
 }
 
 /**
@@ -385,6 +404,13 @@ export class CityScene {
           accents[kit] = Object.fromEntries(
             BUILDING_TYPES.map((t) => [t, accentTexture(src, ACCENT_CELLS[kit], typeColor(t))])
           ) as Record<BuildingType, THREE.CanvasTexture>;
+        }
+        // 畫的時候只用換好色的色票；每個 glb 自己解碼的那張（512×512 的 ImageBitmap，各約 1 MiB）用不到，
+        // 現在就放掉——Texture.dispose() 不會 close ImageBitmap，要自己關
+        for (const km of Object.values(meshes).flat()) {
+          (km.map?.image as ImageBitmap | undefined)?.close?.();
+          km.map?.dispose();
+          km.map = null;
         }
         this.useKit({ meshes, accents }, disposeModels, (m) => (this.models = m));
       })
@@ -929,23 +955,23 @@ export class CityScene {
   // 每個「模型 × 類型」一組 InstancedMesh：類型不同用不同的色票（點綴色換好的），instance 色白色（篩選往天空色混）
   private addModels(set: ModelSet, list: Building[], districts: District[]) {
     const byKey = new Map(districts.map((d) => [d.key, d]));
-    const placed = new Map<string, ({ b: Building } & Omit<Decor, 'color'>)[]>();
+    const groups = new Map<string, { model: string; type: IssueType; items: ({ b: Building } & Omit<Decor, 'color'>)[] }>();
     for (const b of list) {
       const d = byKey.get(b.districtKey);
       const p = pickModel(b, d ? doorSide(b, d) : 's');
       if (!p) continue;
-      const group = `${p.model}|${b.type}`;
-      const arr = placed.get(group) ?? [];
-      arr.push({ b, x: b.x, y: PLATE_TOP, z: b.z, ry: p.rotY, sx: p.sx, sy: p.sy, sz: p.sz });
-      placed.set(group, arr);
+      const id = `${p.model}|${b.type}`;
+      const group = groups.get(id) ?? { model: p.model, type: b.type, items: [] };
+      group.items.push({ b, x: b.x, y: PLATE_TOP, z: b.z, ry: p.rotY, sx: p.sx, sy: p.sy, sz: p.sz });
+      groups.set(id, group);
     }
     const white = new THREE.Color('#ffffff');
-    for (const [group, items] of placed) {
-      const [model, type] = group.split('|') as [string, BuildingType];
-      const map = set.accents[MODELS[model]!.kit][type] ?? null;
+    for (const { model, type, items } of groups.values()) {
+      const map = set.accents[MODELS[model]!.kit][type as BuildingType] ?? null;
       for (const km of set.meshes[model]!) {
         this.addLayer(km.geo.clone(), new THREE.MeshLambertMaterial({ map, color: km.color }), items.map((it) => ({ ...it, color: white })), {
-          pickable: true
+          pickable: true,
+          dimInShader: true
         });
       }
     }
@@ -968,8 +994,15 @@ export class CityScene {
     mat: THREE.Material,
     // w：水平縮放（寬與深），h：垂直縮放；沒給是 1。房子零件直接給三軸縮放 sx/sy/sz 與旋轉 ry
     items: ({ b: Building; color: THREE.Color; w?: number; h?: number } & Omit<Decor, 'color'>)[],
-    opts: { pickable?: boolean; shadow?: boolean }
+    // dimInShader：有貼圖的材質，篩選改在 shader 裡變淡（見 dimInShader）
+    opts: { pickable?: boolean; shadow?: boolean; dimInShader?: boolean }
   ) {
+    let dim: THREE.InstancedBufferAttribute | undefined;
+    if (opts.dimInShader && items.length) {
+      dim = new THREE.InstancedBufferAttribute(new Float32Array(items.length), 1);
+      geo.setAttribute('instanceDim', dim);
+      dimInShader(mat as THREE.MeshLambertMaterial, new THREE.Color(this.palette.sky));
+    }
     const mesh = this.addDecor(
       geo,
       mat,
@@ -977,7 +1010,7 @@ export class CityScene {
       !!opts.shadow
     );
     if (!mesh) return;
-    this.layers.push({ mesh, owners: items.map((it) => it.b), base: items.map((it) => it.color.clone()), pickable: !!opts.pickable });
+    this.layers.push({ mesh, owners: items.map((it) => it.b), base: items.map((it) => it.color.clone()), pickable: !!opts.pickable, dim });
   }
 
   private addProp(obj: THREE.Object3D, b: Building, top: number) {
@@ -1017,14 +1050,17 @@ export class CityScene {
   private paint() {
     const sky = new THREE.Color(this.palette.sky);
     const c = new THREE.Color();
-    for (const { mesh, owners, base } of this.layers) {
+    for (const { mesh, owners, base, dim } of this.layers) {
       owners.forEach((b, i) => {
         c.copy(base[i]!);
-        if (this.dimmed.has(b.key)) c.lerp(sky, DIM_MIX);
-        else if (this.hovered === b.key) c.multiplyScalar(HOVER_GAIN);
+        const off = this.dimmed.has(b.key);
+        if (dim) dim.setX(i, off ? 1 : 0);
+        else if (off) c.lerp(sky, DIM_MIX);
+        if (!off && this.hovered === b.key) c.multiplyScalar(HOVER_GAIN);
         mesh.setColorAt(i, c);
       });
       mesh.instanceColor!.needsUpdate = true;
+      if (dim) dim.needsUpdate = true;
     }
     for (const p of this.props) p.visible = !this.dimmed.has(p.userData.owner);
   }

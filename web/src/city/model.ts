@@ -52,8 +52,9 @@ export const MODELS: Record<string, { kit: Kit; floors: number; halfX: number; h
   'building-skyscraper-d': { kit: 'commercial', floors: 13, halfX: 0.64, halfZ: 0.694, height: 5.47 }
 };
 
-// 模型正面是 +z；rotY 讓它朝門那一面（+z 轉 θ 後是 (sin θ, cos θ)）
-const ROT: Record<Side, number> = { s: 0, e: Math.PI / 2, n: Math.PI, w: -Math.PI / 2 };
+// 模型正面（店面、門廊、遮雨棚）是 −z，+z 是沒窗的背面（S21 審查抓到，並排截圖確認過）；
+// rotY 讓正面朝門那一面（−z 轉 θ 後是 (−sin θ, −cos θ)）
+const ROT: Record<Side, number> = { s: Math.PI, e: -Math.PI / 2, n: 0, w: Math.PI / 2 };
 
 export interface ModelPlacement {
   model: string;

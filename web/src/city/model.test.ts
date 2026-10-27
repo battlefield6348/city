@@ -70,10 +70,10 @@ describe('pickModel', () => {
     expect(pickModel(building('IINI-1', 3, 0), 's')).toBeNull();
   });
 
-  it('正面（模型 +z）朝門那一面', () => {
+  it('正面（模型 −z）朝門那一面', () => {
     const facing = (door: 'n' | 'e' | 's' | 'w') => {
       const r = pickModel(building('IINI-1', 2, 2), door)!.rotY;
-      return `${Math.round(Math.sin(r))},${Math.round(Math.cos(r))}`;
+      return `${Math.round(-Math.sin(r)) || 0},${Math.round(-Math.cos(r)) || 0}`;
     };
     expect(facing('s')).toBe('0,1');
     expect(facing('n')).toBe('0,-1');
