@@ -19,6 +19,7 @@
 - 匯入 Jira：`cd api && set -a && source ~/.config/jira.env && set +a && DATABASE_URL=... ATTACHMENTS_DIR=... go run ./cmd/import-jira -dry-run`（先試跑看報告，拿掉 `-dry-run` 才寫入）；開發 DB `iini` 有自己開的測試單，會被判定撞號，匯入的資料在另一個庫 `iini_jira`
 - 開發環境連 `iini_jira` 時，不要跑會「新增單」的瀏覽器或 API 測試：新單號（861 以後）之後會跟 Jira 新開的單撞號，重新匯入會整批中止；要測新增請切回 `iini` 或用測試資料庫
 - 要測新增單時用 `IINI_DB=iini docker compose up -d --build api`（shell 變數蓋過 `.env`），測完不帶變數再跑一次切回；`iini` 沒有已知密碼的帳號，用 `echo -n '<密碼>' | DATABASE_URL=postgres://iini:iini@localhost:5432/iini?sslmode=disable go run ./cmd/admin -username <帳號> -name <名稱>` 自建
+- `iini_jira` 也沒有已知密碼的帳號；要用瀏覽器看真實資料（例如驗城市）時，先 `docker compose up -d --build api`（`cmd/admin` 會跑 migration，容器太舊會讓 schema 跑在程式前面），再用同一個 `cmd/admin` 指令把 `DATABASE_URL` 換成 `iini_jira` 建臨時管理員。測完要清掉：帳號不能停用、移除自己，所以由另一位 admin 在成員管理先停用再移除，或直接 `UPDATE users SET active = false, deleted_at = now() WHERE username = '<帳號>'`（每個請求都會檢查 `active`，已登入的也會立刻失效）
 - 截圖存 `.screenshots/`（已 gitignore）。本機沒有系統版 Chrome，playwright MCP 不能用；Chromium 裝在 `~/.cache/ms-playwright`（`npx playwright install chromium`）。WSL 沒有中文字型，截圖中文會變方塊，已把 Windows 的微軟正黑體 symlink 到 `~/.local/share/fonts`
 
 ## 開發流程（每個功能段落依序走）
