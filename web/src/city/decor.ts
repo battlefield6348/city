@@ -7,7 +7,15 @@ import { CELL, PADDING, type CityLayout } from './layout';
 
 export type DecorKind = 'tree-large' | 'tree-small' | 'planter';
 
-// 擺放時當成的半寬（場景縮放後的樹冠、花台大小）
+// 模型（Kenney City Kit Suburban，CC0）與縮放：原始模型很小（大樹高 0.77、半寬約 0.12），
+// 放大到大樹約 7 公尺、小樹約 4 公尺、花台約 1 公尺高（1 單位 ≈ 3.75 公尺）
+export const DECOR_MODELS: Record<DecorKind, { file: string; scale: number }> = {
+  'tree-large': { file: 'tree-large.glb', scale: 2.5 },
+  'tree-small': { file: 'tree-small.glb', scale: 2 },
+  planter: { file: 'planter.glb', scale: 1.5 }
+};
+
+// 擺放時當成的半寬：縮放後的樹冠、花台大小（原始半寬 × 縮放，取整一點）
 export const DECOR_RADIUS: Record<DecorKind, number> = { 'tree-large': 0.3, 'tree-small': 0.25, planter: 0.3 };
 
 // 街區邊緣這一圈留給人行道緣（寬 0.6）、路燈（離邊緣約 0.25）、紅綠燈（約 0.3），裝飾不能伸進來

@@ -10,7 +10,7 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 - `src/App.vue`：naive-ui 外框（頁首 + 內容區）
 - `src/router/index.ts`：路由表，頁面一律 lazy import
 - `src/views/HomeView.vue`：首頁，打 `/healthz` 顯示 API 狀態
-- `public/`：原樣複製進 `dist` 根目錄的靜態檔（nginx 的 `location /` 用 `try_files $uri` 直接提供）；目前只有 3D 城市的房子模型 `public/models/building-kit/`（Kenney，CC0，附 `License.txt`），用法見 `src/city/CLAUDE.md`
+- `public/`：原樣複製進 `dist` 根目錄的靜態檔（nginx 的 `location /` 用 `try_files $uri` 直接提供）；目前只有 3D 城市的模型：房子零件 `public/models/building-kit/`、樹與花台 `public/models/city-kit-suburban/`（都是 Kenney，CC0，各附 `License.txt`），用法見 `src/city/CLAUDE.md`
 
 ## 慣例與約束
 
