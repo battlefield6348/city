@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockControls.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 
 import type { IssueStatus, IssueType } from '@/api/issues';
-import { FLOOR_HEIGHT } from './house';
+import { FLOOR_HEIGHT, PARTS, doorSide, housePieces, type HousePart } from './house';
 import { LOT_PAD, ROAD, type Building, type CityLayout, type District, type SignalPost } from './layout';
 import { blockers, landingSpot, moveWithin, walkBounds, type Box, type Point } from './walk';
 
@@ -124,6 +125,16 @@ function glowTexture() {
   return new THREE.CanvasTexture(canvas);
 }
 
+// 房子零件的幾何與貼圖（每次重建用的是 clone，這裡放的是原件）
+function disposeKit(kit: Record<string, { geo: THREE.BufferGeometry; map: THREE.Texture | null }[]>) {
+  for (const meshes of Object.values(kit)) {
+    for (const m of meshes) {
+      m.geo.dispose();
+      m.map?.dispose();
+    }
+  }
+}
+
 // orbit 俯瞰；choose 按了「走進城市」、等著點地面選落腳處；walk 第一人稱行走
 export type CityMode = 'orbit' | 'choose' | 'walk';
 
@@ -144,8 +155,26 @@ interface Decor {
   sx?: number;
   sy?: number;
   sz?: number;
+  // 繞 y 軸轉幾弧度（房子的牆要朝外）
+  ry?: number;
   color?: THREE.Color;
 }
+
+// 房子零件的一個 mesh（帶窗的牆另有一片玻璃）：節點位移已烘進幾何
+interface KitMesh {
+  geo: THREE.BufferGeometry;
+  map: THREE.Texture | null;
+  color: THREE.Color;
+  opacity: number;
+}
+
+// Kenney Building Kit（CC0），放在 web/public/models/
+const KIT_URL = `${import.meta.env.BASE_URL}models/building-kit/`;
+// 牆面在色票貼圖上的主色（解碼 colormap.png 讀到的）。材質色設成它的倒數，牆面乘上類型色後剛好是類型色，
+// 窗框等較亮的部分變成淺色；不補償的話灰紫色牆面會把類型色壓到只剩兩三成，整片墨綠。
+// 打 85 折：全補的話窗框亮成螢光色
+const WALL_TEXEL = new THREE.Color('#707590');
+const KIT_TINT = new THREE.Color(0.85 / WALL_TEXEL.r, 0.85 / WALL_TEXEL.g, 0.85 / WALL_TEXEL.b);
 
 // 一組 InstancedMesh：第 i 個 instance 屬於 owners[i]，base[i] 是它原本的顏色
 interface Layer {
@@ -178,6 +207,9 @@ export class CityScene {
   private signalPhase = -1;
   // 路燈光暈的貼圖：整個場景共用一張，重建時不釋放，dispose() 才放
   private glowMap = glowTexture();
+  // 房子零件：載入完成前（或載入失敗）建築照舊畫成方塊；貼圖跟光暈一樣重建時不放，dispose() 才放
+  private kit: Record<HousePart, KitMesh[]> | null = null;
+  private disposed = false;
   private dimmed = new Set<string>();
   private palette = DAY;
   private layout: CityLayout | null = null;
@@ -263,6 +295,40 @@ export class CityScene {
     this.resizeObserver.observe(container);
     this.resize();
     this.loop();
+    this.loadKit().catch((err) => console.error('房子模型載入失敗，改畫方塊', err));
+  }
+
+  // 載入房子零件，完成後用目前的佈局重建
+  private async loadKit() {
+    const loader = new GLTFLoader();
+    const parts = Object.keys(PARTS) as HousePart[];
+    const loaded = await Promise.all(
+      parts.map(async (part) => {
+        const gltf = await loader.loadAsync(KIT_URL + PARTS[part].file);
+        gltf.scene.updateMatrixWorld(true);
+        const meshes: KitMesh[] = [];
+        gltf.scene.traverse((o) => {
+          if (!(o instanceof THREE.Mesh)) return;
+          const src = o.material as THREE.MeshStandardMaterial;
+          meshes.push({
+            geo: o.geometry.clone().applyMatrix4(o.matrixWorld),
+            map: src.map,
+            color: src.color.clone(),
+            opacity: src.transparent ? src.opacity : 1
+          });
+          o.geometry.dispose();
+          src.dispose();
+        });
+        return meshes;
+      })
+    );
+    const kit = Object.fromEntries(parts.map((p, i) => [p, loaded[i]!])) as Record<HousePart, KitMesh[]>;
+    if (this.disposed) {
+      disposeKit(kit);
+      return;
+    }
+    this.kit = kit;
+    if (this.layout) this.setLayout(this.layout, false);
   }
 
   /** 換一份佈局就整座城市重建（四百多棟重建很快，不必做差異更新）。fitCamera 為 true 時鏡頭拉到看得到全城。 */
@@ -280,7 +346,7 @@ export class CityScene {
     this.city.add(ground);
     for (const d of layout.districts) this.addDistrict(d);
     this.addStreets(layout);
-    this.addBuildings(layout.buildings);
+    this.addBuildings(layout.buildings, layout.districts);
     this.paint();
 
     this.walkBoxes = blockers(layout);
@@ -508,6 +574,8 @@ export class CityScene {
   private onBlur = () => this.keys.clear();
 
   dispose() {
+    this.disposed = true;
+    if (this.kit) disposeKit(this.kit);
     cancelAnimationFrame(this.frame);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
@@ -683,8 +751,11 @@ export class CityScene {
     if (!items.length) return null;
     const mesh = new THREE.InstancedMesh(geo, mat, items.length);
     const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
     items.forEach((it, i) => {
-      m.makeScale(it.sx ?? 1, it.sy ?? 1, it.sz ?? 1).setPosition(it.x, it.y, it.z);
+      q.setFromAxisAngle(up, it.ry ?? 0);
+      m.compose(new THREE.Vector3(it.x, it.y, it.z), q, new THREE.Vector3(it.sx ?? 1, it.sy ?? 1, it.sz ?? 1));
       mesh.setMatrixAt(i, m);
       if (it.color) mesh.setColorAt(i, it.color);
     });
@@ -694,7 +765,7 @@ export class CityScene {
     return mesh;
   }
 
-  private addBuildings(list: Building[]) {
+  private addBuildings(list: Building[], districts: District[]) {
     const solid: [Building, number][] = [];
     const ghost: [Building, number][] = [];
     for (const b of list) {
@@ -704,13 +775,16 @@ export class CityScene {
     const floorGeo = new THREE.BoxGeometry(1, FLOOR_HEIGHT - FLOOR_GAP, 1);
     const floorY = (f: number) => PLATE_TOP + f * FLOOR_HEIGHT + (FLOOR_HEIGHT - FLOOR_GAP) / 2;
 
-    // 實心樓層：已完成的子任務，顏色依類型
-    this.addLayer(
-      floorGeo,
-      new THREE.MeshLambertMaterial(),
-      solid.map(([b, f]) => ({ b, x: b.x, y: floorY(f), z: b.z, w: b.size, color: typeColor(b.type) })),
-      { pickable: true, shadow: true }
-    );
+    // 蓋好的樓層：房子零件拼的牆、門、屋頂，外牆乘類型色；模型還沒載入就畫實心方塊
+    if (this.kit) this.addHouses(this.kit, list, districts);
+    else {
+      this.addLayer(
+        floorGeo,
+        new THREE.MeshLambertMaterial(),
+        solid.map(([b, f]) => ({ b, x: b.x, y: floorY(f), z: b.z, w: b.size, color: typeColor(b.type) })),
+        { pickable: true, shadow: true }
+      );
+    }
 
     // 藍圖樓層（招牌）：還沒完成的子任務畫成半透明＋藍圖線，建築看起來正在往上長
     const ghostItems = ghost.map(([b, f]) => ({ b, x: b.x, y: floorY(f), z: b.z, w: b.size }));
@@ -761,14 +835,63 @@ export class CityScene {
     }
   }
 
+  // 每種零件的每個 mesh 一個 InstancedMesh；玻璃不乘類型色
+  private addHouses(kit: Record<HousePart, KitMesh[]>, list: Building[], districts: District[]) {
+    const byKey = new Map(districts.map((d) => [d.key, d]));
+    const placed = new Map<HousePart, ({ b: Building } & Omit<Decor, 'color'>)[]>();
+    for (const b of list) {
+      const d = byKey.get(b.districtKey);
+      for (const p of housePieces(b, d ? doorSide(b, d) : 's')) {
+        const arr = placed.get(p.part) ?? [];
+        arr.push({ b, x: b.x + p.x, y: PLATE_TOP + p.y, z: b.z + p.z, ry: p.rotY, sx: p.sx, sy: p.sy, sz: p.sz });
+        placed.set(p.part, arr);
+      }
+    }
+    const white = new THREE.Color('#ffffff');
+    for (const [part, pieces] of placed) {
+      // 只有牆乘類型色；玻璃、屋頂、樓板保留素材原色（灰屋頂）
+      const tinted = part === 'window' || part === 'door';
+      for (const km of kit[part]) {
+        const glass = km.opacity < 1;
+        const mat = new THREE.MeshLambertMaterial({
+          map: km.map,
+          color: tinted && !glass ? KIT_TINT : km.color,
+          transparent: glass,
+          opacity: km.opacity,
+          depthWrite: !glass
+        });
+        this.addLayer(km.geo.clone(), mat, pieces.map((it) => ({ ...it, color: tinted && !glass ? typeColor(it.b.type) : white })), {
+          pickable: true
+        });
+      }
+    }
+
+    // 影子由看不見的方塊代投（一棟一個、高到蓋好的樓層）：零件三角形多，再畫一輪影子太貴
+    const built = list.filter((b) => b.builtFloors > 0);
+    this.addDecor(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }),
+      built.map((b) => {
+        const h = b.builtFloors * FLOOR_HEIGHT;
+        return { x: b.x, y: PLATE_TOP + h / 2, z: b.z, sx: b.size, sy: h, sz: b.size };
+      }),
+      true
+    );
+  }
+
   private addLayer(
     geo: THREE.BufferGeometry,
     mat: THREE.Material,
-    // w：水平縮放（寬與深），h：垂直縮放；沒給是 1
-    items: { b: Building; x: number; y: number; z: number; w?: number; h?: number; color: THREE.Color }[],
+    // w：水平縮放（寬與深），h：垂直縮放；沒給是 1。房子零件直接給三軸縮放 sx/sy/sz 與旋轉 ry
+    items: ({ b: Building; color: THREE.Color; w?: number; h?: number } & Omit<Decor, 'color'>)[],
     opts: { pickable?: boolean; shadow?: boolean }
   ) {
-    const mesh = this.addDecor(geo, mat, items.map((it) => ({ ...it, sx: it.w, sy: it.h, sz: it.w })), !!opts.shadow);
+    const mesh = this.addDecor(
+      geo,
+      mat,
+      items.map((it) => ({ ...it, sx: it.sx ?? it.w, sy: it.sy ?? it.h, sz: it.sz ?? it.w })),
+      !!opts.shadow
+    );
     if (!mesh) return;
     this.layers.push({ mesh, owners: items.map((it) => it.b), base: items.map((it) => it.color.clone()), pickable: !!opts.pickable });
   }

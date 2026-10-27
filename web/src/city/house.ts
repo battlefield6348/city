@@ -10,8 +10,9 @@ export type Side = 'n' | 'e' | 's' | 'w';
 
 // 零件的模型檔與原始尺寸（下載的 glb 量出來的半寬、高；牆沿模型 z 軸延伸、厚度在 x 軸）
 export const PARTS: Record<HousePart, { file: string; halfX: number; halfZ: number; height: number }> = {
-  window: { file: 'wall-window-square.glb', halfX: 0.1, halfZ: 1, height: 2.4 },
-  door: { file: 'wall-doorway-square.glb', halfX: 0.1, halfZ: 1, height: 2.4 },
+  // 用寬版（長 4）：同樣的牆面三角形少一半，四百多棟全畫時差很多
+  window: { file: 'wall-window-wide-square.glb', halfX: 0.1, halfZ: 2, height: 2.4 },
+  door: { file: 'wall-doorway-wide-square.glb', halfX: 0.1, halfZ: 2, height: 2.4 },
   roof: { file: 'roof-flat-square.glb', halfX: 1.197, halfZ: 1.197, height: 0.4 },
   slab: { file: 'floor.glb', halfX: 1, halfZ: 1, height: 0.1 }
 };
@@ -37,7 +38,7 @@ export interface HousePiece {
 export function housePieces(b: Building, door: Side): HousePiece[] {
   const pieces: HousePiece[] = [];
   const half = b.size / 2;
-  // 一面牆分幾片：照模型原本的牆寬（2）算，占地小的至少一片
+  // 一面牆分幾片：照模型原本的牆寬算，占地小的至少一片
   const n = Math.max(1, Math.round(b.size / (2 * PARTS.window.halfZ * KIT)));
   const seg = b.size / n;
   const inset = half - PARTS.window.halfX * KIT; // 牆外側貼齊占地邊緣
@@ -49,7 +50,8 @@ export function housePieces(b: Building, door: Side): HousePiece[] {
         const isDoor = f === 0 && side === door && i === Math.floor(n / 2);
         const [x, z] =
           side === 'e' ? [inset, along] : side === 'w' ? [-inset, along] : side === 'n' ? [along, -inset] : [along, inset];
-        pieces.push({ part: isDoor ? 'door' : 'window', x, y: f * FLOOR_HEIGHT, z, rotY: ROT[side], sx: KIT, sy: KIT, sz: seg / 2 });
+        const part = isDoor ? 'door' : 'window';
+        pieces.push({ part, x, y: f * FLOOR_HEIGHT, z, rotY: ROT[side], sx: KIT, sy: KIT, sz: seg / 2 / PARTS[part].halfZ });
       }
     }
   }

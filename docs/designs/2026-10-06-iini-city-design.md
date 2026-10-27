@@ -349,6 +349,8 @@ S14 code review 後使用者決定（2026-10-13）：行走中開了詳細面板
 
 假設：素材放 `web/public/models/`（glb 用相對路徑找貼圖；不是程式碼，不另寫 CLAUDE.md），只放用到的檔案並附 `License.txt`；樓層高維持 `FLOOR_HEIGHT` 0.8（約 3 公尺），牆高 2.4 等比縮放；一面牆放幾片依占地決定，占地與碰撞方框不變；門開在朝街區外緣、離路最近那面；屋頂只在全部樓層都蓋好時加；夜晚窗戶不另外發光；模型載入完成前只畫路與地基。
 
+S19-2 實作時調整（2026-10-27）：模型載入完成前與載入失敗時改成照舊畫實心方塊（比一片空白好，載入失敗也還能用）；沒蓋完的建築在蓋好的最上層封一片樓板，從藍圖樓層看下去不是空心；屋頂與樓板保留素材的灰色，只有牆乘類型色；為了效能，牆改用寬版零件、影子由看不見的方塊代投。真實資料（402 棟）全景在 swiftshader 下約 7 FPS（方塊版約 18），有 GPU 的機器沒量過。
+
 - **S19-1** 房子零件配置（純函式）與素材
   - 檔案：`web/public/models/building-kit/`（用到的 glb、`Textures/colormap.png`、`License.txt`）、`web/src/city/house.ts`（`housePieces(building)`：每層每面放哪個零件、位置、縮放）、`web/src/city/house.test.ts`
   - 驗證：先寫會失敗的測試，`npx vitest run src/city`；`npm run build`
