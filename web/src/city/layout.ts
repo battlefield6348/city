@@ -91,7 +91,7 @@ export interface CityLayout {
 export const CELL = 3;
 export const BUILDING_SIZE = 2; // 沒填點數時的占地
 export const LOT_PAD = 0.4; // 地基比樓層每邊多出的總寬
-const PADDING = 1.5; // 街區內四周留白
+export const PADDING = 1.5; // 街區內四周留白
 export const ROAD = 3; // 街區之間的道路寬
 const EMPTY_DISTRICT_CELLS = 1; // 沒有建築的街區也留一格空地
 
