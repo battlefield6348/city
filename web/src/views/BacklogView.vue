@@ -200,6 +200,7 @@ onBeforeUnmount(offChange);
         <n-tag size="tiny">{{ TYPE_LABELS[i.type] }}</n-tag>
         <span class="summary" @click="open(i.key)">{{ i.summary }}</span>
         <n-tag size="small" :type="STATUS_TAG[i.status]">{{ STATUS_LABELS[i.status] }}</n-tag>
+        <span class="points" title="點數" data-testid="row-points">{{ i.story_points ?? '' }}</span>
         <span class="assignee muted">{{ people.nameOf(i.assignee_id) }}</span>
         <n-select
           :value="inBacklog(i) ? BACKLOG : i.sprint_id!"
@@ -260,6 +261,12 @@ onBeforeUnmount(offChange);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* 點數：未估留空，固定寬度讓各列對齊 */
+.points {
+  width: 28px;
+  text-align: right;
+  font-size: 12px;
 }
 .assignee {
   width: 90px;
