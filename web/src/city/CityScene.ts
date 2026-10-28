@@ -8,7 +8,7 @@ import type { IssueStatus, IssueType } from '@/api/issues';
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
 import { FLOOR_HEIGHT, MODELS, doorSide, pickModel, type Kit as ModelKit } from './model';
 import { LOT_PAD, ROAD, type Building, type CityLayout, type District, type SignalPost } from './layout';
-import { signalColor } from './traffic';
+import { carPose, createTraffic, signalColor, stepTraffic, type Car, type Traffic } from './traffic';
 import { blockers, clearDistance, landingSpot, moveWithin, walkBounds, type Box, type Point } from './walk';
 
 // 配色：SimCity 的分區色（住宅綠、商業藍、公共紫、工業琥珀）對應單的類型；其餘都是安靜的中性色
@@ -228,6 +228,10 @@ const KIT_URLS: Record<ModelKit, string> = {
   suburban: `${import.meta.env.BASE_URL}models/city-kit-suburban/`
 };
 const DECOR_URL = KIT_URLS.suburban;
+// 路上的車：Kenney Car Kit（CC0），一般車款；同一個縮放（約 4.3 公尺長的轎車），車款之間的大小差保留
+const CAR_URL = `${import.meta.env.BASE_URL}models/car-kit/`;
+const CAR_MODELS = ['sedan', 'taxi', 'suv', 'van', 'hatchback-sports', 'police', 'delivery'];
+const CAR_SCALE = 0.45;
 // 換成類型色的色格（欄, 列；色票 8 欄 × 4 列）：Suburban 的綠屋頂；Commercial 的一樓底座與屋頂面（深灰）、遮雨棚（綠）。
 // 牆的白、窗框的灰紫不動，看起來跟官網一樣，只有點綴帶類型色（查證見設計文件 S21「開工前提查證結果」）
 const ACCENT_CELLS: Record<ModelKit, [number, number][]> = {
@@ -321,6 +325,10 @@ export class CityScene {
   private models: ModelSet | null = null;
   // 街景裝飾（樹、花台）：跟房子零件一起載入，載入前不畫
   private decorKit: DecorKit | null = null;
+  // 車：模型（依車款名稱）、車流（路網沒變的重建沿用，車不會跳回起點）、每款車的 InstancedMesh 與開這款的車
+  private carKit: Record<string, KitMesh[]> | null = null;
+  private traffic: { roads: string; state: Traffic } | null = null;
+  private carGroups: { meshes: THREE.InstancedMesh[]; cars: Car[]; lift: number }[] = [];
   private disposed = false;
   private dimmed = new Set<string>();
   private palette = DAY;
@@ -446,6 +454,9 @@ export class CityScene {
     Promise.all(kinds.map((k) => loadMeshes(loader, DECOR_URL + DECOR_MODELS[k].file)))
       .then((decor) => this.useKit(Object.fromEntries(kinds.map((k, i) => [k, decor[i]!])) as DecorKit, disposeKit, (k) => (this.decorKit = k)))
       .catch((err) => console.error('街景裝飾模型載入失敗，不畫樹', err));
+    Promise.all(CAR_MODELS.map((m) => loadMeshes(loader, `${CAR_URL}${m}.glb`)))
+      .then((cars) => this.useKit(Object.fromEntries(CAR_MODELS.map((m, i) => [m, cars[i]!])), disposeKit, (k) => (this.carKit = k)))
+      .catch((err) => console.error('車的模型載入失敗，路上不畫車', err));
     this.loadAvatar(loader);
   }
 
@@ -495,6 +506,7 @@ export class CityScene {
     for (const d of layout.districts) this.addDistrict(d);
     this.addStreets(layout);
     if (this.decorKit) this.addTrees(this.decorKit, layout);
+    if (this.carKit) this.addCars(this.carKit, layout);
     this.addBuildings(layout.buildings, layout.districts);
     this.paint();
 
@@ -771,6 +783,7 @@ export class CityScene {
     this.disposed = true;
     if (this.models) disposeModels(this.models);
     if (this.decorKit) disposeKit(this.decorKit);
+    if (this.carKit) disposeKit(this.carKit);
     if (this.avatar) {
       this.avatar.mixer.stopAllAction();
       disposeObject(this.avatar.root);
@@ -1041,6 +1054,46 @@ export class CityScene {
     }
   }
 
+  // 每款車一組 InstancedMesh（模型的每個 mesh 一個），位置每格由 placeCars 更新；跟街道家具一樣不進 layers：點不到、篩選不變淡、不擋人
+  private addCars(kit: Record<string, KitMesh[]>, layout: CityLayout) {
+    const roads = JSON.stringify(layout.roads);
+    if (this.traffic?.roads !== roads) this.traffic = { roads, state: createTraffic(layout, 1, CAR_MODELS.length) };
+    const cars = this.traffic.state.cars;
+    CAR_MODELS.forEach((name, v) => {
+      const meshes = kit[name]!;
+      const mine = cars.filter((c) => c.variant === v);
+      if (!mine.length) return;
+      // 車輪底部貼地：模型原點不在輪子底
+      const lift = -Math.min(...meshes.map((km) => (km.geo.computeBoundingBox(), km.geo.boundingBox!.min.y))) * CAR_SCALE;
+      const placeholders = mine.map(() => ({ x: 0, y: 0, z: 0 }));
+      const group = meshes.map((km) => {
+        const mesh = this.addDecor(km.geo.clone(), new THREE.MeshLambertMaterial({ map: km.map, color: km.color }), placeholders, true)!;
+        // 車會動：InstancedMesh 的包圍球只在第一次算，不關掉視錐剔除的話開出原本範圍就看不見
+        mesh.frustumCulled = false;
+        return mesh;
+      });
+      this.carGroups.push({ meshes: group, cars: mine, lift });
+    });
+    this.placeCars();
+  }
+
+  private placeCars() {
+    if (!this.traffic) return;
+    const tr = this.traffic.state;
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    const scale = new THREE.Vector3(CAR_SCALE, CAR_SCALE, CAR_SCALE);
+    for (const { meshes, cars, lift } of this.carGroups) {
+      cars.forEach((c, i) => {
+        const p = carPose(tr, c);
+        m.compose(new THREE.Vector3(p.x, lift, p.z), q.setFromAxisAngle(up, p.heading), scale);
+        for (const mesh of meshes) mesh.setMatrixAt(i, m);
+      });
+      for (const mesh of meshes) mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
   // 每個「模型 × 類型」一組 InstancedMesh：類型不同用不同的色票（點綴色換好的），instance 色白色（篩選往天空色混）
   private addModels(set: ModelSet, list: Building[], districts: District[]) {
     const byKey = new Map(districts.map((d) => [d.key, d]));
@@ -1169,6 +1222,7 @@ export class CityScene {
     this.props = [];
     this.signs = [];
     this.signals = null;
+    this.carGroups = [];
   }
 
   private aim(e: PointerEvent) {
@@ -1273,7 +1327,12 @@ export class CityScene {
     if (this.flight) this.updateFlight(now);
     else if (this.mode === 'walk') this.walk(dt);
     else this.controls.update();
-    this.updateSignals();
+    this.updateSignals(now / 1000);
+    // 車照跑：俯瞰、行走、詳細面板開著都一樣（環境，不是單）
+    if (this.traffic && this.carGroups.length) {
+      stepTraffic(this.traffic.state, dt, now / 1000);
+      this.placeCars();
+    }
     this.renderer.render(this.scene, this.camera);
     this.labels.render(this.scene, this.camera);
     this.frames++;
