@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -232,19 +233,23 @@ func logout(db *gorm.DB) gin.HandlerFunc {
 // changeAvatar 選本人的城市角色；avatar 送 null 清回預設（前端依 id 輪流）。是個人設定，檢視者也能選。
 func changeAvatar(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		// 欄位要明確送：沒送（或欄位名打錯）回 400，不當成清除
 		var req struct {
-			Avatar *string `json:"avatar"`
+			Avatar json.RawMessage `json:"avatar"`
 		}
-		if err := c.ShouldBindJSON(&req); err != nil || (req.Avatar != nil && !user.ValidAvatar(*req.Avatar)) {
+		var avatar *string
+		if err := c.ShouldBindJSON(&req); err != nil || len(req.Avatar) == 0 ||
+			json.Unmarshal(req.Avatar, &avatar) != nil || (avatar != nil && !user.ValidAvatar(*avatar)) {
 			abort(c, http.StatusBadRequest, "沒有這個角色")
 			return
 		}
-		u := user.Current(c)
-		if err := db.Model(&user.User{}).Where("id = ?", u.ID).Update("avatar", req.Avatar).Error; err != nil {
+		id := user.Current(c).ID
+		var u user.User
+		if err := db.Model(&user.User{}).Where("id = ?", id).Update("avatar", avatar).Error; err != nil ||
+			db.First(&u, id).Error != nil {
 			abort(c, http.StatusInternalServerError, "儲存失敗")
 			return
 		}
-		u.Avatar = req.Avatar
 		c.JSON(http.StatusOK, u)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -77,12 +78,7 @@ var Avatars = []string{"male-a", "male-b", "male-c", "male-d", "male-e", "male-f
 
 // ValidAvatar 檢查是不是 Avatars 裡的名稱。
 func ValidAvatar(name string) bool {
-	for _, a := range Avatars {
-		if a == name {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(Avatars, name)
 }
 
 func HashPassword(password string) (string, error) {

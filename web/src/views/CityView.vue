@@ -100,6 +100,13 @@ const tipStyle = computed(() => {
 // 第一人稱行走：orbit 俯瞰、choose 等著點地面、walk 行走；locked 是游標鎖住（滑鼠在轉頭）
 const cityMode = ref<CityMode>('orbit');
 const locked = ref(false);
+// 第三人稱的角色是登入者選的（存在帳號上，選單「選擇角色」改了馬上換）
+// watch 整個 user：每次存檔都換新物件，再選一次同一個也會呼叫（上次載入失敗時才會重試；成功過的同名不重載）
+const myAvatar = computed(() => (auth.user ? avatarOf(auth.user) : null));
+watch(
+  () => auth.user,
+  () => myAvatar.value && scene.value?.setAvatar(myAvatar.value)
+);
 
 onMounted(async () => {
   scene.value = new CityScene(host.value!, {
@@ -116,9 +123,6 @@ onMounted(async () => {
   if (myAvatar.value) scene.value.setAvatar(myAvatar.value);
   await load(true);
 });
-// 第三人稱的角色是登入者選的（存在帳號上，選單「選擇角色」改了馬上換）
-const myAvatar = computed(() => (auth.user ? avatarOf(auth.user) : null));
-watch(myAvatar, (a) => a && scene.value?.setAvatar(a));
 // 深色模式是夜晚的城市；切換時鏡頭不動
 watch(
   () => theme.isDark,

@@ -11,7 +11,7 @@
   - `RequireAdmin`：非 admin 回 403，用 API token 一律 403「管理動作只能在網頁操作」；必須掛在 `Middleware` 之後
   - `RequireWriter`：檢視者（`viewer`）或唯讀 API token 送 GET、HEAD 以外的請求回 403，必須掛在 `Middleware` 之後；登出、`PUT /me/password`、`/tokens` 掛在 `Register` 自己的群組，不受影響（檢視者也能建唯讀 token）
   - `RevokeSessions(tx, userID)`：刪掉該帳號所有 session 與 API token（token 一起撤銷是使用者決定），交給 `user.Register` 在重設密碼、停用帳號時用
-  - `changeAvatar`（`PUT /me/avatar`，S24）：`{"avatar": "female-b"}` 選本人的城市角色，`null` 清回預設；不在 `user.Avatars` 的名稱、非字串回 400「沒有這個角色」；跟改密碼一樣 `sessionOnly`（API token 回 403）、不掛 `RequireWriter`（個人設定，檢視者也能選）；回更新後的本人
+  - `changeAvatar`（`PUT /me/avatar`，S24）：`{"avatar": "female-b"}` 選本人的城市角色，`null` 清回預設；不在 `user.Avatars` 的名稱、非字串、**沒送 `avatar` 欄位**（`{}`、欄位名打錯）都回 400「沒有這個角色」（用 `json.RawMessage` 分出「沒送」與「送 null」，不然打錯欄位名會靜默清掉）；跟改密碼一樣 `sessionOnly`（API token 回 403）、不掛 `RequireWriter`（個人設定，檢視者也能選）；存完從 DB 重讀本人再回（`updated_at` 才是新的）
 - `apitoken.go`：個人 API token（給成員的 AI 或服務用，對外說明在 `docs/api.md`）
   - 原文 `iini_` + 64 字元 hex，DB（`api_tokens`）只存 SHA-256 與開頭 11 字元（`prefix`，清單上給人認）；原文只在 `POST /tokens` 回一次
   - `authenticateAPIToken`：未過期（`expires_at` NULL＝不過期）+ 帳號 active；**管理員的 token 在這裡被降成 member**，所以 `RequireAdmin` 與 handler 裡各種 admin 判斷（刪別人留言、附件、`deleted=only`）都會擋（使用者決定：這些都算管理動作，只能在網頁做）；副作用是用 token 打 `/me` 看到的角色是 member；`last_used_at` 一分鐘內只寫一次，寫失敗只記 log、不擋請求；`currentAPIToken(c)` 取這次請求的 token（session 時是 nil）
