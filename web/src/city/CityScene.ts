@@ -92,6 +92,7 @@ const THIRD_SHOULDER = 0.3;
 // 自己的角色：Kenney Mini Characters（CC0），縮到約 1.75 公尺高
 const AVATAR_URL = `${import.meta.env.BASE_URL}models/mini-characters/character-male-a.glb`;
 const AVATAR_HEIGHT = 0.47;
+const AVATAR_HIDE_WITHIN = 0.3; // 第三人稱鏡頭被拉到這麼近（背貼牆）時不畫角色，不然鏡頭在頭裡面
 type AvatarPose = 'idle' | 'walk' | 'sprint';
 // 俯瞰與行走的相機、霧：行走時近處要看得清楚（near 小），遠處早點淡出
 interface View {
@@ -165,12 +166,14 @@ function disposeKit(kit: Record<string, KitMesh[]>) {
   }
 }
 
-// 整個 glTF 場景（角色）：幾何、材質、貼圖
+// 整個 glTF 場景（角色）：幾何、材質、貼圖（連同解碼的 ImageBitmap）、骨架貼圖
 function disposeObject(root: THREE.Object3D) {
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
+    if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose();
     o.geometry.dispose();
     for (const m of [o.material].flat() as THREE.MeshStandardMaterial[]) {
+      (m.map?.image as ImageBitmap | undefined)?.close?.();
       m.map?.dispose();
       m.dispose();
     }
@@ -590,6 +593,8 @@ export class CityScene {
     if (toward.lengthSq() < 1) toward.set(0, 0, -1);
     const lookAt = eye.clone().add(toward.normalize());
     this.eye.copy(eye);
+    // 角色落地就面向前方（落地那格還沒走過 updateAvatar）
+    this.avatar?.root.rotation.set(0, Math.atan2(toward.x, toward.z), 0);
     // 行走的霧很近，落地後才換，不然從高處往下飛時整座城市先淡成天空色
     this.fly(this.viewpoint(toward), this.controls.target.clone(), lookAt, walkFov(this.camera.aspect), () => {
       this.applyView(WALK_VIEW);
@@ -680,6 +685,8 @@ export class CityScene {
   private updateAvatar(move: Point | null, running: boolean, dt: number) {
     const a = this.avatar;
     if (!a) return;
+    const cam = this.camera.position;
+    a.root.visible = this.thirdPerson && Math.hypot(cam.x - this.eye.x, cam.z - this.eye.z) > AVATAR_HIDE_WITHIN;
     a.root.position.set(this.eye.x, this.eye.y - EYE_HEIGHT, this.eye.z);
     if (move) {
       const turn = Math.atan2(move.x, move.z) - a.root.rotation.y;
@@ -741,7 +748,8 @@ export class CityScene {
     if (this.mode === 'choose' && e.code === 'Escape') this.cancelChoose();
     if (this.mode !== 'walk' || this.paused) return;
     if (e.code === 'KeyQ') this.exitWalk();
-    else if (e.code === 'KeyV') this.thirdPerson = !this.thirdPerson;
+    // 飛行中不切：飛行目的地是起飛時照視角算好的，落地會跳一下
+    else if (e.code === 'KeyV' && !this.flight) this.thirdPerson = !this.thirdPerson;
     else if (MOVE_KEYS[e.code] || e.code.startsWith('Shift')) {
       this.keys.add(e.code);
       e.preventDefault(); // 方向鍵不要捲動頁面
@@ -1270,11 +1278,11 @@ export class CityScene {
     const now = performance.now();
     const dt = Math.min((now - this.lastFrame) / 1000, 0.1); // 分頁切回來時不要一步跨太遠
     this.lastFrame = now;
+    // 角色只在這格有跑 walk() 時由 updateAvatar 決定顯示（飛行中、落地那格、俯瞰都不畫）
+    if (this.avatar) this.avatar.root.visible = false;
     if (this.flight) this.updateFlight(now);
     else if (this.mode === 'walk') this.walk(dt);
     else this.controls.update();
-    // 角色只在第三人稱、落地之後出現（進出行走的飛行中不顯示）
-    if (this.avatar) this.avatar.root.visible = this.mode === 'walk' && this.thirdPerson && !this.flight;
     this.updateSignals();
     this.renderer.render(this.scene, this.camera);
     this.labels.render(this.scene, this.camera);
