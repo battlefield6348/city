@@ -8,7 +8,7 @@ import type { IssueStatus, IssueType } from '@/api/issues';
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
 import { FLOOR_HEIGHT, MODELS, doorSide, pickModel, type Kit as ModelKit } from './model';
 import { LOT_PAD, ROAD, type Building, type CityLayout, type District, type SignalPost } from './layout';
-import { blockers, landingSpot, moveWithin, walkBounds, type Box, type Point } from './walk';
+import { blockers, clearDistance, landingSpot, moveWithin, walkBounds, type Box, type Point } from './walk';
 
 // 配色：SimCity 的分區色（住宅綠、商業藍、公共紫、工業琥珀）對應單的類型；其餘都是安靜的中性色
 export const TYPE_COLORS: Record<'story' | 'task' | 'feature' | 'bug', string> = {
@@ -86,6 +86,13 @@ const SIGN_RANGE = 40; // 行走時只顯示這個距離內的街區路牌，不
 const SIGN_Y = PLATE_TOP + 0.1; // 俯瞰時路牌貼在街區上
 const WALK_SIGN_Y = 2.8; // 行走時抬到約 10 公尺：放在眼高會壓在地平線、蓋住準心；抬太低的話遠處的路牌透視收回地平線一樣會蓋到（40 單位外約高出準心 35px）
 const FLY_SECONDS = 0.8; // 進出行走時鏡頭飛過去的時間
+// 第三人稱（V 切換）：鏡頭在視線反方向約 6 公尺、往右偏一點（越過肩膀，角色才不會擋住準心）；被建築擋住就拉近
+const THIRD_DISTANCE = 1.6;
+const THIRD_SHOULDER = 0.3;
+// 自己的角色：Kenney Mini Characters（CC0），縮到約 1.75 公尺高
+const AVATAR_URL = `${import.meta.env.BASE_URL}models/mini-characters/character-male-a.glb`;
+const AVATAR_HEIGHT = 0.47;
+type AvatarPose = 'idle' | 'walk' | 'sprint';
 // 俯瞰與行走的相機、霧：行走時近處要看得清楚（near 小），遠處早點淡出
 interface View {
   fov: number;
@@ -156,6 +163,18 @@ function disposeKit(kit: Record<string, KitMesh[]>) {
       m.map?.dispose();
     }
   }
+}
+
+// 整個 glTF 場景（角色）：幾何、材質、貼圖
+function disposeObject(root: THREE.Object3D) {
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    o.geometry.dispose();
+    for (const m of [o.material].flat() as THREE.MeshStandardMaterial[]) {
+      m.map?.dispose();
+      m.dispose();
+    }
+  });
 }
 
 function disposeModels(set: ModelSet) {
@@ -319,6 +338,13 @@ export class CityScene {
   private walkBoxes: Box[] = [];
   private walkArea: Box | null = null;
   private orbitPose: { position: THREE.Vector3; target: THREE.Vector3 } | null = null;
+  // 人站的位置（眼睛高度）：第一人稱鏡頭就在這裡，第三人稱鏡頭在它後上方
+  private eye = new THREE.Vector3();
+  private thirdPerson = false;
+  // 第三人稱看到的自己：載入前或載入失敗時第三人稱照樣能用，只是看不到角色
+  private avatar: {
+    root: THREE.Object3D; mixer: THREE.AnimationMixer; actions: Record<AvatarPose, THREE.AnimationAction>; pose: AvatarPose;
+  } | null = null;
   private flight: {
     from: THREE.Vector3; to: THREE.Vector3; fromLook: THREE.Vector3; toLook: THREE.Vector3;
     fromFov: number; toFov: number; start: number; done: () => void;
@@ -418,6 +444,27 @@ export class CityScene {
     Promise.all(kinds.map((k) => loadMeshes(loader, DECOR_URL + DECOR_MODELS[k].file)))
       .then((decor) => this.useKit(Object.fromEntries(kinds.map((k, i) => [k, decor[i]!])) as DecorKit, disposeKit, (k) => (this.decorKit = k)))
       .catch((err) => console.error('街景裝飾模型載入失敗，不畫樹', err));
+    this.loadAvatar(loader);
+  }
+
+  // 角色不在 city 群組裡（重建不動它），只在第三人稱行走時顯示；動畫用 glb 內建的 idle／walk／sprint
+  private loadAvatar(loader: GLTFLoader) {
+    loader
+      .loadAsync(AVATAR_URL)
+      .then((gltf) => {
+        const root = gltf.scene;
+        if (this.disposed) return disposeObject(root);
+        root.scale.setScalar(AVATAR_HEIGHT / new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3()).y);
+        root.traverse((o) => (o.castShadow = o instanceof THREE.Mesh));
+        root.visible = false;
+        const mixer = new THREE.AnimationMixer(root);
+        const action = (name: AvatarPose) => mixer.clipAction(THREE.AnimationClip.findByName(gltf.animations, name)!);
+        const actions = { idle: action('idle'), walk: action('walk'), sprint: action('sprint') };
+        actions.idle.play();
+        this.scene.add(root);
+        this.avatar = { root, mixer, actions, pose: 'idle' };
+      })
+      .catch((err) => console.error('角色模型載入失敗，第三人稱看不到角色', err));
   }
 
   // 載入完成：場景已經 dispose 就放掉，否則記下來並重建
@@ -542,8 +589,9 @@ export class CityScene {
     const toward = new THREE.Vector3(-spot.x, 0, -spot.z);
     if (toward.lengthSq() < 1) toward.set(0, 0, -1);
     const lookAt = eye.clone().add(toward.normalize());
+    this.eye.copy(eye);
     // 行走的霧很近，落地後才換，不然從高處往下飛時整座城市先淡成天空色
-    this.fly(eye, this.controls.target.clone(), lookAt, walkFov(this.camera.aspect), () => {
+    this.fly(this.viewpoint(toward), this.controls.target.clone(), lookAt, walkFov(this.camera.aspect), () => {
       this.applyView(WALK_VIEW);
       this.settle();
     });
@@ -552,7 +600,7 @@ export class CityScene {
   // 被建築占住就推到最近的可走位置（行走中重建、飛行中重建後落地）
   private settle() {
     if (!this.walkArea) return;
-    const pos = this.camera.position;
+    const pos = this.eye;
     const p = landingSpot({ x: pos.x, z: pos.z }, this.walkBoxes, this.walkArea);
     pos.x = p.x;
     pos.z = p.z;
@@ -588,23 +636,61 @@ export class CityScene {
       fw += m[0];
       st += m[1];
     }
-    const pos = this.camera.position;
+    const pos = this.eye;
+    const look = this.camera.getWorldDirection(new THREE.Vector3());
+    const running = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    let move: Point | null = null;
     if ((fw || st) && this.walkArea && !this.paused) {
-      const f = this.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
+      const f = look.clone().setY(0).normalize();
       const dx = f.x * fw - f.z * st;
       const dz = f.z * fw + f.x * st;
       const len = Math.hypot(dx, dz) || 1;
-      const speed = WALK_SPEED * (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? RUN_FACTOR : 1) * dt;
-      const p = moveWithin({ x: pos.x, z: pos.z }, (dx / len) * speed, (dz / len) * speed, this.walkBoxes, this.walkArea);
+      move = { x: dx / len, z: dz / len };
+      const speed = WALK_SPEED * (running ? RUN_FACTOR : 1) * dt;
+      const p = moveWithin({ x: pos.x, z: pos.z }, move.x * speed, move.z * speed, this.walkBoxes, this.walkArea);
       pos.x = p.x;
       pos.z = p.z;
     }
     pos.y += (this.groundAt(pos) + EYE_HEIGHT - pos.y) * Math.min(1, dt * 12);
+    this.camera.position.copy(this.viewpoint(look));
+    this.updateAvatar(move, running, dt);
     for (const s of this.signs) {
       s.visible = Math.hypot(s.position.x - pos.x, s.position.z - pos.z) < SIGN_RANGE;
       s.position.y = WALK_SIGN_Y;
     }
     this.updateTarget();
+  }
+
+  // 鏡頭該在哪：第一人稱就是眼睛；第三人稱在視線反方向、往右偏一點，被建築擋住就拉近（只看 2D 方框，跟碰撞一致），不鑽到地下
+  private viewpoint(dir: THREE.Vector3) {
+    const eye = this.eye;
+    if (!this.thirdPerson) return eye.clone();
+    const right = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
+    const want = eye.clone().addScaledVector(dir, -THIRD_DISTANCE).addScaledVector(right, THIRD_SHOULDER);
+    const full = Math.hypot(want.x - eye.x, want.z - eye.z);
+    if (full > 1e-6) {
+      const k = clearDistance(eye, want, this.walkBoxes) / full;
+      if (k < 1) want.lerpVectors(eye, want, k);
+    }
+    want.y = Math.max(want.y, this.groundAt(want) + 0.1);
+    return want;
+  }
+
+  // 第三人稱的角色：站在人的位置、轉向移動方向，依移動與否、有沒有按 Shift 換站／走／跑
+  private updateAvatar(move: Point | null, running: boolean, dt: number) {
+    const a = this.avatar;
+    if (!a) return;
+    a.root.position.set(this.eye.x, this.eye.y - EYE_HEIGHT, this.eye.z);
+    if (move) {
+      const turn = Math.atan2(move.x, move.z) - a.root.rotation.y;
+      a.root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 12);
+    }
+    const pose: AvatarPose = !move ? 'idle' : running ? 'sprint' : 'walk';
+    if (pose !== a.pose) {
+      a.actions[pose].reset().play().crossFadeFrom(a.actions[a.pose], 0.2, false);
+      a.pose = pose;
+    }
+    a.mixer.update(dt);
   }
 
   // 準心（畫面中央）對準的建築：跟俯瞰的 hover 一樣變亮、給浮框，浮框放在準心旁
@@ -655,6 +741,7 @@ export class CityScene {
     if (this.mode === 'choose' && e.code === 'Escape') this.cancelChoose();
     if (this.mode !== 'walk' || this.paused) return;
     if (e.code === 'KeyQ') this.exitWalk();
+    else if (e.code === 'KeyV') this.thirdPerson = !this.thirdPerson;
     else if (MOVE_KEYS[e.code] || e.code.startsWith('Shift')) {
       this.keys.add(e.code);
       e.preventDefault(); // 方向鍵不要捲動頁面
@@ -677,6 +764,10 @@ export class CityScene {
     this.disposed = true;
     if (this.models) disposeModels(this.models);
     if (this.decorKit) disposeKit(this.decorKit);
+    if (this.avatar) {
+      this.avatar.mixer.stopAllAction();
+      disposeObject(this.avatar.root);
+    }
     cancelAnimationFrame(this.frame);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
@@ -1182,6 +1273,8 @@ export class CityScene {
     if (this.flight) this.updateFlight(now);
     else if (this.mode === 'walk') this.walk(dt);
     else this.controls.update();
+    // 角色只在第三人稱、落地之後出現（進出行走的飛行中不顯示）
+    if (this.avatar) this.avatar.root.visible = this.mode === 'walk' && this.thirdPerson && !this.flight;
     this.updateSignals();
     this.renderer.render(this.scene, this.camera);
     this.labels.render(this.scene, this.camera);
