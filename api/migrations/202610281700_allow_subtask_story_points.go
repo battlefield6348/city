@@ -12,9 +12,9 @@ var allowSubtaskStoryPoints = &gormigrate.Migration{
 		return tx.Exec(`ALTER TABLE issues DROP CONSTRAINT issues_check;
 ALTER TABLE issues ADD CONSTRAINT issues_story_points_type_check CHECK (story_points IS NULL OR type <> 'epic');`).Error
 	},
+	// 已有子任務填了點數時 rollback 會被 CHECK 擋下，要先手動清掉（不在這裡自動清，免得悄悄丟資料）
 	Rollback: func(tx *gorm.DB) error {
-		return tx.Exec(`UPDATE issues SET story_points = NULL WHERE type = 'subtask';
-ALTER TABLE issues DROP CONSTRAINT issues_story_points_type_check;
+		return tx.Exec(`ALTER TABLE issues DROP CONSTRAINT issues_story_points_type_check;
 ALTER TABLE issues ADD CONSTRAINT issues_check CHECK (story_points IS NULL OR type IN ('story', 'task', 'bug', 'feature'));`).Error
 	},
 }

@@ -12,7 +12,8 @@
   - 描述用 `markdown.ts` 的 `renderMarkdown` 渲染後 `v-html`
   - 面板底部依序放 `IssueAttachments`、關聯、`CommentThread`
   - 父層下拉打開時才依 `parentTypesFor` 載入候選
-  - 點數（`data-testid="story-points"`）只在 `hasStoryPoints(type)` 時顯示；`n-input-number` 設 `update-value-on-input=false`，blur / Enter 才送（不然打「13」會先送一次 1）；清空送 null；範圍與小數位數交給後端回 400 後重新載入，失敗時遞增 `storyPointsSeq` 當 key 重新掛載（重新載入的值沒變時輸入框不會重畫，會停在打錯的值）——不設 `min` / `max`，naive-ui 會在 blur 時把超出的值悄悄夾到邊界再送出（1000 存成 999）
+  - 子任務區塊（非大型工作）用 `childPointsCheck` 顯示「子任務合計 X 點／本單 Y」（`data-testid="child-points"`，一致綠、不一致黃；子任務都沒填就不顯示），每列有點數就顯示「N 點」
+  - 點數（`data-testid="story-points"`）只在 `hasStoryPoints(type)`（大型工作以外）時顯示；`n-input-number` 設 `update-value-on-input=false`，blur / Enter 才送（不然打「13」會先送一次 1）；清空送 null；範圍與小數位數交給後端回 400 後重新載入，失敗時遞增 `storyPointsSeq` 當 key 重新掛載（重新載入的值沒變時輸入框不會重畫，會停在打錯的值）——不設 `min` / `max`，naive-ui 會在 blur 時把超出的值悄悄夾到邊界再送出（1000 存成 999）
   - 刪除按鈕只給 admin，`n-popconfirm` 確認
   - 檢視者（`auth.canEdit` 為 false）：下拉、日期、點數、標籤停用，標題 `readonly`，不顯示描述「編輯」、關聯的移除與新增
 - `markdown.ts`：`renderMarkdown`，描述與留言共用的 markdown-it 設定（`html: false`，原始 HTML 會被跳脫、`javascript:` 不會變連結）；要給 `v-html` 的 Markdown 一律走這裡

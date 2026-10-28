@@ -56,8 +56,8 @@ curl -s -X POST "$IINI_URL/api/issues" -H "Authorization: Bearer $IINI_TOKEN" -H
 
 | 端點 | 說明 |
 |---|---|
-| `POST /api/issues` | 開單。必填 `type`、`summary`；選填 `description`、`status`（預設 `todo`）、`priority`（預設 `medium`）、`parent_key`、`assignee_id`、`labels`（字串陣列）、`due_date`（`YYYY-MM-DD`）、`sprint_id`、`story_points`（0～999、最多一位小數，只有 story / task / bug / feature 能填）。回應是新單，含 `key` |
-| `PATCH /api/issues/IINI-12` | 改單，只送要改的欄位（欄位同上，另有 `type`）。`parent_key`、`assignee_id`、`due_date`、`story_points`、`sprint_id` 送 `null` 是清空 |
+| `POST /api/issues` | 開單。必填 `type`、`summary`；選填 `description`、`status`（預設 `todo`）、`priority`（預設 `medium`）、`parent_key`、`assignee_id`、`labels`（字串陣列）、`due_date`（`YYYY-MM-DD`）、`sprint_id`、`story_points`（0～999、最多一位小數，大型工作不能填；子任務的點數不另算進 Sprint 總點數）。回應是新單，含 `key` |
+| `PATCH /api/issues/IINI-12` | 改單，只送要改的欄位（欄位同上，另有 `type`）。`parent_key`、`assignee_id`、`due_date`、`story_points`、`sprint_id` 送 `null` 是清空；`type` 改成 `epic` 時點數自動清空 |
 | `POST /api/issues/IINI-12/comments` | 留言，`{"body": "Markdown 內容"}` |
 | `POST /api/issues/IINI-12/links` | 加關聯，`{"type": "blocks", "target_key": "IINI-30"}`（IINI-12 blocks IINI-30） |
 
