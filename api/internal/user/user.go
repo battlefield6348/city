@@ -65,8 +65,24 @@ type User struct {
 	Active       bool      `json:"active"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
+	// 城市行走的角色（Avatars 之一）；nil＝沒選過，前端依 id 輪流給一個
+	Avatar *string `json:"avatar"`
 	// 移除時間；移除的帳號不出現在成員管理，但單、留言仍指向它（不用 gorm.DeletedAt，查詢要自己過濾）
 	DeletedAt *time.Time `json:"-"`
+}
+
+// Avatars 是可選的城市角色（Kenney Mini Characters，前端 web/public/models/mini-characters/ 放了同一批）
+var Avatars = []string{"male-a", "male-b", "male-c", "male-d", "male-e", "male-f",
+	"female-a", "female-b", "female-c", "female-d", "female-e", "female-f"}
+
+// ValidAvatar 檢查是不是 Avatars 裡的名稱。
+func ValidAvatar(name string) bool {
+	for _, a := range Avatars {
+		if a == name {
+			return true
+		}
+	}
+	return false
 }
 
 func HashPassword(password string) (string, error) {

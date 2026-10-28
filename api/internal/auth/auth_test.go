@@ -195,3 +195,51 @@ func TestPasswordTooLong(t *testing.T) {
 		t.Errorf("改密碼過長應回 400 並說明上限，實際 %d: %s", w.Code, w.Body)
 	}
 }
+
+// 城市角色：存在帳號上，/me 帶回來；只收清單裡的名稱；null 清回預設；只接受登入 session；檢視者也能選
+func TestAvatar(t *testing.T) {
+	e := setup(t)
+	e.seedUser("alice", "correct-horse", user.RoleMember, true)
+	e.seedUser("vera", "viewer-pass", user.RoleViewer, true)
+	token := e.login("alice", "correct-horse")
+
+	if w := e.do("PUT", "/api/me/avatar", token, map[string]any{"avatar": "female-b"}); w.Code != http.StatusOK {
+		t.Fatalf("選角色應回 200，實際 %d: %s", w.Code, w.Body)
+	}
+	if w := e.do("GET", "/api/me", token, nil); !strings.Contains(w.Body.String(), `"avatar":"female-b"`) {
+		t.Fatalf("/me 應帶回選的角色: %s", w.Body)
+	}
+
+	for _, bad := range []any{"robot", "", "FEMALE-B", 3} {
+		if w := e.do("PUT", "/api/me/avatar", token, map[string]any{"avatar": bad}); w.Code != http.StatusBadRequest {
+			t.Fatalf("角色 %v 應回 400，實際 %d: %s", bad, w.Code, w.Body)
+		}
+	}
+	if w := e.do("GET", "/api/me", token, nil); !strings.Contains(w.Body.String(), `"avatar":"female-b"`) {
+		t.Fatalf("不合法的名稱不該改掉原本的角色: %s", w.Body)
+	}
+
+	if w := e.do("PUT", "/api/me/avatar", token, map[string]any{"avatar": nil}); w.Code != http.StatusOK {
+		t.Fatalf("送 null 應回 200，實際 %d: %s", w.Code, w.Body)
+	}
+	if w := e.do("GET", "/api/me", token, nil); !strings.Contains(w.Body.String(), `"avatar":null`) {
+		t.Fatalf("送 null 應清回預設: %s", w.Body)
+	}
+
+	w := e.do("POST", "/api/tokens", token, map[string]any{"name": "ai", "read_only": false, "expires_in_days": nil})
+	var created struct {
+		Token string `json:"token"`
+	}
+	json.Unmarshal(w.Body.Bytes(), &created)
+	if created.Token == "" {
+		t.Fatalf("建 API token 失敗 %d: %s", w.Code, w.Body)
+	}
+	if w := e.do("PUT", "/api/me/avatar", created.Token, map[string]any{"avatar": "male-c"}); w.Code != http.StatusForbidden {
+		t.Fatalf("API token 選角色應回 403，實際 %d: %s", w.Code, w.Body)
+	}
+
+	viewer := e.login("vera", "viewer-pass")
+	if w := e.do("PUT", "/api/me/avatar", viewer, map[string]any{"avatar": "male-f"}); w.Code != http.StatusOK {
+		t.Fatalf("檢視者應能選角色，實際 %d: %s", w.Code, w.Body)
+	}
+}

@@ -78,6 +78,7 @@
 | S21 | 城市房子改用整棟模型 | DONE | S20 | 蓋好的建築是 Suburban 住宅／Commercial 大樓／摩天樓（依蓋好層數挑），高度等於蓋好層數 × 層高、上面接藍圖樓層；牆是素材原色、點綴色換成類型色；點擊、篩選、碰撞照常；白天夜晚截圖；FPS 記錄 | 4d8e6d5..a456493 |
 | S22 | 城市角色與第三人稱視角 | DONE | S21 | 走進城市後按 `V` 切第一／第三人稱；第三人稱看得到自己的角色，站、走、跑動作不同；鏡頭被建築擋住時拉近、不鑽進牆；碰撞、準心點建築開面板、`Q` 回俯瞰照常；白天夜晚截圖 | 0ebd44b..e365bad |
 | S23 | 城市路上跑車 | DONE | S22 | 俯瞰與行走都看得到車靠右沿路開、在路口轉彎、紅燈停綠燈走；車不出路面、點不到、篩選不變淡；FPS 跟 S21 比 | 9da2524..2b73d47 |
+| S24 | 選角色存在帳號上 | IN_PROGRESS | S22 | 使用者選單「選擇角色」從 12 個角色挑一個，存在帳號上（換電腦也記得）；沒選過的依帳號 id 輪流；城市行走第三人稱看到的是自己選的角色；`PUT /api/me/avatar` 不在清單的名稱回 400、送 null 清回預設、API token 回 403、檢視者可選 | e5c5d56.. |
 
 - 狀態只有 `TODO`、`IN_PROGRESS`、`BLOCKED`、`DONE`；同一時間最多一段 `IN_PROGRESS`
 - 下一段：由上往下第一個 `TODO`，而且它依賴的段落都已 `DONE`。有段落 `BLOCKED` 時先停下來問使用者，不自己跳去做別段
@@ -371,6 +372,21 @@ S19 code review 後使用者決定（2026-10-27）：效能先接受，使用者
 
 S20 code review 後調整（2026-10-27）：裝飾與房子模型分開載入，裝飾載入失敗只是不畫樹，房子不受影響。
 
+### S24 選角色存在帳號上
+
+使用者 2026-10-28 決定：角色存在帳號上（換電腦也記得，之後做多人同場用得到）；沒選過的人依帳號 id 從 12 個角色輪流（`id % 12`，前端算，DB 存 null）；入口放在右上角使用者選單「選擇角色」。
+
+假設：角色名稱是 Mini Characters 的 `male-a`～`f`、`female-a`～`f`（12 個，S22 查證過每個都有 `idle`／`walk`／`sprint`）；`PUT /api/me/avatar` 照 `PUT /me/password` 只接受登入 session（API token 回 403），檢視者也能選（個人設定、不是改資料）；選角對話框用 Kenney 附的預覽圖（`Previews/*.png`）。
+
+- **S24-1** 帳號加角色欄位與 API
+  - 檔案：`api/migrations/`（新 migration：`users.avatar TEXT` 可為 NULL）、`api/internal/user/user.go`（`User.Avatar`、角色清單與檢查）、`api/internal/auth/auth.go`（`PUT /me/avatar`）、`api/internal/auth/auth_test.go`、`api/internal/auth/viewer_test.go`（白名單）、`docs/api.md`（`/me` 回應的 `avatar`）
+  - 驗證：先寫會失敗的測試，`cd api && gofmt -l . && go vet ./... && go test ./...`；`docker compose up -d --build api` 後 curl 登入、`PUT /api/me/avatar`、`GET /api/me`
+  - commit：`feat: 帳號加上城市角色欄位與 API（S24-1）`
+- **S24-2** 選角色畫面與城市套用
+  - 檔案：`web/public/models/mini-characters/`（12 個角色 glb、`Previews/` 預覽圖）、`web/src/stores/auth.ts`（型別、更新角色）、`web/src/components/UserMenu.vue` 與新的選角對話框、`web/src/city/CityScene.ts`（`setAvatar`）、`web/src/views/CityView.vue`（跟著登入者的角色）
+  - 驗證：`npm test && npm run build`；playwright 選角色（後端 log 收到 PUT）、走進城市切第三人稱截圖看到換了角色、重新整理後還在
+  - commit：`feat: 使用者選單可選城市角色（S24-2）`
+
 ### S22 城市角色與第三人稱視角
 
 使用者 2026-10-28 決定：角色只做「自己的角色＋第三人稱視角」，不做每人外觀、不做多人同步；另加 S23 路上跑車。
@@ -470,3 +486,4 @@ S21 實作與 code review 後（2026-10-27）：`house.ts` 延到 S21-2 才刪�
 - `web/src/city/decor.test.ts`（S20，2026-10-27 批准）：同資料擺出同位置；不壓建築占地；不在路上；不跟路燈、紅綠燈重疊；都在街區內
 - `web/src/city/walk.test.ts`（S22，2026-10-28 批准）：`clearDistance` 沒擋時回全長；中間有建築時停在牆前；角色貼牆時不回負值
 - `web/src/city/traffic.test.ts`（S23，2026-10-28 批准，固定種子的亂數城市）：車永遠在路面上、在右側車道；到路口只轉到相連的路；紅燈停在停止線前、綠燈會走；同種子結果一樣
+- `api/internal/auth/auth_test.go`（S24，2026-10-28 批准）：選了角色後 `/me` 帶回來；不在清單的名稱回 400；送 null 清回預設；API token 回 403；檢視者可以選

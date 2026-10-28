@@ -17,6 +17,7 @@ var all = []*gormigrate.Migration{
 	addViewerRole,
 	createAPITokens,
 	addUserDeletedAt,
+	addUserAvatar,
 }
 
 // Run 套用尚未執行的 migration。

@@ -159,7 +159,7 @@ func RevokeSessions(tx *gorm.DB, userID int64) error {
 	return tx.Where("user_id = ?", userID).Delete(&APIToken{}).Error
 }
 
-// Register 掛上 /auth/login（不需登入）與 /auth/logout、/me、/me/password、/tokens（需登入）。
+// Register 掛上 /auth/login（不需登入）與 /auth/logout、/me、/me/password、/me/avatar、/tokens（需登入）。
 // 除了 /me，都只接受登入 session，不接受 API token。
 func Register(api *gin.RouterGroup, db *gorm.DB) {
 	api.POST("/auth/login", login(db))
@@ -168,6 +168,7 @@ func Register(api *gin.RouterGroup, db *gorm.DB) {
 	authed.POST("/auth/logout", sessionOnly, logout(db))
 	authed.GET("/me", func(c *gin.Context) { c.JSON(http.StatusOK, user.Current(c)) })
 	authed.PUT("/me/password", sessionOnly, changePassword(db))
+	authed.PUT("/me/avatar", sessionOnly, changeAvatar(db))
 
 	// 檢視者也能建 token（只能唯讀），所以不掛 RequireWriter
 	tokens := authed.Group("/tokens", sessionOnly)
@@ -225,6 +226,26 @@ func logout(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 		c.Status(http.StatusNoContent)
+	}
+}
+
+// changeAvatar 選本人的城市角色；avatar 送 null 清回預設（前端依 id 輪流）。是個人設定，檢視者也能選。
+func changeAvatar(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var req struct {
+			Avatar *string `json:"avatar"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil || (req.Avatar != nil && !user.ValidAvatar(*req.Avatar)) {
+			abort(c, http.StatusBadRequest, "沒有這個角色")
+			return
+		}
+		u := user.Current(c)
+		if err := db.Model(&user.User{}).Where("id = ?", u.ID).Update("avatar", req.Avatar).Error; err != nil {
+			abort(c, http.StatusInternalServerError, "儲存失敗")
+			return
+		}
+		u.Avatar = req.Avatar
+		c.JSON(http.StatusOK, u)
 	}
 }
 
