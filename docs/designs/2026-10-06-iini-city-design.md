@@ -78,7 +78,7 @@
 | S21 | 城市房子改用整棟模型 | DONE | S20 | 蓋好的建築是 Suburban 住宅／Commercial 大樓／摩天樓（依蓋好層數挑），高度等於蓋好層數 × 層高、上面接藍圖樓層；牆是素材原色、點綴色換成類型色；點擊、篩選、碰撞照常；白天夜晚截圖；FPS 記錄 | 4d8e6d5..a456493 |
 | S22 | 城市角色與第三人稱視角 | DONE | S21 | 走進城市後按 `V` 切第一／第三人稱；第三人稱看得到自己的角色，站、走、跑動作不同；鏡頭被建築擋住時拉近、不鑽進牆；碰撞、準心點建築開面板、`Q` 回俯瞰照常；白天夜晚截圖 | 0ebd44b..e365bad |
 | S23 | 城市路上跑車 | DONE | S22 | 俯瞰與行走都看得到車靠右沿路開、在路口轉彎、紅燈停綠燈走；車不出路面、點不到、篩選不變淡；FPS 跟 S21 比 | 9da2524..2b73d47 |
-| S24 | 選角色存在帳號上 | IN_PROGRESS | S22 | 使用者選單「選擇角色」從 12 個角色挑一個，存在帳號上（換電腦也記得）；沒選過的依帳號 id 輪流；城市行走第三人稱看到的是自己選的角色；`PUT /api/me/avatar` 不在清單的名稱回 400、送 null 清回預設、API token 回 403、檢視者可選 | e5c5d56.. |
+| S24 | 選角色存在帳號上 | DONE | S22 | 使用者選單「選擇角色」從 12 個角色挑一個，存在帳號上（換電腦也記得）；沒選過的依帳號 id 輪流；城市行走第三人稱看到的是自己選的角色；`PUT /api/me/avatar` 不在清單的名稱回 400、送 null 清回預設、API token 回 403、檢視者可選 | e5c5d56..e37b78b |
 
 - 狀態只有 `TODO`、`IN_PROGRESS`、`BLOCKED`、`DONE`；同一時間最多一段 `IN_PROGRESS`
 - 下一段：由上往下第一個 `TODO`，而且它依賴的段落都已 `DONE`。有段落 `BLOCKED` 時先停下來問使用者，不自己跳去做別段
@@ -386,6 +386,8 @@ S20 code review 後調整（2026-10-27）：裝飾與房子模型分開載入，
   - 檔案：`web/public/models/mini-characters/`（12 個角色 glb、`Previews/` 預覽圖）、`web/src/stores/auth.ts`（型別、更新角色）、`web/src/components/UserMenu.vue` 與新的選角對話框、`web/src/city/CityScene.ts`（`setAvatar`）、`web/src/views/CityView.vue`（跟著登入者的角色）
   - 驗證：`npm test && npm run build`；playwright 選角色（後端 log 收到 PUT）、走進城市切第三人稱截圖看到換了角色、重新整理後還在
   - commit：`feat: 使用者選單可選城市角色（S24-2）`
+
+S24 實作與 code review 後（2026-10-28）：審查沒有 Critical／Important；修掉的 Minor：`PUT /me/avatar` 沒送 `avatar` 欄位原本會靜默清掉角色（改回 400，只有明確送 null 才清）、回應的 `updated_at` 是舊值（改成存完重讀）、角色模型載入失敗後再選同一個不會重試（城市頁改 watch 整個 `auth.user`）。12 個角色共約 3 MB，每人只下載自己那個（約 240 KB）。
 
 ### S22 城市角色與第三人稱視角
 
