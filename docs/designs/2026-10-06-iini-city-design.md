@@ -76,6 +76,8 @@
 | S19 | 城市房子外觀 | DONE | S14 | 建築是 Kenney 零件拼的房子（有窗、一樓有門、蓋完有屋頂），外牆是類型色、未完成樓層仍是藍圖，空地／鷹架／起重機／旗子照舊；點擊開面板、篩選變淡、行走碰撞照常；白天夜晚截圖；FPS 記錄並跟改前約 18（swiftshader）比較 | 9fcbd37..4c72841 |
 | S20 | 城市街景裝飾 | DONE | S19 | 街區空地有樹與花台，不壓建築、不在路上、不跟路燈紅綠燈重疊；點不到、篩選不變淡；白天夜晚截圖 | ac0e828..de37d97 |
 | S21 | 城市房子改用整棟模型 | DONE | S20 | 蓋好的建築是 Suburban 住宅／Commercial 大樓／摩天樓（依蓋好層數挑），高度等於蓋好層數 × 層高、上面接藍圖樓層；牆是素材原色、點綴色換成類型色；點擊、篩選、碰撞照常；白天夜晚截圖；FPS 記錄 | 4d8e6d5..a456493 |
+| S22 | 城市角色與第三人稱視角 | TODO | S21 | 走進城市後按 `V` 切第一／第三人稱；第三人稱看得到自己的角色，站、走、跑動作不同；鏡頭被建築擋住時拉近、不鑽進牆；碰撞、準心點建築開面板、`Q` 回俯瞰照常；白天夜晚截圖 | |
+| S23 | 城市路上跑車 | TODO | S22 | 俯瞰與行走都看得到車靠右沿路開、在路口轉彎、紅燈停綠燈走；車不出路面、點不到、篩選不變淡；FPS 跟 S21 比 | |
 
 - 狀態只有 `TODO`、`IN_PROGRESS`、`BLOCKED`、`DONE`；同一時間最多一段 `IN_PROGRESS`
 - 下一段：由上往下第一個 `TODO`，而且它依賴的段落都已 `DONE`。有段落 `BLOCKED` 時先停下來問使用者，不自己跳去做別段
@@ -369,6 +371,38 @@ S19 code review 後使用者決定（2026-10-27）：效能先接受，使用者
 
 S20 code review 後調整（2026-10-27）：裝飾與房子模型分開載入，裝飾載入失敗只是不畫樹，房子不受影響。
 
+### S22 城市角色與第三人稱視角
+
+使用者 2026-10-28 決定：角色只做「自己的角色＋第三人稱視角」，不做每人外觀、不做多人同步；另加 S23 路上跑車。
+
+假設：進入行走預設第一人稱（維持現在行為），`V` 切換；角色用 Kenney Mini Characters（CC0）；鏡頭在角色後上方，從角色往鏡頭方向碰到建築方框就拉近；詳細面板開著時人暫停（照 S14）。
+
+開工前提：下載 Mini Characters（kenney.nl 素材頁標 CC0、有 Animation；2026-10-28 用 curl 下載時被官網防機器人檢查擋下，使用者同意改用帶瀏覽器 UA 與 cookie 的 curl），確認有 glb、動畫名稱（站、走、跑）、檔案大小；沒有走路動畫時停下問使用者（改 Blocky Characters 或不擺腿）。
+
+- **S22-1** 第三人稱鏡頭的碰撞距離（純函式）
+  - 檔案：`web/src/city/walk.ts`（`clearDistance(from, to, boxes)`：從角色往鏡頭方向，碰到建築方框就停在牆前）、`web/src/city/walk.test.ts`
+  - 驗證：先寫會失敗的測試，`npx vitest run src/city`；`npm run build`
+  - commit：`feat: 新增第三人稱鏡頭的碰撞距離（S22-1）`
+- **S22-2** 角色模型與視角切換
+  - 檔案：`web/public/models/mini-characters/`（用到的 glb、貼圖、`License.txt`）、`web/src/city/CityScene.ts`（載入角色、`AnimationMixer` 切站／走／跑、`V` 切換、鏡頭跟在後上方）、`web/src/views/CityView.vue`（操作提示加 `V`）
+  - 驗證：`npm test && npm run build`；playwright 走進城市、切第三人稱截白天夜晚、對牆走鏡頭不鑽牆、準心點建築開面板、`Q` 回俯瞰
+  - commit：`feat: 城市行走加入角色與第三人稱視角（S22-2）`
+
+### S23 城市路上跑車
+
+假設：車用 Kenney Car Kit（CC0）；車靠右行駛，到路口隨機選一條相連的路（不迴轉，死路才迴轉）；遵守紅綠燈（使用者 2026-10-28 決定）：紅燈停在斑馬線前、綠燈走，只有丁字與十字路口有燈；車是環境：不擋人、人不擋車、點不到、篩選不變淡；詳細面板開著時車照跑；車數依路段數定、上限約 30 台，S23-2 依 FPS 調；同一個種子的車流可重現（測試用）。
+
+開工前提：下載 Car Kit，確認有 glb、車款與大小、正面朝哪個軸。
+
+- **S23-1** 車流計算（純函式）
+  - 檔案：`web/src/city/traffic.ts`（新：從 `roads`／`intersections` 建路網、車沿右側車道走、路口轉彎、紅燈停）、`web/src/city/traffic.test.ts`（新）；紅綠燈相位從 `CityScene.ts` 的 `updateSignals` 抽成共用純函式
+  - 驗證：先寫會失敗的測試，`npx vitest run src/city`；`npm run build`
+  - commit：`feat: 新增城市車流計算（S23-1）`
+- **S23-2** 把車畫進城市
+  - 檔案：`web/public/models/car-kit/`（用到的 glb、貼圖、`License.txt`）、`web/src/city/CityScene.ts`（每款車一組 InstancedMesh、每格更新位置，用 `addDecor` 不進 `layers`）
+  - 驗證：`npm test && npm run build`；playwright 截俯瞰與行走、紅燈時路口有車停、點車不開面板、篩選時車不變淡、`window.__city.fps` 取多個樣本跟 S21 比
+  - commit：`feat: 城市道路加入行駛的車（S23-2）`
+
 ### S21 城市房子改用整棟模型
 
 使用者 2026-10-27 看了 S19 的零件房子後決定：房子要像 Kenney City Kit Commercial／Suburban 官網圖那樣，改用整棟模型（推翻 S19「零件一層層疊」的做法；樓層語意改成「高度對得上」，窗戶排數不再等於子任務數）。類型顯示：牆維持素材原色，只把招牌、遮雨棚、屋頂這類點綴色換成類型色；點綴色在色票貼圖上分不出來時退回「整棟淡淡染類型色」並告知使用者。
@@ -428,3 +462,5 @@ S21 實作與 code review 後（2026-10-27）：`house.ts` 延到 S21-2 才刪�
 - `web/src/city/house.test.ts`（S19，2026-10-27 批准）：蓋好的每層四面都有牆；只有一樓有門；屋頂只在全部樓層蓋好時加；藍圖樓層不放牆；零件縮放後不超出占地；To Do 空地（0 層）沒有零件
 - `web/src/city/model.test.ts`（S21，2026-10-27 批准，取代 `house.test.ts`）：依蓋好層數挑對應區間的模型；同一張單永遠同一個模型；縮放後不超出占地；高度等於蓋好層數 × 層高；0 層不放模型
 - `web/src/city/decor.test.ts`（S20，2026-10-27 批准）：同資料擺出同位置；不壓建築占地；不在路上；不跟路燈、紅綠燈重疊；都在街區內
+- `web/src/city/walk.test.ts`（S22，2026-10-28 批准）：`clearDistance` 沒擋時回全長；中間有建築時停在牆前；角色貼牆時不回負值
+- `web/src/city/traffic.test.ts`（S23，2026-10-28 批准，固定種子的亂數城市）：車永遠在路面上、在右側車道；到路口只轉到相連的路；紅燈停在停止線前、綠燈會走；同種子結果一樣
