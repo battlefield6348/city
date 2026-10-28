@@ -51,6 +51,9 @@ func (t Type) StoryLevel() bool {
 	return t == TypeStory || t == TypeTask || t == TypeBug || t == TypeFeature
 }
 
+// HasPoints 是能填點數的類型：大型工作以外都可以（子任務 2026-10-28 開放，使用者決定）。
+func (t Type) HasPoints() bool { return t != TypeEpic }
+
 // CheckParent 檢查父子層級（照 IINI 實際資料）：
 // 大型工作不能有父層；Story / Task / Bug / Feature 的父層只能是大型工作（可不填）；
 // 子任務的父層必填，只能是 Story / Task / Bug / Feature。
@@ -245,13 +248,13 @@ func normalizeSummary(s string) (string, error) {
 
 const maxDescriptionRunes = 100_000
 
-// checkStoryPoints 檢查點數：0～999、最多一位小數；只有 Story / Task / Bug / Feature 能填（使用者決定）。
+// checkStoryPoints 檢查點數：0～999、最多一位小數；大型工作不能填（使用者決定）。
 func checkStoryPoints(p *float64, t Type) error {
 	if p == nil {
 		return nil
 	}
-	if !t.StoryLevel() {
-		return errors.New("只有 Story / Task / Bug / Feature 能填點數")
+	if !t.HasPoints() {
+		return errors.New("大型工作不能填點數")
 	}
 	tenths := *p * 10
 	if *p < 0 || *p > 999 || math.Abs(tenths-math.Round(tenths)) > 1e-9 {

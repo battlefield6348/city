@@ -439,9 +439,16 @@ func TestStoryPoints(t *testing.T) {
 	if w := e.Do("PATCH", "/api/issues/"+epic.Key, token, map[string]any{"story_points": 3}); w.Code != http.StatusBadRequest {
 		t.Errorf("大型工作填點數應回 400，實際 %d", w.Code)
 	}
-	sub := create(t, e, token, map[string]any{"type": "subtask", "summary": "子任務", "parent_key": s.Key})
-	if w := e.Do("PATCH", "/api/issues/"+sub.Key, token, map[string]any{"story_points": 1}); w.Code != http.StatusBadRequest {
-		t.Errorf("子任務填點數應回 400，實際 %d", w.Code)
+	// 子任務可以填點數（2026-10-28 使用者決定）
+	sub := create(t, e, token, map[string]any{"type": "subtask", "summary": "子任務", "parent_key": s.Key, "story_points": 2})
+	if sub.StoryPoints == nil || *sub.StoryPoints != 2 {
+		t.Errorf("子任務建立時帶 2 點，實際 %v", sub.StoryPoints)
+	}
+	if w := e.Do("PATCH", "/api/issues/"+sub.Key, token, map[string]any{"story_points": 1}); w.Code != http.StatusOK {
+		t.Errorf("子任務填點數應回 200，實際 %d: %s", w.Code, w.Body)
+	}
+	if p := points(sub.Key); p == nil || *p != 1 {
+		t.Errorf("子任務改成 1 點，實際 %v", p)
 	}
 	// 同一次 PATCH 改成大型工作又給點數也擋
 	task := create(t, e, token, map[string]any{"type": "task", "summary": "改類型", "story_points": 5})
@@ -449,7 +456,7 @@ func TestStoryPoints(t *testing.T) {
 		t.Errorf("改成大型工作同時給點數應回 400，實際 %d", w.Code)
 	}
 
-	// 改成大型工作或子任務時自動清空（使用者決定）
+	// 改成大型工作時自動清空（使用者決定）；改成子任務保留
 	if w := e.Do("PATCH", "/api/issues/"+task.Key, token, map[string]any{"type": "epic"}); w.Code != http.StatusOK {
 		t.Fatalf("Task 改成大型工作應回 200，實際 %d: %s", w.Code, w.Body)
 	}
@@ -460,8 +467,8 @@ func TestStoryPoints(t *testing.T) {
 	if w := e.Do("PATCH", "/api/issues/"+bug.Key, token, map[string]any{"type": "subtask", "parent_key": s.Key}); w.Code != http.StatusOK {
 		t.Fatalf("Bug 改成子任務應回 200，實際 %d: %s", w.Code, w.Body)
 	}
-	if p := points(bug.Key); p != nil {
-		t.Errorf("改成子任務後點數應清空，實際 %v", *p)
+	if p := points(bug.Key); p == nil || *p != 2 {
+		t.Errorf("改成子任務後點數應保留 2 點，實際 %v", p)
 	}
 }
 

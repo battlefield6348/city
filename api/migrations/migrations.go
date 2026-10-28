@@ -18,6 +18,7 @@ var all = []*gormigrate.Migration{
 	createAPITokens,
 	addUserDeletedAt,
 	addUserAvatar,
+	allowSubtaskStoryPoints,
 }
 
 // Run 套用尚未執行的 migration。

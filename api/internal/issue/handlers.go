@@ -664,13 +664,13 @@ func update(db *gorm.DB) gin.HandlerFunc {
 				}
 				changes["sprint_id"] = nil
 			}
-			// 點數要照改完的類型檢查；改成大型工作或子任務時自動清空（使用者決定）
+			// 點數要照改完的類型檢查；改成大型工作時自動清空（使用者決定）
 			if hasPoints {
 				if err := checkStoryPoints(storyPoints, newType); err != nil {
 					return badRequest("%s", err.Error())
 				}
 				changes["story_points"] = storyPoints
-			} else if hasType && !newType.StoryLevel() && i.StoryPoints != nil {
+			} else if hasType && !newType.HasPoints() && i.StoryPoints != nil {
 				changes["story_points"] = nil
 			}
 

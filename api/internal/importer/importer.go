@@ -538,7 +538,7 @@ func (r *run) upsertIssue(j *JiraIssue) (*importedIssue, error) {
 	jiraID, _ := parseJiraID(j.ID)
 	sprintID := r.pickSprint(typ, f.Sprints)
 	var points *float64
-	if f.StoryPoints != nil && typ.StoryLevel() {
+	if f.StoryPoints != nil && typ.HasPoints() {
 		if *f.StoryPoints < 0 || *f.StoryPoints > 999 {
 			r.rep.warn("%s 的點數 %v 超出 0～999，略過", j.Key, *f.StoryPoints)
 		} else {
@@ -571,7 +571,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?) RETURNING id`,
 	story_points = CASE WHEN ? THEN COALESCE(?, story_points) END,
 	created_at = ?, updated_at = ?, deleted_at = NULL
 WHERE id = ?`, number, typ, status, priority, summary, desc, assignee, reporter, string(labelsJSON), due, sprintID,
-			typ.StoryLevel(), points, created, updated, existing.ID).Error
+			typ.HasPoints(), points, created, updated, existing.ID).Error
 		r.rep.Issues.Updated++
 	}
 	if err != nil {

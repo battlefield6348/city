@@ -13,3 +13,14 @@ export function sumPoints(issues: Pick<IssueSummary, 'status' | 'story_points'>[
   const round = (n: number) => Math.round(n * 10) / 10;
   return { total: round(total), done: round(done) };
 }
+
+// Story 的子任務點數合計跟 Story 本身比對（2026-10-28 使用者決定：不一致只提示、不擋存檔）。
+// 子任務都沒填時回 null（還沒拆點數，不比對）；Story 沒估、子任務有填算不一致
+export function childPointsCheck(
+  parentPoints: number | null,
+  children: Pick<IssueSummary, 'status' | 'story_points'>[]
+): { total: number; matches: boolean } | null {
+  if (children.every((c) => c.story_points == null)) return null;
+  const { total } = sumPoints(children);
+  return { total, matches: total === parentPoints };
+}

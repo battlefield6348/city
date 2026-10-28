@@ -87,8 +87,8 @@ export const LINK_LABELS: Record<LinkType, [string, string]> = {
 export const toOptions = <K extends string>(labels: Record<K, string>) =>
   (Object.keys(labels) as K[]).map((value) => ({ label: labels[value], value }));
 
-// 能填點數的類型（跟後端 checkStoryPoints 一致）
-export const hasStoryPoints = (type: IssueType) => type === 'story' || type === 'task' || type === 'bug' || type === 'feature';
+// 能填點數的類型（跟後端 Type.HasPoints 一致）：大型工作以外都可以
+export const hasStoryPoints = (type: IssueType) => type !== 'epic';
 
 // 父層可以是哪些類型（跟後端 issue.CheckParent 一致）
 export function parentTypesFor(type: IssueType): IssueType[] {

@@ -33,6 +33,7 @@ import {
 import IssueAttachments from '@/issues/IssueAttachments.vue';
 import CommentThread from '@/issues/CommentThread.vue';
 import { renderMarkdown } from '@/issues/markdown';
+import { childPointsCheck } from '@/sprints/points';
 import { onChange } from '@/realtime';
 import { useAuthStore } from '@/stores/auth';
 import { usePeopleStore } from '@/stores/people';
@@ -65,6 +66,10 @@ const assigneeOptions = computed(() => {
 });
 const editingDescription = ref(false);
 const descriptionDraft = ref('');
+// 子任務的點數合計跟 Story 比對；大型工作底下是 Story，不比對
+const childPoints = computed(() =>
+  issue.value && issue.value.type !== 'epic' ? childPointsCheck(issue.value.story_points, issue.value.children) : null
+);
 
 // 回應回來時面板可能已經換到別張單（例如改完狀態馬上點子項目），換了就丟掉，免得蓋掉新的單
 async function load() {
@@ -326,9 +331,13 @@ async function remove() {
 
       <section v-if="issue.children.length">
         <h4>{{ issue.type === 'epic' ? '底下的單' : '子任務' }}（{{ issue.children.length }}）</h4>
+        <n-alert v-if="childPoints" :type="childPoints.matches ? 'success' : 'warning'" :show-icon="false" class="child-points" data-testid="child-points">
+          子任務合計 {{ childPoints.total }} 點／本單 {{ issue.story_points ?? '未估' }}{{ childPoints.matches ? '' : '，對不上' }}
+        </n-alert>
         <div v-for="c in issue.children" :key="c.key" class="row" @click="emit('open', c.key)">
           <span class="key">{{ c.key }}</span>
           <span class="grow">{{ c.summary }}</span>
+          <span v-if="c.story_points != null" class="muted" title="點數">{{ c.story_points }} 點</span>
           <n-tag size="small" :type="STATUS_TAG[c.status]">{{ STATUS_LABELS[c.status] }}</n-tag>
         </div>
       </section>
@@ -377,6 +386,9 @@ async function remove() {
 }
 h4 {
   margin: 0 0 8px;
+}
+.child-points {
+  margin-bottom: 8px;
 }
 .row {
   display: flex;

@@ -506,13 +506,15 @@ func TestLocalChildInvalidWarns(t *testing.T) {
 	}
 }
 
-// 點數：Jira 有填就覆寫本地，沒填就保留本地；大型工作與子任務不帶點數；Jira 改成不能填點數的類型時清空；
+// 點數：Jira 有填就覆寫本地，沒填就保留本地（子任務也是）；大型工作不帶點數；Jira 改成大型工作時清空；
 // 超出 0～999 不寫入、列在警告，整批不能因 DB 的 CHECK 失敗（使用者決定）
 func TestImportStoryPoints(t *testing.T) {
 	db := testutil.NewDB(t, "importer")
 	src := newSource(t)
 	thirteen := 13.0 // IINI-2 的 8 點來自 testdata，順便驗 customfield_10016 的解碼
 	src.issue("IINI-1").Fields.StoryPoints = &thirteen
+	two := 2.0
+	src.issue("IINI-3").Fields.StoryPoints = &two
 	run(t, db, src)
 
 	points := func(number int64) *float64 {
@@ -529,10 +531,18 @@ func TestImportStoryPoints(t *testing.T) {
 	if p := points(1); p != nil {
 		t.Errorf("大型工作 IINI-1 不應帶點數，實際 %v", *p)
 	}
+	if p := points(3); p == nil || *p != 2 {
+		t.Errorf("子任務 IINI-3 應帶 Jira 的 2 點，實際 %v", p)
+	}
 
 	db.Exec(`UPDATE issues SET story_points = 5 WHERE number = 2`)
 	db.Exec(`UPDATE issues SET story_points = 3 WHERE number = 5`)
+	src.issue("IINI-3").Fields.StoryPoints = nil
+	db.Exec(`UPDATE issues SET story_points = 1.5 WHERE number = 3`)
 	run(t, db, src)
+	if p := points(3); p == nil || *p != 1.5 {
+		t.Errorf("Jira 沒填時重匯應保留子任務本地的 1.5 點，實際 %v", p)
+	}
 	if p := points(2); p == nil || *p != 8 {
 		t.Errorf("Jira 有填時重匯應覆寫成 8，實際 %v", p)
 	}
