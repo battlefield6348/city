@@ -8,6 +8,7 @@ import type { IssueStatus, IssueType } from '@/api/issues';
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
 import { FLOOR_HEIGHT, MODELS, doorSide, pickModel, type Kit as ModelKit } from './model';
 import { LOT_PAD, ROAD, type Building, type CityLayout, type District, type SignalPost } from './layout';
+import { signalColor } from './traffic';
 import { blockers, clearDistance, landingSpot, moveWithin, walkBounds, type Box, type Point } from './walk';
 
 // 配色：SimCity 的分區色（住宅綠、商業藍、公共紫、工業琥珀）對應單的類型；其餘都是安靜的中性色
@@ -70,9 +71,7 @@ const DASH = 0.8; // 中心虛線一段的長度
 const DASH_GAP = 0.7;
 const ZEBRA_STRIPES = 6;
 const LAMP_SPACING = 7; // 路燈間距
-// 紅綠燈週期（秒）：東西向綠 → 黃 → 紅，南北向反過來；全城同步
-const GREEN_SECONDS = 6;
-const YELLOW_SECONDS = 2;
+// 紅綠燈週期在 traffic.ts（signalColor）：車子停不停跟燈號是同一套
 const SIGNAL_ON = { red: '#FF3B30', yellow: '#FFC400', green: '#2EE66B' } as const;
 const SIGNAL_OFF = '#2A2F36';
 type SignalColor = keyof typeof SIGNAL_ON;
@@ -315,7 +314,7 @@ export class CityScene {
   private props: THREE.Object3D[] = [];
   // 紅綠燈的燈：每座三顆（紅、黃、綠），axis 是它管哪個方向的車；phase 變了才重新上色
   private signals: { mesh: THREE.InstancedMesh; lights: { axis: 'ew' | 'ns'; color: SignalColor }[] } | null = null;
-  private signalPhase = -1;
+  private signalPhase = '';
   // 路燈光暈的貼圖：整個場景共用一張，重建時不釋放，dispose() 才放
   private glowMap = glowTexture();
   // 建築模型：載入完成前（或載入失敗）建築照舊畫成方塊；貼圖跟光暈一樣重建時不放，dispose() 才放
@@ -916,7 +915,7 @@ export class CityScene {
     }
     const mesh = this.addDecor(box, new THREE.MeshBasicMaterial(), items)!;
     this.signals = { mesh, lights };
-    this.signalPhase = -1;
+    this.signalPhase = '';
     this.updateSignals();
     return posts.flatMap((p) => [
       { x: p.x, y: poleH / 2, z: p.z, sx: 0.05, sy: poleH, sz: 0.05 },
@@ -924,24 +923,15 @@ export class CityScene {
     ]);
   }
 
-  // 依時間決定每個方向亮哪一顆，週期內換相位時才重新上色
-  private updateSignals() {
+  // 依時間（秒，跟車流同一個時鐘）決定每個方向亮哪一顆，兩個方向的燈號有變才重新上色
+  private updateSignals(t = performance.now() / 1000) {
     if (!this.signals) return;
-    const cycle = (GREEN_SECONDS + YELLOW_SECONDS) * 2;
-    const t = (performance.now() / 1000) % cycle;
-    const half = GREEN_SECONDS + YELLOW_SECONDS;
-    const phase = t < GREEN_SECONDS ? 0 : t < half ? 1 : t < half + GREEN_SECONDS ? 2 : 3;
+    const phase = `${signalColor('ew', t)}|${signalColor('ns', t)}`;
     if (phase === this.signalPhase) return;
     this.signalPhase = phase;
-    // 相位 0、1 是東西向放行（綠、黃），2、3 是南北向
-    const lit = (axis: 'ew' | 'ns'): SignalColor => {
-      const go = axis === 'ew' ? phase < 2 : phase >= 2;
-      if (!go) return 'red';
-      return phase % 2 === 0 ? 'green' : 'yellow';
-    };
     const { mesh, lights } = this.signals;
     const c = new THREE.Color();
-    lights.forEach((l, i) => mesh.setColorAt(i, c.set(lit(l.axis) === l.color ? SIGNAL_ON[l.color] : SIGNAL_OFF)));
+    lights.forEach((l, i) => mesh.setColorAt(i, c.set(signalColor(l.axis, t) === l.color ? SIGNAL_ON[l.color] : SIGNAL_OFF)));
     mesh.instanceColor!.needsUpdate = true;
   }
 
