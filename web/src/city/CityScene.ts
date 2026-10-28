@@ -1064,7 +1064,13 @@ export class CityScene {
       const mine = cars.filter((c) => c.variant === v);
       if (!mine.length) return;
       // 車輪底部貼地：模型原點不在輪子底
-      const lift = -Math.min(...meshes.map((km) => (km.geo.computeBoundingBox(), km.geo.boundingBox!.min.y))) * CAR_SCALE;
+      const bottom = Math.min(
+        ...meshes.map((km) => {
+          km.geo.computeBoundingBox();
+          return km.geo.boundingBox!.min.y;
+        })
+      );
+      const lift = -bottom * CAR_SCALE;
       const placeholders = mine.map(() => ({ x: 0, y: 0, z: 0 }));
       const group = meshes.map((km) => {
         const mesh = this.addDecor(km.geo.clone(), new THREE.MeshLambertMaterial({ map: km.map, color: km.color }), placeholders, true)!;
@@ -1082,12 +1088,13 @@ export class CityScene {
     const tr = this.traffic.state;
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
+    const pos = new THREE.Vector3();
     const up = new THREE.Vector3(0, 1, 0);
     const scale = new THREE.Vector3(CAR_SCALE, CAR_SCALE, CAR_SCALE);
     for (const { meshes, cars, lift } of this.carGroups) {
       cars.forEach((c, i) => {
         const p = carPose(tr, c);
-        m.compose(new THREE.Vector3(p.x, lift, p.z), q.setFromAxisAngle(up, p.heading), scale);
+        m.compose(pos.set(p.x, lift, p.z), q.setFromAxisAngle(up, p.heading), scale);
         for (const mesh of meshes) mesh.setMatrixAt(i, m);
       });
       for (const mesh of meshes) mesh.instanceMatrix.needsUpdate = true;
