@@ -8,6 +8,7 @@ import type { IssueStatus, IssueType } from '@/api/issues';
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
 import { FLOOR_HEIGHT, MODELS, doorSide, pickModel, type Kit as ModelKit } from './model';
 import { LOT_PAD, ROAD, type Building, type CityLayout, type District, type SignalPost } from './layout';
+import { avatarModelUrl, type Avatar } from './avatars';
 import { carPose, createTraffic, signalColor, stepTraffic, type Car, type Traffic } from './traffic';
 import { blockers, clearDistance, landingSpot, moveWithin, walkBounds, type Box, type Point } from './walk';
 
@@ -88,8 +89,7 @@ const FLY_SECONDS = 0.8; // 進出行走時鏡頭飛過去的時間
 // 第三人稱（V 切換）：鏡頭在視線反方向約 6 公尺、往右偏一點（越過肩膀，角色才不會擋住準心）；被建築擋住就拉近
 const THIRD_DISTANCE = 1.6;
 const THIRD_SHOULDER = 0.3;
-// 自己的角色：Kenney Mini Characters（CC0），縮到約 1.75 公尺高
-const AVATAR_URL = `${import.meta.env.BASE_URL}models/mini-characters/character-male-a.glb`;
+// 自己的角色（Kenney Mini Characters，哪一個由 setAvatar 決定）縮到約 1.75 公尺高
 const AVATAR_HEIGHT = 0.47;
 const AVATAR_HIDE_WITHIN = 0.3; // 第三人稱鏡頭被拉到這麼近（背貼牆）時不畫角色，不然鏡頭在頭裡面
 type AvatarPose = 'idle' | 'walk' | 'sprint';
@@ -351,7 +351,8 @@ export class CityScene {
   // 人站的位置（眼睛高度）：第一人稱鏡頭就在這裡，第三人稱鏡頭在它後上方
   private eye = new THREE.Vector3();
   private thirdPerson = false;
-  // 第三人稱看到的自己：載入前或載入失敗時第三人稱照樣能用，只是看不到角色
+  // 第三人稱看到的自己（avatarName 是目前要的角色）：載入前或載入失敗時第三人稱照樣能用，只是看不到角色
+  private avatarName: Avatar | null = null;
   private avatar: {
     root: THREE.Object3D; mixer: THREE.AnimationMixer; actions: Record<AvatarPose, THREE.AnimationAction>; pose: AvatarPose;
   } | null = null;
@@ -457,16 +458,20 @@ export class CityScene {
     Promise.all(CAR_MODELS.map((m) => loadMeshes(loader, `${CAR_URL}${m}.glb`)))
       .then((cars) => this.useKit(Object.fromEntries(CAR_MODELS.map((m, i) => [m, cars[i]!])), disposeKit, (k) => (this.carKit = k)))
       .catch((err) => console.error('車的模型載入失敗，路上不畫車', err));
-    this.loadAvatar(loader);
   }
 
-  // 角色不在 city 群組裡（重建不動它），只在第三人稱行走時顯示；動畫用 glb 內建的 idle／walk／sprint
-  private loadAvatar(loader: GLTFLoader) {
-    loader
-      .loadAsync(AVATAR_URL)
+  /**
+   * 換成登入者選的角色（第三人稱看得到）。同一個不重載；載入途中又換了，只留最後一個。
+   * 角色不在 city 群組裡（重建不動它），只在第三人稱行走時顯示；動畫用 glb 內建的 idle／walk／sprint。
+   */
+  setAvatar(name: Avatar) {
+    if (name === this.avatarName) return;
+    this.avatarName = name;
+    new GLTFLoader()
+      .loadAsync(avatarModelUrl(name))
       .then((gltf) => {
         const root = gltf.scene;
-        if (this.disposed) return disposeObject(root);
+        if (this.disposed || this.avatarName !== name) return disposeObject(root);
         root.scale.setScalar(AVATAR_HEIGHT / new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3()).y);
         root.traverse((o) => (o.castShadow = o instanceof THREE.Mesh));
         root.visible = false;
@@ -474,10 +479,27 @@ export class CityScene {
         const action = (name: AvatarPose) => mixer.clipAction(THREE.AnimationClip.findByName(gltf.animations, name)!);
         const actions = { idle: action('idle'), walk: action('walk'), sprint: action('sprint') };
         actions.idle.play();
+        // 行走中換角色：站在原地、面向原本的方向
+        if (this.avatar) {
+          root.position.copy(this.avatar.root.position);
+          root.rotation.copy(this.avatar.root.rotation);
+        }
+        this.dropAvatar();
         this.scene.add(root);
         this.avatar = { root, mixer, actions, pose: 'idle' };
       })
-      .catch((err) => console.error('角色模型載入失敗，第三人稱看不到角色', err));
+      .catch((err) => {
+        console.error('角色模型載入失敗，第三人稱看不到角色', err);
+        if (this.avatarName === name) this.avatarName = null; // 之後再設同一個會重試
+      });
+  }
+
+  private dropAvatar() {
+    if (!this.avatar) return;
+    this.avatar.mixer.stopAllAction();
+    this.scene.remove(this.avatar.root);
+    disposeObject(this.avatar.root);
+    this.avatar = null;
   }
 
   // 載入完成：場景已經 dispose 就放掉，否則記下來並重建
@@ -784,10 +806,7 @@ export class CityScene {
     if (this.models) disposeModels(this.models);
     if (this.decorKit) disposeKit(this.decorKit);
     if (this.carKit) disposeKit(this.carKit);
-    if (this.avatar) {
-      this.avatar.mixer.stopAllAction();
-      disposeObject(this.avatar.root);
-    }
+    this.dropAvatar();
     cancelAnimationFrame(this.frame);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);

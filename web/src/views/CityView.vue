@@ -6,6 +6,7 @@ import { NButton, NDrawer, NDrawerContent, NSelect, NSpace, NSpin, useMessage } 
 import { api } from '@/api/client';
 import { STATUS_LABELS, TYPE_LABELS, type IssueDetail, type IssueSummary } from '@/api/issues';
 import type { Sprint } from '@/api/sprints';
+import { avatarOf } from '@/city/avatars';
 import { BLUEPRINT, CRANE, CityScene, FLAG, LOT_COLOR, SCAFFOLD, TYPE_COLORS, type CityMode } from '@/city/CityScene';
 import { layoutCity, STAGE_LABELS, type Building, type Stage } from '@/city/layout';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
@@ -112,8 +113,12 @@ onMounted(async () => {
   if (import.meta.env.DEV) (window as unknown as { __city: CityScene }).__city = scene.value;
   scene.value.setTheme(theme.isDark);
   scene.value.setPaused(!!openKey.value);
+  if (myAvatar.value) scene.value.setAvatar(myAvatar.value);
   await load(true);
 });
+// 第三人稱的角色是登入者選的（存在帳號上，選單「選擇角色」改了馬上換）
+const myAvatar = computed(() => (auth.user ? avatarOf(auth.user) : null));
+watch(myAvatar, (a) => a && scene.value?.setAvatar(a));
 // 深色模式是夜晚的城市；切換時鏡頭不動
 watch(
   () => theme.isDark,

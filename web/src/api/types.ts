@@ -7,6 +7,8 @@ export interface User {
   email: string | null;
   role: Role;
   active: boolean;
+  // 城市行走的角色（male-a～f、female-a～f）；null＝沒選過，畫面依 id 輪流（@/city/avatars 的 avatarOf）
+  avatar: string | null;
   created_at: string;
   updated_at: string;
 }

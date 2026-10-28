@@ -63,5 +63,10 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  return { token, user, isAdmin, canEdit, clear, login, logout, ensureUser };
+  // 選城市角色；null 清回預設（依 id 輪流）
+  async function setAvatar(avatar: string | null) {
+    user.value = await api<User>('PUT', '/me/avatar', { avatar });
+  }
+
+  return { token, user, isAdmin, canEdit, clear, login, logout, ensureUser, setAvatar };
 });
