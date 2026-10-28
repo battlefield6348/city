@@ -83,3 +83,30 @@ export function landingSpot(point: Point, boxes: Box[], bounds: Box): Point {
   }
   return p;
 }
+
+/** 從 from 往 to 能走多遠才碰到方框（slab 法求線段進入方框的位置），第三人稱鏡頭用來拉近；起點在方框裡回 0。 */
+export function clearDistance(from: Point, to: Point, boxes: Box[]): number {
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  const len = Math.hypot(dx, dz);
+  let t = 1;
+  for (const b of boxes) {
+    let lo = 0;
+    let hi = 1;
+    for (const [p, d, min, max] of [
+      [from.x, dx, b.minX, b.maxX],
+      [from.z, dz, b.minZ, b.maxZ]
+    ] as const) {
+      if (d === 0) {
+        if (p <= min || p >= max) hi = -1;
+        continue;
+      }
+      const a = (min - p) / d;
+      const c = (max - p) / d;
+      lo = Math.max(lo, Math.min(a, c));
+      hi = Math.min(hi, Math.max(a, c));
+    }
+    if (lo < hi) t = Math.min(t, lo);
+  }
+  return t * len;
+}

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Building, CityLayout } from './layout';
 import { ROAD } from './layout';
-import { PLAYER_RADIUS, blockers, landingSpot, moveWithin, walkBounds } from './walk';
+import { PLAYER_RADIUS, blockers, clearDistance, landingSpot, moveWithin, walkBounds } from './walk';
 
 function building(key: string, x: number, z: number, floors: number, size = 2): Building {
   return {
@@ -81,5 +81,32 @@ describe('walk', () => {
       x: bounds.maxX - PLAYER_RADIUS,
       z: bounds.minZ + PLAYER_RADIUS
     });
+  });
+});
+
+describe('clearDistance', () => {
+  const boxes = blockers(city());
+  const edge = 1 + PLAYER_RADIUS;
+
+  it('中間沒有建築時回全長', () => {
+    expect(clearDistance({ x: -5, z: 3 }, { x: 5, z: 3 }, boxes)).toBeCloseTo(10);
+    expect(clearDistance({ x: 6, z: 0 }, { x: 6, z: 4 }, boxes)).toBeCloseTo(4);
+  });
+
+  it('中間有建築時停在牆前', () => {
+    // 從西邊往東看向建築：牆在 x = -edge
+    expect(clearDistance({ x: -5, z: 0 }, { x: 5, z: 0 }, boxes)).toBeCloseTo(5 - edge);
+    // 斜的：從 (-5, -5) 往 (5, 5)，先碰到 x = -edge 或 z = -edge（兩者同時）
+    expect(clearDistance({ x: -5, z: -5 }, { x: 5, z: 5 }, boxes)).toBeCloseTo((5 - edge) * Math.SQRT2);
+    // 從南邊往北
+    expect(clearDistance({ x: 0.5, z: 4 }, { x: 0.5, z: -4 }, boxes)).toBeCloseTo(4 - edge);
+  });
+
+  it('角色貼著牆、鏡頭在牆裡時回 0，不回負值', () => {
+    const d = clearDistance({ x: -edge - 0.001, z: 0 }, { x: 2, z: 0 }, boxes);
+    expect(d).toBeGreaterThanOrEqual(0);
+    expect(d).toBeLessThan(0.01);
+    // 起點已在方框裡（不該發生）也不回負值
+    expect(clearDistance({ x: 0, z: 0 }, { x: 3, z: 0 }, boxes)).toBe(0);
   });
 });

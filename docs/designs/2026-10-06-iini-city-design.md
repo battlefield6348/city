@@ -76,7 +76,7 @@
 | S19 | 城市房子外觀 | DONE | S14 | 建築是 Kenney 零件拼的房子（有窗、一樓有門、蓋完有屋頂），外牆是類型色、未完成樓層仍是藍圖，空地／鷹架／起重機／旗子照舊；點擊開面板、篩選變淡、行走碰撞照常；白天夜晚截圖；FPS 記錄並跟改前約 18（swiftshader）比較 | 9fcbd37..4c72841 |
 | S20 | 城市街景裝飾 | DONE | S19 | 街區空地有樹與花台，不壓建築、不在路上、不跟路燈紅綠燈重疊；點不到、篩選不變淡；白天夜晚截圖 | ac0e828..de37d97 |
 | S21 | 城市房子改用整棟模型 | DONE | S20 | 蓋好的建築是 Suburban 住宅／Commercial 大樓／摩天樓（依蓋好層數挑），高度等於蓋好層數 × 層高、上面接藍圖樓層；牆是素材原色、點綴色換成類型色；點擊、篩選、碰撞照常；白天夜晚截圖；FPS 記錄 | 4d8e6d5..a456493 |
-| S22 | 城市角色與第三人稱視角 | TODO | S21 | 走進城市後按 `V` 切第一／第三人稱；第三人稱看得到自己的角色，站、走、跑動作不同；鏡頭被建築擋住時拉近、不鑽進牆；碰撞、準心點建築開面板、`Q` 回俯瞰照常；白天夜晚截圖 | |
+| S22 | 城市角色與第三人稱視角 | IN_PROGRESS | S21 | 走進城市後按 `V` 切第一／第三人稱；第三人稱看得到自己的角色，站、走、跑動作不同；鏡頭被建築擋住時拉近、不鑽進牆；碰撞、準心點建築開面板、`Q` 回俯瞰照常；白天夜晚截圖 | 0ebd44b.. |
 | S23 | 城市路上跑車 | TODO | S22 | 俯瞰與行走都看得到車靠右沿路開、在路口轉彎、紅燈停綠燈走；車不出路面、點不到、篩選不變淡；FPS 跟 S21 比 | |
 
 - 狀態只有 `TODO`、`IN_PROGRESS`、`BLOCKED`、`DONE`；同一時間最多一段 `IN_PROGRESS`
@@ -378,6 +378,8 @@ S20 code review 後調整（2026-10-27）：裝飾與房子模型分開載入，
 假設：進入行走預設第一人稱（維持現在行為），`V` 切換；角色用 Kenney Mini Characters（CC0）；鏡頭在角色後上方，從角色往鏡頭方向碰到建築方框就拉近；詳細面板開著時人暫停（照 S14）。
 
 開工前提：下載 Mini Characters（kenney.nl 素材頁標 CC0、有 Animation；2026-10-28 用 curl 下載時被官網防機器人檢查擋下，使用者同意改用帶瀏覽器 UA 與 cookie 的 curl），確認有 glb、動畫名稱（站、走、跑）、檔案大小；沒有走路動畫時停下問使用者（改 Blocky Characters 或不擺腿）。
+
+開工前提查證結果（2026-10-28）：kenney.nl 的下載連結 curl 拿不到（回 `Download link expired or invalid.`），使用者的瀏覽器也下載不了；改從 OpenGameArt 上 Kenney 本人上傳的副本下載（`https://opengameart.org/sites/default/files/kenney_mini-characters.zip`、`kenney_car-kit_3.0.zip`，`License.txt` 都是 CC0）。Mini Characters 有 `GLB format/`（12 個角色 `character-male-a`～`f`、`character-female-a`～`f`，各約 240 KB、約 730 個三角形，共用 `Textures/colormap.png`），每個 glb 內含 32 段動畫，用得到的是 `idle`、`walk`、`sprint`；原始高約 0.67～0.72、半寬 0.38，腳底在 y = 0。Car Kit 3.0 有 `GLB format/`（`sedan`、`taxi`、`suv`、`van`、`police`、`hatchback-sports`、`sedan-sports`、`delivery`、`truck`、`ambulance`、`garbage-truck`、`firetruck` 等，各約 170～260 KB、2,000～3,100 個三角形，共用 `Textures/colormap.png`），車身長沿 z（約 2.5～3.4）、寬沿 x 約 1.3～1.6、輪子底 y ≈ −0.3；車頭朝 +z 或 −z 留到 S23 截圖確認。
 
 - **S22-1** 第三人稱鏡頭的碰撞距離（純函式）
   - 檔案：`web/src/city/walk.ts`（`clearDistance(from, to, boxes)`：從角色往鏡頭方向，碰到建築方框就停在牆前）、`web/src/city/walk.test.ts`
