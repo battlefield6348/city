@@ -43,12 +43,11 @@ func createIssue(t *testing.T, e *testutil.Env, token string, body map[string]an
 
 func TestOnlyOneActiveSprint(t *testing.T) {
 	e := testutil.NewEnv(t, "sprint")
-	e.SeedUser("ruby", "ruby-pass", user.RoleMember)
+	e.SeedUser("ruby", "ruby-pass", user.RoleAdmin)
 	token := e.Login("ruby", "ruby-pass")
 	s1 := createSprint(t, e, token, "IINI 衝刺 1")
 	s2 := createSprint(t, e, token, "IINI 衝刺 2")
 
-	// member 就能開始 Sprint（使用者決定）
 	if w := e.Do("POST", fmt.Sprintf("/api/sprints/%d/start", s1.ID), token, map[string]any{}); w.Code != http.StatusOK {
 		t.Fatalf("開始第一個 Sprint 應回 200，實際 %d: %s", w.Code, w.Body)
 	}
@@ -75,7 +74,7 @@ func TestOnlyOneActiveSprint(t *testing.T) {
 
 func TestMoveIssueIntoSprint(t *testing.T) {
 	e := testutil.NewEnv(t, "sprint")
-	e.SeedUser("ruby", "ruby-pass", user.RoleMember)
+	e.SeedUser("ruby", "ruby-pass", user.RoleAdmin)
 	token := e.Login("ruby", "ruby-pass")
 	s := createSprint(t, e, token, "IINI 衝刺 1")
 	epic := createIssue(t, e, token, map[string]any{"type": "epic", "summary": "大型工作"})
@@ -123,7 +122,7 @@ func TestMoveIssueIntoSprint(t *testing.T) {
 // 一人結束 Sprint（未完成移到 S2），同時另一人把單移到 S2，不能死鎖。
 func TestCompleteAndMoveNoDeadlock(t *testing.T) {
 	e := testutil.NewEnv(t, "sprint")
-	e.SeedUser("ruby", "ruby-pass", user.RoleMember)
+	e.SeedUser("ruby", "ruby-pass", user.RoleAdmin)
 	token := e.Login("ruby", "ruby-pass")
 
 	for round := 0; round < 20; round++ {
@@ -160,7 +159,7 @@ func TestCompleteAndMoveNoDeadlock(t *testing.T) {
 // 已結束 Sprint 裡沒 Done 的單算 Backlog；也能改成大型工作（順便移出舊 Sprint）。
 func TestClosedSprintUnfinishedIsBacklog(t *testing.T) {
 	e := testutil.NewEnv(t, "sprint")
-	e.SeedUser("ruby", "ruby-pass", user.RoleMember)
+	e.SeedUser("ruby", "ruby-pass", user.RoleAdmin)
 	token := e.Login("ruby", "ruby-pass")
 	s := createSprint(t, e, token, "IINI 衝刺 1")
 	reopened := createIssue(t, e, token, map[string]any{"type": "story", "summary": "重新打開", "sprint_id": s.ID, "status": "done"})
@@ -200,7 +199,7 @@ func TestClosedSprintUnfinishedIsBacklog(t *testing.T) {
 // 開始 Sprint 一律從今天開始；結束日＝今天＋原計畫長度（沒有就 14 天）。
 func TestStartDates(t *testing.T) {
 	e := testutil.NewEnv(t, "sprint")
-	e.SeedUser("ruby", "ruby-pass", user.RoleMember)
+	e.SeedUser("ruby", "ruby-pass", user.RoleAdmin)
 	token := e.Login("ruby", "ruby-pass")
 	y, m, d := time.Now().Date()
 	today := time.Date(y, m, d, 0, 0, 0, 0, time.Local)
@@ -238,5 +237,36 @@ func TestStartDates(t *testing.T) {
 	bad := createSprint(t, e, token, "錯的結束日")
 	if code, s = start(bad.ID, map[string]any{"end_date": ymd(today.AddDate(0, 0, -1))}); code != http.StatusBadRequest {
 		t.Fatalf("結束日早於開始日應回 400，實際 %d %v", code, s)
+	}
+}
+
+// 建立、開始、結束 Sprint 只給管理員；成員仍能改名稱與目標（使用者決定）。
+func TestSprintAdminOnly(t *testing.T) {
+	e := testutil.NewEnv(t, "sprint")
+	e.SeedUser("ruby", "ruby-pass", user.RoleAdmin)
+	e.SeedUser("mia", "mia-pass", user.RoleMember)
+	admin := e.Login("ruby", "ruby-pass")
+	member := e.Login("mia", "mia-pass")
+	s := createSprint(t, e, admin, "IINI 衝刺 1")
+
+	if w := e.Do("POST", "/api/sprints", member, map[string]any{}); w.Code != http.StatusForbidden {
+		t.Errorf("成員建立 Sprint 應回 403，實際 %d: %s", w.Code, w.Body)
+	}
+	if w := e.Do("POST", fmt.Sprintf("/api/sprints/%d/start", s.ID), member, map[string]any{}); w.Code != http.StatusForbidden {
+		t.Errorf("成員開始 Sprint 應回 403，實際 %d: %s", w.Code, w.Body)
+	}
+	if w := e.Do("PATCH", fmt.Sprintf("/api/sprints/%d", s.ID), member, map[string]any{"goal": "成員改目標"}); w.Code != http.StatusOK {
+		t.Errorf("成員改 Sprint 目標應回 200，實際 %d: %s", w.Code, w.Body)
+	}
+	if w := e.Do("POST", fmt.Sprintf("/api/sprints/%d/start", s.ID), admin, map[string]any{}); w.Code != http.StatusOK {
+		t.Fatalf("管理員開始 Sprint 應回 200，實際 %d: %s", w.Code, w.Body)
+	}
+	if w := e.Do("POST", fmt.Sprintf("/api/sprints/%d/complete", s.ID), member, map[string]any{"move_to": nil}); w.Code != http.StatusForbidden {
+		t.Errorf("成員結束 Sprint 應回 403，實際 %d: %s", w.Code, w.Body)
+	}
+	var state string
+	e.DB.Raw(`SELECT state FROM sprints WHERE id = ?`, s.ID).Scan(&state)
+	if state != "active" {
+		t.Errorf("成員結束被擋後應仍是 active，實際 %s", state)
 	}
 }

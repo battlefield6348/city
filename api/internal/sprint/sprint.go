@@ -64,13 +64,14 @@ func respondErr(c *gin.Context, err error, fallback string) {
 	}
 }
 
-// Register 掛上 Sprint API；所有登入者都能操作（使用者決定）。
-func Register(g *gin.RouterGroup, db *gorm.DB) {
+// Register 掛上 Sprint API；建立、開始、結束只給管理員（requireAdmin，常被誤按，使用者決定），
+// 改名稱、目標、日期所有能編輯的人都可以。
+func Register(g *gin.RouterGroup, db *gorm.DB, requireAdmin gin.HandlerFunc) {
 	g.GET("", list(db))
-	g.POST("", create(db))
+	g.POST("", requireAdmin, create(db))
 	g.PATCH("/:id", update(db))
-	g.POST("/:id/start", start(db))
-	g.POST("/:id/complete", complete(db))
+	g.POST("/:id/start", requireAdmin, start(db))
+	g.POST("/:id/complete", requireAdmin, complete(db))
 }
 
 // list 依「進行中 → 未開始（舊到新）→ 已結束（新到舊）」排序。

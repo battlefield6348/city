@@ -52,7 +52,7 @@ func NewRouter(db *gorm.DB, cfg Config) *gin.Engine {
 	authed := api.Group("", auth.Middleware(db), auth.RequireWriter)
 	user.RegisterDirectory(authed, db)
 	issue.Register(authed.Group("/issues"), db, auth.RequireAdmin)
-	sprint.Register(authed.Group("/sprints"), db)
+	sprint.Register(authed.Group("/sprints"), db, auth.RequireAdmin)
 	comment.Register(authed, db)
 	attachment.Register(authed, db, cfg.AttachmentsDir)
 	return r

@@ -158,7 +158,7 @@ onBeforeUnmount(offChange);
             依大型工作分區塊
           </label>
           <n-select v-model:value="assignee" :options="assigneeOptions" clearable placeholder="全部負責人" style="width: 160px" />
-          <n-button v-if="auth.canEdit" @click="showComplete = true">結束 Sprint</n-button>
+          <n-button v-if="auth.isAdmin" @click="showComplete = true">結束 Sprint</n-button>
         </n-space>
       </n-space>
 
