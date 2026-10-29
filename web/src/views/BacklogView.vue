@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { NButton, NDatePicker, NDrawer, NDrawerContent, NEmpty, NInput, NSelect, NSpace, NSpin, NTag, useMessage } from 'naive-ui';
 
 import { api } from '@/api/client';
-import { STATUS_LABELS, STATUS_TAG, TYPE_LABELS, type IssueDetail, type IssueSummary } from '@/api/issues';
+import { STATUS_LABELS, STATUS_TAG, TYPE_LABELS, toOptions, type IssueDetail, type IssueSummary } from '@/api/issues';
 import { BACKLOG, SPRINT_TYPES, toSprintId, type Sprint } from '@/api/sprints';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
 import StartSprintModal from '@/sprints/StartSprintModal.vue';
+import { matchesFilter, type BacklogFilter } from '@/sprints/filter';
 import { sumPoints } from '@/sprints/points';
 import { useAuthStore } from '@/stores/auth';
 import { usePeopleStore } from '@/stores/people';
@@ -66,6 +67,15 @@ const byNumber = (a: IssueSummary, b: IssueSummary) => Number(a.key.slice(5)) - 
 // 停在已結束 Sprint 裡的單也算 Backlog（使用者決定），所以判斷「不在任何進行中／未開始的 Sprint」
 const openSprintIds = computed(() => new Set(sprints.value.map((s) => s.id)));
 const inBacklog = (i: IssueSummary) => i.sprint_id === null || !openSprintIds.value.has(i.sprint_id);
+// 篩選（前端過濾）：區塊標題的張數、點數維持整個區塊的（跟看板一樣），篩選中另外顯示符合幾張
+const filter = reactive<BacklogFilter>({ types: [], statuses: [], assignee: null });
+const filtering = computed(() => filter.types.length > 0 || filter.statuses.length > 0 || filter.assignee !== null);
+const typeOptions = SPRINT_TYPES.map((t) => ({ label: TYPE_LABELS[t], value: t }));
+const assigneeOptions = computed(() => [
+  { label: '我的', value: 'me' as const },
+  { label: '未指派', value: 'none' as const },
+  ...people.filterOptions
+]);
 const sections = computed(() =>
   [
     ...sprints.value.map((s) => ({
@@ -73,7 +83,11 @@ const sections = computed(() =>
       issues: issues.value.filter((i) => i.sprint_id === s.id).sort(byNumber)
     })),
     { sprint: null, issues: issues.value.filter((i) => inBacklog(i) && i.status !== 'done').sort(byNumber) }
-  ].map((sec) => ({ ...sec, points: sumPoints(sec.issues) }))
+  ].map((sec) => ({
+    ...sec,
+    points: sumPoints(sec.issues),
+    shown: sec.issues.filter((i) => matchesFilter(i, filter, auth.user?.id ?? null))
+  }))
 );
 
 const moveOptions = computed(() => [
@@ -178,6 +192,11 @@ onBeforeUnmount(offChange);
         <n-button v-if="auth.isAdmin" @click="createSprint">建立 Sprint</n-button>
       </n-space>
     </n-space>
+    <n-space style="margin-bottom: 12px" data-testid="backlog-filters">
+      <n-select v-model:value="filter.types" :options="typeOptions" multiple clearable placeholder="類型" style="width: 200px" />
+      <n-select v-model:value="filter.statuses" :options="toOptions(STATUS_LABELS)" multiple clearable placeholder="狀態" style="width: 220px" />
+      <n-select v-model:value="filter.assignee" :options="assigneeOptions" clearable filterable placeholder="負責人" style="width: 160px" />
+    </n-space>
 
     <section v-for="sec in sections" :key="`${sec.sprint?.id ?? 'backlog'}-${renderSeq}`" class="section" :data-sprint="sec.sprint?.id ?? 'backlog'">
       <n-space justify="space-between" align="center" class="section-head">
@@ -218,13 +237,14 @@ onBeforeUnmount(offChange);
           <span class="muted" data-testid="section-points">
             {{ sec.issues.length }} 張 · {{ sec.points.total }} 點<template v-if="sec.sprint">／已完成 {{ sec.points.done }} 點</template>
           </span>
+          <span v-if="filtering" class="muted" data-testid="section-shown">符合 {{ sec.shown.length }} 張</span>
           <n-button v-if="auth.isAdmin && sec.sprint?.state === 'future'" size="small" @click="starting = sec.sprint">開始 Sprint</n-button>
           <n-button v-if="auth.isAdmin && sec.sprint?.state === 'active'" size="small" @click="completing = sec.sprint">結束 Sprint</n-button>
         </n-space>
       </n-space>
 
-      <n-empty v-if="!sec.issues.length" size="small" description="沒有單" />
-      <div v-for="i in sec.issues" :key="i.key" class="row" :data-key="i.key">
+      <n-empty v-if="!sec.shown.length" size="small" :description="sec.issues.length ? '沒有符合的單' : '沒有單'" />
+      <div v-for="i in sec.shown" :key="i.key" class="row" :data-key="i.key">
         <span class="key" @click="open(i.key)">{{ i.key }}</span>
         <n-tag size="tiny">{{ TYPE_LABELS[i.type] }}</n-tag>
         <span class="summary" @click="open(i.key)">{{ i.summary }}</span>
