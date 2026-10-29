@@ -5,7 +5,7 @@ import { ROAD } from './layout';
 // 到路口用二次貝茲曲線轉到相連的另一段路（隨機挑，不迴轉）；終點路口有紅綠燈時，不是綠燈就停在斑馬線前；
 // 同車道跟前車保持距離；下一條車道的起點有車（或有車正轉進去）就在路口外等，路口裡不停車；
 // 一個路口同時只讓一台車在裡面（交叉的車不會互相穿過）。車是環境：不擋人、不參與點擊與篩選。
-// 被搶走的車（free）離開車流：停在原地或由玩家開，不擋車流的車；玩家（走路的人或正在開的車）另外當障礙傳進 stepTraffic。
+// 被搶走的車（free）離開車流：停在原地或由玩家開，不算車道上的前車；停著的車、走路的人、正在開的車由場景當障礙傳進 stepTraffic。
 
 // 紅綠燈週期（秒）：東西向綠 → 黃 → 紅，南北向反過來；全城同步（場景的燈號也用這裡算）
 export const GREEN_SECONDS = 6;
@@ -28,6 +28,7 @@ export const LANE_OFFSET = ROAD / 4; // 車道中心離路中心線多遠（路�
 export const CAR_SPEED = 3; // 單位/秒，約 40 公里/時
 const CAR_GAP = 1.6; // 同車道前後兩車中心的最小距離（一台車約 1.2 長）
 const CAR_HALF = 0.65; // 停車時車頭到車身中心
+const REROUTE_SECONDS = 5; // 下一條路起點塞住等這麼久就改挑別條（不然一台停著的車會讓整座城慢慢卡死）
 const AHEAD = CAR_GAP; // 前方障礙點在這個距離內就停
 const CAR_HALF_WIDTH = 0.3; // 障礙離車身中心線近於 CAR_HALF_WIDTH + 障礙的半徑才算擋在前面
 const STOP_LINE = ROAD / 2 + 0.25 + 0.7; // 斑馬線外緣離路口中心多遠（場景的斑馬線從 ROAD / 2 + 0.25 開始、深 0.7）
@@ -70,6 +71,7 @@ export interface Car {
   variant: number; // 哪一款車（0～variants-1）
   next?: number; // 開到車道終點時挑好的下一條車道（還在路口外等它空出來）
   free?: { x: number; z: number; heading: number }; // 離開車流（被搶走）：不再跟車道走，位置由場景決定
+  waited?: number; // 因為 next 的起點塞住，在停止線或路口外緣等了幾秒
 }
 
 export interface Traffic {
@@ -182,9 +184,26 @@ export function stepTraffic(tr: Traffic, dt: number, t: number, obstacles: Obsta
   });
   const taken = (k: string, i: number) => busy.has(k) && busy.get(k) !== i;
   // 進得了路口：路口沒有別的車，要轉進短路段的話另一頭也沒有
+  // 被障礙擋住的路口（裡面有停著的車、人）不開進去，在外面等；被擋住的車道（障礙在車道上或終點路口被擋）
+  // 挑下一條時避開，只有已經開進去的車排隊——不然轉彎轉到一半被擋住，會一直占著路口
+  const avoid = blockedArea(tr, obstacles);
   const clear = (lane: Lane, next: number, i: number) => {
     const n = tr.lanes[next]!;
-    return !taken(lane.to, i) && (n.length > 0 || !taken(n.to, i));
+    const open = (k: string) => !taken(k, i) && !avoid.nodes.has(k);
+    return open(lane.to) && (n.length > 0 || open(n.to));
+  };
+  // next 的起點塞住（紅燈、路口有車這種會自己解開的不算）：等超過 REROUTE_SECONDS 改挑別條。
+  // waiting 是車已經停在等的位置上，開過來的途中不計時
+  const pick = (c: Car, skip?: number) => pickNext(tr, c.lane, avoid.lanes, skip);
+  const jammed = (c: Car, i: number, waiting: boolean) => {
+    if (free(c.next!, i)) return (c.waited = 0), false;
+    if (!waiting) return true;
+    c.waited = (c.waited ?? 0) + dt;
+    if (c.waited > REROUTE_SECONDS) {
+      c.next = pick(c, c.next);
+      c.waited = 0;
+    }
+    return !free(c.next!, i);
   };
   tr.cars.forEach((c, i) => {
     if (c.free || blocked(tr, c, obstacles)) return;
@@ -200,8 +219,9 @@ export function stepTraffic(tr: Traffic, dt: number, t: number, obstacles: Obsta
     let limit = lane.length;
     if (lane.signal && c.s <= lane.stopAt + 1e-9) {
       // 停止線前先挑好下一條：不是綠燈、或下一條起點塞住，都停在停止線——過了停止線的車一定開得進路口，不會在路口邊等到變紅燈
-      c.next ??= pickNext(tr, c.lane);
-      if (signalColor(lane.signal, t) !== 'green' || !free(c.next, i) || !clear(lane, c.next, i)) limit = lane.stopAt;
+      c.next ??= pick(c);
+      const atLine = c.s >= lane.stopAt - 1e-9;
+      if (signalColor(lane.signal, t) !== 'green' || jammed(c, i, atLine) || !clear(lane, c.next, i)) limit = lane.stopAt;
     }
     // 前車：s 比較大的；一樣大時（同一格進同一條車道，預約之後不該發生）用順序分前後，才不會互相看不到而疊在一起
     for (const o of occupied) {
@@ -211,9 +231,9 @@ export function stepTraffic(tr: Traffic, dt: number, t: number, obstacles: Obsta
     if (c.s < lane.length) return;
     // 到路口外緣：沒燈的路口（轉角）或停不下來的短路段才會在這裡挑下一條；起點塞住、或前方是紅燈（短路段；
     // 或過了停止線後下一條剛好被別的車轉進去、等到變紅燈），就在這裡等，不進路口
-    c.next ??= pickNext(tr, c.lane);
+    c.next ??= pick(c);
     if ((lane.signal || lane.through) && signalColor(lane.axis, t) === 'red') return;
-    if (!free(c.next, i) || !clear(lane, c.next, i)) return;
+    if (jammed(c, i, true) || !clear(lane, c.next, i)) return;
     c.turn = startTurn(tr, c.lane, c.next);
     busy.set(lane.to, i);
     if (!tr.lanes[c.next]!.length) hold(tr.lanes[c.next]!, i);
@@ -238,14 +258,41 @@ function blocked(tr: Traffic, c: Car, obstacles: Obstacle[]) {
 
 // 從終點路口出發的車道隨機挑一條：不挑同一段路（死路才迴轉）；兩個路口貼著的短路段只准同方向直行進去，
 // 從側面轉進去的話，短路段終點的燈跟這個路口放行的方向相反，等於一定碰到紅燈
-function pickNext(tr: Traffic, from: number): number {
+// 被障礙擋住的路口（障礙離路口中心 ROAD / 2 + r 內）與車道（障礙在車道上：離中心線 CAR_HALF_WIDTH + r 內、
+// 在兩端之間；或終點路口被擋）
+function blockedArea(tr: Traffic, obstacles: Obstacle[]) {
+  const nodes = new Set<string>();
+  const lanes = new Set<number>();
+  if (!obstacles.length) return { nodes, lanes };
+  for (const k of tr.out.keys()) {
+    const [x, z] = k.split(',').map(Number) as [number, number];
+    if (obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < ROAD / 2 + o.r)) nodes.add(k);
+  }
+  tr.lanes.forEach((l, k) => {
+    const onLane = obstacles.some((o) => {
+      const dx = o.x - l.start.x;
+      const dz = o.z - l.start.z;
+      const along = dx * l.dir.x + dz * l.dir.z;
+      return along > -CAR_HALF && along < l.length + CAR_HALF && Math.abs(dx * l.dir.z - dz * l.dir.x) < CAR_HALF_WIDTH + o.r;
+    });
+    if (onLane || nodes.has(l.to)) lanes.add(k);
+  });
+  return { nodes, lanes };
+}
+
+function pickNext(tr: Traffic, from: number, blocked: Set<number>, skip?: number): number {
   const lane = tr.lanes[from]!;
   const all = tr.out.get(lane.to) ?? [];
-  const options = all.filter((k) => {
+  const legal = all.filter((k) => {
     const n = tr.lanes[k]!;
-    return n.road !== lane.road && !(n.through && n.axis !== lane.axis);
+    return !(n.through && n.axis !== lane.axis);
   });
-  const pool = options.length ? options : all;
+  const options = legal.filter((k) => tr.lanes[k]!.road !== lane.road);
+  // 先避開被擋住的車道、塞住改道時不要又挑同一條（skip）；都被擋（例如轉角只有一條路）就迴轉；都不行才退回原本的選項
+  const ok = (k: number) => k !== skip && !blocked.has(k);
+  const open = options.filter(ok);
+  const back = legal.filter(ok);
+  const pool = open.length ? open : back.length ? back : options.length ? options : all;
   return pool[Math.floor(rand(tr) * pool.length)]!;
 }
 

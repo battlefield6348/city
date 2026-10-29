@@ -1214,12 +1214,14 @@ export class CityScene {
 
   // 車流要讓的：停著的車（停在車道上就一直塞，使用者決定）、行走中的人或正在開的車
   private obstacles(): Obstacle[] {
-    const parked = (this.traffic?.state.cars ?? [])
+    const list: Obstacle[] = (this.traffic?.state.cars ?? [])
       .filter((c) => c.free && c !== this.driving?.car)
       .map((c) => ({ x: c.free!.x, z: c.free!.z, r: CAR_RADIUS }));
-    if (this.mode !== 'walk' || this.flight) return parked;
-    if (this.driving) return [...parked, { x: this.driving.state.x, z: this.driving.state.z, r: CAR_RADIUS }];
-    return [...parked, { x: this.eye.x, z: this.eye.z, r: PLAYER_RADIUS }];
+    if (this.mode === 'walk' && !this.flight) {
+      const d = this.driving?.state;
+      list.push(d ? { x: d.x, z: d.z, r: CAR_RADIUS } : { x: this.eye.x, z: this.eye.z, r: PLAYER_RADIUS });
+    }
+    return list;
   }
 
   private redrawCars() {

@@ -50,6 +50,25 @@ function cities(count: number): CityLayout[] {
   return out;
 }
 
+// 兩台車的車身（長 1.2、寬 0.6 的旋轉方框）有沒有重疊：分離軸法，兩台車各自的前後、左右兩軸都分得開就沒重疊
+function overlap(a: { x: number; z: number; heading: number }, b: { x: number; z: number; heading: number }) {
+  const corners = (p: typeof a) =>
+    [[0.6, 0.3], [0.6, -0.3], [-0.6, 0.3], [-0.6, -0.3]].map(([f, r]) => ({
+      x: p.x + Math.sin(p.heading) * f! + Math.cos(p.heading) * r!,
+      z: p.z + Math.cos(p.heading) * f! - Math.sin(p.heading) * r!
+    }));
+  const ca = corners(a);
+  const cb = corners(b);
+  for (const p of [a, b]) {
+    for (const ax of [{ x: Math.sin(p.heading), z: Math.cos(p.heading) }, { x: Math.cos(p.heading), z: -Math.sin(p.heading) }]) {
+      const pa = ca.map((c) => c.x * ax.x + c.z * ax.z);
+      const pb = cb.map((c) => c.x * ax.x + c.z * ax.z);
+      if (Math.max(...pa) < Math.min(...pb) + 1e-6 || Math.max(...pb) < Math.min(...pa) + 1e-6) return false;
+    }
+  }
+  return true;
+}
+
 // 跑 seconds 秒（每格 0.1 秒），每格呼叫 check
 function run(tr: Traffic, seconds: number, check: (t: number) => void, t0 = 0) {
   for (let t = t0; t < t0 + seconds; t += 0.1) {
@@ -205,6 +224,28 @@ describe('traffic', () => {
     expect(a.cars.map((c) => carPose(a, c))).toEqual(b.cars.map((c) => carPose(b, c)));
   });
 
+  it('下一條路被堵住等太久，改走別條', () => {
+    const layout = layouts.find((l) => l.roads.length > 8)!;
+    const tr = createTraffic(layout, 8, 5);
+    // 終點有紅綠燈、出去有兩條以上可以選的車道（不迴轉）
+    const options = (i: number) => (tr.out.get(tr.lanes[i]!.to) ?? []).filter((k) => tr.lanes[k]!.road !== tr.lanes[i]!.road && !tr.lanes[k]!.through && tr.lanes[k]!.length > 2);
+    const i = tr.lanes.findIndex((l, k) => l.signal && l.stopAt > 2 && options(k).length >= 2);
+    expect(i).toBeGreaterThanOrEqual(0);
+    const jammed = options(i)[0]!;
+    const j = tr.lanes[jammed]!;
+    // 堵住的車道：起點一台車，前面有停著的障礙，走不了
+    tr.cars = [
+      { lane: jammed, s: 0, turn: null, variant: 0 },
+      { lane: i, s: tr.lanes[i]!.stopAt, turn: null, variant: 0, next: jammed }
+    ];
+    const block = { x: j.start.x + j.dir.x * 1.2, z: j.start.z + j.dir.z * 1.2, r: 0.55 };
+    let green = 0;
+    while (signalColor(tr.lanes[i]!.signal!, green) !== 'green') green += 0.5;
+    for (let k = 0; k < 150 && tr.cars[1]!.lane === i; k++) stepTraffic(tr, 0.1, green, [block]);
+    expect(tr.cars[1]!.lane === i && !tr.cars[1]!.turn).toBe(false);
+    expect(tr.cars[1]!.turn?.next ?? tr.cars[1]!.lane).not.toBe(jammed);
+  });
+
   it('20 座城市各跑 300 秒：車身不重疊、沒有車卡住超過 60 秒', () => {
     let overlaps = 0;
     let longest = 0;
@@ -216,8 +257,7 @@ describe('traffic', () => {
         const now = tr.cars.map((c) => carPose(tr, c));
         for (let a = 0; a < now.length; a++) {
           for (let b = a + 1; b < now.length; b++) {
-            // 車長約 1.2、寬約 0.6：中心近於 0.9 就是撞在一起（並排的車道相隔 1.5、同車道跟車 1.6）
-            if (Math.hypot(now[a]!.x - now[b]!.x, now[a]!.z - now[b]!.z) < 0.9) overlaps++;
+            if (overlap(now[a]!, now[b]!)) overlaps++;
           }
           still[a] = now[a]!.x === last[a]!.x && now[a]!.z === last[a]!.z ? still[a]! + 0.1 : 0;
           longest = Math.max(longest, still[a]!);
@@ -227,5 +267,29 @@ describe('traffic', () => {
     }
     expect(overlaps).toBe(0);
     expect(longest).toBeLessThan(60);
+  });
+
+  it('停一台車在車道中間或路口正中央 300 秒：其他車會繞路，不會整座城卡住', () => {
+    for (const where of ['lane', 'node'] as const) {
+      for (const layout of layouts.filter((l) => l.roads.length >= 8)) {
+        const tr = createTraffic(layout, 3, 5);
+        const c0 = tr.cars[0]!;
+        const l = tr.lanes[c0.lane]!;
+        c0.s = l.length / 2;
+        const [x, z] = l.to.split(',').map(Number) as [number, number];
+        c0.free = where === 'lane' ? carPose(tr, c0) : { x, z, heading: 0 };
+        const parked = [{ x: c0.free.x, z: c0.free.z, r: 0.55 }];
+        const still = tr.cars.map(() => 0);
+        let last = tr.cars.map((c) => carPose(tr, c));
+        for (let t = 0; t < 300; t += 0.1) {
+          stepTraffic(tr, 0.1, t, parked);
+          const now = tr.cars.map((c) => carPose(tr, c));
+          now.forEach((p, i) => (still[i] = p.x === last[i]!.x && p.z === last[i]!.z ? still[i]! + 0.1 : 0));
+          last = now;
+        }
+        // 只容許本來就開往那裡、排在後面的車；沒繞路時一座城會卡住大半（審查量到幾分鐘內幾乎全城）
+        expect(tr.cars.filter((c, i) => !c.free && still[i]! > 60).length).toBeLessThanOrEqual(2);
+      }
+    }
   });
 });
