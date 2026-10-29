@@ -80,13 +80,15 @@ describe('knock', () => {
     expect(v.vz).toBeGreaterThan(5);
     expect(Math.abs(v.vx)).toBeLessThan(1e-9);
     expect(v.spin).toBeCloseTo(0);
-    expect(Math.hypot(knock(start({ speed: 4 }), { x: 0, z: 1 }).vz)).toBeLessThan(v.vz);
+    expect(knock(start({ speed: 4 }), { x: 0, z: 1 }).vz).toBeLessThan(v.vz);
   });
 
-  it('偏一邊撞會往那邊偏、會轉', () => {
+  it('偏一邊撞會往那邊偏、車頭往被推的那邊甩（不是甩回你的路線上）', () => {
+    // 朝 +z 開、撞到前車的左後角（它的 −x 側）：它往 +x 偏，車頭也往 +x 甩，heading 變大
     const v = knock(start({ speed: 10 }), { x: 0.5, z: 1 });
     expect(v.vx).toBeGreaterThan(0);
-    expect(v.spin).not.toBeCloseTo(0);
+    expect(v.spin).toBeGreaterThan(0);
+    expect(knock(start({ speed: 10 }), { x: -0.5, z: 1 }).spin).toBeLessThan(0);
   });
 
   it('倒車撞到後面的車，往後推', () => {

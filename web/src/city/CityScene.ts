@@ -99,6 +99,7 @@ const CHASE_DISTANCE = 2.6;
 const CHASE_HEIGHT = 0.9;
 const CHASE_LOOK_AHEAD = 2;
 const KNOCK_KEEP = 0.5; // 撞開別的車後自己剩幾成速度
+const WRECK_SECONDS = 15; // 被撞開的車滑停後多久消失（使用者決定；你自己下車停的車不會）
 const AVATAR_HIDE_WITHIN = 0.3; // 第三人稱鏡頭被拉到這麼近（背貼牆）時不畫角色，不然鏡頭在頭裡面
 type AvatarPose = 'idle' | 'walk' | 'sprint';
 // 俯瞰與行走的相機、霧：行走時近處要看得清楚（near 小），遠處早點淡出
@@ -365,6 +366,8 @@ export class CityScene {
   private carHint: CarHint = null;
   // 被撞開、還在滑的車（都已經是 free）；滑停了就移掉
   private slides = new Map<Car, Slide>();
+  // 被撞開的車：滑停後倒數，歸零就移出車流（車流撞開時已經補過車）；搶來開就不再倒數
+  private wrecks = new Map<Car, number>();
   private walkArea: Box | null = null;
   private orbitPose: { position: THREE.Vector3; target: THREE.Vector3 } | null = null;
   // 人站的位置（眼睛高度）：第一人稱鏡頭就在這裡，第三人稱鏡頭在它後上方
@@ -691,6 +694,7 @@ export class CityScene {
     if (!best.free && addCar(tr, best.variant)) this.redrawCars();
     best.free = { ...p };
     this.slides.delete(best);
+    this.wrecks.delete(best);
     this.driving = { car: best, state: { ...p, speed: 0 } };
     this.eye.x = p.x;
     this.eye.z = p.z;
@@ -775,24 +779,50 @@ export class CityScene {
     car.free = { ...p };
     if (refill) this.redrawCars();
     this.slides.set(car, knock(before, p));
+    this.wrecks.set(car, WRECK_SECONDS);
     this.driving!.state.speed = before.speed * KNOCK_KEEP;
   }
 
   // 被撞開的車每格滑一步：撞到建築沿牆滑、撞到別的車（含你開的車）或走路的人就停；滑行中擋人的方框跟著動
   private slideCars(dt: number) {
     const tr = this.traffic?.state;
-    if (!this.slides.size || !tr || !this.walkArea) return;
+    if (!tr || !this.walkArea) return;
+    this.clearWrecks(tr, dt);
+    if (!this.slides.size) return;
     const person = this.mode === 'walk' && !this.driving && !this.flight ? [this.eye] : [];
     for (const [car, v] of this.slides) {
       const from = car.free!;
       const others = tr.cars.filter((c) => c !== car).map((c) => carPose(tr, c));
       const r = slide(from, v, dt, this.driveBoxes, this.walkArea, others);
-      const hitPerson = stopAtCars(from, r.pose, person, CAR_RADIUS + PLAYER_RADIUS) !== r.pose;
+      // 人擋車：圓碰到，或人落進停著的車擋人的方框（斜著靠近時圓還沒碰到、方框已經包住人）
+      const box = carBox(r.pose, PLAYER_RADIUS);
+      const inBox = person.some((e) => e.x > box.minX && e.x < box.maxX && e.z > box.minZ && e.z < box.maxZ);
+      const hitPerson = inBox || stopAtCars(from, r.pose, person, CAR_RADIUS + PLAYER_RADIUS) !== r.pose;
       car.free = hitPerson ? from : r.pose;
       if (hitPerson || (!r.v.vx && !r.v.vz && !r.v.spin)) this.slides.delete(car);
       else this.slides.set(car, r.v);
     }
     this.updateWalkBoxes();
+  }
+
+  // 滑停的被撞車倒數，到了就移出車流並重畫車
+  private clearWrecks(tr: Traffic, dt: number) {
+    let gone = false;
+    for (const [car, left] of this.wrecks) {
+      if (this.slides.has(car)) continue;
+      if (left > dt) {
+        this.wrecks.set(car, left - dt);
+        continue;
+      }
+      this.wrecks.delete(car);
+      const i = tr.cars.indexOf(car);
+      if (i >= 0) tr.cars.splice(i, 1);
+      gone = true;
+    }
+    if (gone) {
+      this.redrawCars();
+      this.updateWalkBoxes();
+    }
   }
 
   private fly(to: THREE.Vector3, fromLook: THREE.Vector3, toLook: THREE.Vector3, toFov: number, done = () => {}) {

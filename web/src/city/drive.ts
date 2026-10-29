@@ -65,7 +65,7 @@ export function drive(
   return { x: p.x, z: p.z, heading, speed, hit: hit >= 0 ? hit : null };
 }
 
-/** 撞上 o 那台車時它拿到的速度：沿兩車中心連線、加上一半車頭（倒車是車尾）方向，偏離車頭方向撞會轉。 */
+/** 撞上 o 那台車時它拿到的速度：沿兩車中心連線、加上一半車頭（倒車是車尾）方向；偏離車頭方向撞會轉，車頭往被推開的那一側甩。 */
 export function knock(s: DriveState, o: Point): Slide {
   const f = { x: Math.sin(s.heading), z: Math.cos(s.heading) };
   const back = s.speed < 0 ? -1 : 1;
@@ -75,7 +75,8 @@ export function knock(s: DriveState, o: Point): Slide {
   const dz = n.z + f.z * back * 0.5;
   const d = Math.hypot(dx, dz) || 1;
   const v = Math.abs(s.speed) * KNOCK;
-  return { vx: (dx / d) * v, vz: (dz / d) * v, spin: (f.x * n.z - f.z * n.x) * v * KNOCK_SPIN };
+  // 撞點在它中心往 −n 的地方，力朝 f：力矩 = r × F，heading 往 +x 轉為正（審查抓到一開始算反，車頭甩回你的路線上）
+  return { vx: (dx / d) * v, vz: (dz / d) * v, spin: (f.z * n.x - f.x * n.z) * v * KNOCK_SPIN };
 }
 
 /** 被撞開的車滑 dt 秒：摩擦減速、邊滑邊轉；撞到建築沿牆滑（被擋的那個方向速度歸零），撞到別的車就停。 */
@@ -91,8 +92,7 @@ export function slide(
   const k = speed > 0 ? Math.max(0, speed - FRICTION * dt) / speed : 0;
   let vx = v.vx * k;
   let vz = v.vz * k;
-  let to = moveWithin(p, vx * dt, vz * dt, boxes, bounds);
-  if (hitCar(p, to, others, 2 * CAR_RADIUS) >= 0) to = { x: p.x, z: p.z };
+  const to = stopAtCars(p, moveWithin(p, vx * dt, vz * dt, boxes, bounds), others, 2 * CAR_RADIUS);
   if (dt > 0) {
     if (Math.abs((to.x - p.x) / dt) < Math.abs(vx)) vx = (to.x - p.x) / dt;
     if (Math.abs((to.z - p.z) / dt) < Math.abs(vz)) vz = (to.z - p.z) / dt;
