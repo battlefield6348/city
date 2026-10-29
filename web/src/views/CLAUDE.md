@@ -17,7 +17,7 @@
 ## 慣例與約束
 
 - 檢視者（`auth.canEdit` 為 false）：清單、Backlog 不顯示「新增單」，名稱目標與「移到」下拉停用，看板卡片不能拖（`:draggable` 關掉之外，`drop()` 開頭也擋：拖選取的文字仍會觸發卡片的 dragstart）；新增修改入口時要一起擋
-- 建立／開始／結束 Sprint 只看 `auth.isAdmin`（成員也看不到；2026-10-29 使用者決定，成員常誤按）；「建立 Sprint」用一般按鈕、不用 `type="primary"`（UIUX 反映綠色太顯眼容易誤按）
+- 建立／開始／結束 Sprint 只看 `auth.isAdmin`（成員也看不到；2026-10-29 使用者決定，成員常誤按）；「建立 Sprint」用一般按鈕、不用 `type="primary"`（UIUX 反映綠色太顯眼容易誤按）；Backlog 的「新增單」跟單清單一樣用 `type="primary"`
 - `<script setup lang="ts">`；檔名 `XxxView.vue`
 - 樣式裡的顏色用 `--iini-*` 變數，不寫死（深色模式，變數表見 `src/CLAUDE.md`）；看板固定的欄位標題列用 `--iini-page`，要跟頁面底色一樣
 - 即時同步：Board、Backlog、City 訂閱 `issues`、`sprints`、`users`，IssueList 訂閱 `issues`、`users`；收到別人的變更就重抓（City 是 `load(false)` 鏡頭不動；Board、Backlog 是 `load(true)`＝quiet：不顯示載入遮罩，Backlog 也不重建 Sprint 名稱與目標的輸入框，正在打的字才不會不見），`onBeforeUnmount` 取消訂閱
