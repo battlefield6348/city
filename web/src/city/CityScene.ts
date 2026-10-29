@@ -201,7 +201,11 @@ export interface CitySceneEvents {
   hover: (b: Building | null, x: number, y: number) => void;
   // 模式或游標鎖定變了（行走時 locked 為 false 代表要點一下畫面才能轉頭）
   mode: (mode: CityMode, locked: boolean) => void;
+  // 上下車提示變了：enter 附近有車可以按 F 上車、drive 正在開車（按 F 下車）、null 都不是
+  car: (hint: CarHint) => void;
 }
+
+export type CarHint = 'enter' | 'drive' | null;
 
 // 一個街道家具 instance：位置、三軸縮放、（要逐個上色時）顏色
 interface Decor {
@@ -357,6 +361,7 @@ export class CityScene {
   private driveBoxes: Box[] = []; // 建築，半徑換成車的
   // 正在開的車（已經離開車流，car.free 每格跟著 state 更新）；開車時 eye 跟著車走
   private driving: { car: Car; state: DriveState } | null = null;
+  private carHint: CarHint = null;
   private walkArea: Box | null = null;
   private orbitPose: { position: THREE.Vector3; target: THREE.Vector3 } | null = null;
   // 人站的位置（眼睛高度）：第一人稱鏡頭就在這裡，第三人稱鏡頭在它後上方
@@ -676,15 +681,8 @@ export class CityScene {
   private toggleCar() {
     if (this.driving) return this.getOut();
     const tr = this.traffic?.state;
-    if (!tr) return;
-    let best: Car | null = null;
-    let bestDist = ENTER_RANGE;
-    for (const c of tr.cars) {
-      const p = carPose(tr, c);
-      const dist = Math.hypot(p.x - this.eye.x, p.z - this.eye.z);
-      if (dist < bestDist) [best, bestDist] = [c, dist];
-    }
-    if (!best) return;
+    const best = this.nearestCar();
+    if (!tr || !best) return;
     const p = carPose(tr, best);
     // 從車流搶走的補一台同款的（路上車數不變）；搶停著的不補。每款車的 InstancedMesh 數量固定，所以車重畫
     if (!best.free && addCar(tr, best.variant)) this.redrawCars();
@@ -694,6 +692,29 @@ export class CityScene {
     this.eye.z = p.z;
     if (this.hovered !== null) this.setHovered(null);
     this.updateWalkBoxes();
+  }
+
+  // 離人最近、ENTER_RANGE 內的車（開著的、停著的都算）
+  private nearestCar(): Car | null {
+    const tr = this.traffic?.state;
+    if (!tr) return null;
+    let best: Car | null = null;
+    let bestDist = ENTER_RANGE;
+    for (const c of tr.cars) {
+      const p = carPose(tr, c);
+      const dist = Math.hypot(p.x - this.eye.x, p.z - this.eye.z);
+      if (dist < bestDist) [best, bestDist] = [c, dist];
+    }
+    return best;
+  }
+
+  // 上下車提示：有變才發事件（每格都會算）
+  private updateCarHint() {
+    const hint: CarHint =
+      this.mode !== 'walk' || this.flight || this.paused ? null : this.driving ? 'drive' : this.nearestCar() ? 'enter' : null;
+    if (hint === this.carHint) return;
+    this.carHint = hint;
+    this.events.car(hint);
   }
 
   // 下車：車停在原地（擋人、不擋車流），人站到車的左側，被擋住就推出去
@@ -1490,6 +1511,7 @@ export class CityScene {
     else if (this.mode === 'walk' && this.driving) this.driveCar(dt);
     else if (this.mode === 'walk') this.walk(dt);
     else this.controls.update();
+    this.updateCarHint();
     this.updateSignals(now / 1000);
     // 車照跑：俯瞰、行走、詳細面板開著都一樣（環境，不是單）
     if (this.traffic && this.carGroups.length) {

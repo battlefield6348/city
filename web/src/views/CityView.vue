@@ -7,7 +7,7 @@ import { api } from '@/api/client';
 import { STATUS_LABELS, TYPE_LABELS, type IssueDetail, type IssueSummary } from '@/api/issues';
 import type { Sprint } from '@/api/sprints';
 import { avatarOf } from '@/city/avatars';
-import { BLUEPRINT, CRANE, CityScene, FLAG, LOT_COLOR, SCAFFOLD, TYPE_COLORS, type CityMode } from '@/city/CityScene';
+import { BLUEPRINT, CRANE, CityScene, FLAG, LOT_COLOR, SCAFFOLD, TYPE_COLORS, type CarHint, type CityMode } from '@/city/CityScene';
 import { layoutCity, STAGE_LABELS, type Building, type Stage } from '@/city/layout';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import { useAuthStore } from '@/stores/auth';
@@ -100,6 +100,8 @@ const tipStyle = computed(() => {
 // 第一人稱行走：orbit 俯瞰、choose 等著點地面、walk 行走；locked 是游標鎖住（滑鼠在轉頭）
 const cityMode = ref<CityMode>('orbit');
 const locked = ref(false);
+// 靠近車可以按 F 上車、開車中的按鍵提示（場景有變才通知）
+const carHint = ref<CarHint>(null);
 // 第三人稱的角色是登入者選的（存在帳號上，選單「選擇角色」改了馬上換）
 // watch 整個 user：每次存檔都換新物件，再選一次同一個也會呼叫（上次載入失敗時才會重試；成功過的同名不重載）
 const myAvatar = computed(() => (auth.user ? avatarOf(auth.user) : null));
@@ -115,7 +117,8 @@ onMounted(async () => {
     mode: (m, l) => {
       cityMode.value = m;
       locked.value = l;
-    }
+    },
+    car: (h) => (carHint.value = h)
   });
   if (import.meta.env.DEV) (window as unknown as { __city: CityScene }).__city = scene.value;
   scene.value.setTheme(theme.isDark);
@@ -212,6 +215,9 @@ onBeforeUnmount(offChange);
         </div>
         <div v-if="cityMode === 'walk'" class="crosshair" data-testid="crosshair" />
         <div v-if="cityMode === 'walk' && !locked" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
+        <div v-if="carHint" class="car-hint" data-testid="car-hint">
+          {{ carHint === 'enter' ? '按 F 上車' : 'W 油門 · S 煞車／倒車 · A／D 轉向 · F 下車' }}
+        </div>
 
         <aside class="legend" aria-label="圖例">
           <div class="legend-title">建築外觀</div>
@@ -324,6 +330,20 @@ onBeforeUnmount(offChange);
   filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9));
 }
 /* 疊在準心上方（準心右下是建築浮框），不擋點擊：點下去是標籤層收到、鎖定游標 */
+.car-hint {
+  position: absolute;
+  z-index: 2;
+  top: calc(50% + 32px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--iini-overlay);
+  color: var(--iini-text-strong);
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 14px;
+  white-space: nowrap;
+  pointer-events: none;
+}
 .walk-resume {
   position: absolute;
   z-index: 2;
