@@ -13,7 +13,7 @@ export IINI_TOKEN=iini_...
 curl -s "$IINI_URL/api/me" -H "Authorization: Bearer $IINI_TOKEN"
 ```
 
-- 權限跟建立 token 的人一樣，再多兩個限制：唯讀 token 只能 GET；不能做管理動作（成員管理、刪單、救回、看已刪除的單、刪別人的留言或附件、建立／開始／結束 Sprint），管理員的 token 也一樣
+- 權限跟建立 token 的人一樣，再多兩個限制：唯讀 token 只能 GET；不能做管理動作（成員管理、刪單、救回、看已刪除的單、刪別人的留言或附件、建立／開始／結束 Sprint、改 Sprint 日期），管理員的 token 也一樣
 - 用 token 不能登出、改密碼、建立或撤銷 token，這些要在網頁上做
 - 錯誤一律回 `{"error": "中文訊息"}`：401 是 token 無效、過期或已撤銷；403 是權限不夠；400 是輸入不合法（訊息會說明原因）
 - token 不要寫進程式碼或 commit；外洩了就到「API Token」頁撤銷

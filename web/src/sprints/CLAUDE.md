@@ -5,6 +5,9 @@ Sprint 功能專用的元件。
 ## 關鍵檔案
 
 - `CompleteSprintModal.vue`：結束 Sprint 對話框；props `sprint`、`sprints`（候選，只列 `future`）、`unfinished`（未 Done 張數）；未完成的單選擇移到 Backlog 或某個未開始的 Sprint（使用者決定），打 `POST /api/sprints/:id/complete`（限管理員，打開它的「結束 Sprint」按鈕只給 `auth.isAdmin`）；emit `completed`
+- `StartSprintModal.vue`：開始 Sprint 對話框；prop `sprint`；`n-date-picker`（`daterange`，`value-format="yyyy-MM-dd"`，`data-testid="start-range"`）選期間，每次打開重設成 `defaultStartRange`；打 `POST /api/sprints/:id/start` 帶 `start_date`、`end_date`（限管理員）；emit `started`
+- `dates.ts`：`ymd(date)`（本地時區的 `YYYY-MM-DD`，不用 `toISOString`）；`defaultStartRange(sprint, today?)`：今天起、長度沿用原計畫（end − start），沒有或不合理就 14 天，跟後端 `start` 沒給日期時一致
+- `dates.test.ts`：本地日期、預設區間（`npm test`）
 - `points.ts`：`sumPoints(issues)` 回傳 `{ total, done }`；沒填點數的單不計入，「已完成」只算 Done（使用者決定）；加總後四捨五入到一位小數（避免浮點誤差）
 - `points.ts` 的 `childPointsCheck(parentPoints, children)`：Story 詳細面板比對子任務點數合計；子任務都沒填回 null（不比對），否則回 `{ total, matches }`，Story 未估算不一致（使用者決定只提示、不擋存檔）
 - `points.test.ts`：加總、未估不計入、小數誤差、子任務合計比對（`npm test`）

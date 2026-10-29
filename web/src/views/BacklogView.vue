@@ -198,6 +198,7 @@ onBeforeUnmount(offChange);
             value-format="yyyy-MM-dd"
             type="daterange"
             size="small"
+            input-readonly
             style="width: 240px"
             data-testid="sprint-range"
             @update:formatted-value="(v: [string, string] | null) => saveDates(sec.sprint!, v)"
