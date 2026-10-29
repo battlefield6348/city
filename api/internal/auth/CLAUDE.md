@@ -20,7 +20,7 @@
   - WebSocket（`Authenticate`）只認登入 session，不認 API token
 - `auth_test.go`：打真實路由（`server.NewRouter`，附件目錄用 `t.TempDir()`）+ 測試 DB `iini_test_auth`
 - `viewer_test.go`（測試 DB `iini_test_auth_viewer`）：檢視者讀取 200；遍歷 `e.R.Routes()` 的每條非 GET 路由都要 403（白名單只有登入、登出、`PUT /me/password`、`PUT /me/avatar`、`POST /tokens`、`DELETE /tokens/:id`），新加的寫入 API 沒擋到檢視者會在這裡失敗
-- `apitoken_test.go`（測試 DB `iini_test_auth_apitoken`）：可讀寫／唯讀 token 的讀寫、清單不含原文與雜湊、token 不能管理 token／改密碼／登出、撤銷與過期後 401、輸入驗證、檢視者只能建唯讀、管理員 token 不能做管理動作（含刪別人留言、`/me` 顯示 member）、重設密碼與停用撤銷 token
+- `apitoken_test.go`（測試 DB `iini_test_auth_apitoken`）：可讀寫／唯讀 token 的讀寫、清單不含原文與雜湊、token 不能管理 token／改密碼／登出、撤銷與過期後 401、輸入驗證、檢視者只能建唯讀、管理員 token 不能做管理動作（含刪別人留言、建立 Sprint、`/me` 顯示 member）、重設密碼與停用撤銷 token
 - `export_test.go`：把 `checkPassword` 開放給外部測試替換（計算 bcrypt 呼叫次數）
 
 ## 慣例與約束

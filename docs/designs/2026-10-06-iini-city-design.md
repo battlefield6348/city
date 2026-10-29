@@ -33,7 +33,7 @@
 - 系統至少保留一位啟用中的 admin
 - 刪除還有子項目（未刪除）的單會被擋下，要先移走或刪掉子項目（2026-10-06 使用者決定）；admin 可救回已刪除的單
 - 改類型只檢查未刪除的子項目，救回時再檢查層級（2026-10-06 使用者決定）；所有成員都能刪關聯（2026-10-06 使用者決定）
-- Sprint：所有成員都能建立、開始、結束；同時只能有一個進行中；只有 Story / Task / Bug / Feature 能排進 Sprint（子任務跟著父層，大型工作不排，照 IINI 衝刺 15 的實際內容）；結束時未 Done 的單由操作者選擇移到 Backlog 或某個未開始的 Sprint（2026-10-06 使用者決定）
+- Sprint：建立、開始、結束只有管理員能按（2026-10-29 使用者決定：成員常誤按；原本所有成員都能），名稱、目標與把單排進 Sprint 成員照樣可以；同時只能有一個進行中；只有 Story / Task / Bug / Feature 能排進 Sprint（子任務跟著父層，大型工作不排，照 IINI 衝刺 15 的實際內容）；結束時未 Done 的單由操作者選擇移到 Backlog 或某個未開始的 Sprint（2026-10-06 使用者決定）
 - 已結束 Sprint 裡沒 Done 的單算 Backlog；開始 Sprint 一律從今天開始，結束日＝今天＋原計畫長度（沒有就 14 天）；已結束 Sprint 裡的單可以改類型，改時移出舊 Sprint（2026-10-06 使用者決定）
 - 看板欄位順序照 Jira 看板 34：IDEA → To Do → In Progress → IN REVIEW → Done；卡片顯示子任務完成數
 - 優先度沿用 Jira 5 級（Highest～Lowest），預設 Medium；關聯類型沿用 Jira 4 種（Blocks、Cloners、Duplicate、Relates）

@@ -134,6 +134,7 @@ func TestAPITokenAdminAndRevoke(t *testing.T) {
 	expectCode(t, e, "GET", "/api/users", at.Token, nil, http.StatusForbidden)
 	expectCode(t, e, "DELETE", "/api/issues/IINI-1", at.Token, nil, http.StatusForbidden)
 	expectCode(t, e, "GET", "/api/issues?deleted=only", at.Token, nil, http.StatusForbidden)
+	expectCode(t, e, "POST", "/api/sprints", at.Token, map[string]any{}, http.StatusForbidden)
 	// 刪別人的留言也算管理動作（使用者決定）；/me 看到的角色是 member
 	ruby0 := e.Login("ruby", "ruby-pass")
 	expectCode(t, e, "POST", "/api/issues", ruby0, map[string]any{"type": "task", "summary": "y"}, http.StatusCreated)
