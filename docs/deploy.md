@@ -91,7 +91,7 @@ nginx log 裡的 `can not modify /etc/nginx/conf.d/default.conf (read-only file 
 主機上不用裝 Go，用 `golang` 映像跑。在 `/srv/iini-city/app/api` 底下：
 
 ```bash
-read -rs P && printf '%s' "$P" | docker run --rm -i --env-file ../deploy/.env -v "$PWD":/src -v iini-gomod:/go/pkg/mod -w /src golang:1.25-alpine go run ./cmd/admin -username jason.lin -name jason.lin; unset P
+read -rs P && printf '%s' "$P" | docker run --rm -i --env-file ../deploy/.env -v "$PWD":/src -v iini-gomod:/go/pkg/mod -w /src golang:1.26-alpine go run ./cmd/admin -username jason.lin -name jason.lin; unset P
 ```
 
 執行後輸入密碼（不顯示）按 Enter，密碼不會留在指令紀錄裡。`iini-gomod` volume 存 Go 套件，第二次跑就不用重抓。
@@ -114,7 +114,7 @@ read -rs P && printf '%s' "$P" | docker run --rm -i --env-file ../deploy/.env -v
 
 ```bash
 # 試跑：跑完整流程但不寫入
-docker run --rm --env-file ../deploy/.env --env-file /root/jira.env -e ATTACHMENTS_DIR=/data/attachments -v /srv/iini-city/attachments:/data/attachments -v "$PWD":/src -v iini-gomod:/go/pkg/mod -w /src golang:1.25-alpine go run ./cmd/import-jira -dry-run
+docker run --rm --env-file ../deploy/.env --env-file /root/jira.env -e ATTACHMENTS_DIR=/data/attachments -v /srv/iini-city/attachments:/data/attachments -v "$PWD":/src -v iini-gomod:/go/pkg/mod -w /src golang:1.26-alpine go run ./cmd/import-jira -dry-run
 
 # 正式匯入：同一行拿掉 -dry-run
 ```

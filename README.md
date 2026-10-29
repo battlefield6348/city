@@ -24,7 +24,7 @@
 
 ## 技術棧
 
-- 後端 `api/`：Go 1.25、gin、gorm、PostgreSQL 18、gorilla/websocket
+- 後端 `api/`：Go 1.26、gin、gorm、PostgreSQL 18、gorilla/websocket
 - 前端 `web/`：Vue 3、Vite、TypeScript、naive-ui、pinia、Three.js
 - 開發環境用 docker compose 起 PostgreSQL 與 API
 
@@ -47,7 +47,7 @@ docker-compose.yml  開發環境
 
 ## 本機開發
 
-需要：docker 與 docker compose、Go 1.25（本機較舊的 Go 會自動下載）、Node.js 22 或 24。
+需要：docker 與 docker compose、Go 1.26（本機較舊的 Go 會自動下載）、Node.js 22 或 24。
 
 1. 起資料庫與 API：
 
