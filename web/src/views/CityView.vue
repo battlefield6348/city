@@ -206,7 +206,7 @@ onBeforeUnmount(offChange);
             <n-button size="small" @click="scene?.cancelChoose()">取消</n-button>
           </template>
           <template v-else>
-            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · V 切換第一／第三人稱 · Esc 放開滑鼠</span>
+            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · V 切換第一／第三人稱 · F 靠近車上車／下車 · Esc 放開滑鼠</span>
             <n-button size="small" data-testid="walk-exit" @click="scene?.exitWalk()">回到俯瞰（Q）</n-button>
           </template>
         </div>

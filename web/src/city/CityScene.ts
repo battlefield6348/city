@@ -10,7 +10,8 @@ import { FLOOR_HEIGHT, MODELS, doorSide, pickModel, type Kit as ModelKit } from 
 import { LOT_PAD, ROAD, type Building, type CityLayout, type District, type SignalPost } from './layout';
 import { avatarModelUrl, type Avatar } from './avatars';
 import { carPose, createTraffic, signalColor, stepTraffic, type Car, type Traffic } from './traffic';
-import { blockers, clearDistance, landingSpot, moveWithin, walkBounds, type Box, type Point } from './walk';
+import { CAR_RADIUS, carBox, drive, type DriveState } from './drive';
+import { blockers, clearDistance, landingSpot, moveWithin, PLAYER_RADIUS, walkBounds, type Box, type Point } from './walk';
 
 // 配色：SimCity 的分區色（住宅綠、商業藍、公共紫、工業琥珀）對應單的類型；其餘都是安靜的中性色
 export const TYPE_COLORS: Record<'story' | 'task' | 'feature' | 'bug', string> = {
@@ -91,6 +92,12 @@ const THIRD_DISTANCE = 1.6;
 const THIRD_SHOULDER = 0.3;
 // 自己的角色（Kenney Mini Characters，哪一個由 setAvatar 決定）縮到約 1.75 公尺高
 const AVATAR_HEIGHT = 0.47;
+// 開車（S25）：離車身中心這麼近按 F 上車；下車站在車的左側；追車鏡頭在車後上方
+const ENTER_RANGE = 1.1;
+const EXIT_SIDE = CAR_RADIUS + PLAYER_RADIUS + 0.1;
+const CHASE_DISTANCE = 2.6;
+const CHASE_HEIGHT = 0.9;
+const CHASE_LOOK_AHEAD = 2;
 const AVATAR_HIDE_WITHIN = 0.3; // 第三人稱鏡頭被拉到這麼近（背貼牆）時不畫角色，不然鏡頭在頭裡面
 type AvatarPose = 'idle' | 'walk' | 'sprint';
 // 俯瞰與行走的相機、霧：行走時近處要看得清楚（near 小），遠處早點淡出
@@ -345,7 +352,11 @@ export class CityScene {
   private keys = new Set<string>();
   // 詳細面板開著：行走暫停，鍵盤留給面板（使用者決定）
   private paused = false;
-  private walkBoxes: Box[] = [];
+  private walkBoxes: Box[] = []; // 建築加上停著的車
+  private buildingBoxes: Box[] = [];
+  private driveBoxes: Box[] = []; // 建築，半徑換成車的
+  // 正在開的車（已經離開車流，car.free 每格跟著 state 更新）；開車時 eye 跟著車走
+  private driving: { car: Car; state: DriveState } | null = null;
   private walkArea: Box | null = null;
   private orbitPose: { position: THREE.Vector3; target: THREE.Vector3 } | null = null;
   // 人站的位置（眼睛高度）：第一人稱鏡頭就在這裡，第三人稱鏡頭在它後上方
@@ -532,8 +543,10 @@ export class CityScene {
     this.addBuildings(layout.buildings, layout.districts);
     this.paint();
 
-    this.walkBoxes = blockers(layout);
+    this.buildingBoxes = blockers(layout);
+    this.driveBoxes = blockers(layout, CAR_RADIUS);
     this.walkArea = walkBounds(layout);
+    this.updateWalkBoxes();
     // 行走中重建（即時同步、換主題）：人留在原地；原地被新建築占住就推到最近的可走位置（還在飛就等落地再推）
     if (this.mode === 'walk') {
       if (!this.flight) this.settle();
@@ -596,6 +609,7 @@ export class CityScene {
   exitWalk() {
     if (this.mode !== 'walk' || !this.orbitPose) return;
     const pose = this.orbitPose;
+    if (this.driving) this.getOut();
     this.look.unlock();
     this.keys.clear();
     if (this.hovered !== null) this.setHovered(null);
@@ -639,9 +653,83 @@ export class CityScene {
   private settle() {
     if (!this.walkArea) return;
     const pos = this.eye;
-    const p = landingSpot({ x: pos.x, z: pos.z }, this.walkBoxes, this.walkArea);
+    const d = this.driving;
+    const p = landingSpot({ x: pos.x, z: pos.z }, d ? this.driveBoxes : this.walkBoxes, this.walkArea);
     pos.x = p.x;
     pos.z = p.z;
+    if (d) d.state = { ...d.state, x: p.x, z: p.z };
+  }
+
+  // 停著的車擋人：建築方框加上每台離開車流、沒人在開的車
+  private updateWalkBoxes() {
+    const tr = this.traffic?.state;
+    const parked = tr ? tr.cars.filter((c) => c.free && c !== this.driving?.car).map((c) => carBox(c.free!, PLAYER_RADIUS)) : [];
+    this.walkBoxes = [...this.buildingBoxes, ...parked];
+  }
+
+  // F：開車時下車；走路時上最近的那台車（開著的、停著的都行），那台車離開車流
+  private toggleCar() {
+    if (this.driving) return this.getOut();
+    const tr = this.traffic?.state;
+    if (!tr) return;
+    let best: Car | null = null;
+    let bestDist = ENTER_RANGE;
+    for (const c of tr.cars) {
+      const p = carPose(tr, c);
+      const dist = Math.hypot(p.x - this.eye.x, p.z - this.eye.z);
+      if (dist < bestDist) [best, bestDist] = [c, dist];
+    }
+    if (!best) return;
+    const p = carPose(tr, best);
+    best.free = { ...p };
+    this.driving = { car: best, state: { ...p, speed: 0 } };
+    this.eye.x = p.x;
+    this.eye.z = p.z;
+    if (this.hovered !== null) this.setHovered(null);
+    this.updateWalkBoxes();
+  }
+
+  // 下車：車停在原地（擋人、不擋車流），人站到車的左側，被擋住就推出去
+  private getOut() {
+    const d = this.driving!;
+    this.driving = null;
+    this.updateWalkBoxes();
+    const h = d.state.heading;
+    // 車頭朝 (sin h, cos h)，左邊是 (cos h, −sin h)
+    const out = { x: d.state.x + Math.cos(h) * EXIT_SIDE, z: d.state.z - Math.sin(h) * EXIT_SIDE };
+    const p = this.walkArea ? landingSpot(out, this.walkBoxes, this.walkArea) : out;
+    this.eye.x = p.x;
+    this.eye.z = p.z;
+    this.avatar?.root.rotation.set(0, h, 0);
+  }
+
+  // 每格開車：W／S 油門與煞車倒車、A／D 轉向；鏡頭在車後上方跟著車頭轉，被建築擋住就拉近
+  private driveCar(dt: number) {
+    const d = this.driving!;
+    const tr = this.traffic!.state;
+    let throttle = 0;
+    let steer = 0;
+    for (const k of this.keys) {
+      const m = MOVE_KEYS[k];
+      if (!m) continue;
+      throttle += m[0];
+      steer -= m[1]; // MOVE_KEYS 往左是 −1，drive 往左是 +1
+    }
+    const others = tr.cars.filter((c) => c !== d.car).map((c) => carPose(tr, c));
+    d.state = drive(d.state, { throttle, steer }, dt, this.driveBoxes, this.walkArea!, others);
+    d.car.free = { x: d.state.x, z: d.state.z, heading: d.state.heading };
+    const pos = this.eye;
+    pos.x = d.state.x;
+    pos.z = d.state.z;
+    pos.y = this.groundAt(pos) + EYE_HEIGHT;
+    const f = new THREE.Vector3(Math.sin(d.state.heading), 0, Math.cos(d.state.heading));
+    const want = pos.clone().addScaledVector(f, -CHASE_DISTANCE);
+    const k = clearDistance(pos, want, this.buildingBoxes) / CHASE_DISTANCE;
+    if (k < 1) want.lerpVectors(pos, want, k);
+    want.y = pos.y + CHASE_HEIGHT;
+    this.camera.position.lerp(want, Math.min(1, dt * 8));
+    this.camera.lookAt(pos.clone().addScaledVector(f, CHASE_LOOK_AHEAD));
+    this.updateSigns();
   }
 
   private fly(to: THREE.Vector3, fromLook: THREE.Vector3, toLook: THREE.Vector3, toFov: number, done = () => {}) {
@@ -692,11 +780,15 @@ export class CityScene {
     pos.y += (this.groundAt(pos) + EYE_HEIGHT - pos.y) * Math.min(1, dt * 12);
     this.camera.position.copy(this.viewpoint(look));
     this.updateAvatar(move, running, dt);
+    this.updateSigns();
+    this.updateTarget();
+  }
+
+  private updateSigns() {
     for (const s of this.signs) {
-      s.visible = Math.hypot(s.position.x - pos.x, s.position.z - pos.z) < SIGN_RANGE;
+      s.visible = Math.hypot(s.position.x - this.eye.x, s.position.z - this.eye.z) < SIGN_RANGE;
       s.position.y = WALK_SIGN_Y;
     }
-    this.updateTarget();
   }
 
   // 鏡頭該在哪：第一人稱就是眼睛；第三人稱在視線反方向、往右偏一點，被建築擋住就拉近（只看 2D 方框，跟碰撞一致），不鑽到地下
@@ -783,6 +875,7 @@ export class CityScene {
     if (e.code === 'KeyQ') this.exitWalk();
     // 飛行中不切：飛行目的地是起飛時照視角算好的，落地會跳一下
     else if (e.code === 'KeyV' && !this.flight) this.thirdPerson = !this.thirdPerson;
+    else if (e.code === 'KeyF' && !this.flight) this.toggleCar();
     else if (MOVE_KEYS[e.code] || e.code.startsWith('Shift')) {
       this.keys.add(e.code);
       e.preventDefault(); // 方向鍵不要捲動頁面
@@ -1076,7 +1169,12 @@ export class CityScene {
   // 每款車一組 InstancedMesh（模型的每個 mesh 一個），位置每格由 placeCars 更新；跟街道家具一樣不進 layers：點不到、篩選不變淡、不擋人
   private addCars(kit: Record<string, KitMesh[]>, layout: CityLayout) {
     const roads = JSON.stringify(layout.roads);
-    if (this.traffic?.roads !== roads) this.traffic = { roads, state: createTraffic(layout, 1, CAR_MODELS.length) };
+    if (this.traffic?.roads !== roads) {
+      // 路網變了重建車流：離開車流的車（停著的、正在開的）帶過去，free 的車不看車道
+      const kept = this.traffic?.state.cars.filter((c) => c.free) ?? [];
+      this.traffic = { roads, state: createTraffic(layout, 1, CAR_MODELS.length) };
+      this.traffic.state.cars.push(...kept);
+    }
     const cars = this.traffic.state.cars;
     CAR_MODELS.forEach((name, v) => {
       const meshes = kit[name]!;
@@ -1351,12 +1449,14 @@ export class CityScene {
     // 角色只在這格有跑 walk() 時由 updateAvatar 決定顯示（飛行中、落地那格、俯瞰都不畫）
     if (this.avatar) this.avatar.root.visible = false;
     if (this.flight) this.updateFlight(now);
+    else if (this.mode === 'walk' && this.driving) this.driveCar(dt);
     else if (this.mode === 'walk') this.walk(dt);
     else this.controls.update();
     this.updateSignals(now / 1000);
     // 車照跑：俯瞰、行走、詳細面板開著都一樣（環境，不是單）
     if (this.traffic && this.carGroups.length) {
-      stepTraffic(this.traffic.state, dt, now / 1000);
+      // 正在開的車擋車流（前方有它就停）；停著的車不擋（使用者決定）
+      stepTraffic(this.traffic.state, dt, now / 1000, this.driving ? [this.driving.state] : []);
       this.placeCars();
     }
     this.renderer.render(this.scene, this.camera);
