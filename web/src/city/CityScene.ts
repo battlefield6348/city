@@ -10,7 +10,7 @@ import { FLOOR_HEIGHT, MODELS, doorSide, pickModel, type Kit as ModelKit } from 
 import { LOT_PAD, ROAD, type Building, type CityLayout, type District, type SignalPost } from './layout';
 import { avatarModelUrl, type Avatar } from './avatars';
 import { addCar, carPose, createTraffic, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
-import { CAR_RADIUS, carBox, drive, stopAtCars, type DriveState } from './drive';
+import { CAR_RADIUS, carBox, drive, knock, slide, stopAtCars, type DriveState, type Slide } from './drive';
 import { blockers, clearDistance, landingSpot, moveWithin, PLAYER_RADIUS, walkBounds, type Box, type Point } from './walk';
 
 // 配色：SimCity 的分區色（住宅綠、商業藍、公共紫、工業琥珀）對應單的類型；其餘都是安靜的中性色
@@ -98,6 +98,7 @@ const EXIT_SIDE = CAR_RADIUS + PLAYER_RADIUS + 0.1;
 const CHASE_DISTANCE = 2.6;
 const CHASE_HEIGHT = 0.9;
 const CHASE_LOOK_AHEAD = 2;
+const KNOCK_KEEP = 0.5; // 撞開別的車後自己剩幾成速度
 const AVATAR_HIDE_WITHIN = 0.3; // 第三人稱鏡頭被拉到這麼近（背貼牆）時不畫角色，不然鏡頭在頭裡面
 type AvatarPose = 'idle' | 'walk' | 'sprint';
 // 俯瞰與行走的相機、霧：行走時近處要看得清楚（near 小），遠處早點淡出
@@ -362,6 +363,8 @@ export class CityScene {
   // 正在開的車（已經離開車流，car.free 每格跟著 state 更新）；開車時 eye 跟著車走
   private driving: { car: Car; state: DriveState } | null = null;
   private carHint: CarHint = null;
+  // 被撞開、還在滑的車（都已經是 free）；滑停了就移掉
+  private slides = new Map<Car, Slide>();
   private walkArea: Box | null = null;
   private orbitPose: { position: THREE.Vector3; target: THREE.Vector3 } | null = null;
   // 人站的位置（眼睛高度）：第一人稱鏡頭就在這裡，第三人稱鏡頭在它後上方
@@ -687,6 +690,7 @@ export class CityScene {
     // 從車流搶走的補一台同款的（路上車數不變）；搶停著的不補。每款車的 InstancedMesh 數量固定，所以車重畫
     if (!best.free && addCar(tr, best.variant)) this.redrawCars();
     best.free = { ...p };
+    this.slides.delete(best);
     this.driving = { car: best, state: { ...p, speed: 0 } };
     this.eye.x = p.x;
     this.eye.z = p.z;
@@ -743,8 +747,11 @@ export class CityScene {
       throttle += m[0];
       steer -= m[1]; // MOVE_KEYS 往左是 −1，drive 往左是 +1
     }
-    const others = tr.cars.filter((c) => c !== d.car).map((c) => carPose(tr, c));
-    d.state = drive(d.state, { throttle, steer }, dt, this.driveBoxes, this.walkArea!, others);
+    const others = tr.cars.filter((c) => c !== d.car);
+    const before = d.state;
+    const { hit, ...state } = drive(before, { throttle, steer }, dt, this.driveBoxes, this.walkArea!, others.map((c) => carPose(tr, c)));
+    d.state = state;
+    if (hit !== null && before.speed !== 0) this.knockCar(others[hit]!, before);
     d.car.free = { x: d.state.x, z: d.state.z, heading: d.state.heading };
     const pos = this.eye;
     pos.x = d.state.x;
@@ -758,6 +765,34 @@ export class CityScene {
     this.camera.position.lerp(want, Math.min(1, dt * 8));
     this.camera.lookAt(pos.clone().addScaledVector(f, CHASE_LOOK_AHEAD));
     this.updateSigns();
+  }
+
+  // 撞開一台車：車流的車離開車流變成停著的（補一台，跟搶車一樣），依撞上時的車速彈出去；自己剩一半速度
+  private knockCar(car: Car, before: DriveState) {
+    const tr = this.traffic!.state;
+    const p = carPose(tr, car);
+    const refill = !car.free && addCar(tr, car.variant);
+    car.free = { ...p };
+    if (refill) this.redrawCars();
+    this.slides.set(car, knock(before, p));
+    this.driving!.state.speed = before.speed * KNOCK_KEEP;
+  }
+
+  // 被撞開的車每格滑一步：撞到建築沿牆滑、撞到別的車（含你開的車）或走路的人就停；滑行中擋人的方框跟著動
+  private slideCars(dt: number) {
+    const tr = this.traffic?.state;
+    if (!this.slides.size || !tr || !this.walkArea) return;
+    const person = this.mode === 'walk' && !this.driving && !this.flight ? [this.eye] : [];
+    for (const [car, v] of this.slides) {
+      const from = car.free!;
+      const others = tr.cars.filter((c) => c !== car).map((c) => carPose(tr, c));
+      const r = slide(from, v, dt, this.driveBoxes, this.walkArea, others);
+      const hitPerson = stopAtCars(from, r.pose, person, CAR_RADIUS + PLAYER_RADIUS) !== r.pose;
+      car.free = hitPerson ? from : r.pose;
+      if (hitPerson || (!r.v.vx && !r.v.vz && !r.v.spin)) this.slides.delete(car);
+      else this.slides.set(car, r.v);
+    }
+    this.updateWalkBoxes();
   }
 
   private fly(to: THREE.Vector3, fromLook: THREE.Vector3, toLook: THREE.Vector3, toFov: number, done = () => {}) {
@@ -1511,6 +1546,7 @@ export class CityScene {
     else if (this.mode === 'walk' && this.driving) this.driveCar(dt);
     else if (this.mode === 'walk') this.walk(dt);
     else this.controls.update();
+    this.slideCars(dt);
     this.updateCarHint();
     this.updateSignals(now / 1000);
     // 車照跑：俯瞰、行走、詳細面板開著都一樣（環境，不是單）
