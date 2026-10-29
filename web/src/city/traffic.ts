@@ -4,6 +4,7 @@ import { ROAD } from './layout';
 // 路上跑的車：純函式，不碰 Three.js。每段路兩條車道（靠右行駛），車在路段上沿車道直走，
 // 到路口用二次貝茲曲線轉到相連的另一段路（隨機挑，不迴轉）；終點路口有紅綠燈時，不是綠燈就停在斑馬線前；
 // 同車道跟前車保持距離；下一條車道的起點有車（或有車正轉進去）就在路口外等，路口裡不停車。車是環境：不擋人、不參與點擊與篩選。
+// 被搶走的車（free）離開車流：停在原地或由玩家開，不擋車流的車；玩家正在開的那台另外當障礙點傳進 stepTraffic。
 
 // 紅綠燈週期（秒）：東西向綠 → 黃 → 紅，南北向反過來；全城同步（場景的燈號也用這裡算）
 export const GREEN_SECONDS = 6;
@@ -26,6 +27,8 @@ export const LANE_OFFSET = ROAD / 4; // 車道中心離路中心線多遠（路�
 export const CAR_SPEED = 3; // 單位/秒，約 40 公里/時
 const CAR_GAP = 1.6; // 同車道前後兩車中心的最小距離（一台車約 1.2 長）
 const CAR_HALF = 0.65; // 停車時車頭到車身中心
+const AHEAD = CAR_GAP; // 前方障礙點在這個距離內就停
+const SIDE = 0.6; // 障礙點離車身中心線多遠以內才算擋在前面（約一條車道寬）
 const STOP_LINE = ROAD / 2 + 0.25 + 0.7; // 斑馬線外緣離路口中心多遠（場景的斑馬線從 ROAD / 2 + 0.25 開始、深 0.7）
 const MAX_CARS = 30;
 
@@ -65,6 +68,7 @@ export interface Car {
   turn: Turn | null; // 正在路口轉彎時；轉完才換到下一條車道
   variant: number; // 哪一款車（0～variants-1）
   next?: number; // 開到車道終點時挑好的下一條車道（還在路口外等它空出來）
+  free?: { x: number; z: number; heading: number }; // 離開車流（被搶走）：不再跟車道走，位置由場景決定
 }
 
 export interface Traffic {
@@ -126,13 +130,14 @@ export function createTraffic(layout: CityLayout, seed: number, variants: number
   return tr;
 }
 
-/** 往前跑 dt 秒；t 是燈號的時間（秒）。 */
-export function stepTraffic(tr: Traffic, dt: number, t: number) {
+/** 往前跑 dt 秒；t 是燈號的時間（秒）。obstacles 是車流要讓的點（玩家開的車）：在車頭前方 AHEAD 內就停。 */
+export function stepTraffic(tr: Traffic, dt: number, t: number, obstacles: { x: number; z: number }[] = []) {
   const move = CAR_SPEED * dt;
   // 先記下每台車這格開始時佔住哪裡，跟車都照這份算（前車這格怎麼動都追不上）。轉彎中的車佔兩處：
   // 原車道的延長線上（後車跟它），以及下一條車道起點之前（預約，別的車不能同時轉進同一條）
   const occupied: { lane: number; s: number; car: number }[] = [];
   tr.cars.forEach((c, i) => {
+    if (c.free) return;
     if (!c.turn) return occupied.push({ lane: c.lane, s: c.s, car: i });
     occupied.push({ lane: c.turn.from, s: tr.lanes[c.turn.from]!.length + c.turn.t * c.turn.len, car: i });
     occupied.push({ lane: c.turn.next, s: -(1 - c.turn.t) * c.turn.len, car: i });
@@ -140,6 +145,7 @@ export function stepTraffic(tr: Traffic, dt: number, t: number) {
   // 下一條車道的起點空著：沒有車在前 CAR_GAP 內、也沒有車正轉進去
   const free = (lane: number, i: number) => !occupied.some((o) => o.car !== i && o.lane === lane && o.s < CAR_GAP);
   tr.cars.forEach((c, i) => {
+    if (c.free || blocked(tr, c, obstacles)) return;
     if (c.turn) {
       c.turn.t = Math.min(1, c.turn.t + move / c.turn.len);
       if (c.turn.t < 1) return;
@@ -172,6 +178,20 @@ export function stepTraffic(tr: Traffic, dt: number, t: number) {
   });
 }
 
+// 前方 AHEAD 內、車身左右 SIDE 內有障礙點（轉彎中也照當下車頭方向算）
+function blocked(tr: Traffic, c: Car, obstacles: { x: number; z: number }[]) {
+  if (!obstacles.length) return false;
+  const p = carPose(tr, c);
+  const fx = Math.sin(p.heading);
+  const fz = Math.cos(p.heading);
+  return obstacles.some((o) => {
+    const dx = o.x - p.x;
+    const dz = o.z - p.z;
+    const ahead = dx * fx + dz * fz;
+    return ahead > 0 && ahead < AHEAD && Math.abs(dx * fz - dz * fx) < SIDE;
+  });
+}
+
 // 從終點路口出發的車道隨機挑一條：不挑同一段路（死路才迴轉）；兩個路口貼著的短路段只准同方向直行進去，
 // 從側面轉進去的話，短路段終點的燈跟這個路口放行的方向相反，等於一定碰到紅燈
 function pickNext(tr: Traffic, from: number): number {
@@ -201,6 +221,7 @@ function startTurn(tr: Traffic, from: number, next: number): Turn {
 
 /** 車身中心的位置與朝向（heading 是繞 y 軸的角度，0 朝 +z）。 */
 export function carPose(tr: Traffic, c: Car): { x: number; z: number; heading: number } {
+  if (c.free) return c.free;
   if (!c.turn) {
     const l = tr.lanes[c.lane]!;
     return { x: l.start.x + l.dir.x * c.s, z: l.start.z + l.dir.z * c.s, heading: Math.atan2(l.dir.x, l.dir.z) };

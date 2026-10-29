@@ -19,12 +19,12 @@ export interface Box {
 export const PLAYER_RADIUS = 0.15; // 約 55 公分寬的人
 const EPS = 1e-3; // 停在牆前留的一點縫，下一格才不會算成在牆裡
 
-/** 擋路的方框：有樓層（含藍圖樓層、鷹架）的建築；To Do 空地只有地基，走得過去。 */
-export function blockers(layout: CityLayout): Box[] {
+/** 擋路的方框：有樓層（含藍圖樓層、鷹架）的建築；To Do 空地只有地基，走得過去。radius 是誰在走（人或車）。 */
+export function blockers(layout: CityLayout, radius = PLAYER_RADIUS): Box[] {
   return layout.buildings
     .filter((b) => b.floors > 0)
     .map((b) => {
-      const h = b.size / 2 + PLAYER_RADIUS;
+      const h = b.size / 2 + radius;
       return { minX: b.x - h, maxX: b.x + h, minZ: b.z - h, maxZ: b.z + h };
     });
 }

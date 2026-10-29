@@ -123,6 +123,37 @@ describe('traffic', () => {
     expect(tr.cars[0]!.turn !== null || tr.cars[0]!.lane !== i).toBe(true);
   });
 
+  it('前方有障礙點就停在它後面，障礙移走就繼續走', () => {
+    const layout = layouts.find((l) => l.roads.length > 8)!;
+    const tr = createTraffic(layout, 4, 5);
+    const i = tr.lanes.findIndex((l) => l.length > 6);
+    const lane = tr.lanes[i]!;
+    tr.cars = [{ lane: i, s: 0, turn: null, variant: 0 }];
+    // 障礙在車道上 s = 4 的位置
+    const block = { x: lane.start.x + lane.dir.x * 4, z: lane.start.z + lane.dir.z * 4 };
+    for (let k = 0; k < 50; k++) stepTraffic(tr, 0.1, 0, [block]);
+    const stopped = tr.cars[0]!.s;
+    expect(stopped).toBeLessThan(4);
+    expect(stopped).toBeGreaterThan(1);
+    stepTraffic(tr, 0.1, 0);
+    expect(tr.cars[0]!.s).toBeGreaterThan(stopped);
+  });
+
+  it('離開車流的車（free）停在原地，不擋車流的車', () => {
+    const layout = layouts.find((l) => l.roads.length > 8)!;
+    const tr = createTraffic(layout, 5, 5);
+    const i = tr.lanes.findIndex((l) => l.length > 6);
+    const lane = tr.lanes[i]!;
+    const parked = { x: lane.start.x + lane.dir.x * 3, z: lane.start.z + lane.dir.z * 3, heading: 1 };
+    tr.cars = [
+      { lane: i, s: 0, turn: null, variant: 0 },
+      { lane: i, s: 3, turn: null, variant: 0, free: parked }
+    ];
+    for (let k = 0; k < 20; k++) stepTraffic(tr, 0.1, 0);
+    expect(carPose(tr, tr.cars[1]!)).toEqual(parked);
+    expect(tr.cars[0]!.s).toBeGreaterThan(3);
+  });
+
   it('同種子結果一樣', () => {
     const layout = layouts[0]!;
     const a = createTraffic(layout, 9, 5);
