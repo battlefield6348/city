@@ -24,6 +24,8 @@ const sprints = ref<Sprint[]>([]);
 const issues = ref<IssueSummary[]>([]);
 // 父層（大型工作）的標題：Backlog 只有 Story 層級，父層只會是大型工作
 const epicSummaries = ref(new Map<string, string>());
+// 父層不是大型工作（匯入後不合層級）時查不到標題，只顯示單號
+const parentLabel = (key: string) => [key, epicSummaries.value.get(key)].filter(Boolean).join(' ');
 const loading = ref(false);
 // 每次 load 遞增；Sprint 名稱、目標的輸入框用它當 key，load 後重新掛載，存檔失敗時回到伺服器上的值
 const renderSeq = ref(0);
@@ -203,8 +205,8 @@ onBeforeUnmount(offChange);
         <span class="key" @click="open(i.key)">{{ i.key }}</span>
         <n-tag size="tiny">{{ TYPE_LABELS[i.type] }}</n-tag>
         <span class="summary" @click="open(i.key)">{{ i.summary }}</span>
-        <span v-if="i.parent_key" class="parent muted" data-testid="row-parent" :title="`${i.parent_key} ${epicSummaries.get(i.parent_key) ?? ''}`">
-          {{ i.parent_key }} {{ epicSummaries.get(i.parent_key) ?? '' }}
+        <span v-if="i.parent_key" class="parent muted" data-testid="row-parent" :title="parentLabel(i.parent_key)">
+          {{ parentLabel(i.parent_key) }}
         </span>
         <n-tag size="small" :type="STATUS_TAG[i.status]">{{ STATUS_LABELS[i.status] }}</n-tag>
         <span class="points" title="點數" data-testid="row-points">{{ i.story_points ?? '' }}</span>
