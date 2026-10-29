@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { CAR_RADIUS, MAX_SPEED, REVERSE_SPEED, drive, stopAtCars, type DriveState } from './drive';
+import { CAR_RADIUS, MAX_SPEED, REVERSE_SPEED, drive, knock, slide, stopAtCars, type DriveState, type Slide } from './drive';
 import type { Box } from './walk';
 
 const bounds: Box = { minX: -100, maxX: 100, minZ: -100, maxZ: 100 };
@@ -65,5 +65,59 @@ describe('drive', () => {
     expect(s.speed).toBeCloseTo(0);
     const back = hold(s, -1, 0, 2, [], [car]);
     expect(back.z).toBeLessThan(s.z);
+  });
+
+  it('撞到別的車會回報是哪一台', () => {
+    const cars = [{ x: 5, z: 5 }, { x: 0, z: 1.5 }];
+    expect(drive(start({ speed: 10 }), { throttle: 1, steer: 0 }, 0.05, [], bounds, cars).hit).toBe(1);
+    expect(drive(start({ speed: 10 }), { throttle: 1, steer: 0 }, 0.05, [], bounds, []).hit).toBeNull();
+  });
+});
+
+describe('knock', () => {
+  it('正面撞：被撞的車往車頭方向彈出去、速度跟車速成正比、不轉', () => {
+    const v = knock(start({ speed: 10 }), { x: 0, z: 1 });
+    expect(v.vz).toBeGreaterThan(5);
+    expect(Math.abs(v.vx)).toBeLessThan(1e-9);
+    expect(v.spin).toBeCloseTo(0);
+    expect(Math.hypot(knock(start({ speed: 4 }), { x: 0, z: 1 }).vz)).toBeLessThan(v.vz);
+  });
+
+  it('偏一邊撞會往那邊偏、會轉', () => {
+    const v = knock(start({ speed: 10 }), { x: 0.5, z: 1 });
+    expect(v.vx).toBeGreaterThan(0);
+    expect(v.spin).not.toBeCloseTo(0);
+  });
+
+  it('倒車撞到後面的車，往後推', () => {
+    expect(knock(start({ speed: -3 }), { x: 0, z: -1 }).vz).toBeLessThan(0);
+  });
+});
+
+describe('slide', () => {
+  const pose = { x: 0, z: 0, heading: 0 };
+  // 滑 seconds 秒（每格 0.05 秒）
+  const run = (v: Slide, seconds: number, boxes: Box[] = [], others: { x: number; z: number }[] = []) => {
+    let p = pose;
+    for (let t = 0; t < seconds; t += 0.05) ({ pose: p, v } = slide(p, v, 0.05, boxes, bounds, others));
+    return { p, v };
+  };
+
+  it('滑一段慢慢停下，邊滑邊轉', () => {
+    const { p, v } = run({ vx: 0, vz: 8, spin: 2 }, 5);
+    expect(p.z).toBeGreaterThan(3);
+    expect(v.vz).toBe(0);
+    expect(p.heading).toBeGreaterThan(0);
+  });
+
+  it('滑到牆停在牆前、撞到別的車就停', () => {
+    const wall: Box = { minX: -50, maxX: 50, minZ: 2, maxZ: 20 };
+    const hitWall = run({ vx: 0, vz: 8, spin: 0 }, 2, [wall]);
+    expect(hitWall.p.z).toBeLessThan(2);
+    expect(hitWall.v.vz).toBeCloseTo(0);
+    const car = { x: 0, z: 3 };
+    const hitCar = run({ vx: 0, vz: 8, spin: 0 }, 2, [], [car]);
+    expect(Math.hypot(hitCar.p.x - car.x, hitCar.p.z - car.z)).toBeGreaterThanOrEqual(2 * CAR_RADIUS - 1e-6);
+    expect(hitCar.v.vz).toBe(0);
   });
 });
