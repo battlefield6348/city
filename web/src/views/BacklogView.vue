@@ -71,6 +71,7 @@ const inBacklog = (i: IssueSummary) => i.sprint_id === null || !openSprintIds.va
 const filter = reactive<BacklogFilter>({ types: [], statuses: [], assignee: null });
 const filtering = computed(() => filter.types.length > 0 || filter.statuses.length > 0 || filter.assignee !== null);
 const typeOptions = SPRINT_TYPES.map((t) => ({ label: TYPE_LABELS[t], value: t }));
+const statusOptions = toOptions(STATUS_LABELS);
 const assigneeOptions = computed(() => [
   { label: '我的', value: 'me' as const },
   { label: '未指派', value: 'none' as const },
@@ -194,7 +195,7 @@ onBeforeUnmount(offChange);
     </n-space>
     <n-space style="margin-bottom: 12px" data-testid="backlog-filters">
       <n-select v-model:value="filter.types" :options="typeOptions" multiple clearable placeholder="類型" style="width: 200px" />
-      <n-select v-model:value="filter.statuses" :options="toOptions(STATUS_LABELS)" multiple clearable placeholder="狀態" style="width: 220px" />
+      <n-select v-model:value="filter.statuses" :options="statusOptions" multiple clearable placeholder="狀態" style="width: 220px" />
       <n-select v-model:value="filter.assignee" :options="assigneeOptions" clearable filterable placeholder="負責人" style="width: 160px" />
     </n-space>
 
