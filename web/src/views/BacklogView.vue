@@ -163,7 +163,7 @@ onBeforeUnmount(offChange);
       <h2 style="margin: 0">Backlog</h2>
       <n-space v-if="auth.canEdit">
         <n-button @click="showCreate = true">新增單</n-button>
-        <n-button v-if="auth.isAdmin" type="primary" @click="createSprint">建立 Sprint</n-button>
+        <n-button v-if="auth.isAdmin" @click="createSprint">建立 Sprint</n-button>
       </n-space>
     </n-space>
 
