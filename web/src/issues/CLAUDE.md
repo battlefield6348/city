@@ -11,7 +11,7 @@
   - `summaryDraft`、`editingDescription`、`descriptionDraft` 必須宣告在 `watch(..., { immediate: true })` 之前：immediate watch 在 setup 當下就執行，存取後面才宣告的 ref 會丟 TDZ 錯誤、整個面板空白（實際發生過）
   - 描述用 `markdown.ts` 的 `renderMarkdown` 渲染後 `v-html`
   - 面板底部依序放 `IssueAttachments`、關聯、`CommentThread`
-  - 父層下拉打開時才依 `parentTypesFor` 載入候選
+  - 父層下拉打開時才依 `parentTypesFor` 載入候選；還沒載入時目前的父層用詳細資料的 `parent_summary` 顯示成「單號 標題」；別人改了父層標題不會通知子單，面板會停在舊標題，打開下拉或重新載入才更新（跟子項目清單同一類限制）
   - 子任務區塊（非大型工作）用 `childPointsCheck` 顯示「子任務合計 X 點／本單 Y」（`data-testid="child-points"`，一致綠、不一致黃；子任務都沒填就不顯示），每列有點數就顯示「N 點」
   - 點數（`data-testid="story-points"`）只在 `hasStoryPoints(type)`（大型工作以外）時顯示；`n-input-number` 設 `update-value-on-input=false`，blur / Enter 才送（不然打「13」會先送一次 1）；清空送 null；範圍與小數位數交給後端回 400 後重新載入，失敗時遞增 `storyPointsSeq` 當 key 重新掛載（重新載入的值沒變時輸入框不會重畫，會停在打錯的值）——不設 `min` / `max`，naive-ui 會在 blur 時把超出的值悄悄夾到邊界再送出（1000 存成 999）
   - 刪除按鈕只給 admin，`n-popconfirm` 確認

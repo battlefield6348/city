@@ -280,7 +280,7 @@ func checkSprint(tx *gorm.DB, sprintID *int64, t Type) error {
 	return nil
 }
 
-// loadDetail 組出單的完整資料：父層單號、子項目、雙向關聯（都排除已刪除的單）。
+// loadDetail 組出單的完整資料：父層單號與標題、子項目、雙向關聯（子項目與關聯排除已刪除的單）。
 func loadDetail(tx *gorm.DB, i *Issue) (*detailJSON, error) {
 	var parentNumber *int64
 	var parentSummary *string
