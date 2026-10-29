@@ -216,7 +216,7 @@ onBeforeUnmount(offChange);
         <div v-if="cityMode === 'walk'" class="crosshair" data-testid="crosshair" />
         <div v-if="cityMode === 'walk' && !locked" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
         <div v-if="carHint" class="car-hint" data-testid="car-hint">
-          {{ carHint === 'enter' ? '按 F 上車' : 'W 油門 · S 煞車／倒車 · A／D 轉向 · F 下車' }}
+          {{ carHint === 'enter' ? '按 F 上車' : 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · F 下車' }}
         </div>
 
         <aside class="legend" aria-label="圖例">
@@ -330,20 +330,6 @@ onBeforeUnmount(offChange);
   filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9));
 }
 /* 疊在準心上方（準心右下是建築浮框），不擋點擊：點下去是標籤層收到、鎖定游標 */
-.car-hint {
-  position: absolute;
-  z-index: 2;
-  top: calc(50% + 32px);
-  left: 50%;
-  transform: translateX(-50%);
-  background: var(--iini-overlay);
-  color: var(--iini-text-strong);
-  border-radius: 8px;
-  padding: 8px 14px;
-  font-size: 14px;
-  white-space: nowrap;
-  pointer-events: none;
-}
 .walk-resume {
   position: absolute;
   z-index: 2;
@@ -355,6 +341,21 @@ onBeforeUnmount(offChange);
   border-radius: 8px;
   padding: 10px 16px;
   font-size: 14px;
+  pointer-events: none;
+}
+/* 準心下方、避開準心右下的建築浮框（最高約 90px），不擋點擊 */
+.car-hint {
+  position: absolute;
+  z-index: 2;
+  top: calc(50% + 120px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--iini-overlay);
+  color: var(--iini-text-strong);
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 14px;
+  white-space: nowrap;
   pointer-events: none;
 }
 .legend {

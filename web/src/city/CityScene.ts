@@ -714,8 +714,8 @@ export class CityScene {
 
   // 上下車提示：有變才發事件（每格都會算）
   private updateCarHint() {
-    const hint: CarHint =
-      this.mode !== 'walk' || this.flight || this.paused ? null : this.driving ? 'drive' : this.nearestCar() ? 'enter' : null;
+    let hint: CarHint = null;
+    if (this.mode === 'walk' && !this.flight && !this.paused) hint = this.driving ? 'drive' : this.nearestCar() ? 'enter' : null;
     if (hint === this.carHint) return;
     this.carHint = hint;
     this.events.car(hint);
@@ -1547,13 +1547,14 @@ export class CityScene {
     else if (this.mode === 'walk') this.walk(dt);
     else this.controls.update();
     this.slideCars(dt);
-    this.updateCarHint();
     this.updateSignals(now / 1000);
     // 車照跑：俯瞰、行走、詳細面板開著都一樣（環境，不是單）
     if (this.traffic && this.carGroups.length) {
       stepTraffic(this.traffic.state, dt, now / 1000, this.obstacles());
       this.placeCars();
     }
+    // 車這格動完才算提示，跟按 F 時看到的車位置一致
+    this.updateCarHint();
     this.renderer.render(this.scene, this.camera);
     this.labels.render(this.scene, this.camera);
     this.frames++;
