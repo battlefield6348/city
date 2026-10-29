@@ -37,6 +37,8 @@ export interface IssueLink {
 
 // 對應後端 detailJSON
 export interface IssueDetail extends IssueSummary {
+  // 父層標題，沒有父層時不帶
+  parent_summary?: string;
   description: string;
   children: IssueSummary[];
   links: IssueLink[];

@@ -283,15 +283,19 @@ func checkSprint(tx *gorm.DB, sprintID *int64, t Type) error {
 // loadDetail 組出單的完整資料：父層單號、子項目、雙向關聯（都排除已刪除的單）。
 func loadDetail(tx *gorm.DB, i *Issue) (*detailJSON, error) {
 	var parentNumber *int64
+	var parentSummary *string
 	if i.ParentID != nil {
-		var n int64
-		if err := tx.Model(&Issue{}).Select("number").Where("id = ?", *i.ParentID).Scan(&n).Error; err != nil {
+		var p struct {
+			Number  int64
+			Summary string
+		}
+		if err := tx.Model(&Issue{}).Select("number, summary").Where("id = ?", *i.ParentID).Scan(&p).Error; err != nil {
 			return nil, err
 		}
-		parentNumber = &n
+		parentNumber, parentSummary = &p.Number, &p.Summary
 	}
 
-	d := &detailJSON{summaryJSON: i.summary(parentNumber), Description: i.Description, Children: []summaryJSON{}, Links: []linkJSON{}}
+	d := &detailJSON{summaryJSON: i.summary(parentNumber), ParentSummary: parentSummary, Description: i.Description, Children: []summaryJSON{}, Links: []linkJSON{}}
 
 	var children []Issue
 	if err := tx.Where("parent_id = ? AND deleted_at IS NULL", i.ID).Order("number").Find(&children).Error; err != nil {

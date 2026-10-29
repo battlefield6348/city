@@ -21,10 +21,12 @@ type issueJSON struct {
 	Labels      []string `json:"labels"`
 	DueDate     *string  `json:"due_date"`
 	ParentKey   *string  `json:"parent_key"`
-	AssigneeID  *int64   `json:"assignee_id"`
-	ReporterID  *int64   `json:"reporter_id"`
-	StoryPoints *float64 `json:"story_points"`
-	Children    []struct {
+	// 只有詳細資料有
+	ParentSummary *string  `json:"parent_summary"`
+	AssigneeID    *int64   `json:"assignee_id"`
+	ReporterID    *int64   `json:"reporter_id"`
+	StoryPoints   *float64 `json:"story_points"`
+	Children      []struct {
 		Key string `json:"key"`
 	} `json:"children"`
 }
@@ -95,6 +97,12 @@ func TestParentRules(t *testing.T) {
 	sub := create(t, e, token, map[string]any{"type": "subtask", "summary": "子任務", "parent_key": story.Key})
 	if sub.ParentKey == nil || *sub.ParentKey != story.Key {
 		t.Fatalf("子任務的父層應為 %s，實際 %v", story.Key, sub.ParentKey)
+	}
+	if sub.ParentSummary == nil || *sub.ParentSummary != "Story" {
+		t.Fatalf("詳細資料應帶父層標題 Story，實際 %v", sub.ParentSummary)
+	}
+	if epic.ParentSummary != nil {
+		t.Fatalf("沒有父層時不應帶父層標題，實際 %v", *epic.ParentSummary)
 	}
 
 	for _, c := range []struct {

@@ -156,7 +156,11 @@ async function loadParentCandidates(open: boolean) {
 const parentOptions = computed(() => {
   const opts = parentCandidates.value.map((i) => ({ label: `${i.key} ${i.summary}`, value: i.key }));
   const current = issue.value?.parent_key;
-  if (current && !opts.some((o) => o.value === current)) opts.unshift({ label: current, value: current });
+  // 候選還沒載入（下拉沒打開過）時，用詳細資料帶的父層標題顯示
+  if (current && !opts.some((o) => o.value === current)) {
+    const summary = issue.value?.parent_summary;
+    opts.unshift({ label: summary ? `${current} ${summary}` : current, value: current });
+  }
   return opts;
 });
 

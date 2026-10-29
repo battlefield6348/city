@@ -211,9 +211,11 @@ type linkJSON struct {
 
 type detailJSON struct {
 	summaryJSON
-	Description string        `json:"description"`
-	Children    []summaryJSON `json:"children"`
-	Links       []linkJSON    `json:"links"`
+	// ParentSummary 是父層的標題，面板的父層欄位不用先載入候選就能顯示；沒有父層時不帶
+	ParentSummary *string       `json:"parent_summary,omitempty"`
+	Description   string        `json:"description"`
+	Children      []summaryJSON `json:"children"`
+	Links         []linkJSON    `json:"links"`
 }
 
 // NormalizeLabels 去空白、去重複（保留順序），並檢查數量與長度。
