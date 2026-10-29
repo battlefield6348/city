@@ -3,7 +3,8 @@ import { ROAD } from './layout';
 
 // 路上跑的車：純函式，不碰 Three.js。每段路兩條車道（靠右行駛），車在路段上沿車道直走，
 // 到路口用二次貝茲曲線轉到相連的另一段路（隨機挑，不迴轉）；終點路口有紅綠燈時，不是綠燈就停在斑馬線前；
-// 同車道跟前車保持距離；下一條車道的起點有車（或有車正轉進去）就在路口外等，路口裡不停車。車是環境：不擋人、不參與點擊與篩選。
+// 同車道跟前車保持距離；下一條車道的起點有車（或有車正轉進去）就在路口外等，路口裡不停車；
+// 一個路口同時只讓一台車在裡面（交叉的車不會互相穿過）。車是環境：不擋人、不參與點擊與篩選。
 // 被搶走的車（free）離開車流：停在原地或由玩家開，不擋車流的車；玩家（走路的人或正在開的車）另外當障礙傳進 stepTraffic。
 
 // 紅綠燈週期（秒）：東西向綠 → 黃 → 紅，南北向反過來；全城同步（場景的燈號也用這裡算）
@@ -42,8 +43,8 @@ export interface Lane {
   from: string; // 起點、終點路口中心（`x,z`）
   to: string;
   dir: Vec; // 行進方向（單位向量）
-  start: Vec; // s = 0 的位置：離起點路口中心 ROAD / 2（路口外緣）、往右偏 LANE_OFFSET
-  length: number; // 兩端路口外緣之間
+  start: Vec; // s = 0 的位置：車尾剛好在起點路口外緣（離路口中心 ROAD / 2 + CAR_HALF）、往右偏 LANE_OFFSET
+  length: number; // 到車頭碰到終點路口外緣；兩個路口貼著、停不下一整台車的短路段是 0（起點在路段中間）
   axis: SignalAxis; // 這段路是東西向還是南北向
   signal: SignalAxis | null; // 終點路口有紅綠燈、而且停得下來時，這條車道看哪個方向的燈
   stopAt: number; // 紅燈時車身中心停在哪個 s
@@ -95,8 +96,10 @@ export function createTraffic(layout: CityLayout, seed: number, variants: number
     const axis: SignalAxis = r.z1 === r.z2 ? 'ew' : 'ns';
     for (const [ax, az, bx, bz] of [[r.x1, r.z1, r.x2, r.z2], [r.x2, r.z2, r.x1, r.z1]] as const) {
       const dir = { x: (bx - ax) / len, z: (bz - az) / len };
-      const length = len - ROAD;
-      const stopAt = length + ROAD / 2 - STOP_LINE - CAR_HALF;
+      // 車道兩端各往內縮到整台車都在路口外：在路口外等的車，車頭不會伸進路口被轉彎的車擦過
+      const edge = Math.min(ROAD / 2 + CAR_HALF, len / 2);
+      const length = len - 2 * edge;
+      const stopAt = len - STOP_LINE - CAR_HALF - edge;
       const lit = (arms.get(key(bx, bz)) ?? 0) >= 3;
       lanes.push({
         road,
@@ -104,7 +107,7 @@ export function createTraffic(layout: CityLayout, seed: number, variants: number
         to: key(bx, bz),
         dir,
         // 右手邊 = (−dir.z, dir.x)
-        start: { x: ax + (dir.x * ROAD) / 2 - dir.z * LANE_OFFSET, z: az + (dir.z * ROAD) / 2 + dir.x * LANE_OFFSET },
+        start: { x: ax + dir.x * edge - dir.z * LANE_OFFSET, z: az + dir.z * edge + dir.x * LANE_OFFSET },
         length,
         axis,
         signal: lit && stopAt >= 0 ? axis : null,
@@ -163,6 +166,26 @@ export function stepTraffic(tr: Traffic, dt: number, t: number, obstacles: Obsta
   });
   // 下一條車道的起點空著：沒有車在前 CAR_GAP 內、也沒有車正轉進去
   const free = (lane: number, i: number) => !occupied.some((o) => o.car !== i && o.lane === lane && o.s < CAR_GAP);
+  // 路口裡是哪台車：轉彎中的車占它在轉的路口；停在長度 0 的短路段上的車（車身伸進兩頭的路口）占兩頭，
+  // 正要轉進短路段的也先占住那一頭。shortcut: 路口一次一台，連不衝突的對向直行也要等，吞吐量較低；要更順就改成依轉向判斷衝突
+  const busy = new Map<string, number>();
+  const hold = (lane: Lane, i: number) => {
+    busy.set(lane.from, i);
+    busy.set(lane.to, i);
+  };
+  tr.cars.forEach((c, i) => {
+    if (c.free) return;
+    if (c.turn) {
+      busy.set(tr.lanes[c.turn.from]!.to, i);
+      if (!tr.lanes[c.turn.next]!.length) hold(tr.lanes[c.turn.next]!, i);
+    } else if (!tr.lanes[c.lane]!.length) hold(tr.lanes[c.lane]!, i);
+  });
+  const taken = (k: string, i: number) => busy.has(k) && busy.get(k) !== i;
+  // 進得了路口：路口沒有別的車，要轉進短路段的話另一頭也沒有
+  const clear = (lane: Lane, next: number, i: number) => {
+    const n = tr.lanes[next]!;
+    return !taken(lane.to, i) && (n.length > 0 || !taken(n.to, i));
+  };
   tr.cars.forEach((c, i) => {
     if (c.free || blocked(tr, c, obstacles)) return;
     if (c.turn) {
@@ -178,7 +201,7 @@ export function stepTraffic(tr: Traffic, dt: number, t: number, obstacles: Obsta
     if (lane.signal && c.s <= lane.stopAt + 1e-9) {
       // 停止線前先挑好下一條：不是綠燈、或下一條起點塞住，都停在停止線——過了停止線的車一定開得進路口，不會在路口邊等到變紅燈
       c.next ??= pickNext(tr, c.lane);
-      if (signalColor(lane.signal, t) !== 'green' || !free(c.next, i)) limit = lane.stopAt;
+      if (signalColor(lane.signal, t) !== 'green' || !free(c.next, i) || !clear(lane, c.next, i)) limit = lane.stopAt;
     }
     // 前車：s 比較大的；一樣大時（同一格進同一條車道，預約之後不該發生）用順序分前後，才不會互相看不到而疊在一起
     for (const o of occupied) {
@@ -190,8 +213,10 @@ export function stepTraffic(tr: Traffic, dt: number, t: number, obstacles: Obsta
     // 或過了停止線後下一條剛好被別的車轉進去、等到變紅燈），就在這裡等，不進路口
     c.next ??= pickNext(tr, c.lane);
     if ((lane.signal || lane.through) && signalColor(lane.axis, t) === 'red') return;
-    if (!free(c.next, i)) return;
+    if (!free(c.next, i) || !clear(lane, c.next, i)) return;
     c.turn = startTurn(tr, c.lane, c.next);
+    busy.set(lane.to, i);
+    if (!tr.lanes[c.next]!.length) hold(tr.lanes[c.next]!, i);
     c.next = undefined;
     occupied.push({ lane: c.turn.next, s: -c.turn.len, car: i });
   });

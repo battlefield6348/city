@@ -1212,10 +1212,14 @@ export class CityScene {
     this.placeCars();
   }
 
+  // 車流要讓的：停著的車（停在車道上就一直塞，使用者決定）、行走中的人或正在開的車
   private obstacles(): Obstacle[] {
-    if (this.mode !== 'walk' || this.flight) return [];
-    if (this.driving) return [{ x: this.driving.state.x, z: this.driving.state.z, r: CAR_RADIUS }];
-    return [{ x: this.eye.x, z: this.eye.z, r: PLAYER_RADIUS }];
+    const parked = (this.traffic?.state.cars ?? [])
+      .filter((c) => c.free && c !== this.driving?.car)
+      .map((c) => ({ x: c.free!.x, z: c.free!.z, r: CAR_RADIUS }));
+    if (this.mode !== 'walk' || this.flight) return parked;
+    if (this.driving) return [...parked, { x: this.driving.state.x, z: this.driving.state.z, r: CAR_RADIUS }];
+    return [...parked, { x: this.eye.x, z: this.eye.z, r: PLAYER_RADIUS }];
   }
 
   private redrawCars() {
@@ -1487,7 +1491,6 @@ export class CityScene {
     this.updateSignals(now / 1000);
     // 車照跑：俯瞰、行走、詳細面板開著都一樣（環境，不是單）
     if (this.traffic && this.carGroups.length) {
-      // 行走中的人或正在開的車擋車流（前方有就停）；停著的車不擋（使用者決定）
       stepTraffic(this.traffic.state, dt, now / 1000, this.obstacles());
       this.placeCars();
     }

@@ -168,7 +168,7 @@ describe('traffic', () => {
     expect(passes(ROAD / 2 - LANE_OFFSET + 0.15)).toBe(true); // 站在路緣外的人行道上
   });
 
-  it('離開車流的車（free）停在原地，不擋車流的車', () => {
+  it('離開車流的車（free）停在原地，不算車道上的前車（擋不擋車流由場景傳 obstacles 決定）', () => {
     const layout = layouts.find((l) => l.roads.length > 8)!;
     const tr = createTraffic(layout, 5, 5);
     const i = tr.lanes.findIndex((l) => l.length > 6);
@@ -203,5 +203,29 @@ describe('traffic', () => {
     run(a, 30, () => {});
     run(b, 30, () => {});
     expect(a.cars.map((c) => carPose(a, c))).toEqual(b.cars.map((c) => carPose(b, c)));
+  });
+
+  it('20 座城市各跑 300 秒：車身不重疊、沒有車卡住超過 60 秒', () => {
+    let overlaps = 0;
+    let longest = 0;
+    for (const layout of layouts) {
+      const tr = createTraffic(layout, 7, 5);
+      const still = tr.cars.map(() => 0);
+      let last = tr.cars.map((c) => carPose(tr, c));
+      run(tr, 300, () => {
+        const now = tr.cars.map((c) => carPose(tr, c));
+        for (let a = 0; a < now.length; a++) {
+          for (let b = a + 1; b < now.length; b++) {
+            // 車長約 1.2、寬約 0.6：中心近於 0.9 就是撞在一起（並排的車道相隔 1.5、同車道跟車 1.6）
+            if (Math.hypot(now[a]!.x - now[b]!.x, now[a]!.z - now[b]!.z) < 0.9) overlaps++;
+          }
+          still[a] = now[a]!.x === last[a]!.x && now[a]!.z === last[a]!.z ? still[a]! + 0.1 : 0;
+          longest = Math.max(longest, still[a]!);
+        }
+        last = now;
+      });
+    }
+    expect(overlaps).toBe(0);
+    expect(longest).toBeLessThan(60);
   });
 });
