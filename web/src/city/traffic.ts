@@ -4,7 +4,7 @@ import { ROAD } from './layout';
 // 路上跑的車：純函式，不碰 Three.js。每段路兩條車道（靠右行駛），車在路段上沿車道直走，
 // 到路口用二次貝茲曲線轉到相連的另一段路（隨機挑，不迴轉）；終點路口有紅綠燈時，不是綠燈就停在斑馬線前；
 // 同車道跟前車保持距離；下一條車道的起點有車（或有車正轉進去）就在路口外等，路口裡不停車。車是環境：不擋人、不參與點擊與篩選。
-// 被搶走的車（free）離開車流：停在原地或由玩家開，不擋車流的車；玩家正在開的那台另外當障礙點傳進 stepTraffic。
+// 被搶走的車（free）離開車流：停在原地或由玩家開，不擋車流的車；玩家（走路的人或正在開的車）另外當障礙傳進 stepTraffic。
 
 // 紅綠燈週期（秒）：東西向綠 → 黃 → 紅，南北向反過來；全城同步（場景的燈號也用這裡算）
 export const GREEN_SECONDS = 6;
@@ -28,7 +28,7 @@ export const CAR_SPEED = 3; // 單位/秒，約 40 公里/時
 const CAR_GAP = 1.6; // 同車道前後兩車中心的最小距離（一台車約 1.2 長）
 const CAR_HALF = 0.65; // 停車時車頭到車身中心
 const AHEAD = CAR_GAP; // 前方障礙點在這個距離內就停
-const SIDE = 0.6; // 障礙點離車身中心線多遠以內才算擋在前面（約一條車道寬）
+const CAR_HALF_WIDTH = 0.3; // 障礙離車身中心線近於 CAR_HALF_WIDTH + 障礙的半徑才算擋在前面
 const STOP_LINE = ROAD / 2 + 0.25 + 0.7; // 斑馬線外緣離路口中心多遠（場景的斑馬線從 ROAD / 2 + 0.25 開始、深 0.7）
 const MAX_CARS = 30;
 
@@ -130,8 +130,27 @@ export function createTraffic(layout: CityLayout, seed: number, variants: number
   return tr;
 }
 
-/** 往前跑 dt 秒；t 是燈號的時間（秒）。obstacles 是車流要讓的點（玩家開的車）：在車頭前方 AHEAD 內就停。 */
-export function stepTraffic(tr: Traffic, dt: number, t: number, obstacles: { x: number; z: number }[] = []) {
+/** 補一台車到沒有車流的車道（被搶走的車由它補上，路上車數不變；使用者決定），位置照 createTraffic 的放法；沒有空車道就不補。 */
+export function addCar(tr: Traffic, variant: number): Car | null {
+  const used = new Set(tr.cars.filter((c) => !c.free).flatMap((c) => (c.turn ? [c.turn.from, c.turn.next] : [c.lane])));
+  const pool = tr.lanes.map((_, i) => i).filter((i) => !used.has(i) && tr.lanes[i]!.length >= CAR_GAP);
+  if (!pool.length) return null;
+  const lane = pool[Math.floor(rand(tr) * pool.length)]!;
+  const l = tr.lanes[lane]!;
+  const car: Car = { lane, s: rand(tr) * (l.signal ? l.stopAt : l.length), turn: null, variant };
+  tr.cars.push(car);
+  return car;
+}
+
+/** 車流要讓的東西（走路的人、玩家開的車）：中心與半徑。 */
+export interface Obstacle {
+  x: number;
+  z: number;
+  r: number;
+}
+
+/** 往前跑 dt 秒；t 是燈號的時間（秒）。obstacles 在車頭前方 AHEAD 內、擋到車身就停。 */
+export function stepTraffic(tr: Traffic, dt: number, t: number, obstacles: Obstacle[] = []) {
   const move = CAR_SPEED * dt;
   // 先記下每台車這格開始時佔住哪裡，跟車都照這份算（前車這格怎麼動都追不上）。轉彎中的車佔兩處：
   // 原車道的延長線上（後車跟它），以及下一條車道起點之前（預約，別的車不能同時轉進同一條）
@@ -178,8 +197,8 @@ export function stepTraffic(tr: Traffic, dt: number, t: number, obstacles: { x: 
   });
 }
 
-// 前方 AHEAD 內、車身左右 SIDE 內有障礙點（轉彎中也照當下車頭方向算）
-function blocked(tr: Traffic, c: Car, obstacles: { x: number; z: number }[]) {
+// 前方 AHEAD 內、離車身中心線 CAR_HALF_WIDTH + r 內有障礙（轉彎中也照當下車頭方向算）
+function blocked(tr: Traffic, c: Car, obstacles: Obstacle[]) {
   if (!obstacles.length) return false;
   const p = carPose(tr, c);
   const fx = Math.sin(p.heading);
@@ -188,7 +207,7 @@ function blocked(tr: Traffic, c: Car, obstacles: { x: number; z: number }[]) {
     const dx = o.x - p.x;
     const dz = o.z - p.z;
     const ahead = dx * fx + dz * fz;
-    return ahead > 0 && ahead < AHEAD && Math.abs(dx * fz - dz * fx) < SIDE;
+    return ahead > 0 && ahead < AHEAD && Math.abs(dx * fz - dz * fx) < CAR_HALF_WIDTH + o.r;
   });
 }
 

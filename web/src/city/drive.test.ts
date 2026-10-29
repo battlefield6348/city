@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { CAR_RADIUS, MAX_SPEED, REVERSE_SPEED, drive, type DriveState } from './drive';
+import { CAR_RADIUS, MAX_SPEED, REVERSE_SPEED, drive, stopAtCars, type DriveState } from './drive';
 import type { Box } from './walk';
 
 const bounds: Box = { minX: -100, maxX: 100, minZ: -100, maxZ: 100 };
@@ -49,6 +49,13 @@ describe('drive', () => {
     const slide = hold(start({ heading: Math.PI / 4 }), 1, 0, 5, [wall]);
     expect(slide.z).toBeLessThan(10);
     expect(slide.x).toBeGreaterThan(5); // 擦著牆會變慢，但一直往前滑
+  });
+
+  it('走路撞到車留在原地，往遠離的方向走得開', () => {
+    const car = { x: 0, z: 1 };
+    expect(stopAtCars({ x: 0, z: 0 }, { x: 0, z: 0.5 }, [car], 0.7)).toEqual({ x: 0, z: 0 });
+    expect(stopAtCars({ x: 0, z: 0.5 }, { x: 0, z: 0.2 }, [car], 0.7)).toEqual({ x: 0, z: 0.2 });
+    expect(stopAtCars({ x: 0, z: -2 }, { x: 0, z: -1.5 }, [car], 0.7)).toEqual({ x: 0, z: -1.5 });
   });
 
   it('撞到別的車就停，往遠離的方向開得走', () => {

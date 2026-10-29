@@ -9,8 +9,8 @@ import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
 import { FLOOR_HEIGHT, MODELS, doorSide, pickModel, type Kit as ModelKit } from './model';
 import { LOT_PAD, ROAD, type Building, type CityLayout, type District, type SignalPost } from './layout';
 import { avatarModelUrl, type Avatar } from './avatars';
-import { carPose, createTraffic, signalColor, stepTraffic, type Car, type Traffic } from './traffic';
-import { CAR_RADIUS, carBox, drive, type DriveState } from './drive';
+import { addCar, carPose, createTraffic, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
+import { CAR_RADIUS, carBox, drive, stopAtCars, type DriveState } from './drive';
 import { blockers, clearDistance, landingSpot, moveWithin, PLAYER_RADIUS, walkBounds, type Box, type Point } from './walk';
 
 // 配色：SimCity 的分區色（住宅綠、商業藍、公共紫、工業琥珀）對應單的類型；其餘都是安靜的中性色
@@ -546,6 +546,11 @@ export class CityScene {
     this.buildingBoxes = blockers(layout);
     this.driveBoxes = blockers(layout, CAR_RADIUS);
     this.walkArea = walkBounds(layout);
+    // 停著的車被新建築占住（例如停在 To Do 空地、後來加了子任務）就推出去
+    const area = this.walkArea;
+    for (const c of this.traffic?.state.cars ?? []) {
+      if (c.free && c !== this.driving?.car) c.free = { ...landingSpot(c.free, this.driveBoxes, area), heading: c.free.heading };
+    }
     this.updateWalkBoxes();
     // 行走中重建（即時同步、換主題）：人留在原地；原地被新建築占住就推到最近的可走位置（還在飛就等落地再推）
     if (this.mode === 'walk') {
@@ -681,6 +686,8 @@ export class CityScene {
     }
     if (!best) return;
     const p = carPose(tr, best);
+    // 從車流搶走的補一台同款的（路上車數不變）；搶停著的不補。每款車的 InstancedMesh 數量固定，所以車重畫
+    if (!best.free && addCar(tr, best.variant)) this.redrawCars();
     best.free = { ...p };
     this.driving = { car: best, state: { ...p, speed: 0 } };
     this.eye.x = p.x;
@@ -773,7 +780,10 @@ export class CityScene {
       const len = Math.hypot(dx, dz) || 1;
       move = { x: dx / len, z: dz / len };
       const speed = WALK_SPEED * (running ? RUN_FACTOR : 1) * dt;
-      const p = moveWithin({ x: pos.x, z: pos.z }, move.x * speed, move.z * speed, this.walkBoxes, this.walkArea);
+      let p = moveWithin({ x: pos.x, z: pos.z }, move.x * speed, move.z * speed, this.walkBoxes, this.walkArea);
+      // 車流的車擋人（停著的車已經在 walkBoxes 裡）
+      const tr = this.traffic?.state;
+      if (tr) p = stopAtCars(pos, p, tr.cars.filter((c) => !c.free).map((c) => carPose(tr, c)), CAR_RADIUS + PLAYER_RADIUS);
       pos.x = p.x;
       pos.z = p.z;
     }
@@ -872,6 +882,8 @@ export class CityScene {
     if (isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
     if (this.mode === 'choose' && e.code === 'Escape') this.cancelChoose();
     if (this.mode !== 'walk' || this.paused) return;
+    // 按住不放時系統會連發 keydown：切換類的鍵只認第一下，不然 F 會上車下車一直切
+    if (e.repeat && ['KeyQ', 'KeyV', 'KeyF'].includes(e.code)) return;
     if (e.code === 'KeyQ') this.exitWalk();
     // 飛行中不切：飛行目的地是起飛時照視角算好的，落地會跳一下
     else if (e.code === 'KeyV' && !this.flight) this.thirdPerson = !this.thirdPerson;
@@ -1200,6 +1212,26 @@ export class CityScene {
     this.placeCars();
   }
 
+  private obstacles(): Obstacle[] {
+    if (this.mode !== 'walk' || this.flight) return [];
+    if (this.driving) return [{ x: this.driving.state.x, z: this.driving.state.z, r: CAR_RADIUS }];
+    return [{ x: this.eye.x, z: this.eye.z, r: PLAYER_RADIUS }];
+  }
+
+  private redrawCars() {
+    if (!this.carKit || !this.layout) return;
+    for (const g of this.carGroups) {
+      for (const mesh of g.meshes) {
+        this.city.remove(mesh);
+        mesh.dispose();
+        mesh.geometry.dispose();
+        (mesh.material as THREE.Material).dispose();
+      }
+    }
+    this.carGroups = [];
+    this.addCars(this.carKit, this.layout);
+  }
+
   private placeCars() {
     if (!this.traffic) return;
     const tr = this.traffic.state;
@@ -1455,8 +1487,8 @@ export class CityScene {
     this.updateSignals(now / 1000);
     // 車照跑：俯瞰、行走、詳細面板開著都一樣（環境，不是單）
     if (this.traffic && this.carGroups.length) {
-      // 正在開的車擋車流（前方有它就停）；停著的車不擋（使用者決定）
-      stepTraffic(this.traffic.state, dt, now / 1000, this.driving ? [this.driving.state] : []);
+      // 行走中的人或正在開的車擋車流（前方有就停）；停著的車不擋（使用者決定）
+      stepTraffic(this.traffic.state, dt, now / 1000, this.obstacles());
       this.placeCars();
     }
     this.renderer.render(this.scene, this.camera);

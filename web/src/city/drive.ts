@@ -37,14 +37,19 @@ export function drive(s: DriveState, input: DriveInput, dt: number, boxes: Box[]
   const heading = s.heading + input.steer * TURN_RATE * dt * clamp(speed / TURN_FULL, -1, 1);
   const f = { x: Math.sin(heading), z: Math.cos(heading) };
   let p = moveWithin(s, f.x * speed * dt, f.z * speed * dt, boxes, bounds);
-  const near = (q: Point, o: Point) => Math.hypot(q.x - o.x, q.z - o.z);
-  if (others.some((o) => near(p, o) < 2 * CAR_RADIUS && near(p, o) < near(s, o))) p = { x: s.x, z: s.z };
+  p = stopAtCars(s, p, others, 2 * CAR_RADIUS);
   // 被擋住時速度只剩實際沿車頭方向走的那部分：正面撞到歸零，斜著擦牆變慢
   if (dt > 0) {
     const actual = ((p.x - s.x) * f.x + (p.z - s.z) * f.z) / dt;
     if (Math.abs(actual) < Math.abs(speed)) speed = actual;
   }
   return { x: p.x, z: p.z, heading, speed };
+}
+
+/** 從 from 移到 to 會撞進別的車（中心近於 reach 而且還在靠近）就留在 from；往遠離的方向走得開。開車、走路共用。 */
+export function stopAtCars(from: Point, to: Point, cars: Point[], reach: number): Point {
+  const dist = (q: Point, o: Point) => Math.hypot(q.x - o.x, q.z - o.z);
+  return cars.some((o) => dist(to, o) < reach && dist(to, o) < dist(from, o)) ? { x: from.x, z: from.z } : to;
 }
 
 /** 停著的車擋人：以車身中心為準的方框（radius 是人的半徑）。 */

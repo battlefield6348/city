@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { IssueSummary, IssueStatus, IssueType } from '@/api/issues';
 import { ROAD, layoutCity, type CityLayout } from './layout';
-import { LANE_OFFSET, carPose, createTraffic, signalColor, stepTraffic, type Traffic } from './traffic';
+import { LANE_OFFSET, addCar, carPose, createTraffic, signalColor, stepTraffic, type Traffic } from './traffic';
 
 let n = 0;
 function issue(type: IssueType, status: IssueStatus, parent: string | null): IssueSummary {
@@ -130,13 +130,42 @@ describe('traffic', () => {
     const lane = tr.lanes[i]!;
     tr.cars = [{ lane: i, s: 0, turn: null, variant: 0 }];
     // 障礙在車道上 s = 4 的位置
-    const block = { x: lane.start.x + lane.dir.x * 4, z: lane.start.z + lane.dir.z * 4 };
+    const block = { x: lane.start.x + lane.dir.x * 4, z: lane.start.z + lane.dir.z * 4, r: 0.55 };
     for (let k = 0; k < 50; k++) stepTraffic(tr, 0.1, 0, [block]);
     const stopped = tr.cars[0]!.s;
-    expect(stopped).toBeLessThan(4);
-    expect(stopped).toBeGreaterThan(1);
+    // 停在障礙點後 AHEAD（= CAR_GAP 1.6）的地方，誤差一步之內
+    expect(stopped).toBeCloseTo(4 - 1.6, 0);
     stepTraffic(tr, 0.1, 0);
     expect(tr.cars[0]!.s).toBeGreaterThan(stopped);
+  });
+
+  it('障礙點在旁邊車道（隔 ROAD / 2）不擋', () => {
+    const layout = layouts.find((l) => l.roads.length > 8)!;
+    const tr = createTraffic(layout, 4, 5);
+    const i = tr.lanes.findIndex((l) => l.length > 6);
+    const lane = tr.lanes[i]!;
+    tr.cars = [{ lane: i, s: 0, turn: null, variant: 0 }];
+    // 對向車道上的同一個位置：往左偏兩個 LANE_OFFSET
+    const other = { x: lane.start.x + lane.dir.x * 4 + lane.dir.z * 2 * LANE_OFFSET, z: lane.start.z + lane.dir.z * 4 - lane.dir.x * 2 * LANE_OFFSET, r: 0.55 };
+    for (let k = 0; k < 20; k++) stepTraffic(tr, 0.1, 0, [other]);
+    expect(tr.cars[0]!.s).toBeGreaterThan(4);
+  });
+
+  it('人站進車道會讓車停，站在路邊不會', () => {
+    const layout = layouts.find((l) => l.roads.length > 8)!;
+    const i = createTraffic(layout, 4, 5).lanes.findIndex((l) => l.length > 6);
+    // 車道中心往右偏 side 的地方站一個人（右 = (−dir.z, dir.x)），跑 2 秒看車有沒有過 s = 4
+    const passes = (side: number) => {
+      const tr = createTraffic(layout, 4, 5);
+      const lane = tr.lanes[i]!;
+      tr.cars = [{ lane: i, s: 0, turn: null, variant: 0 }];
+      const person = { x: lane.start.x + lane.dir.x * 4 - lane.dir.z * side, z: lane.start.z + lane.dir.z * 4 + lane.dir.x * side, r: 0.15 };
+      for (let k = 0; k < 20; k++) stepTraffic(tr, 0.1, 0, [person]);
+      return tr.cars[0]!.s > 4;
+    };
+    expect(passes(0.2)).toBe(false);
+    expect(passes(0.6)).toBe(true); // 人只有 0.15 寬，偏一點車就過得去（玩家的車用車的半徑，0.6 會擋）
+    expect(passes(ROAD / 2 - LANE_OFFSET + 0.15)).toBe(true); // 站在路緣外的人行道上
   });
 
   it('離開車流的車（free）停在原地，不擋車流的車', () => {
@@ -152,6 +181,19 @@ describe('traffic', () => {
     for (let k = 0; k < 20; k++) stepTraffic(tr, 0.1, 0);
     expect(carPose(tr, tr.cars[1]!)).toEqual(parked);
     expect(tr.cars[0]!.s).toBeGreaterThan(3);
+  });
+
+  it('補車放在沒有車流的車道，被搶走（free）的車占的車道不算', () => {
+    for (const layout of layouts) {
+      const tr = createTraffic(layout, 6, 5);
+      tr.cars[0]!.free = { ...carPose(tr, tr.cars[0]!) };
+      const car = addCar(tr, 3);
+      if (!car) continue; // 車道都有車
+      expect(car.variant).toBe(3);
+      const others = tr.cars.filter((c) => c !== car && !c.free);
+      expect(others.some((c) => c.lane === car.lane || c.turn?.next === car.lane)).toBe(false);
+      expect(tr.cars.filter((c) => !c.free).length).toBe(others.length + 1);
+    }
   });
 
   it('同種子結果一樣', () => {
