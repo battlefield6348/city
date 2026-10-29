@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { NButton, NDrawer, NDrawerContent, NEmpty, NInput, NSelect, NSpace, NSpin, NTag, useMessage } from 'naive-ui';
+import { NButton, NDatePicker, NDrawer, NDrawerContent, NEmpty, NInput, NSelect, NSpace, NSpin, NTag, useMessage } from 'naive-ui';
 
 import { api } from '@/api/client';
 import { STATUS_LABELS, STATUS_TAG, TYPE_LABELS, type IssueDetail, type IssueSummary } from '@/api/issues';
@@ -9,6 +9,7 @@ import { BACKLOG, SPRINT_TYPES, toSprintId, type Sprint } from '@/api/sprints';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
+import StartSprintModal from '@/sprints/StartSprintModal.vue';
 import { sumPoints } from '@/sprints/points';
 import { useAuthStore } from '@/stores/auth';
 import { usePeopleStore } from '@/stores/people';
@@ -102,15 +103,26 @@ async function createSprint() {
   }
 }
 
-async function startSprint(s: Sprint) {
+// 開始 Sprint：對話框裡選日期區間（StartSprintModal）
+const starting = ref<Sprint | null>(null);
+const showStart = computed({
+  get: () => starting.value !== null,
+  set: (v) => {
+    if (!v) starting.value = null;
+  }
+});
+
+// 日期區間（管理員）：選完就存，失敗時重新載入回到伺服器上的值
+async function saveDates(s: Sprint, range: [string, string] | null) {
+  if (!range) return;
   try {
-    await api('POST', `/sprints/${s.id}/start`, {});
-    message.success(`${s.name} 已開始`);
-    await load();
+    Object.assign(s, await api<Sprint>('PATCH', `/sprints/${s.id}`, { start_date: range[0], end_date: range[1] }));
   } catch (e) {
     message.error((e as Error).message);
+    await load();
   }
 }
+const rangeOf = (s: Sprint): [string, string] | null => (s.start_date && s.end_date ? [s.start_date, s.end_date] : null);
 
 // 名稱與目標：改完離開欄位時存
 async function saveSprint(s: Sprint, field: 'name' | 'goal', value: string) {
@@ -180,7 +192,17 @@ onBeforeUnmount(offChange);
           <n-tag size="small" :type="sec.sprint.state === 'active' ? 'success' : 'default'">
             {{ sec.sprint.state === 'active' ? '進行中' : '未開始' }}
           </n-tag>
-          <span class="muted">{{ sec.sprint.start_date ?? '' }}{{ sec.sprint.end_date ? ` ～ ${sec.sprint.end_date}` : '' }}</span>
+          <n-date-picker
+            v-if="auth.isAdmin"
+            :formatted-value="rangeOf(sec.sprint)"
+            value-format="yyyy-MM-dd"
+            type="daterange"
+            size="small"
+            style="width: 240px"
+            data-testid="sprint-range"
+            @update:formatted-value="(v: [string, string] | null) => saveDates(sec.sprint!, v)"
+          />
+          <span v-else class="muted">{{ sec.sprint.start_date ?? '' }}{{ sec.sprint.end_date ? ` ～ ${sec.sprint.end_date}` : '' }}</span>
           <n-input
             :default-value="sec.sprint.goal"
             size="small"
@@ -195,7 +217,7 @@ onBeforeUnmount(offChange);
           <span class="muted" data-testid="section-points">
             {{ sec.issues.length }} 張 · {{ sec.points.total }} 點<template v-if="sec.sprint">／已完成 {{ sec.points.done }} 點</template>
           </span>
-          <n-button v-if="auth.isAdmin && sec.sprint?.state === 'future'" size="small" @click="startSprint(sec.sprint)">開始 Sprint</n-button>
+          <n-button v-if="auth.isAdmin && sec.sprint?.state === 'future'" size="small" @click="starting = sec.sprint">開始 Sprint</n-button>
           <n-button v-if="auth.isAdmin && sec.sprint?.state === 'active'" size="small" @click="completing = sec.sprint">結束 Sprint</n-button>
         </n-space>
       </n-space>
@@ -230,6 +252,7 @@ onBeforeUnmount(offChange);
       :unfinished="unfinishedOf(completing)"
       @completed="() => load()"
     />
+    <start-sprint-modal v-if="starting" v-model:show="showStart" :sprint="starting" @started="() => load()" />
     <issue-create-modal v-model:show="showCreate" @created="() => load()" />
   </n-spin>
 

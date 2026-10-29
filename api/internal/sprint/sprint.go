@@ -15,6 +15,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"iini-city/api/internal/issue"
+	"iini-city/api/internal/user"
 )
 
 type State string
@@ -170,6 +171,7 @@ func create(db *gorm.DB) gin.HandlerFunc {
 }
 
 // update 修改名稱、目標、日期；已結束的 Sprint 不能改。
+// 日期只有管理員能改（跟開始、結束一樣怕誤改，使用者決定）；管理員的 API token 已被降成成員，一樣擋。
 func update(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var req struct {
@@ -179,6 +181,10 @@ func update(db *gorm.DB) gin.HandlerFunc {
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			abort(c, http.StatusBadRequest, "格式錯誤")
+			return
+		}
+		if (req.StartDate != nil || req.EndDate != nil) && user.Current(c).Role != user.RoleAdmin {
+			abort(c, http.StatusForbidden, "需要管理員權限")
 			return
 		}
 		var s *Sprint

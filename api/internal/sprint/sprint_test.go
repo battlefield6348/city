@@ -240,7 +240,7 @@ func TestStartDates(t *testing.T) {
 	}
 }
 
-// 建立、開始、結束 Sprint 只給管理員；成員仍能改名稱與目標（使用者決定）。
+// 建立、開始、結束、改日期只給管理員；成員仍能改名稱與目標（使用者決定）。
 func TestSprintAdminOnly(t *testing.T) {
 	e := testutil.NewEnv(t, "sprint")
 	e.SeedUser("ruby", "ruby-pass", user.RoleAdmin)
@@ -257,6 +257,12 @@ func TestSprintAdminOnly(t *testing.T) {
 	}
 	if w := e.Do("PATCH", fmt.Sprintf("/api/sprints/%d", s.ID), member, map[string]any{"goal": "成員改目標"}); w.Code != http.StatusOK {
 		t.Errorf("成員改 Sprint 目標應回 200，實際 %d: %s", w.Code, w.Body)
+	}
+	if w := e.Do("PATCH", fmt.Sprintf("/api/sprints/%d", s.ID), member, map[string]any{"end_date": "2030-01-01"}); w.Code != http.StatusForbidden {
+		t.Errorf("成員改 Sprint 日期應回 403，實際 %d: %s", w.Code, w.Body)
+	}
+	if w := e.Do("PATCH", fmt.Sprintf("/api/sprints/%d", s.ID), admin, map[string]any{"start_date": "2030-01-01", "end_date": "2030-01-10"}); w.Code != http.StatusOK {
+		t.Errorf("管理員改 Sprint 日期應回 200，實際 %d: %s", w.Code, w.Body)
 	}
 	if w := e.Do("POST", fmt.Sprintf("/api/sprints/%d/start", s.ID), admin, map[string]any{}); w.Code != http.StatusOK {
 		t.Fatalf("管理員開始 Sprint 應回 200，實際 %d: %s", w.Code, w.Body)
