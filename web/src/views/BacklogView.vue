@@ -22,6 +22,8 @@ const message = useMessage();
 
 const sprints = ref<Sprint[]>([]);
 const issues = ref<IssueSummary[]>([]);
+// 父層（大型工作）的標題：Backlog 只有 Story 層級，父層只會是大型工作
+const epicSummaries = ref(new Map<string, string>());
 const loading = ref(false);
 // 每次 load 遞增；Sprint 名稱、目標的輸入框用它當 key，load 後重新掛載，存檔失敗時回到伺服器上的值
 const renderSeq = ref(0);
@@ -38,13 +40,15 @@ async function load(quiet = false) {
     const all = await api<Sprint[]>('GET', '/sprints');
     const open = all.filter((s) => s.state !== 'closed');
     const types = SPRINT_TYPES.join(',');
-    const lists = await Promise.all([
+    const [epics, ...lists] = await Promise.all([
+      api<IssueSummary[]>('GET', '/issues?type=epic'),
       api<IssueSummary[]>('GET', `/issues?sprint=none&type=${types}`),
       ...open.map((s) => api<IssueSummary[]>('GET', `/issues?sprint=${s.id}&type=${types}`))
     ]);
     if (seq !== loadSeq) return;
     sprints.value = open;
     issues.value = lists.flat();
+    epicSummaries.value = new Map(epics.map((e) => [e.key, e.summary]));
     if (!quiet) renderSeq.value++;
   } catch (e) {
     if (seq === loadSeq) message.error((e as Error).message);
@@ -199,6 +203,9 @@ onBeforeUnmount(offChange);
         <span class="key" @click="open(i.key)">{{ i.key }}</span>
         <n-tag size="tiny">{{ TYPE_LABELS[i.type] }}</n-tag>
         <span class="summary" @click="open(i.key)">{{ i.summary }}</span>
+        <span v-if="i.parent_key" class="parent muted" data-testid="row-parent" :title="`${i.parent_key} ${epicSummaries.get(i.parent_key) ?? ''}`">
+          {{ i.parent_key }} {{ epicSummaries.get(i.parent_key) ?? '' }}
+        </span>
         <n-tag size="small" :type="STATUS_TAG[i.status]">{{ STATUS_LABELS[i.status] }}</n-tag>
         <span class="points" title="點數" data-testid="row-points">{{ i.story_points ?? '' }}</span>
         <span class="assignee muted">{{ people.nameOf(i.assignee_id) }}</span>
@@ -270,6 +277,13 @@ onBeforeUnmount(offChange);
 }
 .assignee {
   width: 90px;
+}
+/* 父層：太長就截斷，滑鼠停上去看全名 */
+.parent {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .muted {
   color: var(--iini-text-muted);
