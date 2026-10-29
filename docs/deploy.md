@@ -151,8 +151,10 @@ UPDATE issues SET number = number + 100000 WHERE jira_id IS NULL AND number IN (
 
 ```bash
 cd /srv/iini-city/app && git pull
-cd deploy && docker compose up -d --build api web && docker compose restart web
+cd deploy && docker compose build --pull api web && docker compose up -d api web && docker compose restart web
 ```
+
+`--pull` 不能省：沒有它會沿用主機快取的舊 `golang`、`alpine`、`node`、`nginx` 映像，Go 或系統憑證的安全修補就不會進到新建的映像裡，而且不會有任何錯誤訊息。上面兩段用 `docker run golang:1.26-alpine` 的指令也一樣，Go 升版後先 `docker pull golang:1.26-alpine`。
 
 最後的 `restart web` 不能省：api 容器重建後可能換了 IP，nginx 只在啟動時查一次 `api` 的位址，不重啟會一直連舊的、整個 `/api` 回 502。只改了 `deploy/nginx.conf` 的話，`docker compose restart web` 就好。
 

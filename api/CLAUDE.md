@@ -16,7 +16,7 @@ Go 後端（gin + gorm + PostgreSQL），提供 IINI City 的 REST API。
 ## 慣例與約束
 
 - migration 寫法跟團隊其他專案一樣用 gormigrate；清單為空時 gormigrate 會回 `ErrNoMigrationDefined`，所以 `Run` 遇到空清單直接跳過
-- go.mod 宣告 `go 1.26.10`（2026-10-29 因 Go crypto/x509 的 eMudhra 憑證修補升級，1.25 已停止支援；修補在編譯期生效，升版後要重新 build 部署）；本機 Go 1.22 靠 `GOTOOLCHAIN=auto` 自動下載工具鏈；官方 golang 映像是 `GOTOOLCHAIN=local`，映像版本低於 go.mod 會直接 build 失敗，所以 `api/Dockerfile` 與 `docs/deploy.md` 的 `golang:` 映像要跟著升
+- go.mod 宣告 `go 1.26.10`（2026-10-29 因 Go crypto/x509 的 eMudhra 憑證修補升級，1.25 已停止支援；修補在編譯期生效，升版後要重新 build 部署，部署要帶 `--pull`，見 `docs/deploy.md`「更新程式」）；本機 Go 1.22 靠 `GOTOOLCHAIN=auto` 自動下載工具鏈；官方 golang 映像是 `GOTOOLCHAIN=local`，映像版本低於 go.mod 會直接 build 失敗，所以 `api/Dockerfile` 與 `docs/deploy.md` 的 `golang:` 映像要跟著升
 - 檢查：`go vet ./...`；測試：`go test ./...`（要先 `docker compose up -d postgres`；每個套件用 `testutil.NewDB` 拿獨立的測試資料庫）
 - 加依賴後用 `GOTOOLCHAIN=go1.26.10 go mod tidy`：`go get` 抓最新版時可能把 go.mod 的 `go` 拉到比 Dockerfile 映像新的版本（1.25 時實際發生過，x/crypto v0.57 需要 1.26），映像就 build 不過
 

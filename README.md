@@ -47,7 +47,7 @@ docker-compose.yml  開發環境
 
 ## 本機開發
 
-需要：docker 與 docker compose、Go 1.26（本機較舊的 Go 會自動下載）、Node.js 22 或 24。
+需要：docker 與 docker compose、Go 1.26.10 以上（本機較舊的 Go 會自動下載）、Node.js 22 或 24。
 
 1. 起資料庫與 API：
 
