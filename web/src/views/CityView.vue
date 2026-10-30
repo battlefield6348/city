@@ -7,6 +7,7 @@ import { api } from '@/api/client';
 import { STATUS_LABELS, TYPE_LABELS, type IssueDetail, type IssueSummary } from '@/api/issues';
 import { SPRINT_TYPES, type Sprint } from '@/api/sprints';
 import { avatarOf } from '@/city/avatars';
+import { colorOf } from '@/city/userColors';
 import CityChat, { type ChatLine } from '@/city/CityChat.vue';
 import CityLegend from '@/city/CityLegend.vue';
 import CityMap from '@/city/CityMap.vue';
@@ -97,6 +98,9 @@ async function load(fitCamera: boolean) {
 }
 
 watch(dimmed, (d) => scene.value?.setDimmed(d));
+// 每個人的顏色（S35）：屋頂照負責人上色，成員名單（含別人改顏色時的即時同步）變了就交給場景
+const ownerColors = computed(() => new Map(people.people.map((p) => [p.id, colorOf(p)])));
+watch(ownerColors, (c) => scene.value?.setOwnerColors(c));
 
 // 滑過建築的提示
 const tip = ref<{ b: Building; x: number; y: number } | null>(null);
@@ -228,6 +232,7 @@ onMounted(async () => {
   scene.value.setTheme(theme.isDark);
   scene.value.setPaused(!!openKey.value);
   if (myAvatar.value) scene.value.setAvatar(myAvatar.value);
+  scene.value.setOwnerColors(ownerColors.value);
   loadConfig();
   await load(true);
 });

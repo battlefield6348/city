@@ -160,7 +160,7 @@ func RevokeSessions(tx *gorm.DB, userID int64) error {
 	return tx.Where("user_id = ?", userID).Delete(&APIToken{}).Error
 }
 
-// Register 掛上 /auth/login（不需登入）與 /auth/logout、/me、/me/password、/me/avatar、/tokens（需登入）。
+// Register 掛上 /auth/login（不需登入）與 /auth/logout、/me、/me/password、/me/avatar、/me/color、/tokens（需登入）。
 // 除了 /me，都只接受登入 session，不接受 API token。
 func Register(api *gin.RouterGroup, db *gorm.DB) {
 	api.POST("/auth/login", login(db))
@@ -170,6 +170,7 @@ func Register(api *gin.RouterGroup, db *gorm.DB) {
 	authed.GET("/me", func(c *gin.Context) { c.JSON(http.StatusOK, user.Current(c)) })
 	authed.PUT("/me/password", sessionOnly, changePassword(db))
 	authed.PUT("/me/avatar", sessionOnly, changeAvatar(db))
+	authed.PUT("/me/color", sessionOnly, changeColor(db))
 
 	// 檢視者也能建 token（只能唯讀），所以不掛 RequireWriter
 	tokens := authed.Group("/tokens", sessionOnly)
@@ -246,6 +247,38 @@ func changeAvatar(db *gorm.DB) gin.HandlerFunc {
 		id := user.Current(c).ID
 		var u user.User
 		if err := db.Model(&user.User{}).Where("id = ?", id).Update("avatar", avatar).Error; err != nil ||
+			db.First(&u, id).Error != nil {
+			abort(c, http.StatusInternalServerError, "儲存失敗")
+			return
+		}
+		c.JSON(http.StatusOK, u)
+	}
+}
+
+// changeColor 選本人的顏色（S35：城市裡指派給他的單，屋頂用這個顏色）；color 是 #rrggbb，送 null 清回預設（前端依 id 從色盤輪流）。
+// 別人的城市要跟著變，所以 realtime 把這個路徑當成 users 的變更通知。是個人設定，檢視者也能選。
+func changeColor(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		// 欄位要明確送：沒送（或欄位名打錯）回 400，不當成清除
+		var req struct {
+			Color json.RawMessage `json:"color"`
+		}
+		var color *string
+		if err := c.ShouldBindJSON(&req); err != nil || len(req.Color) == 0 || json.Unmarshal(req.Color, &color) != nil {
+			abort(c, http.StatusBadRequest, "顏色要是 #rrggbb")
+			return
+		}
+		if color != nil {
+			v, ok := user.NormalizeColor(*color)
+			if !ok {
+				abort(c, http.StatusBadRequest, "顏色要是 #rrggbb")
+				return
+			}
+			color = &v
+		}
+		id := user.Current(c).ID
+		var u user.User
+		if err := db.Model(&user.User{}).Where("id = ?", id).Update("color", color).Error; err != nil ||
 			db.First(&u, id).Error != nil {
 			abort(c, http.StatusInternalServerError, "儲存失敗")
 			return

@@ -38,6 +38,8 @@ export interface Building {
   builtFloors: number;
   // 占地邊長（樓層方塊的寬與深），依點數變化，見 buildingSize
   size: number;
+  // 負責人的帳號 id（S35：屋頂用他的顏色）；null 是沒指派
+  assignee: number | null;
 }
 
 export interface District {
@@ -206,7 +208,8 @@ export function layoutCity(issues: IssueSummary[]): CityLayout {
         z: dz + oz + PADDING + row * CELL + CELL / 2,
         floors: total > 0 ? total : i.status === 'todo' ? 0 : 1,
         builtFloors,
-        size: buildingSize(i.story_points)
+        size: buildingSize(i.story_points),
+        assignee: i.assignee_id
       });
     });
   }

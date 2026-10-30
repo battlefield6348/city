@@ -5,13 +5,14 @@
 ## 關鍵檔案
 
 - `auth.go`
-  - `Register(api, db)`：`POST /auth/login`（公開）；`POST /auth/logout`、`GET /me`、`PUT /me/password`、`PUT /me/avatar`、`GET/POST /tokens`、`DELETE /tokens/:id`（需登入；除了 `/me` 都掛 `sessionOnly`，用 API token 打回 403）
+  - `Register(api, db)`：`POST /auth/login`（公開）；`POST /auth/logout`、`GET /me`、`PUT /me/password`、`PUT /me/avatar`、`PUT /me/color`、`GET/POST /tokens`、`DELETE /tokens/:id`（需登入；除了 `/me` 都掛 `sessionOnly`，用 API token 打回 403）
   - `Middleware(db)`：讀 `Authorization: Bearer <token>`；`iini_` 開頭走 `authenticateAPIToken`（context 放 `apiTokenKey`），其他查 `sessions`（未過期，context 放 `sessionKey`）→ 查 `users`（必須 active），把登入者用 `user.SetCurrent` 放進 context；任一不符回 401
   - `Authenticate(db, token)`：不走 HTTP 標頭時驗證 token（WebSocket 第一則訊息用），規則跟 `Middleware` 同一個 `authenticate`；token 無效回 `ErrInvalidToken`，資料庫出錯回其他錯誤（Middleware 對後者回 500，不當成 401）
   - `RequireAdmin`：非 admin 回 403，用 API token 一律 403「管理動作只能在網頁操作」；必須掛在 `Middleware` 之後
   - `RequireWriter`：檢視者（`viewer`）或唯讀 API token 送 GET、HEAD 以外的請求回 403，必須掛在 `Middleware` 之後；登出、`PUT /me/password`、`/tokens` 掛在 `Register` 自己的群組，不受影響（檢視者也能建唯讀 token）
   - `RevokeSessions(tx, userID)`：刪掉該帳號所有 session 與 API token（token 一起撤銷是使用者決定），交給 `user.Register` 在重設密碼、停用帳號時用
   - `changeAvatar`（`PUT /me/avatar`，S24）：`{"avatar": "female-b"}` 選本人的城市角色，`null` 清回預設；不在 `user.Avatars` 的名稱、非字串、**沒送 `avatar` 欄位**（`{}`、欄位名打錯）都回 400「沒有這個角色」（用 `json.RawMessage` 分出「沒送」與「送 null」，不然打錯欄位名會靜默清掉）；跟改密碼一樣 `sessionOnly`（API token 回 403）、不掛 `RequireWriter`（個人設定，檢視者也能選）；存完從 DB 重讀本人再回（`updated_at` 才是新的）
+  - `changeColor`（`PUT /me/color`，S35）：`{"color": "#12ab34"}` 選本人的顏色（城市裡指派給他的單屋頂用），`user.NormalizeColor` 收大小寫、存成小寫，`null` 清回預設（前端依 id 分配）；格式不對、非字串、沒送欄位都回 400「顏色要是 #rrggbb」（同 `changeAvatar` 用 `json.RawMessage`）；`sessionOnly`、不掛 `RequireWriter`（個人設定）；realtime 把這個路徑當成 `users` 的變更（別人的屋頂要跟著變）
 - `apitoken.go`：個人 API token（給成員的 AI 或服務用，對外說明在 `docs/api.md`）
   - 原文 `iini_` + 64 字元 hex，DB（`api_tokens`）只存 SHA-256 與開頭 11 字元（`prefix`，清單上給人認）；原文只在 `POST /tokens` 回一次
   - `authenticateAPIToken`：未過期（`expires_at` NULL＝不過期）+ 帳號 active；**管理員的 token 在這裡被降成 member**，所以 `RequireAdmin` 與 handler 裡各種 admin 判斷（刪別人留言、附件、`deleted=only`）都會擋（使用者決定：這些都算管理動作，只能在網頁做）；副作用是用 token 打 `/me` 看到的角色是 member；`last_used_at` 一分鐘內只寫一次，寫失敗只記 log、不擋請求；`currentAPIToken(c)` 取這次請求的 token（session 時是 nil）
@@ -19,7 +20,7 @@
   - `revokeToken`：只能刪自己的，別人的、id 不是數字都回 404
   - WebSocket（`Authenticate`）只認登入 session，不認 API token
 - `auth_test.go`：打真實路由（`server.NewRouter`，附件目錄用 `t.TempDir()`）+ 測試 DB `iini_test_auth`
-- `viewer_test.go`（測試 DB `iini_test_auth_viewer`）：檢視者讀取 200；遍歷 `e.R.Routes()` 的每條非 GET 路由都要 403（白名單只有登入、登出、`PUT /me/password`、`PUT /me/avatar`、`POST /tokens`、`DELETE /tokens/:id`），新加的寫入 API 沒擋到檢視者會在這裡失敗
+- `viewer_test.go`（測試 DB `iini_test_auth_viewer`）：檢視者讀取 200；遍歷 `e.R.Routes()` 的每條非 GET 路由都要 403（白名單只有登入、登出、`PUT /me/password`、`PUT /me/avatar`、`PUT /me/color`、`POST /tokens`、`DELETE /tokens/:id`；檢視者選顏色也測），新加的寫入 API 沒擋到檢視者會在這裡失敗
 - `apitoken_test.go`（測試 DB `iini_test_auth_apitoken`）：可讀寫／唯讀 token 的讀寫、清單不含原文與雜湊、token 不能管理 token／改密碼／登出、撤銷與過期後 401、輸入驗證、檢視者只能建唯讀、管理員 token 不能做管理動作（含刪別人留言、建立 Sprint、`/me` 顯示 member）、重設密碼與停用撤銷 token
 - `export_test.go`：把 `checkPassword` 開放給外部測試替換（計算 bcrypt 呼叫次數）
 

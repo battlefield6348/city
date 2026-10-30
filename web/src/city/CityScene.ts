@@ -634,7 +634,7 @@ function carLift(meshes: KitMesh[]) {
 
 function disposeModels(set: ModelSet) {
   disposeKit(set.meshes);
-  for (const byType of Object.values(set.accents)) for (const tex of Object.values(byType)) tex.dispose();
+  for (const tex of Object.values(set.accents)) tex.dispose();
 }
 
 // orbit 俯瞰；choose 按了「走進城市」、等著點地面選落腳處；walk 第一人稱行走
@@ -715,11 +715,10 @@ interface KitMesh {
   opacity: number;
 }
 // 建築模型（依模型名稱）與換好點綴色的色票（依 kit、類型）
-type ModelSet = { meshes: Record<string, KitMesh[]>; accents: Record<ModelKit, Record<BuildingType, THREE.CanvasTexture>> };
+// accents：每包一張色票，點綴色格換成保留明暗的白色，實際顏色由 shader 乘上每棟的 instanceAccent（S35 起照負責人上色）
+type ModelSet = { meshes: Record<string, KitMesh[]>; accents: Record<ModelKit, THREE.CanvasTexture> };
 type DecorKit = Record<DecorKind, KitMesh[]>;
 type SnackKit = Record<Snack, KitMesh[]>;
-type BuildingType = keyof typeof TYPE_COLORS;
-const BUILDING_TYPES = Object.keys(TYPE_COLORS) as BuildingType[];
 
 // Kenney City Kit Commercial／Suburban（CC0），放在 web/public/models/
 const KIT_URLS: Record<ModelKit, string> = {
@@ -786,17 +785,32 @@ interface Layer {
 
 // 讓貼圖材質能逐棟變淡：每個 instance 一個 instanceDim（0 或 1），在 map_fragment（貼圖取色）之後往天空色混 DIM_MIX，
 // 跟沒貼圖的 layer 把 instance 色往天空色混是同一個效果。sky 在建立時決定（換主題會重建）
-function dimInShader(mat: THREE.MeshLambertMaterial, sky: THREE.Color) {
+// accent（S35）：給了色格就再加一個 instanceAccent（每棟的屋頂顏色，linear），貼圖落在那些色格（色票 8 欄 × 4 列）時乘上它；
+// 色票的點綴格已換成保留明暗的白色（accentTexture），乘完跟原本「每種顏色換一張色票」一樣
+function dimInShader(mat: THREE.MeshLambertMaterial, sky: THREE.Color, accent?: { cells: [number, number][]; flipY: boolean }) {
+  // three 照 onBeforeCompile 的原始碼快取 shader 程式：兩包的色格不同但函式原始碼一樣，不分開的話大樓會用到住宅的色格（截圖抓到）
+  mat.customProgramCacheKey = () => (accent ? `accent:${JSON.stringify(accent.cells)}:${accent.flipY}` : 'dim');
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.dimColor = { value: sky };
-    shader.vertexShader =
-      'attribute float instanceDim;\nvarying float vDim;\n' +
-      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvDim = instanceDim;');
+    let vs = 'attribute float instanceDim;\nvarying float vDim;\n';
+    let fs = 'uniform vec3 dimColor;\nvarying float vDim;\n';
+    let set = 'vDim = instanceDim;';
+    let tint = '';
+    if (accent) {
+      vs += 'attribute vec3 instanceAccent;\nvarying vec3 vAccent;\n';
+      fs += 'varying vec3 vAccent;\n';
+      set += ' vAccent = instanceAccent;';
+      // 色格的列從圖片上方數；貼圖 flipY 時 uv 的 y 從下方數
+      const row = accent.flipY ? '3.0 - floor(vMapUv.y * 4.0)' : 'floor(vMapUv.y * 4.0)';
+      const hit = accent.cells.map(([cx, cy]) => `(cell.x == ${cx.toFixed(1)} && cell.y == ${cy.toFixed(1)})`).join(' || ');
+      tint = `\n\tvec2 cell = vec2(floor(vMapUv.x * 8.0), ${row});\n\tif (${hit}) diffuseColor.rgb *= vAccent;`;
+    }
+    shader.vertexShader = vs + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n\t${set}`);
     shader.fragmentShader =
-      'uniform vec3 dimColor;\nvarying float vDim;\n' +
+      fs +
       shader.fragmentShader.replace(
         '#include <map_fragment>',
-        `#include <map_fragment>\n\tdiffuseColor.rgb = mix(diffuseColor.rgb, dimColor, vDim * ${DIM_MIX.toFixed(2)});`
+        `#include <map_fragment>${tint}\n\tdiffuseColor.rgb = mix(diffuseColor.rgb, dimColor, vDim * ${DIM_MIX.toFixed(2)});`
       );
   };
 }
@@ -910,6 +924,7 @@ export class CityScene {
   private connId: number | null = null;
   // 武器店（S35）：櫃台前的位置（按 E 的範圍從這裡算）、擋人的方框；每個人照佈局算出來一樣
   private shop: { front: Point; box: Box } | null = null;
+  private ownerColors = new Map<number, string>(); // 每個人的顏色（S35，屋頂用）
   // 身上每種槍剩幾發、拿在手上的
   private ammo: Partial<Record<Gun, number>> = {};
   private reserve: Partial<Record<Gun, number>> = {};
@@ -1069,13 +1084,12 @@ export class CityScene {
     Promise.all(names.map((n) => loadMeshes(loader, `${KIT_URLS[MODELS[n]!.kit]}${n}.glb`)))
       .then((loaded) => {
         const meshes = Object.fromEntries(names.map((n, i) => [n, loaded[i]!]));
-        // 每個 kit 拿第一個模型的色票（同一包共用同一張）換出四種類型色
+        // 每個 kit 拿第一個模型的色票（同一包共用同一張）把點綴色格換成白色（保留明暗），顏色交給 shader 逐棟乘
+        // （S35 前是每種類型換一張；改成照負責人上色後人數不定，每人一張太吃記憶體）
         const accents = {} as ModelSet['accents'];
         for (const kit of Object.keys(KIT_URLS) as ModelKit[]) {
           const src = names.filter((n) => MODELS[n]!.kit === kit).map((n) => meshes[n]![0]?.map).find(Boolean)!;
-          accents[kit] = Object.fromEntries(
-            BUILDING_TYPES.map((t) => [t, accentTexture(src, ACCENT_CELLS[kit], typeColor(t))])
-          ) as Record<BuildingType, THREE.CanvasTexture>;
+          accents[kit] = accentTexture(src, ACCENT_CELLS[kit], new THREE.Color('#ffffff'));
         }
         // 畫的時候只用換好色的色票；每個 glb 自己解碼的那張（512×512 的 ImageBitmap，各約 1 MiB）用不到，
         // 現在就放掉——Texture.dispose() 不會 close ImageBitmap，要自己關
@@ -1426,6 +1440,23 @@ export class CityScene {
       this.controls.target.set(0, 0, 0);
       this.controls.update();
     }
+  }
+
+  /**
+   * 每個人的顏色（S35，使用者要求：ticket 掛誰，屋頂就用誰的顏色）：帳號 id → #rrggbb（CityView 照成員名單給，沒選過的已經依 id 分配好）；
+   * 有變才用同一份佈局重建（顏色在建立時決定），鏡頭不動。
+   */
+  setOwnerColors(colors: Map<number, string>) {
+    const same = colors.size === this.ownerColors.size && [...colors].every(([id, c]) => this.ownerColors.get(id) === c);
+    if (same) return;
+    this.ownerColors = colors;
+    if (this.layout) this.setLayout(this.layout, false);
+  }
+
+  // 屋頂（建築模型的點綴色格）的顏色：負責人的顏色，沒指派（或名單裡找不到）用類型色（使用者決定）
+  private roofColor(b: Building) {
+    const c = b.assignee === null ? undefined : this.ownerColors.get(b.assignee);
+    return c ? new THREE.Color(c) : typeColor(b.type);
   }
 
   /** 深色模式是夜晚：換天空與燈光，再用同一份佈局重建（顏色在建立時決定），鏡頭不動。 */
@@ -4114,23 +4145,26 @@ export class CityScene {
   // 每個「模型 × 類型」一組 InstancedMesh：類型不同用不同的色票（點綴色換好的），instance 色白色（篩選往天空色混）
   private addModels(set: ModelSet, list: Building[], districts: District[]) {
     const byKey = new Map(districts.map((d) => [d.key, d]));
-    const groups = new Map<string, { model: string; type: IssueType; items: ({ b: Building } & Omit<Decor, 'color'>)[] }>();
+    // 同一款模型一組（S35 前還要再分類型，因為類型色換在色票上）；屋頂顏色逐棟給（roofColor）
+    const groups = new Map<string, ({ b: Building } & Omit<Decor, 'color'>)[]>();
     for (const b of list) {
       const d = byKey.get(b.districtKey);
       const p = pickModel(b, d ? doorSide(b, d) : 's');
       if (!p) continue;
-      const id = `${p.model}|${b.type}`;
-      const group = groups.get(id) ?? { model: p.model, type: b.type, items: [] };
-      group.items.push({ b, x: b.x, y: PLATE_TOP, z: b.z, ry: p.rotY, sx: p.sx, sy: p.sy, sz: p.sz });
-      groups.set(id, group);
+      const items = groups.get(p.model) ?? [];
+      items.push({ b, x: b.x, y: PLATE_TOP, z: b.z, ry: p.rotY, sx: p.sx, sy: p.sy, sz: p.sz });
+      groups.set(p.model, items);
     }
     const white = new THREE.Color('#ffffff');
-    for (const { model, type, items } of groups.values()) {
-      const map = set.accents[MODELS[model]!.kit][type as BuildingType] ?? null;
+    for (const [model, items] of groups) {
+      const kit = MODELS[model]!.kit;
+      const map = set.accents[kit];
+      const accent = { cells: ACCENT_CELLS[kit], flipY: map.flipY, colors: items.map((it) => this.roofColor(it.b)) };
       for (const km of set.meshes[model]!) {
         this.addLayer(km.geo.clone(), new THREE.MeshLambertMaterial({ map, color: km.color }), items.map((it) => ({ ...it, color: white })), {
           pickable: true,
-          dimInShader: true
+          dimInShader: true,
+          accent
         });
       }
     }
@@ -4154,13 +4188,16 @@ export class CityScene {
     // w：水平縮放（寬與深），h：垂直縮放；沒給是 1。房子零件直接給三軸縮放 sx/sy/sz 與旋轉 ry
     items: ({ b: Building; color: THREE.Color; w?: number; h?: number } & Omit<Decor, 'color'>)[],
     // dimInShader：有貼圖的材質，篩選改在 shader 裡變淡（見 dimInShader）
-    opts: { pickable?: boolean; shadow?: boolean; dimInShader?: boolean }
+    // accent：建築模型的點綴色格逐棟換色（S35 照負責人），colors 跟 items 一一對應
+    opts: { pickable?: boolean; shadow?: boolean; dimInShader?: boolean; accent?: { cells: [number, number][]; flipY: boolean; colors: THREE.Color[] } }
   ) {
     let dim: THREE.InstancedBufferAttribute | undefined;
     if (opts.dimInShader && items.length) {
       dim = new THREE.InstancedBufferAttribute(new Float32Array(items.length), 1);
       geo.setAttribute('instanceDim', dim);
-      dimInShader(mat as THREE.MeshLambertMaterial, new THREE.Color(this.palette.sky));
+      const a = opts.accent;
+      if (a) geo.setAttribute('instanceAccent', new THREE.InstancedBufferAttribute(new Float32Array(a.colors.flatMap((c) => [c.r, c.g, c.b])), 3));
+      dimInShader(mat as THREE.MeshLambertMaterial, new THREE.Color(this.palette.sky), a && { cells: a.cells, flipY: a.flipY });
     }
     const mesh = this.addDecor(
       geo,

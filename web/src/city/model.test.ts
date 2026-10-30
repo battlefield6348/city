@@ -7,6 +7,7 @@ function building(key: string, floors: number, builtFloors: number, size = 2): B
   return {
     key,
     summary: key,
+    assignee: null,
     type: 'story',
     status: floors === 0 ? 'todo' : builtFloors === floors ? 'done' : 'in_progress',
     stage: floors === 0 ? 'lot' : builtFloors === floors ? 'done' : 'construction',

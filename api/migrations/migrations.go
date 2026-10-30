@@ -19,6 +19,7 @@ var all = []*gormigrate.Migration{
 	addUserDeletedAt,
 	addUserAvatar,
 	allowSubtaskStoryPoints,
+	addUserColor,
 }
 
 // Run 套用尚未執行的 migration。

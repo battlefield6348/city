@@ -29,7 +29,7 @@ function issue(key: string, status: IssueStatus, assignee: number | null, o: Par
 
 // 建築只用到單號與位置；其他欄位照 layoutCity 會給的樣子填
 function building(key: string, x: number, z: number, districtKey: string | null = 'IINI-1'): Building {
-  return { key, summary: '', type: 'story', status: 'todo', stage: 'lot', districtKey, x, z, floors: 1, builtFloors: 0, size: 1 };
+  return { key, summary: '', type: 'story', status: 'todo', stage: 'lot', districtKey, x, z, floors: 1, builtFloors: 0, size: 1, assignee: null };
 }
 
 const epic = issue('IINI-1', 'in_progress', null, { type: 'epic', summary: '會員系統', parent_key: null, story_points: null });

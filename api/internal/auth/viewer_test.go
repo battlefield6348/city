@@ -30,7 +30,7 @@ func TestViewerIsReadOnly(t *testing.T) {
 	// 遍歷所有路由：之後新加的寫入 API 沒擋到檢視者，這裡會失敗
 	// 檢視者能管理自己的 token（只能建唯讀的），另有 apitoken_test.go 測
 	allowed := map[string]bool{"POST /api/auth/login": true, "POST /api/auth/logout": true, "PUT /api/me/password": true,
-		"PUT /api/me/avatar": true, "POST /api/tokens": true, "DELETE /api/tokens/:id": true}
+		"PUT /api/me/avatar": true, "PUT /api/me/color": true, "POST /api/tokens": true, "DELETE /api/tokens/:id": true}
 	n := 0
 	for _, r := range e.R.Routes() {
 		if r.Method == http.MethodGet || r.Method == http.MethodHead || allowed[r.Method+" "+r.Path] {
@@ -48,6 +48,9 @@ func TestViewerIsReadOnly(t *testing.T) {
 
 	if w := e.Do("PUT", "/api/me/password", token, map[string]string{"old_password": "pm-password", "new_password": "pm-password-2"}); w.Code != http.StatusNoContent && w.Code != http.StatusOK {
 		t.Errorf("檢視者改自己的密碼應成功，實際 %d: %s", w.Code, w.Body)
+	}
+	if w := e.Do("PUT", "/api/me/color", token, map[string]any{"color": "#336699"}); w.Code != http.StatusOK {
+		t.Errorf("檢視者選自己的顏色應成功（個人設定），實際 %d: %s", w.Code, w.Body)
 	}
 	if w := e.Do("POST", "/api/auth/logout", token, nil); w.Code != http.StatusNoContent && w.Code != http.StatusOK {
 		t.Errorf("檢視者登出應成功，實際 %d: %s", w.Code, w.Body)

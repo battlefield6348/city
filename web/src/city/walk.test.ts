@@ -9,6 +9,7 @@ function building(key: string, x: number, z: number, floors: number, size = 2): 
   return {
     key,
     summary: key,
+    assignee: null,
     type: 'story',
     status: floors > 0 ? 'in_progress' : 'todo',
     stage: floors > 0 ? 'construction' : 'lot',

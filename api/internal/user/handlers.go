@@ -293,9 +293,11 @@ func RegisterDirectory(g *gin.RouterGroup, db *gorm.DB) {
 			Removed bool `json:"removed"`
 			// 指派給他、還沒刪除的單數；篩選時列出「停用但有單」的帳號用
 			AssignedCount int64 `json:"assigned_count"`
+			// 自己選的顏色（S35，城市屋頂用）；null＝沒選過
+			Color *string `json:"color"`
 		}
 		var people []person
-		if err := db.Model(&User{}).Select("id, username, display_name, active, active AND role <> 'viewer' AS assignable, deleted_at IS NOT NULL AS removed, " +
+		if err := db.Model(&User{}).Select("id, username, display_name, active, color, active AND role <> 'viewer' AS assignable, deleted_at IS NOT NULL AS removed, " +
 			"(SELECT count(*) FROM issues i WHERE i.assignee_id = users.id AND i.deleted_at IS NULL) AS assigned_count").
 			Order("display_name").Scan(&people).Error; err != nil {
 			abort(c, http.StatusInternalServerError, "讀取成員失敗")

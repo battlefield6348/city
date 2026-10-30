@@ -5,7 +5,7 @@ import { moveWithin } from './walk';
 
 const building = (key: string, builtFloors: number, x: number, z: number): Building => ({
   key, summary: key, type: 'task', status: 'done', stage: 'done', districtKey: 'D', x, z,
-  floors: builtFloors, builtFloors, size: 1
+  floors: builtFloors, builtFloors, size: 1, assignee: null
 });
 
 // 街區 0..10 × 0..10：A 靠南邊（門朝南、z = 9.5），B 靠北邊（門朝北、z = 0.5）

@@ -243,3 +243,37 @@ func TestAvatar(t *testing.T) {
 		t.Fatalf("檢視者應能選角色，實際 %d: %s", w.Code, w.Body)
 	}
 }
+
+// 自己的顏色（S35）：#rrggbb 存成小寫、/me 與 /people 帶回來；格式不對 400 不改；null 清回預設；只接受登入 session
+func TestColor(t *testing.T) {
+	e := setup(t)
+	e.seedUser("alice", "correct-horse", user.RoleMember, true)
+	token := e.login("alice", "correct-horse")
+
+	if w := e.do("PUT", "/api/me/color", token, map[string]any{"color": "#12AB34"}); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"color":"#12ab34"`) {
+		t.Fatalf("選顏色應回 200 並存成小寫，實際 %d: %s", w.Code, w.Body)
+	}
+	for _, bad := range []any{"12ab34", "#12ab3", "#12ab345", "#12ag34", "red", 3, ""} {
+		if w := e.do("PUT", "/api/me/color", token, map[string]any{"color": bad}); w.Code != http.StatusBadRequest {
+			t.Fatalf("顏色 %v 應回 400，實際 %d: %s", bad, w.Code, w.Body)
+		}
+	}
+	if w := e.do("PUT", "/api/me/color", token, map[string]any{}); w.Code != http.StatusBadRequest {
+		t.Fatalf("沒送 color 應回 400（不當成清除），實際 %d", w.Code)
+	}
+	if w := e.do("GET", "/api/people", token, nil); !strings.Contains(w.Body.String(), `"color":"#12ab34"`) {
+		t.Fatalf("/people 應帶每個人的顏色: %s", w.Body)
+	}
+	if w := e.do("PUT", "/api/me/color", token, map[string]any{"color": nil}); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"color":null`) {
+		t.Fatalf("送 null 應清回預設，實際 %d: %s", w.Code, w.Body)
+	}
+
+	w := e.do("POST", "/api/tokens", token, map[string]any{"name": "ai", "read_only": false, "expires_in_days": nil})
+	var created struct {
+		Token string `json:"token"`
+	}
+	json.Unmarshal(w.Body.Bytes(), &created)
+	if w := e.do("PUT", "/api/me/color", created.Token, map[string]any{"color": "#000000"}); w.Code != http.StatusForbidden {
+		t.Fatalf("API token 改顏色應回 403，實際 %d: %s", w.Code, w.Body)
+	}
+}

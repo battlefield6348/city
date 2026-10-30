@@ -14,6 +14,8 @@ export interface Person {
   // 成員管理移除了；篩選不列，名字照樣顯示
   removed: boolean;
   assigned_count: number;
+  // 自己選的顏色（S35，城市屋頂用）；null＝沒選過
+  color: string | null;
 }
 
 // 成員清單（/api/people），選負責人、顯示名字用；同一個頁面生命週期只載一次

@@ -68,6 +68,8 @@ type User struct {
 	UpdatedAt    time.Time `json:"updated_at"`
 	// 城市行走的角色（Avatars 之一）；nil＝沒選過，前端依 id 輪流給一個
 	Avatar *string `json:"avatar"`
+	// 自己的顏色（#rrggbb 小寫，S35）：城市裡指派給他的單屋頂用這個顏色；nil＝沒選過，前端依 id 從色盤輪流給一個
+	Color *string `json:"color"`
 	// 移除時間；移除的帳號不出現在成員管理，但單、留言仍指向它（不用 gorm.DeletedAt，查詢要自己過濾）
 	DeletedAt *time.Time `json:"-"`
 }
@@ -75,6 +77,19 @@ type User struct {
 // Avatars 是可選的城市角色（Kenney Mini Characters，前端 web/public/models/mini-characters/ 放了同一批）
 var Avatars = []string{"male-a", "male-b", "male-c", "male-d", "male-e", "male-f",
 	"female-a", "female-b", "female-c", "female-d", "female-e", "female-f"}
+
+// NormalizeColor 把 #RRGGBB（大小寫都收）轉成小寫；不是這個格式回 false。
+func NormalizeColor(s string) (string, bool) {
+	if len(s) != 7 || s[0] != '#' {
+		return "", false
+	}
+	for _, ch := range s[1:] {
+		if !(ch >= '0' && ch <= '9' || ch >= 'a' && ch <= 'f' || ch >= 'A' && ch <= 'F') {
+			return "", false
+		}
+	}
+	return strings.ToLower(s), true
+}
 
 // ValidAvatar 檢查是不是 Avatars 裡的名稱。
 func ValidAvatar(name string) bool {

@@ -81,6 +81,30 @@ func TestSubscriberReceivesChange(t *testing.T) {
 	}
 }
 
+// 改自己的顏色（S35）：別人城市裡的屋頂要跟著變，所以當成 users 的變更通知
+func TestColorChangeNotifiesUsers(t *testing.T) {
+	e := testutil.NewEnv(t, "realtime")
+	e.SeedUser("ruby", "ruby-pass", user.RoleMember)
+	token := e.Login("ruby", "ruby-pass")
+	srv := httptest.NewServer(e.R)
+	defer srv.Close()
+	conn := dial(t, srv)
+	conn.WriteJSON(map[string]string{"type": "auth", "token": token})
+	if ev, err := read(t, conn); err != nil || ev.Type != "ready" {
+		t.Fatalf("登入後應收到 ready，實際 %+v %v", ev, err)
+	}
+	req, _ := http.NewRequest("PUT", srv.URL+"/api/me/color", strings.NewReader(`{"color":"#12ab34"}`))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Client-Id", "tab-2")
+	if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != http.StatusOK {
+		t.Fatalf("改顏色應回 200，實際 %v %v", res, err)
+	}
+	if ev, err := read(t, conn); err != nil || ev.Type != "changed" || ev.Resource != "users" {
+		t.Fatalf("改顏色應發 users 的變更通知，實際 %+v %v", ev, err)
+	}
+}
+
 // 沒登入或 token 錯的連線會被關掉，收不到任何變更
 func TestUnauthenticatedRejected(t *testing.T) {
 	e := testutil.NewEnv(t, "realtime")

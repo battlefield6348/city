@@ -68,5 +68,10 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = await api<User>('PUT', '/me/avatar', { avatar });
   }
 
-  return { token, user, isAdmin, canEdit, clear, login, logout, ensureUser, setAvatar };
+  // 選自己的顏色（#rrggbb）；null 清回預設（依 id 從色盤輪流）
+  async function setColor(color: string | null) {
+    user.value = await api<User>('PUT', '/me/color', { color });
+  }
+
+  return { token, user, isAdmin, canEdit, clear, login, logout, ensureUser, setAvatar, setColor };
 });
