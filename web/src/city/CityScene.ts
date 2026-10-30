@@ -10,8 +10,8 @@ import { FLOOR_HEIGHT, MODELS, doorSide, pickModel, type Kit as ModelKit, type S
 import { lampPosts, LOT_PAD, ROAD, ROADSIDE, type Building, type CityLayout, type District, type SignalPost } from './layout';
 import { avatarModelUrl, type Avatar } from './avatars';
 import { addCar, carPose, createTraffic, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
-import { CAR_RADIUS, carBox, drive, knock, slide, stopAtCars, type DriveState, type Slide } from './drive';
-import { blockers, clearDistance, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, walkBounds, type Box, type Point } from './walk';
+import { CAR_RADIUS, carBox, drive, KILL_SPEED, knock, runOver, slide, stopAtCars, type DriveState, type Slide } from './drive';
+import { blockers, clearDistance, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, sidewalkSpot, walkBounds, type Box, type Point } from './walk';
 import { approach, type AvatarPose, type PeerState, type PeerWire } from './peers';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
 
@@ -104,6 +104,7 @@ const PEER_TAG_GAP = 0.12; // 別人的名牌在頭上多高
 const PEER_CAR_TAG = 0.75; // 開車時名牌在車頂上方
 const AVATAR_HIDE_WITHIN = 0.3; // 第三人稱鏡頭被拉到這麼近（背貼牆）時不畫角色，不然鏡頭在頭裡面
 const KNOCK_REPEAT = 0.3;
+const DEATH_SECONDS = 4; // 被撞死後多久在旁邊的人行道復活（S33 使用者決定）
 const SYNC_STALE = 1; // 不是主機時，這麼久沒對上主機的車流就自己撞開車（使用者決定：單資料重抓、路網不同時照樣有手感）
 const MAX_PARKED = 60; // 主機最多替別人停幾台車（不然一個分頁狂送停車就讓主機的車流卡住）
 // 甩尾（S30）：側滑超過 SKID_SLIP 才在兩個後輪畫輪胎痕；最多 SKID_MAX 段（舊的被覆寫），SKID_SECONDS 秒淡成路面色
@@ -474,7 +475,9 @@ export class CityScene {
   private trafficHost = true;
   private trafficEvents: TrafficEvent[] = [];
   private lastKnock = { id: 0, at: 0 };
-  private syncedAt = 0; // 上次照主機的車流校正成功（performance.now 秒） // 不是主機時，車還沒被主機撞開前每格都會撞到，同一台 KNOCK_REPEAT 秒內只送一次
+  private syncedAt = 0; // 上次照主機的車流校正成功（performance.now 秒）
+  // 被撞死了幾秒（S33）；活著是 null。死掉期間不能動、不能上車，DEATH_SECONDS 後復活
+  private dead: number | null = null; // 不是主機時，車還沒被主機撞開前每格都會撞到，同一台 KNOCK_REPEAT 秒內只送一次
   private flight: {
     from: THREE.Vector3; to: THREE.Vector3; fromLook: THREE.Vector3; toLook: THREE.Vector3;
     fromFov: number; toFov: number; start: number; done: () => void;
@@ -626,7 +629,7 @@ export class CityScene {
     if (this.mode !== 'walk' || this.flight) return { m: 'orbit', a };
     const r2 = (n: number) => Math.round(n * 100) / 100;
     const d = this.driving;
-    if (d) return { m: 'drive', x: r2(d.state.x), z: r2(d.state.z), h: r2(d.state.heading), v: d.car.variant, a };
+    if (d) return { m: 'drive', x: r2(d.state.x), z: r2(d.state.z), h: r2(d.state.heading), v: d.car.variant, s: r2(Math.abs(d.state.speed)), a };
     const look = this.camera.getWorldDirection(new THREE.Vector3());
     const h = this.avatar?.root.rotation.y ?? Math.atan2(look.x, look.z);
     return { m: 'walk', x: r2(this.eye.x), z: r2(this.eye.z), h: r2(h), j: r2(this.jumpY), p: this.myPose, a };
@@ -881,6 +884,7 @@ export class CityScene {
     if (this.mode !== 'walk' || !this.orbitPose) return;
     const pose = this.orbitPose;
     if (this.driving) this.getOut();
+    this.dead = null;
     this.look.unlock();
     this.keys.clear();
     this.jumpY = this.jumpV = 0;
@@ -1018,9 +1022,9 @@ export class CityScene {
     }
     const others = tr.cars.filter((c) => c !== d.car);
     const input = { throttle, steer, handbrake: this.keys.has('Space') };
-    // 別人的車和人排在車流後面：撞到只會停，不會撞開（位置由他自己的分頁決定）
-    // shortcut: 人也用車的半徑算（2 × CAR_RADIUS），車頭離人約 30 公分就停；要更準再給 drive 每個障礙自己的半徑
-    const poses = [...others.map((c) => carPose(tr, c)), ...this.peerPoses('drive'), ...this.peerPoses('walk')];
+    // 別人的車排在車流後面：撞到只會停，不會撞開（位置由他自己的分頁決定）。
+    // 走路的別人不擋你（S33：人不能卡住車子），撞死與否由他自己的分頁判定
+    const poses = [...others.map((c) => carPose(tr, c)), ...this.peerPoses('drive')];
     // 切成小步跑：低 FPS（dt 到 0.1）時手煞車打橫一格就轉過頭，speed 正負跳、車頭和鏡頭每格來回抖
     const steps = Math.ceil(dt / DRIVE_STEP);
     for (let i = 0; i < steps; i++) {
@@ -1236,15 +1240,56 @@ export class CityScene {
       const from = car.free!;
       const others = [...tr.cars.filter((c) => c !== car).map((c) => carPose(tr, c)), ...this.peerPoses('drive')];
       const r = slide(from, v, dt, this.driveBoxes, this.walkArea, others);
-      // 人擋車：圓碰到，或人落進停著的車擋人的方框（斜著靠近時圓還沒碰到、方框已經包住人）
+      // 人擋車：圓碰到，或人落進停著的車擋人的方框（斜著靠近時圓還沒碰到、方框已經包住人）。
+      // 滑得比 KILL_SPEED 快就不停（S33：撞死人，由被撞的人自己判定）
       const box = carBox(r.pose, PLAYER_RADIUS);
       const inBox = person.some((e) => e.x > box.minX && e.x < box.maxX && e.z > box.minZ && e.z < box.maxZ);
-      const hitPerson = inBox || stopAtCars(from, r.pose, person, CAR_RADIUS + PLAYER_RADIUS) !== r.pose;
+      const fast = Math.hypot(v.vx, v.vz) > KILL_SPEED;
+      const hitPerson = !fast && (inBox || stopAtCars(from, r.pose, person, CAR_RADIUS + PLAYER_RADIUS) !== r.pose);
       car.free = hitPerson ? from : r.pose;
       if (hitPerson || (!r.v.vx && !r.v.vz && !r.v.spin)) this.slides.delete(car);
       else this.slides.set(car, r.v);
     }
     this.updateWalkBoxes();
+  }
+
+  // 走路時被車撞（S33）：車流的車、滑行中的車、別人開的車；車速超過 KILL_SPEED 撞死，慢的把人推到車身外
+  private checkRunOver() {
+    if (this.mode !== 'walk' || this.driving || this.flight || this.dead !== null || !this.walkArea) return;
+    const tr = this.traffic?.state;
+    const cars: { pose: { x: number; z: number; heading: number }; speed: number }[] = [];
+    for (const c of tr?.cars ?? []) {
+      const sl = this.slides.get(c);
+      const speed = sl ? Math.hypot(sl.vx, sl.vz) : c.free ? 0 : (c.v ?? 0);
+      if (speed) cars.push({ pose: carPose(tr!, c), speed });
+    }
+    for (const p of this.peers.values()) if (p.state.mode === 'drive' && p.state.speed) cars.push({ pose: p.shown, speed: p.state.speed });
+    for (const { pose, speed } of cars) {
+      const hit = runOver(this.eye, pose, speed);
+      if (!hit) continue;
+      if (hit.kill) return this.die();
+      const q = landingSpot(hit.push!, this.walkBoxes, this.walkArea);
+      this.eye.x = q.x;
+      this.eye.z = q.z;
+    }
+  }
+
+  private die() {
+    this.dead = 0;
+    this.keys.clear();
+    this.jumpY = this.jumpV = 0;
+    if (this.hovered !== null) this.setHovered(null);
+  }
+
+  // 死掉期間：人不動，DEATH_SECONDS 後在旁邊的人行道復活
+  private updateDeath(dt: number) {
+    this.dead! += dt;
+    if (this.dead! < DEATH_SECONDS) return;
+    this.dead = null;
+    const p = sidewalkSpot(this.eye, this.layout!, this.walkBoxes, this.walkArea!);
+    this.eye.x = p.x;
+    this.eye.z = p.z;
+    this.eye.y = this.groundAt(p) + EYE_HEIGHT;
   }
 
   // 滑停的被撞車倒數，到了就移出車流並重畫車
@@ -1420,6 +1465,8 @@ export class CityScene {
     // 按住不放時系統會連發 keydown：切換類的鍵只認第一下，不然 F 會上車下車一直切
     if (e.repeat && ['KeyQ', 'KeyV', 'KeyF'].includes(e.code)) return;
     if (e.code === 'KeyQ') this.exitWalk();
+    // 死掉期間只能 Q 回俯瞰
+    else if (this.dead !== null) return;
     // 飛行中不切：飛行目的地是起飛時照視角算好的，落地會跳一下
     else if (e.code === 'KeyV' && !this.flight) this.thirdPerson = !this.thirdPerson;
     else if (e.code === 'KeyF' && !this.flight) this.toggleCar();
@@ -1749,9 +1796,11 @@ export class CityScene {
       .map((c) => ({ x: c.free!.x, z: c.free!.z, r: CAR_RADIUS }));
     if (this.mode === 'walk' && !this.flight) {
       const d = this.driving?.state;
-      list.push(d ? { x: d.x, z: d.z, r: CAR_RADIUS } : { x: this.eye.x, z: this.eye.z, r: PLAYER_RADIUS });
+      // 死掉的人不擋（S33）
+      if (d) list.push({ x: d.x, z: d.z, r: CAR_RADIUS });
+      else if (this.dead === null) list.push({ x: this.eye.x, z: this.eye.z, r: PLAYER_RADIUS, person: true });
     }
-    for (const p of this.peerPoses('walk')) list.push({ x: p.x, z: p.z, r: PLAYER_RADIUS });
+    for (const p of this.peerPoses('walk')) list.push({ x: p.x, z: p.z, r: PLAYER_RADIUS, person: true });
     for (const p of this.peerPoses('drive')) list.push({ x: p.x, z: p.z, r: CAR_RADIUS });
     return list;
   }
@@ -2021,6 +2070,7 @@ export class CityScene {
     if (this.avatar) this.avatar.root.visible = false;
     if (this.flight) this.updateFlight(now);
     else if (this.mode === 'walk' && this.driving) this.driveCar(dt);
+    else if (this.mode === 'walk' && this.dead !== null) this.updateDeath(dt);
     else if (this.mode === 'walk') this.walk(dt);
     else this.controls.update();
     this.updatePeers(dt);
@@ -2035,6 +2085,7 @@ export class CityScene {
       this.placeCars();
     }
     // 車這格動完才算提示，跟按 F 時看到的車位置一致
+    this.checkRunOver();
     this.updateCarHint();
     this.renderer.render(this.scene, this.camera);
     this.labels.render(this.scene, this.camera);

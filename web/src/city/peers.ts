@@ -19,6 +19,7 @@ export interface PeerState {
   variant: number; // 開哪款車
   avatar: Avatar | null; // null：用帳號 id 輪流的那個
   hidden: boolean; // 分頁在背景：照樣顯示（使用者決定），但不當車流主機（背景分頁不畫也不跑車流）
+  speed: number; // 開車的車速（S33：別人用它判斷有沒有被撞死）
 }
 
 // 線上格式：欄位縮短（每秒約 10 則 × 每個人）
@@ -32,6 +33,7 @@ export interface PeerWire {
   v?: number;
   a?: Avatar;
   bg?: 1; // 分頁在背景
+  s?: number; // 開車的車速（絕對值）
 }
 
 export const SEND_EVERY = 0.1; // 走路、開車時多久送一次（秒）
@@ -40,6 +42,7 @@ export const STALE_AFTER = 5; // 多久沒收到就當離開了（斷線沒發 l
 export const TELEPORT = 5; // 一次差這麼遠就直接跳過去（剛出現、「前往」、重新落地）
 const MAX_COORD = 10000;
 const MAX_JUMP = 2;
+const MAX_SPEED = 50; // 車速上限（實際最高約 14），超過當 0
 
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < MAX_COORD;
 
@@ -48,7 +51,7 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
   if (typeof data !== 'object' || data === null) return null;
   const d = data as Record<string, unknown>;
   const avatar = AVATARS.includes(d.a as Avatar) ? (d.a as Avatar) : null;
-  const base: PeerState = { mode: 'off', x: 0, z: 0, heading: 0, jump: 0, pose: 'idle', variant: 0, avatar: null, hidden: d.bg === 1 };
+  const base: PeerState = { mode: 'off', x: 0, z: 0, heading: 0, jump: 0, pose: 'idle', variant: 0, avatar: null, hidden: d.bg === 1, speed: 0 };
   if (d.m === 'off') return base;
   if (d.m === 'orbit') return { ...base, mode: 'orbit', avatar };
   if (d.m !== 'walk' && d.m !== 'drive') return null;
@@ -63,7 +66,8 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     pose: AVATAR_POSES.includes(d.p as AvatarPose) ? (d.p as AvatarPose) : 'idle',
     variant: typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < variants ? v : 0,
     avatar,
-    hidden: base.hidden
+    hidden: base.hidden,
+    speed: finite(d.s) && d.s >= 0 && d.s < MAX_SPEED ? d.s : 0
   };
 }
 

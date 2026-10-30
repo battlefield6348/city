@@ -1,4 +1,4 @@
-import { moveWithin, type Box, type Point } from './walk';
+import { moveWithin, PLAYER_RADIUS, type Box, type Point } from './walk';
 
 // 開車的移動：純函式，不碰 Three.js。油門、煞車／倒車、轉向、手煞車側滑；撞建築沿牆滑（跟行走同一套方框，只是半徑換成車的），
 // 撞到別的車就停並回報撞到哪一台（場景用 knock 把它撞開、slide 讓它滑）。heading 0 朝 +z，跟 traffic.ts 的 carPose 一樣。
@@ -13,6 +13,9 @@ const BRAKE = 16;
 const DRAG = 4; // 放開油門時每秒少多少
 const TURN_RATE = 2.2; // 弧度/秒（速度到 TURN_FULL 以上）
 const TURN_FULL = 3; // 低於這個速度轉得比較慢，停著不能原地轉
+export const KILL_SPEED = 1.5; // 撞到人時車速超過這個會撞死（約 20 公里/時；S33 使用者決定慢的只推開）
+const CAR_HALF_LEN = 0.6; // 車身長約 1.2、寬約 0.6（車撞人時用旋轉長方形，比圓準）
+const CAR_HALF_W = 0.3;
 const KNOCK = 0.9; // 被撞的車拿到撞上時車速的幾成
 const KNOCK_SPIN = 0.5; // 偏離車頭方向撞時轉多快（乘上被撞的速度）
 const FRICTION = 6; // 滑行每秒少多少速度
@@ -135,6 +138,29 @@ export function slide(
   let spin = vx || vz ? v.spin * Math.max(0, 1 - SPIN_DRAG * dt) : 0;
   if (Math.abs(spin) < 0.05) spin = 0;
   return { pose: { x: to.x, z: to.z, heading: p.heading + spin * dt }, v: { vx, vz, spin } };
+}
+
+/**
+ * 車撞人（S33）：人（半徑 PLAYER_RADIUS 的圓）碰到車身（旋轉的長方形）時，車速超過 KILL_SPEED 撞死，
+ * 慢的把人推到車身外（沿比較淺的那一軸）；沒碰到或車停著回 null。speed 用絕對值。
+ */
+export function runOver(p: Point, car: { x: number; z: number; heading: number }, speed: number): { kill: boolean; push?: Point } | null {
+  if (speed <= 0) return null;
+  const f = { x: Math.sin(car.heading), z: Math.cos(car.heading) };
+  const l = { x: f.z, z: -f.x };
+  const dx = p.x - car.x;
+  const dz = p.z - car.z;
+  const a = dx * f.x + dz * f.z;
+  const b = dx * l.x + dz * l.z;
+  const ha = CAR_HALF_LEN + PLAYER_RADIUS;
+  const hb = CAR_HALF_W + PLAYER_RADIUS;
+  if (Math.abs(a) >= ha || Math.abs(b) >= hb) return null;
+  if (speed > KILL_SPEED) return { kill: true };
+  let na = a;
+  let nb = b;
+  if (ha - Math.abs(a) < hb - Math.abs(b)) na = (a < 0 ? -1 : 1) * (ha + 0.01);
+  else nb = (b < 0 ? -1 : 1) * (hb + 0.01);
+  return { kill: false, push: { x: car.x + f.x * na + l.x * nb, z: car.z + f.z * na + l.z * nb } };
 }
 
 /** 從 from 移到 to 會撞進別的車（中心近於 reach 而且還在靠近）就留在 from；往遠離的方向走得開。開車、走路共用。 */

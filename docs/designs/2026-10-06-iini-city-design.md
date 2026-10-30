@@ -456,6 +456,7 @@ S23 實作與 code review 後（2026-10-28）：車模型正面是 +z；素材 7
 - **S33-3** 人不卡車、被撞死
   - 檔案：`web/src/city/traffic.ts`（擋在前面的人等超過約 2 秒就不讓）、`web/src/city/drive.ts` 或新檔（車撞人：車速超過門檻死、慢的推開）、`web/src/city/CityScene.ts`（自己被車流、別人的車、滑行的車撞到的判定；你開車不再為別人停）
   - 驗證：先寫會失敗的測試；playwright 站在車道上被車流撞死、慢慢開車只推開人
+  - commit：`feat: 城市人不會卡住車、被車撞到會死並在人行道復活（S33-3）`
 - **S33-4** 死亡畫面與復活
   - 檔案：`web/src/city/CityScene.ts`（倒地動畫、慢動作、鏡頭、復活點）、`web/src/views/CityView.vue`（轉灰與大字）、`web/src/city/peers.ts`（別人看到倒地）
   - 驗證：playwright 被撞死看到死亡畫面、約 4 秒後在人行道復活；另一個瀏覽器看到倒地，截圖

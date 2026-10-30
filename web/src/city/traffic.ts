@@ -28,6 +28,9 @@ export const LANE_OFFSET = ROAD / 4; // 車道中心離路中心線多遠（路�
 export const CAR_SPEED = 3; // 單位/秒，約 40 公里/時
 const CAR_ACCEL = 1.5; // 起步每秒加多少（S33：約 2 秒到全速）
 const CAR_DECEL = 3; // 要停時每秒最多減多少：全速約 1.5 單位就煞得住
+const PERSON_PATIENCE = 2; // 人擋在前面：先減速，讓超過這麼多秒就直接開過去（S33 使用者決定：人不能卡住車子）
+const PERSON_AHEAD = 3; // 人在前方這麼遠就開始煞（全速煞停要 1.5，只看 AHEAD 1.6 的話來不及、車頭會撞上人）
+const PERSON_GAP = 0.1; // 為人停車時車頭離人留多少
 const CAR_GAP = 1.6; // 同車道前後兩車中心的最小距離（一台車約 1.2 長）
 const CAR_HALF = 0.65; // 停車時車頭到車身中心
 const REROUTE_SECONDS = 5; // 下一條路起點塞住等這麼久就改挑別條（不然一台停著的車會讓整座城慢慢卡死）
@@ -76,6 +79,7 @@ export interface Car {
   free?: { x: number; z: number; heading: number }; // 離開車流（被搶走）：不再跟車道走，位置由場景決定
   waited?: number; // 因為 next 的起點塞住，在停止線或路口外緣等了幾秒
   v?: number; // 車速（S33：起步慢慢加速、要停時慢慢煞停）；沒有＝停著
+  yielded?: number; // 人擋在前面讓了幾秒（S33）
 }
 
 export interface Traffic {
@@ -157,6 +161,7 @@ export interface Obstacle {
   x: number;
   z: number;
   r: number;
+  person?: boolean; // 走路的人：車只讓 PERSON_PATIENCE 秒、不繞路（S33）；停著的車、玩家開的車一直等
 }
 
 /** 往前跑 dt 秒；t 是燈號的時間（秒）。obstacles 在車頭前方 AHEAD 內、擋到車身就停。 */
@@ -190,7 +195,8 @@ export function stepTraffic(tr: Traffic, dt: number, t: number, obstacles: Obsta
   // 進得了路口：路口沒有別的車，要轉進短路段的話另一頭也沒有
   // 被障礙擋住的路口（裡面有停著的車、人）不開進去，在外面等；被擋住的車道（障礙在車道上或終點路口被擋）
   // 挑下一條時避開，只有已經開進去的車排隊——不然轉彎轉到一半被擋住，會一直占著路口
-  const avoid = blockedArea(tr, obstacles);
+  // 人不算：不然站在路口裡的人會讓整個路口一直沒車敢進去（人不能卡住車子）
+  const avoid = blockedArea(tr, obstacles.filter((o) => !o.person));
   const clear = (lane: Lane, next: number, i: number) => {
     const n = tr.lanes[next]!;
     const open = (k: string) => !taken(k, i) && !avoid.nodes.has(k);
@@ -211,10 +217,17 @@ export function stepTraffic(tr: Traffic, dt: number, t: number, obstacles: Obsta
   };
   tr.cars.forEach((c, i) => {
     if (c.free) return;
-    if (blocked(tr, c, obstacles)) return (c.v = 0), undefined;
+    const ahead = blocked(tr, c, obstacles);
+    if (ahead.stop) return (c.v = 0), undefined;
+    // 人擋著：照離人多遠慢慢煞、停在人前面；讓超過 PERSON_PATIENCE 秒就不讓了（從停著起步，撞到也只是推開人）
+    let cap = CAR_SPEED;
+    if (ahead.person !== null) {
+      c.yielded = (c.yielded ?? 0) + dt;
+      if (c.yielded < PERSON_PATIENCE) cap = Math.sqrt(2 * CAR_DECEL * Math.max(0, ahead.person));
+    } else c.yielded = 0;
     if (c.turn) {
       // 路口裡不停車，照樣加速
-      c.v = Math.min(CAR_SPEED, (c.v ?? 0) + CAR_ACCEL * dt);
+      c.v = Math.min(cap, (c.v ?? 0) + CAR_ACCEL * dt);
       c.turn.t = Math.min(1, c.turn.t + (c.v * dt) / c.turn.len);
       if (c.turn.t < 1) return;
       c.lane = c.turn.next;
@@ -237,7 +250,7 @@ export function stepTraffic(tr: Traffic, dt: number, t: number, obstacles: Obsta
     // 要停在車道中間（停止線、前車）時照煞車距離慢慢減速；limit 照舊是上限，煞不及也只是急停、不會疊車。
     // 車道終點不算：開得進路口的話不該先煞，進不去才在路口外緣停住
     const room = limit < lane.length ? Math.max(0, limit - c.s) : Infinity;
-    c.v = Math.min((c.v ?? 0) + CAR_ACCEL * dt, CAR_SPEED, Math.sqrt(2 * CAR_DECEL * room));
+    c.v = Math.min((c.v ?? 0) + CAR_ACCEL * dt, cap, Math.sqrt(2 * CAR_DECEL * room));
     c.s = Math.max(c.s, Math.min(c.s + c.v * dt, limit));
     if (c.s >= limit && limit < lane.length) c.v = 0;
     if (c.s < lane.length) return;
@@ -254,18 +267,23 @@ export function stepTraffic(tr: Traffic, dt: number, t: number, obstacles: Obsta
   });
 }
 
-// 前方 AHEAD 內、離車身中心線 CAR_HALF_WIDTH + r 內有障礙（轉彎中也照當下車頭方向算）
-function blocked(tr: Traffic, c: Car, obstacles: Obstacle[]) {
-  if (!obstacles.length) return false;
+// 前方、離車身中心線 CAR_HALF_WIDTH + r 內的障礙（轉彎中也照當下車頭方向算）：
+// stop＝AHEAD 內有不是人的（一直等）；person＝PERSON_AHEAD 內最近那個人前面還能開多遠（沒有是 null）
+function blocked(tr: Traffic, c: Car, obstacles: Obstacle[]): { stop: boolean; person: number | null } {
+  const out = { stop: false, person: null as number | null };
+  if (!obstacles.length) return out;
   const p = carPose(tr, c);
   const fx = Math.sin(p.heading);
   const fz = Math.cos(p.heading);
-  return obstacles.some((o) => {
+  for (const o of obstacles) {
     const dx = o.x - p.x;
     const dz = o.z - p.z;
     const ahead = dx * fx + dz * fz;
-    return ahead > 0 && ahead < AHEAD && Math.abs(dx * fz - dz * fx) < CAR_HALF_WIDTH + o.r;
-  });
+    if (ahead <= 0 || ahead >= (o.person ? PERSON_AHEAD : AHEAD) || Math.abs(dx * fz - dz * fx) >= CAR_HALF_WIDTH + o.r) continue;
+    if (!o.person) out.stop = true;
+    else out.person = Math.min(out.person ?? Infinity, ahead - CAR_HALF - o.r - PERSON_GAP);
+  }
+  return out;
 }
 
 // 從終點路口出發的車道隨機挑一條：不挑同一段路（死路才迴轉）；兩個路口貼著的短路段只准同方向直行進去，

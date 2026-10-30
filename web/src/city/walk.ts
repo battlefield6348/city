@@ -44,6 +44,35 @@ export function propBlockers(layout: CityLayout, radius = PLAYER_RADIUS): Box[] 
   ];
 }
 
+const SIDEWALK = 0.3; // 復活點離街區邊緣多遠（人行道緣寬 0.6 的中間）
+
+/** 復活點（S33）：離 p 最近的街區人行道（街區邊緣往內 SIDEWALK 那一圈），被東西擋著就推出去；沒有街區就在原地推出去。 */
+export function sidewalkSpot(p: Point, layout: CityLayout, boxes: Box[], bounds: Box): Point {
+  let best: Point | null = null;
+  let bestDist = Infinity;
+  for (const d of layout.districts) {
+    const x0 = d.x + SIDEWALK;
+    const x1 = d.x + d.width - SIDEWALK;
+    const z0 = d.z + SIDEWALK;
+    const z1 = d.z + d.depth - SIDEWALK;
+    let x = Math.min(Math.max(p.x, x0), x1);
+    let z = Math.min(Math.max(p.z, z0), z1);
+    // 在那一圈裡面（街區內部）：貼到最近的那一邊
+    if (x > x0 && x < x1 && z > z0 && z < z1) {
+      const edges = [
+        { d: x - x0, x: x0, z },
+        { d: x1 - x, x: x1, z },
+        { d: z - z0, x, z: z0 },
+        { d: z1 - z, x, z: z1 }
+      ].sort((a, b) => a.d - b.d);
+      ({ x, z } = edges[0]!);
+    }
+    const dist = Math.hypot(x - p.x, z - p.z);
+    if (dist < bestDist) [best, bestDist] = [{ x, z }, dist];
+  }
+  return landingSpot(best ?? p, boxes, bounds);
+}
+
 /** 能走的範圍：到城市外圍道路的外緣。 */
 export function walkBounds(layout: CityLayout): Box {
   const hx = layout.width / 2 + ROAD;

@@ -171,6 +171,25 @@ describe('traffic', () => {
     expect(tr.cars[0]!.v).toBe(0);
   });
 
+  it('人擋在車道上：車先減速，等超過約 2 秒就開過去（S33）', () => {
+    const layout = layouts.find((l) => l.roads.length > 8)!;
+    const tr = createTraffic(layout, 4, 5);
+    const i = tr.lanes.findIndex((l) => l.length > 6);
+    const lane = tr.lanes[i]!;
+    tr.cars = [{ lane: i, s: 0, turn: null, variant: 0, v: CAR_SPEED }];
+    const person = { x: lane.start.x + lane.dir.x * 4, z: lane.start.z + lane.dir.z * 4, r: 0.15, person: true };
+    let slowed = false;
+    // 車到 s = 2.4（人前方 AHEAD）才開始煞，看 1.5 秒
+    for (let k = 0; k < 15; k++) {
+      stepTraffic(tr, 0.1, 0, [person]);
+      if (tr.cars[0]!.v! > 0 && tr.cars[0]!.v! < CAR_SPEED * 0.8) slowed = true;
+    }
+    expect(slowed).toBe(true);
+    expect(tr.cars[0]!.s).toBeLessThan(4);
+    for (let k = 0; k < 40; k++) stepTraffic(tr, 0.1, 0, [person]);
+    expect(tr.cars[0]!.s).toBeGreaterThan(4);
+  });
+
   it('前方有障礙點就停在它後面，障礙移走就繼續走', () => {
     const layout = layouts.find((l) => l.roads.length > 8)!;
     const tr = createTraffic(layout, 4, 5);

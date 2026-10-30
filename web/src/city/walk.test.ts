@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Building, CityLayout } from './layout';
 import { ROAD, ROADSIDE, lampPosts, layoutCity } from './layout';
 import { decorSpots } from './decor';
-import { PLAYER_RADIUS, blockers, clearDistance, landingSpot, moveWithin, propBlockers, walkBounds } from './walk';
+import { PLAYER_RADIUS, blockers, clearDistance, landingSpot, moveWithin, propBlockers, sidewalkSpot, walkBounds } from './walk';
 
 function building(key: string, x: number, z: number, floors: number, size = 2): Building {
   return {
@@ -150,5 +150,26 @@ describe('路燈、紅綠燈、樹、花台也擋（S33）', () => {
     for (const s of spots) expect(boxes.some((b) => s.x > b.minX && s.x < b.maxX && s.z > b.minZ && s.z < b.maxZ)).toBe(true);
     // 建築方框照舊只有建築
     expect(blockers(real).length).toBe(real.buildings.filter((b) => b.floors > 0).length);
+  });
+});
+
+describe('sidewalkSpot（S33 復活點）', () => {
+  const layout: CityLayout = {
+    districts: [{ key: 'A', name: 'A', status: null, x: 0, z: 0, width: 10, depth: 10, buildingCount: 0 }],
+    buildings: [], roads: [], intersections: [], signals: [], width: 30, depth: 30
+  };
+  const bounds = walkBounds(layout);
+
+  it('在路上死掉：推到最近的街區邊緣人行道上', () => {
+    const p = sidewalkSpot({ x: 5, z: -1.2 }, layout, [], bounds);
+    expect(p.x).toBeCloseTo(5);
+    expect(p.z).toBeGreaterThan(0);
+    expect(p.z).toBeLessThan(0.6);
+  });
+
+  it('人行道上有東西擋著就推到旁邊', () => {
+    const box = { minX: 4, maxX: 6, minZ: -1, maxZ: 1 };
+    const p = sidewalkSpot({ x: 5, z: -1.2 }, layout, [box], bounds);
+    expect(p.x < 4 || p.x > 6 || p.z < -1 || p.z > 1).toBe(true);
   });
 });

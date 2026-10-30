@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { CAR_RADIUS, MAX_SPEED, REVERSE_SPEED, drive, knock, slide, stopAtCars, type DriveState, type Slide } from './drive';
+import { CAR_RADIUS, KILL_SPEED, MAX_SPEED, REVERSE_SPEED, drive, knock, runOver, slide, stopAtCars, type DriveState, type Slide } from './drive';
 import type { Box } from './walk';
 
 const bounds: Box = { minX: -100, maxX: 100, minZ: -100, maxZ: 100 };
@@ -201,5 +201,31 @@ describe('slide', () => {
     const hitCar = run({ vx: 0, vz: 8, spin: 0 }, 2, [], [car]);
     expect(Math.hypot(hitCar.p.x - car.x, hitCar.p.z - car.z)).toBeGreaterThanOrEqual(2 * CAR_RADIUS - 1e-6);
     expect(hitCar.v.vz).toBe(0);
+  });
+});
+
+describe('runOver（S33）', () => {
+  const car = { x: 0, z: 0, heading: 0 }; // 車頭朝 +z，車長約 1.2、寬約 0.6
+
+  it('車身碰到人：車速超過門檻撞死，慢的把人推到車身外', () => {
+    expect(runOver({ x: 0, z: 0.7 }, car, KILL_SPEED + 1)).toEqual({ kill: true });
+    const r = runOver({ x: 0.2, z: 0.7 }, car, KILL_SPEED / 2)!;
+    expect(r.kill).toBe(false);
+    // 推出去之後不再碰到
+    expect(runOver(r.push!, car, KILL_SPEED / 2)).toBeNull();
+    // 從車側面碰到，推往側面
+    const side = runOver({ x: 0.35, z: 0 }, car, 0.5)!;
+    expect(side.push!.x).toBeGreaterThan(0.35);
+  });
+
+  it('沒碰到就沒事；停著的車也不推（人自己走不進去）', () => {
+    expect(runOver({ x: 2, z: 0 }, car, 10)).toBeNull();
+    expect(runOver({ x: 0, z: 0.7 }, car, 0)).toBeNull();
+  });
+
+  it('車身是旋轉的長方形：車頭朝 +x 時，前方 0.7 碰到、側面 0.7 碰不到', () => {
+    const east = { x: 0, z: 0, heading: Math.PI / 2 };
+    expect(runOver({ x: 0.7, z: 0 }, east, 5)).toEqual({ kill: true });
+    expect(runOver({ x: 0, z: 0.7 }, east, 5)).toBeNull();
   });
 });
