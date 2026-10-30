@@ -2,7 +2,7 @@
 // 單位同場景：1 單位 ≈ 3.75 公尺，y 是腳底的世界高度。
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
 import type { Building, CityLayout } from './layout';
-import { DOOR_DIR, FLOOR_HEIGHT, doorSide } from './model';
+import { DOOR_DIR, FLOOR_HEIGHT, MODELS, doorSide, pickModel } from './model';
 import { PLAYER_RADIUS, type Box, type Point } from './walk';
 
 export const TOWER_FLOORS = 10; // 蓋好這麼多層才能上頂樓（使用者決定）
@@ -12,19 +12,31 @@ const FALL_GRAVITY = 2.2; // 約 8 m/s²，比真實慢一點：10 層樓掉到�
 export const CHUTE_SINK = 1.1; // 開傘後往下約 4 m/s
 export const GLIDE_SPEED = 2.2; // 開傘後往前約時速 30 公里；W 快一半、S 剩四成
 const CHUTE_DRAG = 4; // 開傘後速度往目標靠的快慢（每秒）
-const LEAP_OUT = 0.8; // 跳下時往前推出去的速度
+const LEAP_OUT = 0.8;
+const AIR_CONTROL = 2; // 自由落體時 WASD 微調方向的加速度（使用者決定：才對得準信仰之躍）
+const AIR_MAX = 1.5; // 自由落體時水平速度上限（開傘後收傘的話先保留滑翔速度、慢慢夾回來不會突然停） // 跳下時往前推出去的速度
 const LEAP_UP = 0.6;
 const SAFE_LANDING = 2; // 落地時往下的速度超過這個就摔死（約 7.5 m/s）
 
 export const canClimb = (b: Building) => b.builtFloors >= TOWER_FLOORS;
 
-/** 頂樓離街區面的高度：蓋好的樓層 × 層高（跟建築模型一樣，藍圖樓層不算）。 */
-export const roofHeight = (b: Building) => b.builtFloors * FLOOR_HEIGHT;
+const sideOf = (b: Building, layout: CityLayout) => {
+  const d = layout.districts.find((x) => x.key === b.districtKey);
+  return d ? doorSide(b, d) : 's';
+};
+
+/**
+ * 人站上屋頂的高度（離街區面）：模型的屋頂面 × 垂直縮放；模型頂（蓋好的樓層 × 層高）比屋頂面高（女兒牆、機房），
+ * 用模型頂的話人浮在屋頂上（使用者實測抓到）。藍圖樓層不算。
+ */
+export function roofHeight(b: Building, layout: CityLayout): number {
+  const m = pickModel(b, sideOf(b, layout));
+  return m ? m.sy * MODELS[m.model]!.roof : b.builtFloors * FLOOR_HEIGHT;
+}
 
 /** 門在哪、往外是哪個方向；不在街區裡的建築當門朝南。 */
 export function door(b: Building, layout: CityLayout): { at: Point; out: Point } {
-  const d = layout.districts.find((x) => x.key === b.districtKey);
-  const out = DOOR_DIR[d ? doorSide(b, d) : 's'];
+  const out = DOOR_DIR[sideOf(b, layout)];
   return { at: { x: b.x + (out.x * b.size) / 2, z: b.z + (out.z * b.size) / 2 }, out };
 }
 
@@ -60,13 +72,26 @@ export function leap(from: Point & { y: number }, heading: number): Fall {
 }
 
 /**
- * 算一格：沒開傘時只受重力、水平速度不變；開傘後往下的速度靠向 CHUTE_SINK、水平速度靠向面對的方向 × 滑翔速度。
+ * 算一格：沒開傘時受重力，steer（WASD 換算成的世界方向，長度 0～1）讓水平速度往那邊加、上限 AIR_MAX；
+ * 開傘後往下的速度靠向 CHUTE_SINK、水平速度靠向面對的方向 × 滑翔速度。
  * throttle：1 是 W（加速）、−1 是 S（減速）。撞牆由呼叫端處理。
  */
-export function stepFall(f: Fall, input: { heading: number; throttle: number }, dt: number): Fall {
+export function stepFall(f: Fall, input: { heading: number; throttle: number; steer?: Point }, dt: number): Fall {
   let { vx, vz, vy } = f;
-  if (!f.chute) vy -= FALL_GRAVITY * dt;
-  else {
+  if (!f.chute) {
+    vy -= FALL_GRAVITY * dt;
+    const s = input.steer;
+    if (s && (s.x || s.z)) {
+      vx += s.x * AIR_CONTROL * dt;
+      vz += s.z * AIR_CONTROL * dt;
+    }
+    const h = Math.hypot(vx, vz);
+    if (h > AIR_MAX) {
+      const k = Math.max(AIR_MAX / h, Math.exp(-dt));
+      vx *= k;
+      vz *= k;
+    }
+  } else {
     const k = 1 - Math.exp(-CHUTE_DRAG * dt);
     const speed = GLIDE_SPEED * (input.throttle > 0 ? 1.5 : input.throttle < 0 ? 0.4 : 1);
     vx += (Math.sin(input.heading) * speed - vx) * k;

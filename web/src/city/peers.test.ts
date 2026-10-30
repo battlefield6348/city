@@ -28,7 +28,7 @@ describe('parsePeer', () => {
     expect(parsePeer({ m: 'drive', x: 0, z: 0, h: 0, v: 7 }, 7)).toMatchObject({ variant: 0 });
     expect(parsePeer({ m: 'drive', x: 0, z: 0, h: 0, v: 1.5 }, 7)).toMatchObject({ variant: 0 });
     // 跳太高夾住
-    expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, j: 99 }, 7)).toMatchObject({ jump: 2 });
+    expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, j: 99 }, 7)).toMatchObject({ jump: 60 });
     for (const bad of [
       null, 5, 'walk', {}, { m: 'fly', x: 0, z: 0, h: 0 },
       { m: 'walk', x: '1', z: 0, h: 0 }, { m: 'walk', x: NaN, z: 0, h: 0 }, { m: 'walk', x: 0, z: 1e9, h: 0 },

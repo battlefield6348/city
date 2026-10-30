@@ -161,8 +161,8 @@ onBeforeUnmount(() => cancelAnimationFrame(elevatorFrame));
 const TOWER_TEXT: Record<'door' | 'roof' | 'fall' | 'chute', (floors: number) => string> = {
   door: (n) => `按 E 搭電梯上頂樓（${n}F）`,
   roof: () => '空白鍵 往面對的方向跳下 · E 搭電梯下樓',
-  fall: () => '空白鍵 開傘！',
-  chute: () => 'W 加速 · S 減速 · 滑鼠或 A／D 轉向'
+  fall: () => '空白鍵 開傘！ · WASD 微調方向',
+  chute: () => 'W 加速 · S 減速 · 滑鼠或 A／D 轉向 · 空白鍵 收傘'
 };
 const towerText = computed(() => {
   const h = towerHint.value;

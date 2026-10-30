@@ -74,7 +74,7 @@ describe('stepFall', () => {
 
 describe('landsAlive', () => {
   it('落地太快會死，及時開傘能安全落地', () => {
-    const top = roofHeight(tall);
+    const top = roofHeight(tall, layout);
     const start = leap({ x: 0, z: 0, y: top }, 0);
     // 不開傘
     expect(landsAlive(fallUntilGround(start, 0, null))).toBe(false);
