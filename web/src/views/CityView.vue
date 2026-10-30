@@ -7,6 +7,7 @@ import { api } from '@/api/client';
 import { STATUS_LABELS, TYPE_LABELS, type IssueDetail, type IssueSummary } from '@/api/issues';
 import { SPRINT_TYPES, type Sprint } from '@/api/sprints';
 import { avatarOf } from '@/city/avatars';
+import CityChat, { type ChatLine } from '@/city/CityChat.vue';
 import CityLegend from '@/city/CityLegend.vue';
 import CityMap from '@/city/CityMap.vue';
 import CityMinimap from '@/city/CityMinimap.vue';
@@ -14,7 +15,7 @@ import { makeBase } from '@/city/mapDraw';
 import CityPhone from '@/city/CityPhone.vue';
 import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, type CityMode, type DeathCause, type TowerHint } from '@/city/CityScene';
 import { layoutCity, type Building } from '@/city/layout';
-import { IDLE_EVERY, parsePeer, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
+import { IDLE_EVERY, parseChat, parsePeer, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
 import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, parseHits, parsePickups, WHEEL_SLOTS, type Gun, type Hit, type Weapon } from '@/city/combat';
 import { myTasks } from '@/city/phone';
 import type { TrafficEvent, TrafficWire } from '@/city/trafficSync';
@@ -239,7 +240,19 @@ const phoneOpen = ref(false);
 // 全螢幕地圖（S34）：走路、開車時按 M 開關；跟手機同時只開一個
 const mapOpen = ref(false);
 // 行走中開了詳細面板、手機或地圖：暫停行走，鍵盤留給面板（使用者決定）
-watch([openKey, phoneOpen, mapOpen], ([key, phone, map]) => scene.value?.setPaused(!!key || phone || map));
+// 聊天（不保存）：只在記憶體留最近 CHAT_KEEP 則，離開頁面就沒了；打字時跟手機一樣暫停（放開游標、車停住）
+const CHAT_KEEP = 50;
+const chatOpen = ref(false);
+const chatLines = ref<ChatLine[]>([]);
+let chatId = 0;
+function addChat(name: string, text: string) {
+  chatLines.value = [...chatLines.value.slice(1 - CHAT_KEEP), { id: ++chatId, name, text, at: performance.now() }];
+}
+function sendChat(text: string) {
+  if (sendCity({ chat: text })) addChat(auth.user?.display_name ?? '我', text);
+  else message.warning('連線中斷，訊息沒送出去');
+}
+watch([openKey, phoneOpen, mapOpen, chatOpen], ([key, phone, map, chat]) => scene.value?.setPaused(!!key || phone || map || chat));
 // 打開那一刻人站的位置（手機開著人不會動）
 const phoneFrom = ref<Point | null>(null);
 const phoneTasks = computed(() => myTasks(issues.value, auth.user?.id ?? null, phoneFrom.value, layout.value.buildings));
@@ -275,7 +288,12 @@ function setMap(open: boolean) {
 }
 function onPhoneKey(e: KeyboardEvent) {
   if (isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
-  if (phoneOpen.value && (e.code === 'KeyT' || e.code === 'Escape')) setPhone(false);
+  // Enter 開聊天（詳細面板開著、選落腳點時不行）；輸入框裡的 Enter 由 CityChat 自己處理，焦點在按鈕、連結上的 Enter 照常按下去
+  const onControl = e.target instanceof Element && !!e.target.closest('button, a, [role="button"]');
+  if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !onControl && !chatOpen.value && !openKey.value && cityMode.value !== 'choose') {
+    e.preventDefault();
+    chatOpen.value = true;
+  } else if (phoneOpen.value && (e.code === 'KeyT' || e.code === 'Escape')) setPhone(false);
   else if (mapOpen.value && (e.code === 'KeyM' || e.code === 'Escape')) setMap(false);
   // 只在走路、開車時能開（俯瞰、選點、飛行中不行）；詳細面板開著時不開；開著一個時按另一個的鍵就換過去
   // 死掉期間不能開（S33：手機、地圖的「前往」會把屍體瞬移走）；搭電梯、頂樓、空中也不能開（S36：同理）
@@ -345,6 +363,9 @@ const MAX_EVENTS = 10;
 const EVENTS_PER_SECOND = 5; // 主機每秒最多處理每個人幾個車流事件（不然一個分頁狂送停車就讓主機卡住）
 const offCity = onCity((e) => {
   if (e.type === 'left') return dropPeer(e.from);
+  // 聊天是另外一則，不是狀態（交給 parsePeer 會被當成壞資料把人移掉）
+  const chat = parseChat(e.data);
+  if (chat) return addChat(people.nameOf(e.user), chat);
   const s = parsePeer(e.data, CAR_VARIANTS);
   if (!s || s.mode === 'off') return dropPeer(e.from);
   const prev = online.get(e.from);
@@ -438,7 +459,7 @@ onBeforeUnmount(offChange);
       <div>
         <h2 style="margin: 0">城市</h2>
         <span class="muted">
-          {{ districtCount }} 個街區{{ hasUnsorted ? '＋未分類' : '' }} · 顯示 {{ shown }} / {{ layout.buildings.length }} 棟 · 拖曳旋轉、滾輪縮放、點建築看單、右上角可走進城市 ·
+          {{ districtCount }} 個街區{{ hasUnsorted ? '＋未分類' : '' }} · 顯示 {{ shown }} / {{ layout.buildings.length }} 棟 · 拖曳旋轉、滾輪縮放、點建築看單、右上角可走進城市、Enter 聊天 ·
           <router-link :to="{ name: 'issues' }">改用清單</router-link>
         </span>
       </div>
@@ -481,7 +502,7 @@ onBeforeUnmount(offChange);
             <n-button size="small" @click="scene?.cancelChoose()">取消</n-button>
           </template>
           <template v-else>
-            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換第一／第三人稱 · F 靠近車上車／下車 · R 高樓門口搭電梯 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab／1～4 換武器 · 右鍵 狙擊鏡 · E 準心對到的建築開單 · Esc 放開滑鼠</span>
+            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換第一／第三人稱 · F 上下車 · R 搭電梯 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab／1～4 換武器 · 右鍵 狙擊鏡 · E 開準心對到的單 · Enter 聊天 · Esc 放開滑鼠</span>
             <n-button size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
         </div>
@@ -544,6 +565,8 @@ onBeforeUnmount(offChange);
           @close="setMap(false)"
         />
         <city-minimap v-if="cityMode === 'walk' && !mapOpen" :scene="scene" :layout="layout" :base="mapBase" :tasks="mapTasks" :selected="selectedTask" />
+
+        <city-chat :lines="chatLines" :open="chatOpen" @send="sendChat" @close="chatOpen = false" />
 
         <aside v-if="roster.length" class="online" aria-label="在線" data-testid="city-online">
           <div class="legend-title">在線 {{ roster.length }} 人</div>

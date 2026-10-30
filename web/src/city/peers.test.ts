@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { approach, parsePeer, TELEPORT } from './peers';
+import { approach, CHAT_MAX, parseChat, parsePeer, TELEPORT } from './peers';
 
 describe('parsePeer', () => {
   it('走路、開車、俯瞰的狀態照收', () => {
@@ -54,5 +54,16 @@ describe('approach', () => {
 
   it('離太遠（傳送、剛出現）直接跳過去', () => {
     expect(approach({ x: 0, z: 0, heading: 0 }, { x: TELEPORT + 1, z: 0, heading: 2 }, 1 / 60)).toEqual({ x: TELEPORT + 1, z: 0, heading: 2 });
+  });
+});
+
+describe('parseChat', () => {
+  it('只收文字，去頭尾空白、截長度，空的或不是聊天回 null', () => {
+    expect(parseChat({ chat: '  嗨  ' })).toBe('嗨');
+    expect(parseChat({ chat: 'a'.repeat(CHAT_MAX + 5) })).toHaveLength(CHAT_MAX);
+    expect(parseChat({ chat: '   ' })).toBeNull();
+    expect(parseChat({ chat: 1 })).toBeNull();
+    expect(parseChat({ x: 1, z: 2 })).toBeNull();
+    expect(parseChat(null)).toBeNull();
   });
 });

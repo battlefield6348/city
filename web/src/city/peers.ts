@@ -49,6 +49,15 @@ const MAX_SPEED = 50; // 車速上限（實際最高約 14），超過當 0
 
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < MAX_COORD;
 
+export const CHAT_MAX = 200; // 一則聊天最多幾個字
+
+/** 聊天（不保存，只轉給在城市頁的人）：data 是 `{ chat: 文字 }` 就回去頭尾空白、截到 CHAT_MAX 的文字，不是聊天或空的回 null。 */
+export function parseChat(data: unknown): string | null {
+  const text = (data as { chat?: unknown } | null)?.chat;
+  if (typeof text !== 'string') return null;
+  return text.trim().slice(0, CHAT_MAX) || null;
+}
+
 /** 驗證別人送來的狀態；位置、朝向壞掉整則不收，角色、動作、車款不認得就用預設。 */
 export function parsePeer(data: unknown, variants: number): PeerState | null {
   if (typeof data !== 'object' || data === null) return null;
