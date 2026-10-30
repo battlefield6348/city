@@ -119,16 +119,17 @@ const carHint = ref<CarHint>(null);
 const DRIVE_HINT_MS = 5000;
 const driveHintShown = ref(false);
 let driveHintTimer: ReturnType<typeof setTimeout> | undefined;
-// 開車、開直升機都是駕駛中（藏血條與槍）；按鍵說明只在剛上去時顯示一陣子
-const piloting = computed(() => carHint.value === 'drive' || carHint.value === 'pilot');
+// 開車、開直升機、坐直升機都是在載具上（藏血條與槍）；按鍵說明只在剛上去時顯示一陣子
+const piloting = computed(() => carHint.value === 'drive' || carHint.value === 'pilot' || carHint.value === 'ride');
 const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   enter: '按 F 上車',
   drive: 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · F 下車',
   heli: '按 F 上直升機',
-  pilot: 'W／S 前進後退 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 滑鼠 看四周 · F 下機（在空中是跳機）'
+  pilot: 'W／S 前進後退 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 滑鼠 看四周 · F 下機（在空中是跳機）',
+  ride: '你坐在直升機上 · 滑鼠 看四周 · F 下機（在空中是跳機）'
 };
 watch(carHint, (h, prev) => {
-  if ((h !== 'drive' && h !== 'pilot') || prev === h) return;
+  if ((h !== 'drive' && h !== 'pilot' && h !== 'ride') || prev === h) return;
   driveHintShown.value = true;
   clearTimeout(driveHintTimer);
   driveHintTimer = setTimeout(() => (driveHintShown.value = false), DRIVE_HINT_MS);
@@ -370,7 +371,7 @@ interface OnlinePeer {
 const online = new Map<number, OnlinePeer>();
 // 有人進出、換模式才加一，名單才重算（seen 每則都會變，放進響應式的話每秒重排幾十次）
 const onlineVersion = ref(0);
-const MODE_LABELS: Partial<Record<PeerMode, string>> = { orbit: '俯瞰', walk: '走路', drive: '開車', heli: '直升機' };
+const MODE_LABELS: Partial<Record<PeerMode, string>> = { orbit: '俯瞰', walk: '走路', drive: '開車', heli: '直升機', ride: '搭直升機' };
 const roster = computed(() => {
   void onlineVersion.value;
   return [...online].map(([id, p]) => ({ id, name: people.nameOf(p.user), mode: MODE_LABELS[p.mode] })).sort((a, b) => a.name.localeCompare(b.name));
@@ -419,6 +420,8 @@ const offCity = onCity((e) => {
     // 地上的補血零食（S36-6）：主機帶 sn
     const sn = parseSnacks(e.data);
     if (sn) scene.value.applySnacks(sn);
+    // 直升機（S35）：主機帶 hl（場景裡驗）
+    scene.value.applyHeli((e.data as { hl?: unknown }).hl);
   }
   // 打給自己的（S35）：傷害照武器由場景算；同一人同一種武器比冷卻快太多的不算
   const now = performance.now() / 1000;
@@ -465,6 +468,7 @@ const presence = setInterval(() => {
     hit?: Hit[];
     bm?: [number, number, number][];
     gp?: [number, number, number][];
+    hl?: [number, number, number, number, 0 | 1];
     sn?: ReturnType<typeof sc.snackState>;
   } = sc.myState();
   if (document.hidden) state.bg = 1;
@@ -480,6 +484,9 @@ const presence = setInterval(() => {
   if (traffic) {
     state.gp = sc.pickupState();
     state.sn = sc.snackState();
+    // 直升機（S35）：同時只有一台，主機帶它停在哪、是不是殘骸，晚進城的人才對得上
+    const hl = sc.heliSync();
+    if (hl) state.hl = hl;
   }
   // 有打中人時一定送（兩拳的內容可能一模一樣，照「沒變就不送」會晚一秒才到）
   if (!traffic && !state.hit && !state.bm && json === lastSent && now - sentAt < IDLE_EVERY * 1000) return;

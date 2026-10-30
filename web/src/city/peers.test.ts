@@ -5,7 +5,7 @@ import { approach, CHAT_MAX, parseChat, parsePeer, TELEPORT } from './peers';
 describe('parsePeer', () => {
   it('走路、開車、俯瞰的狀態照收', () => {
     expect(parsePeer({ m: 'walk', x: 1.5, z: -2, h: 0.3, j: 0.2, p: 'sprint', a: 'female-b' }, 7)).toEqual({
-      mode: 'walk', x: 1.5, z: -2, heading: 0.3, jump: 0.2, pose: 'sprint', variant: 0, avatar: 'female-b', hidden: false, speed: 0, gun: null
+      mode: 'walk', x: 1.5, z: -2, heading: 0.3, jump: 0.2, pose: 'sprint', variant: 0, avatar: 'female-b', hidden: false, speed: 0, gun: null, ride: null, seat: 0
     });
     expect(parsePeer({ m: 'drive', x: 3, z: 4, h: -1, v: 6, a: 'male-a' }, 7)).toMatchObject({ mode: 'drive', variant: 6, speed: 0 });
     // 開車的車速（S33：別人用它判斷有沒有被撞死），壞掉或太誇張當 0
@@ -65,5 +65,14 @@ describe('parseChat', () => {
     expect(parseChat({ chat: 1 })).toBeNull();
     expect(parseChat({ x: 1, z: 2 })).toBeNull();
     expect(parseChat(null)).toBeNull();
+  });
+});
+
+describe('parsePeer 直升機乘客（S35）', () => {
+  it('ride 要有駕駛與 1～3 號座位，不然整則不收', () => {
+    expect(parsePeer({ m: 'ride', x: 1, z: 2, h: 0, j: 3, r: 5, q: 2 }, 7)).toMatchObject({ mode: 'ride', ride: 5, seat: 2, jump: 3 });
+    expect(parsePeer({ m: 'ride', x: 1, z: 2, h: 0, r: 5, q: 4 }, 7)).toBeNull();
+    expect(parsePeer({ m: 'ride', x: 1, z: 2, h: 0, q: 1 }, 7)).toBeNull();
+    expect(parsePeer({ m: 'heli', x: 1, z: 2, h: 0, j: 8 }, 7)).toMatchObject({ mode: 'heli', ride: null });
   });
 });

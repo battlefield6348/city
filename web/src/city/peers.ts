@@ -8,7 +8,9 @@ export const AVATAR_POSES = ['idle', 'walk', 'sprint', 'jump', 'die', 'punch', '
 export type AvatarPose = (typeof AVATAR_POSES)[number];
 
 // off：離開城市頁（別人馬上移掉，不用等逾時）；orbit 只進在線名單，不畫在城裡
-export type PeerMode = 'orbit' | 'walk' | 'drive' | 'heli' | 'off'; // heli：開直升機（S35，j 是離地高度）
+// heli：開直升機（S35，j 是離地高度）；ride：坐在別人開的直升機上（S35，r 是駕駛的連線編號、q 是座位 1～3）
+export type PeerMode = 'orbit' | 'walk' | 'drive' | 'heli' | 'ride' | 'off';
+export const HELI_SEATS = 3; // 直升機除了駕駛最多坐幾個人（使用者要求：加駕駛共四個）
 
 export interface PeerState {
   mode: PeerMode;
@@ -22,6 +24,8 @@ export interface PeerState {
   hidden: boolean; // 分頁在背景：照樣顯示（使用者決定），但不當車流主機（背景分頁不畫也不跑車流）
   speed: number; // 開車的車速（S33：別人用它判斷有沒有被撞死）
   gun: Gun | null; // 手上拿的槍（S35：畫在他手上）
+  ride: number | null; // 坐在誰開的直升機上（ride 模式）
+  seat: number; // 第幾個座位（ride 模式，1～HELI_SEATS）
 }
 
 // 線上格式：欄位縮短（每秒約 10 則 × 每個人）
@@ -37,6 +41,8 @@ export interface PeerWire {
   bg?: 1; // 分頁在背景
   s?: number; // 開車的車速（絕對值）
   g?: Gun; // 手上拿的槍
+  r?: number; // 坐在誰開的直升機上（連線編號）
+  q?: number; // 座位
 }
 
 export const SEND_EVERY = 0.1; // 走路、開車時多久送一次（秒）
@@ -63,11 +69,13 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
   if (typeof data !== 'object' || data === null) return null;
   const d = data as Record<string, unknown>;
   const avatar = AVATARS.includes(d.a as Avatar) ? (d.a as Avatar) : null;
-  const base: PeerState = { mode: 'off', x: 0, z: 0, heading: 0, jump: 0, pose: 'idle', variant: 0, avatar: null, hidden: d.bg === 1, speed: 0, gun: null };
+  const base: PeerState = { mode: 'off', x: 0, z: 0, heading: 0, jump: 0, pose: 'idle', variant: 0, avatar: null, hidden: d.bg === 1, speed: 0, gun: null, ride: null, seat: 0 };
   if (d.m === 'off') return base;
   if (d.m === 'orbit') return { ...base, mode: 'orbit', avatar };
-  if (d.m !== 'walk' && d.m !== 'drive' && d.m !== 'heli') return null;
+  if (d.m !== 'walk' && d.m !== 'drive' && d.m !== 'heli' && d.m !== 'ride') return null;
   if (!finite(d.x) || !finite(d.z) || !finite(d.h)) return null;
+  const int = (n: unknown, lo: number, hi: number): n is number => typeof n === 'number' && Number.isInteger(n) && n >= lo && n <= hi;
+  if (d.m === 'ride' && (!int(d.r, 0, 2 ** 31) || !int(d.q, 1, HELI_SEATS))) return null;
   const v = d.v;
   return {
     mode: d.m,
@@ -80,7 +88,9 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     avatar,
     hidden: base.hidden,
     speed: finite(d.s) && d.s >= 0 && d.s < MAX_SPEED ? d.s : 0,
-    gun: GUNS.includes(d.g as Gun) ? (d.g as Gun) : null
+    gun: GUNS.includes(d.g as Gun) ? (d.g as Gun) : null,
+    ride: d.m === 'ride' ? (d.r as number) : null,
+    seat: d.m === 'ride' ? (d.q as number) : 0
   };
 }
 
