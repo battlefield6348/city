@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 城市裡按 T 打開的遊戲內手機（S31）：任務、Sprint、圖例（S33）三個分頁；資料由 CityView 算好傳進來
+// 城市裡按 T 打開的遊戲內手機（S31）：任務、Sprint、圖例（S34）三個分頁；資料由 CityView 算好傳進來
 import { ref } from 'vue';
 import { NButton, NEmpty, NTag } from 'naive-ui';
 
@@ -15,7 +15,7 @@ defineProps<{
   // 我在這個 Sprint 的點數（子任務不算，跟看板一樣）
   myPoints: { total: number; done: number };
   canEdit: boolean;
-  // 在小地圖上閃爍標記的那張（S33）
+  // 在小地圖上閃爍標記的那張（S34）
   selected: string | null;
 }>();
 const emit = defineEmits<{ open: [key: string]; travel: [key: string]; select: [key: string]; close: [] }>();
@@ -42,19 +42,8 @@ const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 10
       <p v-if="!canEdit" class="muted">檢視者不會被指派單，這裡沒有任務。可以用「單」頁或篩選負責人看大家的進度。</p>
       <n-empty v-else-if="!tasks.length" description="沒有指派給你、還沒完成的單" />
       <template v-else>
-        <!-- 點卡片（不是按鈕）選它，小地圖上那棟閃爍；再點一次取消 -->
-        <div
-          v-for="t in tasks"
-          :key="t.key"
-          class="task"
-          :class="{ selected: t.key === selected }"
-          role="button"
-          tabindex="0"
-          :aria-pressed="t.key === selected"
-          data-testid="phone-task"
-          @click="emit('select', t.key)"
-          @keydown.enter.self="emit('select', t.key)"
-        >
+        <!-- 點卡片（不是按鈕）選它，小地圖上那棟閃爍；再點一次取消。卡片不當按鈕（裡面有按鈕），鍵盤用「標記」 -->
+        <div v-for="t in tasks" :key="t.key" class="task" :class="{ selected: t.key === selected }" data-testid="phone-task" @click="emit('select', t.key)">
           <div class="task-top">
             <span class="task-key">{{ t.key }}</span>
             <n-tag size="small" :type="STATUS_TAG[t.status]" :bordered="false">{{ STATUS_LABELS[t.status] }}</n-tag>
@@ -64,7 +53,9 @@ const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 10
             {{ t.points === null ? '未估' : `${t.points} 點` }} · {{ t.district }}<template v-if="t.meters !== null"> · {{ distance(t.meters) }}</template>
           </div>
           <div class="task-actions">
-            <span v-if="t.key === selected" class="task-marked">小地圖標記中</span>
+            <n-button size="tiny" :aria-pressed="t.key === selected" data-testid="phone-select" @click.stop="emit('select', t.key)">
+              {{ t.key === selected ? '取消標記' : '標記' }}
+            </n-button>
             <n-button size="tiny" @click.stop="emit('open', t.key)">開單</n-button>
             <n-button size="tiny" type="primary" data-testid="phone-travel" @click.stop="emit('travel', t.key)">前往</n-button>
           </div>
@@ -153,12 +144,7 @@ const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 10
 }
 .task.selected {
   border-color: #ffd400;
-}
-.task-marked {
-  margin-right: auto;
-  align-self: center;
-  color: var(--iini-text-muted);
-  font-size: 12px;
+  box-shadow: 0 0 0 1px #1b1f24;
 }
 .task-top {
   display: flex;

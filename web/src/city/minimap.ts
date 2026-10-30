@@ -1,7 +1,7 @@
 import type { Building } from './layout';
 import type { Point } from './walk';
 
-// 小地圖（S33）：以人為中心、跟著轉（面對的方向在正上方），像素座標以地圖中心為原點、y 往下
+// 小地圖（S34）：以人為中心、跟著轉（面對的方向在正上方），像素座標以地圖中心為原點、y 往下
 
 export const MAP_RADIUS_WALK = 40; // 走路時看多遠（世界單位，約 150 公尺）
 export const MAP_RADIUS_DRIVE = 60;
@@ -20,11 +20,7 @@ export function mapMatrix(v: MapView): [number, number, number, number, number, 
   // 前方 (sin h, cos h) 朝上；右手邊 (-cos h, sin h) 朝右
   const s = Math.sin(v.heading) * v.scale;
   const c = Math.cos(v.heading) * v.scale;
-  const a = -c;
-  const b = -s;
-  const cc = s;
-  const d = -c;
-  return [a, b, cc, d, -(a * v.x + cc * v.z), -(b * v.x + d * v.z)];
+  return [-c, -s, s, -c, c * v.x - s * v.z, s * v.x + c * v.z];
 }
 
 export function toMap(p: Point, v: MapView): { x: number; y: number } {
@@ -51,7 +47,8 @@ export function fromMap(m: { x: number; y: number }, v: MapView): Point {
 /** 全螢幕地圖：以原點為中心的 width × depth 範圍縮到剛好塞進 w × h（四周留 margin），上方固定是 −z。 */
 export function fitView(area: { width: number; depth: number }, w: number, h: number, margin: number): MapView {
   const scale = Math.min((w - margin * 2) / Math.max(area.width, 1), (h - margin * 2) / Math.max(area.depth, 1));
-  return { x: 0, z: 0, heading: Math.PI, scale };
+  // 畫面比留白還小時 scale 會變負、整張鏡像，夾一個最小正值
+  return { x: 0, z: 0, heading: Math.PI, scale: Math.max(scale, 0.01) };
 }
 
 /** 世界座標落在哪棟的占地裡；都不在回 null。 */

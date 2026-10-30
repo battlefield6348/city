@@ -1,4 +1,4 @@
-// 小地圖與全螢幕地圖（S33）共用的 canvas 畫法：街區、建築畫成一張底圖（重建、篩選變了才重畫），每格依 MapView 貼上再疊標記
+// 小地圖與全螢幕地圖（S34）共用的 canvas 畫法：街區、建築畫成一張底圖（重建、篩選變了才重畫），每格依 MapView 貼上再疊標記
 import { CRANE, FLAG, LOT_COLOR, SCAFFOLD, TYPE_COLORS } from './CityScene';
 import type { Building, CityLayout, Stage } from './layout';
 import { mapMatrix, type MapView } from './minimap';
@@ -7,13 +7,13 @@ export const MAP_OUTSIDE = '#1b1f24';
 const ROAD = '#383e45';
 const SIDEWALK = '#6b737c';
 export const TASK = '#ffd400';
-const PEER = '#4aa3ff';
+export const PEER = '#4aa3ff';
 const PULSE_PERIOD = 900; // 標記的那張往外擴散的圈多久一次（毫秒）
 const PULSE_FROM = 5;
 const PULSE_TO = 16;
 const GROUND_MARGIN = 12; // 地面比城市每邊多出的寬，同 CityScene 的地面
 const BASE_SCALE = 8; // 底圖每單位幾像素（全螢幕地圖也要夠清楚）
-const BASE_MAX = 4096;
+const BASE_MAX = 2048; // 邊長上限：大城市降解析度，一張最多約 16 MB
 
 const STAGE_COLOR: Record<Exclude<Stage, 'done'>, string> = { lot: LOT_COLOR, scaffold: SCAFFOLD, construction: CRANE, review: FLAG };
 const colorOf = (b: Building) => (b.stage === 'done' ? TYPE_COLORS[b.type as keyof typeof TYPE_COLORS] : STAGE_COLOR[b.stage]);

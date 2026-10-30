@@ -10,6 +10,7 @@ import { avatarOf } from '@/city/avatars';
 import CityLegend from '@/city/CityLegend.vue';
 import CityMap from '@/city/CityMap.vue';
 import CityMinimap from '@/city/CityMinimap.vue';
+import { makeBase } from '@/city/mapDraw';
 import CityPhone from '@/city/CityPhone.vue';
 import { CAR_VARIANTS, CityScene, isEditable, type CarHint, type CityMode } from '@/city/CityScene';
 import { layoutCity, type Building } from '@/city/layout';
@@ -167,7 +168,7 @@ function onUpdated(updated: IssueDetail) {
 }
 // 遊戲內手機（S31）：走路、開車時按 T 開關；暫停時場景不處理按鍵，所以 T 由這裡聽
 const phoneOpen = ref(false);
-// 全螢幕地圖（S33）：走路、開車時按 M 開關；跟手機同時只開一個
+// 全螢幕地圖（S34）：走路、開車時按 M 開關；跟手機同時只開一個
 const mapOpen = ref(false);
 // 行走中開了詳細面板、手機或地圖：暫停行走，鍵盤留給面板（使用者決定）
 watch([openKey, phoneOpen, mapOpen], ([key, phone, map]) => scene.value?.setPaused(!!key || phone || map));
@@ -182,10 +183,14 @@ const myPoints = computed(() => {
   const types: readonly string[] = SPRINT_TYPES;
   return sumPoints(sp ? issues.value.filter((i) => i.sprint_id === sp.id && i.assignee_id === me && types.includes(i.type)) : []);
 });
-// 小地圖（S33）：黃框標我的任務（跟手機同一份）；手機選的那張閃爍，不再是我的任務時取消
+// 小地圖（S34）：黃框標我的任務（跟手機同一份）；手機選的那張閃爍，不再是我的任務時取消
 const mapTasks = computed(() => phoneTasks.value.map((t) => t.key));
+// 小地圖與全螢幕地圖共用一張底圖；computed 是惰性的，俯瞰時沒人用就不畫
+const mapBase = computed(() => makeBase(layout.value, dimmed.value));
 const selectedTask = ref<string | null>(null);
-watch(mapTasks, (keys) => selectedTask.value && !keys.includes(selectedTask.value) && (selectedTask.value = null));
+watch(mapTasks, (keys) => {
+  if (selectedTask.value && !keys.includes(selectedTask.value)) selectedTask.value = null;
+});
 function selectTask(key: string) {
   selectedTask.value = selectedTask.value === key ? null : key;
 }
@@ -401,6 +406,7 @@ onBeforeUnmount(offChange);
           :scene="scene"
           :layout="layout"
           :dimmed="dimmed"
+          :base="mapBase"
           :tasks="mapTasks"
           :selected="selectedTask"
           @open="overlayOpenIssue"
@@ -408,7 +414,7 @@ onBeforeUnmount(offChange);
           @select="selectTask"
           @close="setMap(false)"
         />
-        <city-minimap v-if="cityMode === 'walk'" :scene="scene" :layout="layout" :dimmed="dimmed" :tasks="mapTasks" :selected="selectedTask" />
+        <city-minimap v-if="cityMode === 'walk' && !mapOpen" :scene="scene" :layout="layout" :base="mapBase" :tasks="mapTasks" :selected="selectedTask" />
 
         <aside v-if="roster.length" class="online" aria-label="在線" data-testid="city-online">
           <div class="legend-title">在線 {{ roster.length }} 人</div>

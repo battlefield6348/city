@@ -862,7 +862,7 @@ export class CityScene {
     return { x: this.eye.x, z: this.eye.z };
   }
 
-  /** 小地圖（S33）：位置同 `player()`，朝向取鏡頭（開車時是追車鏡頭，跟畫面一致）；不在行走中是 null。 */
+  /** 小地圖（S34）：位置同 `player()`，朝向取鏡頭（開車時是追車鏡頭，跟畫面一致）；不在行走中是 null。 */
   mapView(): { x: number; z: number; heading: number; driving: boolean } | null {
     const p = this.player();
     if (!p) return null;
@@ -870,7 +870,7 @@ export class CityScene {
     return { ...p, heading: Math.atan2(look.x, look.z), driving: !!this.driving };
   }
 
-  /** 在線的人畫出來的位置（S33 小地圖用；只有走路、開車的人在場景裡）。 */
+  /** 在線的人畫出來的位置（S34 小地圖用；只有走路、開車的人在場景裡）。 */
   peerDots(): Point[] {
     return [...this.peers.values()].map((p) => p.shown);
   }

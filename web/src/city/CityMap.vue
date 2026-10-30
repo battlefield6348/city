@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 走路、開車時按 M 打開的全螢幕地圖（S33）：整座城市塞滿畫面、上方固定是 −z；點建築跳出小卡
+// 走路、開車時按 M 打開的全螢幕地圖（S34）：整座城市塞滿畫面、上方固定是 −z；點建築跳出小卡
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { NButton, NTag } from 'naive-ui';
 
@@ -7,13 +7,15 @@ import { STATUS_LABELS, STATUS_TAG } from '@/api/issues';
 import CityLegend from './CityLegend.vue';
 import type { CityScene } from './CityScene';
 import { ROAD, type CityLayout } from './layout';
-import { MAP_OUTSIDE, makeBase, paintBase, peerDot, pulseRing, selfIcon, taskFrame, type MapBase } from './mapDraw';
+import { MAP_OUTSIDE, PEER, TASK, paintBase, peerDot, pulseRing, selfIcon, taskFrame, type MapBase } from './mapDraw';
 import { buildingAt, fitView, fromMap, toMap } from './minimap';
 
 const props = defineProps<{
   scene: CityScene | null;
   layout: CityLayout;
   dimmed: Set<string>;
+  // 跟小地圖共用的底圖（CityView 算一次）
+  base: MapBase;
   tasks: string[];
   selected: string | null;
 }>();
@@ -28,19 +30,19 @@ const canvas = ref<HTMLCanvasElement | null>(null);
 const size = ref({ w: 0, h: 0 });
 const view = computed(() => fitView({ width: props.layout.width + ROAD * 2, depth: props.layout.depth + ROAD * 2 }, size.value.w, size.value.h, MARGIN));
 
-let base: MapBase | null = null;
-watch(
-  () => [props.layout, props.dimmed],
-  () => (base = makeBase(props.layout, props.dimmed))
-);
+const byKey = computed(() => new Map(props.layout.buildings.map((x) => [x.key, x])));
 
-// 點到的建築與小卡位置（容器內座標）；城市重建後那棟不在了就收起
+// 點到的建築與小卡位置（容器內座標）；城市重建後建築可能移位，收起來
 const picked = ref<{ key: string; x: number; y: number } | null>(null);
-const pickedBuilding = computed(() => (picked.value ? (props.layout.buildings.find((b) => b.key === picked.value!.key) ?? null) : null));
+watch(
+  () => props.layout,
+  () => (picked.value = null)
+);
+const pickedBuilding = computed(() => (picked.value ? (byKey.value.get(picked.value.key) ?? null) : null));
 const cardStyle = computed(() => {
   if (!picked.value) return {};
   const { x, y } = picked.value;
-  const left = Math.min(Math.max(x + 12, 8), size.value.w - CARD_W - 8);
+  const left = Math.max(Math.min(x + 12, size.value.w - CARD_W - 8), 8);
   const top = y + 12 + CARD_H > size.value.h ? y - 12 - CARD_H : y + 12;
   return { left: `${left}px`, top: `${Math.max(top, 8)}px`, width: `${CARD_W}px` };
 });
@@ -50,7 +52,7 @@ function onClick(e: MouseEvent) {
   const y = e.clientY - rect.top;
   const p = fromMap({ x: x - size.value.w / 2, y: y - size.value.h / 2 }, view.value);
   // 篩選掉的建築跟 3D 一樣點不到
-  const b = buildingAt(p, props.layout.buildings.filter((x) => !props.dimmed.has(x.key)));
+  const b = buildingAt(p, props.layout.buildings.filter((bd) => !props.dimmed.has(bd.key)));
   picked.value = b ? { key: b.key, x, y } : null;
 }
 
@@ -59,7 +61,7 @@ function frame(now: number) {
   raf = requestAnimationFrame(frame);
   const el = canvas.value;
   const { w, h } = size.value;
-  if (!el || !base || !w || !h) return;
+  if (!el || !w || !h) return;
   const v = view.value;
   const dpr = window.devicePixelRatio || 1;
   if (el.width !== Math.round(w * dpr) || el.height !== Math.round(h * dpr)) {
@@ -70,15 +72,14 @@ function frame(now: number) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = MAP_OUTSIDE;
   ctx.fillRect(0, 0, w, h);
-  paintBase(ctx, base, v, dpr, w / 2, h / 2);
-  const byKey = new Map(props.layout.buildings.map((x) => [x.key, x]));
+  paintBase(ctx, props.base, v, dpr, w / 2, h / 2);
   for (const key of props.tasks) {
-    const b = byKey.get(key);
+    const b = byKey.value.get(key);
     if (b) taskFrame(ctx, b, key === props.selected, v.scale);
   }
 
   ctx.setTransform(dpr, 0, 0, dpr, (dpr * w) / 2, (dpr * h) / 2);
-  const sel = props.selected ? byKey.get(props.selected) : undefined;
+  const sel = props.selected ? byKey.value.get(props.selected) : undefined;
   if (sel && props.tasks.includes(sel.key)) {
     const m = toMap(sel, v);
     pulseRing(ctx, m.x, m.y, now);
@@ -97,7 +98,6 @@ function frame(now: number) {
 
 let observer: ResizeObserver | null = null;
 onMounted(() => {
-  base = makeBase(props.layout, props.dimmed);
   observer = new ResizeObserver(([entry]) => {
     const r = entry!.contentRect;
     size.value = { w: r.width, h: r.height };
@@ -113,10 +113,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="map" role="dialog" aria-label="地圖" data-testid="city-map">
+  <div class="map" role="dialog" aria-modal="true" aria-label="地圖" data-testid="city-map">
     <div ref="wrap" class="map-canvas">
       <canvas ref="canvas" :style="{ width: `${size.w}px`, height: `${size.h}px` }" @click="onClick" />
-      <div v-if="picked && pickedBuilding" class="card" :style="cardStyle" data-testid="map-card">
+      <div v-if="pickedBuilding" class="card" :style="cardStyle" data-testid="map-card">
         <div class="card-top">
           <span class="card-key">{{ pickedBuilding.key }}</span>
           <n-tag size="small" :type="STATUS_TAG[pickedBuilding.status]" :bordered="false">{{ STATUS_LABELS[pickedBuilding.status] }}</n-tag>
@@ -153,7 +153,7 @@ onBeforeUnmount(() => {
   z-index: 4;
   inset: 0;
   display: flex;
-  background: #1b1f24;
+  background: v-bind(MAP_OUTSIDE);
 }
 .map-canvas {
   position: relative;
@@ -205,7 +205,7 @@ onBeforeUnmount(() => {
 /* 白色箭頭放在地圖底色上，淺色主題的白底面板才看得到 */
 .mark--me {
   position: relative;
-  background: #1b1f24;
+  background: v-bind(MAP_OUTSIDE);
   border-radius: 3px;
 }
 .mark--me::after {
@@ -215,23 +215,25 @@ onBeforeUnmount(() => {
   background: #ffffff;
   clip-path: polygon(50% 0, 100% 100%, 50% 75%, 0 100%);
 }
+/* 深色描邊：淺色主題的白底面板上黃框才看得到 */
 .mark--task {
-  border: 2px solid #ffd400;
+  border: 2px solid v-bind(TASK);
   border-radius: 2px;
+  outline: 1px solid v-bind(MAP_OUTSIDE);
 }
 .mark--peer {
   width: 8px;
   height: 8px;
   margin: 0 3px;
   border-radius: 50%;
-  background: #4aa3ff;
+  background: v-bind(PEER);
 }
 .card {
   position: absolute;
   background: var(--iini-card);
   border-radius: 8px;
   padding: 8px 10px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 4px 14px var(--iini-shadow);
   font-size: 13px;
 }
 .card-top {
