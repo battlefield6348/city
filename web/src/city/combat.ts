@@ -11,10 +11,14 @@ const REGEN_DELAY = 5; // 多久沒受傷開始回血（秒）
 const REGEN_RATE = 10; // 每秒回多少
 export const PUNCH_RANGE = 0.55; // 拳頭打得到多遠（約 2 公尺，從兩人中心算）
 const PUNCH_ARC = Math.cos(Math.PI / 3); // 面前左右各 60 度內
-const MAX_HITS = 4; // 一則訊息最多收幾個打擊
-const JITTER = 0.6; // 出手頻率容許比冷卻快多少（網路抖動會讓兩則擠在一起）
+export const MAX_HITS = 4; // 一則訊息最多送、收幾個打擊
+const HIT_BURST = 2; // 同一人同一種武器一口氣最多收幾下
 
 export type Weapon = 'punch' | Gun;
+export interface Hit {
+  to: number; // 打中誰（連線編號）
+  w: Weapon;
+}
 
 // 每種武器：一下扣多少血、多久能再出手（秒）、射程（單位；1 單位約 3.75 公尺）
 export const WEAPONS: Record<Weapon, { damage: number; cooldown: number; range: number }> = {
@@ -64,9 +68,19 @@ export function parseHits(data: unknown, me: number): Weapon[] {
   return out;
 }
 
-/** 同一人同一種武器上次打中在 last 秒，now 這次算不算（比冷卻快太多的不算）。 */
-export function allowHit(last: number | undefined, now: number, weapon: Weapon): boolean {
-  return last === undefined || now - last >= WEAPONS[weapon].cooldown * JITTER;
+export interface HitBudget {
+  at: number; // 上次算的時間
+  left: number; // 還能收幾下
+}
+
+/**
+ * 同一人同一種武器的出手頻率上限：一口氣最多 HIT_BURST 下，之後每過一個冷卻補一下。
+ * 用額度不用「跟上一下的間隔」：每 0.1 秒一則訊息時兩發步槍會在同一則、網路抖動也會讓兩則擠在一起，看間隔會丟掉（審查抓到）。
+ */
+export function allowHit(budget: HitBudget | undefined, now: number, weapon: Weapon): { ok: boolean; budget: HitBudget } {
+  const left = budget ? Math.min(HIT_BURST, budget.left + (now - budget.at) / WEAPONS[weapon].cooldown) : HIT_BURST;
+  // 1e-9：(10.1 − 10) / 0.1 會算成 0.999…
+  return left >= 1 - 1e-9 ? { ok: true, budget: { at: now, left: Math.max(0, left - 1) } } : { ok: false, budget: { at: now, left } };
 }
 
 export type Gun = 'pistol' | 'rifle' | 'sniper';
@@ -168,7 +182,7 @@ export function shotTarget(
 }
 
 const WHEEL_DEAD = 20; // 選盤：滑鼠離中心這麼近（像素）不選
-const WHEEL_SLOTS: Weapon[] = ['punch', 'pistol', 'rifle', 'sniper']; // 上、右、下、左
+export const WHEEL_SLOTS: Weapon[] = ['punch', 'pistol', 'rifle', 'sniper']; // 上、右、下、左
 
 /** 換槍選盤（S35-3）：打開後滑鼠累計移動（dx 往右、dy 往下為正）指向哪一格。 */
 export function wheelSlot(dx: number, dy: number): Weapon | null {

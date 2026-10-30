@@ -70,11 +70,23 @@ describe('parseHits（別人送的打擊，不可信）', () => {
 });
 
 describe('allowHit（出手頻率上限）', () => {
-  it('同一人同一種武器不能比冷卻時間快太多（容許一點網路抖動）', () => {
-    const cd = WEAPONS.punch.cooldown;
-    expect(allowHit(undefined, 10, 'punch')).toBe(true);
-    expect(allowHit(10, 10 + cd, 'punch')).toBe(true);
-    expect(allowHit(10, 10 + cd * 0.3, 'punch')).toBe(false);
+  it('同一人同一種武器：一口氣最多 2 下，之後照冷卻時間補回（同一則訊息裡的兩發步槍、網路抖動擠在一起的兩則都不丟）', () => {
+    const cd = WEAPONS.rifle.cooldown;
+    let b = allowHit(undefined, 10, 'rifle');
+    expect(b.ok).toBe(true);
+    b = allowHit(b.budget, 10, 'rifle');
+    expect(b.ok).toBe(true);
+    b = allowHit(b.budget, 10, 'rifle');
+    expect(b.ok).toBe(false);
+    b = allowHit(b.budget, 10 + cd, 'rifle');
+    expect(b.ok).toBe(true);
+    // 一直照冷卻打都收得到
+    let budget = allowHit(undefined, 0, 'punch').budget;
+    for (let t = 1; t <= 10; t++) {
+      const r = allowHit(budget, t * WEAPONS.punch.cooldown, 'punch');
+      expect(r.ok).toBe(true);
+      budget = r.budget;
+    }
   });
 });
 

@@ -15,7 +15,7 @@ import CityPhone from '@/city/CityPhone.vue';
 import { CAR_VARIANTS, CityScene, isEditable, type CarHint, type CityMode } from '@/city/CityScene';
 import { layoutCity, type Building } from '@/city/layout';
 import { IDLE_EVERY, parsePeer, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
-import { allowHit, GUN_LABELS, GUNS, MAX_HP, parseHits, parsePickups, type Gun, type Weapon } from '@/city/combat';
+import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, parseHits, parsePickups, WHEEL_SLOTS, type Gun, type Hit, type Weapon } from '@/city/combat';
 import { myTasks } from '@/city/phone';
 import type { TrafficEvent, TrafficWire } from '@/city/trafficSync';
 import type { Point } from '@/city/walk';
@@ -119,16 +119,13 @@ const dead = ref(false);
 const hp = ref(MAX_HP);
 const hurtFlash = ref(0);
 // 手上的武器與身上每種槍的子彈（S35）
-const weapon = ref<'punch' | Gun>('punch');
+const weapon = ref<Weapon>('punch');
 const ammo = ref<Partial<Record<Gun, number>>>({});
 // 換槍選盤（S35-3）：開著時是滑鼠指到的那格（還沒指 null），關著是 undefined；狙擊鏡
 const wheel = ref<Weapon | null | undefined>(undefined);
 const scoped = ref(false);
 // 選盤四格：上拳頭、右手槍、下步槍、左狙擊槍（跟 wheelSlot 一樣）
-const WHEEL_ITEMS: { w: Weapon; pos: string }[] = [
-  { w: 'punch', pos: 'top' },
-  ...GUNS.map((w, i) => ({ w, pos: ['right', 'bottom', 'left'][i]! }))
-];
+const WHEEL_ITEMS = WHEEL_SLOTS.map((w, i) => ({ w, pos: ['top', 'right', 'bottom', 'left'][i]! }));
 const weaponName = (w: Weapon) => (w === 'punch' ? '拳頭' : GUN_LABELS[w]);
 // 第三人稱的角色是登入者選的（存在帳號上，選單「選擇角色」改了馬上換）
 // watch 整個 user：每次存檔都換新物件，再選一次同一個也會呼叫（上次載入失敗時才會重試；成功過的同名不重載）
@@ -287,6 +284,7 @@ const roster = computed(() => {
 });
 function dropPeer(id: number) {
   if (online.delete(id)) onlineVersion.value++;
+  for (const k of lastHits.keys()) if (k.startsWith(`${id}:`)) lastHits.delete(k);
   scene.value?.removePeer(id);
 }
 // 車流主機（S32-3）：在城市頁、分頁沒在背景的人（含自己）裡連線編號最小的；還沒連上就自己跑。
@@ -323,9 +321,9 @@ const offCity = onCity((e) => {
   const now = performance.now() / 1000;
   for (const w of parseHits(e.data, connectionId() ?? -1)) {
     const key = `${e.from}:${w}`;
-    if (!allowHit(lastHits.get(key), now, w)) continue;
-    lastHits.set(key, now);
-    scene.value?.takeHit(e.from, w);
+    const r = allowHit(lastHits.get(key), now, w);
+    lastHits.set(key, r.budget);
+    if (r.ok) scene.value?.takeHit(e.from, w);
   }
   if (me && Array.isArray(d.e)) {
     for (const ev of d.e.slice(0, MAX_EVENTS)) {
@@ -340,10 +338,9 @@ let sentAt = 0;
 let budgetAt = 0;
 // 還沒送出去的車流事件、打中的人（斷線、重連中送不出去時留著）
 let pending: TrafficEvent[] = [];
-let pendingHits: { to: number; w: Weapon }[] = [];
-const MAX_HITS = 4;
+let pendingHits: Hit[] = [];
 // 別人（連線編號:武器）上次打中自己的時間，擋太快的
-const lastHits = new Map<string, number>();
+const lastHits = new Map<string, HitBudget>();
 const presence = setInterval(() => {
   const now = performance.now();
   for (const [id, p] of online) if (now - p.seen > STALE_AFTER * 1000) dropPeer(id);
@@ -358,7 +355,7 @@ const presence = setInterval(() => {
   const state: ReturnType<typeof sc.myState> & {
     e?: TrafficEvent[];
     t?: TrafficWire;
-    hit?: { to: number; w: Weapon }[];
+    hit?: Hit[];
     gp?: [number, number, number][];
   } = sc.myState();
   if (document.hidden) state.bg = 1;
@@ -409,7 +406,7 @@ onBeforeUnmount(offChange);
     <n-spin :show="loading" class="stage-wrap">
       <div ref="host" class="stage" :class="{ 'stage--dead': dead }" data-testid="city-stage">
         <!-- 朗讀區一直都在、只換文字：v-if 整塊插進來時大部分螢幕閱讀器不念 -->
-        <div class="sr-only" aria-live="assertive">{{ dead ? '你被車撞死了，4 秒後在旁邊的人行道復活' : '' }}</div>
+        <div class="sr-only" aria-live="assertive">{{ dead ? '你倒下了，4 秒後在旁邊的人行道復活' : '' }}</div>
         <div v-if="dead" class="wasted" data-testid="city-wasted" aria-hidden="true">
           <div class="wasted-band"><span class="wasted-text">WASTED</span></div>
         </div>
@@ -439,7 +436,7 @@ onBeforeUnmount(offChange);
         </div>
         <div v-if="cityMode === 'walk' && !dead" class="crosshair" data-testid="crosshair" />
         <!-- 血量（S35）：走路時下方中間；被打時整個畫面邊緣閃紅 -->
-        <div v-if="cityMode === 'walk' && !dead" class="hp" role="meter" aria-label="血量" :aria-valuenow="Math.round(hp)" aria-valuemin="0" :aria-valuemax="MAX_HP" data-testid="city-hp">
+        <div v-if="cityMode === 'walk' && !dead && carHint !== 'drive'" class="hp" role="meter" aria-label="血量" :aria-valuenow="Math.round(hp)" aria-valuemin="0" :aria-valuemax="MAX_HP" data-testid="city-hp">
           <div class="hp-bar" :class="{ 'hp-bar--low': hp <= 40 }" :style="{ width: `${(hp / MAX_HP) * 100}%` }" />
         </div>
         <div v-if="hurtFlash" :key="hurtFlash" class="hurt-flash" />
@@ -457,7 +454,7 @@ onBeforeUnmount(offChange);
             <div v-if="it.w !== 'punch'" class="wheel-ammo">{{ ammo[it.w] ?? 0 }} 發</div>
           </div>
         </div>
-        <div v-if="cityMode === 'walk' && !dead && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
+        <div v-if="cityMode === 'walk' && !dead && carHint !== 'drive' && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
           {{ GUN_LABELS[weapon] }} · {{ ammo[weapon] ?? 0 }}
         </div>
         <div v-if="cityMode === 'walk' && !locked && !phoneOpen && !mapOpen && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
