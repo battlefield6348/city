@@ -15,6 +15,7 @@ import CityPhone from '@/city/CityPhone.vue';
 import { CAR_VARIANTS, CityScene, isEditable, type CarHint, type CityMode } from '@/city/CityScene';
 import { layoutCity, type Building } from '@/city/layout';
 import { IDLE_EVERY, parsePeer, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
+import { allowHit, MAX_HP, parseHits, type Weapon } from '@/city/combat';
 import { myTasks } from '@/city/phone';
 import type { TrafficEvent, TrafficWire } from '@/city/trafficSync';
 import type { Point } from '@/city/walk';
@@ -114,6 +115,9 @@ const locked = ref(false);
 const carHint = ref<CarHint>(null);
 // 被車撞死的死亡畫面（S33）：畫面轉灰、浮出大字，約 4 秒後場景復活時收掉
 const dead = ref(false);
+// 血量（S35）：被打時 hurtFlash 加一，閃紅的元素換 key 重播動畫
+const hp = ref(MAX_HP);
+const hurtFlash = ref(0);
 // 第三人稱的角色是登入者選的（存在帳號上，選單「選擇角色」改了馬上換）
 // watch 整個 user：每次存檔都換新物件，再選一次同一個也會呼叫（上次載入失敗時才會重試；成功過的同名不重載）
 const myAvatar = computed(() => (auth.user ? avatarOf(auth.user) : null));
@@ -131,7 +135,11 @@ onMounted(async () => {
       locked.value = l;
     },
     car: (h) => (carHint.value = h),
-    death: (d) => (dead.value = d)
+    death: (d) => (dead.value = d),
+    hp: (h, hurt) => {
+      hp.value = h;
+      if (hurt) hurtFlash.value++;
+    }
   });
   if (import.meta.env.DEV) (window as unknown as { __city: CityScene }).__city = scene.value;
   scene.value.setTheme(theme.isDark);
@@ -288,6 +296,14 @@ const offCity = onCity((e) => {
   const { host, me } = trafficHost();
   scene.value?.setTrafficHost(me, !online.size);
   if (!me && e.from === host && d.t) scene.value?.applyTraffic(d.t);
+  // 打給自己的（S35）：傷害照武器由場景算；同一人同一種武器比冷卻快太多的不算
+  const now = performance.now() / 1000;
+  for (const w of parseHits(e.data, connectionId() ?? -1)) {
+    const key = `${e.from}:${w}`;
+    if (!allowHit(lastHits.get(key), now, w)) continue;
+    lastHits.set(key, now);
+    scene.value?.takeHit(e.from, w);
+  }
   if (me && Array.isArray(d.e)) {
     for (const ev of d.e.slice(0, MAX_EVENTS)) {
       if (peer.events >= EVENTS_PER_SECOND) break;
@@ -299,8 +315,12 @@ const offCity = onCity((e) => {
 let lastSent = '';
 let sentAt = 0;
 let budgetAt = 0;
-// 還沒送出去的車流事件（斷線、重連中送不出去時留著）
+// 還沒送出去的車流事件、打中的人（斷線、重連中送不出去時留著）
 let pending: TrafficEvent[] = [];
+let pendingHits: { to: number; w: Weapon }[] = [];
+const MAX_HITS = 4;
+// 別人（連線編號:武器）上次打中自己的時間，擋太快的
+const lastHits = new Map<string, number>();
 const presence = setInterval(() => {
   const now = performance.now();
   for (const [id, p] of online) if (now - p.seen > STALE_AFTER * 1000) dropPeer(id);
@@ -312,16 +332,20 @@ const presence = setInterval(() => {
   if (!sc) return;
   const { me: host } = trafficHost();
   sc.setTrafficHost(host, !online.size);
-  const state: ReturnType<typeof sc.myState> & { e?: TrafficEvent[]; t?: TrafficWire } = sc.myState();
+  const state: ReturnType<typeof sc.myState> & { e?: TrafficEvent[]; t?: TrafficWire; hit?: { to: number; w: Weapon }[] } = sc.myState();
   if (document.hidden) state.bg = 1;
   pending.push(...sc.takeTrafficEvents());
   if (pending.length) state.e = pending.slice(0, MAX_EVENTS);
+  pendingHits.push(...sc.takeHits());
+  if (pendingHits.length) state.hit = pendingHits.slice(0, MAX_HITS);
   const json = JSON.stringify(state);
   // 主機有人在看時每次都帶整個車流
   const traffic = host && online.size ? sc.trafficSnapshot() : null;
-  if (!traffic && json === lastSent && now - sentAt < IDLE_EVERY * 1000) return;
+  // 有打中人時一定送（兩拳的內容可能一模一樣，照「沒變就不送」會晚一秒才到）
+  if (!traffic && !state.hit && json === lastSent && now - sentAt < IDLE_EVERY * 1000) return;
   if (!sendCity(traffic ? { ...state, t: traffic } : state)) return;
   pending = pending.slice(MAX_EVENTS);
+  pendingHits = pendingHits.slice(MAX_HITS);
   lastSent = json;
   sentAt = now;
 }, SEND_EVERY * 1000);
@@ -380,11 +404,16 @@ onBeforeUnmount(offChange);
             <n-button size="small" @click="scene?.cancelChoose()">取消</n-button>
           </template>
           <template v-else>
-            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換第一／第三人稱 · F 靠近車上車／下車 · T 手機 · M 地圖 · Esc 放開滑鼠</span>
+            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換第一／第三人稱 · F 靠近車上車／下車 · T 手機 · M 地圖 · 左鍵 出拳 · E 準心對到的建築開單 · Esc 放開滑鼠</span>
             <n-button size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
         </div>
         <div v-if="cityMode === 'walk' && !dead" class="crosshair" data-testid="crosshair" />
+        <!-- 血量（S35）：走路時下方中間；被打時整個畫面邊緣閃紅 -->
+        <div v-if="cityMode === 'walk' && !dead" class="hp" role="meter" aria-label="血量" :aria-valuenow="Math.round(hp)" aria-valuemin="0" :aria-valuemax="MAX_HP" data-testid="city-hp">
+          <div class="hp-bar" :class="{ 'hp-bar--low': hp <= 40 }" :style="{ width: `${(hp / MAX_HP) * 100}%` }" />
+        </div>
+        <div v-if="hurtFlash" :key="hurtFlash" class="hurt-flash" />
         <div v-if="cityMode === 'walk' && !locked && !phoneOpen && !mapOpen && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
         <div v-if="carHint && !dead" class="car-hint" data-testid="car-hint">
           {{ carHint === 'enter' ? '按 F 上車' : 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · F 下車' }}
@@ -552,6 +581,43 @@ onBeforeUnmount(offChange);
   white-space: nowrap;
   pointer-events: none;
 }
+/* 血條：下方中間，不擋點擊 */
+.hp {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: 18px;
+  width: 220px;
+  height: 10px;
+  transform: translateX(-50%);
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  border-radius: 5px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.hp-bar {
+  height: 100%;
+  background: #3fbf5f;
+  transition: width 0.15s;
+}
+.hp-bar--low {
+  background: #e0473a;
+}
+/* 被打：畫面邊緣閃一下紅 */
+.hurt-flash {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  box-shadow: inset 0 0 120px 20px rgba(220, 30, 30, 0.75);
+  animation: hurt 0.45s ease-out forwards;
+}
+@keyframes hurt {
+  to {
+    opacity: 0;
+  }
+}
 /* 只給螢幕閱讀器 */
 .sr-only {
   position: absolute;
@@ -612,6 +678,9 @@ onBeforeUnmount(offChange);
   }
   .stage :deep(canvas) {
     transition: none;
+  }
+  .hurt-flash {
+    animation-duration: 0.01s;
   }
 }
 .legend {

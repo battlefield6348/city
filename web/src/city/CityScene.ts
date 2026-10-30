@@ -13,6 +13,7 @@ import { addCar, carPose, createTraffic, signalColor, stepTraffic, type Car, typ
 import { CAR_RADIUS, carBox, drive, KILL_SPEED, knock, runOver, slide, stopAtCars, stronger, type DriveState, type Slide } from './drive';
 import { blockers, clearDistance, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, sidewalkSpot, walkBounds, type Box, type Point } from './walk';
 import { approach, type AvatarPose, type PeerState, type PeerWire } from './peers';
+import { MAX_HP, punchTarget, regen, hurt, WEAPONS, type Weapon } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
 
 // 配色：SimCity 的分區色（住宅綠、商業藍、公共紫、工業琥珀）對應單的類型；其餘都是安靜的中性色
@@ -106,6 +107,8 @@ const AVATAR_HIDE_WITHIN = 0.3; // 第三人稱鏡頭被拉到這麼近（背貼
 const KNOCK_REPEAT = 0.3;
 const DEATH_SECONDS = 4; // 被撞死後多久在旁邊的人行道復活（S33 使用者決定）
 const DEATH_SLOWMO = 0.3; // 死亡畫面的慢動作倍率
+const PUNCH_SECONDS = 0.4; // 出拳動作多久（這段時間 myPose 是 punch，別人也看得到）
+const KNOCKBACK = 0.08; // 被打往後退多遠（約 30 公分；0.15 時一拳就退出拳頭範圍、連打不到，瀏覽器實測抓到）
 // 死亡鏡頭：從屍體旁拉高、往後退，同時繞著屍體轉
 const DEATH_CAM_FROM = { r: 0.8, h: 0.4 };
 const DEATH_CAM_TO = { r: 2.6, h: 2 };
@@ -232,9 +235,12 @@ async function loadRig(name: Avatar): Promise<Rig> {
   root.traverse((o) => (o.castShadow = o instanceof THREE.Mesh));
   const mixer = new THREE.AnimationMixer(root);
   const action = (name: AvatarPose) => mixer.clipAction(THREE.AnimationClip.findByName(gltf.animations, name)!);
-  const actions = { idle: action('idle'), walk: action('walk'), sprint: action('sprint'), jump: action('jump'), die: action('die') };
+  const actions = {
+    idle: action('idle'), walk: action('walk'), sprint: action('sprint'), jump: action('jump'), die: action('die'),
+    punch: mixer.clipAction(THREE.AnimationClip.findByName(gltf.animations, 'attack-melee-right')!)
+  };
   // 跳躍動畫（0.5 秒）跟滯空時間差不多、倒地（S33）：都播一次停在最後一格
-  for (const once of [actions.jump, actions.die]) {
+  for (const once of [actions.jump, actions.die, actions.punch]) {
     once.setLoop(THREE.LoopOnce, 1);
     once.clampWhenFinished = true;
   }
@@ -279,6 +285,8 @@ export interface CitySceneEvents {
   car: (hint: CarHint) => void;
   // 被車撞死（true，開始死亡畫面）或復活（false）（S33）
   death: (dead: boolean) => void;
+  // 血量變了（S35）：hurt 是這次是被打（畫面閃紅），回血、復活是 false
+  hp: (hp: number, hurt: boolean) => void;
 }
 
 export type CarHint = 'enter' | 'drive' | null;
@@ -492,6 +500,11 @@ export class CityScene {
   // 被撞死了幾秒（S33）；活著是 null。死掉期間不能動、不能上車，DEATH_SECONDS 後復活
   private dead: number | null = null;
   private deathAngle = 0; // 死亡鏡頭繞到哪個角度
+  // 攻擊（S35）：血量、上次受傷與出手的時間（performance.now 秒）、還沒送出去的打擊
+  private hp = MAX_HP;
+  private hurtAt = 0;
+  private attackAt = -Infinity;
+  private hits: { to: number; w: Weapon }[] = [];
   private flight: {
     from: THREE.Vector3; to: THREE.Vector3; fromLook: THREE.Vector3; toLook: THREE.Vector3;
     fromFov: number; toFov: number; start: number; done: () => void;
@@ -912,11 +925,7 @@ export class CityScene {
     if (this.mode !== 'walk' || !this.orbitPose) return;
     const pose = this.orbitPose;
     if (this.driving) this.getOut();
-    if (this.dead !== null) {
-      this.dead = null;
-      this.myPose = 'idle';
-      this.events.death(false);
-    }
+    if (this.dead !== null) this.revive();
     this.look.unlock();
     this.keys.clear();
     this.jumpY = this.jumpV = 0;
@@ -1353,8 +1362,7 @@ export class CityScene {
     this.camera.position.copy(want);
     this.camera.lookAt(body.x, body.y + 0.15, body.z);
     if (this.dead! < DEATH_SECONDS) return;
-    this.dead = null;
-    this.myPose = 'idle';
+    this.revive();
     const p = sidewalkSpot(this.eye, this.layout!, this.walkBoxes, this.walkArea!);
     this.eye.x = p.x;
     this.eye.z = p.z;
@@ -1362,7 +1370,63 @@ export class CityScene {
     // 鏡頭轉回水平看出去（死亡鏡頭是往下看屍體的）
     this.camera.position.copy(this.eye);
     this.camera.lookAt(this.eye.x + Math.sin(this.deathAngle + Math.PI), this.eye.y, this.eye.z + Math.cos(this.deathAngle + Math.PI));
+  }
+
+  private revive() {
+    this.dead = null;
+    this.myPose = 'idle';
+    this.hp = MAX_HP;
     this.events.death(false);
+    this.events.hp(this.hp, false);
+  }
+
+  // 能打人、被打的狀態：走路中（不是開車、飛行、看面板、死掉）
+  private canFight() {
+    return this.mode === 'walk' && !this.driving && !this.flight && !this.paused && this.dead === null;
+  }
+
+  // 左鍵出拳（S35）：冷卻中不理；打到面前最近的玩家就記下來，CityView 送給他（扣血由他自己算）
+  private punch() {
+    const now = performance.now() / 1000;
+    if (!this.canFight() || now - this.attackAt < WEAPONS.punch.cooldown) return;
+    this.attackAt = now;
+    // 連續出拳時動作從頭播
+    if (this.avatar?.pose === 'punch') this.avatar.actions.punch.reset().play();
+    const look = this.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
+    const others = [...this.peers].filter(([, p]) => p.state.mode === 'walk' && p.state.pose !== 'die').map(([id, p]) => ({ id, ...p.shown }));
+    const to = punchTarget(this.eye, { x: look.x, z: look.z }, others);
+    if (to !== null) this.hits.push({ to, w: 'punch' });
+  }
+
+  /** 這段時間打中的人（CityView 送出後清掉）。 */
+  takeHits() {
+    const h = this.hits;
+    this.hits = [];
+    return h;
+  }
+
+  /** 被 from 這條連線的人用 weapon 打中（CityView 驗過頻率）：扣血、往後退、畫面閃紅，血歸零就倒地（同被車撞死）。 */
+  takeHit(from: number, weapon: Weapon) {
+    if (!this.canFight() || !this.walkArea) return;
+    this.hp = hurt(this.hp, weapon);
+    this.hurtAt = performance.now() / 1000;
+    this.events.hp(this.hp, true);
+    if (!this.hp) return this.die();
+    const by = this.peers.get(from)?.shown;
+    const d = by ? Math.hypot(this.eye.x - by.x, this.eye.z - by.z) : 0;
+    if (d > 1e-6) {
+      const p = landingSpot({ x: this.eye.x + ((this.eye.x - by!.x) / d) * KNOCKBACK, z: this.eye.z + ((this.eye.z - by!.z) / d) * KNOCKBACK }, this.walkBoxes, this.walkArea);
+      this.eye.x = p.x;
+      this.eye.z = p.z;
+    }
+  }
+
+  // 回血：整數變了才通知（每格都算）
+  private updateHp(dt: number) {
+    if (this.dead !== null || this.hp >= MAX_HP) return;
+    const before = Math.floor(this.hp);
+    this.hp = regen(this.hp, performance.now() / 1000 - this.hurtAt, dt);
+    if (Math.floor(this.hp) !== before) this.events.hp(this.hp, false);
   }
 
   // 滑停的被撞車倒數，到了就移出車流並重畫車
@@ -1445,7 +1509,8 @@ export class CityScene {
     }
     pos.y = base + (this.groundAt(pos) + EYE_HEIGHT - base) * Math.min(1, dt * 12) + this.jumpY;
     this.camera.position.copy(this.viewpoint(look));
-    this.myPose = this.jumpY ? 'jump' : !move ? 'idle' : running ? 'sprint' : 'walk';
+    const punching = performance.now() / 1000 - this.attackAt < PUNCH_SECONDS;
+    this.myPose = punching ? 'punch' : this.jumpY ? 'jump' : !move ? 'idle' : running ? 'sprint' : 'walk';
     this.updateAvatar(move, dt);
     this.updateSigns();
     this.updateTarget();
@@ -1543,6 +1608,11 @@ export class CityScene {
     // 飛行中不切：飛行目的地是起飛時照視角算好的，落地會跳一下
     else if (e.code === 'KeyV' && !this.flight) this.thirdPerson = !this.thirdPerson;
     else if (e.code === 'KeyF' && !this.flight) this.toggleCar();
+    // 準心對到的建築開單（S35 前是左鍵；開面板要用滑鼠，所以放開游標）
+    else if (e.code === 'KeyE' && !e.repeat && this.hovered && !this.driving) {
+      this.look.unlock();
+      this.events.pick(this.hovered);
+    }
     else if (e.code === 'Space') {
       // 開車時按住是手煞車；走路時是跳（只能從地上起跳，按住不放不連跳）
       e.preventDefault(); // 不要捲動頁面
@@ -2106,11 +2176,9 @@ export class CityScene {
     if (this.mode === 'walk') {
       // 暫停時（手機開著，沒有遮罩擋住畫面）點城市不鎖游標也不選建築，不然會在手機上面疊開詳細面板
       if (this.flight || this.paused) return;
+      // 鎖著時左鍵是攻擊（S35，使用者決定；開單改按 E）
       if (!this.look.isLocked) this.lockPointer();
-      else if (this.hovered) {
-        this.look.unlock();
-        this.events.pick(this.hovered);
-      }
+      else this.punch();
       return;
     }
     this.events.pick(this.pick(e)?.key ?? null);
@@ -2150,6 +2218,7 @@ export class CityScene {
     // 死亡畫面慢動作（S33）：只有自己一個人在城裡時才放慢世界——有別人時車流是共用的，放慢會拖到大家（主機）或被主機的車流一直拉回去
     const world = this.dead !== null && this.alone ? dt * DEATH_SLOWMO : dt;
     this.updatePeers(world);
+    this.updateHp(dt);
     this.slideCars(world);
     this.fadeSkids(dt);
     // 燈號、車流用電腦時間（S32：每個分頁的燈號要一樣，performance.now 每個分頁從開啟時算起）
