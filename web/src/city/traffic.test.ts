@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { IssueSummary, IssueStatus, IssueType } from '@/api/issues';
 import { ROAD, layoutCity, type CityLayout } from './layout';
-import { CAR_SPEED, LANE_OFFSET, addCar, carPose, createTraffic, signalColor, stepTraffic, type Traffic } from './traffic';
+import { CAR_SPEED, LANE_OFFSET, addCar, carPose, carUnder, createTraffic, signalColor, stepTraffic, type Traffic } from './traffic';
 
 let n = 0;
 function issue(type: IssueType, status: IssueStatus, parent: string | null): IssueSummary {
@@ -338,6 +338,8 @@ describe('traffic', () => {
         const now = tr.cars.map((c) => carPose(tr, c));
         for (let a = 0; a < now.length; a++) {
           for (let b = a + 1; b < now.length; b++) {
+            // 地下道（S35）：路口下面的車跟路口上面的車平面上重疊是正常的
+            if (carUnder(tr, tr.cars[a]!) !== carUnder(tr, tr.cars[b]!)) continue;
             if (overlap(now[a]!, now[b]!)) overlaps++;
           }
           still[a] = now[a]!.x === last[a]!.x && now[a]!.z === last[a]!.z ? still[a]! + 0.1 : 0;
@@ -368,8 +370,9 @@ describe('traffic', () => {
           now.forEach((p, i) => (still[i] = p.x === last[i]!.x && p.z === last[i]!.z ? still[i]! + 0.1 : 0));
           last = now;
         }
-        // 只容許本來就開往那裡、排在後面的車；沒繞路時一座城會卡住大半（審查量到幾分鐘內幾乎全城）
-        expect(tr.cars.filter((c, i) => !c.free && still[i]! > 60).length).toBeLessThanOrEqual(2);
+        // 只容許本來就開往那裡、排在後面的車；沒繞路時一座城會卡住大半（審查量到幾分鐘內幾乎全城）。
+        // S35 地下道只能直行：擋路車出現時已經開在地下道坑道裡的車改不了道，所以多容許一台（實測 3 台都是一開始就開往那裡的）
+        expect(tr.cars.filter((c, i) => !c.free && still[i]! > 60).length).toBeLessThanOrEqual(3);
       }
     }
   });

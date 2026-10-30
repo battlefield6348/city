@@ -1,5 +1,6 @@
 import type { CityLayout } from './layout';
 import { ROAD } from './layout';
+import { inTrench, inUnderNode, underpassesFor, type Underpass } from './underpass';
 
 // 路上跑的車：純函式，不碰 Three.js。每段路兩條車道（靠右行駛），車在路段上沿車道直走，
 // 到路口用二次貝茲曲線轉到相連的另一段路（隨機挑，不迴轉）；終點路口有紅綠燈時，不是綠燈就停在斑馬線前；
@@ -57,6 +58,9 @@ export interface Lane {
   stopAt: number; // 紅燈時車身中心停在哪個 s
   // 兩個路口貼著的短路段（停不下來）而終點有燈：只准從同方向直行進來，到終點紅燈就在兩個路口之間等
   through: boolean;
+  // 車行地下道（S35）：終點是地下道路口、而且這條是下沉的方向（從路口下面直行穿過去：不看燈、只能直走）；起點是地下道路口的下沉方向
+  underTo?: boolean;
+  underFrom?: boolean;
 }
 
 // 在路口轉彎：從 from 車道的終點沿貝茲曲線（p0 → p2，控制點 p1 是兩條車道線的交點）到 next 車道的起點
@@ -91,6 +95,7 @@ export interface Traffic {
   out: Map<string, number[]>; // 從某個路口出發的車道
   seed: number;
   nextId: number; // 下一台車的編號
+  unders: Underpass[]; // 車行地下道（S35）
 }
 
 const key = (x: number, z: number) => `${x},${z}`;
@@ -104,6 +109,8 @@ function rand(tr: Traffic) {
 /** 依路網建車道，放 min(路段數, MAX_CARS) 台車，每台在不同車道上。variants 是有幾款車；firstId 是第一台的編號（重建時接著舊的用，留下來的停著的車才不會撞號）。 */
 export function createTraffic(layout: CityLayout, seed: number, variants: number, firstId = 1): Traffic {
   const arms = new Map(layout.intersections.map((n) => [key(n.x, n.z), n.arms]));
+  const underList = underpassesFor(layout);
+  const unders = new Map(underList.map((u) => [key(u.x, u.z), u.axis]));
   const lanes: Lane[] = [];
   layout.roads.forEach((r, road) => {
     const len = Math.hypot(r.x2 - r.x1, r.z2 - r.z1);
@@ -115,6 +122,7 @@ export function createTraffic(layout: CityLayout, seed: number, variants: number
       const length = len - 2 * edge;
       const stopAt = len - STOP_LINE - CAR_HALF - edge;
       const lit = (arms.get(key(bx, bz)) ?? 0) >= 3;
+      const underTo = unders.get(key(bx, bz)) === axis;
       lanes.push({
         road,
         from: key(ax, az),
@@ -124,16 +132,18 @@ export function createTraffic(layout: CityLayout, seed: number, variants: number
         start: { x: ax + dir.x * edge - dir.z * LANE_OFFSET, z: az + dir.z * edge + dir.x * LANE_OFFSET },
         length,
         axis,
-        signal: lit && stopAt >= 0 ? axis : null,
+        signal: lit && stopAt >= 0 && !underTo ? axis : null,
         stopAt,
-        through: lit && stopAt < 0
+        through: lit && stopAt < 0 && !underTo,
+        ...(underTo ? { underTo } : {}),
+        ...(unders.get(key(ax, az)) === axis ? { underFrom: true } : {})
       });
     }
   });
   const out = new Map<string, number[]>();
   lanes.forEach((l, i) => out.set(l.from, [...(out.get(l.from) ?? []), i]));
 
-  const tr: Traffic = { lanes, cars: [], out, seed, nextId: firstId };
+  const tr: Traffic = { lanes, cars: [], out, seed, nextId: firstId, unders: underList };
   const pool = lanes.map((_, i) => i).filter((i) => lanes[i]!.length >= CAR_GAP);
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(rand(tr) * (i + 1));
@@ -165,6 +175,7 @@ export interface Obstacle {
   z: number;
   r: number;
   person?: boolean; // 走路的人：車只讓 PERSON_PATIENCE 秒、不繞路（S33）；停著的車、玩家開的車一直等
+  under?: boolean; // 在地下道下面（S35：坑道、路口下面）；只擋同一層的車
 }
 
 /** 往前跑 dt 秒；t 是燈號的時間（秒）。obstacles 在車頭前方 AHEAD 內、擋到車身就停。 */
@@ -180,30 +191,43 @@ export function stepTraffic(tr: Traffic, dt: number, t: number, obstacles: Obsta
   });
   // 下一條車道的起點空著：沒有車在前 CAR_GAP 內、也沒有車正轉進去
   const free = (lane: number, i: number) => !occupied.some((o) => o.car !== i && o.lane === lane && o.s < CAR_GAP);
-  // 路口裡是哪台車：轉彎中的車占它在轉的路口；停在長度 0 的短路段上的車（車身伸進兩頭的路口）占兩頭，
-  // 正要轉進短路段的也先占住那一頭。shortcut: 路口一次一台，連不衝突的對向直行也要等，吞吐量較低；要更順就改成依轉向判斷衝突
-  const busy = new Map<string, number>();
+  // 路口裡正在走的路線（S35，使用者要求：綠燈就過、紅燈就停，不要一次只放一台）：轉彎中的車記下它的曲線，
+  // 新的車要開進去時，跟路口裡別台的路線交錯（太近）才等——對向直行、同向直行加右轉可以一起過，左轉要等對向直行。
+  // 地下道（under）的車在路口下面，只跟下面的比。停在長度 0 的短路段上的車（車身伸進兩頭的路口）照舊整個占住兩頭，
+  // 正要轉進短路段的也先占住那一頭
+  const moving = new Map<string, Movement[]>();
+  const locked = new Map<string, number>();
   const hold = (lane: Lane, i: number) => {
-    busy.set(lane.from, i);
-    busy.set(lane.to, i);
+    locked.set(lane.from, i);
+    locked.set(lane.to, i);
   };
+  const enter = (node: string, m: Movement) => moving.set(node, [...(moving.get(node) ?? []), m]);
   tr.cars.forEach((c, i) => {
     if (c.free) return;
     if (c.turn) {
-      busy.set(tr.lanes[c.turn.from]!.to, i);
+      const from = tr.lanes[c.turn.from]!;
+      enter(from.to, { car: i, turn: c.turn, under: !!from.underTo });
       if (!tr.lanes[c.turn.next]!.length) hold(tr.lanes[c.turn.next]!, i);
     } else if (!tr.lanes[c.lane]!.length) hold(tr.lanes[c.lane]!, i);
   });
-  const taken = (k: string, i: number) => busy.has(k) && busy.get(k) !== i;
+  const taken = (k: string, i: number) => locked.has(k) && locked.get(k) !== i;
+  // 這條路線跟路口裡別台的會不會撞：同一條進、同一條出的是跟車（車距由 occupied 管），不算
+  const crosses = (node: string, t: Turn, under: boolean, i: number) =>
+    (moving.get(node) ?? []).some((m) => m.car !== i && m.under === under && !(m.turn.from === t.from && m.turn.next === t.next) && pathsMeet(m.turn, t));
   // 進得了路口：路口沒有別的車，要轉進短路段的話另一頭也沒有
   // 被障礙擋住的路口（裡面有停著的車、人）不開進去，在外面等；被擋住的車道（障礙在車道上或終點路口被擋）
   // 挑下一條時避開，只有已經開進去的車排隊——不然轉彎轉到一半被擋住，會一直占著路口
   // 人不算：不然站在路口裡的人會讓整個路口一直沒車敢進去（人不能卡住車子）
   const avoid = blockedArea(tr, obstacles.filter((o) => !o.person));
-  const clear = (lane: Lane, next: number, i: number) => {
+  const clear = (from: number, next: number, i: number) => {
+    const lane = tr.lanes[from]!;
     const n = tr.lanes[next]!;
+    // 地下道的車在路口下面：路口地面的障礙、短路段占住都跟它無關
+    if (lane.underTo) return !crosses(lane.to, startTurn(tr, from, next), true, i);
     const open = (k: string) => !taken(k, i) && !avoid.nodes.has(k);
-    return open(lane.to) && (n.length > 0 || open(n.to));
+    if (!open(lane.to) || crosses(lane.to, startTurn(tr, from, next), false, i)) return false;
+    // 轉進短路段：另一頭也不能有車在走
+    return n.length > 0 || (open(n.to) && !(moving.get(n.to) ?? []).some((m) => m.car !== i && !m.under));
   };
   // next 的起點塞住（紅燈、路口有車這種會自己解開的不算）：等超過 REROUTE_SECONDS 改挑別條。
   // waiting 是車已經停在等的位置上，開過來的途中不計時
@@ -250,7 +274,7 @@ export function stepTraffic(tr: Traffic, dt: number, t: number, obstacles: Obsta
       // 停止線前先挑好下一條：不是綠燈、或下一條起點塞住，都停在停止線——過了停止線的車一定開得進路口，不會在路口邊等到變紅燈
       c.next ??= pick(c);
       const atLine = c.s >= lane.stopAt - 1e-9;
-      if (signalColor(lane.signal, t) !== 'green' || jammed(c, i, atLine) || !clear(lane, c.next, i)) limit = lane.stopAt;
+      if (signalColor(lane.signal, t) !== 'green' || jammed(c, i, atLine) || !clear(c.lane, c.next, i)) limit = lane.stopAt;
     }
     // 前車：s 比較大的；一樣大時（同一格進同一條車道，預約之後不該發生）用順序分前後，才不會互相看不到而疊在一起
     for (const o of occupied) {
@@ -266,12 +290,12 @@ export function stepTraffic(tr: Traffic, dt: number, t: number, obstacles: Obsta
     // 到路口外緣：沒燈的路口（轉角）或停不下來的短路段才會在這裡挑下一條；起點塞住、或前方是紅燈（短路段；
     // 或過了停止線後下一條剛好被別的車轉進去、等到變紅燈），就在這裡等，不進路口
     c.next ??= pick(c);
-    if (((lane.signal || lane.through) && signalColor(lane.axis, t) === 'red') || jammed(c, i, true) || !clear(lane, c.next, i)) {
+    if (((lane.signal || lane.through) && signalColor(lane.axis, t) === 'red') || jammed(c, i, true) || !clear(c.lane, c.next, i)) {
       c.v = 0;
       return;
     }
     c.turn = startTurn(tr, c.lane, c.next);
-    busy.set(lane.to, i);
+    enter(lane.to, { car: i, turn: c.turn, under: !!lane.underTo });
     if (!tr.lanes[c.next]!.length) hold(tr.lanes[c.next]!, i);
     c.next = undefined;
     occupied.push({ lane: c.turn.next, s: -c.turn.len, car: i });
@@ -284,9 +308,11 @@ function blocked(tr: Traffic, c: Car, obstacles: Obstacle[]): { stop: boolean; p
   const out = { stop: false, person: null as number | null };
   if (!obstacles.length) return out;
   const p = carPose(tr, c);
+  const under = carUnder(tr, c);
   const fx = Math.sin(p.heading);
   const fz = Math.cos(p.heading);
   for (const o of obstacles) {
+    if (!!o.under !== under) continue; // 地下道上下兩層互不相擋
     const dx = o.x - p.x;
     const dz = o.z - p.z;
     const ahead = dx * fx + dz * fz;
@@ -323,18 +349,61 @@ function blockedArea(tr: Traffic, obstacles: Obstacle[]) {
 
 function pickNext(tr: Traffic, from: number, blocked: Set<number>, skip?: number): number {
   const lane = tr.lanes[from]!;
-  const all = tr.out.get(lane.to) ?? [];
+  // 地下道（S35）：下沉方向的車只能從路口下面直行過去；路口地面的車不能轉進下沉的那兩段
+  const outs = tr.out.get(lane.to) ?? [];
+  if (lane.underTo) return straightOn(tr, from) ?? outs[0]!;
+  const all = outs.filter((k) => !tr.lanes[k]!.underFrom);
+  // 開進地下道就只能直行，所以直行出去那條被擋的話，地下道這條也當成被擋（不然開進去才發現、整串卡在裡面，測試抓到）
+  const isBlocked = (k: number) => blocked.has(k) || (!!tr.lanes[k]!.underTo && blocked.has(straightOn(tr, k) ?? -1));
   const legal = all.filter((k) => {
     const n = tr.lanes[k]!;
     return !(n.through && n.axis !== lane.axis);
   });
   const options = legal.filter((k) => tr.lanes[k]!.road !== lane.road);
   // 先避開被擋住的車道、塞住改道時不要又挑同一條（skip）；都被擋（例如轉角只有一條路）就迴轉；都不行才退回原本的選項
-  const ok = (k: number) => k !== skip && !blocked.has(k);
+  const ok = (k: number) => k !== skip && !isBlocked(k);
   const open = options.filter(ok);
   const back = legal.filter(ok);
   const pool = open.length ? open : back.length ? back : options.length ? options : all;
   return pool[Math.floor(rand(tr) * pool.length)]!;
+}
+
+// 從這條車道的終點直行出去的那條（同方向）；沒有回 null
+function straightOn(tr: Traffic, from: number): number | null {
+  const l = tr.lanes[from]!;
+  return (tr.out.get(l.to) ?? []).find((k) => tr.lanes[k]!.dir.x === l.dir.x && tr.lanes[k]!.dir.z === l.dir.z) ?? null;
+}
+
+interface Movement {
+  car: number;
+  turn: Turn;
+  under: boolean; // 在地下道路口下面
+}
+
+const MEET = 0.75; // 兩條路線最近的地方近於這個就算會撞（車寬約 0.6）
+const SAMPLES = 8;
+
+/** 兩條路口裡的路線（貝茲曲線）會不會撞：各取幾個點，有一對太近就算（不看時間，偏保守）。 */
+export function pathsMeet(a: Turn, b: Turn): boolean {
+  const pts = (t: Turn) =>
+    Array.from({ length: SAMPLES + 1 }, (_, k) => {
+      const s = k / SAMPLES;
+      const u = 1 - s;
+      return { x: u * u * t.p0.x + 2 * u * s * t.p1.x + s * s * t.p2.x, z: u * u * t.p0.z + 2 * u * s * t.p1.z + s * s * t.p2.z };
+    });
+  const pa = pts(a);
+  const pb = pts(b);
+  return pa.some((p) => pb.some((q) => Math.hypot(p.x - q.x, p.z - q.z) < MEET));
+}
+
+/** 這台車在地下道下面（坑道、路口下面；同一條路平的那段不算）：場景算高度、被撞判定、前方障礙用。 */
+export function carUnder(tr: Traffic, c: Car): boolean {
+  if (c.free || !tr.unders.length) return false;
+  const l = tr.lanes[c.turn ? c.turn.from : c.lane]!;
+  const sunk = c.turn ? !!l.underTo : !!(l.underTo || l.underFrom);
+  if (!sunk) return false;
+  const p = carPose(tr, c);
+  return inTrench(tr.unders, p) || inUnderNode(tr.unders, p);
 }
 
 // 路口裡的轉彎曲線

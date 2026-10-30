@@ -51,6 +51,7 @@ export const IDLE_EVERY = 1; // 狀態沒變時多久送一次，讓別人知道
 export const STALE_AFTER = 5; // 多久沒收到就當離開了（斷線沒發 left、分頁睡著）
 export const TELEPORT = 5; // 一次差這麼遠就直接跳過去（剛出現、「前往」、重新落地）
 const MAX_COORD = 10000;
+const MAX_DIP = 2; // 開車時路面最低（地下道約 −0.9）
 const MAX_JUMP = 60; // 離地高度上限：跳躍約 0.27，頂樓跳傘（S36）是蓋好層數 × 0.8（75 層）
 const MAX_SPEED = 50; // 車速上限（實際最高約 14），超過當 0
 
@@ -84,7 +85,8 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     x: d.x,
     z: d.z,
     heading: d.h,
-    jump: finite(d.j) ? Math.min(Math.max(d.j, 0), MAX_JUMP) : 0,
+    // 開車時是路面高度（S35：高架是正的、地下道是負的），其他是離地高度
+    jump: finite(d.j) ? Math.min(Math.max(d.j, d.m === 'drive' ? -MAX_DIP : 0), MAX_JUMP) : 0,
     pose: AVATAR_POSES.includes(d.p as AvatarPose) ? (d.p as AvatarPose) : 'idle',
     variant: typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < variants ? v : 0,
     avatar,
