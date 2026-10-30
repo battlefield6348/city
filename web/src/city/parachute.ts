@@ -1,8 +1,9 @@
 // 頂樓跳傘（S35）：哪些建築能上頂樓、站在哪棟門口、自由落體與開傘的每格計算（純函式，不碰 Three.js）。
 // 單位同場景：1 單位 ≈ 3.75 公尺，y 是腳底的世界高度。
+import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
 import type { Building, CityLayout } from './layout';
 import { DOOR_DIR, FLOOR_HEIGHT, doorSide } from './model';
-import type { Point } from './walk';
+import { PLAYER_RADIUS, type Box, type Point } from './walk';
 
 export const TOWER_FLOORS = 10; // 蓋好這麼多層才能上頂樓（使用者決定）
 const DOOR_RANGE = 0.6; // 離門口多近算站在門口（約 2 公尺）
@@ -77,3 +78,43 @@ export function stepFall(f: Fall, input: { heading: number; throttle: number }, 
 
 /** 落地那格往下的速度夠慢才活著。 */
 export const landsAlive = (f: Fall) => -f.vy <= SAFE_LANDING;
+
+// 樹冠、花台（S35，致敬刺客教條的信仰之躍）：從上面掉進去不會死；樹冠在空中擋人（從旁邊撞到沿著滑開）
+export interface Cushion {
+  kind: DecorKind;
+  box: Box; // 樹冠（花台）占地加上人的半徑，跟擋人的方框一致
+  top: number; // 世界高度
+}
+
+// 解析 glb 量到的原始半寬（較寬那邊）與高度，乘上 DECOR_MODELS 的縮放
+const DECOR_SIZE: Record<DecorKind, { half: number; height: number }> = {
+  'tree-large': { half: 0.121, height: 0.767 },
+  'tree-small': { half: 0.121, height: 0.567 },
+  planter: { half: 0.2, height: 0.177 }
+};
+
+/** 城裡的樹冠與花台；plate 是街區人行道的高度（它們都種在街區上）。 */
+export function cushions(layout: CityLayout, plate: number): Cushion[] {
+  return decorSpots(layout).map((s) => {
+    const { scale } = DECOR_MODELS[s.kind];
+    const h = DECOR_SIZE[s.kind].half * scale + PLAYER_RADIUS;
+    return { kind: s.kind, box: { minX: s.x - h, maxX: s.x + h, minZ: s.z - h, maxZ: s.z + h }, top: plate + DECOR_SIZE[s.kind].height * scale };
+  });
+}
+
+const inside = (b: Box, p: Point) => p.x > b.minX && p.x < b.maxX && p.z > b.minZ && p.z < b.maxZ;
+
+/** 空中擋人的樹冠：比 y 高的樹（花台太矮，碰到就是落進去了）。 */
+export function treeBoxes(cs: Cushion[], y: number): Box[] {
+  return cs.filter((c) => c.kind !== 'planter' && c.top > y).map((c) => c.box);
+}
+
+/**
+ * 這格（prev → next）有沒有落地：這格從上面穿過樹冠或花台的頂是 cushion（不管有沒有開傘都活著）；
+ * 掉到 floor（地面或屋頂）以下照落地速度判 safe／dead；還在空中是 null。
+ */
+export function landing(prev: Fall, next: Fall, floor: number, cs: Cushion[]): 'cushion' | 'safe' | 'dead' | null {
+  if (cs.some((c) => prev.y >= c.top && next.y < c.top && c.top > floor && inside(c.box, next))) return 'cushion';
+  if (next.y > floor) return null;
+  return landsAlive(next) ? 'safe' : 'dead';
+}

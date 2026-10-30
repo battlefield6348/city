@@ -12,7 +12,7 @@ import { avatarModelUrl, type Avatar } from './avatars';
 import { addCar, carPose, createTraffic, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
 import { CAR_RADIUS, carBox, drive, KILL_SPEED, knock, runOver, slide, stopAtCars, stronger, type DriveState, type Slide } from './drive';
 import { blockers, clearDistance, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, sidewalkSpot, walkBounds, type Box, type Point } from './walk';
-import { door, landsAlive, leap, roofHeight, stepFall, towerAt, type Fall } from './parachute';
+import { cushions, door, landing, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
 import { approach, type AvatarPose, type PeerState, type PeerWire } from './peers';
 import { GUN_RESPAWN, GUNS, gunSpots, MAG, MAX_HP, nearSpot, PICK_RANGE, punchTarget, regen, hurt, shotTarget, WEAPONS, wheelSlot, type Gun, type GunSpot, type Hit, type Pickup, type Weapon } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
@@ -146,6 +146,13 @@ const TRAVEL_GAP = 0.55;
 export const ELEVATOR_SECONDS = 1.6;
 const ROOF_INSET = 0.2;
 const CHUTE_TURN = 1.2;
+// 致敬刺客教條（S35）：剛搭電梯上頂樓時鏡頭繞著人轉一圈（同步點，按任何鍵跳過）；信仰之躍落進樹冠、花台時噴出葉子
+const SYNC_SECONDS = 3;
+const SYNC_RADIUS = 1.6;
+const SYNC_HEIGHT = 0.9;
+const LEAF_COUNT = 80;
+const LEAF_SECONDS = 1.6;
+const LEAF_COLORS = ['#3f8a3a', '#5fae48', '#8cc84b', '#e86a8a', '#f2c230'];
 // 俯瞰與行走的相機、霧：行走時近處要看得清楚（near 小），遠處早點淡出
 interface View {
   fov: number;
@@ -338,6 +345,20 @@ function disposeCanopy(g: THREE.Group) {
       (o.material as THREE.Material).dispose();
     }
   });
+}
+
+// 信仰之躍的葉子（S35）：一組 Points 重複用，每次落進去從落點重新噴
+function makeLeaves(): THREE.Points {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(LEAF_COUNT * 3), 3));
+  const colors = new Float32Array(LEAF_COUNT * 3);
+  const c = new THREE.Color();
+  for (let i = 0; i < LEAF_COUNT; i++) c.set(LEAF_COLORS[i % LEAF_COLORS.length]!).toArray(colors, i * 3);
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.07, vertexColors: true, transparent: true, depthWrite: false }));
+  pts.frustumCulled = false;
+  pts.visible = false;
+  return pts;
 }
 
 // 換動作：交叉淡入
@@ -634,6 +655,11 @@ export class CityScene {
   private nearTower: Building | null = null;
   private towerHint: TowerHint = null;
   private canopy = makeCanopy();
+  private cushions: Cushion[] = [];
+  private sync: { start: number; out: THREE.Vector3 } | null = null;
+  private leaves = makeLeaves();
+  private leafVel = new Float32Array(LEAF_COUNT * 3);
+  private leafAge = Infinity;
   private flight: {
     from: THREE.Vector3; to: THREE.Vector3; fromLook: THREE.Vector3; toLook: THREE.Vector3;
     fromFov: number; toFov: number; start: number; done: () => void;
@@ -679,7 +705,7 @@ export class CityScene {
     this.skids.frustumCulled = false;
     this.skids.receiveShadow = true;
     this.scene.add(this.skids);
-    this.scene.add(this.canopy);
+    this.scene.add(this.canopy, this.leaves);
 
     this.camera = new THREE.PerspectiveCamera(ORBIT_VIEW.fov, 1, ORBIT_VIEW.near, ORBIT_VIEW.far);
     this.controls = new OrbitControls(this.camera, this.labels.domElement);
@@ -949,6 +975,7 @@ export class CityScene {
     this.buildingBoxes = blockers(layout);
     // 路燈桿、紅綠燈桿、樹、花台也擋（S33）；buildingBoxes 只給鏡頭拉近用，細的東西不拉
     this.propBoxes = propBlockers(layout);
+    this.cushions = cushions(layout, PLATE_TOP);
     this.driveBoxes = [...blockers(layout, CAR_RADIUS), ...propBlockers(layout, CAR_RADIUS)];
     this.walkArea = walkBounds(layout);
     this.placeGuns(layout);
@@ -1109,12 +1136,74 @@ export class CityScene {
       : { x: d.x - out.x * ROOF_INSET, z: d.z - out.z * ROOF_INSET };
     this.tower = { phase: 'roof', b };
     if (at) this.eye.set(p.x, this.roofTop(b) + EYE_HEIGHT, p.z);
-    else this.standAt(p, this.roofTop(b), new THREE.Vector3(out.x, 0, out.z));
+    else {
+      this.standAt(p, this.roofTop(b), new THREE.Vector3(out.x, 0, out.z));
+      this.sync = { start: performance.now(), out: new THREE.Vector3(out.x, 0, out.z) };
+    }
+  }
+
+  // 同步點：鏡頭從人背後起繞一圈（頭尾慢）看著人，轉完或按鍵就回到人的視角、面向外面
+  private updateSync(now: number, dt: number) {
+    const s = this.sync!;
+    const t = Math.min(1, (now - s.start) / 1000 / SYNC_SECONDS);
+    const body = new THREE.Vector3(this.eye.x, this.eye.y - EYE_HEIGHT, this.eye.z);
+    const a = Math.atan2(-s.out.x, -s.out.z) + t * t * (3 - 2 * t) * Math.PI * 2;
+    this.camera.position.set(body.x + Math.sin(a) * SYNC_RADIUS, body.y + SYNC_HEIGHT, body.z + Math.cos(a) * SYNC_RADIUS);
+    this.camera.lookAt(body.x, body.y + 0.3, body.z);
+    const rig = this.avatar;
+    if (rig) {
+      rig.root.visible = true;
+      rig.root.position.copy(body);
+      rig.root.rotation.set(0, Math.atan2(s.out.x, s.out.z), 0);
+      setPose(rig, 'idle');
+      rig.mixer.update(dt);
+    }
+    if (t >= 1) this.endSync();
+  }
+
+  private endSync() {
+    const out = this.sync!.out;
+    this.sync = null;
+    this.camera.position.copy(this.eye);
+    this.camera.lookAt(this.eye.clone().add(out));
+    this.camera.position.copy(this.viewpoint(out, this.airBoxes(this.eye.y)));
+  }
+
+  // 落進樹冠、花台：從頂到腳邊那一段往上、往四周噴葉子（只從頂噴的話第三人稱鏡頭看不到），受一點重力、慢慢淡掉
+  private burstLeaves(at: Point, top: number, bottom: number) {
+    const pos = this.leaves.geometry.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < LEAF_COUNT; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 0.4 + Math.random() * 1.2;
+      pos.setXYZ(i, at.x, bottom + Math.random() * (top - bottom), at.z);
+      this.leafVel.set([Math.sin(a) * r, 0.6 + Math.random() * 1.6, Math.cos(a) * r], i * 3);
+    }
+    pos.needsUpdate = true;
+    this.leafAge = 0;
+    this.leaves.visible = true;
+  }
+
+  private updateLeaves(dt: number) {
+    if (this.leafAge > LEAF_SECONDS) return;
+    this.leafAge += dt;
+    const pos = this.leaves.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const drag = Math.exp(-2.5 * dt);
+    for (let i = 0; i < LEAF_COUNT; i++) {
+      const v = this.leafVel;
+      v[i * 3]! *= drag;
+      v[i * 3 + 2]! *= drag;
+      v[i * 3 + 1] = v[i * 3 + 1]! * drag - 1.5 * dt;
+      pos.setXYZ(i, pos.getX(i) + v[i * 3]! * dt, Math.max(PLATE_TOP, pos.getY(i) + v[i * 3 + 1]! * dt), pos.getZ(i) + v[i * 3 + 2]! * dt);
+    }
+    pos.needsUpdate = true;
+    (this.leaves.material as THREE.PointsMaterial).opacity = Math.max(0, 1 - this.leafAge / LEAF_SECONDS);
+    this.leaves.visible = this.leafAge < LEAF_SECONDS;
   }
 
   // 搭電梯下樓、城市重建時人在頂樓或電梯裡：回到門口外面、背對建築
   private leaveTower(b: Building) {
     this.tower = null;
+    this.sync = null;
     const p = this.outsideDoor(b);
     const away = new THREE.Vector3(p.x - b.x, 0, p.z - b.z);
     this.standAt(p, this.groundAt(p), away.lengthSq() > 1e-6 ? away.normalize() : new THREE.Vector3(0, 0, 1));
@@ -1144,6 +1233,7 @@ export class CityScene {
       else this.leaveTower(t.b);
       return;
     }
+    if (this.sync) return this.updateSync(now, dt);
     const look = this.camera.getWorldDirection(new THREE.Vector3());
     if (t.phase === 'air' && !this.paused) this.glide(t, look, dt);
     if (this.tower?.phase === 'roof' || this.tower?.phase === 'air') {
@@ -1175,7 +1265,9 @@ export class CityScene {
       this.camera.getWorldDirection(look);
     }
     const next = stepFall(f, { heading: Math.atan2(look.x, look.z), throttle }, dt);
-    const p = moveWithin({ x: f.x, z: f.z }, next.x - f.x, next.z - f.z, this.airBoxes(next.y), this.walkArea!);
+    // 樹冠照這格開始的高度算：這格穿過樹冠頂的不擋，交給 landing 判斷是不是從上面掉進去
+    const boxes = [...this.airBoxes(next.y), ...treeBoxes(this.cushions, f.y)];
+    const p = moveWithin({ x: f.x, z: f.z }, next.x - f.x, next.z - f.z, boxes, this.walkArea!);
     if (p.x !== next.x) next.vx = 0;
     if (p.z !== next.z) next.vz = 0;
     next.x = p.x;
@@ -1189,14 +1281,22 @@ export class CityScene {
       floor = this.roofTop(b);
       roof = b;
     }
-    if (next.y > floor) {
+    const land = landing(f, next, floor, this.cushions);
+    if (!land) {
       t.fall = next;
       this.eye.set(next.x, next.y + EYE_HEIGHT, next.z);
       return;
     }
-    this.eye.set(p.x, floor + EYE_HEIGHT, p.z);
     this.tower = null;
-    if (!landsAlive(next)) this.die('fall');
+    if (land === 'cushion') {
+      // 信仰之躍：落在樹幹、花台旁邊可以走的地方
+      this.burstLeaves(p, f.y, floor);
+      const q = landingSpot(p, this.walkBoxes, this.walkArea!);
+      this.eye.set(q.x, this.groundAt(q) + EYE_HEIGHT, q.z);
+      return;
+    }
+    this.eye.set(p.x, floor + EYE_HEIGHT, p.z);
+    if (land === 'dead') this.die('fall');
     else if (roof) this.standOnRoof(roof, p);
   }
 
@@ -1232,6 +1332,7 @@ export class CityScene {
     if (this.dead !== null) this.revive();
     this.stopAiming();
     this.tower = null;
+    this.sync = null;
     this.look.unlock();
     this.keys.clear();
     this.jumpY = this.jumpV = 0;
@@ -2096,6 +2197,11 @@ export class CityScene {
     if (isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
     if (this.mode === 'choose' && e.code === 'Escape') this.cancelChoose();
     if (this.mode !== 'walk' || this.paused) return;
+    // 同步點的繞圈鏡頭（S35）：按任何鍵跳過（Q 照樣回俯瞰）
+    if (this.sync && e.code !== 'KeyQ') {
+      e.preventDefault();
+      return this.endSync();
+    }
     // 按住不放時系統會連發 keydown：切換類的鍵只認第一下，不然 F 會上車下車一直切
     if (e.repeat && ['KeyQ', 'KeyV', 'KeyF', 'KeyE'].includes(e.code)) return;
     if (e.code === 'KeyQ') this.exitWalk();
@@ -2210,6 +2316,8 @@ export class CityScene {
     el.removeEventListener('pointerleave', this.onLeave);
     this.clearCity();
     disposeCanopy(this.canopy);
+    this.leaves.geometry.dispose();
+    (this.leaves.material as THREE.Material).dispose();
     this.skids.geometry.dispose();
     (this.skids.material as THREE.Material).dispose();
     this.skids.dispose();
@@ -2790,6 +2898,7 @@ export class CityScene {
     this.updateGuns(dt);
     this.slideCars(world);
     this.fadeSkids(dt);
+    this.updateLeaves(world);
     // 燈號、車流用電腦時間（S32：每個分頁的燈號要一樣，performance.now 每個分頁從開啟時算起）
     const wall = Date.now() / 1000;
     this.updateSignals(wall);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Building, CityLayout, District } from './layout';
-import { CHUTE_SINK, GLIDE_SPEED, canClimb, landsAlive, leap, roofHeight, stepFall, towerAt, type Fall } from './parachute';
+import { CHUTE_SINK, GLIDE_SPEED, canClimb, landing, landsAlive, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
+import { moveWithin } from './walk';
 
 const building = (key: string, builtFloors: number, x: number, z: number): Building => ({
   key, summary: key, type: 'task', status: 'done', stage: 'done', districtKey: 'D', x, z,
@@ -82,5 +83,43 @@ describe('landsAlive', () => {
     // 快落地才開（開太晚）
     const late = fallUntilGround(start, 0.3, null);
     expect(landsAlive(fallUntilGround({ ...late, chute: true }, 0, null))).toBe(false);
+  });
+});
+
+// 一棵大樹（樹冠頂 2、方框 ±0.5）、一個花台（頂 0.3）
+const square = (x: number, z: number, h: number) => ({ minX: x - h, maxX: x + h, minZ: z - h, maxZ: z + h });
+const cushionsFixture: Cushion[] = [
+  { kind: 'tree-large', box: square(0, 0, 0.5), top: 2 },
+  { kind: 'planter', box: square(5, 0, 0.5), top: 0.3 }
+];
+
+describe('landing', () => {
+  it('不開傘落進花台、樹叢不會死；落在其他地方照樣摔死', () => {
+    const fast = (x: number, y: number): Fall => ({ x, z: 0, y, vx: 0, vz: 0, vy: -6, chute: false });
+    // 從樹冠上面掉進去、從花台上面掉進去
+    expect(landing(fast(0, 2.05), fast(0, 1.95), 0, cushionsFixture)).toBe('cushion');
+    expect(landing(fast(5, 0.35), fast(5, 0.25), 0, cushionsFixture)).toBe('cushion');
+    // 旁邊空地：摔死
+    expect(landing(fast(2.5, 0.05), fast(2.5, -0.05), 0, cushionsFixture)).toBe('dead');
+    // 開傘慢慢落地：活著
+    const slow = (y: number): Fall => ({ ...fast(2.5, y), vy: -1, chute: true });
+    expect(landing(slow(0.01), slow(-0.01), 0, cushionsFixture)).toBe('safe');
+    // 還在空中
+    expect(landing(fast(2.5, 3), fast(2.5, 2.9), 0, cushionsFixture)).toBeNull();
+  });
+});
+
+describe('treeBoxes', () => {
+  it('空中碰到樹會沿著樹滑開，比樹高就飛得過去', () => {
+    const area = square(0, 0, 20);
+    // 低於樹冠頂：往 +x 斜著撞上樹，x 被擋、z 照走
+    const low = moveWithin({ x: -1, z: 0 }, 1, 0.3, treeBoxes(cushionsFixture, 1), area);
+    expect(low.x).toBeLessThanOrEqual(-0.5);
+    expect(low.z).toBeCloseTo(0.3);
+    // 比樹高：直接飛過
+    const high = moveWithin({ x: -1, z: 0 }, 2, 0, treeBoxes(cushionsFixture, 2.5), area);
+    expect(high.x).toBeCloseTo(1);
+    // 花台太矮，不算擋
+    expect(treeBoxes(cushionsFixture, 0.1)).toHaveLength(1);
   });
 });
