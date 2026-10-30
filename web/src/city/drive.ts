@@ -7,7 +7,8 @@ import { moveWithin, type Box, type Point } from './walk';
 export const CAR_RADIUS = 0.55;
 export const MAX_SPEED = 14; // 單位/秒，比跑步（10）快
 export const REVERSE_SPEED = 3;
-const ACCEL = 8;
+const ACCEL = 5; // 起步的加速度；越快加得越慢（S33：像真的車慢慢起步，0 到最高速約 5 秒）
+const ACCEL_FADE = 0.05; // 每單位車速少幾成加速度
 const BRAKE = 16;
 const DRAG = 4; // 放開油門時每秒少多少
 const TURN_RATE = 2.2; // 弧度/秒（速度到 TURN_FULL 以上）
@@ -58,7 +59,7 @@ export function drive(
   const handbrake = !!input.handbrake;
   let speed = s.speed;
   if (handbrake) speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - HANDBRAKE * dt);
-  else if (input.throttle > 0) speed = speed < 0 ? Math.min(0, speed + BRAKE * dt) : Math.min(MAX_SPEED, speed + ACCEL * dt);
+  else if (input.throttle > 0) speed = speed < 0 ? Math.min(0, speed + BRAKE * dt) : Math.min(MAX_SPEED, speed + ACCEL * (1 - ACCEL_FADE * speed) * dt);
   else if (input.throttle < 0) speed = speed > 0 ? Math.max(0, speed - BRAKE * dt) : Math.max(-REVERSE_SPEED, speed - ACCEL * dt);
   else speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - DRAG * dt);
   // 倒車時 speed 是負的，方向盤自然反過來；側滑中車身打橫、往前的速度很小，轉向改看整體速度。

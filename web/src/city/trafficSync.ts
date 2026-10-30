@@ -16,6 +16,7 @@ export interface CarWire {
   w?: number; // 等了幾秒
   sl?: [vx: number, vz: number, spin: number]; // 滑行中的速度
   wr?: number; // 被撞開的車還剩幾秒消失
+  sp?: number; // 車速（S33）
 }
 
 export interface TrafficWire {
@@ -59,6 +60,7 @@ export function packTraffic(tr: Traffic, roads: string, skip: Car | null, slides
     if (car.next !== undefined) w.n = car.next;
     if (car.free) w.f = [r3(car.free.x), r3(car.free.z), r3(car.free.heading)];
     if (car.waited !== undefined) w.w = r3(car.waited);
+    if (car.v) w.sp = r3(car.v);
     const sl = slides.get(car);
     if (sl) w.sl = [r3(sl.vx), r3(sl.vz), r3(sl.spin)];
     const wr = wrecks.get(car);
@@ -113,6 +115,10 @@ export function unpackTraffic(
     if (w.w !== undefined) {
       if (!num(w.w) || w.w < 0) return null;
       car.waited = w.w;
+    }
+    if (w.sp !== undefined) {
+      if (!num(w.sp, MAX_SPEED) || w.sp < 0) return null;
+      car.v = w.sp;
     }
     const synced: SyncedCar = { car };
     if (w.sl !== undefined) {

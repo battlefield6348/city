@@ -22,10 +22,17 @@ function hold(
 
 describe('drive', () => {
   it('油門加速到最高速，沿車頭方向走（heading 0 朝 +z）', () => {
-    const s = hold(start(), 1, 0, 5);
+    const s = hold(start(), 1, 0, 7);
     expect(s.speed).toBeCloseTo(MAX_SPEED);
     expect(s.x).toBeCloseTo(0);
     expect(s.z).toBeGreaterThan(20);
+  });
+
+  it('緩慢起步（S33）：1 秒後還不到最高速的一半，約 5 秒才到最高速', () => {
+    const one = hold(start(), 1, 0, 1).speed;
+    expect(one).toBeGreaterThan(2);
+    expect(one).toBeLessThan(MAX_SPEED / 2);
+    expect(hold(start(), 1, 0, 3.5).speed).toBeLessThan(MAX_SPEED);
   });
 
   it('往前開時按煞車先減速，停了再倒車，倒車有上限', () => {

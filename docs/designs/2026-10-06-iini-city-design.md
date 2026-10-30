@@ -452,6 +452,7 @@ S23 實作與 code review 後（2026-10-28）：車模型正面是 +z；素材 7
 - **S33-2** 緩慢起步與慢慢煞停
   - 檔案：`web/src/city/drive.ts`（油門加速度隨車速遞減）、`web/src/city/traffic.ts`（`Car.v` 車速：起步加速、照前方要停的距離慢慢煞停）、`web/src/city/trafficSync.ts`（同步車速）、對應測試
   - 驗證：先寫會失敗的測試；`traffic.test.ts` 的 20 座城市模擬照樣不疊車、不卡住；playwright 開車看起步、看車流在紅綠燈前慢慢停
+  - commit：`feat: 城市開車與車流都慢慢起步、慢慢煞停（S33-2）`
 - **S33-3** 人不卡車、被撞死
   - 檔案：`web/src/city/traffic.ts`（擋在前面的人等超過約 2 秒就不讓）、`web/src/city/drive.ts` 或新檔（車撞人：車速超過門檻死、慢的推開）、`web/src/city/CityScene.ts`（自己被車流、別人的車、滑行的車撞到的判定；你開車不再為別人停）
   - 驗證：先寫會失敗的測試；playwright 站在車道上被車流撞死、慢慢開車只推開人

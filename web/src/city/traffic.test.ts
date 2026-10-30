@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { IssueSummary, IssueStatus, IssueType } from '@/api/issues';
 import { ROAD, layoutCity, type CityLayout } from './layout';
-import { LANE_OFFSET, addCar, carPose, createTraffic, signalColor, stepTraffic, type Traffic } from './traffic';
+import { CAR_SPEED, LANE_OFFSET, addCar, carPose, createTraffic, signalColor, stepTraffic, type Traffic } from './traffic';
 
 let n = 0;
 function issue(type: IssueType, status: IssueStatus, parent: string | null): IssueSummary {
@@ -142,6 +142,35 @@ describe('traffic', () => {
     expect(tr.cars[0]!.turn !== null || tr.cars[0]!.lane !== i).toBe(true);
   });
 
+  it('停著的車慢慢起步、開到紅燈前慢慢煞停（S33）', () => {
+    const layout = layouts.find((l) => l.roads.length > 8)!;
+    const tr = createTraffic(layout, 3, 5);
+    const i = tr.lanes.findIndex((l) => l.signal && l.stopAt > 6);
+    expect(i).toBeGreaterThanOrEqual(0);
+    const lane = tr.lanes[i]!;
+    let green = 0;
+    while (signalColor(lane.signal!, green) !== 'green') green += 0.5;
+    tr.cars = [{ lane: i, s: 0, turn: null, variant: 0 }];
+    for (let k = 0; k < 5; k++) stepTraffic(tr, 0.1, green);
+    expect(tr.cars[0]!.v).toBeGreaterThan(0);
+    expect(tr.cars[0]!.v).toBeLessThan(CAR_SPEED);
+    for (let k = 0; k < 20; k++) stepTraffic(tr, 0.1, green);
+    expect(tr.cars[0]!.v).toBeCloseTo(CAR_SPEED);
+    // 全速開向紅燈：到停止線前會有一段在減速，最後停在停止線
+    let red = 0;
+    while (signalColor(lane.signal!, red) !== 'red') red += 0.5;
+    tr.cars = [{ lane: i, s: lane.stopAt - 5, turn: null, variant: 0, v: CAR_SPEED }];
+    let braking = false;
+    for (let k = 0; k < 60; k++) {
+      stepTraffic(tr, 0.05, red);
+      const c = tr.cars[0]!;
+      if (c.v! > 0 && c.v! < CAR_SPEED * 0.8 && c.s < lane.stopAt - 0.05) braking = true;
+    }
+    expect(braking).toBe(true);
+    expect(tr.cars[0]!.s).toBeCloseTo(lane.stopAt);
+    expect(tr.cars[0]!.v).toBe(0);
+  });
+
   it('前方有障礙點就停在它後面，障礙移走就繼續走', () => {
     const layout = layouts.find((l) => l.roads.length > 8)!;
     const tr = createTraffic(layout, 4, 5);
@@ -163,7 +192,8 @@ describe('traffic', () => {
     const tr = createTraffic(layout, 4, 5);
     const i = tr.lanes.findIndex((l) => l.length > 6);
     const lane = tr.lanes[i]!;
-    tr.cars = [{ lane: i, s: 0, turn: null, variant: 0 }];
+    // 一開始就全速（這裡測的是擋不擋，不是起步）
+    tr.cars = [{ lane: i, s: 0, turn: null, variant: 0, v: CAR_SPEED }];
     // 對向車道上的同一個位置：往左偏兩個 LANE_OFFSET
     const other = { x: lane.start.x + lane.dir.x * 4 + lane.dir.z * 2 * LANE_OFFSET, z: lane.start.z + lane.dir.z * 4 - lane.dir.x * 2 * LANE_OFFSET, r: 0.55 };
     for (let k = 0; k < 20; k++) stepTraffic(tr, 0.1, 0, [other]);
@@ -177,7 +207,7 @@ describe('traffic', () => {
     const passes = (side: number) => {
       const tr = createTraffic(layout, 4, 5);
       const lane = tr.lanes[i]!;
-      tr.cars = [{ lane: i, s: 0, turn: null, variant: 0 }];
+      tr.cars = [{ lane: i, s: 0, turn: null, variant: 0, v: CAR_SPEED }];
       const person = { x: lane.start.x + lane.dir.x * 4 - lane.dir.z * side, z: lane.start.z + lane.dir.z * 4 + lane.dir.x * side, r: 0.15 };
       for (let k = 0; k < 20; k++) stepTraffic(tr, 0.1, 0, [person]);
       return tr.cars[0]!.s > 4;

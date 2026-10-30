@@ -26,6 +26,8 @@ export function signalColor(axis: SignalAxis, t: number): SignalColor {
 
 export const LANE_OFFSET = ROAD / 4; // 車道中心離路中心線多遠（路寬一半的一半）
 export const CAR_SPEED = 3; // 單位/秒，約 40 公里/時
+const CAR_ACCEL = 1.5; // 起步每秒加多少（S33：約 2 秒到全速）
+const CAR_DECEL = 3; // 要停時每秒最多減多少：全速約 1.5 單位就煞得住
 const CAR_GAP = 1.6; // 同車道前後兩車中心的最小距離（一台車約 1.2 長）
 const CAR_HALF = 0.65; // 停車時車頭到車身中心
 const REROUTE_SECONDS = 5; // 下一條路起點塞住等這麼久就改挑別條（不然一台停著的車會讓整座城慢慢卡死）
@@ -73,6 +75,7 @@ export interface Car {
   next?: number; // 開到車道終點時挑好的下一條車道（還在路口外等它空出來）
   free?: { x: number; z: number; heading: number }; // 離開車流（被搶走）：不再跟車道走，位置由場景決定
   waited?: number; // 因為 next 的起點塞住，在停止線或路口外緣等了幾秒
+  v?: number; // 車速（S33：起步慢慢加速、要停時慢慢煞停）；沒有＝停著
 }
 
 export interface Traffic {
@@ -158,7 +161,6 @@ export interface Obstacle {
 
 /** 往前跑 dt 秒；t 是燈號的時間（秒）。obstacles 在車頭前方 AHEAD 內、擋到車身就停。 */
 export function stepTraffic(tr: Traffic, dt: number, t: number, obstacles: Obstacle[] = []) {
-  const move = CAR_SPEED * dt;
   // 先記下每台車這格開始時佔住哪裡，跟車都照這份算（前車這格怎麼動都追不上）。轉彎中的車佔兩處：
   // 原車道的延長線上（後車跟它），以及下一條車道起點之前（預約，別的車不能同時轉進同一條）
   const occupied: { lane: number; s: number; car: number }[] = [];
@@ -208,9 +210,12 @@ export function stepTraffic(tr: Traffic, dt: number, t: number, obstacles: Obsta
     return !free(c.next!, i);
   };
   tr.cars.forEach((c, i) => {
-    if (c.free || blocked(tr, c, obstacles)) return;
+    if (c.free) return;
+    if (blocked(tr, c, obstacles)) return (c.v = 0), undefined;
     if (c.turn) {
-      c.turn.t = Math.min(1, c.turn.t + move / c.turn.len);
+      // 路口裡不停車，照樣加速
+      c.v = Math.min(CAR_SPEED, (c.v ?? 0) + CAR_ACCEL * dt);
+      c.turn.t = Math.min(1, c.turn.t + (c.v * dt) / c.turn.len);
       if (c.turn.t < 1) return;
       c.lane = c.turn.next;
       c.s = 0;
@@ -229,13 +234,18 @@ export function stepTraffic(tr: Traffic, dt: number, t: number, obstacles: Obsta
     for (const o of occupied) {
       if (o.car !== i && o.lane === c.lane && (o.s > c.s || (o.s === c.s && o.car < i))) limit = Math.min(limit, o.s - CAR_GAP);
     }
-    c.s = Math.max(c.s, Math.min(c.s + move, limit));
+    // 要停在車道中間（停止線、前車）時照煞車距離慢慢減速；limit 照舊是上限，煞不及也只是急停、不會疊車。
+    // 車道終點不算：開得進路口的話不該先煞，進不去才在路口外緣停住
+    const room = limit < lane.length ? Math.max(0, limit - c.s) : Infinity;
+    c.v = Math.min((c.v ?? 0) + CAR_ACCEL * dt, CAR_SPEED, Math.sqrt(2 * CAR_DECEL * room));
+    c.s = Math.max(c.s, Math.min(c.s + c.v * dt, limit));
+    if (c.s >= limit && limit < lane.length) c.v = 0;
     if (c.s < lane.length) return;
     // 到路口外緣：沒燈的路口（轉角）或停不下來的短路段才會在這裡挑下一條；起點塞住、或前方是紅燈（短路段；
     // 或過了停止線後下一條剛好被別的車轉進去、等到變紅燈），就在這裡等，不進路口
     c.next ??= pick(c);
-    if ((lane.signal || lane.through) && signalColor(lane.axis, t) === 'red') return;
-    if (jammed(c, i, true) || !clear(lane, c.next, i)) return;
+    if ((lane.signal || lane.through) && signalColor(lane.axis, t) === 'red') return (c.v = 0), undefined;
+    if (jammed(c, i, true) || !clear(lane, c.next, i)) return (c.v = 0), undefined;
     c.turn = startTurn(tr, c.lane, c.next);
     busy.set(lane.to, i);
     if (!tr.lanes[c.next]!.length) hold(tr.lanes[c.next]!, i);
