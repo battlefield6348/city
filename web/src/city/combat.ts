@@ -14,11 +14,14 @@ const PUNCH_ARC = Math.cos(Math.PI / 3); // 面前左右各 60 度內
 const MAX_HITS = 4; // 一則訊息最多收幾個打擊
 const JITTER = 0.6; // 出手頻率容許比冷卻快多少（網路抖動會讓兩則擠在一起）
 
-export type Weapon = 'punch';
+export type Weapon = 'punch' | Gun;
 
-// 每種武器：一下扣多少血、多久能再出手（秒）
-export const WEAPONS: Record<Weapon, { damage: number; cooldown: number }> = {
-  punch: { damage: 20, cooldown: 0.5 }
+// 每種武器：一下扣多少血、多久能再出手（秒）、射程（單位；1 單位約 3.75 公尺）
+export const WEAPONS: Record<Weapon, { damage: number; cooldown: number; range: number }> = {
+  punch: { damage: 20, cooldown: 0.5, range: PUNCH_RANGE },
+  pistol: { damage: 34, cooldown: 0.35, range: 30 }, // 3 槍倒地
+  rifle: { damage: 25, cooldown: 0.1, range: 50 }, // 4 槍，按住連發
+  sniper: { damage: 100, cooldown: 1.5, range: 120 } // 1 槍，右鍵開鏡
 };
 
 const isWeapon = (w: unknown): w is Weapon => typeof w === 'string' && Object.prototype.hasOwnProperty.call(WEAPONS, w);
@@ -130,4 +133,46 @@ export function parsePickups(data: unknown, count: number): Map<number, Pickup> 
     }
   }
   return out;
+}
+
+const BODY_RADIUS = 0.12; // 身體當成站著的圓柱：半徑、高（跟角色 AVATAR_HEIGHT 一樣）
+const BODY_HEIGHT = 0.47;
+
+/**
+ * 開槍打到誰（S35-3）：從 eye 沿 dir（準心方向）的射線，最先碰到的人（站著的圓柱，腳在 y）；
+ * 超過 range 或比 wall（射線先碰到建築的距離）遠的不算。沒打到回 null。
+ */
+export function shotTarget(
+  eye: { x: number; y: number; z: number },
+  dir: { x: number; y: number; z: number },
+  people: { id: number; x: number; y: number; z: number }[],
+  range: number,
+  wall: number
+): number | null {
+  const len = Math.hypot(dir.x, dir.y, dir.z);
+  const h2 = dir.x * dir.x + dir.z * dir.z;
+  if (len < 1e-9 || h2 < 1e-9) return null;
+  let best: number | null = null;
+  let bestDist = Math.min(range, wall);
+  for (const p of people) {
+    // 射線離這個人的中心線水平最近的地方
+    const t = ((p.x - eye.x) * dir.x + (p.z - eye.z) * dir.z) / h2;
+    if (t <= 0) continue;
+    if (Math.hypot(eye.x + dir.x * t - p.x, eye.z + dir.z * t - p.z) > BODY_RADIUS) continue;
+    const y = eye.y + dir.y * t;
+    if (y < p.y || y > p.y + BODY_HEIGHT) continue;
+    const dist = t * len;
+    if (dist < bestDist) [best, bestDist] = [p.id, dist];
+  }
+  return best;
+}
+
+const WHEEL_DEAD = 20; // 選盤：滑鼠離中心這麼近（像素）不選
+const WHEEL_SLOTS: Weapon[] = ['punch', 'pistol', 'rifle', 'sniper']; // 上、右、下、左
+
+/** 換槍選盤（S35-3）：打開後滑鼠累計移動（dx 往右、dy 往下為正）指向哪一格。 */
+export function wheelSlot(dx: number, dy: number): Weapon | null {
+  if (Math.hypot(dx, dy) < WHEEL_DEAD) return null;
+  const k = Math.round(Math.atan2(dx, -dy) / (Math.PI / 2));
+  return WHEEL_SLOTS[(k + 4) % 4]!;
 }

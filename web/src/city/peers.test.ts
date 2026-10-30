@@ -5,7 +5,7 @@ import { approach, parsePeer, TELEPORT } from './peers';
 describe('parsePeer', () => {
   it('走路、開車、俯瞰的狀態照收', () => {
     expect(parsePeer({ m: 'walk', x: 1.5, z: -2, h: 0.3, j: 0.2, p: 'sprint', a: 'female-b' }, 7)).toEqual({
-      mode: 'walk', x: 1.5, z: -2, heading: 0.3, jump: 0.2, pose: 'sprint', variant: 0, avatar: 'female-b', hidden: false, speed: 0
+      mode: 'walk', x: 1.5, z: -2, heading: 0.3, jump: 0.2, pose: 'sprint', variant: 0, avatar: 'female-b', hidden: false, speed: 0, gun: null
     });
     expect(parsePeer({ m: 'drive', x: 3, z: 4, h: -1, v: 6, a: 'male-a' }, 7)).toMatchObject({ mode: 'drive', variant: 6, speed: 0 });
     // 開車的車速（S33：別人用它判斷有沒有被撞死），壞掉或太誇張當 0
@@ -16,6 +16,9 @@ describe('parsePeer', () => {
     // 分頁在背景：照樣顯示，只是不當車流主機
     expect(parsePeer({ m: 'orbit', bg: 1 }, 7)).toMatchObject({ hidden: true });
     expect(parsePeer({ m: 'orbit' }, 7)).toMatchObject({ hidden: false });
+    // 手上拿的槍（S35），不認得當沒拿
+    expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, g: 'sniper' }, 7)).toMatchObject({ gun: 'sniper' });
+    expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, g: 'bazooka' }, 7)).toMatchObject({ gun: null });
   });
 
   it('別人送的是不可信資料：不認得的值退回預設、壞掉的位置整則不收', () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { IssueSummary } from '@/api/issues';
-import { MAX_HP, PICK_RANGE, PUNCH_RANGE, WEAPONS, allowHit, gunSpots, hurt, nearSpot, parseHits, parsePickups, punchTarget, regen } from './combat';
+import { MAX_HP, PICK_RANGE, PUNCH_RANGE, WEAPONS, allowHit, gunSpots, hurt, nearSpot, parseHits, parsePickups, punchTarget, regen, shotTarget, wheelSlot } from './combat';
 import { layoutCity } from './layout';
 import { DOOR_DIR, doorSide } from './model';
 import { blockers, propBlockers } from './walk';
@@ -118,5 +118,42 @@ describe('撿槍', () => {
     expect(parsePickups({ gp: [[1, 1700000060, 7]] }, 2)).toEqual(new Map([[1, { until: 1700000060, by: 7 }]]));
     expect(parsePickups({ gp: [[2, 1, 7], [0, 'x', 7], [0, 1, 1.5]] }, 2)).toEqual(new Map());
     expect(parsePickups({}, 2)).toBeNull();
+  });
+});
+
+describe('槍（S35-3）', () => {
+  it('手槍 3 槍、步槍 4 槍、狙擊槍 1 槍倒地', () => {
+    const shots = (w: 'pistol' | 'rifle' | 'sniper') => {
+      let hp = MAX_HP;
+      let n = 0;
+      while (hp > 0) [hp, n] = [hurt(hp, w), n + 1];
+      return n;
+    };
+    expect(shots('pistol')).toBe(3);
+    expect(shots('rifle')).toBe(4);
+    expect(shots('sniper')).toBe(1);
+    expect(parseHits({ hit: [{ to: 1, w: 'sniper' }] }, 1)).toEqual(['sniper']);
+  });
+
+  it('shotTarget：射線打到最近的人（身體是站著的圓柱），被牆擋住、超出射程、偏太多都打不到', () => {
+    const eye = { x: 0, y: 0.43, z: 0 };
+    const forward = { x: 0, y: 0, z: 1 };
+    const people = [{ id: 1, x: 0, y: 0, z: 10 }, { id: 2, x: 0.05, y: 0, z: 5 }];
+    expect(shotTarget(eye, forward, people, 30, Infinity)).toBe(2);
+    expect(shotTarget(eye, forward, people, 30, 4)).toBeNull(); // 牆在 4
+    expect(shotTarget(eye, forward, people, 3, Infinity)).toBeNull(); // 射程 3
+    expect(shotTarget(eye, forward, [{ id: 1, x: 0.5, y: 0, z: 5 }], 30, Infinity)).toBeNull(); // 偏 0.5
+    // 往上打從頭上飛過去
+    const up = { x: 0, y: 0.2, z: 0.98 };
+    expect(shotTarget(eye, up, [{ id: 1, x: 0, y: 0, z: 10 }], 30, Infinity)).toBeNull();
+    expect(shotTarget(eye, forward, [{ id: 1, x: 0, y: 0, z: -5 }], 30, Infinity)).toBeNull(); // 背後
+  });
+
+  it('wheelSlot：選盤上滑鼠往哪個方向（上拳頭、右手槍、下步槍、左狙擊槍），太近中心不算', () => {
+    expect(wheelSlot(0, -50)).toBe('punch');
+    expect(wheelSlot(50, 0)).toBe('pistol');
+    expect(wheelSlot(0, 50)).toBe('rifle');
+    expect(wheelSlot(-50, 5)).toBe('sniper');
+    expect(wheelSlot(3, 3)).toBeNull();
   });
 });

@@ -13,7 +13,7 @@ import { addCar, carPose, createTraffic, signalColor, stepTraffic, type Car, typ
 import { CAR_RADIUS, carBox, drive, KILL_SPEED, knock, runOver, slide, stopAtCars, stronger, type DriveState, type Slide } from './drive';
 import { blockers, clearDistance, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, sidewalkSpot, walkBounds, type Box, type Point } from './walk';
 import { approach, type AvatarPose, type PeerState, type PeerWire } from './peers';
-import { GUN_RESPAWN, gunSpots, MAG, MAX_HP, nearSpot, PICK_RANGE, punchTarget, regen, hurt, WEAPONS, type Gun, type GunSpot, type Pickup, type Weapon } from './combat';
+import { GUN_RESPAWN, GUNS, gunSpots, MAG, MAX_HP, nearSpot, PICK_RANGE, punchTarget, regen, hurt, shotTarget, WEAPONS, wheelSlot, type Gun, type GunSpot, type Pickup, type Weapon } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
 
 // 配色：SimCity 的分區色（住宅綠、商業藍、公共紫、工業琥珀）對應單的類型；其餘都是安靜的中性色
@@ -110,6 +110,13 @@ const DEATH_SLOWMO = 0.3; // 死亡畫面的慢動作倍率
 const PUNCH_SECONDS = 0.4; // 出拳動作多久（這段時間 myPose 是 punch，別人也看得到）
 const GUN_LIFT = 0.06; // 藏槍點的槍離地多高
 const GUN_SPIN = 1.2; // 藏槍點的槍每秒轉多少（弧度；走近才看得出來）
+const SHOOT_SECONDS = 0.25; // 開槍動作多久
+const SCOPE_FOV = 12; // 狙擊鏡的垂直視角
+const TRACER_SECONDS = 0.08; // 彈道線留多久
+const WHEEL_SLOWMO = 0.3; // 選盤開著時世界放慢（只有自己一個人時）
+// 手上的槍：第三人稱放在角色右手附近（角色座標：右 −x、上 y、前 +z；模型正面是 +z），第一人稱放在鏡頭右下角
+const HELD_OFFSET = new THREE.Vector3(-0.075, 0.2, 0.08);
+const VIEW_OFFSET = new THREE.Vector3(0.055, -0.045, -0.13);
 const KNOCKBACK = 0.08; // 被打往後退多遠（約 30 公分；0.15 時一拳就退出拳頭範圍、連打不到，瀏覽器實測抓到）
 // 死亡鏡頭：從屍體旁拉高、往後退，同時繞著屍體轉
 const DEATH_CAM_FROM = { r: 0.8, h: 0.4 };
@@ -226,7 +233,7 @@ const GUN_PARTS: Record<Gun, [w: number, h: number, d: number, x: number, y: num
   rifle: [[0.3, 0.035, 0.024, 0, 0], [0.025, 0.05, 0.02, -0.04, -0.035], [0.035, 0.06, 0.02, 0.03, -0.035], [0.09, 0.045, 0.022, -0.17, -0.005]],
   sniper: [[0.42, 0.03, 0.022, 0, 0], [0.025, 0.05, 0.02, -0.08, -0.035], [0.11, 0.05, 0.024, -0.24, -0.01], [0.12, 0.026, 0.026, -0.02, 0.035]]
 };
-function gunModel(gun: Gun): THREE.Group {
+function gunModel(gun: Gun, scale = 1.5): THREE.Group {
   const g = new THREE.Group();
   for (const [w, h, d, x, y] of GUN_PARTS[gun]) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: gun === 'pistol' ? '#2f3237' : '#3a3d33' }));
@@ -234,8 +241,24 @@ function gunModel(gun: Gun): THREE.Group {
     m.castShadow = true;
     g.add(m);
   }
-  g.scale.setScalar(1.5);
+  g.scale.setScalar(scale);
   return g;
+}
+
+// 把槍放在角色右手附近、槍管朝角色前方（角色正面是 +z，槍管是 +x）
+function placeHeld(obj: THREE.Object3D, root: THREE.Object3D) {
+  obj.position.copy(HELD_OFFSET).applyAxisAngle(new THREE.Vector3(0, 1, 0), root.rotation.y).add(root.position);
+  obj.rotation.set(0, root.rotation.y - Math.PI / 2, 0);
+}
+
+// 移出場景並釋放（槍的方塊、材質都是自己建的）
+function dropModel(scene: THREE.Scene, obj: THREE.Object3D) {
+  scene.remove(obj);
+  obj.traverse((m) => {
+    if (!(m instanceof THREE.Mesh || m instanceof THREE.Line)) return;
+    m.geometry.dispose();
+    (m.material as THREE.Material).dispose();
+  });
 }
 
 // 角色：骨架動畫的 glTF 場景、動作（站／走／跑／跳）、目前的動作；自己和別人（S32）共用
@@ -256,10 +279,11 @@ async function loadRig(name: Avatar): Promise<Rig> {
   const action = (name: AvatarPose) => mixer.clipAction(THREE.AnimationClip.findByName(gltf.animations, name)!);
   const actions = {
     idle: action('idle'), walk: action('walk'), sprint: action('sprint'), jump: action('jump'), die: action('die'),
-    punch: mixer.clipAction(THREE.AnimationClip.findByName(gltf.animations, 'attack-melee-right')!)
+    punch: mixer.clipAction(THREE.AnimationClip.findByName(gltf.animations, 'attack-melee-right')!),
+    shoot: mixer.clipAction(THREE.AnimationClip.findByName(gltf.animations, 'holding-right-shoot')!)
   };
   // 跳躍動畫（0.5 秒）跟滯空時間差不多、倒地（S33）：都播一次停在最後一格
-  for (const once of [actions.jump, actions.die, actions.punch]) {
+  for (const once of [actions.jump, actions.die, actions.punch, actions.shoot]) {
     once.setLoop(THREE.LoopOnce, 1);
     once.clampWhenFinished = true;
   }
@@ -308,6 +332,10 @@ export interface CitySceneEvents {
   hp: (hp: number, hurt: boolean) => void;
   // 手上的武器或子彈變了（S35）：ammo 是身上每種槍剩幾發
   weapon: (weapon: 'punch' | Gun, ammo: Partial<Record<Gun, number>>) => void;
+  // 換槍選盤（S35-3）：按住 Tab 開著時 open，slot 是滑鼠指到的那格
+  wheel: (open: boolean, slot: Weapon | null) => void;
+  // 狙擊鏡開關（S35-3，按住右鍵）
+  scope: (on: boolean) => void;
 }
 
 export type CarHint = 'enter' | 'drive' | null;
@@ -333,6 +361,7 @@ interface Peer {
   rig: Rig | null;
   rigName: Avatar | null;
   car: { obj: THREE.Group; variant: number; lift: number } | null;
+  held?: { gun: Gun; obj: THREE.Object3D } | null; // 手上的槍（S35-3）
 }
 
 // 模型的一個 mesh：節點位移已烘進幾何
@@ -537,6 +566,12 @@ export class CityScene {
   // 身上每種槍剩幾發、拿在手上的
   private ammo: Partial<Record<Gun, number>> = {};
   private weapon: 'punch' | Gun = 'punch';
+  // 開槍（S35-3）：左鍵按著（步槍連發）、狙擊鏡、換槍選盤（滑鼠累計移動）、手上的槍模型、彈道線
+  private firing = false;
+  private scoped = false;
+  private wheel: { dx: number; dy: number } | null = null;
+  private held: { gun: Gun; obj: THREE.Object3D } | null = null;
+  private tracers: { line: THREE.Line; age: number }[] = [];
   private flight: {
     from: THREE.Vector3; to: THREE.Vector3; fromLook: THREE.Vector3; toLook: THREE.Vector3;
     fromFov: number; toFov: number; start: number; done: () => void;
@@ -600,6 +635,8 @@ export class CityScene {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
+    document.addEventListener('mousemove', this.onWheelMove);
+    document.addEventListener('pointerlockchange', this.onLockChange);
 
     const el = this.labels.domElement;
     el.addEventListener('pointermove', this.onMove);
@@ -691,7 +728,8 @@ export class CityScene {
     if (d) return { m: 'drive', x: r2(d.state.x), z: r2(d.state.z), h: r2(d.state.heading), v: d.car.variant, s: r2(Math.abs(d.state.speed)), a };
     const look = this.camera.getWorldDirection(new THREE.Vector3());
     const h = this.avatar?.root.rotation.y ?? Math.atan2(look.x, look.z);
-    return { m: 'walk', x: r2(this.eye.x), z: r2(this.eye.z), h: r2(h), j: r2(this.jumpY), p: this.myPose, a };
+    const g = this.weapon === 'punch' ? undefined : this.weapon;
+    return { m: 'walk', x: r2(this.eye.x), z: r2(this.eye.z), h: r2(h), j: r2(this.jumpY), p: this.myPose, a, g };
   }
 
   /** 別人的狀態（S32）：走路畫角色、開車畫車，頭上有名牌；不是走路、開車就移掉。 */
@@ -727,6 +765,7 @@ export class CityScene {
     if (!p) return;
     this.dropPeerRig(p);
     this.dropPeerCar(p);
+    if (p.held) dropModel(this.scene, p.held.obj);
     this.scene.remove(p.tag);
     p.tag.element.remove();
     this.peers.delete(id);
@@ -791,6 +830,14 @@ export class CityScene {
         setPose(p.rig, p.state.pose);
         p.rig.mixer.update(dt);
       }
+      // 別人手上的槍（S35-3）
+      const gun = p.rig && p.state.mode === 'walk' && p.state.pose !== 'die' ? p.state.gun : null;
+      if (p.held?.gun !== gun) {
+        if (p.held) dropModel(this.scene, p.held.obj);
+        p.held = gun ? { gun, obj: gunModel(gun, 1) } : null;
+        if (p.held) this.scene.add(p.held.obj);
+      }
+      if (p.held && p.rig) placeHeld(p.held.obj, p.rig.root);
       if (p.car) {
         p.car.obj.position.set(x, p.car.lift, z);
         p.car.obj.rotation.set(0, heading, 0);
@@ -897,6 +944,7 @@ export class CityScene {
     this.paused = paused;
     if (!paused) return;
     this.keys.clear();
+    this.stopAiming();
     this.look.unlock();
     // 開著的車當場停住：放開油門只會慢慢滑，全速時滑將近 100 公尺、沒人控制還會撞車
     if (this.driving) this.driving.state = { ...this.driving.state, speed: 0, slip: 0 };
@@ -959,6 +1007,7 @@ export class CityScene {
     const pose = this.orbitPose;
     if (this.driving) this.getOut();
     if (this.dead !== null) this.revive();
+    this.stopAiming();
     this.look.unlock();
     this.keys.clear();
     this.jumpY = this.jumpV = 0;
@@ -1372,6 +1421,7 @@ export class CityScene {
     this.ammo = {};
     this.weapon = 'punch';
     this.events.weapon(this.weapon, {});
+    this.stopAiming();
     this.keys.clear();
     // 跳到一半被撞：屍體落回地上
     this.eye.y -= this.jumpY;
@@ -1424,14 +1474,7 @@ export class CityScene {
 
   // 佈局變了重新放藏槍點的槍（S35-2）：不在 city 群組，自己釋放
   private placeGuns(layout: CityLayout) {
-    for (const o of this.gunProps) {
-      this.scene.remove(o);
-      o.traverse((m) => {
-        if (!(m instanceof THREE.Mesh)) return;
-        m.geometry.dispose();
-        (m.material as THREE.Material).dispose();
-      });
-    }
+    for (const o of this.gunProps) dropModel(this.scene, o);
     this.gunSpots = gunSpots(layout);
     this.gunProps = this.gunSpots.map((s) => {
       const o = gunModel(s.gun);
@@ -1502,6 +1545,107 @@ export class CityScene {
   // 能打人、被打的狀態：走路中（不是開車、飛行、看面板、死掉）
   private canFight() {
     return this.mode === 'walk' && !this.driving && !this.flight && !this.paused && this.dead === null;
+  }
+
+  // 左鍵：拿拳頭出拳、拿槍開槍
+  private attack() {
+    if (this.weapon === 'punch') this.punch();
+    else this.shoot(this.weapon);
+  }
+
+  // 換武器（選盤、1～4）：身上沒有的槍不理
+  private equip(w: Weapon) {
+    if (w !== 'punch' && !this.ammo[w]) return;
+    this.weapon = w;
+    if (w !== 'sniper') this.setScope(false);
+    this.events.weapon(this.weapon, { ...this.ammo });
+  }
+
+  private setScope(on: boolean) {
+    on &&= this.weapon === 'sniper' && this.canFight();
+    if (on === this.scoped) return;
+    this.scoped = on;
+    // 開鏡時視角窄很多，轉頭也要跟著變慢
+    this.look.pointerSpeed = on ? 0.25 : 1;
+    this.events.scope(on);
+  }
+
+  // 開槍（S35-3）：沿準心（鏡頭中央）射，被建築擋住就打不到；打中記進 hits（扣血由對方算）；子彈打完那把就沒了
+  private shoot(gun: Gun) {
+    const now = performance.now() / 1000;
+    const left = this.ammo[gun] ?? 0;
+    if (!this.canFight() || left <= 0 || now - this.attackAt < WEAPONS[gun].cooldown) return;
+    this.attackAt = now;
+    if (this.avatar?.pose === 'shoot') this.avatar.actions.shoot.reset().play();
+    const { range } = WEAPONS[gun];
+    const origin = this.camera.position.clone();
+    const dir = this.camera.getWorldDirection(new THREE.Vector3());
+    this.raycaster.set(origin, dir);
+    this.raycaster.far = range;
+    const wall = this.raycaster.intersectObjects(this.layers.filter((l) => l.pickable).map((l) => l.mesh), false)[0]?.distance ?? Infinity;
+    this.raycaster.far = Infinity;
+    const people = [...this.peers]
+      .filter(([, p]) => p.state.mode === 'walk' && p.state.pose !== 'die')
+      .map(([id, p]) => ({ id, x: p.shown.x, y: this.groundAt(p.shown) + p.state.jump, z: p.shown.z }));
+    const to = shotTarget(origin, dir, people, range, wall);
+    let end = Math.min(range, wall);
+    if (to !== null) {
+      this.hits.push({ to, w: gun });
+      const p = this.peers.get(to)!.shown;
+      end = Math.hypot(p.x - origin.x, p.z - origin.z);
+    }
+    this.addTracer(this.muzzle(), origin.clone().addScaledVector(dir, end));
+    if (left > 1) this.ammo[gun] = left - 1;
+    else {
+      // 打完了：換身上下一把，沒有就拳頭
+      delete this.ammo[gun];
+      this.weapon = GUNS.find((g) => this.ammo[g]) ?? 'punch';
+      if (this.weapon !== 'sniper') this.setScope(false);
+    }
+    this.events.weapon(this.weapon, { ...this.ammo });
+  }
+
+  // 槍口大概在哪（彈道線的起點）：手上那把槍的前端
+  private muzzle() {
+    return this.held ? this.held.obj.localToWorld(new THREE.Vector3(0.15, 0, 0)) : this.eye.clone();
+  }
+
+  private addTracer(from: THREE.Vector3, to: THREE.Vector3) {
+    const line = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([from, to]),
+      new THREE.LineBasicMaterial({ color: '#ffe08a', transparent: true, opacity: 0.9 })
+    );
+    this.scene.add(line);
+    this.tracers.push({ line, age: 0 });
+  }
+
+  private fadeTracers(dt: number) {
+    this.tracers = this.tracers.filter((t) => {
+      t.age += dt;
+      if (t.age < TRACER_SECONDS) return true;
+      this.scene.remove(t.line);
+      t.line.geometry.dispose();
+      (t.line.material as THREE.Material).dispose();
+      return false;
+    });
+  }
+
+  // 手上的槍：換槍時換模型；第一人稱在鏡頭右下角、第三人稱在角色右手附近；開車、死掉、狙擊鏡開著時不畫
+  private updateHeld() {
+    const gun = this.weapon === 'punch' || this.mode !== 'walk' || this.driving || this.dead !== null ? null : this.weapon;
+    if (this.held?.gun !== gun) {
+      if (this.held) dropModel(this.scene, this.held.obj);
+      this.held = gun ? { gun, obj: gunModel(gun, 1) } : null;
+      if (this.held) this.scene.add(this.held.obj);
+    }
+    const h = this.held;
+    if (!h) return;
+    h.obj.visible = !this.scoped && !this.flight;
+    if (!this.thirdPerson) {
+      h.obj.position.copy(VIEW_OFFSET).applyQuaternion(this.camera.quaternion).add(this.camera.position);
+      // 槍管（+x）朝鏡頭前方（−z）
+      h.obj.quaternion.copy(this.camera.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2));
+    } else if (this.avatar) placeHeld(h.obj, this.avatar.root);
   }
 
   // 左鍵出拳（S35）：冷卻中不理；打到面前最近的玩家就記下來，CityView 送給他（扣血由他自己算）
@@ -1627,9 +1771,16 @@ export class CityScene {
       if (!this.jumpY) this.jumpV = 0;
     }
     pos.y = base + (this.groundAt(pos) + EYE_HEIGHT - base) * Math.min(1, dt * 12) + this.jumpY;
-    this.camera.position.copy(this.viewpoint(look));
-    const punching = performance.now() / 1000 - this.attackAt < PUNCH_SECONDS;
-    this.myPose = punching ? 'punch' : this.jumpY ? 'jump' : !move ? 'idle' : running ? 'sprint' : 'walk';
+    // 狙擊鏡：從眼睛看出去（第三人稱也是）、視角拉窄
+    this.camera.position.copy(this.scoped ? this.eye : this.viewpoint(look));
+    const fov = this.scoped ? SCOPE_FOV : walkFov(this.camera.aspect);
+    if (this.camera.fov !== fov) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
+    const since = performance.now() / 1000 - this.attackAt;
+    const attacking = this.weapon === 'punch' ? since < PUNCH_SECONDS && 'punch' : since < SHOOT_SECONDS && 'shoot';
+    this.myPose = attacking || (this.jumpY ? 'jump' : !move ? 'idle' : running ? 'sprint' : 'walk');
     this.updateAvatar(move, dt);
     this.updateSigns();
     this.updateTarget();
@@ -1727,6 +1878,16 @@ export class CityScene {
     // 飛行中不切：飛行目的地是起飛時照視角算好的，落地會跳一下
     else if (e.code === 'KeyV' && !this.flight) this.thirdPerson = !this.thirdPerson;
     else if (e.code === 'KeyF' && !this.flight) this.toggleCar();
+    // 換武器（S35-3）：按住 Tab 開選盤（鏡頭不轉，滑鼠移動是選格子），1～4 直接換
+    else if (e.code === 'Tab') {
+      e.preventDefault();
+      if (!e.repeat && !this.wheel && this.canFight()) {
+        this.wheel = { dx: 0, dy: 0 };
+        this.look.enabled = false;
+        this.firing = false;
+        this.events.wheel(true, null);
+      }
+    } else if (/^Digit[1-4]$/.test(e.code)) this.equip((['punch', ...GUNS] as Weapon[])[Number(e.code.slice(5)) - 1]!)
     // 準心對到的建築開單（S35 前是左鍵；開面板要用滑鼠，所以放開游標）
     else if (e.code === 'KeyE' && !e.repeat && this.hovered && !this.driving) {
       this.look.unlock();
@@ -1750,10 +1911,46 @@ export class CityScene {
     req?.catch(() => {});
   }
 
-  private onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.code);
+  private onKeyUp = (e: KeyboardEvent) => {
+    this.keys.delete(e.code);
+    if (e.code === 'Tab') this.closeWheel(true);
+  };
+
+  // 選盤開著時累計滑鼠移動（游標鎖著時 PointerLockControls 已停，鏡頭不轉）
+  private onWheelMove = (e: MouseEvent) => {
+    if (!this.wheel) return;
+    this.wheel.dx += e.movementX;
+    this.wheel.dy += e.movementY;
+    this.events.wheel(true, wheelSlot(this.wheel.dx, this.wheel.dy));
+  };
+
+  // 關選盤：choose 為 true 時換成指到的那格
+  private closeWheel(choose: boolean) {
+    if (!this.wheel) return;
+    const slot = wheelSlot(this.wheel.dx, this.wheel.dy);
+    this.wheel = null;
+    this.look.enabled = true;
+    this.events.wheel(false, null);
+    if (choose && slot) this.equip(slot);
+  }
 
   // 切到別的視窗時放開的鍵收不到 keyup，全部當成放開，不然會一直走
-  private onBlur = () => this.keys.clear();
+  private onBlur = () => {
+    this.keys.clear();
+    this.stopAiming();
+  };
+
+  // 停止連發、關狙擊鏡與選盤（失焦、暫停、回俯瞰、死掉、游標被放開）
+  private stopAiming() {
+    this.firing = false;
+    this.setScope(false);
+    this.closeWheel(false);
+  }
+
+  // 游標鎖被放開（Esc）：PointerLockControls 在選盤時關著、不會處理，這裡收掉
+  private onLockChange = () => {
+    if (!document.pointerLockElement) this.stopAiming();
+  };
 
   dispose() {
     this.disposed = true;
@@ -1762,11 +1959,16 @@ export class CityScene {
     if (this.carKit) disposeKit(this.carKit);
     this.dropAvatar();
     for (const id of [...this.peers.keys()]) this.removePeer(id);
-    for (const o of this.gunProps) o.traverse((m) => m instanceof THREE.Mesh && (m.geometry.dispose(), (m.material as THREE.Material).dispose()));
+    for (const o of this.gunProps) dropModel(this.scene, o);
     cancelAnimationFrame(this.frame);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
+    document.removeEventListener('mousemove', this.onWheelMove);
+    document.removeEventListener('pointerlockchange', this.onLockChange);
+    this.stopAiming();
+    if (this.held) dropModel(this.scene, this.held.obj);
+    for (const t of this.tracers) dropModel(this.scene, t.line);
     this.look.dispose();
     this.resizeObserver.disconnect();
     const el = this.labels.domElement;
@@ -2281,11 +2483,19 @@ export class CityScene {
 
   private onDown = (e: PointerEvent) => {
     this.downAt = { x: e.clientX, y: e.clientY };
+    // 走路鎖著游標時：左鍵按下就出手（拳頭、開槍；步槍按住連發），右鍵按住開狙擊鏡（S35）
+    if (this.mode !== 'walk' || !this.look.isLocked || this.wheel) return;
+    if (e.button === 0) {
+      this.firing = true;
+      this.attack();
+    } else if (e.button === 2 && this.weapon === 'sniper') this.setScope(true);
   };
 
   // 只有左鍵算點擊（右鍵是平移）；拖曳旋轉後放開也不算
   private onUp = (e: PointerEvent) => {
+    if (e.button === 2) this.setScope(false);
     if (e.button !== 0) return;
+    this.firing = false;
     if (Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) > 4) return;
     if (this.mode === 'choose') {
       const p = this.landingPoint(e);
@@ -2296,9 +2506,8 @@ export class CityScene {
     if (this.mode === 'walk') {
       // 暫停時（手機開著，沒有遮罩擋住畫面）點城市不鎖游標也不選建築，不然會在手機上面疊開詳細面板
       if (this.flight || this.paused) return;
-      // 鎖著時左鍵是攻擊（S35，使用者決定；開單改按 E）
+      // 鎖著時左鍵是攻擊（S35，使用者決定；開單改按 E），按下時已經出手
       if (!this.look.isLocked) this.lockPointer();
-      else this.punch();
       return;
     }
     this.events.pick(this.pick(e)?.key ?? null);
@@ -2336,7 +2545,11 @@ export class CityScene {
     else if (this.mode === 'walk') this.walk(dt);
     else this.controls.update();
     // 死亡畫面慢動作（S33）：只有自己一個人在城裡時才放慢世界——有別人時車流是共用的，放慢會拖到大家（主機）或被主機的車流一直拉回去
-    const world = this.dead !== null && this.alone ? dt * DEATH_SLOWMO : dt;
+    const slow = this.dead !== null ? DEATH_SLOWMO : this.wheel ? WHEEL_SLOWMO : 1;
+    const world = this.alone ? dt * slow : dt;
+    if (this.firing && this.weapon === 'rifle') this.attack();
+    this.updateHeld();
+    this.fadeTracers(dt);
     this.updatePeers(world);
     this.updateHp(dt);
     this.updateGuns(dt);

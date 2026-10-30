@@ -15,7 +15,7 @@ import CityPhone from '@/city/CityPhone.vue';
 import { CAR_VARIANTS, CityScene, isEditable, type CarHint, type CityMode } from '@/city/CityScene';
 import { layoutCity, type Building } from '@/city/layout';
 import { IDLE_EVERY, parsePeer, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
-import { allowHit, GUN_LABELS, MAX_HP, parseHits, parsePickups, type Gun, type Weapon } from '@/city/combat';
+import { allowHit, GUN_LABELS, GUNS, MAX_HP, parseHits, parsePickups, type Gun, type Weapon } from '@/city/combat';
 import { myTasks } from '@/city/phone';
 import type { TrafficEvent, TrafficWire } from '@/city/trafficSync';
 import type { Point } from '@/city/walk';
@@ -121,6 +121,15 @@ const hurtFlash = ref(0);
 // 手上的武器與身上每種槍的子彈（S35）
 const weapon = ref<'punch' | Gun>('punch');
 const ammo = ref<Partial<Record<Gun, number>>>({});
+// 換槍選盤（S35-3）：開著時是滑鼠指到的那格（還沒指 null），關著是 undefined；狙擊鏡
+const wheel = ref<Weapon | null | undefined>(undefined);
+const scoped = ref(false);
+// 選盤四格：上拳頭、右手槍、下步槍、左狙擊槍（跟 wheelSlot 一樣）
+const WHEEL_ITEMS: { w: Weapon; pos: string }[] = [
+  { w: 'punch', pos: 'top' },
+  ...GUNS.map((w, i) => ({ w, pos: ['right', 'bottom', 'left'][i]! }))
+];
+const weaponName = (w: Weapon) => (w === 'punch' ? '拳頭' : GUN_LABELS[w]);
 // 第三人稱的角色是登入者選的（存在帳號上，選單「選擇角色」改了馬上換）
 // watch 整個 user：每次存檔都換新物件，再選一次同一個也會呼叫（上次載入失敗時才會重試；成功過的同名不重載）
 const myAvatar = computed(() => (auth.user ? avatarOf(auth.user) : null));
@@ -139,6 +148,8 @@ onMounted(async () => {
     },
     car: (h) => (carHint.value = h),
     death: (d) => (dead.value = d),
+    wheel: (open, slot) => (wheel.value = open ? slot : undefined),
+    scope: (on) => (scoped.value = on),
     weapon: (w, a) => {
       weapon.value = w;
       ammo.value = a;
@@ -422,7 +433,7 @@ onBeforeUnmount(offChange);
             <n-button size="small" @click="scene?.cancelChoose()">取消</n-button>
           </template>
           <template v-else>
-            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換第一／第三人稱 · F 靠近車上車／下車 · T 手機 · M 地圖 · 左鍵 出拳 · E 準心對到的建築開單 · Esc 放開滑鼠</span>
+            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換第一／第三人稱 · F 靠近車上車／下車 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab／1～4 換武器 · 右鍵 狙擊鏡 · E 準心對到的建築開單 · Esc 放開滑鼠</span>
             <n-button size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
         </div>
@@ -432,6 +443,20 @@ onBeforeUnmount(offChange);
           <div class="hp-bar" :class="{ 'hp-bar--low': hp <= 40 }" :style="{ width: `${(hp / MAX_HP) * 100}%` }" />
         </div>
         <div v-if="hurtFlash" :key="hurtFlash" class="hurt-flash" />
+        <!-- 狙擊鏡（S35-3）：圓形視野外面塗黑、中間十字 -->
+        <div v-if="scoped" class="scope" aria-hidden="true" />
+        <!-- 換槍選盤（S35-3）：按住 Tab，滑鼠往哪邊就選哪格，放開換；身上沒有的那把是灰的 -->
+        <div v-if="wheel !== undefined" class="wheel" data-testid="city-wheel">
+          <div
+            v-for="it in WHEEL_ITEMS"
+            :key="it.w"
+            class="wheel-slot"
+            :class="[`wheel-slot--${it.pos}`, { 'wheel-slot--on': wheel === it.w, 'wheel-slot--off': it.w !== 'punch' && !ammo[it.w] }]"
+          >
+            <div class="wheel-name">{{ weaponName(it.w) }}</div>
+            <div v-if="it.w !== 'punch'" class="wheel-ammo">{{ ammo[it.w] ?? 0 }} 發</div>
+          </div>
+        </div>
         <div v-if="cityMode === 'walk' && !dead && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
           {{ GUN_LABELS[weapon] }} · {{ ammo[weapon] ?? 0 }}
         </div>
@@ -638,6 +663,72 @@ onBeforeUnmount(offChange);
   padding: 2px 10px;
   font-size: 13px;
   pointer-events: none;
+}
+/* 狙擊鏡：圓外塗黑，中間細十字 */
+.scope {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background:
+    linear-gradient(rgba(0, 0, 0, 0.85), rgba(0, 0, 0, 0.85)) center / 1px 100% no-repeat,
+    linear-gradient(rgba(0, 0, 0, 0.85), rgba(0, 0, 0, 0.85)) center / 100% 1px no-repeat,
+    radial-gradient(circle at center, transparent 0 34vmin, #000 34.3vmin);
+}
+/* 換槍選盤：畫面中央十字排四格 */
+.wheel {
+  position: absolute;
+  z-index: 4;
+  top: 50%;
+  left: 50%;
+  width: 300px;
+  height: 300px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: rgba(10, 12, 16, 0.55);
+  pointer-events: none;
+}
+.wheel-slot {
+  position: absolute;
+  width: 96px;
+  padding: 10px 0;
+  text-align: center;
+  border-radius: 10px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+  border: 2px solid transparent;
+  transform: translate(-50%, -50%);
+}
+.wheel-slot--top {
+  left: 50%;
+  top: 18%;
+}
+.wheel-slot--right {
+  left: 82%;
+  top: 50%;
+}
+.wheel-slot--bottom {
+  left: 50%;
+  top: 82%;
+}
+.wheel-slot--left {
+  left: 18%;
+  top: 50%;
+}
+.wheel-slot--on {
+  border-color: #ffd34d;
+  background: rgba(255, 211, 77, 0.22);
+}
+.wheel-slot--off {
+  opacity: 0.35;
+}
+.wheel-name {
+  font-weight: 700;
+  font-size: 15px;
+}
+.wheel-ammo {
+  font-size: 12px;
+  opacity: 0.8;
 }
 /* 被打：畫面邊緣閃一下紅 */
 .hurt-flash {

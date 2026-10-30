@@ -2,8 +2,9 @@
 // 別人的 data 是另一個分頁送的、伺服器不檢查（只補 from／user），所以這裡要當不可信資料驗過才用。
 
 import { AVATARS, type Avatar } from './avatars';
+import { GUNS, type Gun } from './combat';
 
-export const AVATAR_POSES = ['idle', 'walk', 'sprint', 'jump', 'die', 'punch'] as const;
+export const AVATAR_POSES = ['idle', 'walk', 'sprint', 'jump', 'die', 'punch', 'shoot'] as const;
 export type AvatarPose = (typeof AVATAR_POSES)[number];
 
 // off：離開城市頁（別人馬上移掉，不用等逾時）；orbit 只進在線名單，不畫在城裡
@@ -20,6 +21,7 @@ export interface PeerState {
   avatar: Avatar | null; // null：用帳號 id 輪流的那個
   hidden: boolean; // 分頁在背景：照樣顯示（使用者決定），但不當車流主機（背景分頁不畫也不跑車流）
   speed: number; // 開車的車速（S33：別人用它判斷有沒有被撞死）
+  gun: Gun | null; // 手上拿的槍（S35：畫在他手上）
 }
 
 // 線上格式：欄位縮短（每秒約 10 則 × 每個人）
@@ -34,6 +36,7 @@ export interface PeerWire {
   a?: Avatar;
   bg?: 1; // 分頁在背景
   s?: number; // 開車的車速（絕對值）
+  g?: Gun; // 手上拿的槍
 }
 
 export const SEND_EVERY = 0.1; // 走路、開車時多久送一次（秒）
@@ -51,7 +54,7 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
   if (typeof data !== 'object' || data === null) return null;
   const d = data as Record<string, unknown>;
   const avatar = AVATARS.includes(d.a as Avatar) ? (d.a as Avatar) : null;
-  const base: PeerState = { mode: 'off', x: 0, z: 0, heading: 0, jump: 0, pose: 'idle', variant: 0, avatar: null, hidden: d.bg === 1, speed: 0 };
+  const base: PeerState = { mode: 'off', x: 0, z: 0, heading: 0, jump: 0, pose: 'idle', variant: 0, avatar: null, hidden: d.bg === 1, speed: 0, gun: null };
   if (d.m === 'off') return base;
   if (d.m === 'orbit') return { ...base, mode: 'orbit', avatar };
   if (d.m !== 'walk' && d.m !== 'drive') return null;
@@ -67,7 +70,8 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     variant: typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < variants ? v : 0,
     avatar,
     hidden: base.hidden,
-    speed: finite(d.s) && d.s >= 0 && d.s < MAX_SPEED ? d.s : 0
+    speed: finite(d.s) && d.s >= 0 && d.s < MAX_SPEED ? d.s : 0,
+    gun: GUNS.includes(d.g as Gun) ? (d.g as Gun) : null
   };
 }
 
