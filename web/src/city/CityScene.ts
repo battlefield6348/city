@@ -492,23 +492,37 @@ function makeLeaves(): THREE.Points {
   return pts;
 }
 
-// 補血零食的模型（原點在中間，最大邊約 SNACK_SIZE × 2.2）：Food Kit 載好了用它（每次 clone 幾何，dropModel 會釋放），
+// 零食模型載好時做一次：幾何移到原點、縮到最大邊約 SNACK_SIZE × 2.2；三個 glb 的色票是同一張，只留一份
+function fitSnackKit(kit: SnackKit) {
+  let map: THREE.Texture | null = null;
+  for (const meshes of Object.values(kit)) {
+    const box = new THREE.Box3();
+    for (const km of meshes) {
+      km.geo.computeBoundingBox();
+      box.union(km.geo.boundingBox!);
+    }
+    const center = box.getCenter(new THREE.Vector3()).negate();
+    const k = (SNACK_SIZE * 2.2) / Math.max(...box.getSize(new THREE.Vector3()).toArray());
+    for (const km of meshes) {
+      km.geo.translate(center.x, center.y, center.z).scale(k, k, k);
+      if (!km.map) continue;
+      if (!map) map = km.map;
+      else if (km.map !== map) {
+        (km.map.image as { close?: () => void } | undefined)?.close?.();
+        km.map.dispose();
+        km.map = map;
+      }
+    }
+  }
+}
+
+// 補血零食的模型（原點在中間）：Food Kit 載好了用它（每次 clone 幾何，dropModel 會釋放），
 // 還沒載好或載入失敗就用基本幾何拼的
 function makeSnack(kind: Snack, kit: SnackKit | null): THREE.Group {
   const g = new THREE.Group();
   const meshes = kit?.[kind];
   if (meshes?.length) {
-    const box = new THREE.Box3();
-    for (const km of meshes) box.union((km.geo.boundingBox ?? (km.geo.computeBoundingBox(), km.geo.boundingBox!)));
-    const size = box.getSize(new THREE.Vector3());
-    const k = (SNACK_SIZE * 2.2) / Math.max(size.x, size.y, size.z);
-    const center = box.getCenter(new THREE.Vector3());
-    for (const km of meshes) {
-      const m = new THREE.Mesh(km.geo.clone(), new THREE.MeshLambertMaterial({ map: km.map, color: km.color }));
-      m.scale.setScalar(k);
-      m.position.copy(center).multiplyScalar(-k);
-      g.add(m);
-    }
+    for (const km of meshes) g.add(new THREE.Mesh(km.geo.clone(), new THREE.MeshLambertMaterial({ map: km.map, color: km.color })));
     return g;
   }
   const r = SNACK_SIZE;
@@ -1023,8 +1037,9 @@ export class CityScene {
       .then((snacks) => {
         // 零食是撿到、掉出來時才建模型，不用重建城市
         const kit = Object.fromEntries(SNACK_KINDS.map((k, i) => [k, snacks[i]!])) as SnackKit;
-        if (this.disposed) disposeKit(kit);
-        else this.snackKit = kit;
+        if (this.disposed) return disposeKit(kit);
+        fitSnackKit(kit);
+        this.snackKit = kit;
       })
       .catch((err) => console.error('零食模型載入失敗，改用基本幾何', err));
   }

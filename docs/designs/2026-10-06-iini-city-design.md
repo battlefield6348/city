@@ -541,7 +541,7 @@ S36 code review 後（2026-10-30）：沒有 Critical。使用者決定搭電梯
 
 使用者 2026-10-30 決定：S36-6 的零食改用素材，不用程式裡的基本幾何拼；用 Kenney Food Kit 2.0（CC0，使用者用瀏覽器下載，官網擋程式下載）。素材包沒有洋芋片袋、杯麵，使用者挑：汽水 `soda-can`（取代洋芋片，一樣 +20）、珍珠奶茶 `frappe`（有蓋子和吸管的飲料杯）、泡麵 `bowl-broth`（有配料的拉麵碗）。
 
-假設：只放用到的三個 glb、共用的 `Textures/colormap.png` 和 `License.txt`（共 84 KB），放在 `web/public/models/food-kit/`；模型縮到最大邊跟原本幾何拼的一樣大（約 0.2 單位），原點放在中間；跟車、樹一樣在 `loadKits` 載入，但載完不重建城市（零食是彈出、撿到時才建模型）；還沒載好時彈出的照舊用幾何拼的（洋芋片袋改成紅色鋁罐）；線上的種類索引不變（第 0 種從洋芋片變汽水），舊版分頁收到只是名稱不同。
+假設：只放用到的三個 glb、共用的 `Textures/colormap.png` 和 `License.txt`（共約 65 KB），放在 `web/public/models/food-kit/`；模型縮到最大邊跟原本幾何拼的一樣大（約 0.2 單位），原點放在中間；跟車、樹一樣在 `loadKits` 載入，但載完不重建城市（零食是彈出、撿到時才建模型）；還沒載好時彈出的照舊用幾何拼的（洋芋片袋改成紅色鋁罐）；線上的種類索引不變（第 0 種從洋芋片變汽水），舊版分頁收到只是名稱不同。
 
 - **S37-1** 零食換成 Food Kit 模型
   - 檔案：`web/public/models/food-kit/`（新：`soda-can`、`frappe`、`bowl-broth`、貼圖、`License.txt`）、`web/src/city/snacks.ts`（洋芋片改汽水）、`web/src/city/snacks.test.ts`、`web/src/city/CityScene.ts`（載入、`makeSnack` 用模型）
