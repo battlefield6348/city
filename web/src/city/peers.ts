@@ -1,0 +1,79 @@
+// 城市多人在線（S32）：自己的狀態怎麼送、別人的狀態怎麼收（純函式，不碰 Three.js）。
+// 別人的 data 是另一個分頁送的、伺服器不檢查（只補 from／user），所以這裡要當不可信資料驗過才用。
+
+import { AVATARS, type Avatar } from './avatars';
+
+export const AVATAR_POSES = ['idle', 'walk', 'sprint', 'jump'] as const;
+export type AvatarPose = (typeof AVATAR_POSES)[number];
+
+// off：離開城市頁（別人馬上移掉，不用等逾時）；orbit 只進在線名單，不畫在城裡
+export type PeerMode = 'orbit' | 'walk' | 'drive' | 'off';
+
+export interface PeerState {
+  mode: PeerMode;
+  x: number;
+  z: number;
+  heading: number;
+  jump: number; // 跳躍的離地高度
+  pose: AvatarPose;
+  variant: number; // 開哪款車
+  avatar: Avatar | null; // null：用帳號 id 輪流的那個
+}
+
+// 線上格式：欄位縮短（每秒約 10 則 × 每個人）
+export interface PeerWire {
+  m: PeerMode;
+  x?: number;
+  z?: number;
+  h?: number;
+  j?: number;
+  p?: AvatarPose;
+  v?: number;
+  a?: Avatar;
+}
+
+export const SEND_EVERY = 0.1; // 走路、開車時多久送一次（秒）
+export const IDLE_EVERY = 1; // 狀態沒變時多久送一次，讓別人知道還在
+export const STALE_AFTER = 5; // 多久沒收到就當離開了（斷線沒發 left、分頁睡著）
+export const TELEPORT = 5; // 一次差這麼遠就直接跳過去（剛出現、「前往」、重新落地）
+const MAX_COORD = 10000;
+const MAX_JUMP = 2;
+
+const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < MAX_COORD;
+
+/** 驗證別人送來的狀態；位置、朝向壞掉整則不收，角色、動作、車款不認得就用預設。 */
+export function parsePeer(data: unknown, variants: number): PeerState | null {
+  if (typeof data !== 'object' || data === null) return null;
+  const d = data as Record<string, unknown>;
+  const base: PeerState = { mode: 'off', x: 0, z: 0, heading: 0, jump: 0, pose: 'idle', variant: 0, avatar: null };
+  const avatar = AVATARS.includes(d.a as Avatar) ? (d.a as Avatar) : null;
+  if (d.m === 'off') return base;
+  if (d.m === 'orbit') return { ...base, mode: 'orbit', avatar };
+  if (d.m !== 'walk' && d.m !== 'drive') return null;
+  if (!finite(d.x) || !finite(d.z) || !finite(d.h)) return null;
+  const v = d.v;
+  return {
+    mode: d.m,
+    x: d.x,
+    z: d.z,
+    heading: d.h,
+    jump: finite(d.j) ? Math.min(Math.max(d.j, 0), MAX_JUMP) : 0,
+    pose: AVATAR_POSES.includes(d.p as AvatarPose) ? (d.p as AvatarPose) : 'idle',
+    variant: typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < variants ? v : 0,
+    avatar
+  };
+}
+
+interface Pose {
+  x: number;
+  z: number;
+  heading: number;
+}
+
+/** 畫出來的位置每格往收到的位置靠近（約 0.1 秒追上，訊息間隔一樣），朝向走短的那邊；差太遠直接跳過去。 */
+export function approach(cur: Pose, target: Pose, dt: number): Pose {
+  if (Math.hypot(target.x - cur.x, target.z - cur.z) > TELEPORT) return { ...target };
+  const k = Math.min(1, dt * 12);
+  const turn = Math.atan2(Math.sin(target.heading - cur.heading), Math.cos(target.heading - cur.heading));
+  return { x: cur.x + (target.x - cur.x) * k, z: cur.z + (target.z - cur.z) * k, heading: cur.heading + turn * k };
+}

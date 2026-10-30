@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+
+import { approach, parsePeer, TELEPORT } from './peers';
+
+describe('parsePeer', () => {
+  it('走路、開車、俯瞰的狀態照收', () => {
+    expect(parsePeer({ m: 'walk', x: 1.5, z: -2, h: 0.3, j: 0.2, p: 'sprint', a: 'female-b' }, 7)).toEqual({
+      mode: 'walk', x: 1.5, z: -2, heading: 0.3, jump: 0.2, pose: 'sprint', variant: 0, avatar: 'female-b'
+    });
+    expect(parsePeer({ m: 'drive', x: 3, z: 4, h: -1, v: 6, a: 'male-a' }, 7)).toMatchObject({ mode: 'drive', variant: 6 });
+    expect(parsePeer({ m: 'orbit', a: 'male-a' }, 7)).toMatchObject({ mode: 'orbit' });
+    expect(parsePeer({ m: 'off' }, 7)).toMatchObject({ mode: 'off' });
+  });
+
+  it('別人送的是不可信資料：不認得的值退回預設、壞掉的位置整則不收', () => {
+    // 角色、動作不認得就不用它的
+    expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, p: 'dance', a: '<img onerror=x>' }, 7)).toMatchObject({ pose: 'idle', avatar: null, jump: 0 });
+    // 車款超出範圍或不是整數
+    expect(parsePeer({ m: 'drive', x: 0, z: 0, h: 0, v: 7 }, 7)).toMatchObject({ variant: 0 });
+    expect(parsePeer({ m: 'drive', x: 0, z: 0, h: 0, v: 1.5 }, 7)).toMatchObject({ variant: 0 });
+    // 跳太高夾住
+    expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, j: 99 }, 7)).toMatchObject({ jump: 2 });
+    for (const bad of [
+      null, 5, 'walk', {}, { m: 'fly', x: 0, z: 0, h: 0 },
+      { m: 'walk', x: '1', z: 0, h: 0 }, { m: 'walk', x: NaN, z: 0, h: 0 }, { m: 'walk', x: 0, z: 1e9, h: 0 },
+      { m: 'drive', x: 0, z: 0 }
+    ]) {
+      expect(parsePeer(bad, 7)).toBeNull();
+    }
+  });
+});
+
+describe('approach', () => {
+  it('每格往目標靠近一部分，不會超過', () => {
+    const p = approach({ x: 0, z: 0, heading: 0 }, { x: 3, z: 0, heading: 0 }, 1 / 60);
+    expect(p.x).toBeGreaterThan(0);
+    expect(p.x).toBeLessThan(3);
+    expect(approach({ x: 0, z: 0, heading: 0 }, { x: 1, z: 0, heading: 0 }, 1).x).toBe(1);
+  });
+
+  it('朝向走短的那邊（3.1 到 −3.1 不繞一大圈）', () => {
+    const h = approach({ x: 0, z: 0, heading: 3.1 }, { x: 0, z: 0, heading: -3.1 }, 1 / 60).heading;
+    expect(Math.abs(h)).toBeGreaterThan(3.1);
+  });
+
+  it('離太遠（傳送、剛出現）直接跳過去', () => {
+    expect(approach({ x: 0, z: 0, heading: 0 }, { x: TELEPORT + 1, z: 0, heading: 2 }, 1 / 60)).toEqual({ x: TELEPORT + 1, z: 0, heading: 2 });
+  });
+});

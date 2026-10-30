@@ -451,6 +451,7 @@ S23 實作與 code review 後（2026-10-28）：車模型正面是 +z；素材 7
 - **S32-2** 看得到別人並互相擋
   - 檔案：`web/src/realtime.ts`（送、收 city／left）、`web/src/city/`（別人的角色與車、名牌、插值、碰撞）、`web/src/views/CityView.vue`（在線名單）
   - 驗證：`npm test && npm run build`；playwright 開兩個帳號的瀏覽器，一邊走路、開車，另一邊看得到角色、名牌、車並被擋住，截圖
+  - commit：`feat: 城市看得到其他在線的人並互相擋（S32-2）`
 - **S32-3** 車流同步
   - 檔案：`web/src/city/`（選主機、主機廣播車流、其他分頁照畫、撞擊送給主機、換主機）
   - 驗證：`npm test && npm run build`；playwright 兩個瀏覽器看到同一批車、一邊撞開車另一邊看得到、主機關掉後車流繼續跑，截圖

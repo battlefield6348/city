@@ -1,5 +1,6 @@
 // 即時同步：連 /api/ws，別人改了資料就通知各頁面重新抓。
 // 通知只說「哪種資料、哪張單變了」（使用者決定），所以頁面自己決定要重抓什麼。
+// 同一條連線也收送城市裡的多人狀態（S32，sendCity／onCity）。
 
 export interface ChangeEvent {
   type: 'changed' | 'resync';
@@ -18,6 +19,11 @@ export const clientId =
 
 const CLOSE_UNAUTHORIZED = 4401;
 const handlers = new Set<(e: ChangeEvent) => void>();
+
+// 城市多人在線：別人的狀態（from 是連線編號、user 是伺服器補的帳號 id，data 不可信）或某條連線斷了
+export type CityEvent = { type: 'city'; from: number; user: number; data: unknown } | { type: 'left'; from: number };
+const cityHandlers = new Set<(e: CityEvent) => void>();
+let ready = false;
 let socket: WebSocket | null = null;
 let token: string | null = null;
 let retry = 0;
@@ -38,8 +44,12 @@ function open() {
   ws.onmessage = (msg) => {
     // 伺服器的 type 還有 ready（只在這裡處理），所以先當成任意字串
     const e = JSON.parse(msg.data) as Omit<ChangeEvent, 'type'> & { type: string };
-    if (e.type === 'ready') {
+    if (e.type === 'city' || e.type === 'left') {
+      const ce = e as unknown as CityEvent;
+      cityHandlers.forEach((h) => h(ce));
+    } else if (e.type === 'ready') {
       retry = 0;
+      ready = true;
       // 重連成功：斷線期間可能漏了通知，叫各頁面整個重抓一次
       if (everConnected) emit({ type: 'resync' });
       everConnected = true;
@@ -50,6 +60,7 @@ function open() {
   ws.onclose = (ev) => {
     if (socket !== ws) return;
     socket = null;
+    ready = false;
     // 只有 4401（token 失效：登出、被停用）不重連，等 start() 拿到新 token；
     // 4408（登入逾時）、1011（伺服器暫時出錯）、斷網都照常退避重連
     if (ev.code === CLOSE_UNAUTHORIZED || !token) return;
@@ -72,7 +83,19 @@ export function stop() {
   clearTimeout(retryTimer);
   const ws = socket;
   socket = null;
+  ready = false;
   ws?.close();
+}
+
+// sendCity 送自己在城市裡的狀態；還沒登入好（連線中、斷線）就丟掉，下一則會補上
+export function sendCity(data: object) {
+  if (socket && ready) socket.send(JSON.stringify({ type: 'city', data }));
+}
+
+// onCity 收別人的城市狀態與離開；回傳取消訂閱
+export function onCity(handler: (e: CityEvent) => void): () => void {
+  cityHandlers.add(handler);
+  return () => cityHandlers.delete(handler);
 }
 
 // onChange 收到別人造成的變更就呼叫 handler；回傳取消訂閱

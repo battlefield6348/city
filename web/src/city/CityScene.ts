@@ -12,6 +12,7 @@ import { avatarModelUrl, type Avatar } from './avatars';
 import { addCar, carPose, createTraffic, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
 import { CAR_RADIUS, carBox, drive, knock, slide, stopAtCars, type DriveState, type Slide } from './drive';
 import { blockers, clearDistance, landingSpot, moveWithin, PLAYER_RADIUS, walkBounds, type Box, type Point } from './walk';
+import { approach, type AvatarPose, type PeerState, type PeerWire } from './peers';
 
 // 配色：SimCity 的分區色（住宅綠、商業藍、公共紫、工業琥珀）對應單的類型；其餘都是安靜的中性色
 export const TYPE_COLORS: Record<'story' | 'task' | 'feature' | 'bug', string> = {
@@ -100,6 +101,8 @@ const CHASE_HEIGHT = 0.9;
 const CHASE_LOOK_AHEAD = 2;
 const KNOCK_KEEP = 0.5; // 撞開別的車後自己剩幾成速度
 const WRECK_SECONDS = 15; // 被撞開的車滑停後多久消失（使用者決定；你自己下車停的車不會）
+const PEER_TAG_GAP = 0.12; // 別人的名牌在頭上多高
+const PEER_CAR_TAG = 0.75; // 開車時名牌在車頂上方
 const AVATAR_HIDE_WITHIN = 0.3; // 第三人稱鏡頭被拉到這麼近（背貼牆）時不畫角色，不然鏡頭在頭裡面
 // 甩尾（S30）：側滑超過 SKID_SLIP 才在兩個後輪畫輪胎痕；最多 SKID_MAX 段（舊的被覆寫），SKID_SECONDS 秒淡成路面色
 const SKID_SLIP = 1.5;
@@ -113,7 +116,6 @@ const CHASE_SLIDE = 0.5; // 側滑時追車鏡頭往行進方向偏多少（0 �
 // 跳躍（S30）：只是眼高的拋物線，約 0.5 秒落地、最高約 1 公尺；碰撞照舊只看 2D 方框，跳不上建築
 const JUMP_SPEED = 2.15;
 const GRAVITY = 8.6;
-type AvatarPose = 'idle' | 'walk' | 'sprint' | 'jump';
 // 俯瞰與行走的相機、霧：行走時近處要看得清楚（near 小），遠處早點淡出
 interface View {
   fov: number;
@@ -200,6 +202,48 @@ function disposeObject(root: THREE.Object3D) {
   });
 }
 
+// 角色：骨架動畫的 glTF 場景、動作（站／走／跑／跳）、目前的動作；自己和別人（S32）共用
+interface Rig {
+  root: THREE.Object3D;
+  mixer: THREE.AnimationMixer;
+  actions: Record<AvatarPose, THREE.AnimationAction>;
+  pose: AvatarPose;
+}
+
+// 載入一個角色：縮到 AVATAR_HEIGHT、投影子、先站著
+async function loadRig(name: Avatar): Promise<Rig> {
+  const gltf = await new GLTFLoader().loadAsync(avatarModelUrl(name));
+  const root = gltf.scene;
+  root.scale.setScalar(AVATAR_HEIGHT / new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3()).y);
+  root.traverse((o) => (o.castShadow = o instanceof THREE.Mesh));
+  const mixer = new THREE.AnimationMixer(root);
+  const action = (name: AvatarPose) => mixer.clipAction(THREE.AnimationClip.findByName(gltf.animations, name)!);
+  const actions = { idle: action('idle'), walk: action('walk'), sprint: action('sprint'), jump: action('jump') };
+  // 跳躍動畫（0.5 秒）跟滯空時間差不多，播一次停在最後一格
+  actions.jump.setLoop(THREE.LoopOnce, 1);
+  actions.jump.clampWhenFinished = true;
+  actions.idle.play();
+  return { root, mixer, actions, pose: 'idle' };
+}
+
+// 換動作：交叉淡入
+function setPose(rig: Rig, pose: AvatarPose) {
+  if (pose === rig.pose) return;
+  rig.actions[pose].reset().play().crossFadeFrom(rig.actions[rig.pose], 0.2, false);
+  rig.pose = pose;
+}
+
+// 車輪底部貼地要抬多高：模型原點不在輪子底
+function carLift(meshes: KitMesh[]) {
+  const bottom = Math.min(
+    ...meshes.map((km) => {
+      km.geo.computeBoundingBox();
+      return km.geo.boundingBox!.min.y;
+    })
+  );
+  return -bottom * CAR_SCALE;
+}
+
 function disposeModels(set: ModelSet) {
   disposeKit(set.meshes);
   for (const byType of Object.values(set.accents)) for (const tex of Object.values(byType)) tex.dispose();
@@ -235,6 +279,16 @@ interface Decor {
 }
 
 // 模型的一個 mesh：節點位移已烘進幾何
+// 別人（S32）：state 是收到的、shown 是畫出來的（每格往 state 靠近）；rigName 是要的角色（載入中 rig 還是 null）
+interface Peer {
+  state: PeerState;
+  shown: { x: number; z: number; heading: number };
+  tag: CSS2DObject;
+  rig: Rig | null;
+  rigName: Avatar | null;
+  car: { obj: THREE.Group; variant: number; lift: number } | null;
+}
+
 interface KitMesh {
   geo: THREE.BufferGeometry;
   map: THREE.Texture | null;
@@ -256,6 +310,7 @@ const DECOR_URL = KIT_URLS.suburban;
 // 路上的車：Kenney Car Kit（CC0），一般車款；同一個縮放（約 4.3 公尺長的轎車），車款之間的大小差保留
 const CAR_URL = `${import.meta.env.BASE_URL}models/car-kit/`;
 const CAR_MODELS = ['sedan', 'taxi', 'suv', 'van', 'hatchback-sports', 'police', 'delivery'];
+export const CAR_VARIANTS = CAR_MODELS.length;
 const CAR_SCALE = 0.45;
 // 換成類型色的色格（欄, 列；色票 8 欄 × 4 列）：Suburban 的綠屋頂；Commercial 的一樓底座與屋頂面（深灰）、遮雨棚（綠）。
 // 牆的白、窗框的灰紫不動，看起來跟官網一樣，只有點綴帶類型色（查證見設計文件 S21「開工前提查證結果」）
@@ -399,9 +454,11 @@ export class CityScene {
   private thirdPerson = false;
   // 第三人稱看到的自己（avatarName 是目前要的角色）：載入前或載入失敗時第三人稱照樣能用，只是看不到角色
   private avatarName: Avatar | null = null;
-  private avatar: {
-    root: THREE.Object3D; mixer: THREE.AnimationMixer; actions: Record<AvatarPose, THREE.AnimationAction>; pose: AvatarPose;
-  } | null = null;
+  private avatar: Rig | null = null;
+  // 自己這格的動作（S32 送給別人；角色還沒載入也照算）
+  private myPose: AvatarPose = 'idle';
+  // 別人（S32，連線編號 → 收到的狀態、畫出來的位置、名牌、角色或車）；不在 city 群組裡，重建不動
+  private peers = new Map<number, Peer>();
   private flight: {
     from: THREE.Vector3; to: THREE.Vector3; fromLook: THREE.Vector3; toLook: THREE.Vector3;
     fromFov: number; toFov: number; start: number; done: () => void;
@@ -518,21 +575,11 @@ export class CityScene {
   setAvatar(name: Avatar) {
     if (name === this.avatarName) return;
     this.avatarName = name;
-    new GLTFLoader()
-      .loadAsync(avatarModelUrl(name))
-      .then((gltf) => {
-        const root = gltf.scene;
+    loadRig(name)
+      .then((rig) => {
+        const root = rig.root;
         if (this.disposed || this.avatarName !== name) return disposeObject(root);
-        root.scale.setScalar(AVATAR_HEIGHT / new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3()).y);
-        root.traverse((o) => (o.castShadow = o instanceof THREE.Mesh));
         root.visible = false;
-        const mixer = new THREE.AnimationMixer(root);
-        const action = (name: AvatarPose) => mixer.clipAction(THREE.AnimationClip.findByName(gltf.animations, name)!);
-        const actions = { idle: action('idle'), walk: action('walk'), sprint: action('sprint'), jump: action('jump') };
-        // 跳躍動畫（0.5 秒）跟滯空時間差不多，播一次停在最後一格
-        actions.jump.setLoop(THREE.LoopOnce, 1);
-        actions.jump.clampWhenFinished = true;
-        actions.idle.play();
         // 行走中換角色：站在原地、面向原本的方向
         if (this.avatar) {
           root.position.copy(this.avatar.root.position);
@@ -540,7 +587,7 @@ export class CityScene {
         }
         this.dropAvatar();
         this.scene.add(root);
-        this.avatar = { root, mixer, actions, pose: 'idle' };
+        this.avatar = rig;
       })
       .catch((err) => {
         console.error('角色模型載入失敗，第三人稱看不到角色', err);
@@ -554,6 +601,130 @@ export class CityScene {
     this.scene.remove(this.avatar.root);
     disposeObject(this.avatar.root);
     this.avatar = null;
+  }
+
+  /** 自己現在的狀態（S32 送給別人）：飛行中、選點、俯瞰都算 orbit；座標取到小數兩位，沒動時字串一樣、不用重送。 */
+  myState(): PeerWire {
+    const a = this.avatarName ?? undefined;
+    if (this.mode !== 'walk' || this.flight) return { m: 'orbit', a };
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    const d = this.driving;
+    if (d) return { m: 'drive', x: r2(d.state.x), z: r2(d.state.z), h: r2(d.state.heading), v: d.car.variant, a };
+    const look = this.camera.getWorldDirection(new THREE.Vector3());
+    const h = this.avatar?.root.rotation.y ?? Math.atan2(look.x, look.z);
+    return { m: 'walk', x: r2(this.eye.x), z: r2(this.eye.z), h: r2(h), j: r2(this.jumpY), p: this.myPose, a };
+  }
+
+  /** 別人的狀態（S32）：走路畫角色、開車畫車，頭上有名牌；不是走路、開車就移掉。 */
+  setPeer(id: number, name: string, avatar: Avatar, state: PeerState) {
+    if (state.mode !== 'walk' && state.mode !== 'drive') return this.removePeer(id);
+    let p = this.peers.get(id);
+    if (!p) {
+      const el = document.createElement('div');
+      el.className = 'city-peer-tag';
+      const tag = new CSS2DObject(el);
+      this.scene.add(tag);
+      p = { state, shown: { x: state.x, z: state.z, heading: state.heading }, tag, rig: null, rigName: null, car: null };
+      this.peers.set(id, p);
+    }
+    // 名字來自伺服器補的帳號 id，不是對方送的；用 textContent 不當 HTML
+    p.tag.element.textContent = name;
+    p.state = state;
+    if (state.mode === 'walk') {
+      this.dropPeerCar(p);
+      this.loadPeerRig(id, p, avatar);
+    } else {
+      this.dropPeerRig(p);
+      // 車模型還沒載入時 car 是 null，下一則再試
+      if (p.car?.variant !== state.variant) {
+        this.dropPeerCar(p);
+        p.car = this.makePeerCar(state.variant);
+      }
+    }
+  }
+
+  removePeer(id: number) {
+    const p = this.peers.get(id);
+    if (!p) return;
+    this.dropPeerRig(p);
+    this.dropPeerCar(p);
+    this.scene.remove(p.tag);
+    p.tag.element.remove();
+    this.peers.delete(id);
+  }
+
+  // 載入失敗不重試（每秒十則，重試會一直打）：只剩名牌
+  private loadPeerRig(id: number, p: Peer, avatar: Avatar) {
+    if (p.rigName === avatar) return;
+    p.rigName = avatar;
+    loadRig(avatar)
+      .then((rig) => {
+        if (this.disposed || this.peers.get(id) !== p || p.rigName !== avatar) return disposeObject(rig.root);
+        if (p.rig) {
+          this.scene.remove(p.rig.root);
+          disposeObject(p.rig.root);
+        }
+        p.rig = rig;
+        this.scene.add(rig.root);
+      })
+      .catch((err) => console.error('別人的角色模型載入失敗', err));
+  }
+
+  private dropPeerRig(p: Peer) {
+    if (p.rig) {
+      p.rig.mixer.stopAllAction();
+      this.scene.remove(p.rig.root);
+      disposeObject(p.rig.root);
+    }
+    p.rig = null;
+    p.rigName = null;
+  }
+
+  // 一台車：幾何、貼圖共用 carKit 的原件（不釋放），只建自己的材質
+  private makePeerCar(variant: number): Peer['car'] {
+    const meshes = this.carKit?.[CAR_MODELS[variant]!];
+    if (!meshes) return null;
+    const obj = new THREE.Group();
+    for (const km of meshes) {
+      const mesh = new THREE.Mesh(km.geo, new THREE.MeshLambertMaterial({ map: km.map, color: km.color }));
+      mesh.castShadow = true;
+      obj.add(mesh);
+    }
+    obj.scale.setScalar(CAR_SCALE);
+    this.scene.add(obj);
+    return { obj, variant, lift: carLift(meshes) };
+  }
+
+  private dropPeerCar(p: Peer) {
+    if (!p.car) return;
+    this.scene.remove(p.car.obj);
+    for (const m of p.car.obj.children) ((m as THREE.Mesh).material as THREE.Material).dispose();
+    p.car = null;
+  }
+
+  // 每格：畫出來的位置往收到的位置靠近，角色換動作，名牌跟著
+  private updatePeers(dt: number) {
+    for (const p of this.peers.values()) {
+      p.shown = approach(p.shown, p.state, dt);
+      const { x, z, heading } = p.shown;
+      const ground = this.groundAt(p.shown);
+      if (p.rig) {
+        p.rig.root.position.set(x, ground + p.state.jump, z);
+        p.rig.root.rotation.set(0, heading, 0);
+        setPose(p.rig, p.state.pose);
+        p.rig.mixer.update(dt);
+      }
+      if (p.car) {
+        p.car.obj.position.set(x, p.car.lift, z);
+        p.car.obj.rotation.set(0, heading, 0);
+      }
+      p.tag.position.set(x, ground + (p.state.mode === 'drive' ? PEER_CAR_TAG : AVATAR_HEIGHT + PEER_TAG_GAP + p.state.jump), z);
+    }
+  }
+
+  // 別人畫出來的位置（碰撞用）：走路的人、開的車
+  private peerPoses(mode: 'walk' | 'drive'): Point[] {
+    return [...this.peers.values()].filter((p) => p.state.mode === mode).map((p) => p.shown);
   }
 
   // 載入完成：場景已經 dispose 就放掉，否則記下來並重建
@@ -790,9 +961,12 @@ export class CityScene {
     const others = tr.cars.filter((c) => c !== d.car);
     const before = d.state;
     const input = { throttle, steer, handbrake: this.keys.has('Space') };
-    const { hit, ...state } = drive(before, input, dt, this.driveBoxes, this.walkArea!, others.map((c) => carPose(tr, c)));
+    // 別人的車和人排在車流後面：撞到只會停，不會撞開（位置由他自己的分頁決定）
+    // shortcut: 人也用車的半徑算（2 × CAR_RADIUS），車頭離人約 30 公分就停；要更準再給 drive 每個障礙自己的半徑
+    const poses = [...others.map((c) => carPose(tr, c)), ...this.peerPoses('drive'), ...this.peerPoses('walk')];
+    const { hit, ...state } = drive(before, input, dt, this.driveBoxes, this.walkArea!, poses);
     d.state = state;
-    if (hit !== null && before.speed !== 0) this.knockCar(others[hit]!, before);
+    if (hit !== null && hit < others.length && before.speed !== 0) this.knockCar(others[hit]!, before);
     d.car.free = { x: d.state.x, z: d.state.z, heading: d.state.heading };
     const pos = this.eye;
     pos.x = d.state.x;
@@ -897,10 +1071,10 @@ export class CityScene {
     if (!tr || !this.walkArea) return;
     this.clearWrecks(tr, dt);
     if (!this.slides.size) return;
-    const person = this.mode === 'walk' && !this.driving && !this.flight ? [this.eye] : [];
+    const person = [...(this.mode === 'walk' && !this.driving && !this.flight ? [this.eye] : []), ...this.peerPoses('walk')];
     for (const [car, v] of this.slides) {
       const from = car.free!;
-      const others = tr.cars.filter((c) => c !== car).map((c) => carPose(tr, c));
+      const others = [...tr.cars.filter((c) => c !== car).map((c) => carPose(tr, c)), ...this.peerPoses('drive')];
       const r = slide(from, v, dt, this.driveBoxes, this.walkArea, others);
       // 人擋車：圓碰到，或人落進停著的車擋人的方框（斜著靠近時圓還沒碰到、方框已經包住人）
       const box = carBox(r.pose, PLAYER_RADIUS);
@@ -978,6 +1152,9 @@ export class CityScene {
       // 車流的車擋人（停著的車已經在 walkBoxes 裡）
       const tr = this.traffic?.state;
       if (tr) p = stopAtCars(pos, p, tr.cars.filter((c) => !c.free).map((c) => carPose(tr, c)), CAR_RADIUS + PLAYER_RADIUS);
+      // 別人的車和人也擋（S32）
+      p = stopAtCars(pos, p, this.peerPoses('drive'), CAR_RADIUS + PLAYER_RADIUS);
+      p = stopAtCars(pos, p, this.peerPoses('walk'), 2 * PLAYER_RADIUS);
       pos.x = p.x;
       pos.z = p.z;
     }
@@ -990,7 +1167,8 @@ export class CityScene {
     }
     pos.y = base + (this.groundAt(pos) + EYE_HEIGHT - base) * Math.min(1, dt * 12) + this.jumpY;
     this.camera.position.copy(this.viewpoint(look));
-    this.updateAvatar(move, running, dt);
+    this.myPose = this.jumpY ? 'jump' : !move ? 'idle' : running ? 'sprint' : 'walk';
+    this.updateAvatar(move, dt);
     this.updateSigns();
     this.updateTarget();
   }
@@ -1018,7 +1196,7 @@ export class CityScene {
   }
 
   // 第三人稱的角色：站在人的位置、轉向移動方向，依移動與否、有沒有按 Shift 換站／走／跑
-  private updateAvatar(move: Point | null, running: boolean, dt: number) {
+  private updateAvatar(move: Point | null, dt: number) {
     const a = this.avatar;
     if (!a) return;
     const cam = this.camera.position;
@@ -1028,11 +1206,7 @@ export class CityScene {
       const turn = Math.atan2(move.x, move.z) - a.root.rotation.y;
       a.root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 12);
     }
-    const pose: AvatarPose = this.jumpY ? 'jump' : !move ? 'idle' : running ? 'sprint' : 'walk';
-    if (pose !== a.pose) {
-      a.actions[pose].reset().play().crossFadeFrom(a.actions[a.pose], 0.2, false);
-      a.pose = pose;
-    }
+    setPose(a, this.myPose);
     a.mixer.update(dt);
   }
 
@@ -1118,6 +1292,7 @@ export class CityScene {
     if (this.decorKit) disposeKit(this.decorKit);
     if (this.carKit) disposeKit(this.carKit);
     this.dropAvatar();
+    for (const id of [...this.peers.keys()]) this.removePeer(id);
     cancelAnimationFrame(this.frame);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
@@ -1401,14 +1576,7 @@ export class CityScene {
       const meshes = kit[name]!;
       const mine = cars.filter((c) => c.variant === v);
       if (!mine.length) return;
-      // 車輪底部貼地：模型原點不在輪子底
-      const bottom = Math.min(
-        ...meshes.map((km) => {
-          km.geo.computeBoundingBox();
-          return km.geo.boundingBox!.min.y;
-        })
-      );
-      const lift = -bottom * CAR_SCALE;
+      const lift = carLift(meshes);
       const placeholders = mine.map(() => ({ x: 0, y: 0, z: 0 }));
       const group = meshes.map((km) => {
         const mesh = this.addDecor(km.geo.clone(), new THREE.MeshLambertMaterial({ map: km.map, color: km.color }), placeholders, true)!;
@@ -1430,6 +1598,8 @@ export class CityScene {
       const d = this.driving?.state;
       list.push(d ? { x: d.x, z: d.z, r: CAR_RADIUS } : { x: this.eye.x, z: this.eye.z, r: PLAYER_RADIUS });
     }
+    for (const p of this.peerPoses('walk')) list.push({ x: p.x, z: p.z, r: PLAYER_RADIUS });
+    for (const p of this.peerPoses('drive')) list.push({ x: p.x, z: p.z, r: CAR_RADIUS });
     return list;
   }
 
@@ -1699,6 +1869,7 @@ export class CityScene {
     else if (this.mode === 'walk' && this.driving) this.driveCar(dt);
     else if (this.mode === 'walk') this.walk(dt);
     else this.controls.update();
+    this.updatePeers(dt);
     this.slideCars(dt);
     this.fadeSkids(dt);
     this.updateSignals(now / 1000);

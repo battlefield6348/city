@@ -7,13 +7,14 @@ import { api } from '@/api/client';
 import { STATUS_LABELS, TYPE_LABELS, type IssueDetail, type IssueSummary } from '@/api/issues';
 import type { Sprint } from '@/api/sprints';
 import { avatarOf } from '@/city/avatars';
-import { BLUEPRINT, CRANE, CityScene, FLAG, LOT_COLOR, SCAFFOLD, TYPE_COLORS, type CarHint, type CityMode } from '@/city/CityScene';
+import { BLUEPRINT, CAR_VARIANTS, CRANE, CityScene, FLAG, LOT_COLOR, SCAFFOLD, TYPE_COLORS, type CarHint, type CityMode } from '@/city/CityScene';
 import { layoutCity, STAGE_LABELS, type Building, type Stage } from '@/city/layout';
+import { IDLE_EVERY, parsePeer, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import { useAuthStore } from '@/stores/auth';
 import { usePeopleStore } from '@/stores/people';
 import { useThemeStore } from '@/stores/theme';
-import { onDataChange } from '@/realtime';
+import { onCity, onDataChange, sendCity } from '@/realtime';
 
 const route = useRoute();
 const router = useRouter();
@@ -169,6 +170,43 @@ const stageSwatches: { stage: Stage; color: string }[] = [
 ];
 const typeSwatches = (Object.keys(TYPE_COLORS) as (keyof typeof TYPE_COLORS)[]).map((t) => ({ t, color: TYPE_COLORS[t] }));
 
+// 多人在線（S32）：別人照連線編號記著（同一人開兩個分頁算兩個），STALE_AFTER 秒沒消息當離開；
+// 自己的狀態每 SEND_EVERY 秒看一次，有變或滿 IDLE_EVERY 秒才送
+const online = ref(new Map<number, { user: number; mode: PeerMode; seen: number }>());
+const MODE_LABELS: Partial<Record<PeerMode, string>> = { orbit: '俯瞰', walk: '走路', drive: '開車' };
+const roster = computed(() =>
+  [...online.value].map(([id, p]) => ({ id, name: people.nameOf(p.user), mode: MODE_LABELS[p.mode] })).sort((a, b) => a.name.localeCompare(b.name))
+);
+function dropPeer(id: number) {
+  online.value.delete(id);
+  scene.value?.removePeer(id);
+}
+const offCity = onCity((e) => {
+  if (e.type === 'left') return dropPeer(e.from);
+  const s = parsePeer(e.data, CAR_VARIANTS);
+  if (!s || s.mode === 'off') return dropPeer(e.from);
+  online.value.set(e.from, { user: e.user, mode: s.mode, seen: performance.now() });
+  scene.value?.setPeer(e.from, people.nameOf(e.user), s.avatar ?? avatarOf({ id: e.user, avatar: null }), s);
+});
+let lastSent = '';
+let sentAt = 0;
+const presence = setInterval(() => {
+  const now = performance.now();
+  for (const [id, p] of online.value) if (now - p.seen > STALE_AFTER * 1000) dropPeer(id);
+  const state = scene.value?.myState();
+  if (!state) return;
+  const json = JSON.stringify(state);
+  if (json === lastSent && now - sentAt < IDLE_EVERY * 1000) return;
+  sendCity(state);
+  lastSent = json;
+  sentAt = now;
+}, SEND_EVERY * 1000);
+onBeforeUnmount(() => {
+  clearInterval(presence);
+  offCity();
+  sendCity({ m: 'off' });
+});
+
 // 即時同步：別人改了相關資料就重抓（300ms 內的多個通知合併成一次）
 const offChange = onDataChange(() => load(false), ['issues', 'sprints', 'users']);
 onBeforeUnmount(offChange);
@@ -221,6 +259,13 @@ onBeforeUnmount(offChange);
         <div v-if="carHint" class="car-hint" data-testid="car-hint">
           {{ carHint === 'enter' ? '按 F 上車' : 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · F 下車' }}
         </div>
+
+        <aside v-if="roster.length" class="online" aria-label="在線" data-testid="city-online">
+          <div class="legend-title">在線 {{ roster.length }} 人</div>
+          <div v-for="r in roster" :key="r.id">
+            {{ r.name }}<span class="online-mode"> · {{ r.mode }}</span>
+          </div>
+        </aside>
 
         <aside class="legend" aria-label="圖例">
           <div class="legend-title">建築外觀</div>
@@ -373,6 +418,23 @@ onBeforeUnmount(offChange);
   line-height: 1.8;
   pointer-events: none;
 }
+.online {
+  position: absolute;
+  z-index: 2;
+  left: 12px;
+  top: 12px;
+  max-height: 40%;
+  overflow: hidden;
+  background: var(--iini-overlay);
+  border-radius: 8px;
+  padding: 6px 12px 8px;
+  font-size: 12px;
+  line-height: 1.8;
+  pointer-events: none;
+}
+.online-mode {
+  color: var(--iini-text-muted);
+}
 .legend-title {
   font-weight: 700;
   color: var(--iini-text-strong);
@@ -431,6 +493,16 @@ onBeforeUnmount(offChange);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
   white-space: nowrap;
   transform: translateY(-14px);
+  pointer-events: none;
+}
+/* 別人頭上的名牌（S32） */
+.city-peer-tag {
+  background: rgba(20, 24, 32, 0.72);
+  color: #ffffff;
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  white-space: nowrap;
   pointer-events: none;
 }
 .city-sign--none {
