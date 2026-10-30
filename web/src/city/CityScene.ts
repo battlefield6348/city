@@ -13,6 +13,7 @@ import { addCar, carPose, createTraffic, signalColor, stepTraffic, type Car, typ
 import { CAR_HALF_W, CAR_RADIUS, carBox, carExtent, drive, KILL_SPEED, knock, runOver, slide, stopAtCars, stopAtPeople, stronger, touchesCar, type DriveState, type Pose, type Slide } from './drive';
 import { blockers, clearDistance, grow, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, sidewalkSpot, walkBounds, type Box, type Point } from './walk';
 import { cushions, door, landing, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
+import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, eatSnack, packSnacks, type Snack, type SnackDrop } from './snacks';
 import { approach, type AvatarPose, type PeerState, type PeerWire } from './peers';
 import { GUN_RESPAWN, GUNS, gunSpots, rayBox, rayCar, rayGround, MAG, MAX_HP, nearSpot, PICK_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type GunSpot, type Hit, type Pickup, type Weapon } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
@@ -178,6 +179,16 @@ const SYNC_HEIGHT = 0.9;
 const LEAF_COUNT = 80;
 const LEAF_SECONDS = 1.6;
 const LEAF_COLORS = ['#3f8a3a', '#5fae48', '#8cc84b', '#e86a8a', '#f2c230'];
+// 補血零食（S36-6）：比真實大很多才看得到；在地上浮多高、剛掉出來彈多高、轉多快（弧度/秒）；
+// 撿到時飛進身上幾秒、頭上的字留幾秒（都是真實秒數，畫面卡時 dt 會被夾住）
+const SNACK_SIZE = 0.09;
+const SNACK_LIFT = 0.12;
+const SNACK_POP = 0.45;
+const SNACK_SPIN = 2.5;
+const SNACK_FLY = 0.35;
+const SNACK_OUT = 0.7; // 彈到離落點多遠（不然一落地就撿到，沒有走過去撿的感覺）
+const SNACK_READY = 0.6; // 彈出來這麼久之後才撿得到
+const HEAL_TAG_SECONDS = 1.4;
 // 俯瞰與行走的相機、霧：行走時近處要看得清楚（near 小），遠處早點淡出
 interface View {
   fov: number;
@@ -454,6 +465,39 @@ function makeLeaves(): THREE.Points {
   pts.frustumCulled = false;
   pts.visible = false;
   return pts;
+}
+
+// 補血零食的模型：基本幾何拼的（專案沒有食物模型），原點在中間
+function makeSnack(kind: Snack): THREE.Group {
+  const g = new THREE.Group();
+  const r = SNACK_SIZE;
+  const part = (geo: THREE.BufferGeometry, color: string, x = 0, y = 0, z = 0) => {
+    const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color }));
+    m.position.set(x, y, z);
+    g.add(m);
+    return m;
+  };
+  if (kind === 'chips') {
+    // 鼓起來的塑膠袋、上下壓封邊、正面一條標籤
+    part(new THREE.SphereGeometry(r, 16, 12), '#f2c230').scale.set(0.85, 1.25, 0.45);
+    for (const y of [r * 1.2, -r * 1.2]) part(new THREE.BoxGeometry(r * 1.5, r * 0.18, r * 0.12), '#d8312f', 0, y, 0);
+    part(new THREE.BoxGeometry(r * 1.1, r * 0.5, r * 0.05), '#d8312f', 0, 0, r * 0.42);
+  } else if (kind === 'boba') {
+    // 奶茶杯、底部一層珍珠、杯蓋、粗吸管
+    part(new THREE.CylinderGeometry(r * 0.6, r * 0.48, r * 1.8, 16), '#d9b48a');
+    for (let k = 0; k < 7; k++) {
+      const a = (k / 7) * Math.PI * 2;
+      part(new THREE.SphereGeometry(r * 0.13, 6, 4), '#2a1a12', Math.sin(a) * r * 0.47, -r * 0.7, Math.cos(a) * r * 0.47);
+    }
+    part(new THREE.CylinderGeometry(r * 0.64, r * 0.64, r * 0.08, 16), '#ffffff', 0, r * 0.92, 0);
+    part(new THREE.CylinderGeometry(r * 0.09, r * 0.09, r * 1.2, 8), '#e8452c', r * 0.15, r * 1.4, 0).rotation.z = -0.25;
+  } else {
+    // 上寬下窄的紙杯、紅色腰帶、銀色杯蓋
+    part(new THREE.CylinderGeometry(r * 0.8, r * 0.58, r * 1.3, 20), '#fafafa');
+    part(new THREE.CylinderGeometry(r * 0.74, r * 0.66, r * 0.45, 20), '#d8312f');
+    part(new THREE.CylinderGeometry(r * 0.86, r * 0.86, r * 0.05, 20), '#c0c4c8', 0, r * 0.67, 0);
+  }
+  return g;
 }
 
 // 換動作：交叉淡入
@@ -793,6 +837,16 @@ export class CityScene {
   private flashAge = Infinity;
   private shotProps: { box: Box; top: number; kind: Impact }[] = [];
   private recentHits = new Map<number, number>();
+  // 地上的補血零食（S36-6）：清單是主機的（不是主機時照主機廣播的換掉）；畫出來的模型（born 是出現的時間、y 是地面高度）；
+  // 已經吃過的（撿到的人看到清單裡 by 是自己才吃，換主機不重吃）、送過撿的請求（1 秒內不重送）
+  private snacks = new Map<number, SnackDrop>();
+  private snackProps = new Map<number, { obj: THREE.Group; born: number; y: number }>();
+  private nextSnack = 1;
+  private eaten = new Set<number>();
+  private snackAsked = new Map<number, number>();
+  // 撿到的特效：零食飛進身上、頭上飄出補了多少
+  private snackFx: { obj: THREE.Group; from: THREE.Vector3; start: number } | null = null;
+  private healTag: { tag: CSS2DObject; start: number } | null = null;
   private flight: {
     from: THREE.Vector3; to: THREE.Vector3; fromLook: THREE.Vector3; toLook: THREE.Vector3;
     fromFov: number; toFov: number; start: number; done: () => void;
@@ -1373,6 +1427,144 @@ export class CityScene {
     this.leaves.visible = true;
   }
 
+  // 落進樹叢：在落點旁邊隨機一個方向掉一個隨機零食（主機直接放，不是主機請主機放）
+  private dropSnackAt(landed: Point) {
+    const s = Math.floor(Math.random() * SNACK_KINDS.length);
+    const a = Math.random() * Math.PI * 2;
+    const at = landingSpot({ x: landed.x + Math.sin(a) * SNACK_OUT, z: landed.z + Math.cos(a) * SNACK_OUT }, this.walkBoxes, this.walkArea!);
+    if (this.trafficHost) this.addSnack(at.x, at.z, SNACK_KINDS[s]!);
+    else this.trafficEvents.push({ k: 'snack', x: Math.round(at.x * 100) / 100, z: Math.round(at.z * 100) / 100, s });
+  }
+
+  private addSnack(x: number, z: number, kind: Snack) {
+    if (this.snacks.size >= MAX_SNACKS) return;
+    this.snacks.set(this.nextSnack++, { x, z, kind, until: Date.now() / 1000 + SNACK_LIFE, by: null });
+  }
+
+  /** 主機要廣播的零食清單。 */
+  snackState() {
+    return packSnacks(this.snacks);
+  }
+
+  /** 不是主機：照主機的零食清單（給自己的由 updateSnacks 吃）。 */
+  applySnacks(list: Map<number, SnackDrop>) {
+    if (this.trafficHost) return;
+    this.snacks = list;
+    // 之後自己當主機時編號接著發，不跟清單裡的撞
+    for (const id of list.keys()) this.nextSnack = Math.max(this.nextSnack, id + 1);
+  }
+
+  // 每格：主機把過期的移掉；清單裡給自己的吃掉；地上的畫出來（剛出現的彈一下）、被撿走或消失的收掉；走到旁邊就撿
+  private updateSnacks(dt: number) {
+    const wall = Date.now() / 1000;
+    const now = performance.now();
+    const me = this.connId ?? 0;
+    if (this.trafficHost) for (const [i, d] of this.snacks) if (d.until <= wall) this.snacks.delete(i);
+    for (const [i, d] of this.snacks) {
+      if (d.by === me && !this.eaten.has(i)) {
+        this.eaten.add(i);
+        this.eat(d.kind, this.snackProps.get(i)?.obj.position ?? null);
+      }
+      if (d.by !== null || this.snackProps.has(i)) continue;
+      const obj = makeSnack(d.kind);
+      const y = this.groundAt(d);
+      obj.position.set(d.x, y, d.z);
+      this.scene.add(obj);
+      this.snackProps.set(i, { obj, born: now, y });
+    }
+    for (const [i, p] of this.snackProps) {
+      if (this.snacks.get(i)?.by === null) continue;
+      dropModel(this.scene, p.obj);
+      this.snackProps.delete(i);
+    }
+    for (const p of this.snackProps.values()) {
+      const age = (now - p.born) / 1000;
+      // 剛掉出來：從地上彈起來再落回浮著的高度；之後上下輕輕晃
+      const pop = age < 0.6 ? Math.sin((Math.PI * age) / 0.6) * SNACK_POP : Math.sin(age * 3) * 0.02;
+      p.obj.position.y = p.y + SNACK_LIFT + pop;
+      p.obj.rotation.y += SNACK_SPIN * dt;
+      p.obj.scale.setScalar(Math.min(1, age / 0.15));
+    }
+    this.updateSnackFx(dt, now);
+    if (!this.canFight() || this.tower) return;
+    let near: number | null = null;
+    let best = PICK_RANGE;
+    for (const [i, d] of this.snacks) {
+      const dist = Math.hypot(d.x - this.eye.x, d.z - this.eye.z);
+      const born = this.snackProps.get(i)?.born ?? now;
+      if (d.by === null && dist < best && now - born > SNACK_READY * 1000) [near, best] = [i, dist];
+    }
+    if (near === null) return;
+    if (this.trafficHost) {
+      const d = this.snacks.get(near)!;
+      d.by = me;
+      d.until = wall + SNACK_KEEP;
+      return;
+    }
+    if (now / 1000 - (this.snackAsked.get(near) ?? -Infinity) < 1) return;
+    this.snackAsked.set(near, now / 1000);
+    this.trafficEvents.push({ k: 'eat', i: near });
+  }
+
+  // 撿到零食：補血（滿血就沒補到），零食從地上飛進身上，頭上飄出吃到什麼、補了多少
+  private eat(kind: Snack, from: THREE.Vector3 | null) {
+    const before = this.hp;
+    this.hp = eatSnack(this.hp, kind);
+    const gained = Math.round(this.hp - before);
+    if (gained) this.events.hp(this.hp, false);
+    this.clearSnackFx();
+    const obj = makeSnack(kind);
+    const start = from?.clone() ?? this.eye.clone();
+    obj.position.copy(start);
+    this.scene.add(obj);
+    this.snackFx = { obj, from: start, start: performance.now() };
+    const el = document.createElement('div');
+    el.className = 'city-snack-tag';
+    el.textContent = gained ? `${SNACKS[kind].label} +${gained}` : `${SNACKS[kind].label} · 血是滿的`;
+    const tag = new CSS2DObject(el);
+    this.scene.add(tag);
+    this.healTag = { tag, start: performance.now() };
+  }
+
+  private updateSnackFx(dt: number, now: number) {
+    const body = new THREE.Vector3(this.eye.x, this.eye.y - EYE_HEIGHT + AVATAR_HEIGHT * 0.6, this.eye.z);
+    const f = this.snackFx;
+    if (f) {
+      const k = Math.min(1, (now - f.start) / 1000 / SNACK_FLY);
+      f.obj.position.lerpVectors(f.from, body, k * k);
+      f.obj.position.y += Math.sin(Math.PI * k) * 0.15;
+      f.obj.scale.setScalar(1 - 0.8 * k);
+      f.obj.rotation.y += SNACK_SPIN * 3 * dt;
+      if (k >= 1) {
+        dropModel(this.scene, f.obj);
+        this.snackFx = null;
+      }
+    }
+    const h = this.healTag;
+    if (!h) return;
+    const t = (now - h.start) / 1000;
+    if (t > HEAL_TAG_SECONDS) {
+      h.tag.element.remove();
+      this.scene.remove(h.tag);
+      this.healTag = null;
+      return;
+    }
+    // 第三人稱在頭上；第一人稱頭上看不到，放在視線前方偏上
+    if (this.thirdPerson) h.tag.position.set(body.x, this.eye.y - EYE_HEIGHT + AVATAR_HEIGHT + 0.08 + t * 0.12, body.z);
+    else h.tag.position.copy(this.eye).add(this.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize().multiplyScalar(0.8)).setY(this.eye.y + 0.05 + t * 0.08);
+    h.tag.element.style.opacity = String(Math.min(1, (HEAL_TAG_SECONDS - t) / 0.4));
+  }
+
+  private clearSnackFx() {
+    if (this.snackFx) dropModel(this.scene, this.snackFx.obj);
+    this.snackFx = null;
+    if (this.healTag) {
+      this.healTag.tag.element.remove();
+      this.scene.remove(this.healTag.tag);
+    }
+    this.healTag = null;
+  }
+
   private updateLeaves(dt: number) {
     if (this.leafAge > LEAF_SECONDS) return;
     this.leafAge += dt;
@@ -1500,6 +1692,7 @@ export class CityScene {
       this.burstLeaves(p, f.y, floor);
       const q = landingSpot(p, this.walkBoxes, this.walkArea!);
       this.eye.set(q.x, this.groundAt(q) + EYE_HEIGHT, q.z);
+      this.dropSnackAt(q);
       return;
     }
     this.eye.set(p.x, floor + EYE_HEIGHT, p.z);
@@ -1539,6 +1732,7 @@ export class CityScene {
     this.stopAiming();
     this.tower = null;
     this.sync = null;
+    this.clearSnackFx();
     this.look.unlock();
     this.keys.clear();
     this.jumpY = this.jumpV = 0;
@@ -1877,6 +2071,21 @@ export class CityScene {
     const e = parseTrafficEvent(data, CAR_VARIANTS);
     const tr = this.traffic?.state;
     if (!this.trafficHost || !e || !tr) return;
+    if (e.k === 'snack') {
+      // 要真的在那附近落地（照他送的位置，容許一點延遲）
+      const by = this.peers.get(from)?.state;
+      if (by && Math.hypot(by.x - e.x, by.z - e.z) < 1.5) this.addSnack(e.x, e.z, SNACK_KINDS[e.s]!);
+      return;
+    }
+    if (e.k === 'eat') {
+      // 先撿先贏；要真的站在零食旁邊
+      const d = this.snacks.get(e.i);
+      const by = this.peers.get(from)?.state;
+      if (!d || d.by !== null || !by || Math.hypot(by.x - d.x, by.z - d.z) > PICK_RANGE * 3) return;
+      d.by = from;
+      d.until = Date.now() / 1000 + SNACK_KEEP;
+      return;
+    }
     if (e.k === 'gun') {
       // 先撿先贏；要真的站在那個點旁邊（照他送的位置，容許一點延遲）
       const spot = this.gunSpots[e.i];
@@ -2684,6 +2893,8 @@ export class CityScene {
     el.removeEventListener('pointerleave', this.onLeave);
     this.clearCity();
     disposeCanopy(this.canopy);
+    this.clearSnackFx();
+    for (const p of this.snackProps.values()) dropModel(this.scene, p.obj);
     this.leaves.geometry.dispose();
     (this.leaves.material as THREE.Material).dispose();
     this.skids.geometry.dispose();
@@ -3280,6 +3491,7 @@ export class CityScene {
     this.slideCars(world);
     this.fadeSkids(dt);
     this.updateLeaves(world);
+    this.updateSnacks(dt);
     // 燈號、車流用電腦時間（S32：每個分頁的燈號要一樣，performance.now 每個分頁從開啟時算起）
     const wall = Date.now() / 1000;
     this.updateSignals(wall);

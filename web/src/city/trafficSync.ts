@@ -3,6 +3,7 @@
 
 import type { Slide } from './drive';
 import type { Car, Traffic } from './traffic';
+import { SNACK_KINDS } from './snacks';
 
 // 一台車；數字取過小數（每秒十包 × 每個人）
 export interface CarWire {
@@ -31,7 +32,9 @@ export type TrafficEvent =
   | { k: 'take'; i: number } // 搶走這台（主機把它移出車流並補一台）
   | { k: 'knock'; i: number; vx: number; vz: number; spin: number } // 撞開這台（速度是 knock() 算好的）
   | { k: 'park'; x: number; z: number; h: number; v: number } // 下車，車停在這裡
-  | { k: 'gun'; i: number }; // 撿起這個藏槍點的槍（S35：主機照先撿先贏決定給誰）
+  | { k: 'gun'; i: number } // 撿起這個藏槍點的槍（S35：主機照先撿先贏決定給誰）
+  | { k: 'snack'; x: number; z: number; s: number } // 落進樹叢，在這裡彈出第 s 種零食（S36-6）
+  | { k: 'eat'; i: number }; // 撿起這個零食（S36-6：主機照先撿先贏決定給誰）
 
 const MAX_CARS = 150; // 一台最多約 150 bytes（轉彎中、滑行中），150 台遠小於後端的 32KB
 const MAX_COORD = 10000;
@@ -152,5 +155,7 @@ export function parseTrafficEvent(data: unknown, variants: number): TrafficEvent
   }
   if (e.k === 'park' && num(e.x) && num(e.z) && num(e.h) && int(e.v, 0, variants)) return { k: 'park', x: e.x, z: e.z, h: e.h, v: e.v };
   if (e.k === 'gun' && int(e.i, 0, 1000)) return { k: 'gun', i: e.i };
+  if (e.k === 'snack' && num(e.x) && num(e.z) && int(e.s, 0, SNACK_KINDS.length)) return { k: 'snack', x: e.x, z: e.z, s: e.s };
+  if (e.k === 'eat' && int(e.i, 1, 2 ** 31)) return { k: 'eat', i: e.i };
   return null;
 }

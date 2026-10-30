@@ -16,6 +16,7 @@ import CityPhone from '@/city/CityPhone.vue';
 import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, type CityMode, type DeathCause, type TowerHint } from '@/city/CityScene';
 import { layoutCity, type Building } from '@/city/layout';
 import { IDLE_EVERY, parseChat, parsePeer, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
+import { parseSnacks } from '@/city/snacks';
 import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, parseHits, parsePickups, WHEEL_SLOTS, type Gun, type Hit, type Weapon } from '@/city/combat';
 import { myTasks } from '@/city/phone';
 import type { TrafficEvent, TrafficWire } from '@/city/trafficSync';
@@ -128,6 +129,8 @@ onBeforeUnmount(() => clearTimeout(driveHintTimer));
 // 血量（S35）：被打時 hurtFlash 加一，閃紅的元素換 key 重播動畫
 const hp = ref(MAX_HP);
 const hurtFlash = ref(0);
+// 吃到補血零食（S36-6）：一次補 5 以上（回血每次只補一點）畫面邊緣閃綠
+const healFlash = ref(0);
 // 手上的武器與身上每種槍的子彈（S35）
 const weapon = ref<Weapon>('punch');
 const ammo = ref<Partial<Record<Gun, number>>>({});
@@ -201,6 +204,7 @@ onMounted(async () => {
       reloading.value = re;
     },
     hp: (h, hurt) => {
+      if (h - hp.value >= 5) healFlash.value++;
       hp.value = h;
       if (hurt) hurtFlash.value++;
     },
@@ -391,6 +395,9 @@ const offCity = onCity((e) => {
   if (!me && e.from === host && scene.value) {
     const gp = parsePickups(e.data, scene.value.gunCount());
     if (gp) scene.value.applyPickups(gp);
+    // 地上的補血零食（S36-6）：主機帶 sn
+    const sn = parseSnacks(e.data);
+    if (sn) scene.value.applySnacks(sn);
   }
   // 打給自己的（S35）：傷害照武器由場景算；同一人同一種武器比冷卻快太多的不算
   const now = performance.now() / 1000;
@@ -432,6 +439,7 @@ const presence = setInterval(() => {
     t?: TrafficWire;
     hit?: Hit[];
     gp?: [number, number, number][];
+    sn?: ReturnType<typeof sc.snackState>;
   } = sc.myState();
   if (document.hidden) state.bg = 1;
   pending.push(...sc.takeTrafficEvents());
@@ -441,7 +449,10 @@ const presence = setInterval(() => {
   const json = JSON.stringify(state);
   // 主機有人在看時每次都帶整個車流
   const traffic = host && online.size ? sc.trafficSnapshot() : null;
-  if (traffic) state.gp = sc.pickupState();
+  if (traffic) {
+    state.gp = sc.pickupState();
+    state.sn = sc.snackState();
+  }
   // 有打中人時一定送（兩拳的內容可能一模一樣，照「沒變就不送」會晚一秒才到）
   if (!traffic && !state.hit && json === lastSent && now - sentAt < IDLE_EVERY * 1000) return;
   if (!sendCity(traffic ? { ...state, t: traffic } : state)) return;
@@ -522,6 +533,7 @@ onBeforeUnmount(offChange);
         </div>
         <div v-if="hurtFlash" :key="hurtFlash" class="hurt-flash" />
         <div v-if="hitMark.n && cityMode === 'walk'" :key="hitMark.n" class="hit-mark" :class="{ 'hit-mark--kill': hitMark.kill }" data-testid="city-hit" />
+        <div v-if="healFlash" :key="`heal-${healFlash}`" class="heal-flash" />
         <!-- 狙擊鏡（S35-3）：圓形視野外面塗黑、中間十字 -->
         <div v-if="scoped" class="scope" aria-hidden="true" />
         <!-- 換槍選盤（S35-3）：按住 Tab，滑鼠往哪邊就選哪格，放開換；身上沒有的那把是灰的 -->
@@ -862,6 +874,14 @@ onBeforeUnmount(offChange);
     opacity: 0;
   }
 }
+.heal-flash {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  box-shadow: inset 0 0 120px 20px rgba(60, 200, 90, 0.6);
+  animation: hurt 0.6s ease-out forwards;
+}
 /* 只給螢幕閱讀器 */
 .sr-only {
   position: absolute;
@@ -969,6 +989,7 @@ onBeforeUnmount(offChange);
   }
   /* 不漸變但照樣停留一下，不然一出現就消失、等於沒有回饋 */
   .hurt-flash,
+  .heal-flash,
   .hit-mark {
     animation-timing-function: steps(1, end);
   }
@@ -1074,6 +1095,17 @@ onBeforeUnmount(offChange);
   transform: translateX(-50%);
   border: 6px solid transparent;
   border-top-color: #ffffff;
+}
+/* 落進樹叢彈出的補血零食（S36-6）：吃到什麼、補了多少 */
+.city-snack-tag {
+  background: rgba(46, 125, 50, 0.85);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 2px 10px;
+  border-radius: 10px;
+  white-space: nowrap;
+  pointer-events: none;
 }
 .city-sign--none {
   background: #6b7480;
