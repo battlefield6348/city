@@ -22,33 +22,37 @@ const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 10
 </script>
 
 <template>
-  <div class="phone" data-testid="city-phone">
+  <div class="phone" role="dialog" aria-label="手機" data-testid="city-phone">
     <div class="phone-head">
       <span class="phone-title">手機</span>
       <n-button text size="small" @click="emit('close')">關閉（T）</n-button>
     </div>
-    <div class="phone-tabs">
-      <button :class="{ active: tab === 'tasks' }" data-testid="phone-tab-tasks" @click="tab = 'tasks'">任務 {{ tasks.length }}</button>
-      <button :class="{ active: tab === 'sprint' }" data-testid="phone-tab-sprint" @click="tab = 'sprint'">Sprint</button>
+    <div class="phone-tabs" role="tablist">
+      <button role="tab" :aria-selected="tab === 'tasks'" :class="{ active: tab === 'tasks' }" data-testid="phone-tab-tasks" @click="tab = 'tasks'">
+        任務{{ canEdit ? ` ${tasks.length}` : '' }}
+      </button>
+      <button role="tab" :aria-selected="tab === 'sprint'" :class="{ active: tab === 'sprint' }" data-testid="phone-tab-sprint" @click="tab = 'sprint'">Sprint</button>
     </div>
 
     <div v-if="tab === 'tasks'" class="phone-body">
       <p v-if="!canEdit" class="muted">檢視者不會被指派單，這裡沒有任務。可以用「單」頁或篩選負責人看大家的進度。</p>
       <n-empty v-else-if="!tasks.length" description="沒有指派給你、還沒完成的單" />
-      <div v-for="t in tasks" v-else :key="t.key" class="task" data-testid="phone-task">
-        <div class="task-top">
-          <span class="task-key">{{ t.key }}</span>
-          <n-tag size="small" :type="STATUS_TAG[t.status]" :bordered="false">{{ STATUS_LABELS[t.status] }}</n-tag>
+      <template v-else>
+        <div v-for="t in tasks" :key="t.key" class="task" data-testid="phone-task">
+          <div class="task-top">
+            <span class="task-key">{{ t.key }}</span>
+            <n-tag size="small" :type="STATUS_TAG[t.status]" :bordered="false">{{ STATUS_LABELS[t.status] }}</n-tag>
+          </div>
+          <div class="task-summary">{{ t.summary }}</div>
+          <div class="task-meta">
+            {{ t.points === null ? '未估' : `${t.points} 點` }} · {{ t.district }}<template v-if="t.meters !== null"> · {{ distance(t.meters) }}</template>
+          </div>
+          <div class="task-actions">
+            <n-button size="tiny" @click="emit('open', t.key)">開單</n-button>
+            <n-button size="tiny" type="primary" data-testid="phone-travel" @click="emit('travel', t.key)">前往</n-button>
+          </div>
         </div>
-        <div class="task-summary">{{ t.summary }}</div>
-        <div class="task-meta">
-          {{ t.points === null ? '未估' : `${t.points} 點` }} · {{ t.district }}<template v-if="t.meters !== null"> · {{ distance(t.meters) }}</template>
-        </div>
-        <div class="task-actions">
-          <n-button size="tiny" @click="emit('open', t.key)">開單</n-button>
-          <n-button size="tiny" type="primary" data-testid="phone-travel" @click="emit('travel', t.key)">前往</n-button>
-        </div>
-      </div>
+      </template>
     </div>
 
     <div v-else class="phone-body">

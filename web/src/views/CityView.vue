@@ -5,7 +5,7 @@ import { NButton, NDrawer, NDrawerContent, NSelect, NSpace, NSpin, useMessage } 
 
 import { api } from '@/api/client';
 import { STATUS_LABELS, TYPE_LABELS, type IssueDetail, type IssueSummary } from '@/api/issues';
-import type { Sprint } from '@/api/sprints';
+import { SPRINT_TYPES, type Sprint } from '@/api/sprints';
 import { avatarOf } from '@/city/avatars';
 import CityPhone from '@/city/CityPhone.vue';
 import { BLUEPRINT, CAR_VARIANTS, CRANE, CityScene, FLAG, LOT_COLOR, SCAFFOLD, TYPE_COLORS, isEditable, type CarHint, type CityMode } from '@/city/CityScene';
@@ -18,6 +18,7 @@ import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import { useAuthStore } from '@/stores/auth';
 import { usePeopleStore } from '@/stores/people';
 import { useThemeStore } from '@/stores/theme';
+import { sumPoints } from '@/sprints/points';
 import { connectionId, leaveCity, onCity, onDataChange, sendCity } from '@/realtime';
 
 const route = useRoute();
@@ -158,12 +159,10 @@ function onUpdated(updated: IssueDetail) {
   scene.value?.setLayout(layout.value, false);
   scene.value?.setDimmed(dimmed.value);
 }
-// 關掉面板時重新載入（子任務改了狀態，樓層數要更新），鏡頭不動
-// 行走中開了詳細面板或手機：暫停行走，鍵盤留給面板（使用者決定）
-watch(openKey, (key) => scene.value?.setPaused(!!key || phoneOpen.value));
-
 // 遊戲內手機（S31）：走路、開車時按 T 開關；暫停時場景不處理按鍵，所以 T 由這裡聽
 const phoneOpen = ref(false);
+// 行走中開了詳細面板或手機：暫停行走，鍵盤留給面板（使用者決定）
+watch(openKey, (key) => scene.value?.setPaused(!!key || phoneOpen.value));
 // 打開那一刻人站的位置（手機開著人不會動）
 const phoneFrom = ref<Point | null>(null);
 const phoneTasks = computed(() => myTasks(issues.value, auth.user?.id ?? null, phoneFrom.value, layout.value.buildings));
@@ -171,9 +170,9 @@ const activeSprint = computed(() => sprints.value.find((s) => s.state === 'activ
 const myPoints = computed(() => {
   const sp = activeSprint.value;
   const me = auth.user?.id;
-  const mine = sp ? issues.value.filter((i) => i.sprint_id === sp.id && i.assignee_id === me && i.type !== 'subtask') : [];
-  const sum = (list: IssueSummary[]) => list.reduce((n, i) => n + (i.story_points ?? 0), 0);
-  return { total: sum(mine), done: sum(mine.filter((i) => i.status === 'done')) };
+  // 跟看板一樣只算排得進 Sprint 的類型，加總用 sumPoints（一位小數）
+  const types: readonly string[] = SPRINT_TYPES;
+  return sumPoints(sp ? issues.value.filter((i) => i.sprint_id === sp.id && i.assignee_id === me && types.includes(i.type)) : []);
 });
 function setPhone(open: boolean) {
   if (open) phoneFrom.value = scene.value?.player() ?? null;
@@ -196,7 +195,14 @@ function phoneOpenIssue(key: string) {
 }
 function phoneTravel(key: string) {
   if (scene.value?.travelTo(key)) setPhone(false);
+  else message.warning('現在沒辦法移過去（城市可能正在重建），稍後再試');
 }
+// 回到俯瞰：飛回去要一段時間，先收起手機（飛行中「前往」也用不了）
+function exitWalk() {
+  if (phoneOpen.value) setPhone(false);
+  scene.value?.exitWalk();
+}
+// 關掉面板時重新載入（子任務改了狀態，樓層數要更新），鏡頭不動
 watch(openKey, (key, prev) => {
   if (!key && prev) load(false);
 });
@@ -344,11 +350,11 @@ onBeforeUnmount(offChange);
           </template>
           <template v-else>
             <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換第一／第三人稱 · F 靠近車上車／下車 · T 手機 · Esc 放開滑鼠</span>
-            <n-button size="small" data-testid="walk-exit" @click="scene?.exitWalk()">回到俯瞰（Q）</n-button>
+            <n-button size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
         </div>
         <div v-if="cityMode === 'walk'" class="crosshair" data-testid="crosshair" />
-        <div v-if="cityMode === 'walk' && !locked" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
+        <div v-if="cityMode === 'walk' && !locked && !phoneOpen" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
         <div v-if="carHint" class="car-hint" data-testid="car-hint">
           {{ carHint === 'enter' ? '按 F 上車' : 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · F 下車' }}
         </div>

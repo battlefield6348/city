@@ -833,6 +833,8 @@ export class CityScene {
     if (!paused) return;
     this.keys.clear();
     this.look.unlock();
+    // 開著的車當場停住：放開油門只會慢慢滑，全速時滑將近 100 公尺、沒人控制還會撞車
+    if (this.driving) this.driving.state = { ...this.driving.state, speed: 0, slip: 0 };
   }
 
   /** 行走中人（開車時是車）的位置；俯瞰、選點、飛行中是 null。 */
@@ -843,10 +845,11 @@ export class CityScene {
 
   /** 移到那棟的門口外面、面向建築；開車中先下車。不在行走中或找不到那棟時回 false。 */
   travelTo(key: string): boolean {
-    const b = this.layout?.buildings.find((x) => x.key === key);
-    if (!b || !this.walkArea || !this.player()) return false;
+    const layout = this.layout;
+    const b = layout?.buildings.find((x) => x.key === key);
+    if (!layout || !b || !this.walkArea || !this.player()) return false;
     if (this.driving) this.getOut();
-    const d = this.layout!.districts.find((x) => x.key === b.districtKey);
+    const d = layout.districts.find((x) => x.key === b.districtKey);
     const out = DOOR_DIR[d ? doorSide(b, d) : 's'];
     const reach = b.size / 2 + TRAVEL_GAP;
     const p = landingSpot({ x: b.x + out.x * reach, z: b.z + out.z * reach }, this.walkBoxes, this.walkArea);
@@ -1984,7 +1987,8 @@ export class CityScene {
     }
     // 行走中：沒鎖游標時點畫面是鎖定（之後移動滑鼠就是轉頭）；鎖著時點的是準心對準的建築，開面板要用滑鼠，所以放開游標
     if (this.mode === 'walk') {
-      if (this.flight) return;
+      // 暫停時（手機開著，沒有遮罩擋住畫面）點城市不鎖游標也不選建築，不然會在手機上面疊開詳細面板
+      if (this.flight || this.paused) return;
       if (!this.look.isLocked) this.lockPointer();
       else if (this.hovered) {
         this.look.unlock();
