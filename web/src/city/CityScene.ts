@@ -13,6 +13,7 @@ import { addCar, carPose, createTraffic, signalColor, stepTraffic, type Car, typ
 import { CAR_RADIUS, carBox, drive, knock, slide, stopAtCars, type DriveState, type Slide } from './drive';
 import { blockers, clearDistance, landingSpot, moveWithin, PLAYER_RADIUS, walkBounds, type Box, type Point } from './walk';
 import { approach, type AvatarPose, type PeerState, type PeerWire } from './peers';
+import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
 
 // 配色：SimCity 的分區色（住宅綠、商業藍、公共紫、工業琥珀）對應單的類型；其餘都是安靜的中性色
 export const TYPE_COLORS: Record<'story' | 'task' | 'feature' | 'bug', string> = {
@@ -103,7 +104,8 @@ const KNOCK_KEEP = 0.5; // 撞開別的車後自己剩幾成速度
 const WRECK_SECONDS = 15; // 被撞開的車滑停後多久消失（使用者決定；你自己下車停的車不會）
 const PEER_TAG_GAP = 0.12; // 別人的名牌在頭上多高
 const PEER_CAR_TAG = 0.75; // 開車時名牌在車頂上方
-const AVATAR_HIDE_WITHIN = 0.3; // 第三人稱鏡頭被拉到這麼近（背貼牆）時不畫角色，不然鏡頭在頭裡面
+const AVATAR_HIDE_WITHIN = 0.3;
+const KNOCK_REPEAT = 0.3; // 第三人稱鏡頭被拉到這麼近（背貼牆）時不畫角色，不然鏡頭在頭裡面
 // 甩尾（S30）：側滑超過 SKID_SLIP 才在兩個後輪畫輪胎痕；最多 SKID_MAX 段（舊的被覆寫），SKID_SECONDS 秒淡成路面色
 const SKID_SLIP = 1.5;
 const SKID_MAX = 400;
@@ -459,6 +461,11 @@ export class CityScene {
   private myPose: AvatarPose = 'idle';
   // 別人（S32，連線編號 → 收到的狀態、畫出來的位置、名牌、角色或車）；不在 city 群組裡，重建不動
   private peers = new Map<number, Peer>();
+  // 車流同步（S32-3）：主機跑全部（補車、撞開、被撞的車消失）；不是主機時照樣在本機跑（車才會平滑），
+  // 收到主機的車流就照編號校正，搶車、撞車、停車改成事件送給主機算
+  private trafficHost = true;
+  private trafficEvents: TrafficEvent[] = [];
+  private lastKnock = { id: 0, at: 0 }; // 不是主機時，車還沒被主機撞開前每格都會撞到，同一台 KNOCK_REPEAT 秒內只送一次
   private flight: {
     from: THREE.Vector3; to: THREE.Vector3; fromLook: THREE.Vector3; toLook: THREE.Vector3;
     fromFov: number; toFov: number; start: number; done: () => void;
@@ -896,7 +903,9 @@ export class CityScene {
     if (!tr || !best) return;
     const p = carPose(tr, best);
     // 從車流搶走的補一台同款的（路上車數不變）；搶停著的不補。每款車的 InstancedMesh 數量固定，所以車重畫
-    if (!best.free && addCar(tr, best.variant)) this.redrawCars();
+    // 不是主機時由主機移掉這台、補車
+    if (!this.trafficHost) this.trafficEvents.push({ k: 'take', i: best.id! });
+    else if (!best.free && addCar(tr, best.variant)) this.redrawCars();
     best.free = { ...p };
     this.slides.delete(best);
     this.wrecks.delete(best);
@@ -938,6 +947,8 @@ export class CityScene {
     this.driving = null;
     this.updateWalkBoxes();
     const h = d.state.heading;
+    // 不是主機：主機在這裡停一台（新編號），你這台等下一包車流換掉
+    if (!this.trafficHost) this.trafficEvents.push({ k: 'park', x: d.state.x, z: d.state.z, h, v: d.car.variant });
     // 車頭朝 (sin h, cos h)，左邊是 (cos h, −sin h)
     const out = { x: d.state.x + Math.cos(h) * EXIT_SIDE, z: d.state.z - Math.sin(h) * EXIT_SIDE };
     const p = this.walkArea ? landingSpot(out, this.walkBoxes, this.walkArea) : out;
@@ -1055,21 +1066,108 @@ export class CityScene {
 
   // 撞開一台車：車流的車離開車流變成停著的（補一台，跟搶車一樣），依撞上時的車速彈出去；自己剩一半速度
   private knockCar(car: Car, before: DriveState) {
-    const tr = this.traffic!.state;
-    const p = carPose(tr, car);
-    const refill = !car.free && addCar(tr, car.variant);
-    car.free = { ...p };
-    if (refill) this.redrawCars();
-    this.slides.set(car, knock(before, p));
-    this.wrecks.set(car, WRECK_SECONDS);
+    const v = knock(before, carPose(this.traffic!.state, car));
     this.driving!.state.speed = before.speed * KNOCK_KEEP;
+    if (this.trafficHost) return this.knockAway(car, v);
+    const now = performance.now() / 1000;
+    if (car.id === this.lastKnock.id && now - this.lastKnock.at < KNOCK_REPEAT) return;
+    this.lastKnock = { id: car.id!, at: now };
+    this.trafficEvents.push({ k: 'knock', i: car.id!, ...v });
+  }
+
+  // 主機：車被撞開（車流的車離開車流並補一台），開始滑行與倒數
+  private knockAway(car: Car, v: Slide) {
+    const tr = this.traffic!.state;
+    const refill = !car.free && addCar(tr, car.variant);
+    car.free = { ...carPose(tr, car) };
+    if (refill) this.redrawCars();
+    this.slides.set(car, v);
+    this.wrecks.set(car, WRECK_SECONDS);
+  }
+
+  /** 車流主機（S32-3）：在城市頁的人裡連線編號最小的；自己一個人或還沒連上時也是。 */
+  setTrafficHost(host: boolean) {
+    this.trafficHost = host;
+  }
+
+  /** 主機要廣播的車流（不含自己正在開的車：別人從你的狀態看到它）。 */
+  trafficSnapshot(): TrafficWire | null {
+    if (!this.traffic) return null;
+    return packTraffic(this.traffic.state, this.traffic.roads, this.driving?.car ?? null, this.slides, this.wrecks);
+  }
+
+  /** 不是主機時累積的搶車、撞車、停車，交給 CityView 送出。 */
+  takeTrafficEvents(): TrafficEvent[] {
+    const e = this.trafficEvents;
+    this.trafficEvents = [];
+    return e;
+  }
+
+  /** 不是主機：照主機的車流校正（照編號原地改，車的 InstancedMesh 不用重建；自己正在開的不動）。 */
+  applyTraffic(data: unknown) {
+    if (this.trafficHost || !this.traffic) return;
+    const tr = this.traffic.state;
+    const got = unpackTraffic(data, tr, this.traffic.roads, CAR_MODELS.length);
+    if (!got) return;
+    tr.seed = got.seed;
+    tr.nextId = got.nextId;
+    const mine = this.driving?.car;
+    const byId = new Map(tr.cars.map((c) => [c.id, c]));
+    let changed = false;
+    const cars: Car[] = [];
+    this.slides.clear();
+    this.wrecks.clear();
+    for (const { car: next, slide, wreck } of got.cars) {
+      if (mine && next.id === mine.id) continue;
+      let car = byId.get(next.id);
+      if (car) {
+        for (const k of Object.keys(car)) delete (car as unknown as Record<string, unknown>)[k];
+        Object.assign(car, next);
+      } else {
+        car = next;
+        changed = true;
+      }
+      cars.push(car);
+      if (slide) this.slides.set(car, slide);
+      if (wreck !== undefined) this.wrecks.set(car, wreck);
+    }
+    if (mine) cars.push(mine);
+    if (cars.length !== tr.cars.length) changed = true;
+    tr.cars = cars;
+    if (changed) this.redrawCars();
+    this.updateWalkBoxes();
+  }
+
+  /** 主機：處理別的分頁送來的搶車、撞車、停車（找不到那台、是自己正在開的就不理）。 */
+  applyTrafficEvent(data: unknown) {
+    const e = parseTrafficEvent(data, CAR_MODELS.length);
+    const tr = this.traffic?.state;
+    if (!this.trafficHost || !e || !tr) return;
+    if (e.k === 'park') {
+      tr.cars.push({ id: tr.nextId++, lane: 0, s: 0, turn: null, variant: e.v, free: { x: e.x, z: e.z, heading: e.h } });
+      this.redrawCars();
+    } else {
+      const car = tr.cars.find((c) => c.id === e.i);
+      if (!car || car === this.driving?.car) return;
+      if (e.k === 'knock') {
+        this.knockAway(car, { vx: e.vx, vz: e.vz, spin: e.spin });
+      } else {
+        if (!car.free) addCar(tr, car.variant);
+        tr.cars.splice(tr.cars.indexOf(car), 1);
+        this.slides.delete(car);
+        this.wrecks.delete(car);
+        this.redrawCars();
+      }
+    }
+    this.updateWalkBoxes();
   }
 
   // 被撞開的車每格滑一步：撞到建築沿牆滑、撞到別的車（含你開的車）或走路的人就停；滑行中擋人的方框跟著動
   private slideCars(dt: number) {
     const tr = this.traffic?.state;
     if (!tr || !this.walkArea) return;
-    this.clearWrecks(tr, dt);
+    // 被撞的車消失只有主機決定（不是主機的話等車流包把它拿掉，不然會一下消失一下又出現）
+    if (this.trafficHost) this.clearWrecks(tr, dt);
     if (!this.slides.size) return;
     const person = [...(this.mode === 'walk' && !this.driving && !this.flight ? [this.eye] : []), ...this.peerPoses('walk')];
     for (const [car, v] of this.slides) {
@@ -1445,7 +1543,7 @@ export class CityScene {
   }
 
   // 依時間（秒，跟車流同一個時鐘）決定每個方向亮哪一顆，兩個方向的燈號有變才重新上色
-  private updateSignals(t = performance.now() / 1000) {
+  private updateSignals(t = Date.now() / 1000) {
     if (!this.signals) return;
     const phase = `${signalColor('ew', t)}|${signalColor('ns', t)}`;
     if (phase === this.signalPhase) return;
@@ -1872,10 +1970,12 @@ export class CityScene {
     this.updatePeers(dt);
     this.slideCars(dt);
     this.fadeSkids(dt);
-    this.updateSignals(now / 1000);
+    // 燈號、車流用電腦時間（S32：每個分頁的燈號要一樣，performance.now 每個分頁從開啟時算起）
+    const wall = Date.now() / 1000;
+    this.updateSignals(wall);
     // 車照跑：俯瞰、行走、詳細面板開著都一樣（環境，不是單）
     if (this.traffic && this.carGroups.length) {
-      stepTraffic(this.traffic.state, dt, now / 1000, this.obstacles());
+      stepTraffic(this.traffic.state, dt, wall, this.obstacles());
       this.placeCars();
     }
     // 車這格動完才算提示，跟按 F 時看到的車位置一致

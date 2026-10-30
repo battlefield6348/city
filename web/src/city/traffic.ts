@@ -65,6 +65,7 @@ export interface Turn {
 }
 
 export interface Car {
+  id?: number; // 多人同步（S32）時對得上是哪一台；createTraffic、addCar 給，從 1 起
   lane: number;
   s: number; // 在車道上走了多遠
   turn: Turn | null; // 正在路口轉彎時；轉完才換到下一條車道
@@ -79,6 +80,7 @@ export interface Traffic {
   cars: Car[];
   out: Map<string, number[]>; // 從某個路口出發的車道
   seed: number;
+  nextId: number; // 下一台車的編號
 }
 
 const key = (x: number, z: number) => `${x},${z}`;
@@ -121,7 +123,7 @@ export function createTraffic(layout: CityLayout, seed: number, variants: number
   const out = new Map<string, number[]>();
   lanes.forEach((l, i) => out.set(l.from, [...(out.get(l.from) ?? []), i]));
 
-  const tr: Traffic = { lanes, cars: [], out, seed };
+  const tr: Traffic = { lanes, cars: [], out, seed, nextId: 1 };
   const pool = lanes.map((_, i) => i).filter((i) => lanes[i]!.length >= CAR_GAP);
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(rand(tr) * (i + 1));
@@ -130,7 +132,7 @@ export function createTraffic(layout: CityLayout, seed: number, variants: number
   for (const lane of pool.slice(0, Math.min(MAX_CARS, layout.roads.length))) {
     // 有燈的車道只放在停止線前：放在停止線與路口之間的話，一開始就是紅燈也會開進路口
     const l = lanes[lane]!;
-    tr.cars.push({ lane, s: rand(tr) * (l.signal ? l.stopAt : l.length), turn: null, variant: Math.floor(rand(tr) * variants) });
+    tr.cars.push({ id: tr.nextId++, lane, s: rand(tr) * (l.signal ? l.stopAt : l.length), turn: null, variant: Math.floor(rand(tr) * variants) });
   }
   return tr;
 }
@@ -142,7 +144,7 @@ export function addCar(tr: Traffic, variant: number): Car | null {
   if (!pool.length) return null;
   const lane = pool[Math.floor(rand(tr) * pool.length)]!;
   const l = tr.lanes[lane]!;
-  const car: Car = { lane, s: rand(tr) * (l.signal ? l.stopAt : l.length), turn: null, variant };
+  const car: Car = { id: tr.nextId++, lane, s: rand(tr) * (l.signal ? l.stopAt : l.length), turn: null, variant };
   tr.cars.push(car);
   return car;
 }

@@ -10,11 +10,12 @@ import { avatarOf } from '@/city/avatars';
 import { BLUEPRINT, CAR_VARIANTS, CRANE, CityScene, FLAG, LOT_COLOR, SCAFFOLD, TYPE_COLORS, type CarHint, type CityMode } from '@/city/CityScene';
 import { layoutCity, STAGE_LABELS, type Building, type Stage } from '@/city/layout';
 import { IDLE_EVERY, parsePeer, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
+import type { TrafficEvent, TrafficWire } from '@/city/trafficSync';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import { useAuthStore } from '@/stores/auth';
 import { usePeopleStore } from '@/stores/people';
 import { useThemeStore } from '@/stores/theme';
-import { onCity, onDataChange, sendCity } from '@/realtime';
+import { connectionId, onCity, onDataChange, sendCity } from '@/realtime';
 
 const route = useRoute();
 const router = useRouter();
@@ -181,23 +182,42 @@ function dropPeer(id: number) {
   online.value.delete(id);
   scene.value?.removePeer(id);
 }
+// 車流主機（S32-3）：在城市頁的人（含自己）裡連線編號最小的；還沒連上就自己跑。大家看到的名單一樣，選出來的也一樣
+function trafficHost() {
+  const me = connectionId();
+  const host = Math.min(me ?? Infinity, ...online.value.keys());
+  return { host, me: me === null || host === me };
+}
+const MAX_EVENTS = 10;
 const offCity = onCity((e) => {
   if (e.type === 'left') return dropPeer(e.from);
   const s = parsePeer(e.data, CAR_VARIANTS);
   if (!s || s.mode === 'off') return dropPeer(e.from);
   online.value.set(e.from, { user: e.user, mode: s.mode, seen: performance.now() });
   scene.value?.setPeer(e.from, people.nameOf(e.user), s.avatar ?? avatarOf({ id: e.user, avatar: null }), s);
+  // 主機的車流照著校正；別人的搶車、撞車、停車由主機算（scene 裡都會再驗）
+  const d = e.data as { t?: unknown; e?: unknown };
+  const { host, me } = trafficHost();
+  if (!me && e.from === host && d.t) scene.value?.applyTraffic(d.t);
+  if (me && Array.isArray(d.e)) for (const ev of d.e.slice(0, MAX_EVENTS)) scene.value?.applyTrafficEvent(ev);
 });
 let lastSent = '';
 let sentAt = 0;
 const presence = setInterval(() => {
   const now = performance.now();
   for (const [id, p] of online.value) if (now - p.seen > STALE_AFTER * 1000) dropPeer(id);
-  const state = scene.value?.myState();
-  if (!state) return;
+  const sc = scene.value;
+  if (!sc) return;
+  const { me: host } = trafficHost();
+  sc.setTrafficHost(host);
+  const state: ReturnType<typeof sc.myState> & { e?: TrafficEvent[]; t?: TrafficWire } = sc.myState();
+  const events = sc.takeTrafficEvents();
+  if (events.length) state.e = events;
   const json = JSON.stringify(state);
-  if (json === lastSent && now - sentAt < IDLE_EVERY * 1000) return;
-  sendCity(state);
+  // 主機有人在看時每次都帶整個車流
+  const traffic = host && online.value.size ? sc.trafficSnapshot() : null;
+  if (!traffic && json === lastSent && now - sentAt < IDLE_EVERY * 1000) return;
+  sendCity(traffic ? { ...state, t: traffic } : state);
   lastSent = json;
   sentAt = now;
 }, SEND_EVERY * 1000);

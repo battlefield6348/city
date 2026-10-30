@@ -248,6 +248,13 @@ func TestCityRelay(t *testing.T) {
 		t.Fatalf("不合格的訊息應被略過，下一則照常轉發，實際 %+v data=%s %v", ev, ev.Data, err)
 	}
 
+	// 車流主機每 0.1 秒帶整個車流（S32-3），比登入訊息大很多
+	big := strings.Repeat("x", 8000)
+	a.WriteJSON(map[string]any{"type": "city", "data": map[string]any{"t": big}})
+	if ev, err := read(t, b); err != nil || !strings.Contains(string(ev.Data), big) {
+		t.Fatalf("8KB 的城市狀態應照常轉發，實際 %v", err)
+	}
+
 	a.Close()
 	if ev, err := read(t, b); err != nil || ev.Type != "left" || ev.From != aID {
 		t.Fatalf("ruby 斷線應收到 left（from %d），實際 %+v %v", aID, ev, err)

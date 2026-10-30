@@ -48,7 +48,8 @@ const (
 	sendBuffer = 64
 	writeWait  = 5 * time.Second
 	// maxMessage：前端只會送登入訊息與城市狀態，超過就斷線；不設的話 gorilla 會把整則訊息讀進記憶體（實測能灌爆）
-	maxMessage = 4096
+	// 城市的車流主機每則帶整個車流（約 57 bytes 一台，前端最多打包 300 台），4KB 只夠六十幾台
+	maxMessage = 32 << 10
 	// pongWait：這段時間內沒收到 pong 就當對方斷線（斷電、斷網的半開連線）
 	pongWait = pingEvery * 2
 	// maxOrigin：X-Client-Id 會廣播給所有人，限制長度

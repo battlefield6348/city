@@ -1,0 +1,136 @@
+import { describe, expect, it } from 'vitest';
+
+import type { IssueSummary } from '@/api/issues';
+import { layoutCity } from './layout';
+import { addCar, carPose, createTraffic, stepTraffic } from './traffic';
+import { packTraffic, parseTrafficEvent, unpackTraffic } from './trafficSync';
+
+function city() {
+  const list: IssueSummary[] = [];
+  const add = (key: string, type: IssueSummary['type'], parent: string | null) =>
+    list.push({
+      key, type, status: 'done', priority: 'medium', summary: key, parent_key: parent, assignee_id: null, reporter_id: null,
+      labels: [], due_date: null, sprint_id: null, story_points: null, children_total: 0, children_done: 0,
+      created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z', deleted_at: null
+    });
+  for (let e = 1; e <= 4; e++) {
+    add(`IINI-${e}`, 'epic', null);
+    for (let i = 0; i < 3 + e * 2; i++) add(`IINI-${e}${i}`, 'story', `IINI-${e}`);
+  }
+  return layoutCity(list);
+}
+
+const VARIANTS = 7;
+const roads = (l: ReturnType<typeof city>) => JSON.stringify(l.roads);
+
+describe('車的編號', () => {
+  it('每台車編號不同，補的車拿新的編號', () => {
+    const tr = createTraffic(city(), 1, VARIANTS);
+    const ids = tr.cars.map((c) => c.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    const added = addCar(tr, 0)!;
+    expect(ids).not.toContain(added.id);
+  });
+});
+
+describe('packTraffic／unpackTraffic', () => {
+  it('打包再拆開，另一個分頁跑出一樣的車流（含轉彎中、停著、滑行中、倒數中的車）', () => {
+    const layout = city();
+    const host = createTraffic(layout, 1, VARIANTS);
+    for (let i = 0; i < 200; i++) stepTraffic(host, 0.05, i * 0.05);
+    expect(host.cars.some((c) => c.turn)).toBe(true);
+    const parked = host.cars[0]!;
+    parked.free = { x: 1.234, z: -2.5, heading: 0.5 };
+    const sliding = host.cars[1]!;
+    sliding.free = { x: 3, z: 4, heading: 1 };
+    const wire = JSON.parse(JSON.stringify(packTraffic(host, roads(layout), null, new Map([[sliding, { vx: 1, vz: -0.5, spin: 0.2 }]]), new Map([[sliding, 12]]))));
+
+    const guest = createTraffic(layout, 99, VARIANTS);
+    const got = unpackTraffic(wire, guest, roads(layout), VARIANTS)!;
+    expect(got).not.toBeNull();
+    expect(got.seed).toBe(host.seed);
+    expect(got.nextId).toBe(host.nextId);
+    expect(got.cars.map((c) => c.car.id)).toEqual(host.cars.map((c) => c.id));
+    expect(got.cars[1]).toMatchObject({ slide: { vx: 1, vz: -0.5, spin: 0.2 }, wreck: 12 });
+    guest.cars = got.cars.map((c) => c.car);
+    guest.seed = got.seed;
+    for (const [a, b] of host.cars.map((c, i) => [carPose(host, c), carPose(guest, guest.cars[i]!)] as const)) {
+      expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeLessThan(0.01);
+    }
+    // 之後兩邊各自跑，位置仍然一樣（數字取過小數也不會分岔太多）
+    for (let i = 0; i < 40; i++) {
+      stepTraffic(host, 0.05, 10 + i * 0.05);
+      stepTraffic(guest, 0.05, 10 + i * 0.05);
+    }
+    const drift = Math.max(...host.cars.map((c, i) => {
+      const a = carPose(host, c);
+      const b = carPose(guest, guest.cars[i]!);
+      return Math.hypot(a.x - b.x, a.z - b.z);
+    }));
+    expect(drift).toBeLessThan(0.05);
+  });
+
+  it('最多打包 300 台（停著的車一直累積也收得下），對方照收', () => {
+    const layout = city();
+    const tr = createTraffic(layout, 1, VARIANTS);
+    for (let i = 0; i < 350; i++) tr.cars.push({ id: tr.nextId++, lane: 0, s: 0, turn: null, variant: 0, free: { x: i, z: 0, heading: 0 } });
+    const wire = packTraffic(tr, roads(layout), null, new Map(), new Map());
+    expect(wire.c.length).toBe(300);
+    expect(wire.c[0]!.i).toBe(tr.cars[0]!.id);
+    expect(unpackTraffic(JSON.parse(JSON.stringify(wire)), tr, roads(layout), VARIANTS)).not.toBeNull();
+  });
+
+  it('自己正在開的車不打包（別人看到的是你的狀態）', () => {
+    const layout = city();
+    const tr = createTraffic(layout, 1, VARIANTS);
+    const mine = tr.cars[2]!;
+    const wire = packTraffic(tr, roads(layout), mine, new Map(), new Map());
+    expect(wire.c.map((c) => c.i)).not.toContain(mine.id);
+  });
+
+  it('別人送的是不可信資料：路網不同或任何一台車壞掉，整包不收', () => {
+    const layout = city();
+    const tr = createTraffic(layout, 1, VARIANTS);
+    const good = () => JSON.parse(JSON.stringify(packTraffic(tr, roads(layout), null, new Map(), new Map())));
+    expect(unpackTraffic(good(), tr, roads(layout), VARIANTS)).not.toBeNull();
+    expect(unpackTraffic(good(), tr, '[]', VARIANTS)).toBeNull();
+    const broken = [
+      (w: any) => (w.c[0].l = tr.lanes.length),
+      (w: any) => (w.c[0].l = -1),
+      (w: any) => (w.c[0].s = 'x'),
+      (w: any) => (w.c[0].v = VARIANTS),
+      (w: any) => (w.c[0].i = 0),
+      (w: any) => (w.c[1].i = w.c[0].i),
+      (w: any) => (w.c[0].t = [0, tr.lanes.length, 0.5, 1, 0, 0, 0, 0, 0, 0]),
+      (w: any) => (w.c[0].t = [0, 1, 2, 1, 0, 0, 0, 0, 0, 0]),
+      (w: any) => (w.c[0].n = 9999),
+      (w: any) => (w.c[0].f = [0, 0]),
+      (w: any) => (w.c[0].sl = [1, 2, 'x']),
+      (w: any) => (w.c[0].wr = -1),
+      (w: any) => (w.sd = 1.5),
+      (w: any) => (w.c = 'x'),
+      (w: any) => (w.c = Array(600).fill(w.c[0]))
+    ];
+    for (const f of broken) {
+      const w = good();
+      f(w);
+      expect(unpackTraffic(w, tr, roads(layout), VARIANTS)).toBeNull();
+    }
+    expect(unpackTraffic(null, tr, roads(layout), VARIANTS)).toBeNull();
+  });
+});
+
+describe('parseTrafficEvent', () => {
+  it('搶車、撞車、停車照收，壞掉或太誇張的不收', () => {
+    expect(parseTrafficEvent({ k: 'take', i: 3 }, VARIANTS)).toEqual({ k: 'take', i: 3 });
+    expect(parseTrafficEvent({ k: 'knock', i: 3, vx: 1, vz: -2, spin: 0.5 }, VARIANTS)).toEqual({ k: 'knock', i: 3, vx: 1, vz: -2, spin: 0.5 });
+    expect(parseTrafficEvent({ k: 'park', x: 1, z: 2, h: 0.5, v: 3 }, VARIANTS)).toEqual({ k: 'park', x: 1, z: 2, h: 0.5, v: 3 });
+    for (const bad of [
+      null, {}, { k: 'boom', i: 1 }, { k: 'take', i: 1.5 }, { k: 'take', i: -1 },
+      { k: 'knock', i: 1, vx: 1000, vz: 0, spin: 0 }, { k: 'knock', i: 1, vx: NaN, vz: 0, spin: 0 },
+      { k: 'park', x: 1, z: 2, h: 0, v: 7 }, { k: 'park', x: 1e9, z: 2, h: 0, v: 0 }
+    ]) {
+      expect(parseTrafficEvent(bad, VARIANTS)).toBeNull();
+    }
+  });
+});

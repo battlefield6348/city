@@ -24,6 +24,7 @@ const handlers = new Set<(e: ChangeEvent) => void>();
 export type CityEvent = { type: 'city'; from: number; user: number; data: unknown } | { type: 'left'; from: number };
 const cityHandlers = new Set<(e: CityEvent) => void>();
 let ready = false;
+let connId: number | null = null;
 let socket: WebSocket | null = null;
 let token: string | null = null;
 let retry = 0;
@@ -50,6 +51,7 @@ function open() {
     } else if (e.type === 'ready') {
       retry = 0;
       ready = true;
+      connId = (e as { id?: number }).id ?? null;
       // 重連成功：斷線期間可能漏了通知，叫各頁面整個重抓一次
       if (everConnected) emit({ type: 'resync' });
       everConnected = true;
@@ -61,6 +63,7 @@ function open() {
     if (socket !== ws) return;
     socket = null;
     ready = false;
+    connId = null;
     // 只有 4401（token 失效：登出、被停用）不重連，等 start() 拿到新 token；
     // 4408（登入逾時）、1011（伺服器暫時出錯）、斷網都照常退避重連
     if (ev.code === CLOSE_UNAUTHORIZED || !token) return;
@@ -84,12 +87,18 @@ export function stop() {
   const ws = socket;
   socket = null;
   ready = false;
+  connId = null;
   ws?.close();
 }
 
 // sendCity 送自己在城市裡的狀態；還沒登入好（連線中、斷線）就丟掉，下一則會補上
 export function sendCity(data: object) {
   if (socket && ready) socket.send(JSON.stringify({ type: 'city', data }));
+}
+
+// connectionId 是自己這條連線的編號（伺服器在 ready 給的，從 1 起）；沒連上是 null。城市選車流主機用
+export function connectionId(): number | null {
+  return connId;
 }
 
 // onCity 收別人的城市狀態與離開；回傳取消訂閱
