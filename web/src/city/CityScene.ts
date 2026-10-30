@@ -156,6 +156,8 @@ const DRIVE_STEP = 1 / 60; // 開車每格切成不超過這麼長的小步算
 const CHASE_FOLLOW = 8; // 追車鏡頭每秒往目標位置靠近的比例
 const CHASE_DRIFT_FOLLOW = 3; // 拉手煞車時
 const CHASE_PITCH = [-0.25, 0.9] as const; // 開車時滑鼠上下看的範圍（弧度，正的是鏡頭抬高往下看）
+const CHASE_RECENTER_DELAY = 1.5; // 開車時滑鼠停幾秒後鏡頭轉回車後
+const CHASE_RECENTER = 3; // 轉回去時每秒收回幾成
 const CHASE_SLIDE = 0.5; // 側滑時追車鏡頭往行進方向偏多少（0 只看車頭、1 只看行進方向），車身打橫才看得出來
 // 跳躍（S30）：只是眼高的拋物線，約 0.5 秒落地、最高約 1 公尺；碰撞照舊只看 2D 方框，跳不上建築
 const JUMP_SPEED = 2.15;
@@ -663,8 +665,8 @@ export class CityScene {
   private camBoxes: Box[] = [];
   private driveBoxes: Box[] = []; // 建築與街道家具，沒加半徑（開車時照車頭方向加上車身外框）
   // 正在開的車（已經離開車流，car.free 每格跟著 state 更新）；開車時 eye 跟著車走
-  // yaw、pitch：滑鼠繞著車看的角度（0 是車後方），上車時歸零
-  private driving: { car: Car; state: DriveState; yaw: number; pitch: number } | null = null;
+  // yaw、pitch：滑鼠繞著車看的角度（0 是車後方），上車時歸零；idle 是滑鼠多久沒動（秒）
+  private driving: { car: Car; state: DriveState; yaw: number; pitch: number; idle: number } | null = null;
   private carHint: CarHint = null;
   // 被撞開、還在滑的車（都已經是 free）；滑停了就移掉
   private slides = new Map<Car, Slide>();
@@ -1569,7 +1571,7 @@ export class CityScene {
     best.free = { ...p };
     this.slides.delete(best);
     this.wrecks.delete(best);
-    this.driving = { car: best, state: { ...p, speed: 0, slip: 0 }, yaw: 0, pitch: 0 };
+    this.driving = { car: best, state: { ...p, speed: 0, slip: 0 }, yaw: 0, pitch: 0, idle: 0 };
     this.jumpY = this.jumpV = 0;
     this.lastWheels = null;
     this.eye.x = p.x;
@@ -1659,6 +1661,13 @@ export class CityScene {
     if (slide && d.state.slip) {
       const travel = f.clone().multiplyScalar(d.state.speed).addScaledVector(left, d.state.slip).normalize();
       dir.lerp(travel, slide).normalize();
+    }
+    // 滑鼠停一陣子就轉回車後（yaw 先換到 ±π 內，走短的那邊）
+    d.idle += dt;
+    if (d.idle > CHASE_RECENTER_DELAY) {
+      const k = Math.max(0, 1 - CHASE_RECENTER * dt);
+      d.yaw = Math.atan2(Math.sin(d.yaw), Math.cos(d.yaw)) * k;
+      d.pitch *= k;
     }
     dir.applyAxisAngle(new THREE.Vector3(0, 1, 0), d.yaw);
     const back = CHASE_DISTANCE * Math.cos(d.pitch);
@@ -2531,6 +2540,7 @@ export class CityScene {
     if (!d || !this.look.isLocked || this.paused) return;
     d.yaw -= e.movementX * 0.002;
     d.pitch = THREE.MathUtils.clamp(d.pitch + e.movementY * 0.002, ...CHASE_PITCH);
+    d.idle = 0;
   };
 
   // 選盤開著時累計滑鼠移動（游標鎖著時 PointerLockControls 已停，鏡頭不轉）
