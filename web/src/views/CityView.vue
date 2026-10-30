@@ -113,6 +113,17 @@ const cityMode = ref<CityMode>('orbit');
 const locked = ref(false);
 // 靠近車可以按 F 上車、開車中的按鍵提示（場景有變才通知）
 const carHint = ref<CarHint>(null);
+// 開車的按鍵說明只在上車後顯示 DRIVE_HINT_MS，之後淡出（使用者回報擋住前方）；「按 F 上車」照舊
+const DRIVE_HINT_MS = 5000;
+const driveHintShown = ref(false);
+let driveHintTimer: ReturnType<typeof setTimeout> | undefined;
+watch(carHint, (h, prev) => {
+  if (h !== 'drive' || prev === 'drive') return;
+  driveHintShown.value = true;
+  clearTimeout(driveHintTimer);
+  driveHintTimer = setTimeout(() => (driveHintShown.value = false), DRIVE_HINT_MS);
+});
+onBeforeUnmount(() => clearTimeout(driveHintTimer));
 // 被車撞死的死亡畫面（S33）：畫面轉灰、浮出大字，約 4 秒後場景復活時收掉
 const dead = ref(false);
 // 血量（S35）：被打時 hurtFlash 加一，閃紅的元素換 key 重播動畫
@@ -458,9 +469,11 @@ onBeforeUnmount(offChange);
           {{ GUN_LABELS[weapon] }} · {{ ammo[weapon] ?? 0 }}
         </div>
         <div v-if="cityMode === 'walk' && !locked && !phoneOpen && !mapOpen && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
-        <div v-if="carHint && !dead" class="car-hint" data-testid="car-hint">
-          {{ carHint === 'enter' ? '按 F 上車' : 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · F 下車' }}
-        </div>
+        <transition name="fade">
+          <div v-if="carHint && !dead && (carHint === 'enter' || driveHintShown)" class="car-hint" data-testid="car-hint">
+            {{ carHint === 'enter' ? '按 F 上車' : 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · F 下車' }}
+          </div>
+        </transition>
         <city-phone
           v-if="phoneOpen"
           :tasks="phoneTasks"
@@ -623,6 +636,12 @@ onBeforeUnmount(offChange);
   font-size: 14px;
   white-space: nowrap;
   pointer-events: none;
+}
+.fade-leave-active {
+  transition: opacity 0.8s;
+}
+.fade-leave-to {
+  opacity: 0;
 }
 /* 血條：下方中間，不擋點擊 */
 .hp {
