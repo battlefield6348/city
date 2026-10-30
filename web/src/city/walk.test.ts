@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Building, CityLayout } from './layout';
-import { ROAD } from './layout';
-import { PLAYER_RADIUS, blockers, clearDistance, landingSpot, moveWithin, walkBounds } from './walk';
+import { ROAD, ROADSIDE, lampPosts, layoutCity } from './layout';
+import { decorSpots } from './decor';
+import { PLAYER_RADIUS, blockers, clearDistance, landingSpot, moveWithin, propBlockers, walkBounds } from './walk';
 
 function building(key: string, x: number, z: number, floors: number, size = 2): Building {
   return {
@@ -108,5 +109,46 @@ describe('clearDistance', () => {
     expect(d).toBeLessThan(0.01);
     // 起點已在方框裡（不該發生）也不回負值
     expect(clearDistance({ x: 0, z: 0 }, { x: 3, z: 0 }, boxes)).toBe(0);
+  });
+});
+
+describe('路燈、紅綠燈、樹、花台也擋（S33）', () => {
+  // 一條 20 長的東西向路（放得下路燈）、一座紅綠燈
+  const layout: CityLayout = {
+    districts: [], buildings: [], roads: [{ x1: -10, z1: -10, x2: 10, z2: -10 }], intersections: [],
+    signals: [{ x: 3, z: 3, axis: 'ew' }], width: 30, depth: 30
+  };
+
+  it('路燈立在路邊（離路中心線 ROADSIDE），靠城市中心那側', () => {
+    const lamps = lampPosts(layout);
+    expect(lamps.length).toBeGreaterThan(0);
+    for (const l of lamps) expect(l.z).toBeCloseTo(-10 + ROADSIDE);
+  });
+
+  it('走向紅綠燈桿、路燈桿會停在前面', () => {
+    const boxes = propBlockers(layout);
+    const bounds = walkBounds(layout);
+    const p = moveWithin({ x: 0, z: 3 }, 5, 0, boxes, bounds);
+    expect(p.x).toBeLessThan(3);
+    expect(p.x).toBeGreaterThan(2.5);
+    const lamp = lampPosts(layout)[0]!;
+    const q = moveWithin({ x: lamp.x, z: lamp.z + 1 }, 0, -2, boxes, bounds);
+    expect(q.z).toBeGreaterThan(lamp.z);
+  });
+
+  it('每棵樹、每個花台都有擋路的方框（真實佈局）', () => {
+    const issues = Array.from({ length: 12 }, (_, i) => ({
+      key: `IINI-${i + 1}`, type: i < 2 ? 'epic' : 'story', status: 'done', priority: 'medium', summary: 'x',
+      parent_key: i < 2 ? null : `IINI-${(i % 2) + 1}`, assignee_id: null, reporter_id: null, labels: [], due_date: null,
+      sprint_id: null, story_points: null, children_total: 0, children_done: 0,
+      created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z', deleted_at: null
+    })) as Parameters<typeof layoutCity>[0];
+    const real = layoutCity(issues);
+    const boxes = propBlockers(real, 0);
+    const spots = decorSpots(real);
+    expect(spots.length).toBeGreaterThan(0);
+    for (const s of spots) expect(boxes.some((b) => s.x > b.minX && s.x < b.maxX && s.z > b.minZ && s.z < b.maxZ)).toBe(true);
+    // 建築方框照舊只有建築
+    expect(blockers(real).length).toBe(real.buildings.filter((b) => b.floors > 0).length);
   });
 });

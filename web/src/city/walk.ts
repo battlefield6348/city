@@ -1,5 +1,6 @@
+import { decorSpots, type DecorKind } from './decor';
 import type { CityLayout } from './layout';
-import { ROAD } from './layout';
+import { lampPosts, ROAD } from './layout';
 
 // 第一人稱行走的移動與碰撞：純函式，只看 layout 的 2D 占地方框，不碰 Three.js。
 // 碰撞方框已經加上人的半徑，所以人可以當成一個點來算。
@@ -27,6 +28,20 @@ export function blockers(layout: CityLayout, radius = PLAYER_RADIUS): Box[] {
       const h = b.size / 2 + radius;
       return { minX: b.x - h, maxX: b.x + h, minZ: b.z - h, maxZ: b.z + h };
     });
+}
+
+const POLE_RADIUS = 0.06; // 路燈桿、紅綠燈桿（約 22 公分寬）
+// 樹只擋樹幹（樹冠在頭上，人走得到樹下）；花台整個擋
+const PROP_RADIUS: Record<DecorKind, number> = { 'tree-large': 0.1, 'tree-small': 0.08, planter: 0.3 };
+
+/** 路燈桿、紅綠燈桿、樹、花台擋路的方框（S33），半徑加上 radius；建築另外由 blockers 給。 */
+export function propBlockers(layout: CityLayout, radius = PLAYER_RADIUS): Box[] {
+  const box = (x: number, z: number, h: number) => ({ minX: x - h - radius, maxX: x + h + radius, minZ: z - h - radius, maxZ: z + h + radius });
+  return [
+    ...layout.signals.map((p) => box(p.x, p.z, POLE_RADIUS)),
+    ...lampPosts(layout).map((l) => box(l.x, l.z, POLE_RADIUS)),
+    ...decorSpots(layout).map((s) => box(s.x, s.z, PROP_RADIUS[s.kind]))
+  ];
 }
 
 /** 能走的範圍：到城市外圍道路的外緣。 */

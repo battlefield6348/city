@@ -93,6 +93,9 @@ export const BUILDING_SIZE = 2; // 沒填點數時的占地
 export const LOT_PAD = 0.4; // 地基比樓層每邊多出的總寬
 export const PADDING = 1.5; // 街區內四周留白
 export const ROAD = 3; // 街區之間的道路寬
+export const ROADSIDE = ROAD / 2 + 0.25; // 從路中心線到路邊（斑馬線從這裡開始、路燈立在這裡）
+const LAMP_SPACING = 7; // 路燈間距
+const LAMP_START = ROADSIDE + 0.7 + 0.4; // 路口、斑馬線（深 0.7）之後才開始放路燈、畫虛線
 const EMPTY_DISTRICT_CELLS = 1; // 沒有建築的街區也留一格空地
 
 // 點數對應占地（使用者決定用占地反映點數，高度已是子任務數）：0 點最小，13 點以上封頂；
@@ -272,4 +275,29 @@ function signalPosts(intersections: Intersection[], roads: RoadSegment[], distri
     if (b) posts.push({ ...b, axis: 'ns' });
   }
   return posts;
+}
+
+export interface LampPost {
+  x: number;
+  z: number;
+  dx: number; // 橫桿往路面伸的方向
+  dz: number;
+}
+
+/** 路燈：沿路每 LAMP_SPACING 一盞，立在靠城市中心那一側的路邊（同一條街各段都在同一側）；太短的路段放不下。場景畫、碰撞（S33）共用。 */
+export function lampPosts(layout: CityLayout): LampPost[] {
+  const lamps: LampPost[] = [];
+  for (const r of layout.roads) {
+    const ew = r.z1 === r.z2;
+    const len = ew ? r.x2 - r.x1 : r.z2 - r.z1;
+    const free = len - LAMP_START * 2;
+    const side = (ew ? r.z1 : r.x1) > 0 ? -1 : 1;
+    const count = Math.floor(free / LAMP_SPACING);
+    for (let i = 1; i <= count; i++) {
+      const t = LAMP_START + (free / (count + 1)) * i;
+      const across = side * ROADSIDE;
+      lamps.push({ ...(ew ? { x: r.x1 + t, z: r.z1 + across } : { x: r.x1 + across, z: r.z1 + t }), dx: ew ? 0 : -side, dz: ew ? -side : 0 });
+    }
+  }
+  return lamps;
 }

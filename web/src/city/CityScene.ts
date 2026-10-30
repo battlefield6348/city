@@ -7,11 +7,11 @@ import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRe
 import type { IssueStatus, IssueType } from '@/api/issues';
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
 import { FLOOR_HEIGHT, MODELS, doorSide, pickModel, type Kit as ModelKit, type Side } from './model';
-import { LOT_PAD, ROAD, type Building, type CityLayout, type District, type SignalPost } from './layout';
+import { lampPosts, LOT_PAD, ROAD, ROADSIDE, type Building, type CityLayout, type District, type SignalPost } from './layout';
 import { avatarModelUrl, type Avatar } from './avatars';
 import { addCar, carPose, createTraffic, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
 import { CAR_RADIUS, carBox, drive, knock, slide, stopAtCars, type DriveState, type Slide } from './drive';
-import { blockers, clearDistance, landingSpot, moveWithin, PLAYER_RADIUS, walkBounds, type Box, type Point } from './walk';
+import { blockers, clearDistance, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, walkBounds, type Box, type Point } from './walk';
 import { approach, type AvatarPose, type PeerState, type PeerWire } from './peers';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
 
@@ -67,14 +67,12 @@ const HOVER_GAIN = 1.3;
 
 // 街道家具照真實比例（1 單位約 3.75 公尺，樓層 0.8 約一層樓），之後第一人稱走進城市時不用重做
 const CURB_WIDTH = 0.6; // 街區外圈的人行道寬
-const ROADSIDE = ROAD / 2 + 0.25; // 從路中心線到路邊（斑馬線從這裡開始、路燈立在這裡）
 // 路面標線薄薄一層（約 2 公分）：太厚的話走在路上看像一塊塊凸起的板子
 const MARK_H = 0.006;
 const MARK_Y = MARK_H / 2;
 const DASH = 0.8; // 中心虛線一段的長度
 const DASH_GAP = 0.7;
 const ZEBRA_STRIPES = 6;
-const LAMP_SPACING = 7; // 路燈間距
 // 紅綠燈週期在 traffic.ts（signalColor）：車子停不停跟燈號是同一套
 const SIGNAL_ON = { red: '#FF3B30', yellow: '#FFC400', green: '#2EE66B' } as const;
 const SIGNAL_OFF = '#2A2F36';
@@ -437,6 +435,7 @@ export class CityScene {
   private paused = false;
   private walkBoxes: Box[] = []; // 建築加上停著的車
   private buildingBoxes: Box[] = [];
+  private propBoxes: Box[] = [];
   private driveBoxes: Box[] = []; // 建築，半徑換成車的
   // 正在開的車（已經離開車流，car.free 每格跟著 state 更新）；開車時 eye 跟著車走
   private driving: { car: Car; state: DriveState } | null = null;
@@ -774,7 +773,9 @@ export class CityScene {
     this.paint();
 
     this.buildingBoxes = blockers(layout);
-    this.driveBoxes = blockers(layout, CAR_RADIUS);
+    // 路燈桿、紅綠燈桿、樹、花台也擋（S33）；buildingBoxes 只給鏡頭拉近用，細的東西不拉
+    this.propBoxes = propBlockers(layout);
+    this.driveBoxes = [...blockers(layout, CAR_RADIUS), ...propBlockers(layout, CAR_RADIUS)];
     this.walkArea = walkBounds(layout);
     // 停著的車被新建築占住（例如停在 To Do 空地、後來加了子任務）就推出去
     const area = this.walkArea;
@@ -938,7 +939,7 @@ export class CityScene {
   private updateWalkBoxes() {
     const tr = this.traffic?.state;
     const parked = tr ? tr.cars.filter((c) => c.free && c !== this.driving?.car).map((c) => carBox(c.free!, PLAYER_RADIUS)) : [];
-    this.walkBoxes = [...this.buildingBoxes, ...parked];
+    this.walkBoxes = [...this.buildingBoxes, ...this.propBoxes, ...parked];
   }
 
   // F：開車時下車；走路時上最近的那台車（開著的、停著的都行），那台車離開車流
@@ -1520,7 +1521,6 @@ export class CityScene {
 
     // 路面標線：每段路中間一條虛線，兩端（路口外）各一道斑馬線
     const marks: Decor[] = [];
-    const lamps: { x: number; z: number; dx: number; dz: number }[] = [];
     for (const r of layout.roads) {
       const ew = r.z1 === r.z2;
       const len = ew ? r.x2 - r.x1 : r.z2 - r.z1;
@@ -1543,15 +1543,9 @@ export class CityScene {
           marks.push({ ...at(t, across), y: MARK_Y, sy: MARK_H, ...along(zebraDepth, (ROAD / ZEBRA_STRIPES) * 0.55) });
         }
       }
-      // 路燈：沿路每 LAMP_SPACING 一盞，立在靠城市中心那一側的路邊（同一條街各段都在同一側）
-      const side = (ew ? r.z1 : r.x1) > 0 ? -1 : 1;
-      const lampCount = Math.floor(free / LAMP_SPACING);
-      for (let i = 1; i <= lampCount; i++) {
-        const p = at(start + (free / (lampCount + 1)) * i, side * ROADSIDE);
-        lamps.push({ ...p, dx: ew ? 0 : -side, dz: ew ? -side : 0 });
-      }
     }
     this.addDecor(box, lambert(st.marking), marks);
+    const lamps = lampPosts(layout);
 
     // 路燈：燈桿、往路面伸出去的橫桿、燈頭（不受光照，夜晚看起來亮著），夜晚再加一圈地上的光暈
     const reach = 0.45;
