@@ -74,5 +74,9 @@ describe('parsePeer 直升機乘客（S35）', () => {
     expect(parsePeer({ m: 'ride', x: 1, z: 2, h: 0, r: 5, q: 4 }, 7)).toBeNull();
     expect(parsePeer({ m: 'ride', x: 1, z: 2, h: 0, q: 1 }, 7)).toBeNull();
     expect(parsePeer({ m: 'heli', x: 1, z: 2, h: 0, j: 8 }, 7)).toMatchObject({ mode: 'heli', ride: null });
+    // 駕駛跳機後乘客還在機上：沒人在開是 −1
+    expect(parsePeer({ m: 'ride', x: 1, z: 2, h: 0, r: -1, q: 3 }, 7)).toMatchObject({ mode: 'ride', ride: -1, seat: 3 });
+    expect(parsePeer({ m: 'carride', x: 1, z: 2, h: 0, r: 9, q: 1 }, 7)).toMatchObject({ mode: 'carride', ride: 9, seat: 1 });
+    expect(parsePeer({ m: 'carride', x: 1, z: 2, h: 0, r: -2, q: 1 }, 7)).toBeNull();
   });
 });

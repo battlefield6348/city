@@ -8,9 +8,10 @@ export const AVATAR_POSES = ['idle', 'walk', 'sprint', 'jump', 'die', 'punch', '
 export type AvatarPose = (typeof AVATAR_POSES)[number];
 
 // off：離開城市頁（別人馬上移掉，不用等逾時）；orbit 只進在線名單，不畫在城裡
-// heli：開直升機（S35，j 是離地高度）；ride：坐在別人開的直升機上（S35，r 是駕駛的連線編號、q 是座位 1～3）
-export type PeerMode = 'orbit' | 'walk' | 'drive' | 'heli' | 'ride' | 'off';
-export const HELI_SEATS = 3; // 直升機除了駕駛最多坐幾個人（使用者要求：加駕駛共四個）
+// heli：開直升機（S35，j 是離地高度）；ride：坐在直升機上（S35，r 是駕駛的連線編號、−1 是沒人在開，q 是座位 1～3）；
+// carride：坐在別人開的車上（S35，r 是駕駛、q 是座位）
+export type PeerMode = 'orbit' | 'walk' | 'drive' | 'heli' | 'ride' | 'carride' | 'off';
+export const HELI_SEATS = 3; // 直升機、汽車除了駕駛最多坐幾個人（使用者要求：加駕駛共四個）
 
 export interface PeerState {
   mode: PeerMode;
@@ -24,8 +25,8 @@ export interface PeerState {
   hidden: boolean; // 分頁在背景：照樣顯示（使用者決定），但不當車流主機（背景分頁不畫也不跑車流）
   speed: number; // 開車的車速（S33：別人用它判斷有沒有被撞死）
   gun: HeldKind | null; // 手上拿的槍或小刀（S35：畫在他手上）
-  ride: number | null; // 坐在誰開的直升機上（ride 模式）
-  seat: number; // 第幾個座位（ride 模式，1～HELI_SEATS）
+  ride: number | null; // 坐在誰開的直升機（ride，−1 是沒人在開）或車（carride）上
+  seat: number; // 第幾個座位（ride、carride，1～HELI_SEATS）
 }
 
 // 線上格式：欄位縮短（每秒約 10 則 × 每個人）
@@ -72,10 +73,11 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
   const base: PeerState = { mode: 'off', x: 0, z: 0, heading: 0, jump: 0, pose: 'idle', variant: 0, avatar: null, hidden: d.bg === 1, speed: 0, gun: null, ride: null, seat: 0 };
   if (d.m === 'off') return base;
   if (d.m === 'orbit') return { ...base, mode: 'orbit', avatar };
-  if (d.m !== 'walk' && d.m !== 'drive' && d.m !== 'heli' && d.m !== 'ride') return null;
+  if (d.m !== 'walk' && d.m !== 'drive' && d.m !== 'heli' && d.m !== 'ride' && d.m !== 'carride') return null;
   if (!finite(d.x) || !finite(d.z) || !finite(d.h)) return null;
   const int = (n: unknown, lo: number, hi: number): n is number => typeof n === 'number' && Number.isInteger(n) && n >= lo && n <= hi;
-  if (d.m === 'ride' && (!int(d.r, 0, 2 ** 31) || !int(d.q, 1, HELI_SEATS))) return null;
+  const riding = d.m === 'ride' || d.m === 'carride';
+  if (riding && (!int(d.r, -1, 2 ** 31) || !int(d.q, 1, HELI_SEATS))) return null;
   const v = d.v;
   return {
     mode: d.m,
@@ -89,8 +91,8 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     hidden: base.hidden,
     speed: finite(d.s) && d.s >= 0 && d.s < MAX_SPEED ? d.s : 0,
     gun: GUNS.includes(d.g as Gun) || d.g === 'knife' ? (d.g as HeldKind) : null,
-    ride: d.m === 'ride' ? (d.r as number) : null,
-    seat: d.m === 'ride' ? (d.q as number) : 0
+    ride: riding ? (d.r as number) : null,
+    seat: riding ? (d.q as number) : 0
   };
 }
 
