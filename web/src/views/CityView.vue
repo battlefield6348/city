@@ -203,7 +203,10 @@ onBeforeUnmount(offChange);
         </div>
 
         <div class="walk-bar">
-          <n-button v-if="auth.canEdit && cityMode === 'orbit'" size="small" data-testid="walk-enter" @click="scene?.chooseLanding()">走進城市</n-button>
+          <!-- 檢視者可以看城市、不能走進去（使用者決定）；權限放在按鈕上，不能併進外層條件，不然俯瞰時會掉到下面行走的 v-else -->
+          <template v-if="cityMode === 'orbit'">
+            <n-button v-if="auth.canEdit" size="small" data-testid="walk-enter" @click="scene?.chooseLanding()">走進城市</n-button>
+          </template>
           <template v-else-if="cityMode === 'choose'">
             <span class="walk-hint">點地面選一個落腳處</span>
             <n-button size="small" @click="scene?.cancelChoose()">取消</n-button>
