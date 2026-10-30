@@ -3,10 +3,10 @@
 import { MAX_HP } from './combat';
 import type { Point } from './walk';
 
-export type Snack = 'chips' | 'boba' | 'noodles';
-export const SNACK_KINDS: Snack[] = ['chips', 'boba', 'noodles']; // 線上用索引
+export type Snack = 'soda' | 'boba' | 'noodles';
+export const SNACK_KINDS: Snack[] = ['soda', 'boba', 'noodles']; // 線上用索引
 export const SNACKS: Record<Snack, { label: string; heal: number }> = {
-  chips: { label: '洋芋片', heal: 20 },
+  soda: { label: '汽水', heal: 20 },
   boba: { label: '珍珠奶茶', heal: 35 },
   noodles: { label: '泡麵', heal: 50 }
 };

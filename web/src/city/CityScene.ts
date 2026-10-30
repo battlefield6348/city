@@ -492,9 +492,25 @@ function makeLeaves(): THREE.Points {
   return pts;
 }
 
-// 補血零食的模型：基本幾何拼的（專案沒有食物模型），原點在中間
-function makeSnack(kind: Snack): THREE.Group {
+// 補血零食的模型（原點在中間，最大邊約 SNACK_SIZE × 2.2）：Food Kit 載好了用它（每次 clone 幾何，dropModel 會釋放），
+// 還沒載好或載入失敗就用基本幾何拼的
+function makeSnack(kind: Snack, kit: SnackKit | null): THREE.Group {
   const g = new THREE.Group();
+  const meshes = kit?.[kind];
+  if (meshes?.length) {
+    const box = new THREE.Box3();
+    for (const km of meshes) box.union((km.geo.boundingBox ?? (km.geo.computeBoundingBox(), km.geo.boundingBox!)));
+    const size = box.getSize(new THREE.Vector3());
+    const k = (SNACK_SIZE * 2.2) / Math.max(size.x, size.y, size.z);
+    const center = box.getCenter(new THREE.Vector3());
+    for (const km of meshes) {
+      const m = new THREE.Mesh(km.geo.clone(), new THREE.MeshLambertMaterial({ map: km.map, color: km.color }));
+      m.scale.setScalar(k);
+      m.position.copy(center).multiplyScalar(-k);
+      g.add(m);
+    }
+    return g;
+  }
   const r = SNACK_SIZE;
   const part = (geo: THREE.BufferGeometry, color: string, x = 0, y = 0, z = 0) => {
     const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color }));
@@ -502,11 +518,10 @@ function makeSnack(kind: Snack): THREE.Group {
     g.add(m);
     return m;
   };
-  if (kind === 'chips') {
-    // 鼓起來的塑膠袋、上下壓封邊、正面一條標籤
-    part(new THREE.SphereGeometry(r, 16, 12), '#f2c230').scale.set(0.85, 1.25, 0.45);
-    for (const y of [r * 1.2, -r * 1.2]) part(new THREE.BoxGeometry(r * 1.5, r * 0.18, r * 0.12), '#d8312f', 0, y, 0);
-    part(new THREE.BoxGeometry(r * 1.1, r * 0.5, r * 0.05), '#d8312f', 0, 0, r * 0.42);
+  if (kind === 'soda') {
+    // 紅色鋁罐、銀色罐頂
+    part(new THREE.CylinderGeometry(r * 0.55, r * 0.55, r * 1.7, 16), '#d8312f');
+    part(new THREE.CylinderGeometry(r * 0.5, r * 0.55, r * 0.12, 16), '#c0c4c8', 0, r * 0.9, 0);
   } else if (kind === 'boba') {
     // 奶茶杯、底部一層珍珠、杯蓋、粗吸管
     part(new THREE.CylinderGeometry(r * 0.6, r * 0.48, r * 1.8, 16), '#d9b48a');
@@ -635,6 +650,7 @@ interface KitMesh {
 // 建築模型（依模型名稱）與換好點綴色的色票（依 kit、類型）
 type ModelSet = { meshes: Record<string, KitMesh[]>; accents: Record<ModelKit, Record<BuildingType, THREE.CanvasTexture>> };
 type DecorKit = Record<DecorKind, KitMesh[]>;
+type SnackKit = Record<Snack, KitMesh[]>;
 type BuildingType = keyof typeof TYPE_COLORS;
 const BUILDING_TYPES = Object.keys(TYPE_COLORS) as BuildingType[];
 
@@ -646,6 +662,9 @@ const KIT_URLS: Record<ModelKit, string> = {
 const DECOR_URL = KIT_URLS.suburban;
 // 路上的車：Kenney Car Kit（CC0），一般車款；同一個縮放（約 4.3 公尺長的轎車），車款之間的大小差保留
 const CAR_URL = `${import.meta.env.BASE_URL}models/car-kit/`;
+// 補血零食（S37）：Kenney Food Kit（CC0）
+const SNACK_URL = `${import.meta.env.BASE_URL}models/food-kit/`;
+const SNACK_MODELS: Record<Snack, string> = { soda: 'soda-can', boba: 'frappe', noodles: 'bowl-broth' };
 const CAR_MODELS = ['sedan', 'taxi', 'suv', 'van', 'hatchback-sports', 'police', 'delivery'];
 export const CAR_VARIANTS = CAR_MODELS.length;
 const CAR_SCALE = 0.45;
@@ -742,6 +761,7 @@ export class CityScene {
   private models: ModelSet | null = null;
   // 街景裝飾（樹、花台）：跟房子零件一起載入，載入前不畫
   private decorKit: DecorKit | null = null;
+  private snackKit: SnackKit | null = null;
   // 車：模型（依車款名稱）、車流（路網沒變的重建沿用，車不會跳回起點）、每款車的 InstancedMesh 與開這款的車
   private carKit: Record<string, KitMesh[]> | null = null;
   private traffic: { roads: string; state: Traffic } | null = null;
@@ -999,6 +1019,14 @@ export class CityScene {
     Promise.all(CAR_MODELS.map((m) => loadMeshes(loader, `${CAR_URL}${m}.glb`)))
       .then((cars) => this.useKit(Object.fromEntries(CAR_MODELS.map((m, i) => [m, cars[i]!])), disposeKit, (k) => (this.carKit = k)))
       .catch((err) => console.error('車的模型載入失敗，路上不畫車', err));
+    Promise.all(SNACK_KINDS.map((k) => loadMeshes(loader, `${SNACK_URL}${SNACK_MODELS[k]}.glb`)))
+      .then((snacks) => {
+        // 零食是撿到、掉出來時才建模型，不用重建城市
+        const kit = Object.fromEntries(SNACK_KINDS.map((k, i) => [k, snacks[i]!])) as SnackKit;
+        if (this.disposed) disposeKit(kit);
+        else this.snackKit = kit;
+      })
+      .catch((err) => console.error('零食模型載入失敗，改用基本幾何', err));
   }
 
   /**
@@ -1501,7 +1529,7 @@ export class CityScene {
         this.eat(d.kind, this.snackProps.get(i)?.obj.position ?? null);
       }
       if (d.by !== null || this.snackProps.has(i)) continue;
-      const obj = makeSnack(d.kind);
+      const obj = makeSnack(d.kind, this.snackKit);
       const y = this.groundAt(d);
       obj.position.set(d.x, y, d.z);
       this.scene.add(obj);
@@ -1548,7 +1576,7 @@ export class CityScene {
     const gained = Math.round(this.hp - before);
     if (gained) this.events.hp(this.hp, false);
     this.clearSnackFx();
-    const obj = makeSnack(kind);
+    const obj = makeSnack(kind, this.snackKit);
     const start = from?.clone() ?? this.eye.clone();
     obj.position.copy(start);
     this.scene.add(obj);
@@ -3131,6 +3159,7 @@ export class CityScene {
     this.disposed = true;
     if (this.models) disposeModels(this.models);
     if (this.decorKit) disposeKit(this.decorKit);
+    if (this.snackKit) disposeKit(this.snackKit);
     if (this.carKit) disposeKit(this.carKit);
     this.dropAvatar();
     for (const id of [...this.peers.keys()]) this.removePeer(id);
