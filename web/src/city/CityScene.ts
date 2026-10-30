@@ -171,7 +171,7 @@ const ROOF_INSET = 0.2;
 const CHUTE_TURN = 1.2;
 const PEER_LIFT_SNAP = 2; // 別人的離地高度一次差這麼多就直接跳過去
 const PEER_AIRBORNE = 1; // 別人離地這麼高（頂樓、空中）就不擋人、不擋車流（跳躍最高約 0.27）
-// 致敬刺客教條（S36）：剛搭電梯上頂樓時鏡頭繞著人轉一圈（同步點，按任何鍵跳過）；信仰之躍落進樹冠、花台時噴出葉子
+// 同步點與樹叢落地（S36）：剛搭電梯上頂樓時鏡頭繞著人轉一圈（同步點，按任何鍵跳過）；不開傘落進樹冠、花台時噴出葉子
 const SYNC_SECONDS = 3;
 const SYNC_RADIUS = 1.6;
 const SYNC_HEIGHT = 0.9;
@@ -442,7 +442,7 @@ function disposeCanopy(g: THREE.Group) {
   });
 }
 
-// 信仰之躍的葉子（S36）：一組 Points 重複用，每次落進去從落點重新噴
+// 落進樹叢噴的葉子（S36）：一組 Points 重複用，每次落進去從落點重新噴
 function makeLeaves(): THREE.Points {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(LEAF_COUNT * 3), 3));
@@ -1496,7 +1496,7 @@ export class CityScene {
     }
     this.tower = null;
     if (land === 'cushion') {
-      // 信仰之躍：落在樹幹、花台旁邊可以走的地方
+      // 落進樹叢：落在樹幹、花台旁邊可以走的地方
       this.burstLeaves(p, f.y, floor);
       const q = landingSpot(p, this.walkBoxes, this.walkArea!);
       this.eye.set(q.x, this.groundAt(q) + EYE_HEIGHT, q.z);

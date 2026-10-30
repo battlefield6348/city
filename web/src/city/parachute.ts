@@ -12,7 +12,7 @@ const FALL_GRAVITY = 2.2; // 約 8 m/s²，比真實慢一點：10 層樓掉到�
 export const CHUTE_SINK = 1.1; // 開傘後往下約 4 m/s
 export const GLIDE_SPEED = 2.2; // 開傘後往前約時速 30 公里；W 快一半、S 剩四成
 const CHUTE_DRAG = 4; // 開傘後速度往目標靠的快慢（每秒）
-const AIR_CONTROL = 2; // 自由落體時 WASD 微調方向的加速度（使用者決定：才對得準信仰之躍）
+const AIR_CONTROL = 2; // 自由落體時 WASD 微調方向的加速度（使用者決定：才對得準樹叢）
 const AIR_MAX = 1.5; // 自由落體時水平速度上限（開傘後收傘的話先保留滑翔速度、慢慢夾回來不會突然停）
 const LEAP_OUT = 0.8; // 跳下時往前推出去的速度
 const LEAP_UP = 0.6;
@@ -104,7 +104,7 @@ export function stepFall(f: Fall, input: { heading: number; throttle: number; st
 /** 落地那格往下的速度夠慢才活著。 */
 export const landsAlive = (f: Fall) => -f.vy <= SAFE_LANDING;
 
-// 樹冠、花台（S36，致敬刺客教條的信仰之躍）：從上面掉進去不會死；樹冠在空中擋人（從旁邊撞到沿著滑開）
+// 樹冠、花台（S36）：從上面掉進去不會死；樹冠在空中擋人（從旁邊撞到沿著滑開）
 export interface Cushion {
   kind: DecorKind;
   box: Box; // 樹冠（花台）占地加上人的半徑，跟擋人的方框一致
