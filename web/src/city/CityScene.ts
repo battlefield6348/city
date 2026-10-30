@@ -14,7 +14,7 @@ import { CAR_HALF_W, CAR_RADIUS, carBox, carExtent, drive, KILL_SPEED, knock, ru
 import { blockers, clearDistance, grow, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, sidewalkSpot, walkBounds, type Box, type Point } from './walk';
 import { cushions, door, landing, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
 import { approach, type AvatarPose, type PeerState, type PeerWire } from './peers';
-import { GUN_RESPAWN, GUNS, gunSpots, rayBox, rayCar, rayGround, MAG, MAX_HP, nearSpot, PICK_RANGE, punchTarget, regen, hurt, shotTarget, WEAPONS, wheelSlot, type Gun, type GunSpot, type Hit, type Pickup, type Weapon } from './combat';
+import { GUN_RESPAWN, GUNS, gunSpots, rayBox, rayCar, rayGround, MAG, MAX_HP, nearSpot, PICK_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type GunSpot, type Hit, type Pickup, type Weapon } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
 
 // 配色：SimCity 的分區色（住宅綠、商業藍、公共紫、工業琥珀）對應單的類型；其餘都是安靜的中性色
@@ -486,8 +486,8 @@ export interface CitySceneEvents {
   death: (cause: DeathCause | null) => void;
   // 血量變了（S35）：hurt 是這次是被打（畫面閃紅），回血、復活是 false
   hp: (hp: number, hurt: boolean) => void;
-  // 手上的武器或子彈變了（S35）：ammo 是身上每種槍剩幾發
-  weapon: (weapon: Weapon, ammo: Partial<Record<Gun, number>>) => void;
+  // 手上的武器或子彈變了（S35）：ammo 是每種槍彈匣裡剩幾發、reserve 是備彈、reloading 是正在換彈匣
+  weapon: (weapon: Weapon, ammo: Partial<Record<Gun, number>>, reserve: Partial<Record<Gun, number>>, reloading: boolean) => void;
   // 換槍選盤（S35-3）：按住 Tab 開著時 open，slot 是滑鼠指到的那格
   wheel: (open: boolean, slot: Weapon | null) => void;
   // 狙擊鏡開關（S35-3，按住右鍵）
@@ -741,6 +741,8 @@ export class CityScene {
   private requested = new Map<number, number>();
   // 身上每種槍剩幾發、拿在手上的
   private ammo: Partial<Record<Gun, number>> = {};
+  private reserve: Partial<Record<Gun, number>> = {};
+  private reloading: { gun: Gun; done: number } | null = null;
   private weapon: Weapon = 'punch';
   // 開槍（S35-3）：左鍵按著（步槍連發）、狙擊鏡、換槍選盤（滑鼠累計移動）、手上的槍模型、彈道線
   private firing = false;
@@ -1284,13 +1286,14 @@ export class CityScene {
   private useElevator() {
     const t = this.tower;
     const b = t?.phase === 'roof' ? t.b : !t ? this.nearTower : null;
-    if (!b) return;
+    if (!b) return false;
     this.keys.clear();
     this.jumpY = this.jumpV = 0;
     this.myPose = 'idle'; // 別人看到站在門口等電梯，不是原地走路
     // 準心只在走路時更新：門口對到的那棟浮框不收掉會一直留在頂樓、空中
     if (this.hovered !== null) this.setHovered(null);
     this.tower = { phase: t ? 'down' : 'up', b, start: performance.now() };
+    return true;
   }
 
   // 站上頂樓：at 是 null 時站在門那側的屋頂邊緣、面向外面（搭電梯上來）；落在屋頂上就站在落地的地方
@@ -1951,8 +1954,10 @@ export class CityScene {
     this.dead = 0;
     // 身上的槍全部沒了（使用者決定，要再去找）
     this.ammo = {};
+    this.reserve = {};
+    this.reloading = null;
     this.weapon = 'punch';
-    this.events.weapon(this.weapon, {});
+    this.emitWeapon();
     this.stopAiming();
     this.keys.clear();
     this.tower = null;
@@ -2051,11 +2056,42 @@ export class CityScene {
     this.trafficEvents.push({ k: 'gun', i });
   }
 
-  // 撿到槍：子彈補滿、拿在手上
+  // 撿到槍：已經有同種就多一個彈匣的備彈，沒有就裝滿一個彈匣；拿在手上
   private giveGun(gun: Gun) {
-    this.ammo[gun] = MAG[gun];
+    if (this.hasGun(gun)) this.reserve[gun] = (this.reserve[gun] ?? 0) + MAG[gun];
+    else this.ammo[gun] = MAG[gun];
+    if (this.weapon !== gun) this.reloading = null;
     this.weapon = gun;
-    this.events.weapon(this.weapon, { ...this.ammo });
+    this.emitWeapon();
+  }
+
+  private hasGun(gun: Gun) {
+    return (this.ammo[gun] ?? 0) + (this.reserve[gun] ?? 0) > 0;
+  }
+
+  private emitWeapon() {
+    this.events.weapon(this.weapon, { ...this.ammo }, { ...this.reserve }, this.reloading !== null);
+  }
+
+  // 換彈匣（R，或彈匣打空時自動）：RELOAD 秒後從備彈補滿，期間不能開槍
+  private startReload() {
+    const gun = this.weapon;
+    if (gun === 'punch' || this.reloading || !this.canFight() || (this.ammo[gun] ?? 0) >= MAG[gun] || !this.reserve[gun]) return;
+    this.reloading = { gun, done: performance.now() / 1000 + RELOAD[gun] };
+    this.emitWeapon();
+  }
+
+  // 每格：換彈匣時間到就補進去；手上那把彈匣空了、還有備彈就自動換
+  private updateReload() {
+    const r = this.reloading;
+    if (!r) {
+      if (this.weapon !== 'punch' && !this.ammo[this.weapon]) this.startReload();
+      return;
+    }
+    if (performance.now() / 1000 < r.done) return;
+    [this.ammo[r.gun], this.reserve[r.gun]] = reload(r.gun, this.ammo[r.gun] ?? 0, this.reserve[r.gun] ?? 0);
+    this.reloading = null;
+    this.emitWeapon();
   }
 
   /** 主機要廣播的被撿走清單 `[點, until, 誰]`。 */
@@ -2101,10 +2137,11 @@ export class CityScene {
 
   // 換武器（選盤、1～4）：身上沒有的槍不理
   private equip(w: Weapon) {
-    if (!this.canFight() || (w !== 'punch' && !this.ammo[w])) return;
+    if (!this.canFight() || (w !== 'punch' && !this.hasGun(w))) return;
+    if (w !== this.weapon) this.reloading = null;
     this.weapon = w;
     if (w !== 'sniper') this.setScope(false);
-    this.events.weapon(this.weapon, { ...this.ammo });
+    this.emitWeapon();
   }
 
   private setScope(on: boolean) {
@@ -2121,11 +2158,11 @@ export class CityScene {
     this.events.scope(on);
   }
 
-  // 開槍（S35-3）：沿準心（鏡頭中央）射，被建築擋住就打不到；打中記進 hits（扣血由對方算）；子彈打完那把就沒了
+  // 開槍（S35-3）：沿準心（鏡頭中央）射，被建築擋住就打不到；打中記進 hits（扣血由對方算）；彈匣、備彈都打完那把就沒了
   private shoot(gun: Gun) {
     const now = performance.now() / 1000;
     const left = this.ammo[gun] ?? 0;
-    if (!this.canFight() || left <= 0 || now - this.attackAt < WEAPONS[gun].cooldown) return;
+    if (!this.canFight() || left <= 0 || this.reloading || now - this.attackAt < WEAPONS[gun].cooldown) return;
     this.attackAt = now;
     if (this.avatar?.pose === 'shoot') this.avatar.actions.shoot.reset().play();
     const { range } = WEAPONS[gun];
@@ -2166,14 +2203,14 @@ export class CityScene {
     this.flash.visible = true;
     this.flashAge = 0;
     this.addTracer(this.muzzle(), end);
-    if (left > 1) this.ammo[gun] = left - 1;
-    else {
-      // 打完了：換身上下一把，沒有就拳頭
+    this.ammo[gun] = left - 1;
+    if (!this.hasGun(gun)) {
+      // 打完了：換身上下一把，沒有就拳頭（彈匣空但還有備彈的話 updateReload 會自動換）
       delete this.ammo[gun];
-      this.weapon = GUNS.find((g) => this.ammo[g]) ?? 'punch';
+      this.weapon = GUNS.find((g) => this.hasGun(g)) ?? 'punch';
       if (this.weapon !== 'sniper') this.setScope(false);
     }
-    this.events.weapon(this.weapon, { ...this.ammo });
+    this.emitWeapon();
   }
 
   // 槍口大概在哪（彈道線的起點）：手上那把槍的前端
@@ -2529,8 +2566,10 @@ export class CityScene {
     // 飛行中不切：飛行目的地是起飛時照視角算好的，落地會跳一下
     else if (e.code === 'KeyV' && !this.flight) this.thirdPerson = !this.thirdPerson;
     else if (e.code === 'KeyF' && !this.flight && !this.tower) this.toggleCar();
-    // 搭電梯（S36）：E 是 S35 的開單，使用者決定電梯改按 R
-    else if (e.code === 'KeyR' && !this.flight && !this.driving) this.useElevator();
+    // 搭電梯（S36）：E 是 S35 的開單，使用者決定電梯改按 R；不在電梯口、頂樓時 R 是換彈匣
+    else if (e.code === 'KeyR' && !this.flight && !this.driving) {
+      if (!this.useElevator()) this.startReload();
+    }
     // 換武器（S35-3）：按住 Tab 開選盤（鏡頭不轉，滑鼠移動是選格子），1～4 直接換
     // 沒鎖游標時不攔 Tab：用鍵盤的人要能切到「回到俯瞰」等按鈕
     else if (e.code === 'Tab' && this.look.isLocked) {
@@ -3245,6 +3284,7 @@ export class CityScene {
     this.placeSelfBubble();
     this.updateHp(dt);
     this.updateGuns(dt);
+    this.updateReload();
     this.slideCars(world);
     this.fadeSkids(dt);
     this.updateLeaves(world);

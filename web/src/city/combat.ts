@@ -86,7 +86,14 @@ export function allowHit(budget: HitBudget | undefined, now: number, weapon: Wea
 export type Gun = 'pistol' | 'rifle' | 'sniper';
 export const GUNS: Gun[] = ['pistol', 'rifle', 'sniper'];
 export const GUN_LABELS: Record<Gun, string> = { pistol: '手槍', rifle: '步槍', sniper: '狙擊槍' };
-export const MAG: Record<Gun, number> = { pistol: 12, rifle: 30, sniper: 5 }; // 撿到一把有幾發
+export const MAG: Record<Gun, number> = { pistol: 12, rifle: 30, sniper: 5 }; // 一個彈匣幾發（撿到一把有幾發；已經有同種就變備彈）
+export const RELOAD: Record<Gun, number> = { pistol: 1.2, rifle: 1.8, sniper: 2.5 }; // 換彈匣要幾秒
+
+/** 換彈匣：從備彈補到彈匣滿，回傳 [彈匣, 備彈]。 */
+export function reload(gun: Gun, loaded: number, reserve: number): [number, number] {
+  const n = Math.min(MAG[gun] - loaded, reserve);
+  return [loaded + n, reserve - n];
+}
 export const PICK_RANGE = 0.4; // 走到藏槍點多近撿得到
 export const GUN_RESPAWN = 60; // 被撿走多久再出現（秒，電腦時間；使用者決定先撿先贏）
 const BEHIND = 0.2; // 藏在建築背面離牆多遠

@@ -131,6 +131,8 @@ const hurtFlash = ref(0);
 // 手上的武器與身上每種槍的子彈（S35）
 const weapon = ref<Weapon>('punch');
 const ammo = ref<Partial<Record<Gun, number>>>({});
+const reserve = ref<Partial<Record<Gun, number>>>({});
+const reloading = ref(false);
 // 換槍選盤（S35-3）：開著時是滑鼠指到的那格（還沒指 null），關著是 undefined；狙擊鏡
 const wheel = ref<Weapon | null | undefined>(undefined);
 const scoped = ref(false);
@@ -192,9 +194,11 @@ onMounted(async () => {
     wheel: (open, slot) => (wheel.value = open ? slot : undefined),
     scope: (on) => (scoped.value = on),
     hitMarker: (kill) => (hitMark.value = { n: hitMark.value.n + 1, kill }),
-    weapon: (w, a) => {
+    weapon: (w, a, r, re) => {
       weapon.value = w;
       ammo.value = a;
+      reserve.value = r;
+      reloading.value = re;
     },
     hp: (h, hurt) => {
       hp.value = h;
@@ -507,7 +511,7 @@ onBeforeUnmount(offChange);
             <n-button size="small" @click="scene?.cancelChoose()">取消</n-button>
           </template>
           <template v-else>
-            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · R 搭電梯 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab／1～4 換武器 · 右鍵 狙擊鏡 · E 開準心對到的單 · Enter 聊天 · Esc 放開滑鼠</span>
+            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab／1～4 換武器 · 右鍵 狙擊鏡 · E 開對到的單 · Enter 聊天 · Esc 放開滑鼠</span>
             <n-button size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
         </div>
@@ -526,14 +530,14 @@ onBeforeUnmount(offChange);
             v-for="it in WHEEL_ITEMS"
             :key="it.w"
             class="wheel-slot"
-            :class="[`wheel-slot--${it.pos}`, { 'wheel-slot--on': wheel === it.w, 'wheel-slot--off': it.w !== 'punch' && !ammo[it.w] }]"
+            :class="[`wheel-slot--${it.pos}`, { 'wheel-slot--on': wheel === it.w, 'wheel-slot--off': it.w !== 'punch' && !ammo[it.w] && !reserve[it.w] }]"
           >
             <div class="wheel-name">{{ weaponName(it.w) }}</div>
-            <div v-if="it.w !== 'punch'" class="wheel-ammo">{{ ammo[it.w] ?? 0 }} 發</div>
+            <div v-if="it.w !== 'punch'" class="wheel-ammo">{{ ammo[it.w] ?? 0 }} / {{ reserve[it.w] ?? 0 }} 發</div>
           </div>
         </div>
         <div v-if="cityMode === 'walk' && !dead && carHint !== 'drive' && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
-          {{ GUN_LABELS[weapon] }} · {{ ammo[weapon] ?? 0 }}
+          {{ GUN_LABELS[weapon] }} · {{ reloading ? '換彈匣中…' : `${ammo[weapon] ?? 0} / ${reserve[weapon] ?? 0}` }}
         </div>
         <div v-if="cityMode === 'walk' && !locked && !phoneOpen && !mapOpen && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
         <transition name="fade">

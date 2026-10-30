@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { IssueSummary } from '@/api/issues';
-import { MAX_HP, PICK_RANGE, SPOT_GAP, rayBox, rayCar, rayGround, PUNCH_RANGE, WEAPONS, allowHit, gunSpots, hurt, nearSpot, parseHits, parsePickups, punchTarget, regen, shotTarget, wheelSlot } from './combat';
+import { MAX_HP, PICK_RANGE, SPOT_GAP, rayBox, rayCar, rayGround, PUNCH_RANGE, WEAPONS, allowHit, gunSpots, hurt, nearSpot, parseHits, parsePickups, punchTarget, regen, reload, shotTarget, wheelSlot } from './combat';
 import { layoutCity } from './layout';
 import { DOOR_DIR, doorSide } from './model';
 import { blockers, propBlockers } from './walk';
@@ -210,5 +210,13 @@ describe('射線打到什麼（S35 射擊回饋）', () => {
     expect(rayGround(eye, { x: 0, y: -0.43, z: 1 })).toBeCloseTo(Math.hypot(1, 0.43));
     expect(rayGround(eye, forward)).toBeNull();
     expect(rayGround(eye, { x: 0, y: 0.1, z: 1 })).toBeNull();
+  });
+});
+
+describe('reload（換彈匣）', () => {
+  it('從備彈補到彈匣滿，備彈不夠就全補進去', () => {
+    expect(reload('pistol', 3, 24)).toEqual([12, 15]);
+    expect(reload('rifle', 0, 10)).toEqual([10, 0]);
+    expect(reload('sniper', 5, 5)).toEqual([5, 5]);
   });
 });
