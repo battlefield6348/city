@@ -492,17 +492,21 @@ function makeLeaves(): THREE.Points {
   return pts;
 }
 
-// 零食模型載好時做一次：幾何移到原點、縮到最大邊約 SNACK_SIZE × 2.2；三個 glb 的色票是同一張，只留一份
+// 零食模型載好時做一次：幾何移到原點，三種共用一個縮放（保留模型間的大小差，最大的那個最大邊約 SNACK_SIZE × 2.2）；
+// 三個 glb 的色票是同一張，只留一份
 function fitSnackKit(kit: SnackKit) {
-  let map: THREE.Texture | null = null;
-  for (const meshes of Object.values(kit)) {
+  const boxes = Object.values(kit).map((meshes) => {
     const box = new THREE.Box3();
     for (const km of meshes) {
       km.geo.computeBoundingBox();
       box.union(km.geo.boundingBox!);
     }
-    const center = box.getCenter(new THREE.Vector3()).negate();
-    const k = (SNACK_SIZE * 2.2) / Math.max(...box.getSize(new THREE.Vector3()).toArray());
+    return box;
+  });
+  const k = (SNACK_SIZE * 2.2) / Math.max(...boxes.flatMap((b) => b.getSize(new THREE.Vector3()).toArray()));
+  let map: THREE.Texture | null = null;
+  Object.values(kit).forEach((meshes, i) => {
+    const center = boxes[i]!.getCenter(new THREE.Vector3()).negate();
     for (const km of meshes) {
       km.geo.translate(center.x, center.y, center.z).scale(k, k, k);
       if (!km.map) continue;
@@ -513,7 +517,7 @@ function fitSnackKit(kit: SnackKit) {
         km.map = map;
       }
     }
-  }
+  });
 }
 
 // 補血零食的模型（原點在中間）：Food Kit 載好了用它（每次 clone 幾何，dropModel 會釋放），
