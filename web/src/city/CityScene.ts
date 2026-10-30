@@ -155,6 +155,7 @@ const REAR_TRACK = 0.22; // 兩個後輪各離中心線多遠（車寬約 0.6）
 const DRIVE_STEP = 1 / 60; // 開車每格切成不超過這麼長的小步算
 const CHASE_FOLLOW = 8; // 追車鏡頭每秒往目標位置靠近的比例
 const CHASE_DRIFT_FOLLOW = 3; // 拉手煞車時
+const CHASE_PITCH = [-0.25, 0.9] as const; // 開車時滑鼠上下看的範圍（弧度，正的是鏡頭抬高往下看）
 const CHASE_SLIDE = 0.5; // 側滑時追車鏡頭往行進方向偏多少（0 只看車頭、1 只看行進方向），車身打橫才看得出來
 // 跳躍（S30）：只是眼高的拋物線，約 0.5 秒落地、最高約 1 公尺；碰撞照舊只看 2D 方框，跳不上建築
 const JUMP_SPEED = 2.15;
@@ -662,7 +663,8 @@ export class CityScene {
   private camBoxes: Box[] = [];
   private driveBoxes: Box[] = []; // 建築與街道家具，沒加半徑（開車時照車頭方向加上車身外框）
   // 正在開的車（已經離開車流，car.free 每格跟著 state 更新）；開車時 eye 跟著車走
-  private driving: { car: Car; state: DriveState } | null = null;
+  // yaw、pitch：滑鼠繞著車看的角度（0 是車後方），上車時歸零
+  private driving: { car: Car; state: DriveState; yaw: number; pitch: number } | null = null;
   private carHint: CarHint = null;
   // 被撞開、還在滑的車（都已經是 free）；滑停了就移掉
   private slides = new Map<Car, Slide>();
@@ -822,6 +824,7 @@ export class CityScene {
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
     document.addEventListener('mousemove', this.onWheelMove);
+    document.addEventListener('mousemove', this.onDriveLook);
     document.addEventListener('pointerlockchange', this.onLockChange);
 
     const el = this.labels.domElement;
@@ -1566,7 +1569,7 @@ export class CityScene {
     best.free = { ...p };
     this.slides.delete(best);
     this.wrecks.delete(best);
-    this.driving = { car: best, state: { ...p, speed: 0, slip: 0 } };
+    this.driving = { car: best, state: { ...p, speed: 0, slip: 0 }, yaw: 0, pitch: 0 };
     this.jumpY = this.jumpV = 0;
     this.lastWheels = null;
     this.eye.x = p.x;
@@ -1657,10 +1660,12 @@ export class CityScene {
       const travel = f.clone().multiplyScalar(d.state.speed).addScaledVector(left, d.state.slip).normalize();
       dir.lerp(travel, slide).normalize();
     }
-    const want = pos.clone().addScaledVector(dir, -CHASE_DISTANCE);
-    const k = clearDistance(pos, want, this.buildingBoxes) / CHASE_DISTANCE;
+    dir.applyAxisAngle(new THREE.Vector3(0, 1, 0), d.yaw);
+    const back = CHASE_DISTANCE * Math.cos(d.pitch);
+    const want = pos.clone().addScaledVector(dir, -back);
+    const k = clearDistance(pos, want, this.buildingBoxes) / back;
     if (k < 1) want.lerpVectors(pos, want, k);
-    want.y = pos.y + CHASE_HEIGHT;
+    want.y = pos.y + CHASE_HEIGHT + CHASE_DISTANCE * Math.sin(d.pitch);
     // 拉手煞車時鏡頭跟慢一點：甩到迴轉時車尾那一側繞半圈到另一邊，跟太快整個畫面一下子甩過去
     this.camera.position.lerp(want, Math.min(1, dt * (d.state.drift ? CHASE_DRIFT_FOLLOW : CHASE_FOLLOW)));
     this.camera.lookAt(pos.clone().addScaledVector(dir, CHASE_LOOK_AHEAD));
@@ -2520,6 +2525,14 @@ export class CityScene {
     if (e.code === 'Tab') this.closeWheel(true);
   };
 
+  // 開車時滑鼠繞著車看（PointerLockControls 轉的會被追車鏡頭的 lookAt 蓋掉）；靈敏度跟它一樣 0.002
+  private onDriveLook = (e: MouseEvent) => {
+    const d = this.driving;
+    if (!d || !this.look.isLocked || this.paused) return;
+    d.yaw -= e.movementX * 0.002;
+    d.pitch = THREE.MathUtils.clamp(d.pitch + e.movementY * 0.002, ...CHASE_PITCH);
+  };
+
   // 選盤開著時累計滑鼠移動（游標鎖著時 PointerLockControls 已停，鏡頭不轉）
   private onWheelMove = (e: MouseEvent) => {
     if (!this.wheel) return;
@@ -2569,6 +2582,7 @@ export class CityScene {
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
     document.removeEventListener('mousemove', this.onWheelMove);
+    document.removeEventListener('mousemove', this.onDriveLook);
     document.removeEventListener('pointerlockchange', this.onLockChange);
     this.stopAiming();
     if (this.held) dropModel(this.scene, this.held.obj);
