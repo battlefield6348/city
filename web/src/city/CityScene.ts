@@ -472,6 +472,7 @@ export class CityScene {
   private orbitPose: { position: THREE.Vector3; target: THREE.Vector3 } | null = null;
   // 人站的位置（眼睛高度）：第一人稱鏡頭就在這裡，第三人稱鏡頭在它後上方
   private eye = new THREE.Vector3();
+  private mapLook = new THREE.Vector3();
   private thirdPerson = false;
   // 第三人稱看到的自己（avatarName 是目前要的角色）：載入前或載入失敗時第三人稱照樣能用，只是看不到角色
   private avatarName: Avatar | null = null;
@@ -859,6 +860,19 @@ export class CityScene {
   player(): Point | null {
     if (this.mode !== 'walk' || this.flight) return null;
     return { x: this.eye.x, z: this.eye.z };
+  }
+
+  /** 小地圖（S33）：位置同 `player()`，朝向取鏡頭（開車時是追車鏡頭，跟畫面一致）；不在行走中是 null。 */
+  mapView(): { x: number; z: number; heading: number; driving: boolean } | null {
+    const p = this.player();
+    if (!p) return null;
+    const look = this.camera.getWorldDirection(this.mapLook);
+    return { ...p, heading: Math.atan2(look.x, look.z), driving: !!this.driving };
+  }
+
+  /** 在線的人畫出來的位置（S33 小地圖用；只有走路、開車的人在場景裡）。 */
+  peerDots(): Point[] {
+    return [...this.peers.values()].map((p) => p.shown);
   }
 
   /** 移到那棟的門口外面、面向建築；開車中先下車。不在行走中或找不到那棟時回 false。 */

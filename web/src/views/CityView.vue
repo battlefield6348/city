@@ -7,6 +7,7 @@ import { api } from '@/api/client';
 import { STATUS_LABELS, TYPE_LABELS, type IssueDetail, type IssueSummary } from '@/api/issues';
 import { SPRINT_TYPES, type Sprint } from '@/api/sprints';
 import { avatarOf } from '@/city/avatars';
+import CityMinimap from '@/city/CityMinimap.vue';
 import CityPhone from '@/city/CityPhone.vue';
 import { BLUEPRINT, CAR_VARIANTS, CRANE, CityScene, FLAG, LOT_COLOR, SCAFFOLD, TYPE_COLORS, isEditable, type CarHint, type CityMode } from '@/city/CityScene';
 import { layoutCity, STAGE_LABELS, type Building, type Stage } from '@/city/layout';
@@ -177,6 +178,13 @@ const myPoints = computed(() => {
   const types: readonly string[] = SPRINT_TYPES;
   return sumPoints(sp ? issues.value.filter((i) => i.sprint_id === sp.id && i.assignee_id === me && types.includes(i.type)) : []);
 });
+// 小地圖（S33）：黃框標我的任務（跟手機同一份）；手機選的那張閃爍，不再是我的任務時取消
+const mapTasks = computed(() => phoneTasks.value.map((t) => t.key));
+const selectedTask = ref<string | null>(null);
+watch(mapTasks, (keys) => selectedTask.value && !keys.includes(selectedTask.value) && (selectedTask.value = null));
+function selectTask(key: string) {
+  selectedTask.value = selectedTask.value === key ? null : key;
+}
 function setPhone(open: boolean) {
   if (open) phoneFrom.value = scene.value?.player() ?? null;
   phoneOpen.value = open;
@@ -372,10 +380,13 @@ onBeforeUnmount(offChange);
           :sprint="activeSprint"
           :my-points="myPoints"
           :can-edit="auth.canEdit"
+          :selected="selectedTask"
           @open="phoneOpenIssue"
           @travel="phoneTravel"
+          @select="selectTask"
           @close="setPhone(false)"
         />
+        <city-minimap v-if="cityMode === 'walk'" :scene="scene" :layout="layout" :dimmed="dimmed" :tasks="mapTasks" :selected="selectedTask" />
 
         <aside v-if="roster.length" class="online" aria-label="在線" data-testid="city-online">
           <div class="legend-title">在線 {{ roster.length }} 人</div>
@@ -384,7 +395,8 @@ onBeforeUnmount(offChange);
           </div>
         </aside>
 
-        <aside class="legend" aria-label="圖例">
+        <!-- 走路時左下角換成小地圖 -->
+        <aside v-if="cityMode !== 'walk'" class="legend" aria-label="圖例">
           <div class="legend-title">建築外觀</div>
           <div v-for="s in stageSwatches" :key="s.stage" class="legend-row">
             <span class="swatch" :class="`swatch--${s.stage}`" :style="{ '--c': s.color, '--bp': BLUEPRINT }" />
