@@ -90,14 +90,17 @@ export const MAG: Record<Gun, number> = { pistol: 12, rifle: 30, sniper: 5 }; //
 export const PICK_RANGE = 0.4; // 走到藏槍點多近撿得到
 export const GUN_RESPAWN = 60; // 被撿走多久再出現（秒，電腦時間；使用者決定先撿先贏）
 const BEHIND = 0.2; // 藏在建築背面離牆多遠
+export const SPOT_GAP = 10; // 藏槍點彼此至少隔多遠（約 37 公尺；使用者：不要走幾步就撿到下一把）
+// 第幾個藏槍點放哪種：前三個各一把，之後手槍最多、步槍其次，狙擊槍只有一把（使用者決定）
+const SPOT_ORDER: Gun[] = ['pistol', 'rifle', 'sniper', 'pistol', 'rifle', 'pistol', 'pistol', 'rifle', 'pistol'];
 
 export interface GunSpot extends Point {
   gun: Gun;
 }
 
 /**
- * 藏槍點（S35-2）：依單號挑幾棟建築，放在它背面（門的反方向，通常不靠馬路）外面一點，被建築或物體擋住就跳過；
- * 種類照順序輪流。每個分頁算出來一樣，誰撿走由車流主機決定。
+ * 藏槍點（S35-2）：依單號挑幾棟建築，放在它背面（門的反方向，通常不靠馬路）外面一點，被建築或物體擋住、
+ * 離已經挑的點不到 SPOT_GAP 就跳過（不夠就少放幾個）；種類照 SPOT_ORDER。每個分頁算出來一樣，誰撿走由車流主機決定。
  */
 export function gunSpots(layout: CityLayout): GunSpot[] {
   const boxes = [...blockers(layout, 0.05), ...propBlockers(layout, 0.05)];
@@ -105,15 +108,19 @@ export function gunSpots(layout: CityLayout): GunSpot[] {
   const list = layout.buildings.filter((b) => b.floors > 0).sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true }));
   const want = Math.min(9, Math.max(3, Math.round(list.length / 10)));
   const spots: GunSpot[] = [];
-  for (let k = 0; k < list.length && spots.length < want; k += Math.max(1, Math.floor(list.length / want))) {
-    const b = list[k]!;
+  // 先每隔幾棟挑一棟（散開），隔太近被跳過不夠的話再從頭依序補
+  const stride = Math.max(1, Math.floor(list.length / want));
+  const order = [...list.filter((_, k) => k % stride === 0), ...list.filter((_, k) => k % stride !== 0)];
+  for (const b of order) {
+    if (spots.length >= want) break;
     const d = districts.get(b.districtKey)!;
     const door = DOOR_DIR[doorSide(b, d)];
     const reach = b.size / 2 + BEHIND;
     const p = { x: b.x - door.x * reach, z: b.z - door.z * reach };
     const inDistrict = p.x > d.x && p.x < d.x + d.width && p.z > d.z && p.z < d.z + d.depth;
     if (!inDistrict || boxes.some((o) => p.x > o.minX && p.x < o.maxX && p.z > o.minZ && p.z < o.maxZ)) continue;
-    spots.push({ ...p, gun: GUNS[spots.length % GUNS.length]! });
+    if (spots.some((s) => Math.hypot(s.x - p.x, s.z - p.z) < SPOT_GAP)) continue;
+    spots.push({ ...p, gun: SPOT_ORDER[spots.length]! });
   }
   return spots;
 }

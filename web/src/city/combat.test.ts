@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { IssueSummary } from '@/api/issues';
-import { MAX_HP, PICK_RANGE, PUNCH_RANGE, WEAPONS, allowHit, gunSpots, hurt, nearSpot, parseHits, parsePickups, punchTarget, regen, shotTarget, wheelSlot } from './combat';
+import { MAX_HP, PICK_RANGE, SPOT_GAP, PUNCH_RANGE, WEAPONS, allowHit, gunSpots, hurt, nearSpot, parseHits, parsePickups, punchTarget, regen, shotTarget, wheelSlot } from './combat';
 import { layoutCity } from './layout';
 import { DOOR_DIR, doorSide } from './model';
 import { blockers, propBlockers } from './walk';
@@ -91,6 +91,17 @@ describe('allowHit（出手頻率上限）', () => {
 });
 
 describe('gunSpots（藏槍點）', () => {
+  it('手槍最多、步槍其次、狙擊槍最少，彼此相隔至少 SPOT_GAP（不會走幾步就撿到下一把）', () => {
+    for (const n of [4, 12, 25, 40]) {
+      const spots = gunSpots(city(n));
+      const count = (g: string) => spots.filter((s) => s.gun === g).length;
+      expect(count('pistol')).toBeGreaterThanOrEqual(count('rifle'));
+      expect(count('rifle')).toBeGreaterThanOrEqual(count('sniper'));
+      if (spots.length >= 3) expect(count('sniper')).toBe(1);
+      for (const a of spots) for (const b of spots) if (a !== b) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThanOrEqual(SPOT_GAP);
+    }
+  });
+
   it('同佈局同結果，3～9 個，三種槍都有', () => {
     const layout = city(12);
     const spots = gunSpots(layout);
