@@ -8,6 +8,7 @@ import { STATUS_LABELS, TYPE_LABELS, type IssueDetail, type IssueSummary } from 
 import { SPRINT_TYPES, type Sprint } from '@/api/sprints';
 import { avatarOf } from '@/city/avatars';
 import CityLegend from '@/city/CityLegend.vue';
+import CityMap from '@/city/CityMap.vue';
 import CityMinimap from '@/city/CityMinimap.vue';
 import CityPhone from '@/city/CityPhone.vue';
 import { CAR_VARIANTS, CityScene, isEditable, type CarHint, type CityMode } from '@/city/CityScene';
@@ -166,8 +167,10 @@ function onUpdated(updated: IssueDetail) {
 }
 // 遊戲內手機（S31）：走路、開車時按 T 開關；暫停時場景不處理按鍵，所以 T 由這裡聽
 const phoneOpen = ref(false);
-// 行走中開了詳細面板或手機：暫停行走，鍵盤留給面板（使用者決定）
-watch(openKey, (key) => scene.value?.setPaused(!!key || phoneOpen.value));
+// 全螢幕地圖（S33）：走路、開車時按 M 開關；跟手機同時只開一個
+const mapOpen = ref(false);
+// 行走中開了詳細面板、手機或地圖：暫停行走，鍵盤留給面板（使用者決定）
+watch([openKey, phoneOpen, mapOpen], ([key, phone, map]) => scene.value?.setPaused(!!key || phone || map));
 // 打開那一刻人站的位置（手機開著人不會動）
 const phoneFrom = ref<Point | null>(null);
 const phoneTasks = computed(() => myTasks(issues.value, auth.user?.id ?? null, phoneFrom.value, layout.value.buildings));
@@ -187,31 +190,46 @@ function selectTask(key: string) {
   selectedTask.value = selectedTask.value === key ? null : key;
 }
 function setPhone(open: boolean) {
-  if (open) phoneFrom.value = scene.value?.player() ?? null;
+  if (open) {
+    phoneFrom.value = scene.value?.player() ?? null;
+    mapOpen.value = false;
+  }
   phoneOpen.value = open;
-  scene.value?.setPaused(open || !!openKey.value);
+}
+function setMap(open: boolean) {
+  if (open) phoneOpen.value = false;
+  mapOpen.value = open;
 }
 function onPhoneKey(e: KeyboardEvent) {
   if (isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
   if (phoneOpen.value && (e.code === 'KeyT' || e.code === 'Escape')) setPhone(false);
-  // 只在走路、開車時能開（俯瞰、選點、飛行中不行）；詳細面板開著時不開
-  else if (e.code === 'KeyT' && !openKey.value && !dead.value && scene.value?.player()) setPhone(true); // 死掉期間不能開（S33：「前往」會把屍體瞬移走）
+  else if (mapOpen.value && (e.code === 'KeyM' || e.code === 'Escape')) setMap(false);
+  // 只在走路、開車時能開（俯瞰、選點、飛行中不行）；詳細面板開著時不開；開著一個時按另一個的鍵就換過去
+  // 死掉期間不能開（S33：手機、地圖的「前往」會把屍體瞬移走）
+  else if (!openKey.value && !dead.value && scene.value?.player()) {
+    if (e.code === 'KeyT') setPhone(true);
+    else if (e.code === 'KeyM') setMap(true);
+  }
 }
 window.addEventListener('keydown', onPhoneKey);
 onBeforeUnmount(() => window.removeEventListener('keydown', onPhoneKey));
-// 回到俯瞰時手機跟著收起來
-watch(cityMode, (m) => m !== 'walk' && phoneOpen.value && setPhone(false));
-function phoneOpenIssue(key: string) {
+// 回到俯瞰時手機、地圖跟著收起來
+function closeOverlays() {
   setPhone(false);
+  setMap(false);
+}
+watch(cityMode, (m) => m !== 'walk' && closeOverlays());
+function overlayOpenIssue(key: string) {
+  closeOverlays();
   open(key);
 }
-function phoneTravel(key: string) {
-  if (scene.value?.travelTo(key)) setPhone(false);
+function overlayTravel(key: string) {
+  if (scene.value?.travelTo(key)) closeOverlays();
   else message.warning('現在沒辦法移過去（城市可能正在重建），稍後再試');
 }
-// 回到俯瞰：飛回去要一段時間，先收起手機（飛行中「前往」也用不了）
+// 回到俯瞰：飛回去要一段時間，先收起手機、地圖（飛行中「前往」也用不了）
 function exitWalk() {
-  if (phoneOpen.value) setPhone(false);
+  closeOverlays();
   scene.value?.exitWalk();
 }
 // 關掉面板時重新載入（子任務改了狀態，樓層數要更新），鏡頭不動
@@ -357,12 +375,12 @@ onBeforeUnmount(offChange);
             <n-button size="small" @click="scene?.cancelChoose()">取消</n-button>
           </template>
           <template v-else>
-            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換第一／第三人稱 · F 靠近車上車／下車 · T 手機 · Esc 放開滑鼠</span>
+            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換第一／第三人稱 · F 靠近車上車／下車 · T 手機 · M 地圖 · Esc 放開滑鼠</span>
             <n-button size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
         </div>
         <div v-if="cityMode === 'walk' && !dead" class="crosshair" data-testid="crosshair" />
-        <div v-if="cityMode === 'walk' && !locked && !phoneOpen && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
+        <div v-if="cityMode === 'walk' && !locked && !phoneOpen && !mapOpen && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
         <div v-if="carHint && !dead" class="car-hint" data-testid="car-hint">
           {{ carHint === 'enter' ? '按 F 上車' : 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · F 下車' }}
         </div>
@@ -373,10 +391,22 @@ onBeforeUnmount(offChange);
           :my-points="myPoints"
           :can-edit="auth.canEdit"
           :selected="selectedTask"
-          @open="phoneOpenIssue"
-          @travel="phoneTravel"
+          @open="overlayOpenIssue"
+          @travel="overlayTravel"
           @select="selectTask"
           @close="setPhone(false)"
+        />
+        <city-map
+          v-if="mapOpen"
+          :scene="scene"
+          :layout="layout"
+          :dimmed="dimmed"
+          :tasks="mapTasks"
+          :selected="selectedTask"
+          @open="overlayOpenIssue"
+          @travel="overlayTravel"
+          @select="selectTask"
+          @close="setMap(false)"
         />
         <city-minimap v-if="cityMode === 'walk'" :scene="scene" :layout="layout" :dimmed="dimmed" :tasks="mapTasks" :selected="selectedTask" />
 

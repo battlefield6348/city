@@ -1,3 +1,4 @@
+import type { Building } from './layout';
 import type { Point } from './walk';
 
 // 小地圖（S33）：以人為中心、跟著轉（面對的方向在正上方），像素座標以地圖中心為原點、y 往下
@@ -36,4 +37,24 @@ export function toEdge(m: { x: number; y: number }, radius: number): { x: number
   const len = Math.hypot(m.x, m.y);
   if (len <= radius) return null;
   return { x: (m.x / len) * radius, y: (m.y / len) * radius, angle: Math.atan2(m.x, -m.y) };
+}
+
+/** 地圖像素（中心為原點）換回世界座標，`toMap` 的反函數。 */
+export function fromMap(m: { x: number; y: number }, v: MapView): Point {
+  const [a, b, c, d, e, f] = mapMatrix(v);
+  const det = a * d - b * c;
+  const x = m.x - e;
+  const y = m.y - f;
+  return { x: (d * x - c * y) / det, z: (a * y - b * x) / det };
+}
+
+/** 全螢幕地圖：以原點為中心的 width × depth 範圍縮到剛好塞進 w × h（四周留 margin），上方固定是 −z。 */
+export function fitView(area: { width: number; depth: number }, w: number, h: number, margin: number): MapView {
+  const scale = Math.min((w - margin * 2) / Math.max(area.width, 1), (h - margin * 2) / Math.max(area.depth, 1));
+  return { x: 0, z: 0, heading: Math.PI, scale };
+}
+
+/** 世界座標落在哪棟的占地裡；都不在回 null。 */
+export function buildingAt(p: Point, buildings: Building[]): Building | null {
+  return buildings.find((b) => Math.abs(p.x - b.x) <= b.size / 2 && Math.abs(p.z - b.z) <= b.size / 2) ?? null;
 }

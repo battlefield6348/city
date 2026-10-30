@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { toEdge, toMap, type MapView } from './minimap';
+import type { Building } from './layout';
+import { buildingAt, fitView, fromMap, toEdge, toMap, type MapView } from './minimap';
 
 const close = (a: { x: number; y: number }, b: { x: number; y: number }) => {
   expect(a.x).toBeCloseTo(b.x, 6);
@@ -50,5 +51,47 @@ describe('toEdge', () => {
     const diag = toEdge({ x: -300, y: -400 }, 50)!;
     close(diag, { x: -30, y: -40 });
     expect(diag.angle).toBeCloseTo(-Math.atan2(3, 4), 6);
+  });
+});
+
+describe('fitView', () => {
+  it.each([
+    [100, 50, 800, 600],
+    [40, 120, 1200, 700]
+  ])('全城縮放置中：%d×%d 的城市在 %d×%d 的畫面塞得進去、置中、−z 朝上', (width, depth, w, h) => {
+    const margin = 20;
+    const v = fitView({ width, depth }, w, h, margin);
+    close(toMap({ x: 0, z: 0 }, v), { x: 0, y: 0 });
+    const corners = [
+      toMap({ x: -width / 2, z: -depth / 2 }, v),
+      toMap({ x: width / 2, z: depth / 2 }, v)
+    ];
+    for (const c of corners) {
+      expect(Math.abs(c.x)).toBeLessThanOrEqual(w / 2 - margin + 1e-6);
+      expect(Math.abs(c.y)).toBeLessThanOrEqual(h / 2 - margin + 1e-6);
+    }
+    // 有一邊剛好塞滿
+    const fill = Math.max(Math.abs(corners[0]!.x) / (w / 2 - margin), Math.abs(corners[0]!.y) / (h / 2 - margin));
+    expect(fill).toBeCloseTo(1, 6);
+    // −z 在上、+x 在右
+    expect(toMap({ x: 0, z: -10 }, v).y).toBeLessThan(0);
+    expect(toMap({ x: 10, z: 0 }, v).x).toBeGreaterThan(0);
+  });
+});
+
+describe('buildingAt', () => {
+  const b = (key: string, x: number, z: number, size: number) => ({ key, x, z, size }) as Building;
+  const buildings = [b('IINI-1', 0, 0, 2), b('IINI-2', 3, 0, 1.2)];
+  const v: MapView = { x: 1, z: 2, heading: 0.7, scale: 4 };
+
+  it('點的位置換回世界座標後對到占地裡的建築', () => {
+    expect(buildingAt(fromMap(toMap({ x: 0, z: 0 }, v), v), buildings)?.key).toBe('IINI-1');
+    expect(buildingAt(fromMap(toMap({ x: 0.9, z: -0.9 }, v), v), buildings)?.key).toBe('IINI-1');
+    expect(buildingAt(fromMap(toMap({ x: 3.5, z: 0.5 }, v), v), buildings)?.key).toBe('IINI-2');
+  });
+
+  it('點在建築之間的空白處沒有', () => {
+    expect(buildingAt(fromMap(toMap({ x: 1.6, z: 0 }, v), v), buildings)).toBeNull();
+    expect(buildingAt(fromMap(toMap({ x: 0, z: 1.2 }, v), v), buildings)).toBeNull();
   });
 });
