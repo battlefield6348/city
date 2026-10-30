@@ -91,8 +91,8 @@ function rand(tr: Traffic) {
   return tr.seed / 2147483648;
 }
 
-/** 依路網建車道，放 min(路段數, MAX_CARS) 台車，每台在不同車道上。variants 是有幾款車。 */
-export function createTraffic(layout: CityLayout, seed: number, variants: number): Traffic {
+/** 依路網建車道，放 min(路段數, MAX_CARS) 台車，每台在不同車道上。variants 是有幾款車；firstId 是第一台的編號（重建時接著舊的用，留下來的停著的車才不會撞號）。 */
+export function createTraffic(layout: CityLayout, seed: number, variants: number, firstId = 1): Traffic {
   const arms = new Map(layout.intersections.map((n) => [key(n.x, n.z), n.arms]));
   const lanes: Lane[] = [];
   layout.roads.forEach((r, road) => {
@@ -123,7 +123,7 @@ export function createTraffic(layout: CityLayout, seed: number, variants: number
   const out = new Map<string, number[]>();
   lanes.forEach((l, i) => out.set(l.from, [...(out.get(l.from) ?? []), i]));
 
-  const tr: Traffic = { lanes, cars: [], out, seed, nextId: 1 };
+  const tr: Traffic = { lanes, cars: [], out, seed, nextId: firstId };
   const pool = lanes.map((_, i) => i).filter((i) => lanes[i]!.length >= CAR_GAP);
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(rand(tr) * (i + 1));

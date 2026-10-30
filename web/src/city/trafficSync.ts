@@ -2,7 +2,7 @@
 // 別人送的資料伺服器不檢查（只補 from／user），車道編號超出範圍會讓 stepTraffic 拋例外、整座城停住，所以每個欄位都要驗。
 
 import type { Slide } from './drive';
-import type { Car, Traffic, Turn } from './traffic';
+import type { Car, Traffic } from './traffic';
 
 // 一台車；數字取過小數（每秒十包 × 每個人）
 export interface CarWire {
@@ -30,7 +30,7 @@ export type TrafficEvent =
   | { k: 'knock'; i: number; vx: number; vz: number; spin: number } // 撞開這台（速度是 knock() 算好的）
   | { k: 'park'; x: number; z: number; h: number; v: number }; // 下車，車停在這裡
 
-const MAX_CARS = 300;
+const MAX_CARS = 150; // 一台最多約 150 bytes（轉彎中、滑行中），150 台遠小於後端的 32KB
 const MAX_COORD = 10000;
 const MAX_SPEED = 50; // 撞開的速度上限（實際最多約 MAX_SPEED × KNOCK，遠小於這個）
 
@@ -99,8 +99,7 @@ export function unpackTraffic(
       const t = w.t;
       if (!nums(t, 10) || !int(t[0], 0, lanes) || !int(t[1], 0, lanes) || t[2]! < 0 || t[2]! > 1 || !(t[3]! > 0)) return null;
       const [from, next, tt, len, p0x, p0z, p1x, p1z, p2x, p2z] = t as number[];
-      const turn: Turn = { from: from!, next: next!, t: tt!, len: len!, p0: { x: p0x!, z: p0z! }, p1: { x: p1x!, z: p1z! }, p2: { x: p2x!, z: p2z! } };
-      car.turn = turn;
+      car.turn = { from: from!, next: next!, t: tt!, len: len!, p0: { x: p0x!, z: p0z! }, p1: { x: p1x!, z: p1z! }, p2: { x: p2x!, z: p2z! } };
     }
     if (w.n !== undefined) {
       if (!int(w.n, 0, lanes)) return null;

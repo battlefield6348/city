@@ -18,6 +18,7 @@ export interface PeerState {
   pose: AvatarPose;
   variant: number; // 開哪款車
   avatar: Avatar | null; // null：用帳號 id 輪流的那個
+  hidden: boolean; // 分頁在背景：照樣顯示（使用者決定），但不當車流主機（背景分頁不畫也不跑車流）
 }
 
 // 線上格式：欄位縮短（每秒約 10 則 × 每個人）
@@ -30,6 +31,7 @@ export interface PeerWire {
   p?: AvatarPose;
   v?: number;
   a?: Avatar;
+  bg?: 1; // 分頁在背景
 }
 
 export const SEND_EVERY = 0.1; // 走路、開車時多久送一次（秒）
@@ -45,8 +47,8 @@ const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFi
 export function parsePeer(data: unknown, variants: number): PeerState | null {
   if (typeof data !== 'object' || data === null) return null;
   const d = data as Record<string, unknown>;
-  const base: PeerState = { mode: 'off', x: 0, z: 0, heading: 0, jump: 0, pose: 'idle', variant: 0, avatar: null };
   const avatar = AVATARS.includes(d.a as Avatar) ? (d.a as Avatar) : null;
+  const base: PeerState = { mode: 'off', x: 0, z: 0, heading: 0, jump: 0, pose: 'idle', variant: 0, avatar: null, hidden: d.bg === 1 };
   if (d.m === 'off') return base;
   if (d.m === 'orbit') return { ...base, mode: 'orbit', avatar };
   if (d.m !== 'walk' && d.m !== 'drive') return null;
@@ -60,7 +62,8 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     jump: finite(d.j) ? Math.min(Math.max(d.j, 0), MAX_JUMP) : 0,
     pose: AVATAR_POSES.includes(d.p as AvatarPose) ? (d.p as AvatarPose) : 'idle',
     variant: typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < variants ? v : 0,
-    avatar
+    avatar,
+    hidden: base.hidden
   };
 }
 

@@ -104,8 +104,10 @@ const KNOCK_KEEP = 0.5; // 撞開別的車後自己剩幾成速度
 const WRECK_SECONDS = 15; // 被撞開的車滑停後多久消失（使用者決定；你自己下車停的車不會）
 const PEER_TAG_GAP = 0.12; // 別人的名牌在頭上多高
 const PEER_CAR_TAG = 0.75; // 開車時名牌在車頂上方
-const AVATAR_HIDE_WITHIN = 0.3;
-const KNOCK_REPEAT = 0.3; // 第三人稱鏡頭被拉到這麼近（背貼牆）時不畫角色，不然鏡頭在頭裡面
+const AVATAR_HIDE_WITHIN = 0.3; // 第三人稱鏡頭被拉到這麼近（背貼牆）時不畫角色，不然鏡頭在頭裡面
+const KNOCK_REPEAT = 0.3;
+const SYNC_STALE = 1; // 不是主機時，這麼久沒對上主機的車流就自己撞開車（使用者決定：單資料重抓、路網不同時照樣有手感）
+const MAX_PARKED = 60; // 主機最多替別人停幾台車（不然一個分頁狂送停車就讓主機的車流卡住）
 // 甩尾（S30）：側滑超過 SKID_SLIP 才在兩個後輪畫輪胎痕；最多 SKID_MAX 段（舊的被覆寫），SKID_SECONDS 秒淡成路面色
 const SKID_SLIP = 1.5;
 const SKID_MAX = 400;
@@ -280,7 +282,6 @@ interface Decor {
   color?: THREE.Color;
 }
 
-// 模型的一個 mesh：節點位移已烘進幾何
 // 別人（S32）：state 是收到的、shown 是畫出來的（每格往 state 靠近）；rigName 是要的角色（載入中 rig 還是 null）
 interface Peer {
   state: PeerState;
@@ -291,6 +292,7 @@ interface Peer {
   car: { obj: THREE.Group; variant: number; lift: number } | null;
 }
 
+// 模型的一個 mesh：節點位移已烘進幾何
 interface KitMesh {
   geo: THREE.BufferGeometry;
   map: THREE.Texture | null;
@@ -465,7 +467,8 @@ export class CityScene {
   // 收到主機的車流就照編號校正，搶車、撞車、停車改成事件送給主機算
   private trafficHost = true;
   private trafficEvents: TrafficEvent[] = [];
-  private lastKnock = { id: 0, at: 0 }; // 不是主機時，車還沒被主機撞開前每格都會撞到，同一台 KNOCK_REPEAT 秒內只送一次
+  private lastKnock = { id: 0, at: 0 };
+  private syncedAt = 0; // 上次照主機的車流校正成功（performance.now 秒） // 不是主機時，車還沒被主機撞開前每格都會撞到，同一台 KNOCK_REPEAT 秒內只送一次
   private flight: {
     from: THREE.Vector3; to: THREE.Vector3; fromLook: THREE.Vector3; toLook: THREE.Vector3;
     fromFov: number; toFov: number; start: number; done: () => void;
@@ -667,10 +670,8 @@ export class CityScene {
     loadRig(avatar)
       .then((rig) => {
         if (this.disposed || this.peers.get(id) !== p || p.rigName !== avatar) return disposeObject(rig.root);
-        if (p.rig) {
-          this.scene.remove(p.rig.root);
-          disposeObject(p.rig.root);
-        }
+        this.dropPeerRig(p);
+        p.rigName = avatar;
         p.rig = rig;
         this.scene.add(rig.root);
       })
@@ -1068,8 +1069,8 @@ export class CityScene {
   private knockCar(car: Car, before: DriveState) {
     const v = knock(before, carPose(this.traffic!.state, car));
     this.driving!.state.speed = before.speed * KNOCK_KEEP;
-    if (this.trafficHost) return this.knockAway(car, v);
     const now = performance.now() / 1000;
+    if (this.trafficHost || now - this.syncedAt > SYNC_STALE) return this.knockAway(car, v);
     if (car.id === this.lastKnock.id && now - this.lastKnock.at < KNOCK_REPEAT) return;
     this.lastKnock = { id: car.id!, at: now };
     this.trafficEvents.push({ k: 'knock', i: car.id!, ...v });
@@ -1107,7 +1108,7 @@ export class CityScene {
   applyTraffic(data: unknown) {
     if (this.trafficHost || !this.traffic) return;
     const tr = this.traffic.state;
-    const got = unpackTraffic(data, tr, this.traffic.roads, CAR_MODELS.length);
+    const got = unpackTraffic(data, tr, this.traffic.roads, CAR_VARIANTS);
     if (!got) return;
     tr.seed = got.seed;
     tr.nextId = got.nextId;
@@ -1120,6 +1121,8 @@ export class CityScene {
     for (const { car: next, slide, wreck } of got.cars) {
       if (mine && next.id === mine.id) continue;
       let car = byId.get(next.id);
+      // 車款不同要重畫（每款車一組 InstancedMesh）
+      if (car && car.variant !== next.variant) changed = true;
       if (car) {
         for (const k of Object.keys(car)) delete (car as unknown as Record<string, unknown>)[k];
         Object.assign(car, next);
@@ -1136,14 +1139,18 @@ export class CityScene {
     tr.cars = cars;
     if (changed) this.redrawCars();
     this.updateWalkBoxes();
+    this.syncedAt = performance.now() / 1000;
   }
 
   /** 主機：處理別的分頁送來的搶車、撞車、停車（找不到那台、是自己正在開的就不理）。 */
   applyTrafficEvent(data: unknown) {
-    const e = parseTrafficEvent(data, CAR_MODELS.length);
+    const e = parseTrafficEvent(data, CAR_VARIANTS);
     const tr = this.traffic?.state;
     if (!this.trafficHost || !e || !tr) return;
     if (e.k === 'park') {
+      const a = this.walkArea;
+      if (!a || e.x < a.minX || e.x > a.maxX || e.z < a.minZ || e.z > a.maxZ) return;
+      if (tr.cars.filter((c) => c.free).length >= MAX_PARKED) return;
       tr.cars.push({ id: tr.nextId++, lane: 0, s: 0, turn: null, variant: e.v, free: { x: e.x, z: e.z, heading: e.h } });
       this.redrawCars();
     } else {
@@ -1666,7 +1673,7 @@ export class CityScene {
     if (this.traffic?.roads !== roads) {
       // 路網變了重建車流：離開車流的車（停著的、正在開的）帶過去，free 的車不看車道
       const kept = this.traffic?.state.cars.filter((c) => c.free) ?? [];
-      this.traffic = { roads, state: createTraffic(layout, 1, CAR_MODELS.length) };
+      this.traffic = { roads, state: createTraffic(layout, 1, CAR_MODELS.length, this.traffic?.state.nextId) };
       this.traffic.state.cars.push(...kept);
     }
     const cars = this.traffic.state.cars;

@@ -70,8 +70,10 @@ var ErrUnauthorized = errors.New("unauthorized")
 type Authenticator func(token string) (int64, error)
 
 type client struct {
-	id   int64
-	send chan Event
+	id int64
+	// inCity：送過 city、還沒送 city-leave（在城市頁）；只有這些連線收 city、left。用 Hub.mu 保護
+	inCity bool
+	send   chan Event
 	// send 可能被 Publish（太慢）與 remove（斷線）各關一次，用 once 只關一次
 	once sync.Once
 }
@@ -89,12 +91,14 @@ func NewHub() *Hub { return &Hub{clients: map[*client]struct{}{}} }
 // Publish 把事件丟給所有已登入的連線；不會卡住呼叫端。
 func (h *Hub) Publish(e Event) { h.publishExcept(e, nil) }
 
-// publishExcept 同 Publish，但不送給 skip（送出 city 的那條連線）。
+// publishExcept 同 Publish，但不送給 skip（送出 city 的那條連線）；city、left 只送給在城市頁的連線
+// （車流主機每則帶整個車流，看板、Backlog 頁收了也只是丟掉，連線慢的還會因此塞滿 sendBuffer 被斷線）。
 func (h *Hub) publishExcept(e Event, skip *client) {
+	cityOnly := e.Type == "city" || e.Type == "left"
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for c := range h.clients {
-		if c == skip {
+		if c == skip || (cityOnly && !c.inCity) {
 			continue
 		}
 		select {
@@ -111,6 +115,12 @@ func (h *Hub) add(c *client) {
 	h.lastID++
 	c.id = h.lastID
 	h.clients[c] = struct{}{}
+	h.mu.Unlock()
+}
+
+func (h *Hub) setInCity(c *client, in bool) {
+	h.mu.Lock()
+	c.inCity = in
 	h.mu.Unlock()
 }
 
@@ -179,13 +189,15 @@ func (h *Hub) Handler(authenticate Authenticator) gin.HandlerFunc {
 
 		cl := &client{send: make(chan Event, sendBuffer)}
 		h.add(cl)
+		// 讀取：轉發 city，其他訊息略過；同時處理 pong 與偵測斷線
+		done := make(chan struct{})
+		// 先關連線、等讀取停下才發 left：寫入那邊先結束時讀取還活著，可能在 left 之後再轉發一則 city，別人又把這條連線加回去
 		defer func() {
+			conn.Close()
+			<-done
 			h.remove(cl)
 			h.Publish(Event{Type: "left", From: cl.id})
 		}()
-
-		// 讀取：轉發 city，其他訊息略過；同時處理 pong 與偵測斷線
-		done := make(chan struct{})
 		go func() {
 			defer close(done)
 			limit := newBucket()
@@ -198,10 +210,18 @@ func (h *Hub) Handler(authenticate Authenticator) gin.HandlerFunc {
 					Type string          `json:"type"`
 					Data json.RawMessage `json:"data"`
 				}
-				// 只轉發物件；不合格的略過、不斷線。伺服器不解讀內容，前端要當成不可信的資料
-				if json.Unmarshal(raw, &msg) != nil || msg.Type != "city" || len(msg.Data) == 0 || msg.Data[0] != '{' || !limit.take() {
+				if json.Unmarshal(raw, &msg) != nil {
 					continue
 				}
+				if msg.Type == "city-leave" {
+					h.setInCity(cl, false)
+					continue
+				}
+				// 只轉發物件；不合格的略過、不斷線。伺服器不解讀內容，前端要當成不可信的資料
+				if msg.Type != "city" || len(msg.Data) == 0 || msg.Data[0] != '{' || !limit.take() {
+					continue
+				}
+				h.setInCity(cl, true)
 				h.publishExcept(Event{Type: "city", From: cl.id, User: userID, Data: msg.Data}, cl)
 			}
 		}()

@@ -15,7 +15,7 @@ import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import { useAuthStore } from '@/stores/auth';
 import { usePeopleStore } from '@/stores/people';
 import { useThemeStore } from '@/stores/theme';
-import { connectionId, onCity, onDataChange, sendCity } from '@/realtime';
+import { connectionId, leaveCity, onCity, onDataChange, sendCity } from '@/realtime';
 
 const route = useRoute();
 const router = useRouter();
@@ -173,51 +173,84 @@ const typeSwatches = (Object.keys(TYPE_COLORS) as (keyof typeof TYPE_COLORS)[]).
 
 // 多人在線（S32）：別人照連線編號記著（同一人開兩個分頁算兩個），STALE_AFTER 秒沒消息當離開；
 // 自己的狀態每 SEND_EVERY 秒看一次，有變或滿 IDLE_EVERY 秒才送
-const online = ref(new Map<number, { user: number; mode: PeerMode; seen: number }>());
+interface OnlinePeer {
+  user: number;
+  mode: PeerMode;
+  hidden: boolean;
+  seen: number;
+  events: number; // 這一秒內收了幾個車流事件
+}
+const online = new Map<number, OnlinePeer>();
+// 有人進出、換模式才加一，名單才重算（seen 每則都會變，放進響應式的話每秒重排幾十次）
+const onlineVersion = ref(0);
 const MODE_LABELS: Partial<Record<PeerMode, string>> = { orbit: '俯瞰', walk: '走路', drive: '開車' };
-const roster = computed(() =>
-  [...online.value].map(([id, p]) => ({ id, name: people.nameOf(p.user), mode: MODE_LABELS[p.mode] })).sort((a, b) => a.name.localeCompare(b.name))
-);
+const roster = computed(() => {
+  void onlineVersion.value;
+  return [...online].map(([id, p]) => ({ id, name: people.nameOf(p.user), mode: MODE_LABELS[p.mode] })).sort((a, b) => a.name.localeCompare(b.name));
+});
 function dropPeer(id: number) {
-  online.value.delete(id);
+  if (online.delete(id)) onlineVersion.value++;
   scene.value?.removePeer(id);
 }
-// 車流主機（S32-3）：在城市頁的人（含自己）裡連線編號最小的；還沒連上就自己跑。大家看到的名單一樣，選出來的也一樣
+// 車流主機（S32-3）：在城市頁、分頁沒在背景的人（含自己）裡連線編號最小的；還沒連上就自己跑。
+// 背景分頁不跑畫面也不跑車流，當主機的話大家的車每秒被拉回凍住的那包（審查抓到）
 function trafficHost() {
   const me = connectionId();
-  const host = Math.min(me ?? Infinity, ...online.value.keys());
+  const ids = [...online].filter(([, p]) => !p.hidden).map(([id]) => id);
+  if (me !== null && !document.hidden) ids.push(me);
+  const host = Math.min(...ids);
   return { host, me: me === null || host === me };
 }
 const MAX_EVENTS = 10;
+const EVENTS_PER_SECOND = 5; // 主機每秒最多處理每個人幾個車流事件（不然一個分頁狂送停車就讓主機卡住）
 const offCity = onCity((e) => {
   if (e.type === 'left') return dropPeer(e.from);
   const s = parsePeer(e.data, CAR_VARIANTS);
   if (!s || s.mode === 'off') return dropPeer(e.from);
-  online.value.set(e.from, { user: e.user, mode: s.mode, seen: performance.now() });
+  const prev = online.get(e.from);
+  if (!prev || prev.mode !== s.mode || prev.hidden !== s.hidden) onlineVersion.value++;
+  const peer: OnlinePeer = { user: e.user, mode: s.mode, hidden: s.hidden, seen: performance.now(), events: prev?.events ?? 0 };
+  online.set(e.from, peer);
   scene.value?.setPeer(e.from, people.nameOf(e.user), s.avatar ?? avatarOf({ id: e.user, avatar: null }), s);
-  // 主機的車流照著校正；別人的搶車、撞車、停車由主機算（scene 裡都會再驗）
+  // 主機的車流照著校正；別人的搶車、撞車、停車由主機算（scene 裡都會再驗）。主機換了馬上告訴場景，不等下一次送
   const d = e.data as { t?: unknown; e?: unknown };
   const { host, me } = trafficHost();
+  scene.value?.setTrafficHost(me);
   if (!me && e.from === host && d.t) scene.value?.applyTraffic(d.t);
-  if (me && Array.isArray(d.e)) for (const ev of d.e.slice(0, MAX_EVENTS)) scene.value?.applyTrafficEvent(ev);
+  if (me && Array.isArray(d.e)) {
+    for (const ev of d.e.slice(0, MAX_EVENTS)) {
+      if (peer.events >= EVENTS_PER_SECOND) break;
+      peer.events++;
+      scene.value?.applyTrafficEvent(ev);
+    }
+  }
 });
 let lastSent = '';
 let sentAt = 0;
+let budgetAt = 0;
+// 還沒送出去的車流事件（斷線、重連中送不出去時留著）
+let pending: TrafficEvent[] = [];
 const presence = setInterval(() => {
   const now = performance.now();
-  for (const [id, p] of online.value) if (now - p.seen > STALE_AFTER * 1000) dropPeer(id);
+  for (const [id, p] of online) if (now - p.seen > STALE_AFTER * 1000) dropPeer(id);
+  if (now - budgetAt >= 1000) {
+    budgetAt = now;
+    for (const p of online.values()) p.events = 0;
+  }
   const sc = scene.value;
   if (!sc) return;
   const { me: host } = trafficHost();
   sc.setTrafficHost(host);
   const state: ReturnType<typeof sc.myState> & { e?: TrafficEvent[]; t?: TrafficWire } = sc.myState();
-  const events = sc.takeTrafficEvents();
-  if (events.length) state.e = events;
+  if (document.hidden) state.bg = 1;
+  pending.push(...sc.takeTrafficEvents());
+  if (pending.length) state.e = pending.slice(0, MAX_EVENTS);
   const json = JSON.stringify(state);
   // 主機有人在看時每次都帶整個車流
-  const traffic = host && online.value.size ? sc.trafficSnapshot() : null;
+  const traffic = host && online.size ? sc.trafficSnapshot() : null;
   if (!traffic && json === lastSent && now - sentAt < IDLE_EVERY * 1000) return;
-  sendCity(traffic ? { ...state, t: traffic } : state);
+  if (!sendCity(traffic ? { ...state, t: traffic } : state)) return;
+  pending = pending.slice(MAX_EVENTS);
   lastSent = json;
   sentAt = now;
 }, SEND_EVERY * 1000);
@@ -225,6 +258,7 @@ onBeforeUnmount(() => {
   clearInterval(presence);
   offCity();
   sendCity({ m: 'off' });
+  leaveCity();
 });
 
 // 即時同步：別人改了相關資料就重抓（300ms 內的多個通知合併成一次）

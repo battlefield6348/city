@@ -91,9 +91,16 @@ export function stop() {
   ws?.close();
 }
 
-// sendCity 送自己在城市裡的狀態；還沒登入好（連線中、斷線）就丟掉，下一則會補上
-export function sendCity(data: object) {
-  if (socket && ready) socket.send(JSON.stringify({ type: 'city', data }));
+// sendCity 送自己在城市裡的狀態；還沒登入好（連線中、斷線）就丟掉、回 false（帶著車流事件的話呼叫端要留著下次再送）
+export function sendCity(data: object): boolean {
+  if (!socket || !ready) return false;
+  socket.send(JSON.stringify({ type: 'city', data }));
+  return true;
+}
+
+// leaveCity 離開城市頁：伺服器不再轉別人的城市狀態過來（看板、Backlog 頁收了也只是丟掉）
+export function leaveCity() {
+  if (socket && ready) socket.send(JSON.stringify({ type: 'city-leave' }));
 }
 
 // connectionId 是自己這條連線的編號（伺服器在 ready 給的，從 1 起）；沒連上是 null。城市選車流主機用

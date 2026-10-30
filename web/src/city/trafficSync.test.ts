@@ -31,6 +31,12 @@ describe('車的編號', () => {
     const added = addCar(tr, 0)!;
     expect(ids).not.toContain(added.id);
   });
+
+  it('路網變了重建車流時編號接著用（留下來的停著的車不會撞號）', () => {
+    const tr = createTraffic(city(), 1, VARIANTS, 50);
+    expect(Math.min(...tr.cars.map((c) => c.id!))).toBe(50);
+    expect(tr.nextId).toBe(50 + tr.cars.length);
+  });
 });
 
 describe('packTraffic／unpackTraffic', () => {
@@ -70,12 +76,13 @@ describe('packTraffic／unpackTraffic', () => {
     expect(drift).toBeLessThan(0.05);
   });
 
-  it('最多打包 300 台（停著的車一直累積也收得下），對方照收', () => {
+  it('最多打包 150 台（停著的車一直累積也不超過 32KB），對方照收', () => {
     const layout = city();
     const tr = createTraffic(layout, 1, VARIANTS);
     for (let i = 0; i < 350; i++) tr.cars.push({ id: tr.nextId++, lane: 0, s: 0, turn: null, variant: 0, free: { x: i, z: 0, heading: 0 } });
     const wire = packTraffic(tr, roads(layout), null, new Map(), new Map());
-    expect(wire.c.length).toBe(300);
+    expect(wire.c.length).toBe(150);
+    expect(JSON.stringify(wire).length).toBeLessThan(16 * 1024);
     expect(wire.c[0]!.i).toBe(tr.cars[0]!.id);
     expect(unpackTraffic(JSON.parse(JSON.stringify(wire)), tr, roads(layout), VARIANTS)).not.toBeNull();
   });

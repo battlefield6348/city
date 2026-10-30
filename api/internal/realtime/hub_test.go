@@ -230,6 +230,10 @@ func TestCityRelay(t *testing.T) {
 	if aID == bID {
 		t.Fatalf("兩條連線的編號應不同，實際都是 %d", aID)
 	}
+	// 只有在城市頁（送過 city）的連線才收得到別人的 city；c 在看板頁
+	c, _ := authed(t, srv, e.Login("ruby", "ruby-pass"))
+	joinCity(t, a)
+	joinCity(t, b, a)
 
 	a.WriteJSON(map[string]any{"type": "city", "data": map[string]any{"x": 1.5}})
 	ev, err := read(t, b)
@@ -238,6 +242,9 @@ func TestCityRelay(t *testing.T) {
 	}
 	if ev, err := read(t, a); err == nil {
 		t.Fatalf("自己送的不應收到，實際 %+v", ev)
+	}
+	if ev, err := read(t, c); err == nil {
+		t.Fatalf("沒在城市頁的連線不應收到 city，實際 %+v", ev)
 	}
 
 	// data 不是物件、亂碼都不轉發，也不斷線
@@ -259,6 +266,28 @@ func TestCityRelay(t *testing.T) {
 	if ev, err := read(t, b); err != nil || ev.Type != "left" || ev.From != aID {
 		t.Fatalf("ruby 斷線應收到 left（from %d），實際 %+v %v", aID, ev, err)
 	}
+
+	// 離開城市頁（city-leave）後不再收到
+	b.WriteJSON(map[string]string{"type": "city-leave"})
+	d, _ := authed(t, srv, e.Login("ruby", "ruby-pass"))
+	time.Sleep(100 * time.Millisecond) // city-leave 跟 d 的 city 走不同連線，先讓伺服器處理完
+	d.WriteJSON(map[string]any{"type": "city", "data": map[string]any{"x": 1}})
+	if ev, err := read(t, b); err == nil {
+		t.Fatalf("離開城市頁後不應再收到 city，實際 %+v", ev)
+	}
+}
+
+// joinCity 讓 conn 送一則 city（進城市頁），其他人收到的那則讀掉
+func joinCity(t *testing.T, conn *websocket.Conn, others ...*websocket.Conn) {
+	t.Helper()
+	conn.WriteJSON(map[string]any{"type": "city", "data": map[string]any{"m": "orbit"}})
+	// 每條連線各自一個 goroutine 讀：等伺服器設好「在城市頁」，接下來別人送的才一定收得到
+	time.Sleep(100 * time.Millisecond)
+	for _, o := range others {
+		if ev, err := read(t, o); err != nil || ev.Type != "city" {
+			t.Fatalf("應收到進城的 city，實際 %+v %v", ev, err)
+		}
+	}
 }
 
 // 送太快的部分丟掉，不轉發給所有人
@@ -271,6 +300,7 @@ func TestCityRateLimit(t *testing.T) {
 
 	a, _ := authed(t, srv, e.Login("ruby", "ruby-pass"))
 	b, _ := authed(t, srv, e.Login("sam", "sam-pass"))
+	joinCity(t, b)
 	for i := range 100 {
 		a.WriteJSON(map[string]any{"type": "city", "data": map[string]any{"i": i}})
 	}
