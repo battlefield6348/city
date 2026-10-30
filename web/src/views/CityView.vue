@@ -249,8 +249,9 @@ function addChat(name: string, text: string) {
   chatLines.value = [...chatLines.value.slice(1 - CHAT_KEEP), { id: ++chatId, name, text, at: performance.now() }];
 }
 function sendChat(text: string) {
-  if (sendCity({ chat: text })) addChat(auth.user?.display_name ?? '我', text);
-  else message.warning('連線中斷，訊息沒送出去');
+  if (!sendCity({ chat: text })) return message.warning('連線中斷，訊息沒送出去');
+  addChat(auth.user?.display_name ?? '我', text);
+  scene.value?.say(null, text);
 }
 watch([openKey, phoneOpen, mapOpen, chatOpen], ([key, phone, map, chat]) => scene.value?.setPaused(!!key || phone || map || chat));
 // 打開那一刻人站的位置（手機開著人不會動）
@@ -365,7 +366,11 @@ const offCity = onCity((e) => {
   if (e.type === 'left') return dropPeer(e.from);
   // 聊天是另外一則，不是狀態（交給 parsePeer 會被當成壞資料把人移掉）
   const chat = parseChat(e.data);
-  if (chat) return addChat(people.nameOf(e.user), chat);
+  if (chat) {
+    addChat(people.nameOf(e.user), chat);
+    scene.value?.say(e.from, chat);
+    return;
+  }
   const s = parsePeer(e.data, CAR_VARIANTS);
   if (!s || s.mode === 'off') return dropPeer(e.from);
   const prev = online.get(e.from);
@@ -1025,6 +1030,7 @@ onBeforeUnmount(offChange);
 }
 /* 別人頭上的名牌（S32） */
 .city-peer-tag {
+  position: relative;
   background: rgba(20, 24, 32, 0.72);
   color: #ffffff;
   font-size: 12px;
@@ -1032,6 +1038,38 @@ onBeforeUnmount(offChange);
   border-radius: 10px;
   white-space: nowrap;
   pointer-events: none;
+}
+.city-bubble-anchor {
+  width: 0;
+  height: 0;
+}
+/* 頭上的聊天泡泡（S35）：名牌或錨點上方，往上長，下面一個小三角指向說話的人 */
+.city-bubble {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 220px;
+  background: #ffffff;
+  color: #1f2328;
+  font-size: 13px;
+  line-height: 1.4;
+  padding: 4px 10px;
+  border-radius: 10px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+.city-bubble::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  transform: translateX(-50%);
+  border: 6px solid transparent;
+  border-top-color: #ffffff;
 }
 .city-sign--none {
   background: #6b7480;

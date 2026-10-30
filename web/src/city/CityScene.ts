@@ -104,6 +104,7 @@ const KNOCK_KEEP = 0.5; // 撞開別的車後自己剩幾成速度
 const WRECK_SECONDS = 15; // 被撞開的車滑停後多久消失（使用者決定；你自己下車停的車不會）
 const PEER_TAG_GAP = 0.12; // 別人的名牌在頭上多高
 const PEER_CAR_TAG = 0.75; // 開車時名牌在車頂上方
+const BUBBLE_SECONDS = 6; // 頭上的聊天泡泡留多久
 const AVATAR_HIDE_WITHIN = 0.3; // 第三人稱鏡頭被拉到這麼近（背貼牆）時不畫角色，不然鏡頭在頭裡面
 const KNOCK_REPEAT = 0.3;
 const DEATH_SECONDS = 4; // 被撞死後多久在旁邊的人行道復活（S33 使用者決定）
@@ -442,6 +443,17 @@ function setPose(rig: Rig, pose: AvatarPose) {
   rig.pose = pose;
 }
 
+// 自己頭上的泡泡：0 大小的錨點（CSS2D 會把元素中心對到那一點），泡泡用 CSS 往上長
+function bubbleAnchor() {
+  const el = document.createElement('div');
+  el.className = 'city-bubble-anchor';
+  const bubble = document.createElement('div');
+  bubble.className = 'city-bubble';
+  bubble.hidden = true;
+  el.append(bubble);
+  return new CSS2DObject(el);
+}
+
 // 車輪底部貼地要抬多高：模型原點不在輪子底
 function carLift(meshes: KitMesh[]) {
   const bottom = Math.min(
@@ -512,7 +524,9 @@ interface Decor {
 interface Peer {
   state: PeerState;
   shown: { x: number; z: number; heading: number };
-  tag: CSS2DObject;
+  tag: CSS2DObject; // 名牌：裡面是 bubble（聊天泡泡）與 name
+  name: HTMLElement;
+  bubble: HTMLElement;
   rig: Rig | null;
   rigName: Avatar | null;
   car: { obj: THREE.Group; variant: number; lift: number } | null;
@@ -698,6 +712,9 @@ export class CityScene {
   private myPose: AvatarPose = 'idle';
   // 別人（S32，連線編號 → 收到的狀態、畫出來的位置、名牌、角色或車）；不在 city 群組裡，重建不動
   private peers = new Map<number, Peer>();
+  // 自己頭上的聊天泡泡（第三人稱、開車時看得到）；別人的泡泡在名牌裡
+  private selfBubble = bubbleAnchor();
+  private bubbleTimers = new Map<HTMLElement, number>();
   // 車流同步（S32-3）：主機跑全部（補車、撞開、被撞的車消失）；不是主機時照樣在本機跑（車才會平滑），
   // 收到主機的車流就照編號校正，搶車、撞車、停車改成事件送給主機算
   private trafficHost = true;
@@ -800,6 +817,7 @@ export class CityScene {
     this.skids.receiveShadow = true;
     this.scene.add(this.skids);
     this.scene.add(this.canopy, this.leaves);
+    this.scene.add(this.selfBubble);
     this.holes.count = HOLE_MAX;
     this.holes.frustumCulled = false;
     for (let i = 0; i < HOLE_MAX; i++) this.holes.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0));
@@ -933,13 +951,18 @@ export class CityScene {
     if (!p) {
       const el = document.createElement('div');
       el.className = 'city-peer-tag';
+      const bubble = document.createElement('div');
+      bubble.className = 'city-bubble';
+      bubble.hidden = true;
+      const nameEl = document.createElement('span');
+      el.append(bubble, nameEl);
       const tag = new CSS2DObject(el);
       this.scene.add(tag);
-      p = { state, shown: { x: state.x, z: state.z, heading: state.heading }, tag, rig: null, rigName: null, car: null, lift: state.jump, canopy: null };
+      p = { state, shown: { x: state.x, z: state.z, heading: state.heading }, tag, name: nameEl, bubble, rig: null, rigName: null, car: null, lift: state.jump, canopy: null };
       this.peers.set(id, p);
     }
     // 名字來自伺服器補的帳號 id，不是對方送的；用 textContent 不當 HTML
-    p.tag.element.textContent = name;
+    p.name.textContent = name;
     // 自己剛打中的人倒地了：命中標記換成大的
     const at = this.recentHits.get(id);
     if (state.pose === 'die' && p.state.pose !== 'die' && at !== undefined && performance.now() / 1000 - at < KILL_WINDOW) this.events.hitMarker(true);
@@ -955,6 +978,23 @@ export class CityScene {
         p.car = this.makePeerCar(state.variant);
       }
     }
+  }
+
+  /** 聊天泡泡（S35）：id 是連線編號，null 是自己；不在場景裡（俯瞰）的人不畫。同一個人說新的就換掉，BUBBLE_SECONDS 後收掉 */
+  say(id: number | null, text: string) {
+    const el = id === null ? (this.selfBubble.element.firstChild as HTMLElement) : this.peers.get(id)?.bubble;
+    if (!el) return;
+    el.textContent = text; // 別人送的，不當 HTML
+    el.hidden = false;
+    clearTimeout(this.bubbleTimers.get(el));
+    this.bubbleTimers.set(el, window.setTimeout(() => (el.hidden = true), BUBBLE_SECONDS * 1000));
+  }
+
+  // 自己的泡泡跟著角色或車；第一人稱、俯瞰時藏起來
+  private placeSelfBubble() {
+    const b = this.selfBubble;
+    b.visible = this.mode === 'walk' && !this.flight && (!!this.driving || !!this.avatar?.root.visible);
+    if (b.visible) b.position.set(this.eye.x, this.eye.y - EYE_HEIGHT + (this.driving ? PEER_CAR_TAG : AVATAR_HEIGHT + PEER_TAG_GAP), this.eye.z);
   }
 
   removePeer(id: number) {
@@ -2586,6 +2626,8 @@ export class CityScene {
     if (this.carKit) disposeKit(this.carKit);
     this.dropAvatar();
     for (const id of [...this.peers.keys()]) this.removePeer(id);
+    for (const t of this.bubbleTimers.values()) clearTimeout(t);
+    this.selfBubble.element.remove();
     for (const o of this.gunProps) dropModel(this.scene, o);
     cancelAnimationFrame(this.frame);
     window.removeEventListener('keydown', this.onKeyDown);
@@ -3200,6 +3242,7 @@ export class CityScene {
     this.fadeTracers(dt);
     this.updateEffects(dt);
     this.updatePeers(world);
+    this.placeSelfBubble();
     this.updateHp(dt);
     this.updateGuns(dt);
     this.slideCars(world);
