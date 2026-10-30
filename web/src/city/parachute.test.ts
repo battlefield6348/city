@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import type { Building, CityLayout, District } from './layout';
+import { CHUTE_SINK, GLIDE_SPEED, canClimb, landsAlive, leap, roofHeight, stepFall, towerAt, type Fall } from './parachute';
+
+const building = (key: string, builtFloors: number, x: number, z: number): Building => ({
+  key, summary: key, type: 'task', status: 'done', stage: 'done', districtKey: 'D', x, z,
+  floors: builtFloors, builtFloors, size: 1
+});
+
+// 街區 0..10 × 0..10：A 靠南邊（門朝南、z = 9.5），B 靠北邊（門朝北、z = 0.5）
+const tall = building('A', 12, 5, 9);
+const short = building('B', 9, 5, 1);
+const layout = {
+  districts: [{ key: 'D', x: 0, z: 0, width: 10, depth: 10 } as District],
+  buildings: [tall, short]
+} as CityLayout;
+
+// 每格 1/60 秒一直算到落地（或超過 10 秒），回傳落地那格
+function fallUntilGround(f: Fall, ground: number, openAt: number | null) {
+  for (let t = 0; t < 10; t += 1 / 60) {
+    f = stepFall({ ...f, chute: f.chute || (openAt !== null && t >= openAt) }, { heading: 0, throttle: 0 }, 1 / 60);
+    if (f.y <= ground) return f;
+  }
+  throw new Error('沒落地');
+}
+
+describe('canClimb', () => {
+  it('蓋好 10 層以上的建築才能上頂樓', () => {
+    expect(canClimb(building('X', 10, 0, 0))).toBe(true);
+    expect(canClimb(building('X', 9, 0, 0))).toBe(false);
+    // 總樓層夠、蓋好的不夠也不行（藍圖樓層站不上去）
+    expect(canClimb({ ...building('X', 4, 0, 0), floors: 15 })).toBe(false);
+  });
+});
+
+describe('towerAt', () => {
+  it('站在門口附近才找得到那棟', () => {
+    expect(towerAt({ x: 5, z: 9.7 }, layout)?.key).toBe('A');
+    // 站在同一棟的另一側（不是門那邊）找不到
+    expect(towerAt({ x: 5, z: 8.3 }, layout)).toBeNull();
+    // 離門太遠
+    expect(towerAt({ x: 5, z: 11 }, layout)).toBeNull();
+    // 不到 10 層的門口也找不到
+    expect(towerAt({ x: 5, z: 0.3 }, layout)).toBeNull();
+  });
+});
+
+describe('stepFall', () => {
+  it('自由落體越掉越快，開傘後慢下來、能往前滑', () => {
+    let f = leap({ x: 0, z: 0, y: 10 }, 0);
+    const speeds: number[] = [];
+    for (let i = 0; i < 60; i++) {
+      f = stepFall(f, { heading: 0, throttle: 0 }, 1 / 60);
+      speeds.push(-f.vy);
+    }
+    expect(speeds[59]).toBeGreaterThan(speeds[30]!);
+    expect(speeds[30]).toBeGreaterThan(speeds[5]!);
+    const fast = -f.vy;
+    // 開傘 2 秒後：往下的速度降到約 CHUTE_SINK、往面對的方向（heading π/2 = +x）滑
+    f = { ...f, chute: true };
+    const x0 = f.x;
+    for (let i = 0; i < 120; i++) f = stepFall(f, { heading: Math.PI / 2, throttle: 0 }, 1 / 60);
+    expect(-f.vy).toBeLessThan(fast);
+    expect(-f.vy).toBeCloseTo(CHUTE_SINK, 1);
+    expect(f.vx).toBeCloseTo(GLIDE_SPEED, 1);
+    expect(f.x).toBeGreaterThan(x0 + 2);
+    // W 滑得比 S 快
+    const ahead = stepFall(f, { heading: Math.PI / 2, throttle: 1 }, 0.5);
+    const back = stepFall(f, { heading: Math.PI / 2, throttle: -1 }, 0.5);
+    expect(ahead.vx).toBeGreaterThan(back.vx);
+  });
+});
+
+describe('landsAlive', () => {
+  it('落地太快會死，及時開傘能安全落地', () => {
+    const top = roofHeight(tall);
+    const start = leap({ x: 0, z: 0, y: top }, 0);
+    // 不開傘
+    expect(landsAlive(fallUntilGround(start, 0, null))).toBe(false);
+    // 跳下 1.5 秒開傘
+    expect(landsAlive(fallUntilGround(start, 0, 1.5))).toBe(true);
+    // 快落地才開（開太晚）
+    const late = fallUntilGround(start, 0.3, null);
+    expect(landsAlive(fallUntilGround({ ...late, chute: true }, 0, null))).toBe(false);
+  });
+});
