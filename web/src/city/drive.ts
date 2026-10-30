@@ -1,6 +1,6 @@
 import { moveWithin, type Box, type Point } from './walk';
 
-// 開車的移動：純函式，不碰 Three.js。油門、煞車／倒車、轉向；撞建築沿牆滑（跟行走同一套方框，只是半徑換成車的），
+// 開車的移動：純函式，不碰 Three.js。油門、煞車／倒車、轉向、手煞車側滑；撞建築沿牆滑（跟行走同一套方框，只是半徑換成車的），
 // 撞到別的車就停並回報撞到哪一台（場景用 knock 把它撞開、slide 讓它滑）。heading 0 朝 +z，跟 traffic.ts 的 carPose 一樣。
 
 // shortcut: 車身用圓近似（車長約 1.2、寬約 0.6），正面撞牆時車頭會略伸進牆；要準就改成旋轉方框
@@ -16,17 +16,23 @@ const KNOCK = 0.9; // 被撞的車拿到撞上時車速的幾成
 const KNOCK_SPIN = 0.5; // 偏離車頭方向撞時轉多快（乘上被撞的速度）
 const FRICTION = 6; // 滑行每秒少多少速度
 const SPIN_DRAG = 3; // 轉速每秒少幾成
+const HANDBRAKE = 7; // 拉手煞車時車速每秒少多少（不吃油門）
+const DRIFT_TURN = 1.6; // 拉手煞車時轉向是平常的幾倍
+const GRIP = 10; // 側滑速度每秒收回幾成（沒拉手煞車，很快拉正）
+const DRIFT_GRIP = 1.2; // 拉手煞車時側滑速度每秒收回幾成
 
 export interface DriveState {
   x: number;
   z: number;
   heading: number;
   speed: number; // 往車頭方向為正，倒車為負
+  slip: number; // 側滑速度：往車的左邊（heading 0 時是 +x）為正
 }
 
 export interface DriveInput {
   throttle: number; // 1 油門、-1 煞車／倒車
   steer: number; // 1 往左（往前開時車頭往 +x 偏）、-1 往右
+  handbrake?: boolean;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
@@ -47,22 +53,38 @@ export function drive(
   bounds: Box,
   others: Point[]
 ): DriveState & { hit: number | null } {
+  const handbrake = !!input.handbrake;
   let speed = s.speed;
-  if (input.throttle > 0) speed = speed < 0 ? Math.min(0, speed + BRAKE * dt) : Math.min(MAX_SPEED, speed + ACCEL * dt);
+  if (handbrake) speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - HANDBRAKE * dt);
+  else if (input.throttle > 0) speed = speed < 0 ? Math.min(0, speed + BRAKE * dt) : Math.min(MAX_SPEED, speed + ACCEL * dt);
   else if (input.throttle < 0) speed = speed > 0 ? Math.max(0, speed - BRAKE * dt) : Math.max(-REVERSE_SPEED, speed - ACCEL * dt);
   else speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - DRAG * dt);
-  // 倒車時 speed 是負的，方向盤自然反過來
-  const heading = s.heading + input.steer * TURN_RATE * dt * clamp(speed / TURN_FULL, -1, 1);
+  // 倒車時 speed 是負的，方向盤自然反過來；側滑中車身打橫、往前的速度很小，轉向改看整體速度
+  const turnSpeed = handbrake ? Math.hypot(speed, s.slip) * (s.speed < 0 ? -1 : 1) : speed;
+  const heading = s.heading + input.steer * TURN_RATE * (handbrake ? DRIFT_TURN : 1) * dt * clamp(turnSpeed / TURN_FULL, -1, 1);
+  let slip = s.slip;
+  if (handbrake) {
+    // 後輪鎖死：車照原本的方向滑，車身轉過去的那部分變成側滑
+    const vx = Math.sin(s.heading) * speed + Math.cos(s.heading) * slip;
+    const vz = Math.cos(s.heading) * speed - Math.sin(s.heading) * slip;
+    speed = vx * Math.sin(heading) + vz * Math.cos(heading);
+    slip = (vx * Math.cos(heading) - vz * Math.sin(heading)) * Math.max(0, 1 - DRIFT_GRIP * dt);
+  } else slip *= Math.max(0, 1 - GRIP * dt);
   const f = { x: Math.sin(heading), z: Math.cos(heading) };
-  let p = moveWithin(s, f.x * speed * dt, f.z * speed * dt, boxes, bounds);
+  const l = { x: f.z, z: -f.x };
+  let p = moveWithin(s, (f.x * speed + l.x * slip) * dt, (f.z * speed + l.z * slip) * dt, boxes, bounds);
   const hit = hitCar(s, p, others, 2 * CAR_RADIUS);
   if (hit >= 0) p = { x: s.x, z: s.z };
-  // 被擋住時速度只剩實際沿車頭方向走的那部分：正面撞到歸零，斜著擦牆變慢
+  // 被擋住時只剩實際走得出去的那部分：正面撞到歸零，斜著擦牆變慢；側滑撞牆一樣
   if (dt > 0) {
-    const actual = ((p.x - s.x) * f.x + (p.z - s.z) * f.z) / dt;
-    if (Math.abs(actual) < Math.abs(speed)) speed = actual;
+    const ax = (p.x - s.x) / dt;
+    const az = (p.z - s.z) / dt;
+    const forward = ax * f.x + az * f.z;
+    const side = ax * l.x + az * l.z;
+    if (Math.abs(forward) < Math.abs(speed)) speed = forward;
+    if (Math.abs(side) < Math.abs(slip)) slip = side;
   }
-  return { x: p.x, z: p.z, heading, speed, hit: hit >= 0 ? hit : null };
+  return { x: p.x, z: p.z, heading, speed, slip, hit: hit >= 0 ? hit : null };
 }
 
 /** 撞上 o 那台車時它拿到的速度：沿兩車中心連線、加上一半車頭（倒車是車尾）方向；偏離車頭方向撞會轉，車頭往被推開的那一側甩。 */

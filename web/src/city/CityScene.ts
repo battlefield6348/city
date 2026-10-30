@@ -695,7 +695,7 @@ export class CityScene {
     best.free = { ...p };
     this.slides.delete(best);
     this.wrecks.delete(best);
-    this.driving = { car: best, state: { ...p, speed: 0 } };
+    this.driving = { car: best, state: { ...p, speed: 0, slip: 0 } };
     this.eye.x = p.x;
     this.eye.z = p.z;
     if (this.hovered !== null) this.setHovered(null);

@@ -4,11 +4,19 @@ import { CAR_RADIUS, MAX_SPEED, REVERSE_SPEED, drive, knock, slide, stopAtCars, 
 import type { Box } from './walk';
 
 const bounds: Box = { minX: -100, maxX: 100, minZ: -100, maxZ: 100 };
-const start = (o: Partial<DriveState> = {}): DriveState => ({ x: 0, z: 0, heading: 0, speed: 0, ...o });
+const start = (o: Partial<DriveState> = {}): DriveState => ({ x: 0, z: 0, heading: 0, speed: 0, slip: 0, ...o });
 
 // 按著同一組鍵開 seconds 秒（每格 0.05 秒）
-function hold(s: DriveState, throttle: number, steer: number, seconds: number, boxes: Box[] = [], others = [] as { x: number; z: number }[]) {
-  for (let t = 0; t < seconds; t += 0.05) s = drive(s, { throttle, steer }, 0.05, boxes, bounds, others);
+function hold(
+  s: DriveState,
+  throttle: number,
+  steer: number,
+  seconds: number,
+  boxes: Box[] = [],
+  others = [] as { x: number; z: number }[],
+  handbrake = false
+) {
+  for (let t = 0; t < seconds; t += 0.05) s = drive(s, { throttle, steer, handbrake }, 0.05, boxes, bounds, others);
   return s;
 }
 
@@ -71,6 +79,52 @@ describe('drive', () => {
     const cars = [{ x: 5, z: 5 }, { x: 0, z: 1.5 }];
     expect(drive(start({ speed: 10 }), { throttle: 1, steer: 0 }, 0.05, [], bounds, cars).hit).toBe(1);
     expect(drive(start({ speed: 10 }), { throttle: 1, steer: 0 }, 0.05, [], bounds, []).hit).toBeNull();
+  });
+});
+
+describe('drive 手煞車', () => {
+  // 先開到全速再開始動作
+  const cruising = () => hold(start(), 1, 0, 5);
+
+  it('沒拉手煞車時開起來跟原本一樣：車照車頭方向走、不側滑', () => {
+    let s = cruising();
+    for (let t = 0; t < 1; t += 0.05) {
+      const before = s;
+      s = drive(s, { throttle: 1, steer: 1 }, 0.05, [], bounds, []);
+      expect(s.slip).toBe(0);
+      // 位移沿著這一格轉完的車頭方向，長度是車速 × dt
+      expect(s.x - before.x).toBeCloseTo(Math.sin(s.heading) * s.speed * 0.05, 9);
+      expect(s.z - before.z).toBeCloseTo(Math.cos(s.heading) * s.speed * 0.05, 9);
+    }
+  });
+
+  it('拉手煞車轉彎時車身側滑、轉得比平常多', () => {
+    const normal = hold(cruising(), 0, 1, 0.5);
+    const drift = hold(cruising(), 0, 1, 0.5, [], [], true);
+    expect(drift.heading).toBeGreaterThan(normal.heading);
+    // 往左打（steer +1）車頭往 +x 偏，車還順著原本的方向滑，所以相對車身是往右滑（slip 為負）
+    expect(drift.slip).toBeLessThan(-1);
+  });
+
+  it('放開手煞車後側滑收回', () => {
+    const drift = hold(cruising(), 0, 1, 0.5, [], [], true);
+    const after = hold(drift, 1, 0, 1);
+    expect(Math.abs(after.slip)).toBeLessThan(0.05);
+  });
+
+  it('拉手煞車會減速，不吃油門', () => {
+    const s = hold(cruising(), 1, 0, 1, [], [], true);
+    expect(s.speed).toBeLessThan(MAX_SPEED - 5);
+    expect(s.speed).toBeGreaterThan(0);
+  });
+
+  it('側滑中撞牆照樣被擋住、側滑速度歸零', () => {
+    // 車頭朝 +z，左邊是 +x：slip 為正就往 +x 滑進牆裡
+    const wall: Box = { minX: 1, maxX: 50, minZ: -50, maxZ: 50 };
+    let s = start({ speed: 0, slip: 10 });
+    for (let t = 0; t < 1; t += 0.05) s = drive(s, { throttle: 0, steer: 0, handbrake: true }, 0.05, [wall], bounds, []);
+    expect(s.x).toBeLessThanOrEqual(1);
+    expect(s.slip).toBeCloseTo(0);
   });
 });
 
