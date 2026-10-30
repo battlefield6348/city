@@ -6,7 +6,7 @@ import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRe
 
 import type { IssueStatus, IssueType } from '@/api/issues';
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
-import { FLOOR_HEIGHT, MODELS, doorSide, pickModel, type Kit as ModelKit } from './model';
+import { FLOOR_HEIGHT, MODELS, doorSide, pickModel, type Kit as ModelKit, type Side } from './model';
 import { LOT_PAD, ROAD, type Building, type CityLayout, type District, type SignalPost } from './layout';
 import { avatarModelUrl, type Avatar } from './avatars';
 import { addCar, carPose, createTraffic, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
@@ -120,6 +120,9 @@ const CHASE_SLIDE = 0.5; // 側滑時追車鏡頭往行進方向偏多少（0 �
 // 跳躍（S30）：只是眼高的拋物線，約 0.5 秒落地、最高約 1 公尺；碰撞照舊只看 2D 方框，跳不上建築
 const JUMP_SPEED = 2.15;
 const GRAVITY = 8.6;
+// 手機「前往」（S31）：站在門那面外面 TRAVEL_GAP（約 2 公尺），門朝哪面看 doorSide（n 是 −z）
+const TRAVEL_GAP = 0.55;
+const DOOR_DIR: Record<Side, Point> = { n: { x: 0, z: -1 }, s: { x: 0, z: 1 }, e: { x: 1, z: 0 }, w: { x: -1, z: 0 } };
 // 俯瞰與行走的相機、霧：行走時近處要看得清楚（near 小），遠處早點淡出
 interface View {
   fov: number;
@@ -140,7 +143,7 @@ const MOVE_KEYS: Record<string, [number, number]> = {
   KeyW: [1, 0], ArrowUp: [1, 0], KeyS: [-1, 0], ArrowDown: [-1, 0],
   KeyA: [0, -1], ArrowLeft: [0, -1], KeyD: [0, 1], ArrowRight: [0, 1]
 };
-const isEditable = (t: EventTarget | null) =>
+export const isEditable = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
 
 const typeColor = (t: IssueType) => new THREE.Color(TYPE_COLORS[t as keyof typeof TYPE_COLORS] ?? '#999999');
@@ -819,10 +822,42 @@ export class CityScene {
     this.setMode('choose');
   }
 
-  /** 詳細面板開著時暫停行走：移動鍵、Q 都交給面板（方向鍵才能捲面板），按著的鍵當成放開。 */
+  /** 詳細面板、手機開著時暫停行走：移動鍵、Q 都交給面板（方向鍵才能捲面板），按著的鍵當成放開，游標放開才點得到。 */
   setPaused(paused: boolean) {
     this.paused = paused;
-    if (paused) this.keys.clear();
+    if (!paused) return;
+    this.keys.clear();
+    this.look.unlock();
+  }
+
+  /** 行走中人（開車時是車）的位置；俯瞰、選點、飛行中是 null。 */
+  player(): Point | null {
+    if (this.mode !== 'walk' || this.flight) return null;
+    return { x: this.eye.x, z: this.eye.z };
+  }
+
+  /** 移到那棟的門口外面、面向建築；開車中先下車。不在行走中或找不到那棟時回 false。 */
+  travelTo(key: string): boolean {
+    const b = this.layout?.buildings.find((x) => x.key === key);
+    if (!b || !this.walkArea || !this.player()) return false;
+    if (this.driving) this.getOut();
+    const d = this.layout!.districts.find((x) => x.key === b.districtKey);
+    const out = DOOR_DIR[d ? doorSide(b, d) : 's'];
+    const reach = b.size / 2 + TRAVEL_GAP;
+    const p = landingSpot({ x: b.x + out.x * reach, z: b.z + out.z * reach }, this.walkBoxes, this.walkArea);
+    this.eye.x = p.x;
+    this.eye.z = p.z;
+    this.eye.y = this.groundAt(p) + EYE_HEIGHT;
+    this.jumpY = this.jumpV = 0;
+    const toward = new THREE.Vector3(b.x - p.x, 0, b.z - p.z);
+    if (toward.lengthSq() < 1e-6) toward.set(-out.x, 0, -out.z);
+    toward.normalize();
+    // 視角就是鏡頭朝向：先站在人的位置看向建築，第三人稱再退到肩後
+    this.camera.position.copy(this.eye);
+    this.camera.lookAt(this.eye.clone().add(toward));
+    this.camera.position.copy(this.viewpoint(toward));
+    this.avatar?.root.rotation.set(0, Math.atan2(toward.x, toward.z), 0);
+    return true;
   }
 
   cancelChoose() {

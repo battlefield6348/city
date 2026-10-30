@@ -7,10 +7,13 @@ import { api } from '@/api/client';
 import { STATUS_LABELS, TYPE_LABELS, type IssueDetail, type IssueSummary } from '@/api/issues';
 import type { Sprint } from '@/api/sprints';
 import { avatarOf } from '@/city/avatars';
-import { BLUEPRINT, CAR_VARIANTS, CRANE, CityScene, FLAG, LOT_COLOR, SCAFFOLD, TYPE_COLORS, type CarHint, type CityMode } from '@/city/CityScene';
+import CityPhone from '@/city/CityPhone.vue';
+import { BLUEPRINT, CAR_VARIANTS, CRANE, CityScene, FLAG, LOT_COLOR, SCAFFOLD, TYPE_COLORS, isEditable, type CarHint, type CityMode } from '@/city/CityScene';
 import { layoutCity, STAGE_LABELS, type Building, type Stage } from '@/city/layout';
 import { IDLE_EVERY, parsePeer, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
+import { myTasks } from '@/city/phone';
 import type { TrafficEvent, TrafficWire } from '@/city/trafficSync';
+import type { Point } from '@/city/walk';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import { useAuthStore } from '@/stores/auth';
 import { usePeopleStore } from '@/stores/people';
@@ -156,8 +159,44 @@ function onUpdated(updated: IssueDetail) {
   scene.value?.setDimmed(dimmed.value);
 }
 // 關掉面板時重新載入（子任務改了狀態，樓層數要更新），鏡頭不動
-// 行走中開了詳細面板：暫停行走，鍵盤留給面板（使用者決定）
-watch(openKey, (key) => scene.value?.setPaused(!!key));
+// 行走中開了詳細面板或手機：暫停行走，鍵盤留給面板（使用者決定）
+watch(openKey, (key) => scene.value?.setPaused(!!key || phoneOpen.value));
+
+// 遊戲內手機（S31）：走路、開車時按 T 開關；暫停時場景不處理按鍵，所以 T 由這裡聽
+const phoneOpen = ref(false);
+// 打開那一刻人站的位置（手機開著人不會動）
+const phoneFrom = ref<Point | null>(null);
+const phoneTasks = computed(() => myTasks(issues.value, auth.user?.id ?? null, phoneFrom.value, layout.value.buildings));
+const activeSprint = computed(() => sprints.value.find((s) => s.state === 'active') ?? null);
+const myPoints = computed(() => {
+  const sp = activeSprint.value;
+  const me = auth.user?.id;
+  const mine = sp ? issues.value.filter((i) => i.sprint_id === sp.id && i.assignee_id === me && i.type !== 'subtask') : [];
+  const sum = (list: IssueSummary[]) => list.reduce((n, i) => n + (i.story_points ?? 0), 0);
+  return { total: sum(mine), done: sum(mine.filter((i) => i.status === 'done')) };
+});
+function setPhone(open: boolean) {
+  if (open) phoneFrom.value = scene.value?.player() ?? null;
+  phoneOpen.value = open;
+  scene.value?.setPaused(open || !!openKey.value);
+}
+function onPhoneKey(e: KeyboardEvent) {
+  if (isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  if (phoneOpen.value && (e.code === 'KeyT' || e.code === 'Escape')) setPhone(false);
+  // 只在走路、開車時能開（俯瞰、選點、飛行中不行）；詳細面板開著時不開
+  else if (e.code === 'KeyT' && !openKey.value && scene.value?.player()) setPhone(true);
+}
+window.addEventListener('keydown', onPhoneKey);
+onBeforeUnmount(() => window.removeEventListener('keydown', onPhoneKey));
+// 回到俯瞰時手機跟著收起來
+watch(cityMode, (m) => m !== 'walk' && phoneOpen.value && setPhone(false));
+function phoneOpenIssue(key: string) {
+  setPhone(false);
+  open(key);
+}
+function phoneTravel(key: string) {
+  if (scene.value?.travelTo(key)) setPhone(false);
+}
 watch(openKey, (key, prev) => {
   if (!key && prev) load(false);
 });
@@ -304,7 +343,7 @@ onBeforeUnmount(offChange);
             <n-button size="small" @click="scene?.cancelChoose()">取消</n-button>
           </template>
           <template v-else>
-            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換第一／第三人稱 · F 靠近車上車／下車 · Esc 放開滑鼠</span>
+            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換第一／第三人稱 · F 靠近車上車／下車 · T 手機 · Esc 放開滑鼠</span>
             <n-button size="small" data-testid="walk-exit" @click="scene?.exitWalk()">回到俯瞰（Q）</n-button>
           </template>
         </div>
@@ -313,6 +352,16 @@ onBeforeUnmount(offChange);
         <div v-if="carHint" class="car-hint" data-testid="car-hint">
           {{ carHint === 'enter' ? '按 F 上車' : 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · F 下車' }}
         </div>
+        <city-phone
+          v-if="phoneOpen"
+          :tasks="phoneTasks"
+          :sprint="activeSprint"
+          :my-points="myPoints"
+          :can-edit="auth.canEdit"
+          @open="phoneOpenIssue"
+          @travel="phoneTravel"
+          @close="setPhone(false)"
+        />
 
         <aside v-if="roster.length" class="online" aria-label="在線" data-testid="city-online">
           <div class="legend-title">在線 {{ roster.length }} 人</div>
