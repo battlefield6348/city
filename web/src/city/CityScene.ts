@@ -116,6 +116,9 @@ const SKID_WIDTH = 0.06; // 約 22 公分
 const SKID_COLOR = new THREE.Color('#1A1A1A');
 const REAR_AXLE = 0.4; // 後輪在車身中心後方多遠（車長約 1.2）
 const REAR_TRACK = 0.22; // 兩個後輪各離中心線多遠（車寬約 0.6）
+const DRIVE_STEP = 1 / 60; // 開車每格切成不超過這麼長的小步算
+const CHASE_FOLLOW = 8; // 追車鏡頭每秒往目標位置靠近的比例
+const CHASE_DRIFT_FOLLOW = 3; // 拉手煞車時
 const CHASE_SLIDE = 0.5; // 側滑時追車鏡頭往行進方向偏多少（0 只看車頭、1 只看行進方向），車身打橫才看得出來
 // 跳躍（S30）：只是眼高的拋物線，約 0.5 秒落地、最高約 1 公尺；碰撞照舊只看 2D 方框，跳不上建築
 const JUMP_SPEED = 2.15;
@@ -445,7 +448,8 @@ export class CityScene {
   // 輪胎痕：環狀覆寫的 InstancedMesh（不在 city 群組裡，重建不清掉）；每段的年紀（Infinity＝空的）、下一段寫哪格、上一格兩個後輪的位置
   private skids = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ polygonOffset: true, polygonOffsetFactor: -2 }),
+    // 跟路面一樣受光、吃陰影，往 palette.road 淡才真的融進路面（不受光的材質夜晚、陰影裡會淡成比路面亮的痕）
+    new THREE.MeshLambertMaterial({ polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
     SKID_MAX
   );
   private skidAge = new Float32Array(SKID_MAX).fill(Infinity);
@@ -515,6 +519,7 @@ export class CityScene {
     this.skids.setColorAt(0, SKID_COLOR);
     this.skids.count = 0;
     this.skids.frustumCulled = false;
+    this.skids.receiveShadow = true;
     this.scene.add(this.skids);
 
     this.camera = new THREE.PerspectiveCamera(ORBIT_VIEW.fov, 1, ORBIT_VIEW.near, ORBIT_VIEW.far);
@@ -916,6 +921,8 @@ export class CityScene {
   // 被建築占住就推到最近的可走位置（行走中重建、飛行中重建後落地）
   private settle() {
     if (!this.walkArea) return;
+    // 車可能被瞬移推出建築，輪胎痕不能從舊位置連過來
+    this.lastWheels = null;
     const pos = this.eye;
     const d = this.driving;
     const p = landingSpot({ x: pos.x, z: pos.z }, d ? this.driveBoxes : this.walkBoxes, this.walkArea);
@@ -1006,14 +1013,20 @@ export class CityScene {
       steer -= m[1]; // MOVE_KEYS 往左是 −1，drive 往左是 +1
     }
     const others = tr.cars.filter((c) => c !== d.car);
-    const before = d.state;
     const input = { throttle, steer, handbrake: this.keys.has('Space') };
     // 別人的車和人排在車流後面：撞到只會停，不會撞開（位置由他自己的分頁決定）
     // shortcut: 人也用車的半徑算（2 × CAR_RADIUS），車頭離人約 30 公分就停；要更準再給 drive 每個障礙自己的半徑
     const poses = [...others.map((c) => carPose(tr, c)), ...this.peerPoses('drive'), ...this.peerPoses('walk')];
-    const { hit, ...state } = drive(before, input, dt, this.driveBoxes, this.walkArea!, poses);
-    d.state = state;
-    if (hit !== null && hit < others.length && before.speed !== 0) this.knockCar(others[hit]!, before);
+    // 切成小步跑：低 FPS（dt 到 0.1）時手煞車打橫一格就轉過頭，speed 正負跳、車頭和鏡頭每格來回抖
+    const steps = Math.ceil(dt / DRIVE_STEP);
+    for (let i = 0; i < steps; i++) {
+      const before = d.state;
+      const { hit, ...state } = drive(before, input, dt / steps, this.driveBoxes, this.walkArea!, poses);
+      d.state = state;
+      if (hit === null) continue;
+      if (hit < others.length && (before.speed || before.slip)) this.knockCar(others[hit]!, before);
+      break;
+    }
     d.car.free = { x: d.state.x, z: d.state.z, heading: d.state.heading };
     const pos = this.eye;
     pos.x = d.state.x;
@@ -1034,7 +1047,8 @@ export class CityScene {
     const k = clearDistance(pos, want, this.buildingBoxes) / CHASE_DISTANCE;
     if (k < 1) want.lerpVectors(pos, want, k);
     want.y = pos.y + CHASE_HEIGHT;
-    this.camera.position.lerp(want, Math.min(1, dt * 8));
+    // 拉手煞車時鏡頭跟慢一點：甩到迴轉時車尾那一側繞半圈到另一邊，跟太快整個畫面一下子甩過去
+    this.camera.position.lerp(want, Math.min(1, dt * (d.state.drift ? CHASE_DRIFT_FOLLOW : CHASE_FOLLOW)));
     this.camera.lookAt(pos.clone().addScaledVector(dir, CHASE_LOOK_AHEAD));
     this.updateSigns();
   }
@@ -1073,7 +1087,7 @@ export class CityScene {
       this.skids.count = Math.max(this.skids.count, slot + 1);
     });
     this.skids.instanceMatrix.needsUpdate = true;
-    if (this.skids.instanceColor) this.skids.instanceColor.needsUpdate = true;
+    this.skids.instanceColor!.needsUpdate = true;
   }
 
   // 輪胎痕每格變老、往路面色淡；到 SKID_SECONDS 縮成 0（那格留著給之後覆寫）
@@ -1097,13 +1111,15 @@ export class CityScene {
     }
     if (!changed) return;
     this.skids.instanceMatrix.needsUpdate = true;
-    if (this.skids.instanceColor) this.skids.instanceColor.needsUpdate = true;
+    this.skids.instanceColor!.needsUpdate = true;
   }
 
   // 撞開一台車：車流的車離開車流變成停著的（補一台，跟搶車一樣），依撞上時的車速彈出去；自己剩一半速度
   private knockCar(car: Car, before: DriveState) {
     const v = knock(before, carPose(this.traffic!.state, car));
-    this.driving!.state.speed = before.speed * KNOCK_KEEP;
+    const s = this.driving!.state;
+    s.speed = before.speed * KNOCK_KEEP;
+    s.slip = before.slip * KNOCK_KEEP;
     const now = performance.now() / 1000;
     if (this.trafficHost || now - this.syncedAt > SYNC_STALE) return this.knockAway(car, v);
     if (car.id === this.lastKnock.id && now - this.lastKnock.at < KNOCK_REPEAT) return;

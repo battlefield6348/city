@@ -27,6 +27,8 @@ export interface DriveState {
   heading: number;
   speed: number; // 往車頭方向為正，倒車為負
   slip: number; // 側滑速度：往車的左邊（heading 0 時是 +x）為正
+  // 拉手煞車那一刻是往前（1）還是倒車（-1），放開前方向盤都照這個方向轉；沒拉時沒有
+  drift?: 1 | -1;
 }
 
 export interface DriveInput {
@@ -60,8 +62,9 @@ export function drive(
   else if (input.throttle < 0) speed = speed > 0 ? Math.max(0, speed - BRAKE * dt) : Math.max(-REVERSE_SPEED, speed - ACCEL * dt);
   else speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - DRAG * dt);
   // 倒車時 speed 是負的，方向盤自然反過來；側滑中車身打橫、往前的速度很小，轉向改看整體速度。
-  // 往前速度不到 1 時照比例收掉：車身打橫到 90 度附近 speed 會在正負之間跳，不收的話車頭每格左右抖
-  const turnSpeed = handbrake ? Math.sign(speed) * Math.hypot(speed, s.slip) * Math.min(1, Math.abs(speed)) : speed;
+  // 甩尾時方向照拉手煞車那一刻記下的 drift：車身轉過 90 度後 speed 變負，跟著 speed 的正負會把方向盤反過來，車頭每格左右抖
+  const drift = handbrake ? (s.drift ?? (s.speed < 0 ? -1 : 1)) : undefined;
+  const turnSpeed = drift ? drift * Math.hypot(speed, s.slip) : speed;
   const heading = s.heading + input.steer * TURN_RATE * (handbrake ? DRIFT_TURN : 1) * dt * clamp(turnSpeed / TURN_FULL, -1, 1);
   let slip = s.slip;
   if (handbrake) {
@@ -85,21 +88,28 @@ export function drive(
     if (Math.abs(forward) < Math.abs(speed)) speed = forward;
     if (Math.abs(side) < Math.abs(slip)) slip = side;
   }
-  return { x: p.x, z: p.z, heading, speed, slip, hit: hit >= 0 ? hit : null };
+  return { x: p.x, z: p.z, heading, speed, slip, ...(drift && { drift }), hit: hit >= 0 ? hit : null };
 }
 
 /** 撞上 o 那台車時它拿到的速度：沿兩車中心連線、加上一半車頭（倒車是車尾）方向；偏離車頭方向撞會轉，車頭往被推開的那一側甩。 */
 export function knock(s: DriveState, o: Point): Slide {
   const f = { x: Math.sin(s.heading), z: Math.cos(s.heading) };
   const back = s.speed < 0 ? -1 : 1;
+  // 實際行進方向（往前加側滑；S30 使用者決定打橫滑過去也照這個撞開），沒在動時當成車頭（倒車是車尾）方向
+  const vx = f.x * s.speed + f.z * s.slip;
+  const vz = f.z * s.speed - f.x * s.slip;
+  const speed = Math.hypot(vx, vz);
+  const t = speed ? { x: vx / speed, z: vz / speed } : { x: f.x * back, z: f.z * back };
   const len = Math.hypot(o.x - s.x, o.z - s.z) || 1;
   const n = { x: (o.x - s.x) / len, z: (o.z - s.z) / len };
-  const dx = n.x + f.x * back * 0.5;
-  const dz = n.z + f.z * back * 0.5;
+  const dx = n.x + t.x * 0.5;
+  const dz = n.z + t.z * 0.5;
   const d = Math.hypot(dx, dz) || 1;
-  const v = Math.abs(s.speed) * KNOCK;
-  // 撞點在它中心往 −n 的地方，力朝 f：力矩 = r × F，heading 往 +x 轉為正（審查抓到一開始算反，車頭甩回你的路線上）
-  return { vx: (dx / d) * v, vz: (dz / d) * v, spin: (f.z * n.x - f.x * n.z) * v * KNOCK_SPIN };
+  const v = speed * KNOCK;
+  // 撞點在它中心往 −n 的地方，力朝 u：力矩 = r × F，heading 往 +x 轉為正（審查抓到一開始算反，車頭甩回你的路線上）。
+  // u 乘回 back：沒側滑時 u 就是車頭方向，倒車撞的轉向跟 S29 一樣
+  const u = { x: t.x * back, z: t.z * back };
+  return { vx: (dx / d) * v, vz: (dz / d) * v, spin: (u.z * n.x - u.x * n.z) * v * KNOCK_SPIN };
 }
 
 /** 被撞開的車滑 dt 秒：摩擦減速、邊滑邊轉；撞到建築沿牆滑（被擋的那個方向速度歸零），撞到別的車就停。 */

@@ -126,6 +126,17 @@ describe('drive 手煞車', () => {
     expect(s.x).toBeLessThanOrEqual(1);
     expect(s.slip).toBeCloseTo(0);
   });
+
+  it.each([0.1, 1 / 60])('按住手煞車和方向盤可以甩過 150 度，而且一直往同一邊轉、不來回抖（每格 %s 秒）', (dt) => {
+    let s = cruising();
+    const h0 = s.heading;
+    for (let t = 0; t < 3; t += dt) {
+      const before = s;
+      s = drive(s, { throttle: 0, steer: 1, handbrake: true }, dt, [], bounds, []);
+      expect(s.heading).toBeGreaterThanOrEqual(before.heading);
+    }
+    expect(s.heading - h0).toBeGreaterThan((150 * Math.PI) / 180);
+  });
 });
 
 describe('knock', () => {
@@ -147,6 +158,14 @@ describe('knock', () => {
 
   it('倒車撞到後面的車，往後推', () => {
     expect(knock(start({ speed: -3 }), { x: 0, z: -1 }).vz).toBeLessThan(0);
+  });
+
+  it('打橫側滑撞上去：照實際滑的方向和速度推開（車頭方向的速度是 0 也一樣）', () => {
+    // 車頭朝 +z、往左（+x）滑：撞到左邊的車，它往 +x 被推開
+    const v = knock(start({ speed: 0, slip: 8 }), { x: 1, z: 0 });
+    expect(v.vx).toBeGreaterThan(5);
+    expect(Math.abs(v.vz)).toBeLessThan(1e-9);
+    expect(knock(start({ speed: 0, slip: 4 }), { x: 1, z: 0 }).vx).toBeLessThan(v.vx);
   });
 });
 
