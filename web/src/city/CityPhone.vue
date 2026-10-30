@@ -1,10 +1,11 @@
 <script setup lang="ts">
-// 城市裡按 T 打開的遊戲內手機（S31）：任務、Sprint 兩個分頁；資料由 CityView 算好傳進來
+// 城市裡按 T 打開的遊戲內手機（S31）：任務、Sprint、圖例（S33）三個分頁；資料由 CityView 算好傳進來
 import { ref } from 'vue';
 import { NButton, NEmpty, NTag } from 'naive-ui';
 
 import { STATUS_LABELS, STATUS_TAG } from '@/api/issues';
 import { daysLeftLabel, type Sprint } from '@/api/sprints';
+import CityLegend from './CityLegend.vue';
 import type { PhoneTask } from './phone';
 
 defineProps<{
@@ -19,7 +20,7 @@ defineProps<{
 }>();
 const emit = defineEmits<{ open: [key: string]; travel: [key: string]; select: [key: string]; close: [] }>();
 
-const tab = ref<'tasks' | 'sprint'>('tasks');
+const tab = ref<'tasks' | 'sprint' | 'legend'>('tasks');
 const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 1000).toFixed(1)} 公里` : `${m} 公尺`);
 </script>
 
@@ -34,6 +35,7 @@ const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 10
         任務{{ canEdit ? ` ${tasks.length}` : '' }}
       </button>
       <button role="tab" :aria-selected="tab === 'sprint'" :class="{ active: tab === 'sprint' }" data-testid="phone-tab-sprint" @click="tab = 'sprint'">Sprint</button>
+      <button role="tab" :aria-selected="tab === 'legend'" :class="{ active: tab === 'legend' }" data-testid="phone-tab-legend" @click="tab = 'legend'">圖例</button>
     </div>
 
     <div v-if="tab === 'tasks'" class="phone-body">
@@ -70,7 +72,7 @@ const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 10
       </template>
     </div>
 
-    <div v-else class="phone-body">
+    <div v-else-if="tab === 'sprint'" class="phone-body">
       <n-empty v-if="!sprint" description="現在沒有進行中的 Sprint" />
       <template v-else>
         <div class="sprint-name">{{ sprint.name }}</div>
@@ -80,6 +82,10 @@ const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 10
           <span>我的點數</span><span>{{ myPoints.done }} / {{ myPoints.total }} 點完成</span>
         </div>
       </template>
+    </div>
+
+    <div v-else class="phone-body phone-legend">
+      <city-legend />
     </div>
   </div>
 </template>
@@ -178,6 +184,10 @@ const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 10
   justify-content: flex-end;
   gap: 6px;
   margin-top: 6px;
+}
+.phone-legend {
+  font-size: 13px;
+  line-height: 1.9;
 }
 .sprint-name {
   font-weight: 600;

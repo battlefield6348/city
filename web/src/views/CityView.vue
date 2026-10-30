@@ -7,10 +7,11 @@ import { api } from '@/api/client';
 import { STATUS_LABELS, TYPE_LABELS, type IssueDetail, type IssueSummary } from '@/api/issues';
 import { SPRINT_TYPES, type Sprint } from '@/api/sprints';
 import { avatarOf } from '@/city/avatars';
+import CityLegend from '@/city/CityLegend.vue';
 import CityMinimap from '@/city/CityMinimap.vue';
 import CityPhone from '@/city/CityPhone.vue';
-import { BLUEPRINT, CAR_VARIANTS, CRANE, CityScene, FLAG, LOT_COLOR, SCAFFOLD, TYPE_COLORS, isEditable, type CarHint, type CityMode } from '@/city/CityScene';
-import { layoutCity, STAGE_LABELS, type Building, type Stage } from '@/city/layout';
+import { CAR_VARIANTS, CityScene, isEditable, type CarHint, type CityMode } from '@/city/CityScene';
+import { layoutCity, type Building } from '@/city/layout';
 import { IDLE_EVERY, parsePeer, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
 import { myTasks } from '@/city/phone';
 import type { TrafficEvent, TrafficWire } from '@/city/trafficSync';
@@ -218,15 +219,6 @@ watch(openKey, (key, prev) => {
   if (!key && prev) load(false);
 });
 
-const stageSwatches: { stage: Stage; color: string }[] = [
-  { stage: 'lot', color: LOT_COLOR },
-  { stage: 'scaffold', color: SCAFFOLD },
-  { stage: 'construction', color: CRANE },
-  { stage: 'review', color: FLAG },
-  { stage: 'done', color: TYPE_COLORS.story }
-];
-const typeSwatches = (Object.keys(TYPE_COLORS) as (keyof typeof TYPE_COLORS)[]).map((t) => ({ t, color: TYPE_COLORS[t] }));
-
 // 多人在線（S32）：別人照連線編號記著（同一人開兩個分頁算兩個），STALE_AFTER 秒沒消息當離開；
 // 自己的狀態每 SEND_EVERY 秒看一次，有變或滿 IDLE_EVERY 秒才送
 interface OnlinePeer {
@@ -395,20 +387,9 @@ onBeforeUnmount(offChange);
           </div>
         </aside>
 
-        <!-- 走路時左下角換成小地圖 -->
+        <!-- 走路時左下角換成小地圖，圖例在手機的「圖例」分頁 -->
         <aside v-if="cityMode !== 'walk'" class="legend" aria-label="圖例">
-          <div class="legend-title">建築外觀</div>
-          <div v-for="s in stageSwatches" :key="s.stage" class="legend-row">
-            <span class="swatch" :class="`swatch--${s.stage}`" :style="{ '--c': s.color, '--bp': BLUEPRINT }" />
-            {{ STAGE_LABELS[s.stage] }}
-          </div>
-          <div class="legend-note">藍圖樓層＝還沒完成的部分</div>
-          <div class="legend-note">高度＝子任務數，占地＝點數</div>
-          <div class="legend-title">類型</div>
-          <div v-for="s in typeSwatches" :key="s.t" class="legend-row">
-            <span class="swatch" :style="{ background: s.color }" />
-            {{ TYPE_LABELS[s.t] }}
-          </div>
+          <city-legend />
         </aside>
       </div>
     </n-spin>
@@ -630,36 +611,6 @@ onBeforeUnmount(offChange);
   font-weight: 700;
   color: var(--iini-text-strong);
   margin-top: 4px;
-}
-.legend-note {
-  color: var(--iini-text-muted);
-  font-size: 11px;
-}
-.legend-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.swatch {
-  width: 14px;
-  height: 14px;
-  border-radius: 3px;
-  background: var(--c);
-  flex: none;
-}
-/* 空地：平的地基；鷹架、施工、驗收：藍圖框加上各自的標記色；完工：實心 */
-.swatch--lot {
-  height: 6px;
-  margin: 4px 0;
-}
-.swatch--scaffold {
-  background: transparent;
-  border: 2px solid var(--c);
-}
-.swatch--construction,
-.swatch--review {
-  background: linear-gradient(var(--c) 0 35%, rgba(255, 255, 255, 0.6) 35%);
-  outline: 1px solid var(--bp);
 }
 </style>
 
