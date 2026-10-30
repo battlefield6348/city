@@ -16,6 +16,7 @@ import { cushions, door, helipadBuilding, landing, leap, roofHeight, stepFall, t
 import { grounded, HELI_SPEED, LAND_GAP, stepHeli, type HeliState } from './heli';
 import { makeHeli, makeHelipad, type HeliModel } from './heliModel';
 import { makeShop, SHOP_HALF_D, SHOP_HALF_W } from './shopModel';
+import { DECK_WIDTH, gapBoxes, HIGHWAY_GAP, HIGHWAY_HEIGHT, highwayFor, highwayHeight, RAMP_WIDTH, type Highway } from './highway';
 import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, eatSnack, packSnacks, type Snack, type SnackDrop } from './snacks';
 import { HELI_SEATS, approach, type AvatarPose, type PeerState, type PeerWire } from './peers';
 import { GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, DEFAULT_LOADOUT, type Loadout, MAG, MAX_HP, PICK_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type Hit, type Weapon, isGun, isExplosive, PICKUP, type HeldKind, type Shot, type ShotWire } from './combat';
@@ -189,6 +190,7 @@ const ROTOR_SPEED = 28; // 旋翼轉速（弧度／秒）
 const HELI_PITCH = [-0.5, 1.2] as const; // 開直升機時滑鼠上下看的範圍（比開車大：飛在高處要看得到下面）
 const CAR_BOARD_SPEED = 0.5; // 別人的車慢到這個速度以下才上得去（當乘客）
 const SHOP_RANGE = 0.7; // 離武器店櫃台多近按 E 開得了
+const PILLAR_EVERY = 5; // 高架橋墩的間距
 const HELI_TILT = 0.22; // 全速往前時機頭往下壓多少（弧度）
 const HELI_HALF_LEN = 1.15; // 機身加尾桿的半長、半寬（擋人擋車、子彈打不打得到）；方框中心在機身中心往後 HELI_BOX_BACK
 const HELI_HALF_W = 0.32;
@@ -927,6 +929,7 @@ export class CityScene {
   private connId: number | null = null;
   // 武器店（S35）：櫃台前的位置（按 E 的範圍從這裡算）、擋人的方框；每個人照佈局算出來一樣
   private shop: { front: Point; box: Box } | null = null;
+  private highway: Highway | null = null; // 環城高架（S35）；城市太小時沒有
   private ownerColors = new Map<number, string>(); // 每個人的顏色（S35，屋頂用）
   // 身上每種槍剩幾發、拿在手上的
   private ammo: Partial<Record<Gun, number>> = {};
@@ -1346,7 +1349,7 @@ export class CityScene {
       p.held = swapHeld(this.scene, p.held, gun);
       if (p.held && p.rig) placeHeld(p.held.obj, p.rig.root);
       if (p.car) {
-        p.car.obj.position.set(x, p.car.lift, z);
+        p.car.obj.position.set(x, p.car.lift + this.highwayAt(p.shown), z);
         p.car.obj.rotation.set(0, heading, 0);
       }
       if (p.heli) {
@@ -1417,6 +1420,15 @@ export class CityScene {
     this.cushions = cushions(layout, PLATE_TOP);
     this.driveBoxes = [...blockers(layout, 0), ...propBlockers(layout, 0)];
     this.walkArea = walkBounds(layout);
+    // 環城高架（S35）：城市夠大才蓋；走路、開車的範圍擴到高架外緣，城市與高架之間的空地（匝道以外）擋人擋車
+    this.highway = highwayFor(layout);
+    if (this.highway) {
+      const gaps = gapBoxes(this.highway);
+      this.walkArea = this.highway.outer;
+      this.propBoxes.push(...gaps);
+      this.driveBoxes.push(...gaps);
+      this.addHighway(this.highway);
+    }
     this.placeShotProps(layout);
     this.placeHeli(layout);
     this.placeShop(layout);
@@ -3642,7 +3654,15 @@ export class CityScene {
     this.events.hover(b, this.container.clientWidth / 2, this.container.clientHeight / 2);
   }
 
+  // 高架、匝道上的路面高度（S35），其他地方 0（車照舊畫在 lift 高度，街區人行道那 19 公分不抬）
+  private highwayAt(p: Point) {
+    return (this.highway && highwayHeight(this.highway, p)) ?? 0;
+  }
+
   private groundAt(p: Point) {
+    // 高架與匝道（S35）：每個水平位置只有一個路面高度，所以走路、開車、跳傘、手榴彈都照這裡算就好
+    const hw = this.highway && highwayHeight(this.highway, p);
+    if (hw != null) return hw;
     const onDistrict = this.layout?.districts.some((d) => p.x > d.x && p.x < d.x + d.width && p.z > d.z && p.z < d.z + d.depth);
     return onDistrict ? PLATE_TOP : 0;
   }
@@ -3861,6 +3881,91 @@ export class CityScene {
   }
 
   /** 道路與街道家具：人行道、中心虛線、斑馬線、紅綠燈、路燈。不能點、篩選時也不變淡（是環境不是單）。 */
+  // 環城高架的樣子（S35）：路面（四段圍成一圈）、中央黃線、兩側護欄（內側在匝道接口留開口）、橋墩，匝道是斜的路面加兩側護欄；
+  // 都在 city 群組，重建時一起清
+  private addHighway(hw: Highway) {
+    const H = HIGHWAY_HEIGHT;
+    const T = 0.15; // 路面厚度
+    const asphalt = new THREE.Color(this.palette.road);
+    const add = (w: number, h: number, d: number, x: number, y: number, z: number, color: THREE.Color | string, parent: THREE.Object3D = this.city) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
+      m.position.set(x, y, z);
+      m.castShadow = m.receiveShadow = true;
+      parent.add(m);
+      return m;
+    };
+    const { inner: i, outer: o } = hw;
+    const mid = (a: number, b: number) => (a + b) / 2;
+    // 城市與高架之間的空地鋪草地：整片地面是柏油色，不鋪的話看起來也像馬路（俯瞰截圖分不出哪裡能開）
+    const grass = this.palette === NIGHT ? '#33452b' : '#86a95f';
+    // 薄的平面不投影子：自己投在自己身上會有一條條紋路（截圖看到）
+    const flat = (m: THREE.Mesh) => (m.castShadow = false);
+    for (const b of gapBoxes(hw)) flat(add(b.maxX - b.minX, 0.01, b.maxZ - b.minZ, mid(b.minX, b.maxX), 0.005, mid(b.minZ, b.maxZ), grass));
+    // 高架外面一圈也鋪草地，高架才浮得出來
+    for (const b of [
+      { minX: o.minX - 6, maxX: o.maxX + 6, minZ: o.minZ - 6, maxZ: o.minZ },
+      { minX: o.minX - 6, maxX: o.maxX + 6, minZ: o.maxZ, maxZ: o.maxZ + 6 },
+      { minX: o.minX - 6, maxX: o.minX, minZ: o.minZ, maxZ: o.maxZ },
+      { minX: o.maxX, maxX: o.maxX + 6, minZ: o.minZ, maxZ: o.maxZ }
+    ]) flat(add(b.maxX - b.minX, 0.01, b.maxZ - b.minZ, mid(b.minX, b.maxX), 0.005, mid(b.minZ, b.maxZ), grass));
+    // 四段路面：北、南含四角，西、東夾在中間；每段的中線方向（沿 x 或 z）
+    const bands = [
+      { minX: o.minX, maxX: o.maxX, minZ: o.minZ, maxZ: i.minZ, alongX: true },
+      { minX: o.minX, maxX: o.maxX, minZ: i.maxZ, maxZ: o.maxZ, alongX: true },
+      { minX: o.minX, maxX: i.minX, minZ: i.minZ, maxZ: i.maxZ, alongX: false },
+      { minX: i.maxX, maxX: o.maxX, minZ: i.minZ, maxZ: i.maxZ, alongX: false }
+    ];
+    for (const b of bands) {
+      const w = b.maxX - b.minX;
+      const d = b.maxZ - b.minZ;
+      flat(add(w, 0.01, d, mid(b.minX, b.maxX), H + 0.001, mid(b.minZ, b.maxZ), asphalt)); // 路面
+      add(w, T, d, mid(b.minX, b.maxX), H - T / 2, mid(b.minZ, b.maxZ), '#7c7f86'); // 水泥橋面（側面看得到）
+      add(b.alongX ? w - DECK_WIDTH * 2 : 0.04, 0.005, b.alongX ? 0.04 : d, mid(b.minX, b.maxX), H + 0.009, mid(b.minZ, b.maxZ), '#e2c044');
+      // 橋墩：沿中線每 PILLAR_EVERY 一根
+      const len = b.alongX ? w : d;
+      for (let s = DECK_WIDTH; s < len - DECK_WIDTH / 2; s += PILLAR_EVERY) {
+        add(0.35, H - T, 0.35, b.alongX ? b.minX + s : mid(b.minX, b.maxX), (H - T) / 2, b.alongX ? mid(b.minZ, b.maxZ) : b.minZ + s, '#8d8f94');
+      }
+    }
+    // 護欄：外緣四邊整條；內緣四邊扣掉匝道接口
+    const RAIL = 0.12;
+    const rail = (x0: number, z0: number, x1: number, z1: number) =>
+      add(Math.max(Math.abs(x1 - x0), 0.05), RAIL, Math.max(Math.abs(z1 - z0), 0.05), mid(x0, x1), H + RAIL / 2, mid(z0, z1), '#b9bcc1');
+    rail(o.minX, o.minZ, o.maxX, o.minZ);
+    rail(o.minX, o.maxZ, o.maxX, o.maxZ);
+    rail(o.minX, o.minZ, o.minX, o.maxZ);
+    rail(o.maxX, o.minZ, o.maxX, o.maxZ);
+    const innerRail = (side: 'n' | 's' | 'e' | 'w') => {
+      const alongX = side === 'n' || side === 's';
+      const fixed = side === 'n' ? i.minZ : side === 's' ? i.maxZ : side === 'w' ? i.minX : i.maxX;
+      const lo = alongX ? i.minX : i.minZ;
+      const hi = alongX ? i.maxX : i.maxZ;
+      const holes = hw.ramps.filter((r) => r.side === side).map((r) => [r.at - RAMP_WIDTH / 2, r.at + RAMP_WIDTH / 2]).sort((a, b) => a[0]! - b[0]!);
+      let a = lo;
+      for (const [h0, h1] of [...holes, [hi, hi]]) {
+        if (h0! > a) (alongX ? rail(a, fixed, h0!, fixed) : rail(fixed, a, fixed, h0!));
+        a = Math.max(a, h1!);
+      }
+    };
+    (['n', 's', 'e', 'w'] as const).forEach(innerRail);
+    // 匝道：斜的路面（長 HIGHWAY_GAP、爬 H），兩側護欄；群組放在匝道中心、轉成斜的
+    const slope = Math.atan2(H, HIGHWAY_GAP);
+    const hyp = Math.hypot(H, HIGHWAY_GAP);
+    for (const r of hw.ramps) {
+      const g = new THREE.Group();
+      g.position.set(mid(r.box.minX, r.box.maxX), H / 2 - T / 2, mid(r.box.minZ, r.box.maxZ));
+      const alongZ = r.side === 'n' || r.side === 's';
+      // 往外是 −z（n）、+z（s）、−x（w）、+x（e）；繞 x 轉正角時 +z 那端往下、繞 z 轉正角時 +x 那端往上
+      if (r.side === 'n') g.rotation.x = slope;
+      else if (r.side === 's') g.rotation.x = -slope;
+      else if (r.side === 'w') g.rotation.z = -slope;
+      else g.rotation.z = slope;
+      add(alongZ ? RAMP_WIDTH : hyp, T, alongZ ? hyp : RAMP_WIDTH, 0, 0, 0, asphalt, g);
+      for (const s of [-1, 1]) add(alongZ ? 0.05 : hyp, RAIL, alongZ ? hyp : 0.05, alongZ ? (s * RAMP_WIDTH) / 2 : 0, T / 2 + RAIL / 2, alongZ ? 0 : (s * RAMP_WIDTH) / 2, '#b9bcc1', g);
+      this.city.add(g);
+    }
+  }
+
   private addStreets(layout: CityLayout) {
     const st = this.palette.street;
     const box = new THREE.BoxGeometry(1, 1, 1);
@@ -4155,8 +4260,13 @@ export class CityScene {
         // 四個角各沉 FLAT_SINK：中心沉平均值，前後、左右的高低差換成角度（軸距 2 × REAR_AXLE、輪距 2 × REAR_TRACK）
         const f = c.flats ?? 0;
         const [fl, fr, rl, rr] = [bit(f, 1), bit(f, 2), bit(f, 4), bit(f, 8)].map((b) => b * FLAT_SINK) as [number, number, number, number];
-        euler.set((fl + fr - rl - rr) / 2 / (2 * REAR_AXLE), p.heading, (fr + rr - fl - rl) / 2 / (2 * REAR_TRACK));
-        m.compose(pos.set(p.x, lift - (fl + fr + rl + rr) / 4, p.z), q.setFromEuler(euler), scale);
+        // 路面高度與坡度（S35 高架匝道）：前後各取一點算車頭抬多少
+        const fx = Math.sin(p.heading) * REAR_AXLE;
+        const fz = Math.cos(p.heading) * REAR_AXLE;
+        const ground = this.highwayAt(p);
+        const climb = Math.atan2(this.highwayAt({ x: p.x + fx, z: p.z + fz }) - this.highwayAt({ x: p.x - fx, z: p.z - fz }), 2 * REAR_AXLE);
+        euler.set((fl + fr - rl - rr) / 2 / (2 * REAR_AXLE) - climb, p.heading, (fr + rr - fl - rl) / 2 / (2 * REAR_TRACK));
+        m.compose(pos.set(p.x, lift + ground - (fl + fr + rl + rr) / 4, p.z), q.setFromEuler(euler), scale);
         for (const mesh of meshes) {
           mesh.setMatrixAt(i, m);
           mesh.setColorAt(i, c.burnt ? BURNT : WHITE);
