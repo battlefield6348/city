@@ -203,7 +203,7 @@ onBeforeUnmount(offChange);
         </div>
 
         <div class="walk-bar">
-          <n-button v-if="cityMode === 'orbit'" size="small" data-testid="walk-enter" @click="scene?.chooseLanding()">走進城市</n-button>
+          <n-button v-if="auth.canEdit && cityMode === 'orbit'" size="small" data-testid="walk-enter" @click="scene?.chooseLanding()">走進城市</n-button>
           <template v-else-if="cityMode === 'choose'">
             <span class="walk-hint">點地面選一個落腳處</span>
             <n-button size="small" @click="scene?.cancelChoose()">取消</n-button>
