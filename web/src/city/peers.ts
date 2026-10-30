@@ -44,7 +44,7 @@ export const IDLE_EVERY = 1; // 狀態沒變時多久送一次，讓別人知道
 export const STALE_AFTER = 5; // 多久沒收到就當離開了（斷線沒發 left、分頁睡著）
 export const TELEPORT = 5; // 一次差這麼遠就直接跳過去（剛出現、「前往」、重新落地）
 const MAX_COORD = 10000;
-const MAX_JUMP = 60; // 離地高度上限：跳躍約 0.27，頂樓跳傘（S35）是蓋好層數 × 0.8（75 層）
+const MAX_JUMP = 60; // 離地高度上限：跳躍約 0.27，頂樓跳傘（S36）是蓋好層數 × 0.8（75 層）
 const MAX_SPEED = 50; // 車速上限（實際最高約 14），超過當 0
 
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < MAX_COORD;

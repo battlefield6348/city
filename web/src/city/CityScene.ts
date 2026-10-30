@@ -6,7 +6,7 @@ import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRe
 
 import type { IssueStatus, IssueType } from '@/api/issues';
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
-import { FLOOR_HEIGHT, MODELS, doorSide, pickModel, type Kit as ModelKit, type Side } from './model';
+import { DOOR_DIR, FLOOR_HEIGHT, MODELS, doorSide, pickModel, type Kit as ModelKit, type Side } from './model';
 import { lampPosts, LOT_PAD, ROAD, ROADSIDE, type Building, type CityLayout, type District, type SignalPost } from './layout';
 import { avatarModelUrl, type Avatar } from './avatars';
 import { addCar, carPose, createTraffic, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
@@ -142,13 +142,13 @@ const JUMP_SPEED = 2.15;
 const GRAVITY = 8.6;
 // 手機「前往」（S31）：站在門那面外面 TRAVEL_GAP（約 2 公尺），門朝哪面看 doorSide（n 是 −z）
 const TRAVEL_GAP = 0.55;
-// 頂樓跳傘（S35）：電梯效果幾秒（CityView 的樓層數字照這個跳）、上頂樓站在離屋頂邊緣多遠、開傘後 A／D 轉多快（弧度/秒）
+// 頂樓跳傘（S36）：電梯效果幾秒（CityView 的樓層數字照這個跳）、上頂樓站在離屋頂邊緣多遠、開傘後 A／D 轉多快（弧度/秒）
 export const ELEVATOR_SECONDS = 1.6;
 const ROOF_INSET = 0.2;
 const CHUTE_TURN = 1.2;
 const PEER_LIFT_SNAP = 2; // 別人的離地高度一次差這麼多就直接跳過去
 const PEER_AIRBORNE = 1; // 別人離地這麼高（頂樓、空中）就不擋人、不擋車流（跳躍最高約 0.27）
-// 致敬刺客教條（S35）：剛搭電梯上頂樓時鏡頭繞著人轉一圈（同步點，按任何鍵跳過）；信仰之躍落進樹冠、花台時噴出葉子
+// 致敬刺客教條（S36）：剛搭電梯上頂樓時鏡頭繞著人轉一圈（同步點，按任何鍵跳過）；信仰之躍落進樹冠、花台時噴出葉子
 const SYNC_SECONDS = 3;
 const SYNC_RADIUS = 1.6;
 const SYNC_HEIGHT = 0.9;
@@ -302,7 +302,7 @@ async function loadRig(name: Avatar): Promise<Rig> {
   root.traverse((o) => (o.castShadow = o instanceof THREE.Mesh));
   const mixer = new THREE.AnimationMixer(root);
   const action = (clip: string) => mixer.clipAction(THREE.AnimationClip.findByName(gltf.animations, clip)!);
-  // 開傘（S35）：模型沒有拉傘的動作，用雙手舉高的 holding-both
+  // 開傘（S36）：模型沒有拉傘的動作，用雙手舉高的 holding-both
   const actions = {
     idle: action('idle'), walk: action('walk'), sprint: action('sprint'), jump: action('jump'), die: action('die'),
     punch: action('attack-melee-right'), shoot: action('holding-right-shoot'), fall: action('fall'), chute: action('holding-both')
@@ -316,7 +316,7 @@ async function loadRig(name: Avatar): Promise<Rig> {
   return { root, mixer, actions, pose: 'idle' };
 }
 
-// 降落傘（S35）：小圓傘（使用者試過長條形翼傘後選回圓傘），傘緣在頭上約 4 公尺、四條長傘繩拉到肩膀；原點在腳底，轉向跟著角色。
+// 降落傘（S36）：小圓傘（使用者試過長條形翼傘後選回圓傘），傘緣在頭上約 4 公尺、四條長傘繩拉到肩膀；原點在腳底，轉向跟著角色。
 // 傘和繩掛在肩膀高度的 swing 底下，updateCanopy 讓它跟著加速度傾斜、平常輕輕晃——跟身體硬黏在一起看起來像長在頭上（使用者實測）
 const CANOPY_RIM_Y = 1.5;
 const CANOPY_SHOULDER = 0.36;
@@ -386,7 +386,7 @@ function disposeCanopy(g: THREE.Group) {
   });
 }
 
-// 信仰之躍的葉子（S35）：一組 Points 重複用，每次落進去從落點重新噴
+// 信仰之躍的葉子（S36）：一組 Points 重複用，每次落進去從落點重新噴
 function makeLeaves(): THREE.Points {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(LEAF_COUNT * 3), 3));
@@ -435,7 +435,7 @@ export interface CitySceneEvents {
   mode: (mode: CityMode, locked: boolean) => void;
   // 上下車提示變了：enter 附近有車可以按 F 上車、drive 正在開車（按 F 下車）、null 都不是
   car: (hint: CarHint) => void;
-  // 死了（開始死亡畫面，S33）給怎麼死的（S35 多了跳傘摔死）、復活給 null
+  // 死了（開始死亡畫面，S33）給怎麼死的（S36 跳傘摔死另外一種說法）、復活給 null
   death: (cause: DeathCause | null) => void;
   // 血量變了（S35）：hurt 是這次是被打（畫面閃紅），回血、復活是 false
   hp: (hp: number, hurt: boolean) => void;
@@ -445,16 +445,17 @@ export interface CitySceneEvents {
   wheel: (open: boolean, slot: Weapon | null) => void;
   // 狙擊鏡開關（S35-3，按住右鍵）
   scope: (on: boolean) => void;
-  // 頂樓跳傘的提示變了（S35）
+  // 頂樓跳傘的提示變了（S36）
   tower: (hint: TowerHint) => void;
 }
 
 export type CarHint = 'enter' | 'drive' | null;
-export type DeathCause = 'car' | 'fall';
+// hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
+export type DeathCause = 'hit' | 'fall';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
 export type TowerHint = { phase: 'door' | 'up' | 'down' | 'roof' | 'fall' | 'chute'; floors: number } | null;
 
-// 頂樓跳傘（S35）：搭電梯中（start 是 performance.now()，跟 CityView 的樓層數字一樣照真實時間，畫面卡的時候 dt 會被夾住）、站在頂樓、在空中
+// 頂樓跳傘（S36）：搭電梯中（start 是 performance.now()，跟 CityView 的樓層數字一樣照真實時間，畫面卡的時候 dt 會被夾住）、站在頂樓、在空中
 type Tower = { phase: 'up' | 'down'; b: Building; start: number } | { phase: 'roof'; b: Building } | { phase: 'air'; fall: Fall };
 
 // 一個街道家具 instance：位置、三軸縮放、（要逐個上色時）顏色
@@ -478,10 +479,10 @@ interface Peer {
   rig: Rig | null;
   rigName: Avatar | null;
   car: { obj: THREE.Group; variant: number; lift: number } | null;
-  held?: Held | null; // 手上的槍（S35-3）
-  // 頂樓跳傘（S35）：畫出來的離地高度（往收到的 jump 平滑靠近，每秒只收十則，掉下來會一格一格跳）、開傘時才建的傘
+  // 頂樓跳傘（S36）：畫出來的離地高度（往收到的 jump 平滑靠近，每秒只收十則，掉下來會一格一格跳）、開傘時才建的傘
   lift: number;
   canopy: THREE.Group | null;
+  held?: Held | null; // 手上的槍（S35-3）
 }
 
 // 模型的一個 mesh：節點位移已烘進幾何
@@ -692,7 +693,7 @@ export class CityScene {
   private wheel: { dx: number; dy: number } | null = null;
   private held: Held | null = null;
   private tracers: { line: THREE.Line; age: number }[] = [];
-  // 頂樓跳傘（S35）：tower 不是 null 時不跑 walk()；nearTower 是站在哪棟能上頂樓的門口（按 E 搭電梯）
+  // 頂樓跳傘（S36）：tower 不是 null 時不跑 walk()；nearTower 是站在哪棟能上頂樓的門口（按 R 搭電梯）
   private tower: Tower | null = null;
   private nearTower: Building | null = null;
   private towerHint: TowerHint = null;
@@ -859,7 +860,7 @@ export class CityScene {
     if (d) return { m: 'drive', x: r2(d.state.x), z: r2(d.state.z), h: r2(d.state.heading), v: d.car.variant, s: r2(Math.abs(d.state.speed)), a };
     const look = this.camera.getWorldDirection(new THREE.Vector3());
     const h = this.avatar?.root.rotation.y ?? Math.atan2(look.x, look.z);
-    // 頂樓、空中（S35）送離地高度；電梯裡當站在門口
+    // 頂樓、空中（S36）送離地高度；電梯裡當站在門口
     const t = this.tower;
     const j = t && t.phase !== 'up' && t.phase !== 'down' ? this.eye.y - EYE_HEIGHT - this.groundAt(this.eye) : this.jumpY;
     const g = this.weapon === 'punch' ? undefined : this.weapon;
@@ -899,11 +900,11 @@ export class CityScene {
     if (!p) return;
     this.dropPeerRig(p);
     this.dropPeerCar(p);
-    if (p.held) dropModel(this.scene, p.held.obj);
     if (p.canopy) {
       this.scene.remove(p.canopy);
       disposeCanopy(p.canopy);
     }
+    if (p.held) dropModel(this.scene, p.held.obj);
     this.scene.remove(p.tag);
     p.tag.element.remove();
     this.peers.delete(id);
@@ -992,7 +993,7 @@ export class CityScene {
 
   // 別人畫出來的位置（碰撞用）：走路的人、開的車
   // 倒在地上的人（die）不算：不擋你、不擋車流，跟他自己那邊一致
-  // 在頂樓、空中的人（S35，離地超過 PEER_AIRBORNE）也不算
+  // 在頂樓、空中的人（S36，離地超過 PEER_AIRBORNE）也不算
   private peerPoses(mode: 'walk' | 'drive'): Point[] {
     return [...this.peers.values()]
       .filter((p) => p.state.mode === mode && p.state.pose !== 'die' && p.state.jump < PEER_AIRBORNE)
@@ -1049,7 +1050,7 @@ export class CityScene {
     this.updateWalkBoxes();
     // 行走中重建（即時同步、換主題）：人留在原地；原地被新建築占住就推到最近的可走位置（還在飛就等落地再推）
     if (this.mode === 'walk') {
-      // 在頂樓或電梯裡（S35）：關詳細面板會重新載入、即時同步也會重建，那棟沒變就留在原地；變矮、移位或不見了才回到門口
+      // 在頂樓或電梯裡（S36）：關詳細面板會重新載入、即時同步也會重建，那棟沒變就留在原地；變矮、移位或不見了才回到門口
       // （還在空中就照新的建築繼續掉）。頂樓、空中的人本來就在建築方框裡或半空，不能 settle
       const t = this.tower;
       if (t && t.phase !== 'air') {
@@ -1160,7 +1161,7 @@ export class CityScene {
     this.avatar?.root.rotation.set(0, Math.atan2(toward.x, toward.z), 0);
   }
 
-  // ---- 頂樓跳傘（S35） ----
+  // ---- 頂樓跳傘（S36） ----
 
   // 空中、頂樓擋人和鏡頭的方框：只有頂樓比 y 高的建築（藍圖樓層不算，飛得過矮房子）
   private airBoxes(y: number): Box[] {
@@ -1177,7 +1178,7 @@ export class CityScene {
     return this.groundAt(b) + roofHeight(b, this.layout!);
   }
 
-  // 按 E：門口搭電梯上樓、頂樓搭電梯下樓
+  // 按 R：門口搭電梯上樓、頂樓搭電梯下樓
   private useElevator() {
     const t = this.tower;
     const b = t?.phase === 'roof' ? t.b : !t ? this.nearTower : null;
@@ -1838,7 +1839,7 @@ export class CityScene {
     }
   }
 
-  private die(cause: DeathCause = 'car') {
+  private die(cause: DeathCause = 'hit') {
     this.dead = 0;
     // 身上的槍全部沒了（使用者決定，要再去找）
     this.ammo = {};
@@ -1916,7 +1917,7 @@ export class CityScene {
       o.visible = !this.gunTaken(i);
       o.rotation.y += GUN_SPIN * dt;
     });
-    if (!this.canFight()) return;
+    if (!this.canFight() || this.tower) return;
     const i = nearSpot(this.eye, this.gunSpots, (k) => !this.gunTaken(k));
     if (i === null) return;
     if (this.trafficHost) {
@@ -2101,7 +2102,8 @@ export class CityScene {
     if (!this.hp) return this.die();
     const by = this.peers.get(from)?.shown;
     const d = by ? Math.hypot(this.eye.x - by.x, this.eye.z - by.z) : 0;
-    if (d > 1e-6) {
+    // 頂樓、空中（S36）不擊退：landingSpot 是照街上的牆算的
+    if (d > 1e-6 && !this.tower) {
       const p = landingSpot({ x: this.eye.x + ((this.eye.x - by!.x) / d) * KNOCKBACK, z: this.eye.z + ((this.eye.z - by!.z) / d) * KNOCKBACK }, this.walkBoxes, this.walkArea);
       this.eye.x = p.x;
       this.eye.z = p.z;
@@ -2294,20 +2296,21 @@ export class CityScene {
     if (isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
     if (this.mode === 'choose' && e.code === 'Escape') this.cancelChoose();
     if (this.mode !== 'walk' || this.paused) return;
-    // 同步點的繞圈鏡頭（S35）：按任何鍵跳過（Q 照樣回俯瞰）
+    // 同步點的繞圈鏡頭（S36）：按任何鍵跳過（Q 照樣回俯瞰）
     if (this.sync && e.code !== 'KeyQ') {
       e.preventDefault();
       return this.endSync();
     }
     // 按住不放時系統會連發 keydown：切換類的鍵只認第一下，不然 F 會上車下車一直切
-    if (e.repeat && ['KeyQ', 'KeyV', 'KeyF', 'KeyE'].includes(e.code)) return;
+    if (e.repeat && ['KeyQ', 'KeyV', 'KeyF', 'KeyR'].includes(e.code)) return;
     if (e.code === 'KeyQ') this.exitWalk();
     // 死掉期間只能 Q 回俯瞰
     else if (this.dead !== null) return;
     // 飛行中不切：飛行目的地是起飛時照視角算好的，落地會跳一下
     else if (e.code === 'KeyV' && !this.flight) this.thirdPerson = !this.thirdPerson;
     else if (e.code === 'KeyF' && !this.flight && !this.tower) this.toggleCar();
-    else if (e.code === 'KeyE' && !this.flight && !this.driving) this.useElevator();
+    // 搭電梯（S36）：E 是 S35 的開單，使用者決定電梯改按 R
+    else if (e.code === 'KeyR' && !this.flight && !this.driving) this.useElevator();
     // 換武器（S35-3）：按住 Tab 開選盤（鏡頭不轉，滑鼠移動是選格子），1～4 直接換
     // 沒鎖游標時不攔 Tab：用鍵盤的人要能切到「回到俯瞰」等按鈕
     else if (e.code === 'Tab' && this.look.isLocked) {
@@ -2325,7 +2328,7 @@ export class CityScene {
       this.events.pick(this.hovered);
     }
     else if (e.code === 'Space') {
-      // 開車時按住是手煞車；走路時是跳（只能從地上起跳，按住不放不連跳）；頂樓是跳下、空中是開傘（S35）
+      // 開車時按住是手煞車；走路時是跳（只能從地上起跳，按住不放不連跳）；頂樓是跳下、空中是開傘（S36）
       e.preventDefault(); // 不要捲動頁面
       const t = this.tower;
       if (this.driving) this.keys.add(e.code);

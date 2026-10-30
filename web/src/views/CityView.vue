@@ -136,10 +136,10 @@ const scoped = ref(false);
 // 選盤四格：上拳頭、右手槍、下步槍、左狙擊槍（跟 wheelSlot 一樣）
 const WHEEL_ITEMS = WHEEL_SLOTS.map((w, i) => ({ w, pos: ['top', 'right', 'bottom', 'left'][i]! }));
 const weaponName = (w: Weapon) => (w === 'punch' ? '拳頭' : GUN_LABELS[w]);
-// 死亡畫面（S33）：畫面轉灰、浮出大字，約 4 秒後場景復活時收掉；被車撞死或跳傘摔死（S35）
+// 死亡畫面（S33）：畫面轉灰、浮出大字，約 4 秒後場景復活時收掉；被車撞、被打倒或跳傘摔死（S36）
 const deathCause = ref<DeathCause | null>(null);
 const dead = computed(() => deathCause.value !== null);
-// 頂樓跳傘（S35）：門口、頂樓、空中的提示；搭電梯時畫面變暗、中間的樓層數字跳到頂樓（下樓反過來）
+// 頂樓跳傘（S36）：門口、頂樓、空中的提示；搭電梯時畫面變暗、中間的樓層數字跳到頂樓（下樓反過來）
 const towerHint = ref<TowerHint>(null);
 const riding = computed(() => (towerHint.value?.phase === 'up' || towerHint.value?.phase === 'down' ? towerHint.value : null));
 const elevatorFloor = ref(1);
@@ -159,8 +159,8 @@ watch(riding, (r) => {
 });
 onBeforeUnmount(() => cancelAnimationFrame(elevatorFrame));
 const TOWER_TEXT: Record<'door' | 'roof' | 'fall' | 'chute', (floors: number) => string> = {
-  door: (n) => `按 E 搭電梯上頂樓（${n}F）`,
-  roof: () => '空白鍵 往面對的方向跳下 · E 搭電梯下樓',
+  door: (n) => `按 R 搭電梯上頂樓（${n}F）`,
+  roof: () => '空白鍵 往面對的方向跳下 · R 搭電梯下樓',
   fall: () => '空白鍵 開傘！ · WASD 微調方向',
   chute: () => 'W 加速 · S 減速 · 滑鼠或 A／D 轉向 · 空白鍵 收傘'
 };
@@ -275,7 +275,7 @@ function onPhoneKey(e: KeyboardEvent) {
   if (phoneOpen.value && (e.code === 'KeyT' || e.code === 'Escape')) setPhone(false);
   else if (mapOpen.value && (e.code === 'KeyM' || e.code === 'Escape')) setMap(false);
   // 只在走路、開車時能開（俯瞰、選點、飛行中不行）；詳細面板開著時不開；開著一個時按另一個的鍵就換過去
-  // 死掉期間不能開（S33：手機、地圖的「前往」會把屍體瞬移走）；搭電梯、頂樓、空中也不能開（S35：同理）
+  // 死掉期間不能開（S33：手機、地圖的「前往」會把屍體瞬移走）；搭電梯、頂樓、空中也不能開（S36：同理）
   else if (!openKey.value && !dead.value && (!towerHint.value || towerHint.value.phase === 'door') && scene.value?.player()) {
     if (e.code === 'KeyT') setPhone(true);
     else if (e.code === 'KeyM') setMap(true);
@@ -478,7 +478,7 @@ onBeforeUnmount(offChange);
             <n-button size="small" @click="scene?.cancelChoose()">取消</n-button>
           </template>
           <template v-else>
-            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換第一／第三人稱 · F 靠近車上車／下車 · E 高樓門口搭電梯 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab／1～4 換武器 · 右鍵 狙擊鏡 · E 準心對到的建築開單 · Esc 放開滑鼠</span>
+            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換第一／第三人稱 · F 靠近車上車／下車 · R 高樓門口搭電梯 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab／1～4 換武器 · 右鍵 狙擊鏡 · E 準心對到的建築開單 · Esc 放開滑鼠</span>
             <n-button size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
         </div>
@@ -853,7 +853,7 @@ onBeforeUnmount(offChange);
     transform: scale(1);
   }
 }
-/* 搭電梯（S35）：畫面暗下來、中間是電梯樓層顯示，跟死亡畫面一樣疊在最上面、不擋點擊 */
+/* 搭電梯（S36）：畫面暗下來、中間是電梯樓層顯示，跟死亡畫面一樣疊在最上面、不擋點擊 */
 .stage--elevator :deep(canvas) {
   transition-duration: 0.3s;
   filter: brightness(0.2) blur(2px);

@@ -1,4 +1,4 @@
-// 頂樓跳傘（S35）：哪些建築能上頂樓、站在哪棟門口、自由落體與開傘的每格計算（純函式，不碰 Three.js）。
+// 頂樓跳傘（S36）：哪些建築能上頂樓、站在哪棟門口、自由落體與開傘的每格計算（純函式，不碰 Three.js）。
 // 單位同場景：1 單位 ≈ 3.75 公尺，y 是腳底的世界高度。
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
 import type { Building, CityLayout } from './layout';
@@ -104,7 +104,7 @@ export function stepFall(f: Fall, input: { heading: number; throttle: number; st
 /** 落地那格往下的速度夠慢才活著。 */
 export const landsAlive = (f: Fall) => -f.vy <= SAFE_LANDING;
 
-// 樹冠、花台（S35，致敬刺客教條的信仰之躍）：從上面掉進去不會死；樹冠在空中擋人（從旁邊撞到沿著滑開）
+// 樹冠、花台（S36，致敬刺客教條的信仰之躍）：從上面掉進去不會死；樹冠在空中擋人（從旁邊撞到沿著滑開）
 export interface Cushion {
   kind: DecorKind;
   box: Box; // 樹冠（花台）占地加上人的半徑，跟擋人的方框一致

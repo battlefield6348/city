@@ -14,7 +14,7 @@ export type Kit = 'suburban' | 'commercial';
 // 模型表：原始尺寸是下載後解析 glb 量到的（半寬、半深、高），floors 是看高度估的層數
 // （Commercial 一層約 0.4；Suburban 高 0.95 以下是平房）。
 // Suburban 只收斜屋頂的款：類型色換在屋頂的綠色格上，平頂的 type-p、q 換了也看不出類型
-// roof 是人站上去的高度（S35 頂樓跳傘）：Commercial 是平屋頂的面（比 height 低：女兒牆、屋頂上的機房、塔樓），
+// roof 是人站上去的高度（S36 頂樓跳傘）：Commercial 是平屋頂的面（比 height 低：女兒牆、屋頂上的機房、塔樓），
 // Suburban 是斜屋頂的平均高度（屋頂面積加權）；都是解析 glb 量的
 export const MODELS: Record<string, { kit: Kit; floors: number; halfX: number; halfZ: number; height: number; roof: number }> = {
   'building-type-a': { kit: 'suburban', floors: 1, halfX: 0.65, halfZ: 0.514, height: 0.834, roof: 0.586 },
