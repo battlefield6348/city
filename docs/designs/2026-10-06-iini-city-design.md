@@ -37,6 +37,7 @@
 - 已結束 Sprint 裡沒 Done 的單算 Backlog；開始 Sprint 一律從今天開始，結束日＝今天＋原計畫長度（沒有就 14 天）——2026-10-29 改成這只是對話框的預設值、API 沒給日期時的預設，可以自己選；已結束 Sprint 裡的單可以改類型，改時移出舊 Sprint（2026-10-06 使用者決定）
 - 看板欄位順序照 Jira 看板 34：IDEA → To Do → In Progress → IN REVIEW → Done；卡片顯示子任務完成數
 - 優先度沿用 Jira 5 級（Highest～Lowest），預設 Medium；關聯類型沿用 Jira 4 種（Blocks、Cloners、Duplicate、Relates）
+- Backlog 依優先度高到低、同優先度依單號舊到新排，每列可直接改優先度；匯入的單全是 Medium，要靠團隊在 Backlog 標出先後（2026-10-30 使用者決定；手動拖拉排序暫不做）
 - 父子層級照 IINI 實際資料：大型工作不能有父層；Story / Task / Feature / Bug 的父層只能是大型工作（可不填）；子任務的父層必填，只能是 Story / Task / Feature / Bug
 - 狀態固定為 IINI 現有 5 個，不開放自訂
 - 描述存 Markdown；匯入時從 Jira ADF 轉換

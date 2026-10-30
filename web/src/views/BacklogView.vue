@@ -276,7 +276,7 @@ onBeforeUnmount(offChange);
           data-testid="row-priority"
           @update:value="(v: IssuePriority) => setPriority(i, v)"
         />
-        <n-tag size="small" :type="STATUS_TAG[i.status]">{{ STATUS_LABELS[i.status] }}</n-tag>
+        <span class="status"><n-tag size="small" :type="STATUS_TAG[i.status]">{{ STATUS_LABELS[i.status] }}</n-tag></span>
         <span class="points" title="點數" data-testid="row-points">{{ i.story_points ?? '' }}</span>
         <span class="assignee muted">{{ people.nameOf(i.assignee_id) }}</span>
         <n-select
@@ -339,6 +339,10 @@ onBeforeUnmount(offChange);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* 狀態：標籤寬度不一（To Do／IN REVIEW），固定寬度讓前面的優先度下拉各列對齊 */
+.status {
+  width: 92px;
 }
 /* 點數：未估留空，固定寬度讓各列對齊 */
 .points {
