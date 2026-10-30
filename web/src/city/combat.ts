@@ -26,8 +26,26 @@ export const WEAPONS: Record<Weapon, { damage: number; cooldown: number; range: 
   punch: { damage: 20, cooldown: 0.5, range: PUNCH_RANGE },
   pistol: { damage: 34, cooldown: 0.35, range: 30 }, // 3 槍倒地
   rifle: { damage: 25, cooldown: 0.1, range: 50 }, // 4 槍，按住連發
-  sniper: { damage: 100, cooldown: 1.5, range: 120 } // 1 槍，右鍵開鏡
+  sniper: { damage: 100, cooldown: 1.5, range: 120 }, // 1 槍，右鍵開鏡
+  rocket: { damage: 100, cooldown: 1, range: 80 } // 打到的地方爆炸，BLAST_RADIUS 內的人都倒地
 };
+export const BLAST_RADIUS = 0.8; // 火箭爆炸半徑（約 3 公尺）
+
+/** 別人狀態裡的爆炸位置 `bm: [[x, y, z], …]`（S35 火箭，畫爆炸動畫用；不可信，最多 MAX_HITS 個、座標要是合理的數字）。 */
+export function parseBooms(data: unknown): Vec3[] {
+  const list = (data as { bm?: unknown } | null)?.bm;
+  if (!Array.isArray(list)) return [];
+  const ok = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 10000;
+  return list
+    .slice(0, MAX_HITS)
+    .filter((b): b is [number, number, number] => Array.isArray(b) && b.length === 3 && b.every(ok))
+    .map(([x, y, z]) => ({ x, y, z }));
+}
+
+/** 爆炸波及的人：離爆炸點水平 BLAST_RADIUS 內。 */
+export function blastTargets(at: Point, people: (Point & { id: number })[]): number[] {
+  return people.filter((p) => Math.hypot(p.x - at.x, p.z - at.z) < BLAST_RADIUS).map((p) => p.id);
+}
 
 const isWeapon = (w: unknown): w is Weapon => typeof w === 'string' && Object.prototype.hasOwnProperty.call(WEAPONS, w);
 
@@ -96,11 +114,11 @@ export function allowHit(budget: HitBudget | undefined, now: number, weapon: Wea
   return left >= 1 - 1e-9 ? { ok: true, budget: { at: now, left: Math.max(0, left - 1) } } : { ok: false, budget: { at: now, left } };
 }
 
-export type Gun = 'pistol' | 'rifle' | 'sniper';
-export const GUNS: Gun[] = ['pistol', 'rifle', 'sniper'];
-export const GUN_LABELS: Record<Gun, string> = { pistol: '手槍', rifle: '步槍', sniper: '狙擊槍' };
-export const MAG: Record<Gun, number> = { pistol: 12, rifle: 30, sniper: 5 }; // 一個彈匣幾發（撿到一把有幾發；已經有同種就變備彈）
-export const RELOAD: Record<Gun, number> = { pistol: 1.2, rifle: 1.8, sniper: 2.5 }; // 換彈匣要幾秒
+export type Gun = 'pistol' | 'rifle' | 'sniper' | 'rocket';
+export const GUNS: Gun[] = ['pistol', 'rifle', 'sniper', 'rocket'];
+export const GUN_LABELS: Record<Gun, string> = { pistol: '手槍', rifle: '步槍', sniper: '狙擊槍', rocket: '火箭筒' };
+export const MAG: Record<Gun, number> = { pistol: 12, rifle: 30, sniper: 5, rocket: 1 }; // 一個彈匣幾發（撿到一把有幾發；已經有同種就變備彈）
+export const RELOAD: Record<Gun, number> = { pistol: 1.2, rifle: 1.8, sniper: 2.5, rocket: 3 }; // 換彈匣要幾秒
 
 /**
  * 換彈匣動畫（p 是進度 0～1）：槍往側邊翻、往下沉（頭尾慢、中間最大），
@@ -124,7 +142,8 @@ export const GUN_RESPAWN = 60; // 被撿走多久再出現（秒，電腦時間�
 const BEHIND = 0.2; // 藏在建築背面離牆多遠
 export const SPOT_GAP = 10; // 藏槍點彼此至少隔多遠（約 37 公尺；使用者：不要走幾步就撿到下一把）
 // 第幾個藏槍點放哪種：前三個各一把，之後手槍最多、步槍其次，狙擊槍只有一把（使用者決定）
-const SPOT_ORDER: Gun[] = ['pistol', 'rifle', 'sniper', 'pistol', 'rifle', 'pistol', 'pistol', 'rifle', 'pistol'];
+// 火箭筒（S35，使用者要求）只有一把、放第四個點：很小的城市只有三個點時沒有
+const SPOT_ORDER: Gun[] = ['pistol', 'rifle', 'sniper', 'rocket', 'rifle', 'pistol', 'pistol', 'rifle', 'pistol'];
 
 export interface GunSpot extends Point {
   gun: Gun;
@@ -221,13 +240,17 @@ export function shotTarget(
 }
 
 const WHEEL_DEAD = 20; // 選盤：滑鼠離中心這麼近（像素）不選
-export const WHEEL_SLOTS: Weapon[] = ['punch', 'pistol', 'rifle', 'sniper']; // 上、右、下、左
+export const WHEEL_SLOTS: Weapon[] = ['punch', 'pistol', 'rifle', 'sniper', 'rocket']; // 從正上方順時針平均排一圈
+
+/** 第 i 格在選盤上的角度（弧度，0 正上方、順時針為正）。 */
+export const wheelAngle = (i: number) => (i * 2 * Math.PI) / WHEEL_SLOTS.length;
 
 /** 換槍選盤（S35-3）：打開後滑鼠累計移動（dx 往右、dy 往下為正）指向哪一格。 */
 export function wheelSlot(dx: number, dy: number): Weapon | null {
   if (Math.hypot(dx, dy) < WHEEL_DEAD) return null;
-  const k = Math.round(Math.atan2(dx, -dy) / (Math.PI / 2));
-  return WHEEL_SLOTS[(k + 4) % 4]!;
+  const n = WHEEL_SLOTS.length;
+  const k = Math.round(Math.atan2(dx, -dy) / ((2 * Math.PI) / n));
+  return WHEEL_SLOTS[(k + n) % n]!;
 }
 
 type Vec3 = { x: number; y: number; z: number };

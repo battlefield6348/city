@@ -82,6 +82,7 @@ export interface Car {
   v?: number; // 車速（S33：起步慢慢加速、要停時慢慢煞停）；沒有＝停著
   yielded?: number; // 人擋在前面讓了幾秒（S33）
   flats?: number; // 爆掉的輪胎（S35，位元同 combat.ts 的 carTire）；車流的車有爆胎就開 FLAT_CAR_SPEED
+  burnt?: boolean; // 被火箭轟爆（S35）：燒黑、不能開，跟被撞開的車一樣倒數後消失
 }
 
 export interface Traffic {

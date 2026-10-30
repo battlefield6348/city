@@ -10,12 +10,12 @@ import { DOOR_DIR, FLOOR_HEIGHT, MODELS, doorSide, pickModel, type Kit as ModelK
 import { lampPosts, LOT_PAD, ROAD, ROADSIDE, type Building, type CityLayout, type District, type SignalPost } from './layout';
 import { avatarModelUrl, type Avatar } from './avatars';
 import { addCar, carPose, createTraffic, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
-import { CAR_HALF_W, CAR_RADIUS, carBox, carExtent, drive, KILL_SPEED, knock, runOver, slide, stopAtCars, stopAtPeople, stronger, touchesCar, type DriveState, type Pose, type Slide } from './drive';
+import { CAR_HALF_LEN, CAR_HALF_W, CAR_RADIUS, carBox, carExtent, drive, KILL_SPEED, knock, runOver, slide, stopAtCars, stopAtPeople, stronger, touchesCar, type DriveState, type Pose, type Slide } from './drive';
 import { blockers, clearDistance, grow, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, sidewalkSpot, walkBounds, type Box, type Point } from './walk';
 import { cushions, door, landing, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
 import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, eatSnack, packSnacks, type Snack, type SnackDrop } from './snacks';
 import { approach, type AvatarPose, type PeerState, type PeerWire } from './peers';
-import { GUN_RESPAWN, GUNS, gunSpots, rayBox, rayCar, rayGround, carTire, reloadPose, MAG, MAX_HP, nearSpot, PICK_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type GunSpot, type Hit, type Pickup, type Weapon } from './combat';
+import { GUN_RESPAWN, GUNS, gunSpots, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, MAG, MAX_HP, nearSpot, PICK_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type GunSpot, type Hit, type Pickup, type Weapon } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
 
 // 配色：SimCity 的分區色（住宅綠、商業藍、公共紫、工業琥珀）對應單的類型；其餘都是安靜的中性色
@@ -125,12 +125,25 @@ const UP = new THREE.Vector3(0, 1, 0);
 const BARREL_FORWARD = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI / 2); // 槍管（+x）轉到鏡頭前方（−z）
 const KNOCKBACK = 0.08;
 // 射擊回饋（S35，使用者要「打到不同地方有不同回饋」、先不要聲音）：撞擊碎屑的顏色、後座力、彈孔
-type Impact = 'person' | 'concrete' | 'metal' | 'ground' | 'tree';
-const IMPACT_COLOR: Record<Impact, string> = { person: '#c0262d', concrete: '#d8d2c4', metal: '#ffd37a', ground: '#8f7f60', tree: '#3f7d3a' };
+type Impact = 'person' | 'concrete' | 'metal' | 'ground' | 'tree' | 'blast';
+const IMPACT_COLOR: Record<Impact, string> = { person: '#c0262d', concrete: '#d8d2c4', metal: '#ffd37a', ground: '#8f7f60', tree: '#3f7d3a', blast: '#ff8a2a' };
 const BURST_COUNT = 10;
 const BURST_SECONDS = 0.4;
 const BURST_GRAVITY = 3;
-const RECOIL: Record<Gun, number> = { pistol: 0.02, rifle: 0.008, sniper: 0.05 }; // 開一槍鏡頭往上跳多少（弧度）
+const RECOIL: Record<Gun, number> = { pistol: 0.02, rifle: 0.008, sniper: 0.05, rocket: 0.09 };
+const STARTER: Gun[] = ['pistol', 'rifle']; // 走進城市先發的槍（各一個彈匣加一個彈匣的備彈）
+const ROCKET_SPEED = 15; // 火箭飛多快（單位/秒，約 56 公尺/秒；射程 80 要飛 5 秒多）
+const BLAST_COUNT = 80; // 爆炸噴幾顆火花
+const BOOM_SECONDS = 1.8; // 爆炸動畫多久（火球約 0.6 秒、黑煙到最後）
+const FIRE_GROW = 0.3; // 火球幾秒漲到最大
+const FIRE_SECONDS = 0.6;
+const SHAKE = 0.035; // 爆炸在旁邊時鏡頭震多大（弧度，越遠越小）
+const SHAKE_RANGE = 5; // 多遠以內會震
+const FIRE_HOT = new THREE.Color('#ffd23a');
+const FIRE_COOL = new THREE.Color('#d8320c');
+const BLAST_PUSH = 6; // 轟爆的車往外飛多快（被撞開的車照 slide 的摩擦停下）
+const BURNT = new THREE.Color('#2a2622'); // 轟爆的車燒黑（乘在貼圖上）
+const WHITE = new THREE.Color('#ffffff'); // 開一槍鏡頭往上跳多少（弧度）
 const HOLE_MAX = 40;
 const HOLE_SECONDS = 10;
 const HOLE_SIZE = 0.035; // 約 13 公分
@@ -300,10 +313,12 @@ function disposeObject(root: THREE.Object3D) {
 const GUN_PARTS: Record<Gun, [w: number, h: number, d: number, x: number, y: number][]> = {
   pistol: [[0.08, 0.026, 0.02, 0, 0], [0.022, 0.045, 0.018, -0.025, -0.03], [0.018, 0.012, 0.016, -0.026, -0.058]],
   rifle: [[0.3, 0.035, 0.024, 0, 0], [0.025, 0.05, 0.02, -0.04, -0.035], [0.035, 0.06, 0.02, 0.03, -0.035], [0.09, 0.045, 0.022, -0.17, -0.005]],
-  sniper: [[0.42, 0.03, 0.022, 0, 0], [0.025, 0.05, 0.02, -0.08, -0.035], [0.11, 0.05, 0.024, -0.24, -0.01], [0.12, 0.026, 0.026, -0.02, 0.035], [0.03, 0.035, 0.018, 0.0, -0.03]]
+  sniper: [[0.42, 0.03, 0.022, 0, 0], [0.025, 0.05, 0.02, -0.08, -0.035], [0.11, 0.05, 0.024, -0.24, -0.01], [0.12, 0.026, 0.026, -0.02, 0.035], [0.03, 0.035, 0.018, 0.0, -0.03]],
+  // 火箭筒：長管扛在肩上、握把、前面露出的彈頭（換彈時是彈頭掉出去再裝回來）
+  rocket: [[0.5, 0.055, 0.055, -0.05, 0], [0.025, 0.05, 0.02, -0.04, -0.05], [0.07, 0.04, 0.04, 0.23, 0]]
 };
 // 哪一塊是彈匣（換彈匣時掉出去再推回來）：手槍是握把底下那塊、步槍是前面那支、狙擊槍是槍身下那塊
-const MAG_PART: Record<Gun, number> = { pistol: 2, rifle: 2, sniper: 4 };
+const MAG_PART: Record<Gun, number> = { pistol: 2, rifle: 2, sniper: 4, rocket: 2 };
 const RELOAD_TILT = 0.7; // 換彈匣時槍沿槍管往側邊翻多少（弧度），彈匣那面朝鏡頭
 const RELOAD_RAISE = 0.35; // 槍口抬起多少（弧度）
 const RELOAD_SHIFT = new THREE.Vector3(-0.035, 0.015, 0); // 第一人稱往畫面中間、往上靠（鏡頭座標）；原本往下沉，槍跑出畫面、看不到彈匣
@@ -311,7 +326,7 @@ const MAG_DROP = 0.08; // 彈匣掉多遠（槍自己的座標，放大前）
 function gunModel(gun: Gun, scale = 1.5): THREE.Group {
   const g = new THREE.Group();
   GUN_PARTS[gun].forEach(([w, h, d, x, y], i) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: gun === 'pistol' ? '#2f3237' : '#3a3d33' }));
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: gun === 'pistol' ? '#2f3237' : gun === 'rocket' ? '#4a5a3a' : '#3a3d33' }));
     m.position.set(x, y, 0);
     if (i === MAG_PART[gun]) m.name = 'mag';
     m.castShadow = true;
@@ -834,6 +849,11 @@ export class CityScene {
   private leafAge = Infinity;
   // 射擊回饋：撞擊碎屑、彈孔（環狀覆寫，跟輪胎痕一樣）、槍口閃光、細東西的射擊範圍、最近打中誰（算倒地是不是自己打的）
   private bursts: { pts: THREE.Points; vel: Float32Array; age: number }[] = [];
+  // 爆炸動畫（S35 火箭）：火球、黑煙；myBooms 是自己炸的，交給 CityView 送給別人也畫
+  private booms: { group: THREE.Group; y: number; age: number }[] = [];
+  private myBooms: [number, number, number][] = [];
+  private shake = 0;
+  private rockets: { obj: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t: number; len: number }[] = [];
   private holes = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(HOLE_SIZE, HOLE_SIZE),
     new THREE.MeshBasicMaterial({ color: '#1d1d1f', polygonOffset: true, polygonOffsetFactor: -2 }),
@@ -1778,6 +1798,7 @@ export class CityScene {
     const lookAt = eye.clone().add(toward.normalize());
     this.eye.copy(eye);
     this.jumpY = this.jumpV = 0;
+    this.giveStarter();
     // 角色落地就面向前方（落地那格還沒走過 updateAvatar）
     this.avatar?.root.rotation.set(0, Math.atan2(toward.x, toward.z), 0);
     // 行走的霧很近，落地後才換，不然從高處往下飛時整座城市先淡成天空色
@@ -1840,6 +1861,7 @@ export class CityScene {
     let best: Car | null = null;
     let bestDist = ENTER_RANGE;
     for (const c of tr.cars) {
+      if (c.burnt) continue; // 轟爆的車不能開
       const p = carPose(tr, c);
       const dist = Math.hypot(p.x - this.eye.x, p.z - this.eye.z);
       if (dist < bestDist) [best, bestDist] = [c, dist];
@@ -2118,6 +2140,8 @@ export class CityScene {
       if (!car || car === this.driving?.car) return;
       if (e.k === 'knock') {
         this.knockAway(car, { vx: e.vx, vz: e.vz, spin: e.spin });
+      } else if (e.k === 'blast') {
+        if (!car.burnt) this.blowUp(car, { vx: e.vx, vz: e.vz, spin: e.spin });
       } else if (e.k === 'tire') {
         car.flats = (car.flats ?? 0) | e.t;
         return;
@@ -2294,6 +2318,17 @@ export class CityScene {
     this.emitWeapon();
   }
 
+  // 走進城市的基礎配備（S35，使用者要求）：身上一把槍都沒有時（第一次進來、死掉後回俯瞰再進來）發手槍、步槍各兩個彈匣
+  private giveStarter() {
+    if (GUNS.some((g) => this.hasGun(g))) return;
+    for (const g of STARTER) {
+      this.ammo[g] = MAG[g];
+      this.reserve[g] = MAG[g];
+    }
+    this.weapon = 'rifle';
+    this.emitWeapon();
+  }
+
   private hasGun(gun: Gun) {
     return (this.ammo[gun] ?? 0) + (this.reserve[gun] ?? 0) > 0;
   }
@@ -2414,8 +2449,11 @@ export class CityScene {
     const people = this.fighters().map(([id, p]) => ({ id, x: p.shown.x, y: this.groundAt(p.shown) + p.state.jump, z: p.shown.z }));
     const to = shotTarget(origin, dir, people, range, wall);
     if (to !== null) {
-      this.hits.push({ to, w: gun });
-      this.markHit(to);
+      // 火箭不直接算打中：飛到了才爆炸，那時候範圍內的人才算
+      if (gun !== 'rocket') {
+        this.hits.push({ to, w: gun });
+        this.markHit(to);
+      }
       const p = this.peers.get(to)!.shown;
       // 射線上水平走到那個人的那一點（dir 有仰角，水平距離要換算回沿射線的距離）
       consider(Math.hypot(p.x - origin.x, p.z - origin.z) / Math.hypot(dir.x, dir.z), 'person');
@@ -2436,14 +2474,17 @@ export class CityScene {
       if (r) consider(r.dist, s.kind, new THREE.Vector3(r.normal.x, r.normal.y, r.normal.z));
     }
     consider(rayGround(origin, dir), 'ground', new THREE.Vector3(0, 1, 0));
-    if (hit.car) this.shootTire(hit.car, carTire(origin, dir, hit.dist, hit.car.pose), gun);
     const end = origin.clone().addScaledVector(dir, hit.dist);
-    if (hit.dist < range) this.impact(end, hit.normal ?? dir.clone().negate(), hit.kind);
+    if (gun === 'rocket') this.launch(this.muzzle(), end);
+    else {
+      if (hit.car) this.shootTire(hit.car, carTire(origin, dir, hit.dist, hit.car.pose), gun);
+      if (hit.dist < range) this.impact(end, hit.normal ?? dir.clone().negate(), hit.kind);
+    }
     this.kick(RECOIL[gun]);
     this.flash.position.copy(this.muzzle());
     this.flash.visible = true;
     this.flashAge = 0;
-    this.addTracer(this.muzzle(), end);
+    if (gun !== 'rocket') this.addTracer(this.muzzle(), end);
     this.ammo[gun] = left - 1;
     if (!this.hasGun(gun)) {
       // 打完了：換身上下一把，沒有就拳頭（彈匣空但還有備彈的話 updateReload 會自動換）
@@ -2452,6 +2493,80 @@ export class CityScene {
       if (this.weapon !== 'sniper') this.setScope(false);
     }
     this.emitWeapon();
+  }
+
+  // 火箭爆炸（S35，使用者要求）：射程盡頭也會炸；範圍內的別人倒地、自己在範圍內也會被炸死，
+  // 車流、停著的車轟爆（燒黑、輪胎全爆、往外炸飛，倒數後消失），別人開的車輪胎全爆
+  // 發射火箭（使用者要有飛行時間）：從槍口直線飛向開火時算好的終點，ROCKET_SPEED 飛到才爆炸。
+  // shortcut: 終點在開火時決定，飛行途中走進路線的人、車不會擋下飛彈，別人也看不到飛行中的飛彈（只看到爆炸）；要更真實再改成每格做碰撞
+  private launch(from: THREE.Vector3, to: THREE.Vector3) {
+    const obj = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, 0.13), new THREE.MeshLambertMaterial({ color: '#4a5a3a' }));
+    const flame = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.07), new THREE.MeshBasicMaterial({ color: '#ffb02e' }));
+    flame.position.z = -0.1;
+    obj.add(body, flame);
+    obj.position.copy(from);
+    obj.lookAt(to); // Object3D 的 lookAt 讓 +z 朝目標：彈頭朝前、尾焰在後
+    this.scene.add(obj);
+    this.rockets.push({ obj, from: from.clone(), to: to.clone(), t: 0, len: from.distanceTo(to) });
+  }
+
+  private explode(at: THREE.Vector3) {
+    this.boom(at);
+    this.myBooms.push([Math.round(at.x * 100) / 100, Math.round(at.y * 100) / 100, Math.round(at.z * 100) / 100]);
+    const people = this.fighters().map(([id, p]) => ({ id, x: p.shown.x, z: p.shown.z }));
+    for (const id of blastTargets(at, people)) {
+      this.hits.push({ to: id, w: 'rocket' });
+      this.markHit(id);
+    }
+    const tr = this.traffic?.state;
+    const near = (p: Point) => Math.hypot(p.x - at.x, p.z - at.z) < BLAST_RADIUS + CAR_HALF_LEN;
+    for (const c of tr?.cars ?? []) {
+      const pose = carPose(tr!, c);
+      if (c === this.driving?.car || c.burnt || !near(pose)) continue;
+      const d = Math.hypot(pose.x - at.x, pose.z - at.z) || 1;
+      const v = { vx: ((pose.x - at.x) / d) * BLAST_PUSH, vz: ((pose.z - at.z) / d) * BLAST_PUSH, spin: (Math.random() - 0.5) * 6 };
+      if (this.trafficHost) this.blowUp(c, v);
+      else if (c.id !== undefined) this.trafficEvents.push({ k: 'blast', i: c.id, ...v });
+    }
+    for (const [id, p] of this.peers) if (p.state.mode === 'drive' && near(p.shown)) this.hits.push({ to: id, w: 'rocket', t: 15 });
+    if (this.canFight() && Math.hypot(this.eye.x - at.x, this.eye.z - at.z) < BLAST_RADIUS) {
+      this.hp = 0;
+      this.events.hp(0, true);
+      this.die();
+    }
+  }
+
+  /** 畫一個爆炸（自己的火箭，或 CityView 收到別人的）：火球膨脹變紅淡掉、黑煙往上飄散、火花；人在附近鏡頭震一下。 */
+  boom(at: { x: number; y: number; z: number }) {
+    const p = new THREE.Vector3(at.x, at.y, at.z);
+    this.impact(p, new THREE.Vector3(0, 1, 0), 'blast');
+    const ball = (color: THREE.Color | string, blending: THREE.Blending) =>
+      new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, blending }));
+    const group = new THREE.Group();
+    // 火球不用疊加發光：白天天空很亮，疊加的火球幾乎看不到（截圖抓到）
+    group.add(ball(FIRE_HOT.clone(), THREE.NormalBlending), ball('#2b2724', THREE.NormalBlending));
+    group.position.copy(p);
+    group.children.forEach((m) => m.scale.setScalar(0.01));
+    this.scene.add(group);
+    this.booms.push({ group, y: p.y, age: 0 });
+    const d = Math.hypot(this.eye.x - p.x, this.eye.z - p.z);
+    if (this.mode === 'walk' && d < SHAKE_RANGE) this.shake = Math.max(this.shake, SHAKE * (1 - d / SHAKE_RANGE));
+  }
+
+  /** 自己炸的爆炸位置，交給 CityView 放進狀態的 bm。 */
+  takeBooms() {
+    const b = this.myBooms;
+    this.myBooms = [];
+    return b;
+  }
+
+  // 主機：轟爆一台車（燒黑、輪胎全爆，照被撞開的車滑出去、倒數後消失）
+  private blowUp(car: Car, v: Slide) {
+    car.burnt = true;
+    car.flats = 15;
+    this.knockAway(car, v);
+    this.updateWalkBoxes();
   }
 
   // 爆胎（S35）：車流、停著的車記在 Car 上（主機改、別人送事件），別人開的車打給他（他自己的分頁改）
@@ -2489,11 +2604,14 @@ export class CityScene {
 
   // 打到東西：噴一小團碎屑（人紅、建築水泥灰白、車與桿子火花、地面土色、樹綠），打到建築留彈孔
   private impact(at: THREE.Vector3, normal: THREE.Vector3, kind: Impact) {
-    const pos = new Float32Array(BURST_COUNT * 3);
-    const vel = new Float32Array(BURST_COUNT * 3);
-    for (let i = 0; i < BURST_COUNT; i++) {
+    const blast = kind === 'blast';
+    const count = blast ? BLAST_COUNT : BURST_COUNT;
+    const pos = new Float32Array(count * 3);
+    const vel = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
       at.toArray(pos, i * 3);
       const v = normal.clone().multiplyScalar(0.6 + Math.random() * 0.6);
+      if (blast) v.set((Math.random() - 0.5) * 3, Math.random() * 2.5, (Math.random() - 0.5) * 3);
       v.x += (Math.random() - 0.5) * 0.8;
       v.y += Math.random() * 0.6;
       v.z += (Math.random() - 0.5) * 0.8;
@@ -2501,8 +2619,8 @@ export class CityScene {
     }
     const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3));
     const mat = new THREE.PointsMaterial({
-      color: IMPACT_COLOR[kind], size: kind === 'metal' ? 0.025 : 0.035, transparent: true, depthWrite: false,
-      blending: kind === 'metal' ? THREE.AdditiveBlending : THREE.NormalBlending
+      color: IMPACT_COLOR[kind], size: blast ? 0.08 : kind === 'metal' ? 0.025 : 0.035, transparent: true, depthWrite: false,
+      blending: kind === 'metal' || blast ? THREE.AdditiveBlending : THREE.NormalBlending
     });
     const pts = new THREE.Points(geo, mat);
     this.scene.add(pts);
@@ -2540,7 +2658,7 @@ export class CityScene {
         return false;
       }
       const pos = b.pts.geometry.getAttribute('position') as THREE.BufferAttribute;
-      for (let i = 0; i < BURST_COUNT; i++) {
+      for (let i = 0; i < pos.count; i++) {
         b.vel[i * 3 + 1]! -= BURST_GRAVITY * dt;
         pos.setXYZ(i, pos.getX(i) + b.vel[i * 3]! * dt, pos.getY(i) + b.vel[i * 3 + 1]! * dt, pos.getZ(i) + b.vel[i * 3 + 2]! * dt);
       }
@@ -2560,6 +2678,47 @@ export class CityScene {
     if (changed) this.holes.instanceMatrix.needsUpdate = true;
     this.flashAge += dt;
     this.flash.visible = this.flashAge < FLASH_SECONDS;
+    this.rockets = this.rockets.filter((r) => {
+      r.t += ROCKET_SPEED * dt;
+      if (r.t < r.len) {
+        r.obj.position.lerpVectors(r.from, r.to, r.t / r.len);
+        (r.obj.children[1] as THREE.Mesh).scale.z = 0.7 + Math.random() * 0.6; // 尾焰閃
+        return true;
+      }
+      dropModel(this.scene, r.obj);
+      this.explode(r.to);
+      return false;
+    });
+    this.booms = this.booms.filter((b) => {
+      b.age += dt;
+      if (b.age >= BOOM_SECONDS) {
+        dropModel(this.scene, b.group);
+        return false;
+      }
+      const [fire, smoke] = b.group.children as [THREE.Mesh, THREE.Mesh];
+      // 火球：很快漲到爆炸半徑（先快後慢），由黃白轉紅橘再淡掉
+      const g = Math.min(1, b.age / FIRE_GROW);
+      fire.scale.setScalar(BLAST_RADIUS * (0.15 + 0.95 * (1 - (1 - g) ** 3)));
+      const fm = fire.material as THREE.MeshBasicMaterial;
+      fm.color.copy(FIRE_HOT).lerp(FIRE_COOL, Math.min(1, b.age / FIRE_SECONDS));
+      fm.opacity = Math.min(1, 1.6 * Math.max(0, 1 - b.age / FIRE_SECONDS)); // 前段不透明、後段才淡
+      fire.visible = fm.opacity > 0;
+      // 黑煙：火球後面慢慢變大、往上飄、淡掉
+      const s = b.age / BOOM_SECONDS;
+      smoke.scale.setScalar(BLAST_RADIUS * (0.5 + 0.9 * s));
+      b.group.position.y = b.y;
+      smoke.position.y = BLAST_RADIUS * 1.2 * s;
+      (smoke.material as THREE.MeshBasicMaterial).opacity = 0.9 * Math.min(1, b.age / 0.2) * (1 - s);
+      return true;
+    });
+    // 鏡頭震：每格隨機偏一點，很快衰減
+    if (this.shake > 1e-4 && this.mode === 'walk') {
+      const e = new THREE.Euler().setFromQuaternion(this.camera.quaternion, 'YXZ');
+      e.x = Math.max(-Math.PI / 2 + 0.1, Math.min(Math.PI / 2 - 0.1, e.x + (Math.random() - 0.5) * 2 * this.shake));
+      e.y += (Math.random() - 0.5) * 2 * this.shake;
+      this.camera.quaternion.setFromEuler(e);
+    }
+    this.shake *= Math.max(0, 1 - 6 * dt);
   }
 
   private fadeTracers(dt: number) {
@@ -2836,7 +2995,7 @@ export class CityScene {
     else if (e.code === 'KeyR' && !this.flight && !this.driving) {
       if (!this.useElevator()) this.startReload();
     }
-    // 換武器（S35-3）：按住 Tab 開選盤（鏡頭不轉，滑鼠移動是選格子），1～4 直接換
+    // 換武器（S35-3）：按住 Tab 開選盤（鏡頭不轉，滑鼠移動是選格子）；1～4 快捷鍵使用者要拿掉，統一用選盤
     // 沒鎖游標時不攔 Tab：用鍵盤的人要能切到「回到俯瞰」等按鈕
     else if (e.code === 'Tab' && this.look.isLocked) {
       e.preventDefault();
@@ -2846,7 +3005,7 @@ export class CityScene {
         this.firing = false;
         this.events.wheel(true, null);
       }
-    } else if (/^Digit[1-4]$/.test(e.code)) this.equip((['punch', ...GUNS] as Weapon[])[Number(e.code.slice(5)) - 1]!)
+    }
     // 準心對到的建築開單（S35 前是左鍵；開面板要用滑鼠，所以放開游標）
     else if (e.code === 'KeyE' && !e.repeat && this.hovered && !this.driving && !this.flight) {
       this.look.unlock();
@@ -2945,6 +3104,8 @@ export class CityScene {
     if (this.held) dropModel(this.scene, this.held.obj);
     for (const t of this.tracers) dropModel(this.scene, t.line);
     for (const b of this.bursts) dropModel(this.scene, b.pts);
+    for (const b of this.booms) dropModel(this.scene, b.group);
+    for (const r of this.rockets) dropModel(this.scene, r.obj);
     this.holes.geometry.dispose();
     (this.holes.material as THREE.Material).dispose();
     this.holes.dispose();
@@ -3227,7 +3388,8 @@ export class CityScene {
       const mine = cars.filter((c) => c.variant === v);
       if (!mine.length) return;
       const lift = carLift(meshes);
-      const placeholders = mine.map(() => ({ x: 0, y: 0, z: 0 }));
+      // 先給白色：第一次畫之後才建 instance 顏色的話，材質已照沒有 instance 顏色編譯（轟爆燒黑要用）
+      const placeholders = mine.map(() => ({ x: 0, y: 0, z: 0, color: WHITE }));
       const group = meshes.map((km) => {
         const mesh = this.addDecor(km.geo.clone(), new THREE.MeshLambertMaterial({ map: km.map, color: km.color }), placeholders, true)!;
         // 車會動：InstancedMesh 的包圍球只在第一次算，不關掉視錐剔除的話開出原本範圍就看不見
@@ -3288,9 +3450,15 @@ export class CityScene {
         const [fl, fr, rl, rr] = [bit(f, 1), bit(f, 2), bit(f, 4), bit(f, 8)].map((b) => b * FLAT_SINK) as [number, number, number, number];
         euler.set((fl + fr - rl - rr) / 2 / (2 * REAR_AXLE), p.heading, (fr + rr - fl - rl) / 2 / (2 * REAR_TRACK));
         m.compose(pos.set(p.x, lift - (fl + fr + rl + rr) / 4, p.z), q.setFromEuler(euler), scale);
-        for (const mesh of meshes) mesh.setMatrixAt(i, m);
+        for (const mesh of meshes) {
+          mesh.setMatrixAt(i, m);
+          mesh.setColorAt(i, c.burnt ? BURNT : WHITE);
+        }
       });
-      for (const mesh of meshes) mesh.instanceMatrix.needsUpdate = true;
+      for (const mesh of meshes) {
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      }
     }
   }
 

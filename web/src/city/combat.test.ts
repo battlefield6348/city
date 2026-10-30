@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { IssueSummary } from '@/api/issues';
-import { MAX_HP, PICK_RANGE, SPOT_GAP, rayBox, rayCar, rayGround, PUNCH_RANGE, WEAPONS, allowHit, gunSpots, hurt, nearSpot, parseHits, parsePickups, punchTarget, regen, reload, reloadPose, carTire, parseTires, shotTarget, wheelSlot } from './combat';
+import { MAX_HP, PICK_RANGE, SPOT_GAP, rayBox, rayCar, rayGround, PUNCH_RANGE, WEAPONS, allowHit, gunSpots, hurt, nearSpot, parseHits, parsePickups, punchTarget, regen, reload, reloadPose, carTire, parseTires, shotTarget, wheelSlot, blastTargets, parseBooms } from './combat';
 import { layoutCity } from './layout';
 import { DOOR_DIR, doorSide } from './model';
 import { blockers, propBlockers } from './walk';
@@ -98,17 +98,18 @@ describe('gunSpots（藏槍點）', () => {
       expect(count('pistol')).toBeGreaterThanOrEqual(count('rifle'));
       expect(count('rifle')).toBeGreaterThanOrEqual(count('sniper'));
       if (spots.length >= 3) expect(count('sniper')).toBe(1);
+      if (spots.length >= 4) expect(count('rocket')).toBe(1);
       for (const a of spots) for (const b of spots) if (a !== b) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThanOrEqual(SPOT_GAP);
     }
   });
 
-  it('同佈局同結果，3～9 個，三種槍都有', () => {
+  it('同佈局同結果，3～9 個，四種槍都有', () => {
     const layout = city(12);
     const spots = gunSpots(layout);
     expect(gunSpots(layout)).toEqual(spots);
     expect(spots.length).toBeGreaterThanOrEqual(3);
     expect(spots.length).toBeLessThanOrEqual(9);
-    expect(new Set(spots.map((s) => s.gun))).toEqual(new Set(['pistol', 'rifle', 'sniper']));
+    expect(new Set(spots.map((s) => s.gun))).toEqual(new Set(['pistol', 'rifle', 'sniper', 'rocket']));
   });
 
   it('藏在建築背面（門的反方向）、在街區裡、沒被建築或物體擋住', () => {
@@ -172,11 +173,14 @@ describe('槍（S35-3）', () => {
     expect(shotTarget(eye, forward, [{ id: 1, x: 0, y: 0, z: -5 }], 30, Infinity)).toBeNull(); // 背後
   });
 
-  it('wheelSlot：選盤上滑鼠往哪個方向（上拳頭、右手槍、下步槍、左狙擊槍），太近中心不算', () => {
-    expect(wheelSlot(0, -50)).toBe('punch');
-    expect(wheelSlot(50, 0)).toBe('pistol');
-    expect(wheelSlot(0, 50)).toBe('rifle');
-    expect(wheelSlot(-50, 5)).toBe('sniper');
+  it('wheelSlot：選盤上滑鼠往哪個方向（五格從正上方順時針：拳頭、手槍、步槍、狙擊槍、火箭筒），太近中心不算', () => {
+    const at = (deg: number) => wheelSlot(50 * Math.sin((deg * Math.PI) / 180), -50 * Math.cos((deg * Math.PI) / 180));
+    expect(at(0)).toBe('punch');
+    expect(at(72)).toBe('pistol');
+    expect(at(144)).toBe('rifle');
+    expect(at(216)).toBe('sniper');
+    expect(at(288)).toBe('rocket');
+    expect(at(350)).toBe('punch');
     expect(wheelSlot(3, 3)).toBeNull();
   });
 });
@@ -246,5 +250,18 @@ describe('reloadPose（換彈匣動畫）', () => {
     expect(reloadPose(0.5)).toEqual({ tilt: 1, mag: 1, magVisible: false });
     expect(reloadPose(0.3).mag).toBeGreaterThan(0);
     expect(reloadPose(0.7).mag).toBeGreaterThan(0);
+  });
+});
+
+describe('blastTargets（火箭爆炸）', () => {
+  it('爆炸半徑內的人都算，外面的不算', () => {
+    expect(blastTargets({ x: 0, z: 0 }, [{ id: 1, x: 0.5, z: 0 }, { id: 2, x: 0, z: -0.79 }, { id: 3, x: 0.9, z: 0 }])).toEqual([1, 2]);
+  });
+});
+
+describe('parseBooms', () => {
+  it('收合法的爆炸位置，壞的跳過，沒有回空', () => {
+    expect(parseBooms({ bm: [[1, 0.2, -3], [1, 'x', 2], [1, 2], [Infinity, 0, 0]] })).toEqual([{ x: 1, y: 0.2, z: -3 }]);
+    expect(parseBooms({})).toEqual([]);
   });
 });

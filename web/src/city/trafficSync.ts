@@ -20,6 +20,7 @@ export interface CarWire {
   sp?: number; // 車速（S33）
   y?: number; // 讓人讓了幾秒（S33；不同步的話別人那邊每包都歸零、永遠讓不滿，車會直接穿過人）
   ft?: number; // 爆掉的輪胎（S35）
+  b?: 1; // 被火箭轟爆（S35）
 }
 
 export interface TrafficWire {
@@ -34,6 +35,7 @@ export type TrafficEvent =
   | { k: 'knock'; i: number; vx: number; vz: number; spin: number } // 撞開這台（速度是 knock() 算好的）
   | { k: 'park'; x: number; z: number; h: number; v: number; ft?: number } // 下車，車停在這裡（ft：爆掉的輪胎）
   | { k: 'tire'; i: number; t: number } // 射爆這台的輪胎（S35）
+  | { k: 'blast'; i: number; vx: number; vz: number; spin: number } // 火箭轟爆這台、往外炸飛（S35）
   | { k: 'gun'; i: number } // 撿起這個藏槍點的槍（S35：主機照先撿先贏決定給誰）
   | { k: 'snack'; x: number; z: number; s: number } // 落進樹叢，在這裡彈出第 s 種零食（S36-6）
   | { k: 'eat'; i: number }; // 撿起這個零食（S36-6：主機照先撿先贏決定給誰）
@@ -70,6 +72,7 @@ export function packTraffic(tr: Traffic, roads: string, skip: Car | null, slides
     if (car.v) w.sp = r3(car.v);
     if (car.yielded) w.y = r3(car.yielded);
     if (car.flats) w.ft = car.flats;
+    if (car.burnt) w.b = 1;
     const sl = slides.get(car);
     if (sl) w.sl = [r3(sl.vx), r3(sl.vz), r3(sl.spin)];
     const wr = wrecks.get(car);
@@ -137,6 +140,7 @@ export function unpackTraffic(
       if (!int(w.ft, 0, 16)) return null;
       car.flats = w.ft;
     }
+    if (w.b === 1) car.burnt = true;
     const synced: SyncedCar = { car };
     if (w.sl !== undefined) {
       if (!nums(w.sl, 3)) return null;
@@ -157,8 +161,8 @@ export function parseTrafficEvent(data: unknown, variants: number): TrafficEvent
   if (typeof data !== 'object' || data === null) return null;
   const e = data as Record<string, unknown>;
   if (e.k === 'take' && int(e.i, 1, 2 ** 31)) return { k: 'take', i: e.i };
-  if (e.k === 'knock' && int(e.i, 1, 2 ** 31) && num(e.vx, MAX_SPEED) && num(e.vz, MAX_SPEED) && num(e.spin, MAX_SPEED)) {
-    return { k: 'knock', i: e.i, vx: e.vx, vz: e.vz, spin: e.spin };
+  if ((e.k === 'knock' || e.k === 'blast') && int(e.i, 1, 2 ** 31) && num(e.vx, MAX_SPEED) && num(e.vz, MAX_SPEED) && num(e.spin, MAX_SPEED)) {
+    return { k: e.k, i: e.i, vx: e.vx, vz: e.vz, spin: e.spin };
   }
   if (e.k === 'park' && num(e.x) && num(e.z) && num(e.h) && int(e.v, 0, variants)) {
     return { k: 'park', x: e.x, z: e.z, h: e.h, v: e.v, ...(int(e.ft, 1, 16) ? { ft: e.ft } : {}) };

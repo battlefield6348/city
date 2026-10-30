@@ -17,7 +17,7 @@ import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, ty
 import { layoutCity, type Building } from '@/city/layout';
 import { IDLE_EVERY, parseChat, parsePeer, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
 import { parseSnacks } from '@/city/snacks';
-import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, parseHits, parsePickups, parseTires, WHEEL_SLOTS, type Gun, type Hit, type Weapon } from '@/city/combat';
+import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, parseHits, parsePickups, parseTires, parseBooms, WHEEL_SLOTS, wheelAngle, type Gun, type Hit, type Weapon } from '@/city/combat';
 import { myTasks } from '@/city/phone';
 import type { TrafficEvent, TrafficWire } from '@/city/trafficSync';
 import type { Point } from '@/city/walk';
@@ -142,7 +142,8 @@ const scoped = ref(false);
 // 命中標記（S35 射擊回饋）：每次打中加一（換 key 重播），kill 是打倒
 const hitMark = ref({ n: 0, kill: false });
 // 選盤四格：上拳頭、右手槍、下步槍、左狙擊槍（跟 wheelSlot 一樣）
-const WHEEL_ITEMS = WHEEL_SLOTS.map((w, i) => ({ w, pos: ['top', 'right', 'bottom', 'left'][i]! }));
+// 每格照角度排一圈（跟 wheelSlot 的判斷一樣），離中心 34%
+const WHEEL_ITEMS = WHEEL_SLOTS.map((w, i) => ({ w, style: { left: `${50 + 34 * Math.sin(wheelAngle(i))}%`, top: `${50 - 34 * Math.cos(wheelAngle(i))}%` } }));
 const weaponName = (w: Weapon) => (w === 'punch' ? '拳頭' : GUN_LABELS[w]);
 // 死亡畫面（S33）：畫面轉灰、浮出大字，約 4 秒後場景復活時收掉；被車撞、被打倒或跳傘摔死（S36）
 const deathCause = ref<DeathCause | null>(null);
@@ -407,6 +408,7 @@ const offCity = onCity((e) => {
     lastHits.set(key, r.budget);
     if (r.ok) scene.value?.takeHit(e.from, w);
   }
+  for (const b of parseBooms(e.data)) scene.value?.boom(b);
   const tires = parseTires(e.data, connectionId() ?? -1);
   if (tires) scene.value?.flatTires(tires);
   if (me && Array.isArray(d.e)) {
@@ -423,6 +425,7 @@ let budgetAt = 0;
 // 還沒送出去的車流事件、打中的人（斷線、重連中送不出去時留著）
 let pending: TrafficEvent[] = [];
 let pendingHits: Hit[] = [];
+let pendingBooms: [number, number, number][] = []; // 自己的火箭爆炸（S35），別人照著畫爆炸動畫
 // 別人（連線編號:武器）上次打中自己的時間，擋太快的
 const lastHits = new Map<string, HitBudget>();
 const presence = setInterval(() => {
@@ -440,6 +443,7 @@ const presence = setInterval(() => {
     e?: TrafficEvent[];
     t?: TrafficWire;
     hit?: Hit[];
+    bm?: [number, number, number][];
     gp?: [number, number, number][];
     sn?: ReturnType<typeof sc.snackState>;
   } = sc.myState();
@@ -448,6 +452,8 @@ const presence = setInterval(() => {
   if (pending.length) state.e = pending.slice(0, MAX_EVENTS);
   pendingHits.push(...sc.takeHits());
   if (pendingHits.length) state.hit = pendingHits.slice(0, MAX_HITS);
+  pendingBooms.push(...sc.takeBooms());
+  if (pendingBooms.length) state.bm = pendingBooms.slice(0, MAX_HITS);
   const json = JSON.stringify(state);
   // 主機有人在看時每次都帶整個車流
   const traffic = host && online.size ? sc.trafficSnapshot() : null;
@@ -456,10 +462,11 @@ const presence = setInterval(() => {
     state.sn = sc.snackState();
   }
   // 有打中人時一定送（兩拳的內容可能一模一樣，照「沒變就不送」會晚一秒才到）
-  if (!traffic && !state.hit && json === lastSent && now - sentAt < IDLE_EVERY * 1000) return;
+  if (!traffic && !state.hit && !state.bm && json === lastSent && now - sentAt < IDLE_EVERY * 1000) return;
   if (!sendCity(traffic ? { ...state, t: traffic } : state)) return;
   pending = pending.slice(MAX_EVENTS);
   pendingHits = pendingHits.slice(MAX_HITS);
+  pendingBooms = pendingBooms.slice(MAX_HITS);
   lastSent = json;
   sentAt = now;
 }, SEND_EVERY * 1000);
@@ -524,7 +531,7 @@ onBeforeUnmount(offChange);
             <n-button size="small" @click="scene?.cancelChoose()">取消</n-button>
           </template>
           <template v-else>
-            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab／1～4 換武器 · 右鍵 狙擊鏡 · E 開對到的單 · Enter 聊天 · Esc 放開滑鼠</span>
+            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的單 · Enter 聊天 · Esc 放開滑鼠</span>
             <n-button size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
         </div>
@@ -538,13 +545,14 @@ onBeforeUnmount(offChange);
         <div v-if="healFlash" :key="`heal-${healFlash}`" class="heal-flash" />
         <!-- 狙擊鏡（S35-3）：圓形視野外面塗黑、中間十字 -->
         <div v-if="scoped" class="scope" aria-hidden="true" />
-        <!-- 換槍選盤（S35-3）：按住 Tab，滑鼠往哪邊就選哪格，放開換；身上沒有的那把是灰的 -->
+        <!-- 換槍選盤（S35-3）：按住 Tab，滑鼠往哪邊就選哪格，放開換；身上沒有的那把是灰的（S35 起五格、拿掉 1～4 快捷鍵） -->
         <div v-if="wheel !== undefined" class="wheel" data-testid="city-wheel">
           <div
             v-for="it in WHEEL_ITEMS"
             :key="it.w"
             class="wheel-slot"
-            :class="[`wheel-slot--${it.pos}`, { 'wheel-slot--on': wheel === it.w, 'wheel-slot--off': it.w !== 'punch' && !ammo[it.w] && !reserve[it.w] }]"
+            :style="it.style"
+            :class="{ 'wheel-slot--on': wheel === it.w, 'wheel-slot--off': it.w !== 'punch' && !ammo[it.w] && !reserve[it.w] }"
           >
             <div class="wheel-name">{{ weaponName(it.w) }}</div>
             <div v-if="it.w !== 'punch'" class="wheel-ammo">{{ ammo[it.w] ?? 0 }} / {{ reserve[it.w] ?? 0 }} 發</div>
@@ -781,7 +789,7 @@ onBeforeUnmount(offChange);
     linear-gradient(rgba(0, 0, 0, 0.85), rgba(0, 0, 0, 0.85)) center / 100% 1px no-repeat,
     radial-gradient(circle at center, transparent 0 34vmin, #000 34.3vmin);
 }
-/* 換槍選盤：畫面中央十字排四格 */
+/* 換槍選盤：畫面中央，每格照角度排一圈（位置在 WHEEL_ITEMS） */
 .wheel {
   position: absolute;
   z-index: 4;
@@ -804,22 +812,6 @@ onBeforeUnmount(offChange);
   background: rgba(255, 255, 255, 0.08);
   border: 2px solid transparent;
   transform: translate(-50%, -50%);
-}
-.wheel-slot--top {
-  left: 50%;
-  top: 18%;
-}
-.wheel-slot--right {
-  left: 82%;
-  top: 50%;
-}
-.wheel-slot--bottom {
-  left: 50%;
-  top: 82%;
-}
-.wheel-slot--left {
-  left: 18%;
-  top: 50%;
 }
 .wheel-slot--on {
   border-color: #ffd34d;
