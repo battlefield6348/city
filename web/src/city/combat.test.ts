@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { IssueSummary } from '@/api/issues';
-import { MAX_HP, PICK_RANGE, rayBox, rayCar, rayGround, PUNCH_RANGE, WEAPONS, allowHit, hurt, parseHits, punchTarget, regen, reload, reloadPose, carTire, parseTires, shotTarget, wheelSlot, blastTargets, parseBooms, parseLoadout, DEFAULT_LOADOUT, isGun, isExplosive } from './combat';
+import { MAX_HP, PICK_RANGE, rayBox, rayCar, rayGround, PUNCH_RANGE, WEAPONS, allowHit, hurt, parseHits, punchTarget, regen, reload, reloadPose, carTire, parseTires, shotTarget, wheelSlot, blastTargets, parseBooms, parseShots, parseLoadout, DEFAULT_LOADOUT, isGun, isExplosive } from './combat';
 import { layoutCity } from './layout';
 import { DOOR_DIR, doorSide } from './model';
 import { blockers, propBlockers } from './walk';
@@ -234,5 +234,15 @@ describe('小刀與手榴彈（S35）', () => {
   });
   it('設定檔可以手上拿小刀', () => {
     expect(parseLoadout({ starter: { weapon: 'knife', guns: { grenade: { ammo: 1, reserve: 4 } } } })).toEqual({ weapon: 'knife', guns: { grenade: { ammo: 1, reserve: 4 } } });
+  });
+});
+
+describe('parseShots（別人的火箭、手榴彈彈道，S35）', () => {
+  it('收合法的，壞的跳過', () => {
+    expect(parseShots({ sh: [[0, 1, 2, 3, 4, 5, 6], [1, 0, 1, 0, 3, 1.5, 4], [2, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 99, 0, 0], [0, 1, 2]] })).toEqual([
+      { kind: 'rocket', from: { x: 1, y: 2, z: 3 }, to: { x: 4, y: 5, z: 6 } },
+      { kind: 'grenade', from: { x: 0, y: 1, z: 0 }, vel: { x: 3, y: 1.5, z: 4 } }
+    ]);
+    expect(parseShots(null)).toEqual([]);
   });
 });

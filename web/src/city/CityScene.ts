@@ -18,7 +18,7 @@ import { makeHeli, makeHelipad, type HeliModel } from './heliModel';
 import { makeShop, SHOP_HALF_D, SHOP_HALF_W } from './shopModel';
 import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, eatSnack, packSnacks, type Snack, type SnackDrop } from './snacks';
 import { HELI_SEATS, approach, type AvatarPose, type PeerState, type PeerWire } from './peers';
-import { GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, DEFAULT_LOADOUT, type Loadout, MAG, MAX_HP, PICK_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type Hit, type Weapon, isGun, isExplosive, PICKUP, type HeldKind } from './combat';
+import { GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, DEFAULT_LOADOUT, type Loadout, MAG, MAX_HP, PICK_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type Hit, type Weapon, isGun, isExplosive, PICKUP, type HeldKind, type Shot, type ShotWire } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
 
 // 配色：SimCity 的分區色（住宅綠、商業藍、公共紫、工業琥珀）對應單的類型；其餘都是安靜的中性色
@@ -199,6 +199,9 @@ const HELI_POINTS = [0.85, 0, -0.8, -1.45]; // 碰撞檢查的點：機頭、機
 const HELI_PROP_R = 0.35; // 機身碰路燈桿、樹幹、花台時多寬
 const HELI_JUMP_OUT = 0.5; // 空中跳機時從機身左邊多遠出去
 const HELI_RESPAWN = 30; // 被擊落後幾秒停機坪上再出現一台（使用者沒指定，先抓 30 秒）
+
+// 送給別人的座標取到小數兩位
+const r2v = (v: THREE.Vector3): [number, number, number] => [Math.round(v.x * 100) / 100, Math.round(v.y * 100) / 100, Math.round(v.z * 100) / 100];
 
 /** 直升機機身加尾桿的軸對齊外框（照機頭方向），四邊再加 r。 */
 function heliBox(s: { x: number; z: number; heading: number }, r: number): Box {
@@ -964,8 +967,10 @@ export class CityScene {
   }
   private heliLook = { yaw: 0, pitch: 0, idle: 0 }; // 開直升機時滑鼠繞著看（同開車的 yaw／pitch，停一陣子轉回機尾後）
   private loadout: Loadout = DEFAULT_LOADOUT;
-  private grenades: { obj: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; fuse: number }[] = [];
-  private rockets: { obj: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t: number; len: number; puffAt: number }[] = [];
+  // ghost：別人的（S35，照他送的彈道畫一份，飛到不爆炸、不算傷害；爆炸照他送的 bm 畫）
+  private grenades: { obj: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; fuse: number; ghost: boolean }[] = [];
+  private myShots: ShotWire[] = []; // 自己剛發射的火箭、丟出去的手榴彈，交給 CityView 送給別人畫
+  private rockets: { obj: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t: number; len: number; puffAt: number; ghost: boolean }[] = [];
   private puffs: { mesh: THREE.Mesh; age: number; size: number }[] = [];
   private holes = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(HOLE_SIZE, HOLE_SIZE),
@@ -3055,14 +3060,34 @@ export class CityScene {
   // 火箭爆炸（S35，使用者要求）：射程盡頭也會炸；範圍內的別人倒地、自己在範圍內也會被炸死，
   // 車流、停著的車轟爆（燒黑、輪胎全爆、往外炸飛，倒數後消失），別人開的車輪胎全爆
   // 丟手榴彈（S35，使用者要求）：從鏡頭前往準心方向拋出去（往上一點），照拋物線飛、碰到地面與建築會彈，GRENADE_FUSE 秒後爆炸
-  // shortcut: 別人看不到飛行中的手榴彈（只看到爆炸），也不會被人、車擋下來
+  // shortcut: 不會被人、車擋下來；別人照起點與初速畫一份（myShots），兩邊各自算彈跳，落點可能差一點
   private throwGrenade() {
     const dir = this.camera.getWorldDirection(new THREE.Vector3());
-    const obj = gunModel('grenade', 1.5);
     const pos = this.camera.position.clone().addScaledVector(dir, 0.2);
+    const vel = dir.multiplyScalar(GRENADE_SPEED).add(new THREE.Vector3(0, GRENADE_UP, 0));
+    this.spawnGrenade(pos, vel, false);
+    this.myShots.push([1, ...r2v(pos), ...r2v(vel)]);
+  }
+
+  private spawnGrenade(pos: THREE.Vector3, vel: THREE.Vector3, ghost: boolean) {
+    const obj = gunModel('grenade', 1.5);
     obj.position.copy(pos);
     this.scene.add(obj);
-    this.grenades.push({ obj, pos, vel: dir.multiplyScalar(GRENADE_SPEED).add(new THREE.Vector3(0, GRENADE_UP, 0)), fuse: GRENADE_FUSE });
+    this.grenades.push({ obj, pos, vel, fuse: GRENADE_FUSE, ghost });
+  }
+
+  /** 別人的火箭、手榴彈（S35）：照他送的彈道畫一份，只有畫面。 */
+  ghostShot(s: Shot) {
+    const v = (p: { x: number; y: number; z: number }) => new THREE.Vector3(p.x, p.y, p.z);
+    if (s.kind === 'rocket') this.launch(v(s.from), v(s.to), true);
+    else this.spawnGrenade(v(s.from), v(s.vel), true);
+  }
+
+  /** 自己剛發射、丟出去的（CityView 放進狀態的 sh）。 */
+  takeShots() {
+    const s = this.myShots;
+    this.myShots = [];
+    return s;
   }
 
   private updateGrenades(dt: number) {
@@ -3070,7 +3095,7 @@ export class CityScene {
       g.fuse -= dt;
       if (g.fuse <= 0) {
         dropModel(this.scene, g.obj);
-        this.explode(g.pos.clone().setY(g.pos.y + 0.05), 'grenade');
+        if (!g.ghost) this.explode(g.pos.clone().setY(g.pos.y + 0.05), 'grenade');
         return false;
       }
       g.vel.y -= GRENADE_GRAVITY * dt;
@@ -3096,8 +3121,9 @@ export class CityScene {
   }
 
   // 發射火箭（使用者要有飛行時間）：從槍口直線飛向開火時算好的終點，ROCKET_SPEED 飛到才爆炸。
-  // shortcut: 終點在開火時決定，飛行途中走進路線的人、車不會擋下飛彈，別人也看不到飛行中的飛彈（只看到爆炸）；要更真實再改成每格做碰撞
-  private launch(from: THREE.Vector3, to: THREE.Vector3) {
+  // shortcut: 終點在開火時決定，飛行途中走進路線的人、車不會擋下飛彈；要更真實再改成每格做碰撞。
+  // ghost 是別人的（照他送的起點終點畫，飛到不爆炸，爆炸照他送的 bm）
+  private launch(from: THREE.Vector3, to: THREE.Vector3, ghost = false) {
     const obj = new THREE.Group();
     const body = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, 0.13), new THREE.MeshLambertMaterial({ color: '#4a5a3a' }));
     // 尾焰：橘色火錐包著黃色焰心，尖端朝後（錐預設朝 +y，繞 x 轉 −90° 變朝 −z）
@@ -3110,7 +3136,8 @@ export class CityScene {
     obj.position.copy(from);
     obj.lookAt(to); // Object3D 的 lookAt 讓 +z 朝目標：彈頭朝前、尾焰在後
     this.scene.add(obj);
-    this.rockets.push({ obj, from: from.clone(), to: to.clone(), t: 0, len: from.distanceTo(to), puffAt: 0 });
+    this.rockets.push({ obj, from: from.clone(), to: to.clone(), t: 0, len: from.distanceTo(to), puffAt: 0, ghost });
+    if (!ghost) this.myShots.push([0, ...r2v(from), ...r2v(to)]);
   }
 
   // 飛彈的一團煙（剛冒出來偏白，散開時是灰的）
@@ -3313,7 +3340,7 @@ export class CityScene {
         return true;
       }
       dropModel(this.scene, r.obj);
-      this.explode(r.to);
+      if (!r.ghost) this.explode(r.to);
       return false;
     });
     this.puffs = this.puffs.filter((p) => {

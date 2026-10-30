@@ -49,6 +49,27 @@ export function parseBooms(data: unknown): Vec3[] {
     .map(([x, y, z]) => ({ x, y, z }));
 }
 
+/** 飛行中的火箭、手榴彈（S35，使用者問別人看不看得到彈道）：火箭是起點與終點、手榴彈是起點與初速，別人照著畫一份（只有畫面）。 */
+export type Shot = { kind: 'rocket'; from: Vec3; to: Vec3 } | { kind: 'grenade'; from: Vec3; vel: Vec3 };
+export type ShotWire = [kind: 0 | 1, x: number, y: number, z: number, a: number, b: number, c: number];
+
+/** 別人狀態裡的 `sh: [[0 火箭／1 手榴彈, 起點 xyz, 終點或初速 xyz], …]`（不可信，最多 MAX_HITS 個、數字要合理）。 */
+export function parseShots(data: unknown): Shot[] {
+  const list = (data as { sh?: unknown } | null)?.sh;
+  if (!Array.isArray(list)) return [];
+  const ok = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 10000;
+  const out: Shot[] = [];
+  for (const s of list.slice(0, MAX_HITS)) {
+    if (!Array.isArray(s) || s.length !== 7 || (s[0] !== 0 && s[0] !== 1) || !s.slice(1).every(ok)) continue;
+    const [k, x, y, z, a, b, c] = s as number[];
+    const from = { x: x!, y: y!, z: z! };
+    if (k === 0) out.push({ kind: 'rocket', from, to: { x: a!, y: b!, z: c! } });
+    // 手榴彈的初速要合理（丟出去約 5～6），太大的當壞資料
+    else if (Math.hypot(a!, b!, c!) < 20) out.push({ kind: 'grenade', from, vel: { x: a!, y: b!, z: c! } });
+  }
+  return out;
+}
+
 /** 爆炸波及的人：離爆炸點水平 BLAST_RADIUS 內。 */
 export function blastTargets(at: Point, people: (Point & { id: number })[]): number[] {
   return people.filter((p) => Math.hypot(p.x - at.x, p.z - at.z) < BLAST_RADIUS).map((p) => p.id);
