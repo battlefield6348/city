@@ -82,7 +82,7 @@ type SignalColor = keyof typeof SIGNAL_ON;
 // 第一人稱行走：人眼 1.6 公尺；速度取好走而非寫實（真實步速走完城市要好幾分鐘）
 const EYE_HEIGHT = 0.43;
 const WALK_SPEED = 0.37; // 單位/秒，約時速 5 公里（S33 使用者要寫實：原本 4 換算成時速 54 公里，跑步比車流快三倍多）
-const RUN_FACTOR = 3; // 按住 Shift：約時速 15 公里，車流（約 40）的三分之一出頭
+const RUN_FACTOR = 4; // 按住 Shift：約時速 20 公里，車流（約 40）的一半（使用者覺得 3 倍〔15 公里〕太慢）
 const TARGET_RANGE = 30; // 準心對得到多遠的建築
 const SIGN_RANGE = 40; // 行走時只顯示這個距離內的街區路牌，不然滿畫面都是
 const SIGN_Y = PLATE_TOP + 0.1; // 俯瞰時路牌貼在街區上
