@@ -316,26 +316,44 @@ async function loadRig(name: Avatar): Promise<Rig> {
   return { root, mixer, actions, pose: 'idle' };
 }
 
-// 降落傘（S35）：原點在腳底，傘頂約在頭上 2 公尺，四條傘繩拉到肩膀；轉向跟著角色
-const CANOPY_RIM_Y = 0.95;
+// 降落傘（S35）：長條形翼傘（使用者不要圓傘：太小、離頭太近像戴在頭上），翼展約 9 公尺、在頭上約 7 公尺，
+// 兩端往下彎、紅白相間的氣室，十條傘繩拉到肩膀；原點在腳底，翼展沿著本地 x（跟面對的方向垂直），轉向跟著角色
+const CANOPY_Y = 1.9;
+const CANOPY_SPAN = 2.4;
+const CANOPY_CHORD = 0.8;
+const CANOPY_ARC = 0.45; // 兩端比中間低多少
+const CANOPY_CELLS = 8;
+const CHUTE_CAM_DISTANCE = 3.4; // 開傘時第三人稱鏡頭退遠一點，才看得到整片傘
 function makeCanopy(): THREE.Group {
-  const g = new THREE.Group();
-  const cap = 0.35 * Math.PI;
-  const shell = new THREE.Mesh(
-    new THREE.SphereGeometry(0.5, 16, 6, 0, Math.PI * 2, 0, cap),
-    new THREE.MeshLambertMaterial({ color: '#e8452c', side: THREE.DoubleSide })
-  );
-  shell.scale.set(1, 0.5, 0.7);
-  shell.position.y = CANOPY_RIM_Y - 0.5 * Math.cos(cap) * 0.5;
-  shell.castShadow = true;
-  const rim = 0.5 * Math.sin(cap);
+  const half = CANOPY_SPAN / 2;
+  const droop = (x: number) => CANOPY_ARC * (x / half) ** 2;
+  const geo = new THREE.BoxGeometry(CANOPY_SPAN, 0.12, CANOPY_CHORD, CANOPY_CELLS * 2, 1, 1).toNonIndexed();
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) pos.setY(i, pos.getY(i) - droop(pos.getX(i)));
+  geo.computeVertexNormals();
+  // 每個三角形照中心落在哪一格氣室上色
+  const colors = new Float32Array(pos.count * 3);
+  const red = new THREE.Color('#e8452c');
+  const white = new THREE.Color('#f4f1ea');
+  for (let t = 0; t < pos.count; t += 3) {
+    const cx = (pos.getX(t) + pos.getX(t + 1) + pos.getX(t + 2)) / 3;
+    const cell = Math.min(CANOPY_CELLS - 1, Math.floor(((cx + half) / CANOPY_SPAN) * CANOPY_CELLS));
+    for (let k = 0; k < 3; k++) (cell % 2 ? white : red).toArray(colors, (t + k) * 3);
+  }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  const wing = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  wing.position.y = CANOPY_Y;
+  wing.castShadow = true;
   const lines: number[] = [];
-  for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) lines.push(sx * rim * 0.7, CANOPY_RIM_Y, sz * rim * 0.5, sx * 0.06, 0.36, 0);
+  for (const x of [-half * 0.95, -half / 2, 0, half / 2, half * 0.95]) {
+    for (const z of [-CANOPY_CHORD * 0.35, CANOPY_CHORD * 0.35]) lines.push(x, CANOPY_Y - 0.06 - droop(x), z, Math.sign(x) * 0.06, 0.36, 0);
+  }
   const cords = new THREE.LineSegments(
     new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(lines, 3)),
     new THREE.LineBasicMaterial({ color: '#333333' })
   );
-  g.add(shell, cords);
+  const g = new THREE.Group();
+  g.add(wing, cords);
   g.visible = false;
   return g;
 }
@@ -949,7 +967,7 @@ export class CityScene {
         p.canopy.position.set(x, ground + p.lift, z);
         p.canopy.rotation.set(0, heading, 0);
       }
-      const above = chute ? CANOPY_RIM_Y + 0.3 : AVATAR_HEIGHT;
+      const above = chute ? CANOPY_Y + 0.2 : AVATAR_HEIGHT;
       p.tag.position.set(x, ground + (p.state.mode === 'drive' ? PEER_CAR_TAG : above + PEER_TAG_GAP + p.lift), z);
     }
   }
@@ -1266,8 +1284,8 @@ export class CityScene {
     if (t.phase === 'air' && !this.paused) this.glide(t, look, dt);
     else if (t.phase === 'roof' && !this.paused) move = this.walkRoof(t.b, look, dt);
     if (this.tower?.phase === 'roof' || this.tower?.phase === 'air') {
-      this.camera.position.copy(this.viewpoint(look, this.airBoxes(this.eye.y)));
       const air = this.tower.phase === 'air' ? this.tower.fall : null;
+      this.camera.position.copy(this.viewpoint(look, this.airBoxes(this.eye.y), air?.chute ? CHUTE_CAM_DISTANCE : THIRD_DISTANCE));
       if (air) {
         this.myPose = air.chute ? 'chute' : 'fall';
         move = air.chute && Math.hypot(air.vx, air.vz) > 0.1 ? { x: air.vx, z: air.vz } : null;
@@ -2183,11 +2201,11 @@ export class CityScene {
   }
 
   // 鏡頭該在哪：第一人稱就是眼睛；第三人稱在視線反方向、往右偏一點，被建築擋住就拉近（只看 2D 方框，跟碰撞一致），不鑽到地下
-  private viewpoint(dir: THREE.Vector3, boxes = this.camBoxes) {
+  private viewpoint(dir: THREE.Vector3, boxes = this.camBoxes, distance = THIRD_DISTANCE) {
     const eye = this.eye;
     if (!this.thirdPerson) return eye.clone();
     const right = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
-    const want = eye.clone().addScaledVector(dir, -THIRD_DISTANCE).addScaledVector(right, THIRD_SHOULDER);
+    const want = eye.clone().addScaledVector(dir, -distance).addScaledVector(right, THIRD_SHOULDER);
     const full = Math.hypot(want.x - eye.x, want.z - eye.z);
     if (full > 1e-6) {
       const k = clearDistance(eye, want, boxes) / full;
