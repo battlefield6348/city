@@ -211,8 +211,10 @@ describe('runOver（S33）', () => {
     expect(runOver({ x: 0, z: 0.7 }, car, KILL_SPEED + 1)).toEqual({ kill: true });
     const r = runOver({ x: 0.2, z: 0.7 }, car, KILL_SPEED / 2)!;
     expect(r.kill).toBe(false);
-    // 推出去之後不再碰到
+    // 推出去之後不再碰到；正面碰到也往側面推（使用者決定：慢的推開、人活下來，不是被車一路往前推）
     expect(runOver(r.push!, car, KILL_SPEED / 2)).toBeNull();
+    expect(r.push!.x).toBeGreaterThan(0.45);
+    expect(r.push!.z).toBeCloseTo(0.7);
     // 從車側面碰到，推往側面
     const side = runOver({ x: 0.35, z: 0 }, car, 0.5)!;
     expect(side.push!.x).toBeGreaterThan(0.35);

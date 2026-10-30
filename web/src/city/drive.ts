@@ -142,7 +142,7 @@ export function slide(
 
 /**
  * 車撞人（S33）：人（半徑 PLAYER_RADIUS 的圓）碰到車身（旋轉的長方形）時，車速超過 KILL_SPEED 撞死，
- * 慢的把人推到車身外（沿比較淺的那一軸）；沒碰到或車停著回 null。speed 用絕對值。
+ * 慢的把人推到車身側面外；沒碰到或車停著回 null。speed 用絕對值。
  */
 export function runOver(p: Point, car: { x: number; z: number; heading: number }, speed: number): { kill: boolean; push?: Point } | null {
   if (speed <= 0) return null;
@@ -156,11 +156,9 @@ export function runOver(p: Point, car: { x: number; z: number; heading: number }
   const hb = CAR_HALF_W + PLAYER_RADIUS;
   if (Math.abs(a) >= ha || Math.abs(b) >= hb) return null;
   if (speed > KILL_SPEED) return { kill: true };
-  let na = a;
-  let nb = b;
-  if (ha - Math.abs(a) < hb - Math.abs(b)) na = (a < 0 ? -1 : 1) * (ha + 0.01);
-  else nb = (b < 0 ? -1 : 1) * (hb + 0.01);
-  return { kill: false, push: { x: car.x + f.x * na + l.x * nb, z: car.z + f.z * na + l.z * nb } };
+  // 一律往車側推（使用者決定：慢的把人推開、人活下來；往前推的話會被車一路推著加速到撞死）
+  const nb = (b < 0 ? -1 : 1) * (hb + 0.01);
+  return { kill: false, push: { x: car.x + f.x * a + l.x * nb, z: car.z + f.z * a + l.z * nb } };
 }
 
 /** 從 from 移到 to 會撞進別的車（中心近於 reach 而且還在靠近）就留在 from；往遠離的方向走得開。開車、走路共用。 */

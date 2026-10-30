@@ -446,6 +446,7 @@ export class CityScene {
   private walkBoxes: Box[] = []; // 建築加上停著的車
   private buildingBoxes: Box[] = [];
   private propBoxes: Box[] = [];
+  private camBoxes: Box[] = [];
   private driveBoxes: Box[] = []; // 建築，半徑換成車的
   // 正在開的車（已經離開車流，car.free 每格跟著 state 更新）；開車時 eye 跟著車走
   private driving: { car: Car; state: DriveState } | null = null;
@@ -482,12 +483,14 @@ export class CityScene {
   // 車流同步（S32-3）：主機跑全部（補車、撞開、被撞的車消失）；不是主機時照樣在本機跑（車才會平滑），
   // 收到主機的車流就照編號校正，搶車、撞車、停車改成事件送給主機算
   private trafficHost = true;
+  // 城裡（含俯瞰）只有自己：死亡畫面才放慢整個世界（CityView 照完整的在線名單給；peers 只有走路、開車的人）
+  private alone = true;
   private trafficEvents: TrafficEvent[] = [];
-  private lastKnock = { id: 0, at: 0 };
+  private lastKnock = { id: 0, at: 0 }; // 不是主機時，車還沒被主機撞開前每格都會撞到，同一台 KNOCK_REPEAT 秒內只送一次
   private syncedAt = 0; // 上次照主機的車流校正成功（performance.now 秒）
   // 被撞死了幾秒（S33）；活著是 null。死掉期間不能動、不能上車，DEATH_SECONDS 後復活
   private dead: number | null = null;
-  private deathAngle = 0; // 死亡鏡頭繞到哪個角度 // 不是主機時，車還沒被主機撞開前每格都會撞到，同一台 KNOCK_REPEAT 秒內只送一次
+  private deathAngle = 0; // 死亡鏡頭繞到哪個角度
   private flight: {
     from: THREE.Vector3; to: THREE.Vector3; fromLook: THREE.Vector3; toLook: THREE.Vector3;
     fromFov: number; toFov: number; start: number; done: () => void;
@@ -751,8 +754,9 @@ export class CityScene {
   }
 
   // 別人畫出來的位置（碰撞用）：走路的人、開的車
+  // 倒在地上的人（die）不算：不擋你、不擋車流，跟他自己那邊一致
   private peerPoses(mode: 'walk' | 'drive'): Point[] {
-    return [...this.peers.values()].filter((p) => p.state.mode === mode).map((p) => p.shown);
+    return [...this.peers.values()].filter((p) => p.state.mode === mode && p.state.pose !== 'die').map((p) => p.shown);
   }
 
   // 載入完成：場景已經 dispose 就放掉，否則記下來並重建
@@ -958,6 +962,8 @@ export class CityScene {
     const tr = this.traffic?.state;
     const parked = tr ? tr.cars.filter((c) => c.free && c !== this.driving?.car).map((c) => carBox(c.free!, PLAYER_RADIUS)) : [];
     this.walkBoxes = [...this.buildingBoxes, ...this.propBoxes, ...parked];
+    // 第三人稱鏡頭只被建築和停著的車拉近：路燈桿、樹幹這種細的東西也拉的話，走過去鏡頭會一直撞到背上（審查抓到）
+    this.camBoxes = [...this.buildingBoxes, ...parked];
   }
 
   // F：開車時下車；走路時上最近的那台車（開著的、停著的都行），那台車離開車流
@@ -1160,8 +1166,9 @@ export class CityScene {
   }
 
   /** 車流主機（S32-3）：在城市頁的人裡連線編號最小的；自己一個人或還沒連上時也是。 */
-  setTrafficHost(host: boolean) {
+  setTrafficHost(host: boolean, alone: boolean) {
     this.trafficHost = host;
+    this.alone = alone;
   }
 
   /** 主機要廣播的車流（不含自己正在開的車：別人從你的狀態看到它）。 */
@@ -1269,7 +1276,7 @@ export class CityScene {
 
   // 走路時被車撞（S33）：車流的車、滑行中的車、別人開的車；車速超過 KILL_SPEED 撞死，慢的把人推到車身外
   private checkRunOver() {
-    if (this.mode !== 'walk' || this.driving || this.flight || this.dead !== null || !this.walkArea) return;
+    if (this.mode !== 'walk' || this.driving || this.flight || this.paused || this.dead !== null || !this.walkArea) return;
     const tr = this.traffic?.state;
     const cars: { pose: { x: number; z: number; heading: number }; speed: number }[] = [];
     for (const c of tr?.cars ?? []) {
@@ -1291,6 +1298,8 @@ export class CityScene {
   private die() {
     this.dead = 0;
     this.keys.clear();
+    // 跳到一半被撞：屍體落回地上
+    this.eye.y -= this.jumpY;
     this.jumpY = this.jumpV = 0;
     this.myPose = 'die';
     // 鏡頭從現在看的方向繞起
@@ -1317,7 +1326,11 @@ export class CityScene {
     const r = DEATH_CAM_FROM.r + (DEATH_CAM_TO.r - DEATH_CAM_FROM.r) * ease;
     const h = DEATH_CAM_FROM.h + (DEATH_CAM_TO.h - DEATH_CAM_FROM.h) * ease;
     this.deathAngle += DEATH_CAM_SPIN * dt;
-    this.camera.position.set(body.x + Math.sin(this.deathAngle) * r, body.y + h, body.z + Math.cos(this.deathAngle) * r);
+    // 被建築擋住就拉近，不鑽進牆裡
+    const want = new THREE.Vector3(body.x + Math.sin(this.deathAngle) * r, body.y + h, body.z + Math.cos(this.deathAngle) * r);
+    const reach = clearDistance(body, want, this.buildingBoxes) / r;
+    if (reach < 1) want.set(body.x + (want.x - body.x) * reach, want.y, body.z + (want.z - body.z) * reach);
+    this.camera.position.copy(want);
     this.camera.lookAt(body.x, body.y + 0.15, body.z);
     if (this.dead! < DEATH_SECONDS) return;
     this.dead = null;
@@ -1433,7 +1446,7 @@ export class CityScene {
     const want = eye.clone().addScaledVector(dir, -THIRD_DISTANCE).addScaledVector(right, THIRD_SHOULDER);
     const full = Math.hypot(want.x - eye.x, want.z - eye.z);
     if (full > 1e-6) {
-      const k = clearDistance(eye, want, this.walkBoxes) / full;
+      const k = clearDistance(eye, want, this.camBoxes) / full;
       if (k < 1) want.lerpVectors(eye, want, k);
     }
     want.y = Math.max(want.y, this.groundAt(want) + 0.1);
@@ -1838,7 +1851,8 @@ export class CityScene {
       const d = this.driving?.state;
       // 死掉的人不擋（S33）
       if (d) list.push({ x: d.x, z: d.z, r: CAR_RADIUS });
-      else if (this.dead === null) list.push({ x: this.eye.x, z: this.eye.z, r: PLAYER_RADIUS, person: true });
+      // 看詳細面板（暫停）時當一般障礙：車一直等，不會被撞（使用者決定）
+      else if (this.dead === null) list.push({ x: this.eye.x, z: this.eye.z, r: PLAYER_RADIUS, person: !this.paused });
     }
     for (const p of this.peerPoses('walk')) list.push({ x: p.x, z: p.z, r: PLAYER_RADIUS, person: true });
     for (const p of this.peerPoses('drive')) list.push({ x: p.x, z: p.z, r: CAR_RADIUS });
@@ -2114,7 +2128,7 @@ export class CityScene {
     else if (this.mode === 'walk') this.walk(dt);
     else this.controls.update();
     // 死亡畫面慢動作（S33）：只有自己一個人在城裡時才放慢世界——有別人時車流是共用的，放慢會拖到大家（主機）或被主機的車流一直拉回去
-    const world = this.dead !== null && !this.peers.size ? dt * DEATH_SLOWMO : dt;
+    const world = this.dead !== null && this.alone ? dt * DEATH_SLOWMO : dt;
     this.updatePeers(world);
     this.slideCars(world);
     this.fadeSkids(dt);

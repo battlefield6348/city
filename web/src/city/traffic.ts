@@ -218,16 +218,22 @@ export function stepTraffic(tr: Traffic, dt: number, t: number, obstacles: Obsta
   tr.cars.forEach((c, i) => {
     if (c.free) return;
     const ahead = blocked(tr, c, obstacles);
-    if (ahead.stop) return (c.v = 0), undefined;
-    // 人擋著：照離人多遠慢慢煞、停在人前面；讓超過 PERSON_PATIENCE 秒就不讓了（從停著起步，撞到也只是推開人）
-    let cap = CAR_SPEED;
-    if (ahead.person !== null) {
-      c.yielded = (c.yielded ?? 0) + dt;
-      if (c.yielded < PERSON_PATIENCE) cap = Math.sqrt(2 * CAR_DECEL * Math.max(0, ahead.person));
-    } else c.yielded = 0;
+    if (ahead.stop) {
+      c.v = 0;
+      return;
+    }
+    // 人擋著：照離人多遠慢慢煞、停在人前面；讓超過 PERSON_PATIENCE 秒就不讓了（從停著起步，撞到也只是推開人）。
+    // 只有人真的是限速的原因時才算在讓人——紅燈、前車擋著停的時間不算，不然綠燈一亮就直接撞上去（審查抓到）
+    if (ahead.person === null) c.yielded = 0;
+    const personCap = ahead.person !== null && (c.yielded ?? 0) < PERSON_PATIENCE ? Math.sqrt(2 * CAR_DECEL * Math.max(0, ahead.person)) : Infinity;
+    // 煞車力有限：人突然衝到車頭前、來不及停就照樣撞上（車速夠快會撞死，由場景判定）
+    const yieldTo = (want: number) => {
+      if (personCap < want) c.yielded = (c.yielded ?? 0) + dt;
+      return Math.min(want, Math.max(personCap, (c.v ?? 0) - CAR_DECEL * dt));
+    };
     if (c.turn) {
       // 路口裡不停車，照樣加速
-      c.v = Math.min(cap, (c.v ?? 0) + CAR_ACCEL * dt);
+      c.v = yieldTo(Math.min(CAR_SPEED, (c.v ?? 0) + CAR_ACCEL * dt));
       c.turn.t = Math.min(1, c.turn.t + (c.v * dt) / c.turn.len);
       if (c.turn.t < 1) return;
       c.lane = c.turn.next;
@@ -250,15 +256,17 @@ export function stepTraffic(tr: Traffic, dt: number, t: number, obstacles: Obsta
     // 要停在車道中間（停止線、前車）時照煞車距離慢慢減速；limit 照舊是上限，煞不及也只是急停、不會疊車。
     // 車道終點不算：開得進路口的話不該先煞，進不去才在路口外緣停住
     const room = limit < lane.length ? Math.max(0, limit - c.s) : Infinity;
-    c.v = Math.min((c.v ?? 0) + CAR_ACCEL * dt, cap, Math.sqrt(2 * CAR_DECEL * room));
+    c.v = yieldTo(Math.min((c.v ?? 0) + CAR_ACCEL * dt, CAR_SPEED, Math.sqrt(2 * CAR_DECEL * room)));
     c.s = Math.max(c.s, Math.min(c.s + c.v * dt, limit));
     if (c.s >= limit && limit < lane.length) c.v = 0;
     if (c.s < lane.length) return;
     // 到路口外緣：沒燈的路口（轉角）或停不下來的短路段才會在這裡挑下一條；起點塞住、或前方是紅燈（短路段；
     // 或過了停止線後下一條剛好被別的車轉進去、等到變紅燈），就在這裡等，不進路口
     c.next ??= pick(c);
-    if ((lane.signal || lane.through) && signalColor(lane.axis, t) === 'red') return (c.v = 0), undefined;
-    if (jammed(c, i, true) || !clear(lane, c.next, i)) return (c.v = 0), undefined;
+    if (((lane.signal || lane.through) && signalColor(lane.axis, t) === 'red') || jammed(c, i, true) || !clear(lane, c.next, i)) {
+      c.v = 0;
+      return;
+    }
     c.turn = startTurn(tr, c.lane, c.next);
     busy.set(lane.to, i);
     if (!tr.lanes[c.next]!.length) hold(tr.lanes[c.next]!, i);

@@ -190,6 +190,38 @@ describe('traffic', () => {
     expect(tr.cars[0]!.s).toBeGreaterThan(4);
   });
 
+  it('人突然衝到車頭前：煞車力有限，來不及停照樣撞上（S33）', () => {
+    const layout = layouts.find((l) => l.roads.length > 8)!;
+    const tr = createTraffic(layout, 4, 5);
+    const i = tr.lanes.findIndex((l) => l.length > 6);
+    const lane = tr.lanes[i]!;
+    tr.cars = [{ lane: i, s: 1, turn: null, variant: 0, v: CAR_SPEED }];
+    const at = 1.9;
+    const person = { x: lane.start.x + lane.dir.x * at, z: lane.start.z + lane.dir.z * at, r: 0.15, person: true };
+    stepTraffic(tr, 0.05, 0, [person]);
+    expect(tr.cars[0]!.v).toBeGreaterThan(CAR_SPEED - 0.2);
+  });
+
+  it('紅燈前停著時旁邊有人不算讓人：綠燈後照樣先為人煞停（S33 審查）', () => {
+    const layout = layouts.find((l) => l.roads.length > 8)!;
+    const tr = createTraffic(layout, 3, 5);
+    const i = tr.lanes.findIndex((l) => l.signal && l.stopAt > 6);
+    const lane = tr.lanes[i]!;
+    let red = 0;
+    while (signalColor(lane.signal!, red) !== 'red') red += 0.5;
+    let green = red;
+    while (signalColor(lane.signal!, green) !== 'green') green += 0.5;
+    tr.cars = [{ lane: i, s: lane.stopAt, turn: null, variant: 0 }];
+    // 人站在停止線前方 2（斑馬線上），紅燈等 8 秒
+    const at = lane.stopAt + 2;
+    const person = { x: lane.start.x + lane.dir.x * at, z: lane.start.z + lane.dir.z * at, r: 0.15, person: true };
+    for (let k = 0; k < 80; k++) stepTraffic(tr, 0.1, red, [person]);
+    expect(tr.cars[0]!.yielded ?? 0).toBeLessThan(0.5);
+    // 綠燈：1.5 秒內停在人前面，不會直接撞上去
+    for (let k = 0; k < 15; k++) stepTraffic(tr, 0.1, green, [person]);
+    expect(tr.cars[0]!.s).toBeLessThan(at - 0.65);
+  });
+
   it('前方有障礙點就停在它後面，障礙移走就繼續走', () => {
     const layout = layouts.find((l) => l.roads.length > 8)!;
     const tr = createTraffic(layout, 4, 5);

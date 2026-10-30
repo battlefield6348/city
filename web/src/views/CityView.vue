@@ -263,7 +263,7 @@ const offCity = onCity((e) => {
   // 主機的車流照著校正；別人的搶車、撞車、停車由主機算（scene 裡都會再驗）。主機換了馬上告訴場景，不等下一次送
   const d = e.data as { t?: unknown; e?: unknown };
   const { host, me } = trafficHost();
-  scene.value?.setTrafficHost(me);
+  scene.value?.setTrafficHost(me, !online.size);
   if (!me && e.from === host && d.t) scene.value?.applyTraffic(d.t);
   if (me && Array.isArray(d.e)) {
     for (const ev of d.e.slice(0, MAX_EVENTS)) {
@@ -288,7 +288,7 @@ const presence = setInterval(() => {
   const sc = scene.value;
   if (!sc) return;
   const { me: host } = trafficHost();
-  sc.setTrafficHost(host);
+  sc.setTrafficHost(host, !online.size);
   const state: ReturnType<typeof sc.myState> & { e?: TrafficEvent[]; t?: TrafficWire } = sc.myState();
   if (document.hidden) state.bg = 1;
   pending.push(...sc.takeTrafficEvents());
@@ -332,7 +332,9 @@ onBeforeUnmount(offChange);
 
     <n-spin :show="loading" class="stage-wrap">
       <div ref="host" class="stage" :class="{ 'stage--dead': dead }" data-testid="city-stage">
-        <div v-if="dead" class="wasted" data-testid="city-wasted" aria-live="assertive">
+        <!-- 朗讀區一直都在、只換文字：v-if 整塊插進來時大部分螢幕閱讀器不念 -->
+        <div class="sr-only" aria-live="assertive">{{ dead ? '你被車撞死了，4 秒後在旁邊的人行道復活' : '' }}</div>
+        <div v-if="dead" class="wasted" data-testid="city-wasted" aria-hidden="true">
           <div class="wasted-band"><span class="wasted-text">WASTED</span></div>
         </div>
         <div v-if="tip" class="tip" :style="tipStyle">
@@ -521,6 +523,15 @@ onBeforeUnmount(offChange);
   white-space: nowrap;
   pointer-events: none;
 }
+/* 只給螢幕閱讀器 */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 /* 死亡畫面（S33）：canvas 轉灰變暗（慢慢轉過去），中間一條半透明黑帶浮出大字；不擋點擊 */
 .stage :deep(canvas) {
   transition: filter 1.2s ease-out;
@@ -569,6 +580,9 @@ onBeforeUnmount(offChange);
   .wasted-band,
   .wasted-text {
     animation-duration: 0.01s;
+  }
+  .stage :deep(canvas) {
+    transition: none;
   }
 }
 .legend {
