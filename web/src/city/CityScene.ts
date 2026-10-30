@@ -105,6 +105,11 @@ const PEER_CAR_TAG = 0.75; // 開車時名牌在車頂上方
 const AVATAR_HIDE_WITHIN = 0.3; // 第三人稱鏡頭被拉到這麼近（背貼牆）時不畫角色，不然鏡頭在頭裡面
 const KNOCK_REPEAT = 0.3;
 const DEATH_SECONDS = 4; // 被撞死後多久在旁邊的人行道復活（S33 使用者決定）
+const DEATH_SLOWMO = 0.3; // 死亡畫面的慢動作倍率
+// 死亡鏡頭：從屍體旁拉高、往後退，同時繞著屍體轉
+const DEATH_CAM_FROM = { r: 0.8, h: 0.4 };
+const DEATH_CAM_TO = { r: 2.6, h: 2 };
+const DEATH_CAM_SPIN = 0.35; // 弧度/秒
 const SYNC_STALE = 1; // 不是主機時，這麼久沒對上主機的車流就自己撞開車（使用者決定：單資料重抓、路網不同時照樣有手感）
 const MAX_PARKED = 60; // 主機最多替別人停幾台車（不然一個分頁狂送停車就讓主機的車流卡住）
 // 甩尾（S30）：側滑超過 SKID_SLIP 才在兩個後輪畫輪胎痕；最多 SKID_MAX 段（舊的被覆寫），SKID_SECONDS 秒淡成路面色
@@ -227,10 +232,12 @@ async function loadRig(name: Avatar): Promise<Rig> {
   root.traverse((o) => (o.castShadow = o instanceof THREE.Mesh));
   const mixer = new THREE.AnimationMixer(root);
   const action = (name: AvatarPose) => mixer.clipAction(THREE.AnimationClip.findByName(gltf.animations, name)!);
-  const actions = { idle: action('idle'), walk: action('walk'), sprint: action('sprint'), jump: action('jump') };
-  // 跳躍動畫（0.5 秒）跟滯空時間差不多，播一次停在最後一格
-  actions.jump.setLoop(THREE.LoopOnce, 1);
-  actions.jump.clampWhenFinished = true;
+  const actions = { idle: action('idle'), walk: action('walk'), sprint: action('sprint'), jump: action('jump'), die: action('die') };
+  // 跳躍動畫（0.5 秒）跟滯空時間差不多、倒地（S33）：都播一次停在最後一格
+  for (const once of [actions.jump, actions.die]) {
+    once.setLoop(THREE.LoopOnce, 1);
+    once.clampWhenFinished = true;
+  }
   actions.idle.play();
   return { root, mixer, actions, pose: 'idle' };
 }
@@ -270,6 +277,8 @@ export interface CitySceneEvents {
   mode: (mode: CityMode, locked: boolean) => void;
   // 上下車提示變了：enter 附近有車可以按 F 上車、drive 正在開車（按 F 下車）、null 都不是
   car: (hint: CarHint) => void;
+  // 被車撞死（true，開始死亡畫面）或復活（false）（S33）
+  death: (dead: boolean) => void;
 }
 
 export type CarHint = 'enter' | 'drive' | null;
@@ -477,7 +486,8 @@ export class CityScene {
   private lastKnock = { id: 0, at: 0 };
   private syncedAt = 0; // 上次照主機的車流校正成功（performance.now 秒）
   // 被撞死了幾秒（S33）；活著是 null。死掉期間不能動、不能上車，DEATH_SECONDS 後復活
-  private dead: number | null = null; // 不是主機時，車還沒被主機撞開前每格都會撞到，同一台 KNOCK_REPEAT 秒內只送一次
+  private dead: number | null = null;
+  private deathAngle = 0; // 死亡鏡頭繞到哪個角度 // 不是主機時，車還沒被主機撞開前每格都會撞到，同一台 KNOCK_REPEAT 秒內只送一次
   private flight: {
     from: THREE.Vector3; to: THREE.Vector3; fromLook: THREE.Vector3; toLook: THREE.Vector3;
     fromFov: number; toFov: number; start: number; done: () => void;
@@ -884,7 +894,11 @@ export class CityScene {
     if (this.mode !== 'walk' || !this.orbitPose) return;
     const pose = this.orbitPose;
     if (this.driving) this.getOut();
-    this.dead = null;
+    if (this.dead !== null) {
+      this.dead = null;
+      this.myPose = 'idle';
+      this.events.death(false);
+    }
     this.look.unlock();
     this.keys.clear();
     this.jumpY = this.jumpV = 0;
@@ -1278,18 +1292,44 @@ export class CityScene {
     this.dead = 0;
     this.keys.clear();
     this.jumpY = this.jumpV = 0;
+    this.myPose = 'die';
+    // 鏡頭從現在看的方向繞起
+    const look = this.camera.getWorldDirection(new THREE.Vector3());
+    this.deathAngle = Math.atan2(-look.x, -look.z);
     if (this.hovered !== null) this.setHovered(null);
+    this.events.death(true);
   }
 
-  // 死掉期間：人不動，DEATH_SECONDS 後在旁邊的人行道復活
+  // 死掉期間（S33）：人倒在原地播倒地動畫（第一人稱也畫出來），鏡頭拉高繞著屍體轉；DEATH_SECONDS 後在旁邊的人行道復活。
+  // dt 是真實時間（慢動作只放慢世界，倒數照真的 4 秒）
   private updateDeath(dt: number) {
     this.dead! += dt;
+    const body = new THREE.Vector3(this.eye.x, this.eye.y - EYE_HEIGHT, this.eye.z);
+    const a = this.avatar;
+    if (a) {
+      a.root.visible = true;
+      a.root.position.copy(body);
+      setPose(a, 'die');
+      a.mixer.update(dt * DEATH_SLOWMO);
+    }
+    const k = Math.min(1, this.dead! / DEATH_SECONDS);
+    const ease = 1 - (1 - k) * (1 - k);
+    const r = DEATH_CAM_FROM.r + (DEATH_CAM_TO.r - DEATH_CAM_FROM.r) * ease;
+    const h = DEATH_CAM_FROM.h + (DEATH_CAM_TO.h - DEATH_CAM_FROM.h) * ease;
+    this.deathAngle += DEATH_CAM_SPIN * dt;
+    this.camera.position.set(body.x + Math.sin(this.deathAngle) * r, body.y + h, body.z + Math.cos(this.deathAngle) * r);
+    this.camera.lookAt(body.x, body.y + 0.15, body.z);
     if (this.dead! < DEATH_SECONDS) return;
     this.dead = null;
+    this.myPose = 'idle';
     const p = sidewalkSpot(this.eye, this.layout!, this.walkBoxes, this.walkArea!);
     this.eye.x = p.x;
     this.eye.z = p.z;
     this.eye.y = this.groundAt(p) + EYE_HEIGHT;
+    // 鏡頭轉回水平看出去（死亡鏡頭是往下看屍體的）
+    this.camera.position.copy(this.eye);
+    this.camera.lookAt(this.eye.x + Math.sin(this.deathAngle + Math.PI), this.eye.y, this.eye.z + Math.cos(this.deathAngle + Math.PI));
+    this.events.death(false);
   }
 
   // 滑停的被撞車倒數，到了就移出車流並重畫車
@@ -2073,15 +2113,17 @@ export class CityScene {
     else if (this.mode === 'walk' && this.dead !== null) this.updateDeath(dt);
     else if (this.mode === 'walk') this.walk(dt);
     else this.controls.update();
-    this.updatePeers(dt);
-    this.slideCars(dt);
+    // 死亡畫面慢動作（S33）：只有自己一個人在城裡時才放慢世界——有別人時車流是共用的，放慢會拖到大家（主機）或被主機的車流一直拉回去
+    const world = this.dead !== null && !this.peers.size ? dt * DEATH_SLOWMO : dt;
+    this.updatePeers(world);
+    this.slideCars(world);
     this.fadeSkids(dt);
     // 燈號、車流用電腦時間（S32：每個分頁的燈號要一樣，performance.now 每個分頁從開啟時算起）
     const wall = Date.now() / 1000;
     this.updateSignals(wall);
     // 車照跑：俯瞰、行走、詳細面板開著都一樣（環境，不是單）
     if (this.traffic && this.carGroups.length) {
-      stepTraffic(this.traffic.state, dt, wall, this.obstacles());
+      stepTraffic(this.traffic.state, world, wall, this.obstacles());
       this.placeCars();
     }
     // 車這格動完才算提示，跟按 F 時看到的車位置一致

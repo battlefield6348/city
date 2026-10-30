@@ -3,7 +3,7 @@
 
 import { AVATARS, type Avatar } from './avatars';
 
-export const AVATAR_POSES = ['idle', 'walk', 'sprint', 'jump'] as const;
+export const AVATAR_POSES = ['idle', 'walk', 'sprint', 'jump', 'die'] as const;
 export type AvatarPose = (typeof AVATAR_POSES)[number];
 
 // off：離開城市頁（別人馬上移掉，不用等逾時）；orbit 只進在線名單，不畫在城裡

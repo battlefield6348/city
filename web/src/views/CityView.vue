@@ -108,6 +108,8 @@ const cityMode = ref<CityMode>('orbit');
 const locked = ref(false);
 // 靠近車可以按 F 上車、開車中的按鍵提示（場景有變才通知）
 const carHint = ref<CarHint>(null);
+// 被車撞死的死亡畫面（S33）：畫面轉灰、浮出大字，約 4 秒後場景復活時收掉
+const dead = ref(false);
 // 第三人稱的角色是登入者選的（存在帳號上，選單「選擇角色」改了馬上換）
 // watch 整個 user：每次存檔都換新物件，再選一次同一個也會呼叫（上次載入失敗時才會重試；成功過的同名不重載）
 const myAvatar = computed(() => (auth.user ? avatarOf(auth.user) : null));
@@ -124,7 +126,8 @@ onMounted(async () => {
       cityMode.value = m;
       locked.value = l;
     },
-    car: (h) => (carHint.value = h)
+    car: (h) => (carHint.value = h),
+    death: (d) => (dead.value = d)
   });
   if (import.meta.env.DEV) (window as unknown as { __city: CityScene }).__city = scene.value;
   scene.value.setTheme(theme.isDark);
@@ -328,7 +331,10 @@ onBeforeUnmount(offChange);
     </n-space>
 
     <n-spin :show="loading" class="stage-wrap">
-      <div ref="host" class="stage" data-testid="city-stage">
+      <div ref="host" class="stage" :class="{ 'stage--dead': dead }" data-testid="city-stage">
+        <div v-if="dead" class="wasted" data-testid="city-wasted" aria-live="assertive">
+          <div class="wasted-band"><span class="wasted-text">WASTED</span></div>
+        </div>
         <div v-if="tip" class="tip" :style="tipStyle">
           <div class="tip-key">{{ tip.b.key }} · {{ TYPE_LABELS[tip.b.type] }}</div>
           <div class="tip-summary">{{ tip.b.summary }}</div>
@@ -353,9 +359,9 @@ onBeforeUnmount(offChange);
             <n-button size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
         </div>
-        <div v-if="cityMode === 'walk'" class="crosshair" data-testid="crosshair" />
-        <div v-if="cityMode === 'walk' && !locked && !phoneOpen" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
-        <div v-if="carHint" class="car-hint" data-testid="car-hint">
+        <div v-if="cityMode === 'walk' && !dead" class="crosshair" data-testid="crosshair" />
+        <div v-if="cityMode === 'walk' && !locked && !phoneOpen && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
+        <div v-if="carHint && !dead" class="car-hint" data-testid="car-hint">
           {{ carHint === 'enter' ? '按 F 上車' : 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · F 下車' }}
         </div>
         <city-phone
@@ -514,6 +520,56 @@ onBeforeUnmount(offChange);
   font-size: 14px;
   white-space: nowrap;
   pointer-events: none;
+}
+/* 死亡畫面（S33）：canvas 轉灰變暗（慢慢轉過去），中間一條半透明黑帶浮出大字；不擋點擊 */
+.stage :deep(canvas) {
+  transition: filter 1.2s ease-out;
+}
+.stage--dead :deep(canvas) {
+  filter: grayscale(1) contrast(1.15) brightness(0.75);
+}
+.wasted {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+}
+.wasted-band {
+  width: 100%;
+  padding: 18px 0;
+  text-align: center;
+  background: linear-gradient(90deg, transparent, rgba(0, 0, 0, 0.62) 18%, rgba(0, 0, 0, 0.62) 82%, transparent);
+  opacity: 0;
+  animation: wasted-in 0.9s ease-out 0.7s forwards;
+}
+.wasted-text {
+  display: inline-block;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(40px, 9vw, 88px);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #c8312b;
+  text-shadow: 0 2px 0 #000, 0 0 18px rgba(0, 0, 0, 0.8);
+  transform: scale(1.25);
+  animation: wasted-text 0.9s ease-out 0.7s forwards;
+}
+@keyframes wasted-in {
+  to {
+    opacity: 1;
+  }
+}
+@keyframes wasted-text {
+  to {
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wasted-band,
+  .wasted-text {
+    animation-duration: 0.01s;
+  }
 }
 .legend {
   position: absolute;
