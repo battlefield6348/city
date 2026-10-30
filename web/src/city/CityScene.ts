@@ -1013,9 +1013,9 @@ export class CityScene {
     if (d) return { m: 'drive', x: r2(d.state.x), z: r2(d.state.z), h: r2(d.state.heading), v: d.car.variant, s: r2(Math.abs(d.state.speed)), a };
     const look = this.camera.getWorldDirection(new THREE.Vector3());
     const h = this.avatar?.root.rotation.y ?? Math.atan2(look.x, look.z);
-    // 頂樓、空中（S36）送離地高度；電梯裡當站在門口
+    // 頂樓、空中、下樓的電梯裡（S36）送離地高度（下樓時人還在屋頂上的位置，送 0 別人會看到站在建築裡）；上樓的電梯裡當站在門口
     const t = this.tower;
-    const j = t && t.phase !== 'up' && t.phase !== 'down' ? this.eye.y - EYE_HEIGHT - this.groundAt(this.eye) : this.jumpY;
+    const j = t && t.phase !== 'up' ? this.eye.y - EYE_HEIGHT - this.groundAt(this.eye) : this.jumpY;
     const g = this.weapon === 'punch' ? undefined : this.weapon;
     return { m: 'walk', x: r2(this.eye.x), z: r2(this.eye.z), h: r2(h), j: r2(j), p: this.myPose, a, g };
   }
@@ -1180,7 +1180,7 @@ export class CityScene {
 
   // 打得到的別人（S35）：走路中、沒倒地
   private fighters() {
-    return [...this.peers].filter(([, p]) => p.state.mode === 'walk' && p.state.pose !== 'die');
+    return [...this.peers].filter(([, p]) => p.state.mode === 'walk' && p.state.pose !== 'die' && p.state.jump < PEER_AIRBORNE);
   }
 
   // 載入完成：場景已經 dispose 就放掉，否則記下來並重建
@@ -1315,6 +1315,8 @@ export class CityScene {
     const b = layout?.buildings.find((x) => x.key === key);
     if (!layout || !b || !this.walkArea || !this.player()) return false;
     if (this.driving) this.getOut();
+    this.tower = null;
+    this.sync = null;
     const p = this.outsideDoor(b);
     const toward = new THREE.Vector3(b.x - p.x, 0, b.z - p.z);
     if (toward.lengthSq() < 1e-6) toward.set(b.x - this.eye.x, 0, b.z - this.eye.z);
@@ -1364,6 +1366,7 @@ export class CityScene {
     this.keys.clear();
     this.jumpY = this.jumpV = 0;
     this.myPose = 'idle'; // 別人看到站在門口等電梯，不是原地走路
+    this.stopAiming();
     // 準心只在走路時更新：門口對到的那棟浮框不收掉會一直留在頂樓、空中
     if (this.hovered !== null) this.setHovered(null);
     this.tower = { phase: t ? 'down' : 'up', b, start: performance.now() };
@@ -1695,7 +1698,9 @@ export class CityScene {
       this.dropSnackAt(q);
       return;
     }
-    this.eye.set(p.x, floor + EYE_HEIGHT, p.z);
+    // 落在地上：推出擋人的方框（只有藍圖樓層的建築、路燈、樹幹、停著的車都不在空中擋人的方框裡）
+    const q = roof ? p : landingSpot(p, this.walkBoxes, this.walkArea!);
+    this.eye.set(q.x, floor + EYE_HEIGHT, q.z);
     if (land === 'dead') this.die('fall');
     else if (roof) this.standOnRoof(roof, p);
   }
@@ -1837,7 +1842,7 @@ export class CityScene {
   // 上下車提示：有變才發事件（每格都會算）
   private updateCarHint() {
     let hint: CarHint = null;
-    if (this.mode === 'walk' && !this.flight && !this.paused) hint = this.driving ? 'drive' : this.nearestCar() ? 'enter' : null;
+    if (this.mode === 'walk' && !this.flight && !this.paused && !this.tower) hint = this.driving ? 'drive' : this.nearestCar() ? 'enter' : null;
     if (hint === this.carHint) return;
     this.carHint = hint;
     this.events.car(hint);
@@ -2173,6 +2178,7 @@ export class CityScene {
     this.stopAiming();
     this.keys.clear();
     this.tower = null;
+    this.sync = null;
     // 跳到一半被撞：屍體落回地上
     this.eye.y -= this.jumpY;
     this.jumpY = this.jumpV = 0;
@@ -2337,8 +2343,9 @@ export class CityScene {
   }
 
   // 能打人、被打的狀態：走路中（不是開車、飛行、看面板、死掉）
+  // 搭電梯、頂樓、空中（S36）先不能打也不會被打（使用者決定，之後可能再開放）
   private canFight() {
-    return this.mode === 'walk' && !this.driving && !this.flight && !this.paused && this.dead === null;
+    return this.mode === 'walk' && !this.driving && !this.flight && !this.paused && this.dead === null && !this.tower;
   }
 
   // 左鍵：拿拳頭出拳、拿槍開槍
