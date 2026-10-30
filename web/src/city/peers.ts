@@ -8,7 +8,7 @@ export const AVATAR_POSES = ['idle', 'walk', 'sprint', 'jump', 'die', 'punch', '
 export type AvatarPose = (typeof AVATAR_POSES)[number];
 
 // off：離開城市頁（別人馬上移掉，不用等逾時）；orbit 只進在線名單，不畫在城裡
-export type PeerMode = 'orbit' | 'walk' | 'drive' | 'off';
+export type PeerMode = 'orbit' | 'walk' | 'drive' | 'heli' | 'off'; // heli：開直升機（S35，j 是離地高度）
 
 export interface PeerState {
   mode: PeerMode;
@@ -66,7 +66,7 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
   const base: PeerState = { mode: 'off', x: 0, z: 0, heading: 0, jump: 0, pose: 'idle', variant: 0, avatar: null, hidden: d.bg === 1, speed: 0, gun: null };
   if (d.m === 'off') return base;
   if (d.m === 'orbit') return { ...base, mode: 'orbit', avatar };
-  if (d.m !== 'walk' && d.m !== 'drive') return null;
+  if (d.m !== 'walk' && d.m !== 'drive' && d.m !== 'heli') return null;
   if (!finite(d.x) || !finite(d.z) || !finite(d.h)) return null;
   const v = d.v;
   return {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Building, CityLayout, District } from './layout';
-import { CHUTE_SINK, GLIDE_SPEED, canClimb, landing, landsAlive, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
+import { CHUTE_SINK, GLIDE_SPEED, canClimb, helipadBuilding, landing, landsAlive, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
 import { moveWithin } from './walk';
 
 const building = (key: string, builtFloors: number, x: number, z: number): Building => ({
@@ -31,6 +31,20 @@ describe('canClimb', () => {
     expect(canClimb(building('X', 9, 0, 0))).toBe(false);
     // 總樓層夠、蓋好的不夠也不行（藍圖樓層站不上去）
     expect(canClimb({ ...building('X', 4, 0, 0), floors: 15 })).toBe(false);
+  });
+});
+
+describe('helipadBuilding', () => {
+  it('屋頂最高的那棟；不到 10 層也能從門口上去', () => {
+    expect(helipadBuilding(layout)?.key).toBe('A');
+    const low = { ...layout, buildings: [building('L', 3, 5, 9), building('M', 1, 5, 1)] } as CityLayout;
+    expect(helipadBuilding(low)?.key).toBe('L');
+    expect(towerAt({ x: 5, z: 9.7 }, low)?.key).toBe('L');
+    expect(helipadBuilding({ ...layout, buildings: [building('Z', 0, 0, 0)] } as CityLayout)).toBeNull();
+    // 上面還有藍圖樓層的不挑（直升機會包在藍圖裡），都有才挑整體最高的
+    const ghost = { ...building('G', 8, 5, 9), floors: 12 };
+    expect(helipadBuilding({ ...layout, buildings: [ghost, building('H', 4, 5, 1)] } as CityLayout)?.key).toBe('H');
+    expect(helipadBuilding({ ...layout, buildings: [ghost] } as CityLayout)?.key).toBe('G');
   });
 });
 

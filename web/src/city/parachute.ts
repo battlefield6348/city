@@ -40,12 +40,31 @@ export function door(b: Building, layout: CityLayout): { at: Point; out: Point }
   return { at: { x: b.x + (out.x * b.size) / 2, z: b.z + (out.z * b.size) / 2 }, out };
 }
 
-/** 站在哪棟能上頂樓的建築門口；都不是時 null。 */
+/**
+ * 停機坪那棟（直升機）：屋頂最高的建築，優先挑上面沒有藍圖樓層的（不然直升機包在半透明的藍圖樓層裡，截圖看到）；
+ * 都有藍圖樓層才挑整體最高的。一樣高照清單順序；沒有蓋好任何一層的建築時 null。
+ */
+export function helipadBuilding(layout: CityLayout): Building | null {
+  const tallest = (list: Building[]) => {
+    let best: Building | null = null;
+    let top = 0;
+    for (const b of list) {
+      const h = roofHeight(b, layout);
+      if (h > top) [best, top] = [b, h];
+    }
+    return best;
+  };
+  const built = layout.buildings.filter((b) => b.builtFloors > 0);
+  return tallest(built.filter((b) => b.builtFloors === b.floors)) ?? tallest(built);
+}
+
+/** 站在哪棟能上頂樓的建築門口；都不是時 null。停機坪那棟不到 TOWER_FLOORS 層也能上（直升機停在上面）。 */
 export function towerAt(p: Point, layout: CityLayout): Building | null {
   let best: Building | null = null;
   let bestDist = DOOR_RANGE;
+  const pad = helipadBuilding(layout);
   for (const b of layout.buildings) {
-    if (!canClimb(b)) continue;
+    if (!canClimb(b) && b !== pad) continue;
     const { at } = door(b, layout);
     const dist = Math.hypot(p.x - at.x, p.z - at.z);
     if (dist < bestDist) {

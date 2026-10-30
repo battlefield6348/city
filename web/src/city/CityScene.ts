@@ -12,7 +12,9 @@ import { avatarModelUrl, type Avatar } from './avatars';
 import { addCar, carPose, createTraffic, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
 import { CAR_HALF_LEN, CAR_HALF_W, CAR_RADIUS, carBox, carExtent, drive, KILL_SPEED, knock, runOver, slide, stopAtCars, stopAtPeople, stronger, touchesCar, type DriveState, type Pose, type Slide } from './drive';
 import { blockers, clearDistance, grow, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, sidewalkSpot, walkBounds, type Box, type Point } from './walk';
-import { cushions, door, landing, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
+import { cushions, door, helipadBuilding, landing, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
+import { AUTO_SINK, grounded, HELI_SPEED, stepHeli, type HeliState } from './heli';
+import { makeHeli, makeHelipad, type HeliModel } from './heliModel';
 import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, eatSnack, packSnacks, type Snack, type SnackDrop } from './snacks';
 import { approach, type AvatarPose, type PeerState, type PeerWire } from './peers';
 import { GUN_RESPAWN, GUNS, gunSpots, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, DEFAULT_LOADOUT, type Loadout, MAG, MAX_HP, nearSpot, PICK_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type GunSpot, type Hit, type Pickup, type Weapon } from './combat';
@@ -172,6 +174,14 @@ const REAR_AXLE = 0.4; // 後輪在車身中心後方多遠（車長約 1.2）
 const REAR_TRACK = 0.22; // 兩個後輪各離中心線多遠（車寬約 0.6）
 const DRIVE_STEP = 1 / 60; // 開車每格切成不超過這麼長的小步算
 const CHASE_FOLLOW = 8; // 追車鏡頭每秒往目標位置靠近的比例
+// 直升機（S35）
+const HELI_RADIUS = 0.3; // 算腳下有沒有建築時機身多寬（太大的話貼著建築降落會停在半空）
+const HELI_ENTER = 0.9; // 離直升機多近按 F 上得去
+const HELI_EXIT = 0.6; // 下機站到機身左邊多遠
+const HELI_CAM_DISTANCE = 3.2; // 開直升機的鏡頭在機尾後多遠、多高
+const HELI_CAM_HEIGHT = 1.3;
+const ROTOR_SPEED = 28; // 旋翼轉速（弧度／秒）
+const HELI_TILT = 0.22; // 全速往前時機頭往下壓多少（弧度）
 const CHASE_DRIFT_FOLLOW = 3; // 拉手煞車時
 const CHASE_PITCH = [-0.25, 0.9] as const; // 開車時滑鼠上下看的範圍（弧度，正的是鏡頭抬高往下看）
 const CHASE_RECENTER_DELAY = 1.5; // 開車時滑鼠停幾秒後鏡頭轉回車後
@@ -620,7 +630,8 @@ export interface CitySceneEvents {
   hitMarker: (kill: boolean) => void;
 }
 
-export type CarHint = 'enter' | 'drive' | null;
+// heli：直升機旁邊可以按 F 上機；pilot：開直升機中（S35）
+export type CarHint = 'enter' | 'drive' | 'heli' | 'pilot' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -656,6 +667,7 @@ interface Peer {
   lift: number;
   canopy: THREE.Group | null;
   held?: Held | null; // 手上的槍（S35-3）
+  heli?: HeliModel | null; // 開著的直升機（S35）
 }
 
 // 模型的一個 mesh：節點位移已烘進幾何
@@ -893,6 +905,9 @@ export class CityScene {
   private booms: { group: THREE.Group; y: number; age: number }[] = [];
   private myBooms: [number, number, number][] = [];
   private shake = 0;
+  // 直升機（S35）：停機坪在屋頂最高那棟；heli 跨重建保留（停在哪就在哪），piloting 是自己在開
+  private heli: (HeliModel & { state: HeliState; spin: number }) | null = null;
+  private piloting = false;
   private loadout: Loadout = DEFAULT_LOADOUT;
   private rockets: { obj: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t: number; len: number; puffAt: number }[] = [];
   private puffs: { mesh: THREE.Mesh; age: number; size: number }[] = [];
@@ -1088,6 +1103,8 @@ export class CityScene {
     const a = this.avatarName ?? undefined;
     if (this.mode !== 'walk' || this.flight) return { m: 'orbit', a };
     const r2 = (n: number) => Math.round(n * 100) / 100;
+    const hs = this.piloting && this.heli?.state;
+    if (hs) return { m: 'heli', x: r2(hs.x), z: r2(hs.z), h: r2(hs.heading), j: r2(hs.y - this.groundAt(hs)), a };
     const d = this.driving;
     if (d) return { m: 'drive', x: r2(d.state.x), z: r2(d.state.z), h: r2(d.state.heading), v: d.car.variant, s: r2(Math.abs(d.state.speed)), a };
     const look = this.camera.getWorldDirection(new THREE.Vector3());
@@ -1101,7 +1118,7 @@ export class CityScene {
 
   /** 別人的狀態（S32）：走路畫角色、開車畫車，頭上有名牌；不是走路、開車就移掉。 */
   setPeer(id: number, name: string, avatar: Avatar, state: PeerState) {
-    if (state.mode !== 'walk' && state.mode !== 'drive') return this.removePeer(id);
+    if (state.mode !== 'walk' && state.mode !== 'drive' && state.mode !== 'heli') return this.removePeer(id);
     let p = this.peers.get(id);
     if (!p) {
       const el = document.createElement('div');
@@ -1122,9 +1139,19 @@ export class CityScene {
     const at = this.recentHits.get(id);
     if (state.pose === 'die' && p.state.pose !== 'die' && at !== undefined && performance.now() / 1000 - at < KILL_WINDOW) this.events.hitMarker(true);
     p.state = state;
+    if (state.mode !== 'heli' && p.heli) this.dropPeerHeli(p);
     if (state.mode === 'walk') {
       this.dropPeerCar(p);
       this.loadPeerRig(id, p, avatar);
+    } else if (state.mode === 'heli') {
+      // 別人開的直升機（S35）：每個人自己城裡停機坪上那台不同步（shortcut），這裡只畫正在開的
+      this.dropPeerRig(p);
+      this.dropPeerCar(p);
+      if (!p.heli) {
+        p.heli = makeHeli();
+        p.heli.obj.rotation.order = 'YXZ';
+        this.scene.add(p.heli.obj);
+      }
     } else {
       this.dropPeerRig(p);
       // 車模型還沒載入時 car 是 null，下一則再試
@@ -1155,6 +1182,7 @@ export class CityScene {
   removePeer(id: number) {
     const p = this.peers.get(id);
     if (!p) return;
+    this.dropPeerHeli(p);
     this.dropPeerRig(p);
     this.dropPeerCar(p);
     if (p.canopy) {
@@ -1207,6 +1235,11 @@ export class CityScene {
     return { obj, variant, lift: carLift(meshes) };
   }
 
+  private dropPeerHeli(p: Peer) {
+    if (p.heli) dropModel(this.scene, p.heli.obj);
+    p.heli = null;
+  }
+
   private dropPeerCar(p: Peer) {
     if (!p.car) return;
     this.scene.remove(p.car.obj);
@@ -1237,6 +1270,12 @@ export class CityScene {
         p.car.obj.position.set(x, p.car.lift, z);
         p.car.obj.rotation.set(0, heading, 0);
       }
+      if (p.heli) {
+        p.heli.obj.position.set(x, ground + p.lift, z);
+        p.heli.obj.rotation.set(0, heading, 0);
+        p.heli.rotor.rotation.y += ROTOR_SPEED * dt;
+        p.heli.tail.rotation.x += ROTOR_SPEED * 1.5 * dt;
+      }
       const chute = p.state.mode === 'walk' && p.state.pose === 'chute';
       if (chute && !p.canopy) this.scene.add((p.canopy = makeCanopy()));
       if (p.canopy) {
@@ -1244,7 +1283,8 @@ export class CityScene {
         updateCanopy(p.canopy, x, ground + p.lift, z, heading, dt);
       }
       const above = chute ? CANOPY_RIM_Y + 0.3 : AVATAR_HEIGHT;
-      p.tag.position.set(x, ground + (p.state.mode === 'drive' ? PEER_CAR_TAG : above + PEER_TAG_GAP + p.lift), z);
+      const tagY = p.state.mode === 'drive' ? PEER_CAR_TAG : p.state.mode === 'heli' ? p.lift + 0.9 : above + PEER_TAG_GAP + p.lift;
+      p.tag.position.set(x, ground + tagY, z);
     }
   }
 
@@ -1299,6 +1339,7 @@ export class CityScene {
     this.driveBoxes = [...blockers(layout, 0), ...propBlockers(layout, 0)];
     this.walkArea = walkBounds(layout);
     this.placeGuns(layout);
+    this.placeHeli(layout);
     // 停著的車被新建築占住（例如停在 To Do 空地、後來加了子任務）就推出去
     const area = this.walkArea;
     for (const c of this.traffic?.state.cars ?? []) {
@@ -1315,7 +1356,7 @@ export class CityScene {
         if (b && b.builtFloors === t.b.builtFloors && b.x === t.b.x && b.z === t.b.z && b.size === t.b.size) t.b = b;
         else this.leaveTower(b ?? t.b);
       }
-      if (!this.flight && !this.tower) this.settle();
+      if (!this.flight && !this.tower && !this.piloting) this.settle();
       return;
     }
     if (fitCamera && this.mode === 'orbit') {
@@ -1394,6 +1435,7 @@ export class CityScene {
     const b = layout?.buildings.find((x) => x.key === key);
     if (!layout || !b || !this.walkArea || !this.player()) return false;
     if (this.driving) this.getOut();
+    this.piloting = false;
     this.tower = null;
     this.sync = null;
     const p = this.outsideDoor(b);
@@ -1787,7 +1829,7 @@ export class CityScene {
   // 提示有變才通知；門口只在走路（沒開車、沒死、沒在飛）時算
   private updateTowerHint() {
     const t = this.tower;
-    const walking = this.mode === 'walk' && !this.driving && !this.flight && this.dead === null && !!this.layout;
+    const walking = this.mode === 'walk' && !this.driving && !this.piloting && !this.flight && this.dead === null && !!this.layout;
     this.nearTower = !t && walking ? towerAt(this.eye, this.layout!) : null;
     let hint: TowerHint = null;
     if (walking) {
@@ -1812,6 +1854,7 @@ export class CityScene {
     if (this.mode !== 'walk' || !this.orbitPose) return;
     const pose = this.orbitPose;
     if (this.driving) this.getOut();
+    this.piloting = false; // 直升機留在原地、自己慢慢降落
     if (this.dead !== null) this.revive();
     this.stopAiming();
     this.tower = null;
@@ -1923,7 +1966,9 @@ export class CityScene {
   // 上下車提示：有變才發事件（每格都會算）
   private updateCarHint() {
     let hint: CarHint = null;
-    if (this.mode === 'walk' && !this.flight && !this.paused && !this.tower) hint = this.driving ? 'drive' : this.nearestCar() ? 'enter' : null;
+    if (this.mode === 'walk' && !this.flight && !this.paused) {
+      hint = this.piloting ? 'pilot' : this.nearHeli() ? 'heli' : this.tower ? null : this.driving ? 'drive' : this.nearestCar() ? 'enter' : null;
+    }
     if (hint === this.carHint) return;
     this.carHint = hint;
     this.events.car(hint);
@@ -2231,7 +2276,7 @@ export class CityScene {
 
   // 走路時被車撞（S33）：車流的車、滑行中的車、別人開的車；往人衝過來的速度超過 KILL_SPEED 撞死，其他碰到的把人推到車身外
   private checkRunOver() {
-    if (this.mode !== 'walk' || this.driving || this.flight || this.tower || this.paused || this.dead !== null || !this.walkArea) return;
+    if (this.mode !== 'walk' || this.driving || this.piloting || this.flight || this.tower || this.paused || this.dead !== null || !this.walkArea) return;
     const tr = this.traffic?.state;
     // 每台在動的車的實際速度：車流照車頭方向、滑行的照滑的方向、別人開的照車頭方向（shortcut: 別人倒車撞人會被當成往前，要準再讓他送有正負的車速）
     const forward = (pose: { heading: number }, v: number) => ({ x: Math.sin(pose.heading) * v, z: Math.cos(pose.heading) * v });
@@ -2315,6 +2360,109 @@ export class CityScene {
   }
 
   // 佈局變了重新放藏槍點的槍（S35-2）：不在 city 群組，自己釋放
+  // 停機坪（S35）：屋頂最高那棟的屋頂中央畫停機坪（在 city 群組，重建時一起清）；直升機第一次才放上去，之後停在哪就在哪
+  private placeHeli(layout: CityLayout) {
+    const pad = helipadBuilding(layout);
+    if (!pad) return;
+    const top = this.roofTop(pad);
+    const deck = makeHelipad(Math.min(pad.size * 0.85, 2.2));
+    deck.position.set(pad.x, top, pad.z);
+    this.city.add(deck);
+    if (!this.heli) {
+      const m = makeHeli();
+      m.obj.rotation.order = 'YXZ';
+      this.scene.add(m.obj);
+      this.heli = { ...m, state: { x: pad.x, y: top, z: pad.z, heading: 0, vx: 0, vz: 0 }, spin: 0 };
+    }
+    // 重建後腳下變高（建築長高）就抬上去
+    const s = this.heli.state;
+    s.y = Math.max(s.y, this.heliFloor(s));
+  }
+
+  // 直升機腳下最高的地面或屋頂（機身範圍內，藍圖樓層不算）
+  private heliFloor = (p: Point) => {
+    let top = this.groundAt(p);
+    for (const b of this.layout?.buildings ?? []) {
+      if (b.builtFloors <= 0) continue;
+      const h = b.size / 2 + HELI_RADIUS;
+      if (Math.abs(p.x - b.x) < h && Math.abs(p.z - b.z) < h) top = Math.max(top, this.roofTop(b));
+    }
+    return top;
+  };
+
+  // 停著的直升機旁邊、按 F 上得去：走路（含站在頂樓）、跟機身差不多高
+  private nearHeli() {
+    const h = this.heli;
+    if (!h || this.piloting || this.driving || this.dead !== null || this.flight || (this.tower && this.tower.phase !== 'roof')) return false;
+    const s = h.state;
+    return Math.hypot(s.x - this.eye.x, s.z - this.eye.z) < HELI_ENTER && Math.abs(this.eye.y - EYE_HEIGHT - s.y) < 0.5 && grounded(s, this.heliFloor);
+  }
+
+  private boardHeli() {
+    this.stopAiming();
+    this.tower = null;
+    this.sync = null;
+    this.piloting = true;
+    this.keys.clear();
+    this.jumpY = this.jumpV = 0;
+    if (this.hovered !== null) this.setHovered(null);
+  }
+
+  // 下機（要著陸才行）：站到機身左邊；停在屋頂上就是站在那棟頂樓（可以搭電梯下樓），地上被擋就推出去
+  private leaveHeli() {
+    const s = this.heli!.state;
+    if (!grounded(s, this.heliFloor)) return;
+    this.piloting = false;
+    this.keys.clear();
+    const out = { x: s.x + Math.cos(s.heading) * HELI_EXIT, z: s.z - Math.sin(s.heading) * HELI_EXIT };
+    const roof = this.layout?.buildings.find((b) => b.builtFloors > 0 && Math.abs(s.x - b.x) < b.size / 2 && Math.abs(s.z - b.z) < b.size / 2 && Math.abs(this.roofTop(b) - s.y) < 0.05);
+    if (roof) this.standOnRoof(roof, out);
+    else {
+      const p = landingSpot(out, this.walkBoxes, this.walkArea!);
+      this.eye.set(p.x, this.groundAt(p) + EYE_HEIGHT, p.z);
+    }
+    this.avatar?.root.rotation.set(0, s.heading, 0);
+    this.camera.position.copy(this.eye);
+    this.camera.lookAt(this.eye.x + Math.sin(s.heading), this.eye.y, this.eye.z + Math.cos(s.heading));
+  }
+
+  // F：開直升機時下機；直升機旁邊上機；其他照舊上下車（頂樓、空中不能上車）
+  private pressF() {
+    if (this.piloting) return this.leaveHeli();
+    if (this.nearHeli()) return this.boardHeli();
+    if (!this.tower) this.toggleCar();
+  }
+
+  // 開直升機（S35）：W／S 前後、A／D 轉向、空白鍵上升、Shift 下降；鏡頭在機尾後上方跟著
+  private flyHeli(dt: number) {
+    const h = this.heli!;
+    const [fw, st] = moveInput(this.keys);
+    const lift = (this.keys.has('Space') ? 1 : 0) - (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 1 : 0);
+    h.state = stepHeli(h.state, { throttle: Math.sign(fw), yaw: -Math.sign(st), lift }, dt, this.heliFloor, this.walkArea!);
+    const s = h.state;
+    this.eye.set(s.x, s.y + EYE_HEIGHT, s.z);
+    const f = new THREE.Vector3(Math.sin(s.heading), 0, Math.cos(s.heading));
+    const want = new THREE.Vector3(s.x, s.y + HELI_CAM_HEIGHT, s.z).addScaledVector(f, -HELI_CAM_DISTANCE);
+    this.camera.position.lerp(want, Math.min(1, dt * CHASE_FOLLOW));
+    this.camera.lookAt(s.x + f.x * 2, s.y + 0.3, s.z + f.z * 2);
+    this.updateSigns();
+  }
+
+  // 每格：沒人開的直升機慢慢降到腳下；旋翼在飛時轉、停了慢慢停；往前飛時機頭往下壓
+  private updateHeli(dt: number) {
+    const h = this.heli;
+    if (!h) return;
+    const s = h.state;
+    if (!this.piloting) s.y = Math.max(this.heliFloor(s), s.y - AUTO_SINK * dt);
+    const flying = this.piloting || !grounded(s, this.heliFloor);
+    h.spin += ((flying ? ROTOR_SPEED : 0) - h.spin) * Math.min(1, dt * (flying ? 1.5 : 0.5));
+    h.rotor.rotation.y += h.spin * dt;
+    h.tail.rotation.x += h.spin * 1.5 * dt;
+    h.obj.position.set(s.x, s.y, s.z);
+    const forward = s.vx * Math.sin(s.heading) + s.vz * Math.cos(s.heading);
+    h.obj.rotation.set((forward / HELI_SPEED) * HELI_TILT, s.heading, 0);
+  }
+
   private placeGuns(layout: CityLayout) {
     for (const o of this.gunProps) dropModel(this.scene, o);
     this.gunSpots = gunSpots(layout);
@@ -2449,7 +2597,7 @@ export class CityScene {
   // 能打人、被打的狀態：走路中（不是開車、飛行、看面板、死掉）
   // 搭電梯、頂樓、空中（S36）先不能打也不會被打（使用者決定，之後可能再開放）
   private canFight() {
-    return this.mode === 'walk' && !this.driving && !this.flight && !this.paused && this.dead === null && !this.tower;
+    return this.mode === 'walk' && !this.driving && !this.piloting && !this.flight && !this.paused && this.dead === null && !this.tower;
   }
 
   // 左鍵：拿拳頭出拳、拿槍開槍
@@ -2823,7 +2971,7 @@ export class CityScene {
 
   // 手上的槍：換槍時換模型；第一人稱在鏡頭右下角、第三人稱在角色右手附近；開車、死掉、狙擊鏡開著時不畫
   private updateHeld() {
-    const gun = this.weapon === 'punch' || this.mode !== 'walk' || this.driving || this.dead !== null ? null : this.weapon;
+    const gun = this.weapon === 'punch' || this.mode !== 'walk' || this.driving || this.piloting || this.dead !== null ? null : this.weapon;
     const h = (this.held = swapHeld(this.scene, this.held, gun));
     if (!h) return;
     h.obj.visible = !this.scoped && !this.flight;
@@ -3081,9 +3229,9 @@ export class CityScene {
     else if (this.dead !== null) return;
     // 飛行中不切：飛行目的地是起飛時照視角算好的，落地會跳一下
     else if (e.code === 'KeyV' && !this.flight) this.thirdPerson = !this.thirdPerson;
-    else if (e.code === 'KeyF' && !this.flight && !this.tower) this.toggleCar();
+    else if (e.code === 'KeyF' && !this.flight) this.pressF();
     // 搭電梯（S36）：E 是 S35 的開單，使用者決定電梯改按 R；不在電梯口、頂樓時 R 是換彈匣
-    else if (e.code === 'KeyR' && !this.flight && !this.driving) {
+    else if (e.code === 'KeyR' && !this.flight && !this.driving && !this.piloting) {
       if (!this.useElevator()) this.startReload();
     }
     // 換武器（S35-3）：按住 Tab 開選盤（鏡頭不轉，滑鼠移動是選格子）；1～4 快捷鍵使用者要拿掉，統一用選盤
@@ -3106,7 +3254,7 @@ export class CityScene {
       // 開車時按住是手煞車；走路時是跳（只能從地上起跳，按住不放不連跳）；頂樓是跳下、空中是開傘（S36）
       e.preventDefault(); // 不要捲動頁面
       const t = this.tower;
-      if (this.driving) this.keys.add(e.code);
+      if (this.driving || this.piloting) this.keys.add(e.code); // 開車是手煞車、開直升機是上升
       else if (e.repeat || this.flight) return;
       else if (t?.phase === 'roof') this.leapOff(t.b);
       else if (t?.phase === 'air') t.fall.chute = !t.fall.chute; // 再按一次收傘（使用者決定，可以再開）
@@ -3185,6 +3333,7 @@ export class CityScene {
     for (const t of this.bubbleTimers.values()) clearTimeout(t);
     this.selfBubble.element.remove();
     for (const o of this.gunProps) dropModel(this.scene, o);
+    if (this.heli) dropModel(this.scene, this.heli.obj);
     cancelAnimationFrame(this.frame);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
@@ -3504,7 +3653,7 @@ export class CityScene {
       // 死掉的人不擋（S33）
       if (d) list.push({ x: d.x, z: d.z, r: CAR_RADIUS });
       // 看詳細面板（暫停）時當一般障礙：車一直等，不會被撞（使用者決定）
-      else if (this.dead === null) list.push({ x: this.eye.x, z: this.eye.z, r: PLAYER_RADIUS, person: !this.paused });
+      else if (this.dead === null && !this.piloting) list.push({ x: this.eye.x, z: this.eye.z, r: PLAYER_RADIUS, person: !this.paused });
     }
     for (const p of this.peerPoses('walk')) list.push({ x: p.x, z: p.z, r: PLAYER_RADIUS, person: true });
     for (const p of this.peerPoses('drive')) list.push({ x: p.x, z: p.z, r: CAR_RADIUS });
@@ -3803,6 +3952,7 @@ export class CityScene {
     if (this.avatar) this.avatar.root.visible = false;
     this.canopy.visible = false;
     if (this.flight) this.updateFlight(now);
+    else if (this.mode === 'walk' && this.piloting) this.flyHeli(dt);
     else if (this.mode === 'walk' && this.driving) this.driveCar(dt);
     else if (this.mode === 'walk' && this.dead !== null) this.updateDeath(dt);
     else if (this.mode === 'walk' && this.tower) this.updateTower(dt, now);
@@ -3824,6 +3974,7 @@ export class CityScene {
     this.fadeSkids(dt);
     this.updateLeaves(world);
     this.updateSnacks(dt);
+    this.updateHeli(dt);
     // 燈號、車流用電腦時間（S32：每個分頁的燈號要一樣，performance.now 每個分頁從開啟時算起）
     const wall = Date.now() / 1000;
     this.updateSignals(wall);

@@ -119,8 +119,16 @@ const carHint = ref<CarHint>(null);
 const DRIVE_HINT_MS = 5000;
 const driveHintShown = ref(false);
 let driveHintTimer: ReturnType<typeof setTimeout> | undefined;
+// 開車、開直升機都是駕駛中（藏血條與槍）；按鍵說明只在剛上去時顯示一陣子
+const piloting = computed(() => carHint.value === 'drive' || carHint.value === 'pilot');
+const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
+  enter: '按 F 上車',
+  drive: 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · F 下車',
+  heli: '按 F 上直升機',
+  pilot: 'W／S 前進後退 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 落地後按 F 下機'
+};
 watch(carHint, (h, prev) => {
-  if (h !== 'drive' || prev === 'drive') return;
+  if ((h !== 'drive' && h !== 'pilot') || prev === h) return;
   driveHintShown.value = true;
   clearTimeout(driveHintTimer);
   driveHintTimer = setTimeout(() => (driveHintShown.value = false), DRIVE_HINT_MS);
@@ -362,7 +370,7 @@ interface OnlinePeer {
 const online = new Map<number, OnlinePeer>();
 // 有人進出、換模式才加一，名單才重算（seen 每則都會變，放進響應式的話每秒重排幾十次）
 const onlineVersion = ref(0);
-const MODE_LABELS: Partial<Record<PeerMode, string>> = { orbit: '俯瞰', walk: '走路', drive: '開車' };
+const MODE_LABELS: Partial<Record<PeerMode, string>> = { orbit: '俯瞰', walk: '走路', drive: '開車', heli: '直升機' };
 const roster = computed(() => {
   void onlineVersion.value;
   return [...online].map(([id, p]) => ({ id, name: people.nameOf(p.user), mode: MODE_LABELS[p.mode] })).sort((a, b) => a.name.localeCompare(b.name));
@@ -549,7 +557,7 @@ onBeforeUnmount(offChange);
         </div>
         <div v-if="cityMode === 'walk' && !dead" class="crosshair" data-testid="crosshair" />
         <!-- 血量（S35）：走路時下方中間；被打時整個畫面邊緣閃紅 -->
-        <div v-if="cityMode === 'walk' && !dead && carHint !== 'drive'" class="hp" role="meter" aria-label="血量" :aria-valuenow="Math.round(hp)" aria-valuemin="0" :aria-valuemax="MAX_HP" data-testid="city-hp">
+        <div v-if="cityMode === 'walk' && !dead && !piloting" class="hp" role="meter" aria-label="血量" :aria-valuenow="Math.round(hp)" aria-valuemin="0" :aria-valuemax="MAX_HP" data-testid="city-hp">
           <div class="hp-bar" :class="{ 'hp-bar--low': hp <= 40 }" :style="{ width: `${(hp / MAX_HP) * 100}%` }" />
         </div>
         <div v-if="hurtFlash" :key="hurtFlash" class="hurt-flash" />
@@ -570,13 +578,13 @@ onBeforeUnmount(offChange);
             <div v-if="it.w !== 'punch'" class="wheel-ammo">{{ ammo[it.w] ?? 0 }} / {{ reserve[it.w] ?? 0 }} 發</div>
           </div>
         </div>
-        <div v-if="cityMode === 'walk' && !dead && carHint !== 'drive' && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
+        <div v-if="cityMode === 'walk' && !dead && !piloting && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
           {{ GUN_LABELS[weapon] }} · {{ reloading ? '換彈匣中…' : `${ammo[weapon] ?? 0} / ${reserve[weapon] ?? 0}` }}
         </div>
         <div v-if="cityMode === 'walk' && !locked && !phoneOpen && !mapOpen && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
         <transition name="fade">
-          <div v-if="carHint && !dead && (carHint === 'enter' || driveHintShown)" class="car-hint" data-testid="car-hint">
-            {{ carHint === 'enter' ? '按 F 上車' : 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · F 下車' }}
+          <div v-if="carHint && !dead && (!piloting || driveHintShown)" class="car-hint" data-testid="car-hint">
+            {{ CAR_HINT_TEXT[carHint] }}
           </div>
         </transition>
         <div v-if="towerText && !dead" class="car-hint tower-hint" :class="{ 'tower-hint--alert': towerHint?.phase === 'fall' }" data-testid="tower-hint">
