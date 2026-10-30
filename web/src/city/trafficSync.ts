@@ -30,7 +30,8 @@ export interface TrafficWire {
 export type TrafficEvent =
   | { k: 'take'; i: number } // 搶走這台（主機把它移出車流並補一台）
   | { k: 'knock'; i: number; vx: number; vz: number; spin: number } // 撞開這台（速度是 knock() 算好的）
-  | { k: 'park'; x: number; z: number; h: number; v: number }; // 下車，車停在這裡
+  | { k: 'park'; x: number; z: number; h: number; v: number } // 下車，車停在這裡
+  | { k: 'gun'; i: number }; // 撿起這個藏槍點的槍（S35：主機照先撿先贏決定給誰）
 
 const MAX_CARS = 150; // 一台最多約 150 bytes（轉彎中、滑行中），150 台遠小於後端的 32KB
 const MAX_COORD = 10000;
@@ -150,5 +151,6 @@ export function parseTrafficEvent(data: unknown, variants: number): TrafficEvent
     return { k: 'knock', i: e.i, vx: e.vx, vz: e.vz, spin: e.spin };
   }
   if (e.k === 'park' && num(e.x) && num(e.z) && num(e.h) && int(e.v, 0, variants)) return { k: 'park', x: e.x, z: e.z, h: e.h, v: e.v };
+  if (e.k === 'gun' && int(e.i, 0, 1000)) return { k: 'gun', i: e.i };
   return null;
 }

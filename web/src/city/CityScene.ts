@@ -6,14 +6,14 @@ import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRe
 
 import type { IssueStatus, IssueType } from '@/api/issues';
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
-import { FLOOR_HEIGHT, MODELS, doorSide, pickModel, type Kit as ModelKit, type Side } from './model';
+import { DOOR_DIR, FLOOR_HEIGHT, MODELS, doorSide, pickModel, type Kit as ModelKit, type Side } from './model';
 import { lampPosts, LOT_PAD, ROAD, ROADSIDE, type Building, type CityLayout, type District, type SignalPost } from './layout';
 import { avatarModelUrl, type Avatar } from './avatars';
 import { addCar, carPose, createTraffic, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
 import { CAR_RADIUS, carBox, drive, KILL_SPEED, knock, runOver, slide, stopAtCars, stronger, type DriveState, type Slide } from './drive';
 import { blockers, clearDistance, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, sidewalkSpot, walkBounds, type Box, type Point } from './walk';
 import { approach, type AvatarPose, type PeerState, type PeerWire } from './peers';
-import { MAX_HP, punchTarget, regen, hurt, WEAPONS, type Weapon } from './combat';
+import { GUN_RESPAWN, gunSpots, MAG, MAX_HP, nearSpot, PICK_RANGE, punchTarget, regen, hurt, WEAPONS, type Gun, type GunSpot, type Pickup, type Weapon } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
 
 // 配色：SimCity 的分區色（住宅綠、商業藍、公共紫、工業琥珀）對應單的類型；其餘都是安靜的中性色
@@ -108,6 +108,8 @@ const KNOCK_REPEAT = 0.3;
 const DEATH_SECONDS = 4; // 被撞死後多久在旁邊的人行道復活（S33 使用者決定）
 const DEATH_SLOWMO = 0.3; // 死亡畫面的慢動作倍率
 const PUNCH_SECONDS = 0.4; // 出拳動作多久（這段時間 myPose 是 punch，別人也看得到）
+const GUN_LIFT = 0.06; // 藏槍點的槍離地多高
+const GUN_SPIN = 1.2; // 藏槍點的槍每秒轉多少（弧度；走近才看得出來）
 const KNOCKBACK = 0.08; // 被打往後退多遠（約 30 公分；0.15 時一拳就退出拳頭範圍、連打不到，瀏覽器實測抓到）
 // 死亡鏡頭：從屍體旁拉高、往後退，同時繞著屍體轉
 const DEATH_CAM_FROM = { r: 0.8, h: 0.4 };
@@ -132,7 +134,6 @@ const JUMP_SPEED = 2.15;
 const GRAVITY = 8.6;
 // 手機「前往」（S31）：站在門那面外面 TRAVEL_GAP（約 2 公尺），門朝哪面看 doorSide（n 是 −z）
 const TRAVEL_GAP = 0.55;
-const DOOR_DIR: Record<Side, Point> = { n: { x: 0, z: -1 }, s: { x: 0, z: 1 }, e: { x: 1, z: 0 }, w: { x: -1, z: 0 } };
 // 俯瞰與行走的相機、霧：行走時近處要看得清楚（near 小），遠處早點淡出
 interface View {
   fov: number;
@@ -219,6 +220,24 @@ function disposeObject(root: THREE.Object3D) {
   });
 }
 
+// 槍的樣子（S35）：用方塊拼，沿 +x 是槍管；真實大小放大 1.5 倍（手槍 20 公分在城裡只有 0.05 單位，藏在建築後面幾乎看不到）
+const GUN_PARTS: Record<Gun, [w: number, h: number, d: number, x: number, y: number][]> = {
+  pistol: [[0.08, 0.026, 0.02, 0, 0], [0.022, 0.045, 0.018, -0.025, -0.03]],
+  rifle: [[0.3, 0.035, 0.024, 0, 0], [0.025, 0.05, 0.02, -0.04, -0.035], [0.035, 0.06, 0.02, 0.03, -0.035], [0.09, 0.045, 0.022, -0.17, -0.005]],
+  sniper: [[0.42, 0.03, 0.022, 0, 0], [0.025, 0.05, 0.02, -0.08, -0.035], [0.11, 0.05, 0.024, -0.24, -0.01], [0.12, 0.026, 0.026, -0.02, 0.035]]
+};
+function gunModel(gun: Gun): THREE.Group {
+  const g = new THREE.Group();
+  for (const [w, h, d, x, y] of GUN_PARTS[gun]) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: gun === 'pistol' ? '#2f3237' : '#3a3d33' }));
+    m.position.set(x, y, 0);
+    m.castShadow = true;
+    g.add(m);
+  }
+  g.scale.setScalar(1.5);
+  return g;
+}
+
 // 角色：骨架動畫的 glTF 場景、動作（站／走／跑／跳）、目前的動作；自己和別人（S32）共用
 interface Rig {
   root: THREE.Object3D;
@@ -287,6 +306,8 @@ export interface CitySceneEvents {
   death: (dead: boolean) => void;
   // 血量變了（S35）：hurt 是這次是被打（畫面閃紅），回血、復活是 false
   hp: (hp: number, hurt: boolean) => void;
+  // 手上的武器或子彈變了（S35）：ammo 是身上每種槍剩幾發
+  weapon: (weapon: 'punch' | Gun, ammo: Partial<Record<Gun, number>>) => void;
 }
 
 export type CarHint = 'enter' | 'drive' | null;
@@ -505,6 +526,17 @@ export class CityScene {
   private hurtAt = 0;
   private attackAt = -Infinity;
   private hits: { to: number; w: Weapon }[] = [];
+  // 藏在城裡的槍（S35-2）：藏槍點（依佈局算，每個分頁一樣）、被撿走的（主機決定，until 是電腦時間）、每個點的模型
+  private gunSpots: GunSpot[] = [];
+  private pickups = new Map<number, Pickup>();
+  private gunProps: THREE.Object3D[] = [];
+  private connId: number | null = null;
+  // 不是主機時：已經給過自己的撿槍（點:until，主機每包都帶，不重複給）、送過撿槍請求的時間（1 秒內不重送）
+  private granted = new Set<string>();
+  private requested = new Map<number, number>();
+  // 身上每種槍剩幾發、拿在手上的
+  private ammo: Partial<Record<Gun, number>> = {};
+  private weapon: 'punch' | Gun = 'punch';
   private flight: {
     from: THREE.Vector3; to: THREE.Vector3; fromLook: THREE.Vector3; toLook: THREE.Vector3;
     fromFov: number; toFov: number; start: number; done: () => void;
@@ -808,6 +840,7 @@ export class CityScene {
     this.propBoxes = propBlockers(layout);
     this.driveBoxes = [...blockers(layout, CAR_RADIUS), ...propBlockers(layout, CAR_RADIUS)];
     this.walkArea = walkBounds(layout);
+    this.placeGuns(layout);
     // 停著的車被新建築占住（例如停在 To Do 空地、後來加了子任務）就推出去
     const area = this.walkArea;
     for (const c of this.traffic?.state.cars ?? []) {
@@ -1192,9 +1225,10 @@ export class CityScene {
   }
 
   /** 車流主機（S32-3）：在城市頁的人裡連線編號最小的；自己一個人或還沒連上時也是。 */
-  setTrafficHost(host: boolean, alone: boolean) {
+  setTrafficHost(host: boolean, alone: boolean, connId: number | null) {
     this.trafficHost = host;
     this.alone = alone;
+    this.connId = connId;
   }
 
   /** 主機要廣播的車流（不含自己正在開的車：別人從你的狀態看到它）。 */
@@ -1249,10 +1283,18 @@ export class CityScene {
   }
 
   /** 主機：處理別的分頁送來的搶車、撞車、停車（找不到那台、是自己正在開的就不理）。 */
-  applyTrafficEvent(data: unknown) {
+  applyTrafficEvent(data: unknown, from: number) {
     const e = parseTrafficEvent(data, CAR_VARIANTS);
     const tr = this.traffic?.state;
     if (!this.trafficHost || !e || !tr) return;
+    if (e.k === 'gun') {
+      // 先撿先贏；要真的站在那個點旁邊（照他送的位置，容許一點延遲）
+      const spot = this.gunSpots[e.i];
+      const by = this.peers.get(from)?.state;
+      if (!spot || this.gunTaken(e.i) || !by || Math.hypot(by.x - spot.x, by.z - spot.z) > PICK_RANGE * 3) return;
+      this.pickups.set(e.i, { until: Date.now() / 1000 + GUN_RESPAWN, by: from });
+      return;
+    }
     if (e.k === 'park') {
       const a = this.walkArea;
       if (!a || e.x < a.minX || e.x > a.maxX || e.z < a.minZ || e.z > a.maxZ) return;
@@ -1326,6 +1368,10 @@ export class CityScene {
 
   private die() {
     this.dead = 0;
+    // 身上的槍全部沒了（使用者決定，要再去找）
+    this.ammo = {};
+    this.weapon = 'punch';
+    this.events.weapon(this.weapon, {});
     this.keys.clear();
     // 跳到一半被撞：屍體落回地上
     this.eye.y -= this.jumpY;
@@ -1370,6 +1416,79 @@ export class CityScene {
     // 鏡頭轉回水平看出去（死亡鏡頭是往下看屍體的）
     this.camera.position.copy(this.eye);
     this.camera.lookAt(this.eye.x + Math.sin(this.deathAngle + Math.PI), this.eye.y, this.eye.z + Math.cos(this.deathAngle + Math.PI));
+  }
+
+  private gunTaken(i: number) {
+    return (this.pickups.get(i)?.until ?? 0) > Date.now() / 1000;
+  }
+
+  // 佈局變了重新放藏槍點的槍（S35-2）：不在 city 群組，自己釋放
+  private placeGuns(layout: CityLayout) {
+    for (const o of this.gunProps) {
+      this.scene.remove(o);
+      o.traverse((m) => {
+        if (!(m instanceof THREE.Mesh)) return;
+        m.geometry.dispose();
+        (m.material as THREE.Material).dispose();
+      });
+    }
+    this.gunSpots = gunSpots(layout);
+    this.gunProps = this.gunSpots.map((s) => {
+      const o = gunModel(s.gun);
+      o.position.set(s.x, this.groundAt(s) + GUN_LIFT, s.z);
+      this.scene.add(o);
+      return o;
+    });
+  }
+
+  // 每格：被撿走的藏起來、沒被撿的慢慢轉；主機把到時間的移掉（再出現）；走到旁邊就撿
+  private updateGuns(dt: number) {
+    const wall = Date.now() / 1000;
+    if (this.trafficHost) for (const [i, p] of this.pickups) if (p.until <= wall) this.pickups.delete(i);
+    this.gunProps.forEach((o, i) => {
+      o.visible = !this.gunTaken(i);
+      o.rotation.y += GUN_SPIN * dt;
+    });
+    if (!this.canFight()) return;
+    const i = nearSpot(this.eye, this.gunSpots, (k) => !this.gunTaken(k));
+    if (i === null) return;
+    if (this.trafficHost) {
+      this.pickups.set(i, { until: wall + GUN_RESPAWN, by: this.connId ?? 0 });
+      return this.giveGun(this.gunSpots[i]!.gun);
+    }
+    const now = performance.now() / 1000;
+    if (now - (this.requested.get(i) ?? -Infinity) < 1) return;
+    this.requested.set(i, now);
+    this.trafficEvents.push({ k: 'gun', i });
+  }
+
+  // 撿到槍：子彈補滿、拿在手上
+  private giveGun(gun: Gun) {
+    this.ammo[gun] = MAG[gun];
+    this.weapon = gun;
+    this.events.weapon(this.weapon, { ...this.ammo });
+  }
+
+  /** 主機要廣播的被撿走清單 `[點, until, 誰]`。 */
+  pickupState(): [number, number, number][] {
+    return [...this.pickups].map(([i, p]) => [i, Math.round(p.until * 10) / 10, p.by]);
+  }
+
+  /** 藏槍點有幾個（CityView 驗主機送的清單用）。 */
+  gunCount() {
+    return this.gunSpots.length;
+  }
+
+  /** 不是主機：照主機的被撿走清單；裡面是自己撿到、還沒給過的就給。 */
+  applyPickups(list: Map<number, Pickup>) {
+    if (this.trafficHost) return;
+    this.pickups = list;
+    for (const [i, p] of list) {
+      const key = `${i}:${p.until}`;
+      if (p.by !== this.connId || this.granted.has(key) || !this.gunSpots[i]) continue;
+      this.granted.add(key);
+      this.giveGun(this.gunSpots[i]!.gun);
+    }
   }
 
   private revive() {
@@ -1643,6 +1762,7 @@ export class CityScene {
     if (this.carKit) disposeKit(this.carKit);
     this.dropAvatar();
     for (const id of [...this.peers.keys()]) this.removePeer(id);
+    for (const o of this.gunProps) o.traverse((m) => m instanceof THREE.Mesh && (m.geometry.dispose(), (m.material as THREE.Material).dispose()));
     cancelAnimationFrame(this.frame);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
@@ -2219,6 +2339,7 @@ export class CityScene {
     const world = this.dead !== null && this.alone ? dt * DEATH_SLOWMO : dt;
     this.updatePeers(world);
     this.updateHp(dt);
+    this.updateGuns(dt);
     this.slideCars(world);
     this.fadeSkids(dt);
     // 燈號、車流用電腦時間（S32：每個分頁的燈號要一樣，performance.now 每個分頁從開啟時算起）

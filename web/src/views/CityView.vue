@@ -15,7 +15,7 @@ import CityPhone from '@/city/CityPhone.vue';
 import { CAR_VARIANTS, CityScene, isEditable, type CarHint, type CityMode } from '@/city/CityScene';
 import { layoutCity, type Building } from '@/city/layout';
 import { IDLE_EVERY, parsePeer, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
-import { allowHit, MAX_HP, parseHits, type Weapon } from '@/city/combat';
+import { allowHit, GUN_LABELS, MAX_HP, parseHits, parsePickups, type Gun, type Weapon } from '@/city/combat';
 import { myTasks } from '@/city/phone';
 import type { TrafficEvent, TrafficWire } from '@/city/trafficSync';
 import type { Point } from '@/city/walk';
@@ -118,6 +118,9 @@ const dead = ref(false);
 // 血量（S35）：被打時 hurtFlash 加一，閃紅的元素換 key 重播動畫
 const hp = ref(MAX_HP);
 const hurtFlash = ref(0);
+// 手上的武器與身上每種槍的子彈（S35）
+const weapon = ref<'punch' | Gun>('punch');
+const ammo = ref<Partial<Record<Gun, number>>>({});
 // 第三人稱的角色是登入者選的（存在帳號上，選單「選擇角色」改了馬上換）
 // watch 整個 user：每次存檔都換新物件，再選一次同一個也會呼叫（上次載入失敗時才會重試；成功過的同名不重載）
 const myAvatar = computed(() => (auth.user ? avatarOf(auth.user) : null));
@@ -136,6 +139,10 @@ onMounted(async () => {
     },
     car: (h) => (carHint.value = h),
     death: (d) => (dead.value = d),
+    weapon: (w, a) => {
+      weapon.value = w;
+      ammo.value = a;
+    },
     hp: (h, hurt) => {
       hp.value = h;
       if (hurt) hurtFlash.value++;
@@ -294,8 +301,13 @@ const offCity = onCity((e) => {
   // 主機的車流照著校正；別人的搶車、撞車、停車由主機算（scene 裡都會再驗）。主機換了馬上告訴場景，不等下一次送
   const d = e.data as { t?: unknown; e?: unknown };
   const { host, me } = trafficHost();
-  scene.value?.setTrafficHost(me, !online.size);
+  scene.value?.setTrafficHost(me, !online.size, connectionId());
   if (!me && e.from === host && d.t) scene.value?.applyTraffic(d.t);
+  // 藏槍點被誰撿走（S35-2）：主機帶 gp
+  if (!me && e.from === host && scene.value) {
+    const gp = parsePickups(e.data, scene.value.gunCount());
+    if (gp) scene.value.applyPickups(gp);
+  }
   // 打給自己的（S35）：傷害照武器由場景算；同一人同一種武器比冷卻快太多的不算
   const now = performance.now() / 1000;
   for (const w of parseHits(e.data, connectionId() ?? -1)) {
@@ -308,7 +320,7 @@ const offCity = onCity((e) => {
     for (const ev of d.e.slice(0, MAX_EVENTS)) {
       if (peer.events >= EVENTS_PER_SECOND) break;
       peer.events++;
-      scene.value?.applyTrafficEvent(ev);
+      scene.value?.applyTrafficEvent(ev, e.from);
     }
   }
 });
@@ -331,8 +343,13 @@ const presence = setInterval(() => {
   const sc = scene.value;
   if (!sc) return;
   const { me: host } = trafficHost();
-  sc.setTrafficHost(host, !online.size);
-  const state: ReturnType<typeof sc.myState> & { e?: TrafficEvent[]; t?: TrafficWire; hit?: { to: number; w: Weapon }[] } = sc.myState();
+  sc.setTrafficHost(host, !online.size, connectionId());
+  const state: ReturnType<typeof sc.myState> & {
+    e?: TrafficEvent[];
+    t?: TrafficWire;
+    hit?: { to: number; w: Weapon }[];
+    gp?: [number, number, number][];
+  } = sc.myState();
   if (document.hidden) state.bg = 1;
   pending.push(...sc.takeTrafficEvents());
   if (pending.length) state.e = pending.slice(0, MAX_EVENTS);
@@ -341,6 +358,7 @@ const presence = setInterval(() => {
   const json = JSON.stringify(state);
   // 主機有人在看時每次都帶整個車流
   const traffic = host && online.size ? sc.trafficSnapshot() : null;
+  if (traffic) state.gp = sc.pickupState();
   // 有打中人時一定送（兩拳的內容可能一模一樣，照「沒變就不送」會晚一秒才到）
   if (!traffic && !state.hit && json === lastSent && now - sentAt < IDLE_EVERY * 1000) return;
   if (!sendCity(traffic ? { ...state, t: traffic } : state)) return;
@@ -414,6 +432,9 @@ onBeforeUnmount(offChange);
           <div class="hp-bar" :class="{ 'hp-bar--low': hp <= 40 }" :style="{ width: `${(hp / MAX_HP) * 100}%` }" />
         </div>
         <div v-if="hurtFlash" :key="hurtFlash" class="hurt-flash" />
+        <div v-if="cityMode === 'walk' && !dead && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
+          {{ GUN_LABELS[weapon] }} · {{ ammo[weapon] ?? 0 }}
+        </div>
         <div v-if="cityMode === 'walk' && !locked && !phoneOpen && !mapOpen && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
         <div v-if="carHint && !dead" class="car-hint" data-testid="car-hint">
           {{ carHint === 'enter' ? '按 F 上車' : 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · F 下車' }}
@@ -603,6 +624,20 @@ onBeforeUnmount(offChange);
 }
 .hp-bar--low {
   background: #e0473a;
+}
+/* 手上的槍與子彈：血條上方 */
+.weapon-label {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: 34px;
+  transform: translateX(-50%);
+  background: var(--iini-overlay);
+  color: var(--iini-text-strong);
+  border-radius: 6px;
+  padding: 2px 10px;
+  font-size: 13px;
+  pointer-events: none;
 }
 /* 被打：畫面邊緣閃一下紅 */
 .hurt-flash {

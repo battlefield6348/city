@@ -1,6 +1,25 @@
 import { describe, expect, it } from 'vitest';
 
-import { MAX_HP, PUNCH_RANGE, WEAPONS, allowHit, hurt, parseHits, punchTarget, regen } from './combat';
+import type { IssueSummary } from '@/api/issues';
+import { MAX_HP, PICK_RANGE, PUNCH_RANGE, WEAPONS, allowHit, gunSpots, hurt, nearSpot, parseHits, parsePickups, punchTarget, regen } from './combat';
+import { layoutCity } from './layout';
+import { DOOR_DIR, doorSide } from './model';
+import { blockers, propBlockers } from './walk';
+
+function city(n: number) {
+  const list: IssueSummary[] = [];
+  const add = (key: string, type: IssueSummary['type'], parent: string | null) =>
+    list.push({
+      key, type, status: 'done', priority: 'medium', summary: key, parent_key: parent, assignee_id: null, reporter_id: null,
+      labels: [], due_date: null, sprint_id: null, story_points: null, children_total: 0, children_done: 0,
+      created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z', deleted_at: null
+    });
+  for (let e = 1; e <= 4; e++) {
+    add(`IINI-${e}`, 'epic', null);
+    for (let i = 0; i < n; i++) add(`IINI-${e}0${i}`, 'story', `IINI-${e}`);
+  }
+  return layoutCity(list);
+}
 
 describe('血量', () => {
   it('拳頭一拳 20，5 拳倒地（到 0 為止）', () => {
@@ -56,5 +75,48 @@ describe('allowHit（出手頻率上限）', () => {
     expect(allowHit(undefined, 10, 'punch')).toBe(true);
     expect(allowHit(10, 10 + cd, 'punch')).toBe(true);
     expect(allowHit(10, 10 + cd * 0.3, 'punch')).toBe(false);
+  });
+});
+
+describe('gunSpots（藏槍點）', () => {
+  it('同佈局同結果，3～9 個，三種槍都有', () => {
+    const layout = city(12);
+    const spots = gunSpots(layout);
+    expect(gunSpots(layout)).toEqual(spots);
+    expect(spots.length).toBeGreaterThanOrEqual(3);
+    expect(spots.length).toBeLessThanOrEqual(9);
+    expect(new Set(spots.map((s) => s.gun))).toEqual(new Set(['pistol', 'rifle', 'sniper']));
+  });
+
+  it('藏在建築背面（門的反方向）、在街區裡、沒被建築或物體擋住', () => {
+    for (const n of [4, 12, 25]) {
+      const layout = city(n);
+      const boxes = [...blockers(layout, 0), ...propBlockers(layout, 0)];
+      for (const s of gunSpots(layout)) {
+        expect(boxes.some((b) => s.x > b.minX && s.x < b.maxX && s.z > b.minZ && s.z < b.maxZ)).toBe(false);
+        const d = layout.districts.find((d) => s.x > d.x && s.x < d.x + d.width && s.z > d.z && s.z < d.z + d.depth);
+        expect(d).toBeTruthy();
+        // 最近的建築：點在它門的反方向那側
+        const b = layout.buildings.filter((b) => b.floors > 0).sort((p, q) => Math.hypot(p.x - s.x, p.z - s.z) - Math.hypot(q.x - s.x, q.z - s.z))[0]!;
+        const door = DOOR_DIR[doorSide(b, layout.districts.find((x) => x.key === b.districtKey)!)];
+        expect((s.x - b.x) * door.x + (s.z - b.z) * door.z).toBeLessThan(0);
+      }
+    }
+  });
+});
+
+describe('撿槍', () => {
+  const spots = [{ x: 0, z: 0, gun: 'pistol' as const }, { x: 5, z: 0, gun: 'rifle' as const }];
+
+  it('走到 PICK_RANGE 內、還沒被撿走的才撿得到', () => {
+    expect(nearSpot({ x: 0.2, z: 0 }, spots, () => true)).toBe(0);
+    expect(nearSpot({ x: PICK_RANGE + 0.1, z: 0 }, spots, () => true)).toBeNull();
+    expect(nearSpot({ x: 0.2, z: 0 }, spots, (i) => i !== 0)).toBeNull();
+  });
+
+  it('主機送的被撿走清單（不可信）：編號超出範圍、數字壞掉的不收', () => {
+    expect(parsePickups({ gp: [[1, 1700000060, 7]] }, 2)).toEqual(new Map([[1, { until: 1700000060, by: 7 }]]));
+    expect(parsePickups({ gp: [[2, 1, 7], [0, 'x', 7], [0, 1, 1.5]] }, 2)).toEqual(new Map());
+    expect(parsePickups({}, 2)).toBeNull();
   });
 });

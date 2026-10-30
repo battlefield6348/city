@@ -7,6 +7,8 @@ import type { Building, District } from './layout';
 export const FLOOR_HEIGHT = 0.8; // 一層約 3 公尺（1 單位 ≈ 3.75 公尺）
 
 export type Side = 'n' | 'e' | 's' | 'w';
+// 每一面往外的方向（n 是 −z）
+export const DOOR_DIR: Record<Side, { x: number; z: number }> = { n: { x: 0, z: -1 }, s: { x: 0, z: 1 }, e: { x: 1, z: 0 }, w: { x: -1, z: 0 } };
 export type Kit = 'suburban' | 'commercial';
 
 // 模型表：原始尺寸是下載後解析 glb 量到的（半寬、半深、高），floors 是看高度估的層數

@@ -482,6 +482,7 @@ S34 code review 後（2026-10-30）：沒有 Critical。Important 修掉：小�
 - **S35-2** 藏在城裡的槍
   - 檔案：`web/src/city/combat.ts`（`gunSpots`：藏槍點與種類）、`web/src/city/trafficSync.ts`（主機同步誰撿走、何時再出現）、`web/src/city/CityScene.ts`（畫槍、走過去撿、1／2 切換）、對應測試
   - 驗證：先寫會失敗的測試；playwright 走到藏槍點撿到槍、另一個瀏覽器看到那把不見、約 60 秒後再出現
+  - commit：`feat: 城市藏了手槍、步槍、狙擊槍，先撿先贏（S35-2）`
 - **S35-3** 開槍
   - 檔案：`web/src/city/combat.ts`（三種槍的數值、射線打中誰）、`web/src/city/CityScene.ts`（射擊、彈道、狙擊鏡、子彈打完、死掉沒槍）、`web/src/views/CityView.vue`（子彈數、準心、換槍選盤）、對應測試
   - 驗證：先寫會失敗的測試；playwright 三種槍各打倒另一個玩家要幾槍、隔著建築打不到、子彈打完槍消失、按住 Tab 出選盤換槍
