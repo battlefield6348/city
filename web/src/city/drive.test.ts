@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { CAR_RADIUS, KILL_SPEED, MAX_SPEED, REVERSE_SPEED, drive, knock, runOver, slide, stopAtCars, type DriveState, type Slide } from './drive';
+import { CAR_RADIUS, KILL_SPEED, MAX_SPEED, REVERSE_SPEED, drive, knock, runOver, slide, stopAtCars, stronger, type DriveState, type Slide } from './drive';
 import type { Box } from './walk';
 
 const bounds: Box = { minX: -100, maxX: 100, minZ: -100, maxZ: 100 };
@@ -149,7 +149,7 @@ describe('drive 手煞車', () => {
 describe('knock', () => {
   it('正面撞：被撞的車往車頭方向彈出去、速度跟車速成正比、不轉', () => {
     const v = knock(start({ speed: 10 }), { x: 0, z: 1 });
-    expect(v.vz).toBeGreaterThan(5);
+    expect(v.vz).toBeGreaterThan(3);
     expect(Math.abs(v.vx)).toBeLessThan(1e-9);
     expect(v.spin).toBeCloseTo(0);
     expect(knock(start({ speed: 4 }), { x: 0, z: 1 }).vz).toBeLessThan(v.vz);
@@ -170,7 +170,7 @@ describe('knock', () => {
   it('打橫側滑撞上去：照實際滑的方向和速度推開（車頭方向的速度是 0 也一樣）', () => {
     // 車頭朝 +z、往左（+x）滑：撞到左邊的車，它往 +x 被推開
     const v = knock(start({ speed: 0, slip: 8 }), { x: 1, z: 0 });
-    expect(v.vx).toBeGreaterThan(5);
+    expect(v.vx).toBeGreaterThan(3);
     expect(Math.abs(v.vz)).toBeLessThan(1e-9);
     expect(knock(start({ speed: 0, slip: 4 }), { x: 1, z: 0 }).vx).toBeLessThan(v.vx);
   });
@@ -185,9 +185,29 @@ describe('slide', () => {
     return { p, v };
   };
 
+  it('追上去又撞到正在滑的車：它原本滑得比較快就照舊滑，不會被慢的撞擊蓋掉而急停', () => {
+    const fast = { vx: 0, vz: 4, spin: 0 };
+    const slow = { vx: 0, vz: 1.5, spin: 0.2 };
+    expect(stronger(fast, slow)).toBe(fast);
+    expect(stronger(slow, fast)).toBe(fast);
+    expect(stronger(undefined, slow)).toBe(slow);
+  });
+
+  it('被撞的車只滑一小段：最高速撞上去約 10 公尺內、時速 80 公里約 4 公尺內（使用者回報滑太遠）', () => {
+    const dist = (speed: number) => {
+      let v = knock(start({ speed }), { x: 0, z: 1 });
+      let p = { x: 0, z: 1, heading: 0 };
+      for (let t = 0; t < 10 && (v.vx || v.vz); t += 0.05) ({ pose: p, v } = slide(p, v, 0.05, [], bounds, []));
+      return Math.hypot(p.x, p.z - 1);
+    };
+    expect(dist(MAX_SPEED)).toBeLessThan(3);
+    expect(dist(MAX_SPEED)).toBeGreaterThan(1);
+    expect(dist(6)).toBeLessThan(1);
+  });
+
   it('滑一段慢慢停下，邊滑邊轉', () => {
     const { p, v } = run({ vx: 0, vz: 8, spin: 2 }, 5);
-    expect(p.z).toBeGreaterThan(3);
+    expect(p.z).toBeGreaterThan(2);
     expect(v.vz).toBe(0);
     expect(p.heading).toBeGreaterThan(0);
   });

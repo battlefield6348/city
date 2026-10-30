@@ -16,9 +16,9 @@ const TURN_FULL = 3; // 低於這個速度轉得比較慢，停著不能原地�
 export const KILL_SPEED = 1.5; // 撞到人時車速超過這個會撞死（約 20 公里/時；S33 使用者決定慢的只推開）
 const CAR_HALF_LEN = 0.6; // 車身長約 1.2、寬約 0.6（車撞人時用旋轉長方形，比圓準）
 const CAR_HALF_W = 0.3;
-const KNOCK = 0.9; // 被撞的車拿到撞上時車速的幾成
+const KNOCK = 0.5; // 被撞的車拿到撞上時車速的幾成（兩台車差不多重，大約平分；0.9 時最高速撞上去會滑約 50 公尺，使用者回報太遠）
 const KNOCK_SPIN = 0.5; // 偏離車頭方向撞時轉多快（乘上被撞的速度）
-const FRICTION = 6; // 滑行每秒少多少速度
+const FRICTION = 10; // 滑行每秒少多少速度（輪胎磨地面：最高速撞上去約滑 9 公尺、時速 80 公里約 2 公尺）
 const SPIN_DRAG = 3; // 轉速每秒少幾成
 const HANDBRAKE = 7; // 拉手煞車時車速每秒少多少（不吃油門）
 const DRIFT_TURN = 1.6; // 拉手煞車時轉向是平常的幾倍
@@ -114,6 +114,11 @@ export function knock(s: DriveState, o: Point): Slide {
   // u 乘回 back：沒側滑時 u 就是車頭方向，倒車撞的轉向跟 S29 一樣
   const u = { x: t.x * back, z: t.z * back };
   return { vx: (dx / d) * v, vz: (dz / d) * v, spin: (u.z * n.x - u.x * n.z) * v * KNOCK_SPIN };
+}
+
+/** 又被撞到一次時用哪個滑行速度：原本在滑而且比較快就照舊（你追上去再撞一次不會讓它急停；KNOCK 0.5 時你和它一樣快，一定會追上）。 */
+export function stronger(cur: Slide | undefined, next: Slide): Slide {
+  return cur && Math.hypot(cur.vx, cur.vz) >= Math.hypot(next.vx, next.vz) ? cur : next;
 }
 
 /** 被撞開的車滑 dt 秒：摩擦減速、邊滑邊轉；撞到建築沿牆滑（被擋的那個方向速度歸零），撞到別的車就停。 */

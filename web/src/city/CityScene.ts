@@ -10,7 +10,7 @@ import { FLOOR_HEIGHT, MODELS, doorSide, pickModel, type Kit as ModelKit, type S
 import { lampPosts, LOT_PAD, ROAD, ROADSIDE, type Building, type CityLayout, type District, type SignalPost } from './layout';
 import { avatarModelUrl, type Avatar } from './avatars';
 import { addCar, carPose, createTraffic, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
-import { CAR_RADIUS, carBox, drive, KILL_SPEED, knock, runOver, slide, stopAtCars, type DriveState, type Slide } from './drive';
+import { CAR_RADIUS, carBox, drive, KILL_SPEED, knock, runOver, slide, stopAtCars, stronger, type DriveState, type Slide } from './drive';
 import { blockers, clearDistance, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, sidewalkSpot, walkBounds, type Box, type Point } from './walk';
 import { approach, type AvatarPose, type PeerState, type PeerWire } from './peers';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
@@ -1159,6 +1159,9 @@ export class CityScene {
   // 撞開一台車：車流的車離開車流變成停著的（補一台，跟搶車一樣），依撞上時的車速彈出去；自己剩一半速度
   private knockCar(car: Car, before: DriveState) {
     const v = knock(before, carPose(this.traffic!.state, car));
+    // 追上去又撞到正在滑、而且滑得比較快的車：照舊讓它滑，你只是被擋住（drive 已經把你停下）
+    const cur = this.slides.get(car);
+    if (cur && stronger(cur, v) === cur) return;
     const s = this.driving!.state;
     s.speed = before.speed * KNOCK_KEEP;
     s.slip = before.slip * KNOCK_KEEP;
@@ -1175,7 +1178,7 @@ export class CityScene {
     const refill = !car.free && addCar(tr, car.variant);
     car.free = { ...carPose(tr, car) };
     if (refill) this.redrawCars();
-    this.slides.set(car, v);
+    this.slides.set(car, stronger(this.slides.get(car), v));
     this.wrecks.set(car, WRECK_SECONDS);
   }
 
