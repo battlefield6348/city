@@ -362,6 +362,9 @@ const GUN_PARTS: Record<HeldKind, [w: number, h: number, d: number, x: number, y
 };
 // 哪一塊是彈匣（換彈匣時掉出去再推回來）：手槍是握把底下那塊、步槍是前面那支、狙擊槍是槍身下那塊、手榴彈是整顆
 const MAG_PART: Partial<Record<HeldKind, number>> = { pistol: 2, rifle: 2, sniper: 4, rocket: 2, grenade: 0 };
+const STAB_SECONDS = 0.3; // 小刀刺出去再收回要多久
+const STAB_REACH = 0.07; // 刺出去多遠（第一人稱；第三人稱兩倍）
+const STAB_TILT = 0.5; // 刀尖往下壓多少（弧度）
 const RELOAD_TILT = 0.7; // 換彈匣時槍沿槍管往側邊翻多少（弧度），彈匣那面朝鏡頭
 const RELOAD_RAISE = 0.35; // 槍口抬起多少（弧度）
 const RELOAD_SHIFT = new THREE.Vector3(-0.035, 0.015, 0); // 第一人稱往畫面中間、往上靠（鏡頭座標）；原本往下沉，槍跑出畫面、看不到彈匣
@@ -3308,6 +3311,20 @@ export class CityScene {
       h.obj.scale.setScalar(1);
     }
     this.animateReload(h);
+    this.animateStab(h);
+  }
+
+  // 小刀刺擊（S35，使用者問有沒有攻擊動畫）：出手後 STAB_SECONDS 內往前刺出去再收回、刀尖往下壓一點；
+  // 第一人稱沿鏡頭前方、第三人稱沿角色面對的方向（刀沒綁在手臂骨架上，不刺的話第三人稱只有手在揮）
+  private animateStab(h: Held) {
+    const t = (performance.now() / 1000 - this.attackAt) / STAB_SECONDS;
+    if (h.gun !== 'knife' || t < 0 || t >= 1) return;
+    const k = Math.sin(Math.PI * t);
+    const ahead = this.thirdPerson && this.avatar
+      ? new THREE.Vector3(Math.sin(this.avatar.root.rotation.y), 0, Math.cos(this.avatar.root.rotation.y))
+      : this.camera.getWorldDirection(new THREE.Vector3());
+    h.obj.position.addScaledVector(ahead, k * STAB_REACH * (this.thirdPerson ? 2 : 1));
+    h.obj.rotateZ(-k * STAB_TILT);
   }
 
   // 換彈匣動畫：槍沿槍管翻到側邊、往下沉，彈匣掉出去再推回來（跟 RELOAD 秒數同步）
