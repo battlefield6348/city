@@ -125,7 +125,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   enter: '按 F 上車',
   drive: 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · F 下車',
   heli: '按 F 上直升機',
-  pilot: 'W／S 前進後退 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 落地後按 F 下機'
+  pilot: 'W／S 前進後退 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 滑鼠 看四周 · F 下機（在空中是跳機）'
 };
 watch(carHint, (h, prev) => {
   if ((h !== 'drive' && h !== 'pilot') || prev === h) return;
