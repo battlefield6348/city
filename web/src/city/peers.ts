@@ -4,7 +4,7 @@
 import { AVATARS, type Avatar } from './avatars';
 import { GUNS, type Gun } from './combat';
 
-export const AVATAR_POSES = ['idle', 'walk', 'sprint', 'jump', 'die', 'punch', 'shoot'] as const;
+export const AVATAR_POSES = ['idle', 'walk', 'sprint', 'jump', 'die', 'punch', 'shoot', 'fall', 'chute'] as const;
 export type AvatarPose = (typeof AVATAR_POSES)[number];
 
 // off：離開城市頁（別人馬上移掉，不用等逾時）；orbit 只進在線名單，不畫在城裡

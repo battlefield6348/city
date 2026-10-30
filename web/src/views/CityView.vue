@@ -12,7 +12,7 @@ import CityMap from '@/city/CityMap.vue';
 import CityMinimap from '@/city/CityMinimap.vue';
 import { makeBase } from '@/city/mapDraw';
 import CityPhone from '@/city/CityPhone.vue';
-import { CAR_VARIANTS, CityScene, isEditable, type CarHint, type CityMode } from '@/city/CityScene';
+import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, type CityMode, type DeathCause, type TowerHint } from '@/city/CityScene';
 import { layoutCity, type Building } from '@/city/layout';
 import { IDLE_EVERY, parsePeer, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
 import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, parseHits, parsePickups, WHEEL_SLOTS, type Gun, type Hit, type Weapon } from '@/city/combat';
@@ -124,8 +124,6 @@ watch(carHint, (h, prev) => {
   driveHintTimer = setTimeout(() => (driveHintShown.value = false), DRIVE_HINT_MS);
 });
 onBeforeUnmount(() => clearTimeout(driveHintTimer));
-// 被車撞死的死亡畫面（S33）：畫面轉灰、浮出大字，約 4 秒後場景復活時收掉
-const dead = ref(false);
 // 血量（S35）：被打時 hurtFlash 加一，閃紅的元素換 key 重播動畫
 const hp = ref(MAX_HP);
 const hurtFlash = ref(0);
@@ -138,6 +136,38 @@ const scoped = ref(false);
 // 選盤四格：上拳頭、右手槍、下步槍、左狙擊槍（跟 wheelSlot 一樣）
 const WHEEL_ITEMS = WHEEL_SLOTS.map((w, i) => ({ w, pos: ['top', 'right', 'bottom', 'left'][i]! }));
 const weaponName = (w: Weapon) => (w === 'punch' ? '拳頭' : GUN_LABELS[w]);
+// 死亡畫面（S33）：畫面轉灰、浮出大字，約 4 秒後場景復活時收掉；被車撞死或跳傘摔死（S35）
+const deathCause = ref<DeathCause | null>(null);
+const dead = computed(() => deathCause.value !== null);
+// 頂樓跳傘（S35）：門口、頂樓、空中的提示；搭電梯時畫面變暗、中間的樓層數字跳到頂樓（下樓反過來）
+const towerHint = ref<TowerHint>(null);
+const riding = computed(() => (towerHint.value?.phase === 'up' || towerHint.value?.phase === 'down' ? towerHint.value : null));
+const elevatorFloor = ref(1);
+let elevatorFrame = 0;
+watch(riding, (r) => {
+  cancelAnimationFrame(elevatorFrame);
+  if (!r) return;
+  const start = performance.now();
+  const tick = () => {
+    const t = Math.min(1, (performance.now() - start) / 1000 / ELEVATOR_SECONDS);
+    const k = t * t * (3 - 2 * t); // 電梯頭尾慢
+    const climbed = Math.round(k * (r.floors - 1));
+    elevatorFloor.value = r.phase === 'up' ? 1 + climbed : r.floors - climbed;
+    if (t < 1) elevatorFrame = requestAnimationFrame(tick);
+  };
+  tick();
+});
+onBeforeUnmount(() => cancelAnimationFrame(elevatorFrame));
+const TOWER_TEXT: Record<'door' | 'roof' | 'fall' | 'chute', (floors: number) => string> = {
+  door: (n) => `按 E 搭電梯上頂樓（${n}F）`,
+  roof: () => '空白鍵 往面對的方向跳下 · E 搭電梯下樓',
+  fall: () => '空白鍵 開傘！',
+  chute: () => 'W 加速 · S 減速 · 滑鼠或 A／D 轉向'
+};
+const towerText = computed(() => {
+  const h = towerHint.value;
+  return h && h.phase !== 'up' && h.phase !== 'down' ? TOWER_TEXT[h.phase](h.floors) : null;
+});
 // 第三人稱的角色是登入者選的（存在帳號上，選單「選擇角色」改了馬上換）
 // watch 整個 user：每次存檔都換新物件，再選一次同一個也會呼叫（上次載入失敗時才會重試；成功過的同名不重載）
 const myAvatar = computed(() => (auth.user ? avatarOf(auth.user) : null));
@@ -155,7 +185,7 @@ onMounted(async () => {
       locked.value = l;
     },
     car: (h) => (carHint.value = h),
-    death: (d) => (dead.value = d),
+    death: (c) => (deathCause.value = c),
     wheel: (open, slot) => (wheel.value = open ? slot : undefined),
     scope: (on) => (scoped.value = on),
     weapon: (w, a) => {
@@ -165,7 +195,8 @@ onMounted(async () => {
     hp: (h, hurt) => {
       hp.value = h;
       if (hurt) hurtFlash.value++;
-    }
+    },
+    tower: (h) => (towerHint.value = h)
   });
   if (import.meta.env.DEV) (window as unknown as { __city: CityScene }).__city = scene.value;
   scene.value.setTheme(theme.isDark);
@@ -244,8 +275,8 @@ function onPhoneKey(e: KeyboardEvent) {
   if (phoneOpen.value && (e.code === 'KeyT' || e.code === 'Escape')) setPhone(false);
   else if (mapOpen.value && (e.code === 'KeyM' || e.code === 'Escape')) setMap(false);
   // 只在走路、開車時能開（俯瞰、選點、飛行中不行）；詳細面板開著時不開；開著一個時按另一個的鍵就換過去
-  // 死掉期間不能開（S33：手機、地圖的「前往」會把屍體瞬移走）
-  else if (!openKey.value && !dead.value && scene.value?.player()) {
+  // 死掉期間不能開（S33：手機、地圖的「前往」會把屍體瞬移走）；搭電梯、頂樓、空中也不能開（S35：同理）
+  else if (!openKey.value && !dead.value && (!towerHint.value || towerHint.value.phase === 'door') && scene.value?.player()) {
     if (e.code === 'KeyT') setPhone(true);
     else if (e.code === 'KeyM') setMap(true);
   }
@@ -415,11 +446,17 @@ onBeforeUnmount(offChange);
     </n-space>
 
     <n-spin :show="loading" class="stage-wrap">
-      <div ref="host" class="stage" :class="{ 'stage--dead': dead }" data-testid="city-stage">
+      <div ref="host" class="stage" :class="{ 'stage--dead': dead, 'stage--elevator': riding }" data-testid="city-stage">
         <!-- 朗讀區一直都在、只換文字：v-if 整塊插進來時大部分螢幕閱讀器不念 -->
-        <div class="sr-only" aria-live="assertive">{{ dead ? '你倒下了，4 秒後在旁邊的人行道復活' : '' }}</div>
+        <div class="sr-only" aria-live="assertive">{{ dead ? `${deathCause === 'fall' ? '你摔死了' : '你倒下了'}，4 秒後在旁邊的人行道復活` : '' }}</div>
         <div v-if="dead" class="wasted" data-testid="city-wasted" aria-hidden="true">
           <div class="wasted-band"><span class="wasted-text">WASTED</span></div>
+        </div>
+        <div v-if="riding" class="elevator" data-testid="city-elevator" aria-hidden="true">
+          <div class="elevator-panel">
+            <span class="elevator-arrow">{{ riding.phase === 'up' ? '▲' : '▼' }}</span>
+            <span class="elevator-floor">{{ elevatorFloor }}F</span>
+          </div>
         </div>
         <div v-if="tip" class="tip" :style="tipStyle">
           <div class="tip-key">{{ tip.b.key }} · {{ TYPE_LABELS[tip.b.type] }}</div>
@@ -441,7 +478,7 @@ onBeforeUnmount(offChange);
             <n-button size="small" @click="scene?.cancelChoose()">取消</n-button>
           </template>
           <template v-else>
-            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換第一／第三人稱 · F 靠近車上車／下車 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab／1～4 換武器 · 右鍵 狙擊鏡 · E 準心對到的建築開單 · Esc 放開滑鼠</span>
+            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換第一／第三人稱 · F 靠近車上車／下車 · E 高樓門口搭電梯 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab／1～4 換武器 · 右鍵 狙擊鏡 · E 準心對到的建築開單 · Esc 放開滑鼠</span>
             <n-button size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
         </div>
@@ -474,6 +511,9 @@ onBeforeUnmount(offChange);
             {{ carHint === 'enter' ? '按 F 上車' : 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · F 下車' }}
           </div>
         </transition>
+        <div v-if="towerText && !dead" class="car-hint tower-hint" :class="{ 'tower-hint--alert': towerHint?.phase === 'fall' }" data-testid="tower-hint">
+          {{ towerText }}
+        </div>
         <city-phone
           v-if="phoneOpen"
           :tasks="phoneTasks"
@@ -812,6 +852,50 @@ onBeforeUnmount(offChange);
   to {
     transform: scale(1);
   }
+}
+/* 搭電梯（S35）：畫面暗下來、中間是電梯樓層顯示，跟死亡畫面一樣疊在最上面、不擋點擊 */
+.stage--elevator :deep(canvas) {
+  transition-duration: 0.3s;
+  filter: brightness(0.2) blur(2px);
+}
+.elevator {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.elevator-panel {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 28px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.7);
+  box-shadow: inset 0 0 0 2px #555;
+  font-family: 'Courier New', monospace;
+  font-weight: 700;
+  color: #ffb43a;
+  text-shadow: 0 0 10px rgba(255, 160, 40, 0.8);
+}
+.elevator-arrow {
+  font-size: 28px;
+}
+.elevator-floor {
+  min-width: 3ch;
+  font-size: 56px;
+  text-align: right;
+}
+/* 跳傘提示放在上下車提示下面（兩個可能同時出現）；自由落體時變紅，提醒開傘 */
+.tower-hint {
+  top: calc(50% + 160px);
+}
+.tower-hint--alert {
+  background: #c8312b;
+  color: #fff;
+  font-weight: 700;
 }
 @media (prefers-reduced-motion: reduce) {
   .wasted-band,
