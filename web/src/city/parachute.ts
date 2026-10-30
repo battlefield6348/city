@@ -12,9 +12,9 @@ const FALL_GRAVITY = 2.2; // 約 8 m/s²，比真實慢一點：10 層樓掉到�
 export const CHUTE_SINK = 1.1; // 開傘後往下約 4 m/s
 export const GLIDE_SPEED = 2.2; // 開傘後往前約時速 30 公里；W 快一半、S 剩四成
 const CHUTE_DRAG = 4; // 開傘後速度往目標靠的快慢（每秒）
-const LEAP_OUT = 0.8;
 const AIR_CONTROL = 2; // 自由落體時 WASD 微調方向的加速度（使用者決定：才對得準信仰之躍）
-const AIR_MAX = 1.5; // 自由落體時水平速度上限（開傘後收傘的話先保留滑翔速度、慢慢夾回來不會突然停） // 跳下時往前推出去的速度
+const AIR_MAX = 1.5; // 自由落體時水平速度上限（開傘後收傘的話先保留滑翔速度、慢慢夾回來不會突然停）
+const LEAP_OUT = 0.8; // 跳下時往前推出去的速度
 const LEAP_UP = 0.6;
 const SAFE_LANDING = 2; // 落地時往下的速度超過這個就摔死（約 7.5 m/s）
 

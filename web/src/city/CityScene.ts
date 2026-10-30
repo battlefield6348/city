@@ -198,6 +198,26 @@ const MOVE_KEYS: Record<string, [number, number]> = {
   KeyW: [1, 0], ArrowUp: [1, 0], KeyS: [-1, 0], ArrowDown: [-1, 0],
   KeyA: [0, -1], ArrowLeft: [0, -1], KeyD: [0, 1], ArrowRight: [0, 1]
 };
+// 按著的移動鍵加總成 [前後, 左右]
+function moveInput(keys: Set<string>): [number, number] {
+  let fw = 0;
+  let st = 0;
+  for (const k of keys) {
+    const m = MOVE_KEYS[k];
+    if (!m) continue;
+    fw += m[0];
+    st += m[1];
+  }
+  return [fw, st];
+}
+// 照視線（只取水平）把前後、左右換成世界方向的單位向量；都沒按是 0
+function moveDir(look: THREE.Vector3, fw: number, st: number): Point {
+  const f = look.clone().setY(0).normalize();
+  const dx = f.x * fw - f.z * st;
+  const dz = f.z * fw + f.x * st;
+  const len = Math.hypot(dx, dz) || 1;
+  return { x: dx / len, z: dz / len };
+}
 export const isEditable = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
 
@@ -1306,8 +1326,9 @@ export class CityScene {
     this.tower = { phase: 'roof', b };
     if (at) this.eye.set(p.x, this.roofTop(b) + EYE_HEIGHT, p.z);
     else {
-      this.standAt(p, this.roofTop(b), new THREE.Vector3(out.x, 0, out.z));
-      this.sync = { start: performance.now(), out: new THREE.Vector3(out.x, 0, out.z) };
+      const toward = new THREE.Vector3(out.x, 0, out.z);
+      this.standAt(p, this.roofTop(b), toward);
+      this.sync = { start: performance.now(), out: toward };
     }
   }
 
@@ -1387,8 +1408,9 @@ export class CityScene {
     const reach = (d: number, from: number) => (d ? (Math.sign(d) * half - from) / d : Infinity);
     const s = Math.min(reach(look.x, this.eye.x - b.x), reach(look.z, this.eye.z - b.z));
     const start = { x: this.eye.x + look.x * s, z: this.eye.z + look.z * s, y: this.eye.y - EYE_HEIGHT };
-    this.tower = { phase: 'air', fall: leap(start, Math.atan2(look.x, look.z)) };
-    this.avatar?.root.rotation.set(0, Math.atan2(look.x, look.z), 0);
+    const heading = Math.atan2(look.x, look.z);
+    this.tower = { phase: 'air', fall: leap(start, heading) };
+    this.avatar?.root.rotation.set(0, heading, 0);
     this.eye.x = start.x;
     this.eye.z = start.z;
   }
@@ -1424,49 +1446,31 @@ export class CityScene {
 
   // 頂樓上走路：跟地上一樣跟著視線走、Shift 跑，夾在屋頂邊緣往內 ROOF_INSET 裡（走到邊再按空白鍵跳）
   private walkRoof(b: Building, look: THREE.Vector3, dt: number): Point | null {
-    let fw = 0;
-    let st = 0;
-    for (const k of this.keys) {
-      const m = MOVE_KEYS[k];
-      if (!m) continue;
-      fw += m[0];
-      st += m[1];
-    }
+    const [fw, st] = moveInput(this.keys);
     const running = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
-    this.myPose = !fw && !st ? 'idle' : running ? 'sprint' : 'walk';
-    if (!fw && !st) return null;
-    const f = look.clone().setY(0).normalize();
-    const dx = f.x * fw - f.z * st;
-    const dz = f.z * fw + f.x * st;
-    const len = Math.hypot(dx, dz) || 1;
+    if (!fw && !st) {
+      this.myPose = 'idle';
+      return null;
+    }
+    this.myPose = running ? 'sprint' : 'walk';
+    const move = moveDir(look, fw, st);
     const step = WALK_SPEED * (running ? RUN_FACTOR : 1) * dt;
     const half = b.size / 2 - ROOF_INSET;
-    this.eye.x = THREE.MathUtils.clamp(this.eye.x + (dx / len) * step, b.x - half, b.x + half);
-    this.eye.z = THREE.MathUtils.clamp(this.eye.z + (dz / len) * step, b.z - half, b.z + half);
-    return { x: dx / len, z: dz / len };
+    this.eye.x = THREE.MathUtils.clamp(this.eye.x + move.x * step, b.x - half, b.x + half);
+    this.eye.z = THREE.MathUtils.clamp(this.eye.z + move.z * step, b.z - half, b.z + half);
+    return move;
   }
 
   // 空中一格：自由落體時 WASD 微調方向；開傘後 W／S 加速減速、A／D 轉鏡頭（滑鼠也可以）；撞到比自己高的建築沿牆滑；落地或落在屋頂上
   private glide(t: { phase: 'air'; fall: Fall }, look: THREE.Vector3, dt: number) {
     const f = t.fall;
-    let throttle = 0;
-    let turn = 0;
-    for (const k of this.keys) {
-      const m = MOVE_KEYS[k];
-      if (!m) continue;
-      throttle += m[0];
-      turn += m[1];
-    }
+    const [throttle, turn] = moveInput(this.keys);
     if (f.chute && turn) {
       this.camera.rotateOnWorldAxis(new THREE.Vector3(0, 1, 0), -turn * CHUTE_TURN * dt);
       this.camera.getWorldDirection(look);
     }
     // 自由落體的 WASD：跟走路一樣照視線換算成世界方向
-    const fw = look.clone().setY(0).normalize();
-    const sx = fw.x * throttle - fw.z * turn;
-    const sz = fw.z * throttle + fw.x * turn;
-    const sl = Math.hypot(sx, sz) || 1;
-    const steer = { x: sx / sl, z: sz / sl };
+    const steer = moveDir(look, throttle, turn);
     const next = stepFall(f, { heading: Math.atan2(look.x, look.z), throttle, steer }, dt);
     // 樹冠照這格開始的高度算：這格穿過樹冠頂的不擋，交給 landing 判斷是不是從上面掉進去
     const boxes = [...this.airBoxes(next.y), ...treeBoxes(this.cushions, f.y)];
@@ -1508,13 +1512,12 @@ export class CityScene {
     const t = this.tower;
     const walking = this.mode === 'walk' && !this.driving && !this.flight && this.dead === null && !!this.layout;
     this.nearTower = !t && walking ? towerAt(this.eye, this.layout!) : null;
-    const hint: TowerHint = !walking
-      ? null
-      : t?.phase === 'air'
-        ? { phase: t.fall.chute ? 'chute' : 'fall', floors: 0 }
-        : t
-          ? { phase: t.phase, floors: t.b.builtFloors }
-          : this.nearTower && { phase: 'door', floors: this.nearTower.builtFloors };
+    let hint: TowerHint = null;
+    if (walking) {
+      if (t?.phase === 'air') hint = { phase: t.fall.chute ? 'chute' : 'fall', floors: 0 };
+      else if (t) hint = { phase: t.phase, floors: t.b.builtFloors };
+      else if (this.nearTower) hint = { phase: 'door', floors: this.nearTower.builtFloors };
+    }
     if (hint?.phase === this.towerHint?.phase && hint?.floors === this.towerHint?.floors) return;
     this.towerHint = hint;
     this.events.tower(hint);
@@ -2417,24 +2420,13 @@ export class CityScene {
 
   // 每格依按著的鍵走一步：方向跟著視線（只取水平），撞牆沿牆滑；腳下是街區（墊高的人行道）時眼睛跟著抬高
   private walk(dt: number) {
-    let fw = 0;
-    let st = 0;
-    for (const k of this.keys) {
-      const m = MOVE_KEYS[k];
-      if (!m) continue;
-      fw += m[0];
-      st += m[1];
-    }
+    const [fw, st] = moveInput(this.keys);
     const pos = this.eye;
     const look = this.camera.getWorldDirection(new THREE.Vector3());
     const running = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
     let move: Point | null = null;
     if ((fw || st) && this.walkArea && !this.paused) {
-      const f = look.clone().setY(0).normalize();
-      const dx = f.x * fw - f.z * st;
-      const dz = f.z * fw + f.x * st;
-      const len = Math.hypot(dx, dz) || 1;
-      move = { x: dx / len, z: dz / len };
+      move = moveDir(look, fw, st);
       const speed = WALK_SPEED * (running ? RUN_FACTOR : 1) * dt;
       let p = moveWithin({ x: pos.x, z: pos.z }, move.x * speed, move.z * speed, this.walkBoxes, this.walkArea);
       // 車流的車擋人（停著的車已經在 walkBoxes 裡）
