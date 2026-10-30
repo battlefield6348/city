@@ -2,7 +2,7 @@
 // 別人的 data 是另一個分頁送的、伺服器不檢查（只補 from／user），所以這裡要當不可信資料驗過才用。
 
 import { AVATARS, type Avatar } from './avatars';
-import { GUNS, type Gun } from './combat';
+import { GUNS, type Gun, type HeldKind } from './combat';
 
 export const AVATAR_POSES = ['idle', 'walk', 'sprint', 'jump', 'die', 'punch', 'shoot', 'fall', 'chute'] as const;
 export type AvatarPose = (typeof AVATAR_POSES)[number];
@@ -23,7 +23,7 @@ export interface PeerState {
   avatar: Avatar | null; // null：用帳號 id 輪流的那個
   hidden: boolean; // 分頁在背景：照樣顯示（使用者決定），但不當車流主機（背景分頁不畫也不跑車流）
   speed: number; // 開車的車速（S33：別人用它判斷有沒有被撞死）
-  gun: Gun | null; // 手上拿的槍（S35：畫在他手上）
+  gun: HeldKind | null; // 手上拿的槍或小刀（S35：畫在他手上）
   ride: number | null; // 坐在誰開的直升機上（ride 模式）
   seat: number; // 第幾個座位（ride 模式，1～HELI_SEATS）
 }
@@ -40,7 +40,7 @@ export interface PeerWire {
   a?: Avatar;
   bg?: 1; // 分頁在背景
   s?: number; // 開車的車速（絕對值）
-  g?: Gun; // 手上拿的槍
+  g?: HeldKind; // 手上拿的槍或小刀
   r?: number; // 坐在誰開的直升機上（連線編號）
   q?: number; // 座位
 }
@@ -88,7 +88,7 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     avatar,
     hidden: base.hidden,
     speed: finite(d.s) && d.s >= 0 && d.s < MAX_SPEED ? d.s : 0,
-    gun: GUNS.includes(d.g as Gun) ? (d.g as Gun) : null,
+    gun: GUNS.includes(d.g as Gun) || d.g === 'knife' ? (d.g as HeldKind) : null,
     ride: d.m === 'ride' ? (d.r as number) : null,
     seat: d.m === 'ride' ? (d.q as number) : 0
   };

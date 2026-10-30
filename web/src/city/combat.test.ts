@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { IssueSummary } from '@/api/issues';
-import { MAX_HP, PICK_RANGE, SPOT_GAP, rayBox, rayCar, rayGround, PUNCH_RANGE, WEAPONS, allowHit, gunSpots, hurt, nearSpot, parseHits, parsePickups, punchTarget, regen, reload, reloadPose, carTire, parseTires, shotTarget, wheelSlot, blastTargets, parseBooms, parseLoadout, DEFAULT_LOADOUT } from './combat';
+import { MAX_HP, PICK_RANGE, SPOT_GAP, rayBox, rayCar, rayGround, PUNCH_RANGE, WEAPONS, allowHit, gunSpots, hurt, nearSpot, parseHits, parsePickups, punchTarget, regen, reload, reloadPose, carTire, parseTires, shotTarget, wheelSlot, blastTargets, parseBooms, parseLoadout, DEFAULT_LOADOUT, isGun, isExplosive } from './combat';
 import { layoutCity } from './layout';
 import { DOOR_DIR, doorSide } from './model';
 import { blockers, propBlockers } from './walk';
@@ -103,13 +103,14 @@ describe('gunSpots（藏槍點）', () => {
     }
   });
 
-  it('同佈局同結果，3～9 個，四種槍都有', () => {
+  it('同佈局同結果，3～9 個，五種都有（點夠多時）', () => {
     const layout = city(12);
     const spots = gunSpots(layout);
     expect(gunSpots(layout)).toEqual(spots);
     expect(spots.length).toBeGreaterThanOrEqual(3);
     expect(spots.length).toBeLessThanOrEqual(9);
-    expect(new Set(spots.map((s) => s.gun))).toEqual(new Set(['pistol', 'rifle', 'sniper', 'rocket']));
+    const kinds = ['pistol', 'rifle', 'sniper', 'rocket', 'grenade'].slice(0, spots.length >= 6 ? 5 : 4);
+    expect(new Set(spots.map((s) => s.gun))).toEqual(new Set(kinds));
   });
 
   it('藏在建築背面（門的反方向）、在街區裡、沒被建築或物體擋住', () => {
@@ -173,14 +174,11 @@ describe('槍（S35-3）', () => {
     expect(shotTarget(eye, forward, [{ id: 1, x: 0, y: 0, z: -5 }], 30, Infinity)).toBeNull(); // 背後
   });
 
-  it('wheelSlot：選盤上滑鼠往哪個方向（五格從正上方順時針：拳頭、手槍、步槍、狙擊槍、火箭筒），太近中心不算', () => {
+  it('wheelSlot：選盤上滑鼠往哪個方向（七格從正上方順時針：拳頭、小刀、手槍、步槍、狙擊槍、火箭筒、手榴彈），太近中心不算', () => {
     const at = (deg: number) => wheelSlot(50 * Math.sin((deg * Math.PI) / 180), -50 * Math.cos((deg * Math.PI) / 180));
-    expect(at(0)).toBe('punch');
-    expect(at(72)).toBe('pistol');
-    expect(at(144)).toBe('rifle');
-    expect(at(216)).toBe('sniper');
-    expect(at(288)).toBe('rocket');
-    expect(at(350)).toBe('punch');
+    const step = 360 / 7;
+    expect([0, 1, 2, 3, 4, 5, 6].map((i) => at(i * step))).toEqual(['punch', 'knife', 'pistol', 'rifle', 'sniper', 'rocket', 'grenade']);
+    expect(at(355)).toBe('punch');
     expect(wheelSlot(3, 3)).toBeNull();
   });
 });
@@ -276,5 +274,21 @@ describe('parseLoadout（city-config.json 的基礎配備）', () => {
     expect(parseLoadout({ starter: { guns: {} } })).toEqual({ weapon: 'punch', guns: {} });
     expect(parseLoadout(null)).toBe(DEFAULT_LOADOUT);
     expect(parseLoadout({ starter: 'x' })).toBe(DEFAULT_LOADOUT);
+  });
+});
+
+describe('小刀與手榴彈（S35）', () => {
+  it('小刀是近戰、比拳頭痛也打得遠一點；手榴彈是會爆炸的「槍」', () => {
+    expect(isGun('knife')).toBe(false);
+    expect(isGun('punch')).toBe(false);
+    expect(isGun('grenade')).toBe(true);
+    expect(isExplosive('grenade') && isExplosive('rocket') && !isExplosive('sniper')).toBe(true);
+    expect(WEAPONS.knife.damage).toBeGreaterThan(WEAPONS.punch.damage);
+    const other = [{ id: 1, x: 0, z: 0.6 }];
+    expect(punchTarget({ x: 0, z: 0 }, { x: 0, z: 1 }, other)).toBeNull();
+    expect(punchTarget({ x: 0, z: 0 }, { x: 0, z: 1 }, other, WEAPONS.knife.range)).toBe(1);
+  });
+  it('設定檔可以手上拿小刀', () => {
+    expect(parseLoadout({ starter: { weapon: 'knife', guns: { grenade: { ammo: 1, reserve: 4 } } } })).toEqual({ weapon: 'knife', guns: { grenade: { ammo: 1, reserve: 4 } } });
   });
 });

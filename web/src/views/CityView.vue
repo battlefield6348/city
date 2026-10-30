@@ -17,7 +17,7 @@ import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, ty
 import { layoutCity, type Building } from '@/city/layout';
 import { IDLE_EVERY, parseChat, parsePeer, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
 import { parseSnacks } from '@/city/snacks';
-import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, parseHits, parsePickups, parseTires, parseBooms, parseLoadout, WHEEL_SLOTS, wheelAngle, type Gun, type Hit, type Weapon } from '@/city/combat';
+import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, parseHits, parsePickups, parseTires, parseBooms, parseLoadout, WHEEL_SLOTS, wheelAngle, type Gun, type Hit, type Weapon, isGun, WEAPON_LABELS } from '@/city/combat';
 import { myTasks } from '@/city/phone';
 import type { TrafficEvent, TrafficWire } from '@/city/trafficSync';
 import type { Point } from '@/city/walk';
@@ -152,8 +152,9 @@ const scoped = ref(false);
 const hitMark = ref({ n: 0, kill: false });
 // 選盤四格：上拳頭、右手槍、下步槍、左狙擊槍（跟 wheelSlot 一樣）
 // 每格照角度排一圈（跟 wheelSlot 的判斷一樣），離中心 34%
-const WHEEL_ITEMS = WHEEL_SLOTS.map((w, i) => ({ w, style: { left: `${50 + 34 * Math.sin(wheelAngle(i))}%`, top: `${50 - 34 * Math.cos(wheelAngle(i))}%` } }));
-const weaponName = (w: Weapon) => (w === 'punch' ? '拳頭' : GUN_LABELS[w]);
+// S35 起七格：盤放大、格子縮小，相鄰兩格才不會疊在一起
+const WHEEL_ITEMS = WHEEL_SLOTS.map((w, i) => ({ w, style: { left: `${50 + 36 * Math.sin(wheelAngle(i))}%`, top: `${50 - 36 * Math.cos(wheelAngle(i))}%` } }));
+const weaponName = (w: Weapon) => WEAPON_LABELS[w];
 // 死亡畫面（S33）：畫面轉灰、浮出大字，約 4 秒後場景復活時收掉；被車撞、被打倒或跳傘摔死（S36）
 const deathCause = ref<DeathCause | null>(null);
 const dead = computed(() => deathCause.value !== null);
@@ -579,14 +580,14 @@ onBeforeUnmount(offChange);
             :key="it.w"
             class="wheel-slot"
             :style="it.style"
-            :class="{ 'wheel-slot--on': wheel === it.w, 'wheel-slot--off': it.w !== 'punch' && !ammo[it.w] && !reserve[it.w] }"
+            :class="{ 'wheel-slot--on': wheel === it.w, 'wheel-slot--off': isGun(it.w) && !ammo[it.w] && !reserve[it.w] }"
           >
             <div class="wheel-name">{{ weaponName(it.w) }}</div>
-            <div v-if="it.w !== 'punch'" class="wheel-ammo">{{ ammo[it.w] ?? 0 }} / {{ reserve[it.w] ?? 0 }} 發</div>
+            <div v-if="isGun(it.w)" class="wheel-ammo">{{ ammo[it.w] ?? 0 }} / {{ reserve[it.w] ?? 0 }} 發</div>
           </div>
         </div>
         <div v-if="cityMode === 'walk' && !dead && !piloting && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
-          {{ GUN_LABELS[weapon] }} · {{ reloading ? '換彈匣中…' : `${ammo[weapon] ?? 0} / ${reserve[weapon] ?? 0}` }}
+          {{ WEAPON_LABELS[weapon] }}<template v-if="isGun(weapon)"> · {{ reloading ? '換彈匣中…' : `${ammo[weapon] ?? 0} / ${reserve[weapon] ?? 0}` }}</template>
         </div>
         <div v-if="cityMode === 'walk' && !locked && !phoneOpen && !mapOpen && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
         <transition name="fade">
@@ -822,8 +823,8 @@ onBeforeUnmount(offChange);
   z-index: 4;
   top: 50%;
   left: 50%;
-  width: 300px;
-  height: 300px;
+  width: 380px;
+  height: 380px;
   transform: translate(-50%, -50%);
   border-radius: 50%;
   background: rgba(10, 12, 16, 0.55);
@@ -831,7 +832,7 @@ onBeforeUnmount(offChange);
 }
 .wheel-slot {
   position: absolute;
-  width: 96px;
+  width: 84px;
   padding: 10px 0;
   text-align: center;
   border-radius: 10px;

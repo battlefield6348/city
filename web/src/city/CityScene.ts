@@ -17,7 +17,7 @@ import { grounded, HELI_SPEED, LAND_GAP, stepHeli, type HeliState } from './heli
 import { makeHeli, makeHelipad, type HeliModel } from './heliModel';
 import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, eatSnack, packSnacks, type Snack, type SnackDrop } from './snacks';
 import { HELI_SEATS, approach, type AvatarPose, type PeerState, type PeerWire } from './peers';
-import { GUN_RESPAWN, GUNS, gunSpots, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, DEFAULT_LOADOUT, type Loadout, MAG, MAX_HP, nearSpot, PICK_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type GunSpot, type Hit, type Pickup, type Weapon } from './combat';
+import { GUN_RESPAWN, GUNS, gunSpots, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, DEFAULT_LOADOUT, type Loadout, MAG, MAX_HP, nearSpot, PICK_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type GunSpot, type Hit, type Pickup, type Weapon, isGun, isExplosive, PICKUP, type HeldKind } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
 
 // 配色：SimCity 的分區色（住宅綠、商業藍、公共紫、工業琥珀）對應單的類型；其餘都是安靜的中性色
@@ -132,7 +132,13 @@ const IMPACT_COLOR: Record<Impact, string> = { person: '#c0262d', concrete: '#d8
 const BURST_COUNT = 10;
 const BURST_SECONDS = 0.4;
 const BURST_GRAVITY = 3;
-const RECOIL: Record<Gun, number> = { pistol: 0.02, rifle: 0.008, sniper: 0.05, rocket: 0.09 };
+const RECOIL: Record<Gun, number> = { pistol: 0.02, rifle: 0.008, sniper: 0.05, rocket: 0.09, grenade: 0 };
+// 手榴彈（S35）：丟出去的速度、往上拋多少、幾秒後爆炸、彈跳剩多少
+const GRENADE_SPEED = 5;
+const GRENADE_UP = 1.5;
+const GRENADE_FUSE = 2.5;
+const GRENADE_BOUNCE = 0.35;
+const GRENADE_GRAVITY = 6;
 const PUFF_GAP = 0.08; // 飛彈每飛多遠留一團煙（0.2 時一顆顆分開像珠子，截圖抓到）
 const PUFF_SECONDS = 1.5; // 煙多久散掉
 const PUFF_GEO = new THREE.SphereGeometry(1, 8, 6); // 煙團共用（很小，不釋放）
@@ -343,23 +349,27 @@ function disposeObject(root: THREE.Object3D) {
 }
 
 // 槍的樣子（S35）：用方塊拼，沿 +x 是槍管；真實大小放大 1.5 倍（手槍 20 公分在城裡只有 0.05 單位，藏在建築後面幾乎看不到）
-const GUN_PARTS: Record<Gun, [w: number, h: number, d: number, x: number, y: number][]> = {
+const GUN_PARTS: Record<HeldKind, [w: number, h: number, d: number, x: number, y: number, color?: string][]> = {
   pistol: [[0.08, 0.026, 0.02, 0, 0], [0.022, 0.045, 0.018, -0.025, -0.03], [0.018, 0.012, 0.016, -0.026, -0.058]],
   rifle: [[0.3, 0.035, 0.024, 0, 0], [0.025, 0.05, 0.02, -0.04, -0.035], [0.035, 0.06, 0.02, 0.03, -0.035], [0.09, 0.045, 0.022, -0.17, -0.005]],
   sniper: [[0.42, 0.03, 0.022, 0, 0], [0.025, 0.05, 0.02, -0.08, -0.035], [0.11, 0.05, 0.024, -0.24, -0.01], [0.12, 0.026, 0.026, -0.02, 0.035], [0.03, 0.035, 0.018, 0.0, -0.03]],
   // 火箭筒：長管扛在肩上、握把、前面露出的彈頭（換彈時是彈頭掉出去再裝回來）
-  rocket: [[0.5, 0.055, 0.055, -0.05, 0], [0.025, 0.05, 0.02, -0.04, -0.05], [0.07, 0.04, 0.04, 0.23, 0]]
+  rocket: [[0.5, 0.055, 0.055, -0.05, 0], [0.025, 0.05, 0.02, -0.04, -0.05], [0.07, 0.04, 0.04, 0.23, 0]],
+  // 小刀（S35）：銀色刀身、護手、木柄
+  knife: [[0.11, 0.016, 0.004, 0.05, 0, '#c9ccd0'], [0.008, 0.032, 0.014, -0.006, 0, '#2f3237'], [0.05, 0.018, 0.013, -0.035, 0, '#5a3d28']],
+  // 手榴彈（S35）：橄欖綠彈體、灰色握片（換彈時整顆掉下去、下一顆拿上來）
+  grenade: [[0.035, 0.045, 0.035, 0, 0, '#4a5a3a'], [0.008, 0.03, 0.012, 0.014, 0.022, '#8a8d90']]
 };
-// 哪一塊是彈匣（換彈匣時掉出去再推回來）：手槍是握把底下那塊、步槍是前面那支、狙擊槍是槍身下那塊
-const MAG_PART: Record<Gun, number> = { pistol: 2, rifle: 2, sniper: 4, rocket: 2 };
+// 哪一塊是彈匣（換彈匣時掉出去再推回來）：手槍是握把底下那塊、步槍是前面那支、狙擊槍是槍身下那塊、手榴彈是整顆
+const MAG_PART: Partial<Record<HeldKind, number>> = { pistol: 2, rifle: 2, sniper: 4, rocket: 2, grenade: 0 };
 const RELOAD_TILT = 0.7; // 換彈匣時槍沿槍管往側邊翻多少（弧度），彈匣那面朝鏡頭
 const RELOAD_RAISE = 0.35; // 槍口抬起多少（弧度）
 const RELOAD_SHIFT = new THREE.Vector3(-0.035, 0.015, 0); // 第一人稱往畫面中間、往上靠（鏡頭座標）；原本往下沉，槍跑出畫面、看不到彈匣
 const MAG_DROP = 0.08; // 彈匣掉多遠（槍自己的座標，放大前）
-function gunModel(gun: Gun, scale = 1.5): THREE.Group {
+function gunModel(gun: HeldKind, scale = 1.5): THREE.Group {
   const g = new THREE.Group();
-  GUN_PARTS[gun].forEach(([w, h, d, x, y], i) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: gun === 'pistol' ? '#2f3237' : gun === 'rocket' ? '#4a5a3a' : '#3a3d33' }));
+  GUN_PARTS[gun].forEach(([w, h, d, x, y, color], i) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: color ?? (gun === 'pistol' ? '#2f3237' : gun === 'rocket' ? '#4a5a3a' : '#3a3d33') }));
     m.position.set(x, y, 0);
     if (i === MAG_PART[gun]) m.name = 'mag';
     m.castShadow = true;
@@ -399,8 +409,8 @@ function dropModel(scene: THREE.Scene, obj: THREE.Object3D) {
 }
 
 // 手上的槍（自己與別人共用）：換了才換模型，沒拿槍回 null
-type Held = { gun: Gun; obj: THREE.Object3D };
-function swapHeld(scene: THREE.Scene, held: Held | null | undefined, gun: Gun | null): Held | null {
+type Held = { gun: HeldKind; obj: THREE.Object3D };
+function swapHeld(scene: THREE.Scene, held: Held | null | undefined, gun: HeldKind | null): Held | null {
   if (held?.gun === gun) return held;
   if (held) dropModel(scene, held.obj);
   if (!gun) return null;
@@ -938,6 +948,7 @@ export class CityScene {
   }
   private heliLook = { yaw: 0, pitch: 0, idle: 0 }; // 開直升機時滑鼠繞著看（同開車的 yaw／pitch，停一陣子轉回機尾後）
   private loadout: Loadout = DEFAULT_LOADOUT;
+  private grenades: { obj: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; fuse: number }[] = [];
   private rockets: { obj: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t: number; len: number; puffAt: number }[] = [];
   private puffs: { mesh: THREE.Mesh; age: number; size: number }[] = [];
   private holes = new THREE.InstancedMesh(
@@ -2754,8 +2765,11 @@ export class CityScene {
 
   // 撿到槍：已經有同種就多一個彈匣的備彈，沒有就裝滿一個彈匣；拿在手上
   private giveGun(gun: Gun) {
-    if (this.hasGun(gun)) this.reserve[gun] = (this.reserve[gun] ?? 0) + MAG[gun];
-    else this.ammo[gun] = MAG[gun];
+    if (this.hasGun(gun)) this.reserve[gun] = (this.reserve[gun] ?? 0) + PICKUP[gun];
+    else {
+      this.ammo[gun] = Math.min(MAG[gun], PICKUP[gun]);
+      this.reserve[gun] = (this.reserve[gun] ?? 0) + PICKUP[gun] - this.ammo[gun]!;
+    }
     if (this.weapon !== gun) this.reloading = null;
     this.weapon = gun;
     this.emitWeapon();
@@ -2790,7 +2804,7 @@ export class CityScene {
   // 換彈匣（R，或彈匣打空時自動）：RELOAD 秒後從備彈補滿，期間不能開槍
   private startReload() {
     const gun = this.weapon;
-    if (gun === 'punch' || this.reloading || !this.canFight() || (this.ammo[gun] ?? 0) >= MAG[gun] || !this.reserve[gun]) return;
+    if (!isGun(gun) || this.reloading || !this.canFight() || (this.ammo[gun] ?? 0) >= MAG[gun] || !this.reserve[gun]) return;
     this.reloading = { gun, done: performance.now() / 1000 + RELOAD[gun] };
     this.emitWeapon();
   }
@@ -2799,7 +2813,7 @@ export class CityScene {
   private updateReload() {
     const r = this.reloading;
     if (!r) {
-      if (this.weapon !== 'punch' && !this.ammo[this.weapon]) this.startReload();
+      if (isGun(this.weapon) && !this.ammo[this.weapon]) this.startReload();
       return;
     }
     if (performance.now() / 1000 < r.done) return;
@@ -2846,13 +2860,13 @@ export class CityScene {
 
   // 左鍵：拿拳頭出拳、拿槍開槍
   private attack() {
-    if (this.weapon === 'punch') this.punch();
-    else this.shoot(this.weapon);
+    if (isGun(this.weapon)) this.shoot(this.weapon);
+    else this.melee(this.weapon);
   }
 
   // 換武器（選盤、1～4）：身上沒有的槍不理
   private equip(w: Weapon) {
-    if (!this.canFight() || (w !== 'punch' && !this.hasGun(w))) return;
+    if (!this.canFight() || (isGun(w) && !this.hasGun(w))) return;
     if (w !== this.weapon) this.reloading = null;
     this.weapon = w;
     if (w !== 'sniper') this.setScope(false);
@@ -2880,6 +2894,10 @@ export class CityScene {
     if (!this.canFight() || left <= 0 || this.reloading || now - this.attackAt < WEAPONS[gun].cooldown) return;
     this.attackAt = now;
     if (this.avatar?.pose === 'shoot') this.avatar.actions.shoot.reset().play();
+    if (gun === 'grenade') {
+      this.throwGrenade();
+      return this.spend(gun, left);
+    }
     const { range } = WEAPONS[gun];
     const origin = this.camera.position.clone();
     const dir = this.camera.getWorldDirection(new THREE.Vector3());
@@ -2943,9 +2961,13 @@ export class CityScene {
     this.flash.visible = true;
     this.flashAge = 0;
     if (gun !== 'rocket') this.addTracer(this.muzzle(), end);
+    this.spend(gun, left);
+  }
+
+  // 用掉一發：彈匣、備彈都打完那把就沒了，換身上下一把，沒有就拳頭（彈匣空但還有備彈的話 updateReload 會自動換）
+  private spend(gun: Gun, left: number) {
     this.ammo[gun] = left - 1;
     if (!this.hasGun(gun)) {
-      // 打完了：換身上下一把，沒有就拳頭（彈匣空但還有備彈的話 updateReload 會自動換）
       delete this.ammo[gun];
       this.weapon = GUNS.find((g) => this.hasGun(g)) ?? 'punch';
       if (this.weapon !== 'sniper') this.setScope(false);
@@ -2955,6 +2977,47 @@ export class CityScene {
 
   // 火箭爆炸（S35，使用者要求）：射程盡頭也會炸；範圍內的別人倒地、自己在範圍內也會被炸死，
   // 車流、停著的車轟爆（燒黑、輪胎全爆、往外炸飛，倒數後消失），別人開的車輪胎全爆
+  // 丟手榴彈（S35，使用者要求）：從鏡頭前往準心方向拋出去（往上一點），照拋物線飛、碰到地面與建築會彈，GRENADE_FUSE 秒後爆炸
+  // shortcut: 別人看不到飛行中的手榴彈（只看到爆炸），也不會被人、車擋下來
+  private throwGrenade() {
+    const dir = this.camera.getWorldDirection(new THREE.Vector3());
+    const obj = gunModel('grenade', 1.5);
+    const pos = this.camera.position.clone().addScaledVector(dir, 0.2);
+    obj.position.copy(pos);
+    this.scene.add(obj);
+    this.grenades.push({ obj, pos, vel: dir.multiplyScalar(GRENADE_SPEED).add(new THREE.Vector3(0, GRENADE_UP, 0)), fuse: GRENADE_FUSE });
+  }
+
+  private updateGrenades(dt: number) {
+    this.grenades = this.grenades.filter((g) => {
+      g.fuse -= dt;
+      if (g.fuse <= 0) {
+        dropModel(this.scene, g.obj);
+        this.explode(g.pos.clone().setY(g.pos.y + 0.05), 'grenade');
+        return false;
+      }
+      g.vel.y -= GRENADE_GRAVITY * dt;
+      const next = g.pos.clone().addScaledVector(g.vel, dt);
+      const floor = this.heliFloor(next);
+      if (next.y < floor) {
+        if (g.pos.y >= floor - 0.01) {
+          // 從上面落下：彈起來、滾慢
+          next.y = floor;
+          g.vel.set(g.vel.x * 0.6, -g.vel.y * GRENADE_BOUNCE, g.vel.z * 0.6);
+        } else {
+          // 撞到建築側面（或人行道緣）：水平彈回來，高度照原地的地面擋（只彈水平的話會一直往下掉，實測抓到）
+          const here = this.heliFloor(g.pos);
+          next.set(g.pos.x, Math.max(next.y, here), g.pos.z);
+          g.vel.set(-g.vel.x * GRENADE_BOUNCE, next.y === here ? -g.vel.y * GRENADE_BOUNCE : g.vel.y, -g.vel.z * GRENADE_BOUNCE);
+        }
+      }
+      g.pos.copy(next);
+      g.obj.position.copy(next);
+      g.obj.rotation.x += dt * 8;
+      return true;
+    });
+  }
+
   // 發射火箭（使用者要有飛行時間）：從槍口直線飛向開火時算好的終點，ROCKET_SPEED 飛到才爆炸。
   // shortcut: 終點在開火時決定，飛行途中走進路線的人、車不會擋下飛彈，別人也看不到飛行中的飛彈（只看到爆炸）；要更真實再改成每格做碰撞
   private launch(from: THREE.Vector3, to: THREE.Vector3) {
@@ -2984,12 +3047,12 @@ export class CityScene {
     this.puffs.push({ mesh, age: 0, size });
   }
 
-  private explode(at: THREE.Vector3) {
+  private explode(at: THREE.Vector3, w: 'rocket' | 'grenade' = 'rocket') {
     this.boom(at);
     this.myBooms.push([Math.round(at.x * 100) / 100, Math.round(at.y * 100) / 100, Math.round(at.z * 100) / 100]);
     const people = this.fighters().map(([id, p]) => ({ id, x: p.shown.x, z: p.shown.z }));
     for (const id of blastTargets(at, people)) {
-      this.hits.push({ to: id, w: 'rocket' });
+      this.hits.push({ to: id, w });
       this.markHit(id);
     }
     const tr = this.traffic?.state;
@@ -3007,7 +3070,7 @@ export class CityScene {
     const hitsHeli = (x: number, y: number, z: number) => Math.hypot(x - at.x, y + HELI_TOP / 2 - at.y, z - at.z) < BLAST_RADIUS + HELI_HIT;
     for (const [id, p] of this.peers) {
       if ((p.state.mode !== 'heli' && p.state.mode !== 'ride') || !hitsHeli(p.shown.x, this.groundAt(p.shown) + p.lift, p.shown.z)) continue;
-      this.hits.push({ to: id, w: 'rocket' });
+      this.hits.push({ to: id, w });
       this.markHit(id);
     }
     const hs = this.heli?.state;
@@ -3251,7 +3314,8 @@ export class CityScene {
   private animateReload(h: Held) {
     const r = this.reloading;
     const mag = h.obj.getObjectByName('mag');
-    const baseY = GUN_PARTS[h.gun][MAG_PART[h.gun]]![4];
+    const part = MAG_PART[h.gun];
+    const baseY = part === undefined ? 0 : GUN_PARTS[h.gun][part]![4];
     const pose = r?.gun === h.gun ? reloadPose(1 - (r.done - performance.now() / 1000) / RELOAD[h.gun]) : { tilt: 0, mag: 0, magVisible: true };
     if (mag) {
       mag.position.y = baseY - pose.mag * MAG_DROP;
@@ -3263,18 +3327,18 @@ export class CityScene {
     if (!this.thirdPerson) h.obj.position.add(RELOAD_SHIFT.clone().multiplyScalar(pose.tilt).applyQuaternion(this.camera.quaternion));
   }
 
-  // 左鍵出拳（S35）：冷卻中不理；打到面前最近的玩家就記下來，CityView 送給他（扣血由他自己算）
-  private punch() {
+  // 左鍵出拳、刺小刀（S35）：冷卻中不理；打到面前最近的玩家就記下來，CityView 送給他（扣血由他自己算）
+  private melee(w: 'punch' | 'knife') {
     const now = performance.now() / 1000;
-    if (!this.canFight() || now - this.attackAt < WEAPONS.punch.cooldown) return;
+    if (!this.canFight() || now - this.attackAt < WEAPONS[w].cooldown) return;
     this.attackAt = now;
     // 連續出拳時動作從頭播
     if (this.avatar?.pose === 'punch') this.avatar.actions.punch.reset().play();
     const look = this.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
     const others = this.fighters().map(([id, p]) => ({ id, ...p.shown }));
-    const to = punchTarget(this.eye, { x: look.x, z: look.z }, others);
+    const to = punchTarget(this.eye, { x: look.x, z: look.z }, others, WEAPONS[w].range);
     if (to !== null) {
-      this.hits.push({ to, w: 'punch' });
+      this.hits.push({ to, w });
       this.markHit(to);
     }
   }
@@ -3289,9 +3353,9 @@ export class CityScene {
   /** 被 from 這條連線的人用 weapon 打中（CityView 驗過頻率）：扣血、往後退、畫面閃紅，血歸零就倒地（同被車撞死）。 */
   takeHit(from: number, weapon: Weapon) {
     // 開直升機時被火箭打中就被擊落、坐在上面的人陣亡（S35）；其他武器打不動直升機
-    if (this.piloting) return weapon === 'rocket' ? this.shootDownHeli() : undefined;
+    if (this.piloting) return isExplosive(weapon) ? this.shootDownHeli() : undefined;
     if (this.riding) {
-      if (weapon !== 'rocket') return;
+      if (!isExplosive(weapon)) return;
       const s = this.riding.last;
       this.riding = null;
       this.eye.set(s.x, this.heliFloor(s) + EYE_HEIGHT, s.z);
@@ -3396,7 +3460,7 @@ export class CityScene {
       this.camera.updateProjectionMatrix();
     }
     const since = performance.now() / 1000 - this.attackAt;
-    const attacking = this.weapon === 'punch' ? since < PUNCH_SECONDS && 'punch' : since < SHOOT_SECONDS && 'shoot';
+    const attacking = !isGun(this.weapon) ? since < PUNCH_SECONDS && 'punch' : since < SHOOT_SECONDS && 'shoot';
     this.myPose = attacking || (this.jumpY ? 'jump' : !move ? 'idle' : running ? 'sprint' : 'walk');
     this.updateAvatar(move, dt);
     this.updateSigns();
@@ -3619,6 +3683,7 @@ export class CityScene {
     for (const b of this.bursts) dropModel(this.scene, b.pts);
     for (const b of this.booms) dropModel(this.scene, b.group);
     for (const r of this.rockets) dropModel(this.scene, r.obj);
+    for (const g of this.grenades) dropModel(this.scene, g.obj);
     for (const p of this.puffs) (p.mesh.material as THREE.Material).dispose();
     this.holes.geometry.dispose();
     (this.holes.material as THREE.Material).dispose();
@@ -4251,6 +4316,7 @@ export class CityScene {
     this.updateLeaves(world);
     this.updateSnacks(dt);
     this.updateHeli(dt);
+    this.updateGrenades(dt);
     // 燈號、車流用電腦時間（S32：每個分頁的燈號要一樣，performance.now 每個分頁從開啟時算起）
     const wall = Date.now() / 1000;
     this.updateSignals(wall);
