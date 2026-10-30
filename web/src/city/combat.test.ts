@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { IssueSummary } from '@/api/issues';
-import { MAX_HP, PICK_RANGE, SPOT_GAP, PUNCH_RANGE, WEAPONS, allowHit, gunSpots, hurt, nearSpot, parseHits, parsePickups, punchTarget, regen, shotTarget, wheelSlot } from './combat';
+import { MAX_HP, PICK_RANGE, SPOT_GAP, rayBox, rayCar, rayGround, PUNCH_RANGE, WEAPONS, allowHit, gunSpots, hurt, nearSpot, parseHits, parsePickups, punchTarget, regen, shotTarget, wheelSlot } from './combat';
 import { layoutCity } from './layout';
 import { DOOR_DIR, doorSide } from './model';
 import { blockers, propBlockers } from './walk';
@@ -178,5 +178,37 @@ describe('槍（S35-3）', () => {
     expect(wheelSlot(0, 50)).toBe('rifle');
     expect(wheelSlot(-50, 5)).toBe('sniper');
     expect(wheelSlot(3, 3)).toBeNull();
+  });
+});
+
+describe('射線打到什麼（S35 射擊回饋）', () => {
+  const eye = { x: 0, y: 0.43, z: 0 };
+  const forward = { x: 0, y: 0, z: 1 };
+
+  it('rayBox：碰到方盒（地面到 top 高）回距離與那一面朝外的方向，太高、背後、旁邊回 null', () => {
+    const box = { minX: -1, maxX: 1, minZ: 4, maxZ: 6 };
+    expect(rayBox(eye, forward, box, 1)).toEqual({ dist: 4, normal: { x: 0, y: 0, z: -1 } });
+    expect(rayBox(eye, forward, box, 0.3)).toBeNull(); // 方盒比眼睛矮
+    expect(rayBox(eye, { x: 0, y: 0, z: -1 }, box, 1)).toBeNull();
+    expect(rayBox(eye, forward, { minX: 2, maxX: 3, minZ: 4, maxZ: 6 }, 1)).toBeNull();
+    // 從側面打到
+    const side = rayBox({ x: -5, y: 0.2, z: 5 }, { x: 1, y: 0, z: 0 }, box, 1)!;
+    expect(side.dist).toBeCloseTo(4);
+    expect(side.normal).toEqual({ x: -1, y: 0, z: 0 });
+  });
+
+  it('rayCar：車身是旋轉的長方體（長 1.2、寬 0.6、高約 0.4）', () => {
+    // 車在前方 5、車頭朝 +x（橫在路上）：車身沿 z 只有 0.6 寬
+    const car = { x: 0, z: 5, heading: Math.PI / 2 };
+    expect(rayCar({ x: 0, y: 0.2, z: 0 }, forward, car)).toBeCloseTo(4.7);
+    // 車頭朝 +z：沿 z 是 1.2 長
+    expect(rayCar({ x: 0, y: 0.2, z: 0 }, forward, { x: 0, z: 5, heading: 0 })).toBeCloseTo(4.4);
+    expect(rayCar(eye, forward, car)).toBeNull(); // 從車頂上飛過去
+  });
+
+  it('rayGround：往下打碰到地面的距離，水平或往上回 null', () => {
+    expect(rayGround(eye, { x: 0, y: -0.43, z: 1 })).toBeCloseTo(Math.hypot(1, 0.43));
+    expect(rayGround(eye, forward)).toBeNull();
+    expect(rayGround(eye, { x: 0, y: 0.1, z: 1 })).toBeNull();
   });
 });

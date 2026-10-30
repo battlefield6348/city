@@ -197,3 +197,54 @@ export function wheelSlot(dx: number, dy: number): Weapon | null {
   const k = Math.round(Math.atan2(dx, -dy) / (Math.PI / 2));
   return WHEEL_SLOTS[(k + 4) % 4]!;
 }
+
+type Vec3 = { x: number; y: number; z: number };
+const CAR_HALF_LEN = 0.6; // 車身長約 1.2、寬約 0.6、高約 0.4（射擊回饋判斷打到車用）
+const CAR_HALF_W = 0.3;
+const CAR_TOP = 0.4;
+
+/** 射線碰到方盒（box 的水平範圍、高從地面到 top）的距離與那一面朝外的方向；沒碰到回 null。dir 不用是單位向量。 */
+export function rayBox(eye: Vec3, dir: Vec3, box: { minX: number; maxX: number; minZ: number; maxZ: number }, top: number): { dist: number; normal: Vec3 } | null {
+  let near = 0;
+  let far = Infinity;
+  let normal: Vec3 = { x: 0, y: 1, z: 0 };
+  const axes: [keyof Vec3, number, number][] = [['x', box.minX, box.maxX], ['y', 0, top], ['z', box.minZ, box.maxZ]];
+  for (const [k, lo, hi] of axes) {
+    const o = eye[k];
+    const d = dir[k];
+    if (Math.abs(d) < 1e-12) {
+      if (o < lo || o > hi) return null;
+      continue;
+    }
+    let t1 = (lo - o) / d;
+    let t2 = (hi - o) / d;
+    let sign = -1; // 從 lo 那面進來，朝外是負方向
+    if (t1 > t2) [t1, t2, sign] = [t2, t1, 1];
+    if (t1 > near) {
+      near = t1;
+      normal = { x: 0, y: 0, z: 0, [k]: sign };
+    }
+    far = Math.min(far, t2);
+    if (near > far) return null;
+  }
+  if (near <= 0) return null; // 起點在盒子裡或盒子在背後
+  return { dist: near * Math.hypot(dir.x, dir.y, dir.z), normal };
+}
+
+/** 射線碰到車身（以 car 中心、朝 heading 的長方體）的距離；沒碰到回 null。 */
+export function rayCar(eye: Vec3, dir: Vec3, car: { x: number; z: number; heading: number }): number | null {
+  // 換到車的座標：a 沿車頭、b 沿車的左邊（跟 drive.ts 一樣：車頭 (sin h, cos h)、左 (cos h, −sin h)）
+  const fx = Math.sin(car.heading);
+  const fz = Math.cos(car.heading);
+  const local = (x: number, z: number) => ({ x: x * fx + z * fz, z: x * fz - z * fx });
+  const e = local(eye.x - car.x, eye.z - car.z);
+  const d = local(dir.x, dir.z);
+  const hit = rayBox({ x: e.x, y: eye.y, z: e.z }, { x: d.x, y: dir.y, z: d.z }, { minX: -CAR_HALF_LEN, maxX: CAR_HALF_LEN, minZ: -CAR_HALF_W, maxZ: CAR_HALF_W }, CAR_TOP);
+  return hit?.dist ?? null;
+}
+
+/** 往下打碰到地面（y = 0）的距離；水平或往上回 null。 */
+export function rayGround(eye: Vec3, dir: Vec3): number | null {
+  if (dir.y >= 0) return null;
+  return (-eye.y / dir.y) * Math.hypot(dir.x, dir.y, dir.z);
+}

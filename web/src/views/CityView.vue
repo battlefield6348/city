@@ -133,6 +133,8 @@ const ammo = ref<Partial<Record<Gun, number>>>({});
 // 換槍選盤（S35-3）：開著時是滑鼠指到的那格（還沒指 null），關著是 undefined；狙擊鏡
 const wheel = ref<Weapon | null | undefined>(undefined);
 const scoped = ref(false);
+// 命中標記（S35 射擊回饋）：每次打中加一（換 key 重播），kill 是打倒
+const hitMark = ref({ n: 0, kill: false });
 // 選盤四格：上拳頭、右手槍、下步槍、左狙擊槍（跟 wheelSlot 一樣）
 const WHEEL_ITEMS = WHEEL_SLOTS.map((w, i) => ({ w, pos: ['top', 'right', 'bottom', 'left'][i]! }));
 const weaponName = (w: Weapon) => (w === 'punch' ? '拳頭' : GUN_LABELS[w]);
@@ -188,6 +190,7 @@ onMounted(async () => {
     death: (c) => (deathCause.value = c),
     wheel: (open, slot) => (wheel.value = open ? slot : undefined),
     scope: (on) => (scoped.value = on),
+    hitMarker: (kill) => (hitMark.value = { n: hitMark.value.n + 1, kill }),
     weapon: (w, a) => {
       weapon.value = w;
       ammo.value = a;
@@ -488,6 +491,7 @@ onBeforeUnmount(offChange);
           <div class="hp-bar" :class="{ 'hp-bar--low': hp <= 40 }" :style="{ width: `${(hp / MAX_HP) * 100}%` }" />
         </div>
         <div v-if="hurtFlash" :key="hurtFlash" class="hurt-flash" />
+        <div v-if="hitMark.n && cityMode === 'walk'" :key="hitMark.n" class="hit-mark" :class="{ 'hit-mark--kill': hitMark.kill }" data-testid="city-hit" />
         <!-- 狙擊鏡（S35-3）：圓形視野外面塗黑、中間十字 -->
         <div v-if="scoped" class="scope" aria-hidden="true" />
         <!-- 換槍選盤（S35-3）：按住 Tab，滑鼠往哪邊就選哪格，放開換；身上沒有的那把是灰的 -->
@@ -786,6 +790,32 @@ onBeforeUnmount(offChange);
   font-size: 12px;
   opacity: 0.8;
 }
+/* 命中標記：準心上閃一個 ✕，打倒時大一點 */
+.hit-mark {
+  position: absolute;
+  z-index: 3;
+  top: 50%;
+  left: 50%;
+  width: 22px;
+  height: 22px;
+  transform: translate(-50%, -50%) rotate(45deg);
+  pointer-events: none;
+  background:
+    linear-gradient(#ff4b3e, #ff4b3e) center / 3px 100% no-repeat,
+    linear-gradient(#ff4b3e, #ff4b3e) center / 100% 3px no-repeat;
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9));
+  animation: hit 0.3s ease-out forwards;
+}
+.hit-mark--kill {
+  width: 38px;
+  height: 38px;
+  animation-duration: 0.7s;
+}
+@keyframes hit {
+  to {
+    opacity: 0;
+  }
+}
 /* 被打：畫面邊緣閃一下紅 */
 .hurt-flash {
   position: absolute;
@@ -905,8 +935,10 @@ onBeforeUnmount(offChange);
   .stage :deep(canvas) {
     transition: none;
   }
-  .hurt-flash {
-    animation-duration: 0.01s;
+  /* 不漸變但照樣停留一下，不然一出現就消失、等於沒有回饋 */
+  .hurt-flash,
+  .hit-mark {
+    animation-timing-function: steps(1, end);
   }
 }
 .legend {

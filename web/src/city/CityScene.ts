@@ -14,7 +14,7 @@ import { CAR_RADIUS, carBox, drive, KILL_SPEED, knock, runOver, slide, stopAtCar
 import { blockers, clearDistance, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, sidewalkSpot, walkBounds, type Box, type Point } from './walk';
 import { cushions, door, landing, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
 import { approach, type AvatarPose, type PeerState, type PeerWire } from './peers';
-import { GUN_RESPAWN, GUNS, gunSpots, MAG, MAX_HP, nearSpot, PICK_RANGE, punchTarget, regen, hurt, shotTarget, WEAPONS, wheelSlot, type Gun, type GunSpot, type Hit, type Pickup, type Weapon } from './combat';
+import { GUN_RESPAWN, GUNS, gunSpots, rayBox, rayCar, rayGround, MAG, MAX_HP, nearSpot, PICK_RANGE, punchTarget, regen, hurt, shotTarget, WEAPONS, wheelSlot, type Gun, type GunSpot, type Hit, type Pickup, type Weapon } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
 
 // 配色：SimCity 的分區色（住宅綠、商業藍、公共紫、工業琥珀）對應單的類型；其餘都是安靜的中性色
@@ -117,8 +117,27 @@ const TRACER_SECONDS = 0.08; // 彈道線留多久
 const WHEEL_SLOWMO = 0.3; // 選盤開著時世界放慢（只有自己一個人時）
 // 手上的槍：第三人稱放在角色右手附近（角色座標：右 −x、上 y、前 +z；模型正面是 +z），第一人稱放在鏡頭右下角
 const HELD_OFFSET = new THREE.Vector3(-0.075, 0.2, 0.08);
-const VIEW_OFFSET = new THREE.Vector3(0.055, -0.045, -0.13);
-const KNOCKBACK = 0.08; // 被打往後退多遠（約 30 公分；0.15 時一拳就退出拳頭範圍、連打不到，瀏覽器實測抓到）
+const VIEW_OFFSET = new THREE.Vector3(0.06, -0.05, -0.15);
+const VIEW_SCALE = 0.55; // 第一人稱的槍縮小：貼在鏡頭前，原大小擋住右下四分之一畫面（截圖看到）
+const UP = new THREE.Vector3(0, 1, 0);
+const BARREL_FORWARD = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI / 2); // 槍管（+x）轉到鏡頭前方（−z）
+const KNOCKBACK = 0.08;
+// 射擊回饋（S35，使用者要「打到不同地方有不同回饋」、先不要聲音）：撞擊碎屑的顏色、後座力、彈孔
+type Impact = 'person' | 'concrete' | 'metal' | 'ground' | 'tree';
+const IMPACT_COLOR: Record<Impact, string> = { person: '#c0262d', concrete: '#d8d2c4', metal: '#ffd37a', ground: '#8f7f60', tree: '#3f7d3a' };
+const BURST_COUNT = 10;
+const BURST_SECONDS = 0.4;
+const BURST_GRAVITY = 3;
+const RECOIL: Record<Gun, number> = { pistol: 0.02, rifle: 0.008, sniper: 0.05 }; // 開一槍鏡頭往上跳多少（弧度）
+const HOLE_MAX = 40;
+const HOLE_SECONDS = 10;
+const HOLE_SIZE = 0.035; // 約 13 公分
+const FLASH_SECONDS = 0.05;
+const KILL_WINDOW = 1.5; // 打中後這麼久內看到他倒地（他扣血、倒地、送回來要一兩個來回，慢的機器量到 0.7 秒），就算是自己打倒的（扣血是他自己算的，這邊只知道他倒了）
+// 射擊判斷用的細東西：紅綠燈桿、路燈桿（金屬）、樹幹、花台（水泥）——半寬與高
+const POLE_HIT = { r: 0.06, signal: 1.1, lamp: 2 };
+const TREE_HIT = { r: 0.1, top: 1.2 };
+const PLANTER_HIT = { r: 0.3, top: 0.15 }; // 被打往後退多遠（約 30 公分；0.15 時一拳就退出拳頭範圍、連打不到，瀏覽器實測抓到）
 // 死亡鏡頭：從屍體旁拉高、往後退，同時繞著屍體轉
 const DEATH_CAM_FROM = { r: 0.8, h: 0.4 };
 const DEATH_CAM_TO = { r: 2.6, h: 2 };
@@ -259,9 +278,22 @@ function gunModel(gun: Gun, scale = 1.5): THREE.Group {
   return g;
 }
 
+// three 射線打到那一面朝外的世界方向（建築是 InstancedMesh：先套 instance 自己的矩陣，它們有轉向和縮放）
+function faceNormal(h: THREE.Intersection): THREE.Vector3 | undefined {
+  if (!h.face) return undefined;
+  const n = h.face.normal.clone();
+  const mesh = h.object as THREE.InstancedMesh;
+  if (mesh.isInstancedMesh && h.instanceId !== undefined) {
+    const m = new THREE.Matrix4();
+    mesh.getMatrixAt(h.instanceId, m);
+    n.applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(m));
+  }
+  return n.transformDirection(h.object.matrixWorld);
+}
+
 // 把槍放在角色右手附近、槍管朝角色前方（角色正面是 +z，槍管是 +x）
 function placeHeld(obj: THREE.Object3D, root: THREE.Object3D) {
-  obj.position.copy(HELD_OFFSET).applyAxisAngle(new THREE.Vector3(0, 1, 0), root.rotation.y).add(root.position);
+  obj.position.copy(HELD_OFFSET).applyAxisAngle(UP, root.rotation.y).add(root.position);
   obj.rotation.set(0, root.rotation.y - Math.PI / 2, 0);
 }
 
@@ -269,7 +301,7 @@ function placeHeld(obj: THREE.Object3D, root: THREE.Object3D) {
 function dropModel(scene: THREE.Scene, obj: THREE.Object3D) {
   scene.remove(obj);
   obj.traverse((m) => {
-    if (!(m instanceof THREE.Mesh || m instanceof THREE.Line)) return;
+    if (!(m instanceof THREE.Mesh || m instanceof THREE.Line || m instanceof THREE.Points)) return;
     m.geometry.dispose();
     (m.material as THREE.Material).dispose();
   });
@@ -447,6 +479,8 @@ export interface CitySceneEvents {
   scope: (on: boolean) => void;
   // 頂樓跳傘的提示變了（S36）
   tower: (hint: TowerHint) => void;
+  // 打中人（S35 射擊回饋）：kill 是打完一秒內看到他倒地
+  hitMarker: (kill: boolean) => void;
 }
 
 export type CarHint = 'enter' | 'drive' | null;
@@ -703,6 +737,19 @@ export class CityScene {
   private leaves = makeLeaves();
   private leafVel = new Float32Array(LEAF_COUNT * 3);
   private leafAge = Infinity;
+  // 射擊回饋：撞擊碎屑、彈孔（環狀覆寫，跟輪胎痕一樣）、槍口閃光、細東西的射擊範圍、最近打中誰（算倒地是不是自己打的）
+  private bursts: { pts: THREE.Points; vel: Float32Array; age: number }[] = [];
+  private holes = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(HOLE_SIZE, HOLE_SIZE),
+    new THREE.MeshBasicMaterial({ color: '#1d1d1f', polygonOffset: true, polygonOffsetFactor: -2 }),
+    HOLE_MAX
+  );
+  private holeAge = new Float32Array(HOLE_MAX).fill(Infinity);
+  private holeNext = 0;
+  private flash = new THREE.Sprite(new THREE.SpriteMaterial({ color: '#ffd27a', blending: THREE.AdditiveBlending, depthWrite: false }));
+  private flashAge = Infinity;
+  private shotProps: { box: Box; top: number; kind: Impact }[] = [];
+  private recentHits = new Map<number, number>();
   private flight: {
     from: THREE.Vector3; to: THREE.Vector3; fromLook: THREE.Vector3; toLook: THREE.Vector3;
     fromFov: number; toFov: number; start: number; done: () => void;
@@ -749,6 +796,13 @@ export class CityScene {
     this.skids.receiveShadow = true;
     this.scene.add(this.skids);
     this.scene.add(this.canopy, this.leaves);
+    this.holes.count = HOLE_MAX;
+    this.holes.frustumCulled = false;
+    for (let i = 0; i < HOLE_MAX; i++) this.holes.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0));
+    this.scene.add(this.holes);
+    this.flash.scale.setScalar(0.09);
+    this.flash.visible = false;
+    this.scene.add(this.flash);
 
     this.camera = new THREE.PerspectiveCamera(ORBIT_VIEW.fov, 1, ORBIT_VIEW.near, ORBIT_VIEW.far);
     this.controls = new OrbitControls(this.camera, this.labels.domElement);
@@ -881,6 +935,9 @@ export class CityScene {
     }
     // 名字來自伺服器補的帳號 id，不是對方送的；用 textContent 不當 HTML
     p.tag.element.textContent = name;
+    // 自己剛打中的人倒地了：命中標記換成大的
+    const at = this.recentHits.get(id);
+    if (state.pose === 'die' && p.state.pose !== 'die' && at !== undefined && performance.now() / 1000 - at < KILL_WINDOW) this.events.hitMarker(true);
     p.state = state;
     if (state.mode === 'walk') {
       this.dropPeerCar(p);
@@ -1901,6 +1958,16 @@ export class CityScene {
   private placeGuns(layout: CityLayout) {
     for (const o of this.gunProps) dropModel(this.scene, o);
     this.gunSpots = gunSpots(layout);
+    const box = (x: number, z: number, r: number) => ({ minX: x - r, maxX: x + r, minZ: z - r, maxZ: z + r });
+    this.shotProps = [
+      ...layout.signals.map((p) => ({ box: box(p.x, p.z, POLE_HIT.r), top: POLE_HIT.signal, kind: 'metal' as const })),
+      ...lampPosts(layout).map((l) => ({ box: box(l.x, l.z, POLE_HIT.r), top: POLE_HIT.lamp, kind: 'metal' as const })),
+      ...decorSpots(layout).map((d) =>
+        d.kind === 'planter'
+          ? { box: box(d.x, d.z, PLANTER_HIT.r), top: PLANTER_HIT.top, kind: 'concrete' as const }
+          : { box: box(d.x, d.z, TREE_HIT.r), top: TREE_HIT.top, kind: 'tree' as const }
+      )
+    ];
     this.gunProps = this.gunSpots.map((s) => {
       const o = gunModel(s.gun);
       o.position.set(s.x, this.groundAt(s) + GUN_LIFT, s.z);
@@ -2013,20 +2080,41 @@ export class CityScene {
     const { range } = WEAPONS[gun];
     const origin = this.camera.position.clone();
     const dir = this.camera.getWorldDirection(new THREE.Vector3());
+    // 最先打到什麼：建築（three 的射線，順便拿到那一面的方向留彈孔）、人、車、細東西、地面
     this.raycaster.set(origin, dir);
     this.raycaster.far = range;
-    const wall = this.raycaster.intersectObjects(this.layers.filter((l) => l.pickable).map((l) => l.mesh), false)[0]?.distance ?? Infinity;
+    const wallHit = this.raycaster.intersectObjects(this.layers.filter((l) => l.pickable).map((l) => l.mesh), false)[0];
     this.raycaster.far = Infinity;
+    const wall = wallHit?.distance ?? Infinity;
+    let hit: { dist: number; kind: Impact; normal?: THREE.Vector3 } = { dist: range, kind: 'ground' };
+    const consider = (dist: number | null | undefined, kind: Impact, normal?: THREE.Vector3) => {
+      if (dist != null && dist < hit.dist) hit = { dist, kind, normal };
+    };
+    if (wallHit) consider(wall, 'concrete', faceNormal(wallHit));
     const people = this.fighters().map(([id, p]) => ({ id, x: p.shown.x, y: this.groundAt(p.shown) + p.state.jump, z: p.shown.z }));
     const to = shotTarget(origin, dir, people, range, wall);
-    let end = Math.min(range, wall);
     if (to !== null) {
       this.hits.push({ to, w: gun });
+      this.markHit(to);
       const p = this.peers.get(to)!.shown;
       // 射線上水平走到那個人的那一點（dir 有仰角，水平距離要換算回沿射線的距離）
-      end = Math.hypot(p.x - origin.x, p.z - origin.z) / Math.hypot(dir.x, dir.z);
+      consider(Math.hypot(p.x - origin.x, p.z - origin.z) / Math.hypot(dir.x, dir.z), 'person');
     }
-    this.addTracer(this.muzzle(), origin.clone().addScaledVector(dir, end));
+    const tr = this.traffic?.state;
+    for (const c of tr?.cars ?? []) if (c !== this.driving?.car) consider(rayCar(origin, dir, carPose(tr!, c)), 'metal');
+    for (const p of this.peerPoses('drive')) consider(rayCar(origin, dir, p as { x: number; z: number; heading: number }), 'metal');
+    for (const s of this.shotProps) {
+      const r = rayBox(origin, dir, s.box, s.top);
+      if (r) consider(r.dist, s.kind, new THREE.Vector3(r.normal.x, r.normal.y, r.normal.z));
+    }
+    consider(rayGround(origin, dir), 'ground', new THREE.Vector3(0, 1, 0));
+    const end = origin.clone().addScaledVector(dir, hit.dist);
+    if (hit.dist < range) this.impact(end, hit.normal ?? dir.clone().negate(), hit.kind);
+    this.kick(RECOIL[gun]);
+    this.flash.position.copy(this.muzzle());
+    this.flash.visible = true;
+    this.flashAge = 0;
+    this.addTracer(this.muzzle(), end);
     if (left > 1) this.ammo[gun] = left - 1;
     else {
       // 打完了：換身上下一把，沒有就拳頭
@@ -2051,6 +2139,81 @@ export class CityScene {
     this.tracers.push({ line, age: 0 });
   }
 
+  // 打到東西：噴一小團碎屑（人紅、建築水泥灰白、車與桿子火花、地面土色、樹綠），打到建築留彈孔
+  private impact(at: THREE.Vector3, normal: THREE.Vector3, kind: Impact) {
+    const pos = new Float32Array(BURST_COUNT * 3);
+    const vel = new Float32Array(BURST_COUNT * 3);
+    for (let i = 0; i < BURST_COUNT; i++) {
+      at.toArray(pos, i * 3);
+      const v = normal.clone().multiplyScalar(0.6 + Math.random() * 0.6);
+      v.x += (Math.random() - 0.5) * 0.8;
+      v.y += Math.random() * 0.6;
+      v.z += (Math.random() - 0.5) * 0.8;
+      v.toArray(vel, i * 3);
+    }
+    const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const mat = new THREE.PointsMaterial({
+      color: IMPACT_COLOR[kind], size: kind === 'metal' ? 0.025 : 0.035, transparent: true, depthWrite: false,
+      blending: kind === 'metal' ? THREE.AdditiveBlending : THREE.NormalBlending
+    });
+    const pts = new THREE.Points(geo, mat);
+    this.scene.add(pts);
+    this.bursts.push({ pts, vel, age: 0 });
+    if (kind !== 'concrete') return;
+    // 平面正面（+z）朝外：lookAt(法線, 原點) 讓 z 軸等於法線；法線朝上下時 up 不能跟它平行
+    const up = Math.abs(normal.y) > 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
+    const m = new THREE.Matrix4().lookAt(normal, new THREE.Vector3(), up);
+    m.setPosition(at.clone().addScaledVector(normal, 0.003));
+    this.holes.setMatrixAt(this.holeNext, m);
+    this.holes.instanceMatrix.needsUpdate = true;
+    this.holeAge[this.holeNext] = 0;
+    this.holeNext = (this.holeNext + 1) % HOLE_MAX;
+  }
+
+  // 後座力：鏡頭往上跳一點（PointerLockControls 下次轉頭時從鏡頭目前的角度接著算）
+  private kick(amount: number) {
+    const e = new THREE.Euler().setFromQuaternion(this.camera.quaternion, 'YXZ');
+    e.x = Math.min(e.x + amount, Math.PI / 2 - 0.1);
+    this.camera.quaternion.setFromEuler(e);
+  }
+
+  // 打中人：準心閃命中標記；記下時間，一秒內看到他倒地就換成大的
+  private markHit(to: number) {
+    this.recentHits.set(to, performance.now() / 1000);
+    this.events.hitMarker(false);
+  }
+
+  // 每格：碎屑飛散掉落淡出、彈孔到時間藏起來、槍口閃光只亮一下
+  private updateEffects(dt: number) {
+    this.bursts = this.bursts.filter((b) => {
+      b.age += dt;
+      if (b.age >= BURST_SECONDS) {
+        dropModel(this.scene, b.pts);
+        return false;
+      }
+      const pos = b.pts.geometry.getAttribute('position') as THREE.BufferAttribute;
+      for (let i = 0; i < BURST_COUNT; i++) {
+        b.vel[i * 3 + 1]! -= BURST_GRAVITY * dt;
+        pos.setXYZ(i, pos.getX(i) + b.vel[i * 3]! * dt, pos.getY(i) + b.vel[i * 3 + 1]! * dt, pos.getZ(i) + b.vel[i * 3 + 2]! * dt);
+      }
+      pos.needsUpdate = true;
+      (b.pts.material as THREE.PointsMaterial).opacity = 1 - b.age / BURST_SECONDS;
+      return true;
+    });
+    let changed = false;
+    this.holeAge.forEach((age, i) => {
+      if (age === Infinity) return;
+      this.holeAge[i] = age + dt;
+      if (age + dt < HOLE_SECONDS) return;
+      this.holeAge[i] = Infinity;
+      this.holes.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0));
+      changed = true;
+    });
+    if (changed) this.holes.instanceMatrix.needsUpdate = true;
+    this.flashAge += dt;
+    this.flash.visible = this.flashAge < FLASH_SECONDS;
+  }
+
   private fadeTracers(dt: number) {
     this.tracers = this.tracers.filter((t) => {
       t.age += dt;
@@ -2068,9 +2231,12 @@ export class CityScene {
     h.obj.visible = !this.scoped && !this.flight;
     if (!this.thirdPerson) {
       h.obj.position.copy(VIEW_OFFSET).applyQuaternion(this.camera.quaternion).add(this.camera.position);
-      // 槍管（+x）朝鏡頭前方（−z）
-      h.obj.quaternion.copy(this.camera.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2));
-    } else if (this.avatar) placeHeld(h.obj, this.avatar.root);
+      h.obj.quaternion.copy(this.camera.quaternion).multiply(BARREL_FORWARD);
+      h.obj.scale.setScalar(VIEW_SCALE);
+    } else if (this.avatar) {
+      placeHeld(h.obj, this.avatar.root);
+      h.obj.scale.setScalar(1);
+    }
   }
 
   // 左鍵出拳（S35）：冷卻中不理；打到面前最近的玩家就記下來，CityView 送給他（扣血由他自己算）
@@ -2083,7 +2249,10 @@ export class CityScene {
     const look = this.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
     const others = this.fighters().map(([id, p]) => ({ id, ...p.shown }));
     const to = punchTarget(this.eye, { x: look.x, z: look.z }, others);
-    if (to !== null) this.hits.push({ to, w: 'punch' });
+    if (to !== null) {
+      this.hits.push({ to, w: 'punch' });
+      this.markHit(to);
+    }
   }
 
   /** 這段時間打中的人（CityView 送出後清掉）。 */
@@ -2407,6 +2576,11 @@ export class CityScene {
     this.stopAiming();
     if (this.held) dropModel(this.scene, this.held.obj);
     for (const t of this.tracers) dropModel(this.scene, t.line);
+    for (const b of this.bursts) dropModel(this.scene, b.pts);
+    this.holes.geometry.dispose();
+    (this.holes.material as THREE.Material).dispose();
+    this.holes.dispose();
+    this.flash.material.dispose();
     this.look.dispose();
     this.resizeObserver.disconnect();
     const el = this.labels.domElement;
@@ -3003,6 +3177,7 @@ export class CityScene {
     if (this.firing && this.weapon === 'rifle') this.attack();
     this.updateHeld();
     this.fadeTracers(dt);
+    this.updateEffects(dt);
     this.updatePeers(world);
     this.updateHp(dt);
     this.updateGuns(dt);
