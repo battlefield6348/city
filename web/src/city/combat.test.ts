@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { IssueSummary } from '@/api/issues';
-import { MAX_HP, PICK_RANGE, SPOT_GAP, rayBox, rayCar, rayGround, PUNCH_RANGE, WEAPONS, allowHit, gunSpots, hurt, nearSpot, parseHits, parsePickups, punchTarget, regen, reload, shotTarget, wheelSlot } from './combat';
+import { MAX_HP, PICK_RANGE, SPOT_GAP, rayBox, rayCar, rayGround, PUNCH_RANGE, WEAPONS, allowHit, gunSpots, hurt, nearSpot, parseHits, parsePickups, punchTarget, regen, reload, carTire, parseTires, shotTarget, wheelSlot } from './combat';
 import { layoutCity } from './layout';
 import { DOOR_DIR, doorSide } from './model';
 import { blockers, propBlockers } from './walk';
@@ -218,5 +218,22 @@ describe('reload（換彈匣）', () => {
     expect(reload('pistol', 3, 24)).toEqual([12, 15]);
     expect(reload('rifle', 0, 10)).toEqual([10, 0]);
     expect(reload('sniper', 5, 5)).toEqual([5, 5]);
+  });
+});
+
+describe('爆胎（S35）', () => {
+  const car = { x: 0, z: 0, heading: 0 }; // 車頭 +z、左邊 +x
+  const shot = (x: number, z: number, y: number) => carTire({ x, y, z: -5 }, { x: 0, y: 0, z: 1 }, z + 5, car);
+  it('carTire：打在車身低處、前後輪的位置才算輪胎', () => {
+    expect(shot(0.2, 0.4, 0.05)).toBe(1); // 左前
+    expect(shot(-0.2, 0.4, 0.05)).toBe(2); // 右前
+    expect(shot(0.2, -0.4, 0.05)).toBe(4); // 左後
+    expect(shot(-0.2, -0.4, 0.05)).toBe(8); // 右後
+    expect(shot(0.2, 0.4, 0.3)).toBe(0); // 太高是車門
+    expect(shot(0.2, 0, 0.05)).toBe(0); // 兩輪中間
+  });
+  it('parseTires：只收打給自己、位元合法的', () => {
+    expect(parseTires({ hit: [{ to: 7, w: 'pistol', t: 1 }, { to: 7, w: 'rifle', t: 8 }, { to: 3, w: 'rifle', t: 2 }, { to: 7, w: 'rifle', t: 16 }] }, 7)).toBe(9);
+    expect(parseHits({ hit: [{ to: 7, w: 'pistol', t: 1 }] }, 7)).toEqual([]);
   });
 });

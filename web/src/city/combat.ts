@@ -18,6 +18,7 @@ export type Weapon = 'punch' | Gun;
 export interface Hit {
   to: number; // 打中誰（連線編號）
   w: Weapon;
+  t?: number; // 打的是他開的車的輪胎（S35 爆胎，位元同 carTire）；不扣血
 }
 
 // 每種武器：一下扣多少血、多久能再出手（秒）、射程（單位；1 單位約 3.75 公尺）
@@ -62,8 +63,20 @@ export function parseHits(data: unknown, me: number): Weapon[] {
   if (!Array.isArray(hits)) return [];
   const out: Weapon[] = [];
   for (const h of hits.slice(0, MAX_HITS)) {
-    const { to, w } = (h ?? {}) as { to?: unknown; w?: unknown };
-    if (to === me && isWeapon(w)) out.push(w);
+    const { to, w, t } = (h ?? {}) as { to?: unknown; w?: unknown; t?: unknown };
+    if (to === me && isWeapon(w) && t === undefined) out.push(w);
+  }
+  return out;
+}
+
+/** 別人射爆自己開的車的哪些輪胎（位元合起來）。 */
+export function parseTires(data: unknown, me: number): number {
+  const hits = (data as { hit?: unknown } | null)?.hit;
+  if (!Array.isArray(hits)) return 0;
+  let out = 0;
+  for (const h of hits.slice(0, MAX_HITS)) {
+    const { to, t } = (h ?? {}) as { to?: unknown; t?: unknown };
+    if (to === me && Number.isInteger(t) && (t as number) > 0 && (t as number) < 16) out |= t as number;
   }
   return out;
 }
@@ -248,6 +261,21 @@ export function rayCar(eye: Vec3, dir: Vec3, car: { x: number; z: number; headin
   const d = local(dir.x, dir.z);
   const hit = rayBox({ x: e.x, y: eye.y, z: e.z }, { x: d.x, y: dir.y, z: d.z }, { minX: -CAR_HALF_LEN, maxX: CAR_HALF_LEN, minZ: -CAR_HALF_W, maxZ: CAR_HALF_W }, CAR_TOP);
   return hit?.dist ?? null;
+}
+
+const TIRE_TOP = 0.13; // 打在車身這個高度以下才算輪胎
+const AXLE = 0.4; // 前後輪各離車身中心多遠
+const TIRE_HALF = 0.14; // 輪胎沿車頭方向的半長
+
+/** 射中車的那一點是哪個輪胎（S35 爆胎）：位元 1 左前、2 右前、4 左後、8 右後，不是輪胎回 0。dist 是 rayCar 的距離、dir 要是單位向量。 */
+export function carTire(eye: Vec3, dir: Vec3, dist: number, car: { x: number; z: number; heading: number }): number {
+  const x = eye.x + dir.x * dist - car.x;
+  const z = eye.z + dir.z * dist - car.z;
+  if (eye.y + dir.y * dist > TIRE_TOP) return 0;
+  const a = x * Math.sin(car.heading) + z * Math.cos(car.heading); // 沿車頭
+  const b = x * Math.cos(car.heading) - z * Math.sin(car.heading); // 往左
+  if (Math.abs(Math.abs(a) - AXLE) > TIRE_HALF) return 0;
+  return (a > 0 ? 1 : 4) * (b > 0 ? 1 : 2);
 }
 
 /** 往下打碰到地面（y = 0）的距離；水平或往上回 null。 */

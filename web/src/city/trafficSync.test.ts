@@ -92,6 +92,8 @@ describe('packTraffic／unpackTraffic', () => {
   it('自己正在開的車不打包（別人看到的是你的狀態）', () => {
     const layout = city();
     const tr = createTraffic(layout, 1, VARIANTS);
+    tr.cars[0]!.flats = 5;
+    expect(unpackTraffic(JSON.parse(JSON.stringify(packTraffic(tr, roads(layout), null, new Map(), new Map()))), tr, roads(layout), VARIANTS)!.cars[0]!.car.flats).toBe(5);
     const mine = tr.cars[2]!;
     const wire = packTraffic(tr, roads(layout), mine, new Map(), new Map());
     expect(wire.c.map((c) => c.i)).not.toContain(mine.id);
@@ -116,6 +118,7 @@ describe('packTraffic／unpackTraffic', () => {
       (w: any) => (w.c[0].f = [0, 0]),
       (w: any) => (w.c[0].sl = [1, 2, 'x']),
       (w: any) => (w.c[0].wr = -1),
+      (w: any) => (w.c[0].ft = 16),
       (w: any) => (w.sd = 1.5),
       (w: any) => (w.c = 'x'),
       (w: any) => (w.c = Array(600).fill(w.c[0]))
@@ -134,6 +137,9 @@ describe('parseTrafficEvent', () => {
     expect(parseTrafficEvent({ k: 'take', i: 3 }, VARIANTS)).toEqual({ k: 'take', i: 3 });
     expect(parseTrafficEvent({ k: 'knock', i: 3, vx: 1, vz: -2, spin: 0.5 }, VARIANTS)).toEqual({ k: 'knock', i: 3, vx: 1, vz: -2, spin: 0.5 });
     expect(parseTrafficEvent({ k: 'park', x: 1, z: 2, h: 0.5, v: 3 }, VARIANTS)).toEqual({ k: 'park', x: 1, z: 2, h: 0.5, v: 3 });
+    expect(parseTrafficEvent({ k: 'park', x: 1, z: 2, h: 0.5, v: 3, ft: 6 }, VARIANTS)).toEqual({ k: 'park', x: 1, z: 2, h: 0.5, v: 3, ft: 6 });
+    expect(parseTrafficEvent({ k: 'tire', i: 3, t: 8 }, VARIANTS)).toEqual({ k: 'tire', i: 3, t: 8 });
+    expect(parseTrafficEvent({ k: 'tire', i: 3, t: 16 }, VARIANTS)).toBeNull();
     // 撿槍（S35：哪個藏槍點；主機再照點數檢查）
     expect(parseTrafficEvent({ k: 'gun', i: 0 }, VARIANTS)).toEqual({ k: 'gun', i: 0 });
     expect(parseTrafficEvent({ k: 'gun', i: -1 }, VARIANTS)).toBeNull();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { CAR_HALF_LEN, KILL_SPEED, MAX_SPEED, REVERSE_SPEED, drive, knock, runOver, slide, stopAtCars, stopAtPeople, stronger, type DriveState, type Pose, type Slide } from './drive';
+import { CAR_HALF_LEN, KILL_SPEED, MAX_SPEED, REVERSE_SPEED, drive, knock, runOver, slide, stopAtCars, stopAtPeople, stronger, flatEffect, type DriveState, type Pose, type Slide } from './drive';
 import type { Box } from './walk';
 
 const bounds: Box = { minX: -100, maxX: 100, minZ: -100, maxZ: 100 };
@@ -277,5 +277,28 @@ describe('runOver（S33）', () => {
     const east = { x: 0, z: 0, heading: Math.PI / 2 };
     expect(runOver({ x: 0.7, z: 0 }, east, { x: 5, z: 0 })).toEqual({ kill: true });
     expect(runOver({ x: 0, z: 0.7 }, east, { x: 5, z: 0 })).toBeNull();
+  });
+});
+
+describe('爆胎（S35）', () => {
+  const go = (flats: number, seconds: number) => {
+    let s: DriveState = { x: 0, z: 0, heading: 0, speed: MAX_SPEED, slip: 0 }; // 全速時被打爆
+    for (let t = 0; t < seconds; t += 0.05) s = drive(s, { throttle: 1, steer: 0, flats }, 0.05, [], bounds, []);
+    return s;
+  };
+  it('每爆一個最高速少兩成；一邊爆胎方向盤往那邊偏', () => {
+    expect(flatEffect(0)).toEqual({ top: MAX_SPEED, pull: 0 });
+    expect(flatEffect(1 | 4).top).toBeCloseTo(MAX_SPEED * 0.6);
+    expect(flatEffect(1).pull).toBeGreaterThan(0);
+    expect(flatEffect(2 | 8).pull).toBeLessThan(0);
+    expect(flatEffect(15).pull).toBe(0);
+  });
+  it('全速時左前爆胎、踩著油門直開：掉到八成速、車頭往左（+x）偏', () => {
+    const ok = go(0, 2);
+    const flat = go(1, 2);
+    expect(ok.speed).toBeCloseTo(MAX_SPEED);
+    expect(flat.speed).toBeCloseTo(MAX_SPEED * 0.8);
+    expect(ok.heading).toBe(0);
+    expect(flat.heading).toBeGreaterThan(0.3);
   });
 });

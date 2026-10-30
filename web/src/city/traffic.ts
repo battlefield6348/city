@@ -26,6 +26,7 @@ export function signalColor(axis: SignalAxis, t: number): SignalColor {
 
 export const LANE_OFFSET = ROAD / 4; // 車道中心離路中心線多遠（路寬一半的一半）
 export const CAR_SPEED = 3; // 單位/秒，約 40 公里/時
+const FLAT_CAR_SPEED = 1.2; // 爆胎的車流車慢慢開
 const CAR_ACCEL = 1.5; // 起步每秒加多少（S33：約 2 秒到全速）
 const CAR_DECEL = 3; // 要停時每秒最多減多少：全速約 1.5 單位就煞得住
 const PERSON_PATIENCE = 2; // 人擋在前面：先減速，讓超過這麼多秒就直接開過去（S33 使用者決定：人不能卡住車子）
@@ -80,6 +81,7 @@ export interface Car {
   waited?: number; // 因為 next 的起點塞住，在停止線或路口外緣等了幾秒
   v?: number; // 車速（S33：起步慢慢加速、要停時慢慢煞停）；沒有＝停著
   yielded?: number; // 人擋在前面讓了幾秒（S33）
+  flats?: number; // 爆掉的輪胎（S35，位元同 combat.ts 的 carTire）；車流的車有爆胎就開 FLAT_CAR_SPEED
 }
 
 export interface Traffic {
@@ -233,7 +235,7 @@ export function stepTraffic(tr: Traffic, dt: number, t: number, obstacles: Obsta
     };
     if (c.turn) {
       // 路口裡不停車，照樣加速
-      c.v = yieldTo(Math.min(CAR_SPEED, (c.v ?? 0) + CAR_ACCEL * dt));
+      c.v = yieldTo(Math.min(c.flats ? FLAT_CAR_SPEED : CAR_SPEED, (c.v ?? 0) + CAR_ACCEL * dt));
       c.turn.t = Math.min(1, c.turn.t + (c.v * dt) / c.turn.len);
       if (c.turn.t < 1) return;
       c.lane = c.turn.next;
@@ -256,7 +258,7 @@ export function stepTraffic(tr: Traffic, dt: number, t: number, obstacles: Obsta
     // 要停在車道中間（停止線、前車）時照煞車距離慢慢減速；limit 照舊是上限，煞不及也只是急停、不會疊車。
     // 車道終點不算：開得進路口的話不該先煞，進不去才在路口外緣停住
     const room = limit < lane.length ? Math.max(0, limit - c.s) : Infinity;
-    c.v = yieldTo(Math.min((c.v ?? 0) + CAR_ACCEL * dt, CAR_SPEED, Math.sqrt(2 * CAR_DECEL * room)));
+    c.v = yieldTo(Math.min((c.v ?? 0) + CAR_ACCEL * dt, c.flats ? FLAT_CAR_SPEED : CAR_SPEED, Math.sqrt(2 * CAR_DECEL * room)));
     c.s = Math.max(c.s, Math.min(c.s + c.v * dt, limit));
     if (c.s >= limit && limit < lane.length) c.v = 0;
     if (c.s < lane.length) return;

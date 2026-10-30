@@ -38,6 +38,18 @@ export interface DriveInput {
   throttle: number; // 1 油門、-1 煞車／倒車
   steer: number; // 1 往左（往前開時車頭往 +x 偏）、-1 往右
   handbrake?: boolean;
+  flats?: number; // 爆掉的輪胎（S35，位元同 combat.ts 的 carTire：1 左前、2 右前、4 左後、8 右後）
+}
+
+const FLAT_SLOW = 0.2; // 每爆一個輪胎最高速少兩成
+const FLAT_PULL = 0.3; // 一邊爆胎時方向盤往那邊偏多少（1 是打滿）
+
+/** 爆胎的影響：最高速、方向盤往哪邊偏（+ 往左）。 */
+export function flatEffect(flats = 0): { top: number; pull: number } {
+  const bit = (b: number) => (flats & b ? 1 : 0);
+  const left = bit(1) + bit(4);
+  const right = bit(2) + bit(8);
+  return { top: MAX_SPEED * (1 - FLAT_SLOW * (left + right)), pull: (left - right) * FLAT_PULL };
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
@@ -91,16 +103,19 @@ export function drive(
   others: Pose[]
 ): DriveState & { hit: number | null } {
   const handbrake = !!input.handbrake;
+  const flat = flatEffect(input.flats);
+  const steer = clamp(input.steer + flat.pull, -1, 1);
   let speed = s.speed;
   if (handbrake) speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - HANDBRAKE * dt);
-  else if (input.throttle > 0) speed = speed < 0 ? Math.min(0, speed + BRAKE * dt) : Math.min(MAX_SPEED, speed + ACCEL * (1 - ACCEL_FADE * speed) * dt);
+  else if (input.throttle > 0) speed = speed < 0 ? Math.min(0, speed + BRAKE * dt) : Math.min(flat.top, speed + ACCEL * (1 - ACCEL_FADE * speed) * dt);
   else if (input.throttle < 0) speed = speed > 0 ? Math.max(0, speed - BRAKE * dt) : Math.max(-REVERSE_SPEED, speed - ACCEL * dt);
   else speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - DRAG * dt);
+  if (speed > flat.top) speed = Math.max(flat.top, speed - BRAKE * dt); // 開很快時被打爆：慢慢掉到爆胎的最高速
   // 倒車時 speed 是負的，方向盤自然反過來；側滑中車身打橫、往前的速度很小，轉向改看整體速度。
   // 甩尾時方向照拉手煞車那一刻記下的 drift：車身轉過 90 度後 speed 變負，跟著 speed 的正負會把方向盤反過來，車頭每格左右抖
   const drift = handbrake ? (s.drift ?? (s.speed < 0 ? -1 : 1)) : undefined;
   const turnSpeed = drift ? drift * Math.hypot(speed, s.slip) : speed;
-  const heading = s.heading + input.steer * TURN_RATE * (handbrake ? DRIFT_TURN : 1) * dt * clamp(turnSpeed / TURN_FULL, -1, 1);
+  const heading = s.heading + steer * TURN_RATE * (handbrake ? DRIFT_TURN : 1) * dt * clamp(turnSpeed / TURN_FULL, -1, 1);
   let slip = s.slip;
   if (handbrake) {
     // 後輪鎖死：車照原本的方向滑，車身轉過去的那部分變成側滑

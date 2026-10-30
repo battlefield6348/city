@@ -15,7 +15,7 @@ import { blockers, clearDistance, grow, landingSpot, moveWithin, PLAYER_RADIUS, 
 import { cushions, door, landing, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
 import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, eatSnack, packSnacks, type Snack, type SnackDrop } from './snacks';
 import { approach, type AvatarPose, type PeerState, type PeerWire } from './peers';
-import { GUN_RESPAWN, GUNS, gunSpots, rayBox, rayCar, rayGround, MAG, MAX_HP, nearSpot, PICK_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type GunSpot, type Hit, type Pickup, type Weapon } from './combat';
+import { GUN_RESPAWN, GUNS, gunSpots, rayBox, rayCar, rayGround, carTire, MAG, MAX_HP, nearSpot, PICK_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type GunSpot, type Hit, type Pickup, type Weapon } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
 
 // 配色：SimCity 的分區色（住宅綠、商業藍、公共紫、工業琥珀）對應單的類型；其餘都是安靜的中性色
@@ -152,6 +152,7 @@ const SKID_MAX = 400;
 const SKID_SECONDS = 10;
 const SKID_WIDTH = 0.06; // 約 22 公分
 const SKID_COLOR = new THREE.Color('#1A1A1A');
+const FLAT_TILT = 0.08; // 爆一個輪胎車身往那邊傾多少（弧度）
 const REAR_AXLE = 0.4; // 後輪在車身中心後方多遠（車長約 1.2）
 const REAR_TRACK = 0.22; // 兩個後輪各離中心線多遠（車寬約 0.6）
 const DRIVE_STEP = 1 / 60; // 開車每格切成不超過這麼長的小步算
@@ -1855,7 +1856,7 @@ export class CityScene {
     this.updateWalkBoxes();
     const h = d.state.heading;
     // 不是主機：主機在這裡停一台（新編號），你這台等下一包車流換掉
-    if (!this.trafficHost) this.trafficEvents.push({ k: 'park', x: d.state.x, z: d.state.z, h, v: d.car.variant });
+    if (!this.trafficHost) this.trafficEvents.push({ k: 'park', x: d.state.x, z: d.state.z, h, v: d.car.variant, ...(d.car.flats ? { ft: d.car.flats } : {}) });
     // 車頭朝 (sin h, cos h)，左邊是 (cos h, −sin h)
     const out = { x: d.state.x + Math.cos(h) * EXIT_SIDE, z: d.state.z - Math.sin(h) * EXIT_SIDE };
     const p = this.walkArea ? landingSpot(out, this.walkBoxes, this.walkArea) : out;
@@ -1877,7 +1878,7 @@ export class CityScene {
       steer -= m[1]; // MOVE_KEYS 往左是 −1，drive 往左是 +1
     }
     const others = tr.cars.filter((c) => c !== d.car);
-    const input = { throttle, steer, handbrake: this.keys.has('Space') };
+    const input = { throttle, steer, handbrake: this.keys.has('Space'), flats: d.car.flats };
     // 別人的車排在車流後面：撞到只會停，不會撞開（位置由他自己的分頁決定）。
     // 走路的別人不擋你（S33：人不能卡住車子），撞死與否由他自己的分頁判定
     const poses = [...others.map((c) => carPose(tr, c)), ...this.peerPoses('drive')];
@@ -2103,13 +2104,16 @@ export class CityScene {
       const a = this.walkArea;
       if (!a || e.x < a.minX || e.x > a.maxX || e.z < a.minZ || e.z > a.maxZ) return;
       if (tr.cars.filter((c) => c.free).length >= MAX_PARKED) return;
-      tr.cars.push({ id: tr.nextId++, lane: 0, s: 0, turn: null, variant: e.v, free: { x: e.x, z: e.z, heading: e.h } });
+      tr.cars.push({ id: tr.nextId++, lane: 0, s: 0, turn: null, variant: e.v, free: { x: e.x, z: e.z, heading: e.h }, flats: e.ft });
       this.redrawCars();
     } else {
       const car = tr.cars.find((c) => c.id === e.i);
       if (!car || car === this.driving?.car) return;
       if (e.k === 'knock') {
         this.knockAway(car, { vx: e.vx, vz: e.vz, spin: e.spin });
+      } else if (e.k === 'tire') {
+        car.flats = (car.flats ?? 0) | e.t;
+        return;
       } else {
         if (!car.free) addCar(tr, car.variant);
         tr.cars.splice(tr.cars.indexOf(car), 1);
@@ -2393,9 +2397,11 @@ export class CityScene {
     const wallHit = this.raycaster.intersectObjects(this.layers.filter((l) => l.pickable).map((l) => l.mesh), false)[0];
     this.raycaster.far = Infinity;
     const wall = wallHit?.distance ?? Infinity;
-    let hit: { dist: number; kind: Impact; normal?: THREE.Vector3 } = { dist: range, kind: 'ground' };
-    const consider = (dist: number | null | undefined, kind: Impact, normal?: THREE.Vector3) => {
-      if (dist != null && dist < hit.dist) hit = { dist, kind, normal };
+    // car：打到的是哪台車（車流的 Car 或別人開的車的連線編號），看是不是打在輪胎上
+    type Target = { car: Car } | { peer: number };
+    let hit: { dist: number; kind: Impact; normal?: THREE.Vector3; car?: Target & { pose: Pose } } = { dist: range, kind: 'ground' };
+    const consider = (dist: number | null | undefined, kind: Impact, normal?: THREE.Vector3, car?: Target & { pose: Pose }) => {
+      if (dist != null && dist < hit.dist) hit = { dist, kind, normal, car };
     };
     if (wallHit) consider(wall, 'concrete', faceNormal(wallHit));
     const people = this.fighters().map(([id, p]) => ({ id, x: p.shown.x, y: this.groundAt(p.shown) + p.state.jump, z: p.shown.z }));
@@ -2408,13 +2414,22 @@ export class CityScene {
       consider(Math.hypot(p.x - origin.x, p.z - origin.z) / Math.hypot(dir.x, dir.z), 'person');
     }
     const tr = this.traffic?.state;
-    for (const c of tr?.cars ?? []) if (c !== this.driving?.car) consider(rayCar(origin, dir, carPose(tr!, c)), 'metal');
-    for (const p of this.peerPoses('drive')) consider(rayCar(origin, dir, p as { x: number; z: number; heading: number }), 'metal');
+    for (const c of tr?.cars ?? []) {
+      if (c === this.driving?.car) continue;
+      const pose = carPose(tr!, c);
+      consider(rayCar(origin, dir, pose), 'metal', undefined, { car: c, pose });
+    }
+    for (const [id, p] of this.peers) {
+      if (p.state.mode !== 'drive') continue;
+      const pose = p.shown as Pose;
+      consider(rayCar(origin, dir, pose), 'metal', undefined, { peer: id, pose });
+    }
     for (const s of this.shotProps) {
       const r = rayBox(origin, dir, s.box, s.top);
       if (r) consider(r.dist, s.kind, new THREE.Vector3(r.normal.x, r.normal.y, r.normal.z));
     }
     consider(rayGround(origin, dir), 'ground', new THREE.Vector3(0, 1, 0));
+    if (hit.car) this.shootTire(hit.car, carTire(origin, dir, hit.dist, hit.car.pose), gun);
     const end = origin.clone().addScaledVector(dir, hit.dist);
     if (hit.dist < range) this.impact(end, hit.normal ?? dir.clone().negate(), hit.kind);
     this.kick(RECOIL[gun]);
@@ -2430,6 +2445,25 @@ export class CityScene {
       if (this.weapon !== 'sniper') this.setScope(false);
     }
     this.emitWeapon();
+  }
+
+  // 爆胎（S35）：車流、停著的車記在 Car 上（主機改、別人送事件），別人開的車打給他（他自己的分頁改）
+  private shootTire(target: ({ car: Car } | { peer: number }), tire: number, gun: Gun) {
+    if (!tire) return;
+    if ('peer' in target) {
+      this.hits.push({ to: target.peer, w: gun, t: tire });
+      return;
+    }
+    const { car } = target;
+    if ((car.flats ?? 0) & tire) return;
+    if (this.trafficHost) car.flats = (car.flats ?? 0) | tire;
+    else if (car.id !== undefined) this.trafficEvents.push({ k: 'tire', i: car.id, t: tire });
+  }
+
+  /** 別人射爆自己正在開的車的輪胎。 */
+  flatTires(tires: number) {
+    const car = this.driving?.car;
+    if (car) car.flats = (car.flats ?? 0) | tires;
   }
 
   // 槍口大概在哪（彈道線的起點）：手上那把槍的前端
@@ -3218,12 +3252,16 @@ export class CityScene {
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const pos = new THREE.Vector3();
-    const up = new THREE.Vector3(0, 1, 0);
+    const euler = new THREE.Euler(0, 0, 0, 'YXZ');
     const scale = new THREE.Vector3(CAR_SCALE, CAR_SCALE, CAR_SCALE);
+    // 爆胎的那個角往下沉（模型的 +x 是車的左邊、+z 是車頭）
+    const bit = (f: number, b: number) => (f & b ? 1 : 0);
     for (const { meshes, cars, lift } of this.carGroups) {
       cars.forEach((c, i) => {
         const p = carPose(tr, c);
-        m.compose(pos.set(p.x, lift, p.z), q.setFromAxisAngle(up, p.heading), scale);
+        const f = c.flats ?? 0;
+        euler.set((bit(f, 1) + bit(f, 2) - bit(f, 4) - bit(f, 8)) * FLAT_TILT, p.heading, (bit(f, 2) + bit(f, 8) - bit(f, 1) - bit(f, 4)) * FLAT_TILT);
+        m.compose(pos.set(p.x, lift, p.z), q.setFromEuler(euler), scale);
         for (const mesh of meshes) mesh.setMatrixAt(i, m);
       });
       for (const mesh of meshes) mesh.instanceMatrix.needsUpdate = true;

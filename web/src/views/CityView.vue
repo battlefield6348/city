@@ -17,7 +17,7 @@ import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, ty
 import { layoutCity, type Building } from '@/city/layout';
 import { IDLE_EVERY, parseChat, parsePeer, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
 import { parseSnacks } from '@/city/snacks';
-import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, parseHits, parsePickups, WHEEL_SLOTS, type Gun, type Hit, type Weapon } from '@/city/combat';
+import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, parseHits, parsePickups, parseTires, WHEEL_SLOTS, type Gun, type Hit, type Weapon } from '@/city/combat';
 import { myTasks } from '@/city/phone';
 import type { TrafficEvent, TrafficWire } from '@/city/trafficSync';
 import type { Point } from '@/city/walk';
@@ -407,6 +407,8 @@ const offCity = onCity((e) => {
     lastHits.set(key, r.budget);
     if (r.ok) scene.value?.takeHit(e.from, w);
   }
+  const tires = parseTires(e.data, connectionId() ?? -1);
+  if (tires) scene.value?.flatTires(tires);
   if (me && Array.isArray(d.e)) {
     for (const ev of d.e.slice(0, MAX_EVENTS)) {
       if (peer.events >= EVENTS_PER_SECOND) break;
