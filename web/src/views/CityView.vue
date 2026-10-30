@@ -186,7 +186,7 @@ function onPhoneKey(e: KeyboardEvent) {
   if (isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
   if (phoneOpen.value && (e.code === 'KeyT' || e.code === 'Escape')) setPhone(false);
   // 只在走路、開車時能開（俯瞰、選點、飛行中不行）；詳細面板開著時不開
-  else if (e.code === 'KeyT' && !openKey.value && scene.value?.player()) setPhone(true);
+  else if (e.code === 'KeyT' && !openKey.value && !dead.value && scene.value?.player()) setPhone(true); // 死掉期間不能開（S33：「前往」會把屍體瞬移走）
 }
 window.addEventListener('keydown', onPhoneKey);
 onBeforeUnmount(() => window.removeEventListener('keydown', onPhoneKey));
