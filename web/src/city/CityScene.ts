@@ -80,8 +80,8 @@ type SignalColor = keyof typeof SIGNAL_ON;
 
 // 第一人稱行走：人眼 1.6 公尺；速度取好走而非寫實（真實步速走完城市要好幾分鐘）
 const EYE_HEIGHT = 0.43;
-const WALK_SPEED = 4; // 單位/秒
-const RUN_FACTOR = 2.5; // 按住 Shift
+const WALK_SPEED = 0.37; // 單位/秒，約時速 5 公里（S33 使用者要寫實：原本 4 換算成時速 54 公里，跑步比車流快三倍多）
+const RUN_FACTOR = 3; // 按住 Shift：約時速 15 公里，車流（約 40）的三分之一出頭
 const TARGET_RANGE = 30; // 準心對得到多遠的建築
 const SIGN_RANGE = 40; // 行走時只顯示這個距離內的街區路牌，不然滿畫面都是
 const SIGN_Y = PLATE_TOP + 0.1; // 俯瞰時路牌貼在街區上
@@ -1274,19 +1274,22 @@ export class CityScene {
     this.updateWalkBoxes();
   }
 
-  // 走路時被車撞（S33）：車流的車、滑行中的車、別人開的車；車速超過 KILL_SPEED 撞死，慢的把人推到車身外
+  // 走路時被車撞（S33）：車流的車、滑行中的車、別人開的車；往人衝過來的速度超過 KILL_SPEED 撞死，其他碰到的把人推到車身外
   private checkRunOver() {
     if (this.mode !== 'walk' || this.driving || this.flight || this.paused || this.dead !== null || !this.walkArea) return;
     const tr = this.traffic?.state;
-    const cars: { pose: { x: number; z: number; heading: number }; speed: number }[] = [];
+    // 每台在動的車的實際速度：車流照車頭方向、滑行的照滑的方向、別人開的照車頭方向（shortcut: 別人倒車撞人會被當成往前，要準再讓他送有正負的車速）
+    const forward = (pose: { heading: number }, v: number) => ({ x: Math.sin(pose.heading) * v, z: Math.cos(pose.heading) * v });
+    const cars: { pose: { x: number; z: number; heading: number }; vel: Point }[] = [];
     for (const c of tr?.cars ?? []) {
       const sl = this.slides.get(c);
-      const speed = sl ? Math.hypot(sl.vx, sl.vz) : c.free ? 0 : (c.v ?? 0);
-      if (speed) cars.push({ pose: carPose(tr!, c), speed });
+      const pose = carPose(tr!, c);
+      if (sl) cars.push({ pose, vel: { x: sl.vx, z: sl.vz } });
+      else if (!c.free && c.v) cars.push({ pose, vel: forward(pose, c.v) });
     }
-    for (const p of this.peers.values()) if (p.state.mode === 'drive' && p.state.speed) cars.push({ pose: p.shown, speed: p.state.speed });
-    for (const { pose, speed } of cars) {
-      const hit = runOver(this.eye, pose, speed);
+    for (const p of this.peers.values()) if (p.state.mode === 'drive' && p.state.speed) cars.push({ pose: p.shown, vel: forward(p.shown, p.state.speed) });
+    for (const { pose, vel } of cars) {
+      const hit = runOver(this.eye, pose, vel);
       if (!hit) continue;
       if (hit.kill) return this.die();
       const q = landingSpot(hit.push!, this.walkBoxes, this.walkArea);

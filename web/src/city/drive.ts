@@ -141,11 +141,12 @@ export function slide(
 }
 
 /**
- * 車撞人（S33）：人（半徑 PLAYER_RADIUS 的圓）碰到車身（旋轉的長方形）時，車速超過 KILL_SPEED 撞死，
- * 慢的把人推到車身側面外；沒碰到或車停著回 null。speed 用絕對值。
+ * 車撞人（S33）：人（半徑 PLAYER_RADIUS 的圓）碰到車身（旋轉的長方形）時，車往人衝過來的速度（vel 投影到車中心→人）
+ * 超過 KILL_SPEED 撞死——是車撞人才算，自己跑去撞側面、車尾不會死（使用者回報）；其他碰到的把人推到車身側面外；
+ * 沒碰到或車停著回 null。vel 是車實際移動的速度（被撞開滑行的車不一定朝車頭方向）。
  */
-export function runOver(p: Point, car: { x: number; z: number; heading: number }, speed: number): { kill: boolean; push?: Point } | null {
-  if (speed <= 0) return null;
+export function runOver(p: Point, car: { x: number; z: number; heading: number }, vel: Point): { kill: boolean; push?: Point } | null {
+  if (!vel.x && !vel.z) return null;
   const f = { x: Math.sin(car.heading), z: Math.cos(car.heading) };
   const l = { x: f.z, z: -f.x };
   const dx = p.x - car.x;
@@ -155,7 +156,9 @@ export function runOver(p: Point, car: { x: number; z: number; heading: number }
   const ha = CAR_HALF_LEN + PLAYER_RADIUS;
   const hb = CAR_HALF_W + PLAYER_RADIUS;
   if (Math.abs(a) >= ha || Math.abs(b) >= hb) return null;
-  if (speed > KILL_SPEED) return { kill: true };
+  const dist = Math.hypot(dx, dz);
+  const toward = dist > 1e-6 ? (vel.x * dx + vel.z * dz) / dist : Math.hypot(vel.x, vel.z);
+  if (toward > KILL_SPEED) return { kill: true };
   // 一律往車側推（使用者決定：慢的把人推開、人活下來；往前推的話會被車一路推著加速到撞死）
   const nb = (b < 0 ? -1 : 1) * (hb + 0.01);
   return { kill: false, push: { x: car.x + f.x * a + l.x * nb, z: car.z + f.z * a + l.z * nb } };

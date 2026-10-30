@@ -206,28 +206,37 @@ describe('slide', () => {
 
 describe('runOver（S33）', () => {
   const car = { x: 0, z: 0, heading: 0 }; // 車頭朝 +z，車長約 1.2、寬約 0.6
+  const ahead = (v: number) => ({ x: 0, z: v }); // 往車頭方向開，車速 v
 
-  it('車身碰到人：車速超過門檻撞死，慢的把人推到車身外', () => {
-    expect(runOver({ x: 0, z: 0.7 }, car, KILL_SPEED + 1)).toEqual({ kill: true });
-    const r = runOver({ x: 0.2, z: 0.7 }, car, KILL_SPEED / 2)!;
+  it('車身碰到人：往人衝過來的速度超過門檻撞死，慢的把人推到車身外', () => {
+    expect(runOver({ x: 0, z: 0.7 }, car, ahead(KILL_SPEED + 1))).toEqual({ kill: true });
+    const r = runOver({ x: 0.2, z: 0.7 }, car, ahead(KILL_SPEED / 2))!;
     expect(r.kill).toBe(false);
     // 推出去之後不再碰到；正面碰到也往側面推（使用者決定：慢的推開、人活下來，不是被車一路往前推）
-    expect(runOver(r.push!, car, KILL_SPEED / 2)).toBeNull();
+    expect(runOver(r.push!, car, ahead(KILL_SPEED / 2))).toBeNull();
     expect(r.push!.x).toBeGreaterThan(0.45);
     expect(r.push!.z).toBeCloseTo(0.7);
-    // 從車側面碰到，推往側面
-    const side = runOver({ x: 0.35, z: 0 }, car, 0.5)!;
-    expect(side.push!.x).toBeGreaterThan(0.35);
+  });
+
+  it('是車撞人才會死：自己跑去撞快車的側面、車尾只會被推開（使用者回報）', () => {
+    const side = runOver({ x: 0.4, z: 0 }, car, ahead(10))!;
+    expect(side.kill).toBe(false);
+    expect(side.push!.x).toBeGreaterThan(0.4);
+    expect(runOver({ x: 0, z: -0.7 }, car, ahead(10))!.kill).toBe(false);
+  });
+
+  it('被撞開橫著滑過來的車照實際滑的方向算：側面撞到人會死', () => {
+    expect(runOver({ x: 0.4, z: 0 }, car, { x: KILL_SPEED + 1, z: 0 })).toEqual({ kill: true });
   });
 
   it('沒碰到就沒事；停著的車也不推（人自己走不進去）', () => {
-    expect(runOver({ x: 2, z: 0 }, car, 10)).toBeNull();
-    expect(runOver({ x: 0, z: 0.7 }, car, 0)).toBeNull();
+    expect(runOver({ x: 2, z: 0 }, car, ahead(10))).toBeNull();
+    expect(runOver({ x: 0, z: 0.7 }, car, ahead(0))).toBeNull();
   });
 
   it('車身是旋轉的長方形：車頭朝 +x 時，前方 0.7 碰到、側面 0.7 碰不到', () => {
     const east = { x: 0, z: 0, heading: Math.PI / 2 };
-    expect(runOver({ x: 0.7, z: 0 }, east, 5)).toEqual({ kill: true });
-    expect(runOver({ x: 0, z: 0.7 }, east, 5)).toBeNull();
+    expect(runOver({ x: 0.7, z: 0 }, east, { x: 5, z: 0 })).toEqual({ kill: true });
+    expect(runOver({ x: 0, z: 0.7 }, east, { x: 5, z: 0 })).toBeNull();
   });
 });
