@@ -13,11 +13,12 @@ import CityMap from '@/city/CityMap.vue';
 import CityMinimap from '@/city/CityMinimap.vue';
 import { makeBase } from '@/city/mapDraw';
 import CityPhone from '@/city/CityPhone.vue';
+import CityShop from '@/city/CityShop.vue';
 import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, type CityMode, type DeathCause, type TowerHint } from '@/city/CityScene';
 import { layoutCity, type Building } from '@/city/layout';
 import { IDLE_EVERY, parseChat, parsePeer, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
 import { parseSnacks } from '@/city/snacks';
-import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, parseHits, parsePickups, parseTires, parseBooms, parseLoadout, WHEEL_SLOTS, wheelAngle, type Gun, type Hit, type Weapon, isGun, WEAPON_LABELS } from '@/city/combat';
+import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, parseHits, parseTires, parseBooms, parseLoadout, WHEEL_SLOTS, wheelAngle, type Gun, type Hit, type Weapon, isGun, WEAPON_LABELS } from '@/city/combat';
 import { myTasks } from '@/city/phone';
 import type { TrafficEvent, TrafficWire } from '@/city/trafficSync';
 import type { Point } from '@/city/walk';
@@ -126,7 +127,8 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   drive: 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · F 下車',
   heli: '按 F 上直升機',
   pilot: 'W／S 前進後退 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 滑鼠 看四周 · F 下機（在空中是跳機）',
-  ride: '你坐在直升機上 · 滑鼠 看四周 · F 下機（在空中是跳機）'
+  ride: '你坐在直升機上 · 滑鼠 看四周 · F 下機（在空中是跳機）',
+  shop: '按 E 開武器店'
 };
 watch(carHint, (h, prev) => {
   if ((h !== 'drive' && h !== 'pilot' && h !== 'ride') || prev === h) return;
@@ -204,6 +206,7 @@ onMounted(async () => {
       locked.value = l;
     },
     car: (h) => (carHint.value = h),
+    shop: () => (shopOpen.value = true),
     death: (c) => (deathCause.value = c),
     wheel: (open, slot) => (wheel.value = open ? slot : undefined),
     scope: (on) => (scoped.value = on),
@@ -268,6 +271,8 @@ function onUpdated(updated: IssueDetail) {
 }
 // 遊戲內手機（S31）：走路、開車時按 T 開關；暫停時場景不處理按鍵，所以 T 由這裡聽
 const phoneOpen = ref(false);
+// 武器店（S35）：場景在櫃台前按 E 時打開；開著時跟手機一樣暫停
+const shopOpen = ref(false);
 // 全螢幕地圖（S34）：走路、開車時按 M 開關；跟手機同時只開一個
 const mapOpen = ref(false);
 // 行走中開了詳細面板、手機或地圖：暫停行走，鍵盤留給面板（使用者決定）
@@ -284,7 +289,7 @@ function sendChat(text: string) {
   addChat(auth.user?.display_name ?? '我', text);
   scene.value?.say(null, text);
 }
-watch([openKey, phoneOpen, mapOpen, chatOpen], ([key, phone, map, chat]) => scene.value?.setPaused(!!key || phone || map || chat));
+watch([openKey, phoneOpen, mapOpen, chatOpen, shopOpen], ([key, phone, map, chat, shop]) => scene.value?.setPaused(!!key || phone || map || chat || shop));
 // 打開那一刻人站的位置（手機開著人不會動）
 const phoneFrom = ref<Point | null>(null);
 const phoneTasks = computed(() => myTasks(issues.value, auth.user?.id ?? null, phoneFrom.value, layout.value.buildings));
@@ -325,6 +330,9 @@ function onPhoneKey(e: KeyboardEvent) {
   if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !onControl && !chatOpen.value && !openKey.value && cityMode.value !== 'choose') {
     e.preventDefault();
     chatOpen.value = true;
+  } else if (shopOpen.value) {
+    // 武器店開著時只認 Esc（E 是場景開店的鍵，暫停時場景不處理，這裡也關得掉）
+    if (e.code === 'Escape' || e.code === 'KeyE') shopOpen.value = false;
   } else if (phoneOpen.value && (e.code === 'KeyT' || e.code === 'Escape')) setPhone(false);
   else if (mapOpen.value && (e.code === 'KeyM' || e.code === 'Escape')) setMap(false);
   // 只在走路、開車時能開（俯瞰、選點、飛行中不行）；詳細面板開著時不開；開著一個時按另一個的鍵就換過去
@@ -340,6 +348,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPhoneKey));
 function closeOverlays() {
   setPhone(false);
   setMap(false);
+  shopOpen.value = false;
 }
 watch(cityMode, (m) => m !== 'walk' && closeOverlays());
 function overlayOpenIssue(key: string) {
@@ -416,8 +425,6 @@ const offCity = onCity((e) => {
   if (!me && e.from === host && d.t) scene.value?.applyTraffic(d.t);
   // 藏槍點被誰撿走（S35-2）：主機帶 gp
   if (!me && e.from === host && scene.value) {
-    const gp = parsePickups(e.data, scene.value.gunCount());
-    if (gp) scene.value.applyPickups(gp);
     // 地上的補血零食（S36-6）：主機帶 sn
     const sn = parseSnacks(e.data);
     if (sn) scene.value.applySnacks(sn);
@@ -468,7 +475,6 @@ const presence = setInterval(() => {
     t?: TrafficWire;
     hit?: Hit[];
     bm?: [number, number, number][];
-    gp?: [number, number, number][];
     hl?: [number, number, number, number, 0 | 1];
     sn?: ReturnType<typeof sc.snackState>;
   } = sc.myState();
@@ -483,7 +489,6 @@ const presence = setInterval(() => {
   // 主機有人在看時每次都帶整個車流
   const traffic = host && online.size ? sc.trafficSnapshot() : null;
   if (traffic) {
-    state.gp = sc.pickupState();
     state.sn = sc.snackState();
     // 直升機（S35）：同時只有一台，主機帶它停在哪、是不是殘骸，晚進城的人才對得上
     const hl = sc.heliSync();
@@ -589,7 +594,8 @@ onBeforeUnmount(offChange);
         <div v-if="cityMode === 'walk' && !dead && !piloting && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
           {{ WEAPON_LABELS[weapon] }}<template v-if="isGun(weapon)"> · {{ reloading ? '換彈匣中…' : `${ammo[weapon] ?? 0} / ${reserve[weapon] ?? 0}` }}</template>
         </div>
-        <div v-if="cityMode === 'walk' && !locked && !phoneOpen && !mapOpen && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
+        <CityShop v-if="shopOpen" :ammo="ammo" :reserve="reserve" @buy="(g: Gun) => scene?.buy(g)" @close="shopOpen = false" />
+        <div v-if="cityMode === 'walk' && !locked && !phoneOpen && !mapOpen && !shopOpen && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
         <transition name="fade">
           <div v-if="carHint && !dead && (!piloting || driveHintShown)" class="car-hint" data-testid="car-hint">
             {{ CAR_HINT_TEXT[carHint] }}

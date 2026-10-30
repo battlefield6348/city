@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { IssueSummary } from '@/api/issues';
-import { MAX_HP, PICK_RANGE, SPOT_GAP, rayBox, rayCar, rayGround, PUNCH_RANGE, WEAPONS, allowHit, gunSpots, hurt, nearSpot, parseHits, parsePickups, punchTarget, regen, reload, reloadPose, carTire, parseTires, shotTarget, wheelSlot, blastTargets, parseBooms, parseLoadout, DEFAULT_LOADOUT, isGun, isExplosive } from './combat';
+import { MAX_HP, PICK_RANGE, rayBox, rayCar, rayGround, PUNCH_RANGE, WEAPONS, allowHit, hurt, parseHits, punchTarget, regen, reload, reloadPose, carTire, parseTires, shotTarget, wheelSlot, blastTargets, parseBooms, parseLoadout, DEFAULT_LOADOUT, isGun, isExplosive } from './combat';
 import { layoutCity } from './layout';
 import { DOOR_DIR, doorSide } from './model';
 import { blockers, propBlockers } from './walk';
@@ -87,62 +87,6 @@ describe('allowHit（出手頻率上限）', () => {
       expect(r.ok).toBe(true);
       budget = r.budget;
     }
-  });
-});
-
-describe('gunSpots（藏槍點）', () => {
-  it('手槍最多、步槍其次、狙擊槍最少，彼此相隔至少 SPOT_GAP（不會走幾步就撿到下一把）', () => {
-    for (const n of [4, 12, 25, 40]) {
-      const spots = gunSpots(city(n));
-      const count = (g: string) => spots.filter((s) => s.gun === g).length;
-      expect(count('pistol')).toBeGreaterThanOrEqual(count('rifle'));
-      expect(count('rifle')).toBeGreaterThanOrEqual(count('sniper'));
-      if (spots.length >= 3) expect(count('sniper')).toBe(1);
-      if (spots.length >= 4) expect(count('rocket')).toBe(1);
-      for (const a of spots) for (const b of spots) if (a !== b) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThanOrEqual(SPOT_GAP);
-    }
-  });
-
-  it('同佈局同結果，3～9 個，五種都有（點夠多時）', () => {
-    const layout = city(12);
-    const spots = gunSpots(layout);
-    expect(gunSpots(layout)).toEqual(spots);
-    expect(spots.length).toBeGreaterThanOrEqual(3);
-    expect(spots.length).toBeLessThanOrEqual(9);
-    const kinds = ['pistol', 'rifle', 'sniper', 'rocket', 'grenade'].slice(0, spots.length >= 6 ? 5 : 4);
-    expect(new Set(spots.map((s) => s.gun))).toEqual(new Set(kinds));
-  });
-
-  it('藏在建築背面（門的反方向）、在街區裡、沒被建築或物體擋住', () => {
-    for (const n of [4, 12, 25]) {
-      const layout = city(n);
-      const boxes = [...blockers(layout, 0), ...propBlockers(layout, 0)];
-      for (const s of gunSpots(layout)) {
-        expect(boxes.some((b) => s.x > b.minX && s.x < b.maxX && s.z > b.minZ && s.z < b.maxZ)).toBe(false);
-        const d = layout.districts.find((d) => s.x > d.x && s.x < d.x + d.width && s.z > d.z && s.z < d.z + d.depth);
-        expect(d).toBeTruthy();
-        // 最近的建築：點在它門的反方向那側
-        const b = layout.buildings.filter((b) => b.floors > 0).sort((p, q) => Math.hypot(p.x - s.x, p.z - s.z) - Math.hypot(q.x - s.x, q.z - s.z))[0]!;
-        const door = DOOR_DIR[doorSide(b, layout.districts.find((x) => x.key === b.districtKey)!)];
-        expect((s.x - b.x) * door.x + (s.z - b.z) * door.z).toBeLessThan(0);
-      }
-    }
-  });
-});
-
-describe('撿槍', () => {
-  const spots = [{ x: 0, z: 0, gun: 'pistol' as const }, { x: 5, z: 0, gun: 'rifle' as const }];
-
-  it('走到 PICK_RANGE 內、還沒被撿走的才撿得到', () => {
-    expect(nearSpot({ x: 0.2, z: 0 }, spots, () => true)).toBe(0);
-    expect(nearSpot({ x: PICK_RANGE + 0.1, z: 0 }, spots, () => true)).toBeNull();
-    expect(nearSpot({ x: 0.2, z: 0 }, spots, (i) => i !== 0)).toBeNull();
-  });
-
-  it('主機送的被撿走清單（不可信）：編號超出範圍、數字壞掉的不收', () => {
-    expect(parsePickups({ gp: [[1, 1700000060, 7]] }, 2)).toEqual(new Map([[1, { until: 1700000060, by: 7 }]]));
-    expect(parsePickups({ gp: [[2, 1, 7], [0, 'x', 7], [0, 1, 1.5]] }, 2)).toEqual(new Map());
-    expect(parsePickups({}, 2)).toBeNull();
   });
 });
 

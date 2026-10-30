@@ -141,9 +141,7 @@ describe('parseTrafficEvent', () => {
     expect(parseTrafficEvent({ k: 'tire', i: 3, t: 8 }, VARIANTS)).toEqual({ k: 'tire', i: 3, t: 8 });
     expect(parseTrafficEvent({ k: 'tire', i: 3, t: 16 }, VARIANTS)).toBeNull();
     // 撿槍（S35：哪個藏槍點；主機再照點數檢查）
-    expect(parseTrafficEvent({ k: 'gun', i: 0 }, VARIANTS)).toEqual({ k: 'gun', i: 0 });
-    expect(parseTrafficEvent({ k: 'gun', i: -1 }, VARIANTS)).toBeNull();
-    expect(parseTrafficEvent({ k: 'gun', i: 1.5 }, VARIANTS)).toBeNull();
+    expect(parseTrafficEvent({ k: 'gun', i: 0 }, VARIANTS)).toBeNull(); // S35 拿掉撿槍
     for (const bad of [
       null, {}, { k: 'boom', i: 1 }, { k: 'take', i: 1.5 }, { k: 'take', i: -1 },
       { k: 'knock', i: 1, vx: 1000, vz: 0, spin: 0 }, { k: 'knock', i: 1, vx: NaN, vz: 0, spin: 0 },
