@@ -17,7 +17,7 @@ import { grounded, HELI_SPEED, LAND_GAP, stepHeli, type HeliState } from './heli
 import { makeHeli, makeHelipad, type HeliModel } from './heliModel';
 import { makeShop, SHOP_HALF_D, SHOP_HALF_W } from './shopModel';
 import { boxMinus, inTrench, inUnderNode, trenchBoxes, TRENCH_LEN, UNDER_DEPTH, underpassesFor, underpassHeight, underpassWalls, type Underpass } from './underpass';
-import { DECK_WIDTH, gapBoxes, HIGHWAY_GAP, HIGHWAY_HEIGHT, highwayFor, highwayHeight, RAMP_WIDTH, type Highway } from './highway';
+import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT, highwayFor, highwayHeight, keepOnRoad, RAMP_WIDTH, type Highway } from './highway';
 import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, eatSnack, packSnacks, type Snack, type SnackDrop } from './snacks';
 import { HELI_SEATS, approach, type AvatarPose, type PeerState, type PeerWire } from './peers';
 import { GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, DEFAULT_LOADOUT, type Loadout, MAG, MAX_HP, PICK_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type Hit, type Weapon, isGun, isExplosive, PICKUP, type HeldKind, type Shot, type ShotWire } from './combat';
@@ -1433,13 +1433,10 @@ export class CityScene {
     this.underWalls = { surface: this.unders.flatMap((u) => underpassWalls(u, false)), under: this.unders.flatMap((u) => underpassWalls(u, true)) };
     this.propBoxes.push(...this.unders.flatMap(trenchBoxes));
     this.addUnderpasses(this.unders);
-    // 環城高架（S35）：城市夠大才蓋；走路、開車的範圍擴到高架外緣，城市與高架之間的空地（匝道以外）擋人擋車
+    // 環城高架（S35）：城市夠大才蓋；走路、開車的範圍擴到高架外緣，空地由 keepOnRoad 每步推回路面（不用方框，見 highway.ts）
     this.highway = highwayFor(layout);
     if (this.highway) {
-      const gaps = gapBoxes(this.highway);
       this.walkArea = this.highway.outer;
-      this.propBoxes.push(...gaps);
-      this.driveBoxes.push(...gaps);
       this.addHighway(this.highway);
     }
     this.placeShotProps(layout);
@@ -2150,6 +2147,16 @@ export class CityScene {
       // 地下道（S35）：上層擋洞口、下層擋路口下面兩側
       const boxes = this.unders.length ? [...this.driveBoxes, ...(d.under ? this.underWalls.under : this.underWalls.surface)] : this.driveBoxes;
       const { hit, ...state } = drive(before, input, dt / steps, boxes, this.walkArea!, poses);
+      // 高架（S35）：開出城市、高架、匝道就推回路面（沿邊滑），推了多少就少多少速度（撞到護欄）
+      if (this.highway) {
+        const q = keepOnRoad(this.highway, state, CAR_HALF_W);
+        const push = Math.hypot(q.x - state.x, q.z - state.z);
+        if (push > 1e-6) {
+          state.x = q.x;
+          state.z = q.z;
+          state.speed *= Math.max(0.6, 1 - push * 3);
+        }
+      }
       d.state = state;
       // 開進坑道就是下層，在路口那格維持原本的層，離開就回地面
       if (inTrench(this.unders, state)) d.under = true;
@@ -3593,6 +3600,8 @@ export class CityScene {
       // 別人的車和人也擋（S32）
       p = stopAtCars(pos, p, this.peerPoses('drive'));
       p = stopAtPeople(pos, p, this.peerPoses('walk'), 2 * PLAYER_RADIUS);
+      // 高架（S35）：走出城市、高架、匝道就推回路面
+      if (this.highway) p = keepOnRoad(this.highway, p, PLAYER_RADIUS);
       pos.x = p.x;
       pos.z = p.z;
     }
@@ -3954,88 +3963,107 @@ export class CityScene {
     }
   }
 
-  // 環城高架的樣子（S35）：路面（四段圍成一圈）、中央黃線、兩側護欄（內側在匝道接口留開口）、橋墩，匝道是斜的路面加兩側護欄；
-  // 都在 city 群組，重建時一起清
+  // 環城高架的樣子（S35）：圓角矩形的橋面（擠出一個環，上下是柏油、側面是水泥）、中央黃線、外側護欄、橋墩；
+  // 匝道沿中心線取樣做成一條帶子（路面、兩側擋牆兼護欄、橋墩）；城市以外鋪草地；都在 city 群組，重建時一起清
   private addHighway(hw: Highway) {
     const H = HIGHWAY_HEIGHT;
-    const T = 0.15; // 路面厚度
-    const asphalt = new THREE.Color(this.palette.road);
-    const add = (w: number, h: number, d: number, x: number, y: number, z: number, color: THREE.Color | string, parent: THREE.Object3D = this.city) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
-      m.position.set(x, y, z);
-      m.castShadow = m.receiveShadow = true;
-      parent.add(m);
+    const T = 0.15; // 橋面厚度
+    const concrete = '#8d9096';
+    const lambert = (color: string | THREE.Color, side: THREE.Side = THREE.FrontSide) => new THREE.MeshLambertMaterial({ color, side });
+    // 圓角矩形（中心線半寬 a、半深 b、圓角 r）往外 e 的輪廓
+    const rounded = (path: THREE.Path, e: number) => {
+      const a = hw.hx + e;
+      const b = hw.hz + e;
+      const r = CORNER + e;
+      path.moveTo(-a + r, -b);
+      path.lineTo(a - r, -b);
+      path.absarc(a - r, -b + r, r, -Math.PI / 2, 0, false);
+      path.lineTo(a, b - r);
+      path.absarc(a - r, b - r, r, 0, Math.PI / 2, false);
+      path.lineTo(-a + r, b);
+      path.absarc(-a + r, b - r, r, Math.PI / 2, Math.PI, false);
+      path.lineTo(-a, -b + r);
+      path.absarc(-a + r, -b + r, r, Math.PI, Math.PI * 1.5, false);
+      return path;
+    };
+    // 中心線往外 e0 到 e1 的環，擠出 h 高、底在 y0；形狀在 xy 平面，轉成水平（y → −z，圓角矩形對稱，正負不影響）
+    const ring = (e0: number, e1: number, h: number, y0: number, mats: THREE.Material | THREE.Material[]) => {
+      const shape = rounded(new THREE.Shape(), e1) as THREE.Shape;
+      shape.holes.push(rounded(new THREE.Path(), e0));
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false, curveSegments: 12 }).rotateX(-Math.PI / 2);
+      const m = new THREE.Mesh(geo, mats);
+      m.position.y = y0;
+      m.receiveShadow = true;
+      this.city.add(m);
       return m;
     };
-    const { inner: i, outer: o } = hw;
-    const mid = (a: number, b: number) => (a + b) / 2;
-    // 城市與高架之間的空地鋪草地：整片地面是柏油色，不鋪的話看起來也像馬路（俯瞰截圖分不出哪裡能開）
-    const grass = this.palette === NIGHT ? '#33452b' : '#86a95f';
-    // 薄的平面不投影子：自己投在自己身上會有一條條紋路（截圖看到）
-    const flat = (m: THREE.Mesh) => (m.castShadow = false);
-    for (const b of gapBoxes(hw)) flat(add(b.maxX - b.minX, 0.01, b.maxZ - b.minZ, mid(b.minX, b.maxX), 0.005, mid(b.minZ, b.maxZ), grass));
-    // 高架外面一圈也鋪草地，高架才浮得出來
-    for (const b of [
-      { minX: o.minX - 6, maxX: o.maxX + 6, minZ: o.minZ - 6, maxZ: o.minZ },
-      { minX: o.minX - 6, maxX: o.maxX + 6, minZ: o.maxZ, maxZ: o.maxZ + 6 },
-      { minX: o.minX - 6, maxX: o.minX, minZ: o.minZ, maxZ: o.maxZ },
-      { minX: o.maxX, maxX: o.maxX + 6, minZ: o.minZ, maxZ: o.maxZ }
-    ]) flat(add(b.maxX - b.minX, 0.01, b.maxZ - b.minZ, mid(b.minX, b.maxX), 0.005, mid(b.minZ, b.maxZ), grass));
-    // 四段路面：北、南含四角，西、東夾在中間；每段的中線方向（沿 x 或 z）
-    const bands = [
-      { minX: o.minX, maxX: o.maxX, minZ: o.minZ, maxZ: i.minZ, alongX: true },
-      { minX: o.minX, maxX: o.maxX, minZ: i.maxZ, maxZ: o.maxZ, alongX: true },
-      { minX: o.minX, maxX: i.minX, minZ: i.minZ, maxZ: i.maxZ, alongX: false },
-      { minX: i.maxX, maxX: o.maxX, minZ: i.minZ, maxZ: i.maxZ, alongX: false }
-    ];
-    for (const b of bands) {
-      const w = b.maxX - b.minX;
-      const d = b.maxZ - b.minZ;
-      flat(add(w, 0.01, d, mid(b.minX, b.maxX), H + 0.001, mid(b.minZ, b.maxZ), asphalt)); // 路面
-      add(w, T, d, mid(b.minX, b.maxX), H - T / 2, mid(b.minZ, b.maxZ), '#7c7f86'); // 水泥橋面（側面看得到）
-      add(b.alongX ? w - DECK_WIDTH * 2 : 0.04, 0.005, b.alongX ? 0.04 : d, mid(b.minX, b.maxX), H + 0.009, mid(b.minZ, b.maxZ), '#e2c044');
-      // 橋墩：沿中線每 PILLAR_EVERY 一根
-      const len = b.alongX ? w : d;
-      for (let s = DECK_WIDTH; s < len - DECK_WIDTH / 2; s += PILLAR_EVERY) {
-        add(0.35, H - T, 0.35, b.alongX ? b.minX + s : mid(b.minX, b.maxX), (H - T) / 2, b.alongX ? mid(b.minZ, b.maxZ) : b.minZ + s, '#8d8f94');
-      }
+    const half = DECK_WIDTH / 2;
+    ring(-half, half, T, H - T, [lambert(this.palette.road), lambert(concrete)]).castShadow = true; // 橋面
+    ring(-0.03, 0.03, 0.005, H + 0.001, lambert('#e2c044')); // 中央黃線
+    ring(half - 0.06, half, 0.12, H, lambert('#b9bcc1')); // 外側護欄
+    // 橋墩：沿中心線每 PILLAR_EVERY 一根（照周長均分，轉角也有）
+    const center = rounded(new THREE.Path(), 0);
+    const len = center.getLength();
+    const pillar = new THREE.BoxGeometry(0.4, H - T, 0.4);
+    const pillarMat = lambert(concrete);
+    for (let s = 0; s < len; s += PILLAR_EVERY) {
+      const p = center.getPointAt(s / len);
+      const m = new THREE.Mesh(pillar.clone(), pillarMat.clone());
+      m.position.set(p.x, (H - T) / 2, p.y);
+      m.castShadow = true;
+      this.city.add(m);
     }
-    // 護欄：外緣四邊整條；內緣四邊扣掉匝道接口
-    const RAIL = 0.12;
-    const rail = (x0: number, z0: number, x1: number, z1: number) =>
-      add(Math.max(Math.abs(x1 - x0), 0.05), RAIL, Math.max(Math.abs(z1 - z0), 0.05), mid(x0, x1), H + RAIL / 2, mid(z0, z1), '#b9bcc1');
-    rail(o.minX, o.minZ, o.maxX, o.minZ);
-    rail(o.minX, o.maxZ, o.maxX, o.maxZ);
-    rail(o.minX, o.minZ, o.minX, o.maxZ);
-    rail(o.maxX, o.minZ, o.maxX, o.maxZ);
-    const innerRail = (side: 'n' | 's' | 'e' | 'w') => {
-      const alongX = side === 'n' || side === 's';
-      const fixed = side === 'n' ? i.minZ : side === 's' ? i.maxZ : side === 'w' ? i.minX : i.maxX;
-      const lo = alongX ? i.minX : i.minZ;
-      const hi = alongX ? i.maxX : i.maxZ;
-      const holes = hw.ramps.filter((r) => r.side === side).map((r) => [r.at - RAMP_WIDTH / 2, r.at + RAMP_WIDTH / 2]).sort((a, b) => a[0]! - b[0]!);
-      let a = lo;
-      for (const [h0, h1] of [...holes, [hi, hi]]) {
-        if (h0! > a) (alongX ? rail(a, fixed, h0!, fixed) : rail(fixed, a, fixed, h0!));
-        a = Math.max(a, h1!);
-      }
-    };
-    (['n', 's', 'e', 'w'] as const).forEach(innerRail);
-    // 匝道：斜的路面（長 HIGHWAY_GAP、爬 H），兩側護欄；群組放在匝道中心、轉成斜的
-    const slope = Math.atan2(H, HIGHWAY_GAP);
-    const hyp = Math.hypot(H, HIGHWAY_GAP);
+    // 城市以外鋪草地（整片地面是柏油色，不鋪的話俯瞰分不出哪裡能開）；草地與薄的面不投影子（自己投在自己身上有紋路）
+    const grass = this.palette === NIGHT ? '#33452b' : '#86a95f';
+    for (const b of boxMinus({ minX: hw.outer.minX - 6, maxX: hw.outer.maxX + 6, minZ: hw.outer.minZ - 6, maxZ: hw.outer.maxZ + 6 }, [hw.city])) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(b.maxX - b.minX, b.maxZ - b.minZ), lambert(grass));
+      m.rotation.x = -Math.PI / 2;
+      m.position.set((b.minX + b.maxX) / 2, 0.004, (b.minZ + b.maxZ) / 2);
+      m.receiveShadow = true;
+      this.city.add(m);
+    }
+    // 匝道：每個取樣點左右各一點，路面一條帶子、兩側擋牆從路面下 T 到路面上 0.1
     for (const r of hw.ramps) {
-      const g = new THREE.Group();
-      g.position.set(mid(r.box.minX, r.box.maxX), H / 2 - T / 2, mid(r.box.minZ, r.box.maxZ));
-      const alongZ = r.side === 'n' || r.side === 's';
-      // 往外是 −z（n）、+z（s）、−x（w）、+x（e）；繞 x 轉正角時 +z 那端往下、繞 z 轉正角時 +x 那端往上
-      if (r.side === 'n') g.rotation.x = slope;
-      else if (r.side === 's') g.rotation.x = -slope;
-      else if (r.side === 'w') g.rotation.z = -slope;
-      else g.rotation.z = slope;
-      add(alongZ ? RAMP_WIDTH : hyp, T, alongZ ? hyp : RAMP_WIDTH, 0, 0, 0, asphalt, g);
-      for (const s of [-1, 1]) add(alongZ ? 0.05 : hyp, RAIL, alongZ ? hyp : 0.05, alongZ ? (s * RAMP_WIDTH) / 2 : 0, T / 2 + RAIL / 2, alongZ ? 0 : (s * RAMP_WIDTH) / 2, '#b9bcc1', g);
-      this.city.add(g);
+      const n = r.pts.length;
+      const top: number[] = [];
+      const wallL: number[] = [];
+      const wallR: number[] = [];
+      for (let k = 0; k < n; k++) {
+        const p = r.pts[k]!;
+        const q = r.pts[Math.min(n - 1, k + 1)]!;
+        const o = r.pts[Math.max(0, k - 1)]!;
+        const tx = q.x - o.x;
+        const tz = q.z - o.z;
+        const tl = Math.hypot(tx, tz) || 1;
+        const nx = -tz / tl;
+        const nz = tx / tl;
+        const y = (k / (n - 1)) * H + 0.003;
+        const w = RAMP_WIDTH / 2;
+        top.push(p.x + nx * w, y, p.z + nz * w, p.x - nx * w, y, p.z - nz * w);
+        wallL.push(p.x + nx * w, Math.max(0, y - T), p.z + nz * w, p.x + nx * w, y + 0.1, p.z + nz * w);
+        wallR.push(p.x - nx * w, Math.max(0, y - T), p.z - nz * w, p.x - nx * w, y + 0.1, p.z - nz * w);
+        if (k % 6 === 3 && y > 0.4) {
+          const m = new THREE.Mesh(new THREE.BoxGeometry(0.3, y - T, 0.3), pillarMat.clone());
+          m.position.set(p.x, (y - T) / 2, p.z);
+          this.city.add(m);
+        }
+      }
+      // 每兩個取樣點之間兩個三角形（雙面，不用管繞的方向）
+      const strip = (pos: number[], color: string, shadow: boolean) => {
+        const idx: number[] = [];
+        for (let k = 0; k + 1 < n; k++) idx.push(2 * k, 2 * k + 1, 2 * k + 2, 2 * k + 1, 2 * k + 3, 2 * k + 2);
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        geo.setIndex(idx);
+        geo.computeVertexNormals();
+        const m = new THREE.Mesh(geo, lambert(color, THREE.DoubleSide));
+        m.receiveShadow = true;
+        m.castShadow = shadow; // 路面不投：自己投在自己身上有紋路（截圖看到）
+        this.city.add(m);
+      };
+      strip(top, this.palette.road, false);
+      strip(wallL, '#b9bcc1', true);
+      strip(wallR, '#b9bcc1', true);
     }
   }
 
