@@ -101,7 +101,19 @@ const CHASE_LOOK_AHEAD = 2;
 const KNOCK_KEEP = 0.5; // 撞開別的車後自己剩幾成速度
 const WRECK_SECONDS = 15; // 被撞開的車滑停後多久消失（使用者決定；你自己下車停的車不會）
 const AVATAR_HIDE_WITHIN = 0.3; // 第三人稱鏡頭被拉到這麼近（背貼牆）時不畫角色，不然鏡頭在頭裡面
-type AvatarPose = 'idle' | 'walk' | 'sprint';
+// 甩尾（S30）：側滑超過 SKID_SLIP 才在兩個後輪畫輪胎痕；最多 SKID_MAX 段（舊的被覆寫），SKID_SECONDS 秒淡成路面色
+const SKID_SLIP = 1.5;
+const SKID_MAX = 400;
+const SKID_SECONDS = 10;
+const SKID_WIDTH = 0.06; // 約 22 公分
+const SKID_COLOR = new THREE.Color('#1A1A1A');
+const REAR_AXLE = 0.4; // 後輪在車身中心後方多遠（車長約 1.2）
+const REAR_TRACK = 0.22; // 兩個後輪各離中心線多遠（車寬約 0.6）
+const CHASE_SLIDE = 0.5; // 側滑時追車鏡頭往行進方向偏多少（0 只看車頭、1 只看行進方向），車身打橫才看得出來
+// 跳躍（S30）：只是眼高的拋物線，約 0.5 秒落地、最高約 1 公尺；碰撞照舊只看 2D 方框，跳不上建築
+const JUMP_SPEED = 2.15;
+const GRAVITY = 8.6;
+type AvatarPose = 'idle' | 'walk' | 'sprint' | 'jump';
 // 俯瞰與行走的相機、霧：行走時近處要看得清楚（near 小），遠處早點淡出
 interface View {
   fov: number;
@@ -368,6 +380,18 @@ export class CityScene {
   private slides = new Map<Car, Slide>();
   // 被撞開的車：滑停後倒數，歸零就移出車流（車流撞開時已經補過車）；搶來開就不再倒數
   private wrecks = new Map<Car, number>();
+  // 輪胎痕：環狀覆寫的 InstancedMesh（不在 city 群組裡，重建不清掉）；每段的年紀（Infinity＝空的）、下一段寫哪格、上一格兩個後輪的位置
+  private skids = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ polygonOffset: true, polygonOffsetFactor: -2 }),
+    SKID_MAX
+  );
+  private skidAge = new Float32Array(SKID_MAX).fill(Infinity);
+  private skidNext = 0;
+  private lastWheels: [Point, Point] | null = null;
+  // 跳躍：離地高度與往上的速度（落地時兩個都是 0）
+  private jumpY = 0;
+  private jumpV = 0;
   private walkArea: Box | null = null;
   private orbitPose: { position: THREE.Vector3; target: THREE.Vector3 } | null = null;
   // 人站的位置（眼睛高度）：第一人稱鏡頭就在這裡，第三人稱鏡頭在它後上方
@@ -417,6 +441,11 @@ export class CityScene {
     s.far = 400;
     this.scene.add(sun);
     this.scene.add(this.city);
+    // 先建好 instance 顏色：第一次畫之後才建的話，材質已經照「沒有 instance 顏色」編譯了
+    this.skids.setColorAt(0, SKID_COLOR);
+    this.skids.count = 0;
+    this.skids.frustumCulled = false;
+    this.scene.add(this.skids);
 
     this.camera = new THREE.PerspectiveCamera(ORBIT_VIEW.fov, 1, ORBIT_VIEW.near, ORBIT_VIEW.far);
     this.controls = new OrbitControls(this.camera, this.labels.domElement);
@@ -499,7 +528,10 @@ export class CityScene {
         root.visible = false;
         const mixer = new THREE.AnimationMixer(root);
         const action = (name: AvatarPose) => mixer.clipAction(THREE.AnimationClip.findByName(gltf.animations, name)!);
-        const actions = { idle: action('idle'), walk: action('walk'), sprint: action('sprint') };
+        const actions = { idle: action('idle'), walk: action('walk'), sprint: action('sprint'), jump: action('jump') };
+        // 跳躍動畫（0.5 秒）跟滯空時間差不多，播一次停在最後一格
+        actions.jump.setLoop(THREE.LoopOnce, 1);
+        actions.jump.clampWhenFinished = true;
         actions.idle.play();
         // 行走中換角色：站在原地、面向原本的方向
         if (this.avatar) {
@@ -628,6 +660,7 @@ export class CityScene {
     if (this.driving) this.getOut();
     this.look.unlock();
     this.keys.clear();
+    this.jumpY = this.jumpV = 0;
     if (this.hovered !== null) this.setHovered(null);
     for (const s of this.signs) {
       s.visible = true;
@@ -656,6 +689,7 @@ export class CityScene {
     if (toward.lengthSq() < 1) toward.set(0, 0, -1);
     const lookAt = eye.clone().add(toward.normalize());
     this.eye.copy(eye);
+    this.jumpY = this.jumpV = 0;
     // 角色落地就面向前方（落地那格還沒走過 updateAvatar）
     this.avatar?.root.rotation.set(0, Math.atan2(toward.x, toward.z), 0);
     // 行走的霧很近，落地後才換，不然從高處往下飛時整座城市先淡成天空色
@@ -696,6 +730,8 @@ export class CityScene {
     this.slides.delete(best);
     this.wrecks.delete(best);
     this.driving = { car: best, state: { ...p, speed: 0, slip: 0 } };
+    this.jumpY = this.jumpV = 0;
+    this.lastWheels = null;
     this.eye.x = p.x;
     this.eye.z = p.z;
     if (this.hovered !== null) this.setHovered(null);
@@ -739,7 +775,7 @@ export class CityScene {
     this.avatar?.root.rotation.set(0, h, 0);
   }
 
-  // 每格開車：W／S 油門與煞車倒車、A／D 轉向；鏡頭在車後上方跟著車頭轉，被建築擋住就拉近
+  // 每格開車：W／S 油門與煞車倒車、A／D 轉向、空白鍵手煞車；鏡頭在車後上方跟著車頭轉（側滑時往行進方向偏），被建築擋住就拉近
   private driveCar(dt: number) {
     const d = this.driving!;
     const tr = this.traffic!.state;
@@ -753,7 +789,8 @@ export class CityScene {
     }
     const others = tr.cars.filter((c) => c !== d.car);
     const before = d.state;
-    const { hit, ...state } = drive(before, { throttle, steer }, dt, this.driveBoxes, this.walkArea!, others.map((c) => carPose(tr, c)));
+    const input = { throttle, steer, handbrake: this.keys.has('Space') };
+    const { hit, ...state } = drive(before, input, dt, this.driveBoxes, this.walkArea!, others.map((c) => carPose(tr, c)));
     d.state = state;
     if (hit !== null && before.speed !== 0) this.knockCar(others[hit]!, before);
     d.car.free = { x: d.state.x, z: d.state.z, heading: d.state.heading };
@@ -762,13 +799,82 @@ export class CityScene {
     pos.z = d.state.z;
     pos.y = this.groundAt(pos) + EYE_HEIGHT;
     const f = new THREE.Vector3(Math.sin(d.state.heading), 0, Math.cos(d.state.heading));
-    const want = pos.clone().addScaledVector(f, -CHASE_DISTANCE);
+    const left = new THREE.Vector3(f.z, 0, -f.x);
+    this.addSkids(f, left);
+    // 往前開而且在側滑：鏡頭往行進方向偏，看得到車身打橫；倒車時不偏，不然鏡頭會甩到車頭前面
+    const dir = f.clone();
+    if (d.state.speed > 0 && d.state.slip) {
+      const travel = f.clone().multiplyScalar(d.state.speed).addScaledVector(left, d.state.slip).normalize();
+      dir.lerp(travel, CHASE_SLIDE).normalize();
+    }
+    const want = pos.clone().addScaledVector(dir, -CHASE_DISTANCE);
     const k = clearDistance(pos, want, this.buildingBoxes) / CHASE_DISTANCE;
     if (k < 1) want.lerpVectors(pos, want, k);
     want.y = pos.y + CHASE_HEIGHT;
     this.camera.position.lerp(want, Math.min(1, dt * 8));
-    this.camera.lookAt(pos.clone().addScaledVector(f, CHASE_LOOK_AHEAD));
+    this.camera.lookAt(pos.clone().addScaledVector(dir, CHASE_LOOK_AHEAD));
     this.updateSigns();
+  }
+
+  // 側滑夠大時從上一格的兩個後輪位置各拉一段輪胎痕到這一格；沒在滑就斷開，下次重新起頭
+  private addSkids(f: THREE.Vector3, left: THREE.Vector3) {
+    const s = this.driving!.state;
+    if (Math.abs(s.slip) < SKID_SLIP) {
+      this.lastWheels = null;
+      return;
+    }
+    const wheel = (side: number) => ({
+      x: s.x - f.x * REAR_AXLE + left.x * side * REAR_TRACK,
+      z: s.z - f.z * REAR_AXLE + left.z * side * REAR_TRACK
+    });
+    const wheels: [Point, Point] = [wheel(1), wheel(-1)];
+    const prev = this.lastWheels;
+    this.lastWheels = wheels;
+    if (!prev) return;
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    wheels.forEach((w, i) => {
+      const a = prev[i]!;
+      const len = Math.hypot(w.x - a.x, w.z - a.z);
+      if (len < 1e-4) return;
+      const mid = { x: (a.x + w.x) / 2, z: (a.z + w.z) / 2 };
+      q.setFromAxisAngle(up, Math.atan2(w.x - a.x, w.z - a.z));
+      // 貼在路面標線上面（人行道上就貼在墊高的街區上）
+      m.compose(new THREE.Vector3(mid.x, this.groundAt(mid) + MARK_H + 0.001, mid.z), q, new THREE.Vector3(SKID_WIDTH, 1, len));
+      const slot = this.skidNext;
+      this.skidNext = (slot + 1) % SKID_MAX;
+      this.skids.setMatrixAt(slot, m);
+      this.skids.setColorAt(slot, SKID_COLOR);
+      this.skidAge[slot] = 0;
+      this.skids.count = Math.max(this.skids.count, slot + 1);
+    });
+    this.skids.instanceMatrix.needsUpdate = true;
+    if (this.skids.instanceColor) this.skids.instanceColor.needsUpdate = true;
+  }
+
+  // 輪胎痕每格變老、往路面色淡；到 SKID_SECONDS 縮成 0（那格留著給之後覆寫）
+  private fadeSkids(dt: number) {
+    const color = new THREE.Color();
+    const road = new THREE.Color(this.palette.road);
+    const gone = new THREE.Matrix4().makeScale(0, 0, 0);
+    let changed = false;
+    for (let i = 0; i < this.skids.count; i++) {
+      const age = this.skidAge[i]!;
+      if (age === Infinity) continue;
+      const next = age + dt;
+      changed = true;
+      if (next >= SKID_SECONDS) {
+        this.skidAge[i] = Infinity;
+        this.skids.setMatrixAt(i, gone);
+        continue;
+      }
+      this.skidAge[i] = next;
+      this.skids.setColorAt(i, color.copy(SKID_COLOR).lerp(road, next / SKID_SECONDS));
+    }
+    if (!changed) return;
+    this.skids.instanceMatrix.needsUpdate = true;
+    if (this.skids.instanceColor) this.skids.instanceColor.needsUpdate = true;
   }
 
   // 撞開一台車：車流的車離開車流變成停著的（補一台，跟搶車一樣），依撞上時的車速彈出去；自己剩一半速度
@@ -873,7 +979,14 @@ export class CityScene {
       pos.x = p.x;
       pos.z = p.z;
     }
-    pos.y += (this.groundAt(pos) + EYE_HEIGHT - pos.y) * Math.min(1, dt * 12);
+    // 腳下高度（走上下人行道）平滑跟著變，跳躍的離地高度另外疊上去
+    const base = pos.y - this.jumpY;
+    if (this.jumpV || this.jumpY) {
+      this.jumpV -= GRAVITY * dt;
+      this.jumpY = Math.max(0, this.jumpY + this.jumpV * dt);
+      if (!this.jumpY) this.jumpV = 0;
+    }
+    pos.y = base + (this.groundAt(pos) + EYE_HEIGHT - base) * Math.min(1, dt * 12) + this.jumpY;
     this.camera.position.copy(this.viewpoint(look));
     this.updateAvatar(move, running, dt);
     this.updateSigns();
@@ -913,7 +1026,7 @@ export class CityScene {
       const turn = Math.atan2(move.x, move.z) - a.root.rotation.y;
       a.root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 12);
     }
-    const pose: AvatarPose = !move ? 'idle' : running ? 'sprint' : 'walk';
+    const pose: AvatarPose = this.jumpY ? 'jump' : !move ? 'idle' : running ? 'sprint' : 'walk';
     if (pose !== a.pose) {
       a.actions[pose].reset().play().crossFadeFrom(a.actions[a.pose], 0.2, false);
       a.pose = pose;
@@ -974,7 +1087,12 @@ export class CityScene {
     // 飛行中不切：飛行目的地是起飛時照視角算好的，落地會跳一下
     else if (e.code === 'KeyV' && !this.flight) this.thirdPerson = !this.thirdPerson;
     else if (e.code === 'KeyF' && !this.flight) this.toggleCar();
-    else if (MOVE_KEYS[e.code] || e.code.startsWith('Shift')) {
+    else if (e.code === 'Space') {
+      // 開車時按住是手煞車；走路時是跳（只能從地上起跳，按住不放不連跳）
+      e.preventDefault(); // 不要捲動頁面
+      if (this.driving) this.keys.add(e.code);
+      else if (!e.repeat && !this.flight && !this.jumpY) this.jumpV = JUMP_SPEED;
+    } else if (MOVE_KEYS[e.code] || e.code.startsWith('Shift')) {
       this.keys.add(e.code);
       e.preventDefault(); // 方向鍵不要捲動頁面
     }
@@ -1010,6 +1128,9 @@ export class CityScene {
     el.removeEventListener('pointerup', this.onUp);
     el.removeEventListener('pointerleave', this.onLeave);
     this.clearCity();
+    this.skids.geometry.dispose();
+    (this.skids.material as THREE.Material).dispose();
+    this.skids.dispose();
     this.controls.dispose();
     this.glowMap.dispose();
     this.renderer.dispose();
@@ -1577,6 +1698,7 @@ export class CityScene {
     else if (this.mode === 'walk') this.walk(dt);
     else this.controls.update();
     this.slideCars(dt);
+    this.fadeSkids(dt);
     this.updateSignals(now / 1000);
     // 車照跑：俯瞰、行走、詳細面板開著都一樣（環境，不是單）
     if (this.traffic && this.carGroups.length) {

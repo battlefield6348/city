@@ -209,14 +209,14 @@ onBeforeUnmount(offChange);
             <n-button size="small" @click="scene?.cancelChoose()">取消</n-button>
           </template>
           <template v-else>
-            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · V 切換第一／第三人稱 · F 靠近車上車／下車 · Esc 放開滑鼠</span>
+            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換第一／第三人稱 · F 靠近車上車／下車 · Esc 放開滑鼠</span>
             <n-button size="small" data-testid="walk-exit" @click="scene?.exitWalk()">回到俯瞰（Q）</n-button>
           </template>
         </div>
         <div v-if="cityMode === 'walk'" class="crosshair" data-testid="crosshair" />
         <div v-if="cityMode === 'walk' && !locked" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
         <div v-if="carHint" class="car-hint" data-testid="car-hint">
-          {{ carHint === 'enter' ? '按 F 上車' : 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · F 下車' }}
+          {{ carHint === 'enter' ? '按 F 上車' : 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · F 下車' }}
         </div>
 
         <aside class="legend" aria-label="圖例">
