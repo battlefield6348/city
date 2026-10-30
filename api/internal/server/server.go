@@ -36,12 +36,15 @@ func NewRouter(db *gorm.DB, cfg Config) *gin.Engine {
 
 	// 即時同步：修改類 API 成功後通知所有登入中的分頁；/api/ws 在 Use 之前掛，不受 middleware 影響
 	hub := realtime.NewHub()
-	r.GET("/api/ws", hub.Handler(func(token string) error {
-		_, err := auth.Authenticate(db, token)
+	r.GET("/api/ws", hub.Handler(func(token string) (int64, error) {
+		u, err := auth.Authenticate(db, token)
 		if errors.Is(err, auth.ErrInvalidToken) {
-			return realtime.ErrUnauthorized
+			return 0, realtime.ErrUnauthorized
 		}
-		return err
+		if err != nil {
+			return 0, err
+		}
+		return u.ID, nil
 	}))
 
 	api := r.Group("/api")

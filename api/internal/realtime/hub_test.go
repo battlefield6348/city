@@ -205,3 +205,78 @@ func contains(list []string, s string) bool {
 	}
 	return false
 }
+
+func authed(t *testing.T, srv *httptest.Server, token string) (*websocket.Conn, int64) {
+	t.Helper()
+	conn := dial(t, srv)
+	conn.WriteJSON(map[string]string{"type": "auth", "token": token})
+	ev, err := read(t, conn)
+	if err != nil || ev.Type != "ready" || ev.ID == 0 {
+		t.Fatalf("應收到帶連線編號的 ready，實際 %+v %v", ev, err)
+	}
+	return conn, ev.ID
+}
+
+// 城市裡的位置：轉發給其他連線、補上是哪條連線與哪個帳號，自己收不到；斷線時通知其他人
+func TestCityRelay(t *testing.T) {
+	e := testutil.NewEnv(t, "realtime")
+	rubyID := e.SeedUser("ruby", "ruby-pass", user.RoleMember)
+	e.SeedUser("sam", "sam-pass", user.RoleViewer)
+	srv := httptest.NewServer(e.R)
+	defer srv.Close()
+
+	a, aID := authed(t, srv, e.Login("ruby", "ruby-pass"))
+	b, bID := authed(t, srv, e.Login("sam", "sam-pass"))
+	if aID == bID {
+		t.Fatalf("兩條連線的編號應不同，實際都是 %d", aID)
+	}
+
+	a.WriteJSON(map[string]any{"type": "city", "data": map[string]any{"x": 1.5}})
+	ev, err := read(t, b)
+	if err != nil || ev.Type != "city" || ev.From != aID || ev.User != rubyID || string(ev.Data) != `{"x":1.5}` {
+		t.Fatalf("應收到 ruby 的位置（from %d、user %d），實際 %+v data=%s %v", aID, rubyID, ev, ev.Data, err)
+	}
+	if ev, err := read(t, a); err == nil {
+		t.Fatalf("自己送的不應收到，實際 %+v", ev)
+	}
+
+	// data 不是物件、亂碼都不轉發，也不斷線
+	a.WriteJSON(map[string]any{"type": "city", "data": 5})
+	a.WriteMessage(websocket.TextMessage, []byte("not json"))
+	a.WriteJSON(map[string]any{"type": "city", "data": map[string]any{"ok": true}})
+	if ev, err := read(t, b); err != nil || string(ev.Data) != `{"ok":true}` {
+		t.Fatalf("不合格的訊息應被略過，下一則照常轉發，實際 %+v data=%s %v", ev, ev.Data, err)
+	}
+
+	a.Close()
+	if ev, err := read(t, b); err != nil || ev.Type != "left" || ev.From != aID {
+		t.Fatalf("ruby 斷線應收到 left（from %d），實際 %+v %v", aID, ev, err)
+	}
+}
+
+// 送太快的部分丟掉，不轉發給所有人
+func TestCityRateLimit(t *testing.T) {
+	e := testutil.NewEnv(t, "realtime")
+	e.SeedUser("ruby", "ruby-pass", user.RoleMember)
+	e.SeedUser("sam", "sam-pass", user.RoleMember)
+	srv := httptest.NewServer(e.R)
+	defer srv.Close()
+
+	a, _ := authed(t, srv, e.Login("ruby", "ruby-pass"))
+	b, _ := authed(t, srv, e.Login("sam", "sam-pass"))
+	for i := range 100 {
+		a.WriteJSON(map[string]any{"type": "city", "data": map[string]any{"i": i}})
+	}
+	got := 0
+	for {
+		b.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+		var ev realtime.Event
+		if b.ReadJSON(&ev) != nil {
+			break
+		}
+		got++
+	}
+	if got == 0 || got > realtime.CityBurst+5 {
+		t.Fatalf("一口氣送 100 則應只轉發約 %d 則，實際 %d", realtime.CityBurst, got)
+	}
+}

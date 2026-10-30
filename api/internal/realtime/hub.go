@@ -1,8 +1,10 @@
 // Package realtime 即時同步：資料改了就用 WebSocket 通知所有登入中的分頁。
 // 通知只說「哪種資料、哪張單變了」，不帶內容；前端收到後自己重新抓這一頁要的資料（使用者決定）。
+// 另外轉發城市裡的狀態（S32 多人在線）：前端送 city，伺服器補上連線編號與帳號後轉給其他連線。
 package realtime
 
 import (
+	"encoding/json"
 	"errors"
 	"log"
 	"net"
@@ -15,7 +17,7 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// Event 是推給前端的訊息。Type：ready（登入成功）、changed（資料變了）。
+// Event 是推給前端的訊息。Type：ready（登入成功）、changed（資料變了）、city（別人在城市裡的狀態）、left（某條連線斷了）。
 type Event struct {
 	Type string `json:"type"`
 	// Resource：issues、links、comments、attachments、sprints、users
@@ -24,6 +26,13 @@ type Event struct {
 	Key string `json:"key,omitempty"`
 	// Origin：發出修改的分頁（請求標頭 X-Client-Id），前端用來忽略自己造成的通知
 	Origin string `json:"origin,omitempty"`
+	// ID：ready 時告訴前端自己這條連線的編號（從 1 起）
+	ID int64 `json:"id,omitempty"`
+	// From、User：city、left 是哪條連線、哪個帳號送的（伺服器補的，前端冒充不了）
+	From int64 `json:"from,omitempty"`
+	User int64 `json:"user,omitempty"`
+	// Data：city 時前端送來的物件，原樣轉發，伺服器不解讀
+	Data json.RawMessage `json:"data,omitempty"`
 }
 
 const (
@@ -38,7 +47,7 @@ const (
 	// sendBuffer：每條連線最多積幾則；塞滿代表對方太慢，直接斷掉，不拖慢其他人
 	sendBuffer = 64
 	writeWait  = 5 * time.Second
-	// maxMessage：前端只會送登入訊息（一個 token），超過就斷線；不設的話 gorilla 會把整則訊息讀進記憶體（實測能灌爆）
+	// maxMessage：前端只會送登入訊息與城市狀態，超過就斷線；不設的話 gorilla 會把整則訊息讀進記憶體（實測能灌爆）
 	maxMessage = 4096
 	// pongWait：這段時間內沒收到 pong 就當對方斷線（斷電、斷網的半開連線）
 	pongWait = pingEvery * 2
@@ -46,13 +55,21 @@ const (
 	maxOrigin = 64
 )
 
+// CityBurst、cityPerSecond：每條連線的 city 最多一口氣轉發 CityBurst 則、之後每秒補 cityPerSecond 則，超過的丟掉
+// （前端約每秒 10 則；不擋的話一個分頁就能讓所有人的 sendBuffer 塞滿被斷線）
+const (
+	CityBurst     = 20
+	cityPerSecond = 20
+)
+
 // ErrUnauthorized 是 Authenticator 在「token 無效」時要回的錯誤；其他錯誤當成伺服器暫時有問題（前端會重連）。
 var ErrUnauthorized = errors.New("unauthorized")
 
-// Authenticator 驗證 token（由 auth 提供，避免 import 循環）。
-type Authenticator func(token string) error
+// Authenticator 驗證 token，回傳帳號 id（由 auth 提供，避免 import 循環）。
+type Authenticator func(token string) (int64, error)
 
 type client struct {
+	id   int64
 	send chan Event
 	// send 可能被 Publish（太慢）與 remove（斷線）各關一次，用 once 只關一次
 	once sync.Once
@@ -63,15 +80,22 @@ func (c *client) close() { c.once.Do(func() { close(c.send) }) }
 type Hub struct {
 	mu      sync.Mutex
 	clients map[*client]struct{}
+	lastID  int64
 }
 
 func NewHub() *Hub { return &Hub{clients: map[*client]struct{}{}} }
 
 // Publish 把事件丟給所有已登入的連線；不會卡住呼叫端。
-func (h *Hub) Publish(e Event) {
+func (h *Hub) Publish(e Event) { h.publishExcept(e, nil) }
+
+// publishExcept 同 Publish，但不送給 skip（送出 city 的那條連線）。
+func (h *Hub) publishExcept(e Event, skip *client) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for c := range h.clients {
+		if c == skip {
+			continue
+		}
 		select {
 		case c.send <- e:
 		default:
@@ -83,6 +107,8 @@ func (h *Hub) Publish(e Event) {
 
 func (h *Hub) add(c *client) {
 	h.mu.Lock()
+	h.lastID++
+	c.id = h.lastID
 	h.clients[c] = struct{}{}
 	h.mu.Unlock()
 }
@@ -142,7 +168,8 @@ func (h *Hub) Handler(authenticate Authenticator) gin.HandlerFunc {
 			closeWith(CloseUnauthorized, "unauthorized")
 			return
 		}
-		if err := authenticate(hello.Token); err != nil {
+		userID, err := authenticate(hello.Token)
+		if err != nil {
 			closeForAuth(err)
 			return
 		}
@@ -151,20 +178,34 @@ func (h *Hub) Handler(authenticate Authenticator) gin.HandlerFunc {
 
 		cl := &client{send: make(chan Event, sendBuffer)}
 		h.add(cl)
-		defer h.remove(cl)
+		defer func() {
+			h.remove(cl)
+			h.Publish(Event{Type: "left", From: cl.id})
+		}()
 
-		// 讀取：前端不送其他訊息，這裡只是為了處理 pong 與偵測斷線
+		// 讀取：轉發 city，其他訊息略過；同時處理 pong 與偵測斷線
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
+			limit := newBucket()
 			for {
-				if _, _, err := conn.ReadMessage(); err != nil {
+				_, raw, err := conn.ReadMessage()
+				if err != nil {
 					return
 				}
+				var msg struct {
+					Type string          `json:"type"`
+					Data json.RawMessage `json:"data"`
+				}
+				// 只轉發物件；不合格的略過、不斷線。伺服器不解讀內容，前端要當成不可信的資料
+				if json.Unmarshal(raw, &msg) != nil || msg.Type != "city" || len(msg.Data) == 0 || msg.Data[0] != '{' || !limit.take() {
+					continue
+				}
+				h.publishExcept(Event{Type: "city", From: cl.id, User: userID, Data: msg.Data}, cl)
 			}
 		}()
 
-		if err := writeJSON(conn, Event{Type: "ready"}); err != nil {
+		if err := writeJSON(conn, Event{Type: "ready", ID: cl.id}); err != nil {
 			return
 		}
 		ticker := time.NewTicker(pingEvery)
@@ -180,7 +221,7 @@ func (h *Hub) Handler(authenticate Authenticator) gin.HandlerFunc {
 				}
 			case <-ticker.C:
 				// 只有 token 真的失效才斷線；資料庫暫時出錯就等下一輪
-				if err := authenticate(hello.Token); errors.Is(err, ErrUnauthorized) {
+				if _, err := authenticate(hello.Token); errors.Is(err, ErrUnauthorized) {
 					closeWith(CloseUnauthorized, "unauthorized")
 					return
 				} else if err != nil {
@@ -194,6 +235,25 @@ func (h *Hub) Handler(authenticate Authenticator) gin.HandlerFunc {
 			}
 		}
 	}
+}
+
+// bucket 是讀取那個 goroutine 自己用的 token bucket，不用鎖。
+type bucket struct {
+	tokens float64
+	last   time.Time
+}
+
+func newBucket() *bucket { return &bucket{tokens: CityBurst, last: time.Now()} }
+
+func (b *bucket) take() bool {
+	now := time.Now()
+	b.tokens = min(CityBurst, b.tokens+now.Sub(b.last).Seconds()*cityPerSecond)
+	b.last = now
+	if b.tokens < 1 {
+		return false
+	}
+	b.tokens--
+	return true
 }
 
 func writeJSON(conn *websocket.Conn, e Event) error {

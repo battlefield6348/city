@@ -1,20 +1,23 @@
 # api/internal/realtime/
 
-即時同步：資料改了就用 WebSocket 通知所有登入中的分頁。
+即時同步：資料改了就用 WebSocket 通知所有登入中的分頁；也轉發城市裡的多人在線狀態（S32）。
 
 ## 關鍵檔案
 
 - `hub.go`
   - `Hub`：`NewHub()`、`Publish(Event)`（不卡呼叫端；某條連線積滿 `sendBuffer` 則就斷掉它）
-  - `Handler(authenticate)`：`GET /api/ws`。`SetReadLimit(maxMessage)`（4KB）；連上後 `AuthTimeout`（3 秒）內要送 `{"type":"auth","token":"..."}`，通過回 `{"type":"ready"}`。關閉碼：token 無效 `CloseUnauthorized`（4401，前端不重連）、逾時 `CloseAuthTimeout`（4408）、驗證時伺服器出錯 1011、訊息太大 1009（gorilla 自己回）。每 `pingEvery`（30 秒）ping 並重新驗證 token：token 失效就 4401，資料庫暫時出錯只記 log 等下一輪；`pongWait`（60 秒）沒收到 pong 就當斷線
-  - `Authenticator` 在 token 無效時要回 `ErrUnauthorized`，其他錯誤一律當伺服器出錯
+  - `Handler(authenticate)`：`GET /api/ws`。`SetReadLimit(maxMessage)`（4KB）；連上後 `AuthTimeout`（3 秒）內要送 `{"type":"auth","token":"..."}`，通過回 `{"type":"ready","id":<連線編號>}`（從 1 起，S32 前端選車流主機用）。關閉碼：token 無效 `CloseUnauthorized`（4401，前端不重連）、逾時 `CloseAuthTimeout`（4408）、驗證時伺服器出錯 1011、訊息太大 1009（gorilla 自己回）。每 `pingEvery`（30 秒）ping 並重新驗證 token：token 失效就 4401，資料庫暫時出錯只記 log 等下一輪；`pongWait`（60 秒）沒收到 pong 就當斷線
+  - `Authenticator` 回傳帳號 id；token 無效時要回 `ErrUnauthorized`，其他錯誤一律當伺服器出錯
+  - 城市多人在線（S32）：前端送 `{"type":"city","data":{...}}`，`data` 是物件才轉發（不是物件、不是 JSON 都略過、不斷線），伺服器補上 `from`（連線編號）、`user`（帳號 id）後發給**其他**連線（`publishExcept`），內容不解讀；每條連線用 token bucket 限流（一口氣 `CityBurst` 20 則、每秒補 `cityPerSecond` 20 則，超過的丟掉）；連線結束（任何原因）發 `{"type":"left","from":<連線編號>}` 給所有人
   - `SetKeys(c, keys...)`：handler 補路由上沒有的相關單號（`/comments/:id`、`/attachments/:id` 的那張單、關聯另一端、新建的單與父層、改父層時的新舊父層）
   - `Middleware()`：修改類請求（非 GET）成功（< 400）後依 `c.FullPath()` 發 `{"type":"changed","resource","key","origin"}`，路由的 `:key` 加 `SetKeys` 的單號去重後每個各發一則（都沒有就發一則不帶 key 的）；origin 截到 64 字元；`resourceOf` 對應 issues / links / comments / attachments / sprints / users，登入、改密碼不通知
-- `hub_test.go`：登入的連線收得到變更（含 origin、失敗的修改不通知）、沒登入（4401）或逾時（4408）被關閉、訊息太大被擋（1009）、資料庫出錯不當成登入失效（1011）、留言／附件／關聯通知帶單號（測試 DB `iini_test_realtime`）
+- `hub_test.go`：登入的連線收得到變更（含 origin、失敗的修改不通知）、沒登入（4401）或逾時（4408）被關閉、訊息太大被擋（1009）、資料庫出錯不當成登入失效（1011）、留言／附件／關聯通知帶單號、city 轉發給別人不回給自己且帶 from／user、不合格的 city 略過、斷線發 left、限流（測試 DB `iini_test_realtime`）
 
 ## 慣例與約束
 
 - 通知只帶種類與單號，不帶內容；前端自己重新抓（使用者決定）。所以不會因為通知洩漏權限外的資料
+- city 的 `data` 是別的分頁送的、伺服器沒檢查欄位：前端要當不可信資料（數字要驗、字串不可當 HTML），身分只信伺服器補的 `user`
+- `maxMessage` 4KB 也限制 city 的大小
 - 一定要 `SetReadLimit`：gorilla 預設不限制訊息大小，會把整則讀進記憶體（實測未登入送 200MB 就讓 heap 到 850MB）；nginx 的 `client_max_body_size` 管不到升級後的 frame
 - token 用第一則訊息送，不放網址（網址會進 nginx access log）；不檢查 Origin，因為身分靠 token 不靠 cookie（開發時 vite proxy 會改 Host，檢查 Origin 反而會擋掉自己）
 - `Origin` 來自請求標頭 `X-Client-Id`（前端每個分頁一個），前端用來忽略自己造成的通知
