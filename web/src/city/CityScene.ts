@@ -10,8 +10,8 @@ import { DOOR_DIR, FLOOR_HEIGHT, MODELS, doorSide, pickModel, type Kit as ModelK
 import { lampPosts, LOT_PAD, ROAD, ROADSIDE, type Building, type CityLayout, type District, type SignalPost } from './layout';
 import { avatarModelUrl, type Avatar } from './avatars';
 import { addCar, carPose, createTraffic, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
-import { CAR_RADIUS, carBox, drive, KILL_SPEED, knock, runOver, slide, stopAtCars, stronger, type DriveState, type Slide } from './drive';
-import { blockers, clearDistance, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, sidewalkSpot, walkBounds, type Box, type Point } from './walk';
+import { CAR_HALF_W, CAR_RADIUS, carBox, carExtent, drive, KILL_SPEED, knock, runOver, slide, stopAtCars, stopAtPeople, stronger, touchesCar, type DriveState, type Pose, type Slide } from './drive';
+import { blockers, clearDistance, grow, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, sidewalkSpot, walkBounds, type Box, type Point } from './walk';
 import { cushions, door, landing, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
 import { approach, type AvatarPose, type PeerState, type PeerWire } from './peers';
 import { GUN_RESPAWN, GUNS, gunSpots, rayBox, rayCar, rayGround, MAG, MAX_HP, nearSpot, PICK_RANGE, punchTarget, regen, hurt, shotTarget, WEAPONS, wheelSlot, type Gun, type GunSpot, type Hit, type Pickup, type Weapon } from './combat';
@@ -96,7 +96,7 @@ const THIRD_SHOULDER = 0.3;
 const AVATAR_HEIGHT = 0.47;
 // 開車（S25）：離車身中心這麼近按 F 上車；下車站在車的左側；追車鏡頭在車後上方
 const ENTER_RANGE = 1.1;
-const EXIT_SIDE = CAR_RADIUS + PLAYER_RADIUS + 0.1;
+const EXIT_SIDE = CAR_HALF_W + PLAYER_RADIUS + 0.1;
 const CHASE_DISTANCE = 2.6;
 const CHASE_HEIGHT = 0.9;
 const CHASE_LOOK_AHEAD = 2;
@@ -660,7 +660,7 @@ export class CityScene {
   private buildingBoxes: Box[] = [];
   private propBoxes: Box[] = [];
   private camBoxes: Box[] = [];
-  private driveBoxes: Box[] = []; // 建築，半徑換成車的
+  private driveBoxes: Box[] = []; // 建築與街道家具，沒加半徑（開車時照車頭方向加上車身外框）
   // 正在開的車（已經離開車流，car.free 每格跟著 state 更新）；開車時 eye 跟著車走
   private driving: { car: Car; state: DriveState } | null = null;
   private carHint: CarHint = null;
@@ -1051,7 +1051,7 @@ export class CityScene {
   // 別人畫出來的位置（碰撞用）：走路的人、開的車
   // 倒在地上的人（die）不算：不擋你、不擋車流，跟他自己那邊一致
   // 在頂樓、空中的人（S36，離地超過 PEER_AIRBORNE）也不算
-  private peerPoses(mode: 'walk' | 'drive'): Point[] {
+  private peerPoses(mode: 'walk' | 'drive'): Pose[] {
     return [...this.peers.values()]
       .filter((p) => p.state.mode === mode && p.state.pose !== 'die' && p.state.jump < PEER_AIRBORNE)
       .map((p) => p.shown);
@@ -1096,13 +1096,13 @@ export class CityScene {
     // 路燈桿、紅綠燈桿、樹、花台也擋（S33）；buildingBoxes 只給鏡頭拉近用，細的東西不拉
     this.propBoxes = propBlockers(layout);
     this.cushions = cushions(layout, PLATE_TOP);
-    this.driveBoxes = [...blockers(layout, CAR_RADIUS), ...propBlockers(layout, CAR_RADIUS)];
+    this.driveBoxes = [...blockers(layout, 0), ...propBlockers(layout, 0)];
     this.walkArea = walkBounds(layout);
     this.placeGuns(layout);
     // 停著的車被新建築占住（例如停在 To Do 空地、後來加了子任務）就推出去
     const area = this.walkArea;
     for (const c of this.traffic?.state.cars ?? []) {
-      if (c.free && c !== this.driving?.car) c.free = { ...landingSpot(c.free, this.driveBoxes, area), heading: c.free.heading };
+      if (c.free && c !== this.driving?.car) c.free = { ...landingSpot(c.free, grow(this.driveBoxes, carExtent(c.free.heading)), area), heading: c.free.heading };
     }
     this.updateWalkBoxes();
     // 行走中重建（即時同步、換主題）：人留在原地；原地被新建築占住就推到最近的可走位置（還在飛就等落地再推）
@@ -1536,7 +1536,7 @@ export class CityScene {
     this.lastWheels = null;
     const pos = this.eye;
     const d = this.driving;
-    const p = landingSpot({ x: pos.x, z: pos.z }, d ? this.driveBoxes : this.walkBoxes, this.walkArea);
+    const p = landingSpot({ x: pos.x, z: pos.z }, d ? grow(this.driveBoxes, carExtent(d.state.heading)) : this.walkBoxes, this.walkArea);
     pos.x = p.x;
     pos.z = p.z;
     if (d) d.state = { ...d.state, x: p.x, z: p.z };
@@ -1859,12 +1859,9 @@ export class CityScene {
       const from = car.free!;
       const others = [...tr.cars.filter((c) => c !== car).map((c) => carPose(tr, c)), ...this.peerPoses('drive')];
       const r = slide(from, v, dt, this.driveBoxes, this.walkArea, others);
-      // 人擋車：圓碰到，或人落進停著的車擋人的方框（斜著靠近時圓還沒碰到、方框已經包住人）。
-      // 滑得比 KILL_SPEED 快就不停（S33：撞死人，由被撞的人自己判定）
-      const box = carBox(r.pose, PLAYER_RADIUS);
-      const inBox = person.some((e) => e.x > box.minX && e.x < box.maxX && e.z > box.minZ && e.z < box.maxZ);
+      // 人擋車：車身碰到人就停。滑得比 KILL_SPEED 快就不停（S33：撞死人，由被撞的人自己判定）
       const fast = Math.hypot(v.vx, v.vz) > KILL_SPEED;
-      const hitPerson = !fast && (inBox || stopAtCars(from, r.pose, person, CAR_RADIUS + PLAYER_RADIUS) !== r.pose);
+      const hitPerson = !fast && person.some((e) => touchesCar(e, r.pose, PLAYER_RADIUS));
       car.free = hitPerson ? from : r.pose;
       if (hitPerson || (!r.v.vx && !r.v.vz && !r.v.spin)) this.slides.delete(car);
       else this.slides.set(car, r.v);
@@ -2351,10 +2348,10 @@ export class CityScene {
       let p = moveWithin({ x: pos.x, z: pos.z }, move.x * speed, move.z * speed, this.walkBoxes, this.walkArea);
       // 車流的車擋人（停著的車已經在 walkBoxes 裡）
       const tr = this.traffic?.state;
-      if (tr) p = stopAtCars(pos, p, tr.cars.filter((c) => !c.free).map((c) => carPose(tr, c)), CAR_RADIUS + PLAYER_RADIUS);
+      if (tr) p = stopAtCars(pos, p, tr.cars.filter((c) => !c.free).map((c) => carPose(tr, c)));
       // 別人的車和人也擋（S32）
-      p = stopAtCars(pos, p, this.peerPoses('drive'), CAR_RADIUS + PLAYER_RADIUS);
-      p = stopAtCars(pos, p, this.peerPoses('walk'), 2 * PLAYER_RADIUS);
+      p = stopAtCars(pos, p, this.peerPoses('drive'));
+      p = stopAtPeople(pos, p, this.peerPoses('walk'), 2 * PLAYER_RADIUS);
       pos.x = p.x;
       pos.z = p.z;
     }

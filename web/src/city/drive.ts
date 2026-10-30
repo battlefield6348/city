@@ -1,10 +1,11 @@
-import { moveWithin, PLAYER_RADIUS, type Box, type Point } from './walk';
+import { grow, landingSpot, moveWithin, PLAYER_RADIUS, type Box, type Point } from './walk';
 
-// 開車的移動：純函式，不碰 Three.js。油門、煞車／倒車、轉向、手煞車側滑；撞建築沿牆滑（跟行走同一套方框，只是半徑換成車的），
+// 開車的移動：純函式，不碰 Three.js。油門、煞車／倒車、轉向、手煞車側滑；撞建築沿牆滑（跟行走同一套方框，只是加上車身的外框），
 // 撞到別的車就停並回報撞到哪一台（場景用 knock 把它撞開、slide 讓它滑）。heading 0 朝 +z，跟 traffic.ts 的 carPose 一樣。
 
-// shortcut: 車身用圓近似（車長約 1.2、寬約 0.6），正面撞牆時車頭會略伸進牆；要準就改成旋轉方框
-export const CAR_RADIUS = 0.55;
+export const CAR_RADIUS = 0.55; // 車流看前方障礙時把車當成多大的圓（寧可早點停）；碰撞照車身長方形算
+export const CAR_HALF_LEN = 0.6; // 車身長約 1.2、寬約 0.6
+export const CAR_HALF_W = 0.3;
 export const MAX_SPEED = 14; // 單位/秒，比跑步（10）快
 export const REVERSE_SPEED = 3;
 const ACCEL = 5; // 起步的加速度；越快加得越慢（S33：像真的車慢慢起步，0 到最高速約 5 秒）
@@ -14,8 +15,6 @@ const DRAG = 4; // 放開油門時每秒少多少
 const TURN_RATE = 2.2; // 弧度/秒（速度到 TURN_FULL 以上）
 const TURN_FULL = 3; // 低於這個速度轉得比較慢，停著不能原地轉
 export const KILL_SPEED = 1.5; // 撞到人時車速超過這個會撞死（約 20 公里/時；S33 使用者決定慢的只推開）
-const CAR_HALF_LEN = 0.6; // 車身長約 1.2、寬約 0.6（車撞人時用旋轉長方形，比圓準）
-const CAR_HALF_W = 0.3;
 const KNOCK = 0.5; // 被撞的車拿到撞上時車速的幾成（兩台車差不多重，大約平分；0.9 時最高速撞上去會滑約 50 公尺，使用者回報太遠）
 const KNOCK_SPIN = 0.5; // 偏離車頭方向撞時轉多快（乘上被撞的速度）
 const FRICTION = 10; // 滑行每秒少多少速度（輪胎磨地面：最高速撞上去約滑 9 公尺、時速 80 公里約 2 公尺）
@@ -43,6 +42,38 @@ export interface DriveInput {
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
 
+export type Pose = Point & { heading: number };
+
+/** 車頭朝 heading 時車身的外框（沿兩個軸的半寬）：順著路開是 0.3 × 0.6，斜的時候比較寬。 */
+export function carExtent(heading: number): Point {
+  const s = Math.abs(Math.sin(heading));
+  const c = Math.abs(Math.cos(heading));
+  return { x: s * CAR_HALF_LEN + c * CAR_HALF_W, z: c * CAR_HALF_LEN + s * CAR_HALF_W };
+}
+
+/** 點 p 碰到車身（旋轉長方形往外加 pad）。 */
+export function touchesCar(p: Point, car: Pose, pad: number): boolean {
+  const dx = p.x - car.x;
+  const dz = p.z - car.z;
+  const s = Math.sin(car.heading);
+  const c = Math.cos(car.heading);
+  return Math.abs(dx * s + dz * c) < CAR_HALF_LEN + pad && Math.abs(dx * c - dz * s) < CAR_HALF_W + pad;
+}
+
+// 兩台車的車身（旋轉長方形）有沒有重疊：分離軸，四條邊的方向都投影不開才算重疊
+function carsOverlap(a: Pose, b: Pose): boolean {
+  const axes = [a.heading, b.heading].flatMap((h) => [{ x: Math.sin(h), z: Math.cos(h) }, { x: Math.cos(h), z: -Math.sin(h) }]);
+  const half = (h: number, n: Point) =>
+    CAR_HALF_LEN * Math.abs(Math.sin(h) * n.x + Math.cos(h) * n.z) + CAR_HALF_W * Math.abs(Math.cos(h) * n.x - Math.sin(h) * n.z);
+  return axes.every((n) => Math.abs((b.x - a.x) * n.x + (b.z - a.z) * n.z) < half(a.heading, n) + half(b.heading, n));
+}
+
+// 車身外框加到擋路方框上再走；轉向讓外框變寬而卡進方框時推到最近的那一面外（不然起點在方框裡不擋，會穿牆）
+function moveCar(p: Point, dx: number, dz: number, heading: number, boxes: Box[], bounds: Box): Point {
+  const grown = grow(boxes, carExtent(heading));
+  return landingSpot(moveWithin(p, dx, dz, grown, bounds), grown, bounds);
+}
+
 /** 被撞開、正在滑的車：速度（單位/秒）與轉速（弧度/秒）。 */
 export interface Slide {
   vx: number;
@@ -50,14 +81,14 @@ export interface Slide {
   spin: number;
 }
 
-/** 開 dt 秒；hit 是這格撞到 others 裡的哪一台（沒撞到是 null）。boxes 是加上 CAR_RADIUS 的擋路方框；others 是別的車的中心（兩車中心近於 2 × CAR_RADIUS 就不再靠近）。 */
+/** 開 dt 秒；hit 是這格撞到 others 裡的哪一台（沒撞到是 null）。boxes 是沒加半徑的擋路方框（blockers(layout, 0)）；others 是別的車（車身碰到就不再靠近）。 */
 export function drive(
   s: DriveState,
   input: DriveInput,
   dt: number,
   boxes: Box[],
   bounds: Box,
-  others: Point[]
+  others: Pose[]
 ): DriveState & { hit: number | null } {
   const handbrake = !!input.handbrake;
   let speed = s.speed;
@@ -80,8 +111,8 @@ export function drive(
   } else slip *= Math.max(0, 1 - GRIP * dt);
   const f = { x: Math.sin(heading), z: Math.cos(heading) };
   const l = { x: f.z, z: -f.x };
-  let p = moveWithin(s, (f.x * speed + l.x * slip) * dt, (f.z * speed + l.z * slip) * dt, boxes, bounds);
-  const hit = hitCar(s, p, others, 2 * CAR_RADIUS);
+  let p = moveCar(s, (f.x * speed + l.x * slip) * dt, (f.z * speed + l.z * slip) * dt, heading, boxes, bounds);
+  const hit = hitCar(s, { ...p, heading }, others);
   if (hit >= 0) p = { x: s.x, z: s.z };
   // 被擋住時只剩實際走得出去的那部分：正面撞到歸零，斜著擦牆變慢；側滑撞牆一樣
   if (dt > 0) {
@@ -128,13 +159,14 @@ export function slide(
   dt: number,
   boxes: Box[],
   bounds: Box,
-  others: Point[]
-): { pose: { x: number; z: number; heading: number }; v: Slide } {
+  others: Pose[]
+): { pose: Pose; v: Slide } {
   const speed = Math.hypot(v.vx, v.vz);
   const k = speed > 0 ? Math.max(0, speed - FRICTION * dt) / speed : 0;
   let vx = v.vx * k;
   let vz = v.vz * k;
-  const to = stopAtCars(p, moveWithin(p, vx * dt, vz * dt, boxes, bounds), others, 2 * CAR_RADIUS);
+  const moved = { ...moveCar(p, vx * dt, vz * dt, p.heading, boxes, bounds), heading: p.heading };
+  const to = hitCar(p, moved, others) >= 0 ? p : moved;
   if (dt > 0) {
     if (Math.abs((to.x - p.x) / dt) < Math.abs(vx)) vx = (to.x - p.x) / dt;
     if (Math.abs((to.z - p.z) / dt) < Math.abs(vz)) vz = (to.z - p.z) / dt;
@@ -169,19 +201,25 @@ export function runOver(p: Point, car: { x: number; z: number; heading: number }
   return { kill: false, push: { x: car.x + f.x * a + l.x * nb, z: car.z + f.z * a + l.z * nb } };
 }
 
-/** 從 from 移到 to 會撞進別的車（中心近於 reach 而且還在靠近）就留在 from；往遠離的方向走得開。開車、走路共用。 */
-export function stopAtCars(from: Point, to: Point, cars: Point[], reach: number): Point {
-  return hitCar(from, to, cars, reach) >= 0 ? { x: from.x, z: from.z } : to;
+const dist = (q: Point, o: Point) => Math.hypot(q.x - o.x, q.z - o.z);
+
+/** 人從 from 走到 to 會碰到車身（加上人的半徑）而且還在靠近就留在 from；往遠離的方向走得開。 */
+export function stopAtCars(from: Point, to: Point, cars: Pose[]): Point {
+  return cars.some((o) => touchesCar(to, o, PLAYER_RADIUS) && dist(to, o) < dist(from, o)) ? { x: from.x, z: from.z } : to;
 }
 
-// 從 from 移到 to 撞進哪一台（中心近於 reach 而且還在靠近），沒有回 −1
-function hitCar(from: Point, to: Point, cars: Point[], reach: number): number {
-  const dist = (q: Point, o: Point) => Math.hypot(q.x - o.x, q.z - o.z);
-  return cars.findIndex((o) => dist(to, o) < reach && dist(to, o) < dist(from, o));
+/** 人擋人：中心近於 reach 而且還在靠近就留在 from。 */
+export function stopAtPeople(from: Point, to: Point, people: Point[], reach: number): Point {
+  return people.some((o) => dist(to, o) < reach && dist(to, o) < dist(from, o)) ? { x: from.x, z: from.z } : to;
 }
 
-/** 停著的車擋人：以車身中心為準的方框（radius 是人的半徑）。 */
-export function carBox(p: Point, radius: number): Box {
-  const h = CAR_RADIUS + radius;
-  return { minX: p.x - h, maxX: p.x + h, minZ: p.z - h, maxZ: p.z + h };
+// 車從 from 開到 to 撞進哪一台（車身重疊而且還在靠近），沒有回 −1
+function hitCar(from: Point, to: Pose, cars: Pose[]): number {
+  return cars.findIndex((o) => carsOverlap(to, o) && dist(to, o) < dist(from, o));
+}
+
+/** 停著的車擋人：車身的外框（斜停時比車身大一點）加上 radius。 */
+export function carBox(p: Pose, radius: number): Box {
+  const e = carExtent(p.heading);
+  return { minX: p.x - e.x - radius, maxX: p.x + e.x + radius, minZ: p.z - e.z - radius, maxZ: p.z + e.z + radius };
 }

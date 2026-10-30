@@ -30,7 +30,7 @@ export function blockers(layout: CityLayout, radius = PLAYER_RADIUS): Box[] {
     });
 }
 
-const POLE_RADIUS = 0.06; // 路燈桿、紅綠燈桿（約 22 公分寬）
+const POLE_RADIUS = 0.04; // 路燈桿、紅綠燈桿（畫出來寬 0.05～0.07）
 // 樹只擋樹幹（樹冠在頭上，人走得到樹下）；花台整個擋
 const PROP_RADIUS: Record<DecorKind, number> = { 'tree-large': 0.1, 'tree-small': 0.08, planter: 0.3 };
 
@@ -42,6 +42,11 @@ export function propBlockers(layout: CityLayout, radius = PLAYER_RADIUS): Box[] 
     ...lampPosts(layout).map((l) => box(l.x, l.z, POLE_RADIUS)),
     ...decorSpots(layout).map((s) => box(s.x, s.z, PROP_RADIUS[s.kind]))
   ];
+}
+
+/** 方框往外加 e（沿兩個軸的半寬），開車用車身的外框。 */
+export function grow(boxes: Box[], e: Point): Box[] {
+  return boxes.map((b) => ({ minX: b.minX - e.x, maxX: b.maxX + e.x, minZ: b.minZ - e.z, maxZ: b.maxZ + e.z }));
 }
 
 const SIDEWALK = 0.3; // 復活點離街區邊緣多遠（人行道緣寬 0.6 的中間）
