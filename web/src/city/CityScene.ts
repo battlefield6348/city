@@ -801,11 +801,13 @@ export class CityScene {
     const f = new THREE.Vector3(Math.sin(d.state.heading), 0, Math.cos(d.state.heading));
     const left = new THREE.Vector3(f.z, 0, -f.x);
     this.addSkids(f, left);
-    // 往前開而且在側滑：鏡頭往行進方向偏，看得到車身打橫；倒車時不偏，不然鏡頭會甩到車頭前面
+    // 往前開而且在側滑：鏡頭往行進方向偏，看得到車身打橫；倒車時不偏，不然鏡頭會甩到車頭前面。
+    // 偏多少跟著往前速度連續變（到 2 才偏滿）：車身打橫時 speed 在 0 附近正負跳，直接切換會讓畫面每格來回甩
     const dir = f.clone();
-    if (d.state.speed > 0 && d.state.slip) {
+    const slide = CHASE_SLIDE * THREE.MathUtils.clamp(d.state.speed / 2, 0, 1);
+    if (slide && d.state.slip) {
       const travel = f.clone().multiplyScalar(d.state.speed).addScaledVector(left, d.state.slip).normalize();
-      dir.lerp(travel, CHASE_SLIDE).normalize();
+      dir.lerp(travel, slide).normalize();
     }
     const want = pos.clone().addScaledVector(dir, -CHASE_DISTANCE);
     const k = clearDistance(pos, want, this.buildingBoxes) / CHASE_DISTANCE;

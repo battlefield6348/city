@@ -59,8 +59,9 @@ export function drive(
   else if (input.throttle > 0) speed = speed < 0 ? Math.min(0, speed + BRAKE * dt) : Math.min(MAX_SPEED, speed + ACCEL * dt);
   else if (input.throttle < 0) speed = speed > 0 ? Math.max(0, speed - BRAKE * dt) : Math.max(-REVERSE_SPEED, speed - ACCEL * dt);
   else speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - DRAG * dt);
-  // 倒車時 speed 是負的，方向盤自然反過來；側滑中車身打橫、往前的速度很小，轉向改看整體速度
-  const turnSpeed = handbrake ? Math.hypot(speed, s.slip) * (s.speed < 0 ? -1 : 1) : speed;
+  // 倒車時 speed 是負的，方向盤自然反過來；側滑中車身打橫、往前的速度很小，轉向改看整體速度。
+  // 往前速度不到 1 時照比例收掉：車身打橫到 90 度附近 speed 會在正負之間跳，不收的話車頭每格左右抖
+  const turnSpeed = handbrake ? Math.sign(speed) * Math.hypot(speed, s.slip) * Math.min(1, Math.abs(speed)) : speed;
   const heading = s.heading + input.steer * TURN_RATE * (handbrake ? DRIFT_TURN : 1) * dt * clamp(turnSpeed / TURN_FULL, -1, 1);
   let slip = s.slip;
   if (handbrake) {
