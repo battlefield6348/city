@@ -8,6 +8,8 @@ declare module 'vue-router' {
     public?: boolean;
     // 只有 admin 能進入
     admin?: boolean;
+    // 檢視者不能進入（auth.canEdit）
+    writer?: boolean;
   }
 }
 
@@ -23,8 +25,9 @@ const router = createRouter({
     { path: '/board/:key', name: 'board-issue', component: () => import('@/views/BoardView.vue') },
     { path: '/backlog', name: 'backlog', component: () => import('@/views/BacklogView.vue') },
     { path: '/backlog/:key', name: 'backlog-issue', component: () => import('@/views/BacklogView.vue') },
-    { path: '/city', name: 'city', component: () => import('@/views/CityView.vue') },
-    { path: '/city/:key', name: 'city-issue', component: () => import('@/views/CityView.vue') },
+    // 城市不開放給檢視者（使用者決定）；城市用的 API 跟清單頁一樣，後端不另外擋
+    { path: '/city', name: 'city', component: () => import('@/views/CityView.vue'), meta: { writer: true } },
+    { path: '/city/:key', name: 'city-issue', component: () => import('@/views/CityView.vue'), meta: { writer: true } },
     { path: '/members', name: 'members', component: () => import('@/views/MembersView.vue'), meta: { admin: true } },
     { path: '/tokens', name: 'tokens', component: () => import('@/views/TokensView.vue') },
     { path: '/api-docs', name: 'api-docs', component: () => import('@/views/ApiDocsView.vue') }
@@ -40,7 +43,7 @@ router.beforeEach(async (to) => {
   if (!auth.user) {
     return { name: 'login', query: { redirect: to.fullPath } };
   }
-  if (to.meta.admin && !auth.isAdmin) {
+  if ((to.meta.admin && !auth.isAdmin) || (to.meta.writer && !auth.canEdit)) {
     return { name: 'home' };
   }
   return true;

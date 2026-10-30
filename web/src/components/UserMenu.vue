@@ -15,7 +15,8 @@ const showAvatar = ref(false);
 const options = computed(() => [
   ...(auth.isAdmin ? [{ label: '成員管理', key: 'members' }] : []),
   { label: 'API Token', key: 'tokens' },
-  { label: '選擇角色', key: 'avatar' },
+  // 角色只在城市裡看得到，檢視者進不了城市
+  ...(auth.canEdit ? [{ label: '選擇角色', key: 'avatar' }] : []),
   { label: '修改密碼', key: 'password' },
   { label: '登出', key: 'logout' }
 ]);
