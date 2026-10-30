@@ -102,6 +102,18 @@ export const GUN_LABELS: Record<Gun, string> = { pistol: '手槍', rifle: '步�
 export const MAG: Record<Gun, number> = { pistol: 12, rifle: 30, sniper: 5 }; // 一個彈匣幾發（撿到一把有幾發；已經有同種就變備彈）
 export const RELOAD: Record<Gun, number> = { pistol: 1.2, rifle: 1.8, sniper: 2.5 }; // 換彈匣要幾秒
 
+/**
+ * 換彈匣動畫（p 是進度 0～1）：槍往側邊翻、往下沉（頭尾慢、中間最大），
+ * 彈匣 0.1～0.4 往下掉出去、0.4～0.6 不見、0.6～0.85 新的推回去；mag 是彈匣掉出去多少（0 在槍裡、1 掉到底）。
+ */
+export function reloadPose(p: number): { tilt: number; mag: number; magVisible: boolean } {
+  const ease = (t: number) => Math.min(1, Math.max(0, t)) ** 2 * (3 - 2 * Math.min(1, Math.max(0, t)));
+  const tilt = Math.sin(Math.PI * Math.min(1, Math.max(0, p)));
+  if (p < 0.4) return { tilt, mag: ease((p - 0.1) / 0.3), magVisible: true };
+  if (p < 0.6) return { tilt, mag: 1, magVisible: false };
+  return { tilt, mag: 1 - ease((p - 0.6) / 0.25), magVisible: true };
+}
+
 /** 換彈匣：從備彈補到彈匣滿，回傳 [彈匣, 備彈]。 */
 export function reload(gun: Gun, loaded: number, reserve: number): [number, number] {
   const n = Math.min(MAG[gun] - loaded, reserve);

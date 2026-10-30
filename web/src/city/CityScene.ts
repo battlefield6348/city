@@ -15,7 +15,7 @@ import { blockers, clearDistance, grow, landingSpot, moveWithin, PLAYER_RADIUS, 
 import { cushions, door, landing, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
 import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, eatSnack, packSnacks, type Snack, type SnackDrop } from './snacks';
 import { approach, type AvatarPose, type PeerState, type PeerWire } from './peers';
-import { GUN_RESPAWN, GUNS, gunSpots, rayBox, rayCar, rayGround, carTire, MAG, MAX_HP, nearSpot, PICK_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type GunSpot, type Hit, type Pickup, type Weapon } from './combat';
+import { GUN_RESPAWN, GUNS, gunSpots, rayBox, rayCar, rayGround, carTire, reloadPose, MAG, MAX_HP, nearSpot, PICK_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type GunSpot, type Hit, type Pickup, type Weapon } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
 
 // 配色：SimCity 的分區色（住宅綠、商業藍、公共紫、工業琥珀）對應單的類型；其餘都是安靜的中性色
@@ -298,18 +298,25 @@ function disposeObject(root: THREE.Object3D) {
 
 // 槍的樣子（S35）：用方塊拼，沿 +x 是槍管；真實大小放大 1.5 倍（手槍 20 公分在城裡只有 0.05 單位，藏在建築後面幾乎看不到）
 const GUN_PARTS: Record<Gun, [w: number, h: number, d: number, x: number, y: number][]> = {
-  pistol: [[0.08, 0.026, 0.02, 0, 0], [0.022, 0.045, 0.018, -0.025, -0.03]],
+  pistol: [[0.08, 0.026, 0.02, 0, 0], [0.022, 0.045, 0.018, -0.025, -0.03], [0.018, 0.012, 0.016, -0.026, -0.058]],
   rifle: [[0.3, 0.035, 0.024, 0, 0], [0.025, 0.05, 0.02, -0.04, -0.035], [0.035, 0.06, 0.02, 0.03, -0.035], [0.09, 0.045, 0.022, -0.17, -0.005]],
-  sniper: [[0.42, 0.03, 0.022, 0, 0], [0.025, 0.05, 0.02, -0.08, -0.035], [0.11, 0.05, 0.024, -0.24, -0.01], [0.12, 0.026, 0.026, -0.02, 0.035]]
+  sniper: [[0.42, 0.03, 0.022, 0, 0], [0.025, 0.05, 0.02, -0.08, -0.035], [0.11, 0.05, 0.024, -0.24, -0.01], [0.12, 0.026, 0.026, -0.02, 0.035], [0.03, 0.035, 0.018, 0.0, -0.03]]
 };
+// 哪一塊是彈匣（換彈匣時掉出去再推回來）：手槍是握把底下那塊、步槍是前面那支、狙擊槍是槍身下那塊
+const MAG_PART: Record<Gun, number> = { pistol: 2, rifle: 2, sniper: 4 };
+const RELOAD_TILT = 0.7; // 換彈匣時槍沿槍管往側邊翻多少（弧度），彈匣那面朝鏡頭
+const RELOAD_RAISE = 0.35; // 槍口抬起多少（弧度）
+const RELOAD_SHIFT = new THREE.Vector3(-0.035, 0.015, 0); // 第一人稱往畫面中間、往上靠（鏡頭座標）；原本往下沉，槍跑出畫面、看不到彈匣
+const MAG_DROP = 0.08; // 彈匣掉多遠（槍自己的座標，放大前）
 function gunModel(gun: Gun, scale = 1.5): THREE.Group {
   const g = new THREE.Group();
-  for (const [w, h, d, x, y] of GUN_PARTS[gun]) {
+  GUN_PARTS[gun].forEach(([w, h, d, x, y], i) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: gun === 'pistol' ? '#2f3237' : '#3a3d33' }));
     m.position.set(x, y, 0);
+    if (i === MAG_PART[gun]) m.name = 'mag';
     m.castShadow = true;
     g.add(m);
-  }
+  });
   g.scale.setScalar(scale);
   return g;
 }
@@ -2578,6 +2585,23 @@ export class CityScene {
       placeHeld(h.obj, this.avatar.root);
       h.obj.scale.setScalar(1);
     }
+    this.animateReload(h);
+  }
+
+  // 換彈匣動畫：槍沿槍管翻到側邊、往下沉，彈匣掉出去再推回來（跟 RELOAD 秒數同步）
+  private animateReload(h: Held) {
+    const r = this.reloading;
+    const mag = h.obj.getObjectByName('mag');
+    const baseY = GUN_PARTS[h.gun][MAG_PART[h.gun]]![4];
+    const pose = r?.gun === h.gun ? reloadPose(1 - (r.done - performance.now() / 1000) / RELOAD[h.gun]) : { tilt: 0, mag: 0, magVisible: true };
+    if (mag) {
+      mag.position.y = baseY - pose.mag * MAG_DROP;
+      mag.visible = pose.magVisible;
+    }
+    if (!pose.tilt) return;
+    h.obj.rotateZ(pose.tilt * RELOAD_RAISE);
+    h.obj.rotateX(-pose.tilt * RELOAD_TILT);
+    if (!this.thirdPerson) h.obj.position.add(RELOAD_SHIFT.clone().multiplyScalar(pose.tilt).applyQuaternion(this.camera.quaternion));
   }
 
   // 左鍵出拳（S35）：冷卻中不理；打到面前最近的玩家就記下來，CityView 送給他（扣血由他自己算）

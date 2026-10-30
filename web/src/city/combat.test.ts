@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { IssueSummary } from '@/api/issues';
-import { MAX_HP, PICK_RANGE, SPOT_GAP, rayBox, rayCar, rayGround, PUNCH_RANGE, WEAPONS, allowHit, gunSpots, hurt, nearSpot, parseHits, parsePickups, punchTarget, regen, reload, carTire, parseTires, shotTarget, wheelSlot } from './combat';
+import { MAX_HP, PICK_RANGE, SPOT_GAP, rayBox, rayCar, rayGround, PUNCH_RANGE, WEAPONS, allowHit, gunSpots, hurt, nearSpot, parseHits, parsePickups, punchTarget, regen, reload, reloadPose, carTire, parseTires, shotTarget, wheelSlot } from './combat';
 import { layoutCity } from './layout';
 import { DOOR_DIR, doorSide } from './model';
 import { blockers, propBlockers } from './walk';
@@ -235,5 +235,16 @@ describe('爆胎（S35）', () => {
   it('parseTires：只收打給自己、位元合法的', () => {
     expect(parseTires({ hit: [{ to: 7, w: 'pistol', t: 1 }, { to: 7, w: 'rifle', t: 8 }, { to: 3, w: 'rifle', t: 2 }, { to: 7, w: 'rifle', t: 16 }] }, 7)).toBe(9);
     expect(parseHits({ hit: [{ to: 7, w: 'pistol', t: 1 }] }, 7)).toEqual([]);
+  });
+});
+
+describe('reloadPose（換彈匣動畫）', () => {
+  it('頭尾槍是正的、彈匣在槍裡；中間翻最多、彈匣不見', () => {
+    expect(reloadPose(0)).toEqual({ tilt: 0, mag: 0, magVisible: true });
+    expect(reloadPose(1).mag).toBe(0);
+    expect(reloadPose(1).tilt).toBeCloseTo(0);
+    expect(reloadPose(0.5)).toEqual({ tilt: 1, mag: 1, magVisible: false });
+    expect(reloadPose(0.3).mag).toBeGreaterThan(0);
+    expect(reloadPose(0.7).mag).toBeGreaterThan(0);
   });
 });
