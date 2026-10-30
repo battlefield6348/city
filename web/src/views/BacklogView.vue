@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { NButton, NDatePicker, NDrawer, NDrawerContent, NEmpty, NInput, NSelect, NSpace, NSpin, NTag, useMessage } from 'naive-ui';
 
 import { api } from '@/api/client';
-import { STATUS_LABELS, STATUS_TAG, TYPE_LABELS, toOptions, type IssueDetail, type IssueSummary } from '@/api/issues';
+import { PRIORITY_LABELS, STATUS_LABELS, STATUS_TAG, TYPE_LABELS, toOptions, type IssueDetail, type IssuePriority, type IssueSummary } from '@/api/issues';
 import { BACKLOG, SPRINT_TYPES, toSprintId, type Sprint } from '@/api/sprints';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
@@ -62,8 +62,11 @@ async function load(quiet = false) {
 }
 onMounted(load);
 
-// 由舊到新排，跟 Jira backlog 的預設順序接近（尚未支援手動排序）
-const byNumber = (a: IssueSummary, b: IssueSummary) => Number(a.key.slice(5)) - Number(b.key.slice(5));
+// 優先度高的在前（PRIORITY_LABELS 的順序是 Highest → Lowest），同優先度由舊到新（使用者決定；尚未支援手動排序）
+const PRIORITY_ORDER = Object.keys(PRIORITY_LABELS) as IssuePriority[];
+const priorityOptions = toOptions(PRIORITY_LABELS);
+const byPriority = (a: IssueSummary, b: IssueSummary) =>
+  PRIORITY_ORDER.indexOf(a.priority) - PRIORITY_ORDER.indexOf(b.priority) || Number(a.key.slice(5)) - Number(b.key.slice(5));
 // 停在已結束 Sprint 裡的單也算 Backlog（使用者決定），所以判斷「不在任何進行中／未開始的 Sprint」
 const openSprintIds = computed(() => new Set(sprints.value.map((s) => s.id)));
 const inBacklog = (i: IssueSummary) => i.sprint_id === null || !openSprintIds.value.has(i.sprint_id);
@@ -81,9 +84,9 @@ const sections = computed(() =>
   [
     ...sprints.value.map((s) => ({
       sprint: s as Sprint | null,
-      issues: issues.value.filter((i) => i.sprint_id === s.id).sort(byNumber)
+      issues: issues.value.filter((i) => i.sprint_id === s.id).sort(byPriority)
     })),
-    { sprint: null, issues: issues.value.filter((i) => inBacklog(i) && i.status !== 'done').sort(byNumber) }
+    { sprint: null, issues: issues.value.filter((i) => inBacklog(i) && i.status !== 'done').sort(byPriority) }
   ].map((sec) => ({
     ...sec,
     points: sumPoints(sec.issues),
@@ -103,6 +106,18 @@ async function move(issue: IssueSummary, sprintId: number | null) {
   try {
     await api('PATCH', `/issues/${issue.key}`, { sprint_id: sprintId });
     issue.sprint_id = sprintId;
+  } catch (e) {
+    message.error((e as Error).message);
+  }
+}
+
+// 列上直接改優先度，改完那一列跟著重新排序
+async function setPriority(issue: IssueSummary, priority: IssuePriority) {
+  loadSeq++;
+  loading.value = false;
+  try {
+    await api('PATCH', `/issues/${issue.key}`, { priority });
+    issue.priority = priority;
   } catch (e) {
     message.error((e as Error).message);
   }
@@ -252,6 +267,15 @@ onBeforeUnmount(offChange);
         <span v-if="i.parent_key" class="parent muted" data-testid="row-parent" :title="parentLabel(i.parent_key)">
           {{ parentLabel(i.parent_key) }}
         </span>
+        <n-select
+          :value="i.priority"
+          :options="priorityOptions"
+          size="small"
+          style="width: 105px"
+          :disabled="!auth.canEdit"
+          data-testid="row-priority"
+          @update:value="(v: IssuePriority) => setPriority(i, v)"
+        />
         <n-tag size="small" :type="STATUS_TAG[i.status]">{{ STATUS_LABELS[i.status] }}</n-tag>
         <span class="points" title="點數" data-testid="row-points">{{ i.story_points ?? '' }}</span>
         <span class="assignee muted">{{ people.nameOf(i.assignee_id) }}</span>
