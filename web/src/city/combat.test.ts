@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { IssueSummary } from '@/api/issues';
-import { MAX_HP, PICK_RANGE, SPOT_GAP, rayBox, rayCar, rayGround, PUNCH_RANGE, WEAPONS, allowHit, gunSpots, hurt, nearSpot, parseHits, parsePickups, punchTarget, regen, reload, reloadPose, carTire, parseTires, shotTarget, wheelSlot, blastTargets, parseBooms } from './combat';
+import { MAX_HP, PICK_RANGE, SPOT_GAP, rayBox, rayCar, rayGround, PUNCH_RANGE, WEAPONS, allowHit, gunSpots, hurt, nearSpot, parseHits, parsePickups, punchTarget, regen, reload, reloadPose, carTire, parseTires, shotTarget, wheelSlot, blastTargets, parseBooms, parseLoadout, DEFAULT_LOADOUT } from './combat';
 import { layoutCity } from './layout';
 import { DOOR_DIR, doorSide } from './model';
 import { blockers, propBlockers } from './walk';
@@ -263,5 +263,18 @@ describe('parseBooms', () => {
   it('收合法的爆炸位置，壞的跳過，沒有回空', () => {
     expect(parseBooms({ bm: [[1, 0.2, -3], [1, 'x', 2], [1, 2], [Infinity, 0, 0]] })).toEqual([{ x: 1, y: 0.2, z: -3 }]);
     expect(parseBooms({})).toEqual([]);
+  });
+});
+
+describe('parseLoadout（city-config.json 的基礎配備）', () => {
+  it('照設定發，彈匣夾到彈匣大小，不認得的槍、0 發的跳過', () => {
+    expect(parseLoadout({ starter: { weapon: 'sniper', guns: { sniper: { ammo: 99, reserve: 10 }, pistol: { ammo: 0, reserve: 0 }, bazooka: { ammo: 1 } } } }))
+      .toEqual({ weapon: 'sniper', guns: { sniper: { ammo: 5, reserve: 10 } } });
+  });
+  it('手上那把沒發就拿第一把；空的就拳頭；壞掉用預設', () => {
+    expect(parseLoadout({ starter: { weapon: 'rocket', guns: { rifle: { ammo: 10, reserve: 0 } } } }).weapon).toBe('rifle');
+    expect(parseLoadout({ starter: { guns: {} } })).toEqual({ weapon: 'punch', guns: {} });
+    expect(parseLoadout(null)).toBe(DEFAULT_LOADOUT);
+    expect(parseLoadout({ starter: 'x' })).toBe(DEFAULT_LOADOUT);
   });
 });

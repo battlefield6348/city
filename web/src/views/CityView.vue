@@ -17,7 +17,7 @@ import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, ty
 import { layoutCity, type Building } from '@/city/layout';
 import { IDLE_EVERY, parseChat, parsePeer, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
 import { parseSnacks } from '@/city/snacks';
-import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, parseHits, parsePickups, parseTires, parseBooms, WHEEL_SLOTS, wheelAngle, type Gun, type Hit, type Weapon } from '@/city/combat';
+import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, parseHits, parsePickups, parseTires, parseBooms, parseLoadout, WHEEL_SLOTS, wheelAngle, type Gun, type Hit, type Weapon } from '@/city/combat';
 import { myTasks } from '@/city/phone';
 import type { TrafficEvent, TrafficWire } from '@/city/trafficSync';
 import type { Point } from '@/city/walk';
@@ -215,6 +215,7 @@ onMounted(async () => {
   scene.value.setTheme(theme.isDark);
   scene.value.setPaused(!!openKey.value);
   if (myAvatar.value) scene.value.setAvatar(myAvatar.value);
+  loadConfig();
   await load(true);
 });
 // 深色模式是夜晚的城市；切換時鏡頭不動
@@ -223,6 +224,17 @@ watch(
   (dark) => scene.value?.setTheme(dark)
 );
 onBeforeUnmount(() => scene.value?.dispose());
+
+// 城市設定（S35，使用者要用設定檔調、不改程式；不進版控）：開發是 web/public/config/city-config.json，正式環境由 deploy/config/ 掛進 nginx，
+// 範本是 deploy/city-config.example.json。不快取（改了重新整理就生效）；讀不到或壞掉（沒這個檔時 nginx 會回 index.html）就用程式裡的預設
+async function loadConfig() {
+  try {
+    const res = await fetch('/config/city-config.json', { cache: 'no-store' });
+    scene.value?.setLoadout(parseLoadout(res.ok ? await res.json() : null));
+  } catch {
+    scene.value?.setLoadout(parseLoadout(null));
+  }
+}
 
 // 詳細面板跟著網址 /city/:key；面板裡改了狀態或子任務，建築外觀要跟著變
 const openKey = computed(() => (typeof route.params.key === 'string' ? route.params.key : null));

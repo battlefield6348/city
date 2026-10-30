@@ -15,7 +15,7 @@ import { blockers, clearDistance, grow, landingSpot, moveWithin, PLAYER_RADIUS, 
 import { cushions, door, landing, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
 import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, eatSnack, packSnacks, type Snack, type SnackDrop } from './snacks';
 import { approach, type AvatarPose, type PeerState, type PeerWire } from './peers';
-import { GUN_RESPAWN, GUNS, gunSpots, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, MAG, MAX_HP, nearSpot, PICK_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type GunSpot, type Hit, type Pickup, type Weapon } from './combat';
+import { GUN_RESPAWN, GUNS, gunSpots, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, DEFAULT_LOADOUT, type Loadout, MAG, MAX_HP, nearSpot, PICK_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type GunSpot, type Hit, type Pickup, type Weapon } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
 
 // 配色：SimCity 的分區色（住宅綠、商業藍、公共紫、工業琥珀）對應單的類型；其餘都是安靜的中性色
@@ -131,7 +131,9 @@ const BURST_COUNT = 10;
 const BURST_SECONDS = 0.4;
 const BURST_GRAVITY = 3;
 const RECOIL: Record<Gun, number> = { pistol: 0.02, rifle: 0.008, sniper: 0.05, rocket: 0.09 };
-const STARTER: Gun[] = ['pistol', 'rifle']; // 走進城市先發的槍（各一個彈匣加一個彈匣的備彈）
+const PUFF_GAP = 0.08; // 飛彈每飛多遠留一團煙（0.2 時一顆顆分開像珠子，截圖抓到）
+const PUFF_SECONDS = 1.5; // 煙多久散掉
+const PUFF_GEO = new THREE.SphereGeometry(1, 8, 6); // 煙團共用（很小，不釋放）
 const ROCKET_SPEED = 15; // 火箭飛多快（單位/秒，約 56 公尺/秒；射程 80 要飛 5 秒多）
 const BLAST_COUNT = 80; // 爆炸噴幾顆火花
 const BOOM_SECONDS = 1.8; // 爆炸動畫多久（火球約 0.6 秒、黑煙到最後）
@@ -853,7 +855,9 @@ export class CityScene {
   private booms: { group: THREE.Group; y: number; age: number }[] = [];
   private myBooms: [number, number, number][] = [];
   private shake = 0;
-  private rockets: { obj: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t: number; len: number }[] = [];
+  private loadout: Loadout = DEFAULT_LOADOUT;
+  private rockets: { obj: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t: number; len: number; puffAt: number }[] = [];
+  private puffs: { mesh: THREE.Mesh; age: number; size: number }[] = [];
   private holes = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(HOLE_SIZE, HOLE_SIZE),
     new THREE.MeshBasicMaterial({ color: '#1d1d1f', polygonOffset: true, polygonOffsetFactor: -2 }),
@@ -2318,14 +2322,21 @@ export class CityScene {
     this.emitWeapon();
   }
 
-  // 走進城市的基礎配備（S35，使用者要求）：身上一把槍都沒有時（第一次進來、死掉後回俯瞰再進來）發手槍、步槍各兩個彈匣
+  /** 走進城市的基礎配備（CityView 讀 city-config.json 後給；沒給用 DEFAULT_LOADOUT）。 */
+  setLoadout(l: Loadout) {
+    this.loadout = l;
+  }
+
+  // 走進城市的基礎配備（S35，使用者要求）：身上一把槍都沒有時（第一次進來、死掉後回俯瞰再進來）照 loadout 發
   private giveStarter() {
     if (GUNS.some((g) => this.hasGun(g))) return;
-    for (const g of STARTER) {
-      this.ammo[g] = MAG[g];
-      this.reserve[g] = MAG[g];
+    for (const g of GUNS) {
+      const v = this.loadout.guns[g];
+      if (!v) continue;
+      this.ammo[g] = v.ammo;
+      this.reserve[g] = v.reserve;
     }
-    this.weapon = 'rifle';
+    this.weapon = this.loadout.weapon;
     this.emitWeapon();
   }
 
@@ -2502,13 +2513,28 @@ export class CityScene {
   private launch(from: THREE.Vector3, to: THREE.Vector3) {
     const obj = new THREE.Group();
     const body = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, 0.13), new THREE.MeshLambertMaterial({ color: '#4a5a3a' }));
-    const flame = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.07), new THREE.MeshBasicMaterial({ color: '#ffb02e' }));
-    flame.position.z = -0.1;
-    obj.add(body, flame);
+    // 尾焰：橘色火錐包著黃色焰心，尖端朝後（錐預設朝 +y，繞 x 轉 −90° 變朝 −z）
+    const cone = (r: number, len: number, color: string) => {
+      const m = new THREE.Mesh(new THREE.ConeGeometry(r, len, 8).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color }));
+      m.position.z = -0.065 - len / 2;
+      return m;
+    };
+    obj.add(body, cone(0.045, 0.26, '#ff7a1a'), cone(0.025, 0.14, '#fff09a'));
     obj.position.copy(from);
     obj.lookAt(to); // Object3D 的 lookAt 讓 +z 朝目標：彈頭朝前、尾焰在後
     this.scene.add(obj);
-    this.rockets.push({ obj, from: from.clone(), to: to.clone(), t: 0, len: from.distanceTo(to) });
+    this.rockets.push({ obj, from: from.clone(), to: to.clone(), t: 0, len: from.distanceTo(to), puffAt: 0 });
+  }
+
+  // 飛彈的一團煙（剛冒出來偏白，散開時是灰的）
+  private addPuff(at: THREE.Vector3) {
+    const mesh = new THREE.Mesh(PUFF_GEO, new THREE.MeshBasicMaterial({ color: '#b9b4ad', transparent: true, opacity: 0.55, depthWrite: false }));
+    const j = () => (Math.random() - 0.5) * 0.05;
+    mesh.position.set(at.x + j(), at.y + j(), at.z + j());
+    const size = 0.035 + Math.random() * 0.025;
+    mesh.scale.setScalar(size);
+    this.scene.add(mesh);
+    this.puffs.push({ mesh, age: 0, size });
   }
 
   private explode(at: THREE.Vector3) {
@@ -2680,14 +2706,32 @@ export class CityScene {
     this.flash.visible = this.flashAge < FLASH_SECONDS;
     this.rockets = this.rockets.filter((r) => {
       r.t += ROCKET_SPEED * dt;
+      // 沿路留煙：每 PUFF_GAP 一團（照距離，不照幀數，慢的機器煙一樣密）
+      for (; r.puffAt + PUFF_GAP <= Math.min(r.t, r.len); r.puffAt += PUFF_GAP) this.addPuff(new THREE.Vector3().lerpVectors(r.from, r.to, r.puffAt / r.len));
       if (r.t < r.len) {
         r.obj.position.lerpVectors(r.from, r.to, r.t / r.len);
-        (r.obj.children[1] as THREE.Mesh).scale.z = 0.7 + Math.random() * 0.6; // 尾焰閃
+        const flicker = 0.7 + Math.random() * 0.6; // 尾焰閃
+        r.obj.children[1]!.scale.set(flicker, flicker, flicker * (0.8 + Math.random() * 0.5));
+        r.obj.children[2]!.scale.setScalar(flicker);
         return true;
       }
       dropModel(this.scene, r.obj);
       this.explode(r.to);
       return false;
+    });
+    this.puffs = this.puffs.filter((p) => {
+      p.age += dt;
+      const mat = p.mesh.material as THREE.MeshBasicMaterial;
+      if (p.age >= PUFF_SECONDS) {
+        this.scene.remove(p.mesh);
+        mat.dispose();
+        return false;
+      }
+      const s = p.age / PUFF_SECONDS;
+      p.mesh.scale.setScalar(p.size * (1 + 2.5 * Math.sqrt(s)));
+      p.mesh.position.y += 0.06 * dt;
+      mat.opacity = 0.55 * (1 - s);
+      return true;
     });
     this.booms = this.booms.filter((b) => {
       b.age += dt;
@@ -3106,6 +3150,7 @@ export class CityScene {
     for (const b of this.bursts) dropModel(this.scene, b.pts);
     for (const b of this.booms) dropModel(this.scene, b.group);
     for (const r of this.rockets) dropModel(this.scene, r.obj);
+    for (const p of this.puffs) (p.mesh.material as THREE.Material).dispose();
     this.holes.geometry.dispose();
     (this.holes.material as THREE.Material).dispose();
     this.holes.dispose();

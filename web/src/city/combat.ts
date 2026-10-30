@@ -132,6 +132,35 @@ export function reloadPose(p: number): { tilt: number; mag: number; magVisible: 
   return { tilt, mag: 1 - ease((p - 0.6) / 0.25), magVisible: true };
 }
 
+/** 走進城市的基礎配備：每把槍彈匣、備彈幾發，手上拿哪一把。 */
+export interface Loadout {
+  weapon: Weapon;
+  guns: Partial<Record<Gun, { ammo: number; reserve: number }>>;
+}
+export const DEFAULT_LOADOUT: Loadout = { weapon: 'rifle', guns: { pistol: { ammo: 12, reserve: 12 }, rifle: { ammo: 30, reserve: 30 } } };
+const MAX_RESERVE = 999;
+
+/**
+ * 設定檔 city-config.json 的 starter（S35，使用者要用設定檔調，不改程式）：不認得的槍跳過，
+ * 彈匣夾到 MAG、備彈夾到 0～MAX_RESERVE，手上那把沒發就拿第一把（都沒有是拳頭）；整份壞掉或沒有 starter 回 DEFAULT_LOADOUT。
+ */
+export function parseLoadout(data: unknown): Loadout {
+  const s = (data as { starter?: unknown } | null)?.starter as { weapon?: unknown; guns?: unknown } | undefined;
+  if (!s || typeof s.guns !== 'object' || s.guns === null) return DEFAULT_LOADOUT;
+  const guns: Loadout['guns'] = {};
+  const int = (n: unknown, max: number) => (typeof n === 'number' && Number.isFinite(n) ? Math.max(0, Math.min(max, Math.floor(n))) : 0);
+  for (const g of GUNS) {
+    const v = (s.guns as Record<string, { ammo?: unknown; reserve?: unknown } | undefined>)[g];
+    if (!v || typeof v !== 'object') continue;
+    const ammo = int(v.ammo, MAG[g]);
+    const reserve = int(v.reserve, MAX_RESERVE);
+    if (ammo + reserve > 0) guns[g] = { ammo, reserve };
+  }
+  const first = GUNS.find((g) => guns[g]) ?? 'punch';
+  const weapon = s.weapon === 'punch' || (GUNS.includes(s.weapon as Gun) && guns[s.weapon as Gun]) ? (s.weapon as Weapon) : first;
+  return { weapon, guns };
+}
+
 /** 換彈匣：從備彈補到彈匣滿，回傳 [彈匣, 備彈]。 */
 export function reload(gun: Gun, loaded: number, reserve: number): [number, number] {
   const n = Math.min(MAG[gun] - loaded, reserve);

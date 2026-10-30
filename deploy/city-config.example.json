@@ -1,0 +1,11 @@
+{
+  "starter": {
+    "weapon": "punch",
+    "guns": {
+      "pistol": { "ammo": 0, "reserve": 0 },
+      "rifle": { "ammo": 0, "reserve": 0 },
+      "sniper": { "ammo": 0, "reserve": 0 },
+      "rocket": { "ammo": 0, "reserve": 0 }
+    }
+  }
+}

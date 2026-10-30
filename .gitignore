@@ -4,3 +4,6 @@
 node_modules/
 dist/
 /api/bin/
+# 城市設定（不進版控，範本是 deploy/city-config.example.json）
+/deploy/config/
+/web/public/config/

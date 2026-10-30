@@ -25,6 +25,9 @@ services:
       - "${HTTP_PORT:-80}:80"
     volumes:
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      # 城市設定（進城的基礎武器與彈藥）：deploy/config/city-config.json（不進版控，範本 city-config.example.json），改了重新整理網頁就生效。
+      # 掛目錄不掛單一檔案：主機上沒建時 docker 只會建一個空目錄，城市照用程式裡的預設
+      - ./config:/usr/share/nginx/html/config:ro
     depends_on:
       - api
 
