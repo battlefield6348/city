@@ -316,46 +316,65 @@ async function loadRig(name: Avatar): Promise<Rig> {
   return { root, mixer, actions, pose: 'idle' };
 }
 
-// 降落傘（S35）：長條形翼傘（使用者不要圓傘：太小、離頭太近像戴在頭上），翼展約 9 公尺、在頭上約 7 公尺，
-// 兩端往下彎、紅白相間的氣室，十條傘繩拉到肩膀；原點在腳底，翼展沿著本地 x（跟面對的方向垂直），轉向跟著角色
-const CANOPY_Y = 1.9;
-const CANOPY_SPAN = 2.4;
-const CANOPY_CHORD = 0.8;
-const CANOPY_ARC = 0.45; // 兩端比中間低多少
-const CANOPY_CELLS = 8;
-const CHUTE_CAM_DISTANCE = 3.4; // 開傘時第三人稱鏡頭退遠一點，才看得到整片傘
+// 降落傘（S35）：小圓傘（使用者試過長條形翼傘後選回圓傘），傘緣在頭上約 4 公尺、四條長傘繩拉到肩膀；原點在腳底，轉向跟著角色。
+// 傘和繩掛在肩膀高度的 swing 底下，updateCanopy 讓它跟著加速度傾斜、平常輕輕晃——跟身體硬黏在一起看起來像長在頭上（使用者實測）
+const CANOPY_RIM_Y = 1.5;
+const CANOPY_SHOULDER = 0.36;
+const CANOPY_TILT = 0.12; // 每單位加速度傾斜幾弧度
+const CANOPY_TILT_MAX = 0.4;
+const CHUTE_CAM_DISTANCE = 2.6; // 開傘時第三人稱鏡頭退遠一點，才看得到整頂傘
 function makeCanopy(): THREE.Group {
-  const half = CANOPY_SPAN / 2;
-  const droop = (x: number) => CANOPY_ARC * (x / half) ** 2;
-  const geo = new THREE.BoxGeometry(CANOPY_SPAN, 0.12, CANOPY_CHORD, CANOPY_CELLS * 2, 1, 1).toNonIndexed();
-  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) pos.setY(i, pos.getY(i) - droop(pos.getX(i)));
-  geo.computeVertexNormals();
-  // 每個三角形照中心落在哪一格氣室上色
-  const colors = new Float32Array(pos.count * 3);
-  const red = new THREE.Color('#e8452c');
-  const white = new THREE.Color('#f4f1ea');
-  for (let t = 0; t < pos.count; t += 3) {
-    const cx = (pos.getX(t) + pos.getX(t + 1) + pos.getX(t + 2)) / 3;
-    const cell = Math.min(CANOPY_CELLS - 1, Math.floor(((cx + half) / CANOPY_SPAN) * CANOPY_CELLS));
-    for (let k = 0; k < 3; k++) (cell % 2 ? white : red).toArray(colors, (t + k) * 3);
-  }
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  const wing = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
-  wing.position.y = CANOPY_Y;
-  wing.castShadow = true;
+  const cap = 0.35 * Math.PI;
+  const shell = new THREE.Mesh(
+    new THREE.SphereGeometry(0.5, 16, 6, 0, Math.PI * 2, 0, cap),
+    new THREE.MeshLambertMaterial({ color: '#e8452c', side: THREE.DoubleSide })
+  );
+  shell.scale.set(1, 0.5, 0.7);
+  shell.position.y = CANOPY_RIM_Y - CANOPY_SHOULDER - 0.5 * Math.cos(cap) * 0.5;
+  shell.castShadow = true;
+  const rim = 0.5 * Math.sin(cap);
   const lines: number[] = [];
-  for (const x of [-half * 0.95, -half / 2, 0, half / 2, half * 0.95]) {
-    for (const z of [-CANOPY_CHORD * 0.35, CANOPY_CHORD * 0.35]) lines.push(x, CANOPY_Y - 0.06 - droop(x), z, Math.sign(x) * 0.06, 0.36, 0);
+  for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
+    lines.push(sx * rim * 0.7, CANOPY_RIM_Y - CANOPY_SHOULDER, sz * rim * 0.5, sx * 0.06, 0, 0);
   }
   const cords = new THREE.LineSegments(
     new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(lines, 3)),
     new THREE.LineBasicMaterial({ color: '#333333' })
   );
+  const swing = new THREE.Group();
+  swing.position.y = CANOPY_SHOULDER;
+  swing.add(shell, cords);
   const g = new THREE.Group();
-  g.add(wing, cords);
+  g.add(swing);
   g.visible = false;
+  g.userData = { last: null, tx: 0, tz: 0 };
   return g;
+}
+
+// 擺到人的位置並算傾斜：照前後兩格的位置算速度、加速度，換到傘自己的前後（x 軸）與左右（z 軸）；
+// 轉彎時傘往彎的內側傾（離心力把人甩出去），加速時傘落在後面；再疊上一點左右前後的晃動
+function updateCanopy(g: THREE.Group, x: number, y: number, z: number, heading: number, dt: number) {
+  const d = g.userData as { last: { x: number; z: number; vx: number; vz: number; at: number } | null; tx: number; tz: number };
+  g.position.set(x, y, z);
+  g.rotation.set(0, heading, 0);
+  const now = performance.now();
+  // 收起來過（上一格太久以前）就從頭算，不然重新開傘那格會算出一個超大的加速度
+  if (!g.visible || dt <= 0 || (d.last && now - d.last.at > 300)) d.last = null;
+  if (!g.visible || dt <= 0) return;
+  const vx = d.last ? (x - d.last.x) / dt : 0;
+  const vz = d.last ? (z - d.last.z) / dt : 0;
+  const ax = d.last ? (vx - d.last.vx) / dt : 0;
+  const az = d.last ? (vz - d.last.vz) / dt : 0;
+  d.last = { x, z, vx, vz, at: now };
+  const ahead = ax * Math.sin(heading) + az * Math.cos(heading);
+  const right = -ax * Math.cos(heading) + az * Math.sin(heading);
+  const clamp = (n: number) => THREE.MathUtils.clamp(n * CANOPY_TILT, -CANOPY_TILT_MAX, CANOPY_TILT_MAX);
+  const k = Math.min(1, dt * 3);
+  d.tx += (-clamp(ahead) - d.tx) * k;
+  // 本地 +x 是人的左手邊，rotation.z 為正時傘頂往右倒（往右彎時傘往右傾）
+  d.tz += (clamp(right) - d.tz) * k;
+  const t = now / 1000;
+  g.children[0]!.rotation.set(d.tx + 0.05 * Math.sin(t * 1.3), 0, d.tz + 0.07 * Math.sin(t * 0.9));
 }
 
 function disposeCanopy(g: THREE.Group) {
@@ -964,10 +983,9 @@ export class CityScene {
       if (chute && !p.canopy) this.scene.add((p.canopy = makeCanopy()));
       if (p.canopy) {
         p.canopy.visible = chute;
-        p.canopy.position.set(x, ground + p.lift, z);
-        p.canopy.rotation.set(0, heading, 0);
+        updateCanopy(p.canopy, x, ground + p.lift, z, heading, dt);
       }
-      const above = chute ? CANOPY_Y + 0.2 : AVATAR_HEIGHT;
+      const above = chute ? CANOPY_RIM_Y + 0.3 : AVATAR_HEIGHT;
       p.tag.position.set(x, ground + (p.state.mode === 'drive' ? PEER_CAR_TAG : above + PEER_TAG_GAP + p.lift), z);
     }
   }
@@ -1293,8 +1311,7 @@ export class CityScene {
       this.updateAvatar(move, dt);
       if (air?.chute) {
         this.canopy.visible = true;
-        this.canopy.position.set(this.eye.x, this.eye.y - EYE_HEIGHT, this.eye.z);
-        this.canopy.rotation.y = this.avatar?.root.rotation.y ?? Math.atan2(look.x, look.z);
+        updateCanopy(this.canopy, this.eye.x, this.eye.y - EYE_HEIGHT, this.eye.z, this.avatar?.root.rotation.y ?? Math.atan2(look.x, look.z), dt);
       }
     }
   }
