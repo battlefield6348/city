@@ -41,8 +41,9 @@ export function door(b: Building, layout: CityLayout): { at: Point; out: Point }
 }
 
 /**
- * 停機坪那棟（直升機）：屋頂最高的建築，優先挑上面沒有藍圖樓層的（不然直升機包在半透明的藍圖樓層裡，截圖看到）；
- * 都有藍圖樓層才挑整體最高的。一樣高照清單順序；沒有蓋好任何一層的建築時 null。
+ * 停機坪那棟（直升機）：屋頂最高的建築，依序優先挑平屋頂（Commercial 大樓）而且上面沒有藍圖樓層的
+ * （斜屋頂的住宅停直升機很怪、藍圖樓層會把直升機包在半透明框裡，都是截圖看到）→ 平屋頂的 → 任何一棟。
+ * 一樣高照清單順序；沒有蓋好任何一層的建築時 null。
  */
 export function helipadBuilding(layout: CityLayout): Building | null {
   const tallest = (list: Building[]) => {
@@ -55,7 +56,11 @@ export function helipadBuilding(layout: CityLayout): Building | null {
     return best;
   };
   const built = layout.buildings.filter((b) => b.builtFloors > 0);
-  return tallest(built.filter((b) => b.builtFloors === b.floors)) ?? tallest(built);
+  const flat = built.filter((b) => {
+    const m = pickModel(b, sideOf(b, layout));
+    return m && MODELS[m.model]!.kit === 'commercial';
+  });
+  return tallest(flat.filter((b) => b.builtFloors === b.floors)) ?? tallest(flat) ?? tallest(built);
 }
 
 /** 站在哪棟能上頂樓的建築門口；都不是時 null。停機坪那棟不到 TOWER_FLOORS 層也能上（直升機停在上面）。 */

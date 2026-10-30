@@ -181,7 +181,26 @@ const HELI_EXIT = 0.6; // 下機站到機身左邊多遠
 const HELI_CAM_DISTANCE = 3.2; // 開直升機的鏡頭在機尾後多遠、多高
 const HELI_CAM_HEIGHT = 1.3;
 const ROTOR_SPEED = 28; // 旋翼轉速（弧度／秒）
+const HELI_PITCH = [-0.5, 1.2] as const; // 開直升機時滑鼠上下看的範圍（比開車大：飛在高處要看得到下面）
 const HELI_TILT = 0.22; // 全速往前時機頭往下壓多少（弧度）
+const HELI_HALF_LEN = 0.72; // 機身加尾桿的半長、半寬（擋人擋車、子彈打不打得到）；方框中心在機身中心往後 HELI_BOX_BACK
+const HELI_HALF_W = 0.27;
+const HELI_BOX_BACK = 0.25;
+const HELI_TOP = 0.8; // 機身多高（旋翼上緣以下）
+const HELI_HIT = 0.5; // 火箭爆炸離機身中心多遠（再加爆炸半徑）算擊落
+const WRECK_FALL = 4; // 被擊落的殘骸往下掉多快
+const HELI_RESPAWN = 30; // 被擊落後幾秒停機坪上再出現一台（使用者沒指定，先抓 30 秒）
+
+/** 直升機機身加尾桿的軸對齊外框（照機頭方向），四邊再加 r。 */
+function heliBox(s: { x: number; z: number; heading: number }, r: number): Box {
+  const fx = Math.sin(s.heading);
+  const fz = Math.cos(s.heading);
+  const cx = s.x - fx * HELI_BOX_BACK;
+  const cz = s.z - fz * HELI_BOX_BACK;
+  const ex = Math.abs(fx) * HELI_HALF_LEN + Math.abs(fz) * HELI_HALF_W + r;
+  const ez = Math.abs(fz) * HELI_HALF_LEN + Math.abs(fx) * HELI_HALF_W + r;
+  return { minX: cx - ex, maxX: cx + ex, minZ: cz - ez, maxZ: cz + ez };
+}
 const CHASE_DRIFT_FOLLOW = 3; // 拉手煞車時
 const CHASE_PITCH = [-0.25, 0.9] as const; // 開車時滑鼠上下看的範圍（弧度，正的是鏡頭抬高往下看）
 const CHASE_RECENTER_DELAY = 1.5; // 開車時滑鼠停幾秒後鏡頭轉回車後
@@ -906,8 +925,10 @@ export class CityScene {
   private myBooms: [number, number, number][] = [];
   private shake = 0;
   // 直升機（S35）：停機坪在屋頂最高那棟；heli 跨重建保留（停在哪就在哪），piloting 是自己在開
-  private heli: (HeliModel & { state: HeliState; spin: number }) | null = null;
+  // wreck：被擊落後剩幾秒換新的一台（null 是好的）；parked：上一格是不是停著（變了才重算擋人的方框）
+  private heli: (HeliModel & { state: HeliState; spin: number; wreck: number | null; parked: boolean }) | null = null;
   private piloting = false;
+  private heliLook = { yaw: 0, pitch: 0, idle: 0 }; // 開直升機時滑鼠繞著看（同開車的 yaw／pitch，停一陣子轉回機尾後）
   private loadout: Loadout = DEFAULT_LOADOUT;
   private rockets: { obj: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t: number; len: number; puffAt: number }[] = [];
   private puffs: { mesh: THREE.Mesh; age: number; size: number }[] = [];
@@ -1772,8 +1793,13 @@ export class CityScene {
     const move = moveDir(look, fw, st);
     const step = WALK_SPEED * (running ? RUN_FACTOR : 1) * dt;
     const half = b.size / 2 - ROOF_INSET;
-    this.eye.x = THREE.MathUtils.clamp(this.eye.x + move.x * step, b.x - half, b.x + half);
-    this.eye.z = THREE.MathUtils.clamp(this.eye.z + move.z * step, b.z - half, b.z + half);
+    const x = THREE.MathUtils.clamp(this.eye.x + move.x * step, b.x - half, b.x + half);
+    const z = THREE.MathUtils.clamp(this.eye.z + move.z * step, b.z - half, b.z + half);
+    // 停在這個屋頂上的直升機擋人（S35）：x、z 分開試，貼著機身可以沿著走
+    const hb = this.heli && Math.abs(this.heli.state.y - this.roofTop(b)) < 0.05 ? this.parkedHeliBox(PLAYER_RADIUS) : null;
+    const inside = (px: number, pz: number) => !!hb && px > hb.minX && px < hb.maxX && pz > hb.minZ && pz < hb.maxZ;
+    if (!inside(x, this.eye.z)) this.eye.x = x;
+    if (!inside(this.eye.x, z)) this.eye.z = z;
     return move;
   }
 
@@ -1919,6 +1945,9 @@ export class CityScene {
   private updateWalkBoxes() {
     const tr = this.traffic?.state;
     const parked = tr ? tr.cars.filter((c) => c.free && c !== this.driving?.car).map((c) => carBox(c.free!, PLAYER_RADIUS)) : [];
+    // 停著的直升機（S35）也擋人
+    const heli = this.parkedHeliBox(PLAYER_RADIUS);
+    if (heli) parked.push(heli);
     this.walkBoxes = [...this.buildingBoxes, ...this.propBoxes, ...parked];
     // 第三人稱鏡頭只被建築和停著的車拉近：路燈桿、樹幹這種細的東西也拉的話，走過去鏡頭會一直撞到背上（審查抓到）
     this.camBoxes = [...this.buildingBoxes, ...parked];
@@ -2007,6 +2036,9 @@ export class CityScene {
     // 別人的車排在車流後面：撞到只會停，不會撞開（位置由他自己的分頁決定）。
     // 走路的別人不擋你（S33：人不能卡住車子），撞死與否由他自己的分頁判定
     const poses = [...others.map((c) => carPose(tr, c)), ...this.peerPoses('drive')];
+    // 停在地上的直升機（S35）當成一台停著的車擋你（只停、不撞開）
+    const hs = this.heli?.parked && this.heli.state;
+    if (hs && hs.y - this.groundAt(hs) < 0.1) poses.push({ x: hs.x - Math.sin(hs.heading) * HELI_BOX_BACK, z: hs.z - Math.cos(hs.heading) * HELI_BOX_BACK, heading: hs.heading });
     // 切成小步跑：低 FPS（dt 到 0.1）時手煞車打橫一格就轉過頭，speed 正負跳、車頭和鏡頭每格來回抖
     const steps = Math.ceil(dt / DRIVE_STEP);
     for (let i = 0; i < steps; i++) {
@@ -2368,15 +2400,42 @@ export class CityScene {
     const deck = makeHelipad(Math.min(pad.size * 0.85, 2.2));
     deck.position.set(pad.x, top, pad.z);
     this.city.add(deck);
-    if (!this.heli) {
-      const m = makeHeli();
-      m.obj.rotation.order = 'YXZ';
-      this.scene.add(m.obj);
-      this.heli = { ...m, state: { x: pad.x, y: top, z: pad.z, heading: 0, vx: 0, vz: 0 }, spin: 0 };
-    }
+    if (!this.heli) return this.spawnHeli(pad);
     // 重建後腳下變高（建築長高）就抬上去
     const s = this.heli.state;
     s.y = Math.max(s.y, this.heliFloor(s));
+  }
+
+  // 在停機坪上放一台新的直升機（第一次、被擊落後換新）
+  private spawnHeli(pad: Building) {
+    if (this.heli) dropModel(this.scene, this.heli.obj);
+    const m = makeHeli();
+    m.obj.rotation.order = 'YXZ';
+    this.scene.add(m.obj);
+    this.heli = { ...m, state: { x: pad.x, y: this.roofTop(pad), z: pad.z, heading: 0, vx: 0, vz: 0 }, spin: 0, wreck: null, parked: true };
+    this.updateWalkBoxes();
+  }
+
+  // 停著（含殘骸）的直升機擋人、擋車的方框；在飛、自己在開時 null
+  private parkedHeliBox(r: number): Box | null {
+    const h = this.heli;
+    return h && h.parked ? heliBox(h.state, r) : null;
+  }
+
+  /** 直升機被擊落（S35）：殘骸燒黑往下掉、HELI_RESPAWN 秒後停機坪上換一台新的；自己在開的話人也陣亡。 */
+  private shootDownHeli() {
+    const h = this.heli;
+    if (!h || h.wreck !== null) return;
+    h.wreck = HELI_RESPAWN;
+    h.obj.traverse((o) => {
+      if (o instanceof THREE.Mesh) (o.material as THREE.MeshLambertMaterial).color.copy(BURNT);
+    });
+    if (!this.piloting) return;
+    this.piloting = false;
+    // 屍體落在下面的地面或屋頂上
+    const s = h.state;
+    this.eye.set(s.x, this.heliFloor(s) + EYE_HEIGHT, s.z);
+    this.die();
   }
 
   // 直升機腳下最高的地面或屋頂（機身範圍內，藍圖樓層不算）
@@ -2393,7 +2452,7 @@ export class CityScene {
   // 停著的直升機旁邊、按 F 上得去：走路（含站在頂樓）、跟機身差不多高
   private nearHeli() {
     const h = this.heli;
-    if (!h || this.piloting || this.driving || this.dead !== null || this.flight || (this.tower && this.tower.phase !== 'roof')) return false;
+    if (!h || h.wreck !== null || this.piloting || this.driving || this.dead !== null || this.flight || (this.tower && this.tower.phase !== 'roof')) return false;
     const s = h.state;
     return Math.hypot(s.x - this.eye.x, s.z - this.eye.z) < HELI_ENTER && Math.abs(this.eye.y - EYE_HEIGHT - s.y) < 0.5 && grounded(s, this.heliFloor);
   }
@@ -2403,6 +2462,7 @@ export class CityScene {
     this.tower = null;
     this.sync = null;
     this.piloting = true;
+    this.heliLook = { yaw: 0, pitch: 0, idle: 0 };
     this.keys.clear();
     this.jumpY = this.jumpV = 0;
     if (this.hovered !== null) this.setHovered(null);
@@ -2441,20 +2501,39 @@ export class CityScene {
     h.state = stepHeli(h.state, { throttle: Math.sign(fw), yaw: -Math.sign(st), lift }, dt, this.heliFloor, this.walkArea!);
     const s = h.state;
     this.eye.set(s.x, s.y + EYE_HEIGHT, s.z);
-    const f = new THREE.Vector3(Math.sin(s.heading), 0, Math.cos(s.heading));
-    const want = new THREE.Vector3(s.x, s.y + HELI_CAM_HEIGHT, s.z).addScaledVector(f, -HELI_CAM_DISTANCE);
+    // 滑鼠繞著看（同開車）：停 CHASE_RECENTER_DELAY 秒後轉回機尾後
+    const l = this.heliLook;
+    l.idle += dt;
+    if (l.idle > CHASE_RECENTER_DELAY) {
+      const k = Math.max(0, 1 - CHASE_RECENTER * dt);
+      l.yaw = Math.atan2(Math.sin(l.yaw), Math.cos(l.yaw)) * k;
+      l.pitch *= k;
+    }
+    const f = new THREE.Vector3(Math.sin(s.heading + l.yaw), 0, Math.cos(s.heading + l.yaw));
+    const want = new THREE.Vector3(s.x, s.y + HELI_CAM_HEIGHT + HELI_CAM_DISTANCE * Math.sin(l.pitch), s.z).addScaledVector(f, -HELI_CAM_DISTANCE * Math.cos(l.pitch));
+    want.y = Math.max(want.y, this.heliFloor(want) + 0.15); // 往上看時鏡頭不鑽進地面、屋頂
     this.camera.position.lerp(want, Math.min(1, dt * CHASE_FOLLOW));
     this.camera.lookAt(s.x + f.x * 2, s.y + 0.3, s.z + f.z * 2);
     this.updateSigns();
   }
 
-  // 每格：沒人開的直升機慢慢降到腳下；旋翼在飛時轉、停了慢慢停；往前飛時機頭往下壓
+  // 每格：沒人開的直升機慢慢降到腳下（殘骸直接掉下去）；旋翼在飛時轉、停了慢慢停；往前飛時機頭往下壓；殘骸倒數完換新的
   private updateHeli(dt: number) {
     const h = this.heli;
     if (!h) return;
     const s = h.state;
-    if (!this.piloting) s.y = Math.max(this.heliFloor(s), s.y - AUTO_SINK * dt);
-    const flying = this.piloting || !grounded(s, this.heliFloor);
+    if (h.wreck !== null) {
+      h.wreck -= dt;
+      const pad = this.layout && helipadBuilding(this.layout);
+      if (h.wreck <= 0 && pad) return this.spawnHeli(pad);
+    }
+    if (!this.piloting) s.y = Math.max(this.heliFloor(s), s.y - (h.wreck !== null ? WRECK_FALL : AUTO_SINK) * dt);
+    const parked = !this.piloting && grounded(s, this.heliFloor);
+    if (parked !== h.parked) {
+      h.parked = parked;
+      this.updateWalkBoxes();
+    }
+    const flying = h.wreck === null && !parked;
     h.spin += ((flying ? ROTOR_SPEED : 0) - h.spin) * Math.min(1, dt * (flying ? 1.5 : 0.5));
     h.rotor.rotation.y += h.spin * dt;
     h.tail.rotation.x += h.spin * 1.5 * dt;
@@ -2675,6 +2754,14 @@ export class CityScene {
       const pose = p.shown as Pose;
       consider(rayCar(origin, dir, pose), 'metal', undefined, { peer: id, pose });
     }
+    // 直升機（S35）：自己城裡那台、別人在開的；機身方框墊高到直升機的高度再算
+    const helis: { x: number; y: number; z: number; heading: number }[] = [];
+    if (this.heli) helis.push(this.heli.state);
+    for (const p of this.peers.values()) if (p.state.mode === 'heli') helis.push({ ...p.shown, y: this.groundAt(p.shown) + p.lift });
+    for (const hs of helis) {
+      const r = rayBox({ x: origin.x, y: origin.y - hs.y, z: origin.z }, dir, heliBox(hs, 0), HELI_TOP);
+      if (r) consider(r.dist, 'metal', new THREE.Vector3(r.normal.x, r.normal.y, r.normal.z));
+    }
     for (const s of this.shotProps) {
       const r = rayBox(origin, dir, s.box, s.top);
       if (r) consider(r.dist, s.kind, new THREE.Vector3(r.normal.x, r.normal.y, r.normal.z));
@@ -2751,6 +2838,15 @@ export class CityScene {
       else if (c.id !== undefined) this.trafficEvents.push({ k: 'blast', i: c.id, ...v });
     }
     for (const [id, p] of this.peers) if (p.state.mode === 'drive' && near(p.shown)) this.hits.push({ to: id, w: 'rocket', t: 15 });
+    // 直升機（S35）：爆炸碰到機身就擊落——別人在開的打給他（他自己的分頁擊落、他陣亡），自己城裡沒人開的直接擊落
+    const hitsHeli = (x: number, y: number, z: number) => Math.hypot(x - at.x, y + HELI_TOP / 2 - at.y, z - at.z) < BLAST_RADIUS + HELI_HIT;
+    for (const [id, p] of this.peers) {
+      if (p.state.mode !== 'heli' || !hitsHeli(p.shown.x, this.groundAt(p.shown) + p.lift, p.shown.z)) continue;
+      this.hits.push({ to: id, w: 'rocket' });
+      this.markHit(id);
+    }
+    const hs = this.heli?.state;
+    if (hs && !this.piloting && hitsHeli(hs.x, hs.y, hs.z)) this.shootDownHeli();
     if (this.canFight() && Math.hypot(this.eye.x - at.x, this.eye.z - at.z) < BLAST_RADIUS) {
       this.hp = 0;
       this.events.hp(0, true);
@@ -3027,6 +3123,8 @@ export class CityScene {
 
   /** 被 from 這條連線的人用 weapon 打中（CityView 驗過頻率）：扣血、往後退、畫面閃紅，血歸零就倒地（同被車撞死）。 */
   takeHit(from: number, weapon: Weapon) {
+    // 開直升機時被火箭打中就被擊落（S35）；其他武器打不動直升機
+    if (this.piloting) return weapon === 'rocket' ? this.shootDownHeli() : undefined;
     if (!this.canFight() || !this.walkArea) return;
     this.hp = hurt(this.hp, weapon);
     this.hurtAt = performance.now() / 1000;
@@ -3279,10 +3377,12 @@ export class CityScene {
 
   // 開車時滑鼠繞著車看（PointerLockControls 轉的會被追車鏡頭的 lookAt 蓋掉）；靈敏度跟它一樣 0.002
   private onDriveLook = (e: MouseEvent) => {
-    const d = this.driving;
+    // 開直升機也一樣（S35，使用者要求），上下看的範圍大一點
+    const d = this.driving ?? (this.piloting ? this.heliLook : null);
     if (!d || !this.look.isLocked || this.paused) return;
     d.yaw -= e.movementX * 0.002;
-    d.pitch = THREE.MathUtils.clamp(d.pitch + e.movementY * 0.002, ...CHASE_PITCH);
+    const [lo, hi] = this.piloting ? HELI_PITCH : CHASE_PITCH;
+    d.pitch = THREE.MathUtils.clamp(d.pitch + e.movementY * 0.002, lo, hi);
     d.idle = 0;
   };
 
@@ -3657,6 +3757,9 @@ export class CityScene {
     }
     for (const p of this.peerPoses('walk')) list.push({ x: p.x, z: p.z, r: PLAYER_RADIUS, person: true });
     for (const p of this.peerPoses('drive')) list.push({ x: p.x, z: p.z, r: CAR_RADIUS });
+    // 停在路上的直升機（S35）：車流在前面停下來
+    const hs = this.heli?.parked && this.heli.state;
+    if (hs && hs.y - this.groundAt(hs) < 0.1) list.push({ x: hs.x, z: hs.z, r: HELI_HALF_LEN });
     return list;
   }
 
