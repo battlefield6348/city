@@ -2910,6 +2910,9 @@ export class CityScene {
   }
 
   private onMove = (e: PointerEvent) => {
+    // 已經按著一個鍵時再按（或放開）另一個，瀏覽器不發 pointerdown／up，只發帶 button 的 pointermove：
+    // 開著狙擊鏡（右鍵按著）按左鍵開槍就是這樣（使用者回報開鏡時不能開槍）
+    if (e.button >= 0 && this.aiming()) this.aimButton(e.button, (e.buttons & (e.button === 2 ? 2 : 1)) !== 0);
     if (this.mode !== 'orbit') return;
     const b = this.pick(e);
     const key = b?.key ?? null;
@@ -2924,19 +2927,26 @@ export class CityScene {
 
   private onDown = (e: PointerEvent) => {
     this.downAt = { x: e.clientX, y: e.clientY };
-    // 走路鎖著游標時：左鍵按下就出手（拳頭、開槍；步槍按住連發），右鍵按住開狙擊鏡（S35）
-    if (this.mode !== 'walk' || !this.look.isLocked || this.wheel) return;
-    if (e.button === 0) {
-      this.firing = true;
-      this.attack();
-    } else if (e.button === 2 && this.weapon === 'sniper') this.setScope(true);
+    if (this.aiming()) this.aimButton(e.button, true);
   };
+
+  // 走路鎖著游標、沒開選盤時，滑鼠鍵是攻擊與開鏡
+  private aiming() {
+    return this.mode === 'walk' && this.look.isLocked && !this.wheel;
+  }
+
+  // 左鍵按下就出手（拳頭、開槍；步槍按著連發），右鍵按著開狙擊鏡（setScope 會檢查手上是不是狙擊槍）（S35）
+  private aimButton(button: number, down: boolean) {
+    if (button === 0) {
+      this.firing = down;
+      if (down) this.attack();
+    } else if (button === 2) this.setScope(down);
+  }
 
   // 只有左鍵算點擊（右鍵是平移）；拖曳旋轉後放開也不算
   private onUp = (e: PointerEvent) => {
-    if (e.button === 2) this.setScope(false);
+    if (e.button === 0 || e.button === 2) this.aimButton(e.button, false);
     if (e.button !== 0) return;
-    this.firing = false;
     if (Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) > 4) return;
     if (this.mode === 'choose') {
       const p = this.landingPoint(e);
