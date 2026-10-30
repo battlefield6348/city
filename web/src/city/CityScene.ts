@@ -152,7 +152,7 @@ const SKID_MAX = 400;
 const SKID_SECONDS = 10;
 const SKID_WIDTH = 0.06; // 約 22 公分
 const SKID_COLOR = new THREE.Color('#1A1A1A');
-const FLAT_TILT = 0.08; // 爆一個輪胎車身往那邊傾多少（弧度）
+const FLAT_SINK = 0.05; // 爆掉的輪胎那個角往下沉多少（約 19 公分；四個全爆整台貼地）
 const REAR_AXLE = 0.4; // 後輪在車身中心後方多遠（車長約 1.2）
 const REAR_TRACK = 0.22; // 兩個後輪各離中心線多遠（車寬約 0.6）
 const DRIVE_STEP = 1 / 60; // 開車每格切成不超過這麼長的小步算
@@ -1878,7 +1878,7 @@ export class CityScene {
       steer -= m[1]; // MOVE_KEYS 往左是 −1，drive 往左是 +1
     }
     const others = tr.cars.filter((c) => c !== d.car);
-    const input = { throttle, steer, handbrake: this.keys.has('Space'), flats: d.car.flats };
+    const input = { throttle, steer, handbrake: this.keys.has('Space'), flats: d.car.flats, t: performance.now() / 1000 };
     // 別人的車排在車流後面：撞到只會停，不會撞開（位置由他自己的分頁決定）。
     // 走路的別人不擋你（S33：人不能卡住車子），撞死與否由他自己的分頁判定
     const poses = [...others.map((c) => carPose(tr, c)), ...this.peerPoses('drive')];
@@ -3259,9 +3259,11 @@ export class CityScene {
     for (const { meshes, cars, lift } of this.carGroups) {
       cars.forEach((c, i) => {
         const p = carPose(tr, c);
+        // 四個角各沉 FLAT_SINK：中心沉平均值，前後、左右的高低差換成角度（軸距 2 × REAR_AXLE、輪距 2 × REAR_TRACK）
         const f = c.flats ?? 0;
-        euler.set((bit(f, 1) + bit(f, 2) - bit(f, 4) - bit(f, 8)) * FLAT_TILT, p.heading, (bit(f, 2) + bit(f, 8) - bit(f, 1) - bit(f, 4)) * FLAT_TILT);
-        m.compose(pos.set(p.x, lift, p.z), q.setFromEuler(euler), scale);
+        const [fl, fr, rl, rr] = [bit(f, 1), bit(f, 2), bit(f, 4), bit(f, 8)].map((b) => b * FLAT_SINK) as [number, number, number, number];
+        euler.set((fl + fr - rl - rr) / 2 / (2 * REAR_AXLE), p.heading, (fr + rr - fl - rl) / 2 / (2 * REAR_TRACK));
+        m.compose(pos.set(p.x, lift - (fl + fr + rl + rr) / 4, p.z), q.setFromEuler(euler), scale);
         for (const mesh of meshes) mesh.setMatrixAt(i, m);
       });
       for (const mesh of meshes) mesh.instanceMatrix.needsUpdate = true;

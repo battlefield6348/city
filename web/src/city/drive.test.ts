@@ -286,18 +286,20 @@ describe('爆胎（S35）', () => {
     for (let t = 0; t < seconds; t += 0.05) s = drive(s, { throttle: 1, steer: 0, flats }, 0.05, [], bounds, []);
     return s;
   };
-  it('每爆一個最高速少兩成；一邊爆胎方向盤往那邊偏', () => {
-    expect(flatEffect(0)).toEqual({ top: MAX_SPEED, pull: 0 });
-    expect(flatEffect(1 | 4).top).toBeCloseTo(MAX_SPEED * 0.6);
+  it('爆越多越慢、全爆不到一成；一邊爆胎方向盤往那邊偏', () => {
+    expect(flatEffect(0)).toEqual({ top: MAX_SPEED, pull: 0, wobble: 0 });
+    expect(flatEffect(1 | 2).wobble).toBeGreaterThan(flatEffect(1).wobble); // 兩邊都爆不會抵消
+    expect(flatEffect(1 | 4).top).toBeCloseTo(MAX_SPEED * 0.35);
+    expect(flatEffect(15).top).toBeLessThan(MAX_SPEED * 0.1);
     expect(flatEffect(1).pull).toBeGreaterThan(0);
     expect(flatEffect(2 | 8).pull).toBeLessThan(0);
     expect(flatEffect(15).pull).toBe(0);
   });
-  it('全速時左前爆胎、踩著油門直開：掉到八成速、車頭往左（+x）偏', () => {
+  it('全速時左前爆胎、踩著油門直開：掉到 55% 速、車頭往左（+x）偏', () => {
     const ok = go(0, 2);
     const flat = go(1, 2);
     expect(ok.speed).toBeCloseTo(MAX_SPEED);
-    expect(flat.speed).toBeCloseTo(MAX_SPEED * 0.8);
+    expect(flat.speed).toBeCloseTo(MAX_SPEED * 0.55);
     expect(ok.heading).toBe(0);
     expect(flat.heading).toBeGreaterThan(0.3);
   });

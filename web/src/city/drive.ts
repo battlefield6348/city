@@ -39,17 +39,20 @@ export interface DriveInput {
   steer: number; // 1 往左（往前開時車頭往 +x 偏）、-1 往右
   handbrake?: boolean;
   flats?: number; // 爆掉的輪胎（S35，位元同 combat.ts 的 carTire：1 左前、2 右前、4 左後、8 右後）
+  t?: number; // 現在幾秒（爆胎的方向盤亂晃用）
 }
 
-const FLAT_SLOW = 0.2; // 每爆一個輪胎最高速少兩成
+const FLAT_TOP = [1, 0.55, 0.35, 0.2, 0.08]; // 爆了幾個輪胎剩幾成最高速（全爆約時速 15 公里；原本每個少兩成，使用者回報全爆也不夠慢）
 const FLAT_PULL = 0.3; // 一邊爆胎時方向盤往那邊偏多少（1 是打滿）
+const FLAT_WOBBLE = 0.15; // 每爆一個，方向盤亂晃多少（左右對稱爆也不會抵消，使用者回報打第二個像沒破）
+const WOBBLE_HZ = 1.3;
 
-/** 爆胎的影響：最高速、方向盤往哪邊偏（+ 往左）。 */
-export function flatEffect(flats = 0): { top: number; pull: number } {
+/** 爆胎的影響：最高速、方向盤往哪邊偏（+ 往左）、亂晃的幅度。 */
+export function flatEffect(flats = 0): { top: number; pull: number; wobble: number } {
   const bit = (b: number) => (flats & b ? 1 : 0);
   const left = bit(1) + bit(4);
   const right = bit(2) + bit(8);
-  return { top: MAX_SPEED * (1 - FLAT_SLOW * (left + right)), pull: (left - right) * FLAT_PULL };
+  return { top: MAX_SPEED * FLAT_TOP[left + right]!, pull: (left - right) * FLAT_PULL, wobble: (left + right) * FLAT_WOBBLE };
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
@@ -104,10 +107,11 @@ export function drive(
 ): DriveState & { hit: number | null } {
   const handbrake = !!input.handbrake;
   const flat = flatEffect(input.flats);
-  const steer = clamp(input.steer + flat.pull, -1, 1);
+  const wobble = flat.wobble * Math.sin((input.t ?? 0) * WOBBLE_HZ * 2 * Math.PI);
+  const steer = clamp(input.steer + flat.pull + wobble, -1, 1);
   let speed = s.speed;
   if (handbrake) speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - HANDBRAKE * dt);
-  else if (input.throttle > 0) speed = speed < 0 ? Math.min(0, speed + BRAKE * dt) : Math.min(flat.top, speed + ACCEL * (1 - ACCEL_FADE * speed) * dt);
+  else if (input.throttle > 0) speed = speed < 0 ? Math.min(0, speed + BRAKE * dt) : Math.min(flat.top, speed + ACCEL * (flat.top / MAX_SPEED) * (1 - ACCEL_FADE * speed) * dt);
   else if (input.throttle < 0) speed = speed > 0 ? Math.max(0, speed - BRAKE * dt) : Math.max(-REVERSE_SPEED, speed - ACCEL * dt);
   else speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - DRAG * dt);
   if (speed > flat.top) speed = Math.max(flat.top, speed - BRAKE * dt); // 開很快時被打爆：慢慢掉到爆胎的最高速
