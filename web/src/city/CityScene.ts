@@ -18,9 +18,10 @@ import { makeHeli, makeHelipad, type HeliModel } from './heliModel';
 import { makeShop, SHOP_HALF_D, SHOP_HALF_W } from './shopModel';
 import { boxMinus, inTrench, inUnderNode, trenchBoxes, TRENCH_LEN, UNDER_DEPTH, underpassesFor, underpassHeight, underpassWalls, type Underpass } from './underpass';
 import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT, highwayFor, highwayHeight, keepOnRoad, RAMP_WIDTH, type Highway } from './highway';
-import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, eatSnack, packSnacks, type Snack, type SnackDrop } from './snacks';
+import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, TREE_SNACKS, VEND_SNACKS, eatSnack, packSnacks, type Snack, type SnackDrop } from './snacks';
+import { VEND_CHANCE, VEND_COOLDOWN, VEND_HALF, vendBoxes, vendOut, vendSpots, type VendSpot } from './vending';
 import { HELI_SEATS, approach, type AvatarPose, type PeerState, type PeerWire } from './peers';
-import { GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, DEFAULT_LOADOUT, type Loadout, MAG, MAX_HP, PICK_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type Hit, type Weapon, isGun, isExplosive, PICKUP, type HeldKind, type Shot, type ShotWire } from './combat';
+import { GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, DEFAULT_LOADOUT, type Loadout, MAG, MAX_HP, PICK_RANGE, PUNCH_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type Hit, type Weapon, isGun, isExplosive, PICKUP, type HeldKind, type Shot, type ShotWire } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
 
 // 配色：SimCity 的分區色（住宅綠、商業藍、公共紫、工業琥珀）對應單的類型；其餘都是安靜的中性色
@@ -600,6 +601,10 @@ function makeSnack(kind: Snack, kit: SnackKit | null): THREE.Group {
     }
     part(new THREE.CylinderGeometry(r * 0.64, r * 0.64, r * 0.08, 16), '#ffffff', 0, r * 0.92, 0);
     part(new THREE.CylinderGeometry(r * 0.09, r * 0.09, r * 1.2, 8), '#e8452c', r * 0.15, r * 1.4, 0).rotation.z = -0.25;
+  } else if (kind !== 'noodles') {
+    // 還沒載好的包裝零食、瓶子：一個色塊
+    const color = { bottle: '#7a2e1c', choco: '#6a3fb5', milk: '#f2c4dc', chips: '#e0b080' }[kind];
+    part(new THREE.BoxGeometry(r * 1.1, r * 1.5, r * 0.6), color);
   } else {
     // 上寬下窄的紙杯、紅色腰帶、銀色杯蓋
     part(new THREE.CylinderGeometry(r * 0.8, r * 0.58, r * 1.3, 20), '#fafafa');
@@ -736,7 +741,20 @@ const DECOR_URL = KIT_URLS.suburban;
 const CAR_URL = `${import.meta.env.BASE_URL}models/car-kit/`;
 // 補血零食（S37）：Kenney Food Kit（CC0）
 const SNACK_URL = `${import.meta.env.BASE_URL}models/food-kit/`;
-const SNACK_MODELS: Record<Snack, string> = { soda: 'soda-can', boba: 'frappe', noodles: 'bowl-broth' };
+const SNACK_MODELS: Record<Snack, string> = {
+  soda: 'soda-can',
+  boba: 'frappe',
+  noodles: 'bowl-broth',
+  bottle: 'soda-bottle',
+  choco: 'chocolate-wrapper',
+  milk: 'carton-small',
+  chips: 'bag-flat'
+};
+// 販賣機（S37）：Kenney Mini Arcade（CC0），原始高 0.75，縮到約 1.8 公尺
+const VEND_URL = `${import.meta.env.BASE_URL}models/mini-arcade/vending-machine.glb`;
+const VEND_SCALE = 0.64;
+const VEND_HEIGHT = 0.48;
+const VEND_SHAKE = 0.25; // 被打一拳晃多久（秒）
 const CAR_MODELS = ['sedan', 'taxi', 'suv', 'van', 'hatchback-sports', 'police', 'delivery'];
 export const CAR_VARIANTS = CAR_MODELS.length;
 const CAR_SCALE = 0.45;
@@ -849,6 +867,12 @@ export class CityScene {
   // 街景裝飾（樹、花台）：跟房子零件一起載入，載入前不畫
   private decorKit: DecorKit | null = null;
   private snackKit: SnackKit | null = null;
+  private vendKit: KitMesh[] | null = null;
+  private vends: VendSpot[] = [];
+  private vendProps: THREE.Object3D[] = [];
+  private vendCool = new Map<number, number>(); // 主機：第幾台冷卻到電腦時間幾秒
+  private vendAsked = new Map<number, number>(); // 主機：每條連線上次打販賣機（擋連發）
+  private vendShake = new Map<number, number>(); // 第幾台、幾秒開始晃
   // 車：模型（依車款名稱）、車流（路網沒變的重建沿用，車不會跳回起點）、每款車的 InstancedMesh 與開這款的車
   private carKit: Record<string, KitMesh[]> | null = null;
   private traffic: { roads: string; state: Traffic } | null = null;
@@ -1129,6 +1153,13 @@ export class CityScene {
         this.snackKit = kit;
       })
       .catch((err) => console.error('零食模型載入失敗，改用基本幾何', err));
+    loadMeshes(loader, VEND_URL)
+      .then((meshes) => {
+        if (this.disposed) return disposeKit({ meshes });
+        this.vendKit = meshes;
+        this.placeVends();
+      })
+      .catch((err) => console.error('販賣機模型載入失敗，改畫方塊', err));
   }
 
   /**
@@ -1424,9 +1455,10 @@ export class CityScene {
 
     this.buildingBoxes = blockers(layout);
     // 路燈桿、紅綠燈桿、樹、花台也擋（S33）；buildingBoxes 只給鏡頭拉近用，細的東西不拉
-    this.propBoxes = propBlockers(layout);
+    this.vends = vendSpots(layout);
+    this.propBoxes = [...propBlockers(layout), ...vendBoxes(this.vends, PLAYER_RADIUS)];
     this.cushions = cushions(layout, PLATE_TOP);
-    this.driveBoxes = [...blockers(layout, 0), ...propBlockers(layout, 0)];
+    this.driveBoxes = [...blockers(layout, 0), ...propBlockers(layout, 0), ...vendBoxes(this.vends, 0)];
     this.walkArea = walkBounds(layout);
     // 車行地下道（S35）：坑道不能走進去；開車時上層擋洞口、下層擋路口下面兩側，坑道兩側都擋（driveCar 依層加）
     this.unders = underpassesFor(layout);
@@ -1442,6 +1474,7 @@ export class CityScene {
     this.placeShotProps(layout);
     this.placeHeli(layout);
     this.placeShop(layout);
+    this.placeVends();
     // 停著的車被新建築占住（例如停在 To Do 空地、後來加了子任務）就推出去
     const area = this.walkArea;
     for (const c of this.traffic?.state.cars ?? []) {
@@ -1673,7 +1706,7 @@ export class CityScene {
 
   // 落進樹叢：在落點旁邊隨機一個方向掉一個隨機零食（主機直接放，不是主機請主機放）
   private dropSnackAt(landed: Point) {
-    const s = Math.floor(Math.random() * SNACK_KINDS.length);
+    const s = SNACK_KINDS.indexOf(TREE_SNACKS[Math.floor(Math.random() * TREE_SNACKS.length)]!);
     const a = Math.random() * Math.PI * 2;
     const at = landingSpot({ x: landed.x + Math.sin(a) * SNACK_OUT, z: landed.z + Math.cos(a) * SNACK_OUT }, this.walkBoxes, this.walkArea!);
     if (this.trafficHost) this.addSnack(at.x, at.z, SNACK_KINDS[s]!);
@@ -2356,6 +2389,17 @@ export class CityScene {
       if (by && Math.hypot(by.x - e.x, by.z - e.z) < 1.5) this.addSnack(e.x, e.z, SNACK_KINDS[e.s]!);
       return;
     }
+    if (e.k === 'vend') {
+      // 要真的站在那台前面；一條連線最快照出拳冷卻打一次
+      const spot = this.vends[e.i];
+      const by = this.peers.get(from)?.state;
+      const now = performance.now() / 1000;
+      if (!spot || !by || Math.hypot(by.x - spot.x, by.z - spot.z) > PUNCH_RANGE * 3 || now - (this.vendAsked.get(from) ?? 0) < WEAPONS.punch.cooldown * 0.8) return;
+      this.vendAsked.set(from, now);
+      this.vendShake.set(e.i, now);
+      this.vendHit(e.i);
+      return;
+    }
     if (e.k === 'eat') {
       // 先撿先贏；要真的站在零食旁邊
       const d = this.snacks.get(e.i);
@@ -2901,7 +2945,8 @@ export class CityScene {
         d.kind === 'planter'
           ? { box: box(d.x, d.z, PLANTER_HIT.r), top: PLANTER_HIT.top, kind: 'concrete' as const }
           : { box: box(d.x, d.z, TREE_HIT.r), top: TREE_HIT.top, kind: 'tree' as const }
-      )
+      ),
+      ...vendBoxes(this.vends, 0).map((b) => ({ box: b, top: VEND_HEIGHT, kind: 'metal' as const }))
     ];
   }
 
@@ -3497,6 +3542,59 @@ export class CityScene {
     if (to !== null) {
       this.hits.push({ to, w });
       this.markHit(to);
+      return;
+    }
+    // 沒打到人才看販賣機（S37，使用者：只有拳頭算）：每拳都晃，掉不掉由主機決定
+    if (w !== 'punch') return;
+    const v = punchTarget(this.eye, { x: look.x, z: look.z }, this.vends.map((s, id) => ({ id, ...s })));
+    if (v === null) return;
+    this.vendShake.set(v, now);
+    if (this.trafficHost) this.vendHit(v);
+    else this.trafficEvents.push({ k: 'vend', i: v });
+  }
+
+  // 主機：販賣機被打一拳，不在冷卻就有 VEND_CHANCE 機率從正面掉一樣出來
+  private vendHit(i: number) {
+    const now = Date.now() / 1000;
+    const spot = this.vends[i];
+    if (!spot || (this.vendCool.get(i) ?? 0) > now || Math.random() >= VEND_CHANCE) return;
+    this.vendCool.set(i, now + VEND_COOLDOWN);
+    const at = vendOut(spot);
+    this.addSnack(at.x, at.z, VEND_SNACKS[Math.floor(Math.random() * VEND_SNACKS.length)]!);
+  }
+
+  // 佈局變了或模型載好了重新擺販賣機：不在 city 群組，自己釋放；模型還沒載好先畫紅色方塊
+  private placeVends() {
+    for (const o of this.vendProps) dropModel(this.scene, o);
+    this.vendProps = this.vends.map((s) => {
+      const g = new THREE.Group();
+      if (this.vendKit) {
+        for (const km of this.vendKit) g.add(new THREE.Mesh(km.geo.clone(), new THREE.MeshLambertMaterial({ map: km.map, color: km.color })));
+        g.scale.setScalar(VEND_SCALE);
+      } else {
+        const box = new THREE.Mesh(new THREE.BoxGeometry(VEND_HALF * 2, VEND_HEIGHT, VEND_HALF * 2), new THREE.MeshLambertMaterial({ color: '#d8312f' }));
+        box.position.y = VEND_HEIGHT / 2;
+        g.add(box);
+      }
+      g.position.set(s.x, this.groundAt(s), s.z);
+      g.rotation.y = s.rotY;
+      this.scene.add(g);
+      return g;
+    });
+  }
+
+  // 被打的販賣機左右晃一下
+  private updateVends() {
+    const now = performance.now() / 1000;
+    for (const [i, at] of this.vendShake) {
+      const o = this.vendProps[i];
+      const t = now - at;
+      if (!o || t > VEND_SHAKE) {
+        if (o) o.rotation.z = 0;
+        this.vendShake.delete(i);
+        continue;
+      }
+      o.rotation.z = Math.sin(t * 60) * 0.06 * (1 - t / VEND_SHAKE);
     }
   }
 
@@ -3847,6 +3945,8 @@ export class CityScene {
     if (this.models) disposeModels(this.models);
     if (this.decorKit) disposeKit(this.decorKit);
     if (this.snackKit) disposeKit(this.snackKit);
+    if (this.vendKit) disposeKit({ v: this.vendKit });
+    for (const o of this.vendProps) dropModel(this.scene, o);
     if (this.carKit) disposeKit(this.carKit);
     this.dropAvatar();
     for (const id of [...this.peers.keys()]) this.removePeer(id);
@@ -4663,6 +4763,7 @@ export class CityScene {
     this.updateSnacks(dt);
     this.updateHeli(dt);
     this.updateGrenades(dt);
+    this.updateVends();
     // 燈號、車流用電腦時間（S32：每個分頁的燈號要一樣，performance.now 每個分頁從開啟時算起）
     const wall = Date.now() / 1000;
     this.updateSignals(wall);

@@ -3,12 +3,18 @@
 import { MAX_HP } from './combat';
 import type { Point } from './walk';
 
-export type Snack = 'soda' | 'boba' | 'noodles';
-export const SNACK_KINDS: Snack[] = ['soda', 'boba', 'noodles']; // 線上用索引
+export type Snack = 'soda' | 'boba' | 'noodles' | 'bottle' | 'choco' | 'milk' | 'chips';
+export const SNACK_KINDS: Snack[] = ['soda', 'boba', 'noodles', 'bottle', 'choco', 'milk', 'chips']; // 線上用索引，只能往後加
+export const TREE_SNACKS: Snack[] = ['soda', 'boba', 'noodles']; // 落進樹叢彈出的
+export const VEND_SNACKS: Snack[] = ['soda', 'bottle', 'choco', 'milk', 'chips']; // 販賣機掉的（S37，使用者：只掉罐裝、瓶裝飲料和包裝零食）
 export const SNACKS: Record<Snack, { label: string; heal: number }> = {
   soda: { label: '汽水', heal: 20 },
   boba: { label: '珍珠奶茶', heal: 35 },
-  noodles: { label: '泡麵', heal: 50 }
+  noodles: { label: '泡麵', heal: 50 },
+  bottle: { label: '瓶裝汽水', heal: 25 },
+  choco: { label: '巧克力', heal: 15 },
+  milk: { label: '牛奶', heal: 15 },
+  chips: { label: '洋芋片', heal: 10 }
 };
 export const SNACK_LIFE = 30; // 沒人撿多久消失（秒，電腦時間）
 export const SNACK_KEEP = 3; // 被撿走後主機還留著廣播幾秒（撿的人才收得到是給他的）
