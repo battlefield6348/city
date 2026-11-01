@@ -548,7 +548,7 @@ S36 code review 後（2026-10-30）：沒有 Critical。使用者決定搭電梯
   - 驗收：`npm test && npm run build` 通過；瀏覽器看得到三種零食模型，撿到照樣補血、飄字
   - commit：`feat: 城市補血零食改用 Food Kit 的汽水、珍奶、拉麵模型（S37-1）`
 - **S37-2** 販賣機（使用者 2026-10-30 決定）：人行道靠建築擺 6～10 台（建築門那面、門旁邊，依城市版面固定位置）；**只有拳頭打才算**（小刀、槍不算）；每拳 30% 機率從正面掉一樣、掉了那台冷卻 20 秒，主機決定（不是主機的送 `vend` 事件）；掉的只有罐裝、瓶裝飲料和包裝零食：汽水 +20、瓶裝汽水 +25、巧克力 +15、牛奶 +15、洋芋片 +10（樹叢照舊只掉汽水、珍奶、泡麵）。模型：Kenney Mini Arcade 的 `vending-machine`（CC0），新零食用 Food Kit 的 `soda-bottle`、`chocolate-wrapper`、`carton-small`、`bag-flat`
-  - 假設：販賣機擋人、擋車、擋子彈（算金屬）；每拳都晃一下（冷卻中也晃）；主機對同一條連線最快照出拳冷卻收一次；`SNACK_KINDS` 新的種類只往後加，舊版分頁收到新種類的零食會整包丟掉不畫
+  - 假設：販賣機擋人、擋車、擋子彈（算金屬）；每拳都晃一下（冷卻中也晃）；主機對同一條連線最快照出拳冷卻收一次；`SNACK_KINDS` 新的種類只往後加，舊版分頁看不到新種類的那幾個（parseSnacks 只跳過那一筆）
   - 檔案：`web/src/city/vending.ts`（新）、`web/src/city/snacks.ts`、`web/src/city/trafficSync.ts`、`web/src/city/CityScene.ts`、`web/public/models/mini-arcade/`（新）、`web/public/models/food-kit/`
   - 驗收：`npm test && npm run build` 通過；瀏覽器打販賣機會晃、會掉、掉完冷卻
   - commit：`feat: 城市販賣機，揍它有機會掉飲料零食（S37-2）`
