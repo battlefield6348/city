@@ -39,7 +39,7 @@ import { siteToWorld } from './suburbs';
 import { SACRED_SPOTS, spotPath } from './sacredSpots';
 import { makeShrine, type ShrineModel } from './shrineModel';
 import { makePyramid, type PyramidModel } from './pyramidModel';
-import { jiaoCups, jiaoOf, JIAO_LANDED, JIAO_RELEASE, newSeed, PAPER_IN, packRite, RITE_SPOTS, riteOver, SPOT_RANGE, spotWorld, type Rite, type RiteKind, type RiteSpot, type SpotId } from './rites';
+import { jiaoCups, jiaoOf, ritePose, JIAO_LANDED, JIAO_RELEASE, newSeed, PAPER_IN, PAPER_LAST, packRite, RITE_SPOTS, riteOver, SPOT_RANGE, spotWorld, type Rite, type RiteKind, type RiteSpot, type SpotId } from './rites';
 import { addRiteMats, poseRite } from './riteModel';
 import { GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, DEFAULT_LOADOUT, type Loadout, MAG, MAX_HP, PICK_RANGE, PUNCH_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type Hit, type Weapon, isGun, isExplosive, PICKUP, type HeldKind, type Shot, type ShotWire } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
@@ -224,12 +224,17 @@ const GROUND_FX: Record<Ground | 'field', { speed: number | null; colors: string
 const AUTO_WALK_SECONDS = 2.5; // 走到動作點位最多花幾秒（遠的就走快一點）
 const AUTO_WALK_GIVEUP = 6; // 走這麼久還沒到（被擋住）就直接站過去
 const DOVE_SECONDS = 5; // 鴿子飛多久消失
+// 臨場模式時用第一人稱的動作：鏡頭跟著頭鞠躬、跪下（使用者要拜拜時第一人稱畫面跟著變化）；擲筊、燒金紙、木魚、念珠主角是道具，照樣第三人稱特寫
+const IMMERSIVE_RITES: RiteKind[] = ['pray', 'pewpray', 'sit', 'pew', 'bow', 'kneel', 'palms', 'incense'];
+const HIP_H = 0.17; // 人的胯高（場景單位，約 64 公分）：鞠躬時頭繞著它往前彎
 const IMMERSIVE_BREATH = 5.5; // 臨場模式呼吸一次幾秒
 const IMMERSIVE_SWAY = 0.006; // 呼吸起伏多少（場景單位，約 2 公分）
 const RITE_DRAG = 0.008; // 拖曳一像素轉幾弧度
 const RITE_ZOOM = [0.5, 3] as const; // 滾輪拉近拉遠的範圍
 const JIAO_CAM = { dist: 0.55, up: 0.32, follow: 6 }; // 擲筊特寫：離落點多遠、多高、跟得多快
-const JIAO_HOLD = 2.2; // 筊停穩後特寫再停幾秒（結果揭曉）
+const JIAO_HOLD = 2.2;
+// 燒金紙越肩鏡頭：在人物後方多遠、往右多遠、多高；看人物前方多遠、多高（手上的金紙約 0.15～0.25、爐口約 0.6）
+const PAPER_CAM = { back: -0.15, side: 0.8, up: 0.4, ahead: 0.35, look: 0.33 }; // 越肩會被帽沿擋住手（截圖），改從側面拍 // 筊停穩後特寫再停幾秒（結果揭曉）
 const RITE_CAM = { side: 1.2, back: 0.35, front: 1.4, up: 0.7, ahead: 0.45, shift: 0.25, follow: 4 }; // front 原本 0.9，坐著時人物塞滿畫面（使用者截圖）
 // 稜堡腹地的地面顏色（S38，使用者選：SITE_GROUND）
 const GROUND_DAY: Record<Ground, string> = { desert: '#e2c98f', forest: '#4f6b3a', bamboo: '#7d8a4a', grass: '#8fbf5a', gravel: '#c9c2ae' };
@@ -1052,6 +1057,7 @@ export class CityScene {
   private riteZoom = 1; // 滾輪拉近拉遠的倍數
   private riteDrag = false;
   private immersive = false; // 臨場模式（S38，使用者要 inpeace.online 那種臨場感）：第一人稱、呼吸起伏
+  private firstPerson = false; // 這格臨場模式用第一人稱（自己的角色不畫：鞠躬時鏡頭往前移，會從頭裡面看出去）
   private ritePitch = 0; // 臨場模式拖曳上下看（弧度）
   private riteSide = 1; // 鏡頭在人物哪一邊（1 左、−1 右）
   private riteCam: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null; // 平滑跟著的鏡頭位置與看的點 // 聖地面板開著（鏡頭轉到人物前側方）
@@ -3699,15 +3705,26 @@ export class CityScene {
 
   // 第一人稱：鏡頭在人物眼睛（坐著放低），看人物面對的方向加上拖曳轉的；很慢地上下起伏像呼吸
   private immersiveCamera() {
+    this.riteCam = null; // 切回第三人稱特寫時直接放好，不從很久以前的位置飄過來
     const h = (this.avatar?.root.rotation.y ?? 0) + this.riteYaw;
     const feet = this.eye.y - EYE_HEIGHT - this.jumpY;
-    const SEATED: RiteKind[] = ['sit', 'pew', 'pewpray', 'moktak', 'beads', 'kneel'];
-    const seated = this.rite && SEATED.includes(this.rite.kind);
+    // 跟著動作的姿勢：跪下、坐下胯往下沉，鞠躬時頭繞著胯往前彎、低頭往下看（照 ritePose 的角度，跟角色一樣）
+    const r = this.rite;
+    const pose = r ? ritePose(r, Date.now() / 1000 - r.at) : null;
+    const w = pose?.weight ?? 0;
+    const bend = ((pose?.torso ?? 0) + 0) * w;
+    const drop = HIP_H * ((pose?.kneel ?? 0) * 0.32 + (pose?.sit ?? 0) * (pose?.seat ?? 0)) * w;
+    const up = EYE_HEIGHT - HIP_H; // 胯到眼睛
+    const hf = Math.sin(bend) * up; // 頭往前多少
+    const hy = HIP_H - drop + Math.cos(bend) * up;
     const breath = Math.sin((performance.now() / 1000 / IMMERSIVE_BREATH) * Math.PI * 2) * IMMERSIVE_SWAY;
-    const y = feet + (seated ? EYE_HEIGHT * 0.62 : EYE_HEIGHT) + breath;
-    this.camera.position.set(this.eye.x, y, this.eye.z);
-    const p = this.ritePitch - 0.08;
-    this.camera.lookAt(this.eye.x + Math.sin(h) * Math.cos(p), y + Math.sin(p), this.eye.z + Math.cos(h) * Math.cos(p));
+    const y = feet + hy + breath;
+    const fx = Math.sin(h - this.riteYaw); // 頭往前彎的方向是人物面對的方向（不跟著拖曳轉頭）
+    const fz = Math.cos(h - this.riteYaw);
+    this.camera.position.set(this.eye.x + fx * hf, y, this.eye.z + fz * hf);
+    const p = this.ritePitch - 0.08 - bend - (pose?.head ?? 0) * w;
+    const c = this.camera.position;
+    this.camera.lookAt(c.x + Math.sin(h) * Math.cos(p), c.y + Math.sin(p), c.z + Math.cos(h) * Math.cos(p));
   }
 
   private riteCamera(dt: number) {
@@ -3760,12 +3777,12 @@ export class CityScene {
       look.set(land.x, feet + 0.02, land.z);
       follow = JIAO_CAM.follow;
     }
-    // 燒金紙：特寫爐口（人物前方約 0.6、高 0.55），從人物左後方斜斜看過去，火冒起來後再停一會兒
+    // 燒金紙（使用者要看得到手上那疊金紙和一張一張飛進爐口）：從人物右側面、稍微靠前拍側臉，看手和爐口中間——
+    // 一邊是捧著的金紙、往前是爐口，紙飛過去的路線整條在畫面裡；最後一張進爐後再停一下
     const tp = r?.kind === 'paper' ? Date.now() / 1000 - r.at : -1;
-    if (r && tp >= 0 && tp < PAPER_IN + JIAO_HOLD) {
-      const mouth = { x: this.eye.x + f.x * 0.6, z: this.eye.z + f.z * 0.6 };
-      want.set(this.eye.x + f.z * 0.7 - f.x * 0.3, feet + 0.65, this.eye.z - f.x * 0.7 - f.z * 0.3);
-      look.set(mouth.x, feet + 0.5, mouth.z);
+    if (r && tp >= 0 && tp < PAPER_LAST + 1) {
+      want.set(this.eye.x - f.x * PAPER_CAM.back - f.z * PAPER_CAM.side, feet + PAPER_CAM.up, this.eye.z - f.z * PAPER_CAM.back + f.x * PAPER_CAM.side);
+      look.set(this.eye.x + f.x * PAPER_CAM.ahead, feet + PAPER_CAM.look, this.eye.z + f.z * PAPER_CAM.ahead);
       follow = JIAO_CAM.follow;
     }
     // 使用者拖曳、滾輪：把鏡頭繞人物轉 riteYaw、離人物的距離乘 riteZoom（擲筊特寫時不套用）
@@ -3790,7 +3807,8 @@ export class CityScene {
     this.riteCam.look.lerp(look, s);
     this.camera.position.copy(this.riteCam.pos);
     this.camera.lookAt(this.riteCam.look);
-    if (follow === RITE_CAM.follow) this.camera.rotateY(-RITE_CAM.shift * this.riteSide); // 特寫筊時不偏，筊在正中間
+    // 往旁邊轉一點讓人物落在畫面左半邊（面板靠右）；從前面拍時左右是反的（截圖：打坐時人物被面板蓋住）。特寫筊、金紙時不偏
+    if (follow === RITE_CAM.follow) this.camera.rotateY(-RITE_CAM.shift * this.riteSide * (ahead > 0 ? -1 : 1));
   }
 
 
@@ -5149,11 +5167,16 @@ export class CityScene {
     }
     pos.y = base + (this.groundAt(pos, feet) + EYE_HEIGHT - base) * Math.min(1, dt * 12) + this.jumpY;
     // 狙擊鏡：從眼睛看出去（第三人稱也是）、視角拉窄；聖地面板開著時鏡頭在人物前側方（riteCamera）
+    // 臨場模式只在靜下來時用第一人稱（祈禱、打坐、坐長椅、沒在做動作）；擲筊、燒金紙、拜、敲木魚這些看得到動作才有臨場感，
+    // 照樣用第三人稱特寫（使用者回報有些動作在臨場模式反而沒有臨場感：第一人稱看不到人物和道具），做完再回第一人稱
     if (this.riteView) {
-      if (this.immersive) this.immersiveCamera();
+      this.firstPerson = this.immersive && !this.autoWalk && (!this.rite || IMMERSIVE_RITES.includes(this.rite.kind) || riteOver(this.rite, Date.now() / 1000));
+      if (this.firstPerson) this.immersiveCamera();
       else this.riteCamera(dt);
+    } else {
+      this.firstPerson = false;
+      this.camera.position.copy(this.scoped ? this.eye : this.viewpoint(look));
     }
-    else this.camera.position.copy(this.scoped ? this.eye : this.viewpoint(look));
     const fov = this.scoped ? SCOPE_FOV : walkFov(this.camera.aspect);
     if (this.camera.fov !== fov) {
       this.camera.fov = fov;
@@ -5197,7 +5220,7 @@ export class CityScene {
     const a = this.avatar;
     if (!a) return;
     const cam = this.camera.position;
-    a.root.visible = (this.thirdPerson || !!this.rite || this.riteView) && Math.hypot(cam.x - this.eye.x, cam.z - this.eye.z) > AVATAR_HIDE_WITHIN;
+    a.root.visible = !this.firstPerson && (this.thirdPerson || !!this.rite || this.riteView) && Math.hypot(cam.x - this.eye.x, cam.z - this.eye.z) > AVATAR_HIDE_WITHIN;
     a.root.position.set(this.eye.x, this.eye.y - EYE_HEIGHT, this.eye.z);
     a.root.rotation.z = 0; // 坐摩托車時跟著車傾斜過（S43），坐後座被炸死復活後不會一直斜著
     if (move) {

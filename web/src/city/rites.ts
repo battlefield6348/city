@@ -47,9 +47,15 @@ const SIT_IN = 0.8; // 坐下、站起來幾秒
 // 盤坐時身體下沉幾成腿長：胯要留在拜墊（約 0.035 高）上面、腿有厚度——0.95 時腿和屁股都埋進地板（使用者回報被地板吃掉）
 const SIT_SEAT = 0.6;
 const JIAO_SECONDS = 6;
-export const PAPER_RELEASE = 1.4; // 燒金紙：金紙離手（之後飛進爐口）
-export const PAPER_IN = 1.9; // 金紙進到爐口、火冒起來
-const PAPER_SECONDS = 3.2; // 擲筊：筊在地上停到這時候才收
+// 燒金紙（使用者要手上一疊、一張一張飛進去、最後手上才空）：PAPER_RELEASE 開始送第一張，之後每 PAPER_STAGGER 秒送一張，
+// 每張飛 PAPER_FLY 秒進爐口；第一張進爐（PAPER_IN）火冒起來，最後一張進爐（PAPER_LAST）手上空了、手放下
+export const PAPER_SHEETS = 16;
+export const PAPER_RELEASE = 1.0;
+export const PAPER_STAGGER = 0.17;
+export const PAPER_FLY = 0.55;
+export const PAPER_IN = PAPER_RELEASE + PAPER_FLY;
+export const PAPER_LAST = PAPER_RELEASE + (PAPER_SHEETS - 1) * PAPER_STAGGER + PAPER_FLY;
+const PAPER_SECONDS = PAPER_LAST + 0.8; // 擲筊：筊在地上停到這時候才收
 const JIAO_BODY = 2.3; // 擲筊的手勢做完
 export const JIAO_RELEASE = 1.25; // 筊離手
 const JIAO_ROLL = 0.35; // 落地後翻滾、停穩
@@ -140,11 +146,13 @@ export function ritePose(r: Pick<Rite, 'kind' | 'n'>, t: number): RitePose {
       return { torso: 0.75 * w, head: 0.15 * w, armX: -1.15 * hands, armIn: 0.5 * hands, kneel: 0, sit: 0, seat: 0, weight: edge(t, d), incense: false };
     }
     case 'paper': {
-      // 0～0.6 秒捧起來、0.6～PAPER_RELEASE 往前送（手往前伸、身體微傾），之後收回
+      // 0～0.6 秒捧起來、往前伸到爐口前；送紙時每送一張手腕往前輕輕一推；最後一張進爐後手放下
       const lift = nr(t / 0.6);
-      const push = nr((t - 0.6) / (PAPER_RELEASE - 0.6)) * (1 - nr((t - PAPER_RELEASE - 0.4) / 0.6));
-      const down = nr((t - PAPER_SECONDS + 0.6) / 0.6);
-      return { ...REST, torso: 0.3 * push, armX: (-0.9 - 0.6 * push) * lift * (1 - down), armIn: 0.45 * lift * (1 - down), weight: edge(t, d) };
+      const reach = nr((t - 0.4) / 0.6);
+      const k = (t - PAPER_RELEASE) / PAPER_STAGGER;
+      const flick = t >= PAPER_RELEASE && t < PAPER_LAST - PAPER_FLY + PAPER_STAGGER ? Math.max(0, Math.sin((k % 1) * Math.PI)) * 0.15 : 0;
+      const down = nr((t - PAPER_LAST) / 0.6);
+      return { ...REST, torso: 0.2 * reach * (1 - down), armX: (-0.9 - 0.45 * reach - flick) * lift * (1 - down), armIn: 0.45 * lift * (1 - down), weight: edge(t, d) };
     }
     case 'palms': {
       // 0～0.55 秒合掌、0.7～2.3 秒微微鞠躬、2.45～3.1 秒放下

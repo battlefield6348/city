@@ -3,7 +3,7 @@
 // 聖地前的拜墊也在這裡畫（sacredModel 的建築本地座標）。
 import * as THREE from 'three';
 
-import { jiaoCups, PAPER_IN, PAPER_RELEASE, RITE_SPOTS, riteOver, ritePose, type Rite } from './rites';
+import { jiaoCups, PAPER_FLY, PAPER_LAST, PAPER_RELEASE, PAPER_SHEETS, PAPER_STAGGER, RITE_SPOTS, riteOver, ritePose, type Rite } from './rites';
 import type { SiteKind } from './suburbs';
 
 interface Bones {
@@ -107,8 +107,7 @@ function makeFish(): THREE.Group {
 }
 
 // 金紙（使用者要一整疊很多張）：PAPER_SHEETS 張金黃色的薄紙疊起來、每張歪一點，中間一塊紅色印記；
-// 每張是一個子物件（名稱 sheet），丟出去時各自散開
-const PAPER_SHEETS = 16;
+// 每張是一個子物件（名稱 sheet），從最上面一張一張飛進爐口
 function makePaper(): THREE.Group {
   const g = new THREE.Group();
   const sheetGeo = new THREE.BoxGeometry(0.11, 0.002, 0.075);
@@ -256,28 +255,36 @@ export function poseRite(root: THREE.Object3D, rite: Rite | null, now: number, t
     rr.beads = null;
   }
 
-  // 金紙：先捧在兩手間，PAPER_RELEASE 離手後往前方的爐口飛（角色本地 +z、往上一點），PAPER_IN 時進爐消失
-  if (rite.kind === 'paper' && t < PAPER_IN) {
+  // 金紙：一整疊捧在兩手間；從最上面一張開始，每 PAPER_STAGGER 秒一張飛進前方的爐口（PAPER_FLY 秒，中間拋高一點、翻轉），
+  // 進爐就藏起來，手上那疊跟著變薄；最後一張進爐（PAPER_LAST）整疊收掉
+  if (rite.kind === 'paper' && t < PAPER_LAST) {
     if (!rr.paper) root.add((rr.paper = makePaper()));
-    if (t < PAPER_RELEASE) {
-      handsAt(root, b, rr.paper.position);
-      rr.paper.position.z += 0.03;
-      rr.paper.rotation.set(-0.3, 0, 0);
-    } else {
-      const u = (t - PAPER_RELEASE) / (PAPER_IN - PAPER_RELEASE);
-      const s = root.scale.x || 1;
-      // 從手上（約胸口前 0.12）飛到前方 PAPER_REACH 場景單位、爐口高度，中間拋高一點
-      rr.paper.position.set(0, 0.25 + (PAPER_MOUTH / s - 0.25) * u + Math.sin(u * Math.PI) * 0.12, 0.12 + (PAPER_REACH / s - 0.12) * u);
-      rr.paper.rotation.set(-0.3, 0, 0);
-      // 一張一張散開：越上面的飛得越散、翻得越多，快到爐口再收攏進去
-      rr.paper.children.forEach((c, i) => {
-        const k = i / PAPER_SHEETS - 0.5;
-        const spread = Math.sin(u * Math.PI);
-        const base = c.userData.base as { y: number; ry: number };
-        c.position.set(k * 0.12 * spread, base.y + k * 0.08 * spread, Math.abs(k) * 0.05 * spread);
-        c.rotation.set(k * 2.5 * spread, base.ry + k * 3 * spread, k * 1.5 * spread);
-      });
-    }
+    const g = rr.paper;
+    handsAt(root, b, g.position);
+    g.position.z += 0.04;
+    g.position.y += 0.03; // 捧在手上面一點，側面看不會被手臂擋住
+    g.rotation.set(0, 0, 0);
+    const s = root.scale.x || 1;
+    const mouth = vec.set(0, PAPER_MOUTH / s, PAPER_REACH / s).sub(g.position); // 爐口在這疊的座標
+    g.children.forEach((c, i) => {
+      const base = c.userData.base as { y: number; ry: number };
+      const launch = PAPER_RELEASE + (PAPER_SHEETS - 1 - i) * PAPER_STAGGER; // 最上面（i 最大）先飛
+      const u = (t - launch) / PAPER_FLY;
+      if (u < 0) {
+        c.visible = true;
+        c.position.set(0, base.y, 0);
+        c.rotation.set(-0.3, base.ry, 0);
+        return;
+      }
+      if (u >= 1) {
+        c.visible = false;
+        return;
+      }
+      c.visible = true;
+      const side = ((i * 7) % 5) / 5 - 0.4; // 每張飛的路線左右偏一點
+      c.position.set(mouth.x * u + side * 0.05 * Math.sin(u * Math.PI), base.y + mouth.y * u + Math.sin(u * Math.PI) * 0.1, mouth.z * u);
+      c.rotation.set(-0.3 - u * 2.2, base.ry + side * 2 * u, side * 1.5 * u);
+    });
   } else if (rr.paper) {
     dropProp(rr.paper);
     rr.paper = null;
