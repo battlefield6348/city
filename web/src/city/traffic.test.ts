@@ -78,6 +78,16 @@ function run(tr: Traffic, seconds: number, check: (t: number) => void, t0 = 0) {
 }
 
 describe('traffic', () => {
+  it('車款輪流分：車數夠的話每一款都有，各款台數最多差 1（S48）', () => {
+    for (const layout of cities(10)) {
+      const tr = createTraffic(layout, 1, 8);
+      if (tr.cars.length < 8) continue;
+      const n = Array.from({ length: 8 }, (_, v) => tr.cars.filter((c) => c.variant === v).length);
+      expect(Math.min(...n)).toBeGreaterThan(0);
+      expect(Math.max(...n) - Math.min(...n)).toBeLessThanOrEqual(1);
+    }
+  });
+
   const layouts = cities(20);
 
   it('車永遠在路面上；在路段上時走右側車道', () => {

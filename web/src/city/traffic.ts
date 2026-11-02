@@ -151,11 +151,12 @@ export function createTraffic(layout: CityLayout, seed: number, variants: number
     const j = Math.floor(rand(tr) * (i + 1));
     [pool[i], pool[j]] = [pool[j]!, pool[i]!];
   }
-  for (const lane of pool.slice(0, Math.min(MAX_CARS, layout.roads.length))) {
+  pool.slice(0, Math.min(MAX_CARS, layout.roads.length)).forEach((lane, k) => {
     // 有燈的車道只放在停止線前：放在停止線與路口之間的話，一開始就是紅燈也會開進路口
     const l = lanes[lane]!;
-    tr.cars.push({ id: tr.nextId++, lane, s: rand(tr) * (l.signal ? l.stopAt : l.length), turn: null, variant: Math.floor(rand(tr) * variants) });
-  }
+    // 車款輪流分（S48）：原本每台隨機抽，30 台裡跑車可能只抽到 1 台，被開走撞爛後整座城就沒有了（使用者回報找不到跑車）；車道已經洗牌過，位置照樣隨機
+    tr.cars.push({ id: tr.nextId++, lane, s: rand(tr) * (l.signal ? l.stopAt : l.length), turn: null, variant: k % variants });
+  });
   return tr;
 }
 
