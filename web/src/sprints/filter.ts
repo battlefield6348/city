@@ -3,7 +3,9 @@ import type { IssueStatus, IssueType } from '@/api/issues';
 // 開單時標註「需求還沒確認」用的標籤（iini-story 的格式），Backlog 會特別標出來
 export const NEEDS_CONFIRM = '待確認';
 
-export const needsConfirm = (labels: string[]) => labels.includes(NEEDS_CONFIRM);
+export function needsConfirm(labels: string[]): boolean {
+  return labels.includes(NEEDS_CONFIRM);
+}
 
 // Backlog 的篩選：類型、狀態、標籤多選（沒選＝不限；標籤是有任一個就符合），負責人單選（我的／未指派／某人，null＝不限）
 export interface BacklogFilter {

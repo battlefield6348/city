@@ -84,10 +84,12 @@ const assigneeOptions = computed(() => [
   { label: '未指派', value: 'none' as const },
   ...people.filterOptions
 ]);
-// 標籤選項：已載入的單用到的標籤，「待確認」排最前面
+// 「待確認」排最前面（標籤選項、列上的標籤共用；列上太多會被截斷，排前面才不會被切掉）
+const confirmFirst = (a: string, b: string) => Number(b === NEEDS_CONFIRM) - Number(a === NEEDS_CONFIRM);
+// 標籤選項：各區塊裡的單用到的標籤（不含 Backlog 不顯示的已完成單）
 const labelOptions = computed(() =>
-  [...new Set(issues.value.flatMap((i) => i.labels))]
-    .sort((a, b) => Number(b === NEEDS_CONFIRM) - Number(a === NEEDS_CONFIRM) || a.localeCompare(b))
+  [...new Set(sections.value.flatMap((sec) => sec.issues.flatMap((i) => i.labels)))]
+    .sort((a, b) => confirmFirst(a, b) || a.localeCompare(b))
     .map((l) => ({ label: l, value: l }))
 );
 const sections = computed(() =>
@@ -276,7 +278,7 @@ onBeforeUnmount(offChange);
         <n-tag size="tiny">{{ TYPE_LABELS[i.type] }}</n-tag>
         <span class="summary" @click="open(i.key)">{{ i.summary }}</span>
         <span v-if="i.labels.length" class="labels" data-testid="row-labels" :title="i.labels.join('、')">
-          <n-tag v-for="l in i.labels" :key="l" size="tiny" :type="l === NEEDS_CONFIRM ? 'warning' : 'default'" :strong="l === NEEDS_CONFIRM">{{ l }}</n-tag>
+          <n-tag v-for="l in [...i.labels].sort(confirmFirst)" :key="l" size="tiny" :type="l === NEEDS_CONFIRM ? 'warning' : 'default'" :strong="l === NEEDS_CONFIRM">{{ l }}</n-tag>
         </span>
         <span v-if="i.parent_key" class="parent muted" data-testid="row-parent" :title="parentLabel(i.parent_key)">
           {{ parentLabel(i.parent_key) }}
@@ -341,7 +343,7 @@ onBeforeUnmount(offChange);
   padding: 6px 8px;
   border-bottom: 1px solid var(--iini-border);
 }
-/* 有「待確認」標籤：左邊一條橘色邊線，捲動時一眼看得到 */
+/* 有「待確認」標籤：左邊一條 warning 色（橘色）邊線，捲動時一眼看得到 */
 .row--confirm {
   box-shadow: inset 4px 0 0 var(--confirm-color);
 }
