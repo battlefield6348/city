@@ -792,10 +792,15 @@ const KIT_URLS: Record<ModelKit, string> = {
 const DECOR_URL = KIT_URLS.suburban;
 // 城裡街道的零件（S44）：Kenney City Kit Roads（CC0），只放用到的幾塊；方向與拼法見 roadTiles.ts
 const ROAD_URL = `${import.meta.env.BASE_URL}models/city-kit-roads/`;
-const ROAD_TILES: Record<TileKind, string> = {
-  straight: 'road-straight', crossing: 'road-crossing', tee: 'road-intersection', cross: 'road-crossroad', corner: 'road-bend-square', end: 'road-end'
+// lamp、signal（S44-3）：路燈（彎頭，燈臂往 −z）、紅綠燈（燈箱在桿頂、往 −x 偏一點，燈面只有 −x 那面、背面是窄支架——量外框以為是 ±z，截圖看到轉反兩次）
+const ROAD_TILES: Record<TileKind | 'lamp' | 'signal', string> = {
+  straight: 'road-straight', crossing: 'road-crossing', tee: 'road-intersection', cross: 'road-crossroad', corner: 'road-bend-square', end: 'road-end',
+  lamp: 'light-curved', signal: 'traffic-light'
 };
-type RoadKit = Record<TileKind, KitMesh[]>;
+type RoadKit = Record<keyof typeof ROAD_TILES, KitMesh[]>;
+const LAMP_SCALE = 2 / 0.675; // 路燈模型高 0.675，放大到原本的 2（約 7.5 公尺）；燈臂伸出約 0.59
+const SIGNAL_SCALE = 1.1 / 0.515; // 紅綠燈模型高 0.515，放大到原本的桿加燈箱 1.1
+const SIGNAL_HEAD = { x: -0.024, y: 0.44, step: 0.045, depth: 0.098 }; // 燈箱中心（模型座標）、三顆燈的間距、燈箱沿燈面方向（x）的厚度
 // 高架、匝道、地下道的配色（S44-2，從 City Kit Roads 的貼圖取：柏油、車道線、路緣頂與側面、橋墩），白天夜晚共用（街道零件的貼圖本來就不分）
 const KR = { asphalt: '#666b80', line: '#9da4c4', curb: '#bdc6ee', side: '#7d829c', pillar: '#767b98', ceiling: '#5d6175' };
 const TILE_Y = -0.008; // 零件柏油面高 0.01：壓低一點讓柏油面剛好在地面上方（跟地面同高會閃），路緣條高出 1 公分
@@ -1234,7 +1239,7 @@ export class CityScene {
     Promise.all(kinds.map((k) => loadMeshes(loader, DECOR_URL + DECOR_MODELS[k].file)))
       .then((decor) => this.useKit(Object.fromEntries(kinds.map((k, i) => [k, decor[i]!])) as DecorKit, disposeKit, (k) => (this.decorKit = k)))
       .catch((err) => console.error('街景裝飾模型載入失敗，不畫樹', err));
-    const tiles = Object.keys(ROAD_TILES) as TileKind[];
+    const tiles = Object.keys(ROAD_TILES) as (keyof RoadKit)[];
     Promise.all(tiles.map((k) => loadMeshes(loader, `${ROAD_URL}${ROAD_TILES[k]}.glb`)))
       .then((all) => this.useKit(Object.fromEntries(tiles.map((k, i) => [k, all[i]!])) as RoadKit, disposeKit, (k) => (this.roadKit = k)))
       .catch((err) => console.error('街道零件載入失敗，照舊畫標線', err));
@@ -4808,14 +4813,20 @@ export class CityScene {
     const lamps = lampPosts(layout);
 
     // 路燈：燈桿、往路面伸出去的橫桿、燈頭（不受光照，夜晚看起來亮著），夜晚再加一圈地上的光暈
-    const reach = 0.45;
+    // S44-3：有零件時桿子與燈臂用 Kenney 的彎頭路燈（燈臂原本朝 −z，轉到 (dx, dz)），燈頭照舊貼在燈臂末端下面
+    const reach = kit ? 0.5 : 0.45;
     const poleH = 2;
-    const poles: Decor[] = lamps.flatMap((l) => [
+    const poles: Decor[] = kit ? [] : lamps.flatMap((l) => [
       { x: l.x, y: poleH / 2, z: l.z, sx: 0.07, sy: poleH, sz: 0.07 },
       { x: l.x + (l.dx * reach) / 2, y: poleH, z: l.z + (l.dz * reach) / 2, sx: l.dx ? reach : 0.05, sy: 0.05, sz: l.dz ? reach : 0.05 }
     ]);
+    if (kit) {
+      const items = lamps.map((l) => ({ x: l.x, y: 0, z: l.z, sx: LAMP_SCALE, sy: LAMP_SCALE, sz: LAMP_SCALE, ry: Math.atan2(-l.dx, -l.dz) }));
+      for (const km of kit.lamp) this.addDecor(km.geo.clone(), new THREE.MeshLambertMaterial({ map: km.map, color: km.color }), items, true);
+    }
+    const headY = kit ? 0.575 * LAMP_SCALE - 0.03 : poleH - 0.04;
     this.addDecor(box, new THREE.MeshBasicMaterial({ color: st.lamp }), lamps.map((l) => (
-      { x: l.x + l.dx * reach, y: poleH - 0.04, z: l.z + l.dz * reach, sx: 0.3, sy: 0.06, sz: 0.3 }
+      { x: l.x + l.dx * reach, y: headY, z: l.z + l.dz * reach, sx: kit ? 0.18 : 0.3, sy: 0.04, sz: kit ? 0.18 : 0.3 }
     )));
     if (st.glow > 0) {
       const glow = new THREE.MeshBasicMaterial({
@@ -4826,13 +4837,37 @@ export class CityScene {
     }
 
     // 路燈與紅綠燈的桿子同一個材質，一起畫
-    poles.push(...this.addSignals(layout.signals, box));
+    poles.push(...this.addSignals(layout.signals, box, kit?.signal));
     this.addDecor(box, lambert(st.pole), poles, true);
   }
 
   // 紅綠燈（位置由 layout 選好）：燈頭兩面都有燈。這裡只畫燈，桿子與燈箱回傳給 addStreets 跟路燈桿一起畫
-  private addSignals(posts: SignalPost[], box: THREE.BoxGeometry): Decor[] {
+  // S44-3：有零件時桿子與燈箱用 Kenney 的紅綠燈模型（燈面原本朝 −x，轉到朝 +x 或 +z），燈照舊是自己的、從燈箱前後兩面凸出來（背面也看得到燈號）
+  private addSignals(posts: SignalPost[], box: THREE.BoxGeometry, model?: KitMesh[]): Decor[] {
     if (!posts.length) return [];
+    if (model) {
+      const ry = (p: SignalPost) => (p.axis === 'ew' ? Math.PI : Math.PI / 2); // 把 −x 的燈面轉到 +x（東西向）或 +z（南北向）
+      const items = posts.map((p) => ({ x: p.x, y: 0, z: p.z, sx: SIGNAL_SCALE, sy: SIGNAL_SCALE, sz: SIGNAL_SCALE, ry: ry(p) }));
+      for (const km of model) this.addDecor(km.geo.clone(), new THREE.MeshLambertMaterial({ map: km.map, color: km.color }), items, true);
+      const lights: { axis: 'ew' | 'ns'; color: SignalColor }[] = [];
+      const items2: Decor[] = [];
+      const h = SIGNAL_HEAD;
+      for (const p of posts) {
+        const r = ry(p);
+        // 燈箱中心在模型的 (h.x, h.y, 0)：照 rotateY 轉過去
+        const cx = p.x + h.x * SIGNAL_SCALE * Math.cos(r);
+        const cz = p.z - h.x * SIGNAL_SCALE * Math.sin(r);
+        (['red', 'yellow', 'green'] as const).forEach((color, i) => {
+          lights.push({ axis: p.axis, color });
+          items2.push({ x: cx, y: (h.y + (1 - i) * h.step) * SIGNAL_SCALE, z: cz, sx: h.depth * SIGNAL_SCALE + 0.02, sy: 0.06, sz: 0.06, ry: r, color: new THREE.Color(SIGNAL_OFF) });
+        });
+      }
+      const mesh = this.addDecor(box, new THREE.MeshBasicMaterial(), items2)!;
+      this.signals = { mesh, lights };
+      this.signalPhase = '';
+      this.updateSignals();
+      return [];
+    }
     // 照真實比例：桿高約 3 公尺、燈箱約 1.1 公尺、一顆燈約 26 公分
     const poleH = 0.8;
     const headH = 0.3;
