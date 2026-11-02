@@ -23,9 +23,9 @@
 - `groupByEpic.ts`：`groupByEpic(items, epics)` 依清單 API 的 `epic_key` 分組（大型工作本身歸在自己的區塊），回傳 `{ key, name, status, items }[]`，區塊裡大型工作本身排第一列（使用者決定）、其他照傳入順序；單數多的在前、一樣多依單號，「未分類」（`key: null`）永遠最後（使用者決定）；看板泳道與單清單分區塊共用
 - `groupByEpic.test.ts`：分組、排序、未分類最後、大型工作歸自己且排第一列、找不到名稱用單號（`npm test`）
 - `useGroupPrefs.ts`：`useGroupPrefs(prefix)` 回傳 `{ grouped, collapsed, toggle }`，存在 localStorage 的 `<prefix>.groupByEpic`（`'0'` 是關，其他都算開）與 `<prefix>.collapsed`（JSON 字串陣列）；存的值壞了（不是 JSON、不是陣列）當作沒存，不能讓頁面在 setup 就丟例外；`groupId(key)` 把未分類的 `null` 轉成 `'__none'`。看板（`iini.board`）與單清單（`iini.issues`）共用
-- `IssueCreateModal.vue`：新增單（類型、標題、父層；S51-2 起另有選填的負責人〔`people.assigneeOptions`〕、優先度〔預設 Medium〕、Sprint〔只有 `SPRINT_TYPES` 能選、候選是沒結束的 Sprint；類型換成大型工作或子任務時清掉〕）；父層候選在打開與換類型時向 `/api/issues?type=...` 查（不受清單篩選影響，`candidateSeq` 只採用最後一次）；送出前檢查空白標題與子任務父層；`saving` 防重送；「建立」與「建立並繼續新增」：emit `created(issue, keepOpen)`，繼續新增時留在表單、清空標題、保留類型／父層／負責人／優先度／Sprint 並聚焦標題，失敗保留輸入
+- `IssueCreateModal.vue`：新增單（類型、標題、父層；S51-2 起另有折疊在「更多欄位」的選填負責人〔`people.assigneeOptions`〕、優先度〔預設 Medium〕、Sprint〔只有 `SPRINT_TYPES` 能選、候選是沒結束的 Sprint；類型換成大型工作或子任務時清掉〕）；父層候選在打開與換類型時向 `/api/issues?type=...` 查（不受清單篩選影響，`candidateSeq` 只採用最後一次）；送出前檢查空白標題與子任務父層；`saving` 防重送；「建立」與「建立並繼續新增」：emit `created(issue, keepOpen)`，繼續新增時留在表單、清空標題、保留類型／父層／負責人／優先度／Sprint 並聚焦標題，失敗保留輸入
 
-- `IssueAssigneeSelect.vue`：單清單與 Backlog 共用的負責人選擇器，props `issueKey`、`assigneeId`、`saving`；emit `change(id)`、`editing(open)`，由父層 PATCH 與管理即時同步；只列可指派帳號，舊負責人仍可顯示但 disabled。下拉第一項「指派給我」指派目前登入者，已是自己時停用此項，檢視者只顯示名字。
+- `IssueAssigneeSelect.vue`：單清單與 Backlog 共用的負責人選擇器，props `issueKey`、`assigneeId`、`saving`；emit `change(id)`、`editing(open)`，由父層 PATCH 與管理即時同步；只列可指派帳號，舊負責人仍顯示姓名與停用／檢視者原因但 disabled。下拉第一項「指派給我」指派目前登入者，已是自己時停用此項，檢視者只顯示名字。
 - `IssueDetail.vue` 的負責人下拉第一項同步提供「指派給我」，`savingAssignee` 避免選人與快捷動作重複送出。
 
 - `IssueTypeTag.vue`：六種工單類型的固定彩色文字標籤，共用於單清單、Backlog、看板、詳情類型選單；顏色取 `App.vue` 的 `--iini-type-*` 淺深色變數，名稱沿用 `TYPE_LABELS`。

@@ -44,22 +44,22 @@ const renderSeq = ref(0);
 let loadSeq = 0;
 let disposed = false;
 let pendingLoad = false;
-const editingAssignee = ref<string | null>(null);
-const savingAssignees = reactive(new Set<string>());
+const editingRow = ref<string | null>(null);
+const savingRows = reactive(new Set<string>());
 function flushLoad() {
-  if (!disposed && pendingLoad && !editingAssignee.value && !savingAssignees.size) {
+  if (!disposed && pendingLoad && !editingRow.value && !savingRows.size) {
     pendingLoad = false;
     void load(true);
   }
 }
-function assigneeEditing(key: string, open: boolean) {
-  editingAssignee.value = open ? key : editingAssignee.value === key ? null : editingAssignee.value;
+function rowEditing(key: string, open: boolean) {
+  editingRow.value = open ? key : editingRow.value === key ? null : editingRow.value;
   queueMicrotask(flushLoad);
 }
 onBeforeUnmount(() => { disposed = true; loadSeq++; });
 async function load(quiet = false) {
   if (disposed) return;
-  if (editingAssignee.value || savingAssignees.size) { pendingLoad = true; return; }
+  if (editingRow.value || savingRows.size) { pendingLoad = true; return; }
   const seq = ++loadSeq;
   if (!quiet) loading.value = true;
   try {
@@ -73,7 +73,7 @@ async function load(quiet = false) {
       ...open.map((s) => api<IssueSummary[]>('GET', `/issues?sprint=${s.id}&type=${types}`))
     ]);
     if (seq !== loadSeq || disposed) return;
-    if (editingAssignee.value || savingAssignees.size) { pendingLoad = true; return; }
+    if (editingRow.value || savingRows.size) { pendingLoad = true; return; }
     sprints.value = open;
     issues.value = lists.flat();
     epicSummaries.value = new Map(epics.map((e) => [e.key, e.summary]));
@@ -133,43 +133,30 @@ const moveOptions = computed(() => [
   { label: 'Backlog', value: BACKLOG as number | typeof BACKLOG }
 ]);
 
-async function move(issue: IssueSummary, sprintId: number | null) {
-  // 進行中的重抓可能讀到移動之前的資料，讓它作廢
-  loadSeq++;
-  loading.value = false;
-  try {
-    await api('PATCH', `/issues/${issue.key}`, { sprint_id: sprintId });
-    issue.sprint_id = sprintId;
-  } catch (e) {
-    message.error((e as Error).message);
-  }
+function move(issue: IssueSummary, sprintId: number | null) {
+  if (issue.sprint_id !== sprintId) void patchRow(issue, { sprint_id: sprintId });
 }
 
-// 列上直接改優先度，改完那一列跟著重新排序
-async function setPriority(issue: IssueSummary, priority: IssuePriority) {
-  loadSeq++;
-  loading.value = false;
-  try {
-    await api('PATCH', `/issues/${issue.key}`, { priority });
-    issue.priority = priority;
-  } catch (e) {
-    message.error((e as Error).message);
-  }
+// 所有列上修改共用儲存追蹤，避免重抓替換清單後仍更新舊物件。
+function setPriority(issue: IssueSummary, priority: IssuePriority) {
+  if (issue.priority !== priority) void patchRow(issue, { priority });
 }
-
-async function setAssignee(issue: IssueSummary, id: number | null) {
-  if (!auth.canEdit || savingAssignees.has(issue.key) || issue.assignee_id === id) return;
-  savingAssignees.add(issue.key);
-  editingAssignee.value = null;
+function setAssignee(issue: IssueSummary, id: number | null) {
+  if (issue.assignee_id !== id) void patchRow(issue, { assignee_id: id });
+}
+async function patchRow(issue: IssueSummary, fields: Partial<Pick<IssueSummary, 'sprint_id' | 'priority' | 'assignee_id'>>) {
+  if (!auth.canEdit || savingRows.has(issue.key)) return;
+  savingRows.add(issue.key);
+  editingRow.value = null;
   loadSeq++;
   loading.value = false;
   try {
-    const updated = await api<IssueDetail>('PATCH', `/issues/${issue.key}`, { assignee_id: id });
+    const updated = await api<IssueDetail>('PATCH', `/issues/${issue.key}`, fields);
     if (!disposed) { onUpdated(updated); message.success(`已更新 ${issue.key}`); }
   } catch (e) {
     if (!disposed) message.error((e as Error).message);
   } finally {
-    savingAssignees.delete(issue.key);
+    savingRows.delete(issue.key);
     pendingLoad = true;
     flushLoad();
   }
@@ -328,22 +315,24 @@ onBeforeUnmount(offChange);
           :options="priorityOptions"
           size="small"
           style="width: 105px"
-          :disabled="!auth.canEdit"
+          :disabled="!auth.canEdit || savingRows.has(i.key)"
+          @update:show="(open) => rowEditing(`${i.key}:priority`, open)"
           data-testid="row-priority"
           @update:value="(v: IssuePriority) => setPriority(i, v)"
         />
         <span class="status"><n-tag size="small" :type="STATUS_TAG[i.status]">{{ STATUS_LABELS[i.status] }}</n-tag></span>
         <span class="points" title="點數" data-testid="row-points">{{ i.story_points ?? '' }}</span>
         <issue-assignee-select
-          :issue-key="i.key" :assignee-id="i.assignee_id" :saving="savingAssignees.has(i.key)"
-          @change="(id) => setAssignee(i, id)" @editing="(open) => assigneeEditing(i.key, open)"
+          :issue-key="i.key" :assignee-id="i.assignee_id" :saving="savingRows.has(i.key)"
+          @change="(id) => setAssignee(i, id)" @editing="(open) => rowEditing(`${i.key}:assignee`, open)"
         />
         <n-select
           :value="inBacklog(i) ? BACKLOG : i.sprint_id!"
           :options="moveOptions"
           size="small"
           style="width: 150px"
-          :disabled="!auth.canEdit"
+          :disabled="!auth.canEdit || savingRows.has(i.key)"
+          @update:show="(open) => rowEditing(`${i.key}:sprint`, open)"
           @update:value="(v: number | 'backlog') => move(i, toSprintId(v))"
         />
       </div>

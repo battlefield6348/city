@@ -33,6 +33,8 @@
 
 - S51-4：看板負責人同步多選、支援搜尋與未指派，和 Backlog 共用 `matchesAssignee`；Sprint 點數不受篩選影響。
 
-- S51-5：Backlog 以 `IssueAssigneeSelect` 直接修改負責人／指派給我；`editingAssignee`、`savingAssignees` 期間延後即時重抓，結束後 quiet reload；唯讀交由共用元件及後端權限檢查。
+- S51-5：Backlog 以 `IssueAssigneeSelect` 直接修改負責人／指派給我；`editingRow`、`savingRows` 期間延後即時重抓，優先度／Sprint／負責人統一走 `patchRow`、依 key 更新當前清單；同列儲存中全部編輯入口停用，結束後 quiet reload；唯讀交由共用元件及後端權限檢查。
 
 - S51-7：單清單、Backlog、看板、城市的負責人選單以 `usePersonLabel` 顯示使用者圓點；看板卡片也顯示圓點與姓名。
+
+- S51 簡化：單清單 `setEditing` 統一選單開關與延後載入，狀態／優先度選項一次建立共用。

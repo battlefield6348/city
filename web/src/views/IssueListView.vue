@@ -201,6 +201,14 @@ async function restore(key: string) {
 }
 
 type QuickField = 'status' | 'priority' | 'assignee_id';
+const quickStatusOptions = toOptions(STATUS_LABELS);
+const quickPriorityOptions = toOptions(PRIORITY_LABELS);
+function setEditing(key: string, show: boolean) {
+  if (show) editing.value = key;
+  else if (editing.value === key) editing.value = null;
+  // 選值事件同一輪會啟動 PATCH，等它登記儲存中再處理背景更新。
+  queueMicrotask(flushLoad);
+}
 async function quickPatch(issue: IssueSummary, field: QuickField, value: string | number | null) {
   if (!auth.canEdit || filters.deleted || savingKeys.has(issue.key) || issue[field] === value) return;
   savingKeys.add(issue.key);
@@ -226,23 +234,15 @@ function quickCell(issue: IssueSummary, field: QuickField) {
   if (field === 'assignee_id') return h(IssueAssigneeSelect, {
     issueKey: issue.key, assigneeId: issue.assignee_id, saving: savingKeys.has(issue.key),
     onChange: (id: number | null) => { void quickPatch(issue, 'assignee_id', id); },
-    onEditing: (show: boolean) => {
-      const key = `${issue.key}:assignee_id`;
-      editing.value = show ? key : editing.value === key ? null : editing.value;
-      queueMicrotask(flushLoad);
-    }
+    onEditing: (show: boolean) => setEditing(`${issue.key}:assignee_id`, show)
   });
-  const options: SelectOption[] = field === 'status' ? toOptions(STATUS_LABELS) : toOptions(PRIORITY_LABELS);
+  const options: SelectOption[] = field === 'status' ? quickStatusOptions : quickPriorityOptions;
   const key = `${issue.key}:${field}`;
   return h('div', { onClick: (e: MouseEvent) => e.stopPropagation() }, [h(NSelect, {
     value: issue[field], options, show: editing.value === key, size: 'small',
     disabled: savingKeys.has(issue.key), loading: savingKeys.has(issue.key),
     'aria-label': `${issue.key} ${field === 'status' ? '狀態' : '優先度'}`,
-    onUpdateShow: (show: boolean) => {
-      editing.value = show ? key : editing.value === key ? null : editing.value;
-      // 選值事件同一輪會啟動 PATCH，等它登記儲存中再處理背景更新。
-      queueMicrotask(flushLoad);
-    },
+    onUpdateShow: (show: boolean) => setEditing(key, show),
     'onUpdate:value': (v: IssueStatus | IssuePriority | number | null) => { void quickPatch(issue, field, v); }
   })]);
 }

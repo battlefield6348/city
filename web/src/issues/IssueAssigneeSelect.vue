@@ -15,7 +15,8 @@ const open = ref(false);
 const options = computed<SelectOption[]>(() => {
   const list: SelectOption[] = [...people.assigneeOptions];
   if (props.assigneeId !== null && !list.some((o) => o.value === props.assigneeId)) {
-    list.unshift({ label: people.nameOf(props.assigneeId), value: props.assigneeId, disabled: true });
+    const why = people.people.find((p) => p.id === props.assigneeId)?.active ? '檢視者' : '停用';
+    list.unshift({ label: `${people.nameOf(props.assigneeId)}（${why}）`, value: props.assigneeId, disabled: true });
   }
   return auth.user ? [{ label: '指派給我', value: 'self', disabled: props.assigneeId === auth.user.id }, ...list] : list;
 });
@@ -54,5 +55,5 @@ watch(() => props.saving, (saving) => { if (saving) setOpen(false); });
 </template>
 
 <style scoped>
-.assignee-editor { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 140px; }
+.assignee-editor { min-width: 140px; }
 </style>

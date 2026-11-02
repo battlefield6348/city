@@ -14,11 +14,17 @@ const message = useMessage();
 const people = usePeopleStore();
 const { renderPersonLabel } = usePersonLabel();
 const auth = useAuthStore();
-const assigneeOptions = computed(() => auth.user ? [{ label: '指派給我', value: 'self' }, ...people.assigneeOptions] : people.assigneeOptions);
+const assigneeOptions = computed(() => auth.user ? [{ label: '指派給我', value: 'self', disabled: form.assignee_id === auth.user.id }, ...people.assigneeOptions] : people.assigneeOptions);
 function setAssignee(value: number | 'self' | null) { form.assignee_id = value === 'self' ? auth.user?.id ?? null : value; }
 const titleInput = ref<InputInst | null>(null);
-const form = reactive({ type: 'story' as IssueType, summary: '', parent_key: null as string | null,
-  assignee_id: null as number | null, priority: 'medium' as IssuePriority, sprint_id: null as number | null });
+const form = reactive({
+  type: 'story' as IssueType,
+  summary: '',
+  parent_key: null as string | null,
+  assignee_id: null as number | null,
+  priority: 'medium' as IssuePriority,
+  sprint_id: null as number | null
+});
 const saving = ref(false);
 const sprints = ref<Sprint[]>([]);
 const candidates = ref<IssueSummary[]>([]);
@@ -46,16 +52,21 @@ watch(() => form.type, () => {
 });
 async function save(keepOpen = false) {
   if (saving.value) return;
-  if (!form.summary.trim()) { message.error('請填寫標題'); titleInput.value?.focus(); return; }
-  if (form.type === 'subtask' && !form.parent_key) { message.error('子任務必須選擇父層'); return; }
+  if (!form.summary.trim()) {
+    message.error('請填寫標題');
+    titleInput.value?.focus();
+    return;
+  }
+  if (form.type === 'subtask' && !form.parent_key) {
+    message.error('子任務必須選擇父層');
+    return;
+  }
   saving.value = true;
   try {
     const issue = await api<IssueDetail>('POST', '/issues', { ...form, summary: form.summary.trim() });
     message.success(`已建立 ${issue.key}`);
-    if (keepOpen) {
-      form.summary = '';
-
-    } else show.value = false;
+    if (keepOpen) form.summary = '';
+    else show.value = false;
     emit('created', issue, keepOpen);
   } catch (e) {
     message.error((e as Error).message);
