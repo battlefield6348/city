@@ -1,6 +1,7 @@
 package issue_test
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -510,6 +511,59 @@ func TestCannotAssignViewer(t *testing.T) {
 	for _, p := range people {
 		if want := p.Username != "pm"; p.Assignable != want {
 			t.Errorf("%s 的 assignable 應為 %v", p.Username, want)
+		}
+	}
+}
+
+// 負責人複選（S51-3）：逗號分隔多個 id 是 OR，加 none 連未指派一起；跟其他條件是 AND；非法值 400；不會繞過軟刪除
+func TestAssigneeMultiFilter(t *testing.T) {
+	e := testutil.NewEnv(t, "issue")
+	aID := e.SeedUser("ruby", "ruby-pass", user.RoleMember)
+	bID := e.SeedUser("amy", "amy-pass", user.RoleMember)
+	cID := e.SeedUser("ken", "ken-pass", user.RoleMember)
+	token := e.Login("ruby", "ruby-pass")
+	a := create(t, e, token, map[string]any{"type": "task", "summary": "a", "assignee_id": aID})
+	b := create(t, e, token, map[string]any{"type": "bug", "summary": "b", "assignee_id": bID})
+	create(t, e, token, map[string]any{"type": "task", "summary": "c", "assignee_id": cID})
+	none := create(t, e, token, map[string]any{"type": "task", "summary": "none"})
+	gone := create(t, e, token, map[string]any{"type": "task", "summary": "gone", "assignee_id": aID})
+	e.SeedUser("boss", "boss-pass", user.RoleAdmin)
+	if w := e.Do("DELETE", "/api/issues/"+gone.Key, e.Login("boss", "boss-pass"), nil); w.Code != http.StatusNoContent && w.Code != http.StatusOK {
+		t.Fatalf("刪單失敗 %d: %s", w.Code, w.Body)
+	}
+
+	keys := func(query string) map[string]bool {
+		t.Helper()
+		var list []issueJSON
+		testutil.Decode(t, e.Do("GET", "/api/issues?"+query, token, nil), &list)
+		out := map[string]bool{}
+		for _, i := range list {
+			out[i.Key] = true
+		}
+		return out
+	}
+	want := func(query string, ks ...string) {
+		t.Helper()
+		got := keys(query)
+		if len(got) != len(ks) {
+			t.Errorf("%s 應回 %v，實際 %v", query, ks, got)
+			return
+		}
+		for _, k := range ks {
+			if !got[k] {
+				t.Errorf("%s 應含 %s，實際 %v", query, k, got)
+			}
+		}
+	}
+	want(fmt.Sprintf("assignee=%d", aID), a.Key) // 單值照舊；已刪除的 gone 不在裡面
+	want(fmt.Sprintf("assignee=%d,%d", aID, bID), a.Key, b.Key)
+	want(fmt.Sprintf("assignee=%d,none", aID), a.Key, none.Key)
+	want("assignee=none", none.Key)
+	want(fmt.Sprintf("assignee=%d,%d&type=bug", aID, bID), b.Key) // 跟類型是 AND
+	want(fmt.Sprintf("assignee=%d,none&type=bug", aID))           // 未指派那段也受其他條件限制（OR 有括號）
+	for _, bad := range []string{"abc", "1,x", "0", "-3", "1,,2"} {
+		if w := e.Do("GET", "/api/issues?assignee="+url.QueryEscape(bad), token, nil); w.Code != http.StatusBadRequest {
+			t.Errorf("assignee=%s 應 400，實際 %d", bad, w.Code)
 		}
 	}
 }

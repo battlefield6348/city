@@ -105,7 +105,7 @@ func splitParam(c *gin.Context, name string) []string {
 }
 
 // list 依條件列出單，依單號新到舊。
-// 參數：status、type（逗號分隔多個）、assignee（id 或 none）、label、parent（單號）、q（標題或單號關鍵字）、
+// 參數：status、type（逗號分隔多個）、assignee（逗號分隔 id 或 none）、label、parent（單號）、q（標題或單號關鍵字）、
 // sprint（id、none＝Backlog、active＝進行中的 Sprint）、deleted=only（只列已刪除，admin 限定）。
 func list(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -139,17 +139,29 @@ func list(db *gorm.DB) gin.HandlerFunc {
 			}
 			q = q.Where("issues.type IN ?", v)
 		}
-		switch a := c.Query("assignee"); a {
-		case "":
-		case "none":
-			q = q.Where("issues.assignee_id IS NULL")
-		default:
-			id, err := strconv.ParseInt(a, 10, 64)
-			if err != nil {
-				abort(c, http.StatusBadRequest, "負責人參數不合法")
-				return
+		if values := splitParam(c, "assignee"); values != nil {
+			ids := make([]int64, 0, len(values))
+			unassigned := false
+			for _, value := range values {
+				if value == "none" {
+					unassigned = true
+					continue
+				}
+				id, err := strconv.ParseInt(value, 10, 64)
+				if err != nil || id <= 0 {
+					abort(c, http.StatusBadRequest, "負責人參數不合法")
+					return
+				}
+				ids = append(ids, id)
 			}
-			q = q.Where("issues.assignee_id = ?", id)
+			switch {
+			case unassigned && len(ids) > 0:
+				q = q.Where("(issues.assignee_id IN ? OR issues.assignee_id IS NULL)", ids)
+			case unassigned:
+				q = q.Where("issues.assignee_id IS NULL")
+			default:
+				q = q.Where("issues.assignee_id IN ?", ids)
+			}
 		}
 		if l := c.Query("label"); l != "" {
 			b, _ := json.Marshal([]string{l})
