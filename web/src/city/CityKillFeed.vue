@@ -38,7 +38,7 @@ onBeforeUnmount(() => clearInterval(tick));
 .kill-feed {
   position: absolute;
   z-index: 2;
-  top: 64px;
+  top: 104px; /* 通緝星星（S56）在上面 */
   right: 12px;
   display: flex;
   flex-direction: column;

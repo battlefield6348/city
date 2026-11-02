@@ -25,6 +25,7 @@ import type { Airport } from './airport';
 import { AIRLINERS, airlinerAt } from './airliners';
 import { PLAY } from '@/play';
 import { METERS_PER_UNIT } from './phone';
+import { commit, evading, tickWanted, WANTED_NONE, type Crime, type Wanted } from './wanted';
 import { applyResidents, createResidents, knockDown, packResidents, relayoutResidents, RESIDENT_MODELS, scare, SCARE, stepResidents, type ResidentState, type ResidentWire, type Residents, type Threat } from './residents';
 import { airlinerKit, makeAirliner, makeSmallPlane, smallPlaneKit, stepGear, type SmallPlane } from './planeModel';
 import { stepPlane, type PlaneInput, type PlaneState } from './plane';
@@ -843,6 +844,8 @@ export interface CitySceneEvents {
   hitMarker: (kill: boolean) => void;
   // 跟隨別人的視角（S49）：開始給他的連線編號，停止（含他離開、自己走進城市）給 null
   follow: (id: number | null) => void;
+  // 通緝星數變了、或開始／停止閃（S56）
+  wanted: (stars: number, evading: boolean) => void;
 }
 
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
@@ -1225,6 +1228,8 @@ export class CityScene {
   // 攻擊（S35）：血量、上次受傷與出手的時間（performance.now 秒）、還沒送出去的打擊
   private hp = MAX_HP;
   private hurtAt = 0;
+  private wanted: Wanted = WANTED_NONE; // 通緝（S56）
+  private wantedShown = '';
   private tumble: { vx: number; vz: number } | null = null; // 跳車後往前滾（S55），滾完才能走
   private attackAt = -Infinity;
   private hits: Hit[] = [];
@@ -1567,7 +1572,10 @@ export class CityScene {
     p.name.textContent = name;
     // 自己剛打中的人倒地了：命中標記換成大的
     const at = this.recentHits.get(id);
-    if (state.pose === 'die' && p.state.pose !== 'die' && at !== undefined && performance.now() / 1000 - at < KILL_WINDOW) this.events.hitMarker(true);
+    if (state.pose === 'die' && p.state.pose !== 'die' && at !== undefined && performance.now() / 1000 - at < KILL_WINDOW) {
+      this.events.hitMarker(true);
+      this.crime('player'); // 打倒別的玩家（S56）
+    }
     // 他不開直升機了（下機、跳機）：自己城裡那台搬到他最後的位置（在空中的話會掉下去）
     if (p.state.mode === 'heli' && state.mode !== 'heli') this.takeHeliFrom(p);
     if (p.state.mode === 'plane' && state.mode !== 'plane') this.takePlaneFrom(p);
@@ -2500,6 +2508,7 @@ export class CityScene {
     const pose = this.orbitPose;
     if (this.driving) this.getOut();
     this.tumble = null;
+    this.clearWanted();
     this.piloting = false; // 直升機沒人開：在空中的話會掉下去
     this.flying = false;
     this.riding = null;
@@ -2590,6 +2599,7 @@ export class CityScene {
     const p = carPose(tr, best);
     // 從車流搶走的補一台同款的（路上車數不變）；搶停著的不補。每款車的 InstancedMesh 數量固定，所以車重畫
     // 不是主機時由主機移掉這台、補車
+    if (!best.free) this.crime('carjack'); // 從車流搶車（停著的不算，S56）
     if (!this.trafficHost) this.trafficEvents.push({ k: 'take', i: best.id! });
     else if (!best.free && addCar(tr, best.variant)) this.redrawCars();
     best.free = { ...p };
@@ -3071,7 +3081,7 @@ export class CityScene {
       // 打倒居民（S53）：打的人要在射程內
       const p = this.residents?.list.find((q) => q.id === e.i);
       const by = this.peers.get(from)?.state;
-      if (this.trafficHost && p && by && Math.hypot(by.x - p.x, by.z - p.z) < NPC_REACH) this.hitResident(e.i);
+      if (this.trafficHost && p && by && Math.hypot(by.x - p.x, by.z - p.z) < NPC_REACH) this.hitResident(e.i, false);
       return;
     }
     if (!this.trafficHost || !e || !tr) return;
@@ -3185,6 +3195,7 @@ export class CityScene {
     this.events.kill(kill);
     this.dead = 0;
     this.tumble = null;
+    this.clearWanted(); // 死掉就不通緝了（S56）
     this.rite = null;
     // 身上的槍全部沒了（使用者決定；S35 起要再去武器店買）
     this.ammo = {};
@@ -4463,6 +4474,7 @@ export class CityScene {
     if (!this.canFight() || left <= 0 || this.reloading || now - this.attackAt < WEAPONS[gun].cooldown) return;
     this.attackAt = now;
     if (this.avatar?.pose === 'shoot') this.avatar.actions.shoot.reset().play();
+    this.crime('gunfire'); // 在街上開槍、丟手榴彈就被通緝（S56）
     if (gun === 'grenade') {
       this.throwGrenade();
       return this.spend(gun, left);
@@ -5673,6 +5685,34 @@ export class CityScene {
     if (!document.pointerLockElement) this.stopAiming();
   };
 
+  // ---- 通緝（S56，見 wanted.ts）----
+
+  // 自己犯了罪
+  private crime(c: Crime) {
+    if (this.mode !== 'walk') return;
+    this.wanted = commit(this.wanted, c);
+    this.emitWanted();
+  }
+
+  // 每格：警察看不看得到你（S56-2 起有警察；現在還沒有，就一直是看不到）
+  private updateWanted(dt: number) {
+    if (!this.wanted.stars) return;
+    this.wanted = this.mode === 'walk' && this.dead === null ? tickWanted(this.wanted, dt, false) : WANTED_NONE;
+    this.emitWanted();
+  }
+
+  private clearWanted() {
+    this.wanted = WANTED_NONE;
+    this.emitWanted();
+  }
+
+  private emitWanted() {
+    const key = `${this.wanted.stars}|${evading(this.wanted)}`;
+    if (key === this.wantedShown) return;
+    this.wantedShown = key;
+    this.events.wanted(this.wanted.stars, evading(this.wanted));
+  }
+
   // ---- 城市居民（S53，見 residents.ts）----
 
   /** 主機的居民（跟車流一起廣播 rs）。 */
@@ -5698,10 +5738,11 @@ export class CityScene {
   }
 
   // 打倒一個居民：自己這邊馬上倒（手感），不是主機另外送事件給主機定案（主機的下一包會蓋過來）
-  private hitResident(id: number) {
+  private hitResident(id: number, mine = true) {
     if (!this.residents) return;
     const th = knockDown(this.residents, id);
     if (th) this.resThreats.push(th);
+    if (th && mine) this.crime('resident'); // 自己打倒的才算（S56；主機替別人、車流撞的不算）
     if (this.trafficHost) return;
     this.trafficEvents.push({ k: 'npc', i: id });
     this.resDowned.set(id, performance.now());
@@ -5713,7 +5754,7 @@ export class CityScene {
     const tr = this.traffic?.state;
     if (!r || !tr) return;
     const forward = (h: number, v: number) => ({ x: Math.sin(h) * v, z: Math.cos(h) * v });
-    const cars: { pose: Pose; vel: Point }[] = [];
+    const cars: { pose: Pose; vel: Point; mine?: true }[] = [];
     // 居民都在地面那層：高架上（S39）、地下道下面的車撞不到
     for (const c of tr.cars) {
       if (c === this.driving?.car || carUnder(tr, c) || !this.sameLevel(this.carLevelOf(c), 0)) continue;
@@ -5723,14 +5764,14 @@ export class CityScene {
       else if (!c.free && c.v) cars.push({ pose, vel: forward(pose.heading, c.v) });
     }
     const d = this.driving;
-    if (d && !d.under && this.sameLevel(this.feet(), 0) && Math.abs(d.state.speed) > 0.01) cars.push({ pose: { ...d.state, body: handlingOf(d.car.variant).body }, vel: forward(d.state.heading, d.state.speed) });
+    if (d && !d.under && this.sameLevel(this.feet(), 0) && Math.abs(d.state.speed) > 0.01) cars.push({ pose: { ...d.state, body: handlingOf(d.car.variant).body }, vel: forward(d.state.heading, d.state.speed), mine: true });
     for (const p of this.peers.values()) if (p.state.mode === 'drive' && p.state.speed && p.lift > -0.05 && this.sameLevel(p.lift, 0)) cars.push({ pose: this.peerCarPose(p), vel: forward(p.shown.heading, p.state.speed) });
     for (const p of r.list) {
       if (p.state === 'down') continue;
-      for (const { pose, vel } of cars) {
+      for (const { pose, vel, mine } of cars) {
         const hit = runOver(p, pose, vel);
         if (!hit) continue;
-        if (hit.kill) this.hitResident(p.id);
+        if (hit.kill) this.hitResident(p.id, !!mine);
         else Object.assign(p, hit.push);
         break;
       }
@@ -6905,6 +6946,7 @@ export class CityScene {
     this.updateLeaves(world);
     this.updateSnacks(dt);
     this.updateResidents(world);
+    this.updateWanted(dt);
     this.updateHeli(dt);
     this.updatePlane(dt);
     this.updateGrenades(dt);

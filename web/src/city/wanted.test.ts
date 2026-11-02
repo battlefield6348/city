@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest';
+
+import { commit, EVADE_SECONDS, evading, MAX_STARS, tickWanted, WANTED_NONE, type Wanted } from './wanted';
+
+describe('通緝等級', () => {
+  it('開槍、搶車沒星時變 1 星，已經有星不變', () => {
+    expect(commit(WANTED_NONE, 'gunfire').stars).toBe(1);
+    expect(commit(WANTED_NONE, 'carjack').stars).toBe(1);
+    expect(commit({ stars: 2, hidden: 3 }, 'gunfire')).toEqual({ stars: 2, hidden: 0 });
+  });
+
+  it('打倒居民每次加 1、打倒玩家至少 2、攻擊警察至少 2 再加 1，最多三顆', () => {
+    let w = WANTED_NONE;
+    w = commit(w, 'resident');
+    expect(w.stars).toBe(1);
+    w = commit(w, 'resident');
+    expect(w.stars).toBe(2);
+    expect(commit(WANTED_NONE, 'player').stars).toBe(2);
+    expect(commit(WANTED_NONE, 'police').stars).toBe(2);
+    expect(commit({ stars: 2, hidden: 0 }, 'police').stars).toBe(3);
+    expect(commit({ stars: 3, hidden: 0 }, 'resident').stars).toBe(MAX_STARS);
+  });
+
+  it('警察看不到夠久才消，看到就重算；看不到時星星閃', () => {
+    let w: Wanted = { stars: 2, hidden: 0 };
+    w = tickWanted(w, EVADE_SECONDS[2]! - 1, false);
+    expect(w.stars).toBe(2);
+    expect(evading(w)).toBe(true);
+    w = tickWanted(w, 0.1, true);
+    expect(w.hidden).toBe(0);
+    expect(evading(w)).toBe(false);
+    w = tickWanted(w, EVADE_SECONDS[2]! - 1, false);
+    w = tickWanted(w, 2, false);
+    expect(w).toEqual(WANTED_NONE);
+  });
+
+  it('星越多要躲越久', () => {
+    expect(EVADE_SECONDS[1]!).toBeLessThan(EVADE_SECONDS[2]!);
+    expect(EVADE_SECONDS[2]!).toBeLessThan(EVADE_SECONDS[3]!);
+    expect(tickWanted({ stars: 3, hidden: 0 }, EVADE_SECONDS[2]! + 1, false).stars).toBe(3);
+  });
+});
