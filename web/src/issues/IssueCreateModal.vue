@@ -4,12 +4,16 @@ import { NButton, NCollapse, NCollapseItem, NForm, NFormItem, NInput, NModal, NS
 import { api } from '@/api/client';
 import { PRIORITY_LABELS, TYPE_LABELS, parentTypesFor, toOptions, type IssueDetail, type IssueSummary, type IssueType, type IssuePriority } from '@/api/issues';
 import { SPRINT_TYPES, type Sprint } from '@/api/sprints';
+import { useAuthStore } from '@/stores/auth';
 import { usePeopleStore } from '@/stores/people';
 
 const show = defineModel<boolean>('show', { required: true });
 const emit = defineEmits<{ created: [issue: IssueDetail, keepOpen: boolean] }>();
 const message = useMessage();
 const people = usePeopleStore();
+const auth = useAuthStore();
+const assigneeOptions = computed(() => auth.user ? [{ label: '指派給我', value: 'self' }, ...people.assigneeOptions] : people.assigneeOptions);
+function setAssignee(value: number | 'self' | null) { form.assignee_id = value === 'self' ? auth.user?.id ?? null : value; }
 const titleInput = ref<InputInst | null>(null);
 const form = reactive({ type: 'story' as IssueType, summary: '', parent_key: null as string | null,
   assignee_id: null as number | null, priority: 'medium' as IssuePriority, sprint_id: null as number | null });
@@ -73,7 +77,7 @@ async function save(keepOpen = false) {
       </n-form-item>
       <n-collapse>
         <n-collapse-item title="更多欄位（選填）" name="optional">
-          <n-form-item label="負責人"><n-select v-model:value="form.assignee_id" :options="people.assigneeOptions" clearable filterable placeholder="未指派" aria-label="新增負責人" /></n-form-item>
+          <n-form-item label="負責人"><n-select :value="form.assignee_id" :options="assigneeOptions" @update:value="setAssignee" clearable filterable placeholder="未指派" aria-label="新增負責人" /></n-form-item>
           <n-form-item label="優先度"><n-select v-model:value="form.priority" :options="toOptions(PRIORITY_LABELS)" aria-label="新增優先度" /></n-form-item>
           <n-form-item v-if="canSprint" label="Sprint"><n-select v-model:value="form.sprint_id" :options="sprintOptions" clearable placeholder="Backlog" aria-label="新增 Sprint" /></n-form-item>
         </n-collapse-item>

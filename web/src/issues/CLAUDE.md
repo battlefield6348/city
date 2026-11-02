@@ -42,3 +42,5 @@
 - S51-2：`IssueCreateModal.vue` 新增選填負責人、優先度、未結束 Sprint；`created(issue, keepOpen)` 第二參數決定是否留在表單繼續建立，空白標題／子任務父層先驗證，失敗保留草稿。
 
 - S51-5：Backlog 共用 `IssueAssigneeSelect`；詳情負責人欄位新增「指派給我」，用 `savingAssignee` 防重送，失敗沿用 patch 的還原流程。
+
+- S51-5 後續決定：指派給我移到負責人下拉第一項（不是外部按鈕），單清單、Backlog、詳情與新增表單一致；選取後轉成當前帳號 id，欄位顯示姓名，已是自己時停用該項。

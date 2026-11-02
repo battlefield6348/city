@@ -13,7 +13,8 @@ import {
   NSpace,
   NSpin,
   NTag,
-  useMessage
+  useMessage,
+  type SelectOption
 } from 'naive-ui';
 
 import { api } from '@/api/client';
@@ -58,17 +59,21 @@ const refreshSeq = ref(0);
 // 草稿與編輯狀態要宣告在下面 immediate watch 之前，否則 setup 時存取會 TDZ 錯誤
 const summaryDraft = ref('');
 const savingAssignee = ref(false);
-async function setAssignee(id: number | null) {
+async function setAssignee(value: number | 'self' | null) {
+  const id = value === 'self' ? auth.user?.id ?? null : value;
   if (!auth.canEdit || savingAssignee.value || !issue.value || issue.value.assignee_id === id) return;
   savingAssignee.value = true;
   try { await patch({ assignee_id: id }); } finally { savingAssignee.value = false; }
 }
 // 下拉只列能指派的帳號；目前的負責人若已停用（例如 Jira 匯入的帳號）或後來改成檢視者也放進去，才顯示得出名字
-const assigneeOptions = computed(() => {
+const assigneeOptions = computed<SelectOption[]>(() => {
   const id = issue.value?.assignee_id;
-  if (id == null || people.assigneeOptions.some((o) => o.value === id)) return people.assigneeOptions;
-  const why = people.people.find((p) => p.id === id)?.active ? '檢視者' : '停用';
-  return [{ label: `${people.nameOf(id)}（${why}）`, value: id, disabled: true }, ...people.assigneeOptions];
+  const list: SelectOption[] = [...people.assigneeOptions];
+  if (id != null && !list.some((o) => o.value === id)) {
+    const why = people.people.find((p) => p.id === id)?.active ? '檢視者' : '停用';
+    list.unshift({ label: `${people.nameOf(id)}（${why}）`, value: id, disabled: true });
+  }
+  return auth.canEdit && auth.user ? [{ label: '指派給我', value: 'self', disabled: id === auth.user.id }, ...list] : list;
 });
 const editingDescription = ref(false);
 const descriptionDraft = ref('');
@@ -288,6 +293,7 @@ async function remove() {
         <div>
         <n-select
           :value="issue.assignee_id"
+          aria-label="詳情負責人"
           :options="assigneeOptions"
           :placeholder="people.nameOf(issue.assignee_id)"
           filterable
@@ -295,7 +301,6 @@ async function remove() {
           clearable
           @update:value="(v) => setAssignee(v ?? null)"
         />
-          <n-button v-if="auth.canEdit && auth.user && issue.assignee_id !== auth.user.id" text size="small" :disabled="savingAssignee" @click="setAssignee(auth.user!.id)">指派給我</n-button>
         </div>
         <label>回報人</label>
         <span>{{ people.nameOf(issue.reporter_id) }}</span>

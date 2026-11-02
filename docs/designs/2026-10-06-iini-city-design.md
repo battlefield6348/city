@@ -993,9 +993,9 @@ S42 code review 後（2026-11-02）：沒有 Critical／Important；標籤選項
 驗證規劃：實作時沿用專案每段開工記起點、commit、簡化、審查、整合驗證與文件維護流程。本段已開工；上述為驗收情境。沿用 `filter.test.ts` 更新負責人多選的既有案例，API 以 `TestAssigneeMultiFilter` 覆蓋多人與未指派查詢。
 
 - **S51-5** Backlog 直接改負責人、Jira 式「指派給我」
-  - 使用者接續追加：Backlog 每列可直接選擇／清空負責人；「指派給我」是修改工單負責人，不是篩選。單清單、Backlog、工單詳情在負責人欄位旁提供此入口，已指派自己時隱藏，檢視者不可用。
+  - 使用者接續追加：Backlog 每列可直接選擇／清空負責人；「指派給我」是修改工單負責人，不是篩選。單清單、Backlog、工單詳情與新增表單在負責人下拉第一項提供「指派給我」（使用者後續指定，不放外部按鈕），選取後轉成實際帳號 id、欄位顯示姓名，已指派自己時停用該項，檢視者不可用。
   - 檔案：`web/src/issues/IssueAssigneeSelect.vue`（單清單與 Backlog 共用）、`web/src/issues/IssueDetail.vue`、`web/src/views/IssueListView.vue`、`web/src/views/BacklogView.vue` 與各層 `CLAUDE.md`。
-  - 驗證：前端既有測試與 build；Playwright 驗證兩個清單直接指派／清空、三處「指派給我」、防重送、失敗還原、即時同步不打斷編輯、檢視者唯讀；儲存後重新整理確認持久化。
+  - 驗證：前端既有測試與 build；Playwright 驗證兩個清單直接指派／清空、四處下拉第一項「指派給我」、防重送、失敗還原、即時同步不打斷編輯、檢視者唯讀；儲存後重新整理確認持久化。
   - commit：`feat: Backlog 可直接指派負責人並加入指派給我（S51-5）`
 
 - **S51-6** 工單類型彩色標籤
