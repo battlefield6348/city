@@ -146,6 +146,10 @@ describe('parseTrafficEvent', () => {
     expect(parseTrafficEvent({ k: 'park', x: 1, z: 2, h: 0.5, v: 3, y: 1e6 }, VARIANTS)).toEqual({ k: 'park', x: 1, z: 2, h: 0.5, v: 3 });
     expect(parseTrafficEvent({ k: 'tire', i: 3, t: 8 }, VARIANTS)).toEqual({ k: 'tire', i: 3, t: 8 });
     expect(parseTrafficEvent({ k: 'tire', i: 3, t: 16 }, VARIANTS)).toBeNull();
+    // 打倒居民（S53）：編號要是正整數
+    expect(parseTrafficEvent({ k: 'npc', i: 4 }, VARIANTS)).toEqual({ k: 'npc', i: 4 });
+    expect(parseTrafficEvent({ k: 'npc', i: 0 }, VARIANTS)).toBeNull();
+    expect(parseTrafficEvent({ k: 'npc', i: 1.5 }, VARIANTS)).toBeNull();
     // 撿槍（S35：哪個藏槍點；主機再照點數檢查）
     expect(parseTrafficEvent({ k: 'gun', i: 0 }, VARIANTS)).toBeNull(); // S35 拿掉撿槍
     for (const bad of [

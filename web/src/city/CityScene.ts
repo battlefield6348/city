@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 
 import type { IssueStatus, IssueType } from '@/api/issues';
@@ -23,6 +24,7 @@ import { boxMinus, inTrench, inUnderNode, trenchBoxes, TRENCH_LEN, UNDER_DEPTH, 
 import type { Airport } from './airport';
 import { AIRLINERS, airlinerAt } from './airliners';
 import { PLAY } from '@/play';
+import { applyResidents, createResidents, knockDown, packResidents, relayoutResidents, RESIDENT_MODELS, scare, SCARE, stepResidents, type ResidentState, type ResidentWire, type Residents, type Threat } from './residents';
 import { airlinerKit, makeAirliner, makeSmallPlane, smallPlaneKit, stepGear, type SmallPlane } from './planeModel';
 import { stepPlane, type PlaneInput, type PlaneState } from './plane';
 import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT, highwayFor, highwayHeight, keepOnRoad, MEDIAN, RAMP_WIDTH, ribbonNormal, type Highway } from './highway';
@@ -698,6 +700,39 @@ function makeSnack(kind: Snack, kit: SnackKit | null): THREE.Group {
   return g;
 }
 
+// 城市居民（S53）：Quaternius 的 CC0 動畫人物，順序就是 RESIDENT_MODELS 的模型編號
+const RES_URL = `${import.meta.env.BASE_URL}models/poly-pizza/residents/`;
+const RES_FILES = ['man', 'man-b', 'man-sleeves', 'man-suit', 'woman', 'woman-casual', 'woman-dress', 'woman-tank'];
+const RES_SEED = 53;
+const NPC_REACH = 130; // 主機收別人「打倒居民」時，打的人最遠可以在多遠（狙擊槍射程 120）
+type ResClip = 'walk' | 'run' | 'idle' | 'death';
+const RES_CLIPS: Record<ResClip, string> = { walk: '_Walk', run: '_Run', idle: '_Idle', death: '_Death' };
+const RES_POSE: Record<ResidentState, ResClip> = { walk: 'walk', back: 'walk', idle: 'idle', flee: 'run', down: 'death' };
+type ResKit = { scene: THREE.Object3D; clips: THREE.AnimationClip[]; scale: number }[];
+interface ResRig {
+  root: THREE.Object3D;
+  mixer: THREE.AnimationMixer;
+  actions: Record<ResClip, THREE.AnimationAction>;
+  pose: ResClip;
+  model: number;
+  shown: { x: number; z: number; heading: number };
+}
+
+// 一個居民：骨架照模板複製（幾何、材質共用，不能釋放），縮到 AVATAR_HEIGHT、投影子
+function makeResRig(kit: ResKit[number], model: number, at: { x: number; z: number; heading: number }): ResRig {
+  const root = cloneSkinned(kit.scene);
+  root.scale.setScalar(kit.scale);
+  root.traverse((o) => (o.castShadow = o instanceof THREE.Mesh));
+  const mixer = new THREE.AnimationMixer(root);
+  const actions = Object.fromEntries(
+    (Object.keys(RES_CLIPS) as ResClip[]).map((k) => [k, mixer.clipAction(kit.clips.find((c) => c.name.endsWith(RES_CLIPS[k]))!)])
+  ) as Record<ResClip, THREE.AnimationAction>;
+  actions.death.setLoop(THREE.LoopOnce, 1);
+  actions.death.clampWhenFinished = true;
+  actions.walk.play();
+  return { root, mixer, actions, pose: 'walk', model, shown: { ...at } };
+}
+
 // 換動作：交叉淡入
 function setPose(rig: Rig, pose: AvatarPose) {
   if (pose === rig.pose) return;
@@ -1086,6 +1121,12 @@ export class CityScene {
   private traffic: { roads: string; state: Traffic } | null = null;
   private carGroups: { meshes: THREE.InstancedMesh[]; cars: Car[]; lift: number }[] = [];
   private disposed = false;
+  // 城市居民（S53）：模型模板、居民狀態、每個人畫出來的角色、這格收到的嚇人事件
+  private resKit: ResKit | null = null;
+  private residents: Residents | null = null;
+  private resSig = '';
+  private resRigs = new Map<number, ResRig>();
+  private resThreats: Threat[] = [];
   private dimmed = new Set<string>();
   private palette = DAY;
   private layout: CityLayout | null = null;
@@ -1411,6 +1452,13 @@ export class CityScene {
         this.snackKit = kit;
       })
       .catch((err) => console.error('零食模型載入失敗，改用基本幾何', err));
+    // 居民（S53）：模板載好就好，角色在 updateResidents 用到時才複製，不用重建城市
+    Promise.all(RES_FILES.map((f) => loader.loadAsync(`${RES_URL}${f}.glb`)))
+      .then((all) => {
+        if (this.disposed) return;
+        this.resKit = all.map((g) => ({ scene: g.scene, clips: g.animations, scale: AVATAR_HEIGHT / new THREE.Box3().setFromObject(g.scene).getSize(new THREE.Vector3()).y }));
+      })
+      .catch((err) => console.error('居民模型載入失敗，城裡沒有居民', err));
     loadMeshes(loader, VEND_URL)
       .then((meshes) => {
         if (this.disposed) return disposeKit({ meshes });
@@ -1485,6 +1533,8 @@ export class CityScene {
   /** 別人的狀態（S32）：走路畫角色、開車畫車，頭上有名牌；不是走路、開車就移掉。 */
   setPeer(id: number, name: string, avatar: Avatar, state: PeerState) {
     if (state.mode === 'orbit' || state.mode === 'off') return this.removePeer(id);
+    // 別人開槍、打人也嚇到附近的居民（S53；火箭、手榴彈的爆炸走 boom）
+    if (state.pose === 'shoot' || state.pose === 'punch') this.resThreats.push({ x: state.x, z: state.z, r: state.pose === 'shoot' ? SCARE.shot : SCARE.melee });
     let p = this.peers.get(id);
     if (!p) {
       const el = document.createElement('div');
@@ -1839,6 +1889,11 @@ export class CityScene {
     this.placePlane();
     this.placeShop(layout);
     this.placeVends();
+    // 居民（S53）：第一次建；街區變了的話人留在原地、走回新的人行道
+    const sig = JSON.stringify(layout.districts.map((d) => [d.x, d.z, d.width, d.depth]));
+    if (!this.residents) this.residents = createResidents(layout, RES_SEED);
+    else if (sig !== this.resSig) this.residents = relayoutResidents(this.residents, layout);
+    this.resSig = sig;
     // 停著的車被新建築占住（例如停在 To Do 空地、後來加了子任務）就推出去
     const area = this.walkArea;
     for (const c of this.traffic?.state.cars ?? []) {
@@ -2848,6 +2903,7 @@ export class CityScene {
   // 撞開一台車：車流的車離開車流變成停著的（補一台，跟搶車一樣），依撞上時的車速彈出去；自己剩一半速度
   private knockCar(car: Car, before: DriveState) {
     const v = knock(before, carPose(this.traffic!.state, car));
+    this.resThreats.push({ x: this.eye.x, z: this.eye.z, r: SCARE.crash }); // 撞車嚇到附近的居民（S53）
     // 追上去又撞到正在滑、而且滑得比較快的車：照舊讓它滑，你只是被擋住（drive 已經把你停下）
     const cur = this.slides.get(car);
     if (cur && stronger(cur, v) === cur) return;
@@ -2864,6 +2920,8 @@ export class CityScene {
   // 主機：車被撞開（車流的車離開車流並補一台），開始滑行與倒數
   private knockAway(car: Car, v: Slide) {
     const tr = this.traffic!.state;
+    const at = carPose(tr, car);
+    this.resThreats.push({ x: at.x, z: at.z, r: SCARE.crash }); // 主機替別人撞開的車也嚇人（S53）
     const refill = !car.free && addCar(tr, car.variant);
     car.free = { ...carPose(tr, car) };
     if (refill) this.redrawCars();
@@ -2933,6 +2991,13 @@ export class CityScene {
   applyTrafficEvent(data: unknown, from: number) {
     const e = parseTrafficEvent(data, CAR_VARIANTS);
     const tr = this.traffic?.state;
+    if (e?.k === 'npc') {
+      // 打倒居民（S53）：打的人要在射程內
+      const p = this.residents?.list.find((q) => q.id === e.i);
+      const by = this.peers.get(from)?.state;
+      if (this.trafficHost && p && by && Math.hypot(by.x - p.x, by.z - p.z) < NPC_REACH) this.hitResident(e.i);
+      return;
+    }
     if (!this.trafficHost || !e || !tr) return;
     if (e.k === 'snack') {
       // 要真的在那附近落地（照他送的位置，容許一點延遲）
@@ -4324,6 +4389,7 @@ export class CityScene {
       this.throwGrenade();
       return this.spend(gun, left);
     }
+    this.resThreats.push({ x: this.eye.x, z: this.eye.z, r: SCARE.shot }); // 槍聲嚇到附近的居民（S53）
     const { range } = WEAPONS[gun];
     const origin = this.camera.position.clone();
     const dir = this.camera.getWorldDirection(new THREE.Vector3());
@@ -4352,6 +4418,15 @@ export class CityScene {
       // 射線上水平走到那個人的那一點（dir 有仰角，水平距離要換算回沿射線的距離）
       consider(Math.hypot(p.x - origin.x, p.z - origin.z) / Math.hypot(dir.x, dir.z), 'person');
     }
+    // 居民（S53）：最先打到的是他才倒（火箭照爆炸範圍算）
+    const residents = this.residentTargets();
+    const rid = shotTarget(origin, dir, residents, range, wall);
+    let resDist = Infinity;
+    if (rid !== null) {
+      const q = residents.find((t) => t.id === rid)!;
+      resDist = Math.hypot(q.x - origin.x, q.z - origin.z) / Math.hypot(dir.x, dir.z);
+      consider(resDist, 'person');
+    }
     const tr = this.traffic?.state;
     for (const c of tr?.cars ?? []) {
       if (c === this.driving?.car) continue;
@@ -4376,6 +4451,7 @@ export class CityScene {
       if (r) consider(r.dist, s.kind, new THREE.Vector3(r.normal.x, r.normal.y, r.normal.z));
     }
     consider(rayGround(origin, dir), 'ground', new THREE.Vector3(0, 1, 0));
+    if (rid !== null && gun !== 'rocket' && hit.dist === resDist) this.hitResident(rid);
     const end = origin.clone().addScaledVector(dir, hit.dist);
     if (gun === 'rocket') this.launch(this.muzzle(), end);
     else {
@@ -4503,6 +4579,7 @@ export class CityScene {
       this.hits.push({ to: id, w });
       this.markHit(id);
     }
+    for (const id of blastTargets(at, this.residentTargets())) this.hitResident(id);
     const tr = this.traffic?.state;
     const near = (p: Point) => Math.hypot(p.x - at.x, p.z - at.z) < BLAST_RADIUS + CAR_HALF_LEN;
     for (const c of tr?.cars ?? []) {
@@ -4536,6 +4613,7 @@ export class CityScene {
   /** 畫一個爆炸（自己的火箭，或 CityView 收到別人的）：火球膨脹變紅淡掉、黑煙往上飄散、火花；人在附近鏡頭震一下。 */
   boom(at: { x: number; y: number; z: number }) {
     const p = new THREE.Vector3(at.x, at.y, at.z);
+    this.resThreats.push({ x: p.x, z: p.z, r: SCARE.blast }); // 自己與別人的爆炸都嚇人（S53）
     this.impact(p, new THREE.Vector3(0, 1, 0), 'blast');
     const ball = (color: THREE.Color | string, blending: THREE.Blending) =>
       new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, blending }));
@@ -4801,12 +4879,15 @@ export class CityScene {
     if (this.avatar?.pose === 'punch') this.avatar.actions.punch.reset().play();
     const look = this.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
     const others = this.fighters().map(([id, p]) => ({ id, ...p.shown }));
+    this.resThreats.push({ x: this.eye.x, z: this.eye.z, r: SCARE.melee }); // 打人嚇到旁邊的居民（S53）
     const to = punchTarget(this.eye, { x: look.x, z: look.z }, others, WEAPONS[w].range);
     if (to !== null) {
       this.hits.push({ to, w });
       this.markHit(to);
       return;
     }
+    const rt = punchTarget(this.eye, { x: look.x, z: look.z }, this.residentTargets(), WEAPONS[w].range);
+    if (rt !== null) return this.hitResident(rt);
     // 沒打到人才看販賣機（S37，使用者：只有拳頭算）：每拳都晃，掉不掉由主機決定
     if (w !== 'punch') return;
     const v = punchTarget(this.eye, { x: look.x, z: look.z }, this.vends.map((s, id) => ({ id, ...s })));
@@ -5503,6 +5584,117 @@ export class CityScene {
     if (!document.pointerLockElement) this.stopAiming();
   };
 
+  // ---- 城市居民（S53，見 residents.ts）----
+
+  /** 主機的居民（跟車流一起廣播 rs）。 */
+  residentSnapshot(): ResidentWire[] | null {
+    return this.residents ? packResidents(this.residents) : null;
+  }
+
+  /** 不是主機：照主機的 rs 整份換掉（壞資料不換）。 */
+  applyResidents(data: unknown) {
+    if (this.residents) applyResidents(this.residents, data);
+  }
+
+  // 還站著的居民（打得到的）
+  private residentTargets() {
+    return (this.residents?.list ?? []).filter((p) => p.state !== 'down').map((p) => ({ id: p.id, x: p.x, y: this.groundAt(p), z: p.z }));
+  }
+
+  // 打倒一個居民：自己這邊馬上倒（手感），不是主機另外送事件給主機定案（主機的下一包會蓋過來）
+  private hitResident(id: number) {
+    if (!this.residents) return;
+    const th = knockDown(this.residents, id);
+    if (th) this.resThreats.push(th);
+    if (!this.trafficHost) this.trafficEvents.push({ k: 'npc', i: id });
+  }
+
+  // 主機：在動的車撞到居民（車流、滑行中、自己開的、別人開的），夠快就撞倒、慢的推開
+  private residentCars() {
+    const r = this.residents;
+    const tr = this.traffic?.state;
+    if (!r || !tr) return;
+    const forward = (h: number, v: number) => ({ x: Math.sin(h) * v, z: Math.cos(h) * v });
+    const cars: { pose: Pose; vel: Point }[] = [];
+    for (const c of tr.cars) {
+      if (c === this.driving?.car || carUnder(tr, c)) continue;
+      const sl = this.slides.get(c);
+      const pose = carPose(tr, c);
+      if (sl) cars.push({ pose, vel: { x: sl.vx, z: sl.vz } });
+      else if (!c.free && c.v) cars.push({ pose, vel: forward(pose.heading, c.v) });
+    }
+    const d = this.driving;
+    if (d && !d.under && Math.abs(d.state.speed) > 0.01) cars.push({ pose: { ...d.state, body: handlingOf(d.car.variant).body }, vel: forward(d.state.heading, d.state.speed) });
+    for (const p of this.peers.values()) if (p.state.mode === 'drive' && p.state.speed) cars.push({ pose: this.peerCarPose(p), vel: forward(p.shown.heading, p.state.speed) });
+    for (const p of r.list) {
+      if (p.state === 'down') continue;
+      for (const { pose, vel } of cars) {
+        const hit = runOver(p, pose, vel);
+        if (!hit) continue;
+        if (hit.kill) this.hitResident(p.id);
+        else Object.assign(p, hit.push);
+        break;
+      }
+    }
+  }
+
+  // 每格：收這格的嚇人事件、主機判斷車撞人、走一步、畫出來
+  private updateResidents(dt: number) {
+    const r = this.residents;
+    if (!r || !this.cityArea) return;
+    if (this.trafficHost) this.residentCars();
+    scare(r, this.resThreats);
+    this.resThreats = [];
+    const players: Point[] = [...this.peers.values()].map((p) => p.shown);
+    if (this.mode === 'walk') players.push(this.eye);
+    stepResidents(r, dt, this.buildingBoxes, this.cityArea, this.trafficHost, players);
+    this.drawResidents(dt);
+  }
+
+  // 畫出來的位置往狀態靠（主機的那包每 0.1 秒把位置拉過去，直接照畫會一頓一頓）；不在清單的收掉
+  private drawResidents(dt: number) {
+    const kit = this.resKit;
+    const r = this.residents;
+    if (!kit || !r) return;
+    const alive = new Set<number>();
+    const k = Math.min(1, dt * 10);
+    for (const p of r.list) {
+      alive.add(p.id);
+      let rig = this.resRigs.get(p.id);
+      if (rig && rig.model !== p.model) {
+        this.dropResRig(p.id);
+        rig = undefined;
+      }
+      if (!rig) {
+        rig = makeResRig(kit[p.model % RESIDENT_MODELS]!, p.model, p);
+        this.scene.add(rig.root);
+        this.resRigs.set(p.id, rig);
+      }
+      const s = rig.shown;
+      if (Math.hypot(p.x - s.x, p.z - s.z) > 2) Object.assign(s, { x: p.x, z: p.z });
+      else Object.assign(s, { x: s.x + (p.x - s.x) * k, z: s.z + (p.z - s.z) * k });
+      s.heading += Math.atan2(Math.sin(p.heading - s.heading), Math.cos(p.heading - s.heading)) * k;
+      const pose = RES_POSE[p.state];
+      if (pose !== rig.pose) {
+        rig.actions[pose].reset().play().crossFadeFrom(rig.actions[rig.pose], 0.2, false);
+        rig.pose = pose;
+      }
+      rig.root.position.set(s.x, this.groundAt(s), s.z);
+      rig.root.rotation.y = s.heading;
+      rig.mixer.update(dt);
+    }
+    for (const id of [...this.resRigs.keys()]) if (!alive.has(id)) this.dropResRig(id);
+  }
+
+  // 幾何、材質是模板共用的，只移出場景
+  private dropResRig(id: number) {
+    const rig = this.resRigs.get(id);
+    if (!rig) return;
+    rig.mixer.stopAllAction();
+    this.scene.remove(rig.root);
+    this.resRigs.delete(id);
+  }
+
   dispose() {
     this.disposed = true;
     if (this.models) disposeModels(this.models);
@@ -5515,6 +5707,7 @@ export class CityScene {
     if (this.roadKit) disposeKit(this.roadKit);
     if (this.aircraft) disposeAircraft(this.aircraft);
     this.dropAvatar();
+    for (const id of [...this.resRigs.keys()]) this.dropResRig(id);
     for (const id of [...this.peers.keys()]) this.removePeer(id);
     for (const t of this.bubbleTimers.values()) clearTimeout(t);
     this.selfBubble.element.remove();
@@ -6606,6 +6799,7 @@ export class CityScene {
     this.updateMud(dt);
     this.updateLeaves(world);
     this.updateSnacks(dt);
+    this.updateResidents(world);
     this.updateHeli(dt);
     this.updatePlane(dt);
     this.updateGrenades(dt);

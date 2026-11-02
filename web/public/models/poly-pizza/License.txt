@@ -14,3 +14,12 @@
   - van.glb：「Pickup Truck」— https://poly.pizza/m/qn4grQgHm8（作者沒有廂型車，放皮卡）
   - hatchback-sports.glb：「Sports Car」— https://poly.pizza/m/OyqKvX9xNh
   - delivery.glb：「Truck」— https://poly.pizza/m/cXw6oiFtZ8
+- 城市居民（S53，`residents/`；Quaternius，CC0，不用標示作者；內建 Walk、Run、Death、Idle 動畫）：
+  - man.glb：「Man」— https://poly.pizza/m/HMnuH5geEG
+  - man-b.glb：「Man」— https://poly.pizza/m/fjHyMd5Wxw
+  - man-sleeves.glb：「Man in Long Sleeves」— https://poly.pizza/m/DLptRuewTn
+  - man-suit.glb：「Man in Suit」— https://poly.pizza/m/mQnGoME1ez
+  - woman.glb：「Woman」— https://poly.pizza/m/AQsd9ngvKU
+  - woman-casual.glb：「Woman Casual」— https://poly.pizza/m/jpKRgGDxhk
+  - woman-dress.glb：「Woman in Dress」— https://poly.pizza/m/zMyPlQXBzq
+  - woman-tank.glb：「Woman in Tank Top」— https://poly.pizza/m/XqzeZGB7iU

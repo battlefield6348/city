@@ -68,6 +68,7 @@
 
 ## 慣例與約束
 
+- 城市居民（S53，見 `residents.ts`；模型 `web/public/models/poly-pizza/residents/` 8 個 Quaternius CC0 人物，`RES_FILES` 順序＝模型編號）：`loadKits` 只在遊玩模式載模板（`resKit`，失敗只是沒有居民），`setLayout` 第一次 `createResidents`、街區變了 `relayoutResidents`；`loop` 每格 `updateResidents(world)`：主機先 `residentCars`（車流、滑行、自己開、別人開的車用 `runOver` 撞居民，夠快 `hitResident`、慢的推開）、`scare` 這格的 `resThreats`、`stepResidents`（擋人用 `buildingBoxes`、範圍 `cityArea`），`drawResidents` 每人一個 `makeResRig`（`SkeletonUtils.clone` 模板，幾何材質共用不釋放、`dropResRig` 只移出場景），畫出來的位置每秒 10 倍往狀態靠、差超過 2 直接跳，動作 `RES_POSE`（走路／回人行道 Walk、停 Idle、逃 Run、倒 Death 播一次停住），模型正面是 +z。嚇人事件 `resThreats`：自己開槍（`shoot`，手榴彈不算、它的爆炸算）、近戰（`melee`）、`boom`（自己與別人的爆炸）、`knockCar`／`knockAway`（撞車）、`setPeer` 看到別人的 `shoot`／`punch`；打倒：`shoot` 最先打到的是居民、`melee` 沒打到人時的 `punchTarget`、`explode` 的 `blastTargets`，都走 `hitResident`（自己這邊馬上倒，不是主機再送車流事件 `npc`，主機 `applyTrafficEvent` 驗打的人在 `NPC_REACH` 內才倒）；同步：`residentSnapshot()`／`applyResidents(data)` 給 CityView。效能：swiftshader 單分頁有沒有居民都約 3 FPS（瓶頸不在居民）
 - 遊玩模式（S52，`@/play` 的 `PLAY`，build 時 `VITE_PLAY_MODE=on` 才開）：關閉時城市只能俯瞰看單——`loadKits` 只載建築、樹與花台、街道零件（車、摩托車、飛機、零食、販賣機都不載；沒有 `carKit` 就不建車流與摩托車停車點）；`setLayout` 不蓋高架（`highway` 是 null，所以也沒有橫貫線、交流道指示牌、機場、城外草地），畫完城市就收尾（紅綠燈 `updateSignals(0)` 停在固定燈號、`fitOrbit`），不算郊區（`suburbs` 是 null）、不放停機坪與直升機、小飛機、武器店、販賣機；`loop` 不換燈號、不擺境外客機（客機一直藏著）；`chooseLanding` 不理會，所以走不進城市。**新的城市玩法也要照 `PLAY` 判斷**，開著時的行為不變
 
 - 對應（設計文件「假設」）：大型工作＝街區；Story / Task / Bug / Feature＝建築（一格一棟）；子任務不是建築，是樓層；父層不是這批資料裡的大型工作的建築歸「未分類」（`districtKey: null`）

@@ -580,6 +580,9 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
     // 地上的補血零食（S36-6）：主機帶 sn
     const sn = parseSnacks(e.data);
     if (sn) scene.value.applySnacks(sn);
+    // 城市居民（S53）：主機帶 rs，scene 驗過才整份換掉
+    const rs = (e.data as { rs?: unknown }).rs;
+    if (rs !== undefined) scene.value.applyResidents(rs);
     const lm = parseLamps(e.data);
     if (lm) lamps.value = lm;
     const cd = parseCandles(e.data);
@@ -641,6 +644,7 @@ const presence = !PLAY ? undefined : setInterval(() => {
     sh?: ShotWire[];
     hl?: [number, number, number, number, 0 | 1];
     sn?: ReturnType<typeof sc.snackState>;
+    rs?: ReturnType<typeof sc.residentSnapshot>;
     lm?: ReturnType<typeof packLamps>;
     lp?: string;
     cd?: ReturnType<typeof packCandles>;
@@ -667,6 +671,9 @@ const presence = !PLAY ? undefined : setInterval(() => {
   const traffic = host && online.size ? sc.trafficSnapshot() : null;
   if (traffic) {
     state.sn = sc.snackState();
+    // 城市居民（S53）：主機跑，跟車流一起廣播
+    const rs = sc.residentSnapshot();
+    if (rs) state.rs = rs;
     const now = Date.now() / 1000;
     state.lm = packLamps(lamps.value.filter((l) => l.until > now));
     state.cd = packCandles(candles.value);
