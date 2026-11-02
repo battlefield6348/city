@@ -2,6 +2,7 @@
 // 直升機機頭朝 +z（跟車一樣，heading 直接用），模型的 +x 是機身左邊；原點在輪子底。單位同場景：1 單位 ≈ 3.75 公尺，
 // 真的黑鷹機身約 15 公尺、旋翼 16 公尺，屋頂停不下，縮成全長約 2.4（9 公尺）、旋翼直徑 2.4。
 import * as THREE from 'three';
+import { fitMatrix, partsObject, splitTriangles, type ModelPart } from './kitModel';
 
 const BODY = '#3b4233'; // 深橄欖綠
 const DARK = '#24272a';
@@ -29,7 +30,42 @@ export interface HeliModel {
   tail: THREE.Object3D; // 尾旋翼（繞 x 轉）
 }
 
-export function makeHeli(): HeliModel {
+/** S41 起用的直升機模型（Poly Pizza「Helicopter」by jeremy，CC-BY 3.0）：機身與切出來的主旋翼，已轉正縮好。 */
+export interface HeliKit {
+  body: ModelPart[];
+  rotor: ModelPart[];
+}
+
+// 原始模型機頭朝 +x、旋翼軸在 (1.38, 0)、槳葉高 9.07～9.17（其他零件都不在這個高度）；沒有尾旋翼
+const HUB_X = 1.38;
+const BLADE_Y = [9.0, 9.2] as const;
+const HELI_LENGTH = 2.3; // 跟原本拼的差不多（旋翼直徑約 2.7）
+
+/** 把載入的模型轉成 HeliKit：機頭轉到 +z、原點在旋翼軸正下方的地面、全長 HELI_LENGTH。 */
+export function heliKit(parts: ModelPart[]): HeliKit {
+  const fit = fitMatrix(parts, -Math.PI / 2, HELI_LENGTH, { x: 0, z: HUB_X });
+  const body: ModelPart[] = [];
+  const rotor: ModelPart[] = [];
+  const inBlade = (v: THREE.Vector3) => v.y >= BLADE_Y[0] && v.y <= BLADE_Y[1];
+  for (const p of parts) {
+    const [rest, blades] = splitTriangles(p.geo, (a, b, c) => inBlade(a) && inBlade(b) && inBlade(c));
+    p.geo.dispose();
+    body.push({ ...p, geo: rest.applyMatrix4(fit) });
+    if (blades.getAttribute('position').count) rotor.push({ ...p, geo: blades.applyMatrix4(fit) });
+    else blades.dispose();
+  }
+  return { body, rotor };
+}
+
+/** 有 kit 就用模型（尾旋翼是空的，沒東西轉），還沒載入或載入失敗用基本幾何拼的黑鷹。 */
+export function makeHeli(kit?: HeliKit | null): HeliModel {
+  if (kit) {
+    const obj = partsObject(kit.body);
+    const rotor = partsObject(kit.rotor);
+    const tail = new THREE.Object3D();
+    obj.add(rotor, tail);
+    return { obj, rotor, tail };
+  }
   const obj = new THREE.Group();
   obj.add(
     part(new THREE.BoxGeometry(0.52, 0.42, 1.05), BODY, 0, 0.36, 0.05), // 方正的機艙

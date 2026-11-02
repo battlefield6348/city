@@ -14,12 +14,13 @@ import { CAR_HALF_LEN, CAR_HALF_W, CAR_RADIUS, carBox, carExtent, drive, KILL_SP
 import { blockers, clearDistance, grow, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, sidewalkSpot, walkBounds, type Box, type Point } from './walk';
 import { cushions, door, helipadBuilding, landing, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
 import { grounded, HELI_SPEED, LAND_GAP, stepHeli, type HeliState } from './heli';
-import { makeHeli, makeHelipad, type HeliModel } from './heliModel';
+import { heliKit, makeHeli, makeHelipad, type HeliKit, type HeliModel } from './heliModel';
+import { disposeParts, type ModelPart } from './kitModel';
 import { makeShop, SHOP_HALF_D, SHOP_HALF_W } from './shopModel';
 import { boxMinus, inTrench, inUnderNode, trenchBoxes, TRENCH_LEN, UNDER_DEPTH, underpassesFor, underpassHeight, underpassWalls, type Underpass } from './underpass';
 import type { Airport } from './airport';
 import { AIRLINERS, airlinerAt } from './airliners';
-import { makeAirliner, makeSmallPlane, type SmallPlane } from './planeModel';
+import { airlinerKit, makeAirliner, makeSmallPlane, smallPlaneKit, type SmallPlane } from './planeModel';
 import { stepPlane, type PlaneInput, type PlaneState } from './plane';
 import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT, highwayFor, highwayHeight, keepOnRoad, MEDIAN, RAMP_WIDTH, ribbonNormal, type Highway } from './highway';
 import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, TREE_SNACKS, VEND_SNACKS, eatSnack, packSnacks, type Snack, type SnackDrop } from './snacks';
@@ -428,6 +429,13 @@ function placeHeld(obj: THREE.Object3D, root: THREE.Object3D) {
 }
 
 // 移出場景並釋放（槍的方塊、材質都是自己建的）
+// 殘骸：每塊材質的顏色換成燒黑（直升機、小飛機）
+function burn(obj: THREE.Object3D) {
+  obj.traverse((o) => {
+    if (o instanceof THREE.Mesh) (o.material as THREE.MeshLambertMaterial).color.copy(BURNT);
+  });
+}
+
 function dropModel(scene: THREE.Scene, obj: THREE.Object3D) {
   scene.remove(obj);
   obj.traverse((m) => {
@@ -776,6 +784,10 @@ const SNACK_MODELS: Record<Snack, string> = {
 };
 // 販賣機（S37）：Kenney Mini Arcade（CC0），原始高 0.75，縮到約 1.8 公尺
 const VEND_URL = `${import.meta.env.BASE_URL}models/mini-arcade/vending-machine.glb`;
+// 直升機、客機、小飛機（S41，使用者挑的 Poly Pizza 模型，CC-BY 3.0，作者見 License.txt）
+const AIRCRAFT_URL = `${import.meta.env.BASE_URL}models/poly-pizza/`;
+type AircraftKit = { heli: HeliKit; airliner: ModelPart[]; plane: ModelPart[] };
+const disposeAircraft = (k: AircraftKit) => [k.heli.body, k.heli.rotor, k.airliner, k.plane].forEach(disposeParts);
 const VEND_SCALE = 0.64;
 const VEND_HEIGHT = 0.48;
 const VEND_SHAKE = 0.25; // 被打一拳晃多久（秒）
@@ -899,6 +911,7 @@ export class CityScene {
   private vendShake = new Map<number, number>(); // 第幾台、幾秒開始晃
   // 車：模型（依車款名稱）、車流（路網沒變的重建沿用，車不會跳回起點）、每款車的 InstancedMesh 與開這款的車
   private carKit: Record<string, KitMesh[]> | null = null;
+  private aircraft: AircraftKit | null = null; // 直升機與飛機模型（S41），還沒載入時用基本幾何拼的
   private traffic: { roads: string; state: Traffic } | null = null;
   private carGroups: { meshes: THREE.InstancedMesh[]; cars: Car[]; lift: number }[] = [];
   private disposed = false;
@@ -1178,6 +1191,16 @@ export class CityScene {
     Promise.all(CAR_MODELS.map((m) => loadMeshes(loader, `${CAR_URL}${m}.glb`)))
       .then((cars) => this.useKit(Object.fromEntries(CAR_MODELS.map((m, i) => [m, cars[i]!])), disposeKit, (k) => (this.carKit = k)))
       .catch((err) => console.error('車的模型載入失敗，路上不畫車', err));
+    Promise.all(['helicopter', 'airliner', 'jet'].map((n) => loadMeshes(loader, `${AIRCRAFT_URL}${n}.glb`)))
+      .then(([h, a, j]) => {
+        const kit = { heli: heliKit(h!), airliner: airlinerKit(a!), plane: smallPlaneKit(j!) };
+        // 客機跟著重建換；直升機、小飛機只建一次，已經放上去的就地換模型
+        this.useKit(kit, disposeAircraft, (k) => {
+          this.aircraft = k;
+          this.swapAircraft();
+        });
+      })
+      .catch((err) => console.error('飛機模型載入失敗，照舊用基本幾何拼的', err));
     Promise.all(SNACK_KINDS.map((k) => loadMeshes(loader, `${SNACK_URL}${SNACK_MODELS[k]}.glb`)))
       .then((snacks) => {
         // 零食是撿到、掉出來時才建模型，不用重建城市
@@ -1302,7 +1325,7 @@ export class CityScene {
       this.dropPeerRig(p);
       this.dropPeerCar(p);
       if (!p.plane) {
-        p.plane = makeSmallPlane();
+        p.plane = makeSmallPlane(this.aircraft?.plane);
         p.plane.obj.rotation.order = 'YXZ';
         this.scene.add(p.plane.obj);
       }
@@ -1311,7 +1334,7 @@ export class CityScene {
       this.dropPeerRig(p);
       this.dropPeerCar(p);
       if (!p.heli) {
-        p.heli = makeHeli();
+        p.heli = makeHeli(this.aircraft?.heli);
         p.heli.obj.rotation.order = 'YXZ';
         this.scene.add(p.heli.obj);
       }
@@ -2670,10 +2693,28 @@ export class CityScene {
     s.y = Math.max(s.y, this.heliFloor(s));
   }
 
+  // 飛機模型載好時，把已經放上去的直升機、小飛機換成模型（位置、姿態每格照 state 擺，殘骸照樣燒黑）。
+  // shortcut: 別人正在開的那台照舊是拼的，等他下機再上機才換
+  private swapAircraft() {
+    const k = this.aircraft!;
+    const swap = (cur: { obj: THREE.Object3D }, next: { obj: THREE.Object3D }, wreck: boolean) => {
+      next.obj.rotation.order = 'YXZ';
+      next.obj.position.copy(cur.obj.position);
+      next.obj.rotation.copy(cur.obj.rotation);
+      next.obj.visible = cur.obj.visible;
+      if (wreck) burn(next.obj);
+      dropModel(this.scene, cur.obj);
+      this.scene.add(next.obj);
+      Object.assign(cur, next);
+    };
+    if (this.heli) swap(this.heli, makeHeli(k.heli), this.heli.wreck !== null);
+    if (this.plane) swap(this.plane, makeSmallPlane(k.plane), this.plane.wreck !== null);
+  }
+
   // 在停機坪上放一台新的直升機（第一次、被擊落後換新）
   private spawnHeli(pad: Building) {
     if (this.heli) dropModel(this.scene, this.heli.obj);
-    const m = makeHeli();
+    const m = makeHeli(this.aircraft?.heli);
     m.obj.rotation.order = 'YXZ';
     this.scene.add(m.obj);
     this.heli = { ...m, state: { x: pad.x, y: this.roofTop(pad), z: pad.z, heading: 0, vx: 0, vz: 0, vy: 0, spin: 0, roll: 0 }, spin: 0, wreck: null, parked: true };
@@ -2691,9 +2732,7 @@ export class CityScene {
     const h = this.heli;
     if (!h || h.wreck !== null) return;
     h.wreck = HELI_RESPAWN;
-    h.obj.traverse((o) => {
-      if (o instanceof THREE.Mesh) (o.material as THREE.MeshLambertMaterial).color.copy(BURNT);
-    });
+    burn(h.obj);
     if (!this.piloting) return;
     this.piloting = false;
     // 屍體落在下面的地面或屋頂上
@@ -2791,7 +2830,7 @@ export class CityScene {
     const key = `${ap.stand.x},${ap.stand.z}`;
     if (this.plane?.standKey === key || this.flying) return;
     if (!this.plane) {
-      this.plane = { ...makeSmallPlane(), state: { x: 0, y: 0, z: 0, heading: 0, pitch: 0, roll: 0, speed: 0 }, wreck: null, standKey: key, idle: 0 };
+      this.plane = { ...makeSmallPlane(this.aircraft?.plane), state: { x: 0, y: 0, z: 0, heading: 0, pitch: 0, roll: 0, speed: 0 }, wreck: null, standKey: key, idle: 0 };
       this.plane.obj.rotation.order = 'YXZ';
       this.scene.add(this.plane.obj);
     }
@@ -2868,9 +2907,7 @@ export class CityScene {
     this.boom(new THREE.Vector3(s.x, s.y + 0.4, s.z));
     pl.wreck = PLANE_RESPAWN;
     pl.state = { ...s, y: this.heliFloor(s), speed: 0, pitch: 0, roll: 0 };
-    pl.obj.traverse((o) => {
-      if (o instanceof THREE.Mesh) (o.material as THREE.MeshLambertMaterial).color.copy(BURNT);
-    });
+    burn(pl.obj);
     if (!this.flying) return;
     this.flying = false;
     this.eye.set(s.x, pl.state.y + EYE_HEIGHT, s.z);
@@ -4233,6 +4270,7 @@ export class CityScene {
     if (this.vendKit) disposeKit({ v: this.vendKit });
     for (const o of this.vendProps) dropModel(this.scene, o);
     if (this.carKit) disposeKit(this.carKit);
+    if (this.aircraft) disposeAircraft(this.aircraft);
     this.dropAvatar();
     for (const id of [...this.peers.keys()]) this.removePeer(id);
     for (const t of this.bubbleTimers.values()) clearTimeout(t);
@@ -4483,7 +4521,7 @@ export class CityScene {
   private addAirport(ap: Airport) {
     // 境外客機（S40-2）：在 city 群組裡跟機場一起重建，每格 updateAirliners 照電腦時間擺
     this.airliners = Array.from({ length: AIRLINERS }, (_, i) => {
-      const obj = makeAirliner(AIRLINER_COLORS[i % AIRLINER_COLORS.length]!);
+      const obj = makeAirliner(AIRLINER_COLORS[i % AIRLINER_COLORS.length]!, this.aircraft?.airliner);
       obj.rotation.order = 'YXZ';
       obj.visible = false;
       this.city.add(obj);

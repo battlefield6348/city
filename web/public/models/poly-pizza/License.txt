@@ -1,0 +1,6 @@
+這個資料夾的模型來自 Poly Pizza（https://poly.pizza），授權 CC-BY 3.0（https://creativecommons.org/licenses/by/3.0/），使用時須標示作者。
+載入後有轉正、縮放；客機的紅色塗裝換成航空公司色、直升機把主旋翼切出來轉，原始檔未修改。
+
+- helicopter.glb：「Helicopter」by jeremy — https://poly.pizza/m/eb7b31pjGtQ
+- airliner.glb：「very cute airplane」by Akash Rudra — https://poly.pizza/m/3UtIosDm9u-
+- jet.glb：「Jet」by Poly by Google — https://poly.pizza/m/bgUY8zN2Bq9
