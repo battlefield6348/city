@@ -30,7 +30,9 @@ export interface Handling {
 }
 export const CAR: Handling = { body: CAR_BODY, top: MAX_SPEED, accel: ACCEL, turnRate: TURN_RATE, turnFull: TURN_FULL };
 // 摩托車（S42，使用者選「更靈活」）：約 2.2 公尺長、0.9 公尺寬，鑽得過汽車過不去的縫；起步快、轉彎小，極速跟汽車差不多
-export const MOTO_VARIANT = 8; // 車款編號：排在 8 款汽車後面（車流只生汽車；S44 加了跑車，CityScene 的 CAR_MODELS 加車款要跟著改）
+// 車流的汽車款式（模型檔名；新款只往後加：車款編號在線上同步）；supercar（S44）是使用者加的跑車
+export const CAR_MODELS = ['sedan', 'taxi', 'suv', 'van', 'hatchback-sports', 'police', 'delivery', 'supercar'];
+export const MOTO_VARIANT = CAR_MODELS.length; // 摩托車排在所有汽車後面（車流只生汽車）
 export const MOTO: Handling = { body: { len: 0.3, w: 0.12 }, top: 15, accel: 9, turnRate: 3.4, turnFull: 1.5 };
 export const handlingOf = (variant: number) => (variant === MOTO_VARIANT ? MOTO : CAR);
 const LEAN = 0.05; // 摩托車轉彎傾斜：每（弧度/秒 × 單位/秒）傾斜幾弧度

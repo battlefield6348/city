@@ -10,7 +10,7 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 - `src/App.vue`：naive-ui 外框（頁首 + 內容區）
 - `src/router/index.ts`：路由表，頁面一律 lazy import
 - `src/views/HomeView.vue`：首頁，打 `/healthz` 顯示 API 狀態
-- `public/`：原樣複製進 `dist` 根目錄的靜態檔（nginx 的 `location /` 用 `try_files $uri` 直接提供）；目前只有 3D 城市的模型：建築與樹、花台 `public/models/city-kit-suburban/`、大樓與摩天樓 `public/models/city-kit-commercial/`、行走第三人稱的角色 `public/models/mini-characters/`（12 個角色與 `Previews/` 預覽圖）、路上的車 `public/models/car-kit/`（S44 起不含警車）、補血零食 `public/models/food-kit/`（只放用到的 glb）、販賣機 `public/models/mini-arcade/`（只放 `vending-machine.glb`）（都是 Kenney，CC0，各附 `License.txt`）；直升機、客機、小飛機、摩托車、警車、跑車 `public/models/poly-pizza/`（S41、S42、S44；警車是 CC0，其他Poly Pizza，**CC-BY 3.0 要標示作者**，作者與來源寫在同一層的 `License.txt`，換模型時要一起改），用法見 `src/city/CLAUDE.md`
+- `public/`：原樣複製進 `dist` 根目錄的靜態檔（nginx 的 `location /` 用 `try_files $uri` 直接提供）；目前只有 3D 城市的模型：建築與樹、花台 `public/models/city-kit-suburban/`、大樓與摩天樓 `public/models/city-kit-commercial/`、行走第三人稱的角色 `public/models/mini-characters/`（12 個角色與 `Previews/` 預覽圖）、路上的車 `public/models/car-kit/`（S44 起不含警車）、補血零食 `public/models/food-kit/`（只放用到的 glb）、販賣機 `public/models/mini-arcade/`（只放 `vending-machine.glb`）、城裡街道的零件 `public/models/city-kit-roads/`（S43，只放用到的 glb 與 `Textures/colormap.png`）（都是 Kenney，CC0，各附 `License.txt`）；直升機、客機、小飛機、摩托車、警車、跑車 `public/models/poly-pizza/`（S41、S42、S44；警車是 CC0，其他Poly Pizza，**CC-BY 3.0 要標示作者**，作者與來源寫在同一層的 `License.txt`，換模型時要一起改），用法見 `src/city/CLAUDE.md`
 
 ## 慣例與約束
 

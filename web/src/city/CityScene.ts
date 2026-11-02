@@ -10,8 +10,9 @@ import { DOOR_DIR, FLOOR_HEIGHT, MODELS, doorSide, pickModel, type Kit as ModelK
 import { lampPosts, LOT_PAD, ROAD, ROADSIDE, type Building, type CityLayout, type District, type SignalPost } from './layout';
 import { avatarModelUrl, type Avatar } from './avatars';
 import { addCar, carPose, carUnder, createTraffic, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
-import { CAR_HALF_LEN, CAR_HALF_W, CAR_RADIUS, carBox, carExtent, drive, handlingOf, KILL_SPEED, knock, lean, MOTO, MOTO_VARIANT, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, touchesCar, type DriveState, type Pose, type Slide } from './drive';
+import { CAR_HALF_LEN, CAR_HALF_W, CAR_MODELS, CAR_RADIUS, carBox, carExtent, drive, handlingOf, KILL_SPEED, knock, lean, MOTO, MOTO_VARIANT, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, touchesCar, type DriveState, type Pose, type Slide } from './drive';
 import { BIKE_RESPAWN, bikeSpots } from './bikes';
+import { roadTiles, type TileKind } from './roadTiles';
 import { blockers, clearDistance, grow, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, sidewalkSpot, walkBounds, type Box, type Point } from './walk';
 import { cushions, door, helipadBuilding, landing, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
 import { grounded, HELI_SPEED, LAND_GAP, stepHeli, type HeliState } from './heli';
@@ -789,6 +790,13 @@ const KIT_URLS: Record<ModelKit, string> = {
 const DECOR_URL = KIT_URLS.suburban;
 // 路上的車：Kenney Car Kit（CC0），一般車款；同一個縮放（約 4.3 公尺長的轎車），車款之間的大小差保留
 const CAR_URL = `${import.meta.env.BASE_URL}models/car-kit/`;
+// 城裡街道的零件（S43）：Kenney City Kit Roads（CC0），只放用到的幾塊；方向與拼法見 roadTiles.ts
+const ROAD_URL = `${import.meta.env.BASE_URL}models/city-kit-roads/`;
+const ROAD_TILES: Record<TileKind, string> = {
+  straight: 'road-straight', crossing: 'road-crossing', tee: 'road-intersection', cross: 'road-crossroad', corner: 'road-bend-square', end: 'road-end'
+};
+type RoadKit = Record<TileKind, KitMesh[]>;
+const TILE_Y = -0.008; // 零件柏油面高 0.01：壓低一點讓柏油面剛好在地面上方（跟地面同高會閃），路緣條高出 1 公分
 // 補血零食（S37）：Kenney Food Kit（CC0）
 const SNACK_URL = `${import.meta.env.BASE_URL}models/food-kit/`;
 const SNACK_MODELS: Record<Snack, string> = {
@@ -809,13 +817,10 @@ const disposeAircraft = (k: AircraftKit) => [k.heli.body, k.heli.rotor, k.airlin
 const VEND_SCALE = 0.64;
 const VEND_HEIGHT = 0.48;
 const VEND_SHAKE = 0.25; // 被打一拳晃多久（秒）
-// 車流的汽車款式（新款只往後加：車款編號在線上同步）；supercar（S44）是使用者加的跑車
-const CAR_MODELS = ['sedan', 'taxi', 'suv', 'van', 'hatchback-sports', 'police', 'delivery', 'supercar'];
 // 不是 Kenney Car Kit 的汽車（S44，使用者挑的 Poly Pizza 模型）：機頭都朝 +z，載入後照 CAR_SCALE 換算成這個全長（Kenney 的轎車約 1.15）
 const POLY_CARS: Record<string, number> = { police: 1.25, supercar: 1.2 };
 // 摩托車（S42，使用者挑的 Poly Pizza「Motorcycle」by Poly by Google，CC-BY 3.0）排在汽車後面，車款編號是 MOTO_VARIANT；車流只生 CAR_MODELS
 const VEHICLES = [...CAR_MODELS, 'motorcycle'];
-if (VEHICLES[MOTO_VARIANT] !== 'motorcycle') throw new Error('drive.ts 的 MOTO_VARIANT 要跟著 CAR_MODELS 改'); // 加車款時提醒
 export const CAR_VARIANTS = VEHICLES.length;
 const SEAT_Y = 0.1; // 騎士、後座的腳底離路面多高（坐姿動作的原點在腳底）
 const PILLION_BACK = 0.14; // 後座比騎士往後多少
@@ -945,6 +950,7 @@ export class CityScene {
   private vendShake = new Map<number, number>(); // 第幾台、幾秒開始晃
   // 車：模型（依車款名稱）、車流（路網沒變的重建沿用，車不會跳回起點）、每款車的 InstancedMesh 與開這款的車
   private carKit: Record<string, KitMesh[]> | null = null;
+  private roadKit: RoadKit | null = null; // 街道零件（S43），還沒載好照舊畫標線
   private aircraft: AircraftKit | null = null; // 直升機與飛機模型（S41），還沒載入時用基本幾何拼的
   private traffic: { roads: string; state: Traffic } | null = null;
   private carGroups: { meshes: THREE.InstancedMesh[]; cars: Car[]; lift: number }[] = [];
@@ -1223,11 +1229,18 @@ export class CityScene {
     Promise.all(kinds.map((k) => loadMeshes(loader, DECOR_URL + DECOR_MODELS[k].file)))
       .then((decor) => this.useKit(Object.fromEntries(kinds.map((k, i) => [k, decor[i]!])) as DecorKit, disposeKit, (k) => (this.decorKit = k)))
       .catch((err) => console.error('街景裝飾模型載入失敗，不畫樹', err));
+    const tiles = Object.keys(ROAD_TILES) as TileKind[];
+    Promise.all(tiles.map((k) => loadMeshes(loader, `${ROAD_URL}${ROAD_TILES[k]}.glb`)))
+      .then((all) => this.useKit(Object.fromEntries(tiles.map((k, i) => [k, all[i]!])) as RoadKit, disposeKit, (k) => (this.roadKit = k)))
+      .catch((err) => console.error('街道零件載入失敗，照舊畫標線', err));
     // 摩托車載入失敗只是沒有摩托車（停車點照樣有，但看不到），不拖累汽車
     const moto = loadMeshes(loader, `${POLY_URL}motorcycle.glb`)
       .then(fitVehicle(Math.PI, 2 * MOTO.body.len))
       .catch((err) => (console.error('摩托車模型載入失敗', err), null));
-    const car = (m: string) => (POLY_CARS[m] ? loadMeshes(loader, `${POLY_URL}${m}.glb`).then(fitVehicle(0, POLY_CARS[m]!)) : loadMeshes(loader, `${CAR_URL}${m}.glb`));
+    const car = (m: string) => {
+      const len = POLY_CARS[m];
+      return len ? loadMeshes(loader, `${POLY_URL}${m}.glb`).then(fitVehicle(0, len)) : loadMeshes(loader, `${CAR_URL}${m}.glb`);
+    };
     Promise.all([...CAR_MODELS.map(car), moto])
       .then((all) => this.useKit(Object.fromEntries(VEHICLES.flatMap((m, i) => (all[i] ? [[m, all[i]]] : []))), disposeKit, (k) => (this.carKit = k)))
       .catch((err) => console.error('車的模型載入失敗，路上不畫車', err));
@@ -4410,6 +4423,7 @@ export class CityScene {
     if (this.vendKit) disposeKit({ v: this.vendKit });
     for (const o of this.vendProps) dropModel(this.scene, o);
     if (this.carKit) disposeKit(this.carKit);
+    if (this.roadKit) disposeKit(this.roadKit);
     if (this.aircraft) disposeAircraft(this.aircraft);
     this.dropAvatar();
     for (const id of [...this.peers.keys()]) this.removePeer(id);
@@ -4735,9 +4749,21 @@ export class CityScene {
     }
     this.addDecor(box, lambert(st.curb), curbs);
 
-    // 路面標線：每段路中間一條虛線，兩端（路口外）各一道斑馬線
+    // 坑道裡（S35 地下道）不放零件、不畫標線：會浮在地面高度
+    const trenches = underpassesFor(layout).flatMap(trenchBoxes);
+    // 街道零件（S43）：整條路面（含車道線、斑馬線、路緣）用 Kenney 的零件拼，放大成路寬
+    const kit = this.roadKit;
+    if (kit) {
+      const byKind = new Map<TileKind, Decor[]>();
+      for (const t of roadTiles(layout, trenches)) {
+        if (!byKind.has(t.kind)) byKind.set(t.kind, []);
+        byKind.get(t.kind)!.push({ x: t.x, y: TILE_Y, z: t.z, sx: t.len, sy: 1, sz: ROAD, ry: t.ry });
+      }
+      for (const [kind, items] of byKind) for (const km of kit[kind]) this.addDecor(km.geo.clone(), new THREE.MeshLambertMaterial({ map: km.map, color: km.color }), items);
+    }
+    // 還沒載好：路面標線，每段路中間一條虛線，兩端（路口外）各一道斑馬線
     const marks: Decor[] = [];
-    for (const r of layout.roads) {
+    for (const r of kit ? [] : layout.roads) {
       const ew = r.z1 === r.z2;
       const len = ew ? r.x2 - r.x1 : r.z2 - r.z1;
       // 沿路方向的位置 t（0 是起點路口中心）→ 世界座標；across 是橫跨路面的偏移
@@ -4760,8 +4786,6 @@ export class CityScene {
         }
       }
     }
-    // 坑道裡（S35 地下道）的標線不畫：會浮在地面高度
-    const trenches = underpassesFor(layout).flatMap(trenchBoxes);
     this.addDecor(box, lambert(st.marking), marks.filter((m) => !trenches.some((b) => m.x > b.minX - 0.4 && m.x < b.maxX + 0.4 && m.z > b.minZ - 0.4 && m.z < b.maxZ + 0.4)));
     const lamps = lampPosts(layout);
 
