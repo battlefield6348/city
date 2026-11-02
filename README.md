@@ -74,6 +74,8 @@ docker-compose.yml  開發環境
    npm run dev                      # http://localhost:5173
    ```
 
+   城市預設只能俯瞰看單；要開遊玩模式（走進城市、開車、武器、多人在線）就在 `web/.env.local`（已 gitignore）寫 `VITE_PLAY_MODE=on`，或 `VITE_PLAY_MODE=on npm run dev`，改了要重開 dev server。
+
 ### 用 Jira 的真實資料開發
 
 預設的資料庫 `iini` 只有少量測試資料。要用 Jira 匯入的資料，先匯入到另一個資料庫（例如 `iini_jira`），再在根目錄 `.env`（已 gitignore）寫：

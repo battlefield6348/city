@@ -20,6 +20,9 @@ services:
       # 根目錄：API 說明頁要讀 docs/api.md；送進 build 的檔案由根目錄 .dockerignore 限制
       context: ..
       dockerfile: deploy/web.Dockerfile
+      args:
+        # 遊玩模式（S52）：on 才開走進城市、開車、武器、多人；沒設是關，城市只能俯瞰看單。改了要 --build web
+        VITE_PLAY_MODE: ${VITE_PLAY_MODE:-}
     restart: unless-stopped
     ports:
       - "${HTTP_PORT:-80}:80"

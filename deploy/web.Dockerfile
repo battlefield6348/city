@@ -6,6 +6,8 @@ COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
 COPY docs/api.md /src/docs/api.md
+# 遊玩模式（S52）：deploy/.env 的 VITE_PLAY_MODE=on 才開，build 時寫死進前端，改了要重 build
+ARG VITE_PLAY_MODE
 RUN npm run build
 
 FROM nginx:1.27-alpine
