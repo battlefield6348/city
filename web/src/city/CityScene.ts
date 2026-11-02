@@ -2567,7 +2567,7 @@ export class CityScene {
   // 輪胎痕每格變老、往路面色淡；到 SKID_SECONDS 縮成 0（那格留著給之後覆寫）
   private fadeSkids(dt: number) {
     const color = new THREE.Color();
-    const road = new THREE.Color(this.palette.road);
+    const road = new THREE.Color(KR.asphalt); // S44 起路面是 Kenney 的固定顏色，夜晚也一樣（照 palette.road 晚上會淡成比路面暗的斑）
     const gone = new THREE.Matrix4().makeScale(0, 0, 0);
     let changed = false;
     for (let i = 0; i < this.skids.count; i++) {
@@ -4627,7 +4627,7 @@ export class CityScene {
     // 橋墩（S44-2）：Kenney 那種上寬下窄的方柱（四邊的圓柱轉 45 度；半寬 a 的外接圓半徑是 a√2）
     const pier = (w: number, h: number) => new THREE.CylinderGeometry(w * 0.7 * Math.SQRT2, (w / 2) * Math.SQRT2, h, 4).rotateY(Math.PI / 4);
     const pillar = pier(0.4, H - T);
-    const pillarMat = lambert(KR.pillar);
+    const pillarMat = new THREE.MeshLambertMaterial({ color: KR.pillar, flatShading: true }); // 四邊柱共用頂點，平滑法線會打光成圓柱（審查抓到）
     for (let s = 0; s < len; s += PILLAR_EVERY) {
       const p = center.getPointAt(s / len);
       if (onCross({ x: p.x, z: p.y })) continue;
@@ -4664,7 +4664,7 @@ export class CityScene {
           signs.push({ x: q.x, y: H, z: q.z, sx: 2.2, sy: 2.2, sz: DECK_WIDTH + 0.1, ry: Math.atan2(n.z, -n.x) });
         }
       }
-      for (const km of signKit) this.addDecor(km.geo.clone(), new THREE.MeshLambertMaterial({ map: km.map, color: km.color }), signs, true);
+      this.addKit(signKit, signs);
     }
     // 城市以外鋪草地（整片地面是柏油色，不鋪的話俯瞰分不出哪裡能開）；草地與薄的面不投影子（自己投在自己身上有紋路）
     const grass = this.palette === NIGHT ? '#33452b' : '#86a95f';
@@ -4813,10 +4813,11 @@ export class CityScene {
     if (kit) {
       const byKind = new Map<TileKind, Decor[]>();
       for (const t of roadTiles(layout, trenches)) {
-        if (!byKind.has(t.kind)) byKind.set(t.kind, []);
-        byKind.get(t.kind)!.push({ x: t.x, y: TILE_Y, z: t.z, sx: t.len, sy: 1, sz: ROAD, ry: t.ry });
+        const arr = byKind.get(t.kind) ?? [];
+        byKind.set(t.kind, arr);
+        arr.push({ x: t.x, y: TILE_Y, z: t.z, sx: t.len, sy: 1, sz: ROAD, ry: t.ry });
       }
-      for (const [kind, items] of byKind) for (const km of kit[kind]) this.addDecor(km.geo.clone(), new THREE.MeshLambertMaterial({ map: km.map, color: km.color }), items);
+      for (const [kind, items] of byKind) this.addKit(kit[kind], items, false);
     }
     // 還沒載好：路面標線，每段路中間一條虛線，兩端（路口外）各一道斑馬線
     const marks: Decor[] = [];
@@ -4854,10 +4855,7 @@ export class CityScene {
       { x: l.x, y: poleH / 2, z: l.z, sx: 0.07, sy: poleH, sz: 0.07 },
       { x: l.x + (l.dx * reach) / 2, y: poleH, z: l.z + (l.dz * reach) / 2, sx: l.dx ? reach : 0.05, sy: 0.05, sz: l.dz ? reach : 0.05 }
     ]);
-    if (kit) {
-      const items = lamps.map((l) => ({ x: l.x, y: 0, z: l.z, sx: LAMP_SCALE, sy: LAMP_SCALE, sz: LAMP_SCALE, ry: Math.atan2(-l.dx, -l.dz) }));
-      for (const km of kit.lamp) this.addDecor(km.geo.clone(), new THREE.MeshLambertMaterial({ map: km.map, color: km.color }), items, true);
-    }
+    if (kit) this.addKit(kit.lamp, lamps.map((l) => ({ x: l.x, y: 0, z: l.z, sx: LAMP_SCALE, sy: LAMP_SCALE, sz: LAMP_SCALE, ry: Math.atan2(-l.dx, -l.dz) })));
     // 施工路障（S44-4，使用者要求）：施工中的建築門口旁邊擺一座混凝土護欄（貼著牆、平行）和兩個三角錐，不擋門口；只是裝飾、不擋人
     if (kit) {
       const barriers: Decor[] = [];
@@ -4871,9 +4869,8 @@ export class CityScene {
         barriers.push({ x: at.x + out.x * 0.35 - side.x * 0.75, y: PLATE_TOP, z: at.z + out.z * 0.35 - side.z * 0.75, sx: k, sy: k, sz: k, ry: ry + Math.PI / 2 });
         for (const d of [0.4, 1.1]) cones.push({ x: at.x + out.x * 0.35 + side.x * d, y: PLATE_TOP, z: at.z + out.z * 0.35 + side.z * d, sx: k, sy: k, sz: k });
       }
-      for (const [items, meshes] of [[barriers, kit.barrier], [cones, kit.cone]] as const) {
-        for (const km of meshes) this.addDecor(km.geo.clone(), new THREE.MeshLambertMaterial({ map: km.map, color: km.color }), items, true);
-      }
+      this.addKit(kit.barrier, barriers);
+      this.addKit(kit.cone, cones);
     }
     const headY = kit ? 0.575 * LAMP_SCALE - 0.03 : poleH - 0.04;
     this.addDecor(box, new THREE.MeshBasicMaterial({ color: st.lamp }), lamps.map((l) => (
@@ -4898,10 +4895,9 @@ export class CityScene {
     if (!posts.length) return [];
     if (model) {
       const ry = (p: SignalPost) => (p.axis === 'ew' ? Math.PI : Math.PI / 2); // 把 −x 的燈面轉到 +x（東西向）或 +z（南北向）
-      const items = posts.map((p) => ({ x: p.x, y: 0, z: p.z, sx: SIGNAL_SCALE, sy: SIGNAL_SCALE, sz: SIGNAL_SCALE, ry: ry(p) }));
-      for (const km of model) this.addDecor(km.geo.clone(), new THREE.MeshLambertMaterial({ map: km.map, color: km.color }), items, true);
+      this.addKit(model, posts.map((p) => ({ x: p.x, y: 0, z: p.z, sx: SIGNAL_SCALE, sy: SIGNAL_SCALE, sz: SIGNAL_SCALE, ry: ry(p) })));
       const lights: { axis: 'ew' | 'ns'; color: SignalColor }[] = [];
-      const items2: Decor[] = [];
+      const heads: Decor[] = [];
       const h = SIGNAL_HEAD;
       for (const p of posts) {
         const r = ry(p);
@@ -4910,10 +4906,10 @@ export class CityScene {
         const cz = p.z - h.x * SIGNAL_SCALE * Math.sin(r);
         (['red', 'yellow', 'green'] as const).forEach((color, i) => {
           lights.push({ axis: p.axis, color });
-          items2.push({ x: cx, y: (h.y + (1 - i) * h.step) * SIGNAL_SCALE, z: cz, sx: h.depth * SIGNAL_SCALE + 0.02, sy: 0.06, sz: 0.06, ry: r, color: new THREE.Color(SIGNAL_OFF) });
+          heads.push({ x: cx, y: (h.y + (1 - i) * h.step) * SIGNAL_SCALE, z: cz, sx: h.depth * SIGNAL_SCALE + 0.02, sy: 0.06, sz: 0.06, ry: r, color: new THREE.Color(SIGNAL_OFF) });
         });
       }
-      const mesh = this.addDecor(box, new THREE.MeshBasicMaterial(), items2)!;
+      const mesh = this.addDecor(box, new THREE.MeshBasicMaterial(), heads)!;
       this.signals = { mesh, lights };
       this.signalPhase = '';
       this.updateSignals();
@@ -4973,6 +4969,11 @@ export class CityScene {
     mesh.receiveShadow = true;
     this.city.add(mesh);
     return mesh;
+  }
+
+  // 模型的每個網格各一組 InstancedMesh（材質照模型自己的貼圖與顏色）
+  private addKit(meshes: KitMesh[], items: Decor[], castShadow = true) {
+    for (const km of meshes) this.addDecor(km.geo.clone(), new THREE.MeshLambertMaterial({ map: km.map, color: km.color }), items, castShadow);
   }
 
   private addBuildings(list: Building[], districts: District[]) {
@@ -5054,11 +5055,7 @@ export class CityScene {
       arr.push({ x: s.x, y: PLATE_TOP, z: s.z, ry: s.rotY, sx: scale, sy: scale, sz: scale });
       byKind.set(s.kind, arr);
     }
-    for (const [kind, items] of byKind) {
-      for (const km of kit[kind]) {
-        this.addDecor(km.geo.clone(), new THREE.MeshLambertMaterial({ map: km.map, color: km.color }), items, true);
-      }
-    }
+    for (const [kind, items] of byKind) this.addKit(kit[kind], items);
   }
 
   // 每款車一組 InstancedMesh（模型的每個 mesh 一個），位置每格由 placeCars 更新；跟街道家具一樣不進 layers：點不到、篩選不變淡、不擋人

@@ -98,6 +98,36 @@ describe('roadTiles', () => {
     }
   });
 
+  it('有 skip（地下道坑道）時：skip 外面的路面照樣每點都鋪到，skip 裡面不鋪路段零件', () => {
+    for (const list of cities(10)) {
+      const layout = layoutCity(list);
+      // 每段夠長的路在中間挖一塊（像坑道：橫跨整個路面、沿路一段）
+      const skip = layout.roads.filter((r) => Math.max(r.x2 - r.x1, r.z2 - r.z1) > 12).map((r) => {
+        const ew = r.z1 === r.z2;
+        const m = { x: (r.x1 + r.x2) / 2, z: (r.z1 + r.z2) / 2 };
+        return ew ? { minX: m.x - 2.3, maxX: m.x + 1.7, minZ: m.z - 2, maxZ: m.z + 2 } : { minX: m.x - 2, maxX: m.x + 2, minZ: m.z - 2.3, maxZ: m.z + 1.7 };
+      });
+      const tiles = roadTiles(layout, skip);
+      const boxes = tiles.map(box);
+      const inSkip = (p: { x: number; z: number }) => skip.some((b) => p.x > b.minX + 1e-6 && p.x < b.maxX - 1e-6 && p.z > b.minZ + 1e-6 && p.z < b.maxZ - 1e-6);
+      const covered = (p: { x: number; z: number }) => boxes.some((b) => p.x >= b.minX - 1e-6 && p.x <= b.maxX + 1e-6 && p.z >= b.minZ - 1e-6 && p.z <= b.maxZ + 1e-6);
+      for (const r of layout.roads) {
+        const ew = r.z1 === r.z2;
+        const len = ew ? r.x2 - r.x1 : r.z2 - r.z1;
+        for (let t = 0; t <= len; t += 0.1) {
+          const p = ew ? { x: r.x1 + t, z: r.z1 } : { x: r.x1, z: r.z1 + t };
+          if (!inSkip(p)) expect(covered(p)).toBe(true);
+        }
+      }
+      // 路段零件不伸進 skip 裡（路口零件照放）
+      for (const [i, t] of tiles.entries()) {
+        if (t.len === ROAD && ['tee', 'cross', 'corner', 'end'].includes(t.kind)) continue;
+        expect(inSkip({ x: t.x, z: t.z })).toBe(false);
+        expect(skip.some((s) => Math.min(boxes[i]!.maxX, s.maxX) - Math.max(boxes[i]!.minX, s.minX) > 1e-3 && Math.min(boxes[i]!.maxZ, s.maxZ) - Math.max(boxes[i]!.minZ, s.minZ) > 1e-3)).toBe(false);
+      }
+    }
+  });
+
   it('斑馬線在原本的位置（離路口中心 ROADSIDE + 0.35），跳過的範圍不放路段零件', () => {
     expect(ZEBRA_AT).toBeCloseTo(ROADSIDE + 0.35);
     const [list] = cities(1);
@@ -107,7 +137,8 @@ describe('roadTiles', () => {
     expect(zebra).toBeTruthy();
     const skip = [{ minX: zebra.x - 0.1, maxX: zebra.x + 0.1, minZ: zebra.z - 0.1, maxZ: zebra.z + 0.1 }];
     const rest = roadTiles(layout, skip);
-    expect(rest.some((t) => t.x === zebra.x && t.z === zebra.z && t.kind === 'crossing')).toBe(false);
-    expect(rest.length).toBe(all.length - 1);
+    // 斑馬線被挖掉中間一段：剩兩截直路，不是斑馬線
+    expect(rest.some((t) => t.kind === 'crossing' && Math.abs(t.x - zebra.x) < 1e-6 && Math.abs(t.z - zebra.z) < 1e-6)).toBe(false);
+    expect(rest.length).toBe(all.length + 1);
   });
 });

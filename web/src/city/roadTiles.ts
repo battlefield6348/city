@@ -40,7 +40,7 @@ export function nodeTile(dirs: Dir[]): { kind: TileKind; ry: number } {
   return { kind: 'straight', ry: dirs.some((d) => d.z !== 0) ? Math.PI / 2 : 0 };
 }
 
-/** 整座城的街道零件。skip 裡（地下道坑道）的路段零件不放，路口照放（路口那格的上層還是地面）。 */
+/** 整座城的街道零件。skip 裡（地下道坑道）的路段不鋪：跨過邊界的零件裁掉裡面那段、外面照鋪成直路（整塊丟掉的話坑道口空一截，審查抓到）；路口照放（路口那格的上層還是地面）。 */
 export function roadTiles(layout: CityLayout, skip: Box[] = []): RoadTile[] {
   const dirs = new Map<string, { x: number; z: number; d: Dir[] }>();
   const add = (x: number, z: number, d: Dir) => {
@@ -49,7 +49,6 @@ export function roadTiles(layout: CityLayout, skip: Box[] = []): RoadTile[] {
     dirs.get(k)!.d.push(d);
   };
   const tiles: RoadTile[] = [];
-  const hit = (x: number, z: number, hx: number, hz: number) => skip.some((b) => x + hx > b.minX && x - hx < b.maxX && z + hz > b.minZ && z - hz < b.maxZ);
   for (const r of layout.roads) {
     const ew = r.z1 === r.z2;
     add(r.x1, r.z1, ew ? { x: 1, z: 0 } : { x: 0, z: 1 });
@@ -58,10 +57,17 @@ export function roadTiles(layout: CityLayout, skip: Box[] = []): RoadTile[] {
     if (len <= 0.01) continue;
     const ry = ew ? 0 : Math.PI / 2;
     const at = (t: number) => (ew ? { x: r.x1 + ROAD / 2 + t, z: r.z1 } : { x: r.x1, z: r.z1 + ROAD / 2 + t });
+    // skip 的方框投到這條路上（沿路 t 的範圍；橫跨路面有重疊才算）
+    const cut = skip
+      .filter((b) => (ew ? b.minZ < r.z1 + ROAD / 2 && b.maxZ > r.z1 - ROAD / 2 : b.minX < r.x1 + ROAD / 2 && b.maxX > r.x1 - ROAD / 2))
+      .map((b) => (ew ? [b.minX - r.x1 - ROAD / 2, b.maxX - r.x1 - ROAD / 2] : [b.minZ - r.z1 - ROAD / 2, b.maxZ - r.z1 - ROAD / 2]) as [number, number]);
     const piece = (kind: TileKind, from: number, l: number) => {
-      const c = at(from + l / 2);
-      const [hx, hz] = ew ? [l / 2, ROAD / 2] : [ROAD / 2, l / 2];
-      if (!hit(c.x, c.z, hx, hz)) tiles.push({ kind, ...c, ry, len: l });
+      let free: [number, number][] = [[from, from + l]];
+      for (const [lo, hi] of cut) free = free.flatMap(([a, b]) => [[a, Math.min(b, lo)], [Math.max(a, hi), b]] as [number, number][]).filter(([a, b]) => b - a > 0.01);
+      for (const [a, b] of free) {
+        const whole = a === from && b === from + l; // 被裁過的斑馬線只剩一截，當直路鋪
+        tiles.push({ kind: whole ? kind : 'straight', ...at((a + b) / 2), ry, len: b - a });
+      }
     };
     const zebra = len >= CROSS_MIN;
     const mid = zebra ? len - 2 * CROSS_LEN : len;
