@@ -24,6 +24,7 @@ import { boxMinus, inTrench, inUnderNode, trenchBoxes, TRENCH_LEN, UNDER_DEPTH, 
 import type { Airport } from './airport';
 import { AIRLINERS, airlinerAt } from './airliners';
 import { PLAY } from '@/play';
+import { METERS_PER_UNIT } from './phone';
 import { applyResidents, createResidents, knockDown, packResidents, relayoutResidents, RESIDENT_MODELS, scare, SCARE, stepResidents, type ResidentState, type ResidentWire, type Residents, type Threat } from './residents';
 import { airlinerKit, makeAirliner, makeSmallPlane, smallPlaneKit, stepGear, type SmallPlane } from './planeModel';
 import { stepPlane, type PlaneInput, type PlaneState } from './plane';
@@ -2029,6 +2030,13 @@ export class CityScene {
   }
 
   /** 行走中人（開車時是車）的位置；俯瞰、選點、飛行中是 null。 */
+  /** 時速表（S54）：自己開車、騎車時的時速（公里，取整數）與是不是在倒車；其他時候 null。 */
+  speedometer(): { kmh: number; reverse: boolean } | null {
+    const d = this.driving;
+    if (this.mode !== 'walk' || !d || this.flight) return null;
+    return { kmh: Math.round(Math.abs(d.state.speed) * METERS_PER_UNIT * 3.6), reverse: d.state.speed < -0.05 };
+  }
+
   player(): Point | null {
     if (this.mode !== 'walk' || this.flight) return null;
     return { x: this.eye.x, z: this.eye.z };

@@ -66,7 +66,7 @@ const MAX_COORD = 10000;
 const MAX_DIP = 2; // 開車時路面最低（地下道約 −0.9）
 const MAX_JUMP = 60; // 離地高度上限：跳躍約 0.27，頂樓跳傘（S36）是蓋好層數 × 0.8（75 層）
 const MAX_TILT = 1.2; // 飛機仰角、傾斜上限（實際最多約 0.6）
-const MAX_SPEED = 50; // 車速上限（實際最高約 14），超過當 0
+const MAX_SPEED = 50; // 車速上限（實際最高約 8），超過當 0
 
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < MAX_COORD;
 

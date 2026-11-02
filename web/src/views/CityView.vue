@@ -15,6 +15,7 @@ import { packKill, parseKill, type Kill } from '@/city/kills';
 import CityLegend from '@/city/CityLegend.vue';
 import CityMap from '@/city/CityMap.vue';
 import CityMinimap from '@/city/CityMinimap.vue';
+import CitySpeedometer from '@/city/CitySpeedometer.vue';
 import { makeBase } from '@/city/mapDraw';
 import CityPhone from '@/city/CityPhone.vue';
 import CityShop from '@/city/CityShop.vue';
@@ -140,6 +141,7 @@ const carHint = ref<CarHint>(null);
 // 開車的按鍵說明只在上車後顯示 DRIVE_HINT_MS，之後淡出（使用者回報擋住前方）；「按 F 上車」照舊
 const DRIVE_HINT_MS = 5000;
 const driveHintShown = ref(false);
+const speedoShown = ref(false); // 時速表（S54）在右下角時聊天往上讓開
 let driveHintTimer: ReturnType<typeof setTimeout> | undefined;
 // 開車、開直升機、坐直升機都是在載具上（藏血條與槍）；按鍵說明只在剛上去時顯示一陣子
 const piloting = computed(() => carHint.value === 'drive' || carHint.value === 'pilot' || carHint.value === 'ride' || carHint.value === 'flying');
@@ -896,7 +898,8 @@ onBeforeUnmount(offChange);
         />
         <city-minimap v-if="cityMode === 'walk' && !mapOpen" :scene="scene" :layout="layout" :base="mapBase" :tasks="mapTasks" :selected="selectedTask" />
 
-        <city-chat v-if="PLAY" :lines="chatLines" :open="chatOpen" @send="sendChat" @close="chatOpen = false" />
+        <city-speedometer v-if="PLAY" :scene="scene" @visible="(v: boolean) => (speedoShown = v)" />
+        <city-chat v-if="PLAY" :raised="speedoShown" :lines="chatLines" :open="chatOpen" @send="sendChat" @close="chatOpen = false" />
         <city-kill-feed v-if="PLAY" :lines="killLines" />
 
         <aside v-if="roster.length" class="online" aria-label="在線" data-testid="city-online">

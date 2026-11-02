@@ -8,9 +8,9 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), h
 export const CAR_RADIUS = 0.55; // 車流看前方障礙時把車當成多大的圓（寧可早點停）；碰撞照車身長方形算
 export const CAR_HALF_LEN = 0.6; // 車身長約 1.2、寬約 0.6
 export const CAR_HALF_W = 0.3;
-export const MAX_SPEED = 14; // 單位/秒，比跑步（10）快
+export const MAX_SPEED = 7.4; // 單位/秒，約時速 100 公里（S54 使用者要求；原本 14 約 189）
 export const REVERSE_SPEED = 3;
-const ACCEL = 5; // 起步的加速度；越快加得越慢（S33：像真的車慢慢起步，0 到最高速約 5 秒）
+const ACCEL = 2.5; // 起步的加速度；越快加得越慢（S33：像真的車慢慢起步；S54 極速降到時速 100 後從 5 降到 2.5，0 到最高速仍約 4 秒）
 const TURN_RATE = 2.2; // 弧度/秒（速度到 TURN_FULL 以上）
 const TURN_FULL = 3; // 低於這個速度轉得比較慢，停著不能原地轉
 
@@ -33,7 +33,8 @@ export const CAR: Handling = { body: CAR_BODY, top: MAX_SPEED, accel: ACCEL, tur
 // 車流的汽車款式（模型檔名；新款只往後加：車款編號在線上同步）；supercar（S45）是使用者加的跑車
 export const CAR_MODELS = ['sedan', 'taxi', 'suv', 'van', 'hatchback-sports', 'police', 'delivery', 'supercar'];
 export const MOTO_VARIANT = CAR_MODELS.length; // 摩托車排在所有汽車後面（車流只生汽車）
-export const MOTO: Handling = { body: { len: 0.3, w: 0.12 }, top: 15, accel: 9, turnRate: 3.4, turnFull: 1.5 };
+// 極速約時速 110 公里（S54，原本 15）
+export const MOTO: Handling = { body: { len: 0.3, w: 0.12 }, top: 8.15, accel: 9, turnRate: 3.4, turnFull: 1.5 };
 export const handlingOf = (variant: number) => (variant === MOTO_VARIANT ? MOTO : CAR);
 const LEAN = 0.05; // 摩托車轉彎傾斜：每（弧度/秒 × 單位/秒）傾斜幾弧度
 export const MAX_LEAN = 0.6;

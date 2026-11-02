@@ -212,15 +212,17 @@ describe('slide', () => {
     expect(stronger(undefined, slow)).toBe(slow);
   });
 
-  it('被撞的車只滑一小段：最高速撞上去約 10 公尺內、時速 80 公里約 4 公尺內（使用者回報滑太遠）', () => {
+  // 摩擦力的調法：S54 前的極速 14（約時速 190）撞上去約 10 公尺內，現在的極速（時速 100）更短
+  it('被撞的車只滑一小段：時速 190 撞上去約 10 公尺內、時速 80 公里約 4 公尺內（使用者回報滑太遠）', () => {
     const dist = (speed: number) => {
       let v = knock(start({ speed }), { x: 0, z: 1 });
       let p = { x: 0, z: 1, heading: 0 };
       for (let t = 0; t < 10 && (v.vx || v.vz); t += 0.05) ({ pose: p, v } = slide(p, v, 0.05, [], bounds, []));
       return Math.hypot(p.x, p.z - 1);
     };
-    expect(dist(MAX_SPEED)).toBeLessThan(3);
-    expect(dist(MAX_SPEED)).toBeGreaterThan(1);
+    expect(dist(14)).toBeLessThan(3);
+    expect(dist(14)).toBeGreaterThan(1);
+    expect(dist(MAX_SPEED)).toBeLessThan(dist(14));
     expect(dist(6)).toBeLessThan(1);
   });
 
