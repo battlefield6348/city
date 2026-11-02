@@ -752,6 +752,14 @@ const COP_DAMAGE = 15; // 警察一槍扣多少血（玩家手槍是 34，兩名
 const COP_REMOVE = 10; // 倒地的警察多久後收掉
 const WRECK_REMOVE = 15; // 炸爛、沒人的警車多久後收掉
 const NAVY = new THREE.Color('#1d3461');
+// 警用直升機（S56-3）：3 星才派，在你上空繞（半徑 COPTER_ORBIT、離地 COPTER_ALT），每 COPTER_FIRE 秒發一枚火箭（火箭筒的飛彈與爆炸）；被炸下來 COPTER_RESPAWN 秒後再派
+const COPTER_ORBIT = 7;
+const COPTER_ALT = 9;
+const COPTER_SPEED = 9;
+const COPTER_FIRE = 4;
+const COPTER_RANGE = 35; // 多遠以內才發火箭
+const COPTER_SEE = 60; // 直升機看得到你的距離
+const COPTER_RESPAWN = 30;
 type CopClip = 'run' | 'aim' | 'idle' | 'down';
 const COP_CLIPS: Record<CopClip, string> = { run: 'sprint', aim: 'holding-right-shoot', idle: 'idle', down: 'die' };
 type CopKit = { scene: THREE.Object3D; clips: THREE.AnimationClip[]; scale: number }[];
@@ -1340,6 +1348,9 @@ export class CityScene {
   private copRigs = new Map<number, CopRig>();
   private cruiserViews = new Map<number, CruiserView>();
   private policeSeen = false;
+  // 警用直升機（S56-3）：wreck 是被擊落後過了幾秒（null 是還在飛）
+  private copter: { model: HeliModel; x: number; y: number; z: number; heading: number; fire: number; wreck: number | null; boomed: boolean } | null = null;
+  private copterRespawn = 0;
   private wantedShown = '';
   private tumble: { vx: number; vz: number } | null = null; // 跳車後往前滾（S55），滾完才能走
   private attackAt = -Infinity;
@@ -1399,7 +1410,7 @@ export class CityScene {
   // ghost：別人的（S35，照他送的彈道畫一份，飛到不爆炸、不算傷害；爆炸照他送的 bm 畫）
   private grenades: { obj: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; fuse: number; ghost: boolean }[] = [];
   private myShots: ShotWire[] = []; // 自己剛發射的火箭、丟出去的手榴彈，交給 CityView 送給別人畫
-  private rockets: { obj: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t: number; len: number; puffAt: number; ghost: boolean }[] = [];
+  private rockets: { obj: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t: number; len: number; puffAt: number; ghost: boolean; police?: boolean }[] = [];
   private puffs: { mesh: THREE.Mesh; age: number; size: number }[] = [];
   private holes = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(HOLE_SIZE, HOLE_SIZE),
@@ -4769,7 +4780,7 @@ export class CityScene {
   // 發射火箭（使用者要有飛行時間）：從槍口直線飛向開火時算好的終點，ROCKET_SPEED 飛到才爆炸。
   // shortcut: 終點在開火時決定，飛行途中走進路線的人、車不會擋下飛彈；要更真實再改成每格做碰撞。
   // ghost 是別人的（照他送的起點終點畫，飛到不爆炸，爆炸照他送的 bm）
-  private launch(from: THREE.Vector3, to: THREE.Vector3, ghost = false) {
+  private launch(from: THREE.Vector3, to: THREE.Vector3, ghost = false, police = false) {
     const obj = new THREE.Group();
     const body = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, 0.13), new THREE.MeshLambertMaterial({ color: '#4a5a3a' }));
     // 尾焰：橘色火錐包著黃色焰心，尖端朝後（錐預設朝 +y，繞 x 轉 −90° 變朝 −z）
@@ -4782,7 +4793,7 @@ export class CityScene {
     obj.position.copy(from);
     obj.lookAt(to); // Object3D 的 lookAt 讓 +z 朝目標：彈頭朝前、尾焰在後
     this.scene.add(obj);
-    this.rockets.push({ obj, from: from.clone(), to: to.clone(), t: 0, len: from.distanceTo(to), puffAt: 0, ghost });
+    this.rockets.push({ obj, from: from.clone(), to: to.clone(), t: 0, len: from.distanceTo(to), puffAt: 0, ghost, police });
     if (!ghost) this.myShots.push([0, ...r2v(from), ...r2v(to)]);
   }
 
@@ -4807,6 +4818,12 @@ export class CityScene {
     }
     for (const id of blastTargets(at, this.residentTargets())) this.hitResident(id);
     this.blastPolice(at);
+    // 警用直升機（S56-3）：火箭、手榴彈炸到機身就擊落（同擊落直升機的範圍）
+    const cp = this.copter;
+    if (cp && cp.wreck === null && Math.hypot(cp.x - at.x, cp.y + HELI_TOP / 2 - at.y, cp.z - at.z) < BLAST_RADIUS + HELI_HIT) {
+      cp.wreck = 0;
+      this.crime('police');
+    }
     const tr = this.traffic?.state;
     const near = (p: Point) => Math.hypot(p.x - at.x, p.z - at.z) < BLAST_RADIUS + CAR_HALF_LEN;
     for (const c of tr?.cars ?? []) {
@@ -4991,7 +5008,8 @@ export class CityScene {
         return true;
       }
       dropModel(this.scene, r.obj);
-      if (!r.ghost) this.explode(r.to);
+      if (r.police) this.policeBlast(r.to);
+      else if (!r.ghost) this.explode(r.to);
       return false;
     });
     this.puffs = this.puffs.filter((p) => {
@@ -5885,6 +5903,8 @@ export class CityScene {
     for (const id of [...this.cruiserViews.keys()]) this.dropCruiserView(id);
     this.police = { cruisers: [], cops: [], nextId: this.police.nextId, respawn: 0, gone: new Map(), goals: new Map() };
     this.policeSeen = false;
+    this.dropCopter();
+    this.copterRespawn = 0;
   }
 
   // 一台警車還能不能追（沒被炸爛、還有沒倒的警察）
@@ -5994,6 +6014,7 @@ export class CityScene {
       // 車被炸爛了：回不去，留在原地追
       if (cop.state === 'return' && (!car || car.burnt)) cop.state = 'run';
     }
+    if (this.updateCopter(dt, target, stars)) seen = true;
     this.policeSeen = seen;
     this.drawPolice(dt);
   }
@@ -6127,6 +6148,102 @@ export class CityScene {
     if (v.lights) this.scene.remove(v.lights);
     v.obj.traverse((o) => (o instanceof THREE.Mesh || o instanceof THREE.Sprite) && (o.material as THREE.Material).dispose());
     this.cruiserViews.delete(id);
+  }
+
+  // 警用直升機（S56-3）：3 星才有，繞著你飛、發火箭；回傳看不看得到你
+  private updateCopter(dt: number, target: Point & { onFoot: boolean }, stars: number): boolean {
+    let c = this.copter;
+    if (stars < 3) {
+      this.dropCopter();
+      this.copterRespawn = 0;
+      return false;
+    }
+    if (!c) {
+      this.copterRespawn -= dt;
+      if (this.copterRespawn > 0) return false;
+      const model = makeHeli(this.aircraft?.heli);
+      // 警用塗裝：機身往深藍混、旋翼不動
+      model.obj.traverse((o) => {
+        if (!(o instanceof THREE.Mesh) || model.rotor === o || model.rotor.children.includes(o)) return;
+        const old = o.material as THREE.MeshLambertMaterial;
+        const m = old.clone();
+        m.color.lerp(NAVY, 0.6);
+        o.material = m;
+        old.dispose();
+      });
+      const a = Math.random() * Math.PI * 2;
+      c = this.copter = { model, x: target.x + Math.sin(a) * 40, y: COPTER_ALT + 4, z: target.z + Math.cos(a) * 40, heading: 0, fire: COPTER_FIRE, wreck: null, boomed: false };
+      this.scene.add(model.obj);
+    }
+    const ground = this.groundAt(c, 0);
+    if (c.wreck !== null) {
+      // 被擊落：打轉往下掉，落地爆炸，過一陣子收掉、COPTER_RESPAWN 秒後再派
+      c.wreck += dt;
+      c.heading += dt * 6;
+      c.y = Math.max(ground, c.y - dt * (2 + c.wreck * 6));
+      if (c.y <= ground + 0.01 && !c.boomed) {
+        c.boomed = true;
+        this.boom({ x: c.x, y: c.y + 0.3, z: c.z });
+        this.myBooms.push([Math.round(c.x * 100) / 100, Math.round((c.y + 0.3) * 100) / 100, Math.round(c.z * 100) / 100]);
+        burn(c.model.obj);
+      }
+      if (c.wreck > 8) {
+        this.dropCopter();
+        this.copterRespawn = COPTER_RESPAWN;
+        return false;
+      }
+    } else {
+      // 繞著你飛：目標點每秒轉一點，平滑飛過去；機頭朝你
+      const t = performance.now() / 1000;
+      const goal = { x: target.x + Math.sin(t * 0.25) * COPTER_ORBIT, z: target.z + Math.cos(t * 0.25) * COPTER_ORBIT };
+      const dx = goal.x - c.x;
+      const dz = goal.z - c.z;
+      const d = Math.hypot(dx, dz);
+      const step = Math.min(d, COPTER_SPEED * dt);
+      if (d > 1e-6) {
+        c.x += (dx / d) * step;
+        c.z += (dz / d) * step;
+      }
+      c.y += (this.groundAt(target, 0) + COPTER_ALT - c.y) * Math.min(1, dt);
+      c.heading = Math.atan2(target.x - c.x, target.z - c.z);
+      const dist = Math.hypot(target.x - c.x, target.z - c.z);
+      c.fire -= dt;
+      if (c.fire <= 0 && dist < COPTER_RANGE) {
+        c.fire = COPTER_FIRE;
+        const from = new THREE.Vector3(c.x + Math.sin(c.heading) * 0.8, c.y - 0.1, c.z + Math.cos(c.heading) * 0.8);
+        // 稍微瞄不準（走路的人有機會躲開）
+        const to = new THREE.Vector3(target.x + (Math.random() - 0.5) * 1.2, this.groundAt(target, 0) + 0.05, target.z + (Math.random() - 0.5) * 1.2);
+        this.launch(from, to, false, true);
+        this.resThreats.push({ x: target.x, z: target.z, r: SCARE.shot });
+      }
+    }
+    const m = c.model;
+    m.obj.position.set(c.x, c.y, c.z);
+    m.obj.rotation.set(0, c.heading, 0);
+    if (c.wreck === null) m.rotor.rotation.y += dt * 25;
+    return c.wreck === null && Math.hypot(target.x - c.x, target.z - c.z) < COPTER_SEE;
+  }
+
+  private dropCopter() {
+    if (!this.copter) return;
+    dropModel(this.scene, this.copter.model.obj);
+    this.copter = null;
+  }
+
+  // 警用直升機的火箭落地（S56-3）：只炸被通緝的你（不算你犯罪）；居民被炸倒、別人看得到爆炸（bm）
+  private policeBlast(at: THREE.Vector3) {
+    this.boom(at);
+    this.myBooms.push([Math.round(at.x * 100) / 100, Math.round(at.y * 100) / 100, Math.round(at.z * 100) / 100]);
+    for (const id of blastTargets(at, this.residentTargets())) this.hitResident(id, false);
+    if (this.dead !== null || this.mode !== 'walk' || this.inSanctuary()) return;
+    const me = this.driving ? this.driving.state : this.eye;
+    if (Math.hypot(me.x - at.x, me.z - at.z) >= BLAST_RADIUS) return;
+    const kill: Kill = { by: null, how: 'rocket' };
+    if (this.driving) return this.dieInCar(kill);
+    if (this.aboard || this.tower) return;
+    this.hp = 0;
+    this.events.hp(0, true);
+    this.die('hit', kill);
   }
 
   // ---- 城市居民（S53，見 residents.ts）----
