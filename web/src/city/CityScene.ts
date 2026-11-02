@@ -9,7 +9,7 @@ import type { IssueStatus, IssueType } from '@/api/issues';
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
 import { DOOR_DIR, FLOOR_HEIGHT, MODELS, doorSide, pickModel, type Kit as ModelKit, type Side } from './model';
 import { lampPosts, LOT_PAD, ROAD, ROADSIDE, type Building, type CityLayout, type District, type SignalPost } from './layout';
-import { avatarModelUrl, type Avatar } from './avatars';
+import { AVATARS, avatarModelUrl, type Avatar } from './avatars';
 import { addCar, carPose, carUnder, createTraffic, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
 import { CAR_HALF_LEN, CAR_HALF_W, CAR_MODELS, CAR_RADIUS, carBox, carExtent, drive, handlingOf, KILL_SPEED, knock, lean, MOTO, MOTO_VARIANT, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, touchesCar, type DriveState, type Pose, type Slide } from './drive';
 import { BIKE_RESPAWN, bikeSpots } from './bikes';
@@ -712,14 +712,12 @@ function makeSnack(kind: Snack, kit: SnackKit | null): THREE.Group {
   return g;
 }
 
-// 城市居民（S53）：Quaternius 的 CC0 動畫人物，順序就是 RESIDENT_MODELS 的模型編號
-const RES_URL = `${import.meta.env.BASE_URL}models/poly-pizza/residents/`;
-const RES_FILES = ['man', 'man-b', 'man-sleeves', 'man-suit', 'woman', 'woman-casual', 'woman-dress', 'woman-tank'];
+// 城市居民（S53）：跟玩家同一套 Kenney Mini Characters（使用者要求），模型編號＝AVATARS 的順序
 const RES_SEED = 53;
 const RES_DOWN_GRACE = 2000; // 毫秒：主機的那包要多久才算到自己送的打倒（swiftshader 實測 1 秒多還沒算到；主機不認的話過了這段就站回來）
 const NPC_REACH = 130; // 主機收別人「打倒居民」時，打的人最遠可以在多遠（狙擊槍射程 120）
 type ResClip = 'walk' | 'run' | 'idle' | 'death';
-const RES_CLIPS: Record<ResClip, string> = { walk: '_Walk', run: '_Run', idle: '_Idle', death: '_Death' };
+const RES_CLIPS: Record<ResClip, string> = { walk: 'walk', run: 'sprint', idle: 'idle', death: 'die' };
 const RES_POSE: Record<ResidentState, ResClip> = { walk: 'walk', back: 'walk', idle: 'idle', flee: 'run', down: 'death' };
 type ResKit = { scene: THREE.Object3D; clips: THREE.AnimationClip[]; scale: number }[];
 interface ResRig {
@@ -738,7 +736,7 @@ function makeResRig(kit: ResKit[number], model: number, at: { x: number; z: numb
   root.traverse((o) => (o.castShadow = o instanceof THREE.Mesh));
   const mixer = new THREE.AnimationMixer(root);
   const actions = Object.fromEntries(
-    (Object.keys(RES_CLIPS) as ResClip[]).map((k) => [k, mixer.clipAction(kit.clips.find((c) => c.name.endsWith(RES_CLIPS[k]))!)])
+    (Object.keys(RES_CLIPS) as ResClip[]).map((k) => [k, mixer.clipAction(THREE.AnimationClip.findByName(kit.clips, RES_CLIPS[k])!)])
   ) as Record<ResClip, THREE.AnimationAction>;
   actions.death.setLoop(THREE.LoopOnce, 1);
   actions.death.clampWhenFinished = true;
@@ -1472,7 +1470,7 @@ export class CityScene {
       })
       .catch((err) => console.error('零食模型載入失敗，改用基本幾何', err));
     // 居民（S53）：模板載好就好，角色在 updateResidents 用到時才複製，不用重建城市
-    Promise.all(RES_FILES.map((f) => loader.loadAsync(`${RES_URL}${f}.glb`)))
+    Promise.all(AVATARS.map((a) => loader.loadAsync(avatarModelUrl(a))))
       .then((all) => {
         if (this.disposed) return all.forEach((g) => disposeObject(g.scene));
         this.resKit = all.map((g) => ({ scene: g.scene, clips: g.animations, scale: AVATAR_HEIGHT / new THREE.Box3().setFromObject(g.scene).getSize(new THREE.Vector3()).y }));

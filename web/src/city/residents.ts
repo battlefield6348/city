@@ -1,10 +1,11 @@
+import { AVATARS } from './avatars';
 import type { CityLayout } from './layout';
 import { type Box, moveWithin, type Point } from './walk';
 
 // 城市居民（S53，純函式，不碰 Three.js）：平常沿出生街區的人行道繞圈走，附近有武力動作就往遠離的方向跑，
 // 跑完回到最近的人行道；被打倒後倒地一陣子消失，主機再補一個。多人時由主機跑、跟車流一起廣播（packResidents）。
 
-export const RESIDENT_MODELS = 8; // 模型種類（場景照這個順序載入）
+export const RESIDENT_MODELS = AVATARS.length; // 模型種類＝玩家能選的角色（使用者 2026-11-02 要求跟玩家同一套），場景照 AVATARS 的順序載入
 export const RES_INSET = 0.45; // 走的那一圈離街區邊緣多遠：路燈在 0.25、樹在約 1.05，走在中間不會穿過去
 export const RES_WALK = 0.3; // 走路速度（約時速 4 公里）
 export const RES_RUN = 1.4; // 逃跑速度（約時速 19 公里）
