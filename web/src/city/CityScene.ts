@@ -788,8 +788,6 @@ const KIT_URLS: Record<ModelKit, string> = {
   suburban: `${import.meta.env.BASE_URL}models/city-kit-suburban/`
 };
 const DECOR_URL = KIT_URLS.suburban;
-// 路上的車：Kenney Car Kit（CC0），一般車款；同一個縮放（約 4.3 公尺長的轎車），車款之間的大小差保留
-const CAR_URL = `${import.meta.env.BASE_URL}models/car-kit/`;
 // 城裡街道的零件（S43）：Kenney City Kit Roads（CC0），只放用到的幾塊；方向與拼法見 roadTiles.ts
 const ROAD_URL = `${import.meta.env.BASE_URL}models/city-kit-roads/`;
 const ROAD_TILES: Record<TileKind, string> = {
@@ -817,8 +815,11 @@ const disposeAircraft = (k: AircraftKit) => [k.heli.body, k.heli.rotor, k.airlin
 const VEND_SCALE = 0.64;
 const VEND_HEIGHT = 0.48;
 const VEND_SHAKE = 0.25; // 被打一拳晃多久（秒）
-// 不是 Kenney Car Kit 的汽車（S44，使用者挑的 Poly Pizza 模型）：機頭都朝 +z，載入後照 CAR_SCALE 換算成這個全長（Kenney 的轎車約 1.15）
-const POLY_CARS: Record<string, number> = { police: 1.25, supercar: 1.2 };
+// 汽車模型（S45 起全部是 Poly Pizza，使用者要求；作者見 License.txt）：機頭都朝 +z，載入後照 CAR_SCALE 換算成這個全長。
+// 碰撞一律照汽車車身 1.2 × 0.6（drive.ts），貨車、皮卡畫得比較長一點
+const CAR_LENGTH: Record<string, number> = {
+  sedan: 1.2, taxi: 1.2, suv: 1.25, van: 1.3, 'hatchback-sports': 1.2, police: 1.25, delivery: 1.35, supercar: 1.2
+};
 // 摩托車（S42，使用者挑的 Poly Pizza「Motorcycle」by Poly by Google，CC-BY 3.0）排在汽車後面，車款編號是 MOTO_VARIANT；車流只生 CAR_MODELS
 const VEHICLES = [...CAR_MODELS, 'motorcycle'];
 export const CAR_VARIANTS = VEHICLES.length;
@@ -1237,10 +1238,7 @@ export class CityScene {
     const moto = loadMeshes(loader, `${POLY_URL}motorcycle.glb`)
       .then(fitVehicle(Math.PI, 2 * MOTO.body.len))
       .catch((err) => (console.error('摩托車模型載入失敗', err), null));
-    const car = (m: string) => {
-      const len = POLY_CARS[m];
-      return len ? loadMeshes(loader, `${POLY_URL}${m}.glb`).then(fitVehicle(0, len)) : loadMeshes(loader, `${CAR_URL}${m}.glb`);
-    };
+    const car = (m: string) => loadMeshes(loader, `${POLY_URL}${m}.glb`).then(fitVehicle(0, CAR_LENGTH[m]!));
     Promise.all([...CAR_MODELS.map(car), moto])
       .then((all) => this.useKit(Object.fromEntries(VEHICLES.flatMap((m, i) => (all[i] ? [[m, all[i]]] : []))), disposeKit, (k) => (this.carKit = k)))
       .catch((err) => console.error('車的模型載入失敗，路上不畫車', err));
