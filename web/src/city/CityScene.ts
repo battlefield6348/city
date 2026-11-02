@@ -1820,8 +1820,8 @@ export class CityScene {
     this.cityArea = walkBounds(layout);
     // 遊玩模式關閉（S52）：只畫單轉成的城市，郊區、停機坪、小飛機、武器店、販賣機都不放
     if (!PLAY) {
-      this.paintStatic(fitCamera);
-      return;
+      this.updateSignals(0); // 紅綠燈停在固定的燈號
+      return this.fitOrbit(fitCamera);
     }
     this.suburbs = suburbsFor(layout, this.highway);
     const sb = this.suburbs.bounds;
@@ -1863,12 +1863,6 @@ export class CityScene {
     this.camera.position.set(r * 0.55, r * 0.7, r * 0.85);
     this.controls.target.set(0, 0, 0);
     this.controls.update();
-  }
-
-  // 遊玩模式關閉時 setLayout 的收尾：紅綠燈停在固定的燈號，其他都不放
-  private paintStatic(fitCamera: boolean) {
-    this.updateSignals(0);
-    this.fitOrbit(fitCamera);
   }
 
   /**

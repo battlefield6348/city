@@ -18,8 +18,7 @@ const showColor = ref(false);
 const options = computed(() => [
   ...(auth.isAdmin ? [{ label: '成員管理', key: 'members' }] : []),
   { label: 'API Token', key: 'tokens' },
-  // 角色只有走進城市才看得到，檢視者不能走進城市
-  // 角色只在走進城市時看得到，遊玩模式關閉（S52）時不給選
+  // 角色只有走進城市才看得到：檢視者不能走進城市，遊玩模式關閉（S52）時誰都不能
   ...(PLAY && auth.canEdit ? [{ label: '選擇角色', key: 'avatar' }] : []),
   // 顏色是城市屋頂用的（S35）：檢視者不會被指派單，用不到
   ...(auth.canEdit ? [{ label: '選擇顏色', key: 'color' }] : []),
