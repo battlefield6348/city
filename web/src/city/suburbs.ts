@@ -1,6 +1,6 @@
-// 郊區（S38，使用者決定）：五稜星地形（參考五稜郭），城市在中間，五個尖角各一座聖地，外緣一圈護城河；
-// 東西南北四座交流道出去的公路通到尖角的平台（南邊對著凹口，T 字分兩邊）。平台上可以下車走、是安全區（不能打、不會受傷）；
-// 公路與星形裡的草地只能開車（草地開得慢、濺泥巴）。純函式，不碰 Three.js。
+// 郊區（S38，使用者決定）：高架外一圈外環道路，五座聖地是外環外側的方正園區（使用者 2026-11-02 從五稜星改成這樣），
+// 城裡經過穿越道出城接到外環。園區裡可以下車走、是安全區（不能打、不會受傷）；公路與草地只能開車（草地開得慢、濺東西）。
+// 純函式，不碰 Three.js。
 // 有環城高架時郊區公路走獨立穿越道（S38，使用者選的 own-underpass：接在菱形交流道外端會跟匝道疊在一起）：每邊在兩座交流道中間
 // 另一條地面道路（highway.ts 的 kind 'link'），從城市外緣穿過高架下方出城、不接匝道；那邊放不下才退回接交流道的地面道路。
 // 高架正下方那段同一個位置有兩層（地面、橋面），開車的層由場景照腳下高度選。沒有高架（小城市）就從城市外緣直接出去。
@@ -31,7 +31,7 @@ export interface RoadPt extends Point {
 export interface Plaza {
   kind: SiteKind;
   box: Box; // 建築與停車場那塊方形平台
-  area: Point[]; // 整個稜堡（兩個凹口與尖端圍成的三角形）：都是腹地，可以下車走、是安全區
+  area: Point[]; // 整個園區（外環外側的矩形）：都是腹地，可以下車走、是安全區
   y: number;
   center: Point;
   rotY: number; // 建築正面朝向（朝公路來的方向）
@@ -53,9 +53,9 @@ export interface Hill {
 export interface Suburbs {
   roads: SubRoad[];
   plazas: Plaza[];
-  hill: Hill | null; // 山寺那個尖角（一面平的坡，坡頂到尖端是山頂）
-  star: Point[]; // 五稜星外緣（護城河內岸）
-  bounds: Box; // 五稜星的外框
+  hill: Hill | null; // 山寺園區那座山（一面平的坡，坡頂到園區後緣是山頂）
+  zone: Point[]; // 郊區外緣（外環與園區外框再多 ZONE_MARGIN 的矩形，整片是可以開車的草地）
+  bounds: Box; // 郊區的外框（同 zone）
   hw: Highway | null;
   city: Box;
   airport: Box | null; // 同事的郊區機場（S40）整塊的範圍（含 AIRPORT_CLEAR）：不是草地、公路繞開
@@ -149,43 +149,19 @@ function airportBox(hw: Highway | null): Box | null {
   };
 }
 
-/**
- * 從 start（高架外那一端）往外走會撞到機場的話，繞過去：先往外 2、沿邊走到機場比較靠 toward 那一側的外面、再往外走過機場，
- * 回傳經過的點（第一個是 start，最後一個是繞完的地方）；不會撞到就只有 start。
- */
-export function detour(airport: Box | null, ns: boolean, out: Point, start: Point, toward: Point): Point[] {
-  if (!airport) return [start];
-  const lat = (p: Point) => (ns ? p.x : p.z);
-  const lo = ns ? airport.minX : airport.minZ;
-  const hi = ns ? airport.maxX : airport.maxZ;
-  const s0 = ns ? start.z * out.z : start.x * out.x; // 離城市中心多遠（往外為正）
-  const far = ns ? (out.z > 0 ? airport.maxZ : -airport.minZ) : out.x > 0 ? airport.maxX : -airport.minX;
-  const near = ns ? (out.z > 0 ? airport.minZ : -airport.maxZ) : out.x > 0 ? airport.minX : -airport.maxX;
-  if (lat(start) <= lo || lat(start) >= hi || far <= s0) return [start]; // 不在機場正前方或機場在後面
-  const edge = Math.abs(lat(toward) - lo) < Math.abs(lat(toward) - hi) ? lo - 1 : hi + 1;
-  const P = (l: number, d: number): Point => (ns ? { x: l, z: d * out.z } : { x: d * out.x, z: l });
-  // 起點已經在機場裡（那一邊沒有穿越道、退回接交流道道路，而那條道路被延長成機場的聯絡道）：退回機場外緣，從聯絡道分岔出去
-  if (s0 >= near - 1) {
-    const back = P(lat(start), near - 1);
-    return [back, P(edge, near - 1), P(edge, far + 3)];
-  }
-  const d1 = Math.min(s0 + 2, near - 1);
-  return [start, P(lat(start), d1), P(edge, d1), P(edge, far + 3)];
-}
-
-// 五稜星（S38，使用者要求參考五稜郭）：郊區地形是以城市中心為中心的五角星，尖角朝 TIP_DEG，
-// 五座聖地各在一個尖角；星形外緣一圈護城河（車開不過去）。凹口半徑照城市（含交流道）大小算，尖角是凹口的 STAR_RATIO 倍
-const STAR_RATIO = 2;
-const STAR_MARGIN = 12; // 凹口離交流道外緣多遠
-const TIP_DEG: Record<SiteKind, number> = { sansa: 0, mazu: 72, church: 144, shrine: 216, pyramid: 288 }; // 從北順時針
-export const MOAT_W = 6; // 護城河寬（約 22 公尺）
-const TIP_SITES: Record<Side, SiteKind[]> = { n: ['sansa'], e: ['mazu'], s: ['church', 'shrine'], w: ['pyramid'] }; // 南邊交流道剛好對著凹口，T 字分兩邊
-
-const bearing = (deg: number): Point => ({ x: Math.sin((deg * Math.PI) / 180), z: -Math.cos((deg * Math.PI) / 180) });
-
-function starPolygon(rIn: number, rOut: number): Point[] {
-  return Array.from({ length: 10 }, (_, k) => at({ x: 0, z: 0 }, bearing(k * 36), k % 2 ? rIn : rOut));
-}
+// 外環道路＋園區（使用者 2026-11-02 決定改掉五稜星，「現代化的土地分配」）：高架（含機場）外框再往外 RING_GAP 一圈圓角矩形的
+// 平面外環道路，城裡經過穿越道出城直接接到外環；五座聖地是掛在外環外側的方正園區（一塊一座、鋪自己的地面），
+// 機場那一邊不放聖地（機場在外環內側、緊鄰高架）、對面那一邊放一座、兩旁各放兩座。外環以外整片是可以開車的草地（zone）
+const RING_GAP = 8; // 高架（含機場）外框到外環道路中心線
+const RING_R = 12; // 外環轉角圓弧半徑
+const CAMPUS_GAP = 4; // 外環中心線到園區前緣
+const CAMPUS_W = 32; // 園區沿外環的寬（髮夾彎左右各約 14 要放得下）
+const CAMPUS_D = 30; // 園區往外的深
+const ZONE_MARGIN = 8; // 郊區（草地）比外環與園區多出去多少
+// 每邊放哪幾座：機場那一邊不放；對面放一座、兩旁各兩座（照使用者選的圖）
+const SLOTS: Record<'opposite' | 'cw' | 'ccw', readonly SiteKind[]> = { opposite: ['mazu'], cw: ['sansa', 'church'], ccw: ['shrine', 'pyramid'] };
+const CW: Record<Side, Side> = { n: 'e', e: 's', s: 'w', w: 'n' };
+const OPP: Record<Side, Side> = { n: 's', s: 'n', e: 'w', w: 'e' };
 
 export function inPolygon(poly: Point[], p: Point): boolean {
   let inside = false;
@@ -197,7 +173,7 @@ export function inPolygon(poly: Point[], p: Point): boolean {
   return inside;
 }
 
-// 到星形邊最近的點與那條邊往內的法線（星形對中心是星狀的，往中心那側就是裡面）
+// 到郊區邊（凸多邊形）最近的點與那條邊往內的法線
 function nearestEdge(poly: Point[], p: Point) {
   let best = { d: Infinity, x: 0, z: 0, nx: 0, nz: 0 };
   for (let i = 0; i < poly.length; i++) {
@@ -214,25 +190,7 @@ function nearestEdge(poly: Point[], p: Point) {
   return best;
 }
 
-/** 星形往外推 w 的多邊形（每條邊平移、相鄰兩條取交點）：護城河外岸。 */
-export function offsetStar(poly: Point[], w: number): Point[] {
-  const lines = poly.map((a, i) => {
-    const b = poly[(i + 1) % poly.length]!;
-    const l = Math.hypot(b.x - a.x, b.z - a.z);
-    let nx = -(b.z - a.z) / l;
-    let nz = (b.x - a.x) / l;
-    if (nx * -a.x + nz * -a.z < 0) [nx, nz] = [-nx, -nz];
-    return { a: at(a, { x: -nx, z: -nz }, w), d: { x: (b.x - a.x) / l, z: (b.z - a.z) / l } };
-  });
-  return lines.map((l2, i) => {
-    const l1 = lines[(i - 1 + lines.length) % lines.length]!;
-    const den = l1.d.x * l2.d.z - l1.d.z * l2.d.x;
-    const t = ((l2.a.x - l1.a.x) * l2.d.z - (l2.a.z - l1.a.z) * l2.d.x) / den;
-    return at(l1.a, l1.d, t);
-  });
-}
-
-/** 這座城市的郊區：四座交流道（沒有高架就從城市外緣每邊正中間）出去的公路，通到五稜星五個尖角的平台。 */
+/** 這座城市的郊區：高架外一圈外環道路、城裡出城的路接到外環、外環外側五座聖地園區（山寺園區是一座山）。 */
 export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
   const city = walkBounds(layout);
   const roads: SubRoad[] = [];
@@ -240,114 +198,117 @@ export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
   let hill: Hill | null = null;
   const road = (pts: RoadPt[]) => roads.push({ pts, w: SUB_ROAD_W });
   const flat = (q: Point) => pt(q, 0);
-  const reachOf = (ns: boolean) => (hw ? (ns ? hw.outer.maxZ : hw.outer.maxX) : ns ? city.maxZ : city.maxX);
-  const rIn = Math.max(reachOf(true), reachOf(false)) + STAR_MARGIN;
   const airport = airportBox(hw);
-  const star = starPolygon(rIn, rIn * STAR_RATIO);
-  // 平台放在尖角裡：從尖端往中心退，退到整個平台（多留 1）都在星形裡；平台朝向取尖角方向較大的那個軸
-  const plazaIn = (kind: SiteKind) => {
-    const a = bearing(TIP_DEG[kind]);
-    const out = Math.abs(a.x) > Math.abs(a.z) ? { x: Math.sign(a.x), z: 0 } : { x: 0, z: Math.sign(a.z) };
-    const tip = at({ x: 0, z: 0 }, a, rIn * STAR_RATIO);
-    const h = PLAZA / 2 + 1;
-    const notch = (sg: number) => at({ x: 0, z: 0 }, bearing(TIP_DEG[kind] + sg * 36), rIn);
-    for (let t = 10; ; t += 0.5) {
-      const c = at(tip, a, -t);
-      if ([-1, 1].every((sx) => [-1, 1].every((sz) => inPolygon(star, { x: c.x + sx * h, z: c.z + sz * h })))) return { near: at(c, out, -PLAZA / 2), out, a, tip, area: [notch(-1), tip, notch(1)] };
-    }
-  };
-  for (const side of ['n', 'e', 's', 'w'] as Side[]) {
+  const base = hw ? hw.outer : city;
+  const ring = { minX: base.minX - RING_GAP, maxX: base.maxX + RING_GAP, minZ: base.minZ - RING_GAP, maxZ: base.maxZ + RING_GAP };
+  // 外環：從北邊正中間出發繞一圈回來，四個角換成圓弧
+  const midN = { x: (ring.minX + ring.maxX) / 2, z: ring.minZ };
+  road(fillet([midN, { x: ring.maxX, z: ring.minZ }, { x: ring.maxX, z: ring.maxZ }, { x: ring.minX, z: ring.maxZ }, { x: ring.minX, z: ring.minZ }, midN], RING_R).map(flat));
+  // 一邊的座標：l 沿邊、d 離中心往外；edge 是外環那一邊的 d，lo／hi 是沿邊的範圍
+  const frame = (side: Side) => {
     const out = OUT[side];
     const ns = side === 'n' || side === 's';
-    // 有高架就從那邊穿越道（放不下是菱形交流道的地面道路）外端接出去；都沒有或沒有高架就從城市外緣正中間
-    const exitAt = (hw && exitNear(hw, side)) ?? at({ x: 0, z: 0 }, out, ns ? city.maxZ : city.maxX);
-    // 機場那一邊（S40 機場蓋在高架外，使用者要郊區不要跟它重疊）：出了高架先往側邊繞到機場外、再往外，才接到聖地；
-    // 往哪側繞看那一邊的聖地在哪
-    const toward = plazaIn(TIP_SITES[side][0]!).near;
-    const around = detour(airport, ns, out, exitAt, toward);
-    if (around.length > 1) road(fillet(around, CURVE_R).map(flat));
-    const start = around[around.length - 1]!;
-    if (side === 's') {
-      // 南邊對著凹口：直走一小段到 T 字路口，往左右垂直分出去再彎進兩個尖角
-      const j = at(start, out, 6);
-      road([flat(start), flat(j)]);
-      for (const kind of TIP_SITES.s) {
-        const z = plazaIn(kind);
-        const dir = { x: Math.sign(z.a.x), z: 0 };
-        road(fillet([j, at(j, dir, 10), at(z.near, z.out, -8), z.near], CURVE_R).map(flat));
-        plazas.push(plazaAround(kind, z.near, z.out, 0, z.area));
-      }
-      continue;
-    }
-    const kind = TIP_SITES[side][0]!;
-    const z = plazaIn(kind);
-    if (kind !== 'sansa') {
-      road(fillet([start, at(start, out, 8), at(z.near, z.out, -8), z.near], CURVE_R).map(flat));
-      plazas.push(plazaAround(kind, z.near, z.out, 0, z.area));
-      continue;
-    }
-    // 山寺：北尖角整片往尖端抬高，平台前 HILL_RUN 是一面平的坡（u 往東、s 往上坡），坡上兩個髮夾彎；平台以外的尖端是山頂
-    const up = z.a;
-    const u = { x: -up.z, z: up.x };
-    const origin = at(z.near, up, -HILL_RUN);
-    const sideAt = (s0: number, sign: number) => {
-      // 坡上 s0 那條等高線和星形邊（尖端到凹口）的交點
-      const notch = at({ x: 0, z: 0 }, bearing(TIP_DEG.sansa + sign * 36), rIn);
-      const q = at(origin, up, s0);
-      const t = ((q.x - z.tip.x) * up.x + (q.z - z.tip.z) * up.z) / ((notch.x - z.tip.x) * up.x + (notch.z - z.tip.z) * up.z);
-      return { x: z.tip.x + (notch.x - z.tip.x) * t, z: z.tip.z + (notch.z - z.tip.z) * t };
-    };
-    hill = { origin, up, run: HILL_RUN, y: HILL, outline: [sideAt(0, -1), sideAt(HILL_RUN, -1), z.tip, sideAt(HILL_RUN, 1), sideAt(0, 1)] };
-    const Q = ([a, b]: readonly [number, number]) => at(at(origin, u, a), up, b);
-    const onHill = (q: Point) => pt(q, slopeY(hill!, q));
-    const leg = (...ps: (readonly [number, number])[]) => fillet(ps.map(Q), CURVE_R).map(onHill);
-    const R = HAIRPIN_R;
-    const turn = (cu: number, cs: number, sign: number) =>
-      Array.from({ length: 13 }, (_, k) => {
-        const a = (k / 12) * Math.PI;
-        return onHill(Q([cu + sign * Math.sin(a) * R, cs - Math.cos(a) * R]));
-      });
-    const t1 = { u: -10, s: 3.5 + R };
-    const t2 = { u: 10, s: t1.s + R + 3.5 };
-    const pieces = [
-      { pts: [onHill(start), ...leg([u.x * (start.x - origin.x) + u.z * (start.z - origin.z), -8], [0, -6], [-4, t1.s - R], [t1.u, t1.s - R])], w: SUB_ROAD_W },
-      { pts: turn(t1.u, t1.s, -1), w: HAIRPIN_W, c: t1 },
-      { pts: leg([t1.u, t1.s + R], [4, t2.s - R], [t2.u, t2.s - R]), w: SUB_ROAD_W },
-      { pts: turn(t2.u, t2.s, 1), w: HAIRPIN_W, c: t2 },
-      { pts: leg([t2.u, t2.s + R], [2, t2.s + R], [0, HILL_RUN], [0, HILL_RUN + 6]), w: SUB_ROAD_W }
-    ];
-    for (const { pts, w, c } of pieces) {
-      // 護欄：彎道在外側（離彎心遠的那邊）；直路在下坡那側；平地與山頂不放
-      const cc = c && Q([c.u, c.s]);
-      const rails: RoadPt[][] = [];
-      let run: RoadPt[] = [];
-      let last = 0;
-      const flush = () => {
-        if (run.length > 1) rails.push(run);
-        run = [];
-      };
-      pts.forEach((q, k) => {
-        const nb = pts[Math.min(k + 1, pts.length - 1)]!;
-        const pb = pts[Math.max(k - 1, 0)]!;
-        const l = Math.hypot(nb.x - pb.x, nb.z - pb.z) || 1;
-        const n = { x: -(nb.z - pb.z) / l, z: (nb.x - pb.x) / l };
-        const a = at(q, n, w / 2 + 0.15);
-        const b = at(q, n, -(w / 2 + 0.15));
-        const side = cc ? (Math.hypot(a.x - cc.x, a.z - cc.z) > Math.hypot(b.x - cc.x, b.z - cc.z) ? 1 : -1) : slopeY(hill!, a) < slopeY(hill!, b) ? 1 : -1;
-        if (q.y <= 0.05 || q.y >= HILL - 0.05 || side !== last) flush();
-        last = side;
-        if (q.y <= 0.05 || q.y >= HILL - 0.05) return;
-        const pick = side > 0 ? a : b;
-        run.push(pt(pick, slopeY(hill!, pick)));
-      });
-      flush();
-      roads.push({ pts, w, ...(rails.length ? { rails } : {}) });
-    }
-    plazas.push(plazaAround('sansa', z.near, z.out, HILL, z.area));
+    const P = (l: number, d: number): Point => (ns ? { x: l, z: d * out.z } : { x: d * out.x, z: l });
+    const lat = (p: Point) => (ns ? p.x : p.z);
+    const edge = ns ? (out.z > 0 ? ring.maxZ : -ring.minZ) : out.x > 0 ? ring.maxX : -ring.minX;
+    const cityEdge = ns ? (out.z > 0 ? city.maxZ : -city.minZ) : out.x > 0 ? city.maxX : -city.minX;
+    const [lo, hi] = ns ? [ring.minX, ring.maxX] : [ring.minZ, ring.maxZ];
+    return { out, P, lat, edge, cityEdge, lo, hi };
+  };
+  const airSide: Side = hw?.airport?.side ?? 'e'; // 沒有機場時東邊空著當公園
+  const sites: [Side, readonly SiteKind[]][] = [
+    [OPP[airSide], SLOTS.opposite],
+    [CW[airSide], SLOTS.cw],
+    [CW[OPP[airSide]], SLOTS.ccw]
+  ];
+  // 城裡出城的路接到外環：有高架就從那邊穿越道（放不下是菱形交流道的地面道路）外端直直往外，沒有高架從城市外緣正中間；
+  // 機場那一邊不接（機場有自己的聯絡道，往外會穿過機場）
+  for (const side of ['n', 'e', 's', 'w'] as Side[]) {
+    if (hw?.airport && side === airSide) continue;
+    const f = frame(side);
+    const exitAt = (hw && exitNear(hw, side)) ?? f.P((f.lo + f.hi) / 2, f.cityEdge);
+    road([flat(exitAt), flat(f.P(f.lat(exitAt), f.edge))]);
   }
-  const xs = star.map((p) => p.x);
-  const zs = star.map((p) => p.z);
-  return { roads, plazas, hill, star, hw, city, airport, bounds: { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) } };
+  for (const [side, kinds] of sites) {
+    const f = frame(side);
+    const mid = (f.lo + f.hi) / 2;
+    const len = f.hi - f.lo;
+    kinds.forEach((kind, k) => {
+      const l = kinds.length === 1 ? mid : mid + (k ? 1 : -1) * Math.max(len / 4, CAMPUS_W / 2 + 2);
+      const front = f.edge + CAMPUS_GAP;
+      const depth = kind === 'sansa' ? HILL_RUN + PLAZA + 8 : CAMPUS_D;
+      const area = [f.P(l - CAMPUS_W / 2, front), f.P(l + CAMPUS_W / 2, front), f.P(l + CAMPUS_W / 2, front + depth), f.P(l - CAMPUS_W / 2, front + depth)];
+      const gate = f.P(l, f.edge);
+      if (kind !== 'sansa') {
+        const near = f.P(l, front + 2);
+        road([flat(gate), flat(near)]);
+        plazas.push(plazaAround(kind, near, f.out, 0, area));
+        return;
+      }
+      // 山寺園區：從園區前緣往外整片抬高成一座山，前面 HILL_RUN 是一面平的坡、坡上兩個髮夾彎，坡頂是平台（山頂一直到園區後緣）
+      const up = f.out;
+      const u = { x: -up.z, z: up.x };
+      const origin = f.P(l, front + 2);
+      const W = CAMPUS_W / 2;
+      const back = at(origin, up, depth - 2);
+      const top = at(origin, up, HILL_RUN);
+      const h: Hill = { origin, up, run: HILL_RUN, y: HILL, outline: [at(origin, u, -W), at(top, u, -W), at(back, u, -W), at(back, u, W), at(top, u, W), at(origin, u, W)] };
+      hill = h;
+      const Q = ([a, b]: readonly [number, number]) => at(at(origin, u, a), up, b);
+      const onHill = (q: Point) => pt(q, slopeY(h, q));
+      const leg = (...ps: (readonly [number, number])[]) => fillet(ps.map(Q), CURVE_R).map(onHill);
+      const R = HAIRPIN_R;
+      const turn = (cu: number, cs: number, sign: number) =>
+        Array.from({ length: 13 }, (_, n) => {
+          const a = (n / 12) * Math.PI;
+          return onHill(Q([cu + sign * Math.sin(a) * R, cs - Math.cos(a) * R]));
+        });
+      const t1 = { u: -10, s: 3.5 + R };
+      const t2 = { u: 10, s: t1.s + R + 3.5 };
+      const pieces = [
+        { pts: [onHill(gate), ...leg([0, -1], [-4, t1.s - R], [t1.u, t1.s - R])], w: SUB_ROAD_W },
+        { pts: turn(t1.u, t1.s, -1), w: HAIRPIN_W, c: t1 },
+        { pts: leg([t1.u, t1.s + R], [4, t2.s - R], [t2.u, t2.s - R]), w: SUB_ROAD_W },
+        { pts: turn(t2.u, t2.s, 1), w: HAIRPIN_W, c: t2 },
+        { pts: leg([t2.u, t2.s + R], [2, t2.s + R], [0, HILL_RUN], [0, HILL_RUN + 6]), w: SUB_ROAD_W }
+      ];
+      for (const { pts, w, c } of pieces) {
+        // 護欄：彎道在外側（離彎心遠的那邊）；直路在下坡那側；平地與山頂不放
+        const cc = c && Q([c.u, c.s]);
+        const rails: RoadPt[][] = [];
+        let run: RoadPt[] = [];
+        let last = 0;
+        const flush = () => {
+          if (run.length > 1) rails.push(run);
+          run = [];
+        };
+        pts.forEach((q, k) => {
+          const nb = pts[Math.min(k + 1, pts.length - 1)]!;
+          const pb = pts[Math.max(k - 1, 0)]!;
+          const l = Math.hypot(nb.x - pb.x, nb.z - pb.z) || 1;
+          const n = { x: -(nb.z - pb.z) / l, z: (nb.x - pb.x) / l };
+          const a = at(q, n, w / 2 + 0.15);
+          const b = at(q, n, -(w / 2 + 0.15));
+          const side = cc ? (Math.hypot(a.x - cc.x, a.z - cc.z) > Math.hypot(b.x - cc.x, b.z - cc.z) ? 1 : -1) : slopeY(h, a) < slopeY(h, b) ? 1 : -1;
+          if (q.y <= 0.05 || q.y >= HILL - 0.05 || side !== last) flush();
+          last = side;
+          if (q.y <= 0.05 || q.y >= HILL - 0.05) return;
+          const pick = side > 0 ? a : b;
+          run.push(pt(pick, slopeY(h, pick)));
+        });
+        flush();
+        roads.push({ pts, w, ...(rails.length ? { rails } : {}) });
+      }
+      plazas.push(plazaAround('sansa', top, up, HILL, area));
+    });
+  }
+  // 郊區範圍：外環與所有園區的外框再多 ZONE_MARGIN（整片草地可以開車）
+  const corners = [{ x: ring.minX, z: ring.minZ }, { x: ring.maxX, z: ring.maxZ }, ...plazas.flatMap((z) => z.area)];
+  const xs = corners.map((p) => p.x);
+  const zs = corners.map((p) => p.z);
+  const bounds = { minX: Math.min(...xs) - ZONE_MARGIN, maxX: Math.max(...xs) + ZONE_MARGIN, minZ: Math.min(...zs) - ZONE_MARGIN, maxZ: Math.max(...zs) + ZONE_MARGIN };
+  const zone = [{ x: bounds.minX, z: bounds.minZ }, { x: bounds.maxX, z: bounds.minZ }, { x: bounds.maxX, z: bounds.maxZ }, { x: bounds.minX, z: bounds.maxZ }];
+  return { roads, plazas, hill, zone, hw, city, airport, bounds };
 }
 
 /** 山寺那面坡的高度：沿 up 從 origin 走 run 由 0 升到 y，再往上（尖端那塊山頂）都是 y；坡下是 0。 */
@@ -356,9 +317,9 @@ export function slopeY(h: Hill, p: Point): number {
   return h.y * Math.min(1, Math.max(0, s / h.run));
 }
 
-/** 郊區草地（S38，使用者要求不擋車，只是開得慢、濺泥巴）：五稜星裡、高架外緣以外（沒有高架是城市以外）。 */
+/** 郊區草地（S38，使用者要求不擋車，只是開得慢、濺東西）：郊區範圍裡、高架外緣以外（沒有高架是城市以外）、不是機場。 */
 export function inCountry(s: Suburbs, p: Point, m = 0): boolean {
-  if (!inPolygon(s.star, p) || (m > 0 && nearestEdge(s.star, p).d < m)) return false;
+  if (!inPolygon(s.zone, p) || (m > 0 && nearestEdge(s.zone, p).d < m)) return false;
   if (s.airport && inBox(p, { minX: s.airport.minX - m, maxX: s.airport.maxX + m, minZ: s.airport.minZ - m, maxZ: s.airport.maxZ + m })) return false;
   return s.hw ? ringOffset(s.hw, p) > DECK_WIDTH / 2 + m : !inBox(p, { minX: s.city.minX - m, maxX: s.city.maxX + m, minZ: s.city.minZ - m, maxZ: s.city.maxZ + m });
 }
@@ -393,13 +354,13 @@ const grassOk = (s: Suburbs, p: Point, m: number) => inCountry(s, p, m) && !(s.h
 /** 站在哪個平台上（安全區），沒有回 null。 */
 export const plazaAt = (s: Suburbs, p: Point): Plaza | null => s.plazas.find((z) => inBox(p, z.box) || inPolygon(z.area, p)) ?? null;
 
-// 稜堡裡、離三邊都至少 m
+// 園區裡、離每邊都至少 m
 const inArea = (z: Plaza, p: Point, m: number) => inPolygon(z.area, p) && edgeDist(z.area, p) >= m;
 function edgeDist(poly: Point[], p: Point): number {
   return Math.min(...poly.map((a, i) => nearest({ ...a, y: 0 }, { ...poly[(i + 1) % poly.length]!, y: 0 }, p).d));
 }
 
-/** 稜堡的地面高度：山寺那座照山坡（坡下 0、山頂 HILL），其他都是平地。 */
+/** 園區的地面高度：山寺那座照山坡（坡下 0、山頂 HILL），其他都是平地。 */
 const plazaY = (s: Suburbs, z: Plaza, p: Point) => (z.y && s.hill ? slopeY(s.hill, p) : z.y);
 
 /** 平台、公路路面的高度；不在上面回 null。 */
@@ -424,7 +385,7 @@ export function onSuburb(s: Suburbs, p: Point, m: number, walking: boolean): boo
 /** 推回郊區最近能去的地方（給 onSuburb 不成立時用）。 */
 export function pushOntoSuburb(s: Suburbs, p: Point, m: number, walking: boolean): Point {
   const options: Point[] = s.plazas.flatMap(({ box: b, area }) => {
-    // 稜堡：推到最近那條邊往重心退 m
+    // 園區：推到最近那條邊往重心退 m
     const g = { x: (area[0]!.x + area[1]!.x + area[2]!.x) / 3, z: (area[0]!.z + area[1]!.z + area[2]!.z) / 3 };
     const e = area.map((a, i) => nearest({ ...a, y: 0 }, { ...area[(i + 1) % 3]!, y: 0 }, p)).reduce((a, b) => (b.d < a.d ? b : a));
     const l = Math.hypot(g.x - e.x, g.z - e.z) || 1;
@@ -434,9 +395,9 @@ export function pushOntoSuburb(s: Suburbs, p: Point, m: number, walking: boolean
     ];
   });
   if (!walking) {
-    // 草地的邊：星形邊往內（護城河岸）
-    const e = nearestEdge(s.star, p);
-    const inStar = inPolygon(s.star, p);
+    // 草地的邊：郊區邊往內
+    const e = nearestEdge(s.zone, p);
+    const inStar = inPolygon(s.zone, p);
     if (!inStar || e.d < m) {
       options.push({ x: e.x + e.nx * (m + 0.01), z: e.z + e.nz * (m + 0.01) });
     }
@@ -532,21 +493,21 @@ export type Ground = 'desert' | 'forest' | 'bamboo' | 'grass' | 'gravel';
 export const SITE_GROUND: Record<SiteKind, Ground> = { pyramid: 'desert', sansa: 'forest', shrine: 'bamboo', church: 'grass', mazu: 'gravel' };
 
 /**
- * 森林、竹林的植物位置：腹地（三角形）裡固定種子撒點，避開平台方框（建築與停車場）外 1、公路兩側 1、星形邊 1，
+ * 森林、竹林的植物位置：腹地（三角形）裡固定種子撒點，避開平台方框（建築與停車場）外 1、公路兩側 1、郊區邊 1，
  * 彼此至少隔 gap。只是畫的，不擋人車。
  */
 export function plantSpots(s: Suburbs, z: Plaza, count: number, gap: number, seed = 1): Point[] {
   let x = seed >>> 0 || 1;
   const rand = () => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0) / 2 ** 32);
-  const [a, b, c] = z.area as [Point, Point, Point];
+  const xs = z.area.map((q) => q.x);
+  const zs = z.area.map((q) => q.z);
+  const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
   const out: Point[] = [];
   for (let tries = 0; out.length < count && tries < count * 30; tries++) {
-    let u = rand();
-    let v = rand();
-    if (u + v > 1) [u, v] = [1 - u, 1 - v];
-    const p = { x: a.x + (b.x - a.x) * u + (c.x - a.x) * v, z: a.z + (b.z - a.z) * u + (c.z - a.z) * v };
+    const p = { x: x0 + (x1 - x0) * rand(), z: z0 + (z1 - z0) * rand() };
+    if (!inPolygon(z.area, p)) continue;
     if (inBox(p, { minX: z.box.minX - 1, maxX: z.box.maxX + 1, minZ: z.box.minZ - 1, maxZ: z.box.maxZ + 1 })) continue;
-    if (nearestEdge(s.star, p).d < 1) continue;
+    if (nearestEdge(s.zone, p).d < 1) continue;
     if (s.roads.some((r) => roadDist(r.pts, p) < r.w / 2 + 1)) continue;
     if (out.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < gap)) continue;
     out.push(p);
@@ -556,7 +517,7 @@ export function plantSpots(s: Suburbs, z: Plaza, count: number, gap: number, see
 
 /**
  * 車輪底下是哪種郊外地面（S38，使用者要不同地面濺不同的東西、車速也不同）：
- * 聖地腹地照 SITE_GROUND（平台方框——建築與停車場——與公路不算），星形裡其他草地是 'field'；都不是回 null。
+ * 聖地腹地照 SITE_GROUND（平台方框——建築與停車場——與公路不算），郊區裡其他草地是 'field'；都不是回 null。
  */
 export function groundUnder(s: Suburbs, p: Point): Ground | 'field' | null {
   if (!inCountry(s, p) || segments(s).some(([a, b, h]) => nearest(a, b, p).d <= h)) return null;

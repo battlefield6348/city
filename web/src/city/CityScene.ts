@@ -30,7 +30,7 @@ import { VEND_CHANCE, VEND_COOLDOWN, VEND_HALF, vendBoxes, vendOut, vendSpots, t
 import type { Kill } from './kills';
 import { HELI_SEATS, STILL, approach, motionOf, predict, type AvatarPose, type Motion, type PeerState, type PeerWire } from './peers';
 import { blessLeft } from './blessing';
-import { type Ground, groundUnder, type Hill, MOAT_W, plantSpots, type Plaza, SITE_GROUND, offsetStar, slopeY, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_NAMES, SITE_SIZE, suburbHeight, suburbsFor, type SiteKind, type Suburbs } from './suburbs';
+import { type Ground, groundUnder, type Hill, plantSpots, type Plaza, SITE_GROUND, slopeY, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_NAMES, SITE_SIZE, suburbHeight, suburbsFor, type SiteKind, type Suburbs } from './suburbs';
 import { JIAO_LABELS, MAX_LAMPS } from './mazu';
 import { lightLamps, makeMazu, makeSansa, type MazuModel } from './sacredModel';
 import { MAX_CANDLES, nearestSeat, PEW_SEATS } from './church';
@@ -4883,12 +4883,6 @@ export class CityScene {
     grass.position.set((a.minX + a.maxX) / 2, -0.02, (a.minZ + a.maxZ) / 2);
     grass.receiveShadow = true;
     g.add(grass);
-    // 護城河：星形外緣往外 MOAT_W 的水面
-    const moat = new THREE.Shape(offsetStar(s.star, MOAT_W).map((p) => new THREE.Vector2(p.x, -p.z)));
-    moat.holes.push(new THREE.Path(s.star.map((p) => new THREE.Vector2(p.x, -p.z))));
-    const water = new THREE.Mesh(new THREE.ShapeGeometry(moat).rotateX(-Math.PI / 2), lambert(night ? '#1d3346' : '#4f86a8'));
-    water.position.y = -0.005;
-    g.add(water);
     if (s.hill) g.add(this.hillMesh(s.hill, new THREE.MeshLambertMaterial({ color: night ? '#2c3d26' : '#6f8f4e', side: THREE.DoubleSide })));
     // 稜堡腹地照聖地換地面（使用者選 SITE_GROUND）；山寺那座只鋪坡下與山頂兩塊平地，坡面留山的顏色
     const groundMat = (k: SiteKind) => lambert((night ? GROUND_NIGHT : GROUND_DAY)[SITE_GROUND[k]]);
@@ -5804,22 +5798,20 @@ export class CityScene {
     });
   }
 
-  // 山寺尖角：坡面、山頂（坡頂到尖端）與沿星形邊落到護城河的崖壁
+  // 山寺園區的山：坡面（坡腳兩角到坡頂兩角）、山頂（坡頂到山的後緣，outline 中間那幾點）與四周落到地面的山壁
   private hillMesh(h: Hill, mat: THREE.Material) {
-    const [l0, l1, tip, r1, r0] = h.outline as [Point, Point, Point, Point, Point];
+    const o = h.outline;
+    const l0 = o[0]!;
+    const r0 = o[o.length - 1]!;
+    const l1 = o[1]!;
+    const r1 = o[o.length - 2]!;
     const v = (p: Point, y: number) => [p.x, y, p.z];
     const pos: number[] = [];
     const tri = (a: number[], b: number[], c: number[]) => pos.push(...a, ...b, ...c);
     tri(v(l0, 0), v(l1, h.y), v(r1, h.y));
     tri(v(l0, 0), v(r1, h.y), v(r0, 0));
-    tri(v(l1, h.y), v(tip, h.y), v(r1, h.y));
-    const wall: [Point, number][] = [
-      [l0, 0],
-      [l1, h.y],
-      [tip, h.y],
-      [r1, h.y],
-      [r0, 0]
-    ];
+    for (let k = 2; k < o.length - 2; k++) tri(v(l1, h.y), v(o[k]!, h.y), v(o[k + 1]!, h.y)); // 山頂扇形
+    const wall: [Point, number][] = o.map((p, k) => [p, k === 0 || k === o.length - 1 ? 0 : h.y]);
     for (let k = 0; k + 1 < wall.length; k++) {
       const [a, ya] = wall[k]!;
       const [b, yb] = wall[k + 1]!;

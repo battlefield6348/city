@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { layoutCity } from './layout';
 import { highwayFor } from './highway';
-import { groundUnder, inCountry, inPolygon, plantSpots, roadDist, SITE_GROUND, suburbsFor } from './suburbs';
+import { groundUnder, inCountry, inPolygon, PLAZA, plantSpots, roadDist, SITE_GROUND, suburbsFor } from './suburbs';
 import type { IssueSummary } from '@/api/issues';
 
 function issue(n: number): IssueSummary {
@@ -52,6 +52,26 @@ describe('郊區腹地的植物', () => {
       for (const r of sb.roads) for (const p of r.pts) expect(inA(p, -2), `${n} 棟：公路經過機場 ${p.x},${p.z}`).toBe(false);
       for (const z of sb.plazas) expect(inA(z.center, 12)).toBe(false);
       for (let x = a.minX; x < a.maxX; x += 3) for (let z = a.minZ; z < a.maxZ; z += 3) expect(inCountry(sb, { x, z })).toBe(false);
+    }
+  });
+
+  it('外環＋園區：五座各一塊、互不重疊、都在外環外面、每座都有路從外環接進去（四種城市規模）', () => {
+    const overlap = (a: { x: number; z: number }[], b: { x: number; z: number }[]) => {
+      const box = (p: { x: number; z: number }[]) => ({ x0: Math.min(...p.map((q) => q.x)), x1: Math.max(...p.map((q) => q.x)), z0: Math.min(...p.map((q) => q.z)), z1: Math.max(...p.map((q) => q.z)) });
+      const [p, q] = [box(a), box(b)];
+      return p.x0 < q.x1 && q.x0 < p.x1 && p.z0 < q.z1 && q.z0 < p.z1;
+    };
+    for (const n of [20, 60, 129, 400, 840]) {
+      const city = layoutCity(Array.from({ length: n }, (_, i) => ({ ...issue(i + 1), parent_key: `E-${i % 12}` })));
+      const hw = highwayFor(city);
+      const sb = suburbsFor(city, hw);
+      expect(new Set(sb.plazas.map((z) => z.kind)).size, `${n} 棟`).toBe(5);
+      const inner = hw ? hw.outer : sb.city;
+      sb.plazas.forEach((z, i) => {
+        sb.plazas.slice(i + 1).forEach((w) => expect(overlap(z.area, w.area), `${n} 棟：${z.kind} 跟 ${w.kind} 重疊`).toBe(false));
+        expect(overlap(z.area, [{ x: inner.minX, z: inner.minZ }, { x: inner.maxX, z: inner.maxZ }]), `${n} 棟：${z.kind} 壓到高架或城市`).toBe(false);
+        expect(sb.roads.some((r) => r.pts.some((p) => Math.hypot(p.x - z.center.x, p.z - z.center.z) < PLAZA)), `${n} 棟：${z.kind} 沒有路`).toBe(true);
+      });
     }
   });
 });
