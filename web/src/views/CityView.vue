@@ -340,6 +340,8 @@ function onPhoneKey(e: KeyboardEvent) {
     if (e.code === 'Escape' || e.code === 'KeyE') shopOpen.value = false;
   } else if (phoneOpen.value && (e.code === 'KeyT' || e.code === 'Escape')) setPhone(false);
   else if (mapOpen.value && (e.code === 'KeyM' || e.code === 'Escape')) setMap(false);
+  // 俯瞰時 Q 走進城市（行走時 Q 回俯瞰由場景處理，同一個鍵來回切）；詳細面板開著時不理
+  else if (e.code === 'KeyQ' && cityMode.value === 'orbit' && auth.canEdit && !openKey.value) scene.value?.chooseLanding();
   // 只在走路、開車時能開（俯瞰、選點、飛行中不行）；詳細面板開著時不開；開著一個時按另一個的鍵就換過去
   // 死掉期間不能開（S33：手機、地圖的「前往」會把屍體瞬移走）；搭電梯、頂樓、空中也不能開（S36：同理）
   else if (!openKey.value && !dead.value && (!towerHint.value || towerHint.value.phase === 'door') && scene.value?.player()) {
@@ -532,7 +534,7 @@ onBeforeUnmount(offChange);
       <div>
         <h2 style="margin: 0">城市</h2>
         <span class="muted">
-          {{ districtCount }} 個街區{{ hasUnsorted ? '＋未分類' : '' }} · 顯示 {{ shown }} / {{ layout.buildings.length }} 棟 · 拖曳旋轉、滾輪縮放、點建築看單、右上角可走進城市、Enter 聊天 ·
+          {{ districtCount }} 個街區{{ hasUnsorted ? '＋未分類' : '' }} · 顯示 {{ shown }} / {{ layout.buildings.length }} 棟 · 拖曳旋轉、滾輪縮放、點建築看單、Q 或右上角走進城市、Enter 聊天 ·
           <router-link :to="{ name: 'issues' }">改用清單</router-link>
         </span>
       </div>
@@ -568,7 +570,7 @@ onBeforeUnmount(offChange);
         <div class="walk-bar">
           <!-- 檢視者可以看城市、不能走進去（使用者決定）；權限放在按鈕上，不能併進外層條件，不然俯瞰時會掉到下面行走的 v-else -->
           <template v-if="cityMode === 'orbit'">
-            <n-button v-if="auth.canEdit" size="small" data-testid="walk-enter" @click="scene?.chooseLanding()">走進城市</n-button>
+            <n-button v-if="auth.canEdit" size="small" data-testid="walk-enter" @click="scene?.chooseLanding()">走進城市（Q）</n-button>
           </template>
           <template v-else-if="cityMode === 'choose'">
             <span class="walk-hint">點地面選一個落腳處</span>
