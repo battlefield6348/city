@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { IssueSummary } from '@/api/issues';
 import { layoutCity, ROAD, type CityLayout } from './layout';
-import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT as H, highwayFor, highwayHeight, keepOnRoad, MEDIAN, RAMP_WIDTH, ribbonNormal, ringOffset, TRUNK_HEIGHT } from './highway';
+import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT as H, highwayFor, highwayHeight, keepOnRoad, MEDIAN, RAMP_WIDTH, ribbonNormal, ringOffset, TRUNK_HEIGHT, type Highway } from './highway';
 
 // walkBounds 只看寬深（再加外圍道路）；沒有路，不蓋橫貫線
 const city = (width: number, depth: number) => ({ width, depth, roads: [], districts: [], intersections: [] }) as unknown as CityLayout;
@@ -26,8 +26,8 @@ function cities(count: number): CityLayout[] {
     return layoutCity(list);
   });
 }
-const ramps = (hw: NonNullable<ReturnType<typeof highwayFor>>) => hw.ribbons.filter((r) => r.kind === 'ramp');
-const crosses = (hw: NonNullable<ReturnType<typeof highwayFor>>) => hw.ribbons.filter((r) => r.kind === 'cross');
+const ramps = (hw: Highway) => hw.ribbons.filter((r) => r.kind === 'ramp');
+const crosses = (hw: Highway) => hw.ribbons.filter((r) => r.kind === 'cross');
 
 describe('highwayFor（環城高架，S35）', () => {
   it('小城市不蓋；城市越大交流道越多（每邊至少一個；菱形：一條穿過高架下的道路、四條匝道）', () => {
@@ -100,6 +100,18 @@ describe('highwayFor（環城高架，S35）', () => {
     expect(Math.abs(back.x - x)).toBeLessThanOrEqual(RAMP_WIDTH / 2 - 0.3 + 1e-6);
     // 橋面上走過交流道道路上方照走
     expect(keepOnRoad(hw, side, 0.3, H)).toEqual(side);
+  });
+
+  it('爬到一半的匝道不能橫著穿過擋牆跨上旁邊的橋面', () => {
+    const hw = highwayFor(city(40, 40))!;
+    for (const r of ramps(hw)) {
+      const k = r.ys.findIndex((y) => y > 0.85);
+      const p = r.pts[k]!;
+      const n = ribbonNormal(r.pts, k);
+      const s = Math.abs(ringOffset(hw, { x: p.x + n.x, z: p.z + n.z })) < Math.abs(ringOffset(hw, p)) ? 1 : -1;
+      const q = { x: p.x + n.x * s * 1.5, z: p.z + n.z * s * 1.5 }; // 往橋面那邊 1.5
+      expect(keepOnRoad(hw, q, 0.3, r.ys[k]!)).not.toEqual(q);
+    }
   });
 
   it('中央分隔島：從一邊的車道推不過去另一邊', () => {

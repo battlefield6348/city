@@ -21,6 +21,7 @@ export interface CarWire {
   y?: number; // 讓人讓了幾秒（S33；不同步的話別人那邊每包都歸零、永遠讓不滿，車會直接穿過人）
   ft?: number; // 爆掉的輪胎（S35）
   b?: 1; // 被火箭轟爆（S35）
+  fl?: number; // 停著的車在哪一層（S39，Car.level）
 }
 
 export interface TrafficWire {
@@ -33,7 +34,7 @@ export interface TrafficWire {
 export type TrafficEvent =
   | { k: 'take'; i: number } // 搶走這台（主機把它移出車流並補一台）
   | { k: 'knock'; i: number; vx: number; vz: number; spin: number } // 撞開這台（速度是 knock() 算好的）
-  | { k: 'park'; x: number; z: number; h: number; v: number; ft?: number; b?: 1 } // 下車，車停在這裡（ft：爆掉的輪胎；b：在車裡被炸，燒黑的殘骸）
+  | { k: 'park'; x: number; z: number; h: number; v: number; ft?: number; b?: 1; y?: number } // 下車，車停在這裡（ft：爆掉的輪胎；b：在車裡被炸，燒黑的殘骸；y：停在哪一層，S39）
   | { k: 'tire'; i: number; t: number } // 射爆這台的輪胎（S35）
   | { k: 'blast'; i: number; vx: number; vz: number; spin: number } // 火箭轟爆這台、往外炸飛（S35）
   | { k: 'snack'; x: number; z: number; s: number } // 落進樹叢，在這裡彈出第 s 種零食（S36-6）
@@ -73,6 +74,7 @@ export function packTraffic(tr: Traffic, roads: string, skip: Car | null, slides
     if (car.yielded) w.y = r3(car.yielded);
     if (car.flats) w.ft = car.flats;
     if (car.burnt) w.b = 1;
+    if (car.level) w.fl = r3(car.level);
     const sl = slides.get(car);
     if (sl) w.sl = [r3(sl.vx), r3(sl.vz), r3(sl.spin)];
     const wr = wrecks.get(car);
@@ -82,6 +84,7 @@ export function packTraffic(tr: Traffic, roads: string, skip: Car | null, slides
   return { r: roadsHash(roads), sd: tr.seed, ni: tr.nextId, c };
 }
 
+const MAX_LEVEL = 10; // 停車那層的高度上限（橫貫線 2.6）
 const num = (n: unknown, max = MAX_COORD): n is number => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < max;
 const int = (n: unknown, min: number, max: number): n is number => Number.isInteger(n) && (n as number) >= min && (n as number) < max;
 const nums = (a: unknown, len: number): a is number[] => Array.isArray(a) && a.length === len && a.every((n) => num(n));
@@ -141,6 +144,10 @@ export function unpackTraffic(
       car.flats = w.ft;
     }
     if (w.b === 1) car.burnt = true;
+    if (w.fl !== undefined) {
+      if (!num(w.fl, MAX_LEVEL)) return null;
+      car.level = w.fl;
+    }
     const synced: SyncedCar = { car };
     if (w.sl !== undefined) {
       if (!nums(w.sl, 3)) return null;
@@ -165,7 +172,7 @@ export function parseTrafficEvent(data: unknown, variants: number): TrafficEvent
     return { k: e.k, i: e.i, vx: e.vx, vz: e.vz, spin: e.spin };
   }
   if (e.k === 'park' && num(e.x) && num(e.z) && num(e.h) && int(e.v, 0, variants)) {
-    return { k: 'park', x: e.x, z: e.z, h: e.h, v: e.v, ...(int(e.ft, 1, 16) ? { ft: e.ft } : {}), ...(e.b === 1 ? { b: 1 as const } : {}) };
+    return { k: 'park', x: e.x, z: e.z, h: e.h, v: e.v, ...(int(e.ft, 1, 16) ? { ft: e.ft } : {}), ...(e.b === 1 ? { b: 1 as const } : {}), ...(num(e.y, MAX_LEVEL) ? { y: e.y } : {}) };
   }
   if (e.k === 'tire' && int(e.i, 1, 2 ** 31) && int(e.t, 1, 16)) return { k: 'tire', i: e.i, t: e.t };
   if (e.k === 'snack' && num(e.x) && num(e.z) && int(e.s, 0, SNACK_KINDS.length)) return { k: 'snack', x: e.x, z: e.z, s: e.s };

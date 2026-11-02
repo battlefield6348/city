@@ -47,6 +47,7 @@ describe('packTraffic／unpackTraffic', () => {
     expect(host.cars.some((c) => c.turn)).toBe(true);
     const parked = host.cars[0]!;
     parked.free = { x: 1.234, z: -2.5, heading: 0.5 };
+    parked.level = 2.6; // 停在橫貫線上（S39），別人那邊不能畫到底下的街道
     const sliding = host.cars[1]!;
     sliding.free = { x: 3, z: 4, heading: 1 };
     host.cars[2]!.yielded = 1.25; // 讓人讓了幾秒也要同步，不然別人那邊的車永遠讓不滿 2 秒
@@ -58,6 +59,7 @@ describe('packTraffic／unpackTraffic', () => {
     expect(got.seed).toBe(host.seed);
     expect(got.nextId).toBe(host.nextId);
     expect(got.cars.map((c) => c.car.id)).toEqual(host.cars.map((c) => c.id));
+    expect(got.cars.find((c) => c.car.id === parked.id)!.car.level).toBe(2.6);
     expect(got.cars[1]).toMatchObject({ slide: { vx: 1, vz: -0.5, spin: 0.2 }, wreck: 12 });
     expect(got.cars[2]!.car.yielded).toBe(1.25);
     guest.cars = got.cars.map((c) => c.car);
@@ -139,6 +141,9 @@ describe('parseTrafficEvent', () => {
     expect(parseTrafficEvent({ k: 'park', x: 1, z: 2, h: 0.5, v: 3 }, VARIANTS)).toEqual({ k: 'park', x: 1, z: 2, h: 0.5, v: 3 });
     expect(parseTrafficEvent({ k: 'park', x: 1, z: 2, h: 0.5, v: 3, ft: 6 }, VARIANTS)).toEqual({ k: 'park', x: 1, z: 2, h: 0.5, v: 3, ft: 6 });
     expect(parseTrafficEvent({ k: 'park', x: 1, z: 2, h: 0.5, v: 3, ft: 15, b: 1 }, VARIANTS)).toEqual({ k: 'park', x: 1, z: 2, h: 0.5, v: 3, ft: 15, b: 1 });
+    // 停在哪一層（S39），壞掉或太誇張就當地面
+    expect(parseTrafficEvent({ k: 'park', x: 1, z: 2, h: 0.5, v: 3, y: 2.6 }, VARIANTS)).toEqual({ k: 'park', x: 1, z: 2, h: 0.5, v: 3, y: 2.6 });
+    expect(parseTrafficEvent({ k: 'park', x: 1, z: 2, h: 0.5, v: 3, y: 1e6 }, VARIANTS)).toEqual({ k: 'park', x: 1, z: 2, h: 0.5, v: 3 });
     expect(parseTrafficEvent({ k: 'tire', i: 3, t: 8 }, VARIANTS)).toEqual({ k: 'tire', i: 3, t: 8 });
     expect(parseTrafficEvent({ k: 'tire', i: 3, t: 16 }, VARIANTS)).toBeNull();
     // 撿槍（S35：哪個藏槍點；主機再照點數檢查）

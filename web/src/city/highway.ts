@@ -3,8 +3,7 @@
 // 能走、能開的範圍＝城市、橋面兩邊的車道、帶狀路面（匝道、交流道道路）；碰撞照「離路中心線多遠」判斷，不用方框
 // （方框照車身外框長大，斜著時比車身大一圈，轉彎容易卡住，使用者回報）。
 // 同一個水平位置可能有上下兩層（交流道道路從橋面下穿過）：高度與碰撞都要給「腳下現在多高」，只算同一層。
-import type { CityLayout } from './layout';
-import { ROAD } from './layout';
+import { ROAD, type CityLayout } from './layout';
 import { walkBounds, type Box, type Point } from './walk';
 
 export const HIGHWAY_HEIGHT = 1.2; // 高架高度（約 4.5 公尺）
@@ -24,6 +23,7 @@ const CLEAR = 0.3; // 爬升、下降時離旁邊橋面的縫
 const LOOP_R = 2.5; // 系統交流道的環道半徑（中心線）
 const TURN_R = 3; // 系統交流道左轉上橫貫線那個彎的半徑
 const LEVEL_STEP = 0.4; // 腳下換到別的路面時最多差多少（上下兩層差一整層，不會互相跳）
+const WALK_STEP = 0.15; // 走路、開車能直接跨過去的高低差：比 LEVEL_STEP 嚴，不然爬到一半的匝道能橫著穿過擋牆跨上旁邊的橋面
 const STEP = 0.5; // 帶狀路面取樣間距
 
 export type Side = 'n' | 's' | 'e' | 'w';
@@ -312,7 +312,6 @@ export function highwayFor(layout: CityLayout): Highway | null {
     });
   }
   // 橋墩：帶狀路面每 3 單位一根，底下有別的路面、在城市裡（街道上）不放；橫貫線在城裡改放在分隔島下面，路口不放
-  const intersections = layout.intersections;
   for (const r of ribbons) {
     for (let k = 3; k < r.pts.length; k += 6) {
       const p = r.pts[k]!;
@@ -327,7 +326,7 @@ export function highwayFor(layout: CityLayout): Highway | null {
     const hi = t.axis === 'x' ? city.maxX : city.maxZ;
     for (let s = lo + 2.5; s < hi; s += 5) {
       const p = t.axis === 'x' ? { x: s, z: t.at } : { x: t.at, z: s };
-      if (intersections.some((i) => Math.hypot(i.x - p.x, i.z - p.z) < ROAD / 2 + 0.8)) continue;
+      if (layout.intersections.some((i) => Math.hypot(i.x - p.x, i.z - p.z) < ROAD / 2 + 0.8)) continue;
       hw.pillars.push({ ...p, y: TRUNK_HEIGHT, city: true });
     }
   }
@@ -360,7 +359,7 @@ function nearestOn(r: Ribbon, p: Point) {
   return best;
 }
 
-// 在帶狀路面上（離中心線 RAMP_WIDTH / 2 − m 內、不在頭尾的延長線上）時的路面高度，不在回 null
+// 在帶狀路面上（離中心線半寬 − m 內、不在頭尾的延長線上）時的路面高度，不在回 null
 function ribbonHeight(r: Ribbon, n: ReturnType<typeof nearestOn>, m: number): number | null {
   if (n.d > r.width / 2 - m || (n.i === 0 && n.f === 0) || (n.i === r.pts.length - 2 && n.f === 1)) return null;
   return r.ys[n.i]! + (r.ys[n.i + 1]! - r.ys[n.i]!) * n.f;
@@ -401,7 +400,7 @@ export function highwayHeight(hw: Highway, p: Point, y = Infinity): number | nul
  */
 export function keepOnRoad(hw: Highway, p: Point, m: number, y: number): Point {
   // 自己這一點與前後左右各 m 都在同一層的路面上（不分哪一塊：匝道與橋面接起來的地方各自往內縮 m 的話，中間會有一條兩邊都不算的縫）
-  const on = (q: Point) => (y <= LEVEL_STEP && inside(q, hw.city)) || surfaces(hw, q, 0, true).some((h) => Math.abs(h - y) <= LEVEL_STEP);
+  const on = (q: Point) => (y <= WALK_STEP && inside(q, hw.city)) || surfaces(hw, q, 0, true).some((h) => Math.abs(h - y) <= WALK_STEP);
   const ok = (q: Point) => on(q) && on({ x: q.x + m, z: q.z }) && on({ x: q.x - m, z: q.z }) && on({ x: q.x, z: q.z + m }) && on({ x: q.x, z: q.z - m });
   if (ok(p)) return p;
   const options: Point[] = [];
