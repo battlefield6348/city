@@ -7,6 +7,8 @@
 import { CHURCH_D, CHURCH_INTERIOR, CHURCH_W } from './church';
 import { DECK_WIDTH, highwayHeight, ringOffset, type Highway, type Side } from './highway';
 import type { CityLayout } from './layout';
+import { pyramidParts } from './pyramid';
+import { shrineParts } from './shrine';
 import { walkBounds, type Box, type Point } from './walk';
 
 export type SiteKind = 'mazu' | 'sansa' | 'church' | 'shrine' | 'pyramid';
@@ -421,7 +423,7 @@ export const SITE_SIZE: Record<SiteKind, { w: number; d: number }> = {
   mazu: { w: 9, d: 6 },
   sansa: { w: 8, d: 6 },
   church: { w: CHURCH_W, d: CHURCH_D },
-  shrine: { w: 5, d: 4 },
+  shrine: { w: 6, d: 9 },
   pyramid: { w: 10, d: 10 }
 };
 export const SITE_BACK = 3;
@@ -438,7 +440,15 @@ export function siteToWorld(z: Plaza, p: Point): Point {
 }
 
 // 走得進去的建築（S38-3 起）：牆（門口留開）與室內擋人的家具，建築自己的座標；沒列的整棟是一個實心方框
-export const SITE_INTERIOR: Partial<Record<SiteKind, { walls: Box[]; props: Box[] }>> = { church: CHURCH_INTERIOR };
+// 神社、金字塔（S38-4、S38-5）只有牆，`props` 是建築外的小東西（鳥居柱、方尖碑…），放在 SITE_OUTSIDE 走路、開車、鏡頭都擋
+const SHRINE_PARTS = shrineParts();
+const PYRAMID_PARTS = pyramidParts();
+export const SITE_INTERIOR: Partial<Record<SiteKind, { walls: Box[]; props: Box[] }>> = {
+  church: CHURCH_INTERIOR,
+  shrine: { walls: SHRINE_PARTS.walls, props: [] },
+  pyramid: { walls: PYRAMID_PARTS.walls, props: [] }
+};
+const SITE_OUTSIDE: Partial<Record<SiteKind, Box[]>> = { shrine: SHRINE_PARTS.props, pyramid: PYRAMID_PARTS.props };
 
 // 建築座標的方框換到世界（rotY 都是 90° 的倍數，轉完還是軸對齊）再往外加 radius
 function worldBox(z: Plaza, b: Box, radius: number): Box {
@@ -454,9 +464,9 @@ function worldBox(z: Plaza, b: Box, radius: number): Box {
 export function siteBoxes(s: Suburbs, radius: number, use: 'walk' | 'drive' | 'camera' = 'walk'): Box[] {
   return s.plazas.flatMap((z) => {
     const inside = use !== 'drive' ? SITE_INTERIOR[z.kind] : undefined;
-    if (inside) return (use === 'walk' ? [...inside.walls, ...inside.props] : inside.walls).map((b) => worldBox(z, b, radius));
     const { w, d } = SITE_SIZE[z.kind];
-    return [worldBox(z, { minX: -w / 2, maxX: w / 2, minZ: -d / 2, maxZ: d / 2 }, radius)];
+    const own = inside ? (use === 'walk' ? [...inside.walls, ...inside.props] : inside.walls) : [{ minX: -w / 2, maxX: w / 2, minZ: -d / 2, maxZ: d / 2 }];
+    return [...own, ...(SITE_OUTSIDE[z.kind] ?? [])].map((b) => worldBox(z, b, radius));
   });
 }
 

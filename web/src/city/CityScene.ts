@@ -31,10 +31,12 @@ import type { Kill } from './kills';
 import { HELI_SEATS, STILL, approach, motionOf, predict, type AvatarPose, type Motion, type PeerState, type PeerWire } from './peers';
 import { type Hill, MOAT_W, offsetStar, onGrass, slopeY, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_NAMES, SITE_SIZE, suburbHeight, suburbsFor, type SiteKind, type Suburbs } from './suburbs';
 import { MAX_LAMPS } from './mazu';
-import { lightLamps, makeMazu, makeSansa, makeShrineHall, type MazuModel } from './sacredModel';
+import { lightLamps, makeMazu, makeSansa, type MazuModel } from './sacredModel';
 import { MAX_CANDLES, nearestSeat, PEW_SEATS } from './church';
 import { flickerCandles, lightCandles, makeChurch, type ChurchModel } from './churchModel';
 import { siteToWorld } from './suburbs';
+import { makeShrine, type ShrineModel } from './shrineModel';
+import { makePyramid, type PyramidModel } from './pyramidModel';
 import { GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, DEFAULT_LOADOUT, type Loadout, MAG, MAX_HP, PICK_RANGE, PUNCH_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type Hit, type Weapon, isGun, isExplosive, PICKUP, type HeldKind, type Shot, type ShotWire } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
 
@@ -592,19 +594,6 @@ function makeLeaves(): THREE.Points {
   return pts;
 }
 
-// 郊區聖地的模型載好時做一次：移到地面中央（底在 y = 0），照最長邊或高度縮放
-function fitSacred(meshes: KitMesh[], size: number, by: 'extent' | 'height') {
-  const box = new THREE.Box3();
-  for (const km of meshes) {
-    km.geo.computeBoundingBox();
-    box.union(km.geo.boundingBox!);
-  }
-  const s = box.getSize(new THREE.Vector3());
-  const k = size / (by === 'height' ? s.y : Math.max(s.x, s.z));
-  const c = box.getCenter(new THREE.Vector3());
-  for (const km of meshes) km.geo.translate(-c.x, -box.min.y, -c.z).scale(k, k, k);
-}
-
 // 零食模型載好時做一次：幾何移到原點，三種共用一個縮放（保留模型間的大小差，最大的那個最大邊約 SNACK_SIZE × 2.2）；
 // 三個 glb 的色票是同一張，只留一份
 function fitSnackKit(kit: SnackKit) {
@@ -864,15 +853,6 @@ const SNACK_MODELS: Record<Snack, string> = {
   milk: 'carton-small',
   chips: 'bag-flat'
 };
-// 郊區聖地（S38）的模型（都是 CC0，來源見 public/models/sacred/License.txt）：載入時縮放、移到地面中央
-const SACRED_URL = `${import.meta.env.BASE_URL}models/sacred/`;
-type SacredKit = Record<'church' | 'pyramid' | 'torii', KitMesh[]>;
-// 縮到多大：教堂、金字塔照占地最長邊，鳥居照高度
-const SACRED_FIT: Record<keyof SacredKit, { size: number; by: 'extent' | 'height' }> = {
-  church: { size: SITE_SIZE.church.d, by: 'extent' },
-  pyramid: { size: SITE_SIZE.pyramid.w, by: 'extent' },
-  torii: { size: 2.4, by: 'height' }
-};
 // 販賣機（S37）：Kenney Mini Arcade（CC0），原始高 0.75，縮到約 1.8 公尺
 const VEND_URL = `${import.meta.env.BASE_URL}models/mini-arcade/vending-machine.glb`;
 // 使用者挑的 Poly Pizza 模型（S41 起：直升機、飛機、摩托車、警車、跑車；授權與作者見 License.txt）
@@ -885,7 +865,7 @@ const VEND_SHAKE = 0.25; // 被打一拳晃多久（秒）
 const HIGHWAY_DECK = 0.15; // 高架橋面厚度
 const HIGHWAY_CONCRETE = '#8d9096';
 const HIGHWAY_RAIL = '#b9bcc1';
-const RITE_SITES: SiteKind[] = ['mazu', 'sansa', 'church']; // 已經有儀式的聖地（S38 一座一座做）
+const RITE_SITES: SiteKind[] = ['mazu', 'sansa', 'church', 'shrine', 'pyramid']; // 已經有儀式的聖地（S38 一座一座做）
 const RITE_RANGE = 6; // 離建築外框這麼近才能按 E 參拜（稜堡很大，走到尖端不算）
 const INCENSE_LIFE = 600; // 插的香燒多久（秒）
 const INCENSE_MAX = 12; // 天公爐最多插幾把（自己的）
@@ -1022,7 +1002,6 @@ export class CityScene {
   private decorKit: DecorKit | null = null;
   private snackKit: SnackKit | null = null;
   private vendKit: KitMesh[] | null = null;
-  private sacredKit: SacredKit | null = null;
   private suburbs: Suburbs | null = null;
   private cityArea: Box | null = null; // 城市（含外圍道路）範圍；郊區、高架另外判斷
   private suburbGroup: THREE.Group | null = null;
@@ -1033,6 +1012,9 @@ export class CityScene {
   private lampsLit = 0;
   private church: ChurchModel | null = null; // 教堂（S38-3）
   private candlesLit = 0;
+  private shrine: ShrineModel | null = null; // S38-4
+  private pyramid: PyramidModel | null = null; // S38-5
+  private emaHung = 0; // 自己這週掛的繪馬（CityView 照 localStorage 給）
   private vends: VendSpot[] = [];
   private vendProps: THREE.Object3D[] = [];
   private vendCool = new Map<number, number>(); // 主機：第幾台冷卻到電腦時間幾秒
@@ -1370,16 +1352,6 @@ export class CityScene {
         this.placeVends();
       })
       .catch((err) => console.error('販賣機模型載入失敗，改畫方塊', err));
-    const sacred = Object.keys(SACRED_FIT) as (keyof SacredKit)[];
-    Promise.all(sacred.map((k) => loadMeshes(loader, `${SACRED_URL}${k}.glb`)))
-      .then((list) => {
-        const kit = Object.fromEntries(sacred.map((k, i) => [k, list[i]!])) as SacredKit;
-        if (this.disposed) return disposeKit(kit);
-        for (const k of sacred) fitSacred(kit[k], SACRED_FIT[k].size, SACRED_FIT[k].by);
-        this.sacredKit = kit;
-        this.placeSuburbs();
-      })
-      .catch((err) => console.error('郊區聖地模型載入失敗，改畫方塊', err));
   }
 
   /**
@@ -3633,6 +3605,25 @@ export class CityScene {
     this.incenseGroup = g;
   }
 
+  /** 神社（S38-4）：搖鈴、投賽錢、籤架多綁一張御神籤；只有自己看得到。 */
+  shrineRite(act: 'bell' | 'coin' | 'tie') {
+    const m = this.shrine;
+    if (act === 'bell') m?.ring();
+    else if (act === 'coin') m?.toss();
+    else m?.tie();
+  }
+
+  /** 繪馬架掛幾塊（S38-4，自己這週掛的；CityView 照 localStorage 給）。 */
+  setEma(n: number) {
+    this.emaHung = n;
+    this.shrine?.setEma(n);
+  }
+
+  /** 金字塔墓室推開石棺蓋（S38-5）。 */
+  openTomb() {
+    this.pyramid?.openLid();
+  }
+
   /** 金爐燒金紙（S38-2）：爐口冒火 PAPER_BURN 秒。 */
   burnPaper() {
     this.fireUntil = performance.now() / 1000 + PAPER_BURN;
@@ -4363,6 +4354,9 @@ export class CityScene {
   private dropSuburbs() {
     this.mazu = null;
     this.church = null;
+    this.shrine = null;
+    this.pyramid?.dispose();
+    this.pyramid = null;
     if (!this.suburbGroup) return;
     // CSS2D 名牌的 DOM 不會跟著物件拿掉
     this.suburbGroup.traverse((o) => {
@@ -4456,16 +4450,6 @@ export class CityScene {
       }
       const c = siteCenter(z);
       const site = new THREE.Group();
-      const kit = this.sacredKit;
-      const fromKit = (meshes: KitMesh[]) => {
-        const o = new THREE.Group();
-        for (const km of meshes) {
-          const m = new THREE.Mesh(km.geo.clone(), new THREE.MeshLambertMaterial({ map: km.map, color: km.color }));
-          m.castShadow = true;
-          o.add(m);
-        }
-        return o;
-      };
       if (z.kind === 'mazu') {
         const m = makeMazu(MAX_LAMPS);
         this.mazu = m;
@@ -4481,14 +4465,12 @@ export class CityScene {
         site.add(m.root);
       }
       else if (z.kind === 'shrine') {
-        site.add(makeShrineHall());
-        if (kit) {
-          const torii = fromKit(kit.torii);
-          torii.position.z = SITE_SIZE.shrine.d / 2 + 3;
-          site.add(torii);
-        }
-      } else if (kit) site.add(fromKit(kit[z.kind]));
-      else {
+        this.shrine = makeShrine(this.emaHung);
+        site.add(this.shrine.root);
+      } else if (z.kind === 'pyramid') {
+        this.pyramid = makePyramid();
+        site.add(this.pyramid.root);
+      } else {
         const { w, d } = SITE_SIZE[z.kind];
         const ph = new THREE.Mesh(new THREE.BoxGeometry(w, 2, d), lambert('#bfb39a'));
         ph.position.y = 1;
@@ -4500,7 +4482,7 @@ export class CityScene {
       el.className = 'city-peer-tag';
       el.textContent = SITE_NAMES[z.kind];
       const tag = new CSS2DObject(el);
-      tag.position.set(0, 4.6, 0);
+      tag.position.set(0, z.kind === 'pyramid' ? 7.2 : 4.6, 0);
       site.add(tag);
       g.add(site);
     }
@@ -4941,7 +4923,6 @@ export class CityScene {
     if (this.decorKit) disposeKit(this.decorKit);
     if (this.snackKit) disposeKit(this.snackKit);
     if (this.vendKit) disposeKit({ v: this.vendKit });
-    if (this.sacredKit) disposeKit(this.sacredKit);
     this.dropSuburbs();
     for (const o of this.vendProps) dropModel(this.scene, o);
     if (this.carKit) disposeKit(this.carKit);
@@ -6025,6 +6006,8 @@ export class CityScene {
     this.updateLots();
     this.updateMazu();
     if (this.church) flickerCandles(this.church, performance.now() / 1000);
+    this.shrine?.update();
+    this.pyramid?.update();
     // 燈號、車流用電腦時間（S32：每個分頁的燈號要一樣，performance.now 每個分頁從開啟時算起）
     const wall = Date.now() / 1000;
     this.updateSignals(wall);

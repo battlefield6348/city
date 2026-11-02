@@ -18,11 +18,14 @@ import { makeBase } from '@/city/mapDraw';
 import CityPhone from '@/city/CityPhone.vue';
 import CityShop from '@/city/CityShop.vue';
 import CityChurch from '@/city/CityChurch.vue';
+import CityPyramid from '@/city/CityPyramid.vue';
 import CitySansa from '@/city/CitySansa.vue';
+import CityShrine from '@/city/CityShrine.vue';
 import CityTemple from '@/city/CityTemple.vue';
 import { doneThisWeek, LAMP_LABEL, LAMP_LIFE, MAX_LAMPS, packLamps, parseLamps, todayPick, type Lamp } from '@/city/mazu';
 import { staleIssues } from '@/city/sansa';
 import { addCandle, packCandles, parseCandles, type Candle } from '@/city/church';
+import { loadEmas } from '@/city/shrine';
 import type { SiteKind } from '@/city/suburbs';
 import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, type CityMode, type DeathCause, type TowerHint } from '@/city/CityScene';
 import { layoutCity, type Building } from '@/city/layout';
@@ -249,6 +252,7 @@ onMounted(async () => {
   scene.value.setPaused(!!openKey.value);
   if (myAvatar.value) scene.value.setAvatar(myAvatar.value);
   scene.value.setOwnerColors(ownerColors.value);
+  scene.value.setEma(loadEmas(auth.user?.id ?? null).length);
   loadConfig();
   await load(true);
 });
@@ -731,6 +735,24 @@ onBeforeUnmount(offChange);
           @close="templeOpen = null"
         />
         <CitySansa v-if="templeOpen === 'sansa'" :stale="templeStale" @open="(k: string) => overlayOpenIssue(k)" @close="templeOpen = null" />
+        <CityShrine
+          v-if="templeOpen === 'shrine'"
+          :issues="issues"
+          :me="auth.user?.id ?? null"
+          @rite="(a: 'bell' | 'coin' | 'tie') => scene?.shrineRite(a)"
+          @ema="(n: number) => scene?.setEma(n)"
+          @open="(k: string) => overlayOpenIssue(k)"
+          @close="templeOpen = null"
+        />
+        <CityPyramid
+          v-if="templeOpen === 'pyramid'"
+          :issues="issues"
+          :me="auth.user?.id ?? null"
+          :sprint="activeSprint && { id: activeSprint.id, name: activeSprint.name }"
+          @tomb="scene?.openTomb()"
+          @open="(k: string) => overlayOpenIssue(k)"
+          @close="templeOpen = null"
+        />
         <div v-if="cityMode === 'walk' && !locked && !phoneOpen && !mapOpen && !shopOpen && !templeOpen && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
         <transition name="fade">
           <div v-if="carHint && !dead && (!piloting || driveHintShown)" class="car-hint" data-testid="car-hint">
