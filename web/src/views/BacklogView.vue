@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { NButton, NDatePicker, NDrawer, NDrawerContent, NEmpty, NInput, NSelect, NSpace, NSpin, NTag, useMessage } from 'naive-ui';
+import { NButton, NDatePicker, NDrawer, NDrawerContent, NEmpty, NInput, NSelect, NSpace, NSpin, NTag, useMessage, useThemeVars } from 'naive-ui';
 
 import { api } from '@/api/client';
 import { PRIORITY_LABELS, STATUS_LABELS, STATUS_TAG, TYPE_LABELS, toOptions, type IssueDetail, type IssuePriority, type IssueSummary } from '@/api/issues';
@@ -10,7 +10,7 @@ import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
 import StartSprintModal from '@/sprints/StartSprintModal.vue';
-import { matchesFilter, type BacklogFilter } from '@/sprints/filter';
+import { NEEDS_CONFIRM, matchesFilter, needsConfirm, type BacklogFilter } from '@/sprints/filter';
 import { sumPoints } from '@/sprints/points';
 import { useAuthStore } from '@/stores/auth';
 import { usePeopleStore } from '@/stores/people';
@@ -21,6 +21,8 @@ const router = useRouter();
 const auth = useAuthStore();
 const people = usePeopleStore();
 const message = useMessage();
+// 「待確認」列左邊的邊線用主題的 warning 色（深色模式跟著換）
+const themeVars = useThemeVars();
 
 const sprints = ref<Sprint[]>([]);
 const issues = ref<IssueSummary[]>([]);
@@ -71,8 +73,10 @@ const byPriority = (a: IssueSummary, b: IssueSummary) =>
 const openSprintIds = computed(() => new Set(sprints.value.map((s) => s.id)));
 const inBacklog = (i: IssueSummary) => i.sprint_id === null || !openSprintIds.value.has(i.sprint_id);
 // 篩選（前端過濾）：區塊標題的張數、點數維持整個區塊的（跟看板一樣），篩選中另外顯示符合幾張
-const filter = reactive<BacklogFilter>({ types: [], statuses: [], assignee: null });
-const filtering = computed(() => filter.types.length > 0 || filter.statuses.length > 0 || filter.assignee !== null);
+const filter = reactive<BacklogFilter>({ types: [], statuses: [], assignee: null, labels: [] });
+const filtering = computed(
+  () => filter.types.length > 0 || filter.statuses.length > 0 || filter.labels.length > 0 || filter.assignee !== null
+);
 const typeOptions = SPRINT_TYPES.map((t) => ({ label: TYPE_LABELS[t], value: t }));
 const statusOptions = toOptions(STATUS_LABELS);
 const assigneeOptions = computed(() => [
@@ -80,6 +84,12 @@ const assigneeOptions = computed(() => [
   { label: '未指派', value: 'none' as const },
   ...people.filterOptions
 ]);
+// 標籤選項：已載入的單用到的標籤，「待確認」排最前面
+const labelOptions = computed(() =>
+  [...new Set(issues.value.flatMap((i) => i.labels))]
+    .sort((a, b) => Number(b === NEEDS_CONFIRM) - Number(a === NEEDS_CONFIRM) || a.localeCompare(b))
+    .map((l) => ({ label: l, value: l }))
+);
 const sections = computed(() =>
   [
     ...sprints.value.map((s) => ({
@@ -200,7 +210,7 @@ onBeforeUnmount(offChange);
 </script>
 
 <template>
-  <n-spin :show="loading">
+  <n-spin :show="loading" :style="{ '--confirm-color': themeVars.warningColor }">
     <n-space justify="space-between" align="center" style="margin-bottom: 12px">
       <h2 style="margin: 0">Backlog</h2>
       <n-space v-if="auth.canEdit">
@@ -212,6 +222,7 @@ onBeforeUnmount(offChange);
       <n-select v-model:value="filter.types" :options="typeOptions" multiple clearable placeholder="類型" style="width: 200px" />
       <n-select v-model:value="filter.statuses" :options="statusOptions" multiple clearable placeholder="狀態" style="width: 220px" />
       <n-select v-model:value="filter.assignee" :options="assigneeOptions" clearable filterable placeholder="負責人" style="width: 160px" />
+      <n-select v-model:value="filter.labels" :options="labelOptions" multiple clearable filterable placeholder="標籤" style="width: 200px" />
     </n-space>
 
     <section v-for="sec in sections" :key="`${sec.sprint?.id ?? 'backlog'}-${renderSeq}`" class="section" :data-sprint="sec.sprint?.id ?? 'backlog'">
@@ -260,10 +271,13 @@ onBeforeUnmount(offChange);
       </n-space>
 
       <n-empty v-if="!sec.shown.length" size="small" :description="sec.issues.length ? '沒有符合的單' : '沒有單'" />
-      <div v-for="i in sec.shown" :key="i.key" class="row" :data-key="i.key">
+      <div v-for="i in sec.shown" :key="i.key" class="row" :class="{ 'row--confirm': needsConfirm(i.labels) }" :data-key="i.key">
         <span class="key" @click="open(i.key)">{{ i.key }}</span>
         <n-tag size="tiny">{{ TYPE_LABELS[i.type] }}</n-tag>
         <span class="summary" @click="open(i.key)">{{ i.summary }}</span>
+        <span v-if="i.labels.length" class="labels" data-testid="row-labels" :title="i.labels.join('、')">
+          <n-tag v-for="l in i.labels" :key="l" size="tiny" :type="l === NEEDS_CONFIRM ? 'warning' : 'default'" :strong="l === NEEDS_CONFIRM">{{ l }}</n-tag>
+        </span>
         <span v-if="i.parent_key" class="parent muted" data-testid="row-parent" :title="parentLabel(i.parent_key)">
           {{ parentLabel(i.parent_key) }}
         </span>
@@ -326,6 +340,18 @@ onBeforeUnmount(offChange);
   background: var(--iini-card);
   padding: 6px 8px;
   border-bottom: 1px solid var(--iini-border);
+}
+/* 有「待確認」標籤：左邊一條橘色邊線，捲動時一眼看得到 */
+.row--confirm {
+  box-shadow: inset 4px 0 0 var(--confirm-color);
+}
+/* 標籤：太多就截斷，滑鼠停上去看全部 */
+.labels {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+  max-width: 240px;
+  overflow: hidden;
 }
 .key {
   font-family: monospace;

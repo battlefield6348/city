@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { matchesFilter, type BacklogFilter } from './filter';
+import { matchesFilter, needsConfirm, type BacklogFilter } from './filter';
 
-const issue = { type: 'story', status: 'in_progress', assignee_id: 7 } as const;
-const none: BacklogFilter = { types: [], statuses: [], assignee: null };
+const issue = { type: 'story', status: 'in_progress', assignee_id: 7, labels: ['待確認', 'P0'] } as const;
+const none: BacklogFilter = { types: [], statuses: [], assignee: null, labels: [] };
 
 describe('matchesFilter', () => {
   it('沒選任何條件時全部符合', () => {
@@ -29,7 +29,22 @@ describe('matchesFilter', () => {
   });
 
   it('多個條件要同時符合', () => {
-    expect(matchesFilter(issue, { types: ['story'], statuses: ['in_progress'], assignee: 7 }, 1)).toBe(true);
-    expect(matchesFilter(issue, { types: ['story'], statuses: ['todo'], assignee: 7 }, 1)).toBe(false);
+    expect(matchesFilter(issue, { ...none, types: ['story'], statuses: ['in_progress'], assignee: 7 }, 1)).toBe(true);
+    expect(matchesFilter(issue, { ...none, types: ['story'], statuses: ['todo'], assignee: 7 }, 1)).toBe(false);
+  });
+
+  it('標籤是多選：單有任一個選中的標籤就符合', () => {
+    expect(matchesFilter(issue, { ...none, labels: ['待確認'] }, 1)).toBe(true);
+    expect(matchesFilter(issue, { ...none, labels: ['P1', 'P0'] }, 1)).toBe(true);
+    expect(matchesFilter(issue, { ...none, labels: ['P1'] }, 1)).toBe(false);
+    expect(matchesFilter({ ...issue, labels: [] }, { ...none, labels: ['待確認'] }, 1)).toBe(false);
+  });
+});
+
+describe('needsConfirm', () => {
+  it('有「待確認」標籤才算', () => {
+    expect(needsConfirm(['P0', '待確認'])).toBe(true);
+    expect(needsConfirm(['P0'])).toBe(false);
+    expect(needsConfirm([])).toBe(false);
   });
 });
