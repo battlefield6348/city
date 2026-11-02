@@ -62,6 +62,9 @@ describe('packTraffic／unpackTraffic', () => {
     expect(got.cars.find((c) => c.car.id === parked.id)!.car.level).toBe(2.6);
     expect(got.cars[1]).toMatchObject({ slide: { vx: 1, vz: -0.5, spin: 0.2 }, wreck: 12 });
     expect(got.cars[2]!.car.yielded).toBe(1.25);
+    // 跳車後自己往前滑（S55）的旗子也要帶過去，不然別人那邊照撞開的摩擦力算、滑得短很多
+    const rolling = JSON.parse(JSON.stringify(packTraffic(host, roads(layout), null, new Map([[sliding, { vx: 2, vz: 0, spin: 0, roll: 1 }]]), new Map())));
+    expect(unpackTraffic(rolling, createTraffic(layout, 99, VARIANTS), roads(layout), VARIANTS)!.cars[1]).toMatchObject({ slide: { vx: 2, roll: 1 } });
     guest.cars = got.cars.map((c) => c.car);
     guest.seed = got.seed;
     for (const [a, b] of host.cars.map((c, i) => [carPose(host, c), carPose(guest, guest.cars[i]!)] as const)) {
@@ -146,6 +149,9 @@ describe('parseTrafficEvent', () => {
     expect(parseTrafficEvent({ k: 'park', x: 1, z: 2, h: 0.5, v: 3, y: 1e6 }, VARIANTS)).toEqual({ k: 'park', x: 1, z: 2, h: 0.5, v: 3 });
     expect(parseTrafficEvent({ k: 'tire', i: 3, t: 8 }, VARIANTS)).toEqual({ k: 'tire', i: 3, t: 8 });
     expect(parseTrafficEvent({ k: 'tire', i: 3, t: 16 }, VARIANTS)).toBeNull();
+    // 開著跳車（S55）：停車事件帶車往前滑的速度，太誇張的不收
+    expect(parseTrafficEvent({ k: 'park', x: 1, z: 2, h: 0.5, v: 3, vx: 4, vz: -2 }, VARIANTS)).toEqual({ k: 'park', x: 1, z: 2, h: 0.5, v: 3, vx: 4, vz: -2 });
+    expect(parseTrafficEvent({ k: 'park', x: 1, z: 2, h: 0.5, v: 3, vx: 1e6, vz: 0 }, VARIANTS)).toEqual({ k: 'park', x: 1, z: 2, h: 0.5, v: 3 });
     // 打倒居民（S53）：編號要是正整數
     expect(parseTrafficEvent({ k: 'npc', i: 4 }, VARIANTS)).toEqual({ k: 'npc', i: 4 });
     expect(parseTrafficEvent({ k: 'npc', i: 0 }, VARIANTS)).toBeNull();

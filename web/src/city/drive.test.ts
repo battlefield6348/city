@@ -144,13 +144,43 @@ describe('drive 手煞車', () => {
     expect(s.speed).toBeGreaterThan(0);
   });
 
-  it('側滑中撞牆照樣被擋住、側滑速度歸零', () => {
+  it('側滑中撞牆照樣被擋住、不再往牆裡滑（S55 起會彈開）', () => {
     // 車頭朝 +z，左邊是 +x：slip 為正就往 +x 滑進牆裡
     const wall: Box = { minX: 1, maxX: 50, minZ: -50, maxZ: 50 };
     let s = start({ speed: 0, slip: 10 });
     for (let t = 0; t < 1; t += 0.05) s = drive(s, { throttle: 0, steer: 0, handbrake: true }, 0.05, [wall], bounds, []);
     expect(s.x).toBeLessThanOrEqual(1);
-    expect(s.slip).toBeCloseTo(0);
+    expect(s.slip).toBeLessThanOrEqual(0.01);
+  });
+
+  it('跳車後沒人開的車往前滑得比被撞開的遠，慢慢停（S55）', () => {
+    const run = (v: Slide) => {
+      let p: Pose = { x: 0, z: 0, heading: 0 };
+      for (let t = 0; t < 10 && (v.vx || v.vz); t += 0.05) ({ pose: p, v } = slide(p, v, 0.05, [], bounds, []));
+      return p.z;
+    };
+    const coast = run({ vx: 0, vz: MAX_SPEED, spin: 0, roll: 1 });
+    expect(coast).toBeGreaterThan(8); // 時速 100 約滑 40 公尺（約 11 單位）
+    expect(coast).toBeLessThan(14);
+    expect(run({ vx: 0, vz: MAX_SPEED, spin: 0 })).toBeLessThan(coast / 3);
+  });
+
+  it('撞牆照力道往回彈、回報撞擊力道；擦過去不彈（S55）', () => {
+    const wall: Box = { minX: -50, maxX: 50, minZ: 1, maxZ: 20 };
+    const r = drive(start({ speed: 6 }), { throttle: 0, steer: 0 }, 0.1, [wall], bounds, []);
+    expect(r.impact).toBeGreaterThan(5);
+    expect(r.speed).toBeLessThan(-1); // 往回彈
+    expect(r.z).toBeLessThan(1 - CAR_HALF_LEN);
+    const free = drive(start({ speed: 6 }), { throttle: 0, steer: 0 }, 0.1, [], bounds, []);
+    expect(free.impact).toBe(0);
+  });
+
+  it('斜著開時車身沒碰到細桿子就不會被擋（S55：原本照斜車的外框算，看起來沒碰到卻卡住）', () => {
+    // 車頭朝 45 度沿 x = z 開，桿子在路線旁邊：離車身中線約 0.4（車身半寬 0.3），斜車的外框（半寬約 0.64）會碰到
+    const pole: Box = { minX: 0.58, maxX: 0.62, minZ: -0.02, maxZ: 0.02 };
+    let s: DriveState = { x: -1.5, z: -1.5, heading: Math.PI / 4, speed: 4, slip: 0 };
+    for (let t = 0; t < 1; t += 1 / 60) s = drive(s, { throttle: 1, steer: 0 }, 1 / 60, [pole], bounds, []);
+    expect(s.x + s.z).toBeGreaterThan(3); // 開過桿子了
   });
 
   it.each([0.1, 1 / 60])('按住手煞車和方向盤可以甩過 150 度，而且一直往同一邊轉、不來回抖（每格 %s 秒）', (dt) => {

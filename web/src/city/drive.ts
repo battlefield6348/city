@@ -49,6 +49,9 @@ const DRAG = 4; // 放開油門時每秒少多少
 export const KILL_SPEED = 1.5; // 撞到人時車速超過這個會撞死（約 20 公里/時；S33 使用者決定慢的只推開）
 const KNOCK = 0.5; // 被撞的車拿到撞上時車速的幾成（兩台車差不多重，大約平分；0.9 時最高速撞上去會滑約 50 公尺，使用者回報太遠）
 const KNOCK_SPIN = 0.5; // 偏離車頭方向撞時轉多快（乘上被撞的速度）
+const BOUNCE = 0.3; // 撞牆時往回彈被擋掉速度的幾成（S55）
+const BOUNCE_MIN = 0.5; // 被擋掉的速度比這個小（擦過去）就不彈
+export const COAST_FRICTION = 2.5; // 跳車後車子自己往前滑（S55）：每秒少多少速度，時速 100 約滑 40 公尺
 const FRICTION = 10; // 滑行每秒少多少速度（輪胎磨地面：最高速撞上去約滑 9 公尺、時速 80 公里約 2 公尺）
 const SPIN_DRAG = 3; // 轉速每秒少幾成
 const HANDBRAKE = 7; // 拉手煞車時車速每秒少多少（不吃油門）
@@ -116,10 +119,56 @@ function carsOverlap(a: Pose, b: Pose): boolean {
   return axes.every((n) => Math.abs((b.x - a.x) * n.x + (b.z - a.z) * n.z) < half(a, n) + half(b, n));
 }
 
-// 車身外框加到擋路方框上再走；轉向讓外框變寬而卡進方框時推到最近的那一面外（不然起點在方框裡不擋，會穿牆）
-function moveCar(p: Point, dx: number, dz: number, heading: number, body: Body | undefined, boxes: Box[], bounds: Box): Point {
-  const grown = grow(boxes, carExtent(heading, body));
-  return landingSpot(moveWithin(p, dx, dz, grown, bounds), grown, bounds);
+// 斜放的車身（長方形）碰到軸對齊的方框沒有：分離軸（x、z、車頭、車側四個方向都分不開才算碰到）
+function bodyHitsBox(p: Point, heading: number, body: Body, b: Box): boolean {
+  const f = { x: Math.sin(heading), z: Math.cos(heading) };
+  const l = { x: f.z, z: -f.x };
+  const hx = (b.maxX - b.minX) / 2;
+  const hz = (b.maxZ - b.minZ) / 2;
+  const dx = (b.minX + b.maxX) / 2 - p.x;
+  const dz = (b.minZ + b.maxZ) / 2 - p.z;
+  const GAP = 1e-3; // 貼到 1 毫米內就算碰到：停下來留一點縫，下一步才不會算成已經在方框裡
+  if (Math.abs(dx) >= body.len * Math.abs(f.x) + body.w * Math.abs(l.x) + hx + GAP) return false;
+  if (Math.abs(dz) >= body.len * Math.abs(f.z) + body.w * Math.abs(l.z) + hz + GAP) return false;
+  if (Math.abs(dx * f.x + dz * f.z) >= body.len + hx * Math.abs(f.x) + hz * Math.abs(f.z) + GAP) return false;
+  return Math.abs(dx * l.x + dz * l.z) < body.w + hx * Math.abs(l.x) + hz * Math.abs(l.z) + GAP;
+}
+
+/**
+ * 開一步：照車身真正的形狀（斜放的長方形）判斷碰撞，走到碰到前那一點（二分逼近，高速時不會離牆一步就停），
+ * 剩下的沿 x 或 z 滑（擦牆）。S55 前是把車身的軸對齊外框加到方框上，斜著開時外框比車身大一圈，使用者回報看起來沒碰到桿子卻卡住。
+ * 轉向讓車身轉進方框（起點就碰到）時照舊推到最近那一面外，不然會一路穿牆。
+ */
+// 回傳的 t 是碰到前走了幾成（沒碰到是 1）：撞擊力道照它換算回撞上去那一刻的速度
+function moveCar(p: Point, dx: number, dz: number, heading: number, body: Body | undefined, boxes: Box[], bounds: Box): Point & { t: number } {
+  const b = body ?? CAR_BODY;
+  const hit = (q: Point) => boxes.some((o) => bodyHitsBox(q, heading, b, o));
+  const inBounds = (q: Point) => ({ x: clamp(q.x, bounds.minX + PLAYER_RADIUS, bounds.maxX - PLAYER_RADIUS), z: clamp(q.z, bounds.minZ + PLAYER_RADIUS, bounds.maxZ - PLAYER_RADIUS) });
+  if (hit(p)) {
+    const grown = grow(boxes, carExtent(heading, body));
+    return { ...landingSpot(moveWithin(p, dx, dz, grown, bounds), grown, bounds), t: 1 };
+  }
+  // 從 from 沿 (mx, mz) 最多走得到幾成
+  const reach = (from: Point, mx: number, mz: number) => {
+    if (!hit(inBounds({ x: from.x + mx, z: from.z + mz }))) return 1;
+    let lo = 0;
+    let hi = 1;
+    for (let i = 0; i < 8; i++) {
+      const mid = (lo + hi) / 2;
+      if (hit(inBounds({ x: from.x + mx * mid, z: from.z + mz * mid }))) hi = mid;
+      else lo = mid;
+    }
+    return lo;
+  };
+  const t = reach(p, dx, dz);
+  let q = inBounds({ x: p.x + dx * t, z: p.z + dz * t });
+  if (t < 1) {
+    const rx = dx * (1 - t);
+    const rz = dz * (1 - t);
+    q = inBounds({ x: q.x + rx * reach(q, rx, 0), z: q.z });
+    q = inBounds({ x: q.x, z: q.z + rz * reach(q, 0, rz) });
+  }
+  return { ...q, t };
 }
 
 /** 被撞開、正在滑的車：速度（單位/秒）與轉速（弧度/秒）。 */
@@ -127,6 +176,7 @@ export interface Slide {
   vx: number;
   vz: number;
   spin: number;
+  roll?: 1; // 沒人開、自己往前滑（S55 跳車）：輪子在轉，用比較小的 COAST_FRICTION
 }
 
 /** 開 dt 秒；hit 是這格撞到 others 裡的哪一台（沒撞到是 null）。boxes 是沒加半徑的擋路方框（blockers(layout, 0)）；others 是別的車（車身碰到就不再靠近）。 */
@@ -138,7 +188,7 @@ export function drive(
   bounds: Box,
   others: Pose[],
   h: Handling = CAR
-): DriveState & { hit: number | null } {
+): DriveState & { hit: number | null; impact: number } {
   const handbrake = !!input.handbrake;
   const flat = flatEffect(input.flats, h.top);
   const wobble = flat.wobble * Math.sin((input.t ?? 0) * WOBBLE_HZ * 2 * Math.PI);
@@ -166,17 +216,27 @@ export function drive(
   const l = { x: f.z, z: -f.x };
   let p = moveCar(s, (f.x * speed + l.x * slip) * dt, (f.z * speed + l.z * slip) * dt, heading, h.body, boxes, bounds);
   const hit = hitCar(s, { ...p, heading, body: h.body }, others);
-  if (hit >= 0) p = { x: s.x, z: s.z };
-  // 被擋住時只剩實際走得出去的那部分：正面撞到歸零，斜著擦牆變慢；側滑撞牆一樣
+  if (hit >= 0) p = { x: s.x, z: s.z, t: 0 };
+  // 被擋住時只剩實際走得出去的那部分：正面撞到歸零，斜著擦牆變慢；側滑撞牆一樣。
+  // 撞擊力道 impact（S55）＝被擋掉的速度；撞到牆、建築、桿子（不是別的車，那邊由 knock 推開）照力道往回彈 BOUNCE
+  let impact = 0;
   if (dt > 0) {
     const ax = (p.x - s.x) / dt;
     const az = (p.z - s.z) / dt;
     const forward = ax * f.x + az * f.z;
     const side = ax * l.x + az * l.z;
-    if (Math.abs(forward) < Math.abs(speed)) speed = forward;
-    if (Math.abs(side) < Math.abs(slip)) slip = side;
+    // 差不到 1e-6 是浮點誤差，不算被擋
+    let [lostF, lostS] = [Math.abs(forward) < Math.abs(speed) - 1e-6 ? speed - forward : 0, Math.abs(side) < Math.abs(slip) - 1e-6 ? slip - side : 0];
+    // 這一步只有碰到之後那 (1 − t) 被擋掉：除回去才是撞上去那一刻被擋住的速度（不然同樣的撞擊會照碰到的時機忽大忽小）
+    const k = 1 / Math.max(1 - p.t, 0.05);
+    [lostF, lostS] = [clamp(lostF * k, -Math.abs(speed), Math.abs(speed)), clamp(lostS * k, -Math.abs(slip), Math.abs(slip))];
+    impact = Math.hypot(lostF, lostS);
+    // 撞上之後的速度＝撞上去前的速度扣掉被擋住的，撞牆再往回彈（撞車由 knock 處理，不彈）
+    const back = hit < 0 && impact > BOUNCE_MIN ? 1 + BOUNCE : 1;
+    speed -= lostF * back;
+    slip -= lostS * back;
   }
-  return { x: p.x, z: p.z, heading, speed, slip, ...(drift && { drift }), hit: hit >= 0 ? hit : null };
+  return { x: p.x, z: p.z, heading, speed, slip, ...(drift && { drift }), hit: hit >= 0 ? hit : null, impact };
 }
 
 /** 撞上 o 那台車時它拿到的速度：沿兩車中心連線、加上一半車頭（倒車是車尾）方向；偏離車頭方向撞會轉，車頭往被推開的那一側甩。 */
@@ -236,7 +296,7 @@ export function slide(
   others: Pose[]
 ): { pose: Pose; v: Slide } {
   const speed = Math.hypot(v.vx, v.vz);
-  const k = speed > 0 ? Math.max(0, speed - FRICTION * dt) / speed : 0;
+  const k = speed > 0 ? Math.max(0, speed - (v.roll ? COAST_FRICTION : FRICTION) * dt) / speed : 0;
   let vx = v.vx * k;
   let vz = v.vz * k;
   const moved = { ...moveCar(p, vx * dt, vz * dt, p.heading, p.body, boxes, bounds), heading: p.heading, body: p.body };
@@ -248,7 +308,7 @@ export function slide(
   // 停下來就不再轉；轉速太小直接歸零，才停得下來
   let spin = vx || vz ? v.spin * Math.max(0, 1 - SPIN_DRAG * dt) : 0;
   if (Math.abs(spin) < 0.05) spin = 0;
-  return { pose: { x: to.x, z: to.z, heading: p.heading + spin * dt, ...(p.body && { body: p.body }) }, v: { vx, vz, spin } };
+  return { pose: { x: to.x, z: to.z, heading: p.heading + spin * dt, ...(p.body && { body: p.body }) }, v: { vx, vz, spin, ...(v.roll && { roll: v.roll }) } };
 }
 
 /**

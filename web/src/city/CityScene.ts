@@ -179,6 +179,16 @@ const BLAST_COUNT = 80; // 爆炸噴幾顆火花
 const BOOM_SECONDS = 1.8; // 爆炸動畫多久（火球約 0.6 秒、黑煙到最後）
 const FIRE_GROW = 0.3; // 火球幾秒漲到最大
 const FIRE_SECONDS = 0.6;
+// 跳車、撞擊（S55，使用者決定）：時速 BAIL_KILL_KMH 以上跳車摔死，BAIL_SAFE_KMH 以下不扣血、中間照速度扣（接近致死時扣到剩一點）；
+// 人帶著車速的 TUMBLE_KEEP 往前滾、每秒少 TUMBLE_FRICTION；機車撞擊力道（被擋住的速度）換算時速超過 MOTO_THROW_KMH 就把人甩出去（走跳車那套）
+const KMH = METERS_PER_UNIT * 3.6; // 單位/秒 → 公里/時
+const BAIL_KILL_KMH = 80;
+const BAIL_SAFE_KMH = 20;
+const BAIL_MAX_DAMAGE = 0.9; // 剛好低於致死時速時扣幾成血
+const TUMBLE_KEEP = 0.5;
+const TUMBLE_FRICTION = 4;
+const MOTO_THROW_KMH = 35;
+const CRASH_SHAKE = 0.006; // 撞擊每單位/秒震多大（弧度）
 const SHAKE = 0.035; // 爆炸在旁邊時鏡頭震多大（弧度，越遠越小）
 const SHAKE_RANGE = 5; // 多遠以內會震
 const FIRE_HOT = new THREE.Color('#ffd23a');
@@ -1215,6 +1225,7 @@ export class CityScene {
   // 攻擊（S35）：血量、上次受傷與出手的時間（performance.now 秒）、還沒送出去的打擊
   private hp = MAX_HP;
   private hurtAt = 0;
+  private tumble: { vx: number; vz: number } | null = null; // 跳車後往前滾（S55），滾完才能走
   private attackAt = -Infinity;
   private hits: Hit[] = [];
   private connId: number | null = null;
@@ -2568,7 +2579,7 @@ export class CityScene {
 
   // F：開車時下車；走路時上最近的那台車（開著的、停著的都行），那台車離開車流
   private toggleCar() {
-    if (this.driving) return this.onSuburbRoad() ? undefined : this.getOut();
+    if (this.driving) return this.onSuburbRoad() ? undefined : this.getOut(true);
     this.stopAiming();
     const tr = this.traffic?.state;
     const best = this.nearestCar();
@@ -2683,16 +2694,23 @@ export class CityScene {
   }
 
   // 下車：車停在原地（擋人、不擋車流），人站到車的左側，被擋住就推出去
-  private getOut() {
+  /** 下車；bail 是自己按 F 跳車（S55）：照車速扣血、往前滾，夠快就摔死。車子都帶著速度往前滑（沒人開，慢慢停）。 */
+  private getOut(bail = false) {
     const d = this.driving!;
     this.driving = null;
+    const fx = Math.sin(d.state.heading);
+    const fz = Math.cos(d.state.heading);
+    const vel = { vx: fx * d.state.speed + fz * d.state.slip, vz: fz * d.state.speed - fx * d.state.slip };
+    const moving = Math.hypot(vel.vx, vel.vz) > 0.3;
     if (this.myLights) this.myLights.visible = false;
     this.updateWalkBoxes();
     const h = d.state.heading;
     // 不是主機：主機在這裡停一台（新編號），你這台等下一包車流換掉
     const level = this.feet();
     d.car.level = level || undefined; // 停在哪一層（S39：高架、橫貫線底下還有路）
-    if (!this.trafficHost) this.trafficEvents.push({ k: 'park', x: d.state.x, z: d.state.z, h, v: d.car.variant, ...(d.car.flats ? { ft: d.car.flats } : {}), ...(d.car.burnt ? { b: 1 as const } : {}), ...(level ? { y: level } : {}) });
+    if (!this.trafficHost) this.trafficEvents.push({ k: 'park', x: d.state.x, z: d.state.z, h, v: d.car.variant, ...(d.car.flats ? { ft: d.car.flats } : {}), ...(d.car.burnt ? { b: 1 as const } : {}), ...(level ? { y: level } : {}), ...(moving ? { vx: Math.round(vel.vx * 100) / 100, vz: Math.round(vel.vz * 100) / 100 } : {}) });
+    // 沒人開的車往前滑（S55）：不是主機的話自己這台先滑，等主機那台（帶著同樣的速度）換掉
+    if (moving) this.slides.set(d.car, { ...vel, spin: 0, roll: 1 });
     // 車頭朝 (sin h, cos h)，左邊是 (cos h, −sin h)；在高架上下車的話推回同一層的路面（不然站到橋面外會掉下去），在郊區稜堡就留在稜堡裡
     const out = { x: d.state.x + Math.cos(h) * EXIT_SIDE, z: d.state.z - Math.sin(h) * EXIT_SIDE };
     let p = this.walkArea ? landingSpot(out, this.walkBoxes, this.walkArea) : out;
@@ -2700,6 +2718,24 @@ export class CityScene {
     this.eye.x = p.x;
     this.eye.z = p.z;
     this.avatar?.root.rotation.set(0, h, 0);
+    if (bail) this.bail(vel);
+  }
+
+  // 從開著的車上跳下來（S55）：照車速判生死、扣血、往前滾
+  private bail(vel: { vx: number; vz: number }) {
+    const kmh = Math.hypot(vel.vx, vel.vz) * KMH;
+    if (kmh >= BAIL_KILL_KMH) {
+      this.hp = 0;
+      this.events.hp(0, true);
+      return this.die('fall', { by: null, how: 'fall' });
+    }
+    if (kmh > BAIL_SAFE_KMH) {
+      this.hp = Math.max(1, this.hp - Math.round(MAX_HP * BAIL_MAX_DAMAGE * ((kmh - BAIL_SAFE_KMH) / (BAIL_KILL_KMH - BAIL_SAFE_KMH))));
+      this.hurtAt = performance.now() / 1000;
+      this.events.hp(this.hp, true);
+      this.shake = Math.max(this.shake, Math.min(SHAKE * 2, kmh * 0.0006));
+    }
+    if (kmh > 3) this.tumble = { vx: vel.vx * TUMBLE_KEEP, vz: vel.vz * TUMBLE_KEEP };
   }
 
   // 每格開車：W／S 油門與煞車倒車、A／D 轉向、空白鍵手煞車；鏡頭在車後上方跟著車頭轉（側滑時往行進方向偏），被建築擋住就拉近
@@ -2729,12 +2765,15 @@ export class CityScene {
     // 切成小步跑：低 FPS（dt 到 0.1）時手煞車打橫一格就轉過頭，speed 正負跳、車頭和鏡頭每格來回抖
     const steps = Math.ceil(dt / DRIVE_STEP);
     let level = this.feet(); // 每一小步後跟著路面更新：一格開好幾步爬坡時，同一層的判斷才不會落後
+    let bump = 0; // 這格最大的撞擊力道（S55）
+    const hitFrom = d.state;
     for (let i = 0; i < steps; i++) {
       const before = d.state;
       // 地下道（S35）：上層擋洞口、下層擋路口下面兩側
       // 在高架上底下的建築、路燈、橋墩都不擋（邊緣由 keepOnRoad 管）
       const boxes = this.onDeck(level, before) ? [] : this.unders.length ? [...this.driveBoxes, ...(d.under ? this.underWalls.under : this.underWalls.surface)] : this.driveBoxes;
-      const { hit, ...state } = drive(before, input, dt / steps, boxes, this.walkArea!, poses, handling);
+      const { hit, impact, ...state } = drive(before, input, dt / steps, boxes, this.walkArea!, poses, handling);
+      bump = Math.max(bump, impact);
       // 高架（S35）、郊區公路（S38）：開出能開的地方就推回路面，車頭順著護欄轉、只扣掉撞進去的速度（scrape）
       if (this.highway || this.suburbs) {
         Object.assign(state, scrape(state, this.keep(state, handling.body.w, false, level, before)));
@@ -2751,6 +2790,16 @@ export class CityScene {
       break;
     }
     d.car.free = { x: d.state.x, z: d.state.z, heading: d.state.heading };
+    // 撞擊（S55）：鏡頭照力道震；機車撞得夠重把人甩出去（照撞上去的速度跳車，車倒在原地）
+    if (bump > 0.5) this.shake = Math.max(this.shake, Math.min(SHAKE * 2, bump * CRASH_SHAKE));
+    if (moto && bump * KMH >= MOTO_THROW_KMH) {
+      const v = Math.hypot(hitFrom.speed, hitFrom.slip) || bump;
+      const sgn = Math.sign(hitFrom.speed) || 1;
+      d.state = { ...d.state, speed: sgn * Math.max(v, bump), slip: 0 };
+      this.getOut(true);
+      if (this.slides.has(d.car)) this.slides.delete(d.car); // 機車留在撞到的地方
+      return;
+    }
     const pos = this.eye;
     pos.x = d.state.x;
     pos.z = d.state.z;
@@ -3042,6 +3091,7 @@ export class CityScene {
       const car: Car = { id: tr.nextId++, lane: 0, s: 0, turn: null, variant: e.v, free: { x: e.x, z: e.z, heading: e.h }, flats: e.ft, burnt: e.b === 1 || undefined, level: e.y };
       tr.cars.push(car);
       if (car.burnt) this.wrecks.set(car, WRECK_SECONDS); // 他在車裡被炸：殘骸照被撞開的車倒數消失
+      else if (e.vx !== undefined && e.vz !== undefined) this.slides.set(car, { vx: e.vx, vz: e.vz, spin: 0, roll: 1 }); // 他跳車（S55）：車帶著速度往前滑
       this.redrawCars();
     } else {
       const car = tr.cars.find((c) => c.id === e.i);
@@ -5290,7 +5340,18 @@ export class CityScene {
     const running = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || (this.autoWalk?.speed ?? 0) > WALK_SPEED * 2.5;
     let move: Point | null = null;
     if (this.autoWalk && (fw || st) && !this.paused) this.flushWalk(); // 自己按方向鍵就不自動走了（排著的動作就地做）
-    if (this.autoWalk && this.walkArea) move = this.stepAutoWalk(dt);
+    if (this.tumble && this.walkArea) {
+      // 跳車往前滾（S55）：滾完才能自己走
+      const tb = this.tumble;
+      const sp = Math.hypot(tb.vx, tb.vz);
+      const k = Math.max(0, sp - TUMBLE_FRICTION * dt) / sp;
+      tb.vx *= k;
+      tb.vz *= k;
+      const p = this.keep(moveWithin({ x: pos.x, z: pos.z }, tb.vx * dt, tb.vz * dt, this.walkBoxes, this.walkArea), PLAYER_RADIUS, true, this.feet(), pos);
+      pos.x = p.x;
+      pos.z = p.z;
+      if (sp * k < 0.05) this.tumble = null;
+    } else if (this.autoWalk && this.walkArea) move = this.stepAutoWalk(dt);
     else if ((fw || st) && this.walkArea && !this.paused) {
       move = moveDir(look, fw, st);
       const speed = WALK_SPEED * (running ? RUN_FACTOR : 1) * dt;
@@ -5337,7 +5398,7 @@ export class CityScene {
     }
     const since = performance.now() / 1000 - this.attackAt;
     const attacking = !isGun(this.weapon) ? since < PUNCH_SECONDS && 'punch' : since < SHOOT_SECONDS && 'shoot';
-    this.myPose = attacking || (this.jumpY ? 'jump' : !move ? 'idle' : running ? 'sprint' : 'walk');
+    this.myPose = this.tumble ? 'fall' : attacking || (this.jumpY ? 'jump' : !move ? 'idle' : running ? 'sprint' : 'walk');
     this.updateRite(move);
     // 聖地面板開著時走離那座聖地就收起面板（面板不暫停，人可以走動）
     if (this.riteView && !this.autoWalk && !this.nearTemple()) this.events.templeAway();
