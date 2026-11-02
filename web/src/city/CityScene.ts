@@ -796,6 +796,8 @@ const ROAD_TILES: Record<TileKind, string> = {
   straight: 'road-straight', crossing: 'road-crossing', tee: 'road-intersection', cross: 'road-crossroad', corner: 'road-bend-square', end: 'road-end'
 };
 type RoadKit = Record<TileKind, KitMesh[]>;
+// 高架、匝道、地下道的配色（S44-2，從 City Kit Roads 的貼圖取：柏油、車道線、路緣頂與側面、橋墩），白天夜晚共用（街道零件的貼圖本來就不分）
+const KR = { asphalt: '#666b80', line: '#9da4c4', curb: '#bdc6ee', side: '#7d829c', pillar: '#767b98', ceiling: '#5d6175' };
 const TILE_Y = -0.008; // 零件柏油面高 0.01：壓低一點讓柏油面剛好在地面上方（跟地面同高會閃），路緣條高出 1 公分
 // 補血零食（S37）：Kenney Food Kit（CC0）
 const SNACK_URL = `${import.meta.env.BASE_URL}models/food-kit/`;
@@ -4509,8 +4511,8 @@ export class CityScene {
     const H = ROAD / 2;
     const T = 0.1;
     const PARAPET = 0.12;
-    const asphalt = this.palette.road;
-    const concrete = '#a3a6ab';
+    const asphalt = KR.asphalt;
+    const concrete = KR.side;
     const slope = Math.atan2(D, L);
     const hyp = Math.hypot(D, L);
     for (const u of ups) {
@@ -4540,7 +4542,7 @@ export class CityScene {
         add(0.1, PARAPET, ROAD, side * (H + 0.05), PARAPET / 2, 0, concrete);
       }
       add(ROAD, T, ROAD, 0, -D - T / 2, 0, asphalt); // 隧道底
-      add(ROAD + 0.2, 0.14, ROAD, 0, -0.08, 0, '#6f7277'); // 隧道天花板（地面從下面看不到，要另外一層）
+      add(ROAD + 0.2, 0.14, ROAD, 0, -0.08, 0, KR.ceiling); // 隧道天花板（地面從下面看不到，要另外一層）
       for (const b of [-1, 1]) add(ROAD, D, 0.1, 0, -D / 2, b * (H + 0.05), concrete); // 隧道兩側的牆
     }
   }
@@ -4550,7 +4552,7 @@ export class CityScene {
   private addHighway(hw: Highway) {
     const H = HIGHWAY_HEIGHT;
     const T = 0.15; // 橋面厚度
-    const concrete = '#8d9096';
+    const concrete = KR.side;
     const lambert = (color: string | THREE.Color, side: THREE.Side = THREE.FrontSide) => new THREE.MeshLambertMaterial({ color, side });
     // 圓角矩形（中心線半寬 a、半深 b、圓角 r）往外 e 的輪廓
     const rounded = (path: THREE.Path, e: number) => {
@@ -4580,8 +4582,11 @@ export class CityScene {
       return m;
     };
     const half = DECK_WIDTH / 2;
-    ring(-half, half, T, H - T, [lambert(this.palette.road), lambert(concrete)]).castShadow = true; // 橋面
-    ring(-MEDIAN / 2, MEDIAN / 2, 0.12, H, lambert('#b9bcc1')).castShadow = true; // 中央分隔島（S39）
+    ring(-half, half, T, H - T, [lambert(KR.asphalt), lambert(concrete)]).castShadow = true; // 橋面
+    ring(-MEDIAN / 2, MEDIAN / 2, 0.12, H, lambert(KR.curb)).castShadow = true; // 中央分隔島（S39）
+    // 車道邊線（S44-2）：兩側護欄內、分隔島旁各一條
+    const line = lambert(KR.line);
+    for (const e of [half - 0.21, -half + 0.15, MEDIAN / 2 + 0.1, -MEDIAN / 2 - 0.16]) ring(e, e + 0.06, 0.004, H, line);
     const crosses = hw.ribbons.filter((r) => r.kind === 'cross');
     const onCross = (p: Point) => crosses.some((c) => {
       const [a, b] = c.pts as [Point, Point];
@@ -4606,12 +4611,14 @@ export class CityScene {
         rails.push({ x: mid.x, y: H + 0.06, z: mid.z, sx: 0.06, sy: 0.12, sz: Math.hypot(b.x - a.x, b.z - a.z) + 0.01, ry: Math.atan2(b.x - a.x, b.z - a.z) });
       }
     }
-    this.addDecor(new THREE.BoxGeometry(1, 1, 1), lambert('#b9bcc1'), rails, true);
+    this.addDecor(new THREE.BoxGeometry(1, 1, 1), lambert(KR.curb), rails, true);
     // 橋墩：沿中心線每 PILLAR_EVERY 一根（照周長均分，轉角也有）；底下穿過交流道道路的地方不放
     const center = rounded(new THREE.Path(), 0);
     const len = center.getLength();
-    const pillar = new THREE.BoxGeometry(0.4, H - T, 0.4);
-    const pillarMat = lambert(concrete);
+    // 橋墩（S44-2）：Kenney 那種上寬下窄的方柱（四邊的圓柱轉 45 度；半寬 a 的外接圓半徑是 a√2）
+    const pier = (w: number, h: number) => new THREE.CylinderGeometry(w * 0.7 * Math.SQRT2, (w / 2) * Math.SQRT2, h, 4).rotateY(Math.PI / 4);
+    const pillar = pier(0.4, H - T);
+    const pillarMat = lambert(KR.pillar);
     for (let s = 0; s < len; s += PILLAR_EVERY) {
       const p = center.getPointAt(s / len);
       if (onCross({ x: p.x, z: p.y })) continue;
@@ -4636,6 +4643,8 @@ export class CityScene {
       const top: number[] = [];
       const wallL: number[] = [];
       const wallR: number[] = [];
+      const lineL: number[] = [];
+      const lineR: number[] = [];
       const w = r.width / 2;
       for (let k = 0; k < n; k++) {
         const p = r.pts[k]!;
@@ -4644,6 +4653,10 @@ export class CityScene {
         top.push(p.x + nx * w, y, p.z + nz * w, p.x - nx * w, y, p.z - nz * w);
         wallL.push(p.x + nx * w, Math.max(0, y - T), p.z + nz * w, p.x + nx * w, y + 0.1, p.z + nz * w);
         wallR.push(p.x - nx * w, Math.max(0, y - T), p.z - nz * w, p.x - nx * w, y + 0.1, p.z - nz * w);
+        // 車道邊線（S44-2）：兩側往內 0.15～0.21
+        const ly = y + 0.004;
+        lineL.push(p.x + nx * (w - 0.15), ly, p.z + nz * (w - 0.15), p.x + nx * (w - 0.21), ly, p.z + nz * (w - 0.21));
+        lineR.push(p.x - nx * (w - 0.21), ly, p.z - nz * (w - 0.21), p.x - nx * (w - 0.15), ly, p.z - nz * (w - 0.15));
       }
       // 每兩個取樣點之間兩個三角形（雙面，不用管繞的方向）；keep 給了就只畫兩端都要的那幾段
       const strip = (pos: number[], color: string, shadow: boolean, keep?: (k: number) => boolean) => {
@@ -4659,15 +4672,17 @@ export class CityScene {
         m.castShadow = shadow; // 路面不投：自己投在自己身上有紋路（截圖看到）
         this.city.add(m);
       };
-      strip(top, this.palette.road, false);
-      strip(wallL, '#b9bcc1', true, (k) => r.walls[k]![0]);
-      strip(wallR, '#b9bcc1', true, (k) => r.walls[k]![1]);
+      strip(top, KR.asphalt, false);
+      strip(lineL, KR.line, false);
+      strip(lineR, KR.line, false);
+      strip(wallL, KR.curb, true, (k) => r.walls[k]![0]);
+      strip(wallR, KR.curb, true, (k) => r.walls[k]![1]);
     }
     if (hw.airport) this.addAirport(hw.airport);
     // 帶狀路面的橋墩（S39 橫貫線在城裡的立在分隔島下面）
     for (const p of hw.pillars) {
       const w = p.city ? 2 * TRUNK_PIER : 0.3;
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, p.y - T, w), pillarMat.clone());
+      const m = new THREE.Mesh(pier(w, p.y - T), pillarMat.clone());
       m.position.set(p.x, (p.y - T) / 2, p.z);
       m.castShadow = true;
       this.city.add(m);
