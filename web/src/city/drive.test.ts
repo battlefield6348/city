@@ -153,6 +153,17 @@ describe('drive 手煞車', () => {
     expect(s.slip).toBeLessThanOrEqual(0.01);
   });
 
+  it('轉向讓車身轉進牆裡被推出來、撞到別的車都不算撞擊、不彈（S55 審查：原本被放大成全速撞擊，機車一碰牆就甩人）', () => {
+    // 車身一開始就壓進牆裡一點（斜著貼牆時轉向會這樣）
+    const wall: Box = { minX: 0.9, maxX: 50, minZ: -50, maxZ: 50 };
+    const r = drive({ x: 0.62, z: 0, heading: 0.5, speed: 6, slip: 0 }, { throttle: 1, steer: 0 }, 1 / 60, [wall], bounds, []);
+    expect(r.impact).toBe(0);
+    expect(r.speed).toBeGreaterThanOrEqual(0);
+    const car = drive(start({ speed: 6 }), { throttle: 1, steer: 0 }, 0.1, [], bounds, [{ x: 0, z: 1.3, heading: 0 }]);
+    expect(car.hit).toBe(0);
+    expect(car.impact).toBe(0);
+  });
+
   it('跳車後沒人開的車往前滑得比被撞開的遠，慢慢停（S55）', () => {
     const run = (v: Slide) => {
       let p: Pose = { x: 0, z: 0, heading: 0 };

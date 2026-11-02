@@ -146,7 +146,7 @@ function moveCar(p: Point, dx: number, dz: number, heading: number, body: Body |
   const inBounds = (q: Point) => ({ x: clamp(q.x, bounds.minX + PLAYER_RADIUS, bounds.maxX - PLAYER_RADIUS), z: clamp(q.z, bounds.minZ + PLAYER_RADIUS, bounds.maxZ - PLAYER_RADIUS) });
   if (hit(p)) {
     const grown = grow(boxes, carExtent(heading, body));
-    return { ...landingSpot(moveWithin(p, dx, dz, grown, bounds), grown, bounds), t: 1 };
+    return { ...landingSpot(moveWithin(p, dx, dz, grown, bounds), grown, bounds), t: -1 }; // t −1：被推出來的，不算撞擊（drive 不換算、不彈）
   }
   // 從 from 沿 (mx, mz) 最多走得到幾成
   const reach = (from: Point, mx: number, mz: number) => {
@@ -227,12 +227,14 @@ export function drive(
     const side = ax * l.x + az * l.z;
     // 差不到 1e-6 是浮點誤差，不算被擋
     let [lostF, lostS] = [Math.abs(forward) < Math.abs(speed) - 1e-6 ? speed - forward : 0, Math.abs(side) < Math.abs(slip) - 1e-6 ? slip - side : 0];
-    // 這一步只有碰到之後那 (1 − t) 被擋掉：除回去才是撞上去那一刻被擋住的速度（不然同樣的撞擊會照碰到的時機忽大忽小）
-    const k = 1 / Math.max(1 - p.t, 0.05);
+    // 這一步只有碰到之後那 (1 − t) 被擋掉：除回去才是撞上去那一刻被擋住的速度（不然同樣的撞擊會照碰到的時機忽大忽小）。
+    // 不算撞擊的：撞到別的車（自己的全速不是相對速度，由 knock 處理）、轉向讓車身轉進方框被推出來（t −1，審查抓到被放大成全速撞擊、機車一碰牆就甩人）
+    const crash = hit < 0 && p.t >= 0;
+    const k = crash ? 1 / Math.max(1 - p.t, 0.05) : 1;
     [lostF, lostS] = [clamp(lostF * k, -Math.abs(speed), Math.abs(speed)), clamp(lostS * k, -Math.abs(slip), Math.abs(slip))];
-    impact = Math.hypot(lostF, lostS);
+    impact = crash ? Math.hypot(lostF, lostS) : 0;
     // 撞上之後的速度＝撞上去前的速度扣掉被擋住的，撞牆再往回彈（撞車由 knock 處理，不彈）
-    const back = hit < 0 && impact > BOUNCE_MIN ? 1 + BOUNCE : 1;
+    const back = impact > BOUNCE_MIN ? 1 + BOUNCE : 1;
     speed -= lostF * back;
     slip -= lostS * back;
   }

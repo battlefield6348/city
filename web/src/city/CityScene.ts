@@ -2072,6 +2072,7 @@ export class CityScene {
     const b = layout?.buildings.find((x) => x.key === key);
     if (!layout || !b || !this.walkArea || !this.player()) return false;
     if (this.driving) this.getOut();
+    this.tumble = null;
     this.piloting = false;
     this.flying = false; // 飛機沒人開：在空中的話滑下去
     this.riding = null;
@@ -2498,6 +2499,7 @@ export class CityScene {
     if (this.mode !== 'walk' || !this.orbitPose) return;
     const pose = this.orbitPose;
     if (this.driving) this.getOut();
+    this.tumble = null;
     this.piloting = false; // 直升機沒人開：在空中的話會掉下去
     this.flying = false;
     this.riding = null;
@@ -2528,6 +2530,7 @@ export class CityScene {
 
   private enterWalk(point: Point) {
     if (!this.walkArea) return;
+    this.tumble = null;
     const spot = landingSpot(point, this.walkBoxes, this.walkArea);
     this.orbitPose = { position: this.camera.position.clone(), target: this.controls.target.clone() };
     this.controls.enabled = false;
@@ -2592,6 +2595,7 @@ export class CityScene {
     best.free = { ...p };
     this.slides.delete(best);
     this.wrecks.delete(best);
+    this.tumble = null;
     this.driving = { car: best, state: { x: p.x, z: p.z, heading: p.heading, speed: 0, slip: 0 }, yaw: 0, pitch: 0, idle: 0, under: this.carIsUnder(best, p), lean: 0 };
     this.jumpY = this.jumpV = 0;
     this.lastWheels = null;
@@ -2694,14 +2698,17 @@ export class CityScene {
   }
 
   // 下車：車停在原地（擋人、不擋車流），人站到車的左側，被擋住就推出去
-  /** 下車；bail 是自己按 F 跳車（S55）：照車速扣血、往前滾，夠快就摔死。車子都帶著速度往前滑（沒人開，慢慢停）。 */
-  private getOut(bail = false) {
+  /**
+   * 下車；bail 是自己按 F 跳車（S55）：照車速扣血、往前滾，夠快就摔死。coast：車子帶著速度往前滑（沒人開，慢慢停）；
+   * 在車裡被炸的殘骸、機車撞牆把人甩出去時車留在原地（coast false，停車事件也不帶速度，不然主機那邊照樣滑）。
+   */
+  private getOut(bail = false, coast = true) {
     const d = this.driving!;
     this.driving = null;
     const fx = Math.sin(d.state.heading);
     const fz = Math.cos(d.state.heading);
     const vel = { vx: fx * d.state.speed + fz * d.state.slip, vz: fz * d.state.speed - fx * d.state.slip };
-    const moving = Math.hypot(vel.vx, vel.vz) > 0.3;
+    const moving = coast && Math.hypot(vel.vx, vel.vz) > 0.3;
     if (this.myLights) this.myLights.visible = false;
     this.updateWalkBoxes();
     const h = d.state.heading;
@@ -2718,6 +2725,7 @@ export class CityScene {
     this.eye.x = p.x;
     this.eye.z = p.z;
     this.avatar?.root.rotation.set(0, h, 0);
+    this.tumble = null;
     if (bail) this.bail(vel);
   }
 
@@ -2786,7 +2794,16 @@ export class CityScene {
       if (inTrench(this.unders, state)) d.under = true;
       else if (!inUnderNode(this.unders, state)) d.under = false;
       if (hit === null) continue;
-      if (hit < others.length && (before.speed || before.slip)) this.knockCar(others[hit]!, before);
+      if (hit < others.length && (before.speed || before.slip)) {
+        // 撞車的力道看相對速度（S55 審查：用自己的全速的話，追撞差不多快的車也算重撞）：停著的是全速、同向的是差速
+        const o = others[hit]!;
+        const sl = this.slides.get(o);
+        const ov = sl ? { x: sl.vx, z: sl.vz } : !o.free && o.v ? { x: Math.sin(carPose(tr, o).heading) * o.v, z: Math.cos(carPose(tr, o).heading) * o.v } : { x: 0, z: 0 };
+        const fx = Math.sin(before.heading);
+        const fz = Math.cos(before.heading);
+        bump = Math.max(bump, Math.hypot(fx * before.speed + fz * before.slip - ov.x, fz * before.speed - fx * before.slip - ov.z));
+        this.knockCar(o, before);
+      }
       break;
     }
     d.car.free = { x: d.state.x, z: d.state.z, heading: d.state.heading };
@@ -2796,8 +2813,7 @@ export class CityScene {
       const v = Math.hypot(hitFrom.speed, hitFrom.slip) || bump;
       const sgn = Math.sign(hitFrom.speed) || 1;
       d.state = { ...d.state, speed: sgn * Math.max(v, bump), slip: 0 };
-      this.getOut(true);
-      if (this.slides.has(d.car)) this.slides.delete(d.car); // 機車留在撞到的地方
+      this.getOut(true, false); // 機車留在撞到的地方
       return;
     }
     const pos = this.eye;
@@ -2963,6 +2979,7 @@ export class CityScene {
   private knockCar(car: Car, before: DriveState) {
     const v = knock(before, carPose(this.traffic!.state, car));
     this.resThreats.push({ x: this.eye.x, z: this.eye.z, r: SCARE.crash }); // 撞車嚇到附近的居民（S53）
+    this.shake = Math.max(this.shake, Math.min(SHAKE * 2, Math.hypot(v.vx, v.vz) * CRASH_SHAKE)); // 撞車照撞開的力道震（S55；撞車不算 impact）
     // 追上去又撞到正在滑、而且滑得比較快的車：照舊讓它滑，你只是被擋住（drive 已經把你停下）
     const cur = this.slides.get(car);
     if (cur && stronger(cur, v) === cur) return;
@@ -3167,6 +3184,7 @@ export class CityScene {
   private die(cause: DeathCause, kill: Kill) {
     this.events.kill(kill);
     this.dead = 0;
+    this.tumble = null;
     this.rite = null;
     // 身上的槍全部沒了（使用者決定；S35 起要再去武器店買）
     this.ammo = {};
@@ -3667,7 +3685,7 @@ export class CityScene {
     const car = this.driving!.car;
     car.burnt = true;
     car.flats = 15;
-    this.getOut();
+    this.getOut(false, false);
     if (this.trafficHost) this.wrecks.set(car, WRECK_SECONDS);
     this.die('hit', kill);
   }
@@ -5340,7 +5358,7 @@ export class CityScene {
     const running = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || (this.autoWalk?.speed ?? 0) > WALK_SPEED * 2.5;
     let move: Point | null = null;
     if (this.autoWalk && (fw || st) && !this.paused) this.flushWalk(); // 自己按方向鍵就不自動走了（排著的動作就地做）
-    if (this.tumble && this.walkArea) {
+    if (this.tumble && this.walkArea && !this.paused) {
       // 跳車往前滾（S55）：滾完才能自己走
       const tb = this.tumble;
       const sp = Math.hypot(tb.vx, tb.vz);
