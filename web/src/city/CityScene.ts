@@ -116,10 +116,12 @@ const CHASE_DISTANCE = 2.6;
 const CHASE_HEIGHT = 0.9;
 const CHASE_LOOK_AHEAD = 2;
 const MOTO_CHASE = 0.7; // 騎摩托車時鏡頭距離、高度乘多少（S43：車又矮又小，照汽車的距離整台縮在畫面底下被提示擋住）
+const CHASE_LOOK_DOWN = 0.4; // 追車鏡頭看的點比眼睛低多少
+const CAR_CHASE = 0.85; // 開汽車時（S47：S46 換成寫實比例的車，車高從約 0.65 變約 0.35，使用者問視角要不要跟著調）
 const KNOCK_KEEP = 0.5; // 撞開別的車後自己剩幾成速度
 const WRECK_SECONDS = 15; // 被撞開的車滑停後多久消失（使用者決定；你自己下車停的車不會）
 const PEER_TAG_GAP = 0.12; // 別人的名牌在頭上多高
-const PEER_CAR_TAG = 0.75; // 開車時名牌在車頂上方
+const PEER_CAR_TAG = 0.55; // 開車時名牌在車頂上方（S47：車變矮，從 0.75 降下來）
 const BUBBLE_SECONDS = 6; // 頭上的聊天泡泡留多久
 const AVATAR_HIDE_WITHIN = 0.3; // 第三人稱鏡頭被拉到這麼近（背貼牆）時不畫角色，不然鏡頭在頭裡面
 const KNOCK_REPEAT = 0.3;
@@ -2498,7 +2500,7 @@ export class CityScene {
       d.pitch *= k;
     }
     dir.applyAxisAngle(new THREE.Vector3(0, 1, 0), d.yaw);
-    const chase = moto ? MOTO_CHASE : 1;
+    const chase = moto ? MOTO_CHASE : CAR_CHASE;
     const back = CHASE_DISTANCE * chase * Math.cos(d.pitch);
     const want = pos.clone().addScaledVector(dir, -back);
     const k = clearDistance(pos, want, this.buildingBoxes) / back;
@@ -2506,7 +2508,10 @@ export class CityScene {
     want.y = pos.y + (CHASE_HEIGHT + CHASE_DISTANCE * Math.sin(d.pitch)) * chase;
     // 拉手煞車時鏡頭跟慢一點：甩到迴轉時車尾那一側繞半圈到另一邊，跟太快整個畫面一下子甩過去
     this.camera.position.lerp(want, Math.min(1, dt * (d.state.drift ? CHASE_DRIFT_FOLLOW : CHASE_FOLLOW)));
-    this.camera.lookAt(pos.clone().addScaledVector(dir, CHASE_LOOK_AHEAD * chase * chase)); // 摩托車看近一點，車才在畫面中間
+    // 摩托車看近一點；看的點壓低 CHASE_LOOK_DOWN（S47：車變矮後看眼睛高度，整台車擠在畫面底下被提示擋住）
+    const look = pos.clone().addScaledVector(dir, CHASE_LOOK_AHEAD * chase * chase);
+    look.y -= CHASE_LOOK_DOWN;
+    this.camera.lookAt(look);
     this.updateSigns();
   }
 
