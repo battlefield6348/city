@@ -20,7 +20,7 @@ import { boxMinus, inTrench, inUnderNode, trenchBoxes, TRENCH_LEN, UNDER_DEPTH, 
 import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT, highwayFor, highwayHeight, keepOnRoad, RAMP_WIDTH, type Highway } from './highway';
 import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, TREE_SNACKS, VEND_SNACKS, eatSnack, packSnacks, type Snack, type SnackDrop } from './snacks';
 import { VEND_CHANCE, VEND_COOLDOWN, VEND_HALF, vendBoxes, vendOut, vendSpots, type VendSpot } from './vending';
-import { HELI_SEATS, approach, type AvatarPose, type PeerState, type PeerWire } from './peers';
+import { HELI_SEATS, STILL, approach, motionOf, predict, type AvatarPose, type Motion, type PeerState, type PeerWire } from './peers';
 import { GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, DEFAULT_LOADOUT, type Loadout, MAG, MAX_HP, PICK_RANGE, PUNCH_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type Hit, type Weapon, isGun, isExplosive, PICKUP, type HeldKind, type Shot, type ShotWire } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
 
@@ -705,6 +705,8 @@ interface Decor {
 interface Peer {
   state: PeerState;
   shown: { x: number; z: number; heading: number };
+  motion: Motion; // 兩則之間量的速度，畫的時候往前推（每秒只收十則，不推的話載具走走停停）
+  at: number; // 收到 state 的時間（秒）
   tag: CSS2DObject; // 名牌：裡面是 bubble（聊天泡泡）與 name
   name: HTMLElement;
   bubble: HTMLElement;
@@ -1234,7 +1236,7 @@ export class CityScene {
       el.append(bubble, nameEl);
       const tag = new CSS2DObject(el);
       this.scene.add(tag);
-      p = { state, shown: { x: state.x, z: state.z, heading: state.heading }, tag, name: nameEl, bubble, rig: null, rigName: null, car: null, lift: state.jump, canopy: null };
+      p = { state, shown: { x: state.x, z: state.z, heading: state.heading }, motion: STILL, at: performance.now() / 1000, tag, name: nameEl, bubble, rig: null, rigName: null, car: null, lift: state.jump, canopy: null };
       this.peers.set(id, p);
     }
     // 名字來自伺服器補的帳號 id，不是對方送的；用 textContent 不當 HTML
@@ -1244,6 +1246,9 @@ export class CityScene {
     if (state.pose === 'die' && p.state.pose !== 'die' && at !== undefined && performance.now() / 1000 - at < KILL_WINDOW) this.events.hitMarker(true);
     // 他不開直升機了（下機、跳機）：自己城裡那台搬到他最後的位置（在空中的話會掉下去）
     if (p.state.mode === 'heli' && state.mode !== 'heli') this.takeHeliFrom(p);
+    const now = performance.now() / 1000;
+    p.motion = motionOf(p.state, state, now - p.at);
+    p.at = now;
     p.state = state;
     if (state.mode !== 'heli' && p.heli) this.dropPeerHeli(p);
     p.tag.visible = state.mode !== 'ride' && state.mode !== 'carride'; // 乘客坐在裡面，不畫人也不畫名牌
@@ -1368,12 +1373,13 @@ export class CityScene {
   // 每格：畫出來的位置往收到的位置靠近，角色換動作，名牌跟著
   private updatePeers(dt: number) {
     for (const p of this.peers.values()) {
-      p.shown = approach(p.shown, p.state, dt);
+      const target = predict(p.state, p.motion, performance.now() / 1000 - p.at);
+      p.shown = approach(p.shown, target, dt);
       const { x, z, heading } = p.shown;
       const ground = this.groundAt(p.shown);
       // 差太多（搭電梯上下樓）直接跳過去，不然看起來像飛上去
-      const gap = p.state.jump - p.lift;
-      p.lift = Math.abs(gap) > PEER_LIFT_SNAP ? p.state.jump : p.lift + gap * Math.min(1, dt * 10);
+      const gap = target.jump - p.lift;
+      p.lift = Math.abs(gap) > PEER_LIFT_SNAP ? target.jump : p.lift + gap * Math.min(1, dt * 10);
       if (p.rig) {
         p.rig.root.position.set(x, ground + p.lift, z);
         p.rig.root.rotation.set(0, heading, 0);

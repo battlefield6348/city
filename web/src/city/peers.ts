@@ -104,6 +104,31 @@ interface Pose {
   heading: number;
 }
 
+// 每秒的變化量（收到兩則之間量的），讓畫出來的位置在兩則之間繼續往前走，不會走走停停
+export interface Motion {
+  x: number;
+  z: number;
+  heading: number;
+  jump: number;
+}
+export const STILL: Motion = { x: 0, z: 0, heading: 0, jump: 0 };
+const LEAD_MAX = 0.25; // 最多往前推幾秒：超過就是停了（沒變不重送）或掉封包，回到收到的位置
+
+const turnOf = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+
+/** 收到新的一則時量速度；間隔量成 SEND_EVERY 的倍數（移動中每次都會送，抵掉網路抖動），換模式、瞬移、隔太久當沒在動。 */
+export function motionOf(prev: PeerState, next: PeerState, gap: number): Motion {
+  const dt = Math.max(1, Math.round(gap / SEND_EVERY)) * SEND_EVERY;
+  if (prev.mode !== next.mode || dt > 2 * LEAD_MAX || Math.hypot(next.x - prev.x, next.z - prev.z) > TELEPORT) return STILL;
+  return { x: (next.x - prev.x) / dt, z: (next.z - prev.z) / dt, heading: turnOf(prev.heading, next.heading) / dt, jump: (next.jump - prev.jump) / dt };
+}
+
+/** 收到 age 秒後，照速度往前推的目標；高度不推到比收到的還低於地面（落地那格不鑽進地裡）。 */
+export function predict(s: PeerState, v: Motion, age: number): Pose & { jump: number } {
+  const t = age > LEAD_MAX ? 0 : Math.max(0, age);
+  return { x: s.x + v.x * t, z: s.z + v.z * t, heading: s.heading + v.heading * t, jump: Math.max(Math.min(s.jump, 0), s.jump + v.jump * t) };
+}
+
 /** 畫出來的位置每格往收到的位置靠近（約 0.1 秒追上，訊息間隔一樣），朝向走短的那邊；差太遠直接跳過去。 */
 export function approach(cur: Pose, target: Pose, dt: number): Pose {
   if (Math.hypot(target.x - cur.x, target.z - cur.z) > TELEPORT) return { ...target };

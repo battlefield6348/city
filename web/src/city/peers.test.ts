@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { approach, CHAT_MAX, parseChat, parsePeer, TELEPORT } from './peers';
+import { approach, CHAT_MAX, motionOf, parseChat, parsePeer, predict, STILL, TELEPORT, type PeerState } from './peers';
 
 describe('parsePeer', () => {
   it('走路、開車、俯瞰的狀態照收', () => {
@@ -78,5 +78,28 @@ describe('parsePeer 直升機乘客（S35）', () => {
     expect(parsePeer({ m: 'ride', x: 1, z: 2, h: 0, r: -1, q: 3 }, 7)).toMatchObject({ mode: 'ride', ride: -1, seat: 3 });
     expect(parsePeer({ m: 'carride', x: 1, z: 2, h: 0, r: 9, q: 1 }, 7)).toMatchObject({ mode: 'carride', ride: 9, seat: 1 });
     expect(parsePeer({ m: 'carride', x: 1, z: 2, h: 0, r: -2, q: 1 }, 7)).toBeNull();
+  });
+});
+
+describe('motionOf／predict：兩則之間照速度往前推', () => {
+  const at = (x: number, mode: PeerState['mode'] = 'drive') => ({ ...parsePeer({ m: 'walk', x, z: 0, h: 0 }, 7)!, mode });
+
+  it('量出每秒速度，網路抖動的間隔量成送出間隔的倍數', () => {
+    expect(motionOf(at(0), at(1), 0.1).x).toBeCloseTo(10);
+    expect(motionOf(at(0), at(1), 0.13).x).toBeCloseTo(10);
+    expect(motionOf(at(0), at(2), 0.21).x).toBeCloseTo(10);
+  });
+
+  it('換模式、瞬移、隔太久當沒在動', () => {
+    expect(motionOf(at(0, 'walk'), at(1), 0.1)).toEqual(STILL);
+    expect(motionOf(at(0), at(TELEPORT + 1), 0.1)).toEqual(STILL);
+    expect(motionOf(at(0), at(1), 1)).toEqual(STILL);
+  });
+
+  it('推的秒數有上限，超過就回到收到的位置；高度不推進地裡', () => {
+    const v = { x: 10, z: 0, heading: 0, jump: -5 };
+    expect(predict(at(0), v, 0.05).x).toBeCloseTo(0.5);
+    expect(predict(at(0), v, 1).x).toBe(0);
+    expect(predict({ ...at(0), jump: 0.1 }, v, 0.1).jump).toBe(0);
   });
 });
