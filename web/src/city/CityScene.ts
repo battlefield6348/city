@@ -198,6 +198,7 @@ const HELI_PITCH = [-0.5, 1.2] as const; // 開直升機時滑鼠上下看的範
 const CAR_BOARD_SPEED = 0.5; // 別人的車慢到這個速度以下才上得去（當乘客）
 const SHOP_RANGE = 0.7; // 離武器店櫃台多近按 E 開得了
 const PILLAR_EVERY = 5; // 高架橋墩的間距
+const FLASH_MIN = 0.5; // 按一下 H 至少亮多久（秒）：別人每 0.1 秒才收一次狀態
 const HEADLIGHT = { side: 0.2, up: 0.14, front: 0.62, size: 0.7 }; // 大燈離車中心左右、離路面、往前多遠，光暈多大（車身 1.2 × 0.6）
 const AIRLINER_COLORS = ['#1f5fa8', '#c0392b']; // 境外客機的尾翼與腰線（兩家航空）
 const PLANE_ENTER = 1.6; // 離小飛機多近可以按 F 上機
@@ -1042,6 +1043,7 @@ export class CityScene {
   // 閃大燈：車頭兩團疊加發光的光暈（不用點光源：加光源所有材質要重新編譯，畫面會卡），自己的與別人的共用材質
   private headlightMat = new THREE.SpriteMaterial({ map: this.glowMap, color: '#fff6d8', blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
   private myLights: THREE.Group | null = null;
+  private flashUntil = 0; // 按一下 H 至少亮到這時候（秒，performance.now）
   private airliners: THREE.Group[] = []; // 境外客機（S40-2）
   private flash = new THREE.Sprite(new THREE.SpriteMaterial({ color: '#ffd27a', blending: THREE.AdditiveBlending, depthWrite: false }));
   private flashAge = Infinity;
@@ -1244,7 +1246,7 @@ export class CityScene {
       return { m: ride.kind === 'heli' ? 'ride' : 'carride', x: r2(l.x), z: r2(l.z), h: r2(l.heading), j: r2(l.y - this.groundAt(l)), a, r: ride.pilot, q: ride.seat };
     }
     const d = this.driving;
-    if (d) return { m: 'drive', x: r2(d.state.x), z: r2(d.state.z), h: r2(d.state.heading), j: r2(this.roadY(d.state, d.under, this.feet())), v: d.car.variant, s: r2(Math.abs(d.state.speed)), a, ...(this.keys.has('KeyH') ? { lt: 1 as const } : {}) };
+    if (d) return { m: 'drive', x: r2(d.state.x), z: r2(d.state.z), h: r2(d.state.heading), j: r2(this.roadY(d.state, d.under, this.feet())), v: d.car.variant, s: r2(Math.abs(d.state.speed)), a, ...(this.lightsOn() ? { lt: 1 as const } : {}) };
     const look = this.camera.getWorldDirection(new THREE.Vector3());
     const h = this.avatar?.root.rotation.y ?? Math.atan2(look.x, look.z);
     // 頂樓、空中、下樓的電梯裡（S36）送離地高度（下樓時人還在屋頂上的位置，送 0 別人會看到站在建築裡）；上樓的電梯裡當站在門口
@@ -1385,6 +1387,11 @@ export class CityScene {
   }
 
   // 一台車：幾何、貼圖共用 carKit 的原件（不釋放），只建自己的材質
+  // 自己的大燈亮著：按住 H，或按一下之後的 FLASH_MIN 秒內（狀態每 0.1 秒才送一次，點一下太短別人收不到，使用者回報）
+  private lightsOn() {
+    return !!this.driving && (this.keys.has('KeyH') || performance.now() / 1000 < this.flashUntil);
+  }
+
   private makeHeadlights() {
     const g = new THREE.Group();
     for (const side of [-1, 1]) {
@@ -2305,7 +2312,7 @@ export class CityScene {
     const feet = this.feet();
     pos.y = (inUnderNode(this.unders, pos) ? this.roadY(pos, d.under, feet) : this.groundAt(pos, feet)) + EYE_HEIGHT;
     this.myLights ??= this.makeHeadlights();
-    this.placeHeadlights(this.myLights, this.keys.has('KeyH'), pos.x, pos.y - EYE_HEIGHT, pos.z, d.state.heading);
+    this.placeHeadlights(this.myLights, this.lightsOn(), pos.x, pos.y - EYE_HEIGHT, pos.z, d.state.heading);
     const f = new THREE.Vector3(Math.sin(d.state.heading), 0, Math.cos(d.state.heading));
     const left = new THREE.Vector3(f.z, 0, -f.x);
     this.addSkids(f, left);
@@ -4152,6 +4159,7 @@ export class CityScene {
       else if (!t && !this.jumpY) this.jumpV = JUMP_SPEED;
     } else if (e.code === 'KeyH' && this.driving) {
       this.keys.add(e.code); // 按住閃大燈，放開就熄（driveCar 照它擺）
+      if (!e.repeat) this.flashUntil = performance.now() / 1000 + FLASH_MIN;
     } else if (MOVE_KEYS[e.code] || e.code.startsWith('Shift')) {
       this.keys.add(e.code);
       e.preventDefault(); // 方向鍵不要捲動頁面
