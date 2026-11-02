@@ -20,10 +20,14 @@ export interface Airport {
   stand: Stand; // 可以開的那台停在哪（機頭朝跑道）
   gates: Stand[]; // 客機的停機位（機頭朝航廈）
   entry: Point; // 聯絡道接進機場那一點（局部 u0 的地方）
+  u0: number; // 機場內緣（局部 u）：跑道中心線在 u0 + RUNWAY_U、滑行道在 u0 + TAXI_U
 }
 
 export const RUNWAY_LENGTH = 90;
 export const RUNWAY_WIDTH = 4;
+export const RUNWAY_U = 30; // 跑道中心線離機場內緣（離滑行道 9.5 比客機翼展 8 寬：滑行中的跟正在降落的翅膀才不會碰到，測試抓到）
+export const TAXI_U = 20.5; // 滑行道中心線離機場內緣
+export const GATE_U = 12; // 停機位離機場內緣
 const GAP = 6; // 高架（含匝道）外框到機場內緣
 const TOWER_HEIGHT = 6;
 const TERMINAL_HEIGHT = 2;
@@ -63,16 +67,16 @@ export function airportAt(side: AirportSide, edge: number, lat: number): Airport
     side,
     world: (u, v) => world(u, vc + v),
     heading,
-    runway: { a: world(u0 + 26, vc - half), b: world(u0 + 26, vc + half), width: RUNWAY_WIDTH },
+    runway: { a: world(u0 + RUNWAY_U, vc - half), b: world(u0 + RUNWAY_U, vc + half), width: RUNWAY_WIDTH },
     pads: [
       box(u0, u0 + 3, -10, 10), // 下車處
       box(u0 + 3, u0 + 7, -1, 1), // 航廈中間的走道
       box(u0 + 7, u0 + 19, -24, 24), // 停機坪
       box(u0 + 19, u0 + 22, -half, half), // 滑行道
-      box(u0 + 21, u0 + 24.5, -half, -half + 3), // 滑行道接跑道（兩頭與中間）
-      box(u0 + 21, u0 + 24.5, half - 3, half),
-      box(u0 + 21, u0 + 24.5, -1.5, 1.5),
-      box(u0 + 24, u0 + 24 + RUNWAY_WIDTH, -half, half) // 跑道
+      box(u0 + 21, u0 + RUNWAY_U - 1.5, -half, -half + 3), // 滑行道接跑道（兩頭與中間）
+      box(u0 + 21, u0 + RUNWAY_U - 1.5, half - 3, half),
+      box(u0 + 21, u0 + RUNWAY_U - 1.5, -1.5, 1.5),
+      box(u0 + RUNWAY_U - RUNWAY_WIDTH / 2, u0 + RUNWAY_U + RUNWAY_WIDTH / 2, -half, half) // 跑道
     ],
     blocks: [
       { box: box(u0 + 3, u0 + 7, -10, -1), height: TERMINAL_HEIGHT, kind: 'terminal' },
@@ -80,7 +84,8 @@ export function airportAt(side: AirportSide, edge: number, lat: number): Airport
       { box: box(u0 + 0.5, u0 + 2.5, 12, 14), height: TOWER_HEIGHT, kind: 'tower' }
     ],
     stand: at(13, 0, 1, 0),
-    gates: [at(12, -15, -1, 0), at(12, 15, -1, 0)],
-    entry: world(u0 + 1, vc)
+    gates: [at(GATE_U, -15, -1, 0), at(GATE_U, 15, -1, 0)],
+    entry: world(u0 + 1, vc),
+    u0
   };
 }

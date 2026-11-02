@@ -18,6 +18,8 @@ import { makeHeli, makeHelipad, type HeliModel } from './heliModel';
 import { makeShop, SHOP_HALF_D, SHOP_HALF_W } from './shopModel';
 import { boxMinus, inTrench, inUnderNode, trenchBoxes, TRENCH_LEN, UNDER_DEPTH, underpassesFor, underpassHeight, underpassWalls, type Underpass } from './underpass';
 import type { Airport } from './airport';
+import { AIRLINERS, airlinerAt } from './airliners';
+import { makeAirliner } from './planeModel';
 import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT, highwayFor, highwayHeight, keepOnRoad, MEDIAN, RAMP_WIDTH, ribbonNormal, type Highway } from './highway';
 import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, TREE_SNACKS, VEND_SNACKS, eatSnack, packSnacks, type Snack, type SnackDrop } from './snacks';
 import { VEND_CHANCE, VEND_COOLDOWN, VEND_HALF, vendBoxes, vendOut, vendSpots, type VendSpot } from './vending';
@@ -196,6 +198,7 @@ const CAR_BOARD_SPEED = 0.5; // 別人的車慢到這個速度以下才上得去
 const SHOP_RANGE = 0.7; // 離武器店櫃台多近按 E 開得了
 const PILLAR_EVERY = 5; // 高架橋墩的間距
 const HEADLIGHT = { side: 0.2, up: 0.14, front: 0.62, size: 0.7 }; // 大燈離車中心左右、離路面、往前多遠，光暈多大（車身 1.2 × 0.6）
+const AIRLINER_COLORS = ['#1f5fa8', '#c0392b']; // 境外客機的尾翼與腰線（兩家航空）
 const DECK_LEVEL = 0.6; // 腳下高過這個就是在高架上（地面約 0、人行道 0.05、環線 1.2、橫貫線 2.6）
 const TRUNK_PIER = 0.1; // 橫貫線在街道上的橋墩半寬（立在路中間，車道離中心線 0.75）
 const HELI_TILT = 0.22; // 全速往前時機頭往下壓多少（弧度）
@@ -1023,6 +1026,7 @@ export class CityScene {
   // 閃大燈：車頭兩團疊加發光的光暈（不用點光源：加光源所有材質要重新編譯，畫面會卡），自己的與別人的共用材質
   private headlightMat = new THREE.SpriteMaterial({ map: this.glowMap, color: '#fff6d8', blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
   private myLights: THREE.Group | null = null;
+  private airliners: THREE.Group[] = []; // 境外客機（S40-2）
   private flash = new THREE.Sprite(new THREE.SpriteMaterial({ color: '#ffd27a', blending: THREE.AdditiveBlending, depthWrite: false }));
   private flashAge = Infinity;
   private shotProps: { box: Box; top: number; kind: Impact }[] = [];
@@ -4284,6 +4288,14 @@ export class CityScene {
 
   // 郊區機場（S40）：地面（停機坪、下車處是水泥，滑行道、跑道是柏油）、跑道標線、航廈（玻璃帷幕的長方塊）、塔台（柱子加玻璃塔頂）
   private addAirport(ap: Airport) {
+    // 境外客機（S40-2）：在 city 群組裡跟機場一起重建，每格 updateAirliners 照電腦時間擺
+    this.airliners = Array.from({ length: AIRLINERS }, (_, i) => {
+      const obj = makeAirliner(AIRLINER_COLORS[i % AIRLINER_COLORS.length]!);
+      obj.rotation.order = 'YXZ';
+      obj.visible = false;
+      this.city.add(obj);
+      return obj;
+    });
     const lambert = (color: string) => new THREE.MeshLambertMaterial({ color });
     const concrete = lambert('#b9b7ae');
     const asphalt = lambert(this.palette.road);
@@ -4317,6 +4329,19 @@ export class CityScene {
       cap.castShadow = true;
       this.city.add(cap);
     }
+  }
+
+  // 境外客機照時間表擺（大家同一個電腦時間，看到的一樣）
+  private updateAirliners(t: number) {
+    const ap = this.highway?.airport;
+    if (!ap) return;
+    this.airliners.forEach((obj, i) => {
+      const p = airlinerAt(ap, i, t);
+      obj.visible = !!p;
+      if (!p) return;
+      obj.position.set(p.x, p.y, p.z);
+      obj.rotation.set(-p.pitch, p.heading, 0); // 機頭朝 +z，往上抬是繞 x 轉負的
+    });
   }
 
   private addStreets(layout: CityLayout) {
@@ -4922,6 +4947,7 @@ export class CityScene {
     // 燈號、車流用電腦時間（S32：每個分頁的燈號要一樣，performance.now 每個分頁從開啟時算起）
     const wall = Date.now() / 1000;
     this.updateSignals(wall);
+    this.updateAirliners(wall);
     // 車照跑：俯瞰、行走、詳細面板開著都一樣（環境，不是單）
     if (this.traffic && this.carGroups.length) {
       stepTraffic(this.traffic.state, world, wall, this.obstacles());
