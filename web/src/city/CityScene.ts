@@ -3947,7 +3947,16 @@ export class CityScene {
       return;
     }
     this.rite = null; // 換位置就不再做原本的動作
+    this.flushWalk(); // 換了目的地：上一趟排著的動作先就地做掉
     this.autoWalk = { path: [...path], dir, speed: Math.max(WALK_SPEED * 2, len / AUTO_WALK_SECONDS), since: performance.now() / 1000, then: [] };
+  }
+
+  // 不走了（自己按方向鍵、換了目的地）：排著的動作就地做掉——丟掉的話擲筊永遠不落地，面板卡在「擲出去了」（審查抓到）
+  private flushWalk() {
+    const aw = this.autoWalk;
+    if (!aw) return;
+    this.autoWalk = null;
+    for (const fn of aw.then) fn();
   }
 
   // 走到點位途中呼叫的動作先排著，到了才做；回 true 是排進去了
@@ -3972,7 +3981,13 @@ export class CityScene {
         pos.z = t.z;
         left -= d;
         aw.path.shift();
-        if (stuck) aw.path.length = 0;
+        // 走太久（被擋住、畫面卡）：直接站到終點，不是停在下一個點（門口）
+        if (stuck && aw.path.length) {
+          const end = aw.path[aw.path.length - 1]!;
+          pos.x = end.x;
+          pos.z = end.z;
+          aw.path.length = 0;
+        }
         continue;
       }
       // 不擋：沿牆滑會被天公爐、燈架卡住走不到（截圖抓到）；進出建築的路線已經經過門口
@@ -3988,9 +4003,10 @@ export class CityScene {
     return null;
   }
 
-  /** 敲一下木魚、撥一顆念珠（S38）：手的動作照這個時間擺；還在走過去就到了再做。 */
-  tapRite() {
-    if (this.later(() => this.tapRite())) return;
+  /** 敲一下木魚、撥一顆念珠（S38）：沒在坐著做這個就先坐下（離開過再回來也會重新坐下，審查抓到），手的動作照這個時間擺；還在走過去就到了再做。 */
+  tapRite(kind: 'moktak' | 'beads') {
+    if (this.later(() => this.tapRite(kind))) return;
+    if (!this.rite || this.rite.kind !== kind || riteOver(this.rite, Date.now() / 1000)) this.startRite(kind);
     this.riteTap = { at: Date.now() / 1000, count: this.riteTap.count + 1 };
   }
 
@@ -5130,7 +5146,7 @@ export class CityScene {
     // 自動走到點位走得快時用跑的動畫
     const running = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || (this.autoWalk?.speed ?? 0) > WALK_SPEED * 2.5;
     let move: Point | null = null;
-    if (this.autoWalk && (fw || st) && !this.paused) this.autoWalk = null; // 自己按方向鍵就不自動走了
+    if (this.autoWalk && (fw || st) && !this.paused) this.flushWalk(); // 自己按方向鍵就不自動走了（排著的動作就地做）
     if (this.autoWalk && this.walkArea) move = this.stepAutoWalk(dt);
     else if ((fw || st) && this.walkArea && !this.paused) {
       move = moveDir(look, fw, st);

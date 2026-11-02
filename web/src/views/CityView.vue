@@ -655,6 +655,8 @@ const presence = setInterval(() => {
   // 燒完的蠟燭收掉（燭台的火跟著少一根）
   const wallNow = Date.now() / 1000;
   if (candles.value.some((c) => c.until <= wallNow)) candles.value = candles.value.filter((c) => c.until > wallNow);
+  // 光明燈也一樣每格收掉過期的（原本只在點新燈時才濾，主機那邊過期的燈一直亮著，審查抓到）
+  if (lamps.value.some((l) => l.until <= wallNow)) lamps.value = lamps.value.filter((l) => l.until > wallNow);
   const json = JSON.stringify(state);
   // 主機有人在看時每次都帶整個車流
   const traffic = host && online.size ? sc.trafficSnapshot() : null;
@@ -801,7 +803,7 @@ onBeforeUnmount(offChange);
           @rite="(k: RiteKind, n?: number) => scene?.startRite(k, undefined, n)"
           @open="(k: string) => overlayOpenIssue(k)"
           @go="(spot: string) => templeOpen && scene?.goToSpot(templeOpen, spot)"
-          @tap="scene?.tapRite()"
+          @tap="(k: 'beads' | 'moktak') => scene?.tapRite(k)"
           @close="templeOpen = null"
         />
         <CityChurch

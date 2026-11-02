@@ -36,4 +36,19 @@ describe('聖地的動作點位', () => {
     expect(spotPath('pyramid', tomb, { x: 3, z: 9 })).toEqual([{ x: 0, z: 4.4 }, { x: 0, z: 5.6 }, { x: 3, z: 9 }]);
     expect(spotPath('church', { x: 0, z: 2 }, SACRED_SPOTS.church.votive!)).toEqual([SACRED_SPOTS.church.votive]);
   });
+
+  it('兩點都在外面但直線穿過建築時，從側邊繞過去，每一段都不穿過建築', () => {
+    const behind = { x: 1, z: -4 };
+    const path = spotPath('mazu', behind, SACRED_SPOTS.mazu.censer!);
+    expect(path.length).toBeGreaterThan(1);
+    let p = behind;
+    for (const q of path) {
+      for (let k = 1; k < 20; k++) {
+        const x = p.x + ((q.x - p.x) * k) / 20;
+        const z = p.z + ((q.z - p.z) * k) / 20;
+        expect(Math.abs(x) < 3.8 && z > -2.7 && z < 1.5, `${x},${z}`).toBe(false);
+      }
+      p = q;
+    }
+  });
 });

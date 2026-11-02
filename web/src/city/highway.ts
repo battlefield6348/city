@@ -325,10 +325,9 @@ export function highwayFor(layout: CityLayout): Highway | null {
     const { P, cityEdge, farEnd } = sideFrame(side);
     ribbons.push(ribbon('link', [P(c, cityEdge), P(c, farEnd)], [0, 0], LINK_WIDTH));
   };
-  link('n', city.minX, city.maxX);
-  link('s', city.minX, city.maxX);
-  link('w', city.minZ, city.maxZ);
-  link('e', city.minZ, city.maxZ);
+  // 機場那一邊（S40，城市較長那邊）不開穿越道：郊區外環不從那邊接（機場有自己的聯絡道），開了是一條死路（S38 審查抓到）
+  const airSide: Side = d >= w ? 'e' : 's';
+  for (const [side, lo, hi] of [['n', city.minX, city.maxX], ['s', city.minX, city.maxX], ['w', city.minZ, city.maxZ], ['e', city.minZ, city.maxZ]] as const) if (side !== airSide) link(side, lo, hi);
   const e = DECK_WIDTH / 2;
   const outer = { minX: -hx - e, maxX: hx + e, minZ: -hz - e, maxZ: hz + e };
   const fit = (b: Box) => {
@@ -340,7 +339,7 @@ export function highwayFor(layout: CityLayout): Highway | null {
   for (const r of ribbons) fit(r.box);
   // 機場（S40）：城市較長那邊（東西都行就東邊），那一側離中心最近的交流道道路延伸成聯絡道；那一側的交流道被橫貫線的系統交流道占掉時，
   // 從城市外緣中間另外拉一條地面道路過去（從環線、系統交流道底下穿過，那些最低都是 1.2，跟交流道道路一樣）。機場放在高架與匝道外面，所以照現在的外框算
-  const side: Side = d >= w ? 'e' : 's';
+  const side = airSide;
   const edge = side === 'e' ? outer.maxX : outer.maxZ;
   const cr = crosses.filter((q) => q.side === side).sort((a, b) => Math.abs(a.c) - Math.abs(b.c))[0];
   const airport = airportAt(side, edge, cr?.c ?? 0);

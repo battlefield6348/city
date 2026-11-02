@@ -226,7 +226,9 @@ export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
   for (const side of ['n', 'e', 's', 'w'] as Side[]) {
     if (hw?.airport && side === airSide) continue;
     const f = frame(side);
-    const exitAt = (hw && exitNear(hw, side)) ?? f.P((f.lo + f.hi) / 2, f.cityEdge);
+    // 有高架但那邊沒有穿越道也沒有菱形交流道（被系統交流道占掉）就不接——從城市外緣中間直直出去會穿過系統交流道（審查抓到），其他邊照樣接得到外環
+    const exitAt = hw ? exitNear(hw, side) : f.P((f.lo + f.hi) / 2, f.cityEdge);
+    if (!exitAt) continue;
     road([flat(exitAt), flat(f.P(f.lat(exitAt), f.edge))]);
   }
   for (const [side, kinds] of sites) {
@@ -385,9 +387,9 @@ export function onSuburb(s: Suburbs, p: Point, m: number, walking: boolean): boo
 /** 推回郊區最近能去的地方（給 onSuburb 不成立時用）。 */
 export function pushOntoSuburb(s: Suburbs, p: Point, m: number, walking: boolean): Point {
   const options: Point[] = s.plazas.flatMap(({ box: b, area }) => {
-    // 園區：推到最近那條邊往重心退 m
-    const g = { x: (area[0]!.x + area[1]!.x + area[2]!.x) / 3, z: (area[0]!.z + area[1]!.z + area[2]!.z) / 3 };
-    const e = area.map((a, i) => nearest({ ...a, y: 0 }, { ...area[(i + 1) % 3]!, y: 0 }, p)).reduce((a, b) => (b.d < a.d ? b : a));
+    // 園區（多邊形，現在是矩形）：推到最近那條邊往重心退 m（五稜星時是三角形，寫死 3 個角，審查抓到）
+    const g = { x: area.reduce((t, q) => t + q.x, 0) / area.length, z: area.reduce((t, q) => t + q.z, 0) / area.length };
+    const e = area.map((a, i) => nearest({ ...a, y: 0 }, { ...area[(i + 1) % area.length]!, y: 0 }, p)).reduce((a, b) => (b.d < a.d ? b : a));
     const l = Math.hypot(g.x - e.x, g.z - e.z) || 1;
     return [
       { x: Math.min(Math.max(p.x, b.minX + m), b.maxX - m), z: Math.min(Math.max(p.z, b.minZ + m), b.maxZ - m) },
@@ -397,8 +399,8 @@ export function pushOntoSuburb(s: Suburbs, p: Point, m: number, walking: boolean
   if (!walking) {
     // 草地的邊：郊區邊往內
     const e = nearestEdge(s.zone, p);
-    const inStar = inPolygon(s.zone, p);
-    if (!inStar || e.d < m) {
+    const inZone = inPolygon(s.zone, p);
+    if (!inZone || e.d < m) {
       options.push({ x: e.x + e.nx * (m + 0.01), z: e.z + e.nz * (m + 0.01) });
     }
     // 高架外緣往外（沿帶號距離的梯度推）

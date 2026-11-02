@@ -45,6 +45,17 @@ export const SITE_HALL: Record<SiteKind, { half: number; back: number; front: nu
   pyramid: { half: 5, back: -5, front: 5 } // 通道在 x = 0 一路通到墓室
 };
 const DOOR_STEP = 0.6; // 門外、門內各站多遠
+const AROUND = 0.8; // 繞過建築時離牆多遠
+
+// from 到 to 的直線有沒有穿過建築（外框往外 0.3），每 0.2 取一點
+function crosses(h: { half: number; back: number; front: number }, from: { x: number; z: number }, to: { x: number; z: number }) {
+  const n = Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / 0.2);
+  for (let k = 1; k < n; k++) {
+    const p = { x: from.x + ((to.x - from.x) * k) / n, z: from.z + ((to.z - from.z) * k) / n };
+    if (Math.abs(p.x) < h.half + 0.3 && p.z > h.back - 0.3 && p.z < h.front + 0.3) return true;
+  }
+  return false;
+}
 
 const inside = (h: { half: number; back: number; front: number }, p: { x: number; z: number }) => Math.abs(p.x) < h.half && p.z > h.back && p.z < h.front;
 
@@ -53,7 +64,14 @@ export function spotPath(kind: SiteKind, from: { x: number; z: number }, to: { x
   const h = SITE_HALL[kind];
   const a = inside(h, from);
   const b = inside(h, to);
-  if (a === b) return [to];
+  if (a === b) {
+    if (a || !crosses(h, from, to)) return [to];
+    // 兩點都在外面、直線會穿過建築（從後面或側面走到前面，審查抓到）：先到離起點近的那一側外面、再沿側邊繞到前面
+    const sx = from.x + to.x >= 0 ? 1 : -1;
+    const x = sx * (h.half + AROUND);
+    const corner = (z: number) => ({ x, z: Math.min(Math.max(z, h.back - AROUND), h.front + AROUND) });
+    return [corner(from.z), corner(to.z), to];
+  }
   const out = { x: 0, z: h.front + DOOR_STEP };
   const inn = { x: 0, z: h.front - DOOR_STEP };
   return a ? [inn, out, to] : [out, inn, to];

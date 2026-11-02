@@ -3,6 +3,7 @@
 // 擲筊的結果由種子決定（先決定結果再播動畫），面板顯示的跟大家看到落地的一樣。
 // 角度都相對於模型的綁定姿勢（Kenney 角色只有 torso、head、arm-left／right、leg-left／right 整隻，沒有膝肘）。
 import { throwJiao, type Jiao } from './mazu';
+import { SACRED_SPOTS } from './sacredSpots';
 import type { SiteKind } from './suburbs';
 
 // bow 站著合掌鞠躬；kneel 跪下拜（山寺）；palms 合掌致意；incense 持香拜（媽祖廟）；jiao 擲筊；
@@ -263,14 +264,16 @@ export interface RiteSpot {
   n: number;
 }
 export const SPOT_RANGE = 0.35; // 離定點這麼近才算站在上面
+// 座標直接用 sacredSpots.ts 的點位（面板走過去的點跟按 E 的定點同一份，審查抓到原本各寫一份）
+const xz = (p: { x: number; z: number }) => ({ x: p.x, z: p.z });
 export const RITE_SPOTS: Partial<Record<SiteKind, RiteSpot[]>> = {
   // 媽祖廟：天公爐（爐在 z = 4.4）前面持香三拜、拜完插香；台階右邊的拜墊擲筊
   mazu: [
-    { id: 'censer', x: 0, z: 5.2, kind: 'incense', n: 3 },
-    { id: 'jiao', x: 1.5, z: 3.65, kind: 'jiao', n: 1 }
+    { id: 'censer', ...xz(SACRED_SPOTS.mazu.censer!), kind: 'incense', n: 3 },
+    { id: 'jiao', ...xz(SACRED_SPOTS.mazu.jiao!), kind: 'jiao', n: 1 }
   ],
   // 山寺：殿前台階下的拜墊跪拜三拜
-  sansa: [{ id: 'mat', x: 0, z: -0.5, kind: 'kneel', n: 3 }] // 殿內佛壇前（S38 走得進去後搬進來）
+  sansa: [{ id: 'mat', ...xz(SACRED_SPOTS.sansa.mat!), kind: 'kneel', n: 3 }]
 };
 
 /** 定點的世界座標與面向（面向建築）；center、rotY 是聖地建築的中心與朝向（同 siteCenter、Plaza.rotY）。 */

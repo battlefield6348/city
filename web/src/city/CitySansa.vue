@@ -14,7 +14,7 @@ import { BEAD_WORDS, BEADS, idleDays } from './sansa';
 
 const props = defineProps<{ stale: IssueSummary[]; blessLeft: number }>();
 // rite：角色做參拜動作（S38，大家看得到）；bless：參拜完成，CityView 交給 scene.blessed 補血
-const emit = defineEmits<{ open: [key: string]; rite: [kind: RiteKind, n?: number]; go: [spot: string]; tap: []; bless: []; close: [] }>();
+const emit = defineEmits<{ open: [key: string]; rite: [kind: RiteKind, n?: number]; go: [spot: string]; tap: [kind: 'beads' | 'moktak']; bless: []; close: [] }>();
 
 type Tab = 'bow' | 'beads' | 'moktak';
 const TABS: [Tab, string][] = [
@@ -28,9 +28,7 @@ const tab = ref<Tab>('bow');
 const step = ref(0);
 const BOW_BUTTON = ['合掌', '一拜', '二拜', '三拜'];
 const BOW_TEXT = ['在大雄寶殿前站好，雙手合掌於胸前。', '合掌，微微低頭，準備行三拜。', '第一拜：跪下、額頭觸地、雙手掌心朝上。', '第二拜。', '三拜圓滿，起身合掌致意。'];
-let seated: 'beads' | 'moktak' | null = null; // 坐下來在撥念珠還是敲木魚
 function bow() {
-  seated = null; // 參拜要站起來拜
   emit('go', 'mat'); // 先走到那個東西前面（S38）
   // 合掌、再拜一次是合掌致意；一～三拜是跪下拜一拜
   emit('rite', step.value >= 1 && step.value <= 3 ? 'kneel' : 'palms', 1);
@@ -46,11 +44,7 @@ const bead = ref(0);
 const rounds = ref(0);
 function pull() {
   emit('go', 'mat'); // 先走到那個東西前面（S38）
-  if (seated !== 'beads') {
-    seated = 'beads';
-    emit('rite', 'beads'); // 盤坐撥念珠（S38，大家看得到）
-  }
-  emit('tap');
+  emit('tap', 'beads'); // 沒坐著就由場景先坐下（S38）
   bead.value++;
   if (bead.value >= BEADS) {
     bead.value = 0;
@@ -71,11 +65,7 @@ const dots = Array.from({ length: BEADS }, (_, i) => {
 const knocks = ref(0);
 function knock() {
   emit('go', 'mat'); // 先走到那個東西前面（S38）
-  if (seated !== 'moktak') {
-    seated = 'moktak';
-    emit('rite', 'moktak'); // 盤坐敲木魚（S38，大家看得到）
-  }
-  emit('tap');
+  emit('tap', 'moktak'); // 沒坐著就由場景先坐下（S38）
   knocks.value++;
   playSacred('moktak');
   emit('bless');
