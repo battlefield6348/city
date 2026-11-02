@@ -22,6 +22,7 @@ import { makeShop, SHOP_HALF_D, SHOP_HALF_W } from './shopModel';
 import { boxMinus, inTrench, inUnderNode, trenchBoxes, TRENCH_LEN, UNDER_DEPTH, underpassesFor, underpassHeight, underpassWalls, type Underpass } from './underpass';
 import type { Airport } from './airport';
 import { AIRLINERS, airlinerAt } from './airliners';
+import { PLAY } from '@/play';
 import { airlinerKit, makeAirliner, makeSmallPlane, smallPlaneKit, stepGear, type SmallPlane } from './planeModel';
 import { stepPlane, type PlaneInput, type PlaneState } from './plane';
 import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT, highwayFor, highwayHeight, keepOnRoad, MEDIAN, RAMP_WIDTH, ribbonNormal, type Highway } from './highway';
@@ -1378,6 +1379,8 @@ export class CityScene {
     Promise.all(tiles.map((k) => loadMeshes(loader, `${ROAD_URL}${ROAD_TILES[k]}.glb`)))
       .then((all) => this.useKit(Object.fromEntries(tiles.map((k, i) => [k, all[i]!])) as RoadKit, disposeKit, (k) => (this.roadKit = k)))
       .catch((err) => console.error('街道零件載入失敗，照舊畫標線', err));
+    // 遊玩模式關閉（S52）：城市只畫靜態街景，車、飛機、零食、販賣機的模型都不載（沒有 carKit 就不建車流）
+    if (!PLAY) return;
     // 摩托車載入失敗只是沒有摩托車（停車點照樣有，但看不到），不拖累汽車
     const moto = loadMeshes(loader, `${POLY_URL}motorcycle.glb`)
       .then(fitVehicle(Math.PI, 2 * MOTO.body.len))
@@ -1815,6 +1818,11 @@ export class CityScene {
     }
     // 郊區（S38）：範圍擴到郊區外框，能不能去由 keep 每步判斷；建築擋人、擋車
     this.cityArea = walkBounds(layout);
+    // 遊玩模式關閉（S52）：只畫單轉成的城市，郊區、停機坪、小飛機、武器店、販賣機都不放
+    if (!PLAY) {
+      this.paintStatic(fitCamera);
+      return;
+    }
     this.suburbs = suburbsFor(layout, this.highway);
     const sb = this.suburbs.bounds;
     const wa = this.walkArea;
@@ -1846,12 +1854,21 @@ export class CityScene {
       if (!this.flight && !this.tower && !this.aboard) this.settle();
       return;
     }
-    if (fitCamera && this.mode === 'orbit') {
-      const r = Math.max(layout.width, layout.depth, 30);
-      this.camera.position.set(r * 0.55, r * 0.7, r * 0.85);
-      this.controls.target.set(0, 0, 0);
-      this.controls.update();
-    }
+    this.fitOrbit(fitCamera);
+  }
+
+  private fitOrbit(fitCamera: boolean) {
+    if (!fitCamera || this.mode !== 'orbit' || !this.layout) return;
+    const r = Math.max(this.layout.width, this.layout.depth, 30);
+    this.camera.position.set(r * 0.55, r * 0.7, r * 0.85);
+    this.controls.target.set(0, 0, 0);
+    this.controls.update();
+  }
+
+  // 遊玩模式關閉時 setLayout 的收尾：紅綠燈停在固定的燈號，其他都不放
+  private paintStatic(fitCamera: boolean) {
+    this.updateSignals(0);
+    this.fitOrbit(fitCamera);
   }
 
   /**
@@ -1940,7 +1957,7 @@ export class CityScene {
   }
 
   chooseLanding() {
-    if (this.mode !== 'orbit' || this.flight || !this.walkArea) return;
+    if (!PLAY || this.mode !== 'orbit' || this.flight || !this.walkArea) return;
     this.follow(null);
     this.setMode('choose');
   }
@@ -6567,8 +6584,10 @@ export class CityScene {
     this.updateSanctuary();
     // 燈號、車流用電腦時間（S32：每個分頁的燈號要一樣，performance.now 每個分頁從開啟時算起）
     const wall = Date.now() / 1000;
-    this.updateSignals(wall);
-    this.updateAirliners(wall);
+    if (PLAY) {
+      this.updateSignals(wall);
+      this.updateAirliners(wall);
+    }
     // 車照跑：俯瞰、行走、詳細面板開著都一樣（環境，不是單）
     if (this.traffic && this.carGroups.length) {
       stepTraffic(this.traffic.state, world, wall, this.obstacles());

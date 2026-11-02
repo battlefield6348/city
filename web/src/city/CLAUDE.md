@@ -67,6 +67,8 @@
 
 ## 慣例與約束
 
+- 遊玩模式（S52，`@/play` 的 `PLAY`，build 時 `VITE_PLAY_MODE=on` 才開）：關閉時城市只能俯瞰看單——`loadKits` 只載建築、樹與花台、街道零件（車、摩托車、飛機、零食、販賣機都不載；沒有 `carKit` 就不建車流與摩托車停車點）；`setLayout` 畫完城市、高架、機場地面後就走 `paintStatic` 收尾（紅綠燈 `updateSignals(0)` 停在固定燈號、`fitOrbit`），不算郊區（`suburbs` 是 null）、不放停機坪與直升機、小飛機、武器店、販賣機；`loop` 不換燈號、不擺境外客機（客機一直藏著）；`chooseLanding` 不理會，所以走不進城市。**新的城市玩法也要照 `PLAY` 判斷**，開著時的行為不變
+
 - 對應（設計文件「假設」）：大型工作＝街區；Story / Task / Bug / Feature＝建築（一格一棟）；子任務不是建築，是樓層；父層不是這批資料裡的大型工作的建築歸「未分類」（`districtKey: null`）
 - 樓層：總樓層 = `children_total`；沒有子任務時 To Do 是 0 層（只有地基，使用者決定）、其他狀態算 1 層；蓋好的樓層 = `children_done`（沒有子任務時 Done 才算 1）。所以輸入要用清單 API 的回應（只有清單帶子項目數）
 - 占地（`Building.size`）＝點數（使用者決定；高度已是子任務數）：0 點 1.2、平方根成長、13 點以上封頂 2.5，沒填用 `BUILDING_SIZE` 2；最大占地加 `LOT_PAD` 仍小於 `CELL`，相鄰地基不會碰在一起
