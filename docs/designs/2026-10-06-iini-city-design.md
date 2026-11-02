@@ -996,7 +996,7 @@ S42 code review 後（2026-11-02）：沒有 Critical／Important；標籤選項
 
 使用者 2026-11-02 提出：專案主要是 Jira，GTA 式玩法要能在部署前決定開或關。使用者決定：開關在前端 build 時決定（不讀 API、後端不擋）；沒設定時是關閉；關閉時連會動的東西也不畫。
 
-**開關**：`web/src/play.ts` 匯出 `PLAY = import.meta.env.VITE_PLAY_MODE === 'on'`，前端其他地方都看這個常數。正式環境在 `deploy/.env` 寫 `PLAY_MODE=on`，`deploy/docker-compose.yml` 以 build arg 傳給 `deploy/web.Dockerfile`，在 `npm run build` 時帶入；改值要 `docker compose up -d --build web`。開發時在 `web/.env.local`（不進版控）寫 `VITE_PLAY_MODE=on` 或 `VITE_PLAY_MODE=on npm run dev`，改了要重開 dev server。
+**開關**：`web/src/play.ts` 匯出 `PLAY = import.meta.env.VITE_PLAY_MODE === 'on'`，前端其他地方都看這個常數。正式與開發都用同一個變數名 `VITE_PLAY_MODE`（Vite 只把 `VITE_` 開頭的變數放進前端程式）：正式環境在 `deploy/.env` 寫 `VITE_PLAY_MODE=on`，`deploy/docker-compose.yml` 以同名 build arg 傳給 `deploy/web.Dockerfile`（`ARG VITE_PLAY_MODE`，`npm run build` 時就是環境變數），改值要 `docker compose up -d --build web`；開發時在 `web/.env.local`（不進版控）寫 `VITE_PLAY_MODE=on` 或 `VITE_PLAY_MODE=on npm run dev`，改了要重開 dev server。
 
 **關閉時的城市**：
 - 畫出來的：房子（模型、藍圖樓層、地基、鷹架、起重機、旗子）、城裡道路與斑馬線、高架與交流道、指示牌、施工路障、機場的跑道與建物、樹、花台、路燈、紅綠燈（燈號固定一個顏色）
@@ -1011,7 +1011,7 @@ S42 code review 後（2026-11-02）：沒有 Critical／Important；標籤選項
 假設：選角色只在城市畫面出現，關閉時一起隱藏；一般成員改 build 參數的情境不考慮（部署由管理員負責）。
 
 - **S52-1** 開關常數與 build 管道
-  - 檔案：`web/src/play.ts`（新）、`web/env.d.ts`（`VITE_PLAY_MODE` 型別）、`deploy/web.Dockerfile`（`ARG PLAY_MODE` → `VITE_PLAY_MODE`）、`deploy/docker-compose.yml`（build args）、`deploy/.env.example`、`docs/deploy.md`、`README.md`（開發說明）
+  - 檔案：`web/src/play.ts`（新）、`web/env.d.ts`（`VITE_PLAY_MODE` 型別）、`deploy/web.Dockerfile`（`ARG VITE_PLAY_MODE`）、`deploy/docker-compose.yml`（build args）、`deploy/.env.example`、`docs/deploy.md`、`README.md`（開發說明）
   - 驗證：`npm run build` 兩種值各一次，`grep` dist 確認常數被換成 true／false
   - commit：`feat: 新增遊玩模式開關（S52-1）`
 - **S52-2** 關閉時場景只畫靜態的城市
