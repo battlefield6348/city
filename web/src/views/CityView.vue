@@ -7,6 +7,7 @@ import { api } from '@/api/client';
 import { STATUS_LABELS, TYPE_LABELS, type IssueDetail, type IssueSummary } from '@/api/issues';
 import { SPRINT_TYPES, type Sprint } from '@/api/sprints';
 import { avatarOf } from '@/city/avatars';
+import { PLAY } from '@/play';
 import { colorOf } from '@/city/userColors';
 import CityChat, { type ChatLine } from '@/city/CityChat.vue';
 import CityKillFeed, { type KillLine } from '@/city/CityKillFeed.vue';
@@ -216,7 +217,8 @@ const towerText = computed(() => {
 });
 // 第三人稱的角色是登入者選的（存在帳號上，選單「選擇角色」改了馬上換）
 // watch 整個 user：每次存檔都換新物件，再選一次同一個也會呼叫（上次載入失敗時才會重試；成功過的同名不重載）
-const myAvatar = computed(() => (auth.user ? avatarOf(auth.user) : null));
+// 遊玩模式關閉（S52）時不走進城市，角色模型不載
+const myAvatar = computed(() => (PLAY && auth.user ? avatarOf(auth.user) : null));
 watch(
   () => auth.user,
   () => myAvatar.value && scene.value?.setAvatar(myAvatar.value)
@@ -265,7 +267,7 @@ onMounted(async () => {
   if (myAvatar.value) scene.value.setAvatar(myAvatar.value);
   scene.value.setOwnerColors(ownerColors.value);
   scene.value.setEma(loadEmas(auth.user?.id ?? null).length);
-  loadConfig();
+  if (PLAY) loadConfig();
   await load(true);
 });
 // 深色模式是夜晚的城市；切換時鏡頭不動
@@ -466,7 +468,7 @@ function onPhoneKey(e: KeyboardEvent) {
   if (e.code === 'Escape' && followId.value !== null && !openKey.value) return scene.value?.follow(null);
   // Enter 開聊天（詳細面板開著、選落腳點時不行）；輸入框裡的 Enter 由 CityChat 自己處理，焦點在按鈕、連結上的 Enter 照常按下去
   const onControl = e.target instanceof Element && !!e.target.closest('button, a, [role="button"]');
-  if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !onControl && !chatOpen.value && !openKey.value && cityMode.value !== 'choose') {
+  if (PLAY && (e.code === 'Enter' || e.code === 'NumpadEnter') && !onControl && !chatOpen.value && !openKey.value && cityMode.value !== 'choose') {
     e.preventDefault();
     chatOpen.value = true;
   } else if (shopOpen.value) {
@@ -477,7 +479,7 @@ function onPhoneKey(e: KeyboardEvent) {
   } else if (phoneOpen.value && (e.code === 'KeyT' || e.code === 'Escape')) setPhone(false);
   else if (mapOpen.value && (e.code === 'KeyM' || e.code === 'Escape')) setMap(false);
   // 俯瞰時 Q 走進城市（行走時 Q 回俯瞰由場景處理，同一個鍵來回切）；詳細面板開著時不理
-  else if (e.code === 'KeyQ' && cityMode.value === 'orbit' && auth.canEdit && !openKey.value) scene.value?.chooseLanding();
+  else if (PLAY && e.code === 'KeyQ' && cityMode.value === 'orbit' && auth.canEdit && !openKey.value) scene.value?.chooseLanding();
   // 只在走路、開車時能開（俯瞰、選點、飛行中不行）；詳細面板開著時不開；開著一個時按另一個的鍵就換過去
   // 死掉期間不能開（S33：手機、地圖的「前往」會把屍體瞬移走）；搭電梯、頂樓、空中也不能開（S36：同理）
   else if (!openKey.value && !dead.value && (!towerHint.value || towerHint.value.phase === 'door') && scene.value?.player()) {
@@ -547,7 +549,8 @@ function trafficHost() {
 }
 const MAX_EVENTS = 10;
 const EVENTS_PER_SECOND = 5; // 主機每秒最多處理每個人幾個車流事件（不然一個分頁狂送停車就讓主機卡住）
-const offCity = onCity((e) => {
+// 遊玩模式關閉（S52）：不收也不送城市同步，即時同步只剩單的變更通知
+const offCity = !PLAY ? () => {} : onCity((e) => {
   if (e.type === 'left') return dropPeer(e.from);
   // 聊天是另外一則，不是狀態（交給 parsePeer 會被當成壞資料把人移掉）
   const kill = parseKill(e.data);
@@ -617,7 +620,7 @@ let pendingBooms: [number, number, number][] = []; // 自己的火箭爆炸（S3
 let pendingShots: ShotWire[] = []; // 自己剛發射的火箭、丟出去的手榴彈（S35），別人照著畫彈道
 // 別人（連線編號:武器）上次打中自己的時間，擋太快的
 const lastHits = new Map<string, HitBudget>();
-const presence = setInterval(() => {
+const presence = !PLAY ? undefined : setInterval(() => {
   const now = performance.now();
   for (const [id, p] of online) if (now - p.seen > STALE_AFTER * 1000) dropPeer(id);
   if (now - budgetAt >= 1000) {
@@ -684,6 +687,7 @@ const presence = setInterval(() => {
 onBeforeUnmount(() => {
   clearInterval(presence);
   offCity();
+  if (!PLAY) return;
   sendCity({ m: 'off' });
   leaveCity();
 });
@@ -699,7 +703,7 @@ onBeforeUnmount(offChange);
       <div>
         <h2 style="margin: 0">城市</h2>
         <span class="muted">
-          {{ districtCount }} 個街區{{ hasUnsorted ? '＋未分類' : '' }} · 顯示 {{ shown }} / {{ layout.buildings.length }} 棟 · 拖曳旋轉、滾輪縮放、點建築看單、Q 或右上角走進城市、Enter 聊天 ·
+          {{ districtCount }} 個街區{{ hasUnsorted ? '＋未分類' : '' }} · 顯示 {{ shown }} / {{ layout.buildings.length }} 棟 · 拖曳旋轉、滾輪縮放、點建築看單{{ PLAY ? '、Q 或右上角走進城市、Enter 聊天' : '' }} ·
           <router-link :to="{ name: 'issues' }">改用清單</router-link>
         </span>
       </div>
@@ -735,7 +739,7 @@ onBeforeUnmount(offChange);
         <div class="walk-bar">
           <!-- 檢視者可以看城市、不能走進去（使用者決定）；權限放在按鈕上，不能併進外層條件，不然俯瞰時會掉到下面行走的 v-else -->
           <template v-if="cityMode === 'orbit'">
-            <n-button v-if="auth.canEdit" size="small" data-testid="walk-enter" @click="scene?.chooseLanding()">走進城市（Q）</n-button>
+            <n-button v-if="PLAY && auth.canEdit" size="small" data-testid="walk-enter" @click="scene?.chooseLanding()">走進城市（Q）</n-button>
           </template>
           <template v-else-if="cityMode === 'choose'">
             <span class="walk-hint">點地面選一個落腳處</span>
@@ -746,7 +750,7 @@ onBeforeUnmount(offChange);
             <n-button size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
           <n-button v-if="templeOpen" size="small" :aria-pressed="immersive" data-testid="city-immersive" @click="immersive = !immersive">{{ immersive ? '臨場模式：開' : '臨場模式' }}</n-button>
-          <n-button size="small" :aria-pressed="soundMuted" data-testid="city-sound" @click="toggleSound">{{ soundMuted ? '聲音：關' : '聲音：開' }}</n-button>
+          <n-button v-if="PLAY" size="small" :aria-pressed="soundMuted" data-testid="city-sound" @click="toggleSound">{{ soundMuted ? '聲音：關' : '聲音：開' }}</n-button>
         </div>
         <div v-if="cityMode === 'walk' && !dead" class="crosshair" data-testid="crosshair" />
         <!-- 血量（S35）：走路時下方中間；被打時整個畫面邊緣閃紅 -->
@@ -883,8 +887,8 @@ onBeforeUnmount(offChange);
         />
         <city-minimap v-if="cityMode === 'walk' && !mapOpen" :scene="scene" :layout="layout" :base="mapBase" :tasks="mapTasks" :selected="selectedTask" />
 
-        <city-chat :lines="chatLines" :open="chatOpen" @send="sendChat" @close="chatOpen = false" />
-        <city-kill-feed :lines="killLines" />
+        <city-chat v-if="PLAY" :lines="chatLines" :open="chatOpen" @send="sendChat" @close="chatOpen = false" />
+        <city-kill-feed v-if="PLAY" :lines="killLines" />
 
         <aside v-if="roster.length" class="online" aria-label="在線" data-testid="city-online">
           <div class="legend-title">在線 {{ roster.length }} 人</div>
