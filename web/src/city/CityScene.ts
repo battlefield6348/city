@@ -193,6 +193,7 @@ const HELI_PITCH = [-0.5, 1.2] as const; // 開直升機時滑鼠上下看的範
 const CAR_BOARD_SPEED = 0.5; // 別人的車慢到這個速度以下才上得去（當乘客）
 const SHOP_RANGE = 0.7; // 離武器店櫃台多近按 E 開得了
 const PILLAR_EVERY = 5; // 高架橋墩的間距
+const HEADLIGHT = { side: 0.2, up: 0.14, front: 0.62, size: 0.7 }; // 大燈離車中心左右、離路面、往前多遠，光暈多大（車身 1.2 × 0.6）
 const TRUNK_PIER = 0.1; // 橫貫線在街道上的橋墩半寬（立在路中間，車道離中心線 0.75）
 const HELI_TILT = 0.22; // 全速往前時機頭往下壓多少（弧度）
 const HELI_HALF_LEN = 1.15; // 機身加尾桿的半長、半寬（擋人擋車、子彈打不打得到）；方框中心在機身中心往後 HELI_BOX_BACK
@@ -713,7 +714,7 @@ interface Peer {
   bubble: HTMLElement;
   rig: Rig | null;
   rigName: Avatar | null;
-  car: { obj: THREE.Group; variant: number; lift: number } | null;
+  car: { obj: THREE.Group; variant: number; lift: number; lights: THREE.Group } | null;
   // 頂樓跳傘（S36）：畫出來的離地高度（往收到的 jump 平滑靠近，每秒只收十則，掉下來會一格一格跳）、開傘時才建的傘
   lift: number;
   canopy: THREE.Group | null;
@@ -1014,6 +1015,9 @@ export class CityScene {
   );
   private holeAge = new Float32Array(HOLE_MAX).fill(Infinity);
   private holeNext = 0;
+  // 閃大燈：車頭兩團疊加發光的光暈（不用點光源：加光源所有材質要重新編譯，畫面會卡），自己的與別人的共用材質
+  private headlightMat = new THREE.SpriteMaterial({ map: this.glowMap, color: '#fff6d8', blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
+  private myLights: THREE.Group | null = null;
   private flash = new THREE.Sprite(new THREE.SpriteMaterial({ color: '#ffd27a', blending: THREE.AdditiveBlending, depthWrite: false }));
   private flashAge = Infinity;
   private shotProps: { box: Box; top: number; kind: Impact }[] = [];
@@ -1213,7 +1217,7 @@ export class CityScene {
       return { m: ride.kind === 'heli' ? 'ride' : 'carride', x: r2(l.x), z: r2(l.z), h: r2(l.heading), j: r2(l.y - this.groundAt(l)), a, r: ride.pilot, q: ride.seat };
     }
     const d = this.driving;
-    if (d) return { m: 'drive', x: r2(d.state.x), z: r2(d.state.z), h: r2(d.state.heading), j: r2(this.roadY(d.state, d.under, this.feet())), v: d.car.variant, s: r2(Math.abs(d.state.speed)), a };
+    if (d) return { m: 'drive', x: r2(d.state.x), z: r2(d.state.z), h: r2(d.state.heading), j: r2(this.roadY(d.state, d.under, this.feet())), v: d.car.variant, s: r2(Math.abs(d.state.speed)), a, ...(this.keys.has('KeyH') ? { lt: 1 as const } : {}) };
     const look = this.camera.getWorldDirection(new THREE.Vector3());
     const h = this.avatar?.root.rotation.y ?? Math.atan2(look.x, look.z);
     // 頂樓、空中、下樓的電梯裡（S36）送離地高度（下樓時人還在屋頂上的位置，送 0 別人會看到站在建築裡）；上樓的電梯裡當站在門口
@@ -1339,6 +1343,27 @@ export class CityScene {
   }
 
   // 一台車：幾何、貼圖共用 carKit 的原件（不釋放），只建自己的材質
+  private makeHeadlights() {
+    const g = new THREE.Group();
+    for (const side of [-1, 1]) {
+      const s = new THREE.Sprite(this.headlightMat);
+      s.position.set(side * HEADLIGHT.side, HEADLIGHT.up, HEADLIGHT.front);
+      s.scale.setScalar(HEADLIGHT.size);
+      g.add(s);
+    }
+    g.visible = false;
+    this.scene.add(g);
+    return g;
+  }
+
+  // 大燈擺到車頭（y 是路面高度，heading 0 朝 +z 同車）
+  private placeHeadlights(g: THREE.Group, on: boolean, x: number, y: number, z: number, heading: number) {
+    g.visible = on;
+    if (!on) return;
+    g.position.set(x, y, z);
+    g.rotation.y = heading;
+  }
+
   private makePeerCar(variant: number): Peer['car'] {
     const meshes = this.carKit?.[CAR_MODELS[variant]!];
     if (!meshes) return null;
@@ -1350,7 +1375,7 @@ export class CityScene {
     }
     obj.scale.setScalar(CAR_SCALE);
     this.scene.add(obj);
-    return { obj, variant, lift: carLift(meshes) };
+    return { obj, variant, lift: carLift(meshes), lights: this.makeHeadlights() };
   }
 
   // 別人不開了：自己城裡的直升機搬到他畫出來的最後位置
@@ -1367,7 +1392,7 @@ export class CityScene {
 
   private dropPeerCar(p: Peer) {
     if (!p.car) return;
-    this.scene.remove(p.car.obj);
+    this.scene.remove(p.car.obj, p.car.lights);
     for (const m of p.car.obj.children) ((m as THREE.Mesh).material as THREE.Material).dispose();
     p.car = null;
   }
@@ -1396,6 +1421,7 @@ export class CityScene {
       if (p.car) {
         p.car.obj.position.set(x, p.car.lift + p.lift, z); // 他送的路面高度（高架、地下道）
         p.car.obj.rotation.set(0, heading, 0);
+        this.placeHeadlights(p.car.lights, p.state.lights, x, p.lift, z, heading);
       }
       if (p.heli) {
         p.heli.obj.position.set(x, ground + p.lift, z);
@@ -2157,6 +2183,7 @@ export class CityScene {
   private getOut() {
     const d = this.driving!;
     this.driving = null;
+    if (this.myLights) this.myLights.visible = false;
     this.updateWalkBoxes();
     const h = d.state.heading;
     // 不是主機：主機在這裡停一台（新編號），你這台等下一包車流換掉
@@ -2225,6 +2252,8 @@ export class CityScene {
     pos.z = d.state.z;
     const feet = this.feet();
     pos.y = (inUnderNode(this.unders, pos) ? this.roadY(pos, d.under, feet) : this.groundAt(pos, feet)) + EYE_HEIGHT;
+    this.myLights ??= this.makeHeadlights();
+    this.placeHeadlights(this.myLights, this.keys.has('KeyH'), pos.x, pos.y - EYE_HEIGHT, pos.z, d.state.heading);
     const f = new THREE.Vector3(Math.sin(d.state.heading), 0, Math.cos(d.state.heading));
     const left = new THREE.Vector3(f.z, 0, -f.x);
     this.addSkids(f, left);
@@ -3904,6 +3933,8 @@ export class CityScene {
       else if (t?.phase === 'roof') this.leapOff(t.b);
       else if (t?.phase === 'air') t.fall.chute = !t.fall.chute; // 再按一次收傘（使用者決定，可以再開）
       else if (!t && !this.jumpY) this.jumpV = JUMP_SPEED;
+    } else if (e.code === 'KeyH' && this.driving) {
+      this.keys.add(e.code); // 按住閃大燈，放開就熄（driveCar 照它擺）
     } else if (MOVE_KEYS[e.code] || e.code.startsWith('Shift')) {
       this.keys.add(e.code);
       e.preventDefault(); // 方向鍵不要捲動頁面
@@ -4019,6 +4050,7 @@ export class CityScene {
     this.skids.dispose();
     this.controls.dispose();
     this.glowMap.dispose();
+    this.headlightMat.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
     el.remove();

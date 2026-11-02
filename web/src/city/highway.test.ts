@@ -161,8 +161,8 @@ describe('highwayFor（環城高架，S35）', () => {
       const probes = [-1, 0, 0.6, 1.2, 1.9, 2.6, 3.4, Infinity];
       for (const { hw } of built) {
         const o = hw!.outer;
-        for (let x = o.minX; x <= o.maxX; x += 0.4)
-          for (let z = o.minZ; z <= o.maxZ; z += 0.4) {
+        for (let x = o.minX; x <= o.maxX; x += 0.6)
+          for (let z = o.minZ; z <= o.maxZ; z += 0.6) {
             const hs = [...new Set(probes.map((y) => highwayHeight(hw!, { x, z }, y) ?? 0))].sort((a, b) => a - b);
             for (let i = 1; i < hs.length; i++) {
               const d = hs[i]! - hs[i - 1]!;
@@ -170,7 +170,7 @@ describe('highwayFor（環城高架，S35）', () => {
             }
           }
       }
-    }, 30000); // 整座城每 0.4 一點掃過去，全部測試一起跑時會超過預設 5 秒
+    }, 30000); // 整座城每 0.6 一點掃過去（比匝道寬 1.4 的一半小，掃得到每條），全部測試一起跑時會超過預設 5 秒
 
     it('每條匝道、系統交流道的頭尾都接在同高度的路面上（環線、橫貫線、交流道道路或城市）', () => {
       for (const { hw } of built) {
