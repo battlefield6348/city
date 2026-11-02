@@ -1,0 +1,7 @@
+郊區聖地的模型（S38），都是 CC0 1.0（Public Domain），可商用、不需署名：
+
+- church.glb：Church by CreativeTrio（Low Poly Buildings），https://poly.pizza/m/GHzPfvoyzX
+- pyramid.glb：Pyramid by Pixor Library，https://pixor.art/library/desert/pyramid/
+- torii.glb：Torii Gate by Quaternius（Low Poly Objects），https://poly.pizza/m/7SyXZ62xR5
+
+License: Creative Commons Zero, CC0 — http://creativecommons.org/publicdomain/zero/1.0/

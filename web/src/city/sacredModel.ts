@@ -1,0 +1,138 @@
+// 郊區聖地用方塊拼的建築（S38，沒有合適的 CC0 模型）：媽祖廟（台式）、山寺（韓式）、神社本殿（鳥居另用 Quaternius 的模型）。
+// 正面朝 +z，原點在地面中央；大小照 suburbs.ts 的 SITE_SIZE（1 ≈ 3.75 公尺）。
+import * as THREE from 'three';
+
+function box(g: THREE.Group, w: number, h: number, d: number, color: string, x: number, y: number, z: number) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
+  m.position.set(x, y, z);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  g.add(m);
+  return m;
+}
+
+function post(g: THREE.Group, r: number, h: number, color: string, x: number, y: number, z: number) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 10), new THREE.MeshLambertMaterial({ color }));
+  m.position.set(x, y + h / 2, z);
+  m.castShadow = true;
+  g.add(m);
+  return m;
+}
+
+// 兩面坡屋頂：屋脊沿 x，寬 w（x）、深 d（z）、高 h，底在 y
+function gable(g: THREE.Group, w: number, h: number, d: number, color: string, y: number, z = 0) {
+  const shape = new THREE.Shape([new THREE.Vector2(-d / 2, 0), new THREE.Vector2(d / 2, 0), new THREE.Vector2(0, h)]);
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: w, bevelEnabled: false }).translate(0, 0, -w / 2).rotateY(Math.PI / 2);
+  const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color }));
+  m.position.set(0, y, z);
+  m.castShadow = true;
+  g.add(m);
+  return m;
+}
+
+// 四面坡（廡殿）屋頂：四角錐台，底寬 w、深 d、頂端縮成一條屋脊
+function hip(g: THREE.Group, w: number, h: number, d: number, color: string, y: number, z = 0) {
+  const geo = new THREE.CylinderGeometry(0.5, Math.SQRT1_2, 1, 4, 1).rotateY(Math.PI / 4).translate(0, 0.5, 0);
+  const pos = geo.attributes.position!;
+  for (let i = 0; i < pos.count; i++) {
+    const top = pos.getY(i) > 0.5;
+    // 頂端在 x 方向留一條屋脊（寬的一半），z 方向收成一條線
+    pos.setXYZ(i, pos.getX(i) * (top ? w * 0.5 : w), pos.getY(i) * h, pos.getZ(i) * (top ? 0.02 : d));
+  }
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color }));
+  m.position.set(0, y, z);
+  m.castShadow = true;
+  g.add(m);
+  return m;
+}
+
+/** 媽祖廟：石基、朱紅廊柱、紅瓦屋頂、燕尾屋脊（兩端翹起）、正中寶珠，門前天公爐、兩盞紅燈籠。 */
+export function makeMazu(): THREE.Group {
+  const g = new THREE.Group();
+  box(g, 9, 0.3, 6, '#b9ab96', 0, 0.15, 0);
+  box(g, 1.6, 0.15, 0.8, '#b9ab96', 0, 0.075, 3.3); // 台階
+  box(g, 7.6, 1.9, 4.2, '#efe2c8', 0, 1.25, -0.6);
+  for (let i = 0; i < 6; i++) post(g, 0.13, 1.9, '#b8241c', -3.4 + i * 1.36, 0.3, 2.0);
+  for (const x of [-2.2, 0, 2.2]) {
+    box(g, 1.1, 1.45, 0.06, '#b3261e', x, 1.03, 1.52); // 三川門
+    box(g, 0.08, 1.45, 0.07, '#d9a730', x, 1.03, 1.54); // 門縫金邊
+  }
+  box(g, 1.8, 0.42, 0.06, '#d9a730', 0, 2.0, 1.55); // 匾額
+  box(g, 9.4, 0.16, 6.2, '#7a2a1d', 0, 2.28, -0.2); // 屋簷
+  gable(g, 9.0, 1.15, 5.8, '#c8462c', 2.36, -0.2);
+  box(g, 7.0, 0.22, 0.3, '#2f8a5a', 0, 3.55, -0.2); // 屋脊（剪黏的綠）
+  for (const s of [-1, 1]) {
+    const tail = box(g, 1.3, 0.16, 0.26, '#2f8a5a', s * 4.0, 3.75, -0.2); // 燕尾
+    tail.rotation.z = s * 0.55;
+    box(g, 0.5, 0.5, 0.06, '#d9a730', s * 1.2, 3.85, -0.2); // 屋脊上的雙龍（簡化成金色片）
+  }
+  const pearl = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 8), new THREE.MeshLambertMaterial({ color: '#ffcf4a', emissive: '#7a5200' }));
+  pearl.position.set(0, 3.95, -0.2);
+  g.add(pearl);
+  for (const x of [-2.6, 2.6]) {
+    const l = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 8), new THREE.MeshLambertMaterial({ color: '#e8332a', emissive: '#5a0d08' }));
+    l.scale.y = 1.25;
+    l.position.set(x, 1.85, 2.15);
+    g.add(l);
+  }
+  // 天公爐：三足銅爐
+  for (let k = 0; k < 3; k++) {
+    const a = (k / 3) * Math.PI * 2;
+    post(g, 0.05, 0.3, '#6e5224', Math.sin(a) * 0.28, 0, 4.4 + Math.cos(a) * 0.28);
+  }
+  post(g, 0.42, 0.45, '#8a6a2f', 0, 0.3, 4.4);
+  post(g, 0.46, 0.06, '#6e5224', 0, 0.75, 4.4);
+  return g;
+}
+
+/** 山寺：高石台與台階、白牆、紅褐木柱、簷下青綠彩繪（丹青）、灰瓦廡殿頂、四角起翹。 */
+export function makeSansa(): THREE.Group {
+  const g = new THREE.Group();
+  box(g, 8, 0.6, 6, '#a7a297', 0, 0.3, 0);
+  for (let k = 0; k < 3; k++) box(g, 2.0, 0.2, 0.35, '#a7a297', 0, 0.1 + k * 0.2, 3.35 - k * 0.3);
+  box(g, 6.2, 1.7, 4.0, '#efe7d3', 0, 1.45, -0.4);
+  for (let i = 0; i < 5; i++) post(g, 0.12, 1.7, '#7a2f22', -2.8 + i * 1.4, 0.6, 1.7);
+  for (const x of [-1.4, 0, 1.4]) box(g, 1.0, 1.3, 0.06, '#8a3a24', x, 1.3, 1.62); // 格子門
+  box(g, 6.8, 0.28, 4.6, '#2e7d6b', 0, 2.42, -0.4); // 丹青
+  box(g, 6.8, 0.08, 4.6, '#c8433a', 0, 2.26, -0.4);
+  box(g, 7.6, 0.12, 5.4, '#565b61', 0, 2.62, -0.4); // 屋簷
+  hip(g, 7.2, 1.0, 5.0, '#5d636a', 2.66, -0.4);
+  box(g, 3.9, 0.16, 0.22, '#3f4449', 0, 3.7, -0.4); // 屋脊
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const c = box(g, 0.9, 0.1, 0.25, '#565b61', sx * 3.7, 2.78, -0.4 + sz * 2.55); // 起翹的屋角
+      c.rotation.set(0, sx * sz * 0.6, sx * 0.4);
+    }
+  }
+  return g;
+}
+
+/** 神社本殿（鳥居另放）：高床、白牆、朱紅柱、黑色兩面坡屋頂、千木與鰹木，正面賽錢箱與鈴。 */
+export function makeShrineHall(): THREE.Group {
+  const g = new THREE.Group();
+  for (const x of [-1.9, 1.9]) for (const z of [-1.4, 1.4]) post(g, 0.1, 0.45, '#5e3f28', x, 0, z);
+  box(g, 4.4, 0.18, 3.4, '#6b4a30', 0, 0.54, 0);
+  box(g, 1.4, 0.12, 0.9, '#6b4a30', 0, 0.2, 2.1); // 台階
+  box(g, 3.6, 1.35, 2.6, '#f3efe4', 0, 1.3, 0);
+  for (const x of [-1.8, -0.6, 0.6, 1.8]) post(g, 0.09, 1.35, '#c7372f', x, 0.63, 1.32);
+  box(g, 4.6, 0.12, 3.6, '#c7372f', 0, 2.03, 0);
+  gable(g, 4.8, 1.05, 3.8, '#2b2b30', 2.09);
+  for (const s of [-1, 1]) {
+    for (const t of [-1, 1]) {
+      const chigi = box(g, 0.07, 0.9, 0.12, '#2b2b30', s * 2.35, 3.25, t * 0.18); // 千木（兩端交叉）
+      chigi.rotation.x = t * 0.45;
+    }
+  }
+  for (const x of [-1.2, -0.4, 0.4, 1.2]) {
+    const k = post(g, 0.09, 0.7, '#d9a730', x, 0, 0); // 鰹木
+    k.rotation.z = Math.PI / 2;
+    k.position.set(x, 3.18, 0);
+  }
+  box(g, 1.0, 0.45, 0.5, '#5e3f28', 0, 0.85, 1.75); // 賽錢箱
+  post(g, 0.025, 1.0, '#e8e0d0', 0.05, 1.1, 1.65); // 鈴緒
+  const bell = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), new THREE.MeshLambertMaterial({ color: '#d9a730' }));
+  bell.position.set(0.05, 2.1, 1.65);
+  g.add(bell);
+  return g;
+}

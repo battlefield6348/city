@@ -29,6 +29,8 @@ import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, TREE_SNACKS, V
 import { VEND_CHANCE, VEND_COOLDOWN, VEND_HALF, vendBoxes, vendOut, vendSpots, type VendSpot } from './vending';
 import type { Kill } from './kills';
 import { HELI_SEATS, STILL, approach, motionOf, predict, type AvatarPose, type Motion, type PeerState, type PeerWire } from './peers';
+import { HILL, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb, siteBoxes, siteCenter, SITE_NAMES, SITE_SIZE, SUB_ROAD_W, suburbHeight, suburbsFor, type SiteKind, type Suburbs } from './suburbs';
+import { makeMazu, makeSansa, makeShrineHall } from './sacredModel';
 import { GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, DEFAULT_LOADOUT, type Loadout, MAG, MAX_HP, PICK_RANGE, PUNCH_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type Hit, type Weapon, isGun, isExplosive, PICKUP, type HeldKind, type Shot, type ShotWire } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
 
@@ -579,6 +581,19 @@ function makeLeaves(): THREE.Points {
   return pts;
 }
 
+// 郊區聖地的模型載好時做一次：移到地面中央（底在 y = 0），照最長邊或高度縮放
+function fitSacred(meshes: KitMesh[], size: number, by: 'extent' | 'height') {
+  const box = new THREE.Box3();
+  for (const km of meshes) {
+    km.geo.computeBoundingBox();
+    box.union(km.geo.boundingBox!);
+  }
+  const s = box.getSize(new THREE.Vector3());
+  const k = size / (by === 'height' ? s.y : Math.max(s.x, s.z));
+  const c = box.getCenter(new THREE.Vector3());
+  for (const km of meshes) km.geo.translate(-c.x, -box.min.y, -c.z).scale(k, k, k);
+}
+
 // 零食模型載好時做一次：幾何移到原點，三種共用一個縮放（保留模型間的大小差，最大的那個最大邊約 SNACK_SIZE × 2.2）；
 // 三個 glb 的色票是同一張，只留一份
 function fitSnackKit(kit: SnackKit) {
@@ -824,6 +839,15 @@ const SNACK_MODELS: Record<Snack, string> = {
   milk: 'carton-small',
   chips: 'bag-flat'
 };
+// 郊區聖地（S38）的模型（都是 CC0，來源見 public/models/sacred/License.txt）：載入時縮放、移到地面中央
+const SACRED_URL = `${import.meta.env.BASE_URL}models/sacred/`;
+type SacredKit = Record<'church' | 'pyramid' | 'torii', KitMesh[]>;
+// 縮到多大：教堂、金字塔照占地最長邊，鳥居照高度
+const SACRED_FIT: Record<keyof SacredKit, { size: number; by: 'extent' | 'height' }> = {
+  church: { size: SITE_SIZE.church.d, by: 'extent' },
+  pyramid: { size: SITE_SIZE.pyramid.w, by: 'extent' },
+  torii: { size: 2.4, by: 'height' }
+};
 // 販賣機（S37）：Kenney Mini Arcade（CC0），原始高 0.75，縮到約 1.8 公尺
 const VEND_URL = `${import.meta.env.BASE_URL}models/mini-arcade/vending-machine.glb`;
 // 使用者挑的 Poly Pizza 模型（S41 起：直升機、飛機、摩托車、警車、跑車；授權與作者見 License.txt）
@@ -833,6 +857,8 @@ const disposeAircraft = (k: AircraftKit) => [k.heli.body, k.heli.rotor, k.airlin
 const VEND_SCALE = 0.64;
 const VEND_HEIGHT = 0.48;
 const VEND_SHAKE = 0.25; // 被打一拳晃多久（秒）
+const LOT_REFILL = 20; // 郊區停車場空了幾秒補一台
+const LOT_NEAR = 8; // 停車場這麼近有人就先不補（不要在人眼前冒出車來）
 // 汽車模型（S46 起全部是 Poly Pizza，使用者要求；作者見 License.txt）：機頭都朝 +z，載入後照 CAR_SCALE 換算成這個全長。
 // 碰撞一律照汽車車身 1.2 × 0.6（drive.ts），貨車、皮卡畫得比較長一點
 const CAR_LENGTH: Record<string, number> = {
@@ -962,11 +988,17 @@ export class CityScene {
   private decorKit: DecorKit | null = null;
   private snackKit: SnackKit | null = null;
   private vendKit: KitMesh[] | null = null;
+  private sacredKit: SacredKit | null = null;
+  private suburbs: Suburbs | null = null;
+  private cityArea: Box | null = null; // 城市（含外圍道路）範圍；郊區、高架另外判斷
+  private suburbGroup: THREE.Group | null = null;
   private vends: VendSpot[] = [];
   private vendProps: THREE.Object3D[] = [];
   private vendCool = new Map<number, number>(); // 主機：第幾台冷卻到電腦時間幾秒
   private vendAsked = new Map<number, number>(); // 主機：每條連線上次打販賣機（擋連發）
   private vendShake = new Map<number, number>(); // 第幾台、幾秒開始晃
+  private lotsFilled = false; // 主機停滿過郊區停車場沒有（之後只在空了時補）
+  private lotEmpty = new Map<SiteKind, number>(); // 停車場從幾秒開始空著、附近沒人
   // 車：模型（依車款名稱）、車流（路網沒變的重建沿用，車不會跳回起點）、每款車的 InstancedMesh 與開這款的車
   private carKit: Record<string, KitMesh[]> | null = null;
   private roadKit: RoadKit | null = null; // 街道零件（S44），還沒載好照舊畫標線
@@ -1288,6 +1320,16 @@ export class CityScene {
         this.placeVends();
       })
       .catch((err) => console.error('販賣機模型載入失敗，改畫方塊', err));
+    const sacred = Object.keys(SACRED_FIT) as (keyof SacredKit)[];
+    Promise.all(sacred.map((k) => loadMeshes(loader, `${SACRED_URL}${k}.glb`)))
+      .then((list) => {
+        const kit = Object.fromEntries(sacred.map((k, i) => [k, list[i]!])) as SacredKit;
+        if (this.disposed) return disposeKit(kit);
+        for (const k of sacred) fitSacred(kit[k], SACRED_FIT[k].size, SACRED_FIT[k].by);
+        this.sacredKit = kit;
+        this.placeSuburbs();
+      })
+      .catch((err) => console.error('郊區聖地模型載入失敗，改畫方塊', err));
   }
 
   /**
@@ -1686,6 +1728,15 @@ export class CityScene {
       this.driveBoxes.push(...blocks);
       this.driveBoxes.push(...piers.map((p) => pier(p, -TRUNK_PIER / 2))); // 車的方框照車身外框長大、斜一點就比車身大一圈，橋墩只算中間那段，不然在底下的街道稍微偏一點就擦到
     }
+    // 郊區（S38）：範圍擴到郊區外框，能不能去由 keep 每步判斷；建築擋人、擋車
+    this.cityArea = walkBounds(layout);
+    this.suburbs = suburbsFor(layout, this.highway);
+    const sb = this.suburbs.bounds;
+    const wa = this.walkArea;
+    this.walkArea = { minX: Math.min(wa.minX, sb.minX), maxX: Math.max(wa.maxX, sb.maxX), minZ: Math.min(wa.minZ, sb.minZ), maxZ: Math.max(wa.maxZ, sb.maxZ) };
+    this.propBoxes.push(...siteBoxes(this.suburbs, PLAYER_RADIUS));
+    this.driveBoxes.push(...siteBoxes(this.suburbs, 0));
+    this.placeSuburbs();
     this.placeShotProps(layout);
     this.placeHeli(layout);
     this.placePlane();
@@ -2349,7 +2400,7 @@ export class CityScene {
 
   // F：開車時下車；走路時上最近的那台車（開著的、停著的都行），那台車離開車流
   private toggleCar() {
-    if (this.driving) return this.getOut();
+    if (this.driving) return this.onSuburbRoad() ? undefined : this.getOut();
     this.stopAiming();
     const tr = this.traffic?.state;
     const best = this.nearestCar();
@@ -2516,9 +2567,9 @@ export class CityScene {
       // 在高架上底下的建築、路燈、橋墩都不擋（邊緣由 keepOnRoad 管）
       const boxes = this.onDeck(level) ? [] : this.unders.length ? [...this.driveBoxes, ...(d.under ? this.underWalls.under : this.underWalls.surface)] : this.driveBoxes;
       const { hit, ...state } = drive(before, input, dt / steps, boxes, this.walkArea!, poses, handling);
-      // 高架（S35）：開出城市、高架、匝道就推回路面，車頭順著護欄轉、只扣掉撞進去的速度（scrape）
-      if (this.highway) {
-        Object.assign(state, scrape(state, keepOnRoad(this.highway, state, handling.body.w, level, before)));
+      // 高架（S35）、郊區公路（S38）：開出能開的地方就推回路面，車頭順著護欄轉、只扣掉撞進去的速度（scrape）
+      if (this.highway || this.suburbs) {
+        Object.assign(state, scrape(state, this.keep(state, handling.body.w, false, level, before)));
       }
       d.state = state;
       if (this.highway) level = this.groundAt(state, level);
@@ -2807,7 +2858,7 @@ export class CityScene {
 
   // 走路時被車撞（S33）：車流的車、滑行中的車、別人開的車；往人衝過來的速度超過 KILL_SPEED 撞死，其他碰到的把人推到車身外
   private checkRunOver() {
-    if (this.mode !== 'walk' || this.driving || this.aboard || this.flight || this.tower || this.paused || this.dead !== null || !this.walkArea) return;
+    if (this.mode !== 'walk' || this.driving || this.aboard || this.flight || this.tower || this.paused || this.dead !== null || !this.walkArea || this.inSanctuary()) return;
     const tr = this.traffic?.state;
     // 每台在動的車的實際速度：車流照車頭方向、滑行的照滑的方向、別人開的照車頭方向（shortcut: 別人倒車撞人會被當成往前，要準再讓他送有正負的車速）
     const forward = (pose: { heading: number }, v: number) => ({ x: Math.sin(pose.heading) * v, z: Math.cos(pose.heading) * v });
@@ -3526,7 +3577,33 @@ export class CityScene {
   // 能打人、被打的狀態：走路中（不是開車、飛行、看面板、死掉）
   // 搭電梯、頂樓、空中（S36）先不能打也不會被打（使用者決定，之後可能再開放）
   private canFight() {
-    return this.mode === 'walk' && !this.driving && !this.aboard && !this.flight && !this.paused && this.dead === null && !this.tower;
+    return this.mode === 'walk' && !this.driving && !this.aboard && !this.flight && !this.paused && this.dead === null && !this.tower && !this.inSanctuary();
+  }
+
+  // 站在郊區平台上（S38）：安全區，不能打、不會受傷、車撞不到
+  private inSanctuary() {
+    return !!this.suburbs && !!plazaAt(this.suburbs, this.eye);
+  }
+
+  // 能走、能開的地方（城市、高架與匝道、郊區平台；開車多郊區公路），出去了推回最近的一塊；m 是人或車的半寬
+  private keep(p: Point, m: number, walking: boolean, y: number, prev?: Point): Point {
+    const s = this.suburbs;
+    if (s && onSuburb(s, p, m, walking)) return p;
+    const c = this.cityArea!;
+    const base = this.highway
+      ? keepOnRoad(this.highway, p, m, y, prev)
+      : { x: Math.min(Math.max(p.x, c.minX + m), c.maxX - m), z: Math.min(Math.max(p.z, c.minZ + m), c.maxZ - m) };
+    if (!s || (base.x === p.x && base.z === p.z)) return base;
+    const alt = pushOntoSuburb(s, p, m, walking);
+    return Math.hypot(alt.x - p.x, alt.z - p.z) < Math.hypot(base.x - p.x, base.z - p.z) ? alt : base;
+  }
+
+  // 開在郊區公路上（不在平台、城市、高架）：不能下車，下了就困在公路上
+  private onSuburbRoad() {
+    const d = this.driving;
+    if (!d || !this.suburbs || !this.cityArea) return false;
+    if (this.highway && highwayHeight(this.highway, d.state) != null) return false;
+    return onSuburbRoad(this.suburbs, d.state, this.cityArea);
   }
 
   // 左鍵：拿拳頭出拳、拿槍開槍
@@ -4091,6 +4168,149 @@ export class CityScene {
     });
   }
 
+  private dropSuburbs() {
+    if (!this.suburbGroup) return;
+    // CSS2D 名牌的 DOM 不會跟著物件拿掉
+    this.suburbGroup.traverse((o) => {
+      if (o instanceof CSS2DObject) o.element.remove();
+    });
+    dropModel(this.scene, this.suburbGroup);
+    this.suburbGroup = null;
+  }
+
+  // 郊區（S38）：草地、公路（帶子，照路面高度）、平台（山寺在山上）、五座建築與名牌；不在 city 群組，自己釋放
+  private placeSuburbs() {
+    this.dropSuburbs();
+    const s = this.suburbs;
+    if (!s || !this.walkArea) return;
+    const g = new THREE.Group();
+    const lambert = (color: string) => new THREE.MeshLambertMaterial({ color });
+    const night = this.palette === NIGHT;
+    const a = this.walkArea;
+    const grass = new THREE.Mesh(new THREE.PlaneGeometry(a.maxX - a.minX + 80, a.maxZ - a.minZ + 80), lambert(night ? '#33452b' : '#86a95f'));
+    grass.rotation.x = -Math.PI / 2;
+    grass.position.set((a.minX + a.maxX) / 2, -0.02, (a.minZ + a.maxZ) / 2);
+    grass.receiveShadow = true;
+    g.add(grass);
+    for (const road of s.roads) {
+      const pos: number[] = [];
+      for (let i = 0; i + 1 < road.length; i++) {
+        const p = road[i]!;
+        const q = road[i + 1]!;
+        const len = Math.hypot(q.x - p.x, q.z - p.z) || 1;
+        const nx = (-(q.z - p.z) / len) * (SUB_ROAD_W / 2);
+        const nz = ((q.x - p.x) / len) * (SUB_ROAD_W / 2);
+        const y0 = p.y + 0.012;
+        const y1 = q.y + 0.012;
+        pos.push(p.x - nx, y0, p.z - nz, p.x + nx, y0, p.z + nz, q.x + nx, y1, q.z + nz);
+        pos.push(p.x - nx, y0, p.z - nz, q.x + nx, y1, q.z + nz, q.x - nx, y1, q.z - nz);
+      }
+      const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.computeVertexNormals();
+      const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: this.palette.road, side: THREE.DoubleSide }));
+      m.receiveShadow = true;
+      g.add(m);
+    }
+    for (const z of s.plazas) {
+      if (z.y > 0) {
+        // 山：四角錐台，頂端是平台
+        const top = (PLAZA / 2) * Math.SQRT2;
+        const hill = new THREE.Mesh(new THREE.CylinderGeometry(top, top + HILL * 3, z.y, 4, 1).rotateY(Math.PI / 4), lambert(night ? '#2c3d26' : '#6f8f4e'));
+        hill.position.set(z.center.x, z.y / 2 - 0.02, z.center.z);
+        hill.receiveShadow = true;
+        g.add(hill);
+      }
+      const plaza = new THREE.Mesh(new THREE.BoxGeometry(PLAZA, 0.1, PLAZA), lambert(night ? '#5f5a52' : '#d4cdbd'));
+      plaza.position.set(z.center.x, z.y - 0.04, z.center.z);
+      plaza.receiveShadow = true;
+      g.add(plaza);
+      const lw = z.lot.maxX - z.lot.minX;
+      const ld = z.lot.maxZ - z.lot.minZ;
+      const lot = new THREE.Mesh(new THREE.BoxGeometry(lw, 0.02, ld), lambert(this.palette.road));
+      lot.position.set((z.lot.minX + z.lot.maxX) / 2, z.y + 0.02, (z.lot.minZ + z.lot.maxZ) / 2);
+      lot.receiveShadow = true;
+      g.add(lot);
+      const alongX = lw > ld;
+      for (let i = 0; i <= z.slots.length; i++) {
+        const k = i / z.slots.length - 0.5;
+        const line = new THREE.Mesh(new THREE.BoxGeometry(alongX ? 0.05 : lw * 0.8, 0.01, alongX ? ld * 0.8 : 0.05), lambert('#e8e4da'));
+        line.position.set(lot.position.x + (alongX ? k * lw : 0), z.y + 0.035, lot.position.z + (alongX ? 0 : k * ld));
+        g.add(line);
+      }
+      const c = siteCenter(z);
+      const site = new THREE.Group();
+      const kit = this.sacredKit;
+      const fromKit = (meshes: KitMesh[]) => {
+        const o = new THREE.Group();
+        for (const km of meshes) {
+          const m = new THREE.Mesh(km.geo.clone(), new THREE.MeshLambertMaterial({ map: km.map, color: km.color }));
+          m.castShadow = true;
+          o.add(m);
+        }
+        return o;
+      };
+      if (z.kind === 'mazu') site.add(makeMazu());
+      else if (z.kind === 'sansa') site.add(makeSansa());
+      else if (z.kind === 'shrine') {
+        site.add(makeShrineHall());
+        if (kit) {
+          const torii = fromKit(kit.torii);
+          torii.position.z = SITE_SIZE.shrine.d / 2 + 3;
+          site.add(torii);
+        }
+      } else if (kit) site.add(fromKit(kit[z.kind]));
+      else {
+        const { w, d } = SITE_SIZE[z.kind];
+        const ph = new THREE.Mesh(new THREE.BoxGeometry(w, 2, d), lambert('#bfb39a'));
+        ph.position.y = 1;
+        site.add(ph);
+      }
+      site.position.set(c.x, z.y, c.z);
+      site.rotation.y = z.rotY;
+      const el = document.createElement('div');
+      el.className = 'city-peer-tag';
+      el.textContent = SITE_NAMES[z.kind];
+      const tag = new CSS2DObject(el);
+      tag.position.set(0, 4.6, 0);
+      site.add(tag);
+      g.add(site);
+    }
+    this.scene.add(g);
+    this.suburbGroup = g;
+  }
+
+  // 主機：郊區停車場第一次見到時停滿；整個停車場空了、附近 LOT_NEAR 內沒人，過 LOT_REFILL 秒補一台（才回得了城）
+  private updateLots() {
+    const tr = this.traffic?.state;
+    if (!this.trafficHost || !tr || !this.suburbs) return;
+    const now = performance.now() / 1000;
+    const cars = tr.cars.filter((c) => c.free && !c.burnt && c !== this.driving?.car).map((c) => c.free!);
+    const people = [this.eye, ...[...this.peers.values()].map((p) => p.state)];
+    const taken = (p: Point) => cars.some((c) => Math.hypot(c.x - p.x, c.z - p.z) < 0.9);
+    let added = false;
+    for (const z of this.suburbs.plazas) {
+      const empty = z.slots.filter((p) => !taken(p));
+      let add = this.lotsFilled ? [] : empty;
+      if (this.lotsFilled && empty.length === z.slots.length) {
+        const c = { x: (z.lot.minX + z.lot.maxX) / 2, z: (z.lot.minZ + z.lot.maxZ) / 2 };
+        const near = people.some((p) => Math.hypot(p.x - c.x, p.z - c.z) < LOT_NEAR);
+        if (near) this.lotEmpty.delete(z.kind);
+        else if (!this.lotEmpty.has(z.kind)) this.lotEmpty.set(z.kind, now);
+        else if (now - this.lotEmpty.get(z.kind)! >= LOT_REFILL) add = [empty[0]!];
+      }
+      for (const p of add) {
+        tr.cars.push({ id: tr.nextId++, lane: 0, s: 0, turn: null, variant: Math.floor(Math.random() * CAR_VARIANTS), free: { ...p } });
+        this.lotEmpty.delete(z.kind);
+        added = true;
+      }
+    }
+    this.lotsFilled = true;
+    if (added) {
+      this.redrawCars();
+      this.updateWalkBoxes();
+    }
+  }
+
   // 被打的販賣機左右晃一下
   private updateVends() {
     const now = performance.now() / 1000;
@@ -4212,8 +4432,8 @@ export class CityScene {
       // 別人的車和人也擋（S32）
       p = stopAtCars(pos, p, this.peerPoses('drive', feet));
       p = stopAtPeople(pos, p, this.peerPoses('walk', feet), 2 * PLAYER_RADIUS);
-      // 高架（S35）：走出城市、高架、匝道就推回同一層的路面
-      if (this.highway) p = keepOnRoad(this.highway, p, PLAYER_RADIUS, feet, pos);
+      // 高架（S35）、郊區平台（S38）：走出能走的地方就推回同一層的路面（郊區公路不能走）
+      p = this.keep(p, PLAYER_RADIUS, true, feet, pos);
       pos.x = p.x;
       pos.z = p.z;
     }
@@ -4316,9 +4536,9 @@ export class CityScene {
     return c.free ? (c.level ?? 0) : 0;
   }
 
-  // 車的路面高度（S35）：高架、匝道、地下道（under 是在不在下層），其他地方 0（車照舊畫在 lift 高度，街區人行道那 19 公分不抬）；y 是腳下現在多高（選層）
+  // 車的路面高度（S35）：高架、匝道、地下道（under 是在不在下層）、郊區（S38），其他地方 0（車照舊畫在 lift 高度，街區人行道那 19 公分不抬）；y 是腳下現在多高（選層）
   private roadY(p: Point, under = false, y?: number) {
-    return (this.highway && highwayHeight(this.highway, p, y)) ?? underpassHeight(this.unders, p, under) ?? 0;
+    return (this.highway && highwayHeight(this.highway, p, y)) ?? (this.suburbs && suburbHeight(this.suburbs, p)) ?? underpassHeight(this.unders, p, under) ?? 0;
   }
 
   // 這台車在不在地下道下層：自己開的照 driving.under，車流照車道，停著的在坑道裡算
@@ -4332,6 +4552,8 @@ export class CityScene {
   private groundAt(p: Point, y?: number) {
     const hw = this.highway && highwayHeight(this.highway, p, y);
     if (hw != null) return hw;
+    const sub = this.suburbs && suburbHeight(this.suburbs, p);
+    if (sub != null) return sub;
     // 地下道坑道（S35；路口那格回地面，下層要另外照 roadY 算）
     const dip = underpassHeight(this.unders, p, false);
     if (dip != null) return dip;
@@ -4485,6 +4707,8 @@ export class CityScene {
     if (this.decorKit) disposeKit(this.decorKit);
     if (this.snackKit) disposeKit(this.snackKit);
     if (this.vendKit) disposeKit({ v: this.vendKit });
+    if (this.sacredKit) disposeKit(this.sacredKit);
+    this.dropSuburbs();
     for (const o of this.vendProps) dropModel(this.scene, o);
     if (this.carKit) disposeKit(this.carKit);
     if (this.roadKit) disposeKit(this.roadKit);
@@ -5509,6 +5733,7 @@ export class CityScene {
     this.updatePlane(dt);
     this.updateGrenades(dt);
     this.updateVends();
+    this.updateLots();
     // 燈號、車流用電腦時間（S32：每個分頁的燈號要一樣，performance.now 每個分頁從開啟時算起）
     const wall = Date.now() / 1000;
     this.updateSignals(wall);
