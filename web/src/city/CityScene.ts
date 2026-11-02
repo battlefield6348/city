@@ -802,27 +802,31 @@ const SNACK_MODELS: Record<Snack, string> = {
 };
 // 販賣機（S37）：Kenney Mini Arcade（CC0），原始高 0.75，縮到約 1.8 公尺
 const VEND_URL = `${import.meta.env.BASE_URL}models/mini-arcade/vending-machine.glb`;
-// 直升機、客機、小飛機（S41，使用者挑的 Poly Pizza 模型，CC-BY 3.0，作者見 License.txt）
-const AIRCRAFT_URL = `${import.meta.env.BASE_URL}models/poly-pizza/`;
+// 使用者挑的 Poly Pizza 模型（S41 起：直升機、飛機、摩托車、警車、跑車；授權與作者見 License.txt）
+const POLY_URL = `${import.meta.env.BASE_URL}models/poly-pizza/`;
 type AircraftKit = { heli: HeliKit; airliner: ModelPart[]; plane: ModelPart[] };
 const disposeAircraft = (k: AircraftKit) => [k.heli.body, k.heli.rotor, k.airliner, k.plane].forEach(disposeParts);
 const VEND_SCALE = 0.64;
 const VEND_HEIGHT = 0.48;
 const VEND_SHAKE = 0.25; // 被打一拳晃多久（秒）
-const CAR_MODELS = ['sedan', 'taxi', 'suv', 'van', 'hatchback-sports', 'police', 'delivery'];
+// 車流的汽車款式（新款只往後加：車款編號在線上同步）；supercar（S44）是使用者加的跑車
+const CAR_MODELS = ['sedan', 'taxi', 'suv', 'van', 'hatchback-sports', 'police', 'delivery', 'supercar'];
+// 不是 Kenney Car Kit 的汽車（S44，使用者挑的 Poly Pizza 模型）：機頭都朝 +z，載入後照 CAR_SCALE 換算成這個全長（Kenney 的轎車約 1.15）
+const POLY_CARS: Record<string, number> = { police: 1.25, supercar: 1.2 };
 // 摩托車（S42，使用者挑的 Poly Pizza「Motorcycle」by Poly by Google，CC-BY 3.0）排在汽車後面，車款編號是 MOTO_VARIANT；車流只生 CAR_MODELS
 const VEHICLES = [...CAR_MODELS, 'motorcycle'];
+if (VEHICLES[MOTO_VARIANT] !== 'motorcycle') throw new Error('drive.ts 的 MOTO_VARIANT 要跟著 CAR_MODELS 改'); // 加車款時提醒
 export const CAR_VARIANTS = VEHICLES.length;
 const SEAT_Y = 0.1; // 騎士、後座的腳底離路面多高（坐姿動作的原點在腳底）
 const PILLION_BACK = 0.14; // 後座比騎士往後多少
 const PARKED_LEAN = -0.15; // 停著的摩托車用側柱往左斜
 const MOTO_SEATS = 1; // 摩托車除了騎士只坐一個人
 
-// 摩托車模型：原始機頭朝 −z，轉 180 度、照車的縮放換算到全長 2 × MOTO 半長、輪子底在 0
-function fitMoto(meshes: KitMesh[]): KitMesh[] {
-  const fit = fitMatrix(meshes, Math.PI, (2 * MOTO.body.len) / CAR_SCALE);
+// 不是 Kenney 的車：轉 yaw 讓機頭朝 +z、照車的縮放 CAR_SCALE 換算到全長 length、輪子底在 0（摩托車原始機頭朝 −z）
+const fitVehicle = (yaw: number, length: number) => (meshes: KitMesh[]): KitMesh[] => {
+  const fit = fitMatrix(meshes, yaw, length / CAR_SCALE);
   return meshes.map((km) => ({ ...km, geo: km.geo.applyMatrix4(fit) }));
-}
+};
 const CAR_SCALE = 0.45;
 // 換成類型色的色格（欄, 列；色票 8 欄 × 4 列）：Suburban 的綠屋頂；Commercial 的一樓底座與屋頂面（深灰）、遮雨棚（綠）。
 // 牆的白、窗框的灰紫不動，看起來跟官網一樣，只有點綴帶類型色（查證見設計文件 S21「開工前提查證結果」）
@@ -1220,13 +1224,14 @@ export class CityScene {
       .then((decor) => this.useKit(Object.fromEntries(kinds.map((k, i) => [k, decor[i]!])) as DecorKit, disposeKit, (k) => (this.decorKit = k)))
       .catch((err) => console.error('街景裝飾模型載入失敗，不畫樹', err));
     // 摩托車載入失敗只是沒有摩托車（停車點照樣有，但看不到），不拖累汽車
-    const moto = loadMeshes(loader, `${AIRCRAFT_URL}motorcycle.glb`)
-      .then(fitMoto)
+    const moto = loadMeshes(loader, `${POLY_URL}motorcycle.glb`)
+      .then(fitVehicle(Math.PI, 2 * MOTO.body.len))
       .catch((err) => (console.error('摩托車模型載入失敗', err), null));
-    Promise.all([...CAR_MODELS.map((m) => loadMeshes(loader, `${CAR_URL}${m}.glb`)), moto])
+    const car = (m: string) => (POLY_CARS[m] ? loadMeshes(loader, `${POLY_URL}${m}.glb`).then(fitVehicle(0, POLY_CARS[m]!)) : loadMeshes(loader, `${CAR_URL}${m}.glb`));
+    Promise.all([...CAR_MODELS.map(car), moto])
       .then((all) => this.useKit(Object.fromEntries(VEHICLES.flatMap((m, i) => (all[i] ? [[m, all[i]]] : []))), disposeKit, (k) => (this.carKit = k)))
       .catch((err) => console.error('車的模型載入失敗，路上不畫車', err));
-    Promise.all(['helicopter', 'airliner', 'jet'].map((n) => loadMeshes(loader, `${AIRCRAFT_URL}${n}.glb`)))
+    Promise.all(['helicopter', 'airliner', 'jet'].map((n) => loadMeshes(loader, `${POLY_URL}${n}.glb`)))
       .then(([h, a, j]) => {
         const kit = { heli: heliKit(h!), airliner: airlinerKit(a!), plane: smallPlaneKit(j!) };
         // 客機跟著重建換；直升機、小飛機只建一次，已經放上去的就地換模型
