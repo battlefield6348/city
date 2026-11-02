@@ -4,42 +4,49 @@
 // （方框照車身外框長大，斜著時比車身大一圈，轉彎容易卡住，使用者回報）。
 // 同一個水平位置可能有上下兩層（交流道道路從橋面下穿過）：高度與碰撞都要給「腳下現在多高」，只算同一層。
 import type { CityLayout } from './layout';
+import { ROAD } from './layout';
 import { walkBounds, type Box, type Point } from './walk';
 
 export const HIGHWAY_HEIGHT = 1.2; // 高架高度（約 4.5 公尺）
+export const TRUNK_HEIGHT = 2.6; // 橫貫線高度（約 10 公尺：路燈頂 2.0，橋面底要高過它）
 export const HIGHWAY_GAP = 8; // 城市外緣到高架內緣的空地（內側匝道在這裡爬升；高架外側也留這麼寬給外側匝道）
 export const DECK_WIDTH = 3; // 高架路面寬（雙向各一線，約 11 公尺）
 export const MEDIAN = 0.2; // 中央分隔島：兩個方向各走一邊，跨不過去
-export const RAMP_WIDTH = 1.6; // 匝道、交流道道路寬
 export const CORNER = 8; // 高架轉角的圓弧半徑（中心線）
+const LANE_WIDTH = (DECK_WIDTH - MEDIAN) / 2; // 高架每個方向的寬（分隔島一邊一條）
+export const RAMP_WIDTH = LANE_WIDTH; // 匝道、交流道道路寬：跟高架一個方向一樣寬，加減速車道收進去剛好是那條車道
 const MIN_SIDE = 30; // 城市兩邊都至少這麼長才蓋（小城市不蓋）
 const EXIT_EVERY = 45; // 每邊每這麼長一個交流道（至少一個）
 const RAMP_START = 2.8; // 內側匝道從交流道道路分出去的地方離城市外緣多遠（外側匝道離高架外緣 HIGHWAY_GAP − 這個）
 const RAMP_REACH = 11; // 匝道爬到橋面高度、貼到橋面邊的地方離交流道中心多遠（沿高架方向）
-const MERGE = 5; // 貼著橋面平行的加減速車道多長：同高度、中間沒有擋牆，車在這段併進去或分出來
-const RISE_SAMPLES = 24;
-const MERGE_SAMPLES = 4;
-const OVERLAP = 0.7; // 加減速車道往橋面裡疊這麼多：碰撞邊界各往內縮人車半寬，只是貼著的話中間有一條兩邊都不算的縫（大於兩倍車半寬）
-const LEVEL_STEP = 0.4; // 腳下換到別的路面時最多差多少（高架下的道路與橋面差一整層，不會互相跳）
+const TAPER = 6.5; // 加減速車道多長：從貼著橋面邊、同高度，斜斜地整條收進那個方向的車道（外緣剛好收到橋面邊，使用者回報方方的一塊凸在旁邊不順）
+const CLEAR = 0.3; // 爬升、下降時離旁邊橋面的縫
+const LOOP_R = 2.5; // 系統交流道的環道半徑（中心線）
+const TURN_R = 3; // 系統交流道左轉上橫貫線那個彎的半徑
+const LEVEL_STEP = 0.4; // 腳下換到別的路面時最多差多少（上下兩層差一整層，不會互相跳）
+const STEP = 0.5; // 帶狀路面取樣間距
 
 export type Side = 'n' | 's' | 'e' | 'w';
-// 一條帶狀路面（匝道、交流道道路）：中心線取樣、每點的路面高度、每點左右有沒有擋牆（左右照 ribbonNormal 的正負）
+// 一條帶狀路面：中心線取樣、每點的路面高度、每點兩側有沒有擋牆（[法線那側, 另一側]，法線見 ribbonNormal）
 export interface Ribbon {
-  kind: 'ramp' | 'cross'; // cross：交流道的地面道路，從城市外緣穿過高架下方到外側
-  side: Side;
+  kind: 'ramp' | 'cross' | 'trunk'; // cross：交流道的地面道路（從城市外緣穿過高架下方）；trunk：橫貫線與它的系統交流道
   pts: Point[];
   ys: number[];
+  width: number;
   walls: [boolean, boolean][];
+  box: Box; // 外框（含半寬），查詢時先用它排除
 }
 export interface Highway {
   city: Box; // 城市（含外圍道路）範圍，即 walkBounds
   hx: number; // 高架中心線（圓角矩形）的半寬、半深
   hz: number;
-  outer: Box; // 走路、開車的總邊界（高架加外側匝道）
+  outer: Box; // 走路、開車的總邊界（高架加所有帶狀路面）
   ribbons: Ribbon[];
+  trunk: { axis: 'x' | 'z'; at: number } | null; // 橫貫線沿哪個軸、在另一軸的哪裡（沿 z 就是 x = at）；城市太小或沒有一路通到底的路是 null
+  pillars: { x: number; z: number; y: number; city: boolean }[]; // 帶狀路面的橋墩（環線的照中心線另外放）；city：在城市裡，要擋人擋車
 }
 
-/** 取樣點 k 的水平法線（往前看的左邊；Ribbon.walls 的第一個是這邊）。 */
+/** 取樣點 k 的水平法線：切線 (tx, tz) 轉成 (−tz, tx)，往前看是右手邊（Ribbon.walls 的第一個是這邊）。 */
 export function ribbonNormal(pts: Point[], k: number): Point {
   const q = pts[Math.min(pts.length - 1, k + 1)]!;
   const o = pts[Math.max(0, k - 1)]!;
@@ -47,10 +54,168 @@ export function ribbonNormal(pts: Point[], k: number): Point {
   return { x: -(q.z - o.z) / l, z: (q.x - o.x) / l };
 }
 
+function ribbon(kind: Ribbon['kind'], pts: Point[], ys: number[], width: number): Ribbon {
+  const e = width / 2;
+  const box = { minX: Math.min(...pts.map((p) => p.x)) - e, maxX: Math.max(...pts.map((p) => p.x)) + e, minZ: Math.min(...pts.map((p) => p.z)) - e, maxZ: Math.max(...pts.map((p) => p.z)) + e };
+  return { kind, pts, ys, width, walls: [], box };
+}
+
+// 一段一段接起來的路徑：點與高度（高度之後照累積長度在兩個高度之間線性分配）
+class Path {
+  pts: Point[] = [];
+  constructor(start: Point) {
+    this.pts.push(start);
+  }
+  private get last() {
+    return this.pts[this.pts.length - 1]!;
+  }
+  to(p: Point) {
+    const a = this.last;
+    const n = Math.max(1, Math.ceil(Math.hypot(p.x - a.x, p.z - a.z) / STEP));
+    for (let k = 1; k <= n; k++) this.pts.push({ x: a.x + ((p.x - a.x) * k) / n, z: a.z + ((p.z - a.z) * k) / n });
+    return this;
+  }
+  // 三次貝茲：從現在的點出發，c1、c2 是控制點
+  bez(c1: Point, c2: Point, p: Point) {
+    const a = this.last;
+    const n = Math.max(4, Math.ceil((Math.hypot(c1.x - a.x, c1.z - a.z) + Math.hypot(c2.x - c1.x, c2.z - c1.z) + Math.hypot(p.x - c2.x, p.z - c2.z)) / STEP));
+    for (let k = 1; k <= n; k++) {
+      const t = k / n;
+      const u = 1 - t;
+      const f = (w: number, x: number, y: number, z: number) => u * u * u * w + 3 * u * u * t * x + 3 * u * t * t * y + t * t * t * z;
+      this.pts.push({ x: f(a.x, c1.x, c2.x, p.x), z: f(a.z, c1.z, c2.z, p.z) });
+    }
+    return this;
+  }
+  // 繞 c 轉圓弧，從 a0 轉到 a1（角度照 (cos, sin) 量在 x、z 上）
+  arc(c: Point, r: number, a0: number, a1: number) {
+    const n = Math.max(4, Math.ceil((Math.abs(a1 - a0) * r) / STEP));
+    for (let k = 1; k <= n; k++) {
+      const a = a0 + ((a1 - a0) * k) / n;
+      this.pts.push({ x: c.x + r * Math.cos(a), z: c.z + r * Math.sin(a) });
+    }
+    return this;
+  }
+  get length() {
+    return this.pts.length;
+  }
+}
+
+// 照累積長度給高度：marks 是 [取樣點編號, 高度]，中間線性
+function heights(pts: Point[], marks: [number, number][]): number[] {
+  const s = [0];
+  for (let k = 1; k < pts.length; k++) s.push(s[k - 1]! + Math.hypot(pts[k]!.x - pts[k - 1]!.x, pts[k]!.z - pts[k - 1]!.z));
+  return pts.map((_, k) => {
+    let i = 0;
+    while (i + 1 < marks.length && marks[i + 1]![0] <= k) i++;
+    const [k0, y0] = marks[i]!;
+    const next = marks[i + 1];
+    if (!next || k <= k0) return y0;
+    const [k1, y1] = next;
+    return y0 + ((y1 - y0) * (s[k]! - s[k0]!)) / (s[k1]! - s[k0]! || 1);
+  });
+}
+
+// 橫貫線一端的局部座標：u 沿橫貫線往外（往環線）、v 是往外看的右手邊；world(u, v) 是世界座標（右轉 90 度旋轉，不是鏡射，靠右行駛才不會反過來）
+interface Frame {
+  world: (u: number, v: number) => Point;
+  R: number; // 環線中心線離城市中心多遠（沿 u）
+  side: Side;
+  lat: (v: number) => number; // 局部 v 在這一邊的沿邊座標（跟菱形交流道的 c 同一個量）
+}
+
+// 沿城市較長那邊、離中心最近、而且整條路兩側都沒有街區擋住的那條路（外圍道路不算）；
+// 較長那邊沒有這種路就換另一邊（街區一排一排擺，東西向的路一定通到底、南北向的常常被下一排擋住）；都沒有回 null
+function trunkLine(layout: CityLayout, city: Box): Highway['trunk'] {
+  const long = city.maxZ - city.minZ > city.maxX - city.minX ? 'z' : 'x';
+  const half = ROAD / 2;
+  const line = (axis: 'x' | 'z') => {
+    const edge = (axis === 'z' ? city.maxX : city.maxZ) - ROAD;
+    const at = layout.roads
+      .filter((r) => (axis === 'z' ? r.x1 === r.x2 : r.z1 === r.z2))
+      .map((r) => (axis === 'z' ? r.x1 : r.z1))
+      .filter((c) => Math.abs(c) < edge)
+      .filter((c) => layout.districts.every((d) => (axis === 'z' ? d.x >= c + half || d.x + d.width <= c - half : d.z >= c + half || d.z + d.depth <= c - half)))
+      .sort((a, b) => Math.abs(a) - Math.abs(b))[0];
+    return at === undefined ? null : { axis, at };
+  };
+  return line(long) ?? line(long === 'z' ? 'x' : 'z');
+}
+
+/**
+ * 橫貫線的一端（S39）：橫貫線兩個方向（各 LANE_WIDTH、中間空出分隔島）與 T 型系統交流道（靠右行駛）：
+ * 往外的那個方向右轉從城市這側分出去、下到環線內側車道；環線內側車道右轉同樣從城市這側爬上來；
+ * 往外左轉：直接跨過環線、在外面繞 270 度的環道下來、併進外側車道（環道從自己的入口上方跨過）；
+ * 外側車道左轉上來：在環道外面繞過去、邊走邊爬，再左轉跨過環線接上往內的方向。
+ * 交叉的地方都是一上一下（高架 1.2、橫貫線 2.6）。回這一端的帶狀路面與用到的 v 範圍。
+ */
+function trunkEnd(f: Frame, cityEdge: number): { ribbons: Ribbon[]; vmin: number; vmax: number } {
+  const H = HIGHWAY_HEIGHT;
+  const T = TRUNK_HEIGHT;
+  const lw = LANE_WIDTH / 2;
+  const rw = RAMP_WIDTH / 2;
+  const lane = MEDIAN / 2 + lw; // 兩個方向的中心線離分隔島中心
+  const W = f.world;
+  const eIn = f.R - DECK_WIDTH / 2;
+  const eOut = f.R + DECK_WIDTH / 2;
+  const out: Ribbon[] = [];
+  const add = (kind: Ribbon['kind'], p: Path, marks: [number, number][], width: number) => out.push(ribbon(kind, p.pts, heights(p.pts, marks), width));
+  // 往外的方向：跨過環線，外面繞 270 度環道（+u 右轉到 −v）邊繞邊下來，接著往 −v 從橫貫線下方穿過、併進外側車道
+  const adjOut = eOut + lw + CLEAR;
+  const u1 = adjOut + LOOP_R; // 環道起點
+  const a = new Path(W(-0.5, lane)).to(W(u1, lane)); // 從中心往回多 0.5：兩端各自的這一段在中間疊一點，接縫不會兩邊都不算
+  const loopStart = a.length - 1;
+  // 環道：圓心在 (u1, lane + LOOP_R)，從正上方（−v 那側）順時針（往 +v 轉）轉 270 度
+  const c = W(u1, lane + LOOP_R);
+  const ang = (u: number, v: number) => {
+    const p = W(u, v);
+    return Math.atan2(p.z - c.z, p.x - c.x);
+  };
+  const a0 = ang(u1, lane);
+  const a90 = ang(u1 + LOOP_R, lane + LOOP_R);
+  const turn = Math.atan2(Math.sin(a90 - a0), Math.cos(a90 - a0)); // +90 度在世界座標是正還是負
+  a.arc(c, LOOP_R, a0, a0 + 3 * turn);
+  const loopEnd = a.length - 1;
+  a.to(W(adjOut, -(lane + lw + 1.2)))
+    .to(W(eOut + lw, -(lane + lw + 2.7)))
+    .to(W(eOut - lw, -(lane + lw + 2.7 + TAPER)));
+  add('trunk', a, [[0, T], [loopStart, T], [loopEnd, H]], LANE_WIDTH);
+  // 外側車道左轉上來（往內的方向）：從環道南邊的外側車道分出去，繞到環道外面往 −v 走、邊走邊爬，左轉跨過環線
+  const uc = u1 + LOOP_R + lw + rw + 1 + TURN_R; // 繞過環道外側那段的 u
+  const vT = lane + 2 * LOOP_R + lw + 1.5; // 繞過去之前要先閃開環道（環道最遠到 lane + 2 LOOP_R）
+  const vS = vT + 10;
+  const v4 = vS + 1.5 + TAPER;
+  const b = new Path(W(eOut - lw, v4)).to(W(eOut + lw, vS + 1.5)).to(W(adjOut, vS));
+  const climb = b.length - 1;
+  b.bez(W(adjOut, vS - 5), W(uc, vT + 5), W(uc, vT)).to(W(uc, -lane + TURN_R));
+  const cb = W(uc - TURN_R, -lane + TURN_R);
+  const b0 = Math.atan2(W(uc, 0).z - W(uc - TURN_R, 0).z, W(uc, 0).x - W(uc - TURN_R, 0).x);
+  const bTurn = Math.atan2(W(0, -1).z - W(0, 0).z, W(0, -1).x - W(0, 0).x) - b0;
+  b.arc(cb, TURN_R, b0, b0 + Math.atan2(Math.sin(bTurn), Math.cos(bTurn)));
+  const top = b.length - 1;
+  b.to(W(-0.5, -lane));
+  add('trunk', b, [[0, H], [climb, H], [top, T]], LANE_WIDTH);
+  // 城市這側的右轉：往外的方向分出去、下到內側車道（+v）；內側車道爬上來接往內的方向（−v，同一條的鏡射）
+  const adjIn = eIn - rw - CLEAR;
+  const vE = DECK_WIDTH / 2 + rw + CLEAR + 8.4;
+  for (const s of [1, -1]) {
+    const r = new Path(W(cityEdge - 4, s * lane))
+      .to(W(cityEdge + 2.5, s * (DECK_WIDTH / 2 + rw)))
+      .to(W(cityEdge + 4, s * (DECK_WIDTH / 2 + rw + CLEAR)));
+    const down = r.length - 1;
+    r.bez(W(cityEdge + 6, s * (DECK_WIDTH / 2 + rw + CLEAR)), W(adjIn, s * (vE - 4)), W(adjIn, s * vE));
+    const low = r.length - 1;
+    r.to(W(eIn - rw, s * (vE + 1.5))).to(W(eIn + rw, s * (vE + 1.5 + TAPER)));
+    add('ramp', r, [[0, T], [down, T], [low, H]], RAMP_WIDTH);
+  }
+  return { ribbons: out, vmin: -(vE + 1.5 + TAPER), vmax: v4 };
+}
+
 /**
  * 這座城市的高架；太小（任一邊不到 MIN_SIDE）不蓋，回 null。交流道數照每邊長度：每 EXIT_EVERY 一個、平均分布。
  * 交流道是菱形（使用者要求仿現實）：一條地面道路從城市外緣穿過高架下方到外側，高架兩側各一上一下兩條匝道——
  * 中央有分隔島，內側匝道只接內側車道、外側匝道只接外側車道，兩條都是同方向分流、匯流，不會像路口一樣隨便轉。
+ * 橫貫線（S39）：沿城市較長那邊（那邊沒有一路通到底的路就換另一邊），在中間那條路正上方，兩端用系統交流道接環線，城裡不設出入口；兩端的環線直線段放得下才蓋。
  */
 export function highwayFor(layout: CityLayout): Highway | null {
   const city = walkBounds(layout);
@@ -59,22 +224,47 @@ export function highwayFor(layout: CityLayout): Highway | null {
   if (w < MIN_SIDE || d < MIN_SIDE) return null;
   const hx = city.maxX + HIGHWAY_GAP + DECK_WIDTH / 2;
   const hz = city.maxZ + HIGHWAY_GAP + DECK_WIDTH / 2;
-  const e = DECK_WIDTH / 2 + HIGHWAY_GAP - RAMP_START + RAMP_WIDTH / 2; // 外側匝道與交流道道路伸到高架中心線外這麼遠
-  const outer = { minX: -hx - e, maxX: hx + e, minZ: -hz - e, maxZ: hz + e };
   const ribbons: Ribbon[] = [];
+  // 橫貫線：兩端各一個局部座標（東端 u = +x、v = +z，其他三端是它轉 90 度的倍數）
+  let trunk = trunkLine(layout, city);
+  const keepOut = new Map<Side, [number, number]>(); // 系統交流道占掉的沿邊範圍，菱形交流道避開
+  if (trunk) {
+    const t = trunk;
+    const ends: Frame[] =
+      t.axis === 'x'
+        ? [
+            { side: 'e', R: hx, world: (u, v) => ({ x: u, z: t.at + v }), lat: (v) => t.at + v },
+            { side: 'w', R: hx, world: (u, v) => ({ x: -u, z: t.at - v }), lat: (v) => t.at - v }
+          ]
+        : [
+            { side: 's', R: hz, world: (u, v) => ({ x: t.at - v, z: u }), lat: (v) => t.at - v },
+            { side: 'n', R: hz, world: (u, v) => ({ x: t.at + v, z: -u }), lat: (v) => t.at + v }
+          ];
+    const straight = (t.axis === 'x' ? hz : hx) - CORNER; // 兩端那一邊的環線直線段（沿邊座標 ±這個）
+    const built = ends.map((f) => ({ f, ...trunkEnd(f, f.R - DECK_WIDTH / 2 - HIGHWAY_GAP) }));
+    if (built.every(({ f, vmin, vmax }) => Math.max(Math.abs(f.lat(vmin)), Math.abs(f.lat(vmax))) <= straight - 1)) {
+      for (const { f, ribbons: rs, vmin, vmax } of built) {
+        ribbons.push(...rs);
+        const [l0, l1] = [f.lat(vmin), f.lat(vmax)].sort((p, q) => p - q) as [number, number];
+        keepOut.set(f.side, [l0 - 4, l1 + 4]);
+      }
+    } else trunk = null;
+  }
   const along = (len: number, lo: number) => {
     const n = Math.max(1, Math.round(len / EXIT_EVERY));
     return Array.from({ length: n }, (_, i) => lo + (len * (i + 0.5)) / n);
   };
-  // 一個交流道：沿邊位置 c；a 是沿邊座標、b 是離城市中心的距離（往外為正），P 換成世界座標
+  // 一個菱形交流道：沿邊位置 c；a 是沿邊座標、b 是離城市中心的距離（往外為正），P 換成世界座標
   const exit = (side: Side, c: number) => {
+    const ko = keepOut.get(side);
+    if (ko && c + RAMP_REACH + TAPER >= ko[0] && c - RAMP_REACH - TAPER <= ko[1]) return;
     const alongX = side === 'n' || side === 's';
     const out = side === 'n' || side === 'w' ? -1 : 1;
     const P = (a: number, b: number): Point => (alongX ? { x: a, z: out * b } : { x: out * b, z: a });
     const R = alongX ? hz : hx; // 高架中心線
     const cityEdge = R - DECK_WIDTH / 2 - HIGHWAY_GAP;
-    const farEnd = R + e - RAMP_WIDTH / 2;
-    ribbons.push({ kind: 'cross', side, pts: [P(c, cityEdge), P(c, farEnd)], ys: [0, 0], walls: [[false, false], [false, false]] });
+    const farEnd = R + DECK_WIDTH / 2 + HIGHWAY_GAP - RAMP_START;
+    ribbons.push(ribbon('cross', [P(c, cityEdge), P(c, farEnd)], [0, 0], RAMP_WIDTH));
     // 內側：從交流道道路分出去、貼到橋面內緣；外側同樣、貼到橋面外緣
     const sides = [
       { start: cityEdge + RAMP_START, lane: R - DECK_WIDTH / 2 - RAMP_WIDTH / 2, deck: 1 },
@@ -82,35 +272,12 @@ export function highwayFor(layout: CityLayout): Highway | null {
     ];
     for (const { start, lane, deck } of sides) {
       for (const dir of [-1, 1]) {
-        // 三次貝茲：沿著高架方向分出去、爬升、靠過去，最後跟橋面平行（控制點都在 lane 這側，不會先碰到橋面）
-        const p0 = P(c, start);
-        const p1 = P(c + dir * 4, start);
-        const p2 = P(c + dir * (RAMP_REACH - 5), lane);
-        const p3 = P(c + dir * RAMP_REACH, lane);
-        const pts: Point[] = [];
-        const ys: number[] = [];
-        for (let k = 0; k <= RISE_SAMPLES; k++) {
-          const t = k / RISE_SAMPLES;
-          const u = 1 - t;
-          const f = (a: number, b: number, cc: number, dd: number) => u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * cc + t * t * t * dd;
-          pts.push({ x: f(p0.x, p1.x, p2.x, p3.x), z: f(p0.z, p1.z, p2.z, p3.z) });
-          ys.push(t * HIGHWAY_HEIGHT);
-        }
-        for (let k = 1; k <= MERGE_SAMPLES; k++) {
-          pts.push(P(c + dir * (RAMP_REACH + (MERGE * k) / MERGE_SAMPLES), lane + deck * OVERLAP * Math.min(1, (2 * k) / MERGE_SAMPLES)));
-          ys.push(HIGHWAY_HEIGHT);
-        }
-        // 擋牆：離地才有；靠橋面那側到了橋面高度就拿掉（加減速車道）
-        const toDeck = P(0, deck);
-        const base = P(0, 0);
-        const walls = pts.map((_, k): [boolean, boolean] => {
-          const n = ribbonNormal(pts, k);
-          const leftIsDeck = n.x * (toDeck.x - base.x) + n.z * (toDeck.z - base.z) > 0;
-          const up = ys[k]! > 0.05;
-          const open = k >= RISE_SAMPLES;
-          return [up && !(open && leftIsDeck), up && !(open && !leftIsDeck)];
-        });
-        ribbons.push({ kind: 'ramp', side, pts, ys, walls });
+        // 三次貝茲：沿著高架方向分出去、爬升、靠過去，最後貼著橋面邊（控制點都在 lane 這側，不會先碰到橋面）；
+        // 接著加減速車道斜斜地收進橋面那個方向的車道
+        const p = new Path(P(c, start)).bez(P(c + dir * 4, start), P(c + dir * (RAMP_REACH - 5), lane), P(c + dir * RAMP_REACH, lane));
+        const top = p.length - 1;
+        p.to(P(c + dir * (RAMP_REACH + TAPER), lane + deck * RAMP_WIDTH));
+        ribbons.push(ribbon('ramp', p.pts, heights(p.pts, [[0, 0], [top, HIGHWAY_HEIGHT]]), RAMP_WIDTH));
       }
     }
   };
@@ -122,7 +289,49 @@ export function highwayFor(layout: CityLayout): Highway | null {
     exit('w', z);
     exit('e', z);
   }
-  return { city, hx, hz, outer, ribbons };
+  const e = DECK_WIDTH / 2;
+  const outer = { minX: -hx - e, maxX: hx + e, minZ: -hz - e, maxZ: hz + e };
+  for (const r of ribbons) {
+    outer.minX = Math.min(outer.minX, r.box.minX);
+    outer.maxX = Math.max(outer.maxX, r.box.maxX);
+    outer.minZ = Math.min(outer.minZ, r.box.minZ);
+    outer.maxZ = Math.max(outer.maxZ, r.box.maxZ);
+  }
+  const hw: Highway = { city, hx, hz, outer, ribbons, trunk, pillars: [] };
+  // 擋牆：離地的路面邊上，外面不是同高度的路面就有（加減速車道、橫貫線分隔島兩邊照這個自動決定）
+  for (const r of ribbons) {
+    r.walls = r.pts.map((p, k): [boolean, boolean] => {
+      const y = r.ys[k]!;
+      if (y <= 0.05) return [false, false];
+      const n = ribbonNormal(r.pts, k);
+      const open = (s: number) => {
+        const q = { x: p.x + n.x * s * (r.width / 2 + 0.15), z: p.z + n.z * s * (r.width / 2 + 0.15) };
+        return surfaces(hw, q, 0, true).some((h) => Math.abs(h - y) < 0.05);
+      };
+      return [!open(1), !open(-1)];
+    });
+  }
+  // 橋墩：帶狀路面每 3 單位一根，底下有別的路面、在城市裡（街道上）不放；橫貫線在城裡改放在分隔島下面，路口不放
+  const intersections = layout.intersections;
+  for (const r of ribbons) {
+    for (let k = 3; k < r.pts.length; k += 6) {
+      const p = r.pts[k]!;
+      const y = r.ys[k]!;
+      if (y < 0.4 || inside(p, city) || surfaces(hw, p, 0, false).some((h) => h < y - 0.3)) continue;
+      hw.pillars.push({ x: p.x, z: p.z, y, city: false });
+    }
+  }
+  if (trunk) {
+    const t = trunk;
+    const lo = t.axis === 'x' ? city.minX : city.minZ;
+    const hi = t.axis === 'x' ? city.maxX : city.maxZ;
+    for (let s = lo + 2.5; s < hi; s += 5) {
+      const p = t.axis === 'x' ? { x: s, z: t.at } : { x: t.at, z: s };
+      if (intersections.some((i) => Math.hypot(i.x - p.x, i.z - p.z) < ROAD / 2 + 0.8)) continue;
+      hw.pillars.push({ ...p, y: TRUNK_HEIGHT, city: true });
+    }
+  }
+  return hw;
 }
 
 const inside = (p: Point, b: Box, m = 0) => p.x >= b.minX + m && p.x <= b.maxX - m && p.z >= b.minZ + m && p.z <= b.maxZ - m;
@@ -153,7 +362,7 @@ function nearestOn(r: Ribbon, p: Point) {
 
 // 在帶狀路面上（離中心線 RAMP_WIDTH / 2 − m 內、不在頭尾的延長線上）時的路面高度，不在回 null
 function ribbonHeight(r: Ribbon, n: ReturnType<typeof nearestOn>, m: number): number | null {
-  if (n.d > RAMP_WIDTH / 2 - m || (n.i === 0 && n.f === 0) || (n.i === r.pts.length - 2 && n.f === 1)) return null;
+  if (n.d > r.width / 2 - m || (n.i === 0 && n.f === 0) || (n.i === r.pts.length - 2 && n.f === 1)) return null;
   return r.ys[n.i]! + (r.ys[n.i + 1]! - r.ys[n.i]!) * n.f;
 }
 
@@ -163,6 +372,7 @@ function surfaces(hw: Highway, p: Point, m: number, walk: boolean): number[] {
   const ring = Math.abs(ringOffset(hw, p));
   if (ring <= DECK_WIDTH / 2 - m && (!walk || ring >= MEDIAN / 2 + m)) hs.push(HIGHWAY_HEIGHT);
   for (const r of hw.ribbons) {
+    if (!inside(p, r.box)) continue;
     const h = ribbonHeight(r, nearestOn(r, p), m);
     if (h !== null) hs.push(h);
   }
@@ -190,7 +400,9 @@ export function highwayHeight(hw: Highway, p: Point, y = Infinity): number | nul
  * 每格的位移很小，推到最近的那一塊就是沿著邊滑，不會卡住。
  */
 export function keepOnRoad(hw: Highway, p: Point, m: number, y: number): Point {
-  const ok = (q: Point) => (y <= LEVEL_STEP && inside(q, hw.city)) || surfaces(hw, q, m, true).some((h) => Math.abs(h - y) <= LEVEL_STEP);
+  // 自己這一點與前後左右各 m 都在同一層的路面上（不分哪一塊：匝道與橋面接起來的地方各自往內縮 m 的話，中間會有一條兩邊都不算的縫）
+  const on = (q: Point) => (y <= LEVEL_STEP && inside(q, hw.city)) || surfaces(hw, q, 0, true).some((h) => Math.abs(h - y) <= LEVEL_STEP);
+  const ok = (q: Point) => on(q) && on({ x: q.x + m, z: q.z }) && on({ x: q.x - m, z: q.z }) && on({ x: q.x, z: q.z + m }) && on({ x: q.x, z: q.z - m });
   if (ok(p)) return p;
   const options: Point[] = [];
   // 城市：夾進城市範圍
@@ -207,10 +419,11 @@ export function keepOnRoad(hw: Highway, p: Point, m: number, y: number): Point {
     const to = Math.min(Math.max(ring, a), b);
     options.push({ x: p.x - (gx / g) * (ring - to), z: p.z - (gz / g) * (ring - to) });
   }
-  // 帶狀路面：推回離中心線 RAMP_WIDTH / 2 − m
+  // 帶狀路面（附近的）：推回離中心線半寬 − m
   for (const r of hw.ribbons) {
+    if (!inside(p, r.box, -1)) continue;
     const n = nearestOn(r, p);
-    const k = n.d > 1e-9 ? (RAMP_WIDTH / 2 - m - 1e-6) / n.d : 0;
+    const k = n.d > 1e-9 ? (r.width / 2 - m - 1e-6) / n.d : 0;
     options.push({ x: n.x + (p.x - n.x) * k, z: n.z + (p.z - n.z) * k });
   }
   const dist = (q: Point) => Math.hypot(q.x - p.x, q.z - p.z);

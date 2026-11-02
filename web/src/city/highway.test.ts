@@ -1,9 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import type { CityLayout } from './layout';
-import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT as H, highwayFor, highwayHeight, keepOnRoad, MEDIAN, RAMP_WIDTH, ribbonNormal, ringOffset } from './highway';
+import type { IssueSummary } from '@/api/issues';
+import { layoutCity, ROAD, type CityLayout } from './layout';
+import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT as H, highwayFor, highwayHeight, keepOnRoad, MEDIAN, RAMP_WIDTH, ribbonNormal, ringOffset, TRUNK_HEIGHT } from './highway';
 
-// walkBounds 只看寬深（再加外圍道路）
-const city = (width: number, depth: number) => ({ width, depth }) as CityLayout;
+// walkBounds 只看寬深（再加外圍道路）；沒有路，不蓋橫貫線
+const city = (width: number, depth: number) => ({ width, depth, roads: [], districts: [], intersections: [] }) as unknown as CityLayout;
+
+// 固定種子的亂數城市（同 traffic.test）
+function cities(count: number): CityLayout[] {
+  let seed = 7;
+  const rand = (max: number) => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed % max;
+  };
+  return Array.from({ length: count }, () => {
+    let n = 0;
+    const issue = (type: IssueSummary['type'], parent: string | null): IssueSummary => {
+      n++;
+      return { key: `IINI-${n}`, type, status: 'done', priority: 'medium', summary: '', parent_key: parent, assignee_id: null, reporter_id: null, labels: [], due_date: null, sprint_id: null, story_points: null, children_total: 0, children_done: 0, created_at: '', updated_at: '', deleted_at: null };
+    };
+    const list: IssueSummary[] = [];
+    const epics = 3 + rand(10);
+    for (let e = 0; e < epics; e++) list.push(issue('epic', null));
+    for (let e = 0; e < epics; e++) for (let i = 0, k = 4 + rand(25); i < k; i++) list.push(issue('story', `IINI-${e + 1}`));
+    return layoutCity(list);
+  });
+}
 const ramps = (hw: NonNullable<ReturnType<typeof highwayFor>>) => hw.ribbons.filter((r) => r.kind === 'ramp');
 const crosses = (hw: NonNullable<ReturnType<typeof highwayFor>>) => hw.ribbons.filter((r) => r.kind === 'cross');
 
@@ -36,7 +58,7 @@ describe('highwayFor（環城高架，S35）', () => {
       // 最後一段疊進橋面內緣或外緣（內側匝道接內側車道、外側接外側），沒有碰到分隔島
       const end = Math.abs(ringOffset(hw, r.pts[r.pts.length - 1]!));
       expect(end).toBeLessThan(DECK_WIDTH / 2 + RAMP_WIDTH / 2);
-      expect(end - RAMP_WIDTH / 2).toBeGreaterThan(MEDIAN / 2);
+      expect(end - RAMP_WIDTH / 2).toBeGreaterThanOrEqual(MEDIAN / 2 - 1e-6);
     }
     expect(highwayHeight(hw, { x: hw.city.minX - 3, z: hw.city.minZ - 3 })).toBeNull();
   });
@@ -51,12 +73,12 @@ describe('highwayFor（環城高架，S35）', () => {
           if (Math.abs(ringOffset(hw, q)) <= DECK_WIDTH / 2) expect(r.ys[k]).toBeCloseTo(H, 6);
         }
       });
-      // 加減速車道中間往橋面走過去
-      const k = r.pts.length - 2;
+      // 加減速車道一開始往橋面走過去，走到那個方向的車道中間
+      const k = r.ys.findIndex((y) => y >= H - 1e-9) + 3; // 進加減速車道 1.5（剛貼上那一點後面還是彎出去的匝道邊）
       const p = r.pts[k]!;
       const n = ribbonNormal(r.pts, k);
       const s = Math.abs(ringOffset(hw, { x: p.x + n.x, z: p.z + n.z })) < Math.abs(ringOffset(hw, p)) ? 1 : -1;
-      for (let d = 0; d <= RAMP_WIDTH / 2 + 0.3; d += 0.05) { // 走到內側車道中間（再過去是分隔島）
+      for (let d = 0; d <= RAMP_WIDTH; d += 0.05) {
         const q = { x: p.x + n.x * s * d, z: p.z + n.z * s * d };
         expect(keepOnRoad(hw, q, 0.3, H)).toEqual(q);
         expect(highwayHeight(hw, q, H)).toBeCloseTo(H, 6);
@@ -66,7 +88,7 @@ describe('highwayFor（環城高架，S35）', () => {
 
   it('交流道道路從橋面下穿過：在地面照地面、在橋面照橋面，兩層互不相通', () => {
     const hw = highwayFor(city(40, 40))!;
-    const c = crosses(hw).find((r) => r.side === 'n')!;
+    const c = crosses(hw).find((r) => r.pts[1]!.z < -hw.hz)!;
     const x = c.pts[0]!.x;
     const under = { x, z: -hw.hz - 0.8 }; // 外側車道正下方
     expect(highwayHeight(hw, under, 0)).toBe(0);
@@ -101,4 +123,58 @@ describe('highwayFor（環城高架，S35）', () => {
     const q = keepOnRoad(hw, { x: hw.city.maxX - 1, z: hw.city.maxZ + 0.2 }, m, 0);
     expect(q.z).toBeCloseTo(hw.city.maxZ, 5);
   });
+
+  describe('橫貫線（S39）', () => {
+    const built = cities(12)
+      .map((l) => ({ l, hw: highwayFor(l) }))
+      .filter((c) => c.hw?.trunk);
+
+    it('夠大的城市會蓋，走在中間那條路正上方（整條路兩側沒有街區、不是外圍道路）', () => {
+      expect(built.length).toBeGreaterThan(2);
+      for (const { l, hw } of built) {
+        const t = hw!.trunk!;
+        expect(Math.abs(t.at)).toBeLessThan((t.axis === 'z' ? hw!.city.maxX : hw!.city.maxZ) - ROAD);
+        for (const d of l.districts) {
+          const [lo, hi] = t.axis === 'z' ? [d.x, d.x + d.width] : [d.z, d.z + d.depth];
+          expect(hi <= t.at - ROAD / 2 || lo >= t.at + ROAD / 2).toBe(true);
+        }
+        // 城裡橫貫線正上方是橫貫線高度、底下是地面
+        const p = t.axis === 'z' ? { x: t.at + 0.8, z: 0 } : { x: 0, z: t.at + 0.8 };
+        expect(highwayHeight(hw!, p, TRUNK_HEIGHT)).toBe(TRUNK_HEIGHT);
+        expect(highwayHeight(hw!, p, 0)).toBeNull();
+      }
+    });
+
+    it('疊在一起的路面不是同一層（高度差很小、接起來的）就要差一整層，沒有半高不低的落差', () => {
+      const probes = [-1, 0, 0.6, 1.2, 1.9, 2.6, 3.4, Infinity];
+      for (const { hw } of built) {
+        const o = hw!.outer;
+        for (let x = o.minX; x <= o.maxX; x += 0.4)
+          for (let z = o.minZ; z <= o.maxZ; z += 0.4) {
+            const hs = [...new Set(probes.map((y) => highwayHeight(hw!, { x, z }, y) ?? 0))].sort((a, b) => a - b);
+            for (let i = 1; i < hs.length; i++) {
+              const d = hs[i]! - hs[i - 1]!;
+              if (d > 0.06 && hs[i]! > 0.4) expect(d, `(${x.toFixed(1)}, ${z.toFixed(1)}) ${hs.join(',')}`).toBeGreaterThan(1);
+            }
+          }
+      }
+    }, 30000); // 整座城每 0.4 一點掃過去，全部測試一起跑時會超過預設 5 秒
+
+    it('每條匝道、系統交流道的頭尾都接在同高度的路面上（環線、橫貫線、交流道道路或城市）', () => {
+      for (const { hw } of built) {
+        for (const r of hw!.ribbons.filter((q) => q.kind !== 'cross')) {
+          for (const [k, dir] of [[0, -1], [r.pts.length - 1, 1]] as const) {
+            const p = r.pts[k]!;
+            const o = r.pts[k - dir]!;
+            const l = Math.hypot(p.x - o.x, p.z - o.z);
+            const q = { x: p.x + ((p.x - o.x) / l) * 0.3, z: p.z + ((p.z - o.z) / l) * 0.3 };
+            const y = r.ys[k]!;
+            const h = highwayHeight(hw!, q, y) ?? 0;
+            expect(Math.abs(h - y), `${r.kind} ${k} (${p.x.toFixed(1)}, ${p.z.toFixed(1)}) ${y} → ${h}`).toBeLessThan(0.06);
+          }
+        }
+      }
+    });
+  });
 });
+

@@ -193,6 +193,7 @@ const HELI_PITCH = [-0.5, 1.2] as const; // 開直升機時滑鼠上下看的範
 const CAR_BOARD_SPEED = 0.5; // 別人的車慢到這個速度以下才上得去（當乘客）
 const SHOP_RANGE = 0.7; // 離武器店櫃台多近按 E 開得了
 const PILLAR_EVERY = 5; // 高架橋墩的間距
+const TRUNK_PIER = 0.1; // 橫貫線在街道上的橋墩半寬（立在路中間，車道離中心線 0.75）
 const HELI_TILT = 0.22; // 全速往前時機頭往下壓多少（弧度）
 const HELI_HALF_LEN = 1.15; // 機身加尾桿的半長、半寬（擋人擋車、子彈打不打得到）；方框中心在機身中心往後 HELI_BOX_BACK
 const HELI_HALF_W = 0.32;
@@ -1478,6 +1479,11 @@ export class CityScene {
     if (this.highway) {
       this.walkArea = this.highway.outer;
       this.addHighway(this.highway);
+      // 橫貫線（S39）在街道上的橋墩擋人擋車（方框不分高低：在橋面上貼著分隔島也會碰到，所以做得比分隔島外的車道窄）
+      const pier = (p: Point, r: number) => ({ minX: p.x - TRUNK_PIER - r, maxX: p.x + TRUNK_PIER + r, minZ: p.z - TRUNK_PIER - r, maxZ: p.z + TRUNK_PIER + r });
+      const piers = this.highway.pillars.filter((p) => p.city);
+      this.propBoxes.push(...piers.map((p) => pier(p, PLAYER_RADIUS)));
+      this.driveBoxes.push(...piers.map((p) => pier(p, 0)));
     }
     this.placeShotProps(layout);
     this.placeHeli(layout);
@@ -2599,8 +2605,8 @@ export class CityScene {
   }
 
   // 直升機腳下最高的地面或屋頂（機身範圍內，藍圖樓層不算）
-  private heliFloor = (p: Point) => {
-    let top = this.groundAt(p);
+  private heliFloor = (p: Point & { y?: number }) => {
+    let top = this.groundAt(p, p.y); // 有高度的（手榴彈、直升機）照自己的高度選層（S39 橫貫線底下的街道）
     for (const b of this.layout?.buildings ?? []) {
       if (b.builtFloors <= 0) continue;
       const h = b.size / 2 + HELI_RADIUS;
@@ -4116,8 +4122,6 @@ export class CityScene {
     ring(-half, half, T, H - T, [lambert(this.palette.road), lambert(concrete)]).castShadow = true; // 橋面
     ring(-MEDIAN / 2, MEDIAN / 2, 0.12, H, lambert('#b9bcc1')).castShadow = true; // 中央分隔島（S39）
     const crosses = hw.ribbons.filter((r) => r.kind === 'cross');
-    const merges = hw.ribbons.filter((r) => r.kind === 'ramp').flatMap((r) => r.pts.filter((_, k) => r.ys[k]! >= H));
-    const near = (p: Point, pts: Point[], r: number) => pts.some((q) => Math.hypot(p.x - q.x, p.z - q.z) < r);
     const onCross = (p: Point, r: number) => crosses.some((c) => {
       const [a, b] = c.pts as [Point, Point];
       const dx = b.x - a.x;
@@ -4125,16 +4129,19 @@ export class CityScene {
       const f = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz)));
       return Math.hypot(p.x - a.x - dx * f, p.z - a.z - dz * f) < r;
     });
-    // 兩側護欄：沿邊緣一小段一段排，加減速車道貼著橋面的地方留開口（匝道從這裡併進來）
+    // 兩側護欄：沿邊緣一小段一段排，外面貼著同高度的路面（加減速車道）就留開口
     const rails: Decor[] = [];
     for (const e of [-half + 0.03, half - 0.03]) {
+      const probe = rounded(new THREE.Path(), e + Math.sign(e) * 0.2);
       const edge = rounded(new THREE.Path(), e);
       const pts = edge.getSpacedPoints(Math.ceil(edge.getLength() / 0.5)).map((v) => ({ x: v.x, z: v.y }));
+      const outside = probe.getSpacedPoints(pts.length - 1).map((v) => ({ x: v.x, z: v.y }));
       for (let k = 0; k + 1 < pts.length; k++) {
         const a = pts[k]!;
         const b = pts[k + 1]!;
         const mid = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
-        if (near(mid, merges, RAMP_WIDTH / 2 + 0.6)) continue;
+        const o = outside[k]!;
+        if (Math.abs((highwayHeight(hw, o, H) ?? -1) - H) < 0.05) continue;
         rails.push({ x: mid.x, y: H + 0.06, z: mid.z, sx: 0.06, sy: 0.12, sz: Math.hypot(b.x - a.x, b.z - a.z) + 0.01, ry: Math.atan2(b.x - a.x, b.z - a.z) });
       }
     }
@@ -4167,7 +4174,7 @@ export class CityScene {
       const top: number[] = [];
       const wallL: number[] = [];
       const wallR: number[] = [];
-      const w = RAMP_WIDTH / 2;
+      const w = r.width / 2;
       for (let k = 0; k < n; k++) {
         const p = r.pts[k]!;
         const { x: nx, z: nz } = ribbonNormal(r.pts, k);
@@ -4175,11 +4182,6 @@ export class CityScene {
         top.push(p.x + nx * w, y, p.z + nz * w, p.x - nx * w, y, p.z - nz * w);
         wallL.push(p.x + nx * w, Math.max(0, y - T), p.z + nz * w, p.x + nx * w, y + 0.1, p.z + nz * w);
         wallR.push(p.x - nx * w, Math.max(0, y - T), p.z - nz * w, p.x - nx * w, y + 0.1, p.z - nz * w);
-        if (k % 6 === 3 && y > 0.4) {
-          const m = new THREE.Mesh(new THREE.BoxGeometry(0.3, y - T, 0.3), pillarMat.clone());
-          m.position.set(p.x, (y - T) / 2, p.z);
-          this.city.add(m);
-        }
       }
       // 每兩個取樣點之間兩個三角形（雙面，不用管繞的方向）；keep 給了就只畫兩端都要的那幾段
       const strip = (pos: number[], color: string, shadow: boolean, keep?: (k: number) => boolean) => {
@@ -4198,6 +4200,14 @@ export class CityScene {
       strip(top, this.palette.road, false);
       strip(wallL, '#b9bcc1', true, (k) => r.walls[k]![0]);
       strip(wallR, '#b9bcc1', true, (k) => r.walls[k]![1]);
+    }
+    // 帶狀路面的橋墩（S39 橫貫線在城裡的立在分隔島下面）
+    for (const p of hw.pillars) {
+      const w = p.city ? 2 * TRUNK_PIER : 0.3;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, p.y - T, w), pillarMat.clone());
+      m.position.set(p.x, (p.y - T) / 2, p.z);
+      m.castShadow = true;
+      this.city.add(m);
     }
   }
 
