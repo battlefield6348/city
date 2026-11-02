@@ -793,13 +793,17 @@ const DECOR_URL = KIT_URLS.suburban;
 // 城裡街道的零件（S44）：Kenney City Kit Roads（CC0），只放用到的幾塊；方向與拼法見 roadTiles.ts
 const ROAD_URL = `${import.meta.env.BASE_URL}models/city-kit-roads/`;
 // lamp、signal（S44-3）：路燈（彎頭，燈臂往 −z）、紅綠燈（燈箱在桿頂、往 −x 偏一點，燈面只有 −x 那面、背面是窄支架——量外框以為是 ±z，截圖看到轉反兩次）
-const ROAD_TILES: Record<TileKind | 'lamp' | 'signal', string> = {
+const ROAD_TILES: Record<TileKind | 'lamp' | 'signal' | 'sign' | 'barrier' | 'cone', string> = {
   straight: 'road-straight', crossing: 'road-crossing', tee: 'road-intersection', cross: 'road-crossroad', corner: 'road-bend-square', end: 'road-end',
-  lamp: 'light-curved', signal: 'traffic-light'
+  lamp: 'light-curved', signal: 'traffic-light',
+  // S44-4：交流道前的門架指示牌（跨整個 1 寬、柱子在 ±z 兩端、牌面朝 −x）、施工路障（混凝土護欄、三角錐）
+  sign: 'sign-highway', barrier: 'construction-barrier', cone: 'construction-cone'
 };
 type RoadKit = Record<keyof typeof ROAD_TILES, KitMesh[]>;
 const LAMP_SCALE = 2 / 0.675; // 路燈模型高 0.675，放大到原本的 2（約 7.5 公尺）；燈臂伸出約 0.59
 const SIGNAL_SCALE = 1.1 / 0.515; // 紅綠燈模型高 0.515，放大到原本的桿加燈箱 1.1
+const SIGN_BEFORE = 6; // 指示牌放在交流道（地面道路穿過高架底下那點）前多遠
+const PROP_SCALE = 3; // 施工路障跟街道零件一樣放大
 const SIGNAL_HEAD = { x: -0.024, y: 0.44, step: 0.045, depth: 0.098 }; // 燈箱中心（模型座標）、三顆燈的間距、燈箱沿燈面方向（x）的厚度
 // 高架、匝道、地下道的配色（S44-2，從 City Kit Roads 的貼圖取：柏油、車道線、路緣頂與側面、橋墩），白天夜晚共用（街道零件的貼圖本來就不分）
 const KR = { asphalt: '#666b80', line: '#9da4c4', curb: '#bdc6ee', side: '#7d829c', pillar: '#767b98', ceiling: '#5d6175' };
@@ -4632,6 +4636,36 @@ export class CityScene {
       m.castShadow = true;
       this.city.add(m);
     }
+    // 交流道指示牌（S44-4）：每個交流道（地面道路穿過環線底下那點）沿環線往兩邊各退 SIGN_BEFORE 一座門架，跨過整個橋面
+    // （柱子落在兩側護欄上，不擋車道），牌面朝外（迎著往交流道開過來的車）。帶狀路面沒記行進方向，分不出哪條匝道是出口，所以兩邊都放
+    const signKit = this.roadKit?.sign;
+    if (signKit) {
+      const step = 0.25;
+      const ring = center.getSpacedPoints(Math.ceil(len / step)).map((v) => ({ x: v.x, z: v.y }));
+      ring.pop(); // 頭尾同一點
+      const toSeg = (q: Point, a: Point, b: Point) => {
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const f = Math.min(1, Math.max(0, ((q.x - a.x) * dx + (q.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+        return Math.hypot(q.x - a.x - dx * f, q.z - a.z - dz * f);
+      };
+      const signs: Decor[] = [];
+      for (const r of crosses) {
+        const [a, b] = r.pts as [Point, Point];
+        let at = 0;
+        ring.forEach((q, k) => { if (toSeg(q, a, b) < toSeg(ring[at]!, a, b)) at = k; });
+        if (toSeg(ring[at]!, a, b) > 1) continue; // 沒穿過環線（機場聯絡道在外面）
+        const c = ring[at]!;
+        for (const k of [-1, 1]) {
+          const q = ring[(at + k * Math.round(SIGN_BEFORE / step) + ring.length) % ring.length]!;
+          const l = Math.hypot(q.x - c.x, q.z - c.z) || 1;
+          const n = { x: (q.x - c.x) / l, z: (q.z - c.z) / l };
+          // 牌面（模型 −x）轉到朝 n：rotateY 把 (−1, 0) 轉到 (−cos ry, sin ry)
+          signs.push({ x: q.x, y: H, z: q.z, sx: 2.2, sy: 2.2, sz: DECK_WIDTH + 0.1, ry: Math.atan2(n.z, -n.x) });
+        }
+      }
+      for (const km of signKit) this.addDecor(km.geo.clone(), new THREE.MeshLambertMaterial({ map: km.map, color: km.color }), signs, true);
+    }
     // 城市以外鋪草地（整片地面是柏油色，不鋪的話俯瞰分不出哪裡能開）；草地與薄的面不投影子（自己投在自己身上有紋路）
     const grass = this.palette === NIGHT ? '#33452b' : '#86a95f';
     const g = hw.airport ? PLANE_ROAM + 30 : 6; // 有機場就鋪到飛機飛得到的範圍外（S40-3：再外面什麼都沒有，飛出去只看到天空色）
@@ -4823,6 +4857,23 @@ export class CityScene {
     if (kit) {
       const items = lamps.map((l) => ({ x: l.x, y: 0, z: l.z, sx: LAMP_SCALE, sy: LAMP_SCALE, sz: LAMP_SCALE, ry: Math.atan2(-l.dx, -l.dz) }));
       for (const km of kit.lamp) this.addDecor(km.geo.clone(), new THREE.MeshLambertMaterial({ map: km.map, color: km.color }), items, true);
+    }
+    // 施工路障（S44-4，使用者要求）：施工中的建築門口旁邊擺一座混凝土護欄（貼著牆、平行）和兩個三角錐，不擋門口；只是裝飾、不擋人
+    if (kit) {
+      const barriers: Decor[] = [];
+      const cones: Decor[] = [];
+      for (const b of layout.buildings) {
+        if (b.stage !== 'construction') continue;
+        const { at, out } = door(b, layout);
+        const side = { x: -out.z, z: out.x }; // 沿牆的方向
+        const ry = Math.atan2(out.x, out.z); // 護欄長邊（模型 z）沿牆
+        const k = PROP_SCALE;
+        barriers.push({ x: at.x + out.x * 0.35 - side.x * 0.75, y: PLATE_TOP, z: at.z + out.z * 0.35 - side.z * 0.75, sx: k, sy: k, sz: k, ry: ry + Math.PI / 2 });
+        for (const d of [0.4, 1.1]) cones.push({ x: at.x + out.x * 0.35 + side.x * d, y: PLATE_TOP, z: at.z + out.z * 0.35 + side.z * d, sx: k, sy: k, sz: k });
+      }
+      for (const [items, meshes] of [[barriers, kit.barrier], [cones, kit.cone]] as const) {
+        for (const km of meshes) this.addDecor(km.geo.clone(), new THREE.MeshLambertMaterial({ map: km.map, color: km.color }), items, true);
+      }
     }
     const headY = kit ? 0.575 * LAMP_SCALE - 0.03 : poleH - 0.04;
     this.addDecor(box, new THREE.MeshBasicMaterial({ color: st.lamp }), lamps.map((l) => (
