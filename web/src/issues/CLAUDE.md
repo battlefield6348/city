@@ -38,3 +38,5 @@
 由 `views/IssueListView.vue` 使用；`IssueDetail` 放在 `n-drawer` 裡，開關跟著路由 `/issues/:key`。
 
 - S51-1：`IssueAssigneeSelect.vue` 為清單共用的負責人選擇器，props `issueKey`、`assigneeId`、`saving`，emit `change`／`editing`；舊負責人停用仍可顯示，支援 Jira 式「指派給我」，已指派自己時隱藏。
+
+- S51-2：`IssueCreateModal.vue` 新增選填負責人、優先度、未結束 Sprint；`created(issue, keepOpen)` 第二參數決定是否留在表單繼續建立，空白標題／子任務父層先驗證，失敗保留草稿。

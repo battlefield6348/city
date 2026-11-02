@@ -30,3 +30,5 @@
 由 `src/router/index.ts` lazy 載入，顯示在 `App.vue` 的 `<router-view />`。
 
 - S51-1：單清單的狀態、優先度、負責人可直接修改；儲存中擋重送，背景重抓延後到選單關閉與儲存結束，檢視者與已刪除工單維持唯讀。
+
+- S51-2：單清單的 `onCreated` 第二參數 keepOpen 為 true 時只重抓、不開詳情；Backlog 原有 created 回呼維持重抓。

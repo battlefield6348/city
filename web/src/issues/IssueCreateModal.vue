@@ -1,69 +1,87 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
-import { NButton, NForm, NFormItem, NInput, NModal, NSelect, useMessage } from 'naive-ui';
-
+import { computed, nextTick, reactive, ref, watch } from 'vue';
+import { NButton, NCollapse, NCollapseItem, NForm, NFormItem, NInput, NModal, NSelect, NSpace, useMessage, type InputInst } from 'naive-ui';
 import { api } from '@/api/client';
-import { TYPE_LABELS, parentTypesFor, toOptions, type IssueDetail, type IssueSummary, type IssueType } from '@/api/issues';
+import { PRIORITY_LABELS, TYPE_LABELS, parentTypesFor, toOptions, type IssueDetail, type IssueSummary, type IssueType, type IssuePriority } from '@/api/issues';
+import { SPRINT_TYPES, type Sprint } from '@/api/sprints';
+import { usePeopleStore } from '@/stores/people';
 
 const show = defineModel<boolean>('show', { required: true });
-const emit = defineEmits<{ created: [issue: IssueDetail] }>();
+const emit = defineEmits<{ created: [issue: IssueDetail, keepOpen: boolean] }>();
 const message = useMessage();
-
-const form = reactive({ type: 'story' as IssueType, summary: '', parent_key: null as string | null });
+const people = usePeopleStore();
+const titleInput = ref<InputInst | null>(null);
+const form = reactive({ type: 'story' as IssueType, summary: '', parent_key: null as string | null,
+  assignee_id: null as number | null, priority: 'medium' as IssuePriority, sprint_id: null as number | null });
 const saving = ref(false);
-
-// 父層候選直接向後端查能掛的類型（不受清單篩選影響），換類型時重查
+const sprints = ref<Sprint[]>([]);
 const candidates = ref<IssueSummary[]>([]);
-async function loadCandidates() {
-  const allowed = parentTypesFor(form.type);
-  candidates.value = allowed.length ? await api<IssueSummary[]>('GET', `/issues?type=${allowed.join(',')}`) : [];
-}
-
-watch(show, (v) => {
-  if (v) {
-    Object.assign(form, { type: 'story', summary: '', parent_key: null });
-    loadCandidates().catch((e) => message.error((e as Error).message));
-  }
-});
-// 換類型後原本選的父層可能不合法
-watch(
-  () => form.type,
-  () => {
-    form.parent_key = null;
-    loadCandidates().catch((e) => message.error((e as Error).message));
-  }
-);
-
+const canSprint = computed(() => (SPRINT_TYPES as readonly string[]).includes(form.type));
+const sprintOptions = computed(() => sprints.value.filter((s) => s.state !== 'closed').map((s) => ({ label: s.name, value: s.id })));
 const parentOptions = computed(() => candidates.value.map((i) => ({ label: `${i.key} ${i.summary}`, value: i.key })));
-
-async function save() {
+let candidateSeq = 0;
+async function loadCandidates() {
+  const seq = ++candidateSeq;
+  const allowed = parentTypesFor(form.type);
+  const list = allowed.length ? await api<IssueSummary[]>('GET', `/issues?type=${allowed.join(',')}`) : [];
+  if (seq === candidateSeq) candidates.value = list;
+}
+watch(show, (v) => {
+  if (!v) return;
+  Object.assign(form, { type: 'story', summary: '', parent_key: null, assignee_id: null, priority: 'medium', sprint_id: null });
+  sprints.value = [];
+  Promise.all([loadCandidates(), people.ensure(), api<Sprint[]>('GET', '/sprints').then((list) => { sprints.value = list; })])
+    .catch((e) => message.error((e as Error).message));
+});
+watch(() => form.type, () => {
+  form.parent_key = null;
+  if (!canSprint.value) form.sprint_id = null;
+  loadCandidates().catch((e) => message.error((e as Error).message));
+});
+async function save(keepOpen = false) {
+  if (saving.value) return;
+  if (!form.summary.trim()) { message.error('請填寫標題'); titleInput.value?.focus(); return; }
+  if (form.type === 'subtask' && !form.parent_key) { message.error('子任務必須選擇父層'); return; }
   saving.value = true;
   try {
-    const issue = await api<IssueDetail>('POST', '/issues', { ...form });
+    const issue = await api<IssueDetail>('POST', '/issues', { ...form, summary: form.summary.trim() });
     message.success(`已建立 ${issue.key}`);
-    show.value = false;
-    emit('created', issue);
+    if (keepOpen) {
+      form.summary = '';
+
+    } else show.value = false;
+    emit('created', issue, keepOpen);
   } catch (e) {
     message.error((e as Error).message);
   } finally {
     saving.value = false;
+    if (keepOpen && show.value) {
+      await nextTick();
+      titleInput.value?.focus();
+    }
   }
 }
 </script>
 
 <template>
-  <n-modal v-model:show="show" preset="card" title="新增單" style="max-width: 480px">
-    <n-form @submit.prevent="save">
-      <n-form-item label="類型">
-        <n-select v-model:value="form.type" :options="toOptions(TYPE_LABELS)" />
-      </n-form-item>
-      <n-form-item label="標題">
-        <n-input v-model:value="form.summary" maxlength="255" />
-      </n-form-item>
+  <n-modal v-model:show="show" preset="card" title="新增單" :mask-closable="!saving" :close-on-esc="!saving" :closable="!saving" style="max-width: 480px" @after-enter="titleInput?.focus()">
+    <n-form :disabled="saving" @submit.prevent="save(false)">
+      <n-form-item label="類型"><n-select v-model:value="form.type" aria-label="新增類型" :options="toOptions(TYPE_LABELS)" /></n-form-item>
+      <n-form-item label="標題"><n-input ref="titleInput" v-model:value="form.summary" maxlength="255" aria-label="標題" /></n-form-item>
       <n-form-item v-if="form.type !== 'epic'" :label="form.type === 'subtask' ? '父層（必填）' : '父層（選填）'">
-        <n-select v-model:value="form.parent_key" :options="parentOptions" filterable clearable />
+        <n-select v-model:value="form.parent_key" aria-label="新增父層" :options="parentOptions" filterable clearable />
       </n-form-item>
-      <n-button type="primary" attr-type="submit" block :loading="saving">建立</n-button>
+      <n-collapse>
+        <n-collapse-item title="更多欄位（選填）" name="optional">
+          <n-form-item label="負責人"><n-select v-model:value="form.assignee_id" :options="people.assigneeOptions" clearable filterable placeholder="未指派" aria-label="新增負責人" /></n-form-item>
+          <n-form-item label="優先度"><n-select v-model:value="form.priority" :options="toOptions(PRIORITY_LABELS)" aria-label="新增優先度" /></n-form-item>
+          <n-form-item v-if="canSprint" label="Sprint"><n-select v-model:value="form.sprint_id" :options="sprintOptions" clearable placeholder="Backlog" aria-label="新增 Sprint" /></n-form-item>
+        </n-collapse-item>
+      </n-collapse>
+      <n-space justify="end" style="margin-top: 20px">
+        <n-button :disabled="saving" @click="save(true)">建立並繼續新增</n-button>
+        <n-button type="primary" attr-type="submit" :loading="saving">建立</n-button>
+      </n-space>
     </n-form>
   </n-modal>
 </template>

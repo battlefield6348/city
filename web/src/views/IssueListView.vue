@@ -152,9 +152,9 @@ function onDeleted(key: string) {
   issues.value = issues.value.filter((i) => i.key !== key);
   close();
 }
-async function onCreated(created: IssueDetail) {
+async function onCreated(created: IssueDetail, keepOpen = false) {
   await load();
-  open(created.key);
+  if (!keepOpen) open(created.key);
 }
 
 const showCreate = ref(false);

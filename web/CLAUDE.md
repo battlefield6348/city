@@ -25,3 +25,5 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 開發時依賴根目錄 `docker compose up` 起的 API；正式環境由 nginx 提供（S9）。
 
 - S51-1：單清單支援狀態、優先度與負責人直接修改。
+
+- S51-2：新增單可帶負責人／優先度／Sprint，支援連續建立。
