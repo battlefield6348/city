@@ -58,6 +58,7 @@ export interface Suburbs {
   bounds: Box; // 五稜星的外框
   hw: Highway | null;
   city: Box;
+  airport: Box | null; // 同事的郊區機場（S40）整塊的範圍（含 AIRPORT_CLEAR）：不是草地、公路繞開
 }
 
 const OUT: Record<Side, Point> = { n: { x: 0, z: -1 }, s: { x: 0, z: 1 }, e: { x: 1, z: 0 }, w: { x: -1, z: 0 } };
@@ -134,6 +135,44 @@ function exitNear(hw: Highway, side: Side): Point | null {
 }
 
 
+// 機場（S40）整塊的範圍：地面與建築的外框再往外 AIRPORT_CLEAR；沒有高架就沒有機場
+const AIRPORT_CLEAR = 3;
+function airportBox(hw: Highway | null): Box | null {
+  const ap = hw?.airport;
+  if (!ap) return null;
+  const all = [...ap.pads, ...ap.blocks.map((b) => b.box)];
+  return {
+    minX: Math.min(...all.map((b) => b.minX)) - AIRPORT_CLEAR,
+    maxX: Math.max(...all.map((b) => b.maxX)) + AIRPORT_CLEAR,
+    minZ: Math.min(...all.map((b) => b.minZ)) - AIRPORT_CLEAR,
+    maxZ: Math.max(...all.map((b) => b.maxZ)) + AIRPORT_CLEAR
+  };
+}
+
+/**
+ * 從 start（高架外那一端）往外走會撞到機場的話，繞過去：先往外 2、沿邊走到機場比較靠 toward 那一側的外面、再往外走過機場，
+ * 回傳經過的點（第一個是 start，最後一個是繞完的地方）；不會撞到就只有 start。
+ */
+export function detour(airport: Box | null, ns: boolean, out: Point, start: Point, toward: Point): Point[] {
+  if (!airport) return [start];
+  const lat = (p: Point) => (ns ? p.x : p.z);
+  const lo = ns ? airport.minX : airport.minZ;
+  const hi = ns ? airport.maxX : airport.maxZ;
+  const s0 = ns ? start.z * out.z : start.x * out.x; // 離城市中心多遠（往外為正）
+  const far = ns ? (out.z > 0 ? airport.maxZ : -airport.minZ) : out.x > 0 ? airport.maxX : -airport.minX;
+  const near = ns ? (out.z > 0 ? airport.minZ : -airport.maxZ) : out.x > 0 ? airport.minX : -airport.maxX;
+  if (lat(start) <= lo || lat(start) >= hi || far <= s0) return [start]; // 不在機場正前方或機場在後面
+  const edge = Math.abs(lat(toward) - lo) < Math.abs(lat(toward) - hi) ? lo - 1 : hi + 1;
+  const P = (l: number, d: number): Point => (ns ? { x: l, z: d * out.z } : { x: d * out.x, z: l });
+  // 起點已經在機場裡（那一邊沒有穿越道、退回接交流道道路，而那條道路被延長成機場的聯絡道）：退回機場外緣，從聯絡道分岔出去
+  if (s0 >= near - 1) {
+    const back = P(lat(start), near - 1);
+    return [back, P(edge, near - 1), P(edge, far + 3)];
+  }
+  const d1 = Math.min(s0 + 2, near - 1);
+  return [start, P(lat(start), d1), P(edge, d1), P(edge, far + 3)];
+}
+
 // 五稜星（S38，使用者要求參考五稜郭）：郊區地形是以城市中心為中心的五角星，尖角朝 TIP_DEG，
 // 五座聖地各在一個尖角；星形外緣一圈護城河（車開不過去）。凹口半徑照城市（含交流道）大小算，尖角是凹口的 STAR_RATIO 倍
 const STAR_RATIO = 2;
@@ -203,6 +242,7 @@ export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
   const flat = (q: Point) => pt(q, 0);
   const reachOf = (ns: boolean) => (hw ? (ns ? hw.outer.maxZ : hw.outer.maxX) : ns ? city.maxZ : city.maxX);
   const rIn = Math.max(reachOf(true), reachOf(false)) + STAR_MARGIN;
+  const airport = airportBox(hw);
   const star = starPolygon(rIn, rIn * STAR_RATIO);
   // 平台放在尖角裡：從尖端往中心退，退到整個平台（多留 1）都在星形裡；平台朝向取尖角方向較大的那個軸
   const plazaIn = (kind: SiteKind) => {
@@ -220,7 +260,13 @@ export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
     const out = OUT[side];
     const ns = side === 'n' || side === 's';
     // 有高架就從那邊穿越道（放不下是菱形交流道的地面道路）外端接出去；都沒有或沒有高架就從城市外緣正中間
-    const start = (hw && exitNear(hw, side)) ?? at({ x: 0, z: 0 }, out, ns ? city.maxZ : city.maxX);
+    const exitAt = (hw && exitNear(hw, side)) ?? at({ x: 0, z: 0 }, out, ns ? city.maxZ : city.maxX);
+    // 機場那一邊（S40 機場蓋在高架外，使用者要郊區不要跟它重疊）：出了高架先往側邊繞到機場外、再往外，才接到聖地；
+    // 往哪側繞看那一邊的聖地在哪
+    const toward = plazaIn(TIP_SITES[side][0]!).near;
+    const around = detour(airport, ns, out, exitAt, toward);
+    if (around.length > 1) road(fillet(around, CURVE_R).map(flat));
+    const start = around[around.length - 1]!;
     if (side === 's') {
       // 南邊對著凹口：直走一小段到 T 字路口，往左右垂直分出去再彎進兩個尖角
       const j = at(start, out, 6);
@@ -301,7 +347,7 @@ export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
   }
   const xs = star.map((p) => p.x);
   const zs = star.map((p) => p.z);
-  return { roads, plazas, hill, star, hw, city, bounds: { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) } };
+  return { roads, plazas, hill, star, hw, city, airport, bounds: { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) } };
 }
 
 /** 山寺那面坡的高度：沿 up 從 origin 走 run 由 0 升到 y，再往上（尖端那塊山頂）都是 y；坡下是 0。 */
@@ -313,6 +359,7 @@ export function slopeY(h: Hill, p: Point): number {
 /** 郊區草地（S38，使用者要求不擋車，只是開得慢、濺泥巴）：五稜星裡、高架外緣以外（沒有高架是城市以外）。 */
 export function inCountry(s: Suburbs, p: Point, m = 0): boolean {
   if (!inPolygon(s.star, p) || (m > 0 && nearestEdge(s.star, p).d < m)) return false;
+  if (s.airport && inBox(p, { minX: s.airport.minX - m, maxX: s.airport.maxX + m, minZ: s.airport.minZ - m, maxZ: s.airport.maxZ + m })) return false;
   return s.hw ? ringOffset(s.hw, p) > DECK_WIDTH / 2 + m : !inBox(p, { minX: s.city.minX - m, maxX: s.city.maxX + m, minZ: s.city.minZ - m, maxZ: s.city.maxZ + m });
 }
 

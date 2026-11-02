@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { layoutCity } from './layout';
 import { highwayFor } from './highway';
-import { groundUnder, inPolygon, plantSpots, roadDist, SITE_GROUND, suburbsFor } from './suburbs';
+import { groundUnder, inCountry, inPolygon, plantSpots, roadDist, SITE_GROUND, suburbsFor } from './suburbs';
 import type { IssueSummary } from '@/api/issues';
 
 function issue(n: number): IssueSummary {
@@ -40,5 +40,18 @@ describe('郊區腹地的植物', () => {
     const road = s.roads[0]!.pts[1]!;
     expect(groundUnder(s, road)).toBeNull();
     expect(groundUnder(s, { x: 0, z: 0 })).toBeNull();
+  });
+
+  it('郊區不跟機場（S40）重疊：公路繞開、機場不是草地、聖地不靠近（四種城市規模）', () => {
+    for (const n of [60, 129, 400, 840]) {
+      const city = layoutCity(Array.from({ length: n }, (_, i) => ({ ...issue(i + 1), parent_key: `E-${i % 12}` })));
+      const sb = suburbsFor(city, highwayFor(city));
+      const a = sb.airport;
+      if (!a) continue;
+      const inA = (p: { x: number; z: number }, m: number) => p.x > a.minX - m && p.x < a.maxX + m && p.z > a.minZ - m && p.z < a.maxZ + m;
+      for (const r of sb.roads) for (const p of r.pts) expect(inA(p, -2), `${n} 棟：公路經過機場 ${p.x},${p.z}`).toBe(false);
+      for (const z of sb.plazas) expect(inA(z.center, 12)).toBe(false);
+      for (let x = a.minX; x < a.maxX; x += 3) for (let z = a.minZ; z < a.maxZ; z += 3) expect(inCountry(sb, { x, z })).toBe(false);
+    }
   });
 });
