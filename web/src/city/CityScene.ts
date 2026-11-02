@@ -36,7 +36,7 @@ import { JIAO_LABELS, MAX_LAMPS } from './mazu';
 import { lightLamps, makeMazu, makeSansa, type MazuModel } from './sacredModel';
 import { MAX_CANDLES, nearestSeat, PEW_SEATS } from './church';
 import { flickerCandles, lightCandles, makeChurch, type ChurchModel } from './churchModel';
-import { siteToWorld } from './suburbs';
+import { roadDist, siteToWorld } from './suburbs';
 import { SACRED_SPOTS, spotPath } from './sacredSpots';
 import { makeShrine, type ShrineModel } from './shrineModel';
 import { makePyramid, type PyramidModel } from './pyramidModel';
@@ -878,6 +878,9 @@ const SIGN_BEFORE = 6; // 指示牌放在交流道（地面道路穿過高架底
 const PROP_SCALE = 3; // 施工路障跟街道零件一樣放大
 const SIGNAL_HEAD = { x: -0.024, y: 0.44, step: 0.045, depth: 0.098 }; // 燈箱中心（模型座標）、三顆燈的間距、燈箱沿燈面方向（x）的厚度
 // 高架、匝道、地下道的配色（S44-2，從 City Kit Roads 的貼圖取：柏油、車道線、路緣頂與側面、橋墩），白天夜晚共用（街道零件的貼圖本來就不分）
+// 郊區公路中間的虛線（每段長、間隔），照真實比例約 1.7、1.7 公尺
+const SUB_DASH = 0.45;
+const SUB_DASH_GAP = 0.45;
 const KR = { asphalt: '#666b80', line: '#9da4c4', curb: '#bdc6ee', side: '#7d829c', pillar: '#767b98', ceiling: '#5d6175' };
 const TILE_Y = -0.008; // 零件柏油面高 0.01：壓低一點讓柏油面剛好在地面上方（跟地面同高會閃），路緣條高出 1 公分
 // 補血零食（S37）：Kenney Food Kit（CC0）
@@ -4936,25 +4939,62 @@ export class CityScene {
     for (const road of s.roads) {
       // 每個取樣點照前後兩點的方向往兩側展開（彎道外側才不會一格一格裂開）；山坡上的路緣照山坡高度（路面跟著坡面斜，上坡那側才不會埋進山裡）
       const ey = (c: Point, y: number) => (s.hill && slopeY(s.hill, c) > 0 ? slopeY(s.hill, c) : y) + 0.02;
-      const edges = road.pts.map((p, k) => {
-        const { x: nx, z: nz } = ribbonNormal(road.pts, k);
-        const w = road.w / 2;
-        const l = { x: p.x + nx * w, z: p.z + nz * w };
-        const r = { x: p.x - nx * w, z: p.z - nz * w };
-        return [l.x, ey(l, p.y), l.z, r.x, ey(r, p.y), r.z];
-      });
-      const pos: number[] = [];
-      for (let k = 0; k + 1 < edges.length; k++) {
-        const [a0, a1] = [edges[k]!.slice(0, 3), edges[k]!.slice(3)];
-        const [b0, b1] = [edges[k + 1]!.slice(0, 3), edges[k + 1]!.slice(3)];
-        pos.push(...a0, ...a1, ...b1, ...a0, ...b1, ...b0);
-      }
-      const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      geo.computeVertexNormals();
-      // 跟山坡、草地共面的地方用 polygonOffset 壓在上面，遠看才不會一段一段閃
-      const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: this.palette.road, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
-      m.receiveShadow = true;
-      g.add(m);
+      // 中心線左邊 a 到 b 那一條（左正），抬高 lift
+      const band = (a: number, b: number, lift: number) => {
+        const edges = road.pts.map((p, k) => {
+          const { x: nx, z: nz } = ribbonNormal(road.pts, k);
+          const l = { x: p.x + nx * a, z: p.z + nz * a };
+          const r = { x: p.x + nx * b, z: p.z + nz * b };
+          return [l.x, ey(l, p.y) + lift, l.z, r.x, ey(r, p.y) + lift, r.z];
+        });
+        const pos: number[] = [];
+        for (let k = 0; k + 1 < edges.length; k++) {
+          const [a0, a1] = [edges[k]!.slice(0, 3), edges[k]!.slice(3)];
+          const [b0, b1] = [edges[k + 1]!.slice(0, 3), edges[k + 1]!.slice(3)];
+          pos.push(...a0, ...a1, ...b1, ...a0, ...b1, ...b0);
+        }
+        return pos;
+      };
+      // 跟山坡、草地共面的地方用 polygonOffset 壓在上面，遠看才不會一段一段閃；標線再多壓一點
+      const paint = (pos: number[], color: string, offset: number) => {
+        const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        geo.computeVertexNormals();
+        const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: offset, polygonOffsetUnits: offset }));
+        m.receiveShadow = true;
+        g.add(m);
+      };
+      // 跟城裡的 Kenney 道路、高架同一套配色（S44-2 的 KR）
+      const w = road.w / 2;
+      paint(band(w, -w, 0), KR.asphalt, -2);
+      // 標線照每段的長度一小塊一小塊排（直路只有頭尾兩點，不能照取樣點切），落在別條路上的不畫（路口、外環接出去的地方）
+      const others = s.roads.filter((o) => o !== road);
+      const marks: number[] = [];
+      const lay = (offset: number, dash: number, gap: number) => {
+        for (let k = 0; k + 1 < road.pts.length; k++) {
+          const p0 = road.pts[k]!;
+          const p1 = road.pts[k + 1]!;
+          const len = Math.hypot(p1.x - p0.x, p1.z - p0.z);
+          if (len < 1e-6) continue;
+          const ux = (p1.x - p0.x) / len;
+          const uz = (p1.z - p0.z) / len;
+          // 正的 offset 在 ribbonNormal 那側 (−uz, ux)，跟 band 一樣
+          const at = (t: number, side: number) => {
+            const c = { x: p0.x + ux * t - uz * (offset + side), z: p0.z + uz * t + ux * (offset + side) };
+            return [c.x, ey(c, p0.y + ((p1.y - p0.y) * t) / len) + 0.004, c.z] as const;
+          };
+          for (let t = gap / 2; t < len; t += dash + gap) {
+            const e = Math.min(t + dash, len);
+            const mid = at((t + e) / 2, 0);
+            if (others.some((o) => roadDist(o.pts, { x: mid[0], z: mid[2] }) < o.w / 2)) continue;
+            const [a0, a1, b0, b1] = [at(t, 0.03), at(t, -0.03), at(e, 0.03), at(e, -0.03)];
+            marks.push(...a0, ...a1, ...b1, ...a0, ...b1, ...b0);
+          }
+        }
+      };
+      lay(w - 0.18, 0.3, 0); // 兩側往內 0.15～0.21 的邊線（同高架）
+      lay(-w + 0.18, 0.3, 0);
+      lay(0, SUB_DASH, SUB_DASH_GAP); // 中間雙向分隔的虛線
+      paint(marks, KR.line, -4);
       for (const r of road.rails ?? []) this.drawGuardRail(r, g);
     }
     for (const z of s.plazas) {
@@ -4964,7 +5004,7 @@ export class CityScene {
       g.add(plaza);
       const lw = z.lot.maxX - z.lot.minX;
       const ld = z.lot.maxZ - z.lot.minZ;
-      const lot = new THREE.Mesh(new THREE.BoxGeometry(lw, 0.02, ld), lambert(this.palette.road));
+      const lot = new THREE.Mesh(new THREE.BoxGeometry(lw, 0.02, ld), lambert(KR.asphalt));
       lot.position.set((z.lot.minX + z.lot.maxX) / 2, z.y + 0.02, (z.lot.minZ + z.lot.maxZ) / 2);
       lot.receiveShadow = true;
       g.add(lot);
