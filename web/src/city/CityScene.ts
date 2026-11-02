@@ -704,6 +704,7 @@ function makeSnack(kind: Snack, kit: SnackKit | null): THREE.Group {
 const RES_URL = `${import.meta.env.BASE_URL}models/poly-pizza/residents/`;
 const RES_FILES = ['man', 'man-b', 'man-sleeves', 'man-suit', 'woman', 'woman-casual', 'woman-dress', 'woman-tank'];
 const RES_SEED = 53;
+const RES_DOWN_GRACE = 2000; // 毫秒：主機的那包要多久才算到自己送的打倒（swiftshader 實測 1 秒多還沒算到；主機不認的話過了這段就站回來）
 const NPC_REACH = 130; // 主機收別人「打倒居民」時，打的人最遠可以在多遠（狙擊槍射程 120）
 type ResClip = 'walk' | 'run' | 'idle' | 'death';
 const RES_CLIPS: Record<ResClip, string> = { walk: '_Walk', run: '_Run', idle: '_Idle', death: '_Death' };
@@ -1127,6 +1128,7 @@ export class CityScene {
   private resSig = '';
   private resRigs = new Map<number, ResRig>();
   private resThreats: Threat[] = [];
+  private resDowned = new Map<number, number>(); // 不是主機時自己剛打倒的（編號 → 時間），主機那包還沒算到前不讓他站回來
   private dimmed = new Set<string>();
   private palette = DAY;
   private layout: CityLayout | null = null;
@@ -1455,7 +1457,7 @@ export class CityScene {
     // 居民（S53）：模板載好就好，角色在 updateResidents 用到時才複製，不用重建城市
     Promise.all(RES_FILES.map((f) => loader.loadAsync(`${RES_URL}${f}.glb`)))
       .then((all) => {
-        if (this.disposed) return;
+        if (this.disposed) return all.forEach((g) => disposeObject(g.scene));
         this.resKit = all.map((g) => ({ scene: g.scene, clips: g.animations, scale: AVATAR_HEIGHT / new THREE.Box3().setFromObject(g.scene).getSize(new THREE.Vector3()).y }));
       })
       .catch((err) => console.error('居民模型載入失敗，城裡沒有居民', err));
@@ -5593,12 +5595,19 @@ export class CityScene {
 
   /** 不是主機：照主機的 rs 整份換掉（壞資料不換）。 */
   applyResidents(data: unknown) {
-    if (this.residents) applyResidents(this.residents, data);
+    const r = this.residents;
+    if (!r || !applyResidents(r, data)) return;
+    // 主機那包可能是在收到自己的 npc 之前送的：自己剛打倒的先維持倒地，免得站起來又倒一次
+    const now = performance.now();
+    for (const [id, at] of this.resDowned) {
+      if (now - at > RES_DOWN_GRACE) this.resDowned.delete(id);
+      else knockDown(r, id);
+    }
   }
 
   // 還站著的居民（打得到的）
   private residentTargets() {
-    return (this.residents?.list ?? []).filter((p) => p.state !== 'down').map((p) => ({ id: p.id, x: p.x, y: this.groundAt(p), z: p.z }));
+    return (this.residents?.list ?? []).filter((p) => p.state !== 'down').map((p) => ({ id: p.id, x: p.x, y: this.groundAt(p, 0), z: p.z }));
   }
 
   // 打倒一個居民：自己這邊馬上倒（手感），不是主機另外送事件給主機定案（主機的下一包會蓋過來）
@@ -5606,7 +5615,9 @@ export class CityScene {
     if (!this.residents) return;
     const th = knockDown(this.residents, id);
     if (th) this.resThreats.push(th);
-    if (!this.trafficHost) this.trafficEvents.push({ k: 'npc', i: id });
+    if (this.trafficHost) return;
+    this.trafficEvents.push({ k: 'npc', i: id });
+    this.resDowned.set(id, performance.now());
   }
 
   // 主機：在動的車撞到居民（車流、滑行中、自己開的、別人開的），夠快就撞倒、慢的推開
@@ -5616,16 +5627,17 @@ export class CityScene {
     if (!r || !tr) return;
     const forward = (h: number, v: number) => ({ x: Math.sin(h) * v, z: Math.cos(h) * v });
     const cars: { pose: Pose; vel: Point }[] = [];
+    // 居民都在地面那層：高架上（S39）、地下道下面的車撞不到
     for (const c of tr.cars) {
-      if (c === this.driving?.car || carUnder(tr, c)) continue;
+      if (c === this.driving?.car || carUnder(tr, c) || !this.sameLevel(this.carLevelOf(c), 0)) continue;
       const sl = this.slides.get(c);
       const pose = carPose(tr, c);
       if (sl) cars.push({ pose, vel: { x: sl.vx, z: sl.vz } });
       else if (!c.free && c.v) cars.push({ pose, vel: forward(pose.heading, c.v) });
     }
     const d = this.driving;
-    if (d && !d.under && Math.abs(d.state.speed) > 0.01) cars.push({ pose: { ...d.state, body: handlingOf(d.car.variant).body }, vel: forward(d.state.heading, d.state.speed) });
-    for (const p of this.peers.values()) if (p.state.mode === 'drive' && p.state.speed) cars.push({ pose: this.peerCarPose(p), vel: forward(p.shown.heading, p.state.speed) });
+    if (d && !d.under && this.sameLevel(this.feet(), 0) && Math.abs(d.state.speed) > 0.01) cars.push({ pose: { ...d.state, body: handlingOf(d.car.variant).body }, vel: forward(d.state.heading, d.state.speed) });
+    for (const p of this.peers.values()) if (p.state.mode === 'drive' && p.state.speed && p.lift > -0.05 && this.sameLevel(p.lift, 0)) cars.push({ pose: this.peerCarPose(p), vel: forward(p.shown.heading, p.state.speed) });
     for (const p of r.list) {
       if (p.state === 'down') continue;
       for (const { pose, vel } of cars) {
@@ -5641,7 +5653,10 @@ export class CityScene {
   // 每格：收這格的嚇人事件、主機判斷車撞人、走一步、畫出來
   private updateResidents(dt: number) {
     const r = this.residents;
-    if (!r || !this.cityArea) return;
+    if (!r || !this.cityArea) {
+      this.resThreats = [];
+      return;
+    }
     if (this.trafficHost) this.residentCars();
     scare(r, this.resThreats);
     this.resThreats = [];
@@ -5679,7 +5694,7 @@ export class CityScene {
         rig.actions[pose].reset().play().crossFadeFrom(rig.actions[rig.pose], 0.2, false);
         rig.pose = pose;
       }
-      rig.root.position.set(s.x, this.groundAt(s), s.z);
+      rig.root.position.set(s.x, this.groundAt(s, 0), s.z); // 居民都在地面那層（高架底下的街道不會畫到橋面上）
       rig.root.rotation.y = s.heading;
       rig.mixer.update(dt);
     }
@@ -5692,6 +5707,8 @@ export class CityScene {
     if (!rig) return;
     rig.mixer.stopAllAction();
     this.scene.remove(rig.root);
+    // 骨架是複製出來的（骨頭貼圖各自一張），要自己放
+    rig.root.traverse((o) => o instanceof THREE.SkinnedMesh && o.skeleton.dispose());
     this.resRigs.delete(id);
   }
 
@@ -5708,6 +5725,7 @@ export class CityScene {
     if (this.aircraft) disposeAircraft(this.aircraft);
     this.dropAvatar();
     for (const id of [...this.resRigs.keys()]) this.dropResRig(id);
+    for (const k of this.resKit ?? []) disposeObject(k.scene);
     for (const id of [...this.peers.keys()]) this.removePeer(id);
     for (const t of this.bubbleTimers.values()) clearTimeout(t);
     this.selfBubble.element.remove();

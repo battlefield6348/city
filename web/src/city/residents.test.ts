@@ -8,6 +8,7 @@ import {
   DOWN_SECONDS,
   FLEE_SECONDS,
   knockDown,
+  nearestOnLoops,
   MAX_RESIDENTS,
   packResidents,
   RES_INSET,
@@ -178,7 +179,6 @@ describe('居民', () => {
       'x',
       [[1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]], // 少一欄
       [[1, 99, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]], // 模型超出
-      [[1, 0, 999, 0, 1, 0, 0, 0, 0, 0, 0, 0]], // 街區超出
       [[1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]], // 方向不對
       [[1, 0, 0, 0, 1, 0, 0, 0, 9, 0, 0, 0]], // 狀態超出
       [[1, 0, 0, NaN, 1, 0, 0, 0, 0, 0, 0, 0]],
@@ -187,6 +187,29 @@ describe('居民', () => {
     ];
     for (const d of bad) expect(applyResidents(r, d)).toBe(false);
     expect(r.list).toBe(before);
+  });
+
+  it('主機的街區比自己多時，那個人改成走回人行道，不整包丟掉', () => {
+    const layout = cities(3)[0]!;
+    const r = createResidents(layout, 2);
+    expect(applyResidents(r, [[7, 0, 999, 0, 1, 1, 1, 0, 0, 0, 0, 0]])).toBe(true);
+    expect(r.list[0]).toMatchObject({ id: 7, loop: 0, state: 'back' });
+  });
+
+  it('走回人行道時被建築擋住會繞過去', () => {
+    const layout = cities(3)[2]!;
+    const r = createResidents(layout, 5);
+    const d = layout.districts[0]!;
+    const p = r.list[0]!;
+    // 站在街區中間，最近的那一圈點跟人之間擋一道寬 2 的牆（直直走一定撞上）
+    Object.assign(p, { x: d.x + d.width / 2, z: d.z + d.depth / 2, state: 'back' });
+    const near = nearestOnLoops(r.loops, p);
+    const [ux, uz] = [(near.x - p.x) / Math.hypot(near.x - p.x, near.z - p.z), (near.z - p.z) / Math.hypot(near.x - p.x, near.z - p.z)];
+    const mid = { x: p.x + ux * 0.3, z: p.z + uz * 0.3 };
+    const half = { x: Math.abs(uz) * 1 + Math.abs(ux) * 0.05, z: Math.abs(ux) * 1 + Math.abs(uz) * 0.05 };
+    const wall = [{ minX: mid.x - half.x, maxX: mid.x + half.x, minZ: mid.z - half.z, maxZ: mid.z + half.z }];
+    for (let t = 0; t < 60; t += 0.1) stepResidents(r, 0.1, wall, walkBounds(layout), true);
+    expect(p.state === 'walk' || p.state === 'idle').toBe(true);
   });
 
   it('同種子結果一樣', () => {

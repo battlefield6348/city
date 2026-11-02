@@ -210,8 +210,11 @@ export function stepResidents(r: Residents, dt: number, boxes: Box[], bounds: Bo
         Object.assign(p, { x: near.x, z: near.z, loop: near.loop, s: near.s, state: 'walk' });
         continue;
       }
-      const to = moveWithin(p, (dx / d) * step, (dz / d) * step, boxes, bounds);
-      Object.assign(p, to, { heading: Math.atan2(dx, dz) });
+      let to = moveWithin(p, (dx / d) * step, (dz / d) * step, boxes, bounds);
+      // 被建築擋住（直直走不過去）就往旁邊繞
+      if (Math.hypot(to.x - p.x, to.z - p.z) < step * 0.2) to = moveWithin(p, (-dz / d) * step, (dx / d) * step, boxes, bounds);
+      const [mx, mz] = [to.x - p.x, to.z - p.z];
+      Object.assign(p, to, { heading: mx || mz ? Math.atan2(mx, mz) : Math.atan2(dx, dz) });
       continue;
     }
     // walk：走過轉角時決定要不要停、要不要回頭
@@ -267,10 +270,14 @@ export function unpackResidents(data: unknown, r: Residents): Resident[] | null 
     if (!Array.isArray(w) || w.length !== 12 || !w.every((n) => typeof n === 'number' && Number.isFinite(n))) return null;
     const [id, model, loop, s, dir, x, z, heading, state, t, fx, fz] = w as number[];
     if (!Number.isInteger(id) || ids.has(id!) || !Number.isInteger(model) || model! < 0 || model! >= RESIDENT_MODELS) return null;
-    if (!Number.isInteger(loop) || loop! < 0 || loop! >= r.loops.length || (dir !== 1 && dir !== -1)) return null;
+    // 街區數兩邊可能一時對不上（載入中、只有一邊重排了）：街區不在範圍的那個人改成走回最近的人行道，不整包丟掉
+    if (!Number.isInteger(loop) || loop! < 0 || (dir !== 1 && dir !== -1)) return null;
     if (!Number.isInteger(state) || state! < 0 || state! >= RESIDENT_STATES.length) return null;
     ids.add(id!);
-    list.push({ id: id!, model: model!, loop: loop!, s: s!, dir, x: x!, z: z!, heading: heading!, state: RESIDENT_STATES[state!]!, t: t!, fx: fx!, fz: fz! });
+    let st = RESIDENT_STATES[state!]!;
+    const known = loop! < r.loops.length;
+    if (!known && (st === 'walk' || st === 'idle')) st = 'back';
+    list.push({ id: id!, model: model!, loop: known ? loop! : 0, s: s!, dir, x: x!, z: z!, heading: heading!, state: st, t: t!, fx: fx!, fz: fz! });
   }
   return list;
 }
