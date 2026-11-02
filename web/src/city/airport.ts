@@ -13,7 +13,6 @@ export interface Airport {
   side: AirportSide;
   // 局部座標：u 從城市往外、v 沿那一邊（往外看的右手邊）；跟高架的系統交流道一樣用旋轉，不是鏡射
   world: (u: number, v: number) => Point;
-  heading: (du: number, dv: number) => number; // 局部方向換成世界的 heading
   runway: { a: Point; b: Point; width: number }; // 跑道中心線兩端（a 在 v 小的那頭）
   pads: Box[]; // 能走能開的地面（下車處、停機坪、滑行道、跑道、連絡道）
   blocks: { box: Box; height: number; kind: 'terminal' | 'tower' }[]; // 擋人擋車的建築
@@ -46,11 +45,9 @@ const FRAMES: Record<AirportSide, (u: number, v: number) => Point> = {
 export function airportAt(side: AirportSide, edge: number, lat: number): Airport {
   const world = FRAMES[side];
   const o = world(0, 0);
-  const vc = (() => {
-    // 沿邊座標換成局部 v：world(0, 1) 往哪個軸、哪個方向
-    const d = world(0, 1);
-    return d.x !== o.x ? lat * Math.sign(d.x - o.x) : lat * Math.sign(d.z - o.z);
-  })();
+  // 沿邊座標換成局部 v：world(0, 1) 是 ±x 或 ±z 的單位向量（另一軸是 0），乘上那個正負號
+  const d = world(0, 1);
+  const vc = lat * (d.x + d.z);
   const u0 = edge + GAP;
   const box = (u1: number, u2: number, v1: number, v2: number): Box => {
     const a = world(u1, vc + v1);
@@ -66,7 +63,6 @@ export function airportAt(side: AirportSide, edge: number, lat: number): Airport
   return {
     side,
     world: (u, v) => world(u, vc + v),
-    heading,
     runway: { a: world(u0 + RUNWAY_U, vc - half), b: world(u0 + RUNWAY_U, vc + half), width: RUNWAY_WIDTH },
     pads: [
       box(u0, u0 + 3, -10, 10), // 下車處

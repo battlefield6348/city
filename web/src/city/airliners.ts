@@ -23,22 +23,23 @@ const HOLD = 6; // 在跑道頭等多久才起飛：等另一架落地滑出跑�
 const TAKEOFF = 12; // 起飛滑跑幾秒（照等加速度算）
 const CLIMB = 15; // 爬升飛走幾秒
 
-// 照距離沿折線走：回位置與方向
-function alongPath(pts: Point[], d: number): { p: Point; dir: Point } {
+// 照距離沿折線走：回那一點的樣子（在地上，機頭朝走的方向）
+function alongPath(pts: Point[], d: number): AirlinerPose {
   for (let i = 0; i + 1 < pts.length; i++) {
     const a = pts[i]!;
     const b = pts[i + 1]!;
     const l = Math.hypot(b.x - a.x, b.z - a.z);
     if (d <= l || i + 2 === pts.length) {
       const f = l ? Math.min(1, d / l) : 0;
-      return { p: { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f }, dir: { x: (b.x - a.x) / (l || 1), z: (b.z - a.z) / (l || 1) } };
+      return pose({ x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f }, dir(a, b));
     }
     d -= l;
   }
-  return { p: pts[0]!, dir: { x: 0, z: 1 } };
+  return pose(pts[0]!, { x: 0, z: 1 });
 }
 const pathLength = (pts: Point[]) => pts.reduce((s, p, i) => (i ? s + Math.hypot(p.x - pts[i - 1]!.x, p.z - pts[i - 1]!.z) : 0), 0);
-const pose = (p: Point, dir: Point, y = 0, pitch = 0): AirlinerPose => ({ x: p.x, z: p.z, y, heading: Math.atan2(dir.x, dir.z), pitch });
+const dir = (a: Point, b: Point): Point => ({ x: b.x - a.x, z: b.z - a.z });
+const pose = (p: Point, d: Point, y = 0, pitch = 0): AirlinerPose => ({ x: p.x, z: p.z, y, heading: Math.atan2(d.x, d.z), pitch });
 
 /** 第 i 架在電腦時間 t（秒）的樣子；不在畫面裡（循環最後飛遠了）回 null。 */
 export function airlinerAt(ap: Airport, i: number, t: number): AirlinerPose | null {
@@ -53,11 +54,7 @@ export function airlinerAt(ap: Airport, i: number, t: number): AirlinerPose | nu
   const tOut = pathLength(taxiOut) / TAXI_SPEED;
   let s = (((t / CYCLE + i / AIRLINERS) % 1) + 1) % 1 * CYCLE;
   const runway = (v: number) => W(RUNWAY_U, v);
-  const fwd = (() => {
-    const a = runway(0);
-    const b = runway(1);
-    return { x: b.x - a.x, z: b.z - a.z };
-  })();
+  const fwd = dir(runway(0), runway(1));
   // 下滑：從跑道頭外面 FAR、高 START_Y 等速直線到落地點
   if (s < APPROACH) {
     const f = s / APPROACH;
@@ -71,11 +68,11 @@ export function airlinerAt(ap: Airport, i: number, t: number): AirlinerPose | nu
     return pose(runway(landV + dist * (1 - (1 - f) * (1 - f))), fwd);
   }
   s -= ROLL;
-  if (s < tIn) return (({ p, dir }) => pose(p, dir))(alongPath(taxiIn, s * TAXI_SPEED));
+  if (s < tIn) return alongPath(taxiIn, s * TAXI_SPEED);
   s -= tIn;
-  if (s < PARK) return pose(ap.world(ap.u0 + GATE_U, gv), { x: ap.world(ap.u0 + GATE_U - 1, gv).x - ap.world(ap.u0 + GATE_U, gv).x, z: ap.world(ap.u0 + GATE_U - 1, gv).z - ap.world(ap.u0 + GATE_U, gv).z });
+  if (s < PARK) return pose(W(GATE_U, gv), dir(W(GATE_U, gv), W(GATE_U - 1, gv))); // 機頭朝航廈
   s -= PARK;
-  if (s < tOut) return (({ p, dir }) => pose(p, dir))(alongPath(taxiOut, s * TAXI_SPEED));
+  if (s < tOut) return alongPath(taxiOut, s * TAXI_SPEED);
   s -= tOut;
   if (s < HOLD) return pose(taxiOut[taxiOut.length - 1]!, fwd);
   s -= HOLD;

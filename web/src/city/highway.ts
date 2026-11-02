@@ -296,12 +296,13 @@ export function highwayFor(layout: CityLayout): Highway | null {
   }
   const e = DECK_WIDTH / 2;
   const outer = { minX: -hx - e, maxX: hx + e, minZ: -hz - e, maxZ: hz + e };
-  for (const r of ribbons) {
-    outer.minX = Math.min(outer.minX, r.box.minX);
-    outer.maxX = Math.max(outer.maxX, r.box.maxX);
-    outer.minZ = Math.min(outer.minZ, r.box.minZ);
-    outer.maxZ = Math.max(outer.maxZ, r.box.maxZ);
-  }
+  const fit = (b: Box) => {
+    outer.minX = Math.min(outer.minX, b.minX);
+    outer.maxX = Math.max(outer.maxX, b.maxX);
+    outer.minZ = Math.min(outer.minZ, b.minZ);
+    outer.maxZ = Math.max(outer.maxZ, b.maxZ);
+  };
+  for (const r of ribbons) fit(r.box);
   // 機場（S40）：城市較長那邊（東西都行就東邊），那一側離中心最近的交流道道路延伸成聯絡道；那一側的交流道被橫貫線的系統交流道占掉時，
   // 從城市外緣中間另外拉一條地面道路過去（從環線、系統交流道底下穿過，那些最低都是 1.2，跟交流道道路一樣）。機場放在高架與匝道外面，所以照現在的外框算
   const side: Side = d >= w ? 'e' : 's';
@@ -313,12 +314,8 @@ export function highwayFor(layout: CityLayout): Highway | null {
     const road = ribbon('cross', [start, airport.entry], [0, 0], RAMP_WIDTH);
     if (cr) ribbons[ribbons.indexOf(cr.r)] = road;
     else ribbons.push(road);
-    for (const b of [...airport.pads, ...airport.blocks.map((q) => q.box)]) {
-      outer.minX = Math.min(outer.minX, b.minX);
-      outer.maxX = Math.max(outer.maxX, b.maxX);
-      outer.minZ = Math.min(outer.minZ, b.minZ);
-      outer.maxZ = Math.max(outer.maxZ, b.maxZ);
-    }
+    airport.pads.forEach(fit);
+    for (const q of airport.blocks) fit(q.box);
   }
   const hw: Highway = { city, hx, hz, outer, ribbons, trunk, pillars: [], airport };
   // 擋牆：離地的路面邊上，外面不是同高度的路面就有（加減速車道、橫貫線分隔島兩邊照這個自動決定）
@@ -476,6 +473,7 @@ export function keepOnRoad(hw: Highway, p: Point, m: number, y: number, prev?: P
   }
   // 機場的地面（S40）：夾進每一塊（邊界往內縮 m）
   hw.airport?.pads.forEach((b, i) => {
+    if (!inside(p, b, -1)) return; // 附近的才算（不然城裡每次推都多算八塊）
     const x = Math.min(Math.max(p.x, b.minX + m), b.maxX - m);
     const z = Math.min(Math.max(p.z, b.minZ + m), b.maxZ - m);
     options.push({ id: `pad${i}`, q: { x, z } });
