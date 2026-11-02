@@ -2,6 +2,10 @@
 
 把 Jira 專案 IINI（深耕計畫）搬進自建的 3D 城市風專案管理工具，部署在公司內部給團隊共用。設計與決策見 `docs/designs/2026-10-06-iini-city-design.md`；給人看的入口是 `README.md`，部署手冊是 `docs/deploy.md`（改了環境變數、部署方式或匯入流程時要一起更新）；給 AI 用 API token 呼叫的說明是 `docs/api.md`（改了 API 的欄位、端點或 token 規則時要一起更新；網站的 `/api-docs` 在 build 時直接讀這份，不用另外改頁面）。
 
+## 目前開發
+
+- 工單操作優化 S51：進度與小任務見設計文件，段落起點 `4d3aebe`。單清單快速修改、新增選填與連續建立、負責人複選篩選。
+
 ## 技術棧
 
 - 後端 `api/`：Go + gin，PostgreSQL 18

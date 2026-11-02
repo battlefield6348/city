@@ -12,7 +12,8 @@ import {
   NSwitch,
   NTag,
   useMessage,
-  type DataTableColumns
+  type DataTableColumns,
+  type SelectOption
 } from 'naive-ui';
 
 import { api } from '@/api/client';
@@ -24,11 +25,13 @@ import {
   toOptions,
   type IssueDetail,
   type IssueStatus,
+  type IssuePriority,
   type IssueSummary,
   type IssueType
 } from '@/api/issues';
 import { groupByEpic } from '@/issues/groupByEpic';
 import { groupId, useGroupPrefs } from '@/issues/useGroupPrefs';
+import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import { useAuthStore } from '@/stores/auth';
@@ -54,9 +57,22 @@ const filters = reactive({
   deleted: false
 });
 
+const editing = ref<string | null>(null);
+const savingKeys = reactive(new Set<string>());
+let pendingLoad = false;
+let disposed = false;
+function flushLoad() {
+  if (!disposed && pendingLoad && !editing.value && !savingKeys.size) {
+    pendingLoad = false;
+    void load();
+  }
+}
+
 // 篩選連續改動時只採用最後一次請求的結果，舊的回應晚到也不會蓋掉
 let loadSeq = 0;
 async function load() {
+  if (disposed) return;
+  if (editing.value || savingKeys.size) { pendingLoad = true; return; }
   const seq = ++loadSeq;
   loading.value = true;
   const params = new URLSearchParams();
@@ -72,7 +88,8 @@ async function load() {
       api<IssueSummary[]>('GET', `/issues?${params}`),
       api<IssueSummary[]>('GET', '/issues?type=epic')
     ]);
-    if (seq !== loadSeq) return;
+    if (seq !== loadSeq || disposed) return;
+    if (editing.value || savingKeys.size) { pendingLoad = true; return; }
     issues.value = list;
     epics.value = ep;
   } catch (e) {
@@ -93,6 +110,7 @@ watch(
 );
 watch(() => [filters.status, filters.type, filters.assignee, filters.label, filters.deleted], load, { deep: true });
 onMounted(load);
+onBeforeUnmount(() => { disposed = true; clearTimeout(timer); loadSeq++; });
 
 const assigneeOptions = computed(() => [{ label: '未指派', value: 'none' as const }, ...people.filterOptions]);
 // 標籤選項取自目前清單裡出現過的標籤
@@ -151,6 +169,53 @@ async function restore(key: string) {
   }
 }
 
+type QuickField = 'status' | 'priority' | 'assignee_id';
+async function quickPatch(issue: IssueSummary, field: QuickField, value: string | number | null) {
+  if (!auth.canEdit || filters.deleted || savingKeys.has(issue.key) || issue[field] === value) return;
+  savingKeys.add(issue.key);
+  editing.value = null;
+  loadSeq++;
+  loading.value = false;
+  try {
+    const updated = await api<IssueDetail>('PATCH', `/issues/${issue.key}`, { [field]: value });
+    if (disposed) return;
+    onUpdated(updated);
+    message.success(`已更新 ${issue.key}`);
+  } catch (e) {
+    message.error((e as Error).message);
+  } finally {
+    savingKeys.delete(issue.key);
+    pendingLoad = true;
+    flushLoad();
+  }
+}
+function quickCell(issue: IssueSummary, field: QuickField) {
+  const text = field === 'status' ? STATUS_LABELS[issue.status] : field === 'priority' ? PRIORITY_LABELS[issue.priority] : people.nameOf(issue.assignee_id);
+  if (!auth.canEdit || filters.deleted) return text;
+  if (field === 'assignee_id') return h(IssueAssigneeSelect, {
+    issueKey: issue.key, assigneeId: issue.assignee_id, saving: savingKeys.has(issue.key),
+    onChange: (id: number | null) => { void quickPatch(issue, 'assignee_id', id); },
+    onEditing: (show: boolean) => {
+      const key = `${issue.key}:assignee_id`;
+      editing.value = show ? key : editing.value === key ? null : editing.value;
+      queueMicrotask(flushLoad);
+    }
+  });
+  const options: SelectOption[] = field === 'status' ? toOptions(STATUS_LABELS) : toOptions(PRIORITY_LABELS);
+  const key = `${issue.key}:${field}`;
+  return h('div', { onClick: (e: MouseEvent) => e.stopPropagation() }, [h(NSelect, {
+    value: issue[field], options, show: editing.value === key, size: 'small',
+    disabled: savingKeys.has(issue.key), loading: savingKeys.has(issue.key),
+    'aria-label': `${issue.key} ${field === 'status' ? '狀態' : '優先度'}`,
+    onUpdateShow: (show: boolean) => {
+      editing.value = show ? key : editing.value === key ? null : editing.value;
+      // 選值事件同一輪會啟動 PATCH，等它登記儲存中再處理背景更新。
+      queueMicrotask(flushLoad);
+    },
+    'onUpdate:value': (v: IssueStatus | IssuePriority | number | null) => { void quickPatch(issue, field, v); }
+  })]);
+}
+
 const columns = computed<DataTableColumns<IssueSummary>>(() => [
   { title: '單號', key: 'key', width: 100 },
   { title: '類型', key: 'type', width: 100, render: (i) => TYPE_LABELS[i.type] },
@@ -158,12 +223,12 @@ const columns = computed<DataTableColumns<IssueSummary>>(() => [
   {
     title: '狀態',
     key: 'status',
-    width: 120,
-    render: (i) => h(NTag, { size: 'small', type: STATUS_TAG[i.status] }, () => STATUS_LABELS[i.status])
+    width: 160,
+    render: (i) => quickCell(i, 'status')
   },
-  { title: '優先度', key: 'priority', width: 90, render: (i) => PRIORITY_LABELS[i.priority] },
+  { title: '優先度', key: 'priority', width: 130, render: (i) => quickCell(i, 'priority') },
   { title: '點數', key: 'story_points', width: 70, render: (i) => i.story_points ?? '' },
-  { title: '負責人', key: 'assignee_id', width: 110, render: (i) => people.nameOf(i.assignee_id) },
+  { title: '負責人', key: 'assignee_id', width: 160, render: (i) => quickCell(i, 'assignee_id') },
   { title: '到期日', key: 'due_date', width: 110, render: (i) => i.due_date ?? '' },
   ...(filters.deleted
     ? [
@@ -244,6 +309,7 @@ onBeforeUnmount(offChange);
         <n-data-table
           v-if="!collapsed.has(g.id)"
           :columns="columns"
+          :scroll-x="1100"
           :data="g.items"
           :loading="loading"
           :row-key="(i: IssueSummary) => i.key"
@@ -256,6 +322,7 @@ onBeforeUnmount(offChange);
     <n-data-table
       v-else
       :columns="columns"
+          :scroll-x="1100"
       :data="issues"
       :loading="loading"
       :row-key="(i: IssueSummary) => i.key"

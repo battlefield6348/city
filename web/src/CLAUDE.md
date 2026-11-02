@@ -24,3 +24,5 @@
 ## 與上層的關係
 
 由 `web/index.html` 載入 `main.ts`；建置與 proxy 設定見 `web/vite.config.ts`。
+
+- S51-1：`views/IssueListView.vue` 快速修改；`issues/IssueAssigneeSelect.vue` 共用指派與指派給我。

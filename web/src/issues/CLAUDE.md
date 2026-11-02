@@ -36,3 +36,5 @@
 ## 與上層的關係
 
 由 `views/IssueListView.vue` 使用；`IssueDetail` 放在 `n-drawer` 裡，開關跟著路由 `/issues/:key`。
+
+- S51-1：`IssueAssigneeSelect.vue` 為清單共用的負責人選擇器，props `issueKey`、`assigneeId`、`saving`，emit `change`／`editing`；舊負責人停用仍可顯示，支援 Jira 式「指派給我」，已指派自己時隱藏。
