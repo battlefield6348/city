@@ -6,6 +6,7 @@ import { NButton, NDatePicker, NDrawer, NDrawerContent, NEmpty, NInput, NSelect,
 import { api } from '@/api/client';
 import { PRIORITY_LABELS, STATUS_LABELS, STATUS_TAG, TYPE_LABELS, toOptions, type IssueDetail, type IssuePriority, type IssueSummary } from '@/api/issues';
 import { BACKLOG, SPRINT_TYPES, toSprintId, type Sprint } from '@/api/sprints';
+import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
@@ -38,7 +39,24 @@ const renderSeq = ref(0);
 // 只採用最後一次 load 的結果。quiet（即時同步觸發）：不顯示遮罩、不重建 Sprint 名稱與目標的輸入框，
 // 不然正在打的字會不見（輸入框是 default-value，重建才會回到伺服器上的值）
 let loadSeq = 0;
+let disposed = false;
+let pendingLoad = false;
+const editingAssignee = ref<string | null>(null);
+const savingAssignees = reactive(new Set<string>());
+function flushLoad() {
+  if (!disposed && pendingLoad && !editingAssignee.value && !savingAssignees.size) {
+    pendingLoad = false;
+    void load(true);
+  }
+}
+function assigneeEditing(key: string, open: boolean) {
+  editingAssignee.value = open ? key : editingAssignee.value === key ? null : editingAssignee.value;
+  queueMicrotask(flushLoad);
+}
+onBeforeUnmount(() => { disposed = true; loadSeq++; });
 async function load(quiet = false) {
+  if (disposed) return;
+  if (editingAssignee.value || savingAssignees.size) { pendingLoad = true; return; }
   const seq = ++loadSeq;
   if (!quiet) loading.value = true;
   try {
@@ -51,7 +69,8 @@ async function load(quiet = false) {
       api<IssueSummary[]>('GET', `/issues?sprint=none&type=${types}`),
       ...open.map((s) => api<IssueSummary[]>('GET', `/issues?sprint=${s.id}&type=${types}`))
     ]);
-    if (seq !== loadSeq) return;
+    if (seq !== loadSeq || disposed) return;
+    if (editingAssignee.value || savingAssignees.size) { pendingLoad = true; return; }
     sprints.value = open;
     issues.value = lists.flat();
     epicSummaries.value = new Map(epics.map((e) => [e.key, e.summary]));
@@ -132,6 +151,24 @@ async function setPriority(issue: IssueSummary, priority: IssuePriority) {
     issue.priority = priority;
   } catch (e) {
     message.error((e as Error).message);
+  }
+}
+
+async function setAssignee(issue: IssueSummary, id: number | null) {
+  if (!auth.canEdit || savingAssignees.has(issue.key) || issue.assignee_id === id) return;
+  savingAssignees.add(issue.key);
+  editingAssignee.value = null;
+  loadSeq++;
+  loading.value = false;
+  try {
+    const updated = await api<IssueDetail>('PATCH', `/issues/${issue.key}`, { assignee_id: id });
+    if (!disposed) { onUpdated(updated); message.success(`已更新 ${issue.key}`); }
+  } catch (e) {
+    if (!disposed) message.error((e as Error).message);
+  } finally {
+    savingAssignees.delete(issue.key);
+    pendingLoad = true;
+    flushLoad();
   }
 }
 
@@ -294,7 +331,10 @@ onBeforeUnmount(offChange);
         />
         <span class="status"><n-tag size="small" :type="STATUS_TAG[i.status]">{{ STATUS_LABELS[i.status] }}</n-tag></span>
         <span class="points" title="點數" data-testid="row-points">{{ i.story_points ?? '' }}</span>
-        <span class="assignee muted">{{ people.nameOf(i.assignee_id) }}</span>
+        <issue-assignee-select
+          :issue-key="i.key" :assignee-id="i.assignee_id" :saving="savingAssignees.has(i.key)"
+          @change="(id) => setAssignee(i, id)" @editing="(open) => assigneeEditing(i.key, open)"
+        />
         <n-select
           :value="inBacklog(i) ? BACKLOG : i.sprint_id!"
           :options="moveOptions"

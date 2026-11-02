@@ -57,6 +57,12 @@ const stale = ref(false);
 const refreshSeq = ref(0);
 // 草稿與編輯狀態要宣告在下面 immediate watch 之前，否則 setup 時存取會 TDZ 錯誤
 const summaryDraft = ref('');
+const savingAssignee = ref(false);
+async function setAssignee(id: number | null) {
+  if (!auth.canEdit || savingAssignee.value || !issue.value || issue.value.assignee_id === id) return;
+  savingAssignee.value = true;
+  try { await patch({ assignee_id: id }); } finally { savingAssignee.value = false; }
+}
 // 下拉只列能指派的帳號；目前的負責人若已停用（例如 Jira 匯入的帳號）或後來改成檢視者也放進去，才顯示得出名字
 const assigneeOptions = computed(() => {
   const id = issue.value?.assignee_id;
@@ -279,15 +285,18 @@ async function remove() {
           />
         </template>
         <label>負責人</label>
+        <div>
         <n-select
           :value="issue.assignee_id"
           :options="assigneeOptions"
           :placeholder="people.nameOf(issue.assignee_id)"
           filterable
-          :disabled="!auth.canEdit"
+          :disabled="!auth.canEdit || savingAssignee"
           clearable
-          @update:value="(v) => patch({ assignee_id: v ?? null })"
+          @update:value="(v) => setAssignee(v ?? null)"
         />
+          <n-button v-if="auth.canEdit && auth.user && issue.assignee_id !== auth.user.id" text size="small" :disabled="savingAssignee" @click="setAssignee(auth.user!.id)">指派給我</n-button>
+        </div>
         <label>回報人</label>
         <span>{{ people.nameOf(issue.reporter_id) }}</span>
         <template v-if="issue.type !== 'epic'">

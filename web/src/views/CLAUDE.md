@@ -34,3 +34,5 @@
 - S51-2：單清單的 `onCreated` 第二參數 keepOpen 為 true 時只重抓、不開詳情；Backlog 原有 created 回呼維持重抓。
 
 - S51-4：單清單負責人複選含未指派、快捷篩選與清除，條件依帳號記在 localStorage；看板與 Backlog 同步複選，透過 `sprints/filter.ts` 的 `matchesAssignee` 做同欄位 OR、其他條件 AND，點數總數不受篩選影響。
+
+- S51-5：Backlog 每列以 `IssueAssigneeSelect` 直接指派／清空與指派給我；開選單或儲存時延後背景重抓，結束後 quiet reload。
