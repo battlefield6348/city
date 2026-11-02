@@ -205,3 +205,47 @@ export function spawnSpot(candidates: Point[], player: Point, rand: () => number
   if (ok.length) return ok[Math.floor(rand() * ok.length)]!;
   return candidates.reduce((a, b) => (d(b) > d(a) ? b : a));
 }
+
+// ---- 多人同步（S56-4）：被通緝的人把他的警察放進狀態的 po，別人照著畫（只有畫面，不碰撞、不打人） ----
+
+const COP_POSES = ['run', 'aim', 'down'] as const;
+export type CopPose = (typeof COP_POSES)[number];
+export interface PoliceView {
+  cars: { x: number; z: number; heading: number; burnt: boolean }[];
+  cops: { x: number; z: number; heading: number; pose: CopPose }[];
+  heli: { x: number; y: number; z: number; heading: number; wreck: boolean } | null;
+}
+export interface PoliceWire {
+  c: [number, number, number, 0 | 1][];
+  p: [number, number, number, number][];
+  h?: [number, number, number, number, 0 | 1];
+}
+const MAX_WIRE_CARS = 6; // 3 台在追、3 台爛車還沒收
+const MAX_WIRE_COPS = 12;
+const MAX_COORD = 10000;
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+export function packPolice(cars: Cruiser[], cops: Cop[], heli: { x: number; y: number; z: number; heading: number; wreck: number | null } | null): PoliceWire {
+  const w: PoliceWire = {
+    c: cars.map((c) => [r2(c.state.x), r2(c.state.z), r2(c.state.heading), c.burnt ? 1 : 0]),
+    p: cops.filter((c) => c.state !== 'aboard').map((c) => [r2(c.x), r2(c.z), r2(c.heading), c.state === 'down' ? 2 : c.state === 'aim' ? 1 : 0])
+  };
+  if (heli) w.h = [r2(heli.x), r2(heli.y), r2(heli.z), r2(heli.heading), heli.wreck === null ? 0 : 1];
+  return w;
+}
+
+/** 別人送的 po（不可信）：數字都要是有限數、在範圍內，數量有上限；壞掉整包 null。 */
+export function parsePolice(data: unknown): PoliceView | null {
+  if (!data || typeof data !== 'object') return null;
+  const d = data as { c?: unknown; p?: unknown; h?: unknown };
+  const ok = (a: unknown, len: number): a is number[] => Array.isArray(a) && a.length === len && a.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < MAX_COORD);
+  if (!Array.isArray(d.c) || !Array.isArray(d.p) || d.c.length > MAX_WIRE_CARS || d.p.length > MAX_WIRE_COPS) return null;
+  if (!d.c.every((x) => ok(x, 4)) || !d.p.every((x) => ok(x, 4))) return null;
+  if (d.h !== undefined && !ok(d.h, 5)) return null;
+  const h = d.h as number[] | undefined;
+  return {
+    cars: (d.c as number[][]).map(([x, z, heading, b]) => ({ x: x!, z: z!, heading: heading!, burnt: b === 1 })),
+    cops: (d.p as number[][]).map(([x, z, heading, p]) => ({ x: x!, z: z!, heading: heading!, pose: COP_POSES[p === 2 ? 2 : p === 1 ? 1 : 0] })),
+    heli: h ? { x: h[0]!, y: h[1]!, z: h[2]!, heading: h[3]!, wreck: h[4] === 1 } : null
+  };
+}

@@ -36,6 +36,7 @@ import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, ty
 import { layoutCity, type Building } from '@/city/layout';
 import { IDLE_EVERY, parseChat, parsePeer, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
 import { parseSnacks } from '@/city/snacks';
+import { parsePolice } from '@/city/police';
 import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, parseHits, parseTires, parseBooms, parseShots, type ShotWire, parseLoadout, WHEEL_SLOTS, wheelAngle, type Gun, type Hit, type Weapon, isGun, WEAPON_LABELS } from '@/city/combat';
 import { myTasks } from '@/city/phone';
 import type { TrafficEvent, TrafficWire } from '@/city/trafficSync';
@@ -575,6 +576,8 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   const peer: OnlinePeer = { user: e.user, mode: s.mode, hidden: s.hidden, seen: performance.now(), events: prev?.events ?? 0 };
   online.set(e.from, peer);
   scene.value?.setPeer(e.from, people.nameOf(e.user), s.avatar ?? avatarOf({ id: e.user, avatar: null }), s);
+  // 追他的警察（S56-4）：沒帶 po 就收掉
+  scene.value?.setPeerPolice(e.from, parsePolice((e.data as { po?: unknown }).po));
   // 主機的車流照著校正；別人的搶車、撞車、停車由主機算（scene 裡都會再驗）。主機換了馬上告訴場景，不等下一次送
   const d = e.data as { t?: unknown; e?: unknown };
   const { host, me } = trafficHost();
@@ -650,12 +653,16 @@ const presence = !PLAY ? undefined : setInterval(() => {
     hl?: [number, number, number, number, 0 | 1];
     sn?: ReturnType<typeof sc.snackState>;
     rs?: ReturnType<typeof sc.residentSnapshot>;
+    po?: ReturnType<typeof sc.policeSnapshot>;
     lm?: ReturnType<typeof packLamps>;
     lp?: string;
     cd?: ReturnType<typeof packCandles>;
     cp?: string;
   } = sc.myState();
   if (document.hidden) state.bg = 1;
+  // 追自己的警察（S56-4）：別人照著畫
+  const po = sc.policeSnapshot();
+  if (po) state.po = po;
   pending.push(...sc.takeTrafficEvents());
   if (pending.length) state.e = pending.slice(0, MAX_EVENTS);
   pendingHits.push(...sc.takeHits());

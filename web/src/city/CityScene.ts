@@ -26,7 +26,7 @@ import { AIRLINERS, airlinerAt } from './airliners';
 import { PLAY } from '@/play';
 import { METERS_PER_UNIT } from './phone';
 import { commit, evading, tickWanted, WANTED_NONE, type Crime, type Wanted } from './wanted';
-import { waypoint, chaseInput, COP_HP, COP_RUN, copThink, CREW, cruisersFor, DISMOUNT, dismount, SLOW_DOWN, hitChance, RESPAWN_SECONDS as POLICE_RESPAWN, SEE_RANGE, spawnSpot, updateStuck, type Cop, type Cruiser } from './police';
+import { waypoint, chaseInput, COP_HP, COP_RUN, copThink, CREW, cruisersFor, DISMOUNT, dismount, SLOW_DOWN, hitChance, RESPAWN_SECONDS as POLICE_RESPAWN, SEE_RANGE, spawnSpot, updateStuck, type Cop, type Cruiser, packPolice, type PoliceView, type PoliceWire } from './police';
 import { applyResidents, createResidents, knockDown, packResidents, relayoutResidents, RESIDENT_MODELS, scare, SCARE, stepResidents, type ResidentState, type ResidentWire, type Residents, type Threat } from './residents';
 import { airlinerKit, makeAirliner, makeSmallPlane, smallPlaneKit, stepGear, type SmallPlane } from './planeModel';
 import { stepPlane, type PlaneInput, type PlaneState } from './plane';
@@ -1351,6 +1351,8 @@ export class CityScene {
   // 警用直升機（S56-3）：wreck 是被擊落後過了幾秒（null 是還在飛）
   private copter: { model: HeliModel; x: number; y: number; z: number; heading: number; fire: number; wreck: number | null; boomed: boolean } | null = null;
   private copterRespawn = 0;
+  // 別人的警察（S56-4）：連線編號 → 他送的 po 與畫出來的東西（只有畫面）
+  private peerPolice = new Map<number, { view: PoliceView; cars: CruiserView[]; cops: CopRig[]; heli: HeliModel | null }>();
   private wantedShown = '';
   private tumble: { vx: number; vz: number } | null = null; // 跳車後往前滾（S55），滾完才能走
   private attackAt = -Infinity;
@@ -1778,6 +1780,7 @@ export class CityScene {
   }
 
   removePeer(id: number) {
+    this.dropPeerPolice(id); // 他離開城市、回俯瞰：追他的警察也收掉（S56-4）
     const p = this.peers.get(id);
     if (!p) return;
     if (this.following?.id === id) this.follow(null); // 他離開城市或回俯瞰：停止跟隨
@@ -6087,24 +6090,11 @@ export class CityScene {
     for (const c of this.police.cruisers) {
       let v = this.cruiserViews.get(c.id);
       if (!v) {
-        const car = this.makePeerCar(POLICE_VARIANT);
-        if (!car) continue;
-        if (car.lights) car.lights.visible = false;
-        const siren = ['#ff2a2a', '#2a6bff'].map((color, i) => {
-          const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowMap, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-          sp.scale.setScalar(0.35);
-          sp.position.set(i ? -0.12 : 0.12, 0.42, 0);
-          car.obj.add(sp);
-          return sp;
-        });
-        v = { obj: car.obj, lights: car.lights ?? null, lift: car.lift, siren };
-        this.cruiserViews.set(c.id, v);
+        const made = this.makeCruiserView();
+        if (!made) continue;
+        this.cruiserViews.set(c.id, (v = made));
       }
-      v.obj.position.set(c.state.x, this.groundAt(c.state, 0) + v.lift * CAR_SCALE, c.state.z);
-      v.obj.rotation.set(0, c.state.heading, 0);
-      v.siren[0]!.visible = !c.burnt && blink === 0;
-      v.siren[1]!.visible = !c.burnt && blink === 1;
-      if (c.burnt) v.obj.traverse((o) => o instanceof THREE.Mesh && (o.material as THREE.MeshLambertMaterial).color.copy(BURNT));
+      this.placeCruiserView(v, c.state, c.burnt, blink);
     }
     const kit = this.copKit;
     if (!kit) return;
@@ -6131,6 +6121,55 @@ export class CityScene {
     }
   }
 
+  // 一台警車的樣子：車款 police 加紅藍閃燈（自己的、別人的警察共用）
+  private makeCruiserView(): CruiserView | null {
+    const car = this.makePeerCar(POLICE_VARIANT);
+    if (!car) return null;
+    if (car.lights) car.lights.visible = false;
+    const siren = ['#ff2a2a', '#2a6bff'].map((color, i) => {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowMap, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      sp.scale.setScalar(0.35);
+      sp.position.set(i ? -0.12 : 0.12, 0.42, 0);
+      car.obj.add(sp);
+      return sp;
+    });
+    return { obj: car.obj, lights: car.lights ?? null, lift: car.lift, siren };
+  }
+
+  private placeCruiserView(v: CruiserView, p: { x: number; z: number; heading: number }, burnt: boolean, blink: number) {
+    v.obj.position.set(p.x, this.groundAt(p, 0) + v.lift * CAR_SCALE, p.z);
+    v.obj.rotation.set(0, p.heading, 0);
+    this.paintCruiserView(v, burnt, blink);
+  }
+
+  // 閃燈輪流亮；炸爛的燒黑、不閃
+  private paintCruiserView(v: CruiserView, burnt: boolean, blink: number) {
+    v.siren[0]!.visible = !burnt && blink === 0;
+    v.siren[1]!.visible = !burnt && blink === 1;
+    if (burnt) v.obj.traverse((o) => o instanceof THREE.Mesh && (o.material as THREE.MeshLambertMaterial).color.copy(BURNT));
+  }
+
+  private freeCruiserView(v: CruiserView) {
+    // 幾何、貼圖是車款原件共用的（同 dropPeerCar），只放自己建的材質
+    this.scene.remove(v.obj);
+    if (v.lights) this.scene.remove(v.lights);
+    v.obj.traverse((o) => (o instanceof THREE.Mesh || o instanceof THREE.Sprite) && (o.material as THREE.Material).dispose());
+  }
+
+  // 警用直升機的樣子：機身往深藍混、旋翼不動
+  private makeCopterModel(): HeliModel {
+    const model = makeHeli(this.aircraft?.heli);
+    model.obj.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || model.rotor === o || model.rotor.children.includes(o)) return;
+      const old = o.material as THREE.MeshLambertMaterial;
+      const m = old.clone();
+      m.color.lerp(NAVY, 0.6);
+      o.material = m;
+      old.dispose();
+    });
+    return model;
+  }
+
   private dropCopRig(id: number) {
     const rig = this.copRigs.get(id);
     if (!rig) return;
@@ -6143,10 +6182,7 @@ export class CityScene {
   private dropCruiserView(id: number) {
     const v = this.cruiserViews.get(id);
     if (!v) return;
-    // 幾何、貼圖是車款原件共用的（同 dropPeerCar），只放自己建的材質
-    this.scene.remove(v.obj);
-    if (v.lights) this.scene.remove(v.lights);
-    v.obj.traverse((o) => (o instanceof THREE.Mesh || o instanceof THREE.Sprite) && (o.material as THREE.Material).dispose());
+    this.freeCruiserView(v);
     this.cruiserViews.delete(id);
   }
 
@@ -6161,16 +6197,7 @@ export class CityScene {
     if (!c) {
       this.copterRespawn -= dt;
       if (this.copterRespawn > 0) return false;
-      const model = makeHeli(this.aircraft?.heli);
-      // 警用塗裝：機身往深藍混、旋翼不動
-      model.obj.traverse((o) => {
-        if (!(o instanceof THREE.Mesh) || model.rotor === o || model.rotor.children.includes(o)) return;
-        const old = o.material as THREE.MeshLambertMaterial;
-        const m = old.clone();
-        m.color.lerp(NAVY, 0.6);
-        o.material = m;
-        old.dispose();
-      });
+      const model = this.makeCopterModel();
       const a = Math.random() * Math.PI * 2;
       c = this.copter = { model, x: target.x + Math.sin(a) * 40, y: COPTER_ALT + 4, z: target.z + Math.cos(a) * 40, heading: 0, fire: COPTER_FIRE, wreck: null, boomed: false };
       this.scene.add(model.obj);
@@ -6244,6 +6271,95 @@ export class CityScene {
     this.hp = 0;
     this.events.hp(0, true);
     this.die('hit', kill);
+  }
+
+  /** 自己的警察（S56-4），CityView 放進狀態的 po；沒有警察回 null。 */
+  policeSnapshot(): PoliceWire | null {
+    const P = this.police;
+    if (!P.cruisers.length && !P.cops.length && !this.copter) return null;
+    return packPolice(P.cruisers, P.cops, this.copter);
+  }
+
+  /** 別人的警察（S56-4，CityView 照他的 po 給；沒有是 null）：只畫出來。 */
+  setPeerPolice(id: number, view: PoliceView | null) {
+    const cur = this.peerPolice.get(id);
+    if (!view) {
+      if (cur) this.dropPeerPolice(id);
+      return;
+    }
+    if (cur) cur.view = view;
+    else this.peerPolice.set(id, { view, cars: [], cops: [], heli: null });
+  }
+
+  private dropPeerPolice(id: number) {
+    const p = this.peerPolice.get(id);
+    if (!p) return;
+    for (const v of p.cars) this.freeCruiserView(v);
+    for (const r of p.cops) {
+      r.mixer.stopAllAction();
+      this.scene.remove(r.root);
+      r.root.traverse((o) => o instanceof THREE.SkinnedMesh && o.skeleton.dispose());
+    }
+    if (p.heli) dropModel(this.scene, p.heli.obj);
+    this.peerPolice.delete(id);
+  }
+
+  // 每格畫別人的警察：數量照他送的增減，位置往收到的靠（每秒 10 倍，跟別人一樣）
+  private drawPeerPolice(dt: number) {
+    const blink = Math.floor(performance.now() / 250) % 2;
+    const k = Math.min(1, dt * 10);
+    const near = (o: THREE.Object3D, x: number, y: number, z: number, h: number) => {
+      if (o.position.distanceTo(new THREE.Vector3(x, y, z)) > 3) o.position.set(x, y, z);
+      else o.position.lerp(new THREE.Vector3(x, y, z), k);
+      o.rotation.y += Math.atan2(Math.sin(h - o.rotation.y), Math.cos(h - o.rotation.y)) * k;
+    };
+    for (const p of this.peerPolice.values()) {
+      const v = p.view;
+      while (p.cars.length > v.cars.length) this.freeCruiserView(p.cars.pop()!);
+      while (p.cars.length < v.cars.length) {
+        const made = this.makeCruiserView();
+        if (!made) break;
+        p.cars.push(made);
+      }
+      p.cars.forEach((cv, i) => {
+        const c = v.cars[i]!;
+        if (!cv.obj.position.lengthSq()) this.placeCruiserView(cv, c, c.burnt, blink); // 剛出現：直接放上去
+        near(cv.obj, c.x, this.groundAt(c, 0) + cv.lift * CAR_SCALE, c.z, c.heading);
+        this.paintCruiserView(cv, c.burnt, blink);
+      });
+      const kit = this.copKit;
+      while (p.cops.length > v.cops.length) {
+        const r = p.cops.pop()!;
+        this.scene.remove(r.root);
+        r.root.traverse((o) => o instanceof THREE.SkinnedMesh && o.skeleton.dispose());
+      }
+      while (kit && p.cops.length < v.cops.length) {
+        const r = makeCopRig(kit[p.cops.length % kit.length]!);
+        this.scene.add(r.root);
+        p.cops.push(r);
+      }
+      p.cops.forEach((r, i) => {
+        const c = v.cops[i]!;
+        const pose: CopClip = c.pose === 'down' ? 'down' : c.pose === 'aim' ? 'aim' : 'run';
+        if (pose !== r.pose) {
+          r.actions[pose].reset().play().crossFadeFrom(r.actions[r.pose], 0.15, false);
+          r.pose = pose;
+        }
+        near(r.root, c.x, this.groundAt(c, 0), c.z, c.heading);
+        r.mixer.update(dt);
+      });
+      if (v.heli && !p.heli) {
+        p.heli = this.makeCopterModel();
+        this.scene.add(p.heli.obj);
+      } else if (!v.heli && p.heli) {
+        dropModel(this.scene, p.heli.obj);
+        p.heli = null;
+      }
+      if (v.heli && p.heli) {
+        near(p.heli.obj, v.heli.x, v.heli.y, v.heli.z, v.heli.heading);
+        if (!v.heli.wreck) p.heli.rotor.rotation.y += dt * 25;
+      }
+    }
   }
 
   // ---- 城市居民（S53，見 residents.ts）----
@@ -6387,6 +6503,7 @@ export class CityScene {
     this.dropAvatar();
     for (const id of [...this.resRigs.keys()]) this.dropResRig(id);
     this.clearPolice();
+    for (const id of [...this.peerPolice.keys()]) this.dropPeerPolice(id);
     for (const k of this.copKit ?? []) disposeObject(k.scene);
     for (const k of this.resKit ?? []) disposeObject(k.scene);
     for (const id of [...this.peers.keys()]) this.removePeer(id);
@@ -7482,6 +7599,7 @@ export class CityScene {
     this.updateSnacks(dt);
     this.updateResidents(world);
     this.updatePolice(world);
+    this.drawPeerPolice(dt);
     this.updateWanted(dt);
     this.updateHeli(dt);
     this.updatePlane(dt);

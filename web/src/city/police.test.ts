@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { drive, type DriveState } from './drive';
-import { BOARD_RANGE, DISMOUNT, roadPath, waypoint, chaseInput, copThink, cruisersFor, dismount, FIRE_EVERY, hitChance, REMOUNT, SHOOT_RANGE, spawnSpot, SPAWN_MAX, SPAWN_MIN, updateStuck, type Cop, type Cruiser } from './police';
+import { BOARD_RANGE, DISMOUNT, packPolice, parsePolice, roadPath, waypoint, chaseInput, copThink, cruisersFor, dismount, FIRE_EVERY, hitChance, REMOUNT, SHOOT_RANGE, spawnSpot, SPAWN_MAX, SPAWN_MIN, updateStuck, type Cop, type Cruiser } from './police';
 
 const bounds = { minX: -200, maxX: 200, minZ: -200, maxZ: 200 };
 const cruiser = (s: Partial<DriveState> = {}): Cruiser => ({ id: 1, state: { x: 0, z: 0, heading: 0, speed: 0, slip: 0, ...s }, stuck: 0, reverse: 0, burnt: false });
@@ -121,5 +121,23 @@ describe('警察', () => {
     expect(p.x).toBeLessThanOrEqual(SPAWN_MAX);
     expect(spawnSpot([{ x: 1, z: 0 }, { x: 3, z: 0 }], { x: 0, z: 0 }, () => 0)).toEqual({ x: 3, z: 0 });
     expect(spawnSpot([], { x: 0, z: 0 }, () => 0)).toBeNull();
+  });
+});
+
+describe('警察同步（S56-4）', () => {
+  it('打包拆開一樣：車上的警察不送，倒地、瞄準照送', () => {
+    const cars = [cruiser({ x: 1.234, z: 2, heading: 0.5 })];
+    const cops = [cop({ state: 'aboard' }), cop({ id: 3, x: 4, z: 5, state: 'aim' }), cop({ id: 4, state: 'down' })];
+    const v = parsePolice(JSON.parse(JSON.stringify(packPolice(cars, cops, { x: 1, y: 9, z: 2, heading: 0.3, wreck: null }))))!;
+    expect(v.cars).toEqual([{ x: 1.23, z: 2, heading: 0.5, burnt: false }]);
+    expect(v.cops.map((c) => c.pose)).toEqual(['aim', 'down']);
+    expect(v.heli).toMatchObject({ y: 9, wreck: false });
+    expect(parsePolice(packPolice([], [], null))!.heli).toBeNull();
+  });
+
+  it('壞資料整包不收', () => {
+    for (const bad of [null, 'x', { c: [], p: 'x' }, { c: [[1, 2, 3]], p: [] }, { c: [[1, 2, NaN, 0]], p: [] }, { c: [], p: [], h: [1, 2, 3] }, { c: Array.from({ length: 7 }, () => [0, 0, 0, 0]), p: [] }, { c: [[1e9, 0, 0, 0]], p: [] }]) {
+      expect(parsePolice(bad)).toBeNull();
+    }
   });
 });
