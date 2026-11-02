@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { CAR_HALF_LEN, KILL_SPEED, MAX_SPEED, REVERSE_SPEED, drive, knock, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, flatEffect, type DriveState, type Pose, type Slide } from './drive';
+import { CAR, CAR_HALF_LEN, KILL_SPEED, MAX_LEAN, MAX_SPEED, MOTO, REVERSE_SPEED, carBox, drive, knock, lean, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, flatEffect, touchesCar, type DriveState, type Pose, type Slide } from './drive';
 import type { Box } from './walk';
 
 const bounds: Box = { minX: -100, maxX: 100, minZ: -100, maxZ: 100 };
@@ -327,3 +327,45 @@ describe('scrape（擦到高架護欄）', () => {
   });
 });
 
+
+describe('摩托車（S42）', () => {
+  const bounds = { minX: -50, maxX: 50, minZ: -50, maxZ: 50 };
+  const go = (h: typeof CAR, boxes: { minX: number; maxX: number; minZ: number; maxZ: number }[], seconds: number) => {
+    let s: DriveState = { x: 0, z: 0, heading: 0, speed: 0, slip: 0 };
+    for (let t = 0; t < seconds; t += 1 / 60) s = drive(s, { throttle: 1, steer: 0 }, 1 / 60, boxes, bounds, [], h);
+    return s;
+  };
+
+  it('0.4 寬的縫：汽車卡住、摩托車鑽得過去', () => {
+    // 兩根柱子夾出 x 在 -0.2～0.2 的縫，在前方 z 3～4
+    const posts = [{ minX: -2, maxX: -0.2, minZ: 3, maxZ: 4 }, { minX: 0.2, maxX: 2, minZ: 3, maxZ: 4 }];
+    expect(go(CAR, posts, 3).z).toBeLessThan(3);
+    expect(go(MOTO, posts, 3).z).toBeGreaterThan(4);
+  });
+
+  it('起步比汽車快，轉得比較急', () => {
+    expect(go(MOTO, [], 1).speed).toBeGreaterThan(go(CAR, [], 1).speed);
+    const turn = (h: typeof CAR) => {
+      let s: DriveState = { x: 0, z: 0, heading: 0, speed: 6, slip: 0 };
+      for (let i = 0; i < 30; i++) s = drive(s, { throttle: 1, steer: 1 }, 1 / 60, [], bounds, [], h);
+      return s.heading;
+    };
+    expect(turn(MOTO)).toBeGreaterThan(turn(CAR));
+  });
+
+  it('往左轉往左傾（負的），停著或直走不傾，有上限', () => {
+    expect(lean(1, 10)).toBeLessThan(0);
+    expect(lean(-1, 10)).toBeGreaterThan(0);
+    expect(lean(0, 10)).toBeCloseTo(0);
+    expect(lean(1, 0)).toBeCloseTo(0);
+    expect(Math.abs(lean(10, 30))).toBeLessThanOrEqual(MAX_LEAN);
+  });
+
+  it('車身比汽車小：碰撞、擋人的方框跟著變', () => {
+    expect(touchesCar({ x: 0.25, z: 0 }, { x: 0, z: 0, heading: 0 }, 0)).toBe(true);
+    expect(touchesCar({ x: 0.25, z: 0 }, { x: 0, z: 0, heading: 0, body: MOTO.body }, 0)).toBe(false);
+    const box = carBox({ x: 0, z: 0, heading: 0, body: MOTO.body }, 0);
+    expect(box.maxX).toBeCloseTo(MOTO.body.w);
+    expect(box.maxZ).toBeCloseTo(MOTO.body.len);
+  });
+});

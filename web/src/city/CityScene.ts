@@ -10,12 +10,13 @@ import { DOOR_DIR, FLOOR_HEIGHT, MODELS, doorSide, pickModel, type Kit as ModelK
 import { lampPosts, LOT_PAD, ROAD, ROADSIDE, type Building, type CityLayout, type District, type SignalPost } from './layout';
 import { avatarModelUrl, type Avatar } from './avatars';
 import { addCar, carPose, carUnder, createTraffic, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
-import { CAR_HALF_LEN, CAR_HALF_W, CAR_RADIUS, carBox, carExtent, drive, KILL_SPEED, knock, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, touchesCar, type DriveState, type Pose, type Slide } from './drive';
+import { CAR_HALF_LEN, CAR_HALF_W, CAR_RADIUS, carBox, carExtent, drive, handlingOf, KILL_SPEED, knock, lean, MOTO, MOTO_VARIANT, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, touchesCar, type DriveState, type Pose, type Slide } from './drive';
+import { BIKE_RESPAWN, bikeSpots } from './bikes';
 import { blockers, clearDistance, grow, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, sidewalkSpot, walkBounds, type Box, type Point } from './walk';
 import { cushions, door, helipadBuilding, landing, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
 import { grounded, HELI_SPEED, LAND_GAP, stepHeli, type HeliState } from './heli';
 import { heliKit, makeHeli, makeHelipad, type HeliKit, type HeliModel } from './heliModel';
-import { disposeParts, type ModelPart } from './kitModel';
+import { disposeParts, fitMatrix, type ModelPart } from './kitModel';
 import { makeShop, SHOP_HALF_D, SHOP_HALF_W } from './shopModel';
 import { boxMinus, inTrench, inUnderNode, trenchBoxes, TRENCH_LEN, UNDER_DEPTH, underpassesFor, underpassHeight, underpassWalls, type Underpass } from './underpass';
 import type { Airport } from './airport';
@@ -113,6 +114,7 @@ const EXIT_SIDE = CAR_HALF_W + PLAYER_RADIUS + 0.1;
 const CHASE_DISTANCE = 2.6;
 const CHASE_HEIGHT = 0.9;
 const CHASE_LOOK_AHEAD = 2;
+const MOTO_CHASE = 0.7; // 騎摩托車時鏡頭距離、高度乘多少（S42：車又矮又小，照汽車的距離整台縮在畫面底下被提示擋住）
 const KNOCK_KEEP = 0.5; // 撞開別的車後自己剩幾成速度
 const WRECK_SECONDS = 15; // 被撞開的車滑停後多久消失（使用者決定；你自己下車停的車不會）
 const PEER_TAG_GAP = 0.12; // 別人的名牌在頭上多高
@@ -475,7 +477,8 @@ async function loadRig(name: Avatar): Promise<Rig> {
   // 開傘（S36）：模型沒有拉傘的動作，用雙手舉高的 holding-both
   const actions = {
     idle: action('idle'), walk: action('walk'), sprint: action('sprint'), jump: action('jump'), die: action('die'),
-    punch: action('attack-melee-right'), shoot: action('holding-right-shoot'), fall: action('fall'), chute: action('holding-both')
+    punch: action('attack-melee-right'), shoot: action('holding-right-shoot'), fall: action('fall'), chute: action('holding-both'),
+    ride: action('drive'), pillion: action('sit') // 摩托車（S42）：模型內建開車、坐著的動作
   };
   // 跳躍動畫（0.5 秒）跟滯空時間差不多、倒地（S33）：都播一次停在最後一格
   for (const once of [actions.jump, actions.die, actions.punch, actions.shoot]) {
@@ -647,6 +650,15 @@ function setPose(rig: Rig, pose: AvatarPose) {
   rig.pose = pose;
 }
 
+// 坐在摩托車上（S42）：腳底在車的路面高度 y 往上 SEAT_Y、往後 back，跟著車身傾斜 tilt（繞車頭方向、正的往右）——
+// 車是繞路面傾斜的，人要一起繞路面那一點轉，不然傾斜時人跟車分開
+function placeSeated(rig: Rig, s: { x: number; z: number; heading: number }, y: number, tilt: number, back: number) {
+  const h = s.heading;
+  const side = -Math.sin(tilt) * SEAT_Y; // 往左（+x 是車的左邊）偏多少
+  rig.root.position.set(s.x - Math.sin(h) * back + Math.cos(h) * side, y + Math.cos(tilt) * SEAT_Y, s.z - Math.cos(h) * back - Math.sin(h) * side);
+  rig.root.rotation.set(0, h, tilt); // XYZ：先繞自己的前後軸傾，再轉到車頭方向
+}
+
 // 自己頭上的泡泡：0 大小的錨點（CSS2D 會把元素中心對到那一點），泡泡用 CSS 往上長
 function bubbleAnchor() {
   const el = document.createElement('div');
@@ -741,7 +753,7 @@ interface Peer {
   bubble: HTMLElement;
   rig: Rig | null;
   rigName: Avatar | null;
-  car: { obj: THREE.Group; variant: number; lift: number; lights: THREE.Group } | null;
+  car: { obj: THREE.Group; variant: number; lift: number; lights: THREE.Group; heading: number | null; lean: number } | null; // heading／lean：摩托車照上一格的朝向算轉彎傾斜（S42）
   // 頂樓跳傘（S36）：畫出來的離地高度（往收到的 jump 平滑靠近，每秒只收十則，掉下來會一格一格跳）、開傘時才建的傘
   lift: number;
   canopy: THREE.Group | null;
@@ -792,7 +804,19 @@ const VEND_SCALE = 0.64;
 const VEND_HEIGHT = 0.48;
 const VEND_SHAKE = 0.25; // 被打一拳晃多久（秒）
 const CAR_MODELS = ['sedan', 'taxi', 'suv', 'van', 'hatchback-sports', 'police', 'delivery'];
-export const CAR_VARIANTS = CAR_MODELS.length;
+// 摩托車（S42，使用者挑的 Poly Pizza「Motorcycle」by Poly by Google，CC-BY 3.0）排在汽車後面，車款編號是 MOTO_VARIANT；車流只生 CAR_MODELS
+const VEHICLES = [...CAR_MODELS, 'motorcycle'];
+export const CAR_VARIANTS = VEHICLES.length;
+const SEAT_Y = 0.1; // 騎士、後座的腳底離路面多高（坐姿動作的原點在腳底）
+const PILLION_BACK = 0.14; // 後座比騎士往後多少
+const PARKED_LEAN = -0.15; // 停著的摩托車用側柱往左斜
+const MOTO_SEATS = 1; // 摩托車除了騎士只坐一個人
+
+// 摩托車模型：原始機頭朝 −z，轉 180 度、照車的縮放換算到全長 2 × MOTO 半長、輪子底在 0
+function fitMoto(meshes: KitMesh[]): KitMesh[] {
+  const fit = fitMatrix(meshes, Math.PI, (2 * MOTO.body.len) / CAR_SCALE);
+  return meshes.map((km) => ({ ...km, geo: km.geo.applyMatrix4(fit) }));
+}
 const CAR_SCALE = 0.45;
 // 換成類型色的色格（欄, 列；色票 8 欄 × 4 列）：Suburban 的綠屋頂；Commercial 的一樓底座與屋頂面（深灰）、遮雨棚（綠）。
 // 牆的白、窗框的灰紫不動，看起來跟官網一樣，只有點綴帶類型色（查證見設計文件 S21「開工前提查證結果」）
@@ -938,7 +962,8 @@ export class CityScene {
   // 正在開的車（已經離開車流，car.free 每格跟著 state 更新）；開車時 eye 跟著車走
   // yaw、pitch：滑鼠繞著車看的角度（0 是車後方），上車時歸零；idle 是滑鼠多久沒動（秒）
   // under（S35 地下道）：在下層（從坑道開進來，在路口下面也是下層；離開坑道與路口就回地面）
-  private driving: { car: Car; state: DriveState; yaw: number; pitch: number; idle: number; under: boolean } | null = null;
+  private driving: { car: Car; state: DriveState; yaw: number; pitch: number; idle: number; under: boolean; lean: number } | null = null; // lean：摩托車轉彎傾斜（S42）
+  private bikes: { spots: Pose[]; empty: number[] } | null = null; // 摩托車停車點與各自空了幾秒（S42，主機補車用）
   private carHint: CarHint = null;
   // 被撞開、還在滑的車（都已經是 free）；滑停了就移掉
   private slides = new Map<Car, Slide>();
@@ -1188,8 +1213,12 @@ export class CityScene {
     Promise.all(kinds.map((k) => loadMeshes(loader, DECOR_URL + DECOR_MODELS[k].file)))
       .then((decor) => this.useKit(Object.fromEntries(kinds.map((k, i) => [k, decor[i]!])) as DecorKit, disposeKit, (k) => (this.decorKit = k)))
       .catch((err) => console.error('街景裝飾模型載入失敗，不畫樹', err));
-    Promise.all(CAR_MODELS.map((m) => loadMeshes(loader, `${CAR_URL}${m}.glb`)))
-      .then((cars) => this.useKit(Object.fromEntries(CAR_MODELS.map((m, i) => [m, cars[i]!])), disposeKit, (k) => (this.carKit = k)))
+    // 摩托車載入失敗只是沒有摩托車（停車點照樣有，但看不到），不拖累汽車
+    const moto = loadMeshes(loader, `${AIRCRAFT_URL}motorcycle.glb`)
+      .then(fitMoto)
+      .catch((err) => (console.error('摩托車模型載入失敗', err), null));
+    Promise.all([...CAR_MODELS.map((m) => loadMeshes(loader, `${CAR_URL}${m}.glb`)), moto])
+      .then((all) => this.useKit(Object.fromEntries(VEHICLES.flatMap((m, i) => (all[i] ? [[m, all[i]]] : []))), disposeKit, (k) => (this.carKit = k)))
       .catch((err) => console.error('車的模型載入失敗，路上不畫車', err));
     Promise.all(['helicopter', 'airliner', 'jet'].map((n) => loadMeshes(loader, `${AIRCRAFT_URL}${n}.glb`)))
       .then(([h, a, j]) => {
@@ -1319,7 +1348,9 @@ export class CityScene {
       this.dropPeerCar(p);
       this.loadPeerRig(id, p, avatar);
     } else if (state.mode === 'ride' || state.mode === 'carride') {
-      this.dropPeerRig(p);
+      // 坐摩托車後座（S42）看得到人：載他的是摩托車就載角色
+      if (state.mode === 'carride' && this.vehicleOf(state.ride) === MOTO_VARIANT) this.loadPeerRig(id, p, avatar);
+      else this.dropPeerRig(p);
       this.dropPeerCar(p);
     } else if (state.mode === 'plane') {
       this.dropPeerRig(p);
@@ -1339,7 +1370,9 @@ export class CityScene {
         this.scene.add(p.heli.obj);
       }
     } else {
-      this.dropPeerRig(p);
+      // 騎摩托車（S42）看得到騎士
+      if (state.variant === MOTO_VARIANT) this.loadPeerRig(id, p, avatar);
+      else this.dropPeerRig(p);
       // 車模型還沒載入時 car 是 null，下一則再試
       if (p.car?.variant !== state.variant) {
         this.dropPeerCar(p);
@@ -1429,17 +1462,20 @@ export class CityScene {
   }
 
   // 大燈擺到車頭（y 是路面高度，heading 0 朝 +z 同車）
-  private placeHeadlights(g: THREE.Group, on: boolean, x: number, y: number, z: number, heading: number) {
+  private placeHeadlights(g: THREE.Group, on: boolean, x: number, y: number, z: number, heading: number, moto = false) {
     g.visible = on;
     if (!on) return;
+    // 摩托車（S42）只有車頭中間一盞：兩團疊在中間
+    g.children.forEach((s, i) => s.position.set(moto ? 0 : (i ? 1 : -1) * HEADLIGHT.side, HEADLIGHT.up, moto ? MOTO.body.len : HEADLIGHT.front));
     g.position.set(x, y, z);
     g.rotation.y = heading;
   }
 
   private makePeerCar(variant: number): Peer['car'] {
-    const meshes = this.carKit?.[CAR_MODELS[variant]!];
+    const meshes = this.carKit?.[VEHICLES[variant]!];
     if (!meshes) return null;
     const obj = new THREE.Group();
+    obj.rotation.order = 'YXZ'; // 摩托車照轉彎傾斜（繞車頭方向）
     for (const km of meshes) {
       const mesh = new THREE.Mesh(km.geo, new THREE.MeshLambertMaterial({ map: km.map, color: km.color }));
       mesh.castShadow = true;
@@ -1447,7 +1483,7 @@ export class CityScene {
     }
     obj.scale.setScalar(CAR_SCALE);
     this.scene.add(obj);
-    return { obj, variant, lift: carLift(meshes), lights: this.makeHeadlights() };
+    return { obj, variant, lift: carLift(meshes), lights: this.makeHeadlights(), heading: null, lean: 0 };
   }
 
   // 別人不開了：自己城裡的直升機搬到他畫出來的最後位置
@@ -1483,7 +1519,7 @@ export class CityScene {
       if (p.rig) {
         p.rig.root.position.set(x, ground + p.lift, z);
         p.rig.root.rotation.set(0, heading, 0);
-        setPose(p.rig, p.state.pose);
+        setPose(p.rig, p.state.mode === 'drive' ? 'ride' : p.state.pose);
         p.rig.mixer.update(dt);
       }
       // 別人手上的槍（S35-3）
@@ -1491,9 +1527,22 @@ export class CityScene {
       p.held = swapHeld(this.scene, p.held, gun);
       if (p.held && p.rig) placeHeld(p.held.obj, p.rig.root);
       if (p.car) {
+        const moto = p.car.variant === MOTO_VARIANT;
+        if (moto && dt > 0 && p.car.heading !== null) {
+          const turn = Math.atan2(Math.sin(heading - p.car.heading), Math.cos(heading - p.car.heading));
+          p.car.lean += (lean(turn / dt, p.state.speed) - p.car.lean) * Math.min(1, dt * 8);
+        }
+        p.car.heading = heading;
         p.car.obj.position.set(x, p.car.lift + p.lift, z); // 他送的路面高度（高架、地下道）
-        p.car.obj.rotation.set(0, heading, 0);
-        this.placeHeadlights(p.car.lights, p.state.lights, x, p.lift, z, heading);
+        p.car.obj.rotation.set(0, heading, p.car.lean);
+        this.placeHeadlights(p.car.lights, p.state.lights, x, p.lift, z, heading, moto);
+        if (moto && p.rig) placeSeated(p.rig, p.shown, p.lift, p.car.lean, 0);
+      }
+      // 坐別人摩托車後座的人（S42）：跟著載他的那台
+      if (p.rig && p.state.mode === 'carride') {
+        const bike = this.bikeOf(p.state.ride);
+        if (bike) placeSeated(p.rig, bike.pose, bike.y, bike.lean, PILLION_BACK);
+        setPose(p.rig, 'pillion');
       }
       if (p.plane) {
         p.plane.obj.position.set(x, ground + p.lift, z);
@@ -1527,7 +1576,7 @@ export class CityScene {
     return [...this.peers.values()]
       .filter((p) => p.state.mode === mode && p.state.pose !== 'die' && p.state.jump < PEER_AIRBORNE)
       .filter((p) => level === undefined || this.sameLevel(mode === 'drive' ? p.lift : (p.state.level ?? 0), level))
-      .map((p) => p.shown);
+      .map((p) => (mode === 'drive' ? this.peerCarPose(p) : p.shown));
   }
 
   // 打得到的別人（S35）：走路中、沒倒地
@@ -2231,7 +2280,7 @@ export class CityScene {
     best.free = { ...p };
     this.slides.delete(best);
     this.wrecks.delete(best);
-    this.driving = { car: best, state: { ...p, speed: 0, slip: 0 }, yaw: 0, pitch: 0, idle: 0, under: this.carIsUnder(best, p) };
+    this.driving = { car: best, state: { x: p.x, z: p.z, heading: p.heading, speed: 0, slip: 0 }, yaw: 0, pitch: 0, idle: 0, under: this.carIsUnder(best, p), lean: 0 };
     this.jumpY = this.jumpV = 0;
     this.lastWheels = null;
     this.eye.x = p.x;
@@ -2264,6 +2313,68 @@ export class CityScene {
     if (hint === this.carHint) return;
     this.carHint = hint;
     this.events.car(hint);
+  }
+
+  // 自己坐在摩托車上（S42：騎士或後座）：角色看得到、照傾斜擺、換坐姿動作
+  private seatAvatar(s: { x: number; z: number; heading: number }, y: number, tilt: number, pose: 'ride' | 'pillion', back: number, dt: number) {
+    const a = this.avatar;
+    if (!a) return;
+    a.root.visible = true;
+    placeSeated(a, s, y, tilt, back);
+    setPose(a, pose);
+    a.mixer.update(dt);
+  }
+
+  // 停一台摩托車（S42）：跟搶走、下車停的車一樣是 free 的車，之後照汽車那套被騎、被撞、同步
+  private parkBike(spot: Pose) {
+    const tr = this.traffic!.state;
+    tr.cars.push({ id: tr.nextId++, lane: 0, s: 0, turn: null, variant: MOTO_VARIANT, free: { x: spot.x, z: spot.z, heading: spot.heading } });
+  }
+
+  // 停車點上有沒有摩托車（沒燒黑的）
+  private bikeAt(spot: Point) {
+    return !!this.traffic?.state.cars.some((c) => c.variant === MOTO_VARIANT && c.free && !c.burnt && Math.hypot(c.free.x - spot.x, c.free.z - spot.z) < 1);
+  }
+
+  // 主機補車（S42）：停車點空著 BIKE_RESPAWN 秒就補一台；整座城的摩托車已經是停車點兩倍（被騎去別的地方停）就不補
+  private refillBikes(dt: number) {
+    const b = this.bikes;
+    const tr = this.traffic?.state;
+    if (!b || !tr) return;
+    const total = tr.cars.filter((c) => c.variant === MOTO_VARIANT && !c.burnt).length;
+    let added = false;
+    b.spots.forEach((spot, i) => {
+      b.empty[i] = this.bikeAt(spot) ? 0 : (b.empty[i] ?? 0) + dt;
+      if (b.empty[i]! < BIKE_RESPAWN || total >= b.spots.length * 2) return;
+      b.empty[i] = 0;
+      this.parkBike(spot);
+      added = true;
+    });
+    if (added) this.redrawCars();
+  }
+
+  // 別人開的車畫出來的位置（碰撞、射擊用）：摩托車帶上車身大小
+  private peerCarPose(p: Peer): Pose {
+    return p.state.variant === MOTO_VARIANT ? { ...p.shown, body: MOTO.body } : p.shown;
+  }
+
+  // 某條連線（可能是自己）正在開哪一款車；沒在開回 null
+  private vehicleOf(id: number | null | undefined) {
+    if (id === null || id === undefined) return null;
+    if (id === this.connId) return this.driving?.car.variant ?? null;
+    const p = this.peers.get(id);
+    return p?.state.mode === 'drive' ? p.state.variant : null;
+  }
+
+  // 某條連線（可能是自己）正在騎的摩托車：位置、路面高度、傾斜；不是摩托車回 null
+  private bikeOf(id: number | null | undefined): { pose: Pose; y: number; lean: number } | null {
+    if (this.vehicleOf(id) !== MOTO_VARIANT) return null;
+    if (id === this.connId) {
+      const d = this.driving!;
+      return { pose: d.state, y: this.feet(), lean: d.lean };
+    }
+    const p = this.peers.get(id!)!;
+    return { pose: p.shown, y: p.lift, lean: p.car?.lean ?? 0 };
   }
 
   // 下車：車停在原地（擋人、不擋車流），人站到車的左側，被擋住就推出去
@@ -2299,6 +2410,9 @@ export class CityScene {
       steer -= m[1]; // MOVE_KEYS 往左是 −1，drive 往左是 +1
     }
     const deckLevel = this.feet();
+    const handling = handlingOf(d.car.variant);
+    const moto = d.car.variant === MOTO_VARIANT;
+    const startHeading = d.state.heading;
     const others = tr.cars.filter((c) => c !== d.car && this.sameLevel(this.carLevelOf(c), deckLevel)); // 高架上下的車撞不到（S39）
     const input = { throttle, steer, handbrake: this.keys.has('Space'), flats: d.car.flats, t: performance.now() / 1000 };
     // 別人的車排在車流後面：撞到只會停，不會撞開（位置由他自己的分頁決定）。
@@ -2315,10 +2429,10 @@ export class CityScene {
       // 地下道（S35）：上層擋洞口、下層擋路口下面兩側
       // 在高架上底下的建築、路燈、橋墩都不擋（邊緣由 keepOnRoad 管）
       const boxes = this.onDeck(level) ? [] : this.unders.length ? [...this.driveBoxes, ...(d.under ? this.underWalls.under : this.underWalls.surface)] : this.driveBoxes;
-      const { hit, ...state } = drive(before, input, dt / steps, boxes, this.walkArea!, poses);
+      const { hit, ...state } = drive(before, input, dt / steps, boxes, this.walkArea!, poses, handling);
       // 高架（S35）：開出城市、高架、匝道就推回路面，車頭順著護欄轉、只扣掉撞進去的速度（scrape）
       if (this.highway) {
-        Object.assign(state, scrape(state, keepOnRoad(this.highway, state, CAR_HALF_W, level, before)));
+        Object.assign(state, scrape(state, keepOnRoad(this.highway, state, handling.body.w, level, before)));
       }
       d.state = state;
       if (this.highway) level = this.groundAt(state, level);
@@ -2336,7 +2450,13 @@ export class CityScene {
     const feet = this.feet();
     pos.y = (inUnderNode(this.unders, pos) ? this.roadY(pos, d.under, feet) : this.groundAt(pos, feet)) + EYE_HEIGHT;
     this.myLights ??= this.makeHeadlights();
-    this.placeHeadlights(this.myLights, this.lightsOn(), pos.x, pos.y - EYE_HEIGHT, pos.z, d.state.heading);
+    this.placeHeadlights(this.myLights, this.lightsOn(), pos.x, pos.y - EYE_HEIGHT, pos.z, d.state.heading, moto);
+    if (moto && dt > 0) {
+      // 轉彎往內傾（照這格實際轉了多少），平滑跟上；騎士跟著車傾
+      const turn = Math.atan2(Math.sin(d.state.heading - startHeading), Math.cos(d.state.heading - startHeading));
+      d.lean += (lean(turn / dt, d.state.speed) - d.lean) * Math.min(1, dt * 8);
+      this.seatAvatar(d.state, pos.y - EYE_HEIGHT, d.lean, 'ride', 0, dt);
+    }
     const f = new THREE.Vector3(Math.sin(d.state.heading), 0, Math.cos(d.state.heading));
     const left = new THREE.Vector3(f.z, 0, -f.x);
     this.addSkids(f, left);
@@ -2356,14 +2476,15 @@ export class CityScene {
       d.pitch *= k;
     }
     dir.applyAxisAngle(new THREE.Vector3(0, 1, 0), d.yaw);
-    const back = CHASE_DISTANCE * Math.cos(d.pitch);
+    const chase = moto ? MOTO_CHASE : 1;
+    const back = CHASE_DISTANCE * chase * Math.cos(d.pitch);
     const want = pos.clone().addScaledVector(dir, -back);
     const k = clearDistance(pos, want, this.buildingBoxes) / back;
     if (k < 1) want.lerpVectors(pos, want, k);
-    want.y = pos.y + CHASE_HEIGHT + CHASE_DISTANCE * Math.sin(d.pitch);
+    want.y = pos.y + (CHASE_HEIGHT + CHASE_DISTANCE * Math.sin(d.pitch)) * chase;
     // 拉手煞車時鏡頭跟慢一點：甩到迴轉時車尾那一側繞半圈到另一邊，跟太快整個畫面一下子甩過去
     this.camera.position.lerp(want, Math.min(1, dt * (d.state.drift ? CHASE_DRIFT_FOLLOW : CHASE_FOLLOW)));
-    this.camera.lookAt(pos.clone().addScaledVector(dir, CHASE_LOOK_AHEAD));
+    this.camera.lookAt(pos.clone().addScaledVector(dir, CHASE_LOOK_AHEAD * chase * chase)); // 摩托車看近一點，車才在畫面中間
     this.updateSigns();
   }
 
@@ -2374,9 +2495,10 @@ export class CityScene {
       this.lastWheels = null;
       return;
     }
+    const track = this.driving!.car.variant === MOTO_VARIANT ? 0 : REAR_TRACK; // 摩托車只有一個後輪，兩條疊在一起
     const wheel = (side: number) => ({
-      x: s.x - f.x * REAR_AXLE + left.x * side * REAR_TRACK,
-      z: s.z - f.z * REAR_AXLE + left.z * side * REAR_TRACK
+      x: s.x - f.x * REAR_AXLE + left.x * side * track,
+      z: s.z - f.z * REAR_AXLE + left.z * side * track
     });
     const wheels: [Point, Point] = [wheel(1), wheel(-1)];
     const prev = this.lastWheels;
@@ -2578,6 +2700,7 @@ export class CityScene {
     if (!tr || !this.walkArea) return;
     // 被撞的車消失只有主機決定（不是主機的話等車流包把它拿掉，不然會一下消失一下又出現）
     if (this.trafficHost) this.clearWrecks(tr, dt);
+    if (this.trafficHost) this.refillBikes(dt);
     if (!this.slides.size) return;
     const person = [...(this.mode === 'walk' && !this.driving && !this.flight ? [this.eye] : []), ...this.peerPoses('walk')];
     for (const [car, v] of this.slides) {
@@ -3024,7 +3147,8 @@ export class CityScene {
     for (const [pilot, p] of this.peers) {
       if (p.state.mode !== 'drive' || p.state.speed > CAR_BOARD_SPEED || Math.hypot(p.shown.x - this.eye.x, p.shown.z - this.eye.z) > ENTER_RANGE) continue;
       const taken = new Set([...this.peers.values()].filter((o) => o.state.mode === 'carride' && o.state.ride === pilot).map((o) => o.state.seat));
-      for (let seat = 1; seat <= HELI_SEATS; seat++) if (!taken.has(seat)) return { pilot, seat };
+      const seats = p.state.variant === MOTO_VARIANT ? MOTO_SEATS : HELI_SEATS;
+      for (let seat = 1; seat <= seats; seat++) if (!taken.has(seat)) return { pilot, seat };
     }
     return null;
   }
@@ -3037,6 +3161,8 @@ export class CityScene {
     if (ride.kind === 'car') {
       const p = this.peers.get(ride.pilot);
       if (p?.state.mode === 'drive') ride.last = this.peerCarState(p);
+      // 坐摩托車後座（S42）：看得到自己坐在騎士後面
+      if (p?.car?.variant === MOTO_VARIANT) this.seatAvatar(ride.last, ride.last.y, p.car.lean, 'pillion', PILLION_BACK, dt);
       return this.followHeli(ride.last, dt);
     }
     const e = this.peerPilot();
@@ -3391,7 +3517,7 @@ export class CityScene {
     }
     for (const [id, p] of this.peers) {
       if (p.state.mode !== 'drive') continue;
-      const pose = p.shown as Pose;
+      const pose = this.peerCarPose(p);
       consider(rayCar(origin, dir, pose), 'metal', undefined, { peer: id, pose });
     }
     // 直升機（S35）：自己城裡那台、別人在開的；機身方框墊高到直升機的高度再算
@@ -4803,10 +4929,14 @@ export class CityScene {
       const kept = this.traffic?.state.cars.filter((c) => c.free) ?? [];
       this.traffic = { roads, state: createTraffic(layout, 1, CAR_MODELS.length, this.traffic?.state.nextId) };
       this.traffic.state.cars.push(...kept);
+      // 摩托車停車點（S42）：新車流一開始每個點都停一台（大家照同一份佈局各自停，之後跟著主機）
+      this.bikes = { spots: bikeSpots(layout), empty: [] };
+      for (const spot of this.bikes.spots) if (!this.bikeAt(spot)) this.parkBike(spot);
     }
     const cars = this.traffic.state.cars;
-    CAR_MODELS.forEach((name, v) => {
-      const meshes = kit[name]!;
+    VEHICLES.forEach((name, v) => {
+      const meshes = kit[name];
+      if (!meshes) return;
       const mine = cars.filter((c) => c.variant === v);
       if (!mine.length) return;
       const lift = carLift(meshes);
@@ -4828,7 +4958,7 @@ export class CityScene {
     // 車流都在地面：高架上的人車（S39）不擋
     const list: Obstacle[] = (this.traffic?.state.cars ?? [])
       .filter((c) => c.free && c !== this.driving?.car && !this.onDeck(this.carLevelOf(c)))
-      .map((c) => ({ x: c.free!.x, z: c.free!.z, r: CAR_RADIUS }));
+      .map((c) => ({ x: c.free!.x, z: c.free!.z, r: c.variant === MOTO_VARIANT ? MOTO.body.len : CAR_RADIUS }));
     if (this.mode === 'walk' && !this.flight && !this.onDeck()) {
       const d = this.driving?.state;
       // 死掉的人不擋（S33）
@@ -4884,7 +5014,9 @@ export class CityScene {
         const level = c === this.driving?.car ? this.feet() : (c.level ?? 0);
         const ground = this.roadY(p, under, level);
         const climb = Math.atan2(this.roadY({ x: p.x + fx, z: p.z + fz }, under, level) - this.roadY({ x: p.x - fx, z: p.z - fz }, under, level), 2 * REAR_AXLE);
-        euler.set((fl + fr - rl - rr) / 2 / (2 * REAR_AXLE) - climb, p.heading, (fr + rr - fl - rl) / 2 / (2 * REAR_TRACK));
+        // 摩托車（S42）：騎著的照轉彎傾斜，停著的用側柱斜一點（不照爆胎沉，兩個輪子沒有左右）
+        const tilt = c.variant !== MOTO_VARIANT ? (fr + rr - fl - rl) / 2 / (2 * REAR_TRACK) : c === this.driving?.car ? this.driving.lean : c.burnt ? 0 : PARKED_LEAN;
+        euler.set((fl + fr - rl - rr) / 2 / (2 * REAR_AXLE) - climb, p.heading, tilt);
         m.compose(pos.set(p.x, lift + ground - (fl + fr + rl + rr) / 4, p.z), q.setFromEuler(euler), scale);
         for (const mesh of meshes) {
           mesh.setMatrixAt(i, m);

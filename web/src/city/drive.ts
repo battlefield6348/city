@@ -1,5 +1,7 @@
 import { grow, landingSpot, moveWithin, PLAYER_RADIUS, type Box, type Point } from './walk';
 
+const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
+
 // 開車的移動：純函式，不碰 Three.js。油門、煞車／倒車、轉向、手煞車側滑；撞建築沿牆滑（跟行走同一套方框，只是加上車身的外框），
 // 撞到別的車就停並回報撞到哪一台（場景用 knock 把它撞開、slide 讓它滑）。heading 0 朝 +z，跟 traffic.ts 的 carPose 一樣。
 
@@ -9,11 +11,38 @@ export const CAR_HALF_W = 0.3;
 export const MAX_SPEED = 14; // 單位/秒，比跑步（10）快
 export const REVERSE_SPEED = 3;
 const ACCEL = 5; // 起步的加速度；越快加得越慢（S33：像真的車慢慢起步，0 到最高速約 5 秒）
+const TURN_RATE = 2.2; // 弧度/秒（速度到 TURN_FULL 以上）
+const TURN_FULL = 3; // 低於這個速度轉得比較慢，停著不能原地轉
+
+/** 車身的半長、半寬（S42：摩托車比汽車短又窄；Pose 沒帶就是汽車）。 */
+export interface Body {
+  len: number;
+  w: number;
+}
+export const CAR_BODY: Body = { len: CAR_HALF_LEN, w: CAR_HALF_W };
+/** 一種車怎麼開：車身、極速、起步加速度、轉向（弧度/秒）、低於哪個速度轉得比較慢。 */
+export interface Handling {
+  body: Body;
+  top: number;
+  accel: number;
+  turnRate: number;
+  turnFull: number;
+}
+export const CAR: Handling = { body: CAR_BODY, top: MAX_SPEED, accel: ACCEL, turnRate: TURN_RATE, turnFull: TURN_FULL };
+// 摩托車（S42，使用者選「更靈活」）：約 2.2 公尺長、0.9 公尺寬，鑽得過汽車過不去的縫；起步快、轉彎小，極速跟汽車差不多
+export const MOTO_VARIANT = 7; // 車款編號：排在 7 款汽車後面（車流只生汽車）
+export const MOTO: Handling = { body: { len: 0.3, w: 0.12 }, top: 15, accel: 9, turnRate: 3.4, turnFull: 1.5 };
+export const handlingOf = (variant: number) => (variant === MOTO_VARIANT ? MOTO : CAR);
+const LEAN = 0.05; // 摩托車轉彎傾斜：每（弧度/秒 × 單位/秒）傾斜幾弧度
+export const MAX_LEAN = 0.6;
+
+/** 摩托車轉彎往內傾的角度（繞車頭方向轉，正的是往右傾；往左轉 yawRate 是正的、往左傾）。 */
+export function lean(yawRate: number, speed: number): number {
+  return clamp(-yawRate * speed * LEAN, -MAX_LEAN, MAX_LEAN);
+}
 const ACCEL_FADE = 0.05; // 每單位車速少幾成加速度
 const BRAKE = 16;
 const DRAG = 4; // 放開油門時每秒少多少
-const TURN_RATE = 2.2; // 弧度/秒（速度到 TURN_FULL 以上）
-const TURN_FULL = 3; // 低於這個速度轉得比較慢，停著不能原地轉
 export const KILL_SPEED = 1.5; // 撞到人時車速超過這個會撞死（約 20 公里/時；S33 使用者決定慢的只推開）
 const KNOCK = 0.5; // 被撞的車拿到撞上時車速的幾成（兩台車差不多重，大約平分；0.9 時最高速撞上去會滑約 50 公尺，使用者回報太遠）
 const KNOCK_SPIN = 0.5; // 偏離車頭方向撞時轉多快（乘上被撞的速度）
@@ -48,22 +77,20 @@ const FLAT_WOBBLE = 0.15; // 每爆一個，方向盤亂晃多少（左右對稱
 const WOBBLE_HZ = 1.3;
 
 /** 爆胎的影響：最高速、方向盤往哪邊偏（+ 往左）、亂晃的幅度。 */
-export function flatEffect(flats = 0): { top: number; pull: number; wobble: number } {
+export function flatEffect(flats = 0, top = MAX_SPEED): { top: number; pull: number; wobble: number } {
   const bit = (b: number) => (flats & b ? 1 : 0);
   const left = bit(1) + bit(4);
   const right = bit(2) + bit(8);
-  return { top: MAX_SPEED * FLAT_TOP[left + right]!, pull: (left - right) * FLAT_PULL, wobble: (left + right) * FLAT_WOBBLE };
+  return { top: top * FLAT_TOP[left + right]!, pull: (left - right) * FLAT_PULL, wobble: (left + right) * FLAT_WOBBLE };
 }
 
-const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
+export type Pose = Point & { heading: number; body?: Body };
 
-export type Pose = Point & { heading: number };
-
-/** 車頭朝 heading 時車身的外框（沿兩個軸的半寬）：順著路開是 0.3 × 0.6，斜的時候比較寬。 */
-export function carExtent(heading: number): Point {
+/** 車頭朝 heading 時車身的外框（沿兩個軸的半寬）：汽車順著路開是 0.3 × 0.6，斜的時候比較寬。 */
+export function carExtent(heading: number, body = CAR_BODY): Point {
   const s = Math.abs(Math.sin(heading));
   const c = Math.abs(Math.cos(heading));
-  return { x: s * CAR_HALF_LEN + c * CAR_HALF_W, z: c * CAR_HALF_LEN + s * CAR_HALF_W };
+  return { x: s * body.len + c * body.w, z: c * body.len + s * body.w };
 }
 
 /** 點 p 碰到車身（旋轉長方形往外加 pad）。 */
@@ -72,20 +99,23 @@ export function touchesCar(p: Point, car: Pose, pad: number): boolean {
   const dz = p.z - car.z;
   const s = Math.sin(car.heading);
   const c = Math.cos(car.heading);
-  return Math.abs(dx * s + dz * c) < CAR_HALF_LEN + pad && Math.abs(dx * c - dz * s) < CAR_HALF_W + pad;
+  const b = car.body ?? CAR_BODY;
+  return Math.abs(dx * s + dz * c) < b.len + pad && Math.abs(dx * c - dz * s) < b.w + pad;
 }
 
 // 兩台車的車身（旋轉長方形）有沒有重疊：分離軸，四條邊的方向都投影不開才算重疊
 function carsOverlap(a: Pose, b: Pose): boolean {
   const axes = [a.heading, b.heading].flatMap((h) => [{ x: Math.sin(h), z: Math.cos(h) }, { x: Math.cos(h), z: -Math.sin(h) }]);
-  const half = (h: number, n: Point) =>
-    CAR_HALF_LEN * Math.abs(Math.sin(h) * n.x + Math.cos(h) * n.z) + CAR_HALF_W * Math.abs(Math.cos(h) * n.x - Math.sin(h) * n.z);
-  return axes.every((n) => Math.abs((b.x - a.x) * n.x + (b.z - a.z) * n.z) < half(a.heading, n) + half(b.heading, n));
+  const half = (p: Pose, n: Point) => {
+    const { len, w } = p.body ?? CAR_BODY;
+    return len * Math.abs(Math.sin(p.heading) * n.x + Math.cos(p.heading) * n.z) + w * Math.abs(Math.cos(p.heading) * n.x - Math.sin(p.heading) * n.z);
+  };
+  return axes.every((n) => Math.abs((b.x - a.x) * n.x + (b.z - a.z) * n.z) < half(a, n) + half(b, n));
 }
 
 // 車身外框加到擋路方框上再走；轉向讓外框變寬而卡進方框時推到最近的那一面外（不然起點在方框裡不擋，會穿牆）
-function moveCar(p: Point, dx: number, dz: number, heading: number, boxes: Box[], bounds: Box): Point {
-  const grown = grow(boxes, carExtent(heading));
+function moveCar(p: Point, dx: number, dz: number, heading: number, body: Body | undefined, boxes: Box[], bounds: Box): Point {
+  const grown = grow(boxes, carExtent(heading, body));
   return landingSpot(moveWithin(p, dx, dz, grown, bounds), grown, bounds);
 }
 
@@ -103,23 +133,24 @@ export function drive(
   dt: number,
   boxes: Box[],
   bounds: Box,
-  others: Pose[]
+  others: Pose[],
+  h: Handling = CAR
 ): DriveState & { hit: number | null } {
   const handbrake = !!input.handbrake;
-  const flat = flatEffect(input.flats);
+  const flat = flatEffect(input.flats, h.top);
   const wobble = flat.wobble * Math.sin((input.t ?? 0) * WOBBLE_HZ * 2 * Math.PI);
   const steer = clamp(input.steer + flat.pull + wobble, -1, 1);
   let speed = s.speed;
   if (handbrake) speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - HANDBRAKE * dt);
-  else if (input.throttle > 0) speed = speed < 0 ? Math.min(0, speed + BRAKE * dt) : Math.min(flat.top, speed + ACCEL * (flat.top / MAX_SPEED) * (1 - ACCEL_FADE * speed) * dt);
-  else if (input.throttle < 0) speed = speed > 0 ? Math.max(0, speed - BRAKE * dt) : Math.max(-REVERSE_SPEED, speed - ACCEL * dt);
+  else if (input.throttle > 0) speed = speed < 0 ? Math.min(0, speed + BRAKE * dt) : Math.min(flat.top, speed + h.accel * (flat.top / h.top) * (1 - ACCEL_FADE * speed) * dt);
+  else if (input.throttle < 0) speed = speed > 0 ? Math.max(0, speed - BRAKE * dt) : Math.max(-REVERSE_SPEED, speed - h.accel * dt);
   else speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - DRAG * dt);
   if (speed > flat.top) speed = Math.max(flat.top, speed - BRAKE * dt); // 開很快時被打爆：慢慢掉到爆胎的最高速
   // 倒車時 speed 是負的，方向盤自然反過來；側滑中車身打橫、往前的速度很小，轉向改看整體速度。
   // 甩尾時方向照拉手煞車那一刻記下的 drift：車身轉過 90 度後 speed 變負，跟著 speed 的正負會把方向盤反過來，車頭每格左右抖
   const drift = handbrake ? (s.drift ?? (s.speed < 0 ? -1 : 1)) : undefined;
   const turnSpeed = drift ? drift * Math.hypot(speed, s.slip) : speed;
-  const heading = s.heading + steer * TURN_RATE * (handbrake ? DRIFT_TURN : 1) * dt * clamp(turnSpeed / TURN_FULL, -1, 1);
+  const heading = s.heading + steer * h.turnRate * (handbrake ? DRIFT_TURN : 1) * dt * clamp(turnSpeed / h.turnFull, -1, 1);
   let slip = s.slip;
   if (handbrake) {
     // 後輪鎖死：車照原本的方向滑，車身轉過去的那部分變成側滑
@@ -130,8 +161,8 @@ export function drive(
   } else slip *= Math.max(0, 1 - GRIP * dt);
   const f = { x: Math.sin(heading), z: Math.cos(heading) };
   const l = { x: f.z, z: -f.x };
-  let p = moveCar(s, (f.x * speed + l.x * slip) * dt, (f.z * speed + l.z * slip) * dt, heading, boxes, bounds);
-  const hit = hitCar(s, { ...p, heading }, others);
+  let p = moveCar(s, (f.x * speed + l.x * slip) * dt, (f.z * speed + l.z * slip) * dt, heading, h.body, boxes, bounds);
+  const hit = hitCar(s, { ...p, heading, body: h.body }, others);
   if (hit >= 0) p = { x: s.x, z: s.z };
   // 被擋住時只剩實際走得出去的那部分：正面撞到歸零，斜著擦牆變慢；側滑撞牆一樣
   if (dt > 0) {
@@ -194,7 +225,7 @@ export function stronger(cur: Slide | undefined, next: Slide): Slide {
 
 /** 被撞開的車滑 dt 秒：摩擦減速、邊滑邊轉；撞到建築沿牆滑（被擋的那個方向速度歸零），撞到別的車就停。 */
 export function slide(
-  p: { x: number; z: number; heading: number },
+  p: Pose,
   v: Slide,
   dt: number,
   boxes: Box[],
@@ -205,7 +236,7 @@ export function slide(
   const k = speed > 0 ? Math.max(0, speed - FRICTION * dt) / speed : 0;
   let vx = v.vx * k;
   let vz = v.vz * k;
-  const moved = { ...moveCar(p, vx * dt, vz * dt, p.heading, boxes, bounds), heading: p.heading };
+  const moved = { ...moveCar(p, vx * dt, vz * dt, p.heading, p.body, boxes, bounds), heading: p.heading, body: p.body };
   const to = hitCar(p, moved, others) >= 0 ? p : moved;
   if (dt > 0) {
     if (Math.abs((to.x - p.x) / dt) < Math.abs(vx)) vx = (to.x - p.x) / dt;
@@ -214,7 +245,7 @@ export function slide(
   // 停下來就不再轉；轉速太小直接歸零，才停得下來
   let spin = vx || vz ? v.spin * Math.max(0, 1 - SPIN_DRAG * dt) : 0;
   if (Math.abs(spin) < 0.05) spin = 0;
-  return { pose: { x: to.x, z: to.z, heading: p.heading + spin * dt }, v: { vx, vz, spin } };
+  return { pose: { x: to.x, z: to.z, heading: p.heading + spin * dt, ...(p.body && { body: p.body }) }, v: { vx, vz, spin } };
 }
 
 /**
@@ -222,7 +253,7 @@ export function slide(
  * 超過 KILL_SPEED 撞死——是車撞人才算，自己跑去撞側面、車尾不會死（使用者回報）；其他碰到的把人推到車身側面外；
  * 沒碰到或車停著回 null。vel 是車實際移動的速度（被撞開滑行的車不一定朝車頭方向）。
  */
-export function runOver(p: Point, car: { x: number; z: number; heading: number }, vel: Point): { kill: boolean; push?: Point } | null {
+export function runOver(p: Point, car: Pose, vel: Point): { kill: boolean; push?: Point } | null {
   if (!vel.x && !vel.z) return null;
   const f = { x: Math.sin(car.heading), z: Math.cos(car.heading) };
   const l = { x: f.z, z: -f.x };
@@ -230,8 +261,9 @@ export function runOver(p: Point, car: { x: number; z: number; heading: number }
   const dz = p.z - car.z;
   const a = dx * f.x + dz * f.z;
   const b = dx * l.x + dz * l.z;
-  const ha = CAR_HALF_LEN + PLAYER_RADIUS;
-  const hb = CAR_HALF_W + PLAYER_RADIUS;
+  const body = car.body ?? CAR_BODY;
+  const ha = body.len + PLAYER_RADIUS;
+  const hb = body.w + PLAYER_RADIUS;
   if (Math.abs(a) >= ha || Math.abs(b) >= hb) return null;
   const dist = Math.hypot(dx, dz);
   const toward = dist > 1e-6 ? (vel.x * dx + vel.z * dz) / dist : Math.hypot(vel.x, vel.z);
@@ -260,6 +292,6 @@ function hitCar(from: Point, to: Pose, cars: Pose[]): number {
 
 /** 停著的車擋人：車身的外框（斜停時比車身大一點）加上 radius。 */
 export function carBox(p: Pose, radius: number): Box {
-  const e = carExtent(p.heading);
+  const e = carExtent(p.heading, p.body);
   return { minX: p.x - e.x - radius, maxX: p.x + e.x + radius, minZ: p.z - e.z - radius, maxZ: p.z + e.z + radius };
 }

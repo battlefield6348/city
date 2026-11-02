@@ -245,7 +245,7 @@ export function wheelSlot(dx: number, dy: number): Weapon | null {
 }
 
 type Vec3 = { x: number; y: number; z: number };
-const CAR_HALF_LEN = 0.6; // 車身長約 1.2、寬約 0.6、高約 0.4（射擊回饋判斷打到車用）
+const CAR_HALF_LEN = 0.6; // 汽車車身長約 1.2、寬約 0.6、高約 0.4（射擊回饋判斷打到車用；同 drive.ts 的 CAR_BODY）
 const CAR_HALF_W = 0.3;
 const CAR_TOP = 0.4;
 
@@ -278,14 +278,15 @@ export function rayBox(eye: Vec3, dir: Vec3, box: { minX: number; maxX: number; 
 }
 
 /** 射線碰到車身（以 car 中心、朝 heading 的長方體）的距離；沒碰到回 null。 */
-export function rayCar(eye: Vec3, dir: Vec3, car: { x: number; z: number; heading: number }): number | null {
+export function rayCar(eye: Vec3, dir: Vec3, car: { x: number; z: number; heading: number; body?: { len: number; w: number } }): number | null {
   // 換到車的座標：a 沿車頭、b 沿車的左邊（跟 drive.ts 一樣：車頭 (sin h, cos h)、左 (cos h, −sin h)）
   const fx = Math.sin(car.heading);
   const fz = Math.cos(car.heading);
   const local = (x: number, z: number) => ({ x: x * fx + z * fz, z: x * fz - z * fx });
   const e = local(eye.x - car.x, eye.z - car.z);
   const d = local(dir.x, dir.z);
-  const hit = rayBox({ x: e.x, y: eye.y, z: e.z }, { x: d.x, y: dir.y, z: d.z }, { minX: -CAR_HALF_LEN, maxX: CAR_HALF_LEN, minZ: -CAR_HALF_W, maxZ: CAR_HALF_W }, CAR_TOP);
+  const { len, w } = car.body ?? { len: CAR_HALF_LEN, w: CAR_HALF_W }; // 摩托車（S42）比較短、窄
+  const hit = rayBox({ x: e.x, y: eye.y, z: e.z }, { x: d.x, y: dir.y, z: d.z }, { minX: -len, maxX: len, minZ: -w, maxZ: w }, CAR_TOP);
   return hit?.dist ?? null;
 }
 

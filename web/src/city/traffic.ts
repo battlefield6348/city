@@ -1,4 +1,5 @@
 import type { CityLayout } from './layout';
+import { MOTO, MOTO_VARIANT, type Pose } from './drive';
 import { ROAD } from './layout';
 import { inTrench, inUnderNode, underpassesFor, type Underpass } from './underpass';
 
@@ -422,8 +423,9 @@ function startTurn(tr: Traffic, from: number, next: number): Turn {
 }
 
 /** 車身中心的位置與朝向（heading 是繞 y 軸的角度，0 朝 +z）。 */
-export function carPose(tr: Traffic, c: Car): { x: number; z: number; heading: number } {
-  if (c.free) return c.free;
+export function carPose(tr: Traffic, c: Car): Pose {
+  // 摩托車（S42）只會停著或被騎著（都是 free），帶上車身大小給碰撞、射擊用
+  if (c.free) return c.variant === MOTO_VARIANT ? { ...c.free, body: MOTO.body } : c.free;
   if (!c.turn) {
     const l = tr.lanes[c.lane]!;
     return { x: l.start.x + l.dir.x * c.s, z: l.start.z + l.dir.z * c.s, heading: Math.atan2(l.dir.x, l.dir.z) };
