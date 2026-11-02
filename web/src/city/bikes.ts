@@ -1,4 +1,4 @@
-// 摩托車停車點（S42，使用者決定只停在固定地點、不混進車流；純函式）：停在部分路燈旁的人行道上，車頭順著路。
+// 摩托車停車點（S43，使用者決定只停在固定地點、不混進車流；純函式）：停在部分路燈旁的人行道上，車頭順著路。
 import { lampPosts, type CityLayout } from './layout';
 import type { Pose } from './drive';
 

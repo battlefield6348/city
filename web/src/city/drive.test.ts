@@ -328,7 +328,7 @@ describe('scrape（擦到高架護欄）', () => {
 });
 
 
-describe('摩托車（S42）', () => {
+describe('摩托車（S43）', () => {
   const bounds = { minX: -50, maxX: 50, minZ: -50, maxZ: 50 };
   const go = (h: typeof CAR, boxes: { minX: number; maxX: number; minZ: number; maxZ: number }[], seconds: number) => {
     let s: DriveState = { x: 0, z: 0, heading: 0, speed: 0, slip: 0 };

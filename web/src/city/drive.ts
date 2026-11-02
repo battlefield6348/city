@@ -14,7 +14,7 @@ const ACCEL = 5; // 起步的加速度；越快加得越慢（S33：像真的車
 const TURN_RATE = 2.2; // 弧度/秒（速度到 TURN_FULL 以上）
 const TURN_FULL = 3; // 低於這個速度轉得比較慢，停著不能原地轉
 
-/** 車身的半長、半寬（S42：摩托車比汽車短又窄；Pose 沒帶就是汽車）。 */
+/** 車身的半長、半寬（S43：摩托車比汽車短又窄；Pose 沒帶就是汽車）。 */
 export interface Body {
   len: number;
   w: number;
@@ -29,8 +29,8 @@ export interface Handling {
   turnFull: number;
 }
 export const CAR: Handling = { body: CAR_BODY, top: MAX_SPEED, accel: ACCEL, turnRate: TURN_RATE, turnFull: TURN_FULL };
-// 摩托車（S42，使用者選「更靈活」）：約 2.2 公尺長、0.9 公尺寬，鑽得過汽車過不去的縫；起步快、轉彎小，極速跟汽車差不多
-// 車流的汽車款式（模型檔名；新款只往後加：車款編號在線上同步）；supercar（S44）是使用者加的跑車
+// 摩托車（S43，使用者選「更靈活」）：約 2.2 公尺長、0.9 公尺寬，鑽得過汽車過不去的縫；起步快、轉彎小，極速跟汽車差不多
+// 車流的汽車款式（模型檔名；新款只往後加：車款編號在線上同步）；supercar（S45）是使用者加的跑車
 export const CAR_MODELS = ['sedan', 'taxi', 'suv', 'van', 'hatchback-sports', 'police', 'delivery', 'supercar'];
 export const MOTO_VARIANT = CAR_MODELS.length; // 摩托車排在所有汽車後面（車流只生汽車）
 export const MOTO: Handling = { body: { len: 0.3, w: 0.12 }, top: 15, accel: 9, turnRate: 3.4, turnFull: 1.5 };

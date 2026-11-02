@@ -4,10 +4,10 @@
 - helicopter.glb：「Helicopter」by jeremy — https://poly.pizza/m/eb7b31pjGtQ
 - airliner.glb：「very cute airplane」by Akash Rudra — https://poly.pizza/m/3UtIosDm9u-
 - jet.glb：「Jet」by Poly by Google — https://poly.pizza/m/bgUY8zN2Bq9
-- motorcycle.glb：「Motorcycle」by Poly by Google — https://poly.pizza/m/dse64pqMKAR（S42）
-- supercar.glb：「CAR Model」by Ignition Labs — https://poly.pizza/m/5zUWP5UsLg-（S44，CC-BY 3.0）
-- police.glb：「Police Car」by Quaternius — https://poly.pizza/m/BwwnUrWGmV（S44，CC0，不用標示作者）
-- 汽車（S45，使用者要求全部換成 Poly Pizza；Quaternius，CC0，不用標示作者）：
+- motorcycle.glb：「Motorcycle」by Poly by Google — https://poly.pizza/m/dse64pqMKAR（S43）
+- supercar.glb：「CAR Model」by Ignition Labs — https://poly.pizza/m/5zUWP5UsLg-（S45，CC-BY 3.0）
+- police.glb：「Police Car」by Quaternius — https://poly.pizza/m/BwwnUrWGmV（S45，CC0，不用標示作者）
+- 汽車（S46，使用者要求全部換成 Poly Pizza；Quaternius，CC0，不用標示作者）：
   - sedan.glb：「Car」— https://poly.pizza/m/Cz6yDaUcM9
   - taxi.glb：「Taxi」— https://poly.pizza/m/x43lOScTpN
   - suv.glb：「SUV」— https://poly.pizza/m/xsMtZhBkxL

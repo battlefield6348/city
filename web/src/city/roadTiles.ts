@@ -1,4 +1,4 @@
-// 城裡街道用 Kenney City Kit Roads 的方格零件拼（S43，使用者決定；純函式，不碰 Three.js）。
+// 城裡街道用 Kenney City Kit Roads 的方格零件拼（S44，使用者決定；純函式，不碰 Three.js）。
 // 零件原始 1 × 1，放大成路寬 ROAD；原始方向（從上往下看）：直路、斑馬線沿 x，丁字路口開 +x、−x、+z，轉角開 −x、+z，死路開 +x。
 import { ROAD, type CityLayout } from './layout';
 import type { Box } from './walk';

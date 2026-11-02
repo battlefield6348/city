@@ -285,7 +285,7 @@ export function rayCar(eye: Vec3, dir: Vec3, car: { x: number; z: number; headin
   const local = (x: number, z: number) => ({ x: x * fx + z * fz, z: x * fz - z * fx });
   const e = local(eye.x - car.x, eye.z - car.z);
   const d = local(dir.x, dir.z);
-  const { len, w } = car.body ?? { len: CAR_HALF_LEN, w: CAR_HALF_W }; // 摩托車（S42）比較短、窄
+  const { len, w } = car.body ?? { len: CAR_HALF_LEN, w: CAR_HALF_W }; // 摩托車（S43）比較短、窄
   const hit = rayBox({ x: e.x, y: eye.y, z: e.z }, { x: d.x, y: dir.y, z: d.z }, { minX: -len, maxX: len, minZ: -w, maxZ: w }, CAR_TOP);
   return hit?.dist ?? null;
 }

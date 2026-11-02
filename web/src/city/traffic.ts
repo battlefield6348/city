@@ -424,7 +424,7 @@ function startTurn(tr: Traffic, from: number, next: number): Turn {
 
 /** 車身中心的位置與朝向（heading 是繞 y 軸的角度，0 朝 +z）。 */
 export function carPose(tr: Traffic, c: Car): Pose {
-  // 摩托車（S42）只會停著或被騎著（都是 free），帶上車身大小給碰撞、射擊用
+  // 摩托車（S43）只會停著或被騎著（都是 free），帶上車身大小給碰撞、射擊用
   if (c.free) return c.variant === MOTO_VARIANT ? { ...c.free, body: MOTO.body } : c.free;
   if (!c.turn) {
     const l = tr.lanes[c.lane]!;
