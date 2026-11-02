@@ -1,7 +1,8 @@
 // 郊區（S38，使用者決定）：城外東西南北各一條郊區公路通到郊區平台，北邊那條到底分叉（一邊上山到山寺、一邊到媽祖廟），
 // 共五座聖地。只能開車去：公路只有車能開，平台上可以下車走；平台是安全區（不能打、不會受傷）。純函式，不碰 Three.js。
-// 有環城高架時公路從高架接出去、順著往下降到地面；沒有高架（小城市）就從城市外緣直接出去。
-import { DECK_WIDTH, HIGHWAY_HEIGHT, type Highway } from './highway';
+// 有環城高架時比照城裡的交流道（使用者要求，不能從高架直接多出一條路）：對齊城裡那側的交流道，高架外側也分出兩條匝道，
+// 從外側車道順著高架方向分出去、彎出來降到地面，落地後才接郊區公路；沒有高架（小城市）就從城市外緣直接出去。
+import { DECK_WIDTH, HIGHWAY_HEIGHT, RAMP_WIDTH, type Highway, type Side } from './highway';
 import type { CityLayout } from './layout';
 import { walkBounds, type Box, type Point } from './walk';
 
@@ -12,7 +13,9 @@ export const SUB_ROAD_W = 2.2; // 郊區公路寬（雙向，約 8 公尺）
 export const PLAZA = 22; // 平台邊長（約 80 公尺）
 export const HILL = 2.6; // 山寺那座山的高度（約 10 公尺）
 const TRUNK = 45; // 公路從起點往外多長才到平台（或北邊的分岔路口）
-const DESCENT = 10; // 從高架降到地面要多長
+const OFF_LEN = 8; // 郊區匝道從高架外緣到落地多遠（同城裡那側的空地）
+const OFF_REACH = 11; // 匝道在高架上分出去的地方離交流道中心多遠（沿高架方向，同城裡的匝道）
+const OFF_SAMPLES = 32;
 const BRANCH_SIDE = 22; // 北邊分叉：往左右各多遠
 const BRANCH_OUT = 14; // 分叉後再往外多遠到平台
 
@@ -28,13 +31,17 @@ export interface Plaza {
   lot: Box; // 停車場（公路進來那側、偏一邊）
   slots: { x: number; z: number; heading: number }[]; // 車頭朝公路入口，開出去往公路一轉就是
 }
+export interface SubRoad {
+  pts: RoadPt[];
+  w: number; // 路寬
+  ramp: boolean; // 高架外側的匝道（有擋牆、橋墩，高架外側護欄在這裡斷開）
+}
 export interface Suburbs {
-  roads: RoadPt[][];
+  roads: SubRoad[];
   plazas: Plaza[];
   bounds: Box; // 公路與平台的外框
 }
 
-type Side = 'n' | 'e' | 's' | 'w';
 const OUT: Record<Side, Point> = { n: { x: 0, z: -1 }, s: { x: 0, z: 1 }, e: { x: 1, z: 0 }, w: { x: -1, z: 0 } };
 const SITE_OF: Record<Exclude<Side, 'n'>, SiteKind> = { e: 'church', s: 'shrine', w: 'pyramid' };
 
@@ -65,22 +72,58 @@ function plazaAround(kind: SiteKind, near: Point, out: Point, y: number): Plaza 
   };
 }
 
-/** 這座城市的郊區：四條公路的起點在每邊正中間（高架中心線，或沒有高架時的城市外緣）。 */
+/** 這邊離中間最近的菱形交流道（沿邊的位置，S39 的地面道路 cross）；這邊沒有交流道回 0。 */
+function exitNear(hw: Highway, side: Side): number {
+  const ns = side === 'n' || side === 's';
+  const sign = side === 'n' || side === 'w' ? -1 : 1;
+  const centers = hw.ribbons
+    .filter((r) => r.kind === 'cross')
+    .map((r) => r.pts[r.pts.length - 1]!)
+    .filter((p) => (ns ? sign * p.z > 0 && Math.abs(p.z) > hw.hz - 1 : sign * p.x > 0 && Math.abs(p.x) > hw.hx - 1))
+    .map((p) => (ns ? p.x : p.z));
+  return centers.reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a), centers[0] ?? 0);
+}
+
+// 高架外側的兩條匝道（城裡匝道的鏡像）：從地面（公路起點兩側車道）往高架走，彎過去順著高架方向併進外側車道
+function offRamps(start: Point, out: Point, c: Point, lane: number): SubRoad[] {
+  const along = { x: Math.abs(out.z), z: Math.abs(out.x) };
+  return [-1, 1].map((dir) => {
+    const P = (a: number, d: number): Point => at(at(c, along, a), out, d);
+    const p0 = at(start, along, dir * (SUB_ROAD_W / 4));
+    const p1 = at(p0, out, -OFF_LEN * 0.55);
+    const p2 = P(dir * (OFF_REACH - 5), lane);
+    const p3 = P(dir * OFF_REACH, lane);
+    const pts = Array.from({ length: OFF_SAMPLES + 1 }, (_, k) => {
+      const t = k / OFF_SAMPLES;
+      const u = 1 - t;
+      const f = (a: number, b: number, cc: number, dd: number) => u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * cc + t * t * t * dd;
+      return { x: f(p0.x, p1.x, p2.x, p3.x), z: f(p0.z, p1.z, p2.z, p3.z), y: t * HIGHWAY_HEIGHT };
+    });
+    return { pts, w: RAMP_WIDTH, ramp: true };
+  });
+}
+
+/** 這座城市的郊區：四條公路，有高架時從高架外側的交流道落地處出去，沒有高架從城市外緣每邊正中間出去。 */
 export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
   const city = walkBounds(layout);
-  const roads: RoadPt[][] = [];
+  const roads: SubRoad[] = [];
   const plazas: Plaza[] = [];
+  const road = (pts: RoadPt[]) => roads.push({ pts, w: SUB_ROAD_W, ramp: false });
   for (const side of ['n', 'e', 's', 'w'] as Side[]) {
     const out = OUT[side];
-    const reach = side === 'n' || side === 's' ? (hw ? hw.hz : city.maxZ) : hw ? hw.hx : city.maxX;
-    const start = at({ x: 0, z: 0 }, out, reach);
-    const trunk = hw
-      ? [pt(start, HIGHWAY_HEIGHT), pt(at(start, out, DECK_WIDTH / 2), HIGHWAY_HEIGHT), pt(at(start, out, DECK_WIDTH / 2 + DESCENT), 0)]
-      : [pt(start, 0)];
+    const ns = side === 'n' || side === 's';
+    const along = { x: Math.abs(out.z), z: Math.abs(out.x) };
+    let start: Point;
+    if (hw) {
+      const reach = ns ? hw.hz : hw.hx;
+      const c = at({ x: 0, z: 0 }, along, exitNear(hw, side));
+      start = at(c, out, reach + DECK_WIDTH / 2 + OFF_LEN);
+      roads.push(...offRamps(start, out, c, reach + DECK_WIDTH / 4));
+    } else start = at({ x: 0, z: 0 }, out, ns ? city.maxZ : city.maxX);
     const end = at(start, out, TRUNK);
-    trunk.push(pt(end, 0));
+    const trunk = [pt(start, 0), pt(end, 0)];
     if (side !== 'n') {
-      roads.push(trunk);
+      road(trunk);
       plazas.push(plazaAround(SITE_OF[side], end, out, 0));
       continue;
     }
@@ -88,12 +131,13 @@ export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
     for (const [dir, kind] of [[-1, 'sansa'], [1, 'mazu']] as const) {
       const y = kind === 'sansa' ? HILL : 0;
       const near = at({ x: end.x + dir * BRANCH_SIDE, z: end.z }, out, BRANCH_OUT);
-      roads.push([...trunk, pt({ x: end.x + dir * BRANCH_SIDE * 0.5, z: end.z + out.z * BRANCH_OUT * 0.3 }, y * 0.3), pt(near, y)]);
+      road([...trunk, pt({ x: end.x + dir * BRANCH_SIDE * 0.5, z: end.z + out.z * BRANCH_OUT * 0.3 }, y * 0.3), pt(near, y)]);
       plazas.push(plazaAround(kind, near, out, y));
     }
   }
-  const xs = [...roads.flat().map((p) => p.x), ...plazas.flatMap((p) => [p.box.minX, p.box.maxX])];
-  const zs = [...roads.flat().map((p) => p.z), ...plazas.flatMap((p) => [p.box.minZ, p.box.maxZ])];
+  const all = roads.flatMap((r) => r.pts);
+  const xs = [...all.map((p) => p.x), ...plazas.flatMap((p) => [p.box.minX, p.box.maxX])];
+  const zs = [...all.map((p) => p.z), ...plazas.flatMap((p) => [p.box.minZ, p.box.maxZ])];
   const e = SUB_ROAD_W;
   return { roads, plazas, bounds: { minX: Math.min(...xs) - e, maxX: Math.max(...xs) + e, minZ: Math.min(...zs) - e, maxZ: Math.max(...zs) + e } };
 }
@@ -110,8 +154,11 @@ function nearest(a: RoadPt, b: RoadPt, p: Point) {
   return { f, d: Math.hypot(p.x - x, p.z - z), x, z, y: a.y + (b.y - a.y) * f };
 }
 
+/** 到一條路中心線的距離。 */
+export const roadDist = (pts: RoadPt[], p: Point) => Math.min(...pts.slice(1).map((b, i) => nearest(pts[i]!, b, p).d));
+
 function segments(s: Suburbs) {
-  return s.roads.flatMap((r) => r.slice(1).map((b, i) => [r[i]!, b] as const));
+  return s.roads.flatMap((r) => r.pts.slice(1).map((b, i) => [r.pts[i]!, b, r.w / 2] as const));
 }
 
 /** 站在哪個平台上（安全區），沒有回 null。 */
@@ -122,9 +169,9 @@ export function suburbHeight(s: Suburbs, p: Point): number | null {
   const z = plazaAt(s, p);
   if (z) return z.y;
   let best: { d: number; y: number } | null = null;
-  for (const [a, b] of segments(s)) {
+  for (const [a, b, h] of segments(s)) {
     const n = nearest(a, b, p);
-    if (n.d <= SUB_ROAD_W / 2 && (!best || n.d < best.d)) best = n;
+    if (n.d <= h && (!best || n.d < best.d)) best = n;
   }
   return best?.y ?? null;
 }
@@ -132,7 +179,7 @@ export function suburbHeight(s: Suburbs, p: Point): number | null {
 /** 在不在郊區能去的地方（m 是人或車的半寬）：平台都行，公路只有開車行。 */
 export function onSuburb(s: Suburbs, p: Point, m: number, walking: boolean): boolean {
   if (s.plazas.some((z) => inBox(p, z.box, m))) return true;
-  return !walking && segments(s).some(([a, b]) => nearest(a, b, p).d <= SUB_ROAD_W / 2 - m);
+  return !walking && segments(s).some(([a, b, h]) => nearest(a, b, p).d <= h - m);
 }
 
 /** 推回郊區最近能去的地方（給 onSuburb 不成立時用）。 */
@@ -142,9 +189,9 @@ export function pushOntoSuburb(s: Suburbs, p: Point, m: number, walking: boolean
     z: Math.min(Math.max(p.z, b.minZ + m), b.maxZ - m)
   }));
   if (!walking) {
-    for (const [a, b] of segments(s)) {
+    for (const [a, b, h] of segments(s)) {
       const n = nearest(a, b, p);
-      const k = n.d > 1e-9 ? (SUB_ROAD_W / 2 - m) / n.d : 0;
+      const k = n.d > 1e-9 ? (h - m) / n.d : 0;
       options.push({ x: n.x + (p.x - n.x) * k, z: n.z + (p.z - n.z) * k });
     }
   }
@@ -179,5 +226,5 @@ export function siteBoxes(s: Suburbs, radius: number): Box[] {
 /** 在公路上（不在平台、也不在城市或高架那段起點）：這裡不能下車。 */
 export function onSuburbRoad(s: Suburbs, p: Point, city: Box): boolean {
   if (plazaAt(s, p) || inBox(p, city)) return false;
-  return segments(s).some(([a, b]) => nearest(a, b, p).d <= SUB_ROAD_W / 2);
+  return segments(s).some(([a, b, h]) => nearest(a, b, p).d <= h);
 }

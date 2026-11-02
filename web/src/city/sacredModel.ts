@@ -47,8 +47,18 @@ function hip(g: THREE.Group, w: number, h: number, d: number, color: string, y: 
   return m;
 }
 
-/** 媽祖廟：石基、朱紅廊柱、紅瓦屋頂、燕尾屋脊（兩端翹起）、正中寶珠，門前天公爐、兩盞紅燈籠。 */
-export function makeMazu(): THREE.Group {
+export interface MazuModel {
+  root: THREE.Group;
+  censer: THREE.Vector3; // 天公爐口（插香的地方，root 的座標）
+  fire: THREE.Mesh; // 金爐裡的火（平常藏起來）
+  lamps: THREE.Mesh[]; // 光明燈架上的燈（MAX_LAMPS 格，點了才亮）
+}
+
+const LAMP_OFF = '#6b5a3a';
+const LAMP_ON = '#ffd25a';
+
+/** 媽祖廟：石基、朱紅廊柱、紅瓦屋頂、燕尾屋脊（兩端翹起）、正中寶珠，門前天公爐、兩盞紅燈籠；右前方金爐、左前方光明燈架。 */
+export function makeMazu(lampCount: number): MazuModel {
   const g = new THREE.Group();
   box(g, 9, 0.3, 6, '#b9ab96', 0, 0.15, 0);
   box(g, 1.6, 0.15, 0.8, '#b9ab96', 0, 0.075, 3.3); // 台階
@@ -83,7 +93,36 @@ export function makeMazu(): THREE.Group {
   }
   post(g, 0.42, 0.45, '#8a6a2f', 0, 0.3, 4.4);
   post(g, 0.46, 0.06, '#6e5224', 0, 0.75, 4.4);
-  return g;
+  // 金爐：磚砌小塔、正面開口、上面小屋頂與煙囪
+  box(g, 1.0, 1.3, 1.0, '#9c3b25', 3.6, 0.65, 4.6);
+  box(g, 0.5, 0.45, 0.04, '#2a1a12', 3.6, 0.55, 5.11);
+  box(g, 1.2, 0.12, 1.2, '#7a2a1d', 3.6, 1.36, 4.6);
+  post(g, 0.14, 0.6, '#7a2a1d', 3.6, 1.42, 4.6);
+  const fire = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.42, 8), new THREE.MeshBasicMaterial({ color: '#ff8a1f' }));
+  fire.position.set(3.6, 0.55, 5.0);
+  fire.visible = false;
+  g.add(fire);
+  // 光明燈架：木架上一格一格的小燈
+  const cols = 6;
+  const rows = Math.ceil(lampCount / cols);
+  box(g, 1.9, 0.25 + rows * 0.3, 0.3, '#5a3a22', -3.6, (0.25 + rows * 0.3) / 2, 4.4);
+  const lamps: THREE.Mesh[] = [];
+  for (let i = 0; i < lampCount; i++) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.06), new THREE.MeshLambertMaterial({ color: LAMP_OFF }));
+    m.position.set(-3.6 + ((i % cols) - (cols - 1) / 2) * 0.29, 0.28 + Math.floor(i / cols) * 0.3, 4.58);
+    g.add(m);
+    lamps.push(m);
+  }
+  return { root: g, censer: new THREE.Vector3(0, 0.81, 4.4), fire, lamps };
+}
+
+/** 光明燈：前 lit 盞亮（自發光），其他暗。 */
+export function lightLamps(lamps: THREE.Mesh[], lit: number) {
+  lamps.forEach((m, i) => {
+    const mat = m.material as THREE.MeshLambertMaterial;
+    mat.color.set(i < lit ? LAMP_ON : LAMP_OFF);
+    mat.emissive.set(i < lit ? '#8a5a00' : '#000000');
+  });
 }
 
 /** 山寺：高石台與台階、白牆、紅褐木柱、簷下青綠彩繪（丹青）、灰瓦廡殿頂、四角起翹。 */

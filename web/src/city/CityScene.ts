@@ -29,8 +29,9 @@ import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, TREE_SNACKS, V
 import { VEND_CHANCE, VEND_COOLDOWN, VEND_HALF, vendBoxes, vendOut, vendSpots, type VendSpot } from './vending';
 import type { Kill } from './kills';
 import { HELI_SEATS, STILL, approach, motionOf, predict, type AvatarPose, type Motion, type PeerState, type PeerWire } from './peers';
-import { HILL, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb, siteBoxes, siteCenter, SITE_NAMES, SITE_SIZE, SUB_ROAD_W, suburbHeight, suburbsFor, type SiteKind, type Suburbs } from './suburbs';
-import { makeMazu, makeSansa, makeShrineHall } from './sacredModel';
+import { HILL, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb, siteBoxes, siteCenter, SITE_NAMES, SITE_SIZE, suburbHeight, suburbsFor, type SiteKind, type Suburbs } from './suburbs';
+import { MAX_LAMPS } from './mazu';
+import { lightLamps, makeMazu, makeSansa, makeShrineHall, type MazuModel } from './sacredModel';
 import { GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, DEFAULT_LOADOUT, type Loadout, MAG, MAX_HP, PICK_RANGE, PUNCH_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type Hit, type Weapon, isGun, isExplosive, PICKUP, type HeldKind, type Shot, type ShotWire } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
 
@@ -726,6 +727,7 @@ export interface CitySceneEvents {
   // 上下車提示變了：enter 附近有車可以按 F 上車、drive 正在開車（按 F 下車）、null 都不是
   car: (hint: CarHint) => void;
   shop: () => void; // 在武器店櫃台前按了 E（S35）
+  temple: (kind: SiteKind) => void; // 在郊區聖地的平台上按了 E（S38）
   // 死了（開始死亡畫面，S33）給怎麼死的（S36 跳傘摔死另外一種說法）、復活給 null
   death: (cause: DeathCause | null) => void;
   // 誰用什麼把自己弄死了（擊殺通知，CityView 送給大家）
@@ -749,7 +751,7 @@ export interface CitySceneEvents {
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
 // shop：站在武器店櫃台前可以按 E（S35）
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
-export type CarHint = 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'shop' | 'plane' | 'flying' | null;
+export type CarHint = 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'shop' | 'plane' | 'flying' | 'temple' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -857,6 +859,13 @@ const disposeAircraft = (k: AircraftKit) => [k.heli.body, k.heli.rotor, k.airlin
 const VEND_SCALE = 0.64;
 const VEND_HEIGHT = 0.48;
 const VEND_SHAKE = 0.25; // 被打一拳晃多久（秒）
+const HIGHWAY_DECK = 0.15; // 高架橋面厚度
+const HIGHWAY_CONCRETE = '#8d9096';
+const HIGHWAY_RAIL = '#b9bcc1';
+const RITE_SITES: SiteKind[] = ['mazu']; // 已經有儀式的聖地（S38 一座一座做）
+const INCENSE_LIFE = 600; // 插的香燒多久（秒）
+const INCENSE_MAX = 12; // 天公爐最多插幾把（自己的）
+const PAPER_BURN = 6; // 金爐冒火幾秒
 const LOT_REFILL = 20; // 郊區停車場空了幾秒補一台
 const LOT_NEAR = 8; // 停車場這麼近有人就先不補（不要在人眼前冒出車來）
 // 汽車模型（S46 起全部是 Poly Pizza，使用者要求；作者見 License.txt）：機頭都朝 +z，載入後照 CAR_SCALE 換算成這個全長。
@@ -992,6 +1001,11 @@ export class CityScene {
   private suburbs: Suburbs | null = null;
   private cityArea: Box | null = null; // 城市（含外圍道路）範圍；郊區、高架另外判斷
   private suburbGroup: THREE.Group | null = null;
+  private mazu: MazuModel | null = null;
+  private incense: number[] = []; // 自己插的每把香（三支）燒到幾秒（performance.now）；只有自己看得到
+  private incenseGroup: THREE.Group | null = null;
+  private fireUntil = 0; // 金爐的火燒到幾秒
+  private lampsLit = 0;
   private vends: VendSpot[] = [];
   private vendProps: THREE.Object3D[] = [];
   private vendCool = new Map<number, number>(); // 主機：第幾台冷卻到電腦時間幾秒
@@ -2441,7 +2455,7 @@ export class CityScene {
   private updateCarHint() {
     let hint: CarHint = null;
     if (this.mode === 'walk' && !this.flight && !this.paused) {
-      hint = this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? 'ride' : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearShop() ? 'shop' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() ? 'enter' : null;
+      hint = this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? 'ride' : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearShop() ? 'shop' : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() ? 'enter' : null;
     }
     if (hint === this.carHint) return;
     this.carHint = hint;
@@ -3481,6 +3495,76 @@ export class CityScene {
   }
 
   // 走路（不在頂樓、載具上）而且站在武器店櫃台前
+  /** 走路站在哪座聖地的平台上（S38-2 起有儀式的才算）。 */
+  private nearTemple(): SiteKind | null {
+    if (!this.suburbs || this.mode !== 'walk' || this.driving || this.aboard || this.tower || this.flight || this.dead !== null) return null;
+    const k = plazaAt(this.suburbs, this.eye)?.kind;
+    return k && RITE_SITES.includes(k) ? k : null;
+  }
+
+  /** 插香（S38-2）：天公爐多一把三支的香，燒 INCENSE_LIFE 秒；自己看得到。 */
+  offerIncense() {
+    const now = performance.now() / 1000;
+    this.incense = [...this.incense.filter((t) => t > now), now + INCENSE_LIFE].slice(-INCENSE_MAX);
+    this.drawIncense();
+  }
+
+  private drawIncense() {
+    const m = this.mazu;
+    if (this.incenseGroup) {
+      this.incenseGroup.removeFromParent();
+      this.incenseGroup.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        o.geometry.dispose();
+        (o.material as THREE.Material).dispose();
+      });
+      this.incenseGroup = null;
+    }
+    if (!m || !this.incense.length) return;
+    const g = new THREE.Group();
+    const stick = new THREE.MeshLambertMaterial({ color: '#b5462b' });
+    const tip = new THREE.MeshBasicMaterial({ color: '#ff6a2a' });
+    this.incense.forEach((_, i) => {
+      for (let k = -1; k <= 1; k++) {
+        const a = i * 2.4 + k * 0.12;
+        const r = 0.08 + (i % 4) * 0.07;
+        const x = m.censer.x + Math.sin(a) * r;
+        const z = m.censer.z + Math.cos(a) * r;
+        const s = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.5, 4), stick);
+        s.position.set(x, m.censer.y + 0.25, z);
+        g.add(s);
+        const t = new THREE.Mesh(new THREE.SphereGeometry(0.02, 4, 3), tip);
+        t.position.set(x, m.censer.y + 0.5, z);
+        g.add(t);
+      }
+    });
+    m.root.add(g);
+    this.incenseGroup = g;
+  }
+
+  /** 金爐燒金紙（S38-2）：爐口冒火 PAPER_BURN 秒。 */
+  burnPaper() {
+    this.fireUntil = performance.now() / 1000 + PAPER_BURN;
+  }
+
+  /** 光明燈亮幾盞（S38-2，CityView 照主機廣播的清單給）。 */
+  setLamps(lit: number) {
+    this.lampsLit = Math.min(lit, MAX_LAMPS);
+    if (this.mazu) lightLamps(this.mazu.lamps, this.lampsLit);
+  }
+
+  private updateMazu() {
+    const now = performance.now() / 1000;
+    if (this.incense.some((t) => t <= now)) {
+      this.incense = this.incense.filter((t) => t > now);
+      this.drawIncense();
+    }
+    const fire = this.mazu?.fire;
+    if (!fire) return;
+    fire.visible = now < this.fireUntil;
+    if (fire.visible) fire.scale.set(1, 0.8 + Math.sin(now * 23) * 0.15 + Math.sin(now * 37) * 0.1, 1);
+  }
+
   private nearShop() {
     const s = this.shop;
     if (!s || this.mode !== 'walk' || this.driving || this.aboard || this.tower || this.flight || this.dead !== null) return false;
@@ -4169,6 +4253,7 @@ export class CityScene {
   }
 
   private dropSuburbs() {
+    this.mazu = null;
     if (!this.suburbGroup) return;
     // CSS2D 名牌的 DOM 不會跟著物件拿掉
     this.suburbGroup.traverse((o) => {
@@ -4193,13 +4278,17 @@ export class CityScene {
     grass.receiveShadow = true;
     g.add(grass);
     for (const road of s.roads) {
+      if (road.ramp) {
+        this.drawRamp(road.pts, road.w, g);
+        continue;
+      }
       const pos: number[] = [];
-      for (let i = 0; i + 1 < road.length; i++) {
-        const p = road[i]!;
-        const q = road[i + 1]!;
+      for (let i = 0; i + 1 < road.pts.length; i++) {
+        const p = road.pts[i]!;
+        const q = road.pts[i + 1]!;
         const len = Math.hypot(q.x - p.x, q.z - p.z) || 1;
-        const nx = (-(q.z - p.z) / len) * (SUB_ROAD_W / 2);
-        const nz = ((q.x - p.x) / len) * (SUB_ROAD_W / 2);
+        const nx = (-(q.z - p.z) / len) * (road.w / 2);
+        const nz = ((q.x - p.x) / len) * (road.w / 2);
         const y0 = p.y + 0.012;
         const y1 = q.y + 0.012;
         pos.push(p.x - nx, y0, p.z - nz, p.x + nx, y0, p.z + nz, q.x + nx, y1, q.z + nz);
@@ -4249,7 +4338,13 @@ export class CityScene {
         }
         return o;
       };
-      if (z.kind === 'mazu') site.add(makeMazu());
+      if (z.kind === 'mazu') {
+        const m = makeMazu(MAX_LAMPS);
+        this.mazu = m;
+        lightLamps(m.lamps, this.lampsLit);
+        site.add(m.root);
+        this.drawIncense();
+      }
       else if (z.kind === 'sansa') site.add(makeSansa());
       else if (z.kind === 'shrine') {
         site.add(makeShrineHall());
@@ -4620,6 +4715,10 @@ export class CityScene {
       this.look.unlock();
       this.events.shop();
     }
+    else if (e.code === 'KeyE' && !e.repeat && this.nearTemple()) {
+      this.look.unlock();
+      this.events.temple(this.nearTemple()!);
+    }
     else if (e.code === 'KeyE' && !e.repeat && this.hovered && !this.driving && !this.flight) {
       this.look.unlock();
       this.events.pick(this.hovered);
@@ -4832,6 +4931,7 @@ export class CityScene {
 
   // 環城高架的樣子（S35）：圓角矩形的橋面（擠出一個環，上下是柏油、側面是水泥）、中央分隔島、兩側護欄（匝道併進來的地方留開口，S39）、橋墩；
   // 匝道沿中心線取樣做成一條帶子（路面、兩側擋牆兼護欄、橋墩）；城市以外鋪草地；都在 city 群組，重建時一起清
+  // gaps：高架外側接出去的匝道（S38 郊區），外側護欄在這些匝道經過的地方斷開
   private addHighway(hw: Highway) {
     const H = HIGHWAY_HEIGHT;
     const T = 0.15; // 橋面厚度
@@ -5058,6 +5158,53 @@ export class CityScene {
       obj.position.set(p.x, p.y, p.z);
       obj.rotation.set(-p.pitch, p.heading, 0); // 機頭朝 +z，往上抬是繞 x 轉負的
     });
+  }
+
+  // 匝道（S35；S38 郊區匝道也用）：每個取樣點左右各一點，路面一條帶子、兩側擋牆從路面下 HIGHWAY_DECK 到路面上 0.1，每隔幾點一根橋墩
+  private drawRamp(pts: { x: number; z: number; y: number }[], width: number, parent: THREE.Object3D) {
+    const T = HIGHWAY_DECK;
+    const lambert = (color: string) => new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide });
+    const pillarMat = new THREE.MeshLambertMaterial({ color: HIGHWAY_CONCRETE });
+    const n = pts.length;
+    const top: number[] = [];
+    const wallL: number[] = [];
+    const wallR: number[] = [];
+    for (let k = 0; k < n; k++) {
+      const p = pts[k]!;
+      const q = pts[Math.min(n - 1, k + 1)]!;
+      const o = pts[Math.max(0, k - 1)]!;
+      const tx = q.x - o.x;
+      const tz = q.z - o.z;
+      const tl = Math.hypot(tx, tz) || 1;
+      const nx = -tz / tl;
+      const nz = tx / tl;
+      const y = p.y + 0.003;
+      const w = width / 2;
+      top.push(p.x + nx * w, y, p.z + nz * w, p.x - nx * w, y, p.z - nz * w);
+      wallL.push(p.x + nx * w, Math.max(0, y - T), p.z + nz * w, p.x + nx * w, y + 0.1, p.z + nz * w);
+      wallR.push(p.x - nx * w, Math.max(0, y - T), p.z - nz * w, p.x - nx * w, y + 0.1, p.z - nz * w);
+      if (k % 6 === 3 && y > 0.4) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(0.3, y - T, 0.3), pillarMat);
+        m.position.set(p.x, (y - T) / 2, p.z);
+        parent.add(m);
+      }
+    }
+    // 每兩個取樣點之間兩個三角形（雙面，不用管繞的方向）
+    const strip = (pos: number[], color: string, shadow: boolean) => {
+      const idx: number[] = [];
+      for (let k = 0; k + 1 < n; k++) idx.push(2 * k, 2 * k + 1, 2 * k + 2, 2 * k + 1, 2 * k + 3, 2 * k + 2);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      const m = new THREE.Mesh(geo, lambert(color));
+      m.receiveShadow = true;
+      m.castShadow = shadow; // 路面不投：自己投在自己身上有紋路（截圖看到）
+      parent.add(m);
+    };
+    strip(top, this.palette.road, false);
+    strip(wallL, HIGHWAY_RAIL, true);
+    strip(wallR, HIGHWAY_RAIL, true);
   }
 
   private addStreets(layout: CityLayout) {
@@ -5734,6 +5881,7 @@ export class CityScene {
     this.updateGrenades(dt);
     this.updateVends();
     this.updateLots();
+    this.updateMazu();
     // 燈號、車流用電腦時間（S32：每個分頁的燈號要一樣，performance.now 每個分頁從開啟時算起）
     const wall = Date.now() / 1000;
     this.updateSignals(wall);

@@ -17,6 +17,9 @@ import CityMinimap from '@/city/CityMinimap.vue';
 import { makeBase } from '@/city/mapDraw';
 import CityPhone from '@/city/CityPhone.vue';
 import CityShop from '@/city/CityShop.vue';
+import CityTemple from '@/city/CityTemple.vue';
+import { doneThisWeek, LAMP_LABEL, LAMP_LIFE, MAX_LAMPS, packLamps, parseLamps, todayPick, type Lamp } from '@/city/mazu';
+import type { SiteKind } from '@/city/suburbs';
 import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, type CityMode, type DeathCause, type TowerHint } from '@/city/CityScene';
 import { layoutCity, type Building } from '@/city/layout';
 import { IDLE_EVERY, parseChat, parsePeer, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
@@ -136,7 +139,8 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   flying: 'W／S 油門 · A／D 轉彎 · 空白鍵 拉起（跑道上要夠快才飛得起來） · Shift 壓低 · 滑鼠 看四周 · F 下機（在空中是跳機）',
   pilot: 'W／S 前進後退 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 滑鼠 看四周 · F 下機（在空中是跳機）',
   ride: '你是乘客 · 滑鼠 看四周 · F 下車（直升機在空中是跳機）',
-  shop: '按 E 開武器店'
+  shop: '按 E 開武器店',
+  temple: '按 E 參拜'
 };
 watch(carHint, (h, prev) => {
   if ((h !== 'drive' && h !== 'pilot' && h !== 'ride' && h !== 'flying') || prev === h) return;
@@ -216,6 +220,7 @@ onMounted(async () => {
     },
     car: (h) => (carHint.value = h),
     shop: () => (shopOpen.value = true),
+    temple: (k) => (templeOpen.value = k),
     death: (c) => (deathCause.value = c),
     kill: onMyDeath,
     wheel: (open, slot) => (wheel.value = open ? slot : undefined),
@@ -285,6 +290,31 @@ function onUpdated(updated: IssueDetail) {
 const phoneOpen = ref(false);
 // 武器店（S35）：場景在櫃台前按 E 時打開；開著時跟手機一樣暫停
 const shopOpen = ref(false);
+// 郊區聖地（S38-2 起）：站在平台上按 E 打開那座的面板；開著時跟武器店一樣暫停
+const templeOpen = ref<SiteKind | null>(null);
+const myOpen = computed(() => issues.value.filter((i) => i.assignee_id === auth.user?.id && i.status !== 'done' && !i.deleted_at));
+const templePick = ref<IssueSummary | null>(null);
+watch(templeOpen, (k) => k && (templePick.value = todayPick(issues.value, auth.user?.id ?? null)));
+const templeDone = computed(() => doneThisWeek(issues.value, auth.user?.id ?? null));
+const templeSprints = computed(() => sprints.value.filter((s) => s.state !== 'closed').map((s) => ({ id: s.id, name: s.name })));
+// 光明燈（S38-2，使用者決定只在線上同步）：主機的這份是準的，不是主機時照主機廣播的整份換掉；自己點的燈先放 pendingLamp，送出去才清
+const lamps = ref<Lamp[]>([]);
+let pendingLamp: string | null = null;
+const LAMPS_PER_USER = 3; // 每人最多幾盞，再點就換掉自己最舊的
+function addLamp(user: number, label: string) {
+  const now = Date.now() / 1000;
+  let list = lamps.value.filter((l) => l.until > now);
+  const own = list.filter((l) => l.user === user);
+  if (own.length >= LAMPS_PER_USER) list = list.filter((l) => l !== own[0]);
+  if (list.length >= MAX_LAMPS) return;
+  lamps.value = [...list, { user, label: label.slice(0, LAMP_LABEL), until: now + LAMP_LIFE }];
+}
+function lightLamp(label: string) {
+  if (trafficHost().me) addLamp(auth.user?.id ?? 0, label);
+  else pendingLamp = label;
+}
+const lampRows = computed(() => lamps.value.map((l) => ({ name: people.nameOf(l.user), label: l.label })));
+watch(() => lamps.value.length, (n) => scene.value?.setLamps(n));
 // 全螢幕地圖（S34）：走路、開車時按 M 開關；跟手機同時只開一個
 const mapOpen = ref(false);
 // 行走中開了詳細面板、手機或地圖：暫停行走，鍵盤留給面板（使用者決定）
@@ -318,7 +348,7 @@ function sendChat(text: string) {
   addChat(auth.user?.display_name ?? '我', text);
   scene.value?.say(null, text);
 }
-watch([openKey, phoneOpen, mapOpen, chatOpen, shopOpen], ([key, phone, map, chat, shop]) => scene.value?.setPaused(!!key || phone || map || chat || shop));
+watch([openKey, phoneOpen, mapOpen, chatOpen, shopOpen, templeOpen], ([key, phone, map, chat, shop, temple]) => scene.value?.setPaused(!!key || phone || map || chat || shop || !!temple));
 // 打開那一刻人站的位置（手機開著人不會動）
 const phoneFrom = ref<Point | null>(null);
 const phoneTasks = computed(() => myTasks(issues.value, auth.user?.id ?? null, phoneFrom.value, layout.value.buildings));
@@ -364,6 +394,8 @@ function onPhoneKey(e: KeyboardEvent) {
   } else if (shopOpen.value) {
     // 武器店開著時只認 Esc（E 是場景開店的鍵，暫停時場景不處理，這裡也關得掉）
     if (e.code === 'Escape' || e.code === 'KeyE') shopOpen.value = false;
+  } else if (templeOpen.value) {
+    if (e.code === 'Escape' || e.code === 'KeyE') templeOpen.value = null;
   } else if (phoneOpen.value && (e.code === 'KeyT' || e.code === 'Escape')) setPhone(false);
   else if (mapOpen.value && (e.code === 'KeyM' || e.code === 'Escape')) setMap(false);
   // 俯瞰時 Q 走進城市（行走時 Q 回俯瞰由場景處理，同一個鍵來回切）；詳細面板開著時不理
@@ -382,6 +414,7 @@ function closeOverlays() {
   setPhone(false);
   setMap(false);
   shopOpen.value = false;
+  templeOpen.value = null;
 }
 watch(cityMode, (m) => m !== 'walk' && closeOverlays());
 function overlayOpenIssue(key: string) {
@@ -464,6 +497,8 @@ const offCity = onCity((e) => {
     // 地上的補血零食（S36-6）：主機帶 sn
     const sn = parseSnacks(e.data);
     if (sn) scene.value.applySnacks(sn);
+    const lm = parseLamps(e.data);
+    if (lm) lamps.value = lm;
     // 直升機（S35）：主機帶 hl（場景裡驗）
     scene.value.applyHeli((e.data as { hl?: unknown }).hl);
   }
@@ -479,6 +514,9 @@ const offCity = onCity((e) => {
   for (const s of parseShots(e.data)) scene.value?.ghostShot(s);
   const tires = parseTires(e.data, connectionId() ?? -1);
   if (tires) scene.value?.flatTires(tires);
+  // 別人點的光明燈（S38-2）：主機收下，帳號用連線上的、不信內容
+  const lp = (e.data as { lp?: unknown }).lp;
+  if (me && typeof lp === 'string') addLamp(e.user, lp);
   if (me && Array.isArray(d.e)) {
     for (const ev of d.e.slice(0, MAX_EVENTS)) {
       if (peer.events >= EVENTS_PER_SECOND) break;
@@ -516,6 +554,8 @@ const presence = setInterval(() => {
     sh?: ShotWire[];
     hl?: [number, number, number, number, 0 | 1];
     sn?: ReturnType<typeof sc.snackState>;
+    lm?: ReturnType<typeof packLamps>;
+    lp?: string;
   } = sc.myState();
   if (document.hidden) state.bg = 1;
   pending.push(...sc.takeTrafficEvents());
@@ -526,22 +566,26 @@ const presence = setInterval(() => {
   if (pendingBooms.length) state.bm = pendingBooms.slice(0, MAX_HITS);
   pendingShots.push(...sc.takeShots());
   if (pendingShots.length) state.sh = pendingShots.slice(0, MAX_HITS);
+  if (pendingLamp !== null) state.lp = pendingLamp;
   const json = JSON.stringify(state);
   // 主機有人在看時每次都帶整個車流
   const traffic = host && online.size ? sc.trafficSnapshot() : null;
   if (traffic) {
     state.sn = sc.snackState();
+    const now = Date.now() / 1000;
+    state.lm = packLamps(lamps.value.filter((l) => l.until > now));
     // 直升機（S35）：同時只有一台，主機帶它停在哪、是不是殘骸，晚進城的人才對得上
     const hl = sc.heliSync();
     if (hl) state.hl = hl;
   }
   // 有打中人時一定送（兩拳的內容可能一模一樣，照「沒變就不送」會晚一秒才到）
-  if (!traffic && !state.hit && !state.bm && !state.sh && json === lastSent && now - sentAt < IDLE_EVERY * 1000) return;
+  if (!traffic && !state.hit && !state.bm && !state.sh && state.lp === undefined && json === lastSent && now - sentAt < IDLE_EVERY * 1000) return;
   if (!sendCity(traffic ? { ...state, t: traffic } : state)) return;
   pending = pending.slice(MAX_EVENTS);
   pendingHits = pendingHits.slice(MAX_HITS);
   pendingBooms = pendingBooms.slice(MAX_HITS);
   pendingShots = pendingShots.slice(MAX_HITS);
+  if (state.lp !== undefined) pendingLamp = null;
   lastSent = json;
   sentAt = now;
 }, SEND_EVERY * 1000);
@@ -637,7 +681,20 @@ onBeforeUnmount(offChange);
           {{ WEAPON_LABELS[weapon] }}<template v-if="isGun(weapon)"> · {{ reloading ? '換彈匣中…' : `${ammo[weapon] ?? 0} / ${reserve[weapon] ?? 0}` }}</template>
         </div>
         <CityShop v-if="shopOpen" :ammo="ammo" :reserve="reserve" @buy="(g: Gun) => scene?.buy(g)" @close="shopOpen = false" />
-        <div v-if="cityMode === 'walk' && !locked && !phoneOpen && !mapOpen && !shopOpen && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
+        <CityTemple
+          v-if="templeOpen === 'mazu'"
+          :pick="templePick"
+          :done="templeDone"
+          :mine="myOpen"
+          :sprints="templeSprints"
+          :lamps="lampRows"
+          @incense="scene?.offerIncense()"
+          @paper="scene?.burnPaper()"
+          @lamp="lightLamp"
+          @open="(k: string) => overlayOpenIssue(k)"
+          @close="templeOpen = null"
+        />
+        <div v-if="cityMode === 'walk' && !locked && !phoneOpen && !mapOpen && !shopOpen && !templeOpen && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
         <transition name="fade">
           <div v-if="carHint && !dead && (!piloting || driveHintShown)" class="car-hint" data-testid="car-hint">
             {{ CAR_HINT_TEXT[carHint] }}
