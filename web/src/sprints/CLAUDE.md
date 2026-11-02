@@ -10,7 +10,7 @@ Sprint 功能專用的元件。
 - `dates.test.ts`：本地日期、預設區間（`npm test`）
 - `points.ts`：`sumPoints(issues)` 回傳 `{ total, done }`；沒填點數的單不計入，「已完成」只算 Done（使用者決定）；加總後四捨五入到一位小數（避免浮點誤差）
 - `points.ts` 的 `childPointsCheck(parentPoints, children)`：Story 詳細面板比對子任務點數合計；子任務都沒填回 null（不比對），否則回 `{ total, matches }`，Story 未估算不一致（使用者決定只提示、不擋存檔）
-- `filter.ts`：`matchesFilter(issue, filter, me)`、`BacklogFilter`（`types`、`statuses`、`labels` 多選，空陣列＝不限，`labels` 是單有任一個選中的就符合；`assignee`：某人 id、`'me'`、`'none'`〔未指派〕、null＝不限）；`NEEDS_CONFIRM`（`'待確認'`，`iini-story` 開單時標註需求未確認的標籤）與 `needsConfirm(labels)`（有沒有這個標籤，Backlog 用來標醒目列）；`me` 是 null 時「我的」不對到任何單（不然會對到未指派的）；`filter.test.ts` 測這些
+- `filter.ts`：`matchesAssignee(id, selected, me)`（看板與 Backlog 共用負責人 OR 篩選）、`matchesFilter(issue, filter, me)`、`BacklogFilter`（`types`、`statuses`、`labels` 多選，空陣列＝不限，`labels` 是單有任一個選中的就符合；`assignee`：某人 id、`'me'`、`'none'`〔未指派〕的多選陣列，空陣列＝不限、任一選項符合即符合（S51-4））；`NEEDS_CONFIRM`（`'待確認'`，`iini-story` 開單時標註需求未確認的標籤）與 `needsConfirm(labels)`（有沒有這個標籤，Backlog 用來標醒目列）；`me` 是 null 時「我的」不對到任何單（不然會對到未指派的）；`filter.test.ts` 測這些
 - `points.test.ts`：加總、未估不計入、小數誤差、子任務合計比對（`npm test`）
 
 ## 慣例與約束
@@ -19,4 +19,4 @@ Sprint 功能專用的元件。
 
 ## 與上層的關係
 
-由 `views/BoardView.vue`、`views/BacklogView.vue` 使用（`filter.ts` 只有 Backlog 用）；`childPointsCheck` 由 `issues/IssueDetail.vue` 使用。
+由 `views/BoardView.vue`、`views/BacklogView.vue` 使用（`filter.ts` 看板與 Backlog 共用）；`childPointsCheck` 由 `issues/IssueDetail.vue` 使用。

@@ -10,6 +10,7 @@ import { groupByEpic } from '@/issues/groupByEpic';
 import { groupId, useGroupPrefs } from '@/issues/useGroupPrefs';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
+import { matchesAssignee, type AssigneeFilter } from '@/sprints/filter';
 import { sumPoints } from '@/sprints/points';
 import { useAuthStore } from '@/stores/auth';
 import { usePeopleStore } from '@/stores/people';
@@ -55,13 +56,14 @@ async function load(quiet = false) {
 }
 onMounted(load);
 
-// 負責人篩選：null＝全部、'me'＝我的、數字＝某人
-const assignee = ref<number | 'me' | null>(null);
-const assigneeOptions = computed(() => [{ label: '我的', value: 'me' as const }, ...people.filterOptions]);
-const visible = computed(() => {
-  const id = assignee.value === 'me' ? auth.user?.id : assignee.value;
-  return id == null ? issues.value : issues.value.filter((i) => i.assignee_id === id);
-});
+// 負責人多選：空陣列＝全部；我的、具名負責人與未指派可以混選。
+const assignee = ref<AssigneeFilter>([]);
+const assigneeOptions = computed(() => [
+  ...(auth.canEdit ? [{ label: '我的', value: 'me' as const }] : []),
+  { label: '未指派', value: 'none' as const },
+  ...people.filterOptions
+]);
+const visible = computed(() => issues.value.filter((i) => matchesAssignee(i.assignee_id, assignee.value, auth.user?.id ?? null)));
 const columns = computed(() =>
   BOARD_COLUMNS.map((status) => ({ status, count: visible.value.filter((i) => i.status === status).length }))
 );
@@ -157,7 +159,7 @@ onBeforeUnmount(offChange);
             <n-switch v-model:value="grouped" size="small" data-testid="group-switch" />
             依大型工作分區塊
           </label>
-          <n-select v-model:value="assignee" :options="assigneeOptions" clearable placeholder="全部負責人" style="width: 160px" />
+          <n-select v-model:value="assignee" :options="assigneeOptions" aria-label="看板篩選負責人" multiple clearable filterable placeholder="負責人（可多選）" style="min-width: 220px" />
           <n-button v-if="auth.isAdmin" @click="showComplete = true">結束 Sprint</n-button>
         </n-space>
       </n-space>

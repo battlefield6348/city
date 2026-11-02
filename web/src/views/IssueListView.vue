@@ -52,11 +52,32 @@ const filters = reactive({
   q: '',
   status: [] as IssueStatus[],
   type: [] as IssueType[],
-  assignee: null as number | 'none' | null,
+  assignee: [] as (number | 'none')[],
   label: null as string | null,
   deleted: false
 });
 
+const prefsKey = () => `iini.issues.filters.${auth.user?.id ?? 'anonymous'}`;
+try {
+  const saved = JSON.parse(localStorage.getItem(prefsKey()) ?? 'null');
+  if (saved && typeof saved === 'object') {
+    filters.q = typeof saved.q === 'string' ? saved.q : '';
+    filters.status = Array.isArray(saved.status) ? saved.status.filter((v: IssueStatus) => typeof v === 'string' && Object.prototype.hasOwnProperty.call(STATUS_LABELS, v)) : [];
+    filters.type = Array.isArray(saved.type) ? saved.type.filter((v: IssueType) => typeof v === 'string' && Object.prototype.hasOwnProperty.call(TYPE_LABELS, v)) : [];
+    filters.assignee = Array.isArray(saved.assignee) ? saved.assignee.filter((v: unknown) => v === 'none' || (typeof v === 'number' && Number.isSafeInteger(v) && v > 0)) : [];
+    filters.label = typeof saved.label === 'string' ? saved.label : null;
+    filters.deleted = auth.isAdmin && saved.deleted === true;
+  }
+} catch { /* 瀏覽器無法儲存或舊資料毀損時用預設 */ }
+watch(filters, () => {
+  try { localStorage.setItem(prefsKey(), JSON.stringify(filters)); } catch { /* 不影響篩選 */ }
+}, { deep: true });
+function clearFilters() {
+  Object.assign(filters, { q: '', status: [], type: [], assignee: [], label: null, deleted: false });
+}
+function toggleAssignee(id: number | 'none') {
+  filters.assignee = filters.assignee.includes(id) ? filters.assignee.filter((v) => v !== id) : [...filters.assignee, id];
+}
 const editing = ref<string | null>(null);
 const savingKeys = reactive(new Set<string>());
 let pendingLoad = false;
@@ -79,11 +100,17 @@ async function load() {
   if (filters.q.trim()) params.set('q', filters.q.trim());
   if (filters.status.length) params.set('status', filters.status.join(','));
   if (filters.type.length) params.set('type', filters.type.join(','));
-  if (filters.assignee !== null) params.set('assignee', String(filters.assignee));
+  if (filters.assignee.length) params.set('assignee', filters.assignee.join(','));
   if (filters.label) params.set('label', filters.label);
   if (filters.deleted) params.set('deleted', 'only');
   try {
     await people.ensure();
+    const validPeople = new Set(people.filterOptions.map((p) => p.value));
+    const validAssignees = filters.assignee.filter((v) => v === 'none' || validPeople.has(v));
+    if (validAssignees.length !== filters.assignee.length) {
+      filters.assignee = validAssignees;
+      return;
+    }
     const [list, ep] = await Promise.all([
       api<IssueSummary[]>('GET', `/issues?${params}`),
       api<IssueSummary[]>('GET', '/issues?type=epic')
@@ -93,7 +120,7 @@ async function load() {
     issues.value = list;
     epics.value = ep;
   } catch (e) {
-    if (seq === loadSeq) message.error((e as Error).message);
+    if (!disposed && seq === loadSeq) message.error((e as Error).message);
   } finally {
     if (seq === loadSeq) loading.value = false;
   }
@@ -272,14 +299,19 @@ onBeforeUnmount(offChange);
     </n-space>
     <n-space>
       <n-input v-model:value="filters.q" placeholder="搜尋標題或單號" clearable style="width: 200px" />
-      <n-select v-model:value="filters.status" :options="toOptions(STATUS_LABELS)" multiple clearable placeholder="狀態" style="width: 200px" />
-      <n-select v-model:value="filters.type" :options="toOptions(TYPE_LABELS)" multiple clearable placeholder="類型" style="width: 200px" />
-      <n-select v-model:value="filters.assignee" :options="assigneeOptions" clearable filterable placeholder="負責人" style="width: 140px" />
+      <n-select v-model:value="filters.status" aria-label="篩選狀態" :options="toOptions(STATUS_LABELS)" multiple clearable placeholder="狀態" style="width: 200px" />
+      <n-select v-model:value="filters.type" aria-label="篩選類型" :options="toOptions(TYPE_LABELS)" multiple clearable placeholder="類型" style="width: 200px" />
+      <n-select v-model:value="filters.assignee" aria-label="篩選負責人" :options="assigneeOptions" multiple clearable filterable placeholder="負責人（可多選）" style="min-width: 220px" />
       <n-select v-model:value="filters.label" :options="labelOptions" clearable filterable placeholder="標籤" style="width: 160px" />
       <n-space v-if="auth.isAdmin" align="center" :size="4">
         <n-switch v-model:value="filters.deleted" size="small" />
         <span>只看已刪除</span>
       </n-space>
+    </n-space>
+    <n-space>
+      <n-button v-if="auth.canEdit && auth.user" size="small" :type="filters.assignee.includes(auth.user.id) ? 'primary' : 'default'" @click="toggleAssignee(auth.user.id)">指派給我</n-button>
+      <n-button size="small" :type="filters.assignee.includes('none') ? 'primary' : 'default'" @click="toggleAssignee('none')">未指派</n-button>
+      <n-button size="small" @click="clearFilters">清除篩選</n-button>
     </n-space>
     <span class="count">共 {{ issues.length }} 張</span>
     <n-space align="center" :size="4">

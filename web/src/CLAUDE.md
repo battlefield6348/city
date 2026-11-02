@@ -28,3 +28,5 @@
 - S51-1：`views/IssueListView.vue` 快速修改；`issues/IssueAssigneeSelect.vue` 共用指派與指派給我。
 
 - S51-2：共用新增單表單支援選填欄位與建立並繼續新增。
+
+- S51-4：單清單、看板、Backlog 的負責人篩選都支援複選。

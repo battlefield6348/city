@@ -73,14 +73,14 @@ const byPriority = (a: IssueSummary, b: IssueSummary) =>
 const openSprintIds = computed(() => new Set(sprints.value.map((s) => s.id)));
 const inBacklog = (i: IssueSummary) => i.sprint_id === null || !openSprintIds.value.has(i.sprint_id);
 // 篩選（前端過濾）：區塊標題的張數、點數維持整個區塊的（跟看板一樣），篩選中另外顯示符合幾張
-const filter = reactive<BacklogFilter>({ types: [], statuses: [], assignee: null, labels: [] });
+const filter = reactive<BacklogFilter>({ types: [], statuses: [], assignee: [], labels: [] });
 const filtering = computed(
-  () => filter.types.length > 0 || filter.statuses.length > 0 || filter.labels.length > 0 || filter.assignee !== null
+  () => filter.types.length > 0 || filter.statuses.length > 0 || filter.labels.length > 0 || filter.assignee.length > 0
 );
 const typeOptions = SPRINT_TYPES.map((t) => ({ label: TYPE_LABELS[t], value: t }));
 const statusOptions = toOptions(STATUS_LABELS);
 const assigneeOptions = computed(() => [
-  { label: '我的', value: 'me' as const },
+  ...(auth.canEdit ? [{ label: '我的', value: 'me' as const }] : []),
   { label: '未指派', value: 'none' as const },
   ...people.filterOptions
 ]);
@@ -223,7 +223,7 @@ onBeforeUnmount(offChange);
     <n-space style="margin-bottom: 12px" data-testid="backlog-filters">
       <n-select v-model:value="filter.types" :options="typeOptions" multiple clearable placeholder="類型" style="width: 200px" />
       <n-select v-model:value="filter.statuses" :options="statusOptions" multiple clearable placeholder="狀態" style="width: 220px" />
-      <n-select v-model:value="filter.assignee" :options="assigneeOptions" clearable filterable placeholder="負責人" style="width: 160px" />
+      <n-select v-model:value="filter.assignee" :options="assigneeOptions" aria-label="Backlog 篩選負責人" multiple clearable filterable placeholder="負責人（可多選）" style="min-width: 220px" />
       <n-select v-model:value="filter.labels" :options="labelOptions" multiple clearable filterable placeholder="標籤" style="width: 200px" />
     </n-space>
 

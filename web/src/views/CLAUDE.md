@@ -32,3 +32,5 @@
 - S51-1：單清單的狀態、優先度、負責人可直接修改；儲存中擋重送，背景重抓延後到選單關閉與儲存結束，檢視者與已刪除工單維持唯讀。
 
 - S51-2：單清單的 `onCreated` 第二參數 keepOpen 為 true 時只重抓、不開詳情；Backlog 原有 created 回呼維持重抓。
+
+- S51-4：單清單負責人複選含未指派、快捷篩選與清除，條件依帳號記在 localStorage；看板與 Backlog 同步複選，透過 `sprints/filter.ts` 的 `matchesAssignee` 做同欄位 OR、其他條件 AND，點數總數不受篩選影響。
