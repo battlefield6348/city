@@ -14,7 +14,7 @@
 - API 在容器裡、不會熱重載：改了後端一定要 `docker compose up -d --build api` 才生效（S8 曾因此打到舊版、`/api/ws` 回 404）
 - API 連哪個庫由 `IINI_DB` 決定（預設 `iini`，是測試用的少量資料）；要用 Jira 匯入的真實資料就在根目錄 `.env`（已 gitignore）寫 `IINI_DB=iini_jira`。兩個庫共用 compose 的 `attachments` volume；匯入到 `iini_jira` 時 `ATTACHMENTS_DIR` 要指到這個 volume（或匯入後用 `docker compose cp <目錄>/. api:/data/attachments/` 複製進去）
 - 這台機器的 5432 可能被系統的 PostgreSQL 16 佔走（`docker compose up` 報 `ports are not available`）：不要停系統的（別的專案在用），在 repo 外寫一份 override 把 DB 對到別的 port，例如 `printf 'services:\n  postgres:\n    ports: !override\n      - "127.0.0.1:15433:5432"\n' > /tmp/override.yml`，之後一律 `docker compose -f docker-compose.yml -f /tmp/override.yml ...`；要寫 `!override`，不然 ports 是疊加不是取代、照樣撞埠；`cmd/admin`、匯入的 `DATABASE_URL` 也要換成 15433（API 在容器裡連 `postgres:5432`，不受影響）
-- 前端：`cd web && npm install && npm run dev`，開 http://localhost:5173
+- 前端：`cd web && npm install && npm run dev`，開 http://localhost:5173；城市預設只能俯瞰（S52 遊玩模式關閉），要測走進城市、開車、武器、多人、聖地就 `VITE_PLAY_MODE=on npm run dev`（或寫進 `web/.env.local`），兩種模式可以各開一個 dev server（`npx vite --port 5174 --strictPort`）同時比對
 - 匯入 Jira：`cd api && set -a && source ~/.config/jira.env && set +a && DATABASE_URL=... ATTACHMENTS_DIR=... go run ./cmd/import-jira -dry-run`（先試跑看報告，拿掉 `-dry-run` 才寫入）；開發 DB `iini` 有自己開的測試單，會被判定撞號，匯入的資料在另一個庫 `iini_jira`
 - 開發環境連 `iini_jira` 時，不要跑會「新增單」的瀏覽器或 API 測試：新單號（861 以後）之後會跟 Jira 新開的單撞號，重新匯入會整批中止；要測新增請切回 `iini` 或用測試資料庫
 - 要測新增單時用 `IINI_DB=iini docker compose up -d --build api`（shell 變數蓋過 `.env`），測完不帶變數再跑一次切回；`iini` 沒有已知密碼的帳號，用 `echo -n '<密碼>' | DATABASE_URL=postgres://iini:iini@localhost:5432/iini?sslmode=disable go run ./cmd/admin -username <帳號> -name <名稱>` 自建
