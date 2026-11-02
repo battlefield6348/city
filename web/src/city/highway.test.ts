@@ -114,6 +114,15 @@ describe('highwayFor（環城高架，S35）', () => {
     }
   });
 
+  it('推回剛才在的那塊路面：分隔島另一邊比較近也不會被推過去', () => {
+    const hw = highwayFor(city(40, 40))!;
+    // 內側車道緊貼分隔島的人往外衝出一大步，落在分隔島另一邊的外側車道上（ok），這個不擋；
+    // 衝到半空中（分隔島正上方）時要推回原本的內側車道
+    const prev = { x: 0, z: -hw.hz + MEDIAN / 2 + 0.31 };
+    const p = keepOnRoad(hw, { x: 0, z: -hw.hz + 0.02 }, 0.3, H, prev);
+    expect(ringOffset(hw, p)).toBeLessThan(0);
+  });
+
   it('中央分隔島：從一邊的車道推不過去另一邊', () => {
     const hw = highwayFor(city(40, 40))!;
     const m = 0.3;
@@ -171,6 +180,22 @@ describe('highwayFor（環城高架，S35）', () => {
           }
       }
     }, 30000); // 整座城每 0.6 一點掃過去（比匝道寬 1.4 的一半小，掃得到每條），全部測試一起跑時會超過預設 5 秒
+
+    it('每條路整個寬度上都是自己那個高度（環道尾巴從入口底下穿過時，入口旁邊不會被當成底下那層）', () => {
+      for (const { hw } of built) {
+        for (const r of hw!.ribbons) {
+          r.pts.forEach((p, k) => {
+            if (k === 0 || k === r.pts.length - 1) return;
+            const n = ribbonNormal(r.pts, k);
+            for (const s of [-1, 1]) {
+              const q = { x: p.x + n.x * s * (r.width / 2 - 0.1), z: p.z + n.z * s * (r.width / 2 - 0.1) };
+              const h = highwayHeight(hw!, q, r.ys[k]!) ?? 0;
+              expect(Math.abs(h - r.ys[k]!), `${r.kind} ${k} (${q.x.toFixed(1)}, ${q.z.toFixed(1)})`).toBeLessThan(0.1);
+            }
+          });
+        }
+      }
+    });
 
     it('每條匝道、系統交流道的頭尾都接在同高度的路面上（環線、橫貫線、交流道道路或城市）', () => {
       for (const { hw } of built) {

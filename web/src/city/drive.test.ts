@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { CAR_HALF_LEN, KILL_SPEED, MAX_SPEED, REVERSE_SPEED, drive, knock, runOver, slide, stopAtCars, stopAtPeople, stronger, flatEffect, type DriveState, type Pose, type Slide } from './drive';
+import { CAR_HALF_LEN, KILL_SPEED, MAX_SPEED, REVERSE_SPEED, drive, knock, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, flatEffect, type DriveState, type Pose, type Slide } from './drive';
 import type { Box } from './walk';
 
 const bounds: Box = { minX: -100, maxX: 100, minZ: -100, maxZ: 100 };
@@ -304,3 +304,26 @@ describe('爆胎（S35）', () => {
     expect(flat.heading).toBeGreaterThan(0.3);
   });
 });
+
+describe('scrape（擦到高架護欄）', () => {
+  const at = (heading: number, speed: number) => ({ x: 0, z: 0, heading, speed, slip: 0 });
+  it('斜斜擦過去：車頭轉成順著護欄、速度幾乎不掉', () => {
+    // 往 +z 開、偏 10 度往 +x 撞上 x 方向的護欄，被往 −x 推回
+    const s = scrape(at(0.17, 10), { x: -0.02, z: 0 });
+    expect(Math.abs(s.heading)).toBeLessThan(1e-9);
+    expect(s.speed).toBeGreaterThan(9.8);
+    expect(s.x).toBeCloseTo(-0.02);
+  });
+  it('正面撞上去只減速、車頭不轉；往外走（沒撞進去）只搬位置', () => {
+    const head = scrape(at(Math.PI / 2, 10), { x: -0.05, z: 0 });
+    expect(head.heading).toBe(Math.PI / 2);
+    expect(head.speed).toBeCloseTo(6);
+    expect(scrape(at(-Math.PI / 2, 10), { x: -0.05, z: 0 }).speed).toBe(10);
+  });
+  it('倒車擦到：照車尾方向算，車頭還是朝前', () => {
+    const s = scrape(at(Math.PI - 0.17, -10), { x: 0.02, z: 0 }); // 車頭往 −z 偏 +x，倒車是往 +z 偏 −x，撞上 −x 那側的護欄被往 +x 推回
+    expect(s.speed).toBeLessThan(0);
+    expect(Math.abs(Math.cos(s.heading))).toBeCloseTo(1, 6);
+  });
+});
+

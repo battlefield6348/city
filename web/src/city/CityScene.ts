@@ -10,7 +10,7 @@ import { DOOR_DIR, FLOOR_HEIGHT, MODELS, doorSide, pickModel, type Kit as ModelK
 import { lampPosts, LOT_PAD, ROAD, ROADSIDE, type Building, type CityLayout, type District, type SignalPost } from './layout';
 import { avatarModelUrl, type Avatar } from './avatars';
 import { addCar, carPose, carUnder, createTraffic, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
-import { CAR_HALF_LEN, CAR_HALF_W, CAR_RADIUS, carBox, carExtent, drive, KILL_SPEED, knock, runOver, slide, stopAtCars, stopAtPeople, stronger, touchesCar, type DriveState, type Pose, type Slide } from './drive';
+import { CAR_HALF_LEN, CAR_HALF_W, CAR_RADIUS, carBox, carExtent, drive, KILL_SPEED, knock, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, touchesCar, type DriveState, type Pose, type Slide } from './drive';
 import { blockers, clearDistance, grow, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, sidewalkSpot, walkBounds, type Box, type Point } from './walk';
 import { cushions, door, helipadBuilding, landing, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
 import { grounded, HELI_SPEED, LAND_GAP, stepHeli, type HeliState } from './heli';
@@ -194,6 +194,7 @@ const CAR_BOARD_SPEED = 0.5; // 別人的車慢到這個速度以下才上得去
 const SHOP_RANGE = 0.7; // 離武器店櫃台多近按 E 開得了
 const PILLAR_EVERY = 5; // 高架橋墩的間距
 const HEADLIGHT = { side: 0.2, up: 0.14, front: 0.62, size: 0.7 }; // 大燈離車中心左右、離路面、往前多遠，光暈多大（車身 1.2 × 0.6）
+const DECK_LEVEL = 0.6; // 腳下高過這個就是在高架上（地面約 0、人行道 0.05、環線 1.2、橫貫線 2.6）
 const TRUNK_PIER = 0.1; // 橫貫線在街道上的橋墩半寬（立在路中間，車道離中心線 0.75）
 const HELI_TILT = 0.22; // 全速往前時機頭往下壓多少（弧度）
 const HELI_HALF_LEN = 1.15; // 機身加尾桿的半長、半寬（擋人擋車、子彈打不打得到）；方框中心在機身中心往後 HELI_BOX_BACK
@@ -1444,9 +1445,11 @@ export class CityScene {
   // 別人畫出來的位置（碰撞用）：走路的人、開的車
   // 倒在地上的人（die）不算：不擋你、不擋車流，跟他自己那邊一致
   // 在頂樓、空中的人（S36，離地超過 PEER_AIRBORNE）也不算
-  private peerPoses(mode: 'walk' | 'drive'): Pose[] {
+  // level 給了就只算同一層的（S39：走路照他送的 l、開車照他送的路面高度）
+  private peerPoses(mode: 'walk' | 'drive', level?: number): Pose[] {
     return [...this.peers.values()]
       .filter((p) => p.state.mode === mode && p.state.pose !== 'die' && p.state.jump < PEER_AIRBORNE)
+      .filter((p) => level === undefined || this.sameLevel(mode === 'drive' ? p.lift : (p.state.level ?? 0), level))
       .map((p) => p.shown);
   }
 
@@ -1511,7 +1514,7 @@ export class CityScene {
       const pier = (p: Point, r: number) => ({ minX: p.x - TRUNK_PIER - r, maxX: p.x + TRUNK_PIER + r, minZ: p.z - TRUNK_PIER - r, maxZ: p.z + TRUNK_PIER + r });
       const piers = this.highway.pillars.filter((p) => p.city);
       this.propBoxes.push(...piers.map((p) => pier(p, PLAYER_RADIUS)));
-      this.driveBoxes.push(...piers.map((p) => pier(p, 0)));
+      this.driveBoxes.push(...piers.map((p) => pier(p, -TRUNK_PIER / 2))); // 車的方框照車身外框長大、斜一點就比車身大一圈，橋墩只算中間那段，不然在底下的街道稍微偏一點就擦到
     }
     this.placeShotProps(layout);
     this.placeHeli(layout);
@@ -2119,7 +2122,7 @@ export class CityScene {
   // 停著的車擋人：建築方框加上每台離開車流、沒人在開的車
   private updateWalkBoxes() {
     const tr = this.traffic?.state;
-    const parked = tr ? tr.cars.filter((c) => c.free && c !== this.driving?.car).map((c) => carBox(c.free!, PLAYER_RADIUS)) : [];
+    const parked = tr ? tr.cars.filter((c) => c.free && c !== this.driving?.car && !this.onDeck(this.carLevelOf(c))).map((c) => carBox(c.free!, PLAYER_RADIUS)) : [];
     // 停著的直升機、武器店（S35）也擋人
     const heli = this.parkedHeliBox(PLAYER_RADIUS);
     if (heli) parked.push(heli);
@@ -2211,31 +2214,27 @@ export class CityScene {
       throttle += m[0];
       steer -= m[1]; // MOVE_KEYS 往左是 −1，drive 往左是 +1
     }
-    const others = tr.cars.filter((c) => c !== d.car);
+    const deckLevel = this.feet();
+    const others = tr.cars.filter((c) => c !== d.car && this.sameLevel(this.carLevelOf(c), deckLevel)); // 高架上下的車撞不到（S39）
     const input = { throttle, steer, handbrake: this.keys.has('Space'), flats: d.car.flats, t: performance.now() / 1000 };
     // 別人的車排在車流後面：撞到只會停，不會撞開（位置由他自己的分頁決定）。
     // 走路的別人不擋你（S33：人不能卡住車子），撞死與否由他自己的分頁判定
-    const poses = [...others.map((c) => carPose(tr, c)), ...this.peerPoses('drive')];
+    const poses = [...others.map((c) => carPose(tr, c)), ...this.peerPoses('drive', deckLevel)];
     // 停在地上的直升機（S35）當成一台停著的車擋你（只停、不撞開）
     const hs = this.heli?.parked && this.heli.state;
-    if (hs && hs.y - this.groundAt(hs) < 0.1) poses.push({ x: hs.x - Math.sin(hs.heading) * HELI_BOX_BACK, z: hs.z - Math.cos(hs.heading) * HELI_BOX_BACK, heading: hs.heading });
+    if (hs && hs.y - this.groundAt(hs) < 0.1 && !this.onDeck(deckLevel)) poses.push({ x: hs.x - Math.sin(hs.heading) * HELI_BOX_BACK, z: hs.z - Math.cos(hs.heading) * HELI_BOX_BACK, heading: hs.heading });
     // 切成小步跑：低 FPS（dt 到 0.1）時手煞車打橫一格就轉過頭，speed 正負跳、車頭和鏡頭每格來回抖
     const steps = Math.ceil(dt / DRIVE_STEP);
     let level = this.feet(); // 每一小步後跟著路面更新：一格開好幾步爬坡時，同一層的判斷才不會落後
     for (let i = 0; i < steps; i++) {
       const before = d.state;
       // 地下道（S35）：上層擋洞口、下層擋路口下面兩側
-      const boxes = this.unders.length ? [...this.driveBoxes, ...(d.under ? this.underWalls.under : this.underWalls.surface)] : this.driveBoxes;
+      // 在高架上底下的建築、路燈、橋墩都不擋（邊緣由 keepOnRoad 管）
+      const boxes = this.onDeck(level) ? [] : this.unders.length ? [...this.driveBoxes, ...(d.under ? this.underWalls.under : this.underWalls.surface)] : this.driveBoxes;
       const { hit, ...state } = drive(before, input, dt / steps, boxes, this.walkArea!, poses);
-      // 高架（S35）：開出城市、高架、匝道就推回路面（沿邊滑），推了多少就少多少速度（撞到護欄）
+      // 高架（S35）：開出城市、高架、匝道就推回路面，車頭順著護欄轉、只扣掉撞進去的速度（scrape）
       if (this.highway) {
-        const q = keepOnRoad(this.highway, state, CAR_HALF_W, level);
-        const push = Math.hypot(q.x - state.x, q.z - state.z);
-        if (push > 1e-6) {
-          state.x = q.x;
-          state.z = q.z;
-          state.speed *= Math.max(0.6, 1 - push * 3);
-        }
+        Object.assign(state, scrape(state, keepOnRoad(this.highway, state, CAR_HALF_W, level, before)));
       }
       d.state = state;
       if (this.highway) level = this.groundAt(state, level);
@@ -2518,14 +2517,16 @@ export class CityScene {
     // 每台在動的車的實際速度：車流照車頭方向、滑行的照滑的方向、別人開的照車頭方向（shortcut: 別人倒車撞人會被當成往前，要準再讓他送有正負的車速）
     const forward = (pose: { heading: number }, v: number) => ({ x: Math.sin(pose.heading) * v, z: Math.cos(pose.heading) * v });
     const cars: { pose: { x: number; z: number; heading: number }; vel: Point }[] = [];
+    const feet = this.feet();
     for (const c of tr?.cars ?? []) {
+      if (!this.sameLevel(this.carLevelOf(c), feet)) continue; // 高架上下（S39）撞不到
       const sl = this.slides.get(c);
       const pose = carPose(tr!, c);
       if (sl) cars.push({ pose, vel: { x: sl.vx, z: sl.vz } });
       // 地下道下面的車（S35）撞不到地面上的人
       else if (!c.free && c.v && !carUnder(tr!, c)) cars.push({ pose, vel: forward(pose, c.v) });
     }
-    for (const p of this.peers.values()) if (p.state.mode === 'drive' && p.state.speed && p.lift > -0.05) cars.push({ pose: p.shown, vel: forward(p.shown, p.state.speed) });
+    for (const p of this.peers.values()) if (p.state.mode === 'drive' && p.state.speed && p.lift > -0.05 && this.sameLevel(p.lift, feet)) cars.push({ pose: p.shown, vel: forward(p.shown, p.state.speed) });
     for (const { pose, vel } of cars) {
       const hit = runOver(this.eye, pose, vel);
       if (!hit) continue;
@@ -3743,15 +3744,19 @@ export class CityScene {
     if ((fw || st) && this.walkArea && !this.paused) {
       move = moveDir(look, fw, st);
       const speed = WALK_SPEED * (running ? RUN_FACTOR : 1) * dt;
-      let p = moveWithin({ x: pos.x, z: pos.z }, move.x * speed, move.z * speed, this.walkBoxes, this.walkArea);
-      // 車流的車擋人（停著的車已經在 walkBoxes 裡）
+      // 在高架上（S39）：底下的建築、路燈、車流都不擋，只有同一層停著的車
+      const feet = this.feet();
       const tr = this.traffic?.state;
-      if (tr) p = stopAtCars(pos, p, tr.cars.filter((c) => !c.free).map((c) => carPose(tr, c)));
+      const deck = this.onDeck(feet);
+      const boxes = !deck ? this.walkBoxes : (tr?.cars ?? []).filter((c) => c.free && c !== this.driving?.car && this.sameLevel(this.carLevelOf(c), feet)).map((c) => carBox(c.free!, PLAYER_RADIUS));
+      let p = moveWithin({ x: pos.x, z: pos.z }, move.x * speed, move.z * speed, boxes, this.walkArea);
+      // 車流的車擋人（停著的車已經在 walkBoxes 裡）
+      if (tr && !deck) p = stopAtCars(pos, p, tr.cars.filter((c) => !c.free).map((c) => carPose(tr, c)));
       // 別人的車和人也擋（S32）
-      p = stopAtCars(pos, p, this.peerPoses('drive'));
-      p = stopAtPeople(pos, p, this.peerPoses('walk'), 2 * PLAYER_RADIUS);
+      p = stopAtCars(pos, p, this.peerPoses('drive', feet));
+      p = stopAtPeople(pos, p, this.peerPoses('walk', feet), 2 * PLAYER_RADIUS);
       // 高架（S35）：走出城市、高架、匝道就推回同一層的路面
-      if (this.highway) p = keepOnRoad(this.highway, p, PLAYER_RADIUS, this.feet());
+      if (this.highway) p = keepOnRoad(this.highway, p, PLAYER_RADIUS, feet, pos);
       pos.x = p.x;
       pos.z = p.z;
     }
@@ -3836,6 +3841,21 @@ export class CityScene {
   // 自己腳下現在多高（眼高扣掉跳躍）：高架上下兩層時判斷在哪一層
   private feet() {
     return this.eye.y - EYE_HEIGHT - this.jumpY;
+  }
+
+  // 在不在高架、橫貫線上（S39，使用者回報開在高速公路上會撞到底下的車）：上面只跟同一層的人車碰，街上的建築、路燈、車流都在底下
+  private onDeck(y = this.feet()) {
+    return y > DECK_LEVEL;
+  }
+
+  // 兩個高度是不是同一層（地下道往下的都當地面，那邊另外照 under 分）
+  private sameLevel(a: number, b: number) {
+    return Math.abs(Math.max(0, a) - Math.max(0, b)) < DECK_LEVEL;
+  }
+
+  // 車流裡這台車在哪一層：停著的照停的那層，其他都在地面
+  private carLevelOf(c: Car) {
+    return c.free ? (c.level ?? 0) : 0;
   }
 
   // 車的路面高度（S35）：高架、匝道、地下道（under 是在不在下層），其他地方 0（車照舊畫在 lift 高度，街區人行道那 19 公分不抬）；y 是腳下現在多高（選層）
@@ -4499,19 +4519,20 @@ export class CityScene {
 
   // 車流要讓的：停著的車（停在車道上就一直塞，使用者決定）、行走中的人或正在開的車
   private obstacles(): Obstacle[] {
+    // 車流都在地面：高架上的人車（S39）不擋
     const list: Obstacle[] = (this.traffic?.state.cars ?? [])
-      .filter((c) => c.free && c !== this.driving?.car)
+      .filter((c) => c.free && c !== this.driving?.car && !this.onDeck(this.carLevelOf(c)))
       .map((c) => ({ x: c.free!.x, z: c.free!.z, r: CAR_RADIUS }));
-    if (this.mode === 'walk' && !this.flight) {
+    if (this.mode === 'walk' && !this.flight && !this.onDeck()) {
       const d = this.driving?.state;
       // 死掉的人不擋（S33）
       if (d) list.push({ x: d.x, z: d.z, r: CAR_RADIUS, under: this.driving!.under && (inTrench(this.unders, d) || inUnderNode(this.unders, d)) });
       // 看詳細面板（暫停）時當一般障礙：車一直等，不會被撞（使用者決定）
       else if (this.dead === null && !this.aboard) list.push({ x: this.eye.x, z: this.eye.z, r: PLAYER_RADIUS, person: !this.paused });
     }
-    for (const p of this.peerPoses('walk')) list.push({ x: p.x, z: p.z, r: PLAYER_RADIUS, person: true });
+    for (const p of this.peerPoses('walk', 0)) list.push({ x: p.x, z: p.z, r: PLAYER_RADIUS, person: true });
     for (const p of this.peers.values()) {
-      if (p.state.mode === 'drive' && p.state.pose !== 'die') list.push({ x: p.shown.x, z: p.shown.z, r: CAR_RADIUS, under: p.lift < -0.05 && inUnderNode(this.unders, p.shown) || inTrench(this.unders, p.shown) });
+      if (p.state.mode === 'drive' && p.state.pose !== 'die' && !this.onDeck(p.lift)) list.push({ x: p.shown.x, z: p.shown.z, r: CAR_RADIUS, under: p.lift < -0.05 && inUnderNode(this.unders, p.shown) || inTrench(this.unders, p.shown) });
     }
     // 停在路上的直升機（S35）：車流在前面停下來
     const hs = this.heli?.parked && this.heli.state;

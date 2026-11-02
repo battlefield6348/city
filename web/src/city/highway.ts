@@ -359,10 +359,27 @@ function nearestOn(r: Ribbon, p: Point) {
   return best;
 }
 
-// 在帶狀路面上（離中心線半寬 − m 內、不在頭尾的延長線上）時的路面高度，不在回 null
-function ribbonHeight(r: Ribbon, n: ReturnType<typeof nearestOn>, m: number): number | null {
-  if (n.d > r.width / 2 - m || (n.i === 0 && n.f === 0) || (n.i === r.pts.length - 2 && n.f === 1)) return null;
-  return r.ys[n.i]! + (r.ys[n.i + 1]! - r.ys[n.i]!) * n.f;
+// 這一點在帶狀路面上（離中心線半寬 − m 內、不在頭尾的延長線上）的路面高度：照最近的那段；一條可能從自己底下穿過
+// （系統交流道的環道尾巴從入口下面過），所以離最近那段很遠（取樣點差超過 4 個）、而且投影落在段中間的也算——
+// 只看最近那段的話，入口旁邊會被當成在底下那層，車被推過分隔島（瀏覽器實測抓到）
+function ribbonHeights(r: Ribbon, p: Point, m: number): number[] {
+  const hs: number[] = [];
+  const last = r.pts.length - 2;
+  const half = r.width / 2 - m;
+  const n = nearestOn(r, p);
+  if (n.d <= half && !(n.i === 0 && n.f === 0) && !(n.i === last && n.f === 1)) hs.push(r.ys[n.i]! + (r.ys[n.i + 1]! - r.ys[n.i]!) * n.f);
+  for (let i = 0; i <= last; i++) {
+    if (Math.abs(i - n.i) <= 4) continue;
+    const a = r.pts[i]!;
+    const b = r.pts[i + 1]!;
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const f = ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1);
+    if (f < 0 || f > 1 || (i === 0 && f === 0) || (i === last && f === 1) || Math.hypot(p.x - a.x - dx * f, p.z - a.z - dz * f) > half) continue;
+    const h = r.ys[i]! + (r.ys[i + 1]! - r.ys[i]!) * f;
+    if (!hs.some((q) => Math.abs(q - h) < 0.3)) hs.push(h);
+  }
+  return hs;
 }
 
 // 這一點有的高架路面高度（城市地面另外算）：walk 時橋面只算分隔島兩邊的車道、邊界往內縮 m
@@ -372,8 +389,7 @@ function surfaces(hw: Highway, p: Point, m: number, walk: boolean): number[] {
   if (ring <= DECK_WIDTH / 2 - m && (!walk || ring >= MEDIAN / 2 + m)) hs.push(HIGHWAY_HEIGHT);
   for (const r of hw.ribbons) {
     if (!inside(p, r.box)) continue;
-    const h = ribbonHeight(r, nearestOn(r, p), m);
-    if (h !== null) hs.push(h);
+    hs.push(...ribbonHeights(r, p, m));
   }
   return hs;
 }
@@ -393,19 +409,34 @@ export function highwayHeight(hw: Highway, p: Point, y = Infinity): number | nul
   return Number.isNaN(pick) ? null : pick;
 }
 
+// 這一點在哪幾塊同一層的路面上（'city'、橋面內外兩邊 'in'／'out'、帶狀路面的編號），keepOnRoad 認「剛才在哪一塊」用
+function onWhich(hw: Highway, q: Point, y: number): Set<string | number> {
+  const ids = new Set<string | number>();
+  if (y <= WALK_STEP && inside(q, hw.city)) ids.add('city');
+  const ring = ringOffset(hw, q);
+  if (Math.abs(HIGHWAY_HEIGHT - y) <= WALK_STEP && Math.abs(ring) <= DECK_WIDTH / 2 && Math.abs(ring) >= MEDIAN / 2) ids.add(ring < 0 ? 'in' : 'out');
+  hw.ribbons.forEach((r, i) => {
+    if (!inside(q, r.box)) return;
+    if (ribbonHeights(r, q, 0).some((h) => Math.abs(h - y) <= WALK_STEP)) ids.add(i);
+  });
+  return ids;
+}
+
 /**
- * 走、開出能走的範圍時，推回最近的路面上（m 是人或車的半寬：邊界往內縮這麼多；y 是腳下現在的高度，只算同一層的路面——
- * 高架下的交流道道路不能走進橋面範圍、橋面上也不能走到底下的道路；中央分隔島兩邊是不同路面，跨不過去）；本來就在裡面原樣回傳。
- * 每格的位移很小，推到最近的那一塊就是沿著邊滑，不會卡住。
+ * 走、開出能走的範圍時，推回路面上（m 是人或車的半寬：邊界往內縮這麼多；y 是腳下現在的高度，只算同一層的路面——
+ * 高架下的交流道道路不能走進橋面範圍、橋面上也不能走到底下的道路）；本來就在裡面原樣回傳。
+ * prev 是上一步的位置（在路面上）：優先推回它所在的那幾塊，沒有才推到最近的——只看最近的話，
+ * 系統交流道環道一開始往旁邊彎走、對向那條就在分隔島另一邊 0.2，車直直衝會被推過分隔島（瀏覽器實測抓到）。
+ * 每格的位移很小，推回去就是沿著邊滑，不會卡住。
  */
-export function keepOnRoad(hw: Highway, p: Point, m: number, y: number): Point {
+export function keepOnRoad(hw: Highway, p: Point, m: number, y: number, prev?: Point): Point {
   // 自己這一點與前後左右各 m 都在同一層的路面上（不分哪一塊：匝道與橋面接起來的地方各自往內縮 m 的話，中間會有一條兩邊都不算的縫）
   const on = (q: Point) => (y <= WALK_STEP && inside(q, hw.city)) || surfaces(hw, q, 0, true).some((h) => Math.abs(h - y) <= WALK_STEP);
   const ok = (q: Point) => on(q) && on({ x: q.x + m, z: q.z }) && on({ x: q.x - m, z: q.z }) && on({ x: q.x, z: q.z + m }) && on({ x: q.x, z: q.z - m });
   if (ok(p)) return p;
-  const options: Point[] = [];
+  const options: { q: Point; id: string | number }[] = [];
   // 城市：夾進城市範圍
-  options.push({ x: Math.min(Math.max(p.x, hw.city.minX), hw.city.maxX), z: Math.min(Math.max(p.z, hw.city.minZ), hw.city.maxZ) });
+  options.push({ id: 'city', q: { x: Math.min(Math.max(p.x, hw.city.minX), hw.city.maxX), z: Math.min(Math.max(p.z, hw.city.minZ), hw.city.maxZ) } });
   // 橋面兩邊的車道：沿著帶號距離的梯度推回車道範圍（數值梯度）
   const ring = ringOffset(hw, p);
   const e = 0.01;
@@ -414,18 +445,21 @@ export function keepOnRoad(hw: Highway, p: Point, m: number, y: number): Point {
   const g = Math.hypot(gx, gz) || 1;
   const lo = MEDIAN / 2 + m + 1e-6;
   const hi = DECK_WIDTH / 2 - m - 1e-6;
-  for (const [a, b] of [[lo, hi], [-hi, -lo]] as const) {
+  for (const [a, b, id] of [[lo, hi, 'out'], [-hi, -lo, 'in']] as const) {
     const to = Math.min(Math.max(ring, a), b);
-    options.push({ x: p.x - (gx / g) * (ring - to), z: p.z - (gz / g) * (ring - to) });
+    options.push({ id, q: { x: p.x - (gx / g) * (ring - to), z: p.z - (gz / g) * (ring - to) } });
   }
   // 帶狀路面（附近的）：推回離中心線半寬 − m
-  for (const r of hw.ribbons) {
-    if (!inside(p, r.box, -1)) continue;
+  hw.ribbons.forEach((r, i) => {
+    if (!inside(p, r.box, -1)) return;
     const n = nearestOn(r, p);
     const k = n.d > 1e-9 ? (r.width / 2 - m - 1e-6) / n.d : 0;
-    options.push({ x: n.x + (p.x - n.x) * k, z: n.z + (p.z - n.z) * k });
-  }
-  const dist = (q: Point) => Math.hypot(q.x - p.x, q.z - p.z);
-  const good = options.filter(ok);
-  return (good.length ? good : options).reduce((a, b) => (dist(b) < dist(a) ? b : a));
+    options.push({ id: i, q: { x: n.x + (p.x - n.x) * k, z: n.z + (p.z - n.z) * k } });
+  });
+  const dist = (o: { q: Point }) => Math.hypot(o.q.x - p.x, o.q.z - p.z);
+  const good = options.filter((o) => ok(o.q));
+  const was = prev ? onWhich(hw, prev, y) : null;
+  const same = was ? good.filter((o) => was.has(o.id)) : [];
+  const pool = same.length ? same : good.length ? good : options;
+  return pool.reduce((a, b) => (dist(b) < dist(a) ? b : a)).q;
 }

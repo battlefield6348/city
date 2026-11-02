@@ -167,6 +167,27 @@ export function knock(s: DriveState, o: Point): Slide {
 }
 
 /** 又被撞到一次時用哪個滑行速度：原本在滑而且比較快就照舊（你追上去再撞一次不會讓它急停；KNOCK 0.5 時你和它一樣快，一定會追上）。 */
+/**
+ * 擦到高架的護欄（被推回路面 to）：車頭轉成順著護欄、速度只扣掉撞進去的那部分（使用者回報高速公路太卡：
+ * 原本每一小步照推多少扣速度，順著彎道擦著護欄開，一秒擦掉大半速度）。幾乎正面撞上去（順著走的成分不到 0.3）就只減速、車頭不轉。
+ */
+export function scrape(s: DriveState, to: Point): DriveState {
+  const nx = to.x - s.x;
+  const nz = to.z - s.z;
+  const n = Math.hypot(nx, nz);
+  if (n < 1e-9) return s;
+  const dir = s.speed < 0 ? -1 : 1; // 實際往哪走（倒車是車尾方向）
+  const fx = Math.sin(s.heading) * dir;
+  const fz = Math.cos(s.heading) * dir;
+  const into = (fx * nx + fz * nz) / n; // 負的是往護欄外面衝
+  if (into >= 0) return { ...s, x: to.x, z: to.z };
+  const tx = fx - (into * nx) / n;
+  const tz = fz - (into * nz) / n;
+  const along = Math.hypot(tx, tz);
+  if (along < 0.3) return { ...s, x: to.x, z: to.z, speed: s.speed * 0.6 };
+  return { ...s, x: to.x, z: to.z, heading: Math.atan2(tx * dir, tz * dir), speed: s.speed * along };
+}
+
 export function stronger(cur: Slide | undefined, next: Slide): Slide {
   return cur && Math.hypot(cur.vx, cur.vz) >= Math.hypot(next.vx, next.vz) ? cur : next;
 }
