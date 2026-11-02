@@ -17,10 +17,12 @@ import CityMinimap from '@/city/CityMinimap.vue';
 import { makeBase } from '@/city/mapDraw';
 import CityPhone from '@/city/CityPhone.vue';
 import CityShop from '@/city/CityShop.vue';
+import CityChurch from '@/city/CityChurch.vue';
 import CitySansa from '@/city/CitySansa.vue';
 import CityTemple from '@/city/CityTemple.vue';
 import { doneThisWeek, LAMP_LABEL, LAMP_LIFE, MAX_LAMPS, packLamps, parseLamps, todayPick, type Lamp } from '@/city/mazu';
 import { staleIssues } from '@/city/sansa';
+import { addCandle, packCandles, parseCandles, type Candle } from '@/city/church';
 import type { SiteKind } from '@/city/suburbs';
 import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, type CityMode, type DeathCause, type TowerHint } from '@/city/CityScene';
 import { layoutCity, type Building } from '@/city/layout';
@@ -318,6 +320,18 @@ function lightLamp(label: string) {
 }
 const lampRows = computed(() => lamps.value.map((l) => ({ name: people.nameOf(l.user), label: l.label })));
 watch(() => lamps.value.length, (n) => scene.value?.setLamps(n));
+// 教堂（S38-3）：蠟燭跟光明燈一樣只在線上同步（主機的才準，自己點的不是主機放 pendingCandle 跟狀態一起送 cp）
+const candles = ref<Candle[]>([]);
+let pendingCandle: string | null = null;
+function lightCandle(label: string) {
+  if (trafficHost().me) candles.value = addCandle(candles.value, auth.user?.id ?? 0, label, Date.now() / 1000);
+  else pendingCandle = label;
+}
+const candleRows = computed(() => candles.value.map((c) => ({ name: people.nameOf(c.user), label: c.label, mine: c.user === auth.user?.id })));
+watch(() => candles.value.length, (n) => scene.value?.setCandles(n));
+function sitPew() {
+  if (!scene.value?.sitPew()) message.warning('長椅都坐滿了，或你不在教堂裡');
+}
 // 全螢幕地圖（S34）：走路、開車時按 M 開關；跟手機同時只開一個
 const mapOpen = ref(false);
 // 行走中開了詳細面板、手機或地圖：暫停行走，鍵盤留給面板（使用者決定）
@@ -502,6 +516,8 @@ const offCity = onCity((e) => {
     if (sn) scene.value.applySnacks(sn);
     const lm = parseLamps(e.data);
     if (lm) lamps.value = lm;
+    const cd = parseCandles(e.data);
+    if (cd) candles.value = cd;
     // 直升機（S35）：主機帶 hl（場景裡驗）
     scene.value.applyHeli((e.data as { hl?: unknown }).hl);
   }
@@ -520,6 +536,8 @@ const offCity = onCity((e) => {
   // 別人點的光明燈（S38-2）：主機收下，帳號用連線上的、不信內容
   const lp = (e.data as { lp?: unknown }).lp;
   if (me && typeof lp === 'string') addLamp(e.user, lp);
+  const cp = (e.data as { cp?: unknown }).cp;
+  if (me && typeof cp === 'string') candles.value = addCandle(candles.value, e.user, cp, Date.now() / 1000);
   if (me && Array.isArray(d.e)) {
     for (const ev of d.e.slice(0, MAX_EVENTS)) {
       if (peer.events >= EVENTS_PER_SECOND) break;
@@ -559,6 +577,8 @@ const presence = setInterval(() => {
     sn?: ReturnType<typeof sc.snackState>;
     lm?: ReturnType<typeof packLamps>;
     lp?: string;
+    cd?: ReturnType<typeof packCandles>;
+    cp?: string;
   } = sc.myState();
   if (document.hidden) state.bg = 1;
   pending.push(...sc.takeTrafficEvents());
@@ -570,6 +590,10 @@ const presence = setInterval(() => {
   pendingShots.push(...sc.takeShots());
   if (pendingShots.length) state.sh = pendingShots.slice(0, MAX_HITS);
   if (pendingLamp !== null) state.lp = pendingLamp;
+  if (pendingCandle !== null) state.cp = pendingCandle;
+  // 燒完的蠟燭收掉（燭台的火跟著少一根）
+  const wallNow = Date.now() / 1000;
+  if (candles.value.some((c) => c.until <= wallNow)) candles.value = candles.value.filter((c) => c.until > wallNow);
   const json = JSON.stringify(state);
   // 主機有人在看時每次都帶整個車流
   const traffic = host && online.size ? sc.trafficSnapshot() : null;
@@ -577,18 +601,20 @@ const presence = setInterval(() => {
     state.sn = sc.snackState();
     const now = Date.now() / 1000;
     state.lm = packLamps(lamps.value.filter((l) => l.until > now));
+    state.cd = packCandles(candles.value);
     // 直升機（S35）：同時只有一台，主機帶它停在哪、是不是殘骸，晚進城的人才對得上
     const hl = sc.heliSync();
     if (hl) state.hl = hl;
   }
   // 有打中人時一定送（兩拳的內容可能一模一樣，照「沒變就不送」會晚一秒才到）
-  if (!traffic && !state.hit && !state.bm && !state.sh && state.lp === undefined && json === lastSent && now - sentAt < IDLE_EVERY * 1000) return;
+  if (!traffic && !state.hit && !state.bm && !state.sh && state.lp === undefined && state.cp === undefined && json === lastSent && now - sentAt < IDLE_EVERY * 1000) return;
   if (!sendCity(traffic ? { ...state, t: traffic } : state)) return;
   pending = pending.slice(MAX_EVENTS);
   pendingHits = pendingHits.slice(MAX_HITS);
   pendingBooms = pendingBooms.slice(MAX_HITS);
   pendingShots = pendingShots.slice(MAX_HITS);
   if (state.lp !== undefined) pendingLamp = null;
+  if (state.cp !== undefined) pendingCandle = null;
   lastSent = json;
   sentAt = now;
 }, SEND_EVERY * 1000);
@@ -695,6 +721,13 @@ onBeforeUnmount(offChange);
           @paper="scene?.burnPaper()"
           @lamp="lightLamp"
           @open="(k: string) => overlayOpenIssue(k)"
+          @close="templeOpen = null"
+        />
+        <CityChurch
+          v-if="templeOpen === 'church'"
+          :candles="candleRows"
+          @candle="lightCandle"
+          @sit="sitPew"
           @close="templeOpen = null"
         />
         <CitySansa v-if="templeOpen === 'sansa'" :stale="templeStale" @open="(k: string) => overlayOpenIssue(k)" @close="templeOpen = null" />

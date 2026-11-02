@@ -32,6 +32,9 @@ import { HELI_SEATS, STILL, approach, motionOf, predict, type AvatarPose, type M
 import { type Hill, MOAT_W, offsetStar, onGrass, slopeY, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_NAMES, SITE_SIZE, suburbHeight, suburbsFor, type SiteKind, type Suburbs } from './suburbs';
 import { MAX_LAMPS } from './mazu';
 import { lightLamps, makeMazu, makeSansa, makeShrineHall, type MazuModel } from './sacredModel';
+import { MAX_CANDLES, nearestSeat, PEW_SEATS } from './church';
+import { flickerCandles, lightCandles, makeChurch, type ChurchModel } from './churchModel';
+import { siteToWorld } from './suburbs';
 import { GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, DEFAULT_LOADOUT, type Loadout, MAG, MAX_HP, PICK_RANGE, PUNCH_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type Hit, type Weapon, isGun, isExplosive, PICKUP, type HeldKind, type Shot, type ShotWire } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
 
@@ -882,7 +885,7 @@ const VEND_SHAKE = 0.25; // 被打一拳晃多久（秒）
 const HIGHWAY_DECK = 0.15; // 高架橋面厚度
 const HIGHWAY_CONCRETE = '#8d9096';
 const HIGHWAY_RAIL = '#b9bcc1';
-const RITE_SITES: SiteKind[] = ['mazu', 'sansa']; // 已經有儀式的聖地（S38 一座一座做）
+const RITE_SITES: SiteKind[] = ['mazu', 'sansa', 'church']; // 已經有儀式的聖地（S38 一座一座做）
 const RITE_RANGE = 6; // 離建築外框這麼近才能按 E 參拜（稜堡很大，走到尖端不算）
 const INCENSE_LIFE = 600; // 插的香燒多久（秒）
 const INCENSE_MAX = 12; // 天公爐最多插幾把（自己的）
@@ -1028,6 +1031,8 @@ export class CityScene {
   private incenseGroup: THREE.Group | null = null;
   private fireUntil = 0; // 金爐的火燒到幾秒
   private lampsLit = 0;
+  private church: ChurchModel | null = null; // 教堂（S38-3）
+  private candlesLit = 0;
   private vends: VendSpot[] = [];
   private vendProps: THREE.Object3D[] = [];
   private vendCool = new Map<number, number>(); // 主機：第幾台冷卻到電腦時間幾秒
@@ -1780,7 +1785,7 @@ export class CityScene {
     const wa = this.walkArea;
     this.walkArea = { minX: Math.min(wa.minX, sb.minX), maxX: Math.max(wa.maxX, sb.maxX), minZ: Math.min(wa.minZ, sb.minZ), maxZ: Math.max(wa.maxZ, sb.maxZ) };
     this.propBoxes.push(...siteBoxes(this.suburbs, PLAYER_RADIUS));
-    this.driveBoxes.push(...siteBoxes(this.suburbs, 0));
+    this.driveBoxes.push(...siteBoxes(this.suburbs, 0, 'drive'));
     this.placeSuburbs();
     this.placeShotProps(layout);
     this.placeHeli(layout);
@@ -2442,7 +2447,7 @@ export class CityScene {
     if (this.shop) parked.push(grow([this.shop.box], { x: PLAYER_RADIUS, z: PLAYER_RADIUS })[0]!);
     this.walkBoxes = [...this.buildingBoxes, ...this.propBoxes, ...parked];
     // 第三人稱鏡頭只被建築和停著的車拉近：路燈桿、樹幹這種細的東西也拉的話，走過去鏡頭會一直撞到背上（審查抓到）
-    this.camBoxes = [...this.buildingBoxes, ...parked];
+    this.camBoxes = [...this.buildingBoxes, ...parked, ...(this.suburbs ? siteBoxes(this.suburbs, PLAYER_RADIUS, 'camera') : [])];
   }
 
   // F：開車時下車；走路時上最近的那台車（開著的、停著的都行），那台車離開車流
@@ -3651,6 +3656,23 @@ export class CityScene {
     if (fire.visible) fire.scale.set(1, 0.8 + Math.sin(now * 23) * 0.15 + Math.sin(now * 37) * 0.1, 1);
   }
 
+  /** 獻燭台亮幾根（S38-3，CityView 照主機廣播的清單給）。 */
+  setCandles(lit: number) {
+    this.candlesLit = Math.min(lit, MAX_CANDLES);
+    if (this.church) lightCandles(this.church, this.candlesLit);
+  }
+
+  /** 坐到教堂最近的空長椅（S38-3）：人移到座位、面向祭壇；不在教堂平台上或坐滿了回 false。 */
+  sitPew(): boolean {
+    const z = this.suburbs?.plazas.find((p) => p.kind === 'church');
+    if (!z || this.nearTemple() !== 'church') return false;
+    const seat = nearestSeat(PEW_SEATS.map((p) => siteToWorld(z, p)), this.eye, [...this.peers.values()].map((p) => p.shown));
+    if (!seat) return false;
+    // 面向祭壇那面牆（建築的 −z），不是斜看祭壇中間
+    this.standAt(seat, this.groundAt(seat, 0), new THREE.Vector3(-Math.sin(z.rotY), 0, -Math.cos(z.rotY)));
+    return true;
+  }
+
   private nearShop() {
     const s = this.shop;
     if (!s || this.mode !== 'walk' || this.driving || this.aboard || this.tower || this.flight || this.dead !== null) return false;
@@ -4340,6 +4362,7 @@ export class CityScene {
 
   private dropSuburbs() {
     this.mazu = null;
+    this.church = null;
     if (!this.suburbGroup) return;
     // CSS2D 名牌的 DOM 不會跟著物件拿掉
     this.suburbGroup.traverse((o) => {
@@ -4451,6 +4474,12 @@ export class CityScene {
         this.drawIncense();
       }
       else if (z.kind === 'sansa') site.add(makeSansa());
+      else if (z.kind === 'church') {
+        const m = makeChurch(MAX_CANDLES);
+        this.church = m;
+        lightCandles(m, this.candlesLit);
+        site.add(m.root);
+      }
       else if (z.kind === 'shrine') {
         site.add(makeShrineHall());
         if (kit) {
@@ -5995,6 +6024,7 @@ export class CityScene {
     this.updateVends();
     this.updateLots();
     this.updateMazu();
+    if (this.church) flickerCandles(this.church, performance.now() / 1000);
     // 燈號、車流用電腦時間（S32：每個分頁的燈號要一樣，performance.now 每個分頁從開啟時算起）
     const wall = Date.now() / 1000;
     this.updateSignals(wall);

@@ -4,6 +4,7 @@
 // 有環城高架時郊區公路走獨立穿越道（S38，使用者選的 own-underpass：接在菱形交流道外端會跟匝道疊在一起）：每邊在兩座交流道中間
 // 另一條地面道路（highway.ts 的 kind 'link'），從城市外緣穿過高架下方出城、不接匝道；那邊放不下才退回接交流道的地面道路。
 // 高架正下方那段同一個位置有兩層（地面、橋面），開車的層由場景照腳下高度選。沒有高架（小城市）就從城市外緣直接出去。
+import { CHURCH_D, CHURCH_INTERIOR, CHURCH_W } from './church';
 import { DECK_WIDTH, highwayHeight, ringOffset, type Highway, type Side } from './highway';
 import type { CityLayout } from './layout';
 import { walkBounds, type Box, type Point } from './walk';
@@ -419,7 +420,7 @@ export function pushOntoSuburb(s: Suburbs, p: Point, m: number, walking: boolean
 export const SITE_SIZE: Record<SiteKind, { w: number; d: number }> = {
   mazu: { w: 9, d: 6 },
   sansa: { w: 8, d: 6 },
-  church: { w: 5, d: 9 },
+  church: { w: CHURCH_W, d: CHURCH_D },
   shrine: { w: 5, d: 4 },
   pyramid: { w: 10, d: 10 }
 };
@@ -428,15 +429,34 @@ export const SITE_BACK = 3;
 /** 建築的中心（平台中心往後退）。 */
 export const siteCenter = (z: Plaza): Point => ({ x: z.center.x - Math.sin(z.rotY) * SITE_BACK, z: z.center.z - Math.cos(z.rotY) * SITE_BACK });
 
-/** 建築擋人、擋車的方框（rotY 都是 90° 的倍數，寬深照朝向對調）。 */
-export function siteBoxes(s: Suburbs, radius: number): Box[] {
-  return s.plazas.map((z) => {
-    const c = siteCenter(z);
+/** 建築自己的座標（正面 +z、原點在地面中央，同模型）換到世界：跟模型的 rotation.y = rotY 一樣轉。 */
+export function siteToWorld(z: Plaza, p: Point): Point {
+  const c = siteCenter(z);
+  const cos = Math.cos(z.rotY);
+  const sin = Math.sin(z.rotY);
+  return { x: c.x + p.x * cos + p.z * sin, z: c.z - p.x * sin + p.z * cos };
+}
+
+// 走得進去的建築（S38-3 起）：牆（門口留開）與室內擋人的家具，建築自己的座標；沒列的整棟是一個實心方框
+export const SITE_INTERIOR: Partial<Record<SiteKind, { walls: Box[]; props: Box[] }>> = { church: CHURCH_INTERIOR };
+
+// 建築座標的方框換到世界（rotY 都是 90° 的倍數，轉完還是軸對齊）再往外加 radius
+function worldBox(z: Plaza, b: Box, radius: number): Box {
+  const a = siteToWorld(z, { x: b.minX, z: b.minZ });
+  const c = siteToWorld(z, { x: b.maxX, z: b.maxZ });
+  return { minX: Math.min(a.x, c.x) - radius, maxX: Math.max(a.x, c.x) + radius, minZ: Math.min(a.z, c.z) - radius, maxZ: Math.max(a.z, c.z) + radius };
+}
+
+/**
+ * 建築擋人、擋車、拉近鏡頭的方框。`walk`：走得進去的建築是牆加家具（人從門口進去），其他整棟；
+ * `drive`：一律整棟（車開不進去）；`camera`：走得進去的只有牆（第三人稱鏡頭不被長椅拉近），其他整棟。
+ */
+export function siteBoxes(s: Suburbs, radius: number, use: 'walk' | 'drive' | 'camera' = 'walk'): Box[] {
+  return s.plazas.flatMap((z) => {
+    const inside = use !== 'drive' ? SITE_INTERIOR[z.kind] : undefined;
+    if (inside) return (use === 'walk' ? [...inside.walls, ...inside.props] : inside.walls).map((b) => worldBox(z, b, radius));
     const { w, d } = SITE_SIZE[z.kind];
-    const alongX = Math.abs(Math.sin(z.rotY)) > 0.5;
-    const hx = (alongX ? d : w) / 2 + radius;
-    const hz = (alongX ? w : d) / 2 + radius;
-    return { minX: c.x - hx, maxX: c.x + hx, minZ: c.z - hz, maxZ: c.z + hz };
+    return [worldBox(z, { minX: -w / 2, maxX: w / 2, minZ: -d / 2, maxZ: d / 2 }, radius)];
   });
 }
 
