@@ -9,6 +9,8 @@ import { SPRINT_TYPES, type Sprint } from '@/api/sprints';
 import { avatarOf } from '@/city/avatars';
 import { colorOf } from '@/city/userColors';
 import CityChat, { type ChatLine } from '@/city/CityChat.vue';
+import CityKillFeed, { type KillLine } from '@/city/CityKillFeed.vue';
+import { packKill, parseKill, type Kill } from '@/city/kills';
 import CityLegend from '@/city/CityLegend.vue';
 import CityMap from '@/city/CityMap.vue';
 import CityMinimap from '@/city/CityMinimap.vue';
@@ -212,6 +214,7 @@ onMounted(async () => {
     car: (h) => (carHint.value = h),
     shop: () => (shopOpen.value = true),
     death: (c) => (deathCause.value = c),
+    kill: onMyDeath,
     wheel: (open, slot) => (wheel.value = open ? slot : undefined),
     scope: (on) => (scoped.value = on),
     hitMarker: (kill) => (hitMark.value = { n: hitMark.value.n + 1, kill }),
@@ -288,6 +291,23 @@ const chatLines = ref<ChatLine[]>([]);
 let chatId = 0;
 function addChat(name: string, text: string) {
   chatLines.value = [...chatLines.value.slice(1 - CHAT_KEEP), { id: ++chatId, name, text, at: performance.now() }];
+}
+// 擊殺通知（像 CS）：自己死了就送給大家、自己這邊也加一則；別人送來的照連線編號找名字（伺服器補的帳號 id，不信對方送的名字）
+const KILL_KEEP = 5;
+const killLines = ref<KillLine[]>([]);
+let killId = 0;
+function nameOfConn(conn: number) {
+  if (conn === connectionId()) return auth.user?.display_name ?? '我';
+  const p = online.get(conn);
+  return p ? people.nameOf(p.user) : '？';
+}
+function addKill(k: Kill, victim: string, victimIsMe: boolean) {
+  const line: KillLine = { id: ++killId, killer: k.by === null ? null : nameOfConn(k.by), victim, how: k.how, mine: victimIsMe || k.by === connectionId(), at: performance.now() };
+  killLines.value = [...killLines.value.slice(1 - KILL_KEEP), line];
+}
+function onMyDeath(k: Kill) {
+  sendCity(packKill(k));
+  addKill(k, auth.user?.display_name ?? '我', true);
 }
 function sendChat(text: string) {
   if (!sendCity({ chat: text })) return message.warning('連線中斷，訊息沒送出去');
@@ -412,6 +432,8 @@ const EVENTS_PER_SECOND = 5; // 主機每秒最多處理每個人幾個車流事
 const offCity = onCity((e) => {
   if (e.type === 'left') return dropPeer(e.from);
   // 聊天是另外一則，不是狀態（交給 parsePeer 會被當成壞資料把人移掉）
+  const kill = parseKill(e.data);
+  if (kill) return addKill(kill, people.nameOf(e.user), false);
   const chat = parseChat(e.data);
   if (chat) {
     addChat(people.nameOf(e.user), chat);
@@ -645,6 +667,7 @@ onBeforeUnmount(offChange);
         <city-minimap v-if="cityMode === 'walk' && !mapOpen" :scene="scene" :layout="layout" :base="mapBase" :tasks="mapTasks" :selected="selectedTask" />
 
         <city-chat :lines="chatLines" :open="chatOpen" @send="sendChat" @close="chatOpen = false" />
+        <city-kill-feed :lines="killLines" />
 
         <aside v-if="roster.length" class="online" aria-label="在線" data-testid="city-online">
           <div class="legend-title">在線 {{ roster.length }} 人</div>

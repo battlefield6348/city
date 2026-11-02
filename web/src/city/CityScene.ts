@@ -20,6 +20,7 @@ import { boxMinus, inTrench, inUnderNode, trenchBoxes, TRENCH_LEN, UNDER_DEPTH, 
 import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT, highwayFor, highwayHeight, keepOnRoad, MEDIAN, RAMP_WIDTH, ribbonNormal, type Highway } from './highway';
 import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, TREE_SNACKS, VEND_SNACKS, eatSnack, packSnacks, type Snack, type SnackDrop } from './snacks';
 import { VEND_CHANCE, VEND_COOLDOWN, VEND_HALF, vendBoxes, vendOut, vendSpots, type VendSpot } from './vending';
+import type { Kill } from './kills';
 import { HELI_SEATS, STILL, approach, motionOf, predict, type AvatarPose, type Motion, type PeerState, type PeerWire } from './peers';
 import { GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, DEFAULT_LOADOUT, type Loadout, MAG, MAX_HP, PICK_RANGE, PUNCH_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type Hit, type Weapon, isGun, isExplosive, PICKUP, type HeldKind, type Shot, type ShotWire } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
@@ -666,6 +667,8 @@ export interface CitySceneEvents {
   shop: () => void; // 在武器店櫃台前按了 E（S35）
   // 死了（開始死亡畫面，S33）給怎麼死的（S36 跳傘摔死另外一種說法）、復活給 null
   death: (cause: DeathCause | null) => void;
+  // 誰用什麼把自己弄死了（擊殺通知，CityView 送給大家）
+  kill: (k: Kill) => void;
   // 血量變了（S35）：hurt 是這次是被打（畫面閃紅），回血、復活是 false
   hp: (hp: number, hurt: boolean) => void;
   // 手上的武器或子彈變了（S35）：ammo 是每種槍彈匣裡剩幾發、reserve 是備彈、reloading 是正在換彈匣
@@ -2025,7 +2028,7 @@ export class CityScene {
     // 落在地上：推出擋人的方框（只有藍圖樓層的建築、路燈、樹幹、停著的車都不在空中擋人的方框裡）
     const q = roof ? p : landingSpot(p, this.walkBoxes, this.walkArea!);
     this.eye.set(q.x, floor + EYE_HEIGHT, q.z);
-    if (land === 'dead') this.die('fall');
+    if (land === 'dead') this.die('fall', { by: null, how: 'fall' });
     else if (roof) this.standOnRoof(roof, p);
   }
 
@@ -2516,28 +2519,29 @@ export class CityScene {
     const tr = this.traffic?.state;
     // 每台在動的車的實際速度：車流照車頭方向、滑行的照滑的方向、別人開的照車頭方向（shortcut: 別人倒車撞人會被當成往前，要準再讓他送有正負的車速）
     const forward = (pose: { heading: number }, v: number) => ({ x: Math.sin(pose.heading) * v, z: Math.cos(pose.heading) * v });
-    const cars: { pose: { x: number; z: number; heading: number }; vel: Point }[] = [];
+    const cars: { pose: { x: number; z: number; heading: number }; vel: Point; by: number | null }[] = [];
     const feet = this.feet();
     for (const c of tr?.cars ?? []) {
       if (!this.sameLevel(this.carLevelOf(c), feet)) continue; // 高架上下（S39）撞不到
       const sl = this.slides.get(c);
       const pose = carPose(tr!, c);
-      if (sl) cars.push({ pose, vel: { x: sl.vx, z: sl.vz } });
+      if (sl) cars.push({ pose, vel: { x: sl.vx, z: sl.vz }, by: null });
       // 地下道下面的車（S35）撞不到地面上的人
-      else if (!c.free && c.v && !carUnder(tr!, c)) cars.push({ pose, vel: forward(pose, c.v) });
+      else if (!c.free && c.v && !carUnder(tr!, c)) cars.push({ pose, vel: forward(pose, c.v), by: null });
     }
-    for (const p of this.peers.values()) if (p.state.mode === 'drive' && p.state.speed && p.lift > -0.05 && this.sameLevel(p.lift, feet)) cars.push({ pose: p.shown, vel: forward(p.shown, p.state.speed) });
-    for (const { pose, vel } of cars) {
+    for (const [id, p] of this.peers) if (p.state.mode === 'drive' && p.state.speed && p.lift > -0.05 && this.sameLevel(p.lift, feet)) cars.push({ pose: p.shown, vel: forward(p.shown, p.state.speed), by: id });
+    for (const { pose, vel, by } of cars) {
       const hit = runOver(this.eye, pose, vel);
       if (!hit) continue;
-      if (hit.kill) return this.die();
+      if (hit.kill) return this.die('hit', { by, how: 'car' });
       const q = landingSpot(hit.push!, this.walkBoxes, this.walkArea);
       this.eye.x = q.x;
       this.eye.z = q.z;
     }
   }
 
-  private die(cause: DeathCause = 'hit') {
+  private die(cause: DeathCause, kill: Kill) {
+    this.events.kill(kill);
     this.dead = 0;
     // 身上的槍全部沒了（使用者決定；S35 起要再去武器店買）
     this.ammo = {};
@@ -2626,7 +2630,7 @@ export class CityScene {
   }
 
   /** 直升機被擊落（S35）：殘骸燒黑往下掉、HELI_RESPAWN 秒後停機坪上換一台新的；自己在開的話人也陣亡。 */
-  private shootDownHeli() {
+  private shootDownHeli(kill: Kill = { by: null, how: 'crash' }) {
     const h = this.heli;
     if (!h || h.wreck !== null) return;
     h.wreck = HELI_RESPAWN;
@@ -2638,7 +2642,7 @@ export class CityScene {
     // 屍體落在下面的地面或屋頂上
     const s = h.state;
     this.eye.set(s.x, this.heliFloor(s) + EYE_HEIGHT, s.z);
-    this.die();
+    this.die('hit', kill);
   }
 
   // 直升機腳下最高的地面或屋頂（機身範圍內，藍圖樓層不算）
@@ -2877,13 +2881,13 @@ export class CityScene {
   }
 
   // 開著的車被炸：車變成燒黑的殘骸留在原地（主機照被撞開的車倒數消失；不是主機的話停車事件帶著燒黑，主機那邊停一台燒黑的），人倒在車旁
-  private dieInCar() {
+  private dieInCar(kill: Kill) {
     const car = this.driving!.car;
     car.burnt = true;
     car.flats = 15;
     this.getOut();
     if (this.trafficHost) this.wrecks.set(car, WRECK_SECONDS);
-    this.die();
+    this.die('hit', kill);
   }
 
   // 撞到東西：撞的地方冒火花、鏡頭震（越快越大）
@@ -2923,7 +2927,7 @@ export class CityScene {
         if (this.riding?.kind === 'heli') {
           this.riding = null;
           this.eye.set(h.state.x, this.heliFloor(h.state) + EYE_HEIGHT, h.state.z);
-          this.die();
+          this.die('hit', { by: null, how: 'crash' });
         }
       }
     }
@@ -3319,7 +3323,7 @@ export class CityScene {
     if (this.canFight() && Math.hypot(this.eye.x - at.x, this.eye.z - at.z) < BLAST_RADIUS) {
       this.hp = 0;
       this.events.hp(0, true);
-      this.die();
+      this.die('hit', { by: null, how: w }); // 自己的火箭、手榴彈炸到自己
     }
   }
 
@@ -3661,21 +3665,22 @@ export class CityScene {
   /** 被 from 這條連線的人用 weapon 打中（CityView 驗過頻率）：扣血、往後退、畫面閃紅，血歸零就倒地（同被車撞死）。 */
   takeHit(from: number, weapon: Weapon) {
     // 開直升機時被火箭打中就被擊落、坐在上面的人陣亡（S35）；其他武器打不動直升機
-    if (this.piloting) return isExplosive(weapon) ? this.shootDownHeli() : undefined;
+    const kill: Kill = { by: from, how: weapon };
+    if (this.piloting) return isExplosive(weapon) ? this.shootDownHeli(kill) : undefined;
     // 開車時車被炸到（S35）：車燒黑、輪胎全爆變殘骸，人陣亡
-    if (this.driving) return isExplosive(weapon) ? this.dieInCar() : undefined;
+    if (this.driving) return isExplosive(weapon) ? this.dieInCar(kill) : undefined;
     if (this.riding) {
       if (!isExplosive(weapon)) return;
       const s = this.riding.last;
       this.riding = null;
       this.eye.set(s.x, this.heliFloor(s) + EYE_HEIGHT, s.z);
-      return this.die();
+      return this.die('hit', kill);
     }
     if (!this.canFight() || !this.walkArea) return;
     this.hp = hurt(this.hp, weapon);
     this.hurtAt = performance.now() / 1000;
     this.events.hp(this.hp, true);
-    if (!this.hp) return this.die();
+    if (!this.hp) return this.die('hit', kill);
     const by = this.peers.get(from)?.shown;
     const d = by ? Math.hypot(this.eye.x - by.x, this.eye.z - by.z) : 0;
     // 頂樓、空中（S36）不擊退：landingSpot 是照街上的牆算的
