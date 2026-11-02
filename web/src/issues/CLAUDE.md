@@ -44,3 +44,5 @@
 - S51-5：Backlog 共用 `IssueAssigneeSelect`；詳情負責人欄位新增「指派給我」，用 `savingAssignee` 防重送，失敗沿用 patch 的還原流程。
 
 - S51-5 後續決定：指派給我移到負責人下拉第一項（不是外部按鈕），單清單、Backlog、詳情與新增表單一致；選取後轉成當前帳號 id，欄位顯示姓名，已是自己時停用該項。
+
+- S51-6：`IssueTypeTag.vue` 共用六種工單類型的彩色文字標籤；單清單、Backlog、看板與詳情類型選單共用，配色取 App.vue 的 `--iini-type-*` 淺深色變數。

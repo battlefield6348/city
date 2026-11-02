@@ -101,6 +101,12 @@ watch(
   --iini-text-muted: #888888;
   --iini-text-key: #666666; /* 單號 */
   --iini-text-strong: #2f3a45;
+  --iini-type-story: #287a3c;
+  --iini-type-task: #216db0;
+  --iini-type-feature: #7952b8;
+  --iini-type-bug: #a56510;
+  --iini-type-epic: #b13170;
+  --iini-type-subtask: #586579;
   --iini-accent: #18a058; /* 跟 naive-ui 的 primary 一致 */
   --iini-shadow: rgba(0, 0, 0, 0.12);
   --iini-overlay: rgba(255, 255, 255, 0.92); /* 疊在 3D 城市上的圖例 */
@@ -114,6 +120,12 @@ watch(
   --iini-text-muted: #8c8c96;
   --iini-text-key: #a3a3ad;
   --iini-text-strong: #dfe3e8;
+  --iini-type-story: #83d697;
+  --iini-type-task: #83bfff;
+  --iini-type-feature: #c2a3ff;
+  --iini-type-bug: #f3c16b;
+  --iini-type-epic: #f394c0;
+  --iini-type-subtask: #b2bfd2;
   --iini-accent: #63e2b7;
   --iini-shadow: rgba(0, 0, 0, 0.45);
   --iini-overlay: rgba(16, 16, 20, 0.86);

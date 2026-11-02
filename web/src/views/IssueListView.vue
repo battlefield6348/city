@@ -33,6 +33,7 @@ import { groupByEpic } from '@/issues/groupByEpic';
 import { groupId, useGroupPrefs } from '@/issues/useGroupPrefs';
 import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
+import IssueTypeTag from '@/issues/IssueTypeTag.vue';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import { useAuthStore } from '@/stores/auth';
 import { usePeopleStore } from '@/stores/people';
@@ -245,7 +246,7 @@ function quickCell(issue: IssueSummary, field: QuickField) {
 
 const columns = computed<DataTableColumns<IssueSummary>>(() => [
   { title: '單號', key: 'key', width: 100 },
-  { title: '類型', key: 'type', width: 100, render: (i) => TYPE_LABELS[i.type] },
+  { title: '類型', key: 'type', width: 100, render: (i) => h(IssueTypeTag, { type: i.type }) },
   { title: '標題', key: 'summary', ellipsis: { tooltip: true } },
   {
     title: '狀態',

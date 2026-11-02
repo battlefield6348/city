@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, h, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import {
   NAlert,
   NButton,
@@ -28,9 +28,11 @@ import {
   parentTypesFor,
   toOptions,
   type IssueDetail,
+  type IssueType,
   type IssueSummary,
   type LinkType
 } from '@/api/issues';
+import IssueTypeTag from '@/issues/IssueTypeTag.vue';
 import IssueAttachments from '@/issues/IssueAttachments.vue';
 import CommentThread from '@/issues/CommentThread.vue';
 import { renderMarkdown } from '@/issues/markdown';
@@ -38,6 +40,8 @@ import { childPointsCheck } from '@/sprints/points';
 import { onChange } from '@/realtime';
 import { useAuthStore } from '@/stores/auth';
 import { usePeopleStore } from '@/stores/people';
+
+const renderTypeLabel = (option: SelectOption) => h(IssueTypeTag, { type: option.value as IssueType });
 
 const props = defineProps<{ issueKey: string }>();
 const emit = defineEmits<{
@@ -238,6 +242,7 @@ async function remove() {
           <n-select
             :value="issue.type"
             :options="toOptions(TYPE_LABELS)"
+            :render-label="renderTypeLabel"
             size="small"
             style="width: 120px"
             :disabled="!auth.canEdit"

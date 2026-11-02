@@ -36,3 +36,5 @@
 - S51-4：單清單負責人複選含未指派、快捷篩選與清除，條件依帳號記在 localStorage；看板與 Backlog 同步複選，透過 `sprints/filter.ts` 的 `matchesAssignee` 做同欄位 OR、其他條件 AND，點數總數不受篩選影響。
 
 - S51-5：Backlog 每列以 `IssueAssigneeSelect` 直接指派／清空與指派給我；開選單或儲存時延後背景重抓，結束後 quiet reload。
+
+- S51-6：單清單、Backlog、看板的工單類型以共用 `IssueTypeTag` 顯示彩色文字標籤。

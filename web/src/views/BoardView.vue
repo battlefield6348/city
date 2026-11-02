@@ -8,6 +8,7 @@ import { PRIORITY_LABELS, STATUS_LABELS, STATUS_TAG, TYPE_LABELS, type IssueDeta
 import { BOARD_COLUMNS, SPRINT_TYPES, daysLeftLabel, type Sprint } from '@/api/sprints';
 import { groupByEpic } from '@/issues/groupByEpic';
 import { groupId, useGroupPrefs } from '@/issues/useGroupPrefs';
+import IssueTypeTag from '@/issues/IssueTypeTag.vue';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
 import { matchesAssignee, type AssigneeFilter } from '@/sprints/filter';
@@ -208,7 +209,7 @@ onBeforeUnmount(offChange);
                 <div class="summary">{{ c.summary }}</div>
                 <n-space size="small" align="center">
                   <span class="key">{{ c.key }}</span>
-                  <n-tag size="tiny">{{ TYPE_LABELS[c.type] }}</n-tag>
+                  <issue-type-tag :type="c.type" />
                   <span v-if="c.priority !== 'medium'" class="muted">{{ PRIORITY_LABELS[c.priority] }}</span>
                   <span v-if="c.children_total" class="muted">子任務 {{ c.children_done }}/{{ c.children_total }}</span>
                 </n-space>

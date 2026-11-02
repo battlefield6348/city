@@ -8,6 +8,7 @@ import { PRIORITY_LABELS, STATUS_LABELS, STATUS_TAG, TYPE_LABELS, toOptions, typ
 import { BACKLOG, SPRINT_TYPES, toSprintId, type Sprint } from '@/api/sprints';
 import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
+import IssueTypeTag from '@/issues/IssueTypeTag.vue';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
 import StartSprintModal from '@/sprints/StartSprintModal.vue';
@@ -312,7 +313,7 @@ onBeforeUnmount(offChange);
       <n-empty v-if="!sec.shown.length" size="small" :description="sec.issues.length ? '沒有符合的單' : '沒有單'" />
       <div v-for="i in sec.shown" :key="i.key" class="row" :class="{ 'row--confirm': needsConfirm(i.labels) }" :data-key="i.key">
         <span class="key" @click="open(i.key)">{{ i.key }}</span>
-        <n-tag size="tiny">{{ TYPE_LABELS[i.type] }}</n-tag>
+        <issue-type-tag :type="i.type" />
         <span class="summary" @click="open(i.key)">{{ i.summary }}</span>
         <span v-if="i.labels.length" class="labels" data-testid="row-labels" :title="i.labels.join('、')">
           <n-tag v-for="l in [...i.labels].sort(confirmFirst)" :key="l" size="tiny" :type="l === NEEDS_CONFIRM ? 'warning' : 'default'" :strong="l === NEEDS_CONFIRM">{{ l }}</n-tag>
