@@ -1,12 +1,16 @@
 <script setup lang="ts">
 // 媽祖廟（S38-2，使用者決定）：參拜（請香、拜三拜、插香）、擲筊、求籤、金爐、光明燈。站在平台上按 E 打開。
 // 工單只讀：求籤附「今日宜處理」、金爐燒本週結掉的單、光明燈可以替單或 Sprint 祈福；不綁單也照樣能拜
+// S38-6／7：插香、擲筊算完成一次參拜（補血），每個動作都有合成的音效
 import { NButton, NSelect } from 'naive-ui';
 import { computed, ref } from 'vue';
 
 import type { IssueSummary } from '@/api/issues';
 
-import { JIAO_LABELS, JIAO_MEANING, LAMP_LABEL, MAX_LAMPS, QIAN, QIAN_CONFIRM, drawQian, throwJiao, type Jiao } from './mazu';
+import CityBless from './CityBless.vue';
+import { JIAO_LABELS, JIAO_MEANING, LAMP_LABEL, MAX_LAMPS, QIAN, QIAN_CONFIRM, drawQian, type Jiao } from './mazu';
+import { jiaoOf, newSeed, type RiteKind } from './rites';
+import { playSacred } from './sacredSound';
 
 const props = defineProps<{
   pick: IssueSummary | null; // 今日宜處理（CityView 照自己負責、還沒結的單挑）
@@ -14,8 +18,10 @@ const props = defineProps<{
   mine: IssueSummary[]; // 光明燈可以選的單（自己負責、還沒結）
   sprints: { id: number; name: string }[];
   lamps: { name: string; label: string }[];
+  blessLeft: number; // 補血冷卻還剩幾秒（S38-6）
 }>();
-const emit = defineEmits<{ incense: []; paper: []; lamp: [label: string]; open: [key: string]; close: [] }>();
+// rite：角色做參拜動作（S38，大家看得到）；擲筊的 seed 決定結果，面板顯示的跟落地的一樣；bless：完成一次參拜（插香、擲筊），CityView 交給 scene.blessed 補血
+const emit = defineEmits<{ incense: []; paper: []; lamp: [label: string]; rite: [kind: RiteKind, seed?: number, n?: number]; bless: []; open: [key: string]; close: [] }>();
 
 type Tab = 'pray' | 'jiao' | 'qian' | 'paper' | 'lamp';
 const TABS: [Tab, string][] = [
@@ -31,7 +37,14 @@ const tab = ref<Tab>('pray');
 const step = ref(0);
 const STEP_BUTTON = ['請香（點三支香）', '一拜', '二拜', '三拜', '插香'];
 function pray() {
-  if (step.value === 4) emit('incense');
+  if (step.value >= 1 && step.value <= 3) emit('rite', 'incense', undefined, 1);
+  if (step.value === 4) {
+    emit('incense');
+    emit('rite', 'bow');
+    emit('bless');
+    playSacred('bell');
+  } else if (step.value === 0 || step.value >= 5) playSacred('fire', { duration: 0.6, gain: 0.6 });
+  else playSacred('chime');
   step.value = step.value >= 5 ? 1 : step.value + 1;
 }
 const prayText = computed(
@@ -49,13 +62,21 @@ const prayText = computed(
 // 擲筊：每次重擲兩片都換新的 key，動畫重播
 const jiao = ref<{ jiao: Jiao; flat: [boolean, boolean]; n: number } | null>(null);
 function toss() {
-  jiao.value = { ...throwJiao(), n: (jiao.value?.n ?? 0) + 1 };
+  const seed = newSeed();
+  jiao.value = { ...jiaoOf(seed), n: (jiao.value?.n ?? 0) + 1 };
+  emit('rite', 'jiao', seed);
+  playSacred('jiao');
   return jiao.value.jiao;
+}
+function askJiao() {
+  toss();
+  emit('bless');
 }
 
 // 求籤：抽到後擲筊確認，聖筊才算；QIAN_CONFIRM 次都沒聖筊要重抽
 const qian = ref<{ no: number; tries: Jiao[]; ok: boolean } | null>(null);
 function draw() {
+  playSacred('sticks');
   qian.value = { no: drawQian(), tries: [], ok: false };
   jiao.value = null;
 }
@@ -72,6 +93,8 @@ const burned = ref(false);
 function burn() {
   burned.value = true;
   emit('paper');
+  emit('rite', 'bow');
+  playSacred('fire', { duration: 6 }); // 跟場景金爐冒火的 PAPER_BURN 一樣長
 }
 
 const lampFor = ref<string>('');
@@ -81,7 +104,9 @@ const lampOptions = computed(() => [
   ...props.mine.map((i) => ({ label: `${i.key} ${i.summary}`, value: `${i.key} ${i.summary}` }))
 ]);
 function light() {
+  playSacred('chime', { gain: 0.6 });
   emit('lamp', lampFor.value.slice(0, LAMP_LABEL));
+  emit('rite', 'bow');
   lampFor.value = '';
 }
 </script>
@@ -97,6 +122,7 @@ function light() {
         {{ label }}
       </button>
     </div>
+    <CityBless :left="blessLeft" how="插香或擲筊" />
 
     <section v-if="tab === 'pray'" class="temple-body">
       <p>{{ prayText }}</p>
@@ -111,7 +137,7 @@ function light() {
           <b>{{ JIAO_LABELS[jiao.jiao] }}</b>：{{ JIAO_MEANING[jiao.jiao] }}
         </div>
       </div>
-      <NButton type="primary" data-testid="temple-toss" @click="toss">擲筊</NButton>
+      <NButton type="primary" data-testid="temple-toss" @click="askJiao">擲筊</NButton>
     </section>
 
     <section v-else-if="tab === 'qian'" class="temple-body">
@@ -185,11 +211,11 @@ function light() {
   position: absolute;
   z-index: 4;
   top: 50%;
-  left: 50%;
+  right: 16px;
   width: min(400px, calc(100% - 32px));
   max-height: calc(100% - 32px);
   overflow: auto;
-  transform: translate(-50%, -50%);
+  transform: translateY(-50%); /* 靠右：中間留給角色的參拜動作（S38） */
   background: var(--iini-card);
   border: 1px solid var(--iini-border);
   border-radius: 12px;

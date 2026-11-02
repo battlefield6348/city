@@ -1,15 +1,20 @@
 <script setup lang="ts">
 // 山寺（S38-2b，使用者決定）：參拜（合掌、三拜）、108 念珠、木魚。站在平台上按 E 打開。
 // 念珠每撥一顆回顧一張自己最久沒動的單（只讀，點了 emit open）；沒有單也照樣能撥
+// S38-6／7：三拜圓滿、敲木魚算完成一次參拜（emit bless 補血），每個動作都有合成的音效
 import { NButton } from 'naive-ui';
 import { computed, ref } from 'vue';
 
 import type { IssueSummary } from '@/api/issues';
 
+import CityBless from './CityBless.vue';
+import type { RiteKind } from './rites';
+import { playSacred } from './sacredSound';
 import { BEAD_WORDS, BEADS, idleDays } from './sansa';
 
-const props = defineProps<{ stale: IssueSummary[] }>();
-const emit = defineEmits<{ open: [key: string]; close: [] }>();
+const props = defineProps<{ stale: IssueSummary[]; blessLeft: number }>();
+// rite：角色做參拜動作（S38，大家看得到）；bless：參拜完成，CityView 交給 scene.blessed 補血
+const emit = defineEmits<{ open: [key: string]; rite: [kind: RiteKind, n?: number]; bless: []; close: [] }>();
 
 type Tab = 'bow' | 'beads' | 'moktak';
 const TABS: [Tab, string][] = [
@@ -24,7 +29,13 @@ const step = ref(0);
 const BOW_BUTTON = ['合掌', '一拜', '二拜', '三拜'];
 const BOW_TEXT = ['在大雄寶殿前站好，雙手合掌於胸前。', '合掌，微微低頭，準備行三拜。', '第一拜：跪下、額頭觸地、雙手掌心朝上。', '第二拜。', '三拜圓滿，起身合掌致意。'];
 function bow() {
+  // 合掌、再拜一次是合掌致意；一～三拜是跪下拜一拜
+  emit('rite', step.value >= 1 && step.value <= 3 ? 'kneel' : 'palms', 1);
   step.value = step.value >= 4 ? 1 : step.value + 1;
+  if (step.value === 4) {
+    playSacred('bell');
+    emit('bless');
+  } else playSacred('chime', { gain: step.value === 1 ? 0.5 : 0.8 });
 }
 
 // 念珠：撥到第幾顆；撥滿 BEADS 是一輪
@@ -35,7 +46,8 @@ function pull() {
   if (bead.value >= BEADS) {
     bead.value = 0;
     rounds.value++;
-  }
+    playSacred('chime');
+  } else playSacred('bead');
 }
 const pulled = computed(() => bead.value + BEADS * rounds.value);
 const current = computed(() => (pulled.value && props.stale.length ? props.stale[(pulled.value - 1) % props.stale.length]! : null));
@@ -48,6 +60,11 @@ const dots = Array.from({ length: BEADS }, (_, i) => {
 
 // 木魚：每敲一下 key 加一，動畫重播
 const knocks = ref(0);
+function knock() {
+  knocks.value++;
+  playSacred('moktak');
+  emit('bless');
+}
 </script>
 
 <template>
@@ -61,6 +78,7 @@ const knocks = ref(0);
         {{ label }}
       </button>
     </div>
+    <CityBless :left="blessLeft" how="三拜圓滿或敲木魚" />
 
     <section v-if="tab === 'bow'" class="sansa-body">
       <p>{{ BOW_TEXT[step] }}</p>
@@ -88,7 +106,7 @@ const knocks = ref(0);
     <section v-else class="sansa-body">
       <p>敲木魚，跟著節奏靜下心來。</p>
       <div class="moktak-wrap">
-        <button :key="knocks" type="button" :class="['moktak', { hit: knocks > 0 }]" data-testid="sansa-moktak" aria-label="敲木魚" @click="knocks++" />
+        <button :key="knocks" type="button" :class="['moktak', { hit: knocks > 0 }]" data-testid="sansa-moktak" aria-label="敲木魚" @click="knock" />
       </div>
       <div class="muted center" data-testid="sansa-knocks">{{ knocks ? `已敲 ${knocks} 下` : '點木魚敲一下' }}</div>
     </section>
@@ -100,11 +118,11 @@ const knocks = ref(0);
   position: absolute;
   z-index: 4;
   top: 50%;
-  left: 50%;
+  right: 16px;
   width: min(380px, calc(100% - 32px));
   max-height: calc(100% - 32px);
   overflow: auto;
-  transform: translate(-50%, -50%);
+  transform: translateY(-50%); /* 靠右：中間留給角色的參拜動作（S38） */
   background: var(--iini-card);
   border: 1px solid var(--iini-border);
   border-radius: 12px;

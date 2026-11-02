@@ -4,12 +4,15 @@
 import { NButton, NInput } from 'naive-ui';
 import { computed, onBeforeUnmount, ref } from 'vue';
 
+import CityBless from './CityBless.vue';
+import { playSacred } from './sacredSound';
 import { CANDLE_LABEL, CANDLE_LIFE, MAX_CANDLES } from './church';
 
 const props = defineProps<{
   candles: { name: string; label: string; mine: boolean }[];
+  blessLeft: number;
 }>();
-const emit = defineEmits<{ candle: [label: string]; sit: []; close: [] }>();
+const emit = defineEmits<{ candle: [label: string]; sit: []; bless: []; close: [] }>();
 
 type Tab = 'candle' | 'pray' | 'dove';
 const TABS: [Tab, string][] = [
@@ -22,6 +25,7 @@ const tab = ref<Tab>('candle');
 const full = computed(() => props.candles.length >= MAX_CANDLES);
 const lit = ref('');
 function light(label: string, said: string) {
+  playSacred('fire', { duration: 0.4, gain: 0.4 });
   emit('candle', label.slice(0, CANDLE_LABEL));
   lit.value = said;
 }
@@ -49,6 +53,8 @@ function pray() {
   }
   prayed.value = Date.now() - prayFrom.value;
   prayFrom.value = null;
+  emit('bless'); // 祈禱結束補血（S38-6）
+  playSacred('churchBell');
 }
 
 // 鴿子：放飛時把字收起來、播一次飛走的動畫（key 換新的重播）
@@ -67,6 +73,7 @@ function release() {
       <span class="church-title">教堂</span>
       <NButton size="small" quaternary @click="emit('close')">關閉（Esc）</NButton>
     </div>
+    <CityBless :left="blessLeft" how="坐下祈禱，阿們之後" />
     <div class="church-tabs" role="tablist">
       <button v-for="[t, label] in TABS" :key="t" type="button" role="tab" :aria-selected="tab === t" :class="['church-tab', { on: tab === t }]" :data-testid="`church-tab-${t}`" @click="tab = t">
         {{ label }}

@@ -29,14 +29,17 @@ import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, TREE_SNACKS, V
 import { VEND_CHANCE, VEND_COOLDOWN, VEND_HALF, vendBoxes, vendOut, vendSpots, type VendSpot } from './vending';
 import type { Kill } from './kills';
 import { HELI_SEATS, STILL, approach, motionOf, predict, type AvatarPose, type Motion, type PeerState, type PeerWire } from './peers';
+import { blessLeft } from './blessing';
 import { type Hill, MOAT_W, offsetStar, onGrass, slopeY, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_NAMES, SITE_SIZE, suburbHeight, suburbsFor, type SiteKind, type Suburbs } from './suburbs';
-import { MAX_LAMPS } from './mazu';
+import { JIAO_LABELS, MAX_LAMPS } from './mazu';
 import { lightLamps, makeMazu, makeSansa, type MazuModel } from './sacredModel';
 import { MAX_CANDLES, nearestSeat, PEW_SEATS } from './church';
 import { flickerCandles, lightCandles, makeChurch, type ChurchModel } from './churchModel';
 import { siteToWorld } from './suburbs';
 import { makeShrine, type ShrineModel } from './shrineModel';
 import { makePyramid, type PyramidModel } from './pyramidModel';
+import { jiaoOf, JIAO_LANDED, newSeed, packRite, RITE_SPOTS, riteOver, SPOT_RANGE, spotWorld, type Rite, type RiteKind, type RiteSpot, type SpotId } from './rites';
+import { addRiteMats, poseRite } from './riteModel';
 import { GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, DEFAULT_LOADOUT, type Loadout, MAG, MAX_HP, PICK_RANGE, PUNCH_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type Hit, type Weapon, isGun, isExplosive, PICKUP, type HeldKind, type Shot, type ShotWire } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
 
@@ -740,6 +743,7 @@ export interface CitySceneEvents {
   car: (hint: CarHint) => void;
   shop: () => void; // 在武器店櫃台前按了 E（S35）
   temple: (kind: SiteKind) => void; // 在郊區聖地的平台上按了 E（S38）
+  sanctuary: (kind: SiteKind | null) => void; // 走進、開進哪座聖地的平台（S38-6，環境音、收起武器的提示用），離開給 null
   // 死了（開始死亡畫面，S33）給怎麼死的（S36 跳傘摔死另外一種說法）、復活給 null
   death: (cause: DeathCause | null) => void;
   // 誰用什麼把自己弄死了（擊殺通知，CityView 送給大家）
@@ -763,7 +767,7 @@ export interface CitySceneEvents {
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
 // shop：站在武器店櫃台前可以按 E（S35）
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
-export type CarHint = 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'shop' | 'plane' | 'flying' | 'temple' | null;
+export type CarHint = 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'shop' | 'plane' | 'flying' | 'temple' | `rite-${SpotId}` | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -1015,6 +1019,8 @@ export class CityScene {
   private shrine: ShrineModel | null = null; // S38-4
   private pyramid: PyramidModel | null = null; // S38-5
   private emaHung = 0; // 自己這週掛的繪馬（CityView 照 localStorage 給）
+  private blessedAt: Partial<Record<SiteKind, number>> = {}; // 每座聖地上次參拜補血的電腦時間（S38-6）
+  private sanctuaryKind: SiteKind | null = null;
   private vends: VendSpot[] = [];
   private vendProps: THREE.Object3D[] = [];
   private vendCool = new Map<number, number>(); // 主機：第幾台冷卻到電腦時間幾秒
@@ -1091,6 +1097,8 @@ export class CityScene {
   private avatar: Rig | null = null;
   // 自己這格的動作（S32 送給別人；角色還沒載入也照算）
   private myPose: AvatarPose = 'idle';
+  // 正在做的參拜動作（S38，rites.ts；別人照 rt 自己播）；plant 是天公爐前持香拜完要插香
+  private rite: (Rite & { plant: boolean }) | null = null;
   // 別人（S32，連線編號 → 收到的狀態、畫出來的位置、名牌、角色或車）；不在 city 群組裡，重建不動
   private peers = new Map<number, Peer>();
   // 自己頭上的聊天泡泡（第三人稱、開車時看得到）；別人的泡泡在名牌裡
@@ -1410,9 +1418,10 @@ export class CityScene {
     // 頂樓、空中、下樓的電梯裡（S36）送離地高度（下樓時人還在屋頂上的位置，送 0 別人會看到站在建築裡）；上樓的電梯裡當站在門口
     const t = this.tower;
     const j = t && t.phase !== 'up' ? this.eye.y - EYE_HEIGHT - this.groundAt(this.eye) : this.jumpY;
-    const g = this.weapon === 'punch' ? undefined : this.weapon;
+    const g = this.weapon === 'punch' || this.inSanctuary() ? undefined : this.weapon;
     const l = this.highway ? r2(this.groundAt(this.eye, this.feet())) : undefined;
-    return { m: 'walk', x: r2(this.eye.x), z: r2(this.eye.z), h: r2(h), j: r2(j), p: this.myPose, a, g, l };
+    const rt = this.rite && !t ? packRite(this.rite) : undefined;
+    return { m: 'walk', x: r2(this.eye.x), z: r2(this.eye.z), h: r2(h), j: r2(j), p: this.myPose, a, g, l, rt };
   }
 
   /** 別人的狀態（S32）：走路畫角色、開車畫車，頭上有名牌；不是走路、開車就移掉。 */
@@ -1442,6 +1451,7 @@ export class CityScene {
     if (p.state.mode === 'plane' && state.mode !== 'plane') this.takePlaneFrom(p);
     const now = performance.now() / 1000;
     p.motion = motionOf(p.state, state, now - p.at);
+    if (state.rite && state.rite.at !== p.state.rite?.at) this.sayJiao(id, state.rite);
     p.at = now;
     p.state = state;
     if (state.mode !== 'heli' && p.heli) this.dropPeerHeli(p);
@@ -1629,6 +1639,7 @@ export class CityScene {
         // 騎摩托車、坐後座（S43）的動作照模式給：carride 的封包不帶動作，照 p.state.pose 會每格 idle／pillion 來回重設（審查抓到）
         setPose(p.rig, p.state.mode === 'drive' ? 'ride' : p.state.mode === 'carride' ? 'pillion' : p.state.pose);
         p.rig.mixer.update(dt);
+        poseRite(p.rig.root, p.state.rite, Date.now() / 1000);
       }
       // 別人手上的槍（S35-3）
       const gun = p.rig && p.state.mode === 'walk' && p.state.pose !== 'die' ? p.state.gun : null;
@@ -2351,6 +2362,7 @@ export class CityScene {
     this.stopAiming();
     this.tower = null;
     this.sync = null;
+    this.rite = null;
     this.clearSnackFx();
     this.look.unlock();
     this.keys.clear();
@@ -2465,7 +2477,7 @@ export class CityScene {
   private updateCarHint() {
     let hint: CarHint = null;
     if (this.mode === 'walk' && !this.flight && !this.paused) {
-      hint = this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? 'ride' : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearShop() ? 'shop' : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() ? 'enter' : null;
+      hint = this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? 'ride' : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearShop() ? 'shop' : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() ? 'enter' : null;
     }
     if (hint === this.carHint) return;
     this.carHint = hint;
@@ -2960,6 +2972,7 @@ export class CityScene {
   private die(cause: DeathCause, kill: Kill) {
     this.events.kill(kill);
     this.dead = 0;
+    this.rite = null;
     // 身上的槍全部沒了（使用者決定；S35 起要再去武器店買）
     this.ammo = {};
     this.reserve = {};
@@ -3565,6 +3578,72 @@ export class CityScene {
     return Math.hypot(this.eye.x - c.x, this.eye.z - c.z) <= Math.max(w, d) / 2 + RITE_RANGE ? z.kind : null;
   }
 
+  /** 站在哪個參拜定點上（S38，rites.ts 的 RITE_SPOTS）：世界座標與面向；不在定點上回 null。 */
+  private riteSpot(): (RiteSpot & { wx: number; wz: number; heading: number }) | null {
+    const kind = this.nearTemple();
+    const z = kind && plazaAt(this.suburbs!, this.eye);
+    if (!z) return null;
+    for (const s of RITE_SPOTS[kind] ?? []) {
+      const w = spotWorld(s, siteCenter(z), z.rotY);
+      if (Math.hypot(this.eye.x - w.x, this.eye.z - w.z) <= SPOT_RANGE) return { ...s, wx: w.x, wz: w.z, heading: w.heading };
+    }
+    return null;
+  }
+
+  /**
+   * 參拜動作（S38）：站在聖地平台上走路時才做，面向那座建築（定點上的站到定點中間）；別人照 myState 的 rt 看得到。
+   * 面板按鈕（CityView）也呼叫；seed 是擲筊的結果（面板先用 jiaoOf 算好），移動、跳就停。
+   */
+  startRite(kind: RiteKind, seed = newSeed(), n = 1, plant = false) {
+    if (!this.nearTemple()) return;
+    const z = plazaAt(this.suburbs!, this.eye)!;
+    const c = siteCenter(z);
+    const heading = Math.atan2(c.x - this.eye.x, c.z - this.eye.z);
+    this.faceRite(heading);
+    this.beginRite({ kind, at: Date.now() / 1000, seed, n, plant });
+  }
+
+  private beginRite(r: Rite & { plant: boolean }) {
+    this.rite = r;
+    this.sayJiao(null, r);
+  }
+
+  // 擲筊落定時頭上冒結果（聖筊／笑筊／陰筊）；id 是別人的連線編號、null 是自己
+  private sayJiao(id: number | null, r: Rite) {
+    if (r.kind !== 'jiao') return;
+    const wait = (r.at + JIAO_LANDED) * 1000 - Date.now();
+    if (wait > -1000) window.setTimeout(() => !this.disposed && this.say(id, JIAO_LABELS[jiaoOf(r.seed).jiao]), Math.max(0, wait));
+  }
+
+  // 轉向建築：角色與鏡頭（第三人稱鏡頭在角色背後）
+  private faceRite(heading: number) {
+    if (this.avatar) this.avatar.root.rotation.y = heading;
+    this.camera.position.copy(this.eye);
+    this.camera.lookAt(this.eye.x + Math.sin(heading), this.eye.y, this.eye.z + Math.cos(heading));
+  }
+
+  // 每格（walk）：移動、跳就停；播完時天公爐前持香拜完的插香
+  private updateRite(move: Point | null) {
+    const r = this.rite;
+    if (!r) return;
+    const over = riteOver(r, Date.now() / 1000);
+    if (!move && !this.jumpY && !over) return;
+    if (over && r.plant) this.offerIncense();
+    this.rite = null;
+  }
+
+  // E 在定點上：站到定點中間、面向建築，做那個定點的動作
+  private riteAtSpot() {
+    const s = this.riteSpot();
+    if (!s) return false;
+    if (this.rite) return true; // 做到一半再按不重來
+    this.eye.x = s.wx;
+    this.eye.z = s.wz;
+    this.faceRite(s.heading);
+    this.beginRite({ kind: s.kind, at: Date.now() / 1000, seed: newSeed(), n: s.n, plant: s.id === 'censer' });
+    return true;
+  }
+
   /** 插香（S38-2）：天公爐多一把三支的香，燒 INCENSE_LIFE 秒；自己看得到。 */
   offerIncense() {
     const now = performance.now() / 1000;
@@ -3662,6 +3741,36 @@ export class CityScene {
     // 面向祭壇那面牆（建築的 −z），不是斜看祭壇中間
     this.standAt(seat, this.groundAt(seat, 0), new THREE.Vector3(-Math.sin(z.rotY), 0, -Math.cos(z.rotY)));
     return true;
+  }
+
+  /**
+   * 在聖地完成一次參拜（S38-6，各聖地的面板共用）：站在那座的平台上、沒有冷卻、沒滿血就補滿並開始冷卻 BLESS_COOLDOWN 秒。
+   * 回傳補了多少（0 是沒補：滿血、冷卻中或不在那座）與還要等幾秒；滿血時不耗冷卻。
+   */
+  blessed(kind: SiteKind): { healed: number; left: number } {
+    const now = Date.now() / 1000;
+    const left = blessLeft(this.blessedAt[kind], now);
+    const here = this.mode === 'walk' && this.dead === null && !!this.suburbs && plazaAt(this.suburbs, this.eye)?.kind === kind;
+    if (!here || left || this.hp >= MAX_HP) return { healed: 0, left };
+    const healed = MAX_HP - this.hp;
+    this.hp = MAX_HP;
+    this.blessedAt[kind] = now;
+    this.events.hp(this.hp, false);
+    return { healed, left: blessLeft(now, now) };
+  }
+
+  /** 那座聖地還要等幾秒才能再補血（0 是可以）。 */
+  blessCooldown(kind: SiteKind) {
+    return blessLeft(this.blessedAt[kind], Date.now() / 1000);
+  }
+
+  // 走進、開進聖地的平台時收起武器（使用者要求：聖地裡不能拿槍，updateHeld、myState 照 inSanctuary 不畫不送），有變才發 sanctuary
+  private updateSanctuary() {
+    const kind = this.mode === 'walk' && this.suburbs ? (plazaAt(this.suburbs, this.eye)?.kind ?? null) : null;
+    if (kind === this.sanctuaryKind) return;
+    this.sanctuaryKind = kind;
+    if (kind) this.stopAiming();
+    this.events.sanctuary(kind);
   }
 
   private nearShop() {
@@ -4251,7 +4360,7 @@ export class CityScene {
 
   // 手上的槍：換槍時換模型；第一人稱在鏡頭右下角、第三人稱在角色右手附近；開車、死掉、狙擊鏡開著時不畫
   private updateHeld() {
-    const gun = this.weapon === 'punch' || this.mode !== 'walk' || this.driving || this.aboard || this.dead !== null ? null : this.weapon;
+    const gun = this.weapon === 'punch' || this.mode !== 'walk' || this.driving || this.aboard || this.dead !== null || this.inSanctuary() ? null : this.weapon;
     const h = (this.held = swapHeld(this.scene, this.held, gun));
     if (!h) return;
     h.obj.visible = !this.scoped && !this.flight;
@@ -4476,6 +4585,7 @@ export class CityScene {
         ph.position.y = 1;
         site.add(ph);
       }
+      addRiteMats(site, z.kind);
       site.position.set(c.x, z.y, c.z);
       site.rotation.y = z.rotY;
       const el = document.createElement('div');
@@ -4667,6 +4777,7 @@ export class CityScene {
     const since = performance.now() / 1000 - this.attackAt;
     const attacking = !isGun(this.weapon) ? since < PUNCH_SECONDS && 'punch' : since < SHOOT_SECONDS && 'shoot';
     this.myPose = attacking || (this.jumpY ? 'jump' : !move ? 'idle' : running ? 'sprint' : 'walk');
+    this.updateRite(move);
     this.updateAvatar(move, dt);
     this.updateSigns();
     this.updateTarget();
@@ -4682,7 +4793,7 @@ export class CityScene {
   // 鏡頭該在哪：第一人稱就是眼睛；第三人稱在視線反方向、往右偏一點，被建築擋住就拉近（只看 2D 方框，跟碰撞一致），不鑽到地下
   private viewpoint(dir: THREE.Vector3, boxes = this.camBoxes, distance = THIRD_DISTANCE) {
     const eye = this.eye;
-    if (!this.thirdPerson) return eye.clone();
+    if (!this.thirdPerson && !this.rite) return eye.clone(); // 參拜（S38）時暫時第三人稱，看得到自己的動作
     const right = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
     const want = eye.clone().addScaledVector(dir, -distance).addScaledVector(right, THIRD_SHOULDER);
     const full = Math.hypot(want.x - eye.x, want.z - eye.z);
@@ -4699,7 +4810,7 @@ export class CityScene {
     const a = this.avatar;
     if (!a) return;
     const cam = this.camera.position;
-    a.root.visible = this.thirdPerson && Math.hypot(cam.x - this.eye.x, cam.z - this.eye.z) > AVATAR_HIDE_WITHIN;
+    a.root.visible = (this.thirdPerson || !!this.rite) && Math.hypot(cam.x - this.eye.x, cam.z - this.eye.z) > AVATAR_HIDE_WITHIN;
     a.root.position.set(this.eye.x, this.eye.y - EYE_HEIGHT, this.eye.z);
     a.root.rotation.z = 0; // 坐摩托車時跟著車傾斜過（S43），坐後座被炸死復活後不會一直斜著
     if (move) {
@@ -4708,6 +4819,7 @@ export class CityScene {
     }
     setPose(a, this.myPose);
     a.mixer.update(dt);
+    poseRite(a.root, this.rite, Date.now() / 1000);
   }
 
   // 準心（畫面中央）對準的建築：跟俯瞰的 hover 一樣變亮、給浮框，浮框放在準心旁
@@ -4832,6 +4944,7 @@ export class CityScene {
       this.look.unlock();
       this.events.shop();
     }
+    else if (e.code === 'KeyE' && !e.repeat && this.riteAtSpot()) e.preventDefault();
     else if (e.code === 'KeyE' && !e.repeat && this.nearTemple()) {
       this.look.unlock();
       this.events.temple(this.nearTemple()!);
@@ -6008,6 +6121,7 @@ export class CityScene {
     if (this.church) flickerCandles(this.church, performance.now() / 1000);
     this.shrine?.update();
     this.pyramid?.update();
+    this.updateSanctuary();
     // 燈號、車流用電腦時間（S32：每個分頁的燈號要一樣，performance.now 每個分頁從開啟時算起）
     const wall = Date.now() / 1000;
     this.updateSignals(wall);

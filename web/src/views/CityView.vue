@@ -23,9 +23,11 @@ import CitySansa from '@/city/CitySansa.vue';
 import CityShrine from '@/city/CityShrine.vue';
 import CityTemple from '@/city/CityTemple.vue';
 import { doneThisWeek, LAMP_LABEL, LAMP_LIFE, MAX_LAMPS, packLamps, parseLamps, todayPick, type Lamp } from '@/city/mazu';
+import type { RiteKind } from '@/city/rites';
 import { staleIssues } from '@/city/sansa';
 import { addCandle, packCandles, parseCandles, type Candle } from '@/city/church';
 import { loadEmas } from '@/city/shrine';
+import { disposeSound, isSoundMuted, setSacredAmbient, setSoundMuted, setSoundNight, unlockSound } from '@/city/sacredSound';
 import type { SiteKind } from '@/city/suburbs';
 import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, type CityMode, type DeathCause, type TowerHint } from '@/city/CityScene';
 import { layoutCity, type Building } from '@/city/layout';
@@ -147,7 +149,10 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   pilot: 'W／S 前進後退 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 滑鼠 看四周 · F 下機（在空中是跳機）',
   ride: '你是乘客 · 滑鼠 看四周 · F 下車（直升機在空中是跳機）',
   shop: '按 E 開武器店',
-  temple: '按 E 參拜'
+  temple: '按 E 參拜',
+  'rite-censer': '按 E 持香三拜（拜完插進天公爐） · 移動就停',
+  'rite-jiao': '按 E 擲筊 · 移動就停',
+  'rite-mat': '按 E 跪拜三拜 · 移動就起身'
 };
 watch(carHint, (h, prev) => {
   if ((h !== 'drive' && h !== 'pilot' && h !== 'ride' && h !== 'flying') || prev === h) return;
@@ -228,6 +233,10 @@ onMounted(async () => {
     car: (h) => (carHint.value = h),
     shop: () => (shopOpen.value = true),
     temple: (k) => (templeOpen.value = k),
+    sanctuary: (k) => {
+      sanctuary.value = k;
+      setSacredAmbient(k);
+    },
     death: (c) => (deathCause.value = c),
     kill: onMyDeath,
     wheel: (open, slot) => (wheel.value = open ? slot : undefined),
@@ -259,9 +268,27 @@ onMounted(async () => {
 // 深色模式是夜晚的城市；切換時鏡頭不動
 watch(
   () => theme.isDark,
-  (dark) => scene.value?.setTheme(dark)
+  (dark) => {
+    scene.value?.setTheme(dark);
+    setSoundNight(dark);
+  },
+  { immediate: true }
 );
 onBeforeUnmount(() => scene.value?.dispose());
+
+// 聖地音效（S38-7）：AudioContext 要等使用者互動才建，第一次點擊或按鍵時 unlockSound；靜音記在 localStorage
+const soundMuted = ref(isSoundMuted());
+function toggleSound() {
+  soundMuted.value = !soundMuted.value;
+  setSoundMuted(soundMuted.value);
+}
+window.addEventListener('pointerdown', unlockSound, true);
+window.addEventListener('keydown', unlockSound, true);
+onBeforeUnmount(() => {
+  window.removeEventListener('pointerdown', unlockSound, true);
+  window.removeEventListener('keydown', unlockSound, true);
+  disposeSound();
+});
 
 // 城市設定（S35，使用者要用設定檔調、不改程式；不進版控）：開發是 web/public/config/city-config.json，正式環境由 deploy/config/ 掛進 nginx，
 // 範本是 deploy/city-config.example.json。不快取（改了重新整理就生效）；讀不到或壞掉（沒這個檔時 nginx 會回 index.html）就用程式裡的預設
@@ -300,6 +327,25 @@ const phoneOpen = ref(false);
 const shopOpen = ref(false);
 // 郊區聖地（S38-2 起）：站在平台上按 E 打開那座的面板；開著時跟武器店一樣暫停
 const templeOpen = ref<SiteKind | null>(null);
+// 參拜補血（S38-6）：站在哪座聖地的平台上（武器收起來）；面板開著時每秒問場景冷卻還剩幾秒
+const sanctuary = ref<SiteKind | null>(null);
+const blessLeft = ref(0);
+let blessTimer: ReturnType<typeof setInterval> | undefined;
+watch(templeOpen, (k) => {
+  clearInterval(blessTimer);
+  if (!k) return;
+  const tick = () => (blessLeft.value = scene.value?.blessCooldown(k) ?? 0);
+  tick();
+  blessTimer = setInterval(tick, 1000);
+});
+onBeforeUnmount(() => clearInterval(blessTimer));
+function bless() {
+  const k = templeOpen.value;
+  const r = k && scene.value?.blessed(k);
+  if (!r) return;
+  blessLeft.value = r.left;
+  if (r.healed) message.success('參拜完成，血量補滿了');
+}
 const myOpen = computed(() => issues.value.filter((i) => i.assignee_id === auth.user?.id && i.status !== 'done' && !i.deleted_at));
 const templePick = ref<IssueSummary | null>(null);
 watch(templeOpen, (k) => k && (templePick.value = todayPick(issues.value, auth.user?.id ?? null)));
@@ -686,6 +732,7 @@ onBeforeUnmount(offChange);
             <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的單 · Enter 聊天 · Esc 放開滑鼠</span>
             <n-button size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
+          <n-button size="small" :aria-pressed="soundMuted" data-testid="city-sound" @click="toggleSound">{{ soundMuted ? '聲音：關' : '聲音：開' }}</n-button>
         </div>
         <div v-if="cityMode === 'walk' && !dead" class="crosshair" data-testid="crosshair" />
         <!-- 血量（S35）：走路時下方中間；被打時整個畫面邊緣閃紅 -->
@@ -711,7 +758,8 @@ onBeforeUnmount(offChange);
           </div>
         </div>
         <div v-if="cityMode === 'walk' && !dead && !piloting && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
-          {{ WEAPON_LABELS[weapon] }}<template v-if="isGun(weapon)"> · {{ reloading ? '換彈匣中…' : `${ammo[weapon] ?? 0} / ${reserve[weapon] ?? 0}` }}</template>
+          <template v-if="sanctuary">聖地裡武器收起來了</template>
+          <template v-else>{{ WEAPON_LABELS[weapon] }}<template v-if="isGun(weapon)"> · {{ reloading ? '換彈匣中…' : `${ammo[weapon] ?? 0} / ${reserve[weapon] ?? 0}` }}</template></template>
         </div>
         <CityShop v-if="shopOpen" :ammo="ammo" :reserve="reserve" @buy="(g: Gun) => scene?.buy(g)" @close="shopOpen = false" />
         <CityTemple
@@ -721,9 +769,21 @@ onBeforeUnmount(offChange);
           :mine="myOpen"
           :sprints="templeSprints"
           :lamps="lampRows"
+          :bless-left="blessLeft"
+          @bless="bless"
           @incense="scene?.offerIncense()"
           @paper="scene?.burnPaper()"
           @lamp="lightLamp"
+          @rite="(k: RiteKind, s?: number, n?: number) => scene?.startRite(k, s, n)"
+          @open="(k: string) => overlayOpenIssue(k)"
+          @close="templeOpen = null"
+        />
+        <CitySansa
+          v-if="templeOpen === 'sansa'"
+          :stale="templeStale"
+          :bless-left="blessLeft"
+          @bless="bless"
+          @rite="(k: RiteKind, n?: number) => scene?.startRite(k, undefined, n)"
           @open="(k: string) => overlayOpenIssue(k)"
           @close="templeOpen = null"
         />
@@ -732,9 +792,10 @@ onBeforeUnmount(offChange);
           :candles="candleRows"
           @candle="lightCandle"
           @sit="sitPew"
+          :bless-left="blessLeft"
+          @bless="bless"
           @close="templeOpen = null"
         />
-        <CitySansa v-if="templeOpen === 'sansa'" :stale="templeStale" @open="(k: string) => overlayOpenIssue(k)" @close="templeOpen = null" />
         <CityShrine
           v-if="templeOpen === 'shrine'"
           :issues="issues"
@@ -742,6 +803,8 @@ onBeforeUnmount(offChange);
           @rite="(a: 'bell' | 'coin' | 'tie') => scene?.shrineRite(a)"
           @ema="(n: number) => scene?.setEma(n)"
           @open="(k: string) => overlayOpenIssue(k)"
+          :bless-left="blessLeft"
+          @bless="bless"
           @close="templeOpen = null"
         />
         <CityPyramid
@@ -751,6 +814,8 @@ onBeforeUnmount(offChange);
           :sprint="activeSprint && { id: activeSprint.id, name: activeSprint.name }"
           @tomb="scene?.openTomb()"
           @open="(k: string) => overlayOpenIssue(k)"
+          :bless-left="blessLeft"
+          @bless="bless"
           @close="templeOpen = null"
         />
         <div v-if="cityMode === 'walk' && !locked && !phoneOpen && !mapOpen && !shopOpen && !templeOpen && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>

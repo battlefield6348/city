@@ -6,11 +6,13 @@ import { computed, onBeforeUnmount, ref } from 'vue';
 
 import { STATUS_LABELS, type IssueStatus, type IssueSummary } from '@/api/issues';
 
+import CityBless from './CityBless.vue';
+import { playSacred } from './sacredSound';
 import { FEATHER, steleStats, TOMB_DAYS, TOMB_SHOW, tombIssues, VERDICT_TEXT, weighHeart } from './pyramid';
 import { idleDays } from './sansa';
 
-const props = defineProps<{ issues: IssueSummary[]; me: number | null; sprint: { id: number; name: string } | null }>();
-const emit = defineEmits<{ tomb: []; open: [key: string]; close: [] }>();
+const props = defineProps<{ issues: IssueSummary[]; me: number | null; sprint: { id: number; name: string } | null; blessLeft: number }>();
+const emit = defineEmits<{ tomb: []; bless: []; open: [key: string]; close: [] }>();
 
 type Tab = 'sit' | 'stele' | 'tomb' | 'heart';
 const TABS: [Tab, string][] = [
@@ -37,10 +39,13 @@ function meditate() {
   if (sitFrom.value === null) {
     sitFrom.value = Date.now();
     sat.value = null;
+    playSacred('chime', { gain: 0.5 });
     return;
   }
   sat.value = Date.now() - sitFrom.value;
   sitFrom.value = null;
+  emit('bless'); // 打坐起身補血（S38-6）
+  playSacred('chime');
 }
 
 const stats = computed(() => steleStats(props.issues, props.me, props.sprint));
@@ -79,6 +84,7 @@ const tilt = computed(() => (weighed.value ? Math.max(-20, Math.min(20, (weighed
       <span class="pyramid-title">金字塔</span>
       <NButton size="small" quaternary @click="emit('close')">關閉（Esc）</NButton>
     </div>
+    <CityBless :left="blessLeft" how="打坐之後起身" />
     <div class="pyramid-tabs" role="tablist">
       <button v-for="[t, label] in TABS" :key="t" type="button" role="tab" :aria-selected="tab === t" :class="['pyramid-tab', { on: tab === t }]" :data-testid="`pyramid-tab-${t}`" @click="tab = t">
         {{ label }}

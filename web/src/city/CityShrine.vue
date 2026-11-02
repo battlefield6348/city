@@ -6,10 +6,13 @@ import { computed, ref } from 'vue';
 
 import type { IssueSummary } from '@/api/issues';
 
+import CityBless from './CityBless.vue';
+import { playSacred } from './sacredSound';
+
 import { BOW_DONE, BOW_STEPS, drawOmikuji, EMA_MAX, EMA_WISH, loadEmas, OMIKUJI, omikujiPick, saveEmas, type Ema } from './shrine';
 
-const props = defineProps<{ issues: IssueSummary[]; me: number | null }>();
-const emit = defineEmits<{ rite: [act: 'bell' | 'coin' | 'tie']; ema: [count: number]; open: [key: string]; close: [] }>();
+const props = defineProps<{ issues: IssueSummary[]; me: number | null; blessLeft: number }>();
+const emit = defineEmits<{ rite: [act: 'bell' | 'coin' | 'tie']; ema: [count: number]; bless: []; open: [key: string]; close: [] }>();
 
 type Tab = 'bow' | 'kuji' | 'ema';
 const TABS: [Tab, string][] = [
@@ -29,8 +32,15 @@ function bow() {
   }
   const s = BOW_STEPS[step.value]!;
   if (s.act) emit('rite', s.act);
-  if (s.button === '拍手') claps.value++;
+  // 音效（S38-7）：搖鈴、拍手、投賽錢
+  if (s.act === 'bell') playSacred('shrineBell');
+  else if (s.act === 'coin') playSacred('bead', { gain: 0.7 });
+  if (s.button === '拍手') {
+    claps.value++;
+    playSacred('clap');
+  }
   step.value++;
+  if (step.value === BOW_STEPS.length) emit('bless'); // 參拜走完補血（S38-6）
 }
 const bowText = computed(() => (step.value >= BOW_STEPS.length ? BOW_DONE : BOW_STEPS[step.value]!.text));
 
@@ -38,6 +48,7 @@ const bowText = computed(() => (step.value >= BOW_STEPS.length ? BOW_DONE : BOW_
 const kuji = ref<{ no: number; pick: ReturnType<typeof omikujiPick>; tied: boolean } | null>(null);
 const fortune = computed(() => (kuji.value ? OMIKUJI[kuji.value.no]! : null));
 function drawKuji() {
+  playSacred('sticks');
   const no = drawOmikuji();
   kuji.value = { no, pick: omikujiPick(props.issues, props.me, OMIKUJI[no]!.luck), tied: false };
 }
@@ -77,6 +88,7 @@ function takeDown(key: string) {
       <span class="shrine-title">神社</span>
       <NButton size="small" quaternary @click="emit('close')">關閉（Esc）</NButton>
     </div>
+    <CityBless :left="blessLeft" how="參拜走完" />
     <div class="shrine-tabs" role="tablist">
       <button v-for="[t, label] in TABS" :key="t" type="button" role="tab" :aria-selected="tab === t" :class="['shrine-tab', { on: tab === t }]" :data-testid="`shrine-tab-${t}`" @click="tab = t">
         {{ label }}
