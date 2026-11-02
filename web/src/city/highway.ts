@@ -21,6 +21,9 @@ const RAMP_START = 2.8; // 內側匝道從交流道道路分出去的地方離�
 const RAMP_REACH = 11; // 匝道爬到橋面高度、貼到橋面邊的地方離交流道中心多遠（沿高架方向）
 const TAPER = 6.5; // 加減速車道多長：從貼著橋面邊、同高度，斜斜地整條收進那個方向的車道（外緣剛好收到橋面邊，使用者回報方方的一塊凸在旁邊不順）
 const CLEAR = 0.3; // 爬升、下降時離旁邊橋面的縫
+const LINK_WIDTH = 2.2; // 郊區公路的獨立穿越道路寬（跟郊區公路 SUB_ROAD_W 一樣，雙向）
+const LINK_CLEAR = 1; // 穿越道離交流道匝道、系統交流道的縫
+const LINK_EDGE = 4; // 穿越道離城市兩端（外圍道路轉角）至少多遠
 const LOOP_R = 2.5; // 系統交流道的環道半徑（中心線）
 const TURN_R = 3; // 系統交流道左轉上橫貫線那個彎的半徑
 const LEVEL_STEP = 0.4; // 腳下換到別的路面時最多差多少（上下兩層差一整層，不會互相跳）
@@ -30,7 +33,7 @@ const STEP = 0.5; // 帶狀路面取樣間距
 export type Side = 'n' | 's' | 'e' | 'w';
 // 一條帶狀路面：中心線取樣、每點的路面高度、每點兩側有沒有擋牆（[法線那側, 另一側]，法線見 ribbonNormal）
 export interface Ribbon {
-  kind: 'ramp' | 'cross' | 'trunk'; // cross：交流道的地面道路（從城市外緣穿過高架下方）；trunk：橫貫線與它的系統交流道
+  kind: 'ramp' | 'cross' | 'trunk' | 'link'; // cross：交流道的地面道路（從城市外緣穿過高架下方）；trunk：橫貫線與它的系統交流道；link：郊區公路的獨立穿越道（不接匝道）
   pts: Point[];
   ys: number[];
   width: number;
@@ -218,6 +221,7 @@ function trunkEnd(f: Frame, cityEdge: number): { ribbons: Ribbon[]; vmin: number
  * 交流道是菱形（使用者要求仿現實）：一條地面道路從城市外緣穿過高架下方到外側，高架兩側各一上一下兩條匝道——
  * 中央有分隔島，內側匝道只接內側車道、外側匝道只接外側車道，兩條都是同方向分流、匯流，不會像路口一樣隨便轉。
  * 橫貫線（S39）：沿城市較長那邊（那邊沒有一路通到底的路就換另一邊），在中間那條路正上方，兩端用系統交流道接環線，城裡不設出入口；兩端的環線直線段放得下才蓋。
+ * 郊區公路的穿越道（S38，kind 'link'）：每邊交流道之間的空檔一條，地面穿過高架下方、不接匝道；放不下的那邊沒有。
  */
 export function highwayFor(layout: CityLayout): Highway | null {
   const city = walkBounds(layout);
@@ -257,16 +261,21 @@ export function highwayFor(layout: CityLayout): Highway | null {
     const n = Math.max(1, Math.round(len / EXIT_EVERY));
     return Array.from({ length: n }, (_, i) => lo + (len * (i + 0.5)) / n);
   };
-  // 一個菱形交流道：沿邊位置 c；a 是沿邊座標、b 是離城市中心的距離（往外為正），P 換成世界座標
-  const exit = (side: Side, c: number) => {
-    const ko = keepOut.get(side);
-    if (ko && c + RAMP_REACH + TAPER >= ko[0] && c - RAMP_REACH - TAPER <= ko[1]) return;
+  // 一邊的座標：a 是沿邊座標、b 是離城市中心的距離（往外為正），P 換成世界座標
+  const sideFrame = (side: Side) => {
     const alongX = side === 'n' || side === 's';
     const out = side === 'n' || side === 'w' ? -1 : 1;
     const P = (a: number, b: number): Point => (alongX ? { x: a, z: out * b } : { x: out * b, z: a });
     const R = alongX ? hz : hx; // 高架中心線
-    const cityEdge = R - DECK_WIDTH / 2 - HIGHWAY_GAP;
-    const farEnd = R + DECK_WIDTH / 2 + HIGHWAY_GAP - RAMP_START;
+    return { P, R, cityEdge: R - DECK_WIDTH / 2 - HIGHWAY_GAP, farEnd: R + DECK_WIDTH / 2 + HIGHWAY_GAP - RAMP_START };
+  };
+  const exits = new Map<Side, number[]>(); // 每邊蓋了的菱形交流道（沿邊位置），穿越道避開
+  // 一個菱形交流道：沿邊位置 c
+  const exit = (side: Side, c: number) => {
+    const ko = keepOut.get(side);
+    if (ko && c + RAMP_REACH + TAPER >= ko[0] && c - RAMP_REACH - TAPER <= ko[1]) return;
+    exits.set(side, [...(exits.get(side) ?? []), c]);
+    const { P, R, cityEdge, farEnd } = sideFrame(side);
     const cr = ribbon('cross', [P(c, cityEdge), P(c, farEnd)], [0, 0], RAMP_WIDTH);
     ribbons.push(cr);
     crosses.push({ side, c, r: cr });
@@ -294,6 +303,32 @@ export function highwayFor(layout: CityLayout): Highway | null {
     exit('w', z);
     exit('e', z);
   }
+  // 郊區公路的獨立穿越道（S38，使用者選的 own-underpass：接在交流道道路外端會跟匝道疊在一起）：每邊在相鄰兩座交流道中間
+  // 另開一條地面道路，從城市外緣直接穿過高架下方到外側，不接匝道；避開匝道（交流道 ±RAMP_REACH + TAPER）、系統交流道與城市兩端，
+  // 有好幾個空檔挑中心離這邊中間最近的那個、放在空檔正中間；放不下就不開（郊區公路退回接交流道道路）
+  const link = (side: Side, lo: number, hi: number) => {
+    const pad = LINK_WIDTH / 2 + LINK_CLEAR;
+    const taken = (exits.get(side) ?? []).map((c): [number, number] => [c - RAMP_REACH - TAPER - pad, c + RAMP_REACH + TAPER + pad]);
+    const ko = keepOut.get(side);
+    if (ko) taken.push([ko[0] - pad, ko[1] + pad]);
+    taken.sort((p, q) => p[0] - q[0]);
+    const gaps: [number, number][] = [];
+    let from = lo + LINK_EDGE;
+    for (const [a, b] of taken) {
+      if (a >= from) gaps.push([from, a]);
+      from = Math.max(from, b);
+    }
+    if (hi - LINK_EDGE >= from) gaps.push([from, hi - LINK_EDGE]);
+    const mid = (lo + hi) / 2;
+    const c = gaps.map(([a, b]) => (a + b) / 2).reduce<number | null>((best, m) => (best === null || Math.abs(m - mid) < Math.abs(best - mid) ? m : best), null);
+    if (c === null) return;
+    const { P, cityEdge, farEnd } = sideFrame(side);
+    ribbons.push(ribbon('link', [P(c, cityEdge), P(c, farEnd)], [0, 0], LINK_WIDTH));
+  };
+  link('n', city.minX, city.maxX);
+  link('s', city.minX, city.maxX);
+  link('w', city.minZ, city.maxZ);
+  link('e', city.minZ, city.maxZ);
   const e = DECK_WIDTH / 2;
   const outer = { minX: -hx - e, maxX: hx + e, minZ: -hz - e, maxZ: hz + e };
   const fit = (b: Box) => {
