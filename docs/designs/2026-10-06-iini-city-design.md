@@ -106,7 +106,7 @@
 | S48 | 每款車都看得到 | DONE | S45 | 路上每一款車的數量差不多（30 台、8 款就是每款 3～4 台），跑車不會只有一台、被撞爛就整座城找不到 | ce88595.. |
 | S49 | 跟隨別人的視角 | DONE | S32 | 俯瞰時，左上在線名單裡在城裡的人旁邊有「跟隨」，按了鏡頭跟在他身後；再按一次、按 Esc、他離開或回俯瞰、自己走進城市就停止，鏡頭回到原本的俯瞰位置 | 050be7d.. |
 | S50 | 前往聖地的路各有變化、每座聖地一位 NPC | TODO | S38 | 五座聖地從外環進去的路各不相同：山寺髮夾彎（既有）、媽祖廟穿過牌樓與燈籠走拱橋過水池、教堂林蔭 S 彎接噴水池圓環、神社窄路穿過千本鳥居、金字塔沙丘起伏可以飛起來且有陷沙減速；每座聖地站一位穿著符合風格的 NPC（廟公、僧人、神父、巫女、祭司），走近會面向你打招呼，做儀式時會回應 | |
-| S51 | 工單操作優化：快速修改、新增、篩選 | IN_PROGRESS | S3, S4, S8 | 單清單直接改狀態／優先度／負責人，Backlog 直接改負責人與指派給我；新增可填負責人／優先度／Sprint 並連續建單；快捷篩選、清除與保留條件；負責人可複選含未指派，權限與即時同步照常 | 4d3aebe.. |
+| S51 | 工單操作優化：快速修改、新增、篩選 | DONE | S3, S4, S8 | 單清單直接改狀態／優先度／負責人，Backlog 直接改負責人與指派給我；新增可填負責人／優先度／Sprint 並連續建單；快捷篩選、清除與保留條件；負責人可複選含未指派，權限與即時同步照常 | 4d3aebe..b35db0c |
 | S52 | 遊玩模式開關 | DONE | S38 | build 時沒設 `VITE_PLAY_MODE`（或不是 `on`）：城市只能俯瞰，房子、城裡道路、樹、路燈照常，點房子開單、篩選、圖例可用；路上沒有車、飛機、直升機、販賣機、零食、武器店，高架、機場、郊區外環與聖地不出現，沒有走進城市、在線名單、聊天、手機、小地圖、選角色。設 `on` build 出來跟現在完全一樣 | 4d3aebe.. |
 
 - 狀態只有 `TODO`、`IN_PROGRESS`、`BLOCKED`、`DONE`；同一時間最多一段 `IN_PROGRESS`
@@ -979,7 +979,7 @@ S42 code review 後（2026-11-02）：沒有 Critical／Important；標籤選項
   - commit：`feat: 工單清單支援直接修改常用欄位（S51-1）`
 - **S51-2** 新增工單選填欄位與連續建立
   - 檔案：`web/src/issues/IssueCreateModal.vue`、`web/src/views/IssueListView.vue`、`web/src/views/BacklogView.vue`（共用新增元件事件）、`web/src/api/issues.ts`、`web/src/api/sprints.ts`；若新增 API 尚不接受欄位，再補 `api/internal/issue/handlers.go` 與 `docs/api.md`；受影響目錄及上層 `CLAUDE.md`。
-  - 驗證：前端測試與 build；在開發庫 `iini` 用 Playwright 驗證兩種建立方式、選填值持久化、連續建立不跳走、類型／父層／Sprint 規則、失敗保留草稿與防重送；確認清單與 Backlog 原有新增流程。涉及後端時按專案流程重建 API、跑 Go 檢查並用 curl 驗證。不得在 `iini_jira` 測新增。
+  - 驗證：前端測試與 build；在隔離測試庫 `iini_test_s51_browser` 用 Playwright 驗證兩種建立方式、選填值持久化、連續建立不跳走、類型／父層／Sprint 規則、失敗保留草稿與防重送；確認清單與 Backlog 原有新增流程。涉及後端時按專案流程重建 API、跑 Go 檢查並用 curl 驗證。不得在 `iini_jira` 測新增。
   - commit：`feat: 新增工單支援常用欄位與連續建立（S51-2）`
 - **S51-3** API 支援負責人複選查詢
   - 檔案：`api/internal/issue/handlers.go`、`api/internal/issue/issue_test.go`、`docs/api.md`；受影響目錄及上層 `CLAUDE.md`。
@@ -988,7 +988,7 @@ S42 code review 後（2026-11-02）：沒有 Critical／Important；標籤選項
 - **S51-4** 單清單快速篩選、負責人複選與條件保留，Backlog 與看板同步複選
   - 檔案：`web/src/views/IssueListView.vue`、`web/src/issues/`（篩選序列化／偏好 helper 視需要新增）、`web/src/api/issues.ts`、`web/src/views/BacklogView.vue`、`web/src/views/BoardView.vue`、`web/src/sprints/filter.ts`、`web/src/sprints/filter.test.ts`；受影響目錄及上層 `CLAUDE.md`。
   - 驗證：前端測試與 build；Playwright 驗證多人 OR、搭配其他條件 AND、未指派混選、我的快捷切換、清除全部、換頁／重新整理恢復、帳號隔離、已移除選項處理、檢視者操作；確認分組與詳情連結照常；Backlog 與看板多人／未指派／我的混選、清空恢復，區塊總張數與點數不受篩選影響。
-  - commit：`feat: 工單清單加入快捷篩選與負責人複選（S51-4）`
+  - commit：`feat: 工單清單加入快捷篩選並同步看板與 Backlog 複選（S51-4）`
 
 驗證規劃：實作時沿用專案每段開工記起點、commit、簡化、審查、整合驗證與文件維護流程。本段已開工；上述為驗收情境。沿用 `filter.test.ts` 更新負責人多選的既有案例，API 以 `TestAssigneeMultiFilter` 覆蓋多人與未指派查詢。
 
@@ -1011,6 +1011,8 @@ S42 code review 後（2026-11-02）：沒有 Critical／Important；標籤選項
   - 檔案：`web/src/issues/PersonLabel.vue`、`web/src/issues/usePersonLabel.ts`、負責人選擇器／新增／詳情、單清單／Backlog／看板／城市的負責人選單，及各層 `CLAUDE.md`。
   - 驗證：前端既有測試與 build；Playwright 驗證自選色、預設色、即時改色、選項與選定值／多選標籤一致，以及指派給我選項無圓點。
   - commit：`feat: 負責人選單與姓名顯示個人配色圓點（S51-7）`
+
+S51 收尾（2026-11-02）：簡化器整理單清單選單處理與新增表單；程式審查找出 Backlog 同列修改與背景重抓的競態，已將優先度、Sprint、負責人統一由 `patchRow` 處理並鎖住儲存中的列，修正後複審無 Critical／Important。實際驗收使用隔離庫 `iini_test_s51_browser`：前端 37 個測試檔、259 項測試與 build 通過；Go `gofmt -l .`、`go vet ./...`、`go test ./...` 通過；curl 驗證單人／多人／未指派及非法負責人參數；Playwright 驗證清單、Backlog、看板的複選及原有統計、三欄快速修改與慢速請求、連續新增與失敗保留、檢視者唯讀、指派給我選單、類型標籤及使用者配色圓點。提交先 rebase 最新 `origin/main`，保留並整合 S52 的遊玩模式改動；本機 `http://127.0.0.1:5174/` 持續提供手動驗收。
 
 ### S52 遊玩模式開關
 
