@@ -170,6 +170,7 @@ const deathCause = ref<DeathCause | null>(null);
 const dead = computed(() => deathCause.value !== null);
 // 頂樓跳傘（S36）：門口、頂樓、空中的提示；搭電梯時畫面變暗、中間的樓層數字跳到頂樓（下樓反過來）
 const towerHint = ref<TowerHint>(null);
+const followId = ref<number | null>(null); // 跟隨中的人（S49，場景的 follow 事件設）
 const riding = computed(() => (towerHint.value?.phase === 'up' || towerHint.value?.phase === 'down' ? towerHint.value : null));
 const elevatorFloor = ref(1);
 let elevatorFrame = 0;
@@ -231,7 +232,8 @@ onMounted(async () => {
       hp.value = h;
       if (hurt) hurtFlash.value++;
     },
-    tower: (h) => (towerHint.value = h)
+    tower: (h) => (towerHint.value = h),
+    follow: (id) => (followId.value = id)
   });
   if (import.meta.env.DEV) (window as unknown as { __city: CityScene }).__city = scene.value;
   scene.value.setTheme(theme.isDark);
@@ -352,6 +354,8 @@ function setMap(open: boolean) {
 }
 function onPhoneKey(e: KeyboardEvent) {
   if (isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  // 跟隨中 Esc 停止（S49）；詳細面板開著時 Esc 先給面板
+  if (e.code === 'Escape' && followId.value !== null && !openKey.value) return scene.value?.follow(null);
   // Enter 開聊天（詳細面板開著、選落腳點時不行）；輸入框裡的 Enter 由 CityChat 自己處理，焦點在按鈕、連結上的 Enter 照常按下去
   const onControl = e.target instanceof Element && !!e.target.closest('button, a, [role="button"]');
   if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !onControl && !chatOpen.value && !openKey.value && cityMode.value !== 'choose') {
@@ -413,7 +417,8 @@ const onlineVersion = ref(0);
 const MODE_LABELS: Partial<Record<PeerMode, string>> = { orbit: '俯瞰', walk: '走路', drive: '開車', heli: '直升機', ride: '搭直升機', carride: '搭車', plane: '開飛機' };
 const roster = computed(() => {
   void onlineVersion.value;
-  return [...online].map(([id, p]) => ({ id, name: people.nameOf(p.user), mode: MODE_LABELS[p.mode] })).sort((a, b) => a.name.localeCompare(b.name));
+  // canFollow：在城裡的才跟得到（俯瞰的人在城裡沒有位置）
+  return [...online].map(([id, p]) => ({ id, name: people.nameOf(p.user), mode: MODE_LABELS[p.mode], canFollow: p.mode !== 'orbit' })).sort((a, b) => a.name.localeCompare(b.name));
 });
 function dropPeer(id: number) {
   if (online.delete(id)) onlineVersion.value++;
@@ -673,8 +678,19 @@ onBeforeUnmount(offChange);
 
         <aside v-if="roster.length" class="online" aria-label="在線" data-testid="city-online">
           <div class="legend-title">在線 {{ roster.length }} 人</div>
-          <div v-for="r in roster" :key="r.id">
+          <div v-for="r in roster" :key="r.id" class="online-row">
             {{ r.name }}<span class="online-mode"> · {{ r.mode }}</span>
+            <!-- 跟隨（S49，使用者決定只在俯瞰時）：鏡頭跟在他身後，再按一次或 Esc 停止 -->
+            <button
+              v-if="cityMode === 'orbit' && (r.canFollow || followId === r.id)"
+              type="button"
+              class="follow-btn"
+              :aria-pressed="followId === r.id"
+              :data-testid="`follow-${r.id}`"
+              @click="scene?.follow(followId === r.id ? null : r.id)"
+            >
+              {{ followId === r.id ? '停止跟隨' : '跟隨' }}
+            </button>
           </div>
         </aside>
 
@@ -1088,6 +1104,33 @@ onBeforeUnmount(offChange);
 }
 .online-mode {
   color: var(--iini-text-muted);
+}
+.online-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+/* 名單整塊不攔滑鼠（不擋下面的城市），只有按鈕要點得到 */
+.follow-btn {
+  pointer-events: auto;
+  margin-left: auto;
+  padding: 0 8px;
+  font-size: 11px;
+  line-height: 18px;
+  border-radius: 9px;
+  border: 1px solid var(--iini-border);
+  background: var(--iini-card);
+  color: var(--iini-text-strong);
+  cursor: pointer;
+}
+.follow-btn[aria-pressed='true'] {
+  background: var(--iini-accent);
+  border-color: var(--iini-accent);
+  color: #fff;
+}
+.follow-btn:focus-visible {
+  outline: 2px solid var(--iini-accent);
+  outline-offset: 1px;
 }
 .legend-title {
   font-weight: 700;

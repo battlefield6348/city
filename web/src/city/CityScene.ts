@@ -116,6 +116,9 @@ const CHASE_DISTANCE = 2.6;
 const CHASE_HEIGHT = 0.9;
 const CHASE_LOOK_AHEAD = 2;
 const MOTO_CHASE = 0.7; // 騎摩托車時鏡頭距離、高度乘多少（S43：車又矮又小，照汽車的距離整台縮在畫面底下被提示擋住）
+const FOLLOW_NEAR = { back: 2.4, up: 1.1 }; // 跟隨走路、開車的人時鏡頭在他身後多遠、多高（S49）
+const FOLLOW_FAR = { back: 5, up: 2 }; // 跟隨開直升機、飛機（含搭直升機）的人
+const FOLLOW_SPEED = 4; // 鏡頭每秒靠過去幾成
 const CHASE_LOOK_DOWN = 0.4; // 追車鏡頭看的點比眼睛低多少
 const CAR_CHASE = 0.85; // 開汽車時（S47：S46 換成寫實比例的車，車高從約 0.65 變約 0.35，使用者問視角要不要跟著調）
 const KNOCK_KEEP = 0.5; // 撞開別的車後自己剩幾成速度
@@ -724,6 +727,8 @@ export interface CitySceneEvents {
   tower: (hint: TowerHint) => void;
   // 打中人（S35 射擊回饋）：kill 是打完一秒內看到他倒地
   hitMarker: (kill: boolean) => void;
+  // 跟隨別人的視角（S49）：開始給他的連線編號，停止（含他離開、自己走進城市）給 null
+  follow: (id: number | null) => void;
 }
 
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
@@ -1014,6 +1019,8 @@ export class CityScene {
   private jumpV = 0;
   private walkArea: Box | null = null;
   private orbitPose: { position: THREE.Vector3; target: THREE.Vector3 } | null = null;
+  // 跟隨別人（S49，使用者決定只在俯瞰時）：跟誰、開始前的俯瞰鏡頭（停止時放回去）
+  private following: { id: number; from: { position: THREE.Vector3; target: THREE.Vector3 } } | null = null;
   // 人站的位置（眼睛高度）：第一人稱鏡頭就在這裡，第三人稱鏡頭在它後上方
   private eye = new THREE.Vector3();
   private mapLook = new THREE.Vector3();
@@ -1436,6 +1443,7 @@ export class CityScene {
   removePeer(id: number) {
     const p = this.peers.get(id);
     if (!p) return;
+    if (this.following?.id === id) this.follow(null); // 他離開城市或回俯瞰：停止跟隨
     if (p.state.mode === 'heli') this.takeHeliFrom(p);
     if (p.state.mode === 'plane') this.takePlaneFrom(p);
     this.dropPeerHeli(p);
@@ -1754,8 +1762,50 @@ export class CityScene {
   }
 
   /** 「走進城市」：等使用者在俯瞰畫面點一處地面（還是可以拖曳旋轉找位置）。城市還沒載入時不理會。 */
+  /**
+   * 跟隨別人的視角（S49）：只在俯瞰、沒在飛行時（使用者決定：走路、開車時人還在路上，鏡頭跑去別處會被撞、被打卻看不到）。
+   * 鏡頭在他身後跟著（看他在走路、開車還是開直升機、飛機決定遠近），不能拖曳旋轉；null 停止，鏡頭放回開始前的俯瞰位置。
+   * shortcut：只能看他身後，不能繞著看；看到的不是他畫面上的視角（狀態沒送他的鏡頭方向）
+   */
+  follow(id: number | null) {
+    if (id === null) {
+      const f = this.following;
+      if (!f) return;
+      this.following = null;
+      this.camera.position.copy(f.from.position);
+      this.controls.target.copy(f.from.target);
+      this.controls.enabled = true;
+      this.controls.update();
+      this.events.follow(null);
+      return;
+    }
+    if (this.mode !== 'orbit' || this.flight || !this.peers.has(id)) return;
+    const from = this.following?.from ?? { position: this.camera.position.clone(), target: this.controls.target.clone() };
+    this.following = { id, from };
+    this.controls.enabled = false;
+    this.events.follow(id);
+  }
+
+  // 跟隨中每格：鏡頭往他身後（照他朝的方向）平滑靠過去，看他前面一點
+  private updateFollow(dt: number) {
+    const p = this.peers.get(this.following!.id);
+    if (!p) return this.follow(null);
+    const { x, z, heading } = p.shown;
+    const m = p.state.mode;
+    const far = m === 'heli' || m === 'plane' || m === 'ride';
+    const y = (m === 'drive' || m === 'carride' ? 0 : this.groundAt(p.shown, p.state.level ?? undefined)) + p.lift;
+    const back = far ? FOLLOW_FAR.back : FOLLOW_NEAR.back;
+    const up = far ? FOLLOW_FAR.up : FOLLOW_NEAR.up;
+    const f = { x: Math.sin(heading), z: Math.cos(heading) };
+    const want = new THREE.Vector3(x - f.x * back, y + up, z - f.z * back);
+    this.camera.position.lerp(want, Math.min(1, dt * FOLLOW_SPEED));
+    this.camera.lookAt(x + f.x * 2, y + 0.3, z + f.z * 2);
+    this.updateSigns();
+  }
+
   chooseLanding() {
     if (this.mode !== 'orbit' || this.flight || !this.walkArea) return;
+    this.follow(null);
     this.setMode('choose');
   }
 
@@ -5438,6 +5488,7 @@ export class CityScene {
     else if (this.mode === 'walk' && this.dead !== null) this.updateDeath(dt);
     else if (this.mode === 'walk' && this.tower) this.updateTower(dt, now);
     else if (this.mode === 'walk') this.walk(dt);
+    else if (this.following) this.updateFollow(dt);
     else this.controls.update();
     // 死亡畫面慢動作（S33）：只有自己一個人在城裡時才放慢世界——有別人時車流是共用的，放慢會拖到大家（主機）或被主機的車流一直拉回去
     const slow = this.dead !== null ? DEATH_SLOWMO : this.wheel ? WHEEL_SLOWMO : 1;
