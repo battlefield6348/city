@@ -332,6 +332,7 @@ const sanctuary = ref<SiteKind | null>(null);
 const blessLeft = ref(0);
 let blessTimer: ReturnType<typeof setInterval> | undefined;
 watch(templeOpen, (k) => {
+  scene.value?.setRiteView(!!k); // 面板開著時鏡頭轉到人物前側方（S38）
   clearInterval(blessTimer);
   if (!k) return;
   const tick = () => (blessLeft.value = scene.value?.blessCooldown(k) ?? 0);
@@ -794,6 +795,7 @@ onBeforeUnmount(offChange);
           @sit="sitPew"
           :bless-left="blessLeft"
           @bless="bless"
+          @pose="(k: RiteKind) => scene?.startRite(k)"
           @close="templeOpen = null"
         />
         <CityShrine
@@ -805,6 +807,7 @@ onBeforeUnmount(offChange);
           @open="(k: string) => overlayOpenIssue(k)"
           :bless-left="blessLeft"
           @bless="bless"
+          @pose="(k: RiteKind) => scene?.startRite(k)"
           @close="templeOpen = null"
         />
         <CityPyramid
@@ -816,6 +819,7 @@ onBeforeUnmount(offChange);
           @open="(k: string) => overlayOpenIssue(k)"
           :bless-left="blessLeft"
           @bless="bless"
+          @pose="(k: RiteKind) => scene?.startRite(k)"
           @close="templeOpen = null"
         />
         <div v-if="cityMode === 'walk' && !locked && !phoneOpen && !mapOpen && !shopOpen && !templeOpen && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>

@@ -7,6 +7,8 @@
 import { CHURCH_D, CHURCH_INTERIOR, CHURCH_W } from './church';
 import { DECK_WIDTH, highwayHeight, ringOffset, type Highway, type Side } from './highway';
 import type { CityLayout } from './layout';
+import { MAZU_INTERIOR } from './mazu';
+import { SANSA_INTERIOR } from './sansa';
 import { pyramidParts } from './pyramid';
 import { shrineParts } from './shrine';
 import { walkBounds, type Box, type Point } from './walk';
@@ -444,6 +446,8 @@ export function siteToWorld(z: Plaza, p: Point): Point {
 const SHRINE_PARTS = shrineParts();
 const PYRAMID_PARTS = pyramidParts();
 export const SITE_INTERIOR: Partial<Record<SiteKind, { walls: Box[]; props: Box[] }>> = {
+  mazu: MAZU_INTERIOR,
+  sansa: SANSA_INTERIOR,
   church: CHURCH_INTERIOR,
   shrine: { walls: SHRINE_PARTS.walls, props: [] },
   pyramid: { walls: PYRAMID_PARTS.walls, props: [] }
@@ -474,4 +478,31 @@ export function siteBoxes(s: Suburbs, radius: number, use: 'walk' | 'drive' | 'c
 export function onSuburbRoad(s: Suburbs, p: Point, city: Box): boolean {
   if (plazaAt(s, p) || inBox(p, city)) return false;
   return inCountry(s, p) || segments(s).some(([a, b, h]) => nearest(a, b, p).d <= h);
+}
+
+// 腹地的地面（使用者選）：金字塔沙漠、山寺森林、神社竹林、教堂草地、媽祖廟石子路
+export type Ground = 'desert' | 'forest' | 'bamboo' | 'grass' | 'gravel';
+export const SITE_GROUND: Record<SiteKind, Ground> = { pyramid: 'desert', sansa: 'forest', shrine: 'bamboo', church: 'grass', mazu: 'gravel' };
+
+/**
+ * 森林、竹林的植物位置：腹地（三角形）裡固定種子撒點，避開平台方框（建築與停車場）外 1、公路兩側 1、星形邊 1，
+ * 彼此至少隔 gap。只是畫的，不擋人車。
+ */
+export function plantSpots(s: Suburbs, z: Plaza, count: number, gap: number, seed = 1): Point[] {
+  let x = seed >>> 0 || 1;
+  const rand = () => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  const [a, b, c] = z.area as [Point, Point, Point];
+  const out: Point[] = [];
+  for (let tries = 0; out.length < count && tries < count * 30; tries++) {
+    let u = rand();
+    let v = rand();
+    if (u + v > 1) [u, v] = [1 - u, 1 - v];
+    const p = { x: a.x + (b.x - a.x) * u + (c.x - a.x) * v, z: a.z + (b.z - a.z) * u + (c.z - a.z) * v };
+    if (inBox(p, { minX: z.box.minX - 1, maxX: z.box.maxX + 1, minZ: z.box.minZ - 1, maxZ: z.box.maxZ + 1 })) continue;
+    if (nearestEdge(s.star, p).d < 1) continue;
+    if (s.roads.some((r) => roadDist(r.pts, p) < r.w / 2 + 1)) continue;
+    if (out.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < gap)) continue;
+    out.push(p);
+  }
+  return out;
 }

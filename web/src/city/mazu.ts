@@ -1,6 +1,7 @@
 // 媽祖廟的儀式（S38-2，使用者決定）：擲筊、求籤（籤詩自編，不抄傳統六十甲子籤）、金爐、光明燈。
 // 工單互動只讀不寫：求籤附一張「今日宜處理」的單、金爐燒本週結掉的單；不綁單也照樣能拜。純函式，不碰 Three.js。
 import type { IssuePriority, IssueSummary } from '@/api/issues';
+import type { Box } from './walk';
 
 // 擲筊：一平一凸是聖筊（同意），兩平是笑筊（神明笑而不答），兩凸是陰筊（不同意）
 export type Jiao = 'holy' | 'laugh' | 'yin';
@@ -90,3 +91,20 @@ export function parseLamps(data: unknown): Lamp[] | null {
 }
 
 export const packLamps = (lamps: Lamp[]): [number, string, number][] => lamps.map((l) => [l.user, l.label, Math.round(l.until)]);
+
+// 可步入的正殿：建築自身座標，正面 +z、原點在地面中央；純資料供模型與碰撞共用。
+
+export const MAZU_HALL = { w: 7.6, back: -2.7, front: 1.5, wall: 0.2, h: 2.2, doorW: 1.2, doorH: 1.7, floor: 0 };
+export const MAZU_ALTAR = { x: 0, z: -1.9, w: 2.2, d: 0.65, h: 0.45 };
+const hall = MAZU_HALL;
+const altar = MAZU_ALTAR;
+export const MAZU_INTERIOR: { walls: Box[]; props: Box[] } = {
+  walls: [
+    { minX: -hall.w / 2, maxX: -hall.w / 2 + hall.wall, minZ: hall.back, maxZ: hall.front },
+    { minX: hall.w / 2 - hall.wall, maxX: hall.w / 2, minZ: hall.back, maxZ: hall.front },
+    { minX: -hall.w / 2, maxX: hall.w / 2, minZ: hall.back, maxZ: hall.back + hall.wall },
+    { minX: -hall.w / 2, maxX: -hall.doorW / 2, minZ: hall.front - hall.wall, maxZ: hall.front },
+    { minX: hall.doorW / 2, maxX: hall.w / 2, minZ: hall.front - hall.wall, maxZ: hall.front }
+  ],
+  props: [{ minX: altar.x - altar.w / 2, maxX: altar.x + altar.w / 2, minZ: altar.z - altar.d / 2, maxZ: altar.z + altar.d / 2 }]
+};

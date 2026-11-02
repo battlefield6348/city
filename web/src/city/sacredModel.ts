@@ -2,6 +2,9 @@
 // 正面朝 +z，原點在地面中央；大小照 suburbs.ts 的 SITE_SIZE（1 ≈ 3.75 公尺）。
 import * as THREE from 'three';
 
+import { MAZU_ALTAR, MAZU_HALL, MAZU_INTERIOR } from './mazu';
+import { SANSA_ALTAR, SANSA_HALL, SANSA_INTERIOR } from './sansa';
+
 export function box(g: THREE.Group, w: number, h: number, d: number, color: string, x: number, y: number, z: number) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
   m.position.set(x, y, z);
@@ -60,14 +63,16 @@ const LAMP_ON = '#ffd25a';
 /** 媽祖廟：石基、朱紅廊柱、紅瓦屋頂、燕尾屋脊（兩端翹起）、正中寶珠，門前天公爐、兩盞紅燈籠；右前方金爐、左前方光明燈架。 */
 export function makeMazu(lampCount: number): MazuModel {
   const g = new THREE.Group();
-  box(g, 9, 0.3, 6, '#b9ab96', 0, 0.15, 0);
-  box(g, 1.6, 0.15, 0.8, '#b9ab96', 0, 0.075, 3.3); // 台階
-  box(g, 7.6, 1.9, 4.2, '#efe2c8', 0, 1.25, -0.6);
-  for (let i = 0; i < 6; i++) post(g, 0.13, 1.9, '#b8241c', -3.4 + i * 1.36, 0.3, 2.0);
-  for (const x of [-2.2, 0, 2.2]) {
-    box(g, 1.1, 1.45, 0.06, '#b3261e', x, 1.03, 1.52); // 三川門
-    box(g, 0.08, 1.45, 0.07, '#d9a730', x, 1.03, 1.54); // 門縫金邊
-  }
+  box(g, 9, 0.3, 6, '#b9ab96', 0, -0.15, 0); // 石基頂面齊平台，行走高度沿用地面
+  box(g, 1.6, 0.15, 0.8, '#b9ab96', 0, -0.075, 3.3); // 入口石板
+  for (const b of MAZU_INTERIOR.walls) box(g, b.maxX - b.minX, MAZU_HALL.h, b.maxZ - b.minZ, '#efe2c8', (b.minX + b.maxX) / 2, MAZU_HALL.floor + MAZU_HALL.h / 2, (b.minZ + b.maxZ) / 2);
+  box(g, MAZU_HALL.doorW, MAZU_HALL.h - MAZU_HALL.doorH, MAZU_HALL.wall, '#b3261e', 0, MAZU_HALL.floor + (MAZU_HALL.h + MAZU_HALL.doorH) / 2, MAZU_HALL.front - MAZU_HALL.wall / 2);
+  for (const x of [-3.4, -2.2, 2.2, 3.4]) post(g, 0.1, 1.9, '#b8241c', x, 0.3, 1.4);
+  box(g, MAZU_ALTAR.w, MAZU_ALTAR.h, MAZU_ALTAR.d, '#9a3020', 0, MAZU_HALL.floor + MAZU_ALTAR.h / 2, MAZU_ALTAR.z);
+  // 神像坐在神桌後側，身披紅袍、頭戴金冠，朝向入口。
+  box(g, 0.5, 0.55, 0.3, '#b8241c', 0, MAZU_ALTAR.h + 0.275, MAZU_ALTAR.z - 0.1);
+  post(g, 0.16, 0.24, '#d9a730', 0, MAZU_ALTAR.h + 0.55, MAZU_ALTAR.z - 0.1);
+  box(g, 0.4, 0.14, 0.32, '#d9a730', 0, MAZU_ALTAR.h + 0.86, MAZU_ALTAR.z - 0.1);
   box(g, 1.8, 0.42, 0.06, '#d9a730', 0, 2.0, 1.55); // 匾額
   box(g, 9.4, 0.16, 6.2, '#7a2a1d', 0, 2.28, -0.2); // 屋簷
   gable(g, 9.0, 1.15, 5.8, '#c8462c', 2.36, -0.2);
@@ -125,14 +130,18 @@ export function lightLamps(lamps: THREE.Mesh[], lit: number) {
   });
 }
 
-/** 山寺：高石台與台階、白牆、紅褐木柱、簷下青綠彩繪（丹青）、灰瓦廡殿頂、四角起翹。 */
+/** 山寺：齊平台的石台與入口石板、白牆、紅褐木柱、簷下青綠彩繪（丹青）、灰瓦廡殿頂、四角起翹。 */
 export function makeSansa(): THREE.Group {
   const g = new THREE.Group();
-  box(g, 8, 0.6, 6, '#a7a297', 0, 0.3, 0);
-  for (let k = 0; k < 3; k++) box(g, 2.0, 0.2, 0.35, '#a7a297', 0, 0.1 + k * 0.2, 3.35 - k * 0.3);
-  box(g, 6.2, 1.7, 4.0, '#efe7d3', 0, 1.45, -0.4);
-  for (let i = 0; i < 5; i++) post(g, 0.12, 1.7, '#7a2f22', -2.8 + i * 1.4, 0.6, 1.7);
-  for (const x of [-1.4, 0, 1.4]) box(g, 1.0, 1.3, 0.06, '#8a3a24', x, 1.3, 1.62); // 格子門
+  box(g, 8, 0.6, 6, '#a7a297', 0, -0.3, 0); // 石台頂面齊 HILL 平台
+  for (let k = 0; k < 3; k++) box(g, 2.0, 0.2, 0.35, '#a7a297', 0, -0.1, 3.35 - k * 0.3);
+  for (const b of SANSA_INTERIOR.walls) box(g, b.maxX - b.minX, SANSA_HALL.h, b.maxZ - b.minZ, '#efe7d3', (b.minX + b.maxX) / 2, SANSA_HALL.floor + SANSA_HALL.h / 2, (b.minZ + b.maxZ) / 2);
+  box(g, SANSA_HALL.doorW, SANSA_HALL.h - SANSA_HALL.doorH, SANSA_HALL.wall, '#8a3a24', 0, SANSA_HALL.floor + (SANSA_HALL.h + SANSA_HALL.doorH) / 2, SANSA_HALL.front - SANSA_HALL.wall / 2);
+  for (const x of [-2.8, -1.4, 1.4, 2.8]) post(g, 0.1, 1.7, '#7a2f22', x, 0.6, 1.5);
+  box(g, SANSA_ALTAR.w, SANSA_ALTAR.h, SANSA_ALTAR.d, '#7a2f22', 0, SANSA_HALL.floor + SANSA_ALTAR.h / 2, SANSA_ALTAR.z);
+  box(g, 0.65, 0.18, 0.4, '#d9ad49', 0, SANSA_ALTAR.h + 0.09, SANSA_ALTAR.z);
+  post(g, 0.22, 0.45, '#d9ad49', 0, SANSA_ALTAR.h + 0.18, SANSA_ALTAR.z);
+  post(g, 0.14, 0.22, '#d9ad49', 0, SANSA_ALTAR.h + 0.63, SANSA_ALTAR.z);
   box(g, 6.8, 0.28, 4.6, '#2e7d6b', 0, 2.42, -0.4); // 丹青
   box(g, 6.8, 0.08, 4.6, '#c8433a', 0, 2.26, -0.4);
   box(g, 7.6, 0.12, 5.4, '#565b61', 0, 2.62, -0.4); // 屋簷

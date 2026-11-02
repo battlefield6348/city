@@ -12,7 +12,7 @@ import { playSacred } from './sacredSound';
 import { BOW_DONE, BOW_STEPS, drawOmikuji, EMA_MAX, EMA_WISH, loadEmas, OMIKUJI, omikujiPick, saveEmas, type Ema } from './shrine';
 
 const props = defineProps<{ issues: IssueSummary[]; me: number | null; blessLeft: number }>();
-const emit = defineEmits<{ rite: [act: 'bell' | 'coin' | 'tie']; ema: [count: number]; bless: []; open: [key: string]; close: [] }>();
+const emit = defineEmits<{ rite: [act: 'bell' | 'coin' | 'tie']; pose: [kind: 'bow' | 'palms']; ema: [count: number]; bless: []; open: [key: string]; close: [] }>();
 
 type Tab = 'bow' | 'kuji' | 'ema';
 const TABS: [Tab, string][] = [
@@ -35,7 +35,10 @@ function bow() {
   // 音效（S38-7）：搖鈴、拍手、投賽錢
   if (s.act === 'bell') playSacred('shrineBell');
   else if (s.act === 'coin') playSacred('bead', { gain: 0.7 });
+  // 角色動作（S38，大家看得到）：拜是鞠躬、拍手是合掌
+  if (s.button.includes('拜')) emit('pose', 'bow');
   if (s.button === '拍手') {
+    emit('pose', 'palms');
     claps.value++;
     playSacred('clap');
   }
@@ -169,11 +172,11 @@ function takeDown(key: string) {
   position: absolute;
   z-index: 4;
   top: 50%;
-  left: 50%;
+  right: 16px;
   width: min(400px, calc(100% - 32px));
   max-height: calc(100% - 32px);
   overflow: auto;
-  transform: translate(-50%, -50%);
+  transform: translateY(-50%); /* 靠右：中間留給角色的參拜動作（S38） */
   background: var(--iini-card);
   border: 1px solid var(--iini-border);
   border-radius: 12px;

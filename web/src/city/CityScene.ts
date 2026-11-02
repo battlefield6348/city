@@ -30,7 +30,7 @@ import { VEND_CHANCE, VEND_COOLDOWN, VEND_HALF, vendBoxes, vendOut, vendSpots, t
 import type { Kill } from './kills';
 import { HELI_SEATS, STILL, approach, motionOf, predict, type AvatarPose, type Motion, type PeerState, type PeerWire } from './peers';
 import { blessLeft } from './blessing';
-import { type Hill, MOAT_W, offsetStar, onGrass, slopeY, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_NAMES, SITE_SIZE, suburbHeight, suburbsFor, type SiteKind, type Suburbs } from './suburbs';
+import { type Ground, type Hill, MOAT_W, plantSpots, type Plaza, SITE_GROUND, offsetStar, onGrass, slopeY, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_NAMES, SITE_SIZE, suburbHeight, suburbsFor, type SiteKind, type Suburbs } from './suburbs';
 import { JIAO_LABELS, MAX_LAMPS } from './mazu';
 import { lightLamps, makeMazu, makeSansa, type MazuModel } from './sacredModel';
 import { MAX_CANDLES, nearestSeat, PEW_SEATS } from './church';
@@ -209,6 +209,11 @@ const MUD_MAX = 160;
 const MUD_LIFE = 0.9;
 const MUD_RATE = 5; // 每單位車速每秒濺幾顆
 const MUD_GRAVITY = 12;
+// 聖地面板開著時的鏡頭（S38）：人物前方、左手邊、高度，往右轉多少弧度讓人物落在畫面左半邊
+const RITE_CAM = { front: 1.1, side: 0.6, up: 0.55, shift: 0.3 };
+// 稜堡腹地的地面顏色（S38，使用者選：SITE_GROUND）
+const GROUND_DAY: Record<Ground, string> = { desert: '#e2c98f', forest: '#4f6b3a', bamboo: '#7d8a4a', grass: '#8fbf5a', gravel: '#c9c2ae' };
+const GROUND_NIGHT: Record<Ground, string> = { desert: '#6b5d40', forest: '#26331d', bamboo: '#3a4024', grass: '#3d5228', gravel: '#56524a' };
 const FLAT_SINK = 0.05; // 爆掉的輪胎那個角往下沉多少（約 19 公分；四個全爆整台貼地）
 const REAR_AXLE = 0.4; // 後輪在車身中心後方多遠（車長約 1.2）
 const REAR_TRACK = 0.22; // 兩個後輪各離中心線多遠（車寬約 0.6）
@@ -1015,6 +1020,7 @@ export class CityScene {
   private fireUntil = 0; // 金爐的火燒到幾秒
   private lampsLit = 0;
   private church: ChurchModel | null = null; // 教堂（S38-3）
+  private riteView = false; // 聖地面板開著（鏡頭轉到人物前側方）
   private candlesLit = 0;
   private shrine: ShrineModel | null = null; // S38-4
   private pyramid: PyramidModel | null = null; // S38-5
@@ -3615,6 +3621,30 @@ export class CityScene {
     if (wait > -1000) window.setTimeout(() => !this.disposed && this.say(id, JIAO_LABELS[jiaoOf(r.seed).jiao]), Math.max(0, wait));
   }
 
+  /**
+   * 聖地面板開著時（S38，使用者回報面板擋住人物、看不到自己的動作）：鏡頭移到人物前側方看著人物，
+   * 人物落在畫面左半邊（面板靠右）；關掉時鏡頭回到人物面向的方向。CityView 照 templeOpen 呼叫。
+   */
+  setRiteView(on: boolean) {
+    if (this.riteView === on) return;
+    this.riteView = on;
+    if (on || !this.avatar) return;
+    const h = this.avatar.root.rotation.y;
+    this.camera.position.copy(this.eye);
+    this.camera.lookAt(this.eye.x + Math.sin(h), this.eye.y, this.eye.z + Math.cos(h));
+  }
+
+  private riteCamera() {
+    const h = this.avatar?.root.rotation.y ?? 0;
+    const f = { x: Math.sin(h), z: Math.cos(h) };
+    const feet = this.eye.y - EYE_HEIGHT - this.jumpY;
+    // 人物前方 RITE_CAM.front、往人物左手邊 RITE_CAM.side（模型 +x 是左），高 RITE_CAM.up；看著胸口再往右轉一點，人物就在左半邊
+    const cam = new THREE.Vector3(this.eye.x + f.x * RITE_CAM.front + f.z * RITE_CAM.side, feet + RITE_CAM.up, this.eye.z + f.z * RITE_CAM.front - f.x * RITE_CAM.side);
+    this.camera.position.copy(cam);
+    this.camera.lookAt(this.eye.x, feet + AVATAR_HEIGHT * 0.6, this.eye.z);
+    this.camera.rotateY(-RITE_CAM.shift);
+  }
+
   // 轉向建築：角色與鏡頭（第三人稱鏡頭在角色背後）
   private faceRite(heading: number) {
     if (this.avatar) this.avatar.root.rotation.y = heading;
@@ -4460,6 +4490,45 @@ export class CityScene {
     });
   }
 
+  // 森林（樹幹加兩層圓錐的針葉樹）、竹林（一叢幾根細長的竹竿加頂上一團葉）：每座固定種子撒點，InstancedMesh，只是畫的不擋人車
+  private plants(s: Suburbs, z: Plaza, kind: 'forest' | 'bamboo', night: boolean): THREE.Group {
+    const out = new THREE.Group();
+    const forest = kind === 'forest';
+    const spots = plantSpots(s, z, forest ? 70 : 90, forest ? 1.3 : 0.9, forest ? 11 : 23);
+    const yAt = (p: Point) => (s.hill && z.y ? slopeY(s.hill, p) : z.y);
+    const lambert = (color: string) => new THREE.MeshLambertMaterial({ color });
+    const parts: { geo: THREE.BufferGeometry; mat: THREE.Material; y: number; per: number; spread: number }[] = forest
+      ? [
+          { geo: new THREE.CylinderGeometry(0.06, 0.08, 0.6, 6), mat: lambert(night ? '#3b2c1f' : '#6b4a2e'), y: 0.3, per: 1, spread: 0 },
+          { geo: new THREE.ConeGeometry(0.55, 1.1, 7), mat: lambert(night ? '#1f3a24' : '#2f6b3a'), y: 1.0, per: 1, spread: 0 },
+          { geo: new THREE.ConeGeometry(0.4, 0.9, 7), mat: lambert(night ? '#244429' : '#3a7d45'), y: 1.5, per: 1, spread: 0 }
+        ]
+      : [
+          { geo: new THREE.CylinderGeometry(0.025, 0.03, 2.2, 5), mat: lambert(night ? '#4d5f2c' : '#8fae4a'), y: 1.1, per: 5, spread: 0.25 },
+          { geo: new THREE.SphereGeometry(0.35, 6, 4), mat: lambert(night ? '#2d4a24' : '#5f9a3e'), y: 2.15, per: 1, spread: 0 }
+        ];
+    let r = 7;
+    const rand = () => ((r = (Math.imul(r, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+    const m4 = new THREE.Matrix4();
+    for (const part of parts) {
+      const mesh = new THREE.InstancedMesh(part.geo, part.mat, spots.length * part.per);
+      let i = 0;
+      for (const p of spots) {
+        const k = 0.8 + ((p.x * 7.3 + p.z * 3.1) % 1 + 1) % 1 * 0.5; // 每棵大小不同（照位置算，各部位一致）
+        for (let n = 0; n < part.per; n++) {
+          const dx = part.spread ? (rand() - 0.5) * 2 * part.spread : 0;
+          const dz = part.spread ? (rand() - 0.5) * 2 * part.spread : 0;
+          const q = { x: p.x + dx, z: p.z + dz };
+          m4.makeScale(k, k, k).setPosition(q.x, yAt(q) + part.y * k, q.z);
+          mesh.setMatrixAt(i++, m4);
+        }
+      }
+      mesh.castShadow = true;
+      out.add(mesh);
+    }
+    return out;
+  }
+
   private dropSuburbs() {
     this.mazu = null;
     this.church = null;
@@ -4496,24 +4565,26 @@ export class CityScene {
     water.position.y = -0.005;
     g.add(water);
     if (s.hill) g.add(this.hillMesh(s.hill, new THREE.MeshLambertMaterial({ color: night ? '#2c3d26' : '#6f8f4e', side: THREE.DoubleSide })));
-    // 稜堡腹地鋪碎石；山寺那座只鋪坡下與山頂兩塊平地，坡面留草
-    const gravel = lambert(night ? '#56524a' : '#c9c2ae');
-    const pave = (poly: Point[], y: number) => {
+    // 稜堡腹地照聖地換地面（使用者選 SITE_GROUND）；山寺那座只鋪坡下與山頂兩塊平地，坡面留山的顏色
+    const groundMat = (k: SiteKind) => lambert((night ? GROUND_NIGHT : GROUND_DAY)[SITE_GROUND[k]]);
+    const pave = (poly: Point[], y: number, mat: THREE.Material) => {
       if (poly.length < 3) return;
-      const m = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(poly.map((p) => new THREE.Vector2(p.x, -p.z)))).rotateX(-Math.PI / 2), gravel);
+      const m = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(poly.map((p) => new THREE.Vector2(p.x, -p.z)))).rotateX(-Math.PI / 2), mat);
       m.position.y = y + 0.005;
       m.receiveShadow = true;
       g.add(m);
     };
     for (const z of s.plazas) {
-      if (!z.y || !s.hill) {
-        pave(z.area, z.y);
-        continue;
+      const mat = groundMat(z.kind);
+      if (!z.y || !s.hill) pave(z.area, z.y, mat);
+      else {
+        const h = s.hill;
+        const along = (p: Point) => (p.x - h.origin.x) * h.up.x + (p.z - h.origin.z) * h.up.z;
+        pave(clipPoly(z.area, along), 0, mat);
+        pave(clipPoly(z.area, (p) => h.run - along(p)), h.y, mat);
       }
-      const h = s.hill;
-      const along = (p: Point) => (p.x - h.origin.x) * h.up.x + (p.z - h.origin.z) * h.up.z;
-      pave(clipPoly(z.area, along), 0);
-      pave(clipPoly(z.area, (p) => h.run - along(p)), h.y);
+      const ground = SITE_GROUND[z.kind];
+      if (ground === 'forest' || ground === 'bamboo') g.add(this.plants(s, z, ground, night));
     }
     for (const road of s.roads) {
       // 每個取樣點照前後兩點的方向往兩側展開（彎道外側才不會一格一格裂開）；山坡上的路緣照山坡高度（路面跟著坡面斜，上坡那側才不會埋進山裡）
@@ -4767,8 +4838,9 @@ export class CityScene {
       if (!this.jumpY) this.jumpV = 0;
     }
     pos.y = base + (this.groundAt(pos, feet) + EYE_HEIGHT - base) * Math.min(1, dt * 12) + this.jumpY;
-    // 狙擊鏡：從眼睛看出去（第三人稱也是）、視角拉窄
-    this.camera.position.copy(this.scoped ? this.eye : this.viewpoint(look));
+    // 狙擊鏡：從眼睛看出去（第三人稱也是）、視角拉窄；聖地面板開著時鏡頭在人物前側方（riteCamera）
+    if (this.riteView) this.riteCamera();
+    else this.camera.position.copy(this.scoped ? this.eye : this.viewpoint(look));
     const fov = this.scoped ? SCOPE_FOV : walkFov(this.camera.aspect);
     if (this.camera.fov !== fov) {
       this.camera.fov = fov;
@@ -4810,7 +4882,7 @@ export class CityScene {
     const a = this.avatar;
     if (!a) return;
     const cam = this.camera.position;
-    a.root.visible = (this.thirdPerson || !!this.rite) && Math.hypot(cam.x - this.eye.x, cam.z - this.eye.z) > AVATAR_HIDE_WITHIN;
+    a.root.visible = (this.thirdPerson || !!this.rite || this.riteView) && Math.hypot(cam.x - this.eye.x, cam.z - this.eye.z) > AVATAR_HIDE_WITHIN;
     a.root.position.set(this.eye.x, this.eye.y - EYE_HEIGHT, this.eye.z);
     a.root.rotation.z = 0; // 坐摩托車時跟著車傾斜過（S43），坐後座被炸死復活後不會一直斜著
     if (move) {

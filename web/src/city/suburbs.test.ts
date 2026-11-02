@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest';
+
+import { layoutCity } from './layout';
+import { highwayFor } from './highway';
+import { inPolygon, plantSpots, roadDist, SITE_GROUND, suburbsFor } from './suburbs';
+import type { IssueSummary } from '@/api/issues';
+
+function issue(n: number): IssueSummary {
+  return { key: `IINI-${n}`, type: 'story', status: 'todo', priority: 'medium', summary: '', parent_key: null, assignee_id: null, reporter_id: null, labels: [], due_date: null, sprint_id: null, story_points: 3, created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z', deleted_at: null };
+}
+
+describe('郊區腹地的植物', () => {
+  const layout = layoutCity(Array.from({ length: 120 }, (_, i) => issue(i + 1)));
+  const s = suburbsFor(layout, highwayFor(layout));
+
+  it('五座各有自己的地面', () => {
+    expect(new Set(s.plazas.map((z) => SITE_GROUND[z.kind])).size).toBe(5);
+  });
+
+  it('種在腹地裡、不壓平台與公路、彼此隔開，同種子同結果', () => {
+    for (const z of s.plazas) {
+      const spots = plantSpots(s, z, 40, 1.2, 7);
+      expect(spots.length).toBeGreaterThan(0);
+      for (const p of spots) {
+        expect(inPolygon(z.area, p)).toBe(true);
+        expect(p.x > z.box.minX - 1 && p.x < z.box.maxX + 1 && p.z > z.box.minZ - 1 && p.z < z.box.maxZ + 1).toBe(false);
+        for (const r of s.roads) expect(roadDist(r.pts, p)).toBeGreaterThanOrEqual(r.w / 2 + 1);
+      }
+      spots.forEach((p, i) => spots.slice(i + 1).forEach((q) => expect(Math.hypot(p.x - q.x, p.z - q.z)).toBeGreaterThanOrEqual(1.2)));
+      expect(plantSpots(s, z, 40, 1.2, 7)).toEqual(spots);
+    }
+  });
+});

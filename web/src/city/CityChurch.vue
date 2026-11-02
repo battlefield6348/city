@@ -12,7 +12,7 @@ const props = defineProps<{
   candles: { name: string; label: string; mine: boolean }[];
   blessLeft: number;
 }>();
-const emit = defineEmits<{ candle: [label: string]; sit: []; bless: []; close: [] }>();
+const emit = defineEmits<{ candle: [label: string]; sit: []; pose: [kind: 'bow' | 'palms']; bless: []; close: [] }>();
 
 type Tab = 'candle' | 'pray' | 'dove';
 const TABS: [Tab, string][] = [
@@ -49,11 +49,13 @@ function pray() {
   if (prayFrom.value === null) {
     prayFrom.value = Date.now();
     prayed.value = null;
+    emit('pose', 'palms'); // 合掌祈禱（S38，大家看得到）
     return;
   }
   prayed.value = Date.now() - prayFrom.value;
   prayFrom.value = null;
   emit('bless'); // 祈禱結束補血（S38-6）
+  emit('pose', 'bow');
   playSacred('churchBell');
 }
 
@@ -126,11 +128,11 @@ function release() {
   position: absolute;
   z-index: 4;
   top: 50%;
-  left: 50%;
+  right: 16px;
   width: min(400px, calc(100% - 32px));
   max-height: calc(100% - 32px);
   overflow: auto;
-  transform: translate(-50%, -50%);
+  transform: translateY(-50%); /* 靠右：中間留給角色的參拜動作（S38） */
   background: var(--iini-card);
   border: 1px solid var(--iini-border);
   border-radius: 12px;

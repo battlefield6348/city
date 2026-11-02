@@ -12,7 +12,7 @@ import { FEATHER, steleStats, TOMB_DAYS, TOMB_SHOW, tombIssues, VERDICT_TEXT, we
 import { idleDays } from './sansa';
 
 const props = defineProps<{ issues: IssueSummary[]; me: number | null; sprint: { id: number; name: string } | null; blessLeft: number }>();
-const emit = defineEmits<{ tomb: []; bless: []; open: [key: string]; close: [] }>();
+const emit = defineEmits<{ tomb: []; bless: []; pose: [kind: 'bow' | 'kneel']; open: [key: string]; close: [] }>();
 
 type Tab = 'sit' | 'stele' | 'tomb' | 'heart';
 const TABS: [Tab, string][] = [
@@ -40,11 +40,13 @@ function meditate() {
     sitFrom.value = Date.now();
     sat.value = null;
     playSacred('chime', { gain: 0.5 });
+    emit('pose', 'kneel'); // 跪坐打坐（S38，大家看得到）
     return;
   }
   sat.value = Date.now() - sitFrom.value;
   sitFrom.value = null;
   emit('bless'); // 打坐起身補血（S38-6）
+  emit('pose', 'bow');
   playSacred('chime');
 }
 
@@ -185,11 +187,11 @@ const tilt = computed(() => (weighed.value ? Math.max(-20, Math.min(20, (weighed
   position: absolute;
   z-index: 4;
   top: 50%;
-  left: 50%;
+  right: 16px;
   width: min(420px, calc(100% - 32px));
   max-height: calc(100% - 32px);
   overflow: auto;
-  transform: translate(-50%, -50%);
+  transform: translateY(-50%); /* 靠右：中間留給角色的參拜動作（S38） */
   background: var(--iini-card);
   border: 1px solid var(--iini-border);
   border-radius: 12px;
