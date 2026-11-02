@@ -15,6 +15,7 @@ import StartSprintModal from '@/sprints/StartSprintModal.vue';
 import { NEEDS_CONFIRM, matchesFilter, needsConfirm, type BacklogFilter } from '@/sprints/filter';
 import { sumPoints } from '@/sprints/points';
 import { useAuthStore } from '@/stores/auth';
+import { usePersonLabel } from '@/issues/usePersonLabel';
 import { usePeopleStore } from '@/stores/people';
 import { onDataChange } from '@/realtime';
 
@@ -22,6 +23,7 @@ const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
 const people = usePeopleStore();
+const { renderPersonLabel, renderPersonTag } = usePersonLabel();
 const message = useMessage();
 // 「待確認」列左邊的邊線用主題的 warning 色（深色模式跟著換）
 const themeVars = useThemeVars();
@@ -261,7 +263,7 @@ onBeforeUnmount(offChange);
     <n-space style="margin-bottom: 12px" data-testid="backlog-filters">
       <n-select v-model:value="filter.types" :options="typeOptions" multiple clearable placeholder="類型" style="width: 200px" />
       <n-select v-model:value="filter.statuses" :options="statusOptions" multiple clearable placeholder="狀態" style="width: 220px" />
-      <n-select v-model:value="filter.assignee" :options="assigneeOptions" aria-label="Backlog 篩選負責人" multiple clearable filterable placeholder="負責人（可多選）" style="min-width: 220px" />
+      <n-select v-model:value="filter.assignee" :options="assigneeOptions" :render-label="renderPersonLabel" :render-tag="renderPersonTag" aria-label="Backlog 篩選負責人" multiple clearable filterable placeholder="負責人（可多選）" style="min-width: 220px" />
       <n-select v-model:value="filter.labels" :options="labelOptions" multiple clearable filterable placeholder="標籤" style="width: 200px" />
     </n-space>
 

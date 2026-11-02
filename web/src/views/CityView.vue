@@ -40,6 +40,7 @@ import type { TrafficEvent, TrafficWire } from '@/city/trafficSync';
 import type { Point } from '@/city/walk';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import { useAuthStore } from '@/stores/auth';
+import { usePersonLabel } from '@/issues/usePersonLabel';
 import { usePeopleStore } from '@/stores/people';
 import { useThemeStore } from '@/stores/theme';
 import { sumPoints } from '@/sprints/points';
@@ -49,6 +50,7 @@ const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
 const people = usePeopleStore();
+const { renderPersonLabel } = usePersonLabel();
 const theme = useThemeStore();
 const message = useMessage();
 
@@ -709,7 +711,7 @@ onBeforeUnmount(offChange);
       </div>
       <n-space>
         <n-select v-model:value="sprintFilter" :options="sprintOptions" clearable placeholder="全部 Sprint" style="width: 200px" />
-        <n-select v-model:value="assigneeFilter" :options="assigneeOptions" clearable filterable placeholder="全部負責人" style="width: 160px" />
+        <n-select v-model:value="assigneeFilter" :options="assigneeOptions" :render-label="renderPersonLabel" clearable filterable placeholder="全部負責人" style="width: 160px" />
       </n-space>
     </n-space>
 

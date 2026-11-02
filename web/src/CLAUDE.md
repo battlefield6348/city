@@ -14,25 +14,15 @@
 
 - naive-ui 元件逐一 import（例如 `import { NTag } from 'naive-ui'`），沒有全域註冊
 - `@/` 指向本目錄
-- 深色模式：自己寫的樣式不寫死顏色，一律用 `App.vue` 定義的變數——`--iini-page`（頁面底）、`--iini-card`（卡片、列、浮動提示）、`--iini-sunken`（看板欄、Backlog 區塊、程式碼區塊）、`--iini-border`、`--iini-text-muted`、`--iini-text-key`（單號）、`--iini-text-strong`、`--iini-accent`（同 naive-ui primary）、`--iini-shadow`、`--iini-overlay`（疊在城市上的圖例）；naive-ui 元件不用處理，`darkTheme` 會換。例外：3D 城市的街區招牌在兩種模式都是同一個綠底白字
+- 深色模式：自己寫的樣式不寫死顏色，一律用 `App.vue` 定義的變數——`--iini-page`（頁面底）、`--iini-card`（卡片、列、浮動提示）、`--iini-sunken`（看板欄、Backlog 區塊、程式碼區塊）、`--iini-border`、`--iini-text-muted`、`--iini-text-key`（單號）、`--iini-text-strong`、`--iini-accent`（同 naive-ui primary）、`--iini-type-*`（六種工單類型標籤，淺深色各一組）、`--iini-shadow`、`--iini-overlay`（疊在城市上的圖例）；naive-ui 元件不用處理，`darkTheme` 會換。例外：3D 城市的街區招牌在兩種模式都是同一個綠底白字
 - `crypto.randomUUID` 只有 https 或 localhost 才有；內網用 http 部署時不能直接用（`realtime.ts` 有退回亂數的寫法）
 - naive-ui 的 `n-form-item` 標籤沒有用 `<label for>` 綁輸入框，playwright 的 `getByLabel` 找不到；要用 `.n-form-item` 搭配 `.n-form-item-label` 文字定位
 - naive-ui 繁中語系的 `n-popconfirm` 按鈕文字是「確定 / 取消」；選下拉選項要完全比對（「High」會先對到「Highest」）；`innerText` 讀不到 input 的值（日期、標題），要用 `inputValue()`；頁面上有多個下拉時，選項要用 `.n-base-select-option:visible` 找，收起來的選單裡也有同名選項
 - `n-input-number`：設了 `min` / `max` 時，blur 會把超出範圍的值悄悄夾到邊界再送出；受控的 `:value` 在存檔失敗、重新載入後如果值沒變，輸入框會停在打錯的值，要換 `key` 重新掛載；回應回來前，失焦和卸載都會再觸發一次 `update:value`（實作見 `issues/IssueDetail.vue` 的 `saveStoryPoints`）
 - Vue template 裡的箭頭函式型別標註不能用 `typeof X`（會被當成 JS 的 typeof），要寫字面型別，例如 `(v: number | 'backlog') => ...`
 
+- 工單操作 S51：`views/IssueListView.vue` 負責快速修改及篩選偏好；`issues/IssueAssigneeSelect.vue` 共用負責人選擇與指派給我，Backlog、單清單與詳情可從下拉第一項「指派給我」一鍵指派自己；`issues/IssueCreateModal.vue` 支援選填與連續建立，`created` 事件第二參數為是否繼續新增。
+
 ## 與上層的關係
 
 由 `web/index.html` 載入 `main.ts`；建置與 proxy 設定見 `web/vite.config.ts`。
-
-- S51-1：`views/IssueListView.vue` 快速修改；`issues/IssueAssigneeSelect.vue` 共用指派與指派給我。
-
-- S51-2：共用新增單表單支援選填欄位與建立並繼續新增。
-
-- S51-4：單清單、看板、Backlog 的負責人篩選都支援複選。
-
-- S51-5：單清單、Backlog 與工單詳情都可用負責人欄位旁「指派給我」修改工單負責人。
-
-- S51-5 後續決定：指派給我移到負責人下拉第一項（不是外部按鈕），單清單、Backlog、詳情與新增表單一致；選取後轉成當前帳號 id，欄位顯示姓名，已是自己時停用該項。
-
-- S51-6：App.vue 新增六種工單類型的 `--iini-type-*` 淺深色變數；Story 綠、Task 藍、Feature 紫、Bug 琥珀、大型工作玫紅、子任務灰藍。

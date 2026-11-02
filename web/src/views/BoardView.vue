@@ -14,6 +14,8 @@ import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
 import { matchesAssignee, type AssigneeFilter } from '@/sprints/filter';
 import { sumPoints } from '@/sprints/points';
 import { useAuthStore } from '@/stores/auth';
+import PersonLabel from '@/issues/PersonLabel.vue';
+import { usePersonLabel } from '@/issues/usePersonLabel';
 import { usePeopleStore } from '@/stores/people';
 import { onDataChange } from '@/realtime';
 
@@ -21,6 +23,7 @@ const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
 const people = usePeopleStore();
+const { renderPersonLabel, renderPersonTag } = usePersonLabel();
 const message = useMessage();
 
 const sprints = ref<Sprint[]>([]);
@@ -160,7 +163,7 @@ onBeforeUnmount(offChange);
             <n-switch v-model:value="grouped" size="small" data-testid="group-switch" />
             依大型工作分區塊
           </label>
-          <n-select v-model:value="assignee" :options="assigneeOptions" aria-label="看板篩選負責人" multiple clearable filterable placeholder="負責人（可多選）" style="min-width: 220px" />
+          <n-select v-model:value="assignee" :options="assigneeOptions" :render-label="renderPersonLabel" :render-tag="renderPersonTag" aria-label="看板篩選負責人" multiple clearable filterable placeholder="負責人（可多選）" style="min-width: 220px" />
           <n-button v-if="auth.isAdmin" @click="showComplete = true">結束 Sprint</n-button>
         </n-space>
       </n-space>
@@ -213,7 +216,7 @@ onBeforeUnmount(offChange);
                   <span v-if="c.priority !== 'medium'" class="muted">{{ PRIORITY_LABELS[c.priority] }}</span>
                   <span v-if="c.children_total" class="muted">子任務 {{ c.children_done }}/{{ c.children_total }}</span>
                 </n-space>
-                <div class="assignee muted">{{ people.nameOf(c.assignee_id) }}</div>
+                <div class="assignee muted"><person-label :person-id="c.assignee_id" /></div>
               </div>
             </div>
           </div>

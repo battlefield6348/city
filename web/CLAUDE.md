@@ -20,10 +20,8 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 - 單元測試用 vitest：`npm test`（`vitest run`），測試檔放在被測檔旁邊 `*.test.ts`
 - 尚未加 eslint / oxlint
 
+- 工單操作 S51：單清單支援常用欄位直接修改；新增單支援選填與連續建立；負責人篩選複選、快捷切換與依帳號儲存條件；Backlog 同步可直接指派，負責人下拉首項「指派給我」；個人配色圓點與類型彩色標籤均支援淺深色。
+
 ## 與上層的關係
 
 開發時依賴根目錄 `docker compose up` 起的 API；正式環境由 nginx 提供（S9）。
-
-- S51-1：單清單支援狀態、優先度與負責人直接修改。
-
-- S51-2：新增單可帶負責人／優先度／Sprint，支援連續建立。

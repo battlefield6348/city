@@ -2,12 +2,15 @@
 import { computed, ref, watch } from 'vue';
 import { NSelect, type SelectOption } from 'naive-ui';
 import { useAuthStore } from '@/stores/auth';
+import PersonLabel from '@/issues/PersonLabel.vue';
+import { usePersonLabel } from '@/issues/usePersonLabel';
 import { usePeopleStore } from '@/stores/people';
 
 const props = defineProps<{ issueKey: string; assigneeId: number | null; saving: boolean }>();
 const emit = defineEmits<{ change: [id: number | null]; editing: [open: boolean] }>();
 const auth = useAuthStore();
 const people = usePeopleStore();
+const { renderPersonLabel } = usePersonLabel();
 const open = ref(false);
 const options = computed<SelectOption[]>(() => {
   const list: SelectOption[] = [...people.assigneeOptions];
@@ -34,6 +37,7 @@ watch(() => props.saving, (saving) => { if (saving) setOpen(false); });
     <n-select
       :value="assigneeId"
       :options="options"
+      :render-label="renderPersonLabel"
       :show="open"
       :disabled="saving"
       :loading="saving"
@@ -46,7 +50,7 @@ watch(() => props.saving, (saving) => { if (saving) setOpen(false); });
       @update:value="change"
     />
   </div>
-  <span v-else>{{ people.nameOf(assigneeId) }}</span>
+  <person-label v-else :person-id="assigneeId" />
 </template>
 
 <style scoped>

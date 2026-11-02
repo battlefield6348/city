@@ -36,6 +36,8 @@ import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import { useAuthStore } from '@/stores/auth';
+import PersonLabel from '@/issues/PersonLabel.vue';
+import { usePersonLabel } from '@/issues/usePersonLabel';
 import { usePeopleStore } from '@/stores/people';
 import { onDataChange } from '@/realtime';
 
@@ -43,6 +45,7 @@ const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
 const people = usePeopleStore();
+const { renderPersonLabel, renderPersonTag } = usePersonLabel();
 const message = useMessage();
 
 const issues = ref<IssueSummary[]>([]);
@@ -219,7 +222,7 @@ async function quickPatch(issue: IssueSummary, field: QuickField, value: string 
 }
 function quickCell(issue: IssueSummary, field: QuickField) {
   const text = field === 'status' ? STATUS_LABELS[issue.status] : field === 'priority' ? PRIORITY_LABELS[issue.priority] : people.nameOf(issue.assignee_id);
-  if (!auth.canEdit || filters.deleted) return text;
+  if (!auth.canEdit || filters.deleted) return field === 'assignee_id' ? h(PersonLabel, { personId: issue.assignee_id }) : text;
   if (field === 'assignee_id') return h(IssueAssigneeSelect, {
     issueKey: issue.key, assigneeId: issue.assignee_id, saving: savingKeys.has(issue.key),
     onChange: (id: number | null) => { void quickPatch(issue, 'assignee_id', id); },
@@ -302,7 +305,7 @@ onBeforeUnmount(offChange);
       <n-input v-model:value="filters.q" placeholder="搜尋標題或單號" clearable style="width: 200px" />
       <n-select v-model:value="filters.status" aria-label="篩選狀態" :options="toOptions(STATUS_LABELS)" multiple clearable placeholder="狀態" style="width: 200px" />
       <n-select v-model:value="filters.type" aria-label="篩選類型" :options="toOptions(TYPE_LABELS)" multiple clearable placeholder="類型" style="width: 200px" />
-      <n-select v-model:value="filters.assignee" aria-label="篩選負責人" :options="assigneeOptions" multiple clearable filterable placeholder="負責人（可多選）" style="min-width: 220px" />
+      <n-select v-model:value="filters.assignee" aria-label="篩選負責人" :options="assigneeOptions" :render-label="renderPersonLabel" :render-tag="renderPersonTag" multiple clearable filterable placeholder="負責人（可多選）" style="min-width: 220px" />
       <n-select v-model:value="filters.label" :options="labelOptions" clearable filterable placeholder="標籤" style="width: 160px" />
       <n-space v-if="auth.isAdmin" align="center" :size="4">
         <n-switch v-model:value="filters.deleted" size="small" />

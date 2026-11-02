@@ -39,6 +39,7 @@ import { renderMarkdown } from '@/issues/markdown';
 import { childPointsCheck } from '@/sprints/points';
 import { onChange } from '@/realtime';
 import { useAuthStore } from '@/stores/auth';
+import { usePersonLabel } from '@/issues/usePersonLabel';
 import { usePeopleStore } from '@/stores/people';
 
 const renderTypeLabel = (option: SelectOption) => h(IssueTypeTag, { type: option.value as IssueType });
@@ -52,6 +53,7 @@ const emit = defineEmits<{
 
 const auth = useAuthStore();
 const people = usePeopleStore();
+const { renderPersonLabel } = usePersonLabel();
 const message = useMessage();
 
 const issue = ref<IssueDetail | null>(null);
@@ -299,7 +301,7 @@ async function remove() {
         <n-select
           :value="issue.assignee_id"
           aria-label="詳情負責人"
-          :options="assigneeOptions"
+          :options="assigneeOptions" :render-label="renderPersonLabel"
           :placeholder="people.nameOf(issue.assignee_id)"
           filterable
           :disabled="!auth.canEdit || savingAssignee"
