@@ -10,7 +10,8 @@ export type AvatarPose = (typeof AVATAR_POSES)[number];
 // off：離開城市頁（別人馬上移掉，不用等逾時）；orbit 只進在線名單，不畫在城裡
 // heli：開直升機（S35，j 是離地高度）；ride：坐在直升機上（S35，r 是駕駛的連線編號、−1 是沒人在開，q 是座位 1～3）；
 // carride：坐在別人開的車上（S35，r 是駕駛、q 是座位）
-export type PeerMode = 'orbit' | 'walk' | 'drive' | 'heli' | 'ride' | 'carride' | 'off';
+// plane：開小飛機（S40-3，j 是離地高度、pi／ro 是機頭仰角與機身傾斜）
+export type PeerMode = 'orbit' | 'walk' | 'drive' | 'heli' | 'ride' | 'carride' | 'plane' | 'off';
 export const HELI_SEATS = 3; // 直升機、汽車除了駕駛最多坐幾個人（使用者要求：加駕駛共四個）
 
 export interface PeerState {
@@ -29,6 +30,8 @@ export interface PeerState {
   seat: number; // 第幾個座位（ride、carride，1～HELI_SEATS）
   level: number | null; // 走路時腳下路面的高度（l；沒送是 null，畫在最高那層）
   lights: boolean; // 開車時閃大燈（lt）
+  pitch: number; // 開飛機時機頭仰角（pi）
+  roll: number; // 開飛機時機身傾斜（ro）
 }
 
 // 線上格式：欄位縮短（每秒約 10 則 × 每個人）
@@ -45,6 +48,8 @@ export interface PeerWire {
   s?: number; // 開車的車速（絕對值）
   g?: HeldKind; // 手上拿的槍或小刀
   lt?: 1; // 開車時按著閃大燈
+  pi?: number; // 開飛機時機頭仰角（S40-3）
+  ro?: number; // 開飛機時機身傾斜
   l?: number; // 走路時腳下路面的高度（S39：高架下有交流道道路，同一個位置有兩層，別人照它判斷畫在哪一層）
   r?: number; // 坐在誰開的直升機上（連線編號）
   q?: number; // 座位
@@ -57,6 +62,7 @@ export const TELEPORT = 5; // 一次差這麼遠就直接跳過去（剛出現�
 const MAX_COORD = 10000;
 const MAX_DIP = 2; // 開車時路面最低（地下道約 −0.9）
 const MAX_JUMP = 60; // 離地高度上限：跳躍約 0.27，頂樓跳傘（S36）是蓋好層數 × 0.8（75 層）
+const MAX_TILT = 1.2; // 飛機仰角、傾斜上限（實際最多約 0.6）
 const MAX_SPEED = 50; // 車速上限（實際最高約 14），超過當 0
 
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < MAX_COORD;
@@ -75,10 +81,10 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
   if (typeof data !== 'object' || data === null) return null;
   const d = data as Record<string, unknown>;
   const avatar = AVATARS.includes(d.a as Avatar) ? (d.a as Avatar) : null;
-  const base: PeerState = { mode: 'off', x: 0, z: 0, heading: 0, jump: 0, pose: 'idle', variant: 0, avatar: null, hidden: d.bg === 1, speed: 0, gun: null, ride: null, seat: 0, level: null, lights: false };
+  const base: PeerState = { mode: 'off', x: 0, z: 0, heading: 0, jump: 0, pose: 'idle', variant: 0, avatar: null, hidden: d.bg === 1, speed: 0, gun: null, ride: null, seat: 0, level: null, lights: false, pitch: 0, roll: 0 };
   if (d.m === 'off') return base;
   if (d.m === 'orbit') return { ...base, mode: 'orbit', avatar };
-  if (d.m !== 'walk' && d.m !== 'drive' && d.m !== 'heli' && d.m !== 'ride' && d.m !== 'carride') return null;
+  if (d.m !== 'walk' && d.m !== 'drive' && d.m !== 'heli' && d.m !== 'ride' && d.m !== 'carride' && d.m !== 'plane') return null;
   if (!finite(d.x) || !finite(d.z) || !finite(d.h)) return null;
   const int = (n: unknown, lo: number, hi: number): n is number => typeof n === 'number' && Number.isInteger(n) && n >= lo && n <= hi;
   const riding = d.m === 'ride' || d.m === 'carride';
@@ -100,7 +106,9 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     ride: riding ? (d.r as number) : null,
     seat: riding ? (d.q as number) : 0,
     level: finite(d.l) ? Math.min(Math.max(d.l, -MAX_DIP), MAX_JUMP) : null,
-    lights: d.m === 'drive' && d.lt === 1
+    lights: d.m === 'drive' && d.lt === 1,
+    pitch: d.m === 'plane' && finite(d.pi) ? Math.min(Math.max(d.pi, -MAX_TILT), MAX_TILT) : 0,
+    roll: d.m === 'plane' && finite(d.ro) ? Math.min(Math.max(d.ro, -MAX_TILT), MAX_TILT) : 0
   };
 }
 

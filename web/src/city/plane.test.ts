@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+
+import { CRASH_SINK, MAX_AIR, stepPlane, TAKEOFF_SPEED, type PlaneInput, type PlaneState } from './plane';
+
+const flat = () => 0;
+const open = () => false;
+const bounds = { minX: -1e4, maxX: 1e4, minZ: -1e4, maxZ: 1e4 };
+const run = (s: PlaneState, input: PlaneInput, seconds: number, blocked: (p: { x: number; z: number }, y: number) => boolean = open) => {
+  let crashed = false;
+  for (let t = 0; t < seconds && !crashed; t += 1 / 60) ({ state: s, crashed } = stepPlane(s, input, 1 / 60, flat, blocked, bounds));
+  return { s, crashed };
+};
+const parked: PlaneState = { x: 0, y: 0, z: 0, heading: 0, pitch: 0, roll: 0, speed: 0 };
+
+describe('可以開的小飛機（S40-3）', () => {
+  it('地上：油門加速、不拉起就一直在地上；煞車停得下來', () => {
+    const { s } = run(parked, { throttle: 1, turn: 0, climb: 0 }, 5);
+    expect(s.y).toBe(0);
+    expect(s.speed).toBeGreaterThan(TAKEOFF_SPEED);
+    expect(s.z).toBeGreaterThan(30);
+    expect(run(s, { throttle: -1, turn: 0, climb: 0 }, 5).s.speed).toBe(0);
+  });
+
+  it('太慢拉起也起不來；夠快拉起就離地爬升', () => {
+    const slow = { ...parked, speed: TAKEOFF_SPEED - 3 };
+    expect(run(slow, { throttle: 0, turn: 0, climb: 1 }, 1).s.y).toBe(0);
+    const fast = { ...parked, speed: TAKEOFF_SPEED + 2 };
+    expect(run(fast, { throttle: 1, turn: 0, climb: 1 }, 3).s.y).toBeGreaterThan(5);
+  });
+
+  it('空中轉彎：機身往轉的那邊傾、方向一直轉；不會失速、也不超過最快', () => {
+    const air = { ...parked, y: 30, speed: 20 };
+    const { s } = run(air, { throttle: -1, turn: 1, climb: 0 }, 3);
+    expect(s.roll).toBeGreaterThan(0.3);
+    expect(s.heading).toBeGreaterThan(1);
+    expect(s.speed).toBeGreaterThan(10);
+    expect(run(air, { throttle: 1, turn: 0, climb: 0 }, 10).s.speed).toBeLessThanOrEqual(MAX_AIR);
+  });
+
+  it('慢慢下降落地沒事；壓著機頭衝下去、或斜著碰地就墜機', () => {
+    const low = { ...parked, y: 1, speed: 12 };
+    const soft = run(low, { throttle: 0, turn: 0, climb: -0.25 }, 3);
+    expect(soft.crashed).toBe(false);
+    expect(soft.s.y).toBe(0);
+    expect(run({ ...parked, y: 10, speed: 30 }, { throttle: 1, turn: 0, climb: -1 }, 3).crashed).toBe(true);
+    expect(run({ ...low, roll: 0.6 }, { throttle: 0, turn: 1, climb: -0.25 }, 3).crashed).toBe(true);
+    expect(CRASH_SINK).toBeGreaterThan(0);
+  });
+
+  it('慢下來再按住 Shift 下降可以平安落地（街機式：先減速再下降）', () => {
+    const slow = run({ ...parked, y: 6, speed: 11 }, { throttle: -1, turn: 0, climb: -1 }, 6);
+    expect(slow.crashed).toBe(false);
+    expect(slow.s.y).toBe(0);
+  });
+
+  it('撞到建築就墜機', () => {
+    const wall = (p: { z: number }, y: number) => p.z > 20 && y < 10;
+    expect(run({ ...parked, y: 5, speed: 20 }, { throttle: 0, turn: 0, climb: 0 }, 3, wall).crashed).toBe(true);
+  });
+});

@@ -1,0 +1,84 @@
+// 可以開的小飛機（S40-3，使用者決定簡化街機式）：純函式，不碰 Three.js。
+// W／S 油門（地上 S 是煞車）、A／D 轉彎（空中機身自動傾斜）、空白鍵拉起、Shift 壓低；
+// 地上衝到 TAKEOFF_SPEED 以上拉起才離地；空中不會失速（速度最低 MIN_AIR）；碰到地面時往下掉太快或機身太斜就墜機，不然是降落。
+import type { Box, Point } from './walk';
+
+export interface PlaneState {
+  x: number;
+  y: number; // 輪子底的世界高度
+  z: number;
+  heading: number; // 0 朝 +z（同車）
+  pitch: number; // 機頭往上為正
+  roll: number; // 往轉彎那邊傾（轉左為正）
+  speed: number;
+}
+export interface PlaneInput {
+  throttle: number; // 1 加速、-1 減速（地上是煞車）
+  turn: number; // 1 往左（同車：heading 變大）、-1 往右
+  climb: number; // 1 拉起、-1 壓低
+}
+
+export const TAKEOFF_SPEED = 14;
+export const MAX_AIR = 30;
+const MIN_AIR = 11; // 空中最低速度（不會失速）
+const ACCEL = 6;
+const BRAKE = 10;
+const DRAG = 1;
+const TAXI_TURN = 1.4; // 地上每秒轉幾弧度（速度到 4 以上）
+const AIR_TURN = 0.9; // 空中最大轉彎（弧度／秒）
+const MAX_PITCH = 0.4;
+const MAX_ROLL = 0.6;
+const ATTITUDE = 2.5; // 機頭、機身往目標轉的快慢（每秒）
+export const CRASH_SINK = 5; // 碰地時往下超過這個速度就墜機：最慢速（MIN_AIR）按住 Shift 下來約 4.3 不會摔，全速衝下來約 12 會
+export const CRASH_ROLL = 0.4; // 碰地時機身斜過這個就墜機
+export const MAX_ALT = 55; // 離地最高（多人在線的高度上限是 60）
+
+const toward = (cur: number, target: number, rate: number) => cur + (target - cur) * Math.min(1, rate);
+
+/**
+ * 走一步。floorAt 是這一點腳下的地面（含屋頂）；blocked(p, y) 是這個高度撞到建築；bounds 是能飛的範圍（出去就夾回來）。
+ * crashed：撞到建築、或碰地太猛；落在地上時 landed。
+ */
+export function stepPlane(
+  s: PlaneState,
+  input: PlaneInput,
+  dt: number,
+  floorAt: (p: Point, y: number) => number,
+  blocked: (p: Point, y: number) => boolean,
+  bounds: Box
+): { state: PlaneState; crashed: boolean } {
+  const floor = floorAt(s, s.y);
+  const grounded = s.y <= floor + 1e-3;
+  let { speed, pitch, roll, heading } = s;
+  // 油門：空中速度夾在 MIN_AIR～MAX_AIR，地上最低 0（倒退不行）
+  if (input.throttle > 0) speed += ACCEL * dt;
+  else if (input.throttle < 0) speed -= (grounded ? BRAKE : ACCEL) * dt;
+  else speed -= DRAG * dt;
+  speed = Math.min(MAX_AIR, Math.max(grounded ? 0 : MIN_AIR, speed));
+  if (grounded) {
+    heading += input.turn * TAXI_TURN * Math.min(1, speed / 4) * dt;
+    roll = toward(roll, 0, ATTITUDE * dt);
+    // 夠快了拉起就抬頭離地，不然機頭貼地
+    pitch = toward(pitch, speed >= TAKEOFF_SPEED && input.climb > 0 ? MAX_PITCH : 0, ATTITUDE * dt);
+  } else {
+    roll = toward(roll, input.turn * MAX_ROLL, ATTITUDE * dt);
+    heading += (roll / MAX_ROLL) * AIR_TURN * dt;
+    pitch = toward(pitch, input.climb * MAX_PITCH, ATTITUDE * dt);
+  }
+  const horiz = speed * Math.cos(pitch);
+  const next = {
+    x: Math.min(Math.max(s.x + Math.sin(heading) * horiz * dt, bounds.minX), bounds.maxX),
+    z: Math.min(Math.max(s.z + Math.cos(heading) * horiz * dt, bounds.minZ), bounds.maxZ)
+  };
+  let y = s.y + speed * Math.sin(pitch) * dt;
+  const below = floorAt(next, s.y);
+  y = Math.min(y, below + MAX_ALT);
+  if (blocked(next, y)) return { state: { ...s, speed: 0 }, crashed: true };
+  if (y <= below) {
+    // 從空中碰到地面：太猛就墜機，不然落地（機頭、機身放平）
+    const sink = (s.y - y) / dt;
+    if (!grounded && (sink > CRASH_SINK || Math.abs(roll) > CRASH_ROLL)) return { state: { ...s, ...next, y: below, speed: 0 }, crashed: true };
+    return { state: { ...next, y: below, heading, pitch: Math.max(0, pitch), roll: grounded ? roll : 0, speed }, crashed: false };
+  }
+  return { state: { ...next, y, heading, pitch, roll, speed }, crashed: false };
+}
