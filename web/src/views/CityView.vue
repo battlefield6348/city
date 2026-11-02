@@ -17,8 +17,10 @@ import CityMinimap from '@/city/CityMinimap.vue';
 import { makeBase } from '@/city/mapDraw';
 import CityPhone from '@/city/CityPhone.vue';
 import CityShop from '@/city/CityShop.vue';
+import CitySansa from '@/city/CitySansa.vue';
 import CityTemple from '@/city/CityTemple.vue';
 import { doneThisWeek, LAMP_LABEL, LAMP_LIFE, MAX_LAMPS, packLamps, parseLamps, todayPick, type Lamp } from '@/city/mazu';
+import { staleIssues } from '@/city/sansa';
 import type { SiteKind } from '@/city/suburbs';
 import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, type CityMode, type DeathCause, type TowerHint } from '@/city/CityScene';
 import { layoutCity, type Building } from '@/city/layout';
@@ -295,6 +297,7 @@ const templeOpen = ref<SiteKind | null>(null);
 const myOpen = computed(() => issues.value.filter((i) => i.assignee_id === auth.user?.id && i.status !== 'done' && !i.deleted_at));
 const templePick = ref<IssueSummary | null>(null);
 watch(templeOpen, (k) => k && (templePick.value = todayPick(issues.value, auth.user?.id ?? null)));
+const templeStale = computed(() => staleIssues(issues.value, auth.user?.id ?? null));
 const templeDone = computed(() => doneThisWeek(issues.value, auth.user?.id ?? null));
 const templeSprints = computed(() => sprints.value.filter((s) => s.state !== 'closed').map((s) => ({ id: s.id, name: s.name })));
 // 光明燈（S38-2，使用者決定只在線上同步）：主機的這份是準的，不是主機時照主機廣播的整份換掉；自己點的燈先放 pendingLamp，送出去才清
@@ -694,6 +697,7 @@ onBeforeUnmount(offChange);
           @open="(k: string) => overlayOpenIssue(k)"
           @close="templeOpen = null"
         />
+        <CitySansa v-if="templeOpen === 'sansa'" :stale="templeStale" @open="(k: string) => overlayOpenIssue(k)" @close="templeOpen = null" />
         <div v-if="cityMode === 'walk' && !locked && !phoneOpen && !mapOpen && !shopOpen && !templeOpen && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
         <transition name="fade">
           <div v-if="carHint && !dead && (!piloting || driveHintShown)" class="car-hint" data-testid="car-hint">
