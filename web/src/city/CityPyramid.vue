@@ -12,7 +12,7 @@ import { FEATHER, steleStats, TOMB_DAYS, TOMB_SHOW, tombIssues, VERDICT_TEXT, we
 import { idleDays } from './sansa';
 
 const props = defineProps<{ issues: IssueSummary[]; me: number | null; sprint: { id: number; name: string } | null; blessLeft: number }>();
-const emit = defineEmits<{ tomb: []; bless: []; pose: [kind: 'bow' | 'kneel']; open: [key: string]; close: [] }>();
+const emit = defineEmits<{ tomb: []; bless: []; pose: [kind: 'bow' | 'sit']; go: [spot: string]; stop: []; open: [key: string]; close: [] }>();
 
 type Tab = 'sit' | 'stele' | 'tomb' | 'heart';
 const TABS: [Tab, string][] = [
@@ -40,13 +40,14 @@ function meditate() {
     sitFrom.value = Date.now();
     sat.value = null;
     playSacred('chime', { gain: 0.5 });
-    emit('pose', 'kneel'); // 跪坐打坐（S38，大家看得到）
+    emit('go', 'view'); // 到入口外面對沙漠（S38）
+    emit('pose', 'sit'); // 盤坐打坐（S38，大家看得到）
     return;
   }
   sat.value = Date.now() - sitFrom.value;
   sitFrom.value = null;
   emit('bless'); // 打坐起身補血（S38-6）
-  emit('pose', 'bow');
+  emit('stop');
   playSacred('chime');
 }
 
@@ -59,6 +60,7 @@ const opened = ref(false);
 const onlyMine = ref(false);
 const tomb = computed(() => tombIssues(props.issues, onlyMine.value ? props.me : null));
 function openTomb() {
+  emit('go', 'tomb'); // 先走到那個東西前面（S38）
   opened.value = true;
   emit('tomb');
 }
@@ -73,6 +75,7 @@ const heartOptions = computed(() => {
 });
 const weighed = ref<{ issue: IssueSummary; result: ReturnType<typeof weighHeart> } | null>(null);
 function weigh() {
+  emit('go', 'tomb'); // 先走到那個東西前面（S38）
   const issue = props.issues.find((i) => i.key === heartFor.value);
   if (issue) weighed.value = { issue, result: weighHeart(issue) };
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { layoutCity } from './layout';
 import { highwayFor } from './highway';
-import { inPolygon, plantSpots, roadDist, SITE_GROUND, suburbsFor } from './suburbs';
+import { groundUnder, inPolygon, plantSpots, roadDist, SITE_GROUND, suburbsFor } from './suburbs';
 import type { IssueSummary } from '@/api/issues';
 
 function issue(n: number): IssueSummary {
@@ -29,5 +29,16 @@ describe('郊區腹地的植物', () => {
       spots.forEach((p, i) => spots.slice(i + 1).forEach((q) => expect(Math.hypot(p.x - q.x, p.z - q.z)).toBeGreaterThanOrEqual(1.2)));
       expect(plantSpots(s, z, 40, 1.2, 7)).toEqual(spots);
     }
+  });
+
+  it('車輪底下的地面：腹地照聖地、平台與公路不算、其他草地是 field', () => {
+    for (const z of s.plazas) {
+      const p = plantSpots(s, z, 1, 1, 3)[0]!;
+      expect(groundUnder(s, p)).toBe(SITE_GROUND[z.kind]);
+      expect(groundUnder(s, z.center)).toBeNull();
+    }
+    const road = s.roads[0]!.pts[1]!;
+    expect(groundUnder(s, road)).toBeNull();
+    expect(groundUnder(s, { x: 0, z: 0 })).toBeNull();
   });
 });

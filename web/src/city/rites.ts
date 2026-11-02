@@ -5,8 +5,11 @@
 import { throwJiao, type Jiao } from './mazu';
 import type { SiteKind } from './suburbs';
 
-// bow 站著合掌鞠躬；kneel 跪下拜（山寺）；palms 合掌致意；incense 持香拜（媽祖廟）；jiao 擲筊
-export const RITE_KINDS = ['bow', 'kneel', 'palms', 'incense', 'jiao'] as const;
+// bow 站著合掌鞠躬；kneel 跪下拜（山寺）；palms 合掌致意；incense 持香拜（媽祖廟）；jiao 擲筊；
+// sit 盤坐在地上（金字塔打坐）、pew 坐在長椅上合掌（教堂祈禱）、moktak 盤坐敲木魚、beads 盤坐撥念珠（山寺）：一直坐到起身（scene.stopRite）或移動
+// pray 站著合掌低頭祈禱、pewpray 坐在長椅上合掌祈禱（S38 使用者要祈禱跟坐長椅分開）；pew 是坐著、手放腿上
+export const RITE_KINDS = ['bow', 'kneel', 'palms', 'incense', 'jiao', 'sit', 'pew', 'moktak', 'beads', 'pray', 'pewpray', 'paper'] as const;
+// paper 燒金紙：雙手捧一疊金紙舉到胸前、往前送進金爐口（PAPER_RELEASE 離手），再收回
 export type RiteKind = (typeof RITE_KINDS)[number];
 export const MAX_BOWS = 9; // 一次最多連拜幾拜（別人送的 n 夾到這裡）
 
@@ -39,7 +42,14 @@ const INCENSE_EDGE = 0.2; // 持香前後合手、放手
 const KNEEL_BOW = 7; // 跪拜一拜：0.9 秒開始俯身、3 秒到底、停到 4.15 秒、6.2 秒回正
 const KNEEL_REST = 0.7; // 兩拜之間停一下
 const KNEEL_IN = 0.8; // 跪下、站起來各幾秒
-const JIAO_SECONDS = 6; // 擲筊：筊在地上停到這時候才收
+const SIT_SECONDS = 3600; // 坐著：最多一小時，平常由起身結束
+const SIT_IN = 0.8; // 坐下、站起來幾秒
+// 盤坐時身體下沉幾成腿長：胯要留在拜墊（約 0.035 高）上面、腿有厚度——0.95 時腿和屁股都埋進地板（使用者回報被地板吃掉）
+const SIT_SEAT = 0.6;
+const JIAO_SECONDS = 6;
+export const PAPER_RELEASE = 1.4; // 燒金紙：金紙離手（之後飛進爐口）
+export const PAPER_IN = 1.9; // 金紙進到爐口、火冒起來
+const PAPER_SECONDS = 3.2; // 擲筊：筊在地上停到這時候才收
 const JIAO_BODY = 2.3; // 擲筊的手勢做完
 export const JIAO_RELEASE = 1.25; // 筊離手
 const JIAO_ROLL = 0.35; // 落地後翻滾、停穩
@@ -57,6 +67,15 @@ export function riteSeconds(r: Pick<Rite, 'kind' | 'n'>): number {
       return 2 * KNEEL_IN + r.n * KNEEL_BOW + (r.n - 1) * KNEEL_REST;
     case 'jiao':
       return JIAO_SECONDS;
+    case 'paper':
+      return PAPER_SECONDS;
+    case 'sit':
+    case 'pew':
+    case 'moktak':
+    case 'beads':
+    case 'pray':
+    case 'pewpray':
+      return SIT_SECONDS;
   }
 }
 
@@ -77,11 +96,13 @@ export interface RitePose {
   armX: number; // 雙臂往前抬（負的是往前往上：−π/2 平舉）
   armIn: number; // 雙臂往身體中間合（合掌）
   kneel: number; // 0 站著、1 跪坐（身體下沉、腿往後折）
+  sit: number; // 0 站著、1 坐著（腿往前伸）
+  seat: number; // 坐下時身體下沉幾成腿長（地上盤坐比長椅低）
   weight: number;
   incense: boolean; // 手上拿香
 }
 
-const REST: RitePose = { torso: 0, head: 0, armX: 0, armIn: 0, kneel: 0, weight: 0, incense: false };
+const REST: RitePose = { torso: 0, head: 0, armX: 0, armIn: 0, kneel: 0, sit: 0, seat: 0, weight: 0, incense: false };
 // 頭尾淡入淡出（從 idle 換過來不跳）
 const edge = (t: number, d: number, w = 0.25) => Math.min(1, Math.max(0, t / w), Math.max(0, (d - t) / w));
 
@@ -98,24 +119,45 @@ export function ritePose(r: Pick<Rite, 'kind' | 'n'>, t: number): RitePose {
   const d = riteSeconds(r);
   if (t < 0 || t >= d) return REST;
   switch (r.kind) {
+    case 'sit':
+    case 'pew':
+    case 'moktak':
+    case 'beads':
+    case 'pray':
+    case 'pewpray': {
+      // 坐下、雙手合在腿上（長椅上是胸前合掌；念珠捧在胸前；木魚左手扶著、右手的槌子由 riteModel 照敲的時間擺），微微低頭
+      const k = nr(t / SIT_IN);
+      const arm = { sit: -0.55, pew: -0.55, moktak: -0.75, beads: -0.95, pray: -1.0, pewpray: -1.0 }[r.kind];
+      const inward = { sit: 0.35, pew: 0.35, moktak: 0.2, beads: 0.5, pray: 0.5, pewpray: 0.5 }[r.kind];
+      const seated = r.kind !== 'pray';
+      const onPew = r.kind === 'pew' || r.kind === 'pewpray';
+      return { ...REST, head: (r.kind === 'pray' || r.kind === 'pewpray' ? 0.35 : 0.2) * k, armX: arm * k, armIn: inward * k, sit: seated ? k : 0, seat: onPew ? 0.45 : SIT_SEAT, weight: 1 };
+    }
     case 'bow': {
       // 合掌、彎腰約 45 度再起來
       const hands = nr(t / 0.35) * (1 - nr((t - 1.85) / 0.35));
       const w = nr((t - 0.35) / 0.6) * (1 - nr((t - 1.2) / 0.6));
-      return { torso: 0.75 * w, head: 0.15 * w, armX: -1.15 * hands, armIn: 0.5 * hands, kneel: 0, weight: edge(t, d), incense: false };
+      return { torso: 0.75 * w, head: 0.15 * w, armX: -1.15 * hands, armIn: 0.5 * hands, kneel: 0, sit: 0, seat: 0, weight: edge(t, d), incense: false };
+    }
+    case 'paper': {
+      // 0～0.6 秒捧起來、0.6～PAPER_RELEASE 往前送（手往前伸、身體微傾），之後收回
+      const lift = nr(t / 0.6);
+      const push = nr((t - 0.6) / (PAPER_RELEASE - 0.6)) * (1 - nr((t - PAPER_RELEASE - 0.4) / 0.6));
+      const down = nr((t - PAPER_SECONDS + 0.6) / 0.6);
+      return { ...REST, torso: 0.3 * push, armX: (-0.9 - 0.6 * push) * lift * (1 - down), armIn: 0.45 * lift * (1 - down), weight: edge(t, d) };
     }
     case 'palms': {
       // 0～0.55 秒合掌、0.7～2.3 秒微微鞠躬、2.45～3.1 秒放下
       const hands = nr(t / 0.55) * (1 - nr((t - 2.45) / 0.65));
       const w = nr((t - 0.7) / 0.65) * (1 - nr((t - 1.65) / 0.65));
-      return { torso: 0.45 * w, head: 0.12 * w, armX: -1.2 * hands, armIn: 0.55 * hands, kneel: 0, weight: edge(t, d), incense: false };
+      return { torso: 0.45 * w, head: 0.12 * w, armX: -1.2 * hands, armIn: 0.55 * hands, kneel: 0, sit: 0, seat: 0, weight: edge(t, d), incense: false };
     }
     case 'incense': {
       // 每拜 sin 一下彎下再起來，手從胸前舉到額頭
       const pray = Math.min(1, t / INCENSE_EDGE, (d - t) / INCENSE_EDGE);
       const u = t - INCENSE_EDGE;
       const bow = u > 0 && u < r.n * INCENSE_BOW ? Math.sin(((u % INCENSE_BOW) / INCENSE_BOW) * Math.PI) : 0;
-      return { torso: 0.35 * bow, head: 0.1 * bow, armX: -(1.0 + 0.85 * bow) * pray, armIn: 0.5 * pray, kneel: 0, weight: Math.max(0, pray), incense: true };
+      return { torso: 0.35 * bow, head: 0.1 * bow, armX: -(1.0 + 0.85 * bow) * pray, armIn: 0.5 * pray, kneel: 0, sit: 0, seat: 0, weight: Math.max(0, pray), incense: true };
     }
     case 'kneel': {
       // 跪下合掌，每拜俯身約 75 度、雙手往前撐地
@@ -123,7 +165,7 @@ export function ritePose(r: Pick<Rite, 'kind' | 'n'>, t: number): RitePose {
       const u = t - KNEEL_IN;
       const i = Math.min(r.n - 1, Math.max(0, Math.floor(u / (KNEEL_BOW + KNEEL_REST))));
       const p = u < 0 ? 0 : kneelDepth(u - i * (KNEEL_BOW + KNEEL_REST));
-      return { torso: 1.31 * p, head: -0.1 * p, armX: k * lerp(-1.2, -2.5, p), armIn: k * lerp(0.55, 0.12, p), kneel: k, weight: edge(t, d, 0.3), incense: false };
+      return { torso: 1.31 * p, head: -0.1 * p, armX: k * lerp(-1.2, -2.5, p), armIn: k * lerp(0.55, 0.12, p), kneel: k, sit: 0, seat: 0, weight: edge(t, d, 0.3), incense: false };
     }
     case 'jiao': {
       // 雙手捧筊舉到額頭、輕輕一拜，往前拋出去，手放下
@@ -133,7 +175,7 @@ export function ritePose(r: Pick<Rite, 'kind' | 'n'>, t: number): RitePose {
       const toss = nr((t - 1.0) / 0.25);
       const down = nr((t - 1.4) / 0.8);
       const armX = lerp(lerp(-0.6, -1.9, lift), -1.1, toss) * (1 - down);
-      return { torso: 0.3 * w, head: 0.1 * w, armX, armIn: 0.5 * (1 - down) * (1 - toss * 0.4), kneel: 0, weight: edge(t, JIAO_BODY, 0.3), incense: false };
+      return { torso: 0.3 * w, head: 0.1 * w, armX, armIn: 0.5 * (1 - down) * (1 - toss * 0.4), kneel: 0, sit: 0, seat: 0, weight: edge(t, JIAO_BODY, 0.3), incense: false };
     }
   }
 }
@@ -220,7 +262,7 @@ export const RITE_SPOTS: Partial<Record<SiteKind, RiteSpot[]>> = {
     { id: 'jiao', x: 1.5, z: 3.65, kind: 'jiao', n: 1 }
   ],
   // 山寺：殿前台階下的拜墊跪拜三拜
-  sansa: [{ id: 'mat', x: 0, z: 4.1, kind: 'kneel', n: 3 }]
+  sansa: [{ id: 'mat', x: 0, z: -0.5, kind: 'kneel', n: 3 }] // 殿內佛壇前（S38 走得進去後搬進來）
 };
 
 /** 定點的世界座標與面向（面向建築）；center、rotY 是聖地建築的中心與朝向（同 siteCenter、Plaza.rotY）。 */

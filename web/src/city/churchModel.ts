@@ -4,6 +4,15 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
+// 合併同色幾何：有的有索引（方塊）、有的沒有（擠出、形狀），混在一起 mergeGeometries 會回 null，
+// 整個場景建不起來（S38 外觀改版時截圖抓到一片空白）——先全部轉成沒有索引的再合
+function mergeSafe(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const flat = geos.map((g) => (g.index ? g.toNonIndexed() : g));
+  const merged = mergeGeometries(flat);
+  if (!merged) throw new Error('聖地模型合併幾何失敗');
+  return merged;
+}
+
 import { ALTAR, ALTAR_CANDLES, CHURCH_D, CHURCH_INTERIOR, CHURCH_W, DOOR_H, DOOR_W, MAX_CANDLES, PEW_DEPTH, PEW_IN, PEW_OUT, PEW_PITCH, PEW_ROWS, PEW_Z0, VOTIVE, WALL, WALL_H } from './church';
 
 export interface ChurchModel {
@@ -32,7 +41,7 @@ class Pieces {
   }
   build(g: THREE.Group) {
     for (const [color, geos] of this.byColor) {
-      const m = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshLambertMaterial({ color }));
+      const m = new THREE.Mesh(mergeSafe(geos), new THREE.MeshLambertMaterial({ color }));
       for (const geo of geos) geo.dispose();
       m.castShadow = true;
       m.receiveShadow = true;
@@ -56,13 +65,14 @@ function canvasTexture(w: number, h: number, draw: (c: CanvasRenderingContext2D)
   return t;
 }
 
-// 尖拱窗：下面方的、上面半圓，格子一格一色，鉛條是深色線
+// 尖拱窗：下面方的、上面尖頂，格子一格一色，鉛條是深色線
 function glassTexture() {
   glassTex ??= canvasTexture(64, 160, (c) => {
     c.beginPath();
     c.moveTo(0, 160);
-    c.lineTo(0, 32);
-    c.arc(32, 32, 32, Math.PI, 0);
+    c.lineTo(0, 48);
+    c.lineTo(32, 0);
+    c.lineTo(64, 48);
     c.lineTo(64, 160);
     c.closePath();
     c.clip();
@@ -131,7 +141,8 @@ export function makeChurch(candles = MAX_CANDLES): ChurchModel {
   p.box(CHURCH_W, 0.02, CHURCH_D, '#d8d0c0', 0, 0.01, 0);
   p.box(DOOR_W - 0.2, 0.006, CHURCH_D - WALL - 1.3, '#8e1f24', 0, 0.023, 0.6);
   p.box(CHURCH_W - 2 * WALL, 0.012, 1.4, '#b9ad94', 0, 0.026, -halfD + WALL + 0.7);
-  p.box(DOOR_W + 0.4, 0.03, 0.5, '#bdb3a2', 0, 0.015, halfD + 0.25); // 門口台階
+  // 台階嵌入平台，頂面保持原門檻高度，不改行走與祈禱點高度。
+  for (let i = 0; i < 3; i++) p.box(DOOR_W + 0.4 + i * 0.2, 0.04, 0.2, '#bdb3a2', 0, -0.005 - i * 0.012, halfD + 0.1 + i * 0.2);
   // 牆：照擋人的方框畫，門上補一段楣
   for (const b of CHURCH_INTERIOR.walls) p.box(b.maxX - b.minX, WALL_H, b.maxZ - b.minZ, '#ebe4d4', (b.minX + b.maxX) / 2, WALL_H / 2, (b.minZ + b.maxZ) / 2);
   p.box(DOOR_W, WALL_H - DOOR_H, WALL, '#ebe4d4', 0, (WALL_H + DOOR_H) / 2, halfD - WALL / 2);
@@ -141,7 +152,7 @@ export function makeChurch(candles = MAX_CANDLES): ChurchModel {
     // 門板往裡開，貼在門框兩邊
     p.box(0.04, DOOR_H - 0.05, DOOR_W / 2 - 0.05, '#5b3a22', s * (DOOR_W / 2 - 0.02), (DOOR_H - 0.05) / 2, halfD - WALL - (DOOR_W / 2 - 0.05) / 2);
   }
-  p.box(CHURCH_W + 0.1, 0.1, CHURCH_D + 0.1, '#bdb3a2', 0, WALL_H - 0.05, 0); // 簷口
+  for (const side of [-1, 1]) p.box(0.34, 0.16, CHURCH_D + 0.2, '#bdb3a2', side * halfW, WALL_H, 0); // 沿牆簷口，室內上方留空
   // 長椅：椅面、椅背、兩端扶手板
   const len = PEW_OUT - PEW_IN;
   for (let i = 0; i < PEW_ROWS; i++) {
@@ -198,23 +209,71 @@ export function makeChurch(candles = MAX_CANDLES): ChurchModel {
   p.post(0.018, 0.4, '#c9a14a', src.x, 0, src.z);
   p.post(0.022, 0.07, '#f5f0e0', src.x, 0.4, src.z);
   flames.push(flame(g, src.x, 0.47, src.z, 1.4));
-  // 鐘樓：門上方屋脊前端，尖塔頂上十字架
-  const tz = halfD - 0.7;
-  const spire = WALL_H + 2.6;
-  p.box(1.0, 2.4, 1.0, '#e3dccb', 0, spire - 1.2, tz);
-  for (const s of [-1, 1]) p.box(0.04, 0.5, 0.3, '#3a3026', s * 0.5, spire - 0.45, tz); // 鐘樓的窗
-  p.box(1.1, 0.08, 1.1, '#bdb3a2', 0, spire + 0.04, tz);
-  p.add(new THREE.ConeGeometry(0.7, 1.6, 4).rotateY(Math.PI / 4).translate(0, spire + 0.08 + 0.8, tz), '#4f5562');
-  p.box(0.05, 0.42, 0.05, '#c9a14a', 0, spire + 1.68 + 0.21, tz);
-  p.box(0.24, 0.05, 0.05, '#c9a14a', 0, spire + 1.68 + 0.28, tz);
+  const stone = '#ebe4d4';
+  const trim = '#bdb3a2';
+  const slate = '#424b59';
+  const rise = 3.8;
+  const rw = halfW + 0.28;
+  const slope = Math.atan2(rise, rw);
+  const slopeLen = Math.hypot(rw, rise);
+  // 石造三角山牆與兩片陡坡薄屋面，避免把整個閣樓填成實心屋頂。
+  const triangle = new THREE.Shape([new THREE.Vector2(-halfW, 0), new THREE.Vector2(halfW, 0), new THREE.Vector2(0, rise * halfW / rw)]);
+  for (const z of [-halfD, halfD - WALL]) p.add(new THREE.ExtrudeGeometry(triangle, { depth: WALL, bevelEnabled: false }).translate(0, WALL_H, z), stone);
+  for (const side of [-1, 1]) {
+    p.add(new THREE.BoxGeometry(slopeLen, 0.14, CHURCH_D + 0.56).rotateZ(-side * slope).translate(side * rw / 2, WALL_H + rise / 2, 0), slate);
+    for (let row = 1; row < 12; row++) {
+      const t = row / 12;
+      p.box(0.045, 0.04, CHURCH_D + 0.58, '#596271', side * rw * t, WALL_H + rise * (1 - t) + 0.09, 0);
+    }
+    for (const z of [-halfD - 0.3, halfD + 0.3]) p.add(new THREE.BoxGeometry(slopeLen + 0.1, 0.18, 0.16).rotateZ(-side * slope).translate(side * rw / 2, WALL_H + rise / 2, z), trim);
+    // 外側扶壁：寬腳、收窄石柱、石帽，與窗交錯。
+    for (const z of [-4.5, -2.1, -0.3, 1.5, 3.5, 4.7]) {
+      p.box(0.7, 0.18, 0.48, trim, side * (halfW + 0.22), 0.09, z);
+      p.box(0.5, 1.45, 0.32, '#d4cebf', side * (halfW + 0.16), 0.9, z);
+      p.box(0.3, 0.9, 0.28, stone, side * (halfW + 0.07), 1.95, z);
+      p.box(0.4, 0.12, 0.4, trim, side * (halfW + 0.1), 2.45, z);
+    }
+  }
+  p.box(0.16, 0.16, CHURCH_D + 0.7, slate, 0, WALL_H + rise + 0.04, 0);
+  // 尖拱石框：直柱加兩段向尖頂收攏的斜石條。
+  const arch = (width: number, bottom: number, shoulder: number, peak: number, x: number, z: number, rotY = 0) => {
+    const add = (h: number, px: number, py: number, angle = 0) => p.add(new THREE.BoxGeometry(0.1, h, 0.14).rotateZ(angle).translate(px, py, 0).rotateY(rotY).translate(x, 0, z), trim);
+    for (const side of [-1, 1]) {
+      add(shoulder - bottom, side * width / 2, (bottom + shoulder) / 2);
+      add(Math.hypot(width / 2, peak - shoulder) + 0.06, side * width / 4, (shoulder + peak) / 2, side * Math.atan2(width / 2, peak - shoulder));
+    }
+  };
+  arch(DOOR_W + 0.3, 0.03, DOOR_H + 0.07, DOOR_H + 0.85, 0, halfD + 0.1);
+  // 方塔立在正面左側牆上，塔腳裝飾只貼原外牆，不佔門口或室內。
+  const tx = -2.1;
+  const tz = halfD - 0.5;
+  const towerTop = 7.3;
+  p.box(1.35, towerTop - WALL_H, 1.35, stone, tx, (WALL_H + towerTop) / 2, tz);
+  for (const side of [-1, 1]) {
+    p.box(0.18, towerTop, 0.26, trim, tx + side * 0.65, towerTop / 2, halfD + 0.1);
+    for (const face of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+      const x = tx + Math.sin(face) * 0.69 + Math.cos(face) * side * 0.27;
+      const z = tz + Math.cos(face) * 0.69 - Math.sin(face) * side * 0.27;
+      p.add(new THREE.BoxGeometry(0.34, 0.75, 0.035).rotateY(face).translate(x, 6.48, z), '#30343b');
+      p.add(new THREE.ConeGeometry(0.24, 0.26, 4).rotateY(Math.PI / 4).scale(1, 1, 0.08).rotateY(face).translate(x, 6.985, z), '#30343b');
+      arch(0.4, 6.1, 6.85, 7.12, x, z, face);
+    }
+  }
+  for (const y of [WALL_H, 5.8, towerTop]) p.box(1.55, 0.16, 1.55, trim, tx, y, tz);
+  p.add(new THREE.ConeGeometry(1.13, 3.3, 4).rotateY(Math.PI / 4).translate(tx, towerTop + 1.73, tz), slate);
+  p.box(0.07, 0.7, 0.07, '#c9a14a', tx, towerTop + 3.68, tz);
+  p.box(0.38, 0.07, 0.07, '#c9a14a', tx, towerTop + 3.82, tz);
+  for (const z of [-3.0, -1.2, 0.6, 2.4]) {
+    for (const side of [-1, 1]) arch(0.65, 0.72, 1.85, 2.25, side * (halfW + 0.04), z, side * Math.PI / 2);
+  }
+  const roseY = 3.65;
+  p.add(new THREE.TorusGeometry(0.68, 0.085, 6, 24).translate(0, roseY, halfD + 0.06), trim);
+  for (let i = 0; i < 8; i++) p.add(new THREE.BoxGeometry(0.035, 1.24, 0.04).rotateZ(i * Math.PI / 8).translate(0, roseY, halfD + 0.09), trim);
   p.build(g);
-  // 屋頂：兩面坡、屋脊沿 z；底面就是室內的天花板。不投影子（整片影子蓋住室內會太暗）
-  const rw = halfW + 0.25;
-  const shape = new THREE.Shape([new THREE.Vector2(-rw, 0), new THREE.Vector2(rw, 0), new THREE.Vector2(0, 1.9)]);
-  const roof = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: CHURCH_D + 0.4, bevelEnabled: false }).translate(0, 0, -halfD - 0.2), new THREE.MeshLambertMaterial({ color: '#5a5f6b' }));
-  roof.position.y = WALL_H;
-  roof.receiveShadow = true;
-  g.add(roof);
+  // 屋面不投整片陰影，保持室內長椅、祭壇與獻燭台可辨識。
+  for (const child of g.children) {
+    if (child instanceof THREE.Mesh && child.material instanceof THREE.MeshLambertMaterial && [slate, '#596271'].some((color) => child.material.color.equals(new THREE.Color(color)))) child.castShadow = false;
+  }
   // 彩色玻璃：兩側各四扇，裡外各貼一片；門上玫瑰窗
   const glass = glassTexture();
   for (const z of [-3.0, -1.2, 0.6, 2.4]) {
@@ -224,9 +283,18 @@ export function makeChurch(candles = MAX_CANDLES): ChurchModel {
     }
   }
   const rose = roseTexture();
-  const roseY = (DOOR_H + WALL_H) / 2 + 0.02;
-  pane(g, rose, 0.7, 0.7, 0, roseY, halfD - WALL - 0.004, Math.PI);
-  pane(g, rose, 0.7, 0.7, 0, roseY, halfD + 0.004, 0);
+  pane(g, rose, 1.23, 1.23, 0, roseY, halfD - WALL - 0.004, Math.PI);
+  pane(g, rose, 1.23, 1.23, 0, roseY, halfD + 0.004, 0);
+  // 靜態玻璃按貼圖合併；火焰仍保留獨立 mesh 供點燭與跳動。
+  for (const tex of [glass, rose]) {
+    const panes = g.children.filter((child): child is THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> => child instanceof THREE.Mesh && child.material instanceof THREE.MeshBasicMaterial && child.material.map === tex);
+    const geos = panes.map((m) => { m.updateMatrix(); return m.geometry.clone().applyMatrix4(m.matrix); });
+    if (geos.length) {
+      g.add(new THREE.Mesh(mergeSafe(geos), new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.5 })));
+      for (const geo of geos) geo.dispose();
+      for (const m of panes) { g.remove(m); m.geometry.dispose(); m.material.dispose(); }
+    }
+  }
   return { root: g, votive, flames };
 }
 

@@ -233,6 +233,9 @@ onMounted(async () => {
     car: (h) => (carHint.value = h),
     shop: () => (shopOpen.value = true),
     temple: (k) => (templeOpen.value = k),
+    jiaoLanded: () => jiaoLanded.value++,
+    templeAway: () => (templeOpen.value = null),
+    paperIn: () => paperIn.value++,
     sanctuary: (k) => {
       sanctuary.value = k;
       setSacredAmbient(k);
@@ -329,9 +332,15 @@ const shopOpen = ref(false);
 const templeOpen = ref<SiteKind | null>(null);
 // 參拜補血（S38-6）：站在哪座聖地的平台上（武器收起來）；面板開著時每秒問場景冷卻還剩幾秒
 const sanctuary = ref<SiteKind | null>(null);
+const paperIn = ref(0); // 自己燒的金紙進爐幾次（S38）
+const jiaoLanded = ref(0);
+// 臨場模式（S38）：聖地面板開著時可以切成第一人稱、畫面四周變暗、面板淡掉；關面板就關掉
+const immersive = ref(false);
+watch(immersive, (on) => scene.value?.setImmersive(on)); // 自己擲的筊落地幾次（S38：媽祖廟面板這時才揭曉）
 const blessLeft = ref(0);
 let blessTimer: ReturnType<typeof setInterval> | undefined;
 watch(templeOpen, (k) => {
+  if (!k) immersive.value = false;
   scene.value?.setRiteView(!!k); // 面板開著時鏡頭轉到人物前側方（S38）
   clearInterval(blessTimer);
   if (!k) return;
@@ -416,7 +425,8 @@ function sendChat(text: string) {
   addChat(auth.user?.display_name ?? '我', text);
   scene.value?.say(null, text);
 }
-watch([openKey, phoneOpen, mapOpen, chatOpen, shopOpen, templeOpen], ([key, phone, map, chat, shop, temple]) => scene.value?.setPaused(!!key || phone || map || chat || shop || !!temple));
+// 聖地面板不暫停（使用者要參拜時也能走動）：WASD 照走，走離聖地面板自動收起（場景的 templeAway）
+watch([openKey, phoneOpen, mapOpen, chatOpen, shopOpen], ([key, phone, map, chat, shop]) => scene.value?.setPaused(!!key || phone || map || chat || shop));
 // 打開那一刻人站的位置（手機開著人不會動）
 const phoneFrom = ref<Point | null>(null);
 const phoneTasks = computed(() => myTasks(issues.value, auth.user?.id ?? null, phoneFrom.value, layout.value.buildings));
@@ -698,7 +708,7 @@ onBeforeUnmount(offChange);
     </n-space>
 
     <n-spin :show="loading" class="stage-wrap">
-      <div ref="host" class="stage" :class="{ 'stage--dead': dead, 'stage--elevator': riding }" data-testid="city-stage">
+      <div ref="host" class="stage" :class="{ 'stage--dead': dead, 'stage--elevator': riding, 'stage--immersive': immersive }" data-testid="city-stage">
         <!-- 朗讀區一直都在、只換文字：v-if 整塊插進來時大部分螢幕閱讀器不念 -->
         <div class="sr-only" aria-live="assertive">{{ dead ? `${deathCause === 'fall' ? '你摔死了' : '你倒下了'}，4 秒後在旁邊的人行道復活` : '' }}</div>
         <div v-if="dead" class="wasted" data-testid="city-wasted" aria-hidden="true">
@@ -733,6 +743,7 @@ onBeforeUnmount(offChange);
             <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的單 · Enter 聊天 · Esc 放開滑鼠</span>
             <n-button size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
+          <n-button v-if="templeOpen" size="small" :aria-pressed="immersive" data-testid="city-immersive" @click="immersive = !immersive">{{ immersive ? '臨場模式：開' : '臨場模式' }}</n-button>
           <n-button size="small" :aria-pressed="soundMuted" data-testid="city-sound" @click="toggleSound">{{ soundMuted ? '聲音：關' : '聲音：開' }}</n-button>
         </div>
         <div v-if="cityMode === 'walk' && !dead" class="crosshair" data-testid="crosshair" />
@@ -777,6 +788,9 @@ onBeforeUnmount(offChange);
           @lamp="lightLamp"
           @rite="(k: RiteKind, s?: number, n?: number) => scene?.startRite(k, s, n)"
           @open="(k: string) => overlayOpenIssue(k)"
+          @go="(spot: string) => templeOpen && scene?.goToSpot(templeOpen, spot)"
+          :landed="jiaoLanded"
+          :paper-in="paperIn"
           @close="templeOpen = null"
         />
         <CitySansa
@@ -786,6 +800,8 @@ onBeforeUnmount(offChange);
           @bless="bless"
           @rite="(k: RiteKind, n?: number) => scene?.startRite(k, undefined, n)"
           @open="(k: string) => overlayOpenIssue(k)"
+          @go="(spot: string) => templeOpen && scene?.goToSpot(templeOpen, spot)"
+          @tap="scene?.tapRite()"
           @close="templeOpen = null"
         />
         <CityChurch
@@ -796,6 +812,10 @@ onBeforeUnmount(offChange);
           :bless-left="blessLeft"
           @bless="bless"
           @pose="(k: RiteKind) => scene?.startRite(k)"
+          @go="(spot: string) => templeOpen && scene?.goToSpot(templeOpen, spot)"
+          @dove="scene?.releaseDove()"
+          @stand="scene?.standFromPew()"
+          @stop="scene?.stopRite()"
           @close="templeOpen = null"
         />
         <CityShrine
@@ -808,6 +828,7 @@ onBeforeUnmount(offChange);
           :bless-left="blessLeft"
           @bless="bless"
           @pose="(k: RiteKind) => scene?.startRite(k)"
+          @go="(spot: string) => templeOpen && scene?.goToSpot(templeOpen, spot)"
           @close="templeOpen = null"
         />
         <CityPyramid
@@ -820,11 +841,13 @@ onBeforeUnmount(offChange);
           :bless-left="blessLeft"
           @bless="bless"
           @pose="(k: RiteKind) => scene?.startRite(k)"
+          @go="(spot: string) => templeOpen && scene?.goToSpot(templeOpen, spot)"
+          @stop="scene?.stopRite()"
           @close="templeOpen = null"
         />
         <div v-if="cityMode === 'walk' && !locked && !phoneOpen && !mapOpen && !shopOpen && !templeOpen && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
         <transition name="fade">
-          <div v-if="carHint && !dead && (!piloting || driveHintShown)" class="car-hint" data-testid="car-hint">
+          <div v-if="carHint && !dead && !templeOpen && (!piloting || driveHintShown)" class="car-hint" data-testid="car-hint">
             {{ CAR_HINT_TEXT[carHint] }}
           </div>
         </transition>
@@ -1325,6 +1348,24 @@ onBeforeUnmount(offChange);
 </style>
 
 <style>
+/* 臨場模式（S38）：四周暗角、聖地面板淡掉，滑鼠移上去才清楚 */
+.stage--immersive::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 45%, rgba(0, 0, 0, 0.55) 100%);
+  z-index: 2;
+}
+.stage--immersive [role='dialog'] {
+  opacity: 0.22;
+  transition: opacity 0.4s;
+}
+.stage--immersive [role='dialog']:hover,
+.stage--immersive [role='dialog']:focus-within {
+  opacity: 1;
+}
+
 /* 路牌與標籤層是 Three.js 直接建的 DOM，scoped 樣式管不到 */
 /* z-index 自成一層：CSS2DRenderer 依距離給每個路牌很大的 z-index，不圈起來會蓋過圖例、提示、浮框 */
 .city-labels {

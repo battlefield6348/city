@@ -12,7 +12,7 @@ const props = defineProps<{
   candles: { name: string; label: string; mine: boolean }[];
   blessLeft: number;
 }>();
-const emit = defineEmits<{ candle: [label: string]; sit: []; pose: [kind: 'bow' | 'palms']; bless: []; close: [] }>();
+const emit = defineEmits<{ candle: [label: string]; sit: []; stand: []; stop: []; pose: [kind: 'bow' | 'palms' | 'pew' | 'pewpray' | 'pray']; go: [spot: string]; dove: []; bless: []; close: [] }>();
 
 type Tab = 'candle' | 'pray' | 'dove';
 const TABS: [Tab, string][] = [
@@ -25,12 +25,14 @@ const tab = ref<Tab>('candle');
 const full = computed(() => props.candles.length >= MAX_CANDLES);
 const lit = ref('');
 function light(label: string, said: string) {
+  emit('go', 'votive'); // 走到獻燭台前（S38）
+  emit('pose', 'palms');
   playSacred('fire', { duration: 0.4, gain: 0.4 });
   emit('candle', label.slice(0, CANDLE_LABEL));
   lit.value = said;
 }
 
-// 祈禱：坐下後才開始計時；結束時顯示祈禱了多久
+// 祈禱（使用者要跟坐長椅分開）：坐不坐長椅自己決定，祈禱站著或坐著都可以；結束時顯示祈禱了多久
 const seated = ref(false);
 const prayFrom = ref<number | null>(null);
 const prayed = ref<number | null>(null);
@@ -41,22 +43,30 @@ const clock = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 };
-function sit() {
+function toggleSeat() {
+  if (seated.value) {
+    seated.value = false;
+    emit('stand'); // 起身退到走道
+    if (prayFrom.value !== null) emit('pose', 'pray'); // 還在祈禱就站著繼續
+    return;
+  }
   emit('sit');
   seated.value = true;
+  emit('pose', prayFrom.value !== null ? 'pewpray' : 'pew'); // 坐在長椅上（S38，大家看得到）
 }
 function pray() {
   if (prayFrom.value === null) {
     prayFrom.value = Date.now();
     prayed.value = null;
-    emit('pose', 'palms'); // 合掌祈禱（S38，大家看得到）
+    emit('pose', seated.value ? 'pewpray' : 'pray'); // 合掌低頭
     return;
   }
   prayed.value = Date.now() - prayFrom.value;
   prayFrom.value = null;
   emit('bless'); // 祈禱結束補血（S38-6）
-  emit('pose', 'bow');
   playSacred('churchBell');
+  if (seated.value) emit('pose', 'pew');
+  else emit('stop');
 }
 
 // 鴿子：放飛時把字收起來、播一次飛走的動畫（key 換新的重播）
@@ -66,6 +76,8 @@ function release() {
   if (!worry.value.trim()) return;
   worry.value = '';
   doves.value++;
+  emit('go', 'door'); // 走到門外放鴿子，3D 裡飛走（S38，只有自己看得到）
+  emit('dove');
 }
 </script>
 
@@ -96,16 +108,11 @@ function release() {
     </section>
 
     <section v-else-if="tab === 'pray'" class="church-body">
-      <template v-if="!seated">
-        <p>找一張長椅坐下，面向祭壇，安靜地祈禱。</p>
-        <NButton type="primary" data-testid="church-sit" @click="sit">坐到長椅上</NButton>
-      </template>
-      <template v-else>
-        <p>{{ prayFrom === null ? '你坐在長椅上。雙手合十，準備好就開始。' : '祈禱中…' }}</p>
-        <div v-if="prayFrom !== null" class="clock" data-testid="church-clock">{{ clock(now - prayFrom) }}</div>
-        <div v-else-if="prayed !== null" class="muted" data-testid="church-prayed">你祈禱了 {{ clock(prayed) }}。願你平安。</div>
-        <NButton type="primary" data-testid="church-pray" @click="pray">{{ prayFrom === null ? '開始祈禱' : '阿們（結束）' }}</NButton>
-      </template>
+      <p>{{ prayFrom !== null ? '祈禱中…' : seated ? '你坐在長椅上，面向祭壇。' : '站著或找一張長椅坐下，安靜地祈禱。' }}</p>
+      <div v-if="prayFrom !== null" class="clock" data-testid="church-clock">{{ clock(now - prayFrom) }}</div>
+      <div v-else-if="prayed !== null" class="muted" data-testid="church-prayed">你祈禱了 {{ clock(prayed) }}。願你平安。</div>
+      <NButton type="primary" data-testid="church-pray" @click="pray">{{ prayFrom === null ? '開始祈禱' : '阿們（結束）' }}</NButton>
+      <NButton data-testid="church-sit" @click="toggleSeat">{{ seated ? '起身' : '坐到長椅上' }}</NButton>
     </section>
 
 

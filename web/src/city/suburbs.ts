@@ -506,3 +506,14 @@ export function plantSpots(s: Suburbs, z: Plaza, count: number, gap: number, see
   }
   return out;
 }
+
+/**
+ * 車輪底下是哪種郊外地面（S38，使用者要不同地面濺不同的東西、車速也不同）：
+ * 聖地腹地照 SITE_GROUND（平台方框——建築與停車場——與公路不算），星形裡其他草地是 'field'；都不是回 null。
+ */
+export function groundUnder(s: Suburbs, p: Point): Ground | 'field' | null {
+  if (!inCountry(s, p) || segments(s).some(([a, b, h]) => nearest(a, b, p).d <= h)) return null;
+  const z = s.plazas.find((q) => inPolygon(q.area, p));
+  if (!z) return 'field';
+  return inBox(p, z.box) ? null : SITE_GROUND[z.kind];
+}

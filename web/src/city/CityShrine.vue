@@ -12,7 +12,7 @@ import { playSacred } from './sacredSound';
 import { BOW_DONE, BOW_STEPS, drawOmikuji, EMA_MAX, EMA_WISH, loadEmas, OMIKUJI, omikujiPick, saveEmas, type Ema } from './shrine';
 
 const props = defineProps<{ issues: IssueSummary[]; me: number | null; blessLeft: number }>();
-const emit = defineEmits<{ rite: [act: 'bell' | 'coin' | 'tie']; pose: [kind: 'bow' | 'palms']; ema: [count: number]; bless: []; open: [key: string]; close: [] }>();
+const emit = defineEmits<{ rite: [act: 'bell' | 'coin' | 'tie']; pose: [kind: 'bow' | 'palms']; go: [spot: string]; ema: [count: number]; bless: []; open: [key: string]; close: [] }>();
 
 type Tab = 'bow' | 'kuji' | 'ema';
 const TABS: [Tab, string][] = [
@@ -31,6 +31,7 @@ function bow() {
     return;
   }
   const s = BOW_STEPS[step.value]!;
+  emit('go', step.value === 0 ? 'temizuya' : 'box'); // 淨手在手水舍，其他在賽錢箱前（S38）
   if (s.act) emit('rite', s.act);
   // 音效（S38-7）：搖鈴、拍手、投賽錢
   if (s.act === 'bell') playSacred('shrineBell');
@@ -51,11 +52,13 @@ const bowText = computed(() => (step.value >= BOW_STEPS.length ? BOW_DONE : BOW_
 const kuji = ref<{ no: number; pick: ReturnType<typeof omikujiPick>; tied: boolean } | null>(null);
 const fortune = computed(() => (kuji.value ? OMIKUJI[kuji.value.no]! : null));
 function drawKuji() {
+  emit('go', 'kuji'); // 先走到那個東西前面（S38）
   playSacred('sticks');
   const no = drawOmikuji();
   kuji.value = { no, pick: omikujiPick(props.issues, props.me, OMIKUJI[no]!.luck), tied: false };
 }
 function tie() {
+  emit('go', 'kuji'); // 先走到那個東西前面（S38）
   if (!kuji.value || kuji.value.tied) return;
   kuji.value.tied = true;
   emit('rite', 'tie');
@@ -74,6 +77,7 @@ function store(list: Ema[]) {
   emit('ema', list.length);
 }
 function hang() {
+  emit('go', 'ema'); // 先走到那個東西前面（S38）
   const i = mine.value.find((x) => x.key === emaFor.value);
   if (!i || emas.value.length >= EMA_MAX) return;
   store([...emas.value, { key: i.key, summary: i.summary, wish: wish.value.trim().slice(0, EMA_WISH), at: Date.now() }]);

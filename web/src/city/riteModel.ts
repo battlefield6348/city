@@ -3,7 +3,7 @@
 // 聖地前的拜墊也在這裡畫（sacredModel 的建築本地座標）。
 import * as THREE from 'three';
 
-import { jiaoCups, RITE_SPOTS, riteOver, ritePose, type Rite } from './rites';
+import { jiaoCups, PAPER_IN, PAPER_RELEASE, RITE_SPOTS, riteOver, ritePose, type Rite } from './rites';
 import type { SiteKind } from './suburbs';
 
 interface Bones {
@@ -20,13 +20,19 @@ interface Bones {
 interface RiteRig {
   bones: Bones | null;
   incense: THREE.Group | null;
+  fish: THREE.Group | null; // 木魚與槌子（敲木魚）
+  beads: THREE.Group | null; // 一串念珠（撥念珠）
+  paper: THREE.Group | null; // 一疊金紙（燒金紙）
   cups: THREE.Group[] | null;
   on: boolean;
 }
 
 const LEG = 0.176; // 腿長（模型單位，胯在 y 0.176）
-const KNEEL_DROP = 0.8; // 跪坐時身體下沉幾成腿長
-const KNEEL_LEGS = 1.45; // 跪坐時腿往後折幾弧度
+// 跪坐：模型沒有膝蓋，整隻腿往後斜、腳碰地，身體下沉到腳剛好著地（1 − cos KNEEL_LEGS ≈ 0.46）再留一點給拜墊；
+// 原本 0.8 與 1.45（腿往後打平）大腿以下都埋進拜墊（使用者截圖）
+const KNEEL_DROP = 0.32; // 跪坐時身體下沉幾成腿長
+const KNEEL_LEGS = 1.0; // 跪坐時腿往後斜幾弧度
+const SIT_LEGS = 1.3; // 坐著時腿往前伸幾弧度（模型沒有膝蓋，整隻腿往前抬；腳尖微微往下碰到地）
 const HAND = new THREE.Vector3(0, -0.1, 0.01); // 手掌在手臂骨頭本地的位置
 
 const euler = new THREE.Euler();
@@ -39,7 +45,7 @@ function rigOf(root: THREE.Object3D): RiteRig {
     const get = (n: string) => root.getObjectByName(n);
     const [r, torso, head, armL, armR, legL, legR] = ['root', 'torso', 'head', 'arm-left', 'arm-right', 'leg-left', 'leg-right'].map(get);
     const bones = r && torso && head && armL && armR && legL && legR ? { root: r, torso, head, armL, armR, legL, legR } : null;
-    d.rite = { bones, incense: null, cups: null, on: false };
+    d.rite = { bones, incense: null, fish: null, beads: null, paper: null, cups: null, on: false };
   }
   return d.rite;
 }
@@ -67,13 +73,82 @@ function makeIncense(): THREE.Group {
   return g;
 }
 
+/** 自己敲木魚、撥念珠的時間與次數（不同步給別人）。 */
+export interface RiteTap {
+  at: number;
+  count: number;
+}
+const PAPER_REACH = 0.62; // 金紙飛到人物前方多遠（場景單位，金爐口；sacredSpots 的 kiln 點位離爐口約這麼遠）
+const PAPER_MOUTH = 0.55; // 爐口高度（場景單位）
+const TAP_SECONDS = 0.35; // 敲一下、撥一顆的動作多久
+const PEER_TAP = 1.4; // 別人敲、撥的節奏（看不到他實際按的時間）
+const BEAD_RING = 18; // 念珠一圈畫幾顆
+
+// 木魚：深紅褐的圓胖木頭、正面一道黑縫，放在盤坐的人前面地上；槌子（名稱 mallet）另外跟著右手
+function makeFish(): THREE.Group {
+  const g = new THREE.Group();
+  const wood = new THREE.MeshLambertMaterial({ color: '#7a2f18' });
+  const body = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), wood);
+  body.scale.set(0.1, 0.07, 0.085);
+  body.position.set(0, 0.045, 0.22);
+  const slit = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.008, 0.012), new THREE.MeshBasicMaterial({ color: '#1a0d08' }));
+  slit.position.set(0, 0.045, 0.305);
+  const mallet = new THREE.Group();
+  mallet.name = 'mallet';
+  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.11, 5), new THREE.MeshLambertMaterial({ color: '#c9a46a' }));
+  stick.position.set(0, 0, 0.05);
+  stick.rotation.x = Math.PI / 2;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), new THREE.MeshLambertMaterial({ color: '#3a2a1a' }));
+  head.position.set(0, 0, 0.105);
+  mallet.add(stick, head);
+  body.castShadow = true;
+  g.add(body, slit, mallet);
+  return g;
+}
+
+// 金紙（使用者要一整疊很多張）：PAPER_SHEETS 張金黃色的薄紙疊起來、每張歪一點，中間一塊紅色印記；
+// 每張是一個子物件（名稱 sheet），丟出去時各自散開
+const PAPER_SHEETS = 16;
+function makePaper(): THREE.Group {
+  const g = new THREE.Group();
+  const sheetGeo = new THREE.BoxGeometry(0.11, 0.002, 0.075);
+  const sealGeo = new THREE.BoxGeometry(0.035, 0.0022, 0.035);
+  const gold = [new THREE.MeshLambertMaterial({ color: '#e8bd45', emissive: '#3a2a00' }), new THREE.MeshLambertMaterial({ color: '#d9a830', emissive: '#3a2a00' })];
+  const red = new THREE.MeshLambertMaterial({ color: '#b3261e' });
+  for (let i = 0; i < PAPER_SHEETS; i++) {
+    const sheet = new THREE.Group();
+    sheet.name = 'sheet';
+    sheet.add(new THREE.Mesh(sheetGeo, gold[i % 2]!), new THREE.Mesh(sealGeo, red));
+    sheet.position.y = i * 0.0028;
+    sheet.rotation.y = ((i * 37) % 11) * 0.012 - 0.06;
+    sheet.userData.base = { y: sheet.position.y, ry: sheet.rotation.y };
+    g.add(sheet);
+  }
+  return g;
+}
+
+// 念珠：一圈深色木珠加一顆紅色母珠，圈的平面是本地 xy
+function makeBeads(): THREE.Group {
+  const g = new THREE.Group();
+  const bead = new THREE.SphereGeometry(0.013, 6, 4);
+  const wood = new THREE.MeshLambertMaterial({ color: '#4a2b17' });
+  const red = new THREE.MeshLambertMaterial({ color: '#b3261e' });
+  for (let i = 0; i < BEAD_RING; i++) {
+    const a = (i / BEAD_RING) * Math.PI * 2;
+    const m = new THREE.Mesh(bead, i ? wood : red);
+    m.position.set(Math.cos(a) * 0.07, Math.sin(a) * 0.07, 0);
+    g.add(m);
+  }
+  return g;
+}
+
 // 一片筊：拉長的半顆蛋，凸面朝本地 +y（紅色），平面在 y = 0（木頭色）
 function makeCup(): THREE.Group {
   const g = new THREE.Group();
   const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#b8261a' }));
   const face = new THREE.Mesh(new THREE.CircleGeometry(1, 12).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#d9a27a', side: THREE.DoubleSide }));
   for (const m of [dome, face]) {
-    m.scale.set(0.03, 0.012, 0.016);
+    m.scale.set(0.06, 0.024, 0.032); // 原本 0.03 在畫面上只剩一個點（截圖），放大一倍
     m.castShadow = true;
     g.add(m);
   }
@@ -106,7 +181,7 @@ function handsAt(root: THREE.Object3D, b: Bones, out: THREE.Vector3) {
  * 角色動畫更新之後呼叫：照 rite 在 now（電腦時間，秒）的姿勢覆寫骨頭、擺手上的香與筊。
  * rite 是 null 或播完了就放回原本的動畫（上一格有覆寫過的話把腿、身體高度放回綁定姿勢）。
  */
-export function poseRite(root: THREE.Object3D, rite: Rite | null, now: number) {
+export function poseRite(root: THREE.Object3D, rite: Rite | null, now: number, tap?: RiteTap) {
   const rr = rigOf(root);
   const b = rr.bones;
   if (!b) return;
@@ -119,6 +194,12 @@ export function poseRite(root: THREE.Object3D, rite: Rite | null, now: number) {
     }
     dropProp(rr.incense);
     rr.incense = null;
+    dropProp(rr.fish);
+    rr.fish = null;
+    dropProp(rr.beads);
+    rr.beads = null;
+    dropProp(rr.paper);
+    rr.paper = null;
     for (const c of rr.cups ?? []) dropProp(c);
     rr.cups = null;
     return;
@@ -132,9 +213,9 @@ export function poseRite(root: THREE.Object3D, rite: Rite | null, now: number) {
   // 模型正面是 +z：手臂繞 x 轉負的是往前抬；左手在 +x，往中間合是繞 z 轉負的
   turn(b.armL, p.armX, -p.armIn, w);
   turn(b.armR, p.armX, p.armIn, w);
-  turn(b.legL, KNEEL_LEGS * p.kneel, 0, 1, true);
-  turn(b.legR, KNEEL_LEGS * p.kneel, 0, 1, true);
-  b.root.position.y = -LEG * KNEEL_DROP * p.kneel;
+  turn(b.legL, KNEEL_LEGS * p.kneel - SIT_LEGS * p.sit, 0, 1, true);
+  turn(b.legR, KNEEL_LEGS * p.kneel - SIT_LEGS * p.sit, 0, 1, true);
+  b.root.position.y = -LEG * (KNEEL_DROP * p.kneel + p.seat * p.sit);
 
   // 手上的香：放在兩手中間，香頭朝上、微微往前
   if (p.incense && !rr.incense) root.add((rr.incense = makeIncense()));
@@ -145,6 +226,61 @@ export function poseRite(root: THREE.Object3D, rite: Rite | null, now: number) {
   if (rr.incense) {
     handsAt(root, b, rr.incense.position);
     rr.incense.rotation.set(0.35 - p.torso * 0.3, 0, 0);
+  }
+
+  // 木魚（S38，使用者要看得到）：木魚放在盤坐的人前面地上，右手握槌子，每敲一下（tap.at）右手抬起再落下；
+  // 別人沒有敲的時間（不同步），照 PEER_TAP 秒一下自己敲
+  const sinceTap = tap ? now - tap.at : (t % PEER_TAP);
+  if (rite.kind === 'moktak') {
+    if (!rr.fish) root.add((rr.fish = makeFish()));
+    const swing = sinceTap < TAP_SECONDS ? Math.sin((sinceTap / TAP_SECONDS) * Math.PI) : 0;
+    turn(b.armR, p.armX - 0.9 * swing, p.armIn * 0.5, 1);
+    root.updateMatrixWorld(true);
+    const mallet = rr.fish.getObjectByName('mallet')!;
+    mallet.position.copy(root.worldToLocal(b.armR.localToWorld(vec.copy(HAND))));
+    mallet.rotation.set(0.6 - 0.9 * swing, 0, 0);
+  } else if (rr.fish) {
+    dropProp(rr.fish);
+    rr.fish = null;
+  }
+  // 念珠：一圈珠子捧在兩手間，每撥一顆（tap.count）整串轉一格，撥的那一下拇指那邊往下拉
+  if (rite.kind === 'beads') {
+    if (!rr.beads) root.add((rr.beads = makeBeads()));
+    handsAt(root, b, rr.beads.position);
+    rr.beads.position.z += 0.05; // 往前一點，不然被手臂擋住（截圖）
+    const pull = sinceTap < TAP_SECONDS ? Math.sin((sinceTap / TAP_SECONDS) * Math.PI) : 0;
+    const count = tap ? tap.count : Math.floor(t / PEER_TAP);
+    rr.beads.rotation.set(Math.PI / 2 - 0.4, 0, ((count + pull) * Math.PI * 2) / BEAD_RING);
+  } else if (rr.beads) {
+    dropProp(rr.beads);
+    rr.beads = null;
+  }
+
+  // 金紙：先捧在兩手間，PAPER_RELEASE 離手後往前方的爐口飛（角色本地 +z、往上一點），PAPER_IN 時進爐消失
+  if (rite.kind === 'paper' && t < PAPER_IN) {
+    if (!rr.paper) root.add((rr.paper = makePaper()));
+    if (t < PAPER_RELEASE) {
+      handsAt(root, b, rr.paper.position);
+      rr.paper.position.z += 0.03;
+      rr.paper.rotation.set(-0.3, 0, 0);
+    } else {
+      const u = (t - PAPER_RELEASE) / (PAPER_IN - PAPER_RELEASE);
+      const s = root.scale.x || 1;
+      // 從手上（約胸口前 0.12）飛到前方 PAPER_REACH 場景單位、爐口高度，中間拋高一點
+      rr.paper.position.set(0, 0.25 + (PAPER_MOUTH / s - 0.25) * u + Math.sin(u * Math.PI) * 0.12, 0.12 + (PAPER_REACH / s - 0.12) * u);
+      rr.paper.rotation.set(-0.3, 0, 0);
+      // 一張一張散開：越上面的飛得越散、翻得越多，快到爐口再收攏進去
+      rr.paper.children.forEach((c, i) => {
+        const k = i / PAPER_SHEETS - 0.5;
+        const spread = Math.sin(u * Math.PI);
+        const base = c.userData.base as { y: number; ry: number };
+        c.position.set(k * 0.12 * spread, base.y + k * 0.08 * spread, Math.abs(k) * 0.05 * spread);
+        c.rotation.set(k * 2.5 * spread, base.ry + k * 3 * spread, k * 1.5 * spread);
+      });
+    }
+  } else if (rr.paper) {
+    dropProp(rr.paper);
+    rr.paper = null;
   }
 
   // 擲筊：兩片先在手上，離手後照 jiaoCups 飛、落地翻滾；落定時轉到該朝上的那一面
@@ -176,8 +312,9 @@ export function addRiteMats(site: THREE.Group, kind: SiteKind) {
   const color = kind === 'mazu' ? '#a8322a' : '#7c8179';
   for (const s of RITE_SPOTS[kind] ?? []) {
     if (s.id === 'censer') continue; // 天公爐前站著拜，不放墊子
-    const m = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.035, 0.28), new THREE.MeshLambertMaterial({ color }));
-    m.position.set(s.x, 0.018, s.z);
+    // 壓得很薄（約 4 公分）：原本 0.035（13 公分）跪坐、盤坐時腳陷進拜墊裡（使用者回報被吃掉）
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.01, 0.28), new THREE.MeshLambertMaterial({ color }));
+    m.position.set(s.x, 0.005, s.z);
     m.receiveShadow = true;
     site.add(m);
   }

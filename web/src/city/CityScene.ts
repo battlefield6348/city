@@ -30,15 +30,16 @@ import { VEND_CHANCE, VEND_COOLDOWN, VEND_HALF, vendBoxes, vendOut, vendSpots, t
 import type { Kill } from './kills';
 import { HELI_SEATS, STILL, approach, motionOf, predict, type AvatarPose, type Motion, type PeerState, type PeerWire } from './peers';
 import { blessLeft } from './blessing';
-import { type Ground, type Hill, MOAT_W, plantSpots, type Plaza, SITE_GROUND, offsetStar, onGrass, slopeY, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_NAMES, SITE_SIZE, suburbHeight, suburbsFor, type SiteKind, type Suburbs } from './suburbs';
+import { type Ground, groundUnder, type Hill, MOAT_W, plantSpots, type Plaza, SITE_GROUND, offsetStar, slopeY, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_NAMES, SITE_SIZE, suburbHeight, suburbsFor, type SiteKind, type Suburbs } from './suburbs';
 import { JIAO_LABELS, MAX_LAMPS } from './mazu';
 import { lightLamps, makeMazu, makeSansa, type MazuModel } from './sacredModel';
 import { MAX_CANDLES, nearestSeat, PEW_SEATS } from './church';
 import { flickerCandles, lightCandles, makeChurch, type ChurchModel } from './churchModel';
 import { siteToWorld } from './suburbs';
+import { SACRED_SPOTS, spotPath } from './sacredSpots';
 import { makeShrine, type ShrineModel } from './shrineModel';
 import { makePyramid, type PyramidModel } from './pyramidModel';
-import { jiaoOf, JIAO_LANDED, newSeed, packRite, RITE_SPOTS, riteOver, SPOT_RANGE, spotWorld, type Rite, type RiteKind, type RiteSpot, type SpotId } from './rites';
+import { jiaoCups, jiaoOf, JIAO_LANDED, JIAO_RELEASE, newSeed, PAPER_IN, packRite, RITE_SPOTS, riteOver, SPOT_RANGE, spotWorld, type Rite, type RiteKind, type RiteSpot, type SpotId } from './rites';
 import { addRiteMats, poseRite } from './riteModel';
 import { GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, DEFAULT_LOADOUT, type Loadout, MAG, MAX_HP, PICK_RANGE, PUNCH_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type Hit, type Weapon, isGun, isExplosive, PICKUP, type HeldKind, type Shot, type ShotWire } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
@@ -209,8 +210,27 @@ const MUD_MAX = 160;
 const MUD_LIFE = 0.9;
 const MUD_RATE = 5; // 每單位車速每秒濺幾顆
 const MUD_GRAVITY = 12;
-// 聖地面板開著時的鏡頭（S38）：人物前方、左手邊、高度，往右轉多少弧度讓人物落在畫面左半邊
-const RITE_CAM = { front: 1.1, side: 0.6, up: 0.55, shift: 0.3 };
+// 開車經過郊外地面（S38，使用者要不同地面濺不同的東西、車速也不同）：最高車速（null 不限）、濺起來的顆粒顏色、
+// 每單位車速每秒幾顆、往上噴多高、重力（沙、葉子飄得久、掉得慢）
+const GROUND_FX: Record<Ground | 'field', { speed: number | null; colors: string[]; rate: number; up: number; gravity: number }> = {
+  field: { speed: GRASS_SPEED, colors: ['#5a3d22', '#6b4a2b', '#4a3420'], rate: MUD_RATE, up: 1, gravity: MUD_GRAVITY },
+  grass: { speed: GRASS_SPEED, colors: ['#5a3d22', '#6b8f3a', '#4a3420'], rate: MUD_RATE, up: 1, gravity: MUD_GRAVITY },
+  desert: { speed: 3.5, colors: ['#e8d19c', '#d9bf85', '#f0dcae'], rate: MUD_RATE * 2, up: 0.8, gravity: MUD_GRAVITY * 0.5 },
+  gravel: { speed: null, colors: ['#9a958a', '#bdb7a8', '#6f6a60'], rate: MUD_RATE * 0.6, up: 1.3, gravity: MUD_GRAVITY },
+  forest: { speed: 4.5, colors: ['#6b4f2a', '#8a6a2f', '#4f6b3a'], rate: MUD_RATE * 0.8, up: 0.9, gravity: MUD_GRAVITY * 0.35 },
+  bamboo: { speed: 4.5, colors: ['#9fbf5a', '#c9cf7a', '#7d9a3e'], rate: MUD_RATE * 0.8, up: 0.9, gravity: MUD_GRAVITY * 0.3 }
+};
+// 聖地面板開著時的鏡頭（S38）：人物側邊多遠、往後多少、高度、看人物前方多遠，往旁邊轉多少弧度讓人物落在畫面左半邊
+const AUTO_WALK_SECONDS = 2.5; // 走到動作點位最多花幾秒（遠的就走快一點）
+const AUTO_WALK_GIVEUP = 6; // 走這麼久還沒到（被擋住）就直接站過去
+const DOVE_SECONDS = 5; // 鴿子飛多久消失
+const IMMERSIVE_BREATH = 5.5; // 臨場模式呼吸一次幾秒
+const IMMERSIVE_SWAY = 0.006; // 呼吸起伏多少（場景單位，約 2 公分）
+const RITE_DRAG = 0.008; // 拖曳一像素轉幾弧度
+const RITE_ZOOM = [0.5, 3] as const; // 滾輪拉近拉遠的範圍
+const JIAO_CAM = { dist: 0.55, up: 0.32, follow: 6 }; // 擲筊特寫：離落點多遠、多高、跟得多快
+const JIAO_HOLD = 2.2; // 筊停穩後特寫再停幾秒（結果揭曉）
+const RITE_CAM = { side: 1.2, back: 0.35, front: 1.4, up: 0.7, ahead: 0.45, shift: 0.25, follow: 4 }; // front 原本 0.9，坐著時人物塞滿畫面（使用者截圖）
 // 稜堡腹地的地面顏色（S38，使用者選：SITE_GROUND）
 const GROUND_DAY: Record<Ground, string> = { desert: '#e2c98f', forest: '#4f6b3a', bamboo: '#7d8a4a', grass: '#8fbf5a', gravel: '#c9c2ae' };
 const GROUND_NIGHT: Record<Ground, string> = { desert: '#6b5d40', forest: '#26331d', bamboo: '#3a4024', grass: '#3d5228', gravel: '#56524a' };
@@ -748,6 +768,9 @@ export interface CitySceneEvents {
   car: (hint: CarHint) => void;
   shop: () => void; // 在武器店櫃台前按了 E（S35）
   temple: (kind: SiteKind) => void; // 在郊區聖地的平台上按了 E（S38）
+  jiaoLanded: () => void;
+  paperIn: () => void;
+  templeAway: () => void; // 面板開著時走離了那座聖地（S38：CityView 收起面板） // 自己燒的金紙進到金爐、火冒起來了（S38：面板這時才出聲） // 自己擲的筊落地停穩了（S38：面板這時才揭曉結果）
   sanctuary: (kind: SiteKind | null) => void; // 走進、開進哪座聖地的平台（S38-6，環境音、收起武器的提示用），離開給 null
   // 死了（開始死亡畫面，S33）給怎麼死的（S36 跳傘摔死另外一種說法）、復活給 null
   death: (cause: DeathCause | null) => void;
@@ -1020,7 +1043,19 @@ export class CityScene {
   private fireUntil = 0; // 金爐的火燒到幾秒
   private lampsLit = 0;
   private church: ChurchModel | null = null; // 教堂（S38-3）
-  private riteView = false; // 聖地面板開著（鏡頭轉到人物前側方）
+  // 自己走到動作點位（S38，使用者覺得瞬移太突兀）：沿 path 走，到了面向 dir、跑 then 裡排著的動作；走太久就直接站過去
+  private autoWalk: { path: Point[]; dir: THREE.Vector3; speed: number; since: number; then: (() => void)[] } | null = null;
+  private riteTap = { at: -Infinity, count: 0 }; // 自己敲木魚、撥念珠（S38，riteModel 照它擺手）
+  private spotAt: Point | null = null; // 剛走到的動作點位（goToSpot）：在那裡做動作就照點位的方向，不轉向建築中心
+  private riteView = false;
+  private riteYaw = 0; // 使用者拖曳轉了多少（弧度，繞人物）
+  private riteZoom = 1; // 滾輪拉近拉遠的倍數
+  private riteDrag = false;
+  private immersive = false; // 臨場模式（S38，使用者要 inpeace.online 那種臨場感）：第一人稱、呼吸起伏
+  private ritePitch = 0; // 臨場模式拖曳上下看（弧度）
+  private riteSide = 1; // 鏡頭在人物哪一邊（1 左、−1 右）
+  private riteCam: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null; // 平滑跟著的鏡頭位置與看的點 // 聖地面板開著（鏡頭轉到人物前側方）
+  private doves: { obj: THREE.Group; at: number; from: THREE.Vector3; dir: THREE.Vector3 }[] = []; // 教堂放飛的鴿子（只有自己看得到）
   private candlesLit = 0;
   private shrine: ShrineModel | null = null; // S38-4
   private pyramid: PyramidModel | null = null; // S38-5
@@ -1081,10 +1116,12 @@ export class CityScene {
   private skidAge = new Float32Array(SKID_MAX).fill(Infinity);
   private skidNext = 0;
   private lastWheels: [Point, Point] | null = null;
-  private mud = new THREE.InstancedMesh(new THREE.BoxGeometry(0.07, 0.07, 0.07), new THREE.MeshLambertMaterial({ color: '#5a3d22' }), MUD_MAX);
+  private mud = new THREE.InstancedMesh(new THREE.BoxGeometry(0.07, 0.07, 0.07), new THREE.MeshLambertMaterial({ color: '#ffffff' }), MUD_MAX);
   private mudPos = Array.from({ length: MUD_MAX }, () => new THREE.Vector3());
   private mudVel = Array.from({ length: MUD_MAX }, () => new THREE.Vector3());
   private mudAge = new Float32Array(MUD_MAX).fill(Infinity);
+  private mudGravity = new Float32Array(MUD_MAX).fill(MUD_GRAVITY);
+  private mudColor = new THREE.Color();
   private mudNext = 0;
   private mudOwed = 0;
   // 跳躍：離地高度與往上的速度（落地時兩個都是 0）
@@ -1254,6 +1291,8 @@ export class CityScene {
     this.skids.frustumCulled = false;
     this.skids.receiveShadow = true;
     this.scene.add(this.skids);
+    // 每顆的顏色照地面換：第一次畫之前先建好 instance 顏色（之後才建的話材質已照沒有 instance 顏色編譯）
+    for (let i = 0; i < MUD_MAX; i++) this.mud.setColorAt(i, this.mudColor.set('#5a3d22'));
     this.mud.count = 0;
     this.mud.frustumCulled = false;
     this.scene.add(this.mud);
@@ -1293,6 +1332,7 @@ export class CityScene {
     el.addEventListener('pointerdown', this.onDown);
     el.addEventListener('pointerup', this.onUp);
     el.addEventListener('pointerleave', this.onLeave);
+    el.addEventListener('wheel', this.onRiteWheel, { passive: false });
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
     this.resize();
@@ -2613,9 +2653,8 @@ export class CityScene {
       if (this.highway || this.suburbs) {
         Object.assign(state, scrape(state, this.keep(state, handling.body.w, false, level, before)));
       }
-      if (this.suburbs && Math.abs(state.speed) > GRASS_SPEED && onGrass(this.suburbs, state)) {
-        state.speed = Math.sign(state.speed) * Math.max(GRASS_SPEED, Math.abs(state.speed) - (GRASS_DRAG * dt) / steps);
-      }
+      const cap = this.suburbs && GROUND_FX[groundUnder(this.suburbs, state) ?? 'gravel'].speed;
+      if (cap && Math.abs(state.speed) > cap) state.speed = Math.sign(state.speed) * Math.max(cap, Math.abs(state.speed) - (GRASS_DRAG * dt) / steps);
       d.state = state;
       if (this.highway) level = this.groundAt(state, level);
       // 開進坑道就是下層，在路口那格維持原本的層，離開就回地面
@@ -2641,7 +2680,8 @@ export class CityScene {
     const f = new THREE.Vector3(Math.sin(d.state.heading), 0, Math.cos(d.state.heading));
     const left = new THREE.Vector3(f.z, 0, -f.x);
     this.addSkids(f, left);
-    if (this.suburbs && onGrass(this.suburbs, d.state)) this.splashMud(dt, f, left);
+    const ground = this.suburbs && groundUnder(this.suburbs, d.state);
+    if (ground) this.splashMud(dt, f, left, GROUND_FX[ground]);
     // 往前開而且在側滑：鏡頭往行進方向偏，看得到車身打橫；倒車時不偏，不然鏡頭會甩到車頭前面。
     // 偏多少跟著往前速度連續變（到 2 才偏滿）：車身打橫時 speed 在 0 附近正負跳，直接切換會讓畫面每格來回甩
     const dir = f.clone();
@@ -2711,12 +2751,12 @@ export class CityScene {
     this.skids.instanceColor!.needsUpdate = true;
   }
 
-  // 兩個後輪往後上方濺泥巴，顆數跟著車速與側滑
-  private splashMud(dt: number, f: THREE.Vector3, left: THREE.Vector3) {
+  // 兩個後輪往後上方濺東西（泥巴、沙、碎石、落葉，照地面 fx），顆數跟著車速與側滑
+  private splashMud(dt: number, f: THREE.Vector3, left: THREE.Vector3, fx: (typeof GROUND_FX)[Ground]) {
     const s = this.driving!.state;
     const v = Math.abs(s.speed) + Math.abs(s.slip);
     if (v < 0.8) return;
-    this.mudOwed += v * MUD_RATE * dt;
+    this.mudOwed += v * fx.rate * dt;
     const back = -Math.sign(s.speed || 1);
     for (; this.mudOwed >= 1; this.mudOwed--) {
       const i = this.mudNext;
@@ -2727,7 +2767,10 @@ export class CityScene {
       this.mudVel[i]!.copy(f)
         .multiplyScalar(back * (0.4 + Math.random()) * Math.min(v, 6) * 0.5)
         .addScaledVector(left, side * Math.random() * 1.2 - s.slip * 0.3)
-        .setY(1.5 + Math.random() * 2.5);
+        .setY((1.5 + Math.random() * 2.5) * fx.up);
+      this.mudGravity[i] = fx.gravity;
+      this.mud.setColorAt(i, this.mudColor.set(fx.colors[i % fx.colors.length]!));
+      this.mud.instanceColor!.needsUpdate = true;
       this.mudAge[i] = 0;
       this.mud.count = Math.max(this.mud.count, i + 1);
     }
@@ -2743,7 +2786,7 @@ export class CityScene {
       const p = this.mudPos[i]!;
       if (age < MUD_LIFE) {
         const vel = this.mudVel[i]!;
-        vel.y -= MUD_GRAVITY * dt;
+        vel.y -= this.mudGravity[i]! * dt;
         p.addScaledVector(vel, dt);
         const g = this.groundAt(p) + 0.03;
         if (p.y < g) {
@@ -3601,10 +3644,12 @@ export class CityScene {
    * 面板按鈕（CityView）也呼叫；seed 是擲筊的結果（面板先用 jiaoOf 算好），移動、跳就停。
    */
   startRite(kind: RiteKind, seed = newSeed(), n = 1, plant = false) {
+    if (this.later(() => this.startRite(kind, seed, n, plant))) return; // 還在走過去，到了再做
     if (!this.nearTemple()) return;
     const z = plazaAt(this.suburbs!, this.eye)!;
     const c = siteCenter(z);
-    const heading = Math.atan2(c.x - this.eye.x, c.z - this.eye.z);
+    const atSpot = this.spotAt && Math.hypot(this.spotAt.x - this.eye.x, this.spotAt.z - this.eye.z) < 0.05;
+    const heading = atSpot && this.avatar ? this.avatar.root.rotation.y : Math.atan2(c.x - this.eye.x, c.z - this.eye.z);
     this.faceRite(heading);
     this.beginRite({ kind, at: Date.now() / 1000, seed, n, plant });
   }
@@ -3618,7 +3663,12 @@ export class CityScene {
   private sayJiao(id: number | null, r: Rite) {
     if (r.kind !== 'jiao') return;
     const wait = (r.at + JIAO_LANDED) * 1000 - Date.now();
-    if (wait > -1000) window.setTimeout(() => !this.disposed && this.say(id, JIAO_LABELS[jiaoOf(r.seed).jiao]), Math.max(0, wait));
+    if (wait <= -1000) return;
+    window.setTimeout(() => {
+      if (this.disposed) return;
+      this.say(id, JIAO_LABELS[jiaoOf(r.seed).jiao]);
+      if (id === null) this.events.jiaoLanded();
+    }, Math.max(0, wait));
   }
 
   /**
@@ -3628,22 +3678,122 @@ export class CityScene {
   setRiteView(on: boolean) {
     if (this.riteView === on) return;
     this.riteView = on;
+    this.riteCam = null; // 打開時直接放好，不從上次的位置飄過來
+    this.riteYaw = 0;
+    this.riteZoom = 1;
+    this.riteDrag = false;
+    if (!on) this.immersive = false;
     if (on || !this.avatar) return;
     const h = this.avatar.root.rotation.y;
     this.camera.position.copy(this.eye);
     this.camera.lookAt(this.eye.x + Math.sin(h), this.eye.y, this.eye.z + Math.cos(h));
   }
 
-  private riteCamera() {
+  /** 臨場模式（S38）：聖地面板開著時改成第一人稱。關面板時 CityView 會一起關掉。 */
+  setImmersive(on: boolean) {
+    this.immersive = on;
+    this.riteYaw = 0;
+    this.ritePitch = 0;
+    this.riteCam = null;
+  }
+
+  // 第一人稱：鏡頭在人物眼睛（坐著放低），看人物面對的方向加上拖曳轉的；很慢地上下起伏像呼吸
+  private immersiveCamera() {
+    const h = (this.avatar?.root.rotation.y ?? 0) + this.riteYaw;
+    const feet = this.eye.y - EYE_HEIGHT - this.jumpY;
+    const SEATED: RiteKind[] = ['sit', 'pew', 'pewpray', 'moktak', 'beads', 'kneel'];
+    const seated = this.rite && SEATED.includes(this.rite.kind);
+    const breath = Math.sin((performance.now() / 1000 / IMMERSIVE_BREATH) * Math.PI * 2) * IMMERSIVE_SWAY;
+    const y = feet + (seated ? EYE_HEIGHT * 0.62 : EYE_HEIGHT) + breath;
+    this.camera.position.set(this.eye.x, y, this.eye.z);
+    const p = this.ritePitch - 0.08;
+    this.camera.lookAt(this.eye.x + Math.sin(h) * Math.cos(p), y + Math.sin(p), this.eye.z + Math.cos(h) * Math.cos(p));
+  }
+
+  private riteCamera(dt: number) {
     const h = this.avatar?.root.rotation.y ?? 0;
     const f = { x: Math.sin(h), z: Math.cos(h) };
     const feet = this.eye.y - EYE_HEIGHT - this.jumpY;
-    // 人物前方 RITE_CAM.front、往人物左手邊 RITE_CAM.side（模型 +x 是左），高 RITE_CAM.up；看著胸口再往右轉一點，人物就在左半邊
-    const cam = new THREE.Vector3(this.eye.x + f.x * RITE_CAM.front + f.z * RITE_CAM.side, feet + RITE_CAM.up, this.eye.z + f.z * RITE_CAM.front - f.x * RITE_CAM.side);
-    this.camera.position.copy(cam);
-    this.camera.lookAt(this.eye.x, feet + AVATAR_HEIGHT * 0.6, this.eye.z);
-    this.camera.rotateY(-RITE_CAM.shift);
+    // 鏡頭在人物側邊稍微偏後（使用者截圖：放在前方會被天公爐、金爐、燈架、牆擋住），看著人物前方一點——
+    // 人物和他面前的東西（燭台、香爐、擲出去的筊）都在畫面裡。記住用哪一邊（使用者回報走路時鏡頭跳來跳去），
+    // 那邊被擋掉一半以上、另一邊比較空才換邊；位置與看的點都平滑跟過去
+    // 自動放的位置避開牆與擋人的東西（天公爐、燈架）；使用者拖曳轉的只避牆——教堂裡滿是長椅，避長椅的話一轉就被拉回人旁邊（使用者回報卡住）
+    const boxes = [...this.camBoxes, ...this.walkBoxes];
+    const walls = this.camBoxes;
+    // 坐著的動作（打坐、念珠、木魚、長椅）從人物前側方拍，看得到臉和手上的東西（使用者回報山寺只看到背影）；前面被擋就退回側後方。
+    // 跪拜不算：往前趴下，從前面只看得到帽子頂（使用者截圖），從側邊才看得出叩拜
+    const SITTING: RiteKind[] = ['sit', 'pew', 'moktak', 'beads'];
+    const fwd = this.rite && SITTING.includes(this.rite.kind) ? RITE_CAM.front : -RITE_CAM.back;
+    let ahead = fwd;
+    const at = (ss: number) => ({ x: this.eye.x + f.z * RITE_CAM.side * ss + f.x * ahead, z: this.eye.z - f.x * RITE_CAM.side * ss + f.z * ahead });
+    let full = Math.hypot(RITE_CAM.side, ahead);
+    const room = (ss: number) => clearDistance(this.eye, at(ss), boxes);
+    if (fwd > 0 && Math.max(room(1), room(-1)) < full * 0.6) {
+      ahead = -RITE_CAM.back;
+      full = Math.hypot(RITE_CAM.side, ahead);
+    }
+    let d = room(this.riteSide);
+    if (d < full * 0.5) {
+      const other = room(-this.riteSide);
+      if (other > d + 0.1) {
+        this.riteSide = -this.riteSide;
+        d = other;
+      }
+    }
+    const p = at(this.riteSide);
+    const k = Math.max(0.25, Math.min(1, (d - 0.08) / full));
+    const want = new THREE.Vector3(this.eye.x + (p.x - this.eye.x) * k, feet + RITE_CAM.up, this.eye.z + (p.z - this.eye.z) * k);
+    // 從前面拍時看著人（坐著比較低），從側後方拍時看人物前方一點
+    const lookAhead = ahead > 0 ? 0.05 : RITE_CAM.ahead;
+    const look = new THREE.Vector3(this.eye.x + f.x * lookAhead, feet + AVATAR_HEIGHT * (ahead > 0 ? 0.3 : 0.45), this.eye.z + f.z * lookAhead);
+    // 擲筊（使用者要特寫地上的筊）：筊離手後鏡頭切到落點旁邊、低低地看著地上的兩片，停穩後再停一會兒才回到人物
+    const r = this.rite;
+    const tj = r?.kind === 'jiao' ? Date.now() / 1000 - r.at : -1;
+    let follow = RITE_CAM.follow;
+    if (r && tj > JIAO_RELEASE - 0.15 && tj < JIAO_LANDED + JIAO_HOLD) {
+      const cups = jiaoCups(r.seed, JIAO_LANDED); // 人物本地、場景單位：+z 是面對的方向，+x 是左手邊
+      const lx = (cups[0].x + cups[1].x) / 2;
+      const lz = (cups[0].z + cups[1].z) / 2;
+      const land = { x: this.eye.x + lx * Math.cos(h) + lz * Math.sin(h), z: this.eye.z - lx * Math.sin(h) + lz * Math.cos(h) };
+      // 從落點往人物左手邊斜後方退一點、低低地往下看
+      want.set(land.x + (f.z * 0.8 - f.x * 0.5) * JIAO_CAM.dist, feet + JIAO_CAM.up, land.z + (-f.x * 0.8 - f.z * 0.5) * JIAO_CAM.dist);
+      look.set(land.x, feet + 0.02, land.z);
+      follow = JIAO_CAM.follow;
+    }
+    // 燒金紙：特寫爐口（人物前方約 0.6、高 0.55），從人物左後方斜斜看過去，火冒起來後再停一會兒
+    const tp = r?.kind === 'paper' ? Date.now() / 1000 - r.at : -1;
+    if (r && tp >= 0 && tp < PAPER_IN + JIAO_HOLD) {
+      const mouth = { x: this.eye.x + f.x * 0.6, z: this.eye.z + f.z * 0.6 };
+      want.set(this.eye.x + f.z * 0.7 - f.x * 0.3, feet + 0.65, this.eye.z - f.x * 0.7 - f.z * 0.3);
+      look.set(mouth.x, feet + 0.5, mouth.z);
+      follow = JIAO_CAM.follow;
+    }
+    // 使用者拖曳、滾輪：把鏡頭繞人物轉 riteYaw、離人物的距離乘 riteZoom（擲筊特寫時不套用）
+    if (follow === RITE_CAM.follow && (this.riteYaw || this.riteZoom !== 1)) {
+      const ox = (want.x - this.eye.x) * this.riteZoom;
+      const oz = (want.z - this.eye.z) * this.riteZoom;
+      const c = Math.cos(this.riteYaw);
+      const sn = Math.sin(this.riteYaw);
+      want.set(this.eye.x + ox * c + oz * sn, feet + (want.y - feet) * this.riteZoom, this.eye.z - ox * sn + oz * c);
+      // 轉過去、拉遠之後一樣不穿牆：被擋就拉到牆前
+      const reach = Math.hypot(want.x - this.eye.x, want.z - this.eye.z);
+      const free = clearDistance(this.eye, want, walls);
+      if (reach > 1e-6 && free < reach) {
+        const k2 = Math.max(0.2, free - 0.08) / reach;
+        want.set(this.eye.x + (want.x - this.eye.x) * k2, want.y, this.eye.z + (want.z - this.eye.z) * k2);
+      }
+    }
+    const fresh = !this.riteCam;
+    const s = fresh ? 1 : Math.min(1, dt * follow);
+    this.riteCam ??= { pos: want.clone(), look: look.clone() };
+    this.riteCam.pos.lerp(want, s);
+    this.riteCam.look.lerp(look, s);
+    this.camera.position.copy(this.riteCam.pos);
+    this.camera.lookAt(this.riteCam.look);
+    if (follow === RITE_CAM.follow) this.camera.rotateY(-RITE_CAM.shift * this.riteSide); // 特寫筊時不偏，筊在正中間
   }
+
+
 
   // 轉向建築：角色與鏡頭（第三人稱鏡頭在角色背後）
   private faceRite(heading: number) {
@@ -3676,6 +3826,7 @@ export class CityScene {
 
   /** 插香（S38-2）：天公爐多一把三支的香，燒 INCENSE_LIFE 秒；自己看得到。 */
   offerIncense() {
+    if (this.later(() => this.offerIncense())) return; // 還在走過去，到了再做
     const now = performance.now() / 1000;
     this.incense = [...this.incense.filter((t) => t > now), now + INCENSE_LIFE].slice(-INCENSE_MAX);
     this.drawIncense();
@@ -3716,6 +3867,7 @@ export class CityScene {
 
   /** 神社（S38-4）：搖鈴、投賽錢、籤架多綁一張御神籤；只有自己看得到。 */
   shrineRite(act: 'bell' | 'coin' | 'tie') {
+    if (this.later(() => this.shrineRite(act))) return; // 還在走過去，到了再做
     const m = this.shrine;
     if (act === 'bell') m?.ring();
     else if (act === 'coin') m?.toss();
@@ -3730,12 +3882,165 @@ export class CityScene {
 
   /** 金字塔墓室推開石棺蓋（S38-5）。 */
   openTomb() {
+    if (this.later(() => this.openTomb())) return; // 還在走過去，到了再做
     this.pyramid?.openLid();
+  }
+
+  /**
+   * 走到聖地裡某個動作的點位（S38，sacredSpots.ts）：站上去、面向那個東西（例如燭台、賽錢箱、金爐）。
+   * 不在那座聖地、或點位不認得回 false。面板做動作前呼叫，接著做的動作（startRite）就在那裡做。
+   */
+  goToSpot(kind: SiteKind, id: string): boolean {
+    const z = this.suburbs?.plazas.find((p) => p.kind === kind);
+    const s = SACRED_SPOTS[kind][id];
+    if (!z || !s || this.nearTemple() !== kind) return false;
+    const p = siteToWorld(z, s);
+    const look = siteToWorld(z, s.look);
+    this.spotAt = p;
+    const dir = new THREE.Vector3(look.x - p.x, 0, look.z - p.z).normalize();
+    const local = this.toSite(z, this.eye);
+    this.walkTo(spotPath(kind, local, s).map((q) => siteToWorld(z, q)), dir);
+    return true;
+  }
+
+  // 世界座標換到建築自己的座標（siteToWorld 的反函數）
+  private toSite(z: Plaza, p: Point): Point {
+    const c = siteCenter(z);
+    const dx = p.x - c.x;
+    const dz = p.z - c.z;
+    const cos = Math.cos(z.rotY);
+    const sin = Math.sin(z.rotY);
+    return { x: dx * cos - dz * sin, z: dx * sin + dz * cos };
+  }
+
+  // 沿 path 走過去、到了面向 dir；已經站在終點就直接轉向。走的速度照全程長度，最多約 AUTO_WALK_SECONDS 秒走完
+  private walkTo(path: Point[], dir: THREE.Vector3) {
+    const end = path[path.length - 1]!;
+    let len = 0;
+    let from: Point = this.eye;
+    for (const q of path) {
+      len += Math.hypot(q.x - from.x, q.z - from.z);
+      from = q;
+    }
+    this.spotAt = end;
+    if (len < 0.05) {
+      if (this.avatar) this.avatar.root.rotation.y = Math.atan2(dir.x, dir.z);
+      this.autoWalk = null;
+      return;
+    }
+    this.rite = null; // 換位置就不再做原本的動作
+    this.autoWalk = { path: [...path], dir, speed: Math.max(WALK_SPEED * 2, len / AUTO_WALK_SECONDS), since: performance.now() / 1000, then: [] };
+  }
+
+  // 走到點位途中呼叫的動作先排著，到了才做；回 true 是排進去了
+  private later(fn: () => void) {
+    if (!this.autoWalk) return false;
+    this.autoWalk.then.push(fn);
+    return true;
+  }
+
+  // 每格（walk）：往下一個點直直走（不看碰撞），到了換下一個；全部到了面向 dir、做排著的動作。回傳這格的移動方向
+  private stepAutoWalk(dt: number): Point | null {
+    const aw = this.autoWalk!;
+    const pos = this.eye;
+    let left = aw.speed * dt;
+    let move: Point | null = null;
+    const stuck = performance.now() / 1000 - aw.since > AUTO_WALK_GIVEUP;
+    while (left > 0 && aw.path.length) {
+      const t = aw.path[0]!;
+      const d = Math.hypot(t.x - pos.x, t.z - pos.z);
+      if (d <= left || stuck) {
+        pos.x = t.x;
+        pos.z = t.z;
+        left -= d;
+        aw.path.shift();
+        if (stuck) aw.path.length = 0;
+        continue;
+      }
+      // 不擋：沿牆滑會被天公爐、燈架卡住走不到（截圖抓到）；進出建築的路線已經經過門口
+      move = { x: (t.x - pos.x) / d, z: (t.z - pos.z) / d };
+      pos.x += move.x * left;
+      pos.z += move.z * left;
+      left = 0;
+    }
+    if (aw.path.length) return move;
+    this.autoWalk = null;
+    if (this.avatar) this.avatar.root.rotation.y = Math.atan2(aw.dir.x, aw.dir.z);
+    for (const fn of aw.then) fn();
+    return null;
+  }
+
+  /** 敲一下木魚、撥一顆念珠（S38）：手的動作照這個時間擺；還在走過去就到了再做。 */
+  tapRite() {
+    if (this.later(() => this.tapRite())) return;
+    this.riteTap = { at: Date.now() / 1000, count: this.riteTap.count + 1 };
+  }
+
+  /** 從教堂長椅起身（S38）：人退到中間走道（長椅整片是擋人的方框，原地起身會卡在裡面）。 */
+  standFromPew() {
+    this.rite = null;
+    const z = this.suburbs?.plazas.find((p) => p.kind === 'church');
+    if (!z) return;
+    const local = this.toSite(z, this.eye);
+    if (Math.abs(local.x) < 0.3) return;
+    const aisle = siteToWorld(z, { x: 0, z: local.z });
+    const h = this.avatar?.root.rotation.y ?? 0;
+    this.walkTo([aisle], new THREE.Vector3(Math.sin(h), 0, Math.cos(h)));
+  }
+
+  /** 結束正在做的動作（S38：打坐、坐長椅起身）。 */
+  stopRite() {
+    this.rite = null;
+  }
+
+  /** 教堂放鴿子（S38-3）：從人前方飛起、往面對的方向越飛越高，DOVE_SECONDS 後消失；只有自己看得到（煩惱不送出）。 */
+  releaseDove() {
+    if (this.later(() => this.releaseDove())) return; // 還在走過去，到了再做
+    const h = this.avatar?.root.rotation.y ?? 0;
+    const dir = new THREE.Vector3(Math.sin(h), 0, Math.cos(h));
+    const from = new THREE.Vector3(this.eye.x, this.eye.y - EYE_HEIGHT * 0.3, this.eye.z).addScaledVector(dir, 0.2);
+    const obj = new THREE.Group();
+    const white = new THREE.MeshLambertMaterial({ color: '#f4f4ef', side: THREE.DoubleSide });
+    obj.add(new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6).scale(1, 0.8, 1.6), white));
+    for (const side of [-1, 1]) {
+      const wing = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.07).translate((side * 0.16) / 2, 0, 0), white);
+      wing.rotation.x = -Math.PI / 2;
+      wing.name = side < 0 ? 'wingL' : 'wingR';
+      obj.add(wing);
+    }
+    obj.position.copy(from);
+    obj.rotation.y = h;
+    this.scene.add(obj);
+    this.doves.push({ obj, at: performance.now() / 1000, from, dir });
+  }
+
+  private updateDoves() {
+    const now = performance.now() / 1000;
+    this.doves = this.doves.filter((d) => {
+      const t = now - d.at;
+      if (t > DOVE_SECONDS) {
+        dropModel(this.scene, d.obj);
+        return false;
+      }
+      d.obj.position.copy(d.from).addScaledVector(d.dir, t * 1.6).setY(d.from.y + t * t * 0.35 + t * 0.4);
+      const flap = Math.sin(t * 22) * 0.9;
+      d.obj.getObjectByName('wingL')!.rotation.z = flap;
+      d.obj.getObjectByName('wingR')!.rotation.z = -flap;
+      return true;
+    });
   }
 
   /** 金爐燒金紙（S38-2）：爐口冒火 PAPER_BURN 秒。 */
   burnPaper() {
-    this.fireUntil = performance.now() / 1000 + PAPER_BURN;
+    if (this.later(() => this.burnPaper())) return; // 還在走過去，到了再做
+    // 人物捧金紙送進爐口（rite 'paper'），金紙進爐那一刻火才冒起來（使用者回報燒金紙沒有互動）
+    this.startRite('paper');
+    const at = performance.now() / 1000 + PAPER_IN;
+    window.setTimeout(() => {
+      if (this.disposed) return;
+      this.fireUntil = performance.now() / 1000 + PAPER_BURN;
+      this.events.paperIn();
+    }, (at - performance.now() / 1000) * 1000);
   }
 
   /** 光明燈亮幾盞（S38-2，CityView 照主機廣播的清單給）。 */
@@ -3769,7 +4074,9 @@ export class CityScene {
     const seat = nearestSeat(PEW_SEATS.map((p) => siteToWorld(z, p)), this.eye, [...this.peers.values()].map((p) => p.shown));
     if (!seat) return false;
     // 面向祭壇那面牆（建築的 −z），不是斜看祭壇中間
-    this.standAt(seat, this.groundAt(seat, 0), new THREE.Vector3(-Math.sin(z.rotY), 0, -Math.cos(z.rotY)));
+    // 走到座位（從門外先經過門口），面向祭壇；坐下的動作照這個方向，不轉向建築中心
+    const local = (q: Point) => this.toSite(z, q);
+    this.walkTo(spotPath('church', local(this.eye), local(seat)).map((q) => siteToWorld(z, q)), new THREE.Vector3(-Math.sin(z.rotY), 0, -Math.cos(z.rotY)));
     return true;
   }
 
@@ -4808,9 +5115,12 @@ export class CityScene {
     const [fw, st] = moveInput(this.keys);
     const pos = this.eye;
     const look = this.camera.getWorldDirection(new THREE.Vector3());
-    const running = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    // 自動走到點位走得快時用跑的動畫
+    const running = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || (this.autoWalk?.speed ?? 0) > WALK_SPEED * 2.5;
     let move: Point | null = null;
-    if ((fw || st) && this.walkArea && !this.paused) {
+    if (this.autoWalk && (fw || st) && !this.paused) this.autoWalk = null; // 自己按方向鍵就不自動走了
+    if (this.autoWalk && this.walkArea) move = this.stepAutoWalk(dt);
+    else if ((fw || st) && this.walkArea && !this.paused) {
       move = moveDir(look, fw, st);
       const speed = WALK_SPEED * (running ? RUN_FACTOR : 1) * dt;
       // 在高架上（S39）：底下的建築、路燈、車流都不擋，只有同一層停著的車
@@ -4839,7 +5149,10 @@ export class CityScene {
     }
     pos.y = base + (this.groundAt(pos, feet) + EYE_HEIGHT - base) * Math.min(1, dt * 12) + this.jumpY;
     // 狙擊鏡：從眼睛看出去（第三人稱也是）、視角拉窄；聖地面板開著時鏡頭在人物前側方（riteCamera）
-    if (this.riteView) this.riteCamera();
+    if (this.riteView) {
+      if (this.immersive) this.immersiveCamera();
+      else this.riteCamera(dt);
+    }
     else this.camera.position.copy(this.scoped ? this.eye : this.viewpoint(look));
     const fov = this.scoped ? SCOPE_FOV : walkFov(this.camera.aspect);
     if (this.camera.fov !== fov) {
@@ -4850,6 +5163,8 @@ export class CityScene {
     const attacking = !isGun(this.weapon) ? since < PUNCH_SECONDS && 'punch' : since < SHOOT_SECONDS && 'shoot';
     this.myPose = attacking || (this.jumpY ? 'jump' : !move ? 'idle' : running ? 'sprint' : 'walk');
     this.updateRite(move);
+    // 聖地面板開著時走離那座聖地就收起面板（面板不暫停，人可以走動）
+    if (this.riteView && !this.autoWalk && !this.nearTemple()) this.events.templeAway();
     this.updateAvatar(move, dt);
     this.updateSigns();
     this.updateTarget();
@@ -4891,7 +5206,7 @@ export class CityScene {
     }
     setPose(a, this.myPose);
     a.mixer.update(dt);
-    poseRite(a.root, this.rite, Date.now() / 1000);
+    poseRite(a.root, this.rite, Date.now() / 1000, this.riteTap);
   }
 
   // 準心（畫面中央）對準的建築：跟俯瞰的 hover 一樣變亮、給浮框，浮框放在準心旁
@@ -5016,6 +5331,7 @@ export class CityScene {
       this.look.unlock();
       this.events.shop();
     }
+    else if (e.code === 'KeyE' && this.riteView) return; // 聖地面板開著（不暫停）時 E 是 CityView 關面板，場景不再開一次
     else if (e.code === 'KeyE' && !e.repeat && this.riteAtSpot()) e.preventDefault();
     else if (e.code === 'KeyE' && !e.repeat && this.nearTemple()) {
       this.look.unlock();
@@ -5143,6 +5459,7 @@ export class CityScene {
     const el = this.labels.domElement;
     el.removeEventListener('pointermove', this.onMove);
     el.removeEventListener('pointerdown', this.onDown);
+    el.removeEventListener('wheel', this.onRiteWheel);
     el.removeEventListener('pointerup', this.onUp);
     el.removeEventListener('pointerleave', this.onLeave);
     this.clearCity();
@@ -6068,7 +6385,19 @@ export class CityScene {
     return null;
   }
 
+  // 聖地面板開著時滾輪拉近拉遠
+  private onRiteWheel = (e: WheelEvent) => {
+    if (!this.riteView) return;
+    e.preventDefault();
+    this.riteZoom = Math.min(RITE_ZOOM[1], Math.max(RITE_ZOOM[0], this.riteZoom * (1 + e.deltaY * 0.001)));
+  };
+
   private onMove = (e: PointerEvent) => {
+    if (this.riteDrag) {
+      this.riteYaw -= e.movementX * RITE_DRAG;
+      if (this.immersive) this.ritePitch = Math.min(0.9, Math.max(-0.9, this.ritePitch - e.movementY * RITE_DRAG));
+      return;
+    }
     // 已經按著一個鍵時再按（或放開）另一個，瀏覽器不發 pointerdown／up，只發帶 button 的 pointermove：
     // 開著狙擊鏡（右鍵按著）按左鍵開槍就是這樣（使用者回報開鏡時不能開槍）
     if (e.button >= 0 && this.aiming()) this.aimButton(e.button, (e.buttons & (e.button === 2 ? 2 : 1)) !== 0);
@@ -6085,6 +6414,11 @@ export class CityScene {
   };
 
   private onDown = (e: PointerEvent) => {
+    // 聖地面板開著時：拖曳畫面繞著人物轉鏡頭（使用者要打坐、禱告時鏡頭能自由移動）
+    if (this.riteView) {
+      this.riteDrag = true;
+      return;
+    }
     this.downAt = { x: e.clientX, y: e.clientY };
     if (this.aiming()) this.aimButton(e.button, true);
   };
@@ -6104,6 +6438,10 @@ export class CityScene {
 
   // 只有左鍵算點擊（右鍵是平移）；拖曳旋轉後放開也不算
   private onUp = (e: PointerEvent) => {
+    if (this.riteDrag) {
+      this.riteDrag = false;
+      return;
+    }
     if (e.button === 0 || e.button === 2) this.aimButton(e.button, false);
     if (e.button !== 0) return;
     if (Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) > 4) return;
@@ -6124,6 +6462,7 @@ export class CityScene {
   };
 
   private onLeave = () => {
+    this.riteDrag = false;
     if (this.mode !== 'orbit') return;
     if (this.hovered !== null) {
       this.hovered = null;
@@ -6191,6 +6530,7 @@ export class CityScene {
     this.updateLots();
     this.updateMazu();
     if (this.church) flickerCandles(this.church, performance.now() / 1000);
+    if (this.doves.length) this.updateDoves();
     this.shrine?.update();
     this.pyramid?.update();
     this.updateSanctuary();

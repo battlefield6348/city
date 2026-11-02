@@ -200,22 +200,23 @@ export function makePyramid(): PyramidModel {
   const tl = t.z1 - t.z0;
   const tc = (t.z0 + t.z1) / 2;
   const gold = '#c8a24a';
-  box(g, 2 * t.x, 0.06, tl, gold, 0, 0.03, tc);
+  const wall = 0.03;
+  box(g, 2 * t.x, 0.03, tl, gold, 0, 0.015, tc);
   for (const s of [-1, 1]) {
-    box(g, 0.05, 0.45, tl, gold, s * (t.x - 0.025), 0.225, tc);
-    box(g, 2 * t.x, 0.45, 0.05, gold, 0, 0.225, tc + s * (tl / 2 - 0.025));
+    box(g, wall, t.h, tl, gold, s * (t.x - wall / 2), t.h / 2, tc);
+    box(g, 2 * t.x, t.h, wall, gold, 0, t.h / 2, tc + s * (tl / 2 - wall / 2));
   }
   const lid = new THREE.Group();
-  lid.position.set(0, 0.45, tc);
+  lid.position.set(0, t.h, tc);
   g.add(lid);
-  const lidTop = new THREE.Mesh(new THREE.BoxGeometry(2 * t.x + 0.06, 0.08, tl + 0.06), new THREE.MeshLambertMaterial({ color: '#e0b955' }));
-  lidTop.position.y = 0.04;
+  const lidTop = new THREE.Mesh(new THREE.BoxGeometry(2 * t.x + 0.03, 0.04, tl + 0.03), new THREE.MeshLambertMaterial({ color: '#e0b955' }));
+  lidTop.position.y = 0.02;
   lid.add(lidTop);
-  const mask = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.03, 0.36), new THREE.MeshLambertMaterial({ color: '#2f5f8a' }));
-  mask.position.set(0, 0.095, -tl / 2 + 0.3);
+  const mask = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.015, 0.18), new THREE.MeshLambertMaterial({ color: '#2f5f8a' }));
+  mask.position.set(0, 0.048, -tl / 2 + 0.13);
   lid.add(mask);
-  const mummy = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, tl - 0.45, 4, 8).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#e8dcc0' }));
-  mummy.position.set(0, 0.2, tc);
+  const mummy = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, tl - 0.2, 4, 8).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#e8dcc0' }));
+  mummy.position.set(0, 0.1, tc);
   g.add(mummy);
 
   // 石碑：兩側牆前各一塊、後牆一塊大的；朝墓室那面貼一張象形文字（另一個平面：dropModel 不收材質陣列）
@@ -276,7 +277,7 @@ export function makePyramid(): PyramidModel {
       // 0～1 推開、開著 LID_OPEN 秒、再 1 蓋回去
       const k = dt < 0 ? 0 : dt < LID_SECONDS ? dt / LID_SECONDS : dt < LID_OPEN ? 1 : dt < LID_OPEN + LID_SECONDS ? 1 - (dt - LID_OPEN) / LID_SECONDS : 0;
       const e = k * k * (3 - 2 * k);
-      lid.position.x = e * (2 * t.x + 0.1);
+      lid.position.x = e * (2 * t.x + 0.05);
       lid.rotation.y = e * 0.3;
       flames.forEach((f, i) => f.scale.set(1, 0.8 + Math.sin(now * (17 + i)) * 0.15 + Math.sin(now * 29 + i) * 0.1, 1));
     },

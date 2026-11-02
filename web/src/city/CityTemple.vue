@@ -3,7 +3,7 @@
 // 工單只讀：求籤附「今日宜處理」、金爐燒本週結掉的單、光明燈可以替單或 Sprint 祈福；不綁單也照樣能拜
 // S38-6／7：插香、擲筊算完成一次參拜（補血），每個動作都有合成的音效
 import { NButton, NSelect } from 'naive-ui';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 import type { IssueSummary } from '@/api/issues';
 
@@ -19,9 +19,11 @@ const props = defineProps<{
   sprints: { id: number; name: string }[];
   lamps: { name: string; label: string }[];
   blessLeft: number; // 補血冷卻還剩幾秒（S38-6）
+  landed: number; // 自己擲的筊落地幾次了（場景的 jiaoLanded，S38）
+  paperIn: number; // 自己燒的金紙進爐幾次了（場景的 paperIn，S38）
 }>();
 // rite：角色做參拜動作（S38，大家看得到）；擲筊的 seed 決定結果，面板顯示的跟落地的一樣；bless：完成一次參拜（插香、擲筊），CityView 交給 scene.blessed 補血
-const emit = defineEmits<{ incense: []; paper: []; lamp: [label: string]; rite: [kind: RiteKind, seed?: number, n?: number]; bless: []; open: [key: string]; close: [] }>();
+const emit = defineEmits<{ incense: []; paper: []; lamp: [label: string]; rite: [kind: RiteKind, seed?: number, n?: number]; go: [spot: string]; bless: []; open: [key: string]; close: [] }>();
 
 type Tab = 'pray' | 'jiao' | 'qian' | 'paper' | 'lamp';
 const TABS: [Tab, string][] = [
@@ -37,6 +39,7 @@ const tab = ref<Tab>('pray');
 const step = ref(0);
 const STEP_BUTTON = ['請香（點三支香）', '一拜', '二拜', '三拜', '插香'];
 function pray() {
+  emit('go', 'censer'); // 先走到那個東西前面（S38）
   if (step.value >= 1 && step.value <= 3) emit('rite', 'incense', undefined, 1);
   if (step.value === 4) {
     emit('incense');
@@ -61,40 +64,63 @@ const prayText = computed(
 
 // 擲筊：每次重擲兩片都換新的 key，動畫重播
 const jiao = ref<{ jiao: Jiao; flat: [boolean, boolean]; n: number } | null>(null);
+// 筊還在空中（S38，使用者要有互動感）：擲出去後等場景裡的筊落地（landed 變了）才揭曉結果、出聲
+const flying = ref(false);
+watch(
+  () => props.paperIn,
+  () => playSacred('fire', { duration: 6 }) // 跟場景金爐冒火的 PAPER_BURN 一樣長
+);
+let onLand: (() => void) | null = null;
+watch(
+  () => props.landed,
+  () => {
+    if (!flying.value) return;
+    flying.value = false;
+    playSacred('jiao');
+    onLand?.();
+    onLand = null;
+  }
+);
 function toss() {
+  emit('go', 'jiao'); // 先走到那個東西前面（S38）
   const seed = newSeed();
   jiao.value = { ...jiaoOf(seed), n: (jiao.value?.n ?? 0) + 1 };
   emit('rite', 'jiao', seed);
-  playSacred('jiao');
+  flying.value = true;
   return jiao.value.jiao;
 }
 function askJiao() {
+  emit('go', 'jiao'); // 先走到那個東西前面（S38）
+  if (flying.value) return;
   toss();
-  emit('bless');
+  onLand = () => emit('bless');
 }
 
 // 求籤：抽到後擲筊確認，聖筊才算；QIAN_CONFIRM 次都沒聖筊要重抽
 const qian = ref<{ no: number; tries: Jiao[]; ok: boolean } | null>(null);
 function draw() {
+  emit('go', 'jiao'); // 先走到那個東西前面（S38）
   playSacred('sticks');
   qian.value = { no: drawQian(), tries: [], ok: false };
   jiao.value = null;
 }
 function confirmQian() {
+  emit('go', 'jiao'); // 先走到那個東西前面（S38）
   const q = qian.value;
-  if (!q || q.ok || q.tries.length >= QIAN_CONFIRM) return;
+  if (!q || q.ok || q.tries.length >= QIAN_CONFIRM || flying.value) return;
   const j = toss();
-  q.tries.push(j);
-  q.ok = j === 'holy';
+  onLand = () => {
+    q.tries.push(j);
+    q.ok = j === 'holy';
+  };
 }
 const poem = computed(() => (qian.value?.ok ? QIAN[qian.value.no]! : null));
 
 const burned = ref(false);
 function burn() {
+  emit('go', 'kiln'); // 先走到那個東西前面（S38）
   burned.value = true;
-  emit('paper');
-  emit('rite', 'bow');
-  playSacred('fire', { duration: 6 }); // 跟場景金爐冒火的 PAPER_BURN 一樣長
+  emit('paper'); // 場景裡人物把金紙送進金爐，進爐那一刻（paperIn）才冒火、出聲
 }
 
 const lampFor = ref<string>('');
@@ -104,6 +130,7 @@ const lampOptions = computed(() => [
   ...props.mine.map((i) => ({ label: `${i.key} ${i.summary}`, value: `${i.key} ${i.summary}` }))
 ]);
 function light() {
+  emit('go', 'lamp'); // 先走到那個東西前面（S38）
   playSacred('chime', { gain: 0.6 });
   emit('lamp', lampFor.value.slice(0, LAMP_LABEL));
   emit('rite', 'bow');
@@ -131,13 +158,14 @@ function light() {
 
     <section v-else-if="tab === 'jiao'" class="temple-body">
       <p>心裡默念想問的事（例如「這張單今天先做好嗎」），再擲筊。</p>
-      <div v-if="jiao" :key="jiao.n" class="jiao" data-testid="temple-jiao-result">
+      <p v-if="flying" class="muted" data-testid="temple-jiao-flying">筊擲出去了……</p>
+      <div v-else-if="jiao" :key="jiao.n" class="jiao" data-testid="temple-jiao-result">
         <span v-for="(f, i) in jiao.flat" :key="i" :class="['jiao-block', f ? 'flat' : 'round']" />
         <div class="jiao-text">
           <b>{{ JIAO_LABELS[jiao.jiao] }}</b>：{{ JIAO_MEANING[jiao.jiao] }}
         </div>
       </div>
-      <NButton type="primary" data-testid="temple-toss" @click="askJiao">擲筊</NButton>
+      <NButton type="primary" :disabled="flying" data-testid="temple-toss" @click="askJiao">擲筊</NButton>
     </section>
 
     <section v-else-if="tab === 'qian'" class="temple-body">
@@ -147,11 +175,12 @@ function light() {
       </template>
       <template v-else-if="!poem">
         <p>抽到第 {{ qian.no + 1 }} 籤。擲筊請示（最多 {{ QIAN_CONFIRM }} 次，要聖筊才算）。</p>
-        <div v-if="jiao" :key="jiao.n" class="jiao">
+        <p v-if="flying" class="muted">筊擲出去了……</p>
+        <div v-else-if="jiao" :key="jiao.n" class="jiao">
           <span v-for="(f, i) in jiao.flat" :key="i" :class="['jiao-block', f ? 'flat' : 'round']" />
           <div class="jiao-text"><b>{{ JIAO_LABELS[jiao.jiao] }}</b></div>
         </div>
-        <NButton v-if="qian.tries.length < QIAN_CONFIRM" type="primary" data-testid="temple-confirm" @click="confirmQian">擲筊確認（{{ qian.tries.length + 1 }}／{{ QIAN_CONFIRM }}）</NButton>
+        <NButton v-if="qian.tries.length < QIAN_CONFIRM" type="primary" :disabled="flying" data-testid="temple-confirm" @click="confirmQian">擲筊確認（{{ qian.tries.length + 1 }}／{{ QIAN_CONFIRM }}）</NButton>
         <template v-else>
           <p>沒有聖筊，媽祖說不是這支。</p>
           <NButton type="primary" @click="draw">重新抽籤</NButton>

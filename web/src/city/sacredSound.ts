@@ -326,13 +326,18 @@ const SYNTH: Record<SacredSound, Synth> = {
 };
 
 // 各聖地的環境音：風（強弱、低通）、白天的鳥、偶爾遠遠的一聲
-type Ambience = { wind: number; lp: number; birds: boolean; toll?: SacredSound; every?: [number, number] };
+// 每座再疊一層自己的底（S38，使用者要各聖地背景不同）：pad 持續的和弦（波形、頻率、音量、低通），
+// noise 濾過的雜訊（中心頻率、Q、音量、起伏多快）：媽祖廟人聲嗡嗡、山寺誦經低吟、教堂管風琴、神社流水、金字塔低鳴
+type Pad = { type: OscillatorType; freqs: number[]; gain: number; lp: number };
+type Noise = { f: number; q: number; gain: number; rate: number };
+type Ambience = { wind: number; lp: number; birds: boolean; toll?: SacredSound; every?: [number, number]; pad?: Pad; noise?: Noise };
 const AMBIENCE: Record<SiteKind, Ambience> = {
-  mazu: { wind: 0.6, lp: 700, birds: true, toll: 'chime', every: [25, 45] },
-  sansa: { wind: 1, lp: 740, birds: true, toll: 'bell', every: [40, 80] },
-  church: { wind: 0.5, lp: 600, birds: true, toll: 'churchBell', every: [60, 120] },
-  shrine: { wind: 0.7, lp: 800, birds: true, toll: 'shrineBell', every: [30, 60] },
-  pyramid: { wind: 1.5, lp: 1100, birds: false }
+  // 使用者要更紓壓：底都用柔和的正弦和弦（五聲音階、低通）、雜訊只留神社很輕的流水，遠處的鐘聲稀一點
+  mazu: { wind: 0.35, lp: 650, birds: true, toll: 'chime', every: [30, 60], pad: { type: 'sine', freqs: [196, 293.66, 392, 440], gain: 0.012, lp: 900 } },
+  sansa: { wind: 0.6, lp: 650, birds: true, toll: 'bell', every: [50, 90], pad: { type: 'sine', freqs: [98, 146.83, 196], gain: 0.02, lp: 450 } },
+  church: { wind: 0.25, lp: 550, birds: false, toll: 'churchBell', every: [80, 150], pad: { type: 'sine', freqs: [130.81, 196, 261.63, 329.63], gain: 0.014, lp: 1000 } },
+  shrine: { wind: 0.45, lp: 700, birds: true, toll: 'shrineBell', every: [45, 90], noise: { f: 1800, q: 1.2, gain: 0.12, rate: 0.6 }, pad: { type: 'sine', freqs: [220, 329.63, 440], gain: 0.01, lp: 800 } },
+  pyramid: { wind: 0.9, lp: 800, birds: false, pad: { type: 'sine', freqs: [55, 82.41, 110], gain: 0.03, lp: 350 } }
 };
 
 /** 現在靠近哪座聖地（null 是離開）：換了就淡出舊的、淡入新的。場景的 sanctuary 事件給。 */
@@ -397,6 +402,48 @@ function startAmbient(b: Bus, kind: SiteKind) {
     n.start(now);
     nodes.push(n);
   }
+  // 自己的底：和弦（慢慢起伏）或濾過的雜訊（起伏照 rate）
+  const swell = (target: AudioParam, base: number, rate: number, depth: number) => {
+    target.value = base;
+    const o = ctx.createOscillator();
+    o.frequency.value = rate;
+    const g = ctx.createGain();
+    g.gain.value = base * depth;
+    o.connect(g).connect(target);
+    o.start(now);
+    nodes.push(o);
+  };
+  if (a.pad) {
+    const lpPad = ctx.createBiquadFilter();
+    lpPad.type = 'lowpass';
+    lpPad.frequency.value = a.pad.lp;
+    const g = ctx.createGain();
+    swell(g.gain, a.pad.gain, 0.06, 0.3); // 很慢地起伏，像呼吸
+    lpPad.connect(g).connect(bed);
+    for (const f of a.pad.freqs) {
+      const o = ctx.createOscillator();
+      o.type = a.pad.type;
+      o.frequency.value = f;
+      o.detune.value = rand(-6, 6);
+      o.connect(lpPad);
+      o.start(now);
+      nodes.push(o);
+    }
+  }
+  if (a.noise) {
+    const n2 = ctx.createBufferSource();
+    n2.buffer = pink;
+    n2.loop = true;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = a.noise.f;
+    bp.Q.value = a.noise.q;
+    const g = ctx.createGain();
+    swell(g.gain, a.noise.gain, a.noise.rate, 0.6);
+    n2.connect(bp).connect(g).connect(bed);
+    n2.start(now);
+    nodes.push(n2);
+  }
   // 鳥：白天，開始後 3.5～7.5 秒第一聲，之後每 12～26 秒一次，一次兩三聲往下滑再往上揚的啁啾
   const timers: ReturnType<typeof setTimeout>[] = [];
   const later = (sec: number, f: () => void) => timers.push(setTimeout(f, sec * 1000));
@@ -425,7 +472,7 @@ function startAmbient(b: Bus, kind: SiteKind) {
   };
   if (a.birds && !night) later(rand(3.5, 7.5), birds);
   const toll = () => {
-    if (a.toll) playSacred(a.toll, { gain: 0.3 });
+    if (a.toll) playSacred(a.toll, { gain: 0.2 });
     if (a.every) later(rand(...a.every), toll);
   };
   if (a.every) later(rand(...a.every) / 3, toll);
