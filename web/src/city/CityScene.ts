@@ -17,7 +17,7 @@ import { grounded, HELI_SPEED, LAND_GAP, stepHeli, type HeliState } from './heli
 import { makeHeli, makeHelipad, type HeliModel } from './heliModel';
 import { makeShop, SHOP_HALF_D, SHOP_HALF_W } from './shopModel';
 import { boxMinus, inTrench, inUnderNode, trenchBoxes, TRENCH_LEN, UNDER_DEPTH, underpassesFor, underpassHeight, underpassWalls, type Underpass } from './underpass';
-import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT, highwayFor, highwayHeight, keepOnRoad, RAMP_WIDTH, type Highway } from './highway';
+import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT, highwayFor, highwayHeight, keepOnRoad, MEDIAN, RAMP_WIDTH, ribbonNormal, type Highway } from './highway';
 import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, TREE_SNACKS, VEND_SNACKS, eatSnack, packSnacks, type Snack, type SnackDrop } from './snacks';
 import { VEND_CHANCE, VEND_COOLDOWN, VEND_HALF, vendBoxes, vendOut, vendSpots, type VendSpot } from './vending';
 import { HELI_SEATS, STILL, approach, motionOf, predict, type AvatarPose, type Motion, type PeerState, type PeerWire } from './peers';
@@ -994,6 +994,7 @@ export class CityScene {
   private heli: (HeliModel & { state: HeliState; spin: number; wreck: number | null; parked: boolean }) | null = null;
   private piloting = false;
   // 當乘客（S35）：直升機或別人開的車；駕駛的連線編號（直升機沒人在開時 −1）、座位、上一格載具的位置（下車、跳機從這裡算）
+  private carLevel = new WeakMap<Car, number>(); // 每台車上一格畫在多高（高架上下兩層時判斷在哪一層）
   private riding: { kind: 'heli' | 'car'; pilot: number; seat: number; last: HeliState } | null = null;
   /** 在直升機上（自己開）或當乘客（直升機、汽車）：不能打、不會被撞、不算車流障礙（自己開車另外看 driving） */
   private get aboard() {
@@ -1212,14 +1213,15 @@ export class CityScene {
       return { m: ride.kind === 'heli' ? 'ride' : 'carride', x: r2(l.x), z: r2(l.z), h: r2(l.heading), j: r2(l.y - this.groundAt(l)), a, r: ride.pilot, q: ride.seat };
     }
     const d = this.driving;
-    if (d) return { m: 'drive', x: r2(d.state.x), z: r2(d.state.z), h: r2(d.state.heading), j: r2(this.roadY(d.state, d.under)), v: d.car.variant, s: r2(Math.abs(d.state.speed)), a };
+    if (d) return { m: 'drive', x: r2(d.state.x), z: r2(d.state.z), h: r2(d.state.heading), j: r2(this.roadY(d.state, d.under, this.feet())), v: d.car.variant, s: r2(Math.abs(d.state.speed)), a };
     const look = this.camera.getWorldDirection(new THREE.Vector3());
     const h = this.avatar?.root.rotation.y ?? Math.atan2(look.x, look.z);
     // 頂樓、空中、下樓的電梯裡（S36）送離地高度（下樓時人還在屋頂上的位置，送 0 別人會看到站在建築裡）；上樓的電梯裡當站在門口
     const t = this.tower;
     const j = t && t.phase !== 'up' ? this.eye.y - EYE_HEIGHT - this.groundAt(this.eye) : this.jumpY;
     const g = this.weapon === 'punch' ? undefined : this.weapon;
-    return { m: 'walk', x: r2(this.eye.x), z: r2(this.eye.z), h: r2(h), j: r2(j), p: this.myPose, a, g };
+    const l = this.highway ? r2(this.groundAt(this.eye, this.feet())) : undefined;
+    return { m: 'walk', x: r2(this.eye.x), z: r2(this.eye.z), h: r2(h), j: r2(j), p: this.myPose, a, g, l };
   }
 
   /** 別人的狀態（S32）：走路畫角色、開車畫車，頭上有名牌；不是走路、開車就移掉。 */
@@ -1376,7 +1378,7 @@ export class CityScene {
       const target = predict(p.state, p.motion, performance.now() / 1000 - p.at);
       p.shown = approach(p.shown, target, dt);
       const { x, z, heading } = p.shown;
-      const ground = this.groundAt(p.shown);
+      const ground = this.groundAt(p.shown, p.state.level ?? undefined);
       // 差太多（搭電梯上下樓）直接跳過去，不然看起來像飛上去
       const gap = target.jump - p.lift;
       p.lift = Math.abs(gap) > PEER_LIFT_SNAP ? target.jump : p.lift + gap * Math.min(1, dt * 10);
@@ -2188,7 +2190,7 @@ export class CityScene {
       const { hit, ...state } = drive(before, input, dt / steps, boxes, this.walkArea!, poses);
       // 高架（S35）：開出城市、高架、匝道就推回路面（沿邊滑），推了多少就少多少速度（撞到護欄）
       if (this.highway) {
-        const q = keepOnRoad(this.highway, state, CAR_HALF_W);
+        const q = keepOnRoad(this.highway, state, CAR_HALF_W, this.feet());
         const push = Math.hypot(q.x - state.x, q.z - state.z);
         if (push > 1e-6) {
           state.x = q.x;
@@ -2208,7 +2210,8 @@ export class CityScene {
     const pos = this.eye;
     pos.x = d.state.x;
     pos.z = d.state.z;
-    pos.y = (inUnderNode(this.unders, pos) ? this.roadY(pos, d.under) : this.groundAt(pos)) + EYE_HEIGHT;
+    const feet = this.feet();
+    pos.y = (inUnderNode(this.unders, pos) ? this.roadY(pos, d.under, feet) : this.groundAt(pos, feet)) + EYE_HEIGHT;
     const f = new THREE.Vector3(Math.sin(d.state.heading), 0, Math.cos(d.state.heading));
     const left = new THREE.Vector3(f.z, 0, -f.x);
     this.addSkids(f, left);
@@ -2264,7 +2267,7 @@ export class CityScene {
       const mid = { x: (a.x + w.x) / 2, z: (a.z + w.z) / 2 };
       q.setFromAxisAngle(up, Math.atan2(w.x - a.x, w.z - a.z));
       // 貼在路面標線上面（人行道上就貼在墊高的街區上）
-      m.compose(new THREE.Vector3(mid.x, this.groundAt(mid) + MARK_H + 0.001, mid.z), q, new THREE.Vector3(SKID_WIDTH, 1, len));
+      m.compose(new THREE.Vector3(mid.x, this.groundAt(mid, this.feet()) + MARK_H + 0.001, mid.z), q, new THREE.Vector3(SKID_WIDTH, 1, len));
       const slot = this.skidNext;
       this.skidNext = (slot + 1) % SKID_MAX;
       this.skids.setMatrixAt(slot, m);
@@ -2542,7 +2545,7 @@ export class CityScene {
     const p = sidewalkSpot(this.eye, this.layout!, this.walkBoxes, this.walkArea!);
     this.eye.x = p.x;
     this.eye.z = p.z;
-    this.eye.y = this.groundAt(p) + EYE_HEIGHT;
+    this.eye.y = this.groundAt(p, 0) + EYE_HEIGHT;
     // 鏡頭轉回水平看出去（死亡鏡頭是往下看屍體的）
     this.camera.position.copy(this.eye);
     this.camera.lookAt(this.eye.x + Math.sin(this.deathAngle + Math.PI), this.eye.y, this.eye.z + Math.cos(this.deathAngle + Math.PI));
@@ -3704,19 +3707,20 @@ export class CityScene {
       // 別人的車和人也擋（S32）
       p = stopAtCars(pos, p, this.peerPoses('drive'));
       p = stopAtPeople(pos, p, this.peerPoses('walk'), 2 * PLAYER_RADIUS);
-      // 高架（S35）：走出城市、高架、匝道就推回路面
-      if (this.highway) p = keepOnRoad(this.highway, p, PLAYER_RADIUS);
+      // 高架（S35）：走出城市、高架、匝道就推回同一層的路面
+      if (this.highway) p = keepOnRoad(this.highway, p, PLAYER_RADIUS, this.feet());
       pos.x = p.x;
       pos.z = p.z;
     }
     // 腳下高度（走上下人行道）平滑跟著變，跳躍的離地高度另外疊上去
     const base = pos.y - this.jumpY;
+    const feet = this.feet();
     if (this.jumpV || this.jumpY) {
       this.jumpV -= GRAVITY * dt;
       this.jumpY = Math.max(0, this.jumpY + this.jumpV * dt);
       if (!this.jumpY) this.jumpV = 0;
     }
-    pos.y = base + (this.groundAt(pos) + EYE_HEIGHT - base) * Math.min(1, dt * 12) + this.jumpY;
+    pos.y = base + (this.groundAt(pos, feet) + EYE_HEIGHT - base) * Math.min(1, dt * 12) + this.jumpY;
     // 狙擊鏡：從眼睛看出去（第三人稱也是）、視角拉窄
     this.camera.position.copy(this.scoped ? this.eye : this.viewpoint(look));
     const fov = this.scoped ? SCOPE_FOV : walkFov(this.camera.aspect);
@@ -3787,8 +3791,13 @@ export class CityScene {
   }
 
   // 車的路面高度（S35）：高架、匝道、地下道（under 是在不在下層），其他地方 0（車照舊畫在 lift 高度，街區人行道那 19 公分不抬）
-  private roadY(p: Point, under = false) {
-    return (this.highway && highwayHeight(this.highway, p)) ?? underpassHeight(this.unders, p, under) ?? 0;
+  // 自己腳下現在多高（眼高扣掉跳躍）：高架上下兩層時判斷在哪一層
+  private feet() {
+    return this.eye.y - EYE_HEIGHT - this.jumpY;
+  }
+
+  private roadY(p: Point, under = false, y?: number) {
+    return (this.highway && highwayHeight(this.highway, p, y)) ?? underpassHeight(this.unders, p, under) ?? 0;
   }
 
   // 這台車在不在地下道下層：自己開的照 driving.under，車流照車道，停著的在坑道裡算
@@ -3798,9 +3807,9 @@ export class CityScene {
     return (!!tr && carUnder(tr, c)) || inTrench(this.unders, p);
   }
 
-  private groundAt(p: Point) {
-    // 高架與匝道（S35）：每個水平位置只有一個路面高度，所以走路、開車、跳傘、手榴彈都照這裡算就好
-    const hw = this.highway && highwayHeight(this.highway, p);
+  // y：腳下現在多高（S39 高架下有交流道道路，同一個位置有兩層，取不高過腳下的那層）；沒給是最高那層（從上面掉下來的東西）
+  private groundAt(p: Point, y?: number) {
+    const hw = this.highway && highwayHeight(this.highway, p, y);
     if (hw != null) return hw;
     // 地下道坑道（S35；路口那格回地面，下層要另外照 roadY 算）
     const dip = underpassHeight(this.unders, p, false);
@@ -4069,7 +4078,7 @@ export class CityScene {
     }
   }
 
-  // 環城高架的樣子（S35）：圓角矩形的橋面（擠出一個環，上下是柏油、側面是水泥）、中央黃線、外側護欄、橋墩；
+  // 環城高架的樣子（S35）：圓角矩形的橋面（擠出一個環，上下是柏油、側面是水泥）、中央分隔島、兩側護欄（匝道併進來的地方留開口，S39）、橋墩；
   // 匝道沿中心線取樣做成一條帶子（路面、兩側擋牆兼護欄、橋墩）；城市以外鋪草地；都在 city 群組，重建時一起清
   private addHighway(hw: Highway) {
     const H = HIGHWAY_HEIGHT;
@@ -4105,15 +4114,39 @@ export class CityScene {
     };
     const half = DECK_WIDTH / 2;
     ring(-half, half, T, H - T, [lambert(this.palette.road), lambert(concrete)]).castShadow = true; // 橋面
-    ring(-0.03, 0.03, 0.005, H + 0.001, lambert('#e2c044')); // 中央黃線
-    ring(half - 0.06, half, 0.12, H, lambert('#b9bcc1')); // 外側護欄
-    // 橋墩：沿中心線每 PILLAR_EVERY 一根（照周長均分，轉角也有）
+    ring(-MEDIAN / 2, MEDIAN / 2, 0.12, H, lambert('#b9bcc1')).castShadow = true; // 中央分隔島（S39）
+    const crosses = hw.ribbons.filter((r) => r.kind === 'cross');
+    const merges = hw.ribbons.filter((r) => r.kind === 'ramp').flatMap((r) => r.pts.filter((_, k) => r.ys[k]! >= H));
+    const near = (p: Point, pts: Point[], r: number) => pts.some((q) => Math.hypot(p.x - q.x, p.z - q.z) < r);
+    const onCross = (p: Point, r: number) => crosses.some((c) => {
+      const [a, b] = c.pts as [Point, Point];
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const f = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz)));
+      return Math.hypot(p.x - a.x - dx * f, p.z - a.z - dz * f) < r;
+    });
+    // 兩側護欄：沿邊緣一小段一段排，加減速車道貼著橋面的地方留開口（匝道從這裡併進來）
+    const rails: Decor[] = [];
+    for (const e of [-half + 0.03, half - 0.03]) {
+      const edge = rounded(new THREE.Path(), e);
+      const pts = edge.getSpacedPoints(Math.ceil(edge.getLength() / 0.5)).map((v) => ({ x: v.x, z: v.y }));
+      for (let k = 0; k + 1 < pts.length; k++) {
+        const a = pts[k]!;
+        const b = pts[k + 1]!;
+        const mid = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
+        if (near(mid, merges, RAMP_WIDTH / 2 + 0.6)) continue;
+        rails.push({ x: mid.x, y: H + 0.06, z: mid.z, sx: 0.06, sy: 0.12, sz: Math.hypot(b.x - a.x, b.z - a.z) + 0.01, ry: Math.atan2(b.x - a.x, b.z - a.z) });
+      }
+    }
+    this.addDecor(new THREE.BoxGeometry(1, 1, 1), lambert('#b9bcc1'), rails, true);
+    // 橋墩：沿中心線每 PILLAR_EVERY 一根（照周長均分，轉角也有）；底下穿過交流道道路的地方不放
     const center = rounded(new THREE.Path(), 0);
     const len = center.getLength();
     const pillar = new THREE.BoxGeometry(0.4, H - T, 0.4);
     const pillarMat = lambert(concrete);
     for (let s = 0; s < len; s += PILLAR_EVERY) {
       const p = center.getPointAt(s / len);
+      if (onCross({ x: p.x, z: p.y }, RAMP_WIDTH / 2 + 0.4)) continue;
       const m = new THREE.Mesh(pillar.clone(), pillarMat.clone());
       m.position.set(p.x, (H - T) / 2, p.y);
       m.castShadow = true;
@@ -4128,23 +4161,17 @@ export class CityScene {
       m.receiveShadow = true;
       this.city.add(m);
     }
-    // 匝道：每個取樣點左右各一點，路面一條帶子、兩側擋牆從路面下 T 到路面上 0.1
-    for (const r of hw.ramps) {
+    // 匝道與交流道道路：每個取樣點左右各一點，路面一條帶子；有擋牆的那側從路面下 T 到路面上 0.1
+    for (const r of hw.ribbons) {
       const n = r.pts.length;
       const top: number[] = [];
       const wallL: number[] = [];
       const wallR: number[] = [];
+      const w = RAMP_WIDTH / 2;
       for (let k = 0; k < n; k++) {
         const p = r.pts[k]!;
-        const q = r.pts[Math.min(n - 1, k + 1)]!;
-        const o = r.pts[Math.max(0, k - 1)]!;
-        const tx = q.x - o.x;
-        const tz = q.z - o.z;
-        const tl = Math.hypot(tx, tz) || 1;
-        const nx = -tz / tl;
-        const nz = tx / tl;
-        const y = (k / (n - 1)) * H + 0.003;
-        const w = RAMP_WIDTH / 2;
+        const { x: nx, z: nz } = ribbonNormal(r.pts, k);
+        const y = r.ys[k]! + 0.008; // 高過草地
         top.push(p.x + nx * w, y, p.z + nz * w, p.x - nx * w, y, p.z - nz * w);
         wallL.push(p.x + nx * w, Math.max(0, y - T), p.z + nz * w, p.x + nx * w, y + 0.1, p.z + nz * w);
         wallR.push(p.x - nx * w, Math.max(0, y - T), p.z - nz * w, p.x - nx * w, y + 0.1, p.z - nz * w);
@@ -4154,10 +4181,11 @@ export class CityScene {
           this.city.add(m);
         }
       }
-      // 每兩個取樣點之間兩個三角形（雙面，不用管繞的方向）
-      const strip = (pos: number[], color: string, shadow: boolean) => {
+      // 每兩個取樣點之間兩個三角形（雙面，不用管繞的方向）；keep 給了就只畫兩端都要的那幾段
+      const strip = (pos: number[], color: string, shadow: boolean, keep?: (k: number) => boolean) => {
         const idx: number[] = [];
-        for (let k = 0; k + 1 < n; k++) idx.push(2 * k, 2 * k + 1, 2 * k + 2, 2 * k + 1, 2 * k + 3, 2 * k + 2);
+        for (let k = 0; k + 1 < n; k++) if (!keep || (keep(k) && keep(k + 1))) idx.push(2 * k, 2 * k + 1, 2 * k + 2, 2 * k + 1, 2 * k + 3, 2 * k + 2);
+        if (!idx.length) return;
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
         geo.setIndex(idx);
@@ -4168,8 +4196,8 @@ export class CityScene {
         this.city.add(m);
       };
       strip(top, this.palette.road, false);
-      strip(wallL, '#b9bcc1', true);
-      strip(wallR, '#b9bcc1', true);
+      strip(wallL, '#b9bcc1', true, (k) => r.walls[k]![0]);
+      strip(wallR, '#b9bcc1', true, (k) => r.walls[k]![1]);
     }
   }
 
@@ -4475,8 +4503,11 @@ export class CityScene {
         const fx = Math.sin(p.heading) * REAR_AXLE;
         const fz = Math.cos(p.heading) * REAR_AXLE;
         const under = this.carIsUnder(c, p);
-        const ground = this.roadY(p, under);
-        const climb = Math.atan2(this.roadY({ x: p.x + fx, z: p.z + fz }, under) - this.roadY({ x: p.x - fx, z: p.z - fz }, under), 2 * REAR_AXLE);
+        // 高架上下兩層（S39）：自己開的照自己腳下，其他的照上一格畫的高度（車流的車一直在地面）
+        const level = c === this.driving?.car ? this.feet() : (this.carLevel.get(c) ?? 0);
+        const ground = this.roadY(p, under, level);
+        this.carLevel.set(c, ground);
+        const climb = Math.atan2(this.roadY({ x: p.x + fx, z: p.z + fz }, under, level) - this.roadY({ x: p.x - fx, z: p.z - fz }, under, level), 2 * REAR_AXLE);
         euler.set((fl + fr - rl - rr) / 2 / (2 * REAR_AXLE) - climb, p.heading, (fr + rr - fl - rl) / 2 / (2 * REAR_TRACK));
         m.compose(pos.set(p.x, lift + ground - (fl + fr + rl + rr) / 4, p.z), q.setFromEuler(euler), scale);
         for (const mesh of meshes) {

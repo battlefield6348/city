@@ -27,6 +27,7 @@ export interface PeerState {
   gun: HeldKind | null; // 手上拿的槍或小刀（S35：畫在他手上）
   ride: number | null; // 坐在誰開的直升機（ride，−1 是沒人在開）或車（carride）上
   seat: number; // 第幾個座位（ride、carride，1～HELI_SEATS）
+  level: number | null; // 走路時腳下路面的高度（l；沒送是 null，畫在最高那層）
 }
 
 // 線上格式：欄位縮短（每秒約 10 則 × 每個人）
@@ -42,6 +43,7 @@ export interface PeerWire {
   bg?: 1; // 分頁在背景
   s?: number; // 開車的車速（絕對值）
   g?: HeldKind; // 手上拿的槍或小刀
+  l?: number; // 走路時腳下路面的高度（S39：高架下有交流道道路，同一個位置有兩層，別人照它判斷畫在哪一層）
   r?: number; // 坐在誰開的直升機上（連線編號）
   q?: number; // 座位
 }
@@ -71,7 +73,7 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
   if (typeof data !== 'object' || data === null) return null;
   const d = data as Record<string, unknown>;
   const avatar = AVATARS.includes(d.a as Avatar) ? (d.a as Avatar) : null;
-  const base: PeerState = { mode: 'off', x: 0, z: 0, heading: 0, jump: 0, pose: 'idle', variant: 0, avatar: null, hidden: d.bg === 1, speed: 0, gun: null, ride: null, seat: 0 };
+  const base: PeerState = { mode: 'off', x: 0, z: 0, heading: 0, jump: 0, pose: 'idle', variant: 0, avatar: null, hidden: d.bg === 1, speed: 0, gun: null, ride: null, seat: 0, level: null };
   if (d.m === 'off') return base;
   if (d.m === 'orbit') return { ...base, mode: 'orbit', avatar };
   if (d.m !== 'walk' && d.m !== 'drive' && d.m !== 'heli' && d.m !== 'ride' && d.m !== 'carride') return null;
@@ -94,7 +96,8 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     speed: finite(d.s) && d.s >= 0 && d.s < MAX_SPEED ? d.s : 0,
     gun: GUNS.includes(d.g as Gun) || d.g === 'knife' ? (d.g as HeldKind) : null,
     ride: riding ? (d.r as number) : null,
-    seat: riding ? (d.q as number) : 0
+    seat: riding ? (d.q as number) : 0,
+    level: finite(d.l) ? Math.min(Math.max(d.l, -MAX_DIP), MAX_JUMP) : null
   };
 }
 

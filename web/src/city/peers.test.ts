@@ -5,7 +5,7 @@ import { approach, CHAT_MAX, motionOf, parseChat, parsePeer, predict, STILL, TEL
 describe('parsePeer', () => {
   it('走路、開車、俯瞰的狀態照收', () => {
     expect(parsePeer({ m: 'walk', x: 1.5, z: -2, h: 0.3, j: 0.2, p: 'sprint', a: 'female-b' }, 7)).toEqual({
-      mode: 'walk', x: 1.5, z: -2, heading: 0.3, jump: 0.2, pose: 'sprint', variant: 0, avatar: 'female-b', hidden: false, speed: 0, gun: null, ride: null, seat: 0
+      mode: 'walk', x: 1.5, z: -2, heading: 0.3, jump: 0.2, pose: 'sprint', variant: 0, avatar: 'female-b', hidden: false, speed: 0, gun: null, ride: null, seat: 0, level: null
     });
     expect(parsePeer({ m: 'drive', x: 3, z: 4, h: -1, v: 6, a: 'male-a' }, 7)).toMatchObject({ mode: 'drive', variant: 6, speed: 0 });
     // 開車的車速（S33：別人用它判斷有沒有被撞死），壞掉或太誇張當 0
