@@ -17,6 +17,7 @@ import { grounded, HELI_SPEED, LAND_GAP, stepHeli, type HeliState } from './heli
 import { makeHeli, makeHelipad, type HeliModel } from './heliModel';
 import { makeShop, SHOP_HALF_D, SHOP_HALF_W } from './shopModel';
 import { boxMinus, inTrench, inUnderNode, trenchBoxes, TRENCH_LEN, UNDER_DEPTH, underpassesFor, underpassHeight, underpassWalls, type Underpass } from './underpass';
+import type { Airport } from './airport';
 import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT, highwayFor, highwayHeight, keepOnRoad, MEDIAN, RAMP_WIDTH, ribbonNormal, type Highway } from './highway';
 import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, TREE_SNACKS, VEND_SNACKS, eatSnack, packSnacks, type Snack, type SnackDrop } from './snacks';
 import { VEND_CHANCE, VEND_COOLDOWN, VEND_HALF, vendBoxes, vendOut, vendSpots, type VendSpot } from './vending';
@@ -1517,6 +1518,10 @@ export class CityScene {
       const pier = (p: Point, r: number) => ({ minX: p.x - TRUNK_PIER - r, maxX: p.x + TRUNK_PIER + r, minZ: p.z - TRUNK_PIER - r, maxZ: p.z + TRUNK_PIER + r });
       const piers = this.highway.pillars.filter((p) => p.city);
       this.propBoxes.push(...piers.map((p) => pier(p, PLAYER_RADIUS)));
+      // 機場的航廈、塔台（S40）擋人擋車
+      const blocks = this.highway.airport?.blocks.map((q) => q.box) ?? [];
+      this.propBoxes.push(...grow(blocks, { x: PLAYER_RADIUS, z: PLAYER_RADIUS }));
+      this.driveBoxes.push(...blocks);
       this.driveBoxes.push(...piers.map((p) => pier(p, -TRUNK_PIER / 2))); // 車的方框照車身外框長大、斜一點就比車身大一圈，橋墩只算中間那段，不然在底下的街道稍微偏一點就擦到
     }
     this.placeShotProps(layout);
@@ -4266,6 +4271,7 @@ export class CityScene {
       strip(wallL, '#b9bcc1', true, (k) => r.walls[k]![0]);
       strip(wallR, '#b9bcc1', true, (k) => r.walls[k]![1]);
     }
+    if (hw.airport) this.addAirport(hw.airport);
     // 帶狀路面的橋墩（S39 橫貫線在城裡的立在分隔島下面）
     for (const p of hw.pillars) {
       const w = p.city ? 2 * TRUNK_PIER : 0.3;
@@ -4273,6 +4279,43 @@ export class CityScene {
       m.position.set(p.x, (p.y - T) / 2, p.z);
       m.castShadow = true;
       this.city.add(m);
+    }
+  }
+
+  // 郊區機場（S40）：地面（停機坪、下車處是水泥，滑行道、跑道是柏油）、跑道標線、航廈（玻璃帷幕的長方塊）、塔台（柱子加玻璃塔頂）
+  private addAirport(ap: Airport) {
+    const lambert = (color: string) => new THREE.MeshLambertMaterial({ color });
+    const concrete = lambert('#b9b7ae');
+    const asphalt = lambert(this.palette.road);
+    ap.pads.forEach((b, i) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(b.maxX - b.minX, b.maxZ - b.minZ), i >= 3 ? asphalt : concrete);
+      m.rotation.x = -Math.PI / 2;
+      m.position.set((b.minX + b.maxX) / 2, i === ap.pads.length - 1 ? 0.007 : 0.006, (b.minZ + b.maxZ) / 2); // 跑道疊在接駁道上面一點
+      m.receiveShadow = true;
+      this.city.add(m);
+    });
+    // 跑道標線：中線虛線、兩頭的斑馬紋與邊線
+    const { a, b, width } = ap.runway;
+    const len = Math.hypot(b.x - a.x, b.z - a.z);
+    const ry = Math.atan2(b.x - a.x, b.z - a.z);
+    const along = (t: number, side: number) => ({ x: a.x + ((b.x - a.x) * t) / len + Math.cos(ry) * side, z: a.z + ((b.z - a.z) * t) / len - Math.sin(ry) * side });
+    const marks: Decor[] = [];
+    for (let t = 8; t < len - 8; t += 4) marks.push({ ...along(t, 0), y: 0.01, sx: 0.12, sy: 0.005, sz: 2, ry });
+    for (const t of [2, len - 2]) for (let k = -3; k <= 3; k++) if (k) marks.push({ ...along(t, k * 0.25), y: 0.01, sx: 0.12, sy: 0.005, sz: 2.5, ry });
+    for (const side of [-1, 1]) marks.push({ ...along(len / 2, side * (width / 2 - 0.1)), y: 0.01, sx: 0.08, sy: 0.005, sz: len, ry });
+    this.addDecor(new THREE.BoxGeometry(1, 1, 1), lambert('#f2f2ee'), marks);
+    // 航廈、塔台：方塊本體，塔台頂端一個比較寬的玻璃塔頂
+    for (const { box: q, height, kind } of ap.blocks) {
+      const w = q.maxX - q.minX;
+      const d = q.maxZ - q.minZ;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(w, height, d), lambert(kind === 'terminal' ? '#8fb2cf' : '#d8d6cf'));
+      body.position.set((q.minX + q.maxX) / 2, height / 2, (q.minZ + q.maxZ) / 2);
+      body.castShadow = body.receiveShadow = true;
+      this.city.add(body);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(kind === 'tower' ? w * 1.6 : w + 0.2, kind === 'tower' ? 1 : 0.15, kind === 'tower' ? d * 1.6 : d + 0.2), lambert(kind === 'tower' ? '#5f8fb4' : '#e4e2da'));
+      cap.position.set(body.position.x, height + (kind === 'tower' ? 0.5 : 0.075), body.position.z);
+      cap.castShadow = true;
+      this.city.add(cap);
     }
   }
 

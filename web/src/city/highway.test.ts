@@ -142,7 +142,7 @@ describe('highwayFor（環城高架，S35）', () => {
     expect(Math.abs(ringOffset(hw, p))).toBeCloseTo(DECK_WIDTH / 2 - m, 3);
     // 城市外緣外面一點點的空地（不在交流道上）：推回城市
     const q = keepOnRoad(hw, { x: hw.city.maxX - 1, z: hw.city.maxZ + 0.2 }, m, 0);
-    expect(q.z).toBeCloseTo(hw.city.maxZ, 5);
+    expect(q.z).toBeCloseTo(hw.city.maxZ - m, 5);
   });
 
   describe('橫貫線（S39）', () => {
@@ -211,6 +211,41 @@ describe('highwayFor（環城高架，S35）', () => {
           }
         }
       }
+    });
+  });
+
+  describe('機場（S40）', () => {
+    it('放在城市較長那邊、整座在高架與匝道外面（上面沒有別的路面）', () => {
+      const hw = highwayFor(city(40, 60))!; // 南北較長 → 東邊
+      const ap = hw.airport!;
+      expect(ap.side).toBe('e');
+      expect(highwayFor(city(60, 40))!.airport!.side).toBe('s');
+      for (const b of ap.pads)
+        for (let x = b.minX; x <= b.maxX; x += 1)
+          for (let z = b.minZ; z <= b.maxZ; z += 1) {
+            expect(highwayHeight(hw, { x, z }, 0)).toBe(0);
+            expect(highwayHeight(hw, { x, z })).toBe(0); // 從上面看也是地面：沒有高架、匝道蓋在機場上
+          }
+      // 可以開的那台停在停機坪上
+      expect(ap.pads.some((b) => ap.stand.x > b.minX && ap.stand.x < b.maxX && ap.stand.z > b.minZ && ap.stand.z < b.maxZ)).toBe(true);
+    });
+
+    it('城市越大機場越往外', () => {
+      expect(highwayFor(city(60, 90))!.airport!.runway.a.x).toBeGreaterThan(highwayFor(city(40, 60))!.airport!.runway.a.x);
+    });
+
+    it('從城市外緣沿聯絡道一路開到機場，不會被推出去', () => {
+      const hw = highwayFor(city(40, 60))!;
+      const ap = hw.airport!;
+      const road = hw.ribbons.find((r) => r.kind === 'cross' && r.pts[1]!.x === ap.entry.x && r.pts[1]!.z === ap.entry.z)!;
+      const [a, b] = road.pts as [{ x: number; z: number }, { x: number; z: number }];
+      for (let t = 0; t <= 1; t += 0.01) {
+        const p = { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
+        expect(keepOnRoad(hw, p, 0.3, 0)).toEqual(p);
+      }
+      // 再往前走進停機坪
+      const apron = { x: ap.stand.x - 3, z: ap.stand.z };
+      expect(keepOnRoad(hw, apron, 0.3, 0)).toEqual(apron);
     });
   });
 });

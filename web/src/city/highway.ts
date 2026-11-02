@@ -4,6 +4,7 @@
 // （方框照車身外框長大，斜著時比車身大一圈，轉彎容易卡住，使用者回報）。
 // 同一個水平位置可能有上下兩層（交流道道路從橋面下穿過）：高度與碰撞都要給「腳下現在多高」，只算同一層。
 import { ROAD, type CityLayout } from './layout';
+import { airportAt, type Airport } from './airport';
 import { walkBounds, type Box, type Point } from './walk';
 
 export const HIGHWAY_HEIGHT = 1.2; // 高架高度（約 4.5 公尺）
@@ -44,6 +45,7 @@ export interface Highway {
   ribbons: Ribbon[];
   trunk: { axis: 'x' | 'z'; at: number } | null; // 橫貫線沿哪個軸、在另一軸的哪裡（沿 z 就是 x = at）；城市太小或沒有一路通到底的路是 null
   pillars: { x: number; z: number; y: number; city: boolean }[]; // 帶狀路面的橋墩（環線的照中心線另外放）；city：在城市裡，要擋人擋車
+  airport: Airport | null; // 郊區機場（S40）：有高架就有
 }
 
 /** 取樣點 k 的水平法線：切線 (tx, tz) 轉成 (−tz, tx)，往前看是右手邊（Ribbon.walls 的第一個是這邊）。 */
@@ -250,6 +252,7 @@ export function highwayFor(layout: CityLayout): Highway | null {
       }
     } else trunk = null;
   }
+  const crosses: { side: Side; c: number; r: Ribbon }[] = []; // 菱形交流道的地面道路（S40 機場的聯絡道從其中一條延伸）
   const along = (len: number, lo: number) => {
     const n = Math.max(1, Math.round(len / EXIT_EVERY));
     return Array.from({ length: n }, (_, i) => lo + (len * (i + 0.5)) / n);
@@ -264,7 +267,9 @@ export function highwayFor(layout: CityLayout): Highway | null {
     const R = alongX ? hz : hx; // 高架中心線
     const cityEdge = R - DECK_WIDTH / 2 - HIGHWAY_GAP;
     const farEnd = R + DECK_WIDTH / 2 + HIGHWAY_GAP - RAMP_START;
-    ribbons.push(ribbon('cross', [P(c, cityEdge), P(c, farEnd)], [0, 0], RAMP_WIDTH));
+    const cr = ribbon('cross', [P(c, cityEdge), P(c, farEnd)], [0, 0], RAMP_WIDTH);
+    ribbons.push(cr);
+    crosses.push({ side, c, r: cr });
     // 內側：從交流道道路分出去、貼到橋面內緣；外側同樣、貼到橋面外緣
     const sides = [
       { start: cityEdge + RAMP_START, lane: R - DECK_WIDTH / 2 - RAMP_WIDTH / 2, deck: 1 },
@@ -297,7 +302,25 @@ export function highwayFor(layout: CityLayout): Highway | null {
     outer.minZ = Math.min(outer.minZ, r.box.minZ);
     outer.maxZ = Math.max(outer.maxZ, r.box.maxZ);
   }
-  const hw: Highway = { city, hx, hz, outer, ribbons, trunk, pillars: [] };
+  // 機場（S40）：城市較長那邊（東西都行就東邊），那一側離中心最近的交流道道路延伸成聯絡道；那一側的交流道被橫貫線的系統交流道占掉時，
+  // 從城市外緣中間另外拉一條地面道路過去（從環線、系統交流道底下穿過，那些最低都是 1.2，跟交流道道路一樣）。機場放在高架與匝道外面，所以照現在的外框算
+  const side: Side = d >= w ? 'e' : 's';
+  const edge = side === 'e' ? outer.maxX : outer.maxZ;
+  const cr = crosses.filter((q) => q.side === side).sort((a, b) => Math.abs(a.c) - Math.abs(b.c))[0];
+  const airport = airportAt(side, edge, cr?.c ?? 0);
+  {
+    const start = cr ? cr.r.pts[0]! : side === 'e' ? { x: city.maxX, z: 0 } : { x: 0, z: city.maxZ };
+    const road = ribbon('cross', [start, airport.entry], [0, 0], RAMP_WIDTH);
+    if (cr) ribbons[ribbons.indexOf(cr.r)] = road;
+    else ribbons.push(road);
+    for (const b of [...airport.pads, ...airport.blocks.map((q) => q.box)]) {
+      outer.minX = Math.min(outer.minX, b.minX);
+      outer.maxX = Math.max(outer.maxX, b.maxX);
+      outer.minZ = Math.min(outer.minZ, b.minZ);
+      outer.maxZ = Math.max(outer.maxZ, b.maxZ);
+    }
+  }
+  const hw: Highway = { city, hx, hz, outer, ribbons, trunk, pillars: [], airport };
   // 擋牆：離地的路面邊上，外面不是同高度的路面就有（加減速車道、橫貫線分隔島兩邊照這個自動決定）
   for (const r of ribbons) {
     r.walls = r.pts.map((p, k): [boolean, boolean] => {
@@ -385,6 +408,7 @@ function ribbonHeights(r: Ribbon, p: Point, m: number): number[] {
 // 這一點有的高架路面高度（城市地面另外算）：walk 時橋面只算分隔島兩邊的車道、邊界往內縮 m
 function surfaces(hw: Highway, p: Point, m: number, walk: boolean): number[] {
   const hs: number[] = [];
+  if (hw.airport?.pads.some((b) => inside(p, b, m))) hs.push(0); // 機場的地面（S40）
   const ring = Math.abs(ringOffset(hw, p));
   if (ring <= DECK_WIDTH / 2 - m && (!walk || ring >= MEDIAN / 2 + m)) hs.push(HIGHWAY_HEIGHT);
   for (const r of hw.ribbons) {
@@ -413,6 +437,7 @@ export function highwayHeight(hw: Highway, p: Point, y = Infinity): number | nul
 function onWhich(hw: Highway, q: Point, y: number): Set<string | number> {
   const ids = new Set<string | number>();
   if (y <= WALK_STEP && inside(q, hw.city)) ids.add('city');
+  hw.airport?.pads.forEach((b, i) => y <= WALK_STEP && inside(q, b) && ids.add(`pad${i}`));
   const ring = ringOffset(hw, q);
   if (Math.abs(HIGHWAY_HEIGHT - y) <= WALK_STEP && Math.abs(ring) <= DECK_WIDTH / 2 && Math.abs(ring) >= MEDIAN / 2) ids.add(ring < 0 ? 'in' : 'out');
   hw.ribbons.forEach((r, i) => {
@@ -435,8 +460,8 @@ export function keepOnRoad(hw: Highway, p: Point, m: number, y: number, prev?: P
   const ok = (q: Point) => on(q) && on({ x: q.x + m, z: q.z }) && on({ x: q.x - m, z: q.z }) && on({ x: q.x, z: q.z + m }) && on({ x: q.x, z: q.z - m });
   if (ok(p)) return p;
   const options: { q: Point; id: string | number }[] = [];
-  // 城市：夾進城市範圍
-  options.push({ id: 'city', q: { x: Math.min(Math.max(p.x, hw.city.minX), hw.city.maxX), z: Math.min(Math.max(p.z, hw.city.minZ), hw.city.maxZ) } });
+  // 城市：夾進城市範圍往內 m（夾在邊上的話前後左右 m 有一點在城外，通不過 ok，會被推去別塊路面）
+  options.push({ id: 'city', q: { x: Math.min(Math.max(p.x, hw.city.minX + m), hw.city.maxX - m), z: Math.min(Math.max(p.z, hw.city.minZ + m), hw.city.maxZ - m) } });
   // 橋面兩邊的車道：沿著帶號距離的梯度推回車道範圍（數值梯度）
   const ring = ringOffset(hw, p);
   const e = 0.01;
@@ -449,6 +474,12 @@ export function keepOnRoad(hw: Highway, p: Point, m: number, y: number, prev?: P
     const to = Math.min(Math.max(ring, a), b);
     options.push({ id, q: { x: p.x - (gx / g) * (ring - to), z: p.z - (gz / g) * (ring - to) } });
   }
+  // 機場的地面（S40）：夾進每一塊（邊界往內縮 m）
+  hw.airport?.pads.forEach((b, i) => {
+    const x = Math.min(Math.max(p.x, b.minX + m), b.maxX - m);
+    const z = Math.min(Math.max(p.z, b.minZ + m), b.maxZ - m);
+    options.push({ id: `pad${i}`, q: { x, z } });
+  });
   // 帶狀路面（附近的）：推回離中心線半寬 − m
   hw.ribbons.forEach((r, i) => {
     if (!inside(p, r.box, -1)) return;
