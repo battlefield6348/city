@@ -1,0 +1,125 @@
+import { describe, expect, it } from 'vitest';
+
+import { drive, type DriveState } from './drive';
+import { BOARD_RANGE, DISMOUNT, roadPath, waypoint, chaseInput, copThink, cruisersFor, dismount, FIRE_EVERY, hitChance, REMOUNT, SHOOT_RANGE, spawnSpot, SPAWN_MAX, SPAWN_MIN, updateStuck, type Cop, type Cruiser } from './police';
+
+const bounds = { minX: -200, maxX: 200, minZ: -200, maxZ: 200 };
+const cruiser = (s: Partial<DriveState> = {}): Cruiser => ({ id: 1, state: { x: 0, z: 0, heading: 0, speed: 0, slip: 0, ...s }, stuck: 0, reverse: 0, burnt: false });
+const cop = (o: Partial<Cop> = {}): Cop => ({ id: 2, car: 1, x: 0, z: 0, heading: 0, hp: 100, state: 'run', t: 0, ...o });
+
+describe('警察', () => {
+  it('幾顆星派幾台警車，最多三台', () => {
+    expect([0, 1, 2, 3, 4].map(cruisersFor)).toEqual([0, 1, 2, 3, 3]);
+  });
+
+  it('警車會轉向開到你那邊', () => {
+    const c = cruiser({ heading: 0 });
+    const target = { x: 30, z: 5 }; // 右前方：要往 +x 轉＝heading 變大＝steer 往左（+）
+    for (let t = 0; t < 8; t += 1 / 30) {
+      const input = chaseInput(c, target, false);
+      c.state = drive(c.state, input, 1 / 30, [], bounds, []);
+    }
+    expect(Math.hypot(c.state.x - target.x, c.state.z - target.z)).toBeLessThan(6);
+  });
+
+  it('你在走路時開到附近會煞車停下來', () => {
+    const c = cruiser({ speed: 7 });
+    const target = { x: 0, z: 20 };
+    for (let t = 0; t < 6; t += 1 / 30) c.state = drive(c.state, chaseInput(c, target, true), 1 / 30, [], bounds, []);
+    expect(Math.abs(c.state.speed)).toBeLessThan(1);
+    expect(Math.hypot(c.state.x - target.x, c.state.z - target.z)).toBeLessThan(16);
+  });
+
+  it('被擋住時沿路網開：先到路線上第一個路口', () => {
+    // 口字形的路：(0,0)-(10,0)-(10,10)-(0,10)-(0,0)，中間是建築
+    const roads = [
+      { x1: 0, z1: 0, x2: 10, z2: 0 },
+      { x1: 10, z1: 0, x2: 10, z2: 10 },
+      { x1: 0, z1: 10, x2: 10, z2: 10 },
+      { x1: 0, z1: 0, x2: 0, z2: 10 }
+    ];
+    // 只看得到同一條直線上的（像站在路上，斜的被建築擋住）
+    const axis = (a: { x: number; z: number }, b: { x: number; z: number }) => a.x === b.x || a.z === b.z;
+    expect(roadPath(roads, { x: 1, z: 0 }, { x: 10, z: 9 }, axis)).toEqual([{ x: 10, z: 0 }, { x: 10, z: 10 }]);
+    expect(waypoint({ x: 1, z: 0 }, { x: 10, z: 9 }, roads, axis)).toEqual({ x: 10, z: 0 });
+    // 看得到就直接開過去
+    expect(waypoint({ x: 1, z: 0 }, { x: 10, z: 9 }, roads, () => true)).toEqual({ x: 10, z: 9 });
+    // 你站在路旁的人行道上：開到路上離你最近的點，不開上人行道
+    expect(waypoint({ x: 1, z: 0 }, { x: 11, z: 5 }, roads, () => true)).toEqual({ x: 10, z: 5 });
+    expect(roadPath([], { x: 0, z: 0 }, { x: 1, z: 1 })).toEqual([]);
+    // 剛開過一個路口、離它超過 2：不會叫你回頭（原本挑最近的路口當起點，車會在兩個路口間來回）
+    const line = [{ x1: 0, z1: 0, x2: 12, z2: 0 }, { x1: 12, z1: 0, x2: 24, z2: 0 }];
+    expect(roadPath(line, { x: 9.5, z: 0 }, { x: 30, z: 0 })[0]).toEqual({ x: 12, z: 0 });
+    expect(roadPath(line, { x: 14.5, z: 0 }, { x: 30, z: 0 })[0]).toEqual({ x: 24, z: 0 });
+  });
+
+  it('你在走路時會開到 DISMOUNT 以內才停（不會停在減速區外面）', () => {
+    const c = cruiser({ speed: 7 });
+    const target = { x: 0, z: 25 };
+    for (let t = 0; t < 12; t += 1 / 30) c.state = drive(c.state, chaseInput(c, target, true), 1 / 30, [], bounds, []);
+    expect(Math.hypot(c.state.x - target.x, c.state.z - target.z)).toBeLessThan(DISMOUNT);
+    expect(Math.abs(c.state.speed)).toBeLessThan(1.2);
+  });
+
+  it('卡住一陣子就倒車、方向盤反打', () => {
+    const c = cruiser();
+    const input = { throttle: 1, steer: 0.5 };
+    for (let t = 0; t < 1; t += 0.1) Object.assign(c, updateStuck(c, input, 0, 0.1));
+    expect(c.reverse).toBeGreaterThan(0);
+    const back = chaseInput(c, { x: 10, z: 10 }, false);
+    expect(back.throttle).toBe(-1);
+    expect(Math.sign(back.steer)).toBe(-Math.sign(chaseInput({ ...c, reverse: 0 }, { x: 10, z: 10 }, false).steer));
+    // 有在動就不算卡住
+    expect(updateStuck(cruiser(), input, 0.2, 0.1).stuck).toBe(0);
+  });
+
+  it('越近越準', () => {
+    expect(hitChance(1)).toBeGreaterThan(hitChance(SHOOT_RANGE));
+    expect(hitChance(100)).toBeGreaterThan(0);
+    expect(hitChance(0)).toBeLessThan(1);
+  });
+
+  it('看得到又在射程內就停下來，瞄一下後照節奏開槍', () => {
+    const c = cop({ x: 0, z: 0 });
+    const me = { x: 0, z: 5 };
+    let shots = 0;
+    for (let t = 0; t < FIRE_EVERY * 3 + 0.01; t += 0.05) {
+      const r = copThink(c, me, true, { x: -3, z: 0 }, true, 0.05);
+      expect(r.run).toBeNull();
+      if (r.fire) shots++;
+    }
+    expect(shots).toBe(3);
+    // 看不到就跑過去
+    expect(copThink(cop(), me, true, { x: -3, z: 0 }, false, 0.05).run).not.toBeNull();
+    // 太遠也跑過去
+    expect(copThink(cop(), { x: 0, z: SHOOT_RANGE + 5 }, true, { x: -3, z: 0 }, true, 0.05).run!.z).toBeCloseTo(1);
+  });
+
+  it('你開車跑遠了就跑回車上，到了算上車', () => {
+    const c = cop({ x: 0, z: 0 });
+    const car = { x: 3, z: 0 };
+    const r = copThink(c, { x: 0, z: REMOUNT + 5 }, false, car, true, 0.05);
+    expect(c.state).toBe('return');
+    expect(r.run!.x).toBeCloseTo(1);
+    Object.assign(c, { x: car.x - BOARD_RANGE / 2 });
+    copThink(c, { x: 0, z: REMOUNT + 5 }, false, car, true, 0.05);
+    expect(c.state).toBe('aboard');
+  });
+
+  it('下車站在警車兩側', () => {
+    const car = cruiser({ x: 5, z: 5 });
+    const crew = [cop({ state: 'aboard' }), cop({ id: 3, state: 'aboard' })];
+    dismount(crew, car);
+    expect(crew.every((c) => c.state === 'run')).toBe(true);
+    expect(Math.hypot(crew[0]!.x - crew[1]!.x, crew[0]!.z - crew[1]!.z)).toBeCloseTo(1.2);
+  });
+
+  it('新警車出現在離你一段距離的地方', () => {
+    const pts = [{ x: 5, z: 0 }, { x: 35, z: 0 }, { x: 80, z: 0 }];
+    const p = spawnSpot(pts, { x: 0, z: 0 }, () => 0.5)!;
+    expect(p.x).toBeGreaterThanOrEqual(SPAWN_MIN);
+    expect(p.x).toBeLessThanOrEqual(SPAWN_MAX);
+    expect(spawnSpot([{ x: 1, z: 0 }, { x: 3, z: 0 }], { x: 0, z: 0 }, () => 0)).toEqual({ x: 3, z: 0 });
+    expect(spawnSpot([], { x: 0, z: 0 }, () => 0)).toBeNull();
+  });
+});

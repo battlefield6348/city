@@ -10,7 +10,7 @@ import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
 import { DOOR_DIR, FLOOR_HEIGHT, MODELS, doorSide, pickModel, type Kit as ModelKit, type Side } from './model';
 import { lampPosts, LOT_PAD, ROAD, ROADSIDE, type Building, type CityLayout, type District, type SignalPost } from './layout';
 import { AVATARS, avatarModelUrl, type Avatar } from './avatars';
-import { addCar, carPose, carUnder, createTraffic, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
+import { addCar, carPose, carUnder, createTraffic, LANE_OFFSET, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
 import { CAR_HALF_LEN, CAR_HALF_W, CAR_MODELS, CAR_RADIUS, carBox, carExtent, drive, handlingOf, KILL_SPEED, knock, lean, MOTO, MOTO_VARIANT, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, touchesCar, type DriveState, type Pose, type Slide } from './drive';
 import { BIKE_RESPAWN, bikeSpots } from './bikes';
 import { roadTiles, type TileKind } from './roadTiles';
@@ -26,6 +26,7 @@ import { AIRLINERS, airlinerAt } from './airliners';
 import { PLAY } from '@/play';
 import { METERS_PER_UNIT } from './phone';
 import { commit, evading, tickWanted, WANTED_NONE, type Crime, type Wanted } from './wanted';
+import { waypoint, chaseInput, COP_HP, COP_RUN, copThink, CREW, cruisersFor, DISMOUNT, dismount, SLOW_DOWN, hitChance, RESPAWN_SECONDS as POLICE_RESPAWN, SEE_RANGE, spawnSpot, updateStuck, type Cop, type Cruiser } from './police';
 import { applyResidents, createResidents, knockDown, packResidents, relayoutResidents, RESIDENT_MODELS, scare, SCARE, stepResidents, type ResidentState, type ResidentWire, type Residents, type Threat } from './residents';
 import { airlinerKit, makeAirliner, makeSmallPlane, smallPlaneKit, stepGear, type SmallPlane } from './planeModel';
 import { stepPlane, type PlaneInput, type PlaneState } from './plane';
@@ -744,6 +745,112 @@ function makeResRig(kit: ResKit[number], model: number, at: { x: number; z: numb
   return { root, mixer, actions, pose: 'walk', model, shown: { ...at } };
 }
 
+// 警察（S56-2）：用玩家同一套 Kenney 角色換成深藍制服、戴警帽（使用者選），警車是車款裡的 police
+const COP_AVATARS: Avatar[] = ['male-a', 'female-c'];
+const POLICE_VARIANT = CAR_MODELS.indexOf('police');
+const COP_DAMAGE = 15; // 警察一槍扣多少血（玩家手槍是 34，兩名警察一起打太快死）
+const COP_REMOVE = 10; // 倒地的警察多久後收掉
+const WRECK_REMOVE = 15; // 炸爛、沒人的警車多久後收掉
+const NAVY = new THREE.Color('#1d3461');
+type CopClip = 'run' | 'aim' | 'idle' | 'down';
+const COP_CLIPS: Record<CopClip, string> = { run: 'sprint', aim: 'holding-right-shoot', idle: 'idle', down: 'die' };
+type CopKit = { scene: THREE.Object3D; clips: THREE.AnimationClip[]; scale: number }[];
+interface CopRig {
+  root: THREE.Object3D;
+  mixer: THREE.AnimationMixer;
+  actions: Record<CopClip, THREE.AnimationAction>;
+  pose: CopClip;
+}
+interface CruiserView {
+  obj: THREE.Object3D;
+  lights: THREE.Object3D | null; // makePeerCar 另外加進場景的車頭燈（警車不開，收的時候要一起拿掉）
+  lift: number;
+  siren: THREE.Sprite[];
+}
+
+// 制服：角色的色票（一格一色）裡皮膚那幾格保留、其他（衣服、褲子、鞋）換成深藍，保留每格的明暗；只套在身體那塊（頭、臉、頭髮不動）
+function policeTexture(src: THREE.Texture): THREE.Texture {
+  const img = src.image as CanvasImageSource & { width: number; height: number };
+  const canvas = document.createElement('canvas');
+  canvas.width = img.width;
+  canvas.height = img.height;
+  const ctx = canvas.getContext('2d')!;
+  ctx.drawImage(img, 0, 0);
+  const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const cw = canvas.width / 8;
+  const ch = canvas.height / 4;
+  // 皮膚：第 2 列（從 0 算）最左一格的淺膚色、第 3 列右邊三格的膚色
+  const skin = (cx: number, cy: number) => (cy === 2 && cx === 0) || (cy === 3 && cx >= 5);
+  const d = data.data;
+  for (let y = 0; y < canvas.height; y++) {
+    for (let x = 0; x < canvas.width; x++) {
+      if (skin(Math.floor(x / cw), Math.floor(y / ch))) continue;
+      const i = (y * canvas.width + x) * 4;
+      const lum = (0.3 * d[i]! + 0.59 * d[i + 1]! + 0.11 * d[i + 2]!) / 255;
+      const k = 0.55 + lum * 0.9;
+      d[i] = Math.min(255, NAVY.r * 255 * k);
+      d[i + 1] = Math.min(255, NAVY.g * 255 * k);
+      d[i + 2] = Math.min(255, NAVY.b * 255 * k);
+    }
+  }
+  ctx.putImageData(data, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.flipY = src.flipY;
+  tex.colorSpace = src.colorSpace;
+  tex.magFilter = src.magFilter;
+  tex.minFilter = src.minFilter;
+  return tex;
+}
+
+// 警察模板：身體換制服色票、頭上戴一頂深藍警帽（掛在 head 節點，跟著頭動）
+function makeCopTemplate(scene: THREE.Object3D) {
+  let headMesh: THREE.Mesh | null = null;
+  scene.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    if (o.name.startsWith('head-mesh')) headMesh = o;
+    if (o.name.startsWith('body-mesh')) {
+      const m = (o.material as THREE.MeshStandardMaterial).clone();
+      if (m.map) m.map = policeTexture(m.map);
+      o.material = m;
+    }
+  });
+  const head = scene.getObjectByName('head');
+  const hm = headMesh as THREE.Mesh | null;
+  if (head && hm) {
+    // 頭的外框換到 head 節點自己的座標（頭模型、head 節點各自有位移縮放，直接用幾何的外框帽子會飄在頭上、太大）
+    scene.updateMatrixWorld(true);
+    const world = new THREE.Box3().setFromObject(hm);
+    const b = new THREE.Box3().setFromPoints([world.min, world.max].map((v) => head.worldToLocal(v.clone())));
+    const w = b.max.x - b.min.x;
+    const h = b.max.y - b.min.y;
+    const cap = new THREE.Group();
+    const navy = new THREE.MeshLambertMaterial({ color: NAVY });
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.5, w * 0.56, h * 0.28, 16), navy);
+    const brim = new THREE.Mesh(new THREE.BoxGeometry(w * 0.7, h * 0.04, w * 0.35), navy);
+    brim.position.set(0, -h * 0.12, w * 0.5);
+    const badge = new THREE.Mesh(new THREE.BoxGeometry(w * 0.16, h * 0.1, h * 0.02), new THREE.MeshLambertMaterial({ color: '#f2c94c' }));
+    badge.position.set(0, 0, w * 0.53);
+    cap.add(crown, brim, badge);
+    cap.position.set((b.min.x + b.max.x) / 2, b.max.y - h * 0.06, (b.min.z + b.max.z) / 2);
+    cap.traverse((o) => (o.castShadow = o instanceof THREE.Mesh));
+    head.add(cap);
+  }
+}
+
+function makeCopRig(kit: CopKit[number]): CopRig {
+  const root = cloneSkinned(kit.scene);
+  root.scale.setScalar(kit.scale);
+  root.traverse((o) => (o.castShadow = o instanceof THREE.Mesh));
+  const mixer = new THREE.AnimationMixer(root);
+  const actions = Object.fromEntries(
+    (Object.keys(COP_CLIPS) as CopClip[]).map((k) => [k, mixer.clipAction(THREE.AnimationClip.findByName(kit.clips, COP_CLIPS[k])!)])
+  ) as Record<CopClip, THREE.AnimationAction>;
+  actions.down.setLoop(THREE.LoopOnce, 1);
+  actions.down.clampWhenFinished = true;
+  actions.idle.play();
+  return { root, mixer, actions, pose: 'idle' };
+}
+
 // 換動作：交叉淡入
 function setPose(rig: Rig, pose: AvatarPose) {
   if (pose === rig.pose) return;
@@ -1227,6 +1334,12 @@ export class CityScene {
   private hp = MAX_HP;
   private hurtAt = 0;
   private wanted: Wanted = WANTED_NONE; // 通緝（S56）
+  // 警察（S56-2，見 police.ts）：狀態、模板、畫出來的東西
+  private police = { cruisers: [] as Cruiser[], cops: [] as Cop[], nextId: 1, respawn: 0, gone: new Map<number, number>(), goals: new Map<number, { p: Point; t: number }>() };
+  private copKit: CopKit | null = null;
+  private copRigs = new Map<number, CopRig>();
+  private cruiserViews = new Map<number, CruiserView>();
+  private policeSeen = false;
   private wantedShown = '';
   private tumble: { vx: number; vz: number } | null = null; // 跳車後往前滾（S55），滾完才能走
   private attackAt = -Infinity;
@@ -1469,6 +1582,17 @@ export class CityScene {
         this.snackKit = kit;
       })
       .catch((err) => console.error('零食模型載入失敗，改用基本幾何', err));
+    // 警察（S56-2）：模板載好就好（換制服色票、戴帽子），出動時才複製
+    Promise.all(COP_AVATARS.map((a) => loader.loadAsync(avatarModelUrl(a))))
+      .then((all) => {
+        if (this.disposed) return all.forEach((g) => disposeObject(g.scene));
+        this.copKit = all.map((g) => {
+          const scale = AVATAR_HEIGHT / new THREE.Box3().setFromObject(g.scene).getSize(new THREE.Vector3()).y;
+          makeCopTemplate(g.scene);
+          return { scene: g.scene, clips: g.animations, scale };
+        });
+      })
+      .catch((err) => console.error('警察模型載入失敗', err));
     // 居民（S53）：模板載好就好，角色在 updateResidents 用到時才複製，不用重建城市
     Promise.all(AVATARS.map((a) => loader.loadAsync(avatarModelUrl(a))))
       .then((all) => {
@@ -2815,6 +2939,7 @@ export class CityScene {
       break;
     }
     d.car.free = { x: d.state.x, z: d.state.z, heading: d.state.heading };
+    this.runOverCops(); // 撞倒下了車的警察（S56-2）
     // 撞擊（S55）：鏡頭照力道震；機車撞得夠重把人甩出去（照撞上去的速度跳車，車倒在原地）
     if (bump > 0.5) this.shake = Math.max(this.shake, Math.min(SHAKE * 2, bump * CRASH_SHAKE));
     if (moto && bump * KMH >= MOTO_THROW_KMH) {
@@ -3179,6 +3304,8 @@ export class CityScene {
       else if (!c.free && c.v && !carUnder(tr!, c)) cars.push({ pose, vel: forward(pose, c.v), by: null });
     }
     for (const [id, p] of this.peers) if (p.state.mode === 'drive' && p.state.speed && p.lift > -0.05 && this.sameLevel(p.lift, feet)) cars.push({ pose: this.peerCarPose(p), vel: forward(p.shown, p.state.speed), by: id });
+    // 警車（S56-2）：直接開過來撞你
+    if (this.sameLevel(feet, 0)) for (const c of this.police.cruisers) if (Math.abs(c.state.speed) > 0.1) cars.push({ pose: c.state, vel: forward(c.state, c.state.speed), by: null });
     for (const { pose, vel, by } of cars) {
       const hit = runOver(this.eye, pose, vel);
       if (!hit) continue;
@@ -4515,6 +4642,16 @@ export class CityScene {
       resDist = Math.hypot(q.x - origin.x, q.z - origin.z) / Math.hypot(dir.x, dir.z);
       consider(resDist, 'person');
     }
+    // 警察（S56-2）：下了車的人、警車（子彈打不爛，擋子彈）
+    const cops = this.copTargets();
+    const cid = shotTarget(origin, dir, cops, range, wall);
+    let copDist = Infinity;
+    if (cid !== null) {
+      const q = cops.find((t) => t.id === cid)!;
+      copDist = Math.hypot(q.x - origin.x, q.z - origin.z) / Math.hypot(dir.x, dir.z);
+      consider(copDist, 'person');
+    }
+    for (const c of this.police.cruisers) consider(rayCar(origin, dir, c.state), 'metal');
     const tr = this.traffic?.state;
     for (const c of tr?.cars ?? []) {
       if (c === this.driving?.car) continue;
@@ -4540,6 +4677,7 @@ export class CityScene {
     }
     consider(rayGround(origin, dir), 'ground', new THREE.Vector3(0, 1, 0));
     if (rid !== null && gun !== 'rocket' && hit.dist === resDist) this.hitResident(rid);
+    if (cid !== null && gun !== 'rocket' && hit.dist === copDist) this.hitCop(cid, WEAPONS[gun].damage);
     const end = origin.clone().addScaledVector(dir, hit.dist);
     if (gun === 'rocket') this.launch(this.muzzle(), end);
     else {
@@ -4668,6 +4806,7 @@ export class CityScene {
       this.markHit(id);
     }
     for (const id of blastTargets(at, this.residentTargets())) this.hitResident(id);
+    this.blastPolice(at);
     const tr = this.traffic?.state;
     const near = (p: Point) => Math.hypot(p.x - at.x, p.z - at.z) < BLAST_RADIUS + CAR_HALF_LEN;
     for (const c of tr?.cars ?? []) {
@@ -4974,6 +5113,8 @@ export class CityScene {
       this.markHit(to);
       return;
     }
+    const ct = punchTarget(this.eye, { x: look.x, z: look.z }, this.copTargets(), WEAPONS[w].range);
+    if (ct !== null) return this.hitCop(ct, WEAPONS[w].damage);
     const rt = punchTarget(this.eye, { x: look.x, z: look.z }, this.residentTargets(), WEAPONS[w].range);
     if (rt !== null) return this.hitResident(rt);
     // 沒打到人才看販賣機（S37，使用者：只有拳頭算）：每拳都晃，掉不掉由主機決定
@@ -5695,7 +5836,7 @@ export class CityScene {
   // 每格：警察看不看得到你（S56-2 起有警察；現在還沒有，就一直是看不到）
   private updateWanted(dt: number) {
     if (!this.wanted.stars) return;
-    this.wanted = this.mode === 'walk' && this.dead === null ? tickWanted(this.wanted, dt, false) : WANTED_NONE;
+    this.wanted = this.mode === 'walk' && this.dead === null ? tickWanted(this.wanted, dt, this.policeSeen) : WANTED_NONE;
     this.emitWanted();
   }
 
@@ -5709,6 +5850,283 @@ export class CityScene {
     if (key === this.wantedShown) return;
     this.wantedShown = key;
     this.events.wanted(this.wanted.stars, evading(this.wanted));
+  }
+
+  // ---- 警察（S56-2，見 police.ts）----
+
+  // 被追的人在哪（走路是眼睛、開車是車、在直升機飛機上是機身）；不在城裡或死了是 null
+  private policeTarget(): (Point & { onFoot: boolean }) | null {
+    if (this.mode !== 'walk' || this.flight || this.dead !== null) return null;
+    if (this.driving) return { x: this.driving.state.x, z: this.driving.state.z, onFoot: false };
+    if (this.aboard) return { x: this.eye.x, z: this.eye.z, onFoot: false };
+    return { x: this.eye.x, z: this.eye.z, onFoot: true };
+  }
+
+  // 從 a 看得到 b（沒被建築擋住）
+  private lineOfSight(a: Point, b: Point) {
+    const d = Math.hypot(b.x - a.x, b.z - a.z);
+    return clearDistance(a, b, this.buildingBoxes) >= d - 0.3;
+  }
+
+  private spawnCruiser(target: Point) {
+    const layout = this.layout;
+    if (!layout) return;
+    const at = spawnSpot(layout.intersections, target, Math.random);
+    if (!at) return;
+    const P = this.police;
+    const id = P.nextId++;
+    P.cruisers.push({ id, state: { x: at.x, z: at.z, heading: Math.atan2(target.x - at.x, target.z - at.z), speed: 0, slip: 0 }, stuck: 0, reverse: 0, burnt: false });
+    for (let i = 0; i < CREW; i++) P.cops.push({ id: P.nextId++, car: id, x: at.x, z: at.z, heading: 0, hp: COP_HP, state: 'aboard', t: 0 });
+  }
+
+  // 收掉全部警察（星星沒了、離開城市）
+  private clearPolice() {
+    for (const id of [...this.copRigs.keys()]) this.dropCopRig(id);
+    for (const id of [...this.cruiserViews.keys()]) this.dropCruiserView(id);
+    this.police = { cruisers: [], cops: [], nextId: this.police.nextId, respawn: 0, gone: new Map(), goals: new Map() };
+    this.policeSeen = false;
+  }
+
+  // 一台警車還能不能追（沒被炸爛、還有沒倒的警察）
+  private cruiserActive(c: Cruiser) {
+    return !c.burnt && this.police.cops.some((p) => p.car === c.id && p.state !== 'down');
+  }
+
+  private updatePolice(dt: number) {
+    const target = this.policeTarget();
+    const stars = this.wanted.stars;
+    if (!stars || !target || !this.walkArea) {
+      if (this.police.cruisers.length || this.police.cops.length) this.clearPolice();
+      return;
+    }
+    const P = this.police;
+    // 補人：能追的警車不夠就隔一陣子派一台
+    if (P.cruisers.filter((c) => this.cruiserActive(c)).length < cruisersFor(stars)) {
+      P.respawn -= dt;
+      if (P.respawn <= 0) {
+        this.spawnCruiser(target);
+        P.respawn = POLICE_RESPAWN;
+      }
+    } else P.respawn = Math.min(P.respawn, 1);
+    // 倒地的警察、沒人的爛車過一陣子收掉
+    for (const c of P.cops) if (c.state === 'down') c.t += dt;
+    P.cops = P.cops.filter((c) => {
+      if (c.state === 'down' && c.t > COP_REMOVE) return this.dropCopRig(c.id), false;
+      return true;
+    });
+    for (const c of P.cruisers) if (!this.cruiserActive(c)) P.gone.set(c.id, (P.gone.get(c.id) ?? 0) + dt);
+    P.cruisers = P.cruisers.filter((c) => {
+      if ((P.gone.get(c.id) ?? 0) <= WRECK_REMOVE) return true;
+      P.gone.delete(c.id);
+      this.dropCruiserView(c.id);
+      P.cops = P.cops.filter((p) => p.car !== c.id || (this.dropCopRig(p.id), false));
+      return false;
+    });
+    const tr = this.traffic?.state;
+    const myCar = this.driving ? { ...this.driving.state, body: handlingOf(this.driving.car.variant).body } : null;
+    let seen = false;
+    for (const c of P.cruisers) {
+      const crew = P.cops.filter((p) => p.car === c.id && p.state !== 'down');
+      const aboard = crew.length > 0 && crew.every((p) => p.state === 'aboard');
+      const s = c.state;
+      const dist = Math.hypot(target.x - s.x, target.z - s.z);
+      if (!c.burnt && aboard && dist < SEE_RANGE && this.lineOfSight(s, target)) seen = true;
+      // 開車：全員在車上才追；其他時候（有人下車、全倒、炸爛）放開油門慢慢停
+      // 要開去哪：看得到你就直接開過去，被建築擋住就沿路網開往下一個路口（每 0.5 秒重算）
+      let goal = P.goals.get(c.id);
+      if (!goal || (goal.t -= dt) <= 0) {
+        goal = { p: waypoint(s, target, this.layout?.roads ?? [], (a, b) => this.lineOfSight(a, b)), t: 0.5 };
+        P.goals.set(c.id, goal);
+      }
+      // 開到你旁邊那條路上了（不是在繞路）就照你的位置煞車、停下來讓警察下車
+      const toTarget = Math.hypot(goal.p.x - target.x, goal.p.z - target.z) < ROAD;
+      // 沿路網繞時靠右開（往行進方向右邊偏 LANE_OFFSET）：路口在路中間，直直開過去會撞上橫貫線立在分隔島下的橋墩（瀏覽器實測卡住）
+      let aim = goal.p;
+      if (!toTarget) {
+        const fx = goal.p.x - s.x;
+        const fz = goal.p.z - s.z;
+        const len = Math.hypot(fx, fz) || 1;
+        aim = { x: goal.p.x - (fz / len) * LANE_OFFSET, z: goal.p.z + (fx / len) * LANE_OFFSET };
+      }
+      const input = !c.burnt && aboard ? chaseInput(c, aim, target.onFoot && toTarget) : { throttle: 0, steer: 0 };
+      const others: Pose[] = [...(tr?.cars ?? []).map((x) => carPose(tr!, x)), ...P.cruisers.filter((o) => o !== c).map((o) => o.state)];
+      const me = myCar ? others.push(myCar) - 1 : -1;
+      const before = { x: s.x, z: s.z };
+      const r = drive(s, input, dt, this.driveBoxes, this.cityArea ?? this.walkArea, others);
+      c.state = { x: r.x, z: r.z, heading: r.heading, speed: r.speed, slip: r.slip };
+      Object.assign(c, updateStuck(c, input, Math.hypot(r.x - before.x, r.z - before.z), dt));
+      // 撞到車流的車就撞開（同你開車撞；不然停在車道上的車會讓警車一直撞、倒車、再撞，瀏覽器實測卡住）
+      const trafficCount = tr?.cars.length ?? 0;
+      if (r.hit !== null && r.hit < trafficCount && Math.abs(input.throttle) > 0) {
+        const other = tr!.cars[r.hit]!;
+        if (other !== this.driving?.car) {
+          const v = knock({ ...s, speed: Math.max(Math.abs(s.speed), 2) * Math.sign(s.speed || 1) }, carPose(tr!, other));
+          if (this.trafficHost) this.knockAway(other, v);
+          else if (other.id !== undefined) this.trafficEvents.push({ k: 'knock', i: other.id, ...v });
+        }
+      }
+      // 撞到你的車（S56：警察要置你於死地）：你的車被頂開、鏡頭震
+      if (r.hit === me && this.driving && Math.abs(s.speed) > 1) {
+        const push = Math.abs(s.speed) * 0.6;
+        this.driving.state.slip += Math.sign(Math.sin(s.heading - this.driving.state.heading) || 1) * push;
+        this.shake = Math.max(this.shake, Math.min(SHAKE * 2, push * CRASH_SHAKE * 2));
+      }
+      // 你在走路、開到附近停下來：警察下車
+      // 你在走路、開到附近停下來就下車（被前面的警車擋住、停在減速區裡也下車）
+      if (aboard && target.onFoot && dist < SLOW_DOWN && Math.abs(c.state.speed) < (dist < DISMOUNT ? 1.2 : 0.3)) dismount(P.cops, c);
+    }
+    // 下了車的警察：跑、瞄、開槍、跑回車上
+    for (const cop of P.cops) {
+      if (cop.state === 'aboard' || cop.state === 'down') continue;
+      const car = P.cruisers.find((c) => c.id === cop.car);
+      const carAt = car && !car.burnt ? car.state : cop;
+      const dist = Math.hypot(target.x - cop.x, target.z - cop.z);
+      const canSee = dist < SEE_RANGE && this.lineOfSight(cop, target);
+      if (canSee) seen = true;
+      const act = copThink(cop, target, target.onFoot, carAt, canSee, dt);
+      if (act.run) {
+        const step = COP_RUN * dt;
+        const q = moveWithin(cop, act.run.x * step, act.run.z * step, this.walkBoxes, this.cityArea ?? this.walkArea);
+        cop.x = q.x;
+        cop.z = q.z;
+      }
+      if (act.fire) this.copFire(cop, dist);
+      // 車被炸爛了：回不去，留在原地追
+      if (cop.state === 'return' && (!car || car.burnt)) cop.state = 'run';
+    }
+    this.policeSeen = seen;
+    this.drawPolice(dt);
+  }
+
+  // 警察開一槍：彈道從他手上到你（沒中就偏一點），中了扣血
+  private copFire(cop: Cop, dist: number) {
+    const from = new THREE.Vector3(cop.x + Math.cos(cop.heading) * -0.08, this.groundAt(cop, 0) + AVATAR_HEIGHT * 0.6, cop.z - Math.sin(cop.heading) * -0.08);
+    const hit = Math.random() < hitChance(dist);
+    const aim = this.driving ? new THREE.Vector3(this.driving.state.x, this.eye.y - EYE_HEIGHT + 0.25, this.driving.state.z) : new THREE.Vector3(this.eye.x, this.eye.y - 0.15, this.eye.z);
+    if (!hit) aim.add(new THREE.Vector3((Math.random() - 0.5) * 1.2, (Math.random() - 0.3) * 0.6, (Math.random() - 0.5) * 1.2));
+    this.addTracer(from, aim);
+    this.resThreats.push({ x: cop.x, z: cop.z, r: SCARE.shot });
+    if (hit) this.copHurt();
+  }
+
+  // 被警察打中（S56）：開車、騎車時也打得到（GTA 那樣），扣到 0 就死
+  private copHurt() {
+    if (this.dead !== null || this.tower || this.inSanctuary() || this.flight) return;
+    this.hp = Math.max(0, this.hp - COP_DAMAGE);
+    this.hurtAt = performance.now() / 1000;
+    this.events.hp(this.hp, true);
+    if (this.hp) return;
+    if (this.driving) this.getOut(false, false);
+    this.die('hit', { by: null, how: 'pistol' });
+  }
+
+  // 還站著（下了車）的警察，打得到的
+  private copTargets() {
+    return this.police.cops.filter((c) => c.state !== 'aboard' && c.state !== 'down').map((c) => ({ id: c.id, x: c.x, y: this.groundAt(c, 0), z: c.z }));
+  }
+
+  // 打到警察：扣血、倒地；每次都算攻擊警察（加星）
+  private hitCop(id: number, damage: number) {
+    const cop = this.police.cops.find((c) => c.id === id);
+    if (!cop || cop.state === 'down') return;
+    cop.hp -= damage;
+    if (cop.hp <= 0) Object.assign(cop, { hp: 0, state: 'down', t: 0 });
+    this.crime('police');
+    this.resThreats.push({ x: cop.x, z: cop.z, r: SCARE.down });
+  }
+
+  // 爆炸：範圍內的警察倒地、警車炸爛（車上的人一起）
+  private blastPolice(at: Point) {
+    for (const c of this.copTargets()) if (Math.hypot(c.x - at.x, c.z - at.z) < BLAST_RADIUS) this.hitCop(c.id, COP_HP);
+    for (const c of this.police.cruisers) {
+      if (c.burnt || Math.hypot(c.state.x - at.x, c.state.z - at.z) > BLAST_RADIUS + CAR_HALF_LEN) continue;
+      c.burnt = true;
+      for (const p of this.police.cops) if (p.car === c.id && p.state === 'aboard') Object.assign(p, { state: 'down', hp: 0, t: 0, x: c.state.x, z: c.state.z });
+      this.crime('police');
+    }
+  }
+
+  // 自己開的車撞到下了車的警察（夠快撞倒、慢的推開）
+  private runOverCops() {
+    const d = this.driving;
+    if (!d || Math.abs(d.state.speed) < 0.3) return;
+    const pose = { ...d.state, body: handlingOf(d.car.variant).body };
+    const vel = { x: Math.sin(d.state.heading) * d.state.speed, z: Math.cos(d.state.heading) * d.state.speed };
+    for (const c of this.copTargets()) {
+      const hit = runOver(c, pose, vel);
+      if (!hit) continue;
+      const cop = this.police.cops.find((p) => p.id === c.id)!;
+      if (hit.kill) this.hitCop(c.id, COP_HP);
+      else Object.assign(cop, hit.push);
+    }
+  }
+
+  private drawPolice(dt: number) {
+    const blink = Math.floor(performance.now() / 250) % 2;
+    for (const c of this.police.cruisers) {
+      let v = this.cruiserViews.get(c.id);
+      if (!v) {
+        const car = this.makePeerCar(POLICE_VARIANT);
+        if (!car) continue;
+        if (car.lights) car.lights.visible = false;
+        const siren = ['#ff2a2a', '#2a6bff'].map((color, i) => {
+          const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowMap, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+          sp.scale.setScalar(0.35);
+          sp.position.set(i ? -0.12 : 0.12, 0.42, 0);
+          car.obj.add(sp);
+          return sp;
+        });
+        v = { obj: car.obj, lights: car.lights ?? null, lift: car.lift, siren };
+        this.cruiserViews.set(c.id, v);
+      }
+      v.obj.position.set(c.state.x, this.groundAt(c.state, 0) + v.lift * CAR_SCALE, c.state.z);
+      v.obj.rotation.set(0, c.state.heading, 0);
+      v.siren[0]!.visible = !c.burnt && blink === 0;
+      v.siren[1]!.visible = !c.burnt && blink === 1;
+      if (c.burnt) v.obj.traverse((o) => o instanceof THREE.Mesh && (o.material as THREE.MeshLambertMaterial).color.copy(BURNT));
+    }
+    const kit = this.copKit;
+    if (!kit) return;
+    for (const cop of this.police.cops) {
+      let rig = this.copRigs.get(cop.id);
+      if (cop.state === 'aboard') {
+        if (rig) rig.root.visible = false;
+        continue;
+      }
+      if (!rig) {
+        rig = makeCopRig(kit[cop.id % kit.length]!);
+        this.scene.add(rig.root);
+        this.copRigs.set(cop.id, rig);
+      }
+      rig.root.visible = true;
+      const pose: CopClip = cop.state === 'down' ? 'down' : cop.state === 'aim' ? 'aim' : 'run';
+      if (pose !== rig.pose) {
+        rig.actions[pose].reset().play().crossFadeFrom(rig.actions[rig.pose], 0.15, false);
+        rig.pose = pose;
+      }
+      rig.root.position.set(cop.x, this.groundAt(cop, 0), cop.z);
+      rig.root.rotation.y = cop.heading;
+      rig.mixer.update(dt);
+    }
+  }
+
+  private dropCopRig(id: number) {
+    const rig = this.copRigs.get(id);
+    if (!rig) return;
+    rig.mixer.stopAllAction();
+    this.scene.remove(rig.root);
+    rig.root.traverse((o) => o instanceof THREE.SkinnedMesh && o.skeleton.dispose());
+    this.copRigs.delete(id);
+  }
+
+  private dropCruiserView(id: number) {
+    const v = this.cruiserViews.get(id);
+    if (!v) return;
+    // 幾何、貼圖是車款原件共用的（同 dropPeerCar），只放自己建的材質
+    this.scene.remove(v.obj);
+    if (v.lights) this.scene.remove(v.lights);
+    v.obj.traverse((o) => (o instanceof THREE.Mesh || o instanceof THREE.Sprite) && (o.material as THREE.Material).dispose());
+    this.cruiserViews.delete(id);
   }
 
   // ---- 城市居民（S53，見 residents.ts）----
@@ -5851,6 +6269,8 @@ export class CityScene {
     if (this.aircraft) disposeAircraft(this.aircraft);
     this.dropAvatar();
     for (const id of [...this.resRigs.keys()]) this.dropResRig(id);
+    this.clearPolice();
+    for (const k of this.copKit ?? []) disposeObject(k.scene);
     for (const k of this.resKit ?? []) disposeObject(k.scene);
     for (const id of [...this.peers.keys()]) this.removePeer(id);
     for (const t of this.bubbleTimers.values()) clearTimeout(t);
@@ -6944,6 +7364,7 @@ export class CityScene {
     this.updateLeaves(world);
     this.updateSnacks(dt);
     this.updateResidents(world);
+    this.updatePolice(world);
     this.updateWanted(dt);
     this.updateHeli(dt);
     this.updatePlane(dt);
