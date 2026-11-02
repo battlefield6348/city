@@ -20,7 +20,7 @@ import { makeShop, SHOP_HALF_D, SHOP_HALF_W } from './shopModel';
 import { boxMinus, inTrench, inUnderNode, trenchBoxes, TRENCH_LEN, UNDER_DEPTH, underpassesFor, underpassHeight, underpassWalls, type Underpass } from './underpass';
 import type { Airport } from './airport';
 import { AIRLINERS, airlinerAt } from './airliners';
-import { airlinerKit, makeAirliner, makeSmallPlane, smallPlaneKit, type SmallPlane } from './planeModel';
+import { airlinerKit, makeAirliner, makeSmallPlane, smallPlaneKit, stepGear, type SmallPlane } from './planeModel';
 import { stepPlane, type PlaneInput, type PlaneState } from './plane';
 import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT, highwayFor, highwayHeight, keepOnRoad, MEDIAN, RAMP_WIDTH, ribbonNormal, type Highway } from './highway';
 import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, TREE_SNACKS, VEND_SNACKS, eatSnack, packSnacks, type Snack, type SnackDrop } from './snacks';
@@ -428,7 +428,6 @@ function placeHeld(obj: THREE.Object3D, root: THREE.Object3D) {
   obj.rotation.set(0, root.rotation.y - Math.PI / 2, 0);
 }
 
-// 移出場景並釋放（槍的方塊、材質都是自己建的）
 // 殘骸：每塊材質的顏色換成燒黑（直升機、小飛機）
 function burn(obj: THREE.Object3D) {
   obj.traverse((o) => {
@@ -436,6 +435,7 @@ function burn(obj: THREE.Object3D) {
   });
 }
 
+// 移出場景並釋放（槍的方塊、材質都是自己建的）
 function dropModel(scene: THREE.Scene, obj: THREE.Object3D) {
   scene.remove(obj);
   obj.traverse((m) => {
@@ -1498,6 +1498,7 @@ export class CityScene {
       if (p.plane) {
         p.plane.obj.position.set(x, ground + p.lift, z);
         p.plane.obj.rotation.set(-p.state.pitch, heading, -p.state.roll);
+        stepGear(p.plane.gear, p.lift, dt);
         p.plane.prop.rotation.z += 60 * dt;
       }
       if (p.heli) {
@@ -2697,18 +2698,18 @@ export class CityScene {
   // shortcut: 別人正在開的那台照舊是拼的，等他下機再上機才換
   private swapAircraft() {
     const k = this.aircraft!;
-    const swap = (cur: { obj: THREE.Object3D }, next: { obj: THREE.Object3D }, wreck: boolean) => {
+    const swap = (cur: { obj: THREE.Object3D; wreck: number | null }, next: { obj: THREE.Object3D }) => {
       next.obj.rotation.order = 'YXZ';
       next.obj.position.copy(cur.obj.position);
       next.obj.rotation.copy(cur.obj.rotation);
       next.obj.visible = cur.obj.visible;
-      if (wreck) burn(next.obj);
+      if (cur.wreck !== null) burn(next.obj);
       dropModel(this.scene, cur.obj);
       this.scene.add(next.obj);
       Object.assign(cur, next);
     };
-    if (this.heli) swap(this.heli, makeHeli(k.heli), this.heli.wreck !== null);
-    if (this.plane) swap(this.plane, makeSmallPlane(k.plane), this.plane.wreck !== null);
+    if (this.heli) swap(this.heli, makeHeli(k.heli));
+    if (this.plane) swap(this.plane, makeSmallPlane(k.plane));
   }
 
   // 在停機坪上放一台新的直升機（第一次、被擊落後換新）
@@ -2943,6 +2944,7 @@ export class CityScene {
     pl.obj.position.set(t.x, t.y, t.z);
     pl.obj.rotation.set(-t.pitch, t.heading, -t.roll); // 機頭朝 +z；轉左（roll 正）時左翼（+x）往下
     pl.prop.rotation.z += (this.flying ? 30 + t.speed * 3 : 0) * dt;
+    stepGear(pl.gear, t.y - this.heliFloor(t), dt);
   }
 
   // 別人不開了：自己城裡那台搬到他畫出來的最後位置（在空中就照沒人開的往下滑）
