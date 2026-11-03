@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { layoutCity } from './layout';
 import { highwayFor } from './highway';
-import { groundUnder, inCountry, inPolygon, PLAZA, plantSpots, roadDist, SITE_GROUND, suburbsFor } from './suburbs';
+import { groundUnder, inCountry, inPolygon, PLAZA, suburbHeight, plantSpots, roadDist, SITE_GROUND, suburbsFor } from './suburbs';
 import type { IssueSummary } from '@/api/issues';
 
 function issue(n: number): IssueSummary {
@@ -72,6 +72,18 @@ describe('郊區腹地的植物', () => {
         expect(overlap(z.area, [{ x: inner.minX, z: inner.minZ }, { x: inner.maxX, z: inner.maxZ }]), `${n} 棟：${z.kind} 壓到高架或城市`).toBe(false);
         expect(sb.roads.some((r) => r.pts.some((p) => Math.hypot(p.x - z.center.x, p.z - z.center.z) < PLAZA)), `${n} 棟：${z.kind} 沒有路`).toBe(true);
       });
+    }
+  });
+
+  it('園區裡的進園道路有高度時，場景讀得到（金字塔沙丘、媽祖廟拱橋；S50 審查：原本園區裡一律回平台高度）', () => {
+    const city = layoutCity(Array.from({ length: 129 }, (_, i) => ({ ...issue(i + 1), parent_key: `E-${i % 12}` })));
+    const sb = suburbsFor(city, highwayFor(city));
+    for (const kind of ['pyramid', 'mazu'] as const) {
+      const z = sb.plazas.find((p) => p.kind === kind)!;
+      const road = sb.roads.find((r) => r.pts.some((p) => p.y > 0.3 && inPolygon(z.area, p)))!;
+      expect(road, kind).toBeDefined();
+      const top = road.pts.reduce((a, b) => (b.y > a.y ? b : a));
+      expect(suburbHeight(sb, top), kind).toBeCloseTo(top.y, 1);
     }
   });
 });

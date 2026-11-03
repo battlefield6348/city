@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import type { ShrineDecor, ShrineSpot } from './roadShrine';
 import type { PyramidDecor } from './roadPyramid';
 import type { Plaza, RoadPt, SiteKind } from './suburbs';
+import type { MazuRoadDecor } from './roadMazu';
+
 
 
 
@@ -161,7 +163,99 @@ function drawPyramid(group: THREE.Group, plaza: Plaza, night: boolean) {
   }
 }
 
-const DRAW: Partial<Record<SiteKind, Draw>> = { shrine: drawShrine, church: drawChurch, pyramid: drawPyramid };
+function drawMazu(group: THREE.Group, plaza: Plaza, night: boolean) {
+  const d = plaza.decor.mazu as MazuRoadDecor | undefined;
+  if (!d) return;
+  const at = (u: number, s: number, y = 0) => new THREE.Vector3(d.origin.x + d.side.x * u + d.out.x * s, y, d.origin.z + d.side.z * u + d.out.z * s);
+  const red = new THREE.MeshLambertMaterial({ color: '#ad2020' });
+  const roof = new THREE.MeshLambertMaterial({ color: '#761b20' });
+  const gold = new THREE.MeshLambertMaterial({ color: '#e6b54e' });
+  const stone = new THREE.MeshLambertMaterial({ color: '#d3c8ae' });
+  const water = new THREE.MeshPhongMaterial({ color: night ? '#163d52' : '#3285a0', shininess: 90, transparent: true, opacity: 0.88, side: THREE.DoubleSide });
+  const glow = new THREE.MeshStandardMaterial({ color: '#ca231c', emissive: night ? '#ff471a' : '#5a0d08', emissiveIntensity: night ? 1.4 : 0.2 });
+  const box = (u: number, s: number, y: number, width: number, height: number, depth: number, mat: THREE.Material) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), mat);
+    mesh.position.copy(at(u, s, y));
+    mesh.rotation.y = Math.atan2(d.out.x, d.out.z);
+    mesh.castShadow = true;
+    group.add(mesh);
+    return mesh;
+  };
+  const span = (u0: number, s0: number, y0: number, u1: number, s1: number, y1: number, thick: number, mat: THREE.Material) => {
+    const a = at(u0, s0, y0);
+    const b = at(u1, s1, y1);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(thick, a.distanceTo(b), thick), mat);
+    mesh.position.copy(a).add(b).multiplyScalar(0.5);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.sub(a).normalize());
+    mesh.castShadow = true;
+    group.add(mesh);
+  };
+
+  // 門口牌樓：兩根柱子的占地與 roadMazu.props 一致，車從中間穿過。
+  const column = d.width / 2 + 0.675;
+  for (const sign of [-1, 1]) {
+    box(sign * column, d.gateS, 1.13, 0.45, 2.26, 0.56, red);
+    box(sign * column, d.gateS, 0.12, 0.7, 0.24, 0.8, stone);
+    box(sign * column, d.gateS, 2.32, 0.78, 0.18, 0.75, gold);
+  }
+  box(0, d.gateS, 2.34, column * 2 + 0.8, 0.24, 0.63, red);
+  box(0, d.gateS, 2.66, column * 2 + 1.4, 0.18, 1.05, roof);
+  box(0, d.gateS, 2.77, column * 2 + 1.7, 0.08, 1.2, gold);
+  box(0, d.gateS, 2.1, 1.36, 0.44, 0.1, gold);
+  const signCanvas = document.createElement('canvas');
+  signCanvas.width = 512;
+  signCanvas.height = 160;
+  const ink = signCanvas.getContext('2d');
+  if (ink) {
+    ink.fillStyle = '#671719';
+    ink.fillRect(0, 0, 512, 160);
+    ink.strokeStyle = '#e6b54e';
+    ink.lineWidth = 12;
+    ink.strokeRect(8, 8, 496, 144);
+    ink.fillStyle = '#f6d576';
+    ink.font = 'bold 92px serif';
+    ink.textAlign = 'center';
+    ink.textBaseline = 'middle';
+    ink.fillText('進香大道', 256, 84);
+    const plaque = new THREE.Mesh(new THREE.PlaneGeometry(1.28, 0.36), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(signCanvas), side: THREE.DoubleSide }));
+    plaque.position.copy(at(0, d.gateS, 2.1)).add(new THREE.Vector3(d.out.x * 0.063, 0, d.out.z * 0.063));
+    plaque.rotation.y = Math.atan2(d.out.x, d.out.z);
+    group.add(plaque);
+  }
+
+  // 水面在拱橋兩側；水池占地也放進 props，車不能從橋旁抄過去。
+  for (const sign of [-1, 1]) {
+    const u0 = sign < 0 ? -d.pondSide : d.width / 2 + 0.2;
+    const u1 = sign < 0 ? -d.width / 2 - 0.2 : d.pondSide;
+    const width = Math.abs(u1 - u0);
+    box((u0 + u1) / 2, d.bridgeS, 0.014, width, 0.016, d.pondHalf * 2, water);
+    const railU = sign * (d.width / 2 + 0.12);
+    for (let k = -10; k <= 10; k++) {
+      const s = d.bridgeS + (d.bridgeHalf * k) / 10;
+      const h = d.bridgeHeight * (1 - Math.abs(k) / 10);
+      if (k % 2 === 0) box(railU, s, h + 0.24, 0.13, 0.48, 0.13, stone);
+      if (k < 10) {
+        const s2 = d.bridgeS + (d.bridgeHalf * (k + 1)) / 10;
+        const h2 = d.bridgeHeight * (1 - Math.abs(k + 1) / 10);
+        span(railU, s, h + 0.48, railU, s2, h2 + 0.48, 0.11, red);
+      }
+    }
+  }
+
+  // 紅燈籠沿路兩旁成列，橋邊留空，夜晚材質自發光。
+  for (const s of d.lanterns) for (const sign of [-1, 1]) {
+    const u = sign * (d.width / 2 + 1.5);
+    box(u, s, 0.78, 0.16, 1.56, 0.16, red);
+    span(u, s, 1.55, u - sign * 0.32, s, 1.55, 0.09, gold);
+    const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), glow);
+    lantern.scale.y = 1.25;
+    lantern.position.copy(at(u - sign * 0.32, s, 1.26));
+    group.add(lantern);
+    box(u - sign * 0.32, s, 1.05, 0.1, 0.13, 0.1, gold);
+  }
+}
+
+const DRAW: Partial<Record<SiteKind, Draw>> = { shrine: drawShrine, church: drawChurch, pyramid: drawPyramid, mazu: drawMazu };
 
 export function drawCampus(group: THREE.Group, plaza: Plaza, night: boolean) {
   DRAW[plaza.kind]?.(group, plaza, night);

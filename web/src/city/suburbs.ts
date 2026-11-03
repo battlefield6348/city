@@ -384,13 +384,15 @@ const plazaY = (s: Suburbs, z: Plaza, p: Point) => (z.y && s.hill ? slopeY(s.hil
 /** 平台、公路路面的高度；不在上面回 null。 */
 export function suburbHeight(s: Suburbs, p: Point): number | null {
   const z = plazaAt(s, p);
-  if (z) return plazaY(s, z, p);
+  // 建築與停車場那塊平台照平台高度；園區其他地方站在進園道路上就照路面（S50：拱橋、沙丘），不在路上才照平台
+  if (z && inBox(p, z.box)) return plazaY(s, z, p);
   let best: { d: number; y: number } | null = null;
   for (const [a, b, h] of segments(s)) {
     const n = nearest(a, b, p);
     if (n.d <= h && (!best || n.d < best.d)) best = n;
   }
   if (best) return best.y;
+  if (z) return plazaY(s, z, p);
   return s.hill && inCountry(s, p) ? slopeY(s.hill, p) || null : null;
 }
 
@@ -496,6 +498,7 @@ export function siteBoxes(s: Suburbs, radius: number, use: 'walk' | 'drive' | 'c
     const inside = use !== 'drive' ? SITE_INTERIOR[z.kind] : undefined;
     const { w, d } = SITE_SIZE[z.kind];
     const own = inside ? (use === 'walk' ? [...inside.walls, ...inside.props] : inside.walls) : [{ minX: -w / 2, maxX: w / 2, minZ: -d / 2, maxZ: d / 2 }];
+    // 進園道路上的東西（S50，已經是世界座標）照樣往外加 radius
     // 進園道路上的東西（S50，已經是世界座標）照樣往外加 radius
     const props = z.props.map((b) => ({ minX: b.minX - radius, maxX: b.maxX + radius, minZ: b.minZ - radius, maxZ: b.maxZ + radius }));
     return [...[...own, ...(SITE_OUTSIDE[z.kind] ?? [])].map((b) => worldBox(z, b, radius)), ...props];
