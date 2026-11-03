@@ -49,3 +49,5 @@
 - S58：`BacklogView.vue` 每個 Sprint 與 Backlog 區塊可展開／收起：預設全部展開（含空區塊），手動收合在背景更新時保留，放入工單時展開目標區塊；拖曳時用 `dragAutoScroll` 靠近邊緣自動捲動。`BacklogView`、`IssueListView` 標題旁顯示標籤（`IssueLabelFilterTag`），點標籤套用標籤篩選且不開詳情；負責人沿用共用搜尋浮層。
 
 - S61：`BacklogView.vue` 的篩選列與 `IssueListView` 共用 `.search-filter`／`.select-filter`／`.filter-shortcuts` 這組版面寫法（各頁各自寫 CSS，改一邊要看另一邊）；快捷鍵「指派給我」切換負責人篩選的 `me`、「未指派」切換 `none`，檢視者不顯示「指派給我」。
+
+- S62：Backlog 列的點數（`.points`，36px 靠右）、單清單的點數欄（60px、標題與內容置中）都用 `issues/PointsBadge`：沒估點是虛線「－」、大型工作不畫；看板卡片與城市手機的點數沒改。

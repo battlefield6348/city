@@ -21,6 +21,7 @@ import {
   STATUS_LABELS,
   STATUS_TAG,
   TYPE_LABELS,
+  hasStoryPoints,
   toOptions,
   type IssueDetail,
   type IssueStatus,
@@ -31,6 +32,7 @@ import {
 import { groupByEpic } from '@/issues/groupByEpic';
 import { groupId, useGroupPrefs } from '@/issues/useGroupPrefs';
 import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
+import PointsBadge from '@/issues/PointsBadge.vue';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
 import IssueLabelFilterTag from '@/issues/IssueLabelFilterTag.vue';
@@ -265,7 +267,7 @@ const columns = computed<DataTableColumns<IssueSummary>>(() => [
     render: (i) => quickCell(i, 'status')
   },
   { title: '優先度', key: 'priority', width: 114, render: (i) => quickCell(i, 'priority') },
-  { title: '點數', key: 'story_points', width: 56, render: (i) => i.story_points ?? '' },
+  { title: '點數', key: 'story_points', width: 60, align: 'center', render: (i) => h(PointsBadge, { points: i.story_points, applicable: hasStoryPoints(i.type) }) },
   { title: '負責人', key: 'assignee_id', width: 160, render: (i) => quickCell(i, 'assignee_id') },
   { title: '到期日', key: 'due_date', width: 106, render: (i) => i.due_date ?? '' },
   ...(filters.deleted

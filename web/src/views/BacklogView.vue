@@ -4,8 +4,9 @@ import { useRoute, useRouter } from 'vue-router';
 import { NButton, NCheckbox, NDatePicker, NDrawer, NDrawerContent, NEmpty, NInput, NSelect, NSpace, NSpin, NTag, useMessage, useThemeVars } from 'naive-ui';
 
 import { api } from '@/api/client';
-import { PRIORITY_LABELS, STATUS_LABELS, TYPE_LABELS, toOptions, type IssueDetail, type IssuePriority, type IssueStatus, type IssueSummary } from '@/api/issues';
+import { PRIORITY_LABELS, STATUS_LABELS, TYPE_LABELS, hasStoryPoints, toOptions, type IssueDetail, type IssuePriority, type IssueStatus, type IssueSummary } from '@/api/issues';
 import { BACKLOG, SPRINT_TYPES, toSprintId, type Sprint } from '@/api/sprints';
+import PointsBadge from '@/issues/PointsBadge.vue';
 import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
 import { liftDrag } from '@/issues/liftDrag';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
@@ -436,7 +437,7 @@ onBeforeUnmount(offChange);
             @change="(status) => setStatus(i, status)" @editing="(open) => rowEditing(`${i.key}:status`, open)"
           />
         </span>
-        <span class="points" title="點數" data-testid="row-points">{{ i.story_points ?? '' }}</span>
+        <span class="points" data-testid="row-points"><points-badge :points="i.story_points" :applicable="hasStoryPoints(i.type)" /></span>
         <issue-assignee-select
           :issue-key="i.key" :assignee-id="i.assignee_id" :saving="savingRows.has(i.key)"
           @change="(id) => setAssignee(i, id)" @editing="(open) => rowEditing(`${i.key}:assignee`, open)"
@@ -552,11 +553,12 @@ onBeforeUnmount(offChange);
 }
 /* 狀態：標籤寬度不一（To Do／IN REVIEW），固定寬度讓前面的優先度下拉各列對齊 */
 .status { width: 108px; flex: 0 0 108px; }
-/* 點數：未估留空，固定寬度讓各列對齊 */
+/* 點數：膠囊靠右，固定寬度讓各列對齊 */
 .points {
-  width: 28px;
-  text-align: right;
-  font-size: 12px;
+  display: flex;
+  justify-content: flex-end;
+  width: 36px;
+  flex: 0 0 36px;
 }
 .assignee {
   width: 90px;

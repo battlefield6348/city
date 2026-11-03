@@ -33,6 +33,7 @@ import {
   type LinkType
 } from '@/api/issues';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
+import PointsBadge from '@/issues/PointsBadge.vue';
 import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
 import IssueSearchMenu from '@/issues/IssueSearchMenu.vue';
 import IssueLabelsSelect from '@/issues/IssueLabelsSelect.vue';
@@ -509,8 +510,8 @@ async function remove() {
             <button v-for="c in issue.children" :key="c.key" type="button" class="row child-row" @click="openRelated(c.key)">
               <span class="key">{{ c.key }}</span>
               <span class="grow">{{ c.summary }}</span>
-              <span v-if="c.story_points != null" class="muted" title="點數">{{ c.story_points }} 點</span>
-              <n-tag size="small" :type="STATUS_TAG[c.status]">{{ STATUS_LABELS[c.status] }}</n-tag>
+              <points-badge :points="c.story_points" :applicable="hasStoryPoints(c.type)" />
+              <span class="child-status"><n-tag size="small" :type="STATUS_TAG[c.status]">{{ STATUS_LABELS[c.status] }}</n-tag></span>
             </button>
           </section>
 
@@ -753,6 +754,8 @@ h4 {
   text-align: left;
   cursor: pointer;
 }
+/* 狀態標籤寬度不一（IDEA／To Do／IN REVIEW），固定寬度讓前面的點數膠囊各列對齊 */
+.child-status { display: flex; flex: 0 0 92px; width: 92px; }
 .child-row:hover { background: var(--iini-sunken); }
 .child-row:focus-visible,
 .link-key:focus-visible {
