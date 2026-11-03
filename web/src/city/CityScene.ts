@@ -297,6 +297,8 @@ const RING_PIER = 0.2; // 環線橋墩擋車的半寬（畫出來的底部）
 const FLASH_MIN = 0.5; // 按一下 H 至少亮多久（秒）：別人每 0.1 秒才收一次狀態
 const HEADLIGHT = { side: 0.2, up: 0.14, front: 0.62, size: 0.7 }; // 大燈離車中心左右、離路面、往前多遠，光暈多大（車身 1.2 × 0.6）
 const PLANE_ENTER = 1.6; // 離小飛機多近可以按 F 上機
+const PLANE_BODY = { len: 1.2, w: 1.2 }; // 撞人時當成多大的長方形（S65：全長 2.4、翼展約 3，翼尖細就不算）
+const PLANE_HIT_LOW = 0.47; // 機身底離人腳下這麼高以內才撞得到（約一個人高）
 const PLANE_EXIT = 1.2; // 下機站到機身左邊多遠
 const PLANE_BAIL_SPEED = 12; // 乘客從別人開的飛機跳機時帶的速度（S64：飛行速度沒同步，用約最慢的飛行速度）
 // 飛機的追機鏡頭比直升機遠、高、往前下方看（直升機那組太近、平視，飛高了只看到天空）
@@ -3467,6 +3469,22 @@ export class CityScene {
   }
 
   // 走路時被車撞（S33）：車流的車、滑行中的車、別人開的車；往人衝過來的速度超過 KILL_SPEED 撞死，其他碰到的把人推到車身外
+  // 在動、撞得到人的小飛機（S65）：別人開的照收到的位置變化算速度，沒人開在滑的照自己城裡那台；自己在開的不算（自己撞不到自己）
+  private planeHazards(): { pose: Pose; vel: Point; y: number; by: number | null; mine?: true }[] {
+    const out: { pose: Pose; vel: Point; y: number; by: number | null; mine?: true }[] = [];
+    for (const [id, p] of this.peers) {
+      if (p.state.mode !== 'plane') continue;
+      out.push({ pose: { ...p.shown, body: PLANE_BODY }, vel: { x: p.motion.x, z: p.motion.z }, y: this.groundAt(p.shown, p.state.level ?? undefined) + p.lift, by: id });
+    }
+    const pl = this.plane;
+    // 沒人開時只有還在空中滑的才算：在地上停著的 speed 可能還留著降落時的值（沒人開不跑 stepPlane）
+    if (pl && pl.wreck === null && pl.state.speed > 0 && !this.peerPlane() && (this.flying || pl.state.y - this.groundAt(pl.state, pl.state.y) > 0.05)) {
+      const s = pl.state;
+      out.push({ pose: { x: s.x, z: s.z, heading: s.heading, body: PLANE_BODY }, vel: { x: Math.sin(s.heading) * s.speed, z: Math.cos(s.heading) * s.speed }, y: s.y, by: null, ...(this.flying ? { mine: true as const } : {}) });
+    }
+    return out;
+  }
+
   private checkRunOver() {
     if (this.mode !== 'walk' || this.driving || this.aboard || this.flight || this.tower || this.paused || this.dead !== null || !this.walkArea || this.inSanctuary()) return;
     const tr = this.traffic?.state;
@@ -3485,6 +3503,8 @@ export class CityScene {
     for (const [id, p] of this.peers) if (p.state.mode === 'drive' && p.state.speed && p.lift > -0.05 && this.sameLevel(p.lift, feet)) cars.push({ pose: this.peerCarPose(p), vel: forward(p.shown, p.state.speed), by: id });
     // 警車（S56-2）：直接開過來撞你
     if (this.sameLevel(feet, 0)) for (const c of this.police.cruisers) if (Math.abs(c.state.speed) > 0.1) cars.push({ pose: c.state, vel: forward(c.state, c.state.speed), by: null });
+    // 低飛、滑行中的小飛機（S65）：機身底在人高以內才算
+    for (const h of this.planeHazards()) if (h.y - feet < PLANE_HIT_LOW && h.y - feet > -0.3) cars.push(h);
     for (const { pose, vel, by } of cars) {
       const hit = runOver(this.eye, pose, vel);
       if (!hit) continue;
@@ -7326,6 +7346,7 @@ export class CityScene {
     const d = this.driving;
     if (d && !d.under && this.sameLevel(this.feet(), 0) && Math.abs(d.state.speed) > 0.01) cars.push({ pose: { ...d.state, body: handlingOf(d.car.variant).body }, vel: forward(d.state.heading, d.state.speed), mine: true });
     for (const p of this.peers.values()) if (p.state.mode === 'drive' && p.state.speed && p.lift > -0.05 && this.sameLevel(p.lift, 0)) cars.push({ pose: this.peerCarPose(p), vel: forward(p.shown.heading, p.state.speed) });
+    for (const h of this.planeHazards()) if (h.y - this.groundAt(h.pose, 0) < PLANE_HIT_LOW) cars.push(h); // 低飛、滑行的小飛機（S65）
     for (const p of r.list) {
       if (p.state === 'down') continue;
       for (const { pose, vel, mine } of cars) {
