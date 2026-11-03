@@ -5,7 +5,7 @@ import { NEEDS_CONFIRM } from '@/sprints/filter';
 import { useLabelColorsStore } from '@/stores/labelColors';
 import { labelColorVars } from './issueLabelColors';
 
-// 標籤的統一外觀：顏色照 `labelColors` store（有人設過用設的，否則自動配色）；待確認是 S42 既有的醒目標籤（warning 加粗），不走色票
+// 標籤的統一外觀：顏色照 `labelColors` store（有人設過用設的，否則預設灰色）；待確認是 S42 既有的醒目標籤（warning 加粗），不走色票
 const props = defineProps<{ label: string; size?: 'tiny' | 'small' }>();
 const store = useLabelColorsStore();
 onMounted(() => { store.ensure().catch(() => {}); });

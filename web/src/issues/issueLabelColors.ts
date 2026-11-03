@@ -13,18 +13,14 @@ export function isLabelColor(id: string | undefined): id is LabelColorId {
   return !!id && (LABEL_PALETTE as readonly string[]).includes(id);
 }
 
-/** 沒人設過顏色時的自動配色：名稱相同一定同色。 */
-export function autoLabelColor(label: string): LabelColorId {
-  let hash = 0;
-  for (const char of label) hash = (hash * 31 + char.codePointAt(0)!) >>> 0;
-  return LABEL_PALETTE[hash % LABEL_PALETTE.length]!;
-}
+/** 沒人設過顏色的標籤用的預設色：中性灰（2026-11-03 使用者決定；優先度、狀態已經有很多顏色，標籤預設再各自上色會撞色又雜亂）。 */
+export const DEFAULT_LABEL_COLOR: LabelColorId = 'gray';
 
-/** 解析標籤要用的色票：待確認回 null（用 warning 加粗，不能自選）；有人設過就用設的；否則自動配色。 */
+/** 解析標籤要用的色票：待確認回 null（用 warning 加粗，不能自選）；有人設過就用設的；否則預設灰色。 */
 export function resolveLabelColor(label: string, custom: Record<string, string>): LabelColorId | null {
   if (label === NEEDS_CONFIRM) return null;
   const set = custom[label];
-  return isLabelColor(set) ? set : autoLabelColor(label);
+  return isLabelColor(set) ? set : DEFAULT_LABEL_COLOR;
 }
 
 export function labelColorVars(id: LabelColorId) {

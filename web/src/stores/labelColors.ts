@@ -5,7 +5,7 @@ import { api } from '@/api/client';
 import { onDataChange } from '@/realtime';
 import { resolveLabelColor } from '@/issues/issueLabelColors';
 
-// 標籤顏色（S59，/api/labels/colors）：同名標籤全站同色；沒設過的由 `resolveLabelColor` 自動配色。
+// 標籤顏色（S59，/api/labels/colors）：同名標籤全站同色；沒設過的由 `resolveLabelColor` 預設灰色。
 // 同一個頁面生命週期只載一次，別人改了（realtime 的 labels）再重抓。
 export const useLabelColorsStore = defineStore('labelColors', () => {
   const colors = ref<Record<string, string>>({});
@@ -29,7 +29,7 @@ export const useLabelColorsStore = defineStore('labelColors', () => {
   }
   onDataChange(refresh, ['labels']);
 
-  // color 為 null＝清掉、回到自動配色；伺服器回成功才更新畫面
+  // color 為 null＝清掉、回到預設灰色；伺服器回成功才更新畫面
   async function set(name: string, color: string | null) {
     await api('PUT', '/labels/colors', { name, color });
     const next = { ...colors.value };

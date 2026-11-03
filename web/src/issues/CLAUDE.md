@@ -31,7 +31,7 @@
 - `IssueAssigneeSelect.vue`：單清單與 Backlog 共用的負責人選擇器，props `issueKey`、`assigneeId`、`saving`；emit `change(id)`、`editing(open)`，由父層 PATCH 與管理即時同步；只列可指派帳號，舊負責人仍顯示姓名與停用／檢視者原因但 disabled。下拉第一項「指派給我」指派目前登入者，已是自己時停用此項，檢視者只顯示名字。
 - `IssueDetail.vue` 的負責人下拉第一項同步提供「指派給我」，`savingAssignee` 避免選人與快捷動作重複送出。
 - S58：`IssueSearchMenu.vue` 是共用單選搜尋浮層（搜尋、選取標記、空結果、清除選項、停用狀態；選取後關閉，Escape 關閉）。`IssueAssigneeSelect.vue` 改用它，詳情／Backlog／單清單負責人選單一致；目前選項排最前，「指派給我」搜尋時也保留（已是自己只停用不隱藏）；負責人與允許清除的父層在 hover／鍵盤聚焦時於箭頭位置顯示 ×、可不展開直接清除（觸控裝置直接顯示 ×）；子任務沒有清除父層入口。
-- S58：`IssueLabelsSelect.vue` 詳情標籤浮層：點選既有標籤複選、再點取消，搜尋不到可建立（Enter 也可）；儲存中暫停選取，避免連續 PATCH 互相覆蓋。候選每次開啟時從未篩選的 `/issues` 彙整未刪除單的標籤（沒有獨立標籤字典）；沿用後端限制每單 20 個、每個 50 字、去前後空白。`IssueLabelFilterTag.vue` 是單清單與 Backlog 標題旁的標籤，點了以該標籤取代標籤篩選、保留其他條件、不開詳情；`issueLabelColors.ts` 管色票（S59：10 種，沒有橘與紅，順序與後端 `label.Colors` 一致；實際顏色是 `App.vue` 的 `--iini-label-<id>-bg／-fg`，淺深色各一組）與自動配色（沒人設過時依名稱雜湊，同名同色）；搜尋框 Enter 無同名標籤就建立，有完全同名的就切換它。
+- S58：`IssueLabelsSelect.vue` 詳情標籤浮層：點選既有標籤複選、再點取消，搜尋不到可建立（Enter 也可）；儲存中暫停選取，避免連續 PATCH 互相覆蓋。候選每次開啟時從未篩選的 `/issues` 彙整未刪除單的標籤（沒有獨立標籤字典）；沿用後端限制每單 20 個、每個 50 字、去前後空白。`IssueLabelFilterTag.vue` 是單清單與 Backlog 標題旁的標籤，點了以該標籤取代標籤篩選、保留其他條件、不開詳情；`issueLabelColors.ts` 管色票（S59：10 種，沒有橘與紅，順序與後端 `label.Colors` 一致；實際顏色是 `App.vue` 的 `--iini-label-<id>-bg／-fg`，淺深色各一組）與預設灰色（沒人設過時依名稱預設，同名同色）；搜尋框 Enter 無同名標籤就建立，有完全同名的就切換它。
 - S58：`dragAutoScroll.ts` 拖曳靠近上下邊緣時自動捲動（越近越快，支援內層捲動容器與頁面），drop、dragend 就停並清監聽（不看視窗 blur）（有測試 `dragAutoScroll.test.ts`）；`IssueDrawerHeader.vue` 側邊檢視把返回鈕放在標頭左側。詳情欄位值的左起點一致。細節見 `docs/designs/2026-11-03-issue-ui.md`。
 
 - `IssueTypeTag.vue`：六種工單類型的固定彩色文字標籤，共用於單清單、Backlog、看板、詳情類型選單；顏色取 `App.vue` 的 `--iini-type-*` 淺深色變數，名稱沿用 `TYPE_LABELS`。
@@ -39,7 +39,7 @@
 - `PersonLabel.vue`、`usePersonLabel.ts`：`usePersonLabel()` 回傳 `renderPersonLabel` 與 `renderPersonTag`（多選專用，保留可關閉標籤）；負責人姓名與 Naive UI 選項／單選值／多選標籤共用圓點，色彩沿用 `city/userColors.colorOf`（自選優先、未選依 id 分配），未指派灰色；快捷 `self`（指派給我）不帶圓點，`me` 對應登入者。
 
 - `liftDrag.ts`：`liftDrag(e, el, hide?, count?)`，看板卡片與 Backlog 列共用，在 dragstart 時呼叫：原生拖曳圖換成透明 1px（原生殘影是半透明、改不了），另外複製一份元素 `position: fixed` 跟著游標（位置聽 document 的 `dragover`，Firefox 的 `drag` 事件沒座標），`hide` 的元素原位留空（延到 `setTimeout` 才藏，dragstart 當下藏會讓部分瀏覽器取消拖曳），`count > 1` 左上角顯示「N 張」；收尾同時聽 `dragend` 與 document 的 `drop`（capture）——放下後原元素可能已被 Vue 移走，移走的元素收不到 dragend
-- S59：`IssueLabelTag.vue` 是標籤的唯一外觀（詳情、單清單、Backlog 共用，`size` `tiny`／`small`）：顏色取 `stores/labelColors` 的 `colorOf`，待確認固定 `warning` 加粗（S42 既有的唯一醒目標籤，使用者確認沿用）；掛載時 `ensure()`。標籤不要再直接用 `n-tag :type`。`IssueLabelsSelect.vue` 每個標籤列右邊有色點按鈕，展開 10 色色票與「自動」（回到自動配色），全站同名標籤共用；待確認不給選；檢視者的浮層本來就停用，不能改；儲存中（`savingColor`）色票停用，失敗提示並保留展開
+- S59：`IssueLabelTag.vue` 是標籤的唯一外觀（詳情、單清單、Backlog 共用，`size` `tiny`／`small`）：顏色取 `stores/labelColors` 的 `colorOf`，待確認固定 `warning` 加粗（S42 既有的唯一醒目標籤，使用者確認沿用）；掛載時 `ensure()`。標籤不要再直接用 `n-tag :type`。`IssueLabelsSelect.vue` 每個標籤列右邊有色點按鈕（平常隱藏，滑鼠移到那列或鍵盤聚焦才出現，觸控裝置一直顯示；色點是該標籤實際底色加字色外框；位置保留所以不跳版），展開 10 色色票與「自動」（回到預設灰色），全站同名標籤共用；待確認不給選；檢視者的浮層本來就停用，不能改；儲存中（`savingColor`）色票停用，失敗提示並保留展開
 
 ## 慣例與約束
 

@@ -18,6 +18,13 @@ const colorStore = useLabelColorsStore();
 // 正在選顏色的標籤（展開那一列下方的色票）；savingColor 防止連點
 const colorEditing = ref<string | null>(null);
 const savingColor = ref(false);
+// 色點＝該標籤實際的底色加字色外框，跟旁邊的標籤一樣的顏色；待確認沒有色點（不給選）
+function dotStyle(label: string) {
+  const id = colorStore.colorOf(label);
+  if (!id) return {};
+  const v = labelColorVars(id);
+  return { background: v.color, borderColor: v.textColor };
+}
 async function setColor(label: string, color: string | null) {
   if (savingColor.value) return;
   savingColor.value = true;
@@ -102,14 +109,14 @@ function create() {
             </button>
             <button v-if="label !== NEEDS_CONFIRM" type="button" class="label-color-btn" :aria-expanded="colorEditing === label"
               :aria-label="`設定「${label}」的顏色`" :title="`設定「${label}」的顏色`" @click="colorEditing = colorEditing === label ? null : label">
-              <span class="label-dot" :style="{ background: colorStore.colorOf(label) ? labelColorVars(colorStore.colorOf(label)!).textColor : 'var(--iini-text-muted)' }" />
+              <span class="label-dot" :style="dotStyle(label)" />
             </button>
           </div>
           <div v-if="colorEditing === label" class="label-swatches" role="group" :aria-label="`「${label}」的顏色，全站同名標籤共用`">
             <button v-for="id in LABEL_PALETTE" :key="id" type="button" class="swatch" :class="{ on: colorStore.colors[label] === id }"
               :style="{ background: labelColorVars(id).textColor }" :aria-label="LABEL_COLOR_NAMES[id]" :title="LABEL_COLOR_NAMES[id]"
               :aria-pressed="colorStore.colors[label] === id" :disabled="savingColor" @click="setColor(label, id)" />
-            <button type="button" class="swatch-auto" :disabled="savingColor || !colorStore.colors[label]" @click="setColor(label, null)">自動</button>
+            <button type="button" class="swatch-auto" :disabled="savingColor || !colorStore.colors[label]" @click="setColor(label, null)">預設</button>
           </div>
         </div>
         <div v-if="!loading && !matches.length && !canCreate" class="labels-empty">尚無標籤，輸入名稱即可建立</div>
@@ -137,15 +144,17 @@ function create() {
 .label-row { display: flex; flex-direction: column; }
 .label-line { display: flex; align-items: center; }
 .label-line .label-option { flex: 1; min-width: 0; }
-.label-color-btn { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; border: 0; border-radius: 4px; background: transparent; cursor: pointer; }
+.label-color-btn { opacity: 0; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; border: 0; border-radius: 4px; background: transparent; cursor: pointer; }
 .label-color-btn:hover, .label-color-btn[aria-expanded="true"] { background: var(--iini-sunken); }
 .label-color-btn:focus-visible, .swatch:focus-visible, .swatch-auto:focus-visible { outline: 2px solid var(--iini-accent); outline-offset: 1px; }
-.label-dot { width: 12px; height: 12px; border-radius: 50%; }
-.label-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 8px 8px; }
-.swatch { width: 20px; height: 20px; padding: 0; border: 2px solid transparent; border-radius: 50%; cursor: pointer; }
+.label-line:hover .label-color-btn, .label-line:focus-within .label-color-btn, .label-color-btn[aria-expanded="true"] { opacity: 1; }
+@media (hover: none) { .label-color-btn { opacity: 1; } }
+.label-dot { box-sizing: border-box; width: 14px; height: 14px; border: 2px solid var(--iini-text-muted); border-radius: 50%; }
+.label-swatches { display: flex; flex-wrap: nowrap; align-items: center; gap: 5px; padding: 4px 8px 8px; }
+.swatch { flex: none; width: 17px; height: 17px; padding: 0; border: 2px solid transparent; border-radius: 50%; cursor: pointer; }
 .swatch.on { border-color: var(--iini-card); box-shadow: 0 0 0 2px var(--iini-text-strong); }
 .swatch:disabled, .swatch-auto:disabled { cursor: default; opacity: .5; }
-.swatch-auto { height: 22px; padding: 0 8px; border: 1px solid var(--iini-border); border-radius: 11px; background: transparent; color: var(--iini-text-muted); font: inherit; font-size: 12px; cursor: pointer; }
+.swatch-auto { flex: none; height: 22px; margin-left: auto; padding: 0 8px; white-space: nowrap; border: 1px solid var(--iini-border); border-radius: 11px; background: transparent; color: var(--iini-text-muted); font: inherit; font-size: 12px; cursor: pointer; }
 .label-check { margin-left: auto; color: var(--iini-text-muted); }
 .label-create { border-top: 1px solid var(--iini-border); border-radius: 0; }
 .labels-empty { padding: 8px; }
