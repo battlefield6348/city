@@ -13,12 +13,12 @@ const color = computed(() => props.personId === null ? 'var(--iini-text-muted)' 
 <template>
   <span class="person-label" :data-person-id="personId">
     <span class="person-dot" :style="{ backgroundColor: color }" aria-hidden="true" />
-    <span class="person-name">{{ label ?? people.nameOf(personId) }}</span>
+    <span class="person-name" :title="label ?? people.nameOf(personId)">{{ label ?? people.nameOf(personId) }}</span>
   </span>
 </template>
 
 <style scoped>
-.person-label { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; vertical-align: middle; }
-.person-dot { width: 10px; height: 10px; flex: 0 0 10px; border-radius: 50%; outline: 1px solid var(--iini-border); outline-offset: 1px; }
-.person-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person-label { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; min-width: 0; vertical-align: middle; }
+.person-dot { width: 12px; height: 12px; flex: 0 0 12px; box-sizing: border-box; border-radius: 50%; border: 1px solid var(--iini-border); }
+.person-name { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
