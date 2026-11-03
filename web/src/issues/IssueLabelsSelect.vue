@@ -105,9 +105,10 @@ function create() {
           <div class="label-line">
             <button type="button" class="label-option" :aria-pressed="value.includes(label)" :disabled="saving" @click="toggle(label)">
               <issue-label-tag :label="label" />
-              <span v-if="value.includes(label)" class="label-check" aria-hidden="true">✓</span>
+              <span class="label-check" aria-hidden="true">{{ value.includes(label) ? '✓' : '' }}</span>
             </button>
-            <button v-if="label !== NEEDS_CONFIRM" type="button" class="label-color-btn" :aria-expanded="colorEditing === label"
+            <span v-if="label === NEEDS_CONFIRM" class="label-color-btn label-color-slot" aria-hidden="true" />
+            <button v-else type="button" class="label-color-btn" :aria-expanded="colorEditing === label"
               :aria-label="`設定「${label}」的顏色`" :title="`設定「${label}」的顏色`" @click="colorEditing = colorEditing === label ? null : label">
               <span class="label-dot" :style="dotStyle(label)" />
             </button>
@@ -145,7 +146,8 @@ function create() {
 .label-line { display: flex; align-items: center; }
 .label-line .label-option { flex: 1; min-width: 0; }
 .label-color-btn { opacity: 0; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; border: 0; border-radius: 4px; background: transparent; cursor: pointer; }
-.label-color-btn:hover, .label-color-btn[aria-expanded="true"] { background: var(--iini-sunken); }
+.label-color-slot { pointer-events: none; }
+.label-color-btn:hover:not(.label-color-slot), .label-color-btn[aria-expanded="true"] { background: var(--iini-sunken); }
 .label-color-btn:focus-visible, .swatch:focus-visible, .swatch-auto:focus-visible { outline: 2px solid var(--iini-accent); outline-offset: 1px; }
 .label-line:hover .label-color-btn, .label-line:focus-within .label-color-btn, .label-color-btn[aria-expanded="true"] { opacity: 1; }
 @media (hover: none) { .label-color-btn { opacity: 1; } }
@@ -155,7 +157,7 @@ function create() {
 .swatch.on { border-color: var(--iini-card); box-shadow: 0 0 0 2px var(--iini-text-strong); }
 .swatch:disabled, .swatch-auto:disabled { cursor: default; opacity: .5; }
 .swatch-auto { flex: none; height: 22px; margin-left: auto; padding: 0 8px; white-space: nowrap; border: 1px solid var(--iini-border); border-radius: 11px; background: transparent; color: var(--iini-text-muted); font: inherit; font-size: 12px; cursor: pointer; }
-.label-check { margin-left: auto; color: var(--iini-text-muted); }
+.label-check { flex: none; width: 20px; margin-left: auto; text-align: center; color: var(--iini-text-muted); }
 .label-create { border-top: 1px solid var(--iini-border); border-radius: 0; }
 .labels-empty { padding: 8px; }
 .labels-menu :deep(.n-tag), .labels-trigger :deep(.n-tag) { max-width: 100%; }

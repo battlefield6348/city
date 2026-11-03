@@ -39,7 +39,7 @@
 - `PersonLabel.vue`、`usePersonLabel.ts`：`usePersonLabel()` 回傳 `renderPersonLabel` 與 `renderPersonTag`（多選專用，保留可關閉標籤）；負責人姓名與 Naive UI 選項／單選值／多選標籤共用圓點，色彩沿用 `city/userColors.colorOf`（自選優先、未選依 id 分配），未指派灰色；快捷 `self`（指派給我）不帶圓點，`me` 對應登入者。
 
 - `liftDrag.ts`：`liftDrag(e, el, hide?, count?)`，看板卡片與 Backlog 列共用，在 dragstart 時呼叫：原生拖曳圖換成透明 1px（原生殘影是半透明、改不了），另外複製一份元素 `position: fixed` 跟著游標（位置聽 document 的 `dragover`，Firefox 的 `drag` 事件沒座標），`hide` 的元素原位留空（延到 `setTimeout` 才藏，dragstart 當下藏會讓部分瀏覽器取消拖曳），`count > 1` 左上角顯示「N 張」；收尾同時聽 `dragend` 與 document 的 `drop`（capture）——放下後原元素可能已被 Vue 移走，移走的元素收不到 dragend
-- S59：`IssueLabelTag.vue` 是標籤的唯一外觀（詳情、單清單、Backlog 共用，`size` `tiny`／`small`）：顏色取 `stores/labelColors` 的 `colorOf`，待確認固定 `warning` 加粗（S42 既有的唯一醒目標籤，使用者確認沿用）；掛載時 `ensure()`。標籤不要再直接用 `n-tag :type`。`IssueLabelsSelect.vue` 每個標籤列右邊有色點按鈕（平常隱藏，滑鼠移到那列或鍵盤聚焦才出現，觸控裝置一直顯示；色點是該標籤實際底色加字色外框；位置保留所以不跳版），展開 10 色色票與「自動」（回到預設灰色），全站同名標籤共用；待確認不給選；檢視者的浮層本來就停用，不能改；儲存中（`savingColor`）色票停用，失敗提示並保留展開
+- S59：`IssueLabelTag.vue` 是標籤的唯一外觀（詳情、單清單、Backlog 共用，`size` `tiny`／`small`；小圓角 `tiny` 4px、`small` 5px，用 `theme-overrides`，參考 Notion）：顏色取 `stores/labelColors` 的 `colorOf`，待確認固定 `warning` 加粗（S42 既有的唯一醒目標籤，使用者確認沿用）；掛載時 `ensure()`。標籤不要再直接用 `n-tag :type`。`IssueLabelsSelect.vue` 每個標籤列右邊有色點按鈕（平常隱藏，滑鼠移到那列或鍵盤聚焦才出現，觸控裝置一直顯示；色點是該標籤實際底色加字色外框；位置保留所以不跳版；勾勾固定 20px 一欄、待確認放同寬空位，所有列的勾勾與按鈕垂直對齊），展開 10 色色票與「自動」（回到預設灰色），全站同名標籤共用；待確認不給選；檢視者的浮層本來就停用，不能改；儲存中（`savingColor`）色票停用，失敗提示並保留展開
 
 ## 慣例與約束
 

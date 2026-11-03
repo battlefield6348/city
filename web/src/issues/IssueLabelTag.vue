@@ -15,5 +15,5 @@ const confirm = computed(() => props.label === NEEDS_CONFIRM);
 
 <template>
   <n-tag :size="size ?? 'small'" :bordered="false" :strong="confirm" :type="confirm ? 'warning' : undefined"
-    :color="id ? labelColorVars(id) : undefined">{{ label }}</n-tag>
+    :color="id ? labelColorVars(id) : undefined" :theme-overrides="{ borderRadius: size === 'tiny' ? '4px' : '5px' }">{{ label }}</n-tag>
 </template>
