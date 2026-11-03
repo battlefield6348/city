@@ -4,11 +4,12 @@ import { useRoute, useRouter } from 'vue-router';
 import { NButton, NDrawer, NDrawerContent, NEmpty, NSelect, NSpace, NSpin, NSwitch, NTag, useMessage } from 'naive-ui';
 
 import { api } from '@/api/client';
-import { PRIORITY_LABELS, STATUS_LABELS, STATUS_TAG, TYPE_LABELS, type IssueDetail, type IssueStatus, type IssueSummary } from '@/api/issues';
+import { PRIORITY_LABELS, STATUS_LABELS, STATUS_TAG, TYPE_LABELS, hasStoryPoints, type IssueDetail, type IssueStatus, type IssueSummary } from '@/api/issues';
 import { BOARD_COLUMNS, SPRINT_TYPES, daysLeftLabel, type Sprint } from '@/api/sprints';
 import { groupByEpic } from '@/issues/groupByEpic';
 import { groupId, useGroupPrefs } from '@/issues/useGroupPrefs';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
+import PointsBadge from '@/issues/PointsBadge.vue';
 import { liftDrag } from '@/issues/liftDrag';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import IssueDrawerHeader from '@/issues/IssueDrawerHeader.vue';
@@ -237,8 +238,11 @@ onBeforeUnmount(offChange);
                   <span v-if="c.priority !== 'medium'" class="muted">{{ PRIORITY_LABELS[c.priority] }}</span>
                   <span v-if="c.children_total" class="muted">子任務 {{ c.children_done }}/{{ c.children_total }}</span>
                 </n-space>
-                <div class="assignee muted">
-                  <issue-assignee-select :issue-key="c.key" :assignee-id="c.assignee_id" :saving="savingAssignee.has(c.key)" @change="(id) => setAssignee(c, id)" />
+                <div class="card-foot">
+                  <div class="assignee muted">
+                    <issue-assignee-select :issue-key="c.key" :assignee-id="c.assignee_id" :saving="savingAssignee.has(c.key)" @change="(id) => setAssignee(c, id)" />
+                  </div>
+                  <points-badge :points="c.story_points" :applicable="hasStoryPoints(c.type)" />
                 </div>
               </div>
             </div>
@@ -351,6 +355,8 @@ onBeforeUnmount(offChange);
   font-size: 13px;
   cursor: pointer;
 }
+.card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.card-foot .assignee { flex: 1; min-width: 0; }
 .card {
   background: var(--iini-card);
   border-radius: 4px;

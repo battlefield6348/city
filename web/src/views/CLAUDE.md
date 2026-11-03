@@ -50,4 +50,4 @@
 
 - S61：`BacklogView.vue` 的篩選列與 `IssueListView` 共用 `.search-filter`／`.select-filter`／`.filter-shortcuts` 這組版面寫法（各頁各自寫 CSS，改一邊要看另一邊）；快捷鍵「指派給我」切換負責人篩選的 `me`、「未指派」切換 `none`，檢視者不顯示「指派給我」。
 
-- S62：Backlog 列的點數（`.points`，36px 靠右）、單清單的點數欄（60px、標題與內容置中）都用 `issues/PointsBadge`：沒估點是虛線「－」、大型工作不畫；看板卡片與城市手機的點數沒改。
+- S62：Backlog 列的點數（`.points`，36px 靠右）、單清單的點數欄（60px、標題與內容置中）、看板卡片（頁腳右側，跟負責人同一排：`.card-foot`，原本卡片完全沒顯示點數）、城市手機的任務卡（`.task-meta` 最前面，原本是「N 點／未估」文字）都用 `issues/PointsBadge`：沒估點是虛線「－」、大型工作不畫；城市 3D 的懸停提示框（`pointsText`）、Sprint 標題的加總還是文字。

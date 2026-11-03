@@ -4,6 +4,7 @@ import { ref } from 'vue';
 import { NButton, NEmpty, NTag } from 'naive-ui';
 
 import { STATUS_LABELS, STATUS_TAG } from '@/api/issues';
+import PointsBadge from '@/issues/PointsBadge.vue';
 import { daysLeftLabel, type Sprint } from '@/api/sprints';
 import CityLegend from './CityLegend.vue';
 import type { PhoneTask } from './phone';
@@ -50,7 +51,8 @@ const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 10
           </div>
           <div class="task-summary">{{ t.summary }}</div>
           <div class="task-meta">
-            {{ t.points === null ? '未估' : `${t.points} 點` }} · {{ t.district }}<template v-if="t.meters !== null"> · {{ distance(t.meters) }}</template>
+            <points-badge :points="t.points" />
+            <span>{{ t.district }}<template v-if="t.meters !== null"> · {{ distance(t.meters) }}</template></span>
           </div>
           <div class="task-actions">
             <n-button size="tiny" :aria-pressed="t.key === selected" data-testid="phone-select" @click.stop="emit('select', t.key)">
@@ -159,6 +161,11 @@ const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 10
 .task-summary {
   font-weight: 600;
   margin: 2px 0;
+}
+.task-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .task-meta,
 .muted {
