@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { matchesFilter, needsConfirm, type BacklogFilter } from './filter';
+import { matchesFilter, needsConfirm, parseBacklogFilter, type BacklogFilter } from './filter';
 
-const issue = { type: 'story', status: 'in_progress', assignee_id: 7, labels: ['待確認', 'P0'] } as const;
-const none: BacklogFilter = { types: [], statuses: [], assignee: [], labels: [] };
+const issue = { key: 'IINI-12', summary: '會員登入頁', type: 'story', status: 'in_progress', assignee_id: 7, labels: ['待確認', 'P0'] } as const;
+const none: BacklogFilter = { q: '', types: [], statuses: [], assignee: [], labels: [] };
 
 describe('matchesFilter', () => {
   it('沒選任何條件時全部符合', () => {
@@ -53,3 +53,33 @@ describe('needsConfirm', () => {
     expect(needsConfirm([])).toBe(false);
   });
 });
+
+describe('關鍵字搜尋', () => {
+  it('比對標題或單號，不分大小寫，前後空白忽略', () => {
+    expect(matchesFilter(issue, { ...none, q: '登入' }, 1)).toBe(true);
+    expect(matchesFilter(issue, { ...none, q: 'iini-12' }, 1)).toBe(true);
+    expect(matchesFilter(issue, { ...none, q: '  IINI-1 ' }, 1)).toBe(true);
+    expect(matchesFilter(issue, { ...none, q: '註冊' }, 1)).toBe(false);
+    expect(matchesFilter(issue, { ...none, q: '   ' }, 1)).toBe(true);
+  });
+  it('跟其他條件一起是 AND', () => {
+    expect(matchesFilter(issue, { ...none, q: '登入', types: ['bug'] }, 1)).toBe(false);
+    expect(matchesFilter(issue, { ...none, q: '登入', types: ['story'] }, 1)).toBe(true);
+  });
+});
+
+describe('parseBacklogFilter', () => {
+  it('壞掉的資料給預設值', () => {
+    for (const bad of [null, 'x', 3, [], undefined]) expect(parseBacklogFilter(bad)).toEqual(none);
+  });
+  it('丟掉型別不對與已不存在的選項', () => {
+    const f = parseBacklogFilter({
+      q: '登入', types: ['bug', 'epic', 3], statuses: ['todo', 'nope'], assignee: [7, 'me', 'none', -1, 1.5, 'x'], labels: ['a', '', 5]
+    });
+    expect(f).toEqual({ q: '登入', types: ['bug'], statuses: ['todo'], assignee: [7, 'me', 'none'], labels: ['a'] });
+  });
+  it('欄位不是陣列時當作沒選', () => {
+    expect(parseBacklogFilter({ types: 'bug', labels: { a: 1 } })).toEqual(none);
+  });
+});
+

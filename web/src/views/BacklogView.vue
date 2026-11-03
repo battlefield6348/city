@@ -17,7 +17,7 @@ import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import IssueDrawerHeader from '@/issues/IssueDrawerHeader.vue';
 import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
 import StartSprintModal from '@/sprints/StartSprintModal.vue';
-import { NEEDS_CONFIRM, matchesFilter, needsConfirm, type BacklogFilter } from '@/sprints/filter';
+import { NEEDS_CONFIRM, emptyBacklogFilter, matchesFilter, needsConfirm, parseBacklogFilter, type BacklogFilter } from '@/sprints/filter';
 import { sumPoints } from '@/sprints/points';
 import { visibleSelection } from '@/sprints/selection';
 import { useAuthStore } from '@/stores/auth';
@@ -75,6 +75,8 @@ async function load(quiet = false) {
   if (!quiet) loading.value = true;
   try {
     await people.ensure();
+    // 還原回來的負責人篩選若已經不在成員清單裡（被移除）就丟掉，不然列表會莫名全空
+    filter.assignee = filter.assignee.filter((v) => typeof v !== 'number' || people.filterOptions.some((o) => o.value === v));
     const all = await api<Sprint[]>('GET', '/sprints');
     const open = all.filter((s) => s.state !== 'closed');
     const types = SPRINT_TYPES.join(',');
@@ -108,10 +110,26 @@ const byPriority = (a: IssueSummary, b: IssueSummary) =>
 const openSprintIds = computed(() => new Set(sprints.value.map((s) => s.id)));
 const inBacklog = (i: IssueSummary) => i.sprint_id === null || !openSprintIds.value.has(i.sprint_id);
 // 篩選（前端過濾）：區塊標題的張數、點數維持整個區塊的（跟看板一樣），篩選中另外顯示符合幾張
-const filter = reactive<BacklogFilter>({ types: [], statuses: [], assignee: [], labels: [] });
+// 篩選條件依帳號記在 localStorage（跟單清單一樣，重新整理後恢復）
+const prefsKey = () => `iini.backlog.filters.${auth.user?.id ?? 'anonymous'}`;
+const filter = reactive<BacklogFilter>(emptyBacklogFilter());
+try {
+  Object.assign(filter, parseBacklogFilter(JSON.parse(localStorage.getItem(prefsKey()) ?? 'null')));
+} catch { /* 瀏覽器無法儲存或舊資料毀損時用預設 */ }
+watch(filter, () => {
+  try { localStorage.setItem(prefsKey(), JSON.stringify(filter)); } catch { /* 不影響篩選 */ }
+}, { deep: true });
 const filtering = computed(
-  () => filter.types.length > 0 || filter.statuses.length > 0 || filter.labels.length > 0 || filter.assignee.length > 0
+  () => filter.q.trim() !== '' || filter.types.length > 0 || filter.statuses.length > 0 || filter.labels.length > 0 || filter.assignee.length > 0
 );
+function clearFilters() {
+  Object.assign(filter, emptyBacklogFilter());
+}
+function toggleAssignee(value: 'me' | 'none') {
+  const i = filter.assignee.indexOf(value);
+  if (i >= 0) filter.assignee.splice(i, 1);
+  else filter.assignee.push(value);
+}
 const typeOptions = SPRINT_TYPES.map((t) => ({ label: TYPE_LABELS[t], value: t }));
 const statusOptions = toOptions(STATUS_LABELS);
 const assigneeOptions = computed(() => [
@@ -304,11 +322,19 @@ onBeforeUnmount(offChange);
         <n-button v-if="auth.isAdmin" @click="createSprint">建立 Sprint</n-button>
       </n-space>
     </n-space>
-    <div class="backlog-filters" data-testid="backlog-filters">
-      <n-select v-model:value="filter.types" :options="typeOptions" class="filter-select" multiple clearable placeholder="類型" />
-      <n-select v-model:value="filter.statuses" :options="statusOptions" class="filter-select" multiple clearable placeholder="狀態" />
-      <n-select v-model:value="filter.assignee" :options="assigneeOptions" :render-label="renderPersonLabel" :render-tag="renderPersonTag" class="filter-select assignee-filter" aria-label="Backlog 篩選負責人" multiple clearable filterable placeholder="負責人（可多選）" />
-      <n-select v-model:value="filter.labels" :options="labelOptions" class="filter-select" multiple clearable filterable placeholder="標籤" />
+    <div class="backlog-toolbar" data-testid="backlog-filters">
+      <div class="filter-fields">
+        <n-input v-model:value="filter.q" class="search-filter" placeholder="搜尋標題或單號" aria-label="搜尋 Backlog 的單" clearable />
+        <n-select v-model:value="filter.statuses" :options="statusOptions" class="select-filter" multiple clearable placeholder="狀態" />
+        <n-select v-model:value="filter.types" :options="typeOptions" class="select-filter" multiple clearable placeholder="類型" />
+        <n-select v-model:value="filter.assignee" :options="assigneeOptions" :render-label="renderPersonLabel" :render-tag="renderPersonTag" class="select-filter assignee-filter" aria-label="Backlog 篩選負責人" multiple clearable filterable placeholder="負責人（可多選）" />
+        <n-select v-model:value="filter.labels" :options="labelOptions" class="select-filter" multiple clearable filterable placeholder="標籤" />
+      </div>
+      <div class="filter-shortcuts">
+        <n-button v-if="auth.canEdit" size="small" :type="filter.assignee.includes('me') ? 'primary' : 'default'" @click="toggleAssignee('me')">指派給我</n-button>
+        <n-button size="small" :type="filter.assignee.includes('none') ? 'primary' : 'default'" @click="toggleAssignee('none')">未指派</n-button>
+        <n-button size="small" quaternary @click="clearFilters">清除篩選</n-button>
+      </div>
     </div>
 
     <section
@@ -452,8 +478,12 @@ onBeforeUnmount(offChange);
 <style scoped>
 .backlog-heading { margin-bottom: 16px; }
 .backlog-heading h2 { margin: 0; font-size: 22px; }
-.backlog-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 22px; }
-.filter-select { flex: 0 1 180px; min-width: 150px; }
+/* 跟單清單同一組版面：搜尋框在最前面，下面一排快捷按鈕 */
+.backlog-toolbar { display: flex; flex-direction: column; gap: 8px; margin-bottom: 22px; }
+.filter-fields, .filter-shortcuts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.filter-shortcuts { gap: 6px; }
+.search-filter { flex: 1 1 240px; max-width: 340px; }
+.select-filter { flex: 0 1 165px; min-width: 145px; }
 .assignee-filter { flex-basis: 220px; }
 .section {
   margin-bottom: 26px;
@@ -543,6 +573,7 @@ onBeforeUnmount(offChange);
   font-size: 12px;
 }
 @media (max-width: 700px) {
-  .filter-select { flex-grow: 1; }
+  .search-filter { max-width: none; }
+  .select-filter { flex-grow: 1; }
 }
 </style>
