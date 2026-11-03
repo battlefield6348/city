@@ -156,11 +156,9 @@ describe('parseTrafficEvent', () => {
     expect(parseTrafficEvent({ k: 'npc', i: 4 }, VARIANTS)).toEqual({ k: 'npc', i: 4 });
     expect(parseTrafficEvent({ k: 'npc', i: 0 }, VARIANTS)).toBeNull();
     expect(parseTrafficEvent({ k: 'npc', i: 1.5 }, VARIANTS)).toBeNull();
-    // 叫車流裡的警車去追、通緝結束還回來（S56）
+    // 叫車流裡的警車去追（S56）
     expect(parseTrafficEvent({ k: 'cop', i: 5 }, VARIANTS)).toEqual({ k: 'cop', i: 5 });
     expect(parseTrafficEvent({ k: 'cop', i: 0 }, VARIANTS)).toBeNull();
-    expect(parseTrafficEvent({ k: 'patrol', n: 3 }, VARIANTS)).toEqual({ k: 'patrol', n: 3 });
-    expect(parseTrafficEvent({ k: 'patrol', n: 50 }, VARIANTS)).toBeNull();
     // 撿槍（S35：哪個藏槍點；主機再照點數檢查）
     expect(parseTrafficEvent({ k: 'gun', i: 0 }, VARIANTS)).toBeNull(); // S35 拿掉撿槍
     for (const bad of [

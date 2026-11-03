@@ -335,11 +335,15 @@ export function slopeY(h: Hill, p: Point): number {
   return h.y * Math.min(1, Math.max(0, s / h.run));
 }
 
-/** 郊區草地（S38，使用者要求不擋車，只是開得慢、濺東西）：郊區範圍裡、高架外緣以外（沒有高架是城市以外）、不是機場。 */
+/**
+ * 郊區草地（S38，使用者要求不擋車，只是開得慢、濺東西）：郊區範圍裡、城市以外、不是機場。
+ * 城市邊與高架底下也是（2026-11-03 使用者要求城市邊開出去、高架底下只有橋墩擋；原本只到高架外緣以外）；
+ * 城市那邊不留 m：車中心一出城市就算草地，城市裡由場景照舊放行，邊上才不會兩邊都不收。
+ */
 export function inCountry(s: Suburbs, p: Point, m = 0): boolean {
   if (!inPolygon(s.zone, p) || (m > 0 && nearestEdge(s.zone, p).d < m)) return false;
   if (s.airport && inBox(p, { minX: s.airport.minX - m, maxX: s.airport.maxX + m, minZ: s.airport.minZ - m, maxZ: s.airport.maxZ + m })) return false;
-  return s.hw ? ringOffset(s.hw, p) > DECK_WIDTH / 2 + m : !inBox(p, { minX: s.city.minX - m, maxX: s.city.maxX + m, minZ: s.city.minZ - m, maxZ: s.city.maxZ + m });
+  return !inBox(p, s.city);
 }
 
 /** 開在草地上（不在公路、平台上）。 */
@@ -365,9 +369,11 @@ function segments(s: Suburbs) {
 }
 
 const RAMP_WALL_Y = 0.3; // 高架匝道離地超過這個高度那段有擋牆：草地上的車開不上去
+export const UNDER_CLEAR = 0.9; // 高架路面高過這個，車從底下鑽得過去（橋面 1.2）
 
-// 草地上能開的地方：底下沒有架高的高架路面（S39 的匝道、橋面；地面道路與接地那段不算）
-const grassOk = (s: Suburbs, p: Point, m: number) => inCountry(s, p, m) && !(s.hw && [0, 1, 2, 3].some((k) => (highwayHeight(s.hw!, { x: p.x + Math.cos((k * Math.PI) / 2) * m, z: p.z + Math.sin((k * Math.PI) / 2) * m }) ?? 0) > RAMP_WALL_Y));
+// 草地上能開的地方：上面沒有太低、鑽不過去的高架路面（匝道 RAMP_WALL_Y～UNDER_CLEAR 那段；橋面底下只有橋墩擋，場景另外放方框）
+const tooLow = (h: number | null) => h !== null && h > RAMP_WALL_Y && h < UNDER_CLEAR;
+const grassOk = (s: Suburbs, p: Point, m: number) => inCountry(s, p, m) && !(s.hw && [0, 1, 2, 3].some((k) => tooLow(highwayHeight(s.hw!, { x: p.x + Math.cos((k * Math.PI) / 2) * m, z: p.z + Math.sin((k * Math.PI) / 2) * m }))));
 
 /** 站在哪個平台上（安全區），沒有回 null。 */
 export const plazaAt = (s: Suburbs, p: Point): Plaza | null => s.plazas.find((z) => inBox(p, z.box) || inPolygon(z.area, p)) ?? null;

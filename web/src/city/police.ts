@@ -24,7 +24,9 @@ const REVERSE_SECONDS = 1.1; // 卡住後倒車多久
 // 頂著車流的車超過 JAM_SECONDS 就有 GHOST_SECONDS 可以穿過車流（撞開只推得動幾公分，被撞的車停在原地變成牆，瀏覽器實測整排卡在路口）
 export const JAM_SECONDS = 0.5; // 比 STUCK_SECONDS 短：先穿過去，不要先倒車
 export const GHOST_SECONDS = 2;
-export const cruisersFor = (stars: number) => Math.max(0, Math.min(3, stars));
+export const PATROLS = 2; // 城裡固定幾台警車（使用者決定：不管有沒有通緝都這幾台，比較不吃效能）
+/** 幾顆星要幾台警車追：1 星 1 台、2 星以上 PATROLS 台（3 星另外加直升機）。 */
+export const cruisersFor = (stars: number) => Math.max(0, Math.min(PATROLS, stars));
 
 export interface Cruiser {
   id: number;
@@ -32,7 +34,6 @@ export interface Cruiser {
   stuck: number; // 卡住了多久
   reverse: number; // 還要倒車多久
   burnt: boolean; // 被炸爛（不能開、裡面的人陣亡）
-  patrol?: boolean; // 從車流叫來的（通緝結束要還回車流）
   jam?: number; // 頂著車流的車多久了
   ghost?: number; // 還有幾秒可以穿過車流的車（鳴笛讓路）
 }
@@ -67,16 +68,17 @@ export function chaseInput(c: Cruiser, target: Point, brake: boolean, corner = f
   // 快到了：太快就煞，還沒到 DISMOUNT 就慢慢靠過去，到了停下來（停了警察才下車）
   if (brake && dist < SLOW_DOWN) return { throttle: s.speed > 1.8 ? -1 : dist > DISMOUNT ? 1 : s.speed > 0.2 ? -1 : 0, steer };
   if (Math.abs(diff) > 2.4 && dist < 6) return { throttle: -1, steer };
-  // 開往路口（要轉彎）：進路口前先減到 CORNER_SPEED，不然轉彎甩出去撞上路口轉角的紅綠燈桿（模擬抓到）
-  if (corner && dist < CORNER_RANGE && s.speed > CORNER_SPEED) return { throttle: -1, steer };
+  // corner：快到路口了（呼叫的人照離路口 CORNER_RANGE 內判斷）：進路口前先減到 CORNER_SPEED，不然轉彎甩出去撞上路口轉角的紅綠燈桿（模擬抓到）
+  if (corner && s.speed > CORNER_SPEED) return { throttle: -1, steer };
   // 要大轉彎時先減速：全速轉彎半徑約 6，路口轉彎會甩出去撞紅綠燈桿、路燈，離路點太近會一直繞圈（模擬抓到）
   return { throttle: Math.abs(diff) > TURN_SLOW && s.speed > TURN_SPEED ? -1 : 1, steer };
 }
 
 const TURN_SLOW = 0.5; // 車頭跟要去的方向差超過這麼多（弧度）
 const TURN_SPEED = 3; // 就減速到這個速度以下
-const CORNER_RANGE = 5; // 離路口這麼近
+export const CORNER_RANGE = 5; // 離路口這麼近
 const CORNER_SPEED = 4; // 就減到這個速度以下
+const LANE_AHEAD = 1.2; // 靠右開時瞄車道上多前面（2 太遠：轉出路口後要 3 單位才併進車道，路口後 4 單位的橫貫線橋墩照樣撞上，瀏覽器實測）
 
 type Seg = { x1: number; z1: number; x2: number; z2: number };
 
@@ -101,14 +103,14 @@ function nearestSeg(roads: Seg[], p: Point): { r: Seg; q: Point } | null {
 export const onRoad = (roads: Seg[], p: Point): Point => nearestSeg(roads, p)?.q ?? p;
 
 /**
- * 下一個要開去的點（final：是最後那個點、不是路口），一律沿路開（S56；原本看得到你、看得到路口就直線開，視線只看建築，
+ * 下一個要開去的點（final：是最後那個點、不是路口；along：要沿著哪段路開過去，那段的起點，給 laneAim 靠右用），一律沿路開（S56；原本看得到你、看得到路口就直線開，視線只看建築，
  * 整台切過街區被樹、路燈、花台卡住，線上大城市警車一直到不了）：
  * 目標是你最近那條路上離你最近的點（站在人行道上就停在旁邊的路上）；警車跟它在同一段路上就直接開過去，
  * 不然從目標那段的兩頭往回 Dijkstra（路口就幾十個），挑警車這段兩頭裡「到那頭＋沿路到目標」最短的那頭開過去，
- * 已經到了（ARRIVE 內）就開往它的下一個路口。開過路口後往回那頭一定比較遠，不會在兩個路口間來回。
+ * 已經到了（ARRIVE 內，或是上次回傳的 passed）就開往它的下一個路口，呼叫的人把回傳的 passed 記著下次帶進來。開過路口後往回那頭一定比較遠，不會在兩個路口間來回。
  * shortcut: 路網只有城裡的路，在高架、郊區被追時開到城裡離你最近的路上
  */
-export function waypoint(from: Point, target: Point, roads: Seg[]): { p: Point; final: boolean } {
+export function waypoint(from: Point, target: Point, roads: Seg[], passed: Point | null = null): { p: Point; final: boolean; along?: Point; passed?: Point } {
   const g = nearestSeg(roads, target);
   const c = nearestSeg(roads, from);
   const end = { p: g?.q ?? target, final: true };
@@ -152,9 +154,29 @@ export function waypoint(from: Point, target: Point, roads: Seg[]): { p: Point; 
     if (v < cost) [best, cost] = [k, v];
   }
   if (best === null || cost === Infinity) return end; // 不相連
-  if (far(from, nodes.get(best)!) > ARRIVE) return { p: nodes.get(best)!, final: false };
+  const bestP = nodes.get(best)!;
+  // 到過的路口不再回頭找它（靠右開的車離路口中心本來就差 0.75，轉彎時一下進 ARRIVE 一下出去，目標來回換、車原地前後抖，瀏覽器實測抓到）
+  if (far(from, bestP) > ARRIVE && !(passed && far(passed, bestP) < 1e-6)) {
+    const other = key(c.r.x1, c.r.z1) === best ? { x: c.r.x2, z: c.r.z2 } : { x: c.r.x1, z: c.r.z1 };
+    return { p: bestP, final: false, along: other };
+  }
   const n = next.get(best);
-  return n === undefined ? end : { p: nodes.get(n)!, final: false };
+  return n === undefined ? { ...end, passed: bestP } : { p: nodes.get(n)!, final: false, along: bestP, passed: bestP };
+}
+
+/**
+ * 沿 along→p 這段路靠右開要瞄哪：車投影到往右偏 LANE_OFFSET 的那條線上、再往前 LANE_AHEAD（不超過終點）。
+ * 原本照「車到路點」的方向偏，車本來就在那條線上，等於沒偏，轉出路口後沿路中心線撞上橫貫線立在分隔島下的橋墩（瀏覽器實測卡住）。
+ */
+export function laneAim(car: Point, p: Point, along: Point, offset: number): Point {
+  const len = Math.hypot(p.x - along.x, p.z - along.z) || 1;
+  const dx = (p.x - along.x) / len;
+  const dz = (p.z - along.z) / len;
+  // 右手邊是 (−dz, dx)（同車流的車道）
+  const ox = along.x - dz * offset;
+  const oz = along.z + dx * offset;
+  const t = Math.min(len, (car.x - ox) * dx + (car.z - oz) * dz + LANE_AHEAD);
+  return { x: ox + dx * t, z: oz + dz * t };
 }
 
 /** 卡住判斷：踩著油門、這一步幾乎沒動，累計超過 STUCK_SECONDS 就開始倒車。回傳新的 stuck／reverse。 */

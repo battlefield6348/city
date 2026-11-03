@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import { drive, type DriveState } from './drive';
-import { BOARD_RANGE, DISMOUNT, packPolice, parsePolice, waypoint, chaseInput, copThink, cruisersFor, dismount, FIRE_EVERY, hitChance, REMOUNT, SHOOT_RANGE, spawnSpot, SPAWN_MAX, SPAWN_MIN, updateStuck, type Cop, type Cruiser } from './police';
+import { BOARD_RANGE, DISMOUNT, laneAim, packPolice, parsePolice, waypoint, chaseInput, copThink, cruisersFor, dismount, FIRE_EVERY, hitChance, REMOUNT, SHOOT_RANGE, spawnSpot, SPAWN_MAX, SPAWN_MIN, updateStuck, type Cop, type Cruiser } from './police';
 
 const bounds = { minX: -200, maxX: 200, minZ: -200, maxZ: 200 };
 const cruiser = (s: Partial<DriveState> = {}): Cruiser => ({ id: 1, state: { x: 0, z: 0, heading: 0, speed: 0, slip: 0, ...s }, stuck: 0, reverse: 0, burnt: false });
 const cop = (o: Partial<Cop> = {}): Cop => ({ id: 2, car: 1, x: 0, z: 0, heading: 0, hp: 100, state: 'run', t: 0, ...o });
 
 describe('警察', () => {
-  it('幾顆星派幾台警車，最多三台', () => {
-    expect([0, 1, 2, 3, 4].map(cruisersFor)).toEqual([0, 1, 2, 3, 3]);
+  it('幾顆星派幾台警車，最多兩台（城裡固定兩台）', () => {
+    expect([0, 1, 2, 3, 4].map(cruisersFor)).toEqual([0, 1, 2, 2, 2]);
   });
 
   it('警車會轉向開到你那邊', () => {
@@ -52,6 +52,23 @@ describe('警察', () => {
     const line = [{ x1: 0, z1: 0, x2: 12, z2: 0 }, { x1: 12, z1: 0, x2: 24, z2: 0 }, { x1: 24, z1: 0, x2: 36, z2: 0 }];
     expect(waypoint({ x: 9.5, z: 0 }, { x: 30, z: 0 }, line).p).toEqual({ x: 12, z: 0 });
     expect(waypoint({ x: 14.5, z: 0 }, { x: 30, z: 0 }, line).p).toEqual({ x: 24, z: 0 });
+  });
+
+  it('靠右開：瞄那段路右邊車道上的前方一點，沿路走時有 along', () => {
+    // 往 −x 開（從 (12,3) 到 (0,3)）：右手邊是 −z
+    const a = laneAim({ x: 8, z: 3 }, { x: 0, z: 3 }, { x: 12, z: 3 }, 0.75);
+    expect(a.x).toBeCloseTo(6.8);
+    expect(a.z).toBeCloseTo(2.25);
+    // 不超過終點
+    expect(laneAim({ x: 1, z: 3 }, { x: 0, z: 3 }, { x: 12, z: 3 }, 0.75).x).toBeCloseTo(0);
+    const roads = [{ x1: 0, z1: 0, x2: 10, z2: 0 }, { x1: 10, z1: 0, x2: 10, z2: 10 }];
+    expect(waypoint({ x: 3, z: 0 }, { x: 10, z: 9 }, roads)).toEqual({ p: { x: 10, z: 0 }, final: false, along: { x: 0, z: 0 } });
+    expect(waypoint({ x: 9, z: 0 }, { x: 10, z: 9 }, roads).final).toBe(true);
+    // 到過的路口：轉彎時離開 ARRIVE 也不回頭
+    const w = waypoint({ x: 9, z: 0.75 }, { x: 10, z: 9 }, [...roads, { x1: 10, z1: 0, x2: 20, z2: 0 }]);
+    expect(w.passed).toEqual({ x: 10, z: 0 });
+    expect(waypoint({ x: 7.5, z: 0.75 }, { x: 10, z: 9 }, [...roads, { x1: 10, z1: 0, x2: 20, z2: 0 }], w.passed).final).toBe(true);
+    expect(waypoint({ x: 7.5, z: 0.75 }, { x: 10, z: 9 }, [...roads, { x1: 10, z1: 0, x2: 20, z2: 0 }]).final).toBe(false);
   });
 
   it('你在走路時會開到 DISMOUNT 以內才停（不會停在減速區外面）', () => {

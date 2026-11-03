@@ -26,7 +26,7 @@ import { AIRLINERS, airlinerAt } from './airliners';
 import { PLAY } from '@/play';
 import { METERS_PER_UNIT } from './phone';
 import { commit, evading, tickWanted, WANTED_NONE, type Crime, type Wanted } from './wanted';
-import { GHOST_SECONDS, JAM_SECONDS, waypoint, chaseInput, COP_HP, COP_RUN, copThink, CREW, cruisersFor, DISMOUNT, dismount, SLOW_DOWN, hitChance, RESPAWN_SECONDS as POLICE_RESPAWN, SEE_RANGE, spawnSpot, updateStuck, type Cop, type Cruiser, packPolice, type PoliceView, type PoliceWire } from './police';
+import { CORNER_RANGE, GHOST_SECONDS, JAM_SECONDS, laneAim, PATROLS, waypoint, chaseInput, COP_HP, COP_RUN, copThink, CREW, cruisersFor, DISMOUNT, dismount, SLOW_DOWN, hitChance, RESPAWN_SECONDS as POLICE_RESPAWN, SEE_RANGE, spawnSpot, updateStuck, type Cop, type Cruiser, packPolice, type PoliceView, type PoliceWire } from './police';
 import { applyResidents, createResidents, knockDown, packResidents, relayoutResidents, RESIDENT_MODELS, scare, SCARE, stepResidents, type ResidentState, type ResidentWire, type Residents, type Threat } from './residents';
 import { airlinerKit, makeAirliner, makeSmallPlane, smallPlaneKit, stepGear, type SmallPlane } from './planeModel';
 import { stepPlane, type PlaneInput, type PlaneState } from './plane';
@@ -41,7 +41,7 @@ import { JIAO_LABELS, MAX_LAMPS } from './mazu';
 import { lightLamps, makeMazu, makeSansa, type MazuModel } from './sacredModel';
 import { MAX_CANDLES, nearestSeat, PEW_SEATS } from './church';
 import { flickerCandles, lightCandles, makeChurch, type ChurchModel } from './churchModel';
-import { roadDist, siteToWorld } from './suburbs';
+import { inCountry, roadDist, siteToWorld } from './suburbs';
 import { SACRED_SPOTS, spotPath } from './sacredSpots';
 import { NPC_NAMES, npcGreeting, npcPlacement, npcReaction, type NpcEvent } from './npcs';
 import { dressNpc } from './npcModel';
@@ -138,6 +138,7 @@ const ENTER_RANGE = 1.1;
 const EXIT_SIDE = CAR_HALF_W + PLAYER_RADIUS + 0.1;
 const CHASE_DISTANCE = 2.6;
 const CHASE_HEIGHT = 0.9;
+const UNDER_CAM_GAP = 0.3; // 在高架底下時鏡頭離橋面底多遠（橋面厚 0.15）
 const CHASE_LOOK_AHEAD = 2;
 const MOTO_CHASE = 0.7; // 騎摩托車時鏡頭距離、高度乘多少（S43：車又矮又小，照汽車的距離整台縮在畫面底下被提示擋住）
 const FOLLOW_NEAR = { back: 2.4, up: 1.1 }; // 跟隨走路、開車的人時鏡頭在他身後多遠、多高（S49）
@@ -289,6 +290,7 @@ const HELI_PITCH = [-0.5, 1.2] as const; // 開直升機時滑鼠上下看的範
 const CAR_BOARD_SPEED = 0.5; // 別人的車慢到這個速度以下才上得去（當乘客）
 const SHOP_RANGE = 0.7; // 離武器店櫃台多近按 E 開得了
 const PILLAR_EVERY = 5; // 高架橋墩的間距
+const RING_PIER = 0.2; // 環線橋墩擋車的半寬（畫出來的底部）
 const FLASH_MIN = 0.5; // 按一下 H 至少亮多久（秒）：別人每 0.1 秒才收一次狀態
 const HEADLIGHT = { side: 0.2, up: 0.14, front: 0.62, size: 0.7 }; // 大燈離車中心左右、離路面、往前多遠，光暈多大（車身 1.2 × 0.6）
 const AIRLINER_COLORS = ['#1f5fa8', '#c0392b']; // 境外客機的尾翼與腰線（兩家航空）
@@ -766,8 +768,8 @@ function makeResRig(kit: ResKit[number], model: number, at: { x: number; z: numb
 // 警察（S56-2）：用玩家同一套 Kenney 角色換成深藍制服、戴警帽（使用者選），警車是車款裡的 police
 const COP_AVATARS: Avatar[] = ['male-a', 'female-c'];
 const POLICE_VARIANT = CAR_MODELS.indexOf('police');
-const MAX_PATROLS = 6; // 車流裡最多幾台警車（別人送 patrol 事件補回來的上限）
-const MAX_PATROL_RETURN = 6;
+const CIVIL_VARIANTS = CAR_MODELS.map((_, i) => i).filter((i) => i !== POLICE_VARIANT);
+const PATROL_REFILL = 8; // 沒人在被追時，主機每隔幾秒補一台警車回車流（補到 PATROLS 台）
 const TAKEN_HOLD = 2; // 叫走的警車幾秒內主機那包還有也不畫回來
 const COP_DAMAGE = 15; // 警察一槍扣多少血（玩家手槍是 34，兩名警察一起打太快死）
 const COP_REMOVE = 10; // 倒地的警察多久後收掉
@@ -1367,7 +1369,7 @@ export class CityScene {
   private hurtAt = 0;
   private wanted: Wanted = WANTED_NONE; // 通緝（S56）
   // 警察（S56-2，見 police.ts）：狀態、模板、畫出來的東西
-  private police = { cruisers: [] as Cruiser[], cops: [] as Cop[], nextId: 1, respawn: 0, gone: new Map<number, number>(), goals: new Map<number, { p: Point; final: boolean; t: number }>(), knocked: new Map<number, number>(), taken: new Map<number, number>() };
+  private police = { cruisers: [] as Cruiser[], cops: [] as Cop[], nextId: 1, respawn: 0, gone: new Map<number, number>(), goals: new Map<number, { p: Point; final: boolean; along?: Point; passed?: Point; t: number }>(), knocked: new Map<number, number>(), taken: new Map<number, number>() };
   private copKit: CopKit | null = null;
   private copRigs = new Map<number, CopRig>();
   private cruiserViews = new Map<number, CruiserView>();
@@ -1376,6 +1378,7 @@ export class CityScene {
   private copter: { model: HeliModel; x: number; y: number; z: number; heading: number; fire: number; wreck: number | null; boomed: boolean } | null = null;
   private copterRespawn = 0;
   // 別人的警察（S56-4）：連線編號 → 他送的 po 與畫出來的東西（只有畫面）
+  private patrolRefill = PATROL_REFILL;
   private peerPolice = new Map<number, { view: PoliceView; cars: CruiserView[]; cops: CopRig[]; heli: HeliModel | null }>();
   private wantedShown = '';
   private tumble: { vx: number; vz: number } | null = null; // 跳車後往前滾（S55），滾完才能走
@@ -3039,6 +3042,11 @@ export class CityScene {
     const k = clearDistance(pos, want, this.buildingBoxes) / back;
     if (k < 1) want.lerpVectors(pos, want, k);
     want.y = pos.y + (CHASE_HEIGHT + CHASE_DISTANCE * Math.sin(d.pitch)) * chase;
+    // 在高架底下（2026-11-03 起開得過去）：鏡頭壓在橋面底下，不然卡進橋面裡、整個畫面只看到橋底
+    if (this.highway) {
+      const roofs = [pos, want].map((q) => highwayHeight(this.highway!, q)).filter((h): h is number => h != null && h > pos.y + DECK_LEVEL);
+      if (roofs.length) want.y = Math.min(want.y, Math.min(...roofs) - UNDER_CAM_GAP);
+    }
     // 拉手煞車時鏡頭跟慢一點：甩到迴轉時車尾那一側繞半圈到另一邊，跟太快整個畫面一下子甩過去
     this.camera.position.lerp(want, Math.min(1, dt * (d.state.drift ? CHASE_DRIFT_FOLLOW : CHASE_FOLLOW)));
     // 摩托車看近一點；看的點壓低 CHASE_LOOK_DOWN（S47：車變矮後看眼睛高度，整台車擠在畫面底下被提示擋住）
@@ -3218,6 +3226,8 @@ export class CityScene {
     tr.seed = got.seed;
     tr.nextId = got.nextId;
     const mine = this.driving?.car;
+    const now = performance.now() / 1000;
+    for (const [id, at] of this.police.taken) if (now - at > TAKEN_HOLD) this.police.taken.delete(id);
     const byId = new Map(tr.cars.map((c) => [c.id, c]));
     let changed = false;
     const cars: Car[] = [];
@@ -3294,10 +3304,6 @@ export class CityScene {
       this.redrawCars();
       return;
     }
-    if (e.k === 'patrol') {
-      this.addPatrols(tr, e.n);
-      return;
-    }
     if (e.k === 'park') {
       const a = this.walkArea;
       if (!a || e.x < a.minX || e.x > a.maxX || e.z < a.minZ || e.z > a.maxZ) return;
@@ -3335,6 +3341,7 @@ export class CityScene {
     // 被撞的車消失只有主機決定（不是主機的話等車流包把它拿掉，不然會一下消失一下又出現）
     if (this.trafficHost) this.clearWrecks(tr, dt);
     if (this.trafficHost) this.refillBikes(dt);
+    if (this.trafficHost) this.refillPatrols(dt);
     if (!this.slides.size) return;
     const person = [...(this.mode === 'walk' && !this.driving && !this.flight ? [this.eye] : []), ...this.peerPoses('walk')];
     for (const [car, v] of this.slides) {
@@ -4616,8 +4623,12 @@ export class CityScene {
   // 能走、能開的地方（城市、高架與匝道、郊區平台；開車多郊區公路），出去了推回最近的一塊；m 是人或車的半寬
   private keep(p: Point, m: number, walking: boolean, y: number, prev?: Point): Point {
     const s = this.suburbs;
-    if (s && onSuburb(s, p, m, walking)) return p;
     const c = this.cityArea!;
+    // 開車在地面那層（不在高架上）：城市裡照舊放行，城市外由郊區草地判斷（2026-11-03 使用者要求城市邊開得出去、高架底下開得過去）。
+    // 在高架上就照 keepOnRoad，不然底下是草地、會從橋面邊開出去
+    if (s && !walking && this.onDeck(y, p)) return this.highway ? keepOnRoad(this.highway, p, m, y, prev) : p;
+    if (s && !walking && p.x >= c.minX && p.x <= c.maxX && p.z >= c.minZ && p.z <= c.maxZ) return p;
+    if (s && onSuburb(s, p, m, walking)) return p;
     const base = this.highway
       ? keepOnRoad(this.highway, p, m, y, prev)
       : { x: Math.min(Math.max(p.x, c.minX + m), c.maxX - m), z: Math.min(Math.max(p.z, c.minZ + m), c.maxZ - m) };
@@ -6067,7 +6078,15 @@ export class CityScene {
 
   // 車的路面高度（S35）：高架、匝道、地下道（under 是在不在下層）、郊區（S38），其他地方 0（車照舊畫在 lift 高度，街區人行道那 19 公分不抬）；y 是腳下現在多高（選層）
   private roadY(p: Point, under = false, y?: number) {
-    return (this.highway && highwayHeight(this.highway, p, y)) ?? (this.suburbs && suburbHeight(this.suburbs, p)) ?? underpassHeight(this.unders, p, under) ?? 0;
+    return this.deckAt(p, y) ?? (this.suburbs && suburbHeight(this.suburbs, p)) ?? underpassHeight(this.unders, p, under) ?? 0;
+  }
+
+  // 高架路面高度（highwayHeight），但人車在草地上、上面的路面比腳高一層時不算（2026-11-03 起高架底下開得過去：
+  // 只有橋面一層的地方 highwayHeight 會取它，車一鑽進橋面底下就被當成在橋面上、卡住）
+  private deckAt(p: Point, y?: number) {
+    const h = this.highway && highwayHeight(this.highway, p, y);
+    if (h == null || y === undefined || h - y < DECK_LEVEL || !this.suburbs || !inCountry(this.suburbs, p)) return h;
+    return null;
   }
 
   // 這台車在不在地下道下層：自己開的照 driving.under，車流照車道，停著的在坑道裡算
@@ -6079,7 +6098,7 @@ export class CityScene {
 
   // y：腳下現在多高（S39 高架下有交流道道路，同一個位置有兩層，取不高過腳下的那層）；沒給是最高那層（從上面掉下來的東西）
   private groundAt(p: Point, y?: number) {
-    const hw = this.highway && highwayHeight(this.highway, p, y);
+    const hw = this.deckAt(p, y);
     if (hw != null) return hw;
     const sub = this.suburbs && suburbHeight(this.suburbs, p);
     if (sub != null) return sub;
@@ -6297,49 +6316,47 @@ export class CityScene {
     for (let i = 0; i < CREW; i++) P.cops.push({ id: P.nextId++, car: id, x: at.x, z: at.z, heading: 0, hp: COP_HP, state: 'aboard', t: 0 });
   }
 
-  // 車流裡的警車都叫來追：從它現在的位置、車速接著開（只叫地面那層的；地下道下面的留著）。
-  // 不是主機時送 cop 事件請主機移出車流，ids 記在 taken，主機那包還沒拿掉前別把它畫回來。回傳還留在車流裡、叫不來的警車數
-  private recruitPatrols(): number {
+  // 叫車流裡離你最近的一台警車來追：從它現在的位置、車速接著開（只叫地面那層的；地下道下面的留著）。
+  // 不是主機時送 cop 事件請主機移出車流，ids 記在 taken，主機那包還沒拿掉前別把它畫回來。沒有叫得來的回 false
+  private recruitPatrol(target: Point): boolean {
     const tr = this.traffic?.state;
-    if (!tr) return 0;
+    if (!tr) return false;
     const P = this.police;
-    const now = performance.now() / 1000;
-    for (const [id, at] of P.taken) if (now - at > TAKEN_HOLD) P.taken.delete(id);
-    const police = tr.cars.filter((c) => c.variant === POLICE_VARIANT && !c.free && !c.burnt);
-    const ready = police.filter((c) => !carUnder(tr, c));
-    for (const car of ready) {
-      const pose = carPose(tr, car);
-      const id = P.nextId++;
-      P.cruisers.push({ id, state: { x: pose.x, z: pose.z, heading: pose.heading, speed: car.v ?? 0, slip: 0 }, stuck: 0, reverse: 0, burnt: false, patrol: true });
-      for (let i = 0; i < CREW; i++) P.cops.push({ id: P.nextId++, car: id, x: pose.x, z: pose.z, heading: 0, hp: COP_HP, state: 'aboard', t: 0 });
-      tr.cars.splice(tr.cars.indexOf(car), 1);
-      if (!this.trafficHost && car.id !== undefined) {
-        this.trafficEvents.push({ k: 'cop', i: car.id });
-        P.taken.set(car.id, now);
-      }
+    const d = (c: Car) => {
+      const p = carPose(tr, c);
+      return Math.hypot(p.x - target.x, p.z - target.z);
+    };
+    const car = tr.cars.filter((c) => c.variant === POLICE_VARIANT && !c.free && !c.burnt && !carUnder(tr, c)).reduce<Car | null>((a, c) => (!a || d(c) < d(a) ? c : a), null);
+    if (!car) return false;
+    const pose = carPose(tr, car);
+    const id = P.nextId++;
+    P.cruisers.push({ id, state: { x: pose.x, z: pose.z, heading: pose.heading, speed: car.v ?? 0, slip: 0 }, stuck: 0, reverse: 0, burnt: false });
+    for (let i = 0; i < CREW; i++) P.cops.push({ id: P.nextId++, car: id, x: pose.x, z: pose.z, heading: 0, hp: COP_HP, state: 'aboard', t: 0 });
+    tr.cars.splice(tr.cars.indexOf(car), 1);
+    if (!this.trafficHost && car.id !== undefined) {
+      this.trafficEvents.push({ k: 'cop', i: car.id });
+      P.taken.set(car.id, performance.now() / 1000);
     }
-    if (ready.length) this.redrawCars();
-    return police.length - ready.length;
+    this.redrawCars();
+    return true;
   }
 
-  // 通緝結束：從車流叫來的警車（含被打爛的，算新派的補上）還回車流，主機照上限放在空的車道
-  private returnPatrols() {
+  // 主機：沒有人在被追（自己沒有警察、別人也沒送警車來）時，每 PATROL_REFILL 秒補一台警車回車流，補到 PATROLS 台。
+  // 叫走的不用一台一台還：被追的人中途離開、警車被打爛，車流都會自己補回來
+  private refillPatrols(dt: number) {
     const tr = this.traffic?.state;
-    const n = Math.min(MAX_PATROL_RETURN, this.police.cruisers.filter((c) => c.patrol).length);
-    if (!tr || !n) return;
-    if (this.trafficHost) this.addPatrols(tr, n);
-    else this.trafficEvents.push({ k: 'patrol', n });
-  }
-
-  private addPatrols(tr: Traffic, n: number) {
-    let added = false;
-    for (let i = 0; i < n && tr.cars.filter((c) => c.variant === POLICE_VARIANT && !c.free).length < MAX_PATROLS; i++) added = !!addCar(tr, POLICE_VARIANT) || added;
-    if (added) this.redrawCars();
+    const chased = this.police.cruisers.length > 0 || [...this.peerPolice.values()].some((p) => p.view.cars.length > 0);
+    if (!tr || chased || tr.cars.filter((c) => c.variant === POLICE_VARIANT && !c.free).length >= PATROLS) {
+      this.patrolRefill = PATROL_REFILL;
+      return;
+    }
+    if ((this.patrolRefill -= dt) > 0) return;
+    this.patrolRefill = PATROL_REFILL;
+    if (addCar(tr, POLICE_VARIANT)) this.redrawCars();
   }
 
   // 收掉全部警察（星星沒了、離開城市）
   private clearPolice() {
-    this.returnPatrols();
     for (const id of [...this.copRigs.keys()]) this.dropCopRig(id);
     for (const id of [...this.cruiserViews.keys()]) this.dropCruiserView(id);
     this.police = { cruisers: [], cops: [], nextId: this.police.nextId, respawn: 0, gone: new Map(), goals: new Map(), knocked: new Map(), taken: this.police.taken };
@@ -6361,9 +6378,8 @@ export class CityScene {
       return;
     }
     const P = this.police;
-    // 先叫車流裡的警車來追；都被叫走（打光了）能追的又不夠才憑空派新的（使用者要求：不然有警察在追、又有警車在路上慢慢開很怪）
-    const patrols = this.recruitPatrols();
-    if (!patrols && P.cruisers.filter((c) => this.cruiserActive(c)).length < cruisersFor(stars)) {
+    // 能追的不夠幾顆星的台數：先叫車流裡最近的警車（使用者要求：不要憑空生；照星數叫最近的，使用者選），車流裡沒有了才憑空派新的
+    if (P.cruisers.filter((c) => this.cruiserActive(c)).length < cruisersFor(stars) && !this.recruitPatrol(target)) {
       P.respawn -= dt;
       if (P.respawn <= 0) {
         this.spawnCruiser(target);
@@ -6397,20 +6413,14 @@ export class CityScene {
       // 要開去哪：一律沿路網開（每 0.5 秒重算）
       let goal = P.goals.get(c.id);
       if (!goal || (goal.t -= dt) <= 0) {
-        goal = { ...waypoint(s, target, this.layout?.roads ?? []), t: 0.5 };
+        goal = { ...waypoint(s, target, this.layout?.roads ?? [], goal?.passed ?? null), t: 0.5 };
         P.goals.set(c.id, goal);
       }
       // 開到你旁邊那條路上了（不是在繞路）就煞車、停下來讓警察下車
       const toTarget = goal.final;
-      // 沿路網繞時靠右開（往行進方向右邊偏 LANE_OFFSET）：路口在路中間，直直開過去會撞上橫貫線立在分隔島下的橋墩（瀏覽器實測卡住）
-      let aim = goal.p;
-      if (!toTarget) {
-        const fx = goal.p.x - s.x;
-        const fz = goal.p.z - s.z;
-        const len = Math.hypot(fx, fz) || 1;
-        aim = { x: goal.p.x - (fz / len) * LANE_OFFSET, z: goal.p.z + (fx / len) * LANE_OFFSET };
-      }
-      const input = !c.burnt && aboard ? chaseInput(c, aim, target.onFoot && toTarget, !toTarget) : { throttle: 0, steer: 0 };
+      // 沿路網繞時靠右開（沿那段路往右偏 LANE_OFFSET）：路口在路中間，沿路中心線開會撞上橫貫線立在分隔島下的橋墩（瀏覽器實測卡住）
+      const aim = !toTarget && goal.along ? laneAim(s, goal.p, goal.along, LANE_OFFSET) : goal.p;
+      const input = !c.burnt && aboard ? chaseInput(c, aim, target.onFoot && toTarget, !toTarget && Math.hypot(goal.p.x - s.x, goal.p.z - s.z) < CORNER_RANGE) : { throttle: 0, steer: 0 };
       // 只算地面那層的車流（高架上、地下道下面的不擋，也不會被撞飛，審查抓到）
       // 鳴笛讓路中（頂太久）不算車流，直接穿過去
       c.ghost = Math.max(0, (c.ghost ?? 0) - dt);
@@ -6451,7 +6461,7 @@ export class CityScene {
         this.shake = Math.max(this.shake, Math.min(SHAKE * 2, push * CRASH_SHAKE * 2));
       }
       // 你在走路、開到附近停下來就下車（被前面的警車擋住、停在減速區裡、停在離你最近的路上但你站得比較遠也下車）
-      if (aboard && target.onFoot && (dist < SLOW_DOWN || toTarget) && Math.abs(c.state.speed) < (dist < DISMOUNT ? 1.2 : 0.3)) dismount(P.cops, c);
+      if (aboard && target.onFoot && (dist < SLOW_DOWN || (toTarget && Math.hypot(c.state.x - goal.p.x, c.state.z - goal.p.z) < DISMOUNT)) && Math.abs(c.state.speed) < (dist < DISMOUNT ? 1.2 : 0.3)) dismount(P.cops, c);
     }
     // 下了車的警察：跑、瞄、開槍、跑回車上
     for (const cop of P.cops) {
@@ -7173,6 +7183,8 @@ export class CityScene {
       if (onCross({ x: p.x, z: p.y })) continue;
       const m = new THREE.Mesh(pillar.clone(), pillarMat.clone());
       m.position.set(p.x, (H - T) / 2, p.y);
+      // 高架底下開得過去（2026-11-03 使用者要求）：橋墩擋車（底部半寬 0.2）
+      this.driveBoxes.push({ minX: p.x - RING_PIER, maxX: p.x + RING_PIER, minZ: p.y - RING_PIER, maxZ: p.y + RING_PIER });
       m.castShadow = true;
       this.city.add(m);
     }
@@ -7265,6 +7277,8 @@ export class CityScene {
       m.position.set(p.x, (p.y - T) / 2, p.z);
       m.castShadow = true;
       this.city.add(m);
+      // 城外匝道的橋墩也擋草地上的車（城裡的在 setLayout 另外放）
+      if (!p.city) this.driveBoxes.push({ minX: p.x - w / 2, maxX: p.x + w / 2, minZ: p.z - w / 2, maxZ: p.z + w / 2 });
     }
   }
 
@@ -7653,6 +7667,9 @@ export class CityScene {
       // 路網變了重建車流：離開車流的車（停著的、正在開的）帶過去，free 的車不看車道
       const kept = this.traffic?.state.cars.filter((c) => c.free) ?? [];
       this.traffic = { roads, state: createTraffic(layout, 1, CAR_MODELS.length, this.traffic?.state.nextId) };
+      // 城裡固定 PATROLS 台警車（使用者決定，比較不吃效能）：多的換成別的車款（照順序，各分頁算出來一樣）
+      let police = 0;
+      for (const c of this.traffic.state.cars) if (c.variant === POLICE_VARIANT && ++police > PATROLS) c.variant = CIVIL_VARIANTS[police % CIVIL_VARIANTS.length]!;
       this.traffic.state.cars.push(...kept);
       // 摩托車停車點（S43）：新車流一開始每個點都停一台（大家照同一份佈局各自停，之後跟著主機）
       // 之後路網再變（停車點跟著變）就交給 refillBikes 照計時與上限補，不然每變一次就多一批（審查抓到）
