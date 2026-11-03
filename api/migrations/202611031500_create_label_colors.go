@@ -5,7 +5,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// 標籤顏色（S59）：同名標籤全站同色；沒有這一列的標籤由前端依名稱自動配色。
+// 標籤顏色（S59）：同名標籤全站同色；沒有這一列的標籤由前端用預設灰色。
 // 標籤本身仍存在 issues.labels，這張表只記顏色，不是標籤字典。
 var createLabelColors = &gormigrate.Migration{
 	ID: "202611031500_create_label_colors",

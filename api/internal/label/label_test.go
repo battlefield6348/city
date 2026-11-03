@@ -41,7 +41,7 @@ func TestSetUpdateAndClearColor(t *testing.T) {
 	if m := getColors(t, e, token); len(m) != 1 || m["前端"] != "pink" {
 		t.Fatalf("覆蓋後應只有一筆 pink，實際 %v", m)
 	}
-	// color 為 null 回到自動配色；清不存在的也不報錯
+	// color 為 null 回到預設灰色；清不存在的也不報錯
 	if w := e.Do("PUT", "/api/labels/colors", token, map[string]any{"name": "前端", "color": nil}); w.Code != http.StatusOK {
 		t.Fatalf("清除顏色應回 200，實際 %d: %s", w.Code, w.Body)
 	}

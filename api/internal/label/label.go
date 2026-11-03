@@ -1,4 +1,4 @@
-// Package label 處理標籤顏色（S59）：同名標籤全站同色，沒設過的由前端自動配色。
+// Package label 處理標籤顏色（S59）：同名標籤全站同色，沒設過的由前端用預設灰色。
 package label
 
 import (
@@ -60,7 +60,7 @@ func list(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
-// set 設定或清除一個標籤的顏色：body {"name": "...", "color": "blue" | null}，null 回到自動配色。
+// set 設定或清除一個標籤的顏色：body {"name": "...", "color": "blue" | null}，null 回到預設灰色。
 func set(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var body struct {
