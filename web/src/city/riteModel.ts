@@ -3,7 +3,7 @@
 // 聖地前的拜墊也在這裡畫（sacredModel 的建築本地座標）。
 import * as THREE from 'three';
 
-import { jiaoCups, SWEEP_PERIOD, PAPER_FLY, PAPER_LAST, PAPER_RELEASE, PAPER_SHEETS, PAPER_STAGGER, RITE_SPOTS, riteOver, ritePose, type Rite } from './rites';
+import { jiaoCups, sweepStroke, PAPER_FLY, PAPER_LAST, PAPER_RELEASE, PAPER_SHEETS, PAPER_STAGGER, RITE_SPOTS, riteOver, ritePose, type Rite } from './rites';
 import type { SiteKind } from './suburbs';
 
 interface Bones {
@@ -127,14 +127,52 @@ function makePaper(): THREE.Group {
   return g;
 }
 
+const SWEEP_TWIST = 0.35; // 掃地時腰左右扭多少（弧度）
+const SWEEP_YAW = 0.6; // 掃帚頭左右劃多開
+const BROOM_SIZE = 1.4; // 掃帚放大多少（約 1 公尺長）：角色的手只離地約 0.12，太長掃把頭會插進地裡（量過）
+const SWEEP_TILT = 1.05; // 掃帚往前倒多少（往前下方貼地）
+const SWEEP_LIFT = 0.25; // 收回來時抬起多少
+
 // 掃帚：竹柄往下（本地 −y），尾端一束褐色掃帚毛
-function makeBroom(): THREE.Group {
+export function makeBroom(): THREE.Group {
+  // 竹掃把（使用者回報原本一根棍子加一塊方塊不像掃把）：竹柄有竹節，柄尾紅繩綁住一大把往外散開的稻草，
+  // 稻草一根一根排成扇形、顏色深淺不一、末端略彎；原點在握的地方，柄往下（本地 −y），掃把頭的扇面在 xy 平面
   const g = new THREE.Group();
-  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.3, 5), new THREE.MeshLambertMaterial({ color: '#c9a46a' }));
-  stick.position.y = -0.12;
-  const brush = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.06, 0.025), new THREE.MeshLambertMaterial({ color: '#8a6a3a' }));
-  brush.position.y = -0.28;
-  g.add(stick, brush);
+  const bamboo = new THREE.MeshLambertMaterial({ color: '#c8a15c' });
+  const node = new THREE.MeshLambertMaterial({ color: '#8f6b34' });
+  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0065, 0.22, 6), bamboo);
+  stick.position.y = -0.09;
+  g.add(stick);
+  for (const y of [0.0, -0.07, -0.14]) {
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.0072, 0.0072, 0.005, 6), node);
+    ring.position.y = y;
+    g.add(ring);
+  }
+  // 綁頭：一截收束的稻草加兩圈紅繩
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.016, 0.04, 8), new THREE.MeshLambertMaterial({ color: '#b8923f' }));
+  neck.position.y = -0.215;
+  g.add(neck);
+  const red = new THREE.MeshLambertMaterial({ color: '#b3261e' });
+  for (const y of [-0.203, -0.225]) {
+    const tie = new THREE.Mesh(new THREE.CylinderGeometry(0.0145, 0.0145, 0.005, 8), red);
+    tie.position.y = y;
+    g.add(tie);
+  }
+  // 稻草：從綁頭往下散開成扇形，兩層前後錯開才有厚度
+  const straws = [new THREE.MeshLambertMaterial({ color: '#d9b45a' }), new THREE.MeshLambertMaterial({ color: '#b9913d' }), new THREE.MeshLambertMaterial({ color: '#e6c977' })];
+  const strand = new THREE.CylinderGeometry(0.0022, 0.0035, 0.1, 4);
+  strand.translate(0, -0.05, 0); // 從頂端轉
+  const N = 15;
+  for (let layer = 0; layer < 2; layer++) {
+    for (let i = 0; i < N; i++) {
+      const a = (i / (N - 1) - 0.5) * 0.95 + (layer ? 0.03 : 0);
+      const m = new THREE.Mesh(strand, straws[(i + layer) % straws.length]!);
+      m.position.set(Math.sin(a) * 0.012, -0.232, (layer - 0.5) * 0.007);
+      m.rotation.set((layer - 0.5) * 0.18, 0, a);
+      m.scale.y = 0.9 + ((i * 7 + layer * 3) % 5) * 0.05; // 長短不齊
+      g.add(m);
+    }
+  }
   return g;
 }
 
@@ -192,11 +230,20 @@ function handsAt(root: THREE.Object3D, b: Bones, out: THREE.Vector3) {
  * 角色動畫更新之後呼叫：照 rite 在 now（電腦時間，秒）的姿勢覆寫骨頭、擺手上的香與筊。
  * rite 是 null 或播完了就放回原本的動畫（上一格有覆寫過的話把腿、身體高度放回綁定姿勢）。
  */
-export function poseRite(root: THREE.Object3D, rite: Rite | null, now: number, tap?: RiteTap) {
+export function poseRite(root: THREE.Object3D, rite: Rite | null, now: number, tap?: RiteTap, carry = false) {
   const rr = rigOf(root);
   const b = rr.bones;
   if (!b) return;
   if (!rite || riteOver(rite, now)) {
+    // 領了打掃用具、還沒在掃（S50-7）：右手垂著拿掃帚，看得到手上有東西
+    if (carry) {
+      if (!rr.broom) root.add((rr.broom = makeBroom()));
+      root.updateMatrixWorld(true);
+      root.worldToLocal(b.armR.localToWorld(rr.broom.position.copy(HAND)));
+      rr.broom.position.y += 0.24; // 握在柄的中段，掃把頭剛好在腳邊、不插進地裡
+      rr.broom.scale.setScalar(BROOM_SIZE);
+      rr.broom.rotation.set(0.1, 0, 0);
+    }
     if (rr.on) {
       b.legL.quaternion.identity();
       b.legR.quaternion.identity();
@@ -211,8 +258,10 @@ export function poseRite(root: THREE.Object3D, rite: Rite | null, now: number, t
     rr.beads = null;
     dropProp(rr.paper);
     rr.paper = null;
-    dropProp(rr.broom);
-    rr.broom = null;
+    if (!carry) {
+      dropProp(rr.broom);
+      rr.broom = null;
+    }
     for (const c of rr.cups ?? []) dropProp(c);
     rr.cups = null;
     return;
@@ -304,11 +353,20 @@ export function poseRite(root: THREE.Object3D, rite: Rite | null, now: number, t
     rr.paper = null;
   }
 
-  // 掃帚（S50-7）：握在兩手間、柄往前下方斜到地上，跟著掃的節奏左右擺
+  // 掃帚（S50-7）：一下一下往左掃（sweepStroke）。腰往掃帚頭那邊扭、右手在下面推、左手在上面握柄頭，
+  // 掃帚頭朝前下方貼地，掃過去時從右前方劃到左前方，收回來時抬起一點
   if (rite.kind === 'sweep') {
     if (!rr.broom) root.add((rr.broom = makeBroom()));
+    rr.broom.scale.setScalar(BROOM_SIZE);
+    const { side, lift } = sweepStroke(t);
+    const k = Math.min(1, t / 0.4);
+    quat.setFromEuler(euler.set(p.torso, SWEEP_TWIST * side * k, 0));
+    b.torso.quaternion.copy(quat);
+    turn(b.armR, p.armX + 0.25 - 0.2 * lift, p.armIn + 0.25 * side, 1); // 右手低、往前推
+    turn(b.armL, p.armX - 0.35 - 0.2 * lift, -p.armIn + 0.25 * side, 1); // 左手高、靠近身體
     handsAt(root, b, rr.broom.position);
-    rr.broom.rotation.set(0.9, 0, Math.sin(t * (Math.PI * 2) / SWEEP_PERIOD) * 0.45);
+    rr.broom.rotation.order = 'YXZ';
+    rr.broom.rotation.set(-(SWEEP_TILT - SWEEP_LIFT * lift), SWEEP_YAW * side, 0);
   } else if (rr.broom) {
     dropProp(rr.broom);
     rr.broom = null;

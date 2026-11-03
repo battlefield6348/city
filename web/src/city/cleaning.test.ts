@@ -25,17 +25,20 @@ describe('在聖地打掃消通緝', () => {
 
   it('表情照使用者定的表變化', () => {
     let c = startCleaning('church', 3);
-    expect(MOOD_EMOJI[cleaningMood(c)]).toBe('😠');
+    expect(MOOD_EMOJI[cleaningMood(c)!]).toBe('😠');
+    expect(cleaningMood(startCleaning('church', 0))).toBeNull(); // 平常還沒幫忙沒有表情
+    expect(startCleaning('church', 0).wanted).toBe(false);
+    expect(MOOD_EMOJI[cleaningMood({ ...startCleaning('church', 0), tool: true })!]).toBe('🙂'); // 平常幫忙領了掃帚不擺臉色
     c = { ...c, tool: true };
-    expect(MOOD_EMOJI[cleaningMood(c)]).toBe('😤');
+    expect(MOOD_EMOJI[cleaningMood(c)!]).toBe('😤');
     c = sweep(c, 0, 1).c;
-    expect(MOOD_EMOJI[cleaningMood(c)]).toBe('🤨');
+    expect(MOOD_EMOJI[cleaningMood(c)!]).toBe('🤨');
     c = sweep(c, 0, c.need).c;
     c = sweep(c, 1, c.need).c;
-    expect(MOOD_EMOJI[cleaningMood(c)]).toBe('🙂');
+    expect(MOOD_EMOJI[cleaningMood(c)!]).toBe('🙂');
     c = sweep(c, 2, c.need).c;
     expect(pilesLeft(c)).toBe(1);
-    expect(MOOD_EMOJI[cleaningMood(c)]).toBe('😌');
+    expect(MOOD_EMOJI[cleaningMood(c)!]).toBe('😌');
     expect(cleaningLine('mazu', 'enter')).toBe('又是你，把廟弄得亂七八糟！');
   });
 

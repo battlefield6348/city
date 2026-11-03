@@ -44,7 +44,19 @@ const INCENSE_EDGE = 0.2; // 持香前後合手、放手
 const KNEEL_BOW = 7; // 跪拜一拜：0.9 秒開始俯身、3 秒到底、停到 4.15 秒、6.2 秒回正
 const KNEEL_REST = 0.7; // 兩拜之間停一下
 const KNEEL_IN = 0.8; // 跪下、站起來各幾秒
-export const SWEEP_PERIOD = 1.1; // 掃地左右來回一次幾秒
+export const SWEEP_PERIOD = 1.2; // 掃一下（掃過去再收回來）幾秒
+const SWEEP_PUSH = 0.62; // 一下裡面掃過去（掃帚頭貼地）佔幾成，其餘是抬起來收回去
+
+/**
+ * 掃地的一下（使用者回報左右擺不像真的掃地）：真的掃地是一下一下往同一邊掃——掃帚頭貼地從右前方掃到左前方，
+ * 抬起來一點再收回右邊。回傳 side（+1 右邊、−1 左邊，掃帚頭與腰扭到哪）與 lift（0 貼地、1 抬最高）。
+ */
+export function sweepStroke(t: number) {
+  const u = (((t % SWEEP_PERIOD) + SWEEP_PERIOD) % SWEEP_PERIOD) / SWEEP_PERIOD;
+  if (u < SWEEP_PUSH) return { side: 1 - 2 * nr(u / SWEEP_PUSH), lift: 0 };
+  const k = (u - SWEEP_PUSH) / (1 - SWEEP_PUSH);
+  return { side: -1 + 2 * nr(k), lift: Math.sin(k * Math.PI) };
+}
 const SIT_SECONDS = 3600; // 坐著：最多一小時，平常由起身結束
 const SIT_IN = 0.8; // 坐下、站起來幾秒
 // 盤坐時身體下沉幾成腿長：胯要留在拜墊（約 0.035 高）上面、腿有厚度——0.95 時腿和屁股都埋進地板（使用者回報被地板吃掉）
@@ -150,10 +162,9 @@ export function ritePose(r: Pick<Rite, 'kind' | 'n'>, t: number): RitePose {
       return { torso: 0.75 * w, head: 0.15 * w, armX: -1.15 * hands, armIn: 0.5 * hands, kneel: 0, sit: 0, seat: 0, weight: edge(t, d), incense: false };
     }
     case 'sweep': {
-      // 雙手握掃帚往前下方、彎一點腰，左右來回掃（約 1.1 秒一次）
+      // 彎腰、雙手往前下方握掃帚；腰的扭轉與兩手一前一後由 riteModel 照 sweepStroke 擺
       const k = nr(t / 0.4);
-      const sway = Math.sin(t * (Math.PI * 2) / SWEEP_PERIOD);
-      return { ...REST, torso: 0.3 * k, head: 0.2 * k, armX: -0.75 * k, armIn: (0.35 + 0.15 * sway) * k, weight: 1 };
+      return { ...REST, torso: 0.22 * k, head: 0.3 * k, armX: -0.55 * k, armIn: 0.35 * k, weight: 1 };
     }
     case 'paper': {
       // 0～0.6 秒捧起來、往前伸到爐口前；送紙時每送一張手腕往前輕輕一推；最後一張進爐後手放下
