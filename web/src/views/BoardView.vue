@@ -16,7 +16,7 @@ import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
 import { matchesAssignee, type AssigneeFilter } from '@/sprints/filter';
 import { sumPoints } from '@/sprints/points';
 import { useAuthStore } from '@/stores/auth';
-import PersonLabel from '@/issues/PersonLabel.vue';
+import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
 import { usePersonLabel } from '@/issues/usePersonLabel';
 import { usePeopleStore } from '@/stores/people';
 import { onDataChange } from '@/realtime';
@@ -111,6 +111,25 @@ async function drop(status: IssueStatus) {
     // 失敗前若又被拖到別欄，就不蓋掉後來的狀態
     if (card.status === status) card.status = before;
     message.error((e as Error).message);
+  }
+}
+
+// 卡片上直接改負責人：同拖拉，先改畫面，失敗再改回
+const savingAssignee = ref(new Set<string>());
+async function setAssignee(card: IssueSummary, id: number | null) {
+  if (!auth.canEdit || card.assignee_id === id || savingAssignee.value.has(card.key)) return;
+  loadSeq++;
+  loading.value = false;
+  const before = card.assignee_id;
+  card.assignee_id = id;
+  savingAssignee.value.add(card.key);
+  try {
+    await api('PATCH', `/issues/${card.key}`, { assignee_id: id });
+  } catch (e) {
+    if (card.assignee_id === id) card.assignee_id = before;
+    message.error((e as Error).message);
+  } finally {
+    savingAssignee.value.delete(card.key);
   }
 }
 
@@ -218,7 +237,9 @@ onBeforeUnmount(offChange);
                   <span v-if="c.priority !== 'medium'" class="muted">{{ PRIORITY_LABELS[c.priority] }}</span>
                   <span v-if="c.children_total" class="muted">子任務 {{ c.children_done }}/{{ c.children_total }}</span>
                 </n-space>
-                <div class="assignee muted"><person-label :person-id="c.assignee_id" /></div>
+                <div class="assignee muted">
+                  <issue-assignee-select :issue-key="c.key" :assignee-id="c.assignee_id" :saving="savingAssignee.has(c.key)" @change="(id) => setAssignee(c, id)" />
+                </div>
               </div>
             </div>
           </div>
