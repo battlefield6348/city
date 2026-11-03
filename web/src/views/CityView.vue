@@ -36,7 +36,7 @@ import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, ty
 import { layoutCity, type Building } from '@/city/layout';
 import { IDLE_EVERY, parseChat, parsePeer, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
 import { parseSnacks } from '@/city/snacks';
-import { parsePolice } from '@/city/police';
+import { parsePolice, parsePoliceHits, type PoliceHit } from '@/city/police';
 import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, parseHits, parseTires, parseBooms, parseShots, type ShotWire, parseLoadout, WHEEL_SLOTS, wheelAngle, type Gun, type Hit, type Weapon, isGun, WEAPON_LABELS } from '@/city/combat';
 import { myTasks } from '@/city/phone';
 import type { TrafficEvent, TrafficWire } from '@/city/trafficSync';
@@ -637,6 +637,14 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
     lastHits.set(key, r.budget);
     if (r.ok) scene.value?.takeHit(e.from, w);
   }
+  // 打到自己的警察（2026-11-03）：同一人同一種武器一樣擋太快的（撞的照拳頭算）
+  for (const h of parsePoliceHits(e.data, connectionId() ?? -1)) {
+    const w = h.w === 'car' ? 'punch' : h.w;
+    const key = `${e.from}:po:${w}`;
+    const r = allowHit(lastHits.get(key), now, w);
+    lastHits.set(key, r.budget);
+    if (r.ok) scene.value?.takePoliceHit(e.from, h);
+  }
   for (const b of parseBooms(e.data)) scene.value?.boom(b);
   for (const s of parseShots(e.data)) scene.value?.ghostShot(s);
   const tires = parseTires(e.data, connectionId() ?? -1);
@@ -660,6 +668,7 @@ let budgetAt = 0;
 // 還沒送出去的車流事件、打中的人（斷線、重連中送不出去時留著）
 let pending: TrafficEvent[] = [];
 let pendingHits: Hit[] = [];
+let pendingPoliceHits: PoliceHit[] = []; // 打到別人的警察（2026-11-03），送給警察的主人
 let pendingBooms: [number, number, number][] = []; // 自己的火箭爆炸（S35），別人照著畫爆炸動畫
 let pendingShots: ShotWire[] = []; // 自己剛發射的火箭、丟出去的手榴彈（S35），別人照著畫彈道
 // 別人（連線編號:武器）上次打中自己的時間，擋太快的
@@ -679,6 +688,7 @@ const presence = !PLAY ? undefined : setInterval(() => {
     e?: TrafficEvent[];
     t?: TrafficWire;
     hit?: Hit[];
+    ph?: PoliceHit[];
     bm?: [number, number, number][];
     sh?: ShotWire[];
     hl?: [number, number, number, number, 0 | 1];
@@ -698,6 +708,8 @@ const presence = !PLAY ? undefined : setInterval(() => {
   if (pending.length) state.e = pending.slice(0, MAX_EVENTS);
   pendingHits.push(...sc.takeHits());
   if (pendingHits.length) state.hit = pendingHits.slice(0, MAX_HITS);
+  pendingPoliceHits.push(...sc.takePoliceHits());
+  if (pendingPoliceHits.length) state.ph = pendingPoliceHits.slice(0, MAX_HITS);
   pendingBooms.push(...sc.takeBooms());
   if (pendingBooms.length) state.bm = pendingBooms.slice(0, MAX_HITS);
   pendingShots.push(...sc.takeShots());
@@ -725,10 +737,11 @@ const presence = !PLAY ? undefined : setInterval(() => {
     if (hl) state.hl = hl;
   }
   // 有打中人時一定送（兩拳的內容可能一模一樣，照「沒變就不送」會晚一秒才到）
-  if (!traffic && !state.hit && !state.bm && !state.sh && state.lp === undefined && state.cp === undefined && json === lastSent && now - sentAt < IDLE_EVERY * 1000) return;
+  if (!traffic && !state.hit && !state.ph && !state.bm && !state.sh && state.lp === undefined && state.cp === undefined && json === lastSent && now - sentAt < IDLE_EVERY * 1000) return;
   if (!sendCity(traffic ? { ...state, t: traffic } : state)) return;
   pending = pending.slice(MAX_EVENTS);
   pendingHits = pendingHits.slice(MAX_HITS);
+  pendingPoliceHits = pendingPoliceHits.slice(MAX_HITS);
   pendingBooms = pendingBooms.slice(MAX_HITS);
   pendingShots = pendingShots.slice(MAX_HITS);
   if (state.lp !== undefined) pendingLamp = null;

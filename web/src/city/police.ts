@@ -1,3 +1,4 @@
+import { WEAPONS, type Weapon } from './combat';
 import type { DriveInput, DriveState } from './drive';
 import type { Point } from './walk';
 
@@ -271,18 +272,18 @@ export function spawnSpot(candidates: Point[], player: Point, rand: () => number
   return candidates.reduce((a, b) => (off(b) < off(a) ? b : a));
 }
 
-// ---- 多人同步（S56-4）：被通緝的人把他的警察放進狀態的 po，別人照著畫（只有畫面，不碰撞、不打人） ----
+// ---- 多人同步（S56-4）：被通緝的人把他的警察放進狀態的 po，別人照著畫；警車擋別人、別人打得到（2026-11-03，打中送 ph 給他） ----
 
 const COP_POSES = ['run', 'aim', 'down'] as const;
 export type CopPose = (typeof COP_POSES)[number];
 export interface PoliceView {
-  cars: { x: number; z: number; heading: number; burnt: boolean }[];
-  cops: { x: number; z: number; heading: number; pose: CopPose }[];
+  cars: { id: number; x: number; z: number; heading: number; burnt: boolean }[]; // id：舊版沒送是 -1（打不到）
+  cops: { id: number; x: number; z: number; heading: number; pose: CopPose }[];
   heli: { x: number; y: number; z: number; heading: number; wreck: boolean } | null;
 }
 export interface PoliceWire {
-  c: [number, number, number, 0 | 1][];
-  p: [number, number, number, number][];
+  c: [number, number, number, 0 | 1, number][];
+  p: [number, number, number, number, number][];
   h?: [number, number, number, number, 0 | 1];
 }
 const MAX_WIRE_CARS = 6; // 3 台在追、3 台爛車還沒收
@@ -293,12 +294,12 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 export function packPolice(cars: Cruiser[], cops: Cop[], heli: { x: number; y: number; z: number; heading: number; wreck: number | null } | null): PoliceWire {
   // 超過上限就截（還在追的、站著的排前面）：爛車、倒地的人留一陣子才收，3 星打得兇時會超過，超過的話別人整包不收、警察全不見（審查抓到）
   const w: PoliceWire = {
-    c: [...cars].sort((a, b) => Number(a.burnt) - Number(b.burnt)).slice(0, MAX_WIRE_CARS).map((c) => [r2(c.state.x), r2(c.state.z), r2(c.state.heading), c.burnt ? 1 : 0]),
+    c: [...cars].sort((a, b) => Number(a.burnt) - Number(b.burnt)).slice(0, MAX_WIRE_CARS).map((c) => [r2(c.state.x), r2(c.state.z), r2(c.state.heading), c.burnt ? 1 : 0, c.id]),
     p: cops
       .filter((c) => c.state !== 'aboard')
       .sort((a, b) => Number(a.state === 'down') - Number(b.state === 'down'))
       .slice(0, MAX_WIRE_COPS)
-      .map((c) => [r2(c.x), r2(c.z), r2(c.heading), c.state === 'down' ? 2 : c.state === 'aim' ? 1 : 0])
+      .map((c) => [r2(c.x), r2(c.z), r2(c.heading), c.state === 'down' ? 2 : c.state === 'aim' ? 1 : 0, c.id])
   };
   if (heli) w.h = [r2(heli.x), r2(heli.y), r2(heli.z), r2(heli.heading), heli.wreck === null ? 0 : 1];
   return w;
@@ -310,12 +311,37 @@ export function parsePolice(data: unknown): PoliceView | null {
   const d = data as { c?: unknown; p?: unknown; h?: unknown };
   const ok = (a: unknown, len: number): a is number[] => Array.isArray(a) && a.length === len && a.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < MAX_COORD);
   if (!Array.isArray(d.c) || !Array.isArray(d.p) || d.c.length > MAX_WIRE_CARS || d.p.length > MAX_WIRE_COPS) return null;
-  if (!d.c.every((x) => ok(x, 4)) || !d.p.every((x) => ok(x, 4))) return null;
+  const row = (x: unknown) => ok(x, 4) || ok(x, 5); // 第 5 個是編號（2026-11-03 加，舊版沒有）
+  if (!d.c.every(row) || !d.p.every(row)) return null;
   if (d.h !== undefined && !ok(d.h, 5)) return null;
   const h = d.h as number[] | undefined;
   return {
-    cars: (d.c as number[][]).map(([x, z, heading, b]) => ({ x: x!, z: z!, heading: heading!, burnt: b === 1 })),
-    cops: (d.p as number[][]).map(([x, z, heading, p]) => ({ x: x!, z: z!, heading: heading!, pose: COP_POSES[p === 2 ? 2 : p === 1 ? 1 : 0] })),
+    cars: (d.c as number[][]).map(([x, z, heading, b, id]) => ({ id: id ?? -1, x: x!, z: z!, heading: heading!, burnt: b === 1 })),
+    cops: (d.p as number[][]).map(([x, z, heading, p, id]) => ({ id: id ?? -1, x: x!, z: z!, heading: heading!, pose: COP_POSES[p === 2 ? 2 : p === 1 ? 1 : 0] })),
     heli: h ? { x: h[0]!, y: h[1]!, z: h[2]!, heading: h[3]!, wreck: h[4] === 1 } : null
   };
+}
+
+// 打到別人的警察（2026-11-03 使用者要求別人可以幫忙打）：送給警察的主人（那個被通緝的人），由他扣血、炸車、擊落；
+// w 是 'car' 時是開車撞倒
+export interface PoliceHit {
+  to: number; // 警察的主人（連線編號）
+  k: 'cop' | 'car' | 'heli';
+  i: number; // 警察、警車的編號（直升機只有一架，0）
+  w: Weapon | 'car';
+}
+const MAX_POLICE_HITS = 8;
+const HIT_KINDS = ['cop', 'car', 'heli'] as const;
+
+/** 別人送來的 ph（不可信）：只留打給 me 的、格式對的。 */
+export function parsePoliceHits(data: unknown, me: number): Omit<PoliceHit, 'to'>[] {
+  const list = (data as { ph?: unknown } | null)?.ph;
+  if (!Array.isArray(list)) return [];
+  const out: Omit<PoliceHit, 'to'>[] = [];
+  for (const h of list.slice(0, MAX_POLICE_HITS)) {
+    const { to, k, i, w } = (h ?? {}) as Record<string, unknown>;
+    const weapon = w === 'car' || (typeof w === 'string' && Object.prototype.hasOwnProperty.call(WEAPONS, w));
+    if (to === me && HIT_KINDS.includes(k as PoliceHit['k']) && Number.isInteger(i) && weapon) out.push({ k: k as PoliceHit['k'], i: i as number, w: w as PoliceHit['w'] });
+  }
+  return out;
 }

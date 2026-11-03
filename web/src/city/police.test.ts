@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { drive, type DriveState } from './drive';
-import { BOARD_RANGE, DISMOUNT, laneAim, lineClear, packPolice, parsePolice, waypoint, chaseInput, copThink, cruisersFor, dismount, FIRE_EVERY, hitChance, REMOUNT, SHOOT_RANGE, spawnSpot, SPAWN_MAX, SPAWN_MIN, updateStuck, type Cop, type Cruiser } from './police';
+import { BOARD_RANGE, DISMOUNT, laneAim, lineClear, packPolice, parsePolice, parsePoliceHits, waypoint, chaseInput, copThink, cruisersFor, dismount, FIRE_EVERY, hitChance, REMOUNT, SHOOT_RANGE, spawnSpot, SPAWN_MAX, SPAWN_MIN, updateStuck, type Cop, type Cruiser } from './police';
 
 const bounds = { minX: -200, maxX: 200, minZ: -200, maxZ: 200 };
 const cruiser = (s: Partial<DriveState> = {}): Cruiser => ({ id: 1, state: { x: 0, z: 0, heading: 0, speed: 0, slip: 0, ...s }, stuck: 0, reverse: 0, burnt: false });
@@ -157,7 +157,8 @@ describe('警察同步（S56-4）', () => {
     const cars = [cruiser({ x: 1.234, z: 2, heading: 0.5 })];
     const cops = [cop({ state: 'aboard' }), cop({ id: 3, x: 4, z: 5, state: 'aim' }), cop({ id: 4, state: 'down' })];
     const v = parsePolice(JSON.parse(JSON.stringify(packPolice(cars, cops, { x: 1, y: 9, z: 2, heading: 0.3, wreck: null }))))!;
-    expect(v.cars).toEqual([{ x: 1.23, z: 2, heading: 0.5, burnt: false }]);
+    expect(v.cars).toEqual([{ id: cars[0]!.id, x: 1.23, z: 2, heading: 0.5, burnt: false }]);
+    expect(v.cops.map((c) => c.id)).toEqual([3, 4]); // 別人打到時照編號送回來
     expect(v.cops.map((c) => c.pose)).toEqual(['aim', 'down']);
     expect(v.heli).toMatchObject({ y: 9, wreck: false });
     expect(parsePolice(packPolice([], [], null))!.heli).toBeNull();
@@ -170,6 +171,19 @@ describe('警察同步（S56-4）', () => {
     expect(v).not.toBeNull();
     expect(v.cars.filter((c) => !c.burnt)).toHaveLength(4);
     expect(v.cops.filter((c) => c.pose === 'run')).toHaveLength(5);
+  });
+
+  it('舊版沒送編號的照收，編號是 -1（打不到）', () => {
+    const v = parsePolice({ c: [[1, 2, 0, 0]], p: [[3, 4, 0, 1]] })!;
+    expect(v.cars[0]!.id).toBe(-1);
+    expect(v.cops[0]).toMatchObject({ id: -1, pose: 'aim' });
+  });
+
+  it('打到別人的警察：只留打給自己的、格式對的', () => {
+    const ph = [{ to: 5, k: 'cop', i: 3, w: 'pistol' }, { to: 5, k: 'car', i: 1, w: 'rocket' }, { to: 5, k: 'heli', i: 0, w: 'car' }, { to: 6, k: 'cop', i: 3, w: 'pistol' }, { to: 5, k: 'tank', i: 1, w: 'rocket' }, { to: 5, k: 'cop', i: 1.5, w: 'pistol' }, { to: 5, k: 'cop', i: 1, w: 'laser' }];
+    expect(parsePoliceHits({ ph }, 5)).toEqual([{ k: 'cop', i: 3, w: 'pistol' }, { k: 'car', i: 1, w: 'rocket' }, { k: 'heli', i: 0, w: 'car' }]);
+    expect(parsePoliceHits({ ph: 'x' }, 5)).toEqual([]);
+    expect(parsePoliceHits(null, 5)).toEqual([]);
   });
 
   it('壞資料整包不收', () => {

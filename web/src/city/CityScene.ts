@@ -25,7 +25,7 @@ import type { Airport } from './airport';
 import { PLAY } from '@/play';
 import { METERS_PER_UNIT } from './phone';
 import { commit, evading, tickWanted, WANTED_NONE, type Crime, type Wanted } from './wanted';
-import { CORNER_RANGE, GHOST_SECONDS, JAM_SECONDS, laneAim, lineClear, PATROLS, waypoint, chaseInput, COP_HP, COP_RUN, copThink, CREW, cruisersFor, DISMOUNT, dismount, SLOW_DOWN, hitChance, RESPAWN_SECONDS as POLICE_RESPAWN, SEE_RANGE, spawnSpot, updateStuck, type Cop, type Cruiser, packPolice, type PoliceView, type PoliceWire } from './police';
+import { CORNER_RANGE, GHOST_SECONDS, JAM_SECONDS, laneAim, lineClear, PATROLS, waypoint, chaseInput, COP_HP, COP_RUN, copThink, CREW, cruisersFor, DISMOUNT, dismount, SLOW_DOWN, hitChance, RESPAWN_SECONDS as POLICE_RESPAWN, SEE_RANGE, spawnSpot, updateStuck, type Cop, type Cruiser, packPolice, type PoliceHit, type PoliceView, type PoliceWire } from './police';
 import { applyResidents, createResidents, knockDown, packResidents, relayoutResidents, RESIDENT_MODELS, scare, SCARE, stepResidents, type ResidentState, type ResidentWire, type Residents, type Threat } from './residents';
 import { makeSmallPlane, smallPlaneKit, stepGear, type SmallPlane } from './planeModel';
 import { stepPlane, type PlaneInput, type PlaneState } from './plane';
@@ -1429,6 +1429,8 @@ export class CityScene {
   private copterRespawn = 0;
   // 別人的警察（S56-4）：連線編號 → 他送的 po 與畫出來的東西（只有畫面）
   private patrolRefill = PATROL_REFILL;
+  private peerRunOver = new Map<string, number>(); // 撞倒別人的警察：上次送的時間
+  private policeHits: PoliceHit[] = []; // 打到別人的警察（2026-11-03），CityView 送出後清掉
   private peerPolice = new Map<number, { view: PoliceView; cars: CruiserView[]; cops: CopRig[]; heli: HeliModel | null }>();
   private wantedShown = '';
   private tumble: { vx: number; vz: number } | null = null; // 跳車後往前滾（S55），滾完才能走
@@ -3028,7 +3030,7 @@ export class CityScene {
     // 別人的車排在車流後面：撞到只會停，不會撞開（位置由他自己的分頁決定）。
     // 走路的別人不擋你（S33：人不能卡住車子），撞死與否由他自己的分頁判定
     // 警車（S56）也擋你（只停、不撞開；它撞你另外由 updatePolice 處理）
-    const poses = [...others.map((c) => carPose(tr, c)), ...this.peerPoses('drive', deckLevel), ...(this.sameLevel(deckLevel, 0) ? this.police.cruisers.map((c) => c.state) : [])];
+    const poses = [...others.map((c) => carPose(tr, c)), ...this.peerPoses('drive', deckLevel), ...(this.sameLevel(deckLevel, 0) ? [...this.police.cruisers.map((c) => c.state), ...this.peerCruisers()] : [])];
     // 停在地上的直升機（S35）當成一台停著的車擋你（只停、不撞開）
     const hs = this.heli?.parked && this.heli.state;
     if (hs && hs.y - this.groundAt(hs) < 0.1 && !this.onDeck(deckLevel, d.state)) poses.push({ x: hs.x - Math.sin(hs.heading) * HELI_BOX_BACK, z: hs.z - Math.cos(hs.heading) * HELI_BOX_BACK, heading: hs.heading });
@@ -4832,7 +4834,16 @@ export class CityScene {
       copDist = Math.hypot(q.x - origin.x, q.z - origin.z) / Math.hypot(dir.x, dir.z);
       consider(copDist, 'person');
     }
-    for (const c of this.police.cruisers) consider(rayCar(origin, dir, c.state), 'metal');
+    // 別人的警察、警車（2026-11-03）：打中送給他
+    const pcops = this.peerCopTargets();
+    const pcid = shotTarget(origin, dir, pcops.map((t, id) => ({ ...t, id })), range, wall);
+    let pcDist = Infinity;
+    if (pcid !== null) {
+      const q = pcops[pcid]!;
+      pcDist = Math.hypot(q.x - origin.x, q.z - origin.z) / Math.hypot(dir.x, dir.z);
+      consider(pcDist, 'person');
+    }
+    for (const c of [...this.police.cruisers.map((c) => c.state), ...this.peerCruisers()]) consider(rayCar(origin, dir, c), 'metal');
     const tr = this.traffic?.state;
     for (const c of tr?.cars ?? []) {
       if (c === this.driving?.car) continue;
@@ -4859,6 +4870,7 @@ export class CityScene {
     consider(rayGround(origin, dir), 'ground', new THREE.Vector3(0, 1, 0));
     if (rid !== null && gun !== 'rocket' && hit.dist === resDist) this.hitResident(rid);
     if (cid !== null && gun !== 'rocket' && hit.dist === copDist) this.hitCop(cid, WEAPONS[gun].damage);
+    if (pcid !== null && gun !== 'rocket' && hit.dist === pcDist) this.hitPeerPolice(pcops[pcid]!.owner, 'cop', pcops[pcid]!.cop, gun);
     const end = origin.clone().addScaledVector(dir, hit.dist);
     if (gun === 'rocket') this.launch(this.muzzle(), end);
     else {
@@ -4964,9 +4976,9 @@ export class CityScene {
     obj.lookAt(to); // Object3D 的 lookAt 讓 +z 朝目標：彈頭朝前、尾焰在後
     this.scene.add(obj);
     // 開火時準心對著警用直升機（HOMING_ANGLE 內）：火箭追著它飛（2026-11-03 使用者要求要打得下來；直升機繞著你飛很快，直線打不到）
-    const cp = this.copter;
+    // 別人的警用直升機也一樣（2026-11-03，打中送給他）
     const aim = to.clone().sub(from);
-    const homing = !ghost && !police && !!cp && cp.wreck === null && aim.angleTo(this.copterCenter(cp).sub(from)) < HOMING_ANGLE;
+    const homing = !ghost && !police && this.copterCenters().some((c) => aim.angleTo(c.sub(from)) < HOMING_ANGLE);
     this.rockets.push({ obj, from: from.clone(), to: to.clone(), t: 0, len: from.distanceTo(to), puffAt: 0, ghost, police, homing });
     if (!ghost) this.myShots.push([0, ...r2v(from), ...r2v(to)]);
   }
@@ -4991,13 +5003,15 @@ export class CityScene {
       this.markHit(id);
     }
     for (const id of blastTargets(at, this.residentTargets())) this.hitResident(id);
-    this.blastPolice(at);
+    this.blastPolice(at, w);
     // 警用直升機（S56-3）：火箭、手榴彈炸到機身就擊落（同擊落直升機的範圍）
     const cp = this.copter;
-    if (cp && cp.wreck === null && Math.hypot(cp.x - at.x, cp.y + HELI_TOP / 2 - at.y, cp.z - at.z) < BLAST_RADIUS + HELI_HIT) {
+    const inBlast = (c: { x: number; y: number; z: number }) => Math.hypot(c.x - at.x, c.y + HELI_TOP / 2 - at.y, c.z - at.z) < BLAST_RADIUS + HELI_HIT;
+    if (cp && cp.wreck === null && inBlast(cp)) {
       cp.wreck = 0;
       this.crime('police');
     }
+    for (const [owner, p] of this.peerPolice) if (p.view.heli && !p.view.heli.wreck && inBlast(p.view.heli)) this.hitPeerPolice(owner, 'heli', 0, w);
     const tr = this.traffic?.state;
     const near = (p: Point) => Math.hypot(p.x - at.x, p.z - at.z) < BLAST_RADIUS + CAR_HALF_LEN;
     for (const c of tr?.cars ?? []) {
@@ -5172,12 +5186,13 @@ export class CityScene {
     this.flash.visible = this.flashAge < FLASH_SECONDS;
     this.rockets = this.rockets.filter((r) => {
       r.t += ROCKET_SPEED * dt;
-      const cp = this.copter;
+      const copters = r.police || r.ghost ? [] : this.copterCenters();
+      const nearest = copters.length ? copters.reduce((a, b) => (a.distanceTo(r.obj.position) < b.distanceTo(r.obj.position) ? a : b)) : null;
       if (r.homing) {
         const p = r.obj.position;
-        if (cp && cp.wreck === null && r.t < r.len) {
-          // 追著警用直升機：每格往機身中心飛 ROCKET_SPEED（射程照開火時的 len）
-          const target = this.copterCenter(cp);
+        if (nearest && r.t < r.len) {
+          // 追著警用直升機（最近那架）：每格往機身中心飛 ROCKET_SPEED（射程照開火時的 len）
+          const target = nearest;
           p.lerp(target, Math.min(1, (ROCKET_SPEED * dt) / Math.max(1e-6, p.distanceTo(target))));
           r.obj.lookAt(target);
           for (; r.puffAt + PUFF_GAP <= r.t; r.puffAt += PUFF_GAP) this.addPuff(p.clone());
@@ -5194,7 +5209,7 @@ export class CityScene {
       if (r.t < r.len) {
         if (!r.homing) r.obj.position.lerpVectors(r.from, r.to, r.t / r.len);
         // 飛行途中碰到警用直升機就在那裡爆炸：終點是開火時照準心算的、射線不算直升機，只看終點的話火箭從旁邊飛過去、在遠處落地才炸
-        if (!r.police && !r.ghost && cp && cp.wreck === null && r.obj.position.distanceTo(this.copterCenter(cp)) < HELI_HIT + BLAST_RADIUS / 2) {
+        if (nearest && r.obj.position.distanceTo(nearest) < HELI_HIT + BLAST_RADIUS / 2) {
           const at = r.obj.position.clone();
           dropModel(this.scene, r.obj);
           this.explode(at);
@@ -5330,6 +5345,9 @@ export class CityScene {
     }
     const ct = punchTarget(this.eye, { x: look.x, z: look.z }, this.copTargets(), WEAPONS[w].range);
     if (ct !== null) return this.hitCop(ct, WEAPONS[w].damage);
+    const pcops = this.peerCopTargets();
+    const pt = punchTarget(this.eye, { x: look.x, z: look.z }, pcops.map((t, id) => ({ ...t, id })), WEAPONS[w].range);
+    if (pt !== null) return this.hitPeerPolice(pcops[pt]!.owner, 'cop', pcops[pt]!.cop, w);
     const rt = punchTarget(this.eye, { x: look.x, z: look.z }, this.residentTargets(), WEAPONS[w].range);
     if (rt !== null) return this.hitResident(rt);
     // 沒打到人才看販賣機（S37，使用者：只有拳頭算）：每拳都晃，掉不掉由主機決定
@@ -6093,7 +6111,7 @@ export class CityScene {
       if (tr && !deck) p = stopAtCars(pos, p, tr.cars.filter((c) => !c.free).map((c) => carPose(tr, c)));
       // 別人的車和人也擋（S32）
       p = stopAtCars(pos, p, this.peerPoses('drive', feet));
-      if (!deck) p = stopAtCars(pos, p, this.police.cruisers.map((c) => c.state)); // 警車擋人（S56）
+      if (!deck) p = stopAtCars(pos, p, [...this.police.cruisers.map((c) => c.state), ...this.peerCruisers()]); // 警車擋人（S56；別人的也擋，2026-11-03）
       p = stopAtPeople(pos, p, this.peerPoses('walk', feet), 2 * PLAYER_RADIUS);
       // 高架（S35）、郊區平台（S38）：走出能走的地方就推回同一層的路面（郊區公路不能走）
       p = this.keep(p, PLAYER_RADIUS, true, feet, pos);
@@ -6480,6 +6498,15 @@ export class CityScene {
     return true;
   }
 
+  // 全城超過上限時放掉一台（連同車上、下了車的警察）
+  private releaseCruiser(c: Cruiser) {
+    const P = this.police;
+    P.cruisers = P.cruisers.filter((x) => x !== c);
+    P.gone.delete(c.id);
+    this.dropCruiserView(c.id);
+    P.cops = P.cops.filter((p) => p.car !== c.id || (this.dropCopRig(p.id), false));
+  }
+
   // 主機：沒有人在被追（自己沒有警察、別人也沒送警車來）時，每 PATROL_REFILL 秒補一台警車回車流，補到 PATROLS 台。
   // 叫走的不用一台一台還：被追的人中途離開、警車被打爛，車流都會自己補回來
   private refillPatrols(dt: number) {
@@ -6522,8 +6549,14 @@ export class CityScene {
       return;
     }
     const P = this.police;
+    // 全城警車只有 PATROLS 台、直升機一架（2026-11-03 使用者決定：不管幾個通緝犯，先被通緝的先拿，打掉再補）：
+    // 別人在追的扣掉；同時拿到超過的（連線延遲），連線編號大的放掉最後一台
+    const peerCars = [...this.peerPolice].map(([id, p]) => ({ id, n: p.view.cars.filter((c) => !c.burnt).length }));
+    const taken = peerCars.reduce((a, p) => a + p.n, 0);
+    const active = P.cruisers.filter((c) => this.cruiserActive(c));
+    if (active.length && active.length + taken > PATROLS && peerCars.some((p) => p.n > 0 && this.connId !== null && p.id < this.connId)) this.releaseCruiser(active[active.length - 1]!);
     // 能追的不夠幾顆星的台數：先叫車流裡最近的警車（使用者要求：不要憑空生；照星數叫最近的，使用者選），車流裡沒有了才憑空派新的
-    if (P.cruisers.filter((c) => this.cruiserActive(c)).length < cruisersFor(stars) && !this.recruitPatrol(target)) {
+    if (active.length < Math.min(cruisersFor(stars), PATROLS - taken) && !this.recruitPatrol(target)) {
       P.respawn -= dt;
       if (P.respawn <= 0) {
         this.spawnCruiser(target);
@@ -6669,28 +6702,40 @@ export class CityScene {
   }
 
   // 打到警察：扣血、倒地；每次都算攻擊警察（加星）
-  private hitCop(id: number, damage: number) {
+  // mine：自己打的（算犯罪）；別人打的照扣，不算自己犯罪
+  private hitCop(id: number, damage: number, mine = true) {
     const cop = this.police.cops.find((c) => c.id === id);
     if (!cop || cop.state === 'down') return;
     cop.hp -= damage;
     // 打中至少 2 星，打倒才再加一顆（使用者決定，原本每一槍都加、步槍擦到就 3 星）
-    this.crime('copHit');
+    if (mine) this.crime('copHit');
     if (cop.hp <= 0) {
       Object.assign(cop, { hp: 0, state: 'down', t: 0 });
-      this.crime('police');
+      if (mine) this.crime('police');
     }
     this.resThreats.push({ x: cop.x, z: cop.z, r: SCARE.down });
   }
 
   // 爆炸：範圍內的警察倒地、警車炸爛（車上的人一起）
-  private blastPolice(at: Point) {
+  private blastPolice(at: Point, w: Weapon) {
     for (const c of this.copTargets()) if (Math.hypot(c.x - at.x, c.z - at.z) < BLAST_RADIUS) this.hitCop(c.id, COP_HP);
     for (const c of this.police.cruisers) {
       if (c.burnt || Math.hypot(c.state.x - at.x, c.state.z - at.z) > BLAST_RADIUS + CAR_HALF_LEN) continue;
-      c.burnt = true;
-      for (const p of this.police.cops) if (p.car === c.id && p.state === 'aboard') Object.assign(p, { state: 'down', hp: 0, t: 0, x: c.state.x, z: c.state.z });
-      this.crime('police');
+      this.blowCruiser(c, true);
     }
+    // 別人的（2026-11-03）：送給他
+    for (const c of this.peerCopTargets()) if (Math.hypot(c.x - at.x, c.z - at.z) < BLAST_RADIUS) this.hitPeerPolice(c.owner, 'cop', c.cop, w);
+    for (const [owner, p] of this.peerPolice) {
+      for (const c of p.view.cars) if (!c.burnt && c.id >= 0 && Math.hypot(c.x - at.x, c.z - at.z) <= BLAST_RADIUS + CAR_HALF_LEN) this.hitPeerPolice(owner, 'car', c.id, w);
+    }
+  }
+
+  // 警車炸爛、車上的人一起倒；mine 同 hitCop
+  private blowCruiser(c: Cruiser, mine: boolean) {
+    if (c.burnt) return;
+    c.burnt = true;
+    for (const p of this.police.cops) if (p.car === c.id && p.state === 'aboard') Object.assign(p, { state: 'down', hp: 0, t: 0, x: c.state.x, z: c.state.z });
+    if (mine) this.crime('police');
   }
 
   // 自己開的車撞到下了車的警察（夠快撞倒、慢的推開）
@@ -6705,6 +6750,14 @@ export class CityScene {
       const cop = this.police.cops.find((p) => p.id === c.id)!;
       if (hit.kill) this.hitCop(c.id, COP_HP);
       else Object.assign(cop, hit.push);
+    }
+    // 別人的警察只撞得倒（推開由他那邊算不到，先不推）
+    const now = performance.now() / 1000;
+    for (const c of this.peerCopTargets()) {
+      const key = `${c.owner}:${c.cop}`;
+      if (now - (this.peerRunOver.get(key) ?? -Infinity) < 1 || !runOver(c, pose, vel)?.kill) continue; // 他那邊倒地傳回來之前每格都撞得到，一秒只送一次
+      this.peerRunOver.set(key, now);
+      this.hitPeerPolice(c.owner, 'cop', c.cop, 'car');
     }
   }
 
@@ -6818,9 +6871,15 @@ export class CityScene {
       this.copterRespawn = 0;
       return false;
     }
+    // 全城只有一架（2026-11-03 使用者決定）：別人的還在飛就不派；同時都有的話連線編號大的收掉
+    const peerHeli = [...this.peerPolice].filter(([, p]) => p.view.heli && !p.view.heli.wreck).map(([id]) => id);
+    if (c && c.wreck === null && this.connId !== null && peerHeli.some((id) => id < this.connId!)) {
+      this.dropCopter();
+      c = null;
+    }
     if (!c) {
       this.copterRespawn -= dt;
-      if (this.copterRespawn > 0) return false;
+      if (this.copterRespawn > 0 || peerHeli.length) return false;
       const model = this.makeCopterModel();
       const a = Math.random() * Math.PI * 2;
       c = this.copter = { model, x: target.x + Math.sin(a) * 40, y: COPTER_ALT + 4, z: target.z + Math.cos(a) * 40, heading: 0, fire: COPTER_FIRE, wreck: null, boomed: false };
@@ -6875,9 +6934,54 @@ export class CityScene {
     return c.wreck === null && Math.hypot(target.x - c.x, target.z - c.z) < COPTER_SEE;
   }
 
-  // 警用直升機機身中心（火箭追蹤、碰撞用）
-  private copterCenter(cp: { x: number; y: number; z: number }) {
-    return new THREE.Vector3(cp.x, cp.y + HELI_TOP / 2, cp.z);
+  // 還在飛的警用直升機（自己的、別人的）機身中心：火箭追蹤、碰撞用
+  private copterCenters() {
+    const all = [this.copter?.wreck === null ? this.copter : null, ...[...this.peerPolice.values()].map((p) => (p.view.heli && !p.view.heli.wreck ? p.view.heli : null))];
+    return all.filter((c) => !!c).map((c) => new THREE.Vector3(c.x, c.y + HELI_TOP / 2, c.z));
+  }
+
+  // ---- 別人的警察（2026-11-03 使用者要求：對別人是實體、別人可以幫忙打）----
+
+  // 別人的警車（擋車、擋人、擋子彈；燒黑的也擋）
+  private peerCruisers() {
+    return [...this.peerPolice.values()].flatMap((p) => p.view.cars.map((c) => ({ x: c.x, z: c.z, heading: c.heading })));
+  }
+
+  // 別人的、站著的警察（打得到的；舊版沒送編號的不算）
+  private peerCopTargets() {
+    return [...this.peerPolice].flatMap(([owner, p]) => p.view.cops.filter((c) => c.pose !== 'down' && c.id >= 0).map((c) => ({ owner, cop: c.id, x: c.x, y: this.groundAt(c, 0), z: c.z })));
+  }
+
+  // 打到別人的警察：送給他（由他扣血、炸車、擊落），自己照打警察算通緝（使用者決定：幫忙打也會被通緝）
+  private hitPeerPolice(owner: number, k: PoliceHit['k'], i: number, w: PoliceHit['w']) {
+    this.policeHits.push({ to: owner, k, i, w });
+    this.crime(k === 'cop' ? 'copHit' : 'police');
+  }
+
+  /** 這段時間打到別人的警察（CityView 放進狀態的 ph，送出後清掉）。 */
+  takePoliceHits() {
+    const h = this.policeHits;
+    this.policeHits = [];
+    return h;
+  }
+
+  /** 別人打到自己的警察（CityView 驗過頻率）：要真的在打得到的距離內；扣血、炸車、擊落，不算自己犯罪。 */
+  takePoliceHit(from: number, h: Omit<PoliceHit, 'to'>) {
+    const by = this.peers.get(from)?.state;
+    if (!by) return;
+    const blast = h.w === 'car' || isExplosive(h.w);
+    const reach = h.w === 'car' ? 3 : WEAPONS[h.w].range + (blast ? BLAST_RADIUS : 0) + 2; // 容許位置延遲
+    const close = (p: Point) => Math.hypot(p.x - by.x, p.z - by.z) <= reach;
+    if (h.k === 'cop') {
+      const cop = this.police.cops.find((c) => c.id === h.i);
+      if (cop && close(cop)) this.hitCop(h.i, blast ? COP_HP : WEAPONS[h.w as Weapon].damage, false);
+    } else if (h.k === 'car') {
+      const car = this.police.cruisers.find((c) => c.id === h.i);
+      if (car && blast && close(car.state)) this.blowCruiser(car, false);
+    } else {
+      const cp = this.copter;
+      if (cp && cp.wreck === null && isExplosive(h.w as Weapon) && close(cp)) cp.wreck = 0;
+    }
   }
 
   private dropCopter() {
