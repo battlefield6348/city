@@ -6582,15 +6582,14 @@ export class CityScene {
     if (hit) this.copHurt();
   }
 
-  // 被警察打中（S56）：開車、騎車時也打得到（GTA 那樣），扣到 0 就死
+  // 被警察打中（S56）：扣到 0 就死
   private copHurt() {
-    // 開直升機、飛機、當乘客時手槍打不到（同 takeHit；死在載具上不會復活，審查抓到）；看面板、手機時也不算（同 canFight）
-    if (this.dead !== null || this.tower || this.inSanctuary() || this.flight || this.aboard || this.paused) return;
+    // 開車、騎車、開直升機、飛機、當乘客時手槍打不到（同 takeHit；死在載具上不會復活，審查抓到）；看面板、手機時也不算（同 canFight）
+    if (this.dead !== null || this.tower || this.inSanctuary() || this.flight || this.aboard || this.driving || this.paused) return;
     this.hp = Math.max(0, this.hp - COP_DAMAGE);
     this.hurtAt = performance.now() / 1000;
     this.events.hp(this.hp, true);
     if (this.hp) return;
-    if (this.driving) this.getOut(false, false);
     this.die('hit', { by: null, how: 'pistol' });
   }
 
