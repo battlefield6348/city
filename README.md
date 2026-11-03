@@ -11,7 +11,7 @@
 |---|---|---|
 | 城市 | `/city` | 3D 城市；拖曳旋轉、滾輪縮放、點建築看單；依 Sprint 或負責人篩選 |
 | 看板 | `/board` | 進行中 Sprint 的 5 欄看板，拖卡片改狀態 |
-| Backlog | `/backlog` | 規劃 Sprint、把單移進移出、依優先度排序並可在列上改優先度與負責人、建立／開始／結束 Sprint、調整 Sprint 日期（後四項只有管理員） |
+| Backlog | `/backlog` | 規劃 Sprint、把單移進移出、依優先度排序並可在列上改狀態、優先度與負責人、建立／開始／結束 Sprint、調整 Sprint 日期（後四項只有管理員） |
 | 單 | `/issues` | 清單與複選篩選，可直接改狀態／優先度／負責人；詳細面板可改欄位、留言、附件、關聯 |
 | 成員管理 | `/members` | admin 建帳號、改角色、停用、重設密碼；停用的帳號可以移除（不再出現在清單與篩選，舊單仍顯示名字） |
 
@@ -115,6 +115,8 @@ DATABASE_URL='postgres://...' ATTACHMENTS_DIR=<附件目錄> go run ./cmd/import
 正式環境：http://192.168.50.155:8090 。設定與步驟見 [`docs/deploy.md`](docs/deploy.md)：架構、`deploy/.env`、第一次部署、從 Jira 同步、撞號處理、更新程式、備份與還原。
 
 ## 其他文件
+
+- [`docs/designs/2026-11-03-issue-ui.md`](docs/designs/2026-11-03-issue-ui.md)：工單詳情、Backlog 與列表的介面調整及共用元件規則
 
 - [`docs/designs/2026-10-06-iini-city-design.md`](docs/designs/2026-10-06-iini-city-design.md)：需求來源、所有設計決定、段落進度表、測試清單
 - 各資料夾的 `CLAUDE.md`：該層的職責、關鍵檔案與慣例（給 Claude Code 與接手的人看）

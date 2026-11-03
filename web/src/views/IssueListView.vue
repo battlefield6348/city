@@ -12,8 +12,7 @@ import {
   NSwitch,
   NTag,
   useMessage,
-  type DataTableColumns,
-  type SelectOption
+  type DataTableColumns
 } from 'naive-ui';
 
 import { api } from '@/api/client';
@@ -34,6 +33,8 @@ import { groupId, useGroupPrefs } from '@/issues/useGroupPrefs';
 import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
+import IssuePrioritySelect from '@/issues/IssuePrioritySelect.vue';
+import IssueStatusMenu from '@/issues/IssueStatusMenu.vue';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import IssueDrawerHeader from '@/issues/IssueDrawerHeader.vue';
 import { useAuthStore } from '@/stores/auth';
@@ -202,8 +203,6 @@ async function restore(key: string) {
 }
 
 type QuickField = 'status' | 'priority' | 'assignee_id';
-const quickStatusOptions = toOptions(STATUS_LABELS);
-const quickPriorityOptions = toOptions(PRIORITY_LABELS);
 function setEditing(key: string, show: boolean) {
   if (show) editing.value = key;
   else if (editing.value === key) editing.value = null;
@@ -231,37 +230,38 @@ async function quickPatch(issue: IssueSummary, field: QuickField, value: string 
 }
 function quickCell(issue: IssueSummary, field: QuickField) {
   const text = field === 'status' ? STATUS_LABELS[issue.status] : field === 'priority' ? PRIORITY_LABELS[issue.priority] : people.nameOf(issue.assignee_id);
+  if (field === 'status') return h('div', { onClick: (e: MouseEvent) => e.stopPropagation() }, [h(IssueStatusMenu, {
+    issueKey: issue.key, status: issue.status, editable: auth.canEdit && !filters.deleted, saving: savingKeys.has(issue.key),
+    onChange: (status: IssueStatus) => { void quickPatch(issue, 'status', status); },
+    onEditing: (show: boolean) => setEditing(`${issue.key}:status`, show)
+  })]);
   if (!auth.canEdit || filters.deleted) return field === 'assignee_id' ? h(PersonLabel, { personId: issue.assignee_id }) : text;
   if (field === 'assignee_id') return h(IssueAssigneeSelect, {
     issueKey: issue.key, assigneeId: issue.assignee_id, saving: savingKeys.has(issue.key),
     onChange: (id: number | null) => { void quickPatch(issue, 'assignee_id', id); },
     onEditing: (show: boolean) => setEditing(`${issue.key}:assignee_id`, show)
   });
-  const options: SelectOption[] = field === 'status' ? quickStatusOptions : quickPriorityOptions;
-  const key = `${issue.key}:${field}`;
-  return h('div', { onClick: (e: MouseEvent) => e.stopPropagation() }, [h(NSelect, {
-    value: issue[field], options, show: editing.value === key, size: 'small',
-    disabled: savingKeys.has(issue.key), loading: savingKeys.has(issue.key),
-    'aria-label': `${issue.key} ${field === 'status' ? '狀態' : '優先度'}`,
-    onUpdateShow: (show: boolean) => setEditing(key, show),
-    'onUpdate:value': (v: IssueStatus | IssuePriority | number | null) => { void quickPatch(issue, field, v); }
-  })]);
+  return h(IssuePrioritySelect, {
+    issueKey: issue.key, priority: issue.priority, saving: savingKeys.has(issue.key),
+    onChange: (priority: IssuePriority) => { void quickPatch(issue, 'priority', priority); },
+    onEditing: (show: boolean) => setEditing(`${issue.key}:priority`, show)
+  });
 }
 
 const columns = computed<DataTableColumns<IssueSummary>>(() => [
-  { title: '單號', key: 'key', width: 100 },
+  { title: '單號', key: 'key', width: 100, render: (i) => h('span', { class: 'issue-list-key' }, i.key) },
   { title: '類型', key: 'type', width: 100, render: (i) => h(IssueTypeTag, { type: i.type }) },
-  { title: '標題', key: 'summary', ellipsis: { tooltip: true } },
+  { title: '標題', key: 'summary', ellipsis: { tooltip: true }, render: (i) => h('span', { class: 'issue-list-summary' }, i.summary) },
   {
     title: '狀態',
     key: 'status',
-    width: 160,
+    width: 136,
     render: (i) => quickCell(i, 'status')
   },
-  { title: '優先度', key: 'priority', width: 130, render: (i) => quickCell(i, 'priority') },
-  { title: '點數', key: 'story_points', width: 70, render: (i) => i.story_points ?? '' },
+  { title: '優先度', key: 'priority', width: 114, render: (i) => quickCell(i, 'priority') },
+  { title: '點數', key: 'story_points', width: 56, render: (i) => i.story_points ?? '' },
   { title: '負責人', key: 'assignee_id', width: 160, render: (i) => quickCell(i, 'assignee_id') },
-  { title: '到期日', key: 'due_date', width: 110, render: (i) => i.due_date ?? '' },
+  { title: '到期日', key: 'due_date', width: 106, render: (i) => i.due_date ?? '' },
   ...(filters.deleted
     ? [
         {
@@ -297,32 +297,37 @@ onBeforeUnmount(offChange);
 </script>
 
 <template>
-  <n-space vertical>
-    <n-space justify="space-between" align="center">
-      <h2 style="margin: 0">單</h2>
+  <div class="issue-list">
+    <div class="list-heading">
+      <div class="heading-copy">
+        <h2>工單</h2>
+        <span class="count">共 {{ issues.length }} 張</span>
+      </div>
       <n-button v-if="auth.canEdit" type="primary" @click="showCreate = true">新增單</n-button>
-    </n-space>
-    <n-space>
-      <n-input v-model:value="filters.q" placeholder="搜尋標題或單號" clearable style="width: 200px" />
-      <n-select v-model:value="filters.status" aria-label="篩選狀態" :options="toOptions(STATUS_LABELS)" multiple clearable placeholder="狀態" style="width: 200px" />
-      <n-select v-model:value="filters.type" aria-label="篩選類型" :options="toOptions(TYPE_LABELS)" multiple clearable placeholder="類型" style="width: 200px" />
-      <n-select v-model:value="filters.assignee" aria-label="篩選負責人" :options="assigneeOptions" :render-label="renderPersonLabel" :render-tag="renderPersonTag" multiple clearable filterable placeholder="負責人（可多選）" style="min-width: 220px" />
-      <n-select v-model:value="filters.label" :options="labelOptions" clearable filterable placeholder="標籤" style="width: 160px" />
-      <n-space v-if="auth.isAdmin" align="center" :size="4">
-        <n-switch v-model:value="filters.deleted" size="small" />
-        <span>只看已刪除</span>
-      </n-space>
-    </n-space>
-    <n-space>
-      <n-button v-if="auth.canEdit && auth.user" size="small" :type="filters.assignee.includes(auth.user.id) ? 'primary' : 'default'" @click="toggleAssignee(auth.user.id)">指派給我</n-button>
-      <n-button size="small" :type="filters.assignee.includes('none') ? 'primary' : 'default'" @click="toggleAssignee('none')">未指派</n-button>
-      <n-button size="small" @click="clearFilters">清除篩選</n-button>
-    </n-space>
-    <span class="count">共 {{ issues.length }} 張</span>
-    <n-space align="center" :size="4">
-      <n-switch v-model:value="grouped" size="small" :disabled="filters.deleted" data-testid="group-switch" />
-      <span>依大型工作分區塊</span>
-    </n-space>
+    </div>
+    <div class="list-toolbar">
+      <div class="filter-fields">
+        <n-input v-model:value="filters.q" class="search-filter" placeholder="搜尋標題或單號" aria-label="搜尋工單" clearable />
+        <n-select v-model:value="filters.status" class="select-filter" aria-label="篩選狀態" :options="toOptions(STATUS_LABELS)" multiple clearable placeholder="狀態" />
+        <n-select v-model:value="filters.type" class="select-filter" aria-label="篩選類型" :options="toOptions(TYPE_LABELS)" multiple clearable placeholder="類型" />
+        <n-select v-model:value="filters.assignee" class="select-filter assignee-filter" aria-label="篩選負責人" :options="assigneeOptions" :render-label="renderPersonLabel" :render-tag="renderPersonTag" multiple clearable filterable placeholder="負責人（可多選）" />
+        <n-select v-model:value="filters.label" class="select-filter" :options="labelOptions" clearable filterable placeholder="標籤" />
+      </div>
+      <div class="filter-shortcuts">
+        <n-button v-if="auth.canEdit && auth.user" size="small" :type="filters.assignee.includes(auth.user.id) ? 'primary' : 'default'" @click="toggleAssignee(auth.user.id)">指派給我</n-button>
+        <n-button size="small" :type="filters.assignee.includes('none') ? 'primary' : 'default'" @click="toggleAssignee('none')">未指派</n-button>
+        <n-button size="small" quaternary @click="clearFilters">清除篩選</n-button>
+        <label class="group-toggle">
+          <n-switch v-model:value="grouped" size="small" :disabled="filters.deleted" data-testid="group-switch" />
+          依大型工作分區塊
+        </label>
+        <label v-if="auth.isAdmin" class="deleted-toggle">
+          <n-switch v-model:value="filters.deleted" size="small" />
+          只看已刪除
+        </label>
+      </div>
+    </div>
+    <span class="mobile-table-hint">表格可左右滑動，查看其他欄位</span>
     <!-- 沒有任何區塊時（載入中、查無結果）退回下面的單一表格，才有載入中與「無資料」 -->
     <template v-if="showGroups && groups.length">
       <section v-for="g in groups" :key="g.id" class="group" :data-group="g.id">
@@ -346,7 +351,8 @@ onBeforeUnmount(offChange);
         <n-data-table
           v-if="!collapsed.has(g.id)"
           :columns="columns"
-          :scroll-x="1100"
+          :bordered="false"
+          :scroll-x="1030"
           :data="g.items"
           :loading="loading"
           :row-key="(i: IssueSummary) => i.key"
@@ -359,7 +365,8 @@ onBeforeUnmount(offChange);
     <n-data-table
       v-else
       :columns="columns"
-          :scroll-x="1100"
+      :bordered="false"
+      :scroll-x="1030"
       :data="issues"
       :loading="loading"
       :row-key="(i: IssueSummary) => i.key"
@@ -367,7 +374,7 @@ onBeforeUnmount(offChange);
       :pagination="{ pageSize: 50 }"
       size="small"
     />
-  </n-space>
+  </div>
 
   <n-drawer :show="!!openKey" :width="560" @update:show="(v: boolean) => !v && close()">
     <n-drawer-content closable>
@@ -380,6 +387,38 @@ onBeforeUnmount(offChange);
 </template>
 
 <style scoped>
+.issue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.list-heading,
+.heading-copy,
+.filter-fields,
+.filter-shortcuts,
+.group-toggle,
+.deleted-toggle {
+  display: flex;
+  align-items: center;
+}
+.list-heading { justify-content: space-between; gap: 16px; margin-bottom: 4px; }
+.heading-copy { gap: 12px; }
+.heading-copy h2 { margin: 0; font-size: 22px; }
+.list-toolbar { display: flex; flex-direction: column; gap: 8px; }
+.filter-fields { flex-wrap: wrap; gap: 8px; }
+.search-filter { flex: 1 1 240px; max-width: 340px; }
+.select-filter { flex: 0 1 165px; min-width: 145px; }
+.assignee-filter { flex-basis: 220px; }
+.filter-shortcuts { flex-wrap: wrap; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--iini-border); }
+.deleted-toggle { gap: 6px; margin-left: 12px; font-size: 13px; cursor: pointer; }
+.group-toggle { gap: 8px; margin-left: auto; color: var(--iini-text-muted); font-size: 13px; cursor: pointer; }
+.issue-list :deep(.n-data-table .n-base-selection-label),
+.issue-list :deep(.n-data-table .n-base-selection-tags) { background-color: transparent; }
+.issue-list :deep(.n-data-table .n-base-selection-label:hover) { background-color: var(--iini-sunken); }
+.issue-list :deep(.n-data-table-th) { background-color: transparent; color: var(--iini-text-muted); font-size: 12px; }
+.issue-list :deep(.issue-list-summary) { color: var(--iini-text-strong); font-weight: 500; }
+.issue-list :deep(.issue-list-key) { color: var(--iini-text-key); font-family: monospace; font-size: 12px; }
+.mobile-table-hint { display: none; }
 .count {
   color: var(--iini-text-muted);
   font-size: 13px;
@@ -395,8 +434,9 @@ onBeforeUnmount(offChange);
   align-items: center;
   gap: 8px;
   border-bottom: 1px solid var(--iini-border);
-  padding: 4px 0;
+  padding: 12px 0 8px;
 }
+.group-title .count { margin-left: auto; }
 .toggle {
   background: none;
   border: none;
@@ -411,6 +451,7 @@ onBeforeUnmount(offChange);
 }
 .group-name {
   font-weight: 600;
+  font-size: 15px;
   color: inherit;
   text-decoration: none;
 }
@@ -429,6 +470,13 @@ a.group-name:hover {
 }
 .chevron.open {
   transform: rotate(90deg);
+}
+@media (max-width: 700px) {
+  .mobile-table-hint { display: block; color: var(--iini-text-muted); font-size: 12px; }
+  .search-filter { max-width: none; }
+  .select-filter { flex-grow: 1; }
+  .group-toggle { margin-left: 0; }
+  .deleted-toggle { margin-left: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .chevron {

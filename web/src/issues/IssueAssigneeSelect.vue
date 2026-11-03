@@ -44,6 +44,7 @@ watch(() => props.saving, (saving) => { if (saving) setOpen(false); });
       :loading="saving"
       :aria-label="`${issueKey} 負責人`"
       size="small"
+      :bordered="false"
       clearable
       filterable
       placeholder="未指派"
@@ -55,5 +56,12 @@ watch(() => props.saving, (saving) => { if (saving) setOpen(false); });
 </template>
 
 <style scoped>
-.assignee-editor { min-width: 140px; }
+.assignee-editor {
+  width: 140px;
+  min-width: 140px;
+  flex: 0 0 140px;
+}
+.assignee-editor :deep(.n-base-selection-label),
+.assignee-editor :deep(.n-base-selection-tags) { background-color: transparent; }
+.assignee-editor :deep(.n-base-selection-label:hover) { background-color: var(--iini-sunken); }
 </style>

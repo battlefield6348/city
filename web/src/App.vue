@@ -108,6 +108,7 @@ watch(
   --iini-type-epic: #b13170;
   --iini-type-subtask: #586579;
   --iini-accent: #18a058; /* 跟 naive-ui 的 primary 一致 */
+  --iini-error: #d03050;
   --iini-shadow: rgba(0, 0, 0, 0.12);
   --iini-overlay: rgba(255, 255, 255, 0.92); /* 疊在 3D 城市上的圖例 */
   color-scheme: light;
@@ -127,6 +128,7 @@ watch(
   --iini-type-epic: #f394c0;
   --iini-type-subtask: #b2bfd2;
   --iini-accent: #63e2b7;
+  --iini-error: #e88080;
   --iini-shadow: rgba(0, 0, 0, 0.45);
   --iini-overlay: rgba(16, 16, 20, 0.86);
   color-scheme: dark;

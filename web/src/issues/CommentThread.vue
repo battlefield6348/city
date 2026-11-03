@@ -134,9 +134,10 @@ const fmt = (s: string) => new Date(s).toLocaleString('zh-TW', { hour12: false }
 
 <style scoped>
 .comment {
-  border-left: 3px solid var(--iini-border);
-  padding: 4px 0 4px 10px;
-  margin-bottom: 12px;
+  background: var(--iini-sunken);
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
 }
 .muted {
   color: var(--iini-text-muted);

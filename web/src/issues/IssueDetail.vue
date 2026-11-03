@@ -34,6 +34,8 @@ import {
   type LinkType
 } from '@/api/issues';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
+import PersonLabel from '@/issues/PersonLabel.vue';
+import { renderPriorityOption, renderStatusOption } from '@/issues/issueSelectLabels';
 import IssueAttachments from '@/issues/IssueAttachments.vue';
 import CommentThread from '@/issues/CommentThread.vue';
 import { renderMarkdown } from '@/issues/markdown';
@@ -100,6 +102,28 @@ const stale = ref(false);
 const refreshSeq = ref(0);
 // 草稿與編輯狀態要宣告在下面 immediate watch 之前，否則 setup 時存取會 TDZ 錯誤
 const summaryDraft = ref('');
+const saveFeedback = ref<'idle' | 'saving' | 'saved' | 'error'>('idle');
+let pendingSaves = 0;
+let saveFailed = false;
+let saveSession = 0;
+let feedbackTimer: ReturnType<typeof setTimeout> | undefined;
+function beginSave() {
+  clearTimeout(feedbackTimer);
+  pendingSaves++;
+  saveFeedback.value = 'saving';
+  return saveSession;
+}
+function finishSave(session: number, success: boolean) {
+  if (session !== saveSession) return;
+  if (!success) saveFailed = true;
+  pendingSaves--;
+  if (pendingSaves > 0) return;
+  saveFeedback.value = saveFailed ? 'error' : 'saved';
+  saveFailed = false;
+  if (saveFeedback.value === 'saved') {
+    feedbackTimer = setTimeout(() => { saveFeedback.value = 'idle'; }, 2400);
+  }
+}
 const savingAssignee = ref(false);
 async function setAssignee(value: number | 'self' | null) {
   const id = value === 'self' ? auth.user?.id ?? null : value;
@@ -146,6 +170,11 @@ async function load() {
 watch(
   () => props.issueKey,
   () => {
+    saveSession++;
+    pendingSaves = 0;
+    saveFailed = false;
+    clearTimeout(feedbackTimer);
+    saveFeedback.value = 'idle';
     editingDescription.value = false;
     load();
   },
@@ -156,14 +185,17 @@ watch(
 async function patch(fields: Record<string, unknown>): Promise<boolean> {
   if (!issue.value) return false;
   const key = issue.value.key;
+  const session = beginSave();
   try {
     const updated = await api<IssueDetail>('PATCH', `/issues/${key}`, fields);
     emit('updated', updated);
     if (key === props.issueKey) issue.value = updated;
+    finishSave(session, true);
     return true;
   } catch (e) {
     message.error((e as Error).message);
     if (key === props.issueKey) await load();
+    finishSave(session, false);
     return false;
   }
 }
@@ -247,6 +279,7 @@ const offChange = onChange((e) => {
   if (e.type === 'resync' || (e.key && e.key === key)) stale.value = true;
 });
 onBeforeUnmount(offChange);
+onBeforeUnmount(() => clearTimeout(feedbackTimer));
 
 function reloadStale() {
   refreshSeq.value++;
@@ -267,28 +300,33 @@ async function remove() {
 
 <template>
   <n-spin :show="loading">
-    <div v-if="issue" class="detail">
+    <div v-if="issue" class="detail" :class="{ 'full-page': fullPage }">
       <n-alert v-if="stale" type="info" :show-icon="false" class="stale" data-testid="stale-banner">
         <n-space justify="space-between" align="center">
           <span>這張單有人更新了</span>
           <n-button size="small" @click="reloadStale">重新載入</n-button>
         </n-space>
       </n-alert>
-      <n-space align="center" justify="space-between">
+      <n-space align="center" justify="space-between" class="detail-header">
         <n-space align="center">
+          <span class="header-label">工單</span>
           <button type="button" class="issue-key" :title="`複製 ${issue.key} 連結`" :aria-label="`複製 ${issue.key} 連結`" @click="copyLink">{{ issue.key }}</button>
           <n-select
             :value="issue.type"
             :options="toOptions(TYPE_LABELS)"
             :render-label="renderTypeLabel"
+            :bordered="false"
+            class="type-picker"
             size="small"
-            style="width: 120px"
             :disabled="!auth.canEdit"
             @update:value="(v) => patch({ type: v })"
           />
         </n-space>
         <n-space align="center">
-          <n-button v-if="fullPage" size="small" @click="returnToPanel">
+          <span v-if="saveFeedback !== 'idle'" class="save-feedback" :class="saveFeedback" role="status" aria-live="polite" data-testid="save-feedback">
+            {{ saveFeedback === 'saving' ? '儲存中…' : saveFeedback === 'saved' ? '已儲存' : '儲存失敗' }}
+          </span>
+          <n-button v-if="fullPage" size="small" quaternary @click="returnToPanel">
             <svg class="side-view-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
               <rect x="3" y="4" width="18" height="16" rx="2" />
               <path d="M14 4v16" />
@@ -297,7 +335,7 @@ async function remove() {
           </n-button>
           <n-popconfirm v-if="auth.isAdmin" @positive-click="remove">
             <template #trigger>
-              <n-button size="small" type="error" ghost>刪除</n-button>
+              <n-button size="small" type="error" quaternary>刪除</n-button>
             </template>
             確定刪除 {{ issue.key }}？（可由管理員救回）
           </n-popconfirm>
@@ -308,128 +346,164 @@ async function remove() {
         v-model:value="summaryDraft"
         class="summary"
         maxlength="255"
+        aria-label="工單標題"
+        :bordered="false"
         :readonly="!auth.canEdit"
         @blur="saveSummary"
         @keyup.enter="saveSummary"
       />
 
-      <div class="fields">
-        <label>狀態</label>
-        <n-select
-          :value="issue.status"
-          :options="toOptions(STATUS_LABELS)"
-          :disabled="!auth.canEdit"
-          @update:value="(v) => patch({ status: v })"
-        />
-        <label>優先度</label>
-        <n-select
-          :value="issue.priority"
-          :options="toOptions(PRIORITY_LABELS)"
-          :disabled="!auth.canEdit"
-          @update:value="(v) => patch({ priority: v })"
-        />
-        <template v-if="hasStoryPoints(issue.type)">
-          <label>點數</label>
-          <n-input-number
-            :key="storyPointsSeq"
-            :value="issue.story_points"
-            :update-value-on-input="false"
-            clearable
-            placeholder="未估"
-            data-testid="story-points"
-            :disabled="!auth.canEdit"
-            @update:value="saveStoryPoints"
-          />
-        </template>
-        <label>負責人</label>
-        <div>
-        <n-select
-          :value="issue.assignee_id"
-          aria-label="詳情負責人"
-          :options="assigneeOptions" :render-label="renderPersonLabel"
-          :placeholder="people.nameOf(issue.assignee_id)"
-          filterable
-          :disabled="!auth.canEdit || savingAssignee"
-          clearable
-          @update:value="(v) => setAssignee(v ?? null)"
-        />
+      <div class="detail-content">
+        <section class="metadata">
+          <div class="section-heading">
+            <h4>基本資訊</h4>
+            <span v-if="auth.canEdit" class="muted">欄位變更後自動儲存</span>
+          </div>
+          <div class="fields">
+            <div class="field-row">
+              <label>狀態</label>
+              <n-select
+                :value="issue.status"
+                :options="toOptions(STATUS_LABELS)"
+                :render-label="renderStatusOption"
+                :bordered="false"
+                aria-label="工單狀態"
+                :disabled="!auth.canEdit"
+                @update:value="(v) => patch({ status: v })"
+              />
+            </div>
+            <div class="field-row">
+              <label>優先度</label>
+              <n-select
+                :value="issue.priority"
+                :options="toOptions(PRIORITY_LABELS)"
+                :render-label="renderPriorityOption"
+                :bordered="false"
+                aria-label="工單優先度"
+                :disabled="!auth.canEdit"
+                @update:value="(v) => patch({ priority: v })"
+              />
+            </div>
+            <template v-if="hasStoryPoints(issue.type)">
+              <div class="field-row">
+                <label>點數</label>
+                <n-input-number
+                  :key="storyPointsSeq"
+                  :value="issue.story_points"
+                  :update-value-on-input="false"
+                  :bordered="false"
+                  clearable
+                  placeholder="未估"
+                  data-testid="story-points"
+                  :disabled="!auth.canEdit"
+                  @update:value="saveStoryPoints"
+                />
+              </div>
+            </template>
+            <div class="field-row">
+              <label>負責人</label>
+              <n-select
+                :value="issue.assignee_id"
+                aria-label="詳情負責人"
+                :options="assigneeOptions" :render-label="renderPersonLabel"
+                :placeholder="people.nameOf(issue.assignee_id)"
+                :bordered="false"
+                filterable
+                :disabled="!auth.canEdit || savingAssignee"
+                clearable
+                @update:value="(v) => setAssignee(v ?? null)"
+              />
+            </div>
+            <div class="field-row">
+              <label>回報人</label>
+              <person-label :person-id="issue.reporter_id" />
+            </div>
+            <template v-if="issue.type !== 'epic'">
+              <div class="field-row">
+                <label>父層</label>
+                <n-select
+                  :value="issue.parent_key"
+                  :options="parentOptions"
+                  :bordered="false"
+                  filterable
+                  :clearable="issue.type !== 'subtask'"
+                  placeholder="無"
+                  :disabled="!auth.canEdit"
+                  @update:show="loadParentCandidates"
+                  @update:value="(v) => patch({ parent_key: v ?? null })"
+                />
+              </div>
+            </template>
+            <div class="field-row">
+              <label>到期日</label>
+              <n-date-picker
+                :formatted-value="issue.due_date"
+                value-format="yyyy-MM-dd"
+                type="date"
+                :bordered="false"
+                clearable
+                :disabled="!auth.canEdit"
+                @update:formatted-value="(v: string | null) => patch({ due_date: v })"
+              />
+            </div>
+            <div class="field-row">
+              <label>標籤</label>
+              <n-dynamic-tags :value="issue.labels" :disabled="!auth.canEdit" @update:value="(v: string[]) => patch({ labels: v })" />
+            </div>
+          </div>
+        </section>
+
+        <div class="primary-content">
+          <section>
+            <n-space justify="space-between" align="center">
+              <h4>描述</h4>
+              <n-button v-if="!editingDescription && auth.canEdit" size="tiny" @click="startEditDescription">編輯</n-button>
+            </n-space>
+            <template v-if="editingDescription">
+              <n-input v-model:value="descriptionDraft" type="textarea" :autosize="{ minRows: 6 }" placeholder="支援 Markdown" />
+              <n-space style="margin-top: 8px">
+                <n-button size="small" type="primary" @click="saveDescription">儲存</n-button>
+                <n-button size="small" @click="editingDescription = false">取消</n-button>
+              </n-space>
+            </template>
+            <!-- markdown-it 已跳脫原始 HTML，v-html 只會有它產生的標籤 -->
+            <div v-else-if="issue.description" class="markdown" v-html="descriptionHtml" />
+            <n-empty v-else description="沒有描述" size="small" />
+          </section>
+
+          <section v-if="issue.children.length">
+            <h4>{{ issue.type === 'epic' ? '底下的單' : '子任務' }}（{{ issue.children.length }}）</h4>
+            <n-alert v-if="childPoints" :type="childPoints.matches ? 'success' : 'warning'" :show-icon="false" class="child-points" data-testid="child-points">
+              子任務合計 {{ childPoints.total }} 點／本單 {{ issue.story_points ?? '未估' }}{{ childPoints.matches ? '' : '，對不上' }}
+            </n-alert>
+            <button v-for="c in issue.children" :key="c.key" type="button" class="row child-row" @click="emit('open', c.key)">
+              <span class="key">{{ c.key }}</span>
+              <span class="grow">{{ c.summary }}</span>
+              <span v-if="c.story_points != null" class="muted" title="點數">{{ c.story_points }} 點</span>
+              <n-tag size="small" :type="STATUS_TAG[c.status]">{{ STATUS_LABELS[c.status] }}</n-tag>
+            </button>
+          </section>
+
+          <issue-attachments :issue-key="issue.key" :refresh="refreshSeq" />
+
+          <section>
+            <h4>關聯</h4>
+            <div v-for="l in issue.links" :key="l.id" class="row">
+              <span class="muted">{{ LINK_LABELS[l.type][l.direction === 'outward' ? 0 : 1] }}</span>
+              <button type="button" class="key link-key" @click="emit('open', l.issue.key)">{{ l.issue.key }}</button>
+              <span class="grow">{{ l.issue.summary }}</span>
+              <n-button v-if="auth.canEdit" size="tiny" quaternary @click="removeLink(l.id)">移除</n-button>
+            </div>
+            <n-space v-if="auth.canEdit" style="margin-top: 8px">
+              <n-select v-model:value="newLink.type" :options="linkTypeOptions" size="small" style="width: 130px" />
+              <n-input v-model:value="newLink.target" size="small" placeholder="單號，例如 IINI-12" style="width: 180px" />
+              <n-button size="small" @click="addLink">新增關聯</n-button>
+            </n-space>
+          </section>
+
+          <comment-thread :issue-key="issue.key" :refresh="refreshSeq" />
         </div>
-        <label>回報人</label>
-        <span>{{ people.nameOf(issue.reporter_id) }}</span>
-        <template v-if="issue.type !== 'epic'">
-          <label>父層</label>
-          <n-select
-            :value="issue.parent_key"
-            :options="parentOptions"
-            filterable
-            :clearable="issue.type !== 'subtask'"
-            placeholder="無"
-            :disabled="!auth.canEdit"
-            @update:show="loadParentCandidates"
-            @update:value="(v) => patch({ parent_key: v ?? null })"
-          />
-        </template>
-        <label>到期日</label>
-        <n-date-picker
-          :formatted-value="issue.due_date"
-          value-format="yyyy-MM-dd"
-          type="date"
-          clearable
-          :disabled="!auth.canEdit"
-          @update:formatted-value="(v: string | null) => patch({ due_date: v })"
-        />
-        <label>標籤</label>
-        <n-dynamic-tags :value="issue.labels" :disabled="!auth.canEdit" @update:value="(v: string[]) => patch({ labels: v })" />
       </div>
-
-      <section>
-        <n-space justify="space-between" align="center">
-          <h4>描述</h4>
-          <n-button v-if="!editingDescription && auth.canEdit" size="tiny" @click="startEditDescription">編輯</n-button>
-        </n-space>
-        <template v-if="editingDescription">
-          <n-input v-model:value="descriptionDraft" type="textarea" :autosize="{ minRows: 6 }" placeholder="支援 Markdown" />
-          <n-space style="margin-top: 8px">
-            <n-button size="small" type="primary" @click="saveDescription">儲存</n-button>
-            <n-button size="small" @click="editingDescription = false">取消</n-button>
-          </n-space>
-        </template>
-        <!-- markdown-it 已跳脫原始 HTML，v-html 只會有它產生的標籤 -->
-        <div v-else-if="issue.description" class="markdown" v-html="descriptionHtml" />
-        <n-empty v-else description="沒有描述" size="small" />
-      </section>
-
-      <section v-if="issue.children.length">
-        <h4>{{ issue.type === 'epic' ? '底下的單' : '子任務' }}（{{ issue.children.length }}）</h4>
-        <n-alert v-if="childPoints" :type="childPoints.matches ? 'success' : 'warning'" :show-icon="false" class="child-points" data-testid="child-points">
-          子任務合計 {{ childPoints.total }} 點／本單 {{ issue.story_points ?? '未估' }}{{ childPoints.matches ? '' : '，對不上' }}
-        </n-alert>
-        <div v-for="c in issue.children" :key="c.key" class="row" @click="emit('open', c.key)">
-          <span class="key">{{ c.key }}</span>
-          <span class="grow">{{ c.summary }}</span>
-          <span v-if="c.story_points != null" class="muted" title="點數">{{ c.story_points }} 點</span>
-          <n-tag size="small" :type="STATUS_TAG[c.status]">{{ STATUS_LABELS[c.status] }}</n-tag>
-        </div>
-      </section>
-
-      <issue-attachments :issue-key="issue.key" :refresh="refreshSeq" />
-
-      <section>
-        <h4>關聯</h4>
-        <div v-for="l in issue.links" :key="l.id" class="row">
-          <span class="muted">{{ LINK_LABELS[l.type][l.direction === 'outward' ? 0 : 1] }}</span>
-          <a class="key" @click="emit('open', l.issue.key)">{{ l.issue.key }}</a>
-          <span class="grow">{{ l.issue.summary }}</span>
-          <n-button v-if="auth.canEdit" size="tiny" quaternary @click="removeLink(l.id)">移除</n-button>
-        </div>
-        <n-space v-if="auth.canEdit" style="margin-top: 8px">
-          <n-select v-model:value="newLink.type" :options="linkTypeOptions" size="small" style="width: 130px" />
-          <n-input v-model:value="newLink.target" size="small" placeholder="單號，例如 IINI-12" style="width: 180px" />
-          <n-button size="small" @click="addLink">新增關聯</n-button>
-        </n-space>
-      </section>
-
-      <comment-thread :issue-key="issue.key" :refresh="refreshSeq" />
     </div>
   </n-spin>
 </template>
@@ -438,7 +512,76 @@ async function remove() {
 .detail {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 18px;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+}
+.detail.full-page { max-width: 1120px; }
+.detail-header {
+  min-height: 36px;
+}
+.header-label {
+  color: var(--iini-text-muted);
+  font-size: 12px;
+}
+.type-picker {
+  width: 120px;
+  border-radius: 8px;
+}
+.type-picker :deep(.n-base-selection-label) { background-color: transparent; }
+.detail-content {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  border-top: 1px solid var(--iini-border);
+  padding-top: 20px;
+}
+.metadata {
+  border-bottom: 1px solid var(--iini-border);
+  padding-bottom: 20px;
+}
+.primary-content {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+.primary-content > section + section {
+  border-top: 1px solid var(--iini-border);
+  padding-top: 24px;
+}
+.detail-content :deep(h4) {
+  color: var(--iini-text-strong);
+  font-size: 16px;
+}
+.full-page .detail-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 32px;
+  align-items: start;
+}
+.full-page .metadata {
+  grid-column: 2;
+  grid-row: 1;
+  border-left: 1px solid var(--iini-border);
+  border-bottom: 0;
+  padding-left: 20px;
+  padding-bottom: 0;
+}
+.full-page .primary-content {
+  grid-column: 1;
+  grid-row: 1;
+}
+.section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.section-heading h4 {
+  margin: 0;
 }
 .issue-key {
   border: 0;
@@ -446,7 +589,7 @@ async function remove() {
   background: none;
   color: var(--iini-text-key);
   font: inherit;
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
 }
 .issue-key:hover {
@@ -456,22 +599,56 @@ async function remove() {
 .side-view-icon {
   margin-right: 5px;
 }
+.save-feedback {
+  color: var(--iini-text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.save-feedback.saved { color: var(--iini-accent); }
+.save-feedback.error { color: var(--iini-error); }
 .summary :deep(input) {
-  font-size: 18px;
-  font-weight: 600;
+  font-size: 24px;
+  font-weight: 650;
+  color: var(--iini-text-strong);
+}
+.summary {
+  background-color: transparent;
+  border-bottom: 1px solid transparent;
+}
+.summary:hover { border-bottom-color: var(--iini-border); }
+.summary:focus-within { border-bottom-color: var(--iini-accent); }
+.summary :deep(.n-input-wrapper) {
+  padding: 0 2px;
 }
 .fields {
-  display: grid;
-  grid-template-columns: 72px 1fr;
-  gap: 8px 12px;
-  align-items: center;
+  display: flex;
+  flex-direction: column;
 }
-.fields label {
+.field-row {
+  display: grid;
+  grid-template-columns: 80px minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  min-height: 42px;
+  padding: 4px 8px;
+  margin: 0 -8px;
+  border-radius: 8px;
+}
+.field-row:hover { background: color-mix(in srgb, var(--iini-sunken) 60%, transparent); }
+.field-row > label {
   color: var(--iini-text-muted);
-  font-size: 13px;
+  font-size: 12px;
+}
+.field-row > * { min-width: 0; }
+.field-row :deep(.n-base-selection-label),
+.field-row :deep(.n-base-selection-tags),
+.field-row :deep(.n-input) {
+  background-color: transparent;
 }
 h4 {
-  margin: 0 0 8px;
+  margin: 0 0 12px;
+  color: var(--iini-text-strong);
+  font-size: 16px;
 }
 .child-points {
   margin-bottom: 8px;
@@ -480,8 +657,35 @@ h4 {
   display: flex;
   gap: 8px;
   align-items: center;
-  padding: 4px 0;
+  padding: 7px 8px;
+  border-radius: 6px;
+}
+.child-row {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   cursor: pointer;
+}
+.child-row:hover { background: var(--iini-sunken); }
+.child-row:focus-visible,
+.link-key:focus-visible {
+  outline: 2px solid var(--iini-accent);
+  outline-offset: 2px;
+}
+.link-key {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--iini-text-key);
+  font: inherit;
+  cursor: pointer;
+}
+.link-key:hover {
+  color: var(--iini-accent);
+  text-decoration: underline;
 }
 .key {
   font-family: monospace;
@@ -502,5 +706,17 @@ h4 {
   background: var(--iini-sunken);
   padding: 8px;
   overflow-x: auto;
+}
+@media (max-width: 520px) {
+  .field-row { grid-template-columns: 1fr; gap: 2px; padding: 7px 6px; }
+  .section-heading { flex-wrap: wrap; }
+}
+@media (min-width: 521px) {
+  .full-page .field-row { grid-template-columns: 1fr; gap: 2px; }
+  .full-page .section-heading { flex-wrap: wrap; }
+}
+@media (max-width: 900px) {
+  .full-page .detail-content { display: flex; }
+  .full-page .metadata { border-left: 0; padding-left: 0; }
 }
 </style>

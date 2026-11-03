@@ -4,12 +4,14 @@ import { useRoute, useRouter } from 'vue-router';
 import { NButton, NCheckbox, NDatePicker, NDrawer, NDrawerContent, NEmpty, NInput, NSelect, NSpace, NSpin, NTag, useMessage, useThemeVars } from 'naive-ui';
 
 import { api } from '@/api/client';
-import { PRIORITY_LABELS, STATUS_LABELS, STATUS_TAG, TYPE_LABELS, toOptions, type IssueDetail, type IssuePriority, type IssueSummary } from '@/api/issues';
+import { PRIORITY_LABELS, STATUS_LABELS, TYPE_LABELS, toOptions, type IssueDetail, type IssuePriority, type IssueStatus, type IssueSummary } from '@/api/issues';
 import { BACKLOG, SPRINT_TYPES, toSprintId, type Sprint } from '@/api/sprints';
 import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
 import { liftDrag } from '@/issues/liftDrag';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
+import IssueStatusMenu from '@/issues/IssueStatusMenu.vue';
+import IssuePrioritySelect from '@/issues/IssuePrioritySelect.vue';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import IssueDrawerHeader from '@/issues/IssueDrawerHeader.vue';
 import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
@@ -90,7 +92,6 @@ onMounted(load);
 
 // 優先度高的在前（PRIORITY_LABELS 的順序是 Highest → Lowest），同優先度由舊到新（使用者決定；尚未支援手動排序）
 const PRIORITY_ORDER = Object.keys(PRIORITY_LABELS) as IssuePriority[];
-const priorityOptions = toOptions(PRIORITY_LABELS);
 const byPriority = (a: IssueSummary, b: IssueSummary) =>
   PRIORITY_ORDER.indexOf(a.priority) - PRIORITY_ORDER.indexOf(b.priority) || Number(a.key.slice(5)) - Number(b.key.slice(5));
 // 停在已結束 Sprint 裡的單也算 Backlog（使用者決定），所以判斷「不在任何進行中／未開始的 Sprint」
@@ -173,10 +174,13 @@ function drop(sprintId: number | null) {
 function setPriority(issue: IssueSummary, priority: IssuePriority) {
   if (issue.priority !== priority) void patchRow(issue, { priority });
 }
+function setStatus(issue: IssueSummary, status: IssueStatus) {
+  if (issue.status !== status) void patchRow(issue, { status });
+}
 function setAssignee(issue: IssueSummary, id: number | null) {
   if (issue.assignee_id !== id) void patchRow(issue, { assignee_id: id });
 }
-async function patchRow(issue: IssueSummary, fields: Partial<Pick<IssueSummary, 'sprint_id' | 'priority' | 'assignee_id'>>) {
+async function patchRow(issue: IssueSummary, fields: Partial<Pick<IssueSummary, 'sprint_id' | 'priority' | 'assignee_id' | 'status'>>) {
   if (!auth.canEdit || savingRows.has(issue.key)) return;
   savingRows.add(issue.key);
   editingRow.value = null;
@@ -272,8 +276,8 @@ onBeforeUnmount(offChange);
 
 <template>
   <n-spin :show="loading" :style="{ '--confirm-color': themeVars.warningColor }">
-    <n-space justify="space-between" align="center" style="margin-bottom: 12px">
-      <h2 style="margin: 0">Backlog</h2>
+    <n-space justify="space-between" align="center" class="backlog-heading">
+      <h2>Backlog</h2>
       <n-space v-if="auth.canEdit" align="center">
         <template v-if="selected.size">
           <span class="muted" data-testid="selected-count">已勾選 {{ selected.size }} 張，拖到其他區塊一起移</span>
@@ -283,12 +287,12 @@ onBeforeUnmount(offChange);
         <n-button v-if="auth.isAdmin" @click="createSprint">建立 Sprint</n-button>
       </n-space>
     </n-space>
-    <n-space style="margin-bottom: 12px" data-testid="backlog-filters">
-      <n-select v-model:value="filter.types" :options="typeOptions" multiple clearable placeholder="類型" style="width: 200px" />
-      <n-select v-model:value="filter.statuses" :options="statusOptions" multiple clearable placeholder="狀態" style="width: 220px" />
-      <n-select v-model:value="filter.assignee" :options="assigneeOptions" :render-label="renderPersonLabel" :render-tag="renderPersonTag" aria-label="Backlog 篩選負責人" multiple clearable filterable placeholder="負責人（可多選）" style="min-width: 220px" />
-      <n-select v-model:value="filter.labels" :options="labelOptions" multiple clearable filterable placeholder="標籤" style="width: 200px" />
-    </n-space>
+    <div class="backlog-filters" data-testid="backlog-filters">
+      <n-select v-model:value="filter.types" :options="typeOptions" class="filter-select" multiple clearable placeholder="類型" />
+      <n-select v-model:value="filter.statuses" :options="statusOptions" class="filter-select" multiple clearable placeholder="狀態" />
+      <n-select v-model:value="filter.assignee" :options="assigneeOptions" :render-label="renderPersonLabel" :render-tag="renderPersonTag" class="filter-select assignee-filter" aria-label="Backlog 篩選負責人" multiple clearable filterable placeholder="負責人（可多選）" />
+      <n-select v-model:value="filter.labels" :options="labelOptions" class="filter-select" multiple clearable filterable placeholder="標籤" />
+    </div>
 
     <section
       v-for="sec in sections"
@@ -362,7 +366,7 @@ onBeforeUnmount(offChange);
           @update:checked="(v: boolean) => (v ? selected.add(i.key) : selected.delete(i.key))"
         />
         <span class="key" @click="open(i.key)">{{ i.key }}</span>
-        <issue-type-tag :type="i.type" />
+        <span class="row-type"><issue-type-tag :type="i.type" /></span>
         <span class="summary" @click="open(i.key)">{{ i.summary }}</span>
         <span v-if="i.labels.length" class="labels" data-testid="row-labels" :title="i.labels.join('、')">
           <n-tag v-for="l in [...i.labels].sort(confirmFirst)" :key="l" size="tiny" :type="l === NEEDS_CONFIRM ? 'warning' : 'default'" :strong="l === NEEDS_CONFIRM">{{ l }}</n-tag>
@@ -370,17 +374,17 @@ onBeforeUnmount(offChange);
         <span v-if="i.parent_key" class="parent muted" data-testid="row-parent" :title="parentLabel(i.parent_key)">
           {{ parentLabel(i.parent_key) }}
         </span>
-        <n-select
-          :value="i.priority"
-          :options="priorityOptions"
-          size="small"
-          style="width: 105px"
-          :disabled="!auth.canEdit || savingRows.has(i.key)"
-          @update:show="(open) => rowEditing(`${i.key}:priority`, open)"
+        <issue-priority-select
+          :issue-key="i.key" :priority="i.priority" :disabled="!auth.canEdit" :saving="savingRows.has(i.key)"
           data-testid="row-priority"
-          @update:value="(v: IssuePriority) => setPriority(i, v)"
+          @change="(priority) => setPriority(i, priority)" @editing="(open) => rowEditing(`${i.key}:priority`, open)"
         />
-        <span class="status"><n-tag size="small" :type="STATUS_TAG[i.status]">{{ STATUS_LABELS[i.status] }}</n-tag></span>
+        <span class="status">
+          <issue-status-menu
+            :issue-key="i.key" :status="i.status" :editable="auth.canEdit" :saving="savingRows.has(i.key)"
+            @change="(status) => setStatus(i, status)" @editing="(open) => rowEditing(`${i.key}:status`, open)"
+          />
+        </span>
         <span class="points" title="點數" data-testid="row-points">{{ i.story_points ?? '' }}</span>
         <issue-assignee-select
           :issue-key="i.key" :assignee-id="i.assignee_id" :saving="savingRows.has(i.key)"
@@ -389,8 +393,9 @@ onBeforeUnmount(offChange);
         <n-select
           :value="inBacklog(i) ? BACKLOG : i.sprint_id!"
           :options="moveOptions"
+          :bordered="false"
           size="small"
-          style="width: 150px"
+          class="row-sprint"
           :disabled="!auth.canEdit || savingRows.has(i.key)"
           @update:show="(open) => rowEditing(`${i.key}:sprint`, open)"
           @update:value="(v: number | 'backlog') => move(i, toSprintId(v))"
@@ -419,11 +424,13 @@ onBeforeUnmount(offChange);
 </template>
 
 <style scoped>
+.backlog-heading { margin-bottom: 16px; }
+.backlog-heading h2 { margin: 0; font-size: 22px; }
+.backlog-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 22px; }
+.filter-select { flex: 0 1 180px; min-width: 150px; }
+.assignee-filter { flex-basis: 220px; }
 .section {
-  background: var(--iini-sunken);
-  border-radius: 6px;
-  padding: 12px;
-  margin-bottom: 16px;
+  margin-bottom: 26px;
 }
 .section.over {
   outline: 2px dashed var(--iini-accent);
@@ -432,16 +439,22 @@ onBeforeUnmount(offChange);
   cursor: grab;
 }
 .section-head {
-  margin-bottom: 8px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--iini-border);
 }
 .row {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: var(--iini-card);
-  padding: 6px 8px;
+  min-height: 34px;
+  padding: 5px 8px;
   border-bottom: 1px solid var(--iini-border);
 }
+.row:hover { background: var(--iini-sunken); }
+.row :deep(.n-base-selection-label),
+.row :deep(.n-base-selection-tags) { background-color: transparent; }
+.row :deep(.n-base-selection-label:hover) { background-color: var(--iini-sunken); }
+.row-sprint { width: 150px; flex: 0 0 150px; }
 /* 有「待確認」標籤：左邊一條 warning 色（橘色）邊線，捲動時一眼看得到 */
 .row--confirm {
   box-shadow: inset 4px 0 0 var(--confirm-color);
@@ -455,22 +468,30 @@ onBeforeUnmount(offChange);
   overflow: hidden;
 }
 .key {
+  flex: 0 0 76px;
   font-family: monospace;
   font-size: 12px;
+  color: var(--iini-text-key);
   cursor: pointer;
   white-space: nowrap;
 }
 .summary {
   flex: 1;
+  min-width: 0;
+  color: var(--iini-text-strong);
+  font-weight: 500;
   cursor: pointer;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* 狀態：標籤寬度不一（To Do／IN REVIEW），固定寬度讓前面的優先度下拉各列對齊 */
-.status {
-  width: 92px;
+.row-type {
+  flex: 0 0 76px;
+  display: flex;
+  align-items: center;
 }
+/* 狀態：標籤寬度不一（To Do／IN REVIEW），固定寬度讓前面的優先度下拉各列對齊 */
+.status { width: 108px; flex: 0 0 108px; }
 /* 點數：未估留空，固定寬度讓各列對齊 */
 .points {
   width: 28px;
@@ -490,5 +511,8 @@ onBeforeUnmount(offChange);
 .muted {
   color: var(--iini-text-muted);
   font-size: 12px;
+}
+@media (max-width: 700px) {
+  .filter-select { flex-grow: 1; }
 }
 </style>

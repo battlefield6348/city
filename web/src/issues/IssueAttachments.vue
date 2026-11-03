@@ -141,8 +141,8 @@ function size(n: number) {
     <n-space justify="space-between" align="center">
       <h4>附件（{{ list.length }}）</h4>
       <n-button v-if="auth.canEdit" size="tiny" :loading="uploading" :disabled="uploading" @click="fileInput?.click()">上傳</n-button>
-      <input ref="fileInput" type="file" multiple hidden data-testid="attachment-input" @change="onPick" />
     </n-space>
+    <input ref="fileInput" type="file" multiple hidden data-testid="attachment-input" @change="onPick" />
     <div v-for="a in list" :key="a.id" class="item" :data-attachment="a.id">
       <img v-if="thumbs[a.id]" :src="thumbs[a.id]" :alt="a.filename" class="thumb" />
       <a class="name" @click="download(a)">{{ a.filename }}</a>
@@ -165,8 +165,9 @@ h4 {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 0;
+  padding: 8px 0;
 }
+.item + .item { border-top: 1px solid var(--iini-border); }
 .thumb {
   width: 48px;
   height: 48px;
