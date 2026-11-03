@@ -12,7 +12,7 @@ import (
 )
 
 // Colors 是可選的色票 id，前端依 id 對應淺色／深色主題的實際顏色；
-// 不含橘與紅，避免和錯誤、警示色混淆。
+// 不含橘與紅：醒目只給「待確認」一個標籤（S42 既有邏輯，前端用 warning 加粗），一般標籤才不會看起來像它。
 var Colors = []string{"blue", "sky", "teal", "green", "lime", "purple", "indigo", "pink", "brown", "gray"}
 
 // maxNameLen 與工單標籤的上限一致（每個標籤最多 50 個字）。

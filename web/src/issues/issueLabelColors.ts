@@ -1,4 +1,7 @@
-/** 色票 id，順序與後端 `label.Colors` 一致；實際顏色是 App.vue 的 `--iini-label-<id>-bg／-fg`（淺深色各一組）。 */
+import { NEEDS_CONFIRM } from '@/sprints/filter';
+
+/** 色票 id，順序與後端 `label.Colors` 一致；實際顏色是 App.vue 的 `--iini-label-<id>-bg／-fg`（淺深色各一組）。
+ * 不含橘與紅：醒目只給「待確認」一個標籤（S42 既有邏輯，warning 加粗），一般標籤才不會看起來像它。 */
 export const LABEL_PALETTE = ['blue', 'sky', 'teal', 'green', 'lime', 'purple', 'indigo', 'pink', 'brown', 'gray'] as const;
 export type LabelColorId = (typeof LABEL_PALETTE)[number];
 
@@ -17,8 +20,9 @@ export function autoLabelColor(label: string): LabelColorId {
   return LABEL_PALETTE[hash % LABEL_PALETTE.length]!;
 }
 
-/** 解析標籤要用的色票：有人設過就用設的；否則自動配色。每個標籤一視同仁，沒有特例。 */
-export function resolveLabelColor(label: string, custom: Record<string, string>): LabelColorId {
+/** 解析標籤要用的色票：待確認回 null（用 warning 加粗，不能自選）；有人設過就用設的；否則自動配色。 */
+export function resolveLabelColor(label: string, custom: Record<string, string>): LabelColorId | null {
+  if (label === NEEDS_CONFIRM) return null;
   const set = custom[label];
   return isLabelColor(set) ? set : autoLabelColor(label);
 }

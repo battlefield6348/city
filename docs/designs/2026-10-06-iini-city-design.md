@@ -115,7 +115,7 @@
 
 | S57 | 工單單號複製連結與全頁面檢視 | DONE | S51 | 在任一工單詳情點單號複製可直接開啟的連結；詳情可在側邊面板與全頁面之間切換，從看板、Backlog、城市進入後可返回原面板 | 5a0be06..a9ffdf3 |
 | S58 | 工單標籤與 Backlog 操作改善 | DONE | S51, S57 | 詳情標籤改為搜尋浮層（可複選、搜尋不到可建立），列表與 Backlog 標題旁顯示標籤、點標籤快速篩選；負責人與父層改用共用搜尋浮層、可 hover 直接清除；詳情欄位對齊、面板內返回；Backlog 與 Sprint 區塊可收合、拖曳靠近邊緣自動捲動；細節見 `2026-11-03-issue-ui.md` | 07dca46 |
-| S59 | 標籤顏色自選 | DONE | S58 | 標籤顏色可自選（10 種色票、沒有橘與紅，全站同名標籤同色）；沒設過的依名稱自動配色，待確認與其他標籤一視同仁；有編輯權限的人可改、檢視者唯讀，別人改了即時同步；新增 `label_colors` 資料表與 `GET/PUT /api/labels/colors` | 694fef9.. |
+| S59 | 標籤顏色自選 | DONE | S58 | 標籤顏色可自選（10 種色票、沒有橘與紅，全站同名標籤同色）；沒設過的依名稱自動配色；待確認沿用既有醒目的 warning、不給選；有編輯權限的人可改、檢視者唯讀，別人改了即時同步；新增 `label_colors` 資料表與 `GET/PUT /api/labels/colors` | 694fef9.. |
 
 - 狀態只有 `TODO`、`IN_PROGRESS`、`BLOCKED`、`DONE`；同一時間最多一段 `IN_PROGRESS`
 - 下一段：由上往下第一個 `TODO`，而且它依賴的段落都已 `DONE`。有段落 `BLOCKED` 時先停下來問使用者，不自己跳去做別段
@@ -1179,7 +1179,7 @@ S57 收尾（2026-11-03）：前端 326 項測試與 build 通過；Chromium 驗
 
 ### S59 標籤顏色自選
 
-使用者 2026-11-03 要求標籤配色不要侷限在少數幾色，並決定：顏色全域（同名標籤全站同色）、預設色票約 10 種、有編輯權限的人可以改。後端新增 `label_colors` 資料表（名稱→色票 id；標籤本身仍存 `issues.labels`，不是標籤字典）與 `GET/PUT /api/labels/colors`，前端新增 `stores/labelColors.ts`、共用的 `IssueLabelTag.vue` 與標籤浮層裡的色票選擇器。色票沒有橘與紅（避免和錯誤、警示色混淆）；沒有人設過顏色的標籤依名稱雜湊自動配色（同樣取自這 10 色）；使用者另決定不為「待確認」特別定義標籤顏色，它跟其他標籤一樣可自選。細節與驗證寫在 `docs/designs/2026-11-03-issue-ui.md`。
+使用者 2026-11-03 要求標籤配色不要侷限在少數幾色，並決定：顏色全域（同名標籤全站同色）、預設色票約 10 種、有編輯權限的人可以改。後端新增 `label_colors` 資料表（名稱→色票 id；標籤本身仍存 `issues.labels`，不是標籤字典）與 `GET/PUT /api/labels/colors`，前端新增 `stores/labelColors.ts`、共用的 `IssueLabelTag.vue` 與標籤浮層裡的色票選擇器。色票沒有橘與紅，醒目只給「待確認」一個標籤；沒有人設過顏色的標籤依名稱雜湊自動配色（同樣取自這 10 色）；「待確認」沿用 S42 既有的 warning 加粗、固定不走色票（使用者確認只醒目這一個標籤）。細節與驗證寫在 `docs/designs/2026-11-03-issue-ui.md`。
 
 - **S59-1** 後端：`label_colors` migration、`internal/label`、路由與 realtime 資源 `labels`
   - 驗證：`go vet`、`go test ./internal/label/... ./internal/realtime/...`（測試 DB 連 15433 埠）

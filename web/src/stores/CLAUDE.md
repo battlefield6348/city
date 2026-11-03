@@ -17,4 +17,4 @@ pinia store（setup 寫法）。
 
 `router/index.ts` 的守衛每次換頁呼叫 `ensureUser`；`api/client.ts` 從這裡取 token。
 
-- `labelColors.ts`：`useLabelColorsStore`（S59），`colors`（名稱→色票 id，只有設過的）、`ensure()`（同個頁面生命週期只載一次，失敗會重設才能重試）、`refresh()`、`set(name, color|null)`（伺服器回成功才更新畫面，null＝回到自動配色）、`colorOf(label)`（照 `resolveLabelColor`：設過的用設的，否則自動配色，每個標籤一視同仁）；`onDataChange(refresh, ['labels'])` 別人改了顏色就重抓
+- `labelColors.ts`：`useLabelColorsStore`（S59），`colors`（名稱→色票 id，只有設過的）、`ensure()`（同個頁面生命週期只載一次，失敗會重設才能重試）、`refresh()`、`set(name, color|null)`（伺服器回成功才更新畫面，null＝回到自動配色）、`colorOf(label)`（照 `resolveLabelColor`：待確認回 null 用 warning 加粗，設過的用設的，否則自動配色）；`onDataChange(refresh, ['labels'])` 別人改了顏色就重抓

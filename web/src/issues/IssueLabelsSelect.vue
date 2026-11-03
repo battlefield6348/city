@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
 import { NInput, NPopover, NTag, useMessage, type InputInst } from 'naive-ui';
 import { api } from '@/api/client';
 import type { IssueSummary } from '@/api/issues';
+import { NEEDS_CONFIRM } from '@/sprints/filter';
 import { useLabelColorsStore } from '@/stores/labelColors';
 import IssueLabelTag from './IssueLabelTag.vue';
 import { LABEL_COLOR_NAMES, LABEL_PALETTE, labelColorVars } from './issueLabelColors';
@@ -99,9 +100,9 @@ function create() {
               <issue-label-tag :label="label" />
               <span v-if="value.includes(label)" class="label-check" aria-hidden="true">✓</span>
             </button>
-            <button type="button" class="label-color-btn" :aria-expanded="colorEditing === label"
+            <button v-if="label !== NEEDS_CONFIRM" type="button" class="label-color-btn" :aria-expanded="colorEditing === label"
               :aria-label="`設定「${label}」的顏色`" :title="`設定「${label}」的顏色`" @click="colorEditing = colorEditing === label ? null : label">
-              <span class="label-dot" :style="{ background: labelColorVars(colorStore.colorOf(label)).textColor }" />
+              <span class="label-dot" :style="{ background: colorStore.colorOf(label) ? labelColorVars(colorStore.colorOf(label)!).textColor : 'var(--iini-text-muted)' }" />
             </button>
           </div>
           <div v-if="colorEditing === label" class="label-swatches" role="group" :aria-label="`「${label}」的顏色，全站同名標籤共用`">
