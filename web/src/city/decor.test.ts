@@ -60,7 +60,7 @@ describe('decorSpots', () => {
     expect(b).toEqual(a);
   });
 
-  it('不壓建築占地、不在路上、不靠近紅綠燈與路燈、都在街區內', () => {
+  it('不壓建築占地、不在路上、不靠近紅綠燈與路燈、都在街區內', { timeout: 20_000 }, () => { // 100 座城市，整套平行跑時常超過預設 5 秒
     for (const list of cities(100)) {
       const layout = layoutCity(list);
       for (const s of decorSpots(layout)) {

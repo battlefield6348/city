@@ -337,7 +337,7 @@ describe('traffic', () => {
     expect(tr.cars[1]!.turn?.next ?? tr.cars[1]!.lane).not.toBe(jammed);
   });
 
-  it('20 座城市各跑 300 秒：車身不重疊、沒有車卡住超過 60 秒', () => {
+  it('20 座城市各跑 300 秒：車身不重疊、沒有車卡住超過 60 秒', { timeout: 20_000 }, () => { // 單跑約 3 秒，整套平行跑時常超過預設 5 秒
     let overlaps = 0;
     let longest = 0;
     for (const layout of layouts) {
