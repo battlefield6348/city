@@ -1,8 +1,7 @@
 這個資料夾的模型來自 Poly Pizza（https://poly.pizza）。除了註明 CC0 的，授權都是 CC-BY 3.0（https://creativecommons.org/licenses/by/3.0/），使用時須標示作者。
-載入後有轉正、縮放；客機的紅色塗裝換成航空公司色、直升機把主旋翼切出來轉、摩托車轉 180 度，原始檔未修改。
+載入後有轉正、縮放；直升機把主旋翼切出來轉、摩托車轉 180 度，原始檔未修改。
 
 - helicopter.glb：「Helicopter」by jeremy — https://poly.pizza/m/eb7b31pjGtQ
-- airliner.glb：「very cute airplane」by Akash Rudra — https://poly.pizza/m/3UtIosDm9u-
 - jet.glb：「Jet」by Poly by Google — https://poly.pizza/m/bgUY8zN2Bq9
 - motorcycle.glb：「Motorcycle」by Poly by Google — https://poly.pizza/m/dse64pqMKAR（S43）
 - supercar.glb：「CAR Model」by Ignition Labs — https://poly.pizza/m/5zUWP5UsLg-（S45，CC-BY 3.0）
@@ -14,3 +13,10 @@
   - van.glb：「Pickup Truck」— https://poly.pizza/m/qn4grQgHm8（作者沒有廂型車，放皮卡）
   - hatchback-sports.glb：「Sports Car」— https://poly.pizza/m/OyqKvX9xNh
   - delivery.glb：「Truck」— https://poly.pizza/m/cXw6oiFtZ8
+- 武器（使用者要求全部換成 Poly Pizza；載入後轉成槍管朝前、縮到遊戲裡的長度）：
+  - pistol.glb：「Pistol」by Zsky — https://poly.pizza/m/3To2e7sKmO（CC-BY 3.0）
+  - m4.glb：「M4 Carbine」by AdamKokrito — https://poly.pizza/m/vx8dQfkzNM（CC-BY 3.0，步槍）
+  - awp.glb：「AWP Sniper」by Kyler Swanson — https://poly.pizza/m/fKsTWWhSkqt（CC-BY 3.0，狙擊槍）
+  - rpg.glb：「RPG Launcher」by austincford — https://poly.pizza/m/2qqg9SbrsZ（CC-BY 3.0，火箭筒）
+  - knife.glb：「Knife」by Quaternius — https://poly.pizza/m/N9bfPFP1hr（CC0，不用標示作者）
+  - grenade.glb：「Hand Grenade」by CreativeTrio — https://poly.pizza/m/YWhHlmKOtx（CC0，不用標示作者）

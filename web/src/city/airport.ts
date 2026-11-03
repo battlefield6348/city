@@ -17,7 +17,6 @@ export interface Airport {
   pads: Box[]; // 能走能開的地面（下車處、停機坪、滑行道、跑道、連絡道）
   blocks: { box: Box; height: number; kind: 'terminal' | 'tower' }[]; // 擋人擋車的建築
   stand: Stand; // 可以開的那台停在哪（機頭朝跑道）
-  gates: Stand[]; // 客機的停機位（機頭朝航廈）
   entry: Point; // 聯絡道接進機場那一點（局部 u0 的地方）
   u0: number; // 機場內緣（局部 u）：跑道中心線在 u0 + RUNWAY_U、滑行道在 u0 + TAXI_U
 }
@@ -26,7 +25,6 @@ export const RUNWAY_LENGTH = 90;
 export const RUNWAY_WIDTH = 4;
 export const RUNWAY_U = 30; // 跑道中心線離機場內緣（離滑行道 9.5 比客機翼展 8 寬：滑行中的跟正在降落的翅膀才不會碰到，測試抓到）
 export const TAXI_U = 20.5; // 滑行道中心線離機場內緣
-export const GATE_U = 12; // 停機位離機場內緣
 const GAP = 6; // 高架（含匝道）外框到機場內緣
 const TOWER_HEIGHT = 6;
 const TERMINAL_HEIGHT = 2;
@@ -80,7 +78,6 @@ export function airportAt(side: AirportSide, edge: number, lat: number): Airport
       { box: box(u0 + 0.5, u0 + 2.5, 12, 14), height: TOWER_HEIGHT, kind: 'tower' }
     ],
     stand: at(13, 0, 1, 0),
-    gates: [at(GATE_U, -15, -1, 0), at(GATE_U, 15, -1, 0)],
     entry: world(u0 + 1, vc),
     u0
   };

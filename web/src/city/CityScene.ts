@@ -22,13 +22,12 @@ import { disposeParts, fitMatrix, type ModelPart } from './kitModel';
 import { makeShop, SHOP_HALF_D, SHOP_HALF_W } from './shopModel';
 import { boxMinus, inTrench, inUnderNode, trenchBoxes, TRENCH_LEN, UNDER_DEPTH, underpassesFor, underpassHeight, underpassWalls, type Underpass } from './underpass';
 import type { Airport } from './airport';
-import { AIRLINERS, airlinerAt } from './airliners';
 import { PLAY } from '@/play';
 import { METERS_PER_UNIT } from './phone';
 import { commit, evading, tickWanted, WANTED_NONE, type Crime, type Wanted } from './wanted';
 import { CORNER_RANGE, GHOST_SECONDS, JAM_SECONDS, laneAim, lineClear, PATROLS, waypoint, chaseInput, COP_HP, COP_RUN, copThink, CREW, cruisersFor, DISMOUNT, dismount, SLOW_DOWN, hitChance, RESPAWN_SECONDS as POLICE_RESPAWN, SEE_RANGE, spawnSpot, updateStuck, type Cop, type Cruiser, packPolice, type PoliceView, type PoliceWire } from './police';
 import { applyResidents, createResidents, knockDown, packResidents, relayoutResidents, RESIDENT_MODELS, scare, SCARE, stepResidents, type ResidentState, type ResidentWire, type Residents, type Threat } from './residents';
-import { airlinerKit, makeAirliner, makeSmallPlane, smallPlaneKit, stepGear, type SmallPlane } from './planeModel';
+import { makeSmallPlane, smallPlaneKit, stepGear, type SmallPlane } from './planeModel';
 import { stepPlane, type PlaneInput, type PlaneState } from './plane';
 import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT, highwayFor, highwayHeight, keepOnRoad, MEDIAN, RAMP_WIDTH, ribbonNormal, type Highway } from './highway';
 import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, TREE_SNACKS, VEND_SNACKS, eatSnack, packSnacks, type Snack, type SnackDrop } from './snacks';
@@ -296,7 +295,6 @@ const PILLAR_EVERY = 5; // 高架橋墩的間距
 const RING_PIER = 0.2; // 環線橋墩擋車的半寬（畫出來的底部）
 const FLASH_MIN = 0.5; // 按一下 H 至少亮多久（秒）：別人每 0.1 秒才收一次狀態
 const HEADLIGHT = { side: 0.2, up: 0.14, front: 0.62, size: 0.7 }; // 大燈離車中心左右、離路面、往前多遠，光暈多大（車身 1.2 × 0.6）
-const AIRLINER_COLORS = ['#1f5fa8', '#c0392b']; // 境外客機的尾翼與腰線（兩家航空）
 const PLANE_ENTER = 1.6; // 離小飛機多近可以按 F 上機
 const PLANE_EXIT = 1.2; // 下機站到機身左邊多遠
 // 飛機的追機鏡頭比直升機遠、高、往前下方看（直升機那組太近、平視，飛高了只看到天空）
@@ -435,6 +433,7 @@ async function loadMeshes(loader: GLTFLoader, url: string): Promise<KitMesh[]> {
     if (!(o instanceof THREE.Mesh)) return;
     const src = o.material as THREE.MeshStandardMaterial;
     meshes.push({
+      name: o.name,
       geo: o.geometry.clone().applyMatrix4(o.matrixWorld),
       map: src.map,
       color: src.color.clone(),
@@ -491,15 +490,60 @@ const RELOAD_TILT = 0.7; // 換彈匣時槍沿槍管往側邊翻多少（弧度�
 const RELOAD_RAISE = 0.35; // 槍口抬起多少（弧度）
 const RELOAD_SHIFT = new THREE.Vector3(-0.035, 0.015, 0); // 第一人稱往畫面中間、往上靠（鏡頭座標）；原本往下沉，槍跑出畫面、看不到彈匣
 const MAG_DROP = 0.08; // 彈匣掉多遠（槍自己的座標，放大前）
+// 武器模型（使用者挑的 Poly Pizza 模型，作者見 License.txt）：檔名、繞 y／z 轉多少讓槍管（刀尖）朝 +x、哪個節點是彈匣（換彈時掉出去）；
+// 手槍、狙擊槍的模型彈匣沒分開，換彈只翻槍；手榴彈整顆就是彈匣
+const GUN_MODELS: Record<HeldKind, { file: string; yaw?: number; roll?: number; mag?: string }> = {
+  pistol: { file: 'pistol', yaw: -Math.PI / 2 },
+  rifle: { file: 'm4', mag: 'Mag' },
+  sniper: { file: 'awp', yaw: -Math.PI / 2 },
+  rocket: { file: 'rpg', yaw: -Math.PI / 2, mag: 'Rocket' },
+  knife: { file: 'knife', roll: -Math.PI / 2 },
+  grenade: { file: 'grenade', mag: 'Hand_grenade' }
+};
+let gunKit: Partial<Record<HeldKind, KitMesh[]>> = {}; // 載好的模型已轉正、縮到跟方塊版一樣長、中心對齊，還沒載好的照舊用方塊
+
+// 轉正並縮到方塊版的外框：長度照 x、中心對齊，握把、槍口位置跟原本差不多（HELD_OFFSET、VIEW_OFFSET 不用改）
+function fitGun(gun: HeldKind, meshes: KitMesh[]): KitMesh[] {
+  const { yaw = 0, roll = 0 } = GUN_MODELS[gun];
+  const rot = new THREE.Matrix4().makeRotationZ(roll).multiply(new THREE.Matrix4().makeRotationY(yaw));
+  const box = new THREE.Box3();
+  for (const m of meshes) {
+    m.geo.applyMatrix4(rot).computeBoundingBox();
+    box.union(m.geo.boundingBox!);
+  }
+  const target = new THREE.Box3();
+  for (const [w, h, d, x, y] of GUN_PARTS[gun]) target.union(new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(x, y, 0), new THREE.Vector3(w, h, d)));
+  const s = (target.max.x - target.min.x) / (box.max.x - box.min.x);
+  const from = box.getCenter(new THREE.Vector3());
+  const to = target.getCenter(new THREE.Vector3()).setZ(0);
+  const fit = new THREE.Matrix4().makeTranslation(to.x, to.y, to.z).multiply(new THREE.Matrix4().makeScale(s, s, s)).multiply(new THREE.Matrix4().makeTranslation(-from.x, -from.y, -from.z));
+  for (const m of meshes) m.geo.applyMatrix4(fit);
+  return meshes;
+}
+
 function gunModel(gun: HeldKind, scale = 1.5): THREE.Group {
   const g = new THREE.Group();
-  GUN_PARTS[gun].forEach(([w, h, d, x, y, color], i) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: color ?? (gun === 'pistol' ? '#2f3237' : gun === 'rocket' ? '#4a5a3a' : '#3a3d33') }));
-    m.position.set(x, y, 0);
-    if (i === MAG_PART[gun]) m.name = 'mag';
-    m.castShadow = true;
-    g.add(m);
-  });
+  const kit = gunKit[gun];
+  if (kit) {
+    // 每把自己 clone 幾何、建材質（dropModel 會釋放）；貼圖共用 gunKit 的原件
+    for (const p of kit) {
+      const m = new THREE.Mesh(p.geo.clone(), new THREE.MeshLambertMaterial({ map: p.map, color: p.color }));
+      if (p.name && p.name === GUN_MODELS[gun].mag) m.name = 'mag';
+      m.userData.y0 = 0;
+      m.castShadow = true;
+      g.add(m);
+    }
+    g.userData.kit = true;
+  } else {
+    GUN_PARTS[gun].forEach(([w, h, d, x, y, color], i) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: color ?? (gun === 'pistol' ? '#2f3237' : gun === 'rocket' ? '#4a5a3a' : '#3a3d33') }));
+      m.position.set(x, y, 0);
+      if (i === MAG_PART[gun]) m.name = 'mag';
+      m.userData.y0 = y;
+      m.castShadow = true;
+      g.add(m);
+    });
+  }
   g.scale.setScalar(scale);
   return g;
 }
@@ -543,7 +587,8 @@ function dropModel(scene: THREE.Scene, obj: THREE.Object3D) {
 // 手上的槍（自己與別人共用）：換了才換模型，沒拿槍回 null
 type Held = { gun: HeldKind; obj: THREE.Object3D };
 function swapHeld(scene: THREE.Scene, held: Held | null | undefined, gun: HeldKind | null): Held | null {
-  if (held?.gun === gun) return held;
+  // 模型載好前拿的方塊槍，載好後換成模型
+  if (held?.gun === gun && !!held.obj.userData.kit === !!gunKit[gun]) return held;
   if (held) dropModel(scene, held.obj);
   if (!gun) return null;
   const obj = gunModel(gun, 1);
@@ -1036,6 +1081,7 @@ interface Peer {
 
 // 模型的一個 mesh：節點位移已烘進幾何
 interface KitMesh {
+  name?: string; // glTF 節點名稱（槍的彈匣用）
   geo: THREE.BufferGeometry;
   map: THREE.Texture | null;
   color: THREE.Color;
@@ -1089,8 +1135,8 @@ const SNACK_MODELS: Record<Snack, string> = {
 const VEND_URL = `${import.meta.env.BASE_URL}models/mini-arcade/vending-machine.glb`;
 // 使用者挑的 Poly Pizza 模型（S41 起：直升機、飛機、摩托車、警車、跑車；授權與作者見 License.txt）
 const POLY_URL = `${import.meta.env.BASE_URL}models/poly-pizza/`;
-type AircraftKit = { heli: HeliKit; airliner: ModelPart[]; plane: ModelPart[] };
-const disposeAircraft = (k: AircraftKit) => [k.heli.body, k.heli.rotor, k.airliner, k.plane].forEach(disposeParts);
+type AircraftKit = { heli: HeliKit; plane: ModelPart[] };
+const disposeAircraft = (k: AircraftKit) => [k.heli.body, k.heli.rotor, k.plane].forEach(disposeParts);
 const VEND_SCALE = 0.64;
 const VEND_HEIGHT = 0.48;
 const VEND_SHAKE = 0.25; // 被打一拳晃多久（秒）
@@ -1455,7 +1501,6 @@ export class CityScene {
   private headlightMat = new THREE.SpriteMaterial({ map: this.glowMap, color: '#fff6d8', blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
   private myLights: THREE.Group | null = null;
   private flashUntil = 0; // 按一下 H 至少亮到這時候（秒，performance.now）
-  private airliners: THREE.Group[] = []; // 境外客機（S40-2）
   private flash = new THREE.Sprite(new THREE.SpriteMaterial({ color: '#ffd27a', blending: THREE.AdditiveBlending, depthWrite: false }));
   private flashAge = Infinity;
   private shotProps: { box: Box; top: number; kind: Impact }[] = [];
@@ -1606,16 +1651,21 @@ export class CityScene {
     Promise.all([...CAR_MODELS.map(car), moto])
       .then((all) => this.useKit(Object.fromEntries(VEHICLES.flatMap((m, i) => (all[i] ? [[m, all[i]]] : []))), disposeKit, (k) => (this.carKit = k)))
       .catch((err) => console.error('車的模型載入失敗，路上不畫車', err));
-    Promise.all(['helicopter', 'airliner', 'jet'].map((n) => loadMeshes(loader, `${POLY_URL}${n}.glb`)))
-      .then(([h, a, j]) => {
-        const kit = { heli: heliKit(h!), airliner: airlinerKit(a!), plane: smallPlaneKit(j!) };
-        // 客機跟著重建換；直升機、小飛機只建一次，已經放上去的就地換模型
+    Promise.all(['helicopter', 'jet'].map((n) => loadMeshes(loader, `${POLY_URL}${n}.glb`)))
+      .then(([h, j]) => {
+        const kit = { heli: heliKit(h!), plane: smallPlaneKit(j!) };
+        // 直升機、小飛機只建一次，已經放上去的就地換模型
         this.useKit(kit, disposeAircraft, (k) => {
           this.aircraft = k;
           this.swapAircraft();
         });
       })
       .catch((err) => console.error('飛機模型載入失敗，照舊用基本幾何拼的', err));
+    // 武器模型：載好後重建（武器店櫃台的槍跟著換），手上的槍下一格 swapHeld 換成模型；失敗照舊用方塊
+    const guns = Object.keys(GUN_MODELS) as HeldKind[];
+    Promise.all(guns.map((g) => loadMeshes(loader, `${POLY_URL}${GUN_MODELS[g].file}.glb`).then((m) => fitGun(g, m))))
+      .then((all) => this.useKit(Object.fromEntries(guns.map((g, i) => [g, all[i]!])), disposeKit, (k) => (gunKit = k)))
+      .catch((err) => console.error('武器模型載入失敗，照舊用方塊', err));
     Promise.all(SNACK_KINDS.map((k) => loadMeshes(loader, `${SNACK_URL}${SNACK_MODELS[k]}.glb`)))
       .then((snacks) => {
         // 零食是撿到、掉出來時才建模型，不用重建城市
@@ -5182,8 +5232,7 @@ export class CityScene {
   private animateReload(h: Held) {
     const r = this.reloading;
     const mag = h.obj.getObjectByName('mag');
-    const part = MAG_PART[h.gun];
-    const baseY = part === undefined ? 0 : GUN_PARTS[h.gun][part]![4];
+    const baseY: number = mag?.userData.y0 ?? 0;
     const pose = r?.gun === h.gun ? reloadPose(1 - (r.done - performance.now() / 1000) / RELOAD[h.gun]) : { tilt: 0, mag: 0, magVisible: true };
     if (mag) {
       mag.position.y = baseY - pose.mag * MAG_DROP;
@@ -7012,6 +7061,8 @@ export class CityScene {
     this.dropSuburbs();
     for (const o of this.vendProps) dropModel(this.scene, o);
     if (this.carKit) disposeKit(this.carKit);
+    disposeKit(gunKit);
+    gunKit = {};
     if (this.roadKit) disposeKit(this.roadKit);
     if (this.aircraft) disposeAircraft(this.aircraft);
     this.dropAvatar();
@@ -7319,14 +7370,6 @@ export class CityScene {
 
   // 郊區機場（S40）：地面（停機坪、下車處是水泥，滑行道、跑道是柏油）、跑道標線、航廈（玻璃帷幕的長方塊）、塔台（柱子加玻璃塔頂）
   private addAirport(ap: Airport) {
-    // 境外客機（S40-2）：在 city 群組裡跟機場一起重建，每格 updateAirliners 照電腦時間擺
-    this.airliners = Array.from({ length: AIRLINERS }, (_, i) => {
-      const obj = makeAirliner(AIRLINER_COLORS[i % AIRLINER_COLORS.length]!, this.aircraft?.airliner);
-      obj.rotation.order = 'YXZ';
-      obj.visible = false;
-      this.city.add(obj);
-      return obj;
-    });
     const lambert = (color: string) => new THREE.MeshLambertMaterial({ color });
     const concrete = lambert('#b9b7ae');
     const asphalt = lambert(this.palette.road);
@@ -7360,19 +7403,6 @@ export class CityScene {
       cap.castShadow = true;
       this.city.add(cap);
     }
-  }
-
-  // 境外客機照時間表擺（大家同一個電腦時間，看到的一樣）
-  private updateAirliners(t: number) {
-    const ap = this.highway?.airport;
-    if (!ap) return;
-    this.airliners.forEach((obj, i) => {
-      const p = airlinerAt(ap, i, t);
-      obj.visible = !!p;
-      if (!p) return;
-      obj.position.set(p.x, p.y, p.z);
-      obj.rotation.set(-p.pitch, p.heading, 0); // 機頭朝 +z，往上抬是繞 x 轉負的
-    });
   }
 
   // 山寺園區的山：坡面（坡腳兩角到坡頂兩角）、山頂（坡頂到山的後緣，outline 中間那幾點）與四周落到地面的山壁
@@ -8141,7 +8171,6 @@ export class CityScene {
     const wall = Date.now() / 1000;
     if (PLAY) {
       this.updateSignals(wall);
-      this.updateAirliners(wall);
     }
     // 車照跑：俯瞰、行走、詳細面板開著都一樣（環境，不是單）
     if (this.traffic && this.carGroups.length) {
