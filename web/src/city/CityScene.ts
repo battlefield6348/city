@@ -49,6 +49,7 @@ import { makeShrine, type ShrineModel } from './shrineModel';
 import { makePyramid, type PyramidModel } from './pyramidModel';
 import { stepAir, type Air } from './airborne';
 import { drawCampus } from './campusDecor';
+import { cleaningLine, cleaningMood, dirtSpots, finished, MOOD_EMOJI, pileNear, pilesLeft, progress, startCleaning, sweep, TOOL_REACH, type Cleaning, type Mood } from './cleaning';
 import { pyramidSandAt } from './roadPyramid';
 import { jiaoCups, jiaoOf, ritePose, JIAO_LANDED, JIAO_RELEASE, newSeed, PAPER_IN, PAPER_LAST, packRite, RITE_SPOTS, riteOver, SPOT_RANGE, spotWorld, type Rite, type RiteKind, type RiteSpot, type SpotId } from './rites';
 import { addRiteMats, poseRite } from './riteModel';
@@ -246,6 +247,8 @@ const GROUND_FX: Record<Ground | 'field', { speed: number | null; colors: string
 // 聖地面板開著時的鏡頭（S38）：人物側邊多遠、往後多少、高度、看人物前方多遠，往旁邊轉多少弧度讓人物落在畫面左半邊
 const AUTO_WALK_SECONDS = 2.5; // 走到動作點位最多花幾秒（遠的就走快一點）
 const AUTO_WALK_GIVEUP = 6; // 走這麼久還沒到（被擋住）就直接站過去
+const CLEAN_HAPPY = 8; // 掃完之後 NPC 😊 幾秒（S50-7）
+const CLEAN_PRAY = 20; // 接著 🙏 幾秒，之後恢復
 const DOVE_SECONDS = 5; // 鴿子飛多久消失
 // 臨場模式時用第一人稱的動作：鏡頭跟著頭鞠躬、跪下（使用者要拜拜時第一人稱畫面跟著變化）；擲筊、燒金紙、木魚、念珠主角是道具，照樣第三人稱特寫
 const IMMERSIVE_RITES: RiteKind[] = ['pray', 'pewpray', 'sit', 'pew', 'bow', 'kneel', 'palms', 'incense'];
@@ -943,9 +946,10 @@ export interface CitySceneEvents {
   car: (hint: CarHint) => void;
   shop: () => void; // 在武器店櫃台前按了 E（S35）
   temple: (kind: SiteKind) => void; // 在郊區聖地的平台上按了 E（S38）
-  jiaoLanded: () => void;
-  paperIn: () => void;
-  templeAway: () => void; // 面板開著時走離了那座聖地（S38：CityView 收起面板） // 自己燒的金紙進到金爐、火冒起來了（S38：面板這時才出聲） // 自己擲的筊落地停穩了（S38：面板這時才揭曉結果）
+  jiaoLanded: () => void; // 自己擲的筊落地停穩了（S38：面板這時才揭曉結果）
+  paperIn: () => void; // 自己燒的金紙進到金爐、火冒起來了（S38：面板這時才出聲）
+  templeAway: () => void; // 面板開著時走離了那座聖地（S38：CityView 收起面板）
+  cleaning: (state: { progress: number; left: number; tool: boolean; sweeping: boolean } | null) => void; // 在聖地打掃消通緝的進度（S50-7），不在打掃是 null
   sanctuary: (kind: SiteKind | null) => void; // 走進、開進哪座聖地的平台（S38-6，環境音、收起武器的提示用），離開給 null
   // 死了（開始死亡畫面，S33）給怎麼死的（S36 跳傘摔死另外一種說法）、復活給 null
   death: (cause: DeathCause | null) => void;
@@ -972,7 +976,7 @@ export interface CitySceneEvents {
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
 // shop：站在武器店櫃台前可以按 E（S35）
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
-export type CarHint = 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'shop' | 'plane' | 'flying' | 'temple' | `rite-${SpotId}` | null;
+export type CarHint = 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'shop' | 'plane' | 'flying' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -1217,7 +1221,7 @@ export class CityScene {
   private suburbs: Suburbs | null = null;
   private cityArea: Box | null = null; // 城市（含外圍道路）範圍；郊區、高架另外判斷
   private suburbGroup: THREE.Group | null = null;
-  private npcs = new Map<SiteKind, { root: THREE.Object3D; mixer: THREE.AnimationMixer; bubble: HTMLElement; x: number; z: number; heading: number; lastGreeting: number; turn: number }>();
+  private npcs = new Map<SiteKind, { root: THREE.Object3D; mixer: THREE.AnimationMixer; bubble: HTMLElement; mood: HTMLElement; x: number; z: number; heading: number; lastGreeting: number; turn: number }>();
   private mazu: MazuModel | null = null;
   private incense: number[] = []; // 自己插的每把香（三支）燒到幾秒（performance.now）；只有自己看得到
   private incenseGroup: THREE.Group | null = null;
@@ -2780,7 +2784,7 @@ export class CityScene {
   private updateCarHint() {
     let hint: CarHint = null;
     if (this.mode === 'walk' && !this.flight && !this.paused) {
-      hint = this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? 'ride' : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearShop() ? 'shop' : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() ? 'enter' : null;
+      hint = this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? 'ride' : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearShop() ? 'shop' : this.cleanHint() ? this.cleanHint()! : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() ? 'enter' : null;
     }
     if (hint === this.carHint) return;
     this.carHint = hint;
@@ -5454,11 +5458,144 @@ export class CityScene {
       const bubble = document.createElement('div');
       bubble.className = 'city-bubble';
       bubble.hidden = true;
-      el.append(bubble);
+      // 表情（S50-7）：固定在頭上、跟對話泡泡分開，講話時也看得到
+      const mood = document.createElement('div');
+      mood.className = 'city-npc-mood';
+      mood.hidden = true;
+      el.append(bubble, mood);
       const tag = new CSS2DObject(el);
       tag.position.set(at.x, at.y + AVATAR_HEIGHT + PEER_TAG_GAP, at.z);
       this.suburbGroup.add(root, tag);
-      this.npcs.set(plaza.kind, { root, mixer, bubble, x: at.x, z: at.z, heading: at.heading, lastGreeting: -Infinity, turn: 0 });
+      this.npcs.set(plaza.kind, { root, mixer, bubble, mood, x: at.x, z: at.z, heading: at.heading, lastGreeting: -Infinity, turn: 0 });
+    }
+  }
+
+  // 在聖地打掃消通緝（S50-7）：被通緝時進了哪座園區就開一份打掃（髒東西出現、NPC 生氣），全部掃完清掉通緝
+  private cleaning: Cleaning | null = null;
+  private sweeping = -1; // 正在掃第幾堆
+  private dirt: { group: THREE.Group; piles: THREE.Object3D[]; spots: Point[] } | null = null;
+  private cleanLeft = false; // 掃到一半跑出園區（NPC 已經抱怨過了）
+  private afterClean: { kind: SiteKind; at: number } | null = null; // 掃完之後 NPC 先 😊 再 🙏，之後恢復
+
+  private cleanHint(): CarHint {
+    const c = this.cleaning;
+    if (!c || this.mode !== 'walk' || this.driving || this.sweeping >= 0 || !this.dirt) return null;
+    const npc = this.npcs.get(c.kind);
+    if (!c.tool) return npc && Math.hypot(this.eye.x - npc.x, this.eye.z - npc.z) <= TOOL_REACH ? 'tool' : null;
+    return pileNear(this.dirt.spots, c, this.eye) >= 0 ? 'sweep' : null;
+  }
+
+  // E：在 NPC 旁邊領用具、在髒東西旁邊開始掃那一堆（按一下就開始，走開會中斷、進度保留）；做了回 true
+  private cleanAction(): boolean {
+    const hint = this.cleanHint();
+    const c = this.cleaning;
+    if (!hint || !c || !this.dirt) return false;
+    if (hint === 'tool') {
+      this.cleaning = { ...c, tool: true };
+      this.say(c.kind, cleaningLine(c.kind, 'tool'));
+      return true;
+    }
+    const i = pileNear(this.dirt.spots, c, this.eye);
+    const p = this.dirt.spots[i]!;
+    this.sweeping = i;
+    this.faceRite(Math.atan2(p.x - this.eye.x, p.z - this.eye.z));
+    this.beginRite({ kind: 'sweep', at: Date.now() / 1000, seed: 0, n: 1, plant: false });
+    return true;
+  }
+
+  private dropDirt() {
+    if (this.dirt) dropModel(this.scene, this.dirt.group);
+    this.dirt = null;
+  }
+
+  // 一堆髒東西：幾片落葉、灰塵（照聖地換顏色），掃的時候跟著剩下多少縮小
+  private makeDirt(kind: SiteKind, spots: Point[], y: number) {
+    const group = new THREE.Group();
+    const colors = kind === 'pyramid' ? ['#c9a86a', '#b8945a'] : kind === 'church' ? ['#8d8a80', '#a5a197'] : ['#7a5a2e', '#9a7a3a', '#5f7a35'];
+    const piles = spots.map((p, i) => {
+      const pile = new THREE.Group();
+      for (let k = 0; k < 9; k++) {
+        const a = (k / 9) * Math.PI * 2 + i;
+        const r = 0.08 + (k % 3) * 0.07;
+        const m = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.02 + (k % 2) * 0.015, 0.06), new THREE.MeshLambertMaterial({ color: colors[k % colors.length] }));
+        m.position.set(Math.cos(a) * r, 0.012, Math.sin(a) * r);
+        m.rotation.y = a * 1.7;
+        pile.add(m);
+      }
+      pile.position.set(p.x, y, p.z);
+      group.add(pile);
+      return pile;
+    });
+    this.scene.add(group);
+    this.dirt = { group, piles, spots };
+  }
+
+  private updateCleaning(dt: number) {
+    const now = performance.now();
+    const z = this.suburbs && this.mode === 'walk' ? plazaAt(this.suburbs, this.driving ? this.driving.state : this.eye) : null;
+    // 被通緝時進了園區：開一份打掃
+    if (!this.cleaning && z && this.wanted.stars > 0) {
+      this.cleaning = startCleaning(z.kind, this.wanted.stars);
+      this.cleanLeft = false;
+      this.afterClean = null;
+      this.makeDirt(z.kind, dirtSpots(z), z.y);
+      this.say(z.kind, cleaningLine(z.kind, 'enter'));
+    }
+    let c = this.cleaning;
+    if (c && this.wanted.stars === 0) {
+      // 通緝別的方式沒了（死掉、重新整理狀態）：收掉
+      this.cleaning = c = null;
+      this.sweeping = -1;
+      if (this.rite?.kind === 'sweep') this.rite = null;
+      this.dropDirt();
+    }
+    if (c) {
+      const inside = z?.kind === c.kind;
+      if (!inside && c.tool && progress(c) > 0 && !this.cleanLeft) {
+        this.cleanLeft = true;
+        this.say(c.kind, cleaningLine(c.kind, 'quit'));
+      }
+      if (inside) this.cleanLeft = false;
+      if (this.sweeping >= 0) {
+        if (this.rite?.kind !== 'sweep' || !inside) this.sweeping = -1; // 走開、跳就停（進度保留）
+        else {
+          const half = progress(c) < 0.5;
+          const r = sweep(c, this.sweeping, dt);
+          this.cleaning = c = r.c;
+          if (half && progress(c) >= 0.5) this.say(c.kind, cleaningLine(c.kind, 'half'));
+          if (r.pileDone) {
+            this.sweeping = -1;
+            this.rite = null;
+          }
+        }
+      }
+      this.dirt?.piles.forEach((pile, i) => {
+        const left = 1 - Math.min(1, (c!.swept[i] ?? 0) / c!.need);
+        pile.visible = left > 0.02;
+        pile.scale.setScalar(Math.max(0.05, left));
+      });
+      if (finished(c)) {
+        this.say(c.kind, cleaningLine(c.kind, 'done'));
+        this.afterClean = { kind: c.kind, at: now };
+        this.clearWanted();
+        this.cleaning = c = null;
+        if (this.rite?.kind === 'sweep') this.rite = null; // 收起掃帚
+        this.sweeping = -1;
+        this.dropDirt();
+      }
+    }
+    this.events.cleaning(c ? { progress: progress(c), left: pilesLeft(c), tool: c.tool, sweeping: this.sweeping >= 0 } : null);
+    // NPC 的表情
+    for (const [kind, npc] of this.npcs) {
+      let mood: Mood | null = null;
+      if (c?.kind === kind) mood = this.cleanLeft ? 'meh' : cleaningMood(c);
+      else if (this.afterClean?.kind === kind) {
+        const t = (now - this.afterClean.at) / 1000;
+        mood = t < CLEAN_HAPPY ? 'happy' : t < CLEAN_HAPPY + CLEAN_PRAY ? 'pray' : null;
+        if (!mood) this.afterClean = null;
+      }
+      npc.mood.hidden = !mood;
+      if (mood && npc.mood.textContent !== MOOD_EMOJI[mood]) npc.mood.textContent = MOOD_EMOJI[mood];
     }
   }
 
@@ -5859,6 +5996,7 @@ export class CityScene {
       this.look.unlock();
       this.events.shop();
     }
+    else if (e.code === 'KeyE' && !e.repeat && !this.riteView && this.cleanAction()) e.preventDefault();
     else if (e.code === 'KeyE' && this.riteView) return; // 聖地面板開著（不暫停）時 E 是 CityView 關面板，場景不再開一次
     else if (e.code === 'KeyE' && !e.repeat && this.riteAtSpot()) e.preventDefault();
     else if (e.code === 'KeyE' && !e.repeat && this.nearTemple()) {
@@ -5958,7 +6096,9 @@ export class CityScene {
   // 每格：警察看不看得到你（S56-2 起有警察；現在還沒有，就一直是看不到）
   private updateWanted(dt: number) {
     if (!this.wanted.stars) return;
-    this.wanted = this.mode === 'walk' && this.dead === null ? tickWanted(this.wanted, dt, this.policeSeen) : WANTED_NONE;
+    // 躲在聖地園區裡通緝不會自己退掉（S50-7，使用者決定）：要找 NPC 領用具、把髒東西掃乾淨才清掉（updateCleaning）
+    const hiding = this.wanted.stars > 0 && !!this.refuge();
+    this.wanted = this.mode === 'walk' && this.dead === null ? (hiding ? this.wanted : tickWanted(this.wanted, dt, this.policeSeen)) : WANTED_NONE;
     this.emitWanted();
   }
 
@@ -7731,6 +7871,7 @@ export class CityScene {
     this.updateSnacks(dt);
     this.updateResidents(world);
     this.updateNpcs(world);
+    this.updateCleaning(world);
     this.updatePolice(world);
     this.drawPeerPolice(dt);
     this.updateWanted(dt);

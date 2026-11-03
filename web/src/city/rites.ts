@@ -9,7 +9,8 @@ import type { SiteKind } from './suburbs';
 // bow 站著合掌鞠躬；kneel 跪下拜（山寺）；palms 合掌致意；incense 持香拜（媽祖廟）；jiao 擲筊；
 // sit 盤坐在地上（金字塔打坐）、pew 坐在長椅上合掌（教堂祈禱）、moktak 盤坐敲木魚、beads 盤坐撥念珠（山寺）：一直坐到起身（scene.stopRite）或移動
 // pray 站著合掌低頭祈禱、pewpray 坐在長椅上合掌祈禱（S38 使用者要祈禱跟坐長椅分開）；pew 是坐著、手放腿上
-export const RITE_KINDS = ['bow', 'kneel', 'palms', 'incense', 'jiao', 'sit', 'pew', 'moktak', 'beads', 'pray', 'pewpray', 'paper'] as const;
+export const RITE_KINDS = ['bow', 'kneel', 'palms', 'incense', 'jiao', 'sit', 'pew', 'moktak', 'beads', 'pray', 'pewpray', 'paper', 'sweep'] as const;
+// sweep 拿掃帚掃地（S50-7 打掃消通緝）：一直掃到這堆掃完或移動
 // paper 燒金紙：雙手捧一疊金紙舉到胸前、往前送進金爐口（PAPER_RELEASE 離手），再收回
 export type RiteKind = (typeof RITE_KINDS)[number];
 export const MAX_BOWS = 9; // 一次最多連拜幾拜（別人送的 n 夾到這裡）
@@ -43,6 +44,7 @@ const INCENSE_EDGE = 0.2; // 持香前後合手、放手
 const KNEEL_BOW = 7; // 跪拜一拜：0.9 秒開始俯身、3 秒到底、停到 4.15 秒、6.2 秒回正
 const KNEEL_REST = 0.7; // 兩拜之間停一下
 const KNEEL_IN = 0.8; // 跪下、站起來各幾秒
+export const SWEEP_PERIOD = 1.1; // 掃地左右來回一次幾秒
 const SIT_SECONDS = 3600; // 坐著：最多一小時，平常由起身結束
 const SIT_IN = 0.8; // 坐下、站起來幾秒
 // 盤坐時身體下沉幾成腿長：胯要留在拜墊（約 0.035 高）上面、腿有厚度——0.95 時腿和屁股都埋進地板（使用者回報被地板吃掉）
@@ -82,6 +84,7 @@ export function riteSeconds(r: Pick<Rite, 'kind' | 'n'>): number {
     case 'beads':
     case 'pray':
     case 'pewpray':
+    case 'sweep':
       return SIT_SECONDS;
   }
 }
@@ -145,6 +148,12 @@ export function ritePose(r: Pick<Rite, 'kind' | 'n'>, t: number): RitePose {
       const hands = nr(t / 0.35) * (1 - nr((t - 1.85) / 0.35));
       const w = nr((t - 0.35) / 0.6) * (1 - nr((t - 1.2) / 0.6));
       return { torso: 0.75 * w, head: 0.15 * w, armX: -1.15 * hands, armIn: 0.5 * hands, kneel: 0, sit: 0, seat: 0, weight: edge(t, d), incense: false };
+    }
+    case 'sweep': {
+      // 雙手握掃帚往前下方、彎一點腰，左右來回掃（約 1.1 秒一次）
+      const k = nr(t / 0.4);
+      const sway = Math.sin(t * (Math.PI * 2) / SWEEP_PERIOD);
+      return { ...REST, torso: 0.3 * k, head: 0.2 * k, armX: -0.75 * k, armIn: (0.35 + 0.15 * sway) * k, weight: 1 };
     }
     case 'paper': {
       // 0～0.6 秒捧起來、往前伸到爐口前；送紙時每送一張手腕往前輕輕一推；最後一張進爐後手放下

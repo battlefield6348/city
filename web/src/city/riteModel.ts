@@ -3,7 +3,7 @@
 // 聖地前的拜墊也在這裡畫（sacredModel 的建築本地座標）。
 import * as THREE from 'three';
 
-import { jiaoCups, PAPER_FLY, PAPER_LAST, PAPER_RELEASE, PAPER_SHEETS, PAPER_STAGGER, RITE_SPOTS, riteOver, ritePose, type Rite } from './rites';
+import { jiaoCups, SWEEP_PERIOD, PAPER_FLY, PAPER_LAST, PAPER_RELEASE, PAPER_SHEETS, PAPER_STAGGER, RITE_SPOTS, riteOver, ritePose, type Rite } from './rites';
 import type { SiteKind } from './suburbs';
 
 interface Bones {
@@ -23,6 +23,7 @@ interface RiteRig {
   fish: THREE.Group | null; // 木魚與槌子（敲木魚）
   beads: THREE.Group | null; // 一串念珠（撥念珠）
   paper: THREE.Group | null; // 一疊金紙（燒金紙）
+  broom: THREE.Group | null; // 掃帚（打掃消通緝，S50-7）
   cups: THREE.Group[] | null;
   on: boolean;
 }
@@ -45,7 +46,7 @@ function rigOf(root: THREE.Object3D): RiteRig {
     const get = (n: string) => root.getObjectByName(n);
     const [r, torso, head, armL, armR, legL, legR] = ['root', 'torso', 'head', 'arm-left', 'arm-right', 'leg-left', 'leg-right'].map(get);
     const bones = r && torso && head && armL && armR && legL && legR ? { root: r, torso, head, armL, armR, legL, legR } : null;
-    d.rite = { bones, incense: null, fish: null, beads: null, paper: null, cups: null, on: false };
+    d.rite = { bones, incense: null, fish: null, beads: null, paper: null, broom: null, cups: null, on: false };
   }
   return d.rite;
 }
@@ -126,6 +127,17 @@ function makePaper(): THREE.Group {
   return g;
 }
 
+// 掃帚：竹柄往下（本地 −y），尾端一束褐色掃帚毛
+function makeBroom(): THREE.Group {
+  const g = new THREE.Group();
+  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.3, 5), new THREE.MeshLambertMaterial({ color: '#c9a46a' }));
+  stick.position.y = -0.12;
+  const brush = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.06, 0.025), new THREE.MeshLambertMaterial({ color: '#8a6a3a' }));
+  brush.position.y = -0.28;
+  g.add(stick, brush);
+  return g;
+}
+
 // 念珠：一圈深色木珠加一顆紅色母珠，圈的平面是本地 xy
 function makeBeads(): THREE.Group {
   const g = new THREE.Group();
@@ -199,6 +211,8 @@ export function poseRite(root: THREE.Object3D, rite: Rite | null, now: number, t
     rr.beads = null;
     dropProp(rr.paper);
     rr.paper = null;
+    dropProp(rr.broom);
+    rr.broom = null;
     for (const c of rr.cups ?? []) dropProp(c);
     rr.cups = null;
     return;
@@ -288,6 +302,16 @@ export function poseRite(root: THREE.Object3D, rite: Rite | null, now: number, t
   } else if (rr.paper) {
     dropProp(rr.paper);
     rr.paper = null;
+  }
+
+  // 掃帚（S50-7）：握在兩手間、柄往前下方斜到地上，跟著掃的節奏左右擺
+  if (rite.kind === 'sweep') {
+    if (!rr.broom) root.add((rr.broom = makeBroom()));
+    handsAt(root, b, rr.broom.position);
+    rr.broom.rotation.set(0.9, 0, Math.sin(t * (Math.PI * 2) / SWEEP_PERIOD) * 0.45);
+  } else if (rr.broom) {
+    dropProp(rr.broom);
+    rr.broom = null;
   }
 
   // 擲筊：兩片先在手上，離手後照 jiaoCups 飛、落地翻滾；落定時轉到該朝上的那一面

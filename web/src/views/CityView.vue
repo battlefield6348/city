@@ -158,6 +158,8 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   ride: '你是乘客 · 滑鼠 看四周 · F 下車（直升機在空中是跳機）',
   shop: '按 E 開武器店',
   temple: '按 E 參拜',
+  tool: '按 E 領打掃用具（掃乾淨才能消通緝）',
+  sweep: '按 E 打掃這一堆',
   'rite-censer': '按 E 持香三拜（拜完插進天公爐） · 移動就停',
   'rite-jiao': '按 E 擲筊 · 移動就停',
   'rite-mat': '按 E 跪拜三拜 · 移動就起身'
@@ -248,6 +250,7 @@ onMounted(async () => {
       pendingJiao = null;
     },
     templeAway: () => (templeOpen.value = null),
+    cleaning: (st) => (cleaning.value = st),
     paperIn: () => { paperIn.value++; scene.value?.npcReact('mazu', 'paper'); },
     sanctuary: (k) => {
       sanctuary.value = k;
@@ -348,6 +351,8 @@ const templeOpen = ref<SiteKind | null>(null);
 const sanctuary = ref<SiteKind | null>(null);
 const paperIn = ref(0); // 自己燒的金紙進爐幾次（S38）
 const jiaoLanded = ref(0);
+// 在聖地打掃消通緝（S50-7）：場景的 cleaning 事件；畫面下方血條上面顯示進度
+const cleaning = ref<{ progress: number; left: number; tool: boolean; sweeping: boolean } | null>(null);
 let pendingJiao: ReturnType<typeof jiaoOf>['jiao'] | null = null;
 let pendingQianGo = false;
 function templeGo(spot: string) {
@@ -800,6 +805,10 @@ onBeforeUnmount(offChange);
         </div>
         <div v-if="cityMode === 'walk' && !dead" class="crosshair" data-testid="crosshair" />
         <!-- 血量（S35）：走路時下方中間；被打時整個畫面邊緣閃紅 -->
+        <div v-if="cleaning && cityMode === 'walk' && !dead" class="clean" role="progressbar" aria-label="打掃進度" :aria-valuenow="Math.round(cleaning.progress * 100)" aria-valuemin="0" aria-valuemax="100" data-testid="city-clean">
+          <span>{{ !cleaning.tool ? '先找 NPC 領打掃用具' : cleaning.sweeping ? '打掃中…' : `打掃消通緝：還剩 ${cleaning.left} 堆` }}</span>
+          <span class="clean-bar"><span :style="{ width: `${cleaning.progress * 100}%` }" /></span>
+        </div>
         <div v-if="cityMode === 'walk' && !dead && !piloting" class="hp" role="meter" aria-label="血量" :aria-valuenow="Math.round(hp)" aria-valuemin="0" :aria-valuemax="MAX_HP" data-testid="city-hp">
           <div class="hp-bar" :class="{ 'hp-bar--low': hp <= 40 }" :style="{ width: `${(hp / MAX_HP) * 100}%` }" />
         </div>
@@ -972,6 +981,33 @@ onBeforeUnmount(offChange);
 </template>
 
 <style scoped>
+.clean {
+  position: absolute;
+  left: 50%;
+  bottom: 64px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--iini-overlay);
+  font-size: 13px;
+  pointer-events: none;
+}
+.clean-bar {
+  width: 180px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--iini-border);
+  overflow: hidden;
+}
+.clean-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--iini-accent);
+}
 .city-page {
   display: flex;
   flex-direction: column;
@@ -1458,6 +1494,16 @@ onBeforeUnmount(offChange);
   height: 0;
 }
 /* 頭上的聊天泡泡（S35）：名牌或錨點上方，往上長，下面一個小三角指向說話的人 */
+/* 聖地 NPC 的表情（S50-7）：在頭的右側、一直顯示，不跟頭上的對話泡泡疊在一起（截圖看到疊住） */
+.city-npc-mood {
+  position: absolute;
+  left: calc(50% + 18px);
+  bottom: -34px;
+  font-size: 26px;
+  line-height: 1;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.4));
+}
 .city-bubble {
   position: absolute;
   left: 50%;
