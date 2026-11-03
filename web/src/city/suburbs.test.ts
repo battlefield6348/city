@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { stepAir, type Air } from './airborne';
 import { layoutCity } from './layout';
 import { highwayFor } from './highway';
 import { groundUnder, inCountry, inPolygon, PLAZA, suburbHeight, plantSpots, roadDist, SITE_GROUND, suburbsFor } from './suburbs';
@@ -84,6 +85,36 @@ describe('郊區腹地的植物', () => {
       expect(road, kind).toBeDefined();
       const top = road.pts.reduce((a, b) => (b.y > a.y ? b : a));
       expect(suburbHeight(sb, top), kind).toBeCloseTo(top.y, 1);
+    }
+  });
+
+  it('照場景的路面高度開過去：速度 6 在沙丘頂、拱橋會飛起來，速度 2 不會（S50）', () => {
+    const city = layoutCity(Array.from({ length: 129 }, (_, i) => ({ ...issue(i + 1), parent_key: `E-${i % 12}` })));
+    const sb = suburbsFor(city, highwayFor(city));
+    // 沿著路每格前進 v / 60（照整條路的累積距離走，不是每段各自切格：每段切格時浮點誤差會讓格數進位、車速被減半）
+    const drive = (pts: { x: number; z: number }[], v: number) => {
+      let a: Air | null = null;
+      let flew = false;
+      let k = 0;
+      let into = 0;
+      for (;;) {
+        into += v / 60;
+        while (k + 1 < pts.length && into > Math.hypot(pts[k + 1]!.x - pts[k]!.x, pts[k + 1]!.z - pts[k]!.z)) {
+          into -= Math.hypot(pts[k + 1]!.x - pts[k]!.x, pts[k + 1]!.z - pts[k]!.z);
+          k++;
+        }
+        if (k + 1 >= pts.length) return flew;
+        const p = pts[k]!, q = pts[k + 1]!;
+        const t = into / (Math.hypot(q.x - p.x, q.z - p.z) || 1);
+        a = stepAir(a, suburbHeight(sb, { x: p.x + (q.x - p.x) * t, z: p.z + (q.z - p.z) * t }) ?? 0, 1 / 60).air;
+        flew ||= a.air;
+      }
+    };
+    for (const kind of ['pyramid', 'mazu'] as const) {
+      const z = sb.plazas.find((p) => p.kind === kind)!;
+      const road = sb.roads.find((r) => r.pts.some((p) => p.y > 0.3 && inPolygon(z.area, p)))!;
+      expect(drive(road.pts, 6), `${kind} 速度 6`).toBe(true);
+      expect(drive(road.pts, 2), `${kind} 速度 2`).toBe(false);
     }
   });
 });
