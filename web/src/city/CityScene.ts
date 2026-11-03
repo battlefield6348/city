@@ -3019,7 +3019,7 @@ export class CityScene {
       if (this.highway || this.suburbs) {
         Object.assign(state, scrape(state, this.keep(state, handling.body.w, false, level, before)));
       }
-      const cap = this.suburbs?.plazas.some((z) => pyramidSandAt(z, state)) ? 3 : this.suburbs && GROUND_FX[groundUnder(this.suburbs, state) ?? 'gravel'].speed;
+      const cap = this.suburbs?.plazas.some((z) => pyramidSandAt(z, state)) ? 3 : this.suburbs && !this.paved(state, level) && GROUND_FX[groundUnder(this.suburbs, state) ?? 'gravel'].speed;
       if (cap && Math.abs(state.speed) > cap) state.speed = Math.sign(state.speed) * Math.max(cap, Math.abs(state.speed) - (GRASS_DRAG * dt) / steps);
       d.state = state;
       if (this.highway) level = this.groundAt(state, level);
@@ -3074,7 +3074,7 @@ export class CityScene {
     const f = new THREE.Vector3(Math.sin(d.state.heading), 0, Math.cos(d.state.heading));
     const left = new THREE.Vector3(f.z, 0, -f.x);
     this.addSkids(f, left);
-    const ground = this.suburbs && groundUnder(this.suburbs, d.state);
+    const ground = this.suburbs && !this.paved(d.state, this.feet()) && groundUnder(this.suburbs, d.state);
     if (this.suburbs?.plazas.some((z) => pyramidSandAt(z, d.state))) this.splashMud(dt, f, left, GROUND_FX.desert);
     else if (ground) this.splashMud(dt, f, left, GROUND_FX[ground]);
     // 往前開而且在側滑：鏡頭往行進方向偏，看得到車身打橫；倒車時不偏，不然鏡頭會甩到車頭前面。
@@ -4693,6 +4693,13 @@ export class CityScene {
     if (!s || raised || (base.x === p.x && base.z === p.z)) return base; // 在橋面上時底下的草地不算（不然開出橋面邊就掉下去）
     const alt = pushOntoSuburb(s, p, m, walking);
     return Math.hypot(alt.x - p.x, alt.z - p.z) < Math.hypot(base.x - p.x, base.z - p.z) ? alt : base;
+  }
+
+  // 車輪壓在高架、匝道、交流道道路上（柏油，底下的草地不算；2026-11-03 使用者回報高架上被當草地限速）。
+  // highwayHeight 在全都比腳高時回最低那層，所以要確定是腳下這層，不然高架底下的草地也被當成柏油
+  private paved(p: Point, y: number) {
+    const h = this.highway && highwayHeight(this.highway, p, y);
+    return h != null && h <= y + DECK_LEVEL / 2;
   }
 
   // 開在郊區公路上（不在平台、城市、高架）：不能下車，下了就困在公路上
