@@ -2,6 +2,7 @@
 package label
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"unicode/utf8"
@@ -38,10 +39,14 @@ func abort(c *gin.Context, code int, msg string) {
 	c.AbortWithStatusJSON(code, gin.H{"error": msg})
 }
 
+// reserved 是「待確認」：S42 起它是唯一醒目的標籤，前端的醒目邏輯照名稱判斷，所以不能被改名。
+const reserved = "待確認"
+
 // Register 掛上標籤顏色 API；g 要先掛好登入與檢視者唯讀檢查，所以檢視者只能 GET。
 func Register(g *gin.RouterGroup, db *gorm.DB) {
 	g.GET("/colors", list(db))
 	g.PUT("/colors", set(db))
+	g.POST("/rename", rename(db))
 }
 
 // list 回傳 {名稱: 色票 id}，沒設過顏色的標籤不在裡面。
@@ -97,5 +102,86 @@ func set(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{"name": name, "color": row.Color})
+	}
+}
+
+// rename 把所有工單上的標籤 from 改成 to（S60）。標籤是存在每張單上的字串、沒有獨立字典，所以是一次改掉全部
+// （含已刪除的單，救回時才不會冒出舊名稱）；to 已經有人在用就擋下（409），不自動合併（使用者決定）。
+// 標籤在單上的順序不變；顏色那一列跟著改名。body {"from": "...", "to": "..."}，回 {"from","to","updated"}。
+func rename(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var body struct {
+			From string `json:"from"`
+			To   string `json:"to"`
+		}
+		if err := c.ShouldBindJSON(&body); err != nil {
+			abort(c, http.StatusBadRequest, "格式不正確")
+			return
+		}
+		from, to := strings.TrimSpace(body.From), strings.TrimSpace(body.To)
+		switch {
+		case from == "" || to == "":
+			abort(c, http.StatusBadRequest, "標籤名稱不能空白")
+			return
+		case utf8.RuneCountInString(to) > maxNameLen:
+			abort(c, http.StatusBadRequest, "標籤名稱需為 1 到 50 個字")
+			return
+		case from == to:
+			abort(c, http.StatusBadRequest, "新名稱跟原本一樣")
+			return
+		case from == reserved:
+			abort(c, http.StatusBadRequest, "「待確認」是固定的醒目標籤，不能改名")
+			return
+		}
+		fromJSON, _ := json.Marshal([]string{from})
+		toJSON, _ := json.Marshal([]string{to})
+
+		var updated int64
+		var conflict bool
+		err := db.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM issues WHERE deleted_at IS NULL AND labels @> ?::jsonb)`, string(toJSON)).Scan(&conflict).Error; err != nil || conflict {
+				return err
+			}
+			// 保留順序、同一張單上改名後重複的只留一個
+			res := tx.Exec(`
+UPDATE issues SET labels = (
+	SELECT COALESCE(jsonb_agg(s.e ORDER BY s.o), '[]'::jsonb) FROM (
+		SELECT e, min(ord) AS o FROM (
+			SELECT CASE WHEN t.v = ? THEN ? ELSE t.v END AS e, t.ord
+			FROM jsonb_array_elements_text(issues.labels) WITH ORDINALITY AS t(v, ord)
+		) m GROUP BY e
+	) s
+)
+WHERE labels @> ?::jsonb`, from, to, string(fromJSON))
+			if res.Error != nil {
+				return res.Error
+			}
+			updated = res.RowsAffected
+			// 顏色跟著走：原本有設就搬給新名稱（覆蓋新名稱殘留的舊顏色）
+			var old labelColor
+			if err := tx.Where("name = ?", from).Limit(1).Find(&old).Error; err != nil {
+				return err
+			}
+			if old.Name != "" {
+				if err := tx.Clauses(clause.OnConflict{
+					Columns:   []clause.Column{{Name: "name"}},
+					DoUpdates: clause.Assignments(map[string]any{"color": old.Color, "updated_at": gorm.Expr("now()")}),
+				}).Create(&labelColor{Name: to, Color: old.Color}).Error; err != nil {
+					return err
+				}
+				return tx.Where("name = ?", from).Delete(&labelColor{}).Error
+			}
+			return nil
+		})
+		switch {
+		case err != nil:
+			abort(c, http.StatusInternalServerError, "標籤改名失敗")
+		case conflict:
+			abort(c, http.StatusConflict, "標籤「"+to+"」已經存在，請改用別的名稱")
+		case updated == 0:
+			abort(c, http.StatusNotFound, "找不到使用「"+from+"」的工單")
+		default:
+			c.JSON(http.StatusOK, gin.H{"from": from, "to": to, "updated": updated})
+		}
 	}
 }

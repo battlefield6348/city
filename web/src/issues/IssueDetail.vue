@@ -160,6 +160,11 @@ function finishSave(session: number, success: boolean) {
   if (wait > 0) feedbackTimer = setTimeout(show, wait);
   else show();
 }
+// 標籤改名（S60）在浮層裡已經送到後端、改了所有單；這裡只把目前這張單的畫面換成新名稱
+function onLabelsRenamed(from: string, to: string) {
+  if (!issue.value) return;
+  issue.value = { ...issue.value, labels: [...new Set(issue.value.labels.map((l) => (l === from ? to : l)))] };
+}
 const savingAssignee = ref(false);
 async function setAssignee(value: number | 'self' | null) {
   const id = value === 'self' ? auth.user?.id ?? null : value;
@@ -473,7 +478,7 @@ async function remove() {
             </div>
             <div class="field-row">
               <label>標籤</label>
-              <issue-labels-select :value="issue.labels" :disabled="!auth.canEdit" :saving="saving" @change="(labels) => patch({ labels })" />
+              <issue-labels-select :value="issue.labels" :disabled="!auth.canEdit" :saving="saving" @change="(labels) => patch({ labels })" @renamed="onLabelsRenamed" />
             </div>
           </div>
         </section>

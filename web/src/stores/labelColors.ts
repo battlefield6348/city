@@ -38,6 +38,13 @@ export const useLabelColorsStore = defineStore('labelColors', () => {
     colors.value = next;
   }
 
+  // 標籤改名（S60）：後端一次改掉所有工單上的標籤，顏色那列跟著走；失敗（409 同名、404…）丟出後端訊息
+  async function rename(from: string, to: string) {
+    const res = await api<{ updated: number }>('POST', '/labels/rename', { from, to });
+    await refresh();
+    return res.updated;
+  }
+
   const colorOf = (label: string) => resolveLabelColor(label, colors.value);
-  return { colors, ensure, refresh, set, colorOf };
+  return { colors, ensure, refresh, set, rename, colorOf };
 });

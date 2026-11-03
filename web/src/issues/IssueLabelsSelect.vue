@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
 import { NInput, NPopover, NTag, useMessage, type InputInst } from 'naive-ui';
 import { api } from '@/api/client';
+import { notifyLocalChange } from '@/realtime';
 import type { IssueSummary } from '@/api/issues';
 import { NEEDS_CONFIRM } from '@/sprints/filter';
 import { useLabelColorsStore } from '@/stores/labelColors';
@@ -9,28 +10,74 @@ import IssueLabelTag from './IssueLabelTag.vue';
 import { LABEL_COLOR_NAMES, LABEL_PALETTE, labelColorVars } from './issueLabelColors';
 
 const props = defineProps<{ value: string[]; disabled?: boolean; saving?: boolean }>();
-const emit = defineEmits<{ change: [labels: string[]] }>();
+const emit = defineEmits<{ change: [labels: string[]]; renamed: [from: string, to: string] }>();
 const message = useMessage();
 const available = ref<string[]>([]);
 const loading = ref(false);
 const open = ref(false);
 const colorStore = useLabelColorsStore();
 // 正在選顏色的標籤（展開那一列下方的色票）；savingColor 防止連點
-const colorEditing = ref<string | null>(null);
+const menuLabel = ref<string | null>(null);
 const savingColor = ref(false);
-// 色點＝該標籤實際的底色加字色外框，跟旁邊的標籤一樣的顏色；待確認沒有色點（不給選）
-function dotStyle(label: string) {
-  const id = colorStore.colorOf(label);
-  if (!id) return {};
-  const v = labelColorVars(id);
-  return { background: v.color, borderColor: v.textColor };
+// 改名（S60）：選項選單裡的名稱輸入。改名會一次改掉所有工單上的同名標籤，所以送出前要確認
+const nameDraft = ref('');
+const renameError = ref('');
+const confirmRename = ref(false);
+const renaming = ref(false);
+const counts = ref(new Map<string, number>());
+// 選單在捲動清單底部展開時會被裁掉：展開或出現確認區後，把那一列（含選單）捲到看得見
+let menuRow: HTMLElement | null = null;
+async function revealMenu() {
+  await nextTick();
+  menuRow?.scrollIntoView({ block: 'nearest' });
+}
+function openMenu(label: string, event: MouseEvent) {
+  if (menuLabel.value === label) { menuLabel.value = null; return; }
+  menuRow = (event.currentTarget as HTMLElement).closest('.label-row');
+  void revealMenu();
+  menuLabel.value = label;
+  nameDraft.value = label;
+  renameError.value = '';
+  confirmRename.value = false;
+}
+function askRename(label: string) {
+  const to = nameDraft.value.trim();
+  renameError.value = '';
+  confirmRename.value = false;
+  if (!to || to === label) return;
+  if ([...to].length > 50) { renameError.value = '每個標籤最多 50 個字'; return; }
+  if (allLabels.value.includes(to)) { renameError.value = `已經有「${to}」這個標籤，請改用別的名稱`; return; }
+  confirmRename.value = true;
+  void revealMenu();
+}
+async function doRename(from: string) {
+  const to = nameDraft.value.trim();
+  if (renaming.value || !to) return;
+  renaming.value = true;
+  try {
+    const updated = await colorStore.rename(from, to);
+    available.value = available.value.map((l) => (l === from ? to : l));
+    const next = new Map(counts.value);
+    next.set(to, next.get(from) ?? updated);
+    next.delete(from);
+    counts.value = next;
+    menuLabel.value = null;
+    emit('renamed', from, to);
+    notifyLocalChange('issues');
+    message.success(`已改名，更新了 ${updated} 張單`);
+  } catch (error) {
+    renameError.value = (error as Error).message;
+    confirmRename.value = false;
+  } finally {
+    renaming.value = false;
+  }
 }
 async function setColor(label: string, color: string | null) {
   if (savingColor.value) return;
   savingColor.value = true;
   try {
     await colorStore.set(label, color);
-    colorEditing.value = null;
+    menuLabel.value = null;
   } catch (error) {
     message.error(`無法儲存標籤顏色：${(error as Error).message}`);
   } finally {
@@ -47,7 +94,7 @@ const matches = computed(() => allLabels.value.filter(label => label.toLocaleLow
 const canCreate = computed(() => query.value.length > 0 && !allLabels.value.includes(query.value));
 async function updateOpen(show: boolean) {
   open.value = show;
-  colorEditing.value = null;
+  menuLabel.value = null;
   if (!show) return;
   colorStore.ensure().catch(() => {});
   search.value = '';
@@ -58,7 +105,12 @@ async function updateOpen(show: boolean) {
   try {
     // 不帶列表篩選，取得所有未刪除工單上使用中的標籤，包含其他成員建立的標籤。
     const issues = await api<IssueSummary[]>('GET', '/issues');
-    if (!disposed) available.value = [...new Set(issues.flatMap(issue => issue.labels))];
+    if (!disposed) {
+      available.value = [...new Set(issues.flatMap(issue => issue.labels))];
+      const map = new Map<string, number>();
+      for (const issue of issues) for (const l of issue.labels) map.set(l, (map.get(l) ?? 0) + 1);
+      counts.value = map;
+    }
   } catch (error) {
     if (!disposed) message.error(`無法載入既有標籤：${(error as Error).message}`);
   } finally {
@@ -108,16 +160,30 @@ function create() {
               <span class="label-check" aria-hidden="true">{{ value.includes(label) ? '✓' : '' }}</span>
             </button>
             <span v-if="label === NEEDS_CONFIRM" class="label-color-btn label-color-slot" aria-hidden="true" />
-            <button v-else type="button" class="label-color-btn" :aria-expanded="colorEditing === label"
-              :aria-label="`設定「${label}」的顏色`" :title="`設定「${label}」的顏色`" @click="colorEditing = colorEditing === label ? null : label">
-              <span class="label-dot" :style="dotStyle(label)" />
+            <button v-else type="button" class="label-color-btn" :aria-expanded="menuLabel === label"
+              :aria-label="`編輯「${label}」的名稱與顏色`" :title="`編輯「${label}」的名稱與顏色`" @click="openMenu(label, $event)">
+              <svg class="label-more" viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+                <circle cx="3" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="13" cy="8" r="1.4" />
+              </svg>
             </button>
           </div>
-          <div v-if="colorEditing === label" class="label-swatches" role="group" :aria-label="`「${label}」的顏色，全站同名標籤共用`">
-            <button v-for="id in LABEL_PALETTE" :key="id" type="button" class="swatch" :class="{ on: colorStore.colors[label] === id }"
-              :style="{ background: labelColorVars(id).textColor }" :aria-label="LABEL_COLOR_NAMES[id]" :title="LABEL_COLOR_NAMES[id]"
-              :aria-pressed="colorStore.colors[label] === id" :disabled="savingColor" @click="setColor(label, id)" />
-            <button type="button" class="swatch-auto" :disabled="savingColor || !colorStore.colors[label]" @click="setColor(label, null)">預設</button>
+          <div v-if="menuLabel === label" class="label-menu" role="group" :aria-label="`編輯標籤「${label}」`">
+            <n-input v-model:value="nameDraft" size="small" maxlength="50" :disabled="renaming" :aria-label="`「${label}」的名稱`"
+              placeholder="標籤名稱，Enter 改名" @keydown.enter.prevent="askRename(label)" @keydown.esc.stop="menuLabel = null" />
+            <div v-if="renameError" class="rename-error" role="alert">{{ renameError }}</div>
+            <div v-if="confirmRename" class="rename-confirm" role="alertdialog">
+              <span>要把 {{ counts.get(label) ?? 0 }} 張單上的「{{ label }}」改成「{{ nameDraft.trim() }}」嗎？所有人都會看到；Jira 重新匯入時，匯入進來的單會被還原。</span>
+              <span class="rename-actions">
+                <button type="button" class="rename-ok" :disabled="renaming" @click="doRename(label)">確定改名</button>
+                <button type="button" class="swatch-auto" :disabled="renaming" @click="confirmRename = false">取消</button>
+              </span>
+            </div>
+            <div class="label-swatches" role="group" :aria-label="`「${label}」的顏色，全站同名標籤共用`">
+              <button v-for="id in LABEL_PALETTE" :key="id" type="button" class="swatch" :class="{ on: colorStore.colors[label] === id }"
+                :style="{ background: labelColorVars(id).textColor }" :aria-label="LABEL_COLOR_NAMES[id]" :title="LABEL_COLOR_NAMES[id]"
+                :aria-pressed="colorStore.colors[label] === id" :disabled="savingColor" @click="setColor(label, id)" />
+              <button type="button" class="swatch-auto" :disabled="savingColor || !colorStore.colors[label]" @click="setColor(label, null)">預設</button>
+            </div>
           </div>
         </div>
         <div v-if="!loading && !matches.length && !canCreate" class="labels-empty">尚無標籤，輸入名稱即可建立</div>
@@ -151,7 +217,14 @@ function create() {
 .label-color-btn:focus-visible, .swatch:focus-visible, .swatch-auto:focus-visible { outline: 2px solid var(--iini-accent); outline-offset: 1px; }
 .label-line:hover .label-color-btn, .label-line:focus-within .label-color-btn, .label-color-btn[aria-expanded="true"] { opacity: 1; }
 @media (hover: none) { .label-color-btn { opacity: 1; } }
-.label-dot { box-sizing: border-box; width: 14px; height: 14px; border: 2px solid var(--iini-text-muted); border-radius: 50%; }
+.label-more { color: var(--iini-text-muted); }
+.label-menu { display: flex; flex-direction: column; gap: 6px; padding: 4px 8px 8px; }
+.label-menu .label-swatches { padding: 2px 0 0; }
+.rename-error { color: var(--iini-error); font-size: 12px; }
+.rename-confirm { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px; border: 1px solid var(--iini-border); border-radius: 6px; background: var(--iini-sunken); font-size: 12px; line-height: 1.5; }
+.rename-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.rename-ok { height: 22px; padding: 0 10px; border: 0; border-radius: 11px; background: var(--iini-accent); color: var(--iini-card); font: inherit; font-size: 12px; cursor: pointer; }
+.rename-ok:disabled { opacity: .5; cursor: wait; }
 .label-swatches { display: flex; flex-wrap: nowrap; align-items: center; gap: 5px; padding: 4px 8px 8px; }
 .swatch { flex: none; width: 17px; height: 17px; padding: 0; border: 2px solid transparent; border-radius: 50%; cursor: pointer; }
 .swatch.on { border-color: var(--iini-card); box-shadow: 0 0 0 2px var(--iini-text-strong); }

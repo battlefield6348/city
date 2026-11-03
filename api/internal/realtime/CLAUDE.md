@@ -10,7 +10,7 @@
   - `Authenticator` 回傳帳號 id；token 無效時要回 `ErrUnauthorized`，其他錯誤一律當伺服器出錯
   - 城市多人在線（S32）：前端送 `{"type":"city","data":{...}}`，`data` 是物件才轉發（不是物件、不是 JSON 都略過、不斷線），伺服器補上 `from`（連線編號）、`user`（帳號 id）後發給**其他在城市頁的**連線（`publishExcept`：`city`、`left` 只送給 `inCity` 的連線——送過 city、還沒送 `{"type":"city-leave"}`；不然車流主機每秒十包整個車流會灌到看板、Backlog 頁，連線慢的塞滿 `sendBuffer` 被斷線、重連又整頁重抓，審查抓到），內容不解讀；每條連線用 token bucket 限流（一口氣 `CityBurst` 20 則、每秒補 `cityPerSecond` 20 則，超過的丟掉）；連線結束（任何原因）先 `conn.Close()`、等讀取的 goroutine 結束（`<-done`）才移除並發 `{"type":"left","from":<連線編號>}`——寫入那邊先結束時讀取還活著，可能在 left 之後再轉一則 city，別人又把它加回去
   - `SetKeys(c, keys...)`：handler 補路由上沒有的相關單號（`/comments/:id`、`/attachments/:id` 的那張單、關聯另一端、新建的單與父層、改父層時的新舊父層）
-  - `Middleware()`：修改類請求（非 GET）成功（< 400）後依 `c.FullPath()` 發 `{"type":"changed","resource","key","origin"}`，路由的 `:key` 加 `SetKeys` 的單號去重後每個各發一則（都沒有就發一則不帶 key 的）；origin 截到 64 字元；`resourceOf` 對應 issues / links / comments / attachments / sprints / labels（S59，`/api/labels` 開頭：標籤顏色）/ users（含 `PUT /api/me/color`，S35：別人城市的屋頂顏色要跟著變），登入、改密碼、選角色不通知
+  - `Middleware()`：修改類請求（非 GET）成功（< 400）後依 `c.FullPath()` 發 `{"type":"changed","resource","key","origin"}`，路由的 `:key` 加 `SetKeys` 的單號去重後每個各發一則（都沒有就發一則不帶 key 的）；origin 截到 64 字元；`resourceOf` 對應 issues / links / comments / attachments / sprints / labels（S59，`/api/labels` 開頭：標籤顏色；S60 的 `POST /api/labels/rename` 例外，資源是 issues，Middleware 另發一則不帶單號的 labels）/ users（含 `PUT /api/me/color`，S35：別人城市的屋頂顏色要跟著變），登入、改密碼、選角色不通知
 - `hub_test.go`：登入的連線收得到變更（含 origin、失敗的修改不通知）、沒登入（4401）或逾時（4408）被關閉、訊息太大被擋（1009）、資料庫出錯不當成登入失效（1011）、留言／附件／關聯通知帶單號、city 轉發給別人不回給自己且帶 from／user、不在城市頁或送過 city-leave 的收不到、不合格的 city 略過、8KB 的 city 照常轉發、斷線發 left、限流、改顏色發 users（測試 DB `iini_test_realtime`）
 
 ## 慣例與約束

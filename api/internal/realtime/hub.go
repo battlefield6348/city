@@ -329,6 +329,9 @@ func (h *Hub) Middleware() gin.HandlerFunc {
 		for _, k := range keys {
 			h.Publish(Event{Type: "changed", Resource: res, Key: k, Origin: origin})
 		}
+		if c.FullPath() == "/api/labels/rename" {
+			h.Publish(Event{Type: "changed", Resource: "labels", Origin: origin})
+		}
 	}
 }
 
@@ -341,6 +344,9 @@ func resourceOf(path string) string {
 		return "attachments"
 	case strings.HasSuffix(path, "/links") || strings.Contains(path, "/links/"):
 		return "links"
+	case path == "/api/labels/rename":
+		// 標籤改名（S60）改的是所有工單上的標籤字串，畫面要重抓單；顏色那列跟著走，由 Middleware 另發 labels
+		return "issues"
 	case strings.HasPrefix(path, "/api/issues"):
 		return "issues"
 	case strings.HasPrefix(path, "/api/sprints"):

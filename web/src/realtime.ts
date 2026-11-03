@@ -114,6 +114,12 @@ export function onCity(handler: (e: CityEvent) => void): () => void {
   return () => cityHandlers.delete(handler);
 }
 
+// notifyLocalChange：自己做了會影響很多張單的操作（例如標籤改名）時，通知同一個分頁的頁面重抓；
+// 自己造成的伺服器通知會被 origin 擋掉，所以要自己通知一次。沒帶單號：不會讓詳情面板跳「有人更新了」
+export function notifyLocalChange(resource: string) {
+  handlers.forEach((h) => h({ type: 'changed', resource }));
+}
+
 // onChange 收到別人造成的變更就呼叫 handler；回傳取消訂閱
 export function onChange(handler: (e: ChangeEvent) => void): () => void {
   handlers.add(handler);
