@@ -26,7 +26,7 @@ import { AIRLINERS, airlinerAt } from './airliners';
 import { PLAY } from '@/play';
 import { METERS_PER_UNIT } from './phone';
 import { commit, evading, tickWanted, WANTED_NONE, type Crime, type Wanted } from './wanted';
-import { CORNER_RANGE, GHOST_SECONDS, JAM_SECONDS, laneAim, PATROLS, waypoint, chaseInput, COP_HP, COP_RUN, copThink, CREW, cruisersFor, DISMOUNT, dismount, SLOW_DOWN, hitChance, RESPAWN_SECONDS as POLICE_RESPAWN, SEE_RANGE, spawnSpot, updateStuck, type Cop, type Cruiser, packPolice, type PoliceView, type PoliceWire } from './police';
+import { CORNER_RANGE, GHOST_SECONDS, JAM_SECONDS, laneAim, lineClear, PATROLS, waypoint, chaseInput, COP_HP, COP_RUN, copThink, CREW, cruisersFor, DISMOUNT, dismount, SLOW_DOWN, hitChance, RESPAWN_SECONDS as POLICE_RESPAWN, SEE_RANGE, spawnSpot, updateStuck, type Cop, type Cruiser, packPolice, type PoliceView, type PoliceWire } from './police';
 import { applyResidents, createResidents, knockDown, packResidents, relayoutResidents, RESIDENT_MODELS, scare, SCARE, stepResidents, type ResidentState, type ResidentWire, type Residents, type Threat } from './residents';
 import { airlinerKit, makeAirliner, makeSmallPlane, smallPlaneKit, stepGear, type SmallPlane } from './planeModel';
 import { stepPlane, type PlaneInput, type PlaneState } from './plane';
@@ -139,7 +139,9 @@ const EXIT_SIDE = CAR_HALF_W + PLAYER_RADIUS + 0.1;
 const CHASE_DISTANCE = 2.6;
 const CHASE_HEIGHT = 0.9;
 const RAISED = 0.15; // 腳下高過這個、而且是高架路面：算在匝道或橋面上（照 keepOnRoad 留在路面上）
-const UNDER_CAM_GAP = 0.3; // 在高架底下時鏡頭離橋面底多遠（橋面厚 0.15）
+const UNDER_CAM_GAP = 0.3;
+const EXIT_REACH = 3; // 你在城外時，警車開到出城那點這麼近就直接往你開
+const CLEAR_PAD = 0.45; // 警車直線開過去要留多寬（車身半寬 0.3 加一點） // 在高架底下時鏡頭離橋面底多遠（橋面厚 0.15）
 const CHASE_LOOK_AHEAD = 2;
 const MOTO_CHASE = 0.7; // 騎摩托車時鏡頭距離、高度乘多少（S43：車又矮又小，照汽車的距離整台縮在畫面底下被提示擋住）
 const FOLLOW_NEAR = { back: 2.4, up: 1.1 }; // 跟隨走路、開車的人時鏡頭在他身後多遠、多高（S49）
@@ -6367,6 +6369,11 @@ export class CityScene {
     this.copterRespawn = 0;
   }
 
+  private inCity(p: Point) {
+    const c = this.cityArea;
+    return !!c && p.x >= c.minX && p.x <= c.maxX && p.z >= c.minZ && p.z <= c.maxZ;
+  }
+
   // 一台警車還能不能追（沒被炸爛、還有沒倒的警察）
   private cruiserActive(c: Cruiser) {
     return !c.burnt && this.police.cops.some((p) => p.car === c.id && p.state !== 'down');
@@ -6415,7 +6422,17 @@ export class CityScene {
       // 要開去哪：一律沿路網開（每 0.5 秒重算）
       let goal = P.goals.get(c.id);
       if (!goal || (goal.t -= dt) <= 0) {
-        goal = { ...waypoint(s, target, this.layout?.roads ?? [], goal?.passed ?? null), t: 0.5 };
+        // 追捕時跟你一樣不限路面（使用者要求）：在城外、或直線過去沒被建築、樹、桿子、橋墩擋（留車寬）就直接開向你；
+        // 不然照路網繞（城裡直直切過街區會被樹、路燈卡住）。你在高架上時照舊走路網
+        // 你在城外時，路網只是出城的路：開到離你最近的路上那點（城市邊的外圍道路）就直接往你開出去，不在那裡停
+        const deck = this.onDeck();
+        let free = !deck && (!this.inCity(s) || lineClear(s, target, this.driveBoxes, CLEAR_PAD));
+        let road = free ? null : waypoint(s, target, this.layout?.roads ?? [], goal?.passed ?? null);
+        if (road?.final && !deck && !this.inCity(target)) {
+          if (Math.hypot(road.p.x - s.x, road.p.z - s.z) < EXIT_REACH) [free, road] = [true, null];
+          else road = { ...road, final: false };
+        }
+        goal = free || !road ? { p: target, final: true, t: 0.5 } : { ...road, t: 0.5 };
         P.goals.set(c.id, goal);
       }
       // 開到你旁邊那條路上了（不是在繞路）就煞車、停下來讓警察下車
@@ -6433,7 +6450,7 @@ export class CityScene {
       // 切成小步（同自己開車）：低 FPS 一步 0.1 秒、全速走 0.74，會穿過細的桿子
       let r = { ...s, hit: null as number | null };
       for (let i = 0, n = Math.ceil(dt / DRIVE_STEP); i < n; i++) {
-        const st = drive(r, input, dt / n, this.driveBoxes, this.cityArea ?? this.walkArea, others);
+        const st = drive(r, input, dt / n, this.driveBoxes, this.walkArea, others);
         r = { x: st.x, z: st.z, heading: st.heading, speed: st.speed, slip: st.slip, hit: st.hit };
         if (st.hit !== null) break;
       }
@@ -6478,7 +6495,7 @@ export class CityScene {
       const act = copThink(cop, target, target.onFoot || wrecked, wrecked ? cop : car.state, canSee, dt);
       if (act.run) {
         const step = COP_RUN * dt;
-        const q = moveWithin(cop, act.run.x * step, act.run.z * step, this.walkBoxes, this.cityArea ?? this.walkArea);
+        const q = moveWithin(cop, act.run.x * step, act.run.z * step, this.walkBoxes, this.walkArea);
         cop.x = q.x;
         cop.z = q.z;
       }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { drive, type DriveState } from './drive';
-import { BOARD_RANGE, DISMOUNT, laneAim, packPolice, parsePolice, waypoint, chaseInput, copThink, cruisersFor, dismount, FIRE_EVERY, hitChance, REMOUNT, SHOOT_RANGE, spawnSpot, SPAWN_MAX, SPAWN_MIN, updateStuck, type Cop, type Cruiser } from './police';
+import { BOARD_RANGE, DISMOUNT, laneAim, lineClear, packPolice, parsePolice, waypoint, chaseInput, copThink, cruisersFor, dismount, FIRE_EVERY, hitChance, REMOUNT, SHOOT_RANGE, spawnSpot, SPAWN_MAX, SPAWN_MIN, updateStuck, type Cop, type Cruiser } from './police';
 
 const bounds = { minX: -200, maxX: 200, minZ: -200, maxZ: 200 };
 const cruiser = (s: Partial<DriveState> = {}): Cruiser => ({ id: 1, state: { x: 0, z: 0, heading: 0, speed: 0, slip: 0, ...s }, stuck: 0, reverse: 0, burnt: false });
@@ -69,6 +69,15 @@ describe('警察', () => {
     expect(w.passed).toEqual({ x: 10, z: 0 });
     expect(waypoint({ x: 7.5, z: 0.75 }, { x: 10, z: 9 }, [...roads, { x1: 10, z1: 0, x2: 20, z2: 0 }], w.passed).final).toBe(true);
     expect(waypoint({ x: 7.5, z: 0.75 }, { x: 10, z: 9 }, [...roads, { x1: 10, z1: 0, x2: 20, z2: 0 }]).final).toBe(false);
+  });
+
+  it('直線上沒有東西才算空的（兩側留車寬）', () => {
+    const tree = [{ minX: 4.9, maxX: 5.1, minZ: 0.9, maxZ: 1.1 }];
+    expect(lineClear({ x: 0, z: 0 }, { x: 10, z: 0 }, tree, 0.4)).toBe(true);
+    expect(lineClear({ x: 0, z: 0 }, { x: 10, z: 0 }, tree, 1)).toBe(false);
+    expect(lineClear({ x: 0, z: 0 }, { x: 10, z: 2 }, tree, 0.2)).toBe(false);
+    expect(lineClear({ x: 0, z: 0 }, { x: 4, z: 0.8 }, tree, 0.3)).toBe(true); // 還沒到
+    expect(lineClear({ x: 5, z: -3 }, { x: 5, z: 3 }, tree, 0)).toBe(false); // 垂直線
   });
 
   it('你在走路時會開到 DISMOUNT 以內才停（不會停在減速區外面）', () => {
