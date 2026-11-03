@@ -47,8 +47,10 @@ function toggle(label: string) {
   if ([...label].length > 50) { message.warning('每個標籤最多 50 個字'); return; }
   emit('change', [...props.value, label]);
 }
+// Enter：沒有同名標籤就建立；已有同名標籤就切換它（選取或取消）
 function create() {
-  if (!canCreate.value || props.saving) return;
+  if (!query.value || props.saving) return;
+  if (!canCreate.value && !allLabels.value.includes(query.value)) return;
   toggle(query.value);
 }
 </script>

@@ -30,7 +30,7 @@
 - `IssueAssigneeSelect.vue`：單清單與 Backlog 共用的負責人選擇器，props `issueKey`、`assigneeId`、`saving`；emit `change(id)`、`editing(open)`，由父層 PATCH 與管理即時同步；只列可指派帳號，舊負責人仍顯示姓名與停用／檢視者原因但 disabled。下拉第一項「指派給我」指派目前登入者，已是自己時停用此項，檢視者只顯示名字。
 - `IssueDetail.vue` 的負責人下拉第一項同步提供「指派給我」，`savingAssignee` 避免選人與快捷動作重複送出。
 - S58：`IssueSearchMenu.vue` 是共用單選搜尋浮層（搜尋、選取標記、空結果、清除選項、停用狀態；選取後關閉，Escape 關閉）。`IssueAssigneeSelect.vue` 改用它，詳情／Backlog／單清單負責人選單一致；目前選項排最前，「指派給我」搜尋時也保留（已是自己只停用不隱藏）；負責人與允許清除的父層在 hover／鍵盤聚焦時於箭頭位置顯示 ×、可不展開直接清除（觸控裝置直接顯示 ×）；子任務沒有清除父層入口。
-- S58：`IssueLabelsSelect.vue` 詳情標籤浮層：點選既有標籤複選、再點取消，搜尋不到可建立（Enter 也可）；儲存中暫停選取，避免連續 PATCH 互相覆蓋。候選每次開啟時從未篩選的 `/issues` 彙整未刪除單的標籤（沒有獨立標籤字典）；沿用後端限制每單 20 個、每個 50 字、去前後空白。`IssueLabelFilterTag.vue` 是單清單與 Backlog 標題旁的標籤，點了以該標籤取代標籤篩選、保留其他條件、不開詳情；`issueLabelColors.ts` 是兩者共用的自動配色（沒有可存的標籤顏色）。
+- S58：`IssueLabelsSelect.vue` 詳情標籤浮層：點選既有標籤複選、再點取消，搜尋不到可建立（Enter 也可）；儲存中暫停選取，避免連續 PATCH 互相覆蓋。候選每次開啟時從未篩選的 `/issues` 彙整未刪除單的標籤（沒有獨立標籤字典）；沿用後端限制每單 20 個、每個 50 字、去前後空白。`IssueLabelFilterTag.vue` 是單清單與 Backlog 標題旁的標籤，點了以該標籤取代標籤篩選、保留其他條件、不開詳情；`issueLabelColors.ts` 是兩者共用的自動配色（只用 info／success／default，warning 專給「待確認」；沒有可存的標籤顏色）；搜尋框 Enter 無同名標籤就建立，有完全同名的就切換它。
 - S58：`dragAutoScroll.ts` 拖曳靠近上下邊緣時自動捲動（越近越快，支援內層捲動容器與頁面），drop、dragend 就停並清監聽（不看視窗 blur）（有測試 `dragAutoScroll.test.ts`）；`IssueDrawerHeader.vue` 側邊檢視把返回鈕放在標頭左側。詳情欄位值的左起點一致。細節見 `docs/designs/2026-11-03-issue-ui.md`。
 
 - `IssueTypeTag.vue`：六種工單類型的固定彩色文字標籤，共用於單清單、Backlog、看板、詳情類型選單；顏色取 `App.vue` 的 `--iini-type-*` 淺深色變數，名稱沿用 `TYPE_LABELS`。
