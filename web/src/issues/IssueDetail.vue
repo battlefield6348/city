@@ -132,9 +132,15 @@ let pendingSaves = 0;
 let saveFailed = false;
 let saveSession = 0;
 let feedbackTimer: ReturnType<typeof setTimeout> | undefined;
+// 真的在送出請求（給子元件停用用）；saveFeedback 是畫面上的回饋，轉圈至少顯示 MIN_SAVING_MS，不然一閃而過看不到
+const saving = ref(false);
+const MIN_SAVING_MS = 350;
+let savingShownAt = 0;
 function beginSave() {
   clearTimeout(feedbackTimer);
   pendingSaves++;
+  saving.value = true;
+  if (saveFeedback.value !== 'saving') savingShownAt = Date.now();
   saveFeedback.value = 'saving';
   return saveSession;
 }
@@ -143,11 +149,16 @@ function finishSave(session: number, success: boolean) {
   if (!success) saveFailed = true;
   pendingSaves--;
   if (pendingSaves > 0) return;
-  saveFeedback.value = saveFailed ? 'error' : 'saved';
+  saving.value = false;
+  const result = saveFailed ? 'error' : 'saved';
   saveFailed = false;
-  if (saveFeedback.value === 'saved') {
-    feedbackTimer = setTimeout(() => { saveFeedback.value = 'idle'; }, 2400);
-  }
+  const show = () => {
+    saveFeedback.value = result;
+    if (result === 'saved') feedbackTimer = setTimeout(() => { saveFeedback.value = 'idle'; }, 2400);
+  };
+  const wait = MIN_SAVING_MS - (Date.now() - savingShownAt);
+  if (wait > 0) feedbackTimer = setTimeout(show, wait);
+  else show();
 }
 const savingAssignee = ref(false);
 async function setAssignee(value: number | 'self' | null) {
@@ -187,6 +198,7 @@ watch(
   () => {
     saveSession++;
     pendingSaves = 0;
+    saving.value = false;
     saveFailed = false;
     clearTimeout(feedbackTimer);
     saveFeedback.value = 'idle';
@@ -344,9 +356,6 @@ async function remove() {
           />
         </n-space>
         <n-space align="center">
-          <span v-if="saveFeedback !== 'idle'" class="save-feedback" :class="saveFeedback" role="status" aria-live="polite" data-testid="save-feedback">
-            {{ saveFeedback === 'saving' ? '儲存中…' : saveFeedback === 'saved' ? '已儲存' : '儲存失敗' }}
-          </span>
           <n-button v-if="fullPage" size="small" quaternary @click="returnToPanel">
             <svg class="side-view-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
               <rect x="3" y="4" width="18" height="16" rx="2" />
@@ -378,7 +387,20 @@ async function remove() {
         <section class="metadata">
           <div class="section-heading">
             <h4>基本資訊</h4>
-            <span v-if="auth.canEdit" class="muted">欄位變更後自動儲存</span>
+            <span v-if="auth.canEdit" class="autosave-note">
+              <span class="muted">欄位變更後自動儲存</span>
+          <span class="save-slot">
+            <span v-if="saveFeedback !== 'idle'" class="save-feedback" :class="saveFeedback" role="status" aria-live="polite" data-testid="save-feedback"
+              :title="saveFeedback === 'saving' ? '儲存中' : saveFeedback === 'saved' ? '已儲存' : '儲存失敗，已還原'">
+              <svg class="save-icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle v-if="saveFeedback === 'saving'" class="save-spinner" cx="8" cy="8" r="6" />
+                <path v-else-if="saveFeedback === 'saved'" class="save-check" d="M3.5 8.5l3 3 6-6.5" />
+                <path v-else class="save-cross" d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+              </svg>
+              <span class="save-text">{{ saveFeedback === 'saving' ? '儲存中' : saveFeedback === 'saved' ? '已儲存' : '儲存失敗' }}</span>
+            </span>
+          </span>
+            </span>
           </div>
           <div class="fields">
             <div class="field-row">
@@ -433,7 +455,7 @@ async function remove() {
               <div class="field-row">
                 <label>父層</label>
                 <issue-search-menu :key="issue.key" :value="issue.parent_key" :options="parentOptions" label="父層"
-                  :clearable="issue.type !== 'subtask'" :disabled="!auth.canEdit" :saving="saveFeedback === 'saving'"
+                  :clearable="issue.type !== 'subtask'" :disabled="!auth.canEdit" :saving="saving"
                   @editing="loadParentCandidates" @change="(value) => patch({ parent_key: value })" />
               </div>
             </template>
@@ -451,7 +473,7 @@ async function remove() {
             </div>
             <div class="field-row">
               <label>標籤</label>
-              <issue-labels-select :value="issue.labels" :disabled="!auth.canEdit" :saving="saveFeedback === 'saving'" @change="(labels) => patch({ labels })" />
+              <issue-labels-select :value="issue.labels" :disabled="!auth.canEdit" :saving="saving" @change="(labels) => patch({ labels })" />
             </div>
           </div>
         </section>
@@ -603,13 +625,58 @@ async function remove() {
 .side-view-icon {
   margin-right: 5px;
 }
+/* 儲存回饋放在「欄位變更後自動儲存」右邊；位置固定，圖示出現消失不會推動別的元件（只有失敗時多一段文字） */
+.autosave-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.save-slot {
+  display: inline-flex;
+  align-items: center;
+  min-width: 16px;
+}
+/* 儲存回饋：轉圈 → 打勾（描線動畫）→ 淡出；失敗是叉叉。文字只在失敗時顯示，其餘靠圖示與 title／aria-live */
 .save-feedback {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   color: var(--iini-text-muted);
   font-size: 12px;
   white-space: nowrap;
+  animation: save-fade-in 0.15s ease-out;
 }
-.save-feedback.saved { color: var(--iini-accent); }
+.save-feedback.saved { color: var(--iini-accent); animation: save-fade-in 0.15s ease-out, save-fade-out 0.4s ease-in 2s forwards; }
 .save-feedback.error { color: var(--iini-error); }
+.save-feedback:not(.error) .save-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.save-spinner {
+  stroke-dasharray: 22 16;
+  transform-origin: 8px 8px;
+  animation: save-spin 0.8s linear infinite;
+}
+.save-check {
+  stroke-dasharray: 14;
+  stroke-dashoffset: 14;
+  animation: save-draw 0.3s ease-out forwards;
+}
+.save-cross {
+  stroke-dasharray: 20;
+  stroke-dashoffset: 20;
+  animation: save-draw 0.25s ease-out forwards;
+}
+@keyframes save-spin { to { transform: rotate(360deg); } }
+@keyframes save-draw { to { stroke-dashoffset: 0; } }
+@keyframes save-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes save-fade-out { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .save-feedback, .save-spinner, .save-check, .save-cross { animation: none; stroke-dashoffset: 0; }
+}
 .summary :deep(input) {
   font-size: 24px;
   font-weight: 650;
