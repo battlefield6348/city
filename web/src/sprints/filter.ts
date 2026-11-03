@@ -40,6 +40,12 @@ export function matchesFilter(
   return matchesAssignee(i.assignee_id, f.assignee, me);
 }
 
+/** 還原篩選後的負責人要再過濾一次：沒有編輯權限的人不能選「我的」（按鈕被藏起來，會卡在空畫面），
+ * 成員清單裡已經沒有的帳號也丟掉。 */
+export function pruneAssignee(selected: AssigneeFilter, canEdit: boolean, validIds: ReadonlySet<number>): AssigneeFilter {
+  return selected.filter((v) => (v === 'me' ? canEdit : typeof v !== 'number' || validIds.has(v)));
+}
+
 export const emptyBacklogFilter = (): BacklogFilter => ({ q: '', types: [], statuses: [], assignee: [], labels: [] });
 
 /** 還原存在 localStorage 的篩選：欄位型別不對、選項已不存在的就丟掉，壞掉的資料不能讓頁面出錯。 */

@@ -60,7 +60,7 @@ curl -s -X POST "$IINI_URL/api/issues" -H "Authorization: Bearer $IINI_TOKEN" -H
 | `POST /api/issues` | 開單。必填 `type`、`summary`；選填 `description`、`status`（預設 `todo`）、`priority`（預設 `medium`）、`parent_key`、`assignee_id`、`labels`（字串陣列）、`due_date`（`YYYY-MM-DD`）、`sprint_id`、`story_points`（0～999、最多一位小數，大型工作不能填；子任務的點數不另算進 Sprint 總點數）。回應是新單，含 `key` |
 | `PATCH /api/issues/IINI-12` | 改單，只送要改的欄位（欄位同上，另有 `type`）。`parent_key`、`assignee_id`、`due_date`、`story_points`、`sprint_id` 送 `null` 是清空；`type` 改成 `epic` 時點數自動清空 |
 | `PUT /api/labels/colors` | 設定標籤顏色（同名標籤全站同色），`{"name": "前端", "color": "teal"}`；`color` 送 `null` 回到預設灰色。顏色不在上面的色票裡、名稱空白或超過 50 個字回 400；唯讀 token 與檢視者回 403 |
-| `POST /api/labels/rename` | 標籤改名，`{"from": "前端", "to": "網頁"}`：一次改掉**所有**工單（含已刪除的）上的同名標籤，順序不變，顏色跟著走，回 `{"from","to","updated"}`（`updated` 是改到的單數）。新名稱已經有人用回 409（不自動合併）；「待確認」不能改名、新舊名稱相同、名稱空白或超過 50 個字回 400；沒有單在用 `from` 回 404；唯讀 token 與檢視者回 403。注意：Jira 重新匯入時，匯入進來的單的標籤會被 Jira 的值覆蓋，改過的名稱會被還原 |
+| `POST /api/labels/rename` | 標籤改名，`{"from": "前端", "to": "網頁"}`：一次改掉**所有**工單（含已刪除的）上的同名標籤，順序不變，顏色跟著走，回 `{"from","to","updated"}`（`updated` 是改到的單數）。新名稱已經有人用回 409（不自動合併）；「待確認」不能改名、也不能改成「待確認」、新舊名稱相同、名稱空白或超過 50 個字回 400；沒有單在用 `from` 回 404；唯讀 token 與檢視者回 403。注意：Jira 重新匯入時，匯入進來的單的標籤會被 Jira 的值覆蓋，改過的名稱會被還原 |
 | `POST /api/issues/IINI-12/comments` | 留言，`{"body": "Markdown 內容"}` |
 | `POST /api/issues/IINI-12/links` | 加關聯，`{"type": "blocks", "target_key": "IINI-30"}`（IINI-12 blocks IINI-30） |
 

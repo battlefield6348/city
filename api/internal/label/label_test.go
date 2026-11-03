@@ -212,9 +212,12 @@ func TestRenameRules(t *testing.T) {
 	if code := rename(viewer, "A", "C"); code != http.StatusForbidden {
 		t.Errorf("檢視者不能改名，應回 403，實際 %d", code)
 	}
-	// 可以改成待確認（等於貼上那個醒目標籤），這不被擋
-	if code := rename(token, "A", "待確認"); code != http.StatusConflict {
-		t.Errorf("待確認已有人用，改過去也是衝突，應回 409，實際 %d", code)
+	// 也不能改成待確認：等於把這些單全標成待確認，之後 UI 回不去
+	if code := rename(token, "A", "待確認"); code != http.StatusBadRequest {
+		t.Errorf("不能改成待確認，應回 400，實際 %d", code)
+	}
+	if code := rename(token, "B", "待確認"); code != http.StatusBadRequest {
+		t.Errorf("待確認沒人用時也不能改過去，應回 400，實際 %d", code)
 	}
 }
 
@@ -235,5 +238,21 @@ func TestRenameDedupesAndIncludesDeleted(t *testing.T) {
 	e.DB.Raw(`SELECT labels::text FROM issues WHERE deleted_at IS NOT NULL LIMIT 1`).Scan(&labels)
 	if labels != `["new"]` {
 		t.Fatalf("已刪除的單也要改名且去掉重複，實際 %s", labels)
+	}
+}
+
+func TestRenameDropsStaleColorOfNewName(t *testing.T) {
+	e := testutil.NewEnv(t, "label")
+	e.SeedUser("ruby", "ruby-pass", user.RoleMember)
+	token := e.Login("ruby", "ruby-pass")
+	createIssue(t, e, token, []string{"bar"})
+	// foo 曾經設過顏色、後來沒有任何單在用，那一列還留著
+	e.Do("PUT", "/api/labels/colors", token, map[string]any{"name": "foo", "color": "pink"})
+
+	if w := e.Do("POST", "/api/labels/rename", token, map[string]any{"from": "bar", "to": "foo"}); w.Code != http.StatusOK {
+		t.Fatalf("改名應回 200，實際 %d: %s", w.Code, w.Body)
+	}
+	if m := getColors(t, e, token); len(m) != 0 {
+		t.Fatalf("bar 沒設過顏色，改名成 foo 後不該繼承舊顏色，實際 %v", m)
 	}
 }

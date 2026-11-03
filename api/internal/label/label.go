@@ -132,6 +132,10 @@ func rename(db *gorm.DB) gin.HandlerFunc {
 		case from == reserved:
 			abort(c, http.StatusBadRequest, "「待確認」是固定的醒目標籤，不能改名")
 			return
+		case to == reserved:
+			// 改成待確認等於把這些單全部標成待確認，而且之後 UI 不給改名改色、回不去
+			abort(c, http.StatusBadRequest, "「待確認」是固定的醒目標籤，不能改成這個名稱")
+			return
 		}
 		fromJSON, _ := json.Marshal([]string{from})
 		toJSON, _ := json.Marshal([]string{to})
@@ -157,7 +161,11 @@ WHERE labels @> ?::jsonb`, from, to, string(fromJSON))
 				return res.Error
 			}
 			updated = res.RowsAffected
-			// 顏色跟著走：原本有設就搬給新名稱（覆蓋新名稱殘留的舊顏色）
+			// 新名稱殘留的舊顏色（標籤沒人用時顏色列不會刪）要清掉，不然沒設過顏色的標籤改名後會憑空有色
+			if err := tx.Where("name = ?", to).Delete(&labelColor{}).Error; err != nil {
+				return err
+			}
+			// 顏色跟著走：原本有設就搬給新名稱
 			var old labelColor
 			if err := tx.Where("name = ?", from).Limit(1).Find(&old).Error; err != nil {
 				return err

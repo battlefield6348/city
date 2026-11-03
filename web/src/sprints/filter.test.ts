@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { matchesFilter, needsConfirm, parseBacklogFilter, type BacklogFilter } from './filter';
+import { matchesFilter, needsConfirm, parseBacklogFilter, pruneAssignee, type BacklogFilter } from './filter';
 
 const issue = { key: 'IINI-12', summary: '會員登入頁', type: 'story', status: 'in_progress', assignee_id: 7, labels: ['待確認', 'P0'] } as const;
 const none: BacklogFilter = { q: '', types: [], statuses: [], assignee: [], labels: [] };
@@ -80,6 +80,17 @@ describe('parseBacklogFilter', () => {
   });
   it('欄位不是陣列時當作沒選', () => {
     expect(parseBacklogFilter({ types: 'bug', labels: { a: 1 } })).toEqual(none);
+  });
+});
+
+describe('pruneAssignee', () => {
+  const valid = new Set([7, 8]);
+  it('沒有編輯權限的人丟掉「我的」，不然按鈕被藏起來會卡在空畫面', () => {
+    expect(pruneAssignee(['me', 7, 'none'], false, valid)).toEqual([7, 'none']);
+    expect(pruneAssignee(['me', 7], true, valid)).toEqual(['me', 7]);
+  });
+  it('不在成員清單裡的帳號丟掉，未指派保留', () => {
+    expect(pruneAssignee([7, 99, 'none'], true, valid)).toEqual([7, 'none']);
   });
 });
 

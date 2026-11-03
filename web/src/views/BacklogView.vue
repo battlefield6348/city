@@ -17,7 +17,7 @@ import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import IssueDrawerHeader from '@/issues/IssueDrawerHeader.vue';
 import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
 import StartSprintModal from '@/sprints/StartSprintModal.vue';
-import { NEEDS_CONFIRM, emptyBacklogFilter, matchesFilter, needsConfirm, parseBacklogFilter, type BacklogFilter } from '@/sprints/filter';
+import { NEEDS_CONFIRM, emptyBacklogFilter, matchesFilter, needsConfirm, parseBacklogFilter, pruneAssignee, type BacklogFilter } from '@/sprints/filter';
 import { sumPoints } from '@/sprints/points';
 import { visibleSelection } from '@/sprints/selection';
 import { useAuthStore } from '@/stores/auth';
@@ -75,8 +75,8 @@ async function load(quiet = false) {
   if (!quiet) loading.value = true;
   try {
     await people.ensure();
-    // 還原回來的負責人篩選若已經不在成員清單裡（被移除）就丟掉，不然列表會莫名全空
-    filter.assignee = filter.assignee.filter((v) => typeof v !== 'number' || people.filterOptions.some((o) => o.value === v));
+    // 還原回來的負責人篩選要再過濾：不在成員清單裡（被移除）、或沒有編輯權限卻有「我的」都丟掉，不然列表會莫名全空
+    filter.assignee = pruneAssignee(filter.assignee, auth.canEdit, new Set(people.filterOptions.map((o) => Number(o.value))));
     const all = await api<Sprint[]>('GET', '/sprints');
     const open = all.filter((s) => s.state !== 'closed');
     const types = SPRINT_TYPES.join(',');
