@@ -12,6 +12,7 @@ import { colorOf } from '@/city/userColors';
 import CityChat, { type ChatLine } from '@/city/CityChat.vue';
 import CityKillFeed, { type KillLine } from '@/city/CityKillFeed.vue';
 import { packKill, parseKill, type Kill } from '@/city/kills';
+import { MAX_COLLAPSES, parseCollapses } from '@/city/collapse';
 import CityLegend from '@/city/CityLegend.vue';
 import CityMap from '@/city/CityMap.vue';
 import CityMinimap from '@/city/CityMinimap.vue';
@@ -646,6 +647,8 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
     if (r.ok) scene.value?.takePoliceHit(e.from, h);
   }
   for (const b of parseBooms(e.data)) scene.value?.boom(b);
+  // 別人開飛機撞倒的樓（S63）：照樣倒，砸到自己算他的
+  for (const k of parseCollapses(e.data, (key) => layout.value.buildings.some((b) => b.key === key))) scene.value?.collapse(k, e.from);
   for (const s of parseShots(e.data)) scene.value?.ghostShot(s);
   const tires = parseTires(e.data, connectionId() ?? -1);
   if (tires) scene.value?.flatTires(tires);
@@ -670,6 +673,7 @@ let pending: TrafficEvent[] = [];
 let pendingHits: Hit[] = [];
 let pendingPoliceHits: PoliceHit[] = []; // 打到別人的警察（2026-11-03），送給警察的主人
 let pendingBooms: [number, number, number][] = []; // 自己的火箭爆炸（S35），別人照著畫爆炸動畫
+let pendingCollapses: string[] = []; // 自己開飛機撞倒的樓（S63）
 let pendingShots: ShotWire[] = []; // 自己剛發射的火箭、丟出去的手榴彈（S35），別人照著畫彈道
 // 別人（連線編號:武器）上次打中自己的時間，擋太快的
 const lastHits = new Map<string, HitBudget>();
@@ -690,6 +694,7 @@ const presence = !PLAY ? undefined : setInterval(() => {
     hit?: Hit[];
     ph?: PoliceHit[];
     bm?: [number, number, number][];
+    cl?: string[];
     sh?: ShotWire[];
     hl?: [number, number, number, number, 0 | 1];
     sn?: ReturnType<typeof sc.snackState>;
@@ -712,6 +717,8 @@ const presence = !PLAY ? undefined : setInterval(() => {
   if (pendingPoliceHits.length) state.ph = pendingPoliceHits.slice(0, MAX_HITS);
   pendingBooms.push(...sc.takeBooms());
   if (pendingBooms.length) state.bm = pendingBooms.slice(0, MAX_HITS);
+  pendingCollapses.push(...sc.takeCollapses());
+  if (pendingCollapses.length) state.cl = pendingCollapses.slice(0, MAX_COLLAPSES);
   pendingShots.push(...sc.takeShots());
   if (pendingShots.length) state.sh = pendingShots.slice(0, MAX_HITS);
   if (pendingLamp !== null) state.lp = pendingLamp;
@@ -737,12 +744,13 @@ const presence = !PLAY ? undefined : setInterval(() => {
     if (hl) state.hl = hl;
   }
   // 有打中人時一定送（兩拳的內容可能一模一樣，照「沒變就不送」會晚一秒才到）
-  if (!traffic && !state.hit && !state.ph && !state.bm && !state.sh && state.lp === undefined && state.cp === undefined && json === lastSent && now - sentAt < IDLE_EVERY * 1000) return;
+  if (!traffic && !state.hit && !state.ph && !state.bm && !state.cl && !state.sh && state.lp === undefined && state.cp === undefined && json === lastSent && now - sentAt < IDLE_EVERY * 1000) return;
   if (!sendCity(traffic ? { ...state, t: traffic } : state)) return;
   pending = pending.slice(MAX_EVENTS);
   pendingHits = pendingHits.slice(MAX_HITS);
   pendingPoliceHits = pendingPoliceHits.slice(MAX_HITS);
   pendingBooms = pendingBooms.slice(MAX_HITS);
+  pendingCollapses = pendingCollapses.slice(MAX_COLLAPSES);
   pendingShots = pendingShots.slice(MAX_HITS);
   if (state.lp !== undefined) pendingLamp = null;
   if (state.cp !== undefined) pendingCandle = null;

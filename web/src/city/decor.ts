@@ -23,6 +23,18 @@ export const EDGE_CLEARANCE = 0.6;
 // 留白帶的中線：人行道緣內側（0.6）到建築格子（PADDING）之間
 const STRIP = (EDGE_CLEARANCE + PADDING) / 2;
 
+// 花台模型是長方形（planter.glb 原始 0.2 × 0.15，乘縮放 1.5），rotY 0 時長邊在 x
+export const PLANTER_HALF = { long: 0.3, short: 0.225 };
+// 留白帶的花台貼著人行道緣、長邊順著街：放中線時跟建築只剩約一個車寬，車過不去
+const PLANTER_INSET = EDGE_CLEARANCE + PLANTER_HALF.short;
+
+/** 裝飾占地的半寬（x、z 各自）：花台照轉向是長方形，樹當成正方形。 */
+export function decorHalf(s: DecorSpot): { x: number; z: number } {
+  if (s.kind !== 'planter') return { x: DECOR_RADIUS[s.kind], z: DECOR_RADIUS[s.kind] };
+  const alongZ = Math.round(s.rotY / (Math.PI / 2)) % 2 === 1;
+  return alongZ ? { x: PLANTER_HALF.short, z: PLANTER_HALF.long } : { x: PLANTER_HALF.long, z: PLANTER_HALF.short };
+}
+
 const STRIP_KINDS: DecorKind[] = ['tree-large', 'tree-small', 'planter', 'tree-small'];
 
 export interface DecorSpot {
@@ -38,24 +50,29 @@ export function decorSpots(layout: CityLayout): DecorSpot[] {
     const cols = Math.round((d.width - PADDING * 2) / CELL);
     const rows = Math.round((d.depth - PADDING * 2) / CELL);
     let i = 0;
-    const add = (kind: DecorKind, x: number, z: number) => {
-      // 轉向只是讓同款不要整排一模一樣
-      spots.push({ kind, x, z, rotY: ((i * 3) % 4) * (Math.PI / 2) });
+    // alongZ：花台長邊順著哪條街（南北兩條順 x、東西兩條順 z）；樹的轉向只是讓同款不要整排一模一樣
+    const add = (kind: DecorKind, x: number, z: number, alongZ = false) => {
+      const quarter = kind === 'planter' ? (alongZ ? 1 : 0) + (i % 2) * 2 : (i * 3) % 4;
+      spots.push({ kind, x, z, rotY: quarter * (Math.PI / 2) });
       i++;
     };
-    const strip = () => STRIP_KINDS[i % STRIP_KINDS.length]!;
+    const inset = (kind: DecorKind) => (kind === 'planter' ? PLANTER_INSET : STRIP);
+    const strip = (at: (inset: number) => [number, number], alongZ: boolean) => {
+      const kind = STRIP_KINDS[i % STRIP_KINDS.length]!;
+      add(kind, ...at(inset(kind)), alongZ);
+    };
 
     // 北、南兩條留白帶：每條格線一個（含兩端）
     for (let k = 0; k <= cols; k++) {
       const x = d.x + PADDING + k * CELL;
-      add(strip(), x, d.z + STRIP);
-      add(strip(), x, d.z + d.depth - STRIP);
+      strip((e) => [x, d.z + e], false);
+      strip((e) => [x, d.z + d.depth - e], false);
     }
     // 西、東兩條：兩端跟北、南那兩條的端點太近，跳過
     for (let k = 1; k < rows; k++) {
       const z = d.z + PADDING + k * CELL;
-      add(strip(), d.x + STRIP, z);
-      add(strip(), d.x + d.width - STRIP, z);
+      strip((e) => [d.x + e, z], true);
+      strip((e) => [d.x + d.width - e, z], true);
     }
     // 沒有建築的空格（最後一排沒排滿、空街區）
     for (let c = d.buildingCount; c < cols * rows; c++) {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { IssueSummary, IssueStatus, IssueType } from '@/api/issues';
-import { DECOR_RADIUS, EDGE_CLEARANCE, decorSpots } from './decor';
+import { DECOR_RADIUS, EDGE_CLEARANCE, decorHalf, decorSpots } from './decor';
 import { LOT_PAD, ROAD, layoutCity } from './layout';
 
 let n = 0;
@@ -65,10 +65,11 @@ describe('decorSpots', () => {
       const layout = layoutCity(list);
       for (const s of decorSpots(layout)) {
         const r = DECOR_RADIUS[s.kind];
+        const h = decorHalf(s);
         // 建築占地（含地基）
         for (const b of layout.buildings) {
           const half = (b.size + LOT_PAD) / 2;
-          const apart = Math.abs(s.x - b.x) >= half + r || Math.abs(s.z - b.z) >= half + r;
+          const apart = Math.abs(s.x - b.x) >= half + h.x || Math.abs(s.z - b.z) >= half + h.z;
           expect(apart, `${s.kind} (${s.x}, ${s.z}) 壓到 ${b.key}`).toBe(true);
         }
         // 路面
@@ -82,8 +83,8 @@ describe('decorSpots', () => {
         // 在某個街區裡，而且離街區邊緣夠遠（路燈、紅綠燈、人行道緣都在邊緣這一圈）
         const inside = layout.districts.some(
           (d) =>
-            s.x - r >= d.x + EDGE_CLEARANCE && s.x + r <= d.x + d.width - EDGE_CLEARANCE &&
-            s.z - r >= d.z + EDGE_CLEARANCE && s.z + r <= d.z + d.depth - EDGE_CLEARANCE
+            s.x - h.x >= d.x + EDGE_CLEARANCE - 1e-9 && s.x + h.x <= d.x + d.width - EDGE_CLEARANCE + 1e-9 &&
+            s.z - h.z >= d.z + EDGE_CLEARANCE - 1e-9 && s.z + h.z <= d.z + d.depth - EDGE_CLEARANCE + 1e-9
         );
         expect(inside, `${s.kind} (${s.x}, ${s.z}) 不在街區內`).toBe(true);
       }
@@ -98,6 +99,19 @@ describe('decorSpots', () => {
           const a = spots[i]!;
           const b = spots[j]!;
           expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThanOrEqual(DECOR_RADIUS[a.kind] + DECOR_RADIUS[b.kind]);
+        }
+      }
+    }
+  });
+
+  it('留白帶的花台跟建築之間留得下車寬（S63：原本放中線，最多只剩 0.65）', () => {
+    for (const list of cities(30)) {
+      const layout = layoutCity(list);
+      for (const s of decorSpots(layout).filter((p) => p.kind === 'planter')) {
+        const h = decorHalf(s);
+        for (const b of layout.buildings.filter((x) => x.size <= 2)) {
+          const gap = Math.max(Math.abs(s.x - b.x) - h.x - b.size / 2, Math.abs(s.z - b.z) - h.z - b.size / 2);
+          expect(gap, `花台 (${s.x}, ${s.z}) 離 ${b.key} 太近`).toBeGreaterThan(0.9);
         }
       }
     }

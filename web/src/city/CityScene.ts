@@ -29,6 +29,7 @@ import { CORNER_RANGE, GHOST_SECONDS, JAM_SECONDS, laneAim, lineClear, PATROLS, 
 import { applyResidents, createResidents, knockDown, packResidents, relayoutResidents, RESIDENT_MODELS, scare, SCARE, stepResidents, type ResidentState, type ResidentWire, type Residents, type Threat } from './residents';
 import { makeSmallPlane, smallPlaneKit, stepGear, type SmallPlane } from './planeModel';
 import { stepPlane, type PlaneInput, type PlaneState } from './plane';
+import { COLLAPSE_FALL, collapseShape, crushDamage, HURT_REACH, RUBBLE } from './collapse';
 import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT, highwayFor, highwayHeight, keepOnRoad, MEDIAN, RAMP_WIDTH, ribbonNormal, type Highway } from './highway';
 import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, TREE_SNACKS, VEND_SNACKS, eatSnack, packSnacks, type Snack, type SnackDrop } from './snacks';
 import { VEND_CHANCE, VEND_COOLDOWN, VEND_HALF, vendBoxes, vendOut, vendSpots, type VendSpot } from './vending';
@@ -1492,7 +1493,12 @@ export class CityScene {
   private grenades: { obj: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; fuse: number; ghost: boolean }[] = [];
   private myShots: ShotWire[] = []; // 自己剛發射的火箭、丟出去的手榴彈，交給 CityView 送給別人畫
   private rockets: { obj: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t: number; len: number; puffAt: number; ghost: boolean; police?: boolean; homing?: boolean }[] = [];
-  private puffs: { mesh: THREE.Mesh; age: number; size: number }[] = [];
+  private puffs: { mesh: THREE.Mesh; age: number; size: number; life: number }[] = [];
+  // 倒塌中的建築（S63）：單號 → 開始時間（performance.now 秒）與往哪邊歪；重建好就移掉
+  private collapses = new Map<string, { at: number; dir: number }>();
+  private myCollapses: string[] = [];
+  private collapseBase = new WeakMap<THREE.InstancedMesh, Map<number, THREE.Matrix4>>(); // 倒之前的 instance 矩陣
+  private planeHit: Building | null = null; // 這一步飛機撞到的建築
   private holes = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(HOLE_SIZE, HOLE_SIZE),
     new THREE.MeshBasicMaterial({ color: '#1d1d1f', polygonOffset: true, polygonOffsetFactor: -2 }),
@@ -2347,6 +2353,7 @@ export class CityScene {
   // 一棟約 0.1 毫秒，建築一多一格就幾十毫秒；城市重建會換新的 Building，所以用 WeakMap 不用清
   private roofTops = new WeakMap<Building, number>();
   private roofTop(b: Building) {
+    if (this.collapses.has(b.key)) return this.groundAt(b) + (b.builtFloors * FLOOR_HEIGHT) * RUBBLE; // 倒塌到重建好之前都當瓦礫（S63）
     let y = this.roofTops.get(b);
     if (y === undefined) this.roofTops.set(b, (y = this.groundAt(b) + roofHeight(b, this.layout!)));
     return y;
@@ -3741,7 +3748,10 @@ export class CityScene {
   private planeBlocked = (p: Point, y: number) => {
     for (const b of this.layout?.buildings ?? []) {
       const h = b.size / 2 + 0.6;
-      if (b.builtFloors > 0 && Math.abs(p.x - b.x) < h && Math.abs(p.z - b.z) < h && this.roofTop(b) > y + 0.1) return true;
+      if (b.builtFloors > 0 && Math.abs(p.x - b.x) < h && Math.abs(p.z - b.z) < h && this.roofTop(b) > y + 0.1) {
+        this.planeHit = b;
+        return true;
+      }
     }
     return !!this.highway?.airport?.blocks.some((q) => q.height > y && p.x > q.box.minX - 0.6 && p.x < q.box.maxX + 0.6 && p.z > q.box.minZ - 0.6 && p.z < q.box.maxZ + 0.6);
   };
@@ -3750,8 +3760,12 @@ export class CityScene {
     const pl = this.plane!;
     const w = this.walkArea!;
     const bounds = { minX: w.minX - PLANE_ROAM, maxX: w.maxX + PLANE_ROAM, minZ: w.minZ - PLANE_ROAM, maxZ: w.maxZ + PLANE_ROAM };
+    this.planeHit = null;
     const step = stepPlane(pl.state, input, dt, (p, y) => this.heliFloor({ ...p, y }), this.planeBlocked, bounds);
     pl.state = step.state;
+    // 撞樓那棟倒塌（S63）：自己開的送給大家；沒人開滑過去撞的每個人城裡各自算（同墜機），不送
+    const hit = this.planeHit as Building | null; // planeBlocked 在 stepPlane 裡設，TS 看不出來
+    if (step.crashed && hit) this.collapse(hit.key, null, this.flying, step.state.heading);
     return step.crashed;
   }
 
@@ -3761,6 +3775,98 @@ export class CityScene {
     const climb = (this.keys.has('Space') ? 1 : 0) - (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 1 : 0);
     if (this.planeStep({ throttle: Math.sign(fw), turn: -Math.sign(st), climb }, dt)) return this.crashPlane({ by: null, how: 'crash' });
     this.followHeli(this.plane!.state, dt, PLANE_CAM);
+  }
+
+  /**
+   * 飛機撞樓倒塌（S63）：那棟壓成瓦礫、揚起灰塵，旁邊的人被砸（照 crushDamage，各自的分頁算自己）；已經在倒的不重來。
+   * by 是撞的人的連線編號（自己撞的、沒人開的是 null），send 是要不要送給大家（takeCollapses），heading 是往哪邊歪。
+   */
+  collapse(key: string, by: number | null, send = false, heading = Math.random() * Math.PI * 2) {
+    const b = this.layout?.buildings.find((x) => x.key === key);
+    if (!b || b.builtFloors <= 0 || this.collapses.has(key)) return;
+    this.collapses.set(key, { at: performance.now() / 1000, dir: heading });
+    if (send) this.myCollapses.push(key);
+    const h = b.builtFloors * FLOOR_HEIGHT;
+    for (let i = 0; i < 14; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = b.size * (0.3 + Math.random() * 0.5);
+      this.addPuff(new THREE.Vector3(b.x + Math.cos(a) * r, PLATE_TOP + Math.random() * Math.min(h, 2), b.z + Math.sin(a) * r), 0.3 + Math.random() * 0.3, 4 + Math.random() * 2, '#a89f92');
+    }
+    this.resThreats.push({ x: b.x, z: b.z, r: b.size / 2 + HURT_REACH * 2 });
+    if (this.trafficHost) for (const p of this.residentTargets()) if (crushDamage(b, p)) this.hitResident(p.id, false); // 居民由主機定案
+    this.crushSelf(b, by);
+  }
+
+  // 自己被倒下來的樓砸到：在那棟的頂樓、電梯裡一定死；走路時照離牆多遠（開車、載具上、聖地裡不算）
+  private crushSelf(b: Building, by: number | null) {
+    if (this.mode !== 'walk' || this.dead !== null) return;
+    const kill: Kill = { by, how: 'collapse' };
+    const t = this.tower;
+    if (t && t.phase !== 'air' && t.b.key === b.key) {
+      this.hp = 0;
+      this.events.hp(0, true);
+      return this.die('hit', kill);
+    }
+    if (t || this.driving || this.aboard || this.flight || this.inSanctuary()) return;
+    const d = crushDamage(b, this.eye);
+    if (!d) return;
+    this.hp = d === 'dead' ? 0 : Math.max(0, this.hp - d);
+    this.hurtAt = performance.now() / 1000;
+    this.events.hp(this.hp, true);
+    if (!this.hp) this.die('hit', kill);
+  }
+
+  /** 自己撞倒的建築單號，交給 CityView 放進狀態的 cl。 */
+  takeCollapses() {
+    const c = this.myCollapses;
+    this.myCollapses = [];
+    return c;
+  }
+
+  // 每格照 collapseShape 把倒塌中那幾棟的 instance 壓扁（以地面為軸、往 dir 歪）；重建好放回原本的矩陣、移掉
+  private updateCollapses() {
+    if (!this.collapses.size) return;
+    const now = performance.now() / 1000;
+    const shapes = new Map<string, THREE.Matrix4 | null>();
+    for (const [key, c] of this.collapses) {
+      const b = this.layout?.buildings.find((x) => x.key === key);
+      const s = collapseShape(now - c.at);
+      if (!s || !b) {
+        this.collapses.delete(key);
+        shapes.set(key, null);
+        continue;
+      }
+      const pivot = new THREE.Vector3(b.x, PLATE_TOP, b.z);
+      const axis = new THREE.Vector3(Math.cos(c.dir), 0, -Math.sin(c.dir)); // 往 heading 那邊倒（繞機頭右手邊的軸）
+      shapes.set(key, new THREE.Matrix4().makeTranslation(pivot.x, pivot.y, pivot.z)
+        .multiply(new THREE.Matrix4().makeRotationAxis(axis, s.tilt))
+        .multiply(new THREE.Matrix4().makeScale(1, s.squash, 1))
+        .multiply(new THREE.Matrix4().makeTranslation(-pivot.x, -pivot.y, -pivot.z)));
+    }
+    const m = new THREE.Matrix4();
+    for (const { mesh, owners } of this.layers) {
+      let base = this.collapseBase.get(mesh);
+      let changed = false;
+      owners.forEach((b, i) => {
+        if (!shapes.has(b.key)) return;
+        const shape = shapes.get(b.key)!;
+        if (!base) this.collapseBase.set(mesh, (base = new Map()));
+        let orig = base.get(i);
+        if (!orig) {
+          if (!shape) return; // 這個 mesh 是重建城市後新建的，沒壓過
+          mesh.getMatrixAt(i, (orig = new THREE.Matrix4()));
+          base.set(i, orig);
+        }
+        mesh.setMatrixAt(i, shape ? m.multiplyMatrices(shape, orig) : orig);
+        if (!shape) base.delete(i);
+        changed = true;
+      });
+      if (changed) {
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.computeBoundingSphere();
+      }
+    }
+    for (const p of this.props) p.visible = !this.dimmed.has(p.userData.owner) && !this.collapses.has(p.userData.owner); // 起重機、旗子跟著倒
   }
 
   // 墜毀：爆炸、燒黑變殘骸，PLANE_RESPAWN 秒後停機坪換一台；自己在開的話陣亡
@@ -4989,14 +5095,13 @@ export class CityScene {
   }
 
   // 飛彈的一團煙（剛冒出來偏白，散開時是灰的）
-  private addPuff(at: THREE.Vector3) {
-    const mesh = new THREE.Mesh(PUFF_GEO, new THREE.MeshBasicMaterial({ color: '#b9b4ad', transparent: true, opacity: 0.55, depthWrite: false }));
+  private addPuff(at: THREE.Vector3, size = 0.035 + Math.random() * 0.025, life = PUFF_SECONDS, color = '#b9b4ad') {
+    const mesh = new THREE.Mesh(PUFF_GEO, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, depthWrite: false }));
     const j = () => (Math.random() - 0.5) * 0.05;
     mesh.position.set(at.x + j(), at.y + j(), at.z + j());
-    const size = 0.035 + Math.random() * 0.025;
     mesh.scale.setScalar(size);
     this.scene.add(mesh);
-    this.puffs.push({ mesh, age: 0, size });
+    this.puffs.push({ mesh, age: 0, size, life });
   }
 
   private explode(at: THREE.Vector3, w: 'rocket' | 'grenade' = 'rocket') {
@@ -5233,12 +5338,12 @@ export class CityScene {
     this.puffs = this.puffs.filter((p) => {
       p.age += dt;
       const mat = p.mesh.material as THREE.MeshBasicMaterial;
-      if (p.age >= PUFF_SECONDS) {
+      if (p.age >= p.life) {
         this.scene.remove(p.mesh);
         mat.dispose();
         return false;
       }
-      const s = p.age / PUFF_SECONDS;
+      const s = p.age / p.life;
       p.mesh.scale.setScalar(p.size * (1 + 2.5 * Math.sqrt(s)));
       p.mesh.position.y += 0.06 * dt;
       mat.opacity = 0.55 * (1 - s);
@@ -8053,14 +8158,15 @@ export class CityScene {
 
     // 影子由看不見的方塊代投（一棟一個、高到蓋好的樓層）：模型三角形多，再畫一輪影子太貴
     const built = list.filter((b) => b.builtFloors > 0);
-    this.addDecor(
+    // 走 addLayer（不能點）而不是 addDecor：倒塌（S63）照 layers 壓扁，影子才跟著倒
+    this.addLayer(
       new THREE.BoxGeometry(1, 1, 1),
       new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }),
       built.map((b) => {
         const h = b.builtFloors * FLOOR_HEIGHT;
-        return { x: b.x, y: PLATE_TOP + h / 2, z: b.z, sx: b.size, sy: h, sz: b.size };
+        return { b, x: b.x, y: PLATE_TOP + h / 2, z: b.z, sx: b.size, sy: h, sz: b.size, color: white };
       }),
-      true
+      { shadow: true }
     );
   }
 
@@ -8341,6 +8447,7 @@ export class CityScene {
     this.updateWanted(dt);
     this.updateHeli(dt);
     this.updatePlane(dt);
+    this.updateCollapses();
     this.updateGrenades(dt);
     this.updateVends();
     this.updateLots();

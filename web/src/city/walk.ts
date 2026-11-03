@@ -1,4 +1,4 @@
-import { decorSpots, type DecorKind } from './decor';
+import { decorHalf, decorSpots, type DecorKind } from './decor';
 import type { CityLayout } from './layout';
 import { lampPosts, ROAD } from './layout';
 
@@ -32,15 +32,19 @@ export function blockers(layout: CityLayout, radius = PLAYER_RADIUS): Box[] {
 
 const POLE_RADIUS = 0.04; // 路燈桿、紅綠燈桿（畫出來寬 0.05～0.07）
 // 樹只擋樹幹（樹冠在頭上，人走得到樹下）；花台整個擋
-const PROP_RADIUS: Record<DecorKind, number> = { 'tree-large': 0.1, 'tree-small': 0.08, planter: 0.3 };
+const TRUNK_RADIUS: Record<DecorKind, number> = { 'tree-large': 0.1, 'tree-small': 0.08, planter: 0 };
 
 /** 路燈桿、紅綠燈桿、樹、花台擋路的方框（S33），半徑加上 radius；建築另外由 blockers 給。 */
 export function propBlockers(layout: CityLayout, radius = PLAYER_RADIUS): Box[] {
-  const box = (x: number, z: number, h: number) => ({ minX: x - h - radius, maxX: x + h + radius, minZ: z - h - radius, maxZ: z + h + radius });
+  const box = (x: number, z: number, h: number, hz = h) => ({ minX: x - h - radius, maxX: x + h + radius, minZ: z - hz - radius, maxZ: z + hz + radius });
   return [
     ...layout.signals.map((p) => box(p.x, p.z, POLE_RADIUS)),
     ...lampPosts(layout).map((l) => box(l.x, l.z, POLE_RADIUS)),
-    ...decorSpots(layout).map((s) => box(s.x, s.z, PROP_RADIUS[s.kind]))
+    ...decorSpots(layout).map((s) => {
+      if (s.kind !== 'planter') return box(s.x, s.z, TRUNK_RADIUS[s.kind]);
+      const h = decorHalf(s);
+      return box(s.x, s.z, h.x, h.z);
+    })
   ];
 }
 
