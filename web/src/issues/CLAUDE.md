@@ -32,6 +32,8 @@
 
 - `PersonLabel.vue`、`usePersonLabel.ts`：`usePersonLabel()` 回傳 `renderPersonLabel` 與 `renderPersonTag`（多選專用，保留可關閉標籤）；負責人姓名與 Naive UI 選項／單選值／多選標籤共用圓點，色彩沿用 `city/userColors.colorOf`（自選優先、未選依 id 分配），未指派灰色；快捷 `self`（指派給我）不帶圓點，`me` 對應登入者。
 
+- `liftDrag.ts`：`liftDrag(e, el, hide?, count?)`，看板卡片與 Backlog 列共用，在 dragstart 時呼叫：原生拖曳圖換成透明 1px（原生殘影是半透明、改不了），另外複製一份元素 `position: fixed` 跟著游標（位置聽 document 的 `dragover`，Firefox 的 `drag` 事件沒座標），`hide` 的元素原位留空（延到 `setTimeout` 才藏，dragstart 當下藏會讓部分瀏覽器取消拖曳），`count > 1` 左上角顯示「N 張」；收尾同時聽 `dragend` 與 document 的 `drop`（capture）——放下後原元素可能已被 Vue 移走，移走的元素收不到 dragend
+
 ## 慣例與約束
 
 - 樣式裡的顏色用 `--iini-*` 變數，不寫死（深色模式，變數表見 `src/CLAUDE.md`）

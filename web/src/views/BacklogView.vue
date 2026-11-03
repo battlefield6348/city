@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { NButton, NDatePicker, NDrawer, NDrawerContent, NEmpty, NInput, NSelect, NSpace, NSpin, NTag, useMessage, useThemeVars } from 'naive-ui';
+import { NButton, NCheckbox, NDatePicker, NDrawer, NDrawerContent, NEmpty, NInput, NSelect, NSpace, NSpin, NTag, useMessage, useThemeVars } from 'naive-ui';
 
 import { api } from '@/api/client';
 import { PRIORITY_LABELS, STATUS_LABELS, STATUS_TAG, TYPE_LABELS, toOptions, type IssueDetail, type IssuePriority, type IssueSummary } from '@/api/issues';
 import { BACKLOG, SPRINT_TYPES, toSprintId, type Sprint } from '@/api/sprints';
 import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
+import { liftDrag } from '@/issues/liftDrag';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
@@ -137,6 +138,36 @@ function move(issue: IssueSummary, sprintId: number | null) {
   if (issue.sprint_id !== sprintId) void patchRow(issue, { sprint_id: sprintId });
 }
 
+// 拖列到別的區塊＝「移到」那個 Sprint／Backlog（跟下拉同一條路；檢視者由 patchRow 擋）
+// 拖的是勾選中的列就整批移，否則只移那一列；放下後清掉勾選
+const selected = reactive(new Set<string>());
+const dragging = ref<string | null>(null);
+const overSection = ref<number | 'backlog' | null>(null);
+function startDrag(e: DragEvent, key: string) {
+  dragging.value = key;
+  if (!auth.canEdit) return;
+  const el = e.currentTarget as HTMLElement;
+  const keys = selected.has(key) ? selected : new Set([key]);
+  const rows = [...document.querySelectorAll<HTMLElement>('.row[data-key]')].filter((r) => keys.has(r.dataset.key!));
+  liftDrag(e, el, rows.length ? rows : [el], keys.size);
+}
+function drop(sprintId: number | null) {
+  overSection.value = null;
+  const key = dragging.value;
+  dragging.value = null;
+  if (!key) return;
+  const keys = selected.has(key) ? new Set(selected) : new Set([key]);
+  if (selected.has(key)) selected.clear();
+  for (const issue of issues.value.filter((i) => keys.has(i.key))) {
+    // 停在已結束 Sprint 的單本來就顯示在 Backlog，拖回 Backlog 不算移動
+    if (sprintId === null ? !inBacklog(issue) : issue.sprint_id !== sprintId) {
+      move(issue, sprintId);
+      // 放開就落到新區塊，不等 PATCH 回來（失敗時 patchRow 收尾會重抓、回到伺服器上的值）
+      issue.sprint_id = sprintId;
+    }
+  }
+}
+
 // 所有列上修改共用儲存追蹤，避免重抓替換清單後仍更新舊物件。
 function setPriority(issue: IssueSummary, priority: IssuePriority) {
   if (issue.priority !== priority) void patchRow(issue, { priority });
@@ -242,7 +273,11 @@ onBeforeUnmount(offChange);
   <n-spin :show="loading" :style="{ '--confirm-color': themeVars.warningColor }">
     <n-space justify="space-between" align="center" style="margin-bottom: 12px">
       <h2 style="margin: 0">Backlog</h2>
-      <n-space v-if="auth.canEdit">
+      <n-space v-if="auth.canEdit" align="center">
+        <template v-if="selected.size">
+          <span class="muted" data-testid="selected-count">已勾選 {{ selected.size }} 張，拖到其他區塊一起移</span>
+          <n-button size="small" @click="selected.clear()">取消勾選</n-button>
+        </template>
         <n-button type="primary" @click="showCreate = true">新增單</n-button>
         <n-button v-if="auth.isAdmin" @click="createSprint">建立 Sprint</n-button>
       </n-space>
@@ -254,7 +289,15 @@ onBeforeUnmount(offChange);
       <n-select v-model:value="filter.labels" :options="labelOptions" multiple clearable filterable placeholder="標籤" style="width: 200px" />
     </n-space>
 
-    <section v-for="sec in sections" :key="`${sec.sprint?.id ?? 'backlog'}-${renderSeq}`" class="section" :data-sprint="sec.sprint?.id ?? 'backlog'">
+    <section
+      v-for="sec in sections"
+      :key="`${sec.sprint?.id ?? 'backlog'}-${renderSeq}`"
+      class="section"
+      :class="{ over: dragging && overSection === (sec.sprint?.id ?? 'backlog') }"
+      :data-sprint="sec.sprint?.id ?? 'backlog'"
+      @dragover.prevent="overSection = sec.sprint?.id ?? 'backlog'"
+      @drop.prevent="drop(sec.sprint?.id ?? null)"
+    >
       <n-space justify="space-between" align="center" class="section-head">
         <n-space v-if="sec.sprint" align="center">
           <n-input
@@ -300,7 +343,23 @@ onBeforeUnmount(offChange);
       </n-space>
 
       <n-empty v-if="!sec.shown.length" size="small" :description="sec.issues.length ? '沒有符合的單' : '沒有單'" />
-      <div v-for="i in sec.shown" :key="i.key" class="row" :class="{ 'row--confirm': needsConfirm(i.labels) }" :data-key="i.key">
+      <div
+        v-for="i in sec.shown"
+        :key="i.key"
+        class="row"
+        :class="{ 'row--confirm': needsConfirm(i.labels), 'row--draggable': auth.canEdit }"
+        :data-key="i.key"
+        :draggable="auth.canEdit && !savingRows.has(i.key)"
+        @dragstart="(e: DragEvent) => startDrag(e, i.key)"
+        @dragend="dragging = overSection = null"
+      >
+        <n-checkbox
+          v-if="auth.canEdit"
+          :checked="selected.has(i.key)"
+          :disabled="savingRows.has(i.key)"
+          data-testid="row-select"
+          @update:checked="(v: boolean) => (v ? selected.add(i.key) : selected.delete(i.key))"
+        />
         <span class="key" @click="open(i.key)">{{ i.key }}</span>
         <issue-type-tag :type="i.type" />
         <span class="summary" @click="open(i.key)">{{ i.summary }}</span>
@@ -363,6 +422,12 @@ onBeforeUnmount(offChange);
   border-radius: 6px;
   padding: 12px;
   margin-bottom: 16px;
+}
+.section.over {
+  outline: 2px dashed var(--iini-accent);
+}
+.row--draggable {
+  cursor: grab;
 }
 .section-head {
   margin-bottom: 8px;

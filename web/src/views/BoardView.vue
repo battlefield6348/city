@@ -9,6 +9,7 @@ import { BOARD_COLUMNS, SPRINT_TYPES, daysLeftLabel, type Sprint } from '@/api/s
 import { groupByEpic } from '@/issues/groupByEpic';
 import { groupId, useGroupPrefs } from '@/issues/useGroupPrefs';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
+import { liftDrag } from '@/issues/liftDrag';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
 import { matchesAssignee, type AssigneeFilter } from '@/sprints/filter';
@@ -205,7 +206,7 @@ onBeforeUnmount(offChange);
                 class="card"
                 :data-key="c.key"
                 :draggable="auth.canEdit"
-                @dragstart="dragging = c.key"
+                @dragstart="(e: DragEvent) => { dragging = c.key; if (auth.canEdit) liftDrag(e, e.currentTarget as HTMLElement); }"
                 @dragend="dragging = null"
                 @click="open(c.key)"
               >
