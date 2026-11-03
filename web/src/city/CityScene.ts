@@ -2343,8 +2343,13 @@ export class CityScene {
     return boxes;
   }
 
+  // 屋頂高度記起來（2026-11-03 使用者回報上高樓 FPS 很低）：頂樓、空中每格的 airBoxes 要每棟都算，groundAt 會查整個高架，
+  // 一棟約 0.1 毫秒，建築一多一格就幾十毫秒；城市重建會換新的 Building，所以用 WeakMap 不用清
+  private roofTops = new WeakMap<Building, number>();
   private roofTop(b: Building) {
-    return this.groundAt(b) + roofHeight(b, this.layout!);
+    let y = this.roofTops.get(b);
+    if (y === undefined) this.roofTops.set(b, (y = this.groundAt(b) + roofHeight(b, this.layout!)));
+    return y;
   }
 
   // 按 R：門口搭電梯上樓、頂樓搭電梯下樓
