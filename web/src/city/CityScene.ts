@@ -3010,8 +3010,9 @@ export class CityScene {
     for (let i = 0; i < steps; i++) {
       const before = d.state;
       // 地下道（S35）：上層擋洞口、下層擋路口下面兩側
-      // 在高架上底下的建築、路燈、橋墩都不擋（邊緣由 keepOnRoad 管）
-      const boxes = this.onDeck(level, before) ? [] : this.unders.length ? [...this.driveBoxes, ...(d.under ? this.underWalls.under : this.underWalls.surface)] : this.driveBoxes;
+      // 在高架、匝道上（腳下是架高的路面，同 keep 的 raised）底下的建築、路燈、橋墩都不擋（邊緣由 keepOnRoad 管；
+      // 只看 onDeck 的話匝道爬到 DECK_LEVEL 前會被自己底下的橋墩擋住，2026-11-03 使用者回報交流道上不去）
+      const boxes = this.onDeck(level, before) || (level > RAISED && this.highway && highwayHeight(this.highway, before, level) != null) ? [] : this.unders.length ? [...this.driveBoxes, ...(d.under ? this.underWalls.under : this.underWalls.surface)] : this.driveBoxes;
       const { hit, impact, ...state } = drive(before, input, dt / steps, boxes, this.walkArea!, poses, handling);
       bump = Math.max(bump, impact);
       // 高架（S35）、郊區公路（S38）：開出能開的地方就推回路面，車頭順著護欄轉、只扣掉撞進去的速度（scrape）
@@ -4683,13 +4684,13 @@ export class CityScene {
     // 地面那層不限範圍（2026-11-03 使用者要求：開放、只要不超出地圖最大範圍，走路開車都一樣；範圍由 moveWithin／drive 的 walkArea 夾）。
     // 在高架、匝道上（腳下是架高的路面）照 keepOnRoad，不然會從橋面邊開出去；地面那層只擋上面太低、鑽不過去的匝道
     const hw = this.highway;
-    const raised = !!hw && y > RAISED && highwayHeight(hw, p, y) != null;
-    if (s && !raised && !(hw && underLowDeck(hw, p, m))) return p;
-    if (s && onSuburb(s, p, m, walking)) return p;
+    // 剛才在架高的路面上也算（只看新位置的話，從橋面、匝道沒有擋牆的邊開出去那一步腳下已經沒路面，會被放行掉到地面）
+    const raised = !!hw && y > RAISED && (highwayHeight(hw, p, y) != null || (!!prev && highwayHeight(hw, prev, y) != null));
+    if (s && !raised && (!(hw && underLowDeck(hw, p, m)) || onSuburb(s, p, m, walking))) return p;
     const base = this.highway
       ? keepOnRoad(this.highway, p, m, y, prev)
       : { x: Math.min(Math.max(p.x, c.minX + m), c.maxX - m), z: Math.min(Math.max(p.z, c.minZ + m), c.maxZ - m) };
-    if (!s || (base.x === p.x && base.z === p.z)) return base;
+    if (!s || raised || (base.x === p.x && base.z === p.z)) return base; // 在橋面上時底下的草地不算（不然開出橋面邊就掉下去）
     const alt = pushOntoSuburb(s, p, m, walking);
     return Math.hypot(alt.x - p.x, alt.z - p.z) < Math.hypot(base.x - p.x, base.z - p.z) ? alt : base;
   }

@@ -86,6 +86,38 @@ describe('highwayFor（環城高架，S35）', () => {
     }
   });
 
+  it('匝道斜斜併進橋面的地方沒有縫：匝道邊和橋面邊之間不會有掉到地面的點（使用者回報交流道上不去）', () => {
+    let checked = 0;
+    for (const lay of [city(40, 40), ...cities(2)]) {
+      const hw = highwayFor(lay);
+      if (!hw) continue;
+      for (const r of ramps(hw)) {
+        const near = (q: { x: number; z: number }) => {
+          let best = { d: Infinity, y: 0 };
+          for (let k = 0; k < r.pts.length - 1; k++) {
+            const a = r.pts[k]!, b = r.pts[k + 1]!, dx = b.x - a.x, dz = b.z - a.z;
+            const f = Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+            const d = Math.hypot(q.x - a.x - dx * f, q.z - a.z - dz * f);
+            if (d < best.d) best = { d, y: r.ys[k]! + (r.ys[k + 1]! - r.ys[k]!) * f };
+          }
+          return best;
+        };
+        for (let x = r.box.minX; x <= r.box.maxX; x += 0.02) {
+          for (let z = r.box.minZ; z <= r.box.maxZ; z += 0.02) {
+            const q = { x, z };
+            const ring = Math.abs(ringOffset(hw, q));
+            if (ring <= DECK_WIDTH / 2 || ring > DECK_WIDTH / 2 + 0.04) continue;
+            const n = near(q);
+            if (n.d <= r.width / 2 || n.d > r.width / 2 + 0.04 || n.y < 0.3) continue; // 夾在匝道邊和橋面邊中間、匝道已經架高
+            checked++;
+            expect(highwayHeight(hw, q, n.y)).not.toBeNull();
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+  });
+
   it('交流道道路從橋面下穿過：在地面照地面、在橋面照橋面，兩層互不相通', () => {
     const hw = highwayFor(city(40, 40))!;
     const c = crosses(hw).find((r) => r.pts[1]!.z < -hw.hz)!;

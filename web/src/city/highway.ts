@@ -27,6 +27,7 @@ const LINK_EDGE = 4; // 穿越道離城市兩端（外圍道路轉角）至少�
 const LOOP_R = 2.5; // 系統交流道的環道半徑（中心線）
 const TURN_R = 3; // 系統交流道左轉上橫貫線那個彎的半徑
 const LEVEL_STEP = 0.4; // 腳下換到別的路面時最多差多少（上下兩層差一整層，不會互相跳）
+const SEAM = 0.05; // highwayHeight 把路面邊往外多算這麼多，補匝道與橋面接縫
 const WALK_STEP = 0.15; // 走路、開車能直接跨過去的高低差：比 LEVEL_STEP 嚴，不然爬到一半的匝道能橫著穿過擋牆跨上旁邊的橋面
 const STEP = 0.5; // 帶狀路面取樣間距
 
@@ -454,7 +455,8 @@ function surfaces(hw: Highway, p: Point, m: number, walk: boolean): number[] {
  * 取不高過 y + LEVEL_STEP 的最高那層（y 是腳下現在的高度；沒給是最高那層，從上面掉下來的東西用）。
  */
 export function highwayHeight(hw: Highway, p: Point, y = Infinity): number | null {
-  const hs = surfaces(hw, p, 0, false);
+  // 路面各往外多算 SEAM：匝道斜斜併進橋面時，匝道邊和橋面邊之間有一條約 0.02 的縫，車剛好停在縫上會掉到地面（2026-11-03 使用者回報）
+  const hs = surfaces(hw, p, -SEAM, false);
   if (inside(p, hw.city)) hs.push(NaN); // 城市地面（高度照場景算，回 null）
   if (!hs.length) return null;
   const level = (h: number) => (Number.isNaN(h) ? 0 : h);
