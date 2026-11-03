@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { drive, type DriveState } from './drive';
-import { BOARD_RANGE, DISMOUNT, packPolice, parsePolice, roadPath, waypoint, chaseInput, copThink, cruisersFor, dismount, FIRE_EVERY, hitChance, REMOUNT, SHOOT_RANGE, spawnSpot, SPAWN_MAX, SPAWN_MIN, updateStuck, type Cop, type Cruiser } from './police';
+import { BOARD_RANGE, DISMOUNT, packPolice, parsePolice, waypoint, chaseInput, copThink, cruisersFor, dismount, FIRE_EVERY, hitChance, REMOUNT, SHOOT_RANGE, spawnSpot, SPAWN_MAX, SPAWN_MIN, updateStuck, type Cop, type Cruiser } from './police';
 
 const bounds = { minX: -200, maxX: 200, minZ: -200, maxZ: 200 };
 const cruiser = (s: Partial<DriveState> = {}): Cruiser => ({ id: 1, state: { x: 0, z: 0, heading: 0, speed: 0, slip: 0, ...s }, stuck: 0, reverse: 0, burnt: false });
@@ -30,7 +30,7 @@ describe('警察', () => {
     expect(Math.hypot(c.state.x - target.x, c.state.z - target.z)).toBeLessThan(16);
   });
 
-  it('被擋住時沿路網開：先到路線上第一個路口', () => {
+  it('一律沿路網開：先到路線上的路口、同一段路才直接開過去', () => {
     // 口字形的路：(0,0)-(10,0)-(10,10)-(0,10)-(0,0)，中間是建築
     const roads = [
       { x1: 0, z1: 0, x2: 10, z2: 0 },
@@ -38,19 +38,20 @@ describe('警察', () => {
       { x1: 0, z1: 10, x2: 10, z2: 10 },
       { x1: 0, z1: 0, x2: 0, z2: 10 }
     ];
-    // 只看得到同一條直線上的（像站在路上，斜的被建築擋住）
-    const axis = (a: { x: number; z: number }, b: { x: number; z: number }) => a.x === b.x || a.z === b.z;
-    expect(roadPath(roads, { x: 1, z: 0 }, { x: 10, z: 9 }, axis)).toEqual([{ x: 10, z: 0 }, { x: 10, z: 10 }]);
-    expect(waypoint({ x: 1, z: 0 }, { x: 10, z: 9 }, roads, axis)).toEqual({ x: 10, z: 0 });
-    // 看得到就直接開過去
-    expect(waypoint({ x: 1, z: 0 }, { x: 10, z: 9 }, roads, () => true)).toEqual({ x: 10, z: 9 });
-    // 你站在路旁的人行道上：開到路上離你最近的點，不開上人行道
-    expect(waypoint({ x: 1, z: 0 }, { x: 11, z: 5 }, roads, () => true)).toEqual({ x: 10, z: 5 });
-    expect(roadPath([], { x: 0, z: 0 }, { x: 1, z: 1 })).toEqual([]);
-    // 剛開過一個路口、離它超過 2：不會叫你回頭（原本挑最近的路口當起點，車會在兩個路口間來回）
-    const line = [{ x1: 0, z1: 0, x2: 12, z2: 0 }, { x1: 12, z1: 0, x2: 24, z2: 0 }];
-    expect(roadPath(line, { x: 9.5, z: 0 }, { x: 30, z: 0 })[0]).toEqual({ x: 12, z: 0 });
-    expect(roadPath(line, { x: 14.5, z: 0 }, { x: 30, z: 0 })[0]).toEqual({ x: 24, z: 0 });
+    // 不切過中間的街區
+    expect(waypoint({ x: 1, z: 0 }, { x: 10, z: 9 }, roads).p).toEqual({ x: 10, z: 0 });
+    // 到了路口就開往下一段上的目標
+    expect(waypoint({ x: 9.5, z: 0 }, { x: 10, z: 9 }, roads).p).toEqual({ x: 10, z: 9 });
+    // 同一段路上直接開過去；你站在路旁的人行道上：開到路上離你最近的點，不開上人行道
+    expect(waypoint({ x: 10, z: 1 }, { x: 11, z: 5 }, roads)).toEqual({ p: { x: 10, z: 5 }, final: true });
+    expect(waypoint({ x: 1, z: 0 }, { x: 10, z: 9 }, roads).final).toBe(false);
+    // 走比較近的那一邊：(4,0) 到 (0,9) 往左繞
+    expect(waypoint({ x: 4, z: 0 }, { x: 0, z: 9 }, roads).p).toEqual({ x: 0, z: 0 });
+    expect(waypoint({ x: 0, z: 0 }, { x: 1, z: 1 }, []).p).toEqual({ x: 1, z: 1 });
+    // 剛開過一個路口、離它超過 ARRIVE：不會叫你回頭（原本挑最近的路口當起點，車會在兩個路口間來回）
+    const line = [{ x1: 0, z1: 0, x2: 12, z2: 0 }, { x1: 12, z1: 0, x2: 24, z2: 0 }, { x1: 24, z1: 0, x2: 36, z2: 0 }];
+    expect(waypoint({ x: 9.5, z: 0 }, { x: 30, z: 0 }, line).p).toEqual({ x: 12, z: 0 });
+    expect(waypoint({ x: 14.5, z: 0 }, { x: 30, z: 0 }, line).p).toEqual({ x: 24, z: 0 });
   });
 
   it('你在走路時會開到 DISMOUNT 以內才停（不會停在減速區外面）', () => {
@@ -120,6 +121,7 @@ describe('警察', () => {
     expect(p.x).toBeGreaterThanOrEqual(SPAWN_MIN);
     expect(p.x).toBeLessThanOrEqual(SPAWN_MAX);
     expect(spawnSpot([{ x: 1, z: 0 }, { x: 3, z: 0 }], { x: 0, z: 0 }, () => 0)).toEqual({ x: 3, z: 0 });
+    expect(spawnSpot([{ x: SPAWN_MAX + 5, z: 0 }, { x: SPAWN_MAX + 50, z: 0 }], { x: 0, z: 0 }, () => 0)).toEqual({ x: SPAWN_MAX + 5, z: 0 });
     expect(spawnSpot([], { x: 0, z: 0 }, () => 0)).toBeNull();
   });
 });

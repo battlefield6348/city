@@ -21,6 +21,9 @@ const STUCK_SECONDS = 0.8; // 踩著油門卻幾乎沒動多久算卡住
 const REVERSE_SECONDS = 1.1; // 卡住後倒車多久
 
 /** 幾顆星派幾台警車。 */
+// 頂著車流的車超過 JAM_SECONDS 就有 GHOST_SECONDS 可以穿過車流（撞開只推得動幾公分，被撞的車停在原地變成牆，瀏覽器實測整排卡在路口）
+export const JAM_SECONDS = 0.5; // 比 STUCK_SECONDS 短：先穿過去，不要先倒車
+export const GHOST_SECONDS = 2;
 export const cruisersFor = (stars: number) => Math.max(0, Math.min(3, stars));
 
 export interface Cruiser {
@@ -29,6 +32,9 @@ export interface Cruiser {
   stuck: number; // 卡住了多久
   reverse: number; // 還要倒車多久
   burnt: boolean; // 被炸爛（不能開、裡面的人陣亡）
+  patrol?: boolean; // 從車流叫來的（通緝結束要還回車流）
+  jam?: number; // 頂著車流的車多久了
+  ghost?: number; // 還有幾秒可以穿過車流的車（鳴笛讓路）
 }
 
 export type CopState = 'aboard' | 'run' | 'aim' | 'return' | 'down';
@@ -51,7 +57,7 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
  * 警車追人的油門與方向盤：朝目標轉（差越多轉越滿），目標在後面就倒車掉頭；
  * 卡住時倒車、方向盤反打一陣子；brake 為 true（目標在走路、快到了）時開到 SLOW_DOWN 內就收油門煞車。
  */
-export function chaseInput(c: Cruiser, target: Point, brake: boolean): DriveInput {
+export function chaseInput(c: Cruiser, target: Point, brake: boolean, corner = false): DriveInput {
   const s = c.state;
   const diff = wrap(angleTo(s, target) - s.heading);
   // drive 的 steer +1 是往左（車頭往 +x 偏、heading 變大）
@@ -60,18 +66,53 @@ export function chaseInput(c: Cruiser, target: Point, brake: boolean): DriveInpu
   const dist = Math.hypot(target.x - s.x, target.z - s.z);
   // 快到了：太快就煞，還沒到 DISMOUNT 就慢慢靠過去，到了停下來（停了警察才下車）
   if (brake && dist < SLOW_DOWN) return { throttle: s.speed > 1.8 ? -1 : dist > DISMOUNT ? 1 : s.speed > 0.2 ? -1 : 0, steer };
-  return { throttle: Math.abs(diff) > 2.4 && dist < 6 ? -1 : 1, steer };
+  if (Math.abs(diff) > 2.4 && dist < 6) return { throttle: -1, steer };
+  // 開往路口（要轉彎）：進路口前先減到 CORNER_SPEED，不然轉彎甩出去撞上路口轉角的紅綠燈桿（模擬抓到）
+  if (corner && dist < CORNER_RANGE && s.speed > CORNER_SPEED) return { throttle: -1, steer };
+  // 要大轉彎時先減速：全速轉彎半徑約 6，路口轉彎會甩出去撞紅綠燈桿、路燈，離路點太近會一直繞圈（模擬抓到）
+  return { throttle: Math.abs(diff) > TURN_SLOW && s.speed > TURN_SPEED ? -1 : 1, steer };
 }
+
+const TURN_SLOW = 0.5; // 車頭跟要去的方向差超過這麼多（弧度）
+const TURN_SPEED = 3; // 就減速到這個速度以下
+const CORNER_RANGE = 5; // 離路口這麼近
+const CORNER_SPEED = 4; // 就減到這個速度以下
 
 type Seg = { x1: number; z1: number; x2: number; z2: number };
 
+const ARRIVE = 2; // 離路口這麼近算到了，改開往下一個
+
+/** p 投影到最近那段路：哪一段、投影點。 */
+function nearestSeg(roads: Seg[], p: Point): { r: Seg; q: Point } | null {
+  let best: { r: Seg; q: Point } | null = null;
+  let bestD = Infinity;
+  for (const r of roads) {
+    const dx = r.x2 - r.x1;
+    const dz = r.z2 - r.z1;
+    const t = Math.max(0, Math.min(1, ((p.x - r.x1) * dx + (p.z - r.z1) * dz) / (dx * dx + dz * dz || 1)));
+    const q = { x: r.x1 + dx * t, z: r.z1 + dz * t };
+    const d = Math.hypot(q.x - p.x, q.z - p.z);
+    if (d < bestD) [best, bestD] = [{ r, q }, d];
+  }
+  return best;
+}
+
+/** p 在路網上最近的點；沒有路回 p。 */
+export const onRoad = (roads: Seg[], p: Point): Point => nearestSeg(roads, p)?.q ?? p;
+
 /**
- * 沿路網找路：從目標最近的路口往回算每個路口沿路到目標的距離（Dijkstra，路口就幾十個），
- * 起點挑 see 看得到的路口裡「直線過去＋沿路到目標」最短的，再順著往目標走，回傳要依序經過的路口（2 以內的跳過）。
- * 起點不能只挑最近的路口：剛開過一個路口、離它超過一點，最近的又變回它，車會在兩個路口間來回（瀏覽器實測抓到）。
- * 找不到（沒有路、看不到任何路口、不相連）回空陣列。
+ * 下一個要開去的點（final：是最後那個點、不是路口），一律沿路開（S56；原本看得到你、看得到路口就直線開，視線只看建築，
+ * 整台切過街區被樹、路燈、花台卡住，線上大城市警車一直到不了）：
+ * 目標是你最近那條路上離你最近的點（站在人行道上就停在旁邊的路上）；警車跟它在同一段路上就直接開過去，
+ * 不然從目標那段的兩頭往回 Dijkstra（路口就幾十個），挑警車這段兩頭裡「到那頭＋沿路到目標」最短的那頭開過去，
+ * 已經到了（ARRIVE 內）就開往它的下一個路口。開過路口後往回那頭一定比較遠，不會在兩個路口間來回。
+ * shortcut: 路網只有城裡的路，在高架、郊區被追時開到城裡離你最近的路上
  */
-export function roadPath(roads: Seg[], from: Point, to: Point, see: (a: Point, b: Point) => boolean = () => true): Point[] {
+export function waypoint(from: Point, target: Point, roads: Seg[]): { p: Point; final: boolean } {
+  const g = nearestSeg(roads, target);
+  const c = nearestSeg(roads, from);
+  const end = { p: g?.q ?? target, final: true };
+  if (!g || !c || g.r === c.r) return end;
   const key = (x: number, z: number) => `${x},${z}`;
   const nodes = new Map<string, Point>();
   const adj = new Map<string, { k: string; d: number }[]>();
@@ -84,13 +125,14 @@ export function roadPath(roads: Seg[], from: Point, to: Point, see: (a: Point, b
     adj.set(a, [...(adj.get(a) ?? []), { k: b, d }]);
     adj.set(b, [...(adj.get(b) ?? []), { k: a, d }]);
   }
-  if (!nodes.size) return [];
-  const near = (p: Point) => Math.hypot(p.x - to.x, p.z - to.z);
-  const goal = [...nodes.entries()].reduce((best, e) => (near(e[1]) < near(best[1]) ? e : best))[0];
-  // 每個路口沿路到 goal 多遠，next 是往 goal 的下一個路口
-  const dist = new Map<string, number>([[goal, 0]]);
+  const far = (p: Point, q: Point) => Math.hypot(p.x - q.x, p.z - q.z);
+  // 目標那段的兩頭是起點（沒有 next：到了就直接開去目標）
+  const dist = new Map<string, number>([
+    [key(g.r.x1, g.r.z1), far({ x: g.r.x1, z: g.r.z1 }, g.q)],
+    [key(g.r.x2, g.r.z2), far({ x: g.r.x2, z: g.r.z2 }, g.q)]
+  ]);
   const next = new Map<string, string>();
-  const open = new Set([goal]);
+  const open = new Set(dist.keys());
   while (open.size) {
     const cur = [...open].reduce((a, b) => (dist.get(b)! < dist.get(a)! ? b : a));
     open.delete(cur);
@@ -103,43 +145,16 @@ export function roadPath(roads: Seg[], from: Point, to: Point, see: (a: Point, b
       }
     }
   }
-  let start: string | null = null;
-  let best = Infinity;
-  for (const [k, p] of nodes) {
-    const cost = Math.hypot(p.x - from.x, p.z - from.z) + (dist.get(k) ?? Infinity);
-    if (cost < best && see(from, p)) [start, best] = [k, cost];
+  let best: string | null = null;
+  let cost = Infinity;
+  for (const k of [key(c.r.x1, c.r.z1), key(c.r.x2, c.r.z2)]) {
+    const v = far(from, nodes.get(k)!) + (dist.get(k) ?? Infinity);
+    if (v < cost) [best, cost] = [k, v];
   }
-  if (start === null) return [];
-  const path: Point[] = [];
-  for (let k: string | undefined = start; k !== undefined; k = next.get(k)) path.push(nodes.get(k)!);
-  return path.filter((p, i) => i > 0 || Math.hypot(p.x - from.x, p.z - from.z) > 2);
-}
-
-/**
- * 下一個要開去的點：看得到目標就直接開過去；被擋住就沿路網（roadPath）開往路線上第一個路口。
- * shortcut: 路網只有城裡的路，在高架、郊區被追時照直線開
- */
-export function waypoint(from: Point, target: Point, roads: Seg[], see: (a: Point, b: Point) => boolean): Point {
-  // 只開到你最近那條路上離你最近的點：你站在路上就直接撞過來，站在人行道上就停在旁邊的路上（開上人行道會被路燈、樹卡住，瀏覽器實測抓到）
-  const goal = onRoad(roads, target);
-  if (see(from, goal)) return goal;
-  return roadPath(roads, from, goal, see)[0] ?? goal;
-}
-
-/** p 在路網上最近的點（投影到最近的路段）；沒有路回 p。 */
-export function onRoad(roads: Seg[], p: Point): Point {
-  let best = p;
-  let bestD = Infinity;
-  for (const r of roads) {
-    const dx = r.x2 - r.x1;
-    const dz = r.z2 - r.z1;
-    const len2 = dx * dx + dz * dz || 1;
-    const t = Math.max(0, Math.min(1, ((p.x - r.x1) * dx + (p.z - r.z1) * dz) / len2));
-    const q = { x: r.x1 + dx * t, z: r.z1 + dz * t };
-    const d = Math.hypot(q.x - p.x, q.z - p.z);
-    if (d < bestD) [best, bestD] = [q, d];
-  }
-  return best;
+  if (best === null || cost === Infinity) return end; // 不相連
+  if (far(from, nodes.get(best)!) > ARRIVE) return { p: nodes.get(best)!, final: false };
+  const n = next.get(best);
+  return n === undefined ? end : { p: nodes.get(n)!, final: false };
 }
 
 /** 卡住判斷：踩著油門、這一步幾乎沒動，累計超過 STUCK_SECONDS 就開始倒車。回傳新的 stuck／reverse。 */
@@ -197,13 +212,14 @@ export function dismount(cops: Cop[], car: Cruiser) {
   }
 }
 
-/** 新警車出現的位置：候選點（路口、路上）裡離你 SPAWN_MIN～SPAWN_MAX 的隨機一個，都沒有就挑最遠的。 */
+/** 新警車出現的位置：候選點（路口、路上）裡離你 SPAWN_MIN～SPAWN_MAX 的隨機一個，都沒有就挑最接近這個範圍的（小城市全太近挑最遠；你在高架、郊區全太遠挑最近，原本挑最遠會從城市另一頭開過來）。 */
 export function spawnSpot(candidates: Point[], player: Point, rand: () => number): Point | null {
   if (!candidates.length) return null;
   const d = (p: Point) => Math.hypot(p.x - player.x, p.z - player.z);
   const ok = candidates.filter((p) => d(p) >= SPAWN_MIN && d(p) <= SPAWN_MAX);
   if (ok.length) return ok[Math.floor(rand() * ok.length)]!;
-  return candidates.reduce((a, b) => (d(b) > d(a) ? b : a));
+  const off = (p: Point) => Math.max(SPAWN_MIN - d(p), d(p) - SPAWN_MAX);
+  return candidates.reduce((a, b) => (off(b) < off(a) ? b : a));
 }
 
 // ---- 多人同步（S56-4）：被通緝的人把他的警察放進狀態的 po，別人照著畫（只有畫面，不碰撞、不打人） ----

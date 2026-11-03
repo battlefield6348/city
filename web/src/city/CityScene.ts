@@ -26,7 +26,7 @@ import { AIRLINERS, airlinerAt } from './airliners';
 import { PLAY } from '@/play';
 import { METERS_PER_UNIT } from './phone';
 import { commit, evading, tickWanted, WANTED_NONE, type Crime, type Wanted } from './wanted';
-import { waypoint, chaseInput, COP_HP, COP_RUN, copThink, CREW, cruisersFor, DISMOUNT, dismount, SLOW_DOWN, hitChance, RESPAWN_SECONDS as POLICE_RESPAWN, SEE_RANGE, spawnSpot, updateStuck, type Cop, type Cruiser, packPolice, type PoliceView, type PoliceWire } from './police';
+import { GHOST_SECONDS, JAM_SECONDS, waypoint, chaseInput, COP_HP, COP_RUN, copThink, CREW, cruisersFor, DISMOUNT, dismount, SLOW_DOWN, hitChance, RESPAWN_SECONDS as POLICE_RESPAWN, SEE_RANGE, spawnSpot, updateStuck, type Cop, type Cruiser, packPolice, type PoliceView, type PoliceWire } from './police';
 import { applyResidents, createResidents, knockDown, packResidents, relayoutResidents, RESIDENT_MODELS, scare, SCARE, stepResidents, type ResidentState, type ResidentWire, type Residents, type Threat } from './residents';
 import { airlinerKit, makeAirliner, makeSmallPlane, smallPlaneKit, stepGear, type SmallPlane } from './planeModel';
 import { stepPlane, type PlaneInput, type PlaneState } from './plane';
@@ -766,6 +766,9 @@ function makeResRig(kit: ResKit[number], model: number, at: { x: number; z: numb
 // 警察（S56-2）：用玩家同一套 Kenney 角色換成深藍制服、戴警帽（使用者選），警車是車款裡的 police
 const COP_AVATARS: Avatar[] = ['male-a', 'female-c'];
 const POLICE_VARIANT = CAR_MODELS.indexOf('police');
+const MAX_PATROLS = 6; // 車流裡最多幾台警車（別人送 patrol 事件補回來的上限）
+const MAX_PATROL_RETURN = 6;
+const TAKEN_HOLD = 2; // 叫走的警車幾秒內主機那包還有也不畫回來
 const COP_DAMAGE = 15; // 警察一槍扣多少血（玩家手槍是 34，兩名警察一起打太快死）
 const COP_REMOVE = 10; // 倒地的警察多久後收掉
 const WRECK_REMOVE = 15; // 炸爛、沒人的警車多久後收掉
@@ -1364,7 +1367,7 @@ export class CityScene {
   private hurtAt = 0;
   private wanted: Wanted = WANTED_NONE; // 通緝（S56）
   // 警察（S56-2，見 police.ts）：狀態、模板、畫出來的東西
-  private police = { cruisers: [] as Cruiser[], cops: [] as Cop[], nextId: 1, respawn: 0, gone: new Map<number, number>(), goals: new Map<number, { p: Point; t: number }>(), knocked: new Map<number, number>() };
+  private police = { cruisers: [] as Cruiser[], cops: [] as Cop[], nextId: 1, respawn: 0, gone: new Map<number, number>(), goals: new Map<number, { p: Point; final: boolean; t: number }>(), knocked: new Map<number, number>(), taken: new Map<number, number>() };
   private copKit: CopKit | null = null;
   private copRigs = new Map<number, CopRig>();
   private cruiserViews = new Map<number, CruiserView>();
@@ -3222,6 +3225,7 @@ export class CityScene {
     this.wrecks.clear();
     for (const { car: next, slide, wreck } of got.cars) {
       if (mine && next.id === mine.id) continue;
+      if (next.id !== undefined && this.police.taken.has(next.id)) continue; // 剛叫去追人的警車（S56），主機還沒移掉
       let car = byId.get(next.id);
       // 車款不同要重畫（每款車一組 InstancedMesh）
       if (car && car.variant !== next.variant) changed = true;
@@ -3280,6 +3284,18 @@ export class CityScene {
       if (!d || d.by !== null || !by || Math.hypot(by.x - d.x, by.z - d.z) > PICK_RANGE * 3) return;
       d.by = from;
       d.until = Date.now() / 1000 + SNACK_KEEP;
+      return;
+    }
+    if (e.k === 'cop') {
+      // 他被通緝、叫這台警車去追（S56）：移出車流、不補
+      const car = tr.cars.find((c) => c.id === e.i);
+      if (!car || car.free || car.variant !== POLICE_VARIANT) return;
+      tr.cars.splice(tr.cars.indexOf(car), 1);
+      this.redrawCars();
+      return;
+    }
+    if (e.k === 'patrol') {
+      this.addPatrols(tr, e.n);
       return;
     }
     if (e.k === 'park') {
@@ -6281,11 +6297,52 @@ export class CityScene {
     for (let i = 0; i < CREW; i++) P.cops.push({ id: P.nextId++, car: id, x: at.x, z: at.z, heading: 0, hp: COP_HP, state: 'aboard', t: 0 });
   }
 
+  // 車流裡的警車都叫來追：從它現在的位置、車速接著開（只叫地面那層的；地下道下面的留著）。
+  // 不是主機時送 cop 事件請主機移出車流，ids 記在 taken，主機那包還沒拿掉前別把它畫回來。回傳還留在車流裡、叫不來的警車數
+  private recruitPatrols(): number {
+    const tr = this.traffic?.state;
+    if (!tr) return 0;
+    const P = this.police;
+    const now = performance.now() / 1000;
+    for (const [id, at] of P.taken) if (now - at > TAKEN_HOLD) P.taken.delete(id);
+    const police = tr.cars.filter((c) => c.variant === POLICE_VARIANT && !c.free && !c.burnt);
+    const ready = police.filter((c) => !carUnder(tr, c));
+    for (const car of ready) {
+      const pose = carPose(tr, car);
+      const id = P.nextId++;
+      P.cruisers.push({ id, state: { x: pose.x, z: pose.z, heading: pose.heading, speed: car.v ?? 0, slip: 0 }, stuck: 0, reverse: 0, burnt: false, patrol: true });
+      for (let i = 0; i < CREW; i++) P.cops.push({ id: P.nextId++, car: id, x: pose.x, z: pose.z, heading: 0, hp: COP_HP, state: 'aboard', t: 0 });
+      tr.cars.splice(tr.cars.indexOf(car), 1);
+      if (!this.trafficHost && car.id !== undefined) {
+        this.trafficEvents.push({ k: 'cop', i: car.id });
+        P.taken.set(car.id, now);
+      }
+    }
+    if (ready.length) this.redrawCars();
+    return police.length - ready.length;
+  }
+
+  // 通緝結束：從車流叫來的警車（含被打爛的，算新派的補上）還回車流，主機照上限放在空的車道
+  private returnPatrols() {
+    const tr = this.traffic?.state;
+    const n = Math.min(MAX_PATROL_RETURN, this.police.cruisers.filter((c) => c.patrol).length);
+    if (!tr || !n) return;
+    if (this.trafficHost) this.addPatrols(tr, n);
+    else this.trafficEvents.push({ k: 'patrol', n });
+  }
+
+  private addPatrols(tr: Traffic, n: number) {
+    let added = false;
+    for (let i = 0; i < n && tr.cars.filter((c) => c.variant === POLICE_VARIANT && !c.free).length < MAX_PATROLS; i++) added = !!addCar(tr, POLICE_VARIANT) || added;
+    if (added) this.redrawCars();
+  }
+
   // 收掉全部警察（星星沒了、離開城市）
   private clearPolice() {
+    this.returnPatrols();
     for (const id of [...this.copRigs.keys()]) this.dropCopRig(id);
     for (const id of [...this.cruiserViews.keys()]) this.dropCruiserView(id);
-    this.police = { cruisers: [], cops: [], nextId: this.police.nextId, respawn: 0, gone: new Map(), goals: new Map(), knocked: new Map() };
+    this.police = { cruisers: [], cops: [], nextId: this.police.nextId, respawn: 0, gone: new Map(), goals: new Map(), knocked: new Map(), taken: this.police.taken };
     this.policeSeen = false;
     this.dropCopter();
     this.copterRespawn = 0;
@@ -6304,8 +6361,9 @@ export class CityScene {
       return;
     }
     const P = this.police;
-    // 補人：能追的警車不夠就隔一陣子派一台
-    if (P.cruisers.filter((c) => this.cruiserActive(c)).length < cruisersFor(stars)) {
+    // 先叫車流裡的警車來追；都被叫走（打光了）能追的又不夠才憑空派新的（使用者要求：不然有警察在追、又有警車在路上慢慢開很怪）
+    const patrols = this.recruitPatrols();
+    if (!patrols && P.cruisers.filter((c) => this.cruiserActive(c)).length < cruisersFor(stars)) {
       P.respawn -= dt;
       if (P.respawn <= 0) {
         this.spawnCruiser(target);
@@ -6336,14 +6394,14 @@ export class CityScene {
       const dist = Math.hypot(target.x - s.x, target.z - s.z);
       if (!c.burnt && aboard && dist < SEE_RANGE && this.lineOfSight(s, target)) seen = true;
       // 開車：全員在車上才追；其他時候（有人下車、全倒、炸爛）放開油門慢慢停
-      // 要開去哪：看得到你就直接開過去，被建築擋住就沿路網開往下一個路口（每 0.5 秒重算）
+      // 要開去哪：一律沿路網開（每 0.5 秒重算）
       let goal = P.goals.get(c.id);
       if (!goal || (goal.t -= dt) <= 0) {
-        goal = { p: waypoint(s, target, this.layout?.roads ?? [], (a, b) => this.lineOfSight(a, b)), t: 0.5 };
+        goal = { ...waypoint(s, target, this.layout?.roads ?? []), t: 0.5 };
         P.goals.set(c.id, goal);
       }
-      // 開到你旁邊那條路上了（不是在繞路）就照你的位置煞車、停下來讓警察下車
-      const toTarget = Math.hypot(goal.p.x - target.x, goal.p.z - target.z) < ROAD;
+      // 開到你旁邊那條路上了（不是在繞路）就煞車、停下來讓警察下車
+      const toTarget = goal.final;
       // 沿路網繞時靠右開（往行進方向右邊偏 LANE_OFFSET）：路口在路中間，直直開過去會撞上橫貫線立在分隔島下的橋墩（瀏覽器實測卡住）
       let aim = goal.p;
       if (!toTarget) {
@@ -6352,9 +6410,11 @@ export class CityScene {
         const len = Math.hypot(fx, fz) || 1;
         aim = { x: goal.p.x - (fz / len) * LANE_OFFSET, z: goal.p.z + (fx / len) * LANE_OFFSET };
       }
-      const input = !c.burnt && aboard ? chaseInput(c, aim, target.onFoot && toTarget) : { throttle: 0, steer: 0 };
+      const input = !c.burnt && aboard ? chaseInput(c, aim, target.onFoot && toTarget, !toTarget) : { throttle: 0, steer: 0 };
       // 只算地面那層的車流（高架上、地下道下面的不擋，也不會被撞飛，審查抓到）
-      const traffic = (tr?.cars ?? []).filter((x) => this.sameLevel(this.carLevelOf(x), 0) && !carUnder(tr!, x));
+      // 鳴笛讓路中（頂太久）不算車流，直接穿過去
+      c.ghost = Math.max(0, (c.ghost ?? 0) - dt);
+      const traffic = c.ghost ? [] : (tr?.cars ?? []).filter((x) => this.sameLevel(this.carLevelOf(x), 0) && !carUnder(tr!, x));
       const others: Pose[] = [...traffic.map((x) => carPose(tr!, x)), ...P.cruisers.filter((o) => o !== c).map((o) => o.state)];
       const me = myCar ? others.push(myCar) - 1 : -1;
       const before = { x: s.x, z: s.z };
@@ -6367,6 +6427,9 @@ export class CityScene {
       }
       c.state = { x: r.x, z: r.z, heading: r.heading, speed: r.speed, slip: r.slip };
       Object.assign(c, updateStuck(c, input, Math.hypot(r.x - before.x, r.z - before.z), dt));
+      const jammed = r.hit !== null && r.hit < traffic.length;
+      c.jam = jammed ? (c.jam ?? 0) + dt : 0;
+      if (c.jam > JAM_SECONDS) [c.jam, c.ghost] = [0, GHOST_SECONDS];
       // 撞到車流的車就撞開（同你開車撞；不然停在車道上的車會讓警車一直撞、倒車、再撞，瀏覽器實測卡住）
       // 不是主機時同一台 KNOCK_REPEAT 內只送一次（頂著車每格都撞到，原本每格都送、塞爆事件佇列，審查抓到）
       if (r.hit !== null && r.hit < traffic.length && Math.abs(input.throttle) > 0) {
@@ -6387,9 +6450,8 @@ export class CityScene {
         this.driving.state.slip += Math.sign(Math.sin(s.heading - this.driving.state.heading) || 1) * push;
         this.shake = Math.max(this.shake, Math.min(SHAKE * 2, push * CRASH_SHAKE * 2));
       }
-      // 你在走路、開到附近停下來：警察下車
-      // 你在走路、開到附近停下來就下車（被前面的警車擋住、停在減速區裡也下車）
-      if (aboard && target.onFoot && dist < SLOW_DOWN && Math.abs(c.state.speed) < (dist < DISMOUNT ? 1.2 : 0.3)) dismount(P.cops, c);
+      // 你在走路、開到附近停下來就下車（被前面的警車擋住、停在減速區裡、停在離你最近的路上但你站得比較遠也下車）
+      if (aboard && target.onFoot && (dist < SLOW_DOWN || toTarget) && Math.abs(c.state.speed) < (dist < DISMOUNT ? 1.2 : 0.3)) dismount(P.cops, c);
     }
     // 下了車的警察：跑、瞄、開槍、跑回車上
     for (const cop of P.cops) {

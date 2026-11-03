@@ -4,13 +4,17 @@ export type Crime = 'gunfire' | 'carjack' | 'resident' | 'player' | 'copHit' | '
 export const MAX_STARS = 3;
 // 警察看不到你多久就消星（照現在幾顆星）；看不到的這段時間星星閃
 export const EVADE_SECONDS = [0, 15, 25, 35];
+// 警察還沒找到你之前不算躲：大城市警車從 30～45 外沿路開過來常超過 15 秒，原本 1 星還沒見到警察就消了（線上回報）。
+// 一直沒找到（卡在路上）這麼久才放棄
+export const FIND_SECONDS = 60;
 
 export interface Wanted {
   stars: number;
-  hidden: number; // 警察已經多久沒看到你（秒）
+  hidden: number; // 警察已經多久沒看到你（秒）；還沒找到你時是從犯罪起算多久
+  spotted: boolean; // 這次通緝警察看到過你沒
 }
 
-export const WANTED_NONE: Wanted = { stars: 0, hidden: 0 };
+export const WANTED_NONE: Wanted = { stars: 0, hidden: 0, spotted: false };
 
 /** 犯了一次罪：開槍、搶車沒星時變 1 星；打倒居民加 1（從 0 是 1）；打倒別的玩家至少 2；打中警察（copHit）至少 2；打倒警察、炸爛警車、打下直升機（police）至少 2 再加 1（使用者決定：連發不會瞬間 3 星）；最多 MAX_STARS。犯罪當下算被看到。 */
 export function commit(w: Wanted, crime: Crime): Wanted {
@@ -23,16 +27,16 @@ export function commit(w: Wanted, crime: Crime): Wanted {
     copHit: Math.max(s, 2),
     police: Math.max(s + 1, 2)
   }[crime];
-  return { stars: Math.min(MAX_STARS, next), hidden: 0 };
+  return { stars: Math.min(MAX_STARS, next), hidden: 0, spotted: w.spotted };
 }
 
-/** 每格：警察看得到（seen）就歸零，看不到就累計，躲滿 EVADE_SECONDS 清掉。 */
+/** 每格：警察看得到（seen）就歸零，看不到就累計，躲滿 EVADE_SECONDS 清掉；警察還沒找到過你時改等 FIND_SECONDS。 */
 export function tickWanted(w: Wanted, dt: number, seen: boolean): Wanted {
   if (!w.stars) return w;
-  if (seen) return w.hidden ? { ...w, hidden: 0 } : w;
+  if (seen) return w.hidden || !w.spotted ? { ...w, hidden: 0, spotted: true } : w;
   const hidden = w.hidden + dt;
-  return hidden >= EVADE_SECONDS[w.stars]! ? WANTED_NONE : { ...w, hidden };
+  return hidden >= (w.spotted ? EVADE_SECONDS[w.stars]! : FIND_SECONDS) ? WANTED_NONE : { ...w, hidden };
 }
 
-/** 星星要不要閃（有星、而且警察看不到你）。 */
-export const evading = (w: Wanted) => w.stars > 0 && w.hidden > 0;
+/** 星星要不要閃（警察找到過你、現在看不到你）。 */
+export const evading = (w: Wanted) => w.stars > 0 && w.spotted && w.hidden > 0;

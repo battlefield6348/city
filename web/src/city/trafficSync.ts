@@ -40,7 +40,9 @@ export type TrafficEvent =
   | { k: 'snack'; x: number; z: number; s: number } // 落進樹叢，在這裡彈出第 s 種零食（S36-6）
   | { k: 'eat'; i: number } // 撿起這個零食（S36-6：主機照先撿先贏決定給誰）
   | { k: 'vend'; i: number } // 一拳打在第 i 台販賣機上（S37：掉不掉由主機決定）
-  | { k: 'npc'; i: number }; // 打倒編號 i 的居民（S53：主機驗距離後才倒）
+  | { k: 'npc'; i: number } // 打倒編號 i 的居民（S53：主機驗距離後才倒）
+  | { k: 'cop'; i: number } // 這台車流裡的警車被叫去追人（S56：主機移出車流、不補）
+  | { k: 'patrol'; n: number }; // 通緝結束，n 台警車回車流（S56：主機照上限補）
 
 const MAX_CARS = 150; // 一台最多約 150 bytes（轉彎中、滑行中），150 台遠小於後端的 32KB
 const MAX_COORD = 10000;
@@ -181,5 +183,7 @@ export function parseTrafficEvent(data: unknown, variants: number): TrafficEvent
   if (e.k === 'eat' && int(e.i, 1, 2 ** 31)) return { k: 'eat', i: e.i };
   if (e.k === 'vend' && int(e.i, 0, 64)) return { k: 'vend', i: e.i };
   if (e.k === 'npc' && int(e.i, 1, 2 ** 31)) return { k: 'npc', i: e.i };
+  if (e.k === 'cop' && int(e.i, 1, 2 ** 31)) return { k: 'cop', i: e.i };
+  if (e.k === 'patrol' && int(e.n, 1, 7)) return { k: 'patrol', n: e.n };
   return null;
 }
