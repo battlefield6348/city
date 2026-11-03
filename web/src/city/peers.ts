@@ -12,8 +12,9 @@ export type AvatarPose = (typeof AVATAR_POSES)[number];
 // heli：開直升機（S35，j 是離地高度）；ride：坐在直升機上（S35，r 是駕駛的連線編號、−1 是沒人在開，q 是座位 1～3）；
 // carride：坐在別人開的車上（S35，r 是駕駛、q 是座位）
 // plane：開小飛機（S40-3，j 是離地高度、pi／ro 是機頭仰角與機身傾斜）
-export type PeerMode = 'orbit' | 'walk' | 'drive' | 'heli' | 'ride' | 'carride' | 'plane' | 'off';
+export type PeerMode = 'orbit' | 'walk' | 'drive' | 'heli' | 'ride' | 'carride' | 'plane' | 'planeride' | 'off';
 export const HELI_SEATS = 3; // 直升機、汽車除了駕駛最多坐幾個人（使用者要求：加駕駛共四個）
+export const PLANE_SEATS = 10; // 小飛機除了駕駛最多坐幾個人（S64 使用者要求）
 
 export interface PeerState {
   mode: PeerMode;
@@ -28,7 +29,7 @@ export interface PeerState {
   speed: number; // 開車的車速（S33：別人用它判斷有沒有被撞死）
   gun: HeldKind | null; // 手上拿的槍或小刀（S35：畫在他手上）
   ride: number | null; // 坐在誰開的直升機（ride，−1 是沒人在開）或車（carride）上
-  seat: number; // 第幾個座位（ride、carride，1～HELI_SEATS）
+  seat: number; // 第幾個座位（ride、carride 1～HELI_SEATS；planeride 1～PLANE_SEATS）
   level: number | null; // 走路時腳下路面的高度（l；沒送是 null，畫在最高那層）
   lights: boolean; // 開車時閃大燈（lt）
   pitch: number; // 開飛機時機頭仰角（pi）
@@ -87,11 +88,11 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
   const base: PeerState = { mode: 'off', x: 0, z: 0, heading: 0, jump: 0, pose: 'idle', variant: 0, avatar: null, hidden: d.bg === 1, speed: 0, gun: null, ride: null, seat: 0, level: null, lights: false, pitch: 0, roll: 0, rite: null };
   if (d.m === 'off') return base;
   if (d.m === 'orbit') return { ...base, mode: 'orbit', avatar };
-  if (d.m !== 'walk' && d.m !== 'drive' && d.m !== 'heli' && d.m !== 'ride' && d.m !== 'carride' && d.m !== 'plane') return null;
+  if (d.m !== 'walk' && d.m !== 'drive' && d.m !== 'heli' && d.m !== 'ride' && d.m !== 'carride' && d.m !== 'plane' && d.m !== 'planeride') return null;
   if (!finite(d.x) || !finite(d.z) || !finite(d.h)) return null;
   const int = (n: unknown, lo: number, hi: number): n is number => typeof n === 'number' && Number.isInteger(n) && n >= lo && n <= hi;
-  const riding = d.m === 'ride' || d.m === 'carride';
-  if (riding && (!int(d.r, -1, 2 ** 31) || !int(d.q, 1, HELI_SEATS))) return null;
+  const riding = d.m === 'ride' || d.m === 'carride' || d.m === 'planeride';
+  if (riding && (!int(d.r, -1, 2 ** 31) || !int(d.q, 1, d.m === 'planeride' ? PLANE_SEATS : HELI_SEATS))) return null;
   const v = d.v;
   return {
     mode: d.m,

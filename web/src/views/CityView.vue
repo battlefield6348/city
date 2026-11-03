@@ -157,7 +157,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   plane: '按 F 上飛機',
   flying: 'W／S 油門 · A／D 轉彎 · 空白鍵 拉起（跑道上要夠快才飛得起來） · Shift 壓低 · 滑鼠 看四周 · F 下機（在空中是跳機）',
   pilot: 'W／S 前進後退 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 滑鼠 看四周 · F 下機（在空中是跳機）',
-  ride: '你是乘客 · 滑鼠 看四周 · F 下車（直升機在空中是跳機）',
+  ride: '你是乘客 · 滑鼠 看四周 · F 下車（直升機、飛機在空中是跳機）',
   shop: '按 E 開武器店',
   temple: '按 E 參拜',
   tool: '按 E 跟 NPC 領掃帚',
@@ -567,7 +567,7 @@ interface OnlinePeer {
 const online = new Map<number, OnlinePeer>();
 // 有人進出、換模式才加一，名單才重算（seen 每則都會變，放進響應式的話每秒重排幾十次）
 const onlineVersion = ref(0);
-const MODE_LABELS: Partial<Record<PeerMode, string>> = { orbit: '俯瞰', walk: '走路', drive: '開車', heli: '直升機', ride: '搭直升機', carride: '搭車', plane: '開飛機' };
+const MODE_LABELS: Partial<Record<PeerMode, string>> = { orbit: '俯瞰', walk: '走路', drive: '開車', heli: '直升機', ride: '搭直升機', carride: '搭車', plane: '開飛機', planeride: '搭飛機' };
 const roster = computed(() => {
   void onlineVersion.value;
   // canFollow：在城裡的才跟得到（俯瞰的人在城裡沒有位置）

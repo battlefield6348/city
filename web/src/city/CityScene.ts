@@ -34,7 +34,7 @@ import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT, highwayFor, highwayHeight, keepOnRo
 import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, TREE_SNACKS, VEND_SNACKS, eatSnack, packSnacks, type Snack, type SnackDrop } from './snacks';
 import { VEND_CHANCE, VEND_COOLDOWN, VEND_HALF, vendBoxes, vendOut, vendSpots, type VendSpot } from './vending';
 import type { Kill } from './kills';
-import { HELI_SEATS, STILL, approach, motionOf, predict, type AvatarPose, type Motion, type PeerState, type PeerWire } from './peers';
+import { HELI_SEATS, PLANE_SEATS, STILL, approach, motionOf, predict, type AvatarPose, type Motion, type PeerState, type PeerWire } from './peers';
 import { blessLeft } from './blessing';
 import { type Ground, groundUnder, type Hill, plantSpots, type Plaza, SITE_GROUND, slopeY, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_NAMES, SITE_SIZE, suburbHeight, suburbsFor, type SiteKind, type Suburbs } from './suburbs';
 import { JIAO_LABELS, MAX_LAMPS } from './mazu';
@@ -298,6 +298,7 @@ const FLASH_MIN = 0.5; // 按一下 H 至少亮多久（秒）：別人每 0.1 �
 const HEADLIGHT = { side: 0.2, up: 0.14, front: 0.62, size: 0.7 }; // 大燈離車中心左右、離路面、往前多遠，光暈多大（車身 1.2 × 0.6）
 const PLANE_ENTER = 1.6; // 離小飛機多近可以按 F 上機
 const PLANE_EXIT = 1.2; // 下機站到機身左邊多遠
+const PLANE_BAIL_SPEED = 12; // 乘客從別人開的飛機跳機時帶的速度（S64：飛行速度沒同步，用約最慢的飛行速度）
 // 飛機的追機鏡頭比直升機遠、高、往前下方看（直升機那組太近、平視，飛高了只看到天空）
 const PLANE_CAM = { distance: 7, height: 2.5, floor: 0.3, ahead: 6, lookY: -0.5 };
 const PLANE_ROAM = 120; // 飛機能飛出走路範圍多遠
@@ -1477,7 +1478,8 @@ export class CityScene {
   private heli: (HeliModel & { state: HeliState; spin: number; wreck: number | null; parked: boolean }) | null = null;
   private piloting = false;
   // 當乘客（S35）：直升機或別人開的車；駕駛的連線編號（直升機沒人在開時 −1）、座位、上一格載具的位置（下車、跳機從這裡算）
-  private riding: { kind: 'heli' | 'car'; pilot: number; seat: number; last: HeliState } | null = null;
+  // S64 起也能坐別人開的小飛機（kind 'plane'）
+  private riding: { kind: 'heli' | 'car' | 'plane'; pilot: number; seat: number; last: HeliState } | null = null;
   /** 在直升機上（自己開）或當乘客（直升機、汽車）：不能打、不會被撞、不算車流障礙（自己開車另外看 driving） */
   private get aboard() {
     return this.piloting || !!this.riding || this.flying;
@@ -1759,7 +1761,8 @@ export class CityScene {
     const ride = this.riding;
     if (ride) {
       const l = ride.last;
-      return { m: ride.kind === 'heli' ? 'ride' : 'carride', x: r2(l.x), z: r2(l.z), h: r2(l.heading), j: r2(l.y - this.groundAt(l)), a, r: ride.pilot, q: ride.seat };
+      const m = ride.kind === 'heli' ? 'ride' : ride.kind === 'plane' ? 'planeride' : 'carride';
+      return { m, x: r2(l.x), z: r2(l.z), h: r2(l.heading), j: r2(l.y - this.groundAt(l)), a, r: ride.pilot, q: ride.seat };
     }
     const d = this.driving;
     if (d) return { m: 'drive', x: r2(d.state.x), z: r2(d.state.z), h: r2(d.state.heading), j: r2(d.air?.y ?? this.roadY(d.state, d.under, this.feet())), v: d.car.variant, s: r2(Math.abs(d.state.speed)), a, ...(this.lightsOn() ? { lt: 1 as const } : {}) };
@@ -1803,7 +1806,11 @@ export class CityScene {
     }
     // 他不開直升機了（下機、跳機）：自己城裡那台搬到他最後的位置（在空中的話會掉下去）
     if (p.state.mode === 'heli' && state.mode !== 'heli') this.takeHeliFrom(p);
-    if (p.state.mode === 'plane' && state.mode !== 'plane') this.takePlaneFrom(p);
+    if (p.state.mode === 'plane' && state.mode !== 'plane') {
+      this.takePlaneFrom(p);
+      // 駕駛墜機陣亡（S64）：自己坐在他飛機上就一起墜毀（不然在地上撞爛的話，搬過來的飛機停著、乘客沒事）
+      if (state.pose === 'die' && this.riding?.kind === 'plane' && this.riding.pilot === id) this.crashPlane({ by: null, how: 'crash' });
+    }
     const now = performance.now() / 1000;
     p.motion = motionOf(p.state, state, now - p.at);
     if (state.rite && state.rite.at !== p.state.rite?.at) this.sayJiao(id, state.rite);
@@ -1814,11 +1821,11 @@ export class CityScene {
       dropModel(this.scene, p.plane.obj);
       p.plane = null;
     }
-    p.tag.visible = state.mode !== 'ride' && state.mode !== 'carride'; // 乘客坐在裡面，不畫人也不畫名牌
+    p.tag.visible = state.mode !== 'ride' && state.mode !== 'carride' && state.mode !== 'planeride'; // 乘客坐在裡面，不畫人也不畫名牌
     if (state.mode === 'walk') {
       this.dropPeerCar(p);
       this.loadPeerRig(id, p, avatar);
-    } else if (state.mode === 'ride' || state.mode === 'carride') {
+    } else if (state.mode === 'ride' || state.mode === 'carride' || state.mode === 'planeride') {
       // 坐摩托車後座（S43）看得到人：載他的是摩托車就載角色
       if (state.mode === 'carride' && this.vehicleOf(state.ride) === MOTO_VARIANT) this.loadPeerRig(id, p, avatar);
       else this.dropPeerRig(p);
@@ -2246,7 +2253,7 @@ export class CityScene {
     if (!p) return this.follow(null);
     const { x, z, heading } = p.shown;
     const m = p.state.mode;
-    const far = m === 'heli' || m === 'plane' || m === 'ride';
+    const far = m === 'heli' || m === 'plane' || m === 'ride' || m === 'planeride';
     const y = (m === 'drive' || m === 'carride' ? 0 : this.groundAt(p.shown, p.state.level ?? undefined)) + p.lift;
     const back = far ? FOLLOW_FAR.back : FOLLOW_NEAR.back;
     const up = far ? FOLLOW_FAR.up : FOLLOW_NEAR.up;
@@ -2896,7 +2903,7 @@ export class CityScene {
     let hint: CarHint = null;
     if (this.mode === 'walk' && !this.flight && !this.paused) {
       const cleaning = this.cleanHint();
-      hint = this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? 'ride' : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearShop() ? 'shop' : this.sweeping ? null : cleaning ? cleaning : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() ? 'enter' : null;
+      hint = this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? 'ride' : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.nearShop() ? 'shop' : this.sweeping ? null : cleaning ? cleaning : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() ? 'enter' : null;
     }
     if (hint === this.carHint) return;
     this.carHint = hint;
@@ -3878,6 +3885,12 @@ export class CityScene {
     pl.wreck = PLANE_RESPAWN;
     pl.state = { ...s, y: this.heliFloor(s), speed: 0, pitch: 0, roll: 0 };
     burn(pl.obj);
+    // 坐在上面的乘客（S64）：駕駛跳機或斷線後飛機在自己城裡滑下去墜毀，還沒跳機就跟著陣亡（同直升機）
+    if (this.riding?.kind === 'plane') {
+      this.riding = null;
+      this.eye.set(s.x, pl.state.y + EYE_HEIGHT, s.z);
+      return this.die('hit', kill);
+    }
     if (!this.flying) return;
     this.flying = false;
     this.eye.set(s.x, pl.state.y + EYE_HEIGHT, s.z);
@@ -3947,27 +3960,60 @@ export class CityScene {
     return null;
   }
 
-  private boardRide(kind: 'heli' | 'car', pilot: number, seat: number) {
+  private boardRide(kind: 'heli' | 'car' | 'plane', pilot: number, seat: number) {
     const p = this.peers.get(pilot);
     if (!p) return;
     this.stopAiming();
     this.tower = null;
     this.sync = null;
-    this.riding = { kind, pilot, seat, last: kind === 'heli' ? this.peerHeliState(p) : this.peerCarState(p) };
+    this.riding = { kind, pilot, seat, last: kind === 'heli' ? this.peerHeliState(p) : kind === 'plane' ? this.peerPlaneState(p) : this.peerCarState(p) };
     this.heliLook = { yaw: 0, pitch: 0, idle: 0 };
     this.keys.clear();
     this.jumpY = this.jumpV = 0;
     if (this.hovered !== null) this.setHovered(null);
   }
 
-  // 乘客下車：汽車站到車的左邊；直升機著陸時站到旁邊、在空中就跳機
+  // 乘客下車：汽車站到車的左邊；直升機、飛機著陸時站到旁邊、在空中就跳機
   private leaveRide() {
     const ride = this.riding!;
     const s = ride.last;
     this.riding = null;
     if (ride.kind === 'car') return this.standBesideCar(s);
+    if (ride.kind === 'plane') {
+      if (s.y - this.groundAt(s, s.y) > 0.05) return this.bailOut(s);
+      return this.standBesidePlane(s);
+    }
     if (s.y - this.heliFloor(s) > 0.08) return this.bailOut(s);
     this.standBesideHeli(s);
+  }
+
+  // 別人開的小飛機（S64，乘客跟著它）：高度照他送的那層加離地高度；在空中時帶著約最慢飛行速度往機頭方向（跳機用，速度沒同步）
+  private peerPlaneState(p: Peer): HeliState {
+    const y = this.groundAt(p.shown, p.state.level ?? undefined) + p.lift;
+    const v = p.lift > 0.05 ? PLANE_BAIL_SPEED : 0;
+    return { x: p.shown.x, z: p.shown.z, y, heading: p.shown.heading, vx: Math.sin(p.shown.heading) * v, vz: Math.cos(p.shown.heading) * v, vy: 0, spin: 0, roll: 0 };
+  }
+
+  // 走到別人開著、停在地上的小飛機旁邊，而且還有空位（S64，PLANE_SEATS 個）：回駕駛與空的座位
+  private nearPeerPlane(): { pilot: number; seat: number } | null {
+    if (this.aboard || this.driving || this.dead !== null || this.flight || this.tower) return null;
+    for (const [pilot, p] of this.peers) {
+      if (p.state.mode !== 'plane' || p.lift > 0.05 || Math.hypot(p.shown.x - this.eye.x, p.shown.z - this.eye.z) > PLANE_ENTER) continue;
+      const taken = new Set([...this.peers.values()].filter((o) => o.state.mode === 'planeride' && o.state.ride === pilot).map((o) => o.state.seat));
+      for (let seat = 1; seat <= PLANE_SEATS; seat++) if (!taken.has(seat)) return { pilot, seat };
+    }
+    return null;
+  }
+
+  // 乘客在地上下飛機：站到機身左邊（同駕駛 leavePlane），推回路面
+  private standBesidePlane(s: HeliState) {
+    this.keys.clear();
+    let p = landingSpot({ x: s.x + Math.cos(s.heading) * PLANE_EXIT, z: s.z - Math.sin(s.heading) * PLANE_EXIT }, this.walkBoxes, this.walkArea!);
+    if (this.highway) p = keepOnRoad(this.highway, p, PLAYER_RADIUS, s.y);
+    this.eye.set(p.x, this.groundAt(p, s.y) + EYE_HEIGHT, p.z);
+    this.avatar?.root.rotation.set(0, s.heading, 0);
+    this.camera.position.copy(this.eye);
+    this.camera.lookAt(this.eye.x + Math.sin(s.heading), this.eye.y, this.eye.z + Math.cos(s.heading));
   }
 
   // 別人開的車畫出來的狀態（乘客跟著它；高度是地面）
@@ -4004,6 +4050,18 @@ export class CityScene {
   // 直升機跟著現在在開的人（換人開就跟新的），沒人在開時跟著自己城裡那台（駕駛跳機後會往下掉，使用者要乘客自己按 F 跳機，來不及就跟著墜毀）
   private rideHeli(dt: number) {
     const ride = this.riding!;
+    // 小飛機（S64）：跟著駕駛；他不開了（跳機、斷線）就跟著自己城裡那台（takePlaneFrom 搬過來、沒人開往下滑），要自己按 F 跳機
+    if (ride.kind === 'plane') {
+      const p = this.peers.get(ride.pilot);
+      const pl = this.plane;
+      if (p?.state.mode === 'plane') ride.last = this.peerPlaneState(p);
+      else if (pl) {
+        ride.pilot = -1;
+        const v = pl.state.speed;
+        ride.last = { ...ride.last, x: pl.state.x, y: pl.state.y, z: pl.state.z, heading: pl.state.heading, vx: Math.sin(pl.state.heading) * v, vz: Math.cos(pl.state.heading) * v };
+      }
+      return this.followHeli(ride.last, dt, PLANE_CAM);
+    }
     if (ride.kind === 'car') {
       const p = this.peers.get(ride.pilot);
       if (p?.state.mode === 'drive') ride.last = this.peerCarState(p);
@@ -4070,6 +4128,8 @@ export class CityScene {
     if (this.nearHeli()) return this.boardHeli();
     const ride = this.nearPeerHeli();
     if (ride) return this.boardRide('heli', ride.pilot, ride.seat);
+    const seat = this.nearPeerPlane();
+    if (seat) return this.boardRide('plane', seat.pilot, seat.seat);
     const car = this.nearPeerCar();
     if (car) return this.boardRide('car', car.pilot, car.seat);
     if (!this.tower) this.toggleCar();
@@ -5137,7 +5197,7 @@ export class CityScene {
     // 直升機（S35）：爆炸碰到機身就擊落——別人在開的打給他（他自己的分頁擊落、他陣亡），自己城裡沒人開的直接擊落
     const hitsHeli = (x: number, y: number, z: number) => Math.hypot(x - at.x, y + HELI_TOP / 2 - at.y, z - at.z) < BLAST_RADIUS + HELI_HIT;
     for (const [id, p] of this.peers) {
-      if ((p.state.mode !== 'heli' && p.state.mode !== 'ride' && p.state.mode !== 'plane') || !hitsHeli(p.shown.x, this.groundAt(p.shown) + p.lift, p.shown.z)) continue;
+      if ((p.state.mode !== 'heli' && p.state.mode !== 'ride' && p.state.mode !== 'plane' && p.state.mode !== 'planeride') || !hitsHeli(p.shown.x, this.groundAt(p.shown) + p.lift, p.shown.z)) continue;
       this.hits.push({ to: id, w });
       this.markHit(id);
     }

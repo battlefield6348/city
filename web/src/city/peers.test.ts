@@ -84,6 +84,10 @@ describe('parsePeer 直升機乘客（S35）', () => {
     expect(parsePeer({ m: 'ride', x: 1, z: 2, h: 0, r: -1, q: 3 }, 7)).toMatchObject({ mode: 'ride', ride: -1, seat: 3 });
     expect(parsePeer({ m: 'carride', x: 1, z: 2, h: 0, r: 9, q: 1 }, 7)).toMatchObject({ mode: 'carride', ride: 9, seat: 1 });
     expect(parsePeer({ m: 'carride', x: 1, z: 2, h: 0, r: -2, q: 1 }, 7)).toBeNull();
+    // 搭飛機（S64）：座位 1～PLANE_SEATS（10），直升機、汽車還是只到 HELI_SEATS
+    expect(parsePeer({ m: 'planeride', x: 1, z: 2, h: 0, r: 9, q: 10 }, 7)).toMatchObject({ mode: 'planeride', ride: 9, seat: 10 });
+    expect(parsePeer({ m: 'planeride', x: 1, z: 2, h: 0, r: 9, q: 11 }, 7)).toBeNull();
+    expect(parsePeer({ m: 'carride', x: 1, z: 2, h: 0, r: 9, q: 10 }, 7)).toBeNull();
   });
 });
 
