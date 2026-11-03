@@ -6,12 +6,11 @@
 
 - `docker-compose.yml`：三個服務
   - `api`：build `../api`，`GIN_MODE=release`，附件掛 `${IINI_DATA}/attachments`；不對外開 port，只讓 nginx 連。只能開一個（即時同步的連線清單在記憶體裡），不要 `--scale`
-  - `web`：build context 是 repo 根目錄 `..`（API 說明頁要在 build 時讀 `docs/api.md`；送進 build 的檔案由根目錄 `.dockerignore` 白名單限制成 `web/` 與 `docs/api.md`），Dockerfile 是 `web.Dockerfile`，build arg `VITE_PLAY_MODE`（S52 遊玩模式，從 `deploy/.env` 帶，build 時寫進前端，改了要 `--build web`），nginx 提供前端並代理 API，對外開 `${HTTP_PORT:-80}`；設定檔 `nginx.conf` 用 volume 掛進去，改了只要 `docker compose restart web`；城市設定目錄 `./config`（不進版控，裡面放 `city-config.json`，範本 `city-config.example.json`）掛到網站的 `/config/`，改了重新整理就生效；掛目錄不掛單一檔案——正式站直接用這份 compose build，主機上沒建時 docker 只建空目錄、城市用程式預設，掛單一檔案的話會建出同名目錄
+  - `web`：build context 是 repo 根目錄 `..`（API 說明頁要在 build 時讀 `docs/api.md`；送進 build 的檔案由根目錄 `.dockerignore` 白名單限制成 `web/` 與 `docs/api.md`），Dockerfile 是 `web.Dockerfile`，build arg `VITE_PLAY_MODE`（S52 遊玩模式，從 `deploy/.env` 帶，build 時寫進前端，改了要 `--build web`），nginx 提供前端並代理 API，對外開 `${HTTP_PORT:-80}`；設定檔 `nginx.conf` 用 volume 掛進去，改了只要 `docker compose restart web`（S73 起不再掛城市設定 `./config`：武器全有、子彈無限，沒東西可調）
   - `backup`：`postgres:${PG_CLIENT_VERSION}-alpine` 跑 busybox `crond`，`${BACKUP_CRON}`（預設每天 02:30，時區 Asia/Taipei）執行 `backup.sh`
 - `backup.sh`：`pg_dump -Fc --no-owner` 與附件目錄 `tar.gz` 存到 `/backups`（主機 `${IINI_DATA}/backups`），先寫 `.tmp` 成功才改名，刪掉超過 `BACKUP_KEEP_DAYS` 天的
 - `nginx.conf`：`/api/ws` 要 `proxy_http_version 1.1` + `Upgrade` / `Connection` 標頭 + `proxy_read_timeout 120s`（伺服器 30 秒 ping 一次）；`client_max_body_size 25m`（附件上限 20MB）；`/assets/` 長期快取、其他路徑 `try_files` 回 `index.html` 且不快取
 - `web.Dockerfile`：`node:22-alpine` 在 `/src/web` 跑 `npm ci && npm run build`（`docs/api.md` 放 `/src/docs/`，跟 repo 的相對位置一樣，`../../../docs/api.md` 才 import 得到），`ARG VITE_PLAY_MODE` 放在 `npm run build` 前（ARG 在 RUN 時就是環境變數），`nginx:1.27-alpine` 提供 `dist`
-- `city-config.example.json`：城市設定 `config/city-config.json` 的範本（進城的基礎武器與彈藥，格式見 `docs/deploy.md`「城市設定」）
 - `.env.example`：`deploy/.env` 的範本（`DATABASE_URL`、`IINI_DATA`、`HTTP_PORT`、`VITE_PLAY_MODE`、備份設定）；`.env` 有密碼，不進版控
 
 ## 慣例與約束

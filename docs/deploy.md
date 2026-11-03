@@ -31,7 +31,7 @@ IINI City 部署在公司內網給團隊共用的設定、步驟與日常操作�
 - **附件不在資料庫裡**，存在附件目錄。備份兩個都要備。
 - 資料表在 API 啟動時自動建立或升級（migration），不必手動跑 SQL。
 
-設定檔在 repo 的 `deploy/`：`docker-compose.yml`、`nginx.conf`、`web.Dockerfile`、`backup.sh`、`.env.example`、`city-config.example.json`。前端的 build context 是 repo 根目錄（網站上的 API 說明頁會在 build 時讀 `docs/api.md`），根目錄的 `.dockerignore` 限制只送 `web/` 與 `docs/api.md`，主機上要是完整的 repo。
+設定檔在 repo 的 `deploy/`：`docker-compose.yml`、`nginx.conf`、`web.Dockerfile`、`backup.sh`、`.env.example`。前端的 build context 是 repo 根目錄（網站上的 API 說明頁會在 build 時讀 `docs/api.md`），根目錄的 `.dockerignore` 限制只送 `web/` 與 `docs/api.md`，主機上要是完整的 repo。
 
 ## 設定（`deploy/.env`）
 
@@ -108,27 +108,6 @@ read -rs P && printf '%s' "$P" | docker run --rm -i --env-file ../deploy/.env -v
 - 管理員到「成員管理」逐一啟用 Jira 匯入的成員並設初始密碼，成員登入後從頁首選單自己改密碼
 - 從另一台電腦開網址登入，看得到城市、看板、Backlog、單清單，附件打得開
 - 開兩個分頁，一邊改單的狀態，另一邊的看板與城市 2 秒內更新（即時同步有通，代表 nginx 的 WebSocket 設定正確）
-
-## 城市設定（`deploy/config/city-config.json`）
-
-3D 城市的遊戲設定，**不進版控**（`deploy/config/` 在 `.gitignore`）。要調的話從範本複製再改：
-
-```bash
-mkdir -p deploy/config && cp deploy/city-config.example.json deploy/config/city-config.json
-```
-
-`deploy/docker-compose.yml` 把 `deploy/config/` 掛進 nginx，**改完重新整理網頁就生效**，不用重 build、不用重啟。沒建這個檔也沒關係：docker 會建一個空目錄，城市照用程式裡的預設（手槍、步槍各兩個彈匣）。開發時放 `web/public/config/city-config.json`（同樣不進版控）。目前只有走進城市時的基礎配備 `starter`：
-
-```json
-{ "starter": { "weapon": "rifle", "guns": { "pistol": { "ammo": 12, "reserve": 12 }, "rifle": { "ammo": 30, "reserve": 30 }, "sniper": { "ammo": 0, "reserve": 0 }, "rocket": { "ammo": 0, "reserve": 0 } } } }
-```
-
-範本列出全部四把、數量都是 0（＝一把都不發、手上是拳頭），要發哪一把就把那把的數字改大。
-
-- `guns`：發哪些槍（`ammo`、`reserve` 都是 0 的不發），`pistol` 手槍、`rifle` 步槍、`sniper` 狙擊槍、`rocket` 火箭筒；`ammo` 是彈匣裡幾發（超過彈匣大小會被夾掉：手槍 12、步槍 30、狙擊槍 5、火箭筒 1），`reserve` 是備彈（最多 999）
-- `weapon`：手上先拿哪一把（`punch` 是拳頭）；沒發那把就拿 `guns` 裡的第一把
-- 只有身上一把槍都沒有時才發（第一次進城、死掉後回俯瞰再進來）
-- 檔案不存在或 JSON 寫壞時，城市照用程式裡的預設，不會壞掉；改完可以用 `curl localhost:$HTTP_PORT/config/city-config.json` 確認讀得到（沒這個檔時會拿到首頁的 HTML）
 
 ## 從 Jira 同步（過渡期）
 

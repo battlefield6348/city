@@ -12,11 +12,11 @@ const PUNCH_ARC = Math.cos(Math.PI / 3); // 面前左右各 60 度內
 export const MAX_HITS = 4; // 一則訊息最多送、收幾個打擊
 const HIT_BURST = 2; // 同一人同一種武器一口氣最多收幾下
 
-// 近戰（拳頭、小刀）人人都有、不用撿；槍與手榴彈要撿或照設定發，有彈匣與備彈
+// 七種武器人人一直都有（S73）；槍與手榴彈有彈匣、備彈無限，打空要換彈匣
 export type Weapon = 'punch' | 'knife' | Gun;
 /** 拿在手上看得到的（拳頭以外）。 */
 export type HeldKind = Exclude<Weapon, 'punch'>;
-/** 是槍（含手榴彈，有彈匣與備彈），不是近戰。 */
+/** 是槍（含手榴彈，有彈匣），不是近戰。 */
 export const isGun = (w: Weapon): w is Gun => w !== 'punch' && w !== 'knife';
 /** 會爆炸的（範圍傷害、炸車、擊落直升機）。 */
 export const isExplosive = (w: Weapon) => w === 'rocket' || w === 'grenade';
@@ -24,6 +24,7 @@ export interface Hit {
   to: number; // 打中誰（連線編號）
   w: Weapon;
   t?: number; // 打的是他開的車的輪胎（S35 爆胎，位元同 carTire）；不扣血
+  cop?: 1; // 是追他的警用直升機的飛彈（S73）：收到的人照樣受傷，擊殺通知沒有兇手
 }
 
 // 每種武器：一下扣多少血、多久能再出手（秒）、射程（單位；1 單位約 3.75 公尺）
@@ -104,13 +105,13 @@ export function punchTarget(me: Point, facing: Point, others: (Point & { id: num
 }
 
 /** 別人狀態裡打給自己（連線編號 me）的打擊，只留認得的武器、最多 MAX_HITS 個。 */
-export function parseHits(data: unknown, me: number): Weapon[] {
+export function parseHits(data: unknown, me: number): { w: Weapon; cop: boolean }[] {
   const hits = (data as { hit?: unknown } | null)?.hit;
   if (!Array.isArray(hits)) return [];
-  const out: Weapon[] = [];
+  const out: { w: Weapon; cop: boolean }[] = [];
   for (const h of hits.slice(0, MAX_HITS)) {
-    const { to, w, t } = (h ?? {}) as { to?: unknown; w?: unknown; t?: unknown };
-    if (to === me && isWeapon(w) && t === undefined) out.push(w);
+    const { to, w, t, cop } = (h ?? {}) as { to?: unknown; w?: unknown; t?: unknown; cop?: unknown };
+    if (to === me && isWeapon(w) && t === undefined) out.push({ w, cop: cop === 1 && isExplosive(w) }); // 警察只有火箭
   }
   return out;
 }
@@ -146,9 +147,8 @@ export type Gun = 'pistol' | 'rifle' | 'sniper' | 'rocket' | 'grenade';
 export const GUNS: Gun[] = ['pistol', 'rifle', 'sniper', 'rocket', 'grenade'];
 export const GUN_LABELS: Record<Gun, string> = { pistol: '手槍', rifle: '步槍', sniper: '狙擊槍', rocket: '火箭筒', grenade: '手榴彈' };
 export const WEAPON_LABELS: Record<Weapon, string> = { punch: '拳頭', knife: '小刀', ...GUN_LABELS };
-// 一個彈匣幾發；手榴彈一次拿一顆在手上，丟完 RELOAD 秒拿下一顆（「備彈」是身上其他的）
+// 一個彈匣幾發；手榴彈一次拿一顆在手上，丟完 RELOAD 秒拿下一顆
 export const MAG: Record<Gun, number> = { pistol: 12, rifle: 30, sniper: 5, rocket: 1, grenade: 1 };
-export const PICKUP: Record<Gun, number> = { ...MAG, grenade: 3 }; // 武器店買一次有幾發（沒有同種的話先裝滿彈匣、其餘當備彈）
 export const RELOAD: Record<Gun, number> = { pistol: 1.2, rifle: 1.8, sniper: 2.5, rocket: 3, grenade: 0.6 }; // 換彈匣要幾秒
 
 /**
@@ -163,40 +163,6 @@ export function reloadPose(p: number): { tilt: number; mag: number; magVisible: 
   return { tilt, mag: 1 - ease((p - 0.6) / 0.25), magVisible: true };
 }
 
-/** 走進城市的基礎配備：每把槍彈匣、備彈幾發，手上拿哪一把。 */
-export interface Loadout {
-  weapon: Weapon;
-  guns: Partial<Record<Gun, { ammo: number; reserve: number }>>;
-}
-export const DEFAULT_LOADOUT: Loadout = { weapon: 'rifle', guns: { pistol: { ammo: 12, reserve: 12 }, rifle: { ammo: 30, reserve: 30 } } };
-const MAX_RESERVE = 999;
-
-/**
- * 設定檔 city-config.json 的 starter（S35，使用者要用設定檔調，不改程式）：不認得的槍跳過，
- * 彈匣夾到 MAG、備彈夾到 0～MAX_RESERVE，手上那把沒發就拿第一把（都沒有是拳頭）；整份壞掉或沒有 starter 回 DEFAULT_LOADOUT。
- */
-export function parseLoadout(data: unknown): Loadout {
-  const s = (data as { starter?: unknown } | null)?.starter as { weapon?: unknown; guns?: unknown } | undefined;
-  if (!s || typeof s.guns !== 'object' || s.guns === null) return DEFAULT_LOADOUT;
-  const guns: Loadout['guns'] = {};
-  const int = (n: unknown, max: number) => (typeof n === 'number' && Number.isFinite(n) ? Math.max(0, Math.min(max, Math.floor(n))) : 0);
-  for (const g of GUNS) {
-    const v = (s.guns as Record<string, { ammo?: unknown; reserve?: unknown } | undefined>)[g];
-    if (!v || typeof v !== 'object') continue;
-    const ammo = int(v.ammo, MAG[g]);
-    const reserve = int(v.reserve, MAX_RESERVE);
-    if (ammo + reserve > 0) guns[g] = { ammo, reserve };
-  }
-  const first = GUNS.find((g) => guns[g]) ?? 'punch';
-  const weapon = s.weapon === 'punch' || s.weapon === 'knife' || (GUNS.includes(s.weapon as Gun) && guns[s.weapon as Gun]) ? (s.weapon as Weapon) : first;
-  return { weapon, guns };
-}
-
-/** 換彈匣：從備彈補到彈匣滿，回傳 [彈匣, 備彈]。 */
-export function reload(gun: Gun, loaded: number, reserve: number): [number, number] {
-  const n = Math.min(MAG[gun] - loaded, reserve);
-  return [loaded + n, reserve - n];
-}
 export const PICK_RANGE = 0.4; // 走到東西（補血零食）多近撿得到
 const BODY_RADIUS = 0.12; // 身體當成站著的圓柱：半徑、高（跟角色 AVATAR_HEIGHT 一樣）
 const BODY_HEIGHT = 0.47;

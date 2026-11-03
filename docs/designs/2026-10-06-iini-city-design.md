@@ -129,6 +129,7 @@
 | S70 | 共用元件整理 2：篩選列 | DONE | S66, S61, S68 | 單清單與 Backlog 的篩選列改用共用的 `FilterBar`（版面、欄位寬度、手機版換行一份），篩選條件的儲存與還原改用 `useFilterPrefs`（單清單的還原邏輯抽成 `listFilter.ts` 並補測試）；架構測試新增兩條規則；外觀不變（8 張畫面逐像素相同，含手機寬度） | 2ec032f..6ff165a |
 | S71 | 狀態標籤邊框統一 | DONE | S66 | 狀態標籤全站一律無邊框：單清單分組標題、看板泳道標題、詳情子任務列原本有邊框（naive-ui 預設值的歷史遺留），其餘地方沒有；`StatusTag`、`PriorityTag` 拿掉 `bordered` prop | 見下 |
 | S72 | 共用元件整理 3：列的欄寬常數 | DONE | S66, S70 | Backlog 列、詳情子任務列、優先度選單、點數膠囊的固定欄寬收進 `App.vue` 的 `--iini-col-status`／`--iini-col-priority`／`--iini-col-points`，詳情子任務列的狀態欄從 92px 改成跟 Backlog 同一個 108px；架構測試新增一條規則擋下寫死 px | 見下 |
+| S73 | 拿掉武器店、子彈無限、警用飛彈什麼都炸 | DONE | S35, S56 | 拿掉市中心武器店與 `city-config.json`；七種武器一進城就全有、備彈無限，打空照樣要換彈匣；警用直升機的飛彈走跟玩家火箭同一套爆炸，炸得到居民、追擊中的警車警察、車流、別的玩家、直升機飛機 | |
 
 - 狀態只有 `TODO`、`IN_PROGRESS`、`BLOCKED`、`DONE`；同一時間最多一段 `IN_PROGRESS`
 - 下一段：由上往下第一個 `TODO`，而且它依賴的段落都已 `DONE`。有段落 `BLOCKED` 時先停下來問使用者，不自己跳去做別段
@@ -1351,3 +1352,11 @@ S66 盤點後留下的最後一項：列表類畫面為了欄位上下對齊把�
 - 驗證：前端 `npm test`（388 項）、`npm run build`；Chromium 在 Backlog（1280 淺色、深色、820）與詳情子任務列（大型工作與有子任務的 Story，各三種主題寬度）共 9 張改前改後逐像素比對：Backlog 三張差異為 0，子任務列差異範圍只在點數膠囊與狀態標籤那一帶（x 360 到 467），並排對照確認就是往左移 16px
 - **審查修正（同日，`code-review` 6 項）**：已修——架構規則的正則會把 `min-width`／`max-width` 誤判成違規（`\bwidth` 在 `-` 後也成立）、也漏掉 `flex-basis` 與 `flex: 0 0 Npx` 簡寫，改成不誤判並補上，用六種寫法（三種違規、`min-/max-width`、已用變數、看板自己的 `flex: 1`）驗證；Backlog 的 `.assignee { width: 90px }` 我漏收了，補上 `--iini-col-assignee` 並納入規則；`App.vue` 兩個相鄰的 `:root` 併成一個；`PointsBadge` 的註解與 `issues/CLAUDE.md` 還寫 36px 的敘述更新。審查提的「窄寬度沒檢查」：量了 420px 與 360px 下 20 個子任務列，都沒有溢出、整頁也沒有橫向捲動，420px 時標題區少 16px（121px 對 137px）。不改——`PointsBadge` 的 `var(--iini-col-points)` 不加 fallback：所有頁面都在 `App.vue` 底下，變數是全站定義，加 fallback 等於把 36 再寫一份，違背單一來源
 
+### S73 拿掉武器店、子彈無限、警用飛彈什麼都炸
+
+使用者 2026-11-03 要求拿掉中央的武器店、武器彈藥改成無限子彈但還是要換彈匣；接著要求警用直升機的飛彈對所有物件都有傷害（路人、追擊中的警車等）、也不用 `city-config.json` 了。使用者選：七種武器一進城全都有、死掉復活照樣全有；火箭筒、手榴彈一樣無限、照原本換彈時間。
+
+- 武器：拿掉 `shopModel.ts`、`CityShop.vue`、場景的 `placeShop`／`nearShop`／`buy`／`giveGun`、`shop` 事件與提示；備彈（`reserve`）整個拿掉，換彈匣（R 或打空自動）`RELOAD` 秒後補滿 `MAG`；第一次進城 `giveStarter` 每把裝滿、拿步槍，死掉補滿、手上換回拳頭；畫面顯示「彈匣 / ∞」
+- 設定檔：拿掉 `city-config.json`（`parseLoadout`／`Loadout`、`CityView` 的 `loadConfig`、正式站 compose 的 `./config` 掛載、範本、`docs/deploy.md`「城市設定」、`.gitignore` 兩行）
+- 警用飛彈：`policeBlast` 改走 `explode(at, 'rocket', true)`（`police`）：居民、追你的警車與警察、車流、別的玩家（打擊帶 `cop: 1`，`parseHits` 只對爆炸物認，對方擊殺通知沒有兇手）、直升機飛機都炸；都不算你犯罪、不算你打中（命中標記）；不炸警用直升機自己與別人的警察；最後 `policeHitMe` 照原本判你
+- shortcut：警用飛彈炸到別的玩家時，別人那邊照自己被打的頻率限制（同一人每種武器的額度），短時間連炸可能少算一下

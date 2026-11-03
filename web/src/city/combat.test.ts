@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { IssueSummary } from '@/api/issues';
-import { MAX_HP, PICK_RANGE, rayBox, rayCar, rayGround, PUNCH_RANGE, WEAPONS, allowHit, hurt, parseHits, punchTarget, regen, reload, reloadPose, carTire, parseTires, shotTarget, wheelSlot, blastTargets, parseBooms, parseShots, parseLoadout, DEFAULT_LOADOUT, isGun, isExplosive } from './combat';
+import { MAX_HP, PICK_RANGE, rayBox, rayCar, rayGround, PUNCH_RANGE, WEAPONS, allowHit, hurt, parseHits, punchTarget, regen, reloadPose, carTire, parseTires, shotTarget, wheelSlot, blastTargets, parseBooms, parseShots, isGun, isExplosive } from './combat';
 import { layoutCity } from './layout';
 import { DOOR_DIR, doorSide } from './model';
 import { blockers, propBlockers } from './walk';
@@ -60,10 +60,12 @@ describe('punchTarget', () => {
 
 describe('parseHits（別人送的打擊，不可信）', () => {
   it('只收打給自己的、武器認得的', () => {
-    expect(parseHits({ hit: [{ to: 7, w: 'punch' }, { to: 8, w: 'punch' }] }, 7)).toEqual(['punch']);
+    expect(parseHits({ hit: [{ to: 7, w: 'punch' }, { to: 8, w: 'punch' }] }, 7)).toEqual([{ w: 'punch', cop: false }]);
     expect(parseHits({ hit: [{ to: 7, w: 'laser' }, { to: '7', w: 'punch' }] }, 7)).toEqual([]);
     expect(parseHits({}, 7)).toEqual([]);
     expect(parseHits({ hit: 'x' }, 7)).toEqual([]);
+    // 警用直升機的飛彈（S73）：帶 cop，只認爆炸物（不能拿 cop 讓手槍的擊殺變成沒兇手）
+    expect(parseHits({ hit: [{ to: 7, w: 'rocket', cop: 1 }, { to: 7, w: 'pistol', cop: 1 }] }, 7)).toEqual([{ w: 'rocket', cop: true }, { w: 'pistol', cop: false }]);
     // 一則最多收 4 個
     expect(parseHits({ hit: Array(10).fill({ to: 7, w: 'punch' }) }, 7)).toHaveLength(4);
   });
@@ -101,7 +103,7 @@ describe('槍（S35-3）', () => {
     expect(shots('pistol')).toBe(3);
     expect(shots('rifle')).toBe(4);
     expect(shots('sniper')).toBe(1);
-    expect(parseHits({ hit: [{ to: 1, w: 'sniper' }] }, 1)).toEqual(['sniper']);
+    expect(parseHits({ hit: [{ to: 1, w: 'sniper' }] }, 1)).toEqual([{ w: 'sniper', cop: false }]);
   });
 
   it('shotTarget：射線打到最近的人（身體是站著的圓柱），被牆擋住、超出射程、偏太多都打不到', () => {
@@ -159,14 +161,6 @@ describe('射線打到什麼（S35 射擊回饋）', () => {
   });
 });
 
-describe('reload（換彈匣）', () => {
-  it('從備彈補到彈匣滿，備彈不夠就全補進去', () => {
-    expect(reload('pistol', 3, 24)).toEqual([12, 15]);
-    expect(reload('rifle', 0, 10)).toEqual([10, 0]);
-    expect(reload('sniper', 5, 5)).toEqual([5, 5]);
-  });
-});
-
 describe('爆胎（S35）', () => {
   const car = { x: 0, z: 0, heading: 0 }; // 車頭 +z、左邊 +x
   const shot = (x: number, z: number, y: number) => carTire({ x, y, z: -5 }, { x: 0, y: 0, z: 1 }, z + 5, car);
@@ -208,19 +202,6 @@ describe('parseBooms', () => {
   });
 });
 
-describe('parseLoadout（city-config.json 的基礎配備）', () => {
-  it('照設定發，彈匣夾到彈匣大小，不認得的槍、0 發的跳過', () => {
-    expect(parseLoadout({ starter: { weapon: 'sniper', guns: { sniper: { ammo: 99, reserve: 10 }, pistol: { ammo: 0, reserve: 0 }, bazooka: { ammo: 1 } } } }))
-      .toEqual({ weapon: 'sniper', guns: { sniper: { ammo: 5, reserve: 10 } } });
-  });
-  it('手上那把沒發就拿第一把；空的就拳頭；壞掉用預設', () => {
-    expect(parseLoadout({ starter: { weapon: 'rocket', guns: { rifle: { ammo: 10, reserve: 0 } } } }).weapon).toBe('rifle');
-    expect(parseLoadout({ starter: { guns: {} } })).toEqual({ weapon: 'punch', guns: {} });
-    expect(parseLoadout(null)).toBe(DEFAULT_LOADOUT);
-    expect(parseLoadout({ starter: 'x' })).toBe(DEFAULT_LOADOUT);
-  });
-});
-
 describe('小刀與手榴彈（S35）', () => {
   it('小刀是近戰、比拳頭痛也打得遠一點；手榴彈是會爆炸的「槍」', () => {
     expect(isGun('knife')).toBe(false);
@@ -231,9 +212,6 @@ describe('小刀與手榴彈（S35）', () => {
     const other = [{ id: 1, x: 0, z: 0.6 }];
     expect(punchTarget({ x: 0, z: 0 }, { x: 0, z: 1 }, other)).toBeNull();
     expect(punchTarget({ x: 0, z: 0 }, { x: 0, z: 1 }, other, WEAPONS.knife.range)).toBe(1);
-  });
-  it('設定檔可以手上拿小刀', () => {
-    expect(parseLoadout({ starter: { weapon: 'knife', guns: { grenade: { ammo: 1, reserve: 4 } } } })).toEqual({ weapon: 'knife', guns: { grenade: { ammo: 1, reserve: 4 } } });
   });
 });
 

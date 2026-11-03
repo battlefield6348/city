@@ -20,7 +20,6 @@ import CitySpeedometer from '@/city/CitySpeedometer.vue';
 import CityWanted from '@/city/CityWanted.vue';
 import { makeBase } from '@/city/mapDraw';
 import CityPhone from '@/city/CityPhone.vue';
-import CityShop from '@/city/CityShop.vue';
 import CityChurch from '@/city/CityChurch.vue';
 import CityPyramid from '@/city/CityPyramid.vue';
 import CitySansa from '@/city/CitySansa.vue';
@@ -38,7 +37,7 @@ import { layoutCity, type Building } from '@/city/layout';
 import { IDLE_EVERY, parseChat, parsePeer, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
 import { parseSnacks } from '@/city/snacks';
 import { parsePolice, parsePoliceHits, type PoliceHit } from '@/city/police';
-import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, parseHits, parseTires, parseBooms, parseShots, type ShotWire, parseLoadout, WHEEL_SLOTS, wheelAngle, type Gun, type Hit, type Weapon, isGun, WEAPON_LABELS } from '@/city/combat';
+import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, parseHits, parseTires, parseBooms, parseShots, type ShotWire, WHEEL_SLOTS, wheelAngle, type Gun, type Hit, type Weapon, isGun, WEAPON_LABELS } from '@/city/combat';
 import { myTasks } from '@/city/phone';
 import type { TrafficEvent, TrafficWire } from '@/city/trafficSync';
 import type { Point } from '@/city/walk';
@@ -158,7 +157,6 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   flying: 'W／S 油門 · A／D 轉彎 · 空白鍵 拉起（跑道上要夠快才飛得起來） · Shift 壓低 · 滑鼠 看四周 · F 下機（在空中是跳機）',
   pilot: 'W／S 前進後退 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 滑鼠 看四周 · F 下機（在空中是跳機）',
   ride: '你是乘客 · 滑鼠 看四周 · F 下車（直升機、飛機在空中是跳機）',
-  shop: '按 E 開武器店',
   temple: '按 E 參拜',
   tool: '按 E 跟 NPC 領掃帚',
   sweep: '按 E 打掃這一堆',
@@ -181,7 +179,6 @@ const healFlash = ref(0);
 // 手上的武器與身上每種槍的子彈（S35）
 const weapon = ref<Weapon>('punch');
 const ammo = ref<Partial<Record<Gun, number>>>({});
-const reserve = ref<Partial<Record<Gun, number>>>({});
 const reloading = ref(false);
 // 換槍選盤（S35-3）：開著時是滑鼠指到的那格（還沒指 null），關著是 undefined；狙擊鏡
 const wheel = ref<Weapon | null | undefined>(undefined);
@@ -244,7 +241,6 @@ onMounted(async () => {
       locked.value = l;
     },
     car: (h) => (carHint.value = h),
-    shop: () => (shopOpen.value = true),
     temple: (k) => (templeOpen.value = k),
     jiaoLanded: () => {
       jiaoLanded.value++;
@@ -263,10 +259,9 @@ onMounted(async () => {
     wheel: (open, slot) => (wheel.value = open ? slot : undefined),
     scope: (on) => (scoped.value = on),
     hitMarker: (kill) => (hitMark.value = { n: hitMark.value.n + 1, kill }),
-    weapon: (w, a, r, re) => {
+    weapon: (w, a, re) => {
       weapon.value = w;
       ammo.value = a;
-      reserve.value = r;
       reloading.value = re;
     },
     hp: (h, hurt) => {
@@ -284,7 +279,6 @@ onMounted(async () => {
   if (myAvatar.value) scene.value.setAvatar(myAvatar.value);
   scene.value.setOwnerColors(ownerColors.value);
   scene.value.setEma(loadEmas(auth.user?.id ?? null).length);
-  if (PLAY) loadConfig();
   await load(true);
 });
 // 深色模式是夜晚的城市；切換時鏡頭不動
@@ -312,17 +306,6 @@ onBeforeUnmount(() => {
   disposeSound();
 });
 
-// 城市設定（S35，使用者要用設定檔調、不改程式；不進版控）：開發是 web/public/config/city-config.json，正式環境由 deploy/config/ 掛進 nginx，
-// 範本是 deploy/city-config.example.json。不快取（改了重新整理就生效）；讀不到或壞掉（沒這個檔時 nginx 會回 index.html）就用程式裡的預設
-async function loadConfig() {
-  try {
-    const res = await fetch('/config/city-config.json', { cache: 'no-store' });
-    scene.value?.setLoadout(parseLoadout(res.ok ? await res.json() : null));
-  } catch {
-    scene.value?.setLoadout(parseLoadout(null));
-  }
-}
-
 // 詳細面板跟著網址 /city/:key；面板裡改了狀態或子任務，建築外觀要跟著變
 const openKey = computed(() => (typeof route.params.key === 'string' ? route.params.key : null));
 function open(key: string) {
@@ -346,7 +329,6 @@ function onUpdated(updated: IssueDetail) {
 // 遊戲內手機（S31）：走路、開車時按 T 開關；暫停時場景不處理按鍵，所以 T 由這裡聽
 const phoneOpen = ref(false);
 // 武器店（S35）：場景在櫃台前按 E 時打開；開著時跟手機一樣暫停
-const shopOpen = ref(false);
 // 郊區聖地（S38-2 起）：站在平台上按 E 打開那座的面板；開著時跟武器店一樣暫停
 const templeOpen = ref<SiteKind | null>(null);
 // 參拜補血（S38-6）：站在哪座聖地的平台上（武器收起來）；面板開著時每秒問場景冷卻還剩幾秒
@@ -468,7 +450,7 @@ function sendChat(text: string) {
   scene.value?.say(null, text);
 }
 // 聖地面板不暫停（使用者要參拜時也能走動）：WASD 照走，走離聖地面板自動收起（場景的 templeAway）
-watch([openKey, phoneOpen, mapOpen, chatOpen, shopOpen], ([key, phone, map, chat, shop]) => scene.value?.setPaused(!!key || phone || map || chat || shop));
+watch([openKey, phoneOpen, mapOpen, chatOpen], ([key, phone, map, chat]) => scene.value?.setPaused(!!key || phone || map || chat));
 // 打開那一刻人站的位置（手機開著人不會動）
 const phoneFrom = ref<Point | null>(null);
 const phoneTasks = computed(() => myTasks(issues.value, auth.user?.id ?? null, phoneFrom.value, layout.value.buildings));
@@ -511,9 +493,6 @@ function onPhoneKey(e: KeyboardEvent) {
   if (PLAY && (e.code === 'Enter' || e.code === 'NumpadEnter') && !onControl && !chatOpen.value && !openKey.value && cityMode.value !== 'choose') {
     e.preventDefault();
     chatOpen.value = true;
-  } else if (shopOpen.value) {
-    // 武器店開著時只認 Esc（E 是場景開店的鍵，暫停時場景不處理，這裡也關得掉）
-    if (e.code === 'Escape' || e.code === 'KeyE') shopOpen.value = false;
   } else if (templeOpen.value) {
     if (e.code === 'Escape' || e.code === 'KeyE') templeOpen.value = null;
   } else if (phoneOpen.value && (e.code === 'KeyT' || e.code === 'Escape')) setPhone(false);
@@ -533,7 +512,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPhoneKey));
 function closeOverlays() {
   setPhone(false);
   setMap(false);
-  shopOpen.value = false;
   templeOpen.value = null;
 }
 watch(cityMode, (m) => m !== 'walk' && closeOverlays());
@@ -632,11 +610,11 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   }
   // 打給自己的（S35）：傷害照武器由場景算；同一人同一種武器比冷卻快太多的不算
   const now = performance.now() / 1000;
-  for (const w of parseHits(e.data, connectionId() ?? -1)) {
-    const key = `${e.from}:${w}`;
+  for (const { w, cop } of parseHits(e.data, connectionId() ?? -1)) {
+    const key = `${e.from}:${cop ? 'cop' : w}`;
     const r = allowHit(lastHits.get(key), now, w);
     lastHits.set(key, r.budget);
-    if (r.ok) scene.value?.takeHit(e.from, w);
+    if (r.ok) scene.value?.takeHit(e.from, w, cop);
   }
   // 打到自己的警察（2026-11-03）：同一人同一種武器一樣擋太快的（撞的照拳頭算）
   for (const h of parsePoliceHits(e.data, connectionId() ?? -1)) {
@@ -846,17 +824,16 @@ onBeforeUnmount(offChange);
             :key="it.w"
             class="wheel-slot"
             :style="it.style"
-            :class="{ 'wheel-slot--on': wheel === it.w, 'wheel-slot--off': isGun(it.w) && !ammo[it.w] && !reserve[it.w] }"
+            :class="{ 'wheel-slot--on': wheel === it.w }"
           >
             <div class="wheel-name">{{ weaponName(it.w) }}</div>
-            <div v-if="isGun(it.w)" class="wheel-ammo">{{ ammo[it.w] ?? 0 }} / {{ reserve[it.w] ?? 0 }} 發</div>
+            <div v-if="isGun(it.w)" class="wheel-ammo">{{ ammo[it.w] ?? 0 }} / ∞ 發</div>
           </div>
         </div>
         <div v-if="cityMode === 'walk' && !dead && !piloting && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
           <template v-if="sanctuary">聖地裡武器收起來了</template>
-          <template v-else>{{ WEAPON_LABELS[weapon] }}<template v-if="isGun(weapon)"> · {{ reloading ? '換彈匣中…' : `${ammo[weapon] ?? 0} / ${reserve[weapon] ?? 0}` }}</template></template>
+          <template v-else>{{ WEAPON_LABELS[weapon] }}<template v-if="isGun(weapon)"> · {{ reloading ? '換彈匣中…' : `${ammo[weapon] ?? 0} / ∞` }}</template></template>
         </div>
-        <CityShop v-if="shopOpen" :ammo="ammo" :reserve="reserve" @buy="(g: Gun) => scene?.buy(g)" @close="shopOpen = false" />
         <CityTemple
           v-if="templeOpen === 'mazu'"
           :pick="templePick"
@@ -928,7 +905,7 @@ onBeforeUnmount(offChange);
           @stop="scene?.stopRite()"
           @close="templeOpen = null"
         />
-        <div v-if="cityMode === 'walk' && !locked && !phoneOpen && !mapOpen && !shopOpen && !templeOpen && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
+        <div v-if="cityMode === 'walk' && !locked && !phoneOpen && !mapOpen && !templeOpen && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
         <transition name="fade">
           <div v-if="carHint && !dead && !templeOpen && (!piloting || driveHintShown)" class="car-hint" data-testid="car-hint">
             {{ CAR_HINT_TEXT[carHint] }}
@@ -1225,9 +1202,6 @@ onBeforeUnmount(offChange);
 .wheel-slot--on {
   border-color: #ffd34d;
   background: rgba(255, 211, 77, 0.22);
-}
-.wheel-slot--off {
-  opacity: 0.35;
 }
 .wheel-name {
   font-weight: 700;

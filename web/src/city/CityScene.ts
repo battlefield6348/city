@@ -19,7 +19,6 @@ import { cushions, door, DOOR_RANGE, helipadBuilding, landing, leap, roofHeight,
 import { grounded, HELI_SPEED, LAND_GAP, stepHeli, type HeliState } from './heli';
 import { heliKit, makeHeli, makeHelipad, type HeliKit, type HeliModel } from './heliModel';
 import { disposeParts, fitMatrix, type ModelPart } from './kitModel';
-import { makeShop, SHOP_HALF_D, SHOP_HALF_W } from './shopModel';
 import { boxMinus, inTrench, inUnderNode, trenchBoxes, TRENCH_LEN, UNDER_DEPTH, underpassesFor, underpassHeight, underpassWalls, type Underpass } from './underpass';
 import type { Airport } from './airport';
 import { PLAY } from '@/play';
@@ -53,7 +52,7 @@ import { cleaningLine, cleaningMood, dirtSpots, finished, MOOD_EMOJI, pileNear, 
 import { pyramidSandAt } from './roadPyramid';
 import { jiaoCups, jiaoOf, ritePose, JIAO_LANDED, JIAO_RELEASE, newSeed, PAPER_IN, PAPER_LAST, packRite, RITE_SPOTS, riteOver, SPOT_RANGE, spotWorld, type Rite, type RiteKind, type RiteSpot, type SpotId } from './rites';
 import { addRiteMats, makeBroom, poseRite } from './riteModel';
-import { GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, DEFAULT_LOADOUT, type Loadout, MAG, MAX_HP, PICK_RANGE, PUNCH_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type Hit, type Weapon, isGun, isExplosive, PICKUP, type HeldKind, type Shot, type ShotWire } from './combat';
+import { GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, MAG, MAX_HP, PICK_RANGE, PUNCH_RANGE, punchTarget, regen, hurt, RELOAD, shotTarget, WEAPONS, wheelSlot, type Gun, type Hit, type Weapon, isGun, isExplosive, type HeldKind, type Shot, type ShotWire } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
 
 // 配色：SimCity 的分區色（住宅綠、商業藍、公共紫、工業琥珀）對應單的類型；其餘都是安靜的中性色
@@ -291,12 +290,12 @@ const HELI_CAM = { distance: 3.2, height: 1.3, floor: 0.15, ahead: 2, lookY: 0.3
 const ROTOR_SPEED = 28; // 旋翼轉速（弧度／秒）
 const HELI_PITCH = [-0.5, 1.2] as const; // 開直升機時滑鼠上下看的範圍（比開車大：飛在高處要看得到下面）
 const CAR_BOARD_SPEED = 0.5; // 別人的車慢到這個速度以下才上得去（當乘客）
-const SHOP_RANGE = 0.7; // 離武器店櫃台多近按 E 開得了
 const PILLAR_EVERY = 5; // 高架橋墩的間距
 const RING_PIER = 0.2; // 環線橋墩擋車的半寬（畫出來的底部）
 const FLASH_MIN = 0.5; // 按一下 H 至少亮多久（秒）：別人每 0.1 秒才收一次狀態
 const HEADLIGHT = { side: 0.2, up: 0.14, front: 0.62, size: 0.7 }; // 大燈離車中心左右、離路面、往前多遠，光暈多大（車身 1.2 × 0.6）
 const PLANE_ENTER = 1.6; // 離小飛機多近可以按 F 上機
+const fullMags = () => Object.fromEntries(GUNS.map((g) => [g, MAG[g]])) as Record<Gun, number>; // 每把彈匣裝滿（S73）
 const PLANE_HIT_LOW = 0.47; // 機身底離人腳下這麼高以內才撞得到（約一個人高）
 const PLANE_EXIT = 1.2; // 下機站到機身左邊多遠
 const PLANE_BAIL_SPEED = 12; // 乘客從別人開的飛機跳機時帶的速度（S64：飛行速度沒同步，用約最慢的飛行速度）
@@ -1009,7 +1008,6 @@ export interface CitySceneEvents {
   mode: (mode: CityMode, locked: boolean) => void;
   // 上下車提示變了：enter 附近有車可以按 F 上車、drive 正在開車（按 F 下車）、null 都不是
   car: (hint: CarHint) => void;
-  shop: () => void; // 在武器店櫃台前按了 E（S35）
   temple: (kind: SiteKind) => void; // 在郊區聖地的平台上按了 E（S38）
   jiaoLanded: () => void; // 自己擲的筊落地停穩了（S38：面板這時才揭曉結果）
   paperIn: () => void; // 自己燒的金紙進到金爐、火冒起來了（S38：面板這時才出聲）
@@ -1022,8 +1020,8 @@ export interface CitySceneEvents {
   kill: (k: Kill) => void;
   // 血量變了（S35）：hurt 是這次是被打（畫面閃紅），回血、復活是 false
   hp: (hp: number, hurt: boolean) => void;
-  // 手上的武器或子彈變了（S35）：ammo 是每種槍彈匣裡剩幾發、reserve 是備彈、reloading 是正在換彈匣
-  weapon: (weapon: Weapon, ammo: Partial<Record<Gun, number>>, reserve: Partial<Record<Gun, number>>, reloading: boolean) => void;
+  // 手上的武器或子彈變了（S35）：ammo 是每種槍彈匣裡剩幾發（S73 起備彈無限）、reloading 是正在換彈匣
+  weapon: (weapon: Weapon, ammo: Partial<Record<Gun, number>>, reloading: boolean) => void;
   // 換槍選盤（S35-3）：按住 Tab 開著時 open，slot 是滑鼠指到的那格
   wheel: (open: boolean, slot: Weapon | null) => void;
   // 狙擊鏡開關（S35-3，按住右鍵）
@@ -1039,9 +1037,8 @@ export interface CitySceneEvents {
 }
 
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
-// shop：站在武器店櫃台前可以按 E（S35）
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
-export type CarHint = 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'shop' | 'plane' | 'flying' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | null;
+export type CarHint = 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'plane' | 'flying' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -1441,7 +1438,6 @@ export class CityScene {
   private hits: Hit[] = [];
   private connId: number | null = null;
   // 武器店（S35）：櫃台前的位置（按 E 的範圍從這裡算）、擋人的方框；每個人照佈局算出來一樣
-  private shop: { front: Point; box: Box } | null = null;
   private highway: Highway | null = null; // 環城高架（S35）；城市太小時沒有
   // 車行地下道（S35）：路口與方向、開車時上層／下層要多擋的牆
   private unders: Underpass[] = [];
@@ -1449,7 +1445,6 @@ export class CityScene {
   private ownerColors = new Map<number, string>(); // 每個人的顏色（S35，屋頂用）
   // 身上每種槍剩幾發、拿在手上的
   private ammo: Partial<Record<Gun, number>> = {};
-  private reserve: Partial<Record<Gun, number>> = {};
   private reloading: { gun: Gun; done: number } | null = null;
   private weapon: Weapon = 'punch';
   // 開槍（S35-3）：左鍵按著（步槍連發）、狙擊鏡、換槍選盤（滑鼠累計移動）、手上的槍模型、彈道線
@@ -1491,7 +1486,6 @@ export class CityScene {
   private flying = false;
   private flyView = false; // 現在套的是不是開飛機的遠霧
   private heliLook = { yaw: 0, pitch: 0, idle: 0 }; // 開直升機時滑鼠繞著看（同開車的 yaw／pitch，停一陣子轉回機尾後）
-  private loadout: Loadout = DEFAULT_LOADOUT;
   // ghost：別人的（S35，照他送的彈道畫一份，飛到不爆炸、不算傷害；爆炸照他送的 bm 畫）
   private grenades: { obj: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; fuse: number; ghost: boolean }[] = [];
   private myShots: ShotWire[] = []; // 自己剛發射的火箭、丟出去的手榴彈，交給 CityView 送給別人畫
@@ -2143,7 +2137,6 @@ export class CityScene {
     this.placeShotProps(layout);
     this.placeHeli(layout);
     this.placePlane();
-    this.placeShop(layout);
     this.placeVends();
     // 居民（S53）：第一次建；街區變了的話人留在原地、走回新的人行道
     const sig = JSON.stringify(layout.districts.map((d) => [d.x, d.z, d.width, d.depth]));
@@ -2849,10 +2842,9 @@ export class CityScene {
   private updateWalkBoxes() {
     const tr = this.traffic?.state;
     const parked = tr ? tr.cars.filter((c) => c.free && c !== this.driving?.car && !this.onDeck(this.carLevelOf(c), c.free!)).map((c) => carBox(carPose(tr, c), PLAYER_RADIUS)) : []; // carPose：摩托車帶上比較小的車身
-    // 停著的直升機、武器店（S35）也擋人
+    // 停著的直升機（S35）也擋人
     const heli = this.parkedHeliBox(PLAYER_RADIUS);
     if (heli) parked.push(heli);
-    if (this.shop) parked.push(grow([this.shop.box], { x: PLAYER_RADIUS, z: PLAYER_RADIUS })[0]!);
     this.walkBoxes = [...this.buildingBoxes, ...this.propBoxes, ...parked];
     // 第三人稱鏡頭只被建築和停著的車拉近：路燈桿、樹幹這種細的東西也拉的話，走過去鏡頭會一直撞到背上（審查抓到）
     this.camBoxes = [...this.buildingBoxes, ...parked, ...(this.suburbs ? siteBoxes(this.suburbs, PLAYER_RADIUS, 'camera') : [])];
@@ -2904,7 +2896,7 @@ export class CityScene {
     let hint: CarHint = null;
     if (this.mode === 'walk' && !this.flight && !this.paused) {
       const cleaning = this.cleanHint();
-      hint = this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? 'ride' : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.nearShop() ? 'shop' : this.sweeping ? null : cleaning ? cleaning : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() ? 'enter' : null;
+      hint = this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? 'ride' : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : cleaning ? cleaning : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() ? 'enter' : null;
     }
     if (hint === this.carHint) return;
     this.carHint = hint;
@@ -3538,9 +3530,8 @@ export class CityScene {
     this.tumble = null;
     this.clearWanted(); // 死掉就不通緝了（S56）
     this.rite = null;
-    // 身上的槍全部沒了（使用者決定；S35 起要再去武器店買）
-    this.ammo = {};
-    this.reserve = {};
+    // 彈匣全部補滿、手上換回拳頭（S73 起七種武器一直都有、子彈無限；原本死掉槍全沒了要去武器店買）
+    this.ammo = fullMags();
     this.reloading = null;
     this.weapon = 'punch';
     this.emitWeapon();
@@ -4250,41 +4241,6 @@ export class CityScene {
     h.obj.rotation.set((forward / HELI_SPEED) * HELI_TILT, s.heading, s.roll);
   }
 
-  // 武器店（S35，使用者要求：取代撿槍）：離市中心（原點）最近的街區人行道上，櫃台朝街區外（馬路）；
-  // 櫃台上擺一把步槍、一把手槍，上面有「武器店」名牌（CSS2D，跟路牌一樣在 city 群組、重建時一起清）
-  private placeShop(layout: CityLayout) {
-    this.shop = null;
-    if (!this.walkArea) return;
-    const at = sidewalkSpot({ x: 0, z: 0 }, layout, [...this.buildingBoxes, ...this.propBoxes], this.walkArea);
-    const d = layout.districts.find((x) => at.x >= x.x && at.x <= x.x + x.width && at.z >= x.z && at.z <= x.z + x.depth);
-    const out = DOOR_DIR[d ? doorSide({ x: at.x, z: at.z } as Building, d) : 's'];
-    // 攤位往街區內退一點，櫃台前面留人站的位置
-    const c = { x: at.x - out.x * (SHOP_HALF_D + 0.05), z: at.z - out.z * (SHOP_HALF_D + 0.05) };
-    const obj = makeShop();
-    obj.position.set(c.x, this.groundAt(c), c.z);
-    obj.rotation.y = Math.atan2(out.x, out.z);
-    for (const [gun, x] of [['rifle', -0.12], ['pistol', 0.16]] as const) {
-      const m = gunModel(gun, 1);
-      m.position.set(x, 0.19, SHOP_HALF_D + 0.05);
-      m.rotation.y = 0.3;
-      obj.add(m);
-    }
-    const el = document.createElement('div');
-    el.className = 'city-peer-tag';
-    el.textContent = '武器店';
-    const tag = new CSS2DObject(el);
-    tag.position.set(0, 0.75, 0);
-    obj.add(tag);
-    this.city.add(obj);
-    const hx = Math.abs(out.x) ? SHOP_HALF_D : SHOP_HALF_W;
-    const hz = Math.abs(out.x) ? SHOP_HALF_W : SHOP_HALF_D;
-    this.shop = {
-      front: { x: c.x + out.x * (SHOP_HALF_D + 0.3), z: c.z + out.z * (SHOP_HALF_D + 0.3) },
-      box: { minX: c.x - hx, maxX: c.x + hx, minZ: c.z - hz, maxZ: c.z + hz }
-    };
-  }
-
-  // 走路（不在頂樓、載具上）而且站在武器店櫃台前
   /** 走路站在哪座聖地的平台上（S38-2 起有儀式的才算）。 */
   private nearTemple(): SiteKind | null {
     if (!this.suburbs || this.mode !== 'walk' || this.driving || this.aboard || this.tower || this.flight || this.dead !== null) return null;
@@ -4806,17 +4762,6 @@ export class CityScene {
     this.events.sanctuary(kind);
   }
 
-  private nearShop() {
-    const s = this.shop;
-    if (!s || this.mode !== 'walk' || this.driving || this.aboard || this.tower || this.flight || this.dead !== null) return false;
-    return Math.hypot(this.eye.x - s.front.x, this.eye.z - s.front.z) < SHOP_RANGE;
-  }
-
-  /** 武器店買槍、補彈藥（S35，暫時免費）：沒有就給一把、有就加備彈（同 giveGun），拿在手上。 */
-  buy(gun: Gun) {
-    if (this.mode === 'walk') this.giveGun(gun);
-  }
-
   // 子彈打得到的細東西（射擊回饋）：紅綠燈桿、路燈桿、樹幹、花台
   private placeShotProps(layout: CityLayout) {
     const box = (x: number, z: number, r: number) => ({ minX: x - r, maxX: x + r, minZ: z - r, maxZ: z + r });
@@ -4832,53 +4777,27 @@ export class CityScene {
     ];
   }
 
-  // 拿到槍（武器店買的、補的彈藥）：已經有同種就加 PICKUP 發備彈，沒有就裝滿一個彈匣、其餘當備彈；拿在手上
-  private giveGun(gun: Gun) {
-    if (this.hasGun(gun)) this.reserve[gun] = (this.reserve[gun] ?? 0) + PICKUP[gun];
-    else {
-      this.ammo[gun] = Math.min(MAG[gun], PICKUP[gun]);
-      this.reserve[gun] = (this.reserve[gun] ?? 0) + PICKUP[gun] - this.ammo[gun]!;
-    }
-    if (this.weapon !== gun) this.reloading = null;
-    this.weapon = gun;
-    this.emitWeapon();
-  }
-
-  /** 走進城市的基礎配備（CityView 讀 city-config.json 後給；沒給用 DEFAULT_LOADOUT）。 */
-  setLoadout(l: Loadout) {
-    this.loadout = l;
-  }
-
-  // 走進城市的基礎配備（S35，使用者要求）：身上一把槍都沒有時（第一次進來、死掉後回俯瞰再進來）照 loadout 發
+  // 走進城市（S73 起）：七種武器一直都有、子彈無限（使用者決定，拿掉武器店），第一次進來彈匣裝滿、手上拿步槍（原本的 city-config.json 也拿掉了）
   private giveStarter() {
-    if (GUNS.some((g) => this.hasGun(g))) return;
-    for (const g of GUNS) {
-      const v = this.loadout.guns[g];
-      if (!v) continue;
-      this.ammo[g] = v.ammo;
-      this.reserve[g] = v.reserve;
-    }
-    this.weapon = this.loadout.weapon;
+    if (Object.keys(this.ammo).length) return;
+    this.ammo = fullMags();
+    this.weapon = 'rifle';
     this.emitWeapon();
-  }
-
-  private hasGun(gun: Gun) {
-    return (this.ammo[gun] ?? 0) + (this.reserve[gun] ?? 0) > 0;
   }
 
   private emitWeapon() {
-    this.events.weapon(this.weapon, { ...this.ammo }, { ...this.reserve }, this.reloading !== null);
+    this.events.weapon(this.weapon, { ...this.ammo }, this.reloading !== null);
   }
 
-  // 換彈匣（R，或彈匣打空時自動）：RELOAD 秒後從備彈補滿，期間不能開槍
+  // 換彈匣（R，或彈匣打空時自動）：RELOAD 秒後補滿（備彈無限，S73），期間不能開槍
   private startReload() {
     const gun = this.weapon;
-    if (!isGun(gun) || this.reloading || !this.canFight() || (this.ammo[gun] ?? 0) >= MAG[gun] || !this.reserve[gun]) return;
+    if (!isGun(gun) || this.reloading || !this.canFight() || (this.ammo[gun] ?? 0) >= MAG[gun]) return;
     this.reloading = { gun, done: performance.now() / 1000 + RELOAD[gun] };
     this.emitWeapon();
   }
 
-  // 每格：換彈匣時間到就補進去；手上那把彈匣空了、還有備彈就自動換
+  // 每格：換彈匣時間到就補滿；手上那把彈匣空了就自動換
   private updateReload() {
     const r = this.reloading;
     if (!r) {
@@ -4886,7 +4805,7 @@ export class CityScene {
       return;
     }
     if (performance.now() / 1000 < r.done) return;
-    [this.ammo[r.gun], this.reserve[r.gun]] = reload(r.gun, this.ammo[r.gun] ?? 0, this.reserve[r.gun] ?? 0);
+    this.ammo[r.gun] = MAG[r.gun];
     this.reloading = null;
     this.emitWeapon();
   }
@@ -4962,7 +4881,7 @@ export class CityScene {
 
   // 換武器（選盤、1～4）：身上沒有的槍不理
   private equip(w: Weapon) {
-    if (!this.canFight() || (isGun(w) && !this.hasGun(w))) return;
+    if (!this.canFight()) return;
     if (w !== this.weapon) this.reloading = null;
     this.weapon = w;
     if (w !== 'sniper') this.setScope(false);
@@ -5093,14 +5012,9 @@ export class CityScene {
     this.spend(gun, left);
   }
 
-  // 用掉一發：彈匣、備彈都打完那把就沒了，換身上下一把，沒有就拳頭（彈匣空但還有備彈的話 updateReload 會自動換）
+  // 用掉一發（備彈無限，S73）：彈匣空了 updateReload 會自動換
   private spend(gun: Gun, left: number) {
     this.ammo[gun] = left - 1;
-    if (!this.hasGun(gun)) {
-      delete this.ammo[gun];
-      this.weapon = GUNS.find((g) => this.hasGun(g)) ?? 'punch';
-      if (this.weapon !== 'sniper') this.setScope(false);
-    }
     this.emitWeapon();
   }
 
@@ -5201,24 +5115,27 @@ export class CityScene {
     this.puffs.push({ mesh, age: 0, size, life });
   }
 
-  private explode(at: THREE.Vector3, w: 'rocket' | 'grenade' = 'rocket') {
+  // police（S73，使用者要求警用直升機的飛彈什麼都炸得到）：警察的火箭——炸到的不算自己犯罪、不算自己打中（命中標記、擊殺），
+  // 別人收到的打擊帶 cop（擊殺通知沒有兇手）；不炸警用直升機自己、不炸別人的警察（他的警察追他、跟這架無關）
+  private explode(at: THREE.Vector3, w: 'rocket' | 'grenade' = 'rocket', police = false) {
     this.boom(at);
     this.myBooms.push([Math.round(at.x * 100) / 100, Math.round(at.y * 100) / 100, Math.round(at.z * 100) / 100]);
+    const hit = (to: number) => {
+      this.hits.push(police ? { to, w, cop: 1 } : { to, w });
+      if (!police) this.markHit(to);
+    };
     const people = this.fighters().map(([id, p]) => ({ id, x: p.shown.x, z: p.shown.z }));
-    for (const id of blastTargets(at, people)) {
-      this.hits.push({ to: id, w });
-      this.markHit(id);
-    }
-    for (const id of blastTargets(at, this.residentTargets())) this.hitResident(id);
-    this.blastPolice(at, w);
+    for (const id of blastTargets(at, people)) hit(id);
+    for (const id of blastTargets(at, this.residentTargets())) this.hitResident(id, !police);
+    this.blastPolice(at, w, police);
     // 警用直升機（S56-3）：火箭、手榴彈炸到機身就擊落（同擊落直升機的範圍）
     const cp = this.copter;
     const inBlast = (c: { x: number; y: number; z: number }) => Math.hypot(c.x - at.x, c.y + HELI_TOP / 2 - at.y, c.z - at.z) < BLAST_RADIUS + HELI_HIT;
-    if (cp && cp.wreck === null && inBlast(cp)) {
+    if (!police && cp && cp.wreck === null && inBlast(cp)) {
       cp.wreck = 0;
       this.crime('police');
     }
-    for (const [owner, p] of this.peerPolice) if (p.view.heli && !p.view.heli.wreck && inBlast(p.view.heli)) this.hitPeerPolice(owner, 'heli', 0, w);
+    if (!police) for (const [owner, p] of this.peerPolice) if (p.view.heli && !p.view.heli.wreck && inBlast(p.view.heli)) this.hitPeerPolice(owner, 'heli', 0, w);
     const tr = this.traffic?.state;
     const near = (p: Point) => Math.hypot(p.x - at.x, p.z - at.z) < BLAST_RADIUS + CAR_HALF_LEN;
     for (const c of tr?.cars ?? []) {
@@ -5230,18 +5147,18 @@ export class CityScene {
       else if (c.id !== undefined) this.trafficEvents.push({ k: 'blast', i: c.id, ...v });
     }
     // 別人開的車、坐在車上的人（S35，使用者要求：載具爆炸時人還在裡面就陣亡）：打給他，他自己的分頁判定
-    for (const [id, p] of this.peers) if ((p.state.mode === 'drive' || p.state.mode === 'carride') && near(p.shown)) this.hits.push({ to: id, w });
+    for (const [id, p] of this.peers) if ((p.state.mode === 'drive' || p.state.mode === 'carride') && near(p.shown)) this.hits.push(police ? { to: id, w, cop: 1 } : { to: id, w });
     // 直升機（S35）：爆炸碰到機身就擊落——別人在開的打給他（他自己的分頁擊落、他陣亡），自己城裡沒人開的直接擊落
     const hitsHeli = (x: number, y: number, z: number) => Math.hypot(x - at.x, y + HELI_TOP / 2 - at.y, z - at.z) < BLAST_RADIUS + HELI_HIT;
     for (const [id, p] of this.peers) {
       if ((p.state.mode !== 'heli' && p.state.mode !== 'ride' && p.state.mode !== 'plane' && p.state.mode !== 'planeride') || !hitsHeli(p.shown.x, this.groundAt(p.shown) + p.lift, p.shown.z)) continue;
-      this.hits.push({ to: id, w });
-      this.markHit(id);
+      hit(id);
     }
     const hs = this.heli?.state;
     if (hs && !this.piloting && hitsHeli(hs.x, hs.y, hs.z)) this.shootDownHeli();
     const ps = this.plane?.state; // 沒人開（或自己開）的小飛機（S40-3）：自己在開的話算自己炸到自己
     if (ps && !this.peerPlane() && hitsHeli(ps.x, ps.y, ps.z)) this.crashPlane({ by: null, how: w }); // 別人在開時自己這台藏著，不算
+    if (police) return this.policeHitMe(at);
     if (this.canFight() && Math.hypot(this.eye.x - at.x, this.eye.z - at.z) < BLAST_RADIUS) {
       this.hp = 0;
       this.events.hp(0, true);
@@ -6207,9 +6124,9 @@ export class CityScene {
   }
 
   /** 被 from 這條連線的人用 weapon 打中（CityView 驗過頻率）：扣血、往後退、畫面閃紅，血歸零就倒地（同被車撞死）。 */
-  takeHit(from: number, weapon: Weapon) {
+  takeHit(from: number, weapon: Weapon, cop = false) {
     // 開直升機時被火箭打中就被擊落、坐在上面的人陣亡（S35）；其他武器打不動直升機
-    const kill: Kill = { by: from, how: weapon };
+    const kill: Kill = { by: cop ? null : from, how: weapon }; // cop：追他的警用直升機的飛彈（S73），擊殺通知沒有兇手
     if (this.flying) return isExplosive(weapon) ? this.crashPlane(kill) : undefined; // 開飛機時只有爆炸打得下來（同直升機）
     if (this.piloting) return isExplosive(weapon) ? this.shootDownHeli(kill) : undefined;
     // 開車時車被炸到（S35）：車燒黑、輪胎全爆變殘骸，人陣亡
@@ -6528,11 +6445,6 @@ export class CityScene {
       }
     }
     // 準心對到的建築開單（S35 前是左鍵；開面板要用滑鼠，所以放開游標）
-    // 武器店（S35）：站在櫃台前時 E 是開店（放開游標，面板要用滑鼠）
-    else if (e.code === 'KeyE' && !e.repeat && this.nearShop()) {
-      this.look.unlock();
-      this.events.shop();
-    }
     else if (e.code === 'KeyE' && !e.repeat && !this.riteView && this.cleanAction()) e.preventDefault();
     else if (e.code === 'KeyE' && this.riteView) return; // 聖地面板開著（不暫停）時 E 是 CityView 關面板，場景不再開一次
     else if (e.code === 'KeyE' && !e.repeat && this.riteAtSpot()) e.preventDefault();
@@ -6924,12 +6836,13 @@ export class CityScene {
   }
 
   // 爆炸：範圍內的警察倒地、警車炸爛（車上的人一起）
-  private blastPolice(at: Point, w: Weapon) {
-    for (const c of this.copTargets()) if (Math.hypot(c.x - at.x, c.z - at.z) < BLAST_RADIUS) this.hitCop(c.id, COP_HP);
+  private blastPolice(at: Point, w: Weapon, police = false) {
+    for (const c of this.copTargets()) if (Math.hypot(c.x - at.x, c.z - at.z) < BLAST_RADIUS) this.hitCop(c.id, COP_HP, !police);
     for (const c of this.police.cruisers) {
       if (c.burnt || Math.hypot(c.state.x - at.x, c.state.z - at.z) > BLAST_RADIUS + CAR_HALF_LEN) continue;
-      this.blowCruiser(c, true);
+      this.blowCruiser(c, !police);
     }
+    if (police) return; // 警察的火箭不炸別人的警察（S73）
     // 別人的（2026-11-03）：送給他
     for (const c of this.peerCopTargets()) if (Math.hypot(c.x - at.x, c.z - at.z) < BLAST_RADIUS) this.hitPeerPolice(c.owner, 'cop', c.cop, w);
     for (const [owner, p] of this.peerPolice) {
@@ -7199,9 +7112,11 @@ export class CityScene {
 
   // 警用直升機的火箭落地（S56-3）：只炸被通緝的你（不算你犯罪）；居民被炸倒、別人看得到爆炸（bm）
   private policeBlast(at: THREE.Vector3) {
-    this.boom(at);
-    this.myBooms.push([Math.round(at.x * 100) / 100, Math.round(at.y * 100) / 100, Math.round(at.z * 100) / 100]);
-    for (const id of blastTargets(at, this.residentTargets())) this.hitResident(id, false);
+    this.explode(at, 'rocket', true); // S73：跟自己的火箭一樣什麼都炸（居民、警車警察、車流、別人、直升機飛機），最後才判自己
+  }
+
+  // 警察的火箭炸到自己：開車連車一起、走路照高度（在屋頂、高架上時炸在底下的打不到）；載具上、頂樓不算
+  private policeHitMe(at: THREE.Vector3) {
     if (this.dead !== null || this.mode !== 'walk' || this.inSanctuary() || this.paused) return;
     const me = this.driving ? this.driving.state : this.eye;
     if (Math.hypot(me.x - at.x, me.z - at.z) >= BLAST_RADIUS || Math.abs(this.feet() - at.y) > BLAST_RADIUS) return; // 在屋頂、高架上時炸在底下的打不到
