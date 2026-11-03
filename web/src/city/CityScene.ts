@@ -41,7 +41,7 @@ import { JIAO_LABELS, MAX_LAMPS } from './mazu';
 import { lightLamps, makeMazu, makeSansa, type MazuModel } from './sacredModel';
 import { MAX_CANDLES, nearestSeat, PEW_SEATS } from './church';
 import { flickerCandles, lightCandles, makeChurch, type ChurchModel } from './churchModel';
-import { inCountry, roadDist, siteToWorld } from './suburbs';
+import { roadDist, siteToWorld, underLowDeck } from './suburbs';
 import { SACRED_SPOTS, spotPath } from './sacredSpots';
 import { NPC_NAMES, npcGreeting, npcPlacement, npcReaction, type NpcEvent } from './npcs';
 import { dressNpc } from './npcModel';
@@ -138,6 +138,7 @@ const ENTER_RANGE = 1.1;
 const EXIT_SIDE = CAR_HALF_W + PLAYER_RADIUS + 0.1;
 const CHASE_DISTANCE = 2.6;
 const CHASE_HEIGHT = 0.9;
+const RAISED = 0.15; // 腳下高過這個、而且是高架路面：算在匝道或橋面上（照 keepOnRoad 留在路面上）
 const UNDER_CAM_GAP = 0.3; // 在高架底下時鏡頭離橋面底多遠（橋面厚 0.15）
 const CHASE_LOOK_AHEAD = 2;
 const MOTO_CHASE = 0.7; // 騎摩托車時鏡頭距離、高度乘多少（S43：車又矮又小，照汽車的距離整台縮在畫面底下被提示擋住）
@@ -4624,10 +4625,11 @@ export class CityScene {
   private keep(p: Point, m: number, walking: boolean, y: number, prev?: Point): Point {
     const s = this.suburbs;
     const c = this.cityArea!;
-    // 開車在地面那層（不在高架上）：城市裡照舊放行，城市外由郊區草地判斷（2026-11-03 使用者要求城市邊開得出去、高架底下開得過去）。
-    // 在高架上就照 keepOnRoad，不然底下是草地、會從橋面邊開出去
-    if (s && !walking && this.onDeck(y, p)) return this.highway ? keepOnRoad(this.highway, p, m, y, prev) : p;
-    if (s && !walking && p.x >= c.minX && p.x <= c.maxX && p.z >= c.minZ && p.z <= c.maxZ) return p;
+    // 地面那層不限範圍（2026-11-03 使用者要求：開放、只要不超出地圖最大範圍，走路開車都一樣；範圍由 moveWithin／drive 的 walkArea 夾）。
+    // 在高架、匝道上（腳下是架高的路面）照 keepOnRoad，不然會從橋面邊開出去；地面那層只擋上面太低、鑽不過去的匝道
+    const hw = this.highway;
+    const raised = !!hw && y > RAISED && highwayHeight(hw, p, y) != null;
+    if (s && !raised && !(hw && underLowDeck(hw, p, m))) return p;
     if (s && onSuburb(s, p, m, walking)) return p;
     const base = this.highway
       ? keepOnRoad(this.highway, p, m, y, prev)
@@ -6081,12 +6083,12 @@ export class CityScene {
     return this.deckAt(p, y) ?? (this.suburbs && suburbHeight(this.suburbs, p)) ?? underpassHeight(this.unders, p, under) ?? 0;
   }
 
-  // 高架路面高度（highwayHeight），但人車在草地上、上面的路面比腳高一層時不算（2026-11-03 起高架底下開得過去：
+  // 高架路面高度（highwayHeight），但上面的路面比腳高一層時不算（人車在地面）（2026-11-03 起高架底下開得過去：
   // 只有橋面一層的地方 highwayHeight 會取它，車一鑽進橋面底下就被當成在橋面上、卡住）
   private deckAt(p: Point, y?: number) {
     const h = this.highway && highwayHeight(this.highway, p, y);
-    if (h == null || y === undefined || h - y < DECK_LEVEL || !this.suburbs || !inCountry(this.suburbs, p)) return h;
-    return null;
+    // 地面那層到處都能去：上面的路面都比腳高一層時就是站在地上
+    return h == null || y === undefined || h - y < DECK_LEVEL ? h : null;
   }
 
   // 這台車在不在地下道下層：自己開的照 driving.under，車流照車道，停著的在坑道裡算

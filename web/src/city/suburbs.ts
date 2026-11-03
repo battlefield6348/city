@@ -373,7 +373,9 @@ export const UNDER_CLEAR = 0.9; // 高架路面高過這個，車從底下鑽得
 
 // 草地上能開的地方：上面沒有太低、鑽不過去的高架路面（匝道 RAMP_WALL_Y～UNDER_CLEAR 那段；橋面底下只有橋墩擋，場景另外放方框）
 const tooLow = (h: number | null) => h !== null && h > RAMP_WALL_Y && h < UNDER_CLEAR;
-const grassOk = (s: Suburbs, p: Point, m: number) => inCountry(s, p, m) && !(s.hw && [0, 1, 2, 3].some((k) => tooLow(highwayHeight(s.hw!, { x: p.x + Math.cos((k * Math.PI) / 2) * m, z: p.z + Math.sin((k * Math.PI) / 2) * m }))));
+/** p（含四周 m）上面有太低、地面那層鑽不過去的高架路面。 */
+export const underLowDeck = (hw: Highway, p: Point, m: number) => [0, 1, 2, 3].some((k) => tooLow(highwayHeight(hw, { x: p.x + Math.cos((k * Math.PI) / 2) * m, z: p.z + Math.sin((k * Math.PI) / 2) * m })));
+const grassOk = (s: Suburbs, p: Point, m: number) => inCountry(s, p, m) && !(s.hw && underLowDeck(s.hw, p, m));
 
 /** 站在哪個平台上（安全區），沒有回 null。 */
 export const plazaAt = (s: Suburbs, p: Point): Plaza | null => s.plazas.find((z) => inBox(p, z.box) || inPolygon(z.area, p)) ?? null;
