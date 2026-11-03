@@ -5442,7 +5442,8 @@ export class CityScene {
 
   private placeNpcs() {
     if (!this.suburbGroup || !this.suburbs || !this.resKit || this.npcs.size) return;
-    const models: Record<SiteKind, number> = { mazu: 0, sansa: 1, church: 2, shrine: 6, pyramid: 3 };
+    // 底用哪個角色（AVATARS 的索引）：頭部不換色，挑髮型合適的——僧人 male-b 本來就光頭、神父 male-d 穿黑西裝、巫女 female-e 黑髮白衣（使用者截圖後換）
+    const models: Record<SiteKind, number> = { mazu: 0, sansa: 1, church: 3, shrine: 10, pyramid: 5 };
     for (const plaza of this.suburbs.plazas) {
       const kit = this.resKit[models[plaza.kind]]!;
       const root = cloneSkinned(kit.scene);

@@ -9,92 +9,39 @@ const CLOTHES: Record<SiteKind, { shirt: string; pants: string }> = {
   pyramid: { shirt: '#e8dcc0', pants: '#e8dcc0' }
 };
 
-// 服裝換色（S50 合併時重寫：原本假設色票是固定的 8×4 格、衣服褲子在固定幾格，實際的色票不是這樣排，截圖看到巫女還穿原本的衣服）：
-// 從模型本身找——身體網格每個頂點照高度分上衣（胯以上）、褲子（胯以下），照它的貼圖座標找到色票上那一塊同色的區域整塊換掉；
-// 頭部網格用到的顏色（膚色、頭髮）不換，手才不會被染色。僧人另外把頭部的頭髮換成膚色（光頭）
+// 服裝（S50 合併後第二次重寫，使用者截圖：衣服一條條橫紋、臉也被染色）：改色票的話，色票上相鄰的顏色很接近、換色會漏到臉，
+// 所以頭部完全不動（保留原本的臉；角色挑髮型合適的，僧人用本來就是光頭的 male-b，見 CityScene 的 NPC_MODELS），
+// 身體不用貼圖、每個頂點直接上服裝的顏色：胯（HIP）以上是上衣、以下是褲子，原本是膚色的（手）保留、最底下的鞋子保留原色
 const HIP = 0.176; // 胯高（模型單位，同 riteModel 的 LEG）
-const SAME = 18; // 色差在這以內算同一塊
+const SHOE = 0.05; // 這以下是鞋子
+const SKIN_NEAR = 45; // 跟臉的膚色差這麼多以內算膚色（手）
 
-type Img = { data: Uint8ClampedArray; w: number; h: number };
-const px = (img: Img, x: number, y: number) => {
-  const i = (Math.min(img.h - 1, Math.max(0, y)) * img.w + Math.min(img.w - 1, Math.max(0, x))) * 4;
-  return [img.data[i]!, img.data[i + 1]!, img.data[i + 2]!] as const;
-};
-const near = (a: readonly number[], b: readonly number[]) => Math.abs(a[0]! - b[0]!) + Math.abs(a[1]! - b[1]!) + Math.abs(a[2]! - b[2]!) <= SAME;
-const key = (c: readonly number[]) => c.join(',');
-
-// 網格每個頂點在色票上的像素
-function texels(geo: THREE.BufferGeometry, img: Img, flipY: boolean) {
-  const uv = geo.getAttribute('uv');
-  const pos = geo.getAttribute('position');
-  const out: { x: number; y: number; vy: number }[] = [];
-  if (!uv || !pos) return out;
-  for (let k = 0; k < uv.count; k++) {
-    const v = uv.getY(k);
-    out.push({ x: Math.floor(uv.getX(k) * img.w), y: Math.floor((flipY ? 1 - v : v) * img.h), vy: pos.getY(k) });
-  }
-  return out;
-}
-
-// 從 (x, y) 開始把同色的那一塊換成 color（保留塊裡的相對明暗）
-function fill(img: Img, x0: number, y0: number, color: THREE.Color, done: Set<number>) {
-  const ref = px(img, x0, y0);
-  const refLum = (ref[0] * 0.3 + ref[1] * 0.59 + ref[2] * 0.11) / 255;
-  const stack = [[x0, y0]];
-  while (stack.length) {
-    const [x, y] = stack.pop()!;
-    if (x! < 0 || y! < 0 || x! >= img.w || y! >= img.h) continue;
-    const id = y! * img.w + x!;
-    if (done.has(id) || !near(px(img, x!, y!), ref)) continue;
-    done.add(id);
-    const i = id * 4;
-    const lum = (img.data[i]! * 0.3 + img.data[i + 1]! * 0.59 + img.data[i + 2]! * 0.11) / 255;
-    const shade = 1 + (lum - refLum) * 0.6; // 只留這塊裡的相對明暗：原本是深色衣服的話整塊換成灰色也不會變成深灰（截圖看到僧袍偏黑）
-    img.data[i] = Math.min(255, color.r * 255 * shade);
-    img.data[i + 1] = Math.min(255, color.g * 255 * shade);
-    img.data[i + 2] = Math.min(255, color.b * 255 * shade);
-    stack.push([x! + 1, y!], [x! - 1, y!], [x!, y! + 1], [x!, y! - 1]);
-  }
-}
-
-function recolor(src: THREE.Texture, body: THREE.BufferGeometry | null, head: THREE.BufferGeometry | null, kind: SiteKind): THREE.Texture {
-  const image = src.image as CanvasImageSource & { width: number; height: number };
+function pixels(tex: THREE.Texture) {
+  const image = tex.image as CanvasImageSource & { width: number; height: number };
   const canvas = document.createElement('canvas');
   canvas.width = image.width;
   canvas.height = image.height;
   const ctx = canvas.getContext('2d')!;
   ctx.drawImage(image, 0, 0);
-  const raw = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const img: Img = { data: raw.data, w: canvas.width, h: canvas.height };
-  const headTex = head ? texels(head, img, src.flipY) : [];
-  // 膚色＝頭部用得最多的顏色（臉）；身體上同色的是手，不換。只認膚色、不是頭部用到的所有顏色——
-  // 很多角色的帽子、頭髮跟衣服同色（警察的藍帽子、深色頭髮），全部跳過的話衣服就換不到（截圖看到神父還穿藍衣）
+  const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  return (u: number, v: number): [number, number, number] => {
+    const x = Math.min(canvas.width - 1, Math.max(0, Math.floor(u * canvas.width)));
+    const y = Math.min(canvas.height - 1, Math.max(0, Math.floor((tex.flipY ? 1 - v : v) * canvas.height)));
+    const i = (y * canvas.width + x) * 4;
+    return [data[i]!, data[i + 1]!, data[i + 2]!];
+  };
+}
+
+// 臉的膚色：頭部網格用得最多的顏色
+function skinOf(head: THREE.BufferGeometry, at: (u: number, v: number) => [number, number, number]) {
+  const uv = head.getAttribute('uv');
   const count = new Map<string, number>();
-  for (const t of headTex) count.set(key(px(img, t.x, t.y)), (count.get(key(px(img, t.x, t.y))) ?? 0) + 1);
-  const skinKey = [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
-  const skinRgb = skinKey ? skinKey.split(',').map(Number) : null;
-  const done = new Set<number>();
-  const shirt = new THREE.Color(CLOTHES[kind].shirt);
-  const pants = new THREE.Color(CLOTHES[kind].pants);
-  if (body) {
-    for (const t of texels(body, img, src.flipY)) {
-      const c = px(img, t.x, t.y);
-      if (skinRgb && near(skinRgb, c)) continue; // 手（膚色）
-      fill(img, t.x, t.y, t.vy >= HIP ? shirt : pants, done);
-    }
+  for (let k = 0; k < (uv?.count ?? 0); k++) {
+    const key = at(uv!.getX(k), uv!.getY(k)).join(',');
+    count.set(key, (count.get(key) ?? 0) + 1);
   }
-  // 僧人光頭：頭部用到、但不是臉（最多的那個顏色當膚色）的顏色換成膚色
-  if (kind === 'sansa' && skinKey) {
-    const skin = new THREE.Color().setRGB(...(skinKey.split(',').map((n) => Number(n) / 255) as [number, number, number]));
-    for (const t of headTex) if (t.vy > HIP * 2.6 && key(px(img, t.x, t.y)) !== skinKey) fill(img, t.x, t.y, skin, done);
-  }
-  ctx.putImageData(raw, 0, 0);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.flipY = src.flipY;
-  tex.colorSpace = src.colorSpace;
-  tex.magFilter = src.magFilter;
-  tex.minFilter = src.minFilter;
-  return tex;
+  const best = [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return best ? best.split(',').map(Number) : null;
 }
 
 function box(parent: THREE.Object3D, color: string, size: [number, number, number], at: [number, number, number]) {
@@ -107,7 +54,6 @@ function box(parent: THREE.Object3D, color: string, size: [number, number, numbe
 
 /** 複製後的 Kenney 骨架專用；材質與貼圖單獨複製，不改居民模板。 */
 export function dressNpc(root: THREE.Object3D, kind: SiteKind) {
-  // 身體、頭兩個網格共用同一張色票：照身體網格的頂點換上衣與褲子、照頭部網格保留膚色與頭髮，做成一張新的給兩個網格用
   let body: THREE.Mesh | null = null;
   let headMesh: THREE.Mesh | null = null;
   root.traverse((o) => {
@@ -117,15 +63,34 @@ export function dressNpc(root: THREE.Object3D, kind: SiteKind) {
   });
   const b = body as THREE.Mesh | null;
   const h = headMesh as THREE.Mesh | null;
-  const map = ((b ?? h)?.material as THREE.MeshStandardMaterial | undefined)?.map;
-  const tex = map ? recolor(map, b?.geometry ?? null, h?.geometry ?? null, kind) : null;
-  for (const m of [b, h]) {
-    if (!m) continue;
-    const material = (m.material as THREE.MeshStandardMaterial).clone();
-    if (tex) material.map = tex;
-    m.material = material;
-    m.castShadow = true;
+  const map = (b?.material as THREE.MeshStandardMaterial | undefined)?.map;
+  if (b && map) {
+    const at = pixels(map);
+    const skin = h ? skinOf(h.geometry, at) : null;
+    const shirt = new THREE.Color(CLOTHES[kind].shirt);
+    const pants = new THREE.Color(CLOTHES[kind].pants);
+    const geo = b.geometry.clone(); // 骨架複製品的幾何是共用的，要自己一份才能加頂點顏色
+    const uv = geo.getAttribute('uv');
+    const pos = geo.getAttribute('position');
+    const colors = new Float32Array(pos.count * 3);
+    const c = new THREE.Color();
+    for (let k = 0; k < pos.count; k++) {
+      const px = at(uv.getX(k), uv.getY(k));
+      const y = pos.getY(k);
+      const isSkin = skin && Math.abs(px[0] - skin[0]!) + Math.abs(px[1] - skin[1]!) + Math.abs(px[2] - skin[2]!) <= SKIN_NEAR;
+      if (isSkin || y < SHOE) c.setRGB(px[0] / 255, px[1] / 255, px[2] / 255, THREE.SRGBColorSpace);
+      else c.copy(y >= HIP ? shirt : pants);
+      colors.set([c.r, c.g, c.b], k * 3);
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    b.geometry = geo;
+    const material = (b.material as THREE.MeshStandardMaterial).clone();
+    material.map = null;
+    material.vertexColors = true;
+    material.color.set('#ffffff');
+    b.material = material;
   }
+  for (const m of [b, h]) if (m) m.castShadow = true;
   const torso = root.getObjectByName('torso') ?? root;
   const head = root.getObjectByName('head') ?? root;
   const hand = root.getObjectByName('arm-right') ?? root;

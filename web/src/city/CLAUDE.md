@@ -151,4 +151,4 @@
 
 輸入是 `@/api/issues` 的 `IssueSummary[]`；由 `views/CityView.vue` 使用；`three` 只有這個目錄與 CityView 用到，路由 lazy 載入，不影響其他頁面的 bundle。
 
-- S50-6 聖地 NPC：`npcs.ts` 是五座固定站位（建築座標以 `siteToWorld` 轉世界）、招呼與儀式台詞的純函式，`npcModel.ts` 換服裝：照身體網格頂點高度分上衣（胯 `HIP` 以上）與褲子、照貼圖座標把色票上同色的那一塊整塊換色（`fill`，只保留膚色＝頭部用得最多的顏色；原本假設色票固定 8×4 格、衣服在固定幾格，實際不是，S50 合併時重寫）；`CityScene.placeNpcs` 用 S53 的 `resKit` 複製骨架、播 idle，掛郊區群組並在 `dropSuburbs` 釋放。靠近 3 單位轉向招呼、同一位冷卻 20 秒；`npcReact(kind, event)` 讓面板儀式觸發頭上泡泡，NPC 不進同步或受擊清單。
+- S50-6 聖地 NPC：`npcs.ts` 是五座固定站位（建築座標以 `siteToWorld` 轉世界）、招呼與儀式台詞的純函式，`npcModel.ts` 換服裝：頭部完全不動（保留原本的臉，底用髮型合適的角色：僧人 male-b 本來就光頭、神父 male-d、巫女 female-e），身體不用貼圖、每個頂點直接上服裝顏色（胯 `HIP` 以上上衣、以下褲子，原本是臉的膚色的〔手〕與 `SHOE` 以下的鞋子保留原色）——改色票的做法會讓相鄰的顏色漏到臉、衣服出現橫紋（使用者截圖），S50 合併後改成這樣；原本假設色票固定 8×4 格、衣服在固定幾格，實際不是，S50 合併時重寫）；`CityScene.placeNpcs` 用 S53 的 `resKit` 複製骨架、播 idle，掛郊區群組並在 `dropSuburbs` 釋放。靠近 3 單位轉向招呼、同一位冷卻 20 秒；`npcReact(kind, event)` 讓面板儀式觸發頭上泡泡，NPC 不進同步或受擊清單。
