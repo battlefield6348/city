@@ -26,7 +26,7 @@ import CitySansa from '@/city/CitySansa.vue';
 import CityShrine from '@/city/CityShrine.vue';
 import CityTemple from '@/city/CityTemple.vue';
 import { doneThisWeek, LAMP_LABEL, LAMP_LIFE, MAX_LAMPS, packLamps, parseLamps, todayPick, type Lamp } from '@/city/mazu';
-import type { RiteKind } from '@/city/rites';
+import { jiaoOf, type RiteKind } from '@/city/rites';
 import { staleIssues } from '@/city/sansa';
 import { addCandle, packCandles, parseCandles, type Candle } from '@/city/church';
 import { loadEmas } from '@/city/shrine';
@@ -242,9 +242,13 @@ onMounted(async () => {
     car: (h) => (carHint.value = h),
     shop: () => (shopOpen.value = true),
     temple: (k) => (templeOpen.value = k),
-    jiaoLanded: () => jiaoLanded.value++,
+    jiaoLanded: () => {
+      jiaoLanded.value++;
+      if (pendingJiao) scene.value?.npcReact('mazu', pendingJiao);
+      pendingJiao = null;
+    },
     templeAway: () => (templeOpen.value = null),
-    paperIn: () => paperIn.value++,
+    paperIn: () => { paperIn.value++; scene.value?.npcReact('mazu', 'paper'); },
     sanctuary: (k) => {
       sanctuary.value = k;
       setSacredAmbient(k);
@@ -344,6 +348,25 @@ const templeOpen = ref<SiteKind | null>(null);
 const sanctuary = ref<SiteKind | null>(null);
 const paperIn = ref(0); // 自己燒的金紙進爐幾次（S38）
 const jiaoLanded = ref(0);
+let pendingJiao: ReturnType<typeof jiaoOf>['jiao'] | null = null;
+let pendingQianGo = false;
+function templeGo(spot: string) {
+  scene.value?.goToSpot('mazu', spot);
+  if (spot !== 'jiao') return;
+  pendingQianGo = true;
+  // 抽籤只有 go；擲筊在同一次點擊接著送 rite。
+  queueMicrotask(() => {
+    if (pendingQianGo) scene.value?.npcReact('mazu', 'qian');
+    pendingQianGo = false;
+  });
+}
+function startTempleRite(k: RiteKind, seed?: number, count?: number) {
+  if (k === 'jiao' && seed !== undefined) {
+    pendingJiao = jiaoOf(seed).jiao;
+    pendingQianGo = false;
+  }
+  scene.value?.startRite(k, seed, count);
+}
 // 臨場模式（S38）：聖地面板開著時可以切成第一人稱、畫面四周變暗、面板淡掉；關面板就關掉
 const immersive = ref(false);
 watch(immersive, (on) => scene.value?.setImmersive(on)); // 自己擲的筊落地幾次（S38：媽祖廟面板這時才揭曉）
@@ -365,6 +388,7 @@ function bless() {
   if (!r) return;
   blessLeft.value = r.left;
   if (r.healed) message.success('參拜完成，血量補滿了');
+  scene.value?.npcReact(k!, k === 'pyramid' ? 'meditate' : k === 'church' ? 'amen' : k === 'shrine' ? 'worship' : 'bless');
 }
 const myOpen = computed(() => issues.value.filter((i) => i.assignee_id === auth.user?.id && i.status !== 'done' && !i.deleted_at));
 const templePick = ref<IssueSummary | null>(null);
@@ -394,6 +418,7 @@ watch(() => lamps.value.length, (n) => scene.value?.setLamps(n));
 const candles = ref<Candle[]>([]);
 let pendingCandle: string | null = null;
 function lightCandle(label: string) {
+  scene.value?.npcReact('church', 'candle');
   if (trafficHost().me) candles.value = addCandle(candles.value, auth.user?.id ?? 0, label, Date.now() / 1000);
   else pendingCandle = label;
 }
@@ -813,9 +838,9 @@ onBeforeUnmount(offChange);
           @incense="scene?.offerIncense()"
           @paper="scene?.burnPaper()"
           @lamp="lightLamp"
-          @rite="(k: RiteKind, s?: number, n?: number) => scene?.startRite(k, s, n)"
+          @rite="startTempleRite"
           @open="(k: string) => overlayOpenIssue(k)"
-          @go="(spot: string) => templeOpen && scene?.goToSpot(templeOpen, spot)"
+          @go="templeGo"
           :landed="jiaoLanded"
           :paper-in="paperIn"
           @close="templeOpen = null"
@@ -828,7 +853,7 @@ onBeforeUnmount(offChange);
           @rite="(k: RiteKind, n?: number) => scene?.startRite(k, undefined, n)"
           @open="(k: string) => overlayOpenIssue(k)"
           @go="(spot: string) => templeOpen && scene?.goToSpot(templeOpen, spot)"
-          @tap="(k: 'beads' | 'moktak') => scene?.tapRite(k)"
+          @tap="(k: 'beads' | 'moktak') => { scene?.tapRite(k); scene?.npcReact('sansa', k); }"
           @close="templeOpen = null"
         />
         <CityChurch
@@ -849,7 +874,7 @@ onBeforeUnmount(offChange);
           v-if="templeOpen === 'shrine'"
           :issues="issues"
           :me="auth.user?.id ?? null"
-          @rite="(a: 'bell' | 'coin' | 'tie') => scene?.shrineRite(a)"
+          @rite="(a: 'bell' | 'coin' | 'tie') => { scene?.shrineRite(a); if (a === 'bell') scene?.npcReact('shrine', 'bell'); }"
           @ema="(n: number) => scene?.setEma(n)"
           @open="(k: string) => overlayOpenIssue(k)"
           :bless-left="blessLeft"

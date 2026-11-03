@@ -149,3 +149,5 @@
 ## 與上層的關係
 
 輸入是 `@/api/issues` 的 `IssueSummary[]`；由 `views/CityView.vue` 使用；`three` 只有這個目錄與 CityView 用到，路由 lazy 載入，不影響其他頁面的 bundle。
+
+- S50-6 聖地 NPC：`npcs.ts` 是五座固定站位（建築座標以 `siteToWorld` 轉世界）、招呼與儀式台詞的純函式，`npcModel.ts` 把居民共用的 Kenney 色票換成各座衣褲色與骨架方塊配件；`CityScene.placeNpcs` 用 S53 的 `resKit` 複製骨架、播 idle，掛郊區群組並在 `dropSuburbs` 釋放。靠近 3 單位轉向招呼、同一位冷卻 20 秒；`npcReact(kind, event)` 讓面板儀式觸發頭上泡泡，NPC 不進同步或受擊清單。

@@ -43,6 +43,8 @@ import { MAX_CANDLES, nearestSeat, PEW_SEATS } from './church';
 import { flickerCandles, lightCandles, makeChurch, type ChurchModel } from './churchModel';
 import { roadDist, siteToWorld } from './suburbs';
 import { SACRED_SPOTS, spotPath } from './sacredSpots';
+import { npcGreeting, npcPlacement, npcReaction, type NpcEvent } from './npcs';
+import { dressNpc } from './npcModel';
 import { makeShrine, type ShrineModel } from './shrineModel';
 import { makePyramid, type PyramidModel } from './pyramidModel';
 import { stepAir, type Air } from './airborne';
@@ -1215,6 +1217,7 @@ export class CityScene {
   private suburbs: Suburbs | null = null;
   private cityArea: Box | null = null; // 城市（含外圍道路）範圍；郊區、高架另外判斷
   private suburbGroup: THREE.Group | null = null;
+  private npcs = new Map<SiteKind, { root: THREE.Object3D; mixer: THREE.AnimationMixer; bubble: HTMLElement; x: number; z: number; heading: number; lastGreeting: number; turn: number }>();
   private mazu: MazuModel | null = null;
   private incense: number[] = []; // 自己插的每把香（三支）燒到幾秒（performance.now）；只有自己看得到
   private incenseGroup: THREE.Group | null = null;
@@ -1617,6 +1620,7 @@ export class CityScene {
       .then((all) => {
         if (this.disposed) return all.forEach((g) => disposeObject(g.scene));
         this.resKit = all.map((g) => ({ scene: g.scene, clips: g.animations, scale: AVATAR_HEIGHT / new THREE.Box3().setFromObject(g.scene).getSize(new THREE.Vector3()).y }));
+        this.placeNpcs();
       })
       .catch((err) => console.error('居民模型載入失敗，城裡沒有居民', err));
     loadMeshes(loader, VEND_URL)
@@ -1769,8 +1773,8 @@ export class CityScene {
   }
 
   /** 聊天泡泡（S35）：id 是連線編號，null 是自己；不在場景裡（俯瞰）的人不畫。同一個人說新的就換掉，BUBBLE_SECONDS 後收掉 */
-  say(id: number | null, text: string) {
-    const el = id === null ? (this.selfBubble.element.firstChild as HTMLElement) : this.peers.get(id)?.bubble;
+  say(id: number | null | SiteKind, text: string) {
+    const el = typeof id === 'string' ? this.npcs.get(id)?.bubble : id === null ? (this.selfBubble.element.firstChild as HTMLElement) : this.peers.get(id)?.bubble;
     if (!el) return;
     el.textContent = text; // 別人送的，不當 HTML
     el.hidden = false;
@@ -5242,6 +5246,22 @@ export class CityScene {
   }
 
   private dropSuburbs() {
+    for (const npc of this.npcs.values()) {
+      npc.mixer.stopAllAction();
+      npc.root.parent?.remove(npc.root);
+      npc.root.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose();
+        if (o.name.startsWith('body-mesh') || o.name.startsWith('head-mesh')) {
+          const m = o.material as THREE.MeshStandardMaterial;
+          m.map?.dispose();
+          m.dispose();
+        } else { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
+      });
+      clearTimeout(this.bubbleTimers.get(npc.bubble));
+      this.bubbleTimers.delete(npc.bubble);
+    }
+    this.npcs.clear();
     this.mazu = null;
     this.church = null;
     this.shrine = null;
@@ -5413,6 +5433,60 @@ export class CityScene {
     }
     this.scene.add(g);
     this.suburbGroup = g;
+    this.placeNpcs();
+  }
+
+  private placeNpcs() {
+    if (!this.suburbGroup || !this.suburbs || !this.resKit || this.npcs.size) return;
+    const models: Record<SiteKind, number> = { mazu: 0, sansa: 1, church: 2, shrine: 6, pyramid: 3 };
+    for (const plaza of this.suburbs.plazas) {
+      const kit = this.resKit[models[plaza.kind]]!;
+      const root = cloneSkinned(kit.scene);
+      root.scale.setScalar(kit.scale);
+      dressNpc(root, plaza.kind);
+      const at = npcPlacement(plaza);
+      root.position.set(at.x, at.y, at.z);
+      root.rotation.y = at.heading;
+      const mixer = new THREE.AnimationMixer(root);
+      mixer.clipAction(THREE.AnimationClip.findByName(kit.clips, 'idle')!).play();
+      const el = document.createElement('div');
+      el.className = 'city-bubble-anchor';
+      const bubble = document.createElement('div');
+      bubble.className = 'city-bubble';
+      bubble.hidden = true;
+      el.append(bubble);
+      const tag = new CSS2DObject(el);
+      tag.position.set(at.x, at.y + AVATAR_HEIGHT + PEER_TAG_GAP, at.z);
+      this.suburbGroup.add(root, tag);
+      this.npcs.set(plaza.kind, { root, mixer, bubble, x: at.x, z: at.z, heading: at.heading, lastGreeting: -Infinity, turn: 0 });
+    }
+  }
+
+  npcReact(kind: SiteKind, event: NpcEvent) {
+    const npc = this.npcs.get(kind);
+    if (!npc) return;
+    const line = npcReaction(kind, event, npc.turn++);
+    if (line) {
+      this.say(kind, line);
+      npc.lastGreeting = performance.now();
+    }
+  }
+
+  private updateNpcs(dt: number) {
+    for (const [kind, npc] of this.npcs) {
+      npc.mixer.update(dt);
+      if (this.mode !== 'walk' || this.dead !== null || this.driving || this.piloting || this.flying) continue;
+      const dx = this.eye.x - npc.x;
+      const dz = this.eye.z - npc.z;
+      if (dx * dx + dz * dz > 9) continue;
+      const target = Math.atan2(dx, dz);
+      npc.root.rotation.y += Math.atan2(Math.sin(target - npc.root.rotation.y), Math.cos(target - npc.root.rotation.y)) * Math.min(1, dt * 4);
+      const now = performance.now();
+      if (now - npc.lastGreeting >= 20000) {
+        this.say(kind, npcGreeting(kind, npc.turn++));
+        npc.lastGreeting = now;
+      }
+    }
   }
 
   // 主機：郊區停車場第一次見到時停 LOT_PARKED 台（其他格留給開車來的人）；整個停車場空了、附近 LOT_NEAR 內沒人，過 LOT_REFILL 秒補一台（才回得了城）
@@ -7656,6 +7730,7 @@ export class CityScene {
     this.updateLeaves(world);
     this.updateSnacks(dt);
     this.updateResidents(world);
+    this.updateNpcs(world);
     this.updatePolice(world);
     this.drawPeerPolice(dt);
     this.updateWanted(dt);
