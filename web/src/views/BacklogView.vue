@@ -19,6 +19,7 @@ import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
 import StartSprintModal from '@/sprints/StartSprintModal.vue';
 import { NEEDS_CONFIRM, matchesFilter, needsConfirm, type BacklogFilter } from '@/sprints/filter';
 import { sumPoints } from '@/sprints/points';
+import { visibleSelection } from '@/sprints/selection';
 import { useAuthStore } from '@/stores/auth';
 import { usePersonLabel } from '@/issues/usePersonLabel';
 import { usePeopleStore } from '@/stores/people';
@@ -86,6 +87,9 @@ async function load(quiet = false) {
     if (editingRow.value || savingRows.size) { pendingLoad = true; return; }
     sprints.value = open;
     issues.value = lists.flat();
+    // 重抓後已經不在清單裡的單（被刪、被別人改成完成…）不留在勾選裡
+    const present = new Set(issues.value.map((i) => i.key));
+    for (const k of [...selected]) if (!present.has(k)) selected.delete(k);
     epicSummaries.value = new Map(epics.map((e) => [e.key, e.summary]));
     if (!quiet) renderSeq.value++;
   } catch (e) {
@@ -149,13 +153,18 @@ function move(issue: IssueSummary, sprintId: number | null) {
 // 拖列到別的區塊＝「移到」那個 Sprint／Backlog（跟下拉同一條路；檢視者由 patchRow 擋）
 // 拖的是勾選中的列就整批移，否則只移那一列；放下後清掉勾選
 const selected = reactive(new Set<string>());
+// 計數與拖曳搬移只算現在看得到的勾選（收合、篩選隱藏的留在 selected，展開後還在，但不會被誤搬）
+const visibleSelected = computed(() =>
+  visibleSelection(selected, sections.value.map((s) => ({ id: s.sprint?.id ?? 'backlog', shown: s.shown })), collapsedSections)
+);
+const hiddenSelectedCount = computed(() => selected.size - visibleSelected.value.size);
 const dragging = ref<string | null>(null);
 const overSection = ref<number | 'backlog' | null>(null);
 function startDrag(e: DragEvent, key: string) {
   dragging.value = key;
   if (!auth.canEdit) return;
   const el = e.currentTarget as HTMLElement;
-  const keys = selected.has(key) ? selected : new Set([key]);
+  const keys = visibleSelected.value.has(key) ? visibleSelected.value : new Set([key]);
   const rows = [...document.querySelectorAll<HTMLElement>('.row[data-key]')].filter((r) => keys.has(r.dataset.key!));
   liftDrag(e, el, rows.length ? rows : [el], keys.size);
 }
@@ -165,8 +174,9 @@ function drop(sprintId: number | null) {
   dragging.value = null;
   if (!key) return;
   collapsedSections.delete(sprintId ?? 'backlog');
-  const keys = selected.has(key) ? new Set(selected) : new Set([key]);
-  if (selected.has(key)) selected.clear();
+  const batch = visibleSelected.value.has(key);
+  const keys = batch ? new Set(visibleSelected.value) : new Set([key]);
+  if (batch) for (const k of keys) selected.delete(k);
   for (const issue of issues.value.filter((i) => keys.has(i.key))) {
     // 停在已結束 Sprint 的單本來就顯示在 Backlog，拖回 Backlog 不算移動
     if (sprintId === null ? !inBacklog(issue) : issue.sprint_id !== sprintId) {
@@ -287,7 +297,7 @@ onBeforeUnmount(offChange);
       <h2>Backlog</h2>
       <n-space v-if="auth.canEdit" align="center">
         <template v-if="selected.size">
-          <span class="muted" data-testid="selected-count">已勾選 {{ selected.size }} 張，拖到其他區塊一起移</span>
+          <span class="muted" data-testid="selected-count">已勾選 {{ visibleSelected.size }} 張，拖到其他區塊一起移<template v-if="hiddenSelectedCount">（另有 {{ hiddenSelectedCount }} 張被收合或篩選隱藏，不會一起移）</template></span>
           <n-button size="small" @click="selected.clear()">取消勾選</n-button>
         </template>
         <n-button type="primary" @click="showCreate = true">新增單</n-button>
