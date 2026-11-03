@@ -2,6 +2,8 @@
 import type { Plaza, SiteKind } from './suburbs';
 import { siteToWorld } from './suburbs';
 
+// 名牌上的稱呼（S50-6 合併時加：使用者回報找不到 NPC）
+export const NPC_NAMES: Record<SiteKind, string> = { mazu: '廟公', sansa: '僧人', church: '神父', shrine: '巫女', pyramid: '祭司' };
 export const NPC_KINDS: SiteKind[] = ['mazu', 'sansa', 'church', 'shrine', 'pyramid'];
 export const NPC_LOCAL: Record<SiteKind, { x: number; z: number; heading: number }> = {
   mazu: { x: -5.4, z: 4.3, heading: 0 },

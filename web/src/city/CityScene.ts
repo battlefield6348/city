@@ -43,7 +43,7 @@ import { MAX_CANDLES, nearestSeat, PEW_SEATS } from './church';
 import { flickerCandles, lightCandles, makeChurch, type ChurchModel } from './churchModel';
 import { roadDist, siteToWorld } from './suburbs';
 import { SACRED_SPOTS, spotPath } from './sacredSpots';
-import { npcGreeting, npcPlacement, npcReaction, type NpcEvent } from './npcs';
+import { NPC_NAMES, npcGreeting, npcPlacement, npcReaction, type NpcEvent } from './npcs';
 import { dressNpc } from './npcModel';
 import { makeShrine, type ShrineModel } from './shrineModel';
 import { makePyramid, type PyramidModel } from './pyramidModel';
@@ -5462,7 +5462,11 @@ export class CityScene {
       const mood = document.createElement('div');
       mood.className = 'city-npc-mood';
       mood.hidden = true;
-      el.append(bubble, mood);
+      // 名牌（使用者回報找不到 NPC）：一直顯示是誰，從遠處也看得到
+      const name = document.createElement('div');
+      name.className = 'city-peer-tag city-npc-name';
+      name.textContent = NPC_NAMES[plaza.kind];
+      el.append(bubble, mood, name);
       const tag = new CSS2DObject(el);
       tag.position.set(at.x, at.y + AVATAR_HEIGHT + PEER_TAG_GAP, at.z);
       this.suburbGroup.add(root, tag);
