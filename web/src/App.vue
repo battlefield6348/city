@@ -12,13 +12,17 @@ import {
   NTooltip,
   darkTheme,
   dateZhTW,
-  zhTW
+  zhTW,
+  type GlobalThemeOverrides
 } from 'naive-ui';
 
 import UserMenu from '@/components/UserMenu.vue';
 import * as realtime from '@/realtime';
 import { useAuthStore } from '@/stores/auth';
 import { THEME_LABELS, useThemeStore } from '@/stores/theme';
+
+// 全站標籤（狀態、優先度、Sprint 狀態、標籤…所有 n-tag）用小圓角，參考 Notion 的選項標籤；預設 3px 偏方
+const themeOverrides: GlobalThemeOverrides = { Tag: { borderRadius: '5px' } };
 
 const auth = useAuthStore();
 const router = useRouter();
@@ -49,7 +53,7 @@ watch(
 </script>
 
 <template>
-  <n-config-provider :locale="zhTW" :date-locale="dateZhTW" :theme="theme.isDark ? darkTheme : null">
+  <n-config-provider :locale="zhTW" :date-locale="dateZhTW" :theme="theme.isDark ? darkTheme : null" :theme-overrides="themeOverrides">
     <!-- body 的底色與字色跟著主題 -->
     <n-global-style />
     <n-message-provider>
