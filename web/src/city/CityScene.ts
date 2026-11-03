@@ -15,7 +15,7 @@ import { CAR_HALF_LEN, CAR_HALF_W, CAR_MODELS, CAR_RADIUS, carBox, carExtent, dr
 import { BIKE_RESPAWN, bikeSpots } from './bikes';
 import { roadTiles, type TileKind } from './roadTiles';
 import { blockers, clearDistance, grow, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, sidewalkSpot, walkBounds, type Box, type Point } from './walk';
-import { cushions, door, helipadBuilding, landing, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
+import { cushions, door, DOOR_RANGE, helipadBuilding, landing, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
 import { grounded, HELI_SPEED, LAND_GAP, stepHeli, type HeliState } from './heli';
 import { heliKit, makeHeli, makeHelipad, type HeliKit, type HeliModel } from './heliModel';
 import { disposeParts, fitMatrix, type ModelPart } from './kitModel';
@@ -2041,9 +2041,9 @@ export class CityScene {
       .map((p) => (mode === 'drive' ? this.peerCarPose(p) : p.shown));
   }
 
-  // 打得到的別人（S35）：走路中、沒倒地
+  // 打得到的別人（S35）：走路中、沒倒地；站在頂樓的也打得到（2026-11-03 使用者要求頂樓能開槍，兩邊要對等），空中（掉落、開傘）的打不到
   private fighters() {
-    return [...this.peers].filter(([, p]) => p.state.mode === 'walk' && p.state.pose !== 'die' && p.state.jump < PEER_AIRBORNE);
+    return [...this.peers].filter(([, p]) => p.state.mode === 'walk' && p.state.pose !== 'die' && (p.state.jump < PEER_AIRBORNE || (p.state.pose !== 'fall' && p.state.pose !== 'chute')));
   }
 
   // 載入完成：場景已經 dispose 就放掉，否則記下來並重建
@@ -2347,7 +2347,7 @@ export class CityScene {
   // 按 R：門口搭電梯上樓、頂樓搭電梯下樓
   private useElevator() {
     const t = this.tower;
-    const b = t?.phase === 'roof' ? t.b : !t ? this.nearTower : null;
+    const b = t?.phase === 'roof' ? (this.atRoofElevator(t.b) ? t.b : null) : !t ? this.nearTower : null;
     if (!b) return false;
     this.keys.clear();
     this.jumpY = this.jumpV = 0;
@@ -2359,13 +2359,22 @@ export class CityScene {
     return true;
   }
 
+  // 頂樓的電梯口（搭上來站的地方：門那側的屋頂邊緣）：在這附近 R 是下樓，其他地方 R 是換彈匣
+  private roofElevator(b: Building) {
+    const { at: d, out } = door(b, this.layout!);
+    return { x: d.x - out.x * ROOF_INSET, z: d.z - out.z * ROOF_INSET };
+  }
+
+  private atRoofElevator(b: Building) {
+    const e = this.roofElevator(b);
+    return Math.hypot(this.eye.x - e.x, this.eye.z - e.z) < DOOR_RANGE;
+  }
+
   // 站上頂樓：at 是 null 時站在門那側的屋頂邊緣、面向外面（搭電梯上來）；落在屋頂上就站在落地的地方
   private standOnRoof(b: Building, at: Point | null) {
-    const { at: d, out } = door(b, this.layout!);
+    const { out } = door(b, this.layout!);
     const half = b.size / 2 - ROOF_INSET;
-    const p = at
-      ? { x: THREE.MathUtils.clamp(at.x, b.x - half, b.x + half), z: THREE.MathUtils.clamp(at.z, b.z - half, b.z + half) }
-      : { x: d.x - out.x * ROOF_INSET, z: d.z - out.z * ROOF_INSET };
+    const p = at ? { x: THREE.MathUtils.clamp(at.x, b.x - half, b.x + half), z: THREE.MathUtils.clamp(at.z, b.z - half, b.z + half) } : this.roofElevator(b);
     this.tower = { phase: 'roof', b };
     if (at) this.eye.set(p.x, this.roofTop(b) + EYE_HEIGHT, p.z);
     else {
@@ -2580,9 +2589,9 @@ export class CityScene {
     this.standAt(p, this.groundAt(p, 0), away.lengthSq() > 1e-6 ? away.normalize() : new THREE.Vector3(0, 0, 1));
   }
 
-  // 空白鍵在頂樓：往面對的方向、從那一側的屋頂邊緣外面跳下
-  private leapOff(b: Building) {
-    const look = this.camera.getWorldDirection(new THREE.Vector3()).setY(0);
+  // 頂樓跳起來衝出屋頂邊緣：往 dir（沒給是面對的方向）、從那一側的屋頂邊緣外面跳下
+  private leapOff(b: Building, dir?: Point) {
+    const look = dir ? new THREE.Vector3(dir.x, 0, dir.z) : this.camera.getWorldDirection(new THREE.Vector3()).setY(0);
     if (look.lengthSq() < 1e-6) return;
     look.normalize();
     const half = b.size / 2 + PLAYER_RADIUS + 0.02;
@@ -2590,6 +2599,8 @@ export class CityScene {
     const s = Math.min(reach(look.x, this.eye.x - b.x), reach(look.z, this.eye.z - b.z));
     const start = { x: this.eye.x + look.x * s, z: this.eye.z + look.z * s, y: this.eye.y - EYE_HEIGHT };
     const heading = Math.atan2(look.x, look.z);
+    this.jumpY = this.jumpV = 0;
+    this.setScope(false);
     this.tower = { phase: 'air', fall: leap(start, heading) };
     this.avatar?.root.rotation.set(0, heading, 0);
     this.eye.x = start.x;
@@ -2612,7 +2623,12 @@ export class CityScene {
     else if (t.phase === 'roof' && !this.paused) move = this.walkRoof(t.b, look, dt);
     if (this.tower?.phase === 'roof' || this.tower?.phase === 'air') {
       const air = this.tower.phase === 'air' ? this.tower.fall : null;
-      this.camera.position.copy(this.viewpoint(look, this.airBoxes(this.eye.y), air?.chute ? CHUTE_CAM_DISTANCE : THIRD_DISTANCE));
+      this.camera.position.copy(this.scoped ? this.eye : this.viewpoint(look, this.airBoxes(this.eye.y), air?.chute ? CHUTE_CAM_DISTANCE : THIRD_DISTANCE));
+      const fov = this.scoped ? SCOPE_FOV : walkFov(this.camera.aspect);
+      if (this.camera.fov !== fov) {
+        this.camera.fov = fov;
+        this.camera.updateProjectionMatrix();
+      }
       if (air) {
         this.myPose = air.chute ? 'chute' : 'fall';
         move = air.chute && Math.hypot(air.vx, air.vz) > 0.1 ? { x: air.vx, z: air.vz } : null;
@@ -2625,25 +2641,38 @@ export class CityScene {
     }
   }
 
-  // 頂樓上走路：跟地上一樣跟著視線走、Shift 跑，夾在屋頂邊緣往內 ROOF_INSET 裡（走到邊再按空白鍵跳）
+  // 頂樓上走路：跟地上一樣跟著視線走、Shift 跑、空白鍵跳、能開槍（2026-11-03 使用者要求），夾在屋頂邊緣往內 ROOF_INSET 裡；
+  // 跳在空中時衝出邊緣就從那裡跳下去（跳傘）
   private walkRoof(b: Building, look: THREE.Vector3, dt: number): Point | null {
     const [fw, st] = moveInput(this.keys);
     const running = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
-    if (!fw && !st) {
-      this.myPose = 'idle';
-      return null;
+    if (this.jumpV || this.jumpY) {
+      this.jumpV -= GRAVITY * dt;
+      this.jumpY = Math.max(0, this.jumpY + this.jumpV * dt);
+      if (!this.jumpY) this.jumpV = 0;
     }
-    this.myPose = running ? 'sprint' : 'walk';
-    const move = moveDir(look, fw, st);
-    const step = WALK_SPEED * (running ? RUN_FACTOR : 1) * dt;
-    const half = b.size / 2 - ROOF_INSET;
-    const x = THREE.MathUtils.clamp(this.eye.x + move.x * step, b.x - half, b.x + half);
-    const z = THREE.MathUtils.clamp(this.eye.z + move.z * step, b.z - half, b.z + half);
-    // 停在這個屋頂上的直升機擋人（S35）：x、z 分開試，貼著機身可以沿著走
-    const hb = this.heli && Math.abs(this.heli.state.y - this.roofTop(b)) < 0.05 ? this.parkedHeliBox(PLAYER_RADIUS) : null;
-    const inside = (px: number, pz: number) => !!hb && px > hb.minX && px < hb.maxX && pz > hb.minZ && pz < hb.maxZ;
-    if (!inside(x, this.eye.z)) this.eye.x = x;
-    if (!inside(this.eye.x, z)) this.eye.z = z;
+    this.eye.y = this.roofTop(b) + EYE_HEIGHT + this.jumpY;
+    const move = fw || st ? moveDir(look, fw, st) : null;
+    if (move) {
+      const step = WALK_SPEED * (running ? RUN_FACTOR : 1) * dt;
+      const half = b.size / 2 - ROOF_INSET;
+      const nx = this.eye.x + move.x * step;
+      const nz = this.eye.z + move.z * step;
+      if (this.jumpY && (Math.abs(nx - b.x) > half || Math.abs(nz - b.z) > half)) {
+        this.leapOff(b, move);
+        return null;
+      }
+      const x = THREE.MathUtils.clamp(nx, b.x - half, b.x + half);
+      const z = THREE.MathUtils.clamp(nz, b.z - half, b.z + half);
+      // 停在這個屋頂上的直升機擋人（S35）：x、z 分開試，貼著機身可以沿著走
+      const hb = this.heli && Math.abs(this.heli.state.y - this.roofTop(b)) < 0.05 ? this.parkedHeliBox(PLAYER_RADIUS) : null;
+      const inside = (px: number, pz: number) => !!hb && px > hb.minX && px < hb.maxX && pz > hb.minZ && pz < hb.maxZ;
+      if (!inside(x, this.eye.z)) this.eye.x = x;
+      if (!inside(this.eye.x, z)) this.eye.z = z;
+    }
+    const since = performance.now() / 1000 - this.attackAt;
+    const attacking = isGun(this.weapon) ? since < SHOOT_SECONDS && 'shoot' : since < PUNCH_SECONDS && 'punch';
+    this.myPose = attacking || (this.jumpY ? 'jump' : !move ? 'idle' : running ? 'sprint' : 'walk');
     return move;
   }
 
@@ -4660,9 +4689,9 @@ export class CityScene {
   }
 
   // 能打人、被打的狀態：走路中（不是開車、飛行、看面板、死掉）
-  // 搭電梯、頂樓、空中（S36）先不能打也不會被打（使用者決定，之後可能再開放）
+  // 搭電梯、空中（S36）不能打也不會被打；頂樓可以（2026-11-03 使用者要求：頂樓也能跑跳、開槍）
   private canFight() {
-    return this.mode === 'walk' && !this.driving && !this.aboard && !this.flight && !this.paused && this.dead === null && !this.tower && !this.inSanctuary();
+    return this.mode === 'walk' && !this.driving && !this.aboard && !this.flight && !this.paused && this.dead === null && (!this.tower || this.tower.phase === 'roof') && !this.inSanctuary();
   }
 
   // 站在郊區平台上（S38）：安全區，不能打、不會受傷、車撞不到
@@ -6229,7 +6258,7 @@ export class CityScene {
     // 飛行中不切：飛行目的地是起飛時照視角算好的，落地會跳一下
     else if (e.code === 'KeyV' && !this.flight) this.thirdPerson = !this.thirdPerson;
     else if (e.code === 'KeyF' && !this.flight) this.pressF();
-    // 搭電梯（S36）：E 是 S35 的開單，使用者決定電梯改按 R；不在電梯口、頂樓時 R 是換彈匣
+    // 搭電梯（S36）：E 是 S35 的開單，使用者決定電梯改按 R；不在門口、頂樓的電梯口時 R 是換彈匣
     else if (e.code === 'KeyR' && !this.flight && !this.driving && !this.aboard) {
       if (!this.useElevator()) this.startReload();
     }
@@ -6262,14 +6291,13 @@ export class CityScene {
       this.events.pick(this.hovered);
     }
     else if (e.code === 'Space') {
-      // 開車時按住是手煞車；走路時是跳（只能從地上起跳，按住不放不連跳）；頂樓是跳下、空中是開傘（S36）
+      // 開車時按住是手煞車；走路、頂樓是跳（只能從腳下起跳，按住不放不連跳）；空中是開傘（S36）
       e.preventDefault(); // 不要捲動頁面
       const t = this.tower;
       if (this.driving || this.piloting || this.flying) this.keys.add(e.code); // 開車是手煞車、開直升機是上升、開飛機是拉起
       else if (e.repeat || this.flight) return;
-      else if (t?.phase === 'roof') this.leapOff(t.b);
       else if (t?.phase === 'air') t.fall.chute = !t.fall.chute; // 再按一次收傘（使用者決定，可以再開）
-      else if (!t && !this.jumpY) this.jumpV = JUMP_SPEED;
+      else if ((!t || t.phase === 'roof') && !this.jumpY) this.jumpV = JUMP_SPEED; // 頂樓也是跳（跳著衝出邊緣才跳傘，見 walkRoof）
     } else if (e.code === 'KeyH' && this.driving) {
       this.keys.add(e.code); // 按住閃大燈，放開就熄（driveCar 照它擺）
       if (!e.repeat) this.flashUntil = performance.now() / 1000 + FLASH_MIN;

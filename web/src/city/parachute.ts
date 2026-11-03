@@ -6,7 +6,7 @@ import { DOOR_DIR, FLOOR_HEIGHT, MODELS, doorSide, pickModel } from './model';
 import { PLAYER_RADIUS, type Box, type Point } from './walk';
 
 export const TOWER_FLOORS = 10; // 蓋好這麼多層才能上頂樓（使用者決定）
-const DOOR_RANGE = 0.6; // 離門口多近算站在門口（約 2 公尺）
+export const DOOR_RANGE = 0.6; // 離門口多近算站在門口（約 2 公尺）
 
 const FALL_GRAVITY = 2.2; // 約 8 m/s²，比真實慢一點：10 層樓掉到底約 2.7 秒（使用者要約 2 秒反應時間）
 export const CHUTE_SINK = 1.1; // 開傘後往下約 4 m/s
