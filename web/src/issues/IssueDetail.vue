@@ -5,7 +5,6 @@ import {
   NAlert,
   NButton,
   NDatePicker,
-  NDynamicTags,
   NEmpty,
   NInput,
   NInputNumber,
@@ -34,6 +33,9 @@ import {
   type LinkType
 } from '@/api/issues';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
+import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
+import IssueSearchMenu from '@/issues/IssueSearchMenu.vue';
+import IssueLabelsSelect from '@/issues/IssueLabelsSelect.vue';
 import PersonLabel from '@/issues/PersonLabel.vue';
 import { renderPriorityOption, renderStatusOption } from '@/issues/issueSelectLabels';
 import IssueAttachments from '@/issues/IssueAttachments.vue';
@@ -42,7 +44,6 @@ import { renderMarkdown } from '@/issues/markdown';
 import { childPointsCheck } from '@/sprints/points';
 import { onChange } from '@/realtime';
 import { useAuthStore } from '@/stores/auth';
-import { usePersonLabel } from '@/issues/usePersonLabel';
 import { usePeopleStore } from '@/stores/people';
 
 const renderTypeLabel = (option: SelectOption) => h(IssueTypeTag, { type: option.value as IssueType });
@@ -56,12 +57,29 @@ const emit = defineEmits<{
 
 const auth = useAuthStore();
 const people = usePeopleStore();
-const { renderPersonLabel } = usePersonLabel();
 const message = useMessage();
 const route = useRoute();
 const router = useRouter();
 const drawerRoutes = new Set(['issue', 'board-issue', 'backlog-issue', 'city-issue']);
 const fullPage = computed(() => route.name === 'issue-full');
+const navigationTrail = ref<string[]>([]);
+const returnKey = computed(() => navigationTrail.value[navigationTrail.value.length - 1] ?? issue.value?.parent_key ?? null);
+function openRelated(key: string) {
+  if (key === props.issueKey) return;
+  navigationTrail.value.push(props.issueKey);
+  emit('open', key);
+}
+function returnToIssue() {
+  const key = returnKey.value;
+  if (!key) return;
+  if (navigationTrail.value.length) navigationTrail.value.pop();
+  emit('open', key);
+}
+watch(() => props.issueKey, key => {
+  // 瀏覽器上一頁回到已走過的工單時，同步修正面板內的返回路徑。
+  const index = navigationTrail.value.indexOf(key);
+  if (index >= 0) navigationTrail.value.splice(index);
+});
 
 async function copyLink() {
   if (!issue.value) return;
@@ -131,16 +149,6 @@ async function setAssignee(value: number | 'self' | null) {
   savingAssignee.value = true;
   try { await patch({ assignee_id: id }); } finally { savingAssignee.value = false; }
 }
-// 下拉只列能指派的帳號；目前的負責人若已停用（例如 Jira 匯入的帳號）或後來改成檢視者也放進去，才顯示得出名字
-const assigneeOptions = computed<SelectOption[]>(() => {
-  const id = issue.value?.assignee_id;
-  const list: SelectOption[] = [...people.assigneeOptions];
-  if (id != null && !list.some((o) => o.value === id)) {
-    const why = people.people.find((p) => p.id === id)?.active ? '檢視者' : '停用';
-    list.unshift({ label: `${people.nameOf(id)}（${why}）`, value: id, disabled: true });
-  }
-  return auth.canEdit && auth.user ? [{ label: '指派給我', value: 'self', disabled: id === auth.user.id }, ...list] : list;
-});
 const editingDescription = ref(false);
 const descriptionDraft = ref('');
 // 子任務的點數合計跟 Story 比對；大型工作底下是 Story，不比對
@@ -301,6 +309,12 @@ async function remove() {
 <template>
   <n-spin :show="loading">
     <div v-if="issue" class="detail" :class="{ 'full-page': fullPage }">
+      <teleport v-if="returnKey" :to="fullPage ? 'body' : '#issue-drawer-back'" :disabled="fullPage">
+      <n-button size="small" quaternary class="issue-return"
+        :aria-label="navigationTrail.length ? '返回上一張工單' : '返回父層工單'" @click="returnToIssue">
+        ← 返回 {{ returnKey }}
+      </n-button>
+      </teleport>
       <n-alert v-if="stale" type="info" :show-icon="false" class="stale" data-testid="stale-banner">
         <n-space justify="space-between" align="center">
           <span>這張單有人更新了</span>
@@ -402,17 +416,7 @@ async function remove() {
             </template>
             <div class="field-row">
               <label>負責人</label>
-              <n-select
-                :value="issue.assignee_id"
-                aria-label="詳情負責人"
-                :options="assigneeOptions" :render-label="renderPersonLabel"
-                :placeholder="people.nameOf(issue.assignee_id)"
-                :bordered="false"
-                filterable
-                :disabled="!auth.canEdit || savingAssignee"
-                clearable
-                @update:value="(v) => setAssignee(v ?? null)"
-              />
+              <issue-assignee-select class="detail-assignee" :issue-key="issue.key" :assignee-id="issue.assignee_id" :saving="savingAssignee" @change="setAssignee" />
             </div>
             <div class="field-row">
               <label>回報人</label>
@@ -421,17 +425,9 @@ async function remove() {
             <template v-if="issue.type !== 'epic'">
               <div class="field-row">
                 <label>父層</label>
-                <n-select
-                  :value="issue.parent_key"
-                  :options="parentOptions"
-                  :bordered="false"
-                  filterable
-                  :clearable="issue.type !== 'subtask'"
-                  placeholder="無"
-                  :disabled="!auth.canEdit"
-                  @update:show="loadParentCandidates"
-                  @update:value="(v) => patch({ parent_key: v ?? null })"
-                />
+                <issue-search-menu :key="issue.key" :value="issue.parent_key" :options="parentOptions" label="父層"
+                  :clearable="issue.type !== 'subtask'" :disabled="!auth.canEdit" :saving="saveFeedback === 'saving'"
+                  @editing="loadParentCandidates" @change="(value) => patch({ parent_key: value })" />
               </div>
             </template>
             <div class="field-row">
@@ -448,7 +444,7 @@ async function remove() {
             </div>
             <div class="field-row">
               <label>標籤</label>
-              <n-dynamic-tags :value="issue.labels" :disabled="!auth.canEdit" @update:value="(v: string[]) => patch({ labels: v })" />
+              <issue-labels-select :value="issue.labels" :disabled="!auth.canEdit" :saving="saveFeedback === 'saving'" @change="(labels) => patch({ labels })" />
             </div>
           </div>
         </section>
@@ -476,7 +472,7 @@ async function remove() {
             <n-alert v-if="childPoints" :type="childPoints.matches ? 'success' : 'warning'" :show-icon="false" class="child-points" data-testid="child-points">
               子任務合計 {{ childPoints.total }} 點／本單 {{ issue.story_points ?? '未估' }}{{ childPoints.matches ? '' : '，對不上' }}
             </n-alert>
-            <button v-for="c in issue.children" :key="c.key" type="button" class="row child-row" @click="emit('open', c.key)">
+            <button v-for="c in issue.children" :key="c.key" type="button" class="row child-row" @click="openRelated(c.key)">
               <span class="key">{{ c.key }}</span>
               <span class="grow">{{ c.summary }}</span>
               <span v-if="c.story_points != null" class="muted" title="點數">{{ c.story_points }} 點</span>
@@ -490,7 +486,7 @@ async function remove() {
             <h4>關聯</h4>
             <div v-for="l in issue.links" :key="l.id" class="row">
               <span class="muted">{{ LINK_LABELS[l.type][l.direction === 'outward' ? 0 : 1] }}</span>
-              <button type="button" class="key link-key" @click="emit('open', l.issue.key)">{{ l.issue.key }}</button>
+              <button type="button" class="key link-key" @click="openRelated(l.issue.key)">{{ l.issue.key }}</button>
               <span class="grow">{{ l.issue.summary }}</span>
               <n-button v-if="auth.canEdit" size="tiny" quaternary @click="removeLink(l.id)">移除</n-button>
             </div>
@@ -517,6 +513,7 @@ async function remove() {
   max-width: 760px;
   margin: 0 auto;
 }
+.issue-return { align-self: flex-start; }
 .detail.full-page { max-width: 1120px; }
 .detail-header {
   min-height: 36px;
@@ -640,6 +637,14 @@ async function remove() {
   font-size: 12px;
 }
 .field-row > * { min-width: 0; }
+.fields { --field-action-inset: 5px; }
+.field-row :deep(.n-base-selection-overlay),
+.field-row :deep(.n-base-selection-input),
+.field-row :deep(.n-input-wrapper) { padding-left: 0; }
+.field-row :deep(.issue-menu-trigger),
+.field-row :deep(.labels-trigger) { padding-left: 0; padding-right: var(--field-action-inset); }
+.field-row :deep(.n-base-selection .n-base-suffix) { right: var(--field-action-inset); }
+.field-row :deep(.n-input-wrapper) { padding-right: var(--field-action-inset); }
 .field-row :deep(.n-base-selection-label),
 .field-row :deep(.n-base-selection-tags),
 .field-row :deep(.n-input) {
@@ -719,4 +724,8 @@ h4 {
   .full-page .detail-content { display: flex; }
   .full-page .metadata { border-left: 0; padding-left: 0; }
 }
+</style>
+
+<style scoped>
+.detail-assignee { width: 100%; min-width: 0; flex-basis: auto; }
 </style>

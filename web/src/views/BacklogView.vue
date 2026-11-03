@@ -10,6 +10,7 @@ import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
 import { liftDrag } from '@/issues/liftDrag';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
+import IssueLabelFilterTag from '@/issues/IssueLabelFilterTag.vue';
 import IssueStatusMenu from '@/issues/IssueStatusMenu.vue';
 import IssuePrioritySelect from '@/issues/IssuePrioritySelect.vue';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
@@ -39,6 +40,12 @@ const epicSummaries = ref(new Map<string, string>());
 // 父層不是大型工作（匯入後不合層級）時查不到標題，只顯示單號
 const parentLabel = (key: string) => [key, epicSummaries.value.get(key)].filter(Boolean).join(' ');
 const loading = ref(false);
+const collapsedSections = reactive(new Set<number | 'backlog'>());
+const initializedSections = new Set<number | 'backlog'>();
+function toggleSection(id: number | 'backlog') {
+  if (collapsedSections.has(id)) collapsedSections.delete(id);
+  else collapsedSections.add(id);
+}
 // 每次 load 遞增；Sprint 名稱、目標的輸入框用它當 key，load 後重新掛載，存檔失敗時回到伺服器上的值
 const renderSeq = ref(0);
 
@@ -81,6 +88,13 @@ async function load(quiet = false) {
     sprints.value = open;
     issues.value = lists.flat();
     epicSummaries.value = new Map(epics.map((e) => [e.key, e.summary]));
+    for (const section of sections.value) {
+      const id = section.sprint?.id ?? 'backlog';
+      if (!initializedSections.has(id)) {
+        initializedSections.add(id);
+        if (!section.issues.length) collapsedSections.add(id);
+      }
+    }
     if (!quiet) renderSeq.value++;
   } catch (e) {
     if (seq === loadSeq) message.error((e as Error).message);
@@ -158,6 +172,7 @@ function drop(sprintId: number | null) {
   const key = dragging.value;
   dragging.value = null;
   if (!key) return;
+  collapsedSections.delete(sprintId ?? 'backlog');
   const keys = selected.has(key) ? new Set(selected) : new Set([key]);
   if (selected.has(key)) selected.clear();
   for (const issue of issues.value.filter((i) => keys.has(i.key))) {
@@ -304,6 +319,12 @@ onBeforeUnmount(offChange);
       @drop.prevent="drop(sec.sprint?.id ?? null)"
     >
       <n-space justify="space-between" align="center" class="section-head">
+        <div class="section-heading-main">
+          <button type="button" class="section-toggle" :aria-expanded="!collapsedSections.has(sec.sprint?.id ?? 'backlog')"
+            :aria-label="`${collapsedSections.has(sec.sprint?.id ?? 'backlog') ? '展開' : '收合'} ${sec.sprint?.name ?? 'Backlog'}`"
+            @click="toggleSection(sec.sprint?.id ?? 'backlog')">
+            <span aria-hidden="true">{{ collapsedSections.has(sec.sprint?.id ?? 'backlog') ? '▸' : '▾' }}</span>
+          </button>
         <n-space v-if="sec.sprint" align="center">
           <n-input
             :default-value="sec.sprint.name"
@@ -337,6 +358,7 @@ onBeforeUnmount(offChange);
           />
         </n-space>
         <strong v-else>Backlog</strong>
+        </div>
         <n-space align="center">
           <span class="muted" data-testid="section-points">
             {{ sec.issues.length }} 張 · {{ sec.points.total }} 點<template v-if="sec.sprint">／已完成 {{ sec.points.done }} 點</template>
@@ -347,6 +369,7 @@ onBeforeUnmount(offChange);
         </n-space>
       </n-space>
 
+      <template v-if="!collapsedSections.has(sec.sprint?.id ?? 'backlog')">
       <n-empty v-if="!sec.shown.length" size="small" :description="sec.issues.length ? '沒有符合的單' : '沒有單'" />
       <div
         v-for="i in sec.shown"
@@ -369,7 +392,7 @@ onBeforeUnmount(offChange);
         <span class="row-type"><issue-type-tag :type="i.type" /></span>
         <span class="summary" @click="open(i.key)">{{ i.summary }}</span>
         <span v-if="i.labels.length" class="labels" data-testid="row-labels" :title="i.labels.join('、')">
-          <n-tag v-for="l in [...i.labels].sort(confirmFirst)" :key="l" size="tiny" :type="l === NEEDS_CONFIRM ? 'warning' : 'default'" :strong="l === NEEDS_CONFIRM">{{ l }}</n-tag>
+          <issue-label-filter-tag v-for="l in [...i.labels].sort(confirmFirst)" :key="l" :label="l" @select="(label) => filter.labels = [label]" />
         </span>
         <span v-if="i.parent_key" class="parent muted" data-testid="row-parent" :title="parentLabel(i.parent_key)">
           {{ parentLabel(i.parent_key) }}
@@ -401,6 +424,7 @@ onBeforeUnmount(offChange);
           @update:value="(v: number | 'backlog') => move(i, toSprintId(v))"
         />
       </div>
+      </template>
     </section>
 
     <complete-sprint-modal
@@ -438,6 +462,10 @@ onBeforeUnmount(offChange);
 .row--draggable {
   cursor: grab;
 }
+.section-heading-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.section-toggle { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 28px; flex: 0 0 24px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--iini-text-muted); font: inherit; cursor: pointer; }
+.section-toggle:hover { background: var(--iini-sunken); }
+.section-toggle:focus-visible { outline: 2px solid var(--iini-accent); }
 .section-head {
   padding: 10px 0;
   border-bottom: 1px solid var(--iini-border);

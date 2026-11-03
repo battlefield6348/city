@@ -20,6 +20,8 @@ defineProps<{ disabled?: boolean; open?: boolean; label: string }>();
   border: 0;
   border-radius: 6px;
   background: transparent;
+  color: inherit;
+  font: inherit;
   cursor: pointer;
   white-space: nowrap;
 }

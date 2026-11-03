@@ -33,6 +33,7 @@ import { groupId, useGroupPrefs } from '@/issues/useGroupPrefs';
 import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
+import IssueLabelFilterTag from '@/issues/IssueLabelFilterTag.vue';
 import IssuePrioritySelect from '@/issues/IssuePrioritySelect.vue';
 import IssueStatusMenu from '@/issues/IssueStatusMenu.vue';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
@@ -251,7 +252,12 @@ function quickCell(issue: IssueSummary, field: QuickField) {
 const columns = computed<DataTableColumns<IssueSummary>>(() => [
   { title: '單號', key: 'key', width: 100, render: (i) => h('span', { class: 'issue-list-key' }, i.key) },
   { title: '類型', key: 'type', width: 100, render: (i) => h(IssueTypeTag, { type: i.type }) },
-  { title: '標題', key: 'summary', ellipsis: { tooltip: true }, render: (i) => h('span', { class: 'issue-list-summary' }, i.summary) },
+  { title: '標題', key: 'summary', render: (i) => h('div', { class: 'issue-summary-cell' }, [
+    h('span', { class: 'issue-list-summary', title: i.summary }, i.summary),
+    h('span', { class: 'issue-list-labels' }, i.labels.map(label => h(IssueLabelFilterTag, {
+      label, onSelect: (value: string) => { filters.label = value; }
+    })))
+  ]) },
   {
     title: '狀態',
     key: 'status',
@@ -416,7 +422,9 @@ onBeforeUnmount(offChange);
 .issue-list :deep(.n-data-table .n-base-selection-tags) { background-color: transparent; }
 .issue-list :deep(.n-data-table .n-base-selection-label:hover) { background-color: var(--iini-sunken); }
 .issue-list :deep(.n-data-table-th) { background-color: transparent; color: var(--iini-text-muted); font-size: 12px; }
-.issue-list :deep(.issue-list-summary) { color: var(--iini-text-strong); font-weight: 500; }
+.issue-list :deep(.issue-summary-cell) { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.issue-list :deep(.issue-list-summary) { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--iini-text-strong); font-weight: 500; }
+.issue-list :deep(.issue-list-labels) { display: flex; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 45%; }
 .issue-list :deep(.issue-list-key) { color: var(--iini-text-key); font-family: monospace; font-size: 12px; }
 .mobile-table-hint { display: none; }
 .count {

@@ -1,3 +1,5 @@
+import { startDragAutoScroll } from './dragAutoScroll';
+
 // 拖拉時讓「單本身」跟著游標走（原生拖拉的拖曳圖是半透明殘影，改不了不透明）：
 // 原生拖曳圖換成透明 1px，另外複製一份元素跟著游標，原位留空，放開才落到新位置
 const BLANK = new Image();
@@ -53,10 +55,14 @@ export function liftDrag(e: DragEvent, el: HTMLElement, hide: HTMLElement[] = [e
   // dragstart 當下就藏起原位，部分瀏覽器會直接取消拖曳，延到下一輪
   setTimeout(() => hide.forEach((h) => (h.style.visibility = 'hidden')));
 
+  const stopAutoScroll = startDragAutoScroll();
   let done = false;
   const end = () => {
     if (done) return;
     done = true;
+    stopAutoScroll();
+    el.removeEventListener('dragend', end);
+    window.removeEventListener('blur', end);
     document.removeEventListener('dragover', follow);
     document.removeEventListener('drop', end, true);
     ghost.remove();
@@ -65,4 +71,5 @@ export function liftDrag(e: DragEvent, el: HTMLElement, hide: HTMLElement[] = [e
   // 放下後畫面會把原元素移走，移走的元素收不到 dragend，所以 drop 也收尾
   el.addEventListener('dragend', end, { once: true });
   document.addEventListener('drop', end, true);
+  window.addEventListener('blur', end);
 }

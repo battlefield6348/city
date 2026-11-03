@@ -1,25 +1,25 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { NSelect, type SelectOption } from 'naive-ui';
+import IssueSearchMenu, { type ChoiceOption } from './IssueSearchMenu.vue';
 import { useAuthStore } from '@/stores/auth';
 import PersonLabel from '@/issues/PersonLabel.vue';
-import { usePersonLabel } from '@/issues/usePersonLabel';
 import { usePeopleStore } from '@/stores/people';
 
 const props = defineProps<{ issueKey: string; assigneeId: number | null; saving: boolean }>();
 const emit = defineEmits<{ change: [id: number | null]; editing: [open: boolean] }>();
 const auth = useAuthStore();
 const people = usePeopleStore();
-const { renderPersonLabel } = usePersonLabel();
 const open = ref(false);
-const options = computed<SelectOption[]>(() => {
-  const list: SelectOption[] = [...people.assigneeOptions];
+const options = computed<ChoiceOption[]>(() => {
+  const list: ChoiceOption[] = [...people.assigneeOptions];
   if (props.assigneeId !== null && !list.some((o) => o.value === props.assigneeId)) {
     const why = people.people.find((p) => p.id === props.assigneeId)?.active ? '檢視者' : '停用';
     list.unshift({ label: `${people.nameOf(props.assigneeId)}（${why}）`, value: props.assigneeId, disabled: true });
   }
-  return auth.user ? [{ label: '指派給我', value: 'self', disabled: props.assigneeId === auth.user.id }, ...list] : list;
+  return list;
 });
+const shortcuts = computed(() => auth.user
+  ? [{ label: '指派給我', value: 'self', disabled: props.assigneeId === auth.user.id }] : []);
 function setOpen(value: boolean) {
   open.value = value;
   emit('editing', value);
@@ -35,22 +35,15 @@ watch(() => props.saving, (saving) => { if (saving) setOpen(false); });
 
 <template>
   <div v-if="auth.canEdit" class="assignee-editor" @click.stop>
-    <n-select
-      :value="assigneeId"
-      :options="options"
-      :render-label="renderPersonLabel"
-      :show="open"
-      :disabled="saving"
-      :loading="saving"
-      :aria-label="`${issueKey} 負責人`"
-      size="small"
-      :bordered="false"
-      clearable
-      filterable
-      placeholder="未指派"
-      @update:show="setOpen"
-      @update:value="change"
-    />
+    <issue-search-menu :value="assigneeId" :options="options" :shortcuts="shortcuts" :saving="saving" label="負責人" clearable clear-label="未指派"
+      @editing="setOpen" @change="(value) => change(value as number | 'self' | null)">
+      <person-label v-if="assigneeId !== null" :person-id="assigneeId" />
+      <span v-else class="unassigned">未指派</span>
+      <template #option="{ option }">
+        <person-label v-if="typeof option.value === 'number'" :person-id="option.value" :label="option.label" />
+        <span v-else>{{ option.label }}</span>
+      </template>
+    </issue-search-menu>
   </div>
   <person-label v-else :person-id="assigneeId" />
 </template>
@@ -61,7 +54,5 @@ watch(() => props.saving, (saving) => { if (saving) setOpen(false); });
   min-width: 140px;
   flex: 0 0 140px;
 }
-.assignee-editor :deep(.n-base-selection-label),
-.assignee-editor :deep(.n-base-selection-tags) { background-color: transparent; }
-.assignee-editor :deep(.n-base-selection-label:hover) { background-color: var(--iini-sunken); }
+.unassigned { color: var(--iini-text-muted); }
 </style>
