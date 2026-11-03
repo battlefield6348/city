@@ -35,6 +35,7 @@ import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
+import IssueDrawerHeader from '@/issues/IssueDrawerHeader.vue';
 import { useAuthStore } from '@/stores/auth';
 import PersonLabel from '@/issues/PersonLabel.vue';
 import { usePersonLabel } from '@/issues/usePersonLabel';
@@ -370,6 +371,7 @@ onBeforeUnmount(offChange);
 
   <n-drawer :show="!!openKey" :width="560" @update:show="(v: boolean) => !v && close()">
     <n-drawer-content closable>
+      <template #header><issue-drawer-header v-if="openKey" :issue-key="openKey" /></template>
       <issue-detail-panel v-if="openKey" :issue-key="openKey" @updated="onUpdated" @deleted="onDeleted" @open="open" />
     </n-drawer-content>
   </n-drawer>

@@ -42,6 +42,7 @@ import { myTasks } from '@/city/phone';
 import type { TrafficEvent, TrafficWire } from '@/city/trafficSync';
 import type { Point } from '@/city/walk';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
+import IssueDrawerHeader from '@/issues/IssueDrawerHeader.vue';
 import { useAuthStore } from '@/stores/auth';
 import { usePersonLabel } from '@/issues/usePersonLabel';
 import { usePeopleStore } from '@/stores/people';
@@ -975,6 +976,7 @@ onBeforeUnmount(offChange);
 
   <n-drawer :show="!!openKey" :width="560" @update:show="(v: boolean) => !v && close()">
     <n-drawer-content closable>
+      <template #header><issue-drawer-header v-if="openKey" :issue-key="openKey" /></template>
       <issue-detail-panel v-if="openKey" :issue-key="openKey" @updated="onUpdated" @deleted="close" @open="open" />
     </n-drawer-content>
   </n-drawer>

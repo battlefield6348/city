@@ -19,6 +19,7 @@ const router = createRouter({
     { path: '/issues', name: 'issues', component: () => import('@/views/IssueListView.vue') },
     // 同一個頁面，網址帶單號時打開詳細面板
     { path: '/issues/:key', name: 'issue', component: () => import('@/views/IssueListView.vue') },
+    { path: '/issues/:key/full', name: 'issue-full', component: () => import('@/views/IssueFullView.vue') },
     { path: '/board', name: 'board', component: () => import('@/views/BoardView.vue') },
     { path: '/board/:key', name: 'board-issue', component: () => import('@/views/BoardView.vue') },
     { path: '/backlog', name: 'backlog', component: () => import('@/views/BacklogView.vue') },

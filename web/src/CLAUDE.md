@@ -22,6 +22,7 @@
 - Vue template 裡的箭頭函式型別標註不能用 `typeof X`（會被當成 JS 的 typeof），要寫字面型別，例如 `(v: number | 'backlog') => ...`
 
 - 工單操作 S51：`views/IssueListView.vue` 負責快速修改及篩選偏好；`issues/IssueAssigneeSelect.vue` 共用負責人選擇與指派給我，Backlog、單清單與詳情可從下拉第一項「指派給我」一鍵指派自己；`issues/IssueCreateModal.vue` 支援選填與連續建立，`created` 事件第二參數為是否繼續新增。
+- 工單詳情 S57：四個頁面共用 `issues/IssueDetail.vue` 側邊面板及 `IssueDrawerHeader.vue` 全頁面圖示；單號複製 `/issues/:key/full` 連結，全頁面由 `views/IssueFullView.vue` 顯示，路由在 `router/index.ts`。
 
 ## 與上層的關係
 

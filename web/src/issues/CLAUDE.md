@@ -5,6 +5,8 @@
 ## 關鍵檔案
 
 - `IssueDetail.vue`：詳細面板，prop `issueKey`；emit `updated`（存檔後回傳最新資料）、`deleted`、`open`（點子項目或關聯對象）
+  - 點單號複製不含來源參數的全頁面連結 `/issues/:key/full`；內網 HTTP 沒有 Clipboard API 時用暫存文字框複製。全頁面有「側邊檢視」模式切換，從看板、Backlog、城市進入時用 `from` 路由名稱回到原面板
+- `IssueDrawerHeader.vue`：四個詳情抽屜共用的標頭圖示，放在右上角 X 旁，點擊切到全頁面並保留來源路由名稱
   - 下拉與日期欄位改了就 PATCH；標題在 blur / Enter 時存；描述按「編輯」→「儲存」才存。PATCH 失敗時重新載入，畫面回到伺服器上的值；描述存檔失敗時留在編輯狀態、草稿保留（`patch()` 回傳是否成功）
   - 回應回來時若面板已換到別張單（`props.issueKey` 對不上）就丟掉，避免蓋掉新的單
   - 即時同步：別人改了這張單（通知的 key 相同）或斷線重連（resync），只顯示「這張單有人更新了」提示與「重新載入」按鈕，不自動覆蓋（使用者決定）；按下後 `refreshSeq` 遞增，`CommentThread`、`IssueAttachments` 的 `refresh` prop 跟著重抓。通知的單號一律大寫，比對時用載入後的 `issue.key`（網址可能是小寫）；留言、附件、關聯兩端、子項目增減都會帶到單號（後端 `realtime.SetKeys`）；Sprint 結束時搬單只通知 `sprints`，面板不會提示
@@ -44,4 +46,4 @@
 
 ## 與上層的關係
 
-由 `views/IssueListView.vue` 使用；`IssueDetail` 放在 `n-drawer` 裡，開關跟著路由 `/issues/:key`。
+由 `views/IssueListView.vue`、`BoardView.vue`、`BacklogView.vue`、`CityView.vue` 的 `n-drawer` 及 `IssueFullView.vue` 共用；全頁面連結可直接開啟。

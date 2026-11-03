@@ -11,6 +11,7 @@ import { liftDrag } from '@/issues/liftDrag';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
+import IssueDrawerHeader from '@/issues/IssueDrawerHeader.vue';
 import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
 import StartSprintModal from '@/sprints/StartSprintModal.vue';
 import { NEEDS_CONFIRM, matchesFilter, needsConfirm, type BacklogFilter } from '@/sprints/filter';
@@ -411,6 +412,7 @@ onBeforeUnmount(offChange);
 
   <n-drawer :show="!!openKey" :width="560" @update:show="(v: boolean) => !v && close()">
     <n-drawer-content closable>
+      <template #header><issue-drawer-header v-if="openKey" :issue-key="openKey" /></template>
       <issue-detail-panel v-if="openKey" :issue-key="openKey" @updated="onUpdated" @deleted="close" @open="open" />
     </n-drawer-content>
   </n-drawer>

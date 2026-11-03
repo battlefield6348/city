@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, h, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import {
   NAlert,
   NButton,
@@ -55,6 +56,41 @@ const auth = useAuthStore();
 const people = usePeopleStore();
 const { renderPersonLabel } = usePersonLabel();
 const message = useMessage();
+const route = useRoute();
+const router = useRouter();
+const drawerRoutes = new Set(['issue', 'board-issue', 'backlog-issue', 'city-issue']);
+const fullPage = computed(() => route.name === 'issue-full');
+
+async function copyLink() {
+  if (!issue.value) return;
+  const url = new URL(router.resolve({ name: 'issue-full', params: { key: issue.value.key } }).href, window.location.origin).href;
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable');
+    await navigator.clipboard.writeText(url);
+    message.success('已複製工單連結');
+    return;
+  } catch { /* 內網 HTTP 沒有 Clipboard API，或瀏覽器拒絕寫入時用舊式複製 */ }
+  const input = document.createElement('textarea');
+  input.value = url;
+  input.style.position = 'fixed';
+  input.style.opacity = '0';
+  document.body.appendChild(input);
+  try {
+    input.select();
+    if (!document.execCommand('copy')) throw new Error('copy failed');
+    message.success('已複製工單連結');
+  } catch {
+    window.prompt('請複製工單連結', url);
+  } finally {
+    input.remove();
+  }
+}
+
+function returnToPanel() {
+  if (!issue.value) return;
+  const from = route.query.from;
+  router.push({ name: typeof from === 'string' && drawerRoutes.has(from) ? from : 'issue', params: { key: issue.value.key } });
+}
 
 const issue = ref<IssueDetail | null>(null);
 const loading = ref(false);
@@ -240,7 +276,7 @@ async function remove() {
       </n-alert>
       <n-space align="center" justify="space-between">
         <n-space align="center">
-          <strong>{{ issue.key }}</strong>
+          <button type="button" class="issue-key" :title="`複製 ${issue.key} 連結`" :aria-label="`複製 ${issue.key} 連結`" @click="copyLink">{{ issue.key }}</button>
           <n-select
             :value="issue.type"
             :options="toOptions(TYPE_LABELS)"
@@ -251,12 +287,21 @@ async function remove() {
             @update:value="(v) => patch({ type: v })"
           />
         </n-space>
-        <n-popconfirm v-if="auth.isAdmin" @positive-click="remove">
-          <template #trigger>
-            <n-button size="small" type="error" ghost>刪除</n-button>
-          </template>
-          確定刪除 {{ issue.key }}？（可由管理員救回）
-        </n-popconfirm>
+        <n-space align="center">
+          <n-button v-if="fullPage" size="small" @click="returnToPanel">
+            <svg class="side-view-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2" />
+              <path d="M14 4v16" />
+            </svg>
+            側邊檢視
+          </n-button>
+          <n-popconfirm v-if="auth.isAdmin" @positive-click="remove">
+            <template #trigger>
+              <n-button size="small" type="error" ghost>刪除</n-button>
+            </template>
+            確定刪除 {{ issue.key }}？（可由管理員救回）
+          </n-popconfirm>
+        </n-space>
       </n-space>
 
       <n-input
@@ -394,6 +439,22 @@ async function remove() {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+.issue-key {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--iini-text-key);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.issue-key:hover {
+  color: var(--iini-accent);
+  text-decoration: underline;
+}
+.side-view-icon {
+  margin-right: 5px;
 }
 .summary :deep(input) {
   font-size: 18px;

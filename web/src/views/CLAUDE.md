@@ -4,6 +4,8 @@
 
 ## 關鍵檔案
 
+- `IssueFullView.vue`：`/issues/:key/full` 的完整頁面，沿用 `IssueDetail`；點子項目或關聯工單時留在完整頁面，刪除後回單清單。
+
 - `HomeView.vue`：mount 時 `fetch('/healthz')`，用 `NTag` 顯示「檢查中 / 正常 / 無法連線」三種狀態（網路錯誤也算無法連線）
 - `LoginView.vue`：帳密登入，成功後跳到 `?redirect=`（沒有就回 `/`）；錯誤顯示後端訊息
 - `IssueListView.vue`：單的清單（`/issues` 與 `/issues/:key` 共用）；欄位含點數（`story_points`，未估留空）；篩選關鍵字（停 300ms 才查）、狀態、類型、負責人（含「未指派」與停用但有單的帳號）、標籤、admin 的「只看已刪除」（可救回）；預設依大型工作分區塊（`groupByEpic`，子任務跟著父層的大型工作；每區一個 `n-data-table`、超過 20 列才分頁；左邊箭頭收合、名稱是 `router-link` 打開那張大型工作；開關與收合用 `useGroupPrefs('iini.issues')`），關掉是單一表格每頁 50 列；「只看已刪除」時不分區塊、開關停用（使用者決定）；沒有任何區塊（載入中、查無結果）時退回單一表格，才有轉圈與「無資料」；另外抓 `type=epic` 給區塊標題用（篩選後大型工作可能不在清單裡）；點列推到 `/issues/:key`，`n-drawer` 依路由參數打開 `IssueDetail`；`onUpdated` 要保留清單才有的 `epic_key` 與子項目數，不然那一列會跳到「未分類」；關掉面板時重新查一次（改過的單可能已不符合篩選）；`load()` 用遞增序號，只採用最後一次請求的結果；直接修改（S51-1）：狀態、優先度、負責人三欄是下拉（`quickCell`，點下拉不開詳情；檢視者、只看已刪除時是純文字），選值就 PATCH 那一欄（`quickPatch`，`savingKeys` 防重送、成功原地更新、失敗提示後重抓伺服器的值）；下拉開著（`editing`）或儲存中時背景重抓先記著（`pendingLoad`），收起或存完才 `flushLoad`；負責人停用的照樣顯示名字但不能選回去；新增單（S51-2）的 `created(issue, keepOpen)`，繼續新增時不打開那張；篩選（S51-4）：負責人改複選（`filters.assignee` 陣列，含 `none`，多人是 OR、跟其他條件 AND，API 送逗號分隔），「指派給我」（檢視者不顯示）、「未指派」按鈕切換對應選項不清掉其他、「清除篩選」清掉所有條件（含只看已刪除）但保留分區塊與收合偏好；條件依帳號存在 localStorage `iini.issues.filters.<帳號 id>`，重新整理後恢復，人員名單載入後不存在的人自動移除
