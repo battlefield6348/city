@@ -1,7 +1,8 @@
 // 可以開的小飛機（S40-3，使用者決定簡化街機式）：純函式，不碰 Three.js。
 // W／S 油門（地上 S 是煞車）、A／D 轉彎（空中機身自動傾斜）、空白鍵拉起、Shift 壓低；
 // 地上衝到 TAKEOFF_SPEED 以上拉起才離地；空中不會失速（速度最低 MIN_AIR）；碰到地面時往下掉太快或機身太斜就墜機，不然是降落。
-import type { Box, Point } from './walk';
+import { KILL_SPEED, runOver, touchesCar, type Pose } from './drive';
+import { PLAYER_RADIUS, type Box, type Point } from './walk';
 
 export interface PlaneState {
   x: number;
@@ -81,4 +82,29 @@ export function stepPlane(
     return { state: { ...next, y: below, heading, pitch: Math.max(0, pitch), roll: grounded ? roll : 0, speed }, crashed: false };
   }
   return { state: { ...next, y, heading, pitch, roll, speed }, crashed: false };
+}
+
+// 撞人（S65）：機身當這個大小的長方形（全長 2.4、翼展約 3，翼尖細就不算）
+export const PLANE_BODY = { len: 1.2, w: 1.2 };
+const SWEEP_STEP = 0.5; // 掃過的路線每隔多遠檢查一次（比人寬）
+export const SWEEP_MAX = 8; // 一格移動超過這個當成瞬移（剛出現、換人開），不掃
+
+/**
+ * 飛機這一格從 from 開到 to（機頭照 to），整段路線有沒有掃到人 p：速度（這格實際移動 ÷ 秒數）超過 KILL_SPEED 撞死，
+ * 慢的推到機身側面外；沒掃到 null。只看這格停在哪一點的話，快的飛機一格就穿過人（別人的畫面每格只更新一次位置，瀏覽器實測抓到）。
+ */
+export function planeSweep(p: Point, from: Point, to: Pose, speed: number): { kill: boolean; push?: Point } | null {
+  const len = Math.hypot(to.x - from.x, to.z - from.z);
+  if (len > SWEEP_MAX) return null;
+  const n = Math.max(1, Math.ceil(len / SWEEP_STEP));
+  const body = to.body ?? PLANE_BODY;
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const at: Pose = { x: from.x + (to.x - from.x) * t, z: from.z + (to.z - from.z) * t, heading: to.heading, body };
+    if (!touchesCar(p, at, PLAYER_RADIUS)) continue;
+    if (speed > KILL_SPEED) return { kill: true };
+    const f = { x: Math.sin(to.heading), z: Math.cos(to.heading) };
+    return runOver(p, at, { x: f.x * Math.max(speed, 1e-3), z: f.z * Math.max(speed, 1e-3) }) ?? null;
+  }
+  return null;
 }

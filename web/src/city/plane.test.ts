@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { CRASH_SINK, MAX_AIR, stepPlane, TAKEOFF_SPEED, type PlaneInput, type PlaneState } from './plane';
+import { CRASH_SINK, MAX_AIR, PLANE_BODY, planeSweep, stepPlane, TAKEOFF_SPEED, type PlaneInput, type PlaneState } from './plane';
 
 const flat = () => 0;
 const open = () => false;
@@ -56,5 +56,22 @@ describe('可以開的小飛機（S40-3）', () => {
   it('撞到建築就墜機', () => {
     const wall = (p: { z: number }, y: number) => p.z > 20 && y < 10;
     expect(run({ ...parked, y: 5, speed: 20 }, { throttle: 0, turn: 0, climb: 0 }, 3, wall).crashed).toBe(true);
+  });
+});
+
+describe('planeSweep（S65 撞人）', () => {
+  const me = { x: 0, z: 0 };
+  it('一格從人前面跳到人後面（中間沒停在人身上）也算撞到，快的撞死', () => {
+    // 機頭朝 −z（heading π），這格從 z 3 開到 z −3：兩個端點都碰不到人
+    expect(planeSweep(me, { x: 0, z: 3 }, { x: 0, z: -3, heading: Math.PI }, 20)).toEqual({ kill: true });
+  });
+  it('慢的推到機身側面外、沒掃到回 null', () => {
+    const hit = planeSweep(me, { x: 0.3, z: 2 }, { x: 0.3, z: 1, heading: Math.PI }, 1);
+    expect(hit?.kill).toBe(false);
+    expect(Math.abs(hit!.push!.x - 0.3)).toBeGreaterThan(PLANE_BODY.w);
+    expect(planeSweep(me, { x: 3, z: 3 }, { x: 3, z: -3, heading: Math.PI }, 20)).toBeNull();
+  });
+  it('一格移動太遠當成瞬移，不掃', () => {
+    expect(planeSweep(me, { x: 0, z: 20 }, { x: 0, z: -20, heading: Math.PI }, 400)).toBeNull();
   });
 });
