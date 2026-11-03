@@ -1703,7 +1703,7 @@ export class CityScene {
       return { m: ride.kind === 'heli' ? 'ride' : 'carride', x: r2(l.x), z: r2(l.z), h: r2(l.heading), j: r2(l.y - this.groundAt(l)), a, r: ride.pilot, q: ride.seat };
     }
     const d = this.driving;
-    if (d) return { m: 'drive', x: r2(d.state.x), z: r2(d.state.z), h: r2(d.state.heading), j: r2(this.roadY(d.state, d.under, this.feet())), v: d.car.variant, s: r2(Math.abs(d.state.speed)), a, ...(this.lightsOn() ? { lt: 1 as const } : {}) };
+    if (d) return { m: 'drive', x: r2(d.state.x), z: r2(d.state.z), h: r2(d.state.heading), j: r2(d.air?.y ?? this.roadY(d.state, d.under, this.feet())), v: d.car.variant, s: r2(Math.abs(d.state.speed)), a, ...(this.lightsOn() ? { lt: 1 as const } : {}) };
     const look = this.camera.getWorldDirection(new THREE.Vector3());
     const h = this.avatar?.root.rotation.y ?? Math.atan2(look.x, look.z);
     // 頂樓、空中、下樓的電梯裡（S36）送離地高度（下樓時人還在屋頂上的位置，送 0 別人會看到站在建築裡）；上樓的電梯裡當站在門口
@@ -2801,7 +2801,8 @@ export class CityScene {
   private updateCarHint() {
     let hint: CarHint = null;
     if (this.mode === 'walk' && !this.flight && !this.paused) {
-      hint = this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? 'ride' : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearShop() ? 'shop' : this.sweeping ? null : this.cleanHint() ? this.cleanHint()! : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() ? 'enter' : null;
+      const cleaning = this.cleanHint();
+      hint = this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? 'ride' : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearShop() ? 'shop' : this.sweeping ? null : cleaning ? cleaning : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() ? 'enter' : null;
     }
     if (hint === this.carHint) return;
     this.carHint = hint;
@@ -5299,16 +5300,19 @@ export class CityScene {
       npc.root.traverse((o) => {
         if (!(o instanceof THREE.Mesh)) return;
         if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose();
-        if (o.name.startsWith('body-mesh') || o.name.startsWith('head-mesh')) {
-          const m = o.material as THREE.MeshStandardMaterial;
-          m.map?.dispose();
-          m.dispose();
-        } else { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
+        if (o.name.startsWith('head-mesh')) return; // 頭的幾何、材質與居民模板共用
+        o.geometry.dispose();
+        (o.material as THREE.Material).dispose();
       });
       clearTimeout(this.bubbleTimers.get(npc.bubble));
       this.bubbleTimers.delete(npc.bubble);
     }
     this.npcs.clear();
+    this.dropDirt();
+    if (this.sweeping) {
+      this.sweeping = null;
+      if (this.rite?.kind === 'sweep') this.rite = null;
+    }
     this.mazu = null;
     this.church = null;
     this.shrine = null;
@@ -5481,6 +5485,12 @@ export class CityScene {
     this.scene.add(g);
     this.suburbGroup = g;
     this.placeNpcs();
+    // 城市重建可能移動園區；保留打掃進度，但把髒東西重放在新廣場。
+    for (const [kind] of this.cleanings) {
+      const plaza = s.plazas.find((p) => p.kind === kind);
+      if (plaza) this.makeDirt(kind, dirtSpots(plaza), plaza.y);
+      else this.cleanings.delete(kind);
+    }
   }
 
   private placeNpcs() {
@@ -5574,7 +5584,11 @@ export class CityScene {
   }
 
   private dropDirt(kind?: SiteKind) {
-    for (const [k, d] of this.dirt) if (!kind || k === kind) dropModel(this.scene, d.group), this.dirt.delete(k);
+    for (const [k, d] of this.dirt) {
+      if (kind && k !== kind) continue;
+      dropModel(this.scene, d.group);
+      this.dirt.delete(k);
+    }
   }
 
   // 一堆髒東西：幾片落葉、灰塵（照聖地換顏色），掃的時候跟著剩下多少縮小
@@ -5610,7 +5624,9 @@ export class CityScene {
     this.npcHits.set(kind, hits);
     const angry = hits.length >= 3;
     this.feel(kind, angry ? 'rage' : 'dizzy', angry ? 6 : 1.2);
-    if (!angry) window.setTimeout(() => !this.disposed && this.npcFeel.get(kind)?.mood === 'dizzy' && this.feel(kind, 'fume', 5), 1200);
+    if (!angry) window.setTimeout(() => {
+      if (!this.disposed && this.npcHits.get(kind) === hits && this.npcFeel.get(kind)?.mood === 'dizzy') this.feel(kind, 'fume', 5);
+    }, 1200);
     this.say(kind, cleaningLine(kind, angry ? 'hit3' : 'hit'));
     const npc = this.npcs.get(kind);
     if (npc) this.nudgeNpc(npc, NPC_HIT_PUSH);
