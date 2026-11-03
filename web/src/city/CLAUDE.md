@@ -66,8 +66,8 @@
 - `sacredSound.ts`：聖地音效（S38-7，Web Audio 即時合成，沒有音檔、沒有授權問題）：`SacredSound`（梵鐘、磬、木魚、擲筊、籤筒、火、念珠、教堂鐘、神社鈴、拍手）、`playSacred(name, { gain, duration })`；環境音 `setSacredAmbient(kind)`（風聲、鳥叫、隔一陣子遠處敲鐘，每座再疊自己的底：媽祖廟人聲嗡嗡、山寺誦經低吟、教堂管風琴、神社流水、金字塔低鳴；照 `AMBIENCE`，靠近淡入、離開淡出）；`AudioContext` 要等使用者互動才建：`unlockSound`；`setSoundMuted`／`isSoundMuted`（localStorage `iini.city.muted`）、`setSoundNight`（夜晚）、`disposeSound`
 - `sacredSpots.ts`：聖地的動作點位（S38，使用者要點蠟燭、搖鈴之類走到那個東西前面）：`SACRED_SPOTS[聖地][點位]` 建築座標的位置與面向哪一點（媽祖廟天公爐、拜墊、金爐、光明燈；山寺拜墊；教堂獻燭台、門外；神社手水舍、賽錢箱、籤架、繪馬架；金字塔入口外、石棺、石碑）；`spotPath` 進出建築經過門口、兩點都在外面但直線穿過建築就從側邊繞（`SITE_HALL`）；`sacredSpots.test.ts` 驗不在牆或家具裡、繞的路不穿牆；`rites.ts` 的 `RITE_SPOTS` 座標直接引用這裡
 - `campusRoads.ts`：進園道路（S50）的共用型別：`CampusCtx`（`Q(u, s)` 園區局部座標換世界：u 沿外環方向、s 從門口往外；`len` 門口到平台前緣；`halfW`）、`CampusRoad`（路面中心線 `pts` 帶高度、`w`、擋人擋車的 `props`〔世界座標〕、給 `campusDecor` 畫的 `decor`）、`straightRoad` 預設直路
-- `roadMazu.ts`、`roadChurch.ts`、`roadShrine.ts`、`roadPyramid.ts`：每座的進園道路產生函式（S50-2～5 各改各的；S50-1 都是直路），`suburbsFor` 照 `CAMPUS_ROADS` 呼叫
-- `campusDecor.ts`：進園道路的裝飾（S50，Three.js），`drawCampus(group, plaza, night)` 照聖地分派給各自的函式（`placeSuburbs` 每座呼叫一次）
+- `roadMazu.ts`、`roadChurch.ts`、`roadPyramid.ts`：各座的進園道路產生函式；`roadShrine.ts`（S50-3）產生寬 1.5、四次左右彎的神社參道，每 1.2 放一座鳥居、兩柱及石燈籠的世界座標方框進 `props`，`decor.shrine` 給場景畫，`roadShrine.test.ts` 驗路界、柱距及重現性；`suburbsFor` 照 `CAMPUS_ROADS` 呼叫
+- `campusDecor.ts`：進園道路的裝飾（S50，Three.js），`drawCampus(group, plaza, night)` 照聖地分派（`placeSuburbs` 每座呼叫一次）；神社用四組 InstancedMesh 畫整排朱紅鳥居、黑柱礎與石燈籠，路面由 `SubRoad` 的場景繪製
 - `airborne.ts`：車子離開路面（S50，純函式）：`stepAir(air, 路面高度, dt)` 照拋物線算，高過路面 `AIR_GAP` 才在空中、受 `CAR_GRAVITY`、落到路面回報落地速度；`airborne.test.ts`
 - `sansa.ts`：`SANSA_HALL`／`SANSA_ALTAR`／`SANSA_INTERIOR` 共用殿內尺寸、中央入口、牆與佛壇方框（沿用 HILL 山頂平台）；山寺的儀式（S38-2b，純函式）：`BEADS` 108；`staleIssues` 自己負責、還沒結的單，最久沒更新的在前（念珠一顆一張、一輪撥完從頭）；`idleDays` 幾天沒動；`BEAD_WORDS` 沒有單時撥珠子輪流顯示的話
 - `CitySansa.vue`：山寺面板（S38-2b）：分頁「參拜」（合掌、三拜）、「念珠」（108 顆排一圈，每撥一顆回顧一張 `stale` 的單，點了 emit `open`；撥滿一輪記「已圓滿幾輪」）、「木魚」（點一下敲一下、計數）；只在面板裡，3D 沒有效果
