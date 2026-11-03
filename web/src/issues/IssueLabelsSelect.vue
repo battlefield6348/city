@@ -60,14 +60,14 @@ function create() {
       <button type="button" class="labels-trigger" :disabled="disabled" aria-label="工單標籤"
         aria-haspopup="dialog" :aria-expanded="open">
         <n-tag v-for="label in value" :key="label" size="small" :type="labelColor(label)" :bordered="false">{{ label }}</n-tag>
-        <span v-if="!value.length" class="labels-placeholder">＋ 新增標籤</span>
+        <span v-if="!value.length" class="labels-placeholder">{{ disabled ? '無' : '＋ 新增標籤' }}</span>
         <span v-else-if="!disabled" class="labels-add" aria-hidden="true">＋</span>
       </button>
     </template>
     <div class="labels-menu" role="dialog" aria-label="選擇工單標籤" :aria-busy="saving">
       <div class="labels-search">
         <n-input ref="input" v-model:value="search" size="small" clearable placeholder="搜尋或建立標籤"
-          aria-label="搜尋或建立標籤" @keydown.enter.prevent="create" @keydown.esc="open = false" />
+          aria-label="搜尋或建立標籤" @keydown.enter.prevent="create" @keydown.esc.stop="updateOpen(false)" />
       </div>
       <div class="labels-hint">{{ saving ? '儲存中…' : loading ? '載入既有標籤…' : '選取標籤，可複選' }}</div>
       <div class="labels-options">

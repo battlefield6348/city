@@ -41,7 +41,6 @@ const epicSummaries = ref(new Map<string, string>());
 const parentLabel = (key: string) => [key, epicSummaries.value.get(key)].filter(Boolean).join(' ');
 const loading = ref(false);
 const collapsedSections = reactive(new Set<number | 'backlog'>());
-const initializedSections = new Set<number | 'backlog'>();
 function toggleSection(id: number | 'backlog') {
   if (collapsedSections.has(id)) collapsedSections.delete(id);
   else collapsedSections.add(id);
@@ -88,13 +87,6 @@ async function load(quiet = false) {
     sprints.value = open;
     issues.value = lists.flat();
     epicSummaries.value = new Map(epics.map((e) => [e.key, e.summary]));
-    for (const section of sections.value) {
-      const id = section.sprint?.id ?? 'backlog';
-      if (!initializedSections.has(id)) {
-        initializedSections.add(id);
-        if (!section.issues.length) collapsedSections.add(id);
-      }
-    }
     if (!quiet) renderSeq.value++;
   } catch (e) {
     if (seq === loadSeq) message.error((e as Error).message);

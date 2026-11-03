@@ -64,21 +64,28 @@ const drawerRoutes = new Set(['issue', 'board-issue', 'backlog-issue', 'city-iss
 const fullPage = computed(() => route.name === 'issue-full');
 const navigationTrail = ref<string[]>([]);
 const returnKey = computed(() => navigationTrail.value[navigationTrail.value.length - 1] ?? issue.value?.parent_key ?? null);
+// 面板內主動切換（點子項目、返回）預期會到的單；其他來源換單（看板、城市點別張）要清掉返回路徑
+let expectedKey: string | null = null;
 function openRelated(key: string) {
   if (key === props.issueKey) return;
   navigationTrail.value.push(props.issueKey);
+  expectedKey = key;
   emit('open', key);
 }
 function returnToIssue() {
   const key = returnKey.value;
   if (!key) return;
   if (navigationTrail.value.length) navigationTrail.value.pop();
+  expectedKey = key;
   emit('open', key);
 }
 watch(() => props.issueKey, key => {
   // 瀏覽器上一頁回到已走過的工單時，同步修正面板內的返回路徑。
+  if (key === expectedKey) { expectedKey = null; return; }
+  expectedKey = null;
   const index = navigationTrail.value.indexOf(key);
   if (index >= 0) navigationTrail.value.splice(index);
+  else navigationTrail.value = [];
 });
 
 async function copyLink() {

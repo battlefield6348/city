@@ -62,7 +62,6 @@ export function liftDrag(e: DragEvent, el: HTMLElement, hide: HTMLElement[] = [e
     done = true;
     stopAutoScroll();
     el.removeEventListener('dragend', end);
-    window.removeEventListener('blur', end);
     document.removeEventListener('dragover', follow);
     document.removeEventListener('drop', end, true);
     ghost.remove();
@@ -71,5 +70,4 @@ export function liftDrag(e: DragEvent, el: HTMLElement, hide: HTMLElement[] = [e
   // 放下後畫面會把原元素移走，移走的元素收不到 dragend，所以 drop 也收尾
   el.addEventListener('dragend', end, { once: true });
   document.addEventListener('drop', end, true);
-  window.addEventListener('blur', end);
 }

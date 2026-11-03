@@ -46,4 +46,4 @@
 
 - S50-6：`CityView.vue` 把擲筊落地的結果、抽籤、金紙入爐、參拜完成、木魚／念珠、點燭與神社搖鈴事件送到 `scene.npcReact`；NPC 對話只在本機顯示。
 
-- S58：`BacklogView.vue` 每個 Sprint 與 Backlog 區塊可展開／收起：首次載入依未篩選的工單數決定空區塊預設收起，背景更新保留頁面內的手動選擇，放入工單時展開目標區塊；拖曳時用 `dragAutoScroll` 靠近邊緣自動捲動。`BacklogView`、`IssueListView` 標題旁顯示標籤（`IssueLabelFilterTag`），點標籤套用標籤篩選且不開詳情；負責人沿用共用搜尋浮層。
+- S58：`BacklogView.vue` 每個 Sprint 與 Backlog 區塊可展開／收起：預設全部展開（含空區塊），手動收合在背景更新時保留，放入工單時展開目標區塊；拖曳時用 `dragAutoScroll` 靠近邊緣自動捲動。`BacklogView`、`IssueListView` 標題旁顯示標籤（`IssueLabelFilterTag`），點標籤套用標籤篩選且不開詳情；負責人沿用共用搜尋浮層。
