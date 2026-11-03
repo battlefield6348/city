@@ -45,6 +45,8 @@ import { roadDist, siteToWorld } from './suburbs';
 import { SACRED_SPOTS, spotPath } from './sacredSpots';
 import { makeShrine, type ShrineModel } from './shrineModel';
 import { makePyramid, type PyramidModel } from './pyramidModel';
+import { stepAir, type Air } from './airborne';
+import { drawCampus } from './campusDecor';
 import { jiaoCups, jiaoOf, ritePose, JIAO_LANDED, JIAO_RELEASE, newSeed, PAPER_IN, PAPER_LAST, packRite, RITE_SPOTS, riteOver, SPOT_RANGE, spotWorld, type Rite, type RiteKind, type RiteSpot, type SpotId } from './rites';
 import { addRiteMats, poseRite } from './riteModel';
 import { GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, DEFAULT_LOADOUT, type Loadout, MAG, MAX_HP, PICK_RANGE, PUNCH_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type Hit, type Weapon, isGun, isExplosive, PICKUP, type HeldKind, type Shot, type ShotWire } from './combat';
@@ -190,6 +192,8 @@ const BAIL_MAX_DAMAGE = 0.9; // 剛好低於致死時速時扣幾成血
 const TUMBLE_KEEP = 0.5;
 const TUMBLE_FRICTION = 4;
 const MOTO_THROW_KMH = 35;
+const LAND_SHAKE_MIN = 0.6; // 落地往下速度超過這個才震鏡頭（S50）
+const LAND_SHAKE = 0.012; // 落地每單位／秒震多大
 const CRASH_SHAKE = 0.006; // 撞擊每單位/秒震多大（弧度）
 const SHAKE = 0.035; // 爆炸在旁邊時鏡頭震多大（弧度，越遠越小）
 const SHAKE_RANGE = 5; // 多遠以內會震
@@ -1280,7 +1284,7 @@ export class CityScene {
   // 正在開的車（已經離開車流，car.free 每格跟著 state 更新）；開車時 eye 跟著車走
   // yaw、pitch：滑鼠繞著車看的角度（0 是車後方），上車時歸零；idle 是滑鼠多久沒動（秒）
   // under（S35 地下道）：在下層（從坑道開進來，在路口下面也是下層；離開坑道與路口就回地面）
-  private driving: { car: Car; state: DriveState; yaw: number; pitch: number; idle: number; under: boolean; lean: number } | null = null; // lean：摩托車轉彎傾斜（S43）
+  private driving: { car: Car; state: DriveState; yaw: number; pitch: number; idle: number; under: boolean; lean: number; air?: Air } | null = null; // lean：摩托車轉彎傾斜（S43）；air：郊區裡車的高度與垂直速度（S50，可以離開路面）
   private bikes: { spots: Pose[]; empty: number[] } | null = null; // 摩托車停車點與各自空了幾秒（S43，主機補車用）
   private carHint: CarHint = null;
   // 被撞開、還在滑的車（都已經是 free）；滑停了就移掉
@@ -2910,7 +2914,9 @@ export class CityScene {
     const moto = d.car.variant === MOTO_VARIANT;
     const startHeading = d.state.heading;
     const others = tr.cars.filter((c) => c !== d.car && this.sameLevel(this.carLevelOf(c), deckLevel)); // 高架上下的車撞不到（S39）
-    const input = { throttle, steer, handbrake: this.keys.has('Space'), flats: d.car.flats, t: performance.now() / 1000 };
+    // 在空中（S50 沙丘飛起來）：輪子沒著地，油門、方向盤都沒作用
+    const flying = !!d.air?.air;
+    const input = { throttle: flying ? 0 : throttle, steer: flying ? 0 : steer, handbrake: !flying && this.keys.has('Space'), flats: d.car.flats, t: performance.now() / 1000 };
     // 別人的車排在車流後面：撞到只會停，不會撞開（位置由他自己的分頁決定）。
     // 走路的別人不擋你（S33：人不能卡住車子），撞死與否由他自己的分頁判定
     // 警車（S56）也擋你（只停、不撞開；它撞你另外由 updatePolice 處理）
@@ -2969,7 +2975,15 @@ export class CityScene {
     pos.x = d.state.x;
     pos.z = d.state.z;
     const feet = this.feet();
-    pos.y = (inUnderNode(this.unders, pos) ? this.roadY(pos, d.under, feet) : this.groundAt(pos, feet)) + EYE_HEIGHT;
+    let surf = inUnderNode(this.unders, pos) ? this.roadY(pos, d.under, feet) : this.groundAt(pos, feet);
+    // 郊區（不在高架、地下道）：車可以離開路面（S50，沙丘頂飛起來），落地照往下的速度震鏡頭
+    if (this.suburbs && !d.under && !(this.highway && highwayHeight(this.highway, pos, feet) !== null)) {
+      const r = stepAir(d.air ?? null, surf, dt);
+      d.air = r.air;
+      surf = r.air.y;
+      if (r.landed > LAND_SHAKE_MIN) this.shake = Math.max(this.shake, Math.min(SHAKE * 2, r.landed * LAND_SHAKE));
+    } else d.air = undefined;
+    pos.y = surf + EYE_HEIGHT;
     this.myLights ??= this.makeHeadlights();
     this.placeHeadlights(this.myLights, this.lightsOn(), pos.x, pos.y - EYE_HEIGHT, pos.z, d.state.heading, moto);
     if (moto && dt > 0) {
@@ -4554,6 +4568,13 @@ export class CityScene {
   }
 
   // 站在郊區平台上（S38）：安全區，不能打、不會受傷、車撞不到
+  // 被通緝時躲進聖地園區（S50）：回那座園區的門口，不在園區裡是 null
+  private refuge(): Point | null {
+    if (!this.suburbs || this.mode !== 'walk') return null;
+    const p = this.driving ? this.driving.state : this.eye;
+    return plazaAt(this.suburbs, p)?.gate ?? null;
+  }
+
   private inSanctuary() {
     return !!this.suburbs && !!plazaAt(this.suburbs, this.eye);
   }
@@ -5266,6 +5287,7 @@ export class CityScene {
         pave(clipPoly(z.area, along), 0, mat);
         pave(clipPoly(z.area, (p) => h.run - along(p)), h.y, mat);
       }
+      drawCampus(g, z, night); // 進園道路的裝飾（S50，各聖地自己畫）
       const ground = SITE_GROUND[z.kind];
       if (ground === 'forest' || ground === 'bamboo') g.add(this.plants(s, z, ground, night));
     }
@@ -5881,6 +5903,9 @@ export class CityScene {
   // 被追的人在哪（走路是眼睛、開車是車、在直升機飛機上是機身）；不在城裡或死了是 null
   private policeTarget(): (Point & { onFoot: boolean }) | null {
     if (this.mode !== 'walk' || this.flight || this.dead !== null) return null;
+    // 聖地是避難所（S50，使用者決定）：人在園區裡（走路或開車），警察不進去、開到園區在外環上的門口等
+    const refuge = this.refuge();
+    if (refuge) return { x: refuge.x, z: refuge.z, onFoot: false };
     if (this.driving) return { x: this.driving.state.x, z: this.driving.state.z, onFoot: false };
     if (this.aboard) return { x: this.eye.x, z: this.eye.z, onFoot: false };
     return { x: this.eye.x, z: this.eye.z, onFoot: true };
@@ -6033,7 +6058,7 @@ export class CityScene {
       if (act.fire) this.copFire(cop, dist);
     }
     if (this.updateCopter(dt, target, stars)) seen = true;
-    this.policeSeen = seen;
+    this.policeSeen = seen && !this.refuge(); // 在聖地園區裡算沒被看到，通緝照規則慢慢退掉（S50）
     this.drawPolice(dt);
   }
 
@@ -7299,8 +7324,10 @@ export class CityScene {
         const under = this.carIsUnder(c, p);
         // 高架上下兩層（S39）：自己開的照自己腳下，停著的照停在哪一層（車流的車一直在地面）
         const level = c === this.driving?.car ? this.feet() : (c.level ?? 0);
-        const ground = this.roadY(p, under, level);
-        const climb = Math.atan2(this.roadY({ x: p.x + fx, z: p.z + fz }, under, level) - this.roadY({ x: p.x - fx, z: p.z - fz }, under, level), 2 * REAR_AXLE);
+        // 自己開的車在郊區可以離開路面（S50）：照車自己的高度畫，在空中時車頭照垂直速度微微抬起或往下栽
+        const air = c === this.driving?.car ? this.driving.air : undefined;
+        const ground = air ? air.y : this.roadY(p, under, level);
+        const climb = air?.air ? Math.atan2(air.vy, Math.max(1, Math.abs(this.driving!.state.speed))) * 0.6 : Math.atan2(this.roadY({ x: p.x + fx, z: p.z + fz }, under, level) - this.roadY({ x: p.x - fx, z: p.z - fz }, under, level), 2 * REAR_AXLE);
         // 摩托車（S43）：騎著的照轉彎傾斜，停著的用側柱斜一點（不照爆胎沉，兩個輪子沒有左右）
         const tilt = c.variant !== MOTO_VARIANT ? (fr + rr - fl - rl) / 2 / (2 * REAR_TRACK) : c === this.driving?.car ? this.driving.lean : c.burnt ? 0 : PARKED_LEAN;
         euler.set((fl + fr - rl - rr) / 2 / (2 * REAR_AXLE) - climb, p.heading, tilt);

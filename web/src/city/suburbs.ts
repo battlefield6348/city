@@ -5,6 +5,11 @@
 // 另一條地面道路（highway.ts 的 kind 'link'），從城市外緣穿過高架下方出城、不接匝道；那邊放不下才退回接交流道的地面道路。
 // 高架正下方那段同一個位置有兩層（地面、橋面），開車的層由場景照腳下高度選。沒有高架（小城市）就從城市外緣直接出去。
 import { CHURCH_D, CHURCH_INTERIOR, CHURCH_W } from './church';
+import type { CampusCtx, CampusRoad } from './campusRoads';
+import { roadChurch } from './roadChurch';
+import { roadMazu } from './roadMazu';
+import { roadPyramid } from './roadPyramid';
+import { roadShrine } from './roadShrine';
 import { DECK_WIDTH, highwayHeight, ringOffset, type Highway, type Side } from './highway';
 import type { CityLayout } from './layout';
 import { MAZU_INTERIOR } from './mazu';
@@ -37,6 +42,9 @@ export interface Plaza {
   rotY: number; // 建築正面朝向（朝公路來的方向）
   lot: Box; // 停車場（公路進來那側、偏一邊）
   slots: { x: number; z: number; heading: number }[]; // 車頭朝公路入口，開出去往公路一轉就是
+  gate: Point; // 園區在外環上的門口（S50：被通緝時警察在這裡等）
+  props: Box[]; // 進園道路上擋人擋車的東西（S50，例如鳥居柱），世界座標
+  decor: Record<string, unknown>; // 進園道路的裝飾資料（S50，campusDecor 照聖地畫）
 }
 export interface SubRoad {
   pts: RoadPt[];
@@ -97,7 +105,7 @@ const LOT_FRONT = [-10.2, -8.9, -7.6, -6.3, -5.0, -3.7];
 const LOT_MID = -6.95;
 const LOT_HALF = { side: 1.4, front: 3.9 };
 
-function plazaAround(kind: SiteKind, near: Point, out: Point, y: number, area: Point[]): Plaza {
+function plazaAround(kind: SiteKind, near: Point, out: Point, y: number, area: Point[]): Omit<Plaza, 'gate' | 'props' | 'decor'> {
   const center = at(near, out, PLAZA / 2);
   const h = PLAZA / 2;
   const side = { x: -out.z, z: out.x };
@@ -156,7 +164,10 @@ const RING_GAP = 8; // 高架（含機場）外框到外環道路中心線
 const RING_R = 12; // 外環轉角圓弧半徑
 const CAMPUS_GAP = 4; // 外環中心線到園區前緣
 const CAMPUS_W = 32; // 園區沿外環的寬（髮夾彎左右各約 14 要放得下）
-const CAMPUS_D = 30; // 園區往外的深
+const CAMPUS_D = 52; // 園區往外的深（S50 從 30 加深：進園的路要放得下沙丘、鳥居、拱橋、圓環）
+const CAMPUS_ROAD_W = 2.2; // 進園道路預設寬（同郊區公路）
+// 每座的進園道路（S50）：山寺的髮夾彎在下面另外做
+const CAMPUS_ROADS: Record<Exclude<SiteKind, 'sansa'>, (c: CampusCtx, w: number) => CampusRoad> = { mazu: roadMazu, church: roadChurch, shrine: roadShrine, pyramid: roadPyramid };
 const ZONE_MARGIN = 8; // 郊區（草地）比外環與園區多出去多少
 // 每邊放哪幾座：機場那一邊不放；對面放一座、兩旁各兩座（照使用者選的圖）
 const SLOTS: Record<'opposite' | 'cw' | 'ccw', readonly SiteKind[]> = { opposite: ['mazu'], cw: ['sansa', 'church'], ccw: ['shrine', 'pyramid'] };
@@ -242,9 +253,13 @@ export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
       const area = [f.P(l - CAMPUS_W / 2, front), f.P(l + CAMPUS_W / 2, front), f.P(l + CAMPUS_W / 2, front + depth), f.P(l - CAMPUS_W / 2, front + depth)];
       const gate = f.P(l, f.edge);
       if (kind !== 'sansa') {
-        const near = f.P(l, front + 2);
-        road([flat(gate), flat(near)]);
-        plazas.push(plazaAround(kind, near, f.out, 0, area));
+        // 平台在園區後段，前面是進園的路（S50：每座各自的產生函式；u 跟 f.P 的 l 同向）
+        const approach = depth - PLAZA - 2;
+        const near = f.P(l, front + approach);
+        const ctx: CampusCtx = { Q: (u, s) => f.P(l + u, f.edge + s), len: front + approach - f.edge, halfW: CAMPUS_W / 2 };
+        const cr = CAMPUS_ROADS[kind](ctx, CAMPUS_ROAD_W);
+        roads.push({ pts: cr.pts, w: cr.w });
+        plazas.push({ ...plazaAround(kind, near, f.out, 0, area), gate, props: cr.props, decor: cr.decor });
         return;
       }
       // 山寺園區：從園區前緣往外整片抬高成一座山，前面 HILL_RUN 是一面平的坡、坡上兩個髮夾彎，坡頂是平台（山頂一直到園區後緣）
@@ -301,7 +316,7 @@ export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
         flush();
         roads.push({ pts, w, ...(rails.length ? { rails } : {}) });
       }
-      plazas.push(plazaAround('sansa', top, up, HILL, area));
+      plazas.push({ ...plazaAround('sansa', top, up, HILL, area), gate, props: [], decor: {} });
     });
   }
   // 郊區範圍：外環與所有園區的外框再多 ZONE_MARGIN（整片草地可以開車）
@@ -480,7 +495,9 @@ export function siteBoxes(s: Suburbs, radius: number, use: 'walk' | 'drive' | 'c
     const inside = use !== 'drive' ? SITE_INTERIOR[z.kind] : undefined;
     const { w, d } = SITE_SIZE[z.kind];
     const own = inside ? (use === 'walk' ? [...inside.walls, ...inside.props] : inside.walls) : [{ minX: -w / 2, maxX: w / 2, minZ: -d / 2, maxZ: d / 2 }];
-    return [...own, ...(SITE_OUTSIDE[z.kind] ?? [])].map((b) => worldBox(z, b, radius));
+    // 進園道路上的東西（S50，已經是世界座標）照樣往外加 radius
+    const props = z.props.map((b) => ({ minX: b.minX - radius, maxX: b.maxX + radius, minZ: b.minZ - radius, maxZ: b.maxZ + radius }));
+    return [...[...own, ...(SITE_OUTSIDE[z.kind] ?? [])].map((b) => worldBox(z, b, radius)), ...props];
   });
 }
 

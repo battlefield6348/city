@@ -1,0 +1,21 @@
+// 車子離開路面（S50，金字塔沙丘頂要能飛起來；純函式）：車記住自己的高度 y 與垂直速度 vy。
+// 貼著路面時 vy 是跟著路面起伏的速度；下一格照拋物線算出的高度比路面高出 AIR_GAP，就離開路面在空中，
+// 在空中受 CAR_GRAVITY 往下、落到路面以下就落地（回傳落地時往下的速度，給鏡頭震、之後的撞擊用）。
+export const CAR_GRAVITY = 4; // 場景單位／秒²（真實 9.8 m/s² 是 2.6，加重一點車飛起來才不會飄）
+export const AIR_GAP = 0.02; // 拋物線高過路面這麼多才算離開路面（山路坡度變化小，不會一直跳）
+
+export interface Air {
+  y: number; // 車底的高度
+  vy: number;
+  air: boolean; // 在空中
+}
+
+/** 這一格之後的高度：surf 是這格結束時車底下的路面高度；回傳新的狀態與落地時往下的速度（沒落地是 0）。 */
+export function stepAir(a: Air | null, surf: number, dt: number): { air: Air; landed: number } {
+  if (!a || dt <= 0) return { air: { y: surf, vy: 0, air: false }, landed: 0 };
+  const ballistic = a.y + a.vy * dt - (CAR_GRAVITY * dt * dt) / 2;
+  if (ballistic > surf + AIR_GAP) return { air: { y: ballistic, vy: a.vy - CAR_GRAVITY * dt, air: true }, landed: 0 };
+  // 碰到路面：在空中的是落地；貼著路面的就跟著路面（垂直速度是路面這格的起伏）
+  const landed = a.air ? Math.max(0, -(a.vy - CAR_GRAVITY * dt)) : 0;
+  return { air: { y: surf, vy: (surf - a.y) / dt, air: false }, landed };
+}
