@@ -831,6 +831,7 @@ const COPTER_FIRE = 4;
 const COPTER_RANGE = 35; // 多遠以內才發火箭
 const COPTER_SEE = 60; // 直升機看得到你的距離
 const COPTER_RESPAWN = 30;
+const HOMING_ANGLE = 0.12; // 開火時準心離警用直升機多少弧度內（約 7°）火箭會追著它飛
 type CopClip = 'run' | 'aim' | 'idle' | 'down';
 const COP_CLIPS: Record<CopClip, string> = { run: 'sprint', aim: 'holding-right-shoot', idle: 'idle', down: 'die' };
 type CopKit = { scene: THREE.Object3D; clips: THREE.AnimationClip[]; scale: number }[];
@@ -1488,7 +1489,7 @@ export class CityScene {
   // ghost：別人的（S35，照他送的彈道畫一份，飛到不爆炸、不算傷害；爆炸照他送的 bm 畫）
   private grenades: { obj: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; fuse: number; ghost: boolean }[] = [];
   private myShots: ShotWire[] = []; // 自己剛發射的火箭、丟出去的手榴彈，交給 CityView 送給別人畫
-  private rockets: { obj: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t: number; len: number; puffAt: number; ghost: boolean; police?: boolean }[] = [];
+  private rockets: { obj: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t: number; len: number; puffAt: number; ghost: boolean; police?: boolean; homing?: boolean }[] = [];
   private puffs: { mesh: THREE.Mesh; age: number; size: number }[] = [];
   private holes = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(HOLE_SIZE, HOLE_SIZE),
@@ -4947,7 +4948,7 @@ export class CityScene {
   }
 
   // 發射火箭（使用者要有飛行時間）：從槍口直線飛向開火時算好的終點，ROCKET_SPEED 飛到才爆炸。
-  // shortcut: 終點在開火時決定，飛行途中走進路線的人、車不會擋下飛彈；要更真實再改成每格做碰撞。
+  // shortcut: 終點在開火時決定，飛行途中走進路線的人、車不會擋下飛彈（只有警用直升機每格檢查，見 rockets 那段）；要更真實再改成每格做碰撞。
   // ghost 是別人的（照他送的起點終點畫，飛到不爆炸，爆炸照他送的 bm）
   private launch(from: THREE.Vector3, to: THREE.Vector3, ghost = false, police = false) {
     const obj = new THREE.Group();
@@ -4962,7 +4963,11 @@ export class CityScene {
     obj.position.copy(from);
     obj.lookAt(to); // Object3D 的 lookAt 讓 +z 朝目標：彈頭朝前、尾焰在後
     this.scene.add(obj);
-    this.rockets.push({ obj, from: from.clone(), to: to.clone(), t: 0, len: from.distanceTo(to), puffAt: 0, ghost, police });
+    // 開火時準心對著警用直升機（HOMING_ANGLE 內）：火箭追著它飛（2026-11-03 使用者要求要打得下來；直升機繞著你飛很快，直線打不到）
+    const cp = this.copter;
+    const aim = to.clone().sub(from);
+    const homing = !ghost && !police && !!cp && cp.wreck === null && aim.angleTo(this.copterCenter(cp).sub(from)) < HOMING_ANGLE;
+    this.rockets.push({ obj, from: from.clone(), to: to.clone(), t: 0, len: from.distanceTo(to), puffAt: 0, ghost, police, homing });
     if (!ghost) this.myShots.push([0, ...r2v(from), ...r2v(to)]);
   }
 
@@ -5167,10 +5172,34 @@ export class CityScene {
     this.flash.visible = this.flashAge < FLASH_SECONDS;
     this.rockets = this.rockets.filter((r) => {
       r.t += ROCKET_SPEED * dt;
+      const cp = this.copter;
+      if (r.homing) {
+        const p = r.obj.position;
+        if (cp && cp.wreck === null && r.t < r.len) {
+          // 追著警用直升機：每格往機身中心飛 ROCKET_SPEED（射程照開火時的 len）
+          const target = this.copterCenter(cp);
+          p.lerp(target, Math.min(1, (ROCKET_SPEED * dt) / Math.max(1e-6, p.distanceTo(target))));
+          r.obj.lookAt(target);
+          for (; r.puffAt + PUFF_GAP <= r.t; r.puffAt += PUFF_GAP) this.addPuff(p.clone());
+        } else {
+          // 直升機炸了、不見了：照現在的方向直線飛完（換成一條假想的直線，下面照常內插）
+          const dir = r.obj.getWorldDirection(new THREE.Vector3());
+          r.from.copy(p).addScaledVector(dir, -r.t);
+          r.to.copy(r.from).addScaledVector(dir, r.len);
+          r.homing = false;
+        }
+      }
       // 沿路留煙：每 PUFF_GAP 一團（照距離，不照幀數，慢的機器煙一樣密）
-      for (; r.puffAt + PUFF_GAP <= Math.min(r.t, r.len); r.puffAt += PUFF_GAP) this.addPuff(new THREE.Vector3().lerpVectors(r.from, r.to, r.puffAt / r.len));
+      if (!r.homing) for (; r.puffAt + PUFF_GAP <= Math.min(r.t, r.len); r.puffAt += PUFF_GAP) this.addPuff(new THREE.Vector3().lerpVectors(r.from, r.to, r.puffAt / r.len));
       if (r.t < r.len) {
-        r.obj.position.lerpVectors(r.from, r.to, r.t / r.len);
+        if (!r.homing) r.obj.position.lerpVectors(r.from, r.to, r.t / r.len);
+        // 飛行途中碰到警用直升機就在那裡爆炸：終點是開火時照準心算的、射線不算直升機，只看終點的話火箭從旁邊飛過去、在遠處落地才炸
+        if (!r.police && !r.ghost && cp && cp.wreck === null && r.obj.position.distanceTo(this.copterCenter(cp)) < HELI_HIT + BLAST_RADIUS / 2) {
+          const at = r.obj.position.clone();
+          dropModel(this.scene, r.obj);
+          this.explode(at);
+          return false;
+        }
         const flicker = 0.7 + Math.random() * 0.6; // 尾焰閃
         r.obj.children[1]!.scale.set(flicker, flicker, flicker * (0.8 + Math.random() * 0.5));
         r.obj.children[2]!.scale.setScalar(flicker);
@@ -6844,6 +6873,11 @@ export class CityScene {
     m.obj.rotation.set(0, c.heading, 0);
     if (c.wreck === null) m.rotor.rotation.y += dt * 25;
     return c.wreck === null && Math.hypot(target.x - c.x, target.z - c.z) < COPTER_SEE;
+  }
+
+  // 警用直升機機身中心（火箭追蹤、碰撞用）
+  private copterCenter(cp: { x: number; y: number; z: number }) {
+    return new THREE.Vector3(cp.x, cp.y + HELI_TOP / 2, cp.z);
   }
 
   private dropCopter() {
