@@ -10,9 +10,11 @@ export interface Air {
   air: boolean; // 在空中
 }
 
-/** 這一格之後的高度：surf 是這格結束時車底下的路面高度；回傳新的狀態與落地時往下的速度（沒落地是 0）。 */
-export function stepAir(a: Air | null, surf: number, dt: number): { air: Air; landed: number } {
+/** 這一格之後的高度：surf 是這格結束時車底下的路面高度；step 是這格跨過的階梯（路緣）高低差，直接墊高、不算進垂直速度
+ * （不然開上人行道一格升 0.05 會變成往上的速度把車拋起來）；回傳新的狀態與落地時往下的速度（沒落地是 0）。 */
+export function stepAir(a: Air | null, surf: number, dt: number, step = 0): { air: Air; landed: number } {
   if (!a || dt <= 0) return { air: { y: surf, vy: 0, air: false }, landed: 0 };
+  if (step) a = { ...a, y: a.y + step };
   const ballistic = a.y + a.vy * dt - (CAR_GRAVITY * dt * dt) / 2;
   if (ballistic > surf + AIR_GAP) return { air: { y: ballistic, vy: a.vy - CAR_GRAVITY * dt, air: true }, landed: 0 };
   // 碰到路面：在空中的是落地；貼著路面的就跟著路面（垂直速度是路面這格的起伏）

@@ -2990,6 +2990,7 @@ export class CityScene {
     const handling = handlingOf(d.car.variant);
     const moto = d.car.variant === MOTO_VARIANT;
     const startHeading = d.state.heading;
+    const startCurb = this.onDistrict(d.state);
     const others = tr.cars.filter((c) => c !== d.car && this.sameLevel(this.carLevelOf(c), deckLevel)); // 高架上下的車撞不到（S39）
     // 在空中（S50 沙丘飛起來）：輪子沒著地，油門、方向盤都沒作用
     const flying = !!d.air?.air;
@@ -3055,7 +3056,8 @@ export class CityScene {
     let surf = inUnderNode(this.unders, pos) ? this.roadY(pos, d.under, feet) : this.groundAt(pos, feet);
     // 郊區（不在高架、地下道）：車可以離開路面（S50，沙丘頂飛起來），落地照往下的速度震鏡頭
     if (this.suburbs && !d.under && !(this.highway && highwayHeight(this.highway, pos, feet) !== null)) {
-      const r = stepAir(d.air ?? null, surf, dt);
+      const curb = this.onDistrict(pos);
+      const r = stepAir(d.air ?? null, surf, dt, curb === startCurb ? 0 : curb ? PLATE_TOP : -PLATE_TOP);
       d.air = r.air;
       surf = r.air.y;
       if (r.landed > LAND_SHAKE_MIN) this.shake = Math.max(this.shake, Math.min(SHAKE * 2, r.landed * LAND_SHAKE));
@@ -6174,8 +6176,11 @@ export class CityScene {
     // 地下道坑道（S35；路口那格回地面，下層要另外照 roadY 算）
     const dip = underpassHeight(this.unders, p, false);
     if (dip != null) return dip;
-    const onDistrict = this.layout?.districts.some((d) => p.x > d.x && p.x < d.x + d.width && p.z > d.z && p.z < d.z + d.depth);
-    return onDistrict ? PLATE_TOP : 0;
+    return this.onDistrict(p) ? PLATE_TOP : 0;
+  }
+
+  private onDistrict(p: Point) {
+    return !!this.layout?.districts.some((d) => p.x > d.x && p.x < d.x + d.width && p.z > d.z && p.z < d.z + d.depth);
   }
 
   private applyView(v: View) {

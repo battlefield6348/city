@@ -35,4 +35,19 @@ describe('車子離開路面', () => {
     const surf = (t: number) => (t < 1 ? t * 2 : Math.max(0, 2 - (t - 1) * 3));
     for (const s of steps) expect(s.air.y).toBeGreaterThanOrEqual(surf(s.t) - 1e-9);
   });
+
+  it('開上路緣（一格升 0.05）有給 step 就不會被拋起來；沒給才會（原本的 bug）', () => {
+    const climb = (step: number) => {
+      let a = stepAir(null, 0, 1 / 60).air;
+      a = stepAir(a, 0.05, 1 / 60, step).air;
+      let peak = a.y;
+      for (let i = 0; i < 60; i++) {
+        a = stepAir(a, 0.05, 1 / 60).air;
+        peak = Math.max(peak, a.y);
+      }
+      return peak;
+    };
+    expect(climb(0.05)).toBeCloseTo(0.05);
+    expect(climb(0)).toBeGreaterThan(0.5);
+  });
 });
