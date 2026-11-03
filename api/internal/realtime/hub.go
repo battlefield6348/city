@@ -345,6 +345,9 @@ func resourceOf(path string) string {
 		return "issues"
 	case strings.HasPrefix(path, "/api/sprints"):
 		return "sprints"
+	case strings.HasPrefix(path, "/api/labels"):
+		// 標籤顏色（S59）：別人改了顏色，列表與詳情的標籤要跟著變
+		return "labels"
 	case strings.HasPrefix(path, "/api/users"), path == "/api/me/color":
 		// 成員名字、啟用狀態會影響負責人顯示與篩選；自己的顏色（S35）會改別人城市裡的屋頂顏色
 		return "users"

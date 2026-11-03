@@ -111,6 +111,16 @@ watch(
   --iini-error: #d03050;
   --iini-shadow: rgba(0, 0, 0, 0.12);
   --iini-overlay: rgba(255, 255, 255, 0.92); /* 疊在 3D 城市上的圖例 */
+  --iini-label-blue-bg: #e0eefc; --iini-label-blue-fg: #1d5fa8;
+  --iini-label-sky-bg: #dcf3fb; --iini-label-sky-fg: #0d7391;
+  --iini-label-teal-bg: #d9f3ee; --iini-label-teal-fg: #0f7a6c;
+  --iini-label-green-bg: #e0f4e3; --iini-label-green-fg: #25803a;
+  --iini-label-lime-bg: #eef6d3; --iini-label-lime-fg: #5c7a14;
+  --iini-label-purple-bg: #eadffa; --iini-label-purple-fg: #6b3fb5;
+  --iini-label-indigo-bg: #e3e6fb; --iini-label-indigo-fg: #3f4bb0;
+  --iini-label-pink-bg: #fbe0ee; --iini-label-pink-fg: #b02a74;
+  --iini-label-brown-bg: #efe4da; --iini-label-brown-fg: #7a5230;
+  --iini-label-gray-bg: #e9ebee; --iini-label-gray-fg: #566070;
   color-scheme: light;
 }
 :root[data-theme='dark'] {
@@ -131,6 +141,16 @@ watch(
   --iini-error: #e88080;
   --iini-shadow: rgba(0, 0, 0, 0.45);
   --iini-overlay: rgba(16, 16, 20, 0.86);
+  --iini-label-blue-bg: #1c3249; --iini-label-blue-fg: #8cc3ff;
+  --iini-label-sky-bg: #173540; --iini-label-sky-fg: #7fd3ea;
+  --iini-label-teal-bg: #153a35; --iini-label-teal-fg: #7fdccd;
+  --iini-label-green-bg: #1d3a25; --iini-label-green-fg: #8fd9a0;
+  --iini-label-lime-bg: #323c17; --iini-label-lime-fg: #c3dc6e;
+  --iini-label-purple-bg: #2e2447; --iini-label-purple-fg: #c7aaf5;
+  --iini-label-indigo-bg: #25294f; --iini-label-indigo-fg: #aab3f5;
+  --iini-label-pink-bg: #45233a; --iini-label-pink-fg: #f2a0cc;
+  --iini-label-brown-bg: #3a2e24; --iini-label-brown-fg: #dcb894;
+  --iini-label-gray-bg: #2f3238; --iini-label-gray-fg: #b9c0cb;
   color-scheme: dark;
 }
 body {

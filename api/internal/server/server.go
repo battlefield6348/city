@@ -14,6 +14,7 @@ import (
 	"iini-city/api/internal/auth"
 	"iini-city/api/internal/comment"
 	"iini-city/api/internal/issue"
+	"iini-city/api/internal/label"
 	"iini-city/api/internal/realtime"
 	"iini-city/api/internal/sprint"
 	"iini-city/api/internal/user"
@@ -56,6 +57,7 @@ func NewRouter(db *gorm.DB, cfg Config) *gin.Engine {
 	user.RegisterDirectory(authed, db)
 	issue.Register(authed.Group("/issues"), db, auth.RequireAdmin)
 	sprint.Register(authed.Group("/sprints"), db, auth.RequireAdmin)
+	label.Register(authed.Group("/labels"), db)
 	comment.Register(authed, db)
 	attachment.Register(authed, db, cfg.AttachmentsDir)
 	return r

@@ -3,7 +3,9 @@ import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
 import { NInput, NPopover, NTag, useMessage, type InputInst } from 'naive-ui';
 import { api } from '@/api/client';
 import type { IssueSummary } from '@/api/issues';
-import { labelColor } from './issueLabelColors';
+import { useLabelColorsStore } from '@/stores/labelColors';
+import IssueLabelTag from './IssueLabelTag.vue';
+import { LABEL_COLOR_NAMES, LABEL_PALETTE, labelColorVars } from './issueLabelColors';
 
 const props = defineProps<{ value: string[]; disabled?: boolean; saving?: boolean }>();
 const emit = defineEmits<{ change: [labels: string[]] }>();
@@ -11,6 +13,22 @@ const message = useMessage();
 const available = ref<string[]>([]);
 const loading = ref(false);
 const open = ref(false);
+const colorStore = useLabelColorsStore();
+// 正在選顏色的標籤（展開那一列下方的色票）；savingColor 防止連點
+const colorEditing = ref<string | null>(null);
+const savingColor = ref(false);
+async function setColor(label: string, color: string | null) {
+  if (savingColor.value) return;
+  savingColor.value = true;
+  try {
+    await colorStore.set(label, color);
+    colorEditing.value = null;
+  } catch (error) {
+    message.error(`無法儲存標籤顏色：${(error as Error).message}`);
+  } finally {
+    savingColor.value = false;
+  }
+}
 const search = ref('');
 const input = ref<InputInst | null>(null);
 let disposed = false;
@@ -21,7 +39,9 @@ const matches = computed(() => allLabels.value.filter(label => label.toLocaleLow
 const canCreate = computed(() => query.value.length > 0 && !allLabels.value.includes(query.value));
 async function updateOpen(show: boolean) {
   open.value = show;
+  colorEditing.value = null;
   if (!show) return;
+  colorStore.ensure().catch(() => {});
   search.value = '';
   await nextTick();
   input.value?.focus();
@@ -61,7 +81,7 @@ function create() {
     <template #trigger>
       <button type="button" class="labels-trigger" :disabled="disabled" aria-label="工單標籤"
         aria-haspopup="dialog" :aria-expanded="open">
-        <n-tag v-for="label in value" :key="label" size="small" :type="labelColor(label)" :bordered="false">{{ label }}</n-tag>
+        <issue-label-tag v-for="label in value" :key="label" :label="label" />
         <span v-if="!value.length" class="labels-placeholder">{{ disabled ? '無' : '＋ 新增標籤' }}</span>
         <span v-else-if="!disabled" class="labels-add" aria-hidden="true">＋</span>
       </button>
@@ -73,14 +93,27 @@ function create() {
       </div>
       <div class="labels-hint">{{ saving ? '儲存中…' : loading ? '載入既有標籤…' : '選取標籤，可複選' }}</div>
       <div class="labels-options">
-        <button v-for="label in matches" :key="label" type="button" class="label-option"
-          :aria-pressed="value.includes(label)" :disabled="saving" @click="toggle(label)">
-          <n-tag size="small" :type="labelColor(label)" :bordered="false">{{ label }}</n-tag>
-          <span v-if="value.includes(label)" class="label-check" aria-hidden="true">✓</span>
-        </button>
+        <div v-for="label in matches" :key="label" class="label-row">
+          <div class="label-line">
+            <button type="button" class="label-option" :aria-pressed="value.includes(label)" :disabled="saving" @click="toggle(label)">
+              <issue-label-tag :label="label" />
+              <span v-if="value.includes(label)" class="label-check" aria-hidden="true">✓</span>
+            </button>
+            <button type="button" class="label-color-btn" :aria-expanded="colorEditing === label"
+              :aria-label="`設定「${label}」的顏色`" :title="`設定「${label}」的顏色`" @click="colorEditing = colorEditing === label ? null : label">
+              <span class="label-dot" :style="{ background: labelColorVars(colorStore.colorOf(label)).textColor }" />
+            </button>
+          </div>
+          <div v-if="colorEditing === label" class="label-swatches" role="group" :aria-label="`「${label}」的顏色，全站同名標籤共用`">
+            <button v-for="id in LABEL_PALETTE" :key="id" type="button" class="swatch" :class="{ on: colorStore.colors[label] === id }"
+              :style="{ background: labelColorVars(id).textColor }" :aria-label="LABEL_COLOR_NAMES[id]" :title="LABEL_COLOR_NAMES[id]"
+              :aria-pressed="colorStore.colors[label] === id" :disabled="savingColor" @click="setColor(label, id)" />
+            <button type="button" class="swatch-auto" :disabled="savingColor || !colorStore.colors[label]" @click="setColor(label, null)">自動</button>
+          </div>
+        </div>
         <div v-if="!loading && !matches.length && !canCreate" class="labels-empty">尚無標籤，輸入名稱即可建立</div>
         <button v-if="canCreate" type="button" class="label-option label-create" :disabled="saving" @click="create">
-          <span>建立</span><n-tag size="small" :type="labelColor(query)" :bordered="false">{{ query }}</n-tag>
+          <span>建立</span><issue-label-tag :label="query" />
         </button>
       </div>
     </div>
@@ -100,6 +133,18 @@ function create() {
 .label-option { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 5px 8px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .label-option:hover, .label-option:focus-visible { background: var(--iini-sunken); }
 .label-option:disabled { cursor: wait; }
+.label-row { display: flex; flex-direction: column; }
+.label-line { display: flex; align-items: center; }
+.label-line .label-option { flex: 1; min-width: 0; }
+.label-color-btn { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; border: 0; border-radius: 4px; background: transparent; cursor: pointer; }
+.label-color-btn:hover, .label-color-btn[aria-expanded="true"] { background: var(--iini-sunken); }
+.label-color-btn:focus-visible, .swatch:focus-visible, .swatch-auto:focus-visible { outline: 2px solid var(--iini-accent); outline-offset: 1px; }
+.label-dot { width: 12px; height: 12px; border-radius: 50%; }
+.label-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 8px 8px; }
+.swatch { width: 20px; height: 20px; padding: 0; border: 2px solid transparent; border-radius: 50%; cursor: pointer; }
+.swatch.on { border-color: var(--iini-card); box-shadow: 0 0 0 2px var(--iini-text-strong); }
+.swatch:disabled, .swatch-auto:disabled { cursor: default; opacity: .5; }
+.swatch-auto { height: 22px; padding: 0 8px; border: 1px solid var(--iini-border); border-radius: 11px; background: transparent; color: var(--iini-text-muted); font: inherit; font-size: 12px; cursor: pointer; }
 .label-check { margin-left: auto; color: var(--iini-text-muted); }
 .label-create { border-top: 1px solid var(--iini-border); border-radius: 0; }
 .labels-empty { padding: 8px; }

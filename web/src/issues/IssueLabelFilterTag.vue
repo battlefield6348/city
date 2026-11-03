@@ -1,14 +1,12 @@
 <script setup lang="ts">
-import { NTag } from 'naive-ui';
-import { NEEDS_CONFIRM } from '@/sprints/filter';
-import { labelColor } from './issueLabelColors';
+import IssueLabelTag from './IssueLabelTag.vue';
 defineProps<{ label: string }>();
 const emit = defineEmits<{ select: [label: string] }>();
 </script>
 <template>
   <button type="button" class="label-filter-tag" :aria-label="`篩選標籤：${label}`" :title="`篩選標籤：${label}`"
     @click.stop="emit('select', label)" @mousedown.stop @dragstart.prevent>
-    <n-tag size="tiny" :type="labelColor(label)" :bordered="false" :strong="label === NEEDS_CONFIRM">{{ label }}</n-tag>
+    <issue-label-tag :label="label" size="tiny" />
   </button>
 </template>
 <style scoped>
