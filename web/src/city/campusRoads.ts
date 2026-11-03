@@ -13,6 +13,7 @@ export interface CampusCtx {
 export interface CampusRoad {
   pts: RoadPt[]; // 門口到平台前緣的路面中心線（帶高度，平地是 0）
   w: number; // 路寬
+  more?: { pts: RoadPt[]; w: number }[]; // 分岔或圓環的其他路面
   props: Box[]; // 擋人擋車的東西（例如鳥居的柱子），世界座標
   decor: Record<string, unknown>; // 給 campusDecor 畫的資料（各聖地自己定格式）
 }

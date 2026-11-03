@@ -259,6 +259,7 @@ export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
         const ctx: CampusCtx = { Q: (u, s) => f.P(l + u, f.edge + s), len: front + approach - f.edge, halfW: CAMPUS_W / 2 };
         const cr = CAMPUS_ROADS[kind](ctx, CAMPUS_ROAD_W);
         roads.push({ pts: cr.pts, w: cr.w });
+        if (cr.more) roads.push(...cr.more);
         plazas.push({ ...plazaAround(kind, near, f.out, 0, area), gate, props: cr.props, decor: cr.decor });
         return;
       }
