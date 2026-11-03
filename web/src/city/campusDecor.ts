@@ -2,7 +2,9 @@
 // 畫在 group 裡（placeSuburbs 的郊區群組，dropSuburbs 一起釋放）
 import * as THREE from 'three';
 import type { ShrineDecor, ShrineSpot } from './roadShrine';
-import type { Plaza, SiteKind } from './suburbs';
+import type { PyramidDecor } from './roadPyramid';
+import type { Plaza, RoadPt, SiteKind } from './suburbs';
+
 
 
 type Draw = (group: THREE.Group, plaza: Plaza, night: boolean) => void;
@@ -105,7 +107,61 @@ function drawChurch(group: THREE.Group, plaza: Plaza, night: boolean) {
   add(new THREE.CylinderGeometry(0.07, 0.1, 0.5, 10), water, 1.29);
 }
 
-const DRAW: Partial<Record<SiteKind, Draw>> = { shrine: drawShrine, church: drawChurch };
+function drawPyramid(group: THREE.Group, plaza: Plaza, night: boolean) {
+  const { path, sand, w } = plaza.decor as unknown as PyramidDecor;
+  const duneMat = new THREE.MeshLambertMaterial({ color: night ? '#826b43' : '#d7b371' });
+  const buriedMat = new THREE.MeshLambertMaterial({ color: night ? '#a08353' : '#ecd198', transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false });
+  const rockMat = new THREE.MeshLambertMaterial({ color: night ? '#625849' : '#9f8b6d' });
+  const normal = (points: RoadPt[], i: number) => {
+    const a = points[Math.max(0, i - 1)]!;
+    const b = points[Math.min(points.length - 1, i + 1)]!;
+    const d = Math.hypot(b.x - a.x, b.z - a.z);
+    return { x: -(b.z - a.z) / d, z: (b.x - a.x) / d };
+  };
+  // 路旁的沙丘從地面堆到道路高度，讓升高的路有連續地形。
+  const moundGeo = new THREE.SphereGeometry(1, 10, 6);
+  for (let i = 8; i < path.length - 8; i += 9) {
+    const p = path[i]!;
+    const n = normal(path, i);
+    for (const side of [-1, 1]) {
+      const h = p.y / 2 + 0.35;
+      const mound = new THREE.Mesh(moundGeo, duneMat);
+      mound.position.set(p.x + n.x * side * (w / 2 + 1.1), p.y / 2 - 0.04, p.z + n.z * side * (w / 2 + 1.1));
+      mound.scale.set(1.45, h, 1.55);
+      mound.receiveShadow = true;
+      group.add(mound);
+    }
+  }
+  // 沙覆片跟著道路每個取樣點的高度，蓋過柏油與標線。
+  for (const strip of sand) {
+    const vertices: number[] = [];
+    for (let i = 0; i + 1 < strip.length; i++) {
+      const a = strip[i]!;
+      const b = strip[i + 1]!;
+      const na = normal(strip, i);
+      const nb = normal(strip, i + 1);
+      const edge = (p: RoadPt, n: { x: number; z: number }, side: number) => [p.x + n.x * side * w * 0.52, p.y + 0.055, p.z + n.z * side * w * 0.52];
+      const [al, ar, bl, br] = [edge(a, na, 1), edge(a, na, -1), edge(b, nb, 1), edge(b, nb, -1)];
+      vertices.push(...al, ...ar, ...br, ...al, ...br, ...bl);
+    }
+    const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+    geo.computeVertexNormals();
+    const cover = new THREE.Mesh(geo, buriedMat);
+    cover.receiveShadow = true;
+    group.add(cover);
+  }
+  for (const i of [18, 57, 92]) {
+    const p = path[i];
+    if (!p) continue;
+    const n = normal(path, i);
+    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.35, 0), rockMat);
+    rock.position.set(p.x + n.x * (w / 2 + 3.3), 0.2, p.z + n.z * (w / 2 + 3.3));
+    rock.scale.set(1.3, 0.6, 0.9);
+    group.add(rock);
+  }
+}
+
+const DRAW: Partial<Record<SiteKind, Draw>> = { shrine: drawShrine, church: drawChurch, pyramid: drawPyramid };
 
 export function drawCampus(group: THREE.Group, plaza: Plaza, night: boolean) {
   DRAW[plaza.kind]?.(group, plaza, night);

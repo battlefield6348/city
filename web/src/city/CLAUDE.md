@@ -69,6 +69,7 @@
 - `roadMazu.ts`、`roadChurch.ts`、`roadShrine.ts`、`roadPyramid.ts`：每座的進園道路產生函式，`suburbsFor` 照 `CAMPUS_ROADS` 呼叫（`more` 也推進路網）；`campusDecor.ts` 照聖地分派畫裝飾（`drawCampus(group, plaza, night)`，`placeSuburbs` 每座呼叫一次，路面由場景照 `SubRoad` 畫）。各座：
   - 神社（S50-3）：寬 1.5、四次左右彎的參道，每 1.2 一座鳥居，兩柱與石燈籠的世界座標方框進 `props`（擦到柱子會被擋）、`decor.shrine` 給場景畫；四組 InstancedMesh 畫整排朱紅鳥居、黑柱礎與石燈籠；`roadShrine.test.ts` 驗路界、柱距、重現性
   - 教堂（S50-5）：兩列行道樹夾住的 S 彎、半徑 4.6 的噴泉圓環與平台接道（`more`），樹幹和噴泉擋車；InstancedMesh 畫兩列行道樹，圓環中心畫草地、石盆、透明水面及出水柱；`roadChurch.test.ts`
+  - 金字塔（S50-2）：三座尖頂沙丘（高 1.75、1.2、0.8，最陡約 27%，車速 6 以上衝上丘頂會飛起來）與三段蓋沙路，`pyramidSandAt(plaza, p)` 判斷車在不在沙上（場景在沙上限速 3、濺沙）；畫兩旁沙堆、路面蓋沙薄片與石頭；`roadPyramid.test.ts` 用 `stepAir` 驗高速飛躍、低速貼地
 - `airborne.ts`：車子離開路面（S50，純函式）：`stepAir(air, 路面高度, dt)` 照拋物線算，高過路面 `AIR_GAP` 才在空中、受 `CAR_GRAVITY`、落到路面回報落地速度；`airborne.test.ts`
 - `sansa.ts`：`SANSA_HALL`／`SANSA_ALTAR`／`SANSA_INTERIOR` 共用殿內尺寸、中央入口、牆與佛壇方框（沿用 HILL 山頂平台）；山寺的儀式（S38-2b，純函式）：`BEADS` 108；`staleIssues` 自己負責、還沒結的單，最久沒更新的在前（念珠一顆一張、一輪撥完從頭）；`idleDays` 幾天沒動；`BEAD_WORDS` 沒有單時撥珠子輪流顯示的話
 - `CitySansa.vue`：山寺面板（S38-2b）：分頁「參拜」（合掌、三拜）、「念珠」（108 顆排一圈，每撥一顆回顧一張 `stale` 的單，點了 emit `open`；撥滿一輪記「已圓滿幾輪」）、「木魚」（點一下敲一下、計數）；只在面板裡，3D 沒有效果

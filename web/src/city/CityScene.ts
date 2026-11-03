@@ -47,6 +47,7 @@ import { makeShrine, type ShrineModel } from './shrineModel';
 import { makePyramid, type PyramidModel } from './pyramidModel';
 import { stepAir, type Air } from './airborne';
 import { drawCampus } from './campusDecor';
+import { pyramidSandAt } from './roadPyramid';
 import { jiaoCups, jiaoOf, ritePose, JIAO_LANDED, JIAO_RELEASE, newSeed, PAPER_IN, PAPER_LAST, packRite, RITE_SPOTS, riteOver, SPOT_RANGE, spotWorld, type Rite, type RiteKind, type RiteSpot, type SpotId } from './rites';
 import { addRiteMats, poseRite } from './riteModel';
 import { GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, DEFAULT_LOADOUT, type Loadout, MAG, MAX_HP, PICK_RANGE, PUNCH_RANGE, punchTarget, regen, hurt, RELOAD, reload, shotTarget, WEAPONS, wheelSlot, type Gun, type Hit, type Weapon, isGun, isExplosive, PICKUP, type HeldKind, type Shot, type ShotWire } from './combat';
@@ -2940,7 +2941,7 @@ export class CityScene {
       if (this.highway || this.suburbs) {
         Object.assign(state, scrape(state, this.keep(state, handling.body.w, false, level, before)));
       }
-      const cap = this.suburbs && GROUND_FX[groundUnder(this.suburbs, state) ?? 'gravel'].speed;
+      const cap = this.suburbs?.plazas.some((z) => pyramidSandAt(z, state)) ? 3 : this.suburbs && GROUND_FX[groundUnder(this.suburbs, state) ?? 'gravel'].speed;
       if (cap && Math.abs(state.speed) > cap) state.speed = Math.sign(state.speed) * Math.max(cap, Math.abs(state.speed) - (GRASS_DRAG * dt) / steps);
       d.state = state;
       if (this.highway) level = this.groundAt(state, level);
@@ -2995,7 +2996,8 @@ export class CityScene {
     const left = new THREE.Vector3(f.z, 0, -f.x);
     this.addSkids(f, left);
     const ground = this.suburbs && groundUnder(this.suburbs, d.state);
-    if (ground) this.splashMud(dt, f, left, GROUND_FX[ground]);
+    if (this.suburbs?.plazas.some((z) => pyramidSandAt(z, d.state))) this.splashMud(dt, f, left, GROUND_FX.desert);
+    else if (ground) this.splashMud(dt, f, left, GROUND_FX[ground]);
     // 往前開而且在側滑：鏡頭往行進方向偏，看得到車身打橫；倒車時不偏，不然鏡頭會甩到車頭前面。
     // 偏多少跟著往前速度連續變（到 2 才偏滿）：車身打橫時 speed 在 0 附近正負跳，直接切換會讓畫面每格來回甩
     const dir = f.clone();
