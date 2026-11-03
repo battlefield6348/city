@@ -226,9 +226,14 @@ const MAX_COORD = 10000;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export function packPolice(cars: Cruiser[], cops: Cop[], heli: { x: number; y: number; z: number; heading: number; wreck: number | null } | null): PoliceWire {
+  // 超過上限就截（還在追的、站著的排前面）：爛車、倒地的人留一陣子才收，3 星打得兇時會超過，超過的話別人整包不收、警察全不見（審查抓到）
   const w: PoliceWire = {
-    c: cars.map((c) => [r2(c.state.x), r2(c.state.z), r2(c.state.heading), c.burnt ? 1 : 0]),
-    p: cops.filter((c) => c.state !== 'aboard').map((c) => [r2(c.x), r2(c.z), r2(c.heading), c.state === 'down' ? 2 : c.state === 'aim' ? 1 : 0])
+    c: [...cars].sort((a, b) => Number(a.burnt) - Number(b.burnt)).slice(0, MAX_WIRE_CARS).map((c) => [r2(c.state.x), r2(c.state.z), r2(c.state.heading), c.burnt ? 1 : 0]),
+    p: cops
+      .filter((c) => c.state !== 'aboard')
+      .sort((a, b) => Number(a.state === 'down') - Number(b.state === 'down'))
+      .slice(0, MAX_WIRE_COPS)
+      .map((c) => [r2(c.x), r2(c.z), r2(c.heading), c.state === 'down' ? 2 : c.state === 'aim' ? 1 : 0])
   };
   if (heli) w.h = [r2(heli.x), r2(heli.y), r2(heli.z), r2(heli.heading), heli.wreck === null ? 0 : 1];
   return w;

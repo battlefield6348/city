@@ -135,6 +135,15 @@ describe('警察同步（S56-4）', () => {
     expect(parsePolice(packPolice([], [], null))!.heli).toBeNull();
   });
 
+  it('超過上限的截掉（還在追的排前面），別人才不會整包不收', () => {
+    const cars = Array.from({ length: 9 }, (_, i) => ({ ...cruiser({ x: i }), id: i, burnt: i < 5 }));
+    const cops = Array.from({ length: 20 }, (_, i) => cop({ id: i, state: i < 15 ? 'down' : 'run' }));
+    const v = parsePolice(JSON.parse(JSON.stringify(packPolice(cars, cops, null))))!;
+    expect(v).not.toBeNull();
+    expect(v.cars.filter((c) => !c.burnt)).toHaveLength(4);
+    expect(v.cops.filter((c) => c.pose === 'run')).toHaveLength(5);
+  });
+
   it('壞資料整包不收', () => {
     for (const bad of [null, 'x', { c: [], p: 'x' }, { c: [[1, 2, 3]], p: [] }, { c: [[1, 2, NaN, 0]], p: [] }, { c: [], p: [], h: [1, 2, 3] }, { c: Array.from({ length: 7 }, () => [0, 0, 0, 0]), p: [] }, { c: [[1e9, 0, 0, 0]], p: [] }]) {
       expect(parsePolice(bad)).toBeNull();

@@ -17,6 +17,8 @@ describe('通緝等級', () => {
     expect(w.stars).toBe(2);
     expect(commit(WANTED_NONE, 'player').stars).toBe(2);
     expect(commit(WANTED_NONE, 'police').stars).toBe(2);
+    // 打中警察只到 2 星，打倒才再加（連發不會瞬間 3 星）
+    expect(commit(commit(commit(WANTED_NONE, 'copHit'), 'copHit'), 'copHit').stars).toBe(2);
     expect(commit({ stars: 2, hidden: 0 }, 'police').stars).toBe(3);
     expect(commit({ stars: 3, hidden: 0 }, 'resident').stars).toBe(MAX_STARS);
   });
