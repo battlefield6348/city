@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest';
+import { renderMarkdown } from './markdown';
+
+const box = ['┌────┬────┐', '│ A  │ B  │', '├────┼────┤', '│ 1  │ 2  │', '└────┴────┘'].join('\n');
+
+describe('renderMarkdown 框線字元畫的表格', () => {
+  it('改成程式碼區塊（等寬、可橫向捲動），而不是一般段落', () => {
+    const html = renderMarkdown(`前言\n\n${box}\n\n後記`);
+    expect(html).toContain('<pre><code>┌────┬────┐\n│ A  │ B  │');
+    expect(html).toContain('<p>前言</p>');
+    expect(html).toContain('<p>後記</p>');
+    expect(html).not.toContain('<br>');
+  });
+
+  it('內容照原樣保留（不會被當 HTML）', () => {
+    const html = renderMarkdown('│ <b>x</b> │\n└──────┘');
+    expect(html).toContain('&lt;b&gt;x&lt;/b&gt;');
+    expect(html).not.toContain('<b>');
+  });
+
+  it('只有一行有框線字元的普通段落不動（單獨一條分隔線、裝飾用的符號）', () => {
+    expect(renderMarkdown('標題 ─ 說明')).toBe('<p>標題 ─ 說明</p>\n');
+    expect(renderMarkdown('第一行\n──────')).toContain('<br>');
+  });
+
+  it('第一行前面的縮排保留（不然第一行跟其他行對不齊）', () => {
+    const html = renderMarkdown('  ┌────┬────┐\n  │ a  │ b  │\n  └────┴────┘');
+    expect(html).toContain('<pre><code>  ┌────┬────┐\n  │ a  │ b  │');
+  });
+
+  it('一段普通文字裡只夾兩行框線字元（不到一半）不動，行內格式照常', () => {
+    const html = renderMarkdown('這是**很長**的一段說明\n接著第二行說明\n第三行也是說明\n第四行 ──\n第五行 │');
+    expect(html).not.toContain('<pre>');
+    expect(html).toContain('<strong>很長</strong>');
+  });
+
+  it('一般 Markdown 與原本的設定不變：換行變 <br>、HTML 跳脫、程式碼區塊', () => {
+    expect(renderMarkdown('a\nb')).toBe('<p>a<br>\nb</p>\n');
+    expect(renderMarkdown('<script>alert(1)</script>')).toContain('&lt;script&gt;');
+    expect(renderMarkdown('```\n│ x │\n└───┘\n```')).toContain('<pre><code>│ x │');
+  });
+});

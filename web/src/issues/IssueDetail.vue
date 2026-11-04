@@ -867,6 +867,8 @@ h4 {
   padding: 8px;
   overflow-x: auto;
 }
+/* 描述裡太長又不能換行的東西（長網址、很寬的內容）在欄位裡換行，不要蓋到右邊的基本資訊 */
+.markdown { overflow-wrap: anywhere; min-width: 0; }
 @media (max-width: 520px) {
   .field-row { grid-template-columns: 1fr; gap: 2px; padding: 7px 6px; }
   .section-heading { flex-wrap: wrap; }

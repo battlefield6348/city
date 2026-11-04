@@ -147,4 +147,11 @@ const fmt = (s: string) => new Date(s).toLocaleString('zh-TW', { hour12: false }
 h4 {
   margin: 0 0 8px;
 }
+/* 留言裡的程式碼區塊（含框線字元畫的表格）太寬時在留言框裡橫向捲動，長網址在框裡換行，不要撐出去 */
+.markdown { overflow-wrap: anywhere; min-width: 0; }
+.markdown :deep(pre) {
+  background: var(--iini-card);
+  padding: 8px;
+  overflow-x: auto;
+}
 </style>

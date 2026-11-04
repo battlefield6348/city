@@ -42,7 +42,7 @@
   - 點數（`data-testid="story-points"`）只在 `hasStoryPoints(type)`（大型工作以外）時顯示；`n-input-number` 設 `update-value-on-input=false`，blur / Enter 才送（不然打「13」會先送一次 1）；清空送 null；範圍與小數位數交給後端回 400 後重新載入，失敗時遞增 `storyPointsSeq` 當 key 重新掛載（重新載入的值沒變時輸入框不會重畫，會停在打錯的值）——不設 `min` / `max`，naive-ui 會在 blur 時把超出的值悄悄夾到邊界再送出（1000 存成 999）
   - 刪除按鈕只給 admin，`n-popconfirm` 確認
   - 檢視者（`auth.canEdit` 為 false）：下拉、日期、點數、標籤停用，標題 `readonly`，不顯示描述「編輯」、關聯的移除與新增
-- `markdown.ts`：`renderMarkdown`，描述與留言共用的 markdown-it 設定（`html: false`，原始 HTML 會被跳脫、`javascript:` 不會變連結）；要給 `v-html` 的 Markdown 一律走這裡
+- `markdown.ts`：`renderMarkdown`，描述與留言共用的 markdown-it 設定（`html: false`，原始 HTML 會被跳脫、`javascript:` 不會變連結）；要給 `v-html` 的 Markdown 一律走這裡。**用框線字元（─ │ ┌ ┬ ┼ ┘…）畫的純文字表格**（常見於 AI 產生的文件）Markdown 不認得、會變成一段普通文字，一整排 ─ 沒有可以換行的地方，比欄寬長就蓋到右邊的基本資訊（2026-11-04 使用者回報）：`box_table` 核心規則把「至少兩行、而且一半以上的行有框線字元」的段落改成程式碼區塊（等寬字體、太寬時區塊內橫向捲動；最上層的段落用原始碼的行，因為 markdown-it 會去掉段落第一行前面的空白、表格第一行會跟其他行對不齊；一段說明文字裡只夾兩行裝飾符號的普通段落不動）；描述與留言的 `.markdown` 另有 `overflow-wrap: anywhere; min-width: 0`（長網址在欄位裡換行），留言的 `pre` 也補了樣式（原本只有描述有）。有測試 `markdown.test.ts`
 - `CommentThread.vue`：留言串，prop `issueKey`；送出時先記下單號，回應回來時已換單就不放進新單的留言串；只有作者看得到「編輯」，作者或 admin 看得到「刪除」（popconfirm，刪了無法救回）；編輯失敗保留草稿；檢視者看不到輸入框與編輯、刪除
 - `IssueAttachments.vue`：附件區，prop `issueKey`；多檔上傳（隱藏的 `<input type="file">`，`data-testid="attachment-input"`）、前端先擋 20MB；`previewable` 的圖片用 `apiBlob(...?inline=1)` 取成 object URL 顯示縮圖，換單或卸載時 `revokeObjectURL`；下載也走 blob（附件要登入，不能直接 `<a href>`）；上傳者或 admin 看得到「刪除」；檢視者看不到「上傳」與「刪除」，仍可下載
   - 父層 `IssueDetail` 換單時不會卸載本元件（只換 prop），所以非同步回來的結果都要比對當下的 `issueKey`：多檔上傳中途換單，剩下的照樣傳到選檔時那張單、結果不放進新單清單；縮圖晚到時已換單或已卸載就直接丟掉（否則 object URL 不會被 revoke）；上傳中「上傳」按鈕停用
