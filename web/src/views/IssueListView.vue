@@ -10,7 +10,6 @@ import {
   NSelect,
   NSpace,
   NSwitch,
-  NTag,
   useMessage,
   type DataTableColumns
 } from 'naive-ui';
@@ -19,7 +18,6 @@ import { api } from '@/api/client';
 import {
   PRIORITY_LABELS,
   STATUS_LABELS,
-  STATUS_TAG,
   TYPE_LABELS,
   hasStoryPoints,
   toOptions,
@@ -33,6 +31,7 @@ import { groupByEpic } from '@/issues/groupByEpic';
 import { groupId, useGroupPrefs } from '@/issues/useGroupPrefs';
 import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
 import PointsBadge from '@/issues/PointsBadge.vue';
+import StatusTag from '@/issues/StatusTag.vue';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
 import IssueLabelFilterTag from '@/issues/IssueLabelFilterTag.vue';
@@ -353,7 +352,7 @@ onBeforeUnmount(offChange);
           <router-link v-if="g.key" class="group-name" :to="{ name: 'issue', params: { key: g.key } }">{{ g.name }}</router-link>
           <span v-else class="group-name">{{ g.name }}</span>
           <span v-if="g.key" class="key">{{ g.key }}</span>
-          <n-tag v-if="g.status" size="tiny" :type="STATUS_TAG[g.status]">{{ STATUS_LABELS[g.status] }}</n-tag>
+          <status-tag v-if="g.status" :status="g.status" size="tiny" bordered />
           <span class="count">{{ g.items.length }} 張</span>
         </div>
         <n-data-table

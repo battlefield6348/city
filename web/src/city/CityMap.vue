@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // 走路、開車時按 M 打開的全螢幕地圖（S34）：整座城市塞滿畫面、上方固定是 −z；點建築跳出小卡
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { NButton, NTag } from 'naive-ui';
+import { NButton } from 'naive-ui';
 
-import { STATUS_LABELS, STATUS_TAG } from '@/api/issues';
+import StatusTag from '@/issues/StatusTag.vue';
 import CityLegend from './CityLegend.vue';
 import type { CityScene } from './CityScene';
 import { ROAD, type CityLayout } from './layout';
@@ -119,7 +119,7 @@ onBeforeUnmount(() => {
       <div v-if="pickedBuilding" class="card" :style="cardStyle" data-testid="map-card">
         <div class="card-top">
           <span class="card-key">{{ pickedBuilding.key }}</span>
-          <n-tag size="small" :type="STATUS_TAG[pickedBuilding.status]" :bordered="false">{{ STATUS_LABELS[pickedBuilding.status] }}</n-tag>
+          <status-tag :status="pickedBuilding.status" />
         </div>
         <div class="card-summary">{{ pickedBuilding.summary }}</div>
         <div class="card-actions">

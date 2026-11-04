@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, h, ref } from 'vue';
 import IssueMenuTrigger from './IssueMenuTrigger.vue';
-import { NDropdown, NTag } from 'naive-ui';
-import { STATUS_LABELS, STATUS_TAG, type IssueStatus } from '@/api/issues';
+import { NDropdown } from 'naive-ui';
+import { STATUS_LABELS, type IssueStatus } from '@/api/issues';
+import StatusTag from './StatusTag.vue';
 
 const props = defineProps<{
   issueKey: string;
@@ -34,7 +35,7 @@ function renderLabel(option: { key?: string | number }) {
   const status = option.key as IssueStatus;
   if (!(status in STATUS_LABELS)) return null;
   return h('span', { style: 'display:flex;align-items:center;justify-content:space-between;width:100%;line-height:1;gap:12px' }, [
-    h(NTag, { size: 'small', type: STATUS_TAG[status], bordered: false }, () => STATUS_LABELS[status]),
+    h(StatusTag, { status }),
     status === props.status ? h('span', { style: 'font-size:13px;opacity:.65', 'aria-label': '目前狀態' }, '✓') : null
   ]);
 }
@@ -55,10 +56,10 @@ function renderLabel(option: { key?: string | number }) {
     @select="selectStatus"
   >
     <issue-menu-trigger :disabled="saving" :open="open" :label="`${issueKey} 狀態：${STATUS_LABELS[status]}，點擊變更`">
-      <n-tag size="small" :type="STATUS_TAG[status]" :bordered="false">{{ STATUS_LABELS[status] }}</n-tag>
+      <status-tag :status="status" />
     </issue-menu-trigger>
   </n-dropdown>
-  <n-tag v-else size="small" :type="STATUS_TAG[status]" :bordered="false">{{ STATUS_LABELS[status] }}</n-tag>
+  <status-tag v-else :status="status" />
 </template>
 
 

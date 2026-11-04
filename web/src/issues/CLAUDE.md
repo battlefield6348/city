@@ -2,8 +2,25 @@
 
 「單」功能專用的元件（清單頁、之後的看板與城市都會用到）。
 
+## 元件目錄（要顯示 X 就用 Y）
+
+**改任何「顯示某個概念」的地方，先查這張表，再 grep 全站使用處，一次改完。** `web/src/architecture.test.ts` 會擋下繞過共用元件的寫法。
+
+| 要顯示 | 用這個 | 備註 |
+| --- | --- | --- |
+| 工單狀態標籤 | `StatusTag`（props `status`、`size`、`bordered`） | 顏色與名稱的來源是 `issueMeta.ts`，不要自己對應 |
+| 工單優先度標籤 | `PriorityTag` | 同上；看板卡片目前刻意只用文字（`PRIORITY_LABELS`），沒換 |
+| 狀態、優先度的名稱（選項、純文字） | `STATUS_LABELS`／`PRIORITY_LABELS`（`toOptions(...)`） | 從 `@/api/issues` 匯入，實際定義在 `issueMeta.ts` |
+| 工單類型 | `IssueTypeTag` | |
+| 點數 | `PointsBadge` | 大型工作傳 `:applicable="hasStoryPoints(type)"` |
+| 工單標籤 | `IssueLabelTag` | 顏色邏輯在 `issueLabelColors.ts`、`stores/labelColors.ts` |
+| 人員（姓名加色點） | `PersonLabel`／`usePersonLabel` | |
+| 負責人選單 | `IssueAssigneeSelect`、`IssueSearchMenu` | |
+
 ## 關鍵檔案
 
+- `issueMeta.ts`：狀態（`STATUS_META`）與優先度（`PRIORITY_META`）的單一事實來源（S66），每項 `{ label, tone }`；key 的順序就是選單／篩選選項的順序（狀態：todo、idea、in_progress、in_review、done）與優先度「高到低」（Backlog 排序靠它），不要隨便調；匯出 `STATUS_LABELS`、`PRIORITY_LABELS` 名稱對照表（`api/issues.ts` re-export，所以 `toOptions(STATUS_LABELS)` 的寫法沒變）。只能 `import type` api/issues，不然會跟它形成執行期循環。新增或改狀態、優先度只改這裡（看板欄位順序 `BOARD_COLUMNS` 是另一件事，在 `api/sprints.ts`）
+- `StatusTag.vue`、`PriorityTag.vue`：狀態與優先度標籤的唯一外觀（S66），預設無邊框；單清單分組標題、看板泳道標題、詳情子任務列原本有邊框，沿用時傳 `bordered`（其他地方沒有邊框，這個不一致是刻意先保留、待使用者決定要不要統一）。選單選項（`issueSelectLabels.ts` 的 `renderStatusOption`／`renderPriorityOption`、`IssueStatusMenu` 的選項）也用它們。城市手機、城市地圖的小卡也用 `StatusTag`
 - `IssueDetail.vue`：詳細面板，prop `issueKey`；emit `updated`（存檔後回傳最新資料）、`deleted`、`open`（點子項目或關聯對象）
   - 點單號複製不含來源參數的全頁面連結 `/issues/:key/full`；內網 HTTP 沒有 Clipboard API 時用暫存文字框複製。全頁面有「側邊檢視」模式切換，從看板、Backlog、城市進入時用 `from` 路由名稱回到原面板
 - `IssueDrawerHeader.vue`：四個詳情抽屜共用的標頭圖示，放在右上角 X 旁，點擊切到全頁面並保留來源路由名稱

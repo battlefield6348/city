@@ -12,7 +12,6 @@ import {
   NSelect,
   NSpace,
   NSpin,
-  NTag,
   useMessage,
   type SelectOption
 } from 'naive-ui';
@@ -22,7 +21,6 @@ import {
   LINK_LABELS,
   PRIORITY_LABELS,
   STATUS_LABELS,
-  STATUS_TAG,
   TYPE_LABELS,
   hasStoryPoints,
   parentTypesFor,
@@ -34,6 +32,7 @@ import {
 } from '@/api/issues';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
 import PointsBadge from '@/issues/PointsBadge.vue';
+import StatusTag from '@/issues/StatusTag.vue';
 import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
 import IssueSearchMenu from '@/issues/IssueSearchMenu.vue';
 import IssueLabelsSelect from '@/issues/IssueLabelsSelect.vue';
@@ -511,7 +510,7 @@ async function remove() {
               <span class="key">{{ c.key }}</span>
               <span class="grow">{{ c.summary }}</span>
               <points-badge :points="c.story_points" :applicable="hasStoryPoints(c.type)" />
-              <span class="child-status"><n-tag size="small" :type="STATUS_TAG[c.status]">{{ STATUS_LABELS[c.status] }}</n-tag></span>
+              <span class="child-status"><status-tag :status="c.status" bordered /></span>
             </button>
           </section>
 

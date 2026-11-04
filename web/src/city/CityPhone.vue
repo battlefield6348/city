@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // 城市裡按 T 打開的遊戲內手機（S31）：任務、Sprint、圖例（S34）三個分頁；資料由 CityView 算好傳進來
 import { ref } from 'vue';
-import { NButton, NEmpty, NTag } from 'naive-ui';
+import { NButton, NEmpty } from 'naive-ui';
 
-import { STATUS_LABELS, STATUS_TAG } from '@/api/issues';
+import StatusTag from '@/issues/StatusTag.vue';
 import PointsBadge from '@/issues/PointsBadge.vue';
 import { daysLeftLabel, type Sprint } from '@/api/sprints';
 import CityLegend from './CityLegend.vue';
@@ -47,7 +47,7 @@ const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 10
         <div v-for="t in tasks" :key="t.key" class="task" :class="{ selected: t.key === selected }" data-testid="phone-task" @click="emit('select', t.key)">
           <div class="task-top">
             <span class="task-key">{{ t.key }}</span>
-            <n-tag size="small" :type="STATUS_TAG[t.status]" :bordered="false">{{ STATUS_LABELS[t.status] }}</n-tag>
+            <status-tag :status="t.status" />
           </div>
           <div class="task-summary">{{ t.summary }}</div>
           <div class="task-meta">

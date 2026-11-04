@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { NButton, NDrawer, NDrawerContent, NEmpty, NSelect, NSpace, NSpin, NSwitch, NTag, useMessage } from 'naive-ui';
+import { NButton, NDrawer, NDrawerContent, NEmpty, NSelect, NSpace, NSpin, NSwitch, useMessage } from 'naive-ui';
 
 import { api } from '@/api/client';
-import { PRIORITY_LABELS, STATUS_LABELS, STATUS_TAG, TYPE_LABELS, hasStoryPoints, type IssueDetail, type IssueStatus, type IssueSummary } from '@/api/issues';
+import { PRIORITY_LABELS, STATUS_LABELS, TYPE_LABELS, hasStoryPoints, type IssueDetail, type IssueStatus, type IssueSummary } from '@/api/issues';
 import { BOARD_COLUMNS, SPRINT_TYPES, daysLeftLabel, type Sprint } from '@/api/sprints';
 import { groupByEpic } from '@/issues/groupByEpic';
 import { groupId, useGroupPrefs } from '@/issues/useGroupPrefs';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
 import PointsBadge from '@/issues/PointsBadge.vue';
+import StatusTag from '@/issues/StatusTag.vue';
 import { liftDrag } from '@/issues/liftDrag';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import IssueDrawerHeader from '@/issues/IssueDrawerHeader.vue';
@@ -207,7 +208,7 @@ onBeforeUnmount(offChange);
             <span class="chevron" :class="{ open: !collapsed.has(lane.id) }">▸</span>
             <span class="lane-name">{{ lane.name }}</span>
             <span v-if="lane.key" class="key">{{ lane.key }}</span>
-            <n-tag v-if="lane.status" size="tiny" :type="STATUS_TAG[lane.status]">{{ STATUS_LABELS[lane.status] }}</n-tag>
+            <status-tag v-if="lane.status" :status="lane.status" size="tiny" bordered />
             <span class="muted">{{ lane.items.length }} 張</span>
           </button>
           <div v-if="!grouped || !collapsed.has(lane.id)" class="cells">

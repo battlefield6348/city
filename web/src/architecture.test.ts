@@ -1,0 +1,100 @@
+/// <reference types="node" />
+// 架構測試（S66）：檢查「寫法」有沒有違反共用元件的規矩，不是跑畫面。
+// 例如狀態標籤一律用 <StatusTag>，不准在頁面裡自己對應顏色；違反就紅燈，commit 前就會被擋下。
+//
+// 每條規則：pattern 是不該出現的寫法；allowedIn 是「本來就該用這個寫法」的檔案（共用元件本身，或刻意的例外，寫明原因）；
+// baseline 是「還沒整理、已知違規」的檔案，只能縮短不能變長（新違規一律失敗；整理好了沒從名單移除也會失敗，逼名單變短）。
+// 城市的 3D 畫面（懸停提示框等）不納入共用元件的範圍，例外寫在 allowedIn。
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+const SRC = fileURLToPath(new URL('.', import.meta.url));
+
+interface Rule {
+  name: string;
+  /** 不該出現的寫法 */
+  pattern: RegExp;
+  /** 出現了怎麼改 */
+  fix: string;
+  /** 本來就該用這個寫法的檔案（相對 src，附原因） */
+  allowedIn: Record<string, string>;
+  /** 已知還沒整理的違規（相對 src），只能縮短 */
+  baseline: string[];
+}
+
+const RULES: Rule[] = [
+  {
+    name: '狀態與優先度的標籤要用 <StatusTag>／<PriorityTag>',
+    pattern: /\b(STATUS_META|PRIORITY_META|STATUS_TAG|priorityTag)\b/,
+    fix: '改用 <StatusTag :status="…" /> 或 <PriorityTag :priority="…" />（顏色與名稱在 issues/issueMeta.ts）；只要名稱用 STATUS_LABELS／PRIORITY_LABELS',
+    allowedIn: {
+      'issues/issueMeta.ts': '單一事實來源',
+      'issues/StatusTag.vue': '共用元件本身',
+      'issues/PriorityTag.vue': '共用元件本身'
+    },
+    baseline: []
+  },
+  {
+    name: '點數要用 <PointsBadge>，不要自己在模板裡印 story_points',
+    pattern: /\{\{[^}]*story_points/,
+    fix: '改用 <points-badge :points="…" :applicable="hasStoryPoints(type)" />',
+    allowedIn: {
+      'issues/PointsBadge.vue': '共用元件本身',
+      'issues/IssueDetail.vue': '「子任務合計 X 點／本單 Y」是對照說明的整句文字，不是單一點數的呈現',
+      'views/CityView.vue': '城市 3D 懸停提示框：浮在 3D 畫面上的一行小字，刻意維持文字'
+    },
+    baseline: []
+  },
+  {
+    name: '標籤的顏色要用 <IssueLabelTag>',
+    pattern: /\b(labelColorVars|resolveLabelColor|DEFAULT_LABEL_COLOR|LABEL_PALETTE)\b/,
+    fix: '改用 <issue-label-tag :label="…" />（顏色邏輯在 issues/issueLabelColors.ts 與 stores/labelColors.ts）',
+    allowedIn: {
+      'issues/issueLabelColors.ts': '單一事實來源',
+      'issues/IssueLabelTag.vue': '共用元件本身',
+      'issues/IssueLabelsSelect.vue': '標籤選單裡的色票選擇器需要列出全部色票',
+      'stores/labelColors.ts': '顏色設定的 store'
+    },
+    baseline: []
+  }
+];
+
+function walk(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) return name === 'node_modules' ? [] : walk(full);
+    return /\.(vue|ts)$/.test(name) && !/\.test\.ts$/.test(name) ? [full] : [];
+  });
+}
+
+/** 去掉註解再比對，免得註解裡提到舊寫法被誤判。 */
+function stripComments(text: string): string {
+  return text.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
+}
+
+const files = walk(SRC).map((full) => ({ rel: relative(SRC, full).split('\\').join('/'), text: stripComments(readFileSync(full, 'utf-8')) }));
+
+describe('架構：共用元件', () => {
+  for (const rule of RULES) {
+    describe(rule.name, () => {
+      const violators = files.filter((f) => rule.pattern.test(f.text) && !(f.rel in rule.allowedIn)).map((f) => f.rel);
+
+      it('沒有新的違規', () => {
+        const fresh = violators.filter((rel) => !rule.baseline.includes(rel));
+        expect(fresh, `${rule.name}\n  違規的檔案：${fresh.join('、')}\n  → ${rule.fix}`).toEqual([]);
+      });
+
+      it('白名單裡的檔案都還有違規（整理好了就從名單移除）', () => {
+        const stale = rule.baseline.filter((rel) => !violators.includes(rel));
+        expect(stale, `已經整理好、卻還在白名單：${stale.join('、')}`).toEqual([]);
+      });
+
+      it('例外的檔案都還存在（改名或刪除了就更新例外）', () => {
+        const missing = Object.keys(rule.allowedIn).filter((rel) => !files.some((f) => f.rel === rel));
+        expect(missing).toEqual([]);
+      });
+    });
+  }
+});

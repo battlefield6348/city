@@ -54,29 +54,9 @@ export const TYPE_LABELS: Record<IssueType, string> = {
   subtask: '子任務'
 };
 
-export const STATUS_LABELS: Record<IssueStatus, string> = {
-  todo: 'To Do',
-  idea: 'IDEA',
-  in_progress: 'In Progress',
-  in_review: 'IN REVIEW',
-  done: 'Done'
-};
-
-export const STATUS_TAG: Record<IssueStatus, 'default' | 'info' | 'warning' | 'success'> = {
-  todo: 'default',
-  idea: 'default',
-  in_progress: 'info',
-  in_review: 'warning',
-  done: 'success'
-};
-
-export const PRIORITY_LABELS: Record<IssuePriority, string> = {
-  highest: 'Highest',
-  high: 'High',
-  medium: 'Medium',
-  low: 'Low',
-  lowest: 'Lowest'
-};
+// 狀態與優先度的顯示名稱、標籤色票在 issues/issueMeta.ts（單一事實來源）；這裡 re-export 名稱對照表，
+// 讓 toOptions(STATUS_LABELS) 這類寫法不用改。要畫標籤請用 StatusTag／PriorityTag，不要自己對應顏色。
+export { PRIORITY_LABELS, STATUS_LABELS } from '@/issues/issueMeta';
 
 // [outward, inward] 兩個方向的說法，跟 Jira 一致
 export const LINK_LABELS: Record<LinkType, [string, string]> = {
