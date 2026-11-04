@@ -35,6 +35,10 @@ describe('parsePeer', () => {
     expect(parsePeer({ m: 'drive', x: 0, z: 0, h: 0, v: 1.5 }, 7)).toMatchObject({ variant: 0 });
     // 跳太高夾住
     expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, j: 999 }, 7)).toMatchObject({ jump: 150 });
+    // 走路也可以是負的（環狀線機場地下站的月台、車廂），一樣有下限
+    expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, j: -1.35 }, 7)).toMatchObject({ jump: -1.35 });
+    expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, j: -99 }, 7)).toMatchObject({ jump: -2 });
+    expect(parsePeer({ m: 'ride', x: 0, z: 0, h: 0, j: -1, r: 3, q: 1 }, 7)).toMatchObject({ jump: 0 });
     for (const bad of [
       null, 5, 'walk', {}, { m: 'fly', x: 0, z: 0, h: 0 },
       { m: 'walk', x: '1', z: 0, h: 0 }, { m: 'walk', x: NaN, z: 0, h: 0 }, { m: 'walk', x: 0, z: 1e9, h: 0 },

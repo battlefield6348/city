@@ -1810,8 +1810,7 @@ export class CityScene {
   /** 自己現在的狀態（S32 送給別人）：飛行中、選點、俯瞰都算 orbit；座標取到小數兩位，沒動時字串一樣、不用重送。 */
   myState(): PeerWire {
     const a = this.avatarName ?? undefined;
-    // 在車站、車廂裡時當成不在城裡（shortcut：別人看不到月台上、車上的你，列車本身每個分頁照時刻表各自畫）
-    if (this.mode !== 'walk' || this.flight || this.railWalk) return { m: 'orbit', a };
+    if (this.mode !== 'walk' || this.flight) return { m: 'orbit', a };
     const r2 = (n: number) => Math.round(n * 100) / 100;
     const hs = this.piloting && this.heli?.state;
     if (hs) return { m: 'heli', x: r2(hs.x), z: r2(hs.z), h: r2(hs.heading), j: r2(hs.y - this.groundAt(hs)), a };
@@ -1829,9 +1828,12 @@ export class CityScene {
     const h = this.avatar?.root.rotation.y ?? Math.atan2(look.x, look.z);
     // 頂樓、空中、下樓的電梯裡（S36）送離地高度（下樓時人還在屋頂上的位置，送 0 別人會看到站在建築裡）；上樓的電梯裡當站在門口
     const t = this.tower;
-    const j = t && t.phase !== 'up' ? this.eye.y - EYE_HEIGHT - this.groundAt(this.eye) : this.jumpY;
+    // 環狀線車站、車廂裡（2026-11-04 使用者回報別人在車站裡時名單是俯瞰、城裡看不到）：送離地面那層多高、層是地面
+    // （高架站、高架上的車廂是正的，機場地下站是負的）
+    const railGround = this.railWalk ? this.groundAt(this.eye, 0) : 0;
+    const j = this.railWalk ? this.eye.y - EYE_HEIGHT - railGround : t && t.phase !== 'up' ? this.eye.y - EYE_HEIGHT - this.groundAt(this.eye) : this.jumpY;
     const g = this.weapon === 'punch' || this.inSanctuary() ? undefined : this.weapon;
-    const l = this.highway ? r2(this.groundAt(this.eye, this.feet())) : undefined;
+    const l = this.highway ? r2(this.railWalk ? railGround : this.groundAt(this.eye, this.feet())) : undefined;
     const rt = this.rite && !t ? packRite(this.rite) : undefined;
     return { m: 'walk', x: r2(this.eye.x), z: r2(this.eye.z), h: r2(h), j: r2(j), p: this.myPose, a, g, l, rt };
   }
@@ -2111,7 +2113,7 @@ export class CityScene {
   // level 給了就只算同一層的（S39：走路照他送的 l、開車照他送的路面高度）
   private peerPoses(mode: 'walk' | 'drive', level?: number): Pose[] {
     return [...this.peers.values()]
-      .filter((p) => p.state.mode === mode && p.state.pose !== 'die' && p.state.jump < PEER_AIRBORNE)
+      .filter((p) => p.state.mode === mode && p.state.pose !== 'die' && Math.abs(p.state.jump) < PEER_AIRBORNE) // 地下站月台上的（負的）也不算
       .filter((p) => level === undefined || this.sameLevel(mode === 'drive' ? p.lift : (p.state.level ?? 0), level))
       .map((p) => (mode === 'drive' ? this.peerCarPose(p) : p.shown));
   }

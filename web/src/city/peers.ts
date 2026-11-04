@@ -100,7 +100,8 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     z: d.z,
     heading: d.h,
     // 開車時是路面高度（S35：高架是正的、地下道是負的），其他是離地高度
-    jump: finite(d.j) ? Math.min(Math.max(d.j, d.m === 'drive' ? -MAX_DIP : 0), MAX_JUMP) : 0,
+    // 走路也可能是負的：環狀線機場地下站的月台、車廂（約 −1.35）
+    jump: finite(d.j) ? Math.min(Math.max(d.j, d.m === 'drive' || d.m === 'walk' ? -MAX_DIP : 0), MAX_JUMP) : 0,
     pose: AVATAR_POSES.includes(d.p as AvatarPose) ? (d.p as AvatarPose) : 'idle',
     variant: typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < variants ? v : 0,
     avatar,
