@@ -7897,8 +7897,9 @@ export class CityScene {
       }
     };
     slab(r.tunnel, top - 0.1, top, wall);
-    sideWalls(r.tunnel, top, wall);
     const h = r.hall;
+    // 隧道側牆只畫車站外面那兩段：車站裡那段會立在月台上（離中心 0.8，月台 0.65～1.85）擋住列車（2026-11-04 使用者回報）
+    for (const b of boxMinus(r.tunnel, [h])) sideWalls(b, top, wall);
     const hallMat = lambert('#d9dde2');
     sideWalls(h, top, hallMat);
     // 車站兩端牆（中間留隧道口）
@@ -8108,7 +8109,9 @@ export class CityScene {
       const b = dx * st.side.x + dz * st.side.z;
       if (b < PLAT_OUT || b > STAIR_OUT || a < st.foot - 0.35 || a > st.foot + 0.3) return;
       this.stopAiming();
-      this.railWalk = { kind: 'station', st: i, a, b };
+      // 樓梯走得到的寬度要扣掉人的半徑（stationFloor）；貼著外側進來不夾的話腳下算沒地板、高度退回月台面，
+      // 人卡在樓梯底下的實心台階裡走不動（2026-11-04 使用者回報掉到異空間）
+      this.railWalk = { kind: 'station', st: i, a, b: Math.min(b, STAIR_OUT - PLAYER_RADIUS) };
       this.jumpY = this.jumpV = 0;
       if (this.hovered !== null) this.setHovered(null);
     });
@@ -8239,6 +8242,22 @@ export class CityScene {
       } else {
         const st = r.stations[(this.railWalk as { st: number }).st]!;
         cam.y = Math.max(Math.min(cam.y, st.under ? -0.3 : st.floor + 1.2), floor + 0.1);
+        // 地下站：鏡頭在地面下時夾回車站裡，不然走樓梯時鏡頭在人背後、落在車站外的土裡，只看到牆背面（2026-11-04 使用者回報掉到異空間）
+        if (st.under && cam.y < 0) {
+          const h = r.hall;
+          cam.x = Math.max(h.minX + 0.15, Math.min(h.maxX - 0.15, cam.x));
+          cam.z = Math.max(h.minZ + 0.15, Math.min(h.maxZ - 0.15, cam.z));
+        }
+        // 鏡頭在實心的樓梯、月台裡（例如人在月台上、鏡頭落在樓梯底下）就往人身上拉近
+        const inside = (p: THREE.Vector3) => {
+          const dx = p.x - st.center.x;
+          const dz = p.z - st.center.z;
+          const f = stationFloor(st, dx * st.dir.x + dz * st.dir.z, dx * st.side.x + dz * st.side.z, 0);
+          return f !== null && p.y < f + 0.1;
+        };
+        const from = cam.clone();
+        for (let t = 1; t > 0 && inside(cam); t -= 0.05) cam.lerpVectors(this.eye, from, t);
+        if (inside(cam)) cam.copy(this.eye);
       }
     }
     this.camera.position.copy(cam);
