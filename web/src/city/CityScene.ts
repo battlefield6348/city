@@ -41,7 +41,7 @@ import { lightLamps, makeMazu, makeSansa, type MazuModel } from './sacredModel';
 import { MAX_CANDLES, nearestSeat, PEW_SEATS } from './church';
 import { flickerCandles, lightCandles, makeChurch, type ChurchModel } from './churchModel';
 import { roadDist, siteToWorld, underLowDeck } from './suburbs';
-import { CAR_GAP as TRAIN_GAP, CAR_LEN as TRAIN_CAR, CARS as TRAIN_CARS, doorsOpen, FLOOR, PLAT_IN, PLAT_OUT, PLATFORM_LEN, railFor, railPose, RAIL_Y, type Rail, STAIR_OUT, type Station, stationFloor, TRAIN_LEN as TRAIN_LEN_ALL, trainsAt, UNDER_Y } from './rail';
+import { CAR_GAP as TRAIN_GAP, CAR_LEN as TRAIN_CAR, CARS as TRAIN_CARS, doorsOpen, FLOOR, PLAT_IN, PLAT_OUT, PLATFORM_LEN, railFor, railPose, RAIL_Y, type Rail, STAIR_OUT, type Station, stationFloor, TRAIN_LEN as TRAIN_LEN_ALL, trainOver, trainsAt, UNDER_Y } from './rail';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SACRED_SPOTS, spotPath } from './sacredSpots';
 import { NPC_NAMES, npcGreeting, npcPlacement, npcReaction, type NpcEvent } from './npcs';
@@ -308,6 +308,7 @@ const TRAIN_WALL = 0.46;
 const TRAIN_DOOR_Z = 0.6;
 const TRAIN_DOOR_W = 0.5;
 const DOOR_SNAP = 0.4; // 離門中心這麼近就順著對準門口走進走出（門口只比人寬一點，要剛好對準很難）
+const BED_HALF = 0.65; // 道床半寬（addRail 畫 1.3 寬）：月台邊跳下軌道後走得到的範圍
 const RAIL_THIRD = 2.5; // 車站裡第三人稱鏡頭往後多遠（雨棚、地下車站天花板底下）
 interface TrainCar {
   g: THREE.Group;
@@ -3763,6 +3764,7 @@ export class CityScene {
     this.keys.clear();
     this.tower = null;
     this.sync = null;
+    this.railWalk = null; // 車站、軌道上死掉：loop 才輪得到 updateDeath（walkRail 排在它前面）
     // 跳到一半被撞：屍體落回地上
     this.eye.y -= this.jumpY;
     this.jumpY = this.jumpV = 0;
@@ -8284,25 +8286,33 @@ export class CityScene {
         return this.settle();
       }
       const k = this.openTrainAt(w.st);
+      const now = Date.now() / 1000;
+      // 跳下軌道（使用者要求）：月台邊往列車那側、月台那麼長的道床，列車在的地方跳不下去；人在道床上時列車開過來就撞死
+      const bed = st.floor - FLOOR;
+      const onBed = (a: number, b: number) => b >= -BED_HALF + R && b < PLAT_IN + R && Math.abs(a) <= PLATFORM_LEN / 2 - R;
+      if (this.eye.y - EYE_HEIGHT < st.floor - 0.1 && onBed(w.a, w.b) && trainOver(r, st, w.a, now, R)) return this.die('hit', { by: null, how: 'train' });
       // 月台邊往列車那段：開著的門附近才走得過去（站座標 a ↔ 列車座標 TRAIN_LEN_ALL / 2 − a）
       const door = (a: number) => (k === null ? null : TRAIN_LEN_ALL / 2 - this.nearestDoor(TRAIN_LEN_ALL / 2 - a));
       const floorAt = (a: number, b: number) => {
         const f = stationFloor(st, a, b, R);
         if (f !== null) return f;
         const d = door(a);
-        return b >= 0.3 && b < PLAT_IN + R && d !== null && Math.abs(a - d) <= DOOR_SNAP ? st.floor : null;
+        if (b >= 0.3 && b < PLAT_IN + R && d !== null && Math.abs(a - d) <= DOOR_SNAP) return st.floor;
+        return onBed(a, b) && !trainOver(r, st, a, now, R) ? bed : null;
       };
       if (floorAt(w.a, w.b) === null && w.b < PLAT_IN + R) w.b = PLAT_IN + R; // 門關了還站在月台邊：退回月台上
       const y0 = floorAt(w.a, w.b) ?? st.floor;
       for (const [a, b] of [[w.a + (dx * st.dir.x + dz * st.dir.z), w.b + (dx * st.side.x + dz * st.side.z)], [w.a + (dx * st.dir.x + dz * st.dir.z), w.b], [w.a, w.b + (dx * st.side.x + dz * st.side.z)]] as const) {
         const y = floorAt(a, b);
-        if (y !== null && Math.abs(y - y0) <= 0.2) {
+        // 月台與道床差 FLOOR（比能跨的 0.2 高）：跳下去、爬上來都行
+        if (y !== null && (Math.abs(y - y0) <= 0.2 || (Math.min(y, y0) === bed && Math.abs(y - y0) <= FLOOR + 1e-9))) {
           w.a = a;
           w.b = b;
           break;
         }
       }
-      if (w.b < PLAT_IN + R) {
+      const low = floorAt(w.a, w.b) === bed;
+      if (w.b < PLAT_IN + R && !low) {
         const d = door(w.a)!;
         w.a = d + Math.max(-snap, Math.min(snap, w.a - d)); // 順著對準門口
       }
@@ -8314,7 +8324,7 @@ export class CityScene {
         this.camera.position.copy(this.eye);
         return;
       }
-      if (w.b < 0.5 && k !== null) {
+      if (w.b < 0.5 && k !== null && !low) {
         // 跨進車廂（停站時列車在月台正中間、跟月台平行）
         const car = this.trains[k]?.[0]?.g;
         this.railWalk = { kind: 'train', k, a: TRAIN_LEN_ALL / 2 - w.a, x: this.doorSide(w.st) * w.b, h: car?.rotation.y ?? 0 };

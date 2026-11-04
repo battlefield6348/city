@@ -2,15 +2,15 @@
 // 別人送的是不可信資料：認得的死法、整數的連線編號才收。
 import { WEAPON_LABELS, type Weapon } from './combat';
 
-// 怎麼死的：武器，或被車撞、摔死、墜機
-export type KillHow = Weapon | 'car' | 'fall' | 'crash' | 'collapse';
+// 怎麼死的：武器，或被車撞、摔死、墜機、被倒下的樓壓死、跳下軌道被列車撞
+export type KillHow = Weapon | 'car' | 'fall' | 'crash' | 'collapse' | 'train';
 // by：誰幹的（連線編號）；null 是沒有人（車流的車、摔死、墜機、被自己的火箭炸到）
 export interface Kill {
   by: number | null;
   how: KillHow;
 }
 
-export const KILL_LABELS: Record<KillHow, string> = { ...WEAPON_LABELS, car: '撞死', fall: '摔死', crash: '墜機', collapse: '壓死' };
+export const KILL_LABELS: Record<KillHow, string> = { ...WEAPON_LABELS, car: '撞死', fall: '摔死', crash: '墜機', collapse: '壓死', train: '列車撞死' };
 
 /** 線上格式：{ kill: { w: 死法, b?: 誰幹的 } }（沒有人時不帶 b）。 */
 export function packKill(k: Kill) {

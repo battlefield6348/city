@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { IssueSummary } from '@/api/issues';
 import { layoutCity, type CityLayout } from './layout';
 import { highwayFor, highwayHeight } from './highway';
-import { DWELL, railFor, railPose, RAIL_Y, TRAIN_LEN, trainsAt, UNDER_Y } from './rail';
+import { DWELL, PLATFORM_LEN, railFor, railPose, RAIL_Y, TRAIN_LEN, trainOver, trainsAt, UNDER_Y } from './rail';
 
 // 固定種子的亂數城市（同 highway.test）
 function cities(count: number): CityLayout[] {
@@ -93,6 +93,23 @@ describe('railFor（環狀線）', () => {
       const seen = new Set<number>();
       for (let t = 0; t < r.period; t += 1) for (const tr of trainsAt(r, t)) if (tr.stop !== null) seen.add(tr.stop);
       expect(seen.size).toBe(r.stations.length);
+    }
+  });
+
+  it('trainOver：停站時列車蓋住月台中間、兩頭留空；開進站前軌道是空的、之後每一點都會被列車掃過', () => {
+    for (const { r } of rails) {
+      let t = 0;
+      while (trainsAt(r, t)[0]!.stop !== 0) t += 0.5;
+      const st = r.stations[0]!;
+      expect(trainOver(r, st, 0, t, 0.12)).not.toBeNull();
+      expect(trainOver(r, st, -TRAIN_LEN / 2 + 0.1, t, 0.12)).not.toBeNull();
+      expect(trainOver(r, st, PLATFORM_LEN / 2 - 0.12, t, 0.12)).toBeNull(); // 車頭前面月台盡頭
+      // 往回找到列車還沒進站、軌道空著的時刻，再往後一定有一刻被蓋住
+      let s = t;
+      while (trainOver(r, st, 0, s, 0.12)) s -= 0.5;
+      let hit = false;
+      for (let u = s; u <= t; u += 0.1) if (trainOver(r, st, 0, u, 0.12)) hit = true;
+      expect(hit).toBe(true);
     }
   });
 });

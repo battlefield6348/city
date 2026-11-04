@@ -343,3 +343,12 @@ export function stationFloor(st: Station, a: number, b: number, r: number): numb
   if (b >= PLAT_IN + r && b < PLAT_OUT && a <= L - r) return st.floor;
   return null;
 }
+
+/** t 秒時站座標 a 那一點的軌道上有沒有列車（車身前後各多 pad，人的半徑）：有就回那列車，沒有 null。車站都在直線段上，a 直接當路線距離。 */
+export function trainOver(r: Rail, st: Station, a: number, t: number, pad: number): TrainAt | null {
+  for (const tr of trainsAt(r, t)) {
+    const d = (((tr.s - st.s - a) % r.length) + r.length) % r.length; // 車頭在這點前面多遠
+    if (d <= TRAIN_LEN + pad || d >= r.length - pad) return tr;
+  }
+  return null;
+}
