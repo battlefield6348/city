@@ -56,6 +56,7 @@ import { jiaoCups, jiaoOf, ritePose, JIAO_LANDED, JIAO_RELEASE, newSeed, PAPER_I
 import { addRiteMats, makeBroom, poseRite } from './riteModel';
 import { GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, MAG, MAX_HP, PICK_RANGE, PUNCH_RANGE, punchTarget, regen, hurt, RELOAD, shotTarget, WEAPONS, wheelSlot, type Gun, type Hit, type Weapon, isGun, isExplosive, breaksVehicles, wearDown, VEHICLE_HP, type Wear, type HeldKind, type Shot, type ShotWire } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
+import { atmosphereAt, gameMinute, nightAt } from './atmosphere';
 
 // 配色：SimCity 的分區色（住宅綠、商業藍、公共紫、工業琥珀）對應單的類型；其餘都是安靜的中性色
 export const TYPE_COLORS: Record<'story' | 'task' | 'feature' | 'bug', string> = {
@@ -82,6 +83,13 @@ interface Palette {
   // 街道家具：人行道緣（街區外圈）、路面標線、燈桿、路燈燈頭；glow 是路燈照在地上的光暈（白天 0 不畫）
   street: { curb: string; marking: string; pole: string; lamp: string; glow: number };
 }
+/** 進出遊玩模式時，光線在「照調色盤」與「照遊戲時間」之間漸變的秒數。 */
+const TIME_FADE_SECONDS = 1.5;
+/** 太陽不跟遊戲時間時的位置（原本固定的位置）。 */
+const SUN_REST = new THREE.Vector3(-60, 110, 40);
+/** 路燈、機場燈在夜色多少時開始亮、多少時全亮（黃昏天還有光時不用亮得太早）。 */
+const lampOn = (n: number) => Math.min(1, Math.max(0, (n - 0.3) / 0.4));
+
 const DAY: Palette = {
   sky: '#DCEFF2',
   road: '#6B7480',
@@ -1367,6 +1375,19 @@ export class CityScene {
   private resDowned = new Map<number, number>(); // 不是主機時自己剛打倒的（編號 → 時間），主機那包還沒算到前不讓他站回來
   private dimmed = new Set<string>();
   private palette = DAY;
+  // 遊戲時間（S84）：遊玩模式（走進城市）的天色與光線照 `atmosphereAt` 連續變，俯瞰維持 DAY／NIGHT 兩態（跟深淺色）。
+  // 時間模式下建築底色一律照白天烤（palette 固定 DAY），夜晚全靠光線變暗，所以不用重建城市；只有會發光的東西（路燈、玻璃、機場燈）
+  // 登記在 nightFx，每格照夜色更新
+  private themeDark = false;
+  private lightPalette = DAY; // 光線漸變的起點（跟著深淺色）；`palette` 是建立時烤的底色，遊玩模式固定 DAY，兩者可以不同
+  private timeTarget = 0; // 1＝遊玩模式（走進城市）、0＝俯瞰
+  private timeMix = 0; // 目前跟著遊戲時間的程度，往 timeTarget 漸變（進出遊玩模式時光線不會跳）
+  private atmosphereLive = false; // 上一格還在跟遊戲時間混（回到 0 的那一格要再收一次尾）
+  private clockOverride: number | null = null;
+  private nightShown = 0; // 目前畫面的夜色 0～1（HUD、聲音用）
+  private dimSky = new THREE.Color(); // 有貼圖的建築被篩掉時往這個顏色混；所有材質共用同一個，天色變時原地更新
+  private nightFx: ((night: number) => void)[] = [];
+  private tmpA = new THREE.Color();
   private layout: CityLayout | null = null;
   private hemi = new THREE.HemisphereLight();
   private sun = new THREE.DirectionalLight();
@@ -2274,6 +2295,9 @@ export class CityScene {
 
   /** 深色模式是夜晚：換天空與燈光，再用同一份佈局重建（顏色在建立時決定），鏡頭不動。 */
   setTheme(dark: boolean) {
+    this.themeDark = dark;
+    this.lightPalette = dark ? NIGHT : DAY; // 遊玩模式裡也記著：回俯瞰時光線往它漸變
+    if (this.timeTarget === 1) return; // 遊玩模式照遊戲時間，不看深淺色；回俯瞰時 setTimeDriven 會照 themeDark 換回來
     const next = dark ? NIGHT : DAY;
     if (next === this.palette) return;
     this.palette = next;
@@ -2281,8 +2305,119 @@ export class CityScene {
     if (this.layout) this.setLayout(this.layout, false);
   }
 
+  /**
+   * 遊玩模式（走進城市）照遊戲時間、俯瞰照深淺色（S84）。進遊玩模式時建築底色要是白天烤的（palette 換成 DAY，深色模式時要重建一次）；
+   * 回俯瞰時照目前的深淺色換回來。光線由 `updateAtmosphere` 漸變過去。
+   */
+  private setTimeDriven(on: boolean) {
+    this.timeTarget = on ? 1 : 0;
+    this.lightPalette = this.themeDark ? NIGHT : DAY;
+    const want = on ? DAY : this.lightPalette;
+    if (want === this.palette) return;
+    // 只換建築底色（重建城市），不動光線：光線由 updateAtmosphere 從目前的樣子漸變過去，深色模式進遊玩模式時才不會先閃成白天
+    this.palette = want;
+    if (this.layout) this.setLayout(this.layout, false);
+  }
+
+  /** 現在是遊戲時間的第幾分鐘（網址 `?time=21:30` 可以固定，測試與展示用）。 */
+  clockMinute(): number {
+    return this.clockOverride ?? gameMinute(Date.now());
+  }
+
+  /** 遊戲時間此刻的夜色（不是畫面上漸變中的值）：進遊玩模式的 1.5 秒漸變期間，聲音等要照目標不是照畫面。 */
+  clockNight(): number {
+    return nightAt(this.clockMinute());
+  }
+
+  /** 目前畫面的夜色 0（白天）～1（深夜）；俯瞰時是 0 或 1（深淺色）。 */
+  nightness(): number {
+    return this.nightShown;
+  }
+
+  /** 遊玩模式現在是不是照遊戲時間（HUD 時鐘用）。 */
+  get timeDriven(): boolean {
+    return this.timeTarget === 1;
+  }
+
+  setClockOverride(minute: number | null) {
+    this.clockOverride = minute;
+  }
+
+  // 每格：照遊戲時間更新天空、霧、光線與會發光的東西。timeMix 在 0（照調色盤）與 1（照遊戲時間）之間漸變
+  private atmKey = -1;
+  private atm = atmosphereAt(0);
+  private atmColors = { sky: new THREE.Color(), hemiSky: new THREE.Color(), hemiGround: new THREE.Color(), sun: new THREE.Color() };
+  private baseOf: Palette | null = null;
+  private baseColors = { sky: new THREE.Color(), hemiSky: new THREE.Color(), hemiGround: new THREE.Color(), sun: new THREE.Color() };
+  private paintSky = new THREE.Color(); // 上次畫「被篩掉的建築」時用的天空色
+
+  private updateAtmosphere(dt: number) {
+    const target = this.timeTarget;
+    if (this.timeMix === target && target === 0 && !this.atmosphereLive) return;
+    const step = dt / TIME_FADE_SECONDS;
+    this.timeMix = target > this.timeMix ? Math.min(target, this.timeMix + step) : Math.max(target, this.timeMix - step);
+    const mix = this.timeMix;
+    this.atmosphereLive = mix > 0;
+    // 天色每 0.25 遊戲分鐘（0.25 秒）才重算一次，顏色先轉成 Color：每格都算會一直產生字串垃圾
+    const key = Math.floor(this.clockMinute() * 4);
+    if (key !== this.atmKey) {
+      this.atmKey = key;
+      const a = (this.atm = atmosphereAt(key / 4));
+      this.atmColors.sky.set(a.sky);
+      this.atmColors.hemiSky.set(a.hemi.sky);
+      this.atmColors.hemiGround.set(a.hemi.ground);
+      this.atmColors.sun.set(a.sun.color);
+    }
+    const a = this.atm;
+    const p = this.lightPalette;
+    if (this.baseOf !== p) {
+      this.baseOf = p;
+      this.baseColors.sky.set(p.sky);
+      this.baseColors.hemiSky.set(p.hemi.sky);
+      this.baseColors.hemiGround.set(p.hemi.ground);
+      this.baseColors.sun.set(p.sun.color);
+    }
+    const lerp = (x: number, y: number) => x + (y - x) * mix;
+    const sky = this.tmpA.copy(this.baseColors.sky).lerp(this.atmColors.sky, mix);
+    (this.scene.background as THREE.Color).copy(sky);
+    (this.scene.fog as THREE.Fog).color.copy(sky);
+    this.dimSky.copy(sky);
+    this.hemi.color.copy(this.baseColors.hemiSky).lerp(this.atmColors.hemiSky, mix);
+    this.hemi.groundColor.copy(this.baseColors.hemiGround).lerp(this.atmColors.hemiGround, mix);
+    this.hemi.intensity = lerp(p.hemi.intensity, a.hemi.intensity);
+    this.sun.color.copy(this.baseColors.sun).lerp(this.atmColors.sun, mix);
+    this.sun.intensity = lerp(p.sun.intensity, a.sun.intensity);
+    this.sun.position.set(lerp(SUN_REST.x, a.sun.x), lerp(SUN_REST.y, a.sun.y), lerp(SUN_REST.z, a.sun.z));
+    const night = lerp(p === NIGHT ? 1 : 0, a.night);
+    this.nightShown = night;
+    for (const fx of this.nightFx) fx(night);
+    // 被篩掉的（沒貼圖的）建築是繪製時往天空色混的：天色變得夠多就重畫一次，不然白天混進去的顏色到了晚上很突兀
+    if (this.dimmed.size && Math.abs(this.paintSky.r - sky.r) + Math.abs(this.paintSky.g - sky.g) + Math.abs(this.paintSky.b - sky.b) > 0.06) this.paint();
+  }
+
+  /** 會發光的玻璃：夜色 n 時 emissive ＝ 顏色 × n（先套一次目前的夜色）。重建城市時 `nightFx` 跟著清掉。 */
+  private litEmissive(mat: THREE.MeshLambertMaterial, color: string) {
+    const c = new THREE.Color(color);
+    const apply = (n: number) => mat.emissive.setRGB(0, 0, 0).lerp(c, n);
+    this.nightFx.push(apply);
+    apply(this.nightShown);
+  }
+
+  /** 白天夜晚顏色不同的發光件（燈泡、跑道燈）：顏色在白天與夜晚之間照 `ease(夜色)` 插值。 */
+  private litColor(mat: THREE.MeshBasicMaterial, day: string, night: string, ease: (n: number) => number = (n) => n) {
+    const d = new THREE.Color(day);
+    const n = new THREE.Color(night);
+    const apply = (v: number) => mat.color.copy(d).lerp(n, ease(v));
+    this.nightFx.push(apply);
+    apply(this.nightShown);
+  }
+
+  // 天空、霧、光線照 `lightPalette`（跟深淺色）；`palette`（建築底色）只管重建時的顏色。遊玩模式裡兩者不同，
+  // 所以這裡不能看 palette——不然有人呼叫它就會把光線換成白天、回俯瞰時漸變的起點錯成白天（審查抓到這個不變式太脆弱）
   private applyPalette() {
-    const p = this.palette;
+    const p = this.lightPalette;
+    this.nightShown = p === NIGHT ? 1 : 0; // 俯瞰時夜色是深淺色決定的 0 或 1；遊戲時間模式下由 updateAtmosphere 每格更新
+    this.dimSky.set(p.sky);
     this.scene.background = new THREE.Color(p.sky);
     (this.scene.fog as THREE.Fog).color.set(p.sky);
     this.hemi.color.set(p.hemi.sky);
@@ -6547,6 +6682,7 @@ export class CityScene {
 
   private setMode(mode: CityMode) {
     this.mode = mode;
+    this.setTimeDriven(PLAY && mode === 'walk'); // 遊玩模式照遊戲時間，俯瞰（含選落點）照深淺色
     if (this.hovered !== null) this.setHovered(null);
     this.labels.domElement.style.cursor = mode === 'orbit' ? 'grab' : mode === 'choose' ? 'crosshair' : 'default';
     this.emitMode();
@@ -8038,7 +8174,7 @@ export class CityScene {
     const g = new THREE.Group();
     g.rotation.order = 'YXZ';
     const glassMat = new THREE.MeshLambertMaterial({ color: '#9fc4e0', transparent: true, opacity: 0.35, depthWrite: false });
-    if (night) glassMat.emissive.set('#5a5030');
+    this.litEmissive(glassMat, '#5a5030');
     const body = new THREE.Mesh(mergeGeometries(white), lambert('#f1f3f5'));
     body.castShadow = body.receiveShadow = true;
     g.add(body, new THREE.Mesh(mergeGeometries(glass), glassMat), new THREE.Mesh(mergeGeometries(greens), lambert('#2f8a6e')), new THREE.Mesh(mergeGeometries(seats), lambert('#4f6d8a')));
@@ -8303,7 +8439,7 @@ export class CityScene {
     // 航廈、塔台：方塊本體，塔台頂端一個比較寬的玻璃塔頂；夜晚玻璃亮起來
     const night = this.palette === NIGHT;
     const glass = lambert('#8fb2cf');
-    if (night) glass.emissive.set('#2f4f6e');
+    this.litEmissive(glass, '#2f4f6e');
     for (const { box: q, height, kind } of ap.blocks) {
       const w = q.maxX - q.minX;
       const d = q.maxZ - q.minZ;
@@ -8314,7 +8450,7 @@ export class CityScene {
       const cap = new THREE.Mesh(new THREE.BoxGeometry(kind === 'tower' ? w * 1.6 : w + 0.2, kind === 'tower' ? 1 : 0.15, kind === 'tower' ? d * 1.6 : d + 0.2), lambert(kind === 'tower' ? '#5f8fb4' : '#e4e2da'));
       cap.position.set(body.position.x, height + (kind === 'tower' ? 0.5 : 0.075), body.position.z);
       cap.castShadow = true;
-      if (night && kind === 'tower') (cap.material as THREE.MeshLambertMaterial).emissive.set('#3a6a8f');
+      if (kind === 'tower') this.litEmissive(cap.material as THREE.MeshLambertMaterial, '#3a6a8f');
       this.city.add(cap);
     }
     this.decorateAirport(ap, night);
@@ -8410,7 +8546,9 @@ export class CityScene {
       this.city.add(sign);
     }
     this.addDecor(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), solid, true);
-    this.addDecor(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: night ? '#fff6d6' : '#d9d9d2' }), lights);
+    const lightMat = new THREE.MeshBasicMaterial();
+    this.litColor(lightMat, '#d9d9d2', '#fff6d6', lampOn);
+    this.addDecor(new THREE.BoxGeometry(1, 1, 1), lightMat, lights);
   }
 
   // 山寺園區的山：坡面（坡腳兩角到坡頂兩角）、山頂（坡頂到山的後緣，outline 中間那幾點）與四周落到地面的山壁
@@ -8548,13 +8686,21 @@ export class CityScene {
       this.addKit(kit.cone, cones);
     }
     const headY = kit ? 0.575 * LAMP_SCALE - 0.03 : poleH - 0.04;
-    this.addDecor(box, new THREE.MeshBasicMaterial({ color: st.lamp }), lamps.map((l) => (
+    const bulb = new THREE.MeshBasicMaterial({ color: st.lamp });
+    if (PLAY) this.litColor(bulb, DAY.street.lamp, NIGHT.street.lamp, lampOn); // 遊戲時間：燈泡隨夜色漸亮（俯瞰的兩態不用）
+    this.addDecor(box, bulb, lamps.map((l) => (
       { x: l.x + l.dx * reach, y: headY, z: l.z + l.dz * reach, sx: kit ? 0.18 : 0.3, sy: 0.04, sz: kit ? 0.18 : 0.3 }
     )));
-    if (st.glow > 0) {
+    if (st.glow > 0 || PLAY) {
       const glow = new THREE.MeshBasicMaterial({
         color: st.lamp, map: this.glowMap, transparent: true, opacity: st.glow, depthWrite: false, blending: THREE.AdditiveBlending
       });
+      if (PLAY) {
+        // 遊戲時間：光暈隨夜色漸亮（白天烤的 palette 沒有光暈，所以遊玩模式一律先建、白天不透明度是 0）
+        const apply = (n: number) => { glow.opacity = NIGHT.street.glow * lampOn(n); };
+        this.nightFx.push(apply);
+        apply(this.nightShown);
+      }
       const disc = new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2);
       this.addDecor(disc, glow, lamps.map((l) => ({ x: l.x + l.dx * reach, y: 0.03, z: l.z + l.dz * reach, sx: 1.1, sz: 1.1 })));
     }
@@ -8915,7 +9061,7 @@ export class CityScene {
       geo.setAttribute('instanceDim', dim);
       const a = opts.accent;
       if (a) geo.setAttribute('instanceAccent', new THREE.InstancedBufferAttribute(new Float32Array(a.colors.flatMap((c) => [c.r, c.g, c.b])), 3));
-      dimInShader(mat as THREE.MeshLambertMaterial, new THREE.Color(this.palette.sky), a && { cells: a.cells, flipY: a.flipY });
+      dimInShader(mat as THREE.MeshLambertMaterial, this.dimSky, a && { cells: a.cells, flipY: a.flipY });
     }
     const mesh = this.addDecor(
       geo,
@@ -8962,7 +9108,8 @@ export class CityScene {
 
   // 依篩選與 hover 重新上色：從原色算，不會越混越淡
   private paint() {
-    const sky = new THREE.Color(this.palette.sky);
+    const sky = this.dimSky; // 目前的天空色（遊戲時間模式下 palette 固定是 DAY，不能用它）
+    this.paintSky.copy(sky);
     const c = new THREE.Color();
     for (const { mesh, owners, base, dim } of this.layers) {
       owners.forEach((b, i) => {
@@ -8980,6 +9127,7 @@ export class CityScene {
   }
 
   private clearCity() {
+    this.nightFx = []; // 發光件的登記跟著城市重建（舊的材質已經釋放）
     this.city.traverse((o) => {
       // InstancedMesh 的 instanceMatrix / instanceColor buffer 要靠它自己的 dispose 才會釋放
       if (o instanceof THREE.InstancedMesh) o.dispose();
@@ -9136,6 +9284,7 @@ export class CityScene {
     const now = performance.now();
     const dt = Math.min((now - this.lastFrame) / 1000, 0.1); // 分頁切回來時不要一步跨太遠
     this.lastFrame = now;
+    this.updateAtmosphere(dt);
     // 角色只在這格有跑 walk()、updateTower 時由 updateAvatar 決定顯示（飛行中、落地那格、俯瞰都不畫）；傘只在空中開傘時畫
     if (this.avatar) this.avatar.root.visible = false;
     this.canopy.visible = false;
