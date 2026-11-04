@@ -63,7 +63,8 @@ watch(
           <nav class="nav">
             <router-link to="/" class="brand">IINI City</router-link>
             <template v-if="auth.user">
-              <router-link :to="{ name: 'city' }">城市</router-link>
+              <!-- 檢視者看不到城市（2026-11-04 使用者決定），路由也擋 -->
+              <router-link v-if="auth.canEdit" :to="{ name: 'city' }">城市</router-link>
               <router-link :to="{ name: 'board' }">看板</router-link>
               <router-link :to="{ name: 'backlog' }">Backlog</router-link>
               <router-link :to="{ name: 'issues' }">單</router-link>

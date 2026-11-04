@@ -4,15 +4,15 @@
 
 ## 關鍵檔案
 
-- `index.ts`：`/`（HomeView）、`/login`（LoginView，`meta.public`）、`/issues` 與 `/issues/:key`（都是 IssueListView，帶單號時打開詳細面板）、`/issues/:key/full`（IssueFullView，分享用的完整頁面）、`/city`、`/city/:key`（CityView，`meta.bleed`：S75 填滿頁首以下的視窗，`App.vue` 不加內距）、`/board`、`/board/:key`（BoardView）、`/backlog`、`/backlog/:key`（BacklogView）、`/members`（MembersView，`meta.admin`）、`/tokens`（TokensView，所有登入者）、`/api-docs`（ApiDocsView，所有登入者；路徑以 `/api` 開頭，dev proxy 要寫 `/api/` 才不會被轉走）；`beforeEach` 先 `auth.ensureUser()`，未登入導到 `login?redirect=<原路徑>`，非 admin 進 `meta.admin` 頁導回首頁，已登入進 `/login` 導回首頁
+- `index.ts`：`/`（HomeView）、`/login`（LoginView，`meta.public`）、`/issues` 與 `/issues/:key`（都是 IssueListView，帶單號時打開詳細面板）、`/issues/:key/full`（IssueFullView，分享用的完整頁面）、`/city`、`/city/:key`（CityView，`meta.writer`：檢視者不能進；`meta.bleed`：S75 填滿頁首以下的視窗，`App.vue` 不加內距）、`/board`、`/board/:key`（BoardView）、`/backlog`、`/backlog/:key`（BacklogView）、`/members`（MembersView，`meta.admin`）、`/tokens`（TokensView，所有登入者）、`/api-docs`（ApiDocsView，所有登入者；路徑以 `/api` 開頭，dev proxy 要寫 `/api/` 才不會被轉走）；`beforeEach` 先 `auth.ensureUser()`，未登入導到 `login?redirect=<原路徑>`，非 admin 進 `meta.admin` 頁導回首頁，檢視者進 `meta.writer` 頁（城市）導回首頁或該單詳情，已登入進 `/login` 導回首頁
 
 ## 慣例與約束
 
 - 頁面元件一律用 `() => import('@/views/...')` lazy 載入
 - 每條路由都要給 `name`
-- `RouteMeta` 的型別擴充（`public`、`admin`、`bleed`）寫在本檔；新增 meta 欄位要一起補
+- `RouteMeta` 的型別擴充（`public`、`admin`、`writer`、`bleed`）寫在本檔；新增 meta 欄位要一起補
 - 頁面開很久、期間重新部署過，點導覽會「沒反應」（2026-11-04 使用者回報）：頁面都是 lazy 載入、檔名帶 hash，舊版頁面要的程式檔已經不在伺服器上（`/assets/` 找不到），動態載入失敗、vue-router 取消整次導覽，畫面沒有任何提示。`router.onError`（`index.ts`）認得這類錯誤（`chunkReload.ts` 的 `isChunkLoadError`，Chrome、Firefox、Safari 訊息不同）就 `window.location.assign(to.fullPath)` 整頁重新載入到要去的網址，拿到新版；`sessionStorage` 記上次重新載入的時間，`RELOAD_GAP_MS` 10 秒內不再自動重新載入（伺服器真的壞了時才不會無限重新載入）；**讀或寫 `sessionStorage` 任何一個失敗（私密模式、封鎖網站資料）就不自動重新載入**——這個記錄是唯一的防無限重新載入保護，沒有它寧可維持「點了沒反應」。代價：重新載入會丟掉這頁還沒存的輸入（只在使用者點導覽、而且程式檔載不到時才發生）。驗證：playwright `page.route` 讓看板的程式檔第一次回 404，點「看板」要看到網址變成 /board 且頁面是看板（沒修之前網址停在原頁）。沒做：不主動偵測新版、不提示「有新版本」
-- `/city` 沒有角色限制：檢視者可以看城市、只是不能走進去（2026-10-30 使用者決定），擋在 `views/CityView.vue` 的「走進城市」按鈕，不要在路由擋
+- `/city`、`/city/:key` 帶 `meta.writer`：檢視者（`auth.canEdit` 為 false）進不了城市（2026-11-04 使用者決定，推翻 10-30 的「檢視者可以俯瞰」）。`/city` 導回首頁，`/city/:key`（別人分享的城市單號連結）改開 `/issues/:key` 詳情；`App.vue` 的「城市」導覽也對檢視者藏起來。只擋前端：城市用的單資料檢視者在其他頁本來就看得到
 
 ## 與上層的關係
 

@@ -39,6 +39,7 @@
 - 優先度沿用 Jira 5 級（Highest～Lowest），預設 Medium；關聯類型沿用 Jira 4 種（Blocks、Cloners、Duplicate、Relates）
 - Backlog 依優先度高到低、同優先度依單號舊到新排，每列可直接改優先度；匯入的單全是 Medium，要靠團隊在 Backlog 標出先後（2026-10-30 使用者決定；手動拖拉排序暫不做）
 - 檢視者可以看 3D 城市（俯瞰），但不能走進城市；使用者選單也不給檢視者「選擇角色」（角色只在行走時看得到）。只擋前端入口，行走不寫資料；後端 `PUT /me/avatar` 仍允許檢視者（2026-10-30 使用者決定）
+- **2026-11-04 使用者改決定：檢視者看不到城市**（上一條的「可以俯瞰」作廢）。頁首「城市」導覽對檢視者隱藏；路由 `/city`、`/city/:key` 加 `meta.writer`，檢視者進 `/city` 導回首頁、進 `/city/:key` 改開那張單的詳情（`/issues/:key`）。只擋前端：城市用的單資料檢視者在清單、看板本來就看得到，後端不另外擋
 - 父子層級照 IINI 實際資料：大型工作不能有父層；Story / Task / Feature / Bug 的父層只能是大型工作（可不填）；子任務的父層必填，只能是 Story / Task / Feature / Bug
 - 狀態固定為 IINI 現有 5 個，不開放自訂
 - 描述存 Markdown；匯入時從 Jira ADF 轉換

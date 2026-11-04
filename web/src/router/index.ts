@@ -9,6 +9,8 @@ declare module 'vue-router' {
     public?: boolean;
     // 只有 admin 能進入
     admin?: boolean;
+    // 檢視者不能進入（城市，2026-11-04 使用者決定），導回首頁
+    writer?: boolean;
     // 頁面自己填滿頁首以下整個視窗（S75 城市），App 不加內距
     bleed?: boolean;
   }
@@ -27,8 +29,8 @@ const router = createRouter({
     { path: '/board/:key', name: 'board-issue', component: () => import('@/views/BoardView.vue') },
     { path: '/backlog', name: 'backlog', component: () => import('@/views/BacklogView.vue') },
     { path: '/backlog/:key', name: 'backlog-issue', component: () => import('@/views/BacklogView.vue') },
-    { path: '/city', name: 'city', component: () => import('@/views/CityView.vue'), meta: { bleed: true } },
-    { path: '/city/:key', name: 'city-issue', component: () => import('@/views/CityView.vue'), meta: { bleed: true } },
+    { path: '/city', name: 'city', component: () => import('@/views/CityView.vue'), meta: { bleed: true, writer: true } },
+    { path: '/city/:key', name: 'city-issue', component: () => import('@/views/CityView.vue'), meta: { bleed: true, writer: true } },
     { path: '/members', name: 'members', component: () => import('@/views/MembersView.vue'), meta: { admin: true } },
     { path: '/tokens', name: 'tokens', component: () => import('@/views/TokensView.vue') },
     { path: '/api-docs', name: 'api-docs', component: () => import('@/views/ApiDocsView.vue') }
@@ -46,6 +48,10 @@ router.beforeEach(async (to) => {
   }
   if (to.meta.admin && !auth.isAdmin) {
     return { name: 'home' };
+  }
+  if (to.meta.writer && !auth.canEdit) {
+    // 別人分享的城市單號連結改開那張單的詳情
+    return to.name === 'city-issue' ? { name: 'issue', params: { key: to.params.key } } : { name: 'home' };
   }
   return true;
 });

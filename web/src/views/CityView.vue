@@ -816,7 +816,7 @@ onBeforeUnmount(offChange);
         </div>
 
         <div class="walk-bar">
-          <!-- 檢視者可以看城市、不能走進去（使用者決定）；權限放在按鈕上，不能併進外層條件，不然俯瞰時會掉到下面行走的 v-else -->
+          <!-- 檢視者進不了城市頁（路由 meta.writer 擋，2026-11-04 使用者決定），這裡的 canEdit 只是保險；權限放在按鈕上，不能併進外層條件，不然俯瞰時會掉到下面行走的 v-else -->
           <template v-if="cityMode === 'orbit'">
             <n-button v-if="PLAY && auth.canEdit" size="small" data-testid="walk-enter" @click="scene?.chooseLanding()">走進城市（Q）</n-button>
           </template>
