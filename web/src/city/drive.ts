@@ -67,6 +67,8 @@ export interface DriveState {
   slip: number; // 側滑速度：往車的左邊（heading 0 時是 +x）為正
   // 拉手煞車那一刻是往前（1）還是倒車（-1），放開前方向盤都照這個方向轉；沒拉時沒有
   drift?: 1 | -1;
+  // 被撞得打轉的轉速（rad/s，heading 往 +x 轉為正）：轉著的時候輪胎抓不住，側滑照手煞車的抓地力收（rammed 給的）
+  spin?: number;
 }
 
 export interface DriveInput {
@@ -203,9 +205,11 @@ export function drive(
   // 甩尾時方向照拉手煞車那一刻記下的 drift：車身轉過 90 度後 speed 變負，跟著 speed 的正負會把方向盤反過來，車頭每格左右抖
   const drift = handbrake ? (s.drift ?? (s.speed < 0 ? -1 : 1)) : undefined;
   const turnSpeed = drift ? drift * Math.hypot(speed, s.slip) : speed;
-  const heading = s.heading + steer * h.turnRate * (handbrake ? DRIFT_TURN : 1) * dt * clamp(turnSpeed / h.turnFull, -1, 1);
+  const heading = s.heading + steer * h.turnRate * (handbrake ? DRIFT_TURN : 1) * dt * clamp(turnSpeed / h.turnFull, -1, 1) + (s.spin ?? 0) * dt;
+  let spin = (s.spin ?? 0) * Math.max(0, 1 - SPIN_DRAG * dt);
+  if (Math.abs(spin) < 0.05) spin = 0;
   let slip = s.slip;
-  if (handbrake) {
+  if (handbrake || s.spin) {
     // 後輪鎖死：車照原本的方向滑，車身轉過去的那部分變成側滑
     const vx = Math.sin(s.heading) * speed + Math.cos(s.heading) * slip;
     const vz = Math.cos(s.heading) * speed - Math.sin(s.heading) * slip;
@@ -238,7 +242,7 @@ export function drive(
     speed -= lostF * back;
     slip -= lostS * back;
   }
-  return { x: p.x, z: p.z, heading, speed, slip, ...(drift && { drift }), hit: hit >= 0 ? hit : null, impact };
+  return { x: p.x, z: p.z, heading, speed, slip, ...(drift && { drift }), ...(spin && { spin }), hit: hit >= 0 ? hit : null, impact };
 }
 
 /** 撞上 o 那台車時它拿到的速度：沿兩車中心連線、加上一半車頭（倒車是車尾）方向；偏離車頭方向撞會轉，車頭往被推開的那一側甩。 */
@@ -260,6 +264,22 @@ export function knock(s: DriveState, o: Point): Slide {
   // u 乘回 back：沒側滑時 u 就是車頭方向，倒車撞的轉向跟 S29 一樣
   const u = { x: t.x * back, z: t.z * back };
   return { vx: (dx / d) * v, vz: (dz / d) * v, spin: (u.z * n.x - u.x * n.z) * v * KNOCK_SPIN };
+}
+
+/**
+ * 自己開的車被 by（警車）撞上：照兩台車的相對速度用 knock 算分到的速度與轉速，加進自己的車速、側滑、轉速
+ * （使用者回報被警車撞像撞到山，原本只加一點側滑、下一格就被抓地力收掉）。沒在靠近（相對速度往外）就不變。
+ */
+export function rammed(me: DriveState, by: DriveState): DriveState {
+  const vel = (s: DriveState) => ({ x: Math.sin(s.heading) * s.speed + Math.cos(s.heading) * s.slip, z: Math.cos(s.heading) * s.speed - Math.sin(s.heading) * s.slip });
+  const a = vel(by);
+  const b = vel(me);
+  const [rx, rz] = [a.x - b.x, a.z - b.z];
+  if (rx * (me.x - by.x) + rz * (me.z - by.z) <= 0) return me;
+  const [fx, fz] = [Math.sin(by.heading), Math.cos(by.heading)];
+  const k = knock({ ...by, speed: rx * fx + rz * fz, slip: rx * fz - rz * fx }, me);
+  const [mx, mz] = [Math.sin(me.heading), Math.cos(me.heading)];
+  return { ...me, speed: me.speed + k.vx * mx + k.vz * mz, slip: me.slip + k.vx * mz - k.vz * mx, spin: (me.spin ?? 0) + k.spin };
 }
 
 /** 又被撞到一次時用哪個滑行速度：原本在滑而且比較快就照舊（你追上去再撞一次不會讓它急停；KNOCK 0.5 時你和它一樣快，一定會追上）。 */

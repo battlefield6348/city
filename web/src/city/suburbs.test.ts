@@ -118,3 +118,22 @@ describe('郊區腹地的植物', () => {
     }
   });
 });
+
+describe('山寺的路與山坡', () => {
+  const layout = layoutCity(Array.from({ length: 120 }, (_, i) => issue(i + 1)));
+  const s = suburbsFor(layout, highwayFor(layout));
+
+  // 髮夾彎路面原本只照中心線高度、橫向是平的，路邊跟山坡差到 0.15，開出路邊被拋起來（使用者截圖）
+  it('整面坡（含髮夾彎的路邊）高度連續，沒有落差', () => {
+    const h = s.hill!;
+    const u = { x: -h.up.z, z: h.up.x };
+    const at = (a: number, b: number) => ({ x: h.origin.x + u.x * a + h.up.x * b, z: h.origin.z + u.z * a + h.up.z * b });
+    let worst = 0;
+    for (let a = -16; a <= 16; a += 0.5)
+      for (let b = -4; b <= 32; b += 0.1) {
+        const y = suburbHeight(s, at(a, b)) ?? 0;
+        for (const q of [at(a + 0.1, b), at(a, b + 0.1)]) worst = Math.max(worst, Math.abs((suburbHeight(s, q) ?? 0) - y));
+      }
+    expect(worst).toBeLessThan(0.03);
+  });
+});

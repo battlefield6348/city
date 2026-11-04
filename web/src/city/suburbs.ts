@@ -399,7 +399,8 @@ export function suburbHeight(s: Suburbs, p: Point): number | null {
     const n = nearest(a, b, p);
     if (n.d <= h && (!best || n.d < best.d)) best = n;
   }
-  if (best) return best.y;
+  // 山寺的路照坡面（跟畫的 ey 一樣）：只照中心線的話髮夾彎橫向是平的，路邊跟山坡差到 0.15，開出路邊那格被 stepAir 拋起來（使用者截圖）
+  if (best) return z?.y && s.hill ? slopeY(s.hill, p) : best.y;
   if (z) return plazaY(s, z, p);
   return s.hill && inCountry(s, p) ? slopeY(s.hill, p) || null : null;
 }

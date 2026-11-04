@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { CAR, CAR_HALF_LEN, KILL_SPEED, MAX_LEAN, MAX_SPEED, MOTO, REVERSE_SPEED, carBox, drive, knock, lean, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, flatEffect, touchesCar, type DriveState, type Pose, type Slide } from './drive';
+import { CAR, CAR_HALF_LEN, KILL_SPEED, MAX_LEAN, MAX_SPEED, MOTO, REVERSE_SPEED, carBox, drive, knock, lean, rammed, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, flatEffect, touchesCar, type DriveState, type Pose, type Slide } from './drive';
 import type { Box } from './walk';
 
 const bounds: Box = { minX: -100, maxX: 100, minZ: -100, maxZ: 100 };
@@ -410,5 +410,39 @@ describe('摩托車（S43）', () => {
     const box = carBox({ x: 0, z: 0, heading: 0, body: MOTO.body }, 0);
     expect(box.maxX).toBeCloseTo(MOTO.body.w);
     expect(box.maxZ).toBeCloseTo(MOTO.body.len);
+  });
+});
+
+describe('rammed', () => {
+  const box = { minX: -100, maxX: 100, minZ: -100, maxZ: 100 };
+  const me: DriveState = { x: 0, z: 0, heading: 0, speed: 0, slip: 0 };
+
+  it('從側面撞上：被推往撞的方向、打轉，之後幾格還在滑（不會馬上被抓地力收掉）', () => {
+    const cop: DriveState = { x: -1, z: 0.3, heading: Math.PI / 2, speed: 7, slip: 0 }; // 從 −x 往 +x 撞過來，偏車頭
+    const hit = rammed(me, cop);
+    // 車頭朝 +z，左邊是 +x：往 +x 推是正的側滑
+    expect(hit.slip).toBeGreaterThan(2);
+    expect(Math.abs(hit.spin ?? 0)).toBeGreaterThan(0.1);
+    let s: DriveState = hit;
+    for (let i = 0; i < 30; i++) s = drive(s, { throttle: 0, steer: 0 }, 1 / 60, [], box, []);
+    expect(s.x).toBeGreaterThan(0.5);
+    expect(s.heading).not.toBeCloseTo(0, 1);
+  });
+
+  it('從後面追撞：往前推', () => {
+    const cop: DriveState = { x: 0, z: -1.2, heading: 0, speed: 7, slip: 0 };
+    expect(rammed({ ...me, speed: 2 }, cop).speed).toBeGreaterThan(3);
+  });
+
+  it('沒在靠近（你開得比後面的警車快）不變', () => {
+    const cop: DriveState = { x: 0, z: -1.2, heading: 0, speed: 3, slip: 0 };
+    const fast = { ...me, speed: 7 };
+    expect(rammed(fast, cop)).toBe(fast);
+  });
+
+  it('轉速慢慢收掉', () => {
+    let s: DriveState = { ...me, spin: 2 };
+    for (let i = 0; i < 180; i++) s = drive(s, { throttle: 0, steer: 0 }, 1 / 60, [], box, []);
+    expect(s.spin).toBeUndefined();
   });
 });

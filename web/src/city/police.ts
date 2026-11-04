@@ -1,5 +1,5 @@
 import { WEAPONS, type Weapon } from './combat';
-import type { DriveInput, DriveState } from './drive';
+import { CAR, type DriveInput, type DriveState, type Handling } from './drive';
 import type { Point } from './walk';
 
 // 警察（S56-2，純函式）：通緝時派警車追你，靠近了警察下車拿手槍追著打，你開車跑遠他們回車上再追。
@@ -27,6 +27,9 @@ export const JAM_SECONDS = 0.5; // 比 STUCK_SECONDS 短：先穿過去，不要
 export const GHOST_SECONDS = 2;
 export const PATROLS = 2; // 城裡固定幾台警車（使用者決定：不管有沒有通緝都這幾台，比較不吃效能）
 /** 幾顆星要幾台警車追：1 星 1 台、2 星以上 PATROLS 台（3 星另外加直升機）。 */
+// 警車比你快（使用者要求追得上）：極速約時速 130（汽車 100、摩托車 110）、起步快一些
+export const POLICE_CAR: Handling = { ...CAR, top: 9.6, accel: 4 };
+
 export const cruisersFor = (stars: number) => Math.max(0, Math.min(PATROLS, stars));
 
 export interface Cruiser {

@@ -11,7 +11,7 @@ import { DOOR_DIR, FLOOR_HEIGHT, MODELS, doorSide, pickModel, type Kit as ModelK
 import { lampPosts, LOT_PAD, ROAD, ROADSIDE, type Building, type CityLayout, type District, type SignalPost } from './layout';
 import { AVATARS, avatarModelUrl, type Avatar } from './avatars';
 import { addCar, carPose, carUnder, createTraffic, LANE_OFFSET, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
-import { CAR_HALF_LEN, CAR_HALF_W, CAR_MODELS, CAR_RADIUS, carBox, carExtent, drive, handlingOf, KILL_SPEED, knock, lean, MOTO, MOTO_VARIANT, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, touchesCar, type DriveState, type Pose, type Slide } from './drive';
+import { CAR_HALF_LEN, CAR_HALF_W, CAR_MODELS, CAR_RADIUS, carBox, carExtent, drive, handlingOf, KILL_SPEED, knock, lean, MOTO, rammed, MOTO_VARIANT, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, touchesCar, type DriveState, type Pose, type Slide } from './drive';
 import { BIKE_RESPAWN, bikeSpots } from './bikes';
 import { roadTiles, type TileKind } from './roadTiles';
 import { blockers, clearDistance, grow, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, sidewalkSpot, walkBounds, type Box, type Point } from './walk';
@@ -24,7 +24,7 @@ import type { Airport } from './airport';
 import { PLAY } from '@/play';
 import { METERS_PER_UNIT } from './phone';
 import { commit, evading, tickWanted, WANTED_NONE, type Crime, type Wanted } from './wanted';
-import { CORNER_RANGE, GHOST_SECONDS, JAM_SECONDS, laneAim, lineClear, PATROLS, waypoint, chaseInput, COP_HP, COP_RUN, copThink, CREW, cruisersFor, DISMOUNT, dismount, SLOW_DOWN, hitChance, RESPAWN_SECONDS as POLICE_RESPAWN, SEE_RANGE, spawnSpot, updateStuck, type Cop, type Cruiser, packPolice, type PoliceHit, type PoliceView, type PoliceWire } from './police';
+import { CORNER_RANGE, GHOST_SECONDS, POLICE_CAR, JAM_SECONDS, laneAim, lineClear, PATROLS, waypoint, chaseInput, COP_HP, COP_RUN, copThink, CREW, cruisersFor, DISMOUNT, dismount, SLOW_DOWN, hitChance, RESPAWN_SECONDS as POLICE_RESPAWN, SEE_RANGE, spawnSpot, updateStuck, type Cop, type Cruiser, packPolice, type PoliceHit, type PoliceView, type PoliceWire } from './police';
 import { applyResidents, createResidents, knockDown, packResidents, relayoutResidents, RESIDENT_MODELS, scare, SCARE, stepResidents, type ResidentState, type ResidentWire, type Residents, type Threat } from './residents';
 import { makeSmallPlane, smallPlaneKit, stepGear, type SmallPlane } from './planeModel';
 import { PLANE_BODY, planeSweep, stepPlane, type PlaneInput, type PlaneState } from './plane';
@@ -1463,6 +1463,10 @@ export class CityScene {
   // 車行地下道（S35）：路口與方向、開車時上層／下層要多擋的牆
   private unders: Underpass[] = [];
   private underWalls = { surface: [] as Box[], under: [] as Box[] };
+  // 走路在不在地下道下層（2026-11-04 使用者要求人走得進地下道；同 driving.under：進坑道是下層、路口那格維持、離開回地面）
+  // shortcut: 狀態沒送層，別人看到你在路口下面時畫在上層、居民和警察走路也不分層；要準再在 PeerWire 帶 under
+  private walkUnder = false;
+  private walkBoxesUnder: Box[] = []; // 下層走路擋人的方框（walkBoxes 換成下層的牆）
   private ownerColors = new Map<number, string>(); // 每個人的顏色（S35，屋頂用）
   // 身上每種槍剩幾發、拿在手上的
   private ammo: Partial<Record<Gun, number>> = {};
@@ -2127,10 +2131,10 @@ export class CityScene {
     this.cushions = cushions(layout, PLATE_TOP);
     this.driveBoxes = [...blockers(layout, 0), ...propBlockers(layout, 0), ...vendBoxes(this.vends, 0)];
     this.walkArea = walkBounds(layout);
-    // 車行地下道（S35）：坑道不能走進去；開車時上層擋洞口、下層擋路口下面兩側，坑道兩側都擋（driveCar 依層加）
+    // 車行地下道（S35）：開車時上層擋洞口、下層擋路口下面兩側，坑道兩側都擋（driveCar 依層加）；
+    // 走路一樣（2026-11-04 起走得進去，從坑道口沿路走下去；原本整段坑道不能走）：上層的牆在 walkBoxes，下層的在 walkBoxesUnder
     this.unders = underpassesFor(layout);
     this.underWalls = { surface: this.unders.flatMap((u) => underpassWalls(u, false)), under: this.unders.flatMap((u) => underpassWalls(u, true)) };
-    this.propBoxes.push(...this.unders.flatMap(trenchBoxes));
     this.addUnderpasses(this.unders);
     // 環城高架（S35）：城市夠大才蓋；走路、開車的範圍擴到高架外緣，空地由 keepOnRoad 每步推回路面（不用方框，見 highway.ts）
     // 遊玩模式關閉（S52）時不蓋：高架、橫貫線、交流道指示牌、機場都是玩法用的，只畫單轉成的城市
@@ -2875,7 +2879,9 @@ export class CityScene {
     // 停著的直升機（S35）也擋人
     const heli = this.parkedHeliBox(PLAYER_RADIUS);
     if (heli) parked.push(heli);
-    this.walkBoxes = [...this.buildingBoxes, ...this.propBoxes, ...parked];
+    const r = { x: PLAYER_RADIUS, z: PLAYER_RADIUS };
+    this.walkBoxes = [...this.buildingBoxes, ...this.propBoxes, ...parked, ...grow(this.underWalls.surface, r)];
+    this.walkBoxesUnder = [...this.buildingBoxes, ...this.propBoxes, ...parked, ...grow(this.underWalls.under, r)];
     // 第三人稱鏡頭只被建築和停著的車拉近：路燈桿、樹幹這種細的東西也拉的話，走過去鏡頭會一直撞到背上（審查抓到）
     this.camBoxes = [...this.buildingBoxes, ...parked, ...(this.suburbs ? siteBoxes(this.suburbs, PLAYER_RADIUS, 'camera') : [])];
   }
@@ -3022,7 +3028,8 @@ export class CityScene {
     if (moving) this.slides.set(d.car, { ...vel, spin: 0, roll: 1 });
     // 車頭朝 (sin h, cos h)，左邊是 (cos h, −sin h)；在高架上下車的話推回同一層的路面（不然站到橋面外會掉下去），在郊區稜堡就留在稜堡裡
     const out = { x: d.state.x + Math.cos(h) * EXIT_SIDE, z: d.state.z - Math.sin(h) * EXIT_SIDE };
-    let p = this.walkArea ? landingSpot(out, this.walkBoxes, this.walkArea) : out;
+    this.walkUnder = d.under; // 在地下道裡下車就站在下層（2026-11-04 起人走得進去）
+    let p = this.walkArea ? landingSpot(out, d.under ? this.walkBoxesUnder : this.walkBoxes, this.walkArea) : out;
     if (this.highway) p = this.keep(p, PLAYER_RADIUS, true, level);
     this.eye.x = p.x;
     this.eye.z = p.z;
@@ -3529,11 +3536,11 @@ export class CityScene {
       const pose = carPose(tr!, c);
       if (sl) cars.push({ pose, vel: { x: sl.vx, z: sl.vz }, by: null });
       // 地下道下面的車（S35）撞不到地面上的人
-      else if (!c.free && c.v && !carUnder(tr!, c)) cars.push({ pose, vel: forward(pose, c.v), by: null });
+      else if (!c.free && c.v && carUnder(tr!, c) === this.walkUnder) cars.push({ pose, vel: forward(pose, c.v), by: null });
     }
-    for (const [id, p] of this.peers) if (p.state.mode === 'drive' && p.state.speed && p.lift > -0.05 && this.sameLevel(p.lift, feet)) cars.push({ pose: this.peerCarPose(p), vel: forward(p.shown, p.state.speed), by: id });
+    for (const [id, p] of this.peers) if (p.state.mode === 'drive' && p.state.speed && p.lift <= -0.05 === this.walkUnder && this.sameLevel(p.lift, feet)) cars.push({ pose: this.peerCarPose(p), vel: forward(p.shown, p.state.speed), by: id });
     // 警車（S56-2）：直接開過來撞你
-    if (this.sameLevel(feet, 0)) for (const c of this.police.cruisers) if (Math.abs(c.state.speed) > 0.1) cars.push({ pose: c.state, vel: forward(c.state, c.state.speed), by: null });
+    if (this.sameLevel(feet, 0) && !this.walkUnder) for (const c of this.police.cruisers) if (Math.abs(c.state.speed) > 0.1) cars.push({ pose: c.state, vel: forward(c.state, c.state.speed), by: null });
     // 低飛、滑行中的小飛機（S65）：機身底在人高以內才算，自己開的撞不到自己（aboard 時不跑這裡）
     for (const h of this.planeSweeps) {
       if (h.mine || h.y - feet >= PLANE_HIT_LOW || h.y - feet <= -0.3) continue;
@@ -5696,9 +5703,16 @@ export class CityScene {
       // 每個取樣點照前後兩點的方向往兩側展開（彎道外側才不會一格一格裂開）；山坡上的路緣照山坡高度（路面跟著坡面斜，上坡那側才不會埋進山裡）
       const ey = (c: Point, y: number) => (s.hill && slopeY(s.hill, c) > 0 ? slopeY(s.hill, c) : y) + 0.02;
       // 中心線左邊 a 到 b 那一條（左正），抬高 lift
+      // 從平地爬上山坡的那段（一頭坡高 0、一頭 > 0）切成 0.25 一點：只有兩頭的話中間直線內插，比坡面浮高約 0.08，車輪陷進路面
+      const pts = road.pts.flatMap((p, k) => {
+        const q = road.pts[k + 1];
+        if (!q || !s.hill || (slopeY(s.hill, p) > 0) === (slopeY(s.hill, q) > 0)) return [p];
+        const n = Math.ceil(Math.hypot(q.x - p.x, q.z - p.z) / 0.25);
+        return Array.from({ length: n }, (_, i) => ({ x: p.x + ((q.x - p.x) * i) / n, z: p.z + ((q.z - p.z) * i) / n, y: p.y + ((q.y - p.y) * i) / n }));
+      });
       const band = (a: number, b: number, lift: number) => {
-        const edges = road.pts.map((p, k) => {
-          const { x: nx, z: nz } = ribbonNormal(road.pts, k);
+        const edges = pts.map((p, k) => {
+          const { x: nx, z: nz } = ribbonNormal(pts, k);
           const l = { x: p.x + nx * a, z: p.z + nz * a };
           const r = { x: p.x + nx * b, z: p.z + nz * b };
           return [l.x, ey(l, p.y) + lift, l.z, r.x, ey(r, p.y) + lift, r.z];
@@ -6299,10 +6313,10 @@ export class CityScene {
       const feet = this.feet();
       const tr = this.traffic?.state;
       const deck = this.onDeck(feet, pos);
-      const boxes = !deck ? this.walkBoxes : (tr?.cars ?? []).filter((c) => c.free && c !== this.driving?.car && this.sameLevel(this.carLevelOf(c), feet)).map((c) => carBox(carPose(tr!, c), PLAYER_RADIUS));
+      const boxes = !deck ? (this.walkUnder ? this.walkBoxesUnder : this.walkBoxes) : (tr?.cars ?? []).filter((c) => c.free && c !== this.driving?.car && this.sameLevel(this.carLevelOf(c), feet)).map((c) => carBox(carPose(tr!, c), PLAYER_RADIUS));
       let p = moveWithin({ x: pos.x, z: pos.z }, move.x * speed, move.z * speed, boxes, this.walkArea);
       // 車流的車擋人（停著的車已經在 walkBoxes 裡）
-      if (tr && !deck) p = stopAtCars(pos, p, tr.cars.filter((c) => !c.free).map((c) => carPose(tr, c)));
+      if (tr && !deck) p = stopAtCars(pos, p, tr.cars.filter((c) => !c.free && carUnder(tr, c) === this.walkUnder).map((c) => carPose(tr, c)));
       // 別人的車和人也擋（S32）
       p = stopAtCars(pos, p, this.peerPoses('drive', feet));
       if (!deck) p = stopAtCars(pos, p, [...this.police.cruisers.map((c) => c.state), ...this.peerCruisers()]); // 警車擋人（S56；別人的也擋，2026-11-03）
@@ -6312,6 +6326,8 @@ export class CityScene {
       pos.x = p.x;
       pos.z = p.z;
     }
+    if (inTrench(this.unders, pos)) this.walkUnder = true;
+    else if (!inUnderNode(this.unders, pos)) this.walkUnder = false;
     // 腳下高度（走上下人行道）平滑跟著變，跳躍的離地高度另外疊上去
     const base = pos.y - this.jumpY;
     const feet = this.feet();
@@ -6320,7 +6336,7 @@ export class CityScene {
       this.jumpY = Math.max(0, this.jumpY + this.jumpV * dt);
       if (!this.jumpY) this.jumpV = 0;
     }
-    pos.y = base + (this.groundAt(pos, feet) + EYE_HEIGHT - base) * Math.min(1, dt * 12) + this.jumpY;
+    pos.y = base + (this.walkGround(pos, feet) + EYE_HEIGHT - base) * Math.min(1, dt * 12) + this.jumpY;
     // 狙擊鏡：從眼睛看出去（第三人稱也是）、視角拉窄；聖地面板開著時鏡頭在人物前側方（riteCamera）
     // 臨場模式只在靜下來時用第一人稱（祈禱、打坐、坐長椅、沒在做動作）；擲筊、燒金紙、拜、敲木魚這些看得到動作才有臨場感，
     // 照樣用第三人稱特寫（使用者回報有些動作在臨場模式反而沒有臨場感：第一人稱看不到人物和道具），做完再回第一人稱
@@ -6366,7 +6382,9 @@ export class CityScene {
       const k = clearDistance(eye, want, boxes) / full;
       if (k < 1) want.lerpVectors(eye, want, k);
     }
-    want.y = Math.max(want.y, this.groundAt(want, this.feet()) + 0.1);
+    want.y = Math.max(want.y, this.walkGround(want, this.feet()) + 0.1);
+    // 在地下道路口下面：鏡頭不穿出天花板（不然只看得到上層的路面）
+    if (this.walkUnder && inUnderNode(this.unders, want)) want.y = Math.min(want.y, -0.2);
     return want;
   }
 
@@ -6405,6 +6423,11 @@ export class CityScene {
   }
 
   // 自己腳下現在多高（眼高扣掉跳躍）：高架上下兩層時判斷在哪一層
+  // 走路腳下的路面：地下道路口那格照在哪一層（groundAt 那格一律回地面）
+  private walkGround(p: Point, y: number) {
+    return this.walkUnder && inUnderNode(this.unders, p) ? -UNDER_DEPTH : this.groundAt(p, y);
+  }
+
   private feet() {
     return this.eye.y - EYE_HEIGHT - this.jumpY;
   }
@@ -6614,8 +6637,9 @@ export class CityScene {
   // 每格：警察看不看得到你（S56-2 起有警察；現在還沒有，就一直是看不到）
   private updateWanted(dt: number) {
     if (!this.wanted.stars) return;
-    // 躲在聖地園區裡通緝不會自己退掉（S50-7，使用者決定）：要找 NPC 領用具、把髒東西掃乾淨才清掉（updateCleaning）
-    const hiding = this.wanted.stars > 0 && !!this.refuge();
+    // 躲在聖地園區裡（警察沒看到）通緝不會自己退掉（S50-7，使用者決定）：要找 NPC 領用具、把髒東西掃乾淨才清掉（updateCleaning）；
+    // 警察追進園區看到你就照常算（2026-11-04 使用者決定）
+    const hiding = this.wanted.stars > 0 && !!this.refuge() && !this.policeSeen;
     this.wanted = this.mode === 'walk' && this.dead === null ? (hiding ? this.wanted : tickWanted(this.wanted, dt, this.policeSeen)) : WANTED_NONE;
     this.emitWanted();
   }
@@ -6637,9 +6661,7 @@ export class CityScene {
   // 被追的人在哪（走路是眼睛、開車是車、在直升機飛機上是機身）；不在城裡或死了是 null
   private policeTarget(): (Point & { onFoot: boolean }) | null {
     if (this.mode !== 'walk' || this.flight || this.dead !== null) return null;
-    // 聖地是避難所（S50，使用者決定）：人在園區裡（走路或開車），警察不進去、開到園區在外環上的門口等
-    const refuge = this.refuge();
-    if (refuge) return { x: refuge.x, z: refuge.z, onFoot: false };
+    // 聖地園區裡照常追（2026-11-04 使用者要求；S50 原本警察只開到園區門口等，追到一半卡在外面）
     if (this.driving) return { x: this.driving.state.x, z: this.driving.state.z, onFoot: false };
     if (this.aboard) return { x: this.eye.x, z: this.eye.z, onFoot: false };
     return { x: this.eye.x, z: this.eye.z, onFoot: true };
@@ -6807,7 +6829,7 @@ export class CityScene {
       // 切成小步（同自己開車）：低 FPS 一步 0.1 秒、全速走 0.74，會穿過細的桿子
       let r = { ...s, hit: null as number | null };
       for (let i = 0, n = Math.ceil(dt / DRIVE_STEP); i < n; i++) {
-        const st = drive(r, input, dt / n, this.driveBoxes, this.walkArea, others);
+        const st = drive(r, input, dt / n, this.driveBoxes, this.walkArea, others, POLICE_CAR);
         r = { x: st.x, z: st.z, heading: st.heading, speed: st.speed, slip: st.slip, hit: st.hit };
         if (st.hit !== null) break;
       }
@@ -6831,10 +6853,12 @@ export class CityScene {
         }
       }
       // 撞到你的車（S56：警察要置你於死地）：你的車被頂開、鏡頭震
+      // 照相對速度把你的車推開、撞得打轉（rammed），警車自己被 drive 停下
       if (r.hit === me && this.driving && Math.abs(s.speed) > 1) {
-        const push = Math.abs(s.speed) * 0.6;
-        this.driving.state.slip += Math.sign(Math.sin(s.heading - this.driving.state.heading) || 1) * push;
-        this.shake = Math.max(this.shake, Math.min(SHAKE * 2, push * CRASH_SHAKE * 2));
+        const was = this.driving.state;
+        const now = rammed(was, s);
+        this.driving.state = now;
+        this.shake = Math.max(this.shake, Math.min(SHAKE * 2, Math.hypot(now.speed - was.speed, now.slip - was.slip) * CRASH_SHAKE * 2));
       }
       // 你在走路、開到附近停下來就下車（被前面的警車擋住、停在減速區裡、停在離你最近的路上但你站得比較遠也下車）
       if (aboard && target.onFoot && (dist < SLOW_DOWN || (toTarget && Math.hypot(c.state.x - goal.p.x, c.state.z - goal.p.z) < DISMOUNT)) && Math.abs(c.state.speed) < (dist < DISMOUNT ? 1.2 : 0.3)) dismount(P.cops, c);
@@ -6859,7 +6883,7 @@ export class CityScene {
       if (act.fire) this.copFire(cop, dist);
     }
     if (this.updateCopter(dt, target, stars)) seen = true;
-    this.policeSeen = seen && !this.refuge(); // 在聖地園區裡算沒被看到，通緝照規則慢慢退掉（S50）
+    this.policeSeen = seen;
     this.drawPolice(dt);
   }
 
@@ -7537,6 +7561,21 @@ export class CityScene {
     const concrete = KR.side;
     const slope = Math.atan2(D, L);
     const hyp = Math.hypot(D, L);
+    // 路面鋪城裡同一套 Kenney 直路零件（2026-11-04 使用者要求；包裡沒有斜坡零件，直路順著坡斜放）：沿父層的 a 方向拉成 len 長、ROAD 寬，柏油面在 y
+    // 幾何要 clone：clearCity 會釋放 city 群組的幾何
+    const tile = (parent: THREE.Object3D, ew: boolean, len: number, y: number) => {
+      if (!this.roadKit) return;
+      const o = new THREE.Group();
+      o.position.y = y + TILE_Y;
+      o.rotation.y = ew ? 0 : Math.PI / 2;
+      o.scale.set(len, 1, ROAD);
+      for (const km of this.roadKit.straight) {
+        const m = new THREE.Mesh(km.geo.clone(), new THREE.MeshLambertMaterial({ map: km.map, color: km.color }));
+        m.receiveShadow = true;
+        o.add(m);
+      }
+      parent.add(o);
+    };
     for (const u of ups) {
       const ew = u.axis === 'ew';
       // 地下道座標（a 沿下沉方向、b 橫向）→ 世界；尺寸 (沿 a, 高, 沿 b)
@@ -7557,6 +7596,7 @@ export class CityScene {
         else g.rotation.x = -side * slope;
         g.add(new THREE.Mesh(new THREE.BoxGeometry(ew ? hyp : ROAD, T, ew ? ROAD : hyp), new THREE.MeshLambertMaterial({ color: asphalt })));
         (g.children[0] as THREE.Mesh).receiveShadow = true;
+        tile(g, ew, hyp, T / 2);
         this.city.add(g);
         // 坑道兩側的牆：從隧道底到地面上 PARAPET
         for (const b of [-1, 1]) add(L, D + PARAPET, 0.1, mid, (PARAPET - D) / 2, b * (H + 0.05), concrete);
@@ -7564,6 +7604,10 @@ export class CityScene {
         add(0.1, PARAPET, ROAD, side * (H + 0.05), PARAPET / 2, 0, concrete);
       }
       add(ROAD, T, ROAD, 0, -D - T / 2, 0, asphalt); // 隧道底
+      const floor = new THREE.Group();
+      floor.position.set(u.x, -D, u.z);
+      tile(floor, ew, ROAD, 0);
+      this.city.add(floor);
       add(ROAD + 0.2, 0.14, ROAD, 0, -0.08, 0, KR.ceiling); // 隧道天花板（地面從下面看不到，要另外一層）
       for (const b of [-1, 1]) add(ROAD, D, 0.1, 0, -D / 2, b * (H + 0.05), concrete); // 隧道兩側的牆
     }
@@ -8151,7 +8195,7 @@ export class CityScene {
       // 死掉的人不擋（S33）
       if (d) list.push({ x: d.x, z: d.z, r: CAR_RADIUS, under: this.driving!.under && (inTrench(this.unders, d) || inUnderNode(this.unders, d)) });
       // 看詳細面板（暫停）時當一般障礙：車一直等，不會被撞（使用者決定）
-      else if (this.dead === null && !this.aboard) list.push({ x: this.eye.x, z: this.eye.z, r: PLAYER_RADIUS, person: !this.paused });
+      else if (this.dead === null && !this.aboard) list.push({ x: this.eye.x, z: this.eye.z, r: PLAYER_RADIUS, person: !this.paused, under: this.walkUnder });
     }
     for (const p of this.peerPoses('walk', 0)) list.push({ x: p.x, z: p.z, r: PLAYER_RADIUS, person: true });
     for (const p of this.peers.values()) {
