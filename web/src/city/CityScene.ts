@@ -41,6 +41,7 @@ import { lightLamps, makeMazu, makeSansa, type MazuModel } from './sacredModel';
 import { MAX_CANDLES, nearestSeat, PEW_SEATS } from './church';
 import { flickerCandles, lightCandles, makeChurch, type ChurchModel } from './churchModel';
 import { roadDist, siteToWorld, underLowDeck } from './suburbs';
+import { BOARD_RANGE, CAR_GAP as TRAIN_GAP, CAR_LEN as TRAIN_CAR, CARS as TRAIN_CARS, PLATFORM_LEN, railFor, railPose, RAIL_Y, type Rail, TRAIN_H, trainsAt, UNDER_Y } from './rail';
 import { SACRED_SPOTS, spotPath } from './sacredSpots';
 import { NPC_NAMES, npcGreeting, npcPlacement, npcReaction, type NpcEvent } from './npcs';
 import { dressNpc } from './npcModel';
@@ -293,6 +294,7 @@ const HELI_PITCH = [-0.5, 1.2] as const; // 開直升機時滑鼠上下看的範
 const CAR_BOARD_SPEED = 0.5; // 別人的車慢到這個速度以下才上得去（當乘客）
 const PILLAR_EVERY = 5; // 高架橋墩的間距
 const RING_PIER = 0.2; // 環線橋墩擋車的半寬（畫出來的底部）
+const RAIL_CAM = { distance: 7, height: 2.4, ahead: 3 }; // 搭環狀線的追車鏡頭（列車中間往後、往上、看前面多遠）
 const FLASH_MIN = 0.5; // 按一下 H 至少亮多久（秒）：別人每 0.1 秒才收一次狀態
 const HEADLIGHT = { side: 0.2, up: 0.14, front: 0.62, size: 0.7 }; // 大燈離車中心左右、離路面、往前多遠，光暈多大（車身 1.2 × 0.6）
 const PLANE_ENTER = 1.6; // 離小飛機多近可以按 F 上機
@@ -1058,7 +1060,7 @@ export interface CitySceneEvents {
 
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
-export type CarHint = 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'plane' | 'flying' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | null;
+export type CarHint = 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'plane' | 'flying' | 'station' | 'train-wait' | 'train' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -1077,6 +1079,7 @@ interface Decor {
   sz?: number;
   // 繞 y 軸轉幾弧度（房子的牆要朝外）
   ry?: number;
+  rx?: number; // 再繞自己的 x 軸（環狀線的坡：正的是 +z 那頭往下）
   color?: THREE.Color;
 }
 
@@ -1503,8 +1506,13 @@ export class CityScene {
   private riding: { kind: 'heli' | 'car' | 'plane'; pilot: number; seat: number; last: HeliState } | null = null;
   /** 在直升機上（自己開）或當乘客（直升機、汽車）：不能打、不會被撞、不算車流障礙（自己開車另外看 driving） */
   private get aboard() {
-    return this.piloting || !!this.riding || this.flying;
+    return this.piloting || !!this.riding || this.flying || !!this.onRail;
   }
+  // 環狀線（rail.ts）：路線、車站在 city 群組（重建一起清）；trains 是每列車的車廂；
+  // onRail 是自己在 station 那站月台等車（train null）或搭第幾列（下車回到那站入口）
+  private rail: Rail | null = null;
+  private trains: THREE.Object3D[][] = [];
+  private onRail: { station: number; train: number | null } | null = null;
   // 可以開的小飛機（S40-3）：停機坪上一台（不在 city 群組，第一次有機場才放）；flying 是自己在開；wreck 是墜毀後還剩幾秒換一台新的
   // idle：沒人開、停在停機位以外的地方多久了（草地、屋頂走不到，PLANE_RETURN 秒後開回停機位）
   private plane: (SmallPlane & { state: PlaneState; wreck: number | null; standKey: string; idle: number }) | null = null;
@@ -1781,7 +1789,8 @@ export class CityScene {
   /** 自己現在的狀態（S32 送給別人）：飛行中、選點、俯瞰都算 orbit；座標取到小數兩位，沒動時字串一樣、不用重送。 */
   myState(): PeerWire {
     const a = this.avatarName ?? undefined;
-    if (this.mode !== 'walk' || this.flight) return { m: 'orbit', a };
+    // 搭環狀線時當成不在城裡（shortcut：別人看不到車上的你，列車本身每個分頁照時刻表各自畫）
+    if (this.mode !== 'walk' || this.flight || this.onRail) return { m: 'orbit', a };
     const r2 = (n: number) => Math.round(n * 100) / 100;
     const hs = this.piloting && this.heli?.state;
     if (hs) return { m: 'heli', x: r2(hs.x), z: r2(hs.z), h: r2(hs.heading), j: r2(hs.y - this.groundAt(hs)), a };
@@ -2143,7 +2152,17 @@ export class CityScene {
       this.walkArea = this.highway.outer;
       // 落在地下道坑道、路口下層的橋墩不放（橋墩從地面畫起、方框不分高低，會浮在坑道上又擋住坑道）
       this.highway.pillars = this.highway.pillars.filter((p) => !p.city || !(inTrench(this.unders, p) || inUnderNode(this.unders, p)));
+      // 環狀線要避開郊區公路，所以郊區在這裡先算（遊玩模式才有高架）；草地要挖掉引道，addHighway 前就要有
+      const hw = this.highway;
+      const sub = (this.suburbs = suburbsFor(layout, hw));
+      const onBlock = (p: Point) => !!hw.airport?.blocks.some(({ box: q }) => p.x > q.minX - 0.5 && p.x < q.maxX + 0.5 && p.z > q.minZ - 0.5 && p.z < q.maxZ + 0.5);
+      this.rail = railFor(hw, (p) => highwayHeight(hw, p) === null && !onBlock(p) && sub.roads.every((r) => roadDist(r.pts, p) > r.w / 2 + 0.4));
       this.addHighway(this.highway);
+      if (this.rail) {
+        this.addRail(this.rail);
+        this.propBoxes.push(...grow(this.rail.blocks, { x: PLAYER_RADIUS, z: PLAYER_RADIUS }));
+        this.driveBoxes.push(...this.rail.blocks);
+      }
       // 橫貫線（S39）在街道上的橋墩擋人擋車（方框不分高低：在橋面上貼著分隔島也會碰到，所以做得比分隔島外的車道窄）
       const pier = (p: Point, r: number) => ({ minX: p.x - TRUNK_PIER - r, maxX: p.x + TRUNK_PIER + r, minZ: p.z - TRUNK_PIER - r, maxZ: p.z + TRUNK_PIER + r });
       const piers = this.highway.pillars.filter((p) => p.city);
@@ -2161,12 +2180,18 @@ export class CityScene {
       this.updateSignals(0); // 紅綠燈停在固定的燈號
       return this.fitOrbit(fitCamera);
     }
-    this.suburbs = suburbsFor(layout, this.highway);
-    const sb = this.suburbs.bounds;
+    if (!this.highway) {
+      this.suburbs = suburbsFor(layout, null);
+      this.rail = null;
+      this.trains = [];
+      this.onRail = null;
+    }
+    const suburbs = this.suburbs!;
+    const sb = suburbs.bounds;
     const wa = this.walkArea;
     this.walkArea = { minX: Math.min(wa.minX, sb.minX), maxX: Math.max(wa.maxX, sb.maxX), minZ: Math.min(wa.minZ, sb.minZ), maxZ: Math.max(wa.maxZ, sb.maxZ) };
-    this.propBoxes.push(...siteBoxes(this.suburbs, PLAYER_RADIUS));
-    this.driveBoxes.push(...siteBoxes(this.suburbs, 0, 'drive'));
+    this.propBoxes.push(...siteBoxes(suburbs, PLAYER_RADIUS));
+    this.driveBoxes.push(...siteBoxes(suburbs, 0, 'drive'));
     this.placeSuburbs();
     this.placeShotProps(layout);
     this.placeHeli(layout);
@@ -2345,6 +2370,7 @@ export class CityScene {
     this.piloting = false;
     this.flying = false; // 飛機沒人開：在空中的話滑下去
     this.riding = null;
+    this.onRail = null;
     this.tower = null;
     this.sync = null;
     const p = this.outsideDoor(b);
@@ -2808,6 +2834,7 @@ export class CityScene {
     this.piloting = false; // 直升機沒人開：在空中的話會掉下去
     this.flying = false;
     this.riding = null;
+    this.onRail = null;
     if (this.dead !== null) this.revive();
     this.stopAiming();
     this.tower = null;
@@ -2883,7 +2910,7 @@ export class CityScene {
     this.walkBoxes = [...this.buildingBoxes, ...this.propBoxes, ...parked, ...grow(this.underWalls.surface, r)];
     this.walkBoxesUnder = [...this.buildingBoxes, ...this.propBoxes, ...parked, ...grow(this.underWalls.under, r)];
     // 第三人稱鏡頭只被建築和停著的車拉近：路燈桿、樹幹這種細的東西也拉的話，走過去鏡頭會一直撞到背上（審查抓到）
-    this.camBoxes = [...this.buildingBoxes, ...parked, ...(this.suburbs ? siteBoxes(this.suburbs, PLAYER_RADIUS, 'camera') : [])];
+    this.camBoxes = [...this.buildingBoxes, ...parked, ...(this.suburbs ? siteBoxes(this.suburbs, PLAYER_RADIUS, 'camera') : []), ...(this.rail?.towers ?? [])];
   }
 
   // F：開車時下車；走路時上最近的那台車（開著的、停著的都行），那台車離開車流
@@ -2932,7 +2959,9 @@ export class CityScene {
     let hint: CarHint = null;
     if (this.mode === 'walk' && !this.flight && !this.paused) {
       const cleaning = this.cleanHint();
-      hint = this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? 'ride' : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : cleaning ? cleaning : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() ? 'enter' : null;
+      const ride = this.onRail;
+      const stopped = ride?.train != null && trainsAt(this.rail!, Date.now() / 1000)[ride.train]?.stop != null;
+      hint = ride ? (ride.train === null ? 'train-wait' : stopped ? 'train-stop' : 'train') : this.nearStation() !== null ? 'station' : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? 'ride' : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : cleaning ? cleaning : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() ? 'enter' : null;
     }
     if (hint === this.carHint) return;
     this.carHint = hint;
@@ -4187,6 +4216,9 @@ export class CityScene {
   // F：開直升機時下機；直升機旁邊上機；其他照舊上下車（頂樓、空中不能上車）
   private pressF() {
     if (this.flying) return this.leavePlane();
+    if (this.onRail) return this.pressRail();
+    const station = this.nearStation();
+    if (station !== null) return this.enterRail(station);
     if (this.nearPlane()) return this.boardPlane();
     if (this.piloting) return this.leaveHeli();
     if (this.riding) return this.leaveRide();
@@ -5669,7 +5701,7 @@ export class CityScene {
     const a = this.walkArea;
     // 城市範圍挖掉：城裡本來就是地面，地下道的坑道是挖空的，整片鋪過去會從坑道口看到一片草（使用者截圖）
     const out = { minX: a.minX - 200, maxX: a.maxX + 200, minZ: a.minZ - 200, maxZ: a.maxZ + 200 };
-    for (const b of boxMinus(out, this.cityArea ? [this.cityArea] : [])) {
+    for (const b of boxMinus(out, [...(this.cityArea ? [this.cityArea] : []), ...(this.rail?.cuts ?? [])])) {
       const grass = new THREE.Mesh(new THREE.PlaneGeometry(b.maxX - b.minX, b.maxZ - b.minZ), lambert(night ? '#33452b' : '#86a95f'));
       grass.rotation.x = -Math.PI / 2;
       grass.position.set((b.minX + b.maxX) / 2, -0.02, (b.minZ + b.maxZ) / 2);
@@ -7729,7 +7761,7 @@ export class CityScene {
     // 城市以外鋪草地（整片地面是柏油色，不鋪的話俯瞰分不出哪裡能開）；草地與薄的面不投影子（自己投在自己身上有紋路）
     const grass = this.palette === NIGHT ? '#33452b' : '#86a95f';
     const g = hw.airport ? PLANE_ROAM + 30 : 6; // 有機場就鋪到飛機飛得到的範圍外（S40-3：再外面什麼都沒有，飛出去只看到天空色）
-    for (const b of boxMinus({ minX: hw.outer.minX - g, maxX: hw.outer.maxX + g, minZ: hw.outer.minZ - g, maxZ: hw.outer.maxZ + g }, [hw.city])) {
+    for (const b of boxMinus({ minX: hw.outer.minX - g, maxX: hw.outer.maxX + g, minZ: hw.outer.minZ - g, maxZ: hw.outer.maxZ + g }, [hw.city, ...(this.rail?.cuts ?? [])])) {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(b.maxX - b.minX, b.maxZ - b.minZ), lambert(grass));
       m.rotation.x = -Math.PI / 2;
       m.position.set((b.minX + b.maxX) / 2, 0.004, (b.minZ + b.maxZ) / 2);
@@ -7791,6 +7823,273 @@ export class CityScene {
   }
 
   // 郊區機場（S40）：地面（停機坪、下車處是水泥，滑行道、跑道是柏油）、跑道標線、航廈（玻璃帷幕的長方塊）、塔台（柱子加玻璃塔頂）
+  /**
+   * 環狀線（rail.ts）：軌道（每個取樣點一段道床加兩條鋼軌，照坡度斜）、高架橋墩、接地下那段的填土、機場地下段的隧道與車站、
+   * 引道兩側擋土牆、高架站（月台、雨棚、樓梯塔）、機場站地面入口、站名，以及列車（trains，每格 updateTrains 擺）；都在 city 群組。
+   */
+  private addRail(r: Rail) {
+    const lambert = (color: string) => new THREE.MeshLambertMaterial({ color });
+    const night = this.palette === NIGHT;
+    const unit = new THREE.BoxGeometry(1, 1, 1);
+    const concrete: Decor[] = [];
+    const rails: Decor[] = [];
+    const n = r.pts.length;
+    for (let i = 0; i < n; i++) {
+      const a = r.pts[i]!;
+      const b = r.pts[(i + 1) % n]!;
+      const len = Math.hypot(b.x - a.x, b.z - a.z);
+      const ry = Math.atan2(b.x - a.x, b.z - a.z);
+      const rx = -Math.atan2(b.y - a.y, len);
+      const seg = Math.hypot(len, b.y - a.y) + 0.06;
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 };
+      concrete.push({ ...mid, y: mid.y - 0.12, sx: 1.3, sy: 0.24, sz: seg, ry, rx });
+      for (const side of [-0.28, 0.28]) rails.push({ x: mid.x + Math.cos(ry) * side, y: mid.y + 0.03, z: mid.z - Math.sin(ry) * side, sx: 0.05, sy: 0.06, sz: seg, ry, rx });
+      // 接地下那段（離地不到 PILLAR_MIN）：底下整段填實（整段擋人擋車，見 rail.blocks）
+      if (mid.y > 0 && mid.y < 1.7) concrete.push({ ...mid, y: (mid.y - 0.24) / 2, sx: 1.2, sy: Math.max(0.01, mid.y - 0.24), sz: seg, ry });
+    }
+    for (const p of r.pillars) {
+      concrete.push({ x: p.cx, y: (p.y - 0.24) / 2, z: p.cz, sx: 0.36, sy: p.y - 0.24, sz: 0.36 });
+      // 市區的柱子立在外圍道路外，伸一根橫樑到軌道底下
+      const reach = Math.hypot(p.cx - p.x, p.cz - p.z);
+      if (reach > 0.01) concrete.push({ x: (p.x + p.cx) / 2, y: p.y - 0.4, z: (p.z + p.cz) / 2, sx: 0.3, sy: 0.32, sz: reach + 0.3, ry: Math.atan2(p.cx - p.x, p.cz - p.z) });
+    }
+    const grey = lambert('#b8bcc2');
+    this.addDecor(unit, grey, concrete, true);
+    this.addDecor(unit.clone(), lambert('#6b6f75'), rails);
+    // 機場地下段：天花板（地面從下面看不到）、兩側牆、地下車站（比較寬、月台、天花板燈）
+    const slab = (b: { minX: number; maxX: number; minZ: number; maxZ: number }, y0: number, y1: number, mat: THREE.Material) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(b.maxX - b.minX, y1 - y0, b.maxZ - b.minZ), mat);
+      m.position.set((b.minX + b.maxX) / 2, (y0 + y1) / 2, (b.minZ + b.maxZ) / 2);
+      this.city.add(m);
+      return m;
+    };
+    const wall = lambert('#8d9299');
+    const top = -0.05;
+    const low = UNDER_Y - 0.4;
+    // 沿哪個軸：隧道長的那邊
+    const alongX = r.tunnel.maxX - r.tunnel.minX > r.tunnel.maxZ - r.tunnel.minZ;
+    const sideWalls = (b: { minX: number; maxX: number; minZ: number; maxZ: number }, y1: number, mat: THREE.Material) => {
+      const t = 0.12;
+      if (alongX) {
+        slab({ ...b, maxZ: b.minZ, minZ: b.minZ - t }, low, y1, mat);
+        slab({ ...b, minZ: b.maxZ, maxZ: b.maxZ + t }, low, y1, mat);
+      } else {
+        slab({ ...b, maxX: b.minX, minX: b.minX - t }, low, y1, mat);
+        slab({ ...b, minX: b.maxX, maxX: b.maxX + t }, low, y1, mat);
+      }
+    };
+    slab(r.tunnel, top - 0.1, top, wall);
+    sideWalls(r.tunnel, top, wall);
+    const h = r.hall;
+    const hallMat = lambert('#d9dde2');
+    slab(h, top - 0.12, top - 0.02, hallMat);
+    sideWalls(h, top, hallMat);
+    // 車站兩端牆（中間留隧道口）
+    const ends = alongX ? [h.minX, h.maxX] : [h.minZ, h.maxZ];
+    for (const e of ends) {
+      const tb = r.tunnel;
+      const pieces = alongX
+        ? [{ minX: e - 0.06, maxX: e + 0.06, minZ: h.minZ, maxZ: tb.minZ }, { minX: e - 0.06, maxX: e + 0.06, minZ: tb.maxZ, maxZ: h.maxZ }]
+        : [{ minZ: e - 0.06, maxZ: e + 0.06, minX: h.minX, maxX: tb.minX }, { minZ: e - 0.06, maxZ: e + 0.06, minX: tb.maxX, maxX: h.maxX }];
+      for (const b of pieces) if (b.maxX > b.minX && b.maxZ > b.minZ) slab(b, low, top, hallMat);
+    }
+    const lamp = new THREE.MeshBasicMaterial({ color: '#fff7e0' });
+    const airport = r.stations.find((st) => st.under)!;
+    // 月台：照站的位置往月台那側
+    const platform = (st: (typeof r.stations)[number], y: number, mat: THREE.Material) => {
+      const p = railPose(r, st.s);
+      const g = new THREE.Group();
+      g.position.set(p.x, y, p.z);
+      g.rotation.y = p.heading;
+      // 本地 +x 在世界是 (cos h, −sin h)：月台那側是正還是負
+      const sign = Math.sign(st.side.x * Math.cos(p.heading) - st.side.z * Math.sin(p.heading)) || 1;
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.25, PLATFORM_LEN), mat);
+      deck.position.set(sign * 1.25, -0.125, 0);
+      deck.receiveShadow = true;
+      g.add(deck);
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.005, PLATFORM_LEN), lambert('#f2c230'));
+      edge.position.set(sign * 0.75, 0.003, 0);
+      g.add(edge);
+      this.city.add(g);
+      return { g, sign };
+    };
+    const under = platform(airport, UNDER_Y + 0.25, lambert('#c9ccd1'));
+    for (let k = -2; k <= 2; k++) {
+      const l = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.03, 1.2), lamp);
+      l.position.set(under.sign * 0.6, top - 0.14 - UNDER_Y - 0.25, k * 1.8);
+      under.g.add(l);
+    }
+    // 引道兩側擋土牆（從軌道底一路到地面上一點）
+    const cutWall = lambert('#a9adb3');
+    for (const c of r.cuts) sideWalls(c, 0.15, cutWall);
+    // 機場站地面入口：玻璃小亭加屋頂
+    const e = airport.entry;
+    const glass = lambert('#8fb2cf');
+    if (night) glass.emissive.set('#2f4f6e');
+    slab({ minX: e.x - 0.5, maxX: e.x + 0.5, minZ: e.z - 0.5, maxZ: e.z + 0.5 }, 0, 0.75, glass);
+    slab({ minX: e.x - 0.65, maxX: e.x + 0.65, minZ: e.z - 0.65, maxZ: e.z + 0.65 }, 0.75, 0.85, lambert('#2f8a6e'));
+    // 高架站：月台、雨棚與柱子、樓梯塔（從地面到月台）
+    const roofMat = lambert('#e7ebef');
+    const towerMat = lambert('#cfd4da');
+    const green = lambert('#2f8a6e');
+    for (const st of r.stations) {
+      if (st.under) continue;
+      const { g, sign } = platform(st, RAIL_Y + 0.25, lambert('#c9ccd1'));
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(3, 0.1, PLATFORM_LEN + 0.6), roofMat);
+      roof.position.set(sign * 0.75, 1.35, 0);
+      roof.castShadow = true;
+      g.add(roof);
+      const band = new THREE.Mesh(new THREE.BoxGeometry(3.06, 0.06, PLATFORM_LEN + 0.66), green); // 雨棚上面一圈綠邊（從底下看是白的）
+      band.position.set(sign * 0.75, 1.42, 0);
+      g.add(band);
+      for (const z of [-PLATFORM_LEN / 2 + 0.3, 0, PLATFORM_LEN / 2 - 0.3]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.3, 0.08), towerMat);
+        post.position.set(sign * 1.8, 0.65, z);
+        g.add(post);
+      }
+      // 樓梯塔：月台外側、外圍道路外緣外（rail.ts 的 towers 同一塊）
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(1.2, RAIL_Y, 1.4), towerMat);
+      tower.position.set(sign * 2.3, -RAIL_Y / 2, 0);
+      tower.castShadow = true;
+      g.add(tower);
+      // 門在塔的側面（沿線往前那面，rail.ts 的入口在那裡）
+      const sp = railPose(r, st.s);
+      const ahead = Math.sign((st.entry.x - sp.x) * Math.sin(sp.heading) + (st.entry.z - sp.z) * Math.cos(sp.heading)) || 1;
+      const door = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.6, 0.02), lambert('#33404d'));
+      door.position.set(sign * 2.3, -RAIL_Y + 0.3, ahead * 0.71);
+      g.add(door);
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.12, 1.42), green);
+      stripe.position.set(sign * 2.3, -0.4, 0);
+      g.add(stripe);
+    }
+    // 站名：地面入口上方
+    for (const st of r.stations) {
+      const el = document.createElement('div');
+      el.className = 'city-peer-tag';
+      el.textContent = `環狀線 ${st.name}`;
+      const tag = new CSS2DObject(el);
+      tag.position.set(st.entry.x, st.under ? 1.4 : RAIL_Y + 1.8, st.entry.z);
+      this.city.add(tag);
+    }
+    // 列車：每列 TRAIN_CARS 節，白車身、深色車窗帶、綠色腰帶（幾何材質整列共用）
+    const body = new THREE.BoxGeometry(0.95, TRAIN_H - 0.12, TRAIN_CAR);
+    const win = new THREE.BoxGeometry(0.97, 0.22, TRAIN_CAR - 0.3);
+    const belt = new THREE.BoxGeometry(0.97, 0.08, TRAIN_CAR - 0.02);
+    const white = lambert('#f1f3f5');
+    const dark = lambert('#26313d');
+    if (night) dark.emissive.set('#8a7a4a');
+    this.trains = trainsAt(r, 0).map(() =>
+      Array.from({ length: TRAIN_CARS }, () => {
+        const car = new THREE.Group();
+        const b = new THREE.Mesh(body, white);
+        b.position.y = 0.12 + (TRAIN_H - 0.12) / 2;
+        b.castShadow = true;
+        const w = new THREE.Mesh(win, dark);
+        w.position.y = 0.55;
+        const s = new THREE.Mesh(belt, green);
+        s.position.y = 0.33;
+        car.add(b, w, s);
+        car.rotation.order = 'YXZ';
+        this.city.add(car);
+        return car;
+      })
+    );
+  }
+
+  // 列車照電腦時間擺（俯瞰、行走都跑；每個分頁一樣，不用同步）
+  private updateTrains() {
+    const r = this.rail;
+    if (!r) return;
+    trainsAt(r, Date.now() / 1000).forEach((t, k) => {
+      this.trains[k]?.forEach((car, c) => {
+        const p = railPose(r, t.s - TRAIN_CAR / 2 - c * (TRAIN_CAR + TRAIN_GAP));
+        car.position.set(p.x, p.y, p.z);
+        car.rotation.set(-p.pitch, p.heading, 0);
+      });
+    });
+  }
+
+  // 走路時站在哪一站的入口旁（BOARD_RANGE 內）
+  private nearStation(): number | null {
+    const r = this.rail;
+    if (!r || this.mode !== 'walk' || this.aboard || this.driving || this.dead !== null || this.flight || this.tower) return null;
+    const i = r.stations.findIndex((st) => Math.hypot(st.entry.x - this.eye.x, st.entry.z - this.eye.z) < BOARD_RANGE);
+    return i < 0 ? null : i;
+  }
+
+  // F：入口進站等車；等車時離開月台；車停在站上時下車（開著不理）
+  private pressRail() {
+    const ride = this.onRail!;
+    const r = this.rail!;
+    if (ride.train === null) return this.leaveRail(ride.station);
+    const t = trainsAt(r, Date.now() / 1000)[ride.train];
+    if (t?.stop != null) this.leaveRail(t.stop);
+  }
+
+  private enterRail(station: number) {
+    this.stopAiming();
+    this.onRail = { station, train: null };
+    this.heliLook = { yaw: 0, pitch: 0, idle: 0 };
+    this.keys.clear();
+    this.jumpY = this.jumpV = 0;
+    if (this.hovered !== null) this.setHovered(null);
+  }
+
+  // 回到那站的地面入口，面向車站（side 從軌道指向入口；市區站背後就是樓梯塔的門，機場站是航廈那邊）
+  private leaveRail(station: number) {
+    const st = this.rail?.stations[station];
+    this.onRail = null;
+    this.keys.clear();
+    if (!st) return this.settle();
+    const toward = new THREE.Vector3(-st.side.x, 0, -st.side.z);
+    this.standAt(st.entry, this.groundAt(st.entry, 0), toward);
+  }
+
+  // 等車：鏡頭在月台上看列車進站的方向；車停進來就上車。
+  // 搭車：地面以上鏡頭在列車後上方跟著（滑鼠繞著看）；地下段在車頭駕駛座往前看（隧道裡放不下追車鏡頭）
+  private rideTrain() {
+    const r = this.rail;
+    const ride = this.onRail!;
+    const st = r?.stations[ride.station];
+    if (!r || !st) {
+      this.onRail = null;
+      return this.settle();
+    }
+    const all = trainsAt(r, Date.now() / 1000);
+    if (ride.train === null) {
+      const k = all.findIndex((t) => t.stop === ride.station && t.left > 0.5);
+      if (k >= 0) ride.train = k;
+    }
+    const look = this.heliLook;
+    if (ride.train === null) {
+      const p = railPose(r, st.s);
+      const y = p.y + 0.25 + EYE_HEIGHT;
+      this.eye.set(p.x + st.side.x * 1.3, y, p.z + st.side.z * 1.3);
+      const from = railPose(r, st.s - 12);
+      this.camera.position.copy(this.eye);
+      this.camera.lookAt(from.x, from.y + 0.5, from.z);
+    } else {
+      const t = all[ride.train]!;
+      if (t.stop !== null) ride.station = t.stop;
+      const mid = railPose(r, t.s - TRAIN_CAR * 1.5);
+      if (mid.y > -0.2) {
+        const yaw = mid.heading + look.yaw;
+        const d = RAIL_CAM.distance;
+        this.eye.set(mid.x, mid.y + 0.12 + EYE_HEIGHT, mid.z);
+        this.camera.position.set(mid.x - Math.sin(yaw) * d, mid.y + RAIL_CAM.height + look.pitch * 2, mid.z - Math.cos(yaw) * d);
+        this.camera.lookAt(mid.x + Math.sin(mid.heading) * RAIL_CAM.ahead, mid.y + 0.6, mid.z + Math.cos(mid.heading) * RAIL_CAM.ahead);
+        return;
+      }
+      const p = railPose(r, t.s + 0.05); // 車頭外一點：在車廂裡會看到自己車身的面
+      this.eye.set(p.x, p.y + 0.12 + EYE_HEIGHT, p.z);
+      const yaw = p.heading + look.yaw;
+      const pitch = p.pitch - look.pitch * 0.6; // 滑鼠往上是往上看（look.pitch 是追車鏡頭的「往下壓」）
+      const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+      this.camera.position.copy(this.eye);
+      this.camera.lookAt(this.eye.clone().add(dir));
+    }
+  }
+
   private addAirport(ap: Airport) {
     const lambert = (color: string) => new THREE.MeshLambertMaterial({ color });
     const concrete = lambert('#b9b7ae');
@@ -8145,9 +8444,9 @@ export class CityScene {
     const mesh = new THREE.InstancedMesh(geo, mat, items.length);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
-    const up = new THREE.Vector3(0, 1, 0);
+    const e = new THREE.Euler();
     items.forEach((it, i) => {
-      q.setFromAxisAngle(up, it.ry ?? 0);
+      q.setFromEuler(e.set(it.rx ?? 0, it.ry ?? 0, 0, 'YXZ'));
       m.compose(new THREE.Vector3(it.x, it.y, it.z), q, new THREE.Vector3(it.sx ?? 1, it.sy ?? 1, it.sz ?? 1));
       mesh.setMatrixAt(i, m);
       if (it.color) mesh.setColorAt(i, it.color);
@@ -8653,6 +8952,7 @@ export class CityScene {
       if (!this.paused) this.flyPlane(dt); // 看詳細面板、手機時停在半空（同直升機懸停），不然沒人操作一直飛、撞了人在看面板時陣亡（審查抓到）
     }
     else if (this.mode === 'walk' && this.riding) this.rideHeli(dt);
+    else if (this.mode === 'walk' && this.onRail) this.rideTrain();
     else if (this.mode === 'walk' && this.driving) this.driveCar(dt);
     else if (this.mode === 'walk' && this.dead !== null) this.updateDeath(dt);
     else if (this.mode === 'walk' && this.tower) this.updateTower(dt, now);
@@ -8685,6 +8985,7 @@ export class CityScene {
     this.updateHeli(dt);
     this.updatePlane(dt);
     this.updateCollapses();
+    this.updateTrains();
     this.updateGrenades(dt);
     this.updateVends();
     this.updateLots();

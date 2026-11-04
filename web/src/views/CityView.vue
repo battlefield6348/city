@@ -157,12 +157,16 @@ const wanted = ref({ stars: 0, evading: false }); // 通緝（S56）
 const speedoShown = ref(false); // 時速表（S54）在右下角時聊天往上讓開
 let driveHintTimer: ReturnType<typeof setTimeout> | undefined;
 // 開車、開直升機、坐直升機都是在載具上（藏血條與槍）；按鍵說明只在剛上去時顯示一陣子
-const piloting = computed(() => carHint.value === 'drive' || carHint.value === 'pilot' || carHint.value === 'ride' || carHint.value === 'flying');
+const piloting = computed(() => carHint.value === 'drive' || carHint.value === 'pilot' || carHint.value === 'ride' || carHint.value === 'flying' || carHint.value === 'train-wait' || carHint.value === 'train' || carHint.value === 'train-stop');
 const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   enter: '按 F 上車',
   drive: 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · H 閃大燈 · F 下車',
   heli: '按 F 上直升機',
   plane: '按 F 上飛機',
+  station: '按 F 進站搭環狀線',
+  'train-wait': '在月台等車，列車進站會自動上車 · F 離開車站',
+  train: '搭乘環狀線中 · 滑鼠 看四周 · 到站後按 F 下車',
+  'train-stop': '列車停靠中 · 按 F 在這站下車',
   flying: 'W／S 油門 · A／D 轉彎 · 空白鍵 拉起（跑道上要夠快才飛得起來） · Shift 壓低 · 滑鼠 看四周 · F 下機（在空中是跳機）',
   pilot: 'W／S 前進後退 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 滑鼠 看四周 · F 下機（在空中是跳機）',
   ride: '你是乘客 · 滑鼠 看四周 · F 下車（直升機、飛機在空中是跳機）',
@@ -174,7 +178,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   'rite-mat': '按 E 跪拜三拜 · 移動就起身'
 };
 watch(carHint, (h, prev) => {
-  if ((h !== 'drive' && h !== 'pilot' && h !== 'ride' && h !== 'flying') || prev === h) return;
+  if ((h !== 'drive' && h !== 'pilot' && h !== 'ride' && h !== 'flying' && h !== 'train-wait' && h !== 'train' && h !== 'train-stop') || prev === h) return;
   driveHintShown.value = true;
   clearTimeout(driveHintTimer);
   driveHintTimer = setTimeout(() => (driveHintShown.value = false), DRIVE_HINT_MS);
