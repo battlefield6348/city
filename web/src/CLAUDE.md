@@ -15,7 +15,7 @@
 
 - naive-ui 元件逐一 import（例如 `import { NTag } from 'naive-ui'`），沒有全域註冊
 - `@/` 指向本目錄
-- 深色模式：自己寫的樣式不寫死顏色，一律用 `App.vue` 定義的變數——`--iini-page`（頁面底）、`--iini-card`（卡片、列、浮動提示）、`--iini-sunken`（看板欄、Backlog 區塊、程式碼區塊）、`--iini-border`、`--iini-text-muted`、`--iini-text-key`（單號）、`--iini-text-strong`、`--iini-accent`（同 naive-ui primary）、`--iini-type-*`（六種工單類型標籤，淺深色各一組）、`--iini-shadow`、`--iini-overlay`（疊在城市上的圖例）、`--iini-col-status`／`--iini-col-priority`／`--iini-col-points`／`--iini-col-assignee`（S72，列表類畫面的固定欄寬，不分深淺色；改狀態或優先度的名稱要回來看這幾個數字）；naive-ui 元件不用處理，`darkTheme` 會換。例外：3D 城市的街區招牌在兩種模式都是同一個綠底白字
+- 深色模式：自己寫的樣式不寫死顏色，一律用 `App.vue` 定義的變數——`--iini-page`（頁面底）、`--iini-card`（卡片、列、浮動提示）、`--iini-sunken`（看板欄、Backlog 區塊、程式碼區塊）、`--iini-border`、`--iini-text-muted`、`--iini-text-key`（單號）、`--iini-text-strong`、`--iini-accent`（同 naive-ui primary）、`--iini-type-*`（六種工單類型標籤，淺深色各一組）、`--iini-shadow`、`--iini-overlay`（疊在城市上的圖例）、`--iini-header-h`（S75，頁首最小高度，城市頁照它填滿下面的視窗）、`--iini-col-status`／`--iini-col-priority`／`--iini-col-points`／`--iini-col-assignee`（S72，列表類畫面的固定欄寬，不分深淺色；改狀態或優先度的名稱要回來看這幾個數字）；naive-ui 元件不用處理，`darkTheme` 會換。例外：3D 城市的街區招牌在兩種模式都是同一個綠底白字
 - `crypto.randomUUID` 只有 https 或 localhost 才有；內網用 http 部署時不能直接用（`realtime.ts` 有退回亂數的寫法）
 - naive-ui 的 `n-form-item` 標籤沒有用 `<label for>` 綁輸入框，playwright 的 `getByLabel` 找不到；要用 `.n-form-item` 搭配 `.n-form-item-label` 文字定位
 - naive-ui 繁中語系的 `n-popconfirm` 按鈕文字是「確定 / 取消」；選下拉選項要完全比對（「High」會先對到「Highest」）；`innerText` 讀不到 input 的值（日期、標題），要用 `inputValue()`；頁面上有多個下拉時，選項要用 `.n-base-select-option:visible` 找，收起來的選單裡也有同名選項

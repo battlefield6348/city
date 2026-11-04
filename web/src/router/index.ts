@@ -8,6 +8,8 @@ declare module 'vue-router' {
     public?: boolean;
     // 只有 admin 能進入
     admin?: boolean;
+    // 頁面自己填滿頁首以下整個視窗（S75 城市），App 不加內距
+    bleed?: boolean;
   }
 }
 
@@ -24,8 +26,8 @@ const router = createRouter({
     { path: '/board/:key', name: 'board-issue', component: () => import('@/views/BoardView.vue') },
     { path: '/backlog', name: 'backlog', component: () => import('@/views/BacklogView.vue') },
     { path: '/backlog/:key', name: 'backlog-issue', component: () => import('@/views/BacklogView.vue') },
-    { path: '/city', name: 'city', component: () => import('@/views/CityView.vue') },
-    { path: '/city/:key', name: 'city-issue', component: () => import('@/views/CityView.vue') },
+    { path: '/city', name: 'city', component: () => import('@/views/CityView.vue'), meta: { bleed: true } },
+    { path: '/city/:key', name: 'city-issue', component: () => import('@/views/CityView.vue'), meta: { bleed: true } },
     { path: '/members', name: 'members', component: () => import('@/views/MembersView.vue'), meta: { admin: true } },
     { path: '/tokens', name: 'tokens', component: () => import('@/views/TokensView.vue') },
     { path: '/api-docs', name: 'api-docs', component: () => import('@/views/ApiDocsView.vue') }

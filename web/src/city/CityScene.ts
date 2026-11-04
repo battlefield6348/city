@@ -1018,6 +1018,8 @@ function disposeModels(set: ModelSet) {
 export type CityMode = 'orbit' | 'choose' | 'walk';
 
 export interface CitySceneEvents {
+  // 模型載入進度（S75）：done／total 組，載入失敗的也算完成；建構時就會開始發
+  loading: (done: number, total: number) => void;
   // 點到建築（單號）；點到空白處給 null
   pick: (key: string | null) => void;
   // 滑過建築時給 tooltip 用的資料與容器內座標；離開建築給 null
@@ -1634,12 +1636,21 @@ export class CityScene {
     this.loadKits();
   }
 
+  // 模型載入進度（S75 載入畫面）：每組模型（不管成功失敗）算一份，完成時已經用它重建好城市
+  private loadDone = 0;
+  private loadTotal = 0;
+  private track(job: Promise<unknown>) {
+    this.loadTotal++;
+    this.events.loading(this.loadDone, this.loadTotal);
+    void job.finally(() => !this.disposed && this.events.loading(++this.loadDone, this.loadTotal));
+  }
+
   // 載入建築模型與街景裝飾，各自完成後用目前的佈局重建；兩組分開載入，裝飾失敗不會讓建築退回方塊
   private loadKits() {
     const loader = new GLTFLoader();
     const names = Object.keys(MODELS);
     const kinds = Object.keys(DECOR_MODELS) as DecorKind[];
-    Promise.all(names.map((n) => loadMeshes(loader, `${KIT_URLS[MODELS[n]!.kit]}${n}.glb`)))
+    this.track(Promise.all(names.map((n) => loadMeshes(loader, `${KIT_URLS[MODELS[n]!.kit]}${n}.glb`)))
       .then((loaded) => {
         const meshes = Object.fromEntries(names.map((n, i) => [n, loaded[i]!]));
         // 每個 kit 拿第一個模型的色票（同一包共用同一張）把點綴色格換成白色（保留明暗），顏色交給 shader 逐棟乘
@@ -1658,14 +1669,14 @@ export class CityScene {
         }
         this.useKit({ meshes, accents }, disposeModels, (m) => (this.models = m));
       })
-      .catch((err) => console.error('建築模型載入失敗，改畫方塊', err));
-    Promise.all(kinds.map((k) => loadMeshes(loader, DECOR_URL + DECOR_MODELS[k].file)))
+      .catch((err) => console.error('建築模型載入失敗，改畫方塊', err)));
+    this.track(Promise.all(kinds.map((k) => loadMeshes(loader, DECOR_URL + DECOR_MODELS[k].file)))
       .then((decor) => this.useKit(Object.fromEntries(kinds.map((k, i) => [k, decor[i]!])) as DecorKit, disposeKit, (k) => (this.decorKit = k)))
-      .catch((err) => console.error('街景裝飾模型載入失敗，不畫樹', err));
+      .catch((err) => console.error('街景裝飾模型載入失敗，不畫樹', err)));
     const tiles = Object.keys(ROAD_TILES) as (keyof RoadKit)[];
-    Promise.all(tiles.map((k) => loadMeshes(loader, `${ROAD_URL}${ROAD_TILES[k]}.glb`)))
+    this.track(Promise.all(tiles.map((k) => loadMeshes(loader, `${ROAD_URL}${ROAD_TILES[k]}.glb`)))
       .then((all) => this.useKit(Object.fromEntries(tiles.map((k, i) => [k, all[i]!])) as RoadKit, disposeKit, (k) => (this.roadKit = k)))
-      .catch((err) => console.error('街道零件載入失敗，照舊畫標線', err));
+      .catch((err) => console.error('街道零件載入失敗，照舊畫標線', err)));
     // 遊玩模式關閉（S52）：城市只畫靜態街景，車、飛機、零食、販賣機的模型都不載（沒有 carKit 就不建車流）
     if (!PLAY) return;
     // 摩托車載入失敗只是沒有摩托車（停車點照樣有，但看不到），不拖累汽車
@@ -1673,10 +1684,10 @@ export class CityScene {
       .then(fitVehicle(Math.PI, 2 * MOTO.body.len))
       .catch((err) => (console.error('摩托車模型載入失敗', err), null));
     const car = (m: string) => loadMeshes(loader, `${POLY_URL}${m}.glb`).then(fitVehicle(0, CAR_LENGTH[m]!));
-    Promise.all([...CAR_MODELS.map(car), moto])
+    this.track(Promise.all([...CAR_MODELS.map(car), moto])
       .then((all) => this.useKit(Object.fromEntries(VEHICLES.flatMap((m, i) => (all[i] ? [[m, all[i]]] : []))), disposeKit, (k) => (this.carKit = k)))
-      .catch((err) => console.error('車的模型載入失敗，路上不畫車', err));
-    Promise.all(['helicopter', 'jet'].map((n) => loadMeshes(loader, `${POLY_URL}${n}.glb`)))
+      .catch((err) => console.error('車的模型載入失敗，路上不畫車', err)));
+    this.track(Promise.all(['helicopter', 'jet'].map((n) => loadMeshes(loader, `${POLY_URL}${n}.glb`)))
       .then(([h, j]) => {
         const kit = { heli: heliKit(h!), plane: smallPlaneKit(j!) };
         // 直升機、小飛機只建一次，已經放上去的就地換模型
@@ -1685,13 +1696,13 @@ export class CityScene {
           this.swapAircraft();
         });
       })
-      .catch((err) => console.error('飛機模型載入失敗，照舊用基本幾何拼的', err));
+      .catch((err) => console.error('飛機模型載入失敗，照舊用基本幾何拼的', err)));
     // 武器模型：載好後重建（武器店櫃台的槍跟著換），手上的槍下一格 swapHeld 換成模型；失敗照舊用方塊
     const guns = Object.keys(GUN_MODELS) as HeldKind[];
-    Promise.all(guns.map((g) => loadMeshes(loader, `${POLY_URL}${GUN_MODELS[g]!.file}.glb`).then((m) => fitGun(g, m))))
+    this.track(Promise.all(guns.map((g) => loadMeshes(loader, `${POLY_URL}${GUN_MODELS[g]!.file}.glb`).then((m) => fitGun(g, m))))
       .then((all) => this.useKit(Object.fromEntries(guns.map((g, i) => [g, all[i]!])), disposeKit, (k) => (gunKit = k)))
-      .catch((err) => console.error('武器模型載入失敗，照舊用方塊', err));
-    Promise.all(SNACK_KINDS.map((k) => loadMeshes(loader, `${SNACK_URL}${SNACK_MODELS[k]}.glb`)))
+      .catch((err) => console.error('武器模型載入失敗，照舊用方塊', err)));
+    this.track(Promise.all(SNACK_KINDS.map((k) => loadMeshes(loader, `${SNACK_URL}${SNACK_MODELS[k]}.glb`)))
       .then((snacks) => {
         // 零食是撿到、掉出來時才建模型，不用重建城市
         const kit = Object.fromEntries(SNACK_KINDS.map((k, i) => [k, snacks[i]!])) as SnackKit;
@@ -1699,9 +1710,9 @@ export class CityScene {
         fitSnackKit(kit);
         this.snackKit = kit;
       })
-      .catch((err) => console.error('零食模型載入失敗，改用基本幾何', err));
+      .catch((err) => console.error('零食模型載入失敗，改用基本幾何', err)));
     // 警察（S56-2）：模板載好就好（換制服色票、戴帽子），出動時才複製
-    Promise.all(COP_AVATARS.map((a) => loader.loadAsync(avatarModelUrl(a))))
+    this.track(Promise.all(COP_AVATARS.map((a) => loader.loadAsync(avatarModelUrl(a))))
       .then((all) => {
         if (this.disposed) return all.forEach((g) => disposeObject(g.scene));
         this.copKit = all.map((g) => {
@@ -1710,22 +1721,22 @@ export class CityScene {
           return { scene: g.scene, clips: g.animations, scale };
         });
       })
-      .catch((err) => console.error('警察模型載入失敗', err));
+      .catch((err) => console.error('警察模型載入失敗', err)));
     // 居民（S53）：模板載好就好，角色在 updateResidents 用到時才複製，不用重建城市
-    Promise.all(AVATARS.map((a) => loader.loadAsync(avatarModelUrl(a))))
+    this.track(Promise.all(AVATARS.map((a) => loader.loadAsync(avatarModelUrl(a))))
       .then((all) => {
         if (this.disposed) return all.forEach((g) => disposeObject(g.scene));
         this.resKit = all.map((g) => ({ scene: g.scene, clips: g.animations, scale: AVATAR_HEIGHT / new THREE.Box3().setFromObject(g.scene).getSize(new THREE.Vector3()).y }));
         this.placeNpcs();
       })
-      .catch((err) => console.error('居民模型載入失敗，城裡沒有居民', err));
-    loadMeshes(loader, VEND_URL)
+      .catch((err) => console.error('居民模型載入失敗，城裡沒有居民', err)));
+    this.track(loadMeshes(loader, VEND_URL)
       .then((meshes) => {
         if (this.disposed) return disposeKit({ meshes });
         this.vendKit = meshes;
         this.placeVends();
       })
-      .catch((err) => console.error('販賣機模型載入失敗，改畫方塊', err));
+      .catch((err) => console.error('販賣機模型載入失敗，改畫方塊', err)));
   }
 
   /**

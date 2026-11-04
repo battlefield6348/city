@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import {
   NButton,
   NConfigProvider,
@@ -26,6 +26,7 @@ const themeOverrides: GlobalThemeOverrides = { Tag: { borderRadius: '5px' } };
 
 const auth = useAuthStore();
 const router = useRouter();
+const route = useRoute();
 const theme = useThemeStore();
 
 // 深色：naive-ui 元件換 darkTheme；自己寫的樣式用 <html data-theme> 切換下面 :root 的顏色變數
@@ -87,7 +88,7 @@ watch(
             <user-menu v-if="auth.user" />
           </div>
         </n-layout-header>
-        <n-layout-content content-style="padding: 24px">
+        <n-layout-content :content-style="route.meta.bleed ? 'padding: 0' : 'padding: 24px'">
           <router-view />
         </n-layout-content>
       </n-layout>
@@ -105,6 +106,7 @@ watch(
   --iini-col-priority: 98px;
   --iini-col-points: 36px;
   --iini-col-assignee: 90px;
+  --iini-header-h: 52px; /* 頁首高度（S75：城市頁照它填滿下面的視窗） */
   --iini-page: #ffffff; /* 頁面底色（看板固定的欄位標題列要跟它一樣） */
   --iini-card: #ffffff; /* 卡片、列、浮動提示 */
   --iini-sunken: #f4f5f7; /* 看板欄、Backlog 區塊、程式碼區塊 */
@@ -174,7 +176,18 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 24px;
+  box-sizing: border-box;
+  min-height: var(--iini-header-h); /* 窄螢幕擠不下時寧可長高、不切掉 */
+  padding: 0 24px;
+}
+@media (max-width: 600px) {
+  .header {
+    padding: 0 12px;
+  }
+  .nav {
+    flex-wrap: wrap;
+    gap: 0 12px;
+  }
 }
 .nav {
   display: flex;
@@ -184,6 +197,7 @@ body {
 .nav a {
   color: inherit;
   text-decoration: none;
+  white-space: nowrap;
 }
 .nav a.router-link-active:not(.brand) {
   color: var(--iini-accent);

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { NButton, NDrawer, NDrawerContent, NSelect, NSpace, NSpin, useMessage } from 'naive-ui';
+import { NButton, NDrawer, NDrawerContent, NSelect, NSpin, useMessage } from 'naive-ui';
 
 import { api } from '@/api/client';
 import { STATUS_LABELS, TYPE_LABELS, type IssueDetail, type IssueSummary } from '@/api/issues';
@@ -61,6 +61,14 @@ const message = useMessage();
 const issues = ref<IssueSummary[]>([]);
 const sprints = ref<Sprint[]>([]);
 const loading = ref(false);
+// 載入畫面（S75）：工單第一次抓完（成功失敗都算）而且場景的模型都載完才收起來，之後不再出現
+const issuesReady = ref(false);
+const kits = ref({ done: 0, total: 0 });
+const booted = ref(false);
+const bootProgress = computed(() => (kits.value.done + (issuesReady.value ? 1 : 0)) / (kits.value.total + 1));
+watch([issuesReady, kits], () => {
+  if (issuesReady.value && kits.value.total > 0 && kits.value.done >= kits.value.total) booted.value = true;
+});
 const host = ref<HTMLDivElement | null>(null);
 const scene = shallowRef<CityScene | null>(null);
 
@@ -115,6 +123,7 @@ async function load(fitCamera: boolean) {
     if (seq === loadSeq) message.error((e as Error).message);
   } finally {
     if (seq === loadSeq) loading.value = false;
+    issuesReady.value = true;
   }
 }
 
@@ -236,6 +245,7 @@ watch(
 
 onMounted(async () => {
   scene.value = new CityScene(host.value!, {
+    loading: (done, total) => (kits.value = { done, total }),
     pick: (key) => key && router.push({ name: 'city-issue', params: { key } }),
     hover: (b, x, y) => (tip.value = b ? { b, x, y } : null),
     mode: (m, l) => {
@@ -752,21 +762,8 @@ onBeforeUnmount(offChange);
 
 <template>
   <div class="city-page">
-    <n-space justify="space-between" align="center" class="bar">
-      <div>
-        <h2 style="margin: 0">城市</h2>
-        <span class="muted">
-          {{ districtCount }} 個街區{{ hasUnsorted ? '＋未分類' : '' }} · 顯示 {{ shown }} / {{ layout.buildings.length }} 棟 · 拖曳旋轉、滾輪縮放、點建築看單{{ PLAY ? '、Q 或右上角走進城市、Enter 聊天' : '' }} ·
-          <router-link :to="{ name: 'issues' }">改用清單</router-link>
-        </span>
-      </div>
-      <n-space>
-        <n-select v-model:value="sprintFilter" :options="sprintOptions" clearable placeholder="全部 Sprint" style="width: 200px" />
-        <n-select v-model:value="assigneeFilter" :options="assigneeOptions" :render-label="renderPersonLabel" clearable filterable placeholder="全部負責人" style="width: 160px" />
-      </n-space>
-    </n-space>
-
-    <n-spin :show="loading" class="stage-wrap">
+    <!-- 第一次載入由下面的載入畫面蓋住；之後即時同步重抓才用轉圈 -->
+    <n-spin :show="loading && booted" class="stage-wrap">
       <div ref="host" class="stage" :class="{ 'stage--dead': dead, 'stage--elevator': riding, 'stage--immersive': immersive }" data-testid="city-stage">
         <!-- 朗讀區一直都在、只換文字：v-if 整塊插進來時大部分螢幕閱讀器不念 -->
         <div class="sr-only" aria-live="assertive">{{ dead ? `${deathCause === 'fall' ? '你摔死了' : '你倒下了'}，4 秒後在旁邊的人行道復活` : '' }}</div>
@@ -948,6 +945,18 @@ onBeforeUnmount(offChange);
         <city-wanted v-if="PLAY" :stars="wanted.stars" :evading="wanted.evading" />
         <city-kill-feed v-if="PLAY" :lines="killLines" />
 
+        <!-- 左上角（S75 城市填滿視窗，標題列拿掉）：俯瞰時篩選與統計，下面接在線名單 -->
+        <div class="top-left">
+          <div v-if="cityMode === 'orbit'" class="city-bar" data-testid="city-bar">
+            <div class="city-filters">
+              <n-select v-model:value="sprintFilter" :options="sprintOptions" clearable placeholder="全部 Sprint" size="small" style="width: 180px" />
+              <n-select v-model:value="assigneeFilter" :options="assigneeOptions" :render-label="renderPersonLabel" clearable filterable placeholder="全部負責人" size="small" style="width: 150px" />
+            </div>
+            <span class="city-stats">
+              {{ districtCount }} 個街區{{ hasUnsorted ? '＋未分類' : '' }} · 顯示 {{ shown }} / {{ layout.buildings.length }} 棟 · 拖曳旋轉、滾輪縮放、點建築看單{{ PLAY ? '、Q 或右上角走進城市、Enter 聊天' : '' }} ·
+              <router-link :to="{ name: 'issues' }">改用清單</router-link>
+            </span>
+          </div>
         <aside v-if="roster.length" class="online" aria-label="在線" data-testid="city-online">
           <div class="legend-title">在線 {{ roster.length }} 人</div>
           <div v-for="r in roster" :key="r.id" class="online-row">
@@ -965,11 +974,24 @@ onBeforeUnmount(offChange);
             </button>
           </div>
         </aside>
+        </div>
 
         <!-- 走路時左下角換成小地圖，圖例在手機的「圖例」分頁 -->
         <aside v-if="cityMode !== 'walk'" class="legend" aria-label="圖例">
           <city-legend />
         </aside>
+
+        <!-- 載入畫面（S75）：第一次進城市時工單與模型都還沒好，蓋住整個城市，不然會停在城市上空看方塊一個個換成模型 -->
+        <transition name="boot">
+          <div v-if="!booted" class="boot" role="status" data-testid="city-loading">
+            <div class="boot-skyline" aria-hidden="true">
+              <span v-for="i in 7" :key="i" :style="{ '--i': i }" />
+            </div>
+            <div class="boot-title">城市建設中…</div>
+            <div class="boot-bar" aria-hidden="true"><span :style="{ width: `${Math.round(bootProgress * 100)}%` }" /></div>
+            <div class="boot-step">{{ issuesReady ? `載入模型 ${kits.done} / ${kits.total}` : '讀取工單' }}</div>
+          </div>
+        </transition>
       </div>
     </n-spin>
   </div>
@@ -1013,18 +1035,52 @@ onBeforeUnmount(offChange);
 .city-page {
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 48px - 48px);
+  /* S75 填滿頁首以下的視窗（路由 meta.bleed，App 不加內距）；--iini-header-h 是頁首高度 */
+  height: calc(100vh - var(--iini-header-h));
   min-height: 480px;
 }
-.bar {
-  margin-bottom: 12px;
+/* 左上角一欄：俯瞰時的篩選與統計、在線名單，上下接著排 */
+.top-left {
+  position: absolute;
+  z-index: 2;
+  left: 12px;
+  top: 12px;
+  max-width: calc(100% - 24px - 260px); /* 右邊留給「走進城市」、聲音按鈕與通緝星星 */
+  max-height: 60%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  pointer-events: none;
 }
-.muted {
+.city-bar {
+  pointer-events: auto;
+  background: var(--iini-overlay);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.city-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.city-stats {
   color: var(--iini-text-muted);
   font-size: 12px;
+  max-width: 480px;
 }
-.muted a {
+.city-stats a {
   color: var(--iini-accent);
+}
+/* 窄畫面：右上角的按鈕那排擠掉左上角的空間，篩選改排到按鈕下面 */
+@media (max-width: 640px) {
+  .top-left {
+    top: 52px;
+    max-width: calc(100% - 24px);
+  }
 }
 .stage-wrap {
   flex: 1;
@@ -1036,7 +1092,6 @@ onBeforeUnmount(offChange);
 .stage {
   position: relative;
   height: 100%;
-  border-radius: 8px;
   overflow: hidden;
 }
 .tip {
@@ -1358,7 +1413,77 @@ onBeforeUnmount(offChange);
   color: #fff;
   font-weight: 700;
 }
+.boot {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: var(--iini-page);
+  color: var(--iini-text-strong);
+}
+/* 七棟樓輪流長高再縮回去，像城市一棟棟蓋起來 */
+.boot-skyline {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 72px;
+}
+.boot-skyline span {
+  width: 14px;
+  height: 100%;
+  border-radius: 2px 2px 0 0;
+  background: var(--iini-accent);
+  opacity: calc(0.45 + var(--i) * 0.07);
+  transform-origin: bottom;
+  animation: boot-rise 1.4s ease-in-out calc(var(--i) * 0.12s) infinite alternate;
+}
+@keyframes boot-rise {
+  from {
+    transform: scaleY(0.15);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+.boot-title {
+  font-size: 16px;
+  font-weight: 600;
+}
+.boot-bar {
+  width: 220px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--iini-sunken);
+  overflow: hidden;
+}
+.boot-bar span {
+  display: block;
+  height: 100%;
+  background: var(--iini-accent);
+  transition: width 0.3s;
+}
+.boot-step {
+  font-size: 12px;
+  color: var(--iini-text-muted);
+}
+.boot-leave-active {
+  transition: opacity 0.5s;
+}
+.boot-leave-to {
+  opacity: 0;
+}
 @media (prefers-reduced-motion: reduce) {
+  .boot-skyline span {
+    animation: none;
+    transform: scaleY(0.6);
+  }
+  .boot-leave-active {
+    transition: none;
+  }
   .wasted-band,
   .wasted-text {
     animation-duration: 0.01s;
@@ -1386,11 +1511,7 @@ onBeforeUnmount(offChange);
   pointer-events: none;
 }
 .online {
-  position: absolute;
-  z-index: 2;
-  left: 12px;
-  top: 12px;
-  max-height: 40%;
+  min-height: 0;
   overflow: hidden;
   background: var(--iini-overlay);
   border-radius: 8px;
