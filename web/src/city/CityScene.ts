@@ -1514,9 +1514,13 @@ export class CityScene {
   // 當乘客（S35）：直升機或別人開的車；駕駛的連線編號（直升機沒人在開時 −1）、座位、上一格載具的位置（下車、跳機從這裡算）
   // S64 起也能坐別人開的小飛機（kind 'plane'）
   private riding: { kind: 'heli' | 'car' | 'plane'; pilot: number; seat: number; last: HeliState } | null = null;
-  /** 在直升機上（自己開）或當乘客（直升機、汽車）：不能打、不會被撞、不算車流障礙（自己開車另外看 driving） */
+  /** 在直升機上（自己開）或當乘客（直升機、汽車）、在環狀線車站或車廂裡：不會被撞、不算車流障礙（自己開車另外看 driving） */
   private get aboard() {
-    return this.piloting || !!this.riding || this.flying || !!this.railWalk;
+    return this.inVehicle || !!this.railWalk;
+  }
+  /** 開飛的、當乘客：不能打、不畫手上的槍；環狀線車站、車廂裡照常能用武器（2026-11-04 使用者要求） */
+  private get inVehicle() {
+    return this.piloting || !!this.riding || this.flying;
   }
   // 環狀線（rail.ts）：路線、車站在 city 群組（重建一起清）；trains 是每列車的車廂
   private rail: Rail | null = null;
@@ -4904,7 +4908,7 @@ export class CityScene {
   // 能打人、被打的狀態：走路中（不是開車、飛行、看面板、死掉）
   // 搭電梯、空中（S36）不能打也不會被打；頂樓可以（2026-11-03 使用者要求：頂樓也能跑跳、開槍）
   private canFight() {
-    return this.mode === 'walk' && !this.driving && !this.aboard && !this.flight && !this.paused && this.dead === null && (!this.tower || this.tower.phase === 'roof') && !this.inSanctuary();
+    return this.mode === 'walk' && !this.driving && !this.inVehicle && !this.flight && !this.paused && this.dead === null && (!this.tower || this.tower.phase === 'roof') && !this.inSanctuary();
   }
 
   // 站在郊區平台上（S38）：安全區，不能打、不會受傷、車撞不到
@@ -5524,7 +5528,7 @@ export class CityScene {
 
   // 手上的槍：換槍時換模型；第一人稱在鏡頭右下角、第三人稱在角色右手附近；開車、死掉、狙擊鏡開著時不畫
   private updateHeld() {
-    const gun = this.weapon === 'punch' || this.mode !== 'walk' || this.driving || this.aboard || this.dead !== null || this.inSanctuary() ? null : this.weapon;
+    const gun = this.weapon === 'punch' || this.mode !== 'walk' || this.driving || this.inVehicle || this.dead !== null || this.inSanctuary() ? null : this.weapon;
     const h = (this.held = swapHeld(this.scene, this.held, gun));
     if (!h) return;
     h.obj.visible = !this.scoped && !this.flight;
@@ -6569,7 +6573,7 @@ export class CityScene {
     else if (e.code === 'KeyV' && !this.flight) this.thirdPerson = !this.thirdPerson;
     else if (e.code === 'KeyF' && !this.flight) this.pressF();
     // 搭電梯（S36）：E 是 S35 的開單，使用者決定電梯改按 R；不在門口、頂樓的電梯口時 R 是換彈匣
-    else if (e.code === 'KeyR' && !this.flight && !this.driving && !this.aboard) {
+    else if (e.code === 'KeyR' && !this.flight && !this.driving && !this.inVehicle) {
       if (!this.useElevator()) this.startReload();
     }
     // 換武器（S35-3）：按住 Tab 開選盤（鏡頭不轉，滑鼠移動是選格子）；1～4 快捷鍵使用者要拿掉，統一用選盤
@@ -8220,9 +8224,9 @@ export class CityScene {
       this.eye.copy(car.localToWorld(new THREE.Vector3(w.x, FLOOR + EYE_HEIGHT, zOf(w.a, c))));
       floor = this.eye.y - EYE_HEIGHT;
     }
-    // 鏡頭：第一人稱在眼睛；第三人稱在後面近一點（車站在雨棚、天花板底下；車廂裡夾在車廂內）
+    // 鏡頭：第一人稱與狙擊鏡在眼睛；第三人稱在後面近一點（車站在雨棚、天花板底下；車廂裡夾在車廂內）
     const cam = this.eye.clone();
-    if (this.thirdPerson) {
+    if (this.thirdPerson && !this.scoped) {
       const right = new THREE.Vector3(-look.z, 0, look.x).normalize();
       cam.addScaledVector(look, w.kind === 'train' ? -1.1 : -RAIL_THIRD).addScaledVector(right, w.kind === 'train' ? 0.1 : THIRD_SHOULDER);
       if (this.railWalk?.kind === 'train') {
@@ -8238,13 +8242,15 @@ export class CityScene {
       }
     }
     this.camera.position.copy(cam);
-    const fov = walkFov(this.camera.aspect);
+    const fov = this.scoped ? SCOPE_FOV : walkFov(this.camera.aspect);
     if (this.camera.fov !== fov) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
     }
     this.firstPerson = !this.thirdPerson;
-    this.myPose = !move ? 'idle' : running ? 'sprint' : 'walk';
+    const since = performance.now() / 1000 - this.attackAt;
+    const attacking = isGun(this.weapon) ? since < SHOOT_SECONDS && 'shoot' : since < PUNCH_SECONDS && 'punch';
+    this.myPose = attacking || (!move ? 'idle' : running ? 'sprint' : 'walk');
     this.updateAvatar(move, dt);
   }
 
