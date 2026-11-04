@@ -38,6 +38,7 @@ import IssueSearchMenu from '@/issues/IssueSearchMenu.vue';
 import IssueLabelsSelect from '@/issues/IssueLabelsSelect.vue';
 import PersonLabel from '@/issues/PersonLabel.vue';
 import { renderPriorityOption, renderStatusOption } from '@/issues/issueSelectLabels';
+import { copyText } from '@/clipboard';
 import IssueLinkSelect from '@/issues/IssueLinkSelect.vue';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueAttachments from '@/issues/IssueAttachments.vue';
@@ -96,26 +97,8 @@ watch(() => props.issueKey, key => {
 async function copyLink() {
   if (!issue.value) return;
   const url = new URL(router.resolve({ name: 'issue-full', params: { key: issue.value.key } }).href, window.location.origin).href;
-  try {
-    if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable');
-    await navigator.clipboard.writeText(url);
-    message.success('已複製工單連結');
-    return;
-  } catch { /* 內網 HTTP 沒有 Clipboard API，或瀏覽器拒絕寫入時用舊式複製 */ }
-  const input = document.createElement('textarea');
-  input.value = url;
-  input.style.position = 'fixed';
-  input.style.opacity = '0';
-  document.body.appendChild(input);
-  try {
-    input.select();
-    if (!document.execCommand('copy')) throw new Error('copy failed');
-    message.success('已複製工單連結');
-  } catch {
-    window.prompt('請複製工單連結', url);
-  } finally {
-    input.remove();
-  }
+  if (await copyText(url)) message.success('已複製工單連結');
+  else window.prompt('請複製工單連結', url); // 連舊式複製都不行時，讓使用者自己複製
 }
 
 function returnToPanel() {

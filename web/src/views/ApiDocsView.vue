@@ -2,6 +2,7 @@
 import { NButton, NSpace, useMessage } from 'naive-ui';
 
 import { renderMarkdown } from '@/issues/markdown';
+import { copyText } from '@/clipboard';
 // 內容只維護 repo 的 docs/api.md 這一份，build 時讀進來（正式環境的 build context 是 repo 根目錄，見 deploy/web.Dockerfile）
 import raw from '../../../docs/api.md?raw';
 
@@ -14,13 +15,8 @@ const html = renderMarkdown(source);
 
 // 網址打開的是前端頁面，AI 抓不到內容；要給 AI 就複製或下載 Markdown 原文
 async function copy() {
-  try {
-    // http 部署（非 localhost）沒有 clipboard API
-    await navigator.clipboard.writeText(source);
-    message.success('已複製全文，可以直接貼給 AI');
-  } catch {
-    message.warning('無法自動複製，請改用「下載」');
-  }
+  if (await copyText(source)) message.success('已複製全文，可以直接貼給 AI');
+  else message.warning('無法自動複製，請改用「下載」');
 }
 
 function download() {

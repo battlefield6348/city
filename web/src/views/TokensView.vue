@@ -21,6 +21,7 @@ import {
 
 import { api } from '@/api/client';
 import type { ApiToken } from '@/api/types';
+import { copyText } from '@/clipboard';
 import { useAuthStore } from '@/stores/auth';
 
 const auth = useAuthStore();
@@ -83,13 +84,8 @@ async function save() {
 }
 
 async function copy() {
-  try {
-    // http 部署（非 localhost）沒有 clipboard API，退回手動選取
-    await navigator.clipboard.writeText(created.value!);
-    message.success('已複製');
-  } catch {
-    message.warning('無法自動複製，請手動選取上面的 token 複製');
-  }
+  if (await copyText(created.value!)) message.success('已複製');
+  else message.warning('無法自動複製，請手動選取上面的 token 複製');
 }
 
 async function revoke(t: ApiToken) {

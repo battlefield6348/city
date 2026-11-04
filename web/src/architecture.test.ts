@@ -78,6 +78,13 @@ const RULES: Rule[] = [
     baseline: []
   },
   {
+    name: '複製到剪貼簿要用 copyText',
+    pattern: /navigator\.clipboard|execCommand\s*\(\s*['"]copy['"]/,
+    fix: '改用 copyText(text)（@/clipboard）：內網 HTTP 沒有 Clipboard API，自己呼叫 navigator.clipboard 會整個失敗，自己寫舊式複製又很容易「提示成功但其實沒複製」',
+    allowedIn: { 'clipboard.ts': '共用函式本身' },
+    baseline: []
+  },
+  {
     name: '列的欄寬要用共用變數 var(--iini-col-*)，不要在各頁寫死 px',
     // 選擇器是這幾個欄位 class，區塊裡有寫死 px 的 width、flex-basis 或 flex 簡寫（min-width／max-width 不算，那是別的用途）
     pattern: /\.(status|points|child-status|priority-editor|assignee)\s*\{[^}]*(?:(?<![-\w])(?:width|flex-basis)\s*:\s*\d+px|\bflex\s*:\s*\d+\s+\d+\s+\d+px)/,
