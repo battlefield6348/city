@@ -52,7 +52,7 @@ import { cleaningLine, cleaningMood, dirtSpots, finished, MOOD_EMOJI, pileNear, 
 import { pyramidSandAt } from './roadPyramid';
 import { jiaoCups, jiaoOf, ritePose, JIAO_LANDED, JIAO_RELEASE, newSeed, PAPER_IN, PAPER_LAST, packRite, RITE_SPOTS, riteOver, SPOT_RANGE, spotWorld, type Rite, type RiteKind, type RiteSpot, type SpotId } from './rites';
 import { addRiteMats, makeBroom, poseRite } from './riteModel';
-import { GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, MAG, MAX_HP, PICK_RANGE, PUNCH_RANGE, punchTarget, regen, hurt, RELOAD, shotTarget, WEAPONS, wheelSlot, type Gun, type Hit, type Weapon, isGun, isExplosive, type HeldKind, type Shot, type ShotWire } from './combat';
+import { GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, MAG, MAX_HP, PICK_RANGE, PUNCH_RANGE, punchTarget, regen, hurt, RELOAD, shotTarget, WEAPONS, wheelSlot, type Gun, type Hit, type Weapon, isGun, isExplosive, breaksVehicles, wearDown, VEHICLE_HP, type Wear, type HeldKind, type Shot, type ShotWire } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
 
 // 配色：SimCity 的分區色（住宅綠、商業藍、公共紫、工業琥珀）對應單的類型；其餘都是安靜的中性色
@@ -166,6 +166,7 @@ const WHEEL_SLOWMO = 0.3; // 選盤開著時世界放慢（只有自己一個人
 const HELD_OFFSET = new THREE.Vector3(-0.075, 0.2, 0.08);
 const VIEW_OFFSET = new THREE.Vector3(0.06, -0.05, -0.15);
 const VIEW_SCALE = 0.55; // 第一人稱的槍縮小：貼在鏡頭前，原大小擋住右下四分之一畫面（截圖看到）
+const VIEW_SHRINK: Partial<Record<HeldKind, number>> = { minigun: 0.6 }; // 火神機砲模型又粗又高，第一人稱再縮（截圖看到占掉右下角）
 const UP = new THREE.Vector3(0, 1, 0);
 const BARREL_FORWARD = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI / 2); // 槍管（+x）轉到鏡頭前方（−z）
 const KNOCKBACK = 0.08;
@@ -175,7 +176,7 @@ const IMPACT_COLOR: Record<Impact, string> = { person: '#c0262d', concrete: '#d8
 const BURST_COUNT = 10;
 const BURST_SECONDS = 0.4;
 const BURST_GRAVITY = 3;
-const RECOIL: Record<Gun, number> = { pistol: 0.02, rifle: 0.008, sniper: 0.05, rocket: 0.09, grenade: 0 };
+const RECOIL: Record<Gun, number> = { pistol: 0.02, rifle: 0.008, sniper: 0.05, rocket: 0.09, grenade: 0, minigun: 0.004 };
 // 手榴彈（S35）：丟出去的速度、往上拋多少、幾秒後爆炸、彈跳剩多少
 const GRENADE_SPEED = 5;
 const GRENADE_UP = 1.5;
@@ -296,6 +297,7 @@ const FLASH_MIN = 0.5; // 按一下 H 至少亮多久（秒）：別人每 0.1 �
 const HEADLIGHT = { side: 0.2, up: 0.14, front: 0.62, size: 0.7 }; // 大燈離車中心左右、離路面、往前多遠，光暈多大（車身 1.2 × 0.6）
 const PLANE_ENTER = 1.6; // 離小飛機多近可以按 F 上機
 const fullMags = () => Object.fromEntries(GUNS.map((g) => [g, MAG[g]])) as Record<Gun, number>; // 每把彈匣裝滿（S73）
+const PLANE_TOP = 0.6; // 小飛機機身多高（S74 子彈打得到的高度）
 const PLANE_HIT_LOW = 0.47; // 機身底離人腳下這麼高以內才撞得到（約一個人高）
 const PLANE_EXIT = 1.2; // 下機站到機身左邊多遠
 const PLANE_BAIL_SPEED = 12; // 乘客從別人開的飛機跳機時帶的速度（S64：飛行速度沒同步，用約最慢的飛行速度）
@@ -481,7 +483,9 @@ const GUN_PARTS: Record<HeldKind, [w: number, h: number, d: number, x: number, y
   // 小刀（S35）：銀色刀身、護手、木柄
   knife: [[0.11, 0.016, 0.004, 0.05, 0, '#c9ccd0'], [0.008, 0.032, 0.014, -0.006, 0, '#2f3237'], [0.05, 0.018, 0.013, -0.035, 0, '#5a3d28']],
   // 手榴彈（S35）：橄欖綠彈體、灰色握片（換彈時整顆掉下去、下一顆拿上來）
-  grenade: [[0.035, 0.045, 0.035, 0, 0, '#4a5a3a'], [0.008, 0.03, 0.012, 0.014, 0.022, '#8a8d90']]
+  grenade: [[0.035, 0.045, 0.035, 0, 0, '#4a5a3a'], [0.008, 0.03, 0.012, 0.014, 0.022, '#8a8d90']],
+  // 火神機砲（S74）：模型載好前的方塊版，也是模型縮放的外框：粗槍管組、前面的箍、機匣、上面的提把、下面的彈箱
+  minigun: [[0.3, 0.05, 0.05, 0.1, 0, '#2b2d30'], [0.02, 0.065, 0.065, 0.24, 0, '#55585c'], [0.16, 0.07, 0.07, -0.06, 0, '#3a3d33'], [0.1, 0.012, 0.012, -0.05, 0.055, '#2b2d30'], [0.07, 0.05, 0.06, -0.05, -0.06, '#4a5a3a']]
 };
 // 哪一塊是彈匣（換彈匣時掉出去再推回來）：手槍是握把底下那塊、步槍是前面那支、狙擊槍是槍身下那塊、手榴彈是整顆
 const MAG_PART: Partial<Record<HeldKind, number>> = { pistol: 2, rifle: 2, sniper: 4, rocket: 2, grenade: 0 };
@@ -494,19 +498,24 @@ const RELOAD_SHIFT = new THREE.Vector3(-0.035, 0.015, 0); // 第一人稱往畫�
 const MAG_DROP = 0.08; // 彈匣掉多遠（槍自己的座標，放大前）
 // 武器模型（使用者挑的 Poly Pizza 模型，作者見 License.txt）：檔名、繞 y／z 轉多少讓槍管（刀尖）朝 +x、哪個節點是彈匣（換彈時掉出去）；
 // 手槍、狙擊槍的模型彈匣沒分開，換彈只翻槍；手榴彈整顆就是彈匣
-const GUN_MODELS: Record<HeldKind, { file: string; yaw?: number; roll?: number; mag?: string }> = {
+// drop：不要的節點（名字開頭比對；火神機砲是砲塔模型，拿掉底座、支架、彈箱只留槍）
+const GUN_MODELS: Record<HeldKind, { file: string; yaw?: number; roll?: number; mag?: string; drop?: string[] }> = {
   pistol: { file: 'pistol', yaw: -Math.PI / 2 },
   rifle: { file: 'm4', mag: 'Mag' },
   sniper: { file: 'awp', yaw: -Math.PI / 2 },
   rocket: { file: 'rpg', yaw: -Math.PI / 2, mag: 'Rocket' },
   knife: { file: 'knife', roll: -Math.PI / 2 },
-  grenade: { file: 'grenade', mag: 'Hand_grenade' }
+  grenade: { file: 'grenade', mag: 'Hand_grenade' },
+  minigun: { file: 'minigun', yaw: Math.PI / 2, drop: ['Base1', 'Middle', 'AmmoBox'] }
 };
 let gunKit: Partial<Record<HeldKind, KitMesh[]>> = {}; // 載好的模型已轉正、縮到跟方塊版一樣長、中心對齊，還沒載好的照舊用方塊
 
 // 轉正並縮到方塊版的外框：長度照 x、中心對齊，握把、槍口位置跟原本差不多（HELD_OFFSET、VIEW_OFFSET 不用改）
-function fitGun(gun: HeldKind, meshes: KitMesh[]): KitMesh[] {
-  const { yaw = 0, roll = 0 } = GUN_MODELS[gun];
+function fitGun(gun: HeldKind, all: KitMesh[]): KitMesh[] {
+  const { yaw = 0, roll = 0, drop = [] } = GUN_MODELS[gun];
+  const unwanted = (m: KitMesh) => drop.some((d) => m.name?.startsWith(d));
+  for (const m of all) if (unwanted(m)) m.geo.dispose();
+  const meshes = all.filter((m) => !unwanted(m));
   const rot = new THREE.Matrix4().makeRotationZ(roll).multiply(new THREE.Matrix4().makeRotationY(yaw));
   const box = new THREE.Box3();
   for (const m of meshes) {
@@ -530,7 +539,7 @@ function gunModel(gun: HeldKind, scale = 1.5): THREE.Group {
     // 每把自己 clone 幾何、建材質（dropModel 會釋放）；貼圖共用 gunKit 的原件
     for (const p of kit) {
       const m = new THREE.Mesh(p.geo.clone(), new THREE.MeshLambertMaterial({ map: p.map, color: p.color }));
-      if (p.name && p.name === GUN_MODELS[gun].mag) m.name = 'mag';
+      if (p.name && p.name === GUN_MODELS[gun]?.mag) m.name = 'mag';
       m.userData.y0 = 0;
       m.castShadow = true;
       g.add(m);
@@ -1362,6 +1371,7 @@ export class CityScene {
   private slides = new Map<Car, Slide>();
   // 被撞開的車：滑停後倒數，歸零就移出車流（車流撞開時已經補過車）；搶來開就不再倒數
   private wrecks = new Map<Car, number>();
+  private wear: Wear = new Map(); // 火神機砲打在各台載具上累積的傷害（S74；只算自己打的）
   // 輪胎痕：環狀覆寫的 InstancedMesh（不在 city 群組裡，重建不清掉）；每段的年紀（Infinity＝空的）、下一段寫哪格、上一格兩個後輪的位置
   private skids = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
@@ -1669,7 +1679,7 @@ export class CityScene {
       .catch((err) => console.error('飛機模型載入失敗，照舊用基本幾何拼的', err));
     // 武器模型：載好後重建（武器店櫃台的槍跟著換），手上的槍下一格 swapHeld 換成模型；失敗照舊用方塊
     const guns = Object.keys(GUN_MODELS) as HeldKind[];
-    Promise.all(guns.map((g) => loadMeshes(loader, `${POLY_URL}${GUN_MODELS[g].file}.glb`).then((m) => fitGun(g, m))))
+    Promise.all(guns.map((g) => loadMeshes(loader, `${POLY_URL}${GUN_MODELS[g]!.file}.glb`).then((m) => fitGun(g, m))))
       .then((all) => this.useKit(Object.fromEntries(guns.map((g, i) => [g, all[i]!])), disposeKit, (k) => (gunKit = k)))
       .catch((err) => console.error('武器模型載入失敗，照舊用方塊', err));
     Promise.all(SNACK_KINDS.map((k) => loadMeshes(loader, `${SNACK_URL}${SNACK_MODELS[k]}.glb`)))
@@ -4926,10 +4936,17 @@ export class CityScene {
     const wall = wallHit?.distance ?? Infinity;
     // car：打到的是哪台車（車流的 Car 或別人開的車的連線編號），看是不是打在輪胎上
     type Target = { car: Car } | { peer: number };
-    let hit: { dist: number; kind: Impact; normal?: THREE.Vector3; car?: Target & { pose: Pose } } = { dist: range, kind: 'ground' };
-    const consider = (dist: number | null | undefined, kind: Impact, normal?: THREE.Vector3, car?: Target & { pose: Pose }) => {
-      if (dist != null && dist < hit.dist) hit = { dist, kind, normal, car };
+    // wreck：火神機砲打到這台載具時做的事（S74：累積傷害，夠了才打爆；其他槍不用）
+    let hit: { dist: number; kind: Impact; normal?: THREE.Vector3; car?: Target & { pose: Pose }; wreck?: () => void } = { dist: range, kind: 'ground' };
+    const consider = (dist: number | null | undefined, kind: Impact, normal?: THREE.Vector3, car?: Target & { pose: Pose }, wreck?: () => void) => {
+      if (dist != null && dist < hit.dist) hit = { dist, kind, normal, car, wreck };
     };
+    // 火神機砲打到載具：累積夠了才打爆（key 認哪一台、hp 是 VEHICLE_HP 哪一種）
+    // shortcut: 傷害只記在開槍的人這邊，兩個人一起打不會合併；要合併得改成由載具主人記血量
+    const chew = (key: unknown, hp: number, go: () => void) => () => {
+      if (wearDown(this.wear, key, hp, WEAPONS.minigun.damage, now)) go();
+    };
+    const hitPeer = (id: number, hp: number) => chew(`p${id}`, hp, () => this.hits.push({ to: id, w: gun })); // 別人開的載具：打給他，他自己的分頁打爆（takeHit）
     if (wallHit) consider(wall, 'concrete', faceNormal(wallHit));
     const people = this.fighters().map(([id, p]) => ({ id, x: p.shown.x, y: this.groundAt(p.shown, p.state.level ?? undefined) + p.state.jump, z: p.shown.z }));
     const to = shotTarget(origin, dir, people, range, wall);
@@ -4970,25 +4987,45 @@ export class CityScene {
       pcDist = Math.hypot(q.x - origin.x, q.z - origin.z) / Math.hypot(dir.x, dir.z);
       consider(pcDist, 'person');
     }
-    for (const c of [...this.police.cruisers.map((c) => c.state), ...this.peerCruisers()]) consider(rayCar(origin, dir, c), 'metal');
+    for (const c of this.police.cruisers) consider(rayCar(origin, dir, c.state), 'metal', undefined, undefined, chew(c, VEHICLE_HP.car, () => this.blowCruiser(c, true)));
+    for (const [owner, p] of this.peerPolice) {
+      for (const c of p.view.cars) consider(rayCar(origin, dir, c), 'metal', undefined, undefined, c.burnt || c.id < 0 ? undefined : chew(`pc${owner}:${c.id}`, VEHICLE_HP.car, () => this.hitPeerPolice(owner, 'car', c.id, gun)));
+    }
     const tr = this.traffic?.state;
     for (const c of tr?.cars ?? []) {
       if (c === this.driving?.car) continue;
       const pose = carPose(tr!, c);
-      consider(rayCar(origin, dir, pose), 'metal', undefined, { car: c, pose });
+      consider(rayCar(origin, dir, pose), 'metal', undefined, { car: c, pose }, c.burnt ? undefined : chew(c, VEHICLE_HP.car, () => this.wreckCar(c, dir)));
     }
     for (const [id, p] of this.peers) {
       if (p.state.mode !== 'drive') continue;
       const pose = this.peerCarPose(p);
-      consider(rayCar(origin, dir, pose), 'metal', undefined, { peer: id, pose });
+      consider(rayCar(origin, dir, pose), 'metal', undefined, { peer: id, pose }, hitPeer(id, VEHICLE_HP.car));
     }
     // 直升機（S35）：自己城裡那台、別人在開的；機身方框墊高到直升機的高度再算
-    const helis: { x: number; y: number; z: number; heading: number }[] = [];
-    if (this.heli) helis.push(this.heli.state);
-    for (const p of this.peers.values()) if (p.state.mode === 'heli') helis.push({ ...p.shown, y: this.groundAt(p.shown) + p.lift });
+    // S74 起也算警用直升機（自己的、別人的）與小飛機（自己城裡那台、別人在開的），火神機砲打得爆
+    const helis: { x: number; y: number; z: number; heading: number; wreck?: () => void }[] = [];
+    const own = this.heli;
+    if (own) helis.push({ ...own.state, wreck: own.wreck === null ? chew(own, VEHICLE_HP.air, () => this.shootDownHeli()) : undefined });
+    for (const [id, p] of this.peers) if (p.state.mode === 'heli') helis.push({ ...p.shown, y: this.groundAt(p.shown) + p.lift, wreck: hitPeer(id, VEHICLE_HP.air) });
+    const cp = this.copter;
+    if (cp && cp.wreck === null) helis.push({ x: cp.x, y: cp.y, z: cp.z, heading: cp.heading, wreck: chew(cp, VEHICLE_HP.air, () => { cp.wreck = 0; this.crime('police'); }) });
+    for (const [owner, p] of this.peerPolice) {
+      const h = p.view.heli;
+      if (h && !h.wreck) helis.push({ x: h.x, y: h.y, z: h.z, heading: h.heading, wreck: chew(`ph${owner}`, VEHICLE_HP.air, () => this.hitPeerPolice(owner, 'heli', 0, gun)) });
+    }
     for (const hs of helis) {
       const r = rayBox({ x: origin.x, y: origin.y - hs.y, z: origin.z }, dir, heliBox(hs, 0), HELI_TOP);
-      if (r) consider(r.dist, 'metal', new THREE.Vector3(r.normal.x, r.normal.y, r.normal.z));
+      if (r) consider(r.dist, 'metal', new THREE.Vector3(r.normal.x, r.normal.y, r.normal.z), undefined, hs.wreck);
+    }
+    const planes: { x: number; y: number; z: number; wreck: () => void }[] = [];
+    const pl = this.plane;
+    if (pl && pl.wreck === null && !this.flying && !this.peerPlane()) planes.push({ ...pl.state, wreck: chew(pl, VEHICLE_HP.air, () => this.crashPlane({ by: null, how: gun })) });
+    for (const [id, p] of this.peers) if (p.state.mode === 'plane') planes.push({ x: p.shown.x, y: this.groundAt(p.shown, p.state.level ?? undefined) + p.lift, z: p.shown.z, wreck: hitPeer(id, VEHICLE_HP.air) });
+    for (const q of planes) {
+      const box = { minX: q.x - PLANE_BODY.w, maxX: q.x + PLANE_BODY.w, minZ: q.z - PLANE_BODY.w, maxZ: q.z + PLANE_BODY.w }; // 機身不分方向，當成方的
+      const r = rayBox({ x: origin.x, y: origin.y - q.y, z: origin.z }, dir, box, PLANE_TOP);
+      if (r) consider(r.dist, 'metal', new THREE.Vector3(r.normal.x, r.normal.y, r.normal.z), undefined, q.wreck);
     }
     for (const s of this.shotProps) {
       const r = rayBox(origin, dir, s.box, s.top);
@@ -5001,7 +5038,8 @@ export class CityScene {
     const end = origin.clone().addScaledVector(dir, hit.dist);
     if (gun === 'rocket') this.launch(this.muzzle(), end);
     else {
-      if (hit.car) this.shootTire(hit.car, carTire(origin, dir, hit.dist, hit.car.pose), gun);
+      if (gun === 'minigun' && hit.wreck) hit.wreck();
+      else if (hit.car) this.shootTire(hit.car, carTire(origin, dir, hit.dist, hit.car.pose), gun);
       if (hit.dist < range) this.impact(end, hit.normal ?? dir.clone().negate(), hit.kind);
     }
     this.kick(RECOIL[gun]);
@@ -5192,6 +5230,13 @@ export class CityScene {
   }
 
   // 主機：轟爆一台車（燒黑、輪胎全爆，照被撞開的車滑出去、倒數後消失）
+  // 火神機砲打爆車流、停著的車（S74）：主機直接轟爆、往子彈方向推一點；不是主機送 blast 事件（同火箭炸車）
+  private wreckCar(c: Car, dir: THREE.Vector3) {
+    const v = { vx: dir.x * BLAST_PUSH * 0.5, vz: dir.z * BLAST_PUSH * 0.5, spin: (Math.random() - 0.5) * 3 };
+    if (this.trafficHost) this.blowUp(c, v);
+    else if (c.id !== undefined) this.trafficEvents.push({ k: 'blast', i: c.id, ...v });
+  }
+
   private blowUp(car: Car, v: Slide) {
     car.burnt = true;
     car.flats = 15;
@@ -5413,7 +5458,7 @@ export class CityScene {
     if (!this.thirdPerson) {
       h.obj.position.copy(VIEW_OFFSET).applyQuaternion(this.camera.quaternion).add(this.camera.position);
       h.obj.quaternion.copy(this.camera.quaternion).multiply(BARREL_FORWARD);
-      h.obj.scale.setScalar(VIEW_SCALE);
+      h.obj.scale.setScalar(VIEW_SCALE * (VIEW_SHRINK[gun!] ?? 1));
     } else if (this.avatar) {
       placeHeld(h.obj, this.avatar.root);
       h.obj.scale.setScalar(1);
@@ -6127,12 +6172,13 @@ export class CityScene {
   takeHit(from: number, weapon: Weapon, cop = false) {
     // 開直升機時被火箭打中就被擊落、坐在上面的人陣亡（S35）；其他武器打不動直升機
     const kill: Kill = { by: cop ? null : from, how: weapon }; // cop：追他的警用直升機的飛彈（S73），擊殺通知沒有兇手
-    if (this.flying) return isExplosive(weapon) ? this.crashPlane(kill) : undefined; // 開飛機時只有爆炸打得下來（同直升機）
-    if (this.piloting) return isExplosive(weapon) ? this.shootDownHeli(kill) : undefined;
+    // 開飛機、直升機、開車時只有打得爛載具的打得到（爆炸物，S74 加上火神機砲）
+    if (this.flying) return breaksVehicles(weapon) ? this.crashPlane(kill) : undefined;
+    if (this.piloting) return breaksVehicles(weapon) ? this.shootDownHeli(kill) : undefined;
     // 開車時車被炸到（S35）：車燒黑、輪胎全爆變殘骸，人陣亡
-    if (this.driving) return isExplosive(weapon) ? this.dieInCar(kill) : undefined;
+    if (this.driving) return breaksVehicles(weapon) ? this.dieInCar(kill) : undefined;
     if (this.riding) {
-      if (!isExplosive(weapon)) return;
+      if (!breaksVehicles(weapon)) return;
       const s = this.riding.last;
       this.riding = null;
       this.eye.set(s.x, this.heliFloor(s) + EYE_HEIGHT, s.z);
@@ -7092,15 +7138,16 @@ export class CityScene {
     const blast = h.w === 'car' || isExplosive(h.w);
     const reach = h.w === 'car' ? 3 : WEAPONS[h.w].range + (blast ? BLAST_RADIUS : 0) + 2; // 容許位置延遲
     const close = (p: Point) => Math.hypot(p.x - by.x, p.z - by.z) <= reach;
+    const breaks = h.w === 'car' || breaksVehicles(h.w); // 打得爛警車、直升機的（S74 火神機砲也算）
     if (h.k === 'cop') {
       const cop = this.police.cops.find((c) => c.id === h.i);
       if (cop && close(cop)) this.hitCop(h.i, blast ? COP_HP : WEAPONS[h.w as Weapon].damage, false);
     } else if (h.k === 'car') {
       const car = this.police.cruisers.find((c) => c.id === h.i);
-      if (car && blast && close(car.state)) this.blowCruiser(car, false);
+      if (car && breaks && close(car.state)) this.blowCruiser(car, false);
     } else {
       const cp = this.copter;
-      if (cp && cp.wreck === null && isExplosive(h.w as Weapon) && close(cp)) cp.wreck = 0;
+      if (cp && cp.wreck === null && h.w !== 'car' && breaks && close(cp)) cp.wreck = 0;
     }
   }
 
@@ -8445,7 +8492,7 @@ export class CityScene {
     // 死亡畫面慢動作（S33）：只有自己一個人在城裡時才放慢世界——有別人時車流是共用的，放慢會拖到大家（主機）或被主機的車流一直拉回去
     const slow = this.dead !== null ? DEATH_SLOWMO : this.wheel ? WHEEL_SLOWMO : 1;
     const world = this.alone ? dt * slow : dt;
-    if (this.firing && this.weapon === 'rifle') this.attack();
+    if (this.firing && (this.weapon === 'rifle' || this.weapon === 'minigun')) this.attack(); // 按住連發（S74 火神機砲也是）
     this.updateHeld();
     this.fadeTracers(dt);
     this.updateEffects(dt);

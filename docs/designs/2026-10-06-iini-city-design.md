@@ -130,6 +130,7 @@
 | S71 | 狀態標籤邊框統一 | DONE | S66 | 狀態標籤全站一律無邊框：單清單分組標題、看板泳道標題、詳情子任務列原本有邊框（naive-ui 預設值的歷史遺留），其餘地方沒有；`StatusTag`、`PriorityTag` 拿掉 `bordered` prop | 見下 |
 | S72 | 共用元件整理 3：列的欄寬常數 | DONE | S66, S70 | Backlog 列、詳情子任務列、優先度選單、點數膠囊的固定欄寬收進 `App.vue` 的 `--iini-col-status`／`--iini-col-priority`／`--iini-col-points`，詳情子任務列的狀態欄從 92px 改成跟 Backlog 同一個 108px；架構測試新增一條規則擋下寫死 px | 見下 |
 | S73 | 拿掉武器店、子彈無限、警用飛彈什麼都炸 | DONE | S35, S56 | 拿掉市中心武器店與 `city-config.json`；七種武器一進城就全有、備彈無限，打空照樣要換彈匣；警用直升機的飛彈走跟玩家火箭同一套爆炸，炸得到居民、追擊中的警車警察、車流、別的玩家、直升機飛機 | |
+| S74 | 火神機砲 | DONE | S35, S73 | 第八種武器：按住每秒 20 發、每發 15 血、射程 60，沒有彈匣不用換；子彈最先打到的是車（車流、別人開的、警車）、直升機（自己的、別人開的、警用）、小飛機，連打夠多發（車 10 發、直升機飛機 20 發）打爆；模型是 Poly Pizza 砲塔拆下的槍 | |
 
 - 狀態只有 `TODO`、`IN_PROGRESS`、`BLOCKED`、`DONE`；同一時間最多一段 `IN_PROGRESS`
 - 下一段：由上往下第一個 `TODO`，而且它依賴的段落都已 `DONE`。有段落 `BLOCKED` 時先停下來問使用者，不自己跳去做別段
@@ -1360,3 +1361,15 @@ S66 盤點後留下的最後一項：列表類畫面為了欄位上下對齊把�
 - 設定檔：拿掉 `city-config.json`（`parseLoadout`／`Loadout`、`CityView` 的 `loadConfig`、正式站 compose 的 `./config` 掛載、範本、`docs/deploy.md`「城市設定」、`.gitignore` 兩行）
 - 警用飛彈：`policeBlast` 改走 `explode(at, 'rocket', true)`（`police`）：居民、追你的警車與警察、車流、別的玩家（打擊帶 `cop: 1`，`parseHits` 只對爆炸物認，對方擊殺通知沒有兇手）、直升機飛機都炸；都不算你犯罪、不算你打中（命中標記）；不炸警用直升機自己與別人的警察；最後 `policeHitMe` 照原本判你
 - shortcut：警用飛彈炸到別的玩家時，別人那邊照自己被打的頻率限制（同一人每種武器的額度），短時間連炸可能少算一下
+
+### S74 火神機砲
+
+使用者 2026-11-03 要求加一把火神機砲：不用換彈匣，子彈可以把車子跟直升機打爆。
+
+- `combat.ts`：`Gun` 多了 `minigun`（`WEAPONS` 15 血、冷卻 0.05 秒〔每秒 20 發〕、射程 60；`MAG` 是 `Infinity`、`RELOAD` 0，打不空也不會換）；`breaksVehicles(w)`（爆炸物或火神機砲）取代載具判斷裡的 `isExplosive`：`takeHit` 開飛機、開直升機、開車、當乘客時被它打到就打爆，`takePoliceHit` 炸警車、擊落警用直升機也照它；選盤 `WHEEL_SLOTS` 變八格（步槍後面）
+- 場景：按住連發（同步槍）；`shoot` 每個載具目標帶一個打爆的動作，火神機砲最先打到載具就做（車流、停著的車 `wreckCar`：主機 `blowUp`、不是主機送 `blast`；別人開的車、直升機、飛機打給他；自己的警車 `blowCruiser`、別人的警車警用直升機 `hitPeerPolice`；自己城裡的直升機 `shootDownHeli`、小飛機 `crashPlane`；警用直升機 `wreck`、算打警察），打到車不再算輪胎；S74 起 `shoot` 也算得到警用直升機與小飛機（當成 `PLANE_BODY` 的方盒、高 `PLANE_TOP`）
+- 耐打（2026-11-04 使用者：火神機砲不該一發打爆）：`VEHICLE_HP` 車 150、直升機飛機 300（10／20 發，約 0.5／1 秒），`wearDown(wear, key, hp, dmg, now)` 在開槍的人這邊照哪一台累積，`WEAR_RESET` 5 秒沒再打到歸零；`shoot` 的 `chew` 包住每個打爆動作
+- 模型（同日使用者要求找模型）：Poly Pizza 搜不到手持的，用「Gatelng Gun Turret」by Zsky（CC-BY 3.0，https://poly.pizza/m/T8ofhRSenf）`minigun.glb`，`GUN_MODELS.drop` 拿掉底座、支架、彈箱節點只留槍（`fitGun` 照名字開頭比對），`yaw` π/2；又粗又高，第一人稱再乘 `VIEW_SHRINK` 0.6；方塊版留著當載入前的樣子與縮放外框
+- 畫面：沒有彈匣的只顯示「∞」
+- 驗證：前端 `npm test`、`npm run build`；Chromium 遊玩模式實測進城就有火神機砲、對車流的車連打第 10 發燒黑、對機場停著的飛機第 20 發墜毀爆炸，彈數一直是 ∞；第一、第三人稱截圖看模型槍管朝前、沒有底座
+- shortcut：傷害只記在開槍的人那邊，兩個人一起打不合併；警用直升機原本步槍、手槍打不到（只有火箭），現在所有槍都打得到機身、只有火神機砲打得爆

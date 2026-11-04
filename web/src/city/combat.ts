@@ -20,6 +20,8 @@ export type HeldKind = Exclude<Weapon, 'punch'>;
 export const isGun = (w: Weapon): w is Gun => w !== 'punch' && w !== 'knife';
 /** 會爆炸的（範圍傷害、炸車、擊落直升機）。 */
 export const isExplosive = (w: Weapon) => w === 'rocket' || w === 'grenade';
+/** 打得爛載具的（S74）：爆炸物，加上火神機砲（子彈先在開槍的人那邊累積，夠了才打爆，見 `wearDown`）。 */
+export const breaksVehicles = (w: Weapon) => isExplosive(w) || w === 'minigun';
 export interface Hit {
   to: number; // 打中誰（連線編號）
   w: Weapon;
@@ -35,9 +37,26 @@ export const WEAPONS: Record<Weapon, { damage: number; cooldown: number; range: 
   rifle: { damage: 25, cooldown: 0.1, range: 50 }, // 4 槍，按住連發
   sniper: { damage: 100, cooldown: 1.5, range: 120 }, // 1 槍，右鍵開鏡
   rocket: { damage: 100, cooldown: 1, range: 80 }, // 打到的地方爆炸，BLAST_RADIUS 內的人都倒地
-  grenade: { damage: 100, cooldown: 0.6, range: 0 } // 丟出去 GRENADE_FUSE 秒後爆炸（S35，使用者要求），同火箭
+  grenade: { damage: 100, cooldown: 0.6, range: 0 }, // 丟出去 GRENADE_FUSE 秒後爆炸（S35，使用者要求），同火箭
+  minigun: { damage: 15, cooldown: 0.05, range: 60 } // 火神機砲（S74，使用者要求）：按住每秒 20 發、不用換彈匣，子彈連打夠多發打爆車與直升機、飛機（`VEHICLE_HP`）
 };
 export const BLAST_RADIUS = 0.8; // 火箭爆炸半徑（約 3 公尺）
+
+// 載具耐打（S74，使用者：火神機砲不該一發打爆）：車 10 發、直升機飛機 20 發（每秒 20 發，約 0.5／1 秒）
+export const VEHICLE_HP = { car: 150, air: 300 };
+export const WEAR_RESET = 5; // 停火幾秒沒再打到，累積的傷害歸零
+export type Wear = Map<unknown, { dmg: number; at: number }>;
+/** 打到某台載具一發：累積傷害，到 `hp` 就回 true（並清掉這台的紀錄）；順便丟掉太久沒打的。 */
+export function wearDown(wear: Wear, key: unknown, hp: number, dmg: number, now: number): boolean {
+  for (const [k, w] of wear) if (now - w.at > WEAR_RESET) wear.delete(k);
+  const dmgSoFar = (wear.get(key)?.dmg ?? 0) + dmg;
+  if (dmgSoFar >= hp) {
+    wear.delete(key);
+    return true;
+  }
+  wear.set(key, { dmg: dmgSoFar, at: now });
+  return false;
+}
 
 /** 別人狀態裡的爆炸位置 `bm: [[x, y, z], …]`（S35 火箭，畫爆炸動畫用；不可信，最多 MAX_HITS 個、座標要是合理的數字）。 */
 export function parseBooms(data: unknown): Vec3[] {
@@ -143,13 +162,13 @@ export function allowHit(budget: HitBudget | undefined, now: number, weapon: Wea
   return left >= 1 - 1e-9 ? { ok: true, budget: { at: now, left: Math.max(0, left - 1) } } : { ok: false, budget: { at: now, left } };
 }
 
-export type Gun = 'pistol' | 'rifle' | 'sniper' | 'rocket' | 'grenade';
-export const GUNS: Gun[] = ['pistol', 'rifle', 'sniper', 'rocket', 'grenade'];
-export const GUN_LABELS: Record<Gun, string> = { pistol: '手槍', rifle: '步槍', sniper: '狙擊槍', rocket: '火箭筒', grenade: '手榴彈' };
+export type Gun = 'pistol' | 'rifle' | 'sniper' | 'rocket' | 'grenade' | 'minigun';
+export const GUNS: Gun[] = ['pistol', 'rifle', 'sniper', 'rocket', 'grenade', 'minigun'];
+export const GUN_LABELS: Record<Gun, string> = { pistol: '手槍', rifle: '步槍', sniper: '狙擊槍', rocket: '火箭筒', grenade: '手榴彈', minigun: '火神機砲' };
 export const WEAPON_LABELS: Record<Weapon, string> = { punch: '拳頭', knife: '小刀', ...GUN_LABELS };
 // 一個彈匣幾發；手榴彈一次拿一顆在手上，丟完 RELOAD 秒拿下一顆
-export const MAG: Record<Gun, number> = { pistol: 12, rifle: 30, sniper: 5, rocket: 1, grenade: 1 };
-export const RELOAD: Record<Gun, number> = { pistol: 1.2, rifle: 1.8, sniper: 2.5, rocket: 3, grenade: 0.6 }; // 換彈匣要幾秒
+export const MAG: Record<Gun, number> = { pistol: 12, rifle: 30, sniper: 5, rocket: 1, grenade: 1, minigun: Infinity }; // 火神機砲沒有彈匣（S74：打不空、不用換）
+export const RELOAD: Record<Gun, number> = { pistol: 1.2, rifle: 1.8, sniper: 2.5, rocket: 3, grenade: 0.6, minigun: 0 }; // 換彈匣要幾秒
 
 /**
  * 換彈匣動畫（p 是進度 0～1）：槍往側邊翻、往下沉（頭尾慢、中間最大），
@@ -197,7 +216,7 @@ export function shotTarget(
 }
 
 const WHEEL_DEAD = 20; // 選盤：滑鼠離中心這麼近（像素）不選
-export const WHEEL_SLOTS: Weapon[] = ['punch', 'knife', 'pistol', 'rifle', 'sniper', 'rocket', 'grenade']; // 從正上方順時針平均排一圈
+export const WHEEL_SLOTS: Weapon[] = ['punch', 'knife', 'pistol', 'rifle', 'minigun', 'sniper', 'rocket', 'grenade']; // 從正上方順時針平均排一圈
 
 /** 第 i 格在選盤上的角度（弧度，0 正上方、順時針為正）。 */
 export const wheelAngle = (i: number) => (i * 2 * Math.PI) / WHEEL_SLOTS.length;

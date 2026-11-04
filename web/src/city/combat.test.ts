@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { IssueSummary } from '@/api/issues';
-import { MAX_HP, PICK_RANGE, rayBox, rayCar, rayGround, PUNCH_RANGE, WEAPONS, allowHit, hurt, parseHits, punchTarget, regen, reloadPose, carTire, parseTires, shotTarget, wheelSlot, blastTargets, parseBooms, parseShots, isGun, isExplosive } from './combat';
+import { MAX_HP, PICK_RANGE, rayBox, rayCar, rayGround, PUNCH_RANGE, WEAPONS, allowHit, hurt, parseHits, punchTarget, regen, reloadPose, carTire, parseTires, shotTarget, wheelSlot, blastTargets, parseBooms, parseShots, isGun, isExplosive, breaksVehicles, MAG, wearDown, VEHICLE_HP, WEAR_RESET, type Wear } from './combat';
 import { layoutCity } from './layout';
 import { DOOR_DIR, doorSide } from './model';
 import { blockers, propBlockers } from './walk';
@@ -120,10 +120,10 @@ describe('槍（S35-3）', () => {
     expect(shotTarget(eye, forward, [{ id: 1, x: 0, y: 0, z: -5 }], 30, Infinity)).toBeNull(); // 背後
   });
 
-  it('wheelSlot：選盤上滑鼠往哪個方向（七格從正上方順時針：拳頭、小刀、手槍、步槍、狙擊槍、火箭筒、手榴彈），太近中心不算', () => {
+  it('wheelSlot：選盤上滑鼠往哪個方向（八格從正上方順時針：拳頭、小刀、手槍、步槍、火神機砲、狙擊槍、火箭筒、手榴彈），太近中心不算', () => {
     const at = (deg: number) => wheelSlot(50 * Math.sin((deg * Math.PI) / 180), -50 * Math.cos((deg * Math.PI) / 180));
-    const step = 360 / 7;
-    expect([0, 1, 2, 3, 4, 5, 6].map((i) => at(i * step))).toEqual(['punch', 'knife', 'pistol', 'rifle', 'sniper', 'rocket', 'grenade']);
+    const step = 360 / 8;
+    expect([0, 1, 2, 3, 4, 5, 6, 7].map((i) => at(i * step))).toEqual(['punch', 'knife', 'pistol', 'rifle', 'minigun', 'sniper', 'rocket', 'grenade']);
     expect(at(355)).toBe('punch');
     expect(wheelSlot(3, 3)).toBeNull();
   });
@@ -208,6 +208,10 @@ describe('小刀與手榴彈（S35）', () => {
     expect(isGun('punch')).toBe(false);
     expect(isGun('grenade')).toBe(true);
     expect(isExplosive('grenade') && isExplosive('rocket') && !isExplosive('sniper')).toBe(true);
+    // 火神機砲（S74）：不是爆炸物，但子彈打得爛載具；沒有彈匣
+    expect(isExplosive('minigun')).toBe(false);
+    expect(breaksVehicles('minigun') && breaksVehicles('rocket') && !breaksVehicles('rifle')).toBe(true);
+    expect(MAG.minigun).toBe(Infinity);
     expect(WEAPONS.knife.damage).toBeGreaterThan(WEAPONS.punch.damage);
     const other = [{ id: 1, x: 0, z: 0.6 }];
     expect(punchTarget({ x: 0, z: 0 }, { x: 0, z: 1 }, other)).toBeNull();
@@ -222,5 +226,17 @@ describe('parseShots（別人的火箭、手榴彈彈道，S35）', () => {
       { kind: 'grenade', from: { x: 0, y: 1, z: 0 }, vel: { x: 3, y: 1.5, z: 4 } }
     ]);
     expect(parseShots(null)).toEqual([]);
+  });
+});
+
+describe('wearDown', () => {
+  it('火神機砲連打車 10 發才爆、停太久歸零、各台分開算', () => {
+    const wear: Wear = new Map();
+    const shots = (key: string, n: number, t: number) => Array.from({ length: n }, (_, i) => wearDown(wear, key, VEHICLE_HP.car, WEAPONS.minigun.damage, t + i * 0.05));
+    expect(shots('a', 9, 0).some(Boolean)).toBe(false);
+    expect(shots('b', 1, 0.5)).toEqual([false]);
+    expect(shots('a', 1, 0.5)).toEqual([true]);
+    expect(shots('b', 1, 1 + WEAR_RESET)).toEqual([false]); // 前一發太久以前，重新算
+    expect(wear.get('b')!.dmg).toBe(WEAPONS.minigun.damage);
   });
 });

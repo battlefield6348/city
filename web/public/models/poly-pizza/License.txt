@@ -20,3 +20,4 @@
   - rpg.glb：「RPG Launcher」by austincford — https://poly.pizza/m/2qqg9SbrsZ（CC-BY 3.0，火箭筒）
   - knife.glb：「Knife」by Quaternius — https://poly.pizza/m/N9bfPFP1hr（CC0，不用標示作者）
   - grenade.glb：「Hand Grenade」by CreativeTrio — https://poly.pizza/m/YWhHlmKOtx（CC0，不用標示作者）
+  - minigun.glb：「Gatelng Gun Turret」by Zsky — https://poly.pizza/m/T8ofhRSenf（CC-BY 3.0，火神機砲；載入時拿掉底座、支架、彈箱，只用槍）

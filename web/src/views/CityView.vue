@@ -37,7 +37,7 @@ import { layoutCity, type Building } from '@/city/layout';
 import { IDLE_EVERY, parseChat, parsePeer, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
 import { parseSnacks } from '@/city/snacks';
 import { parsePolice, parsePoliceHits, type PoliceHit } from '@/city/police';
-import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, parseHits, parseTires, parseBooms, parseShots, type ShotWire, WHEEL_SLOTS, wheelAngle, type Gun, type Hit, type Weapon, isGun, WEAPON_LABELS } from '@/city/combat';
+import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, MAG, parseHits, parseTires, parseBooms, parseShots, type ShotWire, WHEEL_SLOTS, wheelAngle, type Gun, type Hit, type Weapon, isGun, WEAPON_LABELS } from '@/city/combat';
 import { myTasks } from '@/city/phone';
 import type { TrafficEvent, TrafficWire } from '@/city/trafficSync';
 import type { Point } from '@/city/walk';
@@ -190,6 +190,8 @@ const hitMark = ref({ n: 0, kill: false });
 // S35 起七格：盤放大、格子縮小，相鄰兩格才不會疊在一起
 const WHEEL_ITEMS = WHEEL_SLOTS.map((w, i) => ({ w, style: { left: `${50 + 36 * Math.sin(wheelAngle(i))}%`, top: `${50 - 36 * Math.cos(wheelAngle(i))}%` } }));
 const weaponName = (w: Weapon) => WEAPON_LABELS[w];
+// 彈匣 / 備彈（S73 起備彈無限）；火神機砲沒有彈匣（S74）只顯示 ∞
+const ammoText = (g: Gun) => (MAG[g] === Infinity ? '∞' : `${ammo.value[g] ?? 0} / ∞`);
 // 死亡畫面（S33）：畫面轉灰、浮出大字，約 4 秒後場景復活時收掉；被車撞、被打倒或跳傘摔死（S36）
 const deathCause = ref<DeathCause | null>(null);
 const dead = computed(() => deathCause.value !== null);
@@ -827,12 +829,12 @@ onBeforeUnmount(offChange);
             :class="{ 'wheel-slot--on': wheel === it.w }"
           >
             <div class="wheel-name">{{ weaponName(it.w) }}</div>
-            <div v-if="isGun(it.w)" class="wheel-ammo">{{ ammo[it.w] ?? 0 }} / ∞ 發</div>
+            <div v-if="isGun(it.w)" class="wheel-ammo">{{ ammoText(it.w) }} 發</div>
           </div>
         </div>
         <div v-if="cityMode === 'walk' && !dead && !piloting && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
           <template v-if="sanctuary">聖地裡武器收起來了</template>
-          <template v-else>{{ WEAPON_LABELS[weapon] }}<template v-if="isGun(weapon)"> · {{ reloading ? '換彈匣中…' : `${ammo[weapon] ?? 0} / ∞` }}</template></template>
+          <template v-else>{{ WEAPON_LABELS[weapon] }}<template v-if="isGun(weapon)"> · {{ reloading ? '換彈匣中…' : ammoText(weapon) }}</template></template>
         </div>
         <CityTemple
           v-if="templeOpen === 'mazu'"
