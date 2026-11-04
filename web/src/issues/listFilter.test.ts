@@ -7,10 +7,10 @@ describe('parseListFilters', () => {
   });
   it('丟掉型別不對與已不存在的選項', () => {
     const f = parseListFilters(
-      { q: '登入', status: ['todo', 'nope', 3], type: ['bug', 'zzz'], assignee: [7, 'none', -1, 1.5, 'me'], label: '待確認', includeDone: true },
+      { q: '登入', epics: ['IINI-58', 'none', 'zzz'], status: ['todo', 'nope', 3], type: ['bug', 'zzz'], assignee: [7, 'none', -1, 1.5, 'me'], label: '待確認', includeDone: true },
       { isAdmin: false }
     );
-    expect(f).toEqual({ q: '登入', status: ['todo'], type: ['bug'], assignee: [7, 'none'], label: '待確認', includeDone: true, deleted: false });
+    expect(f).toEqual({ q: '登入', epics: ['IINI-58', 'none'], status: ['todo'], type: ['bug'], assignee: [7, 'none'], label: '待確認', includeDone: true, deleted: false });
   });
   it('只看已刪除只有 admin 還原', () => {
     expect(parseListFilters({ deleted: true }, { isAdmin: true }).deleted).toBe(true);

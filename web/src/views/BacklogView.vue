@@ -23,6 +23,7 @@ import { sumPoints } from '@/sprints/points';
 import { byDoneLast, byPriority } from '@/sprints/order';
 import { visibleSelection } from '@/sprints/selection';
 import FilterBar from '@/components/FilterBar.vue';
+import EpicFilterSelect from '@/issues/EpicFilterSelect.vue';
 import { useFilterPrefs } from '@/issues/useFilterPrefs';
 import { useAuthStore } from '@/stores/auth';
 import { usePersonLabel } from '@/issues/usePersonLabel';
@@ -42,6 +43,7 @@ const sprints = ref<Sprint[]>([]);
 const issues = ref<IssueSummary[]>([]);
 // 父層（大型工作）的標題：Backlog 只有 Story 層級，父層只會是大型工作
 const epicSummaries = ref(new Map<string, string>());
+const epicRefs = computed(() => [...epicSummaries.value].map(([key, summary]) => ({ key, summary })));
 // 父層不是大型工作（匯入後不合層級）時查不到標題，只顯示單號
 const parentLabel = (key: string) => [key, epicSummaries.value.get(key)].filter(Boolean).join(' ');
 const loading = ref(false);
@@ -114,7 +116,7 @@ const inBacklog = (i: IssueSummary) => i.sprint_id === null || !openSprintIds.va
 // 篩選條件依帳號記在 localStorage（useFilterPrefs，跟單清單共用，重新整理後恢復）
 const filter = useFilterPrefs('backlog', () => auth.user?.id, parseBacklogFilter);
 const filtering = computed(
-  () => filter.q.trim() !== '' || filter.types.length > 0 || filter.statuses.length > 0 || filter.labels.length > 0 || filter.assignee.length > 0
+  () => filter.q.trim() !== '' || filter.epics.length > 0 || filter.types.length > 0 || filter.statuses.length > 0 || filter.labels.length > 0 || filter.assignee.length > 0
 );
 function clearFilters() {
   Object.assign(filter, emptyBacklogFilter());
@@ -319,6 +321,7 @@ onBeforeUnmount(offChange);
     <filter-bar class="backlog-toolbar" data-testid="backlog-filters">
       <template #fields>
         <n-input v-model:value="filter.q" class="filter-search" placeholder="搜尋標題或單號" aria-label="搜尋 Backlog 的單" clearable />
+        <epic-filter-select v-model:value="filter.epics" :epics="epicRefs" class="filter-select" />
         <n-select v-model:value="filter.statuses" :options="statusOptions" class="filter-select" multiple clearable placeholder="狀態" />
         <n-select v-model:value="filter.types" :options="typeOptions" class="filter-select" multiple clearable placeholder="類型" />
         <n-select v-model:value="filter.assignee" :options="assigneeOptions" :render-label="renderPersonLabel" :render-tag="renderPersonTag" class="filter-select filter-select--wide" aria-label="Backlog 篩選負責人" multiple clearable filterable placeholder="負責人（可多選）" />

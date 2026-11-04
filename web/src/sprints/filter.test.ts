@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { matchesFilter, needsConfirm, parseBacklogFilter, pruneAssignee, type BacklogFilter } from './filter';
 
 const issue = { key: 'IINI-12', summary: '會員登入頁', type: 'story', status: 'in_progress', assignee_id: 7, labels: ['待確認', 'P0'] } as const;
-const none: BacklogFilter = { q: '', types: [], statuses: [], assignee: [], labels: [] };
+const none: BacklogFilter = { q: '', epics: [], types: [], statuses: [], assignee: [], labels: [] };
 
 describe('matchesFilter', () => {
   it('沒選任何條件時全部符合', () => {
@@ -74,9 +74,9 @@ describe('parseBacklogFilter', () => {
   });
   it('丟掉型別不對與已不存在的選項', () => {
     const f = parseBacklogFilter({
-      q: '登入', types: ['bug', 'epic', 3], statuses: ['todo', 'nope'], assignee: [7, 'me', 'none', -1, 1.5, 'x'], labels: ['a', '', 5]
+      q: '登入', epics: ['IINI-58', 'none', 'x', 3], types: ['bug', 'epic', 3], statuses: ['todo', 'nope'], assignee: [7, 'me', 'none', -1, 1.5, 'x'], labels: ['a', '', 5]
     });
-    expect(f).toEqual({ q: '登入', types: ['bug'], statuses: ['todo'], assignee: [7, 'me', 'none'], labels: ['a'] });
+    expect(f).toEqual({ q: '登入', epics: ['IINI-58', 'none'], types: ['bug'], statuses: ['todo'], assignee: [7, 'me', 'none'], labels: ['a'] });
   });
   it('欄位不是陣列時當作沒選', () => {
     expect(parseBacklogFilter({ types: 'bug', labels: { a: 1 } })).toEqual(none);
@@ -91,6 +91,23 @@ describe('pruneAssignee', () => {
   });
   it('不在成員清單裡的帳號丟掉，未指派保留', () => {
     expect(pruneAssignee([7, 99, 'none'], true, valid)).toEqual([7, 'none']);
+  });
+});
+
+describe('專案（大型工作）篩選', () => {
+  const story = { ...issue, epic_key: 'IINI-58' };
+  it('沒選＝不限；選了是其中任一', () => {
+    expect(matchesFilter(story, none, 1)).toBe(true);
+    expect(matchesFilter(story, { ...none, epics: ['IINI-20', 'IINI-58'] }, 1)).toBe(true);
+    expect(matchesFilter(story, { ...none, epics: ['IINI-20'] }, 1)).toBe(false);
+  });
+  it('未分類只命中沒有大型工作的單', () => {
+    expect(matchesFilter(issue, { ...none, epics: ['none'] }, 1)).toBe(true);
+    expect(matchesFilter(story, { ...none, epics: ['none'] }, 1)).toBe(false);
+  });
+  it('跟其他條件一起是 AND', () => {
+    expect(matchesFilter(story, { ...none, epics: ['IINI-58'], types: ['bug'] }, 1)).toBe(false);
+    expect(matchesFilter(story, { ...none, epics: ['IINI-58'], types: ['story'] }, 1)).toBe(true);
   });
 });
 

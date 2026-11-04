@@ -16,6 +16,7 @@
 | 工單標籤 | `IssueLabelTag` | 顏色邏輯在 `issueLabelColors.ts`、`stores/labelColors.ts` |
 | 篩選列（搜尋、下拉、快捷按鈕） | `components/FilterBar.vue` | 版面與欄位寬度共用；篩選條件的儲存與還原用 `useFilterPrefs` |
 | 列的固定欄寬（狀態、優先度、點數、負責人） | `App.vue` 的 `--iini-col-status`／`--iini-col-priority`／`--iini-col-points`／`--iini-col-assignee` | 各頁用 `var(--iini-col-*)`，不要寫死 px（架構測試會擋） |
+| 專案（大型工作）篩選 | `EpicFilterSelect`（`v-model:value` 單號陣列、`epics`） | 單清單、Backlog、看板共用；比對邏輯在 `epicFilter.ts`（`matchesEpic`），不要各頁自己比 `epic_key` |
 | 人員（姓名加色點） | `PersonLabel`／`usePersonLabel` | |
 | 負責人選單 | `IssueAssigneeSelect`、`IssueSearchMenu` | |
 
@@ -45,6 +46,8 @@
 - `groupByEpic.ts`：`groupByEpic(items, epics)` 依清單 API 的 `epic_key` 分組（大型工作本身歸在自己的區塊），回傳 `{ key, name, status, items }[]`，區塊裡大型工作本身排第一列（使用者決定）、其他照傳入順序；單數多的在前、一樣多依單號，「未分類」（`key: null`）永遠最後（使用者決定）；看板泳道與單清單分區塊共用
 - `groupByEpic.test.ts`：分組、排序、未分類最後、大型工作歸自己且排第一列、找不到名稱用單號（`npm test`）
 - `safeStorage.ts`：`readStore`／`writeStore`，localStorage 的安全讀寫（失敗只是讀不到、存不了，不丟例外），`useGroupPrefs` 與 `useFilterPrefs` 共用，不要在別處再手寫一份 try/catch
+- `epicFilter.ts`：「專案」篩選的邏輯（S76）。這個系統沒有獨立的專案欄位，團隊說的專案就是大型工作；`epicOf(issue)`＝大型工作本身是自己、Story 層級取 `epic_key`（父層）、子任務取 `epic_key`（祖父層）、都沒有是「未分類」（`NO_EPIC = 'none'`）；`matchesEpic(issue, selected)` 空陣列不限、多選是其中任一；`epicOptions(epics)` 未分類排最前、其餘依名稱排、標籤是「單號 名稱」；`parseEpicList(raw)` 還原存起來的值（只留單號格式與 none）。有測試 `epicFilter.test.ts`
+- `EpicFilterSelect.vue`：專案篩選的下拉（多選、可搜尋、`data-testid="epic-filter"`），選項取自傳進來的 `epics`（`{ key, summary }`）；寬度用 class（`filter-select`，單清單與 Backlog 由 `FilterBar` 決定）或 style（看板沒有 `FilterBar`）
 - `useFilterPrefs.ts`：`useFilterPrefs(scope, userId, parse)`（S70，單清單 `issues`、Backlog `backlog` 共用）：篩選條件依帳號記在 localStorage `iini.<scope>.filters.<帳號 id>`（沒登入 anonymous，key 沿用舊的所以已存的條件不會丟），重新整理後恢復；回傳響應式物件，改它就自動存；`parse` 把存的值消毒成合法篩選（壞資料、選項已不存在的丟掉）；localStorage 讀寫失敗只是回到預設，不丟例外（讀寫走 `safeStorage`）。有測試 `useFilterPrefs.test.ts`
 - `listFilter.ts`：單清單的篩選型別 `ListFilters`、`emptyListFilters()`、`parseListFilters(raw, { isAdmin })`（S70 從 `IssueListView` 抽出，才測得到還原邏輯；「只看已刪除」只有 admin 還原），有測試 `listFilter.test.ts`；Backlog 的對應是 `sprints/filter.ts` 的 `parseBacklogFilter`
 - `useGroupPrefs.ts`：`useGroupPrefs(prefix)` 回傳 `{ grouped, collapsed, toggle }`，存在 localStorage 的 `<prefix>.groupByEpic`（`'0'` 是關，其他都算開）與 `<prefix>.collapsed`（JSON 字串陣列）；存的值壞了（不是 JSON、不是陣列）當作沒存，不能讓頁面在 setup 就丟例外；`groupId(key)` 把未分類的 `null` 轉成 `'__none'`。看板（`iini.board`）與單清單（`iini.issues`）共用

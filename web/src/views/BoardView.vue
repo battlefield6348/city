@@ -9,6 +9,8 @@ import { BOARD_COLUMNS, SPRINT_TYPES, daysLeftLabel, type Sprint } from '@/api/s
 import { groupByEpic } from '@/issues/groupByEpic';
 import { groupId, useGroupPrefs } from '@/issues/useGroupPrefs';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
+import EpicFilterSelect from '@/issues/EpicFilterSelect.vue';
+import { matchesEpic } from '@/issues/epicFilter';
 import PointsBadge from '@/issues/PointsBadge.vue';
 import PriorityTag from '@/issues/PriorityTag.vue';
 import StatusTag from '@/issues/StatusTag.vue';
@@ -72,7 +74,9 @@ const assigneeOptions = computed(() => [
   { label: '未指派', value: 'none' as const },
   ...people.filterOptions
 ]);
-const visible = computed(() => issues.value.filter((i) => matchesAssignee(i.assignee_id, assignee.value, auth.user?.id ?? null)));
+// 專案（大型工作）篩選：空陣列＝全部；跟負責人篩選一樣記在這個頁面裡、不存 localStorage
+const epicSel = ref<string[]>([]);
+const visible = computed(() => issues.value.filter((i) => matchesEpic(i, epicSel.value) && matchesAssignee(i.assignee_id, assignee.value, auth.user?.id ?? null)));
 const columns = computed(() =>
   BOARD_COLUMNS.map((status) => ({ status, count: visible.value.filter((i) => i.status === status).length }))
 );
@@ -187,6 +191,7 @@ onBeforeUnmount(offChange);
             <n-switch v-model:value="grouped" size="small" data-testid="group-switch" />
             依大型工作分區塊
           </label>
+          <epic-filter-select v-model:value="epicSel" :epics="epics" style="min-width: 200px" />
           <n-select v-model:value="assignee" :options="assigneeOptions" :render-label="renderPersonLabel" :render-tag="renderPersonTag" aria-label="看板篩選負責人" multiple clearable filterable placeholder="負責人（可多選）" style="min-width: 220px" />
           <n-button v-if="auth.isAdmin" @click="showComplete = true">結束 Sprint</n-button>
         </n-space>

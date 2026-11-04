@@ -1,5 +1,6 @@
 import { STATUS_LABELS, type IssueStatus, type IssueType } from '@/api/issues';
 import { SPRINT_TYPES } from '@/api/sprints';
+import { matchesEpic, parseEpicList } from '@/issues/epicFilter';
 
 // 開單時標註「需求還沒確認」用的標籤（iini-story 的格式），Backlog 會特別標出來
 export const NEEDS_CONFIRM = '待確認';
@@ -23,6 +24,8 @@ export function matchesAssignee(id: number | null, selected: AssigneeFilter, me:
 
 export interface BacklogFilter {
   q: string;
+  // 專案（大型工作）：單號或「none」（未分類），多選是其中任一，空陣列＝不限（S76）
+  epics: string[];
   types: IssueType[];
   statuses: IssueStatus[];
   assignee: AssigneeFilter;
@@ -31,12 +34,13 @@ export interface BacklogFilter {
 
 /** 單符不符合篩選；me 是登入者的 id。 */
 export function matchesFilter(
-  i: { key?: string; summary?: string; type: IssueType; status: IssueStatus; assignee_id: number | null; labels: readonly string[] },
+  i: { key?: string; summary?: string; epic_key?: string | null; type: IssueType; status: IssueStatus; assignee_id: number | null; labels: readonly string[] },
   f: BacklogFilter,
   me: number | null
 ): boolean {
   const q = f.q.trim().toLowerCase();
   if (q && !`${i.key ?? ''} ${i.summary ?? ''}`.toLowerCase().includes(q)) return false;
+  if (!matchesEpic({ key: i.key ?? '', type: i.type, epic_key: i.epic_key }, f.epics)) return false;
   if (f.types.length && !f.types.includes(i.type)) return false;
   if (f.statuses.length && !f.statuses.includes(i.status)) return false;
   if (f.labels.length && !f.labels.some((l) => i.labels.includes(l))) return false;
@@ -49,7 +53,7 @@ export function pruneAssignee(selected: AssigneeFilter, canEdit: boolean, validI
   return selected.filter((v) => (v === 'me' ? canEdit : typeof v !== 'number' || validIds.has(v)));
 }
 
-export const emptyBacklogFilter = (): BacklogFilter => ({ q: '', types: [], statuses: [], assignee: [], labels: [] });
+export const emptyBacklogFilter = (): BacklogFilter => ({ q: '', epics: [], types: [], statuses: [], assignee: [], labels: [] });
 
 /** 還原存在 localStorage 的篩選：欄位型別不對、選項已不存在的就丟掉，壞掉的資料不能讓頁面出錯。 */
 export function parseBacklogFilter(raw: unknown): BacklogFilter {
@@ -58,6 +62,7 @@ export function parseBacklogFilter(raw: unknown): BacklogFilter {
   const s = raw as Record<string, unknown>;
   const list = (v: unknown) => (Array.isArray(v) ? v : []);
   if (typeof s.q === 'string') out.q = s.q.slice(0, 100);
+  out.epics = parseEpicList(s.epics);
   out.types = list(s.types).filter((v): v is IssueType => (SPRINT_TYPES as readonly unknown[]).includes(v));
   out.statuses = list(s.statuses).filter((v): v is IssueStatus => typeof v === 'string' && Object.prototype.hasOwnProperty.call(STATUS_LABELS, v));
   out.assignee = list(s.assignee).filter((v): v is number | 'me' | 'none' => v === 'me' || v === 'none' || (typeof v === 'number' && Number.isSafeInteger(v) && v > 0));

@@ -1,8 +1,11 @@
 import { STATUS_LABELS, TYPE_LABELS, type IssueStatus, type IssueType } from '@/api/issues';
+import { parseEpicList } from './epicFilter';
 
 // 單清單的篩選條件（S70 從 IssueListView 抽出來，才測得到還原邏輯）。
 export interface ListFilters {
   q: string;
+  // 專案（大型工作）：單號或「none」（未分類），多選是其中任一，空陣列＝不限（S76）
+  epics: string[];
   status: IssueStatus[];
   type: IssueType[];
   assignee: (number | 'none')[];
@@ -13,7 +16,7 @@ export interface ListFilters {
   deleted: boolean;
 }
 
-export const emptyListFilters = (): ListFilters => ({ q: '', status: [], type: [], assignee: [], label: null, includeDone: false, deleted: false });
+export const emptyListFilters = (): ListFilters => ({ q: '', epics: [], status: [], type: [], assignee: [], label: null, includeDone: false, deleted: false });
 
 const has = (obj: object, k: string) => Object.prototype.hasOwnProperty.call(obj, k);
 
@@ -24,6 +27,7 @@ export function parseListFilters(raw: unknown, opts: { isAdmin: boolean }): List
   const s = raw as Record<string, unknown>;
   const list = (v: unknown) => (Array.isArray(v) ? v : []);
   if (typeof s.q === 'string') out.q = s.q;
+  out.epics = parseEpicList(s.epics);
   out.status = list(s.status).filter((v): v is IssueStatus => typeof v === 'string' && has(STATUS_LABELS, v));
   out.type = list(s.type).filter((v): v is IssueType => typeof v === 'string' && has(TYPE_LABELS, v));
   out.assignee = list(s.assignee).filter((v): v is number | 'none' => v === 'none' || (typeof v === 'number' && Number.isSafeInteger(v) && v > 0));

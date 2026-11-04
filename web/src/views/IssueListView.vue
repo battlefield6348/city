@@ -30,6 +30,8 @@ import {
 } from '@/api/issues';
 import FilterBar from '@/components/FilterBar.vue';
 import { groupByEpic } from '@/issues/groupByEpic';
+import EpicFilterSelect from '@/issues/EpicFilterSelect.vue';
+import { matchesEpic } from '@/issues/epicFilter';
 import { emptyListFilters, parseListFilters } from '@/issues/listFilter';
 import { useFilterPrefs } from '@/issues/useFilterPrefs';
 import { groupId, useGroupPrefs } from '@/issues/useGroupPrefs';
@@ -144,8 +146,10 @@ const assigneeOptions = computed(() => [{ label: '未指派', value: 'none' as c
 const doneForced = computed(() => filters.q.trim() !== '' || filters.status.includes('done') || filters.deleted);
 const doneIncluded = computed(() => filters.includeDone || doneForced.value);
 const keepDone = reactive(new Set<string>());
-const shownIssues = computed(() => (doneIncluded.value ? issues.value : issues.value.filter((i) => i.status !== 'done' || keepDone.has(i.key))));
-const hiddenDone = computed(() => issues.value.length - shownIssues.value.length);
+// 專案（大型工作）篩選也是在畫面上過濾：先依專案縮小，再決定要不要隱藏已完成（「已隱藏 N 張」只算專案範圍內的）
+const epicScoped = computed(() => issues.value.filter((i) => matchesEpic(i, filters.epics)));
+const shownIssues = computed(() => (doneIncluded.value ? epicScoped.value : epicScoped.value.filter((i) => i.status !== 'done' || keepDone.has(i.key))));
+const hiddenDone = computed(() => epicScoped.value.length - shownIssues.value.length);
 const doneForcedReason = computed(() =>
   filters.deleted ? '查看已刪除的單時一律包含已完成' : filters.q.trim() ? '搜尋中自動包含已完成，免得找不到單' : filters.status.includes('done') ? '狀態篩選已選 Done，自動包含' : ''
 );
@@ -320,6 +324,7 @@ onBeforeUnmount(offChange);
     <filter-bar divided>
       <template #fields>
         <n-input v-model:value="filters.q" class="filter-search" placeholder="搜尋標題或單號" aria-label="搜尋工單" clearable />
+        <epic-filter-select v-model:value="filters.epics" :epics="epics" class="filter-select" />
         <n-select v-model:value="filters.status" class="filter-select" aria-label="篩選狀態" :options="toOptions(STATUS_LABELS)" multiple clearable placeholder="狀態" />
         <n-select v-model:value="filters.type" class="filter-select" aria-label="篩選類型" :options="toOptions(TYPE_LABELS)" multiple clearable placeholder="類型" />
         <n-select v-model:value="filters.assignee" class="filter-select filter-select--wide" aria-label="篩選負責人" :options="assigneeOptions" :render-label="renderPersonLabel" :render-tag="renderPersonTag" multiple clearable filterable placeholder="負責人（可多選）" />

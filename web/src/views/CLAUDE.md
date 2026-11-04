@@ -58,3 +58,5 @@
 
 - S72：`BacklogView.vue` 的 `.status`、`.points`、`.assignee` 欄寬改用 `var(--iini-col-status)`／`var(--iini-col-points)`／`var(--iini-col-assignee)`（`App.vue` 定義），不再寫死 px；詳情子任務列的狀態欄也用同一個 `--iini-col-status`（原本是 92px，現在跟 Backlog 一樣 108px，標題區少 16px）。單清單的 `n-data-table` 欄寬（`width: 136` 等）是表格自己的屬性，沒有納入。
 
+- S76：三個頁面都有「專案」（大型工作）篩選，用 `issues/EpicFilterSelect`、比對用 `issues/epicFilter` 的 `matchesEpic`，都是在畫面上過濾。單清單（`filters.epics`，跟其他條件一起依帳號記住、「清除篩選」還原）：先依專案縮小成 `epicScoped`，再決定要不要隱藏已完成，所以「已隱藏 N 張已完成」只算專案範圍內的；Backlog（`filter.epics`，選項取自 `load()` 另外抓的大型工作 `epicSummaries`，跟其他條件一起記住）；看板（`epicSel`，跟負責人篩選一樣只記在頁面裡、不存 localStorage，選項取自頁面已有的 `epics`）。專案下拉放在搜尋框後面。
+
