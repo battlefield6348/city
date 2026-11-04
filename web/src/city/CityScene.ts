@@ -1632,7 +1632,7 @@ export class CityScene {
   private rail: Rail | null = null;
   private trains: TrainCar[][] = [];
   // 在車站或車廂裡走：車站用站座標（a 沿行車方向、b 往月台那側）；車廂用列車座標（a 從車頭往後、x 往右），h 是上一格車廂的方向（轉彎時視線跟著轉）
-  private railWalk: { kind: 'station'; st: number; a: number; b: number } | { kind: 'train'; k: number; a: number; x: number; h: number } | null = null;
+  private railWalk: { kind: 'station'; st: number; a: number; b: number } | { kind: 'train'; k: number; a: number; x: number; h: number } | { kind: 'track'; s: number; off: number } | null = null;
   // 可以開的小飛機（S40-3）：停機坪上一台（不在 city 群組，第一次有機場才放）；flying 是自己在開；wreck 是墜毀後還剩幾秒換一台新的
   // idle：沒人開、停在停機位以外的地方多久了（草地、屋頂走不到，PLANE_RETURN 秒後開回停機位）
   private plane: (SmallPlane & { state: PlaneState; wreck: number | null; standKey: string; idle: number }) | null = null;
@@ -8422,7 +8422,7 @@ export class CityScene {
       // 跳下軌道（使用者要求）：月台邊往列車那側、月台那麼長的道床，列車在的地方跳不下去；人在道床上時列車開過來就撞死
       const bed = st.floor - FLOOR;
       const onBed = (a: number, b: number) => b >= -BED_HALF + R && b < PLAT_IN + R && Math.abs(a) <= PLATFORM_LEN / 2 - R;
-      if (this.eye.y - EYE_HEIGHT < st.floor - 0.1 && onBed(w.a, w.b) && trainOver(r, st, w.a, now, R)) return this.die('hit', { by: null, how: 'train' });
+      if (this.eye.y - EYE_HEIGHT < st.floor - 0.1 && onBed(w.a, w.b) && trainOver(r, st.s + w.a, now, R)) return this.die('hit', { by: null, how: 'train' });
       // 月台邊往列車那段：開著的門附近才走得過去（站座標 a ↔ 列車座標 TRAIN_LEN_ALL / 2 − a）
       const door = (a: number) => (k === null ? null : TRAIN_LEN_ALL / 2 - this.nearestDoor(TRAIN_LEN_ALL / 2 - a));
       const floorAt = (a: number, b: number) => {
@@ -8430,10 +8430,16 @@ export class CityScene {
         if (f !== null) return f;
         const d = door(a);
         if (b >= 0.3 && b < PLAT_IN + R && d !== null && Math.abs(a - d) <= DOOR_SNAP) return st.floor;
-        return onBed(a, b) && !trainOver(r, st, a, now, R) ? bed : null;
+        return onBed(a, b) && !trainOver(r, st.s + a, now, R) ? bed : null;
       };
       if (floorAt(w.a, w.b) === null && w.b < PLAT_IN + R) w.b = PLAT_IN + R; // 門關了還站在月台邊：退回月台上
       const y0 = floorAt(w.a, w.b) ?? st.floor;
+      const da = dx * st.dir.x + dz * st.dir.z;
+      if (y0 === bed && Math.abs(w.a + da) > PLATFORM_LEN / 2 - R) {
+        // 沿軌道走出月台那段：換成整條路線上走（off 用列車本地 x 的方向，同 doorSide）
+        this.railWalk = { kind: 'track', s: st.s + w.a + da, off: this.doorSide(w.st) * Math.min(w.b, BED_HALF - R) };
+        return this.walkRail(0);
+      }
       for (const [a, b] of [[w.a + (dx * st.dir.x + dz * st.dir.z), w.b + (dx * st.side.x + dz * st.side.z)], [w.a + (dx * st.dir.x + dz * st.dir.z), w.b], [w.a, w.b + (dx * st.side.x + dz * st.side.z)]] as const) {
         const y = floorAt(a, b);
         // 月台與道床差 FLOOR（比能跨的 0.2 高）：跳下去、爬上來都行
@@ -8464,6 +8470,24 @@ export class CityScene {
       }
       floor = floorAt(w.a, w.b) ?? st.floor;
       this.eye.set(p.x, floor + EYE_HEIGHT, p.z);
+    } else if (w.kind === 'track') {
+      // 整條軌道上走（使用者要求）：路線座標 s、往右偏 off（道床寬內），高架、引道、隧道都照軌面高；列車蓋到就撞死
+      if (trainOver(r, w.s, Date.now() / 1000, R)) return this.die('hit', { by: null, how: 'train' });
+      const h0 = railPose(r, w.s).heading;
+      w.s = (((w.s + dx * Math.sin(h0) + dz * Math.cos(h0)) % r.length) + r.length) % r.length;
+      w.off = Math.max(-(BED_HALF - R), Math.min(BED_HALF - R, w.off + dx * Math.cos(h0) - dz * Math.sin(h0)));
+      for (const [i, st] of r.stations.entries()) {
+        let a = w.s - st.s;
+        a -= Math.round(a / r.length) * r.length;
+        if (Math.abs(a) < PLATFORM_LEN / 2 - R - 0.01) {
+          // 走回某站的月台那段：換回車站（道床上，爬得上月台）
+          this.railWalk = { kind: 'station', st: i, a, b: this.doorSide(i) * w.off };
+          return this.walkRail(0);
+        }
+      }
+      const p = railPose(r, w.s);
+      floor = p.y;
+      this.eye.set(p.x + Math.cos(p.heading) * w.off, floor + EYE_HEIGHT, p.z - Math.sin(p.heading) * w.off);
     } else {
       const cars = this.trains[w.k];
       const t = trainsAt(r, Date.now() / 1000)[w.k];
@@ -8519,6 +8543,8 @@ export class CityScene {
         const front = TRAIN_CAR / 2 + Math.round((rw.a - TRAIN_CAR / 2) / (TRAIN_CAR + TRAIN_GAP)) * (TRAIN_CAR + TRAIN_GAP);
         q.set(Math.max(-0.38, Math.min(0.38, q.x)), Math.max(FLOOR + 0.1, Math.min(0.7, q.y)), Math.max(front - TRAIN_LEN_ALL + 0.08, Math.min(front - 0.08, q.z)));
         cam.copy(car.localToWorld(q));
+      } else if (this.railWalk?.kind === 'track') {
+        cam.y = Math.max(Math.min(cam.y, floor + 1.2), floor + 0.1); // 隧道天花板約在軌面上 1.5
       } else {
         const st = r.stations[(this.railWalk as { st: number }).st]!;
         cam.y = Math.max(Math.min(cam.y, st.under ? -0.3 : st.floor + 1.2), floor + 0.1);

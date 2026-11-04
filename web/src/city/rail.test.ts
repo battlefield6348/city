@@ -101,14 +101,14 @@ describe('railFor（環狀線）', () => {
       let t = 0;
       while (trainsAt(r, t)[0]!.stop !== 0) t += 0.5;
       const st = r.stations[0]!;
-      expect(trainOver(r, st, 0, t, 0.12)).not.toBeNull();
-      expect(trainOver(r, st, -TRAIN_LEN / 2 + 0.1, t, 0.12)).not.toBeNull();
-      expect(trainOver(r, st, PLATFORM_LEN / 2 - 0.12, t, 0.12)).toBeNull(); // 車頭前面月台盡頭
+      expect(trainOver(r, st.s + 0, t, 0.12)).not.toBeNull();
+      expect(trainOver(r, st.s + -TRAIN_LEN / 2 + 0.1, t, 0.12)).not.toBeNull();
+      expect(trainOver(r, st.s + PLATFORM_LEN / 2 - 0.12, t, 0.12)).toBeNull(); // 車頭前面月台盡頭
       // 往回找到列車還沒進站、軌道空著的時刻，再往後一定有一刻被蓋住
       let s = t;
-      while (trainOver(r, st, 0, s, 0.12)) s -= 0.5;
+      while (trainOver(r, st.s + 0, s, 0.12)) s -= 0.5;
       let hit = false;
-      for (let u = s; u <= t; u += 0.1) if (trainOver(r, st, 0, u, 0.12)) hit = true;
+      for (let u = s; u <= t; u += 0.1) if (trainOver(r, st.s + 0, u, 0.12)) hit = true;
       expect(hit).toBe(true);
     }
   });
