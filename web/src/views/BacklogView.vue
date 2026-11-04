@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { NButton, NCheckbox, NDatePicker, NDrawer, NDrawerContent, NEmpty, NInput, NSelect, NSpace, NSpin, NTag, useMessage, useThemeVars } from 'naive-ui';
 
 import { api } from '@/api/client';
-import { PRIORITY_LABELS, STATUS_LABELS, TYPE_LABELS, hasStoryPoints, toOptions, type IssueDetail, type IssuePriority, type IssueStatus, type IssueSummary } from '@/api/issues';
+import { STATUS_LABELS, TYPE_LABELS, hasStoryPoints, toOptions, type IssueDetail, type IssuePriority, type IssueStatus, type IssueSummary } from '@/api/issues';
 import { BACKLOG, SPRINT_TYPES, toSprintId, type Sprint } from '@/api/sprints';
 import PointsBadge from '@/issues/PointsBadge.vue';
 import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
@@ -20,6 +20,7 @@ import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
 import StartSprintModal from '@/sprints/StartSprintModal.vue';
 import { NEEDS_CONFIRM, emptyBacklogFilter, matchesFilter, needsConfirm, parseBacklogFilter, pruneAssignee, type BacklogFilter } from '@/sprints/filter';
 import { sumPoints } from '@/sprints/points';
+import { byDoneLast, byPriority } from '@/sprints/order';
 import { visibleSelection } from '@/sprints/selection';
 import { useAuthStore } from '@/stores/auth';
 import { usePersonLabel } from '@/issues/usePersonLabel';
@@ -103,10 +104,7 @@ async function load(quiet = false) {
 }
 onMounted(load);
 
-// 優先度高的在前（PRIORITY_LABELS 的順序是 Highest → Lowest），同優先度由舊到新（使用者決定；尚未支援手動排序）
-const PRIORITY_ORDER = Object.keys(PRIORITY_LABELS) as IssuePriority[];
-const byPriority = (a: IssueSummary, b: IssueSummary) =>
-  PRIORITY_ORDER.indexOf(a.priority) - PRIORITY_ORDER.indexOf(b.priority) || Number(a.key.slice(5)) - Number(b.key.slice(5));
+// 區塊內的排序見 sprints/order.ts（優先度高到低、同優先度由舊到新，Sprint 區塊的已完成沉底；尚未支援手動排序）
 // 停在已結束 Sprint 裡的單也算 Backlog（使用者決定），所以判斷「不在任何進行中／未開始的 Sprint」
 const openSprintIds = computed(() => new Set(sprints.value.map((s) => s.id)));
 const inBacklog = (i: IssueSummary) => i.sprint_id === null || !openSprintIds.value.has(i.sprint_id);
@@ -150,7 +148,7 @@ const sections = computed(() =>
   [
     ...sprints.value.map((s) => ({
       sprint: s as Sprint | null,
-      issues: issues.value.filter((i) => i.sprint_id === s.id).sort(byPriority)
+      issues: issues.value.filter((i) => i.sprint_id === s.id).sort(byDoneLast)
     })),
     { sprint: null, issues: issues.value.filter((i) => inBacklog(i) && i.status !== 'done').sort(byPriority) }
   ].map((sec) => ({
@@ -404,7 +402,7 @@ onBeforeUnmount(offChange);
         v-for="i in sec.shown"
         :key="i.key"
         class="row"
-        :class="{ 'row--confirm': needsConfirm(i.labels), 'row--draggable': auth.canEdit }"
+        :class="{ 'row--confirm': needsConfirm(i.labels), 'row--draggable': auth.canEdit, 'row--done': i.status === 'done' }"
         :data-key="i.key"
         :draggable="auth.canEdit && !savingRows.has(i.key)"
         @dragstart="(e: DragEvent) => startDrag(e, i.key)"
@@ -517,6 +515,10 @@ onBeforeUnmount(offChange);
 .row :deep(.n-base-selection-label:hover) { background-color: var(--iini-sunken); }
 .row-sprint { width: 150px; flex: 0 0 150px; }
 /* 有「待確認」標籤：左邊一條 warning 色（橘色）邊線，捲動時一眼看得到 */
+/* 已完成的列沉在區塊最下面並輕微淡化（不劃線）；滑鼠移上去或聚焦時恢復，操作選單才看得清楚 */
+.row--done { opacity: 0.6; }
+.row--done:hover,
+.row--done:focus-within { opacity: 1; }
 .row--confirm {
   box-shadow: inset 4px 0 0 var(--confirm-color);
 }
