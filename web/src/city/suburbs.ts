@@ -360,8 +360,34 @@ function nearest(a: RoadPt, b: RoadPt, p: Point) {
   return { f, d: Math.hypot(p.x - x, p.z - z), x, z, y: a.y + (b.y - a.y) * f };
 }
 
-/** 到一條路中心線的距離。 */
-export const roadDist = (pts: RoadPt[], p: Point) => Math.min(...pts.slice(1).map((b, i) => nearest(pts[i]!, b, p).d));
+/** 點到一條折線路的最短距離（迴圈直接找最小，不建中間陣列：載入城市時每條公路的標線要量上萬次）。 */
+export function roadDist(pts: RoadPt[], p: Point): number {
+  let d = Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    const v = nearest(pts[i - 1]!, pts[i]!, p).d;
+    if (v < d) d = v;
+  }
+  return d;
+}
+
+/** 一條路的外框（往外加 margin）：點在外框外就一定離這條路超過 margin，不用逐段量距離。 */
+export type RoadBox = { minX: number; maxX: number; minZ: number; maxZ: number };
+export function roadBox(pts: RoadPt[], margin: number): RoadBox {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const q of pts) {
+    if (q.x < minX) minX = q.x;
+    if (q.x > maxX) maxX = q.x;
+    if (q.z < minZ) minZ = q.z;
+    if (q.z > maxZ) maxZ = q.z;
+  }
+  return { minX: minX - margin, maxX: maxX + margin, minZ: minZ - margin, maxZ: maxZ + margin };
+}
+
+/** 點在不在外框裡（含邊）：在外框外面就一定離這條路超過 margin，不必再量距離。載入城市時每一小塊標線、每個植物候選點都先過這一關。 */
+export const inRoadBox = (b: RoadBox, x: number, z: number) => x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ;
 
 function segments(s: Suburbs) {
   return s.roads.flatMap((r) => r.pts.slice(1).map((b, i) => [r.pts[i]!, b, r.w / 2] as const));
@@ -533,13 +559,15 @@ export function plantSpots(s: Suburbs, z: Plaza, count: number, gap: number, see
   const xs = z.area.map((q) => q.x);
   const zs = z.area.map((q) => q.z);
   const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+  // 每條路先算外框（往外加 路寬一半＋1）：點在外框外面就一定離路夠遠，不用逐段量距離
+  const roadBoxes = s.roads.map((r) => ({ r, ...roadBox(r.pts, r.w / 2 + 1) }));
   const out: Point[] = [];
   for (let tries = 0; out.length < count && tries < count * 30; tries++) {
     const p = { x: x0 + (x1 - x0) * rand(), z: z0 + (z1 - z0) * rand() };
     if (!inPolygon(z.area, p)) continue;
     if (inBox(p, { minX: z.box.minX - 1, maxX: z.box.maxX + 1, minZ: z.box.minZ - 1, maxZ: z.box.maxZ + 1 })) continue;
     if (nearestEdge(s.zone, p).d < 1) continue;
-    if (s.roads.some((r) => roadDist(r.pts, p) < r.w / 2 + 1)) continue;
+    if (roadBoxes.some((b) => inRoadBox(b, p.x, p.z) && roadDist(b.r.pts, p) < b.r.w / 2 + 1)) continue;
     if (out.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < gap)) continue;
     out.push(p);
   }

@@ -40,7 +40,7 @@ import { JIAO_LABELS, MAX_LAMPS } from './mazu';
 import { lightLamps, makeMazu, makeSansa, type MazuModel } from './sacredModel';
 import { MAX_CANDLES, nearestSeat, PEW_SEATS } from './church';
 import { flickerCandles, lightCandles, makeChurch, type ChurchModel } from './churchModel';
-import { roadDist, siteToWorld, underLowDeck } from './suburbs';
+import { inRoadBox, roadBox, roadDist, siteToWorld, underLowDeck } from './suburbs';
 import { CAR_GAP as TRAIN_GAP, CAR_LEN as TRAIN_CAR, CARS as TRAIN_CARS, doorsOpen, FLOOR, PLAT_IN, PLAT_OUT, PLATFORM_LEN, railFor, railPose, RAIL_Y, type Rail, STAIR_OUT, type Station, stationFloor, TRAIN_LEN as TRAIN_LEN_ALL, trainOver, trainsAt, UNDER_Y } from './rail';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SACRED_SPOTS, spotPath } from './sacredSpots';
@@ -1691,6 +1691,10 @@ export class CityScene {
   ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // 正式版不逐個檢查著色器編譯錯誤：這個檢查每個材質第一次用時都要同步等編譯完成（getShaderInfoLog），載入時有幾十種材質，量到約佔載入的三成；
+    // 關掉後瀏覽器可以平行編譯。開發時留著（寫錯著色器才看得到錯誤）
+    // （取捨：關掉後著色器編譯失敗不會有 console 錯誤，只看到東西消失或變黑；要查就暫時改成 true）
+    this.renderer.debug.checkShaderErrors = import.meta.env.DEV;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
@@ -1775,7 +1779,29 @@ export class CityScene {
   private track(job: Promise<unknown>) {
     this.loadTotal++;
     this.events.loading(this.loadDone, this.loadTotal);
-    void job.finally(() => !this.disposed && this.events.loading(++this.loadDone, this.loadTotal));
+    void job.finally(() => {
+      if (this.disposed) return;
+      try {
+        // 最後一組載完（不管成功失敗）：前面各組完成時排著沒做的重建，這時候一次做完（見 useKit）；要在發 loading 事件之前，載入畫面才不會早一步消失
+        if (this.rebuildQueued && !this.othersLoading()) this.rebuildNow();
+      } catch (err) {
+        // 重建丟例外不能讓載入進度停住（載入畫面永遠不消失）；原本重建在各組的 .then 裡，例外會被 .catch 接住記一行
+        console.error('載入完成後重建城市失敗', err);
+      } finally {
+        this.events.loading(++this.loadDone, this.loadTotal);
+      }
+    });
+  }
+
+  /** 除了正在跑 `.then`／`finally` 的這一組以外，還有別組模型沒載完（呼叫的時候這一組的 `loadDone` 還沒加）。 */
+  private othersLoading() {
+    return this.loadDone + 1 < this.loadTotal;
+  }
+
+  private rebuildQueued = false;
+  private rebuildNow() {
+    this.rebuildQueued = false;
+    if (this.layout) this.setLayout(this.layout, false);
   }
 
   // 載入建築模型與街景裝飾，各自完成後用目前的佈局重建；兩組分開載入，裝飾失敗不會讓建築退回方塊
@@ -2241,7 +2267,10 @@ export class CityScene {
       return;
     }
     assign(kit);
-    if (this.layout) this.setLayout(this.layout, false);
+    // 還有別組模型在載入就先排著、等最後一組載完才重建一次：原本每載完一組就整座城市重建一次（建築、街景、道路、車、飛機、武器，
+    // 載入時重建六七次，每次幾百毫秒，而且每加一種模型就多一次——使用者回報載入城市越來越慢）。載入畫面蓋著，晚一點重建看不出來
+    if (this.othersLoading()) this.rebuildQueued = true;
+    else this.rebuildNow();
   }
 
   /** 換一份佈局就整座城市重建（四百多棟重建很快，不必做差異更新）。fitCamera 為 true 時鏡頭拉到看得到全城。 */
@@ -6064,7 +6093,8 @@ export class CityScene {
       const w = road.w / 2;
       paint(band(w, -w, 0), KR.asphalt, -2);
       // 標線照每段的長度一小塊一小塊排（直路只有頭尾兩點，不能照取樣點切），落在別條路上的不畫（路口、外環接出去的地方）
-      const others = s.roads.filter((o) => o !== road);
+      // 別條路的外框（往外加路寬一半）：標線的點在外框外面就一定不在那條路上，不用逐段量距離——一條路的標線有幾千小塊，原本每塊都量過全部別條路
+      const others = s.roads.filter((o) => o !== road).map((o) => ({ o, ...roadBox(o.pts, o.w / 2) }));
       const marks: number[] = [];
       const lay = (offset: number, dash: number, gap: number) => {
         for (let k = 0; k + 1 < road.pts.length; k++) {
@@ -6082,7 +6112,7 @@ export class CityScene {
           for (let t = gap / 2; t < len; t += dash + gap) {
             const e = Math.min(t + dash, len);
             const mid = at((t + e) / 2, 0);
-            if (others.some((o) => roadDist(o.pts, { x: mid[0], z: mid[2] }) < o.w / 2)) continue;
+            if (others.some((b) => inRoadBox(b, mid[0], mid[2]) && roadDist(b.o.pts, { x: mid[0], z: mid[2] }) < b.o.w / 2)) continue;
             const [a0, a1, b0, b1] = [at(t, 0.03), at(t, -0.03), at(e, 0.03), at(e, -0.03)];
             marks.push(...a0, ...a1, ...b1, ...a0, ...b1, ...b0);
           }
