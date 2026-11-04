@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { NButton, NCheckbox, NDatePicker, NDrawer, NDrawerContent, NEmpty, NInput, NSelect, NSpace, NSpin, NSwitch, NTag, useMessage, useThemeVars } from 'naive-ui';
 
 import { api } from '@/api/client';
+import { copyText } from '@/clipboard';
 import { STATUS_LABELS, TYPE_LABELS, hasStoryPoints, toOptions, type IssueDetail, type IssuePriority, type IssueStatus, type IssueSummary } from '@/api/issues';
 import { BACKLOG, SPRINT_TYPES, toSprintId, type Sprint } from '@/api/sprints';
 import PointsBadge from '@/issues/PointsBadge.vue';
@@ -202,6 +203,12 @@ const visibleSelected = computed(() =>
   visibleSelection(selected, sections.value.map((s) => ({ id: s.sprint?.id ?? 'backlog', shown: s.shown })), collapsedSections)
 );
 const hiddenSelectedCount = computed(() => selected.size - visibleSelected.value.size);
+// 勾選的單複製成「單號 標題」一張一行（使用者要貼到會議議程），照畫面上的順序；收合、篩選隱藏的不算（同拖曳）
+async function copySelected() {
+  const lines = sections.value.flatMap((s) => s.shown).filter((i) => visibleSelected.value.has(i.key)).map((i) => `${i.key} ${i.summary}`);
+  if (await copyText(lines.join('\n'))) message.success(`已複製 ${lines.length} 張`);
+  else message.error('瀏覽器不允許複製，請改用 https 或 localhost 開啟');
+}
 const dragging = ref<string | null>(null);
 const overSection = ref<number | 'backlog' | null>(null);
 function startDrag(e: DragEvent, key: string) {
@@ -350,6 +357,7 @@ onBeforeUnmount(offChange);
       <n-space v-if="auth.canEdit" align="center">
         <template v-if="selected.size">
           <span class="muted" data-testid="selected-count">已勾選 {{ visibleSelected.size }} 張，拖到其他區塊一起移<template v-if="hiddenSelectedCount">（另有 {{ hiddenSelectedCount }} 張被收合或篩選隱藏，不會一起移）</template></span>
+          <n-button size="small" data-testid="copy-selected" :disabled="!visibleSelected.size" @click="copySelected">複製單號與標題</n-button>
           <n-button size="small" @click="selected.clear()">取消勾選</n-button>
         </template>
         <n-button type="primary" @click="showCreate = true">新增單</n-button>
