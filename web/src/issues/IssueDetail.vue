@@ -865,6 +865,9 @@ h4 {
   font-family: monospace;
   white-space: nowrap;
 }
+/* 子任務、關聯列的單號固定寬度（等寬字，9ch 放得下 IINI-1000）：位數不同（IINI-999、IINI-1000）標題的左邊才會對齊 */
+.child-row .key,
+.link-key.key { flex: 0 0 9ch; text-align: left; }
 .grow {
   flex: 1;
   overflow: hidden;
