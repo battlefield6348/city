@@ -754,7 +754,7 @@ h4 {
   cursor: pointer;
 }
 /* 狀態標籤寬度不一（IDEA／To Do／IN REVIEW），固定寬度讓前面的點數膠囊各列對齊 */
-.child-status { display: flex; flex: 0 0 92px; width: 92px; }
+.child-status { display: flex; flex: 0 0 var(--iini-col-status); width: var(--iini-col-status); }
 .child-row:hover { background: var(--iini-sunken); }
 .child-row:focus-visible,
 .link-key:focus-visible {

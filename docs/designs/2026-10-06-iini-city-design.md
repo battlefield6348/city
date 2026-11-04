@@ -128,6 +128,7 @@
 | S69 | Backlog 已完成沉底並輕微淡化 | DONE | S61, S68 | Backlog 進行中、未開始的 Sprint 區塊裡，已完成的單排到區塊最下面（各自照優先度、單號排）並整列淡化（滑鼠移上去恢復）；Backlog 區塊本來就不顯示已完成；不加開關 | aa6cd28 |
 | S70 | 共用元件整理 2：篩選列 | DONE | S66, S61, S68 | 單清單與 Backlog 的篩選列改用共用的 `FilterBar`（版面、欄位寬度、手機版換行一份），篩選條件的儲存與還原改用 `useFilterPrefs`（單清單的還原邏輯抽成 `listFilter.ts` 並補測試）；架構測試新增兩條規則；外觀不變（8 張畫面逐像素相同，含手機寬度） | 2ec032f..6ff165a |
 | S71 | 狀態標籤邊框統一 | DONE | S66 | 狀態標籤全站一律無邊框：單清單分組標題、看板泳道標題、詳情子任務列原本有邊框（naive-ui 預設值的歷史遺留），其餘地方沒有；`StatusTag`、`PriorityTag` 拿掉 `bordered` prop | 見下 |
+| S72 | 共用元件整理 3：列的欄寬常數 | DONE | S66, S70 | Backlog 列、詳情子任務列、優先度選單、點數膠囊的固定欄寬收進 `App.vue` 的 `--iini-col-status`／`--iini-col-priority`／`--iini-col-points`，詳情子任務列的狀態欄從 92px 改成跟 Backlog 同一個 108px；架構測試新增一條規則擋下寫死 px | 見下 |
 
 - 狀態只有 `TODO`、`IN_PROGRESS`、`BLOCKED`、`DONE`；同一時間最多一段 `IN_PROGRESS`
 - 下一段：由上往下第一個 `TODO`，而且它依賴的段落都已 `DONE`。有段落 `BLOCKED` 時先停下來問使用者，不自己跳去做別段
@@ -1338,4 +1339,14 @@ S66 重構要求外觀不變，所以用 `bordered` prop 保留了「有三處�
 
 - **已修**：`labelColors.rename` 成功後改回 `refresh()`——上一輪為了省一次 GET，在前端本地照後端規則搬顏色，但這是把後端的規則複製一份，快取過期時算出來的顏色會跟資料庫不同，而且發動改名的分頁會擋掉自己的 realtime 通知，沒有東西修正它；為了一個低頻操作省一次小請求不值得。`label.go` 改名的顏色搬移不再用寫死表名的原生 SQL，改用 GORM model（表名只在 model 裡出現一次）。`labelColorVars` 回傳的共用物件型別標成唯讀。順手清掉 `IssueLabelsSelect` 不再使用的 `NTag` 匯入
 - **不成立**：`max-width` 與省略號只對經過 `IssueLabelTag` 的標籤有效——`IssueLabelsSelect`、`IssueLabelFilterTag` 裡已經沒有直接寫 `n-tag`，所有標籤都走 `IssueLabelTag`；`available` 由 `counts` 推出——抓取失敗時舊寫法的 `available` 也是空的，改名時兩者本來就同步更新，不是退步
+
+### S72 共用元件整理 3：列的欄寬常數
+
+S66 盤點後留下的最後一項：列表類畫面為了欄位上下對齊把欄寬寫死，數字散在各檔案（Backlog 的狀態欄 108px、詳情子任務列 92px，優先度選單 98px、點數膠囊 36px 各自定義），同一種「放狀態標籤的欄位」沒有共用。使用者 2026-11-04 同意用「層級 2」：CSS 變數加架構測試規則，不做「讓標籤元件自己決定寬度」（會牽動標籤元件，而且依賴中文字型的實際寬度）。
+
+- 三個變數定義在 `App.vue`：`--iini-col-status: 108px`、`--iini-col-priority: 98px`、`--iini-col-points: 36px`；`BacklogView`、`IssuePrioritySelect`、`PointsBadge`、`IssueDetail` 的子任務列改用它們
+- 詳情子任務列的狀態欄原本 92px，現在跟 Backlog 一樣 108px：外觀有一處刻意的變動（點數膠囊與狀態標籤整組往左移 16px），其餘不變
+- 架構測試新增一條：`.status`／`.points`／`.child-status`／`.priority-editor` 的 `width` 不准寫死 px，白名單為空；已用臨時違規檔確認會失敗
+- **沒做**：單清單 `n-data-table` 的欄寬（那是表格自己的 `width` 屬性，格式與 CSS 不同）；讓 `StatusTag` 自己決定寬度（層級 3）
+- 驗證：前端 `npm test`（388 項）、`npm run build`；Chromium 在 Backlog（1280 淺色、深色、820）與詳情子任務列（大型工作與有子任務的 Story，各三種主題寬度）共 9 張改前改後逐像素比對：Backlog 三張差異為 0，子任務列差異範圍只在點數膠囊與狀態標籤那一帶（x 360 到 467），並排對照確認就是往左移 16px
 

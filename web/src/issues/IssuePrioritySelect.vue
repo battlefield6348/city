@@ -28,5 +28,5 @@ watch(() => props.saving, (saving) => { if (saving) setOpen(false); });
   </div>
 </template>
 <style scoped>
-.priority-editor { width: 98px; flex: 0 0 98px; }
+.priority-editor { width: var(--iini-col-priority); flex: 0 0 var(--iini-col-priority); }
 </style>

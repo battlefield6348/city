@@ -76,6 +76,13 @@ const RULES: Rule[] = [
     fix: '改用 useFilterPrefs(scope, userId, parse)（issues/useFilterPrefs.ts），還原邏輯寫成純函式放旁邊並加測試',
     allowedIn: { 'issues/useFilterPrefs.ts': '共用 composable 本身' },
     baseline: []
+  },
+  {
+    name: '列的欄寬要用共用變數 var(--iini-col-*)，不要在各頁寫死 px',
+    pattern: /\.(status|points|child-status|priority-editor)\s*\{[^}]*\bwidth:\s*\d+px/,
+    fix: '改用 App.vue 定義的 var(--iini-col-status)、var(--iini-col-priority)、var(--iini-col-points)；需要新的欄寬就加一個 --iini-col-* 變數',
+    allowedIn: {},
+    baseline: []
   }
 ];
 

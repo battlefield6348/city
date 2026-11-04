@@ -20,7 +20,7 @@ const label = computed(() => (unset.value ? '未估點' : `${props.points} 點`)
   justify-content: center;
   box-sizing: border-box;
   flex: none;
-  width: 36px;
+  width: var(--iini-col-points);
   height: 20px;
   padding: 0;
   border: 1px solid transparent;

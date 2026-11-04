@@ -544,13 +544,13 @@ onBeforeUnmount(offChange);
   align-items: center;
 }
 /* 狀態：標籤寬度不一（To Do／IN REVIEW），固定寬度讓前面的優先度下拉各列對齊 */
-.status { width: 108px; flex: 0 0 108px; }
+.status { width: var(--iini-col-status); flex: 0 0 var(--iini-col-status); }
 /* 點數：膠囊靠右，固定寬度讓各列對齊 */
 .points {
   display: flex;
   justify-content: flex-end;
-  width: 36px;
-  flex: 0 0 36px;
+  width: var(--iini-col-points);
+  flex: 0 0 var(--iini-col-points);
 }
 .assignee {
   width: 90px;
