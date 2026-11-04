@@ -1309,3 +1309,10 @@ S66 盤點時留下的缺口：單清單與 Backlog 各複製一份篩選列的 
 - **沒動**：篩選的邏輯（單清單是伺服器端篩選、Backlog 是前端篩選，本質不同，刻意不合併）、各頁的快捷按鈕與開關內容
 - 驗證：前端 `npm test`（379 項加架構測試新增規則）、`npm run build`；Chromium 在單清單與 Backlog 各截 1280 淺色、1280 深色、820、420 寬共 8 張，重構前後逐像素比對差異為 0；實測兩頁搜尋加「未指派」後重新整理條件都恢復、「清除篩選」都還原
 
+### S66 到 S70 審查修正
+
+`code-review`（medium，範圍 `21c1c58..2ec032f`）回報 8 項，逐項對照程式碼後：
+
+- **已修**：`keepDone` 只加不刪（改回非 Done 要移除）；標籤下拉的選項改成取自載入的全部單再加上已選的標籤（選的標籤其單全是已完成被隱藏時選項會消失）；已刪除檢視持久化後重新整理，「包含已完成」被強制開啟且停用卻沒有說明，補上說明文字；`IssueStatusMenu` 的無障礙名稱直接取 `STATUS_LABELS[status]`，未知狀態會變成「undefined」，改走 `statusMeta()`；Backlog 留下空的 `@media` 區塊、`.row--done` 的註解插在「待確認」註解與 `.row--confirm` 之間；`.deleted-toggle` 已不存在的選擇器
+- **不改**：`useFilterPrefs` 在 `auth.user` 未載入時 key 會不一致——路由守衛 `beforeEach` 會先 `await auth.ensureUser()`，頁面載入時 user 一定已經有了，這個行為舊程式就是這樣，沒有實際發生的路徑；Backlog 區塊永遠用不到 `.row--done`（Backlog 區塊本來就濾掉已完成），無害的樣式，兩處排序規則分開寫是因為 Backlog 區塊不需要沉底；`has(STATUS_LABELS, v)` 把未知狀態從還原的篩選丟掉是對的，因為下拉選項裡沒有它
+

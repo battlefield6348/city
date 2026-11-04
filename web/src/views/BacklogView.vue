@@ -504,11 +504,11 @@ onBeforeUnmount(offChange);
 .row :deep(.n-base-selection-tags) { background-color: transparent; }
 .row :deep(.n-base-selection-label:hover) { background-color: var(--iini-sunken); }
 .row-sprint { width: 150px; flex: 0 0 150px; }
-/* 有「待確認」標籤：左邊一條 warning 色（橘色）邊線，捲動時一眼看得到 */
 /* 已完成的列沉在區塊最下面並輕微淡化（不劃線）；滑鼠移上去或聚焦時恢復，操作選單才看得清楚 */
 .row--done { opacity: 0.6; }
 .row--done:hover,
 .row--done:focus-within { opacity: 1; }
+/* 有「待確認」標籤：左邊一條 warning 色（橘色）邊線，捲動時一眼看得到 */
 .row--confirm {
   box-shadow: inset 4px 0 0 var(--confirm-color);
 }
@@ -565,7 +565,5 @@ onBeforeUnmount(offChange);
 .muted {
   color: var(--iini-text-muted);
   font-size: 12px;
-}
-@media (max-width: 700px) {
 }
 </style>

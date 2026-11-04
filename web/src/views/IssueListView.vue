@@ -147,11 +147,12 @@ const keepDone = reactive(new Set<string>());
 const shownIssues = computed(() => (doneIncluded.value ? issues.value : issues.value.filter((i) => i.status !== 'done' || keepDone.has(i.key))));
 const hiddenDone = computed(() => issues.value.length - shownIssues.value.length);
 const doneForcedReason = computed(() =>
-  filters.deleted ? '' : filters.q.trim() ? '搜尋中自動包含已完成，免得找不到單' : filters.status.includes('done') ? '狀態篩選已選 Done，自動包含' : ''
+  filters.deleted ? '查看已刪除的單時一律包含已完成' : filters.q.trim() ? '搜尋中自動包含已完成，免得找不到單' : filters.status.includes('done') ? '狀態篩選已選 Done，自動包含' : ''
 );
-// 標籤選項取自目前清單裡出現過的標籤
+// 標籤選項取自目前載入的清單（含被隱藏的已完成）裡出現過的標籤，另外一定包含已選的那個——
+// 選的標籤其單全是已完成、被隱藏時，選項不能跟著消失，不然下拉會顯示成原始字串
 const labelOptions = computed(() =>
-  [...new Set(shownIssues.value.flatMap((i) => i.labels))].sort().map((l) => ({ label: l, value: l }))
+  [...new Set([...issues.value.flatMap((i) => i.labels), ...(filters.label ? [filters.label] : [])])].sort().map((l) => ({ label: l, value: l }))
 );
 
 // 詳細面板跟著網址 /issues/:key，重新整理或分享連結都會打開同一張
@@ -174,7 +175,9 @@ function onUpdated(updated: IssueDetail) {
   const idx = issues.value.findIndex((i) => i.key === updated.key);
   if (idx < 0) return;
   const old = issues.value[idx]!;
+  // 剛改成 Done 的留在清單裡；改回去就不用留了（不然之後再被改成 Done 會一直顯示）
   if (updated.status === 'done') keepDone.add(updated.key);
+  else keepDone.delete(updated.key);
   // 詳細資料不帶 epic_key 與子項目數，保留清單上的（不然這一列會跳到「未分類」）
   issues.value[idx] = { ...old, ...updated, epic_key: old.epic_key, children_total: old.children_total, children_done: old.children_done };
 }
@@ -407,8 +410,7 @@ onBeforeUnmount(offChange);
 }
 .list-heading,
 .heading-copy,
-.group-toggle,
-.deleted-toggle {
+.group-toggle {
   display: flex;
   align-items: center;
 }

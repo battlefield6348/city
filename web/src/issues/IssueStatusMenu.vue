@@ -4,6 +4,7 @@ import IssueMenuTrigger from './IssueMenuTrigger.vue';
 import { NDropdown } from 'naive-ui';
 import { STATUS_LABELS, type IssueStatus } from '@/api/issues';
 import StatusTag from './StatusTag.vue';
+import { statusMeta } from './issueMeta';
 
 const props = defineProps<{
   issueKey: string;
@@ -55,7 +56,7 @@ function renderLabel(option: { key?: string | number }) {
     @update:show="updateOpen"
     @select="selectStatus"
   >
-    <issue-menu-trigger :disabled="saving" :open="open" :label="`${issueKey} 狀態：${STATUS_LABELS[status]}，點擊變更`">
+    <issue-menu-trigger :disabled="saving" :open="open" :label="`${issueKey} 狀態：${statusMeta(status).label}，點擊變更`">
       <status-tag :status="status" />
     </issue-menu-trigger>
   </n-dropdown>
