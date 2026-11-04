@@ -1344,9 +1344,10 @@ S66 重構要求外觀不變，所以用 `bordered` prop 保留了「有三處�
 
 S66 盤點後留下的最後一項：列表類畫面為了欄位上下對齊把欄寬寫死，數字散在各檔案（Backlog 的狀態欄 108px、詳情子任務列 92px，優先度選單 98px、點數膠囊 36px 各自定義），同一種「放狀態標籤的欄位」沒有共用。使用者 2026-11-04 同意用「層級 2」：CSS 變數加架構測試規則，不做「讓標籤元件自己決定寬度」（會牽動標籤元件，而且依賴中文字型的實際寬度）。
 
-- 三個變數定義在 `App.vue`：`--iini-col-status: 108px`、`--iini-col-priority: 98px`、`--iini-col-points: 36px`；`BacklogView`、`IssuePrioritySelect`、`PointsBadge`、`IssueDetail` 的子任務列改用它們
+- 四個變數定義在 `App.vue`（併在同一個 `:root`）：`--iini-col-status: 108px`、`--iini-col-priority: 98px`、`--iini-col-points: 36px`、`--iini-col-assignee: 90px`；`BacklogView`、`IssuePrioritySelect`、`PointsBadge`、`IssueDetail` 的子任務列改用它們
 - 詳情子任務列的狀態欄原本 92px，現在跟 Backlog 一樣 108px：外觀有一處刻意的變動（點數膠囊與狀態標籤整組往左移 16px），其餘不變
 - 架構測試新增一條：`.status`／`.points`／`.child-status`／`.priority-editor` 的 `width` 不准寫死 px，白名單為空；已用臨時違規檔確認會失敗
 - **沒做**：單清單 `n-data-table` 的欄寬（那是表格自己的 `width` 屬性，格式與 CSS 不同）；讓 `StatusTag` 自己決定寬度（層級 3）
 - 驗證：前端 `npm test`（388 項）、`npm run build`；Chromium 在 Backlog（1280 淺色、深色、820）與詳情子任務列（大型工作與有子任務的 Story，各三種主題寬度）共 9 張改前改後逐像素比對：Backlog 三張差異為 0，子任務列差異範圍只在點數膠囊與狀態標籤那一帶（x 360 到 467），並排對照確認就是往左移 16px
+- **審查修正（同日，`code-review` 6 項）**：已修——架構規則的正則會把 `min-width`／`max-width` 誤判成違規（`\bwidth` 在 `-` 後也成立）、也漏掉 `flex-basis` 與 `flex: 0 0 Npx` 簡寫，改成不誤判並補上，用六種寫法（三種違規、`min-/max-width`、已用變數、看板自己的 `flex: 1`）驗證；Backlog 的 `.assignee { width: 90px }` 我漏收了，補上 `--iini-col-assignee` 並納入規則；`App.vue` 兩個相鄰的 `:root` 併成一個；`PointsBadge` 的註解與 `issues/CLAUDE.md` 還寫 36px 的敘述更新。審查提的「窄寬度沒檢查」：量了 420px 與 360px 下 20 個子任務列，都沒有溢出、整頁也沒有橫向捲動，420px 時標題區少 16px（121px 對 137px）。不改——`PointsBadge` 的 `var(--iini-col-points)` 不加 fallback：所有頁面都在 `App.vue` 底下，變數是全站定義，加 fallback 等於把 36 再寫一份，違背單一來源
 

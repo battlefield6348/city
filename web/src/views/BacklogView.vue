@@ -553,7 +553,7 @@ onBeforeUnmount(offChange);
   flex: 0 0 var(--iini-col-points);
 }
 .assignee {
-  width: 90px;
+  width: var(--iini-col-assignee);
 }
 /* 父層：太長就截斷，滑鼠停上去看全名 */
 .parent {

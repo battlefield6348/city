@@ -79,8 +79,9 @@ const RULES: Rule[] = [
   },
   {
     name: '列的欄寬要用共用變數 var(--iini-col-*)，不要在各頁寫死 px',
-    pattern: /\.(status|points|child-status|priority-editor)\s*\{[^}]*\bwidth:\s*\d+px/,
-    fix: '改用 App.vue 定義的 var(--iini-col-status)、var(--iini-col-priority)、var(--iini-col-points)；需要新的欄寬就加一個 --iini-col-* 變數',
+    // 選擇器是這幾個欄位 class，區塊裡有寫死 px 的 width、flex-basis 或 flex 簡寫（min-width／max-width 不算，那是別的用途）
+    pattern: /\.(status|points|child-status|priority-editor|assignee)\s*\{[^}]*(?:(?<![-\w])(?:width|flex-basis)\s*:\s*\d+px|\bflex\s*:\s*\d+\s+\d+\s+\d+px)/,
+    fix: '改用 App.vue 定義的 var(--iini-col-status)、var(--iini-col-priority)、var(--iini-col-points)、var(--iini-col-assignee)；需要新的欄寬就加一個 --iini-col-* 變數',
     allowedIn: {},
     baseline: []
   }

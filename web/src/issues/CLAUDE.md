@@ -15,7 +15,7 @@
 | 點數 | `PointsBadge` | 大型工作傳 `:applicable="hasStoryPoints(type)"` |
 | 工單標籤 | `IssueLabelTag` | 顏色邏輯在 `issueLabelColors.ts`、`stores/labelColors.ts` |
 | 篩選列（搜尋、下拉、快捷按鈕） | `components/FilterBar.vue` | 版面與欄位寬度共用；篩選條件的儲存與還原用 `useFilterPrefs` |
-| 列的固定欄寬（狀態、優先度、點數） | `App.vue` 的 `--iini-col-status`／`--iini-col-priority`／`--iini-col-points` | 各頁用 `var(--iini-col-*)`，不要寫死 px（架構測試會擋） |
+| 列的固定欄寬（狀態、優先度、點數、負責人） | `App.vue` 的 `--iini-col-status`／`--iini-col-priority`／`--iini-col-points`／`--iini-col-assignee` | 各頁用 `var(--iini-col-*)`，不要寫死 px（架構測試會擋） |
 | 人員（姓名加色點） | `PersonLabel`／`usePersonLabel` | |
 | 負責人選單 | `IssueAssigneeSelect`、`IssueSearchMenu` | |
 
@@ -63,7 +63,7 @@
 - `liftDrag.ts`：`liftDrag(e, el, hide?, count?)`，看板卡片與 Backlog 列共用，在 dragstart 時呼叫：原生拖曳圖換成透明 1px（原生殘影是半透明、改不了），另外複製一份元素 `position: fixed` 跟著游標（位置聽 document 的 `dragover`，Firefox 的 `drag` 事件沒座標），`hide` 的元素原位留空（延到 `setTimeout` 才藏，dragstart 當下藏會讓部分瀏覽器取消拖曳），`count > 1` 左上角顯示「N 張」；收尾同時聽 `dragend` 與 document 的 `drop`（capture）——放下後原元素可能已被 Vue 移走，移走的元素收不到 dragend
 - S59：`IssueLabelTag.vue` 是標籤的唯一外觀（`max-width: 100%` 與省略號都在這裡，使用端不要再用 `:deep(.n-tag)` 各補一份；`labelColorVars` 每個色票只建一次物件、tiny 的圓角 override 是模組常數，標籤很多的頁面才不會每次 render 都新建物件）（詳情、單清單、Backlog 共用，`size` `tiny`／`small`；小圓角 `tiny` 4px、`small` 5px，用 `theme-overrides`，參考 Notion）：顏色取 `stores/labelColors` 的 `colorOf`，待確認固定 `warning` 加粗（S42 既有的唯一醒目標籤，使用者確認沿用）；掛載時 `ensure()`。標籤不要再直接用 `n-tag :type`。`IssueLabelsSelect.vue` 每個標籤列右邊有「···」按鈕（參考 Notion）（平常隱藏，滑鼠移到那列或鍵盤聚焦才出現，觸控裝置一直顯示；色點是該標籤實際底色加字色外框；位置保留所以不跳版；勾勾固定 20px 一欄、待確認放同寬空位，所有列的勾勾與按鈕垂直對齊），展開選單：名稱輸入（Enter 改名，S60）加 10 色色票與「預設」（回到預設灰色），顏色與名稱都是全站同名標籤共用；待確認不給選；檢視者的浮層本來就停用，不能改；儲存中（`savingColor`）色票停用，失敗提示並保留展開
 - S60：標籤改名在 `IssueLabelsSelect.vue` 的「···」選單裡：名稱框 Enter → 先檢查（空白、超過 50 字、`allLabels` 已有同名就在框下顯示錯誤，不送）→ 出現確認區「要把 N 張單上的『A』改成『B』嗎？所有人都會看到；Jira 重新匯入時，匯入進來的單會被還原」（N 來自開浮層時抓的 `/issues` 彙整的 `counts`）→「確定改名」才 POST `/labels/rename`（`labelColors.rename`）；成功後更新本地 `available`／`counts`、emit `renamed(from, to)`（`IssueDetail` 只把目前這張單的標籤換成新名稱）、`notifyLocalChange('issues')` 讓各頁重抓；失敗（409 同名等）顯示後端訊息、確認區收起。待確認沒有「···」（放同寬空位，欄位對齊）。選單展開或出現確認區時 `revealMenu` 把那一列捲到看得見（捲動清單底部會裁掉）
-- S62：`PointsBadge.vue` 是點數的唯一外觀（Backlog 列、單清單點數欄、詳情子任務列、看板卡片、城市手機任務卡共用），props `points`、`applicable`（預設 true；大型工作傳 `hasStoryPoints(type)` 為 false 就什麼都不畫）：有點數＝36px 固定寬的灰色膠囊（`--iini-sunken`）、只有數字、`tabular-nums`；沒估點（null）＝淡色虛線「－」，`title`／`aria-label` 是「未估點」。單位「點」只放在欄位標題與加總，每列不重複。新增顯示點數的地方一律用它，不要再各自畫數字。詳情子任務列的狀態標籤包在固定寬度（`var(--iini-col-status)`，S72 起跟 Backlog 同一個值）的 `.child-status`，不然狀態標籤寬度不一會把前面的膠囊擠得左右跳
+- S62：`PointsBadge.vue` 是點數的唯一外觀（Backlog 列、單清單點數欄、詳情子任務列、看板卡片、城市手機任務卡共用），props `points`、`applicable`（預設 true；大型工作傳 `hasStoryPoints(type)` 為 false 就什麼都不畫）：有點數＝固定寬度（`--iini-col-points`，目前 36px）的灰色膠囊（`--iini-sunken`）、只有數字、`tabular-nums`；沒估點（null）＝淡色虛線「－」，`title`／`aria-label` 是「未估點」。單位「點」只放在欄位標題與加總，每列不重複。新增顯示點數的地方一律用它，不要再各自畫數字。詳情子任務列的狀態標籤包在固定寬度（`var(--iini-col-status)`，S72 起跟 Backlog 同一個值）的 `.child-status`，不然狀態標籤寬度不一會把前面的膠囊擠得左右跳
 
 ## 慣例與約束
 

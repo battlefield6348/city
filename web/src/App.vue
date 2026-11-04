@@ -99,12 +99,12 @@ watch(
 /* 自己寫的樣式一律用這些變數，不寫死顏色；深色的值配合 naive-ui darkTheme（頁面底 #101014） */
 :root {
   /* 列表類畫面（Backlog 列、詳情子任務列、選單）的固定欄寬（S72）：狀態標籤與優先度寬度不一，不固定寬度前後的欄位會左右跳。
-     最寬的是 IN REVIEW（狀態）與 Highest（優先度）加上內距與下拉箭頭；改狀態、優先度的名稱要回來看這三個數字，各頁不要再自己寫死 */
+     最寬的是 IN REVIEW（狀態）與 Highest（優先度）加上內距與下拉箭頭；改狀態、優先度的名稱要回來看這幾個數字，各頁不要再自己寫死。
+     這些不分深淺色，放在這個 :root 就好（深色的 :root[data-theme] 不用重複） */
   --iini-col-status: 108px;
   --iini-col-priority: 98px;
   --iini-col-points: 36px;
-}
-:root {
+  --iini-col-assignee: 90px;
   --iini-page: #ffffff; /* 頁面底色（看板固定的欄位標題列要跟它一樣） */
   --iini-card: #ffffff; /* 卡片、列、浮動提示 */
   --iini-sunken: #f4f5f7; /* 看板欄、Backlog 區塊、程式碼區塊 */

@@ -3,7 +3,7 @@ import { computed } from 'vue';
 
 // 點數的統一外觀（S62 試做）：灰色小膠囊，只有數字；沒估點是淡色虛線的「－」；不適用（大型工作）什麼都不畫。
 // 單位只放在欄位標題與加總（「N 點」），每列不重複。
-// 寬度固定成三位數（36px），1、13、120 的膠囊一樣大，各列對齊；點數最多 999.9，再長也放得下。
+// 寬度固定成三位數，1、13、120 的膠囊一樣大，各列對齊；寬度是 App.vue 的 --iini-col-points（目前 36px，點數最多 999.9 放得下），不要在這裡寫死。
 const props = withDefaults(defineProps<{ points: number | null | undefined; applicable?: boolean }>(), { applicable: true });
 const unset = computed(() => props.points == null);
 const label = computed(() => (unset.value ? '未估點' : `${props.points} 點`));

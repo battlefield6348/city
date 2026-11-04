@@ -56,5 +56,5 @@
 
 - S70：`IssueListView.vue`、`BacklogView.vue` 的篩選列都用 `components/FilterBar`（`#fields`、`#shortcuts` 兩個 slot，單清單加 `divided`），欄位 class 用 `filter-search`／`filter-select`／`filter-select--wide`；篩選條件用 `useFilterPrefs('issues' | 'backlog', …)` 存取，不再各自寫 localStorage；頁面自己的 CSS 不再定義篩選列的版面。要改篩選列的寬度或手機版換行就改 `FilterBar.vue`，兩頁一起變。
 
-- S72：`BacklogView.vue` 的 `.status`、`.points` 欄寬改用 `var(--iini-col-status)`／`var(--iini-col-points)`（`App.vue` 定義），不再寫死 px；詳情子任務列的狀態欄也用同一個 `--iini-col-status`（原本是 92px，現在跟 Backlog 一樣 108px，標題區少 16px）。單清單的 `n-data-table` 欄寬（`width: 136` 等）是表格自己的屬性，沒有納入。
+- S72：`BacklogView.vue` 的 `.status`、`.points`、`.assignee` 欄寬改用 `var(--iini-col-status)`／`var(--iini-col-points)`／`var(--iini-col-assignee)`（`App.vue` 定義），不再寫死 px；詳情子任務列的狀態欄也用同一個 `--iini-col-status`（原本是 92px，現在跟 Backlog 一樣 108px，標題區少 16px）。單清單的 `n-data-table` 欄寬（`width: 136` 等）是表格自己的屬性，沒有納入。
 
