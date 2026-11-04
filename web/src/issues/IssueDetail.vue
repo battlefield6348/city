@@ -38,6 +38,7 @@ import IssueSearchMenu from '@/issues/IssueSearchMenu.vue';
 import IssueLabelsSelect from '@/issues/IssueLabelsSelect.vue';
 import PersonLabel from '@/issues/PersonLabel.vue';
 import { renderPriorityOption, renderStatusOption } from '@/issues/issueSelectLabels';
+import IssueLinkSelect from '@/issues/IssueLinkSelect.vue';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueAttachments from '@/issues/IssueAttachments.vue';
 import CommentThread from '@/issues/CommentThread.vue';
@@ -329,18 +330,28 @@ const parentOptions = computed(() => {
   return opts;
 });
 
-const newLink = ref<{ type: LinkType; target: string }>({ type: 'relates', target: '' });
+const newLink = ref<{ type: LinkType; target: string | null }>({ type: 'relates', target: null });
+// 已經用目前選的關聯類型連著的單：搜尋選單裡列出但停用（S82）
+const linkedKeys = computed(() => new Set((issue.value?.links ?? []).filter((l) => l.type === newLink.value.type).map((l) => l.issue.key)));
+// 選好還沒送出的關聯對象不帶到別張單（可能剛好是那張單自己）。這個 watch 要放在 newLink 宣告之後：issueKey 那個 watch 是 immediate，在它裡面碰 newLink 會丟 TDZ 錯誤、整個面板空白
+watch(() => props.issueKey, () => { newLink.value.target = null; });
+// 換成另一種關聯類型後，選好的對象若已經用那種連著就清掉（不然送出去後端才擋）
+watch(linkedKeys, (keys) => { if (newLink.value.target && keys.has(newLink.value.target)) newLink.value.target = null; });
 const linkTypeOptions = (Object.keys(LINK_LABELS) as LinkType[]).map((t) => ({ label: LINK_LABELS[t][0], value: t }));
+let addingLink = false; // 快速連點「新增關聯」時第二個請求會被後端擋成「已存在」，使用者卻以為失敗
 async function addLink() {
-  if (!issue.value || !newLink.value.target.trim()) return;
+  if (!issue.value || !newLink.value.target || addingLink) return;
+  addingLink = true;
   try {
     issue.value = await api<IssueDetail>('POST', `/issues/${issue.value.key}/links`, {
       type: newLink.value.type,
-      target_key: newLink.value.target.trim()
+      target_key: newLink.value.target
     });
-    newLink.value.target = '';
+    newLink.value.target = null;
   } catch (e) {
     message.error((e as Error).message);
+  } finally {
+    addingLink = false;
   }
 }
 async function removeLink(id: number) {
@@ -597,7 +608,7 @@ async function remove() {
             </div>
             <n-space v-if="auth.canEdit" style="margin-top: 8px">
               <n-select v-model:value="newLink.type" :options="linkTypeOptions" size="small" style="width: 130px" />
-              <n-input v-model:value="newLink.target" size="small" placeholder="單號，例如 IINI-12" style="width: 180px" />
+              <issue-link-select v-model:value="newLink.target" :self-key="issue.key" :linked-keys="linkedKeys" />
               <n-button size="small" @click="addLink">新增關聯</n-button>
             </n-space>
           </section>
