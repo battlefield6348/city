@@ -31,17 +31,24 @@ const smooth = (a: number, b: number, x: number) => {
 };
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
-// 日出 5:30～7:00、日落 17:30～19:00（遊戲時間）
-const DAWN: [number, number] = [330, 420];
-const DUSK: [number, number] = [1050, 1140];
+/** 一天的日照：日出、日落（遊戲分鐘）與正午太陽最高的仰角（度）；四季不同（S85，見 season.ts）。 */
+export interface Daylight {
+  sunrise: number;
+  sunset: number;
+  peak: number;
+}
+/** 沒有季節時：6:00 日出、18:00 日落、仰角 70°。 */
+export const DEFAULT_DAYLIGHT: Daylight = { sunrise: 360, sunset: 1080, peak: 70 };
 
-/** 夜色：0 白天、1 深夜，日出日落各 90 分鐘（現實 1.5 分鐘）漸變。 */
-export function nightAt(minute: number): number {
+/** 夜色：0 白天、1 深夜；天亮與天黑各 90 遊戲分鐘（現實 1.5 分鐘）漸變，漸變從日出日落前 30 分鐘開始。 */
+export function nightAt(minute: number, d: Daylight = DEFAULT_DAYLIGHT): number {
   const m = ((minute % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
-  if (m < DAWN[0]) return 1;
-  if (m < DAWN[1]) return 1 - smooth(DAWN[0], DAWN[1], m);
-  if (m < DUSK[0]) return 0;
-  if (m < DUSK[1]) return smooth(DUSK[0], DUSK[1], m);
+  const dawn = [d.sunrise - 30, d.sunrise + 60] as const;
+  const dusk = [d.sunset - 30, d.sunset + 60] as const;
+  if (m < dawn[0]) return 1;
+  if (m < dawn[1]) return 1 - smooth(dawn[0], dawn[1], m);
+  if (m < dusk[0]) return 0;
+  if (m < dusk[1]) return smooth(dusk[0], dusk[1], m);
   return 1;
 }
 
@@ -80,14 +87,15 @@ function dirAt(azDeg: number, elDeg: number): { x: number; y: number; z: number 
   return { x: Math.cos(el) * Math.sin(az), y: Math.sin(el), z: Math.cos(el) * Math.cos(az) };
 }
 
-function sunPosition(minute: number, night: number): { x: number; y: number; z: number } {
+function sunPosition(minute: number, night: number, d: Daylight): { x: number; y: number; z: number } {
   const m = ((minute % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
-  // 太陽：6:00 日出（東，方位 −80°）→ 18:00 日落（西，+80°），仰角 22°～70°；超出這段就停在地平線那頭
-  const t = Math.min(1, Math.max(0, (m - 360) / 720));
-  const sun = dirAt(-80 + 160 * t, MIN_ELEVATION + 48 * Math.sin(Math.PI * t));
+  // 太陽：日出（東，方位 −80°）→ 日落（西，+80°），仰角 22°～`peak`；超出這段就停在地平線那頭
+  const t = Math.min(1, Math.max(0, (m - d.sunrise) / (d.sunset - d.sunrise)));
+  const sun = dirAt(-80 + 160 * t, MIN_ELEVATION + (d.peak - MIN_ELEVATION) * Math.sin(Math.PI * t));
   // 月亮：從太陽落下的地方（+80°）接著走，經過北邊（180°）一路走到太陽升起的地方（−80° ＝ 280°），仰角 22°～45°；
   // 日落、日出時月亮與太陽幾乎在同一個位置，所以兩者之間混合時光源不會橫掃過天空（影子不會甩動）
-  const u = m >= 1080 ? (m - 1080) / 720 : m < 360 ? (m + 360) / 720 : m < 720 ? 1 : 0;
+  const nightLen = MINUTES_PER_DAY - (d.sunset - d.sunrise);
+  const u = m >= d.sunset ? (m - d.sunset) / nightLen : m < d.sunrise ? (m + MINUTES_PER_DAY - d.sunset) / nightLen : m < (d.sunrise + d.sunset) / 2 ? 1 : 0;
   const moon = dirAt(80 + 200 * u, MIN_ELEVATION + 23 * Math.sin(Math.PI * u));
   const k = smooth(0.2, 0.9, night);
   const v = { x: lerp(sun.x, moon.x, k), y: lerp(sun.y, moon.y, k), z: lerp(sun.z, moon.z, k) };
@@ -95,24 +103,39 @@ function sunPosition(minute: number, night: number): { x: number; y: number; z: 
   return { x: (v.x / len) * SUN_DISTANCE, y: (v.y / len) * SUN_DISTANCE, z: (v.z / len) * SUN_DISTANCE };
 }
 
+/** 季節與天氣對天色的影響（S85）；都不給就是原本沒有季節的樣子。 */
+export interface AtmosphereEnv {
+  daylight?: Daylight;
+  /** 白天的天空色、光線倍率（冬天灰灰暗暗的、夏天亮藍） */
+  daySky?: string;
+  lightScale?: number;
+  /** 陰天、下雨下雪：0 晴～1 烏雲密佈，天空偏灰、陽光變弱 */
+  overcast?: number;
+}
+
 /** 某一分鐘的天色與光線。 */
-export function atmosphereAt(minute: number): Atmosphere {
-  const night = nightAt(minute);
+export function atmosphereAt(minute: number, env: AtmosphereEnv = {}): Atmosphere {
+  const daylight = env.daylight ?? DEFAULT_DAYLIGHT;
+  const scale = env.lightScale ?? 1;
+  const overcast = Math.min(1, Math.max(0, env.overcast ?? 0));
+  const night = nightAt(minute, daylight);
   // 黃昏、黎明（夜色在 0 與 1 之間）天空與陽光偏橘，最橘在夜色 0.5
   const twilight = 4 * night * (1 - night);
-  const sky = mixHex(mixHex(DAY_SKY, NIGHT_SKY, night), TWILIGHT_SKY, twilight * 0.45);
+  let sky = mixHex(mixHex(env.daySky ?? DAY_SKY, NIGHT_SKY, night), TWILIGHT_SKY, twilight * 0.45);
+  // 陰天：天空往灰靠（夜裡本來就暗，影響小一點）
+  sky = mixHex(sky, '#98a3af', 0.55 * overcast * (1 - 0.7 * night));
   return {
     night,
     sky,
     hemi: {
       sky: mixHex('#ffffff', '#8aa4d0', night),
       ground: mixHex('#9aa3ad', '#141a28', night),
-      intensity: lerp(1.1, 0.42, night)
+      intensity: lerp(1.1 * scale * (1 - 0.15 * overcast), 0.42, night)
     },
     sun: {
       color: mixHex(mixHex('#fff6e5', '#b4c8f0', night), TWILIGHT_SUN, twilight * 0.6),
-      intensity: lerp(1.6, 0.35, night),
-      ...sunPosition(minute, night)
+      intensity: lerp(1.6 * scale * (1 - 0.45 * overcast), 0.35, night),
+      ...sunPosition(minute, night, daylight)
     }
   };
 }

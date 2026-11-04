@@ -7,7 +7,8 @@ import { api } from '@/api/client';
 import { STATUS_LABELS, TYPE_LABELS, type IssueDetail, type IssueSummary } from '@/api/issues';
 import { SPRINT_TYPES, type Sprint } from '@/api/sprints';
 import { avatarOf } from '@/city/avatars';
-import { clockText, parseClock } from '@/city/atmosphere';
+import { parseClock } from '@/city/atmosphere';
+import { parseSeason } from '@/city/season';
 import { PLAY } from '@/play';
 import { colorOf } from '@/city/userColors';
 import CityChat, { type ChatLine } from '@/city/CityChat.vue';
@@ -290,9 +291,12 @@ onMounted(async () => {
   });
   if (import.meta.env.DEV) (window as unknown as { __city: CityScene }).__city = scene.value;
   scene.value.setTheme(theme.isDark);
-  // 網址 ?time=21:30 把遊戲時間固定在那個時刻（測試、展示用；遊玩模式才看得到）
-  const fixed = typeof route.query.time === 'string' ? parseClock(route.query.time) : null;
-  scene.value.setClockOverride(fixed);
+  // 開發時的測試用：網址 ?time=21:30 固定遊戲時間、?season=winter 指定季節。正式版不開（使用者要求：不讓使用者自己選季節、也不顯示時間，
+  // 時間與季節只是城市自己的樣子）；`import.meta.env.DEV` 在正式建置裡是 false，這段整個不會進去
+  if (import.meta.env.DEV) {
+    scene.value.setClockOverride(typeof route.query.time === 'string' ? parseClock(route.query.time) : null);
+    scene.value.setSeasonOverride(typeof route.query.season === 'string' ? parseSeason(route.query.season) : null);
+  }
   scene.value.setPaused(!!openKey.value);
   if (myAvatar.value) scene.value.setAvatar(myAvatar.value);
   scene.value.setOwnerColors(ownerColors.value);
@@ -305,24 +309,29 @@ watch(
   (dark) => scene.value?.setTheme(dark),
   { immediate: true }
 );
-// 遊玩模式的城市照遊戲時間（S84，現實 1 秒＝遊戲 1 分鐘）：HUD 時鐘每秒更新；聖地的夜晚環境音跟著夜色（過半算夜晚），俯瞰照深淺色
-const clock = ref('');
+// 遊玩模式的城市照遊戲時間與四季（S84、S85，現實 1 秒＝遊戲 1 分鐘）：畫面上不顯示時間與季節（2026-11-04 使用者要求拿掉時鐘與季節鈕）。
+// 聖地的夜晚環境音跟著夜色（過半算夜晚），俯瞰照深淺色
 const nightNow = ref(false);
 function tickClock() {
   const s = scene.value;
   if (!s || !s.timeDriven) return;
-  clock.value = clockText(s.clockMinute());
   // 夜色過半算夜晚，加一點遲滯（0.45／0.55）：黃昏夜色在 0.5 附近時環境音不會一直開開關關
   const n = s.clockNight(); // 遊戲時間此刻的夜色（畫面上的夜色在進遊玩模式的 1.5 秒漸變裡還沒到）
   nightNow.value = n > 0.55 ? true : n < 0.45 ? false : nightNow.value;
 }
 const clockTimer = PLAY ? setInterval(tickClock, 1000) : undefined;
 watch(cityMode, tickClock);
-// 網址的 ?time= 改了（站內導覽不會重新掛載畫面）也要跟著換
-watch(
-  () => route.query.time,
-  (q) => scene.value?.setClockOverride(typeof q === 'string' ? parseClock(q) : null)
-);
+// 開發時：網址的 ?time=、?season= 改了（站內導覽不會重新掛載畫面）也要跟著換
+if (import.meta.env.DEV) {
+  watch(
+    () => route.query.season,
+    (q) => scene.value?.setSeasonOverride(typeof q === 'string' ? parseSeason(q) : null)
+  );
+  watch(
+    () => route.query.time,
+    (q) => scene.value?.setClockOverride(typeof q === 'string' ? parseClock(q) : null)
+  );
+}
 watch(
   [() => theme.isDark, cityMode, nightNow] as const,
   ([dark, mode, night]) => setSoundNight(mode === 'walk' ? night : dark),
@@ -829,7 +838,6 @@ onBeforeUnmount(offChange);
             <n-button size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
           <n-button v-if="templeOpen" size="small" :aria-pressed="immersive" data-testid="city-immersive" @click="immersive = !immersive">{{ immersive ? '臨場模式：開' : '臨場模式' }}</n-button>
-          <span v-if="PLAY && cityMode === 'walk' && clock" class="walk-hint walk-clock" title="遊戲時間（現實 1 秒＝遊戲 1 分鐘）" data-testid="city-clock">{{ clock }}</span>
           <n-button v-if="PLAY" size="small" :aria-pressed="soundMuted" data-testid="city-sound" @click="toggleSound">{{ soundMuted ? '聲音：關' : '聲音：開' }}</n-button>
         </div>
         <div v-if="cityMode === 'walk' && !dead" class="crosshair" data-testid="crosshair" />
@@ -1157,10 +1165,6 @@ onBeforeUnmount(offChange);
   display: flex;
   align-items: center;
   gap: 8px;
-}
-.walk-clock {
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
 }
 .walk-hint {
   background: var(--iini-overlay);

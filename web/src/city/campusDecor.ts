@@ -1,6 +1,8 @@
 // 進園道路的裝飾（S50，Three.js）：照聖地分派，資料是 road<聖地>.ts 回傳的 decor。每座各寫自己的函式（S50-2～5 填），
 // 畫在 group 裡（placeSuburbs 的郊區群組，dropSuburbs 一起釋放）
 import * as THREE from 'three';
+
+import type { ColorKind } from './season';
 import type { ShrineDecor, ShrineSpot } from './roadShrine';
 import type { PyramidDecor } from './roadPyramid';
 import type { Plaza, RoadPt, SiteKind } from './suburbs';
@@ -9,7 +11,9 @@ import type { MazuRoadDecor } from './roadMazu';
 
 
 
-type Draw = (group: THREE.Group, plaza: Plaza, night: boolean) => void;
+/** 季節顏色（S85）：`CityScene.tone`，沒有季節時不改。 */
+export type Tone = (hex: string, kind: ColorKind, variant?: number) => string;
+type Draw = (group: THREE.Group, plaza: Plaza, night: boolean, tone: Tone) => void;
 
 // 同色的方塊合成一個 InstancedMesh；一整排鳥居及石燈籠總共只用四個 draw call。
 function drawShrine(group: THREE.Group, plaza: Plaza, night: boolean) {
@@ -57,7 +61,7 @@ function drawShrine(group: THREE.Group, plaza: Plaza, night: boolean) {
   draw(light, night ? '#ffcb74' : '#e6dec4', night);
 }
 
-function drawChurch(group: THREE.Group, plaza: Plaza, night: boolean) {
+function drawChurch(group: THREE.Group, plaza: Plaza, night: boolean, tone: Tone) {
   const trees = plaza.decor.churchTrees as { x: number; z: number }[] | undefined;
   const fountain = plaza.decor.churchFountain as { x: number; z: number } | undefined;
   const grassRadius = plaza.decor.churchGrassRadius as number | undefined;
@@ -79,12 +83,12 @@ function drawChurch(group: THREE.Group, plaza: Plaza, night: boolean) {
   };
   const sizes = trees.map((_, i) => 0.9 + (i % 4) * 0.07);
   treePart(new THREE.CylinderGeometry(0.13, 0.19, 1.25, 7), night ? '#514333' : '#765536', 0.625, sizes.map((a) => [a, 1, a]));
-  treePart(new THREE.SphereGeometry(0.95, 9, 7), night ? '#254a32' : '#4d8749', 1.9, sizes.map((a) => [a, 0.78 * a, a]));
-  treePart(new THREE.SphereGeometry(0.64, 8, 6), night ? '#326340' : '#66a95a', 2.45, sizes.map((a) => [a, 0.72 * a, a]));
+  treePart(new THREE.SphereGeometry(0.95, 9, 7), tone(night ? '#254a32' : '#4d8749', 'leaf', 0), 1.9, sizes.map((a) => [a, 0.78 * a, a]));
+  treePart(new THREE.SphereGeometry(0.64, 8, 6), tone(night ? '#326340' : '#66a95a', 'leaf', 1), 2.45, sizes.map((a) => [a, 0.72 * a, a]));
 
   const grass = new THREE.Mesh(
     new THREE.CircleGeometry(grassRadius - 0.05, 48),
-    new THREE.MeshLambertMaterial({ color: night ? '#345d35' : '#65a851', side: THREE.DoubleSide })
+    new THREE.MeshLambertMaterial({ color: tone(night ? '#345d35' : '#65a851', 'grass'), side: THREE.DoubleSide })
   );
   grass.rotation.x = -Math.PI / 2;
   grass.position.set(fountain.x, 0.035, fountain.z);
@@ -257,6 +261,6 @@ function drawMazu(group: THREE.Group, plaza: Plaza, night: boolean) {
 
 const DRAW: Partial<Record<SiteKind, Draw>> = { shrine: drawShrine, church: drawChurch, pyramid: drawPyramid, mazu: drawMazu };
 
-export function drawCampus(group: THREE.Group, plaza: Plaza, night: boolean) {
-  DRAW[plaza.kind]?.(group, plaza, night);
+export function drawCampus(group: THREE.Group, plaza: Plaza, night: boolean, tone: Tone = (hex) => hex) {
+  DRAW[plaza.kind]?.(group, plaza, night, tone);
 }

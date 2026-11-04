@@ -56,7 +56,9 @@ import { jiaoCups, jiaoOf, ritePose, JIAO_LANDED, JIAO_RELEASE, newSeed, PAPER_I
 import { addRiteMats, makeBroom, poseRite } from './riteModel';
 import { GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, MAG, MAX_HP, PICK_RANGE, PUNCH_RANGE, punchTarget, regen, hurt, RELOAD, shotTarget, WEAPONS, wheelSlot, type Gun, type Hit, type Weapon, isGun, isExplosive, breaksVehicles, wearDown, VEHICLE_HP, type Wear, type HeldKind, type Shot, type ShotWire } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
-import { atmosphereAt, gameMinute, nightAt } from './atmosphere';
+import { MINUTES_PER_DAY, atmosphereAt, gameMinute, nightAt } from './atmosphere';
+import { NO_WEATHER, dominantSeason, onlySeason, seasonColor, seasonEnv, seasonWeights, weatherAt, type ColorKind, type Season, type SeasonWeights, type Weather } from './season';
+import { WeatherFx } from './weatherFx';
 
 // 配色：SimCity 的分區色（住宅綠、商業藍、公共紫、工業琥珀）對應單的類型；其餘都是安靜的中性色
 export const TYPE_COLORS: Record<'story' | 'task' | 'feature' | 'bug', string> = {
@@ -1224,6 +1226,77 @@ const ACCENT_CELLS: Record<ModelKit, [number, number][]> = {
   commercial: [[1, 2], [0, 1]]
 };
 
+const textureDataCache = new WeakMap<THREE.Texture, ImageData | null>();
+
+function textureData(map: THREE.Texture): ImageData | null {
+  if (textureDataCache.has(map)) return textureDataCache.get(map)!;
+  const img = map.image as (CanvasImageSource & { width: number; height: number }) | undefined;
+  if (!img?.width) return null; // 貼圖還沒好：不要記成「沒有」，下次再試
+  const canvas = document.createElement('canvas');
+  canvas.width = img.width;
+  canvas.height = img.height;
+  const g = canvas.getContext('2d', { willReadFrequently: true });
+  if (!g) return null; // 沒有 2D canvas（測試環境）：這棵樹不換季節色，但不能讓整座城市重建中斷
+  g.drawImage(img, 0, 0);
+  const data = g.getImageData(0, 0, img.width, img.height);
+  textureDataCache.set(map, data);
+  return data;
+}
+
+/**
+ * 四季換色用的幾何：每個頂點到貼圖上取它那個色格的顏色（這批模型的貼圖是一格一格的色票，頂點的 UV 就落在某一格），
+ * 綠的（樹葉、灌木）乘上一個倍率變成 `tone` 給的這一季的顏色，其他（樹幹、花盆）不動，寫進頂點色（材質要開 `vertexColors`）。
+ * 樹的葉子與樹幹在同一個網格裡（`tree-large_1` 一塊），所以不能只靠整個網格的 instance 色。沒有綠色頂點回 null。
+ */
+const seasonalCache = new WeakMap<KitMesh, Map<string, THREE.BufferGeometry | null>>();
+
+/** `seasonalGeometry` 的快取：顏色只跟網格、季節、秋天的哪一種有關，每次重建城市都重算（clone 幾何、逐頂點取樣）太浪費；用的人拿到的是 clone。 */
+function seasonalGeometryCached(km: KitMesh, key: string, tone: (hex: string) => string): THREE.BufferGeometry | null {
+  let byKey = seasonalCache.get(km);
+  if (!byKey) seasonalCache.set(km, (byKey = new Map()));
+  if (!byKey.has(key)) byKey.set(key, seasonalGeometry(km, tone));
+  return byKey.get(key)?.clone() ?? null;
+}
+
+function seasonalGeometry(km: KitMesh, tone: (hex: string) => string): THREE.BufferGeometry | null {
+  const uv = km.geo.getAttribute('uv');
+  const tex = km.map ? textureData(km.map) : null;
+  if (!uv || !km.map || !tex) return null;
+  const geo = km.geo.clone();
+  const colors = new Float32Array(uv.count * 3);
+  const base = new THREE.Color();
+  const target = new THREE.Color();
+  const cache = new Map<number, [number, number, number]>(); // 同一格的頂點很多，每個色格只算一次
+  let leafy = false;
+  for (let i = 0; i < uv.count; i++) {
+    const sx = Math.min(tex.width - 1, Math.max(0, Math.floor(uv.getX(i) * tex.width)));
+    const sy = Math.min(tex.height - 1, Math.max(0, Math.floor((km.map.flipY ? 1 - uv.getY(i) : uv.getY(i)) * tex.height)));
+    const k = (sy * tex.width + sx) * 4;
+    const r = tex.data[k]!;
+    const g = tex.data[k + 1]!;
+    const b = tex.data[k + 2]!;
+    let m = cache.get(r * 65536 + g * 256 + b);
+    if (!m) {
+      m = [1, 1, 1];
+      if (g > r * 1.05 && g > b * 1.1) {
+        base.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
+        target.set(tone(`#${base.getHexString()}`));
+        // 倍率上限 12：原色的紅、藍很小（綠色的葉子），要變成橘或白，倍率常常是 5～10 倍，夾在 4 的話顏色變不過去（第一版截圖：秋天只偏黃綠）
+        m = [Math.min(12, target.r / Math.max(base.r, 0.02)), Math.min(12, target.g / Math.max(base.g, 0.02)), Math.min(12, target.b / Math.max(base.b, 0.02))];
+        leafy = true;
+      }
+      cache.set(r * 65536 + g * 256 + b, m);
+    } else if (m[0] !== 1 || m[1] !== 1 || m[2] !== 1) leafy = true;
+    colors.set(m, i * 3);
+  }
+  if (!leafy) {
+    geo.dispose();
+    return null;
+  }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  return geo;
+}
+
 // 把色票上指定的色格換成某個顏色：保留格子裡原本的明暗（漸層），格子的平均亮度對到該顏色
 function accentTexture(src: THREE.Texture, cells: [number, number][], color: THREE.Color) {
   const img = src.image as CanvasImageSource & { width: number; height: number };
@@ -1393,6 +1466,13 @@ export class CityScene {
   private dimSky = new THREE.Color(); // 有貼圖的建築被篩掉時往這個顏色混；所有材質共用同一個，天色變時原地更新
   private nightFx: ((night: number) => void)[] = [];
   private tmpA = new THREE.Color();
+  // 四季（S85）：遊玩模式才有。建築以外的底色（草地、樹葉、地面）建立時就烤進這一季的顏色，`bakedSeason` 是烤進去的那一季
+  // （null＝俯瞰，不烤、維持原本的顏色）；天色、日照、天氣不用重建，跟遊戲時間一起每 0.25 遊戲分鐘重算
+  private seasonOverride: Season | null = null;
+  private bakedSeason: SeasonWeights | null = null;
+  private weather: Weather = NO_WEATHER;
+  private weatherFx = new WeatherFx();
+  private nextSeasonCheck = 0;
   private layout: CityLayout | null = null;
   private hemi = new THREE.HemisphereLight();
   private sun = new THREE.DirectionalLight();
@@ -1633,6 +1713,7 @@ export class CityScene {
     s.far = 400;
     this.scene.add(sun);
     this.scene.add(this.city);
+    this.scene.add(this.weatherFx.group);
     // 先建好 instance 顏色：第一次畫之後才建的話，材質已經照「沒有 instance 顏色」編譯了
     this.skids.setColorAt(0, SKID_COLOR);
     this.skids.count = 0;
@@ -2322,10 +2403,48 @@ export class CityScene {
     this.timeTarget = on ? 1 : 0;
     this.lightPalette = this.themeDark ? NIGHT : DAY;
     const want = on ? DAY : this.lightPalette;
-    if (want === this.palette) return;
-    // 只換建築底色（重建城市），不動光線：光線由 updateAtmosphere 從目前的樣子漸變過去，深色模式進遊玩模式時才不會先閃成白天
+    // 只換建築底色與季節顏色（重建城市），不動光線：光線由 updateAtmosphere 從目前的樣子漸變過去，深色模式進遊玩模式時才不會先閃成白天
+    const paletteChanged = want !== this.palette;
     this.palette = want;
-    if (this.layout) this.setLayout(this.layout, false);
+    const seasonChanged = this.syncSeasonBake();
+    if ((paletteChanged || seasonChanged) && this.layout) this.setLayout(this.layout, false);
+  }
+
+  /** 現在的季節權重：手動覆寫的那一季；沒有就照真實日期（交界前後兩季漸變）。 */
+  seasonNow(): SeasonWeights {
+    return this.seasonOverride ? onlySeason(this.seasonOverride) : seasonWeights(new Date());
+  }
+
+  /** 現在算哪一季（HUD 顯示；烤進建築以外底色的也是這一季）。 */
+  season(): Season {
+    return dominantSeason(this.seasonNow());
+  }
+
+  /** 季節是不是手動覆寫的（不是照真實日期）。 */
+  get seasonManual(): boolean {
+    return this.seasonOverride !== null;
+  }
+
+  /** 手動換季節（null 回到照真實日期）；遊玩模式裡會重建一次城市換顏色，天色與天氣馬上跟著換。 */
+  setSeasonOverride(s: Season | null) {
+    if (s === this.seasonOverride) return;
+    this.seasonOverride = s;
+    this.atmKey = -1; // 天色、天氣的快取作廢
+    if (this.syncSeasonBake() && this.layout) this.setLayout(this.layout, false);
+  }
+
+  /** 烤進底色的季節要不要換（遊玩模式才烤；換的是「哪一季」，兩季交界的漸變只影響天色與天氣）。回傳有沒有換，重建由呼叫端決定。 */
+  private syncSeasonBake(): boolean {
+    const want = this.timeTarget === 1 ? this.season() : null;
+    const have = this.bakedSeason ? dominantSeason(this.bakedSeason) : null;
+    if (want === have) return false;
+    this.bakedSeason = want ? onlySeason(want) : null;
+    return true;
+  }
+
+  /** 建立時烤進底色的季節顏色；俯瞰（沒有季節）原樣回傳。 */
+  private tone(hex: string, kind: ColorKind, variant = 0): string {
+    return this.bakedSeason ? seasonColor(hex, kind, this.bakedSeason, variant) : hex;
   }
 
   /** 現在是遊戲時間的第幾分鐘（網址 `?time=21:30` 可以固定，測試與展示用）。 */
@@ -2335,7 +2454,7 @@ export class CityScene {
 
   /** 遊戲時間此刻的夜色（不是畫面上漸變中的值）：進遊玩模式的 1.5 秒漸變期間，聲音等要照目標不是照畫面。 */
   clockNight(): number {
-    return nightAt(this.clockMinute());
+    return nightAt(this.clockMinute(), seasonEnv(this.seasonNow()).daylight); // 日出日落隨季節，跟畫面用同一份日照
   }
 
   /** 目前畫面的夜色 0（白天）～1（深夜）；俯瞰時是 0 或 1（深淺色）。 */
@@ -2363,6 +2482,11 @@ export class CityScene {
   private updateAtmosphere(dt: number) {
     const target = this.timeTarget;
     if (this.timeMix === target && target === 0 && !this.atmosphereLive) return;
+    // 日期跨到下一季（或手動換了）：每秒看一次，變了就重建一次城市換顏色
+    if (target === 1 && performance.now() > this.nextSeasonCheck) {
+      this.nextSeasonCheck = performance.now() + 1000;
+      if (this.syncSeasonBake() && this.layout) this.setLayout(this.layout, false);
+    }
     const step = dt / TIME_FADE_SECONDS;
     this.timeMix = target > this.timeMix ? Math.min(target, this.timeMix + step) : Math.max(target, this.timeMix - step);
     const mix = this.timeMix;
@@ -2371,7 +2495,13 @@ export class CityScene {
     const key = Math.floor(this.clockMinute() * 4);
     if (key !== this.atmKey) {
       this.atmKey = key;
-      const a = (this.atm = atmosphereAt(key / 4));
+      // 季節與天氣（S85）：日照長短、太陽高度、天空色隨季節；下雨下雪時陰天（天灰、陽光弱）
+      const w = this.seasonNow();
+      const minute = this.clockMinute();
+      // 天氣由遊戲日期決定；`?time=` 固定時刻時日期也固定（不然每 24 真實分鐘跳一天、固定的畫面天氣會突然變，展示與測試不可重現）
+      this.weather = weatherAt(w, this.clockOverride !== null ? 0 : Math.floor(Date.now() / 1000 / MINUTES_PER_DAY), minute);
+      const overcast = Math.max(this.weather.rain, this.weather.snow * 0.6);
+      const a = (this.atm = atmosphereAt(key / 4, { ...seasonEnv(w), overcast }));
       this.atmColors.sky.set(a.sky);
       this.atmColors.hemiSky.set(a.hemi.sky);
       this.atmColors.hemiGround.set(a.hemi.ground);
@@ -5792,12 +5922,12 @@ export class CityScene {
     const parts: { geo: THREE.BufferGeometry; mat: THREE.Material; y: number; per: number; spread: number }[] = forest
       ? [
           { geo: new THREE.CylinderGeometry(0.06, 0.08, 0.6, 6), mat: lambert(night ? '#3b2c1f' : '#6b4a2e'), y: 0.3, per: 1, spread: 0 },
-          { geo: new THREE.ConeGeometry(0.55, 1.1, 7), mat: lambert(night ? '#1f3a24' : '#2f6b3a'), y: 1.0, per: 1, spread: 0 },
-          { geo: new THREE.ConeGeometry(0.4, 0.9, 7), mat: lambert(night ? '#244429' : '#3a7d45'), y: 1.5, per: 1, spread: 0 }
+          { geo: new THREE.ConeGeometry(0.55, 1.1, 7), mat: lambert(this.tone(night ? '#1f3a24' : '#2f6b3a', 'conifer')), y: 1.0, per: 1, spread: 0 },
+          { geo: new THREE.ConeGeometry(0.4, 0.9, 7), mat: lambert(this.tone(night ? '#244429' : '#3a7d45', 'conifer')), y: 1.5, per: 1, spread: 0 }
         ]
       : [
-          { geo: new THREE.CylinderGeometry(0.025, 0.03, 2.2, 5), mat: lambert(night ? '#4d5f2c' : '#8fae4a'), y: 1.1, per: 5, spread: 0.25 },
-          { geo: new THREE.SphereGeometry(0.35, 6, 4), mat: lambert(night ? '#2d4a24' : '#5f9a3e'), y: 2.15, per: 1, spread: 0 }
+          { geo: new THREE.CylinderGeometry(0.025, 0.03, 2.2, 5), mat: lambert(this.tone(night ? '#4d5f2c' : '#8fae4a', 'conifer')), y: 1.1, per: 5, spread: 0.25 },
+          { geo: new THREE.SphereGeometry(0.35, 6, 4), mat: lambert(this.tone(night ? '#2d4a24' : '#5f9a3e', 'conifer')), y: 2.15, per: 1, spread: 0 }
         ];
     let r = 7;
     const rand = () => ((r = (Math.imul(r, 1664525) + 1013904223) >>> 0) / 2 ** 32);
@@ -5867,15 +5997,15 @@ export class CityScene {
     // 城市範圍挖掉：城裡本來就是地面，地下道的坑道是挖空的，整片鋪過去會從坑道口看到一片草（使用者截圖）
     const out = { minX: a.minX - 200, maxX: a.maxX + 200, minZ: a.minZ - 200, maxZ: a.maxZ + 200 };
     for (const b of boxMinus(out, [...(this.cityArea ? [this.cityArea] : []), ...(this.rail?.cuts ?? [])])) {
-      const grass = new THREE.Mesh(new THREE.PlaneGeometry(b.maxX - b.minX, b.maxZ - b.minZ), lambert(night ? '#33452b' : '#86a95f'));
+      const grass = new THREE.Mesh(new THREE.PlaneGeometry(b.maxX - b.minX, b.maxZ - b.minZ), lambert(this.tone(night ? '#33452b' : '#86a95f', 'grass')));
       grass.rotation.x = -Math.PI / 2;
       grass.position.set((b.minX + b.maxX) / 2, -0.02, (b.minZ + b.maxZ) / 2);
       grass.receiveShadow = true;
       g.add(grass);
     }
-    if (s.hill) g.add(this.hillMesh(s.hill, new THREE.MeshLambertMaterial({ color: night ? '#2c3d26' : '#6f8f4e', side: THREE.DoubleSide })));
+    if (s.hill) g.add(this.hillMesh(s.hill, new THREE.MeshLambertMaterial({ color: this.tone(night ? '#2c3d26' : '#6f8f4e', 'grass'), side: THREE.DoubleSide })));
     // 稜堡腹地照聖地換地面（使用者選 SITE_GROUND）；山寺那座只鋪坡下與山頂兩塊平地，坡面留山的顏色
-    const groundMat = (k: SiteKind) => lambert((night ? GROUND_NIGHT : GROUND_DAY)[SITE_GROUND[k]]);
+    const groundMat = (k: SiteKind) => lambert(this.tone((night ? GROUND_NIGHT : GROUND_DAY)[SITE_GROUND[k]], SITE_GROUND[k] === 'desert' || SITE_GROUND[k] === 'gravel' ? 'ground' : 'grass'));
     const pave = (poly: Point[], y: number, mat: THREE.Material) => {
       if (poly.length < 3) return;
       const m = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(poly.map((p) => new THREE.Vector2(p.x, -p.z)))).rotateX(-Math.PI / 2), mat);
@@ -5892,7 +6022,7 @@ export class CityScene {
         pave(clipPoly(z.area, along), 0, mat);
         pave(clipPoly(z.area, (p) => h.run - along(p)), h.y, mat);
       }
-      drawCampus(g, z, night); // 進園道路的裝飾（S50，各聖地自己畫）
+      drawCampus(g, z, night, (hex, kind, variant) => this.tone(hex, kind, variant)); // 進園道路的裝飾（S50，各聖地自己畫）
       const ground = SITE_GROUND[z.kind];
       if (ground === 'forest' || ground === 'bamboo') g.add(this.plants(s, z, ground, night));
     }
@@ -5965,7 +6095,7 @@ export class CityScene {
       for (const r of road.rails ?? []) this.drawGuardRail(r, g);
     }
     for (const z of s.plazas) {
-      const plaza = new THREE.Mesh(new THREE.BoxGeometry(PLAZA, 0.1, PLAZA), lambert(night ? '#5f5a52' : '#d4cdbd'));
+      const plaza = new THREE.Mesh(new THREE.BoxGeometry(PLAZA, 0.1, PLAZA), lambert(this.tone(night ? '#5f5a52' : '#d4cdbd', 'ground')));
       plaza.position.set(z.center.x, z.y - 0.04, z.center.z);
       plaza.receiveShadow = true;
       g.add(plaza);
@@ -7646,6 +7776,8 @@ export class CityScene {
 
   dispose() {
     this.disposed = true;
+    this.scene.remove(this.weatherFx.group);
+    this.weatherFx.dispose();
     if (this.models) disposeModels(this.models);
     if (this.decorKit) disposeKit(this.decorKit);
     if (this.snackKit) disposeKit(this.snackKit);
@@ -7917,7 +8049,7 @@ export class CityScene {
       this.addKit(signKit, signs);
     }
     // 城市以外鋪草地（整片地面是柏油色，不鋪的話俯瞰分不出哪裡能開）；草地與薄的面不投影子（自己投在自己身上有紋路）
-    const grass = this.palette === NIGHT ? '#33452b' : '#86a95f';
+    const grass = this.tone(this.palette === NIGHT ? '#33452b' : '#86a95f', 'grass');
     const g = hw.airport ? PLANE_ROAM + 30 : 6; // 有機場就鋪到飛機飛得到的範圍外（S40-3：再外面什麼都沒有，飛出去只看到天空色）
     for (const b of boxMinus({ minX: hw.outer.minX - g, maxX: hw.outer.maxX + g, minZ: hw.outer.minZ - g, maxZ: hw.outer.maxZ + g }, [hw.city, ...(this.rail?.cuts ?? [])])) {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(b.maxX - b.minX, b.maxZ - b.minZ), lambert(grass));
@@ -8886,7 +9018,24 @@ export class CityScene {
       arr.push({ x: s.x, y: PLATE_TOP, z: s.z, ry: s.rotY, sx: scale, sy: scale, sz: scale });
       byKind.set(s.kind, arr);
     }
-    for (const [kind, items] of byKind) this.addKit(kit[kind], items);
+    // 季節（S85）：樹葉、灌木的頂點色換成這一季的顏色；秋天分三種（橘、紅、黃），每棵依位置挑一種
+    const variants = this.bakedSeason && dominantSeason(this.bakedSeason) === 'autumn' ? 3 : 1;
+    for (const [kind, items] of byKind) {
+      for (const km of kit[kind]) {
+        const mat = (vertexColors: boolean) => new THREE.MeshLambertMaterial({ map: km.map, color: km.color, vertexColors });
+        const season = this.bakedSeason ? dominantSeason(this.bakedSeason) : '';
+        const first = this.bakedSeason ? seasonalGeometryCached(km, `${season}:0`, (hex) => this.tone(hex, 'leaf', 0)) : null;
+        if (!first) {
+          this.addDecor(km.geo.clone(), mat(false), items, true); // 沒有季節、或這塊沒有綠色（樹幹、花盆）
+          continue;
+        }
+        for (let v = 0; v < variants; v++) {
+          const geo = v === 0 ? first : seasonalGeometryCached(km, `${season}:${v}`, (hex) => this.tone(hex, 'leaf', v))!;
+          const mine = variants === 1 ? items : items.filter((it) => Math.abs(Math.floor(it.x * 7 + it.z * 13)) % variants === v);
+          if (!this.addDecor(geo, mat(true), mine, true)) geo.dispose();
+        }
+      }
+    }
   }
 
   // 每款車一組 InstancedMesh（模型的每個 mesh 一個），位置每格由 placeCars 更新；跟街道家具一樣不進 layers：點不到、篩選不變淡、不擋人
@@ -9369,6 +9518,7 @@ export class CityScene {
     this.checkRunOver();
     this.updateCarHint();
     this.updateTowerHint();
+    this.weatherFx.update(dt, this.camera, this.weather, this.timeMix);
     this.renderer.render(this.scene, this.camera);
     this.labels.render(this.scene, this.camera);
     this.frames++;
