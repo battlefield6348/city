@@ -22,6 +22,8 @@ import { NEEDS_CONFIRM, emptyBacklogFilter, matchesFilter, needsConfirm, parseBa
 import { sumPoints } from '@/sprints/points';
 import { byDoneLast, byPriority } from '@/sprints/order';
 import { visibleSelection } from '@/sprints/selection';
+import FilterBar from '@/components/FilterBar.vue';
+import { useFilterPrefs } from '@/issues/useFilterPrefs';
 import { useAuthStore } from '@/stores/auth';
 import { usePersonLabel } from '@/issues/usePersonLabel';
 import { usePeopleStore } from '@/stores/people';
@@ -109,15 +111,8 @@ onMounted(load);
 const openSprintIds = computed(() => new Set(sprints.value.map((s) => s.id)));
 const inBacklog = (i: IssueSummary) => i.sprint_id === null || !openSprintIds.value.has(i.sprint_id);
 // 篩選（前端過濾）：區塊標題的張數、點數維持整個區塊的（跟看板一樣），篩選中另外顯示符合幾張
-// 篩選條件依帳號記在 localStorage（跟單清單一樣，重新整理後恢復）
-const prefsKey = () => `iini.backlog.filters.${auth.user?.id ?? 'anonymous'}`;
-const filter = reactive<BacklogFilter>(emptyBacklogFilter());
-try {
-  Object.assign(filter, parseBacklogFilter(JSON.parse(localStorage.getItem(prefsKey()) ?? 'null')));
-} catch { /* 瀏覽器無法儲存或舊資料毀損時用預設 */ }
-watch(filter, () => {
-  try { localStorage.setItem(prefsKey(), JSON.stringify(filter)); } catch { /* 不影響篩選 */ }
-}, { deep: true });
+// 篩選條件依帳號記在 localStorage（useFilterPrefs，跟單清單共用，重新整理後恢復）
+const filter = useFilterPrefs('backlog', () => auth.user?.id, parseBacklogFilter);
 const filtering = computed(
   () => filter.q.trim() !== '' || filter.types.length > 0 || filter.statuses.length > 0 || filter.labels.length > 0 || filter.assignee.length > 0
 );
@@ -321,20 +316,20 @@ onBeforeUnmount(offChange);
         <n-button v-if="auth.isAdmin" @click="createSprint">建立 Sprint</n-button>
       </n-space>
     </n-space>
-    <div class="backlog-toolbar" data-testid="backlog-filters">
-      <div class="filter-fields">
-        <n-input v-model:value="filter.q" class="search-filter" placeholder="搜尋標題或單號" aria-label="搜尋 Backlog 的單" clearable />
-        <n-select v-model:value="filter.statuses" :options="statusOptions" class="select-filter" multiple clearable placeholder="狀態" />
-        <n-select v-model:value="filter.types" :options="typeOptions" class="select-filter" multiple clearable placeholder="類型" />
-        <n-select v-model:value="filter.assignee" :options="assigneeOptions" :render-label="renderPersonLabel" :render-tag="renderPersonTag" class="select-filter assignee-filter" aria-label="Backlog 篩選負責人" multiple clearable filterable placeholder="負責人（可多選）" />
-        <n-select v-model:value="filter.labels" :options="labelOptions" class="select-filter" multiple clearable filterable placeholder="標籤" />
-      </div>
-      <div class="filter-shortcuts">
+    <filter-bar class="backlog-toolbar" data-testid="backlog-filters">
+      <template #fields>
+        <n-input v-model:value="filter.q" class="filter-search" placeholder="搜尋標題或單號" aria-label="搜尋 Backlog 的單" clearable />
+        <n-select v-model:value="filter.statuses" :options="statusOptions" class="filter-select" multiple clearable placeholder="狀態" />
+        <n-select v-model:value="filter.types" :options="typeOptions" class="filter-select" multiple clearable placeholder="類型" />
+        <n-select v-model:value="filter.assignee" :options="assigneeOptions" :render-label="renderPersonLabel" :render-tag="renderPersonTag" class="filter-select filter-select--wide" aria-label="Backlog 篩選負責人" multiple clearable filterable placeholder="負責人（可多選）" />
+        <n-select v-model:value="filter.labels" :options="labelOptions" class="filter-select" multiple clearable filterable placeholder="標籤" />
+      </template>
+      <template #shortcuts>
         <n-button v-if="auth.canEdit" size="small" :type="filter.assignee.includes('me') ? 'primary' : 'default'" @click="toggleAssignee('me')">指派給我</n-button>
         <n-button size="small" :type="filter.assignee.includes('none') ? 'primary' : 'default'" @click="toggleAssignee('none')">未指派</n-button>
         <n-button size="small" quaternary @click="clearFilters">清除篩選</n-button>
-      </div>
-    </div>
+      </template>
+    </filter-bar>
 
     <section
       v-for="sec in sections"
@@ -477,13 +472,8 @@ onBeforeUnmount(offChange);
 <style scoped>
 .backlog-heading { margin-bottom: 16px; }
 .backlog-heading h2 { margin: 0; font-size: 22px; }
-/* 跟單清單同一組版面：搜尋框在最前面，下面一排快捷按鈕 */
-.backlog-toolbar { display: flex; flex-direction: column; gap: 8px; margin-bottom: 22px; }
-.filter-fields, .filter-shortcuts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.filter-shortcuts { gap: 6px; }
-.search-filter { flex: 1 1 240px; max-width: 340px; }
-.select-filter { flex: 0 1 165px; min-width: 145px; }
-.assignee-filter { flex-basis: 220px; }
+/* 篩選列的版面在 components/FilterBar.vue；這裡只管跟下面區塊的間距 */
+.backlog-toolbar { margin-bottom: 22px; }
 .section {
   margin-bottom: 26px;
 }
@@ -577,7 +567,5 @@ onBeforeUnmount(offChange);
   font-size: 12px;
 }
 @media (max-width: 700px) {
-  .search-filter { max-width: none; }
-  .select-filter { flex-grow: 1; }
 }
 </style>

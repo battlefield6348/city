@@ -1,0 +1,34 @@
+import { STATUS_LABELS, TYPE_LABELS, type IssueStatus, type IssueType } from '@/api/issues';
+
+// 單清單的篩選條件（S70 從 IssueListView 抽出來，才測得到還原邏輯）。
+export interface ListFilters {
+  q: string;
+  status: IssueStatus[];
+  type: IssueType[];
+  assignee: (number | 'none')[];
+  label: string | null;
+  // 包含已完成的單；預設不含，條件之一，跟其他篩選一起生效（S68）
+  includeDone: boolean;
+  // 只看已刪除（admin）：模式切換，收在「⋯」選單裡
+  deleted: boolean;
+}
+
+export const emptyListFilters = (): ListFilters => ({ q: '', status: [], type: [], assignee: [], label: null, includeDone: false, deleted: false });
+
+const has = (obj: object, k: string) => Object.prototype.hasOwnProperty.call(obj, k);
+
+/** 還原存起來的篩選：型別不對、選項已不存在的丟掉；「只看已刪除」只有 admin 還原。 */
+export function parseListFilters(raw: unknown, opts: { isAdmin: boolean }): ListFilters {
+  const out = emptyListFilters();
+  if (!raw || typeof raw !== 'object') return out;
+  const s = raw as Record<string, unknown>;
+  const list = (v: unknown) => (Array.isArray(v) ? v : []);
+  if (typeof s.q === 'string') out.q = s.q;
+  out.status = list(s.status).filter((v): v is IssueStatus => typeof v === 'string' && has(STATUS_LABELS, v));
+  out.type = list(s.type).filter((v): v is IssueType => typeof v === 'string' && has(TYPE_LABELS, v));
+  out.assignee = list(s.assignee).filter((v): v is number | 'none' => v === 'none' || (typeof v === 'number' && Number.isSafeInteger(v) && v > 0));
+  out.label = typeof s.label === 'string' ? s.label : null;
+  out.includeDone = s.includeDone === true;
+  out.deleted = opts.isAdmin && s.deleted === true;
+  return out;
+}

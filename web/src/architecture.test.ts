@@ -62,6 +62,20 @@ const RULES: Rule[] = [
       'stores/labelColors.ts': '顏色設定的 store'
     },
     baseline: []
+  },
+  {
+    name: '篩選列的版面要用 <FilterBar>，不要各頁自己寫一份 CSS',
+    pattern: /\.(search-filter|select-filter|assignee-filter|filter-fields|filter-shortcuts)\b/,
+    fix: '改用 <filter-bar>（components/FilterBar.vue），搜尋框加 class filter-search、下拉加 filter-select（負責人再加 filter-select--wide）',
+    allowedIn: { 'components/FilterBar.vue': '共用元件本身' },
+    baseline: []
+  },
+  {
+    name: '篩選條件存 localStorage 要用 useFilterPrefs',
+    pattern: /iini\.(issues|backlog)\.filters|\.filters\.\$\{/,
+    fix: '改用 useFilterPrefs(scope, userId, parse)（issues/useFilterPrefs.ts），還原邏輯寫成純函式放旁邊並加測試',
+    allowedIn: { 'issues/useFilterPrefs.ts': '共用 composable 本身' },
+    baseline: []
   }
 ];
 

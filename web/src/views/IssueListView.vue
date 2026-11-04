@@ -28,7 +28,10 @@ import {
   type IssueSummary,
   type IssueType
 } from '@/api/issues';
+import FilterBar from '@/components/FilterBar.vue';
 import { groupByEpic } from '@/issues/groupByEpic';
+import { emptyListFilters, parseListFilters } from '@/issues/listFilter';
+import { useFilterPrefs } from '@/issues/useFilterPrefs';
 import { groupId, useGroupPrefs } from '@/issues/useGroupPrefs';
 import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
 import PointsBadge from '@/issues/PointsBadge.vue';
@@ -57,35 +60,10 @@ const issues = ref<IssueSummary[]>([]);
 // 區塊標題要用大型工作的名稱；篩選後大型工作本身可能不在清單裡，所以另外抓
 const epics = ref<IssueSummary[]>([]);
 const loading = ref(false);
-const filters = reactive({
-  q: '',
-  status: [] as IssueStatus[],
-  type: [] as IssueType[],
-  assignee: [] as (number | 'none')[],
-  label: null as string | null,
-  // 包含已完成的單；預設不含（Jira 的 Backlog 與一般待辦清單也是這個預設），條件之一，跟其他篩選一起生效
-  includeDone: false,
-  deleted: false
-});
-
-const prefsKey = () => `iini.issues.filters.${auth.user?.id ?? 'anonymous'}`;
-try {
-  const saved = JSON.parse(localStorage.getItem(prefsKey()) ?? 'null');
-  if (saved && typeof saved === 'object') {
-    filters.q = typeof saved.q === 'string' ? saved.q : '';
-    filters.status = Array.isArray(saved.status) ? saved.status.filter((v: IssueStatus) => typeof v === 'string' && Object.prototype.hasOwnProperty.call(STATUS_LABELS, v)) : [];
-    filters.type = Array.isArray(saved.type) ? saved.type.filter((v: IssueType) => typeof v === 'string' && Object.prototype.hasOwnProperty.call(TYPE_LABELS, v)) : [];
-    filters.assignee = Array.isArray(saved.assignee) ? saved.assignee.filter((v: unknown) => v === 'none' || (typeof v === 'number' && Number.isSafeInteger(v) && v > 0)) : [];
-    filters.label = typeof saved.label === 'string' ? saved.label : null;
-    filters.includeDone = saved.includeDone === true;
-    filters.deleted = auth.isAdmin && saved.deleted === true;
-  }
-} catch { /* 瀏覽器無法儲存或舊資料毀損時用預設 */ }
-watch(filters, () => {
-  try { localStorage.setItem(prefsKey(), JSON.stringify(filters)); } catch { /* 不影響篩選 */ }
-}, { deep: true });
+// 篩選條件依帳號記在 localStorage（useFilterPrefs，單清單與 Backlog 共用）
+const filters = useFilterPrefs('issues', () => auth.user?.id, (raw) => parseListFilters(raw, { isAdmin: auth.isAdmin }));
 function clearFilters() {
-  Object.assign(filters, { q: '', status: [], type: [], assignee: [], label: null, includeDone: false, deleted: false });
+  Object.assign(filters, emptyListFilters());
 }
 // 「⋯」更多選單（admin）：查看已刪除的單（可救回）。這是模式切換，不是篩選條件，所以收在選單裡，離開有獨立的按鈕
 const moreOptions = computed(() => [{ label: filters.deleted ? '離開已刪除的單' : '查看已刪除的單（可救回）', key: 'deleted' }]);
@@ -336,15 +314,15 @@ onBeforeUnmount(offChange);
       </div>
       <n-button v-if="auth.canEdit" type="primary" @click="showCreate = true">新增單</n-button>
     </div>
-    <div class="list-toolbar">
-      <div class="filter-fields">
-        <n-input v-model:value="filters.q" class="search-filter" placeholder="搜尋標題或單號" aria-label="搜尋工單" clearable />
-        <n-select v-model:value="filters.status" class="select-filter" aria-label="篩選狀態" :options="toOptions(STATUS_LABELS)" multiple clearable placeholder="狀態" />
-        <n-select v-model:value="filters.type" class="select-filter" aria-label="篩選類型" :options="toOptions(TYPE_LABELS)" multiple clearable placeholder="類型" />
-        <n-select v-model:value="filters.assignee" class="select-filter assignee-filter" aria-label="篩選負責人" :options="assigneeOptions" :render-label="renderPersonLabel" :render-tag="renderPersonTag" multiple clearable filterable placeholder="負責人（可多選）" />
-        <n-select v-model:value="filters.label" class="select-filter" :options="labelOptions" clearable filterable placeholder="標籤" />
-      </div>
-      <div class="filter-shortcuts">
+    <filter-bar divided>
+      <template #fields>
+        <n-input v-model:value="filters.q" class="filter-search" placeholder="搜尋標題或單號" aria-label="搜尋工單" clearable />
+        <n-select v-model:value="filters.status" class="filter-select" aria-label="篩選狀態" :options="toOptions(STATUS_LABELS)" multiple clearable placeholder="狀態" />
+        <n-select v-model:value="filters.type" class="filter-select" aria-label="篩選類型" :options="toOptions(TYPE_LABELS)" multiple clearable placeholder="類型" />
+        <n-select v-model:value="filters.assignee" class="filter-select filter-select--wide" aria-label="篩選負責人" :options="assigneeOptions" :render-label="renderPersonLabel" :render-tag="renderPersonTag" multiple clearable filterable placeholder="負責人（可多選）" />
+        <n-select v-model:value="filters.label" class="filter-select" :options="labelOptions" clearable filterable placeholder="標籤" />
+      </template>
+      <template #shortcuts>
         <n-button v-if="auth.canEdit && auth.user" size="small" :type="filters.assignee.includes(auth.user.id) ? 'primary' : 'default'" @click="toggleAssignee(auth.user.id)">指派給我</n-button>
         <n-button size="small" :type="filters.assignee.includes('none') ? 'primary' : 'default'" @click="toggleAssignee('none')">未指派</n-button>
         <n-button size="small" quaternary @click="clearFilters">清除篩選</n-button>
@@ -360,8 +338,8 @@ onBeforeUnmount(offChange);
         <n-dropdown v-if="auth.isAdmin" trigger="click" placement="bottom-end" :options="moreOptions" @select="onMoreSelect">
           <n-button size="small" quaternary aria-label="更多" data-testid="more-menu">⋯</n-button>
         </n-dropdown>
-      </div>
-    </div>
+      </template>
+    </filter-bar>
     <span class="mobile-table-hint">表格可左右滑動，查看其他欄位</span>
     <!-- 沒有任何區塊時（載入中、查無結果）退回下面的單一表格，才有載入中與「無資料」 -->
     <template v-if="showGroups && groups.length">
@@ -429,8 +407,6 @@ onBeforeUnmount(offChange);
 }
 .list-heading,
 .heading-copy,
-.filter-fields,
-.filter-shortcuts,
 .group-toggle,
 .deleted-toggle {
   display: flex;
@@ -439,12 +415,6 @@ onBeforeUnmount(offChange);
 .list-heading { justify-content: space-between; gap: 16px; margin-bottom: 4px; }
 .heading-copy { gap: 12px; }
 .heading-copy h2 { margin: 0; font-size: 22px; }
-.list-toolbar { display: flex; flex-direction: column; gap: 8px; }
-.filter-fields { flex-wrap: wrap; gap: 8px; }
-.search-filter { flex: 1 1 240px; max-width: 340px; }
-.select-filter { flex: 0 1 165px; min-width: 145px; }
-.assignee-filter { flex-basis: 220px; }
-.filter-shortcuts { flex-wrap: wrap; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--iini-border); }
 .done-toggle { display: flex; align-items: center; gap: 8px; margin-left: auto; color: var(--iini-text-muted); font-size: 13px; cursor: pointer; }
 .group-toggle { gap: 8px; margin-left: 12px; color: var(--iini-text-muted); font-size: 13px; cursor: pointer; }
 .hidden-done { padding: 0; border: 0; background: none; color: var(--iini-accent); font: inherit; cursor: pointer; }
@@ -512,8 +482,6 @@ a.group-name:hover {
 }
 @media (max-width: 700px) {
   .mobile-table-hint { display: block; color: var(--iini-text-muted); font-size: 12px; }
-  .search-filter { max-width: none; }
-  .select-filter { flex-grow: 1; }
   .group-toggle, .done-toggle { margin-left: 0; }
 }
 @media (prefers-reduced-motion: reduce) {

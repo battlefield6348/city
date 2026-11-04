@@ -14,6 +14,7 @@
 | 工單類型 | `IssueTypeTag` | |
 | 點數 | `PointsBadge` | 大型工作傳 `:applicable="hasStoryPoints(type)"` |
 | 工單標籤 | `IssueLabelTag` | 顏色邏輯在 `issueLabelColors.ts`、`stores/labelColors.ts` |
+| 篩選列（搜尋、下拉、快捷按鈕） | `components/FilterBar.vue` | 版面與欄位寬度共用；篩選條件的儲存與還原用 `useFilterPrefs` |
 | 人員（姓名加色點） | `PersonLabel`／`usePersonLabel` | |
 | 負責人選單 | `IssueAssigneeSelect`、`IssueSearchMenu` | |
 
@@ -42,6 +43,8 @@
   - 父層 `IssueDetail` 換單時不會卸載本元件（只換 prop），所以非同步回來的結果都要比對當下的 `issueKey`：多檔上傳中途換單，剩下的照樣傳到選檔時那張單、結果不放進新單清單；縮圖晚到時已換單或已卸載就直接丟掉（否則 object URL 不會被 revoke）；上傳中「上傳」按鈕停用
 - `groupByEpic.ts`：`groupByEpic(items, epics)` 依清單 API 的 `epic_key` 分組（大型工作本身歸在自己的區塊），回傳 `{ key, name, status, items }[]`，區塊裡大型工作本身排第一列（使用者決定）、其他照傳入順序；單數多的在前、一樣多依單號，「未分類」（`key: null`）永遠最後（使用者決定）；看板泳道與單清單分區塊共用
 - `groupByEpic.test.ts`：分組、排序、未分類最後、大型工作歸自己且排第一列、找不到名稱用單號（`npm test`）
+- `useFilterPrefs.ts`：`useFilterPrefs(scope, userId, parse)`（S70，單清單 `issues`、Backlog `backlog` 共用）：篩選條件依帳號記在 localStorage `iini.<scope>.filters.<帳號 id>`（沒登入 anonymous，key 沿用舊的所以已存的條件不會丟），重新整理後恢復；回傳響應式物件，改它就自動存；`parse` 把存的值消毒成合法篩選（壞資料、選項已不存在的丟掉）；localStorage 讀寫失敗只是回到預設，不丟例外。有測試 `useFilterPrefs.test.ts`
+- `listFilter.ts`：單清單的篩選型別 `ListFilters`、`emptyListFilters()`、`parseListFilters(raw, { isAdmin })`（S70 從 `IssueListView` 抽出，才測得到還原邏輯；「只看已刪除」只有 admin 還原），有測試 `listFilter.test.ts`；Backlog 的對應是 `sprints/filter.ts` 的 `parseBacklogFilter`
 - `useGroupPrefs.ts`：`useGroupPrefs(prefix)` 回傳 `{ grouped, collapsed, toggle }`，存在 localStorage 的 `<prefix>.groupByEpic`（`'0'` 是關，其他都算開）與 `<prefix>.collapsed`（JSON 字串陣列）；存的值壞了（不是 JSON、不是陣列）當作沒存，不能讓頁面在 setup 就丟例外；`groupId(key)` 把未分類的 `null` 轉成 `'__none'`。看板（`iini.board`）與單清單（`iini.issues`）共用
 - `IssueCreateModal.vue`：新增單（類型、標題、父層；S51-2 起另有折疊在「更多欄位」的選填負責人〔`people.assigneeOptions`〕、優先度〔預設 Medium〕、Sprint〔只有 `SPRINT_TYPES` 能選、候選是沒結束的 Sprint；類型換成大型工作或子任務時清掉〕）；父層候選在打開與換類型時向 `/api/issues?type=...` 查（不受清單篩選影響，`candidateSeq` 只採用最後一次）；送出前檢查空白標題與子任務父層；`saving` 防重送；「建立」與「建立並繼續新增」：emit `created(issue, keepOpen)`，繼續新增時留在表單、清空標題、保留類型／父層／負責人／優先度／Sprint 並聚焦標題，失敗保留輸入
 

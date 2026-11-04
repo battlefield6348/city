@@ -54,3 +54,5 @@
 
 - S68：`IssueListView.vue` 的「包含已完成」（`filters.includeDone`，預設 false，依帳號記在 localStorage，「清除篩選」還原）：API 照舊回全部，在畫面上過濾（`shownIssues`），所以能算「已隱藏 N 張已完成」（標題旁的綠色按鈕，點了等於打開開關）；自動包含（`doneForced`，開關顯示開且停用，滑鼠停上去有原因）：有搜尋關鍵字（免得找單回「查無結果」）、狀態篩選選了 Done、查看已刪除；剛改成 Done 的單（`keepDone`，`onUpdated` 加入）留在清單裡，下次重新篩選才消失，不然一改狀態那列就不見。標籤選項、分區塊、表格、張數都吃 `shownIssues`。admin 的「⋯」選單（`moreOptions`）：查看已刪除的單是模式切換不是篩選條件，所以收在選單裡，進入後篩選列出現橘色「正在看已刪除的單．離開」按鈕（不然沒有出口）；每列的「救回」不變。Backlog 沒有這個開關（見 S69）。
 
+- S70：`IssueListView.vue`、`BacklogView.vue` 的篩選列都用 `components/FilterBar`（`#fields`、`#shortcuts` 兩個 slot，單清單加 `divided`），欄位 class 用 `filter-search`／`filter-select`／`filter-select--wide`；篩選條件用 `useFilterPrefs('issues' | 'backlog', …)` 存取，不再各自寫 localStorage；頁面自己的 CSS 不再定義篩選列的版面。要改篩選列的寬度或手機版換行就改 `FilterBar.vue`，兩頁一起變。
+
