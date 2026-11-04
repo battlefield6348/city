@@ -41,13 +41,9 @@ export const useLabelColorsStore = defineStore('labelColors', () => {
   // 標籤改名（S60）：後端一次改掉所有工單上的標籤，顏色那列跟著走；失敗（409 同名、404…）丟出後端訊息
   async function rename(from: string, to: string) {
     const res = await api<{ updated: number }>('POST', '/labels/rename', { from, to });
-    // 後端的做法：新名稱殘留的顏色清掉，舊名稱的顏色（有設才有）搬給新名稱；本地照做，不用再打一次 GET
-    const next = { ...colors.value };
-    const moved = next[from];
-    delete next[from];
-    delete next[to];
-    if (moved) next[to] = moved;
-    colors.value = next;
+    // 顏色怎麼搬是後端的規則（新名稱殘留的清掉、舊名稱的搬過去）：重抓而不是在前端照做一份——
+    // 快取過期時本地算出來的會跟資料庫不一樣，而且發動改名的分頁會擋掉自己的 realtime 通知，沒有東西會修正它
+    await refresh();
     return res.updated;
   }
 

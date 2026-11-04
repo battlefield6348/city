@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
-import { NInput, NPopover, NTag, useMessage, type InputInst } from 'naive-ui';
+import { NInput, NPopover, useMessage, type InputInst } from 'naive-ui';
 import { api } from '@/api/client';
 import { notifyLocalChange } from '@/realtime';
 import type { IssueSummary } from '@/api/issues';

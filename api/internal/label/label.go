@@ -163,10 +163,10 @@ WHERE labels @> ?::jsonb`, from, to, string(fromJSON))
 			updated = res.RowsAffected
 			// 顏色跟著走：新名稱殘留的舊顏色先清掉（標籤沒人用時顏色列不會刪，不然沒設過顏色的標籤改名後會憑空有色），
 			// 再把舊名稱的顏色列（有設才有）改名成新名稱
-			if err := tx.Exec(`DELETE FROM label_colors WHERE name = ?`, to).Error; err != nil {
+			if err := tx.Where("name = ?", to).Delete(&labelColor{}).Error; err != nil {
 				return err
 			}
-			return tx.Exec(`UPDATE label_colors SET name = ?, updated_at = now() WHERE name = ?`, to, from).Error
+			return tx.Model(&labelColor{}).Where("name = ?", from).UpdateColumns(map[string]any{"name": to, "updated_at": gorm.Expr("now()")}).Error
 		})
 		switch {
 		case err != nil:

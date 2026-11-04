@@ -1321,7 +1321,7 @@ S66 盤點時留下的缺口：單清單與 Backlog 各複製一份篩選列的 
 
 `code-simplifier` 這台機器沒有，改用內建的 `simplify`（重用、簡化、效率、根因深度四個角度各一個審查，只回報、由主流程去重後修）。範圍 `97e6c26..HEAD` 的前端與後端（不含城市頁、文件、測試）。
 
-- **已修（不改行為）**：`IssueLabelsSelect` 的 `available` 與 `counts` 是同一份資料，合併成只存 `counts`、`available` 由它推出；`create()` 第二個永遠不成立的 guard；`issueMeta.ts` 多餘的 `Meta`／`TagTone` export；`labelColorVars` 每個色票只建一次物件、tiny 圓角 override 改模組常數；標籤的 `max-width` 與省略號收進 `IssueLabelTag`（使用端不再各補一份 `:deep`）；`hub.go` 改名的特例改成 `pathResources` 對照表（路徑只出現一次，補測試鎖住「改名同時發 issues 與 labels」）；改名成功後前端在本地搬顏色、不再多打一次 `GET /labels/colors`；後端改名的顏色搬移縮成 `DELETE` 加 `UPDATE` 兩個語句；`useFilterPrefs` 與 `useGroupPrefs` 共用 `safeStorage`；標籤長度 50 抽成 `MAX_LABEL_LEN`
+- **已修（不改行為）**：`IssueLabelsSelect` 的 `available` 與 `counts` 是同一份資料，合併成只存 `counts`、`available` 由它推出；`create()` 第二個永遠不成立的 guard；`issueMeta.ts` 多餘的 `Meta`／`TagTone` export；`labelColorVars` 每個色票只建一次物件、tiny 圓角 override 改模組常數；標籤的 `max-width` 與省略號收進 `IssueLabelTag`（使用端不再各補一份 `:deep`）；`hub.go` 改名的特例改成 `pathResources` 對照表（路徑只出現一次，補測試鎖住「改名同時發 issues 與 labels」）；後端改名的顏色搬移縮成 `DELETE` 加 `UPDATE` 兩個語句（改名成功後前端「本地搬顏色、不再重抓」那一項，後來被審查推翻、改回 `refresh()`，見下）；`useFilterPrefs` 與 `useGroupPrefs` 共用 `safeStorage`；標籤長度 50 抽成 `MAX_LABEL_LEN`
 - **刻意不做**（會改行為或範圍太大）：每個標籤實例掛載都呼叫 `ensure()`（要加失敗節流會改變失敗後的重試行為）；看板卡片的負責人選單改成點了才展開（S67 的取捨，會改互動）；詳情頁用一串 `:deep` 對齊各種控制項（要碰 3 到 4 個元件並做視覺回歸，記為已知債務）；`labelColors` 與 `people` 兩個 store 的載入樣板合併（要動全站共用的 people store）；兩個篩選還原函式共用解析小工具（只省幾行，兩邊語意又不同）
 - 驗證：前端 `npm test`（385 項）、`npm run build`；後端 `go vet`、`go test ./internal/label/... ./internal/realtime/...`；Chromium 在單清單與 Backlog 各截 8 張與 S70 之前的基準逐像素比對，差異只有頁首右上角臨時帳號的顯示名稱；量到 Backlog 的 tiny 標籤圓角 4px、浮層裡的小標籤 5px、`max-width` 100% 與省略號都在
 
@@ -1331,4 +1331,11 @@ S66 重構要求外觀不變，所以用 `bordered` prop 保留了「有三處�
 
 - 全站一律無邊框（淡底），跟優先度、點數、工單標籤同一種風格；`StatusTag`、`PriorityTag` 拿掉 `bordered` prop，三個使用處各少一個參數
 - 驗證：前端 `npm test`、`npm run build`；Chromium 在三個位置（單清單分組標題、看板泳道標題、詳情子任務列）各截淺色與深色共 6 張，統一前後並排對照：無邊框的 Done、In Progress、IDEA 在兩種主題下都看得清楚
+
+### S59 到 S71 第二輪審查修正
+
+`code-review`（medium，範圍 `6ff165a..547cf2a`）回報 5 項，逐項對照程式碼後：
+
+- **已修**：`labelColors.rename` 成功後改回 `refresh()`——上一輪為了省一次 GET，在前端本地照後端規則搬顏色，但這是把後端的規則複製一份，快取過期時算出來的顏色會跟資料庫不同，而且發動改名的分頁會擋掉自己的 realtime 通知，沒有東西修正它；為了一個低頻操作省一次小請求不值得。`label.go` 改名的顏色搬移不再用寫死表名的原生 SQL，改用 GORM model（表名只在 model 裡出現一次）。`labelColorVars` 回傳的共用物件型別標成唯讀。順手清掉 `IssueLabelsSelect` 不再使用的 `NTag` 匯入
+- **不成立**：`max-width` 與省略號只對經過 `IssueLabelTag` 的標籤有效——`IssueLabelsSelect`、`IssueLabelFilterTag` 裡已經沒有直接寫 `n-tag`，所有標籤都走 `IssueLabelTag`；`available` 由 `counts` 推出——抓取失敗時舊寫法的 `available` 也是空的，改名時兩者本來就同步更新，不是退步
 
