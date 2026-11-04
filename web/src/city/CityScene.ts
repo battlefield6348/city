@@ -5660,11 +5660,15 @@ export class CityScene {
     const lambert = (color: string) => new THREE.MeshLambertMaterial({ color });
     const night = this.palette === NIGHT;
     const a = this.walkArea;
-    const grass = new THREE.Mesh(new THREE.PlaneGeometry(a.maxX - a.minX + 400, a.maxZ - a.minZ + 400), lambert(night ? '#33452b' : '#86a95f'));
-    grass.rotation.x = -Math.PI / 2;
-    grass.position.set((a.minX + a.maxX) / 2, -0.02, (a.minZ + a.maxZ) / 2);
-    grass.receiveShadow = true;
-    g.add(grass);
+    // 城市範圍挖掉：城裡本來就是地面，地下道的坑道是挖空的，整片鋪過去會從坑道口看到一片草（使用者截圖）
+    const out = { minX: a.minX - 200, maxX: a.maxX + 200, minZ: a.minZ - 200, maxZ: a.maxZ + 200 };
+    for (const b of boxMinus(out, this.cityArea ? [this.cityArea] : [])) {
+      const grass = new THREE.Mesh(new THREE.PlaneGeometry(b.maxX - b.minX, b.maxZ - b.minZ), lambert(night ? '#33452b' : '#86a95f'));
+      grass.rotation.x = -Math.PI / 2;
+      grass.position.set((b.minX + b.maxX) / 2, -0.02, (b.minZ + b.maxZ) / 2);
+      grass.receiveShadow = true;
+      g.add(grass);
+    }
     if (s.hill) g.add(this.hillMesh(s.hill, new THREE.MeshLambertMaterial({ color: night ? '#2c3d26' : '#6f8f4e', side: THREE.DoubleSide })));
     // 稜堡腹地照聖地換地面（使用者選 SITE_GROUND）；山寺那座只鋪坡下與山頂兩塊平地，坡面留山的顏色
     const groundMat = (k: SiteKind) => lambert((night ? GROUND_NIGHT : GROUND_DAY)[SITE_GROUND[k]]);
