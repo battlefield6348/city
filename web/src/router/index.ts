@@ -9,7 +9,7 @@ declare module 'vue-router' {
     public?: boolean;
     // 只有 admin 能進入
     admin?: boolean;
-    // 檢視者不能進入（城市，2026-11-04 使用者決定），導回首頁
+    // 檢視者不能進入（城市，2026-11-04 使用者決定），導回首頁；城市單號連結改開詳情
     writer?: boolean;
     // 頁面自己填滿頁首以下整個視窗（S75 城市），App 不加內距
     bleed?: boolean;
