@@ -1407,3 +1407,11 @@ S66 盤點後留下的最後一項：列表類畫面為了欄位上下對齊把�
 - **沒做**：Backlog、看板、城市頁的 Sprint 清單仍各自跟著單一起載入，沒有改用 store
 - 驗證：前端 `npm test`（402 項，含 `sprintFieldOptions`／`sprintFieldValue` 的測試）、`npm run build`；Chromium 實測 Story IINI-42 顯示「S31 測試 Sprint（進行中）」、下拉有 Backlog 與進行中的 Sprint（另用畫面上塞入一個未開始的 Sprint、不寫資料庫，確認第三個選項是「下一個 Sprint（未開始）」並排在進行中後面）、改成 Backlog 送出 `{"sprint_id":null}` 並出現儲存回饋、重新整理後還是 Backlog、Backlog 頁確實把它放在 Backlog 區塊、再改回進行中送出 `{"sprint_id":1}`（資料已還原）；大型工作 IINI-322 與子任務 IINI-409 都沒有 Sprint 欄位。**未驗證**：檢視者的停用狀態、別人建立 Sprint 後 store 的即時更新（只確認了呼叫點）
 
+### S76、S77 審查修正
+
+`code-review`（medium，範圍 `a38c78d..b39290e`）回報 9 項，逐項對照程式碼後：
+
+- **已修**：Sprint 清單載入失敗（或還在載入）時，詳情的 Sprint 欄位會把所有單誤顯示成 Backlog、選了還會把單移出 Sprint——改成 store 有 `loaded` 旗標，沒載入成功時欄位停用並顯示載入中；Sprint store 的重抓沒有防競態——加請求序號，只採用最後一次；自己建立、開始、結束、改名的 Sprint 用 `notifyLocalChange('sprints')` 通知，會讓 Backlog、看板自己的 `onDataChange` 又重抓整頁（建立 Sprint 時還和 `await load()` 重複一次）——改成直接 `sprintStore.refresh()`；單清單改專案篩選沒有清掉 `keepDone`；還原回來的專案若已不存在（被刪除或改成別的類型）會讓下拉顯示成原始單號、清單莫名全空——載入大型工作後用 `pruneEpics` 丟掉
+- **不成立**：Sprint 欄位的單停在已結束的 Sprint 時，選 Backlog 不會 emit——這種單在整個系統本來就被當成 Backlog（使用者決定過），殘留的 `sprint_id` 沒有功能上的影響；Story 的 `epic_key` 指向已刪除的大型工作而篩選不到——後端禁止刪除還有未刪除子項目的大型工作，這種資料不會存在；`SPRINT_STATE_LABELS` 重複定義——專案裡沒有既有的 Sprint 狀態對照（只有城市頁行內寫的字串），這是第一個集中定義；專案下拉選項重算——只在傳進來的陣列換了才算，影響太小
+- 驗證：前端 `npm test`（403 項，含 `pruneEpics`）、`npm run build`
+

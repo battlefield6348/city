@@ -31,7 +31,7 @@ import {
 import FilterBar from '@/components/FilterBar.vue';
 import { groupByEpic } from '@/issues/groupByEpic';
 import EpicFilterSelect from '@/issues/EpicFilterSelect.vue';
-import { matchesEpic } from '@/issues/epicFilter';
+import { matchesEpic, pruneEpics } from '@/issues/epicFilter';
 import { emptyListFilters, parseListFilters } from '@/issues/listFilter';
 import { useFilterPrefs } from '@/issues/useFilterPrefs';
 import { groupId, useGroupPrefs } from '@/issues/useGroupPrefs';
@@ -116,6 +116,8 @@ async function load() {
     if (editing.value || savingKeys.size) { pendingLoad = true; return; }
     issues.value = list;
     epics.value = ep;
+    // 還原回來的專案篩選，若那個大型工作已經不存在就丟掉（不然清單會莫名全空）
+    filters.epics = pruneEpics(filters.epics, ep);
   } catch (e) {
     if (!disposed && seq === loadSeq) message.error((e as Error).message);
   } finally {
@@ -136,7 +138,7 @@ watch(() => [filters.status, filters.type, filters.assignee, filters.label, filt
   keepDone.clear();
   void load();
 }, { deep: true });
-watch(() => filters.includeDone, () => keepDone.clear());
+watch(() => [filters.includeDone, filters.epics], () => keepDone.clear(), { deep: true });
 onMounted(load);
 onBeforeUnmount(() => { disposed = true; clearTimeout(timer); loadSeq++; });
 

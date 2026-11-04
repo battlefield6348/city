@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NO_EPIC, epicOf, epicOptions, matchesEpic, parseEpicList } from './epicFilter';
+import { NO_EPIC, epicOf, epicOptions, matchesEpic, parseEpicList, pruneEpics } from './epicFilter';
 
 describe('epicOf', () => {
   it('大型工作本身是自己，其他取 epic_key，沒有就是未分類', () => {
@@ -44,3 +44,12 @@ describe('parseEpicList', () => {
     for (const bad of [null, undefined, 'IINI-1', {}, 3]) expect(parseEpicList(bad)).toEqual([]);
   });
 });
+
+describe('pruneEpics', () => {
+  it('已經不存在的大型工作丟掉，未分類與還在的保留', () => {
+    expect(pruneEpics(['IINI-58', 'IINI-99', 'none'], [{ key: 'IINI-58', summary: 'x' }])).toEqual(['IINI-58', 'none']);
+    expect(pruneEpics([], [])).toEqual([]);
+    expect(pruneEpics(['IINI-1'], [])).toEqual([]);
+  });
+});
+

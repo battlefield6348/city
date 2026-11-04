@@ -173,6 +173,7 @@ const sprintStore = useSprintsStore();
 const canSprint = computed(() => !!issue.value && (SPRINT_TYPES as readonly string[]).includes(issue.value.type));
 const sprintOptions = computed(() => sprintFieldOptions(sprintStore.list));
 const sprintValue = computed(() => sprintFieldValue(issue.value?.sprint_id ?? null, sprintStore.list));
+// 還沒載入成功（失敗或載入中）時欄位停用：list 是空的會把所有單誤顯示成 Backlog；失敗不彈訊息，下次開詳情會再試
 sprintStore.ensure().catch(() => {});
 const savingAssignee = ref(false);
 async function setAssignee(value: number | 'self' | null) {
@@ -464,7 +465,8 @@ async function remove() {
                 :options="sprintOptions"
                 :bordered="false"
                 aria-label="工單 Sprint"
-                :disabled="!auth.canEdit"
+                :disabled="!auth.canEdit || !sprintStore.loaded"
+                :loading="!sprintStore.loaded"
                 @update:value="(v: number | 'backlog') => patch({ sprint_id: toSprintId(v) })"
               />
             </div>

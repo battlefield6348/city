@@ -22,6 +22,13 @@ export const epicOptions = (epics: readonly EpicRef[]) => [
   ...[...epics].sort((a, b) => a.summary.localeCompare(b.summary)).map((e) => ({ label: `${e.key} ${e.summary}`, value: e.key }))
 ];
 
-/** 還原存起來的篩選：只留單號格式或「未分類」；選項已不存在的大型工作留著沒關係（只是選不到任何單）。 */
+/** 還原存起來的篩選：只留單號格式或「未分類」；選項是否還存在由 `pruneEpics` 處理。 */
 export const parseEpicList = (raw: unknown): string[] =>
   (Array.isArray(raw) ? raw : []).filter((v): v is string => typeof v === 'string' && (v === NO_EPIC || /^[A-Za-z][A-Za-z0-9]*-\d+$/.test(v)));
+
+/** 載入大型工作清單後，把已經不存在的（被刪除、被改成別的類型）從選取裡丟掉，不然下拉會顯示成原始單號、清單莫名全空。 */
+export const pruneEpics = (selected: readonly string[], epics: readonly EpicRef[]): string[] => {
+  const keys = new Set(epics.map((e) => e.key));
+  return selected.filter((v) => v === NO_EPIC || keys.has(v));
+};
+

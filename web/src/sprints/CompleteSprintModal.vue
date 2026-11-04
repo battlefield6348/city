@@ -4,7 +4,7 @@ import { NButton, NModal, NSelect, NSpace, useMessage } from 'naive-ui';
 
 import { api } from '@/api/client';
 import { BACKLOG, toSprintId, type Sprint } from '@/api/sprints';
-import { notifyLocalChange } from '@/realtime';
+import { useSprintsStore } from '@/stores/sprints';
 
 const show = defineModel<boolean>('show', { required: true });
 const props = defineProps<{ sprint: Sprint; sprints: Sprint[]; unfinished: number }>();
@@ -14,6 +14,8 @@ const message = useMessage();
 // 預設移回 Backlog（使用者決定：結束時由操作者選）
 const moveTo = ref<number | typeof BACKLOG>(BACKLOG);
 const saving = ref(false);
+// 自己改了 Sprint（開始、結束）：詳情與新增單用的 Sprint 清單要跟著更新（自己造成的 realtime 通知會被擋掉）
+const sprintStore = useSprintsStore();
 watch(show, (v) => {
   if (v) moveTo.value = BACKLOG;
 });
@@ -29,7 +31,7 @@ async function complete() {
     const res = await api<{ moved: number }>('POST', `/sprints/${props.sprint.id}/complete`, { move_to: toSprintId(moveTo.value) });
     message.success(`已結束 ${props.sprint.name}，移動 ${res.moved} 張未完成的單`);
     show.value = false;
-    notifyLocalChange('sprints');
+    void sprintStore.refresh();
     emit('completed');
   } catch (e) {
     message.error((e as Error).message);

@@ -4,7 +4,7 @@ import { NButton, NDatePicker, NModal, NSpace, useMessage } from 'naive-ui';
 
 import { api } from '@/api/client';
 import type { Sprint } from '@/api/sprints';
-import { notifyLocalChange } from '@/realtime';
+import { useSprintsStore } from '@/stores/sprints';
 import { defaultStartRange } from './dates';
 
 const show = defineModel<boolean>('show', { required: true });
@@ -15,6 +15,8 @@ const message = useMessage();
 // 打開時預設今天起、沿用原計畫長度（使用者決定：開始時可調整）
 const range = ref<[string, string] | null>(defaultStartRange(props.sprint));
 const saving = ref(false);
+// 自己改了 Sprint（開始、結束）：詳情與新增單用的 Sprint 清單要跟著更新（自己造成的 realtime 通知會被擋掉）
+const sprintStore = useSprintsStore();
 watch(show, (v) => {
   if (v) range.value = defaultStartRange(props.sprint);
 });
@@ -29,7 +31,7 @@ async function start() {
     await api('POST', `/sprints/${props.sprint.id}/start`, { start_date: range.value[0], end_date: range.value[1] });
     message.success(`${props.sprint.name} 已開始`);
     show.value = false;
-    notifyLocalChange('sprints');
+    void sprintStore.refresh();
     emit('started');
   } catch (e) {
     message.error((e as Error).message);

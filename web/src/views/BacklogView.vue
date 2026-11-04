@@ -24,16 +24,20 @@ import { byDoneLast, byPriority } from '@/sprints/order';
 import { visibleSelection } from '@/sprints/selection';
 import FilterBar from '@/components/FilterBar.vue';
 import EpicFilterSelect from '@/issues/EpicFilterSelect.vue';
+import { pruneEpics } from '@/issues/epicFilter';
 import { useFilterPrefs } from '@/issues/useFilterPrefs';
 import { useAuthStore } from '@/stores/auth';
 import { usePersonLabel } from '@/issues/usePersonLabel';
 import { usePeopleStore } from '@/stores/people';
-import { notifyLocalChange, onDataChange } from '@/realtime';
+import { onDataChange } from '@/realtime';
+import { useSprintsStore } from '@/stores/sprints';
 
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
 const people = usePeopleStore();
+// 自己建立、改名、改日期的 Sprint：詳情與新增單用的 Sprint 清單要跟著更新（自己造成的 realtime 通知會被擋掉；這頁自己會重抓，所以不廣播本地事件）
+const sprintStore = useSprintsStore();
 const { renderPersonLabel, renderPersonTag } = usePersonLabel();
 const message = useMessage();
 // 「待確認」列左邊的邊線用主題的 warning 色（深色模式跟著換）
@@ -99,6 +103,7 @@ async function load(quiet = false) {
     const present = new Set(issues.value.map((i) => i.key));
     for (const k of [...selected]) if (!present.has(k)) selected.delete(k);
     epicSummaries.value = new Map(epics.map((e) => [e.key, e.summary]));
+    filter.epics = pruneEpics(filter.epics, epics);
     if (!quiet) renderSeq.value++;
   } catch (e) {
     if (seq === loadSeq) message.error((e as Error).message);
@@ -233,7 +238,7 @@ async function createSprint() {
   try {
     const s = await api<Sprint>('POST', '/sprints', {});
     message.success(`已建立 ${s.name}`);
-    notifyLocalChange('sprints');
+    void sprintStore.refresh();
     await load();
   } catch (e) {
     message.error((e as Error).message);
@@ -254,7 +259,7 @@ async function saveDates(s: Sprint, range: [string, string] | null) {
   if (!range) return;
   try {
     Object.assign(s, await api<Sprint>('PATCH', `/sprints/${s.id}`, { start_date: range[0], end_date: range[1] }));
-    notifyLocalChange('sprints');
+    void sprintStore.refresh();
   } catch (e) {
     message.error((e as Error).message);
     await load();
@@ -267,7 +272,7 @@ async function saveSprint(s: Sprint, field: 'name' | 'goal', value: string) {
   if (value.trim() === s[field]) return;
   try {
     Object.assign(s, await api<Sprint>('PATCH', `/sprints/${s.id}`, { [field]: value }));
-    notifyLocalChange('sprints');
+    void sprintStore.refresh();
   } catch (e) {
     message.error((e as Error).message);
     await load();
