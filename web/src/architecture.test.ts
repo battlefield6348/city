@@ -5,6 +5,10 @@
 // 每條規則：pattern 是不該出現的寫法；allowedIn 是「本來就該用這個寫法」的檔案（共用元件本身，或刻意的例外，寫明原因）；
 // baseline 是「還沒整理、已知違規」的檔案，只能縮短不能變長（新違規一律失敗；整理好了沒從名單移除也會失敗，逼名單變短）。
 // 城市的 3D 畫面（懸停提示框等）不納入共用元件的範圍，例外寫在 allowedIn。
+//
+// 限制：這是用文字比對的防呆，不是保證。抓得到常見的繞過（新增一處自己對應顏色、在模板裡直接印點數），
+// 抓不到刻意的繞過（例如點數印在跨行的 {{ }} 或 render function 裡、字串裡含 // 的那一行後半會被當成註解）。
+// 發現漏網的寫法就把規則補上。
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -75,6 +79,15 @@ function stripComments(text: string): string {
 }
 
 const files = walk(SRC).map((full) => ({ rel: relative(SRC, full).split('\\').join('/'), text: stripComments(readFileSync(full, 'utf-8')) }));
+
+describe('架構：依賴方向', () => {
+  it('issues/issueMeta.ts 只能 import type api/issues（api/issues 會 re-export 它，一般 import 會形成執行期循環）', () => {
+    const meta = files.find((f) => f.rel === 'issues/issueMeta.ts');
+    expect(meta).toBeDefined();
+    const bad = (meta?.text.match(/^import\s+(?!type\b)[^;]*from\s+['"]@\/api\/[^'"]+['"]/gm)) ?? [];
+    expect(bad, '改成 import type，或把共用的型別拆到獨立檔案').toEqual([]);
+  });
+});
 
 describe('架構：共用元件', () => {
   for (const rule of RULES) {

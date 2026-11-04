@@ -29,6 +29,10 @@ export const PRIORITY_META: Record<IssuePriority, Meta> = {
   lowest: { label: 'Lowest', tone: 'default' }
 };
 
+/** 查不到的值（後端新增狀態、舊資料、空字串）退回預設樣式、名稱顯示原值：寧可顯示得陽春，也不能讓整個選單或頁面渲染失敗。 */
+export const statusMeta = (status: string): Meta => (STATUS_META as Record<string, Meta>)[status] ?? { label: status, tone: 'default' };
+export const priorityMeta = (priority: string): Meta => (PRIORITY_META as Record<string, Meta>)[priority] ?? { label: priority, tone: 'default' };
+
 const labelsOf = <K extends string>(meta: Record<K, Meta>) =>
   Object.fromEntries((Object.keys(meta) as K[]).map((k) => [k, meta[k].label])) as Record<K, string>;
 
