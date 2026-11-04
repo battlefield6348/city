@@ -19,7 +19,6 @@ import { shrineParts } from './shrine';
 import { walkBounds, type Box, type Point } from './walk';
 
 export type SiteKind = 'mazu' | 'sansa' | 'church' | 'shrine' | 'pyramid';
-export const SITE_NAMES: Record<SiteKind, string> = { mazu: '媽祖廟', sansa: '山寺', church: '教堂', shrine: '神社', pyramid: '金字塔' };
 
 export const SUB_ROAD_W = 2.2; // 郊區公路寬（雙向，約 8 公尺）
 export const PLAZA = 22; // 平台邊長（約 80 公尺）

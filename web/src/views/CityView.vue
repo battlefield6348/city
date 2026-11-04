@@ -1647,16 +1647,6 @@ onBeforeUnmount(offChange);
   width: 0;
   height: 0;
 }
-/* 頭上的聊天泡泡（S35）：名牌或錨點上方，往上長，下面一個小三角指向說話的人 */
-/* 聖地 NPC 的名牌：疊在頭上，一直顯示 */
-.city-peer-tag.city-npc-name {
-  position: absolute;
-  left: 50%;
-  bottom: -14px;
-  transform: translateX(-50%);
-  white-space: nowrap;
-  pointer-events: none;
-}
 /* 聖地 NPC 的表情（S50-7）：在頭的右側、一直顯示，不跟頭上的對話泡泡疊在一起（截圖看到疊住） */
 .city-npc-mood {
   position: absolute;
@@ -1667,6 +1657,7 @@ onBeforeUnmount(offChange);
   pointer-events: none;
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.4));
 }
+/* 頭上的聊天泡泡（S35；NPC 的也是它）：名牌或錨點上方，往上長，下面一個小三角指向說話的人 */
 .city-bubble {
   position: absolute;
   left: 50%;

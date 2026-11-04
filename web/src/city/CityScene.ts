@@ -35,7 +35,7 @@ import { VEND_CHANCE, VEND_COOLDOWN, VEND_HALF, vendBoxes, vendOut, vendSpots, t
 import type { Kill } from './kills';
 import { HELI_SEATS, PLANE_SEATS, STILL, approach, motionOf, predict, type AvatarPose, type Motion, type PeerState, type PeerWire } from './peers';
 import { blessLeft } from './blessing';
-import { type Ground, groundUnder, type Hill, plantSpots, type Plaza, SITE_GROUND, slopeY, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_NAMES, SITE_SIZE, suburbHeight, suburbsFor, type SiteKind, type Suburbs } from './suburbs';
+import { type Ground, groundUnder, type Hill, plantSpots, type Plaza, SITE_GROUND, slopeY, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_SIZE, suburbHeight, suburbsFor, type SiteKind, type Suburbs } from './suburbs';
 import { JIAO_LABELS, MAX_LAMPS } from './mazu';
 import { lightLamps, makeMazu, makeSansa, type MazuModel } from './sacredModel';
 import { MAX_CANDLES, nearestSeat, PEW_SEATS } from './church';
@@ -44,7 +44,7 @@ import { roadDist, siteToWorld, underLowDeck } from './suburbs';
 import { CAR_GAP as TRAIN_GAP, CAR_LEN as TRAIN_CAR, CARS as TRAIN_CARS, doorsOpen, FLOOR, PLAT_IN, PLAT_OUT, PLATFORM_LEN, railFor, railPose, RAIL_Y, type Rail, STAIR_OUT, type Station, stationFloor, TRAIN_LEN as TRAIN_LEN_ALL, trainOver, trainsAt, UNDER_Y } from './rail';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SACRED_SPOTS, spotPath } from './sacredSpots';
-import { NPC_NAMES, npcGreeting, npcPlacement, npcReaction, type NpcEvent } from './npcs';
+import { npcGreeting, npcPlacement, npcReaction, type NpcEvent } from './npcs';
 import { dressNpc } from './npcModel';
 import { makeShrine, type ShrineModel } from './shrineModel';
 import { makePyramid, type PyramidModel } from './pyramidModel';
@@ -163,6 +163,10 @@ const WRECK_SECONDS = 15; // 被撞開的車滑停後多久消失（使用者決
 const PEER_TAG_GAP = 0.12; // 別人的名牌在頭上多高
 const PEER_CAR_TAG = 0.55; // 開車時名牌在車頂上方（S47：車變矮，從 0.75 降下來）
 const BUBBLE_SECONDS = 6; // 頭上的聊天泡泡留多久
+// 聖地 NPC 的對話泡泡留多久（2026-11-04 使用者要求不要停留，比玩家聊天的 6 秒短）：最少 2.5 秒，長的台詞（打掃、被通緝的指引）每字多 0.12 秒、最多 5 秒，讀得完才收
+const NPC_BUBBLE_MIN = 2.5;
+const NPC_BUBBLE_MAX = 5;
+const npcBubbleSeconds = (text: string) => Math.min(NPC_BUBBLE_MAX, Math.max(NPC_BUBBLE_MIN, text.length * 0.12));
 const AVATAR_HIDE_WITHIN = 0.3; // 第三人稱鏡頭被拉到這麼近（背貼牆）時不畫角色，不然鏡頭在頭裡面
 const KNOCK_REPEAT = 0.3;
 const DEATH_SECONDS = 4; // 被撞死後多久在旁邊的人行道復活（S33 使用者決定）
@@ -1942,14 +1946,18 @@ export class CityScene {
     }
   }
 
-  /** 聊天泡泡（S35）：id 是連線編號，null 是自己；不在場景裡（俯瞰）的人不畫。同一個人說新的就換掉，BUBBLE_SECONDS 後收掉 */
+  /**
+   * 聊天泡泡（S35）：id 是連線編號，null 是自己，SiteKind 是聖地 NPC；不在場景裡（俯瞰）的人不畫。同一個人說新的就換掉。
+   * 留多久：玩家 `BUBBLE_SECONDS`；NPC 是 `npcBubbleSeconds(字數)`（短、不停留，但長的台詞要讀得完）
+   */
   say(id: number | null | SiteKind, text: string) {
     const el = typeof id === 'string' ? this.npcs.get(id)?.bubble : id === null ? (this.selfBubble.element.firstChild as HTMLElement) : this.peers.get(id)?.bubble;
     if (!el) return;
     el.textContent = text; // 別人送的，不當 HTML
     el.hidden = false;
     clearTimeout(this.bubbleTimers.get(el));
-    this.bubbleTimers.set(el, window.setTimeout(() => (el.hidden = true), BUBBLE_SECONDS * 1000));
+    const seconds = typeof id === 'string' ? npcBubbleSeconds(text) : BUBBLE_SECONDS;
+    this.bubbleTimers.set(el, window.setTimeout(() => (el.hidden = true), seconds * 1000));
   }
 
   // 自己的泡泡跟著角色或車；第一人稱、俯瞰時藏起來
@@ -6005,12 +6013,7 @@ export class CityScene {
       addRiteMats(site, z.kind);
       site.position.set(c.x, z.y, c.z);
       site.rotation.y = z.rotY;
-      const el = document.createElement('div');
-      el.className = 'city-peer-tag';
-      el.textContent = SITE_NAMES[z.kind];
-      const tag = new CSS2DObject(el);
-      tag.position.set(0, z.kind === 'pyramid' ? 7.2 : 4.6, 0);
-      site.add(tag);
+      // 聖地頭上的名牌拿掉了（2026-11-04 使用者要求）
       g.add(site);
     }
     this.scene.add(g);
@@ -6047,11 +6050,8 @@ export class CityScene {
       const mood = document.createElement('div');
       mood.className = 'city-npc-mood';
       mood.hidden = true;
-      // 名牌（使用者回報找不到 NPC）：一直顯示是誰，從遠處也看得到
-      const name = document.createElement('div');
-      name.className = 'city-peer-tag city-npc-name';
-      name.textContent = NPC_NAMES[plaza.kind];
-      el.append(bubble, mood, name);
+      // NPC 頭上的名牌拿掉了（2026-11-04 使用者要求；S50 起原本一直顯示是誰）
+      el.append(bubble, mood);
       const tag = new CSS2DObject(el);
       tag.position.set(at.x, at.y + AVATAR_HEIGHT + PEER_TAG_GAP, at.z);
       // 打掃用具（S50-7）：靠在 NPC 右手邊的掃帚，有髒東西、還沒領走時才看得到
