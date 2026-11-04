@@ -28,7 +28,7 @@ import { useFilterPrefs } from '@/issues/useFilterPrefs';
 import { useAuthStore } from '@/stores/auth';
 import { usePersonLabel } from '@/issues/usePersonLabel';
 import { usePeopleStore } from '@/stores/people';
-import { onDataChange } from '@/realtime';
+import { notifyLocalChange, onDataChange } from '@/realtime';
 
 const route = useRoute();
 const router = useRouter();
@@ -233,6 +233,7 @@ async function createSprint() {
   try {
     const s = await api<Sprint>('POST', '/sprints', {});
     message.success(`已建立 ${s.name}`);
+    notifyLocalChange('sprints');
     await load();
   } catch (e) {
     message.error((e as Error).message);
@@ -253,6 +254,7 @@ async function saveDates(s: Sprint, range: [string, string] | null) {
   if (!range) return;
   try {
     Object.assign(s, await api<Sprint>('PATCH', `/sprints/${s.id}`, { start_date: range[0], end_date: range[1] }));
+    notifyLocalChange('sprints');
   } catch (e) {
     message.error((e as Error).message);
     await load();
@@ -265,6 +267,7 @@ async function saveSprint(s: Sprint, field: 'name' | 'goal', value: string) {
   if (value.trim() === s[field]) return;
   try {
     Object.assign(s, await api<Sprint>('PATCH', `/sprints/${s.id}`, { [field]: value }));
+    notifyLocalChange('sprints');
   } catch (e) {
     message.error((e as Error).message);
     await load();

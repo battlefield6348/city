@@ -133,6 +133,7 @@
 | S74 | 火神機砲 | DONE | S35, S73 | 第八種武器：按住每秒 20 發、每發 15 血、射程 60，沒有彈匣不用換；子彈最先打到的是車（車流、別人開的、警車）、直升機（自己的、別人開的、警用）、小飛機，連打夠多發（車 10 發、直升機飛機 20 發）打爆；模型是 Poly Pizza 砲塔拆下的槍 | |
 | S75 | 城市頁填滿視窗與載入畫面 | DONE | S21, S34 | 城市頁拿掉標題列、填滿頁首以下整個視窗（路由 `meta.bleed`），篩選與統計改浮在左上角；第一次進城市時工單與模型都還沒好之前，蓋一層「城市建設中…」載入畫面（樓群動畫、進度條） | |
 | S76 | 專案（大型工作）篩選 | DONE | S61, S66 | 單清單、Backlog、看板都能依專案（大型工作）篩選，多選、含「未分類」；單清單與 Backlog 跟其他篩選一起記住；單清單的「已隱藏 N 張已完成」只算專案範圍內的 | |
+| S77 | 詳情加 Sprint 欄位 | DONE | S76 | 詳情新增 Sprint 欄位（放在點數與負責人之間）：下拉選 Backlog 或進行中、未開始的 Sprint（標籤帶狀態），改了就儲存；大型工作與子任務不顯示，檢視者停用；新增 `stores/sprints`（新增單的 Sprint 下拉也改用它） | |
 
 - 狀態只有 `TODO`、`IN_PROGRESS`、`BLOCKED`、`DONE`；同一時間最多一段 `IN_PROGRESS`
 - 下一段：由上往下第一個 `TODO`，而且它依賴的段落都已 `DONE`。有段落 `BLOCKED` 時先停下來問使用者，不自己跳去做別段
@@ -1388,11 +1389,21 @@ S66 盤點後留下的最後一項：列表類畫面為了欄位上下對齊把�
 
 ### S76 專案（大型工作）篩選
 
-使用者 2026-11-04 提出新問題：想增加「專案」篩選，另外團隊習慣先建立 Story、再由各自的負責人建立子任務，造成 (2a) 最外層負責人不是自己就無法快速確認自己的工作、(2b) 無法快速看到 Story 裡的子任務。逐項討論後的決定：**專案＝大型工作**（系統沒有獨立的專案欄位，只有一個 Jira 專案 IINI）；2a 負責人篩選改成「Story 或子任務任一是我都算」（S77）；2b Backlog 每列可展開子任務、篩選命中時自動展開（S78）。三件事拆成獨立段落，這是第一個。
+使用者 2026-11-04 提出新問題：想增加「專案」篩選，另外團隊習慣先建立 Story、再由各自的負責人建立子任務，造成 (2a) 最外層負責人不是自己就無法快速確認自己的工作、(2b) 無法快速看到 Story 裡的子任務。逐項討論後的決定：**專案＝大型工作**（系統沒有獨立的專案欄位，只有一個 Jira 專案 IINI）；2a 負責人篩選改成「Story 或子任務任一是我都算」（S78）；2b Backlog 每列可展開子任務、篩選命中時自動展開（S79）。使用者接著又問到「單裡面不能直接建立子任務」與「詳情不能改 Sprint」，排成 S77（詳情的 Sprint 欄位，先做）與 S80（在單底下新增子任務、大型工作底下新增 Story）。幾件事拆成獨立段落，這是第一個。
 
 - 新增 `issues/epicFilter.ts`（`epicOf`、`matchesEpic`、`epicOptions`、`parseEpicList`，有測試）與 `issues/EpicFilterSelect.vue`；每張單所屬的大型工作：大型工作本身是自己、Story 層級取 `epic_key`（父層）、子任務取 `epic_key`（祖父層）、都沒有是「未分類」
 - 單清單、Backlog、看板各加一個下拉（放在搜尋框後面）；都是在畫面上過濾，不動 API（清單回應本來就帶 `epic_key`）
 - 單清單先依專案縮小，再決定要不要隱藏已完成，所以「已隱藏 N 張已完成」只算專案範圍內的
 - 看板的專案篩選跟負責人篩選一樣只記在頁面裡、不存 localStorage
 - 驗證：前端 `npm test`（398 項，含 `matchesEpic`、`parseEpicList`、`BacklogFilter` 與 `ListFilters` 還原的新案例）、`npm run build`；Chromium 實測選「會員中心改版」：單清單 80 張（52 張顯示加 28 張已完成隱藏，含子任務）、Backlog 15 列、看板 7 張卡，三個數字都用資料庫查詢核對相同；單清單選了兩個專案（加「未分類」）會變成 76 張並顯示兩組、重新整理後條件還在、清除篩選還原
+
+### S77 詳情加 Sprint 欄位
+
+使用者 2026-11-04 問「現在詳細頁不能改 Sprint 嗎」。確認：不能，詳情完全沒有 Sprint 欄位（連目前在哪個 Sprint 都看不到），Sprint 只能在 Backlog（拖曳或列上的「移到」下拉）與新增單時設；後端 `PATCH sprint_id` 本來就支援，缺的只是詳情的介面。使用者決定：下拉選「Backlog」或進行中、未開始的 Sprint，改了就儲存，子任務與大型工作不顯示。
+
+- 欄位放在點數與負責人之間；選項來自 `sprints/sprintField.ts`：Backlog 在最前面、進行中排在未開始前面、標籤帶狀態（例如「S31 測試 Sprint（進行中）」，名稱可能很像）、已結束的 Sprint 不能選；目前值不在進行中或未開始的 Sprint 裡（含停在已結束 Sprint）就顯示 Backlog，跟 Backlog 頁的判斷一致
+- 只有 `SPRINT_TYPES`（story、task、bug、feature）顯示，大型工作與子任務不顯示（後端也不允許）；檢視者停用；改了走一般的儲存回饋（轉圈打勾）
+- 新增 `stores/sprints.ts`（Sprint 清單，同個頁面生命週期只載一次）；新增單的 Sprint 下拉改用同一個 store，不再自己抓一份；`BacklogView`（建立 Sprint、改日期、改名稱與目標）、`StartSprintModal`、`CompleteSprintModal` 成功後呼叫 `notifyLocalChange('sprints')`，因為自己造成的 realtime 通知會被 origin 擋掉，不通知的話 store 會停在舊的
+- **沒做**：Backlog、看板、城市頁的 Sprint 清單仍各自跟著單一起載入，沒有改用 store
+- 驗證：前端 `npm test`（402 項，含 `sprintFieldOptions`／`sprintFieldValue` 的測試）、`npm run build`；Chromium 實測 Story IINI-42 顯示「S31 測試 Sprint（進行中）」、下拉有 Backlog 與進行中的 Sprint（另用畫面上塞入一個未開始的 Sprint、不寫資料庫，確認第三個選項是「下一個 Sprint（未開始）」並排在進行中後面）、改成 Backlog 送出 `{"sprint_id":null}` 並出現儲存回饋、重新整理後還是 Backlog、Backlog 頁確實把它放在 Backlog 區塊、再改回進行中送出 `{"sprint_id":1}`（資料已還原）；大型工作 IINI-322 與子任務 IINI-409 都沒有 Sprint 欄位。**未驗證**：檢視者的停用狀態、別人建立 Sprint 後 store 的即時更新（只確認了呼叫點）
 

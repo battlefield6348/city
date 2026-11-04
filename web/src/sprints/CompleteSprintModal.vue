@@ -4,6 +4,7 @@ import { NButton, NModal, NSelect, NSpace, useMessage } from 'naive-ui';
 
 import { api } from '@/api/client';
 import { BACKLOG, toSprintId, type Sprint } from '@/api/sprints';
+import { notifyLocalChange } from '@/realtime';
 
 const show = defineModel<boolean>('show', { required: true });
 const props = defineProps<{ sprint: Sprint; sprints: Sprint[]; unfinished: number }>();
@@ -28,6 +29,7 @@ async function complete() {
     const res = await api<{ moved: number }>('POST', `/sprints/${props.sprint.id}/complete`, { move_to: toSprintId(moveTo.value) });
     message.success(`已結束 ${props.sprint.name}，移動 ${res.moved} 張未完成的單`);
     show.value = false;
+    notifyLocalChange('sprints');
     emit('completed');
   } catch (e) {
     message.error((e as Error).message);

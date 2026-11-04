@@ -29,6 +29,7 @@
 - `IssueDrawerHeader.vue`：四個詳情抽屜共用的標頭圖示，放在右上角 X 旁，點擊切到全頁面並保留來源路由名稱
   - 下拉與日期欄位改了就 PATCH；標題在 blur / Enter 時存；描述按「編輯」→「儲存」才存。PATCH 失敗時重新載入，畫面回到伺服器上的值；描述存檔失敗時留在編輯狀態、草稿保留（`patch()` 回傳是否成功）
   - 儲存回饋（`data-testid="save-feedback"`）在「基本資訊」標題右邊：`saveFeedback`（`idle`／`saving`／`saved`／`error`）是畫面上的狀態，轉圈至少顯示 `MIN_SAVING_MS`（350ms）才換成打勾或叉叉；`saving`（ref）才是「請求真的還在送」，給負責人、標籤選單的 `saving` prop 停用用，不要拿 `saveFeedback` 傳，不然轉圈多顯示的時間欄位會被鎖住。換單時兩者與計時器一起重設。連續儲存時前一次失敗的叉叉會被下一次的轉圈蓋掉（既有限制）
+  - Sprint 欄位（S77，放在點數與負責人之間，`data-testid` 沒有、`aria-label="工單 Sprint"`）：只有能排進 Sprint 的類型（`SPRINT_TYPES`＝story、task、bug、feature）才顯示，大型工作與子任務不顯示；選項與目前值來自 `sprints/sprintField.ts`（`sprintFieldOptions`：Backlog 在最前面、進行中在未開始前面、標籤帶狀態「名稱（進行中）」、已結束的 Sprint 不能選；`sprintFieldValue`：不在進行中或未開始的 Sprint 裡——含停在已結束 Sprint——就是 Backlog，跟 Backlog 頁一致）；選了直接 `patch({ sprint_id: toSprintId(v) })`（Backlog 送 null），走一般的儲存回饋；檢視者停用。Sprint 清單來自 `stores/sprints`
   - 回應回來時若面板已換到別張單（`props.issueKey` 對不上）就丟掉，避免蓋掉新的單
   - 即時同步：別人改了這張單（通知的 key 相同）或斷線重連（resync），只顯示「這張單有人更新了」提示與「重新載入」按鈕，不自動覆蓋（使用者決定）；按下後 `refreshSeq` 遞增，`CommentThread`、`IssueAttachments` 的 `refresh` prop 跟著重抓。通知的單號一律大寫，比對時用載入後的 `issue.key`（網址可能是小寫）；留言、附件、關聯兩端、子項目增減都會帶到單號（後端 `realtime.SetKeys`）；Sprint 結束時搬單只通知 `sprints`，面板不會提示
   - `summaryDraft`、`editingDescription`、`descriptionDraft` 必須宣告在 `watch(..., { immediate: true })` 之前：immediate watch 在 setup 當下就執行，存取後面才宣告的 ref 會丟 TDZ 錯誤、整個面板空白（實際發生過）

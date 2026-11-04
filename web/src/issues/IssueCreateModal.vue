@@ -3,7 +3,8 @@ import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { NButton, NCollapse, NCollapseItem, NForm, NFormItem, NInput, NModal, NSelect, NSpace, useMessage, type InputInst } from 'naive-ui';
 import { api } from '@/api/client';
 import { PRIORITY_LABELS, TYPE_LABELS, parentTypesFor, toOptions, type IssueDetail, type IssueSummary, type IssueType, type IssuePriority } from '@/api/issues';
-import { SPRINT_TYPES, type Sprint } from '@/api/sprints';
+import { SPRINT_TYPES } from '@/api/sprints';
+import { useSprintsStore } from '@/stores/sprints';
 import { useAuthStore } from '@/stores/auth';
 import { usePersonLabel } from '@/issues/usePersonLabel';
 import { renderPriorityOption } from '@/issues/issueSelectLabels';
@@ -27,10 +28,10 @@ const form = reactive({
   sprint_id: null as number | null
 });
 const saving = ref(false);
-const sprints = ref<Sprint[]>([]);
+const sprintStore = useSprintsStore();
 const candidates = ref<IssueSummary[]>([]);
 const canSprint = computed(() => (SPRINT_TYPES as readonly string[]).includes(form.type));
-const sprintOptions = computed(() => sprints.value.filter((s) => s.state !== 'closed').map((s) => ({ label: s.name, value: s.id })));
+const sprintOptions = computed(() => sprintStore.list.filter((s) => s.state !== 'closed').map((s) => ({ label: s.name, value: s.id })));
 const parentOptions = computed(() => candidates.value.map((i) => ({ label: `${i.key} ${i.summary}`, value: i.key })));
 let candidateSeq = 0;
 async function loadCandidates() {
@@ -42,8 +43,7 @@ async function loadCandidates() {
 watch(show, (v) => {
   if (!v) return;
   Object.assign(form, { type: 'story', summary: '', parent_key: null, assignee_id: null, priority: 'medium', sprint_id: null });
-  sprints.value = [];
-  Promise.all([loadCandidates(), people.ensure(), api<Sprint[]>('GET', '/sprints').then((list) => { sprints.value = list; })])
+  Promise.all([loadCandidates(), people.ensure(), sprintStore.ensure()])
     .catch((e) => message.error((e as Error).message));
 });
 watch(() => form.type, () => {

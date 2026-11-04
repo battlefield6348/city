@@ -4,6 +4,7 @@ import { NButton, NDatePicker, NModal, NSpace, useMessage } from 'naive-ui';
 
 import { api } from '@/api/client';
 import type { Sprint } from '@/api/sprints';
+import { notifyLocalChange } from '@/realtime';
 import { defaultStartRange } from './dates';
 
 const show = defineModel<boolean>('show', { required: true });
@@ -28,6 +29,7 @@ async function start() {
     await api('POST', `/sprints/${props.sprint.id}/start`, { start_date: range.value[0], end_date: range.value[1] });
     message.success(`${props.sprint.name} 已開始`);
     show.value = false;
+    notifyLocalChange('sprints');
     emit('started');
   } catch (e) {
     message.error((e as Error).message);

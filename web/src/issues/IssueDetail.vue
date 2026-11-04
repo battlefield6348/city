@@ -41,10 +41,13 @@ import { renderPriorityOption, renderStatusOption } from '@/issues/issueSelectLa
 import IssueAttachments from '@/issues/IssueAttachments.vue';
 import CommentThread from '@/issues/CommentThread.vue';
 import { renderMarkdown } from '@/issues/markdown';
+import { SPRINT_TYPES, toSprintId } from '@/api/sprints';
+import { sprintFieldOptions, sprintFieldValue } from '@/sprints/sprintField';
 import { childPointsCheck } from '@/sprints/points';
 import { onChange } from '@/realtime';
 import { useAuthStore } from '@/stores/auth';
 import { usePeopleStore } from '@/stores/people';
+import { useSprintsStore } from '@/stores/sprints';
 
 const renderTypeLabel = (option: SelectOption) => h(IssueTypeTag, { type: option.value as IssueType });
 
@@ -165,6 +168,12 @@ function onLabelsRenamed(from: string, to: string) {
   if (!issue.value) return;
   issue.value = { ...issue.value, labels: [...new Set(issue.value.labels.map((l) => (l === from ? to : l)))] };
 }
+// Sprint 欄位（S77）：只有能排進 Sprint 的類型（大型工作與子任務不行）才顯示；選項是 Backlog 加進行中、未開始的 Sprint，改了就存
+const sprintStore = useSprintsStore();
+const canSprint = computed(() => !!issue.value && (SPRINT_TYPES as readonly string[]).includes(issue.value.type));
+const sprintOptions = computed(() => sprintFieldOptions(sprintStore.list));
+const sprintValue = computed(() => sprintFieldValue(issue.value?.sprint_id ?? null, sprintStore.list));
+sprintStore.ensure().catch(() => {});
 const savingAssignee = ref(false);
 async function setAssignee(value: number | 'self' | null) {
   const id = value === 'self' ? auth.user?.id ?? null : value;
@@ -448,6 +457,17 @@ async function remove() {
                 />
               </div>
             </template>
+            <div v-if="canSprint" class="field-row">
+              <label>Sprint</label>
+              <n-select
+                :value="sprintValue"
+                :options="sprintOptions"
+                :bordered="false"
+                aria-label="工單 Sprint"
+                :disabled="!auth.canEdit"
+                @update:value="(v: number | 'backlog') => patch({ sprint_id: toSprintId(v) })"
+              />
+            </div>
             <div class="field-row">
               <label>負責人</label>
               <issue-assignee-select class="detail-assignee" :issue-key="issue.key" :assignee-id="issue.assignee_id" :saving="savingAssignee" @change="setAssignee" />
