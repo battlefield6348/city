@@ -38,6 +38,7 @@ import IssueSearchMenu from '@/issues/IssueSearchMenu.vue';
 import IssueLabelsSelect from '@/issues/IssueLabelsSelect.vue';
 import PersonLabel from '@/issues/PersonLabel.vue';
 import { renderPriorityOption, renderStatusOption } from '@/issues/issueSelectLabels';
+import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueAttachments from '@/issues/IssueAttachments.vue';
 import CommentThread from '@/issues/CommentThread.vue';
 import { renderMarkdown } from '@/issues/markdown';
@@ -200,6 +201,26 @@ async function setAssignee(value: number | 'self' | null) {
 }
 const editingDescription = ref(false);
 const descriptionDraft = ref('');
+// 在這張單底下新增（S81）：大型工作底下新增 Story，Story／Task／Bug／Feature 底下新增子任務，子任務底下不能再有；檢視者看不到
+// 這張單底下可以放哪些類型：從 `parentTypesFor`（跟後端層級規則一致）反推，不在這裡寫第二份規則——大型工作底下是 Story／Task／Bug／Feature（預設 Story，能換），其他單底下是子任務，子任務底下沒有
+const childTypes = computed<readonly IssueType[]>(() => {
+  const type = issue.value?.type;
+  return type ? (Object.keys(TYPE_LABELS) as IssueType[]).filter((t) => parentTypesFor(t).includes(type)) : [];
+});
+const canAddChild = computed(() => auth.canEdit && childTypes.value.length > 0);
+// 新增表單放在詳情最外層、不放在會隨載入重建的區塊裡：「建立並繼續新增」後重新載入失敗時，表單不會跟著被銷毀；開的時候記下是在哪張單底下（換單就關掉）
+const showChildCreate = ref(false);
+const childParent = ref<{ key: string; types: readonly IssueType[] } | null>(null);
+function openChildCreate() {
+  if (!issue.value) return;
+  childParent.value = { key: issue.value.key, types: childTypes.value };
+  showChildCreate.value = true;
+}
+// 建立後重新載入這張單（底下的清單多一筆）；也通知頁面，跟改欄位一樣
+async function onChildCreated() {
+  await load();
+  if (issue.value) emit('updated', issue.value);
+}
 // 子任務的點數合計跟 Story 比對；大型工作底下是 Story，不比對
 const childPoints = computed(() =>
   issue.value && issue.value.type !== 'epic' ? childPointsCheck(issue.value.story_points, issue.value.children) : null
@@ -234,6 +255,7 @@ watch(
     clearTimeout(feedbackTimer);
     saveFeedback.value = 'idle';
     editingDescription.value = false;
+    showChildCreate.value = false; // 換到別張單時關掉新增表單，不然父層還是舊的
     load();
   },
   { immediate: true }
@@ -547,8 +569,11 @@ async function remove() {
             <n-empty v-else description="沒有描述" size="small" />
           </section>
 
-          <section v-if="issue.children.length">
-            <h4>{{ issue.type === 'epic' ? '底下的單' : '子任務' }}（{{ issue.children.length }}）</h4>
+          <section v-if="issue.children.length || canAddChild">
+            <div class="child-head">
+              <h4>{{ issue.type === 'epic' ? '底下的單' : '子任務' }}（{{ issue.children.length }}）</h4>
+              <n-button v-if="canAddChild" size="tiny" quaternary data-testid="add-child" @click="openChildCreate">＋ 新增{{ issue.type === 'epic' ? '單' : '子任務' }}</n-button>
+            </div>
             <n-alert v-if="childPoints" :type="childPoints.matches ? 'success' : 'warning'" :show-icon="false" class="child-points" data-testid="child-points">
               子任務合計 {{ childPoints.total }} 點／本單 {{ issue.story_points ?? '未估' }}{{ childPoints.matches ? '' : '，對不上' }}
             </n-alert>
@@ -581,6 +606,7 @@ async function remove() {
         </div>
       </div>
     </div>
+    <issue-create-modal v-if="childParent" v-model:show="showChildCreate" :preset-type="childParent.types[0]" :types="childParent.types" :preset-parent="childParent.key" @created="onChildCreated" />
   </n-spin>
 </template>
 
@@ -786,6 +812,8 @@ h4 {
 .child-points {
   margin-bottom: 8px;
 }
+.child-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.child-head h4 { margin: 0; }
 .row {
   display: flex;
   gap: 8px;

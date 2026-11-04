@@ -11,6 +11,9 @@ import { renderPriorityOption } from '@/issues/issueSelectLabels';
 import { usePeopleStore } from '@/stores/people';
 
 const show = defineModel<boolean>('show', { required: true });
+// 從某張單的詳情「新增」進來時，類型與父層先填好、類型只能選這張單底下可以放的（S81）；沒給就是一般的新增單
+const props = defineProps<{ presetType?: IssueType; presetParent?: string; types?: readonly IssueType[] }>();
+const typeOptions = computed(() => toOptions(TYPE_LABELS).filter((o) => !props.types || (props.types as readonly string[]).includes(String(o.value))));
 const emit = defineEmits<{ created: [issue: IssueDetail, keepOpen: boolean] }>();
 const message = useMessage();
 const people = usePeopleStore();
@@ -34,22 +37,30 @@ const canSprint = computed(() => (SPRINT_TYPES as readonly string[]).includes(fo
 const sprintOptions = computed(() => sprintStore.list.filter((s) => s.state !== 'closed').map((s) => ({ label: s.name, value: s.id })));
 const parentOptions = computed(() => candidates.value.map((i) => ({ label: `${i.key} ${i.summary}`, value: i.key })));
 let candidateSeq = 0;
-async function loadCandidates() {
+/** 回傳這次載入是不是最新的一次；被後來的請求取代時不更新候選，呼叫端也不該拿 `candidates` 做判斷（那還是舊類型的清單） */
+async function loadCandidates(): Promise<boolean> {
   const seq = ++candidateSeq;
   const allowed = parentTypesFor(form.type);
   const list = allowed.length ? await api<IssueSummary[]>('GET', `/issues?type=${allowed.join(',')}`) : [];
-  if (seq === candidateSeq) candidates.value = list;
+  if (seq !== candidateSeq) return false;
+  candidates.value = list;
+  return true;
 }
 watch(show, (v) => {
   if (!v) return;
-  Object.assign(form, { type: 'story', summary: '', parent_key: null, assignee_id: null, priority: 'medium', sprint_id: null });
+  const type = props.presetType ?? 'story';
+  Object.assign(form, { type, summary: '', parent_key: props.presetParent ?? null, assignee_id: null, priority: 'medium', sprint_id: null });
   Promise.all([loadCandidates(), people.ensure(), sprintStore.ensure()])
     .catch((e) => message.error((e as Error).message));
-});
-watch(() => form.type, () => {
-  form.parent_key = null;
+}, { immediate: true }); // 元件掛上來時 show 就已經是 true（詳情的「新增子任務」第一次開時才掛載）也要初始化
+// 類型一變就重抓父層候選；原本選的父層還在候選裡就留著（大型工作底下新增時，在 Story／Task／Bug／Feature 之間換類型不用重選），不在了才清掉
+watch(() => form.type, async () => {
   if (!canSprint.value) form.sprint_id = null;
-  loadCandidates().catch((e) => message.error((e as Error).message));
+  try {
+    if (await loadCandidates() && form.parent_key && !candidates.value.some((c) => c.key === form.parent_key)) form.parent_key = null;
+  } catch (e) {
+    message.error((e as Error).message);
+  }
 });
 async function save(keepOpen = false) {
   if (saving.value) return;
@@ -82,9 +93,9 @@ async function save(keepOpen = false) {
 </script>
 
 <template>
-  <n-modal v-model:show="show" preset="card" title="新增單" :mask-closable="!saving" :close-on-esc="!saving" :closable="!saving" style="max-width: 480px" @after-enter="titleInput?.focus()">
+  <n-modal v-model:show="show" preset="card" :title="presetParent ? `新增單（${presetParent} 底下）` : '新增單'" :mask-closable="!saving" :close-on-esc="!saving" :closable="!saving" style="max-width: 480px" @after-enter="titleInput?.focus()">
     <n-form :disabled="saving" @submit.prevent="save(false)">
-      <n-form-item label="類型"><n-select v-model:value="form.type" aria-label="新增類型" :options="toOptions(TYPE_LABELS)" /></n-form-item>
+      <n-form-item label="類型"><n-select v-model:value="form.type" aria-label="新增類型" :options="typeOptions" /></n-form-item>
       <n-form-item label="標題"><n-input ref="titleInput" v-model:value="form.summary" maxlength="255" aria-label="標題" /></n-form-item>
       <n-form-item v-if="form.type !== 'epic'" :label="form.type === 'subtask' ? '父層（必填）' : '父層（選填）'">
         <n-select v-model:value="form.parent_key" aria-label="新增父層" :options="parentOptions" filterable clearable />
