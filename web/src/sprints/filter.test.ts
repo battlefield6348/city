@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { matchesFilter, needsConfirm, parseBacklogFilter, pruneAssignee, type BacklogFilter } from './filter';
+import { childMatchLabel, matchedByChildren, matchesAssigneeDeep, matchesFilter, needsConfirm, parseBacklogFilter, pruneAssignee, type BacklogFilter } from './filter';
 
 const issue = { key: 'IINI-12', summary: '會員登入頁', type: 'story', status: 'in_progress', assignee_id: 7, labels: ['待確認', 'P0'] } as const;
 const none: BacklogFilter = { q: '', epics: [], types: [], statuses: [], assignee: [], labels: [] };
@@ -108,6 +108,56 @@ describe('專案（大型工作）篩選', () => {
   it('跟其他條件一起是 AND', () => {
     expect(matchesFilter(story, { ...none, epics: ['IINI-58'], types: ['bug'] }, 1)).toBe(false);
     expect(matchesFilter(story, { ...none, epics: ['IINI-58'], types: ['story'] }, 1)).toBe(true);
+  });
+});
+
+describe('負責人篩選含子任務（S78）', () => {
+  // 單本身是 7 號的，底下有 8、9 號的子任務
+  const story = { assignee_id: 7, child_assignee_ids: [8, 9] };
+  const noOwner = { assignee_id: null, child_assignee_ids: [8] };
+
+  it('沒選＝不限', () => {
+    expect(matchesAssigneeDeep(story, [], 1)).toBe(true);
+    expect(matchedByChildren(story, [], 1)).toBe(false);
+  });
+  it('單本身的負責人符合就算，不算「靠子任務」', () => {
+    expect(matchesAssigneeDeep(story, [7], 1)).toBe(true);
+    expect(matchedByChildren(story, [7], 1)).toBe(false);
+  });
+  it('單本身不符合、但任一子任務的負責人符合也算，而且標成靠子任務', () => {
+    expect(matchesAssigneeDeep(story, [9], 1)).toBe(true);
+    expect(matchedByChildren(story, [9], 1)).toBe(true);
+    expect(matchesAssigneeDeep(story, [8, 99], 1)).toBe(true);
+    expect(matchesAssigneeDeep(story, [99], 1)).toBe(false);
+  });
+  it('「我的」：我是子任務的負責人也算', () => {
+    expect(matchesAssigneeDeep(story, ['me'], 9)).toBe(true);
+    expect(matchedByChildren(story, ['me'], 9)).toBe(true);
+    expect(matchesAssigneeDeep(story, ['me'], 1)).toBe(false);
+    expect(matchesAssigneeDeep(story, ['me'], null)).toBe(false);
+  });
+  it('「未指派」只看單本身，子任務有沒有指派都不算', () => {
+    expect(matchesAssigneeDeep(noOwner, ['none'], 1)).toBe(true);
+    expect(matchedByChildren(noOwner, ['none'], 1)).toBe(false);
+    expect(matchesAssigneeDeep({ assignee_id: 7, child_assignee_ids: [] }, ['none'], 1)).toBe(false);
+    // 混選：未指派加某人，Story 本身未指派照樣命中，子任務是那個人也命中
+    expect(matchesAssigneeDeep(noOwner, ['none', 8], 1)).toBe(true);
+    expect(matchesAssigneeDeep(story, ['none', 9], 1)).toBe(true);
+  });
+  it('沒有子任務或欄位沒帶（子任務自己、單清單以外）照舊只看本身', () => {
+    expect(matchesAssigneeDeep({ assignee_id: 7 }, [8], 1)).toBe(false);
+    expect(matchesAssigneeDeep({ assignee_id: 7, child_assignee_ids: [] }, [8], 1)).toBe(false);
+  });
+  it('matchesFilter 也會算子任務，而且跟其他條件一起是 AND', () => {
+    const item = { ...issue, assignee_id: 7, child_assignee_ids: [8] };
+    expect(matchesFilter(item, { ...none, assignee: [8] }, 1)).toBe(true);
+    expect(matchesFilter(item, { ...none, assignee: [8], types: ['bug'] }, 1)).toBe(false);
+  });
+  it('標記文字：只選我的是「含我的子任務」，其他是「含符合的子任務」', () => {
+    expect(childMatchLabel(['me'])).toBe('含我的子任務');
+    expect(childMatchLabel(['me', 'none'])).toBe('含我的子任務');
+    expect(childMatchLabel([8])).toBe('含符合的子任務');
+    expect(childMatchLabel(['me', 8])).toBe('含符合的子任務');
   });
 });
 

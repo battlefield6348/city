@@ -87,13 +87,18 @@ const epicJoin = "LEFT JOIN issues gp ON gp.id = p.parent_id"
 const childCountColumns = ", (SELECT count(*) FROM issues c WHERE c.parent_id = issues.id AND c.deleted_at IS NULL) AS children_total" +
 	", (SELECT count(*) FROM issues c WHERE c.parent_id = issues.id AND c.deleted_at IS NULL AND c.status = 'done') AS children_done"
 
+// childAssigneeColumn 只有清單會加：未刪除的子項目有指派的負責人 id（去重、排序），給前端的負責人篩選用（S78）。
+const childAssigneeColumn = ", COALESCE((SELECT jsonb_agg(DISTINCT c.assignee_id ORDER BY c.assignee_id) FROM issues c" +
+	" WHERE c.parent_id = issues.id AND c.deleted_at IS NULL AND c.assignee_id IS NOT NULL), '[]'::jsonb) AS child_assignee_ids"
+
 // row 是清單查詢結果：單本身加上父層的 number。
 type row struct {
-	Issue         `gorm:"embedded"`
-	ParentNumber  *int64
-	EpicNumber    *int64
-	ChildrenTotal *int64
-	ChildrenDone  *int64
+	Issue            `gorm:"embedded"`
+	ParentNumber     *int64
+	EpicNumber       *int64
+	ChildrenTotal    *int64
+	ChildrenDone     *int64
+	ChildAssigneeIDs IDList `gorm:"column:child_assignee_ids"` // 不寫 column，gorm 會把 IDs 拆成 i_ds
 }
 
 func splitParam(c *gin.Context, name string) []string {
@@ -109,7 +114,7 @@ func splitParam(c *gin.Context, name string) []string {
 // sprint（id、none＝Backlog、active＝進行中的 Sprint）、deleted=only（只列已刪除，admin 限定）。
 func list(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		q := db.Table("issues").Select(summaryColumns + childCountColumns + epicColumn).
+		q := db.Table("issues").Select(summaryColumns + childCountColumns + childAssigneeColumn + epicColumn).
 			Joins("LEFT JOIN issues p ON p.id = issues.parent_id").Joins(epicJoin)
 
 		if c.Query("deleted") == "only" {
@@ -204,6 +209,9 @@ func list(db *gorm.DB) gin.HandlerFunc {
 		for i := range rows {
 			out[i] = rows[i].summary(rows[i].ParentNumber)
 			out[i].ChildrenTotal, out[i].ChildrenDone = rows[i].ChildrenTotal, rows[i].ChildrenDone
+			if len(rows[i].ChildAssigneeIDs) > 0 {
+				out[i].ChildAssigneeIDs = rows[i].ChildAssigneeIDs
+			}
 			if n := rows[i].EpicNumber; n != nil {
 				k := Key(*n)
 				out[i].EpicKey = &k

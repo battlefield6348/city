@@ -105,6 +105,22 @@ func (l *Labels) Scan(src any) error {
 	return fmt.Errorf("labels: 不支援的型別 %T", src)
 }
 
+// IDList 是清單查詢聚合出來的帳號 id 陣列（jsonb），只用來掃描，不存進資料表。
+type IDList []int64
+
+func (l *IDList) Scan(src any) error {
+	switch v := src.(type) {
+	case []byte:
+		return json.Unmarshal(v, (*[]int64)(l))
+	case string:
+		return json.Unmarshal([]byte(v), (*[]int64)(l))
+	case nil:
+		*l = nil
+		return nil
+	}
+	return fmt.Errorf("idlist: 不支援的型別 %T", src)
+}
+
 // Date 是不含時間的日期，JSON 格式 YYYY-MM-DD。
 type Date struct{ time.Time }
 
@@ -177,6 +193,9 @@ type summaryJSON struct {
 	// 子項目數量只在清單回應裡有（看板卡片、城市樓層用）
 	ChildrenTotal *int64 `json:"children_total,omitempty"`
 	ChildrenDone  *int64 `json:"children_done,omitempty"`
+	// ChildAssigneeIDs 是未刪除的子項目有指派的負責人 id（去重、由小到大）；只有清單回應有，沒有子項目或都沒指派就不帶。
+	// 前端的負責人篩選用它：Story 本身或任一子任務的負責人符合都算（S78）
+	ChildAssigneeIDs []int64 `json:"child_assignee_ids,omitempty"`
 	// EpicKey 是所屬的大型工作（Story 層級是父層、子任務是祖父層）；也只有清單回應有，大型工作與沒有父層的單不帶
 	EpicKey   *string    `json:"epic_key,omitempty"`
 	CreatedAt time.Time  `json:"created_at"`

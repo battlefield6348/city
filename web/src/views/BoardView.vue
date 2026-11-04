@@ -18,7 +18,7 @@ import { liftDrag } from '@/issues/liftDrag';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import IssueDrawerHeader from '@/issues/IssueDrawerHeader.vue';
 import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
-import { matchesAssignee, type AssigneeFilter } from '@/sprints/filter';
+import { childMatchLabel, matchedByChildren, matchesAssigneeDeep, type AssigneeFilter } from '@/sprints/filter';
 import { sumPoints } from '@/sprints/points';
 import { useAuthStore } from '@/stores/auth';
 import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
@@ -76,7 +76,9 @@ const assigneeOptions = computed(() => [
 ]);
 // 專案（大型工作）篩選：空陣列＝全部；跟負責人篩選一樣記在這個頁面裡、不存 localStorage
 const epicSel = ref<string[]>([]);
-const visible = computed(() => issues.value.filter((i) => matchesEpic(i, epicSel.value) && matchesAssignee(i.assignee_id, assignee.value, auth.user?.id ?? null)));
+// 負責人篩選是靠子任務才命中的單（S78）：卡片上標出來，不然看起來像是篩選壞了
+const viaChildren = (i: IssueSummary) => matchedByChildren(i, assignee.value, auth.user?.id ?? null);
+const visible = computed(() => issues.value.filter((i) => matchesEpic(i, epicSel.value) && matchesAssigneeDeep(i, assignee.value, auth.user?.id ?? null)));
 const columns = computed(() =>
   BOARD_COLUMNS.map((status) => ({ status, count: visible.value.filter((i) => i.status === status).length }))
 );
@@ -246,6 +248,7 @@ onBeforeUnmount(offChange);
                   </span>
                   <span v-if="c.children_total" class="muted card-sub" title="子任務完成數／總數">子任務 {{ c.children_done }}/{{ c.children_total }}</span>
                 </div>
+                <div v-if="viaChildren(c)" class="via-child" title="這張單本身的負責人不符合篩選，但底下有符合的子任務">{{ childMatchLabel(assignee) }}</div>
                 <div class="card-foot">
                   <div class="assignee muted">
                     <issue-assignee-select :issue-key="c.key" :assignee-id="c.assignee_id" :saving="savingAssignee.has(c.key)" @change="(id) => setAssignee(c, id)" />
@@ -394,6 +397,7 @@ onBeforeUnmount(offChange);
 .card-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .card-id { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .card-sub { flex: none; white-space: nowrap; }
+.via-child { color: var(--iini-accent); font-size: 12px; }
 .key {
   font-family: monospace;
   font-size: 12px;

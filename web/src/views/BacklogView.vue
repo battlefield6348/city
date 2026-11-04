@@ -18,7 +18,7 @@ import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import IssueDrawerHeader from '@/issues/IssueDrawerHeader.vue';
 import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
 import StartSprintModal from '@/sprints/StartSprintModal.vue';
-import { NEEDS_CONFIRM, emptyBacklogFilter, matchesFilter, needsConfirm, parseBacklogFilter, pruneAssignee, type BacklogFilter } from '@/sprints/filter';
+import { NEEDS_CONFIRM, childMatchLabel, emptyBacklogFilter, matchedByChildren, matchesFilter, needsConfirm, parseBacklogFilter, pruneAssignee, type BacklogFilter } from '@/sprints/filter';
 import { sumPoints } from '@/sprints/points';
 import { byDoneLast, byPriority } from '@/sprints/order';
 import { visibleSelection } from '@/sprints/selection';
@@ -120,6 +120,8 @@ const inBacklog = (i: IssueSummary) => i.sprint_id === null || !openSprintIds.va
 // 篩選（前端過濾）：區塊標題的張數、點數維持整個區塊的（跟看板一樣），篩選中另外顯示符合幾張
 // 篩選條件依帳號記在 localStorage（useFilterPrefs，跟單清單共用，重新整理後恢復）
 const filter = useFilterPrefs('backlog', () => auth.user?.id, parseBacklogFilter);
+// 負責人篩選是靠子任務才命中的單（S78）：列上標出來，不然看起來像是篩選壞了
+const viaChildren = (i: IssueSummary) => matchedByChildren(i, filter.assignee, auth.user?.id ?? null);
 const filtering = computed(
   () => filter.q.trim() !== '' || filter.epics.length > 0 || filter.types.length > 0 || filter.statuses.length > 0 || filter.labels.length > 0 || filter.assignee.length > 0
 );
@@ -424,6 +426,7 @@ onBeforeUnmount(offChange);
         <span class="key" @click="open(i.key)">{{ i.key }}</span>
         <span class="row-type"><issue-type-tag :type="i.type" /></span>
         <span class="summary" @click="open(i.key)">{{ i.summary }}</span>
+        <span v-if="viaChildren(i)" class="via-child" title="這張單本身的負責人不符合篩選，但底下有符合的子任務">{{ childMatchLabel(filter.assignee) }}</span>
         <span v-if="i.labels.length" class="labels" data-testid="row-labels" :title="i.labels.join('、')">
           <issue-label-filter-tag v-for="l in [...i.labels].sort(confirmFirst)" :key="l" :label="l" @select="(label) => filter.labels = [label]" />
         </span>
@@ -539,6 +542,7 @@ onBeforeUnmount(offChange);
   cursor: pointer;
   white-space: nowrap;
 }
+.via-child { flex: none; color: var(--iini-accent); font-size: 12px; white-space: nowrap; }
 .summary {
   flex: 1;
   min-width: 0;

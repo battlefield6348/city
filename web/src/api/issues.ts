@@ -18,6 +18,8 @@ export interface IssueSummary {
   sprint_id: number | null;
   // 點數；null 是還沒估，只有 Story / Task / Bug / Feature 會有
   story_points: number | null;
+  // 只有清單回應有：未刪除的子項目有指派的負責人 id（去重、由小到大）；沒有子項目或都沒指派就不帶（S78，負責人篩選用）
+  child_assignee_ids?: number[];
   // 只有清單回應有：未刪除的子項目數與 Done 數
   children_total?: number;
   children_done?: number;

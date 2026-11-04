@@ -567,3 +567,52 @@ func TestAssigneeMultiFilter(t *testing.T) {
 		}
 	}
 }
+
+// 清單回應的 child_assignee_ids：Story 底下未刪除的子任務有指派的負責人（去重、由小到大）；沒有就不帶（S78）
+func TestChildAssigneeIDs(t *testing.T) {
+	e := testutil.NewEnv(t, "issue")
+	admin := e.SeedUser("admin", "admin-pass", user.RoleAdmin)
+	a := e.SeedUser("amy", "amy-pass", user.RoleMember)
+	b := e.SeedUser("bob", "bob-pass", user.RoleMember)
+	token := e.Login("admin", "admin-pass")
+	story := create(t, e, token, map[string]any{"type": "story", "summary": "Story"})
+	noKids := create(t, e, token, map[string]any{"type": "story", "summary": "沒有子任務"})
+	unassigned := create(t, e, token, map[string]any{"type": "story", "summary": "子任務都沒指派"})
+	for _, who := range []int64{b, a, b} {
+		create(t, e, token, map[string]any{"type": "subtask", "summary": "子任務", "parent_key": story.Key, "assignee_id": who})
+	}
+	create(t, e, token, map[string]any{"type": "subtask", "summary": "沒指派", "parent_key": story.Key})
+	deleted := create(t, e, token, map[string]any{"type": "subtask", "summary": "已刪除", "parent_key": story.Key, "assignee_id": admin})
+	if w := e.Do("DELETE", "/api/issues/"+deleted.Key, token, nil); w.Code >= 300 {
+		t.Fatalf("刪除子任務失敗 %d: %s", w.Code, w.Body)
+	}
+	create(t, e, token, map[string]any{"type": "subtask", "summary": "沒指派", "parent_key": unassigned.Key})
+
+	var list []struct {
+		Key              string  `json:"key"`
+		Type             string  `json:"type"`
+		ChildAssigneeIDs []int64 `json:"child_assignee_ids"`
+	}
+	testutil.Decode(t, e.Do("GET", "/api/issues", token, nil), &list)
+	got := map[string][]int64{}
+	for _, i := range list {
+		got[i.Key] = i.ChildAssigneeIDs
+	}
+	want := []int64{a, b}
+	if a > b {
+		want = []int64{b, a}
+	}
+	if g := got[story.Key]; len(g) != 2 || g[0] != want[0] || g[1] != want[1] {
+		t.Errorf("Story 的 child_assignee_ids 應為去重排序後的 %v（已刪除與沒指派的不算），實際 %v", want, g)
+	}
+	for _, key := range []string{noKids.Key, unassigned.Key} {
+		if g := got[key]; len(g) != 0 {
+			t.Errorf("%s 沒有有指派的子任務，不該帶 child_assignee_ids，實際 %v", key, g)
+		}
+	}
+	for _, i := range list {
+		if i.Type == "subtask" && len(i.ChildAssigneeIDs) != 0 {
+			t.Errorf("子任務 %s 沒有子項目，不該帶 child_assignee_ids", i.Key)
+		}
+	}
+}

@@ -60,3 +60,5 @@
 
 - S76：三個頁面都有「專案」（大型工作）篩選，用 `issues/EpicFilterSelect`、比對用 `issues/epicFilter` 的 `matchesEpic`，都是在畫面上過濾。單清單（`filters.epics`，跟其他條件一起依帳號記住、「清除篩選」還原）：先依專案縮小成 `epicScoped`，再決定要不要隱藏已完成，所以「已隱藏 N 張已完成」只算專案範圍內的；Backlog（`filter.epics`，選項取自 `load()` 另外抓的大型工作 `epicSummaries`，跟其他條件一起記住）；看板（`epicSel`，跟負責人篩選一樣只記在頁面裡、不存 localStorage，選項取自頁面已有的 `epics`）。專案下拉放在搜尋框後面。還原回來的專案篩選在載入大型工作後用 `pruneEpics` 丟掉已不存在的（被刪除或改成別的類型），不然下拉會顯示成原始單號、清單莫名全空（單清單與 Backlog；看板不存所以不用）；單清單改專案篩選也會清掉 `keepDone`。
 
+- S78：Backlog 與看板的負責人篩選納入子任務（`matchesAssigneeDeep`，資料來自清單回應的 `child_assignee_ids`）：Story 的負責人不是自己、但底下有自己的子任務時，這張 Story 也會出現，並標「含我的子任務」（Backlog 在標題後面、看板卡片單獨一行，`.via-child`，accent 色，只有「靠子任務才命中」的單才有；指定某人時是「含符合的子任務」）；「未指派」只看單本身，不會出現標記。**單清單沒有改**：它本來就會列出子任務，篩選時子任務自己就是一列，直接命中。
+
