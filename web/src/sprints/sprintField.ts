@@ -17,3 +17,10 @@ export function sprintFieldOptions(sprints: readonly Sprint[]): { label: string;
 export function sprintFieldValue(sprintId: number | null, sprints: readonly Sprint[]): number | typeof BACKLOG {
   return sprintId !== null && sprints.some((s) => s.id === sprintId && s.state !== 'closed') ? sprintId : BACKLOG;
 }
+
+/** 目前值的顯示文字（跟下拉選項的標籤一致）：「Backlog」或「名稱（進行中）」。子任務跟著父層時，詳情用它顯示父層的 Sprint。 */
+export function sprintLabel(sprintId: number | null, sprints: readonly Sprint[]): string {
+  const value = sprintFieldValue(sprintId, sprints);
+  return sprintFieldOptions(sprints).find((o) => o.value === value)?.label ?? 'Backlog';
+}
+

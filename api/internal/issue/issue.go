@@ -93,32 +93,43 @@ func (l Labels) Value() (driver.Value, error) {
 }
 
 func (l *Labels) Scan(src any) error {
-	switch v := src.(type) {
-	case []byte:
-		return json.Unmarshal(v, (*[]string)(l))
-	case string:
-		return json.Unmarshal([]byte(v), (*[]string)(l))
-	case nil:
+	b, isNull, err := jsonBytes(src, "labels")
+	if err != nil {
+		return err
+	}
+	if isNull {
 		*l = Labels{}
 		return nil
 	}
-	return fmt.Errorf("labels: 不支援的型別 %T", src)
+	return json.Unmarshal(b, (*[]string)(l))
+}
+
+// jsonBytes 把資料庫回來的 jsonb（[]byte 或 string）轉成位元組；NULL 回 isNull。Labels 與 IDList 的 Scan 共用。
+func jsonBytes(src any, what string) (b []byte, isNull bool, err error) {
+	switch v := src.(type) {
+	case []byte:
+		return v, false, nil
+	case string:
+		return []byte(v), false, nil
+	case nil:
+		return nil, true, nil
+	}
+	return nil, false, fmt.Errorf("%s: 不支援的型別 %T", what, src)
 }
 
 // IDList 是清單查詢聚合出來的帳號 id 陣列（jsonb），只用來掃描，不存進資料表。
 type IDList []int64
 
 func (l *IDList) Scan(src any) error {
-	switch v := src.(type) {
-	case []byte:
-		return json.Unmarshal(v, (*[]int64)(l))
-	case string:
-		return json.Unmarshal([]byte(v), (*[]int64)(l))
-	case nil:
+	b, isNull, err := jsonBytes(src, "idlist")
+	if err != nil {
+		return err
+	}
+	if isNull {
 		*l = nil
 		return nil
 	}
-	return fmt.Errorf("idlist: 不支援的型別 %T", src)
+	return json.Unmarshal(b, (*[]int64)(l))
 }
 
 // Date 是不含時間的日期，JSON 格式 YYYY-MM-DD。

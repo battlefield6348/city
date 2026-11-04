@@ -42,7 +42,7 @@ import IssueAttachments from '@/issues/IssueAttachments.vue';
 import CommentThread from '@/issues/CommentThread.vue';
 import { renderMarkdown } from '@/issues/markdown';
 import { SPRINT_TYPES, toSprintId } from '@/api/sprints';
-import { sprintFieldOptions, sprintFieldValue } from '@/sprints/sprintField';
+import { sprintFieldOptions, sprintFieldValue, sprintLabel } from '@/sprints/sprintField';
 import { childPointsCheck } from '@/sprints/points';
 import { onChange } from '@/realtime';
 import { useAuthStore } from '@/stores/auth';
@@ -175,6 +175,22 @@ const sprintOptions = computed(() => sprintFieldOptions(sprintStore.list));
 const sprintValue = computed(() => sprintFieldValue(issue.value?.sprint_id ?? null, sprintStore.list));
 // 還沒載入成功（失敗或載入中）時欄位停用：list 是空的會把所有單誤顯示成 Backlog；失敗不彈訊息，下次開詳情會再試
 sprintStore.ensure().catch(() => {});
+// 子任務不能排進 Sprint，跟著父層 Story：欄位位置留著，唯讀顯示父層的 Sprint 並可以跳去父層改（大型工作也留著，寫明不排 Sprint）
+const parentSprint = ref<number | null | 'loading' | 'failed'>('loading');
+// refreshSeq 也算：按「重新載入」時父層可能已被移到別的 Sprint，要重抓
+watch(() => [issue.value?.type, issue.value?.parent_key, refreshSeq.value] as const, async ([type, parentKey]) => {
+  parentSprint.value = 'loading';
+  if (type !== 'subtask' || !parentKey) return;
+  try {
+    const parent = await api<IssueDetail>('GET', `/issues/${parentKey}`);
+    if (issue.value?.parent_key === parentKey) parentSprint.value = parent.sprint_id;
+  } catch {
+    if (issue.value?.parent_key === parentKey) parentSprint.value = 'failed';
+  }
+});
+const parentSprintText = computed(() =>
+  parentSprint.value === 'loading' || !sprintStore.loaded ? '載入中…' : parentSprint.value === 'failed' ? '—' : sprintLabel(parentSprint.value, sprintStore.list)
+);
 const savingAssignee = ref(false);
 async function setAssignee(value: number | 'self' | null) {
   const id = value === 'self' ? auth.user?.id ?? null : value;
@@ -458,9 +474,10 @@ async function remove() {
                 />
               </div>
             </template>
-            <div v-if="canSprint" class="field-row">
+            <div class="field-row">
               <label>Sprint</label>
               <n-select
+                v-if="canSprint"
                 :value="sprintValue"
                 :options="sprintOptions"
                 :bordered="false"
@@ -469,6 +486,13 @@ async function remove() {
                 :loading="!sprintStore.loaded"
                 @update:value="(v: number | 'backlog') => patch({ sprint_id: toSprintId(v) })"
               />
+              <span v-else-if="issue.type === 'epic'" class="sprint-note" data-testid="sprint-epic">大型工作不排 Sprint，底下的 Story 各自排</span>
+              <span v-else class="sprint-note" data-testid="sprint-inherited">
+                {{ parentSprintText }}
+                <span class="note">子任務跟著父層
+                  <button v-if="issue.parent_key" type="button" class="link-key" @click="openRelated(issue.parent_key)">{{ issue.parent_key }}</button>
+                  的 Sprint，要改請到父層</span>
+              </span>
             </div>
             <div class="field-row">
               <label>負責人</label>
@@ -738,6 +762,9 @@ async function remove() {
   font-size: 12px;
 }
 .field-row > * { min-width: 0; }
+/* 唯讀的 Sprint 提示（子任務跟著父層、大型工作不排 Sprint）：左起點跟其他欄位的值對齊 */
+.sprint-note { display: flex; flex-direction: column; gap: 1px; font-size: 13px; color: var(--iini-text-strong); }
+.sprint-note .note { font-size: 12px; color: var(--iini-text-muted); }
 .fields { --field-action-inset: 5px; }
 .field-row :deep(.n-base-selection-overlay),
 .field-row :deep(.n-base-selection-input),

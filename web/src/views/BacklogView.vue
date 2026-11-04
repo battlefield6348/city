@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { NButton, NCheckbox, NDatePicker, NDrawer, NDrawerContent, NEmpty, NInput, NSelect, NSpace, NSpin, NTag, useMessage, useThemeVars } from 'naive-ui';
+import { NButton, NCheckbox, NDatePicker, NDrawer, NDrawerContent, NEmpty, NInput, NSelect, NSpace, NSpin, NSwitch, NTag, useMessage, useThemeVars } from 'naive-ui';
 
 import { api } from '@/api/client';
 import { STATUS_LABELS, TYPE_LABELS, hasStoryPoints, toOptions, type IssueDetail, type IssuePriority, type IssueStatus, type IssueSummary } from '@/api/issues';
@@ -18,13 +18,16 @@ import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import IssueDrawerHeader from '@/issues/IssueDrawerHeader.vue';
 import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
 import StartSprintModal from '@/sprints/StartSprintModal.vue';
-import { NEEDS_CONFIRM, childMatchLabel, emptyBacklogFilter, matchedByChildren, matchesFilter, needsConfirm, parseBacklogFilter, pruneAssignee, type BacklogFilter } from '@/sprints/filter';
+import { NEEDS_CONFIRM, emptyBacklogFilter, matchedByChildren, matchesFilter, needsConfirm, parseBacklogFilter, pruneAssignee, type BacklogFilter } from '@/sprints/filter';
 import { sumPoints } from '@/sprints/points';
 import { byDoneLast, byPriority } from '@/sprints/order';
 import { visibleSelection } from '@/sprints/selection';
 import FilterBar from '@/components/FilterBar.vue';
+import SubtaskRow from '@/issues/SubtaskRow.vue';
+import { useSubtasks } from '@/issues/useSubtasks';
 import EpicFilterSelect from '@/issues/EpicFilterSelect.vue';
 import { pruneEpics } from '@/issues/epicFilter';
+import { parseAssigneePrefs } from '@/sprints/assigneePrefs';
 import { useFilterPrefs } from '@/issues/useFilterPrefs';
 import { useAuthStore } from '@/stores/auth';
 import { usePersonLabel } from '@/issues/usePersonLabel';
@@ -99,6 +102,7 @@ async function load(quiet = false) {
     if (editingRow.value || savingRows.size) { pendingLoad = true; return; }
     sprints.value = open;
     issues.value = lists.flat();
+    subs.clear();
     // 重抓後已經不在清單裡的單（被刪、被別人改成完成…）不留在勾選裡
     const present = new Set(issues.value.map((i) => i.key));
     for (const k of [...selected]) if (!present.has(k)) selected.delete(k);
@@ -120,11 +124,27 @@ const inBacklog = (i: IssueSummary) => i.sprint_id === null || !openSprintIds.va
 // 篩選（前端過濾）：區塊標題的張數、點數維持整個區塊的（跟看板一樣），篩選中另外顯示符合幾張
 // 篩選條件依帳號記在 localStorage（useFilterPrefs，跟單清單共用，重新整理後恢復）
 const filter = useFilterPrefs('backlog', () => auth.user?.id, parseBacklogFilter);
+// 負責人篩選要不要算子任務（個人偏好，Backlog 與看板共用，不是篩選條件，所以「清除篩選」不會重設它）
+const assigneePrefs = useFilterPrefs('assignee', () => auth.user?.id, parseAssigneePrefs);
 // 負責人篩選是靠子任務才命中的單（S78）：列上標出來，不然看起來像是篩選壞了
-const viaChildren = (i: IssueSummary) => matchedByChildren(i, filter.assignee, auth.user?.id ?? null);
+const viaChildren = (i: IssueSummary) => matchedByChildren(i, filter.assignee, auth.user?.id ?? null, assigneePrefs.includeSubtasks);
+// 展開子任務（S79）：這頁只載入 Story 層級的單，子任務展開才向後端取。負責人篩選靠子任務才命中的單自動展開、只列符合的
+const subs = useSubtasks({ autoMatch: viaChildren, selected: () => filter.assignee, me: () => auth.user?.id ?? null, includeSubtasks: () => assigneePrefs.includeSubtasks });
+const expandAll = subs.expandAll; // 模板只會自動展開最上層的 ref，v-model 要綁這個
 const filtering = computed(
   () => filter.q.trim() !== '' || filter.epics.length > 0 || filter.types.length > 0 || filter.statuses.length > 0 || filter.labels.length > 0 || filter.assignee.length > 0
 );
+// 頁面標題旁的總覽：這頁只載入 Story 層級的單，所以子任務數另外說明；篩選中先講符合幾張、其中幾張是靠子任務才命中的
+const summary = computed(() => {
+  const all = sections.value.flatMap((s) => s.issues);
+  const shown = sections.value.flatMap((s) => s.shown);
+  return {
+    total: all.length,
+    shown: shown.length,
+    subtasks: all.reduce((n, i) => n + (i.children_total ?? 0), 0),
+    viaChildren: shown.filter(viaChildren).length,
+  };
+});
 function clearFilters() {
   Object.assign(filter, emptyBacklogFilter());
 }
@@ -158,9 +178,12 @@ const sections = computed(() =>
   ].map((sec) => ({
     ...sec,
     points: sumPoints(sec.issues),
-    shown: sec.issues.filter((i) => matchesFilter(i, filter, auth.user?.id ?? null))
+    shown: sec.issues.filter((i) => matchesFilter(i, filter, auth.user?.id ?? null, assigneePrefs.includeSubtasks))
   }))
 );
+
+// 畫面上展開（或自動展開）的單就載入它的子任務
+subs.track(() => sections.value.flatMap((s) => s.shown));
 
 const moveOptions = computed(() => [
   ...sprints.value.map((s) => ({ label: s.name, value: s.id as number | typeof BACKLOG })),
@@ -318,7 +341,12 @@ onBeforeUnmount(offChange);
 <template>
   <n-spin :show="loading" :style="{ '--confirm-color': themeVars.warningColor }">
     <n-space justify="space-between" align="center" class="backlog-heading">
-      <h2>Backlog</h2>
+      <div class="heading-copy">
+        <h2>Backlog</h2>
+        <span class="count" data-testid="backlog-summary" title="張數只算 Story 層級的單（這頁不列子任務，展開才看得到）">
+          <template v-if="filtering">符合 {{ summary.shown }} 張<template v-if="summary.viaChildren">（其中 {{ summary.viaChildren }} 張是子任務符合）</template> · </template>共 {{ summary.total }} 張<template v-if="!filtering && summary.subtasks">（另有 {{ summary.subtasks }} 個子任務）</template>
+        </span>
+      </div>
       <n-space v-if="auth.canEdit" align="center">
         <template v-if="selected.size">
           <span class="muted" data-testid="selected-count">已勾選 {{ visibleSelected.size }} 張，拖到其他區塊一起移<template v-if="hiddenSelectedCount">（另有 {{ hiddenSelectedCount }} 張被收合或篩選隱藏，不會一起移）</template></span>
@@ -341,6 +369,16 @@ onBeforeUnmount(offChange);
         <n-button v-if="auth.canEdit" size="small" :type="filter.assignee.includes('me') ? 'primary' : 'default'" @click="toggleAssignee('me')">指派給我</n-button>
         <n-button size="small" :type="filter.assignee.includes('none') ? 'primary' : 'default'" @click="toggleAssignee('none')">未指派</n-button>
         <n-button size="small" quaternary @click="clearFilters">清除篩選</n-button>
+        <div class="toggles">
+        <label class="subtask-toggle" title="展開每張 Story 底下的子任務（也可以按列最左邊的箭頭一張一張展開）">
+          <n-switch v-model:value="expandAll" size="small" data-testid="expand-switch" />
+          展開子任務
+        </label>
+        <label class="subtask-toggle" title="負責人篩選也算子任務的負責人：Story 不是你、底下有你的子任務時，這張 Story 也會出現（關掉就只看單本身的負責人）。個人偏好，Backlog 與看板共用。">
+          <n-switch v-model:value="assigneePrefs.includeSubtasks" size="small" data-testid="subtask-switch" />
+          子任務負責人也算
+        </label>
+        </div>
       </template>
     </filter-bar>
 
@@ -406,9 +444,8 @@ onBeforeUnmount(offChange);
 
       <template v-if="!collapsedSections.has(sec.sprint?.id ?? 'backlog')">
       <n-empty v-if="!sec.shown.length" size="small" :description="sec.issues.length ? '沒有符合的單' : '沒有單'" />
+            <template v-for="i in sec.shown" :key="i.key">
       <div
-        v-for="i in sec.shown"
-        :key="i.key"
         class="row"
         :class="{ 'row--confirm': needsConfirm(i.labels), 'row--draggable': auth.canEdit, 'row--done': i.status === 'done' }"
         :data-key="i.key"
@@ -416,6 +453,18 @@ onBeforeUnmount(offChange);
         @dragstart="(e: DragEvent) => startDrag(e, i.key)"
         @dragend="dragging = overSection = null"
       >
+        <button
+          v-if="i.children_total"
+          type="button"
+          class="expander"
+          :aria-expanded="subs.modeOf(i) !== 'closed'"
+          :aria-label="subs.modeOf(i) === 'closed' ? `展開 ${i.key} 的子任務` : `收合 ${i.key} 的子任務`"
+          :title="`子任務 ${i.children_done}/${i.children_total}`"
+          data-testid="row-expand"
+          @click.stop="subs.toggle(i)"
+          @dragstart.prevent
+        >{{ subs.modeOf(i) === 'closed' ? '▸' : '▾' }}</button>
+        <span v-else class="expander-slot" />
         <n-checkbox
           v-if="auth.canEdit"
           :checked="selected.has(i.key)"
@@ -426,7 +475,6 @@ onBeforeUnmount(offChange);
         <span class="key" @click="open(i.key)">{{ i.key }}</span>
         <span class="row-type"><issue-type-tag :type="i.type" /></span>
         <span class="summary" @click="open(i.key)">{{ i.summary }}</span>
-        <span v-if="viaChildren(i)" class="via-child" title="這張單本身的負責人不符合篩選，但底下有符合的子任務">{{ childMatchLabel(filter.assignee) }}</span>
         <span v-if="i.labels.length" class="labels" data-testid="row-labels" :title="i.labels.join('、')">
           <issue-label-filter-tag v-for="l in [...i.labels].sort(confirmFirst)" :key="l" :label="l" @select="(label) => filter.labels = [label]" />
         </span>
@@ -460,6 +508,22 @@ onBeforeUnmount(offChange);
           @update:value="(v: number | 'backlog') => move(i, toSprintId(v))"
         />
       </div>
+
+      <div v-if="subs.modeOf(i) !== 'closed'" class="sub-block" :data-parent="i.key" data-testid="subtask-block">
+        <div v-if="subs.failed.has(i.key)" class="sub-note">子任務載入失敗　<button type="button" class="link" @click="subs.retry(i.key)">重試</button></div>
+        <div v-else-if="!subs.cache.has(i.key)" class="sub-note">載入子任務…</div>
+        <template v-else>
+          <subtask-row v-for="(c, n) in subs.visible(i)" :key="c.key" :issue="c" variant="row" @open="open">
+            <template v-if="subs.modeOf(i) === 'matches' && n === subs.visible(i).length - 1" #tail>
+              <span class="sub-hint">符合 {{ n + 1 }}／{{ i.children_total }}</span>
+            </template>
+          </subtask-row>
+          <div v-if="subs.modeOf(i) === 'matches' && !subs.visible(i).length" class="sub-note">
+            沒有符合篩選的子任務（資料可能剛更新），按左邊的箭頭看全部
+          </div>
+        </template>
+      </div>
+      </template>
       </template>
     </section>
 
@@ -486,6 +550,21 @@ onBeforeUnmount(offChange);
 <style scoped>
 .backlog-heading { margin-bottom: 16px; }
 .backlog-heading h2 { margin: 0; font-size: 22px; }
+.heading-copy { display: flex; align-items: center; gap: 12px; }
+.count { color: var(--iini-text-muted); font-size: 13px; }
+/* 負責人篩選要不要算子任務的開關：放在快捷列最右邊 */
+.toggles { display: flex; align-items: center; gap: 16px; margin-left: auto; }
+.subtask-toggle { display: flex; align-items: center; gap: 8px; color: var(--iini-text-muted); font-size: 13px; cursor: pointer; }
+/* 展開鈕：每列最左邊固定留一欄（沒有子任務的列放空位），各列的欄位才會對齊 */
+.expander, .expander-slot { width: 18px; flex: 0 0 18px; }
+.expander { height: 22px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--iini-text-muted); font-size: 12px; cursor: pointer; }
+.expander:hover { background: var(--iini-sunken); color: var(--iini-text-strong); }
+.expander:focus-visible, .link:focus-visible { outline: 2px solid var(--iini-accent); outline-offset: 1px; }
+.sub-block { border-bottom: 1px solid var(--iini-border); }
+.sub-note { padding: 6px 8px 6px 34px; color: var(--iini-text-muted); font-size: 12px; background: color-mix(in srgb, var(--iini-sunken) 60%, transparent); }
+.link { padding: 0; border: 0; background: none; color: var(--iini-accent); font: inherit; cursor: pointer; }
+.link:hover { text-decoration: underline; }
+.sub-hint { color: var(--iini-text-muted); font-size: 12px; white-space: nowrap; }
 /* 篩選列的版面在 components/FilterBar.vue；這裡只管跟下面區塊的間距 */
 .backlog-toolbar { margin-bottom: 22px; }
 .section {
@@ -535,14 +614,14 @@ onBeforeUnmount(offChange);
   overflow: hidden;
 }
 .key {
-  flex: 0 0 76px;
+  /* 62px 放得下 8 個字的單號（IINI-865 約 58px）；4 位數的 IINI-1000 約 65px，會用掉後面 8px 的間距、不會碰到類型標籤 */
+  flex: 0 0 62px;
   font-family: monospace;
   font-size: 12px;
   color: var(--iini-text-key);
   cursor: pointer;
   white-space: nowrap;
 }
-.via-child { flex: none; color: var(--iini-accent); font-size: 12px; white-space: nowrap; }
 .summary {
   flex: 1;
   min-width: 0;
@@ -554,7 +633,8 @@ onBeforeUnmount(offChange);
   white-space: nowrap;
 }
 .row-type {
-  flex: 0 0 76px;
+  /* 66px 剛好放得下最寬的 Feature 標籤（約 66px）；標籤維持原寬、靠左，跟全站其他地方一樣（對齊靠這一欄，不靠撐寬標籤） */
+  flex: 0 0 66px;
   display: flex;
   align-items: center;
 }

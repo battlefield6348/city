@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Sprint, SprintState } from '@/api/sprints';
-import { sprintFieldOptions, sprintFieldValue } from './sprintField';
+import { sprintFieldOptions, sprintFieldValue, sprintLabel } from './sprintField';
 
 const sprint = (id: number, name: string, state: SprintState): Sprint => ({
   id, name, goal: '', state, start_date: null, end_date: null, completed_at: null, created_at: '', updated_at: ''
@@ -31,3 +31,14 @@ describe('sprintFieldValue', () => {
     expect(sprintFieldValue(99, sprints)).toBe('backlog');
   });
 });
+
+describe('sprintLabel', () => {
+  it('跟下拉選項的標籤一致：Sprint 是「名稱（狀態）」，沒排或停在已結束的是 Backlog', () => {
+    expect(sprintLabel(1, sprints)).toBe('目前（進行中）');
+    expect(sprintLabel(2, sprints)).toBe('下一個（未開始）');
+    expect(sprintLabel(null, sprints)).toBe('Backlog');
+    expect(sprintLabel(3, sprints)).toBe('Backlog');
+    expect(sprintLabel(1, [])).toBe('Backlog');
+  });
+});
+

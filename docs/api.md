@@ -38,7 +38,7 @@ curl -s "$IINI_URL/api/issues?type=story&status=todo,in_progress" -H "Authorizat
 
 | 端點 | 說明 |
 |---|---|
-| `GET /api/issues` | 單的清單（不含描述）。篩選：`status`、`type`（逗號分隔）、`assignee`（帳號 id 或 `none`；逗號分隔多個是「其中任一」，例如 `assignee=12,34,none` 是 12 或 34 或未指派，跟其他條件是「而且」；非法值回 400）、`label`、`parent`（單號）、`q`（標題或單號關鍵字）、`sprint`（id、`none`＝Backlog、`active`＝進行中的 Sprint）。清單的每筆另外帶（詳細資料不帶）：`children_total`、`children_done`（未刪除的子項目數與 Done 數）、`epic_key`（所屬的大型工作：Story 層級是父層、子任務是祖父層，大型工作與沒有父層的不帶）、`child_assignee_ids`（未刪除的子項目有指派的負責人 id，去重、由小到大，沒有就不帶；網站的負責人篩選用它，Story 底下有我的子任務時這張 Story 也會出現） |
+| `GET /api/issues` | 單的清單（不含描述）。篩選：`status`、`type`（逗號分隔）、`assignee`（帳號 id 或 `none`；逗號分隔多個是「其中任一」，例如 `assignee=12,34,none` 是 12 或 34 或未指派，跟其他條件是「而且」；非法值回 400）、`label`、`parent`（單號；逗號分隔多個是「其中任一」，最多 300 個，例如 `parent=IINI-12,IINI-30` 一次取兩張 Story 底下的子項目）、`q`（標題或單號關鍵字）、`sprint`（id、`none`＝Backlog、`active`＝進行中的 Sprint）。清單的每筆另外帶（詳細資料不帶）：`children_total`、`children_done`（未刪除的子項目數與 Done 數）、`epic_key`（所屬的大型工作：Story 層級是父層、子任務是祖父層，大型工作與沒有父層的不帶）、`child_assignee_ids`（未刪除的子項目有指派的負責人 id，去重、由小到大，沒有就不帶；網站的負責人篩選用它，Story 底下有我的子任務時這張 Story 也會出現） |
 | `GET /api/issues/IINI-12` | 單的詳細資料，含描述（Markdown）、子項目、關聯、父層標題 `parent_summary`（沒有父層時不帶） |
 | `GET /api/issues/IINI-12/comments` | 留言 |
 | `GET /api/issues/IINI-12/attachments` | 附件清單；`GET /api/attachments/<id>` 下載 |

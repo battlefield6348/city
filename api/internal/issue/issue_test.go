@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -614,5 +615,61 @@ func TestChildAssigneeIDs(t *testing.T) {
 		if i.Type == "subtask" && len(i.ChildAssigneeIDs) != 0 {
 			t.Errorf("子任務 %s 沒有子項目，不該帶 child_assignee_ids", i.Key)
 		}
+	}
+}
+
+// 清單的 parent 參數可以給多個單號（逗號分隔，其中任一），展開很多張 Story 的子任務時一個請求取回（S79）
+func TestListByMultipleParents(t *testing.T) {
+	e := testutil.NewEnv(t, "issue")
+	e.SeedUser("ruby", "ruby-pass", user.RoleMember)
+	token := e.Login("ruby", "ruby-pass")
+	a := create(t, e, token, map[string]any{"type": "story", "summary": "A"})
+	b := create(t, e, token, map[string]any{"type": "story", "summary": "B"})
+	c := create(t, e, token, map[string]any{"type": "story", "summary": "C"})
+	subA1 := create(t, e, token, map[string]any{"type": "subtask", "summary": "A1", "parent_key": a.Key})
+	subA2 := create(t, e, token, map[string]any{"type": "subtask", "summary": "A2", "parent_key": a.Key})
+	subB1 := create(t, e, token, map[string]any{"type": "subtask", "summary": "B1", "parent_key": b.Key})
+	create(t, e, token, map[string]any{"type": "subtask", "summary": "C1", "parent_key": c.Key})
+
+	keys := func(query string) map[string]bool {
+		t.Helper()
+		w := e.Do("GET", "/api/issues"+query, token, nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s 應回 200，實際 %d: %s", query, w.Code, w.Body)
+		}
+		var list []struct {
+			Key       string `json:"key"`
+			ParentKey string `json:"parent_key"`
+		}
+		testutil.Decode(t, w, &list)
+		out := map[string]bool{}
+		for _, i := range list {
+			out[i.Key] = true
+		}
+		return out
+	}
+	got := keys("?parent=" + a.Key + "," + strings.ToLower(b.Key))
+	for _, want := range []string{subA1.Key, subA2.Key, subB1.Key} {
+		if !got[want] {
+			t.Errorf("parent=A,B 應包含 %s，實際 %v", want, got)
+		}
+	}
+	if len(got) != 3 {
+		t.Errorf("parent=A,B 應只有 A、B 底下的 3 個子任務（不含 C 的），實際 %v", got)
+	}
+	if one := keys("?parent=" + a.Key); len(one) != 2 {
+		t.Errorf("單一個 parent 要照舊，應有 2 個，實際 %v", one)
+	}
+	for _, bad := range []string{"?parent=" + a.Key + ",xxx", "?parent=" + a.Key + ",", "?parent=,"} {
+		if w := e.Do("GET", "/api/issues"+bad, token, nil); w.Code != http.StatusBadRequest {
+			t.Errorf("%s 應回 400，實際 %d", bad, w.Code)
+		}
+	}
+	tooMany := make([]string, 301)
+	for i := range tooMany {
+		tooMany[i] = a.Key
+	}
+	if w := e.Do("GET", "/api/issues?parent="+strings.Join(tooMany, ","), token, nil); w.Code != http.StatusBadRequest {
+		t.Errorf("超過上限應回 400，實際 %d", w.Code)
 	}
 }

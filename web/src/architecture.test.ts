@@ -111,6 +111,23 @@ describe('架構：依賴方向', () => {
   });
 });
 
+describe('架構：naive-ui 元件要 import', () => {
+  // 沒有全域註冊（src/CLAUDE.md）：模板裡寫了 <n-switch> 卻忘了 import NSwitch，Vue 只會當成不認得的 HTML 標籤，
+  // 畫面上什麼都沒有，建置與型別檢查都不會報錯（S78 的「子任務負責人也算」開關在 Backlog 就踩過）
+  it('每個 .vue 模板用到的 <n-xxx> 都有 import 對應的 NXxx', () => {
+    const missing: string[] = [];
+    for (const f of files.filter((x) => x.rel.endsWith('.vue'))) {
+      const template = f.text.match(/<template[\s>][\s\S]*<\/template>/)?.[0] ?? '';
+      const used = new Set([...template.matchAll(/<(n-[a-z0-9-]+)[\s>/]/g)].map((m) => m[1]!));
+      for (const tag of used) {
+        const name = tag.split('-').map((s) => s[0]!.toUpperCase() + s.slice(1)).join('');
+        if (!new RegExp(`\\b${name}\\b`).test(f.text.replace(template, ''))) missing.push(`${f.rel} 缺 ${name}`);
+      }
+    }
+    expect(missing, '模板裡用了但沒有 import 的 naive-ui 元件').toEqual([]);
+  });
+});
+
 describe('架構：共用元件', () => {
   for (const rule of RULES) {
     describe(rule.name, () => {

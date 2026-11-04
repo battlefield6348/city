@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { childMatchLabel, matchedByChildren, matchesAssigneeDeep, matchesFilter, needsConfirm, parseBacklogFilter, pruneAssignee, type BacklogFilter } from './filter';
+import { matchedByChildren, matchesAssigneeDeep, matchesFilter, needsConfirm, parseBacklogFilter, pruneAssignee, type BacklogFilter } from './filter';
 
 const issue = { key: 'IINI-12', summary: '會員登入頁', type: 'story', status: 'in_progress', assignee_id: 7, labels: ['待確認', 'P0'] } as const;
 const none: BacklogFilter = { q: '', epics: [], types: [], statuses: [], assignee: [], labels: [] };
@@ -153,11 +153,14 @@ describe('負責人篩選含子任務（S78）', () => {
     expect(matchesFilter(item, { ...none, assignee: [8] }, 1)).toBe(true);
     expect(matchesFilter(item, { ...none, assignee: [8], types: ['bug'] }, 1)).toBe(false);
   });
-  it('標記文字：只選我的是「含我的子任務」，其他是「含符合的子任務」', () => {
-    expect(childMatchLabel(['me'])).toBe('含我的子任務');
-    expect(childMatchLabel(['me', 'none'])).toBe('含我的子任務');
-    expect(childMatchLabel([8])).toBe('含符合的子任務');
-    expect(childMatchLabel(['me', 8])).toBe('含符合的子任務');
+  it('開關關掉（withChildren＝false）：只看單本身，也不會標成靠子任務', () => {
+    expect(matchesAssigneeDeep(story, [9], 1, false)).toBe(false);
+    expect(matchesAssigneeDeep(story, [7], 1, false)).toBe(true);
+    expect(matchedByChildren(story, [9], 1, false)).toBe(false);
+    const item = { ...issue, assignee_id: 7, child_assignee_ids: [8] };
+    expect(matchesFilter(item, { ...none, assignee: [8] }, 1, false)).toBe(false);
+    expect(matchesFilter(item, { ...none, assignee: [8] }, 1)).toBe(true);
   });
+
 });
 

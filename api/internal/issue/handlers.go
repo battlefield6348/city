@@ -87,7 +87,7 @@ const epicJoin = "LEFT JOIN issues gp ON gp.id = p.parent_id"
 const childCountColumns = ", (SELECT count(*) FROM issues c WHERE c.parent_id = issues.id AND c.deleted_at IS NULL) AS children_total" +
 	", (SELECT count(*) FROM issues c WHERE c.parent_id = issues.id AND c.deleted_at IS NULL AND c.status = 'done') AS children_done"
 
-// childAssigneeColumn 只有清單會加：未刪除的子項目有指派的負責人 id（去重、排序），給前端的負責人篩選用（S78）。
+// childAssigneeColumn 只有清單會加：未刪除的子項目有指派的負責人 id（去重、由小到大），給前端的負責人篩選用（S78）。
 const childAssigneeColumn = ", COALESCE((SELECT jsonb_agg(DISTINCT c.assignee_id ORDER BY c.assignee_id) FROM issues c" +
 	" WHERE c.parent_id = issues.id AND c.deleted_at IS NULL AND c.assignee_id IS NOT NULL), '[]'::jsonb) AS child_assignee_ids"
 
@@ -101,6 +101,9 @@ type row struct {
 	ChildAssigneeIDs IDList `gorm:"column:child_assignee_ids"` // 不寫 column，gorm 會把 IDs 拆成 i_ds
 }
 
+// maxParents 是清單的 parent 參數一次最多幾個單號。
+const maxParents = 300
+
 func splitParam(c *gin.Context, name string) []string {
 	v := c.Query(name)
 	if v == "" {
@@ -110,7 +113,7 @@ func splitParam(c *gin.Context, name string) []string {
 }
 
 // list 依條件列出單，依單號新到舊。
-// 參數：status、type（逗號分隔多個）、assignee（逗號分隔 id 或 none）、label、parent（單號）、q（標題或單號關鍵字）、
+// 參數：status、type（逗號分隔多個）、assignee（逗號分隔 id 或 none）、label、parent（單號，逗號分隔多個是其中任一）、q（標題或單號關鍵字）、
 // sprint（id、none＝Backlog、active＝進行中的 Sprint）、deleted=only（只列已刪除，admin 限定）。
 func list(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -172,13 +175,22 @@ func list(db *gorm.DB) gin.HandlerFunc {
 			b, _ := json.Marshal([]string{l})
 			q = q.Where("issues.labels @> ?::jsonb", string(b))
 		}
-		if p := c.Query("parent"); p != "" {
-			n, ok := parseKey(p)
-			if !ok {
-				abort(c, http.StatusBadRequest, "父層單號不合法")
+		if v := splitParam(c, "parent"); v != nil {
+			// 可以一次給多個單號（逗號分隔，其中任一；上限 maxParents），前端展開很多張 Story 的子任務時一個請求就取回
+			if len(v) > maxParents {
+				abort(c, http.StatusBadRequest, "父層單號太多")
 				return
 			}
-			q = q.Where("p.number = ?", n)
+			numbers := make([]int64, 0, len(v))
+			for _, p := range v {
+				n, ok := parseKey(p)
+				if !ok {
+					abort(c, http.StatusBadRequest, "父層單號不合法")
+					return
+				}
+				numbers = append(numbers, n)
+			}
+			q = q.Where("p.number IN ?", numbers)
 		}
 		switch sp := c.Query("sprint"); sp {
 		case "":

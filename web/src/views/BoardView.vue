@@ -9,6 +9,10 @@ import { BOARD_COLUMNS, SPRINT_TYPES, daysLeftLabel, type Sprint } from '@/api/s
 import { groupByEpic } from '@/issues/groupByEpic';
 import { groupId, useGroupPrefs } from '@/issues/useGroupPrefs';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
+import SubtaskRow from '@/issues/SubtaskRow.vue';
+import { useSubtasks } from '@/issues/useSubtasks';
+import { useFilterPrefs } from '@/issues/useFilterPrefs';
+import { parseAssigneePrefs } from '@/sprints/assigneePrefs';
 import EpicFilterSelect from '@/issues/EpicFilterSelect.vue';
 import { matchesEpic } from '@/issues/epicFilter';
 import PointsBadge from '@/issues/PointsBadge.vue';
@@ -18,7 +22,7 @@ import { liftDrag } from '@/issues/liftDrag';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import IssueDrawerHeader from '@/issues/IssueDrawerHeader.vue';
 import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
-import { childMatchLabel, matchedByChildren, matchesAssigneeDeep, type AssigneeFilter } from '@/sprints/filter';
+import { matchedByChildren, matchesAssigneeDeep, type AssigneeFilter } from '@/sprints/filter';
 import { sumPoints } from '@/sprints/points';
 import { useAuthStore } from '@/stores/auth';
 import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
@@ -59,6 +63,7 @@ async function load(quiet = false) {
     sprints.value = sp;
     issues.value = list;
     epics.value = ep;
+    subs.clear();
   } catch (e) {
     if (seq === loadSeq) message.error((e as Error).message);
   } finally {
@@ -77,8 +82,15 @@ const assigneeOptions = computed(() => [
 // 專案（大型工作）篩選：空陣列＝全部；跟負責人篩選一樣記在這個頁面裡、不存 localStorage
 const epicSel = ref<string[]>([]);
 // 負責人篩選是靠子任務才命中的單（S78）：卡片上標出來，不然看起來像是篩選壞了
-const viaChildren = (i: IssueSummary) => matchedByChildren(i, assignee.value, auth.user?.id ?? null);
-const visible = computed(() => issues.value.filter((i) => matchesEpic(i, epicSel.value) && matchesAssigneeDeep(i, assignee.value, auth.user?.id ?? null)));
+// 負責人篩選要不要算子任務：個人偏好（跟 Backlog 共用，依帳號記住）
+const assigneePrefs = useFilterPrefs('assignee', () => auth.user?.id, parseAssigneePrefs);
+const viaChildren = (i: IssueSummary) => matchedByChildren(i, assignee.value, auth.user?.id ?? null, assigneePrefs.includeSubtasks);
+// 展開子任務（S79）：卡片上的「子任務 0/11」可以點開；負責人篩選靠子任務才命中的卡片自動展開、只列符合的
+const subs = useSubtasks({ autoMatch: viaChildren, selected: () => assignee.value, me: () => auth.user?.id ?? null, includeSubtasks: () => assigneePrefs.includeSubtasks });
+const expandAll = subs.expandAll; // 模板只會自動展開最上層的 ref，v-model 要綁這個
+const visible = computed(() => issues.value.filter((i) => matchesEpic(i, epicSel.value) && matchesAssigneeDeep(i, assignee.value, auth.user?.id ?? null, assigneePrefs.includeSubtasks)));
+// 畫面上展開（或自動展開）的卡片就載入它的子任務
+subs.track(() => visible.value);
 const columns = computed(() =>
   BOARD_COLUMNS.map((status) => ({ status, count: visible.value.filter((i) => i.status === status).length }))
 );
@@ -195,6 +207,14 @@ onBeforeUnmount(offChange);
           </label>
           <epic-filter-select v-model:value="epicSel" :epics="epics" style="min-width: 200px" />
           <n-select v-model:value="assignee" :options="assigneeOptions" :render-label="renderPersonLabel" :render-tag="renderPersonTag" aria-label="看板篩選負責人" multiple clearable filterable placeholder="負責人（可多選）" style="min-width: 220px" />
+          <label class="switch" title="展開每張卡片底下的子任務（也可以點卡片上的「子任務 0/11」一張一張展開）">
+            <n-switch v-model:value="expandAll" size="small" data-testid="expand-switch" />
+            展開子任務
+          </label>
+          <label class="switch" title="負責人篩選也算子任務的負責人：Story 不是你、底下有你的子任務時，這張 Story 也會出現（關掉就只看單本身的負責人）。個人偏好，Backlog 與看板共用。">
+            <n-switch v-model:value="assigneePrefs.includeSubtasks" size="small" data-testid="subtask-switch" />
+            子任務負責人也算
+          </label>
           <n-button v-if="auth.isAdmin" @click="showComplete = true">結束 Sprint</n-button>
         </n-space>
       </n-space>
@@ -246,9 +266,29 @@ onBeforeUnmount(offChange);
                     <span class="key">{{ c.key }}</span>
                     <issue-type-tag :type="c.type" />
                   </span>
-                  <span v-if="c.children_total" class="muted card-sub" title="子任務完成數／總數">子任務 {{ c.children_done }}/{{ c.children_total }}</span>
+                  <button
+                    v-if="c.children_total"
+                    type="button"
+                    class="card-sub"
+                    :aria-expanded="subs.modeOf(c) !== 'closed'"
+                    :title="subs.modeOf(c) === 'closed' ? '展開子任務' : subs.modeOf(c) === 'matches' ? '只列出符合篩選的子任務，點一下看全部' : '收合子任務'"
+                    data-testid="card-expand"
+                    @click.stop="subs.toggle(c)"
+                    @dragstart.prevent
+                  >
+                    <span class="chev" aria-hidden="true">{{ subs.modeOf(c) === 'closed' ? '▸' : '▾' }}</span>
+                    <template v-if="subs.modeOf(c) === 'matches'">符合 {{ subs.visible(c).length }}／{{ c.children_total }}</template>
+                    <template v-else>子任務 {{ c.children_done }}/{{ c.children_total }}</template>
+                  </button>
                 </div>
-                <div v-if="viaChildren(c)" class="via-child" title="這張單本身的負責人不符合篩選，但底下有符合的子任務">{{ childMatchLabel(assignee) }}</div>
+                <div v-if="subs.modeOf(c) !== 'closed'" class="card-sub-block" data-testid="subtask-block" @click.stop @dragstart.prevent>
+                  <div v-if="subs.failed.has(c.key)" class="sub-note">子任務載入失敗　<button type="button" class="link" @click="subs.retry(c.key)">重試</button></div>
+                  <div v-else-if="!subs.cache.has(c.key)" class="sub-note">載入子任務…</div>
+                  <template v-else>
+                    <subtask-row v-for="s in subs.visible(c)" :key="s.key" :issue="s" variant="card" @open="open" />
+                    <div v-if="subs.modeOf(c) === 'matches' && !subs.visible(c).length" class="sub-note">沒有符合篩選的子任務（資料可能剛更新）</div>
+                  </template>
+                </div>
                 <div class="card-foot">
                   <div class="assignee muted">
                     <issue-assignee-select :issue-key="c.key" :assignee-id="c.assignee_id" :saving="savingAssignee.has(c.key)" @change="(id) => setAssignee(c, id)" />
@@ -394,10 +434,17 @@ onBeforeUnmount(offChange);
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-.card-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.card-id { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.card-sub { flex: none; white-space: nowrap; }
-.via-child { color: var(--iini-accent); font-size: 12px; }
+/* 放不下時（子任務數加上篩選命中的標記）整組子任務資訊掉到下一行；單號不准斷成兩行 */
+.card-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
+.card-id { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.card-id .key { white-space: nowrap; }
+.card-sub { display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 0 2px; border: 0; border-radius: 4px; background: transparent; color: var(--iini-text-muted); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
+.card-sub:hover { background: var(--iini-sunken); color: var(--iini-text-strong); }
+.card-sub:focus-visible, .link:focus-visible { outline: 2px solid var(--iini-accent); outline-offset: 1px; }
+.card-sub-block { display: flex; flex-direction: column; gap: 4px; }
+.sub-note { color: var(--iini-text-muted); font-size: 12px; }
+.link { padding: 0; border: 0; background: none; color: var(--iini-accent); font: inherit; cursor: pointer; }
+.link:hover { text-decoration: underline; }
 .key {
   font-family: monospace;
   font-size: 12px;
