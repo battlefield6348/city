@@ -6,6 +6,7 @@ import {
   NDataTable,
   NDrawer,
   NDrawerContent,
+  NDropdown,
   NInput,
   NSelect,
   NSpace,
@@ -62,6 +63,8 @@ const filters = reactive({
   type: [] as IssueType[],
   assignee: [] as (number | 'none')[],
   label: null as string | null,
+  // 包含已完成的單；預設不含（Jira 的 Backlog 與一般待辦清單也是這個預設），條件之一，跟其他篩選一起生效
+  includeDone: false,
   deleted: false
 });
 
@@ -74,6 +77,7 @@ try {
     filters.type = Array.isArray(saved.type) ? saved.type.filter((v: IssueType) => typeof v === 'string' && Object.prototype.hasOwnProperty.call(TYPE_LABELS, v)) : [];
     filters.assignee = Array.isArray(saved.assignee) ? saved.assignee.filter((v: unknown) => v === 'none' || (typeof v === 'number' && Number.isSafeInteger(v) && v > 0)) : [];
     filters.label = typeof saved.label === 'string' ? saved.label : null;
+    filters.includeDone = saved.includeDone === true;
     filters.deleted = auth.isAdmin && saved.deleted === true;
   }
 } catch { /* 瀏覽器無法儲存或舊資料毀損時用預設 */ }
@@ -81,7 +85,12 @@ watch(filters, () => {
   try { localStorage.setItem(prefsKey(), JSON.stringify(filters)); } catch { /* 不影響篩選 */ }
 }, { deep: true });
 function clearFilters() {
-  Object.assign(filters, { q: '', status: [], type: [], assignee: [], label: null, deleted: false });
+  Object.assign(filters, { q: '', status: [], type: [], assignee: [], label: null, includeDone: false, deleted: false });
+}
+// 「⋯」更多選單（admin）：查看已刪除的單（可救回）。這是模式切換，不是篩選條件，所以收在選單裡，離開有獨立的按鈕
+const moreOptions = computed(() => [{ label: filters.deleted ? '離開已刪除的單' : '查看已刪除的單（可救回）', key: 'deleted' }]);
+function onMoreSelect(key: string) {
+  if (key === 'deleted') filters.deleted = !filters.deleted;
 }
 function toggleAssignee(id: number | 'none') {
   filters.assignee = filters.assignee.includes(id) ? filters.assignee.filter((v) => v !== id) : [...filters.assignee, id];
@@ -143,14 +152,28 @@ watch(
     timer = setTimeout(load, 300);
   }
 );
-watch(() => [filters.status, filters.type, filters.assignee, filters.label, filters.deleted], load, { deep: true });
+watch(() => [filters.status, filters.type, filters.assignee, filters.label, filters.deleted], () => {
+  keepDone.clear();
+  void load();
+}, { deep: true });
+watch(() => filters.includeDone, () => keepDone.clear());
 onMounted(load);
 onBeforeUnmount(() => { disposed = true; clearTimeout(timer); loadSeq++; });
 
 const assigneeOptions = computed(() => [{ label: '未指派', value: 'none' as const }, ...people.filterOptions]);
+// 「包含已完成」（預設不含）：有搜尋關鍵字、狀態選了 Done、只看已刪除時自動包含，不然找單會回「查無結果」。
+// 在畫面上過濾（API 照舊回全部），所以能算出「已隱藏 N 張已完成」。剛改成 Done 的單留在清單裡，等下次重新篩選才消失，不然一改狀態那一列就不見。
+const doneForced = computed(() => filters.q.trim() !== '' || filters.status.includes('done') || filters.deleted);
+const doneIncluded = computed(() => filters.includeDone || doneForced.value);
+const keepDone = reactive(new Set<string>());
+const shownIssues = computed(() => (doneIncluded.value ? issues.value : issues.value.filter((i) => i.status !== 'done' || keepDone.has(i.key))));
+const hiddenDone = computed(() => issues.value.length - shownIssues.value.length);
+const doneForcedReason = computed(() =>
+  filters.deleted ? '' : filters.q.trim() ? '搜尋中自動包含已完成，免得找不到單' : filters.status.includes('done') ? '狀態篩選已選 Done，自動包含' : ''
+);
 // 標籤選項取自目前清單裡出現過的標籤
 const labelOptions = computed(() =>
-  [...new Set(issues.value.flatMap((i) => i.labels))].sort().map((l) => ({ label: l, value: l }))
+  [...new Set(shownIssues.value.flatMap((i) => i.labels))].sort().map((l) => ({ label: l, value: l }))
 );
 
 // 詳細面板跟著網址 /issues/:key，重新整理或分享連結都會打開同一張
@@ -173,6 +196,7 @@ function onUpdated(updated: IssueDetail) {
   const idx = issues.value.findIndex((i) => i.key === updated.key);
   if (idx < 0) return;
   const old = issues.value[idx]!;
+  if (updated.status === 'done') keepDone.add(updated.key);
   // 詳細資料不帶 epic_key 與子項目數，保留清單上的（不然這一列會跳到「未分類」）
   issues.value[idx] = { ...old, ...updated, epic_key: old.epic_key, children_total: old.children_total, children_done: old.children_done };
 }
@@ -182,7 +206,7 @@ function onUpdated(updated: IssueDetail) {
 const { grouped, collapsed, toggle: toggleGroup } = useGroupPrefs('iini.issues');
 // 「只看已刪除」不分區塊：已刪除的單不多，而且已刪除的大型工作開不了（使用者決定）
 const showGroups = computed(() => grouped.value && !filters.deleted);
-const groups = computed(() => groupByEpic(issues.value, epics.value).map((g) => ({ ...g, id: groupId(g.key) })));
+const groups = computed(() => groupByEpic(shownIssues.value, epics.value).map((g) => ({ ...g, id: groupId(g.key) })));
 function onDeleted(key: string) {
   issues.value = issues.value.filter((i) => i.key !== key);
   close();
@@ -308,7 +332,7 @@ onBeforeUnmount(offChange);
     <div class="list-heading">
       <div class="heading-copy">
         <h2>工單</h2>
-        <span class="count">共 {{ issues.length }} 張</span>
+        <span class="count">共 {{ shownIssues.length }} 張<template v-if="hiddenDone"> · <button type="button" class="hidden-done" @click="filters.includeDone = true">已隱藏 {{ hiddenDone }} 張已完成</button></template></span>
       </div>
       <n-button v-if="auth.canEdit" type="primary" @click="showCreate = true">新增單</n-button>
     </div>
@@ -324,14 +348,18 @@ onBeforeUnmount(offChange);
         <n-button v-if="auth.canEdit && auth.user" size="small" :type="filters.assignee.includes(auth.user.id) ? 'primary' : 'default'" @click="toggleAssignee(auth.user.id)">指派給我</n-button>
         <n-button size="small" :type="filters.assignee.includes('none') ? 'primary' : 'default'" @click="toggleAssignee('none')">未指派</n-button>
         <n-button size="small" quaternary @click="clearFilters">清除篩選</n-button>
+        <n-button v-if="filters.deleted" size="small" type="warning" secondary @click="filters.deleted = false">正在看已刪除的單．離開</n-button>
+        <label class="done-toggle" :title="doneForcedReason">
+          <n-switch :value="doneIncluded" size="small" :disabled="doneForced" data-testid="done-switch" @update:value="(v: boolean) => (filters.includeDone = v)" />
+          包含已完成
+        </label>
         <label class="group-toggle">
           <n-switch v-model:value="grouped" size="small" :disabled="filters.deleted" data-testid="group-switch" />
           依大型工作分區塊
         </label>
-        <label v-if="auth.isAdmin" class="deleted-toggle">
-          <n-switch v-model:value="filters.deleted" size="small" />
-          只看已刪除
-        </label>
+        <n-dropdown v-if="auth.isAdmin" trigger="click" placement="bottom-end" :options="moreOptions" @select="onMoreSelect">
+          <n-button size="small" quaternary aria-label="更多" data-testid="more-menu">⋯</n-button>
+        </n-dropdown>
       </div>
     </div>
     <span class="mobile-table-hint">表格可左右滑動，查看其他欄位</span>
@@ -374,7 +402,7 @@ onBeforeUnmount(offChange);
       :columns="columns"
       :bordered="false"
       :scroll-x="1030"
-      :data="issues"
+      :data="shownIssues"
       :loading="loading"
       :row-key="(i: IssueSummary) => i.key"
       :row-props="rowProps"
@@ -417,8 +445,10 @@ onBeforeUnmount(offChange);
 .select-filter { flex: 0 1 165px; min-width: 145px; }
 .assignee-filter { flex-basis: 220px; }
 .filter-shortcuts { flex-wrap: wrap; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--iini-border); }
-.deleted-toggle { gap: 6px; margin-left: 12px; font-size: 13px; cursor: pointer; }
-.group-toggle { gap: 8px; margin-left: auto; color: var(--iini-text-muted); font-size: 13px; cursor: pointer; }
+.done-toggle { display: flex; align-items: center; gap: 8px; margin-left: auto; color: var(--iini-text-muted); font-size: 13px; cursor: pointer; }
+.group-toggle { gap: 8px; margin-left: 12px; color: var(--iini-text-muted); font-size: 13px; cursor: pointer; }
+.hidden-done { padding: 0; border: 0; background: none; color: var(--iini-accent); font: inherit; cursor: pointer; }
+.hidden-done:hover { text-decoration: underline; }
 .issue-list :deep(.n-data-table .n-base-selection-label),
 .issue-list :deep(.n-data-table .n-base-selection-tags) { background-color: transparent; }
 .issue-list :deep(.n-data-table .n-base-selection-label:hover) { background-color: var(--iini-sunken); }
@@ -484,8 +514,7 @@ a.group-name:hover {
   .mobile-table-hint { display: block; color: var(--iini-text-muted); font-size: 12px; }
   .search-filter { max-width: none; }
   .select-filter { flex-grow: 1; }
-  .group-toggle { margin-left: 0; }
-  .deleted-toggle { margin-left: 0; }
+  .group-toggle, .done-toggle { margin-left: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .chevron {
