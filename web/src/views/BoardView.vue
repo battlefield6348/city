@@ -4,12 +4,13 @@ import { useRoute, useRouter } from 'vue-router';
 import { NButton, NDrawer, NDrawerContent, NEmpty, NSelect, NSpace, NSpin, NSwitch, useMessage } from 'naive-ui';
 
 import { api } from '@/api/client';
-import { PRIORITY_LABELS, STATUS_LABELS, TYPE_LABELS, hasStoryPoints, type IssueDetail, type IssueStatus, type IssueSummary } from '@/api/issues';
+import { STATUS_LABELS, TYPE_LABELS, hasStoryPoints, type IssueDetail, type IssueStatus, type IssueSummary } from '@/api/issues';
 import { BOARD_COLUMNS, SPRINT_TYPES, daysLeftLabel, type Sprint } from '@/api/sprints';
 import { groupByEpic } from '@/issues/groupByEpic';
 import { groupId, useGroupPrefs } from '@/issues/useGroupPrefs';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
 import PointsBadge from '@/issues/PointsBadge.vue';
+import PriorityTag from '@/issues/PriorityTag.vue';
 import StatusTag from '@/issues/StatusTag.vue';
 import { liftDrag } from '@/issues/liftDrag';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
@@ -232,18 +233,22 @@ onBeforeUnmount(offChange);
                 @dragend="dragging = null"
                 @click="open(c.key)"
               >
-                <div class="summary">{{ c.summary }}</div>
-                <n-space size="small" align="center">
-                  <span class="key">{{ c.key }}</span>
-                  <issue-type-tag :type="c.type" />
-                  <span v-if="c.priority !== 'medium'" class="muted">{{ PRIORITY_LABELS[c.priority] }}</span>
-                  <span v-if="c.children_total" class="muted">子任務 {{ c.children_done }}/{{ c.children_total }}</span>
-                </n-space>
+                <div class="summary" :title="c.summary">{{ c.summary }}</div>
+                <div class="card-meta">
+                  <span class="card-id">
+                    <span class="key">{{ c.key }}</span>
+                    <issue-type-tag :type="c.type" />
+                  </span>
+                  <span v-if="c.children_total" class="muted card-sub" title="子任務完成數／總數">子任務 {{ c.children_done }}/{{ c.children_total }}</span>
+                </div>
                 <div class="card-foot">
                   <div class="assignee muted">
                     <issue-assignee-select :issue-key="c.key" :assignee-id="c.assignee_id" :saving="savingAssignee.has(c.key)" @change="(id) => setAssignee(c, id)" />
                   </div>
-                  <points-badge :points="c.story_points" :applicable="hasStoryPoints(c.type)" />
+                  <span class="card-foot-meta">
+                    <priority-tag v-if="c.priority !== 'medium'" :priority="c.priority" />
+                    <points-badge :points="c.story_points" :applicable="hasStoryPoints(c.type)" />
+                  </span>
                 </div>
               </div>
             </div>
@@ -358,6 +363,9 @@ onBeforeUnmount(offChange);
 }
 .card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .card-foot .assignee { flex: 1; min-width: 0; }
+/* 負責人選單預設固定 140px，卡片頁腳右邊還有優先度與點數，放不下會互相壓到；卡片裡讓它跟著剩餘空間縮小（名稱超出顯示省略號） */
+.card-foot .assignee :deep(.assignee-editor) { width: 100%; min-width: 0; }
+.card-foot-meta { display: flex; flex: none; align-items: center; gap: 6px; }
 .card {
   background: var(--iini-card);
   border-radius: 4px;
@@ -368,9 +376,19 @@ onBeforeUnmount(offChange);
   flex-direction: column;
   gap: 6px;
 }
+/* 看板卡片固定三區（Jira 式）：標題最多三行、單號與類型一排、頁腳一排，每一排都不換行，卡片高度才穩定 */
 .summary {
   font-size: 14px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
+.card-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.card-id { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.card-sub { flex: none; white-space: nowrap; }
 .key {
   font-family: monospace;
   font-size: 12px;

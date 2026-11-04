@@ -9,7 +9,7 @@
 | 要顯示 | 用這個 | 備註 |
 | --- | --- | --- |
 | 工單狀態標籤 | `StatusTag`（props `status`、`size`、`bordered`） | 顏色與名稱的來源是 `issueMeta.ts`，不要自己對應 |
-| 工單優先度標籤 | `PriorityTag` | 同上；看板卡片目前刻意只用文字（`PRIORITY_LABELS`），沒換 |
+| 工單優先度標籤 | `PriorityTag` | 同上；看板卡片也用它（S67，放頁腳右側，非 Medium 才顯示） |
 | 狀態、優先度的名稱（選項、純文字） | `STATUS_LABELS`／`PRIORITY_LABELS`（`toOptions(...)`） | 從 `@/api/issues` 匯入，實際定義在 `issueMeta.ts` |
 | 工單類型 | `IssueTypeTag` | |
 | 點數 | `PointsBadge` | 大型工作傳 `:applicable="hasStoryPoints(type)"` |
