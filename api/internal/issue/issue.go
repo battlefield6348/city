@@ -120,6 +120,16 @@ func jsonBytes(src any, what string) (b []byte, isNull bool, err error) {
 // IDList 是清單查詢聚合出來的帳號 id 陣列（jsonb），只用來掃描，不存進資料表。
 type IDList []int64
 
+// Value 讓 gorm 認得它是資料庫型別：只有 Scan 沒有 Value 的話，gorm 解析 row 結構時每個請求都會記一筆
+// `[error] failed to parse field: ChildAssigneeIDs, error: unsupported data type`（S78 起，掃描結果照樣正確，只是每次列表都洗 log）。
+func (l IDList) Value() (driver.Value, error) {
+	if l == nil {
+		l = IDList{}
+	}
+	b, err := json.Marshal([]int64(l))
+	return string(b), err
+}
+
 func (l *IDList) Scan(src any) error {
 	b, isNull, err := jsonBytes(src, "idlist")
 	if err != nil {
