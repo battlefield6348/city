@@ -7,7 +7,7 @@
 - `label.go`：`Colors`（可選色票 id：blue、sky、teal、green、lime、purple、indigo、pink、brown、gray；**不含橘與紅**，醒目只給「待確認」一個標籤，一般標籤才不會看起來像它）；`Register(g, db)` 掛
   - `GET /colors`：`{名稱: 色票 id}`，只有設過的
   - `PUT /colors`：body `{"name", "color"}`；名稱去前後空白、1 到 50 個字（跟工單標籤的上限一致）；`color` 為 `null` 刪掉那一列（回到預設灰色，清沒設過的也回 200）；不在 `Colors` 裡回 400；同名再設是覆蓋（`ON CONFLICT`）
-  - `POST /rename`（S60）：body `{"from","to"}`；一次改掉**所有**工單（含已刪除的，救回時才不會冒出舊名稱）上的標籤，順序不變、同一張單上改完重複的只留一個（單一 `UPDATE` 用 `jsonb_array_elements_text … WITH ORDINALITY`），`updated_at` 不動；`label_colors` 的顏色列跟著搬到新名稱（`to` 殘留的舊顏色列先清掉，標籤沒人用時顏色列不會刪，不然沒設過顏色的標籤改名後會憑空繼承；`from` 沒設顏色時 `to` 就是沒顏色）；回 `{from,to,updated}`。`to` 在未刪除的單上已存在回 409（使用者決定擋下、不自動合併）；`from` 或 `to` 是「待確認」（改成它等於把這些單全標成待確認，UI 之後回不去）、新舊相同、名稱空白或超過 50 個字回 400；沒有單在用 `from` 回 404。`reserved` 常數 = 「待確認」要跟前端 `sprints/filter.ts` 的 `NEEDS_CONFIRM` 一致
+  - `POST /rename`（S60）：body `{"from","to"}`；一次改掉**所有**工單（含已刪除的，救回時才不會冒出舊名稱）上的標籤，順序不變、同一張單上改完重複的只留一個（單一 `UPDATE` 用 `jsonb_array_elements_text … WITH ORDINALITY`），`updated_at` 不動；`label_colors` 的顏色列跟著搬到新名稱（用 GORM 的 `Delete`／`UpdateColumns`，同一個 transaction；`to` 殘留的舊顏色列先清掉，標籤沒人用時顏色列不會刪，不然沒設過顏色的標籤改名後會憑空繼承；`from` 沒設顏色時 `to` 就是沒顏色）；回 `{from,to,updated}`。`to` 在未刪除的單上已存在回 409（使用者決定擋下、不自動合併）；`from` 或 `to` 是「待確認」（改成它等於把這些單全標成待確認，UI 之後回不去）、新舊相同、名稱空白或超過 50 個字回 400；沒有單在用 `from` 回 404。`reserved` 常數 = 「待確認」要跟前端 `sprints/filter.ts` 的 `NEEDS_CONFIRM` 一致
 - `label_test.go`：設定／覆蓋／清除、名稱與色票驗證、檢視者唯讀（403）與沒登入（401）、改名（跨單、順序與顏色保留、409／400／404／403、已刪除的單一起改且去重）（測試 DB `iini_test_label`）
 
 ## 慣例與約束
