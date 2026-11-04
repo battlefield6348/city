@@ -1372,4 +1372,5 @@ S66 盤點後留下的最後一項：列表類畫面為了欄位上下對齊把�
 - 模型（同日使用者要求找模型）：Poly Pizza 搜不到手持的，用「Gatelng Gun Turret」by Zsky（CC-BY 3.0，https://poly.pizza/m/T8ofhRSenf）`minigun.glb`，`GUN_MODELS.drop` 拿掉底座、支架、彈箱節點只留槍（`fitGun` 照名字開頭比對），`yaw` π/2；又粗又高，第一人稱再乘 `VIEW_SHRINK` 0.6；方塊版留著當載入前的樣子與縮放外框
 - 畫面：沒有彈匣的只顯示「∞」
 - 驗證：前端 `npm test`、`npm run build`；Chromium 遊玩模式實測進城就有火神機砲、對車流的車連打第 10 發燒黑、對機場停著的飛機第 20 發墜毀爆炸，彈數一直是 ∞；第一、第三人稱截圖看模型槍管朝前、沒有底座
+- 換模型（2026-11-04，使用者指定）：火箭筒換 CreativeTrio「Bazooka」（CC0，`bazooka.glb`，取代 `rpg.glb`；模型只有一塊，`GUN_MODELS.tip` 0.2 在 `fitGun` 把前面的彈頭切出來給換彈動畫）、狙擊槍換 Quaternius「Sniper Rifle」（CC0，`sniper.glb`，取代 `awp.glb`）；截圖確認槍口朝前、換彈時彈頭掉出去
 - shortcut：傷害只記在開槍的人那邊，兩個人一起打不合併；警用直升機原本步槍、手槍打不到（只有火箭），現在所有槍都打得到機身、只有火神機砲打得爆

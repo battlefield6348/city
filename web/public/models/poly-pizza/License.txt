@@ -16,8 +16,8 @@
 - 武器（使用者要求全部換成 Poly Pizza；載入後轉成槍管朝前、縮到遊戲裡的長度）：
   - pistol.glb：「Pistol」by Zsky — https://poly.pizza/m/3To2e7sKmO（CC-BY 3.0）
   - m4.glb：「M4 Carbine」by AdamKokrito — https://poly.pizza/m/vx8dQfkzNM（CC-BY 3.0，步槍）
-  - awp.glb：「AWP Sniper」by Kyler Swanson — https://poly.pizza/m/fKsTWWhSkqt（CC-BY 3.0，狙擊槍）
-  - rpg.glb：「RPG Launcher」by austincford — https://poly.pizza/m/2qqg9SbrsZ（CC-BY 3.0，火箭筒）
+  - sniper.glb：「Sniper Rifle」by Quaternius — https://poly.pizza/m/TKaBjAEofL（CC0，不用標示作者；狙擊槍，2026-11-04 使用者換掉 AWP）
+  - bazooka.glb：「Bazooka」by CreativeTrio — https://poly.pizza/m/eJNzLpBsEt（CC0，不用標示作者；火箭筒，模型只有一塊，載入時把前面的彈頭切出來給換彈動畫用）
   - knife.glb：「Knife」by Quaternius — https://poly.pizza/m/N9bfPFP1hr（CC0，不用標示作者）
   - grenade.glb：「Hand Grenade」by CreativeTrio — https://poly.pizza/m/YWhHlmKOtx（CC0，不用標示作者）
   - minigun.glb：「Gatelng Gun Turret」by Zsky — https://poly.pizza/m/T8ofhRSenf（CC-BY 3.0，火神機砲；載入時拿掉底座、支架、彈箱，只用槍）

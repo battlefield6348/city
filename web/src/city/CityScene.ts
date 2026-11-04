@@ -18,7 +18,7 @@ import { blockers, clearDistance, grow, landingSpot, moveWithin, PLAYER_RADIUS, 
 import { cushions, door, DOOR_RANGE, helipadBuilding, landing, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
 import { grounded, HELI_SPEED, LAND_GAP, stepHeli, type HeliState } from './heli';
 import { heliKit, makeHeli, makeHelipad, type HeliKit, type HeliModel } from './heliModel';
-import { disposeParts, fitMatrix, type ModelPart } from './kitModel';
+import { disposeParts, fitMatrix, splitTriangles, type ModelPart } from './kitModel';
 import { boxMinus, inTrench, inUnderNode, trenchBoxes, TRENCH_LEN, UNDER_DEPTH, underpassesFor, underpassHeight, underpassWalls, type Underpass } from './underpass';
 import type { Airport } from './airport';
 import { PLAY } from '@/play';
@@ -499,11 +499,12 @@ const MAG_DROP = 0.08; // 彈匣掉多遠（槍自己的座標，放大前）
 // 武器模型（使用者挑的 Poly Pizza 模型，作者見 License.txt）：檔名、繞 y／z 轉多少讓槍管（刀尖）朝 +x、哪個節點是彈匣（換彈時掉出去）；
 // 手槍、狙擊槍的模型彈匣沒分開，換彈只翻槍；手榴彈整顆就是彈匣
 // drop：不要的節點（名字開頭比對；火神機砲是砲塔模型，拿掉底座、支架、彈箱只留槍）
-const GUN_MODELS: Record<HeldKind, { file: string; yaw?: number; roll?: number; mag?: string; drop?: string[] }> = {
+// tip：模型只有一塊、彈頭沒分開時，槍口那端多長（占全長幾成）切出來當彈匣
+const GUN_MODELS: Record<HeldKind, { file: string; yaw?: number; roll?: number; mag?: string; drop?: string[]; tip?: number }> = {
   pistol: { file: 'pistol', yaw: -Math.PI / 2 },
   rifle: { file: 'm4', mag: 'Mag' },
-  sniper: { file: 'awp', yaw: -Math.PI / 2 },
-  rocket: { file: 'rpg', yaw: -Math.PI / 2, mag: 'Rocket' },
+  sniper: { file: 'sniper' },
+  rocket: { file: 'bazooka', yaw: -Math.PI / 2, mag: 'tip', tip: 0.2 },
   knife: { file: 'knife', roll: -Math.PI / 2 },
   grenade: { file: 'grenade', mag: 'Hand_grenade' },
   minigun: { file: 'minigun', yaw: Math.PI / 2, drop: ['Base1', 'Middle', 'AmmoBox'] }
@@ -512,15 +513,23 @@ let gunKit: Partial<Record<HeldKind, KitMesh[]>> = {}; // 載好的模型已轉�
 
 // 轉正並縮到方塊版的外框：長度照 x、中心對齊，握把、槍口位置跟原本差不多（HELD_OFFSET、VIEW_OFFSET 不用改）
 function fitGun(gun: HeldKind, all: KitMesh[]): KitMesh[] {
-  const { yaw = 0, roll = 0, drop = [] } = GUN_MODELS[gun];
+  const { yaw = 0, roll = 0, drop = [], tip } = GUN_MODELS[gun];
   const unwanted = (m: KitMesh) => drop.some((d) => m.name?.startsWith(d));
   for (const m of all) if (unwanted(m)) m.geo.dispose();
-  const meshes = all.filter((m) => !unwanted(m));
+  let meshes = all.filter((m) => !unwanted(m));
   const rot = new THREE.Matrix4().makeRotationZ(roll).multiply(new THREE.Matrix4().makeRotationY(yaw));
   const box = new THREE.Box3();
   for (const m of meshes) {
     m.geo.applyMatrix4(rot).computeBoundingBox();
     box.union(m.geo.boundingBox!);
+  }
+  if (tip) {
+    const cut = box.max.x - tip * (box.max.x - box.min.x);
+    meshes = meshes.flatMap((m) => {
+      const [rest, front] = splitTriangles(m.geo, (a, b, c) => Math.min(a.x, b.x, c.x) > cut);
+      m.geo.dispose();
+      return [{ ...m, geo: rest }, { ...m, name: 'tip', geo: front }];
+    });
   }
   const target = new THREE.Box3();
   for (const [w, h, d, x, y] of GUN_PARTS[gun]) target.union(new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(x, y, 0), new THREE.Vector3(w, h, d)));
