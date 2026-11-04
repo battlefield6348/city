@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router';
 
 import { useAuthStore } from '@/stores/auth';
+import { isChunkLoadError, shouldReload } from './chunkReload';
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -47,6 +48,28 @@ router.beforeEach(async (to) => {
     return { name: 'home' };
   }
   return true;
+});
+
+// 頁面開很久、期間重新部署過，點導覽會因為舊版程式檔不見而沒反應：整頁重新載入到要去的網址（見 chunkReload.ts）
+const RELOAD_KEY = 'iini.chunkReload';
+router.onError((error, to) => {
+  if (!isChunkLoadError(error)) return;
+  // 記得上次重新載入的時間是唯一的防無限重新載入保護：讀或寫 sessionStorage 任何一個失敗（私密模式、封鎖網站資料）
+  // 就不自動重新載入——寧可維持「點了沒反應」，也不要伺服器真的壞掉時一直重新載入
+  let last: number | null = null;
+  try {
+    const saved = sessionStorage.getItem(RELOAD_KEY);
+    last = saved === null ? null : Number(saved);
+  } catch {
+    return;
+  }
+  if (!shouldReload(Date.now(), last)) return; // 剛重新載入過還是失敗：伺服器有別的問題，不要一直重新載入
+  try {
+    sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
+  } catch {
+    return;
+  }
+  window.location.assign(to.fullPath);
 });
 
 export default router;
