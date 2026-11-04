@@ -161,25 +161,12 @@ WHERE labels @> ?::jsonb`, from, to, string(fromJSON))
 				return res.Error
 			}
 			updated = res.RowsAffected
-			// 新名稱殘留的舊顏色（標籤沒人用時顏色列不會刪）要清掉，不然沒設過顏色的標籤改名後會憑空有色
-			if err := tx.Where("name = ?", to).Delete(&labelColor{}).Error; err != nil {
+			// 顏色跟著走：新名稱殘留的舊顏色先清掉（標籤沒人用時顏色列不會刪，不然沒設過顏色的標籤改名後會憑空有色），
+			// 再把舊名稱的顏色列（有設才有）改名成新名稱
+			if err := tx.Exec(`DELETE FROM label_colors WHERE name = ?`, to).Error; err != nil {
 				return err
 			}
-			// 顏色跟著走：原本有設就搬給新名稱
-			var old labelColor
-			if err := tx.Where("name = ?", from).Limit(1).Find(&old).Error; err != nil {
-				return err
-			}
-			if old.Name != "" {
-				if err := tx.Clauses(clause.OnConflict{
-					Columns:   []clause.Column{{Name: "name"}},
-					DoUpdates: clause.Assignments(map[string]any{"color": old.Color, "updated_at": gorm.Expr("now()")}),
-				}).Create(&labelColor{Name: to, Color: old.Color}).Error; err != nil {
-					return err
-				}
-				return tx.Where("name = ?", from).Delete(&labelColor{}).Error
-			}
-			return nil
+			return tx.Exec(`UPDATE label_colors SET name = ?, updated_at = now() WHERE name = ?`, to, from).Error
 		})
 		switch {
 		case err != nil:

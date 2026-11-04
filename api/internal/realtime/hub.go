@@ -301,8 +301,8 @@ func (h *Hub) Middleware() gin.HandlerFunc {
 		if c.Request.Method == http.MethodGet || c.Writer.Status() >= 400 {
 			return
 		}
-		res := resourceOf(c.FullPath())
-		if res == "" {
+		resources := resourcesOf(c.FullPath())
+		if len(resources) == 0 {
 			return
 		}
 		origin := c.GetHeader("X-Client-Id")
@@ -326,13 +326,30 @@ func (h *Hub) Middleware() gin.HandlerFunc {
 		if len(keys) == 0 {
 			keys = []string{""}
 		}
+		// 第一個是主要資源（照單號各發一則）；其餘是同一個請求順便影響的資源，不帶單號各發一則
 		for _, k := range keys {
-			h.Publish(Event{Type: "changed", Resource: res, Key: k, Origin: origin})
+			h.Publish(Event{Type: "changed", Resource: resources[0], Key: k, Origin: origin})
 		}
-		if c.FullPath() == "/api/labels/rename" {
-			h.Publish(Event{Type: "changed", Resource: "labels", Origin: origin})
+		for _, extra := range resources[1:] {
+			h.Publish(Event{Type: "changed", Resource: extra, Origin: origin})
 		}
 	}
+}
+
+// pathResources：一個請求影響不只一種資料的路由，直接列出要通知的資源（第一個是主要資源）。
+// 標籤改名（S60）改的是所有工單上的標籤字串，畫面要重抓單（issues），顏色那列也跟著搬（labels）。
+var pathResources = map[string][]string{
+	"/api/labels/rename": {"issues", "labels"},
+}
+
+func resourcesOf(path string) []string {
+	if r, ok := pathResources[path]; ok {
+		return r
+	}
+	if r := resourceOf(path); r != "" {
+		return []string{r}
+	}
+	return nil
 }
 
 // resourceOf 依路由樣板判斷是哪種資料；登入、改密碼這類不影響畫面的不通知。
@@ -344,9 +361,6 @@ func resourceOf(path string) string {
 		return "attachments"
 	case strings.HasSuffix(path, "/links") || strings.Contains(path, "/links/"):
 		return "links"
-	case path == "/api/labels/rename":
-		// 標籤改名（S60）改的是所有工單上的標籤字串，畫面要重抓單；顏色那列跟著走，由 Middleware 另發 labels
-		return "issues"
 	case strings.HasPrefix(path, "/api/issues"):
 		return "issues"
 	case strings.HasPrefix(path, "/api/sprints"):

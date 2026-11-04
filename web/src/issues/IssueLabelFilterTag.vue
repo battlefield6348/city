@@ -13,6 +13,5 @@ const emit = defineEmits<{ select: [label: string] }>();
 .label-filter-tag { display: inline-flex; align-items: center; max-width: 160px; padding: 0; border: 0; border-radius: 3px; background: transparent; cursor: pointer; vertical-align: middle; }
 .label-filter-tag:hover { filter: brightness(.93); }
 .label-filter-tag:focus-visible { outline: 2px solid var(--iini-accent); outline-offset: 2px; }
-.label-filter-tag :deep(.n-tag) { max-width: 100%; cursor: pointer; }
-.label-filter-tag :deep(.n-tag__content) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.label-filter-tag :deep(.n-tag) { cursor: pointer; }
 </style>

@@ -1316,3 +1316,11 @@ S66 盤點時留下的缺口：單清單與 Backlog 各複製一份篩選列的 
 - **已修**：`keepDone` 只加不刪（改回非 Done 要移除）；標籤下拉的選項改成取自載入的全部單再加上已選的標籤（選的標籤其單全是已完成被隱藏時選項會消失）；已刪除檢視持久化後重新整理，「包含已完成」被強制開啟且停用卻沒有說明，補上說明文字；`IssueStatusMenu` 的無障礙名稱直接取 `STATUS_LABELS[status]`，未知狀態會變成「undefined」，改走 `statusMeta()`；Backlog 留下空的 `@media` 區塊、`.row--done` 的註解插在「待確認」註解與 `.row--confirm` 之間；`.deleted-toggle` 已不存在的選擇器
 - **不改**：`useFilterPrefs` 在 `auth.user` 未載入時 key 會不一致——路由守衛 `beforeEach` 會先 `await auth.ensureUser()`，頁面載入時 user 一定已經有了，這個行為舊程式就是這樣，沒有實際發生的路徑；Backlog 區塊永遠用不到 `.row--done`（Backlog 區塊本來就濾掉已完成），無害的樣式，兩處排序規則分開寫是因為 Backlog 區塊不需要沉底；`has(STATUS_LABELS, v)` 把未知狀態從還原的篩選丟掉是對的，因為下拉選項裡沒有它
 
+### S59 到 S70 簡化（`/simplify` 四個角度）
+
+`code-simplifier` 這台機器沒有，改用內建的 `simplify`（重用、簡化、效率、根因深度四個角度各一個審查，只回報、由主流程去重後修）。範圍 `97e6c26..HEAD` 的前端與後端（不含城市頁、文件、測試）。
+
+- **已修（不改行為）**：`IssueLabelsSelect` 的 `available` 與 `counts` 是同一份資料，合併成只存 `counts`、`available` 由它推出；`create()` 第二個永遠不成立的 guard；`issueMeta.ts` 多餘的 `Meta`／`TagTone` export；`labelColorVars` 每個色票只建一次物件、tiny 圓角 override 改模組常數；標籤的 `max-width` 與省略號收進 `IssueLabelTag`（使用端不再各補一份 `:deep`）；`hub.go` 改名的特例改成 `pathResources` 對照表（路徑只出現一次，補測試鎖住「改名同時發 issues 與 labels」）；改名成功後前端在本地搬顏色、不再多打一次 `GET /labels/colors`；後端改名的顏色搬移縮成 `DELETE` 加 `UPDATE` 兩個語句；`useFilterPrefs` 與 `useGroupPrefs` 共用 `safeStorage`；標籤長度 50 抽成 `MAX_LABEL_LEN`
+- **刻意不做**（會改行為或範圍太大）：每個標籤實例掛載都呼叫 `ensure()`（要加失敗節流會改變失敗後的重試行為）；看板卡片的負責人選單改成點了才展開（S67 的取捨，會改互動）；詳情頁用一串 `:deep` 對齊各種控制項（要碰 3 到 4 個元件並做視覺回歸，記為已知債務）；`labelColors` 與 `people` 兩個 store 的載入樣板合併（要動全站共用的 people store）；兩個篩選還原函式共用解析小工具（只省幾行，兩邊語意又不同）
+- 驗證：前端 `npm test`（385 項）、`npm run build`；後端 `go vet`、`go test ./internal/label/... ./internal/realtime/...`；Chromium 在單清單與 Backlog 各截 8 張與 S70 之前的基準逐像素比對，差異只有頁首右上角臨時帳號的顯示名稱；量到 Backlog 的 tiny 標籤圓角 4px、浮層裡的小標籤 5px、`max-width` 100% 與省略號都在
+

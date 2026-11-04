@@ -1,22 +1,8 @@
 import { ref, watch } from 'vue';
+import { readStore, writeStore } from './safeStorage';
 
 // 看板與單清單共用的「依大型工作分區塊」偏好：開關與收合記在這個瀏覽器的 localStorage
 // （`<prefix>.groupByEpic`、`<prefix>.collapsed`）。存的值壞了就當沒存，不能讓頁面掛掉。
-
-const readStore = (k: string) => {
-  try {
-    return localStorage.getItem(k);
-  } catch {
-    return null;
-  }
-};
-const writeStore = (k: string, v: string) => {
-  try {
-    localStorage.setItem(k, v);
-  } catch {
-    // 存不了只是重新整理後回到預設
-  }
-};
 
 function readCollapsed(k: string): string[] {
   try {

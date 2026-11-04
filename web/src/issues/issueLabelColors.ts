@@ -23,6 +23,9 @@ export function resolveLabelColor(label: string, custom: Record<string, string>)
   return isLabelColor(set) ? set : DEFAULT_LABEL_COLOR;
 }
 
-export function labelColorVars(id: LabelColorId) {
-  return { color: `var(--iini-label-${id}-bg)`, textColor: `var(--iini-label-${id}-fg)`, borderColor: 'transparent' };
-}
+// 每個色票只建一次物件：標籤很多的頁面，每個標籤每次 render 都新建物件會讓 naive-ui 重算樣式
+const COLOR_VARS = Object.fromEntries(
+  LABEL_PALETTE.map((id) => [id, { color: `var(--iini-label-${id}-bg)`, textColor: `var(--iini-label-${id}-fg)`, borderColor: 'transparent' }])
+) as Record<LabelColorId, { color: string; textColor: string; borderColor: string }>;
+
+export const labelColorVars = (id: LabelColorId) => COLOR_VARS[id];

@@ -4,6 +4,9 @@ import { SPRINT_TYPES } from '@/api/sprints';
 // 開單時標註「需求還沒確認」用的標籤（iini-story 的格式），Backlog 會特別標出來
 export const NEEDS_CONFIRM = '待確認';
 
+// 每個標籤最多幾個字（跟後端 issue.NormalizeLabels、label.maxNameLen 一致）
+export const MAX_LABEL_LEN = 50;
+
 export function needsConfirm(labels: string[]): boolean {
   return labels.includes(NEEDS_CONFIRM);
 }
@@ -58,7 +61,7 @@ export function parseBacklogFilter(raw: unknown): BacklogFilter {
   out.types = list(s.types).filter((v): v is IssueType => (SPRINT_TYPES as readonly unknown[]).includes(v));
   out.statuses = list(s.statuses).filter((v): v is IssueStatus => typeof v === 'string' && Object.prototype.hasOwnProperty.call(STATUS_LABELS, v));
   out.assignee = list(s.assignee).filter((v): v is number | 'me' | 'none' => v === 'me' || v === 'none' || (typeof v === 'number' && Number.isSafeInteger(v) && v > 0));
-  out.labels = list(s.labels).filter((v): v is string => typeof v === 'string' && v.length > 0 && [...v].length <= 50);
+  out.labels = list(s.labels).filter((v): v is string => typeof v === 'string' && v.length > 0 && [...v].length <= MAX_LABEL_LEN);
   return out;
 }
 

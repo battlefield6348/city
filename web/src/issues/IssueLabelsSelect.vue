@@ -4,7 +4,7 @@ import { NInput, NPopover, NTag, useMessage, type InputInst } from 'naive-ui';
 import { api } from '@/api/client';
 import { notifyLocalChange } from '@/realtime';
 import type { IssueSummary } from '@/api/issues';
-import { NEEDS_CONFIRM } from '@/sprints/filter';
+import { MAX_LABEL_LEN, NEEDS_CONFIRM } from '@/sprints/filter';
 import { useLabelColorsStore } from '@/stores/labelColors';
 import IssueLabelTag from './IssueLabelTag.vue';
 import { LABEL_COLOR_NAMES, LABEL_PALETTE, labelColorVars } from './issueLabelColors';
@@ -12,7 +12,6 @@ import { LABEL_COLOR_NAMES, LABEL_PALETTE, labelColorVars } from './issueLabelCo
 const props = defineProps<{ value: string[]; disabled?: boolean; saving?: boolean }>();
 const emit = defineEmits<{ change: [labels: string[]]; renamed: [from: string, to: string] }>();
 const message = useMessage();
-const available = ref<string[]>([]);
 const loading = ref(false);
 const open = ref(false);
 const colorStore = useLabelColorsStore();
@@ -24,7 +23,9 @@ const nameDraft = ref('');
 const renameError = ref('');
 const confirmRename = ref(false);
 const renaming = ref(false);
+// 目前每個標籤有幾張單用（開浮層時從 /issues 彙整）；key 就是候選標籤，所以不另外存一份清單
 const counts = ref(new Map<string, number>());
+const available = computed(() => [...counts.value.keys()]);
 // 選單在捲動清單底部展開時會被裁掉：展開或出現確認區後，把那一列（含選單）捲到看得見
 let menuRow: HTMLElement | null = null;
 async function revealMenu() {
@@ -45,7 +46,7 @@ function askRename(label: string) {
   renameError.value = '';
   confirmRename.value = false;
   if (!to || to === label) return;
-  if ([...to].length > 50) { renameError.value = '每個標籤最多 50 個字'; return; }
+  if ([...to].length > MAX_LABEL_LEN) { renameError.value = `每個標籤最多 ${MAX_LABEL_LEN} 個字`; return; }
   if (allLabels.value.includes(to)) { renameError.value = `已經有「${to}」這個標籤，請改用別的名稱`; return; }
   confirmRename.value = true;
   void revealMenu();
@@ -56,7 +57,6 @@ async function doRename(from: string) {
   renaming.value = true;
   try {
     const updated = await colorStore.rename(from, to);
-    available.value = available.value.map((l) => (l === from ? to : l));
     const next = new Map(counts.value);
     next.set(to, next.get(from) ?? updated);
     next.delete(from);
@@ -106,7 +106,6 @@ async function updateOpen(show: boolean) {
     // 不帶列表篩選，取得所有未刪除工單上使用中的標籤，包含其他成員建立的標籤。
     const issues = await api<IssueSummary[]>('GET', '/issues');
     if (!disposed) {
-      available.value = [...new Set(issues.flatMap(issue => issue.labels))];
       const map = new Map<string, number>();
       for (const issue of issues) for (const l of issue.labels) map.set(l, (map.get(l) ?? 0) + 1);
       counts.value = map;
@@ -124,13 +123,12 @@ function toggle(label: string) {
     return;
   }
   if (props.value.length >= 20) { message.warning('標籤最多 20 個'); return; }
-  if ([...label].length > 50) { message.warning('每個標籤最多 50 個字'); return; }
+  if ([...label].length > MAX_LABEL_LEN) { message.warning(`每個標籤最多 ${MAX_LABEL_LEN} 個字`); return; }
   emit('change', [...props.value, label]);
 }
 // Enter：沒有同名標籤就建立；已有同名標籤就切換它（選取或取消）
 function create() {
   if (!query.value || props.saving) return;
-  if (!canCreate.value && !allLabels.value.includes(query.value)) return;
   toggle(query.value);
 }
 </script>
@@ -233,6 +231,4 @@ function create() {
 .label-check { flex: none; width: 20px; margin-left: auto; text-align: center; color: var(--iini-text-muted); }
 .label-create { border-top: 1px solid var(--iini-border); border-radius: 0; }
 .labels-empty { padding: 8px; }
-.labels-menu :deep(.n-tag), .labels-trigger :deep(.n-tag) { max-width: 100%; }
-.labels-menu :deep(.n-tag__content), .labels-trigger :deep(.n-tag__content) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

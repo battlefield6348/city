@@ -105,6 +105,41 @@ func TestColorChangeNotifiesUsers(t *testing.T) {
 	}
 }
 
+// 標籤改名一個請求影響兩種資料：主要是 issues（所有單的標籤字串變了），顏色那列也搬了所以另發 labels
+func TestLabelRenameNotifiesIssuesAndLabels(t *testing.T) {
+	e := testutil.NewEnv(t, "realtime")
+	e.SeedUser("ruby", "ruby-pass", user.RoleMember)
+	token := e.Login("ruby", "ruby-pass")
+	srv := httptest.NewServer(e.R)
+	defer srv.Close()
+	if w := e.Do("POST", "/api/issues", token, map[string]any{"type": "story", "summary": "A", "labels": []string{"舊名"}}); w.Code != http.StatusCreated {
+		t.Fatalf("建立單失敗 %d: %s", w.Code, w.Body)
+	}
+	conn := dial(t, srv)
+	conn.WriteJSON(map[string]string{"type": "auth", "token": token})
+	if ev, err := read(t, conn); err != nil || ev.Type != "ready" {
+		t.Fatalf("應收到 ready，實際 %+v %v", ev, err)
+	}
+	req, _ := http.NewRequest("POST", srv.URL+"/api/labels/rename", strings.NewReader(`{"from":"舊名","to":"新名"}`))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Client-Id", "tab-2")
+	if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != http.StatusOK {
+		t.Fatalf("改名應回 200，實際 %v %v", res, err)
+	}
+	got := map[string]bool{}
+	for range 2 {
+		ev, err := read(t, conn)
+		if err != nil || ev.Type != "changed" || ev.Origin != "tab-2" {
+			t.Fatalf("應收到帶 origin 的變更通知，實際 %+v %v", ev, err)
+		}
+		got[ev.Resource] = true
+	}
+	if !got["issues"] || !got["labels"] {
+		t.Fatalf("改名應同時通知 issues 與 labels，實際 %v", got)
+	}
+}
+
 // 沒登入或 token 錯的連線會被關掉，收不到任何變更
 func TestUnauthenticatedRejected(t *testing.T) {
 	e := testutil.NewEnv(t, "realtime")

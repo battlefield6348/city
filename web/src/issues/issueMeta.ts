@@ -4,9 +4,9 @@
 import type { IssuePriority, IssueStatus } from '@/api/issues';
 
 /** naive-ui 標籤的語意色（NTag 的 type）；這裡只用得到這幾種。 */
-export type TagTone = 'default' | 'info' | 'warning' | 'success' | 'error';
+type TagTone = 'default' | 'info' | 'warning' | 'success' | 'error';
 
-export interface Meta {
+interface Meta {
   label: string;
   tone: TagTone;
 }
