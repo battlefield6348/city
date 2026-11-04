@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Building, District } from './layout';
-import { FLOOR_HEIGHT, MODELS, doorSide, pickModel } from './model';
+import { FLOOR_HEIGHT, MODELS, STACKS, doorSide, pickModel, stackedSize } from './model';
 
 function building(key: string, floors: number, builtFloors: number, size = 2): Building {
   return {
@@ -62,7 +62,19 @@ describe('pickModel', () => {
   it('高度等於蓋好的層數 × 層高（藍圖樓層接在上面），超過最高摩天樓也一樣', () => {
     for (const f of [1, 2, 3, 7, 13, 17]) {
       const p = pickModel(building('IINI-7', f + 2, f), 's')!;
-      expect(MODELS[p.model]!.height * p.sy).toBeCloseTo(f * FLOOR_HEIGHT);
+      expect(stackedSize(p).height * p.sy).toBeCloseTo(f * FLOOR_HEIGHT);
+    }
+  });
+
+  it('超過最高那款就疊標準層，不把模型拉長', () => {
+    for (const f of [14, 30, 50]) {
+      for (const key of ['IINI-1', 'IINI-2', 'IINI-3']) {
+        const p = pickModel(building(key, f, f), 's')!;
+        expect(STACKS[p.model]).toBeDefined();
+        expect(MODELS[p.model]!.floors + p.extra).toBe(f);
+        // 垂直縮放不超過整棟模型平常的比例（約 2 倍；原本 50 層拉到約 4 倍）
+        expect(p.sy / p.sx).toBeLessThan(2);
+      }
     }
   });
 

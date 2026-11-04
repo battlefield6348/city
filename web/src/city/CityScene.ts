@@ -7,7 +7,7 @@ import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRe
 
 import type { IssueStatus, IssueType } from '@/api/issues';
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
-import { DOOR_DIR, FLOOR_HEIGHT, MODELS, doorSide, pickModel, type Kit as ModelKit, type Side } from './model';
+import { DOOR_DIR, FLOOR_HEIGHT, MODELS, STACKS, doorSide, pickModel, type Kit as ModelKit, type Side } from './model';
 import { lampPosts, LOT_PAD, ROAD, ROADSIDE, type Building, type CityLayout, type District, type SignalPost } from './layout';
 import { AVATARS, avatarModelUrl, type Avatar } from './avatars';
 import { addCar, carPose, carUnder, createTraffic, LANE_OFFSET, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
@@ -18,7 +18,7 @@ import { blockers, clearDistance, grow, landingSpot, moveWithin, PLAYER_RADIUS, 
 import { cushions, door, DOOR_RANGE, helipadBuilding, landing, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
 import { grounded, HELI_SPEED, LAND_GAP, stepHeli, type HeliState } from './heli';
 import { heliKit, makeHeli, makeHelipad, type HeliKit, type HeliModel } from './heliModel';
-import { disposeParts, fitMatrix, splitTriangles, type ModelPart } from './kitModel';
+import { disposeParts, fitMatrix, sliceY, splitTriangles, type ModelPart } from './kitModel';
 import { boxMinus, inTrench, inUnderNode, trenchBoxes, TRENCH_LEN, UNDER_DEPTH, underpassesFor, underpassHeight, underpassWalls, type Underpass } from './underpass';
 import { RUNWAY_LENGTH, RUNWAY_U, RUNWAY_WIDTH, TAXI_U, type Airport } from './airport';
 import { PLAY } from '@/play';
@@ -1688,6 +1688,13 @@ export class CityScene {
           (km.map?.image as ImageBitmap | undefined)?.close?.();
           km.map?.dispose();
           km.map = null;
+        }
+        // 能疊的摩天樓先切成三段：cut 以下、一層標準層、cut 以上（addModels 照 extra 疊）
+        for (const [n, { cut, period }] of Object.entries(STACKS)) {
+          const part = (key: string, lo: number, hi: number) => (meshes[`${n}#${key}`] = meshes[n]!.map((km) => ({ ...km, geo: sliceY(km.geo, lo, hi) })));
+          part('lo', -Infinity, cut);
+          part('band', cut - period, cut);
+          part('hi', cut, Infinity);
         }
         this.useKit({ meshes, accents }, disposeModels, (m) => (this.models = m));
       })
@@ -8824,13 +8831,23 @@ export class CityScene {
       const d = byKey.get(b.districtKey);
       const p = pickModel(b, d ? doorSide(b, d) : 's');
       if (!p) continue;
-      const items = groups.get(p.model) ?? [];
-      items.push({ b, x: b.x, y: PLATE_TOP, z: b.z, ry: p.rotY, sx: p.sx, sy: p.sy, sz: p.sz });
-      groups.set(p.model, items);
+      const put = (model: string, dy: number) => {
+        const items = groups.get(model) ?? [];
+        items.push({ b, x: b.x, y: PLATE_TOP + dy * p.sy, z: b.z, ry: p.rotY, sx: p.sx, sy: p.sy, sz: p.sz });
+        groups.set(model, items);
+      };
+      const stack = STACKS[p.model];
+      if (!p.extra || !stack) put(p.model, 0);
+      else {
+        // 疊樓：下段照原位，標準層一層一層往上接，上段整段往上移
+        put(`${p.model}#lo`, 0);
+        for (let i = 1; i <= p.extra; i++) put(`${p.model}#band`, i * stack.period);
+        put(`${p.model}#hi`, p.extra * stack.period);
+      }
     }
     const white = new THREE.Color('#ffffff');
     for (const [model, items] of groups) {
-      const kit = MODELS[model]!.kit;
+      const kit = MODELS[model.split('#')[0]!]!.kit;
       const map = set.accents[kit];
       const accent = { cells: ACCENT_CELLS[kit], flipY: map.flipY, colors: items.map((it) => this.roofColor(it.b)) };
       for (const km of set.meshes[model]!) {

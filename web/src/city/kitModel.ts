@@ -49,6 +49,46 @@ export function splitTriangles(geo: THREE.BufferGeometry, pick: (a: THREE.Vector
   }) as [THREE.BufferGeometry, THREE.BufferGeometry];
 }
 
+/**
+ * 只留 y 在 [lo, hi] 之間的部分（非索引幾何）：跨過邊界的三角形照平面裁開，所有屬性線性內插。
+ * 疊樓用：轉角柱、核心這種長的垂直面一路跨過好幾層，只挑整個三角形的話會缺一塊。
+ */
+export function sliceY(geo: THREE.BufferGeometry, lo: number, hi: number): THREE.BufferGeometry {
+  const flat = geo.index ? geo.toNonIndexed() : geo;
+  const names = Object.keys(flat.attributes);
+  const attrs = names.map((n) => flat.getAttribute(n));
+  const pos = flat.getAttribute('position');
+  const out = names.map(() => [] as number[]);
+  type V = { y: number; d: number[][] }; // d：每個屬性的分量
+  const vert = (k: number): V => ({ y: pos.getY(k), d: attrs.map((a) => Array.from({ length: a.itemSize }, (_, c) => a.getComponent(k, c))) });
+  const lerp = (a: V, b: V, t: number): V => ({ y: a.y + (b.y - a.y) * t, d: a.d.map((arr, i) => arr.map((v, c) => v + (b.d[i]![c]! - v) * t)) });
+  // Sutherland–Hodgman：對一個水平面裁（keep 留哪一邊），交點的 y 直接設成 y0，不留浮點誤差
+  const clip = (poly: V[], y0: number, keep: (y: number) => boolean) => {
+    const res: V[] = [];
+    poly.forEach((a, i) => {
+      const b = poly[(i + 1) % poly.length]!;
+      if (keep(a.y)) res.push(a);
+      if (keep(a.y) !== keep(b.y)) {
+        const v = lerp(a, b, (y0 - a.y) / (b.y - a.y));
+        v.d[names.indexOf('position')]![1] = y0;
+        res.push({ ...v, y: y0 });
+      }
+    });
+    return res;
+  };
+  for (let t = 0; t < pos.count; t += 3) {
+    let poly = [vert(t), vert(t + 1), vert(t + 2)];
+    poly = clip(clip(poly, lo, (y) => y >= lo), hi, (y) => y <= hi);
+    for (let k = 1; k + 1 < poly.length; k++) {
+      for (const v of [poly[0]!, poly[k]!, poly[k + 1]!]) v.d.forEach((arr, i) => out[i]!.push(...arr));
+    }
+  }
+  if (flat !== geo) flat.dispose();
+  const g = new THREE.BufferGeometry();
+  names.forEach((n, i) => g.setAttribute(n, new THREE.Float32BufferAttribute(out[i]!, attrs[i]!.itemSize)));
+  return g;
+}
+
 /** 一台的模型：每塊複製幾何、建自己的 Lambert 材質；recolor 可以換顏色（客機的航空公司色）。 */
 export function partsObject(parts: ModelPart[], recolor?: (c: THREE.Color) => THREE.Color | null): THREE.Group {
   const g = new THREE.Group();

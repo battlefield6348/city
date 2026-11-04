@@ -36,6 +36,20 @@ describe('stepHeli', () => {
     expect(Math.hypot(s.vx, s.vz)).toBeGreaterThan(HELI_SPEED * 0.9);
   });
 
+  it('停在比 MAX_ALT 還高的屋頂上也飛得起來；飛離屋頂不會被往下壓', () => {
+    const roof = 40;
+    const onRoof = (p: { x: number; z: number }) => (Math.abs(p.x) < 2 && Math.abs(p.z) < 2 ? roof : 0);
+    const run = (s: HeliState, input: HeliInput, seconds: number) => {
+      for (let t = 0; t < seconds; t += 0.05) s = stepHeli(s, input, 0.05, onRoof, () => false, bounds).state;
+      return s;
+    };
+    const up = run({ ...start, y: roof }, { throttle: 0, yaw: 0, lift: 1 }, 20);
+    expect(up.y).toBeCloseTo(roof + MAX_ALT);
+    const away = run(up, { throttle: 1, yaw: 0, lift: 0 }, 3);
+    expect(Math.hypot(away.x, away.z)).toBeGreaterThan(5);
+    expect(away.y).toBeCloseTo(roof + MAX_ALT);
+  });
+
   it('撞到比自己低飛的建築：停在牆前、反彈、機身被撞得打轉與晃，之後慢慢收回', () => {
     const low = fly(start, { lift: 1 }, 1).s; // 高 3，比建築低
     const r = fly(low, { throttle: 1 }, 2);

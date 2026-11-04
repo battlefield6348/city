@@ -32,7 +32,7 @@ const MAX_ROLL = 0.6;
 const ATTITUDE = 2.5; // 機頭、機身往目標轉的快慢（每秒）
 export const CRASH_SINK = 5; // 碰地時往下超過這個速度就墜機：最慢速（MIN_AIR）按住 Shift 下來約 4.3 不會摔，全速衝下來約 12 會
 export const CRASH_ROLL = 0.4; // 碰地時機身斜過這個就墜機
-export const MAX_ALT = 55; // 離腳下（含屋頂）最高；多人在線的高度上限 60 是離地面算的，飛在高樓上方時別人那邊會被夾低
+export const MAX_ALT = 55; // 離腳下（含屋頂）最高；多人在線的高度上限 150（peers.ts 的 MAX_JUMP）是離地面算的，飛在高樓上方時別人那邊會被夾低
 
 const toward = (cur: number, target: number, rate: number) => cur + (target - cur) * Math.min(1, rate);
 

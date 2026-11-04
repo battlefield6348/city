@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { fitMatrix, partsObject, splitTriangles } from './kitModel';
+import { fitMatrix, partsObject, sliceY, splitTriangles } from './kitModel';
 
 const part = (geo: THREE.BufferGeometry) => ({ geo, map: null, color: new THREE.Color('#ff0000') });
 
@@ -43,5 +43,31 @@ describe('partsObject', () => {
     expect(ma.geometry).not.toBe(mb.geometry);
     expect((ma.material as THREE.MeshLambertMaterial).color.getHexString()).toBe('0000ff');
     expect((mb.material as THREE.MeshLambertMaterial).color.getHexString()).toBe('ff0000');
+  });
+});
+
+describe('sliceY', () => {
+  const area = (g: THREE.BufferGeometry) => {
+    const p = g.getAttribute('position');
+    const [a, b, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    let sum = 0;
+    for (let t = 0; t < p.count; t += 3) {
+      a.fromBufferAttribute(p, t);
+      b.fromBufferAttribute(p, t + 1);
+      c.fromBufferAttribute(p, t + 2);
+      sum += b.sub(a).cross(c.sub(a)).length() / 2;
+    }
+    return sum;
+  };
+  it('跨過邊界的面裁開，三段拼回來面積不變，每段都在範圍內', () => {
+    const geo = new THREE.BoxGeometry(1, 3, 1).translate(0, 1.5, 0); // 側面整片從 0 跨到 3
+    const parts = [sliceY(geo, -Infinity, 1), sliceY(geo, 1, 2.2), sliceY(geo, 2.2, Infinity)];
+    expect(parts.reduce((s, g) => s + area(g), 0)).toBeCloseTo(area(geo.toNonIndexed()));
+    const box = new THREE.Box3().setFromBufferAttribute(parts[1]!.getAttribute('position') as THREE.BufferAttribute);
+    expect(box.min.y).toBeCloseTo(1);
+    expect(box.max.y).toBeCloseTo(2.2);
+    // uv 跟著內插：中段的 uv 不會超出原本的範圍
+    const uv = parts[1]!.getAttribute('uv');
+    for (let i = 0; i < uv.count; i++) expect(uv.getY(i)).toBeGreaterThanOrEqual(0);
   });
 });

@@ -7,7 +7,7 @@ const HELI_BACK = 0.4; // 往後飛只有往前的幾成
 const HELI_ACCEL = 1.2; // 速度往目標靠的快慢（每秒；越大越靈敏）
 const YAW_RATE = 1.4; // 轉向多快（弧度／秒）
 const CLIMB = 3; // 上升、下降多快
-export const MAX_ALT = 30; // 最高飛到多高（約 110 公尺）
+export const MAX_ALT = 30; // 離腳下（地面或屋頂）最高飛到多高（約 110 公尺）
 export const LAND_GAP = 0.03; // 離腳下的地面或屋頂多近算著陸
 const GRAVITY = 3; // 沒人開時往下掉的加速度（比跳傘的重力大一點：直升機重）
 const AIR_DRAG = 0.3; // 沒人開時水平速度每秒少幾成
@@ -52,7 +52,7 @@ export interface HeliStep {
  * 飛 dt 秒。input 是 null 時沒人開：受重力往下掉、水平速度慢慢變小，掉到地上太快就墜毀。
  * 有人開：水平速度往「機頭方向 × 油門」平滑靠近、轉向照 yaw、高度照 lift 直接升降；停在地上時不能平移也不能轉（要先升空）。
  * 都一樣：往下最多到腳下的地面或屋頂；這一步會撞到東西時不動、速度反彈、機身被撞得打轉與晃（照撞上去的速度），
- * 之後慢慢收回；夾在 bounds 與 MAX_ALT 裡。
+ * 之後慢慢收回；夾在 bounds 裡，離腳下最多 MAX_ALT。
  */
 export function stepHeli(s: HeliState, input: HeliInput | null, dt: number, floorAt: FloorAt, blocked: Blocked, bounds: Box): HeliStep {
   const recover = (v: number, rate: number) => v * Math.max(0, 1 - rate * dt);
@@ -77,8 +77,14 @@ export function stepHeli(s: HeliState, input: HeliInput | null, dt: number, floo
   heading += s.spin * dt;
   let spin = recover(s.spin, input ? SPIN_RECOVER : SPIN_RECOVER / 2);
   let roll = recover(s.roll, ROLL_RECOVER);
-  let y = Math.min(MAX_ALT, s.y + vy * dt);
-  if (y >= MAX_ALT) vy = Math.min(vy, 0);
+  // 上限從腳下（含屋頂）算：停機坪在 50 層的頂樓時，從地面算的上限比屋頂還低，飛不起來（2026-11-04 使用者回報）。
+  // 超過上限只是不能再往上，不往下壓（飛離高樓時不會突然掉一截）
+  const ceil = floor + MAX_ALT;
+  let y = s.y + vy * dt;
+  if (y >= ceil) {
+    y = Math.max(ceil, Math.min(y, s.y));
+    vy = Math.min(vy, 0);
+  }
   let x = Math.min(bounds.maxX, Math.max(bounds.minX, s.x + vx * dt));
   let z = Math.min(bounds.maxZ, Math.max(bounds.minZ, s.z + vz * dt));
   let hit = 0;

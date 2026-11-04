@@ -2,7 +2,7 @@
 // 單位同場景：1 單位 ≈ 3.75 公尺，y 是腳底的世界高度。
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
 import type { Building, CityLayout } from './layout';
-import { DOOR_DIR, FLOOR_HEIGHT, MODELS, doorSide, pickModel } from './model';
+import { DOOR_DIR, FLOOR_HEIGHT, MODELS, doorSide, pickModel, stackedSize } from './model';
 import { PLAYER_RADIUS, type Box, type Point } from './walk';
 
 export const TOWER_FLOORS = 10; // 蓋好這麼多層才能上頂樓（使用者決定）
@@ -31,7 +31,7 @@ const sideOf = (b: Building, layout: CityLayout) => {
  */
 export function roofHeight(b: Building, layout: CityLayout): number {
   const m = pickModel(b, sideOf(b, layout));
-  return m ? m.sy * MODELS[m.model]!.roof : b.builtFloors * FLOOR_HEIGHT;
+  return m ? m.sy * stackedSize(m).roof : b.builtFloors * FLOOR_HEIGHT;
 }
 
 /** 門在哪、往外是哪個方向；不在街區裡的建築當門朝南。 */

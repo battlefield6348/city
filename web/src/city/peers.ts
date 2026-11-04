@@ -65,7 +65,7 @@ export const STALE_AFTER = 5; // 多久沒收到就當離開了（斷線沒發 l
 export const TELEPORT = 5; // 一次差這麼遠就直接跳過去（剛出現、「前往」、重新落地）
 const MAX_COORD = 10000;
 const MAX_DIP = 2; // 開車時路面最低（地下道約 −0.9）
-const MAX_JUMP = 60; // 離地高度上限：跳躍約 0.27，頂樓跳傘（S36）是蓋好層數 × 0.8（75 層）
+const MAX_JUMP = 150; // 離地高度上限：跳躍約 0.27，頂樓跳傘（S36）是蓋好層數 × 0.8，直升機再加離屋頂 MAX_ALT 30（2026-11-04 疊樓後 50 層的樓頂起飛到 70，原本 60 會被夾低）
 const MAX_TILT = 1.2; // 飛機仰角、傾斜上限（實際最多約 0.6）
 const MAX_SPEED = 50; // 車速上限（實際最高約 8），超過當 0
 

@@ -67,6 +67,25 @@ export interface ModelPlacement {
   sx: number;
   sy: number;
   sz: number;
+  // 比模型原本多疊幾層標準層（見 STACKS；不疊是 0）
+  extra: number;
+}
+
+// 疊樓（2026-11-04 使用者回報 50 個子任務的大樓只是把模型拉長、很怪，要一層一層加上去）：
+// 這幾款摩天樓中段是重複的標準層，原始座標 [cut − period, cut) 是其中一層（解析 glb 頂點高度量的）。
+// 蓋好的層數超過最高那款時改疊：cut 以下照原樣、往上插 extra 層標準層、cut 以上整段往上移 extra × period
+export const STACKS: Record<string, { cut: number; period: number }> = {
+  'building-skyscraper-a': { cut: 1.42, period: 0.347 },
+  'building-skyscraper-b': { cut: 1.42, period: 0.347 },
+  'building-skyscraper-d': { cut: 1.623, period: 0.355 }
+};
+const MAX_FLOORS = Math.max(...Object.values(MODELS).map((m) => m.floors));
+
+/** 模型（含疊上去的標準層）在原始座標裡的高與屋頂面高。 */
+export function stackedSize(p: ModelPlacement): { height: number; roof: number } {
+  const m = MODELS[p.model]!;
+  const add = p.extra * (STACKS[p.model]?.period ?? 0);
+  return { height: m.height + add, roof: m.roof + add };
 }
 
 const NAMES = Object.keys(MODELS);
@@ -75,14 +94,16 @@ const keyNumber = (key: string) => Number(key.slice(key.indexOf('-') + 1)) || 0;
 // 還沒蓋好任何一層回 null（空地、鷹架、純藍圖）
 export function pickModel(b: Building, door: Side): ModelPlacement | null {
   if (b.builtFloors <= 0) return null;
-  // 層數最接近的那幾款，依單號輪流
+  // 層數最接近的那幾款，依單號輪流；比最高那款還高就從能疊的幾款輪流，差的層數疊標準層
   const dist = (n: string) => Math.abs(MODELS[n]!.floors - b.builtFloors);
   const best = Math.min(...NAMES.map(dist));
-  const candidates = NAMES.filter((n) => dist(n) === best);
+  const candidates = b.builtFloors > MAX_FLOORS ? Object.keys(STACKS) : NAMES.filter((n) => dist(n) === best);
   const model = candidates[keyNumber(b.key) % candidates.length]!;
   const m = MODELS[model]!;
   const s = b.size / (2 * Math.max(m.halfX, m.halfZ));
-  return { model, rotY: ROT[door], sx: s, sy: (b.builtFloors * FLOOR_HEIGHT) / m.height, sz: s };
+  const p = { model, rotY: ROT[door], sx: s, sy: 1, sz: s, extra: STACKS[model] ? Math.max(0, b.builtFloors - m.floors) : 0 };
+  p.sy = (b.builtFloors * FLOOR_HEIGHT) / stackedSize(p).height;
+  return p;
 }
 
 // 門開在離街區外緣最近的那一面（街區外圈是人行道與道路）；一樣近時依 s、e、n、w 的順序
