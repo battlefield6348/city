@@ -20,7 +20,7 @@ import { grounded, HELI_SPEED, LAND_GAP, stepHeli, type HeliState } from './heli
 import { heliKit, makeHeli, makeHelipad, type HeliKit, type HeliModel } from './heliModel';
 import { disposeParts, fitMatrix, splitTriangles, type ModelPart } from './kitModel';
 import { boxMinus, inTrench, inUnderNode, trenchBoxes, TRENCH_LEN, UNDER_DEPTH, underpassesFor, underpassHeight, underpassWalls, type Underpass } from './underpass';
-import type { Airport } from './airport';
+import { RUNWAY_LENGTH, RUNWAY_U, RUNWAY_WIDTH, TAXI_U, type Airport } from './airport';
 import { PLAY } from '@/play';
 import { METERS_PER_UNIT } from './phone';
 import { commit, evading, tickWanted, WANTED_NONE, type Crime, type Wanted } from './wanted';
@@ -7812,19 +7812,117 @@ export class CityScene {
     for (const t of [2, len - 2]) for (let k = -3; k <= 3; k++) if (k) marks.push({ ...along(t, k * 0.25), y: 0.01, sx: 0.12, sy: 0.005, sz: 2.5, ry });
     for (const side of [-1, 1]) marks.push({ ...along(len / 2, side * (width / 2 - 0.1)), y: 0.01, sx: 0.08, sy: 0.005, sz: len, ry });
     this.addDecor(new THREE.BoxGeometry(1, 1, 1), lambert('#f2f2ee'), marks);
-    // 航廈、塔台：方塊本體，塔台頂端一個比較寬的玻璃塔頂
+    // 航廈、塔台：方塊本體，塔台頂端一個比較寬的玻璃塔頂；夜晚玻璃亮起來
+    const night = this.palette === NIGHT;
+    const glass = lambert('#8fb2cf');
+    if (night) glass.emissive.set('#2f4f6e');
     for (const { box: q, height, kind } of ap.blocks) {
       const w = q.maxX - q.minX;
       const d = q.maxZ - q.minZ;
-      const body = new THREE.Mesh(new THREE.BoxGeometry(w, height, d), lambert(kind === 'terminal' ? '#8fb2cf' : '#d8d6cf'));
+      const body = new THREE.Mesh(new THREE.BoxGeometry(w, height, d), kind === 'terminal' ? glass : lambert('#d8d6cf'));
       body.position.set((q.minX + q.maxX) / 2, height / 2, (q.minZ + q.maxZ) / 2);
       body.castShadow = body.receiveShadow = true;
       this.city.add(body);
       const cap = new THREE.Mesh(new THREE.BoxGeometry(kind === 'tower' ? w * 1.6 : w + 0.2, kind === 'tower' ? 1 : 0.15, kind === 'tower' ? d * 1.6 : d + 0.2), lambert(kind === 'tower' ? '#5f8fb4' : '#e4e2da'));
       cap.position.set(body.position.x, height + (kind === 'tower' ? 0.5 : 0.075), body.position.z);
       cap.castShadow = true;
+      if (night && kind === 'tower') (cap.material as THREE.MeshLambertMaterial).emissive.set('#3a6a8f');
       this.city.add(cap);
     }
+    this.decorateAirport(ap, night);
+  }
+
+  // 機場的裝飾（2026-11-04 使用者要求，原本只有光溜溜的方塊）：都只是外觀，不擋人車、子彈
+  // 機場的邊都跟軸平行：局部 u（從城市往外）、v（沿邊）的方塊換成世界座標時只要看 u 是 x 還是 z
+  private decorateAirport(ap: Airport, night: boolean) {
+    const o = ap.world(ap.u0, 0);
+    const uOnX = Math.abs(ap.world(ap.u0 + 1, 0).x - o.x) > 0.5;
+    const solid: Decor[] = [];
+    const lights: Decor[] = [];
+    const c = (hex: string) => new THREE.Color(hex);
+    // 中心在離機場內緣 u、沿邊 v、高 y，大小 su（沿 u）× sy × sv（沿 v）
+    const put = (list: Decor[], u: number, y: number, v: number, su: number, sy: number, sv: number, color?: THREE.Color) => {
+      const p = ap.world(ap.u0 + u, v);
+      list.push({ x: p.x, y, z: p.z, sx: uOnX ? su : sv, sy, sz: uOnX ? sv : su, color });
+    };
+    const white = c('#eef1f4');
+    const grey = c('#8d9196');
+    const dark = c('#4a4f56');
+    const yellow = c('#e8c440');
+    // 航廈（兩半：v −10～−1、1～10；u 3～7、高 2）
+    for (const [v0, v1] of [[-10, -1], [1, 10]] as const) {
+      const len = v1 - v0;
+      const mid = (v0 + v1) / 2;
+      for (const u of [3, 7]) {
+        const out = u === 3 ? -0.02 : 0.02;
+        for (let v = v0 + 0.75; v < v1 - 0.3; v += 0.75) put(solid, u + out, 1, v, 0.05, 2, 0.06, white); // 玻璃帷幕的直條窗框
+        put(solid, u + out, 1.02, mid, 0.06, 0.1, len, white); // 樓層腰帶
+      }
+      put(solid, 5, 0.1, mid, 4.12, 0.2, len + 0.06, dark); // 底座
+      put(solid, 5, 2.27, mid, 1.2, 0.25, len - 1.5, c('#b9d3e6')); // 屋頂天窗
+      for (const v of [v0 + 1.8, v1 - 1.8]) put(solid, 6.1, 2.3, v, 0.7, 0.3, 0.9, grey); // 空調箱
+      put(solid, 2.1, 1.25, mid, 1.8, 0.08, len, white); // 下車處的懸臂雨遮
+      // 空橋：從空側伸出去的通道、末端的機門頭、底下的支柱
+      for (const v of [v0 + 2.5, v1 - 2.5]) {
+        put(solid, 8, 0.75, v, 2, 0.38, 0.45, c('#c9ccd1'));
+        put(solid, 9.1, 0.72, v, 0.4, 0.48, 0.65, dark);
+        put(solid, 8.6, 0.28, v, 0.12, 0.56, 0.12, grey);
+      }
+      // 行李拖車：一台拖車頭加兩節車廂，停在航廈邊（離空橋與飛機遠一點）
+      const bv = mid > 0 ? 1.8 : -1.8;
+      put(solid, 7.6, 0.12, bv, 0.3, 0.16, 0.22, yellow);
+      for (const k of [1, 2]) put(solid, 7.6, 0.12, bv + Math.sign(bv) * k * 0.35, 0.28, 0.14, 0.28, grey);
+    }
+    // 停機坪與滑行道的黃色標線：滑行道中線、往停機位的引導線、停止線
+    const half = RUNWAY_LENGTH / 2;
+    put(solid, TAXI_U, 0.011, 0, 0.08, 0.005, 2 * half - 2, yellow);
+    put(solid, 16, 0.011, 0, 6.5, 0.005, 0.08, yellow);
+    put(solid, 12.2, 0.011, 0, 0.08, 0.005, 1.2, yellow);
+    // 跑道邊燈（夜晚發光）與風向袋
+    for (let v = -half + 1; v <= half - 1; v += 5) for (const side of [-1, 1]) put(lights, RUNWAY_U + side * (RUNWAY_WIDTH / 2 + 0.15), 0.04, v, 0.08, 0.08, 0.08, white);
+    put(solid, RUNWAY_U + RUNWAY_WIDTH / 2 + 3, 0.6, half - 8, 0.05, 1.2, 0.05, white);
+    const sockAt = ap.world(ap.u0 + RUNWAY_U + RUNWAY_WIDTH / 2 + 3, half - 8);
+    const sock = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.6, 8, 1, true), new THREE.MeshLambertMaterial({ color: '#ef7d2d', side: THREE.DoubleSide }));
+    sock.rotation.z = -Math.PI / 2; // 寬口接在桿子上、尖端朝 +x
+    sock.position.set(sockAt.x + 0.3, 1.1, sockAt.z);
+    this.city.add(sock);
+    // 塔台：底座、塔身橫帶、塔頂下的走道與屋頂、天線與頂端紅燈
+    const tower = ap.blocks.find((b) => b.kind === 'tower');
+    if (tower) {
+      const { box: q, height } = tower;
+      const [x, z, w] = [(q.minX + q.maxX) / 2, (q.minZ + q.maxZ) / 2, q.maxX - q.minX];
+      const ring = (y: number, size: number, sy: number, color: THREE.Color) => solid.push({ x, y, z, sx: size, sy, sz: size, color });
+      ring(0.15, w + 0.4, 0.3, dark);
+      for (let y = 1.2; y < height - 0.5; y += 1.2) ring(y, w + 0.06, 0.08, grey);
+      ring(height + 0.04, w * 1.75, 0.08, dark);
+      ring(height + 1.06, w * 1.7, 0.12, white);
+      solid.push({ x, y: height + 1.12 + 0.6, z, sx: 0.05, sy: 1.2, sz: 0.05, color: grey });
+      lights.push({ x, y: height + 1.12 + 1.25, z, sx: 0.12, sy: 0.12, sz: 0.12, color: c('#ff3b30') });
+    }
+    // 招牌「IINI 機場」：掛在下車處雨遮上方、兩半航廈中間，面向城市
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 96;
+    const g = canvas.getContext('2d');
+    if (g) {
+      g.fillStyle = '#1f3b57';
+      g.fillRect(0, 0, 512, 96);
+      g.fillStyle = '#ffffff';
+      g.font = 'bold 60px sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText('IINI 機場', 256, 50);
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(4, 0.75), new THREE.MeshBasicMaterial({ map: tex }));
+      const at = ap.world(ap.u0 + 2.96, 0);
+      sign.position.set(at.x, 1.7, at.z);
+      sign.rotation.y = Math.atan2(o.x - ap.world(ap.u0 + 1, 0).x, o.z - ap.world(ap.u0 + 1, 0).z); // 面向城市（−u）
+      sign.userData.disposeMap = true;
+      this.city.add(sign);
+    }
+    this.addDecor(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), solid, true);
+    this.addDecor(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: night ? '#fff6d6' : '#d9d9d2' }), lights);
   }
 
   // 山寺園區的山：坡面（坡腳兩角到坡頂兩角）、山頂（坡頂到山的後緣，outline 中間那幾點）與四周落到地面的山壁
@@ -8389,7 +8487,11 @@ export class CityScene {
       if (o instanceof THREE.InstancedMesh) o.dispose();
       if (o instanceof THREE.Mesh) {
         o.geometry.dispose();
-        (Array.isArray(o.material) ? o.material : [o.material]).forEach((mt) => mt.dispose());
+        (Array.isArray(o.material) ? o.material : [o.material]).forEach((mt) => {
+          // 自己畫的貼圖（機場招牌）：material.dispose 不會連貼圖一起放；其他貼圖多半是模型共用的，不能放
+          if (o.userData.disposeMap && 'map' in mt) (mt.map as THREE.Texture | null)?.dispose();
+          mt.dispose();
+        });
       }
       if (o instanceof CSS2DObject) o.element.remove();
     });
