@@ -209,7 +209,7 @@ onBeforeUnmount(offChange);
             <span class="chevron" :class="{ open: !collapsed.has(lane.id) }">▸</span>
             <span class="lane-name">{{ lane.name }}</span>
             <span v-if="lane.key" class="key">{{ lane.key }}</span>
-            <status-tag v-if="lane.status" :status="lane.status" size="tiny" bordered />
+            <status-tag v-if="lane.status" :status="lane.status" size="tiny" />
             <span class="muted">{{ lane.items.length }} 張</span>
           </button>
           <div v-if="!grouped || !collapsed.has(lane.id)" class="cells">

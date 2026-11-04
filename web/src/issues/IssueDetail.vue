@@ -510,7 +510,7 @@ async function remove() {
               <span class="key">{{ c.key }}</span>
               <span class="grow">{{ c.summary }}</span>
               <points-badge :points="c.story_points" :applicable="hasStoryPoints(c.type)" />
-              <span class="child-status"><status-tag :status="c.status" bordered /></span>
+              <span class="child-status"><status-tag :status="c.status" /></span>
             </button>
           </section>
 

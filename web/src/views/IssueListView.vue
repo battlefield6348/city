@@ -361,7 +361,7 @@ onBeforeUnmount(offChange);
           <router-link v-if="g.key" class="group-name" :to="{ name: 'issue', params: { key: g.key } }">{{ g.name }}</router-link>
           <span v-else class="group-name">{{ g.name }}</span>
           <span v-if="g.key" class="key">{{ g.key }}</span>
-          <status-tag v-if="g.status" :status="g.status" size="tiny" bordered />
+          <status-tag v-if="g.status" :status="g.status" size="tiny" />
           <span class="count">{{ g.items.length }} 張</span>
         </div>
         <n-data-table

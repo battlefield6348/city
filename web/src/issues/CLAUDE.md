@@ -8,7 +8,7 @@
 
 | 要顯示 | 用這個 | 備註 |
 | --- | --- | --- |
-| 工單狀態標籤 | `StatusTag`（props `status`、`size`、`bordered`） | 顏色與名稱的來源是 `issueMeta.ts`，不要自己對應 |
+| 工單狀態標籤 | `StatusTag`（props `status`、`size`） | 顏色與名稱的來源是 `issueMeta.ts`，不要自己對應 |
 | 工單優先度標籤 | `PriorityTag` | 同上；看板卡片也用它（S67，放頁腳右側，非 Medium 才顯示） |
 | 狀態、優先度的名稱（選項、純文字） | `STATUS_LABELS`／`PRIORITY_LABELS`（`toOptions(...)`） | 從 `@/api/issues` 匯入，實際定義在 `issueMeta.ts` |
 | 工單類型 | `IssueTypeTag` | |
@@ -21,7 +21,7 @@
 ## 關鍵檔案
 
 - `issueMeta.ts`：狀態（`STATUS_META`）與優先度（`PRIORITY_META`）的單一事實來源（S66），每項 `{ label, tone }`；key 的順序就是選單／篩選選項的順序（狀態：todo、idea、in_progress、in_review、done）與優先度「高到低」（Backlog 排序靠它），不要隨便調；匯出 `statusMeta()`／`priorityMeta()`（查不到的值，例如後端新增的狀態、舊資料、空字串，退回預設樣式、名稱顯示原值，不丟例外；元件一律走這兩個函式，不要直接 `STATUS_META[x].tone`，不然未知值會讓整個選單或頁面渲染失敗）與 `STATUS_LABELS`、`PRIORITY_LABELS` 名稱對照表（`api/issues.ts` re-export，所以 `toOptions(STATUS_LABELS)` 的寫法沒變）。只能 `import type` api/issues，不然會跟它形成執行期循環。新增或改狀態、優先度只改這裡（看板欄位順序 `BOARD_COLUMNS` 是另一件事，在 `api/sprints.ts`）
-- `StatusTag.vue`、`PriorityTag.vue`：狀態與優先度標籤的唯一外觀（S66），預設無邊框；單清單分組標題、看板泳道標題、詳情子任務列原本有邊框，沿用時傳 `bordered`（其他地方沒有邊框，這個不一致是刻意先保留、待使用者決定要不要統一）。選單選項（`issueSelectLabels.ts` 的 `renderStatusOption`／`renderPriorityOption`、`IssueStatusMenu` 的選項）也用它們。城市手機、城市地圖的小卡也用 `StatusTag`
+- `StatusTag.vue`、`PriorityTag.vue`：狀態與優先度標籤的唯一外觀（S66），一律無邊框（淡底）、沒有 `bordered` 選項（S71 統一：原本單清單分組標題、看板泳道標題、詳情子任務列有邊框是 naive-ui 預設值的歷史遺留，不是設計）。選單選項（`issueSelectLabels.ts` 的 `renderStatusOption`／`renderPriorityOption`、`IssueStatusMenu` 的選項）也用它們。城市手機、城市地圖的小卡也用 `StatusTag`
 - `IssueDetail.vue`：詳細面板，prop `issueKey`；emit `updated`（存檔後回傳最新資料）、`deleted`、`open`（點子項目或關聯對象）
   - 點單號複製不含來源參數的全頁面連結 `/issues/:key/full`；內網 HTTP 沒有 Clipboard API 時用暫存文字框複製。全頁面有「側邊檢視」模式切換，從看板、Backlog、城市進入時用 `from` 路由名稱回到原面板
 - `IssueDrawerHeader.vue`：四個詳情抽屜共用的標頭圖示，放在右上角 X 旁，點擊切到全頁面並保留來源路由名稱

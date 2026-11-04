@@ -127,6 +127,7 @@
 | S68 | 單清單「包含已完成」開關、已刪除檢視收進「⋯」選單 | DONE | S51, S66 | 單清單新增「包含已完成」開關（預設不含），有搜尋關鍵字、狀態選 Done、查看已刪除時自動包含；標題顯示「已隱藏 N 張已完成」可一鍵打開；剛改成 Done 的單留在清單裡；admin 的「只看已刪除」改收進「⋯」選單，進入後有「離開」按鈕 | f5a7747 |
 | S69 | Backlog 已完成沉底並輕微淡化 | DONE | S61, S68 | Backlog 進行中、未開始的 Sprint 區塊裡，已完成的單排到區塊最下面（各自照優先度、單號排）並整列淡化（滑鼠移上去恢復）；Backlog 區塊本來就不顯示已完成；不加開關 | aa6cd28 |
 | S70 | 共用元件整理 2：篩選列 | DONE | S66, S61, S68 | 單清單與 Backlog 的篩選列改用共用的 `FilterBar`（版面、欄位寬度、手機版換行一份），篩選條件的儲存與還原改用 `useFilterPrefs`（單清單的還原邏輯抽成 `listFilter.ts` 並補測試）；架構測試新增兩條規則；外觀不變（8 張畫面逐像素相同，含手機寬度） | 2ec032f..6ff165a |
+| S71 | 狀態標籤邊框統一 | DONE | S66 | 狀態標籤全站一律無邊框：單清單分組標題、看板泳道標題、詳情子任務列原本有邊框（naive-ui 預設值的歷史遺留），其餘地方沒有；`StatusTag`、`PriorityTag` 拿掉 `bordered` prop | 見下 |
 
 - 狀態只有 `TODO`、`IN_PROGRESS`、`BLOCKED`、`DONE`；同一時間最多一段 `IN_PROGRESS`
 - 下一段：由上往下第一個 `TODO`，而且它依賴的段落都已 `DONE`。有段落 `BLOCKED` 時先停下來問使用者，不自己跳去做別段
@@ -1262,7 +1263,7 @@ S57 收尾（2026-11-03）：前端 326 項測試與 build 通過；Chromium 驗
 - **S66-1** `issues/issueMeta.ts`（`STATUS_META`、`PRIORITY_META`，每項 `{ label, tone }`，key 順序是選單與 Backlog 排序的順序，有測試鎖住）；`api/issues.ts` re-export `STATUS_LABELS`、`PRIORITY_LABELS`，移除 `STATUS_TAG`
 - **S66-2** `StatusTag.vue`、`PriorityTag.vue`（`size`、`bordered`），8 個使用處換成它
 - **S66-3** `web/src/architecture.test.ts`：三條規則（狀態與優先度標籤、點數、標籤顏色），`allowedIn` 寫明刻意的例外（`IssueDetail` 的「子任務合計 X 點／本單 Y」整句、城市 3D 懸停提示框），`baseline` 目前為空；已用一個臨時違規檔確認會失敗並印出該改用哪個元件
-- **刻意保留的不一致（待使用者決定）**：單清單分組標題、看板泳道標題、詳情子任務列的狀態標籤原本有邊框，其他地方沒有；看板卡片的優先度是純文字（只有非 Medium 才顯示），其他地方是彩色標籤（這一項已由 S67 處理，換成 `PriorityTag`）。重構要求外觀不變，所以用 `bordered` prop 保留現況，沒有統一（邊框這一項仍待使用者決定）
+- **刻意保留的不一致（邊框已由 S71 統一）**：單清單分組標題、看板泳道標題、詳情子任務列的狀態標籤原本有邊框，其他地方沒有；看板卡片的優先度是純文字（只有非 Medium 才顯示），其他地方是彩色標籤（這一項已由 S67 處理，換成 `PriorityTag`）。重構要求外觀不變，所以用 `bordered` prop 保留現況，沒有統一（邊框這一項仍待使用者決定）
 - **沒動**：篩選列（S67）、欄寬 token（S68）、大檔案拆分、城市 3D 提示框
 - 驗證：前端 `npm test`（365 項）、`npm run build`；Chromium 在 Backlog、看板、單清單、詳情（大型工作與有子任務的 Story）、狀態選單各截淺色與深色共 12 張，重構前後逐像素比對差異為 0
 - **審查修正（同日）**：`StatusTag`／`PriorityTag` 原本直接讀 `STATUS_META[status].tone`，遇到不認得的值（後端新增狀態、舊資料、空字串）會丟 `TypeError` 讓選單或整頁渲染失敗，舊寫法只會顯示空白；改成走 `statusMeta()`／`priorityMeta()`，查不到退回預設樣式、名稱顯示原值（有測試）。架構測試補一條依賴方向的守護（`issueMeta.ts` 只能 `import type` api/issues，已用一次臨時改成一般 import 確認會失敗）並在檔頭寫明文字比對的限制。審查另提：`stripComments` 與點數規則是文字比對、會漏抓刻意的繞過（已寫進限制，不改正則）；狀態標籤仍有有／無邊框兩套外觀（已列為待使用者決定）
@@ -1323,4 +1324,11 @@ S66 盤點時留下的缺口：單清單與 Backlog 各複製一份篩選列的 
 - **已修（不改行為）**：`IssueLabelsSelect` 的 `available` 與 `counts` 是同一份資料，合併成只存 `counts`、`available` 由它推出；`create()` 第二個永遠不成立的 guard；`issueMeta.ts` 多餘的 `Meta`／`TagTone` export；`labelColorVars` 每個色票只建一次物件、tiny 圓角 override 改模組常數；標籤的 `max-width` 與省略號收進 `IssueLabelTag`（使用端不再各補一份 `:deep`）；`hub.go` 改名的特例改成 `pathResources` 對照表（路徑只出現一次，補測試鎖住「改名同時發 issues 與 labels」）；改名成功後前端在本地搬顏色、不再多打一次 `GET /labels/colors`；後端改名的顏色搬移縮成 `DELETE` 加 `UPDATE` 兩個語句；`useFilterPrefs` 與 `useGroupPrefs` 共用 `safeStorage`；標籤長度 50 抽成 `MAX_LABEL_LEN`
 - **刻意不做**（會改行為或範圍太大）：每個標籤實例掛載都呼叫 `ensure()`（要加失敗節流會改變失敗後的重試行為）；看板卡片的負責人選單改成點了才展開（S67 的取捨，會改互動）；詳情頁用一串 `:deep` 對齊各種控制項（要碰 3 到 4 個元件並做視覺回歸，記為已知債務）；`labelColors` 與 `people` 兩個 store 的載入樣板合併（要動全站共用的 people store）；兩個篩選還原函式共用解析小工具（只省幾行，兩邊語意又不同）
 - 驗證：前端 `npm test`（385 項）、`npm run build`；後端 `go vet`、`go test ./internal/label/... ./internal/realtime/...`；Chromium 在單清單與 Backlog 各截 8 張與 S70 之前的基準逐像素比對，差異只有頁首右上角臨時帳號的顯示名稱；量到 Backlog 的 tiny 標籤圓角 4px、浮層裡的小標籤 5px、`max-width` 100% 與省略號都在
+
+### S71 狀態標籤邊框統一
+
+S66 重構要求外觀不變，所以用 `bordered` prop 保留了「有三處有邊框、其他沒有」的不一致，並請使用者決定。我查了所有文件與當初的 commit，沒有任何地方說有邊框是刻意設計（那三處當初直接寫 `<n-tag>` 沒指定 `bordered`，naive-ui 預設有邊框）。使用者 2026-11-04 同意統一。
+
+- 全站一律無邊框（淡底），跟優先度、點數、工單標籤同一種風格；`StatusTag`、`PriorityTag` 拿掉 `bordered` prop，三個使用處各少一個參數
+- 驗證：前端 `npm test`、`npm run build`；Chromium 在三個位置（單清單分組標題、看板泳道標題、詳情子任務列）各截淺色與深色共 6 張，統一前後並排對照：無邊框的 Done、In Progress、IDEA 在兩種主題下都看得清楚
 
