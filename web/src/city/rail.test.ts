@@ -50,7 +50,7 @@ describe('railFor（環狀線）', () => {
         const p = railPose(r, st.s);
         expect(p.x > c.minX && p.x < c.maxX && p.z > c.minZ && p.z < c.maxZ).toBe(true);
         expect(st.entry.x > c.minX && st.entry.x < c.maxX && st.entry.z > c.minZ && st.entry.z < c.maxZ).toBe(false);
-        expect(Math.hypot(st.entry.x - p.x, st.entry.z - p.z)).toBeLessThan(4);
+        expect(Math.hypot(st.entry.x - p.x, st.entry.z - p.z)).toBeLessThan(10);
       }
       for (const p of r.pts) {
         const h = highwayHeight(hw, p);

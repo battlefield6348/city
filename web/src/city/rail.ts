@@ -10,24 +10,26 @@ export const UNDER_Y = -1.6; // 機場站軌面（列車頂 -0.8，地面下）
 export const TRAIN_H = 0.8; // 車廂高
 export const CAR_LEN = 2.4; // 一節車廂長
 export const CAR_GAP = 0.15;
-export const CARS = 3;
+export const CARS = 2; // 一列兩節（使用者要求）
 export const TRAIN_LEN = CARS * CAR_LEN + (CARS - 1) * CAR_GAP;
 export const PLATFORM_LEN = TRAIN_LEN + 1;
 export const PILLAR_MIN = 1.6; // 軌面高過這個才立橋墩，底下走得過去；更低的那段（接地下的引道）整段擋
-export const BOARD_RANGE = 1.6; // 站在入口這麼近才能按 F 進站
+// 車站（站自己的座標：a 沿行車方向、b 從軌道往月台那側）：月台、樓梯都走得上去；車廂地板跟月台一樣高
+export const FLOOR = 0.25; // 月台面、車廂地板比軌面高
+export const PLAT_IN = 0.65; // 月台邊（車身半寬 0.475，中間留一條縫）
+export const PLAT_OUT = 1.85; // 月台外緣＝樓梯內緣（中間有欄杆，只有樓梯頂端那段接平台）
+export const STAIR_OUT = 2.55; // 樓梯外緣
+const STAIR_SLOPE = 0.7; // 樓梯坡度（高 ÷ 長）
 const CITY_R = 4; // 市區轉角半徑（外圍道路的路口）
 const LEG_R = 7; // 往機場那幾個轉角
-const TOWER_IN = 1.7; // 市區車站樓梯塔離軌道中心（外圍道路外緣外）
-const TOWER_OUT = 2.9;
-const ENTRY_ALONG = 1.4; // 入口在樓梯塔側面（沿線方向），出站面向市區時塔不擋視線
 const STEP = 1; // 取樣間隔
 const FLAT = PLATFORM_LEN / 2 + 1.5; // 機場站兩邊平的那段（離站中心）
 const RAMP = 36; // 從地下爬到高架的長度（坡度最陡約 1.5 × 5.2 ÷ 36 = 22%）
 const TUNNEL_TOP = -0.05; // 隧道天花板（地面下一點）
 const SPEED = 8; // 列車最高速（約時速 110）
 const ACCEL = 1.6;
-export const DWELL = 8; // 停站秒數
-const TRAINS = 3;
+export const DWELL = 14; // 停站秒數（人要自己走進走出車廂）
+const TRAINS = 1; // 整條路線只有一列（使用者要求）
 
 export interface RailPose {
   x: number;
@@ -40,8 +42,13 @@ export interface Station {
   name: string;
   s: number; // 站中心在路線上的位置
   under: boolean;
-  entry: Point; // 地面入口（按 F 進站的地方）
-  side: Point; // 月台在軌道哪一邊（水平單位向量）
+  entry: Point; // 樓梯口外面的地面（站名、測試用）
+  side: Point; // 月台在軌道哪一邊（水平單位向量，站座標的 +b）
+  dir: Point; // 行車方向（站座標的 +a）
+  center: Point; // 站中心（軌道上）
+  floor: number; // 月台面高（世界）
+  top: number; // 樓梯頂端（站座標 a，接月台那頭）
+  foot: number; // 樓梯底（a，地面那頭；往 +a 再出去就是地面）
 }
 export interface Rail {
   pts: { x: number; y: number; z: number }[]; // 封閉路線（最後一點不重複第一點）
@@ -50,10 +57,11 @@ export interface Rail {
   stations: Station[]; // 照 s 排
   pillars: { x: number; y: number; z: number; cx: number; cz: number }[]; // 高架橋墩：軌道那點（y 是軌面高）與柱子立在哪（市區在外圍道路外緣外，其他在軌道正下方）
   blocks: Box[]; // 擋人擋車：橋墩、車站入口、接地下的引道（還沒加人的半徑）
-  towers: Box[]; // 其中的車站建築（高架站樓梯塔、機場站入口）：第三人稱鏡頭也要避開
-  cuts: Box[]; // 地面要挖掉的地方（引道往下那段，草地不能蓋住）
+  towers: Box[]; // 其中的高架站樓梯：第三人稱鏡頭也要避開
+  cuts: Box[]; // 地面要挖掉的地方（引道往下那段、機場站樓梯口）
   tunnel: Box; // 機場地下段（含車站）水平範圍
   hall: Box; // 機場地下車站（比隧道寬，含月台）
+  opening: Box; // 機場站樓梯口（地面挖開、天花板挖開）
   legs: { from: number; dist: number; time: number }[]; // 每一站開到下一站
   period: number; // 一圈（含停站）幾秒
 }
@@ -183,10 +191,31 @@ export function railFor(hw: Highway, clear: (p: Point) => boolean): Rail | null 
   const dClear = dWhere(PILLAR_MIN);
   const tunnel = strip(-dTunnel, dTunnel, -0.8, 0.8);
   // 地下車站：月台在城市那側（局部 u 小的那邊），入口在航廈一頭外面（v 小的那頭）、下車處那側
-  const hall = strip(-FLAT, FLAT, -2.4, 0.8);
-  const stations: Station[] = [{ name: '機場站', s: sa, under: true, entry: local(-1.8, -(10 + 1.4)), side: { x: -ov.x, z: -ov.z } }];
-  const cuts = [strip(dTunnel - 0.2, dGround, -0.8, 0.8), strip(-dGround, -dTunnel + 0.2, -0.8, 0.8)];
-  const towers: Box[] = [boxOf([stations[0]!.entry], 0.6)];
+  const hall = strip(-FLAT, FLAT, -(STAIR_OUT + 0.1), 0.8);
+  const dirAt = (i: number): Point => {
+    const a = flat[i]!;
+    const b = flat[(i + 1) % n]!;
+    const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    return { x: (b.x - a.x) / l, z: (b.z - a.z) / l };
+  };
+  // 站座標 → 世界
+  const at2 = (c: Point, dir: Point, side: Point, a: number, b: number): Point => ({ x: c.x + dir.x * a + side.x * b, z: c.z + dir.z * a + side.z * b });
+  const station = (name: string, i: number, under: boolean, side: Point): Station => {
+    const floor = (under ? UNDER_Y : RAIL_Y) + FLOOR;
+    // 樓梯：地下站從月台中段往 +a 爬上地面（還在地下車站範圍裡）；高架站頂端在月台中間偏後、往 +a 下到月台外面的地面
+    const top = under ? 2.4 : -PLATFORM_LEN / 2 + 1.1; // 高架站頂端留一段平台接月台
+    const foot = top + Math.abs(floor) / STAIR_SLOPE;
+    const center = flat[i]!;
+    const dir = dirAt(i);
+    return { name, s: cum[i]!, under, side, dir, center, floor, top, foot, entry: at2(center, dir, side, foot + 0.6, (PLAT_OUT + STAIR_OUT) / 2) };
+  };
+  const airportSt = station('機場站', nearestI(at), true, { x: -ov.x, z: -ov.z });
+  const stations: Station[] = [airportSt];
+  const opening = boxOf([at2(airportSt.center, airportSt.dir, airportSt.side, airportSt.top, PLAT_OUT), at2(airportSt.center, airportSt.dir, airportSt.side, airportSt.foot, STAIR_OUT)]);
+  const cuts = [strip(dTunnel - 0.2, dGround, -0.8, 0.8), strip(-dGround, -dTunnel + 0.2, -0.8, 0.8), opening];
+  const towers: Box[] = [];
+  // 樓梯口四周擋人擋車（從 +a 那頭走進去）
+  const stairBlocks: Box[] = [boxOf([at2(airportSt.center, airportSt.dir, airportSt.side, airportSt.top - 0.1, PLAT_OUT - 0.1), at2(airportSt.center, airportSt.dir, airportSt.side, airportSt.foot - 0.45, STAIR_OUT + 0.1)])];
   const inCity = (p: Point) => p.x > city.minX && p.x < city.maxX && p.z > city.minZ && p.z < city.maxZ;
 
   // 市區三站：外圍道路那三邊的中間，月台、樓梯塔、入口在城市外側（外圍道路外緣外），往兩旁每 3 找放得下的地方
@@ -198,24 +227,33 @@ export function railFor(hw: Highway, clear: (p: Point) => boolean): Rail | null 
   sides[0]!.dir = ov;
   sides[2]!.dir = ov;
   for (const sd of sides) {
-    const pt = (c: Point, a: number, b: number): Point => ({ x: c.x + sd.dir.x * a + sd.out.x * b, z: c.z + sd.dir.z * a + sd.out.z * b });
-    const fits = (c: Point) => {
-      for (const a of [-0.7, 0, 0.7]) for (const b of [TOWER_IN, TOWER_IN + 0.6, TOWER_OUT]) if (!clear(pt(c, a, b)) || inCity(pt(c, a, b))) return false;
-      return clear(pt(c, ENTRY_ALONG, (TOWER_IN + TOWER_OUT) / 2));
+    const name = Math.abs(sd.out.x) > 0.5 ? (sd.out.x > 0 ? SIDE_NAMES.e : SIDE_NAMES.w) : sd.out.z > 0 ? SIDE_NAMES.s : SIDE_NAMES.n;
+    // 樓梯整段（含樓梯口外一點）的地面要空著、在城市外
+    const fits = (st: Station) => {
+      // 整個車站在那一邊的直線段上（不跨進轉角）
+      for (const a of [-PLATFORM_LEN / 2, st.foot + 0.6]) {
+        const d = dirAt(nearestI(at2(st.center, st.dir, st.side, a, 0)));
+        if (d.x * st.dir.x + d.z * st.dir.z < 0.999) return false;
+      }
+      for (let a = -PLATFORM_LEN / 2; a <= st.foot + 0.6; a += 0.5) for (const b of [PLAT_OUT, (PLAT_OUT + STAIR_OUT) / 2, STAIR_OUT]) {
+        const p = at2(st.center, st.dir, st.side, a, b);
+        if (!clear(p) || inCity(p)) return false;
+      }
+      return true;
     };
-    const room = sd.half - CITY_R - PLATFORM_LEN / 2 - 1;
-    for (let k = 0; k * 3 <= room; k++) {
-      const c = [pt(sd.mid, k * 3, 0), pt(sd.mid, -k * 3, 0)].find(fits);
+    for (let k = 0; k <= sd.half; k++) {
+      const c = [k, -k].map((d) => station(name, nearestI({ x: sd.mid.x + sd.dir.x * d, z: sd.mid.z + sd.dir.z * d }), false, sd.out)).find(fits);
       if (!c) continue;
-      const name = Math.abs(sd.out.x) > 0.5 ? (sd.out.x > 0 ? SIDE_NAMES.e : SIDE_NAMES.w) : sd.out.z > 0 ? SIDE_NAMES.s : SIDE_NAMES.n;
-      stations.push({ name, s: cum[nearestI(c)]!, under: false, entry: pt(c, ENTRY_ALONG, (TOWER_IN + TOWER_OUT) / 2), side: sd.out });
-      towers.push(boxOf([pt(c, -0.7, TOWER_IN), pt(c, 0.7, TOWER_OUT)])); // 樓梯塔（從地面到月台）
+      stations.push(c);
+      const box = boxOf([at2(c.center, c.dir, c.side, -PLATFORM_LEN / 2 - 0.1, PLAT_OUT - 0.15), at2(c.center, c.dir, c.side, c.foot - 0.45, STAIR_OUT + 0.1)]);
+      towers.push(box);
+      stairBlocks.push(box);
       break;
     }
   }
   stations.sort((a, b) => a.s - b.s);
 
-  const blocks: Box[] = [...towers, strip(dTunnel, dClear, -0.9, 0.9), strip(-dClear, -dTunnel, -0.9, 0.9)];
+  const blocks: Box[] = [...stairBlocks, strip(dTunnel, dClear, -0.9, 0.9), strip(-dClear, -dTunnel, -0.9, 0.9)];
   // 橋墩：軌面夠高才立；在市區（外圍道路上）立在路外緣外、伸一根橫樑過來，路面不擋車；地面要空著
   const pillars: Rail['pillars'] = [];
   for (let i = 0; i < n; i += 3) {
@@ -231,7 +269,7 @@ export function railFor(hw: Highway, clear: (p: Point) => boolean): Rail | null 
       col = { x: p.x + nx * (e + 0.3), z: p.z + nz * (e + 0.3) };
       if (inCity(col)) continue;
     }
-    if (!clear(col)) continue;
+    if (!clear(col) || stairBlocks.some((q) => col.x > q.minX - 0.3 && col.x < q.maxX + 0.3 && col.z > q.minZ - 0.3 && col.z < q.maxZ + 0.3)) continue; // 樓梯那段不立（月台由樓梯撐著）
     pillars.push({ x: p.x, y: p.y, z: p.z, cx: col.x, cz: col.z });
     blocks.push(boxOf([col], 0.22));
   }
@@ -244,7 +282,7 @@ export function railFor(hw: Highway, clear: (p: Point) => boolean): Rail | null 
     return { from: s, dist, time: runTime(dist) };
   });
   const period = legs.reduce((t, l) => t + l.time + DWELL, 0);
-  return { pts, cum, length, stations, pillars, blocks, towers, cuts, tunnel, hall, legs, period };
+  return { pts, cum, length, stations, pillars, blocks, towers, cuts, tunnel, hall, opening, legs, period };
 }
 
 /** 路線上 s 那一點的位置、方向、坡度。 */
@@ -285,4 +323,23 @@ export function trainsAt(r: Rail, t: number): TrainAt[] {
     }
     return { s: r.legs[0]!.from, stop: 0, left: DWELL }; // 浮點誤差剛好跑完一圈
   });
+}
+
+/** 車門開多少（0 關、1 全開）：停站後 0.8 秒內打開，開車前 0.4 秒起 0.8 秒內關好。 */
+export function doorsOpen(t: TrainAt): number {
+  if (t.stop === null) return 0;
+  return Math.max(0, Math.min(1, (DWELL - t.left) / 0.8, (t.left - 0.4) / 0.8));
+}
+
+/** 站座標 (a, b) 的樓梯／月台面高度；走不到的地方回 null（不含月台邊往車廂那段，那段看車門）。r 是人的半徑。 */
+export function stationFloor(st: Station, a: number, b: number, r: number): number | null {
+  const L = PLATFORM_LEN / 2;
+  if (a < -L + r) return null;
+  if (b >= PLAT_OUT && b <= STAIR_OUT - r && a <= st.foot + 0.6) {
+    if (a <= st.top) return st.floor;
+    if (a >= st.foot) return 0;
+    return st.floor * (1 - (a - st.top) / (st.foot - st.top));
+  }
+  if (b >= PLAT_IN + r && b < PLAT_OUT && a <= L - r) return st.floor;
+  return null;
 }
