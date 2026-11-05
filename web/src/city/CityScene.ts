@@ -878,6 +878,10 @@ const COPTER_FIRE = 4;
 const COPTER_RANGE = 35; // 多遠以內才發火箭
 const COPTER_SEE = 60; // 直升機看得到你的距離
 const COPTER_RESPAWN = 30;
+// 車上開槍時準心在畫面上的位置（NDC，2026-11-05）：追車鏡頭往車頭前的路面看，正中央開槍全打在車前地上；
+// 改瞄中間偏上這點，預設大約水平。CityView 的 .crosshair--car 照它放（top = 50% − 0.4 × 50% = 30%），改這裡要一起改
+const CAR_AIM = new THREE.Vector2(0, 0.4);
+const SCREEN_CENTER = new THREE.Vector2(0, 0);
 const HOMING_ANGLE = 0.12; // 開火時準心離警用直升機多少弧度內（約 7°）火箭會追著它飛
 type CopClip = 'run' | 'aim' | 'idle' | 'down';
 const COP_CLIPS: Record<CopClip, string> = { run: 'sprint', aim: 'holding-right-shoot', idle: 'idle', down: 'die' };
@@ -1085,7 +1089,7 @@ export interface CitySceneEvents {
 
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
-export type CarHint = 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'plane' | 'flying' | 'platform' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | null;
+export type CarHint = 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'platform' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -1627,6 +1631,10 @@ export class CityScene {
   /** 開飛的、當乘客：不能打、不畫手上的槍；環狀線車站、車廂裡照常能用武器（2026-11-04 使用者要求） */
   private get inVehicle() {
     return this.piloting || !!this.riding || this.flying;
+  }
+  /** 開車、騎車、坐別人的汽車機車：車上也能開槍（2026-11-05 使用者要求；直升機、飛機不行） */
+  private get inCar() {
+    return !!this.driving || this.riding?.kind === 'car';
   }
   // 環狀線（rail.ts）：路線、車站在 city 群組（重建一起清）；trains 是每列車的車廂
   private rail: Rail | null = null;
@@ -3287,7 +3295,7 @@ export class CityScene {
       const cleaning = this.cleanHint();
       const rw = this.railWalk;
       const t = rw?.kind === 'train' ? trainsAt(this.rail!, Date.now() / 1000)[rw.k] : null;
-      hint = rw ? (rw.kind === 'station' ? 'platform' : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? 'ride' : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : cleaning ? cleaning : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() ? 'enter' : null;
+      hint = rw ? (rw.kind === 'station' ? 'platform' : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : cleaning ? cleaning : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() ? 'enter' : null;
     }
     if (hint === this.carHint) return;
     this.carHint = hint;
@@ -4569,6 +4577,14 @@ export class CityScene {
   }
 
   // 開著的車被炸：車變成燒黑的殘骸留在原地（主機照被撞開的車倒數消失；不是主機的話停車事件帶著燒黑，主機那邊停一台燒黑的），人倒在車旁
+  // 當乘客時載具被炸：人落在載具上一格的位置陣亡
+  private dieRiding(kill: Kill) {
+    const s = this.riding!.last;
+    this.riding = null;
+    this.eye.set(s.x, this.heliFloor(s) + EYE_HEIGHT, s.z);
+    this.die('hit', kill);
+  }
+
   private dieInCar(kill: Kill) {
     const car = this.driving!.car;
     car.burnt = true;
@@ -5185,7 +5201,7 @@ export class CityScene {
   // 換彈匣（R，或彈匣打空時自動）：RELOAD 秒後補滿（備彈無限，S73），期間不能開槍
   private startReload() {
     const gun = this.weapon;
-    if (!isGun(gun) || this.reloading || !this.canFight() || (this.ammo[gun] ?? 0) >= MAG[gun]) return;
+    if (!isGun(gun) || this.reloading || !this.canShoot() || (this.ammo[gun] ?? 0) >= MAG[gun]) return;
     this.reloading = { gun, done: performance.now() / 1000 + RELOAD[gun] };
     this.emitWeapon();
   }
@@ -5215,6 +5231,11 @@ export class CityScene {
   // 搭電梯、空中（S36）不能打也不會被打；頂樓可以（2026-11-03 使用者要求：頂樓也能跑跳、開槍）
   private canFight() {
     return this.mode === 'walk' && !this.driving && !this.inVehicle && !this.flight && !this.paused && this.dead === null && (!this.tower || this.tower.phase === 'roof') && !this.inSanctuary();
+  }
+
+  // 能開槍、換槍、換彈匣：能打的時候，或在汽車機車上（被打照舊只看 canFight：車上只怕打得爛車的武器）
+  private canShoot() {
+    return this.canFight() || (this.inCar && this.mode === 'walk' && !this.flight && !this.paused && this.dead === null && !this.inSanctuary());
   }
 
   // 站在郊區平台上（S38）：安全區，不能打、不會受傷、車撞不到
@@ -5264,6 +5285,10 @@ export class CityScene {
 
   // 左鍵：拿拳頭出拳、拿槍開槍
   private attack() {
+    if (this.inCar) {
+      if (isGun(this.weapon)) this.shoot(this.weapon); // 車上只能開槍，拳頭小刀不理
+      return;
+    }
     if (!this.canFight()) {
       this.slapNpc();
       return;
@@ -5274,7 +5299,7 @@ export class CityScene {
 
   // 換武器（選盤、1～4）：身上沒有的槍不理
   private equip(w: Weapon) {
-    if (!this.canFight()) return;
+    if (!this.canShoot()) return;
     if (w !== this.weapon) this.reloading = null;
     this.weapon = w;
     if (w !== 'sniper') this.setScope(false);
@@ -5299,7 +5324,7 @@ export class CityScene {
   private shoot(gun: Gun) {
     const now = performance.now() / 1000;
     const left = this.ammo[gun] ?? 0;
-    if (!this.canFight() || left <= 0 || this.reloading || now - this.attackAt < WEAPONS[gun].cooldown) return;
+    if (!this.canShoot() || left <= 0 || this.reloading || now - this.attackAt < WEAPONS[gun].cooldown) return;
     this.attackAt = now;
     if (this.avatar?.pose === 'shoot') this.avatar.actions.shoot.reset().play();
     this.crime('gunfire'); // 在街上開槍、丟手榴彈就被通緝（S56）
@@ -5309,8 +5334,7 @@ export class CityScene {
     }
     this.resThreats.push({ x: this.eye.x, z: this.eye.z, r: SCARE.shot }); // 槍聲嚇到附近的居民（S53）
     const { range } = WEAPONS[gun];
-    const origin = this.camera.position.clone();
-    const dir = this.camera.getWorldDirection(new THREE.Vector3());
+    const { origin, dir } = this.aimRay();
     // 最先打到什麼：建築（three 的射線，順便拿到那一面的方向留彈孔）、人、車、細東西、地面
     this.raycaster.set(origin, dir);
     this.raycaster.far = range;
@@ -5381,7 +5405,7 @@ export class CityScene {
       consider(rayCar(origin, dir, pose), 'metal', undefined, { car: c, pose }, c.burnt ? undefined : chew(c, VEHICLE_HP.car, () => this.wreckCar(c, dir)));
     }
     for (const [id, p] of this.peers) {
-      if (p.state.mode !== 'drive') continue;
+      if (p.state.mode !== 'drive' || (this.riding?.kind === 'car' && id === this.riding.pilot)) continue; // 自己坐的那台不算
       const pose = this.peerCarPose(p);
       consider(rayCar(origin, dir, pose), 'metal', undefined, { peer: id, pose }, hitPeer(id, VEHICLE_HP.car));
     }
@@ -5433,6 +5457,12 @@ export class CityScene {
     this.spend(gun, left);
   }
 
+  // 準心的射線：走路是畫面正中央，車上是 CAR_AIM
+  private aimRay() {
+    this.raycaster.setFromCamera(this.inCar ? CAR_AIM : SCREEN_CENTER, this.camera);
+    return { origin: this.raycaster.ray.origin.clone(), dir: this.raycaster.ray.direction.clone() };
+  }
+
   // 用掉一發（備彈無限，S73）：彈匣空了 updateReload 會自動換
   private spend(gun: Gun, left: number) {
     this.ammo[gun] = left - 1;
@@ -5444,8 +5474,8 @@ export class CityScene {
   // 丟手榴彈（S35，使用者要求）：從鏡頭前往準心方向拋出去（往上一點），照拋物線飛、碰到地面與建築會彈，GRENADE_FUSE 秒後爆炸
   // shortcut: 不會被人、車擋下來；別人照起點與初速畫一份（myShots），兩邊各自算彈跳，落點可能差一點
   private throwGrenade() {
-    const dir = this.camera.getWorldDirection(new THREE.Vector3());
-    const pos = this.camera.position.clone().addScaledVector(dir, 0.2);
+    const { origin, dir } = this.aimRay();
+    const pos = origin.addScaledVector(dir, 0.2);
     const vel = dir.multiplyScalar(GRENADE_SPEED).add(new THREE.Vector3(0, GRENADE_UP, 0));
     this.spawnGrenade(pos, vel, false);
     this.myShots.push([1, ...r2v(pos), ...r2v(vel)]);
@@ -5580,6 +5610,8 @@ export class CityScene {
     const ps = this.plane?.state; // 沒人開（或自己開）的小飛機（S40-3）：自己在開的話算自己炸到自己
     if (ps && !this.peerPlane() && hitsHeli(ps.x, ps.y, ps.z)) this.crashPlane({ by: null, how: w }); // 別人在開時自己這台藏著，不算
     if (police) return this.policeHitMe(at);
+    // 在車上開火箭、丟手榴彈炸到自己的車：跟別人炸的一樣，人陣亡（車上能開槍後才有，2026-11-05）
+    if (this.inCar && near(this.eye)) return this.driving ? this.dieInCar({ by: null, how: w }) : this.dieRiding({ by: null, how: w });
     if (this.canFight() && Math.hypot(this.eye.x - at.x, this.eye.z - at.z) < BLAST_RADIUS) {
       this.hp = 0;
       this.events.hp(0, true);
@@ -6564,13 +6596,7 @@ export class CityScene {
     if (this.piloting) return breaksVehicles(weapon) ? this.shootDownHeli(kill) : undefined;
     // 開車時車被炸到（S35）：車燒黑、輪胎全爆變殘骸，人陣亡
     if (this.driving) return breaksVehicles(weapon) ? this.dieInCar(kill) : undefined;
-    if (this.riding) {
-      if (!breaksVehicles(weapon)) return;
-      const s = this.riding.last;
-      this.riding = null;
-      this.eye.set(s.x, this.heliFloor(s) + EYE_HEIGHT, s.z);
-      return this.die('hit', kill);
-    }
+    if (this.riding) return breaksVehicles(weapon) ? this.dieRiding(kill) : undefined;
     if (!this.canFight() || !this.walkArea) return;
     this.hp = hurt(this.hp, weapon);
     this.hurtAt = performance.now() / 1000;
@@ -6873,6 +6899,7 @@ export class CityScene {
     else if (e.code === 'KeyV' && !this.flight) this.thirdPerson = !this.thirdPerson;
     else if (e.code === 'KeyF' && !this.flight) this.pressF();
     // 搭電梯（S36）：E 是 S35 的開單，使用者決定電梯改按 R；不在門口、頂樓的電梯口時 R 是換彈匣
+    else if (e.code === 'KeyR' && !this.flight && this.inCar) this.startReload();
     else if (e.code === 'KeyR' && !this.flight && !this.driving && !this.inVehicle) {
       if (!this.useElevator()) this.startReload();
     }
@@ -6880,7 +6907,7 @@ export class CityScene {
     // 沒鎖游標時不攔 Tab：用鍵盤的人要能切到「回到俯瞰」等按鈕
     else if (e.code === 'Tab' && this.look.isLocked) {
       e.preventDefault();
-      if (!e.repeat && !this.wheel && this.canFight()) {
+      if (!e.repeat && !this.wheel && this.canShoot()) {
         this.wheel = { dx: 0, dy: 0 };
         this.look.enabled = false;
         this.firing = false;
@@ -6932,7 +6959,7 @@ export class CityScene {
   private onDriveLook = (e: MouseEvent) => {
     // 開直升機也一樣（S35，使用者要求），上下看的範圍大一點
     const d = this.driving ?? (this.aboard ? this.heliLook : null);
-    if (!d || !this.look.isLocked || this.paused) return;
+    if (!d || !this.look.isLocked || this.paused || this.wheel) return; // 選盤開著時滑鼠是選格子
     d.yaw -= e.movementX * 0.002;
     const [lo, hi] = this.aboard ? HELI_PITCH : CHASE_PITCH;
     d.pitch = THREE.MathUtils.clamp(d.pitch + e.movementY * 0.002, lo, hi);

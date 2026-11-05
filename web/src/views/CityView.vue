@@ -159,10 +159,12 @@ const wanted = ref({ stars: 0, evading: false }); // 通緝（S56）
 const speedoShown = ref(false); // 時速表（S54）在右下角時聊天往上讓開
 let driveHintTimer: ReturnType<typeof setTimeout> | undefined;
 // 開車、開直升機、坐直升機都是在載具上（藏血條與槍）；按鍵說明只在剛上去時顯示一陣子
-const piloting = computed(() => carHint.value === 'drive' || carHint.value === 'pilot' || carHint.value === 'ride' || carHint.value === 'flying' || carHint.value === 'platform' || carHint.value === 'train-stop');
+// 在汽車機車上（駕駛或乘客）：能開槍（2026-11-05），武器與準心照常顯示，準心往上移（CityScene 的 CAR_AIM）
+const inCar = computed(() => carHint.value === 'drive' || carHint.value === 'carride');
+const piloting = computed(() => inCar.value || carHint.value === 'pilot' || carHint.value === 'ride' || carHint.value === 'flying' || carHint.value === 'platform' || carHint.value === 'train-stop');
 const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   enter: '按 F 上車',
-  drive: 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · H 閃大燈 · F 下車',
+  drive: 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · H 閃大燈 · 左鍵 開槍 · Tab 換槍 · F 下車',
   heli: '按 F 上直升機',
   plane: '按 F 上飛機',
   platform: '環狀線車站 · 列車進站、車門打開後走進車廂 · 走下樓梯出站',
@@ -170,6 +172,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   flying: 'W／S 油門 · A／D 轉彎 · 空白鍵 拉起（跑道上要夠快才飛得起來） · Shift 壓低 · 滑鼠 看四周 · F 下機（在空中是跳機）',
   pilot: 'W／S 前進後退 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 滑鼠 看四周 · F 下機（在空中是跳機）',
   ride: '你是乘客 · 滑鼠 看四周 · F 下車（直升機、飛機在空中是跳機）',
+  carride: '你是乘客 · 滑鼠 看四周 · 左鍵 開槍 · Tab 換槍 · F 下車',
   temple: '按 E 參拜',
   tool: '按 E 跟 NPC 領掃帚',
   sweep: '按 E 打掃這一堆',
@@ -178,7 +181,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   'rite-mat': '按 E 跪拜三拜 · 移動就起身'
 };
 watch(carHint, (h, prev) => {
-  if ((h !== 'drive' && h !== 'pilot' && h !== 'ride' && h !== 'flying' && h !== 'platform' && h !== 'train-stop') || prev === h) return;
+  if ((h !== 'drive' && h !== 'carride' && h !== 'pilot' && h !== 'ride' && h !== 'flying' && h !== 'platform' && h !== 'train-stop') || prev === h) return;
   driveHintShown.value = true;
   clearTimeout(driveHintTimer);
   driveHintTimer = setTimeout(() => (driveHintShown.value = false), DRIVE_HINT_MS);
@@ -840,7 +843,7 @@ onBeforeUnmount(offChange);
           <n-button v-if="templeOpen" size="small" :aria-pressed="immersive" data-testid="city-immersive" @click="immersive = !immersive">{{ immersive ? '臨場模式：開' : '臨場模式' }}</n-button>
           <n-button v-if="PLAY" size="small" :aria-pressed="soundMuted" data-testid="city-sound" @click="toggleSound">{{ soundMuted ? '聲音：關' : '聲音：開' }}</n-button>
         </div>
-        <div v-if="cityMode === 'walk' && !dead" class="crosshair" data-testid="crosshair" />
+        <div v-if="cityMode === 'walk' && !dead" class="crosshair" :class="{ 'crosshair--car': inCar }" data-testid="crosshair" />
         <!-- 血量（S35）：走路時下方中間；被打時整個畫面邊緣閃紅 -->
         <div v-if="cleaning && cityMode === 'walk' && !dead" class="clean" role="progressbar" aria-label="打掃進度" :aria-valuenow="Math.round(cleaning.progress * 100)" aria-valuemin="0" aria-valuemax="100" data-testid="city-clean">
           <span>{{ !cleaning.tool ? '先找 NPC 領打掃用具' : cleaning.sweeping ? '打掃中…' : `${cleaning.wanted ? '打掃消通緝' : '幫忙打掃'}：還剩 ${cleaning.left} 堆` }}</span>
@@ -867,7 +870,7 @@ onBeforeUnmount(offChange);
             <div v-if="isGun(it.w)" class="wheel-ammo">{{ ammoText(it.w) }} 發</div>
           </div>
         </div>
-        <div v-if="cityMode === 'walk' && !dead && !piloting && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
+        <div v-if="cityMode === 'walk' && !dead && (!piloting || inCar) && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
           <template v-if="sanctuary">聖地裡武器收起來了</template>
           <template v-else>{{ WEAPON_LABELS[weapon] }}<template v-if="isGun(weapon)"> · {{ reloading ? '換彈匣中…' : ammoText(weapon) }}</template></template>
         </div>
@@ -1186,6 +1189,10 @@ onBeforeUnmount(offChange);
     linear-gradient(#fff, #fff) center / 2px 100% no-repeat,
     linear-gradient(#fff, #fff) center / 100% 2px no-repeat;
   filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9));
+}
+/* 車上開槍瞄的點（CityScene 的 CAR_AIM，NDC y 0.4） */
+.crosshair--car {
+  top: 30%;
 }
 /* 疊在準心上方（準心右下是建築浮框），不擋點擊：點下去是標籤層收到、鎖定游標 */
 .walk-resume {
