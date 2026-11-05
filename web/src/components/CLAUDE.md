@@ -4,7 +4,9 @@
 
 ## 關鍵檔案
 
-- `FilterBar.vue`：篩選列的共用版面（S70，單清單與 Backlog 共用）：`fields` slot 放搜尋框與下拉、`shortcuts` slot 放快捷按鈕與開關（沒放就不畫這一列），`divided` 在快捷列下畫分隔線（下面接表格時用）；子元件用 class 決定寬度——搜尋框 `filter-search`（240～340px）、下拉 `filter-select`（165px，最小 145px）、負責人這種要寬一點的再加 `filter-select--wide`（220px）；手機版（700px 以下）搜尋框撐滿、下拉可放大。寬度用 `:slotted()` 控制，所以 class 名稱是約定，改名要連同兩頁一起改。要新增有篩選列的頁面就用它，不要自己寫一份 CSS（架構測試會擋）
+- `FilterBar.vue`：篩選列的共用版面（S70；S86 起看板、Backlog、單三頁共用）：`fields` slot 放搜尋框與下拉、`shortcuts` slot 放快捷按鈕（指派給我、未指派、清除篩選）、`view` slot 放開關（`ViewOptions`，固定在快捷列最右邊）；兩個都沒放就不畫這一列；跟下面內容的間距（`margin-bottom: 20px`）也由它決定，頁面不要再自己加（S86 使用者要求三頁上方間距一致；`divided` 分隔線拿掉了）；子元件用 class 決定寬度——搜尋框 `filter-search`（240～340px）、下拉 `filter-select`（165px，最小 145px）、負責人這種要寬一點的再加 `filter-select--wide`（220px）；手機版（700px 以下）搜尋框撐滿、下拉可放大。寬度用 `:slotted()` 控制，所以 class 名稱是約定，改名要連同三頁一起改。要新增有篩選列的頁面就用它，不要自己寫一份 CSS（架構測試會擋）
+- `PageHeading.vue`（S86）：頁面標題，看板、Backlog、單共用：`title` 一行（22px）、預設 slot 是下一行的說明小字（12px，日期、張數、點數）、`actions` slot 是靠右的按鈕；`margin-bottom: 12px`。架構測試擋 `<h2>` 出現在它以外（成員管理、API Token 頁在 baseline，待整理）。放在 flex 有 `gap` 的容器裡時（單清單），頁面要把它和 `FilterBar` 的 margin 扣掉 gap，三頁的位置才會一樣
+- `ViewOptions.vue`（S86）：篩選列右邊的一排開關（放 `FilterBar` 的 `view` slot），子項目是 `<label class="view-option"><n-switch/>文字</label>`；**攤開不收進選單**（使用者要常用的一眼看得到）；三頁順序固定：包含已完成 → 依大型工作分區塊 → 展開子任務 → 子任務負責人也算，各頁只放用得到的
 - `UserMenu.vue`：頁首右側的使用者選單（顯示名稱 → 成員管理〔僅 admin〕、API Token、選擇角色〔檢視者不顯示：角色只有走進城市才看得到，檢視者進不了城市；遊玩模式關閉（S52，`PLAY`）時也不顯示〕、選擇顏色〔S35，同樣檢視者不顯示：檢視者不會被指派單〕、修改密碼、登出）；`onSelect` 用 switch 依 key 分派，登出是 `auth.logout()` 後 `router.replace` 到登入頁（不留在瀏覽紀錄）
 - `AvatarModal.vue`：選城市角色對話框（S24），`v-model:show` 控制開關；12 格預覽圖（`@/city/avatars` 的 `AVATARS`、`avatarPreviewUrl`），目前用的那格有框線（`aria-pressed`，沒選過時是依 id 輪到的那個），點了就呼叫 `auth.setAvatar` 存；選過才顯示「恢復預設（依帳號分配）」（送 null）；playwright 用 `data-testid="avatar-<名稱>"` 定位
 - `ColorModal.vue`：選自己的顏色對話框（S35，使用者要求自由選色）：`NColorPicker`（只有 hex、不能調透明度，`data-testid="color-picker"`），打開時帶入目前的顏色（沒選過是 `colorOf` 依 id 分配的），「儲存」（`color-save`）呼叫 `auth.setColor` 後 `people.refresh()`（自己造成的即時通知會被忽略，不重抓的話自己的城市不會馬上變色），選過的人多一個「恢復預設（依帳號分配）」送 null

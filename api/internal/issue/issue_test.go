@@ -360,6 +360,18 @@ func TestSearchAndLabelFilter(t *testing.T) {
 	if got := keys("label=" + url.QueryEscape("會議 2026")); len(got) != 1 || got[0] != pct.Key {
 		t.Errorf("標籤含空白應查得到 %s，實際 %v", pct.Key, got)
 	}
+	// 多個 label 是其中任一，而且跟其他條件是「而且」
+	other := create(t, e, token, map[string]any{"type": "bug", "summary": "別的", "labels": []string{"前端,後端"}})
+	if got := keys("label=" + url.QueryEscape("會議 2026") + "&label=" + url.QueryEscape("前端,後端")); len(got) != 2 {
+		t.Errorf("兩個標籤應回 2 張，實際 %v", got)
+	}
+	if got := keys("type=bug&label=" + url.QueryEscape("會議 2026") + "&label=" + url.QueryEscape("前端,後端")); len(got) != 1 || got[0] != other.Key {
+		t.Errorf("類型 + 多標籤應只回 %s，實際 %v", other.Key, got)
+	}
+	// 空值忽略（等於沒篩）
+	if got := keys("label="); len(got) != 3 {
+		t.Errorf("label= 應忽略、回全部 3 張，實際 %v", got)
+	}
 }
 
 // 清單的 epic_key：Story 層級是父層、子任務是祖父層、大型工作與沒有父層的是空值；

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { NButton, NDrawer, NDrawerContent, NEmpty, NSelect, NSpace, NSpin, NSwitch, useMessage } from 'naive-ui';
+import { NButton, NDrawer, NDrawerContent, NEmpty, NInput, NSelect, NSpin, NSwitch, useMessage } from 'naive-ui';
 
 import { api } from '@/api/client';
 import { STATUS_LABELS, TYPE_LABELS, hasStoryPoints, type IssueDetail, type IssueStatus, type IssueSummary } from '@/api/issues';
@@ -14,7 +14,11 @@ import { useSubtasks } from '@/issues/useSubtasks';
 import { useFilterPrefs } from '@/issues/useFilterPrefs';
 import { parseAssigneePrefs } from '@/sprints/assigneePrefs';
 import EpicFilterSelect from '@/issues/EpicFilterSelect.vue';
-import { matchesEpic } from '@/issues/epicFilter';
+import FilterBar from '@/components/FilterBar.vue';
+import PageHeading from '@/components/PageHeading.vue';
+import ViewOptions from '@/components/ViewOptions.vue';
+import SubtaskAssigneeSwitch from '@/sprints/SubtaskAssigneeSwitch.vue';
+import { pruneEpics } from '@/issues/epicFilter';
 import PointsBadge from '@/issues/PointsBadge.vue';
 import PriorityTag from '@/issues/PriorityTag.vue';
 import StatusTag from '@/issues/StatusTag.vue';
@@ -22,7 +26,7 @@ import { liftDrag } from '@/issues/liftDrag';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
 import IssueDrawerHeader from '@/issues/IssueDrawerHeader.vue';
 import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
-import { matchedByChildren, matchesAssigneeDeep, type AssigneeFilter } from '@/sprints/filter';
+import { emptyBacklogFilter, matchedByChildren, matchesFilter, parseBacklogFilter, pruneAssignee } from '@/sprints/filter';
 import { sumPoints } from '@/sprints/points';
 import { useAuthStore } from '@/stores/auth';
 import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
@@ -53,6 +57,8 @@ async function load(quiet = false) {
   if (!quiet) loading.value = true;
   try {
     await people.ensure();
+    // 還原回來的負責人篩選要再過濾：被移除的成員、沒有編輯權限卻有「我的」都丟掉，不然看板會莫名全空（同 Backlog）
+    filter.assignee = pruneAssignee(filter.assignee, auth.canEdit, new Set(people.filterOptions.map((o) => Number(o.value))));
     const sp = await api<Sprint[]>('GET', '/sprints');
     const act = sp.find((s) => s.state === 'active');
     const [list, ep] = await Promise.all([
@@ -63,6 +69,7 @@ async function load(quiet = false) {
     sprints.value = sp;
     issues.value = list;
     epics.value = ep;
+    filter.epics = pruneEpics(filter.epics, ep);
     subs.clear();
   } catch (e) {
     if (seq === loadSeq) message.error((e as Error).message);
@@ -72,23 +79,32 @@ async function load(quiet = false) {
 }
 onMounted(load);
 
-// 負責人多選：空陣列＝全部；我的、具名負責人與未指派可以混選。
-const assignee = ref<AssigneeFilter>([]);
+// 篩選（搜尋、專案、負責人）依帳號記在 localStorage，重新整理後恢復（跟 Backlog、單一致）；
+// 格式沿用 BacklogFilter，看板沒有的類型、狀態、標籤一律空陣列（＝不限）。負責人：空陣列＝全部，我的、具名負責人與未指派可以混選
+const filter = useFilterPrefs('board', () => auth.user?.id, (raw) => ({ ...parseBacklogFilter(raw), types: [], statuses: [], labels: [] }));
 const assigneeOptions = computed(() => [
   ...(auth.canEdit ? [{ label: '我的', value: 'me' as const }] : []),
   { label: '未指派', value: 'none' as const },
   ...people.filterOptions
 ]);
-// 專案（大型工作）篩選：空陣列＝全部；跟負責人篩選一樣記在這個頁面裡、不存 localStorage
-const epicSel = ref<string[]>([]);
+function toggleAssignee(value: 'me' | 'none') {
+  const i = filter.assignee.indexOf(value);
+  if (i >= 0) filter.assignee.splice(i, 1);
+  else filter.assignee.push(value);
+}
+// 清除篩選：「子任務負責人也算」是個人偏好，不跟著重設（同 Backlog）
+function clearFilters() {
+  Object.assign(filter, emptyBacklogFilter());
+}
+const filtering = computed(() => filter.q.trim() !== '' || filter.epics.length > 0 || filter.assignee.length > 0);
 // 負責人篩選是靠子任務才命中的單（S78）：卡片上標出來，不然看起來像是篩選壞了
 // 負責人篩選要不要算子任務：個人偏好（跟 Backlog 共用，依帳號記住）
 const assigneePrefs = useFilterPrefs('assignee', () => auth.user?.id, parseAssigneePrefs);
-const viaChildren = (i: IssueSummary) => matchedByChildren(i, assignee.value, auth.user?.id ?? null, assigneePrefs.includeSubtasks);
+const viaChildren = (i: IssueSummary) => matchedByChildren(i, filter.assignee, auth.user?.id ?? null, assigneePrefs.includeSubtasks);
 // 展開子任務（S79）：卡片上的「子任務 0/11」可以點開；負責人篩選靠子任務才命中的卡片自動展開、只列符合的
-const subs = useSubtasks({ autoMatch: viaChildren, selected: () => assignee.value, me: () => auth.user?.id ?? null, includeSubtasks: () => assigneePrefs.includeSubtasks });
+const subs = useSubtasks({ autoMatch: viaChildren, selected: () => filter.assignee, me: () => auth.user?.id ?? null, includeSubtasks: () => assigneePrefs.includeSubtasks });
 const expandAll = subs.expandAll; // 模板只會自動展開最上層的 ref，v-model 要綁這個
-const visible = computed(() => issues.value.filter((i) => matchesEpic(i, epicSel.value) && matchesAssigneeDeep(i, assignee.value, auth.user?.id ?? null, assigneePrefs.includeSubtasks)));
+const visible = computed(() => issues.value.filter((i) => matchesFilter(i, filter, auth.user?.id ?? null, assigneePrefs.includeSubtasks)));
 // 畫面上展開（或自動展開）的卡片就載入它的子任務
 subs.track(() => visible.value);
 const columns = computed(() =>
@@ -190,34 +206,41 @@ onBeforeUnmount(offChange);
     </n-empty>
 
     <template v-if="active">
-      <n-space justify="space-between" align="center" style="margin-bottom: 12px" class="bar">
-        <div>
-          <h2 style="margin: 0">{{ active.name }}</h2>
-          <span class="muted">
+      <page-heading :title="active.name">
             {{ active.start_date }} ～ {{ active.end_date }}
             <template v-if="daysLeftLabel(active)">（{{ daysLeftLabel(active) }}）</template>
+            <span data-testid="board-count"> · <template v-if="filtering">符合 {{ visible.length }} 張 · </template>共 {{ issues.length }} 張</span>
             <span data-testid="sprint-points"> · {{ points.total }} 點／已完成 {{ points.done }} 點</span>
             <template v-if="active.goal"> · {{ active.goal }}</template>
-          </span>
-        </div>
-        <n-space align="center">
-          <label class="switch">
-            <n-switch v-model:value="grouped" size="small" data-testid="group-switch" />
-            依大型工作分區塊
-          </label>
-          <epic-filter-select v-model:value="epicSel" :epics="epics" style="min-width: 200px" />
-          <n-select v-model:value="assignee" :options="assigneeOptions" :render-label="renderPersonLabel" :render-tag="renderPersonTag" aria-label="看板篩選負責人" multiple clearable filterable placeholder="負責人（可多選）" style="min-width: 220px" />
-          <label class="switch" title="展開每張卡片底下的子任務（也可以點卡片上的「子任務 0/11」一張一張展開）">
-            <n-switch v-model:value="expandAll" size="small" data-testid="expand-switch" />
-            展開子任務
-          </label>
-          <label class="switch" title="負責人篩選也算子任務的負責人：Story 不是你、底下有你的子任務時，這張 Story 也會出現（關掉就只看單本身的負責人）。個人偏好，Backlog 與看板共用。">
-            <n-switch v-model:value="assigneePrefs.includeSubtasks" size="small" data-testid="subtask-switch" />
-            子任務負責人也算
-          </label>
-          <n-button v-if="auth.isAdmin" @click="showComplete = true">結束 Sprint</n-button>
-        </n-space>
-      </n-space>
+        <template v-if="auth.isAdmin" #actions>
+          <n-button @click="showComplete = true">結束 Sprint</n-button>
+        </template>
+      </page-heading>
+      <filter-bar data-testid="board-filters">
+        <template #fields>
+          <n-input v-model:value="filter.q" class="filter-search" placeholder="搜尋標題或單號" aria-label="搜尋看板的單" clearable />
+          <epic-filter-select v-model:value="filter.epics" :epics="epics" class="filter-select" />
+          <n-select v-model:value="filter.assignee" :options="assigneeOptions" :render-label="renderPersonLabel" :render-tag="renderPersonTag" class="filter-select filter-select--wide" aria-label="看板篩選負責人" multiple clearable filterable placeholder="負責人（可多選）" />
+        </template>
+        <template #shortcuts>
+          <n-button v-if="auth.canEdit" size="small" :type="filter.assignee.includes('me') ? 'primary' : 'default'" @click="toggleAssignee('me')">指派給我</n-button>
+          <n-button size="small" :type="filter.assignee.includes('none') ? 'primary' : 'default'" @click="toggleAssignee('none')">未指派</n-button>
+          <n-button size="small" quaternary :disabled="!filtering" @click="clearFilters">清除篩選</n-button>
+        </template>
+        <template #view>
+          <view-options>
+            <label class="view-option">
+              <n-switch v-model:value="grouped" size="small" data-testid="group-switch" />
+              依大型工作分區塊
+            </label>
+            <label class="view-option" title="展開每張卡片底下的子任務（也可以點卡片上的「子任務 0/11」一張一張展開）">
+              <n-switch v-model:value="expandAll" size="small" data-testid="expand-switch" />
+              展開子任務
+            </label>
+            <subtask-assignee-switch v-model:value="assigneePrefs.includeSubtasks" :selected="filter.assignee" />
+          </view-options>
+        </template>
+      </filter-bar>
 
       <div class="board" :class="{ grouped }">
         <div class="head">
@@ -401,13 +424,6 @@ onBeforeUnmount(offChange);
   .chevron {
     transition: none;
   }
-}
-.switch {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  cursor: pointer;
 }
 .card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .card-foot .assignee { flex: 1; min-width: 0; }

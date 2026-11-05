@@ -71,6 +71,13 @@ const RULES: Rule[] = [
     baseline: []
   },
   {
+    name: '頁面標題要用 <PageHeading>（標題一行、說明在下一行、按鈕靠右）',
+    pattern: /<h2[\s>]/,
+    fix: '改用 <page-heading title="…">說明<template #actions>按鈕</template></page-heading>（components/PageHeading.vue），看板、Backlog、單的標題排法與間距才會一致',
+    allowedIn: { 'components/PageHeading.vue': '共用元件本身' },
+    baseline: ['views/MembersView.vue', 'views/TokensView.vue']
+  },
+  {
     name: '篩選條件存 localStorage 要用 useFilterPrefs',
     pattern: /iini\.(issues|backlog)\.filters|\.filters\.\$\{/,
     fix: '改用 useFilterPrefs(scope, userId, parse)（issues/useFilterPrefs.ts），還原邏輯寫成純函式放旁邊並加測試',

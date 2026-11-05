@@ -24,6 +24,9 @@ import { sumPoints } from '@/sprints/points';
 import { byDoneLast, byPriority } from '@/sprints/order';
 import { visibleSelection } from '@/sprints/selection';
 import FilterBar from '@/components/FilterBar.vue';
+import PageHeading from '@/components/PageHeading.vue';
+import ViewOptions from '@/components/ViewOptions.vue';
+import SubtaskAssigneeSwitch from '@/sprints/SubtaskAssigneeSwitch.vue';
 import SubtaskRow from '@/issues/SubtaskRow.vue';
 import { useSubtasks } from '@/issues/useSubtasks';
 import EpicFilterSelect from '@/issues/EpicFilterSelect.vue';
@@ -347,14 +350,11 @@ onBeforeUnmount(offChange);
 
 <template>
   <n-spin :show="loading" :style="{ '--confirm-color': themeVars.warningColor }">
-    <n-space justify="space-between" align="center" class="backlog-heading">
-      <div class="heading-copy">
-        <h2>Backlog</h2>
-        <span class="count" data-testid="backlog-summary" title="張數只算 Story 層級的單（這頁不列子任務，展開才看得到）">
+    <page-heading title="Backlog">
+        <span data-testid="backlog-summary" title="張數只算 Story 層級的單（這頁不列子任務，展開才看得到）">
           <template v-if="filtering">符合 {{ summary.shown }} 張<template v-if="summary.viaChildren">（其中 {{ summary.viaChildren }} 張是子任務符合）</template> · </template>共 {{ summary.total }} 張<template v-if="!filtering && summary.subtasks">（另有 {{ summary.subtasks }} 個子任務）</template>
         </span>
-      </div>
-      <n-space v-if="auth.canEdit" align="center">
+      <template v-if="auth.canEdit" #actions>
         <template v-if="selected.size">
           <span class="muted" data-testid="selected-count">已勾選 {{ visibleSelected.size }} 張，拖到其他區塊一起移<template v-if="hiddenSelectedCount">（另有 {{ hiddenSelectedCount }} 張被收合或篩選隱藏，不會一起移）</template></span>
           <n-button size="small" data-testid="copy-selected" :disabled="!visibleSelected.size" @click="copySelected">複製單號與標題</n-button>
@@ -362,9 +362,9 @@ onBeforeUnmount(offChange);
         </template>
         <n-button type="primary" @click="showCreate = true">新增單</n-button>
         <n-button v-if="auth.isAdmin" @click="createSprint">建立 Sprint</n-button>
-      </n-space>
-    </n-space>
-    <filter-bar class="backlog-toolbar" data-testid="backlog-filters">
+      </template>
+    </page-heading>
+    <filter-bar data-testid="backlog-filters">
       <template #fields>
         <n-input v-model:value="filter.q" class="filter-search" placeholder="搜尋標題或單號" aria-label="搜尋 Backlog 的單" clearable />
         <epic-filter-select v-model:value="filter.epics" :epics="epicRefs" class="filter-select" />
@@ -376,17 +376,16 @@ onBeforeUnmount(offChange);
       <template #shortcuts>
         <n-button v-if="auth.canEdit" size="small" :type="filter.assignee.includes('me') ? 'primary' : 'default'" @click="toggleAssignee('me')">指派給我</n-button>
         <n-button size="small" :type="filter.assignee.includes('none') ? 'primary' : 'default'" @click="toggleAssignee('none')">未指派</n-button>
-        <n-button size="small" quaternary @click="clearFilters">清除篩選</n-button>
-        <div class="toggles">
-        <label class="subtask-toggle" title="展開每張 Story 底下的子任務（也可以按列最左邊的箭頭一張一張展開）">
-          <n-switch v-model:value="expandAll" size="small" data-testid="expand-switch" />
-          展開子任務
-        </label>
-        <label class="subtask-toggle" title="負責人篩選也算子任務的負責人：Story 不是你、底下有你的子任務時，這張 Story 也會出現（關掉就只看單本身的負責人）。個人偏好，Backlog 與看板共用。">
-          <n-switch v-model:value="assigneePrefs.includeSubtasks" size="small" data-testid="subtask-switch" />
-          子任務負責人也算
-        </label>
-        </div>
+        <n-button size="small" quaternary :disabled="!filtering" @click="clearFilters">清除篩選</n-button>
+      </template>
+      <template #view>
+        <view-options>
+          <label class="view-option" title="展開每張 Story 底下的子任務（也可以按列最左邊的箭頭一張一張展開）">
+            <n-switch v-model:value="expandAll" size="small" data-testid="expand-switch" />
+            展開子任務
+          </label>
+          <subtask-assignee-switch v-model:value="assigneePrefs.includeSubtasks" :selected="filter.assignee" />
+        </view-options>
       </template>
     </filter-bar>
 
@@ -556,13 +555,6 @@ onBeforeUnmount(offChange);
 </template>
 
 <style scoped>
-.backlog-heading { margin-bottom: 16px; }
-.backlog-heading h2 { margin: 0; font-size: 22px; }
-.heading-copy { display: flex; align-items: center; gap: 12px; }
-.count { color: var(--iini-text-muted); font-size: 13px; }
-/* 負責人篩選要不要算子任務的開關：放在快捷列最右邊 */
-.toggles { display: flex; align-items: center; gap: 16px; margin-left: auto; }
-.subtask-toggle { display: flex; align-items: center; gap: 8px; color: var(--iini-text-muted); font-size: 13px; cursor: pointer; }
 /* 展開鈕：每列最左邊固定留一欄（沒有子任務的列放空位），各列的欄位才會對齊 */
 .expander, .expander-slot { width: 18px; flex: 0 0 18px; }
 .expander { height: 22px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--iini-text-muted); font-size: 12px; cursor: pointer; }
@@ -574,7 +566,6 @@ onBeforeUnmount(offChange);
 .link:hover { text-decoration: underline; }
 .sub-hint { color: var(--iini-text-muted); font-size: 12px; white-space: nowrap; }
 /* 篩選列的版面在 components/FilterBar.vue；這裡只管跟下面區塊的間距 */
-.backlog-toolbar { margin-bottom: 22px; }
 .section {
   margin-bottom: 26px;
 }

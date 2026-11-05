@@ -29,6 +29,8 @@ import {
   type IssueType
 } from '@/api/issues';
 import FilterBar from '@/components/FilterBar.vue';
+import PageHeading from '@/components/PageHeading.vue';
+import ViewOptions from '@/components/ViewOptions.vue';
 import { groupByEpic } from '@/issues/groupByEpic';
 import EpicFilterSelect from '@/issues/EpicFilterSelect.vue';
 import { matchesEpic, pruneEpics } from '@/issues/epicFilter';
@@ -67,6 +69,9 @@ const filters = useFilterPrefs('issues', () => auth.user?.id, (raw) => parseList
 function clearFilters() {
   Object.assign(filters, emptyListFilters());
 }
+// 有沒有篩選條件（標題寫「符合」還是「共」）；包含已完成、只看已刪除不算條件，但「清除篩選」也會還原它們，所以按鈕另外看
+const filtering = computed(() => filters.q.trim() !== '' || filters.epics.length > 0 || filters.status.length > 0 || filters.type.length > 0 || filters.assignee.length > 0 || filters.labels.length > 0);
+const canClear = computed(() => filtering.value || filters.includeDone || filters.deleted);
 // 「⋯」更多選單（admin）：查看已刪除的單（可救回）。這是模式切換，不是篩選條件，所以收在選單裡，離開有獨立的按鈕
 const moreOptions = computed(() => [{ label: filters.deleted ? '離開已刪除的單' : '查看已刪除的單（可救回）', key: 'deleted' }]);
 function onMoreSelect(key: string) {
@@ -98,7 +103,7 @@ async function load() {
   if (filters.status.length) params.set('status', filters.status.join(','));
   if (filters.type.length) params.set('type', filters.type.join(','));
   if (filters.assignee.length) params.set('assignee', filters.assignee.join(','));
-  if (filters.label) params.set('label', filters.label);
+  for (const l of filters.labels) params.append('label', l);
   if (filters.deleted) params.set('deleted', 'only');
   try {
     await people.ensure();
@@ -134,7 +139,7 @@ watch(
     timer = setTimeout(load, 300);
   }
 );
-watch(() => [filters.status, filters.type, filters.assignee, filters.label, filters.deleted], () => {
+watch(() => [filters.status, filters.type, filters.assignee, filters.labels, filters.deleted], () => {
   keepDone.clear();
   void load();
 }, { deep: true });
@@ -158,7 +163,7 @@ const doneForcedReason = computed(() =>
 // 標籤選項取自目前載入的清單（含被隱藏的已完成）裡出現過的標籤，另外一定包含已選的那個——
 // 選的標籤其單全是已完成、被隱藏時，選項不能跟著消失，不然下拉會顯示成原始字串
 const labelOptions = computed(() =>
-  [...new Set([...issues.value.flatMap((i) => i.labels), ...(filters.label ? [filters.label] : [])])].sort().map((l) => ({ label: l, value: l }))
+  [...new Set([...issues.value.flatMap((i) => i.labels), ...filters.labels])].sort().map((l) => ({ label: l, value: l }))
 );
 
 // 詳細面板跟著網址 /issues/:key，重新整理或分享連結都會打開同一張
@@ -267,7 +272,7 @@ const columns = computed<DataTableColumns<IssueSummary>>(() => [
   { title: '標題', key: 'summary', render: (i) => h('div', { class: 'issue-summary-cell' }, [
     h('span', { class: 'issue-list-summary', title: i.summary }, i.summary),
     h('span', { class: 'issue-list-labels' }, i.labels.map(label => h(IssueLabelFilterTag, {
-      label, onSelect: (value: string) => { filters.label = value; }
+      label, onSelect: (value: string) => { if (!filters.labels.includes(value)) filters.labels.push(value); }
     })))
   ]) },
   {
@@ -316,35 +321,38 @@ onBeforeUnmount(offChange);
 
 <template>
   <div class="issue-list">
-    <div class="list-heading">
-      <div class="heading-copy">
-        <h2>工單</h2>
-        <span class="count">共 {{ shownIssues.length }} 張<template v-if="hiddenDone"> · <button type="button" class="hidden-done" @click="filters.includeDone = true">已隱藏 {{ hiddenDone }} 張已完成</button></template></span>
-      </div>
-      <n-button v-if="auth.canEdit" type="primary" @click="showCreate = true">新增單</n-button>
-    </div>
-    <filter-bar divided>
+    <page-heading title="工單">
+      <span data-testid="list-summary">{{ filtering ? '符合' : '共' }} {{ shownIssues.length }} 張<template v-if="hiddenDone"> · <button type="button" class="hidden-done" @click="filters.includeDone = true">已隱藏 {{ hiddenDone }} 張已完成</button></template></span>
+      <template v-if="auth.canEdit" #actions>
+        <n-button type="primary" @click="showCreate = true">新增單</n-button>
+      </template>
+    </page-heading>
+    <filter-bar>
       <template #fields>
         <n-input v-model:value="filters.q" class="filter-search" placeholder="搜尋標題或單號" aria-label="搜尋工單" clearable />
         <epic-filter-select v-model:value="filters.epics" :epics="epics" class="filter-select" />
         <n-select v-model:value="filters.status" class="filter-select" aria-label="篩選狀態" :options="toOptions(STATUS_LABELS)" multiple clearable placeholder="狀態" />
         <n-select v-model:value="filters.type" class="filter-select" aria-label="篩選類型" :options="toOptions(TYPE_LABELS)" multiple clearable placeholder="類型" />
         <n-select v-model:value="filters.assignee" class="filter-select filter-select--wide" aria-label="篩選負責人" :options="assigneeOptions" :render-label="renderPersonLabel" :render-tag="renderPersonTag" multiple clearable filterable placeholder="負責人（可多選）" />
-        <n-select v-model:value="filters.label" class="filter-select" :options="labelOptions" clearable filterable placeholder="標籤" />
+        <n-select v-model:value="filters.labels" class="filter-select" aria-label="篩選標籤" :options="labelOptions" multiple clearable filterable placeholder="標籤" />
       </template>
       <template #shortcuts>
         <n-button v-if="auth.canEdit && auth.user" size="small" :type="filters.assignee.includes(auth.user.id) ? 'primary' : 'default'" @click="toggleAssignee(auth.user.id)">指派給我</n-button>
         <n-button size="small" :type="filters.assignee.includes('none') ? 'primary' : 'default'" @click="toggleAssignee('none')">未指派</n-button>
-        <n-button size="small" quaternary @click="clearFilters">清除篩選</n-button>
+        <n-button size="small" quaternary :disabled="!canClear" @click="clearFilters">清除篩選</n-button>
         <n-button v-if="filters.deleted" size="small" type="warning" secondary @click="filters.deleted = false">正在看已刪除的單．離開</n-button>
-        <label class="done-toggle" :title="doneForcedReason">
-          <n-switch :value="doneIncluded" size="small" :disabled="doneForced" data-testid="done-switch" @update:value="(v: boolean) => (filters.includeDone = v)" />
-          包含已完成
-        </label>
-        <label class="group-toggle">
-          <n-switch v-model:value="grouped" size="small" :disabled="filters.deleted" data-testid="group-switch" />
-          依大型工作分區塊
-        </label>
+      </template>
+      <template #view>
+        <view-options>
+          <label class="view-option" :title="doneForcedReason">
+            <n-switch :value="doneIncluded" size="small" :disabled="doneForced" data-testid="done-switch" @update:value="(v: boolean) => (filters.includeDone = v)" />
+            包含已完成
+          </label>
+          <label class="view-option">
+            <n-switch v-model:value="grouped" size="small" :disabled="filters.deleted" data-testid="group-switch" />
+            依大型工作分區塊
+          </label>
+        </view-options>
         <n-dropdown v-if="auth.isAdmin" trigger="click" placement="bottom-end" :options="moreOptions" @select="onMoreSelect">
           <n-button size="small" quaternary aria-label="更多" data-testid="more-menu">⋯</n-button>
         </n-dropdown>
@@ -415,17 +423,9 @@ onBeforeUnmount(offChange);
   flex-direction: column;
   gap: 12px;
 }
-.list-heading,
-.heading-copy,
-.group-toggle {
-  display: flex;
-  align-items: center;
-}
-.list-heading { justify-content: space-between; gap: 16px; margin-bottom: 4px; }
-.heading-copy { gap: 12px; }
-.heading-copy h2 { margin: 0; font-size: 22px; }
-.done-toggle { display: flex; align-items: center; gap: 8px; margin-left: auto; color: var(--iini-text-muted); font-size: 13px; cursor: pointer; }
-.group-toggle { gap: 8px; margin-left: 12px; color: var(--iini-text-muted); font-size: 13px; cursor: pointer; }
+/* 標題與篩選列的間距要跟看板、Backlog 一樣（PageHeading 12px、FilterBar 20px）：這頁是 flex 有 gap 12px，扣掉 */
+.issue-list > .page-heading { margin-bottom: 0; }
+.issue-list > .filter-bar { margin-bottom: 8px; }
 .hidden-done { padding: 0; border: 0; background: none; color: var(--iini-accent); font: inherit; cursor: pointer; }
 .hidden-done:hover { text-decoration: underline; }
 .issue-list :deep(.n-data-table .n-base-selection-label),
@@ -445,8 +445,9 @@ onBeforeUnmount(offChange);
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-top: 8px;
 }
+/* 區塊之間多空一點；第一個區塊不加，篩選列到內容的距離才跟看板、Backlog 一樣 */
+.group + .group { margin-top: 8px; }
 .group-title {
   display: flex;
   align-items: center;
@@ -491,7 +492,6 @@ a.group-name:hover {
 }
 @media (max-width: 700px) {
   .mobile-table-hint { display: block; color: var(--iini-text-muted); font-size: 12px; }
-  .group-toggle, .done-toggle { margin-left: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .chevron {

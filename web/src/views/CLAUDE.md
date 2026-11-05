@@ -21,6 +21,8 @@
 - `TokensView.vue`：個人 API token（`/tokens`，頁首選單進來）；`n-data-table` 列名稱、開頭幾碼、權限、建立、最後使用、到期，撤銷用 popconfirm；建立 modal 選名稱、唯讀／可讀寫（檢視者停用、一律送唯讀）、效期（30 / 90 / 365 天、不過期，`NEVER`＝0 送 null）；建立後同一個 modal 改顯示原文（`data-testid="created-token"`，只顯示這一次）與「複製」，modal `@after-leave` 時清掉原文——http 部署（非 localhost）沒有 clipboard API，失敗時提示手動選取；頁面說明連到 `/api-docs`，建立後的對話框裡的連結開新分頁（`router.resolve` 取網址；在這裡跳頁會讓還沒存的 token 消失）
 - `ApiDocsView.vue`：API 說明（`/api-docs`，所有登入者）；build 時用 `?raw` 讀 repo 根目錄的 `docs/api.md`，用 `renderMarkdown` 渲染，內容只維護那一份；`export IINI_URL=` 那行換成 `window.location.origin`；「複製全文」（http 部署沒有 clipboard API 時提示改用下載）、「下載 Markdown」（`iini-api.md`）——網址打開的是前端頁面，AI 抓不到內容，要給 AI 就複製或下載原文；表格與程式碼的樣式寫在本檔（用 `--iini-*` 變數）
 
+- S86：看板、Backlog、單的上方一致：標題都用 `components/PageHeading`（說明在標題下一行），篩選列都用 `FilterBar`（看板也改用），開關放 `view` slot 的 `ViewOptions`（順序固定），間距由兩個共用元件決定、頁面不再自己寫 margin（單清單是 flex `gap: 12px`，所以 `.issue-list > .page-heading`、`> .filter-bar` 扣掉 gap，第一個 `.group` 不加 margin-top）。看板：篩選從標題列移到下面、多搜尋框與「指派給我／未指派／清除篩選」，篩選（搜尋、專案、負責人）存 `useFilterPrefs('board', …)`（格式沿用 `BacklogFilter`、比對用 `matchesFilter`，載入時 `pruneAssignee`、`pruneEpics`；S76 的「看板不存」不再成立），標題說明多「符合 N 張 · 共 M 張」（`board-count`）。單清單：標籤多選（`filters.labels`，API 送多個 `label`；點列上的標籤是加進篩選），篩選中標題寫「符合 N 張」（後端篩選，拿不到總數，所以不寫「共」），分隔線拿掉。三頁沒有篩選時「清除篩選」停用（單清單的包含已完成、只看已刪除也會被它還原，所以也算）。「子任務負責人也算」改用 `sprints/SubtaskAssigneeSwitch`
+
 ## 慣例與約束
 
 - 檢視者（`auth.canEdit` 為 false）：進不了城市頁（路由 `meta.writer` 擋，2026-11-04 使用者決定，推翻 10-30 的「檢視者可以俯瞰」；`CityView` 裡的 `canEdit` 判斷只是保險）；清單、Backlog 不顯示「新增單」，名稱目標與「移到」下拉停用，看板卡片不能拖（`:draggable` 關掉之外，`drop()` 開頭也擋：拖選取的文字仍會觸發卡片的 dragstart）；新增修改入口時要一起擋
@@ -55,11 +57,11 @@
 
 - S68：`IssueListView.vue` 的「包含已完成」（`filters.includeDone`，預設 false，依帳號記在 localStorage，「清除篩選」還原）：API 照舊回全部，在畫面上過濾（`shownIssues`），所以能算「已隱藏 N 張已完成」（標題旁的綠色按鈕，點了等於打開開關）；自動包含（`doneForced`，開關顯示開且停用，滑鼠停上去有原因）：有搜尋關鍵字（免得找單回「查無結果」）、狀態篩選選了 Done、查看已刪除；剛改成 Done 的單（`keepDone`，`onUpdated` 加入、改回非 Done 就移除）留在清單裡，下次重新篩選才消失，不然一改狀態那列就不見。分區塊、表格、張數都吃 `shownIssues`；標籤選項取自載入的全部單（含被隱藏的已完成）再加上已選的標籤，已選標籤的單全是已完成被隱藏時選項才不會消失。admin 的「⋯」選單（`moreOptions`）：查看已刪除的單是模式切換不是篩選條件，所以收在選單裡，進入後篩選列出現橘色「正在看已刪除的單．離開」按鈕（不然沒有出口）；每列的「救回」不變。Backlog 沒有這個開關（見 S69）。
 
-- S70：`IssueListView.vue`、`BacklogView.vue` 的篩選列都用 `components/FilterBar`（`#fields`、`#shortcuts` 兩個 slot，單清單加 `divided`），欄位 class 用 `filter-search`／`filter-select`／`filter-select--wide`；篩選條件用 `useFilterPrefs('issues' | 'backlog', …)` 存取，不再各自寫 localStorage；頁面自己的 CSS 不再定義篩選列的版面。要改篩選列的寬度或手機版換行就改 `FilterBar.vue`，兩頁一起變。
+- S70：`IssueListView.vue`、`BacklogView.vue` 的篩選列都用 `components/FilterBar`（`#fields`、`#shortcuts` 兩個 slot；S86 起看板也用、多 `#view` slot，`divided` 拿掉），欄位 class 用 `filter-search`／`filter-select`／`filter-select--wide`；篩選條件用 `useFilterPrefs('issues' | 'backlog', …)` 存取，不再各自寫 localStorage；頁面自己的 CSS 不再定義篩選列的版面。要改篩選列的寬度或手機版換行就改 `FilterBar.vue`，兩頁一起變。
 
 - S72：`BacklogView.vue` 的 `.status`、`.points`、`.assignee` 欄寬改用 `var(--iini-col-status)`／`var(--iini-col-points)`／`var(--iini-col-assignee)`（`App.vue` 定義），不再寫死 px；詳情子任務列的狀態欄也用同一個 `--iini-col-status`（原本是 92px，現在跟 Backlog 一樣 108px，標題區少 16px）。單清單的 `n-data-table` 欄寬（`width: 136` 等）是表格自己的屬性，沒有納入。
 
-- S76：三個頁面都有「專案」（大型工作）篩選，用 `issues/EpicFilterSelect`、比對用 `issues/epicFilter` 的 `matchesEpic`，都是在畫面上過濾。單清單（`filters.epics`，跟其他條件一起依帳號記住、「清除篩選」還原）：先依專案縮小成 `epicScoped`，再決定要不要隱藏已完成，所以「已隱藏 N 張已完成」只算專案範圍內的；Backlog（`filter.epics`，選項取自 `load()` 另外抓的大型工作 `epicSummaries`，跟其他條件一起記住）；看板（`epicSel`，跟負責人篩選一樣只記在頁面裡、不存 localStorage，選項取自頁面已有的 `epics`）。專案下拉放在搜尋框後面。還原回來的專案篩選在載入大型工作後用 `pruneEpics` 丟掉已不存在的（被刪除或改成別的類型），不然下拉會顯示成原始單號、清單莫名全空（單清單與 Backlog；看板不存所以不用）；單清單改專案篩選也會清掉 `keepDone`。
+- S76：三個頁面都有「專案」（大型工作）篩選，用 `issues/EpicFilterSelect`、比對用 `issues/epicFilter` 的 `matchesEpic`，都是在畫面上過濾。單清單（`filters.epics`，跟其他條件一起依帳號記住、「清除篩選」還原）：先依專案縮小成 `epicScoped`，再決定要不要隱藏已完成，所以「已隱藏 N 張已完成」只算專案範圍內的；Backlog（`filter.epics`，選項取自 `load()` 另外抓的大型工作 `epicSummaries`，跟其他條件一起記住）；看板（S86 起是 `filter.epics`，跟其他條件一起依帳號記住；選項取自頁面已有的 `epics`）。專案下拉放在搜尋框後面。還原回來的專案篩選在載入大型工作後用 `pruneEpics` 丟掉已不存在的（被刪除或改成別的類型），不然下拉會顯示成原始單號、清單莫名全空（三頁都有，看板 S86 起）；單清單改專案篩選也會清掉 `keepDone`。
 
 - S78：Backlog 與看板的負責人篩選納入子任務（`matchesAssigneeDeep`，資料來自清單回應的 `child_assignee_ids`）：Story 的負責人不是自己、但底下有自己的子任務時，這張 Story 也會出現（S79 起自動展開、只列符合的子任務，見下）；「未指派」只看單本身。**單清單沒有改**：它本來就會列出子任務，篩選時子任務自己就是一列，直接命中。
 

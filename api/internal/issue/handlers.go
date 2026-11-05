@@ -171,9 +171,22 @@ func list(db *gorm.DB) gin.HandlerFunc {
 				q = q.Where("issues.assignee_id IN ?", ids)
 			}
 		}
-		if l := c.Query("label"); l != "" {
+		// label 可以給多次（label=a&label=b），多個是「其中任一」；不用逗號分隔，因為標籤名稱本身可以有逗號
+		// 空值（label=）忽略，跟以前一樣；全部是空值就等於沒篩
+		var anyOf *gorm.DB
+		for _, l := range c.QueryArray("label") {
+			if l == "" {
+				continue
+			}
 			b, _ := json.Marshal([]string{l})
-			q = q.Where("issues.labels @> ?::jsonb", string(b))
+			if anyOf == nil {
+				anyOf = db.Where("issues.labels @> ?::jsonb", string(b))
+			} else {
+				anyOf = anyOf.Or("issues.labels @> ?::jsonb", string(b))
+			}
+		}
+		if anyOf != nil {
+			q = q.Where(anyOf)
 		}
 		if v := splitParam(c, "parent"); v != nil {
 			// 可以一次給多個單號（逗號分隔，其中任一；上限 maxParents），前端展開很多張 Story 的子任務時一個請求就取回

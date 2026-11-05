@@ -9,14 +9,15 @@ export interface ListFilters {
   status: IssueStatus[];
   type: IssueType[];
   assignee: (number | 'none')[];
-  label: string | null;
+  // 標籤多選，其中任一（舊版存的是單一字串 `label`，還原時轉成一個元素的陣列）
+  labels: string[];
   // 包含已完成的單；預設不含，條件之一，跟其他篩選一起生效（S68）
   includeDone: boolean;
   // 只看已刪除（admin）：模式切換，收在「⋯」選單裡
   deleted: boolean;
 }
 
-export const emptyListFilters = (): ListFilters => ({ q: '', epics: [], status: [], type: [], assignee: [], label: null, includeDone: false, deleted: false });
+export const emptyListFilters = (): ListFilters => ({ q: '', epics: [], status: [], type: [], assignee: [], labels: [], includeDone: false, deleted: false });
 
 const has = (obj: object, k: string) => Object.prototype.hasOwnProperty.call(obj, k);
 
@@ -31,7 +32,7 @@ export function parseListFilters(raw: unknown, opts: { isAdmin: boolean }): List
   out.status = list(s.status).filter((v): v is IssueStatus => typeof v === 'string' && has(STATUS_LABELS, v));
   out.type = list(s.type).filter((v): v is IssueType => typeof v === 'string' && has(TYPE_LABELS, v));
   out.assignee = list(s.assignee).filter((v): v is number | 'none' => v === 'none' || (typeof v === 'number' && Number.isSafeInteger(v) && v > 0));
-  out.label = typeof s.label === 'string' ? s.label : null;
+  out.labels = Array.isArray(s.labels) ? [...new Set(s.labels.filter((v): v is string => typeof v === 'string' && v !== ''))] : typeof s.label === 'string' && s.label ? [s.label] : [];
   out.includeDone = s.includeDone === true;
   out.deleted = opts.isAdmin && s.deleted === true;
   return out;
