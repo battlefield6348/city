@@ -369,6 +369,7 @@ function onUpdated(updated: IssueDetail) {
   if (child) Object.assign(child, updated);
   const row = issues.value.find((i) => i.key === updated.key);
   if (!row) return;
+  workChildren.value = [...workChildren.value.filter(i => i.parent_key !== updated.key), ...updated.children];
   // 詳細資料不帶子項目數，保留原本的數字
   Object.assign(row, { ...updated, children_total: row.children_total, children_done: row.children_done });
 }

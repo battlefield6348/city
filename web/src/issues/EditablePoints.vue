@@ -5,6 +5,7 @@ import { api } from '@/api/client';
 import type { IssueDetail } from '@/api/issues';
 import { useAuthStore } from '@/stores/auth';
 import PointsBadge from './PointsBadge.vue';
+import { childPointsCheck } from '@/sprints/points';
 const props = withDefaults(defineProps<{ points: number | null | undefined; issueKey: string; applicable?: boolean }>(), { applicable: true });
 const emit = defineEmits<{ updated: [issue: IssueDetail] }>();
 const auth = useAuthStore();
@@ -21,7 +22,17 @@ async function save() {
  if (value !== null && (!Number.isFinite(value) || value < 0 || value > 999 || Math.abs(value * 10 - Math.round(value * 10)) > 1e-9)) { message.error('點數要是 0～999 的數字，最多一位小數'); return; }
  if (value === (props.points ?? null)) { editing.value = false; return; }
  saving.value = true;
- try { const updated = await api<IssueDetail>('PATCH', `/issues/${props.issueKey}`, { story_points: value }); emit('updated', updated); editing.value = false; message.success('點數已儲存'); }
+ try {
+  const updated = await api<IssueDetail>('PATCH', `/issues/${props.issueKey}`, { story_points: value });
+  emit('updated', updated);
+  editing.value = false;
+  const check = childPointsCheck(updated.story_points, updated.children);
+  if (check && !check.matches) {
+   message.warning(`${updated.key} 已儲存：本單${updated.story_points == null ? '未估點' : ` ${updated.story_points} 點`}，子任務合計 ${check.total} 點，尚未一致。`, { duration: 4500, closable: true });
+  } else {
+   message.success('點數已儲存');
+  }
+ }
  catch (e) { message.error(`${(e as Error).message}，請按 Enter 重試`); }
  finally { saving.value = false; }
 }
