@@ -16,6 +16,7 @@ import {
 } from 'naive-ui';
 
 import { api } from '@/api/client';
+import { confirmCompletion } from '@/issues/confirmCompletion';
 import {
   PRIORITY_LABELS,
   STATUS_LABELS,
@@ -38,7 +39,7 @@ import { emptyListFilters, parseListFilters } from '@/issues/listFilter';
 import { useFilterPrefs } from '@/issues/useFilterPrefs';
 import { groupId, useGroupPrefs } from '@/issues/useGroupPrefs';
 import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
-import PointsBadge from '@/issues/PointsBadge.vue';
+import EditablePoints from '@/issues/EditablePoints.vue';
 import StatusTag from '@/issues/StatusTag.vue';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
@@ -234,6 +235,7 @@ async function quickPatch(issue: IssueSummary, field: QuickField, value: string 
   loadSeq++;
   loading.value = false;
   try {
+    if (field === 'status' && value === 'done' && !(await confirmCompletion(issue.key))) return;
     const updated = await api<IssueDetail>('PATCH', `/issues/${issue.key}`, { [field]: value });
     if (disposed) return;
     onUpdated(updated);
@@ -282,7 +284,7 @@ const columns = computed<DataTableColumns<IssueSummary>>(() => [
     render: (i) => quickCell(i, 'status')
   },
   { title: '優先度', key: 'priority', width: 114, render: (i) => quickCell(i, 'priority') },
-  { title: '點數', key: 'story_points', width: 60, align: 'center', render: (i) => h(PointsBadge, { points: i.story_points, applicable: hasStoryPoints(i.type) }) },
+  { title: '點數', key: 'story_points', width: 60, align: 'center', render: (i) => h(EditablePoints, { points: i.story_points, issueKey: i.key, applicable: hasStoryPoints(i.type), onUpdated }) },
   { title: '負責人', key: 'assignee_id', width: 160, render: (i) => quickCell(i, 'assignee_id') },
   { title: '到期日', key: 'due_date', width: 106, render: (i) => i.due_date ?? '' },
   ...(filters.deleted

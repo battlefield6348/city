@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { NButton, NDrawer, NDrawerContent, NEmpty, NInput, NSelect, NSpin, NSwitch, useMessage } from 'naive-ui';
+import { NButton, NDropdown, NModal, NDrawer, NDrawerContent, NEmpty, NInput, NSelect, NSpin, NSwitch, useMessage } from 'naive-ui';
 
 import { api } from '@/api/client';
+import { confirmCompletion } from '@/issues/confirmCompletion';
 import { STATUS_LABELS, TYPE_LABELS, hasStoryPoints, type IssueDetail, type IssueStatus, type IssueSummary } from '@/api/issues';
 import { BOARD_COLUMNS, SPRINT_TYPES, daysLeftLabel, type Sprint } from '@/api/sprints';
 import { groupByEpic } from '@/issues/groupByEpic';
@@ -19,6 +20,7 @@ import PageHeading from '@/components/PageHeading.vue';
 import ViewOptions from '@/components/ViewOptions.vue';
 import SubtaskAssigneeSwitch from '@/sprints/SubtaskAssigneeSwitch.vue';
 import { pruneEpics } from '@/issues/epicFilter';
+import EditablePoints from '@/issues/EditablePoints.vue';
 import PointsBadge from '@/issues/PointsBadge.vue';
 import PriorityTag from '@/issues/PriorityTag.vue';
 import StatusTag from '@/issues/StatusTag.vue';
@@ -28,6 +30,8 @@ import IssueDrawerHeader from '@/issues/IssueDrawerHeader.vue';
 import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
 import { emptyBacklogFilter, matchedByChildren, matchesFilter, parseBacklogFilter, pruneAssignee } from '@/sprints/filter';
 import { sumPoints } from '@/sprints/points';
+import { workloadByAssignee } from '@/sprints/workload';
+import { assigneeWork } from '@/sprints/assigneeWork';
 import { useAuthStore } from '@/stores/auth';
 import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
 import { usePersonLabel } from '@/issues/usePersonLabel';
@@ -49,6 +53,20 @@ const loading = ref(false);
 const active = computed(() => sprints.value.find((s) => s.state === 'active') ?? null);
 // 整個 Sprint 的點數，不受負責人篩選影響
 const points = computed(() => sumPoints(issues.value));
+const showWorkload = ref(false);
+const workChildren = ref<IssueSummary[]>([]);
+const personalWork = computed(() => assigneeWork(issues.value, workChildren.value));
+const workload = computed(() => workloadByAssignee(personalWork.value.items).sort((a, b) => b.points - a.points || b.count - a.count));
+const workPerson = ref<number | null | undefined>(undefined);
+const personItems = computed(() => personalWork.value.items.filter(i => i.assignee_id === workPerson.value));
+watch(showWorkload, () => { workPerson.value = undefined; });
+function showPersonWork(assignee: number | null) {
+  workPerson.value = assignee;
+}
+function openWorkIssue(key: string) {
+  showWorkload.value = false;
+  open(key);
+}
 
 // 只採用最後一次 load 的結果；quiet（即時同步觸發）不顯示載入遮罩
 let loadSeq = 0;
@@ -65,7 +83,12 @@ async function load(quiet = false) {
       act ? api<IssueSummary[]>('GET', `/issues?sprint=${act.id}&type=${SPRINT_TYPES.join(',')}`) : Promise.resolve([]),
       api<IssueSummary[]>('GET', '/issues?type=epic')
     ]);
+    const children: IssueSummary[] = [];
+    for (let n = 0; n < list.length; n += 200) {
+      children.push(...await api<IssueSummary[]>('GET', `/issues?parent=${list.slice(n, n + 200).map(i => i.key).join(',')}`));
+    }
     if (seq !== loadSeq) return;
+    workChildren.value = children;
     sprints.value = sp;
     issues.value = list;
     epics.value = ep;
@@ -113,7 +136,6 @@ const columns = computed(() =>
 
 // 分區塊：每個大型工作一條泳道（使用者決定可切換、預設開、可收合）；開關與收合記在這個瀏覽器
 const { grouped, collapsed, toggle: toggleLane } = useGroupPrefs('iini.board');
-
 // 每條泳道各自分成 5 欄；不分區塊時只有一條沒有標題的泳道
 const lanes = computed(() => {
   const groups = grouped.value
@@ -143,6 +165,10 @@ async function drop(status: IssueStatus) {
   const before = card.status;
   card.status = status;
   try {
+    if (status === 'done' && !(await confirmCompletion(card.key))) {
+      if (card.status === status) card.status = before;
+      return;
+    }
     await api('PATCH', `/issues/${card.key}`, { status });
   } catch (e) {
     // 失敗前若又被拖到別欄，就不蓋掉後來的狀態
@@ -179,6 +205,11 @@ function close() {
   router.push({ name: 'board' });
 }
 function onUpdated(updated: IssueDetail) {
+  const child = workChildren.value.find(i => i.key === updated.key);
+  if (child) Object.assign(child, updated);
+  if (issues.value.some(i => i.key === updated.key)) {
+    workChildren.value = [...workChildren.value.filter(i => i.parent_key !== updated.key), ...updated.children];
+  }
   const idx = issues.value.findIndex((i) => i.key === updated.key);
   if (idx < 0) return;
   const card = issues.value[idx]!;
@@ -198,6 +229,26 @@ onBeforeUnmount(offChange);
 </script>
 
 <template>
+  <n-modal v-if="auth.isAdmin" v-model:show="showWorkload" preset="card" title="本次 Sprint · 每人接單與點數" style="width: 540px; max-width: calc(100vw - 32px)">
+    <div class="workload-popup">
+      <table class="workload-table">
+        <thead><tr><th>負責人</th><th>工單數</th><th>已估點數</th><th>未估張數</th></tr></thead>
+        <tbody><tr v-for="row in workload" :key="row.assignee ?? 'none'">
+          <td><button type="button" :title="people.nameOf(row.assignee)" @click="showPersonWork(row.assignee)">{{ people.nameOf(row.assignee) }}</button></td>
+          <td>{{ row.count }}</td><td>{{ row.points }}</td><td>{{ row.unestimated }}</td>
+        </tr></tbody>
+      </table>
+      <p v-if="!workload.length">目前尚無工單</p>
+    </div>
+    <section v-if="workPerson !== undefined" class="work-person-detail">
+      <strong>{{ people.nameOf(workPerson) }} · {{ personItems.length }} 張</strong>
+      <button v-for="item in personItems" :key="item.key" type="button" class="work-issue" @click="openWorkIssue(item.key)">
+        <span>{{ item.key }} · {{ item.summary }}</span><points-badge :points="item.story_points" />
+      </button>
+    </section>
+    <p class="workload-caption">點人名查看明細。有子任務時計子任務負責人，未拆才計父工單；Sprint 總點數維持計父工單。</p>
+    <p v-if="personalWork.mismatches.length" class="workload-caption">{{ personalWork.mismatches.length }} 張父工單點數未對齊或子任務未估，差額不分配給任何人。</p>
+  </n-modal>
   <n-spin :show="loading">
     <n-empty v-if="!loading && !active" description="目前沒有進行中的 Sprint">
       <template #extra>
@@ -211,6 +262,7 @@ onBeforeUnmount(offChange);
             <template v-if="daysLeftLabel(active)">（{{ daysLeftLabel(active) }}）</template>
             <span data-testid="board-count"> · <template v-if="filtering">符合 {{ visible.length }} 張 · </template>共 {{ issues.length }} 張</span>
             <span data-testid="sprint-points"> · {{ points.total }} 點／已完成 {{ points.done }} 點</span>
+
             <template v-if="active.goal"> · {{ active.goal }}</template>
         <template v-if="auth.isAdmin" #actions>
           <n-button @click="showComplete = true">結束 Sprint</n-button>
@@ -228,6 +280,7 @@ onBeforeUnmount(offChange);
           <n-button size="small" quaternary :disabled="!filtering" @click="clearFilters">清除篩選</n-button>
         </template>
         <template #view>
+
           <view-options>
             <label class="view-option">
               <n-switch v-model:value="grouped" size="small" data-testid="group-switch" />
@@ -239,6 +292,9 @@ onBeforeUnmount(offChange);
             </label>
             <subtask-assignee-switch v-model:value="assigneePrefs.includeSubtasks" :selected="filter.assignee" />
           </view-options>
+          <n-dropdown v-if="auth.isAdmin" trigger="click" :options="[{ label: '查看每人接單與點數', key: 'workload' }]" @select="showWorkload = true">
+            <n-button size="small" quaternary aria-label="看板更多操作" title="更多操作">⋯</n-button>
+          </n-dropdown>
         </template>
       </filter-bar>
 
@@ -318,7 +374,7 @@ onBeforeUnmount(offChange);
                   </div>
                   <span class="card-foot-meta">
                     <priority-tag v-if="c.priority !== 'medium'" :priority="c.priority" />
-                    <points-badge :points="c.story_points" :applicable="hasStoryPoints(c.type)" />
+                    <editable-points :points="c.story_points" :issue-key="c.key" :applicable="hasStoryPoints(c.type)" @updated="onUpdated" />
                   </span>
                 </div>
               </div>
@@ -469,4 +525,22 @@ onBeforeUnmount(offChange);
   color: var(--iini-text-muted);
   font-size: 12px;
 }
+</style>
+
+<style scoped>
+.workload-popup { max-width: min(460px, calc(100vw - 48px)); max-height: 360px; overflow: auto; }
+.workload-caption { color: var(--iini-text-muted); font-size: 12px; padding: 4px 0; }
+.workload-table { width: 100%; border-collapse: collapse; text-align: right; font-variant-numeric: tabular-nums; }
+.workload-table th, .workload-table td { padding: 8px; border-bottom: 1px solid var(--iini-border); white-space: nowrap; }
+.workload-table th { font-size: 12px; color: var(--iini-text-muted); }
+.workload-table th:first-child, .workload-table td:first-child { text-align: left; }
+.workload-table button { display: block; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: transparent; border: 0; padding: 0; font: inherit; color: var(--iini-text-strong); cursor: pointer; }
+.workload-table button:hover { text-decoration: underline; }
+</style>
+
+<style scoped>
+.work-person-detail { border-top: 1px solid var(--iini-border); padding-top: 12px; margin-top: 12px; max-height: 260px; overflow-y: auto; }
+.work-issue { width: 100%; display: flex; justify-content: space-between; gap: 12px; border: 0; background: transparent; color: var(--iini-text-strong); padding: 8px 0; cursor: pointer; text-align: left; font: inherit; font-size: 12px; }
+.work-issue:hover { background: var(--iini-sunken); }
+.work-issue span:last-child { white-space: nowrap; }
 </style>

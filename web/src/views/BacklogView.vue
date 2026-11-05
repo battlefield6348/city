@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { NButton, NCheckbox, NDatePicker, NDrawer, NDrawerContent, NEmpty, NInput, NSelect, NSpace, NSpin, NSwitch, NTag, useMessage, useThemeVars } from 'naive-ui';
+import { NButton, NCheckbox, NDatePicker, NDrawer, NDrawerContent, NEmpty, NInput, NPopover, NSelect, NSpace, NSpin, NSwitch, NTag, useMessage, useThemeVars } from 'naive-ui';
 
 import { api } from '@/api/client';
+import { confirmCompletion } from '@/issues/confirmCompletion';
 import { copyText } from '@/clipboard';
 import { STATUS_LABELS, TYPE_LABELS, hasStoryPoints, toOptions, type IssueDetail, type IssuePriority, type IssueStatus, type IssueSummary } from '@/api/issues';
 import { BACKLOG, SPRINT_TYPES, toSprintId, type Sprint } from '@/api/sprints';
-import PointsBadge from '@/issues/PointsBadge.vue';
+import EditablePoints from '@/issues/EditablePoints.vue';
 import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
 import { liftDrag } from '@/issues/liftDrag';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
@@ -21,6 +22,8 @@ import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
 import StartSprintModal from '@/sprints/StartSprintModal.vue';
 import { NEEDS_CONFIRM, emptyBacklogFilter, matchedByChildren, matchesFilter, needsConfirm, parseBacklogFilter, pruneAssignee, type BacklogFilter } from '@/sprints/filter';
 import { sumPoints } from '@/sprints/points';
+import { assigneeWork } from '@/sprints/assigneeWork';
+import { readStore, writeStore } from '@/issues/safeStorage';
 import { byDoneLast, byPriority } from '@/sprints/order';
 import { visibleSelection } from '@/sprints/selection';
 import FilterBar from '@/components/FilterBar.vue';
@@ -102,10 +105,16 @@ async function load(quiet = false) {
       api<IssueSummary[]>('GET', `/issues?sprint=none&type=${types}`),
       ...open.map((s) => api<IssueSummary[]>('GET', `/issues?sprint=${s.id}&type=${types}`))
     ]);
+    const parents = lists.flat();
+    const children: IssueSummary[] = [];
+    for (let n = 0; n < parents.length; n += 200) {
+      children.push(...await api<IssueSummary[]>('GET', `/issues?parent=${parents.slice(n, n + 200).map(i => i.key).join(',')}`));
+    }
     if (seq !== loadSeq || disposed) return;
     if (editingRow.value || savingRows.size) { pendingLoad = true; return; }
     sprints.value = open;
-    issues.value = lists.flat();
+    issues.value = parents;
+    workChildren.value = children;
     subs.clear();
     // 重抓後已經不在清單裡的單（被刪、被別人改成完成…）不留在勾選裡
     const present = new Set(issues.value.map((i) => i.key));
@@ -134,6 +143,27 @@ const assigneePrefs = useFilterPrefs('assignee', () => auth.user?.id, parseAssig
 const viaChildren = (i: IssueSummary) => matchedByChildren(i, filter.assignee, auth.user?.id ?? null, assigneePrefs.includeSubtasks);
 // 展開子任務（S79）：這頁只載入 Story 層級的單，子任務展開才向後端取。負責人篩選靠子任務才命中的單自動展開、只列符合的
 const subs = useSubtasks({ autoMatch: viaChildren, selected: () => filter.assignee, me: () => auth.user?.id ?? null, includeSubtasks: () => assigneePrefs.includeSubtasks });
+const groupAssignee = ref(readStore('backlog.groupAssignee') !== '0');
+watch(groupAssignee, value => writeStore('backlog.groupAssignee', value ? '1' : '0'));
+const collapsedPeople = reactive(new Set<string>());
+const workChildren = ref<IssueSummary[]>([]);
+function personGroups(items: IssueSummary[]) {
+  if (!groupAssignee.value) return [{ id: 'all', name: '', items, points: sumPoints(items), unestimated: 0 }];
+  const groups = new Map<number | null, IssueSummary[]>();
+  const work = assigneeWork(items, workChildren.value);
+  for (const item of work.items) {
+    if (!matchesFilter(item, { ...filter, types: [], statuses: [], labels: [], q: '', epics: [] }, auth.user?.id ?? null, false)) continue;
+    const rows = groups.get(item.assignee_id) ?? [];
+    rows.push(item);
+    groups.set(item.assignee_id, rows);
+  }
+  return [...groups].sort(([a], [b]) => a === null ? 1 : b === null ? -1 : people.nameOf(a).localeCompare(people.nameOf(b)))
+    .map(([id, rows]) => ({ id: String(id ?? 'none'), name: people.nameOf(id), items: rows, points: sumPoints(rows), unestimated: rows.filter(i => i.story_points == null).length }));
+}
+function togglePerson(key: string) {
+  if (collapsedPeople.has(key)) collapsedPeople.delete(key);
+  else collapsedPeople.add(key);
+}
 const expandAll = subs.expandAll; // 模板只會自動展開最上層的 ref，v-model 要綁這個
 const filtering = computed(
   () => filter.q.trim() !== '' || filter.epics.length > 0 || filter.types.length > 0 || filter.statuses.length > 0 || filter.labels.length > 0 || filter.assignee.length > 0
@@ -258,6 +288,7 @@ async function patchRow(issue: IssueSummary, fields: Partial<Pick<IssueSummary, 
   loadSeq++;
   loading.value = false;
   try {
+    if (fields.status === 'done' && !(await confirmCompletion(issue.key))) return;
     const updated = await api<IssueDetail>('PATCH', `/issues/${issue.key}`, fields);
     if (!disposed) { onUpdated(updated); message.success(`已更新 ${issue.key}`); }
   } catch (e) {
@@ -334,6 +365,8 @@ function close() {
   router.push({ name: 'backlog' });
 }
 function onUpdated(updated: IssueDetail) {
+  const child = workChildren.value.find(i => i.key === updated.key);
+  if (child) Object.assign(child, updated);
   const row = issues.value.find((i) => i.key === updated.key);
   if (!row) return;
   // 詳細資料不帶子項目數，保留原本的數字
@@ -351,7 +384,7 @@ onBeforeUnmount(offChange);
 <template>
   <n-spin :show="loading" :style="{ '--confirm-color': themeVars.warningColor }">
     <page-heading title="Backlog">
-        <span data-testid="backlog-summary" title="張數只算 Story 層級的單（這頁不列子任務，展開才看得到）">
+        <span data-testid="backlog-summary" title="頁面總張數只算父工單；依負責人分組時，有拆子任務的工單改列子任務">
           <template v-if="filtering">符合 {{ summary.shown }} 張<template v-if="summary.viaChildren">（其中 {{ summary.viaChildren }} 張是子任務符合）</template> · </template>共 {{ summary.total }} 張<template v-if="!filtering && summary.subtasks">（另有 {{ summary.subtasks }} 個子任務）</template>
         </span>
       <template v-if="auth.canEdit" #actions>
@@ -380,6 +413,10 @@ onBeforeUnmount(offChange);
       </template>
       <template #view>
         <view-options>
+          <label class="view-option" title="在各 Sprint 與 Backlog 內，依工單直接負責人分組">
+            <n-switch v-model:value="groupAssignee" size="small" />
+            依負責人分區塊
+          </label>
           <label class="view-option" title="展開每張 Story 底下的子任務（也可以按列最左邊的箭頭一張一張展開）">
             <n-switch v-model:value="expandAll" size="small" data-testid="expand-switch" />
             展開子任務
@@ -450,13 +487,32 @@ onBeforeUnmount(offChange);
       </n-space>
 
       <template v-if="!collapsedSections.has(sec.sprint?.id ?? 'backlog')">
+      <div v-if="groupAssignee && assigneeWork(sec.shown, workChildren).mismatches.length" class="work-note">
+        <n-popover trigger="click" placement="bottom-start" :show-arrow="false">
+          <template #trigger>
+            <button type="button" class="work-note-trigger">點數待確認：{{ assigneeWork(sec.shown, workChildren).mismatches.length }} 張 ▾</button>
+          </template>
+          <div class="work-checks">
+            <p>以下工單的父子點數不一致，或子任務尚未估點。</p>
+            <div class="work-check-links"><button v-for="key in assigneeWork(sec.shown, workChildren).mismatches" :key="key" type="button" @click="open(key)">{{ key }}</button></div>
+            <p>個人點數依子任務分配，未拆才計本單；Sprint 總點數依父工單。</p>
+          </div>
+        </n-popover>
+      </div>
       <n-empty v-if="!sec.shown.length" size="small" :description="sec.issues.length ? '沒有符合的單' : '沒有單'" />
-            <template v-for="i in sec.shown" :key="i.key">
+      <template v-for="person in personGroups(sec.shown)" :key="person.id">
+        <button v-if="groupAssignee" type="button" class="person-group-head" :aria-expanded="!collapsedPeople.has(`${sec.sprint?.id ?? 'backlog'}:${person.id}`)" @click="togglePerson(`${sec.sprint?.id ?? 'backlog'}:${person.id}`)">
+          <span aria-hidden="true">{{ collapsedPeople.has(`${sec.sprint?.id ?? 'backlog'}:${person.id}`) ? '▸' : '▾' }}</span>
+          <strong>{{ person.name }}</strong>
+          <span class="muted">{{ person.items.length }} 張 · {{ person.points.total }} 點 · {{ person.unestimated }} 張未估</span>
+        </button>
+        <template v-if="!groupAssignee || !collapsedPeople.has(`${sec.sprint?.id ?? 'backlog'}:${person.id}`)">
+            <template v-for="i in person.items" :key="i.key">
       <div
         class="row"
         :class="{ 'row--confirm': needsConfirm(i.labels), 'row--draggable': auth.canEdit, 'row--done': i.status === 'done' }"
         :data-key="i.key"
-        :draggable="auth.canEdit && !savingRows.has(i.key)"
+        :draggable="auth.canEdit && i.type !== 'subtask' && !savingRows.has(i.key)"
         @dragstart="(e: DragEvent) => startDrag(e, i.key)"
         @dragend="dragging = overSection = null"
       >
@@ -473,7 +529,7 @@ onBeforeUnmount(offChange);
         >{{ subs.modeOf(i) === 'closed' ? '▸' : '▾' }}</button>
         <span v-else class="expander-slot" />
         <n-checkbox
-          v-if="auth.canEdit"
+          v-if="auth.canEdit && i.type !== 'subtask'"
           :checked="selected.has(i.key)"
           :disabled="savingRows.has(i.key)"
           data-testid="row-select"
@@ -499,12 +555,13 @@ onBeforeUnmount(offChange);
             @change="(status) => setStatus(i, status)" @editing="(open) => rowEditing(`${i.key}:status`, open)"
           />
         </span>
-        <span class="points" data-testid="row-points"><points-badge :points="i.story_points" :applicable="hasStoryPoints(i.type)" /></span>
+        <span class="points" data-testid="row-points"><editable-points :points="i.story_points" :issue-key="i.key" :applicable="hasStoryPoints(i.type)" @updated="onUpdated" /></span>
         <issue-assignee-select
           :issue-key="i.key" :assignee-id="i.assignee_id" :saving="savingRows.has(i.key)"
           @change="(id) => setAssignee(i, id)" @editing="(open) => rowEditing(`${i.key}:assignee`, open)"
         />
         <n-select
+          v-if="i.type !== 'subtask'"
           :value="inBacklog(i) ? BACKLOG : i.sprint_id!"
           :options="moveOptions"
           :bordered="false"
@@ -530,6 +587,8 @@ onBeforeUnmount(offChange);
           </div>
         </template>
       </div>
+      </template>
+      </template>
       </template>
       </template>
     </section>
@@ -660,4 +719,20 @@ onBeforeUnmount(offChange);
   color: var(--iini-text-muted);
   font-size: 12px;
 }
+</style>
+
+<style scoped>
+.person-group-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--iini-border); background: var(--iini-sunken); color: var(--iini-text-strong); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.person-group-head .muted { font-size: 12px; font-weight: normal; }
+</style>
+
+<style scoped>
+.work-note { padding: 4px 12px; color: var(--iini-text-muted); font-size: 12px; }
+.work-note-trigger { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; padding: 2px 0; }
+.work-note-trigger:hover { color: var(--iini-text-strong); }
+.work-checks { max-width: min(400px, calc(100vw - 48px)); font-size: 12px; }
+.work-checks p { color: var(--iini-text-muted); }
+.work-check-links { display: flex; flex-wrap: wrap; gap: 8px; max-height: 200px; overflow-y: auto; }
+.work-check-links button { border: 1px solid var(--iini-border); border-radius: 4px; padding: 3px 6px; background: transparent; color: var(--iini-text-strong); cursor: pointer; }
+.work-note span { display: block; color: var(--iini-text-strong); }
 </style>

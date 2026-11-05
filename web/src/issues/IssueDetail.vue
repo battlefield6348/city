@@ -17,6 +17,7 @@ import {
 } from 'naive-ui';
 
 import { api } from '@/api/client';
+import { confirmCompletion } from '@/issues/confirmCompletion';
 import {
   LINK_LABELS,
   PRIORITY_LABELS,
@@ -31,7 +32,8 @@ import {
   type LinkType
 } from '@/api/issues';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
-import PointsBadge from '@/issues/PointsBadge.vue';
+import EditablePoints from '@/issues/EditablePoints.vue';
+import EditableStatus from '@/issues/EditableStatus.vue';
 import StatusTag from '@/issues/StatusTag.vue';
 import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
 import IssueSearchMenu from '@/issues/IssueSearchMenu.vue';
@@ -255,6 +257,10 @@ async function patch(fields: Record<string, unknown>): Promise<boolean> {
   const key = issue.value.key;
   const session = beginSave();
   try {
+    if (fields.status === 'done' && issue.value?.status !== 'done' && !(await confirmCompletion(key))) {
+      finishSave(session, true);
+      return false;
+    }
     const updated = await api<IssueDetail>('PATCH', `/issues/${key}`, fields);
     emit('updated', updated);
     if (key === props.issueKey) issue.value = updated;
@@ -282,6 +288,17 @@ async function saveStoryPoints(v: number | null) {
     await nextTick();
   }
   savingStoryPoints = false;
+}
+
+async function childUpdated(updated: IssueDetail) {
+  if (!issue.value) return;
+  const child = issue.value.children.find(c => c.key === updated.key);
+  if (child) Object.assign(child, updated);
+  emit('updated', updated);
+  // 更新父單完成數與子任務點數合計，並通知外層列表。
+  const key = issue.value.key;
+  const parent = await api<IssueDetail>('GET', `/issues/${key}`).catch(() => null);
+  if (parent && issue.value?.key === key) { issue.value = parent; emit('updated', parent); }
 }
 
 function saveSummary() {
@@ -614,12 +631,11 @@ async function remove() {
             <n-alert v-if="childPoints" :type="childPoints.matches ? 'success' : 'warning'" :show-icon="false" class="child-points" data-testid="child-points">
               子任務合計 {{ childPoints.total }} 點／本單 {{ issue.story_points ?? '未估' }}{{ childPoints.matches ? '' : '，對不上' }}
             </n-alert>
-            <button v-for="c in issue.children" :key="c.key" type="button" class="row child-row" @click="openRelated(c.key)">
-              <span class="key">{{ c.key }}</span>
-              <span class="grow">{{ c.summary }}</span>
-              <points-badge :points="c.story_points" :applicable="hasStoryPoints(c.type)" />
-              <span class="child-status"><status-tag :status="c.status" /></span>
-            </button>
+            <div v-for="c in issue.children" :key="c.key" class="row child-row">
+              <button type="button" class="child-open" @click="openRelated(c.key)"><span class="key">{{ c.key }}</span><span class="grow">{{ c.summary }}</span></button>
+              <editable-points :points="c.story_points" :issue-key="c.key" :applicable="hasStoryPoints(c.type)" @updated="childUpdated" />
+              <span class="child-status"><editable-status :issue-key="c.key" :status="c.status" @updated="childUpdated" /></span>
+            </div>
           </section>
 
           <issue-attachments :issue-key="issue.key" :refresh="refreshSeq + attachmentsSeq" @preview="(id) => (viewerId = id)" />
@@ -933,4 +949,9 @@ h4 {
 
 <style scoped>
 .detail-assignee { width: 100%; min-width: 0; flex-basis: auto; }
+</style>
+
+<style scoped>
+.child-open { display: flex; align-items: center; gap: 16px; flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.child-open .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
