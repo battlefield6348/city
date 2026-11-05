@@ -14,7 +14,8 @@ const matches = computed(() => props.options
 async function setOpen(value: boolean) {
   open.value = value;
   emit('editing', value);
-  if (value) { search.value = ''; await nextTick(); input.value?.focus(); }
+  // 第一次打開時浮層還沒定位好（在頁面最上方），一般 focus 會讓瀏覽器捲過去、整頁跳到頂（使用者回報，2026-11-05）
+  if (value) { search.value = ''; await nextTick(); input.value?.inputElRef?.focus({ preventScroll: true }); }
 }
 function select(value: string | number | null) {
   if (props.disabled || props.saving) return;

@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { NButton, NInput, NPopconfirm, NSpace, useMessage } from 'naive-ui';
 
 import { api } from '@/api/client';
 import { renderMarkdown } from '@/issues/markdown';
+import { handleAttachmentClick } from '@/issues/attachments';
+import { useAttachmentImages } from '@/issues/attachmentImages';
+import { useAttachmentInsert } from '@/issues/useAttachmentInsert';
 import { useAuthStore } from '@/stores/auth';
 import { usePeopleStore } from '@/stores/people';
 
@@ -17,6 +20,8 @@ interface Comment {
 
 // refresh：父層按「重新載入」時遞增，跟著重抓
 const props = defineProps<{ issueKey: string; refresh?: number }>();
+// uploaded：貼上、拖進留言的檔案已上傳成附件（附件區要重抓）；preview：點了留言裡的附件圖片
+const emit = defineEmits<{ uploaded: []; preview: [id: number] }>();
 const auth = useAuthStore();
 const people = usePeopleStore();
 const message = useMessage();
@@ -89,13 +94,30 @@ async function remove(c: Comment) {
   }
 }
 
+// 留言也能貼上、拖進圖片與檔案（S87，跟描述同一套）；上傳中不能送出、存檔
+const attach = useAttachmentInsert({
+  issueKey: () => props.issueKey,
+  onUploaded: () => emit('uploaded'),
+  onError: (msg) => message.error(msg)
+});
+const uploading = attach.uploading;
+const draftInput = attach.on(draft);
+const editInput = attach.on(editDraft);
+// 留言裡的附件圖片用 blob 補上（原本留言沒接、只顯示替代文字）；編輯完回到檢視時 div 是新的，所以 editingId 也要算
+const root = ref<HTMLElement | null>(null);
+useAttachmentImages(root, () => `${editingId.value}|${comments.value.map((c) => c.body).join('\u0000')}`);
+const html = computed(() => new Map(comments.value.map((c) => [c.id, renderMarkdown(c.body)])));
+function onBodyClick(e: MouseEvent) {
+  handleAttachmentClick(e, (id) => emit('preview', id), (err) => message.error(err.message));
+}
+
 // 只有作者能改；本人或 admin 能刪（使用者決定）
 const isMine = (c: Comment) => c.author_id !== null && c.author_id === auth.user?.id;
 const fmt = (s: string) => new Date(s).toLocaleString('zh-TW', { hour12: false });
 </script>
 
 <template>
-  <section class="comments">
+  <section ref="root" class="comments">
     <h4>留言（{{ comments.length }}）</h4>
     <div v-for="c in comments" :key="c.id" class="comment" :data-comment="c.id">
       <n-space justify="space-between" align="center">
@@ -114,19 +136,25 @@ const fmt = (s: string) => new Date(s).toLocaleString('zh-TW', { hour12: false }
         </n-space>
       </n-space>
       <template v-if="editingId === c.id">
-        <n-input v-model:value="editDraft" type="textarea" :autosize="{ minRows: 2 }" />
+        <n-input v-model:value="editDraft" type="textarea" :autosize="{ minRows: 2 }" v-on="editInput" />
         <n-space style="margin-top: 6px">
-          <n-button size="small" type="primary" @click="saveEdit(c)">儲存</n-button>
+          <n-button size="small" type="primary" :disabled="uploading > 0" @click="saveEdit(c)">{{ uploading ? '上傳中…' : '儲存' }}</n-button>
           <n-button size="small" @click="editingId = null">取消</n-button>
         </n-space>
       </template>
       <!-- renderMarkdown 已跳脫原始 HTML -->
-      <div v-else class="markdown" v-html="renderMarkdown(c.body)" />
+      <div v-else class="markdown" @click="onBodyClick" v-html="html.get(c.id)" />
     </div>
     <template v-if="auth.canEdit">
-      <n-input v-model:value="draft" type="textarea" :autosize="{ minRows: 2 }" placeholder="寫下留言（支援 Markdown）" />
-      <n-button size="small" type="primary" style="margin-top: 6px" :loading="posting" :disabled="!draft.trim()" @click="post">
-        送出留言
+      <n-input
+        v-model:value="draft"
+        type="textarea"
+        :autosize="{ minRows: 2 }"
+        placeholder="寫下留言（支援 Markdown，可直接貼上或拖進圖片、檔案）"
+        v-on="draftInput"
+      />
+      <n-button size="small" type="primary" style="margin-top: 6px" :loading="posting" :disabled="!draft.trim() || uploading > 0" @click="post">
+        {{ uploading ? '上傳中…' : '送出留言' }}
       </n-button>
     </template>
   </section>
@@ -149,6 +177,8 @@ h4 {
 }
 /* 留言裡的程式碼區塊（含框線字元畫的表格）太寬時在留言框裡橫向捲動，長網址在框裡換行，不要撐出去 */
 .markdown { overflow-wrap: anywhere; min-width: 0; }
+.markdown :deep(img) { max-width: 100%; }
+.markdown :deep(img[data-attachment]) { cursor: zoom-in; }
 .markdown :deep(pre) {
   background: var(--iini-card);
   padding: 8px;

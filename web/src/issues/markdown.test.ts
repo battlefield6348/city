@@ -53,4 +53,11 @@ describe('renderMarkdown 附件圖片', () => {
     expect(renderMarkdown('![a](https://example.com/a.png)')).toContain('src="https://example.com/a.png"');
     expect(renderMarkdown('![a](/api/attachments/42/x)')).not.toContain('data-attachment');
   });
+  it('附件連結改成 #attachment-<id> 並帶 data-attachment-link（沒帶 token 的網址會 401）', () => {
+    const html = renderMarkdown('[📎 規格.pdf](/api/attachments/7)');
+    expect(html).toContain('data-attachment-link="7"');
+    expect(html).toContain('href="#attachment-7"');
+    expect(html).not.toContain('/api/attachments/7');
+    expect(renderMarkdown('[a](https://example.com/api/attachments/7)')).not.toContain('data-attachment-link');
+  });
 });

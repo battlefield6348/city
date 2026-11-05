@@ -99,7 +99,7 @@ async function updateOpen(show: boolean) {
   colorStore.ensure().catch(() => {});
   search.value = '';
   await nextTick();
-  input.value?.focus();
+  input.value?.inputElRef?.focus({ preventScroll: true }); // 同 IssueSearchMenu：浮層還沒定位時一般 focus 會讓頁面捲走
   if (loading.value) return;
   loading.value = true;
   try {

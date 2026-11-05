@@ -34,7 +34,7 @@ md.core.ruler.after('block', 'box_table', (state) => {
 });
 
 // 附件圖片（描述貼上的圖）：附件要帶 token 才下載得到，<img src> 直接指過去只會 401。
-// 拿掉 src、改放 data-attachment，由 attachmentImages.ts 用 blob 補上；沒有補的地方（留言）只顯示替代文字
+// 拿掉 src、改放 data-attachment，由 attachmentImages.ts 用 blob 補上（描述與留言都有接）
 const ATTACHMENT_SRC = /^\/api\/attachments\/(\d+)$/;
 const renderImage = md.renderer.rules.image!;
 md.renderer.rules.image = (tokens, idx, options, env, self) => {
@@ -45,6 +45,19 @@ md.renderer.rules.image = (tokens, idx, options, env, self) => {
     token.attrSet('data-attachment', id);
   }
   return renderImage(tokens, idx, options, env, self);
+};
+
+// 附件連結（貼上、拖進非圖片的檔案，`[📎 檔名](/api/attachments/1)`，S87）：同樣沒帶 token 會 401，
+// href 改成 `#attachment-<id>`（還是連結，鍵盤點得到）、加 data-attachment-link，由 attachments.ts 的 handleAttachmentClick 處理
+const renderLinkOpen = md.renderer.rules.link_open ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options));
+md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
+  const token = tokens[idx]!;
+  const id = ATTACHMENT_SRC.exec(String(token.attrGet('href') ?? ''))?.[1];
+  if (id) {
+    token.attrSet('href', `#attachment-${id}`);
+    token.attrSet('data-attachment-link', id);
+  }
+  return renderLinkOpen(tokens, idx, options, env, self);
 };
 
 export const renderMarkdown = (text: string) => md.render(text);
