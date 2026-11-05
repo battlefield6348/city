@@ -342,6 +342,19 @@ const newLink = ref<{ type: LinkType; target: string | null }>({ type: 'relates'
 const linkedKeys = computed(() => new Set((issue.value?.links ?? []).filter((l) => l.type === newLink.value.type).map((l) => l.issue.key)));
 // 選好還沒送出的關聯對象不帶到別張單（可能剛好是那張單自己）。這個 watch 要放在 newLink 宣告之後：issueKey 那個 watch 是 immediate，在它裡面碰 newLink 會丟 TDZ 錯誤、整個面板空白
 watch(() => props.issueKey, () => { newLink.value.target = null; });
+// 面板裡換到另一張單（點子任務、關聯、父層、返回）時捲回最上面：同一個抽屜／頁面只換內容，捲動位置會留在原本那張的位置
+// （使用者回報，2026-11-05）。捲動的是最近一個可捲動的外層（抽屜內容區），全頁面時是整頁
+const rootEl = ref<HTMLElement | null>(null);
+watch(() => props.issueKey, () => {
+  // 上一張載入失敗時沒有內容（rootEl 是 null），找不到容器就不動，免得把清單頁捲走
+  if (!rootEl.value) return;
+  // 全頁面捲整頁；抽屜裡只找抽屜內的捲動區——內容短、抽屜不用捲時不能往外找到整頁，不然會把後面的清單頁捲到最上面
+  if (fullPage.value) return window.scrollTo({ top: 0 });
+  const stop = rootEl.value.closest('.n-drawer');
+  let el = rootEl.value.parentElement;
+  while (el && el !== stop && !(el.scrollHeight > el.clientHeight && /(auto|scroll)/.test(getComputedStyle(el).overflowY))) el = el.parentElement;
+  if (el && el !== stop) el.scrollTop = 0;
+});
 // 換成另一種關聯類型後，選好的對象若已經用那種連著就清掉（不然送出去後端才擋）
 watch(linkedKeys, (keys) => { if (newLink.value.target && keys.has(newLink.value.target)) newLink.value.target = null; });
 const linkTypeOptions = (Object.keys(LINK_LABELS) as LinkType[]).map((t) => ({ label: LINK_LABELS[t][0], value: t }));
@@ -398,7 +411,7 @@ async function remove() {
 
 <template>
   <n-spin :show="loading">
-    <div v-if="issue" class="detail" :class="{ 'full-page': fullPage }">
+    <div v-if="issue" ref="rootEl" class="detail" :class="{ 'full-page': fullPage }">
       <teleport v-if="returnKey" :to="fullPage ? 'body' : '#issue-drawer-back'" :disabled="fullPage">
       <n-button size="small" quaternary class="issue-return"
         :aria-label="navigationTrail.length ? '返回上一張工單' : '返回父層工單'" @click="returnToIssue">
