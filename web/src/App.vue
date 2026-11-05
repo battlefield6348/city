@@ -17,6 +17,7 @@ import {
 } from 'naive-ui';
 
 import UserMenu from '@/components/UserMenu.vue';
+import CompletionPrompt from '@/issues/CompletionPrompt.vue';
 import * as realtime from '@/realtime';
 import { useAuthStore } from '@/stores/auth';
 import { THEME_LABELS, useThemeStore } from '@/stores/theme';
@@ -58,6 +59,7 @@ watch(
     <!-- body 的底色與字色跟著主題 -->
     <n-global-style />
     <n-message-provider>
+      <completion-prompt />
       <n-layout class="app">
         <n-layout-header bordered class="header">
           <nav class="nav">
