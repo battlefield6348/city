@@ -255,12 +255,12 @@ watch(
 async function patch(fields: Record<string, unknown>): Promise<boolean> {
   if (!issue.value) return false;
   const key = issue.value.key;
-  const session = beginSave();
+  let session: number | undefined;
   try {
-    if (fields.status === 'done' && issue.value?.status !== 'done' && !(await confirmCompletion(key))) {
-      finishSave(session, true);
-      return false;
-    }
+    if (fields.status === 'done' && issue.value?.status !== 'done' && !(await confirmCompletion(key))) return false;
+    // 等待確認時使用者可能已切到別張單，不能再儲存舊畫面。
+    if (key !== props.issueKey) return false;
+    session = beginSave();
     const updated = await api<IssueDetail>('PATCH', `/issues/${key}`, fields);
     emit('updated', updated);
     if (key === props.issueKey) issue.value = updated;
@@ -269,7 +269,7 @@ async function patch(fields: Record<string, unknown>): Promise<boolean> {
   } catch (e) {
     message.error((e as Error).message);
     if (key === props.issueKey) await load();
-    finishSave(session, false);
+    if (session !== undefined) finishSave(session, false);
     return false;
   }
 }
