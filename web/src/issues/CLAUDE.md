@@ -12,7 +12,7 @@
 | 工單優先度標籤 | `PriorityTag` | 同上；看板卡片也用它（S67，放頁腳右側，非 Medium 才顯示） |
 | 狀態、優先度的名稱（選項、純文字） | `STATUS_LABELS`／`PRIORITY_LABELS`（`toOptions(...)`） | 從 `@/api/issues` 匯入，實際定義在 `issueMeta.ts` |
 | 工單類型 | `IssueTypeTag` | |
-| 點數 | `PointsBadge` | 大型工作傳 `:applicable="hasStoryPoints(type)"` |
+| 點數 | `PointsBadge`；可就地編輯時用 `EditablePoints` | 編輯元件內沿用徽章；大型工作傳 `:applicable="hasStoryPoints(type)"`；詳情主點數保留原 `n-input-number`（S89） |
 | 工單標籤 | `IssueLabelTag` | 顏色邏輯在 `issueLabelColors.ts`、`stores/labelColors.ts` |
 | 篩選列（搜尋、下拉、快捷按鈕） | `components/FilterBar.vue` | 版面與欄位寬度共用；篩選條件的儲存與還原用 `useFilterPrefs` |
 | 頁面標題（標題、說明、右邊按鈕） | `components/PageHeading.vue` | 看板、Backlog、單共用（S86），架構測試擋自己寫 `<h2>` |
@@ -23,6 +23,11 @@
 | 負責人選單 | `IssueAssigneeSelect`、`IssueSearchMenu` | |
 
 ## 關鍵檔案
+
+- `EditablePoints.vue`（S89）：props `points`、`issueKey`、`applicable`（必須明訂預設 true，Vue 可選 boolean 不傳會當 false）；emit `updated(IssueDetail)`。點徽章輸入，Enter／blur PATCH、Esc 取消；0～999 最多一位小數、空白送 null，失敗保留草稿供重試；儲存中防重送。檢視者只顯示徽章。儲存後用 `childPointsCheck`，不一致只顯示一則 4.5 秒可關閉 warning，否則顯示成功；不另加確認。子任務全未估時不比對，沿用既有語意。
+- `EditableStatus.vue`（S89）：包 `IssueStatusMenu`，詳情子任務用；依 `auth.canEdit`、儲存中停用、狀態 Done 先呼叫 `confirmCompletion`，成功 emit `updated`。不自行畫狀態標籤。
+- `confirmCompletion.ts`／`CompletionPrompt.vue`（S89）：`confirmCompletion(key): Promise<boolean>` 讀取最新詳情，直接子工單全 Done 就回 true，否則透過 `completionPrompt` 顯示系統 dialog；`finishCompletion` 結束等待。列出未完成子單，提供「仍設為 Done／取消」，只改父單、不強制擋完成、不連動子單；API 不經此 UI 確認。App 在主題與訊息 provider 內掛載一次，卸載取消待確認操作。詳情確認後才啟動儲存動畫，且切單後不能儲存舊畫面。
+- `IssueDetail.vue` 的 S89 子單更新：`childUpdated` 更新對應子單後重抓父單並通知外層；外層要同步個人工作量快取。主點數元件維持原有行為，沒有新增點擊展開或額外勾號。
 
 - `issueMeta.ts`：狀態（`STATUS_META`）與優先度（`PRIORITY_META`）的單一事實來源（S66），每項 `{ label, tone }`；key 的順序就是選單／篩選選項的順序（狀態：todo、idea、in_progress、in_review、done）與優先度「高到低」（Backlog 排序靠它），不要隨便調；匯出 `statusMeta()`／`priorityMeta()`（查不到的值，例如後端新增的狀態、舊資料、空字串，退回預設樣式、名稱顯示原值，不丟例外；元件一律走這兩個函式，不要直接 `STATUS_META[x].tone`，不然未知值會讓整個選單或頁面渲染失敗）與 `STATUS_LABELS`、`PRIORITY_LABELS` 名稱對照表（`api/issues.ts` re-export，所以 `toOptions(STATUS_LABELS)` 的寫法沒變）。只能 `import type` api/issues，不然會跟它形成執行期循環。新增或改狀態、優先度只改這裡（看板欄位順序 `BOARD_COLUMNS` 是另一件事，在 `api/sprints.ts`）
 - `StatusTag.vue`、`PriorityTag.vue`：狀態與優先度標籤的唯一外觀（S66），一律無邊框（淡底）、沒有 `bordered` 選項（S71 統一：原本單清單分組標題、看板泳道標題、詳情子任務列有邊框是 naive-ui 預設值的歷史遺留，不是設計）。選單選項（`issueSelectLabels.ts` 的 `renderStatusOption`／`renderPriorityOption`、`IssueStatusMenu` 的選項）也用它們。城市手機、城市地圖的小卡也用 `StatusTag`
@@ -42,7 +47,7 @@
   - 面板底部依序放 `IssueAttachments`、關聯、`CommentThread`
   - 父層下拉打開時才依 `parentTypesFor` 載入候選；還沒載入時目前的父層用詳細資料的 `parent_summary` 顯示成「單號 標題」；別人改了父層標題不會通知子單，面板會停在舊標題，打開下拉或重新載入才更新（跟子項目清單同一類限制）
   - 子任務列與關聯列的單號固定 `9ch` 寬（`.child-row .key`、`.link-key.key`，等寬字所以 `ch` 精確，放得下 `IINI-1000`）：單號位數不同（`IINI-999`、`IINI-1000`）標題的左邊才會對齊；單號再長到 5 位數要改這個寬度（關聯列前面的關係文字「relates to」「blocks」寬度不一，所以不同關係的列標題仍不會對齊，只有同一種關係的列才對齊）
-  - 子任務區塊（非大型工作）用 `childPointsCheck` 顯示「子任務合計 X 點／本單 Y」（`data-testid="child-points"`，一致綠、不一致黃；子任務都沒填就不顯示），每列有點數就顯示「N 點」
+  - 子任務區塊（非大型工作）用 `childPointsCheck` 顯示「子任務合計 X 點／本單 Y」（`data-testid="child-points"`，一致綠、不一致黃；子任務都沒填就不顯示），每列點數用 `EditablePoints`、狀態用 `EditableStatus` 可直接編輯（S89），點單號／標題才開啟子單
   - 點數（`data-testid="story-points"`）只在 `hasStoryPoints(type)`（大型工作以外）時顯示；`n-input-number` 設 `update-value-on-input=false`，blur / Enter 才送（不然打「13」會先送一次 1）；清空送 null；範圍與小數位數交給後端回 400 後重新載入，失敗時遞增 `storyPointsSeq` 當 key 重新掛載（重新載入的值沒變時輸入框不會重畫，會停在打錯的值）——不設 `min` / `max`，naive-ui 會在 blur 時把超出的值悄悄夾到邊界再送出（1000 存成 999）
   - 刪除按鈕只給 admin，`n-popconfirm` 確認
   - 檢視者（`auth.canEdit` 為 false）：下拉、日期、點數、標籤停用，標題 `readonly`，不顯示描述「編輯」、關聯的移除與新增

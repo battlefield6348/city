@@ -4,6 +4,9 @@ Sprint 功能專用的元件。
 
 ## 關鍵檔案
 
+- `assigneeWork.ts`（S89）：`assigneeWork(parents, children)` 回 `{ items, mismatches }`。有未刪除子任務就只取子任務作個人工作量，沒有才取父單；子任務以父單所屬 Sprint 納入。父單未估、任一子任務未估、合計不同都列入 mismatches，差額不自動歸給任何人。Sprint 總點數仍另以父單 `sumPoints` 計算。Backlog 分組及看板管理員統計共用，有測試。
+- `workload.ts`（S89）：`workloadByAssignee(items)` 依直接負責人回傳工單數、已估點數、未估張數；null 負責人獨立一組，null 點數算未估、0 是已估，小數加總四捨五入到一位。先傳入 `assigneeWork(...).items` 才是子任務分配後的個人統計；不要直接拿父單清單算個人工作量。有測試。
+
 - `CompleteSprintModal.vue`：結束 Sprint 對話框；props `sprint`、`sprints`（候選，只列 `future`）、`unfinished`（未 Done 張數）；未完成的單選擇移到 Backlog 或某個未開始的 Sprint（使用者決定），打 `POST /api/sprints/:id/complete`（限管理員，打開它的「結束 Sprint」按鈕只給 `auth.isAdmin`）；emit `completed`
 - `StartSprintModal.vue`：開始 Sprint 對話框；prop `sprint`；`n-date-picker`（`daterange`，`value-format="yyyy-MM-dd"`，`data-testid="start-range"`）選期間，每次打開重設成 `defaultStartRange`；打 `POST /api/sprints/:id/start` 帶 `start_date`、`end_date`（限管理員）；emit `started`
 - `dates.ts`：`ymd(date)`（本地時區的 `YYYY-MM-DD`，不用 `toISOString`）；`defaultStartRange(sprint, today?)`：今天起、長度沿用原計畫（end − start），沒有或不合理就 14 天，跟後端 `start` 沒給日期時一致

@@ -13,6 +13,8 @@
 - `architecture.test.ts`：架構測試（S66，vitest 讀原始碼文字，不跑畫面）：檢查共用元件有沒有被繞過——狀態與優先度的標籤只能走 `StatusTag`／`PriorityTag`（不准直接用 `STATUS_META`／`PRIORITY_META`／`STATUS_TAG`）、點數不准在模板裡直接印 `story_points`（走 `PointsBadge`）、列的欄寬（`.status`／`.points`／`.child-status`／`.priority-editor`／`.assignee`，寫死 px 的 `width`、`flex-basis`、`flex` 簡寫；`min-width`／`max-width` 不算）不准寫死 px（S72，要用 `var(--iini-col-*)`）、標籤顏色邏輯只能在 `IssueLabelTag` 等指定檔案、篩選列的版面 class 只能定義在 `FilterBar.vue`（S70）、頁面標題 `<h2>` 只能在 `components/PageHeading.vue`（S86，成員管理、API Token 頁在 baseline）、篩選條件存 localStorage 只能走 `useFilterPrefs`（S70）、模板裡用到的每個 `<n-xxx>` 都要有對應的 `NXxx` import（S79：沒有全域註冊，忘了 import Vue 只會當成不認得的 HTML 標籤，畫面上什麼都沒有而且建置不報錯）。每條規則有 `allowedIn`（本來就該用的檔案與刻意的例外，寫明原因，例如城市 3D 懸停提示框）和 `baseline`（已知還沒整理的違規，只能縮短不能變長，整理好沒移除也會失敗；目前只有頁面標題規則有：成員管理、API Token 兩頁）。另有一條依賴方向的守護：`issues/issueMeta.ts` 只能 `import type` api/issues（`api/issues.ts` 會 re-export 它，一般 import 會形成執行期循環）。這是文字比對的防呆，不是保證——點數印在跨行的 `{{ }}` 或 render function 裡、字串裡含 `//` 的行後半，都抓不到；發現漏網的寫法就補規則。新增共用元件時要記得加一條規則，不然護欄會停在這幾條。違規訊息會告訴你該改用哪個元件，元件目錄在 `issues/CLAUDE.md` 最前面
 - `api/`：呼叫後端；`stores/`：pinia；`router/`：路由與守衛；`views/`：頁面；`components/`：跨功能共用元件；`issues/`：單功能專用元件；`sprints/`：Sprint 功能專用元件；`city/`：3D 城市
 
+- S89：`App.vue` 在主題與訊息 provider 內掛載共用 `CompletionPrompt`，詳情、列表、Backlog、看板改 Done 前可共用同一套確認視窗。`EditablePoints`／`EditableStatus`、個人工作量規則及頁面入口分別見 `issues/CLAUDE.md`、`sprints/CLAUDE.md`、`views/CLAUDE.md`；詳情主點數元件維持原本 ＋／－。
+
 ## 慣例與約束
 
 - naive-ui 元件逐一 import（例如 `import { NTag } from 'naive-ui'`），沒有全域註冊
