@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { stepAir, type Air } from './airborne';
 import { layoutCity } from './layout';
 import { highwayFor } from './highway';
-import { groundUnder, inCountry, inPolygon, PLAZA, suburbHeight, plantSpots, roadDist, SITE_GROUND, suburbsFor } from './suburbs';
+import { groundUnder, inCountry, inPolygon, PLAZA, suburbHeight, plantSpots, roadDist, SITE_GROUND, slopeY, suburbsFor } from './suburbs';
 import type { IssueSummary } from '@/api/issues';
 
 function issue(n: number): IssueSummary {
@@ -129,11 +129,22 @@ describe('山寺的路與山坡', () => {
     const u = { x: -h.up.z, z: h.up.x };
     const at = (a: number, b: number) => ({ x: h.origin.x + u.x * a + h.up.x * b, z: h.origin.z + u.z * a + h.up.z * b });
     let worst = 0;
-    for (let a = -16; a <= 16; a += 0.5)
+    for (let a = -15.5; a <= 15.5; a += 0.5) // 外框（±16）外是山壁，本來就有落差
       for (let b = -4; b <= 32; b += 0.1) {
         const y = suburbHeight(s, at(a, b)) ?? 0;
         for (const q of [at(a + 0.1, b), at(a, b + 0.1)]) worst = Math.max(worst, Math.abs((suburbHeight(s, q) ?? 0) - y));
       }
     expect(worst).toBeLessThan(0.03);
+  });
+});
+
+describe('山寺的坡只在山上', () => {
+  it('同一排的教堂進園道路是平的', () => {
+    const layout = layoutCity(Array.from({ length: 120 }, (_, i) => issue(i + 1)));
+    const s = suburbsFor(layout, highwayFor(layout));
+    const church = s.plazas.find((z) => z.kind === 'church')!;
+    const hill = s.hill!;
+    expect(slopeY(hill, { x: church.center.x, z: church.center.z })).toBe(0);
+    expect(slopeY(hill, { x: hill.origin.x, z: hill.origin.z + hill.run * 2 })).toBe(hill.y);
   });
 });

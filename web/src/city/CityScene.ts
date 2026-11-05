@@ -150,6 +150,7 @@ const EXIT_SIDE = CAR_HALF_W + PLAYER_RADIUS + 0.1;
 const CHASE_DISTANCE = 2.6;
 const CHASE_HEIGHT = 0.9;
 const RAISED = 0.15; // 腳下高過這個、而且是高架路面：算在匝道或橋面上（照 keepOnRoad 留在路面上）
+const HILL_WALL = 0.3; // 往山寺的山上一步高過這個就是山壁（坡面一步只差幾公分）
 const UNDER_CAM_GAP = 0.3;
 const EXIT_REACH = 3; // 你在城外時，警車開到出城那點這麼近就直接往你開
 const CLEAR_PAD = 0.45; // 警車直線開過去要留多寬（車身半寬 0.3 加一點） // 在高架底下時鏡頭離橋面底多遠（橋面厚 0.15）
@@ -5254,6 +5255,8 @@ export class CityScene {
   private keep(p: Point, m: number, walking: boolean, y: number, prev?: Point): Point {
     const s = this.suburbs;
     const c = this.cityArea!;
+    // 山寺的山從側面上不去（外框是山壁）：不擋的話一步被抬上山，車被拋飛好幾十秒動不了（2026-11-05 使用者回報）
+    if (s?.hill && prev && slopeY(s.hill, p) - y > HILL_WALL) return { x: prev.x, z: prev.z };
     // 地面那層不限範圍（2026-11-03 使用者要求：開放、只要不超出地圖最大範圍，走路開車都一樣；範圍由 moveWithin／drive 的 walkArea 夾）。
     // 在高架、匝道上（腳下是架高的路面）照 keepOnRoad，不然會從橋面邊開出去；地面那層只擋上面太低、鑽不過去的匝道
     const hw = this.highway;

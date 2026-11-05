@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { AIR_GAP, stepAir, type Air } from './airborne';
+import { AIR_GAP, MAX_RISE_VY, stepAir, type Air } from './airborne';
 
 const run = (surf: (t: number) => number, seconds: number, dt = 1 / 60) => {
   let a: Air | null = null;
@@ -49,5 +49,13 @@ describe('車子離開路面', () => {
     };
     expect(climb(0.05)).toBeCloseTo(0.05);
     expect(climb(0)).toBeGreaterThan(0.5);
+  });
+});
+
+describe('一格被墊高很多', () => {
+  it('往上的速度有上限，不會被拋到半空中好幾十秒', () => {
+    const r = stepAir({ y: 0, vy: 0, air: false }, 3, 1 / 60);
+    expect(r.air.y).toBe(3);
+    expect(r.air.vy).toBe(MAX_RISE_VY);
   });
 });

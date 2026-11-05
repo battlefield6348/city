@@ -328,8 +328,10 @@ export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
   return { roads, plazas, hill, zone, hw, city, airport, bounds };
 }
 
-/** 山寺那面坡的高度：沿 up 從 origin 走 run 由 0 升到 y，再往上（尖端那塊山頂）都是 y；坡下是 0。 */
+/** 山寺那面坡的高度：沿 up 從 origin 走 run 由 0 升到 y，再往上（尖端那塊山頂）都是 y；坡下與山的外框（outline）以外是 0。 */
 export function slopeY(h: Hill, p: Point): number {
+  // 只看 up 方向的話，同一排的教堂進園道路也被畫成往上翹（2026-11-05 使用者回報）
+  if (!inPolygon(h.outline, p)) return 0;
   const s = (p.x - h.origin.x) * h.up.x + (p.z - h.origin.z) * h.up.z;
   return h.y * Math.min(1, Math.max(0, s / h.run));
 }
