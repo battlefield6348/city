@@ -16,7 +16,7 @@ import {
   type SelectOption
 } from 'naive-ui';
 
-import { api } from '@/api/client';
+import { api, apiUpload } from '@/api/client';
 import {
   LINK_LABELS,
   PRIORITY_LABELS,
@@ -44,6 +44,7 @@ import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueAttachments from '@/issues/IssueAttachments.vue';
 import CommentThread from '@/issues/CommentThread.vue';
 import { renderMarkdown } from '@/issues/markdown';
+import { useAttachmentImages } from '@/issues/attachmentImages';
 import { SPRINT_TYPES, toSprintId } from '@/api/sprints';
 import { sprintFieldOptions, sprintFieldValue, sprintLabel } from '@/sprints/sprintField';
 import { childPointsCheck } from '@/sprints/points';
@@ -284,7 +285,44 @@ function saveSummary() {
   if (issue.value && summaryDraft.value.trim() !== issue.value.summary) patch({ summary: summaryDraft.value });
 }
 
+// 像 Jira 一樣點描述就進編輯；點連結、選取文字（要複製）時不進
+function clickDescription(e: MouseEvent) {
+  if (!auth.canEdit || (e.target as HTMLElement).closest('a') || window.getSelection()?.toString()) return;
+  startEditDescription();
+}
 const descriptionHtml = computed(() => renderMarkdown(issue.value?.description ?? ''));
+const descriptionEl = ref<HTMLElement | null>(null);
+useAttachmentImages(descriptionEl, () => descriptionHtml.value);
+// 貼上圖片後附件區要重抓；不用 refreshSeq，那個會連留言一起重抓
+const attachmentsSeq = ref(0);
+let pasteSeq = 0;
+const pasting = ref(0); // 上傳中不能儲存，不然會把佔位文字存進去
+
+// 編輯描述時貼上圖片：先在游標處放「上傳中」佔位，上傳成這張單的附件後換成圖片語法（像 Jira）。
+// 取消編輯時已上傳的附件留著（在附件區刪）
+async function pasteImages(e: ClipboardEvent) {
+  const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
+  if (!files.length || !issue.value) return;
+  e.preventDefault();
+  const key = issue.value.key;
+  const ta = e.target as HTMLTextAreaElement;
+  const holders = files.map((f) => `![上傳中 ${++pasteSeq}：${f.name}…]()`);
+  const text = descriptionDraft.value;
+  descriptionDraft.value = text.slice(0, ta.selectionStart) + holders.join('\n') + text.slice(ta.selectionEnd);
+  pasting.value++;
+  for (const [i, f] of files.entries()) {
+    let md = '';
+    try {
+      const a = await apiUpload<{ filename: string; url: string }>(`/issues/${key}/attachments`, f);
+      md = `![${a.filename.replace(/[[\]]/g, '')}](${a.url})`;
+      attachmentsSeq.value++;
+    } catch (err) {
+      message.error(`${f.name}：${(err as Error).message}`);
+    }
+    descriptionDraft.value = descriptionDraft.value.replace(holders[i]!, md);
+  }
+  pasting.value--;
+}
 function startEditDescription() {
   descriptionDraft.value = issue.value?.description ?? '';
   editingDescription.value = true;
@@ -552,15 +590,15 @@ async function remove() {
               <n-button v-if="!editingDescription && auth.canEdit" size="tiny" @click="startEditDescription">編輯</n-button>
             </n-space>
             <template v-if="editingDescription">
-              <n-input v-model:value="descriptionDraft" type="textarea" :autosize="{ minRows: 6 }" placeholder="支援 Markdown" />
+              <n-input v-model:value="descriptionDraft" type="textarea" :autosize="{ minRows: 6 }" placeholder="支援 Markdown，可直接貼上圖片" @paste="pasteImages" />
               <n-space style="margin-top: 8px">
-                <n-button size="small" type="primary" @click="saveDescription">儲存</n-button>
+                <n-button size="small" type="primary" :disabled="pasting > 0" @click="saveDescription">{{ pasting ? '圖片上傳中…' : '儲存' }}</n-button>
                 <n-button size="small" @click="editingDescription = false">取消</n-button>
               </n-space>
             </template>
             <!-- markdown-it 已跳脫原始 HTML，v-html 只會有它產生的標籤 -->
-            <div v-else-if="issue.description" class="markdown" v-html="descriptionHtml" />
-            <n-empty v-else description="沒有描述" size="small" />
+            <div v-else-if="issue.description" ref="descriptionEl" class="markdown" :class="{ 'click-to-edit': auth.canEdit }" @click="clickDescription" v-html="descriptionHtml" />
+            <n-empty v-else description="沒有描述" size="small" :class="{ 'click-to-edit': auth.canEdit }" @click="clickDescription" />
           </section>
 
           <section v-if="issue.children.length || canAddChild">
@@ -579,7 +617,7 @@ async function remove() {
             </button>
           </section>
 
-          <issue-attachments :issue-key="issue.key" :refresh="refreshSeq" />
+          <issue-attachments :issue-key="issue.key" :refresh="refreshSeq + attachmentsSeq" />
 
           <section>
             <h4>關聯</h4>
@@ -869,6 +907,9 @@ h4 {
 }
 /* 描述裡太長又不能換行的東西（長網址、很寬的內容）在欄位裡換行，不要蓋到右邊的基本資訊 */
 .markdown { overflow-wrap: anywhere; min-width: 0; }
+.markdown :deep(img) { max-width: 100%; }
+.click-to-edit { cursor: text; border-radius: 4px; }
+.click-to-edit:hover { background: var(--iini-sunken); }
 @media (max-width: 520px) {
   .field-row { grid-template-columns: 1fr; gap: 2px; padding: 7px 6px; }
   .section-heading { flex-wrap: wrap; }

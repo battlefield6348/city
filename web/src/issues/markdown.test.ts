@@ -40,3 +40,17 @@ describe('renderMarkdown 框線字元畫的表格', () => {
     expect(renderMarkdown('```\n│ x │\n└───┘\n```')).toContain('<pre><code>│ x │');
   });
 });
+
+describe('renderMarkdown 附件圖片', () => {
+  it('附件網址的圖片不帶 src（避免沒帶 token 的請求），改放 data-attachment', () => {
+    const html = renderMarkdown('![截圖.png](/api/attachments/42)');
+    expect(html).toContain('data-attachment="42"');
+    expect(html).toContain('alt="截圖.png"');
+    expect(html).not.toContain('src=');
+  });
+
+  it('其他圖片照常', () => {
+    expect(renderMarkdown('![a](https://example.com/a.png)')).toContain('src="https://example.com/a.png"');
+    expect(renderMarkdown('![a](/api/attachments/42/x)')).not.toContain('data-attachment');
+  });
+});

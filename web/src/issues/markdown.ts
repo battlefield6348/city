@@ -33,4 +33,18 @@ md.core.ruler.after('block', 'box_table', (state) => {
   }
 });
 
+// 附件圖片（描述貼上的圖）：附件要帶 token 才下載得到，<img src> 直接指過去只會 401。
+// 拿掉 src、改放 data-attachment，由 attachmentImages.ts 用 blob 補上；沒有補的地方（留言）只顯示替代文字
+const ATTACHMENT_SRC = /^\/api\/attachments\/(\d+)$/;
+const renderImage = md.renderer.rules.image!;
+md.renderer.rules.image = (tokens, idx, options, env, self) => {
+  const token = tokens[idx]!;
+  const id = ATTACHMENT_SRC.exec(String(token.attrGet('src') ?? ''))?.[1];
+  if (id) {
+    token.attrs = token.attrs!.filter(([name]) => name !== 'src');
+    token.attrSet('data-attachment', id);
+  }
+  return renderImage(tokens, idx, options, env, self);
+};
+
 export const renderMarkdown = (text: string) => md.render(text);

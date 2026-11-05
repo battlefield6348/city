@@ -27,7 +27,7 @@
 - `IssueDetail.vue`：詳細面板，prop `issueKey`；emit `updated`（存檔後回傳最新資料）、`deleted`、`open`（點子項目或關聯對象）
   - 點單號複製不含來源參數的全頁面連結 `/issues/:key/full`；內網 HTTP 沒有 Clipboard API 時用暫存文字框複製。全頁面有「側邊檢視」模式切換，從看板、Backlog、城市進入時用 `from` 路由名稱回到原面板
 - `IssueDrawerHeader.vue`：四個詳情抽屜共用的標頭圖示，放在右上角 X 旁，點擊切到全頁面並保留來源路由名稱
-  - 下拉與日期欄位改了就 PATCH；標題在 blur / Enter 時存；描述按「編輯」→「儲存」才存。PATCH 失敗時重新載入，畫面回到伺服器上的值；描述存檔失敗時留在編輯狀態、草稿保留（`patch()` 回傳是否成功）
+  - 下拉與日期欄位改了就 PATCH；標題在 blur / Enter 時存；描述按「編輯」或直接點描述區塊（像 Jira；點連結、選取文字時不進編輯）→「儲存」才存。PATCH 失敗時重新載入，畫面回到伺服器上的值；描述存檔失敗時留在編輯狀態、草稿保留（`patch()` 回傳是否成功）
   - 儲存回饋（`data-testid="save-feedback"`）在「基本資訊」標題右邊：`saveFeedback`（`idle`／`saving`／`saved`／`error`）是畫面上的狀態，轉圈至少顯示 `MIN_SAVING_MS`（350ms）才換成打勾或叉叉；`saving`（ref）才是「請求真的還在送」，給負責人、標籤選單的 `saving` prop 停用用，不要拿 `saveFeedback` 傳，不然轉圈多顯示的時間欄位會被鎖住。換單時兩者與計時器一起重設。連續儲存時前一次失敗的叉叉會被下一次的轉圈蓋掉（既有限制）
   - Sprint 欄位（S77，放在點數與負責人之間，`data-testid` 沒有、`aria-label="工單 Sprint"`）：只有能排進 Sprint 的類型（`SPRINT_TYPES`＝story、task、bug、feature）才顯示，大型工作與子任務改顯示唯讀提示（見下）；選項與目前值來自 `sprints/sprintField.ts`（`sprintFieldOptions`：Backlog 在最前面、進行中在未開始前面、標籤帶狀態「名稱（進行中）」、已結束的 Sprint 不能選；`sprintFieldValue`：不在進行中或未開始的 Sprint 裡——含停在已結束 Sprint——就是 Backlog，跟 Backlog 頁一致）；選了直接 `patch({ sprint_id: toSprintId(v) })`（Backlog 送 null），走一般的儲存回饋；檢視者停用；**欄位的位置對所有類型都保留，只是內容不同**：子任務唯讀顯示父層的 Sprint（`sprintLabel`）加「子任務跟著父層 IINI-xxx 的 Sprint，要改請到父層」（父層單號可以點，進去改；為了取父層的 `sprint_id` 多打一次 `GET /issues/<父層>`，`data-testid="sprint-inherited"`），大型工作唯讀寫「大型工作不排 Sprint，底下的 Story 各自排」（`sprint-epic`）；Sprint 清單來自 `stores/sprints`，**還沒載入成功時欄位停用並顯示載入中**（子任務唯讀的父層 Sprint 文字也一樣，Sprint 清單沒載入時顯示「載入中…」，不然會誤寫成 Backlog；按「重新載入」時也重抓父層，因為父層可能已被移到別的 Sprint）（list 是空的會把所有單誤顯示成 Backlog，選了還會把單移出 Sprint）
   - 「子任務」區塊（大型工作是「底下的單」，S81）標題右邊有「＋ 新增子任務」（Story／Task／Bug／Feature）或「＋ 新增單」（大型工作，類型預設 Story、可換成 Task／Bug／Feature；`childTypes` 傳給 modal 的 `types`）（`data-testid="add-child"`，`childType`／`canAddChild`：子任務底下不能再有、檢視者看不到）；沒有子項目時區塊也顯示（原本整塊不出現，沒地方放按鈕）；開 `IssueCreateModal`（`presetType`、`presetParent`、`types` 先填好；`childTypes` 從 `parentTypesFor` 反推，別在這裡寫第二份層級規則）。**modal 放在詳情最外層**（`childParent` 記下開的時候是哪張單底下），不放在 `v-if="issue"` 裡：`onChildCreated`（`load()` 重新載入再 `emit('updated')`）失敗時 `issue` 會變 null，放裡面表單會被銷毀；換單（`issueKey` 變）時 `showChildCreate = false`
@@ -35,6 +35,7 @@
   - 即時同步：別人改了這張單（通知的 key 相同）或斷線重連（resync），只顯示「這張單有人更新了」提示與「重新載入」按鈕，不自動覆蓋（使用者決定）；按下後 `refreshSeq` 遞增，`CommentThread`、`IssueAttachments` 的 `refresh` prop 跟著重抓。通知的單號一律大寫，比對時用載入後的 `issue.key`（網址可能是小寫）；留言、附件、關聯兩端、子項目增減都會帶到單號（後端 `realtime.SetKeys`）；Sprint 結束時搬單只通知 `sprints`，面板不會提示
   - `summaryDraft`、`editingDescription`、`descriptionDraft` 必須宣告在 `watch(..., { immediate: true })` 之前：immediate watch 在 setup 當下就執行，存取後面才宣告的 ref 會丟 TDZ 錯誤、整個面板空白（實際發生過）
   - 描述用 `markdown.ts` 的 `renderMarkdown` 渲染後 `v-html`
+  - 編輯描述時可直接貼上圖片（`pasteImages`，像 Jira）：游標處先放「上傳中」佔位 → 上傳成這張單的附件 → 換成 `![檔名](/api/attachments/<id>)`，失敗就拿掉佔位並提示；上傳中「儲存」停用（不然會把佔位存進去）；附件區用 `attachmentsSeq` 重抓（不動 `refreshSeq`，那個會連留言重抓）；取消編輯時已上傳的附件留著。顯示靠 `attachmentImages.ts`
   - 面板底部依序放 `IssueAttachments`、關聯、`CommentThread`
   - 父層下拉打開時才依 `parentTypesFor` 載入候選；還沒載入時目前的父層用詳細資料的 `parent_summary` 顯示成「單號 標題」；別人改了父層標題不會通知子單，面板會停在舊標題，打開下拉或重新載入才更新（跟子項目清單同一類限制）
   - 子任務列與關聯列的單號固定 `9ch` 寬（`.child-row .key`、`.link-key.key`，等寬字所以 `ch` 精確，放得下 `IINI-1000`）：單號位數不同（`IINI-999`、`IINI-1000`）標題的左邊才會對齊；單號再長到 5 位數要改這個寬度（關聯列前面的關係文字「relates to」「blocks」寬度不一，所以不同關係的列標題仍不會對齊，只有同一種關係的列才對齊）
@@ -43,6 +44,7 @@
   - 刪除按鈕只給 admin，`n-popconfirm` 確認
   - 檢視者（`auth.canEdit` 為 false）：下拉、日期、點數、標籤停用，標題 `readonly`，不顯示描述「編輯」、關聯的移除與新增
 - `markdown.ts`：`renderMarkdown`，描述與留言共用的 markdown-it 設定（`html: false`，原始 HTML 會被跳脫、`javascript:` 不會變連結）；要給 `v-html` 的 Markdown 一律走這裡。**用框線字元（─ │ ┌ ┬ ┼ ┘…）畫的純文字表格**（常見於 AI 產生的文件）Markdown 不認得、會變成一段普通文字，一整排 ─ 沒有可以換行的地方，比欄寬長就蓋到右邊的基本資訊（2026-11-04 使用者回報）：`box_table` 核心規則把「至少兩行、而且一半以上的行有框線字元」的段落改成程式碼區塊（等寬字體、太寬時區塊內橫向捲動；最上層的段落用原始碼的行，因為 markdown-it 會去掉段落第一行前面的空白、表格第一行會跟其他行對不齊；一段說明文字裡只夾兩行裝飾符號的普通段落不動）；描述與留言的 `.markdown` 另有 `overflow-wrap: anywhere; min-width: 0`（長網址在欄位裡換行），留言的 `pre` 也補了樣式（原本只有描述有）。有測試 `markdown.test.ts`
+- `attachmentImages.ts`：`useAttachmentImages(root, html)`，把描述裡 `img[data-attachment]` 用 `apiBlob(...?inline=1)` 抓成 object URL 補上 src（附件要帶 token，`<img src>` 直接指過去會 401）；同一張只抓一次、失敗不快取並把替代文字加上「載入失敗」，卸載時 revoke。`markdown.ts` 的 image 規則負責把 `/api/attachments/<數字>` 的圖片拿掉 src、改放 `data-attachment`（留言沒接這個，只會顯示替代文字）
 - `CommentThread.vue`：留言串，prop `issueKey`；送出時先記下單號，回應回來時已換單就不放進新單的留言串；只有作者看得到「編輯」，作者或 admin 看得到「刪除」（popconfirm，刪了無法救回）；編輯失敗保留草稿；檢視者看不到輸入框與編輯、刪除
 - `IssueAttachments.vue`：附件區，prop `issueKey`；多檔上傳（隱藏的 `<input type="file">`，`data-testid="attachment-input"`）、前端先擋 20MB；`previewable` 的圖片用 `apiBlob(...?inline=1)` 取成 object URL 顯示縮圖，換單或卸載時 `revokeObjectURL`；下載也走 blob（附件要登入，不能直接 `<a href>`）；上傳者或 admin 看得到「刪除」；檢視者看不到「上傳」與「刪除」，仍可下載
   - 父層 `IssueDetail` 換單時不會卸載本元件（只換 prop），所以非同步回來的結果都要比對當下的 `issueKey`：多檔上傳中途換單，剩下的照樣傳到選檔時那張單、結果不放進新單清單；縮圖晚到時已換單或已卸載就直接丟掉（否則 object URL 不會被 revoke）；上傳中「上傳」按鈕停用
