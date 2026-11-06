@@ -11,7 +11,12 @@ export const TRACK_W = 60; // 賽道範圍沿外環的寬
 export const TRACK_D = 90; // 往外的深（園區是 52）
 export const TRACK_ROAD_W = 3.2; // 賽道路寬（郊區公路 2.2；起跑格兩台並排）
 const ENTRY_W = 2.2; // 入口的路寬（同郊區公路 SUB_ROAD_W；suburbs.ts 會 import 這裡，反過來 import 會循環）
-const NEAR = 6; // 近側直線（起終點）離賽道前緣多遠；入口從外環直直接到這裡的 u = 0
+const NEAR = 14; // 近側直線（起終點）離賽道前緣多遠；入口從外環直直接到這裡的 u = 0，前面留給停車場
+// 入口旁的停車場（使用者 2026-11-05 要求，各停四台該賽道的車）：入口路右邊一排，車頭朝入口路
+export const LOT_SLOTS = 4;
+const LOT_S = 7; // 車位那排離賽道前緣
+const LOT_U0 = 3; // 第一格離入口路中線
+const LOT_GAP = 1.6; // 車位間距
 const STEP = 0.5; // 取樣間距：高度照位置算，取樣太疏的話坡頂、坡底會折一下
 const FINISH_U = 14; // 終點線在近側直線上的 u
 const GRID_ROW = 2; // 起跑格前後間距
@@ -49,6 +54,8 @@ export interface Track {
   finish: TrackPose; // 終點線中點與行進方向
   grid: TrackPose[]; // 起跑格：終點線後面兩台一排
   props: Box[]; // 彎道外側的土堤（擋車），世界座標
+  lot: Box; // 入口旁的停車場（柏油，可以下車走）
+  slots: TrackPose[]; // 停車格
 }
 
 const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
@@ -190,6 +197,9 @@ function buildTrack(spec: Spec, Q: (u: number, s: number) => Point, s0: number):
   const heading = Math.atan2(b.x - a.x, b.z - a.z);
   const grid = Array.from({ length: GRID_SLOTS }, (_, i) => ({ ...W([FINISH_U - GRID_ROW * (1 + Math.floor(i / 2)), NEAR + (i % 2 ? GRID_SIDE : -GRID_SIDE)]), heading }));
   const rails = spec.kind === 'car' ? railsOf(loop, TRACK_ROAD_W) : [];
+  const toEntry = Math.atan2(W([-1, LOT_S]).x - W([0, LOT_S]).x, W([-1, LOT_S]).z - W([0, LOT_S]).z);
+  const slots = Array.from({ length: LOT_SLOTS }, (_, i) => ({ ...W([LOT_U0 + i * LOT_GAP, LOT_S]), heading: toEntry }));
+  const [l0, l1] = [W([LOT_U0 - 1.2, LOT_S - 1.8]), W([LOT_U0 + (LOT_SLOTS - 1) * LOT_GAP + 1.2, LOT_S + 1.8])];
   return {
     track: {
       kind: spec.kind,
@@ -198,7 +208,9 @@ function buildTrack(spec: Spec, Q: (u: number, s: number) => Point, s0: number):
       loop,
       finish: { ...W([FINISH_U, NEAR]), heading },
       grid,
-      props: spec.berms.flatMap((i) => bermsOf((arcs.get(i) ?? []).map(W)))
+      props: spec.berms.flatMap((i) => bermsOf((arcs.get(i) ?? []).map(W))),
+      lot: { minX: Math.min(l0.x, l1.x), maxX: Math.max(l0.x, l1.x), minZ: Math.min(l0.z, l1.z), maxZ: Math.max(l0.z, l1.z) },
+      slots
     },
     roads: [
       { pts: resample([[0, -s0], [0, NEAR]]).map((p) => ({ ...W(p), y: 0 })), w: ENTRY_W },

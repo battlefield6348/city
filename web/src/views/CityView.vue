@@ -34,7 +34,7 @@ import { addCandle, packCandles, parseCandles, type Candle } from '@/city/church
 import { loadEmas } from '@/city/shrine';
 import { disposeSound, isSoundMuted, setSacredAmbient, setSoundMuted, setSoundNight, unlockSound } from '@/city/sacredSound';
 import type { SiteKind } from '@/city/suburbs';
-import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, type CityMode, type DeathCause, type TowerHint } from '@/city/CityScene';
+import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, type CityMode, type DeathCause, type LapTimer, type TowerHint } from '@/city/CityScene';
 import { layoutCity, type Building } from '@/city/layout';
 import { IDLE_EVERY, parseChat, parsePeer, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
 import { parseSnacks } from '@/city/snacks';
@@ -275,6 +275,7 @@ onMounted(async () => {
     },
     templeAway: () => (templeOpen.value = null),
     cleaning: (st) => (cleaning.value = st),
+    lapTimer: (st) => (lapTimer.value = st),
     paperIn: () => { paperIn.value++; scene.value?.npcReact('mazu', 'paper'); },
     sanctuary: (k) => {
       sanctuary.value = k;
@@ -395,6 +396,9 @@ const templeOpen = ref<SiteKind | null>(null);
 const sanctuary = ref<SiteKind | null>(null);
 const paperIn = ref(0); // 自己燒的金紙進爐幾次（S38）
 const jiaoLanded = ref(0);
+// 賽道計時（S88-3）：開車衝過終點線開始，右上角顯示圈數、這圈時間、檢查點、上一圈與最佳
+const lapTimer = ref<LapTimer | null>(null);
+const lapTime = (ms: number) => `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(1).padStart(4, '0')}`;
 // 在聖地打掃消通緝（S50-7）：場景的 cleaning 事件；畫面下方血條上面顯示進度
 const cleaning = ref<{ progress: number; left: number; tool: boolean; sweeping: boolean; wanted: boolean } | null>(null);
 let pendingJiao: ReturnType<typeof jiaoOf>['jiao'] | null = null;
@@ -856,6 +860,13 @@ onBeforeUnmount(offChange);
         </div>
         <div v-if="cityMode === 'walk' && !dead" class="crosshair" :class="{ 'crosshair--car': inCar }" data-testid="crosshair" />
         <!-- 血量（S35）：走路時下方中間；被打時整個畫面邊緣閃紅 -->
+        <div v-if="lapTimer && cityMode === 'walk' && !dead" class="lap-timer" data-testid="city-lap-timer">
+          <div class="lap-title">{{ lapTimer.kind === 'car' ? '汽車賽道' : '越野賽道' }} · 第 {{ lapTimer.lap }} 圈</div>
+          <div class="lap-now">{{ lapTime(lapTimer.time) }}</div>
+          <div>檢查點 {{ lapTimer.gate }} / {{ lapTimer.gates }}</div>
+          <div v-if="lapTimer.last !== null">上一圈 {{ lapTime(lapTimer.last) }}</div>
+          <div v-if="lapTimer.best !== null">最佳 {{ lapTime(lapTimer.best) }}</div>
+        </div>
         <div v-if="cleaning && cityMode === 'walk' && !dead" class="clean" role="progressbar" aria-label="打掃進度" :aria-valuenow="Math.round(cleaning.progress * 100)" aria-valuemin="0" aria-valuemax="100" data-testid="city-clean">
           <span>{{ !cleaning.tool ? '先找 NPC 領打掃用具' : cleaning.sweeping ? '打掃中…' : `${cleaning.wanted ? '打掃消通緝' : '幫忙打掃'}：還剩 ${cleaning.left} 堆` }}</span>
           <span class="clean-bar"><span :style="{ width: `${cleaning.progress * 100}%` }" /></span>
@@ -1057,6 +1068,26 @@ onBeforeUnmount(offChange);
 </template>
 
 <style scoped>
+.lap-timer {
+  position: absolute;
+  top: 160px;
+  right: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--iini-overlay);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.lap-title {
+  font-weight: 600;
+}
+.lap-now {
+  font-size: 22px;
+  font-weight: 700;
+}
 .clean {
   position: absolute;
   left: 50%;

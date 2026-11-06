@@ -42,7 +42,9 @@ import { JIAO_LABELS, MAX_LAMPS } from './mazu';
 import { lightLamps, makeMazu, makeSansa, type MazuModel } from './sacredModel';
 import { MAX_CANDLES, nearestSeat, PEW_SEATS } from './church';
 import { flickerCandles, lightCandles, makeChurch, type ChurchModel } from './churchModel';
-import { inRoadBox, roadBox, roadDist, siteToWorld, underLowDeck } from './suburbs';
+import { gatesOf, startLap, stepLap, type Gate, type Lap } from './race';
+import type { TrackKind } from './raceTrack';
+import { inPolygon, inRoadBox, roadBox, roadDist, siteToWorld, underLowDeck } from './suburbs';
 import { CAR_GAP as TRAIN_GAP, CAR_LEN as TRAIN_CAR, CARS as TRAIN_CARS, doorsOpen, FLOOR, PLAT_IN, PLAT_OUT, PLATFORM_LEN, railFor, railPose, RAIL_Y, type Rail, STAIR_OUT, type Station, stationFloor, TRAIN_LEN as TRAIN_LEN_ALL, trainOver, trainsAt, UNDER_Y } from './rail';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SACRED_SPOTS, spotPath } from './sacredSpots';
@@ -1051,6 +1053,17 @@ function disposeModels(set: ModelSet) {
 // orbit 俯瞰；choose 按了「走進城市」、等著點地面選落腳處；walk 第一人稱行走
 export type CityMode = 'orbit' | 'choose' | 'walk';
 
+/** 賽道計時（S88-3）：第幾圈、這圈跑了多久（毫秒）、過了幾個檢查點、上一圈與這趟最佳（還沒有是 null）。 */
+export interface LapTimer {
+  kind: TrackKind;
+  lap: number;
+  time: number;
+  gate: number;
+  gates: number;
+  last: number | null;
+  best: number | null;
+}
+
 export interface CitySceneEvents {
   // 模型載入進度（S75）：done／total 組，載入失敗的也算完成；建構時就會開始發
   loading: (done: number, total: number) => void;
@@ -1067,6 +1080,7 @@ export interface CitySceneEvents {
   paperIn: () => void; // 自己燒的金紙進到金爐、火冒起來了（S38：面板這時才出聲）
   templeAway: () => void; // 面板開著時走離了那座聖地（S38：CityView 收起面板）
   cleaning: (state: { progress: number; left: number; tool: boolean; sweeping: boolean; wanted: boolean } | null) => void; // 在聖地打掃消通緝的進度（S50-7），不在打掃是 null
+  lapTimer: (state: LapTimer | null) => void; // 賽道計時（S88-3）：開車順著方向衝過終點線開始，開出賽道範圍或下車給 null
   sanctuary: (kind: SiteKind | null) => void; // 走進、開進哪座聖地的平台（S38-6，環境音、收起武器的提示用），離開給 null
   // 死了（開始死亡畫面，S33）給怎麼死的（S36 跳傘摔死另外一種說法）、復活給 null
   death: (cause: DeathCause | null) => void;
@@ -1204,6 +1218,7 @@ const RITE_RANGE = 6; // 離建築外框這麼近才能按 E 參拜（稜堡很�
 const INCENSE_LIFE = 600; // 插的香燒多久（秒）
 const INCENSE_MAX = 12; // 天公爐最多插幾把（自己的）
 const PAPER_BURN = 6; // 金爐冒火幾秒
+const RACE_CARS = [CAR_MODELS.indexOf('supercar'), CAR_MODELS.indexOf('hatchback-sports')]; // 汽車賽道停車場的車款（S88）
 const LOT_PARKED = 2; // 郊區停車場平常停幾台（格子 6 格，使用者：要留位子給開車來的人）
 const LOT_REFILL = 20; // 郊區停車場空了幾秒補一台
 const LOT_NEAR = 8; // 停車場這麼近有人就先不補（不要在人眼前冒出車來）
@@ -1443,7 +1458,7 @@ export class CityScene {
   private vendAsked = new Map<number, number>(); // 主機：每條連線上次打販賣機（擋連發）
   private vendShake = new Map<number, number>(); // 第幾台、幾秒開始晃
   private lotsFilled = false; // 主機停過郊區停車場沒有（之後只在空了時補）
-  private lotEmpty = new Map<SiteKind, number>(); // 停車場從幾秒開始空著、附近沒人
+  private lotEmpty = new Map<string, number>(); // 停車場從幾秒開始空著、附近沒人（聖地照種類、賽道是 track-汽車）
   // 車：模型（依車款名稱）、車流（路網沒變的重建沿用，車不會跳回起點）、每款車的 InstancedMesh 與開這款的車
   private carKit: Record<string, KitMesh[]> | null = null;
   private roadKit: RoadKit | null = null; // 街道零件（S44），還沒載好照舊畫標線
@@ -2367,6 +2382,7 @@ export class CityScene {
     this.walkArea = { minX: Math.min(wa.minX, sb.minX), maxX: Math.max(wa.maxX, sb.maxX), minZ: Math.min(wa.minZ, sb.minZ), maxZ: Math.max(wa.maxZ, sb.maxZ) };
     this.propBoxes.push(...siteBoxes(suburbs, PLAYER_RADIUS));
     this.driveBoxes.push(...siteBoxes(suburbs, 0, 'drive'));
+    this.parkTrackBikes(suburbs);
     this.placeSuburbs();
     this.weatherFx.setLeafSources([
       ...decorSpots(layout).filter(p => p.kind !== 'planter').map(p => ({ x: p.x, z: p.z, ground: PLATE_TOP, height: p.kind === 'tree-large' ? 1.5 : 0.85, radius: 0.25 })),
@@ -3324,6 +3340,17 @@ export class CityScene {
   private parkBike(spot: Pose) {
     const tr = this.traffic!.state;
     tr.cars.push({ id: tr.nextId++, lane: 0, s: 0, turn: null, variant: MOTO_VARIANT, free: { x: spot.x, z: spot.z, heading: spot.heading } });
+  }
+
+  // 越野賽道入口停車場（S88）的機車：addCars 放車時郊區可能還沒算好（setLayout 先放車），這裡補進摩托車停車點、空著的各停一台
+  private parkTrackBikes(s: Suburbs) {
+    const b = this.bikes;
+    if (!b || !this.traffic) return; // 車的模型還沒載好：之後 addCars 建停車點時郊區已經在了
+    const extra = s.tracks.filter((t) => t.kind === 'moto').flatMap((t) => t.slots).filter((sp) => !b.spots.some((q) => Math.hypot(q.x - sp.x, q.z - sp.z) < 0.1));
+    b.spots.push(...extra);
+    const park = extra.filter((sp) => !this.bikeAt(sp));
+    for (const sp of park) this.parkBike(sp);
+    if (park.length) this.redrawCars();
   }
 
   // 停車點上有沒有摩托車（沒燒黑的）
@@ -6272,6 +6299,38 @@ export class CityScene {
   // 在聖地打掃（S50-7）：每座各自一份。被通緝時進園區照星數開（掃完消通緝），平常也有髒東西（使用者決定，掃完 NPC 開心道謝），
   // 掃完的那座過 CLEAN_AGAIN 秒才再髒
   private cleanings = new Map<SiteKind, Cleaning>();
+  // 賽道計時（S88-3）：哪條賽道、檢查點、這趟的圈速；prev 是上一格車的位置（量這一格經過了哪些檢查點）
+  private practice: { track: number; gates: Gate[]; lap: Lap; best: number | null } | null = null;
+  private lapPrev: Point | null = null;
+  private gatesCache: { s: Suburbs; gates: Gate[][] } | null = null; // 照郊區算一次（重建城市會換郊區）
+
+  // 開車順著方向衝過哪條賽道的終點線就開始計時；過完全部檢查點回到終點線記一圈；開出賽道範圍或下車就結束
+  private updateLapTimer() {
+    const s = this.suburbs;
+    const d = this.driving;
+    const now = performance.now();
+    const pos = d ? { x: d.state.x, z: d.state.z } : null;
+    const prev = this.lapPrev;
+    this.lapPrev = pos;
+    if (!s?.tracks.length || !pos || !prev) {
+      if (this.practice) this.events.lapTimer((this.practice = null));
+      return;
+    }
+    if (this.gatesCache?.s !== s) this.gatesCache = { s, gates: s.tracks.map(gatesOf) };
+    const gates = this.gatesCache.gates;
+    let p = this.practice;
+    if (p && !inPolygon(s.tracks[p.track]!.area, pos)) p = null;
+    if (p) {
+      const lap = stepLap(p.gates, p.lap, prev, pos, now);
+      const done = lap.laps.length > p.lap.laps.length ? lap.laps[lap.laps.length - 1]! : null;
+      p = { ...p, lap, best: done !== null && (p.best === null || done < p.best) ? done : p.best };
+    } else {
+      const i = gates.findIndex((g) => startLap(g, prev, pos, now));
+      if (i >= 0) p = { track: i, gates: gates[i]!, lap: startLap(gates[i]!, prev, pos, now)!, best: null };
+    }
+    this.practice = p;
+    this.events.lapTimer(p && { kind: s.tracks[p.track]!.kind, lap: p.lap.lap, time: now - p.lap.start, gate: (p.lap.next || p.gates.length) - 1, gates: p.gates.length - 1, last: p.lap.laps[p.lap.laps.length - 1] ?? null, best: p.best });
+  }
   private dirt = new Map<SiteKind, { group: THREE.Group; piles: THREE.Object3D[]; spots: Point[] }>();
   private cleanedAt = new Map<SiteKind, number>();
   private sweeping: { kind: SiteKind; i: number } | null = null;
@@ -6553,9 +6612,14 @@ export class CityScene {
     const people = [this.eye, ...[...this.peers.values()].map((p) => p.state)];
     const taken = (p: Point) => cars.some((c) => Math.hypot(c.x - p.x, c.z - p.z) < 0.9);
     let added = false;
-    for (const z of this.suburbs.plazas) {
+    // 聖地停車場平常停 LOT_PARKED 台、隨機車款；汽車賽道入口的停車場（S88）停滿、都是跑車（使用者：各放四台該賽道的車）
+    const lots = [
+      ...this.suburbs.plazas.map((z) => ({ kind: z.kind as string, slots: z.slots, lot: z.lot, parked: LOT_PARKED, variant: () => Math.floor(Math.random() * CAR_VARIANTS) })),
+      ...this.suburbs.tracks.filter((t) => t.kind === 'car').map((t) => ({ kind: 'track-car', slots: t.slots, lot: t.lot, parked: t.slots.length, variant: () => RACE_CARS[Math.floor(Math.random() * RACE_CARS.length)]! }))
+    ];
+    for (const z of lots) {
       const empty = z.slots.filter((p) => !taken(p));
-      let add = this.lotsFilled ? [] : empty.slice(0, Math.max(0, LOT_PARKED - (z.slots.length - empty.length)));
+      let add = this.lotsFilled ? [] : empty.slice(0, Math.max(0, z.parked - (z.slots.length - empty.length)));
       if (this.lotsFilled && empty.length === z.slots.length) {
         const c = { x: (z.lot.minX + z.lot.maxX) / 2, z: (z.lot.minZ + z.lot.maxZ) / 2 };
         const near = people.some((p) => Math.hypot(p.x - c.x, p.z - c.z) < LOT_NEAR);
@@ -6564,7 +6628,7 @@ export class CityScene {
         else if (now - this.lotEmpty.get(z.kind)! >= LOT_REFILL) add = [empty[0]!];
       }
       for (const p of add) {
-        tr.cars.push({ id: tr.nextId++, lane: 0, s: 0, turn: null, variant: Math.floor(Math.random() * CAR_VARIANTS), free: { ...p } });
+        tr.cars.push({ id: tr.nextId++, lane: 0, s: 0, turn: null, variant: z.variant(), free: { ...p } });
         this.lotEmpty.delete(z.kind);
         added = true;
       }
@@ -9147,7 +9211,8 @@ export class CityScene {
       // 摩托車停車點（S43）：新車流一開始每個點都停一台（大家照同一份佈局各自停，之後跟著主機）
       // 之後路網再變（停車點跟著變）就交給 refillBikes 照計時與上限補，不然每變一次就多一批（審查抓到）
       const first = !this.bikes;
-      this.bikes = { spots: bikeSpots(layout), empty: [] };
+      // 越野賽道入口的停車場（S88）也是摩托車停車點：一開始各停一台，被騎走照樣補
+      this.bikes = { spots: [...bikeSpots(layout), ...(this.suburbs?.tracks.filter((t) => t.kind === 'moto').flatMap((t) => t.slots) ?? [])], empty: [] };
       if (first) for (const spot of this.bikes.spots) this.parkBike(spot);
     }
     const cars = this.traffic.state.cars;
@@ -9584,6 +9649,7 @@ export class CityScene {
     this.updateResidents(world);
     this.updateNpcs(world);
     this.updateCleaning(world);
+    this.updateLapTimer();
     this.updatePolice(world);
     this.drawPeerPolice(dt);
     this.updateWanted(dt);

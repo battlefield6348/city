@@ -85,6 +85,18 @@ describe('賽道（S88）', () => {
     });
   }
 
+  for (const { name, track, roads } of tracks)
+    it(`${name}賽道入口旁的停車場：四格都在停車場裡、不壓到路、彼此分開`, () => {
+      const inLot = (p: { x: number; z: number }) => p.x > track.lot.minX && p.x < track.lot.maxX && p.z > track.lot.minZ && p.z < track.lot.maxZ;
+      expect(track.slots).toHaveLength(4);
+      track.slots.forEach((p, i) => {
+        expect(inLot(p)).toBe(true);
+        for (const r of roads) expect(roadDist(r.pts, p)).toBeGreaterThan(r.w / 2 + 0.6);
+        track.slots.slice(i + 1).forEach((q) => expect(Math.hypot(p.x - q.x, p.z - q.z)).toBeGreaterThan(1.4));
+      });
+      expect(track.loop.some((p) => inLot(p))).toBe(false);
+    });
+
   it('越野賽道折返的彎都有土堤、汽車賽道沒有', () => {
     expect(tracks[0]!.track.props).toHaveLength(0);
     expect(tracks[1]!.track.props.length).toBeGreaterThan(50);

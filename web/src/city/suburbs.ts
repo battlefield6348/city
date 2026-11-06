@@ -467,6 +467,7 @@ export const tooSteep = (s: Suburbs, p: Point, y: number) => (suburbHeight(s, p)
 /** 在不在郊區能去的地方（m 是人或車的半寬）：平台都行；開車多公路與草地。 */
 export function onSuburb(s: Suburbs, p: Point, m: number, walking: boolean): boolean {
   if (s.plazas.some((z) => inBox(p, z.box, m) || inArea(z, p, m))) return true;
+  if (s.tracks.some((t) => inBox(p, t.lot, m))) return true; // 賽道入口的停車場（S88）可以下車走、換車
   return !walking && (segmentsAt(s, p).some(([a, b, h]) => nearest(a, b, p).d <= h - m) || grassOk(s, p, m));
 }
 
@@ -575,7 +576,7 @@ export function siteBoxes(s: Suburbs, radius: number, use: 'walk' | 'drive' | 'c
 
 /** 在公路或草地上（不在平台、也不在城市或高架那段起點）：這裡不能下車。 */
 export function onSuburbRoad(s: Suburbs, p: Point, city: Box): boolean {
-  if (plazaAt(s, p) || inBox(p, city)) return false;
+  if (plazaAt(s, p) || inBox(p, city) || s.tracks.some((t) => inBox(p, t.lot))) return false;
   return inCountry(s, p) || segmentsAt(s, p).some(([a, b, h]) => nearest(a, b, p).d <= h);
 }
 

@@ -4,6 +4,7 @@ import type { Tone } from './campusDecor';
 import { TRACK_ROAD_W, type Track } from './raceTrack';
 
 const EARTH = { day: '#9a7b55', night: '#4d3d2b' };
+const LOT_ASPHALT = '#666b80'; // 同郊區公路、停車場的柏油（CityScene 的 KR.asphalt）
 const ARCH_H = 2.4; // 拱門橫幅底下的高度（車鑽得過）
 
 export function drawTrack(group: THREE.Group, t: Track, night: boolean, tone: Tone) {
@@ -37,6 +38,21 @@ export function drawTrack(group: THREE.Group, t: Track, night: boolean, tone: To
     t.props.forEach((b, i) => mounds.setMatrixAt(i, m.makeTranslation((b.minX + b.maxX) / 2, 0, (b.minZ + b.maxZ) / 2)));
     mounds.receiveShadow = true;
     group.add(mounds);
+  }
+  // 入口旁的停車場：柏油地面、格線
+  const lot = new THREE.Mesh(new THREE.BoxGeometry(t.lot.maxX - t.lot.minX, 0.02, t.lot.maxZ - t.lot.minZ), lambert(LOT_ASPHALT));
+  lot.position.set((t.lot.minX + t.lot.maxX) / 2, 0.01, (t.lot.minZ + t.lot.maxZ) / 2);
+  lot.receiveShadow = true;
+  group.add(lot);
+  for (const sl of t.slots) {
+    // 格線：沿車身方向，格子左右各一條（相鄰兩格共用的那條疊在一起）
+    for (const side of [-0.8, 0.8]) {
+      const line = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.004, 1.6), lambert('#f4f4f4'));
+      line.position.set(sl.x, 0.024, sl.z);
+      line.rotation.y = sl.heading;
+      line.translateX(side);
+      group.add(line);
+    }
   }
   // 終點線那一帶：局部座標 x 橫跨路面、z 往行進方向
   const f = new THREE.Group();
