@@ -160,8 +160,8 @@ function personGroups(items: IssueSummary[]) {
   return [...groups].sort(([a], [b]) => a === null ? 1 : b === null ? -1 : people.nameOf(a).localeCompare(people.nameOf(b)))
     .map(([id, rows]) => ({ id: String(id ?? 'none'), name: people.nameOf(id), items: rows, rows: withParents(rows, items), points: sumPoints(rows), unestimated: rows.filter(i => i.story_points == null).length }));
 }
-// 分組時 Story 底下這個人的子任務預設展開，收起的記在這（key：區塊:人:單號）
-const closedKids = reactive(new Set<string>());
+// 分組時 Story 底下這個人的子任務跟「展開子任務」開關走；一張一張點過的記在這（key：區塊:人:單號），切開關時清掉
+const toggledKids = reactive(new Set<string>());
 const kidsKey = (sprintId: number | undefined, personId: string, key: string) => `${sprintId ?? 'backlog'}:${personId}:${key}`;
 function toggleIn(set: Set<string>, key: string) {
   if (set.has(key)) set.delete(key);
@@ -169,6 +169,8 @@ function toggleIn(set: Set<string>, key: string) {
 }
 const togglePerson = (key: string) => toggleIn(collapsedPeople, key);
 const expandAll = subs.expandAll; // 模板只會自動展開最上層的 ref，v-model 要綁這個
+const kidsOpen = (key: string) => expandAll.value !== toggledKids.has(key);
+watch(expandAll, () => toggledKids.clear());
 const filtering = computed(
   () => filter.q.trim() !== '' || filter.epics.length > 0 || filter.types.length > 0 || filter.statuses.length > 0 || filter.labels.length > 0 || filter.assignee.length > 0
 );
@@ -525,13 +527,13 @@ onBeforeUnmount(offChange);
           v-if="i.children_total"
           type="button"
           class="expander"
-          :aria-expanded="kids ? !closedKids.has(kidsKey(sec.sprint?.id, person.id, i.key)) : subs.modeOf(i) !== 'closed'"
-          :aria-label="(kids ? closedKids.has(kidsKey(sec.sprint?.id, person.id, i.key)) : subs.modeOf(i) === 'closed') ? `展開 ${i.key} 的子任務` : `收合 ${i.key} 的子任務`"
+          :aria-expanded="kids ? kidsOpen(kidsKey(sec.sprint?.id, person.id, i.key)) : subs.modeOf(i) !== 'closed'"
+          :aria-label="(kids ? !kidsOpen(kidsKey(sec.sprint?.id, person.id, i.key)) : subs.modeOf(i) === 'closed') ? `展開 ${i.key} 的子任務` : `收合 ${i.key} 的子任務`"
           :title="`子任務 ${i.children_done}/${i.children_total}`"
           data-testid="row-expand"
-          @click.stop="kids ? toggleIn(closedKids, kidsKey(sec.sprint?.id, person.id, i.key)) : subs.toggle(i)"
+          @click.stop="kids ? toggleIn(toggledKids, kidsKey(sec.sprint?.id, person.id, i.key)) : subs.toggle(i)"
           @dragstart.prevent
-        >{{ (kids ? closedKids.has(kidsKey(sec.sprint?.id, person.id, i.key)) : subs.modeOf(i) === 'closed') ? '▸' : '▾' }}</button>
+        >{{ (kids ? !kidsOpen(kidsKey(sec.sprint?.id, person.id, i.key)) : subs.modeOf(i) === 'closed') ? '▸' : '▾' }}</button>
         <span v-else class="expander-slot" />
         <n-checkbox
           v-if="auth.canEdit && i.type !== 'subtask'"
@@ -579,7 +581,7 @@ onBeforeUnmount(offChange);
         />
       </div>
 
-      <div v-if="kids && !closedKids.has(kidsKey(sec.sprint?.id, person.id, i.key))" class="sub-block" :data-parent="i.key" data-testid="subtask-block">
+      <div v-if="kids && kidsOpen(kidsKey(sec.sprint?.id, person.id, i.key))" class="sub-block" :data-parent="i.key" data-testid="subtask-block">
         <subtask-row v-for="c in kids" :key="c.key" :issue="c" variant="row" @open="open" />
       </div>
       <div v-else-if="!kids && subs.modeOf(i) !== 'closed'" class="sub-block" :data-parent="i.key" data-testid="subtask-block">
