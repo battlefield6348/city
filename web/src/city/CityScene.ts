@@ -1,3 +1,4 @@
+import { grenadeLaunch, grenadePower } from './grenadeCharge';
 import { SkyBodies } from './skyBodies';
 import { bambooGeometry } from './vegetation';
 import * as THREE from 'three';
@@ -199,8 +200,6 @@ const BURST_SECONDS = 0.4;
 const BURST_GRAVITY = 3;
 const RECOIL: Record<Gun, number> = { pistol: 0.02, rifle: 0.008, sniper: 0.05, rocket: 0.09, grenade: 0, minigun: 0.004 };
 // 手榴彈（S35）：丟出去的速度、往上拋多少、幾秒後爆炸、彈跳剩多少
-const GRENADE_SPEED = 5;
-const GRENADE_UP = 1.5;
 const GRENADE_FUSE = 2.5;
 const GRENADE_BOUNCE = 0.35;
 const GRENADE_GRAVITY = 6;
@@ -1089,6 +1088,7 @@ export interface CitySceneEvents {
   // 血量變了（S35）：hurt 是這次是被打（畫面閃紅），回血、復活是 false
   hp: (hp: number, hurt: boolean) => void;
   // 手上的武器或子彈變了（S35）：ammo 是每種槍彈匣裡剩幾發（S73 起備彈無限）、reloading 是正在換彈匣
+  charge?: (power: number | null) => void;
   weapon: (weapon: Weapon, ammo: Partial<Record<Gun, number>>, reloading: boolean) => void;
   // 換槍選盤（S35-3）：按住 Tab 開著時 open，slot 是滑鼠指到的那格
   wheel: (open: boolean, slot: Weapon | null) => void;
@@ -1616,6 +1616,7 @@ export class CityScene {
   private weapon: Weapon = 'punch';
   // 開槍（S35-3）：左鍵按著（步槍連發）、狙擊鏡、換槍選盤（滑鼠累計移動）、手上的槍模型、彈道線
   private firing = false;
+  private grenadeStarted: number | null = null;
   private scoped = false;
   private wheel: { dx: number; dy: number } | null = null;
   private held: Held | null = null;
@@ -1791,6 +1792,7 @@ export class CityScene {
     el.addEventListener('pointermove', this.onMove);
     el.addEventListener('pointerdown', this.onDown);
     el.addEventListener('pointerup', this.onUp);
+    el.addEventListener('pointercancel', this.onBlur);
     el.addEventListener('pointerleave', this.onLeave);
     el.addEventListener('wheel', this.onRiteWheel, { passive: false });
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -5241,6 +5243,7 @@ export class CityScene {
   private startReload() {
     const gun = this.weapon;
     if (!isGun(gun) || this.reloading || !this.canShoot() || (this.ammo[gun] ?? 0) >= MAG[gun]) return;
+    this.cancelGrenade();
     this.reloading = { gun, done: performance.now() / 1000 + RELOAD[gun] };
     this.emitWeapon();
   }
@@ -5342,7 +5345,7 @@ export class CityScene {
   // 換武器（選盤、1～4）：身上沒有的槍不理
   private equip(w: Weapon) {
     if (!this.canShoot()) return;
-    if (w !== this.weapon) this.reloading = null;
+    if (w !== this.weapon) { this.cancelGrenade(); this.reloading = null; }
     this.weapon = w;
     if (w !== 'sniper') this.setScope(false);
     this.emitWeapon();
@@ -5363,7 +5366,7 @@ export class CityScene {
   }
 
   // 開槍（S35-3）：沿準心（鏡頭中央）射，被建築擋住就打不到；打中記進 hits（扣血由對方算）；彈匣、備彈都打完那把就沒了
-  private shoot(gun: Gun) {
+  private shoot(gun: Gun, power = 0) {
     const now = performance.now() / 1000;
     const left = this.ammo[gun] ?? 0;
     if (!this.canShoot() || left <= 0 || this.reloading || now - this.attackAt < WEAPONS[gun].cooldown) return;
@@ -5371,7 +5374,7 @@ export class CityScene {
     if (this.avatar?.pose === 'shoot') this.avatar.actions.shoot.reset().play();
     this.crime('gunfire'); // 在街上開槍、丟手榴彈就被通緝（S56）
     if (gun === 'grenade') {
-      this.throwGrenade();
+      this.throwGrenade(power);
       return this.spend(gun, left);
     }
     this.resThreats.push({ x: this.eye.x, z: this.eye.z, r: SCARE.shot }); // 槍聲嚇到附近的居民（S53）
@@ -5515,10 +5518,11 @@ export class CityScene {
   // 車流、停著的車轟爆（燒黑、輪胎全爆、往外炸飛，倒數後消失），別人開的車輪胎全爆
   // 丟手榴彈（S35，使用者要求）：從鏡頭前往準心方向拋出去（往上一點），照拋物線飛、碰到地面與建築會彈，GRENADE_FUSE 秒後爆炸
   // shortcut: 不會被人、車擋下來；別人照起點與初速畫一份（myShots），兩邊各自算彈跳，落點可能差一點
-  private throwGrenade() {
+  private throwGrenade(power: number) {
+    const launch = grenadeLaunch(power);
     const { origin, dir } = this.aimRay();
     const pos = origin.addScaledVector(dir, 0.2);
-    const vel = dir.multiplyScalar(GRENADE_SPEED).add(new THREE.Vector3(0, GRENADE_UP, 0));
+    const vel = dir.multiplyScalar(launch.speed).add(new THREE.Vector3(0, launch.up, 0));
     this.spawnGrenade(pos, vel, false);
     this.myShots.push([1, ...r2v(pos), ...r2v(vel)]);
   }
@@ -7052,6 +7056,7 @@ export class CityScene {
     else if (e.code === 'Tab' && this.look.isLocked) {
       e.preventDefault();
       if (!e.repeat && !this.wheel && this.canShoot()) {
+        this.cancelGrenade();
         this.wheel = { dx: 0, dy: 0 };
         this.look.enabled = false;
         this.firing = false;
@@ -7136,6 +7141,7 @@ export class CityScene {
 
   // 停止連發、關狙擊鏡與選盤（失焦、暫停、回俯瞰、死掉、游標被放開）
   private stopAiming() {
+    this.cancelGrenade();
     this.firing = false;
     this.setScope(false);
     this.closeWheel(false);
@@ -8028,6 +8034,7 @@ export class CityScene {
     el.removeEventListener('pointerdown', this.onDown);
     el.removeEventListener('wheel', this.onRiteWheel);
     el.removeEventListener('pointerup', this.onUp);
+    el.removeEventListener('pointercancel', this.onBlur);
     el.removeEventListener('pointerleave', this.onLeave);
     this.clearCity();
     disposeCanopy(this.canopy);
@@ -9617,9 +9624,26 @@ export class CityScene {
   // 左鍵按下就出手（拳頭、開槍；步槍按著連發），右鍵按著開狙擊鏡（setScope 會檢查手上是不是狙擊槍）（S35）
   private aimButton(button: number, down: boolean) {
     if (button === 0) {
+      const wasDown = this.firing;
       this.firing = down;
-      if (down) this.attack();
+      if (this.weapon === 'grenade') {
+        if (down && !wasDown && this.aiming() && this.canShoot() && !this.reloading && (this.ammo.grenade ?? 0) > 0 && performance.now() / 1000 - this.attackAt >= WEAPONS.grenade.cooldown) {
+          this.grenadeStarted = performance.now() / 1000;
+          this.events.charge?.(0);
+        } else if (!down && this.grenadeStarted !== null) {
+          const power = grenadePower(performance.now() / 1000 - this.grenadeStarted);
+          this.cancelGrenade();
+          if (this.aiming()) this.shoot('grenade', power);
+        }
+      } else if (down) this.attack();
     } else if (button === 2) this.setScope(down);
+  }
+
+  private cancelGrenade() {
+    if (this.grenadeStarted === null) return;
+    this.grenadeStarted = null;
+    this.firing = false;
+    this.events.charge?.(null);
   }
 
   // 只有左鍵算點擊（右鍵是平移）；拖曳旋轉後放開也不算
@@ -9701,6 +9725,10 @@ export class CityScene {
     // 死亡畫面慢動作（S33）：只有自己一個人在城裡時才放慢世界——有別人時車流是共用的，放慢會拖到大家（主機）或被主機的車流一直拉回去
     const slow = this.dead !== null ? DEATH_SLOWMO : this.wheel ? WHEEL_SLOWMO : 1;
     const world = this.alone ? dt * slow : dt;
+    if (this.grenadeStarted !== null) {
+      if (!this.aiming() || !this.canShoot() || this.reloading || this.weapon !== 'grenade') this.cancelGrenade();
+      else this.events.charge?.(grenadePower(performance.now() / 1000 - this.grenadeStarted));
+    }
     if (this.firing && (this.weapon === 'rifle' || this.weapon === 'minigun')) this.attack(); // 按住連發（S74 火神機砲也是）
     this.updateHeld();
     this.fadeTracers(dt);

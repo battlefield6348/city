@@ -176,3 +176,5 @@
 - S93 落葉來源：CityScene.setLayout 將街景樹與教堂樹冠座標交給 WeatherFx.setLeafSources；只有附近樹冠可生成，既有粒子以世界座標飄落至來源地面。雨雪仍跟鏡頭，落葉不可回到整片天空撒點。
 
 - S93 落葉自然度：使用 InstancedMesh 雙面 PlaneGeometry 與 Lambert 葉形材質，每片獨立大小／角度／翻轉／出生延遲，instanceMatrix 每格更新；不使用永遠面向鏡頭的 Points。
+
+- S96：grenadeCharge.ts 定義 1.2 秒蓄滿與投擲初速，CityScene 左鍵放開才投手榴彈；cancelGrenade 接 stopAiming／換槍／選盤／換彈／pointercancel，不能在取消時投出。charge 事件只驅動本地 HUD，myShots 沿用投出初速同步。

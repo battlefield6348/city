@@ -208,6 +208,7 @@ const hurtFlash = ref(0);
 const healFlash = ref(0);
 // 手上的武器與身上每種槍的子彈（S35）
 const weapon = ref<Weapon>('punch');
+const grenadeCharge = ref<number | null>(null);
 const ammo = ref<Partial<Record<Gun, number>>>({});
 const reloading = ref(false);
 // 換槍選盤（S35-3）：開著時是滑鼠指到的那格（還沒指 null），關著是 undefined；狙擊鏡
@@ -293,6 +294,7 @@ onMounted(async () => {
     wheel: (open, slot) => (wheel.value = open ? slot : undefined),
     scope: (on) => (scoped.value = on),
     hitMarker: (kill) => (hitMark.value = { n: hitMark.value.n + 1, kill }),
+    charge: power => { grenadeCharge.value = power; },
     weapon: (w, a, re) => {
       weapon.value = w;
       ammo.value = a;
@@ -914,6 +916,13 @@ onBeforeUnmount(offChange);
           <template v-if="sanctuary">聖地裡武器收起來了</template>
           <template v-else>{{ WEAPON_LABELS[weapon] }}<template v-if="isGun(weapon)"> · {{ reloading ? '換彈匣中…' : ammoText(weapon) }}</template></template>
         </div>
+        <div v-if="cityMode === 'walk' && locked && !dead && !sanctuary && weapon === 'grenade' && !reloading && wheel === undefined" class="grenade-aim" :class="{ 'grenade-aim--car': inCar, 'grenade-aim--full': grenadeCharge !== null && grenadeCharge >= 1 }">
+          <svg v-if="grenadeCharge !== null" viewBox="0 0 48 48" class="charge-ring" data-testid="grenade-charge" role="progressbar" aria-label="手榴彈投擲蓄力" :aria-valuenow="Math.round(grenadeCharge * 100)" :aria-valuemin="0" :aria-valuemax="100">
+            <circle class="charge-ring-track" cx="24" cy="24" r="19" />
+            <circle class="charge-ring-value" cx="24" cy="24" r="19" pathLength="100" :stroke-dashoffset="100 * (1 - grenadeCharge)" />
+          </svg>
+          <span v-else class="charge-hint">長按蓄力</span>
+        </div>
         <CityTemple
           v-if="templeOpen === 'mazu'"
           :pick="templePick"
@@ -1110,6 +1119,18 @@ onBeforeUnmount(offChange);
   font-size: 22px;
   font-weight: 700;
 }
+.grenade-aim { position: absolute; z-index: 3; top: 50%; left: 50%; width: 48px; height: 48px; transform: translate(-50%, -50%); pointer-events: none; }
+.grenade-aim--car { top: 30%; }
+.charge-ring { width: 100%; height: 100%; overflow: visible; transform: rotate(-90deg); filter: drop-shadow(0 1px 2px rgba(0,0,0,.8)); }
+.charge-ring circle { fill: none; stroke-width: 2.5; }
+.charge-ring-track { stroke: rgba(255,255,255,.25); }
+.charge-ring-value { stroke: #75e4bb; stroke-linecap: round; stroke-dasharray: 100; }
+.grenade-aim--full .charge-ring-value { stroke: #d5ffef; animation: charge-ready .45s ease-out; }
+.charge-hint { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); white-space: nowrap; color: rgba(255,255,255,.8); font-size: 12px; text-shadow: 0 1px 3px #000; }
+@keyframes charge-ready { 50% { stroke-width: 4; filter: drop-shadow(0 0 4px #75e4bb); } }
+@media (prefers-reduced-motion: reduce) { .grenade-aim--full .charge-ring-value { animation: none; } }
+
+
 .clean {
   position: absolute;
   left: 50%;

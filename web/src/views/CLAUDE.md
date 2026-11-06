@@ -78,3 +78,5 @@
 
 
 - S91：onCity reset 時 dropPeer 清除所有名單及場景角色；突然遠端斷網仍以 5 秒無狀態逾時清理。
+
+- S96：CityView 接 CityScene.charge 更新手榴彈準心蓄力圓弧；null 隱藏，0～1 顯示比例，滿力短暫亮起，閒置時顯示長按提示。
