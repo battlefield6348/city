@@ -22,7 +22,7 @@ import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
 import StartSprintModal from '@/sprints/StartSprintModal.vue';
 import { NEEDS_CONFIRM, emptyBacklogFilter, matchedByChildren, matchesFilter, needsConfirm, parseBacklogFilter, pruneAssignee, type BacklogFilter } from '@/sprints/filter';
 import { sumPoints } from '@/sprints/points';
-import { assigneeWork } from '@/sprints/assigneeWork';
+import { assigneeWork, withParents } from '@/sprints/assigneeWork';
 import { readStore, writeStore } from '@/issues/safeStorage';
 import { byDoneLast, byPriority } from '@/sprints/order';
 import { visibleSelection } from '@/sprints/selection';
@@ -148,7 +148,7 @@ watch(groupAssignee, value => writeStore('backlog.groupAssignee', value ? '1' : 
 const collapsedPeople = reactive(new Set<string>());
 const workChildren = ref<IssueSummary[]>([]);
 function personGroups(items: IssueSummary[]) {
-  if (!groupAssignee.value) return [{ id: 'all', name: '', items, points: sumPoints(items), unestimated: 0 }];
+  if (!groupAssignee.value) return [{ id: 'all', name: '', items, rows: items.map(issue => ({ issue, mine: undefined })), points: sumPoints(items), unestimated: 0 }];
   const groups = new Map<number | null, IssueSummary[]>();
   const work = assigneeWork(items, workChildren.value);
   for (const item of work.items) {
@@ -158,7 +158,7 @@ function personGroups(items: IssueSummary[]) {
     groups.set(item.assignee_id, rows);
   }
   return [...groups].sort(([a], [b]) => a === null ? 1 : b === null ? -1 : people.nameOf(a).localeCompare(people.nameOf(b)))
-    .map(([id, rows]) => ({ id: String(id ?? 'none'), name: people.nameOf(id), items: rows, points: sumPoints(rows), unestimated: rows.filter(i => i.story_points == null).length }));
+    .map(([id, rows]) => ({ id: String(id ?? 'none'), name: people.nameOf(id), items: rows, rows: withParents(rows, items), points: sumPoints(rows), unestimated: rows.filter(i => i.story_points == null).length }));
 }
 function togglePerson(key: string) {
   if (collapsedPeople.has(key)) collapsedPeople.delete(key);
@@ -508,17 +508,17 @@ onBeforeUnmount(offChange);
           <span class="muted">{{ person.items.length }} 張 · {{ person.points.total }} 點 · {{ person.unestimated }} 張未估</span>
         </button>
         <template v-if="!groupAssignee || !collapsedPeople.has(`${sec.sprint?.id ?? 'backlog'}:${person.id}`)">
-            <template v-for="i in person.items" :key="i.key">
+            <template v-for="{ issue: i, mine } in person.rows" :key="i.key">
       <div
         class="row"
-        :class="{ 'row--confirm': needsConfirm(i.labels), 'row--draggable': auth.canEdit, 'row--done': i.status === 'done' }"
+        :class="{ 'row--confirm': needsConfirm(i.labels), 'row--draggable': auth.canEdit, 'row--done': i.status === 'done', 'row--child': groupAssignee && i.parent_key }"
         :data-key="i.key"
         :draggable="auth.canEdit && i.type !== 'subtask' && !savingRows.has(i.key)"
         @dragstart="(e: DragEvent) => startDrag(e, i.key)"
         @dragend="dragging = overSection = null"
       >
         <button
-          v-if="i.children_total"
+          v-if="i.children_total && !mine"
           type="button"
           class="expander"
           :aria-expanded="subs.modeOf(i) !== 'closed'"
@@ -542,7 +542,8 @@ onBeforeUnmount(offChange);
         <span v-if="i.labels.length" class="labels" data-testid="row-labels" :title="i.labels.join('、')">
           <issue-label-filter-tag v-for="l in [...i.labels].sort(confirmFirst)" :key="l" :label="l" @select="(label) => filter.labels = [label]" />
         </span>
-        <span v-if="i.parent_key" class="parent muted" data-testid="row-parent" :title="parentLabel(i.parent_key)">
+        <span v-if="mine" class="mine muted" data-testid="row-mine">本人 {{ mine.count }}／{{ i.children_total }} · {{ mine.points }} 點</span>
+        <span v-if="i.parent_key && !groupAssignee" class="parent muted" data-testid="row-parent" :title="parentLabel(i.parent_key)">
           {{ parentLabel(i.parent_key) }}
         </span>
         <issue-priority-select
@@ -572,9 +573,10 @@ onBeforeUnmount(offChange);
           @update:show="(open) => rowEditing(`${i.key}:sprint`, open)"
           @update:value="(v: number | 'backlog') => move(i, toSprintId(v))"
         />
+        <span v-else class="row-sprint" />
       </div>
 
-      <div v-if="subs.modeOf(i) !== 'closed'" class="sub-block" :data-parent="i.key" data-testid="subtask-block">
+      <div v-if="!mine && subs.modeOf(i) !== 'closed'" class="sub-block" :data-parent="i.key" data-testid="subtask-block">
         <div v-if="subs.failed.has(i.key)" class="sub-note">子任務載入失敗　<button type="button" class="link" @click="subs.retry(i.key)">重試</button></div>
         <div v-else-if="!subs.cache.has(i.key)" class="sub-note">載入子任務…</div>
         <template v-else>
@@ -658,6 +660,9 @@ onBeforeUnmount(offChange);
 .row-sprint { width: 150px; flex: 0 0 150px; }
 /* 已完成的列沉在區塊最下面並輕微淡化（不劃線）；滑鼠移上去或聚焦時恢復，操作選單才看得清楚 */
 .row--done { opacity: 0.6; }
+/* 依負責人分區塊：子任務縮排掛在 Story 標頭下 */
+.row--child { padding-left: 32px; }
+.mine { white-space: nowrap; }
 .row--done:hover,
 .row--done:focus-within { opacity: 1; }
 /* 有「待確認」標籤：左邊一條 warning 色（橘色）邊線，捲動時一眼看得到 */

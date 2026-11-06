@@ -19,3 +19,19 @@ export function assigneeWork(parents: IssueSummary[], children: IssueSummary[]) 
   }
   return { items, mismatches };
 }
+
+// 依負責人分區塊時，子任務要掛在自己的 Story 底下才看得懂；Story 列只當標頭，不算進區塊張數／點數。
+// rows 是某人的工作項（assigneeWork 的輸出、同父單的子任務相鄰），回傳要畫的列：Story 標頭帶本人小計。
+export function withParents(rows: IssueSummary[], parents: IssueSummary[]) {
+  type Row = { issue: IssueSummary; mine?: { count: number; points: number } };
+  const out: Row[] = [];
+  let head: Row | undefined;
+  for (const row of rows) {
+    const parent = row.parent_key ? parents.find(p => p.key === row.parent_key) : undefined;
+    if (!parent) head = undefined;
+    else if (head?.issue.key !== parent.key) out.push(head = { issue: parent, mine: { count: 0, points: 0 } });
+    if (head?.mine) { head.mine.count++; head.mine.points = Math.round((head.mine.points + (row.story_points ?? 0)) * 10) / 10; }
+    out.push({ issue: row });
+  }
+  return out;
+}
