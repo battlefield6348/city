@@ -8,7 +8,7 @@
 
 - S89 點數與完成操作：單清單、Backlog、看板使用 `EditablePoints`；詳情保留原主點數欄位，只在子任務區塊加入點數／狀態編輯。改 Done 的各入口呼叫 `confirmCompletion`，取消不 PATCH；看板取消時還原樂觀移動。點數儲存後 `onUpdated` 要同步子任務工作量快取，自己造成的 realtime 通知不會再重抓。
 - Backlog S89：各 Sprint／Backlog 內「依負責人分區塊」預設關（只在儲存值為 1 時開），偏好 key `backlog.groupAssignee`；先套原父單篩選，再用 `assigneeWork` 將有子任務的父單替換成子任務並歸組，按子任務直接負責人篩選，未指派獨立。區塊標題張數／點數／未估張數針對顯示的個人工作項；頁首與 Sprint 摘要仍算父單。子任務列不能獨立拖移、複選搬移或調整 Sprint。「點數待確認」只放數量入口，popover 列單號，可開詳情。
-- Backlog S95：分組時列表改畫 `withParents` 的結果——子任務（`.row--child` 縮排，判 `type === 'subtask'`，不能判 `parent_key`——Story 的 parent_key 是 Epic）接在所屬 Story 標頭列下，Story 列帶 `mine` 時不出展開鈕與展開區塊、改標「本人 n／總數 · x 點」（`row-mine`）；子任務列不顯示父單欄，Sprint 欄放同寬空位對齊。Story 標頭可照常拖移、勾選、改 Sprint。
+- Backlog S95：分組時列表改畫 `withParents` 的結果——帶 `kids` 的 Story 列，展開鈕改切換頁內 `closedKids`（key 由 `kidsKey(區塊, 人, 單號)` 組，預設展開、不存偏好），底下用 `SubtaskRow` 只列這個人的子任務（不走 `subs` 的展開快取），Story 列另標「本人 n／總數 · x 點」（`row-mine`）。Story 列可照常拖移、勾選、改 Sprint；子任務唯讀，點開詳情改。
 - 看板 S89：保留大型工作泳道，沒有依負責人分組。`auth.isAdmin` 才顯示篩選列右側「⋯」及統計 modal；全 Sprint 父單與子任務每批 200 個 parent key 載入，以 `assigneeWork` + `workloadByAssignee` 統計，不受看板篩選影響。點人名在 modal 內列實際計入工單，點工單開詳情；一般成員原有的讀單權限不變，沒有新增統計 API。
 
 - `IssueFullView.vue`：`/issues/:key/full` 的完整頁面，沿用 `IssueDetail`；點子項目或關聯工單時留在完整頁面，刪除後回單清單。

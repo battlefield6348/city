@@ -18,7 +18,7 @@ describe('withParents', () => {
   const parent = issue('P', 1, 8), standalone = issue('S', 1, 2);
   const c1 = issue('C1', 2, 3, 'P'), c2 = issue('C2', 2, 1.5, 'P');
   expect(withParents([c1, c2, standalone], [parent, standalone])).toEqual([
-   { issue: parent, mine: { count: 2, points: 4.5 } }, { issue: c1 }, { issue: c2 }, { issue: standalone }
+   { issue: parent, kids: [c1, c2], points: 4.5 }, { issue: standalone }
   ]);
  });
 });

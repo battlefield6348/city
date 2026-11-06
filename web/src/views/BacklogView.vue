@@ -148,7 +148,7 @@ watch(groupAssignee, value => writeStore('backlog.groupAssignee', value ? '1' : 
 const collapsedPeople = reactive(new Set<string>());
 const workChildren = ref<IssueSummary[]>([]);
 function personGroups(items: IssueSummary[]) {
-  if (!groupAssignee.value) return [{ id: 'all', name: '', items, rows: items.map(issue => ({ issue, mine: undefined })), points: sumPoints(items), unestimated: 0 }];
+  if (!groupAssignee.value) return [{ id: 'all', name: '', items, rows: items.map(issue => ({ issue, kids: undefined, points: undefined })), points: sumPoints(items), unestimated: 0 }];
   const groups = new Map<number | null, IssueSummary[]>();
   const work = assigneeWork(items, workChildren.value);
   for (const item of work.items) {
@@ -160,10 +160,14 @@ function personGroups(items: IssueSummary[]) {
   return [...groups].sort(([a], [b]) => a === null ? 1 : b === null ? -1 : people.nameOf(a).localeCompare(people.nameOf(b)))
     .map(([id, rows]) => ({ id: String(id ?? 'none'), name: people.nameOf(id), items: rows, rows: withParents(rows, items), points: sumPoints(rows), unestimated: rows.filter(i => i.story_points == null).length }));
 }
-function togglePerson(key: string) {
-  if (collapsedPeople.has(key)) collapsedPeople.delete(key);
-  else collapsedPeople.add(key);
+// 分組時 Story 底下這個人的子任務預設展開，收起的記在這（key：區塊:人:單號）
+const closedKids = reactive(new Set<string>());
+const kidsKey = (sprintId: number | undefined, personId: string, key: string) => `${sprintId ?? 'backlog'}:${personId}:${key}`;
+function toggleIn(set: Set<string>, key: string) {
+  if (set.has(key)) set.delete(key);
+  else set.add(key);
 }
+const togglePerson = (key: string) => toggleIn(collapsedPeople, key);
 const expandAll = subs.expandAll; // 模板只會自動展開最上層的 ref，v-model 要綁這個
 const filtering = computed(
   () => filter.q.trim() !== '' || filter.epics.length > 0 || filter.types.length > 0 || filter.statuses.length > 0 || filter.labels.length > 0 || filter.assignee.length > 0
@@ -508,26 +512,26 @@ onBeforeUnmount(offChange);
           <span class="muted">{{ person.items.length }} 張 · {{ person.points.total }} 點 · {{ person.unestimated }} 張未估</span>
         </button>
         <template v-if="!groupAssignee || !collapsedPeople.has(`${sec.sprint?.id ?? 'backlog'}:${person.id}`)">
-            <template v-for="{ issue: i, mine } in person.rows" :key="i.key">
+            <template v-for="{ issue: i, kids, points } in person.rows" :key="i.key">
       <div
         class="row"
-        :class="{ 'row--confirm': needsConfirm(i.labels), 'row--draggable': auth.canEdit, 'row--done': i.status === 'done', 'row--child': groupAssignee && i.type === 'subtask' }"
+        :class="{ 'row--confirm': needsConfirm(i.labels), 'row--draggable': auth.canEdit, 'row--done': i.status === 'done' }"
         :data-key="i.key"
         :draggable="auth.canEdit && i.type !== 'subtask' && !savingRows.has(i.key)"
         @dragstart="(e: DragEvent) => startDrag(e, i.key)"
         @dragend="dragging = overSection = null"
       >
         <button
-          v-if="i.children_total && !mine"
+          v-if="i.children_total"
           type="button"
           class="expander"
-          :aria-expanded="subs.modeOf(i) !== 'closed'"
-          :aria-label="subs.modeOf(i) === 'closed' ? `展開 ${i.key} 的子任務` : `收合 ${i.key} 的子任務`"
+          :aria-expanded="kids ? !closedKids.has(kidsKey(sec.sprint?.id, person.id, i.key)) : subs.modeOf(i) !== 'closed'"
+          :aria-label="(kids ? closedKids.has(kidsKey(sec.sprint?.id, person.id, i.key)) : subs.modeOf(i) === 'closed') ? `展開 ${i.key} 的子任務` : `收合 ${i.key} 的子任務`"
           :title="`子任務 ${i.children_done}/${i.children_total}`"
           data-testid="row-expand"
-          @click.stop="subs.toggle(i)"
+          @click.stop="kids ? toggleIn(closedKids, kidsKey(sec.sprint?.id, person.id, i.key)) : subs.toggle(i)"
           @dragstart.prevent
-        >{{ subs.modeOf(i) === 'closed' ? '▸' : '▾' }}</button>
+        >{{ (kids ? closedKids.has(kidsKey(sec.sprint?.id, person.id, i.key)) : subs.modeOf(i) === 'closed') ? '▸' : '▾' }}</button>
         <span v-else class="expander-slot" />
         <n-checkbox
           v-if="auth.canEdit && i.type !== 'subtask'"
@@ -542,8 +546,8 @@ onBeforeUnmount(offChange);
         <span v-if="i.labels.length" class="labels" data-testid="row-labels" :title="i.labels.join('、')">
           <issue-label-filter-tag v-for="l in [...i.labels].sort(confirmFirst)" :key="l" :label="l" @select="(label) => filter.labels = [label]" />
         </span>
-        <span v-if="mine" class="mine muted" data-testid="row-mine">本人 {{ mine.count }}／{{ i.children_total }} · {{ mine.points }} 點</span>
-        <span v-if="i.parent_key && !(groupAssignee && i.type === 'subtask')" class="parent muted" data-testid="row-parent" :title="parentLabel(i.parent_key)">
+        <span v-if="kids" class="mine muted" data-testid="row-mine">本人 {{ kids.length }}／{{ i.children_total }} · {{ points }} 點</span>
+        <span v-if="i.parent_key" class="parent muted" data-testid="row-parent" :title="parentLabel(i.parent_key)">
           {{ parentLabel(i.parent_key) }}
         </span>
         <issue-priority-select
@@ -573,10 +577,12 @@ onBeforeUnmount(offChange);
           @update:show="(open) => rowEditing(`${i.key}:sprint`, open)"
           @update:value="(v: number | 'backlog') => move(i, toSprintId(v))"
         />
-        <span v-else class="row-sprint" />
       </div>
 
-      <div v-if="!mine && subs.modeOf(i) !== 'closed'" class="sub-block" :data-parent="i.key" data-testid="subtask-block">
+      <div v-if="kids && !closedKids.has(kidsKey(sec.sprint?.id, person.id, i.key))" class="sub-block" :data-parent="i.key" data-testid="subtask-block">
+        <subtask-row v-for="c in kids" :key="c.key" :issue="c" variant="row" @open="open" />
+      </div>
+      <div v-else-if="!kids && subs.modeOf(i) !== 'closed'" class="sub-block" :data-parent="i.key" data-testid="subtask-block">
         <div v-if="subs.failed.has(i.key)" class="sub-note">子任務載入失敗　<button type="button" class="link" @click="subs.retry(i.key)">重試</button></div>
         <div v-else-if="!subs.cache.has(i.key)" class="sub-note">載入子任務…</div>
         <template v-else>
@@ -660,8 +666,6 @@ onBeforeUnmount(offChange);
 .row-sprint { width: 150px; flex: 0 0 150px; }
 /* 已完成的列沉在區塊最下面並輕微淡化（不劃線）；滑鼠移上去或聚焦時恢復，操作選單才看得清楚 */
 .row--done { opacity: 0.6; }
-/* 依負責人分區塊：子任務縮排掛在 Story 標頭下 */
-.row--child { padding-left: 32px; }
 .mine { white-space: nowrap; }
 .row--done:hover,
 .row--done:focus-within { opacity: 1; }
