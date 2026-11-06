@@ -1240,7 +1240,41 @@ export const CAR_VARIANTS = VEHICLES.length;
 // 開車第一人稱的頭（離路面高 up、往車頭 fwd、往左 left；汽車駕駛座在左邊）
 const CAR_SEAT = { up: 0.3, fwd: -0.02, left: 0.06 };
 const MOTO_SEAT = { up: 0.42, fwd: 0, left: 0 };
-const SEAT_Y = 0.1; // 騎士、後座的腳底離路面多高（坐姿動作的原點在腳底）
+const SEAT_Y = 0.1;
+
+// 開車第一人稱的車內（車模型沒有內裝）：本地座標 +x 往左、+z 往車頭、y 離路面，跟著車擺；頭在 CAR_SEAT／MOTO_SEAT
+function makeCockpit(scene: THREE.Scene) {
+  // 車內零件塞在車模型裡面（會被車身蓋住）：不做深度測試、照加入順序畫在最上面（後加的蓋先加的）
+  const mat = (color: string) => new THREE.MeshLambertMaterial({ color, depthTest: false, depthWrite: false });
+  let order = 1000;
+  const trim = mat('#6b707a'); // 比方向盤亮，黑色方向盤才看得出來
+  const black = mat('#15171c');
+  const add = (to: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, rx = 0, rz = 0) => {
+    const mesh = new THREE.Mesh(geo, m);
+    mesh.position.set(x, y, z);
+    mesh.rotation.set(rx, 0, rz);
+    mesh.renderOrder = order++;
+    to.add(mesh);
+  };
+  const car = new THREE.Group();
+  // 位置照寬螢幕的垂直視角 45 度（walkFov）擺：上下各 22.5 度內才看得到
+  add(car, new THREE.BoxGeometry(0.5, 0.04, 0.12), trim, 0, 0.24, 0.2); // 儀表板
+  add(car, new THREE.TorusGeometry(0.04, 0.006, 6, 20), black, CAR_SEAT.left, 0.235, 0.12, -0.5); // 方向盤：露上半圈
+  add(car, new THREE.BoxGeometry(0.08, 0.007, 0.007), black, CAR_SEAT.left, 0.235, 0.12, -0.5);
+  for (const x of [-0.2, 0.22]) add(car, new THREE.BoxGeometry(0.03, 0.2, 0.03), trim, x, 0.33, 0.3, -0.6); // A 柱，往後斜
+  add(car, new THREE.BoxGeometry(0.46, 0.03, 0.05), trim, 0, 0.4, 0.3); // 擋風玻璃上緣
+  add(car, new THREE.BoxGeometry(0.045, 0.015, 0.008), black, 0, 0.38, 0.29); // 後照鏡
+  const moto = new THREE.Group();
+  add(moto, new THREE.CylinderGeometry(0.008, 0.008, 0.3, 6), mat('#8a8f99'), 0, 0.34, 0.32, 0, Math.PI / 2); // 龍頭
+  for (const x of [-0.14, 0.14]) add(moto, new THREE.CylinderGeometry(0.012, 0.012, 0.05, 8), black, x, 0.34, 0.32, 0, Math.PI / 2); // 握把
+  add(moto, new THREE.CylinderGeometry(0.02, 0.02, 0.01, 16), black, 0, 0.345, 0.35, -1.1); // 碼表
+  add(moto, new THREE.CylinderGeometry(0.016, 0.016, 0.011, 16), mat('#9fd6ff'), 0, 0.346, 0.349, -1.1);
+  const root = new THREE.Group();
+  root.add(car, moto);
+  root.visible = false;
+  scene.add(root);
+  return { root, car, moto };
+} // 騎士、後座的腳底離路面多高（坐姿動作的原點在腳底）
 const PILLION_BACK = 0.14; // 後座比騎士往後多少
 const PARKED_LEAN = -0.15; // 停著的摩托車用側柱往左斜
 const MOTO_SEATS = 1; // 摩托車除了騎士只坐一個人
@@ -1567,6 +1601,7 @@ export class CityScene {
   private mapLook = new THREE.Vector3();
   private thirdPerson = false;
   private carFirstPerson = false; // 開車、騎車時第一人稱（V 切換；預設追車鏡頭）
+  private cockpit: ReturnType<typeof makeCockpit> | null = null; // 第一人稱的車內（driverView 每格擺好，其他時候藏起來）
   // 第三人稱看到的自己（avatarName 是目前要的角色）：載入前或載入失敗時第三人稱照樣能用，只是看不到角色
   private avatarName: Avatar | null = null;
   private avatar: Rig | null = null;
@@ -3630,6 +3665,12 @@ export class CityScene {
     look.y -= Math.sin(d.pitch);
     this.camera.lookAt(look);
     if (moto && this.avatar) this.avatar.root.visible = false;
+    const c = (this.cockpit ??= makeCockpit(this.scene));
+    c.root.visible = true;
+    c.car.visible = !moto;
+    c.moto.visible = moto;
+    c.root.position.set(pos.x, pos.y - EYE_HEIGHT, pos.z);
+    c.root.rotation.set(0, d.state.heading, 0);
     this.updateSigns();
   }
 
@@ -9836,6 +9877,7 @@ export class CityScene {
       this.flyView = flyView;
       if (this.mode === 'walk') this.applyView(flyView ? FLY_VIEW : WALK_VIEW);
     }
+    if (this.cockpit) this.cockpit.root.visible = false; // driverView 才打開
     this.updateTrains(); // 列車先擺好，車廂裡的人照它算位置
     if (this.flight) this.updateFlight(now);
     else if (this.mode === 'walk' && this.piloting) this.flyHeli(dt);
