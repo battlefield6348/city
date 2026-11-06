@@ -23,7 +23,7 @@ export interface Body {
   w: number;
 }
 export const CAR_BODY: Body = { len: CAR_HALF_LEN, w: CAR_HALF_W };
-/** 一種車怎麼開：車身、爆胎時的上限基準 top、起步加速度、轉向（弧度/秒）、低於哪個速度轉得比較慢；cap 是真的極速（只有警車有，玩家的車一直加速）。 */
+/** 一種車怎麼開：車身、爆胎時的上限基準 top、起步加速度、轉向（弧度/秒）、低於哪個速度轉得比較慢；cap 是真的極速（現在沒有車設，警車 2026-11-06 起也跟玩家一樣一直加速）。 */
 export interface Handling {
   body: Body;
   top: number;
@@ -51,7 +51,7 @@ export function lean(yawRate: number, speed: number): number {
 export function accelAt(v: number, h: Handling): number {
   return v < QUICK_SPEED ? h.accel : h.accel * HIGH_ACCEL * (QUICK_SPEED / v) ** 4;
 }
-const BRAKE = 16;
+export const BRAKE = 16;
 const DRAG = 4; // 放開油門時每秒少多少
 export const KILL_SPEED = 1.5; // 撞到人時車速超過這個會撞死（約 20 公里/時；S33 使用者決定慢的只推開）
 const KNOCK = 0.5; // 被撞的車拿到撞上時車速的幾成（兩台車差不多重，大約平分；0.9 時最高速撞上去會滑約 50 公尺，使用者回報太遠）
@@ -84,6 +84,7 @@ export interface DriveInput {
   handbrake?: boolean;
   flats?: number; // 爆掉的輪胎（S35，位元同 combat.ts 的 carTire：1 左前、2 右前、4 左後、8 右後）
   t?: number; // 現在幾秒（爆胎的方向盤亂晃用）
+  air?: boolean; // 輪子離地（S50 飛起來）：油門、煞車、阻力都沒作用，往前的速度保持（2026-11-06 使用者回報空中減速太快）
 }
 
 const FLAT_TOP = [1, 0.55, 0.35, 0.2, 0.08]; // 爆了幾個輪胎剩幾成最高速（全爆約時速 15 公里；原本每個少兩成，使用者回報全爆也不夠慢）
@@ -205,7 +206,8 @@ export function drive(
   let speed = s.speed;
   // 上限：爆胎照 FLAT_TOP 的比例、警車有自己的極速，其他沒有
   const cap = Math.min(h.cap ?? Infinity, input.flats ? flat.top : Infinity);
-  if (handbrake) speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - HANDBRAKE * dt);
+  if (input.air) speed = s.speed;
+  else if (handbrake) speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - HANDBRAKE * dt);
   else if (input.throttle > 0) speed = speed < 0 ? Math.min(0, speed + BRAKE * dt) : Math.min(cap, speed + accelAt(speed, h) * (flat.top / h.top) * dt);
   else if (input.throttle < 0) speed = speed > 0 ? Math.max(0, speed - BRAKE * dt) : Math.max(-REVERSE_SPEED, speed - h.accel * dt);
   else speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - DRAG * dt);

@@ -85,7 +85,8 @@ const MOTO: Spec = {
   kind: 'moto',
   pts: [[0, NEAR], [24, NEAR], [24, 26], [-16, 26], [-16, 46], [24, 46], [24, 66], [-16, 66], [-16, 86], [-26, 86], [-26, NEAR]],
   r: 4,
-  features: [feat(2, 8, 17, table(1.2, 5, 6)), feat(4, 8, 24, whoops(0.3, 3)), feat(6, 6, 26, table(1.6, 6, 7)), feat(9, 10, 7, hill(0.7)), feat(9, 30, 7, hill(0.7)), feat(9, 50, 7, hill(0.7))],
+  // 2026-11-06 車子沒有極速、空中不減速後調緩：時速 190 起跳也落在桌台下坡或下坡後的直路上，不會飛進彎道（raceTrack.test.ts 照 stepAir 模擬）
+  features: [feat(2, 6, 20, table(0.9, 6, 6)), feat(4, 4, 20, whoops(0.25, 4)), feat(6, 5, 23, table(1.2, 7, 7)), feat(9, 10, 10, hill(0.5)), feat(9, 30, 10, hill(0.5)), feat(9, 50, 10, hill(0.5))],
   berms: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 };
 

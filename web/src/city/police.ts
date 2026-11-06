@@ -1,5 +1,5 @@
 import { WEAPONS, type Weapon } from './combat';
-import { CAR, type DriveInput, type DriveState, type Handling } from './drive';
+import { CAR, type DriveInput, type DriveState, type Handling, BRAKE } from './drive';
 import type { Point } from './walk';
 
 // 警察（S56-2，純函式）：通緝時派警車追你，靠近了警察下車拿手槍追著打，你開車跑遠他們回車上再追。
@@ -28,7 +28,7 @@ export const GHOST_SECONDS = 2;
 export const PATROLS = 2; // 城裡固定幾台警車（使用者決定：不管有沒有通緝都這幾台，比較不吃效能）
 /** 幾顆星要幾台警車追：1 星 1 台、2 星以上 PATROLS 台（3 星另外加直升機）。 */
 // 警車比你快（使用者要求追得上）：極速約時速 130（汽車 100、摩托車 110）、起步快一些
-export const POLICE_CAR: Handling = { ...CAR, top: 9.6, accel: 4, cap: 9.6 }; // 警車有極速（玩家的車 2026-11-06 起一直加速、越快越慢）
+export const POLICE_CAR: Handling = { ...CAR, top: 9.6 }; // 警車跟玩家同一套加速（2026-11-06 使用者要求：0 到 120 約 1 秒、之後一直加速越快越慢，沒有極速）；top 只是爆胎上限的基準
 
 export const cruisersFor = (stars: number) => Math.max(0, Math.min(PATROLS, stars));
 
@@ -80,8 +80,10 @@ export function chaseInput(c: Cruiser, target: Point, brake: boolean, corner = f
 
 const TURN_SLOW = 0.5; // 車頭跟要去的方向差超過這麼多（弧度）
 const TURN_SPEED = 3; // 就減速到這個速度以下
-export const CORNER_RANGE = 5; // 離路口這麼近
+export const CORNER_RANGE = 5; // 離路口這麼近（再加上從現在車速煞到 CORNER_SPEED 要的距離，見 cornerRange）
 const CORNER_SPEED = 4; // 就減到這個速度以下
+/** 離路口多近要開始減速：CORNER_RANGE 加煞車距離（2026-11-06 起警車沒有極速，開很快時 5 單位煞不住、衝過路口）。 */
+export const cornerRange = (speed: number) => CORNER_RANGE + Math.max(0, speed * speed - CORNER_SPEED * CORNER_SPEED) / (2 * BRAKE);
 const LANE_AHEAD = 1.2; // 靠右開時瞄車道上多前面（2 太遠：轉出路口後要 3 單位才併進車道，路口後 4 單位的橫貫線橋墩照樣撞上，瀏覽器實測）
 
 type Seg = { x1: number; z1: number; x2: number; z2: number };

@@ -55,7 +55,12 @@ describe('drive', () => {
     expect(t).toBeLessThan(14);
   });
 
-  it('警車有極速（POLICE_CAR.cap）', () => {
+  it('在空中（air）速度保持，不吃油門、煞車、阻力', () => {
+    const s = start({ speed: 12 });
+    for (const throttle of [0, 1, -1]) expect(drive(s, { throttle, steer: 0, air: true }, 0.5, [], huge, []).speed).toBe(12);
+  });
+
+  it('有 cap 的車到 cap 就不再加速', () => {
     expect(far(20, { ...CAR, cap: 9.6 }).speed).toBeCloseTo(9.6);
   });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { drive, type DriveState } from './drive';
-import { BOARD_RANGE, DISMOUNT, laneAim, lineClear, packPolice, parsePolice, parsePoliceHits, waypoint, chaseInput, copThink, cruisersFor, dismount, FIRE_EVERY, hitChance, REMOUNT, SHOOT_RANGE, spawnSpot, SPAWN_MAX, SPAWN_MIN, updateStuck, type Cop, type Cruiser } from './police';
+import { BOARD_RANGE, CORNER_RANGE, cornerRange, DISMOUNT, laneAim, lineClear, packPolice, parsePolice, parsePoliceHits, waypoint, chaseInput, copThink, cruisersFor, dismount, FIRE_EVERY, hitChance, REMOUNT, SHOOT_RANGE, spawnSpot, SPAWN_MAX, SPAWN_MIN, updateStuck, type Cop, type Cruiser } from './police';
 
 const bounds = { minX: -200, maxX: 200, minZ: -200, maxZ: 200 };
 const cruiser = (s: Partial<DriveState> = {}): Cruiser => ({ id: 1, state: { x: 0, z: 0, heading: 0, speed: 0, slip: 0, ...s }, stuck: 0, reverse: 0, burnt: false });
@@ -190,5 +190,12 @@ describe('警察同步（S56-4）', () => {
     for (const bad of [null, 'x', { c: [], p: 'x' }, { c: [[1, 2, 3]], p: [] }, { c: [[1, 2, NaN, 0]], p: [] }, { c: [], p: [], h: [1, 2, 3] }, { c: Array.from({ length: 7 }, () => [0, 0, 0, 0]), p: [] }, { c: [[1e9, 0, 0, 0]], p: [] }]) {
       expect(parsePolice(bad)).toBeNull();
     }
+  });
+});
+
+describe('警車過路口前減速（2026-11-06 沒有極速後）', () => {
+  it('越快越早開始煞，煞得到 CORNER_SPEED', () => {
+    expect(cornerRange(3)).toBe(CORNER_RANGE);
+    expect(cornerRange(15)).toBeGreaterThan(CORNER_RANGE + 6);
   });
 });

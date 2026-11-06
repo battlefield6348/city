@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { bump, carTrack, GRID_SLOTS, motoTrack, TRACK_D, TRACK_ROAD_W, TRACK_W } from './raceTrack';
+import { stepAir, type Air } from './airborne';
 import { roadDist } from './suburbs';
 
 const Q = (u: number, s: number) => ({ x: u, z: s }); // 局部座標直接當世界座標
 const S0 = 4;
 const tracks = [
   { name: '汽車', ...carTrack(Q, S0), maxSlope: 0.35, minTop: 1.9 },
-  { name: '機車', ...motoTrack(Q, S0), maxSlope: 0.6, minTop: 1.5 }
+  { name: '機車', ...motoTrack(Q, S0), maxSlope: 0.6, minTop: 1.1 }
 ];
 
 describe('賽道（S88）', () => {
@@ -101,4 +102,45 @@ describe('賽道（S88）', () => {
     expect(tracks[0]!.track.props).toHaveLength(0);
     expect(tracks[1]!.track.props.length).toBeGreaterThan(50);
   });
+});
+
+// 照場景的方式（stepAir）用固定水平速度沿迴圈開一圈，記下每次騰空：從哪裡飛、在哪裡落地、最高離地多少、飛行中賽道轉了多少
+function flights(loop: { x: number; z: number; y: number }[], v: number) {
+  const along = [0];
+  for (let k = 1; k < loop.length; k++) along.push(along[k - 1]! + Math.hypot(loop[k]!.x - loop[k - 1]!.x, loop[k]!.z - loop[k - 1]!.z));
+  const total = along[along.length - 1]!;
+  let k = 0;
+  const at = (d: number) => {
+    while (k + 1 < loop.length - 1 && along[k + 1]! < d) k++;
+    const [a, b] = [loop[k]!, loop[k + 1]!];
+    const f = Math.min(1, Math.max(0, (d - along[k]!) / (along[k + 1]! - along[k]! || 1)));
+    return { y: a.y + (b.y - a.y) * f, heading: Math.atan2(b.x - a.x, b.z - a.z) };
+  };
+  const out: { from: number; to: number; high: number; turn: number }[] = [];
+  let air: Air | null = null;
+  let cur: { from: number; high: number; heading: number } | null = null;
+  const dt = 1 / 60;
+  for (let d = 0; d < total; d += v * dt) {
+    const g = at(d);
+    air = stepAir(air, g.y, dt).air;
+    if (air.air && !cur) cur = { from: d, high: 0, heading: g.heading };
+    if (cur) cur.high = Math.max(cur.high, air.y - g.y);
+    if (!air.air && cur) {
+      out.push({ from: cur.from, to: d, high: cur.high, turn: Math.abs(Math.atan2(Math.sin(g.heading - cur.heading), Math.cos(g.heading - cur.heading))) });
+      cur = null;
+    }
+  }
+  return out;
+}
+
+describe('賽道照新的加速飛起來（2026-11-06 車子沒有極速、空中不減速）', () => {
+  for (const { name, track } of tracks)
+    for (const v of [8, 10, 12, 14, 16])
+      it(`${name}賽道時速約 ${Math.round(v * 13.5)}：不會飛進彎道、不會飛太遠太高`, () => {
+        for (const f of flights(track.loop, v)) {
+          expect(f.turn, `從 ${f.from.toFixed(0)} 飛到 ${f.to.toFixed(0)}`).toBeLessThan(0.15);
+          expect(f.to - f.from, `從 ${f.from.toFixed(0)} 飛`).toBeLessThan(28);
+          expect(f.high, `從 ${f.from.toFixed(0)} 飛`).toBeLessThan(2.5);
+        }
+      });
 });

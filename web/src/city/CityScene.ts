@@ -26,7 +26,7 @@ import { RUNWAY_LENGTH, RUNWAY_U, RUNWAY_WIDTH, TAXI_U, type Airport } from './a
 import { PLAY } from '@/play';
 import { METERS_PER_UNIT } from './phone';
 import { commit, evading, tickWanted, WANTED_NONE, type Crime, type Wanted } from './wanted';
-import { CORNER_RANGE, GHOST_SECONDS, POLICE_CAR, JAM_SECONDS, laneAim, lineClear, PATROLS, waypoint, chaseInput, COP_HP, COP_RUN, copThink, CREW, cruisersFor, DISMOUNT, dismount, SLOW_DOWN, hitChance, RESPAWN_SECONDS as POLICE_RESPAWN, SEE_RANGE, spawnSpot, updateStuck, type Cop, type Cruiser, packPolice, type PoliceHit, type PoliceView, type PoliceWire } from './police';
+import { cornerRange, GHOST_SECONDS, POLICE_CAR, JAM_SECONDS, laneAim, lineClear, PATROLS, waypoint, chaseInput, COP_HP, COP_RUN, copThink, CREW, cruisersFor, DISMOUNT, dismount, SLOW_DOWN, hitChance, RESPAWN_SECONDS as POLICE_RESPAWN, SEE_RANGE, spawnSpot, updateStuck, type Cop, type Cruiser, packPolice, type PoliceHit, type PoliceView, type PoliceWire } from './police';
 import { applyResidents, createResidents, knockDown, packResidents, relayoutResidents, RESIDENT_MODELS, scare, SCARE, stepResidents, type ResidentState, type ResidentWire, type Residents, type Threat } from './residents';
 import { makeSmallPlane, smallPlaneKit, stepGear, type SmallPlane } from './planeModel';
 import { PLANE_BODY, planeSweep, stepPlane, type PlaneInput, type PlaneState } from './plane';
@@ -3477,7 +3477,7 @@ export class CityScene {
     // 比賽倒數中（S88-4）：停在起跑格不能動
     const hold = !!this.race && performance.now() < this.race.goAt;
     if (hold) d.state = { ...d.state, speed: 0, slip: 0 };
-    const input = { throttle: flying || hold ? 0 : throttle, steer: flying || hold ? 0 : steer, handbrake: hold || (!flying && this.keys.has('Space')), flats: d.car.flats, t: performance.now() / 1000 };
+    const input = { throttle: flying || hold ? 0 : throttle, steer: flying || hold ? 0 : steer, handbrake: hold || (!flying && this.keys.has('Space')), flats: d.car.flats, t: performance.now() / 1000, air: flying && !hold };
     // 別人的車排在車流後面：撞到只會停，不會撞開（位置由他自己的分頁決定）。
     // 走路的別人不擋你（S33：人不能卡住車子），撞死與否由他自己的分頁判定
     // 警車（S56）也擋你（只停、不撞開；它撞你另外由 updatePolice 處理）
@@ -7339,7 +7339,7 @@ export class CityScene {
       const toTarget = goal.final;
       // 沿路網繞時靠右開（沿那段路往右偏 LANE_OFFSET）：路口在路中間，沿路中心線開會撞上橫貫線立在分隔島下的橋墩（瀏覽器實測卡住）
       const aim = !toTarget && goal.along ? laneAim(s, goal.p, goal.along, LANE_OFFSET) : goal.p;
-      const input = !c.burnt && aboard ? chaseInput(c, aim, target.onFoot && toTarget, !toTarget && Math.hypot(goal.p.x - s.x, goal.p.z - s.z) < CORNER_RANGE) : { throttle: 0, steer: 0 };
+      const input = !c.burnt && aboard ? chaseInput(c, aim, target.onFoot && toTarget, !toTarget && Math.hypot(goal.p.x - s.x, goal.p.z - s.z) < cornerRange(s.speed)) : { throttle: 0, steer: 0 };
       // 只算地面那層的車流（高架上、地下道下面的不擋，也不會被撞飛，審查抓到）
       // 鳴笛讓路中（頂太久）不算車流，直接穿過去
       c.ghost = Math.max(0, (c.ghost ?? 0) - dt);
