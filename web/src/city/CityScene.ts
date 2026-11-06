@@ -319,6 +319,9 @@ const TRAIN_DOOR_Z = 0.6;
 const TRAIN_DOOR_W = 0.5;
 const DOOR_SNAP = 0.4; // 離門中心這麼近就順著對準門口走進走出（門口只比人寬一點，要剛好對準很難）
 const BED_HALF = 0.65; // 道床半寬（addRail 畫 1.3 寬）：月台邊跳下軌道後走得到的範圍
+const RAIL_PIER = 0.36; // 鐵路橋墩柱寬（addRail）
+const RAIL_DECK = 0.24; // 道床在軌面下多厚（addRail）
+const RAIL_TOP = 0.1; // 鋼軌頂在軌面上多高
 const RAIL_THIRD = 2.5; // 車站裡第三人稱鏡頭往後多遠（雨棚、地下車站天花板底下）
 interface TrainCar {
   g: THREE.Group;
@@ -4120,9 +4123,21 @@ export class CityScene {
     return HELI_POINTS.some((d) => {
       const q = { x: p.x + fx * d, z: p.z + fz * d };
       if (this.heliFloor(q) > y + LAND_GAP) return true;
+      if (this.railHit(q, y, HELI_TOP, HELI_PROP_R)) return true;
       return this.shotProps.some((s) => y < s.top && q.x > s.box.minX - HELI_PROP_R && q.x < s.box.maxX + HELI_PROP_R && q.z > s.box.minZ - HELI_PROP_R && q.z < s.box.maxZ + HELI_PROP_R);
     });
   };
+
+  // 飛機、直升機撞高架鐵路（S99，使用者回報飛機穿過柱子與軌道）：橋墩柱（柱頂以下）與道床（軌面下 RAIL_DECK 到軌面上 RAIL_TOP）。
+  // 機身底在 y、高 top，pad 是機身半寬。shortcut: 市區柱頂伸向軌道的橫樑、高架站的月台與雨棚沒算，要準再照 addRail 的方塊算
+  private railHit(p: Point, y: number, top: number, pad: number) {
+    const r = this.rail;
+    if (!r) return false;
+    for (const q of r.pillars) if (y < q.y && Math.hypot(p.x - q.cx, p.z - q.cz) < RAIL_PIER / 2 + pad) return true;
+    // 路線每 1 取一點，照最近的點量會多算最多半格寬
+    for (const q of r.pts) if (q.y > 0 && y < q.y + RAIL_TOP && y + top > q.y - RAIL_DECK && Math.hypot(p.x - q.x, p.z - q.z) < BED_HALF + pad + 0.5) return true;
+    return false;
+  }
 
   // 停著的直升機旁邊、按 F 上得去：走路（含站在頂樓）、跟機身差不多高
   private nearHeli() {
@@ -4242,6 +4257,7 @@ export class CityScene {
         return true;
       }
     }
+    if (this.railHit(p, y, PLANE_TOP, 0.6)) return true;
     return !!this.highway?.airport?.blocks.some((q) => q.height > y && p.x > q.box.minX - 0.6 && p.x < q.box.maxX + 0.6 && p.z > q.box.minZ - 0.6 && p.z < q.box.maxZ + 0.6);
   };
 
@@ -8363,7 +8379,7 @@ export class CityScene {
       if (mid.y > 0 && mid.y < 1.7) concrete.push({ ...mid, y: (mid.y - 0.24) / 2, sx: 1.2, sy: Math.max(0.01, mid.y - 0.24), sz: seg, ry });
     }
     for (const p of r.pillars) {
-      concrete.push({ x: p.cx, y: (p.y - 0.24) / 2, z: p.cz, sx: 0.36, sy: p.y - 0.24, sz: 0.36 });
+      concrete.push({ x: p.cx, y: (p.y - RAIL_DECK) / 2, z: p.cz, sx: RAIL_PIER, sy: p.y - RAIL_DECK, sz: RAIL_PIER });
       // 市區的柱子立在外圍道路外，伸一根橫樑到軌道底下
       const reach = Math.hypot(p.cx - p.x, p.cz - p.z);
       if (reach > 0.01) concrete.push({ x: (p.x + p.cx) / 2, y: p.y - 0.4, z: (p.z + p.cz) / 2, sx: 0.3, sy: 0.32, sz: reach + 0.3, ry: Math.atan2(p.cx - p.x, p.cz - p.z) });
