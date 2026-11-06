@@ -15,6 +15,7 @@ import type { CityLayout } from './layout';
 import { MAZU_INTERIOR } from './mazu';
 import { SANSA_INTERIOR } from './sansa';
 import { pyramidParts } from './pyramid';
+import { carTrack, motoTrack, TRACK_D, TRACK_W, type Track } from './raceTrack';
 import { shrineParts } from './shrine';
 import { walkBounds, type Box, type Point } from './walk';
 
@@ -49,6 +50,7 @@ export interface SubRoad {
   pts: RoadPt[];
   rails?: RoadPt[][]; // 山路下坡那側（彎道是外側）的護欄，一段一段（換邊或離開山坡就斷開）
   w: number; // 路寬
+  race?: true; // 賽道（S88）：不畫中間虛線
 }
 export interface Hill {
   origin: Point; // 坡腳中間
@@ -66,6 +68,7 @@ export interface Suburbs {
   hw: Highway | null;
   city: Box;
   airport: Box | null; // 同事的郊區機場（S40）整塊的範圍（含 AIRPORT_CLEAR）：不是草地、公路繞開
+  tracks: Track[]; // 賽道（S88）：媽祖廟那一邊、媽祖廟旁
 }
 
 const OUT: Record<Side, Point> = { n: { x: 0, z: -1 }, s: { x: 0, z: 1 }, e: { x: 1, z: 0 }, w: { x: -1, z: 0 } };
@@ -167,11 +170,15 @@ const CAMPUS_D = 52; // 園區往外的深（S50 從 30 加深：進園的路要
 const CAMPUS_ROAD_W = 2.2; // 進園道路預設寬（同郊區公路）
 // 每座的進園道路（S50）：山寺的髮夾彎在下面另外做
 const CAMPUS_ROADS: Record<Exclude<SiteKind, 'sansa'>, (c: CampusCtx, w: number) => CampusRoad> = { mazu: roadMazu, church: roadChurch, shrine: roadShrine, pyramid: roadPyramid };
+const TRACK_GAP = 6; // 賽道跟園區之間至少隔多遠（S88）
 const ZONE_MARGIN = 8; // 郊區（草地）比外環與園區多出去多少
 // 每邊放哪幾座：機場那一邊不放；對面放一座、兩旁各兩座（照使用者選的圖）
 const SLOTS: Record<'opposite' | 'cw' | 'ccw', readonly SiteKind[]> = { opposite: ['mazu'], cw: ['sansa', 'church'], ccw: ['shrine', 'pyramid'] };
 const CW: Record<Side, Side> = { n: 'e', e: 's', s: 'w', w: 'n' };
 const OPP: Record<Side, Side> = { n: 's', s: 'n', e: 'w', w: 'e' };
+
+const boxOf = (pts: Point[]): Box => ({ minX: Math.min(...pts.map((p) => p.x)), maxX: Math.max(...pts.map((p) => p.x)), minZ: Math.min(...pts.map((p) => p.z)), maxZ: Math.max(...pts.map((p) => p.z)) });
+const touches = (a: Box, b: Box, gap: number) => a.minX < b.maxX + gap && b.minX < a.maxX + gap && a.minZ < b.maxZ + gap && b.minZ < a.maxZ + gap;
 
 export function inPolygon(poly: Point[], p: Point): boolean {
   let inside = false;
@@ -319,13 +326,26 @@ export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
       plazas.push({ ...plazaAround('sansa', top, up, HILL, area), gate, props: [], decor: {} });
     });
   }
-  // 郊區範圍：外環與所有園區的外框再多 ZONE_MARGIN（整片草地可以開車）
-  const corners = [{ x: ring.minX, z: ring.minZ }, { x: ring.maxX, z: ring.maxZ }, ...plazas.flatMap((z) => z.area)];
+  // 賽道（S88）：媽祖廟那一邊、媽祖廟兩旁（汽車、機車各一側）；往外推到不碰其他園區（小城市時轉角另一邊的園區會伸過來）
+  const tracks: Track[] = [];
+  for (const [dir, make] of [[-1, carTrack], [1, motoTrack]] as const) {
+    const f = frame(OPP[airSide]);
+    const lc = (f.lo + f.hi) / 2 + dir * (CAMPUS_W / 2 + TRACK_GAP + TRACK_W / 2);
+    const Q = (u: number, s: number) => f.P(lc + u, f.edge + s);
+    const rect = (s0: number) => boxOf([Q(-TRACK_W / 2, s0), Q(TRACK_W / 2, s0 + TRACK_D)]);
+    let s0 = CAMPUS_GAP;
+    while (plazas.some((z) => touches(boxOf(z.area), rect(s0), TRACK_GAP))) s0 += 2;
+    const t = make(Q, s0);
+    roads.push(...t.roads);
+    tracks.push(t.track);
+  }
+  // 郊區範圍：外環、所有園區與賽道的外框再多 ZONE_MARGIN（整片草地可以開車）
+  const corners = [{ x: ring.minX, z: ring.minZ }, { x: ring.maxX, z: ring.maxZ }, ...plazas.flatMap((z) => z.area), ...tracks.flatMap((t) => t.area)];
   const xs = corners.map((p) => p.x);
   const zs = corners.map((p) => p.z);
   const bounds = { minX: Math.min(...xs) - ZONE_MARGIN, maxX: Math.max(...xs) + ZONE_MARGIN, minZ: Math.min(...zs) - ZONE_MARGIN, maxZ: Math.max(...zs) + ZONE_MARGIN };
   const zone = [{ x: bounds.minX, z: bounds.minZ }, { x: bounds.maxX, z: bounds.minZ }, { x: bounds.maxX, z: bounds.maxZ }, { x: bounds.minX, z: bounds.maxZ }];
-  return { roads, plazas, hill, zone, hw, city, airport, bounds };
+  return { roads, plazas, hill, zone, hw, city, airport, bounds, tracks };
 }
 
 /** 山寺那面坡的高度：沿 up 從 origin 走 run 由 0 升到 y，再往上（尖端那塊山頂）都是 y；坡下與山的外框（outline）以外是 0。 */
@@ -348,7 +368,7 @@ export function inCountry(s: Suburbs, p: Point, m = 0): boolean {
 }
 
 /** 開在草地上（不在公路、平台上）。 */
-export const onGrass = (s: Suburbs, p: Point) => inCountry(s, p) && !plazaAt(s, p) && !segments(s).some(([a, b, h]) => nearest(a, b, p).d <= h);
+export const onGrass = (s: Suburbs, p: Point) => inCountry(s, p) && !plazaAt(s, p) && !segmentsAt(s, p).some(([a, b, h]) => nearest(a, b, p).d <= h);
 
 const inBox = (p: Point, b: Box, m = 0) => p.x >= b.minX + m && p.x <= b.maxX - m && p.z >= b.minZ + m && p.z <= b.maxZ - m;
 
@@ -391,9 +411,17 @@ export function roadBox(pts: RoadPt[], margin: number): RoadBox {
 /** 點在不在外框裡（含邊）：在外框外面就一定離這條路超過 margin，不必再量距離。載入城市時每一小塊標線、每個植物候選點都先過這一關。 */
 export const inRoadBox = (b: RoadBox, x: number, z: number) => x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ;
 
-function segments(s: Suburbs) {
-  return s.roads.flatMap((r) => r.pts.slice(1).map((b, i) => [r.pts[i]!, b, r.w / 2] as const));
+type Seg = readonly [RoadPt, RoadPt, number];
+// 每條路的段落與外框，同一個郊區只算一次（賽道 S88 取樣密，全部段落上千個，每格逐段量太慢）
+const segCache = new WeakMap<Suburbs, { box: RoadBox; segs: Seg[] }[]>();
+function roadSegs(s: Suburbs) {
+  let c = segCache.get(s);
+  if (!c) segCache.set(s, (c = s.roads.map((r) => ({ box: roadBox(r.pts, r.w / 2), segs: r.pts.slice(1).map((b, i): Seg => [r.pts[i]!, b, r.w / 2]) }))));
+  return c;
 }
+const segments = (s: Suburbs) => roadSegs(s).flatMap((r) => r.segs);
+/** 外框含 p 的那幾條路的段落：量「在不在路上」用（在外框外面一定離那條路超過路寬一半）。 */
+const segmentsAt = (s: Suburbs, p: Point) => roadSegs(s).flatMap((r) => (inRoadBox(r.box, p.x, p.z) ? r.segs : []));
 
 const RAMP_WALL_Y = 0.3; // 高架匝道離地超過這個高度那段有擋牆：草地上的車開不上去
 export const UNDER_CLEAR = 0.9; // 高架路面高過這個，車從底下鑽得過去（橋面 1.2）
@@ -422,7 +450,7 @@ export function suburbHeight(s: Suburbs, p: Point): number | null {
   // 建築與停車場那塊平台照平台高度；園區其他地方站在進園道路上就照路面（S50：拱橋、沙丘），不在路上才照平台
   if (z && inBox(p, z.box)) return plazaY(s, z, p);
   let best: { d: number; y: number } | null = null;
-  for (const [a, b, h] of segments(s)) {
+  for (const [a, b, h] of segmentsAt(s, p)) {
     const n = nearest(a, b, p);
     if (n.d <= h && (!best || n.d < best.d)) best = n;
   }
@@ -432,10 +460,14 @@ export function suburbHeight(s: Suburbs, p: Point): number | null {
   return s.hill && inCountry(s, p) ? slopeY(s.hill, p) || null : null;
 }
 
+const STEP_UP = 0.3; // 一步往上跨超過這個就是牆（坡面、路面一步只差幾公分）
+/** 從腳下高度 y 走到 p 要往上跨太多（山寺的山壁、賽道土堤的側面）：場景擋住，不然一步被墊上去、車被拋飛（2026-11-05 使用者回報）。 */
+export const tooSteep = (s: Suburbs, p: Point, y: number) => (suburbHeight(s, p) ?? 0) - y > STEP_UP;
+
 /** 在不在郊區能去的地方（m 是人或車的半寬）：平台都行；開車多公路與草地。 */
 export function onSuburb(s: Suburbs, p: Point, m: number, walking: boolean): boolean {
   if (s.plazas.some((z) => inBox(p, z.box, m) || inArea(z, p, m))) return true;
-  return !walking && (segments(s).some(([a, b, h]) => nearest(a, b, p).d <= h - m) || grassOk(s, p, m));
+  return !walking && (segmentsAt(s, p).some(([a, b, h]) => nearest(a, b, p).d <= h - m) || grassOk(s, p, m));
 }
 
 /** 推回郊區最近能去的地方（給 onSuburb 不成立時用）。 */
@@ -538,13 +570,13 @@ export function siteBoxes(s: Suburbs, radius: number, use: 'walk' | 'drive' | 'c
     // 進園道路上的東西（S50，已經是世界座標）照樣往外加 radius
     const props = z.props.map((b) => ({ minX: b.minX - radius, maxX: b.maxX + radius, minZ: b.minZ - radius, maxZ: b.maxZ + radius }));
     return [...[...own, ...(SITE_OUTSIDE[z.kind] ?? [])].map((b) => worldBox(z, b, radius)), ...props];
-  });
+  }).concat(s.tracks.flatMap((t) => t.props.map((b) => ({ minX: b.minX - radius, maxX: b.maxX + radius, minZ: b.minZ - radius, maxZ: b.maxZ + radius })))); // 越野賽道彎道外側的土堤（S88）
 }
 
 /** 在公路或草地上（不在平台、也不在城市或高架那段起點）：這裡不能下車。 */
 export function onSuburbRoad(s: Suburbs, p: Point, city: Box): boolean {
   if (plazaAt(s, p) || inBox(p, city)) return false;
-  return inCountry(s, p) || segments(s).some(([a, b, h]) => nearest(a, b, p).d <= h);
+  return inCountry(s, p) || segmentsAt(s, p).some(([a, b, h]) => nearest(a, b, p).d <= h);
 }
 
 // 腹地的地面（使用者選）：金字塔沙漠、山寺森林、神社竹林、教堂草地、媽祖廟石子路
@@ -581,7 +613,7 @@ export function plantSpots(s: Suburbs, z: Plaza, count: number, gap: number, see
  * 聖地腹地照 SITE_GROUND（平台方框——建築與停車場——與公路不算），郊區裡其他草地是 'field'；都不是回 null。
  */
 export function groundUnder(s: Suburbs, p: Point): Ground | 'field' | null {
-  if (!inCountry(s, p) || segments(s).some(([a, b, h]) => nearest(a, b, p).d <= h)) return null;
+  if (!inCountry(s, p) || segmentsAt(s, p).some(([a, b, h]) => nearest(a, b, p).d <= h)) return null;
   const z = s.plazas.find((q) => inPolygon(q.area, p));
   if (!z) return 'field';
   return inBox(p, z.box) ? null : SITE_GROUND[z.kind];

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { stepAir, type Air } from './airborne';
 import { layoutCity } from './layout';
 import { highwayFor } from './highway';
-import { groundUnder, inCountry, inPolygon, PLAZA, suburbHeight, plantSpots, roadDist, SITE_GROUND, slopeY, suburbsFor } from './suburbs';
+import { groundUnder, inCountry, inPolygon, PLAZA, suburbHeight, plantSpots, roadDist, SITE_GROUND, slopeY, suburbsFor, tooSteep } from './suburbs';
 import type { IssueSummary } from '@/api/issues';
 
 function issue(n: number): IssueSummary {
@@ -73,6 +73,15 @@ describe('郊區腹地的植物', () => {
         expect(overlap(z.area, [{ x: inner.minX, z: inner.minZ }, { x: inner.maxX, z: inner.maxZ }]), `${n} 棟：${z.kind} 壓到高架或城市`).toBe(false);
         expect(sb.roads.some((r) => r.pts.some((p) => Math.hypot(p.x - z.center.x, p.z - z.center.z) < PLAZA)), `${n} 棟：${z.kind} 沒有路`).toBe(true);
       });
+      // 賽道（S88）：媽祖廟兩旁汽車、機車各一條，不壓到園區、高架、城市、機場，在郊區範圍裡
+      expect(sb.tracks.map((t) => t.kind), `${n} 棟`).toEqual(['car', 'moto']);
+      expect(overlap(sb.tracks[0]!.area, sb.tracks[1]!.area), `${n} 棟：兩條賽道重疊`).toBe(false);
+      for (const t of sb.tracks) {
+        sb.plazas.forEach((z) => expect(overlap(t.area, z.area), `${n} 棟：賽道壓到 ${z.kind}`).toBe(false));
+        expect(overlap(t.area, [{ x: inner.minX, z: inner.minZ }, { x: inner.maxX, z: inner.maxZ }]), `${n} 棟：賽道壓到高架或城市`).toBe(false);
+        if (sb.airport) expect(overlap(t.area, [{ x: sb.airport.minX, z: sb.airport.minZ }, { x: sb.airport.maxX, z: sb.airport.maxZ }]), `${n} 棟：賽道壓到機場`).toBe(false);
+        for (const p of t.area) expect(p.x >= sb.bounds.minX && p.x <= sb.bounds.maxX && p.z >= sb.bounds.minZ && p.z <= sb.bounds.maxZ, `${n} 棟：賽道超出郊區`).toBe(true);
+      }
     }
   });
 
@@ -146,5 +155,18 @@ describe('山寺的坡只在山上', () => {
     const hill = s.hill!;
     expect(slopeY(hill, { x: church.center.x, z: church.center.z })).toBe(0);
     expect(slopeY(hill, { x: hill.origin.x, z: hill.origin.z + hill.run * 2 })).toBe(hill.y);
+  });
+});
+
+describe('往上跨太高擋住（S88）', () => {
+  it('從草地往賽道土堤側面一步是 true，沿著賽道走是 false', () => {
+    const layout = layoutCity(Array.from({ length: 120 }, (_, i) => issue(i + 1)));
+    const s = suburbsFor(layout, highwayFor(layout));
+    const loop = s.tracks[0]!.loop;
+    const k = loop.reduce((best, p, i) => (p.y > loop[best]!.y ? i : best), 0);
+    const top = loop[k]!;
+    expect(tooSteep(s, top, 0)).toBe(true);
+    expect(tooSteep(s, loop[k + 1]!, top.y)).toBe(false);
+    expect(tooSteep(s, { x: top.x + 30, z: top.z + 30 }, 0)).toBe(false);
   });
 });

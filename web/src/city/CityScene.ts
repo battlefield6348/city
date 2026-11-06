@@ -37,7 +37,7 @@ import { VEND_CHANCE, VEND_COOLDOWN, VEND_HALF, vendBoxes, vendOut, vendSpots, t
 import type { Kill } from './kills';
 import { HELI_SEATS, PLANE_SEATS, STILL, approach, motionOf, predict, type AvatarPose, type Motion, type PeerState, type PeerWire } from './peers';
 import { blessLeft } from './blessing';
-import { type Ground, groundUnder, type Hill, plantSpots, type Plaza, SITE_GROUND, slopeY, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_SIZE, suburbHeight, suburbsFor, type SiteKind, type Suburbs } from './suburbs';
+import { type Ground, groundUnder, type Hill, plantSpots, type Plaza, SITE_GROUND, slopeY, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_SIZE, suburbHeight, suburbsFor, tooSteep, type SiteKind, type Suburbs } from './suburbs';
 import { JIAO_LABELS, MAX_LAMPS } from './mazu';
 import { lightLamps, makeMazu, makeSansa, type MazuModel } from './sacredModel';
 import { MAX_CANDLES, nearestSeat, PEW_SEATS } from './church';
@@ -51,6 +51,7 @@ import { dressNpc } from './npcModel';
 import { makeShrine, type ShrineModel } from './shrineModel';
 import { makePyramid, type PyramidModel } from './pyramidModel';
 import { stepAir, type Air } from './airborne';
+import { drawTrack } from './trackDecor';
 import { drawCampus } from './campusDecor';
 import { cleaningLine, cleaningMood, dirtSpots, finished, MOOD_EMOJI, pileNear, pilesLeft, progress, startCleaning, sweep, TOOL_REACH, type Cleaning, type Mood } from './cleaning';
 import { pyramidSandAt } from './roadPyramid';
@@ -152,7 +153,6 @@ const EXIT_SIDE = CAR_HALF_W + PLAYER_RADIUS + 0.1;
 const CHASE_DISTANCE = 2.6;
 const CHASE_HEIGHT = 0.9;
 const RAISED = 0.15; // 腳下高過這個、而且是高架路面：算在匝道或橋面上（照 keepOnRoad 留在路面上）
-const HILL_WALL = 0.3; // 往山寺的山上一步高過這個就是山壁（坡面一步只差幾公分）
 const UNDER_CAM_GAP = 0.3;
 const EXIT_REACH = 3; // 你在城外時，警車開到出城那點這麼近就直接往你開
 const CLEAR_PAD = 0.45; // 警車直線開過去要留多寬（車身半寬 0.3 加一點） // 在高架底下時鏡頭離橋面底多遠（橋面厚 0.15）
@@ -5262,8 +5262,8 @@ export class CityScene {
   private keep(p: Point, m: number, walking: boolean, y: number, prev?: Point): Point {
     const s = this.suburbs;
     const c = this.cityArea!;
-    // 山寺的山從側面上不去（外框是山壁）：不擋的話一步被抬上山，車被拋飛好幾十秒動不了（2026-11-05 使用者回報）
-    if (s?.hill && prev && slopeY(s.hill, p) - y > HILL_WALL) return { x: prev.x, z: prev.z };
+    // 山寺的山壁、賽道土堤（S88）從側面上不去：不擋的話一步被墊上去，車被拋飛好幾十秒動不了（2026-11-05 使用者回報）
+    if (s && prev && tooSteep(s, p, y)) return { x: prev.x, z: prev.z };
     // 地面那層不限範圍（2026-11-03 使用者要求：開放、只要不超出地圖最大範圍，走路開車都一樣；範圍由 moveWithin／drive 的 walkArea 夾）。
     // 在高架、匝道上（腳下是架高的路面）照 keepOnRoad，不然會從橋面邊開出去；地面那層只擋上面太低、鑽不過去的匝道
     const hw = this.highway;
@@ -6162,10 +6162,11 @@ export class CityScene {
       };
       lay(w - 0.18, 0.3, 0); // 兩側往內 0.15～0.21 的邊線（同高架）
       lay(-w + 0.18, 0.3, 0);
-      lay(0, SUB_DASH, SUB_DASH_GAP); // 中間雙向分隔的虛線
+      if (!road.race) lay(0, SUB_DASH, SUB_DASH_GAP); // 中間雙向分隔的虛線（賽道是單向，不畫）
       paint(marks, KR.line, -4);
       for (const r of road.rails ?? []) this.drawGuardRail(r, g);
     }
+    for (const t of s.tracks) drawTrack(g, t, night, (hex, kind, variant) => this.tone(hex, kind, variant)); // 賽道的土堤、拱門、終點線（S88）
     for (const z of s.plazas) {
       const plaza = new THREE.Mesh(new THREE.BoxGeometry(PLAZA, 0.1, PLAZA), lambert(this.tone(night ? '#5f5a52' : '#d4cdbd', 'ground')));
       plaza.position.set(z.center.x, z.y - 0.04, z.center.z);

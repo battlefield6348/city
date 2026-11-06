@@ -28,7 +28,7 @@ describe('sansa 可步入正殿', () => {
     const layout = layoutCity([]);
     const all = suburbsFor(layout, highwayFor(layout));
     const plaza = all.plazas.find((p) => p.kind === 'sansa')!;
-    const s = { ...all, plazas: [plaza] };
+    const s = { ...all, plazas: [plaza], tracks: [] };
     expect(siteBoxes(s, 0, 'walk')).toHaveLength(interior.walls.length + interior.props.length);
     expect(siteBoxes(s, 0, 'camera')).toHaveLength(interior.walls.length);
     expect(siteBoxes(s, 0, 'drive')).toHaveLength(1);
