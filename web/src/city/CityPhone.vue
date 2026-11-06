@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 城市裡按 T 打開的遊戲內手機（S31）：任務、Sprint、圖例（S34）三個分頁；資料由 CityView 算好傳進來
+// 城市裡按 T 打開的遊戲內手機（S31）：任務、Sprint、圖例（S34）、賽車（S88-4，內容由 CityView 的 race slot 放）四個分頁；資料由 CityView 算好傳進來
 import { ref } from 'vue';
 import { NButton, NEmpty } from 'naive-ui';
 
@@ -21,7 +21,7 @@ defineProps<{
 }>();
 const emit = defineEmits<{ open: [key: string]; travel: [key: string]; select: [key: string]; close: [] }>();
 
-const tab = ref<'tasks' | 'sprint' | 'legend'>('tasks');
+const tab = ref<'tasks' | 'sprint' | 'legend' | 'race'>('tasks');
 const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 1000).toFixed(1)} 公里` : `${m} 公尺`);
 </script>
 
@@ -37,6 +37,7 @@ const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 10
       </button>
       <button role="tab" :aria-selected="tab === 'sprint'" :class="{ active: tab === 'sprint' }" data-testid="phone-tab-sprint" @click="tab = 'sprint'">Sprint</button>
       <button role="tab" :aria-selected="tab === 'legend'" :class="{ active: tab === 'legend' }" data-testid="phone-tab-legend" @click="tab = 'legend'">圖例</button>
+      <button v-if="$slots.race" role="tab" :aria-selected="tab === 'race'" :class="{ active: tab === 'race' }" data-testid="phone-tab-race" @click="tab = 'race'">賽車</button>
     </div>
 
     <div v-if="tab === 'tasks'" class="phone-body">
@@ -75,6 +76,10 @@ const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 10
           <span>我的點數</span><span>{{ myPoints.done }} / {{ myPoints.total }} 點完成</span>
         </div>
       </template>
+    </div>
+
+    <div v-else-if="tab === 'race'" class="phone-body">
+      <slot name="race" />
     </div>
 
     <div v-else class="phone-body phone-legend">

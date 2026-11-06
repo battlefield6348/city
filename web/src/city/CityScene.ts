@@ -42,7 +42,7 @@ import { JIAO_LABELS, MAX_LAMPS } from './mazu';
 import { lightLamps, makeMazu, makeSansa, type MazuModel } from './sacredModel';
 import { MAX_CANDLES, nearestSeat, PEW_SEATS } from './church';
 import { flickerCandles, lightCandles, makeChurch, type ChurchModel } from './churchModel';
-import { gatesOf, startLap, stepLap, type Gate, type Lap } from './race';
+import { GATES, gatesOf, startLap, stepLap, type Gate, type Lap } from './race';
 import type { TrackKind } from './raceTrack';
 import { inPolygon, inRoadBox, roadBox, roadDist, siteToWorld, underLowDeck } from './suburbs';
 import { CAR_GAP as TRAIN_GAP, CAR_LEN as TRAIN_CAR, CARS as TRAIN_CARS, doorsOpen, FLOOR, PLAT_IN, PLAT_OUT, PLATFORM_LEN, railFor, railPose, RAIL_Y, type Rail, STAIR_OUT, type Station, stationFloor, TRAIN_LEN as TRAIN_LEN_ALL, trainOver, trainsAt, UNDER_Y } from './rail';
@@ -2722,7 +2722,7 @@ export class CityScene {
   travelTo(key: string): boolean {
     const layout = this.layout;
     const b = layout?.buildings.find((x) => x.key === key);
-    if (!layout || !b || !this.walkArea || !this.player()) return false;
+    if (!layout || !b || !this.walkArea || !this.player() || this.racing()) return false; // 比賽中不能「前往」（S88-4）
     if (this.driving) this.getOut();
     this.tumble = null;
     this.piloting = false;
@@ -3273,6 +3273,7 @@ export class CityScene {
 
   // F：開車時下車；走路時上最近的那台車（開著的、停著的都行），那台車離開車流
   private toggleCar() {
+    if (this.driving && this.racing()) return; // 比賽中不能下車（S88-4）
     if (this.driving) return this.onSuburbRoad() ? undefined : this.getOut(true);
     this.stopAiming();
     const tr = this.traffic?.state;
@@ -3473,7 +3474,10 @@ export class CityScene {
     const others = tr.cars.filter((c) => c !== d.car && this.sameLevel(this.carLevelOf(c), deckLevel)); // 高架上下的車撞不到（S39）
     // 在空中（S50 沙丘飛起來）：輪子沒著地，油門、方向盤都沒作用
     const flying = !!d.air?.air;
-    const input = { throttle: flying ? 0 : throttle, steer: flying ? 0 : steer, handbrake: !flying && this.keys.has('Space'), flats: d.car.flats, t: performance.now() / 1000 };
+    // 比賽倒數中（S88-4）：停在起跑格不能動
+    const hold = !!this.race && performance.now() < this.race.goAt;
+    if (hold) d.state = { ...d.state, speed: 0, slip: 0 };
+    const input = { throttle: flying || hold ? 0 : throttle, steer: flying || hold ? 0 : steer, handbrake: hold || (!flying && this.keys.has('Space')), flats: d.car.flats, t: performance.now() / 1000 };
     // 別人的車排在車流後面：撞到只會停，不會撞開（位置由他自己的分頁決定）。
     // 走路的別人不擋你（S33：人不能卡住車子），撞死與否由他自己的分頁判定
     // 警車（S56）也擋你（只停、不撞開；它撞你另外由 updatePolice 處理）
@@ -5270,6 +5274,7 @@ export class CityScene {
 
   // 能開槍、換槍、換彈匣：能打的時候，或在汽車機車上（被打照舊只看 canFight：車上只怕打得爛車的武器）
   private canShoot() {
+    if (this.racing()) return false; // 比賽中不能開槍（S88-4）
     return this.canFight() || (this.inCar && this.mode === 'walk' && !this.flight && !this.paused && this.dead === null && !this.inSanctuary());
   }
 
@@ -6303,6 +6308,70 @@ export class CityScene {
   private practice: { track: number; gates: Gate[]; lap: Lap; best: number | null } | null = null;
   private lapPrev: Point | null = null;
   private gatesCache: { s: Suburbs; gates: Gate[][] } | null = null; // 照郊區算一次（重建城市會換郊區）
+  // 多人競賽（S88-4）：車是自己開來的那台；goAt 開跑時間（performance.now 毫秒）、laps 要跑幾圈、finish 跑完的總時間
+  private race: { track: number; goAt: number; laps: number; lap: Lap | null; finish: number | null } | null = null;
+
+  private trackGates(s: Suburbs) {
+    if (this.gatesCache?.s !== s) this.gatesCache = { s, gates: s.tracks.map(gatesOf) };
+    return this.gatesCache.gates;
+  }
+
+  // 比賽中、還沒跑完：不能開槍、下車、「前往」
+  private racing() {
+    return !!this.race && this.race.finish === null;
+  }
+
+  /** 每條賽道是汽車還是越野（S88-4，手機發起比賽、畫面顯示賽道名）。 */
+  trackKinds(): TrackKind[] {
+    return this.suburbs?.tracks.map((t) => t.kind) ?? [];
+  }
+
+  /** 自己是不是開著車在第 track 條賽道上（S88-4：報名時回報，開始時在賽道上的人才上起跑格）。 */
+  raceAt(track: number): boolean {
+    const t = this.suburbs?.tracks[track];
+    const d = this.driving;
+    return !!t && !!d && !d.air?.air && inPolygon(t.area, d.state);
+  }
+
+  /** 開始比賽（S88-4）：開著車在那條賽道上才行；車移到第 slot 格停住，goAt（performance.now 毫秒）開跑，跑 laps 圈。 */
+  raceStart(track: number, slot: number, goAt: number, laps: number): boolean {
+    const g = this.suburbs?.tracks[track]?.grid[slot];
+    const d = this.driving;
+    if (!g || !d || !this.raceAt(track)) return false;
+    d.state = { ...d.state, x: g.x, z: g.z, heading: g.heading, speed: 0, slip: 0 };
+    d.air = undefined;
+    this.eye.x = g.x;
+    this.eye.z = g.z;
+    this.stopAiming();
+    if (this.practice) this.events.lapTimer((this.practice = null));
+    this.lapPrev = null; // 移過去那一步不算經過檢查點
+    this.race = { track, goAt, laps, lap: null, finish: null };
+    return true;
+  }
+
+  /** 比賽進度：跑完幾圈、這圈過了幾個檢查點、跑完的總時間（毫秒，還沒跑完是 null）。沒在比賽是 null。 */
+  raceProgress(): { laps: number; gate: number; finish: number | null } | null {
+    const r = this.race;
+    if (!r) return null;
+    return { laps: Math.min(r.lap?.laps.length ?? 0, r.laps), gate: r.lap ? Math.max(0, (r.lap.next || GATES) - 1) : 0, finish: r.finish };
+  }
+
+  /** 比賽結束或退出（S88-4）：收掉比賽狀態，車留在原地。 */
+  raceEnd() {
+    this.race = null;
+    this.lapPrev = null;
+  }
+
+  // 比賽中每格：開跑後依序過檢查點（同單人計時 race.ts），跑完 laps 圈記下總時間
+  private updateRace(prev: Point | null, pos: Point | null, now: number) {
+    const r = this.race!;
+    const s = this.suburbs;
+    if (!s || now < r.goAt || r.finish !== null) return;
+    const gates = this.trackGates(s)[r.track]!;
+    r.lap ??= { next: 1, lap: 1, start: r.goAt, laps: [] };
+    if (prev && pos) r.lap = stepLap(gates, r.lap, prev, pos, now);
+    if (r.lap.laps.length >= r.laps) r.finish = r.lap.laps.slice(0, r.laps).reduce((a, b) => a + b, 0);
+  }
 
   // 開車順著方向衝過哪條賽道的終點線就開始計時；過完全部檢查點回到終點線記一圈；開出賽道範圍或下車就結束
   private updateLapTimer() {
@@ -6312,12 +6381,12 @@ export class CityScene {
     const pos = d ? { x: d.state.x, z: d.state.z } : null;
     const prev = this.lapPrev;
     this.lapPrev = pos;
+    if (this.race) return this.updateRace(prev, pos, now); // 比賽中不跑單人計時
     if (!s?.tracks.length || !pos || !prev) {
       if (this.practice) this.events.lapTimer((this.practice = null));
       return;
     }
-    if (this.gatesCache?.s !== s) this.gatesCache = { s, gates: s.tracks.map(gatesOf) };
-    const gates = this.gatesCache.gates;
+    const gates = this.trackGates(s);
     let p = this.practice;
     if (p && !inPolygon(s.tracks[p.track]!.area, pos)) p = null;
     if (p) {

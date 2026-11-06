@@ -35,6 +35,10 @@ import { loadEmas } from '@/city/shrine';
 import { disposeSound, isSoundMuted, setSacredAmbient, setSoundMuted, setSoundNight, unlockSound } from '@/city/sacredSound';
 import type { SiteKind } from '@/city/suburbs';
 import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, type CityMode, type DeathCause, type LapTimer, type TowerHint } from '@/city/CityScene';
+import CityRace from '@/city/CityRace.vue';
+import CityRaceApp from '@/city/CityRaceApp.vue';
+import type { TrackKind } from '@/city/raceTrack';
+import { useCityRace } from '@/city/useCityRace';
 import { layoutCity, type Building } from '@/city/layout';
 import { IDLE_EVERY, parseChat, parsePeer, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
 import { parseSnacks } from '@/city/snacks';
@@ -80,6 +84,9 @@ watch([issuesReady, kits], () => {
 });
 const host = ref<HTMLDivElement | null>(null);
 const scene = shallowRef<CityScene | null>(null);
+// 多人競賽（S88-4）：手機的「賽車」App 發起、邀請、倒數、名次；狀態與同步在 city/useCityRace
+const trackKinds = ref<TrackKind[]>([]);
+const race = useCityRace({ scene, me: () => connectionId(), tracks: () => trackKinds.value.length, notify: (t) => message.info(t) });
 
 const layout = computed(() => layoutCity(issues.value));
 const districtCount = computed(() => layout.value.districts.filter((d) => d.key).length);
@@ -557,6 +564,8 @@ function onPhoneKey(e: KeyboardEvent) {
   if (PLAY && (e.code === 'Enter' || e.code === 'NumpadEnter') && !onControl && !chatOpen.value && !openKey.value && cityMode.value !== 'choose') {
     e.preventDefault();
     chatOpen.value = true;
+  } else if (PLAY && !chatOpen.value && (e.code === 'KeyY' || e.code === 'KeyN') && race.key(e.code === 'KeyY')) {
+    // 比賽（S88-4）：開車時滑鼠鎖著點不到按鈕，邀請按 Y 加入、N 略過；主持人報名中按 Y 開始
   } else if (templeOpen.value) {
     if (e.code === 'Escape' || e.code === 'KeyE') templeOpen.value = null;
   } else if (phoneOpen.value && (e.code === 'KeyT' || e.code === 'Escape')) setPhone(false);
@@ -616,6 +625,7 @@ const roster = computed(() => {
   return [...online].map(([id, p]) => ({ id, name: people.nameOf(p.user), mode: MODE_LABELS[p.mode], canFollow: p.mode !== 'orbit' })).sort((a, b) => a.name.localeCompare(b.name));
 });
 function dropPeer(id: number) {
+  race.drop(id);
   if (online.delete(id)) onlineVersion.value++;
   for (const k of lastHits.keys()) if (k.startsWith(`${id}:`)) lastHits.delete(k);
   scene.value?.removePeer(id);
@@ -652,6 +662,7 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   const prev = online.get(e.from);
   if (!prev || prev.mode !== s.mode || prev.hidden !== s.hidden) onlineVersion.value++;
   const peer: OnlinePeer = { user: e.user, mode: s.mode, hidden: s.hidden, seen: performance.now(), events: prev?.events ?? 0 };
+  race.receive(e.from, e.data); // 比賽（S88-4）：主持人帶 rc、報名的人帶 rp
   online.set(e.from, peer);
   scene.value?.setPeer(e.from, people.nameOf(e.user), s.avatar ?? avatarOf({ id: e.user, avatar: null }), s);
   // 追他的警察（S56-4）：沒帶 po 就收掉
@@ -750,7 +761,13 @@ const presence = !PLAY ? undefined : setInterval(() => {
     lp?: string;
     cd?: ReturnType<typeof packCandles>;
     cp?: string;
+    rc?: ReturnType<typeof race.tick>['rc'];
+    rp?: ReturnType<typeof race.tick>['rp'];
   } = sc.myState();
+  if (!trackKinds.value.length) trackKinds.value = sc.trackKinds();
+  const rr = race.tick();
+  if (rr.rc) state.rc = rr.rc;
+  if (rr.rp) state.rp = rr.rp;
   if (document.hidden) state.bg = 1;
   // 追自己的警察（S56-4）：別人照著畫
   const po = sc.policeSnapshot();
@@ -860,6 +877,7 @@ onBeforeUnmount(offChange);
         </div>
         <div v-if="cityMode === 'walk' && !dead" class="crosshair" :class="{ 'crosshair--car': inCar }" data-testid="crosshair" />
         <!-- 血量（S35）：走路時下方中間；被打時整個畫面邊緣閃紅 -->
+        <city-race v-if="PLAY && cityMode === 'walk'" :race="race" :kinds="trackKinds" :me="connectionId()" :name-of="nameOfConn" />
         <div v-if="lapTimer && cityMode === 'walk' && !dead" class="lap-timer" data-testid="city-lap-timer">
           <div class="lap-title">{{ lapTimer.kind === 'car' ? '汽車賽道' : '越野賽道' }} · 第 {{ lapTimer.lap }} 圈</div>
           <div class="lap-now">{{ lapTime(lapTimer.time) }}</div>
@@ -987,7 +1005,11 @@ onBeforeUnmount(offChange);
           @travel="overlayTravel"
           @select="selectTask"
           @close="setPhone(false)"
-        />
+        >
+          <template v-if="PLAY" #race>
+            <city-race-app :race="race" :kinds="trackKinds" :online="connectionId() !== null" />
+          </template>
+        </city-phone>
         <city-map
           v-if="mapOpen"
           :scene="scene"
