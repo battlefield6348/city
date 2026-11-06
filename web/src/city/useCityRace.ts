@@ -81,7 +81,7 @@ export function useCityRace(deps: { scene: Ref<CityScene | null>; me: () => numb
     const me = deps.me();
     if (!h || h.ph !== 'l' || me === null) return;
     const ready = h.c.filter((c) => (c === me ? deps.scene.value?.raceAt(h.tr) : racers.get(c)?.a === 1));
-    if (!ready.includes(me)) return deps.notify('你要先開車到賽道上才能開始');
+    if (!ready.includes(me)) return deps.notify('你要先開車到賽道上才能開始（汽車賽道開汽車、越野賽道騎機車）');
     hosting.value = { ...h, ph: 'r', c: ready, goAt: performance.now() + COUNTDOWN_MS };
   }
 
@@ -140,7 +140,7 @@ export function useCityRace(deps: { scene: Ref<CityScene | null>; me: () => numb
     if (s && s.w.ph === 'r' && !started.value) {
       const slot = s.w.c.indexOf(me);
       if (slot < 0 || !scene.raceStart(s.w.tr, slot, s.at + (s.w.g ?? 0), s.w.n)) {
-        deps.notify(slot < 0 ? '開始時你不在賽道上，這場沒參加到' : '你要開著車在賽道上才能參加');
+        deps.notify(slot < 0 ? '開始時你不在賽道上，這場沒參加到' : '你要開著車在賽道上才能參加（汽車賽道開汽車、越野賽道騎機車）');
         leave();
         return own && hosting.value ? { rc: packRace(own) } : {};
       }

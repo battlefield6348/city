@@ -15,6 +15,7 @@ const props = defineProps<{
 
 const r = props.race;
 const trackName = (tr: number) => (props.kinds[tr] === 'moto' ? '越野賽道' : '汽車賽道');
+const ride = (tr: number) => (props.kinds[tr] === 'moto' ? '騎機車' : '開汽車'); // 越野只能機車、汽車賽道只能汽車
 const time = (ms: number) => `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(1).padStart(4, '0')}`;
 const w = computed(() => r.mine.value?.w ?? null);
 const isHost = computed(() => !!r.hosting.value);
@@ -53,7 +54,7 @@ watch(
     <div>
       <b>{{ nameOf(r.invite.value.host) }}</b> 發起{{ trackName(r.invite.value.w.tr) }}比賽（{{ r.invite.value.w.n }} 圈）
     </div>
-    <div class="muted">加入後開車到賽道上，主持人按開始時在賽道上的人才會上起跑格</div>
+    <div class="muted">加入後{{ ride(r.invite.value.w.tr) }}到賽道上，主持人按開始時在賽道上的人才會上起跑格</div>
     <div class="actions">
       <n-button size="small" type="primary" data-testid="race-join" @click="r.join(r.invite.value.w.i)">加入（Y）</n-button>
       <n-button size="small" @click="r.dismiss(r.invite.value.w.i)">略過（N）</n-button>
@@ -68,7 +69,7 @@ watch(
         <span v-if="isHost" class="muted">{{ r.ready.value.includes(c) ? '已在賽道上' : '還沒開到' }}</span>
       </li>
     </ol>
-    <div v-if="!isHost" class="muted">開車到{{ trackName(w.tr) }}，等主持人開始</div>
+    <div v-if="!isHost" class="muted">{{ ride(w.tr) }}到{{ trackName(w.tr) }}，等主持人開始</div>
     <div class="actions">
       <n-button v-if="isHost" size="small" type="primary" data-testid="race-start" @click="r.start()">開始（Y）</n-button>
       <n-button size="small" @click="r.leave()">{{ isHost ? '取消比賽' : '退出' }}</n-button>

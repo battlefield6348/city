@@ -6370,7 +6370,8 @@ export class CityScene {
   raceAt(track: number): boolean {
     const t = this.suburbs?.tracks[track];
     const d = this.driving;
-    return !!t && !!d && !d.air?.air && inPolygon(t.area, d.state);
+    // 越野賽道只能騎機車、汽車賽道只能開汽車（2026-11-06 使用者回報機車混進汽車比賽）
+    return !!t && !!d && !d.air?.air && (d.car.variant === MOTO_VARIANT) === (t.kind === 'moto') && inPolygon(t.area, d.state);
   }
 
   /** 開始比賽（S88-4）：開著車在那條賽道上才行；車移到第 slot 格停住，goAt（performance.now 毫秒）開跑，跑 laps 圈。 */
@@ -6396,13 +6397,14 @@ export class CityScene {
     return { laps: Math.min(r.lap?.laps.length ?? 0, r.laps), gate: r.lap ? Math.max(0, (r.lap.next || GATES) - 1) : 0, finish: r.finish };
   }
 
-  // 比賽中死掉（2026-11-06 使用者要求）：不回城裡，在最後過的檢查點換一台同款的車接著跑（從車流挑，沒同款就隨便一台）
+  // 比賽中死掉（2026-11-06 使用者要求）：不回城裡，在最後過的檢查點換一台同款的車接著跑
   private raceRespawn() {
     const r = this.race;
     const tr = this.traffic?.state;
     if (!r || r.finish !== null || !tr || !this.suburbs) return false;
-    const cars = tr.cars.filter((c) => !c.burnt && !c.free);
-    const car = cars.find((c) => c.variant === r.variant) ?? cars[0];
+    // 同款才行（機車不在車流裡，要拿路邊停著的；換成別種車就不能參賽了）；車流的優先，不搶別人停著的車
+    const cars = tr.cars.filter((c) => !c.burnt && c.variant === r.variant);
+    const car = cars.find((c) => !c.free) ?? cars[0];
     if (!car) return false;
     const gates = this.trackGates(this.suburbs)[r.track]!;
     const g = gates[r.lap ? (r.lap.next + GATES - 1) % GATES : 0]!;
