@@ -40,3 +40,16 @@ export function tickWanted(w: Wanted, dt: number, seen: boolean): Wanted {
 
 /** 星星要不要閃（警察找到過你、現在看不到你）。 */
 export const evading = (w: Wanted) => w.stars > 0 && w.spotted && w.hidden > 0;
+
+/**
+ * 同一台載具上的共犯（2026-11-06 使用者要求：駕駛、乘客都算）：同車的人星星比自己多，就跟著變成那麼多。
+ * 只在「剛同車」或「對方又加星」時跟：對方慢慢消星不跟，不然兩個人互相抄、永遠消不掉。
+ * crew 是這一格同車的人（連線編號 → 幾顆星）；seen 是上一格的，會被改成這一格的（下車的人清掉，再上車重新算）。
+ */
+export function shareStars(w: Wanted, crew: Map<number, number>, seen: Map<number, number>): Wanted {
+  let stars = w.stars;
+  for (const [id, s] of crew) if (s > (seen.get(id) ?? 0)) stars = Math.max(stars, s);
+  seen.clear();
+  for (const [id, s] of crew) seen.set(id, s);
+  return stars > w.stars ? { stars: Math.min(MAX_STARS, stars), hidden: 0, spotted: w.spotted } : w;
+}

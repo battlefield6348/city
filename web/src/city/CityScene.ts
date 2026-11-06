@@ -26,7 +26,7 @@ import { boxMinus, inTrench, inUnderNode, trenchBoxes, TRENCH_LEN, UNDER_DEPTH, 
 import { RUNWAY_LENGTH, RUNWAY_U, RUNWAY_WIDTH, TAXI_U, type Airport } from './airport';
 import { PLAY } from '@/play';
 import { METERS_PER_UNIT } from './phone';
-import { commit, evading, tickWanted, WANTED_NONE, type Crime, type Wanted } from './wanted';
+import { commit, evading, shareStars, tickWanted, WANTED_NONE, type Crime, type Wanted } from './wanted';
 import { cornerRange, GHOST_SECONDS, POLICE_CAR, JAM_SECONDS, laneAim, lineClear, PATROLS, waypoint, chaseInput, COP_HP, COP_RUN, copThink, CREW, cruisersFor, DISMOUNT, dismount, SLOW_DOWN, hitChance, RESPAWN_SECONDS as POLICE_RESPAWN, SEE_RANGE, spawnSpot, updateStuck, type Cop, type Cruiser, packPolice, type PoliceHit, type PoliceView, type PoliceWire } from './police';
 import { applyResidents, createResidents, knockDown, packResidents, relayoutResidents, RESIDENT_MODELS, scare, SCARE, stepResidents, type ResidentState, type ResidentWire, type Residents, type Threat } from './residents';
 import { makeSmallPlane, smallPlaneKit, stepGear, type SmallPlane } from './planeModel';
@@ -1644,6 +1644,7 @@ export class CityScene {
   private policeHits: PoliceHit[] = []; // 打到別人的警察（2026-11-03），CityView 送出後清掉
   private peerPolice = new Map<number, { view: PoliceView; cars: CruiserView[]; cops: CopRig[]; heli: HeliModel | null }>();
   private wantedShown = '';
+  private crewSeen = new Map<number, number>(); // 上一格同車的人幾顆星（shareStars）
   private tumble: { vx: number; vz: number } | null = null; // 跳車後往前滾（S55），滾完才能走
   private attackAt = -Infinity;
   private hits: Hit[] = [];
@@ -1692,7 +1693,7 @@ export class CityScene {
   private piloting = false;
   // 當乘客（S35）：直升機或別人開的車；駕駛的連線編號（直升機沒人在開時 −1）、座位、上一格載具的位置（下車、跳機從這裡算）
   // S64 起也能坐別人開的小飛機（kind 'plane'）
-  private riding: { kind: 'heli' | 'car' | 'plane'; pilot: number; seat: number; last: HeliState } | null = null;
+  private riding: { kind: 'heli' | 'car' | 'plane'; pilot: number; seat: number; last: HeliState; moto?: boolean } | null = null; // moto：坐的是機車後座（騎士死了跟著摔死）
   /** 在直升機上（自己開）或當乘客（直升機、汽車）、在環狀線車站或車廂裡：不會被撞、不算車流障礙（自己開車另外看 driving） */
   private get aboard() {
     return this.inVehicle || !!this.railWalk;
@@ -2023,18 +2024,19 @@ export class CityScene {
     const a = this.avatarName ?? undefined;
     if (this.mode !== 'walk' || this.flight) return { m: 'orbit', a };
     const r2 = (n: number) => Math.round(n * 100) / 100;
+    const ws = this.wanted.stars || undefined; // 載具上才送，同車的人當共犯（shareStars）
     const hs = this.piloting && this.heli?.state;
-    if (hs) return { m: 'heli', x: r2(hs.x), z: r2(hs.z), h: r2(hs.heading), j: r2(hs.y - this.groundAt(hs)), a };
+    if (hs) return { m: 'heli', x: r2(hs.x), z: r2(hs.z), h: r2(hs.heading), j: r2(hs.y - this.groundAt(hs)), a, ws };
     const ps = this.flying && this.plane?.state;
-    if (ps) return { m: 'plane', x: r2(ps.x), z: r2(ps.z), h: r2(ps.heading), j: r2(ps.y - this.groundAt(ps, ps.y)), pi: r2(ps.pitch), ro: r2(ps.roll), a, l: this.highway ? r2(this.groundAt(ps, ps.y)) : undefined }; // 高架底下滑行時別人照 l 畫在底下那層
+    if (ps) return { m: 'plane', x: r2(ps.x), z: r2(ps.z), h: r2(ps.heading), j: r2(ps.y - this.groundAt(ps, ps.y)), pi: r2(ps.pitch), ro: r2(ps.roll), a, ws, l: this.highway ? r2(this.groundAt(ps, ps.y)) : undefined }; // 高架底下滑行時別人照 l 畫在底下那層
     const ride = this.riding;
     if (ride) {
       const l = ride.last;
       const m = ride.kind === 'heli' ? 'ride' : ride.kind === 'plane' ? 'planeride' : 'carride';
-      return { m, x: r2(l.x), z: r2(l.z), h: r2(l.heading), j: r2(l.y - this.groundAt(l)), a, r: ride.pilot, q: ride.seat };
+      return { m, x: r2(l.x), z: r2(l.z), h: r2(l.heading), j: r2(l.y - this.groundAt(l)), a, r: ride.pilot, q: ride.seat, ws };
     }
     const d = this.driving;
-    if (d) return { m: 'drive', x: r2(d.state.x), z: r2(d.state.z), h: r2(d.state.heading), j: r2(d.air?.y ?? this.roadY(d.state, d.under, this.feet())), v: d.car.variant, s: r2(Math.abs(d.state.speed)), a, ...(this.lightsOn() ? { lt: 1 as const } : {}) };
+    if (d) return { m: 'drive', x: r2(d.state.x), z: r2(d.state.z), h: r2(d.state.heading), j: r2(d.air?.y ?? this.roadY(d.state, d.under, this.feet())), v: d.car.variant, s: r2(Math.abs(d.state.speed)), a, ws, ...(this.lightsOn() ? { lt: 1 as const } : {}) };
     const look = this.camera.getWorldDirection(new THREE.Vector3());
     const h = this.avatar?.root.rotation.y ?? Math.atan2(look.x, look.z);
     // 頂樓、空中、下樓的電梯裡（S36）送離地高度（下樓時人還在屋頂上的位置，送 0 別人會看到站在建築裡）；上樓的電梯裡當站在門口
@@ -4630,7 +4632,16 @@ export class CityScene {
     }
     if (ride.kind === 'car') {
       const p = this.peers.get(ride.pilot);
-      if (p?.state.mode === 'drive') ride.last = this.peerCarState(p);
+      // 駕駛不開了（下車、撞死、斷線）：乘客跟著下車站到旁邊（2026-11-06 使用者回報機車騎士撞死，後座的人消失：
+      // 沒了騎士就沒有車可以坐，別人畫不出後座、自己也懸在原地）；機車騎士死了，後座跟著摔死（同日使用者要求）
+      if (p?.state.mode !== 'drive') {
+        if (!ride.moto || p?.state.pose !== 'die') return this.leaveRide();
+        this.riding = null;
+        this.eye.set(ride.last.x, ride.last.y + EYE_HEIGHT, ride.last.z);
+        return this.die('hit', { by: null, how: 'crash' });
+      }
+      ride.last = this.peerCarState(p);
+      ride.moto = p.car?.variant === MOTO_VARIANT;
       // 坐摩托車後座（S43）：看得到自己坐在騎士後面
       if (p?.car?.variant === MOTO_VARIANT) this.seatAvatar(ride.last, ride.last.y, p.car.lean, 'pillion', PILLION_BACK, dt);
       return this.followHeli(ride.last, dt);
@@ -7323,12 +7334,33 @@ export class CityScene {
 
   // 每格：警察看不看得到你（S56-2 起有警察；現在還沒有，就一直是看不到）
   private updateWanted(dt: number) {
+    if (this.mode === 'walk' && this.dead === null) {
+      const w = shareStars(this.wanted, this.crewStars(), this.crewSeen);
+      if (w !== this.wanted) {
+        this.wanted = w;
+        this.emitWanted();
+      }
+    }
     if (!this.wanted.stars) return;
     // 躲在聖地園區裡（警察沒看到）通緝不會自己退掉（S50-7，使用者決定）：要找 NPC 領用具、把髒東西掃乾淨才清掉（updateCleaning）；
     // 警察追進園區看到你就照常算（2026-11-04 使用者決定）
     const hiding = this.wanted.stars > 0 && !!this.refuge() && !this.policeSeen;
     this.wanted = this.mode === 'walk' && this.dead === null ? (hiding ? this.wanted : tickWanted(this.wanted, dt, this.policeSeen)) : WANTED_NONE;
     this.emitWanted();
+  }
+
+  // 同一台載具上的人（連線編號 → 通緝幾顆星）：當乘客是駕駛加同車的其他乘客；自己開就是坐自己車的乘客
+  private crewStars() {
+    const crew = new Map<number, number>();
+    const ride = this.riding;
+    const mode = ride ? { heli: 'ride', car: 'carride', plane: 'planeride' }[ride.kind] : this.driving ? 'carride' : this.piloting ? 'ride' : this.flying ? 'planeride' : null;
+    const pilot = ride ? ride.pilot : this.connId;
+    if (!mode || pilot === null || pilot < 0) return crew;
+    for (const [id, p] of this.peers) {
+      if (id === pilot && ride) crew.set(id, p.state.stars);
+      else if (p.state.mode === mode && p.state.ride === pilot) crew.set(id, p.state.stars);
+    }
+    return crew;
   }
 
   private clearWanted() {
@@ -8652,8 +8684,8 @@ export class CityScene {
     const lambert = (color: string) => new THREE.MeshLambertMaterial({ color });
     const part = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
     const L = TRAIN_CAR / 2;
-    const white: THREE.BufferGeometry[] = [part(0.95, 0.13, TRAIN_CAR, 0, 0.185, 0), part(0.95, 0.05, TRAIN_CAR, 0, 0.775, 0)];
-    const glass: THREE.BufferGeometry[] = [];
+    const white: THREE.BufferGeometry[] = [part(0.95, 0.13, TRAIN_CAR, 0, 0.185, 0)];
+    const glass: THREE.BufferGeometry[] = [part(0.95, 0.05, TRAIN_CAR, 0, 0.775, 0)]; // 車頂是玻璃（2026-11-06 使用者要求），從上面看得到車廂裡
     const greens: THREE.BufferGeometry[] = [];
     const seats: THREE.BufferGeometry[] = [];
     const segs = [[-L, -TRAIN_DOOR_Z - TRAIN_DOOR_W / 2], [-TRAIN_DOOR_Z + TRAIN_DOOR_W / 2, TRAIN_DOOR_Z - TRAIN_DOOR_W / 2], [TRAIN_DOOR_Z + TRAIN_DOOR_W / 2, L]] as const;

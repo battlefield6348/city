@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { commit, EVADE_SECONDS, FIND_SECONDS, evading, MAX_STARS, tickWanted, WANTED_NONE, type Wanted } from './wanted';
+import { commit, EVADE_SECONDS, FIND_SECONDS, evading, MAX_STARS, shareStars, tickWanted, WANTED_NONE, type Wanted } from './wanted';
 
 describe('通緝等級', () => {
   it('開槍、搶車沒星時變 1 星，已經有星不變', () => {
@@ -51,5 +51,27 @@ describe('通緝等級', () => {
     expect(w).toEqual({ stars: 1, hidden: 0, spotted: true });
     expect(tickWanted(w, EVADE_SECONDS[1]! + 0.1, false)).toEqual(WANTED_NONE);
     expect(tickWanted(commit(WANTED_NONE, 'gunfire'), FIND_SECONDS, false)).toEqual(WANTED_NONE);
+  });
+});
+
+describe('shareStars', () => {
+  const two: Wanted = { stars: 2, hidden: 3, spotted: true };
+  it('剛同車：跟著通緝犯的星星', () => {
+    const seen = new Map<number, number>();
+    expect(shareStars(WANTED_NONE, new Map([[7, 2]]), seen).stars).toBe(2);
+    expect(seen.get(7)).toBe(2);
+  });
+  it('對方慢慢消星不跟，又加星才跟', () => {
+    const seen = new Map([[7, 2]]);
+    const me = { stars: 0, hidden: 0, spotted: false };
+    expect(shareStars(me, new Map([[7, 1]]), seen)).toBe(me);
+    expect(shareStars(me, new Map([[7, 3]]), seen).stars).toBe(3);
+  });
+  it('自己比較多不變；下車的人清掉，再上車重新算', () => {
+    const seen = new Map([[7, 1]]);
+    expect(shareStars(two, new Map([[7, 1]]), seen)).toBe(two);
+    shareStars(WANTED_NONE, new Map(), seen);
+    expect(seen.size).toBe(0);
+    expect(shareStars(WANTED_NONE, new Map([[7, 1]]), seen).stars).toBe(1);
   });
 });

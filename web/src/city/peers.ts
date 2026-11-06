@@ -4,6 +4,7 @@
 import { AVATARS, type Avatar } from './avatars';
 import { GUNS, type Gun, type HeldKind } from './combat';
 import { parseRite, type Rite, type RiteWire } from './rites';
+import { MAX_STARS } from './wanted';
 
 export const AVATAR_POSES = ['idle', 'walk', 'sprint', 'jump', 'die', 'punch', 'shoot', 'fall', 'chute', 'ride', 'pillion'] as const; // ride／pillion（S43）騎摩托車、坐後座，照模式畫、不在線上送
 export type AvatarPose = (typeof AVATAR_POSES)[number];
@@ -35,6 +36,7 @@ export interface PeerState {
   pitch: number; // 開飛機時機頭仰角（pi）
   roll: number; // 開飛機時機身傾斜（ro）
   rite: Rite | null; // 正在做的參拜動作（S38，rt；照開始時間自己播）
+  stars: number; // 通緝幾顆星（ws；沒送是 0）
 }
 
 // 線上格式：欄位縮短（每秒約 10 則 × 每個人）
@@ -57,6 +59,7 @@ export interface PeerWire {
   r?: number; // 坐在誰開的直升機上（連線編號）
   q?: number; // 座位
   rt?: RiteWire; // 參拜動作（S38）：[動作, 開始的電腦時間（毫秒）, 種子, 拜幾拜]，只在走路時送
+  ws?: number; // 通緝幾顆星：開車、開飛的、當乘客時才送（同車的人當共犯跟著通緝）
 }
 
 export const SEND_EVERY = 0.1; // 走路、開車時多久送一次（秒）
@@ -85,7 +88,7 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
   if (typeof data !== 'object' || data === null) return null;
   const d = data as Record<string, unknown>;
   const avatar = AVATARS.includes(d.a as Avatar) ? (d.a as Avatar) : null;
-  const base: PeerState = { mode: 'off', x: 0, z: 0, heading: 0, jump: 0, pose: 'idle', variant: 0, avatar: null, hidden: d.bg === 1, speed: 0, gun: null, ride: null, seat: 0, level: null, lights: false, pitch: 0, roll: 0, rite: null };
+  const base: PeerState = { mode: 'off', x: 0, z: 0, heading: 0, jump: 0, pose: 'idle', variant: 0, avatar: null, hidden: d.bg === 1, speed: 0, gun: null, ride: null, seat: 0, level: null, lights: false, pitch: 0, roll: 0, rite: null, stars: 0 };
   if (d.m === 'off') return base;
   if (d.m === 'orbit') return { ...base, mode: 'orbit', avatar };
   if (d.m !== 'walk' && d.m !== 'drive' && d.m !== 'heli' && d.m !== 'ride' && d.m !== 'carride' && d.m !== 'plane' && d.m !== 'planeride') return null;
@@ -114,7 +117,8 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     lights: d.m === 'drive' && d.lt === 1,
     pitch: d.m === 'plane' && finite(d.pi) ? Math.min(Math.max(d.pi, -MAX_TILT), MAX_TILT) : 0,
     roll: d.m === 'plane' && finite(d.ro) ? Math.min(Math.max(d.ro, -MAX_TILT), MAX_TILT) : 0,
-    rite: d.m === 'walk' ? parseRite(d.rt) : null
+    rite: d.m === 'walk' ? parseRite(d.rt) : null,
+    stars: d.m !== 'walk' && int(d.ws, 0, MAX_STARS) ? d.ws : 0
   };
 }
 

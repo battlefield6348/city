@@ -5,7 +5,7 @@ import { approach, CHAT_MAX, motionOf, parseChat, parsePeer, predict, STILL, TEL
 describe('parsePeer', () => {
   it('走路、開車、俯瞰的狀態照收', () => {
     expect(parsePeer({ m: 'walk', x: 1.5, z: -2, h: 0.3, j: 0.2, p: 'sprint', a: 'female-b' }, 7)).toEqual({
-      mode: 'walk', x: 1.5, z: -2, heading: 0.3, jump: 0.2, pose: 'sprint', variant: 0, avatar: 'female-b', hidden: false, speed: 0, gun: null, ride: null, seat: 0, level: null, lights: false, pitch: 0, roll: 0, rite: null
+      mode: 'walk', x: 1.5, z: -2, heading: 0.3, jump: 0.2, pose: 'sprint', variant: 0, avatar: 'female-b', hidden: false, speed: 0, gun: null, ride: null, seat: 0, level: null, lights: false, pitch: 0, roll: 0, rite: null, stars: 0
     });
     // 開小飛機（S40-3）：仰角、傾斜夾住，只算飛機的
     expect(parsePeer({ m: 'plane', x: 0, z: 0, h: 0, j: 20, pi: 0.3, ro: -9 }, 7)).toMatchObject({ mode: 'plane', jump: 20, pitch: 0.3, roll: -1.2 });
@@ -25,6 +25,15 @@ describe('parsePeer', () => {
     // 手上拿的槍（S35），不認得當沒拿
     expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, g: 'sniper' }, 7)).toMatchObject({ gun: 'sniper' });
     expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, g: 'bazooka' }, 7)).toMatchObject({ gun: null });
+  });
+
+  it('通緝星星：載具上照收，超出範圍、走路時當 0', () => {
+    const car = { m: 'drive', x: 0, z: 0, h: 0 };
+    expect(parsePeer({ ...car, ws: 2 }, 5)?.stars).toBe(2);
+    expect(parsePeer({ ...car, ws: 9 }, 5)?.stars).toBe(0);
+    expect(parsePeer({ ...car, ws: 1.5 }, 5)?.stars).toBe(0);
+    expect(parsePeer({ m: 'carride', x: 0, z: 0, h: 0, r: 3, q: 1, ws: 3 }, 5)?.stars).toBe(3);
+    expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, ws: 2 }, 5)?.stars).toBe(0);
   });
 
   it('別人送的是不可信資料：不認得的值退回預設、壞掉的位置整則不收', () => {
