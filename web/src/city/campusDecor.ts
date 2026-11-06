@@ -1,3 +1,4 @@
+import { gardenCrown, gardenTrunk } from './vegetation';
 // 進園道路的裝飾（S50，Three.js）：照聖地分派，資料是 road<聖地>.ts 回傳的 decor。每座各寫自己的函式（S50-2～5 填），
 // 畫在 group 裡（placeSuburbs 的郊區群組，dropSuburbs 一起釋放）
 import * as THREE from 'three';
@@ -82,9 +83,9 @@ function drawChurch(group: THREE.Group, plaza: Plaza, night: boolean, tone: Tone
     group.add(mesh);
   };
   const sizes = trees.map((_, i) => 0.9 + (i % 4) * 0.07);
-  treePart(new THREE.CylinderGeometry(0.13, 0.19, 1.25, 7), night ? '#514333' : '#765536', 0.625, sizes.map((a) => [a, 1, a]));
-  treePart(new THREE.SphereGeometry(0.95, 9, 7), tone(night ? '#254a32' : '#4d8749', 'leaf', 0), 1.9, sizes.map((a) => [a, 0.78 * a, a]));
-  treePart(new THREE.SphereGeometry(0.64, 8, 6), tone(night ? '#326340' : '#66a95a', 'leaf', 1), 2.45, sizes.map((a) => [a, 0.72 * a, a]));
+  treePart(gardenTrunk(), night ? '#514333' : '#765536', 0, sizes.map((a) => [a, 1, a]));
+  treePart(gardenCrown(), tone(night ? '#254a32' : '#4d8749', 'leaf', 0), 1.9, sizes.map((a) => [a, 0.78 * a, a]));
+  treePart(gardenCrown().scale(0.65, 0.65, 0.65), tone(night ? '#326340' : '#66a95a', 'leaf', 1), 2.45, sizes.map((a) => [a, 0.72 * a, a]));
 
   const grass = new THREE.Mesh(
     new THREE.CircleGeometry(grassRadius - 0.05, 48),

@@ -21,7 +21,7 @@ const CLOSE_UNAUTHORIZED = 4401;
 const handlers = new Set<(e: ChangeEvent) => void>();
 
 // 城市多人在線：別人的狀態（from 是連線編號、user 是伺服器補的帳號 id，data 不可信）或某條連線斷了
-export type CityEvent = { type: 'city'; from: number; user: number; data: unknown } | { type: 'left'; from: number };
+export type CityEvent = { type: 'city'; from: number; user: number; data: unknown } | { type: 'left'; from: number } | { type: 'reset' };
 const cityHandlers = new Set<(e: CityEvent) => void>();
 let ready = false;
 let connId: number | null = null;
@@ -43,6 +43,7 @@ function open() {
   // token 用第一則訊息送，不放網址（網址會進 access log）
   ws.onopen = () => ws.send(JSON.stringify({ type: 'auth', token }));
   ws.onmessage = (msg) => {
+    if (socket !== ws) return;
     // 伺服器的 type 還有 ready（只在這裡處理），所以先當成任意字串
     const e = JSON.parse(msg.data) as Omit<ChangeEvent, 'type'> & { type: string };
     if (e.type === 'city' || e.type === 'left') {
@@ -64,6 +65,7 @@ function open() {
     socket = null;
     ready = false;
     connId = null;
+    cityHandlers.forEach((h) => h({ type: 'reset' }));
     // 只有 4401（token 失效：登出、被停用）不重連，等 start() 拿到新 token；
     // 4408（登入逾時）、1011（伺服器暫時出錯）、斷網都照常退避重連
     if (ev.code === CLOSE_UNAUTHORIZED || !token) return;
@@ -89,6 +91,7 @@ export function stop() {
   ready = false;
   connId = null;
   ws?.close();
+  cityHandlers.forEach((h) => h({ type: 'reset' }));
 }
 
 // sendCity 送自己在城市裡的狀態；還沒登入好（連線中、斷線）就丟掉、回 false（帶著車流事件的話呼叫端要留著下次再送）

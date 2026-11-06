@@ -629,6 +629,10 @@ const MAX_EVENTS = 10;
 const EVENTS_PER_SECOND = 5; // 主機每秒最多處理每個人幾個車流事件（不然一個分頁狂送停車就讓主機卡住）
 // 遊玩模式關閉（S52）：不收也不送城市同步，即時同步只剩單的變更通知
 const offCity = !PLAY ? () => {} : onCity((e) => {
+  if (e.type === 'reset') {
+    for (const id of online.keys()) dropPeer(id);
+    return;
+  }
   if (e.type === 'left') return dropPeer(e.from);
   // 聊天是另外一則，不是狀態（交給 parsePeer 會被當成壞資料把人移掉）
   const kill = parseKill(e.data);

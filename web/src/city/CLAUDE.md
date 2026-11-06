@@ -163,3 +163,9 @@
 
 - S50-6 聖地 NPC：`npcs.ts` 是五座固定站位（建築座標以 `siteToWorld` 轉世界）、招呼與儀式台詞的純函式，`npcModel.ts` 換服裝：頭部完全不動（保留原本的臉，底用髮型合適的角色：僧人 male-b 本來就光頭、神父 male-d、巫女 female-e），身體不用貼圖、每個頂點直接上服裝顏色（胯 `HIP` 以上上衣、以下褲子，原本是臉的膚色的〔手〕與 `SHOE` 以下的鞋子保留原色）——改色票的做法會讓相鄰的顏色漏到臉、衣服出現橫紋（使用者截圖），S50 合併後改成這樣；原本假設色票固定 8×4 格、衣服在固定幾格，實際不是，S50 合併時重寫）；`CityScene.placeNpcs` 用 S53 的 `resKit` 複製骨架、播 idle，掛郊區群組並在 `dropSuburbs` 釋放。靠近 3 單位轉向招呼、同一位冷卻 20 秒；`npcReact(kind, event)` 讓面板儀式觸發頭上泡泡，NPC 不進同步或受擊清單。
 - S50 收尾審查：祭司頭巾要高於 male-f 的髮型（`head` 局部座標頭頂約 y 0.33）；NPC 連打時只有最後一擊的計時器能把 😵 換成 💢。`dropSuburbs` 只釋放 NPC 自己複製的身體幾何與材質，頭部仍與居民模板共用；重建園區時重放髒東西並保留掃地進度，飛起的車用 `driving.air.y` 同步高度。掃地手感仍需真人本機驗收。
+
+- S92：vegetation.ts 產生共用竹叢／庭園樹幾何。S93：SkyBodies 可見日月星空獨立於陰影光源；weatherFx 落葉用獨立葉形貼圖，dispose 要一起釋放。
+
+- S93 落葉來源：CityScene.setLayout 將街景樹與教堂樹冠座標交給 WeatherFx.setLeafSources；只有附近樹冠可生成，既有粒子以世界座標飄落至來源地面。雨雪仍跟鏡頭，落葉不可回到整片天空撒點。
+
+- S93 落葉自然度：使用 InstancedMesh 雙面 PlaneGeometry 與 Lambert 葉形材質，每片獨立大小／角度／翻轉／出生延遲，instanceMatrix 每格更新；不使用永遠面向鏡頭的 Points。

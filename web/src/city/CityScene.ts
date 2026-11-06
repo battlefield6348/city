@@ -1,3 +1,5 @@
+import { SkyBodies } from './skyBodies';
+import { bambooGeometry } from './vegetation';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockControls.js';
@@ -1477,6 +1479,7 @@ export class CityScene {
   private bakedSeason: SeasonWeights | null = null;
   private weather: Weather = NO_WEATHER;
   private weatherFx = new WeatherFx();
+  private skyBodies = new SkyBodies();
   private nextSeasonCheck = 0;
   private layout: CityLayout | null = null;
   private hemi = new THREE.HemisphereLight();
@@ -1726,7 +1729,7 @@ export class CityScene {
     s.far = 400;
     this.scene.add(sun);
     this.scene.add(this.city);
-    this.scene.add(this.weatherFx.group);
+    this.scene.add(this.weatherFx.group, this.skyBodies.root);
     // 先建好 instance 顏色：第一次畫之後才建的話，材質已經照「沒有 instance 顏色」編譯了
     this.skids.setColorAt(0, SKID_COLOR);
     this.skids.count = 0;
@@ -2365,6 +2368,10 @@ export class CityScene {
     this.propBoxes.push(...siteBoxes(suburbs, PLAYER_RADIUS));
     this.driveBoxes.push(...siteBoxes(suburbs, 0, 'drive'));
     this.placeSuburbs();
+    this.weatherFx.setLeafSources([
+      ...decorSpots(layout).filter(p => p.kind !== 'planter').map(p => ({ x: p.x, z: p.z, ground: PLATE_TOP, height: p.kind === 'tree-large' ? 1.5 : 0.85, radius: 0.25 })),
+      ...suburbs.plazas.flatMap(plaza => ((plaza.decor.churchTrees ?? []) as Point[]).map(p => ({ x: p.x, z: p.z, ground: plaza.y, height: 2.5, radius: 0.7 })))
+    ]);
     this.placeShotProps(layout);
     this.placeHeli(layout);
     this.placePlane();
@@ -5976,7 +5983,7 @@ export class CityScene {
     });
   }
 
-  // 森林（樹幹加兩層圓錐的針葉樹）、竹林（一叢幾根細長的竹竿加頂上一團葉）：每座固定種子撒點，InstancedMesh，只是畫的不擋人車
+  // 森林（樹幹加兩層圓錐的針葉樹）、竹林（帶竹節與分層細葉的竹叢）：每座固定種子撒點，InstancedMesh，只是畫的不擋人車
   private plants(s: Suburbs, z: Plaza, kind: 'forest' | 'bamboo', night: boolean): THREE.Group {
     const out = new THREE.Group();
     const forest = kind === 'forest';
@@ -5990,8 +5997,8 @@ export class CityScene {
           { geo: new THREE.ConeGeometry(0.4, 0.9, 7), mat: lambert(this.tone(night ? '#244429' : '#3a7d45', 'conifer')), y: 1.5, per: 1, spread: 0 }
         ]
       : [
-          { geo: new THREE.CylinderGeometry(0.025, 0.03, 2.2, 5), mat: lambert(this.tone(night ? '#4d5f2c' : '#8fae4a', 'conifer')), y: 1.1, per: 5, spread: 0.25 },
-          { geo: new THREE.SphereGeometry(0.35, 6, 4), mat: lambert(this.tone(night ? '#2d4a24' : '#5f9a3e', 'conifer')), y: 2.15, per: 1, spread: 0 }
+          { geo: bambooGeometry(false), mat: lambert(this.tone(night ? '#4d5f2c' : '#8fae4a', 'conifer')), y: 0, per: 1, spread: 0 },
+          { geo: bambooGeometry(true), mat: lambert(this.tone(night ? '#2d4a24' : '#5f9a3e', 'conifer')), y: 0, per: 1, spread: 0 }
         ];
     let r = 7;
     const rand = () => ((r = (Math.imul(r, 1664525) + 1013904223) >>> 0) / 2 ** 32);
@@ -7838,6 +7845,7 @@ export class CityScene {
     this.disposed = true;
     this.scene.remove(this.weatherFx.group);
     this.weatherFx.dispose();
+    this.skyBodies.dispose();
     if (this.models) disposeModels(this.models);
     if (this.decorKit) disposeKit(this.decorKit);
     if (this.snackKit) disposeKit(this.snackKit);
@@ -9605,6 +9613,7 @@ export class CityScene {
     this.updateCarHint();
     this.updateTowerHint();
     this.weatherFx.update(dt, this.camera, this.weather, this.timeMix);
+    this.skyBodies.update(this.camera, this.clockMinute(), seasonEnv(this.seasonNow()).daylight!, this.atm.night, Math.max(this.weather.rain, this.weather.snow * 0.6), this.timeMix);
     this.renderer.render(this.scene, this.camera);
     this.labels.render(this.scene, this.camera);
     this.frames++;

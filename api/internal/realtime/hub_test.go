@@ -376,3 +376,20 @@ func TestCityRateLimit(t *testing.T) {
 		t.Fatalf("一口氣送 100 則應只轉發約 %d 則，實際 %d", realtime.CityBurst, got)
 	}
 }
+
+// 離開城市頁要立即通知其他人，不依賴限流的 off 狀態或五秒逾時。
+func TestCityLeaveNotifiesPeers(t *testing.T) {
+	e := testutil.NewEnv(t, "realtime")
+	e.SeedUser("leave", "pass", user.RoleMember)
+	srv := httptest.NewServer(e.R)
+	defer srv.Close()
+	token := e.Login("leave", "pass")
+	a, aID := authed(t, srv, token)
+	b, _ := authed(t, srv, token)
+	joinCity(t, a)
+	joinCity(t, b, a)
+	a.WriteJSON(map[string]string{"type": "city-leave"})
+	if ev, err := read(t, b); err != nil || ev.Type != "left" || ev.From != aID {
+		t.Fatalf("離開城市頁應立即收到 left，實際 %+v %v", ev, err)
+	}
+}

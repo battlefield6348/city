@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import IssueSectionHeading from './IssueSectionHeading.vue';
 import { computed, h, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
@@ -601,10 +602,11 @@ async function remove() {
 
         <div class="primary-content">
           <section>
-            <n-space justify="space-between" align="center">
-              <h4>描述</h4>
-              <n-button v-if="!editingDescription && auth.canEdit" size="tiny" @click="startEditDescription">編輯</n-button>
-            </n-space>
+            <issue-section-heading title="描述">
+              <template #action>
+                <n-button v-if="!editingDescription && auth.canEdit" size="tiny" quaternary @click="startEditDescription">編輯</n-button>
+              </template>
+            </issue-section-heading>
             <template v-if="editingDescription">
               <n-input
                 v-model:value="descriptionDraft"
@@ -623,11 +625,12 @@ async function remove() {
             <n-empty v-else description="沒有描述" size="small" :class="{ 'click-to-edit': auth.canEdit }" @click="clickDescription" />
           </section>
 
-          <section v-if="issue.children.length || canAddChild">
-            <div class="child-head">
-              <h4>{{ issue.type === 'epic' ? '底下的單' : '子任務' }}（{{ issue.children.length }}）</h4>
-              <n-button v-if="canAddChild" size="tiny" quaternary data-testid="add-child" @click="openChildCreate">＋ 新增{{ issue.type === 'epic' ? '單' : '子任務' }}</n-button>
-            </div>
+          <section v-if="issue.children.length || canAddChild" class="child-section" :class="{ 'child-section--empty': !issue.children.length }">
+            <issue-section-heading :title="issue.type === 'epic' ? '底下的單' : '子任務'" :count="issue.children.length">
+              <template #action>
+                <n-button v-if="canAddChild" size="tiny" quaternary data-testid="add-child" @click="openChildCreate">＋ 新增{{ issue.type === 'epic' ? '單' : '子任務' }}</n-button>
+              </template>
+            </issue-section-heading>
             <n-alert v-if="childPoints" :type="childPoints.matches ? 'success' : 'warning'" :show-icon="false" class="child-points" data-testid="child-points">
               子任務合計 {{ childPoints.total }} 點／本單 {{ issue.story_points ?? '未估' }}{{ childPoints.matches ? '' : '，對不上' }}
             </n-alert>
@@ -638,7 +641,9 @@ async function remove() {
             </div>
           </section>
 
-          <issue-attachments :issue-key="issue.key" :refresh="refreshSeq + attachmentsSeq" @preview="(id) => (viewerId = id)" />
+          <section class="attachment-section">
+            <issue-attachments :issue-key="issue.key" :refresh="refreshSeq + attachmentsSeq" @preview="(id) => (viewerId = id)" />
+          </section>
 
           <section>
             <h4>關聯</h4>
@@ -866,8 +871,7 @@ h4 {
 .child-points {
   margin-bottom: 8px;
 }
-.child-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-.child-head h4 { margin: 0; }
+.child-section--empty :deep(.issue-section-heading) { margin-bottom: 0; }
 .row {
   display: flex;
   gap: 8px;

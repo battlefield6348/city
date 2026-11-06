@@ -98,3 +98,7 @@
 ## 與上層的關係
 
 由 `views/IssueListView.vue`、`BoardView.vue`、`BacklogView.vue`、`CityView.vue` 的 `n-drawer` 及 `IssueFullView.vue` 共用；全頁面連結可直接開啟。
+
+- S94：IssueAttachments 非圖片使用文件圖示與副檔名，檔名／格式大小兩行，右側「⋯」內下載及權限控制的刪除；預覽與下載流程沿用。
+
+- S94：IssueSectionHeading 統一描述／子任務／附件標題列，28px 最低高度、8px 底距、相同字重與右側 action 插槽；動作按鈕統一 tiny quaternary。

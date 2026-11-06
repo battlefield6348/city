@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 import type { Weather } from './season';
 
-// 下雨、下雪、落葉（S85）：跟著鏡頭的一個方盒，裡面的粒子一直往下掉、掉到底從頂端重來，所以不用鋪滿整座城市。
+// 雨雪（S85）在跟著鏡頭的方盒中循環；落葉（S93）只從實際樹冠生成，保存世界座標落向地面。
 // 強度（0～1）決定畫幾顆（`setDrawRange`）與雨的透明度；整組在 `scene` 裡（不在 city 群組，重建城市不動它）。
 
 /** 方盒的大小（世界單位，1 單位約 3.75 公尺）：鏡頭在正中間，水平 ±`W/2`、高 `H`。 */
@@ -15,7 +15,7 @@ const LEAF_COUNT = 260;
 const RAIN_LEN = 0.55;
 const RAIN_SPEED = 14;
 const SNOW_SPEED = 1.1;
-const LEAF_SPEED = 0.85;
+const LEAF_SPEED = 0.3; // 輕緩飄落：2.5 高的樹冠約 8 秒落地
 const LEAF_COLORS = ['#e0842a', '#c8452a', '#e6b83a', '#b8602a'];
 
 // 固定種子：同一組粒子（不隨機到每次不同，測試與截圖才穩定）
@@ -37,17 +37,42 @@ function softDot() {
   return new THREE.CanvasTexture(c);
 }
 
+function leafTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath(); ctx.moveTo(13, 52);
+  ctx.bezierCurveTo(4, 25, 25, 12, 53, 7);
+  ctx.bezierCurveTo(54, 34, 38, 56, 13, 52); ctx.fill();
+  ctx.strokeStyle = '#7c715a'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(7, 59); ctx.lineTo(45, 17);
+  ctx.moveTo(23, 41); ctx.lineTo(18, 28);
+  ctx.moveTo(30, 33); ctx.lineTo(43, 35); ctx.stroke();
+  return new THREE.CanvasTexture(canvas);
+}
+
+export interface LeafSource { x: number; z: number; ground: number; height: number; radius: number }
+
 export class WeatherFx {
+  private trees: LeafSource[] = [];
+  private falling = Array.from({ length: LEAF_COUNT }, () => ({ active: false, x: 0, y: 0, z: 0, ground: 0, age: 0, cycle: 0 }));
+  setLeafSources(trees: LeafSource[]) {
+    this.trees = trees;
+    for (const leaf of this.falling) leaf.active = false;
+  }
   readonly group = new THREE.Group();
   private t = 0;
   private dot = softDot();
+  private leafMap = leafTexture();
 
   private snowSeed = new Float32Array(SNOW_COUNT * 4); // x、z、y 起點、飄動相位
   private snow: THREE.Points;
   private rainSeed = new Float32Array(RAIN_COUNT * 3);
   private rain: THREE.LineSegments;
   private leafSeed = new Float32Array(LEAF_COUNT * 4);
-  private leaves: THREE.Points;
+  private leaves: THREE.InstancedMesh;
+  private leafTransform = new THREE.Object3D();
 
   constructor() {
     const rnd = lcg(20261104);
@@ -65,15 +90,14 @@ export class WeatherFx {
     const rainGeo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(RAIN_COUNT * 6), 3));
     this.rain = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: '#c3d8ea', transparent: true, opacity: 0.45, depthWrite: false }));
 
-    const leafGeo = pointsGeo(LEAF_COUNT);
-    const colors = new Float32Array(LEAF_COUNT * 3);
-    const c = new THREE.Color();
-    for (let i = 0; i < LEAF_COUNT; i++) {
-      c.set(LEAF_COLORS[i % LEAF_COLORS.length]!);
-      colors.set([c.r, c.g, c.b], i * 3);
-    }
-    leafGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    this.leaves = new THREE.Points(leafGeo, new THREE.PointsMaterial({ size: 0.22, vertexColors: true, map: this.dot, transparent: true, depthWrite: false, sizeAttenuation: true }));
+    this.leaves = new THREE.InstancedMesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshLambertMaterial({ map: this.leafMap, alphaTest: 0.25, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+      LEAF_COUNT
+    );
+    this.leaves.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    const color = new THREE.Color();
+    for (let i = 0; i < LEAF_COUNT; i++) this.leaves.setColorAt(i, color.set(LEAF_COLORS[i % LEAF_COLORS.length]!));
 
     for (const o of [this.snow, this.rain, this.leaves]) {
       o.frustumCulled = false; // 位置每格都在變，包圍球只在第一次算
@@ -126,19 +150,50 @@ export class WeatherFx {
       (this.rain.material as THREE.LineBasicMaterial).opacity = 0.25 + 0.3 * Math.min(1, rain);
     }
 
+    const nearby = this.trees.filter(tree => Math.hypot(tree.x - camera.position.x, tree.z - camera.position.z) < W / 2);
     this.leaves.visible = leaves > 0.01;
-    if (this.leaves.visible) {
-      const n = Math.floor(LEAF_COUNT * Math.min(1, leaves));
-      const p = this.leaves.geometry.getAttribute('position') as THREE.BufferAttribute;
-      for (let i = 0; i < n; i++) {
-        const o = i * 4;
-        const phase = this.leafSeed[o + 3]!;
-        const y = (((this.leafSeed[o + 2]! - this.t * LEAF_SPEED) % H) + H) % H;
-        p.setXYZ(i, this.leafSeed[o]! + Math.sin(this.t * 0.9 + phase) * 1.4, y, this.leafSeed[o + 1]! + Math.cos(this.t * 0.7 + phase) * 1.2);
+    const activeEnd = this.falling.reduce((end, leaf, i) => leaf.active ? i + 1 : end, 0);
+    const n = Math.min(Math.floor(LEAF_COUNT * Math.min(1, leaves)), Math.max(nearby.length * 6, activeEnd));
+    const transform = this.leafTransform;
+    for (let i = 0; i < LEAF_COUNT; i++) {
+      const leaf = this.falling[i]!;
+      if (i >= n) { leaf.active = false; continue; }
+      const phase = this.leafSeed[i * 4 + 3]!;
+      if (!leaf.active && nearby.length) {
+        const source = nearby[i % nearby.length]!;
+        leaf.cycle++;
+        const angle = phase + i * 2.4 + leaf.cycle * 1.7;
+        leaf.x = source.x + Math.cos(angle) * source.radius * 0.7;
+        leaf.z = source.z + Math.sin(angle) * source.radius * 0.7;
+        leaf.y = source.ground + source.height - (0.15 + 0.15 * Math.sin(angle));
+        leaf.ground = source.ground;
+        // 分散開始時間，避免整片樹冠同時灑下。
+        leaf.age = -(0.5 + ((this.leafSeed[i * 4 + 2]! / H + leaf.cycle * 0.37) % 1) * 5);
+        leaf.active = true;
       }
-      p.needsUpdate = true;
-      this.leaves.geometry.setDrawRange(0, n);
+      if (leaf.active) {
+        leaf.age += dt;
+        if (leaf.age >= 0) {
+          leaf.y -= dt * LEAF_SPEED * (0.8 + 0.35 * (0.5 + 0.5 * Math.sin(phase)));
+          leaf.x += Math.sin(leaf.age * 1.2 + phase) * dt * 0.14;
+          leaf.z += Math.cos(leaf.age * 0.9 + phase) * dt * 0.12;
+          if (leaf.y <= leaf.ground) leaf.active = false;
+        }
+      }
+      const visible = leaf.active && leaf.age >= 0;
+      const size = 0.11 + (0.5 + Math.sin(phase) * 0.5) * 0.07;
+      transform.position.set(leaf.x - this.group.position.x, leaf.y - this.group.position.y, leaf.z - this.group.position.z);
+      transform.rotation.set(
+        phase + leaf.age * 0.65 + Math.sin(leaf.age * 1.1 + phase) * 0.45,
+        phase * 1.7 + leaf.age * (0.25 + Math.sin(phase) * 0.3),
+        phase * 2 + Math.sin(leaf.age * 0.8 + phase) * 0.55
+      );
+      transform.scale.setScalar(visible ? size : 0);
+      transform.updateMatrix();
+      this.leaves.setMatrixAt(i, transform.matrix);
     }
+    this.leaves.instanceMatrix.needsUpdate = true;
+    this.leaves.count = n;
   }
 
   dispose() {
@@ -146,6 +201,8 @@ export class WeatherFx {
       o.geometry.dispose();
       (o.material as THREE.Material).dispose();
     }
+    this.leaves.dispose();
     this.dot.dispose();
+    this.leafMap.dispose();
   }
 }

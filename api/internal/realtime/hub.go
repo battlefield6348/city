@@ -118,10 +118,12 @@ func (h *Hub) add(c *client) {
 	h.mu.Unlock()
 }
 
-func (h *Hub) setInCity(c *client, in bool) {
+func (h *Hub) setInCity(c *client, in bool) bool {
 	h.mu.Lock()
+	changed := c.inCity != in
 	c.inCity = in
 	h.mu.Unlock()
+	return changed
 }
 
 func (h *Hub) remove(c *client) {
@@ -214,7 +216,9 @@ func (h *Hub) Handler(authenticate Authenticator) gin.HandlerFunc {
 					continue
 				}
 				if msg.Type == "city-leave" {
-					h.setInCity(cl, false)
+					if h.setInCity(cl, false) {
+						h.publishExcept(Event{Type: "left", From: cl.id}, cl)
+					}
 					continue
 				}
 				// 只轉發物件；不合格的略過、不斷線。伺服器不解讀內容，前端要當成不可信的資料
