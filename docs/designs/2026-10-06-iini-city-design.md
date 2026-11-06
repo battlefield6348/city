@@ -1706,4 +1706,5 @@ S96 審查修正：
 - pointercancel 改接 onPointerCancel，只收瞄準與蓄力，不再像失焦那樣放開 WASD。
 - 「長按蓄力」提示在直升機、飛機、列車上隱藏，條件與武器標籤一致。
 - 驗證：510 項前端測試與建置通過；Chromium 注入流程確認按住 1.35 秒不投不扣彈、放開投一顆扣一發、聖地左鍵拍 NPC 不蓄力、pointercancel 取消蓄力且 W 仍按著、下車取消蓄力，無頁面錯誤（僅合成 pointercancel 讓 OrbitControls 釋放不存在的 capture，屬測試產物）。
-- 未處理：蓄力中按 Esc 後放開左鍵會被 onUp 重新鎖游標，舊版步槍按住時也一樣，屬既有行為，另案處理。蓄力期間每幀發 charge 讓 CityView 重繪最多 1.2 秒，影響小，暫不節流。
+- Esc 不再被鎖回（使用者決定併入 S96）：按住左鍵時按 Esc 放開游標，放開左鍵時 onUp 原本會 lockPointer 鎖回，舊版步槍按住時也一樣。onDown 記 `downLocked`，onUp 只在按下時也沒鎖才鎖定，沒鎖時點畫面照舊鎖定。驗證：Chromium 注入事件確認中途 Esc 不鎖回也不投出、沒鎖時點擊照舊鎖定、正常投擲不重鎖，559 項前端測試通過。
+- 未處理：蓄力期間每幀發 charge 讓 CityView 重繪最多 1.2 秒，影響小，暫不節流。

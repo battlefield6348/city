@@ -177,4 +177,4 @@
 
 - S93 落葉自然度：使用 InstancedMesh 雙面 PlaneGeometry 與 Lambert 葉形材質，每片獨立大小／角度／翻轉／出生延遲，instanceMatrix 每格更新；不使用永遠面向鏡頭的 Points。
 
-- S96：grenadeCharge.ts 定義 1.2 秒蓄滿與投擲初速，CityScene 左鍵放開才投手榴彈；cancelGrenade 接 stopAiming／換槍／選盤／換彈／pointercancel／下車（getOut、leaveRide；上車走 toggleCar 的 stopAiming），不能在取消時投出。pointercancel 走 onPointerCancel 只收瞄準、不像 onBlur 清 WASD。不能攻擊時（聖地）左鍵照舊走 attack 拍 NPC，不蓄力。charge 事件只驅動本地 HUD，myShots 沿用投出初速同步。
+- S96：grenadeCharge.ts 定義 1.2 秒蓄滿與投擲初速，CityScene 左鍵放開才投手榴彈；cancelGrenade 接 stopAiming／換槍／選盤／換彈／pointercancel／下車（getOut、leaveRide；上車走 toggleCar 的 stopAiming），不能在取消時投出。pointercancel 走 onPointerCancel 只收瞄準、不像 onBlur 清 WASD。不能攻擊時（聖地）左鍵照舊走 attack 拍 NPC，不蓄力。onDown 記 `downLocked`：按下時鎖著、放開時沒鎖（按住中按了 Esc）時 onUp 不 lockPointer。charge 事件只驅動本地 HUD，myShots 沿用投出初速同步。
