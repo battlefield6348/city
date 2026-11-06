@@ -181,3 +181,4 @@
 
 - S96：grenadeCharge.ts 定義 1.2 秒蓄滿與投擲初速，CityScene 左鍵放開才投手榴彈；cancelGrenade 接 stopAiming／換槍／選盤／換彈／pointercancel／下車（getOut、leaveRide；上車走 toggleCar 的 stopAiming），不能在取消時投出。pointercancel 走 onPointerCancel 只收瞄準、不像 onBlur 清 WASD。不能攻擊時（聖地）左鍵照舊走 attack 拍 NPC，不蓄力。onDown 記 `downLocked`：按下時鎖著、放開時沒鎖（按住中按了 Esc）時 onUp 不 lockPointer。charge 事件只驅動本地 HUD，myShots 沿用投出初速同步。
 - 同車共犯（S106，`wanted.ts` 的 `shareStars`）：載具上的狀態多送 `ws` 星星，`crewStars` 找同一台的人（當乘客：駕駛＋其他乘客；自己開：`ride === connId` 的乘客），剛同車或對方加星才跟、消星不跟（不然互相抄消不掉）。乘客的駕駛不開了就 `leaveRide`；機車騎士死了（`riding.moto` 且對方 `die`）後座跟著 `die`
+- 乘客往上瞄與第一人稱車內（S108）：`followHeli` 在 pitch 負時看的點往上抬（`LOOK_UP_MAX`），乘客 `RIDE_PITCH`、停手不轉回；`makeCockpit` 的 `dial` 做錶（錶面朝 −z，從駕駛看 `rotation.z` 反著轉），`needles` 照車速轉；`driverView` 照 `d.lean` 傾車內與鏡頭（同 `placeSeated` 的 XYZ）

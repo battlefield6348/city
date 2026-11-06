@@ -310,6 +310,10 @@ const HELI_EXIT = 0.6; // 下機站到機身左邊多遠
 // 追機鏡頭：在機尾後多遠（distance）、多高（height），離地面、屋頂至少 floor，看向機頭前 ahead、高 lookY 的地方
 const HELI_CAM = { distance: 3.2, height: 1.3, floor: 0.15, ahead: 2, lookY: 0.3 };
 const ROTOR_SPEED = 28; // 旋翼轉速（弧度／秒）
+const RIDE_PITCH = [-0.75, 1.2] as const; // 當乘客：往上看到快正上方（打天上的直升機）
+const NEEDLE_KMH = 200; // 第一人稱錶的滿刻度
+const NEEDLE_ARC = 2.2; // 指針從正上方往左右各轉多少（弧度）
+const LOOK_UP_MAX = 1.2; // 往上看時看的點最多抬到幾度（弧度，約 69 度；鏡頭在後下方，準心實際仰角約 70～80 度）
 const HELI_PITCH = [-0.5, 1.2] as const; // 開直升機時滑鼠上下看的範圍（比開車大：飛在高處要看得到下面）
 const CAR_BOARD_SPEED = 0.5; // 別人的車慢到這個速度以下才上得去（當乘客）
 const PILLAR_EVERY = 5; // 高架橋墩的間距
@@ -1256,24 +1260,77 @@ function makeCockpit(scene: THREE.Scene) {
     mesh.renderOrder = order++;
     to.add(mesh);
   };
+  const glow = (color: string) => new THREE.MeshBasicMaterial({ color, depthTest: false, depthWrite: false }); // 儀表自己發亮，晚上也看得到
+  const chrome = mat('#b9bec6');
+  // 斜的圓柱（從 a 到 b）：龍頭、前叉、後照鏡桿
+  const rod = (to: THREE.Object3D, r: number, m: THREE.Material, a: THREE.Vector3, b: THREE.Vector3) => {
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, a.distanceTo(b), 8), m);
+    mesh.position.copy(a).add(b).multiplyScalar(0.5);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+    mesh.renderOrder = order++;
+    to.add(mesh);
+  };
+  const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  // 錶：深色錶面、發亮的外圈、紅色指針；tilt 是錶面往後仰多少（0 是直立朝駕駛）
+  const dial = (to: THREE.Object3D, r: number, ring: string, x: number, y: number, z: number, tilt: number) => {
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    g.rotation.x = -tilt;
+    const part = (geo: THREE.BufferGeometry, m: THREE.Material, dz: number, rz = 0) => {
+      const mesh = new THREE.Mesh(geo, m);
+      mesh.position.z = dz;
+      mesh.rotation.z = rz;
+      mesh.renderOrder = order++;
+      g.add(mesh);
+    };
+    part(new THREE.CircleGeometry(r, 20).rotateY(Math.PI), glow('#16202b'), 0); // 錶面朝 −z（朝駕駛）
+    part(new THREE.RingGeometry(r * 0.82, r, 20).rotateY(Math.PI), glow(ring), -0.001);
+    part(new THREE.PlaneGeometry(r * 0.1, r * 0.75).translate(0, r * 0.3, 0).rotateY(Math.PI), glow('#ff4a3a'), -0.002); // 指針（driverView 照車速轉）
+    to.add(g);
+    needles.push(g.children[g.children.length - 1]!);
+  };
+  const needles: THREE.Object3D[] = []; // 汽車時速、轉速，機車時速、轉速
+  // 照「後加的蓋先加的」：遠的先加、近的後加
   const car = new THREE.Group();
   // 位置照寬螢幕的垂直視角 45 度（walkFov）擺：上下各 22.5 度內才看得到
   add(car, new THREE.BoxGeometry(0.5, 0.04, 0.12), trim, 0, 0.24, 0.2); // 儀表板
-  add(car, new THREE.TorusGeometry(0.04, 0.006, 6, 20), black, CAR_SEAT.left, 0.235, 0.12, -0.5); // 方向盤：露上半圈
-  add(car, new THREE.BoxGeometry(0.08, 0.007, 0.007), black, CAR_SEAT.left, 0.235, 0.12, -0.5);
+  add(car, new THREE.BoxGeometry(0.11, 0.035, 0.05), mat('#3a3e46'), CAR_SEAT.left, 0.27, 0.19, -0.3); // 方向盤後面的儀表罩
+  for (const dx of [-0.024, 0.024]) dial(car, 0.015, dx < 0 ? '#8fd3ff' : '#ffc97a', CAR_SEAT.left + dx, 0.275, 0.165, 0.3); // 時速、轉速兩個錶
+  add(car, new THREE.BoxGeometry(0.065, 0.038, 0.005), glow('#142230'), -0.045, 0.265, 0.17, -0.35); // 中控螢幕（暗的）
   for (const x of [-0.2, 0.22]) add(car, new THREE.BoxGeometry(0.03, 0.2, 0.03), trim, x, 0.33, 0.3, -0.6); // A 柱，往後斜
   add(car, new THREE.BoxGeometry(0.46, 0.03, 0.05), trim, 0, 0.4, 0.3); // 擋風玻璃上緣
   add(car, new THREE.BoxGeometry(0.045, 0.015, 0.008), black, 0, 0.38, 0.29); // 後照鏡
+  add(car, new THREE.TorusGeometry(0.04, 0.006, 6, 20), black, CAR_SEAT.left, 0.235, 0.12, -0.5); // 方向盤：露上半圈
+  add(car, new THREE.BoxGeometry(0.08, 0.007, 0.007), black, CAR_SEAT.left, 0.235, 0.12, -0.5);
   const moto = new THREE.Group();
-  add(moto, new THREE.CylinderGeometry(0.008, 0.008, 0.3, 6), mat('#8a8f99'), 0, 0.34, 0.32, 0, Math.PI / 2); // 龍頭
-  for (const x of [-0.14, 0.14]) add(moto, new THREE.CylinderGeometry(0.012, 0.012, 0.05, 8), black, x, 0.34, 0.32, 0, Math.PI / 2); // 握把
-  add(moto, new THREE.CylinderGeometry(0.02, 0.02, 0.01, 16), black, 0, 0.345, 0.35, -1.1); // 碼表
-  add(moto, new THREE.CylinderGeometry(0.016, 0.016, 0.011, 16), mat('#9fd6ff'), 0, 0.346, 0.349, -1.1);
+  const body = mat('#2b2f36');
+  for (const x of [-0.045, 0.045]) rod(moto, 0.009, chrome, v(x, 0.12, 0.5), v(x, 0.34, 0.37)); // 前叉
+  const cowl = new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), body); // 大燈罩（半球，圓的那面朝前）
+  cowl.position.set(0, 0.33, 0.4);
+  cowl.rotation.x = Math.PI / 2;
+  cowl.scale.set(1, 0.6, 0.7);
+  cowl.renderOrder = order++;
+  moto.add(cowl);
+  add(moto, new THREE.BoxGeometry(0.13, 0.05, 0.035), body, 0, 0.365, 0.36, -0.6); // 儀表座
+  dial(moto, 0.019, '#8fd3ff', -0.028, 0.385, 0.35, 0.7); // 時速錶
+  dial(moto, 0.014, '#ffc97a', 0.03, 0.383, 0.352, 0.7); // 轉速錶
+  for (const sx of [-1, 1]) {
+    rod(moto, 0.006, chrome, v(0, 0.35, 0.34), v(sx * 0.12, 0.36, 0.31)); // 龍頭往兩邊、往後掠
+    rod(moto, 0.003, chrome, v(sx * 0.11, 0.36, 0.32), v(sx * 0.17, 0.43, 0.35)); // 後照鏡桿（往外斜，鏡子在視野邊邊）
+    const mirror = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.005, 16), black);
+    mirror.position.set(sx * 0.18, 0.44, 0.355);
+    mirror.rotation.set(Math.PI / 2, 0, 0);
+    mirror.scale.set(1, 1, 0.6);
+    mirror.renderOrder = order++;
+    moto.add(mirror);
+    rod(moto, 0.003, chrome, v(sx * 0.1, 0.362, 0.32), v(sx * 0.15, 0.36, 0.33)); // 煞車拉桿
+    rod(moto, 0.011, black, v(sx * 0.12, 0.36, 0.31), v(sx * 0.165, 0.362, 0.3)); // 握把
+  }
   const root = new THREE.Group();
   root.add(car, moto);
   root.visible = false;
   scene.add(root);
-  return { root, car, moto };
+  return { root, car, moto, needles };
 } // 騎士、後座的腳底離路面多高（坐姿動作的原點在腳底）
 const PILLION_BACK = 0.14; // 後座比騎士往後多少
 const PARKED_LEAN = -0.15; // 停著的摩托車用側柱往左斜
@@ -3658,21 +3715,28 @@ export class CityScene {
   // 開車第一人稱（2026-11-06 使用者要求，V 切換）：鏡頭在駕駛座頭的位置，看的方向照車頭（加上滑鼠轉的 yaw、pitch）；騎機車時藏起自己
   private driverView(d: NonNullable<CityScene['driving']>, pos: THREE.Vector3, dir: THREE.Vector3, moto: boolean) {
     const seat = moto ? MOTO_SEAT : CAR_SEAT;
-    const f = new THREE.Vector3(Math.sin(d.state.heading), 0, Math.cos(d.state.heading));
-    const left = new THREE.Vector3(f.z, 0, -f.x);
-    const head = pos.clone().addScaledVector(f, seat.fwd).addScaledVector(left, seat.left);
-    head.y = pos.y - EYE_HEIGHT + seat.up;
-    this.camera.position.copy(head);
-    const look = head.clone().addScaledVector(dir, Math.cos(d.pitch));
-    look.y -= Math.sin(d.pitch);
-    this.camera.lookAt(look);
     if (moto && this.avatar) this.avatar.root.visible = false;
     const c = (this.cockpit ??= makeCockpit(this.scene));
     c.root.visible = true;
     c.car.visible = !moto;
     c.moto.visible = moto;
+    // 機車轉彎人車一起往內傾（同 seatAvatar 的 placeSeated：XYZ 先繞前後軸傾 lean，再轉到車頭方向）；汽車 lean 是 0
+    const tilt = moto ? d.lean : 0;
     c.root.position.set(pos.x, pos.y - EYE_HEIGHT, pos.z);
-    c.root.rotation.set(0, d.state.heading, 0);
+    c.root.rotation.set(0, d.state.heading, tilt);
+    c.root.updateMatrixWorld();
+    const head = c.root.localToWorld(new THREE.Vector3(seat.left, seat.up, seat.fwd));
+    this.camera.position.copy(head);
+    const look = head.clone().addScaledVector(dir, Math.cos(d.pitch));
+    look.y -= Math.sin(d.pitch);
+    this.camera.lookAt(look);
+    this.camera.rotateZ(-tilt); // 鏡頭的 z 朝後，繞前後軸傾 tilt 是 rotateZ(−tilt)
+    // 指針照車速轉（左下 0 → 右下滿刻度）；轉速跟著車速、每 1/4 換一檔掉回去
+    const k = Math.min(1, (Math.abs(d.state.speed) * KMH) / NEEDLE_KMH);
+    const rpm = Math.min(1, 0.15 + ((k * 4) % 1) * 0.8);
+    const [sp, rp] = moto ? [c.needles[2]!, c.needles[3]!] : [c.needles[0]!, c.needles[1]!];
+    sp.rotation.z = -NEEDLE_ARC * (0.5 - k) * 2; // 錶面朝駕駛（−z），從駕駛看 rotation.z 是反過來轉
+    rp.rotation.z = -NEEDLE_ARC * (0.5 - rpm) * 2;
     this.updateSigns();
   }
 
@@ -4662,7 +4726,7 @@ export class CityScene {
     this.eye.set(s.x, s.y + EYE_HEIGHT, s.z);
     const l = this.heliLook;
     l.idle += dt;
-    if (l.idle > CHASE_RECENTER_DELAY) {
+    if (l.idle > CHASE_RECENTER_DELAY && !this.riding) { // 當乘客不轉回去：瞄著天上停手，鏡頭不能自己往下掉
       const k = Math.max(0, 1 - CHASE_RECENTER * dt);
       l.yaw = Math.atan2(Math.sin(l.yaw), Math.cos(l.yaw)) * k;
       l.pitch *= k;
@@ -4671,7 +4735,9 @@ export class CityScene {
     const want = new THREE.Vector3(s.x, s.y + cam.height + cam.distance * Math.sin(l.pitch), s.z).addScaledVector(f, -cam.distance * Math.cos(l.pitch));
     want.y = Math.max(want.y, this.heliFloor(want) + cam.floor); // 往上看時鏡頭不鑽進地面、屋頂
     this.camera.position.lerp(want, Math.min(1, dt * CHASE_FOLLOW));
-    this.camera.lookAt(s.x + f.x * cam.ahead, s.y + cam.lookY, s.z + f.z * cam.ahead);
+    // 滑鼠往上推（pitch 負）：鏡頭壓低之外，看的點也往上抬（2026-11-06 使用者要求乘客打得到頭上的直升機；子彈照準心）
+    const up = Math.tan(Math.min(LOOK_UP_MAX, Math.max(0, -l.pitch) * 2)) * cam.ahead;
+    this.camera.lookAt(s.x + f.x * cam.ahead, s.y + cam.lookY + up, s.z + f.z * cam.ahead);
     this.updateSigns();
   }
 
@@ -7278,7 +7344,7 @@ export class CityScene {
     const d = this.driving ?? (this.aboard ? this.heliLook : null);
     if (!d || !this.look.isLocked || this.paused || this.wheel) return; // 選盤開著時滑鼠是選格子
     d.yaw -= e.movementX * 0.002;
-    const [lo, hi] = this.aboard ? HELI_PITCH : CHASE_PITCH;
+    const [lo, hi] = this.riding ? RIDE_PITCH : this.aboard ? HELI_PITCH : CHASE_PITCH;
     d.pitch = THREE.MathUtils.clamp(d.pitch + e.movementY * 0.002, lo, hi);
     d.idle = 0;
   };
