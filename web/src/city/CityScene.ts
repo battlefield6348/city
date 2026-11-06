@@ -3290,10 +3290,14 @@ export class CityScene {
     const tr = this.traffic?.state;
     const best = this.nearestCar();
     if (!tr || !best) return;
-    const p = carPose(tr, best);
+    if (!best.free) this.crime('carjack'); // 從車流搶車（停著的不算，S56）
+    this.takeCar(tr, best, carPose(tr, best));
+  }
+
+  // 開走這台車、停在 p（F 上車；賽車中死掉在檢查點換一台也用）
+  private takeCar(tr: Traffic, best: Car, p: { x: number; z: number; heading: number }) {
     // 從車流搶走的補一台同款的（路上車數不變）；搶停著的不補。每款車的 InstancedMesh 數量固定，所以車重畫
     // 不是主機時由主機移掉這台、補車
-    if (!best.free) this.crime('carjack'); // 從車流搶車（停著的不算，S56）
     if (!this.trafficHost) this.trafficEvents.push({ k: 'take', i: best.id! });
     else if (!best.free && addCar(tr, best.variant)) this.redrawCars();
     best.free = { ...p };
@@ -4032,6 +4036,7 @@ export class CityScene {
     this.camera.lookAt(body.x, body.y + 0.15, body.z);
     if (this.dead! < DEATH_SECONDS) return;
     this.revive();
+    if (this.raceRespawn()) return;
     const p = sidewalkSpot(this.eye, this.layout!, this.walkBoxes, this.walkArea!);
     this.eye.x = p.x;
     this.eye.z = p.z;
@@ -4657,6 +4662,7 @@ export class CityScene {
 
   private dieInCar(kill: Kill) {
     const car = this.driving!.car;
+    if (this.race) this.race.variant = car.variant; // 重生換同款（raceRespawn）
     car.burnt = true;
     car.flats = 15;
     this.getOut(false, false);
@@ -6342,7 +6348,7 @@ export class CityScene {
   private lapPrev: Point | null = null;
   private gatesCache: { s: Suburbs; gates: Gate[][] } | null = null; // 照郊區算一次（重建城市會換郊區）
   // 多人競賽（S88-4）：車是自己開來的那台；goAt 開跑時間（performance.now 毫秒）、laps 要跑幾圈、finish 跑完的總時間
-  private race: { track: number; goAt: number; laps: number; lap: Lap | null; finish: number | null } | null = null;
+  private race: { track: number; goAt: number; laps: number; lap: Lap | null; finish: number | null; variant?: number } | null = null;
 
   private trackGates(s: Suburbs) {
     if (this.gatesCache?.s !== s) this.gatesCache = { s, gates: s.tracks.map(gatesOf) };
@@ -6387,6 +6393,22 @@ export class CityScene {
     const r = this.race;
     if (!r) return null;
     return { laps: Math.min(r.lap?.laps.length ?? 0, r.laps), gate: r.lap ? Math.max(0, (r.lap.next || GATES) - 1) : 0, finish: r.finish };
+  }
+
+  // 比賽中死掉（2026-11-06 使用者要求）：不回城裡，在最後過的檢查點換一台同款的車接著跑（從車流挑，沒同款就隨便一台）
+  private raceRespawn() {
+    const r = this.race;
+    const tr = this.traffic?.state;
+    if (!r || r.finish !== null || !tr || !this.suburbs) return false;
+    const cars = tr.cars.filter((c) => !c.burnt && !c.free);
+    const car = cars.find((c) => c.variant === r.variant) ?? cars[0];
+    if (!car) return false;
+    const gates = this.trackGates(this.suburbs)[r.track]!;
+    const g = gates[r.lap ? (r.lap.next + GATES - 1) % GATES : 0]!;
+    this.takeCar(tr, car, g);
+    this.eye.y = this.groundAt(g, 0) + EYE_HEIGHT;
+    this.lapPrev = null; // 移過去那一步不算經過檢查點
+    return true;
   }
 
   /** 比賽結束或退出（S88-4）：收掉比賽狀態，車留在原地。 */
