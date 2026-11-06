@@ -1504,6 +1504,8 @@ export class CityScene {
   private frame = 0;
   private resizeObserver: ResizeObserver;
   private downAt = { x: 0, y: 0 };
+  // 左鍵按下時游標是不是鎖著：按住中按 Esc 放開游標，放開左鍵時不再鎖回（S96）
+  private downLocked = false;
   // 行走：鎖定游標轉頭、按著的移動鍵、碰撞方框與邊界、進入前的俯瞰位置、正在飛的鏡頭
   private mode: CityMode = 'orbit';
   private look: PointerLockControls;
@@ -9620,6 +9622,7 @@ export class CityScene {
       return;
     }
     this.downAt = { x: e.clientX, y: e.clientY };
+    this.downLocked = this.look.isLocked;
     if (this.aiming()) this.aimButton(e.button, true);
   };
 
@@ -9681,7 +9684,8 @@ export class CityScene {
       // 暫停時（手機開著，沒有遮罩擋住畫面）點城市不鎖游標也不選建築，不然會在手機上面疊開詳細面板
       if (this.flight || this.paused) return;
       // 鎖著時左鍵是攻擊（S35，使用者決定；開單改按 E），按下時已經出手
-      if (!this.look.isLocked) this.lockPointer();
+      // 按下時鎖著、放開時沒鎖＝按住中按了 Esc，不要再鎖回去（S96）
+      if (!this.look.isLocked && !this.downLocked) this.lockPointer();
       return;
     }
     this.events.pick(this.pick(e)?.key ?? null);
