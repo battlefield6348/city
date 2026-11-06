@@ -8,12 +8,12 @@ import type { CityScene } from './CityScene';
 const props = defineProps<{ scene: CityScene | null }>();
 const emit = defineEmits<{ visible: [shown: boolean] }>();
 
-const MAX = 140; // 表上最大刻度（公里）；汽車極速約 100、摩托車約 110
+const MAX = 300; // 表上最大刻度（公里）；2026-11-06 起車子沒有極速（120 以後越來越慢），超過就停在最右邊、數字照實際顯示
 const SWEEP = 240; // 0 到 MAX 轉幾度，從左下到右下
 const R = 54;
 const angle = (kmh: number) => -SWEEP / 2 + (Math.min(kmh, MAX) / MAX) * SWEEP;
 const at = (deg: number, r: number) => ({ x: 70 + Math.sin((deg * Math.PI) / 180) * r, y: 70 - Math.cos((deg * Math.PI) / 180) * r });
-const TICKS = Array.from({ length: MAX / 10 + 1 }, (_, i) => i * 10).map((v) => ({ v, a: at(angle(v), R), b: at(angle(v), v % 20 ? R - 5 : R - 9), label: at(angle(v), R - 18) }));
+const TICKS = Array.from({ length: MAX / 20 + 1 }, (_, i) => i * 20).map((v) => ({ v, a: at(angle(v), R), b: at(angle(v), v % 40 ? R - 5 : R - 9), label: at(angle(v), R - 18) }));
 const start = at(-SWEEP / 2, R);
 const end = at(SWEEP / 2, R);
 const ARC = `M ${start.x} ${start.y} A ${R} ${R} 0 1 1 ${end.x} ${end.y}`;
@@ -47,7 +47,7 @@ onBeforeUnmount(() => cancelAnimationFrame(frame));
       <path :d="ARC" class="speedo-arc" />
       <g v-for="t in TICKS" :key="t.v">
         <line :x1="t.a.x" :y1="t.a.y" :x2="t.b.x" :y2="t.b.y" class="speedo-tick" />
-        <text v-if="t.v % 20 === 0" :x="t.label.x" :y="t.label.y + 3" class="speedo-label">{{ t.v }}</text>
+        <text v-if="t.v % 40 === 0" :x="t.label.x" :y="t.label.y + 3" class="speedo-label">{{ t.v }}</text>
       </g>
       <g ref="needle" transform="rotate(-120 70 70)">
         <line x1="70" y1="78" x2="70" y2="22" class="speedo-needle" />

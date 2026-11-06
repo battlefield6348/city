@@ -28,7 +28,7 @@ export const GHOST_SECONDS = 2;
 export const PATROLS = 2; // 城裡固定幾台警車（使用者決定：不管有沒有通緝都這幾台，比較不吃效能）
 /** 幾顆星要幾台警車追：1 星 1 台、2 星以上 PATROLS 台（3 星另外加直升機）。 */
 // 警車比你快（使用者要求追得上）：極速約時速 130（汽車 100、摩托車 110）、起步快一些
-export const POLICE_CAR: Handling = { ...CAR, top: 9.6, accel: 4 };
+export const POLICE_CAR: Handling = { ...CAR, top: 9.6, accel: 4, cap: 9.6 }; // 警車有極速（玩家的車 2026-11-06 起一直加速、越快越慢）
 
 export const cruisersFor = (stars: number) => Math.max(0, Math.min(PATROLS, stars));
 

@@ -8,9 +8,12 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), h
 export const CAR_RADIUS = 0.55; // 車流看前方障礙時把車當成多大的圓（寧可早點停）；碰撞照車身長方形算
 export const CAR_HALF_LEN = 0.6; // 車身長約 1.2、寬約 0.6
 export const CAR_HALF_W = 0.3;
-export const MAX_SPEED = 7.4; // 單位/秒，約時速 100 公里（S54 使用者要求；原本 14 約 189）
+export const MAX_SPEED = 7.4; // 爆胎時的上限照這個的比例算（FLAT_TOP）；2026-11-06 起車子沒有極速，見 accelAt
+const UNIT_KMH = 13.5; // 1 單位/秒 ≈ 時速 13.5 公里（METERS_PER_UNIT 3.75 × 3.6）
+export const QUICK_SPEED = 120 / UNIT_KMH; // 時速 120（約 8.9）：這之前加速度固定，汽車約 1 秒到
+const HIGH_ACCEL = 0.22; // 過了時速 120 的加速度是起步的幾成，再照 (QUICK_SPEED / 車速)^4 越快加得越慢（120→200 約 10 秒、200→250 再約 23 秒）
 export const REVERSE_SPEED = 3;
-const ACCEL = 2.5; // 起步的加速度；越快加得越慢（S33：像真的車慢慢起步；S54 極速降到時速 100 後從 5 降到 2.5，0 到最高速仍約 4 秒）
+const ACCEL = 9; // 起步到時速 120 的加速度（2026-11-06 使用者要求：0 到 120 約 1 秒，之後一直加速、越快加得越慢；原本 2.5、極速 100）
 const TURN_RATE = 2.2; // 弧度/秒（速度到 TURN_FULL 以上）
 const TURN_FULL = 3; // 低於這個速度轉得比較慢，停著不能原地轉
 
@@ -20,11 +23,12 @@ export interface Body {
   w: number;
 }
 export const CAR_BODY: Body = { len: CAR_HALF_LEN, w: CAR_HALF_W };
-/** 一種車怎麼開：車身、極速、起步加速度、轉向（弧度/秒）、低於哪個速度轉得比較慢。 */
+/** 一種車怎麼開：車身、爆胎時的上限基準 top、起步加速度、轉向（弧度/秒）、低於哪個速度轉得比較慢；cap 是真的極速（只有警車有，玩家的車一直加速）。 */
 export interface Handling {
   body: Body;
   top: number;
   accel: number;
+  cap?: number;
   turnRate: number;
   turnFull: number;
 }
@@ -34,7 +38,7 @@ export const CAR: Handling = { body: CAR_BODY, top: MAX_SPEED, accel: ACCEL, tur
 export const CAR_MODELS = ['sedan', 'taxi', 'suv', 'van', 'hatchback-sports', 'police', 'delivery', 'supercar'];
 export const MOTO_VARIANT = CAR_MODELS.length; // 摩托車排在所有汽車後面（車流只生汽車）
 // 極速約時速 110 公里（S54，原本 15）
-export const MOTO: Handling = { body: { len: 0.3, w: 0.12 }, top: 8.15, accel: 9, turnRate: 3.4, turnFull: 1.5 };
+export const MOTO: Handling = { body: { len: 0.3, w: 0.12 }, top: 8.15, accel: 10, turnRate: 3.4, turnFull: 1.5 };
 export const handlingOf = (variant: number) => (variant === MOTO_VARIANT ? MOTO : CAR);
 const LEAN = 0.05; // 摩托車轉彎傾斜：每（弧度/秒 × 單位/秒）傾斜幾弧度
 export const MAX_LEAN = 0.6;
@@ -43,7 +47,10 @@ export const MAX_LEAN = 0.6;
 export function lean(yawRate: number, speed: number): number {
   return clamp(-yawRate * speed * LEAN, -MAX_LEAN, MAX_LEAN);
 }
-const ACCEL_FADE = 0.05; // 每單位車速少幾成加速度
+/** 踩油門時的加速度：時速 120 以前固定，之後越快越小、但不會到 0（沒有極速）。 */
+export function accelAt(v: number, h: Handling): number {
+  return v < QUICK_SPEED ? h.accel : h.accel * HIGH_ACCEL * (QUICK_SPEED / v) ** 4;
+}
 const BRAKE = 16;
 const DRAG = 4; // 放開油門時每秒少多少
 export const KILL_SPEED = 1.5; // 撞到人時車速超過這個會撞死（約 20 公里/時；S33 使用者決定慢的只推開）
@@ -196,11 +203,13 @@ export function drive(
   const wobble = flat.wobble * Math.sin((input.t ?? 0) * WOBBLE_HZ * 2 * Math.PI);
   const steer = clamp(input.steer + flat.pull + wobble, -1, 1);
   let speed = s.speed;
+  // 上限：爆胎照 FLAT_TOP 的比例、警車有自己的極速，其他沒有
+  const cap = Math.min(h.cap ?? Infinity, input.flats ? flat.top : Infinity);
   if (handbrake) speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - HANDBRAKE * dt);
-  else if (input.throttle > 0) speed = speed < 0 ? Math.min(0, speed + BRAKE * dt) : Math.min(flat.top, speed + h.accel * (flat.top / h.top) * (1 - ACCEL_FADE * speed) * dt);
+  else if (input.throttle > 0) speed = speed < 0 ? Math.min(0, speed + BRAKE * dt) : Math.min(cap, speed + accelAt(speed, h) * (flat.top / h.top) * dt);
   else if (input.throttle < 0) speed = speed > 0 ? Math.max(0, speed - BRAKE * dt) : Math.max(-REVERSE_SPEED, speed - h.accel * dt);
   else speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - DRAG * dt);
-  if (speed > flat.top) speed = Math.max(flat.top, speed - BRAKE * dt); // 開很快時被打爆：慢慢掉到爆胎的最高速
+  if (speed > cap) speed = Math.max(cap, speed - BRAKE * dt); // 開很快時被打爆：慢慢掉到爆胎的最高速
   // 倒車時 speed 是負的，方向盤自然反過來；側滑中車身打橫、往前的速度很小，轉向改看整體速度。
   // 甩尾時方向照拉手煞車那一刻記下的 drift：車身轉過 90 度後 speed 變負，跟著 speed 的正負會把方向盤反過來，車頭每格左右抖
   const drift = handbrake ? (s.drift ?? (s.speed < 0 ? -1 : 1)) : undefined;

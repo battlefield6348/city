@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { CAR, CAR_HALF_LEN, KILL_SPEED, MAX_LEAN, MAX_SPEED, MOTO, REVERSE_SPEED, carBox, drive, knock, lean, rammed, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, flatEffect, touchesCar, type DriveState, type Pose, type Slide } from './drive';
+import { accelAt, CAR, CAR_HALF_LEN, QUICK_SPEED, KILL_SPEED, MAX_LEAN, MAX_SPEED, MOTO, REVERSE_SPEED, carBox, drive, knock, lean, rammed, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, flatEffect, touchesCar, type DriveState, type Pose, type Slide } from './drive';
 import type { Box } from './walk';
 
 const bounds: Box = { minX: -100, maxX: 100, minZ: -100, maxZ: 100 };
@@ -14,25 +14,49 @@ function hold(
   seconds: number,
   boxes: Box[] = [],
   others = [] as Pose[],
-  handbrake = false
+  handbrake = false,
+  h = CAR
 ) {
-  for (let t = 0; t < seconds; t += 0.05) s = drive(s, { throttle, steer, handbrake }, 0.05, boxes, bounds, others);
+  for (let t = 0; t < seconds; t += 0.05) s = drive(s, { throttle, steer, handbrake }, 0.05, boxes, bounds, others, h);
   return s;
 }
 
 describe('drive', () => {
-  it('油門加速到最高速，沿車頭方向走（heading 0 朝 +z）', () => {
+  it('油門沿車頭方向走（heading 0 朝 +z）', () => {
     const s = hold(start(), 1, 0, 7);
-    expect(s.speed).toBeCloseTo(MAX_SPEED);
     expect(s.x).toBeCloseTo(0);
     expect(s.z).toBeGreaterThan(20);
   });
 
-  it('緩慢起步（S33）：1 秒後還不到最高速的一半，約 5 秒才到最高速', () => {
-    const one = hold(start(), 1, 0, 1).speed;
-    expect(one).toBeGreaterThan(2);
-    expect(one).toBeLessThan(MAX_SPEED / 2);
-    expect(hold(start(), 1, 0, 3.5).speed).toBeLessThan(MAX_SPEED);
+  // 直線開很久：場地要夠大，不然撞到邊界就停了
+  const huge: Box = { minX: -1e6, maxX: 1e6, minZ: -1e6, maxZ: 1e6 };
+  const far = (seconds: number, h = CAR) => {
+    let s = start();
+    for (let t = 0; t < seconds; t += 0.05) s = drive(s, { throttle: 1, steer: 0 }, 0.05, [], huge, [], h);
+    return s;
+  };
+
+  it('0 到時速 120 約 1 秒（2026-11-06 使用者要求）', () => {
+    expect(hold(start(), 1, 0, 0.8).speed).toBeLessThan(QUICK_SPEED);
+    expect(hold(start(), 1, 0, 1.1).speed).toBeGreaterThanOrEqual(QUICK_SPEED);
+  });
+
+  it('過了時速 120 沒有極速、一直加速，越快加得越慢', () => {
+    const at = [5, 15, 30, 60].map((t) => far(t).speed);
+    for (let k = 1; k < at.length; k++) expect(at[k]).toBeGreaterThan(at[k - 1]!);
+    expect(accelAt(QUICK_SPEED * 1.5, CAR)).toBeLessThan(accelAt(QUICK_SPEED * 1.1, CAR));
+    expect(accelAt(QUICK_SPEED * 3, CAR)).toBeGreaterThan(0);
+    // 120 → 200 約 10 秒（不會一下就飆上去）
+    const v200 = 200 / 13.5;
+    let s = start({ speed: QUICK_SPEED });
+    let t = 0;
+    for (; s.speed < v200 && t < 60; t += 0.05) s = drive(s, { throttle: 1, steer: 0 }, 0.05, [], huge, []);
+    expect(t).toBeGreaterThan(7);
+    expect(t).toBeLessThan(14);
+  });
+
+  it('警車有極速（POLICE_CAR.cap）', () => {
+    expect(far(20, { ...CAR, cap: 9.6 }).speed).toBeCloseTo(9.6);
   });
 
   it('往前開時按煞車先減速，停了再倒車，倒車有上限', () => {
@@ -139,8 +163,9 @@ describe('drive 手煞車', () => {
   });
 
   it('拉手煞車會減速，不吃油門', () => {
-    const s = hold(cruising(), 1, 0, 1, [], [], true);
-    expect(s.speed).toBeLessThan(MAX_SPEED - 5);
+    const before = cruising();
+    const s = hold(before, 1, 0, 1, [], [], true);
+    expect(s.speed).toBeLessThan(before.speed - 5);
     expect(s.speed).toBeGreaterThan(0);
   });
 
@@ -341,7 +366,7 @@ describe('爆胎（S35）', () => {
   it('全速時左前爆胎、踩著油門直開：掉到 55% 速、車頭往左（+x）偏', () => {
     const ok = go(0, 2);
     const flat = go(1, 2);
-    expect(ok.speed).toBeCloseTo(MAX_SPEED);
+    expect(ok.speed).toBeGreaterThan(MAX_SPEED); // 沒爆胎的一直加速（2026-11-06 起沒有極速）
     expect(flat.speed).toBeCloseTo(MAX_SPEED * 0.55);
     expect(ok.heading).toBe(0);
     expect(flat.heading).toBeGreaterThan(0.3);
