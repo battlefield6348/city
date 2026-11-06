@@ -1699,3 +1699,11 @@ Review 修正：附件刪除補上換單保護；city-leave 只有 inCity 真正
 - 手動測試：走進城市、Tab 選手榴彈；短按近投、長按遠投；按住超過滿力不應自動投，放開才投；蓄力時按 Esc 或切武器應取消。
 
 S96 視覺確認：依使用者回饋移除底部黑框，改準心外圈 48px SVG 蓄力弧，車上跟準心一起移到畫面 30% 高度。蓄滿亮起一次，遵循 prefers-reduced-motion；提示不擋滑鼠。
+
+S96 審查修正：
+- 聖地裡拿手榴彈左鍵回到原本的拍 NPC（蓄力分支曾把 attack 整個繞過）。
+- 上下車一律取消蓄力（使用者決定）：上車原本就經 stopAiming，補上自己下車 getOut 與乘客下車 leaveRide。
+- pointercancel 改接 onPointerCancel，只收瞄準與蓄力，不再像失焦那樣放開 WASD。
+- 「長按蓄力」提示在直升機、飛機、列車上隱藏，條件與武器標籤一致。
+- 驗證：510 項前端測試與建置通過；Chromium 注入流程確認按住 1.35 秒不投不扣彈、放開投一顆扣一發、聖地左鍵拍 NPC 不蓄力、pointercancel 取消蓄力且 W 仍按著、下車取消蓄力，無頁面錯誤（僅合成 pointercancel 讓 OrbitControls 釋放不存在的 capture，屬測試產物）。
+- 未處理：蓄力中按 Esc 後放開左鍵會被 onUp 重新鎖游標，舊版步槍按住時也一樣，屬既有行為，另案處理。蓄力期間每幀發 charge 讓 CityView 重繪最多 1.2 秒，影響小，暫不節流。

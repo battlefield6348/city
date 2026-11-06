@@ -916,7 +916,7 @@ onBeforeUnmount(offChange);
           <template v-if="sanctuary">聖地裡武器收起來了</template>
           <template v-else>{{ WEAPON_LABELS[weapon] }}<template v-if="isGun(weapon)"> · {{ reloading ? '換彈匣中…' : ammoText(weapon) }}</template></template>
         </div>
-        <div v-if="cityMode === 'walk' && locked && !dead && !sanctuary && weapon === 'grenade' && !reloading && wheel === undefined" class="grenade-aim" :class="{ 'grenade-aim--car': inCar, 'grenade-aim--full': grenadeCharge !== null && grenadeCharge >= 1 }">
+        <div v-if="cityMode === 'walk' && locked && !dead && !sanctuary && (!piloting || inCar) && weapon === 'grenade' && !reloading && wheel === undefined" class="grenade-aim" :class="{ 'grenade-aim--car': inCar, 'grenade-aim--full': grenadeCharge !== null && grenadeCharge >= 1 }">
           <svg v-if="grenadeCharge !== null" viewBox="0 0 48 48" class="charge-ring" data-testid="grenade-charge" role="progressbar" aria-label="手榴彈投擲蓄力" :aria-valuenow="Math.round(grenadeCharge * 100)" :aria-valuemin="0" :aria-valuemax="100">
             <circle class="charge-ring-track" cx="24" cy="24" r="19" />
             <circle class="charge-ring-value" cx="24" cy="24" r="19" pathLength="100" :stroke-dashoffset="100 * (1 - grenadeCharge)" />
@@ -1129,7 +1129,6 @@ onBeforeUnmount(offChange);
 .charge-hint { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); white-space: nowrap; color: rgba(255,255,255,.8); font-size: 12px; text-shadow: 0 1px 3px #000; }
 @keyframes charge-ready { 50% { stroke-width: 4; filter: drop-shadow(0 0 4px #75e4bb); } }
 @media (prefers-reduced-motion: reduce) { .grenade-aim--full .charge-ring-value { animation: none; } }
-
 
 .clean {
   position: absolute;

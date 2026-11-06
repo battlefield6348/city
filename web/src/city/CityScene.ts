@@ -199,7 +199,7 @@ const BURST_COUNT = 10;
 const BURST_SECONDS = 0.4;
 const BURST_GRAVITY = 3;
 const RECOIL: Record<Gun, number> = { pistol: 0.02, rifle: 0.008, sniper: 0.05, rocket: 0.09, grenade: 0, minigun: 0.004 };
-// 手榴彈（S35）：丟出去的速度、往上拋多少、幾秒後爆炸、彈跳剩多少
+// 手榴彈（S35）：幾秒後爆炸、彈跳剩多少；投擲初速依蓄力算（S96，grenadeCharge.ts）
 const GRENADE_FUSE = 2.5;
 const GRENADE_BOUNCE = 0.35;
 const GRENADE_GRAVITY = 6;
@@ -1087,8 +1087,9 @@ export interface CitySceneEvents {
   kill: (k: Kill) => void;
   // 血量變了（S35）：hurt 是這次是被打（畫面閃紅），回血、復活是 false
   hp: (hp: number, hurt: boolean) => void;
-  // 手上的武器或子彈變了（S35）：ammo 是每種槍彈匣裡剩幾發（S73 起備彈無限）、reloading 是正在換彈匣
+  // 手榴彈蓄力（S96）：0～1 是蓄到多少，null 是沒在蓄（投出或取消）；只給本地 HUD
   charge?: (power: number | null) => void;
+  // 手上的武器或子彈變了（S35）：ammo 是每種槍彈匣裡剩幾發（S73 起備彈無限）、reloading 是正在換彈匣
   weapon: (weapon: Weapon, ammo: Partial<Record<Gun, number>>, reloading: boolean) => void;
   // 換槍選盤（S35-3）：按住 Tab 開著時 open，slot 是滑鼠指到的那格
   wheel: (open: boolean, slot: Weapon | null) => void;
@@ -1616,6 +1617,7 @@ export class CityScene {
   private weapon: Weapon = 'punch';
   // 開槍（S35-3）：左鍵按著（步槍連發）、狙擊鏡、換槍選盤（滑鼠累計移動）、手上的槍模型、彈道線
   private firing = false;
+  // 手榴彈開始蓄力的時間（秒，S96）；null 是沒在蓄
   private grenadeStarted: number | null = null;
   private scoped = false;
   private wheel: { dx: number; dy: number } | null = null;
@@ -1792,7 +1794,7 @@ export class CityScene {
     el.addEventListener('pointermove', this.onMove);
     el.addEventListener('pointerdown', this.onDown);
     el.addEventListener('pointerup', this.onUp);
-    el.addEventListener('pointercancel', this.onBlur);
+    el.addEventListener('pointercancel', this.onPointerCancel);
     el.addEventListener('pointerleave', this.onLeave);
     el.addEventListener('wheel', this.onRiteWheel, { passive: false });
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -3414,6 +3416,7 @@ export class CityScene {
   private getOut(bail = false, coast = true) {
     const d = this.driving!;
     this.driving = null;
+    this.cancelGrenade(); // 上下車都取消蓄力（上車在 toggleCar 的 stopAiming，S96）
     const fx = Math.sin(d.state.heading);
     const fz = Math.cos(d.state.heading);
     const vel = { vx: fx * d.state.speed + fz * d.state.slip, vz: fz * d.state.speed - fx * d.state.slip };
@@ -4448,6 +4451,7 @@ export class CityScene {
     const ride = this.riding!;
     const s = ride.last;
     this.riding = null;
+    this.cancelGrenade(); // 乘客下車也取消蓄力（S96）
     if (ride.kind === 'car') return this.standBesideCar(s);
     if (ride.kind === 'plane') {
       if (s.y - this.groundAt(s, s.y) > 0.05) return this.bailOut(s);
@@ -7139,6 +7143,9 @@ export class CityScene {
     this.stopAiming();
   };
 
+  // 指標被系統收走只取消瞄準與蓄力，不像失焦那樣放開 WASD（S96）
+  private onPointerCancel = () => this.stopAiming();
+
   // 停止連發、關狙擊鏡與選盤（失焦、暫停、回俯瞰、死掉、游標被放開）
   private stopAiming() {
     this.cancelGrenade();
@@ -8034,7 +8041,7 @@ export class CityScene {
     el.removeEventListener('pointerdown', this.onDown);
     el.removeEventListener('wheel', this.onRiteWheel);
     el.removeEventListener('pointerup', this.onUp);
-    el.removeEventListener('pointercancel', this.onBlur);
+    el.removeEventListener('pointercancel', this.onPointerCancel);
     el.removeEventListener('pointerleave', this.onLeave);
     this.clearCity();
     disposeCanopy(this.canopy);
@@ -9627,11 +9634,14 @@ export class CityScene {
       const wasDown = this.firing;
       this.firing = down;
       if (this.weapon === 'grenade') {
-        if (down && !wasDown && this.aiming() && this.canShoot() && !this.reloading && (this.ammo.grenade ?? 0) > 0 && performance.now() / 1000 - this.attackAt >= WEAPONS.grenade.cooldown) {
-          this.grenadeStarted = performance.now() / 1000;
+        const now = performance.now() / 1000;
+        // 聖地裡等不能攻擊時照舊走 attack（拍 NPC），不蓄力
+        if (down && !wasDown && !this.canShoot()) this.attack();
+        else if (down && !wasDown && this.canThrowGrenade(now)) {
+          this.grenadeStarted = now;
           this.events.charge?.(0);
         } else if (!down && this.grenadeStarted !== null) {
-          const power = grenadePower(performance.now() / 1000 - this.grenadeStarted);
+          const power = grenadePower(now - this.grenadeStarted);
           this.cancelGrenade();
           if (this.aiming()) this.shoot('grenade', power);
         }
@@ -9639,6 +9649,12 @@ export class CityScene {
     } else if (button === 2) this.setScope(down);
   }
 
+  // 手榴彈（S96）：按下開始蓄力、放開才投；條件與 shoot 的擋法一致，免得蓄了力卻投不出去
+  private canThrowGrenade(now: number) {
+    return this.aiming() && this.canShoot() && !this.reloading && (this.ammo.grenade ?? 0) > 0 && now - this.attackAt >= WEAPONS.grenade.cooldown;
+  }
+
+  // 中斷蓄力（失焦、換槍、選盤、換彈、pointercancel）：只收掉蓄力，不投出
   private cancelGrenade() {
     if (this.grenadeStarted === null) return;
     this.grenadeStarted = null;
