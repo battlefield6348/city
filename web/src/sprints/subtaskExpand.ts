@@ -32,7 +32,8 @@ export function visibleChildren<T extends { assignee_id: number | null }>(
   return all.filter((c) => matchesAssignee(c.assignee_id, named, me));
 }
 
-const numberOf = (key: string) => Number(key.slice(key.lastIndexOf('-') + 1));
+// 單號的數字部分（IINI-12 → 12），子任務依單號舊到新排序用；assigneeWork 也用
+export const numberOf = (key: string) => Number(key.slice(key.lastIndexOf('-') + 1));
 
 /** 一次取回多張 Story 的子任務後，依 `parent_key` 分回各張：要求的每個單號都有一筆（沒有子任務就是空陣列），子任務依單號舊到新。 */
 export function groupByParent<T extends { key: string; parent_key: string | null }>(list: readonly T[], parents: readonly string[]): Map<string, T[]> {

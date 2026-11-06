@@ -35,7 +35,7 @@ watch(() => props.saving, (saving) => { if (saving) setOpen(false); });
 
 <template>
   <div v-if="auth.canEdit" class="assignee-editor" @click.stop>
-    <issue-search-menu :value="assigneeId" :options="options" :shortcuts="shortcuts" :saving="saving" label="負責人" clearable clear-label="未指派"
+    <issue-search-menu :value="assigneeId" :options="options" :shortcuts="shortcuts" :saving="saving" label="負責人" clearable clear-label="未指派" keep-order
       @editing="setOpen" @change="(value) => change(value as number | 'self' | null)">
       <person-label v-if="assigneeId !== null" :person-id="assigneeId" />
       <span v-else class="unassigned">未指派</span>

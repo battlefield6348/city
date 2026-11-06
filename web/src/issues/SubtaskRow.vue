@@ -7,6 +7,8 @@ import StatusTag from './StatusTag.vue';
 // 子任務的一列（S79，Backlog 與看板展開子任務時用）。row：接在 Backlog 的 Story 列下面，欄位跟上面的列用同一組欄寬（狀態、點數、負責人）上下對齊；
 // card：看板卡片裡窄版的兩行（單號與標題、狀態與負責人與點數）。點一下開那張子任務的詳情。
 // row 版的最右邊（Sprint 那欄，子任務用不到）留了 `tail` slot，Backlog 在最後一列放純文字「符合 1／11」，不用多佔一整行。
+// row 版的狀態、點數、負責人三欄是 slot（S100）：預設唯讀，Backlog 依負責人分區塊時塞可編輯的選單進來，外觀與欄位仍由這裡統一；
+// 塞進來的選單平常藏起下拉箭頭、內容貼齊唯讀時的位置，滑過或聚焦整列才露出箭頭。
 defineProps<{ issue: IssueSummary; variant: 'row' | 'card' }>();
 const emit = defineEmits<{ open: [key: string] }>();
 </script>
@@ -17,9 +19,9 @@ const emit = defineEmits<{ open: [key: string] }>();
     <span class="key">{{ issue.key }}</span>
     <span class="summary" :title="issue.summary">{{ issue.summary }}</span>
     <span class="slot-priority" />
-    <span class="col-status"><status-tag :status="issue.status" /></span>
-    <span class="col-points"><points-badge :points="issue.story_points" /></span>
-    <span class="col-assignee"><person-label :person-id="issue.assignee_id" /></span>
+    <span class="col-status"><slot name="status"><status-tag :status="issue.status" /></slot></span>
+    <span class="col-points"><slot name="points"><points-badge :points="issue.story_points" /></slot></span>
+    <span class="col-assignee"><slot name="assignee"><person-label :person-id="issue.assignee_id" /></slot></span>
     <span class="slot-sprint"><slot name="tail" /></span>
   </div>
   <div v-else class="sub-card" :class="{ 'subtask--done': issue.status === 'done' }" :data-key="issue.key" data-testid="subtask-row" @click.stop="emit('open', issue.key)">
@@ -39,6 +41,8 @@ const emit = defineEmits<{ open: [key: string] }>();
 .subtask--done { opacity: 0.6; }
 .subtask--done:hover, .subtask--done:focus-within { opacity: 1; }
 .arrow { color: var(--iini-text-muted); }
+.sub-row:not(:hover):not(:focus-within) :deep(.chevron) { visibility: hidden; }
+.col-status :deep(.issue-menu-trigger), .col-assignee :deep(.issue-menu-trigger) { margin-left: -5px; }
 .key { font-family: monospace; font-size: 12px; color: var(--iini-text-key); flex: none; }
 /* 單號位數不同（IINI-8、IINI-10、IINI-100），固定寬度標題的左邊才會對齊；68px 容得下四位數的單號 */
 .sub-row .key { width: 68px; }

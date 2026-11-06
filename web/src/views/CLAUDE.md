@@ -7,8 +7,9 @@
 - 城市右上工具列（S90）：行走、回俯瞰、取消選點、臨場模式與聲音按鈕共用 `cityButtonTheme`，正常／hover／按下／聚焦均有介面主題底色，不能用透明底讓淺色主題文字直接疊夜空；只套 `walk-bar`，不改全站按鈕。CSS 變數跟著介面深淺色，與遊戲時間分開；保留陰影與鍵盤焦點。
 
 - S89 點數與完成操作：單清單、Backlog、看板使用 `EditablePoints`；詳情保留原主點數欄位，只在子任務區塊加入點數／狀態編輯。改 Done 的各入口呼叫 `confirmCompletion`，取消不 PATCH；看板取消時還原樂觀移動。點數儲存後 `onUpdated` 要同步子任務工作量快取，自己造成的 realtime 通知不會再重抓。
-- Backlog S89：各 Sprint／Backlog 內「依負責人分區塊」預設關（只在儲存值為 1 時開），偏好 key `backlog.groupAssignee`；先套原父單篩選，再用 `assigneeWork` 將有子任務的父單替換成子任務並歸組，按子任務直接負責人篩選，未指派獨立。區塊標題張數／點數／未估張數針對顯示的個人工作項；頁首與 Sprint 摘要仍算父單。子任務列不能獨立拖移、複選搬移或調整 Sprint。「點數待確認」只放數量入口，popover 列單號，可開詳情。
+- Backlog S89：各 Sprint／Backlog 內「依負責人分區塊」預設關（只在儲存值為 1 時開），偏好 key `backlog.groupAssignee.s100`（S100 推版時換 key 讓所有人重設一次回關閉，舊 key 不再讀）；先套原父單篩選，再用 `assigneeWork` 將有子任務的父單替換成子任務並歸組，按子任務直接負責人篩選，未指派獨立。區塊標題張數／點數／未估張數針對顯示的個人工作項；頁首與 Sprint 摘要仍算父單。子任務列不能獨立拖移、複選搬移或調整 Sprint。「點數待確認」只放數量入口，popover 列單號，可開詳情。
 - Backlog S95：分組時列表改畫 `withParents` 的結果——帶 `kids` 的 Story 列，展開鈕改切換頁內 `toggledKids`（key 由 `kidsKey(區塊, 人, 單號)` 組，不存偏好）；展開與否 = `kidsOpen`：跟「展開子任務」開關（`expandAll`）走，逐張點過的翻轉，切開關時清掉，底下用 `SubtaskRow` 只列這個人的子任務（不走 `subs` 的展開快取），Story 列另標「本人 n／總數 · x 點」（`row-mine`）。Story 列可照常拖移、勾選、改 Sprint；子任務唯讀，點開詳情改。
+- Backlog S100：分區塊的 `SubtaskRow` 把 `IssueStatusMenu`／`EditablePoints`／`IssueAssigneeSelect` 塞進 `#status`／`#points`／`#assignee` slot，列上可改（使用者決定，外觀仍由 SubtaskRow 統一，不顯示優先度、類型、標籤）。標頭文字用 `withParents` 的 `count`（本人張數）。自己負責、子任務卻沒有一張是自己的單（`ownedWithoutWork`）也在自己區塊放 count 0 的標頭、`kids` 是全部子任務（使用者決定，篩「我的」時才不會整張消失），不算進區塊統計。分區塊結果每區只在 `sections` computed 算一次（`sec.groups`），模板不要再呼叫 `personGroups`；全空時顯示 `group-empty` 提示。
 - 看板 S89：保留大型工作泳道，沒有依負責人分組。`auth.isAdmin` 才顯示篩選列右側「⋯」及統計 modal；全 Sprint 父單與子任務每批 200 個 parent key 載入，以 `assigneeWork` + `workloadByAssignee` 統計，不受看板篩選影響。點人名在 modal 內列實際計入工單，點工單開詳情；一般成員原有的讀單權限不變，沒有新增統計 API。
 
 - `IssueFullView.vue`：`/issues/:key/full` 的完整頁面，沿用 `IssueDetail`；點子項目或關聯工單時留在完整頁面，刪除後回單清單。

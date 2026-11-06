@@ -3,14 +3,17 @@ import { computed, nextTick, ref, watch } from 'vue';
 import { NInput, NPopover, type InputInst } from 'naive-ui';
 import IssueMenuTrigger from './IssueMenuTrigger.vue';
 export interface ChoiceOption { label: string; value: string | number | null; disabled?: boolean }
-const props = defineProps<{ value: string | number | null; options: ChoiceOption[]; shortcuts?: ChoiceOption[]; label: string; disabled?: boolean; saving?: boolean; loading?: boolean; clearable?: boolean; clearLabel?: string }>();
+const props = defineProps<{ value: string | number | null; options: ChoiceOption[]; shortcuts?: ChoiceOption[]; label: string; disabled?: boolean; saving?: boolean; loading?: boolean; clearable?: boolean; clearLabel?: string; keepOrder?: boolean }>();
 const emit = defineEmits<{ change: [value: string | number | null]; editing: [open: boolean] }>();
 const open = ref(false);
 const search = ref('');
 const input = ref<InputInst | null>(null);
-const matches = computed(() => props.options
-  .filter(option => option.label.toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase()))
-  .sort((a, b) => Number(b.value === props.value) - Number(a.value === props.value)));
+// 預設把目前選項排最前；keepOrder 照 options 原順序（負責人選單依名字排，S100 使用者決定）
+const matches = computed(() => {
+  const q = search.value.trim().toLocaleLowerCase();
+  const found = props.options.filter(option => option.label.toLocaleLowerCase().includes(q));
+  return props.keepOrder ? found : found.sort((a, b) => Number(b.value === props.value) - Number(a.value === props.value));
+});
 async function setOpen(value: boolean) {
   open.value = value;
   emit('editing', value);

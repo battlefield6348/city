@@ -98,6 +98,14 @@ const RULES: Rule[] = [
     fix: '改用 App.vue 定義的 var(--iini-col-status)、var(--iini-col-priority)、var(--iini-col-points)、var(--iini-col-assignee)；需要新的欄寬就加一個 --iini-col-* 變數',
     allowedIn: {},
     baseline: []
+  },
+  {
+    name: '子任務的一列要用 <SubtaskRow>，不要在頁面裡另畫一份（S100）',
+    // ↳ 是子任務列的記號；Backlog 依負責人分區塊曾自己仿一份 CSS，跟展開子任務的列對不齊
+    pattern: /↳/,
+    fix: '改用 <subtask-row :issue="…" variant="row">；要可編輯就把選單塞進它的 #status／#points／#assignee slot',
+    allowedIn: { 'issues/SubtaskRow.vue': '共用元件本身' },
+    baseline: []
   }
 ];
 

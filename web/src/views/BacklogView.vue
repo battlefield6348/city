@@ -22,7 +22,7 @@ import CompleteSprintModal from '@/sprints/CompleteSprintModal.vue';
 import StartSprintModal from '@/sprints/StartSprintModal.vue';
 import { NEEDS_CONFIRM, emptyBacklogFilter, matchedByChildren, matchesFilter, needsConfirm, parseBacklogFilter, pruneAssignee, type BacklogFilter } from '@/sprints/filter';
 import { sumPoints } from '@/sprints/points';
-import { assigneeWork, withParents } from '@/sprints/assigneeWork';
+import { assigneeWork, ownedWithoutWork, withParents, type PersonRow } from '@/sprints/assigneeWork';
 import { readStore, writeStore } from '@/issues/safeStorage';
 import { byDoneLast, byPriority } from '@/sprints/order';
 import { visibleSelection } from '@/sprints/selection';
@@ -143,22 +143,27 @@ const assigneePrefs = useFilterPrefs('assignee', () => auth.user?.id, parseAssig
 const viaChildren = (i: IssueSummary) => matchedByChildren(i, filter.assignee, auth.user?.id ?? null, assigneePrefs.includeSubtasks);
 // 展開子任務（S79）：這頁只載入 Story 層級的單，子任務展開才向後端取。負責人篩選靠子任務才命中的單自動展開、只列符合的
 const subs = useSubtasks({ autoMatch: viaChildren, selected: () => filter.assignee, me: () => auth.user?.id ?? null, includeSubtasks: () => assigneePrefs.includeSubtasks });
-const groupAssignee = ref(readStore('backlog.groupAssignee') === '1');
-watch(groupAssignee, value => writeStore('backlog.groupAssignee', value ? '1' : '0'));
+// 依負責人分區塊預設關閉、之後記住。S100 推版時統一重設一次（使用者決定）：換 key，舊的 backlog.groupAssignee 不再讀；要再全員重設就再換一次
+const GROUP_ASSIGNEE_KEY = 'backlog.groupAssignee.s100';
+const groupAssignee = ref(readStore(GROUP_ASSIGNEE_KEY) === '1');
+watch(groupAssignee, value => writeStore(GROUP_ASSIGNEE_KEY, value ? '1' : '0'));
 const collapsedPeople = reactive(new Set<string>());
 const workChildren = ref<IssueSummary[]>([]);
 function personGroups(items: IssueSummary[]) {
-  if (!groupAssignee.value) return [{ id: 'all', name: '', items, rows: items.map(issue => ({ issue, kids: undefined, points: undefined })), points: sumPoints(items), unestimated: 0 }];
+  if (!groupAssignee.value) return [{ id: 'all', name: '', items, rows: items.map((issue): PersonRow => ({ issue })), points: sumPoints(items), unestimated: 0 }];
   const groups = new Map<number | null, IssueSummary[]>();
-  const work = assigneeWork(items, workChildren.value);
-  for (const item of work.items) {
-    if (!matchesFilter(item, { ...filter, types: [], statuses: [], labels: [], q: '', epics: [] }, auth.user?.id ?? null, false)) continue;
-    const rows = groups.get(item.assignee_id) ?? [];
-    rows.push(item);
-    groups.set(item.assignee_id, rows);
+  const owned = new Map<number | null, IssueSummary[]>();
+  const append = (map: Map<number | null, IssueSummary[]>, issue: IssueSummary) => map.set(issue.assignee_id, [...(map.get(issue.assignee_id) ?? []), issue]);
+  const byAssignee = (i: IssueSummary) => matchesFilter(i, { ...filter, types: [], statuses: [], labels: [], q: '', epics: [] }, auth.user?.id ?? null, false);
+  for (const item of assigneeWork(items, workChildren.value).items) if (byAssignee(item)) append(groups, item);
+  // 自己負責、子任務卻都不是自己的單：在自己的區塊放「本人 0」標頭（S100，使用者決定），不算進區塊統計
+  for (const parent of ownedWithoutWork(items, workChildren.value)) {
+    if (!byAssignee(parent)) continue;
+    append(owned, parent);
+    if (!groups.has(parent.assignee_id)) groups.set(parent.assignee_id, []);
   }
   return [...groups].sort(([a], [b]) => a === null ? 1 : b === null ? -1 : people.nameOf(a).localeCompare(people.nameOf(b)))
-    .map(([id, rows]) => ({ id: String(id ?? 'none'), name: people.nameOf(id), items: rows, rows: withParents(rows, items), points: sumPoints(rows), unestimated: rows.filter(i => i.story_points == null).length }));
+    .map(([id, rows]) => ({ id: String(id ?? 'none'), name: people.nameOf(id), items: rows, rows: withParents(rows, items, owned.get(id), workChildren.value), points: sumPoints(rows), unestimated: rows.filter(i => i.story_points == null).length }));
 }
 // 分組時 Story 底下這個人的子任務跟「展開子任務」開關走；一張一張點過的記在這（key：區塊:人:單號），切開關時清掉
 const toggledKids = reactive(new Set<string>());
@@ -219,7 +224,7 @@ const sections = computed(() =>
     ...sec,
     points: sumPoints(sec.issues),
     shown: sec.issues.filter((i) => matchesFilter(i, filter, auth.user?.id ?? null, assigneePrefs.includeSubtasks))
-  }))
+  })).map((sec) => ({ ...sec, groups: personGroups(sec.shown) })) // 分區塊結果每區只算一次（S100，模板的空白提示與列表共用；模板不要再呼叫 personGroups）
 );
 
 // 畫面上展開（或自動展開）的單就載入它的子任務
@@ -507,14 +512,16 @@ onBeforeUnmount(offChange);
         </n-popover>
       </div>
       <n-empty v-if="!sec.shown.length" size="small" :description="sec.issues.length ? '沒有符合的單' : '沒有單'" />
-      <template v-for="person in personGroups(sec.shown)" :key="person.id">
+      <!-- 分區塊依子任務負責人重新歸組後一個區塊都沒有（例如篩「未指派」，符合的父單底下子任務都有人）：不要留白（S100） -->
+      <n-empty v-else-if="groupAssignee && !sec.groups.length" size="small" description="符合的單分區塊後沒有工作項：子任務都不是篩選的負責人" data-testid="group-empty" />
+      <template v-for="person in sec.groups" :key="person.id">
         <button v-if="groupAssignee" type="button" class="person-group-head" :aria-expanded="!collapsedPeople.has(`${sec.sprint?.id ?? 'backlog'}:${person.id}`)" @click="togglePerson(`${sec.sprint?.id ?? 'backlog'}:${person.id}`)">
           <span aria-hidden="true">{{ collapsedPeople.has(`${sec.sprint?.id ?? 'backlog'}:${person.id}`) ? '▸' : '▾' }}</span>
           <strong>{{ person.name }}</strong>
           <span class="muted">{{ person.items.length }} 張 · {{ person.points.total }} 點 · {{ person.unestimated }} 張未估</span>
         </button>
         <template v-if="!groupAssignee || !collapsedPeople.has(`${sec.sprint?.id ?? 'backlog'}:${person.id}`)">
-            <template v-for="{ issue: i, kids, points } in person.rows" :key="i.key">
+            <template v-for="{ issue: i, kids, count, points } in person.rows" :key="i.key">
       <div
         class="row"
         :class="{ 'row--confirm': needsConfirm(i.labels), 'row--draggable': auth.canEdit, 'row--done': i.status === 'done' }"
@@ -548,7 +555,7 @@ onBeforeUnmount(offChange);
         <span v-if="i.labels.length" class="labels" data-testid="row-labels" :title="i.labels.join('、')">
           <issue-label-filter-tag v-for="l in [...i.labels].sort(confirmFirst)" :key="l" :label="l" @select="(label) => filter.labels = [label]" />
         </span>
-        <span v-if="kids" class="mine muted" data-testid="row-mine">本人 {{ kids.length }}／{{ i.children_total }} · {{ points }} 點</span>
+        <span v-if="kids" class="mine muted" data-testid="row-mine">本人 {{ count }}／{{ i.children_total }} · {{ points }} 點</span>
         <span v-if="i.parent_key" class="parent muted" data-testid="row-parent" :title="parentLabel(i.parent_key)">
           {{ parentLabel(i.parent_key) }}
         </span>
@@ -582,7 +589,22 @@ onBeforeUnmount(offChange);
       </div>
 
       <div v-if="kids && kidsOpen(kidsKey(sec.sprint?.id, person.id, i.key))" class="sub-block" :data-parent="i.key" data-testid="subtask-block">
-        <subtask-row v-for="c in kids" :key="c.key" :issue="c" variant="row" @open="open" />
+        <!-- 狀態、點數、負責人塞可編輯選單（S100，使用者決定保留列上修改；外觀仍由 SubtaskRow 統一） -->
+        <subtask-row v-for="c in kids" :key="c.key" :issue="c" variant="row" @open="open">
+          <template #status>
+            <issue-status-menu
+              :issue-key="c.key" :status="c.status" :editable="auth.canEdit" :saving="savingRows.has(c.key)"
+              @change="(status) => setStatus(c, status)" @editing="(open) => rowEditing(`${c.key}:status`, open)"
+            />
+          </template>
+          <template #points><editable-points :points="c.story_points" :issue-key="c.key" :applicable="hasStoryPoints(c.type)" @updated="onUpdated" /></template>
+          <template #assignee>
+            <issue-assignee-select
+              :issue-key="c.key" :assignee-id="c.assignee_id" :saving="savingRows.has(c.key)"
+              @change="(id) => setAssignee(c, id)" @editing="(open) => rowEditing(`${c.key}:assignee`, open)"
+            />
+          </template>
+        </subtask-row>
       </div>
       <div v-else-if="!kids && subs.modeOf(i) !== 'closed'" class="sub-block" :data-parent="i.key" data-testid="subtask-block">
         <div v-if="subs.failed.has(i.key)" class="sub-note">子任務載入失敗　<button type="button" class="link" @click="subs.retry(i.key)">重試</button></div>
