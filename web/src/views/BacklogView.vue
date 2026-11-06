@@ -511,7 +511,7 @@ onBeforeUnmount(offChange);
             <template v-for="{ issue: i, mine } in person.rows" :key="i.key">
       <div
         class="row"
-        :class="{ 'row--confirm': needsConfirm(i.labels), 'row--draggable': auth.canEdit, 'row--done': i.status === 'done', 'row--child': groupAssignee && i.parent_key }"
+        :class="{ 'row--confirm': needsConfirm(i.labels), 'row--draggable': auth.canEdit, 'row--done': i.status === 'done', 'row--child': groupAssignee && i.type === 'subtask' }"
         :data-key="i.key"
         :draggable="auth.canEdit && i.type !== 'subtask' && !savingRows.has(i.key)"
         @dragstart="(e: DragEvent) => startDrag(e, i.key)"
@@ -543,7 +543,7 @@ onBeforeUnmount(offChange);
           <issue-label-filter-tag v-for="l in [...i.labels].sort(confirmFirst)" :key="l" :label="l" @select="(label) => filter.labels = [label]" />
         </span>
         <span v-if="mine" class="mine muted" data-testid="row-mine">本人 {{ mine.count }}／{{ i.children_total }} · {{ mine.points }} 點</span>
-        <span v-if="i.parent_key && !groupAssignee" class="parent muted" data-testid="row-parent" :title="parentLabel(i.parent_key)">
+        <span v-if="i.parent_key && !(groupAssignee && i.type === 'subtask')" class="parent muted" data-testid="row-parent" :title="parentLabel(i.parent_key)">
           {{ parentLabel(i.parent_key) }}
         </span>
         <issue-priority-select

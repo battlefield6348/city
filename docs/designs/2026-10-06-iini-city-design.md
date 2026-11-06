@@ -152,7 +152,7 @@
 | S92 | 神社竹林與教堂庭園樹 | DONE | S50 | 竹叢有竹節與葉片；庭園樹有分枝與錯落樹冠；共用實例幾何與季節配色  e2e45d0..9aa4f92 |
 | S93 | 可見天體與有形落葉 | DONE | S84, S85 | 太陽東升西落、夜間月亮星空；日出日落光暈；秋季落葉有葉形而非光點  e2e45d0..9aa4f92 |
 | S94 | 附件列外觀整理 | DONE | S87 | 檔案類型圖示、一般字色檔名、次要大小資訊與右側操作；維持權限與預覽下載行為  e2e45d0..9aa4f92 |
-| S95 | Backlog 依負責人分區塊以 Story 為主體 | IN_PROGRESS | S89 | 分組時子任務縮排掛在所屬 Story 標頭下，Story 列標本人子任務數與點數小計、可照常拖移改 Sprint；區塊張數／點數仍只算個人工作項 | e2d44a1.. |
+| S95 | Backlog 依負責人分區塊以 Story 為主體 | DONE | S89 | 分組時子任務縮排掛在所屬 Story 標頭下，Story 列標本人子任務數與點數小計、可照常拖移改 Sprint；區塊張數／點數仍只算個人工作項 | e2d44a1.. |
 
 - 狀態只有 `TODO`、`IN_PROGRESS`、`BLOCKED`、`DONE`；同一時間最多一段 `IN_PROGRESS`
 - 下一段：由上往下第一個 `TODO`，而且它依賴的段落都已 `DONE`。有段落 `BLOCKED` 時先停下來問使用者，不自己跳去做別段
@@ -1685,3 +1685,4 @@ Review 修正：附件刪除補上換單保護；city-leave 只有 inCity 真正
 - 區塊標題的張數、點數、未估張數不變，仍只算 `assigneeWork` 給的個人工作項，Story 標頭不重複計入。沒有子任務的 Story 照舊是一般列。
 - 子任務列不再顯示父單欄（父單就在上面），Sprint 欄放同寬空位讓欄位與 Story 列對齊。
 - 實作：`sprints/assigneeWork.ts` 新增 `withParents(rows, parents)`（有測試）。
+- Review 修正：Story 的 `parent_key` 是所屬 Epic，縮排與隱藏父單欄改判 `type === 'subtask'`（原本判 `parent_key`，掛在 Epic 下的 Story 也被縮排、Epic 標籤消失）。
