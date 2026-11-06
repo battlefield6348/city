@@ -105,7 +105,7 @@ const NIGHT: Palette = {
   sky: '#0D1524',
   road: '#3A4558',
   district: { todo: '#5E6862', idea: '#5E6862', in_progress: '#4C7258', in_review: '#7A6E52', done: '#56637A', none: '#5C5E64' },
-  hemi: { sky: '#9db4d8', ground: '#1c2230', intensity: 0.85 },
+  hemi: { sky: '#b0c2df', ground: '#52617a', intensity: 0.95 },
   sun: { color: '#c4d6f5', intensity: 1.1 },
   ghost: { tint: '#3d8bff', mix: 0.6, opacity: 0.35, wire: '#7cc4ff', wireOpacity: 0.95 },
   street: { curb: '#76808F', marking: '#C9CCD3', pole: '#9AA3B2', lamp: '#FFD68A', glow: 0.5 }

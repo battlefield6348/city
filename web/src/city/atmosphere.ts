@@ -70,7 +70,7 @@ export interface Atmosphere {
 }
 
 // 白天的值跟 CityScene 的 DAY 調色盤一樣；夜晚是「白天顏色的建築」在月光下的樣子——遊戲時間模式不重建城市，
-// 建築的底色一律照白天烤，夜晚全靠光線變暗（俯瞰的 NIGHT 調色盤是連底色一起換暗，光線可以比較亮，這裡要更暗才一樣暗）
+// 建築的底色一律照白天烤；夜空維持深色，用冷色環境補光保留車輛、角色與背光面的輪廓。
 const DAY_SKY = '#DCEFF2';
 const NIGHT_SKY = '#0D1524';
 const TWILIGHT_SKY = '#f0a070';
@@ -128,13 +128,13 @@ export function atmosphereAt(minute: number, env: AtmosphereEnv = {}): Atmospher
     night,
     sky,
     hemi: {
-      sky: mixHex('#ffffff', '#8aa4d0', night),
-      ground: mixHex('#9aa3ad', '#141a28', night),
-      intensity: lerp(1.1 * scale * (1 - 0.15 * overcast), 0.42, night)
+      sky: mixHex('#ffffff', '#b0c2df', night),
+      ground: mixHex('#9aa3ad', '#52617a', night),
+      intensity: lerp(1.1 * scale * (1 - 0.15 * overcast), 0.85, night)
     },
     sun: {
       color: mixHex(mixHex('#fff6e5', '#b4c8f0', night), TWILIGHT_SUN, twilight * 0.6),
-      intensity: lerp(1.6 * scale * (1 - 0.45 * overcast), 0.35, night),
+      intensity: lerp(1.6 * scale * (1 - 0.45 * overcast), 0.65, night),
       ...sunPosition(minute, night, daylight)
     }
   };

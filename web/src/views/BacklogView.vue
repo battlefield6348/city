@@ -143,7 +143,7 @@ const assigneePrefs = useFilterPrefs('assignee', () => auth.user?.id, parseAssig
 const viaChildren = (i: IssueSummary) => matchedByChildren(i, filter.assignee, auth.user?.id ?? null, assigneePrefs.includeSubtasks);
 // 展開子任務（S79）：這頁只載入 Story 層級的單，子任務展開才向後端取。負責人篩選靠子任務才命中的單自動展開、只列符合的
 const subs = useSubtasks({ autoMatch: viaChildren, selected: () => filter.assignee, me: () => auth.user?.id ?? null, includeSubtasks: () => assigneePrefs.includeSubtasks });
-const groupAssignee = ref(readStore('backlog.groupAssignee') !== '0');
+const groupAssignee = ref(readStore('backlog.groupAssignee') === '1');
 watch(groupAssignee, value => writeStore('backlog.groupAssignee', value ? '1' : '0'));
 const collapsedPeople = reactive(new Set<string>());
 const workChildren = ref<IssueSummary[]>([]);

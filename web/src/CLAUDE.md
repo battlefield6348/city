@@ -15,6 +15,8 @@
 
 - S89：`App.vue` 在主題與訊息 provider 內掛載共用 `CompletionPrompt`，詳情、列表、Backlog、看板改 Done 前可共用同一套確認視窗。`EditablePoints`／`EditableStatus`、個人工作量規則及頁面入口分別見 `issues/CLAUDE.md`、`sprints/CLAUDE.md`、`views/CLAUDE.md`；詳情主點數元件維持原本 ＋／－。
 
+- S89 後續調整：Backlog 人員分組預設關閉，Done 子任務的共用展開列沿用父列的淡化效果；S90 城市夜間補光與右上工具列按鈕自帶主題底色，細節見 `city/CLAUDE.md`、`views/CLAUDE.md`。
+
 ## 慣例與約束
 
 - naive-ui 元件逐一 import（例如 `import { NTag } from 'naive-ui'`），沒有全域註冊

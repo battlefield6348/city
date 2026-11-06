@@ -22,6 +22,8 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 
 - 工單操作 S51：單清單支援常用欄位直接修改；新增單支援選填與連續建立；負責人篩選複選、快捷切換與依帳號儲存條件；Backlog 同步可直接指派，負責人下拉首項「指派給我」；個人配色圓點與類型彩色標籤均支援淺深色。
 
+- S89 補充：Backlog「依負責人分區塊」預設關閉，已完成子任務展開列比照父列淡化；S90 提高城市夜間背光面可辨識度、右上按鈕使用主題底色，詳見 `src/city/CLAUDE.md` 與 `src/views/CLAUDE.md`。
+
 ## 與上層的關係
 
 開發時依賴根目錄 `docker compose up` 起的 API；正式環境由 nginx 提供（S9）。

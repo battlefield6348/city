@@ -76,8 +76,8 @@ describe('atmosphereAt', () => {
     const midnight = atmosphereAt(0);
     expect(midnight.night).toBe(1);
     expect(midnight.sky).toBe('#0d1524');
-    expect(midnight.hemi.intensity).toBeCloseTo(0.42, 6);
-    expect(midnight.sun.intensity).toBeCloseTo(0.35, 6);
+    expect(midnight.hemi.intensity).toBeCloseTo(0.85, 6);
+    expect(midnight.sun.intensity).toBeCloseTo(0.65, 6);
   });
 
   it('每一分鐘的顏色都是合法的 #rrggbb、數字都是有限的', () => {

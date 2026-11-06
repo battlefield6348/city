@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { NButton, NDrawer, NDrawerContent, NSelect, NSpin, useMessage } from 'naive-ui';
+import { NButton, NDrawer, NDrawerContent, NSelect, NSpin, useMessage, type GlobalThemeOverrides } from 'naive-ui';
 
 import { api } from '@/api/client';
 import { STATUS_LABELS, TYPE_LABELS, type IssueDetail, type IssueSummary } from '@/api/issues';
@@ -59,6 +59,13 @@ const people = usePeopleStore();
 const { renderPersonLabel } = usePersonLabel();
 const theme = useThemeStore();
 const message = useMessage();
+// 場景可能是夜晚，但介面仍是淺色；按鈕要有自己的底色，不能透出夜空。
+const cityButtonTheme: NonNullable<GlobalThemeOverrides['Button']> = {
+  color: 'var(--iini-overlay)',
+  colorHover: 'var(--iini-card)',
+  colorPressed: 'var(--iini-sunken)',
+  colorFocus: 'var(--iini-card)'
+};
 
 const issues = ref<IssueSummary[]>([]);
 const sprints = ref<Sprint[]>([]);
@@ -830,18 +837,18 @@ onBeforeUnmount(offChange);
         <div class="walk-bar">
           <!-- 檢視者進不了城市頁（路由 meta.writer 擋，2026-11-04 使用者決定），這裡的 canEdit 只是保險；權限放在按鈕上，不能併進外層條件，不然俯瞰時會掉到下面行走的 v-else -->
           <template v-if="cityMode === 'orbit'">
-            <n-button v-if="PLAY && auth.canEdit" size="small" data-testid="walk-enter" @click="scene?.chooseLanding()">走進城市（Q）</n-button>
+            <n-button :theme-overrides="cityButtonTheme" v-if="PLAY && auth.canEdit" size="small" data-testid="walk-enter" @click="scene?.chooseLanding()">走進城市（Q）</n-button>
           </template>
           <template v-else-if="cityMode === 'choose'">
             <span class="walk-hint">點地面選一個落腳處</span>
-            <n-button size="small" @click="scene?.cancelChoose()">取消</n-button>
+            <n-button :theme-overrides="cityButtonTheme" size="small" @click="scene?.cancelChoose()">取消</n-button>
           </template>
           <template v-else>
             <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的單 · Enter 聊天 · Esc 放開滑鼠</span>
-            <n-button size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
+            <n-button :theme-overrides="cityButtonTheme" size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
-          <n-button v-if="templeOpen" size="small" :aria-pressed="immersive" data-testid="city-immersive" @click="immersive = !immersive">{{ immersive ? '臨場模式：開' : '臨場模式' }}</n-button>
-          <n-button v-if="PLAY" size="small" :aria-pressed="soundMuted" data-testid="city-sound" @click="toggleSound">{{ soundMuted ? '聲音：關' : '聲音：開' }}</n-button>
+          <n-button :theme-overrides="cityButtonTheme" v-if="templeOpen" size="small" :aria-pressed="immersive" data-testid="city-immersive" @click="immersive = !immersive">{{ immersive ? '臨場模式：開' : '臨場模式' }}</n-button>
+          <n-button :theme-overrides="cityButtonTheme" v-if="PLAY" size="small" :aria-pressed="soundMuted" data-testid="city-sound" @click="toggleSound">{{ soundMuted ? '聲音：關' : '聲音：開' }}</n-button>
         </div>
         <div v-if="cityMode === 'walk' && !dead" class="crosshair" :class="{ 'crosshair--car': inCar }" data-testid="crosshair" />
         <!-- 血量（S35）：走路時下方中間；被打時整個畫面邊緣閃紅 -->
@@ -1168,6 +1175,13 @@ onBeforeUnmount(offChange);
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.walk-bar :deep(.n-button) {
+  box-shadow: 0 2px 6px var(--iini-shadow);
+}
+.walk-bar :deep(.n-button:focus-visible) {
+  outline: 2px solid var(--iini-accent);
+  outline-offset: 2px;
 }
 .walk-hint {
   background: var(--iini-overlay);

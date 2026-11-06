@@ -12,7 +12,7 @@ const emit = defineEmits<{ open: [key: string] }>();
 </script>
 
 <template>
-  <div v-if="variant === 'row'" class="sub-row" :data-key="issue.key" data-testid="subtask-row" @click.stop="emit('open', issue.key)">
+  <div v-if="variant === 'row'" class="sub-row" :class="{ 'subtask--done': issue.status === 'done' }" :data-key="issue.key" data-testid="subtask-row" @click.stop="emit('open', issue.key)">
     <span class="arrow" aria-hidden="true">↳</span>
     <span class="key">{{ issue.key }}</span>
     <span class="summary" :title="issue.summary">{{ issue.summary }}</span>
@@ -22,7 +22,7 @@ const emit = defineEmits<{ open: [key: string] }>();
     <span class="col-assignee"><person-label :person-id="issue.assignee_id" /></span>
     <span class="slot-sprint"><slot name="tail" /></span>
   </div>
-  <div v-else class="sub-card" :data-key="issue.key" data-testid="subtask-row" @click.stop="emit('open', issue.key)">
+  <div v-else class="sub-card" :class="{ 'subtask--done': issue.status === 'done' }" :data-key="issue.key" data-testid="subtask-row" @click.stop="emit('open', issue.key)">
     <div class="line1"><span class="key">{{ issue.key }}</span><span class="summary" :title="issue.summary">{{ issue.summary }}</span></div>
     <div class="line2">
       <status-tag :status="issue.status" size="tiny" />
@@ -35,6 +35,9 @@ const emit = defineEmits<{ open: [key: string] }>();
 <style scoped>
 .sub-row { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 2px 8px 2px 34px; border-bottom: 1px solid var(--iini-border); background: color-mix(in srgb, var(--iini-sunken) 60%, transparent); cursor: pointer; font-size: 13px; }
 .sub-row:hover, .sub-card:hover { background: var(--iini-sunken); }
+/* 與 Backlog 父工單一致：已完成退到背景，查看時恢復清晰。 */
+.subtask--done { opacity: 0.6; }
+.subtask--done:hover, .subtask--done:focus-within { opacity: 1; }
 .arrow { color: var(--iini-text-muted); }
 .key { font-family: monospace; font-size: 12px; color: var(--iini-text-key); flex: none; }
 /* 單號位數不同（IINI-8、IINI-10、IINI-100），固定寬度標題的左邊才會對齊；68px 容得下四位數的單號 */
