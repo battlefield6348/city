@@ -36,3 +36,5 @@
 由 `web/index.html` 載入 `main.ts`；建置與 proxy 設定見 `web/vite.config.ts`。
 
 - S91：realtime 關閉／stop 發 CityEvent reset，已替換 socket 的 onmessage 忽略。
+
+- S101：單清單使用 `IssueListRows`／共用 `SubtaskRow`，表頭、上方分頁、預設展開與子負責人篩選；已完成不淡化。`App.vue` 新增 `--iini-col-assignee-editor` 給父子列對齊；到期日使用 `DueDateLabel`。細節見 issues／views 的 CLAUDE.md。

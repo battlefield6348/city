@@ -109,6 +109,7 @@ watch(
   --iini-col-priority: 98px;
   --iini-col-points: 36px;
   --iini-col-assignee: 90px;
+  --iini-col-assignee-editor: 140px;
   --iini-header-h: 52px; /* 頁首高度（S75：城市頁照它填滿下面的視窗） */
   --iini-page: #ffffff; /* 頁面底色（看板固定的欄位標題列要跟它一樣） */
   --iini-card: #ffffff; /* 卡片、列、浮動提示 */

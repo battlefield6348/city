@@ -9,12 +9,12 @@ import StatusTag from './StatusTag.vue';
 // row 版的最右邊（Sprint 那欄，子任務用不到）留了 `tail` slot，Backlog 在最後一列放純文字「符合 1／11」，不用多佔一整行。
 // row 版的狀態、點數、負責人三欄是 slot（S100）：預設唯讀，Backlog 依負責人分區塊時塞可編輯的選單進來，外觀與欄位仍由這裡統一；
 // 塞進來的選單平常藏起下拉箭頭、內容貼齊唯讀時的位置，滑過或聚焦整列才露出箭頭。
-defineProps<{ issue: IssueSummary; variant: 'row' | 'card' }>();
+withDefaults(defineProps<{ issue: IssueSummary; variant: 'row' | 'card'; dimDone?: boolean }>(), { dimDone: true });
 const emit = defineEmits<{ open: [key: string] }>();
 </script>
 
 <template>
-  <div v-if="variant === 'row'" class="sub-row" :class="{ 'subtask--done': issue.status === 'done' }" :data-key="issue.key" data-testid="subtask-row" @click.stop="emit('open', issue.key)">
+  <div v-if="variant === 'row'" class="sub-row" :class="{ 'subtask--done': dimDone && issue.status === 'done' }" :data-key="issue.key" data-testid="subtask-row" @click.stop="emit('open', issue.key)">
     <span class="arrow" aria-hidden="true">↳</span>
     <span class="key">{{ issue.key }}</span>
     <span class="summary" :title="issue.summary">{{ issue.summary }}</span>
@@ -24,7 +24,7 @@ const emit = defineEmits<{ open: [key: string] }>();
     <span class="col-assignee"><slot name="assignee"><person-label :person-id="issue.assignee_id" /></slot></span>
     <span class="slot-sprint"><slot name="tail" /></span>
   </div>
-  <div v-else class="sub-card" :class="{ 'subtask--done': issue.status === 'done' }" :data-key="issue.key" data-testid="subtask-row" @click.stop="emit('open', issue.key)">
+  <div v-else class="sub-card" :class="{ 'subtask--done': dimDone && issue.status === 'done' }" :data-key="issue.key" data-testid="subtask-row" @click.stop="emit('open', issue.key)">
     <div class="line1"><span class="key">{{ issue.key }}</span><span class="summary" :title="issue.summary">{{ issue.summary }}</span></div>
     <div class="line2">
       <status-tag :status="issue.status" size="tiny" />
@@ -51,7 +51,7 @@ const emit = defineEmits<{ open: [key: string] }>();
 .col-status { display: flex; width: var(--iini-col-status); flex: 0 0 var(--iini-col-status); }
 .col-points { display: flex; justify-content: flex-end; width: var(--iini-col-points); flex: 0 0 var(--iini-col-points); }
 /* 上面那列的負責人選單（IssueAssigneeSelect）固定 140px，這裡也 140，狀態、點數才會跟上面的列對齊（原本用 --iini-col-assignee 的 90px，右邊每欄差了 50px） */
-.col-assignee { width: 140px; flex: 0 0 140px; min-width: 0; }
+.col-assignee { width: var(--iini-col-assignee-editor); flex: 0 0 var(--iini-col-assignee-editor); min-width: 0; }
 .slot-sprint { width: 150px; flex: 0 0 150px; font-size: 12px; white-space: nowrap; }
 .sub-card { display: flex; flex-direction: column; gap: 3px; padding: 5px 6px; border-radius: 4px; background: color-mix(in srgb, var(--iini-sunken) 60%, transparent); cursor: pointer; font-size: 12px; }
 .sub-card .line1, .sub-card .line2 { display: flex; align-items: center; gap: 6px; min-width: 0; }

@@ -3,16 +3,14 @@ import { computed, h, onBeforeUnmount, onMounted, reactive, ref, watch } from 'v
 import { useRoute, useRouter } from 'vue-router';
 import {
   NButton,
-  NDataTable,
   NDrawer,
   NDrawerContent,
   NDropdown,
   NInput,
+  NPagination,
   NSelect,
-  NSpace,
   NSwitch,
-  useMessage,
-  type DataTableColumns
+  useMessage
 } from 'naive-ui';
 
 import { api } from '@/api/client';
@@ -33,6 +31,12 @@ import FilterBar from '@/components/FilterBar.vue';
 import PageHeading from '@/components/PageHeading.vue';
 import ViewOptions from '@/components/ViewOptions.vue';
 import { groupByEpic } from '@/issues/groupByEpic';
+import { nestSubtasks, type IssueRow } from '@/issues/nestSubtasks';
+import SubtaskAssigneeSwitch from '@/sprints/SubtaskAssigneeSwitch.vue';
+import { parseAssigneePrefs } from '@/sprints/assigneePrefs';
+import { matchesAssigneeDeep } from '@/sprints/filter';
+import { localToday } from '@/issues/dueDate';
+import IssueListRows from '@/issues/IssueListRows.vue';
 import EpicFilterSelect from '@/issues/EpicFilterSelect.vue';
 import { matchesEpic, pruneEpics } from '@/issues/epicFilter';
 import { emptyListFilters, parseListFilters } from '@/issues/listFilter';
@@ -40,10 +44,9 @@ import { useFilterPrefs } from '@/issues/useFilterPrefs';
 import { groupId, useGroupPrefs } from '@/issues/useGroupPrefs';
 import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
 import EditablePoints from '@/issues/EditablePoints.vue';
+import PointsBadge from '@/issues/PointsBadge.vue';
 import StatusTag from '@/issues/StatusTag.vue';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
-import IssueTypeTag from '@/issues/IssueTypeTag.vue';
-import IssueLabelFilterTag from '@/issues/IssueLabelFilterTag.vue';
 import IssuePrioritySelect from '@/issues/IssuePrioritySelect.vue';
 import IssueStatusMenu from '@/issues/IssueStatusMenu.vue';
 import IssueDetailPanel from '@/issues/IssueDetail.vue';
@@ -67,13 +70,15 @@ const epics = ref<IssueSummary[]>([]);
 const loading = ref(false);
 // 篩選條件依帳號記在 localStorage（useFilterPrefs，單清單與 Backlog 共用）
 const filters = useFilterPrefs('issues', () => auth.user?.id, (raw) => parseListFilters(raw, { isAdmin: auth.isAdmin }));
+const assigneePrefs = useFilterPrefs('assignee', () => auth.user?.id, parseAssigneePrefs);
+const expandSubtasks = ref(true);
 function clearFilters() {
   Object.assign(filters, emptyListFilters());
 }
 // 有沒有篩選條件（標題寫「符合」還是「共」）；包含已完成、只看已刪除不算條件，但「清除篩選」也會還原它們，所以按鈕另外看
 const filtering = computed(() => filters.q.trim() !== '' || filters.epics.length > 0 || filters.status.length > 0 || filters.type.length > 0 || filters.assignee.length > 0 || filters.labels.length > 0);
 const canClear = computed(() => filtering.value || filters.includeDone || filters.deleted);
-// 「⋯」更多選單（admin）：查看已刪除的單（可救回）。這是模式切換，不是篩選條件，所以收在選單裡，離開有獨立的按鈕
+// 管理者的已刪除工單入口。
 const moreOptions = computed(() => [{ label: filters.deleted ? '離開已刪除的單' : '查看已刪除的單（可救回）', key: 'deleted' }]);
 function onMoreSelect(key: string) {
   if (key === 'deleted') filters.deleted = !filters.deleted;
@@ -103,7 +108,6 @@ async function load() {
   if (filters.q.trim()) params.set('q', filters.q.trim());
   if (filters.status.length) params.set('status', filters.status.join(','));
   if (filters.type.length) params.set('type', filters.type.join(','));
-  if (filters.assignee.length) params.set('assignee', filters.assignee.join(','));
   for (const l of filters.labels) params.append('label', l);
   if (filters.deleted) params.set('deleted', 'only');
   try {
@@ -154,8 +158,8 @@ const assigneeOptions = computed(() => [{ label: '未指派', value: 'none' as c
 const doneForced = computed(() => filters.q.trim() !== '' || filters.status.includes('done') || filters.deleted);
 const doneIncluded = computed(() => filters.includeDone || doneForced.value);
 const keepDone = reactive(new Set<string>());
-// 專案（大型工作）篩選也是在畫面上過濾：先依專案縮小，再決定要不要隱藏已完成（「已隱藏 N 張」只算專案範圍內的）
-const epicScoped = computed(() => issues.value.filter((i) => matchesEpic(i, filters.epics)));
+// 專案與負責人在畫面上篩選（保留可能靠子任務符合的父單），再處理已完成的顯示。
+const epicScoped = computed(() => issues.value.filter((i) => matchesEpic(i, filters.epics) && matchesAssigneeDeep(i, filters.assignee, auth.user?.id ?? null, assigneePrefs.includeSubtasks)));
 const shownIssues = computed(() => (doneIncluded.value ? epicScoped.value : epicScoped.value.filter((i) => i.status !== 'done' || keepDone.has(i.key))));
 const hiddenDone = computed(() => epicScoped.value.length - shownIssues.value.length);
 const doneForcedReason = computed(() =>
@@ -199,7 +203,35 @@ function onUpdated(updated: IssueDetail) {
 const { grouped, collapsed, toggle: toggleGroup } = useGroupPrefs('iini.issues');
 // 「只看已刪除」不分區塊：已刪除的單不多，而且已刪除的大型工作開不了（使用者決定）
 const showGroups = computed(() => grouped.value && !filters.deleted);
-const groups = computed(() => groupByEpic(shownIssues.value, epics.value).map((g) => ({ ...g, id: groupId(g.key) })));
+const groups = computed(() =>
+  groupByEpic(shownIssues.value, epics.value).map((g) => ({ ...g, id: groupId(g.key), rows: nestSubtasks(g.items, g.key) }))
+);
+// 不分區塊時也一樣：子任務掛在父單底下、排序跟 Backlog 一樣（S101）
+const flatRows = computed(() => nestSubtasks(shownIssues.value));
+// 子任務預設展開；開關切換時清除逐張操作，重新進入恢復預設
+const collapsedParents = reactive(new Set<string>());
+watch(expandSubtasks, () => collapsedParents.clear());
+function toggleParent(key: string) {
+  if (collapsedParents.has(key)) collapsedParents.delete(key);
+  else collapsedParents.add(key);
+}
+// 今天的日期每次重抓時更新（頁面開過午夜，下次資料變動就會換）
+const today = ref(localToday());
+watch(issues, () => (today.value = localToday()));
+// 分頁（S101）：使用者說頁碼放表格右下角常被忽略，改放在表格上方（區塊是標題列右邊），張數旁寫「共 N 頁」。
+// 每頁算父單列數，子任務跟著父單、不佔名額。頁碼依區塊記在頁內，資料變少時夾回最後一頁
+const GROUP_PAGE = 20;
+const FLAT_PAGE = 50;
+const pages = reactive(new Map<string, number>());
+const pageCount = (rows: IssueRow[], size: number) => Math.max(1, Math.ceil(rows.length / size));
+const pageOf = (id: string, rows: IssueRow[], size: number) => Math.min(pages.get(id) ?? 1, pageCount(rows, size));
+const pageRows = (id: string, rows: IssueRow[], size: number) => {
+  const p = pageOf(id, rows, size);
+  return rows.slice((p - 1) * size, p * size);
+};
+const FLAT_ID = '__flat';
+// 篩選一變回到第一頁，不然可能停在新結果的第 3 頁
+watch(() => [filters.q, filters.status, filters.type, filters.assignee, filters.labels, filters.deleted, filters.epics, filters.includeDone, assigneePrefs.includeSubtasks], () => pages.clear(), { deep: true });
 function onDeleted(key: string) {
   issues.value = issues.value.filter((i) => i.key !== key);
   close();
@@ -268,53 +300,7 @@ function quickCell(issue: IssueSummary, field: QuickField) {
   });
 }
 
-const columns = computed<DataTableColumns<IssueSummary>>(() => [
-  { title: '單號', key: 'key', width: 100, render: (i) => h('span', { class: 'issue-list-key' }, i.key) },
-  { title: '類型', key: 'type', width: 100, render: (i) => h(IssueTypeTag, { type: i.type }) },
-  { title: '標題', key: 'summary', render: (i) => h('div', { class: 'issue-summary-cell' }, [
-    h('span', { class: 'issue-list-summary', title: i.summary }, i.summary),
-    h('span', { class: 'issue-list-labels' }, i.labels.map(label => h(IssueLabelFilterTag, {
-      label, onSelect: (value: string) => { if (!filters.labels.includes(value)) filters.labels.push(value); }
-    })))
-  ]) },
-  {
-    title: '狀態',
-    key: 'status',
-    width: 136,
-    render: (i) => quickCell(i, 'status')
-  },
-  { title: '優先度', key: 'priority', width: 114, render: (i) => quickCell(i, 'priority') },
-  { title: '點數', key: 'story_points', width: 60, align: 'center', render: (i) => h(EditablePoints, { points: i.story_points, issueKey: i.key, applicable: hasStoryPoints(i.type), onUpdated }) },
-  { title: '負責人', key: 'assignee_id', width: 160, render: (i) => quickCell(i, 'assignee_id') },
-  { title: '到期日', key: 'due_date', width: 106, render: (i) => i.due_date ?? '' },
-  ...(filters.deleted
-    ? [
-        {
-          title: '',
-          key: 'restore',
-          width: 80,
-          render: (i: IssueSummary) =>
-            h(
-              NButton,
-              {
-                size: 'small',
-                // 不讓點擊冒泡到整列的 onClick
-                onClick: (e: MouseEvent) => {
-                  e.stopPropagation();
-                  restore(i.key);
-                }
-              },
-              () => '救回'
-            )
-        }
-      ]
-    : [])
-]);
-
-const rowProps = (i: IssueSummary) => ({
-  style: filters.deleted ? '' : 'cursor: pointer',
-  onClick: () => !filters.deleted && open(i.key)
-});
+const QuickValue = (props: { issue: IssueSummary; field: QuickField }) => quickCell(props.issue, props.field);
 
 // 即時同步：別人改了相關資料就重抓（300ms 內的多個通知合併成一次）
 const offChange = onDataChange(() => load(), ['issues', 'users']);
@@ -354,6 +340,11 @@ onBeforeUnmount(offChange);
             <n-switch v-model:value="grouped" size="small" :disabled="filters.deleted" data-testid="group-switch" />
             依大型工作分區塊
           </label>
+          <label class="view-option">
+            <n-switch v-model:value="expandSubtasks" size="small" data-testid="expand-subtasks-switch" />
+            展開子任務
+          </label>
+          <subtask-assignee-switch v-model:value="assigneePrefs.includeSubtasks" :selected="filters.assignee" />
         </view-options>
         <n-dropdown v-if="auth.isAdmin" trigger="click" placement="bottom-end" :options="moreOptions" @select="onMoreSelect">
           <n-button size="small" quaternary aria-label="更多" data-testid="more-menu">⋯</n-button>
@@ -361,7 +352,7 @@ onBeforeUnmount(offChange);
       </template>
     </filter-bar>
     <span class="mobile-table-hint">表格可左右滑動，查看其他欄位</span>
-    <!-- 沒有任何區塊時（載入中、查無結果）退回下面的單一表格，才有載入中與「無資料」 -->
+    <!-- 沒有區塊時使用單一清單，同樣保留表頭、載入中與空結果提示。 -->
     <template v-if="showGroups && groups.length">
       <section v-for="g in groups" :key="g.id" class="group" :data-group="g.id">
         <div class="group-title">
@@ -379,34 +370,50 @@ onBeforeUnmount(offChange);
           <span v-else class="group-name">{{ g.name }}</span>
           <span v-if="g.key" class="key">{{ g.key }}</span>
           <status-tag v-if="g.status" :status="g.status" size="tiny" />
-          <span class="count">{{ g.items.length }} 張</span>
+          <span class="count">{{ g.items.length }} 張<template v-if="pageCount(g.rows, GROUP_PAGE) > 1"> · 共 {{ pageCount(g.rows, GROUP_PAGE) }} 頁</template></span>
+          <n-pagination
+            v-if="pageCount(g.rows, GROUP_PAGE) > 1 && !collapsed.has(g.id)"
+            :page="pageOf(g.id, g.rows, GROUP_PAGE)"
+            :page-count="pageCount(g.rows, GROUP_PAGE)"
+            size="small"
+            data-testid="group-pager"
+            @update:page="(p: number) => pages.set(g.id, p)"
+          />
         </div>
-        <n-data-table
-          v-if="!collapsed.has(g.id)"
-          :columns="columns"
-          :bordered="false"
-          :scroll-x="1030"
-          :data="g.items"
-          :loading="loading"
-          :row-key="(i: IssueSummary) => i.key"
-          :row-props="rowProps"
-          :pagination="g.items.length > 20 ? { pageSize: 20 } : false"
-          size="small"
-        />
+      <issue-list-rows v-if="!collapsed.has(g.id)"
+        :rows="pageRows(g.id, g.rows, GROUP_PAGE)" :collapsed="collapsedParents" :expand-subtasks="expandSubtasks" :today="today" :deleted="filters.deleted" :loading="loading"
+        @open="open" @toggle="toggleParent" @label="(label) => { if (!filters.labels.includes(label)) filters.labels.push(label); }"
+      >
+        <template #priority="{ issue }"><quick-value :issue="issue" field="priority" /></template>
+        <template #status="{ issue }"><quick-value :issue="issue" field="status" /></template>
+        <template #points="{ issue }"><points-badge v-if="filters.deleted" :points="issue.story_points" :applicable="hasStoryPoints(issue.type)" /><editable-points v-else :points="issue.story_points" :issue-key="issue.key" :applicable="hasStoryPoints(issue.type)" @updated="onUpdated" /></template>
+        <template #assignee="{ issue }"><quick-value :issue="issue" field="assignee_id" /></template>
+        <template #restore="{ issue }"><n-button size="tiny" @click="restore(issue.key)">救回</n-button></template>
+      </issue-list-rows>
       </section>
     </template>
-    <n-data-table
-      v-else
-      :columns="columns"
-      :bordered="false"
-      :scroll-x="1030"
-      :data="shownIssues"
-      :loading="loading"
-      :row-key="(i: IssueSummary) => i.key"
-      :row-props="rowProps"
-      :pagination="{ pageSize: 50 }"
-      size="small"
-    />
+    <template v-else>
+      <div v-if="pageCount(flatRows, FLAT_PAGE) > 1" class="flat-pager">
+        <span class="count">共 {{ pageCount(flatRows, FLAT_PAGE) }} 頁</span>
+        <n-pagination
+          :page="pageOf(FLAT_ID, flatRows, FLAT_PAGE)"
+          :page-count="pageCount(flatRows, FLAT_PAGE)"
+          size="small"
+          data-testid="flat-pager"
+          @update:page="(p: number) => pages.set(FLAT_ID, p)"
+        />
+      </div>
+      <issue-list-rows
+        :rows="pageRows(FLAT_ID, flatRows, FLAT_PAGE)" :collapsed="collapsedParents" :expand-subtasks="expandSubtasks" :today="today" :deleted="filters.deleted" :loading="loading"
+        @open="open" @toggle="toggleParent" @label="(label) => { if (!filters.labels.includes(label)) filters.labels.push(label); }"
+      >
+        <template #priority="{ issue }"><quick-value :issue="issue" field="priority" /></template>
+        <template #status="{ issue }"><quick-value :issue="issue" field="status" /></template>
+        <template #points="{ issue }"><points-badge v-if="filters.deleted" :points="issue.story_points" :applicable="hasStoryPoints(issue.type)" /><editable-points v-else :points="issue.story_points" :issue-key="issue.key" :applicable="hasStoryPoints(issue.type)" @updated="onUpdated" /></template>
+        <template #assignee="{ issue }"><quick-value :issue="issue" field="assignee_id" /></template>
+        <template #restore="{ issue }"><n-button size="tiny" @click="restore(issue.key)">救回</n-button></template>
+      </issue-list-rows>
+    </template>
   </div>
 
   <n-drawer :show="!!openKey" :width="560" @update:show="(v: boolean) => !v && close()">
@@ -430,14 +437,6 @@ onBeforeUnmount(offChange);
 .issue-list > .filter-bar { margin-bottom: 8px; }
 .hidden-done { padding: 0; border: 0; background: none; color: var(--iini-accent); font: inherit; cursor: pointer; }
 .hidden-done:hover { text-decoration: underline; }
-.issue-list :deep(.n-data-table .n-base-selection-label),
-.issue-list :deep(.n-data-table .n-base-selection-tags) { background-color: transparent; }
-.issue-list :deep(.n-data-table .n-base-selection-label:hover) { background-color: var(--iini-sunken); }
-.issue-list :deep(.n-data-table-th) { background-color: transparent; color: var(--iini-text-muted); font-size: 12px; }
-.issue-list :deep(.issue-summary-cell) { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.issue-list :deep(.issue-list-summary) { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--iini-text-strong); font-weight: 500; }
-.issue-list :deep(.issue-list-labels) { display: flex; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 45%; }
-.issue-list :deep(.issue-list-key) { color: var(--iini-text-key); font-family: monospace; font-size: 12px; }
 .mobile-table-hint { display: none; }
 .count {
   color: var(--iini-text-muted);
@@ -458,6 +457,7 @@ onBeforeUnmount(offChange);
   padding: 12px 0 8px;
 }
 .group-title .count { margin-left: auto; }
+.flat-pager { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
 .toggle {
   background: none;
   border: none;

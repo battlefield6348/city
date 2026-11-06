@@ -103,3 +103,10 @@
 - S94：IssueAttachments 非圖片使用文件圖示與副檔名，檔名／格式大小兩行，右側「⋯」內下載及權限控制的刪除；預覽與下載流程沿用。
 
 - S94：IssueSectionHeading 統一描述／子任務／附件標題列，28px 最低高度、8px 底距、相同字重與右側 action 插槽；動作按鈕統一 tiny quaternary。
+
+## S101 單清單列與到期日
+
+- `IssueListRows.vue`：Backlog 風格緊湊列、表頭與水平捲動，子任務使用 `SubtaskRow`（狀態／點數／負責人 slot 可編輯）；到期日放 tail。已刪除模式保留救回，點數唯讀。載入中由 NSpin 顯示。
+- `SubtaskRow.dimDone` 預設 true；單清單傳 false，已完成的父單與子任務都不淡化，其他頁維持原樣。負責人編輯欄寬用 App 的 `--iini-col-assignee-editor`。
+- `nestSubtasks.ts`：父單在篩選結果時掛子任務，子單按單號排序；父單不在時子單保留為獨立列；上層已完成沉底、優先度及單號排序，分組的 Epic 固定第一列。
+- `DueDateLabel.vue`：日期 `YYYY/MM/DD`、無 icon，只有未完成且早於本機今天的單標紅；滑鼠提示逾期天數／今天到期。`dueDate.ts` 統一判斷，日期每次清單載入時更新。

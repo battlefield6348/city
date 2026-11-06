@@ -124,3 +124,5 @@ DATABASE_URL='postgres://...' ATTACHMENTS_DIR=<附件目錄> go run ./cmd/import
 
 - [`docs/designs/2026-10-06-iini-city-design.md`](docs/designs/2026-10-06-iini-city-design.md)：需求來源、所有設計決定、段落進度表、測試清單
 - 各資料夾的 `CLAUDE.md`：該層的職責、關鍵檔案與慣例（給 Claude Code 與接手的人看）
+
+單清單以父單與子任務階層呈現，預設展開、可逐張或整批收合；上方提供分頁。到期日顯示完整年月日，未完成的逾期單標紅；已完成列維持正常明暗。
