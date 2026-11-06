@@ -178,7 +178,7 @@ const inCar = computed(() => carHint.value === 'drive' || carHint.value === 'car
 const piloting = computed(() => inCar.value || carHint.value === 'pilot' || carHint.value === 'ride' || carHint.value === 'flying' || carHint.value === 'platform' || carHint.value === 'train-stop');
 const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   enter: '按 F 上車',
-  drive: 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · H 閃大燈 · 左鍵 開槍 · Tab 換槍 · F 下車',
+  drive: 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · H 閃大燈 · 左鍵 開槍 · Tab 換槍 · V 切換視角 · F 下車',
   heli: '按 F 上直升機',
   plane: '按 F 上飛機',
   platform: '環狀線車站 · 列車進站、車門打開後走進車廂 · 走下樓梯出站',
@@ -186,7 +186,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   flying: 'W／S 油門 · A／D 轉彎 · 空白鍵 拉起（跑道上要夠快才飛得起來） · Shift 壓低 · 滑鼠 看四周 · F 下機（在空中是跳機）',
   pilot: 'W／S 前進後退 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 滑鼠 看四周 · F 下機（在空中是跳機）',
   ride: '你是乘客 · 滑鼠 看四周 · F 下車（直升機、飛機在空中是跳機）',
-  carride: '你是乘客 · 滑鼠 看四周 · 左鍵 開槍 · Tab 換槍 · F 下車',
+  carride: '你是乘客 · 滑鼠 看四周 · 左鍵 開槍 · Tab 換槍 · V 切換視角 · F 下車',
   temple: '按 E 參拜',
   tool: '按 E 跟 NPC 領掃帚',
   sweep: '按 E 打掃這一堆',

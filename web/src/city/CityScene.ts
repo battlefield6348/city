@@ -1237,6 +1237,9 @@ const CAR_LENGTH: Record<string, number> = {
 // 摩托車（S43，使用者挑的 Poly Pizza「Motorcycle」by Poly by Google，CC-BY 3.0）排在汽車後面，車款編號是 MOTO_VARIANT；車流只生 CAR_MODELS
 const VEHICLES = [...CAR_MODELS, 'motorcycle'];
 export const CAR_VARIANTS = VEHICLES.length;
+// 開車第一人稱的頭（離路面高 up、往車頭 fwd、往左 left；汽車駕駛座在左邊）
+const CAR_SEAT = { up: 0.3, fwd: -0.02, left: 0.06 };
+const MOTO_SEAT = { up: 0.42, fwd: 0, left: 0 };
 const SEAT_Y = 0.1; // 騎士、後座的腳底離路面多高（坐姿動作的原點在腳底）
 const PILLION_BACK = 0.14; // 後座比騎士往後多少
 const PARKED_LEAN = -0.15; // 停著的摩托車用側柱往左斜
@@ -1563,6 +1566,7 @@ export class CityScene {
   private eye = new THREE.Vector3();
   private mapLook = new THREE.Vector3();
   private thirdPerson = false;
+  private carFirstPerson = false; // 開車、騎車時第一人稱（V 切換；預設追車鏡頭）
   // 第三人稱看到的自己（avatarName 是目前要的角色）：載入前或載入失敗時第三人稱照樣能用，只是看不到角色
   private avatarName: Avatar | null = null;
   private avatar: Rig | null = null;
@@ -3593,6 +3597,7 @@ export class CityScene {
       d.pitch *= k;
     }
     dir.applyAxisAngle(new THREE.Vector3(0, 1, 0), d.yaw);
+    if (this.carFirstPerson) return this.driverView(d, pos, dir, moto);
     const chase = moto ? MOTO_CHASE : CAR_CHASE;
     const back = CHASE_DISTANCE * chase * Math.cos(d.pitch);
     const want = pos.clone().addScaledVector(dir, -back);
@@ -3610,6 +3615,21 @@ export class CityScene {
     const look = pos.clone().addScaledVector(dir, CHASE_LOOK_AHEAD * chase * chase);
     look.y -= CHASE_LOOK_DOWN;
     this.camera.lookAt(look);
+    this.updateSigns();
+  }
+
+  // 開車第一人稱（2026-11-06 使用者要求，V 切換）：鏡頭在駕駛座頭的位置，看的方向照車頭（加上滑鼠轉的 yaw、pitch）；騎機車時藏起自己
+  private driverView(d: NonNullable<CityScene['driving']>, pos: THREE.Vector3, dir: THREE.Vector3, moto: boolean) {
+    const seat = moto ? MOTO_SEAT : CAR_SEAT;
+    const f = new THREE.Vector3(Math.sin(d.state.heading), 0, Math.cos(d.state.heading));
+    const left = new THREE.Vector3(f.z, 0, -f.x);
+    const head = pos.clone().addScaledVector(f, seat.fwd).addScaledVector(left, seat.left);
+    head.y = pos.y - EYE_HEIGHT + seat.up;
+    this.camera.position.copy(head);
+    const look = head.clone().addScaledVector(dir, Math.cos(d.pitch));
+    look.y -= Math.sin(d.pitch);
+    this.camera.lookAt(look);
+    if (moto && this.avatar) this.avatar.root.visible = false;
     this.updateSigns();
   }
 
@@ -7137,7 +7157,10 @@ export class CityScene {
     // 死掉期間只能 Q 回俯瞰
     else if (this.dead !== null) return;
     // 飛行中不切：飛行目的地是起飛時照視角算好的，落地會跳一下
-    else if (e.code === 'KeyV' && !this.flight) this.thirdPerson = !this.thirdPerson;
+    else if (e.code === 'KeyV' && !this.flight) {
+      if (this.driving) this.carFirstPerson = !this.carFirstPerson; // 開車時切追車／駕駛座，走路的視角不變
+      else this.thirdPerson = !this.thirdPerson;
+    }
     else if (e.code === 'KeyF' && !this.flight) this.pressF();
     // 搭電梯（S36）：E 是 S35 的開單，使用者決定電梯改按 R；不在門口、頂樓的電梯口時 R 是換彈匣
     else if (e.code === 'KeyR' && !this.flight && this.inCar) this.startReload();
