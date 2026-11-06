@@ -10,6 +10,7 @@ export interface Gate {
   x: number;
   z: number;
   heading: number; // 這裡的行進方向（同車的 heading）
+  y: number; // 路面高（迴圈有架高段；畫檢查點拱門用）
 }
 
 /** 一趟計時：next 下一個要過的檢查點（0 是終點線）、lap 第幾圈（從 1 起）、start 這圈開始的時間、laps 跑完的每圈時間。 */
@@ -28,11 +29,11 @@ export function gatesOf(t: Track): Gate[] {
   const total = along[along.length - 1]!;
   const fi = L.reduce((b, p, i) => (Math.hypot(p.x - t.finish.x, p.z - t.finish.z) < Math.hypot(L[b]!.x - t.finish.x, L[b]!.z - t.finish.z) ? i : b), 0);
   return Array.from({ length: GATES }, (_, g) => {
-    if (!g) return { x: t.finish.x, z: t.finish.z, heading: t.finish.heading };
+    if (!g) return { x: t.finish.x, z: t.finish.z, heading: t.finish.heading, y: L[fi]!.y };
     const d = (along[fi]! + (g * total) / GATES) % total;
     const k = Math.min(along.findIndex((a) => a >= d), L.length - 2);
     const [p, q] = [L[k]!, L[k + 1]!];
-    return { x: p.x, z: p.z, heading: Math.atan2(q.x - p.x, q.z - p.z) };
+    return { x: p.x, z: p.z, heading: Math.atan2(q.x - p.x, q.z - p.z), y: p.y };
   });
 }
 

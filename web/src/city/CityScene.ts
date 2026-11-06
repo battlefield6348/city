@@ -44,7 +44,7 @@ import { lightLamps, makeMazu, makeSansa, type MazuModel } from './sacredModel';
 import { MAX_CANDLES, nearestSeat, PEW_SEATS } from './church';
 import { flickerCandles, lightCandles, makeChurch, type ChurchModel } from './churchModel';
 import { GATES, gatesOf, startLap, stepLap, type Gate, type Lap } from './race';
-import type { TrackKind } from './raceTrack';
+import { TRACK_ROAD_W, type TrackKind } from './raceTrack';
 import { inPolygon, inRoadBox, roadBox, roadDist, siteToWorld, underLowDeck } from './suburbs';
 import { CAR_GAP as TRAIN_GAP, CAR_LEN as TRAIN_CAR, CARS as TRAIN_CARS, doorsOpen, FLOOR, PLAT_IN, PLAT_OUT, PLATFORM_LEN, railFor, railPose, RAIL_Y, type Rail, STAIR_OUT, type Station, stationFloor, TRAIN_LEN as TRAIN_LEN_ALL, trainOver, trainsAt, UNDER_Y } from './rail';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -177,6 +177,7 @@ const NPC_BUBBLE_MAX = 5;
 const npcBubbleSeconds = (text: string) => Math.min(NPC_BUBBLE_MAX, Math.max(NPC_BUBBLE_MIN, text.length * 0.12));
 const AVATAR_HIDE_WITHIN = 0.3; // 第三人稱鏡頭被拉到這麼近（背貼牆）時不畫角色，不然鏡頭在頭裡面
 const KNOCK_REPEAT = 0.3;
+const GATE_MARK_H = 3; // 檢查點拱門高（賽道終點拱門 2.4，車鑽得過）
 const DEATH_SECONDS = 4; // 被撞死後多久在旁邊的人行道復活（S33 使用者決定）
 const DEATH_SLOWMO = 0.3; // 死亡畫面的慢動作倍率
 const PUNCH_SECONDS = 0.4; // 出拳動作多久（這段時間 myPose 是 punch，別人也看得到）
@@ -6428,6 +6429,45 @@ export class CityScene {
     if (r.lap.laps.length >= r.laps) r.finish = r.lap.laps.slice(0, r.laps).reduce((a, b) => a + b, 0);
   }
 
+  // 下一個要過的檢查點立一座發亮的拱門（2026-11-06 使用者回報看不出有沒有通過）：比賽開跑後、單人計時中才有，過了就移到下一個；
+  // 下一個是終點線換綠色。拱門不擋車，在 scene 不在 city 群組（重建城市不清）
+  private gateMark: { obj: THREE.Group; mats: THREE.MeshBasicMaterial[] } | null = null;
+  private updateGateMark(now: number) {
+    const s = this.suburbs;
+    const r = this.race;
+    const p = this.practice;
+    const at = r ? (r.finish === null && now >= r.goAt ? { track: r.track, next: r.lap?.next ?? 1 } : null) : p && { track: p.track, next: p.lap.next };
+    const g = s && at ? this.trackGates(s)[at.track]?.[at.next] : undefined;
+    if (!g) {
+      if (this.gateMark) this.gateMark.obj.visible = false;
+      return;
+    }
+    if (!this.gateMark) {
+      const obj = new THREE.Group();
+      const mats = [0, 1].map((k) => new THREE.MeshBasicMaterial({ transparent: true, opacity: k ? 0.3 : 0.95, side: THREE.DoubleSide, depthWrite: false, fog: false }));
+      const half = TRACK_ROAD_W / 2 + 0.25;
+      const part = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number) => {
+        const m = new THREE.Mesh(geo, mat);
+        m.position.set(x, y, 0);
+        obj.add(m);
+      };
+      for (const x of [-half, half]) part(new THREE.BoxGeometry(0.18, GATE_MARK_H, 0.18), mats[0]!, x, GATE_MARK_H / 2);
+      part(new THREE.BoxGeometry(half * 2 + 0.18, 0.3, 0.18), mats[0]!, 0, GATE_MARK_H);
+      part(new THREE.PlaneGeometry(half * 2, GATE_MARK_H), mats[1]!, 0, GATE_MARK_H / 2); // 半透明的門面，遠遠就看得到
+      this.scene.add(obj);
+      this.gateMark = { obj, mats };
+    }
+    const m = this.gateMark;
+    m.obj.visible = true;
+    m.obj.position.set(g.x, g.y, g.z);
+    m.obj.rotation.y = g.heading; // 門面（本地 xy 平面）朝行進方向
+    const color = at!.next === 0 ? '#3ddc84' : '#ffc61a';
+    const pulse = 0.2 + 0.15 * Math.sin(now / 200); // 門面一閃一閃
+    m.mats[0]!.color.set(color);
+    m.mats[1]!.color.set(color);
+    m.mats[1]!.opacity = pulse;
+  }
+
   // 開車順著方向衝過哪條賽道的終點線就開始計時；過完全部檢查點回到終點線記一圈；開出賽道範圍或下車就結束
   private updateLapTimer() {
     const s = this.suburbs;
@@ -9812,6 +9852,7 @@ export class CityScene {
     this.updateNpcs(world);
     this.updateCleaning(world);
     this.updateLapTimer();
+    this.updateGateMark(performance.now());
     this.updatePolice(world);
     this.drawPeerPolice(dt);
     this.updateWanted(dt);

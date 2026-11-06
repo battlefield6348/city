@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 多人競賽的畫面（S88-4）：邀請、報名名單、倒數、比賽中的圈數與名次、成績表；狀態在 useCityRace
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
+import { GATES } from './race';
 import { NButton } from 'naive-ui';
 import type { TrackKind } from './raceTrack';
 import type { useCityRace } from './useCityRace';
@@ -30,8 +31,21 @@ const live = computed(() => {
   if (!x || x.ph !== 'r' || !r.started.value || go === null || r.now.value < go) return null;
   const rows = x.p ?? [];
   const mine = rows.find((s) => s.c === props.me);
-  return { lap: Math.min((mine?.l ?? 0) + 1, x.n), rank: rows.findIndex((s) => s.c === props.me) + 1, time: mine?.f ?? r.now.value - go, rows, end: x.e };
+  return { lap: Math.min((mine?.l ?? 0) + 1, x.n), gate: mine?.g ?? 0, rank: rows.findIndex((s) => s.c === props.me) + 1, time: mine?.f ?? r.now.value - go, rows, end: x.e };
 });
+// 過檢查點（2026-11-06 使用者回報看不出有沒有通過）：畫面中間閃一下「✓ 檢查點 n / 7」，過終點線閃「✓ 第 n 圈」
+const passed = ref<{ text: string; key: number } | null>(null);
+let passTimer: ReturnType<typeof setTimeout> | undefined;
+watch(
+  () => live.value && { lap: live.value.lap, gate: live.value.gate },
+  (now, before) => {
+    if (!now || !before || (now.lap === before.lap && now.gate <= before.gate)) return;
+    const text = now.lap > before.lap ? `✓ 第 ${before.lap} 圈` : `✓ 檢查點 ${now.gate} / ${GATES - 1}`;
+    passed.value = { text, key: Date.now() };
+    clearTimeout(passTimer);
+    passTimer = setTimeout(() => (passed.value = null), 1200);
+  },
+);
 </script>
 
 <template>
@@ -63,9 +77,12 @@ const live = computed(() => {
 
   <div v-if="countdown" class="race-countdown" aria-live="assertive" data-testid="race-countdown">{{ countdown }}</div>
 
+  <div v-if="passed && live" :key="passed.key" class="race-passed" aria-live="polite" data-testid="race-passed">{{ passed.text }}</div>
+
   <div v-if="live && !r.result.value" class="race-panel race-live" data-testid="race-live">
     <div class="title">第 {{ live.lap }} / {{ w!.n }} 圈 · 第 {{ live.rank }} 名</div>
     <div class="big">{{ time(live.time) }}</div>
+    <div>檢查點 {{ live.gate }} / {{ GATES - 1 }}</div>
     <ol class="list">
       <li v-for="s in live.rows" :key="s.c" :class="{ me: s.c === me }">
         {{ nameOf(s.c) }} <span class="muted">{{ s.f !== null ? time(s.f) : `${s.l} 圈` }}</span>
@@ -143,5 +160,24 @@ const live = computed(() => {
   text-shadow: 0 4px 16px rgba(0, 0, 0, 0.6);
   pointer-events: none;
   z-index: 3;
+}
+.race-passed {
+  position: absolute;
+  top: 26%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 40px;
+  font-weight: 800;
+  color: #ffc61a;
+  text-shadow: 0 3px 12px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+  z-index: 3;
+  animation: race-pass 1.2s ease-out forwards;
+}
+@keyframes race-pass {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(1.6); }
+  15% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  75% { opacity: 1; }
+  100% { opacity: 0; }
 }
 </style>
