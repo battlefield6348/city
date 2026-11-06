@@ -343,6 +343,8 @@ const HELI_TILT = 0.22; // 全速往前時機頭往下壓多少（弧度）
 const HELI_HALF_LEN = 1.15; // 機身加尾桿的半長、半寬（擋人擋車、子彈打不打得到）；方框中心在機身中心往後 HELI_BOX_BACK
 const HELI_HALF_W = 0.32;
 const HELI_BOX_BACK = 0.3;
+const HELI_BODY = { len: HELI_HALF_LEN, w: HELI_HALF_W }; // 撞人用的機身（S97），同 heliBox
+const HELI_ID = 1e6; // planeLast 裡別人的直升機編號＝連線編號＋這個，不跟他的飛機搶同一格
 const HELI_TOP = 0.85; // 機身多高（旋翼上緣以下）
 const HELI_HIT = 0.5; // 火箭爆炸離機身中心多遠（再加爆炸半徑）算擊落
 const HELI_POINTS = [0.85, 0, -0.8, -1.45]; // 碰撞檢查的點：機頭、機身中心、尾桿、尾翼（沿機頭方向離中心多遠）
@@ -3906,7 +3908,7 @@ export class CityScene {
   }
 
   // 走路時被車撞（S33）：車流的車、滑行中的車、別人開的車；往人衝過來的速度超過 KILL_SPEED 撞死，其他碰到的把人推到車身外
-  // 這格在動、撞得到人的小飛機（S65）：別人開的（畫出來的位置）、自己開的、自己城裡沒人開還在空中滑的；
+  // 這格在動、撞得到人的小飛機（S65）與直升機（S97）：別人開的（畫出來的位置）、自己開的、自己城裡沒人開還在空中滑的；
   // 每架記上一格的位置，這格掃過整段路線（planeSweep），速度照這格實際移動算——收到的速度（p.motion）訊息間隔不勻時會變 0
   private planeLast = new Map<number, Point & { t: number }>(); // 別人的照連線編號、自己城裡那台是 -1
   private planeSweeps: { from: Point; to: Pose; speed: number; y: number; by: number | null; mine?: true }[] = [];
@@ -3928,6 +3930,11 @@ export class CityScene {
       const s = pl.state;
       add(-1, { x: s.x, z: s.z, heading: s.heading, body: PLANE_BODY }, s.y, null, this.flying);
     }
+    // 直升機（S97，使用者要求也要撞得死人）：機身加尾桿那個框，中心在機身往後 HELI_BOX_BACK；別人開的照連線編號＋HELI_ID，自己城裡那台 -2
+    const heliPose = (h: { x: number; z: number; heading: number }): Pose => ({ x: h.x - Math.sin(h.heading) * HELI_BOX_BACK, z: h.z - Math.cos(h.heading) * HELI_BOX_BACK, heading: h.heading, body: HELI_BODY });
+    for (const [id, p] of this.peers) if (p.state.mode === 'heli') add(HELI_ID + id, heliPose(p.shown), this.groundAt(p.shown) + p.lift, id, false);
+    const h = this.heli;
+    if (h && h.wreck === null && !this.peerPilot() && (this.piloting || !h.parked)) add(-2, heliPose(h.state), h.state.y, null, this.piloting);
     for (const id of [...this.planeLast.keys()]) if (!seen.has(id)) this.planeLast.delete(id);
     this.planeSweeps = out;
   }
@@ -3950,7 +3957,7 @@ export class CityScene {
     for (const [id, p] of this.peers) if (p.state.mode === 'drive' && p.state.speed && p.lift <= -0.05 === this.walkUnder && this.sameLevel(p.lift, feet)) cars.push({ pose: this.peerCarPose(p), vel: forward(p.shown, p.state.speed), by: id });
     // 警車（S56-2）：直接開過來撞你
     if (this.sameLevel(feet, 0) && !this.walkUnder) for (const c of this.police.cruisers) if (Math.abs(c.state.speed) > 0.1) cars.push({ pose: c.state, vel: forward(c.state, c.state.speed), by: null });
-    // 低飛、滑行中的小飛機（S65）：機身底在人高以內才算，自己開的撞不到自己（aboard 時不跑這裡）
+    // 低飛、滑行中的小飛機（S65）與直升機（S97）：機身底在人高以內才算，自己開的撞不到自己（aboard 時不跑這裡）
     for (const h of this.planeSweeps) {
       if (h.mine || h.y - feet >= PLANE_HIT_LOW || h.y - feet <= -0.3) continue;
       const hit = planeSweep(this.eye, h.from, h.to, h.speed);
