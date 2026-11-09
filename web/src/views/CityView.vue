@@ -213,6 +213,7 @@ const ammo = ref<Partial<Record<Gun, number>>>({});
 const reloading = ref(false);
 // 換槍選盤（S35-3）：開著時是滑鼠指到的那格（還沒指 null），關著是 undefined；狙擊鏡
 const wheel = ref<Weapon | null | undefined>(undefined);
+const pingWheel = ref<PingKind | null | undefined>(undefined); // 標記輪盤：undefined 是沒開
 const scoped = ref(false);
 // 命中標記（S35 射擊回饋）：每次打中加一（換 key 重播），kill 是打倒
 const hitMark = ref({ n: 0, kill: false });
@@ -292,6 +293,8 @@ onMounted(async () => {
     death: (c) => (deathCause.value = c),
     kill: onMyDeath,
     wheel: (open, slot) => (wheel.value = open ? slot : undefined),
+    pingWheel: (open, slot) => (pingWheel.value = open ? slot : undefined),
+    ping: (kind, at) => sendPing(kind, at),
     scope: (on) => (scoped.value = on),
     hitMarker: (kill) => (hitMark.value = { n: hitMark.value.n + 1, kill }),
     charge: power => { grenadeCharge.value = power; },
@@ -525,8 +528,7 @@ function showPing(from: number, name: string, p: Ping) {
   scene.value?.showPing(from, p.kind, p, name);
   addChat(name, PING_TEXT[p.kind]);
 }
-function sendPing(kind: PingKind) {
-  const at = scene.value?.pingPoint();
+function sendPing(kind: PingKind, at = scene.value?.pingPoint()) {
   if (!at || performance.now() - lastPing < PING_GAP) return;
   lastPing = performance.now();
   if (!sendCity({ ping: { k: kind, x: +at.x.toFixed(2), y: +at.y.toFixed(2), z: +at.z.toFixed(2) } })) return message.warning('連線中斷，標記沒送出去');
@@ -890,7 +892,7 @@ onBeforeUnmount(offChange);
             <n-button :theme-overrides="cityButtonTheme" size="small" @click="scene?.cancelChoose()">取消</n-button>
           </template>
           <template v-else>
-            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的工單 · Enter 聊天 · G 問號 · B 前往這裡 · Esc 放開滑鼠</span>
+            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡） · Esc 放開滑鼠</span>
             <n-button :theme-overrides="cityButtonTheme" size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
           <n-button :theme-overrides="cityButtonTheme" v-if="templeOpen" size="small" :aria-pressed="immersive" data-testid="city-immersive" @click="immersive = !immersive">{{ immersive ? '臨場模式：開' : '臨場模式' }}</n-button>
@@ -929,6 +931,15 @@ onBeforeUnmount(offChange);
           >
             <div class="wheel-name">{{ weaponName(it.w) }}</div>
             <div v-if="isGun(it.w)" class="wheel-ammo">{{ ammoText(it.w) }} 發</div>
+          </div>
+        </div>
+        <!-- 標記輪盤：按住 Alt，滑鼠往左問號、往右前往這裡，放開才標 -->
+        <div v-if="pingWheel !== undefined" class="wheel wheel--ping" data-testid="city-ping-wheel">
+          <div class="wheel-slot" style="left: 22%; top: 50%" :class="{ 'wheel-slot--on': pingWheel === 'q' }">
+            <div class="wheel-name">❓ 問號</div>
+          </div>
+          <div class="wheel-slot" style="left: 78%; top: 50%" :class="{ 'wheel-slot--on': pingWheel === 'go' }">
+            <div class="wheel-name">📍 前往這裡</div>
           </div>
         </div>
         <div v-if="cityMode === 'walk' && !dead && (!piloting || inCar) && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
@@ -1410,6 +1421,14 @@ onBeforeUnmount(offChange);
   background: rgba(255, 255, 255, 0.08);
   border: 2px solid transparent;
   transform: translate(-50%, -50%);
+}
+.wheel--ping {
+  width: 300px;
+  height: 160px;
+  border-radius: 80px;
+}
+.wheel--ping .wheel-slot {
+  width: 110px;
 }
 .wheel-slot--on {
   border-color: #ffd34d;

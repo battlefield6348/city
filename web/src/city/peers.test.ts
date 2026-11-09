@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { approach, CHAT_MAX, motionOf, parseChat, parsePing, parsePeer, predict, STILL, TELEPORT, type PeerState } from './peers';
+import { approach, CHAT_MAX, motionOf, parseChat, parsePing, pingSlot, parsePeer, predict, STILL, TELEPORT, type PeerState } from './peers';
 
 describe('parsePeer', () => {
   it('走路、開車、俯瞰的狀態照收', () => {
@@ -136,5 +136,13 @@ describe('parsePing', () => {
     expect(parsePing({ ping: { k: 'q', x: 1e9, y: 0, z: 0 } })).toBeNull();
     expect(parsePing({ chat: 'hi' })).toBeNull();
     expect(parsePing(null)).toBeNull();
+  });
+});
+
+describe('pingSlot', () => {
+  it('左問號、右前往這裡，太近不選', () => {
+    expect(pingSlot(-40, 5)).toBe('q');
+    expect(pingSlot(40, -5)).toBe('go');
+    expect(pingSlot(5, 5)).toBeNull();
   });
 });

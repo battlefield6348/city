@@ -94,6 +94,14 @@ export function parsePing(data: unknown): Ping | null {
   return { kind: p.k, x: p.x, y: p.y, z: p.z };
 }
 
+const PING_DEAD = 20; // 標記輪盤：滑鼠離中心這麼近（像素）不選
+
+/** 標記輪盤（按住 Alt）：滑鼠累計移動往左是問號、往右是前往這裡，離中心 `PING_DEAD` 內不選。 */
+export function pingSlot(dx: number, dy: number): PingKind | null {
+  if (Math.hypot(dx, dy) < PING_DEAD) return null;
+  return dx < 0 ? 'q' : 'go';
+}
+
 /** 驗證別人送來的狀態；位置、朝向壞掉整則不收，角色、動作、車款不認得就用預設。 */
 export function parsePeer(data: unknown, variants: number): PeerState | null {
   if (typeof data !== 'object' || data === null) return null;

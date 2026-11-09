@@ -36,7 +36,7 @@ import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT, highwayFor, highwayHeight, keepOnRo
 import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, TREE_SNACKS, VEND_SNACKS, eatSnack, packSnacks, type Snack, type SnackDrop } from './snacks';
 import { VEND_CHANCE, VEND_COOLDOWN, VEND_HALF, vendBoxes, vendOut, vendSpots, type VendSpot } from './vending';
 import type { Kill } from './kills';
-import { HELI_SEATS, PLANE_SEATS, STILL, approach, motionOf, predict, type AvatarPose, type Motion, type PeerState, type PeerWire, type PingKind } from './peers';
+import { HELI_SEATS, PLANE_SEATS, STILL, approach, motionOf, predict, type AvatarPose, type Motion, type PeerState, type PeerWire, type PingKind, pingSlot } from './peers';
 import { blessLeft } from './blessing';
 import { type Ground, groundUnder, type Hill, plantSpots, type Plaza, SITE_GROUND, slopeY, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_SIZE, suburbHeight, suburbsFor, tooSteep, type SiteKind, type Suburbs } from './suburbs';
 import { JIAO_LABELS, MAX_LAMPS } from './mazu';
@@ -1107,6 +1107,9 @@ export interface CitySceneEvents {
   weapon: (weapon: Weapon, ammo: Partial<Record<Gun, number>>, reloading: boolean) => void;
   // 換槍選盤（S35-3）：按住 Tab 開著時 open，slot 是滑鼠指到的那格
   wheel: (open: boolean, slot: Weapon | null) => void;
+  // 標記輪盤（按住 Alt）：開著時 open，slot 是滑鼠指到的那格；放開選了一格就發 ping（位置是按下 Alt 那刻準心對到的）
+  pingWheel?: (open: boolean, slot: PingKind | null) => void;
+  ping?: (kind: PingKind, at: { x: number; y: number; z: number }) => void;
   // 狙擊鏡開關（S35-3，按住右鍵）
   scope: (on: boolean) => void;
   // 頂樓跳傘的提示變了（S36）
@@ -1731,6 +1734,7 @@ export class CityScene {
   private grenadeStarted: number | null = null;
   private scoped = false;
   private wheel: { dx: number; dy: number } | null = null;
+  private pingWheel: { dx: number; dy: number; at: { x: number; y: number; z: number } } | null = null;
   private held: Held | null = null;
   private tracers: { line: THREE.Line; age: number }[] = [];
   // 頂樓跳傘（S36）：tower 不是 null 時不跑 walk()；nearTower 是站在哪棟能上頂樓的門口（按 R 搭電梯）
@@ -7319,7 +7323,15 @@ export class CityScene {
 
   private onKeyDown = (e: KeyboardEvent) => {
     // 組合鍵（Ctrl+S、Ctrl+D…）是瀏覽器或面板的快捷鍵，不算走路
-    if (isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (isEditable(e.target)) return;
+    // 標記輪盤：按住 Alt（像 LOL），位置是按下那刻準心對到的；preventDefault 讓瀏覽器不把焦點移到選單
+    if (e.code === 'AltLeft' || e.code === 'AltRight') {
+      if (this.mode !== 'walk') return;
+      e.preventDefault();
+      if (!e.repeat) this.openPingWheel();
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (this.mode === 'choose' && e.code === 'Escape') this.cancelChoose();
     if (this.mode !== 'walk' || this.paused) return;
     // 同步點的繞圈鏡頭（S36）：按任何鍵跳過（Q 照樣回俯瞰）
@@ -7347,7 +7359,7 @@ export class CityScene {
     // 沒鎖游標時不攔 Tab：用鍵盤的人要能切到「回到俯瞰」等按鈕
     else if (e.code === 'Tab' && this.look.isLocked) {
       e.preventDefault();
-      if (!e.repeat && !this.wheel && this.canShoot()) {
+      if (!e.repeat && !this.wheel && !this.pingWheel && this.canShoot()) {
         this.cancelGrenade();
         this.wheel = { dx: 0, dy: 0 };
         this.look.enabled = false;
@@ -7394,13 +7406,17 @@ export class CityScene {
   private onKeyUp = (e: KeyboardEvent) => {
     this.keys.delete(e.code);
     if (e.code === 'Tab') this.closeWheel(true);
+    if (e.code === 'AltLeft' || e.code === 'AltRight') {
+      e.preventDefault();
+      this.closePingWheel(true);
+    }
   };
 
   // 開車時滑鼠繞著車看（PointerLockControls 轉的會被追車鏡頭的 lookAt 蓋掉）；靈敏度跟它一樣 0.002
   private onDriveLook = (e: MouseEvent) => {
     // 開直升機也一樣（S35，使用者要求），上下看的範圍大一點
     const d = this.driving ?? (this.aboard ? this.heliLook : null);
-    if (!d || !this.look.isLocked || this.paused || this.wheel) return; // 選盤開著時滑鼠是選格子
+    if (!d || !this.look.isLocked || this.paused || this.wheel || this.pingWheel) return; // 選盤開著時滑鼠是選格子
     d.yaw -= e.movementX * 0.002;
     const [lo, hi] = this.riding ? RIDE_PITCH : this.aboard ? HELI_PITCH : CHASE_PITCH;
     d.pitch = THREE.MathUtils.clamp(d.pitch + e.movementY * 0.002, lo, hi);
@@ -7409,6 +7425,12 @@ export class CityScene {
 
   // 選盤開著時累計滑鼠移動（游標鎖著時 PointerLockControls 已停，鏡頭不轉）
   private onWheelMove = (e: MouseEvent) => {
+    const pw = this.pingWheel;
+    if (pw) {
+      pw.dx += e.movementX;
+      pw.dy += e.movementY;
+      this.events.pingWheel?.(true, pingSlot(pw.dx, pw.dy));
+    }
     if (!this.wheel) return;
     this.wheel.dx += e.movementX;
     this.wheel.dy += e.movementY;
@@ -7423,6 +7445,28 @@ export class CityScene {
     this.look.enabled = true;
     this.events.wheel(false, null);
     if (choose && slot) this.equip(slot);
+  }
+
+  // 標記輪盤：準心對到天空、太遠（pingPoint 是 null）就不開；開著時鏡頭不轉、不開槍，世界不放慢
+  private openPingWheel() {
+    const at = this.pingPoint();
+    if (!at || this.pingWheel || this.wheel) return;
+    this.cancelGrenade();
+    this.pingWheel = { dx: 0, dy: 0, at };
+    this.look.enabled = false;
+    this.firing = false;
+    this.events.pingWheel?.(true, null);
+  }
+
+  // 關標記輪盤：choose 為 true 而且指到一格就標
+  private closePingWheel(choose: boolean) {
+    const pw = this.pingWheel;
+    if (!pw) return;
+    this.pingWheel = null;
+    if (!this.wheel) this.look.enabled = true;
+    this.events.pingWheel?.(false, null);
+    const slot = pingSlot(pw.dx, pw.dy);
+    if (choose && slot) this.events.ping?.(slot, pw.at);
   }
 
   // 切到別的視窗時放開的鍵收不到 keyup，全部當成放開，不然會一直走
@@ -7440,6 +7484,7 @@ export class CityScene {
     this.firing = false;
     this.setScope(false);
     this.closeWheel(false);
+    this.closePingWheel(false);
   }
 
   // 游標鎖被放開（Esc）：PointerLockControls 在選盤時關著、不會處理，這裡收掉
@@ -9936,7 +9981,7 @@ export class CityScene {
 
   // 走路鎖著游標、沒開選盤時，滑鼠鍵是攻擊與開鏡
   private aiming() {
-    return this.mode === 'walk' && this.look.isLocked && !this.wheel;
+    return this.mode === 'walk' && this.look.isLocked && !this.wheel && !this.pingWheel;
   }
 
   // 左鍵按下就出手（拳頭、開槍；步槍按著連發），右鍵按著開狙擊鏡（setScope 會檢查手上是不是狙擊槍）（S35）
