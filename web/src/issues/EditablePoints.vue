@@ -28,7 +28,7 @@ async function save() {
   editing.value = false;
   const check = childPointsCheck(updated.story_points, updated.children);
   if (check && !check.matches) {
-   message.warning(`${updated.key} 已儲存：本單${updated.story_points == null ? '未估點' : ` ${updated.story_points} 點`}，Sub-task 合計 ${check.total} 點，尚未一致。`, { duration: 4500, closable: true });
+   message.warning(`${updated.key} 已儲存：本工單${updated.story_points == null ? '未估點' : ` ${updated.story_points} 點`}，Sub-task 合計 ${check.total} 點，尚未一致。`, { duration: 4500, closable: true });
   } else {
    message.success('點數已儲存');
   }

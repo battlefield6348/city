@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 選自己的顏色（S35）：城市裡指派給自己的單，屋頂用這個顏色；自由選色（使用者決定），也能恢復預設（依帳號分配）
+// 選自己的顏色（S35）：城市裡指派給自己的工單，屋頂用這個顏色；自由選色（使用者決定），也能恢復預設（依帳號分配）
 import { computed, ref, watch } from 'vue';
 import { NButton, NColorPicker, NModal, useMessage } from 'naive-ui';
 
@@ -24,7 +24,7 @@ async function save(color: string | null) {
   try {
     await auth.setColor(color);
     await people.refresh();
-    message.success('顏色已更新，城市裡指派給你的單屋頂會換成這個顏色');
+    message.success('顏色已更新，城市裡指派給你的工單屋頂會換成這個顏色');
     show.value = false;
   } catch (e) {
     message.error((e as Error).message);
@@ -36,7 +36,7 @@ async function save(color: string | null) {
 
 <template>
   <n-modal v-model:show="show" preset="card" title="選擇顏色" style="max-width: 360px">
-    <p class="color-hint">城市裡指派給你的單，屋頂會用這個顏色；沒指派的單照舊用類型色。</p>
+    <p class="color-hint">城市裡指派給你的工單，屋頂會用這個顏色；沒指派的工單照舊用類型色。</p>
     <n-color-picker v-model:value="picked" :modes="['hex']" :show-alpha="false" data-testid="color-picker" />
     <div class="color-actions">
       <n-button v-if="auth.user?.color" size="small" quaternary :disabled="saving" @click="save(null)">恢復預設（依帳號分配）</n-button>

@@ -1,7 +1,7 @@
 import type { IssueType } from '@/api/issues';
 
 // 「專案」篩選（S76）：這個系統沒有獨立的專案欄位，團隊說的專案就是大型工作（例如「會員中心改版」）。
-// 每張單所屬的大型工作：大型工作本身是自己；Story 層級是父層；子任務是祖父層（清單回應的 `epic_key`）；都沒有的是「未分類」。
+// 每張工單所屬的大型工作：大型工作本身是自己；Story 層級是父層；子任務是祖父層（清單回應的 `epic_key`）；都沒有的是「未分類」。
 export const NO_EPIC = 'none';
 
 export interface EpicRef {
@@ -9,7 +9,7 @@ export interface EpicRef {
   summary: string;
 }
 
-/** 這張單所屬的大型工作單號，沒有就是 NO_EPIC。 */
+/** 這張工單所屬的大型工作單號，沒有就是 NO_EPIC。 */
 export const epicOf = (i: { key: string; type: IssueType; epic_key?: string | null }): string => (i.type === 'epic' ? i.key : i.epic_key ?? NO_EPIC);
 
 /** 篩選：空陣列＝不限；多選是「其中任一」。 */

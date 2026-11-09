@@ -14,7 +14,7 @@ const options = Object.entries(WORK_AREAS).map(([value, label]) => ({ value, lab
 <template>
   <div class="work-examples">
     <div v-if="!props.area" class="example-picker"><span>先看哪個面向的例子？</span><n-select v-model:value="selectedArea" :options="options" :to="false" aria-label="範例面向" /></div>
-    <p v-if="!type" class="example-note">同一個面向也可能開不同類型的單。下面是在不同情況下的寫法，不是照職務分類型。</p>
+    <p v-if="!type" class="example-note">同一個面向也可能開不同類型的工單。下面是在不同情況下的寫法，不是照職務分類型。</p>
     <section v-for="kind in types" :key="kind" class="work-example" :data-example-type="kind">
       <issue-type-tag v-if="!type" :type="kind" />
       <p><strong>{{ workExample(area, kind).title }}</strong></p>

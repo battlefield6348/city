@@ -20,7 +20,7 @@ onMounted(async () => {
 <template>
   <section class="welcome">
     <page-heading title="第一次使用？從這裡開始" />
-    <p>找工作、看進度、寫清楚一張單。跟著教學看一次，或隨時查工作指南。</p>
+    <p>找工作、看進度、寫清楚一張工單。跟著教學看一次，或隨時查工作指南。</p>
     <n-button type="primary" @click="requestIntroduction">帶我認識系統</n-button>
     <router-link to="/guide">查看工作指南</router-link>
   </section>

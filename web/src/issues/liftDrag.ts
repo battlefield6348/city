@@ -1,6 +1,6 @@
 import { startDragAutoScroll } from './dragAutoScroll';
 
-// 拖拉時讓「單本身」跟著游標走（原生拖拉的拖曳圖是半透明殘影，改不了不透明）：
+// 拖拉時讓「工單本身」跟著游標走（原生拖拉的拖曳圖是半透明殘影，改不了不透明）：
 // 原生拖曳圖換成透明 1px，另外複製一份元素跟著游標，原位留空，放開才落到新位置
 const BLANK = new Image();
 BLANK.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';

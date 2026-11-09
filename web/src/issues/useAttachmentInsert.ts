@@ -4,7 +4,7 @@ import { apiUpload } from '@/api/client';
 import { MAX_SIZE, attachmentMarkdown, type Attachment } from './attachments';
 
 /**
- * 在描述、留言的輸入框貼上或拖進檔案（S87，像 Jira）：游標處先放「上傳中」佔位 → 上傳成這張單的附件 →
+ * 在描述、留言的輸入框貼上或拖進檔案（S87，像 Jira）：游標處先放「上傳中」佔位 → 上傳成這張工單的附件 →
  * 換成 Markdown（圖片直接顯示、其他檔案是 📎 連結），失敗就拿掉佔位並提示。`uploading` 大於 0 時呼叫端要停用儲存／送出，
  * 不然會把佔位文字存進去。取消編輯時已上傳的附件留著（在附件區刪）。
  *

@@ -40,7 +40,7 @@ const emit = defineEmits<{ open: [key: string]; toggle: [key: string]; label: [l
         <sort-header class="due" label="到期日" field="due_date" :active="sortField" :descending="descending" @sort="emit('sort', $event)" />
         <span v-if="deleted" class="restore">操作</span>
       </div>
-      <p v-if="!rows.length" class="empty">沒有符合的單</p>
+      <p v-if="!rows.length" class="empty">沒有符合的工單</p>
       <template v-for="i in rows" :key="i.key">
         <div class="row work-table-row" :data-key="i.key" draggable="true" @dragstart="startDrag($event, i.key)" @dragover.prevent="overKey = i.key" @dragleave="overKey = null" @drop.prevent="dropRow($event, i.key)" @dragend="dragged = null; overKey = null" :class="{ 'drop-target': overKey === i.key && dragged !== i.key, 'dragging': dragged === i.key }" @click="!deleted && emit('open', i.key)">
           <button v-if="i.children?.length" type="button" class="expander" :aria-expanded="(expandSubtasks !== collapsed.has(i.key))" :aria-label="`${(expandSubtasks !== collapsed.has(i.key)) ? '收合' : '展開'} ${i.key} 的 Sub-task`" @click.stop="emit('toggle', i.key)">{{ (expandSubtasks !== collapsed.has(i.key)) ? '▾' : '▸' }}</button>
@@ -86,7 +86,7 @@ const emit = defineEmits<{ open: [key: string]; toggle: [key: string]; label: [l
 .expander { height: 22px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--iini-text-muted); font-size: 12px; cursor: pointer; }
 .expander:hover { background: var(--iini-sunken); color: var(--iini-text-strong); }
 .key { flex: 0 0 68px; font-family: monospace; font-size: 12px; color: var(--iini-text-key); white-space: nowrap; }
-.type { flex: 0 0 66px; display: flex; align-items: center; }
+.type { flex: 0 0 74px; /* 最寬的類型標籤是 Sub-task（S115） */ display: flex; align-items: center; }
 .summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--iini-text-strong); font-weight: 500; }
 .labels { display: flex; gap: 4px; max-width: 200px; overflow: hidden; }
 .labels:empty { display: none; }

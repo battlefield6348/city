@@ -2,7 +2,7 @@ import { matchesAssignee, type AssigneeFilter } from './filter';
 
 // Backlog 與看板的「展開子任務」（S79）的規則，純函式，兩個頁面共用（狀態與資料載入在 issues/useSubtasks.ts）。
 //   closed  收起
-//   matches 負責人篩選是「靠子任務才命中」的單，自動展開，只列符合的子任務
+//   matches 負責人篩選是「靠子任務才命中」的工單，自動展開，只列符合的子任務
 //   all     列出全部子任務（使用者按了展開、或打開「展開子任務」）
 export type ExpandMode = 'closed' | 'matches' | 'all';
 /** 使用者手動點的結果；沒有就照自動規則。手動收起要贏過自動展開。 */

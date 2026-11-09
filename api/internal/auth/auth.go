@@ -255,7 +255,7 @@ func changeAvatar(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
-// changeColor 選本人的顏色（S35：城市裡指派給他的單，屋頂用這個顏色）；color 是 #rrggbb，送 null 清回預設（前端依 id 從色盤輪流）。
+// changeColor 選本人的顏色（S35：城市裡指派給他的工單，屋頂用這個顏色）；color 是 #rrggbb，送 null 清回預設（前端依 id 從色盤輪流）。
 // 別人的城市要跟著變，所以 realtime 把這個路徑當成 users 的變更通知。是個人設定，檢視者也能選。
 func changeColor(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {

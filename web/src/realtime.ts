@@ -1,5 +1,5 @@
 // 即時同步：連 /api/ws，別人改了資料就通知各頁面重新抓。
-// 通知只說「哪種資料、哪張單變了」（使用者決定），所以頁面自己決定要重抓什麼。
+// 通知只說「哪種資料、哪張工單變了」（使用者決定），所以頁面自己決定要重抓什麼。
 // 同一條連線也收送城市裡的多人狀態（S32，sendCity／onCity）。
 
 export interface ChangeEvent {
@@ -117,7 +117,7 @@ export function onCity(handler: (e: CityEvent) => void): () => void {
   return () => cityHandlers.delete(handler);
 }
 
-// notifyLocalChange：自己做了會影響很多張單的操作（例如標籤改名）時，通知同一個分頁的頁面重抓；
+// notifyLocalChange：自己做了會影響很多張工單的操作（例如標籤改名）時，通知同一個分頁的頁面重抓；
 // 自己造成的伺服器通知會被 origin 擋掉，所以要自己通知一次。沒帶單號：不會讓詳情面板跳「有人更新了」
 export function notifyLocalChange(resource: string) {
   handlers.forEach((h) => h({ type: 'changed', resource }));

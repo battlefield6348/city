@@ -80,7 +80,7 @@ function clearFilters() {
 const filtering = computed(() => filters.q.trim() !== '' || filters.epics.length > 0 || filters.status.length > 0 || filters.type.length > 0 || filters.assignee.length > 0 || filters.labels.length > 0);
 const canClear = computed(() => filtering.value || filters.includeDone || filters.deleted);
 // 管理者的已刪除工單入口。
-const moreOptions = computed(() => [{ label: filters.deleted ? '離開已刪除的單' : '查看已刪除的單（可救回）', key: 'deleted' }]);
+const moreOptions = computed(() => [{ label: filters.deleted ? '離開已刪除的工單' : '查看已刪除的工單（可救回）', key: 'deleted' }]);
 function onMoreSelect(key: string) {
   if (key === 'deleted') filters.deleted = !filters.deleted;
 }
@@ -154,7 +154,7 @@ onMounted(load);
 onBeforeUnmount(() => { disposed = true; clearTimeout(timer); loadSeq++; });
 
 // 「包含已完成」（預設不含）：有搜尋關鍵字、狀態選了 Done、只看已刪除時自動包含，不然找單會回「查無結果」。
-// 在畫面上過濾（API 照舊回全部），所以能算出「已隱藏 N 張已完成」。剛改成 Done 的單留在清單裡，等下次重新篩選才消失，不然一改狀態那一列就不見。
+// 在畫面上過濾（API 照舊回全部），所以能算出「已隱藏 N 張已完成」。剛改成 Done 的工單留在清單裡，等下次重新篩選才消失，不然一改狀態那一列就不見。
 const doneForced = computed(() => filters.q.trim() !== '' || filters.status.includes('done') || filters.deleted);
 const doneIncluded = computed(() => filters.includeDone || doneForced.value);
 const keepDone = reactive(new Set<string>());
@@ -163,7 +163,7 @@ const epicScoped = computed(() => issues.value.filter((i) => matchesEpic(i, filt
 const shownIssues = computed(() => (doneIncluded.value ? epicScoped.value : epicScoped.value.filter((i) => i.status !== 'done' || keepDone.has(i.key))));
 const hiddenDone = computed(() => epicScoped.value.length - shownIssues.value.length);
 const doneForcedReason = computed(() =>
-  filters.deleted ? '查看已刪除的單時一律包含已完成' : filters.q.trim() ? '搜尋中自動包含已完成，免得找不到單' : filters.status.includes('done') ? '狀態篩選已選 Done，自動包含' : ''
+  filters.deleted ? '查看已刪除的工單時一律包含已完成' : filters.q.trim() ? '搜尋中自動包含已完成，免得找不到工單' : filters.status.includes('done') ? '狀態篩選已選 Done，自動包含' : ''
 );
 // 標籤選項取自目前載入的清單（含被隱藏的已完成）裡出現過的標籤，另外一定包含已選的那個——
 // 選的標籤其單全是已完成、被隱藏時，選項不能跟著消失，不然下拉會顯示成原始字串
@@ -179,7 +179,7 @@ function open(key: string) {
 function close() {
   router.push({ name: 'issues' });
 }
-// 面板裡改過的單可能已不符合目前篩選，關掉面板時重新查一次
+// 面板裡改過的工單可能已不符合目前篩選，關掉面板時重新查一次
 watch(openKey, (key, prev) => {
   if (!key && prev) load();
 });
@@ -201,7 +201,7 @@ function onUpdated(updated: IssueDetail) {
 // 分區塊：每個大型工作一個區塊（使用者決定可切換、預設開、可收合），子任務跟著父層的大型工作；
 // 開關與收合記在這個瀏覽器
 const { grouped, collapsed, toggle: toggleGroup } = useGroupPrefs('iini.issues');
-// 「只看已刪除」不分區塊：已刪除的單不多，而且已刪除的大型工作開不了（使用者決定）
+// 「只看已刪除」不分區塊：已刪除的工單不多，而且已刪除的大型工作開不了（使用者決定）
 const showGroups = computed(() => grouped.value && !filters.deleted);
 const orderPrefs = useFilterPrefs('issue-order', () => auth.user?.id, raw => parseOrderPrefs(raw, ['key', 'type', 'summary', 'priority', 'status', 'story_points', 'assignee_id', 'due_date']));
 const sortField = computed({ get: () => orderPrefs.field, set: (value: string) => { orderPrefs.field = value; } });
@@ -359,7 +359,7 @@ onBeforeUnmount(offChange);
         <n-button v-if="auth.canEdit && auth.user" size="small" :type="filters.assignee.includes('me') ? 'primary' : 'default'" @click="toggleAssignee('me')">指派給我</n-button>
         <n-button size="small" :type="filters.assignee.includes('none') ? 'primary' : 'default'" @click="toggleAssignee('none')">未指派</n-button>
         <n-button size="small" quaternary :disabled="!canClear" @click="clearFilters">清除篩選</n-button>
-        <n-button v-if="filters.deleted" size="small" type="warning" secondary @click="filters.deleted = false">正在看已刪除的單．離開</n-button>
+        <n-button v-if="filters.deleted" size="small" type="warning" secondary @click="filters.deleted = false">正在看已刪除的工單．離開</n-button>
       </template>
       <template #view>
         <view-options>
@@ -397,7 +397,7 @@ onBeforeUnmount(offChange);
           >
             <span class="chevron" :class="{ open: !collapsed.has(g.id) }">▸</span>
           </button>
-          <!-- 名稱點了打開這張大型工作；未分類沒有單可開 -->
+          <!-- 名稱點了打開這張大型工作；未分類沒有工單可開 -->
           <router-link v-if="g.key" class="group-name" :to="{ name: 'issue', params: { key: g.key } }">{{ g.name }}</router-link>
           <span v-else class="group-name">{{ g.name }}</span>
           <span v-if="g.key" class="key">{{ g.key }}</span>

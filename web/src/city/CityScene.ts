@@ -8325,12 +8325,12 @@ export class CityScene {
 
     // 路牌：街區北緣中間，名稱加棟數
     const sign = document.createElement('div');
-    // 未分類用灰底；還沒有單的街區用小一號的半透明路牌，免得一排空街區的路牌疊在一起
+    // 未分類用灰底；還沒有工單的街區用小一號的半透明路牌，免得一排空街區的路牌疊在一起
     let signClass = 'city-sign';
     if (!d.key) signClass += ' city-sign--none';
     else if (d.buildingCount === 0) signClass += ' city-sign--empty';
     sign.className = signClass;
-    sign.textContent = d.buildingCount === 0 ? `${d.name}（尚無單）` : `${d.name} · ${d.buildingCount} 棟`;
+    sign.textContent = d.buildingCount === 0 ? `${d.name}（尚無工單）` : `${d.name} · ${d.buildingCount} 棟`;
     const label = new CSS2DObject(sign);
     label.position.set(d.x + d.width / 2, SIGN_Y, d.z);
     this.city.add(label);

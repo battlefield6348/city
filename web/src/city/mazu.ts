@@ -1,5 +1,5 @@
 // 媽祖廟的儀式（S38-2，使用者決定）：擲筊、求籤（籤詩自編，不抄傳統六十甲子籤）、金爐、光明燈。
-// 工單互動只讀不寫：求籤附一張「今日宜處理」的單、金爐燒本週結掉的單；不綁單也照樣能拜。純函式，不碰 Three.js。
+// 工單互動只讀不寫：求籤附一張「今日宜處理」的工單、金爐燒本週結掉的工單；不綁工單也照樣能拜。純函式，不碰 Three.js。
 import type { IssuePriority, IssueSummary } from '@/api/issues';
 import type { Box } from './walk';
 
@@ -50,7 +50,7 @@ export const drawQian = (rand: () => number = Math.random) => Math.floor(rand() 
 
 const PRIORITY_RANK: Record<IssuePriority, number> = { highest: 0, high: 1, medium: 2, low: 3, lowest: 4 };
 
-/** 今日宜處理：自己負責、還沒結的單裡優先度最高的那幾張挑一張；沒有回 null。 */
+/** 今日宜處理：自己負責、還沒結的工單裡優先度最高的那幾張挑一張；沒有回 null。 */
 export function todayPick(issues: IssueSummary[], me: number | null, rand: () => number = Math.random): IssueSummary | null {
   const open = issues.filter((i) => me !== null && i.assignee_id === me && i.status !== 'done' && !i.deleted_at);
   if (!open.length) return null;
@@ -59,7 +59,7 @@ export function todayPick(issues: IssueSummary[], me: number | null, rand: () =>
   return best[Math.floor(rand() * best.length)] ?? null;
 }
 
-/** 這週（週一 0 點起）結掉的單：自己負責、Done、這週有更新（清單沒有結案時間，用更新時間近似）。 */
+/** 這週（週一 0 點起）結掉的工單：自己負責、Done、這週有更新（清單沒有結案時間，用更新時間近似）。 */
 export function doneThisWeek(issues: IssueSummary[], me: number | null, now = new Date()): IssueSummary[] {
   const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7)).getTime();
   return issues.filter((i) => me !== null && i.assignee_id === me && i.status === 'done' && !i.deleted_at && Date.parse(i.updated_at) >= monday);
@@ -72,7 +72,7 @@ export const LAMP_LIFE = 8 * 3600; // 點了亮多久（秒，電腦時間）
 
 export interface Lamp {
   user: number; // 誰點的（帳號編號，主機從連線查）
-  label: string; // 祈福內容：單號與標題、Sprint 名稱，或空字串（不綁單）
+  label: string; // 祈福內容：單號與標題、Sprint 名稱，或空字串（不綁工單）
   until: number;
 }
 

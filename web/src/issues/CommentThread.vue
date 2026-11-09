@@ -60,7 +60,7 @@ async function post() {
   posting.value = true;
   try {
     const c = await api<Comment>('POST', `/issues/${key}/comments`, { body: draft.value });
-    // 送出後已換到別張單：留言已存在原本那張，不放進新單的留言串
+    // 送出後已換到別張工單：留言已存在原本那張，不放進新單的留言串
     if (key !== props.issueKey) return;
     comments.value.push(c);
     draft.value = '';

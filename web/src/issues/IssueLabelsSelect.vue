@@ -23,7 +23,7 @@ const nameDraft = ref('');
 const renameError = ref('');
 const confirmRename = ref(false);
 const renaming = ref(false);
-// 目前每個標籤有幾張單用（開浮層時從 /issues 彙整）；key 就是候選標籤，所以不另外存一份清單
+// 目前每個標籤有幾張工單用（開浮層時從 /issues 彙整）；key 就是候選標籤，所以不另外存一份清單
 const counts = ref(new Map<string, number>());
 const available = computed(() => [...counts.value.keys()]);
 // 選單在捲動清單底部展開時會被裁掉：展開或出現確認區後，把那一列（含選單）捲到看得見
@@ -64,7 +64,7 @@ async function doRename(from: string) {
     menuLabel.value = null;
     emit('renamed', from, to);
     notifyLocalChange('issues');
-    message.success(`已改名，更新了 ${updated} 張單`);
+    message.success(`已改名，更新了 ${updated} 張工單`);
   } catch (error) {
     renameError.value = (error as Error).message;
     confirmRename.value = false;
@@ -170,7 +170,7 @@ function create() {
               placeholder="標籤名稱，Enter 改名" @keydown.enter.prevent="askRename(label)" @keydown.esc.stop="menuLabel = null" />
             <div v-if="renameError" class="rename-error" role="alert">{{ renameError }}</div>
             <div v-if="confirmRename" class="rename-confirm" role="alertdialog">
-              <span>要把 {{ counts.get(label) ?? 0 }} 張單上的「{{ label }}」改成「{{ nameDraft.trim() }}」嗎？所有人都會看到；Jira 重新匯入時，匯入進來的單會被還原。</span>
+              <span>要把 {{ counts.get(label) ?? 0 }} 張工單上的「{{ label }}」改成「{{ nameDraft.trim() }}」嗎？所有人都會看到；Jira 重新匯入時，匯入進來的工單會被還原。</span>
               <span class="rename-actions">
                 <button type="button" class="rename-ok" :disabled="renaming" @click="doRename(label)">確定改名</button>
                 <button type="button" class="swatch-auto" :disabled="renaming" @click="confirmRename = false">取消</button>

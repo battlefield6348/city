@@ -291,7 +291,7 @@ func RegisterDirectory(g *gin.RouterGroup, db *gorm.DB) {
 			Assignable bool `json:"assignable"`
 			// 成員管理移除了這個帳號；篩選不列，但名字照樣顯示
 			Removed bool `json:"removed"`
-			// 指派給他、還沒刪除的單數；篩選時列出「停用但有單」的帳號用
+			// 指派給他、還沒刪除的工單數；篩選時列出「停用但有單」的帳號用
 			AssignedCount int64 `json:"assigned_count"`
 			// 自己選的顏色（S35，城市屋頂用）；null＝沒選過
 			Color *string `json:"color"`

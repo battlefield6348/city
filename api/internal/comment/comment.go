@@ -44,15 +44,15 @@ func normalizeBody(s string) (string, bool) {
 	return s, s != "" && len([]rune(s)) <= maxBodyRunes
 }
 
-// findIssue 依單號找未刪除的單；已刪除的單底下的留言一律當作不存在。
+// findIssue 依單號找未刪除的工單；已刪除的工單底下的留言一律當作不存在。
 func findIssue(c *gin.Context, db *gorm.DB) (*issue.Issue, bool) {
 	i, err := issue.FindActive(db, c.Param("key"))
 	if errors.Is(err, issue.ErrNotFound) {
-		abort(c, http.StatusNotFound, "找不到這張單")
+		abort(c, http.StatusNotFound, "找不到這張工單")
 		return nil, false
 	}
 	if err != nil {
-		abort(c, http.StatusInternalServerError, "讀取單失敗")
+		abort(c, http.StatusInternalServerError, "讀取工單失敗")
 		return nil, false
 	}
 	return i, true
@@ -101,7 +101,7 @@ func create(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
-// load 找留言，並確認它所在的單沒有被刪除。
+// load 找留言，並確認它所在的工單沒有被刪除。
 func load(c *gin.Context, db *gorm.DB) (*Comment, bool) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {

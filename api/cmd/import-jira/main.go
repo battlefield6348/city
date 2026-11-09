@@ -55,7 +55,7 @@ func main() {
 	printReport(rep, *dryRun)
 	switch {
 	case errors.Is(err, importer.ErrCollision):
-		log.Fatalf("%v。過渡期請只在 Jira 開單；新工具自己開的單要先處理掉才能再匯入", err)
+		log.Fatalf("%v。過渡期請只在 Jira 開單；新工具自己開的工單要先處理掉才能再匯入", err)
 	case err != nil:
 		log.Fatalf("匯入失敗（已整批回滾）: %v", err)
 	}
@@ -73,12 +73,12 @@ func printReport(r *importer.Report, dryRun bool) {
 	}
 	line("成員", r.Users)
 	line("Sprint", r.Sprints)
-	line("單", r.Issues)
+	line("工單", r.Issues)
 	line("關聯", r.Links)
 	line("留言", r.Comments)
 	line("附件", r.Attachments)
 	if len(r.Collisions) > 0 {
-		fmt.Println("撞號（新工具自己開的單）：", strings.Join(r.Collisions, ", "))
+		fmt.Println("撞號（新工具自己開的工單）：", strings.Join(r.Collisions, ", "))
 	}
 	if len(r.LinkedUsers) > 0 {
 		fmt.Println("同名接上的成員（請確認是同一個人；接上後改用 Jira 內部 id 對應）：", strings.Join(r.LinkedUsers, ", "))
@@ -86,7 +86,7 @@ func printReport(r *importer.Report, dryRun bool) {
 	for _, m := range []struct {
 		name string
 		list []string
-	}{{"單", r.MissingInJira}, {"留言", r.MissingComments}, {"附件", r.MissingAttachments}, {"關聯", r.MissingLinks}} {
+	}{{"工單", r.MissingInJira}, {"留言", r.MissingComments}, {"附件", r.MissingAttachments}, {"關聯", r.MissingLinks}} {
 		if len(m.list) > 0 {
 			fmt.Printf("Jira 已經沒有、新工具還留著的%s（沒有刪，請自行確認）：%s\n", m.name, strings.Join(m.list, ", "))
 		}

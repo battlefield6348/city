@@ -40,7 +40,11 @@ describe('工作指南與開票提示', () => {
   it('能用正文與共用票種內容搜尋，並與分類一起篩選', () => {
     expect(searchArticles('電子郵件').some(a => a.id === 'types')).toBe(true);
     expect(searchArticles('環境').some(a => a.id === 'examples')).toBe(true);
-    expect(searchArticles('子任務', '從這裡開始').every(a => a.category === '從這裡開始')).toBe(true);
+    // 畫面改叫 Sub-task（S115），舊叫法「子任務」仍要搜得到
+    const old = searchArticles('子任務', '從這裡開始');
+    expect(old).not.toHaveLength(0);
+    expect(old.every(a => a.category === '從這裡開始')).toBe(true);
+    expect(searchArticles('Sub-task').some(a => a.id === 'splitting')).toBe(true);
     expect(searchArticles('完全不存在的搜尋字串')).toEqual([]);
     expect(searchArticles('')).toHaveLength(articles.length);
     expect(new Set(articles.map(a => a.id)).size).toBe(articles.length);
@@ -81,6 +85,7 @@ describe('完整流程、搜尋與部署教學', () => {
       expect(searchArticles(word).some(a => a.id === 'deployment')).toBe(true);
     }
     expect(searchArticles('完整流程').some(a => a.id === 'journey')).toBe(true);
+    for (const word of ['接單', '認領', '指派給我']) expect(searchArticles(word).some(a => a.id === 'pickup')).toBe(true);
     expect(searchArticles('部屬', '從這裡開始')).toEqual([]);
     for (const id of Object.keys(articleDemo)) expect(articles.some(a => a.id === id)).toBe(true);
   });

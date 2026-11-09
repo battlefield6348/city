@@ -219,7 +219,7 @@ type summaryJSON struct {
 	// ChildAssigneeIDs 是未刪除的子項目有指派的負責人 id（去重、由小到大）；只有清單回應有，沒有子項目或都沒指派就不帶。
 	// 前端的負責人篩選用它：Story 本身或任一子任務的負責人符合都算（S78）
 	ChildAssigneeIDs []int64 `json:"child_assignee_ids,omitempty"`
-	// EpicKey 是所屬的大型工作（Story 層級是父層、子任務是祖父層）；也只有清單回應有，大型工作與沒有父層的單不帶
+	// EpicKey 是所屬的大型工作（Story 層級是父層、子任務是祖父層）；也只有清單回應有，大型工作與沒有父層的工單不帶
 	EpicKey   *string    `json:"epic_key,omitempty"`
 	CreatedAt time.Time  `json:"created_at"`
 	UpdatedAt time.Time  `json:"updated_at"`
@@ -246,7 +246,7 @@ func (i *Issue) summary(parentNumber *int64) summaryJSON {
 type linkJSON struct {
 	ID   int64    `json:"id"`
 	Type LinkType `json:"type"`
-	// outward：本單 <type> 對方（例如本單 blocks 對方）；inward 反之
+	// outward：本工單 <type> 對方（例如本工單 blocks 對方）；inward 反之
 	Direction string      `json:"direction"`
 	Issue     summaryJSON `json:"issue"`
 }

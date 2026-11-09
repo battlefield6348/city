@@ -11,7 +11,7 @@ export interface ListFilters {
   assignee: (number | 'me' | 'none')[];
   // 標籤多選，其中任一（舊版存的是單一字串 `label`，還原時轉成一個元素的陣列）
   labels: string[];
-  // 包含已完成的單；預設不含，條件之一，跟其他篩選一起生效（S68）
+  // 包含已完成的工單；預設不含，條件之一，跟其他篩選一起生效（S68）
   includeDone: boolean;
   // 只看已刪除（admin）：模式切換，收在「⋯」選單裡
   deleted: boolean;

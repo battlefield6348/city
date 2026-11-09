@@ -29,7 +29,7 @@ async function complete() {
   saving.value = true;
   try {
     const res = await api<{ moved: number }>('POST', `/sprints/${props.sprint.id}/complete`, { move_to: toSprintId(moveTo.value) });
-    message.success(`已結束 ${props.sprint.name}，移動 ${res.moved} 張未完成的單`);
+    message.success(`已結束 ${props.sprint.name}，移動 ${res.moved} 張未完成的工單`);
     show.value = false;
     void sprintStore.refresh();
     emit('completed');
@@ -44,8 +44,8 @@ async function complete() {
 <template>
   <n-modal v-model:show="show" preset="card" :title="`結束 ${sprint.name}`" style="max-width: 420px">
     <n-space vertical>
-      <span v-if="unfinished > 0">還有 {{ unfinished }} 張單沒有 Done，要移到：</span>
-      <span v-else>所有單都已 Done。</span>
+      <span v-if="unfinished > 0">還有 {{ unfinished }} 張工單沒有 Done，要移到：</span>
+      <span v-else>所有工單都已 Done。</span>
       <n-select v-if="unfinished > 0" v-model:value="moveTo" :options="options" />
       <n-button type="primary" block :loading="saving" @click="complete">結束 Sprint</n-button>
     </n-space>

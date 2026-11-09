@@ -25,12 +25,12 @@ func (e errBadRequest) Error() string { return e.msg }
 
 func badRequest(format string, args ...any) error { return errBadRequest{fmt.Sprintf(format, args...)} }
 
-var errNotFound = errors.New("找不到這張單")
+var errNotFound = errors.New("找不到這張工單")
 
 // ErrNotFound 給其他套件判斷「單不存在或已刪除」。
 var ErrNotFound = errNotFound
 
-// FindActive 依單號找未刪除的單；給留言、附件等掛在單底下的功能用。找不到回 ErrNotFound。
+// FindActive 依單號找未刪除的工單；給留言、附件等掛在單底下的功能用。找不到回 ErrNotFound。
 func FindActive(db *gorm.DB, key string) (*Issue, error) {
 	n, ok := parseKey(key)
 	if !ok {
@@ -92,7 +92,7 @@ const childCountColumns = ", (SELECT count(*) FROM issues c WHERE c.parent_id = 
 const childAssigneeColumn = ", COALESCE((SELECT jsonb_agg(DISTINCT c.assignee_id ORDER BY c.assignee_id) FROM issues c" +
 	" WHERE c.parent_id = issues.id AND c.deleted_at IS NULL AND c.assignee_id IS NOT NULL), '[]'::jsonb) AS child_assignee_ids"
 
-// row 是清單查詢結果：單本身加上父層的 number。
+// row 是清單查詢結果：工單本身加上父層的 number。
 type row struct {
 	Issue                      `gorm:"embedded"`
 	ParentNumber               *int64
@@ -214,7 +214,7 @@ func list(db *gorm.DB) gin.HandlerFunc {
 		switch sp := c.Query("sprint"); sp {
 		case "":
 		case "none":
-			// Backlog 包含停在已結束 Sprint 裡的單（例如重新打開或救回的，使用者決定），跟 Jira 一樣
+			// Backlog 包含停在已結束 Sprint 裡的工單（例如重新打開或救回的，使用者決定），跟 Jira 一樣
 			q = q.Where("issues.sprint_id IS NULL OR issues.sprint_id IN (SELECT id FROM sprints WHERE state = 'closed')")
 		case "active":
 			q = q.Where("issues.sprint_id = (SELECT id FROM sprints WHERE state = 'active')")
@@ -233,7 +233,7 @@ func list(db *gorm.DB) gin.HandlerFunc {
 
 		var rows []row
 		if err := q.Order("issues.number DESC").Limit(5000).Scan(&rows).Error; err != nil {
-			abort(c, http.StatusInternalServerError, "讀取單失敗")
+			abort(c, http.StatusInternalServerError, "讀取工單失敗")
 			return
 		}
 		out := make([]summaryJSON, len(rows))
@@ -253,7 +253,7 @@ func list(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
-// 鎖的強度：要修改的單用 forUpdate；只需要它「存在且不會被刪」的單（父層、關聯兩端）用 forShare。
+// 鎖的強度：要修改的工單用 forUpdate；只需要它「存在且不會被刪」的工單（父層、關聯兩端）用 forShare。
 // 兩個 SHARE 互不阻擋，同時互相加關聯、或改 X 的同時從 X 的父層加關聯到 X 都不會死鎖；
 // SHARE 仍會擋住刪除時的 FOR UPDATE，所以「刪父層」與「新增或改到這個父層底下」互斥。
 var (
@@ -261,7 +261,7 @@ var (
 	forShare  = clause.Locking{Strength: "SHARE"}
 )
 
-// findLocked 依單號找未刪除的單並鎖住該列，給 transaction 內使用。
+// findLocked 依單號找未刪除的工單並鎖住該列，給 transaction 內使用。
 func findLocked(tx *gorm.DB, key string, lock clause.Locking) (*Issue, error) {
 	n, ok := parseKey(key)
 	if !ok {
@@ -275,7 +275,7 @@ func findLocked(tx *gorm.DB, key string, lock clause.Locking) (*Issue, error) {
 	return &i, err
 }
 
-// resolveParent 依父層單號找未刪除的單並加共享鎖；nil 代表沒有父層。
+// resolveParent 依父層單號找未刪除的工單並加共享鎖；nil 代表沒有父層。
 // 鎖住父層是為了和「刪除父層時檢查有沒有子項目」互斥。
 func resolveParent(tx *gorm.DB, key *string) (*Issue, error) {
 	if key == nil {
@@ -310,8 +310,8 @@ func checkAssignee(tx *gorm.DB, id *int64) error {
 	return nil
 }
 
-// checkSprint 檢查能不能把這個類型的單排進這個 Sprint；nil 代表 Backlog。
-// 對 Sprint 加共享鎖，和「結束 Sprint 時搬移未完成的單」互斥。
+// checkSprint 檢查能不能把這個類型的工單排進這個 Sprint；nil 代表 Backlog。
+// 對 Sprint 加共享鎖，和「結束 Sprint 時搬移未完成的工單」互斥。
 func checkSprint(tx *gorm.DB, sprintID *int64, t Type) error {
 	if sprintID == nil {
 		return nil
@@ -327,12 +327,12 @@ func checkSprint(tx *gorm.DB, sprintID *int64, t Type) error {
 	case "":
 		return badRequest("Sprint 不存在")
 	case "closed":
-		return badRequest("Sprint 已結束，不能再排單")
+		return badRequest("Sprint 已結束，不能再排工單")
 	}
 	return nil
 }
 
-// loadDetail 組出單的完整資料：父層單號與標題、子項目、雙向關聯（子項目與關聯排除已刪除的單）。
+// loadDetail 組出單的完整資料：父層單號與標題、子項目、雙向關聯（子項目與關聯排除已刪除的工單）。
 func loadDetail(tx *gorm.DB, i *Issue) (*detailJSON, error) {
 	var parentNumber *int64
 	var parentSummary *string
@@ -404,12 +404,12 @@ func get(db *gorm.DB) gin.HandlerFunc {
 		}
 		var i Issue
 		if err := db.Where("number = ? AND deleted_at IS NULL", n).First(&i).Error; err != nil {
-			respondErr(c, err, "讀取單失敗")
+			respondErr(c, err, "讀取工單失敗")
 			return
 		}
 		d, err := loadDetail(db, &i)
 		if err != nil {
-			respondErr(c, err, "讀取單失敗")
+			respondErr(c, err, "讀取工單失敗")
 			return
 		}
 		c.JSON(http.StatusOK, d)
@@ -514,7 +514,7 @@ func create(db *gorm.DB) gin.HandlerFunc {
 			return err
 		})
 		if err != nil {
-			respondErr(c, err, "建立單失敗")
+			respondErr(c, err, "建立工單失敗")
 			return
 		}
 		c.JSON(http.StatusCreated, d)
@@ -636,7 +636,7 @@ func update(db *gorm.DB) gin.HandlerFunc {
 			return nil
 		}()
 		if err != nil {
-			respondErr(c, err, "更新單失敗")
+			respondErr(c, err, "更新工單失敗")
 			return
 		}
 
@@ -725,7 +725,7 @@ func update(db *gorm.DB) gin.HandlerFunc {
 					return err
 				}
 				if state != "closed" {
-					return badRequest("這張單在 Sprint 裡，請先移回 Backlog 再改類型")
+					return badRequest("這張工單在 Sprint 裡，請先移回 Backlog 再改類型")
 				}
 				changes["sprint_id"] = nil
 			}
@@ -757,7 +757,7 @@ func update(db *gorm.DB) gin.HandlerFunc {
 			return err
 		})
 		if err != nil {
-			respondErr(c, err, "更新單失敗")
+			respondErr(c, err, "更新工單失敗")
 			return
 		}
 		c.JSON(http.StatusOK, d)
@@ -783,14 +783,14 @@ func remove(db *gorm.DB) gin.HandlerFunc {
 			return tx.Model(i).Updates(map[string]any{"deleted_at": now, "updated_at": now}).Error
 		})
 		if err != nil {
-			respondErr(c, err, "刪除單失敗")
+			respondErr(c, err, "刪除工單失敗")
 			return
 		}
 		c.Status(http.StatusNoContent)
 	}
 }
 
-// restore 救回已刪除的單；父層也被刪除時要先救回父層。
+// restore 救回已刪除的工單；父層也被刪除時要先救回父層。
 func restore(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		n, ok := parseKey(c.Param("key"))
@@ -805,7 +805,7 @@ func restore(db *gorm.DB) gin.HandlerFunc {
 				return err
 			}
 			if i.DeletedAt == nil {
-				return badRequest("這張單沒有被刪除")
+				return badRequest("這張工單沒有被刪除")
 			}
 			if i.ParentID != nil {
 				var p Issue
@@ -831,14 +831,14 @@ func restore(db *gorm.DB) gin.HandlerFunc {
 			return err
 		})
 		if err != nil {
-			respondErr(c, err, "救回單失敗")
+			respondErr(c, err, "救回工單失敗")
 			return
 		}
 		c.JSON(http.StatusOK, d)
 	}
 }
 
-// addLink 新增「本單 <type> 對方」的關聯，回傳本單完整資料。
+// addLink 新增「本工單 <type> 對方」的關聯，回傳本工單完整資料。
 func addLink(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var req struct {
@@ -887,7 +887,7 @@ func addLink(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
-// removeLink 刪除本單的某條關聯（本單是 source 或 target 都可以）。
+// removeLink 刪除本工單的某條關聯（本工單是 source 或 target 都可以）。
 // 對方已刪除的關聯在面板上看不到，也不能刪，救回對方後關聯還在。
 func removeLink(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {

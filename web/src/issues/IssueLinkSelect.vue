@@ -6,9 +6,9 @@ import type { IssueSummary } from '@/api/issues';
 import IssueTypeTag from './IssueTypeTag.vue';
 import { hiddenCandidates, linkCandidates } from './linkSearch';
 
-// 新增關聯時挑對象的搜尋選單（S82）：打標題關鍵字或單號就列出符合的單，選一張，不用自己記單號。
+// 新增關聯時挑對象的搜尋選單（S82）：打標題關鍵字或單號就列出符合的工單，選一張，不用自己記單號。
 // 走清單 API 的 `q`（標題或單號，不分大小寫），停 300ms 才查；沒打字時列最新的幾張。
-// selfKey：這張單自己（不能關聯自己）；linkedKeys：已經用目前選的關聯類型連著的單（列出但停用）。
+// selfKey：這張工單自己（不能關聯自己）；linkedKeys：已經用目前選的關聯類型連著的工單（列出但停用）。
 const props = defineProps<{ selfKey: string; linkedKeys: ReadonlySet<string>; disabled?: boolean }>();
 const value = defineModel<string | null>('value', { required: true });
 
@@ -36,7 +36,7 @@ async function search(q: string) {
 watch(value, (v) => { if (v === null) picked.value = null; });
 const onSearch = (q: string) => {
   seq++; // 還在路上的上一次搜尋作廢，它回來時不能把 loading 關掉
-  loading.value = true; // 停頓 300ms 的期間也算搜尋中：不然選單會閃「找不到符合的單」或停在上一次的結果
+  loading.value = true; // 停頓 300ms 的期間也算搜尋中：不然選單會閃「找不到符合的工單」或停在上一次的結果
   clearTimeout(timer);
   timer = setTimeout(() => void search(q), 300);
 };
@@ -56,7 +56,7 @@ const options = computed<SelectOption[]>(() => {
 });
 
 function change(key: string | null) {
-  // 從目前的選項取那張單（不要從 found 找：選的瞬間 found 可能剛被新的搜尋結果換掉）
+  // 從目前的選項取那張工單（不要從 found 找：選的瞬間 found 可能剛被新的搜尋結果換掉）
   picked.value = key ? ((options.value.find((o) => o.value === key)?.issue as IssueSummary | undefined) ?? null) : null;
   value.value = key;
 }
@@ -92,7 +92,7 @@ const renderLabel = (o: SelectOption) => {
     @search="onSearch"
     @focus="onFocus"
   >
-    <template #empty>{{ failed ? '搜尋失敗，請再試一次' : loading ? '搜尋中…' : '找不到符合的單' }}</template>
+    <template #empty>{{ failed ? '搜尋失敗，請再試一次' : loading ? '搜尋中…' : '找不到符合的工單' }}</template>
   </n-select>
 </template>
 

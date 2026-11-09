@@ -12,7 +12,7 @@ import { renderPriorityOption } from '@/issues/issueSelectLabels';
 import { usePeopleStore } from '@/stores/people';
 
 const show = defineModel<boolean>('show', { required: true });
-// 從某張單的詳情「新增」進來時，類型與父層先填好、類型只能選這張單底下可以放的（S81）；沒給就是一般的新增單
+// 從某張工單的詳情「新增」進來時，類型與父層先填好、類型只能選這張工單底下可以放的（S81）；沒給就是一般的新增單
 const props = defineProps<{ presetType?: IssueType; presetParent?: string; types?: readonly IssueType[] }>();
 const typeOptions = computed(() => toOptions(TYPE_LABELS).filter((o) => !props.types || (props.types as readonly string[]).includes(String(o.value))));
 const emit = defineEmits<{ created: [issue: IssueDetail, keepOpen: boolean] }>();

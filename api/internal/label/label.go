@@ -105,8 +105,8 @@ func set(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
-// rename 把所有工單上的標籤 from 改成 to（S60）。標籤是存在每張單上的字串、沒有獨立字典，所以是一次改掉全部
-// （含已刪除的單，救回時才不會冒出舊名稱）；to 已經有人在用就擋下（409），不自動合併（使用者決定）。
+// rename 把所有工單上的標籤 from 改成 to（S60）。標籤是存在每張工單上的字串、沒有獨立字典，所以是一次改掉全部
+// （含已刪除的工單，救回時才不會冒出舊名稱）；to 已經有人在用就擋下（409），不自動合併（使用者決定）。
 // 標籤在單上的順序不變；顏色那一列跟著改名。body {"from": "...", "to": "..."}，回 {"from","to","updated"}。
 func rename(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -146,7 +146,7 @@ func rename(db *gorm.DB) gin.HandlerFunc {
 			if err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM issues WHERE deleted_at IS NULL AND labels @> ?::jsonb)`, string(toJSON)).Scan(&conflict).Error; err != nil || conflict {
 				return err
 			}
-			// 保留順序、同一張單上改名後重複的只留一個
+			// 保留順序、同一張工單上改名後重複的只留一個
 			res := tx.Exec(`
 UPDATE issues SET labels = (
 	SELECT COALESCE(jsonb_agg(s.e ORDER BY s.o), '[]'::jsonb) FROM (

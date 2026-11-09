@@ -12,7 +12,7 @@ defineProps<{ columns: WorkColumn[]; rows: T[]; loading?: boolean; minWidth?: nu
         <div class="work-table-row work-table-head table-grid" role="row" :style="{ gridTemplateColumns: columns.map(c => c.width ?? 'minmax(0, 1fr)').join(' ') }">
           <div v-for="column in columns" :key="column.key" role="columnheader" class="table-cell" :class="{ 'table-fixed': column.fixed, 'table-center': column.align === 'center' }"><slot name="header" :column="column">{{ column.title }}</slot></div>
         </div>
-        <div v-if="!rows.length" class="work-table-row table-empty" role="row"><div role="cell">{{ empty ?? '沒有符合的單' }}</div></div>
+        <div v-if="!rows.length" class="work-table-row table-empty" role="row"><div role="cell">{{ empty ?? '沒有符合的工單' }}</div></div>
         <div v-for="row in rows" :key="row.key" class="work-table-row table-grid" role="row" :data-key="row.key" :style="{ gridTemplateColumns: columns.map(c => c.width ?? 'minmax(0, 1fr)').join(' ') }">
           <div v-for="column in columns" :key="column.key" role="cell" class="table-cell" :class="{ 'table-fixed': column.fixed, 'table-center': column.align === 'center' }"><slot name="cell" :column="column" :row="row" /></div>
         </div>

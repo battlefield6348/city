@@ -21,8 +21,8 @@ import (
 )
 
 var (
-	// ErrCollision：新工具自己開的單佔了 Jira 的單號，整批不寫（使用者決定）。
-	ErrCollision = errors.New("單號撞號：新工具自己開的單佔了 Jira 的單號，整批中止")
+	// ErrCollision：新工具自己開的工單佔了 Jira 的單號，整批不寫（使用者決定）。
+	ErrCollision = errors.New("單號撞號：新工具自己開的工單佔了 Jira 的單號，整批中止")
 	// ErrSprintConflict：新工具有一個不是從 Jira 來的進行中 Sprint，跟 Jira 的進行中 Sprint 衝突。
 	ErrSprintConflict = errors.New("Sprint 衝突：新工具已有自己建立的進行中 Sprint")
 )
@@ -52,13 +52,13 @@ type Counts struct {
 // Report 是匯入結果；出錯時也會盡量填好（例如撞號清單）。
 type Report struct {
 	Users, Sprints, Issues, Links, Comments, Attachments Counts
-	// Collisions：被新工具自己開的單佔走的單號（有的話整批不寫）
+	// Collisions：被新工具自己開的工單佔走的單號（有的話整批不寫）
 	Collisions []string
 	// LinkedUsers：同名接上的成員（「Jira displayName → 帳號」），試跑時請確認（使用者決定）
 	LinkedUsers []string
 	// Jira 上已刪掉、新工具還留著的留言、附件、關聯；不刪，只列出來（使用者決定）
 	MissingComments, MissingAttachments, MissingLinks []string
-	// MissingInJira：上次匯入過、這次 Jira 已經沒有的單；不刪，只列出來（使用者決定）
+	// MissingInJira：上次匯入過、這次 Jira 已經沒有的工單；不刪，只列出來（使用者決定）
 	MissingInJira []string
 	Warnings      []string
 }
@@ -102,7 +102,7 @@ type run struct {
 	rep  *Report
 	src  Source
 	opts Options
-	// Jira issue id → 這次匯入的單
+	// Jira issue id → 這次匯入的工單
 	imported map[string]*importedIssue
 	// 這次寫進附件目錄的檔案；整批失敗時要刪掉，不然會留下孤兒檔
 	written []string
@@ -122,7 +122,7 @@ func Run(ctx context.Context, db *gorm.DB, src Source, opts Options) (*Report, e
 	}
 	jiraIssues, err := src.Issues(ctx)
 	if err != nil {
-		return rep, fmt.Errorf("讀取 Jira 單失敗: %w", err)
+		return rep, fmt.Errorf("讀取 Jira 工單失敗: %w", err)
 	}
 
 	errDryRun := errors.New("dry run")
@@ -154,7 +154,7 @@ func Run(ctx context.Context, db *gorm.DB, src Source, opts Options) (*Report, e
 		if opts.DryRun {
 			return errDryRun
 		}
-		// sequence 接在最大單號後面，之後新開的單才不會撞號
+		// sequence 接在最大單號後面，之後新開的工單才不會撞號
 		if err := tx.Exec(`SELECT setval('issue_number_seq', GREATEST((SELECT COALESCE(max(number), 1) FROM issues), (SELECT last_value FROM issue_number_seq)))`).Error; err != nil {
 			return err
 		}
@@ -172,7 +172,7 @@ func Run(ctx context.Context, db *gorm.DB, src Source, opts Options) (*Report, e
 	return rep, err
 }
 
-// checkCollisions：Jira 的單號已被新工具自己開的單（jira_id 是 NULL 或不同）佔走，就整批中止。
+// checkCollisions：Jira 的單號已被新工具自己開的工單（jira_id 是 NULL 或不同）佔走，就整批中止。
 func (r *run) checkCollisions(jiraIssues []JiraIssue) error {
 	want := map[int64]int64{}
 	numbers := make([]int64, 0, len(jiraIssues))
@@ -393,7 +393,7 @@ type importedIssue struct {
 	jira *JiraIssue
 }
 
-// importIssues：第一輪 upsert 每張單（父層先清空），第二輪再接父層，所以子任務出現在父層前面也接得上。
+// importIssues：第一輪 upsert 每張工單（父層先清空），第二輪再接父層，所以子任務出現在父層前面也接得上。
 func (r *run) importIssues(jiraIssues []JiraIssue) error {
 	byJiraID := map[string]*importedIssue{}
 	r.imported = byJiraID
@@ -434,7 +434,7 @@ func (r *run) importIssues(jiraIssues []JiraIssue) error {
 	for _, imp := range byJiraID {
 		for _, l := range imp.jira.Fields.IssueLinks {
 			if l.OutwardIssue == nil {
-				// 只處理 outward 那一邊，同一條關聯在兩張單上各出現一次，才不會重複
+				// 只處理 outward 那一邊，同一條關聯在兩張工單上各出現一次，才不會重複
 				continue
 			}
 			lt, ok := linkMap[l.Type.Name]
@@ -445,7 +445,7 @@ func (r *run) importIssues(jiraIssues []JiraIssue) error {
 			}
 			target, ok := byJiraID[l.OutwardIssue.ID]
 			if !ok {
-				// 指向其他專案或這次沒匯入的單
+				// 指向其他專案或這次沒匯入的工單
 				r.rep.Links.Skipped++
 				continue
 			}
@@ -580,7 +580,7 @@ WHERE id = ?`, number, typ, status, priority, summary, desc, assignee, reporter,
 	return &importedIssue{id: existing.ID, typ: typ, jira: j}, nil
 }
 
-// reportMissing：以前匯入過、這次 Jira 沒有的單，只列出來不刪（使用者決定）。
+// reportMissing：以前匯入過、這次 Jira 沒有的工單，只列出來不刪（使用者決定）。
 func (r *run) reportMissing(jiraIssues []JiraIssue) error {
 	ids := make([]int64, 0, len(jiraIssues))
 	for _, j := range jiraIssues {
@@ -726,8 +726,8 @@ WHERE c.jira_id IS NULL AND c.deleted_at IS NULL AND p.jira_id IS NOT NULL ORDER
 	return nil
 }
 
-// reportMissingChildren：這次有匯入的單上，Jira 已刪掉、新工具還留著的留言、附件、關聯，只列出來不刪（使用者決定）。
-// 單本身在 Jira 已沒有的，只列在 MissingInJira。
+// reportMissingChildren：這次有匯入的工單上，Jira 已刪掉、新工具還留著的留言、附件、關聯，只列出來不刪（使用者決定）。
+// 工單本身在 Jira 已沒有的，只列在 MissingInJira。
 func (r *run) reportMissingChildren(jiraIssues []JiraIssue) error {
 	var issueIDs, commentIDs, attachmentIDs, linkIDs []int64
 	for _, j := range jiraIssues {

@@ -53,7 +53,7 @@ router.beforeEach(async (to) => {
     return { name: 'home' };
   }
   if (to.meta.writer && !auth.canEdit) {
-    // 別人分享的城市單號連結改開那張單的詳情
+    // 別人分享的城市單號連結改開那張工單的詳情
     return to.name === 'city-issue' ? { name: 'issue', params: { key: to.params.key } } : { name: 'home' };
   }
   return true;

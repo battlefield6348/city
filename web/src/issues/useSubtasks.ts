@@ -5,9 +5,9 @@ import type { IssueSummary } from '@/api/issues';
 import { type AssigneeFilter } from '@/sprints/filter';
 import { expansionMode, groupByParent, visibleChildren, type ExpandMode, type ExpandOverride } from '@/sprints/subtaskExpand';
 
-// Backlog 與看板的「展開子任務」（S79）：這兩頁只載入 Story 層級的單，子任務等到展開才用 `GET /issues?parent=<單號,單號…>` 向後端取
+// Backlog 與看板的「展開子任務」（S79）：這兩頁只載入 Story 層級的工單，子任務等到展開才用 `GET /issues?parent=<單號,單號…>` 向後端取
 // （同一輪要展開的全部放在一個請求，打開「展開子任務」不會變成幾十個請求），並暫存；頁面重新載入資料時要 `clear()`，展開中的會自動重新載入。展開規則在 sprints/subtaskExpand.ts。
-//   autoMatch：這張單是不是「靠子任務才命中」負責人篩選（命中的自動展開，只列符合的子任務）
+//   autoMatch：這張工單是不是「靠子任務才命中」負責人篩選（命中的自動展開，只列符合的子任務）
 //   selected／me：目前的負責人篩選與登入者，`matches` 模式用來挑出符合的子任務
 //   includeSubtasks：「子任務負責人也算」開關；它與負責人篩選一變，手動展開／收起的結果就作廢（不然舊的手動結果會一直贏過新篩選的自動展開）
 export function useSubtasks(opts: { autoMatch: (i: IssueSummary) => boolean; selected: () => AssigneeFilter; me: () => number | null; includeSubtasks: () => boolean }) {
@@ -25,7 +25,7 @@ export function useSubtasks(opts: { autoMatch: (i: IssueSummary) => boolean; sel
   watch(() => [opts.selected().join(','), opts.me(), opts.includeSubtasks()], () => overrides.clear());
 
   const modeOf = (i: IssueSummary): ExpandMode => expansionMode(i, { override: overrides.get(i.key), expandAll: expandAll.value, autoMatch: opts.autoMatch(i) });
-  // 點展開鈕一路輪下去，不會卡在某一格：只列符合的 → 全部 → 收起 → 回到只列符合（沒有自動展開的單：收起 ⇄ 全部）
+  // 點展開鈕一路輪下去，不會卡在某一格：只列符合的 → 全部 → 收起 → 回到只列符合（沒有自動展開的工單：收起 ⇄ 全部）
   const toggle = (i: IssueSummary) => {
     const mode = modeOf(i);
     if (mode === 'all') overrides.set(i.key, 'closed');
@@ -62,13 +62,13 @@ export function useSubtasks(opts: { autoMatch: (i: IssueSummary) => boolean; sel
   const retry = (key: string) => {
     failed.delete(key);
   };
-  /** 頁面重新載入資料後呼叫：暫存標成過期（畫面先沿用舊的、不閃），展開中的單由 `track` 自動重新載入；清空前送出的請求回來不採用。 */
+  /** 頁面重新載入資料後呼叫：暫存標成過期（畫面先沿用舊的、不閃），展開中的工單由 `track` 自動重新載入；清空前送出的請求回來不採用。 */
   const clear = () => {
     generation++;
     failed.clear();
     for (const k of cache.keys()) stale.add(k);
   };
-  /** 追蹤目前畫面上的單：展開（或自動展開）的就把它們的子任務一次載入。 */
+  /** 追蹤目前畫面上的工單：展開（或自動展開）的就把它們的子任務一次載入。 */
   function track(rows: () => readonly IssueSummary[]) {
     watchEffect(() => {
       const keys = rows().filter((i) => modeOf(i) !== 'closed').map((i) => i.key);

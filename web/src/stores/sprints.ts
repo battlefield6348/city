@@ -10,7 +10,7 @@ import { onDataChange } from '@/realtime';
 // 後端回傳順序是進行中 → 未開始（舊到新）→ 已結束。Backlog、看板、城市頁各自跟著單一起載入 Sprint，沒有用這個 store。
 export const useSprintsStore = defineStore('sprints', () => {
   const list = ref<Sprint[]>([]);
-  // 成功載入過才是 true：沒載入成功時 list 是空的，詳情的 Sprint 欄位會把所有單誤顯示成 Backlog，所以要等它
+  // 成功載入過才是 true：沒載入成功時 list 是空的，詳情的 Sprint 欄位會把所有工單誤顯示成 Backlog，所以要等它
   const loaded = ref(false);
   let loading: Promise<void> | null = null;
   // 只採用最後一次請求的結果（重抓時舊的回應晚到不能蓋掉新的）

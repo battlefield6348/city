@@ -1,5 +1,5 @@
 // Package realtime 即時同步：資料改了就用 WebSocket 通知所有登入中的分頁。
-// 通知只說「哪種資料、哪張單變了」，不帶內容；前端收到後自己重新抓這一頁要的資料（使用者決定）。
+// 通知只說「哪種資料、哪張工單變了」，不帶內容；前端收到後自己重新抓這一頁要的資料（使用者決定）。
 // 另外轉發城市裡的狀態（S32 多人在線）：前端送 city，伺服器補上連線編號與帳號後轉給其他連線。
 package realtime
 
@@ -288,7 +288,7 @@ func writeJSON(conn *websocket.Conn, e Event) error {
 
 const keysKey = "realtime.keys"
 
-// SetKeys 讓 handler 補上路由沒有的相關單號（例如 PATCH /comments/:id 的那張單、關聯的另一端、新建的單與它的父層），
+// SetKeys 讓 handler 補上路由沒有的相關單號（例如 PATCH /comments/:id 的那張工單、關聯的另一端、新建的工單與它的父層），
 // middleware 會每個單號各發一則通知。
 func SetKeys(c *gin.Context, keys ...string) {
 	if prev, ok := c.Get(keysKey); ok {

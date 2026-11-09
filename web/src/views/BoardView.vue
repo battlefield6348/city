@@ -115,7 +115,7 @@ function clearFilters() {
   Object.assign(filter, emptyBacklogFilter());
 }
 const filtering = computed(() => filter.q.trim() !== '' || filter.epics.length > 0 || filter.assignee.length > 0);
-// 負責人篩選是靠子任務才命中的單（S78）：卡片上標出來，不然看起來像是篩選壞了
+// 負責人篩選是靠子任務才命中的工單（S78）：卡片上標出來，不然看起來像是篩選壞了
 // 負責人篩選要不要算子任務：個人偏好（跟 Backlog 共用，依帳號記住）
 const assigneePrefs = useFilterPrefs('assignee', () => auth.user?.id, parseAssigneePrefs);
 const viaChildren = (i: IssueSummary) => matchedByChildren(i, filter.assignee, auth.user?.id ?? null, assigneePrefs.includeSubtasks);
@@ -265,7 +265,7 @@ onBeforeUnmount(offChange);
       </page-heading>
       <filter-bar data-tour="board" data-testid="board-filters">
         <template #fields>
-          <n-input v-model:value="filter.q" class="filter-search" placeholder="搜尋標題或單號" aria-label="搜尋看板的單" clearable />
+          <n-input v-model:value="filter.q" class="filter-search" placeholder="搜尋標題或單號" aria-label="搜尋看板的工單" clearable />
           <epic-filter-select v-model:value="filter.epics" :epics="epics" class="filter-select" />
           <n-select v-model:value="filter.assignee" :options="assigneeOptions" :render-label="renderPersonLabel" :render-tag="renderPersonTag" class="filter-select filter-select--wide" aria-label="看板篩選負責人" multiple clearable filterable placeholder="負責人（可多選）" />
         </template>

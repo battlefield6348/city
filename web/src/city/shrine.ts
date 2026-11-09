@@ -1,5 +1,5 @@
 // 神社的儀式（S38-4）：參拜（淨手、賽錢、搖鈴、二拜二拍手一拜）、御神籤、繪馬。
-// 工單只讀：御神籤照抽到的運勢指一張自己的單、繪馬挑一張自己的單當本週目標（只存在這台電腦的瀏覽器）。純函式，不碰 Three.js。
+// 工單只讀：御神籤照抽到的運勢指一張自己的工單、繪馬挑一張自己的工單當本週目標（只存在這台電腦的瀏覽器）。純函式，不碰 Three.js。
 import type { IssuePriority, IssueSummary } from '@/api/issues';
 import type { Box } from './walk';
 
@@ -77,10 +77,10 @@ export const OMIKUJI: Omikuji[] = [
   { luck: '吉', words: ['舟行順水流', '帆滿不須搖'], plain: '照著現在的節奏走，不用硬改方向。', work: '照計畫進行即可。', wish: '時機到了就成。' },
   { luck: '中吉', words: ['雲間見明月', '心定路自明'], plain: '先把想法整理清楚，答案就會浮現。', work: '先釐清需求再動手。', wish: '先定一個小目標。' },
   { luck: '中吉', words: ['兩人同提燈', '夜路也不寒'], plain: '跟夥伴一起做，會比一個人輕鬆得多。', work: '找人結對或請人審查。', wish: '有貴人相助。' },
-  { luck: '小吉', words: ['小石鋪成路', '步步皆穩當'], plain: '小事先做完，大事自然有空間。', work: '先清掉幾張小單。', wish: '慢慢會實現。' },
+  { luck: '小吉', words: ['小石鋪成路', '步步皆穩當'], plain: '小事先做完，大事自然有空間。', work: '先清掉幾張小工單。', wish: '慢慢會實現。' },
   { luck: '小吉', words: ['井水雖不深', '日日汲不竭'], plain: '資源不多但夠用，善用手邊的東西。', work: '不要擴大範圍。', wish: '縮小一點就能成。' },
   { luck: '末吉', words: ['冬枝待春芽', '靜候莫心急'], plain: '現在還不是時候，先準備好，等機會。', work: '先補文件、補測試。', wish: '要再等一陣子。' },
-  { luck: '末吉', words: ['舊箱積塵灰', '一拂見真章'], plain: '把放很久的事拿出來整理，會有收穫。', work: '回頭看看擱著的單。', wish: '整理好就有轉機。' },
+  { luck: '末吉', words: ['舊箱積塵灰', '一拂見真章'], plain: '把放很久的事拿出來整理，會有收穫。', work: '回頭看看擱著的工單。', wish: '整理好就有轉機。' },
   { luck: '凶', words: ['急流行小舟', '強划反生憂'], plain: '別硬衝，先停下來確認方向，避免白做工。', work: '動手前先跟人對一下需求。', wish: '換個做法再試。' },
   { luck: '凶', words: ['烏雲壓城低', '先修屋前溝'], plain: '可能有麻煩要來，先把基本的檢查做好。', work: '先處理拖最久的那張。', wish: '先把障礙清掉。' }
 ];
@@ -89,7 +89,7 @@ export const drawOmikuji = (rand: () => number = Math.random) => Math.floor(rand
 const PRIORITY_RANK: Record<IssuePriority, number> = { highest: 0, high: 1, medium: 2, low: 3, lowest: 4 };
 const openOf = (issues: IssueSummary[], me: number | null) => issues.filter((i) => me !== null && i.assignee_id === me && i.status !== 'done' && !i.deleted_at && i.type !== 'epic');
 
-/** 御神籤指的單：大吉、吉指快完成的（驗收中、進行中），中吉、小吉指優先度最高的，末吉、凶指最久沒動的；沒有符合的就隨機一張自己的單。 */
+/** 御神籤指的工單：大吉、吉指快完成的（驗收中、進行中），中吉、小吉指優先度最高的，末吉、凶指最久沒動的；沒有符合的就隨機一張自己的工單。 */
 export function omikujiPick(issues: IssueSummary[], me: number | null, luck: Luck, rand: () => number = Math.random): { issue: IssueSummary; why: string } | null {
   const open = openOf(issues, me);
   if (!open.length) return null;
@@ -109,7 +109,7 @@ export function omikujiPick(issues: IssueSummary[], me: number | null, luck: Luc
   return { issue: any(open), why: '神明指了這張，今天記得看看它。' };
 }
 
-// 繪馬（使用者要求：寫願望＝挑一張自己的單當本週目標）：先存在這台電腦的瀏覽器（localStorage），跨電腦同步要存資料庫，之後再做
+// 繪馬（使用者要求：寫願望＝挑一張自己的工單當本週目標）：先存在這台電腦的瀏覽器（localStorage），跨電腦同步要存資料庫，之後再做
 export interface Ema {
   key: string;
   summary: string;

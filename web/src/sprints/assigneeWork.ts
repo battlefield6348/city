@@ -43,7 +43,7 @@ export function withParents(rows: IssueSummary[], parents: IssueSummary[], owned
   return out.sort((a, b) => (order.get(a.issue.key) ?? 0) - (order.get(b.issue.key) ?? 0));
 }
 
-// 有子任務、有負責人，但子任務沒有一張是這位負責人的父單：依負責人分區塊時他的區塊會看不到這張單（S100）
+// 有子任務、有負責人，但子任務沒有一張是這位負責人的父單：依負責人分區塊時他的區塊會看不到這張工單（S100）
 export function ownedWithoutWork(parents: IssueSummary[], children: IssueSummary[]) {
   return parents.filter(p => p.assignee_id !== null && children.some(c => c.parent_key === p.key)
     && !children.some(c => c.parent_key === p.key && c.assignee_id === p.assignee_id));

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 神社（S38-4，使用者決定）：參拜（淨手、投賽錢、搖鈴、二拜二拍手一拜）、御神籤、繪馬。站在平台上按 E 打開。
-// 工單只讀：御神籤照運勢指一張自己的單；繪馬挑一張自己的單當本週目標（只存在這台電腦的瀏覽器，之後要跨電腦再存資料庫）
+// 工單只讀：御神籤照運勢指一張自己的工單；繪馬挑一張自己的工單當本週目標（只存在這台電腦的瀏覽器，之後要跨電腦再存資料庫）
 import { NButton, NInput, NSelect } from 'naive-ui';
 import { computed, ref } from 'vue';
 
@@ -48,7 +48,7 @@ function bow() {
 }
 const bowText = computed(() => (step.value >= BOW_STEPS.length ? BOW_DONE : BOW_STEPS[step.value]!.text));
 
-// 御神籤：抽到時一併挑好指的單（之後單變了也不換）
+// 御神籤：抽到時一併挑好指的工單（之後單變了也不換）
 const kuji = ref<{ no: number; pick: ReturnType<typeof omikujiPick>; tied: boolean } | null>(null);
 const fortune = computed(() => (kuji.value ? OMIKUJI[kuji.value.no]! : null));
 function drawKuji() {
@@ -64,7 +64,7 @@ function tie() {
   emit('rite', 'tie');
 }
 
-// 繪馬：自己負責、還沒結的單挑一張，加一句願望
+// 繪馬：自己負責、還沒結的工單挑一張，加一句願望
 const emas = ref<Ema[]>(loadEmas(props.me));
 const mine = computed(() => props.issues.filter((i) => props.me !== null && i.assignee_id === props.me && i.status !== 'done' && !i.deleted_at && i.type !== 'epic'));
 const emaFor = ref<string | null>(null);
@@ -131,12 +131,12 @@ function takeDown(key: string) {
           </dl>
         </div>
         <div class="pick">
-          <div class="muted">神籤指引的單</div>
+          <div class="muted">神籤指引的工單</div>
           <template v-if="kuji.pick">
             <button type="button" class="pick-issue" data-testid="shrine-pick" @click="emit('open', kuji.pick.issue.key)">{{ kuji.pick.issue.key }} {{ kuji.pick.issue.summary }}</button>
             <div class="muted">{{ kuji.pick.why }}</div>
           </template>
-          <div v-else class="muted">你現在沒有還沒結的單，好好休息。</div>
+          <div v-else class="muted">你現在沒有還沒結的工單，好好休息。</div>
         </div>
         <div class="row">
           <NButton size="small" :disabled="kuji.tied" data-testid="shrine-tie" @click="tie">{{ kuji.tied ? '已綁在籤架上' : '綁在籤架上' }}</NButton>
@@ -146,9 +146,9 @@ function takeDown(key: string) {
     </section>
 
     <section v-else class="shrine-body">
-      <p>在繪馬寫下這週的目標：挑一張自己的單，掛到繪馬架上。</p>
+      <p>在繪馬寫下這週的目標：挑一張自己的工單，掛到繪馬架上。</p>
       <template v-if="me !== null">
-        <NSelect v-model:value="emaFor" :options="emaOptions" size="small" filterable placeholder="選一張自己的單" data-testid="shrine-ema-for" />
+        <NSelect v-model:value="emaFor" :options="emaOptions" size="small" filterable placeholder="選一張自己的工單" data-testid="shrine-ema-for" />
         <NInput v-model:value="wish" size="small" :maxlength="EMA_WISH" placeholder="願望（可以不寫）" data-testid="shrine-ema-wish" />
         <NButton type="primary" :disabled="!emaFor || emas.length >= EMA_MAX" data-testid="shrine-hang" @click="hang">
           {{ emas.length >= EMA_MAX ? `這週最多 ${EMA_MAX} 塊` : '掛上繪馬' }}

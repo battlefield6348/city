@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 圖片放大檢視（S87，像 Jira）：附件區的縮圖、描述與留言裡的附件圖片點了都開這個。
-// 整個畫面暗下來、圖片置中（不超過視窗），左右鍵或兩側按鈕切換同一張單的其他圖片，Esc、點背景、× 關閉。
+// 整個畫面暗下來、圖片置中（不超過視窗），左右鍵或兩側按鈕切換同一張工單的其他圖片，Esc、點背景、× 關閉。
 // 用 Teleport 放到 body：詳情面板在 n-drawer 裡（有 transform，fixed 會被框在抽屜裡）。
 // Esc 在 window 的捕獲階段先攔下（stopImmediatePropagation），不然 n-drawer 也會收到 Esc、連詳情一起關掉。
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
@@ -45,7 +45,7 @@ async function load(aid: number) {
   }
 }
 
-// 打開時抓這張單的附件清單，只留圖片（切換用）；點到的那張不在清單裡（剛被刪）就只看它自己
+// 打開時抓這張工單的附件清單，只留圖片（切換用）；點到的那張不在清單裡（剛被刪）就只看它自己
 watch(
   () => id.value !== null,
   async (open) => {

@@ -81,7 +81,7 @@ const drawerRoutes = new Set(['issue', 'board-issue', 'backlog-issue', 'city-iss
 const fullPage = computed(() => route.name === 'issue-full');
 const navigationTrail = ref<string[]>([]);
 const returnKey = computed(() => navigationTrail.value[navigationTrail.value.length - 1] ?? issue.value?.parent_key ?? null);
-// 面板內主動切換（點子項目、返回）預期會到的單；其他來源換單（看板、城市點別張）要清掉返回路徑
+// 面板內主動切換（點子項目、返回）預期會到的工單；其他來源換單（看板、城市點別張）要清掉返回路徑
 let expectedKey: string | null = null;
 function openRelated(key: string) {
   if (key === props.issueKey) return;
@@ -120,7 +120,7 @@ function returnToPanel() {
 
 const issue = ref<IssueDetail | null>(null);
 const loading = ref(false);
-// 別人改了這張單（或斷線重連後）：只提示，不自動覆蓋正在看或編輯的內容（使用者決定）
+// 別人改了這張工單（或斷線重連後）：只提示，不自動覆蓋正在看或編輯的內容（使用者決定）
 const stale = ref(false);
 // 按「重新載入」時遞增，讓留言、附件也跟著重抓
 const refreshSeq = ref(0);
@@ -159,7 +159,7 @@ function finishSave(session: number, success: boolean) {
   if (wait > 0) feedbackTimer = setTimeout(show, wait);
   else show();
 }
-// 標籤改名（S60）在浮層裡已經送到後端、改了所有單；這裡只把目前這張單的畫面換成新名稱
+// 標籤改名（S60）在浮層裡已經送到後端、改了所有工單；這裡只把目前這張工單的畫面換成新名稱
 function onLabelsRenamed(from: string, to: string) {
   if (!issue.value) return;
   issue.value = { ...issue.value, labels: [...new Set(issue.value.labels.map((l) => (l === from ? to : l)))] };
@@ -169,7 +169,7 @@ const sprintStore = useSprintsStore();
 const canSprint = computed(() => !!issue.value && (SPRINT_TYPES as readonly string[]).includes(issue.value.type));
 const sprintOptions = computed(() => sprintFieldOptions(sprintStore.list));
 const sprintValue = computed(() => sprintFieldValue(issue.value?.sprint_id ?? null, sprintStore.list));
-// 還沒載入成功（失敗或載入中）時欄位停用：list 是空的會把所有單誤顯示成 Backlog；失敗不彈訊息，下次開詳情會再試
+// 還沒載入成功（失敗或載入中）時欄位停用：list 是空的會把所有工單誤顯示成 Backlog；失敗不彈訊息，下次開詳情會再試
 sprintStore.ensure().catch(() => {});
 // 子任務不能排進 Sprint，跟著父層 Story：欄位位置留著，唯讀顯示父層的 Sprint 並可以跳去父層改（大型工作也留著，寫明不排 Sprint）
 const parentSprint = ref<number | null | 'loading' | 'failed'>('loading');
@@ -196,14 +196,14 @@ async function setAssignee(value: number | 'self' | null) {
 }
 const editingDescription = ref(false);
 const descriptionDraft = ref('');
-// 在這張單底下新增（S81）：大型工作底下新增 Story，Story／Task／Bug／Feature 底下新增子任務，子任務底下不能再有；檢視者看不到
-// 這張單底下可以放哪些類型：從 `parentTypesFor`（跟後端層級規則一致）反推，不在這裡寫第二份規則——大型工作底下是 Story／Task／Bug／Feature（預設 Story，能換），其他單底下是子任務，子任務底下沒有
+// 在這張工單底下新增（S81）：大型工作底下新增 Story，Story／Task／Bug／Feature 底下新增子任務，子任務底下不能再有；檢視者看不到
+// 這張工單底下可以放哪些類型：從 `parentTypesFor`（跟後端層級規則一致）反推，不在這裡寫第二份規則——大型工作底下是 Story／Task／Bug／Feature（預設 Story，能換），其他單底下是子任務，子任務底下沒有
 const childTypes = computed<readonly IssueType[]>(() => {
   const type = issue.value?.type;
   return type ? (Object.keys(TYPE_LABELS) as IssueType[]).filter((t) => parentTypesFor(t).includes(type)) : [];
 });
 const canAddChild = computed(() => auth.canEdit && childTypes.value.length > 0);
-// 新增表單放在詳情最外層、不放在會隨載入重建的區塊裡：「建立並繼續新增」後重新載入失敗時，表單不會跟著被銷毀；開的時候記下是在哪張單底下（換單就關掉）
+// 新增表單放在詳情最外層、不放在會隨載入重建的區塊裡：「建立並繼續新增」後重新載入失敗時，表單不會跟著被銷毀；開的時候記下是在哪張工單底下（換單就關掉）
 const showChildCreate = ref(false);
 const childParent = ref<{ key: string; types: readonly IssueType[] } | null>(null);
 function openChildCreate() {
@@ -211,7 +211,7 @@ function openChildCreate() {
   childParent.value = { key: issue.value.key, types: childTypes.value };
   showChildCreate.value = true;
 }
-// 建立後重新載入這張單（底下的清單多一筆）；也通知頁面，跟改欄位一樣
+// 建立後重新載入這張工單（底下的清單多一筆）；也通知頁面，跟改欄位一樣
 async function onChildCreated() {
   await load();
   if (issue.value) emit('updated', issue.value);
@@ -221,7 +221,7 @@ const childPoints = computed(() =>
   issue.value && issue.value.type !== 'epic' ? childPointsCheck(issue.value.story_points, issue.value.children) : null
 );
 
-// 回應回來時面板可能已經換到別張單（例如改完狀態馬上點子項目），換了就丟掉，免得蓋掉新的單
+// 回應回來時面板可能已經換到別張工單（例如改完狀態馬上點子項目），換了就丟掉，免得蓋掉新的工單
 async function load() {
   const key = props.issueKey;
   loading.value = true;
@@ -250,7 +250,7 @@ watch(
     clearTimeout(feedbackTimer);
     saveFeedback.value = 'idle';
     editingDescription.value = false;
-    showChildCreate.value = false; // 換到別張單時關掉新增表單，不然父層還是舊的
+    showChildCreate.value = false; // 換到別張工單時關掉新增表單，不然父層還是舊的
     load();
   },
   { immediate: true }
@@ -263,7 +263,7 @@ async function patch(fields: Record<string, unknown>): Promise<boolean> {
   let session: number | undefined;
   try {
     if (fields.status === 'done' && issue.value?.status !== 'done' && !(await confirmCompletion(key))) return false;
-    // 等待確認時使用者可能已切到別張單，不能再儲存舊畫面。
+    // 等待確認時使用者可能已切到別張工單，不能再儲存舊畫面。
     if (key !== props.issueKey) return false;
     session = beginSave();
     const updated = await api<IssueDetail>('PATCH', `/issues/${key}`, fields);
@@ -360,11 +360,11 @@ const parentOptions = computed(() => {
 });
 
 const newLink = ref<{ type: LinkType; target: string | null }>({ type: 'relates', target: null });
-// 已經用目前選的關聯類型連著的單：搜尋選單裡列出但停用（S82）
+// 已經用目前選的關聯類型連著的工單：搜尋選單裡列出但停用（S82）
 const linkedKeys = computed(() => new Set((issue.value?.links ?? []).filter((l) => l.type === newLink.value.type).map((l) => l.issue.key)));
-// 選好還沒送出的關聯對象不帶到別張單（可能剛好是那張單自己）。這個 watch 要放在 newLink 宣告之後：issueKey 那個 watch 是 immediate，在它裡面碰 newLink 會丟 TDZ 錯誤、整個面板空白
+// 選好還沒送出的關聯對象不帶到別張工單（可能剛好是那張工單自己）。這個 watch 要放在 newLink 宣告之後：issueKey 那個 watch 是 immediate，在它裡面碰 newLink 會丟 TDZ 錯誤、整個面板空白
 watch(() => props.issueKey, () => { newLink.value.target = null; });
-// 面板裡換到另一張單（點子任務、關聯、父層、返回）時捲回最上面：同一個抽屜／頁面只換內容，捲動位置會留在原本那張的位置
+// 面板裡換到另一張工單（點子任務、關聯、父層、返回）時捲回最上面：同一個抽屜／頁面只換內容，捲動位置會留在原本那張的位置
 // （使用者回報，2026-11-05）。捲動的是最近一個可捲動的外層（抽屜內容區），全頁面時是整頁
 const rootEl = ref<HTMLElement | null>(null);
 watch(() => props.issueKey, () => {
@@ -442,7 +442,7 @@ async function remove() {
       </teleport>
       <n-alert v-if="stale" type="info" :show-icon="false" class="stale" data-testid="stale-banner">
         <n-space justify="space-between" align="center">
-          <span>這張單有人更新了</span>
+          <span>這張工單有人更新了</span>
           <n-button size="small" @click="reloadStale">重新載入</n-button>
         </n-space>
       </n-alert>
@@ -644,7 +644,7 @@ async function remove() {
               </template>
             </issue-section-heading>
             <n-alert v-if="childPoints" :type="childPoints.matches ? 'success' : 'warning'" :show-icon="false" class="child-points" data-testid="child-points">
-              Sub-task 合計 {{ childPoints.total }} 點／本單 {{ issue.story_points ?? '未估' }}{{ childPoints.matches ? '' : '，對不上' }}
+              Sub-task 合計 {{ childPoints.total }} 點／本工單 {{ issue.story_points ?? '未估' }}{{ childPoints.matches ? '' : '，對不上' }}
             </n-alert>
             <issue-detail-row v-for="c in issue.children" :key="c.key" class="row child-row">
               <button type="button" class="child-open" @click="openRelated(c.key)"><span class="key">{{ c.key }}</span><span class="grow">{{ c.summary }}</span></button>

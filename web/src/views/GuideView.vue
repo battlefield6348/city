@@ -35,10 +35,15 @@ watch(() => route.params.article, showArticle);
       <h3>新手教學</h3><p>選一個主題，跟著畫面看一次。隨時都能結束或重看。</p>
       <div class="lesson-buttons">
         <n-button type="primary" @click="requestIntroduction">開始新手導覽</n-button>
-        <n-button @click="router.push('/guide/journey')">跟著完成一件工作</n-button>
+        <n-button @click="router.push('/guide/pickup')">接到工單，怎麼開始？</n-button>
         <n-button @click="router.push('/guide/glossary')">名詞小辭典</n-button>
       </div>
-      <!-- 新手先看上面三個；排序、部署是用了一陣子才需要的（2026-11-09 使用者覺得原本的按鈕不適合新人） -->
+      <div class="lesson-buttons lesson-advanced">
+        <span class="guide-muted">接著看：</span>
+        <n-button size="small" quaternary @click="router.push('/guide/journey')">自己開單到交付</n-button>
+        <n-button size="small" quaternary @click="router.push('/guide/attachments')">附上截圖與檔案</n-button>
+      </div>
+      <!-- 新人多半是從 Sprint 認領工作（使用者 2026-11-09），所以主按鈕是導覽、接單、辭典；開單與附件接著看，排序、部署是用了一陣子才需要的 -->
       <div class="lesson-buttons lesson-advanced">
         <span class="guide-muted">進階：</span>
         <n-button size="small" quaternary @click="requestTutorial('issues')">工單排序與拖曳</n-button>

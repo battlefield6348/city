@@ -13,7 +13,7 @@ export function sprintFieldOptions(sprints: readonly Sprint[]): { label: string;
   ];
 }
 
-/** 目前的值：不在進行中、未開始的 Sprint 裡就是 Backlog——停在已結束 Sprint 的單也算（跟 Backlog 頁的判斷一致）。 */
+/** 目前的值：不在進行中、未開始的 Sprint 裡就是 Backlog——停在已結束 Sprint 的工單也算（跟 Backlog 頁的判斷一致）。 */
 export function sprintFieldValue(sprintId: number | null, sprints: readonly Sprint[]): number | typeof BACKLOG {
   return sprintId !== null && sprints.some((s) => s.id === sprintId && s.state !== 'closed') ? sprintId : BACKLOG;
 }

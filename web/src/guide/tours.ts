@@ -3,7 +3,7 @@ export interface TourStep { id?: string; target: string; title: string; text: st
 export const introductionSteps: TourStep[] = [
   { id: 'areas', route: '/guide', target: '[data-tour="main-nav"]', title: '先認識這幾個地方', text: '「工單」找工作，「看板」看進度，「Backlog」安排工作。忘記怎麼操作時，隨時回到工作指南。' },
   { id: 'board', route: '/board', target: '[data-tour="board"]', title: '看板：工作做到哪裡了？', text: '看板把工作依狀態放在不同欄，讓你知道哪些還沒開始、哪些正在做、哪些等確認。沒有工單時也沒關係，可以先認識這個頁面。' },
-  { id: 'backlog', route: '/backlog', target: '[data-tour="backlog"]', title: 'Backlog：接下來要做什麼？', text: '在這裡整理工作、安排 Sprint，也就是團隊一起工作的某段期間。團隊用大型工作（Epic）區分專案；「專案」篩選就是依這個分類找工作。跨 Sprint 拖曳會影響團隊排程；同區塊內拖曳只改自己的排列。' },
+  { id: 'backlog', route: '/backlog', target: '[data-tour="backlog"]', title: 'Backlog：接下來要做什麼？', text: '在這裡整理工作、安排 Sprint，也就是團隊一起工作的某段期間。團隊用 Epic 區分專案；「專案」篩選就是依這個分類找工作。跨 Sprint 拖曳會影響團隊排程；同區塊內拖曳只改自己的排列。' },
   { id: 'types', route: '/guide/types', target: '[data-tour="guide-article"]', title: '先看目的，再選工單類型', text: '不用按職務選類型。點選下方類型，看看哪種比較符合你要做的事。', practice: 'types' },
   { id: 'create', route: '/issues', target: '[data-tour="create-issue"]', title: '試著寫一張工單', text: '正式建立時從「新增工單」開始。現在先在下面練習：選類型、填標題，再按練習建立。這裡不會新增真正的工單。', practice: 'create', roles: ['admin', 'member'] },
   { id: 'update', route: '/issues', target: '[data-tour="issues"]', title: '讓合作的人知道進度', text: '正式操作時，點開一張工單可改狀態與負責人、補描述及留言。現在先在下面試一次，不會改到真正的工作。', practice: 'update', roles: ['admin', 'member'] },

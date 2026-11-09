@@ -24,8 +24,8 @@ export function matchesAssignee(id: number | null, selected: AssigneeFilter, me:
 
 type WithChildren = { assignee_id: number | null; child_assignee_ids?: readonly number[] };
 
-/** 負責人篩選（Backlog、看板用，S78）：單本身的負責人符合，或任一子任務的負責人符合都算——
- * 團隊習慣先建 Story、再由各自的負責人建子任務，Story 的負責人不是自己時才不會整張消失。「未指派」只看單本身。 */
+/** 負責人篩選（Backlog、看板用，S78）：工單本身的負責人符合，或任一子任務的負責人符合都算——
+ * 團隊習慣先建 Story、再由各自的負責人建子任務，Story 的負責人不是自己時才不會整張消失。「未指派」只看工單本身。 */
 export function matchesAssigneeDeep(i: WithChildren, selected: AssigneeFilter, me: number | null, withChildren = true): boolean {
   if (matchesAssignee(i.assignee_id, selected, me)) return true;
   if (!withChildren) return false;
@@ -33,7 +33,7 @@ export function matchesAssigneeDeep(i: WithChildren, selected: AssigneeFilter, m
   return named.length > 0 && !!i.child_assignee_ids?.some((id) => matchesAssignee(id, named, me));
 }
 
-/** 單本身的負責人不符合、是靠子任務才符合的：這樣的單 Backlog 與看板會自動展開（`sprints/subtaskExpand.ts`）。`withChildren` 關掉就一定是 false。 */
+/** 工單本身的負責人不符合、是靠子任務才符合的：這樣的工單 Backlog 與看板會自動展開（`sprints/subtaskExpand.ts`）。`withChildren` 關掉就一定是 false。 */
 export const matchedByChildren = (i: WithChildren, selected: AssigneeFilter, me: number | null, withChildren = true): boolean =>
   withChildren && selected.length > 0 && !matchesAssignee(i.assignee_id, selected, me) && matchesAssigneeDeep(i, selected, me);
 

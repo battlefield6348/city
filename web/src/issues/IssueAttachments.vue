@@ -75,7 +75,7 @@ onBeforeUnmount(() => {
   releaseThumbs();
 });
 
-// 一次選多個檔時，中途換單也照樣傳到選檔當下那張單；換單後回來的結果不放進新單的清單
+// 一次選多個檔時，中途換單也照樣傳到選檔當下那張工單；換單後回來的結果不放進新單的清單
 function onPick(e: Event) {
   const input = e.target as HTMLInputElement;
   const files = [...(input.files ?? [])];

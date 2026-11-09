@@ -110,7 +110,7 @@ const dimmed = computed(() => {
   const who = assigneeFilter.value === 'me' ? (auth.user?.id ?? null) : assigneeFilter.value;
   const out = new Set<string>();
   if (sprintFilter.value === null && who === null) return out;
-  // 選了「進行中的 Sprint」但現在沒有進行中的：全部退到背景（不能把沒排 Sprint 的單當成符合）
+  // 選了「進行中的 Sprint」但現在沒有進行中的：全部退到背景（不能把沒排 Sprint 的工單當成符合）
   const noActive = sprintFilter.value === 'active' && activeSprintId.value === null;
   for (const b of layout.value.buildings) {
     const i = byKey.value.get(b.key);
@@ -871,7 +871,7 @@ onBeforeUnmount(offChange);
             <n-button :theme-overrides="cityButtonTheme" size="small" @click="scene?.cancelChoose()">取消</n-button>
           </template>
           <template v-else>
-            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的單 · Enter 聊天 · Esc 放開滑鼠</span>
+            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的工單 · Enter 聊天 · Esc 放開滑鼠</span>
             <n-button :theme-overrides="cityButtonTheme" size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
           <n-button :theme-overrides="cityButtonTheme" v-if="templeOpen" size="small" :aria-pressed="immersive" data-testid="city-immersive" @click="immersive = !immersive">{{ immersive ? '臨場模式：開' : '臨場模式' }}</n-button>
@@ -1047,7 +1047,7 @@ onBeforeUnmount(offChange);
               <n-select v-model:value="assigneeFilter" :options="assigneeOptions" :render-label="renderPersonLabel" clearable filterable placeholder="全部負責人" size="small" style="width: 150px" />
             </div>
             <span class="city-stats">
-              {{ districtCount }} 個街區{{ hasUnsorted ? '＋未分類' : '' }} · 顯示 {{ shown }} / {{ layout.buildings.length }} 棟 · 拖曳旋轉、滾輪縮放、點建築看單{{ PLAY ? '、Q 或右上角走進城市、Enter 聊天' : '' }} ·
+              {{ districtCount }} 個街區{{ hasUnsorted ? '＋未分類' : '' }} · 顯示 {{ shown }} / {{ layout.buildings.length }} 棟 · 拖曳旋轉、滾輪縮放、點建築看工單{{ PLAY ? '、Q 或右上角走進城市、Enter 聊天' : '' }} ·
               <router-link :to="{ name: 'issues' }">改用清單</router-link>
             </span>
           </div>

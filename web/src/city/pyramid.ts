@@ -1,5 +1,5 @@
 // 金字塔（S38-5）：從正面的入口通道走進中間的墓室。互動都跟單有關、只讀：
-// 石碑（象形文字）刻專案統計、墓室陳列很久沒動、可以考慮結掉的老單、秤心（拿一張單的「心」跟真理之羽比重）。純函式，不碰 Three.js。
+// 石碑（象形文字）刻專案統計、墓室陳列很久沒動、可以考慮結掉的老單、秤心（拿一張工單的「心」跟真理之羽比重）。純函式，不碰 Three.js。
 import type { IssueStatus, IssueSummary } from '@/api/issues';
 import { SPRINT_TYPES } from '@/api/sprints';
 import { sumPoints } from '@/sprints/points';
@@ -52,7 +52,7 @@ const open = (i: IssueSummary) => i.status !== 'done' && !i.deleted_at && i.type
 export const TOMB_DAYS = 30; // 幾天沒動算進墓室
 export const TOMB_SHOW = 30; // 墓室最多陳列幾張
 
-/** 墓室：還沒結、TOMB_DAYS 天以上沒更新的單，最久的在前；me 給了只看自己負責的。 */
+/** 墓室：還沒結、TOMB_DAYS 天以上沒更新的工單，最久的在前；me 給了只看自己負責的。 */
 export function tombIssues(issues: IssueSummary[], me: number | null, now = Date.now()): IssueSummary[] {
   return issues
     .filter((i) => open(i) && (me === null || i.assignee_id === me) && idleDays(i, now) >= TOMB_DAYS)
@@ -94,7 +94,7 @@ export function steleStats(issues: IssueSummary[], me: number | null, sprint: { 
 export const FEATHER = 3;
 export type Verdict = 'light' | 'even' | 'heavy';
 export const VERDICT_TEXT: Record<Verdict, string> = {
-  light: '比羽毛輕：這張單狀態清楚，繼續前進。',
+  light: '比羽毛輕：這張工單狀態清楚，繼續前進。',
   even: '跟羽毛差不多：還算健康，記得更新進度。',
   heavy: '比羽毛重：拖太久或卡太多了，考慮拆小、改期，或乾脆結掉。'
 };

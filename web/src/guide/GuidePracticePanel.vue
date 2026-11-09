@@ -12,7 +12,7 @@ const feedback = ref('');
 const help = computed(() => ISSUE_HELP[type.value]);
 watch(type, () => { parent.value = null; feedback.value = ''; });
 function create() {
-  feedback.value = !summary.value.trim() ? '先寫一個清楚的標題，再試一次。' : type.value === 'subtask' && !parent.value ? 'Sub-task 要先選父工單。' : '練習完成！真正建立後，可以點開工單補上描述與完成條件。';
+  feedback.value = !summary.value.trim() ? '先寫一個清楚的標題，再試一次。' : type.value === 'subtask' && !parent.value ? 'Sub-task 要先選父工單。' : '練習完成！真正建立後，可以點開工單補上描述與驗收條件。';
 }
 </script>
 <template>
@@ -25,7 +25,7 @@ function create() {
       <p v-if="type === 'feature'">{{ FEATURE_NOTE }}</p>
       <template v-if="kind === 'create'">
         <label>標題<n-input v-model:value="summary" :input-props="{ 'aria-label': '練習標題' }" :placeholder="help.example" /></label>
-        <label v-if="type !== 'epic'">{{ type === 'subtask' ? '父工單（必填）' : '所屬專案（選填）' }}<n-select :to="false" v-model:value="parent" :options="type === 'subtask' ? [{ label: '範例：會員重新設定密碼', value: 'demo-parent' }] : [{ label: '會員服務專案（大型工作）', value: 'demo-project' }]" aria-label="練習父工單" clearable /></label>
+        <label v-if="type !== 'epic'">{{ type === 'subtask' ? '父工單（必填）' : '所屬專案（選填）' }}<n-select :to="false" v-model:value="parent" :options="type === 'subtask' ? [{ label: '範例：會員重新設定密碼', value: 'demo-parent' }] : [{ label: '會員服務專案（Epic）', value: 'demo-project' }]" aria-label="練習父工單" clearable /></label>
         <p>{{ parentHelp(type) }}</p>
         <n-button size="small" @click="create">練習建立</n-button>
       </template>
@@ -41,7 +41,7 @@ function create() {
       <p>練習工單：{{ summary.trim() || '整理會員操作說明' }}（已完成）</p>
       <p>功能已更新到哪裡，就選哪個環境；設計稿或文件交付不需要部署時，選「不需部署」。</p>
       <label>部署環境<n-select :to="false" :value="environments" :options="[{ label: '不需部署', value: 0 }, { label: '測試站（範例）', value: 1 }, { label: '正式站（範例）', value: 2 }]" multiple clearable placeholder="選擇練習結果" aria-label="練習部署環境" @update:value="value => { environments = practiceEnvironments(environments, value); feedback = ''; }" /></label>
-      <n-button size="small" @click="feedback = !environments.length ? '先選擇環境或不需部署，再試一次。' : environments.includes(0) ? '練習完成！這張單已標示不需部署；真實工單沒有改變。' : '練習完成！你已記錄部署環境；這不會真的執行部署。'">練習記錄結果</n-button>
+      <n-button size="small" @click="feedback = !environments.length ? '先選擇環境或不需部署，再試一次。' : environments.includes(0) ? '練習完成！這張工單已標示不需部署；真實工單沒有改變。' : '練習完成！你已記錄部署環境；這不會真的執行部署。'">練習記錄結果</n-button>
     </template>
     <p v-if="feedback" role="status" class="practice-feedback">{{ feedback }}</p>
   </section>

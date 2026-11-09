@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 金字塔（S38-5）：走進墓室按 E 打開。打坐（看著沙漠計時）、石碑（專案統計刻成碑文）、墓室（很久沒動、可以考慮結掉的老單）、秤心（拿一張單的心跟真理之羽比重）。
+// 金字塔（S38-5）：走進墓室按 E 打開。打坐（看著沙漠計時）、石碑（專案統計刻成碑文）、墓室（很久沒動、可以考慮結掉的老單）、秤心（拿一張工單的心跟真理之羽比重）。
 // 都只讀，點了單 emit open
 import { NButton, NSelect } from 'naive-ui';
 import { computed, onBeforeUnmount, ref } from 'vue';
@@ -65,7 +65,7 @@ function openTomb() {
   emit('tomb');
 }
 
-// 秤心：預設列自己負責、還沒結的單，也可以搜全部還沒結的
+// 秤心：預設列自己負責、還沒結的工單，也可以搜全部還沒結的
 const heartFor = ref<string | null>(null);
 const heartOptions = computed(() => {
   const open = props.issues.filter((i) => i.status !== 'done' && !i.deleted_at && i.type !== 'epic');
@@ -108,7 +108,7 @@ const tilt = computed(() => (weighed.value ? Math.max(-20, Math.min(20, (weighed
       <p>墓室牆上的象形文字，刻著這座城市的紀錄。</p>
       <div class="stele" data-testid="pyramid-stele">
         <div class="stele-big">
-          <b>{{ stats.total }}</b> 張單 · 完工 <b>{{ pct(stats.done, stats.total) }}%</b>
+          <b>{{ stats.total }}</b> 張工單 · 完工 <b>{{ pct(stats.done, stats.total) }}%</b>
         </div>
         <div class="bars">
           <div v-for="s in STATUS_ORDER" :key="s" class="bar-row">
@@ -140,7 +140,7 @@ const tilt = computed(() => (weighed.value ? Math.max(-20, Math.min(20, (weighed
     </section>
 
     <section v-else-if="tab === 'tomb'" class="pyramid-body">
-      <p>石棺裡沉睡著 {{ TOMB_DAYS }} 天以上沒動、還沒結的單。看看哪些可以結掉、刪掉，或喚醒它。</p>
+      <p>石棺裡沉睡著 {{ TOMB_DAYS }} 天以上沒動、還沒結的工單。看看哪些可以結掉、刪掉，或喚醒它。</p>
       <NButton v-if="!opened" type="primary" data-testid="pyramid-open" @click="openTomb">推開石棺</NButton>
       <template v-else>
         <div class="row">
@@ -155,14 +155,14 @@ const tilt = computed(() => (weighed.value ? Math.max(-20, Math.min(20, (weighed
             <span class="muted">{{ STATUS_LABELS[i.status] }} · {{ idleDays(i) }} 天</span>
           </li>
         </ul>
-        <div v-else class="muted">墓室是空的，沒有沉睡的單。</div>
+        <div v-else class="muted">墓室是空的，沒有沉睡的工單。</div>
         <div v-if="tomb.length > TOMB_SHOW" class="muted">只列最久的 {{ TOMB_SHOW }} 張。</div>
       </template>
     </section>
 
     <section v-else class="pyramid-body">
-      <p>把一張單的「心」放上天秤，跟真理之羽比重：拖越久、卡越多，心就越重。</p>
-      <NSelect v-model:value="heartFor" :options="heartOptions" size="small" filterable placeholder="選一張還沒結的單" data-testid="pyramid-heart-for" />
+      <p>把一張工單的「心」放上天秤，跟真理之羽比重：拖越久、卡越多，心就越重。</p>
+      <NSelect v-model:value="heartFor" :options="heartOptions" size="small" filterable placeholder="選一張還沒結的工單" data-testid="pyramid-heart-for" />
       <NButton type="primary" :disabled="!heartFor" data-testid="pyramid-weigh" @click="weigh">放上天秤</NButton>
       <template v-if="weighed">
         <div class="scale" aria-hidden="true">

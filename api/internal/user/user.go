@@ -68,7 +68,7 @@ type User struct {
 	UpdatedAt    time.Time `json:"updated_at"`
 	// 城市行走的角色（Avatars 之一）；nil＝沒選過，前端依 id 輪流給一個
 	Avatar *string `json:"avatar"`
-	// 自己的顏色（#rrggbb 小寫，S35）：城市裡指派給他的單屋頂用這個顏色；nil＝沒選過，前端依 id 從色盤輪流給一個
+	// 自己的顏色（#rrggbb 小寫，S35）：城市裡指派給他的工單屋頂用這個顏色；nil＝沒選過，前端依 id 從色盤輪流給一個
 	Color *string `json:"color"`
 	// 移除時間；移除的帳號不出現在成員管理，但單、留言仍指向它（不用 gorm.DeletedAt，查詢要自己過濾）
 	DeletedAt *time.Time `json:"-"`

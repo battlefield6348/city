@@ -19,7 +19,7 @@ type HTTPSource struct {
 	Username string
 	Token    string
 	Project  string // Jira 專案 key，例如 IINI
-	BoardID  int64  // 看板 id，用來列出所有 Sprint（含沒有單的未開始 Sprint）
+	BoardID  int64  // 看板 id，用來列出所有 Sprint（含沒有工單的未開始 Sprint）
 	Client   *http.Client
 }
 

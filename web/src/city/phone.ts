@@ -20,7 +20,7 @@ export interface PhoneTask {
 
 const keyNumber = (key: string) => Number(key.slice(key.indexOf('-') + 1));
 
-/** 指派給 me、還沒 Done、城市裡有建築的單；依狀態排，同狀態由近到遠（沒有位置時照單號）。 */
+/** 指派給 me、還沒 Done、城市裡有建築的工單；依狀態排，同狀態由近到遠（沒有位置時照單號）。 */
 export function myTasks(issues: IssueSummary[], me: number | null, from: Point | null, buildings: Building[]): PhoneTask[] {
   if (me === null) return [];
   const byKey = new Map(issues.map((i) => [i.key, i]));

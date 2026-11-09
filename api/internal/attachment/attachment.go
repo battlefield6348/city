@@ -77,11 +77,11 @@ func Register(g *gin.RouterGroup, db *gorm.DB, dir string) {
 func (h *handler) findIssue(c *gin.Context) (*issue.Issue, bool) {
 	i, err := issue.FindActive(h.db, c.Param("key"))
 	if errors.Is(err, issue.ErrNotFound) {
-		abort(c, http.StatusNotFound, "找不到這張單")
+		abort(c, http.StatusNotFound, "找不到這張工單")
 		return nil, false
 	}
 	if err != nil {
-		abort(c, http.StatusInternalServerError, "讀取單失敗")
+		abort(c, http.StatusInternalServerError, "讀取工單失敗")
 		return nil, false
 	}
 	return i, true
@@ -209,7 +209,7 @@ func save(src io.Reader, path string) (int64, string, error) {
 	return size, contentType, nil
 }
 
-// load 找附件，並確認它所在的單沒有被刪除。
+// load 找附件，並確認它所在的工單沒有被刪除。
 func (h *handler) load(c *gin.Context) (*Attachment, bool) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {

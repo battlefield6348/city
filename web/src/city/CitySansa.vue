@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 山寺（S38-2b，使用者決定）：參拜（合掌、三拜）、108 念珠、木魚。站在平台上按 E 打開。
-// 念珠每撥一顆回顧一張自己最久沒動的單（只讀，點了 emit open）；沒有單也照樣能撥
+// 念珠每撥一顆回顧一張自己最久沒動的工單（只讀，點了 emit open）；沒有工單也照樣能撥
 // S38-6／7：三拜圓滿、敲木魚算完成一次參拜（emit bless 補血），每個動作都有合成的音效
 import { NButton } from 'naive-ui';
 import { computed, ref } from 'vue';
@@ -104,7 +104,7 @@ function knock() {
         <div class="muted">回顧：{{ idleDays(current) }} 天沒動</div>
         <button type="button" class="review-issue" @click="emit('open', current.key)">{{ current.key }} {{ current.summary }}</button>
       </div>
-      <div v-else class="muted review-word">{{ pulled ? word : '撥一顆念珠，回顧一張很久沒動的單；沒有單也照樣撥。' }}</div>
+      <div v-else class="muted review-word">{{ pulled ? word : '撥一顆念珠，回顧一張很久沒動的工單；沒有工單也照樣撥。' }}</div>
       <NButton type="primary" data-testid="sansa-pull" @click="pull">撥一顆</NButton>
     </section>
 

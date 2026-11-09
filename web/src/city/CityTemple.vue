@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 媽祖廟（S38-2，使用者決定）：參拜（請香、拜三拜、插香）、擲筊、求籤、金爐、光明燈。站在平台上按 E 打開。
-// 工單只讀：求籤附「今日宜處理」、金爐燒本週結掉的單、光明燈可以替單或 Sprint 祈福；不綁單也照樣能拜
+// 工單只讀：求籤附「今日宜處理」、金爐燒本週結掉的工單、光明燈可以替單或 Sprint 祈福；不綁工單也照樣能拜
 // S38-6／7：插香、擲筊算完成一次參拜（補血），每個動作都有合成的音效
 import { NButton, NSelect } from 'naive-ui';
 import { computed, ref, watch } from 'vue';
@@ -13,9 +13,9 @@ import { jiaoOf, newSeed, type RiteKind } from './rites';
 import { playSacred } from './sacredSound';
 
 const props = defineProps<{
-  pick: IssueSummary | null; // 今日宜處理（CityView 照自己負責、還沒結的單挑）
-  done: IssueSummary[]; // 本週結掉的單
-  mine: IssueSummary[]; // 光明燈可以選的單（自己負責、還沒結）
+  pick: IssueSummary | null; // 今日宜處理（CityView 照自己負責、還沒結的工單挑）
+  done: IssueSummary[]; // 本週結掉的工單
+  mine: IssueSummary[]; // 光明燈可以選的工單（自己負責、還沒結）
   sprints: { id: number; name: string }[];
   lamps: { name: string; label: string }[];
   blessLeft: number; // 補血冷卻還剩幾秒（S38-6）
@@ -125,7 +125,7 @@ function burn() {
 
 const lampFor = ref<string>('');
 const lampOptions = computed(() => [
-  { label: '不綁單，單純祈福', value: '' },
+  { label: '不綁工單，單純祈福', value: '' },
   ...props.sprints.map((s) => ({ label: `Sprint：${s.name}`, value: `Sprint ${s.name}` })),
   ...props.mine.map((i) => ({ label: `${i.key} ${i.summary}`, value: `${i.key} ${i.summary}` }))
 ]);
@@ -157,7 +157,7 @@ function light() {
     </section>
 
     <section v-else-if="tab === 'jiao'" class="temple-body">
-      <p>心裡默念想問的事（例如「這張單今天先做好嗎」），再擲筊。</p>
+      <p>心裡默念想問的事（例如「這張工單今天先做好嗎」），再擲筊。</p>
       <p v-if="flying" class="muted" data-testid="temple-jiao-flying">筊擲出去了……</p>
       <div v-else-if="jiao" :key="jiao.n" class="jiao" data-testid="temple-jiao-result">
         <span v-for="(f, i) in jiao.flat" :key="i" :class="['jiao-block', f ? 'flat' : 'round']" />
@@ -197,7 +197,7 @@ function light() {
         <div class="today">
           <div class="today-label">今日宜處理</div>
           <button v-if="pick" type="button" class="today-issue" data-testid="temple-pick" @click="emit('open', pick.key)">{{ pick.key }} {{ pick.summary }}</button>
-          <div v-else class="muted">你現在沒有還沒結的單，今天輕鬆一點。</div>
+          <div v-else class="muted">你現在沒有還沒結的工單，今天輕鬆一點。</div>
         </div>
         <NButton size="small" @click="draw">再求一支</NButton>
       </template>
@@ -207,14 +207,14 @@ function light() {
       <p>把金紙投進金爐燒給媽祖。</p>
       <div v-if="burned" class="paper" data-testid="temple-burned">
         <template v-if="done.length">
-          <div>這週結掉的 {{ done.length }} 張單化作金紙，謝謝媽祖保佑：</div>
+          <div>這週結掉的 {{ done.length }} 張工單化作金紙，謝謝媽祖保佑：</div>
           <ul>
             <li v-for="i in done" :key="i.key">
               <button type="button" class="link" @click="emit('open', i.key)">{{ i.key }}</button> {{ i.summary }}
             </li>
           </ul>
         </template>
-        <div v-else class="muted">這週還沒有結掉的單，金紙照樣燒，祈求順利結案。</div>
+        <div v-else class="muted">這週還沒有結掉的工單，金紙照樣燒，祈求順利結案。</div>
       </div>
       <NButton type="primary" data-testid="temple-burn" @click="burn">燒金紙</NButton>
     </section>

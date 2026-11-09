@@ -72,7 +72,7 @@ function toggleSection(id: number | 'backlog') {
 // 每次 load 遞增；Sprint 名稱、目標的輸入框用它當 key，load 後重新掛載，存檔失敗時回到伺服器上的值
 const renderSeq = ref(0);
 
-// 只載入進行中與未開始的 Sprint 裡的單，加上 Backlog（沒排 Sprint、還沒 Done）
+// 只載入進行中與未開始的 Sprint 裡的工單，加上 Backlog（沒排 Sprint、還沒 Done）
 // 只採用最後一次 load 的結果。quiet（即時同步觸發）：不顯示遮罩、不重建 Sprint 名稱與目標的輸入框，
 // 不然正在打的字會不見（輸入框是 default-value，重建才會回到伺服器上的值）
 let loadSeq = 0;
@@ -119,7 +119,7 @@ async function load(quiet = false) {
     issues.value = parents;
     workChildren.value = children;
     subs.clear();
-    // 重抓後已經不在清單裡的單（被刪、被別人改成完成…）不留在勾選裡
+    // 重抓後已經不在清單裡的工單（被刪、被別人改成完成…）不留在勾選裡
     const present = new Set(issues.value.map((i) => i.key));
     for (const k of [...selected]) if (!present.has(k)) selected.delete(k);
     epicSummaries.value = new Map(epics.map((e) => [e.key, e.summary]));
@@ -134,7 +134,7 @@ async function load(quiet = false) {
 onMounted(load);
 
 // 預設依 sprints/order.ts；個人欄位排序與自訂排列只存在本機，不改團隊排程。
-// 停在已結束 Sprint 裡的單也算 Backlog（使用者決定），所以判斷「不在任何進行中／未開始的 Sprint」
+// 停在已結束 Sprint 裡的工單也算 Backlog（使用者決定），所以判斷「不在任何進行中／未開始的 Sprint」
 
 const sortPrefs = useFilterPrefs('backlog-order', () => auth.user?.id, raw => parseOrderPrefs(raw, ['key', 'type', 'summary', 'priority', 'status', 'story_points', 'assignee_id', 'sprint_id']));
 const sortField = computed({ get: () => sortPrefs.field, set: (value: string) => { sortPrefs.field = value; } });
@@ -180,9 +180,9 @@ const inBacklog = (i: IssueSummary) => i.sprint_id === null || !openSprintIds.va
 const filter = useFilterPrefs('backlog', () => auth.user?.id, parseBacklogFilter);
 // 負責人篩選要不要算子任務（個人偏好，Backlog 與看板共用，不是篩選條件，所以「清除篩選」不會重設它）
 const assigneePrefs = useFilterPrefs('assignee', () => auth.user?.id, parseAssigneePrefs);
-// 負責人篩選是靠子任務才命中的單（S78）：列上標出來，不然看起來像是篩選壞了
+// 負責人篩選是靠子任務才命中的工單（S78）：列上標出來，不然看起來像是篩選壞了
 const viaChildren = (i: IssueSummary) => matchedByChildren(i, filter.assignee, auth.user?.id ?? null, assigneePrefs.includeSubtasks);
-// 展開子任務（S79）：這頁只載入 Story 層級的單，子任務展開才向後端取。負責人篩選靠子任務才命中的單自動展開、只列符合的
+// 展開子任務（S79）：這頁只載入 Story 層級的工單，子任務展開才向後端取。負責人篩選靠子任務才命中的工單自動展開、只列符合的
 const subs = useSubtasks({ autoMatch: viaChildren, selected: () => filter.assignee, me: () => auth.user?.id ?? null, includeSubtasks: () => assigneePrefs.includeSubtasks });
 // 依負責人分區塊預設關閉、之後記住。S100 推版時統一重設一次（使用者決定）：換 key，舊的 backlog.groupAssignee 不再讀；要再全員重設就再換一次
 const GROUP_ASSIGNEE_KEY = 'backlog.groupAssignee.s100';
@@ -197,7 +197,7 @@ function personGroups(items: IssueSummary[]) {
   const append = (map: Map<number | null, IssueSummary[]>, issue: IssueSummary) => map.set(issue.assignee_id, [...(map.get(issue.assignee_id) ?? []), issue]);
   const byAssignee = (i: IssueSummary) => matchesFilter(i, { ...filter, types: [], statuses: [], labels: [], q: '', epics: [] }, auth.user?.id ?? null, false);
   for (const item of assigneeWork(items, workChildren.value).items) if (byAssignee(item)) append(groups, item);
-  // 自己負責、子任務卻都不是自己的單：在自己的區塊放「本人 0」標頭（S100，使用者決定），不算進區塊統計
+  // 自己負責、子任務卻都不是自己的工單：在自己的區塊放「本人 0」標頭（S100，使用者決定），不算進區塊統計
   for (const parent of ownedWithoutWork(items, workChildren.value)) {
     if (!byAssignee(parent)) continue;
     append(owned, parent);
@@ -221,7 +221,7 @@ watch(expandAll, () => toggledKids.clear());
 const filtering = computed(
   () => filter.q.trim() !== '' || filter.epics.length > 0 || filter.types.length > 0 || filter.statuses.length > 0 || filter.labels.length > 0 || filter.assignee.length > 0
 );
-// 頁面標題旁的總覽：這頁只載入 Story 層級的單，所以子任務數另外說明；篩選中先講符合幾張、其中幾張是靠子任務才命中的
+// 頁面標題旁的總覽：這頁只載入 Story 層級的工單，所以子任務數另外說明；篩選中先講符合幾張、其中幾張是靠子任務才命中的
 const summary = computed(() => {
   const all = sections.value.flatMap((s) => s.issues);
   const shown = sections.value.flatMap((s) => s.shown);
@@ -244,7 +244,7 @@ const typeOptions = SPRINT_TYPES.map((t) => ({ label: TYPE_LABELS[t], value: t }
 const statusOptions = toOptions(STATUS_LABELS);
 // 「待確認」排最前面（標籤選項、列上的標籤共用；列上太多會被截斷，排前面才不會被切掉）
 const confirmFirst = (a: string, b: string) => Number(b === NEEDS_CONFIRM) - Number(a === NEEDS_CONFIRM);
-// 標籤選項：各區塊裡的單用到的標籤（不含 Backlog 不顯示的已完成單）
+// 標籤選項：各區塊裡的工單用到的標籤（不含 Backlog 不顯示的已完成單）
 const labelOptions = computed(() =>
   [...new Set(sections.value.flatMap((sec) => sec.issues.flatMap((i) => i.labels)))]
     .sort((a, b) => confirmFirst(a, b) || a.localeCompare(b))
@@ -264,7 +264,7 @@ const sections = computed(() =>
   })).map((sec) => ({ ...sec, groups: personGroups(sec.shown) })) // 分區塊結果每區只算一次（S100，模板的空白提示與列表共用；模板不要再呼叫 personGroups）
 );
 
-// 畫面上展開（或自動展開）的單就載入它的子任務
+// 畫面上展開（或自動展開）的工單就載入它的子任務
 subs.track(() => sections.value.flatMap((s) => s.shown));
 
 const moveOptions = computed(() => [
@@ -284,7 +284,7 @@ const visibleSelected = computed(() =>
   visibleSelection(selected, sections.value.map((s) => ({ id: s.sprint?.id ?? 'backlog', shown: s.shown })), collapsedSections)
 );
 const hiddenSelectedCount = computed(() => selected.size - visibleSelected.value.size);
-// 勾選的單複製成「單號 標題」一張一行（使用者要貼到會議議程），照畫面上的順序；收合、篩選隱藏的不算（同拖曳）
+// 勾選的工單複製成「單號 標題」一張一行（使用者要貼到會議議程），照畫面上的順序；收合、篩選隱藏的不算（同拖曳）
 async function copySelected() {
   const lines = sections.value.flatMap((s) => s.shown).filter((i) => visibleSelected.value.has(i.key)).map((i) => `${i.key} ${i.summary}`);
   if (await copyText(lines.join('\n'))) message.success(`已複製 ${lines.length} 張`);
@@ -311,7 +311,7 @@ function drop(sprintId: number | null) {
   const keys = batch ? new Set(visibleSelected.value) : new Set([key]);
   if (batch) for (const k of keys) selected.delete(k);
   for (const issue of issues.value.filter((i) => keys.has(i.key))) {
-    // 停在已結束 Sprint 的單本來就顯示在 Backlog，拖回 Backlog 不算移動
+    // 停在已結束 Sprint 的工單本來就顯示在 Backlog，拖回 Backlog 不算移動
     if (sprintId === null ? !inBacklog(issue) : issue.sprint_id !== sprintId) {
       move(issue, sprintId);
       // 放開就落到新區塊，不等 PATCH 回來（失敗時 patchRow 收尾會重抓、回到伺服器上的值）
@@ -449,7 +449,7 @@ onBeforeUnmount(offChange);
     </page-heading>
     <filter-bar data-tour="backlog" data-testid="backlog-filters">
       <template #fields>
-        <n-input v-model:value="filter.q" class="filter-search" placeholder="搜尋標題或單號" aria-label="搜尋 Backlog 的單" clearable />
+        <n-input v-model:value="filter.q" class="filter-search" placeholder="搜尋標題或單號" aria-label="搜尋 Backlog 的工單" clearable />
         <epic-filter-select v-model:value="filter.epics" :epics="epicRefs" class="filter-select" />
         <n-select v-model:value="filter.statuses" :options="statusOptions" class="filter-select" multiple clearable placeholder="狀態" />
         <n-select v-model:value="filter.types" :options="typeOptions" class="filter-select" multiple clearable placeholder="類型" />
@@ -549,13 +549,13 @@ onBeforeUnmount(offChange);
           <div class="work-checks">
             <p>以下工單的父子點數不一致，或 Sub-task 尚未估點。</p>
             <div class="work-check-links"><button v-for="key in assigneeWork(sec.shown, workChildren).mismatches" :key="key" type="button" @click="open(key)">{{ key }}</button></div>
-            <p>個人點數依 Sub-task 分配，未拆才計本單；Sprint 總點數依父工單。</p>
+            <p>個人點數依 Sub-task 分配，未拆才計本工單；Sprint 總點數依父工單。</p>
           </div>
         </n-popover>
       </div>
-      <n-empty v-if="!sec.shown.length" size="small" :description="sec.issues.length ? '沒有符合的單' : '沒有單'" />
+      <n-empty v-if="!sec.shown.length" size="small" :description="sec.issues.length ? '沒有符合的工單' : '沒有工單'" />
       <!-- 分區塊依子任務負責人重新歸組後一個區塊都沒有（例如篩「未指派」，符合的父單底下子任務都有人）：不要留白（S100） -->
-      <n-empty v-else-if="groupAssignee && !sec.groups.length" size="small" description="符合的單分區塊後沒有工作項：Sub-task 都不是篩選的負責人" data-testid="group-empty" />
+      <n-empty v-else-if="groupAssignee && !sec.groups.length" size="small" description="符合的工單分區塊後沒有工作項：Sub-task 都不是篩選的負責人" data-testid="group-empty" />
       <div v-if="sec.shown.length" class="row backlog-table-head work-table-row work-table-head">
         <span class="expander-slot" /><span v-if="auth.canEdit" class="checkbox-slot" />
         <sort-header v-for="col in sortColumns" :key="col.field" :class="col.cls" :label="col.label" :field="col.field" :active="sortField" :descending="descending" @sort="sortBy" />

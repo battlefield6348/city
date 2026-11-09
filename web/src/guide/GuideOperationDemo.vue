@@ -89,7 +89,7 @@ function keyTarget(key: string) {
 const columns = computed(() => pageKind.value === 'deployments'
   ? [
       { key: 'key', title: '單號', width: '85px' },
-      { key: 'type', title: '類型', width: '66px' },
+      { key: 'type', title: '類型', width: '74px' },
       { key: 'summary', title: '標題', width: 'minmax(160px, 1fr)' },
       { key: 'assignee', title: '負責人', width: '150px' },
       { key: 'environment', title: '部署環境', width: '160px' }
@@ -138,7 +138,7 @@ const description = [
   '背景：客服常被會員問註冊、登入、改密碼怎麼操作，目前沒有文件可以直接給會員。', '',
   '依據：2026-11-03 客服週會', '',
   '驗收條件：', '[ ] 註冊、登入、改密碼每一步都有文字與截圖', '[ ] 說明放在團隊共用文件夾，客服找得到', '[ ] 請一位客服照著操作一次，確認看得懂', '',
-  '已確認：', '先寫網頁版的操作，App 版不在這張單（Q1）'
+  '已確認：', '先寫網頁版的操作，App 版不在這張工單（Q1）'
 ].join('\n');
 const descriptionHtml = renderMarkdown(description);
 // 貼上截圖：跟真實的 useAttachmentInsert 一樣，游標處（這裡是描述最後）先換行放「上傳中」佔位，傳完換成圖片標記；點下 Ctrl+V 之前還沒有

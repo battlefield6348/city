@@ -131,7 +131,7 @@ const columns: DataTableColumns<User> = [
               {
                 trigger: () => h(NButton, { size: 'small', type: 'error', ghost: true }, () => '移除'),
                 default: () =>
-                  `移除 ${u.display_name}？${assignedCount(u) ? `名下還有 ${assignedCount(u)} 張單，移除後無法用負責人篩選找到；` : ''}不會再出現在成員清單與篩選，舊單、留言仍顯示名字；無法從網頁復原`
+                  `移除 ${u.display_name}？${assignedCount(u) ? `名下還有 ${assignedCount(u)} 張工單，移除後無法用負責人篩選找到；` : ''}不會再出現在成員清單與篩選，舊單、留言仍顯示名字；無法從網頁復原`
               }
             )
           : null

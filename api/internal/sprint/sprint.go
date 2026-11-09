@@ -107,7 +107,7 @@ func checkRange(start, end *issue.Date) error {
 	return nil
 }
 
-// lockSprint 鎖住 Sprint 列；結束 Sprint 與排單（issue.checkSprint 的 FOR SHARE）因此互斥。
+// lockSprint 鎖住 Sprint 列；結束 Sprint 與排工單（issue.checkSprint 的 FOR SHARE）因此互斥。
 func lockSprint(tx *gorm.DB, idParam string) (*Sprint, error) {
 	id, err := strconv.ParseInt(idParam, 10, 64)
 	if err != nil {
@@ -293,7 +293,7 @@ func start(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
-// complete 結束進行中的 Sprint；還沒 Done 的單移到 move_to（未開始的 Sprint），null 代表回 Backlog（使用者決定）。
+// complete 結束進行中的 Sprint；還沒 Done 的工單移到 move_to（未開始的 Sprint），null 代表回 Backlog（使用者決定）。
 func complete(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var req struct {
@@ -324,7 +324,7 @@ func complete(db *gorm.DB) gin.HandlerFunc {
 					return err
 				}
 				if target.State != StateFuture {
-					return badRequest("未完成的單只能移到未開始的 Sprint")
+					return badRequest("未完成的工單只能移到未開始的 Sprint")
 				}
 			}
 			res := tx.Exec(`UPDATE issues SET sprint_id = ?, updated_at = now()

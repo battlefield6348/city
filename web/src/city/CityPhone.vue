@@ -41,8 +41,8 @@ const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 10
     </div>
 
     <div v-if="tab === 'tasks'" class="phone-body">
-      <p v-if="!canEdit" class="muted">檢視者不會被指派單，這裡沒有任務。可以用「單」頁或篩選負責人看大家的進度。</p>
-      <n-empty v-else-if="!tasks.length" description="沒有指派給你、還沒完成的單" />
+      <p v-if="!canEdit" class="muted">檢視者不會被指派工單，這裡沒有任務。可以用「工單」頁或篩選負責人看大家的進度。</p>
+      <n-empty v-else-if="!tasks.length" description="沒有指派給你、還沒完成的工單" />
       <template v-else>
         <!-- 點卡片（不是按鈕）選它，小地圖上那棟閃爍；再點一次取消。卡片不當按鈕（裡面有按鈕），鍵盤用「標記」 -->
         <div v-for="t in tasks" :key="t.key" class="task" :class="{ selected: t.key === selected }" data-testid="phone-task" @click="emit('select', t.key)">
