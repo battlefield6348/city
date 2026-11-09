@@ -1007,9 +1007,11 @@ function setPose(rig: Rig, pose: AvatarPose) {
 }
 
 // 摩托車轉彎往內傾（S43）：照這格實際從 from 轉到 to 多少，平滑跟上
+// 每秒跟上的比例：原本 8（約 0.13 秒），2026-11-06 使用者回報第一人稱傾得太快會頭暈，改 3（約 0.33 秒）；騎士動作同一個值
+const LEAN_FOLLOW = 3;
 function followLean(cur: number, from: number, to: number, speed: number, dt: number): number {
   const turn = Math.atan2(Math.sin(to - from), Math.cos(to - from));
-  return cur + (lean(turn / dt, speed) - cur) * Math.min(1, dt * 8);
+  return cur + (lean(turn / dt, speed) - cur) * Math.min(1, dt * LEAN_FOLLOW);
 }
 
 // 坐在摩托車上（S43）：腳底在車的路面高度 y 往上 SEAT_Y、往後 back，跟著車身傾斜 tilt（繞車頭方向、正的往右）——
