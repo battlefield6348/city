@@ -16,6 +16,9 @@ import {
   type GlobalThemeOverrides
 } from 'naive-ui';
 
+import GuideAnnouncement from '@/guide/GuideAnnouncement.vue';
+import { useGuideAnnouncement } from '@/guide/useGuideAnnouncement';
+import GuideTourHost from '@/guide/GuideTourHost.vue';
 import UserMenu from '@/components/UserMenu.vue';
 import CompletionPrompt from '@/issues/CompletionPrompt.vue';
 import * as realtime from '@/realtime';
@@ -26,6 +29,7 @@ import { THEME_LABELS, useThemeStore } from '@/stores/theme';
 const themeOverrides: GlobalThemeOverrides = { Tag: { borderRadius: '5px' } };
 
 const auth = useAuthStore();
+const guideAnnouncement = useGuideAnnouncement();
 const router = useRouter();
 const route = useRoute();
 const theme = useThemeStore();
@@ -60,9 +64,11 @@ watch(
     <n-global-style />
     <n-message-provider>
       <completion-prompt />
+      <guide-tour-host />
+      <guide-announcement />
       <n-layout class="app">
         <n-layout-header bordered class="header">
-          <nav class="nav">
+          <nav class="nav" data-tour="main-nav">
             <router-link to="/" class="brand">IINI City</router-link>
             <template v-if="auth.user">
               <!-- 檢視者看不到城市（2026-11-04 使用者決定），路由也擋 -->
@@ -73,6 +79,14 @@ watch(
             </template>
           </nav>
           <div class="header-right">
+            <n-tooltip v-if="auth.user">
+              <template #trigger>
+                <n-button quaternary circle aria-label="工作指南" data-tour="guide-entry" @click="router.push({ name: 'guide' })">
+                  <span class="guide-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5.5C9 3.5 5.5 3.5 3 4.5v15c2.5-1 6-1 9 1 3-2 6.5-2 9-1v-15c-2.5-1-6-1-9 1Z" /><path d="M12 5.5v15M6 8h3M6 11h3M15 8h3M15 11h3" /></svg><span v-if="guideAnnouncement.visible" class="guide-new-dot" aria-hidden="true" /></span>
+                </n-button>
+              </template>
+              工作指南
+            </n-tooltip>
             <n-tooltip>
               <template #trigger>
                 <n-button
@@ -100,6 +114,8 @@ watch(
 </template>
 
 <style>
+.guide-icon { position: relative; display: inline-flex; align-items: center; }
+.guide-new-dot { position: absolute; top: -3px; right: -4px; width: 6px; height: 6px; border-radius: 50%; background: var(--iini-accent); border: 1px solid var(--iini-card); }
 /* 自己寫的樣式一律用這些變數，不寫死顏色；深色的值配合 naive-ui darkTheme（頁面底 #101014） */
 :root {
   /* 列表類畫面（Backlog 列、詳情子任務列、選單）的固定欄寬（S72）：狀態標籤與優先度寬度不一，不固定寬度前後的欄位會左右跳。

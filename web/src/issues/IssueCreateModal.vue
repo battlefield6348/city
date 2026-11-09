@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { NButton, NCollapse, NCollapseItem, NForm, NFormItem, NInput, NModal, NSelect, NSpace, useMessage, type InputInst } from 'naive-ui';
+import IssueTypeHelp from '@/guide/IssueTypeHelp.vue';
 import { api } from '@/api/client';
 import { PRIORITY_LABELS, TYPE_LABELS, parentTypesFor, toOptions, type IssueDetail, type IssueSummary, type IssueType, type IssuePriority } from '@/api/issues';
 import { SPRINT_TYPES } from '@/api/sprints';
@@ -96,6 +97,7 @@ async function save(keepOpen = false) {
   <n-modal v-model:show="show" preset="card" :title="presetParent ? `新增單（${presetParent} 底下）` : '新增單'" :mask-closable="!saving" :close-on-esc="!saving" :closable="!saving" style="max-width: 480px" @after-enter="titleInput?.focus()">
     <n-form :disabled="saving" @submit.prevent="save(false)">
       <n-form-item label="類型"><n-select v-model:value="form.type" aria-label="新增類型" :options="typeOptions" /></n-form-item>
+      <issue-type-help :type="form.type" mode="choice" />
       <n-form-item label="標題"><n-input ref="titleInput" v-model:value="form.summary" maxlength="255" aria-label="標題" /></n-form-item>
       <n-form-item v-if="form.type !== 'epic'" :label="form.type === 'subtask' ? '父層（必填）' : '父層（選填）'">
         <n-select v-model:value="form.parent_key" aria-label="新增父層" :options="parentOptions" filterable clearable />

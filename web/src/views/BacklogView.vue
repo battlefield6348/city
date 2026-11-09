@@ -10,8 +10,7 @@ import { STATUS_LABELS, TYPE_LABELS, hasStoryPoints, toOptions, type IssueDetail
 import { BACKLOG, SPRINT_TYPES, toSprintId, type Sprint } from '@/api/sprints';
 import EditablePoints from '@/issues/EditablePoints.vue';
 import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
-import SortingTour from '@/components/SortingTour.vue';
-import { compareField, moveBefore } from '@/issues/personalOrder';
+import { compareField, moveBefore, parseOrderPrefs } from '@/issues/personalOrder';
 import { liftDrag } from '@/issues/liftDrag';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
@@ -134,19 +133,10 @@ onMounted(load);
 
 // 預設依 sprints/order.ts；個人欄位排序與自訂排列只存在本機，不改團隊排程。
 // 停在已結束 Sprint 裡的單也算 Backlog（使用者決定），所以判斷「不在任何進行中／未開始的 Sprint」
-const sortingTour = ref<InstanceType<typeof SortingTour>>();
-const tourSteps = [
-  { target: '.backlog-table-head', title: '點欄位，換個排序', text: '點欄位名稱切換升冪、降冪。排序只套用在你的畫面。' },
-  { target: '.section .row[data-key]', title: '同一區塊內，自由排列', text: '按住整列拖到同一區塊的另一張單前面，就能儲存你的自訂順序。子任務跟著父工單。' },
-  { target: '.section-head', title: '跨 Sprint 是調整團隊排程', text: '把工單拖到另一個 Sprint 或 Backlog，會修改工單的 Sprint，其他人也會看到。' },
-  { target: '[data-sort-menu="backlog"]', title: '隨時恢復原本順序', text: '在排序選單恢復預設、回到上次自訂排序，也能重看教學。' }
-];
-const sortPrefs = useFilterPrefs('backlog-order', () => auth.user?.id, (raw) => {
-  const v = raw as { keys?: unknown } | null;
-  return { keys: Array.isArray(v?.keys) ? v.keys.filter((k): k is string => typeof k === 'string') : [] as string[] };
-});
-const sortField = ref('');
-const descending = ref(false);
+
+const sortPrefs = useFilterPrefs('backlog-order', () => auth.user?.id, raw => parseOrderPrefs(raw, ['key', 'type', 'summary', 'priority', 'status', 'story_points', 'assignee_id', 'sprint_id']));
+const sortField = computed({ get: () => sortPrefs.field, set: (value: string) => { sortPrefs.field = value; } });
+const descending = computed({ get: () => sortPrefs.descending, set: (value: boolean) => { sortPrefs.descending = value; } });
 const sortColumns = [
   { field: 'key', label: '單號', cls: 'key' }, { field: 'type', label: '類型', cls: 'row-type' },
   { field: 'summary', label: '標題', cls: 'summary' }, { field: 'priority', label: '優先度', cls: 'priority-head' },
@@ -460,7 +450,7 @@ onBeforeUnmount(offChange);
         <n-button v-if="auth.isAdmin" @click="createSprint">建立 Sprint</n-button>
       </template>
     </page-heading>
-    <filter-bar data-testid="backlog-filters">
+    <filter-bar data-tour="backlog" data-testid="backlog-filters">
       <template #fields>
         <n-input v-model:value="filter.q" class="filter-search" placeholder="搜尋標題或單號" aria-label="搜尋 Backlog 的單" clearable />
         <epic-filter-select v-model:value="filter.epics" :epics="epicRefs" class="filter-select" />
@@ -485,14 +475,7 @@ onBeforeUnmount(offChange);
             展開子任務
           </label>
           <subtask-assignee-switch v-model:value="assigneePrefs.includeSubtasks" :selected="filter.assignee" />
-          <n-popover trigger="click" placement="bottom-end">
-            <template #trigger><n-button size="small" quaternary data-sort-menu="backlog">⇅ 排序</n-button></template>
-            <div class="sort-actions">
-              <n-button v-if="sortField && sortPrefs.keys.length" size="small" @click="sortField = ''">回到上次自訂排序</n-button>
-              <n-button size="small" :disabled="!sortField && !sortPrefs.keys.length" @click="resetOrder">恢復預設排序</n-button>
-              <n-button size="small" quaternary @click="sortingTour?.start()">排序教學</n-button>
-            </div>
-          </n-popover>
+
         </view-options>
       </template>
     </filter-bar>
@@ -548,12 +531,15 @@ onBeforeUnmount(offChange);
         <strong v-else>Backlog</strong>
         </div>
         <n-space align="center">
+
           <span class="muted" data-testid="section-points">
             {{ sec.issues.length }} 張 · {{ sec.points.total }} 點<template v-if="sec.sprint">／已完成 {{ sec.points.done }} 點</template>
           </span>
           <span v-if="filtering" class="muted" data-testid="section-shown">符合 {{ sec.shown.length }} 張</span>
           <n-button v-if="auth.isAdmin && sec.sprint?.state === 'future'" size="small" @click="starting = sec.sprint">開始 Sprint</n-button>
           <n-button v-if="auth.isAdmin && sec.sprint?.state === 'active'" size="small" @click="completing = sec.sprint">結束 Sprint</n-button>
+          <n-button v-if="sortField && sortPrefs.keys.length" size="small" secondary @click="sortField = ''">回到上次自訂排序</n-button>
+          <n-button v-if="sortField || sortPrefs.keys.length" size="small" secondary data-testid="reset-sort" @click="resetOrder">恢復預設排序</n-button>
         </n-space>
       </n-space>
 
@@ -706,7 +692,6 @@ onBeforeUnmount(offChange);
     <issue-create-modal v-model:show="showCreate" @created="() => load()" />
   </n-spin>
 
-  <sorting-tour ref="sortingTour" scope="backlog" :user-id="auth.user?.id" :ready="!loading && issues.length > 0" :steps="tourSteps" />
   <n-drawer :show="!!openKey" :width="560" @update:show="(v: boolean) => !v && close()">
     <n-drawer-content closable>
       <template #header><issue-drawer-header v-if="openKey" :issue-key="openKey" /></template>
@@ -716,7 +701,6 @@ onBeforeUnmount(offChange);
 </template>
 
 <style scoped>
-.sort-actions { display: flex; flex-direction: column; gap: 8px; }
 .backlog-table-head { background: var(--iini-sunken); color: var(--iini-text-muted); font-size: 12px; }
 .sort-column { display: flex; align-items: center; gap: 3px; position: relative; border: 0; padding: 0; background: transparent; color: inherit; font: inherit; line-height: 20px; text-align: left; white-space: nowrap; cursor: pointer; }
 .backlog-table-head .key, .backlog-table-head .summary { color: inherit; font: inherit; }

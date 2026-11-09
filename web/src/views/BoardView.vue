@@ -268,7 +268,7 @@ onBeforeUnmount(offChange);
           <n-button @click="showComplete = true">結束 Sprint</n-button>
         </template>
       </page-heading>
-      <filter-bar data-testid="board-filters">
+      <filter-bar data-tour="board" data-testid="board-filters">
         <template #fields>
           <n-input v-model:value="filter.q" class="filter-search" placeholder="搜尋標題或單號" aria-label="搜尋看板的單" clearable />
           <epic-filter-select v-model:value="filter.epics" :epics="epics" class="filter-select" />

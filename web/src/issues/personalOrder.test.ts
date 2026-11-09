@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareField, moveBefore } from './personalOrder';
+import { compareField, moveBefore, parseOrderPrefs } from './personalOrder';
 import type { IssueSummary } from '@/api/issues';
 const issue = (key: string, points: number | null = null) => ({ key, story_points: points } as IssueSummary);
 describe('personal sorting', () => {
@@ -20,4 +20,10 @@ describe('personal sorting', () => {
     expect(moveBefore(keys, ['b'], 'b')).toEqual(keys);
     expect(moveBefore(keys, ['b'], 'missing')).toEqual(keys);
   });
+});
+
+it('preserves saved column direction and legacy manual order, rejecting invalid fields', () => {
+  expect(parseOrderPrefs({ keys: ['a', 'a'], field: 'priority', descending: true }, ['priority'])).toEqual({ keys: ['a'], field: 'priority', descending: true });
+  expect(parseOrderPrefs({ keys: ['b'] }, ['key'])).toEqual({ keys: ['b'], field: '', descending: false });
+  expect(parseOrderPrefs({ field: 'invalid', descending: 'true' }, ['key'])).toEqual({ keys: [], field: '', descending: false });
 });

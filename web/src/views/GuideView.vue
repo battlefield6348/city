@@ -1,0 +1,99 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
+import { NButton, NInput, NSelect, NEmpty } from 'naive-ui';
+import PageHeading from '@/components/PageHeading.vue';
+import IssueTypeTag from '@/issues/IssueTypeTag.vue';
+import { renderMarkdown } from '@/issues/markdown';
+import { articles } from '@/guide/articles';
+import { searchArticles } from '@/guide/search';
+import { ISSUE_HELP, ISSUE_TYPE_ORDER, parentHelp, FEATURE_NOTE } from '@/guide/issueTypes';
+import { requestIntroduction, requestTutorial } from '@/guide/tourState';
+const route = useRoute();
+const query = ref('');
+const category = ref<string | null>(null);
+const categories = [...new Set(articles.map(a => a.category))].map(label => ({ label, value: label }));
+const matches = computed(() => searchArticles(query.value, category.value ?? ''));
+const selected = computed(() => articles.find(a => a.id === (route.params.article ?? 'start')));
+const html = computed(() => renderMarkdown(selected.value?.body ?? ''));
+watch(() => route.params.article, () => { document.querySelector('.guide-article')?.scrollIntoView({ block: 'start' }); });
+</script>
+<template>
+  <div class="guide-page">
+    <page-heading title="工作指南">不用先懂敏捷開發，從手上的工作開始。</page-heading>
+    <section class="guide-lessons" aria-label="新手教學">
+      <h3>新手教學</h3><p>選一個主題，跟著畫面看一次。隨時都能結束或重看。</p>
+      <div class="lesson-buttons">
+        <n-button type="primary" @click="requestIntroduction">開始新手導覽</n-button>
+        <n-button @click="requestTutorial('issues')">工單排序與拖曳</n-button>
+        <n-button @click="requestTutorial('backlog')">Backlog 排序與拖曳</n-button>
+      </div>
+    </section>
+    <div class="guide-layout">
+      <aside aria-label="指南目錄" class="guide-menu">
+        <n-input v-model:value="query" placeholder="想找什麼？例如：子任務" :input-props="{ 'aria-label': '搜尋工作指南' }" clearable />
+        <n-select v-model:value="category" :options="categories" placeholder="所有分類" aria-label="指南分類" clearable />
+        <p v-if="query" class="guide-muted" role="status">找到 {{ matches.length }} 篇</p>
+        <nav aria-label="指南文章">
+          <template v-for="group in categories" :key="group.value">
+            <template v-if="matches.some(a => a.category === group.value)">
+              <h3>{{ group.label }}</h3>
+              <router-link v-for="article in matches.filter(a => a.category === group.value)" :key="article.id" :to="{ name: 'guide-article', params: { article: article.id } }" :aria-current="selected?.id === article.id ? 'page' : undefined">
+                <strong>{{ article.title }}</strong><span>{{ article.summary }}</span>
+              </router-link>
+            </template>
+          </template>
+        </nav>
+        <n-empty v-if="!matches.length" size="small" description="找不到文章，試試別的字或清除分類。" />
+      </aside>
+      <article class="guide-article" data-tour="guide-article">
+        <template v-if="selected">
+          <span class="guide-muted">{{ selected.category }}</span><h1>{{ selected.title }}</h1>
+          <div class="guide-markdown" v-html="html" />
+          <div v-if="selected.id === 'types'" class="type-cards">
+            <section v-for="type in ISSUE_TYPE_ORDER" :key="type" class="type-card">
+              <h3><issue-type-tag :type="type" /></h3>
+              <p>{{ ISSUE_HELP[type].meaning }}</p>
+              <p class="guide-muted">先問自己：</p><ul><li v-for="question in ISSUE_HELP[type].questions" :key="question">{{ question }}</li></ul>
+              <p><strong>例如：</strong>{{ ISSUE_HELP[type].example }}</p>
+              <p class="guide-muted">{{ parentHelp(type) }}</p><p v-if="type === 'feature'" class="guide-muted">{{ FEATURE_NOTE }}</p>
+            </section>
+          </div>
+          <p class="guide-footer">隨時點右上角的書本圖示回來查詢，也可以重新開始教學。</p>
+        </template>
+        <n-empty v-else description="找不到這篇文章，請從目錄選一篇。" />
+      </article>
+    </div>
+  </div>
+</template>
+<style scoped>
+.guide-lessons { padding: 16px; margin: 0 0 24px; border: 1px solid var(--iini-border); border-radius: 8px; }
+.guide-lessons h3 { margin: 0; font-size: 16px; }
+.guide-lessons p { margin: 4px 0 12px; color: var(--iini-text-muted); font-size: 13px; }
+.lesson-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.guide-page { max-width: 1280px; margin: 0 auto; }
+.guide-layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 32px; }
+.guide-menu { display: flex; flex-direction: column; gap: 10px; }
+.guide-menu h3 { font-size: 12px; color: var(--iini-text-muted); margin: 18px 0 6px; }
+.guide-menu a { display: block; padding: 9px 10px; border-radius: 6px; color: var(--iini-text-strong); text-decoration: none; }
+.guide-menu a:hover, .guide-menu a[aria-current] { background: var(--iini-sunken); }
+.guide-menu a[aria-current] { box-shadow: inset 3px 0 var(--iini-accent); }
+.guide-menu a span { display: block; font-size: 12px; color: var(--iini-text-muted); margin-top: 3px; }
+.guide-article { min-width: 0; line-height: 1.8; scroll-margin-top: 20px; }
+h1 { font-size: 25px; line-height: 1.4; margin: 4px 0 20px; }
+.guide-muted, .guide-footer { color: var(--iini-text-muted); font-size: 13px; }
+.guide-markdown :deep(h2) { font-size: 19px; margin-top: 26px; }
+.guide-markdown :deep(h3) { font-size: 16px; }
+.guide-markdown :deep(a) { color: var(--iini-accent); }
+.guide-markdown { overflow-x: auto; }
+.guide-markdown :deep(table) { border-collapse: collapse; width: 100%; font-size: 14px; }
+.guide-markdown :deep(th), .guide-markdown :deep(td) { border: 1px solid var(--iini-border); padding: 8px 10px; text-align: left; vertical-align: top; }
+.guide-markdown :deep(th) { background: var(--iini-sunken); }
+.type-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 20px; }
+.type-card { padding: 16px; border: 1px solid var(--iini-border); border-radius: 8px; }
+.type-card h3 { margin: 0 0 8px; }
+.type-card p { margin: 8px 0; }
+.type-card ul { margin: 0; padding-left: 20px; }
+.guide-footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid var(--iini-border); }
+@media (max-width: 760px) { .guide-layout { grid-template-columns: minmax(0, 1fr); gap: 24px; } .guide-menu nav { max-height: 210px; overflow-y: auto; } .type-cards { grid-template-columns: minmax(0, 1fr); } h1 { font-size: 22px; } }
+</style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import IssueTypeHelp from '@/guide/IssueTypeHelp.vue';
 import IssueSectionHeading from './IssueSectionHeading.vue';
 import { computed, h, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -608,6 +609,7 @@ async function remove() {
               </template>
             </issue-section-heading>
             <template v-if="editingDescription">
+              <issue-type-help :type="issue.type" />
               <n-input
                 v-model:value="descriptionDraft"
                 type="textarea"

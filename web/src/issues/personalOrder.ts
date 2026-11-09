@@ -21,3 +21,12 @@ export function moveBefore(keys: string[], moving: string[], target: string): st
   rest.splice(rest.indexOf(target), 0, ...keys.filter(k => selected.has(k)));
   return rest;
 }
+
+export function parseOrderPrefs(raw: unknown, fields: readonly string[]) {
+  const v = raw as { keys?: unknown; field?: unknown; descending?: unknown } | null;
+  return {
+    keys: Array.isArray(v?.keys) ? [...new Set(v.keys.filter((key): key is string => typeof key === 'string'))] : [],
+    field: typeof v?.field === 'string' && fields.includes(v.field) ? v.field : '',
+    descending: v?.descending === true
+  };
+}
