@@ -234,7 +234,7 @@ onBeforeUnmount(() => { disposed = true; seq++; projectSeq++; off(); });
           <div class="deployment-group-tools"><span class="deployment-muted">{{ section.total }} 張 · {{ section.environments.length }} 個部署環境<template v-if="section.total > pageSize"> · 共 {{ Math.ceil(section.total / pageSize) }} 頁</template></span><n-pagination v-if="section.total > pageSize && !collapsed.has(section.key)" :page="groupPage(section.key, section.total)" :page-count="Math.ceil(section.total / pageSize)" size="small" @update:page="value => groupPages[section.key] = value" /></div>
         </div>
       <work-table v-show="selected || !collapsed.has(section.key)" :columns="columns" :rows="section.issues" :loading="loading" :min-width="scrollWidth" :empty="hasFilters ? '沒有符合的已完成工單。' : '這個專案還沒有已完成工單。'" data-testid="deployment-table">
-        <template #header="{ column }"><sort-header v-if="['key', 'summary', 'type', 'assignee'].includes(column.key)" :label="column.title" :field="column.key" :active="prefs.field" :descending="prefs.descending" @sort="sortBy" /><span v-else>{{ column.title }}</span><a v-if="environmentURL(column.key)" :href="environmentURL(column.key)" target="_blank" rel="noopener noreferrer" class="deployment-environment-url">{{ environmentURL(column.key) }} ↗</a></template>
+        <template #header="{ column }"><sort-header v-if="['key', 'summary', 'type', 'assignee'].includes(column.key)" :label="column.title" :field="column.key" :active="prefs.field" :descending="prefs.descending" @sort="sortBy" /><span v-else>{{ column.title }}</span><a v-if="environmentURL(column.key)" :href="environmentURL(column.key)" :title="environmentURL(column.key)" target="_blank" rel="noopener noreferrer" class="deployment-environment-url"><span class="deployment-url-text">{{ environmentURL(column.key) }}</span><span aria-hidden="true">↗</span></a></template>
         <template #cell="{ column, row }">
           <router-link v-if="column.key === 'key'" :to="{ name: 'issue', params: { key: row.key } }" class="deployment-issue-key">{{ row.key }}</router-link>
           <issue-type-tag v-else-if="column.key === 'type'" :type="row.type" />
@@ -266,8 +266,9 @@ onBeforeUnmount(() => { disposed = true; seq++; projectSeq++; off(); });
 .deployment-page :deep(.deployment-muted) { color: var(--iini-text-muted); }
 .deployment-issue-key { color: var(--iini-text-key); font-family: monospace; font-size: 12px; text-decoration: none; }
 .deployment-issue-summary { display: block; color: var(--iini-text-strong); font-weight: 500; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.deployment-page :deep(.deployment-environment-url) { color: var(--iini-accent); }
-.deployment-page :deep(.deployment-environment-url) { display: block; font-size: 12px; font-weight: 400; margin-top: 3px; overflow-wrap: anywhere; }
+.deployment-environment-url { display: flex; align-items: center; justify-content: center; gap: 3px; min-width: 0; max-width: 100%; margin-top: 3px; color: var(--iini-accent); font-size: 12px; font-weight: 400; white-space: nowrap; }
+.deployment-url-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.deployment-environment-url > :last-child { flex: none; }
 .deployment-page :deep(.deployment-checkmark) { color: var(--iini-accent); vertical-align: middle; }
 .deployment-page :deep(.deployment-tags) { display: flex; flex-wrap: wrap; gap: 6px; }
 </style>

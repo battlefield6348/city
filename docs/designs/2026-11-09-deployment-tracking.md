@@ -68,3 +68,5 @@ API 啟動先執行 migrations.Run，失敗不監聽。正式發布先更新 API
 - 各頁負責人篩選的選項統一由 usePersonLabel.assigneeFilterOptions 提供：可編輯者先列「我的」，再列未指派與 people.filterOptions 的完整名單／順序，包含仍有工單的停用帳號。工單頁支援還原 me 偏好；部署追蹤不再只取目前結果中出現的人。
 
 最終驗證：79 個前端測試檔、588 項測試通過，vue-tsc／Vite production build、完整後端測試與 go vet 通過。Chromium 比對四頁負責人選項／13px 字級一致，並驗證矩陣統計、指南新增段落、分區分頁及手機無頁面水平溢出。
+
+矩陣環境網址固定單行，過長以省略號顯示；title 提供完整網址，href 保留原值，外連箭頭不被截掉，避免長網址撐高表頭。
