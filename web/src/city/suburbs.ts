@@ -462,7 +462,11 @@ export function suburbHeight(s: Suburbs, p: Point): number | null {
 
 const STEP_UP = 0.3; // 一步往上跨超過這個就是牆（坡面、路面一步只差幾公分）
 /** 從腳下高度 y 走到 p 要往上跨太多（山寺的山壁、賽道土堤的側面）：場景擋住，不然一步被墊上去、車被拋飛（2026-11-05 使用者回報）。 */
-export const tooSteep = (s: Suburbs, p: Point, y: number) => (suburbHeight(s, p) ?? 0) - y > STEP_UP;
+// 沒有郊區地形的地方（null）不算：那裡的路面高由場景決定，地下道坑道比 0 低，當成 0 會在坑道深 STEP_UP 那裡被當牆擋住（2026-11-06 使用者回報地下道下不去）
+export const tooSteep = (s: Suburbs, p: Point, y: number) => {
+  const h = suburbHeight(s, p);
+  return h != null && h - y > STEP_UP;
+};
 
 /** 在不在郊區能去的地方（m 是人或車的半寬）：平台都行；開車多公路與草地。 */
 export function onSuburb(s: Suburbs, p: Point, m: number, walking: boolean): boolean {

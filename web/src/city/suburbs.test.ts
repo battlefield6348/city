@@ -169,4 +169,9 @@ describe('往上跨太高擋住（S88）', () => {
     expect(tooSteep(s, loop[k + 1]!, top.y)).toBe(false);
     expect(tooSteep(s, { x: top.x + 30, z: top.z + 30 }, 0)).toBe(false);
   });
+  it('沒有郊區地形的地方不擋：地下道坑道比地面低 0.9 也開得下去', () => {
+    const layout = layoutCity(Array.from({ length: 120 }, (_, i) => issue(i + 1)));
+    const s = suburbsFor(layout, highwayFor(layout));
+    expect(tooSteep(s, { x: 0, z: 0 }, -0.9)).toBe(false);
+  });
 });
