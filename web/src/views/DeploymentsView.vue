@@ -47,9 +47,12 @@ const prefs = useFilterPrefs('deployment-view', () => auth.user?.id, raw => {
   const v = raw as { mode?: string; field?: string; descending?: boolean } | null;
   return { mode: v?.mode === 'matrix' ? 'matrix' : 'list', field: validDeploymentSort(v?.field), descending: v?.descending === true };
 });
-watch(() => route.query.view, view => {
-  if (view === 'list' || view === 'matrix') prefs.mode = view;
-}, { immediate: true });
+// 導覽用 ?view= 暫時切換檢視，不寫進個人偏好（使用者決定：教學結束要回到原本習慣的檢視）；自己點切換才存，並拿掉網址上的 view
+const mode = computed(() => route.query.view === 'list' || route.query.view === 'matrix' ? route.query.view : prefs.mode);
+function setMode(value: 'list' | 'matrix') {
+  prefs.mode = value;
+  if (route.query.view) void router.replace({ query: { ...route.query, view: undefined } });
+}
 function sortBy(field: string) {
   if (prefs.field === field && prefs.descending) { prefs.field = ''; prefs.descending = false; }
   else if (prefs.field === field) prefs.descending = true;
@@ -146,7 +149,7 @@ watch(selected, key => {
   void router.replace({ query: { ...route.query, epic: key || undefined } });
   void load();
 });
-watch(() => [query.value, prefs.mode, prefs.field, prefs.descending, ...filters.types, ...filters.assignees, ...filters.environments], () => { page.value = 1; for (const key of Object.keys(groupPages)) groupPages[key] = 1; });
+watch(() => [query.value, mode.value, prefs.field, prefs.descending, ...filters.types, ...filters.assignees, ...filters.environments], () => { page.value = 1; for (const key of Object.keys(groupPages)) groupPages[key] = 1; });
 onMounted(() => { void loadProjects(); void load(); void people.ensure().catch(e => message.error((e as Error).message)); });
 async function save(issue: DeployedIssue, ids: number[]) {
   if (!auth.canEdit || saving.has(issue.key)) return;
@@ -170,7 +173,7 @@ async function save(issue: DeployedIssue, ids: number[]) {
     if (!disposed && !saving.size && pending) { pending = false; void load(); }
   }
 }
-const columns = computed<WorkColumn[]>(() => prefs.mode === 'list' ? [
+const columns = computed<WorkColumn[]>(() => mode.value === 'list' ? [
   { key: 'key', title: '單號', width: '90px' },
   { key: 'type', title: '類型', width: '74px' },
   { key: 'summary', title: '標題', width: 'minmax(240px, 1fr)' },
@@ -194,10 +197,10 @@ const sections = computed(() => selected.value
 function optionsFor(issue: DeployedIssue) {
   return selected.value ? environmentOptions.value : (allGroups.value.find(g => g.key === issue.epic_key)?.environments ?? []).map(e => ({ label: e.name, value: e.id }));
 }
-const needsProject = computed(() => prefs.mode === 'matrix' && !selected.value);
+const needsProject = computed(() => mode.value === 'matrix' && !selected.value);
 const environmentOptions = computed(() => data.value.environments.map(e => ({ label: e.name, value: e.id })));
 function environmentURL(key: string) { return data.value.environments.find(e => String(e.id) === key)?.url; }
-const scrollWidth = computed(() => prefs.mode === 'list' ? 920 : 594 + Math.max(1, data.value.environments.length) * 180);
+const scrollWidth = computed(() => mode.value === 'list' ? 920 : 594 + Math.max(1, data.value.environments.length) * 180);
 function environmentsChanged() { void loadProjects(); void load(); }
 const off = onDataChange(() => { void loadProjects(); void load(); }, ['issues']);
 onBeforeUnmount(() => { disposed = true; seq++; projectSeq++; off(); });
@@ -222,7 +225,7 @@ onBeforeUnmount(() => { disposed = true; seq++; projectSeq++; off(); });
         <n-button v-if="auth.canEdit" size="small" :disabled="needsProject" :type="filters.assignees.includes('me') ? 'primary' : 'default'" @click="toggleAssignee('me')">指派給我</n-button>
         <n-button size="small" :disabled="needsProject" :type="filters.assignees.includes('none') ? 'primary' : 'default'" @click="toggleAssignee('none')">未指派</n-button>
         <n-button size="small" quaternary :disabled="!hasFilters" @click="clearFilters">清除篩選</n-button><span v-if="!needsProject && hasFilters" class="deployment-muted">符合 {{ matches.length }} 張</span></template>
-      <template #view><view-options><n-radio-group v-model:value="prefs.mode" size="small" aria-label="部署追蹤檢視方式"><n-radio-button value="list">工單總覽</n-radio-button><n-radio-button value="matrix">環境對照表</n-radio-button></n-radio-group></view-options></template>
+      <template #view><view-options><n-radio-group :value="mode" size="small" @update:value="setMode" aria-label="部署追蹤檢視方式"><n-radio-button value="list">工單總覽</n-radio-button><n-radio-button value="matrix">環境對照表</n-radio-button></n-radio-group></view-options></template>
     </filter-bar>
     <p v-if="projectError" role="alert">{{ projectError }} <n-button size="small" @click="loadProjects">重新讀取專案</n-button></p>
     <n-empty v-if="needsProject" description="請先選擇大型工作（專案）。" class="deployment-empty" />

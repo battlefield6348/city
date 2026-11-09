@@ -1,9 +1,10 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { WORK_AREAS, workExample, type WorkArea } from './workExamples';
 import { articles } from './articles';
 import { searchArticles } from './search';
 import { ISSUE_HELP, ISSUE_TYPE_ORDER, parentHelp } from './issueTypes';
-import { TYPE_LABELS } from '@/api/issues';
+import { TYPE_LABELS, STATUS_LABELS } from '@/api/issues';
 import { stepsForRole, deploymentSteps } from './tours';
 import { newPracticeSession, practiceEnvironments } from './practiceSession';
 import { articleDemo, operationDemos } from './operationDemos';
@@ -113,5 +114,42 @@ describe('操作示範的完成畫面', () => {
     expect(last(operationDemos.description.steps).screen).toBe('detail');
     expect(last(operationDemos.subtasks.steps).screen).toBe('children');
     for (const demo of Object.values(operationDemos)) expect(last(demo.steps).menu).toBeUndefined();
+  });
+});
+
+describe('操作示範的步驟資料', () => {
+  // 打錯 target 不會報錯，只會讓游標默默消失，所以對照元件原始碼裡寫死的 data-demo-target
+  const source = readFileSync(new URL('./GuideOperationDemo.vue', import.meta.url), 'utf-8');
+  const staticTargets = new Set([...source.matchAll(/data-demo-target="([^"]+)"/g)].map(m => m[1]));
+  const dynamicTargets = ['drag-source', 'drag-destination', 'menu-choice', 'sprint-destination'];
+  const steps = Object.entries(operationDemos).flatMap(([id, demo]) => demo.steps.map((step, index) => ({ at: `${id}#${index + 1}`, step })));
+
+  it('每一步的游標目標與選單錨點都在畫面上', () => {
+    for (const { at, step } of steps) {
+      expect(staticTargets.has(step.target) || dynamicTargets.includes(step.target), `${at} target ${step.target}`).toBe(true);
+      if (step.menu) {
+        expect(staticTargets.has(step.menu.anchor), `${at} anchor ${step.menu.anchor}`).toBe(true);
+        expect(step.menu.options, at).toContain(step.menu.choice);
+      }
+    }
+  });
+
+  it('狀態用的是現行的狀態名稱，對不到不會被靜靜當成 To Do', () => {
+    const labels = Object.values(STATUS_LABELS);
+    for (const { at, step } of steps) {
+      if (step.status) expect(labels, at).toContain(step.status);
+      if (step.menu?.anchor === 'status') for (const option of step.menu.options) expect(labels, at).toContain(option);
+    }
+  });
+
+  it('打字的步驟在要打的那一格上，而且有字可打', () => {
+    const field = { title: 'title', content: 'content', comment: 'comment', query: 'search' } as const;
+    for (const { at, step } of steps) {
+      if (!step.typing) continue;
+      expect(step.target, at).toBe(field[step.typing]);
+      if (step.typing === 'title' || step.typing === 'content') expect(step.filled, at).toBe(true);
+      if (step.typing === 'comment') expect(step.comment, at).toBeTruthy();
+      if (step.typing === 'query') expect(step.query, at).toBeTruthy();
+    }
   });
 });

@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
-import { NButton, NTag, NCard, NForm, NFormItem, NInput, NSelect, NCollapse, NCollapseItem, NSpace, NEmpty, NSwitch, NRadioGroup, NRadioButton, useThemeVars } from 'naive-ui';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+  NButton, NTag, NCard, NForm, NFormItem, NInput, NSelect, NCollapse, NCollapseItem,
+  NSpace, NEmpty, NSwitch, NRadioGroup, NRadioButton, useThemeVars
+} from 'naive-ui';
 import PageHeading from '@/components/PageHeading.vue';
 import IssueTypeHelp from './IssueTypeHelp.vue';
 import { TYPE_LABELS, STATUS_LABELS, toOptions, type IssueStatus } from '@/api/issues';
@@ -22,35 +25,67 @@ const theme = useThemeVars();
 const definition = computed(() => operationDemos[props.demo]);
 const step = ref(0);
 const current = computed(() => definition.value.steps[step.value]!);
+const lastStep = computed(() => definition.value.steps.length - 1);
 const playing = ref(false);
 const stage = ref<HTMLElement>();
 const pointer = ref({ x: 0, y: 0 });
-const menuPosition = ref({ x: 0, y: 0 });
+const menuPosition = ref({ x: 0, y: 0, width: 184 });
+// Bumped on every arrival so the click ring replays; look-only steps skip it.
+const pulse = ref(0);
+// The step that clicked; the ring belongs to that step only, so an old ring never reappears later.
+const pulseStep = ref(-1);
+// Controls react only after the pointer has clicked them (CLICK_AT after it starts moving):
+// a dropdown opens, a switch flips, an option lights up, a field gets focus. Look-only steps need no click.
+const CLICK_AT = 550;
+const reacted = ref(false);
+let reactTimer: ReturnType<typeof setTimeout> | undefined;
+// A choose step finds its dropdown already open from the step that clicked it.
+const menuOpen = ref(false);
+const playButton = ref<InstanceType<typeof NButton>>();
 const visiblePointer = ref(false);
 const ghost = ref({ x: 0, y: 0, width: 0, height: 0 });
 // The ghost mounts only after it is measured, so it never slides in from a stale position.
 const ghostReady = ref(false);
+
+function statusID(label: string): IssueStatus {
+  return (Object.entries(STATUS_LABELS).find(([, text]) => text === label)?.[0] ?? 'todo') as IssueStatus;
+}
 const isSprint = computed(() => props.demo === 'sprint' || props.demo === 'drag-sprint');
-function statusID(label: string): IssueStatus { return (Object.entries(STATUS_LABELS).find(([, text]) => text === label)?.[0] ?? 'todo') as IssueStatus; }
 const subtask = computed(() => props.demo === 'subtasks');
-const browserPage = computed(() => isSprint.value ? 'Backlog' : props.demo === 'deployment' ? '部署追蹤' : '工單');
+// The dialog opens on Story (the real default) until the type dropdown has been used; from a parent it is preset to 子任務.
+const formType = computed(() => subtask.value ? 'subtask' : current.value.picked?.includes('type') ? 'task' : 'story');
+// Which real page the list screen imitates; the browser address shows the same page name.
+const pageKind = computed(() => isSprint.value ? 'backlog' : props.demo === 'deployment' ? 'deployments' : 'issues');
+const pageTitle = computed(() => pageKind.value === 'backlog' ? 'Backlog' : pageKind.value === 'deployments' ? '部署追蹤' : '工單');
 const title = computed(() => props.demo === 'deployment' ? '改善手機結帳畫面' : subtask.value ? '確認會員操作步驟' : '整理會員操作說明');
 const rowStatus = computed(() => current.value.status ? statusID(current.value.status) : props.demo === 'deployment' || props.demo === 'finding' ? 'done' : 'todo');
-// Which real page the list screen imitates; the form opens over the page it is launched from.
 // Reserve room for a later dropdown or dialog so the frame keeps one height for the whole demo.
 const hasForm = computed(() => definition.value.steps.some(item => item.screen === 'form'));
 const hasMenu = computed(() => definition.value.steps.some(item => item.menu));
-const pageKind = computed(() => isSprint.value ? 'backlog' : props.demo === 'deployment' ? 'deployments' : 'issues');
+// The form is a dialog over whichever page opened it.
 const baseScreen = computed(() => current.value.screen === 'form' ? (subtask.value ? 'children' : 'list') : current.value.screen);
-// The list page vs. the issue page (detail, editor, children); the form is a dialog over whichever page opened it.
+// The list page vs. the issue page (detail, editor, children).
 function pageOf(screen: string) { return screen === 'list' || screen === 'form' && !subtask.value ? 'list' : 'issue'; }
-const pageTitle = computed(() => pageKind.value === 'backlog' ? 'Backlog' : pageKind.value === 'deployments' ? '部署追蹤' : '工單');
+const stageClass = computed(() => ({
+  'demo-stage--modal': hasForm.value,
+  'demo-stage--menu': hasMenu.value,
+  'demo-stage--sprint': isSprint.value,
+  'demo-stage--dragging': current.value.dragging,
+  'demo-stage--drop-sprint': props.demo === 'drag-sprint' && current.value.target === 'sprint-destination',
+  'demo-stage--drop-before': props.demo === 'drag-order' && current.value.dragging && current.value.target === 'drag-destination'
+}));
+
 const rowTitles: Record<string, string> = { '範例-002': '確認操作步驟', '範例-003': '更新說明截圖' };
 function rowTitle(key: string) { return props.demo === 'drag-order' ? rowTitles[key] ?? title.value : title.value; }
 const rowPoints: Record<string, number> = { '範例-001': 3, '範例-002': 2, '範例-003': 1 };
 function rowPoint(key: string) { return rowPoints[key] ?? null; }
 const assigneeLabel = computed(() => current.value.assignee || (props.demo === 'drag-order' ? '我（範例）' : '未指派'));
 const dragKey = computed(() => props.demo === 'drag-order' ? '範例-002' : '範例-001');
+// Which row the pointer grabs and where it drops it.
+function keyTarget(key: string) {
+  if (props.demo === 'drag-sprint' || props.demo === 'drag-order' && key === '範例-002') return 'drag-source';
+  return props.demo === 'drag-order' && key === '範例-001' ? 'drag-destination' : undefined;
+}
 const columns = computed(() => pageKind.value === 'deployments'
   ? [
       { key: 'key', title: '單號', width: '85px' },
@@ -69,13 +104,28 @@ const columns = computed(() => pageKind.value === 'deployments'
       { key: 'assignee', title: '負責人', width: '112px' },
       ...(pageKind.value === 'backlog' ? [{ key: 'sprint', title: 'Sprint', width: '104px' }] : [])
     ]);
+const ghostStyle = computed(() => ({
+  transform: `translate(${ghost.value.x}px, ${ghost.value.y}px)`,
+  width: `${ghost.value.width}px`,
+  height: `${ghost.value.height}px`,
+  gridTemplateColumns: columns.value.map(column => column.width).join(' ')
+}));
+// The 包含已完成 switch (and the rows it reveals) keeps the previous step's value until it is clicked.
+const includeDone = computed(() => current.value.target === 'include-done' && !reacted.value
+  ? !!definition.value.steps[step.value - 1]?.includeDone
+  : !!current.value.includeDone);
+function listRows() {
+  if (props.demo === 'drag-order') return current.value.reordered ? ['範例-002', '範例-001', '範例-003'] : ['範例-001', '範例-002', '範例-003'];
+  const empty = props.demo === 'create' && !current.value.saved || props.demo === 'finding' && !includeDone.value;
+  return empty ? [] : ['範例-001'];
+}
 const tableSections = computed(() => isSprint.value
   ? [
       { key: 'sprint', rows: current.value.sprint ? [{ key: '範例-001' }] : [] },
       { key: 'backlog', rows: current.value.sprint ? [] : [{ key: '範例-001' }] }
     ]
-  : props.demo === 'drag-order' ? [{ key: 'list', rows: (current.value.reordered ? ['範例-002', '範例-001', '範例-003'] : ['範例-001', '範例-002', '範例-003']).map(key => ({ key })) }]
-  : [{ key: 'list', rows: props.demo === 'create' && !current.value.saved || props.demo === 'finding' && !current.value.includeDone ? [] : [{ key: '範例-001' }] }]);
+  : [{ key: 'list', rows: listRows().map(key => ({ key })) }]);
+const totalRows = computed(() => tableSections.value.reduce((sum, section) => sum + section.rows.length, 0));
 function sectionStats(section: { key: string; rows: { key: string }[] }) {
   const count = section.rows.length;
   if (pageKind.value === 'deployments') return `${count} 張 · 2 個部署環境`;
@@ -84,17 +134,62 @@ function sectionStats(section: { key: string; rows: { key: string }[] }) {
   return `${count} 張 · ${points} 點${section.key === 'sprint' ? '／已完成 0 點' : ''}`;
 }
 const description = '交付成果：會員操作說明初稿。\n完成條件：每個操作步驟都有文字與截圖，並請合作夥伴確認。';
+
+// Typing: the field's text appears character by character after the pointer has clicked into it.
+const TYPE_DELAY = 550;
+const CHAR_MS = 45;
+const typedLength = ref<number | null>(null);
+let typingTimer: ReturnType<typeof setTimeout> | undefined;
+function typingTotal() {
+  const texts = { title: title.value, content: description, comment: current.value.comment ?? '', query: current.value.query ?? '' };
+  return current.value.typing ? texts[current.value.typing].length : 0;
+}
+function typed(kind: string, full: string) {
+  return current.value.typing === kind && typedLength.value !== null ? full.slice(0, typedLength.value) : full;
+}
+function stopTyping() { clearTimeout(typingTimer); clearInterval(typingTimer); typingTimer = undefined; }
+function reducedMotion() { return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches; }
+function startTyping() {
+  stopTyping();
+  typedLength.value = null;
+  const total = typingTotal();
+  if (!total || reducedMotion()) return;
+  typedLength.value = 0;
+  typingTimer = setTimeout(() => {
+    typingTimer = setInterval(() => {
+      typedLength.value = (typedLength.value ?? 0) + 1;
+      if (typedLength.value >= total) { stopTyping(); typedLength.value = null; }
+    }, CHAR_MS);
+  }, TYPE_DELAY);
+}
+// The field the pointer is working in: an open dropdown's anchor or the field being typed into.
+function fieldClass(name: string) {
+  const typing = !!current.value.typing && current.value.target === name && reacted.value;
+  return { 'demo-field-active': menuOpen.value && current.value.menu?.anchor === name || typing };
+}
+
 let timer: ReturnType<typeof setTimeout> | undefined;
 let sequence = 0;
 function stopTimer() { clearTimeout(timer); timer = undefined; }
-async function locate() {
+function relativeTo(frame: DOMRect, el: Element) {
+  const r = el.getBoundingClientRect();
+  return { left: r.left - frame.left, top: r.top - frame.top, bottom: r.bottom - frame.top, width: r.width, height: r.height };
+}
+// remeasure: only follow a size change (pointer, menu, ghost positions); no new click.
+async function locate(remeasure = false) {
   const request = ++sequence;
   await nextTick();
   if (request !== sequence || !stage.value) return;
   const frame = stage.value.getBoundingClientRect();
   if (current.value.menu) {
     const anchor = stage.value.querySelector<HTMLElement>(`[data-demo-target="${current.value.menu.anchor}"]`);
-    if (anchor) { const r = anchor.getBoundingClientRect(); menuPosition.value = { x: Math.min(r.left - frame.left, frame.width - 190), y: r.bottom - frame.top + 4 }; }
+    // In the dialog the menu drops from the select itself and is as wide as it, like naive-ui's.
+    const field = current.value.screen === 'form' ? anchor?.querySelector('.n-base-selection') ?? anchor : anchor;
+    if (field) {
+      const r = relativeTo(frame, field);
+      const width = current.value.screen === 'form' ? r.width : 184;
+      menuPosition.value = { x: Math.min(r.left, frame.width - width - 6), y: r.bottom + 4, width };
+    }
     await nextTick();
     if (request !== sequence) return;
   }
@@ -102,20 +197,29 @@ async function locate() {
     ? stage.value.querySelector<HTMLElement>('[data-demo-table="sprint"] .table-empty')
     : stage.value.querySelector<HTMLElement>(`[data-demo-target="${current.value.target}"]`);
   if (!el) { visiblePointer.value = false; return; }
-  const r = el.getBoundingClientRect();
   if (current.value.dragging) {
-    const row = el.closest('[role="row"]') ?? el;
-    const rect = row.getBoundingClientRect();
-    ghost.value = { x: rect.left - frame.left, y: rect.top - frame.top, width: rect.width, height: rect.height };
+    const row = relativeTo(frame, el.closest('[role="row"]') ?? el);
+    ghost.value = { x: row.left, y: row.top, width: row.width, height: row.height };
     ghostReady.value = true;
   }
-  pointer.value = { x: r.left - frame.left + Math.min(45, r.width / 2), y: r.top - frame.top + r.height / 2 };
+  const r = relativeTo(frame, el);
+  pointer.value = { x: r.left + Math.min(45, r.width / 2), y: r.top + r.height / 2 };
   visiblePointer.value = true;
+  if (remeasure || reacted.value) return;
+  pulse.value++;
+  pulseStep.value = step.value;
+  clearTimeout(reactTimer);
+  reactTimer = setTimeout(() => {
+    reacted.value = true;
+    if (current.value.menu) menuOpen.value = true;
+  }, reducedMotion() ? 0 : CLICK_AT);
 }
 function pause() { playing.value = false; stopTimer(); }
 // A step that leads to another page stays longer, so the switch does not feel like a skip.
 function dwell() {
   if (step.value === 0) return 3500;
+  // Typing steps wait until the text is finished, then leave time to read it.
+  if (current.value.typing && !reducedMotion()) return Math.max(2800, TYPE_DELAY + typingTotal() * CHAR_MS + 1500);
   const next = definition.value.steps[step.value + 1];
   return next && pageOf(next.screen) !== pageOf(current.value.screen) ? 4000 : 2800;
 }
@@ -123,112 +227,295 @@ function schedule() {
   stopTimer();
   if (!playing.value) return;
   timer = setTimeout(() => {
-    if (step.value === definition.value.steps.length - 1) { pause(); return; }
+    if (step.value === lastStep.value) { pause(); return; }
     step.value++;
     schedule();
   }, dwell());
 }
 async function play() {
-  if (step.value === definition.value.steps.length - 1) step.value = 0;
+  // Restarting from the end changes the step (the watcher enters it); otherwise replay this step's click.
+  if (step.value === lastStep.value) step.value = 0;
+  else enterStep();
   playing.value = true;
   await locate();
   if (playing.value) schedule();
 }
 function replay() { pause(); step.value = 0; play(); }
-function move(delta: number) { pause(); step.value = Math.max(0, Math.min(step.value + delta, definition.value.steps.length - 1)); }
-watch(step, () => { if (!current.value.dragging) ghostReady.value = false; void locate(); });
-watch(() => props.demo, () => { pause(); visiblePointer.value = false; step.value = 0; });
-onBeforeUnmount(() => { sequence++; stopTimer(); });
+function move(delta: number) {
+  pause();
+  step.value = Math.max(0, Math.min(step.value + delta, lastStep.value));
+  // At either end the pressed button becomes disabled and focus falls to <body>; hand it to the play button.
+  void nextTick(() => {
+    if (document.activeElement === document.body) (playButton.value?.$el as HTMLElement | undefined)?.focus();
+  });
+}
+function enterStep() {
+  if (!current.value.dragging) ghostReady.value = false;
+  clearTimeout(reactTimer);
+  reacted.value = !!current.value.look;
+  menuOpen.value = !!current.value.menu && current.value.target === 'menu-choice';
+  startTyping();
+}
+watch(step, () => { enterStep(); void locate(); });
+// Switching demos remounts this component (GuideView keys it by demo), so there is no demo watcher.
+// The frame's width follows the window; re-measure so the pointer, menu and ghost stay on their targets.
+let resize: ResizeObserver | undefined;
+onMounted(() => {
+  if (typeof ResizeObserver === 'undefined' || !stage.value) return;
+  resize = new ResizeObserver(() => { void locate(true); });
+  resize.observe(stage.value);
+});
+onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reactTimer); resize?.disconnect(); });
 </script>
 <template>
   <section class="operation-demo" :aria-label="definition.title">
     <page-heading :title="definition.title" class="demo-heading">示意畫面，可逐步觀看；不會修改工單或執行部署。
-      <template #actions><div class="demo-controls"><n-button size="small" :disabled="step === 0" @click="move(-1)">上一步</n-button><n-button size="small" :disabled="step === definition.steps.length - 1" @click="move(1)">下一步</n-button><n-button size="small" @click="playing ? pause() : play()">{{ playing ? '暫停' : step === definition.steps.length - 1 ? '再看一次' : '播放示範' }}</n-button><n-button size="small" quaternary @click="replay">重播</n-button></div></template>
+      <template #actions>
+        <div class="demo-controls">
+          <n-button size="small" :disabled="step === 0" @click="move(-1)">上一步</n-button>
+          <n-button size="small" :disabled="step === lastStep" @click="move(1)">下一步</n-button>
+          <n-button ref="playButton" size="small" @click="playing ? pause() : play()">{{ playing ? '暫停' : step === lastStep ? '再看一次' : '播放示範' }}</n-button>
+          <n-button size="small" quaternary @click="replay">重播</n-button>
+        </div>
+      </template>
     </page-heading>
     <div class="demo-browser">
       <div class="demo-browser-chrome" aria-hidden="true">
         <span class="demo-browser-dots"><i></i><i></i><i></i></span>
-        <span class="demo-browser-nav"><svg viewBox="0 0 16 16"><path d="m10 3-5 5 5 5" /></svg><svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5" /></svg></span>
-        <span class="demo-browser-address"><svg viewBox="0 0 16 16"><rect x="4" y="7" width="8" height="7" rx="1" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></svg>IINI City<span class="demo-browser-divider">／</span>{{ browserPage }}</span>
+        <span class="demo-browser-nav">
+          <svg viewBox="0 0 16 16"><path d="m10 3-5 5 5 5" /></svg>
+          <svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5" /></svg>
+        </span>
+        <span class="demo-browser-address">
+          <svg viewBox="0 0 16 16"><rect x="4" y="7" width="8" height="7" rx="1" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></svg>IINI City<span class="demo-browser-divider">／</span>{{ pageTitle }}
+        </span>
         <span class="demo-browser-menu">···</span>
       </div>
-    <div class="demo-viewport">
-      <div ref="stage" class="demo-stage" :class="{ 'demo-stage--modal': hasForm, 'demo-stage--menu': hasMenu, 'demo-stage--sprint': isSprint, 'demo-stage--dragging': current.dragging, 'demo-stage--drop-sprint': demo === 'drag-sprint' && current.target === 'sprint-destination', 'demo-stage--drop-before': demo === 'drag-order' && current.dragging && current.target === 'drag-destination' }" aria-hidden="true" inert>
-        <div :key="pageOf(baseScreen)" class="demo-screen">
-        <template v-if="baseScreen !== 'list'">
-          <div class="demo-issue-header"><span class="demo-header-label">工單</span><span class="demo-issue-key">範例-001</span><issue-type-tag type="task" /><span class="demo-muted">⌄</span><span class="demo-issue-actions">側邊檢視</span></div>
-          <div class="demo-issue-title">{{ subtask ? '整理會員操作說明' : title }}</div>
-          <div class="demo-issue-body">
-            <div class="demo-issue-main">
-              <section>
-                <issue-section-heading title="描述"><template v-if="current.screen !== 'editor'" #action><span data-demo-target="edit"><n-button size="tiny" quaternary>編輯</n-button></span></template></issue-section-heading>
-                <template v-if="current.screen === 'editor'"><issue-type-help type="task" /><div data-demo-target="content"><n-input :value="current.filled ? description : ''" type="textarea" :autosize="{ minRows: 6 }" placeholder="支援 Markdown，可直接貼上或拖進圖片、檔案" /></div><n-space style="margin-top: 8px"><span data-demo-target="save"><n-button size="small" type="primary">儲存</n-button></span><n-button size="small">取消</n-button></n-space></template>
-                <div v-else data-demo-target="description"><div v-if="current.filled || demo === 'progress' || subtask" class="demo-description">{{ description }}</div><n-empty v-else description="沒有描述" size="small" /></div>
-              </section>
-              <section>
-                <issue-section-heading title="子任務" :count="baseScreen === 'children' && current.saved ? 1 : 0"><template #action><span data-demo-target="add-child"><n-button size="tiny" quaternary>＋ 新增子任務</n-button></span></template></issue-section-heading>
-                <issue-detail-row v-if="baseScreen === 'children' && current.saved" data-demo-target="child-row"><span class="demo-key">範例-002</span><span class="demo-grow">確認會員操作步驟</span><points-badge :points="null" /><status-tag status="todo" /><span class="demo-muted">⌄</span></issue-detail-row>
-              </section>
-              <section><issue-section-heading title="附件" :count="0"><template #action><n-button size="tiny" quaternary>＋ 上傳</n-button></template></issue-section-heading><span class="demo-muted demo-small">把檔案拖到這裡上傳</span></section>
-              <section class="demo-comment" data-demo-target="comment"><strong>留言（{{ demo === 'progress' && current.saved ? 1 : 0 }}）</strong><template v-if="demo !== 'progress' || !current.saved"><n-input :value="current.comment || ''" type="textarea" :autosize="{ minRows: 2 }" placeholder="寫下留言（支援 Markdown，可直接貼上或拖進圖片、檔案）" /><span data-demo-target="send-comment"><n-button size="small" type="primary" :disabled="!current.comment">送出留言</n-button></span></template><template v-else><span class="demo-muted">我（範例） · 剛剛</span><span>{{ current.comment }}</span></template></section>
+      <div class="demo-viewport">
+        <div ref="stage" class="demo-stage" :class="stageClass" aria-hidden="true" inert>
+          <div :key="pageOf(baseScreen)" class="demo-screen">
+            <!-- Issue page: header, title, main column and the 基本資訊 sidebar. -->
+            <template v-if="baseScreen !== 'list'">
+              <div class="demo-issue-header">
+                <span class="demo-header-label">工單</span>
+                <span class="demo-issue-key">範例-001</span>
+                <issue-type-tag type="task" />
+                <span class="demo-muted">⌄</span>
+                <span class="demo-issue-actions">側邊檢視</span>
+              </div>
+              <div class="demo-issue-title">{{ subtask ? '整理會員操作說明' : title }}</div>
+              <div class="demo-issue-body">
+                <div class="demo-issue-main">
+                  <section>
+                    <issue-section-heading title="描述">
+                      <template v-if="current.screen !== 'editor'" #action>
+                        <span data-demo-target="edit"><n-button size="tiny" quaternary>編輯</n-button></span>
+                      </template>
+                    </issue-section-heading>
+                    <template v-if="current.screen === 'editor'">
+                      <issue-type-help type="task" />
+                      <div data-demo-target="content" :class="fieldClass('content')">
+                        <n-input :value="typed('content', current.filled ? description : '')" type="textarea" :autosize="{ minRows: 6 }" placeholder="支援 Markdown，可直接貼上或拖進圖片、檔案" />
+                      </div>
+                      <n-space style="margin-top: 8px">
+                        <span data-demo-target="save"><n-button size="small" type="primary">儲存</n-button></span>
+                        <n-button size="small">取消</n-button>
+                      </n-space>
+                    </template>
+                    <div v-else data-demo-target="description">
+                      <div v-if="current.filled || demo === 'progress' || subtask" class="demo-description">{{ description }}</div>
+                      <n-empty v-else description="沒有描述" size="small" />
+                    </div>
+                  </section>
+                  <section>
+                    <issue-section-heading title="子任務" :count="baseScreen === 'children' && current.saved ? 1 : 0">
+                      <template #action>
+                        <span data-demo-target="add-child"><n-button size="tiny" quaternary>＋ 新增子任務</n-button></span>
+                      </template>
+                    </issue-section-heading>
+                    <issue-detail-row v-if="baseScreen === 'children' && current.saved" data-demo-target="child-row">
+                      <span class="demo-key">範例-002</span>
+                      <span class="demo-grow">確認會員操作步驟</span>
+                      <points-badge :points="null" />
+                      <status-tag status="todo" />
+                      <span class="demo-muted">⌄</span>
+                    </issue-detail-row>
+                  </section>
+                  <section>
+                    <issue-section-heading title="附件" :count="0">
+                      <template #action><n-button size="tiny" quaternary>＋ 上傳</n-button></template>
+                    </issue-section-heading>
+                    <span class="demo-muted demo-small">把檔案拖到這裡上傳</span>
+                  </section>
+                  <section class="demo-comment" data-demo-target="comment" :class="fieldClass('comment')">
+                    <strong>留言（{{ demo === 'progress' && current.saved ? 1 : 0 }}）</strong>
+                    <template v-if="demo !== 'progress' || !current.saved">
+                      <n-input :value="typed('comment', current.comment || '')" type="textarea" :autosize="{ minRows: 2 }" placeholder="寫下留言（支援 Markdown，可直接貼上或拖進圖片、檔案）" />
+                      <span data-demo-target="send-comment"><n-button size="small" type="primary" :disabled="!current.comment">送出留言</n-button></span>
+                    </template>
+                    <template v-else>
+                      <span class="demo-muted">我（範例） · 剛剛</span>
+                      <span>{{ current.comment }}</span>
+                    </template>
+                  </section>
+                </div>
+                <aside class="demo-issue-meta">
+                  <div class="demo-meta-heading">
+                    <strong>基本資訊</strong>
+                    <span class="demo-muted demo-small">欄位變更後自動儲存</span>
+                  </div>
+                  <div class="demo-meta-field">
+                    <span>狀態</span>
+                    <span class="demo-trigger" :class="fieldClass('status')" data-demo-target="status"><status-tag :status="statusID(current.status || 'To Do')" /><span class="demo-muted">⌄</span></span>
+                  </div>
+                  <div class="demo-meta-field">
+                    <span>優先度</span>
+                    <span class="demo-trigger"><priority-tag priority="medium" /><span class="demo-muted">⌄</span></span>
+                  </div>
+                  <div class="demo-meta-field">
+                    <span>點數</span>
+                    <span class="demo-trigger">3</span>
+                  </div>
+                  <div class="demo-meta-field">
+                    <span>Sprint</span>
+                    <span class="demo-trigger">{{ demo === 'create' ? 'Backlog' : '本週工作' }} <span class="demo-muted">⌄</span></span>
+                  </div>
+                  <div class="demo-meta-field">
+                    <span>負責人</span>
+                    <span class="demo-trigger" data-demo-target="assignee"><person-label :person-id="null" :label="current.assignee || (demo === 'create' ? '未指派' : '我（範例）')" /><span class="demo-muted">⌄</span></span>
+                  </div>
+                </aside>
+              </div>
+            </template>
+            <!-- List page: 工單／Backlog／部署追蹤 with heading, filters and sectioned tables. -->
+            <template v-else>
+              <page-heading :title="pageTitle">
+                <span v-if="pageKind === 'deployments'">共 1 張已完成工單，依專案分區</span>
+                <span v-else>共 {{ totalRows }} 張<template v-if="demo === 'finding' && !includeDone"> · <span class="demo-accent">已隱藏 1 張已完成</span></template></span>
+                <template v-if="pageKind !== 'deployments'" #actions>
+                  <span data-demo-target="create"><n-button type="primary">新增單</n-button></span>
+                  <n-button v-if="pageKind === 'backlog'">建立 Sprint</n-button>
+                </template>
+              </page-heading>
+              <filter-bar>
+                <template #fields>
+                  <n-input :value="typed('query', current.query || '')" :class="fieldClass('search')" :placeholder="pageKind === 'deployments' ? '搜尋單號或標題' : '搜尋標題或單號'" class="filter-search" data-demo-target="search" />
+                  <n-select :value="null" :options="[]" placeholder="專案（大型工作）" class="filter-select" :to="false" />
+                  <n-select :value="null" :options="[]" :placeholder="pageKind === 'deployments' ? '部署環境（可多選）' : '狀態'" class="filter-select" :to="false" />
+                </template>
+                <template #shortcuts>
+                  <n-button size="small">指派給我</n-button>
+                  <n-button size="small">未指派</n-button>
+                  <n-button size="small" quaternary data-demo-target="clear">清除篩選</n-button>
+                </template>
+                <template #view>
+                  <view-options>
+                    <n-radio-group v-if="pageKind === 'deployments'" value="list" size="small">
+                      <n-radio-button value="list">工單總覽</n-radio-button>
+                      <n-radio-button value="matrix">環境對照表</n-radio-button>
+                    </n-radio-group>
+                    <template v-else-if="pageKind === 'backlog'">
+                      <label class="demo-view-option"><n-switch :value="false" size="small" />依負責人分區塊</label>
+                      <label class="demo-view-option"><n-switch :value="false" size="small" />展開子任務</label>
+                    </template>
+                    <template v-else>
+                      <label class="demo-view-option" data-demo-target="include-done"><n-switch :value="includeDone" size="small" />包含已完成</label>
+                      <label class="demo-view-option"><n-switch :value="true" size="small" />依大型工作分區塊</label>
+                    </template>
+                  </view-options>
+                </template>
+              </filter-bar>
+              <template v-for="section in tableSections" :key="section.key">
+                <div class="demo-section-head" :data-demo-section="section.key">
+                  <span class="demo-muted">▾</span>
+                  <template v-if="section.key === 'sprint'">
+                    <span class="demo-input">本週工作</span>
+                    <n-tag size="small" type="success">進行中</n-tag>
+                    <span class="demo-input">2026-11-09 → 2026-11-20</span>
+                    <span class="demo-input">交付會員操作說明</span>
+                  </template>
+                  <strong v-else-if="section.key === 'backlog'">Backlog</strong>
+                  <template v-else>
+                    <strong>會員服務專案</strong>
+                    <span class="demo-key">範例-100</span>
+                  </template>
+                  <span class="demo-muted demo-section-stats">{{ sectionStats(section) }}</span>
+                  <n-button v-if="section.key === 'sprint'" size="small">結束 Sprint</n-button>
+                </div>
+                <work-table :columns="columns" :rows="section.rows" :min-width="pageKind === 'deployments' ? 620 : 760" :empty="isSprint ? '尚未安排工單' : '目前沒有符合的工單'" :data-demo-table="section.key">
+                  <template #cell="{ column, row }">
+                    <span v-if="column.key === 'key'" class="demo-key" :data-demo-target="keyTarget(row.key)">{{ row.key }}</span>
+                    <issue-type-tag v-else-if="column.key === 'type'" :type="demo === 'deployment' ? 'story' : 'task'" />
+                    <span v-else-if="column.key === 'summary'" data-demo-target="result">{{ rowTitle(row.key) }}</span>
+                    <span v-else-if="column.key === 'priority'" class="demo-trigger"><priority-tag priority="medium" /><span class="demo-muted">⌄</span></span>
+                    <span v-else-if="column.key === 'status'" class="demo-trigger"><status-tag :status="rowStatus" /><span class="demo-muted">⌄</span></span>
+                    <points-badge v-else-if="column.key === 'points'" :points="rowPoint(row.key)" />
+                    <person-label v-else-if="column.key === 'assignee'" :person-id="null" :label="assigneeLabel" />
+                    <span v-else-if="column.key === 'environment'" class="demo-trigger" :class="fieldClass('environment')" data-demo-target="environment">
+                      <n-tag v-if="current.environment" size="small">{{ current.environment }}</n-tag>
+                      <span v-else :style="{ color: theme.warningColor }">尚未選擇</span>
+                      <span class="demo-muted">⌄</span>
+                    </span>
+                    <span v-else-if="column.key === 'sprint'" class="demo-trigger" :class="fieldClass('sprint')" data-demo-target="sprint">{{ current.sprint || 'Backlog' }} <span class="demo-muted">⌄</span></span>
+                  </template>
+                </work-table>
+              </template>
+            </template>
+          </div>
+          <div v-if="current.screen === 'form'" class="demo-modal-mask">
+            <n-card :title="subtask ? '新增單（範例-001 底下）' : '新增單'" closable class="demo-window">
+              <n-form>
+                <div data-demo-target="type" :class="fieldClass('type')">
+                  <n-form-item label="類型"><n-select :value="formType" :options="toOptions(TYPE_LABELS)" :to="false" /></n-form-item>
+                </div>
+                <issue-type-help :type="formType" mode="choice" />
+                <div data-demo-target="title" :class="fieldClass('title')">
+                  <n-form-item label="標題"><n-input :value="typed('title', current.filled ? title : '')" placeholder="請輸入" maxlength="255" /></n-form-item>
+                </div>
+                <div data-demo-target="parent" :class="fieldClass('parent')">
+                  <n-form-item :label="subtask ? '父層（必填）' : '父層（選填）'">
+                    <n-select :value="subtask || current.picked?.includes('parent') ? 'demo' : null" :options="[{ value: 'demo', label: subtask ? '範例-001 整理會員操作說明' : '範例-100 會員服務專案' }]" :to="false" filterable clearable />
+                  </n-form-item>
+                </div>
+                <n-collapse><n-collapse-item title="更多欄位（選填）" name="optional" /></n-collapse>
+                <n-space justify="end" style="margin-top: 20px">
+                  <n-button>建立並繼續新增</n-button>
+                  <span data-demo-target="submit"><n-button type="primary">建立</n-button></span>
+                </n-space>
+              </n-form>
+            </n-card>
+          </div>
+          <div v-if="current.menu && menuOpen" class="demo-menu" :style="{ left: `${menuPosition.x}px`, top: `${menuPosition.y}px`, width: `${menuPosition.width}px` }">
+            <div
+              v-for="name in current.menu.options"
+              :key="name"
+              class="demo-menu-option"
+              :class="{ 'demo-option-active': current.target === 'menu-choice' && reacted && name === current.menu.choice }"
+              :data-demo-target="name === current.menu.choice ? 'menu-choice' : undefined"
+            >
+              <status-tag v-if="demo === 'progress'" :status="statusID(name)" />
+              <n-tag v-else-if="demo === 'deployment'" size="small">{{ name }}</n-tag>
+              <span v-else>{{ name }}</span>
             </div>
-            <aside class="demo-issue-meta">
-              <div class="demo-meta-heading"><strong>基本資訊</strong><span class="demo-muted demo-small">欄位變更後自動儲存</span></div>
-              <div class="demo-meta-field"><span>狀態</span><span class="demo-trigger" data-demo-target="status"><status-tag :status="statusID(current.status || 'To Do')" /><span class="demo-muted">⌄</span></span></div>
-              <div class="demo-meta-field"><span>優先度</span><span class="demo-trigger"><priority-tag priority="medium" /><span class="demo-muted">⌄</span></span></div>
-              <div class="demo-meta-field"><span>點數</span><span class="demo-trigger">3</span></div>
-              <div class="demo-meta-field"><span>Sprint</span><span class="demo-trigger">{{ demo === 'create' ? 'Backlog' : '本週工作' }} <span class="demo-muted">⌄</span></span></div>
-              <div class="demo-meta-field"><span>負責人</span><span class="demo-trigger" data-demo-target="assignee"><person-label :person-id="null" :label="current.assignee || (demo === 'create' ? '未指派' : '我（範例）')" /><span class="demo-muted">⌄</span></span></div>
-            </aside>
           </div>
-        </template>
-        <template v-else>
-          <page-heading :title="pageTitle"><span v-if="pageKind === 'deployments'">共 1 張已完成工單，依專案分區</span><span v-else>共 {{ tableSections.reduce((sum, section) => sum + section.rows.length, 0) }} 張<template v-if="demo === 'finding' && !current.includeDone"> · <span class="demo-accent">已隱藏 1 張已完成</span></template></span>
-            <template v-if="pageKind !== 'deployments'" #actions><span data-demo-target="create"><n-button type="primary">新增單</n-button></span><n-button v-if="pageKind === 'backlog'">建立 Sprint</n-button></template>
-          </page-heading>
-          <filter-bar>
-            <template #fields><n-input :value="current.query || ''" :placeholder="pageKind === 'deployments' ? '搜尋單號或標題' : '搜尋標題或單號'" class="filter-search" data-demo-target="search" /><n-select :value="null" :options="[]" placeholder="專案（大型工作）" class="filter-select" :to="false" /><n-select :value="null" :options="[]" :placeholder="pageKind === 'deployments' ? '部署環境（可多選）' : '狀態'" class="filter-select" :to="false" /></template>
-            <template #shortcuts><n-button size="small">指派給我</n-button><n-button size="small">未指派</n-button><n-button size="small" quaternary data-demo-target="clear">清除篩選</n-button></template>
-            <template #view><view-options>
-              <n-radio-group v-if="pageKind === 'deployments'" value="list" size="small"><n-radio-button value="list">工單總覽</n-radio-button><n-radio-button value="matrix">環境對照表</n-radio-button></n-radio-group>
-              <template v-else-if="pageKind === 'backlog'"><label class="demo-view-option"><n-switch :value="false" size="small" />依負責人分區塊</label><label class="demo-view-option"><n-switch :value="false" size="small" />展開子任務</label></template>
-              <template v-else><label class="demo-view-option" data-demo-target="include-done"><n-switch :value="!!current.includeDone" size="small" />包含已完成</label><label class="demo-view-option"><n-switch :value="true" size="small" />依大型工作分區塊</label></template>
-            </view-options></template>
-          </filter-bar>
-          <template v-for="section in tableSections" :key="section.key">
-          <div class="demo-section-head" :data-demo-section="section.key">
-            <span class="demo-muted">▾</span>
-            <template v-if="section.key === 'sprint'"><span class="demo-input">本週工作</span><n-tag size="small" type="success">進行中</n-tag><span class="demo-input">2026-11-09 → 2026-11-20</span><span class="demo-input">交付會員操作說明</span></template>
-            <strong v-else-if="section.key === 'backlog'">Backlog</strong>
-            <template v-else><strong>會員服務專案</strong><span class="demo-key">範例-100</span></template>
-            <span class="demo-muted demo-section-stats">{{ sectionStats(section) }}</span>
-            <n-button v-if="section.key === 'sprint'" size="small">結束 Sprint</n-button>
+          <div v-if="current.dragging && ghostReady" class="demo-drag-ghost work-table-row" :style="ghostStyle">
+            <template v-for="column in columns" :key="column.key">
+              <span v-if="column.key === 'key'" class="demo-key">{{ dragKey }}</span>
+              <issue-type-tag v-else-if="column.key === 'type'" type="task" />
+              <span v-else-if="column.key === 'summary'">{{ rowTitle(dragKey) }}</span>
+              <priority-tag v-else-if="column.key === 'priority'" priority="medium" />
+              <status-tag v-else-if="column.key === 'status'" status="todo" />
+              <points-badge v-else-if="column.key === 'points'" :points="rowPoint(dragKey)" />
+              <person-label v-else-if="column.key === 'assignee'" :person-id="null" :label="assigneeLabel" />
+              <span v-else class="demo-muted">Backlog ⌄</span>
+            </template>
           </div>
-          <work-table :columns="columns" :rows="section.rows" :min-width="pageKind === 'deployments' ? 620 : 760" :empty="isSprint ? '尚未安排工單' : '目前沒有符合的工單'" :data-demo-table="section.key">
-            <template #cell="{ column, row }"><span v-if="column.key === 'key'" class="demo-key" :data-demo-target="demo === 'drag-sprint' || demo === 'drag-order' && row.key === '範例-002' ? 'drag-source' : demo === 'drag-order' && row.key === '範例-001' ? 'drag-destination' : undefined">{{ row.key }}</span><issue-type-tag v-else-if="column.key === 'type'" :type="demo === 'deployment' ? 'story' : 'task'" /><span v-else-if="column.key === 'summary'" data-demo-target="result">{{ rowTitle(row.key) }}</span>
-              <span v-else-if="column.key === 'priority'" class="demo-trigger"><priority-tag priority="medium" /><span class="demo-muted">⌄</span></span><span v-else-if="column.key === 'status'" class="demo-trigger"><status-tag :status="rowStatus" /><span class="demo-muted">⌄</span></span><points-badge v-else-if="column.key === 'points'" :points="rowPoint(row.key)" /><person-label v-else-if="column.key === 'assignee'" :person-id="null" :label="assigneeLabel" />
-              <span v-else-if="column.key === 'environment'" class="demo-trigger" data-demo-target="environment"><n-tag v-if="current.environment" size="small">{{ current.environment }}</n-tag><span v-else :style="{ color: theme.warningColor }">尚未選擇</span><span class="demo-muted">⌄</span></span><span v-else-if="column.key === 'sprint'" class="demo-trigger" data-demo-target="sprint">{{ current.sprint || 'Backlog' }} <span class="demo-muted">⌄</span></span></template>
-          </work-table>
-          </template>
-        </template>
+          <span v-if="visiblePointer && pulseStep === step" :key="pulse" class="demo-click" :style="{ transform: `translate(${pointer.x - 9}px, ${pointer.y - 10}px)` }" />
+          <svg v-if="visiblePointer" class="demo-pointer" :style="{ transform: `translate(${pointer.x}px, ${pointer.y}px)` }" width="26" height="32" viewBox="0 0 26 32">
+            <path d="M3 2v23l6-5 5 10 5-3-5-9h9z" fill="var(--iini-text-strong)" stroke="var(--iini-card)" stroke-width="2" />
+          </svg>
         </div>
-        <div v-if="current.screen === 'form'" class="demo-modal-mask">
-          <n-card :title="subtask ? '新增單（範例-001 底下）' : '新增單'" closable class="demo-window">
-            <n-form>
-              <div data-demo-target="type"><n-form-item label="類型"><n-select :value="subtask ? 'subtask' : 'task'" :options="toOptions(TYPE_LABELS)" :to="false" /></n-form-item></div>
-              <issue-type-help :type="subtask ? 'subtask' : 'task'" mode="choice" />
-              <div data-demo-target="title"><n-form-item label="標題"><n-input :value="current.filled ? title : ''" maxlength="255" /></n-form-item></div>
-              <div data-demo-target="parent"><n-form-item :label="subtask ? '父層（必填）' : '父層（選填）'"><n-select :value="current.filled ? 'demo' : null" :options="[{ value: 'demo', label: subtask ? '範例-001 整理會員操作說明' : '範例-100 會員服務專案' }]" :to="false" filterable clearable /></n-form-item></div>
-              <n-collapse><n-collapse-item title="更多欄位（選填）" name="optional" /></n-collapse>
-              <n-space justify="end" style="margin-top: 20px"><n-button>建立並繼續新增</n-button><span data-demo-target="submit"><n-button type="primary">建立</n-button></span></n-space>
-            </n-form>
-          </n-card>
-        </div>
-        <div v-if="current.menu" class="demo-menu" :style="{ left: `${menuPosition.x}px`, top: `${menuPosition.y}px` }"><div v-for="name in current.menu.options" :key="name" class="demo-menu-option" :class="{ 'demo-option-active': current.target === 'menu-choice' && name === current.menu.choice }" :data-demo-target="name === current.menu.choice ? 'menu-choice' : undefined"><status-tag v-if="demo === 'progress'" :status="statusID(name)" /><n-tag v-else-if="demo === 'deployment'" size="small">{{ name }}</n-tag><span v-else>{{ name }}</span></div></div>
-        <div v-if="current.dragging && ghostReady" class="demo-drag-ghost work-table-row" :style="{ transform: `translate(${ghost.x}px, ${ghost.y}px)`, width: `${ghost.width}px`, height: `${ghost.height}px`, gridTemplateColumns: columns.map(column => column.width).join(' ') }"><template v-for="column in columns" :key="column.key"><span v-if="column.key === 'key'" class="demo-key">{{ dragKey }}</span><issue-type-tag v-else-if="column.key === 'type'" type="task" /><span v-else-if="column.key === 'summary'">{{ rowTitle(dragKey) }}</span><priority-tag v-else-if="column.key === 'priority'" priority="medium" /><status-tag v-else-if="column.key === 'status'" status="todo" /><points-badge v-else-if="column.key === 'points'" :points="rowPoint(dragKey)" /><person-label v-else-if="column.key === 'assignee'" :person-id="null" :label="assigneeLabel" /><span v-else class="demo-muted">Backlog ⌄</span></template></div>
-        <svg v-if="visiblePointer" class="demo-pointer" :style="{ transform: `translate(${pointer.x}px, ${pointer.y}px)` }" width="26" height="32" viewBox="0 0 26 32"><path d="M3 2v23l6-5 5 10 5-3-5-9h9z" fill="var(--iini-text-strong)" stroke="var(--iini-card)" stroke-width="2" /></svg>
       </div>
-    </div>
     </div>
     <div class="demo-caption" role="status" aria-live="polite"><span class="demo-step">{{ step + 1 }} / {{ definition.steps.length }}</span>{{ current.caption }}</div>
   </section>
@@ -263,6 +550,10 @@ onBeforeUnmount(() => { sequence++; stopTimer(); });
 .demo-stage--drop-sprint :deep([data-demo-table="sprint"] .table-empty) { outline: 2px dashed var(--iini-accent); outline-offset: -2px; background: var(--iini-sunken); }
 .demo-stage--drop-before :deep([data-key="範例-001"]) { border-top: 2px solid var(--iini-accent); }
 .demo-stage--dragging :deep([data-key="範例-002"]), .demo-stage--dragging.demo-stage--sprint :deep([data-key="範例-001"]) { opacity: .45; }
+.demo-click { position: absolute; top: 0; left: 0; width: 24px; height: 24px; border-radius: 50%; background: var(--iini-accent); z-index: 2; pointer-events: none; opacity: 0; animation: demo-click 450ms ease-out 450ms; }
+@keyframes demo-click { from { opacity: .45; scale: .4; } to { opacity: 0; scale: 1.3; } }
+.demo-field-active :deep(.n-base-selection__border), .demo-field-active :deep(.n-input__border), .demo-field-active.n-input :deep(.n-input__border) { border-color: var(--iini-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--iini-accent) 20%, transparent); }
+.demo-trigger.demo-field-active { background: var(--iini-sunken); }
 .demo-pointer { position: absolute; top: 0; left: 0; z-index: 2; pointer-events: none; transition: transform 500ms ease; }
 .demo-caption { margin-top: 12px; display: flex; align-items: baseline; gap: 10px; font-size: 13px; line-height: 1.7; }
 .demo-step { color: var(--iini-text-muted); white-space: nowrap; }
@@ -295,5 +586,5 @@ onBeforeUnmount(() => { sequence++; stopTimer(); });
 .demo-view-option { display: inline-flex; align-items: center; gap: 8px; }
 .demo-screen { animation: demo-screen-in 300ms ease-out; }
 @keyframes demo-screen-in { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .demo-pointer, .demo-drag-ghost { transition: none; } .demo-screen { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .demo-pointer, .demo-drag-ghost { transition: none; } .demo-screen { animation: none; } .demo-click { display: none; } }
 </style>
