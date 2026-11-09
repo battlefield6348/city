@@ -42,7 +42,7 @@ export const operationDemos: Record<OperationDemoID, OperationDemo> = {
   description: { title: '看一次：補上描述與完成條件', steps: [
     { screen: 'list', target: 'result', saved: true, caption: '在工單列表找到要補說明的單，點一下打開。' },
     { screen: 'detail', target: 'edit', caption: '在「描述」按「編輯」。' },
-    { screen: 'editor', target: 'content', filled: true, typing: 'content', caption: '寫清楚要交付什麼、成果放哪裡，以及怎樣確認完成。' },
+    { screen: 'editor', target: 'content', filled: true, typing: 'content', caption: '寫下背景、依據與可以逐項勾選的驗收條件；和相關的人確認過的事項也記在「已確認」。' },
     { screen: 'editor', target: 'save', filled: true, caption: '描述不會自動儲存，寫完要按「儲存」。' },
     { screen: 'detail', target: 'description', saved: true, filled: true, look: true, caption: '確認描述已出現在工單內；其他基本資訊則是選值後自動儲存。' }
   ] },

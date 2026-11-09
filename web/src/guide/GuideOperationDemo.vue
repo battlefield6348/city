@@ -18,6 +18,7 @@ import PersonLabel from '@/issues/PersonLabel.vue';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
 import WorkTable from '@/components/WorkTable.vue';
 import { operationDemos, type OperationDemoID } from './operationDemos';
+import { renderMarkdown } from '@/issues/markdown';
 
 // The controls only change this simulated screen; no API client is used.
 const props = defineProps<{ demo: OperationDemoID }>();
@@ -129,17 +130,27 @@ function sectionStats(section: { key: string; rows: { key: string }[] }) {
   const points = section.rows.reduce((sum, row) => sum + (rowPoint(row.key) ?? 0), 0);
   return `${count} 張 · ${points} 點${section.key === 'sprint' ? '／已完成 0 點' : ''}`;
 }
-const description = '交付成果：會員操作說明初稿。\n完成條件：每個操作步驟都有文字與截圖，並請合作夥伴確認。';
+// 照團隊實際寫單的段落（背景、依據、驗收條件、已確認）縮短；詳情畫面跟真實頁面一樣渲染 Markdown
+const description = [
+  '## 背景', '客服常被會員問註冊、登入、改密碼怎麼操作，目前沒有文件可以直接給會員。', '',
+  '## 依據', '2026-11-03 客服週會', '',
+  '## 驗收條件', '- [ ] 註冊、登入、改密碼每一步都有文字與截圖', '- [ ] 說明放在團隊共用文件夾，客服找得到', '- [ ] 請一位客服照著操作一次，確認看得懂', '',
+  '## 已確認', '- 先寫網頁版的操作，App 版不在這張單（Q1）'
+].join('\n');
+const descriptionHtml = renderMarkdown(description);
 
 // Typing: the field's text appears character by character after the pointer has clicked into it.
 const TYPE_DELAY = 550;
 const CHAR_MS = 45;
+// 長的內容（描述）加快打字，整段約 4 秒打完，不讓自動播放停太久；短的欄位維持 CHAR_MS
+const TYPING_MAX_MS = 4000;
 const typedLength = ref<number | null>(null);
 let typingTimer: ReturnType<typeof setTimeout> | undefined;
 function typingTotal() {
   const texts = { title: title.value, content: description, comment: current.value.comment ?? '', query: current.value.query ?? '' };
   return current.value.typing ? texts[current.value.typing].length : 0;
 }
+function charMs(total: number) { return Math.min(CHAR_MS, TYPING_MAX_MS / total); }
 function typed(kind: string, full: string) {
   return current.value.typing === kind && typedLength.value !== null ? full.slice(0, typedLength.value) : full;
 }
@@ -155,7 +166,7 @@ function startTyping() {
     typingTimer = setInterval(() => {
       typedLength.value = (typedLength.value ?? 0) + 1;
       if (typedLength.value >= total) { stopTyping(); typedLength.value = null; }
-    }, CHAR_MS);
+    }, charMs(total));
   }, TYPE_DELAY);
 }
 // The field the pointer is working in: an open dropdown's anchor or the field being typed into.
@@ -213,7 +224,7 @@ function pause() { playing.value = false; stopTimer(); }
 function dwell() {
   if (step.value === 0) return 3500;
   // Typing steps wait until the text is finished, then leave time to read it.
-  if (current.value.typing && !reducedMotion()) return Math.max(2800, TYPE_DELAY + typingTotal() * CHAR_MS + 1500);
+  if (current.value.typing && !reducedMotion()) return Math.max(2800, TYPE_DELAY + typingTotal() * charMs(typingTotal()) + 1500);
   const next = definition.value.steps[step.value + 1];
   return next && pageOf(next.screen) !== pageOf(current.value.screen) ? 4000 : 2800;
 }
@@ -317,7 +328,8 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
                       </n-space>
                     </template>
                     <div v-else data-demo-target="description">
-                      <div v-if="current.filled || demo === 'progress' || subtask" class="demo-description">{{ description }}</div>
+                      <!-- markdown-it 已跳脫原始 HTML，v-html 只會有它產生的標籤 -->
+                      <div v-if="current.filled || demo === 'progress' || subtask" class="demo-description" v-html="descriptionHtml" />
                       <n-empty v-else description="沒有描述" size="small" />
                     </div>
                   </section>
@@ -549,7 +561,7 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
 .demo-caption { margin-top: 12px; display: flex; align-items: baseline; gap: 10px; font-size: 13px; line-height: 1.7; }
 .demo-step { color: var(--iini-text-muted); white-space: nowrap; }
 .demo-window { width: 480px; max-width: calc(100% - 32px); margin: 0 auto; }
-.demo-description { white-space: pre-line; }
+.demo-description { overflow-wrap: anywhere; min-width: 0; }
 .demo-issue-header { display: flex; align-items: center; gap: 10px; min-height: 32px; }
 .demo-header-label { color: var(--iini-text-muted); font-size: 12px; }
 .demo-issue-key { color: var(--iini-text-key); font-weight: 600; }
