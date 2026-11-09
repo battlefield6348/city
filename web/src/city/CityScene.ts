@@ -1249,7 +1249,8 @@ const CAR_LENGTH: Record<string, number> = {
 const VEHICLES = [...CAR_MODELS, 'motorcycle'];
 export const CAR_VARIANTS = VEHICLES.length;
 // 開車第一人稱的頭（離路面高 up、往車頭 fwd、往左 left；汽車駕駛座在左邊）
-const CAR_SEAT = { up: 0.3, fwd: -0.02, left: 0.06 };
+// 汽車 up 原本 0.3，跟儀表板頂（0.26）幾乎一樣高、前方路面被擋住（2026-11-09 使用者截圖），抬到 0.33：儀表與方向盤落在畫面下三分之一
+const CAR_SEAT = { up: 0.33, fwd: -0.02, left: 0.06 };
 const MOTO_SEAT = { up: 0.42, fwd: 0, left: 0 };
 const SEAT_Y = 0.1;
 
