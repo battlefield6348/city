@@ -1,0 +1,6 @@
+.issue-status-option .n-dropdown-option-body__label {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  line-height: normal;
+}

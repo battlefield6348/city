@@ -100,3 +100,10 @@
 - `GuideView.vue` 提供 `/guide`、`/guide/:article`，可搜尋／分類；入口是 App 右上角主題按鈕旁的書本圖示，HomeView 可主動開始教學。
 - `guide/` 集中知識、票種提示、角色分流與導覽；完整流程由 App 的 GuideTourHost 跨頁承接。各頁只加 data-tour，不把步驟控制塞在頁面裡。團隊用大型工作區分專案。
 - 新增單的類型下只放用途；描述編輯時才顯示完整寫作提示。完整說明見 `docs/designs/2026-11-09-guide-center.md`。
+
+### 部署追蹤
+
+- `DeploymentsView.vue`：總覽未選專案時依大型工作分區；環境對照表先選專案。只列已完成父工單；總覽下拉複選可編輯、矩陣唯讀（列=工單，欄=環境）。沒有環境仍保留工單列。
+- 頁面沿用 PageHeading／FilterBar／ViewOptions，WorkTable 與工單／Backlog 共用 workTable.css。環境設定在 Drawer，新增／編輯在 Modal；子任務詳情不顯示部署欄位。
+
+部署追蹤 S112 定案：總覽未選專案時分區顯示，環境對照表必選專案；單號／類型／標題／負責人排序與跨專案篩選，部署環境不排序。分頁位置比照工單頁，統計「X 張 · Y 個部署環境 · 共 N 頁」（只有多頁才顯示頁數）。不需部署與實際環境互斥。詳見部署設計文件。

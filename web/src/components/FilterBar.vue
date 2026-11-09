@@ -25,8 +25,10 @@
 .filter-fields :slotted(.filter-search) { flex: 1 1 240px; max-width: 340px; }
 .filter-fields :slotted(.filter-select) { flex: 0 1 165px; min-width: 145px; }
 .filter-fields :slotted(.filter-select--wide) { flex-basis: 220px; }
+.filter-fields :slotted(.epic-filter-select) { flex: 0 1 280px; min-width: 220px; }
 @media (max-width: 700px) {
   .filter-fields :slotted(.filter-search) { max-width: none; }
   .filter-fields :slotted(.filter-select) { flex-grow: 1; }
+  .filter-fields :slotted(.epic-filter-select) { flex-grow: 1; min-width: 0; }
 }
 </style>

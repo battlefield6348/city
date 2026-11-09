@@ -63,6 +63,7 @@ func respondErr(c *gin.Context, err error, fallback string) {
 
 // Register 掛上單的 API；g 要先掛好登入，requireAdmin 用在刪除與救回。
 func Register(g *gin.RouterGroup, db *gorm.DB, requireAdmin gin.HandlerFunc) {
+	registerDeployments(g, db)
 	g.GET("", list(db))
 	g.POST("", create(db))
 	g.GET("/:key", get(db))
@@ -93,12 +94,13 @@ const childAssigneeColumn = ", COALESCE((SELECT jsonb_agg(DISTINCT c.assignee_id
 
 // row 是清單查詢結果：單本身加上父層的 number。
 type row struct {
-	Issue            `gorm:"embedded"`
-	ParentNumber     *int64
-	EpicNumber       *int64
-	ChildrenTotal    *int64
-	ChildrenDone     *int64
-	ChildAssigneeIDs IDList `gorm:"column:child_assignee_ids"` // 不寫 column，gorm 會把 IDs 拆成 i_ds
+	Issue                      `gorm:"embedded"`
+	ParentNumber               *int64
+	EpicNumber                 *int64
+	ChildrenTotal              *int64
+	ChildrenDone               *int64
+	DeploymentEnvironmentCount *int64 `gorm:"column:deployment_environment_count"`
+	ChildAssigneeIDs           IDList `gorm:"column:child_assignee_ids"` // 不寫 column，gorm 會把 IDs 拆成 i_ds
 }
 
 // maxParents 是清單的 parent 參數一次最多幾個單號。
@@ -117,7 +119,11 @@ func splitParam(c *gin.Context, name string) []string {
 // sprint（id、none＝Backlog、active＝進行中的 Sprint）、deleted=only（只列已刪除，admin 限定）。
 func list(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		q := db.Table("issues").Select(summaryColumns + childCountColumns + childAssigneeColumn + epicColumn).
+		columns := summaryColumns + childCountColumns + childAssigneeColumn + epicColumn
+		if c.Query("type") == "epic" {
+			columns += ", (SELECT count(*) FROM deployment_environments de WHERE de.epic_id = issues.id) AS deployment_environment_count"
+		}
+		q := db.Table("issues").Select(columns).
 			Joins("LEFT JOIN issues p ON p.id = issues.parent_id").Joins(epicJoin)
 
 		if c.Query("deleted") == "only" {
@@ -233,6 +239,7 @@ func list(db *gorm.DB) gin.HandlerFunc {
 		out := make([]summaryJSON, len(rows))
 		for i := range rows {
 			out[i] = rows[i].summary(rows[i].ParentNumber)
+			out[i].DeploymentEnvironmentCount = rows[i].DeploymentEnvironmentCount
 			out[i].ChildrenTotal, out[i].ChildrenDone = rows[i].ChildrenTotal, rows[i].ChildrenDone
 			if len(rows[i].ChildAssigneeIDs) > 0 {
 				out[i].ChildAssigneeIDs = rows[i].ChildAssigneeIDs
@@ -677,6 +684,15 @@ func update(db *gorm.DB) gin.HandlerFunc {
 					return badRequest("%s", err.Error())
 				}
 			}
+			if hasType && i.Type == TypeEpic && newType != TypeEpic {
+				var environmentCount int64
+				if err := tx.Model(&DeploymentEnvironment{}).Where("epic_id = ?", i.ID).Count(&environmentCount).Error; err != nil {
+					return err
+				}
+				if environmentCount > 0 {
+					return badRequest("這個大型工作已有部署環境，請先移除未使用的環境再變更類型")
+				}
+			}
 			// 改類型不能讓既有子項目變得不合法
 			if hasType && newType != i.Type {
 				var childTypes []Type
@@ -729,6 +745,11 @@ func update(db *gorm.DB) gin.HandlerFunc {
 					return err
 				}
 				if err := tx.First(i, i.ID).Error; err != nil {
+					return err
+				}
+			}
+			if hasParent || hasType {
+				if err := pruneDeploymentSelections(tx, i.ID); err != nil {
 					return err
 				}
 			}

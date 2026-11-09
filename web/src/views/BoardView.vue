@@ -42,7 +42,7 @@ const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
 const people = usePeopleStore();
-const { renderPersonLabel, renderPersonTag } = usePersonLabel();
+const { renderPersonLabel, renderPersonTag, assigneeFilterOptions: assigneeOptions } = usePersonLabel();
 const message = useMessage();
 
 const sprints = ref<Sprint[]>([]);
@@ -105,11 +105,6 @@ onMounted(load);
 // 篩選（搜尋、專案、負責人）依帳號記在 localStorage，重新整理後恢復（跟 Backlog、單一致）；
 // 格式沿用 BacklogFilter，看板沒有的類型、狀態、標籤一律空陣列（＝不限）。負責人：空陣列＝全部，我的、具名負責人與未指派可以混選
 const filter = useFilterPrefs('board', () => auth.user?.id, (raw) => ({ ...parseBacklogFilter(raw), types: [], statuses: [], labels: [] }));
-const assigneeOptions = computed(() => [
-  ...(auth.canEdit ? [{ label: '我的', value: 'me' as const }] : []),
-  { label: '未指派', value: 'none' as const },
-  ...people.filterOptions
-]);
 function toggleAssignee(value: 'me' | 'none') {
   const i = filter.assignee.indexOf(value);
   if (i >= 0) filter.assignee.splice(i, 1);

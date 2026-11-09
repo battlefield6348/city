@@ -33,6 +33,7 @@ const router = createRouter({
     { path: '/city/:key', name: 'city-issue', component: () => import('@/views/CityView.vue'), meta: { bleed: true, writer: true } },
     { path: '/members', name: 'members', component: () => import('@/views/MembersView.vue'), meta: { admin: true } },
     { path: '/tokens', name: 'tokens', component: () => import('@/views/TokensView.vue') },
+    { path: '/deployments', name: 'deployments', component: () => import('@/views/DeploymentsView.vue') },
     { path: '/guide', name: 'guide', component: () => import('@/views/GuideView.vue') },
     { path: '/guide/:article', name: 'guide-article', component: () => import('@/views/GuideView.vue') },
     { path: '/api-docs', name: 'api-docs', component: () => import('@/views/ApiDocsView.vue') }

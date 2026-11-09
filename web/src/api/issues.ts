@@ -25,6 +25,8 @@ export interface IssueSummary {
   children_done?: number;
   // 只有清單回應有：所屬大型工作（Story 層級是父層、子任務是祖父層；大型工作與沒有父層的沒有）
   epic_key?: string;
+  // type=epic 清單回應：專案已設定的部署環境數量
+  deployment_environment_count?: number;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;

@@ -193,3 +193,7 @@ tar -xzf /srv/iini-city/backups/attachments-<時間>.tar.gz -C /srv/iini-city
 - https：有網域之後，在 nginx 加憑證（或放在既有的負載平衡器後面）
 - 登入失敗次數限制：要用到來源 IP，得先把 API 的 trusted proxies 改成信任 nginx（見 `api/internal/server/CLAUDE.md`）
 - 清理過期的登入紀錄（session 有效期 7 天，過期的不會自動刪）
+
+## 部署追蹤功能的資料表更新（S112）
+
+API 啟動會自動套用 `202611091200_create_deployment_tracking`，建立 `deployment_environments` 與 `issue_deployments`，再套用 `202611091300_add_deployment_not_required`，新增預設 false 的 `issues.deployment_not_required`。此次更新先更新 API，確認服務正常後再更新前端。migration 失敗時 API 不會啟動；正常升級不需要手動執行 SQL。追蹤頁選擇環境只是記錄，不會執行服務部署或 migration。

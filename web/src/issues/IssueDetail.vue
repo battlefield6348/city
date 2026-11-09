@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import DeploymentEnvironments from '@/deployments/DeploymentEnvironments.vue';
+import IssueDeployments from '@/deployments/IssueDeployments.vue';
 import IssueTypeHelp from '@/guide/IssueTypeHelp.vue';
+import IssueDetailRow from './IssueDetailRow.vue';
 import IssueSectionHeading from './IssueSectionHeading.vue';
 import { computed, h, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -594,6 +597,10 @@ async function remove() {
                 @update:formatted-value="(v: string | null) => patch({ due_date: v })"
               />
             </div>
+            <div v-if="issue.type !== 'epic' && issue.type !== 'subtask'" class="field-row">
+              <label>部署環境</label>
+              <issue-deployments :key="issue.key" :issue-key="issue.key" :status="issue.status" :parent-key="issue.parent_key" />
+            </div>
             <div class="field-row">
               <label>標籤</label>
               <issue-labels-select :value="issue.labels" :disabled="!auth.canEdit" :saving="saving" @change="(labels) => patch({ labels })" @renamed="onLabelsRenamed" />
@@ -602,6 +609,9 @@ async function remove() {
         </section>
 
         <div class="primary-content">
+          <section v-if="issue.type === 'epic'">
+            <deployment-environments :key="issue.key" :epic-key="issue.key" />
+          </section>
           <section>
             <issue-section-heading title="描述">
               <template #action>
@@ -636,11 +646,11 @@ async function remove() {
             <n-alert v-if="childPoints" :type="childPoints.matches ? 'success' : 'warning'" :show-icon="false" class="child-points" data-testid="child-points">
               子任務合計 {{ childPoints.total }} 點／本單 {{ issue.story_points ?? '未估' }}{{ childPoints.matches ? '' : '，對不上' }}
             </n-alert>
-            <div v-for="c in issue.children" :key="c.key" class="row child-row">
+            <issue-detail-row v-for="c in issue.children" :key="c.key" class="row child-row">
               <button type="button" class="child-open" @click="openRelated(c.key)"><span class="key">{{ c.key }}</span><span class="grow">{{ c.summary }}</span></button>
               <editable-points :points="c.story_points" :issue-key="c.key" :applicable="hasStoryPoints(c.type)" @updated="childUpdated" />
               <span class="child-status"><editable-status :issue-key="c.key" :status="c.status" @updated="childUpdated" /></span>
-            </div>
+            </issue-detail-row>
           </section>
 
           <section class="attachment-section">
@@ -649,12 +659,12 @@ async function remove() {
 
           <section>
             <h4>關聯</h4>
-            <div v-for="l in issue.links" :key="l.id" class="row">
+            <issue-detail-row v-for="l in issue.links" :key="l.id" class="row">
               <span class="muted">{{ LINK_LABELS[l.type][l.direction === 'outward' ? 0 : 1] }}</span>
               <button type="button" class="key link-key" @click="openRelated(l.issue.key)">{{ l.issue.key }}</button>
               <span class="grow">{{ l.issue.summary }}</span>
               <n-button v-if="auth.canEdit" size="tiny" quaternary @click="removeLink(l.id)">移除</n-button>
-            </div>
+            </issue-detail-row>
             <n-space v-if="auth.canEdit" style="margin-top: 8px">
               <n-select v-model:value="newLink.type" :options="linkTypeOptions" size="small" style="width: 130px" />
               <issue-link-select v-model:value="newLink.target" :self-key="issue.key" :linked-keys="linkedKeys" />
@@ -763,6 +773,7 @@ async function remove() {
 .side-view-icon {
   margin-right: 5px;
 }
+
 /* 儲存回饋放在「欄位變更後自動儲存」右邊；位置固定，圖示出現消失不會推動別的元件（只有失敗時多一段文字） */
 .autosave-note {
   display: inline-flex;
@@ -874,13 +885,6 @@ h4 {
   margin-bottom: 8px;
 }
 .child-section--empty :deep(.issue-section-heading) { margin-bottom: 0; }
-.row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  padding: 7px 8px;
-  border-radius: 6px;
-}
 .child-row {
   width: 100%;
   border: 0;

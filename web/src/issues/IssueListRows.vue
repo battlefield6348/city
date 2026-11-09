@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import '@/components/workTable.css';
+import SortHeader from '@/components/SortHeader.vue';
 import { ref } from 'vue';
 import { NSpin } from 'naive-ui';
 import type { IssueRow } from './nestSubtasks';
@@ -24,23 +26,23 @@ const emit = defineEmits<{ open: [key: string]; toggle: [key: string]; label: [l
 </script>
 <template>
   <n-spin :show="loading">
-  <div class="rows-scroll">
+  <div class="rows-scroll work-table-scroll">
     <div class="rows" :class="{ 'rows--deleted': deleted }">
-      <div class="row table-head">
+      <div class="row table-head work-table-row work-table-head">
         <span class="expander-slot" />
-        <button type="button" class="key sort-button" @click="emit('sort', 'key')">單號 <svg class="sort-arrow" viewBox="0 0 16 16" aria-hidden="true"><path v-if="sortField !== 'key' || !descending" d="M5 12V3m-3 3 3-3 3 3" /><path v-if="sortField !== 'key' || descending" d="M11 4v9m-3-3 3 3 3-3" /></svg></button>
-        <button type="button" class="type sort-button" @click="emit('sort', 'type')">類型 <svg class="sort-arrow" viewBox="0 0 16 16" aria-hidden="true"><path v-if="sortField !== 'type' || !descending" d="M5 12V3m-3 3 3-3 3 3" /><path v-if="sortField !== 'type' || descending" d="M11 4v9m-3-3 3 3 3-3" /></svg></button>
-        <button type="button" class="summary sort-button" @click="emit('sort', 'summary')">標題 <svg class="sort-arrow" viewBox="0 0 16 16" aria-hidden="true"><path v-if="sortField !== 'summary' || !descending" d="M5 12V3m-3 3 3-3 3 3" /><path v-if="sortField !== 'summary' || descending" d="M11 4v9m-3-3 3 3 3-3" /></svg></button>
-        <button type="button" class="priority sort-button" @click="emit('sort', 'priority')">優先度 <svg class="sort-arrow" viewBox="0 0 16 16" aria-hidden="true"><path v-if="sortField !== 'priority' || !descending" d="M5 12V3m-3 3 3-3 3 3" /><path v-if="sortField !== 'priority' || descending" d="M11 4v9m-3-3 3 3 3-3" /></svg></button>
-        <button type="button" class="status sort-button" @click="emit('sort', 'status')">狀態 <svg class="sort-arrow" viewBox="0 0 16 16" aria-hidden="true"><path v-if="sortField !== 'status' || !descending" d="M5 12V3m-3 3 3-3 3 3" /><path v-if="sortField !== 'status' || descending" d="M11 4v9m-3-3 3 3 3-3" /></svg></button>
-        <button type="button" class="points sort-button" @click="emit('sort', 'story_points')">點數 <svg class="sort-arrow" viewBox="0 0 16 16" aria-hidden="true"><path v-if="sortField !== 'story_points' || !descending" d="M5 12V3m-3 3 3-3 3 3" /><path v-if="sortField !== 'story_points' || descending" d="M11 4v9m-3-3 3 3 3-3" /></svg></button>
-        <button type="button" class="assignee sort-button" @click="emit('sort', 'assignee_id')">負責人 <svg class="sort-arrow" viewBox="0 0 16 16" aria-hidden="true"><path v-if="sortField !== 'assignee_id' || !descending" d="M5 12V3m-3 3 3-3 3 3" /><path v-if="sortField !== 'assignee_id' || descending" d="M11 4v9m-3-3 3 3 3-3" /></svg></button>
-        <button type="button" class="due sort-button" @click="emit('sort', 'due_date')">到期日 <svg class="sort-arrow" viewBox="0 0 16 16" aria-hidden="true"><path v-if="sortField !== 'due_date' || !descending" d="M5 12V3m-3 3 3-3 3 3" /><path v-if="sortField !== 'due_date' || descending" d="M11 4v9m-3-3 3 3 3-3" /></svg></button>
+        <sort-header class="key" label="單號" field="key" :active="sortField" :descending="descending" @sort="emit('sort', $event)" />
+        <sort-header class="type" label="類型" field="type" :active="sortField" :descending="descending" @sort="emit('sort', $event)" />
+        <sort-header class="summary" label="標題" field="summary" :active="sortField" :descending="descending" @sort="emit('sort', $event)" />
+        <sort-header class="priority" label="優先度" field="priority" :active="sortField" :descending="descending" @sort="emit('sort', $event)" />
+        <sort-header class="status" label="狀態" field="status" :active="sortField" :descending="descending" @sort="emit('sort', $event)" />
+        <sort-header class="points" label="點數" field="story_points" :active="sortField" :descending="descending" @sort="emit('sort', $event)" />
+        <sort-header class="assignee" label="負責人" field="assignee_id" :active="sortField" :descending="descending" @sort="emit('sort', $event)" />
+        <sort-header class="due" label="到期日" field="due_date" :active="sortField" :descending="descending" @sort="emit('sort', $event)" />
         <span v-if="deleted" class="restore">操作</span>
       </div>
       <p v-if="!rows.length" class="empty">沒有符合的單</p>
       <template v-for="i in rows" :key="i.key">
-        <div class="row" :data-key="i.key" draggable="true" @dragstart="startDrag($event, i.key)" @dragover.prevent="overKey = i.key" @dragleave="overKey = null" @drop.prevent="dropRow($event, i.key)" @dragend="dragged = null; overKey = null" :class="{ 'drop-target': overKey === i.key && dragged !== i.key, 'dragging': dragged === i.key }" @click="!deleted && emit('open', i.key)">
+        <div class="row work-table-row" :data-key="i.key" draggable="true" @dragstart="startDrag($event, i.key)" @dragover.prevent="overKey = i.key" @dragleave="overKey = null" @drop.prevent="dropRow($event, i.key)" @dragend="dragged = null; overKey = null" :class="{ 'drop-target': overKey === i.key && dragged !== i.key, 'dragging': dragged === i.key }" @click="!deleted && emit('open', i.key)">
           <button v-if="i.children?.length" type="button" class="expander" :aria-expanded="(expandSubtasks !== collapsed.has(i.key))" :aria-label="`${(expandSubtasks !== collapsed.has(i.key)) ? '收合' : '展開'} ${i.key} 的子任務`" @click.stop="emit('toggle', i.key)">{{ (expandSubtasks !== collapsed.has(i.key)) ? '▾' : '▸' }}</button>
           <span v-else class="expander-slot" />
           <span class="key">{{ i.key }}</span>
@@ -68,22 +70,18 @@ const emit = defineEmits<{ open: [key: string]; toggle: [key: string]; label: [l
   </n-spin>
 </template>
 <style scoped>
-.sort-button { position: relative; display: flex; align-items: center; gap: 3px; min-width: 0; white-space: nowrap; border: 0; background: transparent; color: inherit; font: inherit; line-height: 20px; text-align: left; padding: 0; cursor: pointer; }
-.sort-arrow { display: block; flex: 0 0 12px; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
 .table-head .points { justify-content: flex-start; gap: 0; overflow: visible; }
 
-.sort-button:focus-visible { outline: 2px solid var(--iini-accent); outline-offset: 2px; }
 .row.drop-target { box-shadow: inset 0 2px var(--iini-accent); }
 .row.dragging { opacity: 0.45; }
 .rows-scroll { overflow-x: auto; }
 .rows { min-width: 1030px; }
 .rows--deleted :deep(.slot-sprint) { width: 206px; flex-basis: 206px; display: flex; align-items: center; gap: 8px; }
-.row { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 5px 8px; border-bottom: 1px solid var(--iini-border); cursor: grab; }
+.row { display: flex; align-items: center; gap: 8px; cursor: grab; }
 .row:active { cursor: grabbing; }
-.table-head { color: var(--iini-text-muted); font-size: 12px; cursor: default; background: var(--iini-sunken); }
+.row.table-head { cursor: default; }
 .table-head .key, .table-head .summary { color: inherit; font: inherit; }
 .restore { flex: 0 0 48px; }
-.row:hover { background: var(--iini-sunken); }
 .expander, .expander-slot { width: 18px; flex: 0 0 18px; }
 .expander { height: 22px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--iini-text-muted); font-size: 12px; cursor: pointer; }
 .expander:hover { background: var(--iini-sunken); color: var(--iini-text-strong); }

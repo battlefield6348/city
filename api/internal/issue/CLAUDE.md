@@ -31,3 +31,11 @@
 ## 與上層的關係
 
 由 `internal/server` 掛在 `/api/issues`（先掛 `auth.Middleware` 與 `auth.RequireWriter`），刪除與救回再掛 `auth.RequireAdmin`；依賴 `internal/user` 取登入者與檢查負責人。
+
+## 部署追蹤
+
+- `deployments.go` 掛載專案 environments CRUD、工單 deployments GET／PUT、deployment-tracking GET；只允許已完成的 Story／Task／Bug／Feature 選取同專案環境，子任務拒絕。
+- `handlers.go` 在父層／票種變更後清理跨專案勾選；有環境設定的 Epic 不能直接變成其他類型。migration 新增獨立環境、多對多紀錄與不需部署欄位；type=epic 清單 DTO 增加部署環境數量，其餘既有欄位保持原樣。
+- `deployments_test.go` 使用獨立 iini_test_deployment_tracking，涵蓋權限、跨專案、狀態、子任務與紀錄保留等規則。詳見 `docs/designs/2026-11-09-deployment-tracking.md`。
+
+- S112 補充：GET `/deployment-tracking` 以固定查詢數回傳各專案分區，GET `/:key/deployment-tracking` 回傳單一專案；PUT deployments 的 not_required 與環境互斥。`issues.deployment_not_required` 經第二支 migration 新增，重新開啟保留紀錄，API 仍限制只有已完成父工單能更新。

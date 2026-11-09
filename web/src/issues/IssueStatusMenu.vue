@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import './issueMenu.css';
 import { computed, h, ref } from 'vue';
 import IssueMenuTrigger from './IssueMenuTrigger.vue';
 import { NDropdown } from 'naive-ui';
@@ -62,14 +63,3 @@ function renderLabel(option: { key?: string | number }) {
   </n-dropdown>
   <status-tag v-else :status="status" />
 </template>
-
-
-
-<style>
-.issue-status-option .n-dropdown-option-body__label {
-  display: flex;
-  align-items: center;
-  height: 100%;
-  line-height: normal;
-}
-</style>

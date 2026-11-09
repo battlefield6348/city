@@ -62,7 +62,7 @@ const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
 const people = usePeopleStore();
-const { renderPersonLabel, renderPersonTag } = usePersonLabel();
+const { renderPersonLabel, renderPersonTag, assigneeFilterOptions: assigneeOptions } = usePersonLabel();
 const message = useMessage();
 
 const issues = ref<IssueSummary[]>([]);
@@ -84,7 +84,7 @@ const moreOptions = computed(() => [{ label: filters.deleted ? '離開已刪除�
 function onMoreSelect(key: string) {
   if (key === 'deleted') filters.deleted = !filters.deleted;
 }
-function toggleAssignee(id: number | 'none') {
+function toggleAssignee(id: number | 'me' | 'none') {
   filters.assignee = filters.assignee.includes(id) ? filters.assignee.filter((v) => v !== id) : [...filters.assignee, id];
 }
 const editing = ref<string | null>(null);
@@ -114,7 +114,7 @@ async function load() {
   try {
     await people.ensure();
     const validPeople = new Set(people.filterOptions.map((p) => p.value));
-    const validAssignees = filters.assignee.filter((v) => v === 'none' || validPeople.has(v));
+    const validAssignees = filters.assignee.filter((v) => v === 'none' || (v === 'me' ? auth.canEdit : validPeople.has(v)));
     if (validAssignees.length !== filters.assignee.length) {
       filters.assignee = validAssignees;
       return;
@@ -153,7 +153,6 @@ watch(() => [filters.includeDone, filters.epics], () => keepDone.clear(), { deep
 onMounted(load);
 onBeforeUnmount(() => { disposed = true; clearTimeout(timer); loadSeq++; });
 
-const assigneeOptions = computed(() => [{ label: '未指派', value: 'none' as const }, ...people.filterOptions]);
 // 「包含已完成」（預設不含）：有搜尋關鍵字、狀態選了 Done、只看已刪除時自動包含，不然找單會回「查無結果」。
 // 在畫面上過濾（API 照舊回全部），所以能算出「已隱藏 N 張已完成」。剛改成 Done 的單留在清單裡，等下次重新篩選才消失，不然一改狀態那一列就不見。
 const doneForced = computed(() => filters.q.trim() !== '' || filters.status.includes('done') || filters.deleted);
@@ -357,7 +356,7 @@ onBeforeUnmount(offChange);
         <n-select v-model:value="filters.labels" class="filter-select" aria-label="篩選標籤" :options="labelOptions" multiple clearable filterable placeholder="標籤" />
       </template>
       <template #shortcuts>
-        <n-button v-if="auth.canEdit && auth.user" size="small" :type="filters.assignee.includes(auth.user.id) ? 'primary' : 'default'" @click="toggleAssignee(auth.user.id)">指派給我</n-button>
+        <n-button v-if="auth.canEdit && auth.user" size="small" :type="filters.assignee.includes('me') ? 'primary' : 'default'" @click="toggleAssignee('me')">指派給我</n-button>
         <n-button size="small" :type="filters.assignee.includes('none') ? 'primary' : 'default'" @click="toggleAssignee('none')">未指派</n-button>
         <n-button size="small" quaternary :disabled="!canClear" @click="clearFilters">清除篩選</n-button>
         <n-button v-if="filters.deleted" size="small" type="warning" secondary @click="filters.deleted = false">正在看已刪除的單．離開</n-button>

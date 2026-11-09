@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import './issueMenu.css';
 import { ref, watch } from 'vue';
 import { NDropdown } from 'naive-ui';
 import { PRIORITY_LABELS, type IssuePriority } from '@/api/issues';

@@ -167,23 +167,24 @@ func (d *Date) Scan(src any) error {
 func (d Date) MarshalJSON() ([]byte, error) { return json.Marshal(d.Format(dateLayout)) }
 
 type Issue struct {
-	ID          int64
-	Number      int64 `gorm:"default:(-)"`
-	Type        Type
-	Status      Status
-	Priority    Priority
-	Summary     string
-	Description string
-	ParentID    *int64
-	AssigneeID  *int64
-	ReporterID  *int64
-	Labels      Labels
-	DueDate     *Date
-	SprintID    *int64
-	StoryPoints *float64
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	DeletedAt   *time.Time
+	DeploymentNotRequired bool
+	ID                    int64
+	Number                int64 `gorm:"default:(-)"`
+	Type                  Type
+	Status                Status
+	Priority              Priority
+	Summary               string
+	Description           string
+	ParentID              *int64
+	AssigneeID            *int64
+	ReporterID            *int64
+	Labels                Labels
+	DueDate               *Date
+	SprintID              *int64
+	StoryPoints           *float64
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
+	DeletedAt             *time.Time
 }
 
 type Link struct {
@@ -198,17 +199,18 @@ func (Link) TableName() string { return "issue_links" }
 
 // summaryJSON 是清單、子項目、關聯對象共用的精簡格式。
 type summaryJSON struct {
-	Key        string   `json:"key"`
-	Type       Type     `json:"type"`
-	Status     Status   `json:"status"`
-	Priority   Priority `json:"priority"`
-	Summary    string   `json:"summary"`
-	ParentKey  *string  `json:"parent_key"`
-	AssigneeID *int64   `json:"assignee_id"`
-	ReporterID *int64   `json:"reporter_id"`
-	Labels     Labels   `json:"labels"`
-	DueDate    *Date    `json:"due_date"`
-	SprintID   *int64   `json:"sprint_id"`
+	DeploymentEnvironmentCount *int64   `json:"deployment_environment_count,omitempty"`
+	Key                        string   `json:"key"`
+	Type                       Type     `json:"type"`
+	Status                     Status   `json:"status"`
+	Priority                   Priority `json:"priority"`
+	Summary                    string   `json:"summary"`
+	ParentKey                  *string  `json:"parent_key"`
+	AssigneeID                 *int64   `json:"assignee_id"`
+	ReporterID                 *int64   `json:"reporter_id"`
+	Labels                     Labels   `json:"labels"`
+	DueDate                    *Date    `json:"due_date"`
+	SprintID                   *int64   `json:"sprint_id"`
 	// 點數：NULL 代表還沒估；只有 Story / Task / Bug / Feature 會有
 	StoryPoints *float64 `json:"story_points"`
 	// 子項目數量只在清單回應裡有（看板卡片、城市樓層用）

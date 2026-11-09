@@ -21,6 +21,8 @@ var all = []*gormigrate.Migration{
 	allowSubtaskStoryPoints,
 	addUserColor,
 	createLabelColors,
+	createDeploymentTracking,
+	addDeploymentNotRequired,
 }
 
 // Run 套用尚未執行的 migration。

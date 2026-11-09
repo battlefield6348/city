@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import '@/components/workTable.css';
+import SortHeader from '@/components/SortHeader.vue';
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { NButton, NCheckbox, NDatePicker, NDrawer, NDrawerContent, NEmpty, NInput, NPopover, NSelect, NSpace, NSpin, NSwitch, NTag, useMessage, useThemeVars } from 'naive-ui';
@@ -49,7 +51,7 @@ const auth = useAuthStore();
 const people = usePeopleStore();
 // 自己建立、改名、改日期的 Sprint：詳情與新增單用的 Sprint 清單要跟著更新（自己造成的 realtime 通知會被擋掉；這頁自己會重抓，所以不廣播本地事件）
 const sprintStore = useSprintsStore();
-const { renderPersonLabel, renderPersonTag } = usePersonLabel();
+const { renderPersonLabel, renderPersonTag, assigneeFilterOptions: assigneeOptions } = usePersonLabel();
 const message = useMessage();
 // 「待確認」列左邊的邊線用主題的 warning 色（深色模式跟著換）
 const themeVars = useThemeVars();
@@ -240,11 +242,6 @@ function toggleAssignee(value: 'me' | 'none') {
 }
 const typeOptions = SPRINT_TYPES.map((t) => ({ label: TYPE_LABELS[t], value: t }));
 const statusOptions = toOptions(STATUS_LABELS);
-const assigneeOptions = computed(() => [
-  ...(auth.canEdit ? [{ label: '我的', value: 'me' as const }] : []),
-  { label: '未指派', value: 'none' as const },
-  ...people.filterOptions
-]);
 // 「待確認」排最前面（標籤選項、列上的標籤共用；列上太多會被截斷，排前面才不會被切掉）
 const confirmFirst = (a: string, b: string) => Number(b === NEEDS_CONFIRM) - Number(a === NEEDS_CONFIRM);
 // 標籤選項：各區塊裡的單用到的標籤（不含 Backlog 不顯示的已完成單）
@@ -559,11 +556,9 @@ onBeforeUnmount(offChange);
       <n-empty v-if="!sec.shown.length" size="small" :description="sec.issues.length ? '沒有符合的單' : '沒有單'" />
       <!-- 分區塊依子任務負責人重新歸組後一個區塊都沒有（例如篩「未指派」，符合的父單底下子任務都有人）：不要留白（S100） -->
       <n-empty v-else-if="groupAssignee && !sec.groups.length" size="small" description="符合的單分區塊後沒有工作項：子任務都不是篩選的負責人" data-testid="group-empty" />
-      <div v-if="sec.shown.length" class="row backlog-table-head">
+      <div v-if="sec.shown.length" class="row backlog-table-head work-table-row work-table-head">
         <span class="expander-slot" /><span v-if="auth.canEdit" class="checkbox-slot" />
-        <button v-for="col in sortColumns" :key="col.field" type="button" class="sort-column" :class="col.cls" @click="sortBy(col.field)">
-          <span>{{ col.label }}</span><svg viewBox="0 0 16 16" aria-hidden="true"><path v-if="sortField !== col.field || !descending" d="M5 12V3m-3 3 3-3 3 3" /><path v-if="sortField !== col.field || descending" d="M11 4v9m-3-3 3 3 3-3" /></svg>
-        </button>
+        <sort-header v-for="col in sortColumns" :key="col.field" :class="col.cls" :label="col.label" :field="col.field" :active="sortField" :descending="descending" @sort="sortBy" />
       </div>
       <template v-for="person in sec.groups" :key="person.id">
         <button v-if="groupAssignee" type="button" class="person-group-head" :aria-expanded="!collapsedPeople.has(`${sec.sprint?.id ?? 'backlog'}:${person.id}`)" @click="togglePerson(`${sec.sprint?.id ?? 'backlog'}:${person.id}`)">
@@ -574,7 +569,7 @@ onBeforeUnmount(offChange);
         <template v-if="!groupAssignee || !collapsedPeople.has(`${sec.sprint?.id ?? 'backlog'}:${person.id}`)">
             <template v-for="{ issue: i, kids, count, points } in person.rows" :key="i.key">
       <div
-        class="row"
+        class="row work-table-row"
         :class="{ 'row--confirm': needsConfirm(i.labels), 'row--draggable': auth.canEdit, 'row--done': i.status === 'done', 'row--drop-target': dropTarget === i.key && dragging !== i.key }"
         :data-key="i.key"
         @dragover.prevent="dropTarget = i.key"
@@ -701,10 +696,7 @@ onBeforeUnmount(offChange);
 </template>
 
 <style scoped>
-.backlog-table-head { background: var(--iini-sunken); color: var(--iini-text-muted); font-size: 12px; }
-.sort-column { display: flex; align-items: center; gap: 3px; position: relative; border: 0; padding: 0; background: transparent; color: inherit; font: inherit; line-height: 20px; text-align: left; white-space: nowrap; cursor: pointer; }
 .backlog-table-head .key, .backlog-table-head .summary { color: inherit; font: inherit; }
-.sort-column svg { display: block; flex: 0 0 12px; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
 .backlog-table-head .points { justify-content: flex-start; gap: 0; overflow: visible; }
 
 .priority-head { flex: 0 0 var(--iini-col-priority); }
@@ -744,11 +736,7 @@ onBeforeUnmount(offChange);
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 34px;
-  padding: 5px 8px;
-  border-bottom: 1px solid var(--iini-border);
 }
-.row:hover { background: var(--iini-sunken); }
 .row :deep(.n-base-selection-label),
 .row :deep(.n-base-selection-tags) { background-color: transparent; }
 .row :deep(.n-base-selection-label:hover) { background-color: var(--iini-sunken); }

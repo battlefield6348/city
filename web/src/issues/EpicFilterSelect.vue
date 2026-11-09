@@ -1,16 +1,23 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { NSelect } from 'naive-ui';
-import { epicOptions, type EpicRef } from './epicFilter';
+import { NSelect, type SelectProps } from 'naive-ui';
+import { epicOptions, NO_EPIC, type EpicRef } from './epicFilter';
 
-// 「專案」篩選的下拉（S76，單清單、Backlog、看板共用）：選項是目前的大型工作加「未分類」，多選。
-// 寬度用 class（`filter-select`，由 FilterBar 決定）；看板沒有 FilterBar，自己傳 style。
-const props = defineProps<{ epics: readonly EpicRef[] }>();
-const value = defineModel<string[]>('value', { required: true });
-const options = computed(() => epicOptions(props.epics));
+const props = defineProps<{ epics: readonly EpicRef[]; single?: boolean; renderLabel?: SelectProps['renderLabel'] }>();
+const value = defineModel<string[]>('value', { default: () => [] });
+const selected = defineModel<string | null>('selected', { default: null });
+const options = computed(() => epicOptions(props.epics).filter(o => !props.single || o.value !== NO_EPIC));
 </script>
 
 <template>
-  <n-select v-model:value="value" :options="options" multiple clearable filterable max-tag-count="responsive"
-    placeholder="專案（大型工作）" aria-label="篩選專案（大型工作）" data-testid="epic-filter" />
+  <n-select v-if="single" v-model:value="selected" :options="options" :render-label="renderLabel" clearable filterable
+    :consistent-menu-width="false" :menu-props="{ style: { width: 'min(420px, calc(100vw - 32px))' } }"
+    class="epic-filter-select" placeholder="專案（大型工作）" aria-label="選擇專案（大型工作）" data-testid="epic-filter" />
+  <n-select v-else v-model:value="value" :options="options" multiple clearable filterable max-tag-count="responsive"
+    :consistent-menu-width="false" :menu-props="{ style: { width: 'min(420px, calc(100vw - 32px))' } }"
+    class="epic-filter-select" placeholder="專案（大型工作）" aria-label="篩選專案（大型工作）" data-testid="epic-filter" />
 </template>
+
+<style>
+.epic-filter-select { width: 280px; }
+</style>

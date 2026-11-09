@@ -1,0 +1,18 @@
+/* 工單、Backlog 與部署追蹤共同使用的緊湊列；保留各頁原本的欄位與互動。 */
+.work-table-row {
+  min-height: 34px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--iini-border);
+}
+.work-table-row:hover { background: var(--iini-sunken); }
+.work-table-head {
+  color: var(--iini-text-muted);
+  font-size: 12px;
+  font-weight: 400;
+  cursor: default;
+  background: var(--iini-sunken);
+}
+.work-table-scroll { overflow-x: auto; }
+
+.work-table-row .n-base-selection-label,
+.work-table-row .n-base-selection-tags { background: transparent; }

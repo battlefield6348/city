@@ -26,7 +26,13 @@ import { useAuthStore } from '@/stores/auth';
 import { THEME_LABELS, useThemeStore } from '@/stores/theme';
 
 // 全站標籤（狀態、優先度、Sprint 狀態、標籤…所有 n-tag）用小圓角，參考 Notion 的選項標籤；預設 3px 偏方
-const themeOverrides: GlobalThemeOverrides = { Tag: { borderRadius: '5px' } };
+const themeOverrides: GlobalThemeOverrides = {
+  Tag: { borderRadius: '5px' },
+  Select: { peers: {
+    InternalSelection: { fontSizeMedium: '13px' },
+    InternalSelectMenu: { optionFontSizeMedium: '13px' }
+  } }
+};
 
 const auth = useAuthStore();
 const guideAnnouncement = useGuideAnnouncement();
@@ -76,6 +82,7 @@ watch(
               <router-link :to="{ name: 'board' }">看板</router-link>
               <router-link :to="{ name: 'backlog' }">Backlog</router-link>
               <router-link :to="{ name: 'issues' }">單</router-link>
+              <router-link :to="{ name: 'deployments' }">部署追蹤</router-link>
             </template>
           </nav>
           <div class="header-right">
