@@ -30,10 +30,6 @@ const playing = ref(false);
 const stage = ref<HTMLElement>();
 const pointer = ref({ x: 0, y: 0 });
 const menuPosition = ref({ x: 0, y: 0, width: 184 });
-// Bumped on every arrival so the click ring replays; look-only steps skip it.
-const pulse = ref(0);
-// The step that clicked; the ring belongs to that step only, so an old ring never reappears later.
-const pulseStep = ref(-1);
 // Controls react only after the pointer has clicked them (CLICK_AT after it starts moving):
 // a dropdown opens, a switch flips, an option lights up, a field gets focus. Look-only steps need no click.
 const CLICK_AT = 550;
@@ -206,8 +202,6 @@ async function locate(remeasure = false) {
   pointer.value = { x: r.left + Math.min(45, r.width / 2), y: r.top + r.height / 2 };
   visiblePointer.value = true;
   if (remeasure || reacted.value) return;
-  pulse.value++;
-  pulseStep.value = step.value;
   clearTimeout(reactTimer);
   reactTimer = setTimeout(() => {
     reacted.value = true;
@@ -510,7 +504,6 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
               <span v-else class="demo-muted">Backlog ⌄</span>
             </template>
           </div>
-          <span v-if="visiblePointer && pulseStep === step" :key="pulse" class="demo-click" :style="{ transform: `translate(${pointer.x - 9}px, ${pointer.y - 10}px)` }" />
           <svg v-if="visiblePointer" class="demo-pointer" :style="{ transform: `translate(${pointer.x}px, ${pointer.y}px)` }" width="26" height="32" viewBox="0 0 26 32">
             <path d="M3 2v23l6-5 5 10 5-3-5-9h9z" fill="var(--iini-text-strong)" stroke="var(--iini-card)" stroke-width="2" />
           </svg>
@@ -550,8 +543,6 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
 .demo-stage--drop-sprint :deep([data-demo-table="sprint"] .table-empty) { outline: 2px dashed var(--iini-accent); outline-offset: -2px; background: var(--iini-sunken); }
 .demo-stage--drop-before :deep([data-key="範例-001"]) { border-top: 2px solid var(--iini-accent); }
 .demo-stage--dragging :deep([data-key="範例-002"]), .demo-stage--dragging.demo-stage--sprint :deep([data-key="範例-001"]) { opacity: .45; }
-.demo-click { position: absolute; top: 0; left: 0; width: 24px; height: 24px; border-radius: 50%; background: var(--iini-accent); z-index: 2; pointer-events: none; opacity: 0; animation: demo-click 450ms ease-out 450ms; }
-@keyframes demo-click { from { opacity: .45; scale: .4; } to { opacity: 0; scale: 1.3; } }
 .demo-field-active :deep(.n-base-selection__border), .demo-field-active :deep(.n-input__border), .demo-field-active.n-input :deep(.n-input__border) { border-color: var(--iini-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--iini-accent) 20%, transparent); }
 .demo-trigger.demo-field-active { background: var(--iini-sunken); }
 .demo-pointer { position: absolute; top: 0; left: 0; z-index: 2; pointer-events: none; transition: transform 500ms ease; }
@@ -586,5 +577,5 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
 .demo-view-option { display: inline-flex; align-items: center; gap: 8px; }
 .demo-screen { animation: demo-screen-in 300ms ease-out; }
 @keyframes demo-screen-in { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .demo-pointer, .demo-drag-ghost { transition: none; } .demo-screen { animation: none; } .demo-click { display: none; } }
+@media (prefers-reduced-motion: reduce) { .demo-pointer, .demo-drag-ghost { transition: none; } .demo-screen { animation: none; } }
 </style>
