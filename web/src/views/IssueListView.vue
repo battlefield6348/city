@@ -8,6 +8,7 @@ import {
   NDropdown,
   NInput,
   NPagination,
+  NPopover,
   NSelect,
   NSwitch,
   useMessage
@@ -36,6 +37,8 @@ import SubtaskAssigneeSwitch from '@/sprints/SubtaskAssigneeSwitch.vue';
 import { parseAssigneePrefs } from '@/sprints/assigneePrefs';
 import { matchesAssigneeDeep } from '@/sprints/filter';
 import { localToday } from '@/issues/dueDate';
+import SortingTour from '@/components/SortingTour.vue';
+import { compareField, moveBefore } from '@/issues/personalOrder';
 import IssueListRows from '@/issues/IssueListRows.vue';
 import EpicFilterSelect from '@/issues/EpicFilterSelect.vue';
 import { matchesEpic, pruneEpics } from '@/issues/epicFilter';
@@ -203,11 +206,51 @@ function onUpdated(updated: IssueDetail) {
 const { grouped, collapsed, toggle: toggleGroup } = useGroupPrefs('iini.issues');
 // 「只看已刪除」不分區塊：已刪除的單不多，而且已刪除的大型工作開不了（使用者決定）
 const showGroups = computed(() => grouped.value && !filters.deleted);
+const orderPrefs = useFilterPrefs('issue-order', () => auth.user?.id, (raw) => {
+  const v = raw as { keys?: unknown } | null;
+  return { keys: Array.isArray(v?.keys) ? v.keys.filter((k): k is string => typeof k === 'string') : [] as string[] };
+});
+const sortingTour = ref<InstanceType<typeof SortingTour>>();
+const tourSteps = [
+  { target: '.table-head', title: '點欄位，換個排序', text: '點欄位名稱切換升冪、降冪；再點一次就回到你的排列。' },
+  { target: '.row[data-key]', title: '排成你習慣的順序', text: '按住工單整列，拖到另一張單前面。子任務會跟著父工單，排列只記在你的這個瀏覽器。' },
+  { target: '[data-sort-menu="issues"]', title: '想重來，隨時都可以', text: '在排序選單恢復預設、回到上次自訂排序，也能重看教學。' }
+];
+const sortField = ref('');
+const descending = ref(false);
+function sortBy(field: string) {
+  if (sortField.value === field && descending.value) { sortField.value = ''; descending.value = false; }
+  else if (sortField.value === field) descending.value = true;
+  else { sortField.value = field; descending.value = false; }
+  pages.clear();
+}
+function ordered(rows: IssueRow[]): IssueRow[] {
+  const ranks = new Map(orderPrefs.keys.map((key, index) => [key, index]));
+  return rows.map(i => ({ ...i, children: i.children ? ordered(i.children) : undefined })).sort((a, b) => {
+    if (!sortField.value) return (ranks.get(a.key) ?? Infinity) - (ranks.get(b.key) ?? Infinity) || 0;
+    return compareField(a, b, sortField.value, descending.value, id => people.nameOf(id));
+  });
+}
+function resetOrder() {
+  orderPrefs.keys = [];
+  sortField.value = '';
+  descending.value = false;
+  pages.clear();
+}
+function reorder(from: string, to: string) {
+  const rows = showGroups.value ? groups.value.flatMap(g => g.rows) : flatRows.value;
+  const keys = rows.map(i => i.key);
+  if (from === to || !keys.includes(from) || !keys.includes(to)) return;
+  const reordered = moveBefore(keys, [from], to);
+  orderPrefs.keys = [...reordered, ...orderPrefs.keys.filter(k => !keys.includes(k))];
+  sortField.value = '';
+  descending.value = false;
+}
 const groups = computed(() =>
-  groupByEpic(shownIssues.value, epics.value).map((g) => ({ ...g, id: groupId(g.key), rows: nestSubtasks(g.items, g.key) }))
+  groupByEpic(shownIssues.value, epics.value).map((g) => ({ ...g, id: groupId(g.key), rows: ordered(nestSubtasks(g.items, g.key)) }))
 );
 // 不分區塊時也一樣：子任務掛在父單底下、排序跟 Backlog 一樣（S101）
-const flatRows = computed(() => nestSubtasks(shownIssues.value));
+const flatRows = computed(() => ordered(nestSubtasks(shownIssues.value)));
 // 子任務預設展開；開關切換時清除逐張操作，重新進入恢復預設
 const collapsedParents = reactive(new Set<string>());
 watch(expandSubtasks, () => collapsedParents.clear());
@@ -345,6 +388,14 @@ onBeforeUnmount(offChange);
             展開子任務
           </label>
           <subtask-assignee-switch v-model:value="assigneePrefs.includeSubtasks" :selected="filters.assignee" />
+          <n-popover trigger="click" placement="bottom-end">
+            <template #trigger><n-button size="small" quaternary aria-label="排序選項" data-sort-menu="issues">⇅ 排序</n-button></template>
+            <div class="sort-help">
+              <n-button v-if="sortField && orderPrefs.keys.length" size="small" @click="sortField = ''">回到上次自訂排序</n-button>
+              <n-button size="small" :disabled="!sortField && !orderPrefs.keys.length" @click="resetOrder">恢復預設排序</n-button>
+              <n-button size="small" quaternary @click="sortingTour?.start()">排序教學</n-button>
+            </div>
+          </n-popover>
         </view-options>
         <n-dropdown v-if="auth.isAdmin" trigger="click" placement="bottom-end" :options="moreOptions" @select="onMoreSelect">
           <n-button size="small" quaternary aria-label="更多" data-testid="more-menu">⋯</n-button>
@@ -381,6 +432,7 @@ onBeforeUnmount(offChange);
           />
         </div>
       <issue-list-rows v-if="!collapsed.has(g.id)"
+        :sort-field="sortField" :descending="descending" @sort="sortBy" @reorder="reorder"
         :rows="pageRows(g.id, g.rows, GROUP_PAGE)" :collapsed="collapsedParents" :expand-subtasks="expandSubtasks" :today="today" :deleted="filters.deleted" :loading="loading"
         @open="open" @toggle="toggleParent" @label="(label) => { if (!filters.labels.includes(label)) filters.labels.push(label); }"
       >
@@ -404,6 +456,7 @@ onBeforeUnmount(offChange);
         />
       </div>
       <issue-list-rows
+        :sort-field="sortField" :descending="descending" @sort="sortBy" @reorder="reorder"
         :rows="pageRows(FLAT_ID, flatRows, FLAT_PAGE)" :collapsed="collapsedParents" :expand-subtasks="expandSubtasks" :today="today" :deleted="filters.deleted" :loading="loading"
         @open="open" @toggle="toggleParent" @label="(label) => { if (!filters.labels.includes(label)) filters.labels.push(label); }"
       >
@@ -416,6 +469,7 @@ onBeforeUnmount(offChange);
     </template>
   </div>
 
+  <sorting-tour ref="sortingTour" scope="issues" :user-id="auth.user?.id" :ready="!loading && issues.length > 0" :steps="tourSteps" />
   <n-drawer :show="!!openKey" :width="560" @update:show="(v: boolean) => !v && close()">
     <n-drawer-content closable>
       <template #header><issue-drawer-header v-if="openKey" :issue-key="openKey" /></template>
@@ -438,6 +492,9 @@ onBeforeUnmount(offChange);
 .hidden-done { padding: 0; border: 0; background: none; color: var(--iini-accent); font: inherit; cursor: pointer; }
 .hidden-done:hover { text-decoration: underline; }
 .mobile-table-hint { display: none; }
+.sort-help { display: flex; flex-direction: column; align-items: stretch; gap: 8px; max-width: 280px; }
+.sort-help p { margin: 0; font-size: 13px; }
+.sort-help-note { color: var(--iini-text-muted); }
 .count {
   color: var(--iini-text-muted);
   font-size: 13px;

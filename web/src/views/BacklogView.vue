@@ -10,6 +10,8 @@ import { STATUS_LABELS, TYPE_LABELS, hasStoryPoints, toOptions, type IssueDetail
 import { BACKLOG, SPRINT_TYPES, toSprintId, type Sprint } from '@/api/sprints';
 import EditablePoints from '@/issues/EditablePoints.vue';
 import IssueAssigneeSelect from '@/issues/IssueAssigneeSelect.vue';
+import SortingTour from '@/components/SortingTour.vue';
+import { compareField, moveBefore } from '@/issues/personalOrder';
 import { liftDrag } from '@/issues/liftDrag';
 import IssueCreateModal from '@/issues/IssueCreateModal.vue';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
@@ -130,8 +132,55 @@ async function load(quiet = false) {
 }
 onMounted(load);
 
-// 區塊內的排序見 sprints/order.ts（優先度高到低、同優先度由舊到新，Sprint 區塊的已完成沉底；尚未支援手動排序）
+// 預設依 sprints/order.ts；個人欄位排序與自訂排列只存在本機，不改團隊排程。
 // 停在已結束 Sprint 裡的單也算 Backlog（使用者決定），所以判斷「不在任何進行中／未開始的 Sprint」
+const sortingTour = ref<InstanceType<typeof SortingTour>>();
+const tourSteps = [
+  { target: '.backlog-table-head', title: '點欄位，換個排序', text: '點欄位名稱切換升冪、降冪。排序只套用在你的畫面。' },
+  { target: '.section .row[data-key]', title: '同一區塊內，自由排列', text: '按住整列拖到同一區塊的另一張單前面，就能儲存你的自訂順序。子任務跟著父工單。' },
+  { target: '.section-head', title: '跨 Sprint 是調整團隊排程', text: '把工單拖到另一個 Sprint 或 Backlog，會修改工單的 Sprint，其他人也會看到。' },
+  { target: '[data-sort-menu="backlog"]', title: '隨時恢復原本順序', text: '在排序選單恢復預設、回到上次自訂排序，也能重看教學。' }
+];
+const sortPrefs = useFilterPrefs('backlog-order', () => auth.user?.id, (raw) => {
+  const v = raw as { keys?: unknown } | null;
+  return { keys: Array.isArray(v?.keys) ? v.keys.filter((k): k is string => typeof k === 'string') : [] as string[] };
+});
+const sortField = ref('');
+const descending = ref(false);
+const sortColumns = [
+  { field: 'key', label: '單號', cls: 'key' }, { field: 'type', label: '類型', cls: 'row-type' },
+  { field: 'summary', label: '標題', cls: 'summary' }, { field: 'priority', label: '優先度', cls: 'priority-head' },
+  { field: 'status', label: '狀態', cls: 'status' }, { field: 'story_points', label: '點數', cls: 'points' },
+  { field: 'assignee_id', label: '負責人', cls: 'assignee-head' }, { field: 'sprint_id', label: 'Sprint', cls: 'row-sprint' }
+];
+function sortBy(field: string) {
+  if (sortField.value === field && descending.value) { sortField.value = ''; descending.value = false; }
+  else if (sortField.value === field) descending.value = true;
+  else { sortField.value = field; descending.value = false; }
+}
+function personalOrder(items: IssueSummary[]) {
+  const ranks = new Map(sortPrefs.keys.map((key, index) => [key, index]));
+  return [...items].sort((a, b) => sortField.value ? compareField(a, b, sortField.value, descending.value, id => people.nameOf(id)) : (ranks.get(a.key) ?? Infinity) - (ranks.get(b.key) ?? Infinity) || 0);
+}
+function resetOrder() { sortPrefs.keys = []; sortField.value = ''; descending.value = false; }
+const dropTarget = ref<string | null>(null);
+function dropRow(event: DragEvent, target: IssueSummary, sectionId: number | null) {
+  const from = issues.value.find(i => i.key === dragging.value);
+  if (!from || !auth.canEdit) return;
+  const sameSection = (i: IssueSummary) => sectionId === null ? inBacklog(i) : i.sprint_id === sectionId;
+  if (!sameSection(from)) return; // Let the section handler move to another Sprint.
+  event.stopPropagation();
+  const section = sections.value.find(s => (s.sprint?.id ?? null) === sectionId);
+  if (section) {
+    const keys = section.shown.map(i => i.key);
+    const moving = visibleSelected.value.has(from.key) ? [...visibleSelected.value] : [from.key];
+    if (moving.includes(target.key)) { dragging.value = null; overSection.value = null; dropTarget.value = null; return; }
+    const ordered = moveBefore(keys, moving, target.key);
+    sortPrefs.keys = [...ordered, ...sortPrefs.keys.filter(k => !keys.includes(k))];
+    sortField.value = ''; descending.value = false;
+  }
+  dragging.value = null; overSection.value = null; dropTarget.value = null;
+}
 const openSprintIds = computed(() => new Set(sprints.value.map((s) => s.id)));
 const inBacklog = (i: IssueSummary) => i.sprint_id === null || !openSprintIds.value.has(i.sprint_id);
 // 篩選（前端過濾）：區塊標題的張數、點數維持整個區塊的（跟看板一樣），篩選中另外顯示符合幾張
@@ -162,8 +211,9 @@ function personGroups(items: IssueSummary[]) {
     append(owned, parent);
     if (!groups.has(parent.assignee_id)) groups.set(parent.assignee_id, []);
   }
+  const ranks = new Map(personalOrder(items).map((i, n) => [i.key, n]));
   return [...groups].sort(([a], [b]) => a === null ? 1 : b === null ? -1 : people.nameOf(a).localeCompare(people.nameOf(b)))
-    .map(([id, rows]) => ({ id: String(id ?? 'none'), name: people.nameOf(id), items: rows, rows: withParents(rows, items, owned.get(id), workChildren.value), points: sumPoints(rows), unestimated: rows.filter(i => i.story_points == null).length }));
+    .map(([id, rows]) => ({ id: String(id ?? 'none'), name: people.nameOf(id), items: rows, rows: withParents(rows, items, owned.get(id), workChildren.value).sort((a, b) => (ranks.get(a.issue.key) ?? Infinity) - (ranks.get(b.issue.key) ?? Infinity) || 0), points: sumPoints(rows), unestimated: rows.filter(i => i.story_points == null).length }));
 }
 // 分組時 Story 底下這個人的子任務跟「展開子任務」開關走；一張一張點過的記在這（key：區塊:人:單號），切開關時清掉
 const toggledKids = reactive(new Set<string>());
@@ -223,7 +273,7 @@ const sections = computed(() =>
   ].map((sec) => ({
     ...sec,
     points: sumPoints(sec.issues),
-    shown: sec.issues.filter((i) => matchesFilter(i, filter, auth.user?.id ?? null, assigneePrefs.includeSubtasks))
+    shown: personalOrder(sec.issues.filter((i) => matchesFilter(i, filter, auth.user?.id ?? null, assigneePrefs.includeSubtasks)))
   })).map((sec) => ({ ...sec, groups: personGroups(sec.shown) })) // 分區塊結果每區只算一次（S100，模板的空白提示與列表共用；模板不要再呼叫 personGroups）
 );
 
@@ -265,6 +315,7 @@ function startDrag(e: DragEvent, key: string) {
 }
 function drop(sprintId: number | null) {
   overSection.value = null;
+  dropTarget.value = null;
   const key = dragging.value;
   dragging.value = null;
   if (!key) return;
@@ -434,6 +485,14 @@ onBeforeUnmount(offChange);
             展開子任務
           </label>
           <subtask-assignee-switch v-model:value="assigneePrefs.includeSubtasks" :selected="filter.assignee" />
+          <n-popover trigger="click" placement="bottom-end">
+            <template #trigger><n-button size="small" quaternary data-sort-menu="backlog">⇅ 排序</n-button></template>
+            <div class="sort-actions">
+              <n-button v-if="sortField && sortPrefs.keys.length" size="small" @click="sortField = ''">回到上次自訂排序</n-button>
+              <n-button size="small" :disabled="!sortField && !sortPrefs.keys.length" @click="resetOrder">恢復預設排序</n-button>
+              <n-button size="small" quaternary @click="sortingTour?.start()">排序教學</n-button>
+            </div>
+          </n-popover>
         </view-options>
       </template>
     </filter-bar>
@@ -514,6 +573,12 @@ onBeforeUnmount(offChange);
       <n-empty v-if="!sec.shown.length" size="small" :description="sec.issues.length ? '沒有符合的單' : '沒有單'" />
       <!-- 分區塊依子任務負責人重新歸組後一個區塊都沒有（例如篩「未指派」，符合的父單底下子任務都有人）：不要留白（S100） -->
       <n-empty v-else-if="groupAssignee && !sec.groups.length" size="small" description="符合的單分區塊後沒有工作項：子任務都不是篩選的負責人" data-testid="group-empty" />
+      <div v-if="sec.shown.length" class="row backlog-table-head">
+        <span class="expander-slot" /><span v-if="auth.canEdit" class="checkbox-slot" />
+        <button v-for="col in sortColumns" :key="col.field" type="button" class="sort-column" :class="col.cls" @click="sortBy(col.field)">
+          <span>{{ col.label }}</span><svg viewBox="0 0 16 16" aria-hidden="true"><path v-if="sortField !== col.field || !descending" d="M5 12V3m-3 3 3-3 3 3" /><path v-if="sortField !== col.field || descending" d="M11 4v9m-3-3 3 3 3-3" /></svg>
+        </button>
+      </div>
       <template v-for="person in sec.groups" :key="person.id">
         <button v-if="groupAssignee" type="button" class="person-group-head" :aria-expanded="!collapsedPeople.has(`${sec.sprint?.id ?? 'backlog'}:${person.id}`)" @click="togglePerson(`${sec.sprint?.id ?? 'backlog'}:${person.id}`)">
           <span aria-hidden="true">{{ collapsedPeople.has(`${sec.sprint?.id ?? 'backlog'}:${person.id}`) ? '▸' : '▾' }}</span>
@@ -524,11 +589,14 @@ onBeforeUnmount(offChange);
             <template v-for="{ issue: i, kids, count, points } in person.rows" :key="i.key">
       <div
         class="row"
-        :class="{ 'row--confirm': needsConfirm(i.labels), 'row--draggable': auth.canEdit, 'row--done': i.status === 'done' }"
+        :class="{ 'row--confirm': needsConfirm(i.labels), 'row--draggable': auth.canEdit, 'row--done': i.status === 'done', 'row--drop-target': dropTarget === i.key && dragging !== i.key }"
         :data-key="i.key"
+        @dragover.prevent="dropTarget = i.key"
+        @dragleave="dropTarget = null"
+        @drop.prevent="dropRow($event, i, sec.sprint?.id ?? null)"
         :draggable="auth.canEdit && i.type !== 'subtask' && !savingRows.has(i.key)"
         @dragstart="(e: DragEvent) => startDrag(e, i.key)"
-        @dragend="dragging = overSection = null"
+        @dragend="dragging = overSection = null; dropTarget = null"
       >
         <button
           v-if="i.children_total"
@@ -638,6 +706,7 @@ onBeforeUnmount(offChange);
     <issue-create-modal v-model:show="showCreate" @created="() => load()" />
   </n-spin>
 
+  <sorting-tour ref="sortingTour" scope="backlog" :user-id="auth.user?.id" :ready="!loading && issues.length > 0" :steps="tourSteps" />
   <n-drawer :show="!!openKey" :width="560" @update:show="(v: boolean) => !v && close()">
     <n-drawer-content closable>
       <template #header><issue-drawer-header v-if="openKey" :issue-key="openKey" /></template>
@@ -647,6 +716,18 @@ onBeforeUnmount(offChange);
 </template>
 
 <style scoped>
+.sort-actions { display: flex; flex-direction: column; gap: 8px; }
+.backlog-table-head { background: var(--iini-sunken); color: var(--iini-text-muted); font-size: 12px; }
+.sort-column { display: flex; align-items: center; gap: 3px; position: relative; border: 0; padding: 0; background: transparent; color: inherit; font: inherit; line-height: 20px; text-align: left; white-space: nowrap; cursor: pointer; }
+.backlog-table-head .key, .backlog-table-head .summary { color: inherit; font: inherit; }
+.sort-column svg { display: block; flex: 0 0 12px; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
+.backlog-table-head .points { justify-content: flex-start; gap: 0; overflow: visible; }
+
+.priority-head { flex: 0 0 var(--iini-col-priority); }
+.assignee-head { flex: 0 0 140px; }
+.checkbox-slot { flex: 0 0 16px; }
+.row.row--drop-target { border-top: 2px solid var(--iini-accent); }
+
 /* 展開鈕：每列最左邊固定留一欄（沒有子任務的列放空位），各列的欄位才會對齊 */
 .expander, .expander-slot { width: 18px; flex: 0 0 18px; }
 .expander { height: 22px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--iini-text-muted); font-size: 12px; cursor: pointer; }
