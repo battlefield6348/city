@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorkExamples from './WorkExamples.vue';
 import { computed } from 'vue';
 import { NCollapse, NCollapseItem } from 'naive-ui';
 import type { IssueType } from '@/api/issues';
@@ -12,7 +13,7 @@ const help = computed(() => ISSUE_HELP[props.type]);
     <n-collapse v-if="mode !== 'choice'" :default-expanded-names="expanded ? ['writing'] : []">
       <n-collapse-item title="怎麼寫？看提示與範例" name="writing">
         <ul><li v-for="question in help.questions" :key="question">{{ question }}</li></ul>
-        <p><strong>例如：</strong>{{ help.example }}</p>
+        <work-examples :type="type" />
         <p>{{ parentHelp(type) }}</p>
         <p v-if="type === 'feature'">{{ FEATURE_NOTE }}</p>
         <router-link :to="{ name: 'guide-article', params: { article: 'types' } }" target="_blank" rel="noopener">查看完整工作指南（另開分頁）</router-link>

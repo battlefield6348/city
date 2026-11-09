@@ -1,3 +1,4 @@
+import { examplesSearchText } from './workExamples';
 import { ISSUE_HELP, ISSUE_TYPE_ORDER } from './issueTypes';
 import { TYPE_LABELS } from '@/api/issues';
 export interface GuideArticle { id: string; category: string; title: string; summary: string; body: string }
@@ -107,21 +108,15 @@ Story、Task、Bug、Feature 可以直接排入 Sprint；大型工作及子任�
 **Backlog 跨 Sprint 拖曳會修改團隊排程，其他人也會看到。** 同區塊內拖曳才是個人排序。改過排序後，表格右上角會出現「恢復預設排序」，按下就能回到原本順序。
 
 管理員可以建立、開始、結束 Sprint 及修改 Sprint 日期；成員可以改 Sprint 名稱與目標。` },
-  { id: 'examples', category: '參考與查詢', title: '不同工作，可以怎麼開票？', summary: '設計、開發、維運、文件與研究都適用。', body: `## 團隊建議：以下是範例，不是固定配對
-| 情境 | 可以怎麼表達 | 怎樣確認成果 |
-| --- | --- | --- |
-| 介面與體驗改善 | Story：讓第一次使用的人能看懂付款步驟 | 使用者可以找到下一步，錯誤時知道如何處理 |
-| 前端功能 | Story：讓會員可以篩選自己的訂單 | 條件可以組合、清除，沒有結果時有提示 |
-| 後端功能 | Story：讓合作服務能安全查詢訂單狀態 | 正確權限可查詢，無權限時有清楚回應 |
-| 維運與環境 | Task：建立測試環境及還原步驟 | 團隊照文件可完成部署及還原 |
-| 跨職能合作 | Story：完成會員重新設定密碼流程 | 頁面、寄信與錯誤情境都經過確認 |
-| 文件 | Task：更新服務交接文件 | 包含啟動方式、聯絡窗口與常見故障處理 |
-| 研究 | Task：比較三種通知方式並提出建議 | 有比較依據、限制及下一步建議 |
-| 缺陷修正 | Bug：手機按送出後沒有回應 | 原重現步驟已正常，其他尺寸也能送出 |
+  { id: 'examples', category: '參考與查詢', title: '我的工作，可以怎麼開票？', summary: 'UI/UX、前端、後端、維運、PM、QA、文件研究與跨職能合作。', body: `## 先選一個你熟悉的面向
+下面每個例子都寫出工單標題、要做的事，以及怎樣算完成。你可以對照自己的工作，再調整內容，不必照抄。
 
-選類型時看「要追蹤的是什麼」，不是看「誰來做」。同一個成果可能需要不同職務合作。
+## 同一個面向，也會用到不同票種
+例如 QA 可以開 Task 整理測試情境，也可以開 Bug 記錄發現的問題；PM 可以開 Task 整理上線範圍，也可以提出讓團隊更容易掌握進度的 Story。票種看工作目的，不看職稱。
 
-[需要更多撰寫提示？](/guide/writing)` },
+大型工作（Epic）在我們團隊代表專案。同一個專案可以包含各面向的工作，不用替每個職務各建一個大型工作。
+
+Feature 的例子僅供團隊決定採用這個票種時參考，不代表它與 Story 已有固定分界。` },
   { id: 'faq', category: '參考與查詢', title: '常見問題', summary: '不知道怎麼選、怎麼拆，或找不到操作入口時看這裡。', body: `## 大型工作是拿來做什麼的？
 團隊用大型工作（Epic）區分專案。要把工作放進某個專案時，將父層設成該專案的大型工作。系統的「專案」篩選也使用這個關係。
 
@@ -148,5 +143,5 @@ Story、Task、Bug、Feature 可以直接排入 Sprint；大型工作及子任�
 ];
 export function articleSearchText(article: GuideArticle): string {
   const types = article.id === 'types' ? ISSUE_TYPE_ORDER.map(t => `${TYPE_LABELS[t]} ${ISSUE_HELP[t].meaning} ${ISSUE_HELP[t].example} ${ISSUE_HELP[t].questions.join(' ')}`).join(' ') : '';
-  return `${article.title} ${article.summary} ${article.category} ${article.body} ${types}`;
+  return `${article.title} ${article.summary} ${article.category} ${article.body} ${types} ${article.id === 'types' || article.id === 'examples' ? examplesSearchText() : ''}`;
 }

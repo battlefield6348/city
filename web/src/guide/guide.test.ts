@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
+import { WORK_AREAS, workExample, type WorkArea } from './workExamples';
 import { articles } from './articles';
 import { searchArticles } from './search';
 import { ISSUE_HELP, ISSUE_TYPE_ORDER, parentHelp } from './issueTypes';
@@ -18,6 +19,20 @@ describe('工作指南與開票提示', () => {
     }
     expect(parentHelp('subtask')).toContain('必須');
     expect(parentHelp('epic')).toContain('不能');
+  });
+  it('各工作面向都有可交付與可確認的例子，PM／QA 的內容也能搜尋', () => {
+    for (const area of Object.keys(WORK_AREAS) as WorkArea[]) {
+      for (const type of ISSUE_TYPE_ORDER) {
+        const example = workExample(area, type);
+        expect(example.title).toBeTruthy();
+        expect(example.work).toBeTruthy();
+        expect(example.done).toBeTruthy();
+        if (type === 'subtask') expect(example.parent).toBeTruthy();
+      }
+    }
+    expect(searchArticles('上線範圍').some(a => a.id === 'examples')).toBe(true);
+    expect(searchArticles('訂單消失').some(a => a.id === 'types')).toBe(true);
+    expect(workExample('qa', 'epic')).toEqual(workExample('pm', 'epic'));
   });
   it('能用正文與共用票種內容搜尋，並與分類一起篩選', () => {
     expect(searchArticles('電子郵件').some(a => a.id === 'types')).toBe(true);

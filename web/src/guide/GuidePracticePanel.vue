@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorkExamples from './WorkExamples.vue';
 import { computed, ref, watch } from 'vue';
 import { NButton, NInput, NSelect } from 'naive-ui';
 import { TYPE_LABELS, STATUS_LABELS, toOptions, type IssueType } from '@/api/issues';
@@ -23,7 +24,7 @@ function create() {
     <strong>練習區 · 內容不會送出</strong>
     <template v-if="kind === 'types' || kind === 'create'">
       <label>工單類型<n-select :to="false" v-model:value="type" :options="toOptions(TYPE_LABELS)" aria-label="練習工單類型" /></label>
-      <p>{{ help.meaning }}</p><p v-if="kind === 'types'" class="practice-example">例如：{{ help.example }}</p>
+      <p>{{ help.meaning }}</p><work-examples v-if="kind === 'types'" :type="type" />
       <ul v-if="kind === 'types'"><li v-for="question in help.questions" :key="question">{{ question }}</li></ul>
       <p v-if="type === 'feature'">{{ FEATURE_NOTE }}</p>
       <template v-if="kind === 'create'">
