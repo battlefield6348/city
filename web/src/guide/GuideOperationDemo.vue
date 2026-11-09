@@ -78,7 +78,8 @@ const stageClass = computed(() => ({
 }));
 
 const rowTitles: Record<string, string> = { '範例-002': '確認操作步驟', '範例-003': '更新說明截圖', '範例-004': '修正付款失敗的提示' };
-function rowTitle(key: string) { return key === '範例-001' ? title.value : rowTitles[key] ?? title.value; }
+// 範例-001 是每個示範的主角，用示範自己的標題；其他列用固定的範例標題
+function rowTitle(key: string) { return rowTitles[key] ?? title.value; }
 const rowPoints: Record<string, number> = { '範例-001': 3, '範例-002': 2, '範例-003': 1 };
 function rowPoint(key: string) { return rowPoints[key] ?? null; }
 const assigneeLabel = computed(() => current.value.assignee || (props.demo === 'drag-order' ? '我（範例）' : '未指派'));
@@ -452,13 +453,14 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
               </page-heading>
               <filter-bar>
                 <template #fields>
-                  <n-input :value="typed('query', current.query || '')" :class="fieldClass('search')" :placeholder="pageKind === 'deployments' ? '搜尋單號或標題' : '搜尋標題或單號'" class="filter-search" data-demo-target="search" />
+                  <n-input :value="typed('query', current.query || '')" :class="fieldClass('search')" :placeholder="pageKind === 'deployments' ? '搜尋單號或標題' : '搜尋標題或單號'" class="filter-search" :disabled="needsProject" data-demo-target="search" />
                   <n-select :value="current.project ? 'demo' : null" :options="[{ value: 'demo', label: '會員服務專案' }]" placeholder="專案（Epic）" class="filter-select" :class="fieldClass('project')" :to="false" data-demo-target="project" />
-                  <n-select :value="null" :options="[]" :placeholder="pageKind === 'deployments' ? '部署環境（可多選）' : '狀態'" class="filter-select" :to="false" />
+                  <n-select :value="null" :options="[]" :placeholder="pageKind === 'deployments' ? '部署環境（可多選）' : '狀態'" class="filter-select" :disabled="needsProject" :to="false" />
                 </template>
                 <template #shortcuts>
-                  <n-button size="small">指派給我</n-button>
-                  <n-button size="small">未指派</n-button>
+                  <!-- 對照表還沒選專案時，真實頁面的篩選與快捷鍵都停用 -->
+                  <n-button size="small" :disabled="needsProject">指派給我</n-button>
+                  <n-button size="small" :disabled="needsProject">未指派</n-button>
                   <n-button size="small" quaternary data-demo-target="clear">清除篩選</n-button>
                 </template>
                 <template #view>
@@ -508,7 +510,7 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
                     <points-badge v-else-if="column.key === 'points'" :points="rowPoint(row.key)" />
                     <person-label v-else-if="column.key === 'assignee' && pageKind === 'deployments'" :person-id="null" :label="assigneeLabel" />
                     <span v-else-if="column.key === 'assignee'" class="demo-trigger" :class="fieldClass('row-assignee')" data-demo-target="row-assignee"><person-label :person-id="null" :label="assigneeLabel" /><span class="demo-muted">⌄</span></span>
-                    <span v-else-if="column.key.startsWith('env-')" class="demo-env-cell">
+                    <span v-else-if="column.key.startsWith('env-')">
                       <span v-if="envChecked(row.key, column.key) && row.key === '範例-001'" class="demo-check" data-demo-target="matrix-check"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="m4 10 4 4 8-9" /></svg></span>
                       <span v-else-if="envChecked(row.key, column.key)" class="demo-check"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="m4 10 4 4 8-9" /></svg></span>
                       <span v-else-if="row.key === '範例-001'" class="demo-muted" data-demo-target="matrix-empty">—</span>
@@ -623,7 +625,7 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
 .demo-window { width: 480px; max-width: calc(100% - 32px); margin: 0 auto; }
 .demo-description { overflow-wrap: anywhere; min-width: 0; }
 .demo-matrix-empty { margin-top: 48px; }
-.demo-matrix-stats { margin: 16px 0 8px; }
+.demo-matrix-stats { margin: 16px 0 8px; text-align: right; } /* 真實頁面的張數靠右（.deployment-table-tools） */
 .demo-check { display: inline-flex; color: var(--iini-accent); vertical-align: middle; }
 .demo-attachments { position: relative; border-radius: 6px; }
 .demo-attachments--dropping { outline: 2px dashed var(--iini-accent); outline-offset: 4px; }
