@@ -17,8 +17,10 @@ import StatusTag from '@/issues/StatusTag.vue';
 import PersonLabel from '@/issues/PersonLabel.vue';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
 import WorkTable from '@/components/WorkTable.vue';
-import { operationDemos, PASTED_IMAGE, type OperationDemoID } from './operationDemos';
+import { operationDemos, DRAFT_FILE, PASTED_IMAGE, type OperationDemoID } from './operationDemos';
 import { renderMarkdown } from '@/issues/markdown';
+import { attachmentMarkdown } from '@/issues/attachments';
+import { uploadingHolder } from '@/issues/useAttachmentInsert';
 
 // The controls only change this simulated screen; no API client is used.
 const props = defineProps<{ demo: OperationDemoID }>();
@@ -140,12 +142,11 @@ const description = [
 ].join('\n');
 const descriptionHtml = renderMarkdown(description);
 // 貼上截圖：跟真實的 useAttachmentInsert 一樣，游標處（這裡是描述最後）先換行放「上傳中」佔位，傳完換成圖片標記；點下 Ctrl+V 之前還沒有
-const pastedLine = computed(() => {
-  const paste = current.value.paste;
-  if (!paste || paste === 'uploading' && !reacted.value) return '';
-  return paste === 'uploading' ? `\n[上傳中 1：${PASTED_IMAGE}…]` : `\n![${PASTED_IMAGE}](/api/attachments/2)`;
-});
 const pasteUploading = computed(() => current.value.paste === 'uploading' && reacted.value);
+const pastedLine = computed(() => {
+  if (current.value.paste === 'done') return `\n${attachmentMarkdown({ filename: PASTED_IMAGE, url: '/api/attachments/2', previewable: true })}`;
+  return pasteUploading.value ? `\n${uploadingHolder(1, PASTED_IMAGE)}` : '';
+});
 // 從電腦拖來的檔案放到附件區上方時，附件區顯示虛線框與「放開即可上傳」
 const dropping = computed(() => !!current.value.fileDrag && reacted.value);
 function fileKind(name: string) { return name.split('.').pop()!.toUpperCase(); }
@@ -364,15 +365,17 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
                     <issue-section-heading title="附件" :count="current.attachments?.length ?? 0">
                       <template #action><n-button size="tiny" quaternary>＋ 上傳</n-button></template>
                     </issue-section-heading>
-                    <div v-for="name in current.attachments" :key="name" class="demo-attachment">
-                      <span v-if="name === PASTED_IMAGE" class="demo-screenshot demo-screenshot--thumb"><i></i><i></i></span>
-                      <span v-else class="demo-file-icon">{{ fileKind(name) }}</span>
-                      <span class="demo-grow"><span class="demo-attachment-name">{{ name }}</span><br><span class="demo-muted demo-small">{{ fileKind(name) }} · {{ name === PASTED_IMAGE ? '84.2 KB' : '1.2 MB' }}</span></span>
-                      <span class="demo-muted">⋯</span>
+                    <!-- 只有一筆時游標正好指在它上面（指向剛上傳的檔案的步驟只有一筆） -->
+                    <div v-if="current.attachments?.length" data-demo-target="attachment-file">
+                      <div v-for="name in current.attachments" :key="name" class="demo-attachment">
+                        <!-- 圖示是簡化版（真實的是文件形 SVG／縮圖），刻意不照搬 -->
+                        <span v-if="name === PASTED_IMAGE" class="demo-screenshot demo-screenshot--thumb"><i></i><i></i></span>
+                        <span v-else class="demo-file-icon">{{ fileKind(name) }}</span>
+                        <span class="demo-attachment-info"><span>{{ name }}</span><span class="demo-muted demo-small">{{ fileKind(name) }} · {{ name === PASTED_IMAGE ? '84.2 KB' : '1.2 MB' }}</span></span>
+                        <span class="demo-muted">⋯</span>
+                      </div>
                     </div>
-                    <span v-if="!current.attachments?.length" class="demo-muted demo-small">把檔案拖到這裡上傳</span>
-                    <!-- 游標指向剛上傳的那一筆（第一筆） -->
-                    <span v-if="current.attachments?.length" class="demo-attachment-anchor" data-demo-target="attachment-file" />
+                    <span v-else class="demo-muted demo-small">把檔案拖到這裡上傳</span>
                     <div v-if="dropping" class="demo-drop-overlay">放開即可上傳</div>
                   </section>
                   <section class="demo-comment" data-demo-target="comment" :class="fieldClass('comment')">
@@ -539,7 +542,7 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
             </template>
           </div>
           <!-- 從電腦拖來的檔案跟著游標；貼上時在游標旁標出按下的鍵 -->
-          <div v-if="current.fileDrag && visiblePointer" class="demo-carried-file" :style="{ transform: `translate(${pointer.x + 14}px, ${pointer.y + 18}px)` }"><span class="demo-file-icon">PDF</span>{{ current.attachments?.[0] ?? '會員操作說明草稿.pdf' }}</div>
+          <div v-if="current.fileDrag && visiblePointer" class="demo-carried-file" :style="{ transform: `translate(${pointer.x + 14}px, ${pointer.y + 18}px)` }"><span class="demo-file-icon">{{ fileKind(DRAFT_FILE) }}</span>{{ DRAFT_FILE }}</div>
           <div v-if="pasteUploading && visiblePointer" class="demo-keys" :style="{ transform: `translate(${pointer.x + 18}px, ${pointer.y - 30}px)` }"><kbd>Ctrl</kbd>＋<kbd>V</kbd></div>
           <svg v-if="visiblePointer" class="demo-pointer" :style="{ transform: `translate(${pointer.x}px, ${pointer.y}px)` }" width="26" height="32" viewBox="0 0 26 32">
             <path d="M3 2v23l6-5 5 10 5-3-5-9h9z" fill="var(--iini-text-strong)" stroke="var(--iini-card)" stroke-width="2" />
@@ -591,8 +594,7 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
 .demo-attachments--dropping { outline: 2px dashed var(--iini-accent); outline-offset: 4px; }
 .demo-drop-overlay { position: absolute; inset: -4px; display: flex; align-items: center; justify-content: center; border-radius: 6px; background: color-mix(in srgb, var(--iini-card) 85%, transparent); color: var(--iini-accent); font-weight: 500; }
 .demo-attachment { display: flex; align-items: center; gap: 8px; padding: 4px 12px; line-height: 1.4; }
-.demo-attachment-anchor { position: absolute; left: 50px; top: 44px; width: 120px; height: 36px; pointer-events: none; }
-.demo-attachment-name { color: var(--iini-accent); }
+.demo-attachment-info { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; font-size: 13px; color: var(--iini-text); }
 .demo-file-icon { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 36px; flex: none; border: 1px solid var(--iini-text-muted); border-radius: 3px; font-size: 9px; font-weight: 600; color: var(--iini-text-muted); background: var(--iini-card); }
 .demo-screenshot { display: flex; flex-direction: column; gap: 8px; width: 260px; max-width: 100%; height: 130px; margin-top: 8px; padding: 26px 14px 0; box-sizing: border-box; border: 1px solid var(--iini-border); border-top: 14px solid var(--iini-sunken); border-radius: 6px; background: var(--iini-card); }
 .demo-screenshot i { display: block; height: 10px; border-radius: 3px; background: var(--iini-sunken); }

@@ -11,13 +11,18 @@ import { MAX_SIZE, attachmentMarkdown, type Attachment } from './attachments';
  * 貼上：剪貼簿有純文字（text/plain）就照一般貼上——從 Excel、Word 複製的儲存格同時帶文字與一張圖片，
  * 使用者要的是文字；只有截圖、複製圖片、從檔案總管複製檔案（沒有純文字）才當成附件。
  */
+/** 上傳中的佔位文字；工作指南的貼圖示範（guide/GuideOperationDemo.vue）也用它，格式改了示範跟著變 */
+export function uploadingHolder(seq: number, filename: string) {
+  return `[上傳中 ${seq}：${filename.replace(/[[\]]/g, '')}…]`;
+}
+
 export function useAttachmentInsert(opts: { issueKey: () => string; onUploaded: (a: Attachment) => void; onError: (msg: string) => void }) {
   const uploading = ref(0);
   let seq = 0;
 
   async function insert(draft: Ref<string>, ta: HTMLTextAreaElement | null, files: File[]) {
     const key = opts.issueKey();
-    const holders = files.map((f) => `[上傳中 ${++seq}：${f.name.replace(/[[\]]/g, '')}…]`);
+    const holders = files.map((f) => uploadingHolder(++seq, f.name));
     const text = draft.value;
     const start = ta?.selectionStart ?? text.length;
     const end = ta?.selectionEnd ?? text.length;

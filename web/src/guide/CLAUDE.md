@@ -28,6 +28,6 @@
 
 ## S114 附件上傳與貼圖示範
 
-- `attachments` 文章配 `attachments` 示範：拖檔到附件區（`fileDrag`，檔案卡片跟著游標，點下後附件區出現虛線框與「放開即可上傳」，同真實 `IssueAttachments`）、`attachments` 列出附件、描述貼上截圖（`paste`：`uploading` 時游標處加「上傳中 1：image.png…」、儲存鍵變「上傳中…」並停用，`done` 換成 `![image.png](…)`），格式照 `issues/useAttachmentInsert.ts`，改那邊要回來對。
+- `attachments` 文章配 `attachments` 示範：拖檔到附件區（`fileDrag`，檔案卡片跟著游標，點下後附件區出現虛線框與「放開即可上傳」，同真實 `IssueAttachments`）、`attachments` 列出附件、描述貼上截圖（`paste`：`uploading` 時游標處加「上傳中 1：image.png…」、儲存鍵變「上傳中…」並停用，`done` 換成 `![image.png](…)`），佔位與圖片標記直接呼叫真實的 `uploadingHolder`／`attachmentMarkdown`，不另寫一份。附件列包在一個 `attachment-file` 目標裡（指向剛上傳那步只有一筆，游標正好落在它上面）；圖示是刻意簡化的方塊，不照搬真實 SVG。`guide.test.ts` 檢查有條件才畫的目標（附件列、貼上的圖）只出現在畫得出來的步驟、上傳中的下一步就傳完並列進附件。
 - 儲存後的圖片是示意圖（`.demo-screenshot`），不是真的圖檔；貼上的圖傳完就列進附件（真實行為 `onUploaded`），不是儲存後才列。
 - 輸入框裡的圖片標記照實呈現，用說明文字告訴使用者「這行代表圖片，不用改它」（使用者同意，2026-11-09）。

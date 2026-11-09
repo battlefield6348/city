@@ -28,8 +28,10 @@ export interface DemoStep {
   /** A pasted screenshot in the description: still uploading, or replaced by its image line. */
   paste?: 'uploading' | 'done';
 }
-const DRAFT_FILE = '會員操作說明草稿.pdf';
+export const DRAFT_FILE = '會員操作說明草稿.pdf';
 export const PASTED_IMAGE = 'image.png';
+// 貼上的截圖傳完後，附件區就有草稿與截圖兩筆
+const WITH_PASTED = [DRAFT_FILE, PASTED_IMAGE];
 const TYPE_MENU = { anchor: 'type', options: ['大型工作', 'Story', 'Task', 'Bug', 'Feature', '子任務'], choice: 'Task' };
 const PARENT_MENU = { anchor: 'parent', options: ['範例-100 會員服務專案', '範例-200 官網改版'], choice: '範例-100 會員服務專案' };
 const STATUS_MENU = { anchor: 'status', options: ['To Do', 'IDEA', 'In Progress', 'IN REVIEW', 'Done'], choice: 'In Progress' };
@@ -97,11 +99,11 @@ export const operationDemos: Record<OperationDemoID, OperationDemo> = {
     { screen: 'detail', target: 'attachments', fileDrag: true, caption: '從電腦把檔案拖到「附件」區，出現虛線框和「放開即可上傳」時放開。' },
     { screen: 'detail', target: 'attachment-file', attachments: [DRAFT_FILE], look: true, caption: '檔案上傳成這張單的附件。也可以按「＋ 上傳」挑選檔案，每個檔案最大 20MB。' },
     { screen: 'detail', target: 'edit', attachments: [DRAFT_FILE], caption: '想讓截圖直接出現在說明裡：先複製截圖，再按描述的「編輯」。' },
-    { screen: 'editor', target: 'content', filled: true, paste: 'uploading', attachments: [DRAFT_FILE], caption: '點一下要放圖的位置，按 Ctrl+V 貼上。先出現「上傳中」，傳完之前不能儲存。' },
-    { screen: 'editor', target: 'content', filled: true, paste: 'done', attachments: [DRAFT_FILE, PASTED_IMAGE], look: true, caption: '傳完後換成一行圖片標記。這行代表圖片，不用改它，也不要刪掉。' },
-    { screen: 'editor', target: 'save', filled: true, paste: 'done', attachments: [DRAFT_FILE, PASTED_IMAGE], caption: '按「儲存」。' },
-    { screen: 'detail', target: 'pasted-image', filled: true, paste: 'done', attachments: [DRAFT_FILE, PASTED_IMAGE], look: true, caption: '儲存後描述裡直接顯示截圖；這張圖也自動列進了附件區。' },
-    { screen: 'detail', target: 'comment', filled: true, paste: 'done', attachments: [DRAFT_FILE, PASTED_IMAGE], look: true, caption: '留言也一樣：在留言框貼上或拖進圖片、檔案，送出後就會顯示。' }
+    { screen: 'editor', target: 'content', filled: true, paste: 'uploading', attachments: [DRAFT_FILE], caption: '點一下要放圖的位置（這裡是描述最後面），按 Ctrl+V（Mac 是 ⌘+V）貼上。先出現「上傳中」，傳完之前不能儲存。' },
+    { screen: 'editor', target: 'content', filled: true, paste: 'done', attachments: WITH_PASTED, look: true, caption: '傳完後換成一行圖片標記，這張圖也同時列進附件區。這行代表圖片，不用改它，也不要刪掉。' },
+    { screen: 'editor', target: 'save', filled: true, paste: 'done', attachments: WITH_PASTED, caption: '按「儲存」。' },
+    { screen: 'detail', target: 'pasted-image', filled: true, paste: 'done', attachments: WITH_PASTED, look: true, caption: '儲存後，描述裡直接顯示截圖。' },
+    { screen: 'detail', target: 'comment', filled: true, paste: 'done', attachments: WITH_PASTED, look: true, caption: '留言也一樣：在留言框貼上或拖進圖片、檔案，送出後就會顯示。' }
   ] },
   deployment: { title: '看一次：怎麼記錄部署環境', steps: [
     { screen: 'list', target: 'environment', look: true, caption: '先找到一張已完成的工單。' },

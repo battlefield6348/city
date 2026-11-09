@@ -7,7 +7,7 @@ import { ISSUE_HELP, ISSUE_TYPE_ORDER, parentHelp } from './issueTypes';
 import { TYPE_LABELS, STATUS_LABELS } from '@/api/issues';
 import { stepsForRole, deploymentSteps } from './tours';
 import { newPracticeSession, practiceEnvironments } from './practiceSession';
-import { articleDemo, operationDemos } from './operationDemos';
+import { articleDemo, operationDemos, PASTED_IMAGE } from './operationDemos';
 import { readProgress, saveProgress } from './useGuidePrefs';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -140,6 +140,24 @@ describe('操作示範的步驟資料', () => {
       if (step.status) expect(labels, at).toContain(step.status);
       if (step.menu?.anchor === 'status') for (const option of step.menu.options) expect(labels, at).toContain(option);
     }
+  });
+
+  it('附件示範的游標目標只在畫得出來的步驟上', () => {
+    // 附件列與貼上的圖片是有條件才畫的，目標寫在原始碼裡不代表那一步畫得出來
+    for (const { at, step } of steps) {
+      if (step.target === 'attachment-file') expect(step.attachments?.length, at).toBeTruthy();
+      if (step.target === 'pasted-image') { expect(step.screen, at).toBe('detail'); expect(step.paste, at).toBe('done'); }
+    }
+  });
+
+  it('貼上截圖：上傳中的下一步就傳完，圖片同時列進附件', () => {
+    const list = operationDemos.attachments.steps;
+    list.forEach((step, index) => {
+      if (step.paste !== 'uploading') return;
+      const next = list[index + 1];
+      expect(next?.paste, `attachments#${index + 2}`).toBe('done');
+      expect(next?.attachments, `attachments#${index + 2}`).toContain(PASTED_IMAGE);
+    });
   });
 
   it('打字的步驟在要打的那一格上，而且有字可打', () => {
