@@ -67,7 +67,7 @@ export const articles: GuideArticle[] = [
 | 檢視者 | 只能看，不能新增或修改；需要時請管理員調整 |
 | 成員 | 可以新增、修改工單與留言，也能改 Sprint 名稱與目標 |
 | 管理員 | 另外可以建立、開始、結束 Sprint，以及管理成員 |` },
-  { id: 'pickup', keywords: ['接單', '認領', '領單', '指派給我', '開始做', '做完了'], category: '從這裡開始', title: '接到一張工單，怎麼開始？', summary: '到 Backlog 認領工單、拖進進行中的 Sprint，做完改 In Review 請人確認。', body: `## 基本觀念：到 Backlog 接單
+  { id: 'pickup', keywords: ['接單', '認領', '領單', '指派給我', '開始做', '做完了'], category: '從這裡開始', title: '如何接單？', summary: '到 Backlog 認領工單、拖進進行中的 Sprint，做完改 In Review 請人確認。', body: `## 基本觀念：到 Backlog 接單
 團隊領導者會先把工單開在 Backlog，再請大家「接單」：自己挑工單、指派給自己，並拉進目前的 Sprint。點數由開單的人先估好。
 
 ## 怎麼接
