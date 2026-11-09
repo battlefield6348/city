@@ -47,6 +47,9 @@ const prefs = useFilterPrefs('deployment-view', () => auth.user?.id, raw => {
   const v = raw as { mode?: string; field?: string; descending?: boolean } | null;
   return { mode: v?.mode === 'matrix' ? 'matrix' : 'list', field: validDeploymentSort(v?.field), descending: v?.descending === true };
 });
+watch(() => route.query.view, view => {
+  if (view === 'list' || view === 'matrix') prefs.mode = view;
+}, { immediate: true });
 function sortBy(field: string) {
   if (prefs.field === field && prefs.descending) { prefs.field = ''; prefs.descending = false; }
   else if (prefs.field === field) prefs.descending = true;
@@ -200,7 +203,7 @@ const off = onDataChange(() => { void loadProjects(); void load(); }, ['issues']
 onBeforeUnmount(() => { disposed = true; seq++; projectSeq++; off(); });
 </script>
 <template>
-  <div class="deployment-page">
+  <div class="deployment-page" data-tour="deployments">
     <page-heading title="部署追蹤">
       <span v-if="!needsProject">共 {{ data.issues.length }} 張已完成工單<span v-if="!selected">，依專案分區</span></span><span v-else>先選擇專案，再查看環境對照表。</span>
       <template #actions>

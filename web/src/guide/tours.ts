@@ -1,5 +1,5 @@
 import type { Role } from '@/api/types';
-export interface TourStep { id?: string; target: string; title: string; text: string; route?: string; practice?: 'types' | 'create' | 'update'; roles?: Role[] }
+export interface TourStep { id?: string; target: string; title: string; text: string; route?: string; practice?: 'types' | 'create' | 'update' | 'deployment'; roles?: Role[] }
 export const introductionSteps: TourStep[] = [
   { id: 'areas', route: '/guide', target: '[data-tour="main-nav"]', title: '先認識這幾個地方', text: '「單」找工作，「看板」看進度，「Backlog」安排工作。忘記怎麼操作時，隨時回到工作指南。' },
   { id: 'board', route: '/board', target: '[data-tour="board"]', title: '看板：工作做到哪裡了？', text: '看板把工作依狀態放在不同欄，讓你知道哪些還沒開始、哪些正在做、哪些等確認。沒有單時也沒關係，可以先認識這個頁面。' },
@@ -8,6 +8,7 @@ export const introductionSteps: TourStep[] = [
   { id: 'create', route: '/issues', target: '[data-tour="create-issue"]', title: '試著寫一張單', text: '正式建立時從「新增單」開始。現在先在下面練習：選類型、填標題，再按練習建立。這裡不會新增真正的工單。', practice: 'create', roles: ['admin', 'member'] },
   { id: 'update', route: '/issues', target: '[data-tour="issues"]', title: '讓合作的人知道進度', text: '正式操作時，點開一張單可改狀態與負責人、補描述及留言。現在先在下面試一次，不會改到真正的工作。', practice: 'update', roles: ['admin', 'member'] },
   { id: 'read-only', route: '/issues', target: '[data-tour="issues"]', title: '你可以看進度與討論', text: '你目前是檢視者，可以點開工單看描述、負責人、進度與留言。建立、修改及留言需要編輯權限，請找管理員協助。', roles: ['viewer'] },
+  { id: 'deployment', route: '/deployments?view=list', target: '[data-tour="deployments"]', title: '完成後，再看部署紀錄', text: '工單總覽依專案整理已完成的工作。功能更新到測試站或正式站後，可記錄環境；設計稿或文件不需部署時，可以標示「不需部署」。完整操作可回工作指南，選「部署追蹤教學」。' },
   { id: 'return', route: '/guide', target: '[data-tour="guide-entry"]', title: '不必一次記住所有操作', text: '以後點右上角的書本圖示，就能回來查工作指南。你也可以按「開始新手導覽」再看一次。' }
 ];
 export const stepsForRole = (role: Role) => introductionSteps.filter(s => !s.roles || s.roles.includes(role));
@@ -22,4 +23,13 @@ export const backlogSortingSteps: TourStep[] = [
   { route: '/backlog', target: '.section .row[data-key]', title: '同一區塊內，自由排列', text: '按住整列拖到同一區塊的另一張單前面，就能儲存你的自訂順序。子任務跟著父工單。', roles: ['admin', 'member'] },
   { route: '/backlog', target: '.section-head', title: '跨 Sprint 是調整團隊排程', text: '有編輯權限的人把工單拖到另一個 Sprint 或 Backlog，會修改工單的 Sprint，其他人也會看到。' },
   { route: '/backlog', target: '[data-tour="backlog"]', title: '隨時恢復原本順序', text: '改過排序後，表格右上角會出現「恢復預設排序」。如果保留了自訂排列，也可以回到上次自訂排序。重看教學請到右上角書本圖示的「新手教學」。' }
+];
+
+export const deploymentSteps: TourStep[] = [
+  { id: 'deployment-overview', route: '/deployments?view=list', target: '[data-tour="deployments"]', title: '先看哪些工作已完成', text: '「工單總覽」整理各專案已完成的父工單。子任務不另外記錄部署，還沒完成或沒有歸到專案的單不會出現在這裡。' },
+  { id: 'deployment-project', route: '/deployments', target: '.deployment-project', title: '依專案與條件找工作', text: '未選專案時，總覽依專案分區。選定專案後可看環境對照表；每個專案的環境各自設定。也能用類型、負責人或「尚未選擇」「不需部署」縮小範圍。' },
+  { id: 'deployment-practice', route: '/deployments', target: '[data-tour="deployments"]', title: '試著記錄完成後的結果', text: '正式操作時，在工單總覽或工單詳情選部署環境。現在先練習選測試站，再改選不需部署，看看兩者的差別；這不會修改真實工單。', practice: 'deployment', roles: ['admin', 'member'] },
+  { id: 'deployment-read-only', route: '/deployments', target: '[data-tour="deployments"]', title: '檢視部署紀錄', text: '你目前是檢視者，可以查看環境、部署勾號及不需部署紀錄。新增環境及更新紀錄需要編輯權限。', roles: ['viewer'] },
+  { id: 'deployment-matrix', route: '/deployments', target: '[aria-label="部署追蹤檢視方式"]', title: '對照表用來查，不會執行部署', text: '先選專案，再切換環境對照表。每列是工單、每欄是環境，勾號表示已有紀錄。對照表只能查看；沒有勾號也可能是尚未補紀錄。' },
+  { id: 'deployment-guide', route: '/guide/deployment', target: '[data-tour="guide-article"]', title: '忘記時回來查這裡', text: '這篇指南說明環境設定、不需部署及篩選方式。想從開單一路看到交付，可看「跟著完成一件工作」；找不到工單時可看排查指南。' }
 ];

@@ -1,12 +1,24 @@
 # 工作指南與導覽（S110）
 
 - 所有文字使用繁體中文，先說用途再給短例子；讓第一次用工作管理工具的人也看得懂。團隊用大型工作區分專案，不用職務決定票種。
-- `articles.ts` 是八篇文章與分類的單一來源，正文為 Markdown；`issueTypes.ts` 是六種票種短說明、問題與範例的單一來源。`search.ts` 也搜尋共用票種內容。Feature 的團隊分界尚未定案，不自創限制。
+- `articles.ts` 是指南文章與分類的單一來源，正文為 Markdown；`issueTypes.ts` 是六種票種短說明、問題與範例的單一來源。`search.ts` 也搜尋共用票種內容。Feature 的團隊分界尚未定案，不自創限制。
 - `IssueTypeHelp.vue`：新增視窗用 choice 模式，只顯示一句用途；描述編輯用 writing 模式，展開才有問題、範例與另開指南。不覆寫草稿、不加必填。
 - `tours.ts` 放步驟、路由與角色條件；`GuidedTour.vue` 通用引擎；`GuideTourHost.vue` 是 App 內的完整導覽入口。完整導覽主動開始，`tourState.ts` 協調所有導覽不重疊。
-- `GuidePracticePanel.vue` 僅改本機狀態，禁止引入 API 或業務資料寫入。檢視者沒有建立／修改練習。
+- `GuidePracticePanel.vue` 只改 GuidedTour 每次開始新建的 practiceSession，上一／下一步保留同一張練習單；禁止業務資料寫入。檢視者沒有建立／修改練習。
 - `useGuidePrefs.ts` 使用 safeStorage、保存狀態與步驟並相容 S109 的 `1`；GuideTourHost 的排序教學保留 S109 舊 key；所有教學入口集中 GuideView 的新手教學區，頁面不再使用排序選單，有變動才直接顯示恢復預設按鈕。詳細行為與儲存範圍見 `docs/designs/2026-11-09-guide-center.md`。
 
 - `GuideAnnouncement.vue`／`useGuideAnnouncement.ts`：已上線團隊的一次性提示，查看指南／知道了／直接進指南會關閉書本圓點與卡片；按帳號存在目前瀏覽器，不跨裝置。
 
 - `workExamples.ts` 集中八種工作面向的具體案例（含 PM／QA）；每例都有標題、工作與完成條件，子任務有父工單，Epic 共用專案範例。`WorkExamples.vue` 供指南／描述提示／導覽共用；搜尋包含全部案例。
+
+## S113 操作示範與新手流程
+
+- 新增 journey 完整工作範例及 troubleshooting 排查／儲存說明；articles.keywords 集中搜尋別名，支援部屬、推版、上線、找不到工單等問法。
+- operationDemos.ts 是九種示範步驟的來源；GuideOperationDemo.vue 共用瀏覽器示意框、手動上／下一步、播放／暫停／重播。首次播放先定位游標再計時，首步 3.5 秒、其他 2.8 秒；不自動開始、不循環。
+- 模擬畫面 aria-hidden＋inert，外部控制與步驟說明可由鍵盤操作／讀取；使用者減少動態效果時停用移動轉場。沒有 API client，假工單只用範例識別碼，不連結真實資料。
+- 排程與拖曳必須反映工單在區塊間移動；個人拖曳要顯示順序改變，並明確說明僅自己可見。最後回到能看到結果的外層：開單／狀態回列表、描述回閱讀狀態、子任務回父單清單。
+- 示範畫面要照真實頁面畫：工單頁（建單最後一步、描述、進度、子任務）是全頁工單排版：標頭＋大標題、左欄描述／子任務／附件／留言、右欄基本資訊；列表頁（工單／Backlog／部署追蹤）共用真實的 PageHeading、FilterBar、區塊標頭（大型工作分區／Sprint 名稱日期目標／專案分區）與完整欄位；新增單是蓋在開啟它的頁面上的彈窗（`baseScreen`）。
+- 有選單或彈窗的示範一開始就保留高度（`hasMenu`／`hasForm`），步驟間外框不跳動；下一步要換頁（`pageOf` 不同）時多停到 4 秒，換頁淡入 300ms。
+- 拖曳幽靈列量好來源列位置才掛上（ghostReady），避免剛出現時從 0 或上一輪的位置滑過來。
+- 三種操作各自獨立文章：sprint-assignment／personal-order／sprint-move，不用同頁下拉切換。跨 Sprint 的放置預覽在表頭下方的工單區，不遮住區塊標題或欄位表頭。
+- deploymentSteps 依角色提供唯讀／練習路線，導覽使用 /deployments?view=list 確保先看到總覽。排序教學的舊 storage key 保留，部署教學使用獨立 key。

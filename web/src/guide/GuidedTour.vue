@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { newPracticeSession } from './practiceSession';
 import GuidePracticePanel from './GuidePracticePanel.vue';
 import type { TourStep } from './tours';
 import { activeTour } from './tourState';
@@ -9,6 +10,7 @@ const props = withDefaults(defineProps<{ scope: string; userId?: number; ready: 
 const router = useRouter();
 const route = useRoute();
 const active = ref(false);
+const practiceSession = reactive(newPracticeSession());
 const index = ref(0);
 const loading = ref(false);
 const box = ref({ top: 0, left: 0, width: 0, height: 0 });
@@ -43,7 +45,7 @@ async function showStep() {
   const request = ++sequence;
   loading.value = true;
   try {
-    if (step.value?.route && route.path !== step.value.route) {
+    if (step.value?.route && route.fullPath !== router.resolve(step.value.route).fullPath) {
       initiatedRoute = true;
       try { await router.push(step.value.route); } finally { initiatedRoute = false; }
     }
@@ -65,6 +67,7 @@ async function showStep() {
 function start(resume = false) {
   if (!props.steps.length || !props.userId) return;
   const saved = resume ? readProgress(key()) : null;
+  Object.assign(practiceSession, newPracticeSession());
   previousFocus = document.activeElement as HTMLElement;
   index.value = Math.min(saved?.status === 'in_progress' ? saved.step : 0, props.steps.length - 1);
   activeTour.value = props.scope;
@@ -118,7 +121,7 @@ defineExpose({ start });
         <strong :id="`tour-title-${scope}`">{{ step?.title }}</strong>
         <p :id="`tour-description-${scope}`">{{ step?.text }}</p>
         <p v-if="!hasTarget && !loading" class="tour-count">這個位置目前沒有顯示，仍可繼續閱讀教學。</p>
-        <guide-practice-panel v-if="step?.practice && !loading" :key="step.id" :kind="step.practice" />
+        <guide-practice-panel v-if="step?.practice && !loading" :key="step.id" :kind="step.practice" :session="practiceSession" />
         <div class="tour-actions"><button type="button" @click="close('skipped')">結束教學</button><button v-if="index" type="button" :disabled="loading" @click="previous">上一步</button><button type="button" class="tour-next" :disabled="loading" @click="next">{{ index === steps.length - 1 ? '知道了' : '下一步' }}</button></div>
       </div>
     </div>

@@ -4,7 +4,9 @@ import { articles } from './articles';
 import { searchArticles } from './search';
 import { ISSUE_HELP, ISSUE_TYPE_ORDER, parentHelp } from './issueTypes';
 import { TYPE_LABELS } from '@/api/issues';
-import { stepsForRole } from './tours';
+import { stepsForRole, deploymentSteps } from './tours';
+import { newPracticeSession, practiceEnvironments } from './practiceSession';
+import { articleDemo, operationDemos } from './operationDemos';
 import { readProgress, saveProgress } from './useGuidePrefs';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -66,5 +68,50 @@ describe('導覽權限與儲存', () => {
     vi.stubGlobal('localStorage', { getItem: () => { throw Error('blocked'); }, setItem: () => { throw Error('blocked'); } });
     expect(readProgress('x')).toBeNull();
     expect(() => saveProgress('x', 'completed', 1)).not.toThrow();
+  });
+});
+
+describe('完整流程、搜尋與部署教學', () => {
+  it('新手問法與常見同義字能找到對應文章，分類限制仍有效', () => {
+    for (const word of ['找不到工單', '未分類', '已完成不見', '儲存失敗']) {
+      expect(searchArticles(word).some(a => a.id === 'troubleshooting')).toBe(true);
+    }
+    for (const word of ['上線', '部屬', '推版', '不用部署']) {
+      expect(searchArticles(word).some(a => a.id === 'deployment')).toBe(true);
+    }
+    expect(searchArticles('完整流程').some(a => a.id === 'journey')).toBe(true);
+    expect(searchArticles('部屬', '從這裡開始')).toEqual([]);
+    for (const id of Object.keys(articleDemo)) expect(articles.some(a => a.id === id)).toBe(true);
+  });
+  it('部署教學依角色分流，檢視者不做紀錄練習', () => {
+    for (const role of ['admin', 'member', 'viewer'] as const) {
+      const steps = deploymentSteps.filter(s => !s.roles || s.roles.includes(role));
+      expect(steps.some(s => s.practice === 'deployment')).toBe(role !== 'viewer');
+      expect(steps.some(s => s.id === 'deployment-read-only')).toBe(role === 'viewer');
+      expect(stepsForRole(role).some(s => s.id === 'deployment')).toBe(true);
+    }
+  });
+  it('不同教學不共用草稿，不需部署與環境選擇互斥', () => {
+    const first = newPracticeSession(); first.summary = '整理訪談'; first.environments.push(1);
+    const second = newPracticeSession();
+    expect(second.summary).toBe(''); expect(second.environments).toEqual([]);
+    expect(practiceEnvironments([1, 2], [1, 2, 0])).toEqual([0]);
+    expect(practiceEnvironments([0], [0, 1])).toEqual([1]);
+    expect(practiceEnvironments([1], [1, 2])).toEqual([1, 2]);
+    expect(practiceEnvironments([0], [])).toEqual([]);
+  });
+});
+
+describe('操作示範的完成畫面', () => {
+  it('建立與更新進度最後回到列表，清楚保留剛修改的結果', () => {
+    const last = (steps: typeof operationDemos.create.steps) => steps[steps.length - 1]!;
+    const created = last(operationDemos.create.steps);
+    expect(created.screen).toBe('list'); expect(created.saved).toBe(true);
+    const updated = last(operationDemos.progress.steps);
+    expect(updated.screen).toBe('list'); expect(updated.status).toBe('In Progress');
+    expect(updated.assignee).toBe('合作夥伴（範例）');
+    expect(last(operationDemos.description.steps).screen).toBe('detail');
+    expect(last(operationDemos.subtasks.steps).screen).toBe('children');
+    for (const demo of Object.values(operationDemos)) expect(last(demo.steps).menu).toBeUndefined();
   });
 });

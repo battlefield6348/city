@@ -1,7 +1,7 @@
 import { examplesSearchText } from './workExamples';
 import { ISSUE_HELP, ISSUE_TYPE_ORDER } from './issueTypes';
 import { TYPE_LABELS } from '@/api/issues';
-export interface GuideArticle { id: string; category: string; title: string; summary: string; body: string }
+export interface GuideArticle { id: string; category: string; title: string; summary: string; body: string; keywords?: string[] }
 export const articles: GuideArticle[] = [
   { id: 'start', category: '從這裡開始', title: '第一次使用，先做這三件事', summary: '找工作、看內容、回報進度。', body: `## 基本觀念：一張單，說清楚一件事
 工單就是大家共用的工作紀錄：要做什麼、誰負責、目前進度如何。把資訊寫在單上，合作的人就不必一直追問。
@@ -16,7 +16,34 @@ export const articles: GuideArticle[] = [
 ## 系統操作規則
 檢視者可以閱讀，但不能建立、修改工單或留言。需要調整權限時，請找管理員。
 
+[跟著完成一件工作](/guide/journey) · [找不到工單？先看這裡](/guide/troubleshooting)
+
 [認識各種工單](/guide/types) · [學會寫清楚一張單](/guide/writing)` },
+  { id: 'journey', category: '從這裡開始', title: '跟著完成一件工作', summary: '從找到專案、開單到交付，選一個接近你的例子。', keywords: ['完整流程', '工作流程', '怎麼開始', '設計交付', '文件交付'], body: `## 先找到工作要放的專案
+到「單」，用「專案（大型工作）」找到你的專案。不確定要放哪個專案，先問合作的人；不用為每個職務各建一個專案。
+
+## 例子一：完成會員重設密碼功能
+1. **開單**：按「新增單」，選 Story，標題寫「讓會員可以自行重新設定密碼」，父層選會員服務專案。
+2. **補內容**：建立後打開工單，在「描述」按「編輯」，寫出問題、要交付的功能與完成條件，最後按「儲存」。
+3. **安排與分工**：選負責人；若團隊用 Sprint，和負責安排工作的人確認放在哪一段期間。需要分別追蹤時，可拆設計、頁面、服務及測試等子任務。
+4. **回報進度**：開始處理時改 In Progress；需要確認成果時改 IN REVIEW。卡住時留言寫明原因及需要的協助。
+5. **確認完成**：依約定檢查完成條件，確認人與流程由團隊決定。成果確認後設為 Done；子任務要各自更新，不會一起自動完成。
+6. **記錄部署**：真正更新測試站後，才在父工單的部署環境選測試站；之後更新正式站，再加選正式站。勾選本身不會執行部署。
+
+## 例子二：交付一份操作說明或設計稿
+1. **開單**：選 Task，例如「整理會員操作說明」或「完成重設密碼的設計稿」，父層選所屬專案。
+2. **補內容**：寫清楚要交付什麼、檔案或設計連結，以及由誰確認。描述編輯完要按「儲存」。
+3. **合作確認**：處理時更新狀態，用留言記錄待確認問題；交接時補上成果位置及使用方式。
+4. **完成與收尾**：成果經確認後設為 Done。若這張單不需要部署，在部署環境選「不需部署」。後續程式開發可以另開工單，不必為了部署而替文件或設計稿選一個環境。
+
+這兩個例子是團隊合作建議；不是按職務固定選票種，也不是規定每張單都要經過同樣的狀態。
+
+## 做完後到哪裡看？
+- 找自己的工作：到「單」按「指派給我」。找已完成工作時可開啟「包含已完成」。
+- 看整體進度：到看板，查看進行中 Sprint 的工作。
+- 看部署紀錄：到「部署追蹤」，工單總覽依專案分區；環境對照表要先選專案。
+
+[學會寫清楚一張單](/guide/writing) · [工作不見了？](/guide/troubleshooting) · [完成後怎麼記錄部署](/guide/deployment)` },
   { id: 'types', category: '從這裡開始', title: '這件事該開哪種單？', summary: '看工作目的與成果，不看負責人的職務。', body: `## 基本觀念：先想「這件事是什麼」
 票種是工單的類型。前端、後端、設計、維運都可能使用 Story、Task 或 Bug，不用按職務分票種。
 
@@ -27,7 +54,7 @@ export const articles: GuideArticle[] = [
 對使用者有明確幫助的需求可用 Story；可獨立交付的工作可用 Task；功能和預期不符用 Bug；需要在父工單下分工時用子任務。
 
 下面列出系統目前支援的六種工單。這些用途說明是協助選擇，不是新增開票限制。` },
-  { id: 'writing', category: '把工作說清楚', title: '怎麼寫，別人才看得懂？', summary: '說明問題、交付成果，以及怎樣算完成。', body: `## 基本觀念：驗收條件就是「怎樣確認做好了」
+  { id: 'writing', keywords: ['開票', '新增工單', '儲存失敗'], category: '把工作說清楚', title: '怎麼寫，別人才看得懂？', summary: '說明問題、交付成果，以及怎樣算完成。', body: `## 基本觀念：驗收條件就是「怎樣確認做好了」
 只寫「改善登入」不容易知道範圍。改成「讓忘記密碼的會員可以重新設定密碼」，再補上可以檢查的結果。
 
 ## 團隊建議：一張單至少回答三件事
@@ -107,7 +134,47 @@ Story、Task、Bug、Feature 可以直接排入 Sprint；大型工作及子任�
 
 **Backlog 跨 Sprint 拖曳會修改團隊排程，其他人也會看到。** 同區塊內拖曳才是個人排序。改過排序後，表格右上角會出現「恢復預設排序」，按下就能回到原本順序。
 
-管理員可以建立、開始、結束 Sprint 及修改 Sprint 日期；成員可以改 Sprint 名稱與目標。` },
+管理員可以建立、開始、結束 Sprint 及修改 Sprint 日期；成員可以改 Sprint 名稱與目標。
+
+[用欄位排入 Sprint](/guide/sprint-assignment) · [調整自己的排列](/guide/personal-order) · [跨 Sprint 拖曳](/guide/sprint-move)` },
+  { id: 'sprint-assignment', category: '一起推進工作', title: '把工作排入 Sprint', summary: '透過欄位選擇，安排到團隊確認的 Sprint。', keywords: ['安排工作', 'Sprint 欄位', '排程'], body: `## 先和團隊確認安排
+Sprint 是團隊安排工作的一段期間。先確認這張工單的範圍、優先順序及人力，再決定排入哪個 Sprint，不是選了就代表開始做。
+
+## 用欄位安排工作
+1. 到 Backlog 找到工單，點開該列的 Sprint 欄位。
+2. 選擇已確認的 Sprint；要先移回待安排，選 Backlog。
+3. 工單會移到對應區塊，確認標題與 Sprint 名稱都正確。
+
+Story、Task、Bug、Feature 可以排入 Sprint；大型工作及子任務不能直接排入。只有進行中的 Sprint 會出現在目前看板，尚未開始或已結束的要從其他頁面查閱。
+
+這項操作會修改團隊排程，其他人也會看到；需要編輯權限。建立、開始及結束 Sprint 由管理員操作。
+
+[想用拖曳安排？](/guide/sprint-move) · [只想調整自己的排列？](/guide/personal-order) · [認識看板與 Sprint](/guide/planning)` },
+  { id: 'personal-order', category: '一起推進工作', title: '調整自己的工單排列', summary: '在同一區塊內拖曳，只改自己看到的順序。', keywords: ['拖曳', '排序', '拖拉', '個人排序', '恢復預設排序'], body: `## 把常看的工作排在前面
+在「單」或 Backlog 的同一個區塊內，按住工單整列，拖到另一張單前面再放開。子任務會跟著父工單，不用找額外的拖曳符號。
+
+## 確認結果
+放開後，確認工單已出現在想要的位置。這只改你在這個瀏覽器看到的排列，不影響別人，也不改工作排程。
+
+也可以點欄位名稱排序。需要回到原本順序時，按區塊右側的「恢復預設排序」；只有改過排序時才會出現。
+
+## 跨區塊拖曳要先確認
+Backlog 拖到另一個 Sprint 是修改團隊排程，不是個人排列。要安排 Sprint，請看另一篇教學。
+
+[把工單拖到另一個 Sprint](/guide/sprint-move) · [用欄位排入 Sprint](/guide/sprint-assignment)` },
+  { id: 'sprint-move', category: '一起推進工作', title: '把工單拖到另一個 Sprint', summary: '看工單從原區塊移到目標 Sprint，這會影響團隊排程。', keywords: ['拖曳', '跨 Sprint', '拖拉', 'Backlog 移動'], body: `## 這是安排團隊工作
+需要編輯權限。先和團隊確認，再把工單從 Backlog 或另一個 Sprint 移到目標 Sprint。
+
+## 怎麼拖？
+1. 在 Backlog 找到工單，按住整列不放。
+2. 拖到目標 Sprint 的工單區域，先看清楚 Sprint 名稱。
+3. 放開後，確認工單已在目標 Sprint 的列表，原區塊不再保留該列。
+
+這會改工單的 Sprint，其他人也會看到。不要把跨 Sprint 拖曳當成只調整自己的順序。
+
+如果不方便拖曳，也可以直接用該列的 Sprint 下拉欄位。大型工作及子任務不能直接排入 Sprint。
+
+[用欄位排入 Sprint](/guide/sprint-assignment) · [只調整自己的排列](/guide/personal-order)` },
   { id: 'examples', category: '參考與查詢', title: '我的工作，可以怎麼開票？', summary: 'UI/UX、前端、後端、維運、PM、QA、文件研究與跨職能合作。', body: `## 先選一個你熟悉的面向
 下面每個例子都寫出工單標題、要做的事，以及怎樣算完成。你可以對照自己的工作，再調整內容，不必照抄。
 
@@ -117,7 +184,7 @@ Story、Task、Bug、Feature 可以直接排入 Sprint；大型工作及子任�
 大型工作（Epic）在我們團隊代表專案。同一個專案可以包含各面向的工作，不用替每個職務各建一個大型工作。
 
 Feature 的例子僅供團隊決定採用這個票種時參考，不代表它與 Story 已有固定分界。` },
-  { id: 'deployment', category: '一起推進工作', title: '做完的功能，部署到哪裡了？', summary: '設定專案環境、更新父工單紀錄，再看部署總覽。', body: `## 先分清楚「完成」與「已部署」
+  { id: 'deployment', keywords: ['部屬', '推版', '發布', '上線', '不用部署', '不用推版'], category: '一起推進工作', title: '做完的功能，部署到哪裡了？', summary: '設定專案環境、更新父工單紀錄，再看部署總覽。', body: `## 先分清楚「完成」與「已部署」
 完成是指工作內容已做好；部署是把成果放到指定的環境，例如測試站或正式站。工單完成，不代表每個環境都已更新。
 
 ## 怎麼記錄？
@@ -144,6 +211,36 @@ Feature 的例子僅供團隊決定採用這個票種時參考，不代表它與
 工單重新開啟時會保留原紀錄，但先從已完成追蹤中隱藏；換到另一個專案時，會清除不適用的舊環境勾選。有紀錄的環境可改名或改網址，不能直接刪除。
 
 [前往部署追蹤](/deployments)` },
+  { id: 'troubleshooting', category: '參考與查詢', title: '找不到工單，或不確定有沒有存好？', summary: '先看篩選、已完成、專案與 Sprint，再確認儲存狀態。', keywords: ['找不到工單', '工單不見', '單不見', '已完成不見', '未分類', '看板沒有', '沒存到', '儲存失敗', '保存'], body: `## 找不到工單，先照這個順序檢查
+1. 到「單」按「清除篩選」，確認沒有被負責人、類型、標籤或專案條件擋住。
+2. 已完成的工單預設隱藏，可開啟「包含已完成」。也可以直接搜尋單號或標題。
+3. 專案不對時，打開工單檢查父層；團隊的專案就是大型工作。沒有歸到大型工作的工單會在「未分類」，不代表被刪除。
+4. 資料較多時確認頁碼，或先搜尋單號縮小範圍。
+
+## 「單」找得到，為什麼看板沒有？
+看板顯示進行中 Sprint 的工作。工單還沒排入 Sprint、排在別的 Sprint，或該 Sprint 還沒開始時，不會出現在目前看板。先到 Backlog 查看工單的 Sprint，再和安排工作的人確認，不用重開一張單。
+
+## 為什麼 Backlog 或部署追蹤找不到？
+- Backlog 的待安排區不列已完成工單；已結束的 Sprint 也不會一直留在工作中的區塊。要查單，請回「單」搜尋。
+- 部署追蹤只列已完成、歸屬大型工作的父工單。子任務不單獨顯示，未完成或未分類的工單也不會出現。
+- 「不需部署」仍會出現在部署追蹤；它和未記錄環境是不同情況。
+
+## 哪些會自動儲存？
+| 操作 | 怎樣確認存好了 |
+| --- | --- |
+| 狀態、負責人等基本資訊 | 選值後自動儲存；留意已儲存或失敗提示 |
+| 描述 | 按「編輯」後修改，最後要按「儲存」 |
+| 留言 | 寫完要按送出按鈕，確認留言出現在清單 |
+| 新增或編輯部署環境名稱、網址 | 在小視窗按「新增」或「儲存」 |
+| 工單選擇部署環境或不需部署 | 選擇後儲存；失敗時會顯示提示 |
+
+## 出現儲存失敗怎麼辦？
+先看畫面上的錯誤原因，確認網路與登入狀態，再重試。基本資訊失敗時會還原，不要只憑剛剛點過的值判斷已經存好。描述或留言的長內容，重試前可先複製備份；仍無法處理時，提供工單單號與錯誤訊息請管理員協助。
+
+## 看不到新增或編輯按鈕？
+檢視者只有閱讀權限。需要操作時請找管理員調整權限；不用另外建立重複工單。
+
+[回到快速入門](/guide/start) · [認識看板與 Sprint](/guide/planning)` },
   { id: 'faq', category: '參考與查詢', title: '常見問題', summary: '不知道怎麼選、怎麼拆，或找不到操作入口時看這裡。', body: `## 大型工作是拿來做什麼的？
 團隊用大型工作（Epic）區分專案。要把工作放進某個專案時，將父層設成該專案的大型工作。系統的「專案」篩選也使用這個關係。
 
@@ -170,5 +267,5 @@ Feature 的例子僅供團隊決定採用這個票種時參考，不代表它與
 ];
 export function articleSearchText(article: GuideArticle): string {
   const types = article.id === 'types' ? ISSUE_TYPE_ORDER.map(t => `${TYPE_LABELS[t]} ${ISSUE_HELP[t].meaning} ${ISSUE_HELP[t].example} ${ISSUE_HELP[t].questions.join(' ')}`).join(' ') : '';
-  return `${article.title} ${article.summary} ${article.category} ${article.body} ${types} ${article.id === 'types' || article.id === 'examples' ? examplesSearchText() : ''}`;
+  return `${article.title} ${article.summary} ${article.category} ${article.keywords?.join(' ') ?? ''} ${article.body} ${types} ${article.id === 'types' || article.id === 'examples' ? examplesSearchText() : ''}`;
 }

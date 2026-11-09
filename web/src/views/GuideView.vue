@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { computed, nextTick, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { NButton, NInput, NSelect, NEmpty } from 'naive-ui';
 import PageHeading from '@/components/PageHeading.vue';
+import GuideOperationDemo from '@/guide/GuideOperationDemo.vue';
+import { articleDemo } from '@/guide/operationDemos';
 import WorkExamples from '@/guide/WorkExamples.vue';
 import { WORK_AREAS, type WorkArea } from '@/guide/workExamples';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
@@ -12,6 +14,7 @@ import { searchArticles } from '@/guide/search';
 import { ISSUE_HELP, ISSUE_TYPE_ORDER, parentHelp, FEATURE_NOTE } from '@/guide/issueTypes';
 import { requestIntroduction, requestTutorial } from '@/guide/tourState';
 const route = useRoute();
+const router = useRouter();
 const query = ref('');
 const exampleArea = ref<WorkArea>('design');
 const exampleOptions = Object.entries(WORK_AREAS).map(([value, label]) => ({ value, label }));
@@ -19,8 +22,11 @@ const category = ref<string | null>(null);
 const categories = [...new Set(articles.map(a => a.category))].map(label => ({ label, value: label }));
 const matches = computed(() => searchArticles(query.value, category.value ?? ''));
 const selected = computed(() => articles.find(a => a.id === (route.params.article ?? 'start')));
+const activeDemo = computed(() => articleDemo[selected.value?.id ?? '']);
 const html = computed(() => renderMarkdown(selected.value?.body ?? ''));
-watch(() => route.params.article, () => { document.querySelector('.guide-article')?.scrollIntoView({ block: 'start' }); });
+// 點目錄一律捲到文章開頭：點的是目前這篇時網址不變、watch 不會觸發，所以連結的 click 也要呼叫
+function showArticle() { void nextTick(() => document.querySelector('.guide-article')?.scrollIntoView({ block: 'start' })); }
+watch(() => route.params.article, showArticle);
 </script>
 <template>
   <div class="guide-page">
@@ -31,6 +37,8 @@ watch(() => route.params.article, () => { document.querySelector('.guide-article
         <n-button type="primary" @click="requestIntroduction">開始新手導覽</n-button>
         <n-button @click="requestTutorial('issues')">工單排序與拖曳</n-button>
         <n-button @click="requestTutorial('backlog')">Backlog 排序與拖曳</n-button>
+        <n-button @click="requestTutorial('deployment')">部署追蹤教學</n-button>
+        <n-button @click="router.push('/guide/personal-order')">拖曳操作示範</n-button>
       </div>
     </section>
     <div class="guide-layout">
@@ -42,7 +50,7 @@ watch(() => route.params.article, () => { document.querySelector('.guide-article
           <template v-for="group in categories" :key="group.value">
             <template v-if="matches.some(a => a.category === group.value)">
               <h3>{{ group.label }}</h3>
-              <router-link v-for="article in matches.filter(a => a.category === group.value)" :key="article.id" :to="{ name: 'guide-article', params: { article: article.id } }" :aria-current="selected?.id === article.id ? 'page' : undefined">
+              <router-link v-for="article in matches.filter(a => a.category === group.value)" :key="article.id" :to="{ name: 'guide-article', params: { article: article.id } }" :aria-current="selected?.id === article.id ? 'page' : undefined" @click="showArticle">
                 <strong>{{ article.title }}</strong><span>{{ article.summary }}</span>
               </router-link>
             </template>
@@ -53,6 +61,7 @@ watch(() => route.params.article, () => { document.querySelector('.guide-article
       <article class="guide-article" data-tour="guide-article">
         <template v-if="selected">
           <span class="guide-muted">{{ selected.category }}</span><h1>{{ selected.title }}</h1>
+          <guide-operation-demo v-if="activeDemo" :key="activeDemo" :demo="activeDemo" />
           <div class="guide-markdown" v-html="html" />
           <div v-if="selected.id === 'types'" class="type-example-picker"><span>先看哪個面向的例子？</span><n-select v-model:value="exampleArea" :options="exampleOptions" aria-label="範例面向" /></div>
           <work-examples v-if="selected.id === 'examples'" />
