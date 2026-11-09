@@ -28,7 +28,7 @@ function openTutorial(key: string) { requestTutorial(key as Tutorial); }
 const categories = [...new Set(articles.map(a => a.category))].map(label => ({ label, value: label }));
 const matches = computed(() => searchArticles(query.value, category.value ?? ''));
 const selected = computed(() => articles.find(a => a.id === (route.params.article ?? 'start')));
-const activeDemo = computed(() => articleDemo[selected.value?.id ?? '']);
+const activeDemos = computed(() => articleDemo[selected.value?.id ?? ''] ?? []);
 const html = computed(() => renderMarkdown(selected.value?.body ?? ''));
 // 點目錄一律捲到文章開頭：點的是目前這篇時網址不變、watch 不會觸發，所以連結的 click 也要呼叫
 function showArticle() { void nextTick(() => document.querySelector('.guide-article')?.scrollIntoView({ block: 'start' })); }
@@ -69,7 +69,7 @@ watch(() => route.params.article, showArticle);
       <article class="guide-article" data-tour="guide-article">
         <template v-if="selected">
           <span class="guide-muted">{{ selected.category }}</span><h1>{{ selected.title }}</h1>
-          <guide-operation-demo v-if="activeDemo" :key="activeDemo" :demo="activeDemo" />
+          <guide-operation-demo v-for="demo in activeDemos" :key="demo" :demo="demo" />
           <div class="guide-markdown" v-html="html" />
           <div v-if="selected.id === 'types'" class="type-example-picker"><span>先看哪個面向的例子？</span><n-select v-model:value="exampleArea" :options="exampleOptions" aria-label="範例面向" /></div>
           <work-examples v-if="selected.id === 'examples'" />

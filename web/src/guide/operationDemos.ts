@@ -1,7 +1,7 @@
-export type OperationDemoID = 'pickup' | 'create' | 'description' | 'progress' | 'subtasks' | 'finding' | 'sprint' | 'deployment' | 'drag-order' | 'drag-sprint' | 'attachments';
+export type OperationDemoID = 'board' | 'pickup' | 'create' | 'description' | 'progress' | 'subtasks' | 'finding' | 'sprint' | 'deployment' | 'drag-order' | 'drag-sprint' | 'attachments';
 export interface DemoStep {
   caption: string;
-  screen: 'list' | 'form' | 'detail' | 'editor' | 'children';
+  screen: 'list' | 'form' | 'detail' | 'editor' | 'children' | 'board';
   target: string;
   dragging?: boolean;
   reordered?: boolean;
@@ -44,6 +44,15 @@ const PROJECT_MENU = { anchor: 'project', options: ['會員服務專案', '官�
 const ENVIRONMENT_MENU = { anchor: 'environment', options: ['不需部署', '測試站', '正式站'], choice: '測試站' };
 export interface OperationDemo { title: string; steps: DemoStep[] }
 export const operationDemos: Record<OperationDemoID, OperationDemo> = {
+  board: { title: '示範：在看板拖卡片改狀態', steps: [
+    { screen: 'board', target: 'board-card', look: true, caption: '看板依狀態分欄，顯示進行中 Sprint 的工作。先找到自己的卡片。' },
+    { screen: 'board', target: 'board-card', dragging: true, caption: '要開始做了：按住卡片，抓起來。' },
+    { screen: 'board', target: 'col-in_progress', dragging: true, look: true, caption: '拖到 In Progress 那一欄再放開。' },
+    { screen: 'board', target: 'board-card', status: 'In Progress', look: true, caption: '卡片移到 In Progress，狀態就改好了，大家都看得到。' },
+    { screen: 'board', target: 'board-card', status: 'In Progress', dragging: true, caption: '做好了，再把卡片抓起來。' },
+    { screen: 'board', target: 'col-in_review', status: 'In Progress', dragging: true, look: true, caption: '拖到 In Review，然後留言請人確認。' },
+    { screen: 'board', target: 'board-card', status: 'In Review', look: true, caption: '確認沒問題後，由負責人拖到 Done。還有 Sub-task 沒完成時，系統會先跳提醒。' }
+  ] },
   pickup: { title: '示範：到 Backlog 接單', steps: [
     { screen: 'list', target: 'drag-source', look: true, caption: '到 Backlog 頁。最下面的「Backlog」區塊是還沒排進 Sprint 的工作，找一張還沒有負責人的工單。' },
     { screen: 'list', target: 'row-assignee', menu: ASSIGNEE_MENU, caption: '點開這張工單的負責人。' },
@@ -130,8 +139,18 @@ export const operationDemos: Record<OperationDemoID, OperationDemo> = {
     { screen: 'list', target: 'matrix-empty', environment: '測試站', view: 'matrix', project: true, look: true, caption: '「—」代表還沒有紀錄，不一定是沒部署，也可能只是還沒補。對照表只能看；要記錄請回「工單總覽」選。' }
   ] }
 };
-export const articleDemo: Partial<Record<string, OperationDemoID>> = {
-  journey: 'create', pickup: 'pickup', writing: 'description', workflow: 'progress', splitting: 'subtasks',
-  troubleshooting: 'finding', 'sprint-assignment': 'sprint', 'personal-order': 'drag-order', 'sprint-move': 'drag-sprint', deployment: 'deployment', attachments: 'attachments'
+// 一篇文章可以放多支示範，依序顯示（S118：回報進度先看看板拖卡片，再看詳情改狀態與留言）
+export const articleDemo: Partial<Record<string, OperationDemoID[]>> = {
+  journey: ['create'],
+  pickup: ['pickup'],
+  writing: ['description'],
+  workflow: ['board', 'progress'],
+  splitting: ['subtasks'],
+  troubleshooting: ['finding'],
+  'sprint-assignment': ['sprint'],
+  'personal-order': ['drag-order'],
+  'sprint-move': ['drag-sprint'],
+  deployment: ['deployment'],
+  attachments: ['attachments']
 };
 

@@ -114,3 +114,4 @@ S113：GuideView 的 journey／troubleshooting 新文章、部署導覽，以及
 
 - 畫面文字：狀態 Idea／In Review、類型 Epic／Sub-task、「工單」（含「新增工單」「N 張工單」「沒有符合的工單」；本文件舊段落的「單」「大型工作」「子任務」指的是同一件事）。BacklogView 等頁的開關叫「依 Epic 分區塊」「展開 Sub-task」。
 - `GuideView.vue` 新手教學只放三顆主按鈕「開始新手導覽／怎麼接單？／名詞解釋」，排序與部署的互動導覽收在「更多教學」下拉（使用者 2026-11-09：按鈕太多看不出重點；文章在目錄裡就有，不另放按鈕）。
+- S118：`GuideView.vue` 一篇文章可以有多支示範（`articleDemo` 陣列，`v-for` 依序顯示，`:key` 用示範 id）。

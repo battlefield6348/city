@@ -7,6 +7,7 @@ import {
 import PageHeading from '@/components/PageHeading.vue';
 import IssueTypeHelp from './IssueTypeHelp.vue';
 import { TYPE_LABELS, STATUS_LABELS, toOptions, type IssueStatus } from '@/api/issues';
+import { BOARD_COLUMNS } from '@/api/sprints';
 import FilterBar from '@/components/FilterBar.vue';
 import ViewOptions from '@/components/ViewOptions.vue';
 import IssueSectionHeading from '@/issues/IssueSectionHeading.vue';
@@ -58,7 +59,7 @@ const attachDemo = computed(() => props.demo === 'attachments');
 const formType = computed(() => subtask.value ? 'subtask' : 'story');
 // Which real page the list screen imitates; the browser address shows the same page name.
 const pageKind = computed(() => isSprint.value ? 'backlog' : props.demo === 'deployment' ? 'deployments' : 'issues');
-const pageTitle = computed(() => pageKind.value === 'backlog' ? 'Backlog' : pageKind.value === 'deployments' ? '部署追蹤' : '工單');
+const pageTitle = computed(() => props.demo === 'board' ? '看板' : pageKind.value === 'backlog' ? 'Backlog' : pageKind.value === 'deployments' ? '部署追蹤' : '工單');
 const title = computed(() => props.demo === 'deployment' ? '改善手機結帳畫面' : subtask.value ? '確認會員操作步驟' : '整理會員操作說明');
 const rowStatus = computed(() => current.value.status ? statusID(current.value.status) : props.demo === 'deployment' || props.demo === 'finding' ? 'done' : 'todo');
 // Reserve room for a later dropdown or dialog so the frame keeps one height for the whole demo.
@@ -67,7 +68,10 @@ const hasMenu = computed(() => definition.value.steps.some(item => item.menu));
 // The form is a dialog over whichever page opened it.
 const baseScreen = computed(() => current.value.screen === 'form' ? (subtask.value ? 'children' : 'list') : current.value.screen);
 // The list page vs. the issue page (detail, editor, children).
-function pageOf(screen: string) { return screen === 'list' || screen === 'form' && !subtask.value ? 'list' : 'issue'; }
+function pageOf(screen: string) { return screen === 'board' ? 'board' : screen === 'list' || screen === 'form' && !subtask.value ? 'list' : 'issue'; }
+// 看板示範：自己的卡片照步驟的狀態放在那一欄；另外兩張是固定的背景卡片
+const boardCard = computed(() => statusID(current.value.status || 'To Do'));
+const BOARD_OTHERS = [{ key: '範例-003', title: '更新說明截圖', status: 'todo', person: '合作夥伴（範例）', points: 1 }, { key: '範例-002', title: '確認操作步驟', status: 'done', person: '合作夥伴（範例）', points: 2 }];
 const stageClass = computed(() => ({
   'demo-stage--modal': hasForm.value,
   'demo-stage--menu': hasMenu.value,
@@ -334,7 +338,26 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
         <div ref="stage" class="demo-stage" :class="stageClass" aria-hidden="true" inert>
           <div :key="pageOf(baseScreen)" class="demo-screen">
             <!-- Issue page: header, title, main column and the 基本資訊 sidebar. -->
-            <template v-if="baseScreen !== 'list'">
+            <!-- 看板：進行中 Sprint 依狀態分五欄，卡片拖到另一欄就是改狀態 -->
+            <template v-if="baseScreen === 'board'">
+              <page-heading title="本週工作">2026-11-09 ～ 2026-11-20 · 共 3 張</page-heading>
+              <div class="demo-board">
+                <div v-for="col in BOARD_COLUMNS" :key="col" class="demo-board-col" :class="{ 'demo-board-col--drop': current.dragging && current.target === `col-${col}` }" :data-demo-target="`col-${col}`">
+                  <div class="demo-board-head"><strong>{{ STATUS_LABELS[col] }}</strong> <span class="demo-muted">{{ (boardCard === col ? 1 : 0) + BOARD_OTHERS.filter(c => c.status === col).length }}</span></div>
+                  <div v-if="boardCard === col" class="demo-board-card" :class="{ 'demo-board-card--lifted': current.dragging }" data-demo-target="board-card">
+                    <div>整理會員操作說明</div>
+                    <div class="demo-board-meta"><span class="demo-key">範例-001</span><issue-type-tag type="story" /></div>
+                    <div class="demo-board-meta"><person-label :person-id="null" label="我（範例）" /><points-badge :points="3" /></div>
+                  </div>
+                  <div v-for="c in BOARD_OTHERS.filter(c => c.status === col)" :key="c.key" class="demo-board-card">
+                    <div>{{ c.title }}</div>
+                    <div class="demo-board-meta"><span class="demo-key">{{ c.key }}</span><issue-type-tag type="story" /></div>
+                    <div class="demo-board-meta"><person-label :person-id="null" :label="c.person" /><points-badge :points="c.points" /></div>
+                  </div>
+                </div>
+              </div>
+            </template>
+            <template v-else-if="baseScreen !== 'list'">
               <div class="demo-issue-header">
                 <span class="demo-header-label">工單</span>
                 <span class="demo-issue-key">範例-001</span>
@@ -563,7 +586,12 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
               <span v-else>{{ name }}</span>
             </div>
           </div>
-          <div v-if="current.dragging && ghostReady" class="demo-drag-ghost work-table-row" :style="ghostStyle">
+          <!-- 看板拖曳：抓起的卡片跟著游標，原位留半透明 -->
+          <div v-if="current.dragging && current.screen === 'board' && visiblePointer" class="demo-board-card demo-board-ghost" :style="{ transform: `translate(${pointer.x - 30}px, ${pointer.y - 18}px)` }">
+            <div>整理會員操作說明</div>
+            <div class="demo-board-meta"><span class="demo-key">範例-001</span><issue-type-tag type="story" /></div>
+          </div>
+          <div v-if="current.dragging && ghostReady && current.screen !== 'board'" class="demo-drag-ghost work-table-row" :style="ghostStyle">
             <template v-for="column in columns" :key="column.key">
               <span v-if="column.key === 'key'" class="demo-key">{{ dragKey }}</span>
               <issue-type-tag v-else-if="column.key === 'type'" type="story" />
@@ -620,6 +648,14 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
 .demo-field-active :deep(.n-base-selection__border), .demo-field-active :deep(.n-input__border), .demo-field-active.n-input :deep(.n-input__border) { border-color: var(--iini-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--iini-accent) 20%, transparent); }
 .demo-trigger.demo-field-active { background: var(--iini-sunken); }
 .demo-pointer { position: absolute; top: 0; left: 0; z-index: 2; pointer-events: none; transition: transform 500ms ease; }
+.demo-board { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.demo-board-col { min-height: 220px; padding: 8px; border-radius: 6px; background: var(--iini-sunken); }
+.demo-board-col--drop { outline: 2px dashed var(--iini-accent); outline-offset: -2px; }
+.demo-board-head { margin-bottom: 8px; font-size: 12px; }
+.demo-board-card { display: flex; flex-direction: column; gap: 6px; padding: 8px; margin-bottom: 8px; border: 1px solid var(--iini-border); border-radius: 6px; background: var(--iini-card); font-size: 12px; }
+.demo-board-card--lifted { opacity: .4; }
+.demo-board-meta { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; }
+.demo-board-ghost { position: absolute; top: 0; left: 0; z-index: 2; width: 120px; margin: 0; box-shadow: 0 4px 16px #0003; border-color: var(--iini-accent); pointer-events: none; transition: transform 500ms ease; }
 .demo-caption { margin-top: 12px; display: flex; align-items: baseline; gap: 10px; font-size: 13px; line-height: 1.7; }
 .demo-step { color: var(--iini-text-muted); white-space: nowrap; }
 .demo-window { width: 480px; max-width: calc(100% - 32px); margin: 0 auto; }
@@ -670,5 +706,5 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
 .demo-view-option { display: inline-flex; align-items: center; gap: 8px; }
 .demo-screen { animation: demo-screen-in 300ms ease-out; }
 @keyframes demo-screen-in { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .demo-pointer, .demo-drag-ghost, .demo-carried-file { transition: none; } .demo-screen { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .demo-pointer, .demo-drag-ghost, .demo-carried-file, .demo-board-ghost { transition: none; } .demo-screen { animation: none; } }
 </style>

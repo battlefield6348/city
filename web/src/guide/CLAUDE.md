@@ -45,3 +45,10 @@
 ## S117 部署示範的環境對照表
 
 - 步驟欄位 `view: 'matrix'`（按「環境對照表」才切換，`matrixView` 在點之前沿用上一步，同 `includeDone`）、`project`（對照表已選專案）。沒選專案時照真實頁面顯示「請先選擇 Epic（專案）」；選了之後不分區、上方寫「N 張 · 2 個部署環境」，欄位是測試站、正式站（`MATRIX_ENVIRONMENTS`），範例-004 兩欄都打勾（`envChecked`）。游標目標 `matrix-check`、`matrix-empty` 只放在範例-001 的格子上（`data-demo-target` 要寫成靜態屬性，所以用 v-if 分支）。部署頁的負責人欄跟真實總覽一樣只顯示名字、不是下拉。
+
+## S118 新人視角重整
+
+- 分類與順序：從這裡開始（start、pickup、workflow、planning）→ 把工作說清楚 → 安排與追蹤 → 遇到問題 → 參考（glossary、examples）。新人多半是接單的人，不是開單的人；開單相關（types、journey）不放在「從這裡開始」。
+- 規則只有一套（使用者 2026-11-10）：接單的人自己拖進進行中的 Sprint；替別人排、排到之後的 Sprint 或移出才先確認；In Review 確認後由負責人改 Done。改相關文章時四篇（pickup、journey、sprint-assignment、sprint-move）要一致。
+- 同一件事只寫一份，其他篇連過去：狀態表在 workflow、Story／Task／Feature 在 types。操作型文章先寫「怎麼做」，觀念與規則放後面；太細的規則收到文末「進階」。
+- `articleDemo` 是陣列，一篇可以放多支示範（workflow：board、progress）。看板示範 `screen: 'board'`：欄位照 `BOARD_COLUMNS`，游標目標 `col-<狀態>`（由欄位產生，`guide.test.ts` 列在 dynamicTargets）、`board-card`；拖曳時卡片跟著游標（`.demo-board-ghost`）、原位半透明。

@@ -41,9 +41,9 @@ describe('工作指南與開票提示', () => {
     expect(searchArticles('電子郵件').some(a => a.id === 'types')).toBe(true);
     expect(searchArticles('環境').some(a => a.id === 'examples')).toBe(true);
     // 畫面改叫 Sub-task（S115），舊叫法「子任務」仍要搜得到
-    const old = searchArticles('子任務', '從這裡開始');
+    const old = searchArticles('子任務', '參考');
     expect(old).not.toHaveLength(0);
-    expect(old.every(a => a.category === '從這裡開始')).toBe(true);
+    expect(old.every(a => a.category === '參考')).toBe(true);
     expect(searchArticles('Sub-task').some(a => a.id === 'splitting')).toBe(true);
     expect(searchArticles('完全不存在的搜尋字串')).toEqual([]);
     expect(searchArticles('')).toHaveLength(articles.length);
@@ -85,6 +85,7 @@ describe('完整流程、搜尋與部署教學', () => {
       expect(searchArticles(word).some(a => a.id === 'deployment')).toBe(true);
     }
     expect(searchArticles('完整流程').some(a => a.id === 'journey')).toBe(true);
+    for (const word of ['改錯', '救回', '忘記密碼', '上傳失敗']) expect(searchArticles(word).some(a => a.id === 'troubleshooting')).toBe(true);
     for (const word of ['接單', '認領', '指派給我']) expect(searchArticles(word).some(a => a.id === 'pickup')).toBe(true);
     expect(searchArticles('部屬', '從這裡開始')).toEqual([]);
     for (const id of Object.keys(articleDemo)) expect(articles.some(a => a.id === id)).toBe(true);
@@ -126,7 +127,8 @@ describe('操作示範的步驟資料', () => {
   // 打錯 target 不會報錯，只會讓游標默默消失，所以對照元件原始碼裡寫死的 data-demo-target
   const source = readFileSync(new URL('./GuideOperationDemo.vue', import.meta.url), 'utf-8');
   const staticTargets = new Set([...source.matchAll(/data-demo-target="([^"]+)"/g)].map(m => m[1]));
-  const dynamicTargets = ['drag-source', 'drag-destination', 'menu-choice', 'sprint-destination'];
+  // 看板的欄位目標由 BOARD_COLUMNS 產生（`col-${狀態}`）
+  const dynamicTargets = ['drag-source', 'drag-destination', 'menu-choice', 'sprint-destination', 'col-in_progress', 'col-in_review'];
   const steps = Object.entries(operationDemos).flatMap(([id, demo]) => demo.steps.map((step, index) => ({ at: `${id}#${index + 1}`, step })));
 
   it('每一步的游標目標與選單錨點都在畫面上', () => {
