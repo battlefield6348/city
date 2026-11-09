@@ -25,7 +25,7 @@ func TestDeploymentTracking(t *testing.T) {
 	other := create(t, e, token, map[string]any{"type": "epic", "summary": "其他專案"})
 	done := create(t, e, token, map[string]any{"type": "story", "summary": "已完成功能", "assignee_id": member, "status": "done", "parent_key": epic.Key})
 	todo := create(t, e, token, map[string]any{"type": "task", "summary": "未完成", "parent_key": epic.Key})
-	child := create(t, e, token, map[string]any{"type": "subtask", "summary": "已完成子任務", "status": "done", "parent_key": done.Key})
+	child := create(t, e, token, map[string]any{"type": "subtask", "summary": "已完成 Sub-task", "status": "done", "parent_key": done.Key})
 	type envJSON struct {
 		ID   int64  `json:"id"`
 		Name string `json:"name"`

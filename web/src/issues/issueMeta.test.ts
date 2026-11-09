@@ -9,7 +9,7 @@ describe('issueMeta', () => {
     expect(Object.keys(PRIORITY_META)).toEqual(['highest', 'high', 'medium', 'low', 'lowest']);
   });
   it('顯示名稱與原本一致', () => {
-    expect(STATUS_LABELS).toEqual({ todo: 'To Do', idea: 'IDEA', in_progress: 'In Progress', in_review: 'IN REVIEW', done: 'Done' });
+    expect(STATUS_LABELS).toEqual({ todo: 'To Do', idea: 'Idea', in_progress: 'In Progress', in_review: 'In Review', done: 'Done' });
     expect(PRIORITY_LABELS).toEqual({ highest: 'Highest', high: 'High', medium: 'Medium', low: 'Low', lowest: 'Lowest' });
   });
   it('色票與原本一致', () => {

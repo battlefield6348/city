@@ -11,7 +11,7 @@ const story = { key: 'IINI-1', children_total: 3 } as IssueSummary;
 const make = (autoMatch: boolean) => useSubtasks({ autoMatch: () => autoMatch, selected: () => ['me'], me: () => 1, includeSubtasks: () => true });
 
 describe('useSubtasks.toggle（展開鈕一路輪替）', () => {
-  it('靠子任務才命中的單：只列符合 → 全部 → 收起 → 回到只列符合', () => {
+  it('靠 Sub-task 才命中的單：只列符合 → 全部 → 收起 → 回到只列符合', () => {
     const s = make(true);
     expect(s.modeOf(story)).toBe('matches');
     s.toggle(story);
@@ -47,7 +47,7 @@ const deferred = <T,>() => { let resolve!: (v: T) => void; const promise = new P
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 describe('useSubtasks.toggle 的手動結果在篩選改變時作廢', () => {
-  it('負責人篩選或「子任務負責人也算」一變，手動收起的結果就清掉，回到自動規則', async () => {
+  it('負責人篩選或「Sub-task 負責人也算」一變，手動收起的結果就清掉，回到自動規則', async () => {
     const sel = ref<AssigneeFilter>(['me']);
     const inc = ref(true);
     const s = useSubtasks({ autoMatch: () => true, selected: () => sel.value, me: () => 1, includeSubtasks: () => inc.value });

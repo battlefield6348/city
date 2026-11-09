@@ -343,7 +343,7 @@ onBeforeUnmount(offChange);
     <page-heading title="工單">
       <span data-testid="list-summary">{{ filtering ? '符合' : '共' }} {{ shownIssues.length }} 張<template v-if="hiddenDone"> · <button type="button" class="hidden-done" @click="filters.includeDone = true">已隱藏 {{ hiddenDone }} 張已完成</button></template></span>
       <template v-if="auth.canEdit" #actions>
-        <n-button type="primary" data-tour="create-issue" @click="showCreate = true">新增單</n-button>
+        <n-button type="primary" data-tour="create-issue" @click="showCreate = true">新增工單</n-button>
       </template>
     </page-heading>
     <filter-bar>
@@ -369,11 +369,11 @@ onBeforeUnmount(offChange);
           </label>
           <label class="view-option">
             <n-switch v-model:value="grouped" size="small" :disabled="filters.deleted" data-testid="group-switch" />
-            依大型工作分區塊
+            依 Epic 分區塊
           </label>
           <label class="view-option">
             <n-switch v-model:value="expandSubtasks" size="small" data-testid="expand-subtasks-switch" />
-            展開子任務
+            展開 Sub-task
           </label>
           <subtask-assignee-switch v-model:value="assigneePrefs.includeSubtasks" :selected="filters.assignee" />
 

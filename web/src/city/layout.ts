@@ -15,9 +15,9 @@ export const STAGE_BY_STATUS: Record<IssueStatus, Stage> = {
 
 export const STAGE_LABELS: Record<Stage, string> = {
   lot: '空地（To Do）',
-  scaffold: '鷹架（IDEA）',
+  scaffold: '鷹架（Idea）',
   construction: '施工中（In Progress）',
-  review: '驗收中（IN REVIEW）',
+  review: '驗收中（In Review）',
   done: '完工（Done）'
 };
 

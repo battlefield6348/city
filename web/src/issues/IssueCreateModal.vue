@@ -53,7 +53,7 @@ watch(show, (v) => {
   Object.assign(form, { type, summary: '', parent_key: props.presetParent ?? null, assignee_id: null, priority: 'medium', sprint_id: null });
   Promise.all([loadCandidates(), people.ensure(), sprintStore.ensure()])
     .catch((e) => message.error((e as Error).message));
-}, { immediate: true }); // 元件掛上來時 show 就已經是 true（詳情的「新增子任務」第一次開時才掛載）也要初始化
+}, { immediate: true }); // 元件掛上來時 show 就已經是 true（詳情的「新增 Sub-task」第一次開時才掛載）也要初始化
 // 類型一變就重抓父層候選；原本選的父層還在候選裡就留著（大型工作底下新增時，在 Story／Task／Bug／Feature 之間換類型不用重選），不在了才清掉
 watch(() => form.type, async () => {
   if (!canSprint.value) form.sprint_id = null;
@@ -71,7 +71,7 @@ async function save(keepOpen = false) {
     return;
   }
   if (form.type === 'subtask' && !form.parent_key) {
-    message.error('子任務必須選擇父層');
+    message.error('Sub-task 必須選擇父層');
     return;
   }
   saving.value = true;
@@ -94,7 +94,7 @@ async function save(keepOpen = false) {
 </script>
 
 <template>
-  <n-modal v-model:show="show" preset="card" :title="presetParent ? `新增單（${presetParent} 底下）` : '新增單'" :mask-closable="!saving" :close-on-esc="!saving" :closable="!saving" style="max-width: 480px" @after-enter="titleInput?.focus()">
+  <n-modal v-model:show="show" preset="card" :title="presetParent ? `新增工單（${presetParent} 底下）` : '新增工單'" :mask-closable="!saving" :close-on-esc="!saving" :closable="!saving" style="max-width: 480px" @after-enter="titleInput?.focus()">
     <n-form :disabled="saving" @submit.prevent="save(false)">
       <n-form-item label="類型"><n-select v-model:value="form.type" aria-label="新增類型" :options="typeOptions" /></n-form-item>
       <issue-type-help :type="form.type" mode="choice" />

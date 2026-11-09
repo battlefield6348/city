@@ -241,8 +241,8 @@ onBeforeUnmount(offChange);
         <span>{{ item.key }} · {{ item.summary }}</span><points-badge :points="item.story_points" />
       </button>
     </section>
-    <p class="workload-caption">點人名查看明細。有子任務時計子任務負責人，未拆才計父工單；Sprint 總點數維持計父工單。</p>
-    <p v-if="personalWork.mismatches.length" class="workload-caption">{{ personalWork.mismatches.length }} 張父工單點數未對齊或子任務未估，差額不分配給任何人。</p>
+    <p class="workload-caption">點人名查看明細。有 Sub-task 時計 Sub-task 負責人，未拆才計父工單；Sprint 總點數維持計父工單。</p>
+    <p v-if="personalWork.mismatches.length" class="workload-caption">{{ personalWork.mismatches.length }} 張父工單點數未對齊或 Sub-task 未估，差額不分配給任何人。</p>
   </n-modal>
   <n-spin :show="loading">
     <n-empty v-if="!loading && !active" description="目前沒有進行中的 Sprint">
@@ -279,11 +279,11 @@ onBeforeUnmount(offChange);
           <view-options>
             <label class="view-option">
               <n-switch v-model:value="grouped" size="small" data-testid="group-switch" />
-              依大型工作分區塊
+              依 Epic 分區塊
             </label>
-            <label class="view-option" title="展開每張卡片底下的子任務（也可以點卡片上的「子任務 0/11」一張一張展開）">
+            <label class="view-option" title="展開每張卡片底下的 Sub-task（也可以點卡片上的「Sub-task 0/11」一張一張展開）">
               <n-switch v-model:value="expandAll" size="small" data-testid="expand-switch" />
-              展開子任務
+              展開 Sub-task
             </label>
             <subtask-assignee-switch v-model:value="assigneePrefs.includeSubtasks" :selected="filter.assignee" />
           </view-options>
@@ -345,22 +345,22 @@ onBeforeUnmount(offChange);
                     type="button"
                     class="card-sub"
                     :aria-expanded="subs.modeOf(c) !== 'closed'"
-                    :title="subs.modeOf(c) === 'closed' ? '展開子任務' : subs.modeOf(c) === 'matches' ? '只列出符合篩選的子任務，點一下看全部' : '收合子任務'"
+                    :title="subs.modeOf(c) === 'closed' ? '展開 Sub-task' : subs.modeOf(c) === 'matches' ? '只列出符合篩選的 Sub-task，點一下看全部' : '收合 Sub-task'"
                     data-testid="card-expand"
                     @click.stop="subs.toggle(c)"
                     @dragstart.prevent
                   >
                     <span class="chev" aria-hidden="true">{{ subs.modeOf(c) === 'closed' ? '▸' : '▾' }}</span>
                     <template v-if="subs.modeOf(c) === 'matches'">符合 {{ subs.visible(c).length }}／{{ c.children_total }}</template>
-                    <template v-else>子任務 {{ c.children_done }}/{{ c.children_total }}</template>
+                    <template v-else>Sub-task {{ c.children_done }}/{{ c.children_total }}</template>
                   </button>
                 </div>
                 <div v-if="subs.modeOf(c) !== 'closed'" class="card-sub-block" data-testid="subtask-block" @click.stop @dragstart.prevent>
-                  <div v-if="subs.failed.has(c.key)" class="sub-note">子任務載入失敗　<button type="button" class="link" @click="subs.retry(c.key)">重試</button></div>
-                  <div v-else-if="!subs.cache.has(c.key)" class="sub-note">載入子任務…</div>
+                  <div v-if="subs.failed.has(c.key)" class="sub-note">Sub-task 載入失敗　<button type="button" class="link" @click="subs.retry(c.key)">重試</button></div>
+                  <div v-else-if="!subs.cache.has(c.key)" class="sub-note">載入 Sub-task…</div>
                   <template v-else>
                     <subtask-row v-for="s in subs.visible(c)" :key="s.key" :issue="s" variant="card" @open="open" />
-                    <div v-if="subs.modeOf(c) === 'matches' && !subs.visible(c).length" class="sub-note">沒有符合篩選的子任務（資料可能剛更新）</div>
+                    <div v-if="subs.modeOf(c) === 'matches' && !subs.visible(c).length" class="sub-note">沒有符合篩選的 Sub-task（資料可能剛更新）</div>
                   </template>
                 </div>
                 <div class="card-foot">

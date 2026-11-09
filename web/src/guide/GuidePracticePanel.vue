@@ -12,7 +12,7 @@ const feedback = ref('');
 const help = computed(() => ISSUE_HELP[type.value]);
 watch(type, () => { parent.value = null; feedback.value = ''; });
 function create() {
-  feedback.value = !summary.value.trim() ? '先寫一個清楚的標題，再試一次。' : type.value === 'subtask' && !parent.value ? '子任務要先選父工單。' : '練習完成！真正建立後，可以點開工單補上描述與完成條件。';
+  feedback.value = !summary.value.trim() ? '先寫一個清楚的標題，再試一次。' : type.value === 'subtask' && !parent.value ? 'Sub-task 要先選父工單。' : '練習完成！真正建立後，可以點開工單補上描述與完成條件。';
 }
 </script>
 <template>

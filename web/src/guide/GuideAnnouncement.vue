@@ -19,7 +19,7 @@ async function viewGuide() {
 <template>
   <aside v-if="announcement.visible" class="guide-announcement" role="status" aria-label="新增工作指南" data-testid="guide-announcement">
     <strong>新增工作指南</strong>
-    <p>不知道怎麼開票、分工或操作？從這裡開始。</p>
+    <p>不知道怎麼開單、分工或操作？從這裡開始。</p>
     <div class="announcement-actions"><n-button size="small" type="primary" @click="viewGuide">查看指南</n-button><n-button size="small" quaternary @click="announcement.acknowledge">知道了</n-button></div>
   </aside>
 </template>

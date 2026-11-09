@@ -4,11 +4,11 @@ import { expansionMode, groupByParent, visibleChildren } from './subtaskExpand';
 describe('expansionMode', () => {
   const story = { children_total: 3 };
   const base = { expandAll: false, autoMatch: false };
-  it('沒有子任務永遠是收起', () => {
+  it('沒有 Sub-task 永遠是收起', () => {
     expect(expansionMode({ children_total: 0 }, { ...base, expandAll: true, autoMatch: true })).toBe('closed');
     expect(expansionMode({}, { ...base, override: 'all' })).toBe('closed');
   });
-  it('預設收起；靠子任務才命中的自動展開成 matches；打開「展開子任務」是 all', () => {
+  it('預設收起；靠 Sub-task 才命中的自動展開成 matches；打開「展開 Sub-task」是 all', () => {
     expect(expansionMode(story, base)).toBe('closed');
     expect(expansionMode(story, { ...base, autoMatch: true })).toBe('matches');
     expect(expansionMode(story, { ...base, expandAll: true })).toBe('all');
@@ -33,7 +33,7 @@ describe('visibleChildren', () => {
     expect(visibleChildren(kids, 'matches', [8, 9], 1).map((k) => k.key)).toEqual(['a', 'b', 'd']);
     expect(visibleChildren(kids, 'matches', ['me'], 9).map((k) => k.key)).toEqual(['b']);
   });
-  it('matches 時「未指派」不算：沒指派的子任務不會因為篩未指派而列出', () => {
+  it('matches 時「未指派」不算：沒指派的 Sub-task 不會因為篩未指派而列出', () => {
     expect(visibleChildren(kids, 'matches', ['none'], 1)).toEqual([]);
     expect(visibleChildren(kids, 'matches', ['none', 9], 1).map((k) => k.key)).toEqual(['b']);
   });
@@ -41,7 +41,7 @@ describe('visibleChildren', () => {
 
 describe('groupByParent', () => {
   const c = (key: string, parent_key: string | null) => ({ key, parent_key });
-  it('依 parent_key 分回各張，要求的每個單號都有一筆，子任務依單號舊到新', () => {
+  it('依 parent_key 分回各張，要求的每個單號都有一筆，Sub-task 依單號舊到新', () => {
     const list = [c('IINI-12', 'IINI-2'), c('IINI-9', 'IINI-1'), c('IINI-10', 'IINI-2'), c('IINI-3', 'IINI-2')];
     const g = groupByParent(list, ['IINI-1', 'IINI-2', 'IINI-5']);
     expect(g.get('IINI-1')!.map((x) => x.key)).toEqual(['IINI-9']);

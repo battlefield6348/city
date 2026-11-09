@@ -690,7 +690,7 @@ func update(db *gorm.DB) gin.HandlerFunc {
 					return err
 				}
 				if environmentCount > 0 {
-					return badRequest("這個大型工作已有部署環境，請先移除未使用的環境再變更類型")
+					return badRequest("這個 Epic 已有部署環境，請先移除未使用的環境再變更類型")
 				}
 			}
 			// 改類型不能讓既有子項目變得不合法

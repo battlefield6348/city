@@ -66,7 +66,7 @@ describe('layoutCity', () => {
     }
   });
 
-  it('樓層數 = 子任務數（沒有子任務算 1 層，To Do 是空地 0 層），蓋好的樓層 = Done 的子任務數', () => {
+  it('樓層數 = Sub-task 數（沒有 Sub-task 算 1 層，To Do 是空地 0 層），蓋好的樓層 = Done 的 Sub-task 數', () => {
     const { buildings } = layoutCity(sample());
     const by = (key: string) => buildings.find((x) => x.key === key)!;
     expect([by('IINI-4').floors, by('IINI-4').builtFloors]).toEqual([3, 3]);
@@ -77,7 +77,7 @@ describe('layoutCity', () => {
     expect([by('IINI-9').floors, by('IINI-9').builtFloors]).toEqual([1, 1]);
   });
 
-  it('狀態對應外觀：To Do 空地、IDEA 鷹架、In Progress 施工中、IN REVIEW 驗收中、Done 完工', () => {
+  it('狀態對應外觀：To Do 空地、Idea 鷹架、In Progress 施工中、In Review 驗收中、Done 完工', () => {
     const { buildings } = layoutCity(sample());
     const stage = (key: string) => buildings.find((x) => x.key === key)!.stage;
     expect(stage('IINI-6')).toBe('lot');

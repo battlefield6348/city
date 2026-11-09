@@ -60,11 +60,11 @@ func (t Type) HasPoints() bool { return t != TypeEpic }
 func CheckParent(child Type, parent *Type) error {
 	switch {
 	case child == TypeEpic && parent != nil:
-		return errors.New("大型工作不能有父層")
+		return errors.New("Epic 不能有父層")
 	case child.StoryLevel() && parent != nil && *parent != TypeEpic:
-		return errors.New("Story / Task / Bug / Feature 的父層只能是大型工作")
+		return errors.New("Story / Task / Bug / Feature 的父層只能是 Epic")
 	case child == TypeSubtask && (parent == nil || !parent.StoryLevel()):
-		return errors.New("子任務必須掛在 Story / Task / Bug / Feature 底下")
+		return errors.New("Sub-task 必須掛在 Story / Task / Bug / Feature 底下")
 	}
 	return nil
 }
@@ -298,7 +298,7 @@ func checkStoryPoints(p *float64, t Type) error {
 		return nil
 	}
 	if !t.HasPoints() {
-		return errors.New("大型工作不能填點數")
+		return errors.New("Epic 不能填點數")
 	}
 	tenths := *p * 10
 	if *p < 0 || *p > 999 || math.Abs(tenths-math.Round(tenths)) > 1e-9 {

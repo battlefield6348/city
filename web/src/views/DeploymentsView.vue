@@ -228,7 +228,7 @@ onBeforeUnmount(() => { disposed = true; seq++; projectSeq++; off(); });
       <template #view><view-options><n-radio-group :value="mode" size="small" @update:value="setMode" aria-label="部署追蹤檢視方式"><n-radio-button value="list">工單總覽</n-radio-button><n-radio-button value="matrix">環境對照表</n-radio-button></n-radio-group></view-options></template>
     </filter-bar>
     <p v-if="projectError" role="alert">{{ projectError }} <n-button size="small" @click="loadProjects">重新讀取專案</n-button></p>
-    <n-empty v-if="needsProject" description="請先選擇大型工作（專案）。" class="deployment-empty" />
+    <n-empty v-if="needsProject" description="請先選擇 Epic（專案）。" class="deployment-empty" />
     <template v-else>
       <div v-if="selected" class="deployment-table-tools"><span class="deployment-muted">{{ matches.length }} 張 · {{ data.environments.length }} 個部署環境<template v-if="pageCount > 1"> · 共 {{ pageCount }} 頁</template></span><n-pagination v-if="pageCount > 1" :page="Math.min(page, pageCount)" :page-count="pageCount" size="small" @update:page="value => page = value" /></div>
       <p v-if="error" role="alert">{{ error }} <n-button size="small" @click="load">重試</n-button></p>

@@ -50,12 +50,12 @@ export interface IssueDetail extends IssueSummary {
 
 // 顯示名稱沿用 Jira IINI 專案的叫法
 export const TYPE_LABELS: Record<IssueType, string> = {
-  epic: '大型工作',
+  epic: 'Epic',
   story: 'Story',
   task: 'Task',
   bug: 'Bug',
   feature: 'Feature',
-  subtask: '子任務'
+  subtask: 'Sub-task'
 };
 
 // 狀態與優先度的顯示名稱、標籤色票在 issues/issueMeta.ts（單一事實來源）；這裡 re-export 名稱對照表，

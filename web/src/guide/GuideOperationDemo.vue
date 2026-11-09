@@ -52,8 +52,8 @@ function statusID(label: string): IssueStatus {
 const isSprint = computed(() => props.demo === 'sprint' || props.demo === 'drag-sprint');
 const subtask = computed(() => props.demo === 'subtasks');
 const attachDemo = computed(() => props.demo === 'attachments');
-// The dialog opens on Story (the real default) until the type dropdown has been used; from a parent it is preset to 子任務.
-const formType = computed(() => subtask.value ? 'subtask' : current.value.picked?.includes('type') ? 'task' : 'story');
+// The dialog opens on Story (the real default) and the demo picks Story too (team advice); from a parent it is preset to Sub-task.
+const formType = computed(() => subtask.value ? 'subtask' : 'story');
 // Which real page the list screen imitates; the browser address shows the same page name.
 const pageKind = computed(() => isSprint.value ? 'backlog' : props.demo === 'deployment' ? 'deployments' : 'issues');
 const pageTitle = computed(() => pageKind.value === 'backlog' ? 'Backlog' : pageKind.value === 'deployments' ? '部署追蹤' : '工單');
@@ -316,7 +316,7 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
               <div class="demo-issue-header">
                 <span class="demo-header-label">工單</span>
                 <span class="demo-issue-key">範例-001</span>
-                <issue-type-tag type="task" />
+                <issue-type-tag type="story" />
                 <span class="demo-muted">⌄</span>
                 <span class="demo-issue-actions">側邊檢視</span>
               </div>
@@ -330,7 +330,7 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
                       </template>
                     </issue-section-heading>
                     <template v-if="current.screen === 'editor'">
-                      <issue-type-help type="task" />
+                      <issue-type-help type="story" />
                       <div data-demo-target="content" :class="fieldClass('content')">
                         <n-input :value="typed('content', current.filled ? description + pastedLine : '')" type="textarea" :autosize="{ minRows: 6 }" placeholder="支援 Markdown，可直接貼上或拖進圖片、檔案" />
                       </div>
@@ -348,9 +348,9 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
                     </div>
                   </section>
                   <section>
-                    <issue-section-heading title="子任務" :count="baseScreen === 'children' && current.saved ? 1 : 0">
+                    <issue-section-heading title="Sub-task" :count="baseScreen === 'children' && current.saved ? 1 : 0">
                       <template #action>
-                        <span data-demo-target="add-child"><n-button size="tiny" quaternary>＋ 新增子任務</n-button></span>
+                        <span data-demo-target="add-child"><n-button size="tiny" quaternary>＋ 新增 Sub-task</n-button></span>
                       </template>
                     </issue-section-heading>
                     <issue-detail-row v-if="baseScreen === 'children' && current.saved" data-demo-target="child-row">
@@ -424,14 +424,14 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
                 <span v-if="pageKind === 'deployments'">共 1 張已完成工單，依專案分區</span>
                 <span v-else>共 {{ totalRows }} 張<template v-if="demo === 'finding' && !includeDone"> · <span class="demo-accent">已隱藏 1 張已完成</span></template></span>
                 <template v-if="pageKind !== 'deployments'" #actions>
-                  <span data-demo-target="create"><n-button type="primary">新增單</n-button></span>
+                  <span data-demo-target="create"><n-button type="primary">新增工單</n-button></span>
                   <n-button v-if="pageKind === 'backlog'">建立 Sprint</n-button>
                 </template>
               </page-heading>
               <filter-bar>
                 <template #fields>
                   <n-input :value="typed('query', current.query || '')" :class="fieldClass('search')" :placeholder="pageKind === 'deployments' ? '搜尋單號或標題' : '搜尋標題或單號'" class="filter-search" data-demo-target="search" />
-                  <n-select :value="null" :options="[]" placeholder="專案（大型工作）" class="filter-select" :to="false" />
+                  <n-select :value="null" :options="[]" placeholder="專案（Epic）" class="filter-select" :to="false" />
                   <n-select :value="null" :options="[]" :placeholder="pageKind === 'deployments' ? '部署環境（可多選）' : '狀態'" class="filter-select" :to="false" />
                 </template>
                 <template #shortcuts>
@@ -447,11 +447,11 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
                     </n-radio-group>
                     <template v-else-if="pageKind === 'backlog'">
                       <label class="demo-view-option"><n-switch :value="false" size="small" />依負責人分區塊</label>
-                      <label class="demo-view-option"><n-switch :value="false" size="small" />展開子任務</label>
+                      <label class="demo-view-option"><n-switch :value="false" size="small" />展開 Sub-task</label>
                     </template>
                     <template v-else>
                       <label class="demo-view-option" data-demo-target="include-done"><n-switch :value="includeDone" size="small" />包含已完成</label>
-                      <label class="demo-view-option"><n-switch :value="true" size="small" />依大型工作分區塊</label>
+                      <label class="demo-view-option"><n-switch :value="true" size="small" />依 Epic 分區塊</label>
                     </template>
                   </view-options>
                 </template>
@@ -476,7 +476,7 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
                 <work-table :columns="columns" :rows="section.rows" :min-width="pageKind === 'deployments' ? 620 : 760" :empty="isSprint ? '尚未安排工單' : '目前沒有符合的工單'" :data-demo-table="section.key">
                   <template #cell="{ column, row }">
                     <span v-if="column.key === 'key'" class="demo-key" :data-demo-target="keyTarget(row.key)">{{ row.key }}</span>
-                    <issue-type-tag v-else-if="column.key === 'type'" :type="demo === 'deployment' ? 'story' : 'task'" />
+                    <issue-type-tag v-else-if="column.key === 'type'" type="story" />
                     <span v-else-if="column.key === 'summary'" data-demo-target="result">{{ rowTitle(row.key) }}</span>
                     <span v-else-if="column.key === 'priority'" class="demo-trigger"><priority-tag priority="medium" /><span class="demo-muted">⌄</span></span>
                     <span v-else-if="column.key === 'status'" class="demo-trigger"><status-tag :status="rowStatus" /><span class="demo-muted">⌄</span></span>
@@ -494,7 +494,7 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
             </template>
           </div>
           <div v-if="current.screen === 'form'" class="demo-modal-mask">
-            <n-card :title="subtask ? '新增單（範例-001 底下）' : '新增單'" closable class="demo-window">
+            <n-card :title="subtask ? '新增工單（範例-001 底下）' : '新增工單'" closable class="demo-window">
               <n-form>
                 <div data-demo-target="type" :class="fieldClass('type')">
                   <n-form-item label="類型"><n-select :value="formType" :options="toOptions(TYPE_LABELS)" :to="false" /></n-form-item>
@@ -532,7 +532,7 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
           <div v-if="current.dragging && ghostReady" class="demo-drag-ghost work-table-row" :style="ghostStyle">
             <template v-for="column in columns" :key="column.key">
               <span v-if="column.key === 'key'" class="demo-key">{{ dragKey }}</span>
-              <issue-type-tag v-else-if="column.key === 'type'" type="task" />
+              <issue-type-tag v-else-if="column.key === 'type'" type="story" />
               <span v-else-if="column.key === 'summary'">{{ rowTitle(dragKey) }}</span>
               <priority-tag v-else-if="column.key === 'priority'" priority="medium" />
               <status-tag v-else-if="column.key === 'status'" status="todo" />

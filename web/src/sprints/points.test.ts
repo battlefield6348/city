@@ -24,12 +24,12 @@ describe('sumPoints', () => {
 describe('childPointsCheck', () => {
   const child = (story_points: number | null) => ({ status: 'todo' as const, story_points });
 
-  it('子任務都沒填點數時不比對', () => {
+  it('Sub-task 都沒填點數時不比對', () => {
     expect(childPointsCheck(10, [child(null), child(null)])).toBeNull();
     expect(childPointsCheck(10, [])).toBeNull();
   });
 
-  it('合計等於 Story 點數時一致，未完成的子任務也算', () => {
+  it('合計等於 Story 點數時一致，未完成的 Sub-task 也算', () => {
     expect(childPointsCheck(10, [child(5), child(5), child(null)])).toEqual({ total: 10, matches: true });
   });
 
@@ -37,7 +37,7 @@ describe('childPointsCheck', () => {
     expect(childPointsCheck(10, [child(5), child(3)])).toEqual({ total: 8, matches: false });
   });
 
-  it('Story 沒估點數、子任務有填時算不一致', () => {
+  it('Story 沒估點數、Sub-task 有填時算不一致', () => {
     expect(childPointsCheck(null, [child(2)])).toEqual({ total: 2, matches: false });
   });
 

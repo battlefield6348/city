@@ -35,15 +35,20 @@ watch(() => route.params.article, showArticle);
       <h3>新手教學</h3><p>選一個主題，跟著畫面看一次。隨時都能結束或重看。</p>
       <div class="lesson-buttons">
         <n-button type="primary" @click="requestIntroduction">開始新手導覽</n-button>
-        <n-button @click="requestTutorial('issues')">工單排序與拖曳</n-button>
-        <n-button @click="requestTutorial('backlog')">Backlog 排序與拖曳</n-button>
-        <n-button @click="requestTutorial('deployment')">部署追蹤教學</n-button>
-        <n-button @click="router.push('/guide/personal-order')">拖曳操作示範</n-button>
+        <n-button @click="router.push('/guide/journey')">跟著完成一件工作</n-button>
+        <n-button @click="router.push('/guide/glossary')">名詞小辭典</n-button>
+      </div>
+      <!-- 新手先看上面三個；排序、部署是用了一陣子才需要的（2026-11-09 使用者覺得原本的按鈕不適合新人） -->
+      <div class="lesson-buttons lesson-advanced">
+        <span class="guide-muted">進階：</span>
+        <n-button size="small" quaternary @click="requestTutorial('issues')">工單排序與拖曳</n-button>
+        <n-button size="small" quaternary @click="requestTutorial('backlog')">Backlog 排序與拖曳</n-button>
+        <n-button size="small" quaternary @click="requestTutorial('deployment')">部署追蹤教學</n-button>
       </div>
     </section>
     <div class="guide-layout">
       <aside aria-label="指南目錄" class="guide-menu">
-        <n-input v-model:value="query" placeholder="想找什麼？例如：子任務" :input-props="{ 'aria-label': '搜尋工作指南' }" clearable />
+        <n-input v-model:value="query" placeholder="想找什麼？例如：Sub-task" :input-props="{ 'aria-label': '搜尋工作指南' }" clearable />
         <n-select v-model:value="category" :options="categories" placeholder="所有分類" aria-label="指南分類" clearable />
         <p v-if="query" class="guide-muted" role="status">找到 {{ matches.length }} 篇</p>
         <nav aria-label="指南文章">
@@ -86,6 +91,7 @@ watch(() => route.params.article, showArticle);
 .guide-lessons h3 { margin: 0; font-size: 16px; }
 .guide-lessons p { margin: 4px 0 12px; color: var(--iini-text-muted); font-size: 13px; }
 .lesson-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.lesson-advanced { align-items: center; margin-top: 8px; gap: 4px; font-size: 13px; }
 .guide-page { max-width: 1280px; margin: 0 auto; }
 .guide-layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 32px; }
 .guide-menu { display: flex; flex-direction: column; gap: 10px; }

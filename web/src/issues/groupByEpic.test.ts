@@ -27,7 +27,7 @@ function issue(key: string, type: IssueType, epicKey?: string, summary = key): I
 const epics = [issue('IINI-1', 'epic', undefined, '數據中台'), issue('IINI-2', 'epic', undefined, '員工健康'), issue('IINI-3', 'epic', undefined, '空的')];
 
 describe('groupByEpic', () => {
-  it('依所屬大型工作分組，單數多的在前，一樣多依單號；未分類永遠最後', () => {
+  it('依所屬 Epic 分組，單數多的在前，一樣多依單號；未分類永遠最後', () => {
     const items = [
       issue('IINI-10', 'story', 'IINI-1'),
       issue('IINI-11', 'story', 'IINI-2'),
@@ -47,7 +47,7 @@ describe('groupByEpic', () => {
     expect(groups[0]!.items.map((i) => i.key)).toEqual(['IINI-10', 'IINI-16']);
   });
 
-  it('大型工作本身歸在自己的區塊、排第一列；找不到名稱的大型工作用單號', () => {
+  it('Epic 本身歸在自己的區塊、排第一列；找不到名稱的 Epic 用單號', () => {
     const groups = groupByEpic(
       [issue('IINI-21', 'story', 'IINI-1'), issue('IINI-1', 'epic'), issue('IINI-20', 'story', 'IINI-9'), issue('IINI-22', 'task', 'IINI-1')],
       epics

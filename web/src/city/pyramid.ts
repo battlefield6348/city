@@ -60,7 +60,7 @@ export function tombIssues(issues: IssueSummary[], me: number | null, now = Date
 }
 
 export interface Stele {
-  total: number; // 不含大型工作
+  total: number; // 不含 Epic
   done: number;
   byStatus: Record<IssueStatus, number>;
   mineOpen: number;
@@ -118,11 +118,11 @@ export function weighHeart(i: IssueSummary, now = Date.now()): { weight: number;
   const left = (i.children_total ?? 0) - (i.children_done ?? 0);
   if (left > 0) {
     w += Math.min(3, left * 0.5);
-    reasons.push(`還有 ${left} 個子任務沒完成`);
+    reasons.push(`還有 ${left} 個 Sub-task 沒完成`);
   }
   if (i.status === 'idea') {
     w += 0.5;
-    reasons.push('還停在 IDEA');
+    reasons.push('還停在 Idea');
   }
   if (i.status === 'todo' && (i.priority === 'highest' || i.priority === 'high')) {
     w += 1;

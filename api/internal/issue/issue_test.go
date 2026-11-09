@@ -94,11 +94,11 @@ func TestParentRules(t *testing.T) {
 	e.SeedUser("ruby", "ruby-pass", user.RoleMember)
 	token := e.Login("ruby", "ruby-pass")
 
-	epic := create(t, e, token, map[string]any{"type": "epic", "summary": "大型工作"})
+	epic := create(t, e, token, map[string]any{"type": "epic", "summary": "Epic"})
 	story := create(t, e, token, map[string]any{"type": "story", "summary": "Story", "parent_key": epic.Key})
-	sub := create(t, e, token, map[string]any{"type": "subtask", "summary": "子任務", "parent_key": story.Key})
+	sub := create(t, e, token, map[string]any{"type": "subtask", "summary": "Sub-task", "parent_key": story.Key})
 	if sub.ParentKey == nil || *sub.ParentKey != story.Key {
-		t.Fatalf("子任務的父層應為 %s，實際 %v", story.Key, sub.ParentKey)
+		t.Fatalf("Sub-task 的父層應為 %s，實際 %v", story.Key, sub.ParentKey)
 	}
 	if sub.ParentSummary == nil || *sub.ParentSummary != "Story" {
 		t.Fatalf("詳細資料應帶父層標題 Story，實際 %v", sub.ParentSummary)
@@ -111,11 +111,11 @@ func TestParentRules(t *testing.T) {
 		name string
 		body map[string]any
 	}{
-		{"子任務沒有父層", map[string]any{"type": "subtask", "summary": "x"}},
-		{"子任務掛在大型工作底下", map[string]any{"type": "subtask", "summary": "x", "parent_key": epic.Key}},
-		{"子任務掛在子任務底下", map[string]any{"type": "subtask", "summary": "x", "parent_key": sub.Key}},
+		{"Sub-task 沒有父層", map[string]any{"type": "subtask", "summary": "x"}},
+		{"Sub-task 掛在 Epic 底下", map[string]any{"type": "subtask", "summary": "x", "parent_key": epic.Key}},
+		{"Sub-task 掛在 Sub-task 底下", map[string]any{"type": "subtask", "summary": "x", "parent_key": sub.Key}},
 		{"Story 掛在 Story 底下", map[string]any{"type": "story", "summary": "x", "parent_key": story.Key}},
-		{"大型工作有父層", map[string]any{"type": "epic", "summary": "x", "parent_key": epic.Key}},
+		{"Epic 有父層", map[string]any{"type": "epic", "summary": "x", "parent_key": epic.Key}},
 		{"父層不存在", map[string]any{"type": "story", "summary": "x", "parent_key": "IINI-999"}},
 	} {
 		if w := e.Do("POST", "/api/issues", token, c.body); w.Code != http.StatusBadRequest {
@@ -125,13 +125,13 @@ func TestParentRules(t *testing.T) {
 
 	// 改類型不能讓既有子項目變得不合法：Story 底下有子任務，不能改成大型工作
 	if w := e.Do("PATCH", "/api/issues/"+story.Key, token, map[string]any{"type": "epic", "parent_key": nil}); w.Code != http.StatusBadRequest {
-		t.Errorf("有子任務的 Story 改成大型工作應回 400，實際 %d: %s", w.Code, w.Body)
+		t.Errorf("有 Sub-task 的 Story 改成 Epic 應回 400，實際 %d: %s", w.Code, w.Body)
 	}
 
 	var got issueJSON
 	testutil.Decode(t, e.Do("GET", "/api/issues/"+epic.Key, token, nil), &got)
 	if len(got.Children) != 1 || got.Children[0].Key != story.Key {
-		t.Fatalf("大型工作的子項目應為 %s，實際 %+v", story.Key, got.Children)
+		t.Fatalf("Epic 的子項目應為 %s，實際 %+v", story.Key, got.Children)
 	}
 }
 
@@ -169,14 +169,14 @@ func TestDeletePermission(t *testing.T) {
 	e.SeedUser("ruby", "ruby-pass", user.RoleMember)
 	admin, member := e.Login("admin", "admin-pass"), e.Login("ruby", "ruby-pass")
 
-	epic := create(t, e, member, map[string]any{"type": "epic", "summary": "大型工作"})
+	epic := create(t, e, member, map[string]any{"type": "epic", "summary": "Epic"})
 	story := create(t, e, member, map[string]any{"type": "story", "summary": "Story", "parent_key": epic.Key})
 
 	if w := e.Do("DELETE", "/api/issues/"+story.Key, member, nil); w.Code != http.StatusForbidden {
 		t.Errorf("member 刪除應回 403，實際 %d: %s", w.Code, w.Body)
 	}
 	if w := e.Do("DELETE", "/api/issues/"+epic.Key, admin, nil); w.Code != http.StatusBadRequest {
-		t.Errorf("刪除還有子項目的大型工作應回 400，實際 %d: %s", w.Code, w.Body)
+		t.Errorf("刪除還有子項目的 Epic 應回 400，實際 %d: %s", w.Code, w.Body)
 	}
 	if w := e.Do("DELETE", "/api/issues/"+story.Key, admin, nil); w.Code != http.StatusNoContent {
 		t.Fatalf("admin 刪除應回 204，實際 %d: %s", w.Code, w.Body)
@@ -199,7 +199,7 @@ func TestDeletePermission(t *testing.T) {
 
 	// 子項目刪掉後大型工作就能刪；admin 可救回
 	if w := e.Do("DELETE", "/api/issues/"+epic.Key, admin, nil); w.Code != http.StatusNoContent {
-		t.Errorf("子項目都刪除後應能刪大型工作，實際 %d: %s", w.Code, w.Body)
+		t.Errorf("子項目都刪除後應能刪 Epic，實際 %d: %s", w.Code, w.Body)
 	}
 	if w := e.Do("POST", "/api/issues/"+story.Key+"/restore", member, nil); w.Code != http.StatusForbidden {
 		t.Errorf("member 救回應回 403，實際 %d", w.Code)
@@ -219,16 +219,16 @@ func TestRestoreChecksHierarchy(t *testing.T) {
 	admin := e.Login("admin", "admin-pass")
 
 	story := create(t, e, admin, map[string]any{"type": "story", "summary": "Story"})
-	sub := create(t, e, admin, map[string]any{"type": "subtask", "summary": "子任務", "parent_key": story.Key})
+	sub := create(t, e, admin, map[string]any{"type": "subtask", "summary": "Sub-task", "parent_key": story.Key})
 	if w := e.Do("DELETE", "/api/issues/"+sub.Key, admin, nil); w.Code != http.StatusNoContent {
-		t.Fatalf("刪除子任務應回 204，實際 %d", w.Code)
+		t.Fatalf("刪除 Sub-task 應回 204，實際 %d", w.Code)
 	}
 	// 已刪除的子項目不擋改類型（使用者決定）
 	if w := e.Do("PATCH", "/api/issues/"+story.Key, admin, map[string]any{"type": "epic"}); w.Code != http.StatusOK {
 		t.Fatalf("底下只有已刪除子項目時改類型應回 200，實際 %d: %s", w.Code, w.Body)
 	}
 	if w := e.Do("POST", "/api/issues/"+sub.Key+"/restore", admin, nil); w.Code != http.StatusBadRequest {
-		t.Fatalf("子任務救回到大型工作底下應回 400，實際 %d: %s", w.Code, w.Body)
+		t.Fatalf("Sub-task 救回到 Epic 底下應回 400，實際 %d: %s", w.Code, w.Body)
 	}
 }
 
@@ -380,9 +380,9 @@ func TestEpicKey(t *testing.T) {
 	e := testutil.NewEnv(t, "issue")
 	e.SeedUser("ruby", "ruby-pass", user.RoleMember)
 	token := e.Login("ruby", "ruby-pass")
-	epic := create(t, e, token, map[string]any{"type": "epic", "summary": "大型工作"})
+	epic := create(t, e, token, map[string]any{"type": "epic", "summary": "Epic"})
 	story := create(t, e, token, map[string]any{"type": "story", "summary": "Story", "parent_key": epic.Key})
-	sub := create(t, e, token, map[string]any{"type": "subtask", "summary": "子任務", "parent_key": story.Key})
+	sub := create(t, e, token, map[string]any{"type": "subtask", "summary": "Sub-task", "parent_key": story.Key})
 	orphan := create(t, e, token, map[string]any{"type": "task", "summary": "沒有父層"})
 
 	epicOf := func(query string) map[string]*string {
@@ -409,7 +409,7 @@ func TestEpicKey(t *testing.T) {
 		}
 	}
 	if g := epicOf("?type=subtask")[sub.Key]; g == nil || *g != epic.Key {
-		t.Errorf("只篩子任務時 %s 的 epic_key 也應為 %s，實際 %v", sub.Key, epic.Key, deref(g))
+		t.Errorf("只篩 Sub-task 時 %s 的 epic_key 也應為 %s，實際 %v", sub.Key, epic.Key, deref(g))
 	}
 }
 
@@ -454,43 +454,43 @@ func TestStoryPoints(t *testing.T) {
 			t.Errorf("點數 %v 應回 400，實際 %d", v, w.Code)
 		}
 	}
-	epic := create(t, e, token, map[string]any{"type": "epic", "summary": "大型工作"})
+	epic := create(t, e, token, map[string]any{"type": "epic", "summary": "Epic"})
 	if w := e.Do("POST", "/api/issues", token, map[string]any{"type": "epic", "summary": "x", "story_points": 3}); w.Code != http.StatusBadRequest {
-		t.Errorf("大型工作建立時帶點數應回 400，實際 %d", w.Code)
+		t.Errorf("Epic 建立時帶點數應回 400，實際 %d", w.Code)
 	}
 	if w := e.Do("PATCH", "/api/issues/"+epic.Key, token, map[string]any{"story_points": 3}); w.Code != http.StatusBadRequest {
-		t.Errorf("大型工作填點數應回 400，實際 %d", w.Code)
+		t.Errorf("Epic 填點數應回 400，實際 %d", w.Code)
 	}
 	// 子任務可以填點數（2026-10-28 使用者決定）
-	sub := create(t, e, token, map[string]any{"type": "subtask", "summary": "子任務", "parent_key": s.Key, "story_points": 2})
+	sub := create(t, e, token, map[string]any{"type": "subtask", "summary": "Sub-task", "parent_key": s.Key, "story_points": 2})
 	if sub.StoryPoints == nil || *sub.StoryPoints != 2 {
-		t.Errorf("子任務建立時帶 2 點，實際 %v", sub.StoryPoints)
+		t.Errorf("Sub-task 建立時帶 2 點，實際 %v", sub.StoryPoints)
 	}
 	if w := e.Do("PATCH", "/api/issues/"+sub.Key, token, map[string]any{"story_points": 1}); w.Code != http.StatusOK {
-		t.Errorf("子任務填點數應回 200，實際 %d: %s", w.Code, w.Body)
+		t.Errorf("Sub-task 填點數應回 200，實際 %d: %s", w.Code, w.Body)
 	}
 	if p := points(sub.Key); p == nil || *p != 1 {
-		t.Errorf("子任務改成 1 點，實際 %v", p)
+		t.Errorf("Sub-task 改成 1 點，實際 %v", p)
 	}
 	// 同一次 PATCH 改成大型工作又給點數也擋
 	task := create(t, e, token, map[string]any{"type": "task", "summary": "改類型", "story_points": 5})
 	if w := e.Do("PATCH", "/api/issues/"+task.Key, token, map[string]any{"type": "epic", "story_points": 5}); w.Code != http.StatusBadRequest {
-		t.Errorf("改成大型工作同時給點數應回 400，實際 %d", w.Code)
+		t.Errorf("改成 Epic 同時給點數應回 400，實際 %d", w.Code)
 	}
 
 	// 改成大型工作時自動清空（使用者決定）；改成子任務保留
 	if w := e.Do("PATCH", "/api/issues/"+task.Key, token, map[string]any{"type": "epic"}); w.Code != http.StatusOK {
-		t.Fatalf("Task 改成大型工作應回 200，實際 %d: %s", w.Code, w.Body)
+		t.Fatalf("Task 改成 Epic 應回 200，實際 %d: %s", w.Code, w.Body)
 	}
 	if p := points(task.Key); p != nil {
-		t.Errorf("改成大型工作後點數應清空，實際 %v", *p)
+		t.Errorf("改成 Epic 後點數應清空，實際 %v", *p)
 	}
-	bug := create(t, e, token, map[string]any{"type": "bug", "summary": "改子任務", "story_points": 2})
+	bug := create(t, e, token, map[string]any{"type": "bug", "summary": "改 Sub-task", "story_points": 2})
 	if w := e.Do("PATCH", "/api/issues/"+bug.Key, token, map[string]any{"type": "subtask", "parent_key": s.Key}); w.Code != http.StatusOK {
-		t.Fatalf("Bug 改成子任務應回 200，實際 %d: %s", w.Code, w.Body)
+		t.Fatalf("Bug 改成 Sub-task 應回 200，實際 %d: %s", w.Code, w.Body)
 	}
 	if p := points(bug.Key); p == nil || *p != 2 {
-		t.Errorf("改成子任務後點數應保留 2 點，實際 %v", p)
+		t.Errorf("改成 Sub-task 後點數應保留 2 點，實際 %v", p)
 	}
 }
 
@@ -589,15 +589,15 @@ func TestChildAssigneeIDs(t *testing.T) {
 	b := e.SeedUser("bob", "bob-pass", user.RoleMember)
 	token := e.Login("admin", "admin-pass")
 	story := create(t, e, token, map[string]any{"type": "story", "summary": "Story"})
-	noKids := create(t, e, token, map[string]any{"type": "story", "summary": "沒有子任務"})
-	unassigned := create(t, e, token, map[string]any{"type": "story", "summary": "子任務都沒指派"})
+	noKids := create(t, e, token, map[string]any{"type": "story", "summary": "沒有 Sub-task"})
+	unassigned := create(t, e, token, map[string]any{"type": "story", "summary": "Sub-task 都沒指派"})
 	for _, who := range []int64{b, a, b} {
-		create(t, e, token, map[string]any{"type": "subtask", "summary": "子任務", "parent_key": story.Key, "assignee_id": who})
+		create(t, e, token, map[string]any{"type": "subtask", "summary": "Sub-task", "parent_key": story.Key, "assignee_id": who})
 	}
 	create(t, e, token, map[string]any{"type": "subtask", "summary": "沒指派", "parent_key": story.Key})
 	deleted := create(t, e, token, map[string]any{"type": "subtask", "summary": "已刪除", "parent_key": story.Key, "assignee_id": admin})
 	if w := e.Do("DELETE", "/api/issues/"+deleted.Key, token, nil); w.Code >= 300 {
-		t.Fatalf("刪除子任務失敗 %d: %s", w.Code, w.Body)
+		t.Fatalf("刪除 Sub-task 失敗 %d: %s", w.Code, w.Body)
 	}
 	create(t, e, token, map[string]any{"type": "subtask", "summary": "沒指派", "parent_key": unassigned.Key})
 
@@ -620,12 +620,12 @@ func TestChildAssigneeIDs(t *testing.T) {
 	}
 	for _, key := range []string{noKids.Key, unassigned.Key} {
 		if g := got[key]; len(g) != 0 {
-			t.Errorf("%s 沒有有指派的子任務，不該帶 child_assignee_ids，實際 %v", key, g)
+			t.Errorf("%s 沒有有指派的 Sub-task，不該帶 child_assignee_ids，實際 %v", key, g)
 		}
 	}
 	for _, i := range list {
 		if i.Type == "subtask" && len(i.ChildAssigneeIDs) != 0 {
-			t.Errorf("子任務 %s 沒有子項目，不該帶 child_assignee_ids", i.Key)
+			t.Errorf("Sub-task %s 沒有子項目，不該帶 child_assignee_ids", i.Key)
 		}
 	}
 }
@@ -667,7 +667,7 @@ func TestListByMultipleParents(t *testing.T) {
 		}
 	}
 	if len(got) != 3 {
-		t.Errorf("parent=A,B 應只有 A、B 底下的 3 個子任務（不含 C 的），實際 %v", got)
+		t.Errorf("parent=A,B 應只有 A、B 底下的 3 個 Sub-task（不含 C 的），實際 %v", got)
 	}
 	if one := keys("?parent=" + a.Key); len(one) != 2 {
 		t.Errorf("單一個 parent 要照舊，應有 2 個，實際 %v", one)

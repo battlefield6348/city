@@ -12,10 +12,10 @@ const options = computed(() => epicOptions(props.epics).filter(o => !props.singl
 <template>
   <n-select v-if="single" v-model:value="selected" :options="options" :render-label="renderLabel" clearable filterable
     :consistent-menu-width="false" :menu-props="{ style: { width: 'min(420px, calc(100vw - 32px))' } }"
-    class="epic-filter-select" placeholder="專案（大型工作）" aria-label="選擇專案（大型工作）" data-testid="epic-filter" />
+    class="epic-filter-select" placeholder="專案（Epic）" aria-label="選擇專案（Epic）" data-testid="epic-filter" />
   <n-select v-else v-model:value="value" :options="options" multiple clearable filterable max-tag-count="responsive"
     :consistent-menu-width="false" :menu-props="{ style: { width: 'min(420px, calc(100vw - 32px))' } }"
-    class="epic-filter-select" placeholder="專案（大型工作）" aria-label="篩選專案（大型工作）" data-testid="epic-filter" />
+    class="epic-filter-select" placeholder="專案（Epic）" aria-label="篩選專案（Epic）" data-testid="epic-filter" />
 </template>
 
 <style>

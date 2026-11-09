@@ -22,7 +22,7 @@ curl -s "$IINI_URL/api/me" -H "Authorization: Bearer $IINI_TOKEN"
 
 | 欄位 | 可用值 |
 |---|---|
-| `type` | `epic`（大型工作）、`story`、`task`、`bug`、`feature`、`subtask`（子任務） |
+| `type` | `epic`（Epic）、`story`、`task`、`bug`、`feature`、`subtask`（Sub-task） |
 | `status` | `todo`、`idea`、`in_progress`、`in_review`、`done` |
 | `priority` | `highest`、`high`、`medium`、`low`、`lowest` |
 | 關聯 `type` | `blocks`、`clones`、`duplicates`、`relates` |
@@ -38,7 +38,7 @@ curl -s "$IINI_URL/api/issues?type=story&status=todo,in_progress" -H "Authorizat
 
 | 端點 | 說明 |
 |---|---|
-| `GET /api/issues` | 單的清單（不含描述）。篩選：`status`、`type`（逗號分隔）、`assignee`（帳號 id 或 `none`；逗號分隔多個是「其中任一」，例如 `assignee=12,34,none` 是 12 或 34 或未指派，跟其他條件是「而且」；非法值回 400）、`label`（可以給多次，多個是「其中任一」，例如 `label=前端&label=後端`；不用逗號分隔，標籤名稱本身可以有逗號；空值忽略）、`parent`（單號；逗號分隔多個是「其中任一」，最多 300 個，例如 `parent=IINI-12,IINI-30` 一次取兩張 Story 底下的子項目）、`q`（標題或單號關鍵字）、`sprint`（id、`none`＝Backlog、`active`＝進行中的 Sprint）。清單的每筆另外帶（詳細資料不帶）：`children_total`、`children_done`（未刪除的子項目數與 Done 數）、`epic_key`（所屬的大型工作：Story 層級是父層、子任務是祖父層，大型工作與沒有父層的不帶）、`child_assignee_ids`（未刪除的子項目有指派的負責人 id，去重、由小到大，沒有就不帶；網站的負責人篩選用它，Story 底下有我的子任務時這張 Story 也會出現） |
+| `GET /api/issues` | 單的清單（不含描述）。篩選：`status`、`type`（逗號分隔）、`assignee`（帳號 id 或 `none`；逗號分隔多個是「其中任一」，例如 `assignee=12,34,none` 是 12 或 34 或未指派，跟其他條件是「而且」；非法值回 400）、`label`（可以給多次，多個是「其中任一」，例如 `label=前端&label=後端`；不用逗號分隔，標籤名稱本身可以有逗號；空值忽略）、`parent`（單號；逗號分隔多個是「其中任一」，最多 300 個，例如 `parent=IINI-12,IINI-30` 一次取兩張 Story 底下的子項目）、`q`（標題或單號關鍵字）、`sprint`（id、`none`＝Backlog、`active`＝進行中的 Sprint）。清單的每筆另外帶（詳細資料不帶）：`children_total`、`children_done`（未刪除的子項目數與 Done 數）、`epic_key`（所屬的 Epic：Story 層級是父層、Sub-task 是祖父層，Epic 與沒有父層的不帶）、`child_assignee_ids`（未刪除的子項目有指派的負責人 id，去重、由小到大，沒有就不帶；網站的負責人篩選用它，Story 底下有我的 Sub-task 時這張 Story 也會出現） |
 | `GET /api/issues/IINI-12` | 單的詳細資料，含描述（Markdown）、子項目、關聯、父層標題 `parent_summary`（沒有父層時不帶） |
 | `GET /api/issues/IINI-12/comments` | 留言 |
 | `GET /api/issues/IINI-12/attachments` | 附件清單；`GET /api/attachments/<id>` 下載 |
@@ -50,14 +50,14 @@ curl -s "$IINI_URL/api/issues?type=story&status=todo,in_progress" -H "Authorizat
 ## 修改（要可讀寫的 token）
 
 ```bash
-# 開一張 Story，掛在大型工作 IINI-1 底下；JSON 用 printf 或檔案組，不要在 "$(...)" 裡跳脫引號
+# 開一張 Story，掛在 Epic IINI-1 底下；JSON 用 printf 或檔案組，不要在 "$(...)" 裡跳脫引號
 body=$(printf '{"type":"story","summary":"%s","description":"%s","parent_key":"IINI-1"}' '登入頁加上忘記密碼' '## 需求\n- 寄重設信')
 curl -s -X POST "$IINI_URL/api/issues" -H "Authorization: Bearer $IINI_TOKEN" -H 'Content-Type: application/json' -d "$body"
 ```
 
 | 端點 | 說明 |
 |---|---|
-| `POST /api/issues` | 開單。必填 `type`、`summary`；選填 `description`、`status`（預設 `todo`）、`priority`（預設 `medium`）、`parent_key`、`assignee_id`、`labels`（字串陣列）、`due_date`（`YYYY-MM-DD`）、`sprint_id`、`story_points`（0～999、最多一位小數，大型工作不能填；子任務的點數不另算進 Sprint 總點數）。回應是新單，含 `key` |
+| `POST /api/issues` | 開單。必填 `type`、`summary`；選填 `description`、`status`（預設 `todo`）、`priority`（預設 `medium`）、`parent_key`、`assignee_id`、`labels`（字串陣列）、`due_date`（`YYYY-MM-DD`）、`sprint_id`、`story_points`（0～999、最多一位小數，Epic 不能填；Sub-task 的點數不另算進 Sprint 總點數）。回應是新單，含 `key` |
 | `PATCH /api/issues/IINI-12` | 改單，只送要改的欄位（欄位同上，另有 `type`）。`parent_key`、`assignee_id`、`due_date`、`story_points`、`sprint_id` 送 `null` 是清空；`type` 改成 `epic` 時點數自動清空 |
 | `PUT /api/labels/colors` | 設定標籤顏色（同名標籤全站同色），`{"name": "前端", "color": "teal"}`；`color` 送 `null` 回到預設灰色。顏色不在上面的色票裡、名稱空白或超過 50 個字回 400；唯讀 token 與檢視者回 403 |
 | `POST /api/labels/rename` | 標籤改名，`{"from": "前端", "to": "網頁"}`：一次改掉**所有**工單（含已刪除的）上的同名標籤，順序不變，顏色跟著走，回 `{"from","to","updated"}`（`updated` 是改到的單數）。新名稱已經有人用回 409（不自動合併）；「待確認」不能改名、也不能改成「待確認」、新舊名稱相同、名稱空白或超過 50 個字回 400；沒有單在用 `from` 回 404；唯讀 token 與檢視者回 403。注意：Jira 重新匯入時，匯入進來的單的標籤會被 Jira 的值覆蓋，改過的名稱會被還原 |
@@ -74,7 +74,7 @@ curl -s -X POST "$IINI_URL/api/issues" -H "Authorization: Bearer $IINI_TOKEN" -H
 
 ## 部署環境與已完成功能追蹤
 
-環境屬於大型工作（專案）；名稱必填（1～80 字，同專案不可重名），網址選填。網址省略協定時補 `https://`，僅接受 HTTP／HTTPS，不接受含帳密的網址。每個專案最多 100 個環境。
+環境屬於 Epic（專案）；名稱必填（1～80 字，同專案不可重名），網址選填。網址省略協定時補 `https://`，僅接受 HTTP／HTTPS，不接受含帳密的網址。每個專案最多 100 個環境。
 
 | API | 說明 |
 | --- | --- |
@@ -86,10 +86,10 @@ curl -s -X POST "$IINI_URL/api/issues" -H "Authorization: Bearer $IINI_TOKEN" -H
 | `PUT /api/issues/:key/deployments` | 取代工單所選環境，body：`{"environment_ids":[1,2]}`；空陣列清除 |
 | `GET /api/issues/:epic/deployment-tracking` | 回傳 `{environments,issues}`，只列該專案下已完成的 Story／Task／Bug／Feature；每筆工單有 `key,summary,type,assignee_id,environment_ids,not_required` |
 
-所有 GET 允許檢視者；寫入需有編輯權限，唯讀 API token 不可寫入。選環境只記錄部署結果，不執行部署。只有已完成的父工單可更新，子任務不另外選擇、不列為獨立部署紀錄；環境 ID 必須屬於工單目前的專案。重新開啟工單會保留已選紀錄，但不列入已完成追蹤；將父工單改到別的專案時，會清除原專案的部署勾選。
+所有 GET 允許檢視者；寫入需有編輯權限，唯讀 API token 不可寫入。選環境只記錄部署結果，不執行部署。只有已完成的父工單可更新，Sub-task 不另外選擇、不列為獨立部署紀錄；環境 ID 必須屬於工單目前的專案。重新開啟工單會保留已選紀錄，但不列入已完成追蹤；將父工單改到別的專案時，會清除原專案的部署勾選。
 
-`GET /api/issues?type=epic` 的每筆大型工作另帶 `deployment_environment_count`（含 0），供專案選單顯示已設定環境數量。
+`GET /api/issues?type=epic` 的每筆 Epic 另帶 `deployment_environment_count`（含 0），供專案選單顯示已設定環境數量。
 
 部署紀錄補充：PUT deployments 可傳 `not_required: true` 搭配空 `environment_ids` 標示不需部署；不得同時指定環境。GET deployments 與 deployment-tracking 工單回傳 `not_required`。選取環境或送出 false 會取消不需部署。
 
-`GET /api/issues/deployment-tracking`：讀取所有未刪除大型工作的部署總覽分區，回傳 `{key, summary, environments, issues}[]`；僅含各專案已完成的父工單，檢視者可讀，需登入。
+`GET /api/issues/deployment-tracking`：讀取所有未刪除 Epic 的部署總覽分區，回傳 `{key, summary, environments, issues}[]`；僅含各專案已完成的父工單，檢視者可讀，需登入。

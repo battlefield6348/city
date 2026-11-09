@@ -434,8 +434,8 @@ onBeforeUnmount(offChange);
 <template>
   <n-spin :show="loading" :style="{ '--confirm-color': themeVars.warningColor }">
     <page-heading title="Backlog">
-        <span data-testid="backlog-summary" title="頁面總張數只算父工單；依負責人分組時，有拆子任務的工單改列子任務">
-          <template v-if="filtering">符合 {{ summary.shown }} 張<template v-if="summary.viaChildren">（其中 {{ summary.viaChildren }} 張是子任務符合）</template> · </template>共 {{ summary.total }} 張<template v-if="!filtering && summary.subtasks">（另有 {{ summary.subtasks }} 個子任務）</template>
+        <span data-testid="backlog-summary" title="頁面總張數只算父工單；依負責人分組時，有拆 Sub-task 的工單改列 Sub-task">
+          <template v-if="filtering">符合 {{ summary.shown }} 張<template v-if="summary.viaChildren">（其中 {{ summary.viaChildren }} 張是 Sub-task 符合）</template> · </template>共 {{ summary.total }} 張<template v-if="!filtering && summary.subtasks">（另有 {{ summary.subtasks }} 個 Sub-task）</template>
         </span>
       <template v-if="auth.canEdit" #actions>
         <template v-if="selected.size">
@@ -443,7 +443,7 @@ onBeforeUnmount(offChange);
           <n-button size="small" data-testid="copy-selected" :disabled="!visibleSelected.size" @click="copySelected">複製單號與標題</n-button>
           <n-button size="small" @click="selected.clear()">取消勾選</n-button>
         </template>
-        <n-button type="primary" @click="showCreate = true">新增單</n-button>
+        <n-button type="primary" @click="showCreate = true">新增工單</n-button>
         <n-button v-if="auth.isAdmin" @click="createSprint">建立 Sprint</n-button>
       </template>
     </page-heading>
@@ -467,9 +467,9 @@ onBeforeUnmount(offChange);
             <n-switch v-model:value="groupAssignee" size="small" />
             依負責人分區塊
           </label>
-          <label class="view-option" title="展開每張 Story 底下的子任務（也可以按列最左邊的箭頭一張一張展開）">
+          <label class="view-option" title="展開每張 Story 底下的 Sub-task（也可以按列最左邊的箭頭一張一張展開）">
             <n-switch v-model:value="expandAll" size="small" data-testid="expand-switch" />
-            展開子任務
+            展開 Sub-task
           </label>
           <subtask-assignee-switch v-model:value="assigneePrefs.includeSubtasks" :selected="filter.assignee" />
 
@@ -547,15 +547,15 @@ onBeforeUnmount(offChange);
             <button type="button" class="work-note-trigger">點數待確認：{{ assigneeWork(sec.shown, workChildren).mismatches.length }} 張 ▾</button>
           </template>
           <div class="work-checks">
-            <p>以下工單的父子點數不一致，或子任務尚未估點。</p>
+            <p>以下工單的父子點數不一致，或 Sub-task 尚未估點。</p>
             <div class="work-check-links"><button v-for="key in assigneeWork(sec.shown, workChildren).mismatches" :key="key" type="button" @click="open(key)">{{ key }}</button></div>
-            <p>個人點數依子任務分配，未拆才計本單；Sprint 總點數依父工單。</p>
+            <p>個人點數依 Sub-task 分配，未拆才計本單；Sprint 總點數依父工單。</p>
           </div>
         </n-popover>
       </div>
       <n-empty v-if="!sec.shown.length" size="small" :description="sec.issues.length ? '沒有符合的單' : '沒有單'" />
       <!-- 分區塊依子任務負責人重新歸組後一個區塊都沒有（例如篩「未指派」，符合的父單底下子任務都有人）：不要留白（S100） -->
-      <n-empty v-else-if="groupAssignee && !sec.groups.length" size="small" description="符合的單分區塊後沒有工作項：子任務都不是篩選的負責人" data-testid="group-empty" />
+      <n-empty v-else-if="groupAssignee && !sec.groups.length" size="small" description="符合的單分區塊後沒有工作項：Sub-task 都不是篩選的負責人" data-testid="group-empty" />
       <div v-if="sec.shown.length" class="row backlog-table-head work-table-row work-table-head">
         <span class="expander-slot" /><span v-if="auth.canEdit" class="checkbox-slot" />
         <sort-header v-for="col in sortColumns" :key="col.field" :class="col.cls" :label="col.label" :field="col.field" :active="sortField" :descending="descending" @sort="sortBy" />
@@ -584,8 +584,8 @@ onBeforeUnmount(offChange);
           type="button"
           class="expander"
           :aria-expanded="kids ? kidsOpen(kidsKey(sec.sprint?.id, person.id, i.key)) : subs.modeOf(i) !== 'closed'"
-          :aria-label="(kids ? !kidsOpen(kidsKey(sec.sprint?.id, person.id, i.key)) : subs.modeOf(i) === 'closed') ? `展開 ${i.key} 的子任務` : `收合 ${i.key} 的子任務`"
-          :title="`子任務 ${i.children_done}/${i.children_total}`"
+          :aria-label="(kids ? !kidsOpen(kidsKey(sec.sprint?.id, person.id, i.key)) : subs.modeOf(i) === 'closed') ? `展開 ${i.key} 的 Sub-task` : `收合 ${i.key} 的 Sub-task`"
+          :title="`Sub-task ${i.children_done}/${i.children_total}`"
           data-testid="row-expand"
           @click.stop="kids ? toggleIn(toggledKids, kidsKey(sec.sprint?.id, person.id, i.key)) : subs.toggle(i)"
           @dragstart.prevent
@@ -656,8 +656,8 @@ onBeforeUnmount(offChange);
         </subtask-row>
       </div>
       <div v-else-if="!kids && subs.modeOf(i) !== 'closed'" class="sub-block" :data-parent="i.key" data-testid="subtask-block">
-        <div v-if="subs.failed.has(i.key)" class="sub-note">子任務載入失敗　<button type="button" class="link" @click="subs.retry(i.key)">重試</button></div>
-        <div v-else-if="!subs.cache.has(i.key)" class="sub-note">載入子任務…</div>
+        <div v-if="subs.failed.has(i.key)" class="sub-note">Sub-task 載入失敗　<button type="button" class="link" @click="subs.retry(i.key)">重試</button></div>
+        <div v-else-if="!subs.cache.has(i.key)" class="sub-note">載入 Sub-task…</div>
         <template v-else>
           <subtask-row v-for="(c, n) in subs.visible(i)" :key="c.key" :issue="c" variant="row" @open="open">
             <template v-if="subs.modeOf(i) === 'matches' && n === subs.visible(i).length - 1" #tail>
@@ -665,7 +665,7 @@ onBeforeUnmount(offChange);
             </template>
           </subtask-row>
           <div v-if="subs.modeOf(i) === 'matches' && !subs.visible(i).length" class="sub-note">
-            沒有符合篩選的子任務（資料可能剛更新），按左邊的箭頭看全部
+            沒有符合篩選的 Sub-task（資料可能剛更新），按左邊的箭頭看全部
           </div>
         </template>
       </div>

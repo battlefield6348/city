@@ -26,7 +26,7 @@ function issue(key: string, type: IssueType, opts: { parent?: string; priority?:
 const shape = (rows: ReturnType<typeof nestSubtasks>) => rows.map((r) => (r.children ? [r.key, r.children.map((c) => c.key)] : r.key));
 
 describe('nestSubtasks', () => {
-  it('子任務掛在父單底下（單號舊到新），上層照 Backlog：優先度高到低、單號舊到新、已完成最後', () => {
+  it('Sub-task 掛在父單底下（單號舊到新），上層照 Backlog：優先度高到低、單號舊到新、已完成最後', () => {
     const rows = nestSubtasks([
       issue('IINI-1043', 'subtask', { parent: 'IINI-991' }),
       issue('IINI-1042', 'subtask', { parent: 'IINI-991' }),
@@ -38,12 +38,12 @@ describe('nestSubtasks', () => {
     expect(shape(rows)).toEqual(['IINI-994', ['IINI-991', ['IINI-1042', 'IINI-1043']], 'IINI-998', 'IINI-995']);
   });
 
-  it('父單不在清單裡的子任務留在上層，排在父單號的位置', () => {
+  it('父單不在清單裡的 Sub-task 留在上層，排在父單號的位置', () => {
     const rows = nestSubtasks([issue('IINI-50', 'story'), issue('IINI-31', 'subtask', { parent: 'IINI-20' }), issue('IINI-10', 'story')]);
     expect(shape(rows)).toEqual(['IINI-10', 'IINI-31', 'IINI-50']);
   });
 
-  it('指定的單（區塊的大型工作）固定在第一列', () => {
+  it('指定的單（區塊的 Epic）固定在第一列', () => {
     const rows = nestSubtasks([issue('IINI-3', 'story', { priority: 'highest' }), issue('IINI-22', 'epic')], 'IINI-22');
     expect(shape(rows)).toEqual(['IINI-22', 'IINI-3']);
   });

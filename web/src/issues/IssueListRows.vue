@@ -43,7 +43,7 @@ const emit = defineEmits<{ open: [key: string]; toggle: [key: string]; label: [l
       <p v-if="!rows.length" class="empty">沒有符合的單</p>
       <template v-for="i in rows" :key="i.key">
         <div class="row work-table-row" :data-key="i.key" draggable="true" @dragstart="startDrag($event, i.key)" @dragover.prevent="overKey = i.key" @dragleave="overKey = null" @drop.prevent="dropRow($event, i.key)" @dragend="dragged = null; overKey = null" :class="{ 'drop-target': overKey === i.key && dragged !== i.key, 'dragging': dragged === i.key }" @click="!deleted && emit('open', i.key)">
-          <button v-if="i.children?.length" type="button" class="expander" :aria-expanded="(expandSubtasks !== collapsed.has(i.key))" :aria-label="`${(expandSubtasks !== collapsed.has(i.key)) ? '收合' : '展開'} ${i.key} 的子任務`" @click.stop="emit('toggle', i.key)">{{ (expandSubtasks !== collapsed.has(i.key)) ? '▾' : '▸' }}</button>
+          <button v-if="i.children?.length" type="button" class="expander" :aria-expanded="(expandSubtasks !== collapsed.has(i.key))" :aria-label="`${(expandSubtasks !== collapsed.has(i.key)) ? '收合' : '展開'} ${i.key} 的 Sub-task`" @click.stop="emit('toggle', i.key)">{{ (expandSubtasks !== collapsed.has(i.key)) ? '▾' : '▸' }}</button>
           <span v-else class="expander-slot" />
           <span class="key">{{ i.key }}</span>
           <span class="type"><issue-type-tag :type="i.type" /></span>

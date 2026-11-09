@@ -14,9 +14,9 @@ interface Meta {
 // key 的順序就是選單、篩選選項的順序（toOptions 照 key 順序），不要隨便調
 export const STATUS_META: Record<IssueStatus, Meta> = {
   todo: { label: 'To Do', tone: 'default' },
-  idea: { label: 'IDEA', tone: 'default' },
+  idea: { label: 'Idea', tone: 'default' },
   in_progress: { label: 'In Progress', tone: 'info' },
-  in_review: { label: 'IN REVIEW', tone: 'warning' },
+  in_review: { label: 'In Review', tone: 'warning' },
   done: { label: 'Done', tone: 'success' }
 };
 

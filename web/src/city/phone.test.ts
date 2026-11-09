@@ -49,7 +49,7 @@ describe('myTasks', () => {
     expect(myTasks(issues, null, { x: 0, z: 0 }, buildings)).toEqual([]);
   });
 
-  it('依狀態（進行中 → 驗收中 → 待辦 → IDEA）排，同狀態由近到遠', () => {
+  it('依狀態（進行中 → 驗收中 → 待辦 → Idea）排，同狀態由近到遠', () => {
     const issues = [
       epic,
       issue('IINI-2', 'idea', ME),

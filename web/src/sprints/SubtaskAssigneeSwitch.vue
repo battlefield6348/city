@@ -12,7 +12,7 @@ const value = defineModel<boolean>('value', { required: true });
 const active = computed(() => props.selected.some((v) => v !== 'none'));
 const title = computed(() =>
   active.value
-    ? '負責人篩選也算子任務的負責人：Story 不是你、底下有你的子任務時，這張 Story 也會出現（關掉就只看單本身的負責人）。個人偏好，Backlog 與看板共用。'
+    ? '負責人篩選也算 Sub-task 的負責人：Story 不是你、底下有你的 Sub-task 時，這張 Story 也會出現（關掉就只看單本身的負責人）。個人偏好，Backlog 與看板共用。'
     : '負責人篩選選了人才有作用（「未指派」只看單本身）'
 );
 </script>
@@ -20,7 +20,7 @@ const title = computed(() =>
 <template>
   <label class="view-option" :class="{ 'view-option--idle': !active }" :title="title">
     <n-switch :value="active && value" size="small" :disabled="!active" data-testid="subtask-switch" @update:value="(v: boolean) => (value = v)" />
-    子任務負責人也算
+    Sub-task 負責人也算
   </label>
 </template>
 

@@ -561,10 +561,10 @@ async function remove() {
                 :loading="!sprintStore.loaded"
                 @update:value="(v: number | 'backlog') => patch({ sprint_id: toSprintId(v) })"
               />
-              <span v-else-if="issue.type === 'epic'" class="sprint-note" data-testid="sprint-epic">大型工作不排 Sprint，底下的 Story 各自排</span>
+              <span v-else-if="issue.type === 'epic'" class="sprint-note" data-testid="sprint-epic">Epic 不排 Sprint，底下的 Story 各自排</span>
               <span v-else class="sprint-note" data-testid="sprint-inherited">
                 {{ parentSprintText }}
-                <span class="note">子任務跟著父層
+                <span class="note">Sub-task 跟著父層
                   <button v-if="issue.parent_key" type="button" class="link-key" @click="openRelated(issue.parent_key)">{{ issue.parent_key }}</button>
                   的 Sprint，要改請到父層</span>
               </span>
@@ -638,13 +638,13 @@ async function remove() {
           </section>
 
           <section v-if="issue.children.length || canAddChild" class="child-section" :class="{ 'child-section--empty': !issue.children.length }">
-            <issue-section-heading :title="issue.type === 'epic' ? '底下的單' : '子任務'" :count="issue.children.length">
+            <issue-section-heading :title="issue.type === 'epic' ? '底下的工單' : 'Sub-task'" :count="issue.children.length">
               <template #action>
-                <n-button v-if="canAddChild" size="tiny" quaternary data-testid="add-child" @click="openChildCreate">＋ 新增{{ issue.type === 'epic' ? '單' : '子任務' }}</n-button>
+                <n-button v-if="canAddChild" size="tiny" quaternary data-testid="add-child" @click="openChildCreate">＋ 新增{{ issue.type === 'epic' ? '工單' : ' Sub-task' }}</n-button>
               </template>
             </issue-section-heading>
             <n-alert v-if="childPoints" :type="childPoints.matches ? 'success' : 'warning'" :show-icon="false" class="child-points" data-testid="child-points">
-              子任務合計 {{ childPoints.total }} 點／本單 {{ issue.story_points ?? '未估' }}{{ childPoints.matches ? '' : '，對不上' }}
+              Sub-task 合計 {{ childPoints.total }} 點／本單 {{ issue.story_points ?? '未估' }}{{ childPoints.matches ? '' : '，對不上' }}
             </n-alert>
             <issue-detail-row v-for="c in issue.children" :key="c.key" class="row child-row">
               <button type="button" class="child-open" @click="openRelated(c.key)"><span class="key">{{ c.key }}</span><span class="grow">{{ c.summary }}</span></button>

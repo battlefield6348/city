@@ -31,3 +31,10 @@
 - `attachments` 文章配 `attachments` 示範：拖檔到附件區（`fileDrag`，檔案卡片跟著游標，點下後附件區出現虛線框與「放開即可上傳」，同真實 `IssueAttachments`）、`attachments` 列出附件、描述貼上截圖（`paste`：`uploading` 時游標處加「上傳中 1：image.png…」、儲存鍵變「上傳中…」並停用，`done` 換成 `![image.png](…)`），佔位與圖片標記直接呼叫真實的 `uploadingHolder`／`attachmentMarkdown`，不另寫一份。附件列包在一個 `attachment-file` 目標裡（指向剛上傳那步只有一筆，游標正好落在它上面）；圖示是刻意簡化的方塊，不照搬真實 SVG。`guide.test.ts` 檢查有條件才畫的目標（附件列、貼上的圖）只出現在畫得出來的步驟、上傳中的下一步就傳完並列進附件。
 - 儲存後的圖片是示意圖（`.demo-screenshot`），不是真的圖檔；貼上的圖傳完就列進附件（真實行為 `onUploaded`），不是儲存後才列。
 - 輸入框裡的圖片標記照實呈現，用說明文字告訴使用者「這行代表圖片，不用改它」（使用者同意，2026-11-09）。
+
+## S115 用詞統一
+
+- 名稱以介面為準：狀態 Idea／To Do／In Progress／In Review／Done、類型 Epic／Story／Task／Bug／Feature／Sub-task、「工單」（不寫單／工作單／票／開票／票種）、「驗收條件」（不寫完成條件）。英文詞與中文之間留一個半形空白。第一次出現的狀態可附中文（In Progress（處理中））；完整對照在 `glossary` 文章。
+- Story／Task 團隊沒有硬性區分、系統行為相同，不要寫出替團隊發明的分界；Feature 是「收一整批需求再拆 Story、用 relates to 連回」。點數 1 點約 1 小時、一天約 6 點（使用者 2026-11-09 提供）。
+- 搜尋要找得到舊叫法：`glossary`、`splitting`、`writing`、`examples` 的 keywords 留著「大型工作」「子任務」「開票」「完成條件」等。
+- GuideView 新手教學：主按鈕只放新人需要的三個，排序與部署教學收在「進階」小按鈕。

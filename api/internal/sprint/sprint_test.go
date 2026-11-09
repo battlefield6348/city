@@ -77,9 +77,9 @@ func TestMoveIssueIntoSprint(t *testing.T) {
 	e.SeedUser("ruby", "ruby-pass", user.RoleAdmin)
 	token := e.Login("ruby", "ruby-pass")
 	s := createSprint(t, e, token, "IINI 衝刺 1")
-	epic := createIssue(t, e, token, map[string]any{"type": "epic", "summary": "大型工作"})
+	epic := createIssue(t, e, token, map[string]any{"type": "epic", "summary": "Epic"})
 	story := createIssue(t, e, token, map[string]any{"type": "story", "summary": "Story", "parent_key": epic})
-	sub := createIssue(t, e, token, map[string]any{"type": "subtask", "summary": "子任務", "parent_key": story})
+	sub := createIssue(t, e, token, map[string]any{"type": "subtask", "summary": "Sub-task", "parent_key": story})
 
 	if w := e.Do("PATCH", "/api/issues/"+story, token, map[string]any{"sprint_id": s.ID}); w.Code != http.StatusOK {
 		t.Fatalf("把 Story 排進 Sprint 應回 200，實際 %d: %s", w.Code, w.Body)
@@ -97,7 +97,7 @@ func TestMoveIssueIntoSprint(t *testing.T) {
 		t.Fatalf("Backlog 應為空，實際 %+v", list)
 	}
 
-	for _, c := range []struct{ name, key string }{{"大型工作", epic}, {"子任務", sub}} {
+	for _, c := range []struct{ name, key string }{{"Epic", epic}, {"Sub-task", sub}} {
 		if w := e.Do("PATCH", "/api/issues/"+c.key, token, map[string]any{"sprint_id": s.ID}); w.Code != http.StatusBadRequest {
 			t.Errorf("%s排進 Sprint 應回 400，實際 %d: %s", c.name, w.Code, w.Body)
 		}
@@ -185,14 +185,14 @@ func TestClosedSprintUnfinishedIsBacklog(t *testing.T) {
 
 	w := e.Do("PATCH", "/api/issues/"+done, token, map[string]any{"type": "epic"})
 	if w.Code != http.StatusOK {
-		t.Fatalf("已結束 Sprint 裡的單改成大型工作應回 200，實際 %d: %s", w.Code, w.Body)
+		t.Fatalf("已結束 Sprint 裡的單改成 Epic 應回 200，實際 %d: %s", w.Code, w.Body)
 	}
 	var d struct {
 		SprintID *int64 `json:"sprint_id"`
 	}
 	testutil.Decode(t, w, &d)
 	if d.SprintID != nil {
-		t.Errorf("改成大型工作後應移出舊 Sprint，實際 sprint_id=%d", *d.SprintID)
+		t.Errorf("改成 Epic 後應移出舊 Sprint，實際 sprint_id=%d", *d.SprintID)
 	}
 }
 

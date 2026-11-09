@@ -87,7 +87,7 @@ func requireDeploymentEpic(tx *gorm.DB, key string, write bool) (*Issue, error) 
 		return nil, err
 	}
 	if epic.Type != TypeEpic {
-		return nil, badRequest("請先選擇大型工作（專案）")
+		return nil, badRequest("請先選擇 Epic（專案）")
 	}
 	return epic, nil
 }
@@ -140,14 +140,14 @@ func putDeployments(db *gorm.DB) gin.HandlerFunc {
 				return err
 			}
 			if !i.Type.StoryLevel() || i.Status != "done" {
-				return badRequest("只有已完成的父工單可以選擇部署環境（子任務不另外選擇）")
+				return badRequest("只有已完成的 Story、Task、Bug、Feature 可以選擇部署環境（Sub-task 不另外選擇）")
 			}
 			epic, err := deploymentEpic(tx, i)
 			if err != nil {
 				return err
 			}
 			if epic == nil {
-				return badRequest("請先將工單歸到大型工作（專案）")
+				return badRequest("請先將工單歸到 Epic（專案）")
 			}
 			if req.NotRequired && len(*req.IDs) > 0 {
 				return badRequest("不需部署不能同時選擇部署環境")

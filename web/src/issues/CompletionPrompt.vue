@@ -6,19 +6,19 @@ import StatusTag from './StatusTag.vue';
 onBeforeUnmount(() => finishCompletion(false));
 </script>
 <template>
-  <n-modal :show="completionPrompt !== null" preset="dialog" title="還有子工單尚未完成" type="warning"
+  <n-modal :show="completionPrompt !== null" preset="dialog" title="還有 Sub-task 尚未完成" type="warning"
     positive-text="仍設為 Done" negative-text="取消" :mask-closable="false"
     @positive-click="finishCompletion(true)" @negative-click="finishCompletion(false)"
     @update:show="(show: boolean) => { if (!show) finishCompletion(false); }">
     <template v-if="completionPrompt">
-      <p>{{ completionPrompt.key }} 還有 {{ completionPrompt.children.length }} 張子工單尚未完成，確定要將本工單設為 Done？</p>
+      <p>{{ completionPrompt.key }} 還有 {{ completionPrompt.children.length }} 張 Sub-task 尚未完成，確定要將本工單設為 Done？</p>
       <ul class="unfinished-children">
         <li v-for="child in completionPrompt.children" :key="child.key">
           <div><span class="child-key">{{ child.key }}</span> {{ child.summary }}</div>
           <status-tag :status="child.status" size="tiny" />
         </li>
       </ul>
-      <p class="completion-note">子工單的狀態不會隨之變更。</p>
+      <p class="completion-note">Sub-task 的狀態不會隨之變更。</p>
     </template>
   </n-modal>
 </template>

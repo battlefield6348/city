@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { NO_EPIC, epicOf, epicOptions, matchesEpic, parseEpicList, pruneEpics } from './epicFilter';
 
 describe('epicOf', () => {
-  it('大型工作本身是自己，其他取 epic_key，沒有就是未分類', () => {
+  it('Epic 本身是自己，其他取 epic_key，沒有就是未分類', () => {
     expect(epicOf({ key: 'IINI-58', type: 'epic' })).toBe('IINI-58');
     expect(epicOf({ key: 'IINI-87', type: 'story', epic_key: 'IINI-58' })).toBe('IINI-58');
     expect(epicOf({ key: 'IINI-409', type: 'subtask', epic_key: 'IINI-20' })).toBe('IINI-20');
@@ -18,7 +18,7 @@ describe('matchesEpic', () => {
     expect(matchesEpic(story, ['IINI-20', 'IINI-58'])).toBe(true);
     expect(matchesEpic(story, ['IINI-20'])).toBe(false);
   });
-  it('未分類只命中沒有大型工作的單，大型工作本身算自己那一個', () => {
+  it('未分類只命中沒有 Epic 的單，Epic 本身算自己那一個', () => {
     expect(matchesEpic({ key: 'IINI-9', type: 'task' }, [NO_EPIC])).toBe(true);
     expect(matchesEpic(story, [NO_EPIC])).toBe(false);
     expect(matchesEpic({ key: 'IINI-58', type: 'epic' }, ['IINI-58'])).toBe(true);
@@ -46,7 +46,7 @@ describe('parseEpicList', () => {
 });
 
 describe('pruneEpics', () => {
-  it('已經不存在的大型工作丟掉，未分類與還在的保留', () => {
+  it('已經不存在的 Epic 丟掉，未分類與還在的保留', () => {
     expect(pruneEpics(['IINI-58', 'IINI-99', 'none'], [{ key: 'IINI-58', summary: 'x' }])).toEqual(['IINI-58', 'none']);
     expect(pruneEpics([], [])).toEqual([]);
     expect(pruneEpics(['IINI-1'], [])).toEqual([]);
