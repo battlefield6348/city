@@ -77,8 +77,8 @@ const stageClass = computed(() => ({
   'demo-stage--drop-before': props.demo === 'drag-order' && current.value.dragging && current.value.target === 'drag-destination'
 }));
 
-const rowTitles: Record<string, string> = { '範例-002': '確認操作步驟', '範例-003': '更新說明截圖' };
-function rowTitle(key: string) { return props.demo === 'drag-order' ? rowTitles[key] ?? title.value : title.value; }
+const rowTitles: Record<string, string> = { '範例-002': '確認操作步驟', '範例-003': '更新說明截圖', '範例-004': '修正付款失敗的提示' };
+function rowTitle(key: string) { return key === '範例-001' ? title.value : rowTitles[key] ?? title.value; }
 const rowPoints: Record<string, number> = { '範例-001': 3, '範例-002': 2, '範例-003': 1 };
 function rowPoint(key: string) { return rowPoints[key] ?? null; }
 const assigneeLabel = computed(() => current.value.assignee || (props.demo === 'drag-order' ? '我（範例）' : '未指派'));
@@ -88,7 +88,15 @@ function keyTarget(key: string) {
   if (dragsToSprint.value || props.demo === 'drag-order' && key === '範例-002') return 'drag-source';
   return props.demo === 'drag-order' && key === '範例-001' ? 'drag-destination' : undefined;
 }
-const columns = computed(() => pageKind.value === 'deployments'
+const columns = computed(() => matrixView.value
+  ? [
+      { key: 'key', title: '單號', width: '85px' },
+      { key: 'type', title: '類型', width: '74px' },
+      { key: 'summary', title: '標題', width: 'minmax(140px, 1fr)' },
+      { key: 'assignee', title: '負責人', width: '110px' },
+      ...MATRIX_ENVIRONMENTS.map(env => ({ ...env, width: '90px', align: 'center' as const }))
+    ]
+  : pageKind.value === 'deployments'
   ? [
       { key: 'key', title: '單號', width: '85px' },
       { key: 'type', title: '類型', width: '74px' },
@@ -116,7 +124,18 @@ const ghostStyle = computed(() => ({
 const includeDone = computed(() => current.value.target === 'include-done' && !reacted.value
   ? !!definition.value.steps[step.value - 1]?.includeDone
   : !!current.value.includeDone);
+// 部署追蹤的環境對照表：按「環境對照表」之前沿用上一步的檢視；沒選專案時跟真實頁面一樣請你先選
+const matrixView = computed(() => current.value.target === 'view-matrix' && !reacted.value
+  ? definition.value.steps[step.value - 1]?.view === 'matrix'
+  : current.value.view === 'matrix');
+const needsProject = computed(() => matrixView.value && !current.value.project);
+const MATRIX_ENVIRONMENTS = [{ key: 'env-test', title: '測試站' }, { key: 'env-prod', title: '正式站' }];
+// 範例-004 兩個環境都有紀錄，對照表才看得出打勾和「—」的差別
+function envChecked(key: string, env: string) {
+  return key === '範例-004' || env === 'env-test' && current.value.environment === '測試站';
+}
 function listRows() {
+  if (matrixView.value) return current.value.project ? ['範例-001', '範例-004'] : [];
   if (props.demo === 'drag-order') return current.value.reordered ? ['範例-002', '範例-001', '範例-003'] : ['範例-001', '範例-002', '範例-003'];
   const empty = props.demo === 'create' && !current.value.saved || props.demo === 'finding' && !includeDone.value;
   return empty ? [] : ['範例-001'];
@@ -423,7 +442,8 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
             <!-- List page: 工單／Backlog／部署追蹤 with heading, filters and sectioned tables. -->
             <template v-else>
               <page-heading :title="pageTitle">
-                <span v-if="pageKind === 'deployments'">共 1 張已完成工單，依專案分區</span>
+                <span v-if="needsProject">先選擇專案，再查看環境對照表。</span>
+                <span v-else-if="pageKind === 'deployments'">共 {{ totalRows }} 張已完成工單<template v-if="!current.project">，依專案分區</template></span>
                 <span v-else>共 {{ totalRows }} 張<template v-if="demo === 'finding' && !includeDone"> · <span class="demo-accent">已隱藏 1 張已完成</span></template></span>
                 <template v-if="pageKind !== 'deployments'" #actions>
                   <span data-demo-target="create"><n-button type="primary">新增工單</n-button></span>
@@ -433,7 +453,7 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
               <filter-bar>
                 <template #fields>
                   <n-input :value="typed('query', current.query || '')" :class="fieldClass('search')" :placeholder="pageKind === 'deployments' ? '搜尋單號或標題' : '搜尋標題或單號'" class="filter-search" data-demo-target="search" />
-                  <n-select :value="null" :options="[]" placeholder="專案（Epic）" class="filter-select" :to="false" />
+                  <n-select :value="current.project ? 'demo' : null" :options="[{ value: 'demo', label: '會員服務專案' }]" placeholder="專案（Epic）" class="filter-select" :class="fieldClass('project')" :to="false" data-demo-target="project" />
                   <n-select :value="null" :options="[]" :placeholder="pageKind === 'deployments' ? '部署環境（可多選）' : '狀態'" class="filter-select" :to="false" />
                 </template>
                 <template #shortcuts>
@@ -443,9 +463,9 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
                 </template>
                 <template #view>
                   <view-options>
-                    <n-radio-group v-if="pageKind === 'deployments'" value="list" size="small">
+                    <n-radio-group v-if="pageKind === 'deployments'" :value="matrixView ? 'matrix' : 'list'" size="small">
                       <n-radio-button value="list">工單總覽</n-radio-button>
-                      <n-radio-button value="matrix">環境對照表</n-radio-button>
+                      <n-radio-button value="matrix" data-demo-target="view-matrix">環境對照表</n-radio-button>
                     </n-radio-group>
                     <template v-else-if="pageKind === 'backlog'">
                       <label class="demo-view-option"><n-switch :value="false" size="small" />依負責人分區塊</label>
@@ -458,8 +478,11 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
                   </view-options>
                 </template>
               </filter-bar>
-              <template v-for="section in tableSections" :key="section.key">
-                <div class="demo-section-head" :data-demo-section="section.key">
+              <n-empty v-if="needsProject" description="請先選擇 Epic（專案）。" class="demo-matrix-empty" />
+              <!-- 選了專案的對照表不分區，跟真實頁面一樣只在表格上方寫張數 -->
+              <div v-else-if="current.project" class="demo-muted demo-matrix-stats">{{ totalRows }} 張 · 2 個部署環境</div>
+              <template v-for="section in (needsProject ? [] : tableSections)" :key="section.key">
+                <div v-if="!current.project" class="demo-section-head" :data-demo-section="section.key">
                   <span class="demo-muted">▾</span>
                   <template v-if="section.key === 'sprint'">
                     <span class="demo-input">本週工作</span>
@@ -483,7 +506,14 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
                     <span v-else-if="column.key === 'priority'" class="demo-trigger"><priority-tag priority="medium" /><span class="demo-muted">⌄</span></span>
                     <span v-else-if="column.key === 'status'" class="demo-trigger"><status-tag :status="rowStatus" /><span class="demo-muted">⌄</span></span>
                     <points-badge v-else-if="column.key === 'points'" :points="rowPoint(row.key)" />
+                    <person-label v-else-if="column.key === 'assignee' && pageKind === 'deployments'" :person-id="null" :label="assigneeLabel" />
                     <span v-else-if="column.key === 'assignee'" class="demo-trigger" :class="fieldClass('row-assignee')" data-demo-target="row-assignee"><person-label :person-id="null" :label="assigneeLabel" /><span class="demo-muted">⌄</span></span>
+                    <span v-else-if="column.key.startsWith('env-')" class="demo-env-cell">
+                      <span v-if="envChecked(row.key, column.key) && row.key === '範例-001'" class="demo-check" data-demo-target="matrix-check"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="m4 10 4 4 8-9" /></svg></span>
+                      <span v-else-if="envChecked(row.key, column.key)" class="demo-check"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="m4 10 4 4 8-9" /></svg></span>
+                      <span v-else-if="row.key === '範例-001'" class="demo-muted" data-demo-target="matrix-empty">—</span>
+                      <span v-else class="demo-muted">—</span>
+                    </span>
                     <span v-else-if="column.key === 'environment'" class="demo-trigger" :class="fieldClass('environment')" data-demo-target="environment">
                       <n-tag v-if="current.environment" size="small">{{ current.environment }}</n-tag>
                       <span v-else :style="{ color: theme.warningColor }">尚未選擇</span>
@@ -527,7 +557,7 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
               :data-demo-target="name === current.menu.choice ? 'menu-choice' : undefined"
             >
               <status-tag v-if="demo === 'progress'" :status="statusID(name)" />
-              <n-tag v-else-if="demo === 'deployment'" size="small">{{ name }}</n-tag>
+              <n-tag v-else-if="current.menu.anchor === 'environment'" size="small">{{ name }}</n-tag>
               <span v-else>{{ name }}</span>
             </div>
           </div>
@@ -592,6 +622,9 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
 .demo-step { color: var(--iini-text-muted); white-space: nowrap; }
 .demo-window { width: 480px; max-width: calc(100% - 32px); margin: 0 auto; }
 .demo-description { overflow-wrap: anywhere; min-width: 0; }
+.demo-matrix-empty { margin-top: 48px; }
+.demo-matrix-stats { margin: 16px 0 8px; }
+.demo-check { display: inline-flex; color: var(--iini-accent); vertical-align: middle; }
 .demo-attachments { position: relative; border-radius: 6px; }
 .demo-attachments--dropping { outline: 2px dashed var(--iini-accent); outline-offset: 4px; }
 .demo-drop-overlay { position: absolute; inset: -4px; display: flex; align-items: center; justify-content: center; border-radius: 6px; background: color-mix(in srgb, var(--iini-card) 85%, transparent); color: var(--iini-accent); font-weight: 500; }

@@ -25,6 +25,9 @@ export interface DemoStep {
   fileDrag?: boolean;
   /** Files already in the 附件 section. */
   attachments?: string[];
+  /** 部署追蹤切到環境對照表（點了才換，跟包含已完成一樣）；`project` 是對照表已選好專案。 */
+  view?: 'matrix';
+  project?: boolean;
   /** A pasted screenshot in the description: still uploading, or replaced by its image line. */
   paste?: 'uploading' | 'done';
 }
@@ -37,6 +40,7 @@ const PARENT_MENU = { anchor: 'parent', options: ['範例-100 會員服務專案
 const STATUS_MENU = { anchor: 'status', options: ['To Do', 'Idea', 'In Progress', 'In Review', 'Done'], choice: 'In Progress' };
 const SPRINT_MENU = { anchor: 'sprint', options: ['Backlog', '本週工作（範例 Sprint）'], choice: '本週工作（範例 Sprint）' };
 const ASSIGNEE_MENU = { anchor: 'row-assignee', options: ['指派給我', '未指派', '合作夥伴（範例）'], choice: '指派給我' };
+const PROJECT_MENU = { anchor: 'project', options: ['會員服務專案', '官網改版'], choice: '會員服務專案' };
 const ENVIRONMENT_MENU = { anchor: 'environment', options: ['不需部署', '測試站', '正式站'], choice: '測試站' };
 export interface OperationDemo { title: string; steps: DemoStep[] }
 export const operationDemos: Record<OperationDemoID, OperationDemo> = {
@@ -114,11 +118,16 @@ export const operationDemos: Record<OperationDemoID, OperationDemo> = {
     { screen: 'detail', target: 'pasted-image', filled: true, paste: 'done', attachments: WITH_PASTED, look: true, caption: '儲存後，描述裡直接顯示截圖。' },
     { screen: 'detail', target: 'comment', filled: true, paste: 'done', attachments: WITH_PASTED, look: true, caption: '留言也一樣：在留言框貼上或拖進圖片、檔案，送出後就會顯示。' }
   ] },
-  deployment: { title: '示範：記錄部署環境', steps: [
+  deployment: { title: '示範：記錄部署環境、看環境對照表', steps: [
     { screen: 'list', target: 'environment', look: true, caption: '先找到一張已完成的工單。' },
     { screen: 'list', target: 'environment', menu: ENVIRONMENT_MENU, caption: '點開工單的部署環境選單。' },
     { screen: 'list', target: 'menu-choice', menu: ENVIRONMENT_MENU, caption: '選擇「測試站」。' },
-    { screen: 'list', target: 'environment', environment: '測試站', saved: true, look: true, caption: '工單顯示「測試站」，代表已記錄這個環境。' }
+    { screen: 'list', target: 'environment', environment: '測試站', saved: true, look: true, caption: '工單顯示「測試站」，代表已記錄這個環境。' },
+    { screen: 'list', target: 'view-matrix', environment: '測試站', view: 'matrix', caption: '想一次看整個專案的部署情況，按右邊的「環境對照表」。' },
+    { screen: 'list', target: 'project', environment: '測試站', view: 'matrix', menu: PROJECT_MENU, caption: '對照表一次只看一個專案，要先選專案：點開「專案（Epic）」。' },
+    { screen: 'list', target: 'menu-choice', environment: '測試站', view: 'matrix', menu: PROJECT_MENU, caption: '選「會員服務專案」。' },
+    { screen: 'list', target: 'matrix-check', environment: '測試站', view: 'matrix', project: true, look: true, caption: '每一列是一張工單，每一欄是一個環境。打勾代表已記錄部署到那個環境。' },
+    { screen: 'list', target: 'matrix-empty', environment: '測試站', view: 'matrix', project: true, look: true, caption: '「—」代表還沒有紀錄，不一定是沒部署，也可能只是還沒補。對照表只能看；要記錄請回「工單總覽」選。' }
   ] }
 };
 export const articleDemo: Partial<Record<string, OperationDemoID>> = {
