@@ -36,7 +36,7 @@ import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT, highwayFor, highwayHeight, keepOnRo
 import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, TREE_SNACKS, VEND_SNACKS, eatSnack, packSnacks, type Snack, type SnackDrop } from './snacks';
 import { VEND_CHANCE, VEND_COOLDOWN, VEND_HALF, vendBoxes, vendOut, vendSpots, type VendSpot } from './vending';
 import type { Kill } from './kills';
-import { HELI_SEATS, PLANE_SEATS, STILL, approach, motionOf, predict, type AvatarPose, type Motion, type PeerState, type PeerWire } from './peers';
+import { HELI_SEATS, PLANE_SEATS, STILL, approach, motionOf, predict, type AvatarPose, type Motion, type PeerState, type PeerWire, type PingKind } from './peers';
 import { blessLeft } from './blessing';
 import { type Ground, groundUnder, type Hill, plantSpots, type Plaza, SITE_GROUND, slopeY, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_SIZE, suburbHeight, suburbsFor, tooSteep, type SiteKind, type Suburbs } from './suburbs';
 import { JIAO_LABELS, MAX_LAMPS } from './mazu';
@@ -171,6 +171,8 @@ const WRECK_SECONDS = 15; // 被撞開的車滑停後多久消失（使用者決
 const PEER_TAG_GAP = 0.12; // 別人的名牌在頭上多高
 const PEER_CAR_TAG = 0.55; // 開車時名牌在車頂上方（S47：車變矮，從 0.75 降下來）
 const BUBBLE_SECONDS = 6; // 頭上的聊天泡泡留多久
+const PING_RANGE = 150; // 標記最遠標得到多遠
+const PING_SECONDS = 4; // 標記留多久
 // 聖地 NPC 的對話泡泡留多久（2026-11-04 使用者要求不要停留，比玩家聊天的 6 秒短）：最少 2.5 秒，長的台詞（打掃、被通緝的指引）每字多 0.12 秒、最多 5 秒，讀得完才收
 const NPC_BUBBLE_MIN = 2.5;
 const NPC_BUBBLE_MAX = 5;
@@ -1567,6 +1569,7 @@ export class CityScene {
   private traffic: { roads: string; state: Traffic } | null = null;
   private carGroups: { meshes: THREE.InstancedMesh[]; cars: Car[]; lift: number }[] = [];
   private disposed = false;
+  private pings = new Map<number, { tag: CSS2DObject; timer: number }>(); // 標記：誰標的 → 畫面上那個
   // 城市居民（S53）：模型模板、居民狀態、每個人畫出來的角色、這格收到的嚇人事件
   private resKit: ResKit | null = null;
   private residents: Residents | null = null;
@@ -2202,6 +2205,59 @@ export class CityScene {
     clearTimeout(this.bubbleTimers.get(el));
     const seconds = typeof id === 'string' ? npcBubbleSeconds(text) : BUBBLE_SECONDS;
     this.bubbleTimers.set(el, window.setTimeout(() => (el.hidden = true), seconds * 1000));
+  }
+
+  /**
+   * 標記（像 LOL 的 ping）：準心對到的那一點——最先碰到的建築、走路的人（標在頭上）或地面，`PING_RANGE` 外、看天空回 null。
+   * 走路、開車時才能標（俯瞰、暫停、死掉不行）。shortcut: 地面只算 y = 0，高架、郊區山坡上會標在路面底下；要準再改用 groundAt
+   */
+  pingPoint(): { x: number; y: number; z: number } | null {
+    if (this.mode !== 'walk' || this.paused || this.dead !== null) return null;
+    const { origin, dir } = this.aimRay();
+    this.raycaster.set(origin, dir);
+    this.raycaster.far = PING_RANGE;
+    const wall = this.raycaster.intersectObjects(this.layers.filter((l) => l.pickable).map((l) => l.mesh), false)[0];
+    this.raycaster.far = Infinity;
+    const people = this.fighters().map(([id, p]) => ({ id, x: p.shown.x, y: this.groundAt(p.shown, p.state.level ?? undefined) + p.state.jump, z: p.shown.z }));
+    const who = shotTarget(origin, dir, people, PING_RANGE, wall?.distance ?? Infinity);
+    if (who !== null) {
+      const q = people.find((t) => t.id === who)!;
+      return { x: q.x, y: q.y + 0.5, z: q.z };
+    }
+    if (wall) return { x: wall.point.x, y: wall.point.y, z: wall.point.z };
+    const d = rayGround(origin, dir);
+    if (d === null || d > PING_RANGE) return null;
+    const at = origin.addScaledVector(dir.normalize(), d);
+    return { x: at.x, y: 0, z: at.z };
+  }
+
+  /** 畫一個標記 `PING_SECONDS` 秒；同一個人（`from`，自己是 −1）再標就換掉舊的，狂按也只有一個。`name` 是誰標的，別人送的不當 HTML */
+  showPing(from: number, kind: PingKind, at: { x: number; y: number; z: number }, name: string) {
+    this.dropPing(from);
+    const el = document.createElement('div');
+    el.className = `city-ping city-ping--${kind}`;
+    const icon = document.createElement('div');
+    icon.className = 'city-ping-icon';
+    icon.textContent = kind === 'q' ? '?' : '📍';
+    const label = document.createElement('div');
+    label.className = 'city-ping-label';
+    label.textContent = kind === 'q' ? name : `${name}：前往這裡`;
+    el.append(icon, label);
+    const anchor = document.createElement('div'); // CSS2D 定位寫在外層的 transform，裡層的 translateY 才不會被蓋掉
+    anchor.append(el);
+    const tag = new CSS2DObject(anchor);
+    tag.position.set(at.x, at.y, at.z);
+    this.scene.add(tag);
+    this.pings.set(from, { tag, timer: window.setTimeout(() => this.dropPing(from), PING_SECONDS * 1000) });
+  }
+
+  private dropPing(from: number) {
+    const p = this.pings.get(from);
+    if (!p) return;
+    clearTimeout(p.timer);
+    this.scene.remove(p.tag);
+    p.tag.element.remove(); // CSS2D 的 DOM 不會跟著物件移掉
+    this.pings.delete(from);
   }
 
   // 自己的泡泡跟著角色或車；第一人稱、俯瞰時藏起來
@@ -8263,6 +8319,7 @@ export class CityScene {
     for (const k of this.resKit ?? []) disposeObject(k.scene);
     for (const id of [...this.peers.keys()]) this.removePeer(id);
     for (const t of this.bubbleTimers.values()) clearTimeout(t);
+    for (const id of [...this.pings.keys()]) this.dropPing(id);
     this.selfBubble.element.remove();
     if (this.heli) dropModel(this.scene, this.heli.obj);
     if (this.plane) dropModel(this.scene, this.plane.obj);

@@ -83,6 +83,17 @@ export function parseChat(data: unknown): string | null {
   return text.trim().slice(0, CHAT_MAX) || null;
 }
 
+export type PingKind = 'q' | 'go'; // 問號、前往這裡
+export interface Ping { kind: PingKind; x: number; y: number; z: number }
+
+/** 標記（像 LOL 的 ping，不保存）：data 是 `{ ping: { k, x, y, z } }` 才回，種類不認得、座標壞掉回 null。 */
+export function parsePing(data: unknown): Ping | null {
+  const p = (data as { ping?: unknown } | null)?.ping as Record<string, unknown> | null | undefined;
+  if (typeof p !== 'object' || p === null || (p.k !== 'q' && p.k !== 'go')) return null;
+  if (!finite(p.x) || !finite(p.y) || !finite(p.z)) return null;
+  return { kind: p.k, x: p.x, y: p.y, z: p.z };
+}
+
 /** 驗證別人送來的狀態；位置、朝向壞掉整則不收，角色、動作、車款不認得就用預設。 */
 export function parsePeer(data: unknown, variants: number): PeerState | null {
   if (typeof data !== 'object' || data === null) return null;

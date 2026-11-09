@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { approach, CHAT_MAX, motionOf, parseChat, parsePeer, predict, STILL, TELEPORT, type PeerState } from './peers';
+import { approach, CHAT_MAX, motionOf, parseChat, parsePing, parsePeer, predict, STILL, TELEPORT, type PeerState } from './peers';
 
 describe('parsePeer', () => {
   it('走路、開車、俯瞰的狀態照收', () => {
@@ -124,5 +124,17 @@ describe('motionOf／predict：兩則之間照速度往前推', () => {
     expect(predict(at(0), v, 0.05).x).toBeCloseTo(0.5);
     expect(predict(at(0), v, 1).x).toBe(0);
     expect(predict({ ...at(0), jump: 0.1 }, v, 0.1).jump).toBe(0);
+  });
+});
+
+describe('parsePing', () => {
+  it('問號、前往這裡照收，其他不收', () => {
+    expect(parsePing({ ping: { k: 'q', x: 1, y: 0.5, z: -2 } })).toEqual({ kind: 'q', x: 1, y: 0.5, z: -2 });
+    expect(parsePing({ ping: { k: 'go', x: 0, y: 0, z: 0 } })).toMatchObject({ kind: 'go' });
+    expect(parsePing({ ping: { k: 'danger', x: 0, y: 0, z: 0 } })).toBeNull();
+    expect(parsePing({ ping: { k: 'q', x: NaN, y: 0, z: 0 } })).toBeNull();
+    expect(parsePing({ ping: { k: 'q', x: 1e9, y: 0, z: 0 } })).toBeNull();
+    expect(parsePing({ chat: 'hi' })).toBeNull();
+    expect(parsePing(null)).toBeNull();
   });
 });

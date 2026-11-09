@@ -40,7 +40,7 @@ import CityRaceApp from '@/city/CityRaceApp.vue';
 import type { TrackKind } from '@/city/raceTrack';
 import { useCityRace } from '@/city/useCityRace';
 import { layoutCity, type Building } from '@/city/layout';
-import { IDLE_EVERY, parseChat, parsePeer, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
+import { IDLE_EVERY, parseChat, parsePeer, parsePing, type Ping, type PingKind, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
 import { parseSnacks } from '@/city/snacks';
 import { parsePolice, parsePoliceHits, type PoliceHit } from '@/city/police';
 import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, MAG, parseHits, parseTires, parseBooms, parseShots, type ShotWire, WHEEL_SLOTS, wheelAngle, type Gun, type Hit, type Weapon, isGun, WEAPON_LABELS } from '@/city/combat';
@@ -517,6 +517,21 @@ function onMyDeath(k: Kill) {
   sendCity(packKill(k));
   addKill(k, auth.user?.display_name ?? '我', true);
 }
+// 標記（像 LOL 的 ping）：G 問號、B 前往這裡，標在準心對到的那一點，聊天區記一行是誰標的
+const PING_TEXT: Record<PingKind, string> = { q: '❓ 打了問號', go: '📍 前往這裡' };
+const PING_GAP = 500; // 自己最快多久標一次（毫秒），別人狂按也只換掉他自己那個標記
+let lastPing = 0;
+function showPing(from: number, name: string, p: Ping) {
+  scene.value?.showPing(from, p.kind, p, name);
+  addChat(name, PING_TEXT[p.kind]);
+}
+function sendPing(kind: PingKind) {
+  const at = scene.value?.pingPoint();
+  if (!at || performance.now() - lastPing < PING_GAP) return;
+  lastPing = performance.now();
+  if (!sendCity({ ping: { k: kind, x: +at.x.toFixed(2), y: +at.y.toFixed(2), z: +at.z.toFixed(2) } })) return message.warning('連線中斷，標記沒送出去');
+  showPing(-1, auth.user?.display_name ?? '我', { kind, ...at });
+}
 function sendChat(text: string) {
   if (!sendCity({ chat: text })) return message.warning('連線中斷，訊息沒送出去');
   addChat(auth.user?.display_name ?? '我', text);
@@ -566,6 +581,8 @@ function onPhoneKey(e: KeyboardEvent) {
   if (PLAY && (e.code === 'Enter' || e.code === 'NumpadEnter') && !onControl && !chatOpen.value && !openKey.value && cityMode.value !== 'choose') {
     e.preventDefault();
     chatOpen.value = true;
+  } else if (PLAY && !chatOpen.value && !openKey.value && (e.code === 'KeyG' || e.code === 'KeyB')) {
+    sendPing(e.code === 'KeyG' ? 'q' : 'go');
   } else if (PLAY && !chatOpen.value && (e.code === 'KeyY' || e.code === 'KeyN') && race.key(e.code === 'KeyY')) {
     // 比賽（S88-4）：開車時滑鼠鎖著點不到按鈕，邀請按 Y 加入、N 略過；主持人報名中按 Y 開始
   } else if (templeOpen.value) {
@@ -653,6 +670,8 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   // 聊天是另外一則，不是狀態（交給 parsePeer 會被當成壞資料把人移掉）
   const kill = parseKill(e.data);
   if (kill) return addKill(kill, people.nameOf(e.user), false);
+  const ping = parsePing(e.data);
+  if (ping) return showPing(e.from, people.nameOf(e.user), ping);
   const chat = parseChat(e.data);
   if (chat) {
     addChat(people.nameOf(e.user), chat);
@@ -871,7 +890,7 @@ onBeforeUnmount(offChange);
             <n-button :theme-overrides="cityButtonTheme" size="small" @click="scene?.cancelChoose()">取消</n-button>
           </template>
           <template v-else>
-            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的工單 · Enter 聊天 · Esc 放開滑鼠</span>
+            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的工單 · Enter 聊天 · G 問號 · B 前往這裡 · Esc 放開滑鼠</span>
             <n-button :theme-overrides="cityButtonTheme" size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
           <n-button :theme-overrides="cityButtonTheme" v-if="templeOpen" size="small" :aria-pressed="immersive" data-testid="city-immersive" @click="immersive = !immersive">{{ immersive ? '臨場模式：開' : '臨場模式' }}</n-button>
@@ -1786,6 +1805,42 @@ onBeforeUnmount(offChange);
   transform: translateX(-50%);
   border: 6px solid transparent;
   border-top-color: #ffffff;
+}
+/* 標記（像 LOL 的 ping）：圖示在那一點正上方，下面一行是誰標的 */
+.city-ping {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.city-ping-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  font-weight: 800;
+  color: #ffffff;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 4px rgba(0, 0, 0, 0.25);
+}
+.city-ping--q .city-ping-icon {
+  background: #e0a800;
+}
+.city-ping--go .city-ping-icon {
+  background: #1e88e5;
+  font-size: 18px;
+}
+.city-ping-label {
+  margin-top: 4px;
+  background: rgba(20, 24, 32, 0.72);
+  color: #ffffff;
+  font-size: 12px;
+  padding: 1px 8px;
+  border-radius: 10px;
+  white-space: nowrap;
 }
 /* 落進樹叢彈出的補血零食（S36-6）：吃到什麼、補了多少 */
 .city-snack-tag {
