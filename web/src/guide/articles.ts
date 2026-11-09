@@ -3,7 +3,7 @@ import { ISSUE_HELP, ISSUE_TYPE_ORDER } from './issueTypes';
 import { TYPE_LABELS } from '@/api/issues';
 export interface GuideArticle { id: string; category: string; title: string; summary: string; body: string; keywords?: string[] }
 export const articles: GuideArticle[] = [
-  { id: 'start', category: '從這裡開始', title: '第一次使用，先做這三件事', summary: '認識頁首，再找工作、看內容、回報進度。', body: `## 基本觀念：一張工單，說清楚一件事
+  { id: 'start', category: '從這裡開始', title: '第一次使用，先看這篇', summary: '認識頁首，再找工作、看內容、回報進度。', body: `## 基本觀念：一張工單，說清楚一件事
 工單就是大家共用的工作紀錄：要做什麼、誰負責、目前進度如何。把資訊寫在工單上，合作的人就不必一直追問。
 
 ## 頁首的幾個地方
@@ -13,7 +13,7 @@ export const articles: GuideArticle[] = [
 - **部署追蹤**：查做好的功能已經更新到哪個網站。
 - **城市**：把工作畫成一座 3D 城市，用來輕鬆看全貌，不影響工作（檢視者看不到）。
 
-看不懂的詞，先查[名詞小辭典](/guide/glossary)。
+看不懂的詞，先查[名詞解釋](/guide/glossary)。
 
 ## 先做這三件事
 1. **找工作**：到「工單」查看所有工作，或用「指派給我」找到自己的工單。
@@ -26,8 +26,8 @@ export const articles: GuideArticle[] = [
 ## 系統操作規則
 檢視者可以閱讀，但不能建立、修改工單或留言。需要調整權限時，請找管理員。
 
-[名詞小辭典](/guide/glossary) · [跟著完成一件工作](/guide/journey) · [找不到工單？先看這裡](/guide/troubleshooting)` },
-  { id: 'glossary', category: '從這裡開始', title: '名詞小辭典', summary: '工單、Epic、Sub-task、Sprint、Backlog、狀態等常見詞的白話意思。', keywords: ['名詞', '術語', '是什麼意思', '大型工作', '子任務', '專案', '衝刺', '待辦', '狀態', '點數', '工時', '小時'], body: `## 工單與類型
+[名詞解釋](/guide/glossary) · [自己開單，從頭做到完](/guide/journey) · [找不到工單、不確定有沒有存到？](/guide/troubleshooting)` },
+  { id: 'glossary', category: '從這裡開始', title: '名詞解釋', summary: '工單、Epic、Sub-task、Sprint、Backlog、狀態等常見詞的白話意思。', keywords: ['名詞', '術語', '是什麼意思', '大型工作', '子任務', '專案', '衝刺', '待辦', '狀態', '點數', '工時', '小時'], body: `## 工單與類型
 | 詞 | 白話意思 |
 | --- | --- |
 | 工單 | 一件工作的紀錄：做什麼、誰負責、做到哪裡 |
@@ -67,7 +67,7 @@ export const articles: GuideArticle[] = [
 | 檢視者 | 只能看，不能新增或修改；需要時請管理員調整 |
 | 成員 | 可以新增、修改工單與留言，也能改 Sprint 名稱與目標 |
 | 管理員 | 另外可以建立、開始、結束 Sprint，以及管理成員 |` },
-  { id: 'pickup', keywords: ['接單', '認領', '領單', '指派給我', '開始做', '做完了'], category: '從這裡開始', title: '如何接單？', summary: '到 Backlog 認領工單、拖進進行中的 Sprint，做完改 In Review 請人確認。', body: `## 基本觀念：到 Backlog 接單
+  { id: 'pickup', keywords: ['接單', '認領', '領單', '指派給我', '開始做', '做完了'], category: '從這裡開始', title: '怎麼接單？', summary: '到 Backlog 認領工單、拖進進行中的 Sprint，做完改 In Review 請人確認。', body: `## 基本觀念：到 Backlog 接單
 團隊領導者會先把工單開在 Backlog，再請大家「接單」：自己挑工單、指派給自己，並拉進目前的 Sprint。點數由開單的人先估好。
 
 ## 怎麼接
@@ -84,8 +84,8 @@ export const articles: GuideArticle[] = [
 4. **確認沒問題**：由你（負責人）把卡片拖到 Done。還有 Sub-task 沒完成時，系統會先提醒；各自的 Sub-task 也要改。
 5. **有部署的話**：更新到測試站或正式站後，在這張工單的「部署環境」記下來。
 
-[名詞小辭典](/guide/glossary) · [工作做到哪裡，怎麼讓大家知道？](/guide/workflow) · [什麼時候需要拆成 Sub-task？](/guide/splitting)` },
-  { id: 'types', category: '從這裡開始', title: '這件事該開哪種工單？', summary: '大多數工作開 Story；壞掉開 Bug，要拆分工開 Sub-task。', body: `## 基本觀念：類型就是這張工單屬於哪一種工作
+[名詞解釋](/guide/glossary) · [怎麼回報進度？](/guide/workflow) · [什麼時候要拆 Sub-task？](/guide/splitting)` },
+  { id: 'types', category: '從這裡開始', title: '該開哪一種工單？', summary: '大多數工作開 Story；壞掉開 Bug，要拆分工開 Sub-task。', body: `## 基本觀念：類型就是這張工單屬於哪一種工作
 前端、後端、設計、維運都可能使用同一種類型，不用按職務選類型。工作範圍用標題前綴標出，例如 \`[後端]\`、\`[APP]\`。
 
 ## 團隊目前的做法
@@ -96,10 +96,10 @@ export const articles: GuideArticle[] = [
 - **Sub-task**：一張工單需要分工或分別追蹤時，在它底下開 Sub-task。
 
 下面列出系統目前支援的六種類型。這些說明是協助選擇，不是新增開單限制。` },
-  { id: 'journey', category: '從這裡開始', title: '跟著完成一件工作', summary: '自己開單的人看這篇：從找到專案、開單到交付，選一個接近你的例子。', keywords: ['完整流程', '工作流程', '怎麼開始', '設計交付', '文件交付'], body: `## 先找到工作要放的專案
+  { id: 'journey', category: '從這裡開始', title: '自己開單，從頭做到完', summary: '自己開單的人看這篇：從找到專案、開單到交付，選一個接近你的例子。', keywords: ['完整流程', '工作流程', '怎麼開始', '設計交付', '文件交付'], body: `## 先找到工作要放的專案
 到「工單」，用「專案（Epic）」篩選找到你的專案。不確定要放哪個專案，先問合作的人；不用為每個職務各建一個專案。
 
-下面會用到 Story、父層、Sprint、In Progress 這些詞，看不懂可以先查[名詞小辭典](/guide/glossary)。
+下面會用到 Story、父層、Sprint、In Progress 這些詞，看不懂可以先查[名詞解釋](/guide/glossary)。
 
 ## 例子一：完成會員重設密碼功能
 1. **開單**：按「新增工單」，選 Story，標題寫「[後端+前端] 讓會員可以自行重新設定密碼」，父層選會員服務專案。
@@ -122,8 +122,8 @@ export const articles: GuideArticle[] = [
 - 看整體進度：到看板，查看進行中 Sprint 的工作。
 - 看部署紀錄：到「部署追蹤」，工單總覽依專案分區；環境對照表要先選專案。
 
-[學會寫清楚一張工單](/guide/writing) · [工作不見了？](/guide/troubleshooting) · [完成後怎麼記錄部署](/guide/deployment)` },
-  { id: 'writing', keywords: ['開票', '開單', '新增工單', '儲存失敗', '標題前綴', '完成條件'], category: '把工作說清楚', title: '怎麼寫，別人才看得懂？', summary: '說明背景、交付成果與驗收條件。', body: `## 基本觀念：驗收條件就是「怎樣確認做好了」
+[工單怎麼寫，別人才看得懂？](/guide/writing) · [找不到工單、不確定有沒有存到？](/guide/troubleshooting) · [怎麼記錄部署？](/guide/deployment)` },
+  { id: 'writing', keywords: ['開票', '開單', '新增工單', '儲存失敗', '標題前綴', '完成條件'], category: '把工作說清楚', title: '工單怎麼寫，別人才看得懂？', summary: '說明背景、交付成果與驗收條件。', body: `## 基本觀念：驗收條件就是「怎樣確認做好了」
 只寫「改善登入」不容易知道範圍。改成「讓忘記密碼的會員可以重新設定密碼」，再補上可以檢查的結果。
 
 ## 團隊建議：標題先標出工作範圍
@@ -158,7 +158,7 @@ export const articles: GuideArticle[] = [
 | \`## 背景\` | 大一點的粗體標題「背景」 |
 | \`- 項目\` | 前面有圓點的條列 |
 | \`**重要**\` | **重要**（粗體） |` },
-  { id: 'attachments', keywords: ['附件', '上傳', '截圖', '貼圖', '圖片', '拖曳上傳', '檔案'], category: '把工作說清楚', title: '怎麼附上截圖與檔案？', summary: '把檔案拖進附件區，或在描述、留言直接貼上截圖。', body: `## 基本觀念：附件跟著工單走
+  { id: 'attachments', keywords: ['附件', '上傳', '截圖', '貼圖', '圖片', '拖曳上傳', '檔案'], category: '把工作說清楚', title: '怎麼放截圖和檔案？', summary: '把檔案拖進附件區，或在描述、留言直接貼上截圖。', body: `## 基本觀念：附件跟著工單走
 附件是放在這張工單裡的檔案，例如設計稿、文件或錯誤畫面的截圖。合作的人打開工單就看得到，不用另外找信件或聊天紀錄。
 
 ## 團隊建議
@@ -173,7 +173,7 @@ export const articles: GuideArticle[] = [
 - 從 Excel、Word 複製的內容會照一般文字貼上，不會變成附件。
 - 貼上就已經上傳，圖片也會自動列進附件區；之後按「取消」不會刪掉它。貼錯了要到附件區按檔案旁的「⋯」刪除（上傳的人或管理員才能刪）。
 - 每個檔案最大 20MB；上傳還沒完成時不能儲存或送出。檢視者只能看附件，不能上傳。` },
-  { id: 'splitting', keywords: ['子任務', '拆單'], category: '把工作說清楚', title: '什麼時候需要拆成 Sub-task？', summary: '需要分工或分別追蹤時再拆，不必每張都拆。', body: `## 基本觀念：拆分是為了方便合作
+  { id: 'splitting', keywords: ['子任務', '拆單'], category: '把工作說清楚', title: '什麼時候要拆 Sub-task？', summary: '需要分工或分別追蹤時再拆，不必每張都拆。', body: `## 基本觀念：拆分是為了方便合作
 Sub-task 讓一張工單中的不同部分，有各自的負責人與進度。Story 不一定要拆 Sub-task。
 
 ## 團隊建議
@@ -193,7 +193,7 @@ Sub-task 讓一張工單中的不同部分，有各自的負責人與進度。St
 團隊用 Epic 區分專案。系統允許在 Epic 下面放 Story、Task、Bug、Feature；這四種類型下面可放 Sub-task。Sub-task 不能再往下拆。
 
 Sub-task 不會因為父工單設為完成就自動完成；父子點數也不會自動調整成一致。` },
-  { id: 'workflow', category: '一起推進工作', title: '工作做到哪裡，怎麼讓大家知道？', summary: '認識狀態、負責人與留言的用途。', body: `## 基本觀念：狀態讓大家一眼看懂進度
+  { id: 'workflow', category: '一起推進工作', title: '怎麼回報進度？', summary: '認識狀態、負責人與留言的用途。', body: `## 基本觀念：狀態讓大家一眼看懂進度
 | 畫面上的名稱 | 白話意思 |
 | --- | --- |
 | Idea | 還在討論的想法 |
@@ -211,7 +211,7 @@ Sub-task 不會因為父工單設為完成就自動完成；父子點數也不�
 
 ## 系統操作規則
 有編輯權限的人可改狀態及負責人，也可留言；檢視者只能閱讀。改狀態可以在工單詳情、列表的狀態下拉，或在看板把卡片拖到另一欄（只改狀態，不改專案）。把工單設為 Done 時，若底下還有 Sub-task 沒完成，系統會先提醒。` },
-  { id: 'planning', category: '一起推進工作', title: '看板、Backlog 和 Sprint 差在哪？', summary: '看進度、排工作、安排一段時間的目標。', body: `## 基本觀念
+  { id: 'planning', category: '一起推進工作', title: '看板、Backlog、Sprint 有什麼不同？', summary: '看進度、排工作、安排一段時間的目標。', body: `## 基本觀念
 - **看板**：依狀態看工作進度，方便發現哪些工作卡住。
 - **Backlog**：安排工作的頁面。上面是各個 Sprint，最下面叫「Backlog」的區塊放還沒排進 Sprint 的工作。
 - **Sprint**：團隊安排工作的一段期間，可以有共同目標。實際長度由團隊決定。
@@ -230,8 +230,8 @@ Story、Task、Bug、Feature 可以直接排入 Sprint；Epic 及 Sub-task 不�
 
 管理員可以建立、開始、結束 Sprint 及修改 Sprint 日期；成員可以改 Sprint 名稱與目標。
 
-[用欄位排入 Sprint](/guide/sprint-assignment) · [調整自己的排列](/guide/personal-order) · [跨 Sprint 拖曳](/guide/sprint-move)` },
-  { id: 'sprint-assignment', category: '一起推進工作', title: '把工作排入 Sprint', summary: '透過欄位選擇，安排到團隊確認的 Sprint。', keywords: ['安排工作', 'Sprint 欄位', '排程'], body: `## 先和團隊確認安排
+[怎麼把工單排進 Sprint？](/guide/sprint-assignment) · [怎麼調整自己看到的順序？](/guide/personal-order) · [用拖的把工單排進 Sprint](/guide/sprint-move)` },
+  { id: 'sprint-assignment', category: '一起推進工作', title: '怎麼把工單排進 Sprint？', summary: '透過欄位選擇，安排到團隊確認的 Sprint。', keywords: ['安排工作', 'Sprint 欄位', '排程'], body: `## 先和團隊確認安排
 Sprint 是團隊安排工作的一段期間。先確認這張工單的範圍、優先順序及人力，再決定排入哪個 Sprint，不是選了就代表開始做。
 
 ## 用欄位安排工作
@@ -243,8 +243,8 @@ Story、Task、Bug、Feature 可以排入 Sprint；Epic 及 Sub-task 不能直�
 
 這項操作會修改團隊排程，其他人也會看到；需要編輯權限。建立、開始及結束 Sprint 由管理員操作。
 
-[想用拖曳安排？](/guide/sprint-move) · [只想調整自己的排列？](/guide/personal-order) · [認識看板與 Sprint](/guide/planning)` },
-  { id: 'sprint-move', category: '一起推進工作', title: '把工單拖到另一個 Sprint（另一種方式）', summary: '看工單從原區塊移到目標 Sprint，這會影響團隊排程。', keywords: ['拖曳', '跨 Sprint', '拖拉', 'Backlog 移動'], body: `## 這是安排團隊工作
+[用拖的把工單排進 Sprint](/guide/sprint-move) · [怎麼調整自己看到的順序？](/guide/personal-order) · [看板、Backlog、Sprint 有什麼不同？](/guide/planning)` },
+  { id: 'sprint-move', category: '一起推進工作', title: '用拖的把工單排進 Sprint', summary: '看工單從原區塊移到目標 Sprint，這會影響團隊排程。', keywords: ['拖曳', '跨 Sprint', '拖拉', 'Backlog 移動'], body: `## 這是安排團隊工作
 需要編輯權限。先和團隊確認，再把工單從 Backlog 或另一個 Sprint 移到目標 Sprint。
 
 ## 怎麼拖？
@@ -256,8 +256,8 @@ Story、Task、Bug、Feature 可以排入 Sprint；Epic 及 Sub-task 不能直�
 
 如果不方便拖曳，也可以直接用該列的 Sprint 下拉欄位。Epic 及 Sub-task 不能直接排入 Sprint。
 
-[用欄位排入 Sprint](/guide/sprint-assignment) · [只調整自己的排列](/guide/personal-order)` },
-  { id: 'deployment', keywords: ['部屬', '推版', '發布', '上線', '不用部署', '不用推版'], category: '一起推進工作', title: '做完的功能，部署到哪裡了？', summary: '設定專案環境、在完成的工單記下部署到哪裡，再看部署總覽。', body: `## 先分清楚「完成」與「已部署」
+[怎麼把工單排進 Sprint？](/guide/sprint-assignment) · [怎麼調整自己看到的順序？](/guide/personal-order)` },
+  { id: 'deployment', keywords: ['部屬', '推版', '發布', '上線', '不用部署', '不用推版'], category: '一起推進工作', title: '怎麼記錄部署？', summary: '設定專案環境、在完成的工單記下部署到哪裡，再看部署總覽。', body: `## 先分清楚「完成」與「已部署」
 完成是指工作內容已做好；部署是把做好的程式更新到網站上，例如測試站（給團隊先試用）或正式站（真正使用者在用）。工單完成，不代表每個環境都已更新。
 
 ## 怎麼記錄？
@@ -284,7 +284,7 @@ Story、Task、Bug、Feature 可以排入 Sprint；Epic 及 Sub-task 不能直�
 工單重新開啟時會保留原紀錄，但先從已完成追蹤中隱藏；換到另一個專案時，會清除不適用的舊環境勾選。有紀錄的環境可改名或改網址，不能直接刪除。
 
 [前往部署追蹤](/deployments)` },
-  { id: 'personal-order', category: '一起推進工作', title: '調整自己的工單排列', summary: '在同一個分組裡拖曳，只改自己看到的順序。', keywords: ['拖曳', '排序', '拖拉', '個人排序', '恢復預設排序'], body: `## 把常看的工作排在前面
+  { id: 'personal-order', category: '一起推進工作', title: '怎麼調整自己看到的順序？', summary: '在同一個分組裡拖曳，只改自己看到的順序。', keywords: ['拖曳', '排序', '拖拉', '個人排序', '恢復預設排序'], body: `## 把常看的工作排在前面
 在「工單」或 Backlog 的同一個分組裡（例如同一個專案、同一個 Sprint），按住工單整列，拖到另一張工單前面再放開。Sub-task 會跟著父工單，不用找額外的拖曳符號。
 
 ## 確認結果
@@ -295,15 +295,15 @@ Story、Task、Bug、Feature 可以排入 Sprint；Epic 及 Sub-task 不能直�
 ## 跨區塊拖曳要先確認
 Backlog 拖到另一個 Sprint 是修改團隊排程，不是個人排列。要安排 Sprint，請看另一篇教學。
 
-[把工單拖到另一個 Sprint](/guide/sprint-move) · [用欄位排入 Sprint](/guide/sprint-assignment)` },
-  { id: 'examples', keywords: ['開票', '開單'], category: '參考與查詢', title: '我的工作，可以怎麼開單？', summary: '想一次看完某個職務的例子：UI/UX、前端、後端、維運、PM、QA、文件研究與多職務合作。', body: `## 先選一個你熟悉的面向
+[用拖的把工單排進 Sprint](/guide/sprint-move) · [怎麼把工單排進 Sprint？](/guide/sprint-assignment)` },
+  { id: 'examples', keywords: ['開票', '開單'], category: '參考與查詢', title: '各職務的開單範例', summary: '想一次看完某個職務的例子：UI/UX、前端、後端、維運、PM、QA、文件研究與多職務合作。', body: `## 先選一個你熟悉的面向
 下面每個例子都寫出工單標題、要做的事，以及驗收條件。你可以對照自己的工作，再調整內容，不必照抄。
 
 ## 同一個面向，也會用到不同類型
 例如 QA 可以開 Story 整理測試情境，也可以開 Bug 記錄發現的問題。類型看工作目的，不看職稱；Story 和 Task 團隊沒有硬性區分。
 
 Epic 在我們團隊代表專案。同一個專案可以包含各面向的工作，不用替每個職務各建一個 Epic。` },
-  { id: 'troubleshooting', category: '參考與查詢', title: '找不到工單，或不確定有沒有存好？', summary: '先看篩選、已完成、專案與 Sprint，再確認儲存狀態。', keywords: ['找不到工單', '工單不見', '單不見', '已完成不見', '未分類', '看板沒有', '沒存到', '儲存失敗', '保存'], body: `## 找不到工單，先照這個順序檢查
+  { id: 'troubleshooting', category: '參考與查詢', title: '找不到工單、不確定有沒有存到？', summary: '先看篩選、已完成、專案與 Sprint，再確認儲存狀態。', keywords: ['找不到工單', '工單不見', '單不見', '已完成不見', '未分類', '看板沒有', '沒存到', '儲存失敗', '保存'], body: `## 找不到工單，先照這個順序檢查
 1. 到「工單」按「清除篩選」，確認沒有被負責人、類型、標籤或專案條件擋住。
 2. 已完成的工單預設隱藏，可開啟「包含已完成」。也可以直接搜尋單號或標題。
 3. 專案不對時，打開工單檢查父層；團隊的專案就是 Epic。沒有歸到 Epic 的工單會在「未分類」，不代表被刪除。
@@ -332,7 +332,7 @@ Epic 在我們團隊代表專案。同一個專案可以包含各面向的工作
 ## 看不到新增或編輯按鈕？
 檢視者只有閱讀權限。需要操作時請找管理員調整權限；不用另外建立重複工單。
 
-[回到快速入門](/guide/start) · [認識看板與 Sprint](/guide/planning)` },
+[第一次使用，先看這篇](/guide/start) · [看板、Backlog、Sprint 有什麼不同？](/guide/planning)` },
   { id: 'faq', category: '參考與查詢', title: '常見問題', summary: '不知道怎麼選、怎麼拆，或找不到操作入口時看這裡。', body: `## Epic 是拿來做什麼的？
 團隊用 Epic 區分專案。要把工作放進某個專案時，將父層設成該專案的 Epic。系統的「專案」篩選也使用這個關係。
 
@@ -355,7 +355,7 @@ Epic 在我們團隊代表專案。同一個專案可以包含各面向的工作
 團隊目前用 1 點約 1 小時、一天約 6 點來估。例如預計要兩天的工作，估 12 點。沒有估點和 0 點在系統中是不同的值：沒估代表還沒評估，0 點代表評估過、幾乎不花時間。
 
 ## 怎麼重看教學？
-點右上角的書本圖示進入「工作指南」，按「開始新手導覽」。「新手教學」區還有「跟著完成一件工作」，進階的排序與部署教學也在那裡。` }
+點右上角的書本圖示進入「工作指南」，按「開始新手導覽」。「新手教學」區還有「怎麼接單？」與「名詞解釋」；排序與部署的互動教學在「更多教學」選單裡。` }
 ];
 export function articleSearchText(article: GuideArticle): string {
   const types = article.id === 'types' ? ISSUE_TYPE_ORDER.map(t => `${TYPE_LABELS[t]} ${ISSUE_HELP[t].meaning} ${ISSUE_HELP[t].example} ${ISSUE_HELP[t].questions.join(' ')}`).join(' ') : '';

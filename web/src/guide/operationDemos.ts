@@ -40,7 +40,7 @@ const ASSIGNEE_MENU = { anchor: 'row-assignee', options: ['指派給我', '未�
 const ENVIRONMENT_MENU = { anchor: 'environment', options: ['不需部署', '測試站', '正式站'], choice: '測試站' };
 export interface OperationDemo { title: string; steps: DemoStep[] }
 export const operationDemos: Record<OperationDemoID, OperationDemo> = {
-  pickup: { title: '看一次：到 Backlog 接單', steps: [
+  pickup: { title: '示範：到 Backlog 接單', steps: [
     { screen: 'list', target: 'drag-source', look: true, caption: '到 Backlog 頁。最下面的「Backlog」區塊是還沒排進 Sprint 的工作，找一張還沒有負責人的工單。' },
     { screen: 'list', target: 'row-assignee', menu: ASSIGNEE_MENU, caption: '點開這張工單的負責人。' },
     { screen: 'list', target: 'menu-choice', menu: ASSIGNEE_MENU, caption: '選第一項「指派給我」，這張工單就是你的了。' },
@@ -48,7 +48,7 @@ export const operationDemos: Record<OperationDemoID, OperationDemo> = {
     { screen: 'list', target: 'sprint-destination', assignee: '我（範例）', dragging: true, look: true, caption: '拖到上面進行中的 Sprint（本週工作），確認 Sprint 名稱再放開。' },
     { screen: 'list', target: 'sprint', sprint: '本週工作', assignee: '我（範例）', look: true, caption: '工單移進 Sprint，看板上就看得到了。接下來在看板把卡片拖到 In Progress 開始做。' }
   ] },
-  create: { title: '看一次：建立一張工單', steps: [
+  create: { title: '示範：開一張工單', steps: [
     { screen: 'list', target: 'create', caption: '在工單頁按「新增工單」。' },
     { screen: 'form', target: 'type', menu: TYPE_MENU, caption: '點開「類型」下拉，預設是 Story。' },
     { screen: 'form', target: 'menu-choice', menu: TYPE_MENU, caption: '一般工作選 Story 就好；原本正常的功能壞了才選 Bug。' },
@@ -58,14 +58,14 @@ export const operationDemos: Record<OperationDemoID, OperationDemo> = {
     { screen: 'form', target: 'submit', picked: ['parent'], filled: true, caption: '確認內容後，按「建立」。' },
     { screen: 'list', target: 'result', saved: true, look: true, caption: '建立完成，列表上就看得到「整理會員操作說明」。接著點開它補上描述與驗收條件。' }
   ] },
-  description: { title: '看一次：補上描述與驗收條件', steps: [
+  description: { title: '示範：補上描述和驗收條件', steps: [
     { screen: 'list', target: 'result', saved: true, caption: '在工單列表找到要補說明的工單，點一下打開。' },
     { screen: 'detail', target: 'edit', caption: '在「描述」按「編輯」。' },
     { screen: 'editor', target: 'content', filled: true, typing: 'content', caption: '寫下背景、依據與可以逐項勾選的驗收條件；和相關的人確認過的事項也記在「已確認」。' },
     { screen: 'editor', target: 'save', filled: true, caption: '描述不會自動儲存，寫完要按「儲存」。' },
     { screen: 'detail', target: 'description', saved: true, filled: true, look: true, caption: '確認描述已出現在工單內；其他基本資訊則是選值後自動儲存。' }
   ] },
-  progress: { title: '看一次：更新進度與留言', steps: [
+  progress: { title: '示範：更新進度和留言', steps: [
     { screen: 'detail', target: 'status', status: 'To Do', menu: STATUS_MENU, caption: '開始處理這張工單時，點開狀態。' },
     { screen: 'detail', target: 'menu-choice', status: 'To Do', menu: STATUS_MENU, caption: '選「In Progress」（處理中），讓合作的人知道已開始處理。' },
     { screen: 'detail', target: 'assignee', status: 'In Progress', assignee: '合作夥伴（範例）', look: true, caption: '確認目前負責人；交接時也要補上進度與待處理問題。' },
@@ -74,37 +74,37 @@ export const operationDemos: Record<OperationDemoID, OperationDemo> = {
     { screen: 'detail', target: 'comment', status: 'In Progress', assignee: '合作夥伴（範例）', saved: true, comment: '初稿已完成，請協助確認操作步驟是否清楚。', look: true, caption: '留言已出現在討論中，合作的人可以回來查閱。' },
     { screen: 'list', target: 'result', status: 'In Progress', assignee: '合作夥伴（範例）', saved: true, look: true, caption: '回到列表，確認狀態與負責人已更新；留言則保留在工單詳情中。' }
   ] },
-  subtasks: { title: '看一次：把工作拆成 Sub-task', steps: [
+  subtasks: { title: '示範：拆出 Sub-task', steps: [
     { screen: 'children', target: 'add-child', caption: '需要分工或分別追蹤時，在父工單的「Sub-task」按「＋ 新增 Sub-task」。' },
     { screen: 'form', target: 'title', filled: true, typing: 'title', caption: '從父工單新增時，類型與父層已自動帶入；輸入這一部分要交付的內容。' },
     { screen: 'form', target: 'submit', filled: true, caption: '確認父層是要拆分的那張工單，再按「建立」。' },
     { screen: 'children', target: 'child-row', saved: true, look: true, caption: '回到父工單的 Sub-task 清單，可看到新建的 Sub-task 與狀態；不是每張工單都必須拆。' }
   ] },
-  finding: { title: '看一次：找回已完成的工單', steps: [
+  finding: { title: '示範：找回已完成的工單', steps: [
     { screen: 'list', target: 'clear', caption: '找不到工單時，先清除不需要的篩選條件。' },
     { screen: 'list', target: 'include-done', includeDone: true, caption: '已完成工單預設隱藏；開啟「包含已完成」就能一起查看。' },
     { screen: 'list', target: 'search', query: '範例-001', includeDone: true, typing: 'query', caption: '也可以直接輸入單號或標題找工單。' },
     { screen: 'list', target: 'result', query: '範例-001', includeDone: true, saved: true, caption: '找到工單後點開看內容。仍找不到時，再確認專案、頁碼及 Sprint。' }
   ] },
-  sprint: { title: '看一次：把工作排入 Sprint', steps: [
+  sprint: { title: '示範：把工單排進 Sprint', steps: [
     { screen: 'list', target: 'sprint', menu: SPRINT_MENU, caption: '在 Backlog 找到工作，點開這張工單的 Sprint 欄位。' },
     { screen: 'list', target: 'menu-choice', menu: SPRINT_MENU, caption: '和團隊確認安排後，選擇對應的 Sprint。' },
     { screen: 'list', target: 'sprint', sprint: '本週工作', look: true, caption: '工單從 Backlog 移到「本週工作」區塊。這會修改團隊排程，其他人也會看到。' },
     { screen: 'list', target: 'sprint', sprint: '本週工作', saved: true, look: true, caption: '工單已排入 Sprint，不代表已開始處理；只有進行中 Sprint 的工作會出現在目前看板。' }
   ] },
-  'drag-order': { title: '看一次：拖曳調整自己的排列', steps: [
+  'drag-order': { title: '示範：拖曳調整自己看到的順序', steps: [
     { screen: 'list', target: 'drag-source', look: true, caption: '在同一個區塊內，找到想往前移的工單。' },
     { screen: 'list', target: 'drag-source', dragging: true, caption: '按住「確認操作步驟」這一整列，開始拖曳，不用找額外的拖曳符號。' },
     { screen: 'list', target: 'drag-destination', dragging: true, look: true, caption: '保持按住，拖到「整理會員操作說明」前方；指示線標示放開後的位置。' },
     { screen: 'list', target: 'drag-source', reordered: true, look: true, caption: '放開後，工單順序改變。這只儲存在你的瀏覽器，不影響其他人，也不改 Sprint。' }
   ] },
-  'drag-sprint': { title: '看一次：把工單拖到另一個 Sprint', steps: [
+  'drag-sprint': { title: '示範：把工單拖到另一個 Sprint', steps: [
     { screen: 'list', target: 'drag-source', look: true, caption: '在 Backlog 找到準備排入 Sprint 的工單。' },
     { screen: 'list', target: 'drag-source', dragging: true, caption: '按住整列，把工單從 Backlog 抓起來。' },
     { screen: 'list', target: 'sprint-destination', dragging: true, look: true, caption: '拖到「本週工作」的 Sprint 區塊，先確認目標正確。' },
     { screen: 'list', target: 'sprint', sprint: '本週工作', look: true, caption: '放開後，工單從 Backlog 移到這個 Sprint。這會修改團隊排程，其他人也會看到。' }
   ] },
-  attachments: { title: '看一次：上傳檔案與貼上截圖', steps: [
+  attachments: { title: '示範：上傳檔案、貼上截圖', steps: [
     { screen: 'detail', target: 'attachments', fileDrag: true, caption: '從電腦把檔案拖到「附件」區，出現虛線框和「放開即可上傳」時放開。' },
     { screen: 'detail', target: 'attachment-file', attachments: [DRAFT_FILE], look: true, caption: '檔案上傳成這張工單的附件。也可以按「＋ 上傳」挑選檔案，每個檔案最大 20MB。' },
     { screen: 'detail', target: 'edit', attachments: [DRAFT_FILE], caption: '想讓截圖直接出現在說明裡：先複製截圖，再按描述的「編輯」。' },
@@ -114,7 +114,7 @@ export const operationDemos: Record<OperationDemoID, OperationDemo> = {
     { screen: 'detail', target: 'pasted-image', filled: true, paste: 'done', attachments: WITH_PASTED, look: true, caption: '儲存後，描述裡直接顯示截圖。' },
     { screen: 'detail', target: 'comment', filled: true, paste: 'done', attachments: WITH_PASTED, look: true, caption: '留言也一樣：在留言框貼上或拖進圖片、檔案，送出後就會顯示。' }
   ] },
-  deployment: { title: '看一次：怎麼記錄部署環境', steps: [
+  deployment: { title: '示範：記錄部署環境', steps: [
     { screen: 'list', target: 'environment', look: true, caption: '先找到一張已完成的工單。' },
     { screen: 'list', target: 'environment', menu: ENVIRONMENT_MENU, caption: '點開工單的部署環境選單。' },
     { screen: 'list', target: 'menu-choice', menu: ENVIRONMENT_MENU, caption: '選擇「測試站」。' },

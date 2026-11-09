@@ -41,8 +41,8 @@ watch(() => route.params.article, showArticle);
       <h3>新手教學</h3><p>選一個主題，跟著畫面看一次。隨時都能結束或重看。</p>
       <div class="lesson-buttons">
         <n-button type="primary" @click="requestIntroduction">開始新手導覽</n-button>
-        <n-button @click="router.push('/guide/pickup')">如何接單？</n-button>
-        <n-button @click="router.push('/guide/glossary')">名詞小辭典</n-button>
+        <n-button @click="router.push('/guide/pickup')">怎麼接單？</n-button>
+        <n-button @click="router.push('/guide/glossary')">名詞解釋</n-button>
         <!-- 只放新人最需要的三個（使用者 2026-11-09：按鈕太多看不出重點）；排序、部署的互動導覽沒有文章可點，收進下拉 -->
         <n-dropdown trigger="click" :options="moreTutorials" @select="openTutorial">
           <n-button quaternary>更多教學 ▾</n-button>
