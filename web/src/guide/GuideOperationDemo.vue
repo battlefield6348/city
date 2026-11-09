@@ -49,7 +49,9 @@ const ghostReady = ref(false);
 function statusID(label: string): IssueStatus {
   return (Object.entries(STATUS_LABELS).find(([, text]) => text === label)?.[0] ?? 'todo') as IssueStatus;
 }
-const isSprint = computed(() => props.demo === 'sprint' || props.demo === 'drag-sprint');
+// 接單（pickup）也在 Backlog：認領後把工單拖進進行中的 Sprint，跟 drag-sprint 同一套拖曳
+const dragsToSprint = computed(() => props.demo === 'drag-sprint' || props.demo === 'pickup');
+const isSprint = computed(() => props.demo === 'sprint' || dragsToSprint.value);
 const subtask = computed(() => props.demo === 'subtasks');
 const attachDemo = computed(() => props.demo === 'attachments');
 // The dialog opens on Story (the real default) and the demo picks Story too (team advice); from a parent it is preset to Sub-task.
@@ -71,7 +73,7 @@ const stageClass = computed(() => ({
   'demo-stage--menu': hasMenu.value,
   'demo-stage--sprint': isSprint.value,
   'demo-stage--dragging': current.value.dragging,
-  'demo-stage--drop-sprint': props.demo === 'drag-sprint' && current.value.target === 'sprint-destination',
+  'demo-stage--drop-sprint': dragsToSprint.value && current.value.target === 'sprint-destination',
   'demo-stage--drop-before': props.demo === 'drag-order' && current.value.dragging && current.value.target === 'drag-destination'
 }));
 
@@ -83,7 +85,7 @@ const assigneeLabel = computed(() => current.value.assignee || (props.demo === '
 const dragKey = computed(() => props.demo === 'drag-order' ? '範例-002' : '範例-001');
 // Which row the pointer grabs and where it drops it.
 function keyTarget(key: string) {
-  if (props.demo === 'drag-sprint' || props.demo === 'drag-order' && key === '範例-002') return 'drag-source';
+  if (dragsToSprint.value || props.demo === 'drag-order' && key === '範例-002') return 'drag-source';
   return props.demo === 'drag-order' && key === '範例-001' ? 'drag-destination' : undefined;
 }
 const columns = computed(() => pageKind.value === 'deployments'
@@ -481,7 +483,7 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
                     <span v-else-if="column.key === 'priority'" class="demo-trigger"><priority-tag priority="medium" /><span class="demo-muted">⌄</span></span>
                     <span v-else-if="column.key === 'status'" class="demo-trigger"><status-tag :status="rowStatus" /><span class="demo-muted">⌄</span></span>
                     <points-badge v-else-if="column.key === 'points'" :points="rowPoint(row.key)" />
-                    <person-label v-else-if="column.key === 'assignee'" :person-id="null" :label="assigneeLabel" />
+                    <span v-else-if="column.key === 'assignee'" class="demo-trigger" :class="fieldClass('row-assignee')" data-demo-target="row-assignee"><person-label :person-id="null" :label="assigneeLabel" /><span class="demo-muted">⌄</span></span>
                     <span v-else-if="column.key === 'environment'" class="demo-trigger" :class="fieldClass('environment')" data-demo-target="environment">
                       <n-tag v-if="current.environment" size="small">{{ current.environment }}</n-tag>
                       <span v-else :style="{ color: theme.warningColor }">尚未選擇</span>

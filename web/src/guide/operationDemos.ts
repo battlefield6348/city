@@ -1,4 +1,4 @@
-export type OperationDemoID = 'create' | 'description' | 'progress' | 'subtasks' | 'finding' | 'sprint' | 'deployment' | 'drag-order' | 'drag-sprint' | 'attachments';
+export type OperationDemoID = 'pickup' | 'create' | 'description' | 'progress' | 'subtasks' | 'finding' | 'sprint' | 'deployment' | 'drag-order' | 'drag-sprint' | 'attachments';
 export interface DemoStep {
   caption: string;
   screen: 'list' | 'form' | 'detail' | 'editor' | 'children';
@@ -36,9 +36,18 @@ const TYPE_MENU = { anchor: 'type', options: ['Epic', 'Story', 'Task', 'Bug', 'F
 const PARENT_MENU = { anchor: 'parent', options: ['範例-100 會員服務專案', '範例-200 官網改版'], choice: '範例-100 會員服務專案' };
 const STATUS_MENU = { anchor: 'status', options: ['To Do', 'Idea', 'In Progress', 'In Review', 'Done'], choice: 'In Progress' };
 const SPRINT_MENU = { anchor: 'sprint', options: ['Backlog', '本週工作（範例 Sprint）'], choice: '本週工作（範例 Sprint）' };
+const ASSIGNEE_MENU = { anchor: 'row-assignee', options: ['指派給我', '未指派', '合作夥伴（範例）'], choice: '指派給我' };
 const ENVIRONMENT_MENU = { anchor: 'environment', options: ['不需部署', '測試站', '正式站'], choice: '測試站' };
 export interface OperationDemo { title: string; steps: DemoStep[] }
 export const operationDemos: Record<OperationDemoID, OperationDemo> = {
+  pickup: { title: '看一次：到 Backlog 接單', steps: [
+    { screen: 'list', target: 'drag-source', look: true, caption: '到 Backlog 頁。最下面的「Backlog」區塊是還沒排進 Sprint 的工作，找一張還沒有負責人的工單。' },
+    { screen: 'list', target: 'row-assignee', menu: ASSIGNEE_MENU, caption: '點開這張工單的負責人。' },
+    { screen: 'list', target: 'menu-choice', menu: ASSIGNEE_MENU, caption: '選第一項「指派給我」，這張工單就是你的了。' },
+    { screen: 'list', target: 'drag-source', assignee: '我（範例）', dragging: true, caption: '別忘了排進 Sprint：按住整列，把工單從 Backlog 抓起來。' },
+    { screen: 'list', target: 'sprint-destination', assignee: '我（範例）', dragging: true, look: true, caption: '拖到上面進行中的 Sprint（本週工作），確認 Sprint 名稱再放開。' },
+    { screen: 'list', target: 'sprint', sprint: '本週工作', assignee: '我（範例）', look: true, caption: '工單移進 Sprint，看板上就看得到了。接下來在看板把卡片拖到 In Progress 開始做。' }
+  ] },
   create: { title: '看一次：建立一張工單', steps: [
     { screen: 'list', target: 'create', caption: '在工單頁按「新增工單」。' },
     { screen: 'form', target: 'type', menu: TYPE_MENU, caption: '點開「類型」下拉，預設是 Story。' },
@@ -113,7 +122,7 @@ export const operationDemos: Record<OperationDemoID, OperationDemo> = {
   ] }
 };
 export const articleDemo: Partial<Record<string, OperationDemoID>> = {
-  journey: 'create', pickup: 'progress', writing: 'description', workflow: 'progress', splitting: 'subtasks',
+  journey: 'create', pickup: 'pickup', writing: 'description', workflow: 'progress', splitting: 'subtasks',
   troubleshooting: 'finding', 'sprint-assignment': 'sprint', 'personal-order': 'drag-order', 'sprint-move': 'drag-sprint', deployment: 'deployment', attachments: 'attachments'
 };
 

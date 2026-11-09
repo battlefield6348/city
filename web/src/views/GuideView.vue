@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { NButton, NInput, NSelect, NEmpty } from 'naive-ui';
+import { NButton, NInput, NSelect, NEmpty, NDropdown } from 'naive-ui';
 import PageHeading from '@/components/PageHeading.vue';
 import GuideOperationDemo from '@/guide/GuideOperationDemo.vue';
 import { articleDemo } from '@/guide/operationDemos';
@@ -12,13 +12,19 @@ import { renderMarkdown } from '@/issues/markdown';
 import { articles } from '@/guide/articles';
 import { searchArticles } from '@/guide/search';
 import { ISSUE_HELP, ISSUE_TYPE_ORDER, parentHelp, FEATURE_NOTE } from '@/guide/issueTypes';
-import { requestIntroduction, requestTutorial } from '@/guide/tourState';
+import { requestIntroduction, requestTutorial, type Tutorial } from '@/guide/tourState';
 const route = useRoute();
 const router = useRouter();
 const query = ref('');
 const exampleArea = ref<WorkArea>('design');
 const exampleOptions = Object.entries(WORK_AREAS).map(([value, label]) => ({ value, label }));
 const category = ref<string | null>(null);
+const moreTutorials: { label: string; key: Tutorial }[] = [
+  { label: '工單排序與拖曳', key: 'issues' },
+  { label: 'Backlog 排序與拖曳', key: 'backlog' },
+  { label: '部署追蹤教學', key: 'deployment' }
+];
+function openTutorial(key: string) { requestTutorial(key as Tutorial); }
 const categories = [...new Set(articles.map(a => a.category))].map(label => ({ label, value: label }));
 const matches = computed(() => searchArticles(query.value, category.value ?? ''));
 const selected = computed(() => articles.find(a => a.id === (route.params.article ?? 'start')));
@@ -37,18 +43,10 @@ watch(() => route.params.article, showArticle);
         <n-button type="primary" @click="requestIntroduction">開始新手導覽</n-button>
         <n-button @click="router.push('/guide/pickup')">接到工單，怎麼開始？</n-button>
         <n-button @click="router.push('/guide/glossary')">名詞小辭典</n-button>
-      </div>
-      <div class="lesson-buttons lesson-advanced">
-        <span class="guide-muted">接著看：</span>
-        <n-button size="small" quaternary @click="router.push('/guide/journey')">自己開單到交付</n-button>
-        <n-button size="small" quaternary @click="router.push('/guide/attachments')">附上截圖與檔案</n-button>
-      </div>
-      <!-- 新人多半是從 Sprint 認領工作（使用者 2026-11-09），所以主按鈕是導覽、接單、辭典；開單與附件接著看，排序、部署是用了一陣子才需要的 -->
-      <div class="lesson-buttons lesson-advanced">
-        <span class="guide-muted">進階：</span>
-        <n-button size="small" quaternary @click="requestTutorial('issues')">工單排序與拖曳</n-button>
-        <n-button size="small" quaternary @click="requestTutorial('backlog')">Backlog 排序與拖曳</n-button>
-        <n-button size="small" quaternary @click="requestTutorial('deployment')">部署追蹤教學</n-button>
+        <!-- 只放新人最需要的三個（使用者 2026-11-09：按鈕太多看不出重點）；排序、部署的互動導覽沒有文章可點，收進下拉 -->
+        <n-dropdown trigger="click" :options="moreTutorials" @select="openTutorial">
+          <n-button quaternary>更多教學 ▾</n-button>
+        </n-dropdown>
       </div>
     </section>
     <div class="guide-layout">
@@ -96,7 +94,6 @@ watch(() => route.params.article, showArticle);
 .guide-lessons h3 { margin: 0; font-size: 16px; }
 .guide-lessons p { margin: 4px 0 12px; color: var(--iini-text-muted); font-size: 13px; }
 .lesson-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
-.lesson-advanced { align-items: center; margin-top: 8px; gap: 4px; font-size: 13px; }
 .guide-page { max-width: 1280px; margin: 0 auto; }
 .guide-layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 32px; }
 .guide-menu { display: flex; flex-direction: column; gap: 10px; }
