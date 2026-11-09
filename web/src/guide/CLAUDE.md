@@ -14,7 +14,7 @@
 ## S113 操作示範與新手流程
 
 - 新增 journey 完整工作範例及 troubleshooting 排查／儲存說明；articles.keywords 集中搜尋別名，支援部屬、推版、上線、找不到工單等問法。
-- operationDemos.ts 是九種示範步驟的來源；GuideOperationDemo.vue 共用瀏覽器示意框、手動上／下一步、播放／暫停／重播。首次播放先定位游標再計時，首步 3.5 秒、其他 2.8 秒，下一步換頁 4 秒、打字步驟停到打完再加 1.5 秒（`dwell()`）；不自動開始、不循環。
+- operationDemos.ts 是十種示範步驟的來源（S114 加了附件）；GuideOperationDemo.vue 共用瀏覽器示意框、手動上／下一步、播放／暫停／重播。首次播放先定位游標再計時，首步 3.5 秒、其他 2.8 秒，下一步換頁 4 秒、打字步驟停到打完再加 1.5 秒（`dwell()`）；不自動開始、不循環。
 - 模擬畫面 aria-hidden＋inert，外部控制與步驟說明可由鍵盤操作／讀取；使用者減少動態效果時停用移動轉場。沒有 API client，假工單只用範例識別碼，不連結真實資料。
 - 排程與拖曳必須反映工單在區塊間移動；個人拖曳要顯示順序改變，並明確說明僅自己可見。最後回到能看到結果的外層：開單／狀態回列表、描述回閱讀狀態、子任務回父單清單。
 - 示範畫面要照真實頁面畫：工單頁（描述、進度、子任務）是全頁工單排版：標頭＋大標題、左欄描述／子任務／附件／留言、右欄基本資訊；列表頁（工單／Backlog／部署追蹤）共用真實的 PageHeading、FilterBar、區塊標頭（大型工作分區／Sprint 名稱日期目標／專案分區）與完整欄位；新增單是蓋在開啟它的頁面上的彈窗（`baseScreen`）。
@@ -25,3 +25,9 @@
 - 換示範靠 GuideView 的 `:key` 重新掛載，元件內沒有 demo watcher；外框尺寸變了（ResizeObserver）只用 `locate(true)` 重新定位游標、選單、幽靈列，不算新的點擊（打字讓欄位長高也會觸發，不能因此重新觸發點擊反應）；用鍵盤按到第一步／最後一步時焦點交給播放鍵。`guide.test.ts` 對照元件原始碼檢查每步 target／選單錨點存在、狀態名稱屬於 `STATUS_LABELS`、打字步驟有字可打。
 - 三種操作各自獨立文章：sprint-assignment／personal-order／sprint-move，不用同頁下拉切換。跨 Sprint 的放置預覽在表頭下方的工單區，不遮住區塊標題或欄位表頭。
 - deploymentSteps 依角色提供唯讀／練習路線，導覽使用 /deployments?view=list 確保先看到總覽；`?view=` 只是這次瀏覽的暫時切換，不寫進個人偏好（使用者決定，見 views/CLAUDE.md）。排序教學的舊 storage key 保留，部署教學使用獨立 key。
+
+## S114 附件上傳與貼圖示範
+
+- `attachments` 文章配 `attachments` 示範：拖檔到附件區（`fileDrag`，檔案卡片跟著游標，點下後附件區出現虛線框與「放開即可上傳」，同真實 `IssueAttachments`）、`attachments` 列出附件、描述貼上截圖（`paste`：`uploading` 時游標處加「上傳中 1：image.png…」、儲存鍵變「上傳中…」並停用，`done` 換成 `![image.png](…)`），格式照 `issues/useAttachmentInsert.ts`，改那邊要回來對。
+- 儲存後的圖片是示意圖（`.demo-screenshot`），不是真的圖檔；貼上的圖傳完就列進附件（真實行為 `onUploaded`），不是儲存後才列。
+- 輸入框裡的圖片標記照實呈現，用說明文字告訴使用者「這行代表圖片，不用改它」（使用者同意，2026-11-09）。

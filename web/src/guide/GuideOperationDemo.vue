@@ -17,7 +17,7 @@ import StatusTag from '@/issues/StatusTag.vue';
 import PersonLabel from '@/issues/PersonLabel.vue';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
 import WorkTable from '@/components/WorkTable.vue';
-import { operationDemos, type OperationDemoID } from './operationDemos';
+import { operationDemos, PASTED_IMAGE, type OperationDemoID } from './operationDemos';
 import { renderMarkdown } from '@/issues/markdown';
 
 // The controls only change this simulated screen; no API client is used.
@@ -49,6 +49,7 @@ function statusID(label: string): IssueStatus {
 }
 const isSprint = computed(() => props.demo === 'sprint' || props.demo === 'drag-sprint');
 const subtask = computed(() => props.demo === 'subtasks');
+const attachDemo = computed(() => props.demo === 'attachments');
 // The dialog opens on Story (the real default) until the type dropdown has been used; from a parent it is preset to 子任務.
 const formType = computed(() => subtask.value ? 'subtask' : current.value.picked?.includes('type') ? 'task' : 'story');
 // Which real page the list screen imitates; the browser address shows the same page name.
@@ -138,6 +139,16 @@ const description = [
   '已確認：', '先寫網頁版的操作，App 版不在這張單（Q1）'
 ].join('\n');
 const descriptionHtml = renderMarkdown(description);
+// 貼上截圖：跟真實的 useAttachmentInsert 一樣，游標處（這裡是描述最後）先換行放「上傳中」佔位，傳完換成圖片標記；點下 Ctrl+V 之前還沒有
+const pastedLine = computed(() => {
+  const paste = current.value.paste;
+  if (!paste || paste === 'uploading' && !reacted.value) return '';
+  return paste === 'uploading' ? `\n[上傳中 1：${PASTED_IMAGE}…]` : `\n![${PASTED_IMAGE}](/api/attachments/2)`;
+});
+const pasteUploading = computed(() => current.value.paste === 'uploading' && reacted.value);
+// 從電腦拖來的檔案放到附件區上方時，附件區顯示虛線框與「放開即可上傳」
+const dropping = computed(() => !!current.value.fileDrag && reacted.value);
+function fileKind(name: string) { return name.split('.').pop()!.toUpperCase(); }
 
 // Typing: the field's text appears character by character after the pointer has clicked into it.
 const TYPE_DELAY = 550;
@@ -320,17 +331,19 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
                     <template v-if="current.screen === 'editor'">
                       <issue-type-help type="task" />
                       <div data-demo-target="content" :class="fieldClass('content')">
-                        <n-input :value="typed('content', current.filled ? description : '')" type="textarea" :autosize="{ minRows: 6 }" placeholder="支援 Markdown，可直接貼上或拖進圖片、檔案" />
+                        <n-input :value="typed('content', current.filled ? description + pastedLine : '')" type="textarea" :autosize="{ minRows: 6 }" placeholder="支援 Markdown，可直接貼上或拖進圖片、檔案" />
                       </div>
                       <n-space style="margin-top: 8px">
-                        <span data-demo-target="save"><n-button size="small" type="primary">儲存</n-button></span>
+                        <span data-demo-target="save"><n-button size="small" type="primary" :disabled="pasteUploading">{{ pasteUploading ? '上傳中…' : '儲存' }}</n-button></span>
                         <n-button size="small">取消</n-button>
                       </n-space>
                     </template>
                     <div v-else data-demo-target="description">
                       <!-- markdown-it 已跳脫原始 HTML，v-html 只會有它產生的標籤 -->
-                      <div v-if="current.filled || demo === 'progress' || subtask" class="demo-description" v-html="descriptionHtml" />
+                      <div v-if="current.filled || demo === 'progress' || subtask || attachDemo" class="demo-description" v-html="descriptionHtml" />
                       <n-empty v-else description="沒有描述" size="small" />
+                      <!-- 貼上的截圖儲存後直接顯示在描述裡（示意的畫面截圖，不是真的圖片檔） -->
+                      <div v-if="current.paste === 'done'" class="demo-screenshot" data-demo-target="pasted-image" role="img" :aria-label="PASTED_IMAGE"><i></i><i></i><i></i></div>
                     </div>
                   </section>
                   <section>
@@ -347,11 +360,20 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
                       <span class="demo-muted">⌄</span>
                     </issue-detail-row>
                   </section>
-                  <section>
-                    <issue-section-heading title="附件" :count="0">
+                  <section class="demo-attachments" :class="{ 'demo-attachments--dropping': dropping }" data-demo-target="attachments">
+                    <issue-section-heading title="附件" :count="current.attachments?.length ?? 0">
                       <template #action><n-button size="tiny" quaternary>＋ 上傳</n-button></template>
                     </issue-section-heading>
-                    <span class="demo-muted demo-small">把檔案拖到這裡上傳</span>
+                    <div v-for="name in current.attachments" :key="name" class="demo-attachment">
+                      <span v-if="name === PASTED_IMAGE" class="demo-screenshot demo-screenshot--thumb"><i></i><i></i></span>
+                      <span v-else class="demo-file-icon">{{ fileKind(name) }}</span>
+                      <span class="demo-grow"><span class="demo-attachment-name">{{ name }}</span><br><span class="demo-muted demo-small">{{ fileKind(name) }} · {{ name === PASTED_IMAGE ? '84.2 KB' : '1.2 MB' }}</span></span>
+                      <span class="demo-muted">⋯</span>
+                    </div>
+                    <span v-if="!current.attachments?.length" class="demo-muted demo-small">把檔案拖到這裡上傳</span>
+                    <!-- 游標指向剛上傳的那一筆（第一筆） -->
+                    <span v-if="current.attachments?.length" class="demo-attachment-anchor" data-demo-target="attachment-file" />
+                    <div v-if="dropping" class="demo-drop-overlay">放開即可上傳</div>
                   </section>
                   <section class="demo-comment" data-demo-target="comment" :class="fieldClass('comment')">
                     <strong>留言（{{ demo === 'progress' && current.saved ? 1 : 0 }}）</strong>
@@ -516,6 +538,9 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
               <span v-else class="demo-muted">Backlog ⌄</span>
             </template>
           </div>
+          <!-- 從電腦拖來的檔案跟著游標；貼上時在游標旁標出按下的鍵 -->
+          <div v-if="current.fileDrag && visiblePointer" class="demo-carried-file" :style="{ transform: `translate(${pointer.x + 14}px, ${pointer.y + 18}px)` }"><span class="demo-file-icon">PDF</span>{{ current.attachments?.[0] ?? '會員操作說明草稿.pdf' }}</div>
+          <div v-if="pasteUploading && visiblePointer" class="demo-keys" :style="{ transform: `translate(${pointer.x + 18}px, ${pointer.y - 30}px)` }"><kbd>Ctrl</kbd>＋<kbd>V</kbd></div>
           <svg v-if="visiblePointer" class="demo-pointer" :style="{ transform: `translate(${pointer.x}px, ${pointer.y}px)` }" width="26" height="32" viewBox="0 0 26 32">
             <path d="M3 2v23l6-5 5 10 5-3-5-9h9z" fill="var(--iini-text-strong)" stroke="var(--iini-card)" stroke-width="2" />
           </svg>
@@ -562,6 +587,23 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
 .demo-step { color: var(--iini-text-muted); white-space: nowrap; }
 .demo-window { width: 480px; max-width: calc(100% - 32px); margin: 0 auto; }
 .demo-description { overflow-wrap: anywhere; min-width: 0; }
+.demo-attachments { position: relative; border-radius: 6px; }
+.demo-attachments--dropping { outline: 2px dashed var(--iini-accent); outline-offset: 4px; }
+.demo-drop-overlay { position: absolute; inset: -4px; display: flex; align-items: center; justify-content: center; border-radius: 6px; background: color-mix(in srgb, var(--iini-card) 85%, transparent); color: var(--iini-accent); font-weight: 500; }
+.demo-attachment { display: flex; align-items: center; gap: 8px; padding: 4px 12px; line-height: 1.4; }
+.demo-attachment-anchor { position: absolute; left: 50px; top: 44px; width: 120px; height: 36px; pointer-events: none; }
+.demo-attachment-name { color: var(--iini-accent); }
+.demo-file-icon { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 36px; flex: none; border: 1px solid var(--iini-text-muted); border-radius: 3px; font-size: 9px; font-weight: 600; color: var(--iini-text-muted); background: var(--iini-card); }
+.demo-screenshot { display: flex; flex-direction: column; gap: 8px; width: 260px; max-width: 100%; height: 130px; margin-top: 8px; padding: 26px 14px 0; box-sizing: border-box; border: 1px solid var(--iini-border); border-top: 14px solid var(--iini-sunken); border-radius: 6px; background: var(--iini-card); }
+.demo-screenshot i { display: block; height: 10px; border-radius: 3px; background: var(--iini-sunken); }
+.demo-screenshot i:nth-child(1) { width: 70%; background: color-mix(in srgb, var(--iini-accent) 35%, transparent); }
+.demo-screenshot i:nth-child(3) { width: 45%; }
+.demo-screenshot--thumb { width: 30px; height: 36px; margin: 0; padding: 8px 4px 0; gap: 4px; border-top-width: 5px; flex: none; }
+.demo-screenshot--thumb i { height: 4px; }
+.demo-carried-file { position: absolute; top: 0; left: 0; z-index: 2; display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px 4px 4px; border: 1px solid var(--iini-border); border-radius: 6px; background: var(--iini-card); box-shadow: 0 4px 16px #0003; opacity: .95; pointer-events: none; white-space: nowrap; transition: transform 500ms ease; }
+.demo-carried-file .demo-file-icon { width: 22px; height: 26px; }
+.demo-keys { position: absolute; top: 0; left: 0; z-index: 2; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 6px; background: var(--iini-text-strong); color: var(--iini-card); font-size: 12px; pointer-events: none; }
+.demo-keys kbd { font: inherit; font-weight: 600; }
 .demo-issue-header { display: flex; align-items: center; gap: 10px; min-height: 32px; }
 .demo-header-label { color: var(--iini-text-muted); font-size: 12px; }
 .demo-issue-key { color: var(--iini-text-key); font-weight: 600; }
@@ -589,5 +631,5 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
 .demo-view-option { display: inline-flex; align-items: center; gap: 8px; }
 .demo-screen { animation: demo-screen-in 300ms ease-out; }
 @keyframes demo-screen-in { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .demo-pointer, .demo-drag-ghost { transition: none; } .demo-screen { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .demo-pointer, .demo-drag-ghost, .demo-carried-file { transition: none; } .demo-screen { animation: none; } }
 </style>
