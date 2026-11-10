@@ -4,7 +4,7 @@ import { leisureFor, leisureHeight } from './leisure';
 import { ROAD_LIFT, SUMMIT_Y } from './mountain';
 import { highwayFor, highwayHeight, type Side } from './highway';
 import { layoutCity } from './layout';
-import { mountainBranch, railFor, trainsAt } from './rail';
+import { mountainBranch, railFor, trainsAt, TRANSFER_GAP, PLAT_OUT, STAIR_OUT } from './rail';
 import type { IssueSummary } from '@/api/issues';
 
 describe('機場分隔與八卦山交通', () => {
@@ -65,6 +65,47 @@ describe('機場分隔與八卦山交通', () => {
     let stops = false;
     for (let t = 0; t < rail.period; t++) if (trainsAt(rail, t).some(tr => tr.stop === i)) stops = true;
     expect(stops).toBe(true);
+  });
+});
+
+describe('八卦山支線轉乘站與路線（S125）', () => {
+  const issues: IssueSummary[] = Array.from({ length: 12 }, (_, i) => ({ key: `IINI-${i + 1}`, type: 'epic', summary: 'test', status: 'done', priority: 'medium', parent_key: null, assignee_id: null, reporter_id: null, labels: [], due_date: null, sprint_id: null, story_points: null, children_total: 0, children_done: 0, created_at: '', updated_at: '', deleted_at: null }));
+  const layout = layoutCity(issues);
+  const hw = highwayFor(layout)!;
+  const l = leisureFor({ minX: -100, maxX: 100, minZ: -80, maxZ: 80 }, undefined, hw.airport?.side);
+  const ring = () => railFor(hw, (p) => highwayHeight(hw, p) === null)!;
+  it('轉乘站：支線軌道跟環狀線那站平行、同方向，兩站樓梯重疊（共用）', () => {
+    const r = ring();
+    const b = mountainBranch(r, l.hill.branchStop, l.hill.gondolaBase)!;
+    const t = b.stations.find((st) => st.transfer === 'platform')!;
+    const rs = r.stations.find((st) => st.transfer === 'stairs')!;
+    expect(t.name).toBe(rs.name);
+    expect(t.dir.x * rs.dir.x + t.dir.z * rs.dir.z).toBeCloseTo(1);
+    // 支線軌道在環狀線外側 TRANSFER_GAP，月台朝環狀線
+    expect((t.center.x - rs.center.x) * rs.side.x + (t.center.z - rs.center.z) * rs.side.z).toBeCloseTo(TRANSFER_GAP);
+    expect(t.side.x * rs.side.x + t.side.z * rs.side.z).toBeCloseTo(-1);
+    // 兩站的樓梯（b 在 PLAT_OUT～STAIR_OUT）落在同一條帶子上
+    const stairMid = (st: typeof t) => ({ x: st.center.x + st.side.x * (PLAT_OUT + STAIR_OUT) / 2, z: st.center.z + st.side.z * (PLAT_OUT + STAIR_OUT) / 2 });
+    expect(Math.hypot(stairMid(t).x - stairMid(rs).x, stairMid(t).z - stairMid(rs).z)).toBeLessThan(1e-6);
+    expect(t.entry.x).toBeCloseTo(rs.entry.x);
+    expect(t.entry.z).toBeCloseTo(rs.entry.z);
+  });
+  it('中段避開不能過的地方；山腳站在預留位置、折返不深入山裡', () => {
+    const t = l.hill.branchStop;
+    // 假設中段有一大塊不能過（在轉乘站與山中間、兩站連線上）
+    const ws = mountainBranch(ring(), t, l.hill.gondolaBase)!.stations.find((st) => st.transfer === 'platform')!;
+    const mid = { x: (ws.center.x + t.x) / 2, z: (ws.center.z + t.z) / 2 };
+    const blocked = (p: { x: number; z: number }) => Math.hypot(p.x - mid.x, p.z - mid.z) < 12;
+    const b = mountainBranch(ring(), t, l.hill.gondolaBase, () => true, (p) => !blocked(p))!;
+    expect(b.pts.some((p) => blocked(p))).toBe(false);
+    const hill = b.stations.find((st) => st.name === '八卦山站')!;
+    expect(Math.hypot(hill.center.x - t.x, hill.center.z - t.z)).toBeLessThan(0.5);
+    // 月台朝纜車那側
+    expect(hill.side.x * (l.hill.gondolaBase.x - hill.center.x) + hill.side.z * (l.hill.gondolaBase.z - hill.center.z)).toBeGreaterThan(0);
+    // 折返離山腳站不超過 12（原本衝進山裡）
+    const f = { x: Math.sin(t.heading), z: Math.cos(t.heading) };
+    const deepest = Math.max(...b.pts.map((p) => (p.x - t.x) * f.x + (p.z - t.z) * f.z));
+    expect(deepest).toBeLessThan(12);
   });
 });
 

@@ -191,6 +191,7 @@
 ## S122 本機調整（2026-11-10）
 
 - `rail.ts` 的 `mountainBranch` 建立獨立八卦山支線，西門站地面轉乘、八卦山站在山腳，與纜車站分開；移除環狀線 `transfer` 加站。`CityScene` 同時更新兩線列車，以 `railLine` 選行走路線與車廂，碰撞／鏡頭納入支線。
+- S125 支線重做（使用者回報穿過交流道、媽祖廟、山坡）：`mountainBranch(ring, target, gondola, clear, free)`。轉乘站＝環狀線面向山的那站，支線軌道在它樓梯外側平行（`TRANSFER_GAP`），兩站 `Station.transfer` 分別是 `'stairs'`（環狀線，樓梯外側欄杆打開）與 `'platform'`（支線，不畫樓梯、平台、扶手、站名，雨棚只蓋自己月台）；過了月台才分岔。上下行相距 8，中段整組往旁邊挪到 `free`（場景給：郊區園區外框 +2、機場建物外）；柱子照 `clear`（同環狀線）；山腳站照 `branchStop`、月台朝纜車，折返在站後幾單位的平地。轉乘按 E（`CityScene.transferLine`，同 a、換到另一線月台），提示 `transfer`
 - `leisure.ts` 的 `mountainLanding`：纜車站範圍優先落在站外月台，山頂周圍 35 內落在山頂安全點，其餘山區落在山腳入口；纜車站屋頂參與選點射線。
 - `hill.summitSlots` 山頂兩格備用 AE86／NSR，與山腳分別計時補車，只有交通主機產生並同步；群眾站位避開車格。停車線取平台高度。
 - `gossipCrowd.ts` 切片放大到 0.135，往手掌前端移，果肉切面朝角色前方；仍使用 Food Kit 現成切片，沒有另拼模型。

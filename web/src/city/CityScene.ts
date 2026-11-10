@@ -1143,7 +1143,7 @@ export interface CitySceneEvents {
 
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
-export type CarHint = 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'station' | 'platform' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | null;
+export type CarHint = 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -2583,8 +2583,15 @@ export class CityScene {
       // 八卦山（S122）：接外環的平面道路併進郊區公路（畫法、路面高度、能不能下車都照郊區），要在其他郊區查詢之前
       this.leisure = leisureFor(sub.bounds, sub.plazas.find(p => p.kind === 'shrine'), hw.airport?.side, sub);
       sub.roads.push(this.leisure.hill.connector);
-      this.rail = railFor(hw, (p) => highwayHeight(hw, p) === null && !onBlock(p) && sub.roads.every((r) => roadDist(r.pts, p) > r.w / 2 + 0.4));
-      this.branch = this.rail ? mountainBranch(this.rail, this.leisure.hill.branchStop, this.leisure.hill.gondolaBase) : null;
+      const clear = (p: Point) => highwayHeight(hw, p) === null && !onBlock(p) && sub.roads.every((r) => roadDist(r.pts, p) > r.w / 2 + 0.4);
+      this.rail = railFor(hw, clear);
+      // 支線高架從上面過：郊區園區（廟、鳥居、樹）、機場建物不能有軌道（S125，使用者回報穿模）
+      const inArea = (p: Point) => sub.plazas.some((z) => {
+        const xs = z.area.map((q) => q.x);
+        const zs = z.area.map((q) => q.z);
+        return p.x > Math.min(...xs) - 2 && p.x < Math.max(...xs) + 2 && p.z > Math.min(...zs) - 2 && p.z < Math.max(...zs) + 2;
+      });
+      this.branch = this.rail ? mountainBranch(this.rail, this.leisure.hill.branchStop, this.leisure.hill.gondolaBase, clear, (p) => !inArea(p) && !onBlock(p)) : null;
       this.addHighway(this.highway);
       for (const r of this.railways) {
         const cars = this.addRail(r);
@@ -3606,7 +3613,7 @@ export class CityScene {
       const cleaning = this.cleanHint();
       const rw = this.railWalk;
       const t = rw?.kind === 'train' ? trainsAt(this.activeRail!, Date.now() / 1000)[rw.k] : null;
-      hint = rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() ? 'enter' : this.nearStation() ? 'station' : null);
+      hint = rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() ? 'enter' : this.nearStation() ? 'station' : null);
     }
     if (hint === this.carHint) return;
     this.carHint = hint;
@@ -4974,6 +4981,19 @@ export class CityScene {
     this.railWalk = { kind: 'station', st: i, a: 0, b: PLAT_IN + PLAYER_RADIUS + 0.05 };
     this.jumpY = this.jumpV = 0;
     if (this.hovered !== null) this.setHovered(null);
+  }
+
+  // 轉乘站（S125）：按 E 換到另一條線的月台（兩站同方向、只差在 side，站座標 a 一樣）；不在轉乘站的月台回 false
+  private transferLine() {
+    const w = this.railWalk;
+    const here = w?.kind === 'station' ? this.activeRail?.stations[w.st] : null;
+    if (!w || w.kind !== 'station' || !here?.transfer) return false;
+    const other = this.railLine === 'branch' ? this.rail : this.branch;
+    const i = other?.stations.findIndex((st) => st.transfer && st.name === here.name) ?? -1;
+    if (!other || i < 0) return false;
+    this.railLine = other === this.branch ? 'branch' : 'ring';
+    this.railWalk = { kind: 'station', st: i, a: w.a, b: PLAT_IN + PLAYER_RADIUS + 0.05 };
+    return true;
   }
 
   // 在月台：車門開著就上車（站到最近的車門裡面），沒車就出站回樓梯口；在車廂：停站開門就在這站下車
@@ -7731,6 +7751,7 @@ export class CityScene {
     }
     // 準心對到的建築開單（S35 前是左鍵；開面板要用滑鼠，所以放開游標）
     else if (e.code === 'KeyE' && !e.repeat && this.interactLeisure()) e.preventDefault();
+    else if (e.code === 'KeyE' && !e.repeat && this.transferLine()) e.preventDefault();
     else if (e.code === 'KeyE' && !e.repeat && !this.riteView && this.cleanAction()) e.preventDefault();
     else if (e.code === 'KeyE' && this.riteView) return; // 聖地面板開著（不暫停）時 E 是 CityView 關面板，場景不再開一次
     else if (e.code === 'KeyE' && !e.repeat && this.riteAtSpot()) e.preventDefault();
@@ -9162,14 +9183,17 @@ export class CityScene {
       };
       const L = PLATFORM_LEN / 2;
       const mid = (PLAT_IN + PLAT_OUT) / 2;
+      // 轉乘站（S125）：支線那站（platform）跟環狀線共用樓梯，不畫樓梯、平台、樓梯那側的欄杆與扶手，雨棚只蓋到自己月台；
+      // 環狀線那站（stairs）樓梯外側的欄杆打開，接到支線月台
+      const shared = st.transfer === 'platform';
       box(PLAT_OUT - PLAT_IN, 0.25, PLATFORM_LEN, mid, -0.125, 0, deckMat);
       box(0.08, 0.005, PLATFORM_LEN, PLAT_IN + 0.1, 0.003, 0, lambert('#f2c230')); // 月台邊黃線
       // 樓梯頂端的平台（接月台那段）
       const landing = st.top + L;
-      if (landing > 0) box(STAIR_OUT - PLAT_OUT, 0.25, landing, (PLAT_OUT + STAIR_OUT) / 2, -0.125, (-L + st.top) / 2, deckMat);
+      if (landing > 0 && !shared) box(STAIR_OUT - PLAT_OUT, 0.25, landing, (PLAT_OUT + STAIR_OUT) / 2, -0.125, (-L + st.top) / 2, deckMat);
       // 一階一階（實心）：高架從地面往上、地下從月台面往下墊
-      const n = Math.max(4, Math.round(Math.abs(st.floor) / 0.12));
-      const run = (st.foot - st.top) / n;
+      const n = shared ? 0 : Math.max(4, Math.round(Math.abs(st.floor) / 0.12));
+      const run = (st.foot - st.top) / Math.max(1, n);
       for (let i = 0; i < n; i++) {
         const yTop = st.floor * (1 - (i + 0.5) / n) - st.floor; // 群組本地
         const bottom = st.under ? -0.25 : -st.floor;
@@ -9196,27 +9220,31 @@ export class CityScene {
         }
       } else {
         fence(PLAT_OUT, st.top, L, 0);
-        fence(STAIR_OUT, -L, st.top, 0);
-        box(STAIR_OUT - PLAT_IN, 0.3, 0.04, (PLAT_IN + STAIR_OUT) / 2, 0.15, -L, rail);
+        if (!st.transfer) fence(STAIR_OUT, -L, st.top, 0);
+        box((shared ? PLAT_OUT : STAIR_OUT) - PLAT_IN, 0.3, 0.04, (PLAT_IN + (shared ? PLAT_OUT : STAIR_OUT)) / 2, 0.15, -L, rail);
         box(PLAT_OUT - PLAT_IN, 0.3, 0.04, mid, 0.15, L, rail);
         // 樓梯外側扶手照坡度斜
-        const len = Math.hypot(st.foot - st.top, st.floor);
-        const hand = box(0.04, 0.04, len, STAIR_OUT, -st.floor / 2 + 0.3, (st.top + st.foot) / 2, rail);
-        hand.rotation.x = Math.atan2(st.floor, st.foot - st.top);
-        // 雨棚蓋住軌道、月台與樓梯頂
-        const roofW = STAIR_OUT + 0.85;
-        const roof = box(roofW, 0.1, PLATFORM_LEN + 0.6, (STAIR_OUT - 0.85) / 2, 1.35, 0, roofMat);
+        if (!shared) {
+          const len = Math.hypot(st.foot - st.top, st.floor);
+          const hand = box(0.04, 0.04, len, STAIR_OUT, -st.floor / 2 + 0.3, (st.top + st.foot) / 2, rail);
+          hand.rotation.x = Math.atan2(st.floor, st.foot - st.top);
+        }
+        // 雨棚蓋住軌道、月台與樓梯頂（轉乘站支線那邊只蓋到自己月台，不跟環狀線的疊在一起）
+        const roofOut = shared ? PLAT_OUT : STAIR_OUT;
+        const roofW = roofOut + 0.85;
+        const roof = box(roofW, 0.1, PLATFORM_LEN + 0.6, (roofOut - 0.85) / 2, 1.35, 0, roofMat);
         roof.castShadow = true;
-        box(roofW + 0.06, 0.06, PLATFORM_LEN + 0.66, (STAIR_OUT - 0.85) / 2, 1.42, 0, green);
+        box(roofW + 0.06, 0.06, PLATFORM_LEN + 0.66, (roofOut - 0.85) / 2, 1.42, 0, green);
         for (const a of [-L + 0.3, 0, L - 0.3]) box(0.08, 1.3, 0.08, PLAT_OUT, 0.65, a, postMat);
         // 月台底下的柱子（在外圍道路外緣外）
         for (const a of [-L + 0.4, L - 0.4]) box(0.3, st.floor, 0.3, 1.7, -st.floor / 2, a, postMat);
       }
       this.addHigh(g);
-      // 站名：樓梯口上方
+      // 站名：樓梯口上方（轉乘站兩線同一個樓梯口，只掛環狀線那個、寫明轉乘）
+      if (shared) continue;
       const el = document.createElement('div');
       el.className = 'city-peer-tag';
-      el.textContent = `${r.name ?? '環狀線'} ${st.name}`;
+      el.textContent = st.transfer ? `${st.name}（轉乘八卦山支線）` : `${r.name ?? '環狀線'} ${st.name}`;
       const tag = new CSS2DObject(el);
       tag.position.set(st.entry.x, st.under ? 1.4 : RAIL_Y + 1.8, st.entry.z);
       this.addHigh(tag);

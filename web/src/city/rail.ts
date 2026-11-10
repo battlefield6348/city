@@ -49,6 +49,8 @@ export interface Station {
   floor: number; // 月台面高（世界）
   top: number; // 樓梯頂端（站座標 a，接月台那頭）
   foot: number; // 樓梯底（a，地面那頭；往 +a 再出去就是地面）
+  // 轉乘站（S125）：環狀線那站是 'stairs'（樓梯歸它畫、外側欄杆打開接支線月台），支線那站是 'platform'（不畫樓梯，跟環狀線共用）
+  transfer?: 'stairs' | 'platform';
 }
 export interface Rail {
   name?: string;
@@ -286,38 +288,110 @@ export function railFor(hw: Highway, clear: (p: Point) => boolean): Rail | null 
   return { pts, cum, length, stations, pillars, blocks, towers, cuts, tunnel, hall, opening, legs, period };
 }
 
-/** 八卦山支線：獨立雙向軌道與折返段，西門站步行轉乘，終點在山腳。 */
-export function mountainBranch(ring: Rail, target: Point, gondola: Point): Rail | null {
-  const west = ring.stations.find(st => st.name === '西門站');
-  if (!west) return null;
-  // 支線月台放在環狀線入口外側，兩站樓梯口由地面步道相連。
-  const start = { x: west.entry.x - 6, z: west.entry.z };
-  const length0 = Math.hypot(target.x - start.x, target.z - start.z);
-  if (length0 < 25) return null;
-  const dir = { x: (target.x - start.x) / length0, z: (target.z - start.z) / length0 };
-  let side = { x: -dir.z, z: dir.x };
-  if (side.x * (gondola.x - target.x) + side.z * (gondola.z - target.z) < 0) side = { x: -side.x, z: -side.z };
-  const at = (a: number, b: number): Point => ({ x: start.x + dir.x * a + side.x * b, z: start.z + dir.z * a + side.z * b });
-  // 轉彎在月台之外，上下行分開；原環狀線的路線及停站完全不動。
-  const flat = filleted([at(-12, 0), at(length0 + 12, 0), at(length0 + 12, -8), at(-12, -8)], [4, 4, 4, 4]);
-  const pts = flat.map(p => ({ ...p, y: RAIL_Y }));
-  const cum = [0];
-  pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]!; cum.push(cum[i]! + Math.hypot(q.x - p.x, q.z - p.z)); });
-  const length = cum[pts.length]!;
-  const station = (name: string, center: Point): Station => {
-    let i = 0;
-    flat.forEach((p, k) => { if (Math.hypot(p.x - center.x, p.z - center.z) < Math.hypot(flat[i]!.x - center.x, flat[i]!.z - center.z)) i = k; });
-    const floor = RAIL_Y + FLOOR, top = -PLATFORM_LEN / 2 + 1.1, foot = top + floor / STAIR_SLOPE;
-    const c = flat[i]!;
-    return { name, center: c, s: cum[i]!, dir, side, under: false, floor, top, foot,
-      entry: { x: c.x + dir.x * (foot + 0.6) + side.x * (PLAT_OUT + STAIR_OUT) / 2, z: c.z + dir.z * (foot + 0.6) + side.z * (PLAT_OUT + STAIR_OUT) / 2 } };
+const BRANCH_SPLIT = 8; // 支線上下行軌道的間距
+/** 支線轉乘站的軌道離環狀線軌道多遠：兩站樓梯重疊（支線月台在環狀線樓梯外側） */
+export const TRANSFER_GAP = PLAT_OUT + STAIR_OUT;
+
+/**
+ * 八卦山支線（S125 重做，使用者回報原本的路線穿過交流道、媽祖廟、山坡）：
+ * - 轉乘站：環狀線面向山的那站，支線軌道在它樓梯外側平行（間距 TRANSFER_GAP），兩線共用樓梯；並排過了月台才分岔
+ * - 上下行相距 BRANCH_SPLIT；中段整組往旁邊挪，直到 free 的地方（避開郊區園區、機場建物；高架從上面過，柱子另外看 clear）
+ * - 山腳站照 target（月台中心）放、月台旁邊朝纜車站；折返在山腳平地上，不鑽進山坡
+ * 回 null：找不到面向山的站，或山太近
+ */
+export function mountainBranch(ring: Rail, target: Point, gondola: Point, clear: (p: Point) => boolean = () => true, free: (p: Point) => boolean = () => true): Rail | null {
+  // 面向山的那一站（站的外側 side 指向山）
+  const facing = (st: Station) => st.side.x * (target.x - st.center.x) + st.side.z * (target.z - st.center.z);
+  const ringSt = ring.stations.filter((st) => !st.under).sort((a, b) => facing(b) - facing(a))[0];
+  if (!ringSt) return null;
+  // (u, v) 座標：u 沿環狀線那站的行車方向，v 往外（往山）；原點在那站中心
+  const U = ringSt.dir;
+  const V = ringSt.side;
+  const o = ringSt.center;
+  const world = (u: number, v: number): Point => ({ x: o.x + U.x * u + V.x * v, z: o.z + U.z * u + V.z * v });
+  const tu = (target.x - o.x) * U.x + (target.z - o.z) * U.z;
+  const tv = (target.x - o.x) * V.x + (target.z - o.z) * V.z;
+  if (tv < 40) return null;
+  const gu = (gondola.x - o.x) * U.x + (gondola.z - o.z) * U.z;
+  // 山腳站在哪條：纜車在 −u 側就放回程（u 小那條、往 −v 開），在 +u 側就放去程；月台都朝纜車
+  const onReturn = gu < tu;
+  const ch = onReturn ? tu + BRANCH_SPLIT / 2 : tu - BRANCH_SPLIT / 2; // 山腳那段上下行的中線
+  const half = PLATFORM_LEN / 2;
+  const floor = RAIL_Y + FLOOR;
+  const top = -half + 1.1;
+  const foot = top + floor / STAIR_SLOPE;
+  const uS = -half - 4; // 轉乘站那段直線的兩頭
+  const uN = foot + 0.6 + 4;
+  const vR = TRANSFER_GAP + BRANCH_SPLIT; // 回程轉回轉乘站前，跟轉乘站那段平行的距離
+  const vW = tv + (onReturn ? half : foot + 0.6) + 4; // 山腳折返（月台／樓梯之後）
+  // 中段的中線：至少整組在轉乘站北邊（不跟轉乘站那段交叉），往旁邊挪到兩條都 free
+  const legFree = (c: number, v1: number, v2: number) => {
+    for (let v = v1; v <= v2; v += 2) for (const u of [c - BRANCH_SPLIT / 2, c + BRANCH_SPLIT / 2]) for (const du of [-2, 0, 2]) if (!free(world(u + du, v))) return false;
+    return true;
   };
-  const stations = [station('西門站', start), station('八卦山站', target)].sort((a, b) => a.s - b.s);
-  const towers = stations.map(st => boxOf([-PLATFORM_LEN / 2 - 0.1, st.foot - 0.45].flatMap(a => [PLAT_OUT - 0.15, STAIR_OUT + 0.1].map(b => ({ x: st.center.x + dir.x * a + side.x * b, z: st.center.z + dir.z * a + side.z * b })))));
-  const pillars = pts.filter((_, i) => i % 8 === 0).filter(p => !towers.some(b => p.x > b.minX - 0.3 && p.x < b.maxX + 0.3 && p.z > b.minZ - 0.3 && p.z < b.maxZ + 0.3)).map(p => ({ ...p, cx: p.x, cz: p.z }));
-  const blocks = [...towers, ...pillars.map(p => boxOf([p], 0.22))];
-  const stops = stations.map(st => (st.s + TRAIN_LEN / 2) % length);
-  const legs = stops.map((from, i) => { const dist = ((stops[(i + 1) % stops.length]! - from) % length + length) % length; return { from, dist, time: runTime(dist) }; });
+  const jogOf = (c: number) => Math.max(BRANCH_SPLIT, Math.abs(c - ch));
+  const vJOf = (c: number) => tv - foot - 6 - jogOf(c); // 中段到這裡為止，接著斜過去山腳那段
+  const base = Math.max(ch, uN + BRANCH_SPLIT);
+  let cm: number | null = null;
+  for (let k = 0; k <= 60 && cm === null; k++) {
+    for (const c of k === 0 ? [base] : [base + 2 * k]) if (legFree(c, vR, vJOf(c))) cm = c;
+  }
+  if (cm === null) cm = base; // 怎麼挪都有東西：照最近的放（高架從上面過）
+  const jog = jogOf(cm);
+  const vJ = vJOf(cm);
+  const h = BRANCH_SPLIT / 2;
+  const poly: Point[] = [
+    world(uS, TRANSFER_GAP), // 轉乘站那段（往 +u，跟環狀線同方向並排）
+    world(cm + h, TRANSFER_GAP),
+    world(cm + h, vJ), // 去程中段
+    world(ch + h, vJ + jog),
+    world(ch + h, vW), // 山腳折返
+    world(ch - h, vW),
+    world(ch - h, vJ + jog), // 回程
+    world(cm - h, vJ),
+    world(cm - h, vR),
+    world(uS, vR)
+  ];
+  const flat = filleted(poly, [3, 4, 4, 4, 3.5, 3.5, 4, 4, 4, 3]);
+  const pts = flat.map((p) => ({ ...p, y: RAIL_Y }));
+  const cum = [0];
+  pts.forEach((p, i) => {
+    const q = pts[(i + 1) % pts.length]!;
+    cum.push(cum[i]! + Math.hypot(q.x - p.x, q.z - p.z));
+  });
+  const length = cum[pts.length]!;
+  const nearestI = (c: Point) => {
+    let i = 0;
+    flat.forEach((p, k) => {
+      if (Math.hypot(p.x - c.x, p.z - c.z) < Math.hypot(flat[i]!.x - c.x, flat[i]!.z - c.z)) i = k;
+    });
+    return i;
+  };
+  const station = (name: string, center: Point, dir: Point, side: Point, transfer?: Station['transfer']): Station => {
+    const at = (a: number, b: number) => ({ x: center.x + dir.x * a + side.x * b, z: center.z + dir.z * a + side.z * b });
+    return { name, center, s: cum[nearestI(center)]!, dir, side, under: false, floor, top, foot, entry: at(foot + 0.6, (PLAT_OUT + STAIR_OUT) / 2), transfer };
+  };
+  // 轉乘站：同方向（樓梯的 top／foot 才對得上），月台朝環狀線那側
+  const tr = station(ringSt.name, world(0, TRANSFER_GAP), U, { x: -V.x, z: -V.z }, 'platform');
+  ringSt.transfer = 'stairs';
+  const vDir = onReturn ? { x: -V.x, z: -V.z } : V;
+  const sideU = onReturn ? { x: -U.x, z: -U.z } : U;
+  const hill = station('八卦山站', world(tu, tv), vDir, sideU);
+  const stations = [tr, hill].sort((a, b) => a.s - b.s);
+  const box = (st: Station) => boxOf([-half - 0.1, st.foot - 0.45].flatMap((a) => [PLAT_OUT - 0.15, STAIR_OUT + 0.1].map((b) => ({ x: st.center.x + st.dir.x * a + st.side.x * b, z: st.center.z + st.dir.z * a + st.side.z * b }))));
+  const towers = [box(hill)];
+  // 轉乘站月台底下、環狀線樓梯那一帶不立柱（月台由樓梯塔撐著）
+  const noPillar = [...towers, boxOf([world(-half - 0.5, 0), world(foot + 0.6, TRANSFER_GAP + 0.8)]), ...ring.blocks];
+  const pillars = pts
+    .filter((_, i) => i % 3 === 0)
+    .filter((p) => clear(p) && !noPillar.some((b) => p.x > b.minX - 0.3 && p.x < b.maxX + 0.3 && p.z > b.minZ - 0.3 && p.z < b.maxZ + 0.3))
+    .map((p) => ({ ...p, cx: p.x, cz: p.z }));
+  const blocks = [...towers, ...pillars.map((p) => boxOf([p], 0.22))];
+  const stops = stations.map((st) => (st.s + TRAIN_LEN / 2) % length);
+  const legs = stops.map((from, i) => {
+    const dist = ((((stops[(i + 1) % stops.length]! - from) % length) + length) % length) || length;
+    return { from, dist, time: runTime(dist) };
+  });
   const empty = { minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
   return { name: '八卦山支線', pts, cum, length, stations, pillars, blocks, towers, cuts: [], tunnel: empty, hall: empty, opening: empty, legs, period: legs.reduce((t, l) => t + l.time + DWELL, 0) };
 }

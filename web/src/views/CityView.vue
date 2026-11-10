@@ -180,7 +180,7 @@ let driveHintTimer: ReturnType<typeof setTimeout> | undefined;
 // 開車、開直升機、坐直升機都是在載具上（藏血條與槍）；按鍵說明只在剛上去時顯示一陣子
 // 在汽車機車上（駕駛或乘客）：能開槍（2026-11-05），武器與準心照常顯示，準心往上移（CityScene 的 CAR_AIM）
 const inCar = computed(() => carHint.value === 'drive' || carHint.value === 'carride');
-const piloting = computed(() => inCar.value || carHint.value === 'pilot' || carHint.value === 'ride' || carHint.value === 'flying' || carHint.value === 'platform' || carHint.value === 'board' || carHint.value === 'train-stop');
+const piloting = computed(() => inCar.value || carHint.value === 'pilot' || carHint.value === 'ride' || carHint.value === 'flying' || carHint.value === 'platform' || carHint.value === 'transfer' || carHint.value === 'board' || carHint.value === 'train-stop');
 const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   'gondola-board': '纜車到站 · 車門開了，直接走進車廂',
   'gondola-wait': '纜車站 · 請稍候車廂進站',
@@ -194,6 +194,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   plane: '按 F 上飛機',
   station: '環狀線車站 · 按 F 進站（直接到月台）',
   platform: '環狀線車站 · 等列車進站 · 按 F 出站（也可以走下樓梯）',
+  transfer: '轉乘站 · 按 E 換到另一條線的月台 · 等列車進站 · 按 F 出站',
   board: '列車到站、車門開了 · 按 F 上車（也可以走進車廂）',
   'train-stop': '車門開了 · 按 F 在這站下車（也可以從車門走出去）',
   flying: 'W／S 油門 · A／D 轉彎 · 空白鍵 拉起（跑道上要夠快才飛得起來） · Shift 壓低 · 滑鼠 看四周 · F 下機（在空中是跳機）',
@@ -208,7 +209,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   'rite-mat': '按 E 跪拜三拜 · 移動就起身'
 };
 watch(carHint, (h, prev) => {
-  if ((h !== 'drive' && h !== 'carride' && h !== 'pilot' && h !== 'ride' && h !== 'flying' && h !== 'platform' && h !== 'board' && h !== 'train-stop') || prev === h) return;
+  if ((h !== 'drive' && h !== 'carride' && h !== 'pilot' && h !== 'ride' && h !== 'flying' && h !== 'platform' && h !== 'transfer' && h !== 'board' && h !== 'train-stop') || prev === h) return;
   driveHintShown.value = true;
   clearTimeout(driveHintTimer);
   driveHintTimer = setTimeout(() => (driveHintShown.value = false), DRIVE_HINT_MS);
