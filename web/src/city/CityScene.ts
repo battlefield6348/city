@@ -10440,7 +10440,17 @@ export class CityScene {
     this.scene.background = PIXEL_GRASS;
     this.skyBodies.root.visible = false;
     this.weatherFx.group.visible = false;
-    for (const a of this.aircraftObjs()) a.traverse((c) => c.layers.enable(AIR_LAYER));
+    // 天上的不投 3D 的太陽陰影：2D 另外在正下方畫圓影子（airShadows），兩個都畫會有兩個影子（使用者回報）；畫完放回去
+    const casters: THREE.Object3D[] = [];
+    const aircraft = this.aircraftObjs().filter((a) => a.visible);
+    for (const a of aircraft) a.visible = false; // 底層（真實高度）不畫，只在 AIR 層照壓縮後的高度畫一次，不然會有兩架
+    for (const a of aircraft) a.traverse((c) => {
+      c.layers.enable(AIR_LAYER);
+      if (c.castShadow) {
+        c.castShadow = false;
+        casters.push(c);
+      }
+    });
     for (const l of [this.hemi, this.sun]) {
       l.layers.enable(HIGH_LAYER); // 燈也要在這兩層，不然高架、飛機沒有光、整片黑
       l.layers.enable(AIR_LAYER);
@@ -10457,10 +10467,12 @@ export class CityScene {
     cam.layers.set(AIR_LAYER); // 天上的最後畫：飛過大樓上面時要蓋住大樓
     this.renderer.clearDepth();
     // 高度照 2D 建築一樣壓縮（停在 50 層屋頂的直升機才會在畫出來的屋頂上）；畫完放回去
-    const air = this.aircraftObjs().map((o) => [o, o.position.y] as const);
+    for (const a of aircraft) a.visible = true;
+    const air = aircraft.map((o) => [o, o.position.y] as const);
     for (const [o, y] of air) o.position.y = drawnHeight(Math.max(0, y));
     this.renderer.render(this.scene, cam);
     for (const [o, y] of air) o.position.y = y;
+    for (const c of casters) c.castShadow = true;
     cam.layers.set(0);
     this.renderFx(cam);
     this.renderer.autoClear = true;
@@ -10524,9 +10536,10 @@ export class CityScene {
     const add = (s: { x: number; y: number; z: number }, r: number) => {
       if (s.y - this.heliFloor(s) > 0.6) list.push({ x: s.x, z: s.z, r });
     };
-    if (this.heli && this.heli.wreck === null) add(this.heli.state, 1.2);
-    if (this.plane && this.plane.wreck === null) add(this.plane.state, 1.6);
-    if (this.copter && this.copter.wreck === null) add(this.copter, 1.2);
+    // 半徑跟機身差不多（太大會像地上一灘水）
+    if (this.heli && this.heli.wreck === null) add(this.heli.state, 0.5);
+    if (this.plane && this.plane.wreck === null) add(this.plane.state, 0.6);
+    if (this.copter && this.copter.wreck === null) add(this.copter, 0.5);
     return list;
   }
 
