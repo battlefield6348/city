@@ -161,16 +161,29 @@ describe('drive 手煞車', () => {
     expect(drift.slip).toBeLessThan(-1);
   });
 
-  it('放開手煞車後側滑收回', () => {
+  it('放開手煞車後側滑慢慢收回（不是一放開就打正）', () => {
     const drift = hold(cruising(), 0, 1, 0.5, [], [], true);
-    const after = hold(drift, 1, 0, 1);
+    const soon = hold(drift, 1, 0, 0.1);
+    expect(Math.abs(soon.slip)).toBeGreaterThan(Math.abs(drift.slip) * 0.3);
+    const after = hold(drift, 1, 0, 3);
     expect(Math.abs(after.slip)).toBeLessThan(0.05);
+  });
+
+  it('放開手煞車後的慣性跟速度成正比：越快回正越慢（S125）', () => {
+    const recover = (speed: number) => {
+      let s = start({ speed, slip: -2 });
+      for (let t = 0; t < 0.3; t += 0.05) s = drive(s, { throttle: 0, steer: 0 }, 0.05, [], bounds, []);
+      return Math.abs(s.slip);
+    };
+    expect(recover(14)).toBeGreaterThan(recover(7));
+    expect(recover(7)).toBeGreaterThan(recover(2));
   });
 
   it('拉手煞車會減速，不吃油門', () => {
     const before = cruising();
     const s = hold(before, 1, 0, 1, [], [], true);
-    expect(s.speed).toBeLessThan(before.speed - 5);
+    // S125 調輕（甩尾不要一下掉太多速）：一秒少約 3.5
+    expect(s.speed).toBeLessThan(before.speed - 3);
     expect(s.speed).toBeGreaterThan(0);
   });
 
@@ -474,5 +487,30 @@ describe('rammed', () => {
     let s: DriveState = { ...me, spin: 2 };
     for (let i = 0; i < 180; i++) s = drive(s, { throttle: 0, steer: 0 }, 1 / 60, [], box, []);
     expect(s.spin).toBeUndefined();
+  });
+});
+
+describe('drive 坡度（S125：爬山不會越爬越快）', () => {
+  const run = (grade: number, seconds: number, throttle = 1, speed = 6) => {
+    let s = start({ speed });
+    for (let t = 0; t < seconds; t += 0.05) s = drive(s, { throttle, steer: 0, grade }, 0.05, [], bounds, []);
+    return s;
+  };
+  it('同樣踩油門，上坡比平地慢、下坡比平地快', () => {
+    expect(run(0.5, 3).speed).toBeLessThan(run(0, 3).speed);
+    expect(run(-0.5, 3).speed).toBeGreaterThan(run(0, 3).speed);
+  });
+  it('放開油門往上坡滑會停下來、不會越滑越快', () => {
+    expect(run(0.5, 3, 0).speed).toBeLessThanOrEqual(0.3);
+  });
+  it('坡上水平走得比沿坡面少（陡坡不會看起來比較快）', () => {
+    const flat = run(0, 1, 0, 6);
+    const steep = run(1, 0.05, 0, 6);
+    const step = (s: DriveState) => Math.hypot(s.x, s.z) / s.speed;
+    expect(step(steep)).toBeLessThan(step(run(0, 0.05, 0, 6)));
+    expect(flat.z).toBeGreaterThan(0);
+  });
+  it('停在不陡的坡上沒踩油門不會自己慢慢溜', () => {
+    expect(run(0.3, 2, 0, 0).speed).toBe(0);
   });
 });

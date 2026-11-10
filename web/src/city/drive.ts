@@ -64,9 +64,15 @@ const BOUNCE_MIN = 0.5; // 被擋掉的速度比這個小（擦過去）就不�
 export const COAST_FRICTION = 2.5; // 跳車後車子自己往前滑（S55）：每秒少多少速度，時速 100 約滑 40 公尺
 const FRICTION = 10; // 滑行每秒少多少速度（輪胎磨地面：最高速撞上去約滑 9 公尺、時速 80 公里約 2 公尺）
 const SPIN_DRAG = 3; // 轉速每秒少幾成
-const HANDBRAKE = 7; // 拉手煞車時車速每秒少多少（不吃油門）
+const HANDBRAKE = 3.5; // 拉手煞車時車速每秒少多少（不吃油門）；S125 使用者要甩尾像跑跑卡丁車一樣順，從 7 調輕，甩的時候不會一下掉太多速
 const DRIFT_TURN = 1.6; // 拉手煞車時轉向是平常的幾倍
-const GRIP = 10; // 側滑速度每秒收回幾成（沒拉手煞車，很快拉正）
+const GRIP = 10; // 側滑速度每秒最多收回幾成（沒拉手煞車；慢的時候很快拉正）
+// 放開手煞車後側滑收回的時間常數（秒）＝這個 × 整體車速（往前與側滑合起來）（S125 使用者要求：慣性跟速度成正比慢慢回正，不要一放開就打正）：
+// 時速約 135（10）約 0.6 秒、更快更久；慢到 1/(GRIP × 這個) 以下就照 GRIP
+const RECOVER_PER_SPEED = 0.06;
+// 坡度（S125 使用者回報爬山越爬越快：原本速度只算水平、也沒有重力）：速度改成沿坡面，重力沿坡面那一份拉著車
+export const GRADE_G = 4; // 場景單位／秒²（同 airborne 的 CAR_GRAVITY）
+const MAX_GRADE = 1.5; // 坡度（高 ÷ 水平）超過這個當成這麼陡（路緣、階梯那一格的跳動不要算成懸崖）
 const DRIFT_GRIP = 1.2; // 拉手煞車時側滑速度每秒收回幾成
 
 export interface DriveState {
@@ -88,6 +94,7 @@ export interface DriveInput {
   flats?: number; // 爆掉的輪胎（S35，位元同 combat.ts 的 carTire：1 左前、2 右前、4 左後、8 右後）
   t?: number; // 現在幾秒（爆胎的方向盤亂晃用）
   air?: boolean; // 輪子離地（S50 飛起來）：油門、煞車、阻力都沒作用，往前的速度保持（2026-11-06 使用者回報空中減速太快）
+  grade?: number; // 車頭方向的坡度（每水平 1 單位升多少，上坡正）；沒給是平地
 }
 
 const FLAT_TOP = [1, 0.55, 0.35, 0.2, 0.08]; // 爆了幾個輪胎剩幾成最高速（全爆約時速 15 公里；原本每個少兩成，使用者回報全爆也不夠慢）
@@ -215,6 +222,11 @@ export function drive(
   else if (input.throttle < 0) speed = speed > 0 ? Math.max(0, speed - BRAKE * dt) : Math.max(-REVERSE_SPEED, speed - h.accel * dt);
   else speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - DRAG * dt);
   if (speed > cap) speed = Math.max(cap, speed - BRAKE * dt); // 開很快時被打爆：慢慢掉到爆胎的最高速
+  // 坡度：重力沿坡面那一份（上坡往後拉、下坡往前推）；停著沒踩油門、坡又不夠陡到贏過阻力時不動，不然會在坡上一直慢慢溜
+  const grade = input.air ? 0 : clamp(input.grade ?? 0, -MAX_GRADE, MAX_GRADE);
+  const pull = (GRADE_G * grade) / Math.sqrt(1 + grade * grade);
+  if (pull && (input.throttle || Math.abs(speed) > 0.3 || Math.abs(pull) > DRAG)) speed -= pull * dt;
+  const level = 1 / Math.sqrt(1 + grade * grade); // 沿坡面走 1，水平只走這麼多
   // 倒車時 speed 是負的，方向盤自然反過來；側滑中車身打橫、往前的速度很小，轉向改看整體速度。
   // 甩尾時方向照拉手煞車那一刻記下的 drift：車身轉過 90 度後 speed 變負，跟著 speed 的正負會把方向盤反過來，車頭每格左右抖
   const drift = handbrake ? (s.drift ?? (s.speed < 0 ? -1 : 1)) : undefined;
@@ -229,10 +241,10 @@ export function drive(
     const vz = Math.cos(s.heading) * speed - Math.sin(s.heading) * slip;
     speed = vx * Math.sin(heading) + vz * Math.cos(heading);
     slip = (vx * Math.cos(heading) - vz * Math.sin(heading)) * Math.max(0, 1 - DRIFT_GRIP * dt);
-  } else slip *= Math.max(0, 1 - GRIP * dt);
+  } else slip *= Math.max(0, 1 - Math.min(GRIP, 1 / (RECOVER_PER_SPEED * Math.max(Math.hypot(speed, slip), 1e-3))) * dt); // 照整體速度（打橫滑的時候往前的速度很小，只看它會一下就打正）
   const f = { x: Math.sin(heading), z: Math.cos(heading) };
   const l = { x: f.z, z: -f.x };
-  let p = moveCar(s, (f.x * speed + l.x * slip) * dt, (f.z * speed + l.z * slip) * dt, heading, h.body, boxes, bounds);
+  let p = moveCar(s, (f.x * speed * level + l.x * slip) * dt, (f.z * speed * level + l.z * slip) * dt, heading, h.body, boxes, bounds);
   const hit = hitCar(s, { ...p, heading, body: h.body }, others);
   if (hit >= 0) p = { x: s.x, z: s.z, t: 0 };
   // 被擋住時只剩實際走得出去的那部分：正面撞到歸零，斜著擦牆變慢；側滑撞牆一樣。
@@ -241,7 +253,7 @@ export function drive(
   if (dt > 0) {
     const ax = (p.x - s.x) / dt;
     const az = (p.z - s.z) / dt;
-    const forward = ax * f.x + az * f.z;
+    const forward = (ax * f.x + az * f.z) / level; // 換回沿坡面的速度再跟 speed 比
     const side = ax * l.x + az * l.z;
     // 差不到 1e-6 是浮點誤差，不算被擋
     let [lostF, lostS] = [Math.abs(forward) < Math.abs(speed) - 1e-6 ? speed - forward : 0, Math.abs(side) < Math.abs(slip) - 1e-6 ? slip - side : 0];

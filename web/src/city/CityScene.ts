@@ -3,7 +3,7 @@ import { boardAt, CABIN, cabinAt, cabinStep, DOOR_PASS, fenceAt, fenceOut, fromC
 import { mountainVehicle } from './mountainVehicles';
 import { KR, paintSubRoad } from './subRoadModel';
 import { mountainPaved } from './mountain';
-import { mountainLanding, leisureFor, canInteractLeisure, insideBox, leisureAt, leisureHeight, inSpringWater, springBlocked, SPRING, type LeisureLayout, type LeisureKind } from './leisure';
+import { mountainLanding, mountainRoadDistance, leisureFor, canInteractLeisure, insideBox, leisureAt, leisureHeight, inSpringWater, springBlocked, SPRING, type LeisureLayout, type LeisureKind } from './leisure';
 import { LeisureModel } from './leisureModel';
 import { grenadeLaunch, grenadePower } from './grenadeCharge';
 import { SkyBodies } from './skyBodies';
@@ -151,6 +151,7 @@ const EYE_HEIGHT = 0.43;
 const WALK_SPEED = 0.37; // 單位/秒，約時速 5 公里（S33 使用者要寫實：原本 4 換算成時速 54 公里，跑步比車流快三倍多）
 const RUN_FACTOR = 4; // 按住 Shift：約時速 20 公里，車流（約 40）的一半（使用者覺得 3 倍〔15 公里〕太慢）
 const COP_CHAR = 2; // 2D 的警察用第幾個像素人物（藍灰頭髮那個）
+const GRADE_PROBE = 0.4; // 量車頭方向坡度時前後各看多遠（約半個車身）
 const FX_LAYER = 5; // 2D 疊畫的特效（renderFx）
 const HIGH_MIN_Y = 0.5; // 離地多高以上算高架（橋面約 1.2）
 const HIGH_LAYER = 6;
@@ -2591,7 +2592,10 @@ export class CityScene {
         const zs = z.area.map((q) => q.z);
         return p.x > Math.min(...xs) - 2 && p.x < Math.max(...xs) + 2 && p.z > Math.min(...zs) - 2 && p.z < Math.max(...zs) + 2;
       });
-      this.branch = this.rail ? mountainBranch(this.rail, this.leisure.hill.branchStop, this.leisure.hill.gondolaBase, clear, (p) => !inArea(p) && !onBlock(p)) : null;
+      // 支線的柱子另外避開八卦山的山路、山腳停車場（它們不在 sub.roads 裡；使用者截圖看到柱子立在山路正中間）
+      const hill = this.leisure.hill;
+      const branchClear = (p: Point) => clear(p) && mountainRoadDistance(this.leisure!, p) > hill.road.w / 2 + 0.6 && !insideBox(hill.lot, p);
+      this.branch = this.rail ? mountainBranch(this.rail, hill.branchStop, hill.gondolaBase, branchClear, (p) => !inArea(p) && !onBlock(p)) : null;
       this.addHighway(this.highway);
       for (const r of this.railways) {
         const cars = this.addRail(r);
@@ -3790,7 +3794,12 @@ export class CityScene {
       // 在高架、匝道上（腳下是架高的路面，同 keep 的 raised）底下的建築、路燈、橋墩都不擋（邊緣由 keepOnRoad 管；
       // 只看 onDeck 的話匝道爬到 DECK_LEVEL 前會被自己底下的橋墩擋住，2026-11-03 使用者回報交流道上不去）
       const boxes = this.onDeck(level, before) || (level > RAISED && this.highway && highwayHeight(this.highway, before, level) != null) ? [] : this.unders.length ? [...this.driveBoxes, ...(d.under ? this.underWalls.under : this.underWalls.surface)] : this.driveBoxes;
-      const { hit, impact, ...state } = drive(before, input, dt / steps, boxes, this.walkArea!, poses, handling);
+      // 車頭方向的坡度（S125：爬山要變慢、下坡變快），照腳下這層的路面前後各量 GRADE_PROBE
+      const fx = Math.sin(before.heading);
+      const fz = Math.cos(before.heading);
+      const ahead = this.groundAt({ x: before.x + fx * GRADE_PROBE, z: before.z + fz * GRADE_PROBE }, level);
+      const behind = this.groundAt({ x: before.x - fx * GRADE_PROBE, z: before.z - fz * GRADE_PROBE }, level);
+      const { hit, impact, ...state } = drive(before, { ...input, grade: (ahead - behind) / (2 * GRADE_PROBE) }, dt / steps, boxes, this.walkArea!, poses, handling);
       bump = Math.max(bump, impact);
       // 高架（S35）、郊區公路（S38）：開出能開的地方就推回路面，車頭順著護欄轉、只扣掉撞進去的速度（scrape）
       if (this.highway || this.suburbs) {
