@@ -53,3 +53,4 @@
 - 同一件事只寫一份，其他篇連過去：狀態表在 workflow、Story／Task／Feature 在 types。操作型文章先寫「怎麼做」，觀念與規則放後面；太細的規則收到文末「進階」。
 - `articleDemo` 是陣列，一篇可以放多支示範（workflow：board、progress）。看板示範 `screen: 'board'`：欄位照 `BOARD_COLUMNS`，游標目標 `col-<狀態>`（由欄位產生，`guide.test.ts` 列在 dynamicTargets）、`board-card`；拖曳時卡片跟著游標（`.demo-board-ghost`）、原位半透明。
 - In Review 的確認方式是團隊的 **Review 會議**（使用者 2026-11-10），不是個別留言找人；文章、示範寫「拖到 In Review，等團隊的 Review 會議一起確認，確認後由負責人拖到 Done」。會議頻率沒定，不要寫。
+- 角色稱呼只用一套（S119）：「主管」＝開單、安排工作的人（在「第一次使用」定義一次），不寫團隊領導者、安排工作的人；「回報人」是畫面欄位，等於開單的人；「負責人」是做這張工單的人。內文不寫「頁首」，寫「畫面最上面那排」；一律寫「和」不寫「與」。Sprint 兩篇標題是「怎麼排進 Sprint？（用選的）／（用拖的）」。

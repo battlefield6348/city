@@ -69,29 +69,29 @@ export const operationDemos: Record<OperationDemoID, OperationDemo> = {
     { screen: 'form', target: 'parent', filled: true, menu: PARENT_MENU, caption: '點開「父層」，找這份工作所屬專案的 Epic。' },
     { screen: 'form', target: 'menu-choice', filled: true, menu: PARENT_MENU, caption: '選「會員服務專案」，工單就歸在這個專案底下。' },
     { screen: 'form', target: 'submit', picked: ['parent'], filled: true, caption: '確認內容後，按「建立」。' },
-    { screen: 'list', target: 'result', saved: true, look: true, caption: '建立完成，列表上就看得到「整理會員操作說明」。接著點開它補上描述與驗收條件。' }
+    { screen: 'list', target: 'result', saved: true, look: true, caption: '建立完成，列表上就看得到「整理會員操作說明」。接著點開它補上描述和驗收條件。' }
   ] },
   description: { title: '示範：補上描述和驗收條件', steps: [
     { screen: 'list', target: 'result', saved: true, caption: '在工單列表找到要補說明的工單，點一下打開。' },
     { screen: 'detail', target: 'edit', caption: '在「描述」按「編輯」。' },
-    { screen: 'editor', target: 'content', filled: true, typing: 'content', caption: '寫下背景、依據與可以逐項勾選的驗收條件；和相關的人確認過的事項也記在「已確認」。' },
+    { screen: 'editor', target: 'content', filled: true, typing: 'content', caption: '寫下背景、依據和可以逐項勾選的驗收條件；和相關的人確認過的事項也記在「已確認」。' },
     { screen: 'editor', target: 'save', filled: true, caption: '描述不會自動儲存，寫完要按「儲存」。' },
     { screen: 'detail', target: 'description', saved: true, filled: true, look: true, caption: '確認描述已出現在工單內；其他基本資訊則是選值後自動儲存。' }
   ] },
   progress: { title: '示範：更新進度和留言', steps: [
     { screen: 'detail', target: 'status', status: 'To Do', menu: STATUS_MENU, caption: '開始處理這張工單時，點開狀態。' },
     { screen: 'detail', target: 'menu-choice', status: 'To Do', menu: STATUS_MENU, caption: '選「In Progress」（處理中），讓合作的人知道已開始處理。' },
-    { screen: 'detail', target: 'assignee', status: 'In Progress', assignee: '合作夥伴（範例）', look: true, caption: '確認目前負責人；交接時也要補上進度與待處理問題。' },
+    { screen: 'detail', target: 'assignee', status: 'In Progress', assignee: '合作夥伴（範例）', look: true, caption: '確認目前負責人；交接時也要補上進度和待處理問題。' },
     { screen: 'detail', target: 'comment', status: 'In Progress', assignee: '合作夥伴（範例）', comment: '初稿已完成，請協助確認操作步驟是否清楚。', typing: 'comment', caption: '留言寫下進度或需要的協助。' },
     { screen: 'detail', target: 'send-comment', status: 'In Progress', assignee: '合作夥伴（範例）', comment: '初稿已完成，請協助確認操作步驟是否清楚。', caption: '按「送出留言」並確認留言出現，才算完成回報。' },
     { screen: 'detail', target: 'comment', status: 'In Progress', assignee: '合作夥伴（範例）', saved: true, comment: '初稿已完成，請協助確認操作步驟是否清楚。', look: true, caption: '留言已出現在討論中，合作的人可以回來查閱。' },
-    { screen: 'list', target: 'result', status: 'In Progress', assignee: '合作夥伴（範例）', saved: true, look: true, caption: '回到列表，確認狀態與負責人已更新；留言則保留在工單詳情中。' }
+    { screen: 'list', target: 'result', status: 'In Progress', assignee: '合作夥伴（範例）', saved: true, look: true, caption: '回到列表，確認狀態和負責人已更新；留言則保留在工單詳情中。' }
   ] },
   subtasks: { title: '示範：拆出 Sub-task', steps: [
     { screen: 'children', target: 'add-child', caption: '需要分工或分別追蹤時，在父工單的「Sub-task」按「＋ 新增 Sub-task」。' },
-    { screen: 'form', target: 'title', filled: true, typing: 'title', caption: '從父工單新增時，類型與父層已自動帶入；輸入這一部分要交付的內容。' },
+    { screen: 'form', target: 'title', filled: true, typing: 'title', caption: '從父工單新增時，類型和父層已自動帶入；輸入這一部分要交付的內容。' },
     { screen: 'form', target: 'submit', filled: true, caption: '確認父層是要拆分的那張工單，再按「建立」。' },
-    { screen: 'children', target: 'child-row', saved: true, look: true, caption: '回到父工單的 Sub-task 清單，可看到新建的 Sub-task 與狀態；不是每張工單都必須拆。' }
+    { screen: 'children', target: 'child-row', saved: true, look: true, caption: '回到父工單的 Sub-task 清單，可看到新建的 Sub-task 和狀態；不是每張工單都必須拆。' }
   ] },
   finding: { title: '示範：找回已完成的工單', steps: [
     { screen: 'list', target: 'clear', caption: '找不到工單時，先清除不需要的篩選條件。' },
