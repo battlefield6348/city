@@ -1,6 +1,6 @@
 # web/src/city/pixel/
 
-俯視 2D 像素城市（S121，給會 3D 暈的人；設計見 `docs/designs/2026-11-10-city-pixel-2d.md`，計畫見同目錄 `-plan.md`）。
+俯視 2D 像素城市（S125，給會 3D 暈的人；設計見 `docs/designs/2026-11-10-city-pixel-2d.md`，計畫見同目錄 `-plan.md`）。
 
 ## 關鍵檔案
 
@@ -24,7 +24,7 @@
 - 人物也畫城市居民（編號 +1e6）與下了車的警察（+2e6，固定 `COP_CHAR`），倒地的不畫；別人的警察還沒畫
 - 用 swiftshader 測兩個視窗時，先把 A 切成 2D 再開 B：兩個 3D 一起跑，載入畫面會卡住不消失
 
-## 斜俯視、高架底下、瞄準（S121 使用者回饋後）
+## 斜俯視、高架底下、瞄準（S125 使用者回饋後）
 
 - 斜俯視（使用者選 3/4 視角表現高度）：`grid.ts` 的 `OBLIQUE`（高 1 單位往北畫 0.6），在 `PixelView.frame` 把鏡頭的投影乘上 V·S·V⁻¹（S：z −= OBLIQUE × y），地面（y = 0）不變形、照樣銳利；3D 世界、飛機、CSS2D 標籤都自動跟著位移。`toWorld` 只算地面，所以點選建築要用 `buildingAt`（占地往北多一段牆面＋屋頂也算）
 - 建築改成每棟一張圖（`bake.ts` 的 `bakeBuildings`：屋頂＋南面牆，牆高照 `buildingHeight`＝全部樓層 × FLOOR_HEIGHT，蓋好的樓層畫窗、沒蓋的是藍圖），排進一張圖集；跟人、車都在 `pixel.actors`，用 `sortOrder(前緣 z)` 排先後（北邊先畫、南邊蓋上去）。人、車的 `y` 是腳下高度，站在高架上、跳起來會往北畫

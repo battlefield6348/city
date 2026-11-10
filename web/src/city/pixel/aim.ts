@@ -23,7 +23,7 @@ export function targetAt(cursor: { x: number; z: number }, list: AimTarget[]): A
 }
 
 /**
- * 2D 開槍瞄哪一點（S121 第 3 段）：游標落在誰的圖上就打他的實際位置（使用者回報：明明瞄在人上卻打不到——
+ * 2D 開槍瞄哪一點（S125 第 3 段）：游標落在誰的圖上就打他的實際位置（使用者回報：明明瞄在人上卻打不到——
  * 人的圖畫在腳的北邊一格，照游標打會從他北邊擦過去）；都沒有就照 from 的高度（胸口）平射到游標。
  */
 export function aimPoint(from: P3, cursor: { x: number; z: number }, list: AimTarget[]): P3 {

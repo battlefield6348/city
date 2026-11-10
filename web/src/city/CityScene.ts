@@ -1760,7 +1760,7 @@ export class CityScene {
   private scoped = false;
   private wheel: { dx: number; dy: number } | null = null;
   private pingWheel: { dx: number; dy: number; at: { x: number; y: number; z: number } } | null = null;
-  // 俯視 2D 像素模式（S121）：開著時每格改畫 pixel 的 scene，3D 照常模擬只是不畫；pointerAt 是游標在畫面上的位置（2D 的「準心」）
+  // 俯視 2D 像素模式（S125）：開著時每格改畫 pixel 的 scene，3D 照常模擬只是不畫；pointerAt 是游標在畫面上的位置（2D 的「準心」）
   private pixel: PixelView | null = null;
   private pixelOn = false;
   private pointerAt: { x: number; y: number } | null = null;
@@ -2881,7 +2881,7 @@ export class CityScene {
     this.pixel?.setDimmed(keys);
   }
 
-  /** 切 2D／3D（S121）：人和車留在原地，只換鏡頭、畫法、輸入。 */
+  /** 切 2D／3D（S125）：人和車留在原地，只換鏡頭、畫法、輸入。 */
   setView2d(on: boolean) {
     if (on === this.pixelOn) return;
     this.pixelOn = on;
@@ -5912,7 +5912,7 @@ export class CityScene {
   // 準心的射線：走路是畫面正中央，車上是 CAR_AIM
   private aimRay() {
     if (this.pixelOn) {
-      // 2D（S121 第 3 段）：從胸口往游標打；游標指著直升機、飛機就往它打，不然水平打
+      // 2D（S125 第 3 段）：從胸口往游標打；游標指著直升機、飛機就往它打，不然水平打
       const origin = this.eye.clone().setY(this.eye.y - 0.15);
       const cursor = this.pixelPoint() ?? { x: origin.x, z: origin.z - 1 };
       const to = aimPoint(origin, cursor, this.aimTargets());
@@ -10375,7 +10375,7 @@ export class CityScene {
 
   // 走路鎖著游標、沒開選盤時，滑鼠鍵是攻擊與開鏡
   private aiming() {
-    return this.mode === 'walk' && (this.look.isLocked || this.pixelOn) && !this.wheel && !this.pingWheel; // 2D 不鎖游標也能打（S121 第 3 段）
+    return this.mode === 'walk' && (this.look.isLocked || this.pixelOn) && !this.wheel && !this.pingWheel; // 2D 不鎖游標也能打（S125 第 3 段）
   }
 
   // 左鍵按下就出手（拳頭、開槍；步槍按著連發），右鍵按著開狙擊鏡（setScope 會檢查手上是不是狙擊槍）（S35）
@@ -10467,7 +10467,7 @@ export class CityScene {
     this.pixel?.resize(w, h);
   }
 
-  // 高架、環狀線（S121 第 4 段）：2D 要畫在像素城市上面，標 HIGH_LAYER
+  // 高架、環狀線（S125 第 4 段）：2D 要畫在像素城市上面，標 HIGH_LAYER
   // 只標整塊離地夠高的（橋面、軌道）：同一組裡有整片郊區草地、從地面起的柱子，標了會蓋掉郊區、神社、機場（使用者回報）
   private addHigh(...objs: THREE.Object3D[]) {
     this.city.add(...objs);
@@ -10480,7 +10480,7 @@ export class CityScene {
     }
   }
 
-  // 2D 一格的畫法（S121）：① 3D 世界從正上方畫一次當底（城外的郊區、機場、賽道都在這層）② 像素城市蓋在上面
+  // 2D 一格的畫法（S125）：① 3D 世界從正上方畫一次當底（城外的郊區、機場、賽道都在這層）② 像素城市蓋在上面
   // ③ 高架、環狀線、飛在天上的蓋在像素城市上面 ④ 像素的車與人 ⑤ 特效。②④ 是 pixel 的兩個 scene，①③⑤ 是同一個 3D scene 換 layer
   private renderPixel(px: PixelView) {
     const cam = px.camera;
@@ -10568,7 +10568,7 @@ export class CityScene {
     return list;
   }
 
-  // 2D 的特效（S121 第 3 段）：彈道、手榴彈、火箭、爆炸、煙、碎屑還是 3D 物件，用像素鏡頭疊畫在像素圖上面。
+  // 2D 的特效（S125 第 3 段）：彈道、手榴彈、火箭、爆炸、煙、碎屑還是 3D 物件，用像素鏡頭疊畫在像素圖上面。
   // 只畫標了 FX_LAYER 的（每格標一次，新產生的才不會漏）；畫的時候拿掉霧和天空，不然整片蓋成天空色
   private renderFx(cam: THREE.Camera) {
     const fx = [...this.tracers.map((t) => t.line), ...this.grenades.map((g) => g.obj), ...this.rockets.map((r) => r.obj), ...this.booms.map((b) => b.group), ...this.puffs.map((p) => p.mesh), ...this.bursts.map((b) => b.pts), this.hemi, this.sun];
@@ -10615,7 +10615,7 @@ export class CityScene {
     return list;
   }
 
-  // 2D 瞄準時游標能吸住的目標（S121）：人（別人、居民、警察）、車（車流、警車，不含自己開的）、天上的
+  // 2D 瞄準時游標能吸住的目標（S125）：人（別人、居民、警察）、車（車流、警車，不含自己開的）、天上的
   private aimTargets(): AimTarget[] {
     const list: AimTarget[] = [];
     const person = (p: Point, ground: number) => list.push({ at: { x: p.x, y: ground + 0.3, z: p.z }, kind: 'person', ground });
@@ -10634,7 +10634,7 @@ export class CityScene {
     return list;
   }
 
-  // 2D 要畫的車（S121 第 2 段）：車流（含自己開的、停著的）、別人開的、自己的與別人的警車
+  // 2D 要畫的車（S125 第 2 段）：車流（含自己開的、停著的）、別人開的、自己的與別人的警車
   private pixelCars(): PixelCar[] {
     const list: PixelCar[] = [];
     const tr = this.traffic?.state;

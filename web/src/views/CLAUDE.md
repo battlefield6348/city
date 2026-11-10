@@ -127,4 +127,4 @@ S113：GuideView 的 journey／troubleshooting 新文章、部署導覽，以及
 
 - S122 後續：城市狀態可帶 gc（吃瓜群眾的絕對重生時間），每位玩家接收後交給 Scene／GossipLife 驗證合併；不使用居民的正編號 rs 或 npc 事件。
 
-- S121：`CityView` 右上加「畫面：2D／3D」按鈕（`data-testid=city-view`，不限遊玩模式；`city/pixel/viewPref.ts` 存 localStorage），開著時呼叫 `scene.setView2d`、換 2D 的操作提示（左鍵朝滑鼠攻擊、按住 Tab 換武器、滾輪縮放），不顯示畫面中央的準心與「點一下繼續走」（2D 不鎖游標，游標就是準心）；武器標籤照常顯示。
+- S125：`CityView` 右上加「畫面：2D／3D」按鈕（`data-testid=city-view`，不限遊玩模式；`city/pixel/viewPref.ts` 存 localStorage），開著時呼叫 `scene.setView2d`、換 2D 的操作提示（左鍵朝滑鼠攻擊、按住 Tab 換武器、滾輪縮放），不顯示畫面中央的準心與「點一下繼續走」（2D 不鎖游標，游標就是準心）；武器標籤照常顯示。

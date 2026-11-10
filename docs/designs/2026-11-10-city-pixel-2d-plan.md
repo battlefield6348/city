@@ -1,4 +1,4 @@
-# S121 第 1 段：城市俯視 2D 像素模式（切換與城市基本畫面）實作計畫
+# S125 第 1 段：城市俯視 2D 像素模式（切換與城市基本畫面）實作計畫
 
 > **給執行的 agent：** 必須用 superpowers:subagent-driven-development（建議）或 superpowers:executing-plans，一個任務一個任務做。步驟用核取方塊（`- [ ]`）追蹤。回覆一律繁體中文。**這個專案只在使用者說要 commit 時才 commit**，所以每個任務的結尾是「跑測試」，不是 commit。
 
@@ -94,7 +94,7 @@ describe('viewPref', () => {
 - [ ] **步驟 3：實作**
 
 ```ts
-// 城市畫面用 2D 還是 3D（S121，給會 3D 暈的人）：存在這台瀏覽器，只影響自己的畫面
+// 城市畫面用 2D 還是 3D（S125，給會 3D 暈的人）：存在這台瀏覽器，只影響自己的畫面
 export type CityView = '2d' | '3d';
 const KEY = 'iini.city.view';
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
@@ -223,7 +223,7 @@ describe('shadowPx', () => {
 ```ts
 import type { Building, Stage } from '../layout';
 
-// 2D 像素城市（S121）的純計算；素材是 Kenney RPG Urban Pack 的 tilemap_packed.png（27 欄 × 18 列、每格 16px）
+// 2D 像素城市（S125）的純計算；素材是 Kenney RPG Urban Pack 的 tilemap_packed.png（27 欄 × 18 列、每格 16px）
 export const PX = 16; // 1 世界單位畫幾個像素（縮放 1 倍時）
 export const SHEET = { cols: 27, rows: 18, tile: 16 };
 export const ZOOMS = [0.25, 0.5, 1, 2, 3, 4];
@@ -531,7 +531,7 @@ const flat = (order: number, map: THREE.Texture, extra: THREE.MeshBasicMaterialP
   return mesh;
 };
 
-/** 俯視 2D 像素城市（S121）：自己的 scene 與正交鏡頭，畫面上方永遠是北（−z）。 */
+/** 俯視 2D 像素城市（S125）：自己的 scene 與正交鏡頭，畫面上方永遠是北（−z）。 */
 export class PixelView {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 500);
@@ -732,7 +732,7 @@ import { buildingAt } from './pixel/grid';
 在 `private pingWheel ...` 那行下面加：
 
 ```ts
-  // 俯視 2D 像素模式（S121）：開著時每格改畫 pixel 的 scene，3D 照常模擬只是不畫；pointerAt 是游標在畫面上的位置（2D 的「準心」）
+  // 俯視 2D 像素模式（S125）：開著時每格改畫 pixel 的 scene，3D 照常模擬只是不畫；pointerAt 是游標在畫面上的位置（2D 的「準心」）
   private pixel: PixelView | null = null;
   private pixelOn = false;
   private pointerAt: { x: number; y: number } | null = null;
@@ -741,7 +741,7 @@ import { buildingAt } from './pixel/grid';
 - [ ] **步驟 2：切換方法**（放在 `setDimmed` 前面）
 
 ```ts
-  /** 切 2D／3D（S121）：人和車留在原地，只換鏡頭、畫法、輸入。 */
+  /** 切 2D／3D（S125）：人和車留在原地，只換鏡頭、畫法、輸入。 */
   setView2d(on: boolean) {
     if (on === this.pixelOn) return;
     this.pixelOn = on;
@@ -975,7 +975,7 @@ import { buildingAt } from './pixel/grid';
 ```ts
 import { loadView, saveView } from '@/city/pixel/viewPref';
 
-// 俯視 2D 像素模式（S121，給會 3D 暈的人）：存在這台瀏覽器
+// 俯視 2D 像素模式（S125，給會 3D 暈的人）：存在這台瀏覽器
 const view2d = ref(loadView() === '2d');
 function toggleView() {
   view2d.value = !view2d.value;
@@ -1067,14 +1067,14 @@ kill <vite 的 pid>
 
 **檔案：**
 - 新增：`web/src/city/pixel/CLAUDE.md`
-- 修改：`web/src/city/CLAUDE.md`、`web/CLAUDE.md`（`public/` 那段加 `sprites/kenney-rpg-urban/`）、`docs/designs/2026-10-06-iini-city-design.md`（S121 進度表改成「第 1 段 DONE」）
+- 修改：`web/src/city/CLAUDE.md`、`web/CLAUDE.md`（`public/` 那段加 `sprites/kenney-rpg-urban/`）、`docs/designs/2026-10-06-iini-city-design.md`（S125 進度表改成「第 1 段 DONE」）
 
 - [ ] **步驟 1：`pixel/CLAUDE.md`**
 
 ````markdown
 # web/src/city/pixel/
 
-俯視 2D 像素城市（S121，給會 3D 暈的人；設計見 `docs/designs/2026-11-10-city-pixel-2d.md`）。
+俯視 2D 像素城市（S125，給會 3D 暈的人；設計見 `docs/designs/2026-11-10-city-pixel-2d.md`）。
 
 ## 關鍵檔案
 
@@ -1093,7 +1093,7 @@ kill <vite 的 pid>
 
 - [ ] **步驟 2：上層 CLAUDE.md 各加一行**
 
-`web/src/city/CLAUDE.md`：加一條「S121 俯視 2D 像素模式：`pixel/`（見該層 CLAUDE.md）；CityScene 用 `pixelOn` 分支，涵蓋繪製、走路方向、準心、點選、標記、進出城」。
+`web/src/city/CLAUDE.md`：加一條「S125 俯視 2D 像素模式：`pixel/`（見該層 CLAUDE.md）；CityScene 用 `pixelOn` 分支，涵蓋繪製、走路方向、準心、點選、標記、進出城」。
 
 `web/CLAUDE.md` 的 `public/` 說明：加上「2D 像素城市的素材 `public/sprites/kenney-rpg-urban/`（Kenney RPG Urban Pack，CC0，只放 `tilemap_packed.png`）」。
 

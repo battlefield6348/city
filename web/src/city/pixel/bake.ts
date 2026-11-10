@@ -5,7 +5,7 @@ import { ZEBRA_AT } from '../roadTiles';
 import { OBLIQUE, PX, ROOFS, ROOF_OF, SHEET, TILE, buildingHeight } from './grid';
 
 const T = SHEET.tile;
-const MARGIN = 1; // 城市外圍多畫一點草地；再外面是 3D 世界從正上方畫的底（S121 第 4 段）
+const MARGIN = 1; // 城市外圍多畫一點草地；再外面是 3D 世界從正上方畫的底（S125 第 4 段）
 
 /** 烤出來的圖覆蓋的世界範圍（左上角與寬深，世界單位）。 */
 export interface BakeArea { x: number; z: number; width: number; depth: number }
@@ -150,7 +150,7 @@ function paintWall(wg: CanvasRenderingContext2D, img: CanvasImageSource, b: Buil
 }
 
 /**
- * 每棟一張斜俯視的圖（S121）：屋頂往北挪（畫的高度 × OBLIQUE），下面露出南面牆。
+ * 每棟一張斜俯視的圖（S125）：屋頂往北挪（畫的高度 × OBLIQUE），下面露出南面牆。
  * 全部排進一張圖集，PixelView 每棟一片、跟人車一起照前後排序。狀態、負責人顏色變了就重烤。
  */
 export function bakeBuildings(layout: CityLayout, img: CanvasImageSource, look: RoofLook) {

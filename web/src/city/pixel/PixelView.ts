@@ -57,7 +57,7 @@ const sortOrder = (frontZ: number) => 1_000_000 + frontZ * 100;
 const SHADOW_ORDER = 10;
 const GHOST_ORDER = 3_000_000; // 剪影畫在所有建築上面
 
-/** 俯視 2D 像素城市（S121）：自己的 scene 與正交鏡頭，畫面上方永遠是北（−z），斜俯視（高的東西往北畫）。 */
+/** 俯視 2D 像素城市（S125）：自己的 scene 與正交鏡頭，畫面上方永遠是北（−z），斜俯視（高的東西往北畫）。 */
 export class PixelView {
   readonly scene = new THREE.Scene(); // 地面、樹、光暈（畫在 3D 世界上面、高架下面）
   readonly actors = new THREE.Scene(); // 建築、車、人、影子、懸停框（畫在高架上面）

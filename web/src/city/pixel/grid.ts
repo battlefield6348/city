@@ -1,7 +1,7 @@
 import type { Building, Stage } from '../layout';
 import { FLOOR_HEIGHT } from '../model';
 
-// 2D 像素城市（S121）的純計算；素材是 Kenney RPG Urban Pack 的 tilemap_packed.png（27 欄 × 18 列、每格 16px、無間隔）
+// 2D 像素城市（S125）的純計算；素材是 Kenney RPG Urban Pack 的 tilemap_packed.png（27 欄 × 18 列、每格 16px、無間隔）
 export const PX = 16; // 1 世界單位畫幾個像素（縮放 1 倍時）
 export const SHEET = { cols: 27, rows: 18, tile: 16 };
 export const ZOOMS = [0.25, 0.5, 1, 2, 3, 4];

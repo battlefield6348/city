@@ -382,7 +382,7 @@ onBeforeUnmount(() => {
 });
 
 // 聖地音效（S38-7）：AudioContext 要等使用者互動才建，第一次點擊或按鍵時 unlockSound；靜音記在 localStorage
-// 俯視 2D 像素模式（S121，給會 3D 暈的人）：存在這台瀏覽器，只影響自己的畫面
+// 俯視 2D 像素模式（S125，給會 3D 暈的人）：存在這台瀏覽器，只影響自己的畫面
 const view2d = ref(loadView() === '2d');
 function toggleView() {
   view2d.value = !view2d.value;
@@ -963,7 +963,7 @@ onBeforeUnmount(offChange);
           <n-button :theme-overrides="cityButtonTheme" size="small" :aria-pressed="view2d" data-testid="city-view" @click="toggleView">{{ view2d ? '畫面：2D' : '畫面：3D' }}</n-button>
           <n-button :theme-overrides="cityButtonTheme" v-if="PLAY" size="small" :aria-pressed="soundMuted" data-testid="city-sound" @click="toggleSound">{{ soundMuted ? '聲音：關' : '聲音：開' }}</n-button>
         </div>
-        <!-- 2D（S121）用游標當準心，不畫畫面中央的準心 -->
+        <!-- 2D（S125）用游標當準心，不畫畫面中央的準心 -->
         <div v-if="cityMode === 'walk' && !dead && !view2d" class="crosshair" :class="{ 'crosshair--car': inCar }" data-testid="crosshair" />
         <!-- 血量（S35）：走路時下方中間；被打時整個畫面邊緣閃紅 -->
         <city-race v-if="PLAY && cityMode === 'walk'" :race="race" :kinds="trackKinds" :me="connectionId()" :name-of="nameOfConn" />
