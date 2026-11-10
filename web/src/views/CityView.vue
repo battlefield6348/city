@@ -953,7 +953,7 @@ onBeforeUnmount(offChange);
             <n-button :theme-overrides="cityButtonTheme" size="small" @click="scene?.cancelChoose()">取消</n-button>
           </template>
           <template v-else>
-            <span v-if="view2d" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 滾輪 縮放 · F 上下車 · T 手機 · M 地圖 · E 開滑鼠指的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡）</span>
+            <span v-if="view2d" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 滾輪 縮放 · F 上下車 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 朝滑鼠攻擊 · 按住 Tab 換武器 · E 開滑鼠指的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡）</span>
             <span v-else class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡） · Esc 放開滑鼠</span>
             <n-button :theme-overrides="cityButtonTheme" size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
@@ -961,7 +961,7 @@ onBeforeUnmount(offChange);
           <n-button :theme-overrides="cityButtonTheme" size="small" :aria-pressed="view2d" data-testid="city-view" @click="toggleView">{{ view2d ? '畫面：2D' : '畫面：3D' }}</n-button>
           <n-button :theme-overrides="cityButtonTheme" v-if="PLAY" size="small" :aria-pressed="soundMuted" data-testid="city-sound" @click="toggleSound">{{ soundMuted ? '聲音：關' : '聲音：開' }}</n-button>
         </div>
-        <!-- 2D（S121）用游標指，不畫準心；武器第 3 段才接上，先不顯示 -->
+        <!-- 2D（S121）用游標當準心，不畫畫面中央的準心 -->
         <div v-if="cityMode === 'walk' && !dead && !view2d" class="crosshair" :class="{ 'crosshair--car': inCar }" data-testid="crosshair" />
         <!-- 血量（S35）：走路時下方中間；被打時整個畫面邊緣閃紅 -->
         <city-race v-if="PLAY && cityMode === 'walk'" :race="race" :kinds="trackKinds" :me="connectionId()" :name-of="nameOfConn" />
@@ -1006,7 +1006,7 @@ onBeforeUnmount(offChange);
             <div class="wheel-name">📍 前往這裡</div>
           </div>
         </div>
-        <div v-if="cityMode === 'walk' && !dead && !view2d && (!piloting || inCar) && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
+        <div v-if="cityMode === 'walk' && !dead && (!piloting || inCar) && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
           <template v-if="sanctuary">聖地裡武器收起來了</template>
           <template v-else>{{ WEAPON_LABELS[weapon] }}<template v-if="isGun(weapon)"> · {{ reloading ? '換彈匣中…' : ammoText(weapon) }}</template></template>
         </div>
