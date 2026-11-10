@@ -13,6 +13,7 @@ import (
 	"iini-city/api/internal/attachment"
 	"iini-city/api/internal/auth"
 	"iini-city/api/internal/comment"
+	"iini-city/api/internal/gossip"
 	"iini-city/api/internal/issue"
 	"iini-city/api/internal/label"
 	"iini-city/api/internal/realtime"
@@ -63,6 +64,7 @@ func NewRouter(db *gorm.DB, cfg Config) *gin.Engine {
 	label.Register(authed.Group("/labels"), db)
 	comment.Register(authed, db)
 	attachment.Register(authed, db, cfg.AttachmentsDir)
+	gossip.Register(authed, db, auth.RequireAdmin)
 	return r
 }
 

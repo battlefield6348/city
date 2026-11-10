@@ -23,6 +23,7 @@ var all = []*gormigrate.Migration{
 	createLabelColors,
 	createDeploymentTracking,
 	addDeploymentNotRequired,
+	createCityGossip,
 }
 
 // Run 套用尚未執行的 migration。
