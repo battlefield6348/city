@@ -31,3 +31,5 @@
 - 畫的順序（`CityScene.renderPixel`）：3D 世界 → 像素地面 → 高架、環狀線（`HIGH_LAYER`）→ 建築與人車 → 天上的直升機、飛機（`AIR_LAYER`，飛過大樓要蓋住大樓）→ 特效；天上的另外在地面畫影子（`airShadows`，別人的還沒有）
 - 高架底下的人、車照畫但壓暗（`underDeck`，使用者選的；環狀線底下還沒算）
 - 瞄準吸附（使用者回報瞄在人上卻打不到：人的圖畫在腳的北邊一格）：`aim.ts` 的 `targetAt` 看游標落在哪個目標畫出來的圖上（照斜俯視往北挪），打他的實際位置；`CityScene.aimTargets` 收人、車、天上的
+- 斜俯視再加往東（`OBLIQUE_X`）：建築看得到南牆與較暗的東牆（`bakeBuildings` 用 canvas 斜切變換畫兩道牆）；地上的影子另一層（`bakeShadows`，往東拖 高度 × `SHADOW_LEN`、最長 `SHADOW_MAX`，一次填滿重疊不會更黑）。畫出來的位置一律用 `grid.ts` 的 `shown(p, y)`
+- 遮擋（使用者回報人被房子擋住）：`PixelView.covering` 找出圖蓋住某人、而且比他更南的建築。擋住自己（鏡頭跟的那個）的建築變半透明（`SEE_THROUGH`）；其他被擋的人、車在建築上面多畫一層半透明的同一張圖（`ghost`，剪影）

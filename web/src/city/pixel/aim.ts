@@ -1,12 +1,12 @@
 import { grenadeLaunch } from '../grenadeCharge';
-import { OBLIQUE } from './grid';
+import { shown } from './grid';
 
 type P3 = { x: number; y: number; z: number };
 
 /** 2D 打得到的一個目標：at 是要打的那一點（世界座標），kind 決定它在畫面上的圖有多大。 */
 export interface AimTarget { at: P3; kind: 'person' | 'car' | 'air'; ground?: number } // ground：人、車腳下的高度（站在高架上要往北畫）
 
-// 圖在地面座標上蓋住的範圍（相對「腳下／中心」；斜俯視再整個往北挪 OBLIQUE × 高度）：
+// 圖在地面座標上蓋住的範圍（相對「腳下／中心」；斜俯視再整個照高度往北、往東挪，見 grid 的 shown）：
 // 人的圖腳踩在位置上、身體往北一格；車、飛機以中心為準
 const BOX = { person: { w: 0.5, n: 1, s: 0.1 }, car: { w: 0.8, n: 0.8, s: 0.8 }, air: { w: 1.5, n: 1.5, s: 1.5 } } as const;
 
@@ -15,8 +15,8 @@ export function targetAt(cursor: { x: number; z: number }, list: AimTarget[]): A
   let best: AimTarget | null = null;
   for (const t of list) {
     const b = BOX[t.kind];
-    const z = t.at.z - OBLIQUE * (t.kind === 'air' ? t.at.y : (t.ground ?? 0));
-    if (Math.abs(cursor.x - t.at.x) > b.w || cursor.z < z - b.n || cursor.z > z + b.s) continue;
+    const p = shown(t.at, t.kind === 'air' ? t.at.y : (t.ground ?? 0));
+    if (Math.abs(cursor.x - p.x) > b.w || cursor.z < p.z - b.n || cursor.z > p.z + b.s) continue;
     if (!best || t.at.z > best.at.z) best = t;
   }
   return best;

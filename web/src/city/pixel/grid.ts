@@ -5,8 +5,11 @@ import { FLOOR_HEIGHT } from '../model';
 export const PX = 16; // 1 世界單位畫幾個像素（縮放 1 倍時）
 export const SHEET = { cols: 27, rows: 18, tile: 16 };
 export const ZOOMS = [0.25, 0.5, 1, 2, 3, 4];
-// 斜俯視（3/4 視角）：高 1 單位的東西在畫面上往上（北）畫 OBLIQUE 單位；地面不變形
+// 斜俯視（3/4 視角）：高 1 單位的東西在畫面上往上（北）畫 OBLIQUE、往右（東）畫 OBLIQUE_X 單位，
+// 建築看得到南面與東面兩道牆（使用者回報只有南牆看不出高度）；地面不變形
 export const OBLIQUE = 0.6;
+export const OBLIQUE_X = 0.3;
+export const SHADOW_LEN = 0.9; // 建築在地上往東的影子長度 = 高度 × 這個（太陽在西邊）
 export const WALK_MIN_ZOOM = 1; // 走路、開車最少 1 倍；¼、½ 只有俯瞰能用
 
 /** 縮放往上（1）或往下（−1）一級，停在 min 以上。 */
@@ -57,20 +60,27 @@ export const TILE = { grass: 28, pavement: 36, asphalt: 440, crosswalk: 405, das
 /** 2D 建築的高度（世界單位）：全部樓層（含還沒蓋好的藍圖樓層），跟 3D 的樓層高一樣。 */
 export const buildingHeight = (b: Building) => b.floors * FLOOR_HEIGHT;
 
-/**
- * 游標（地面座標）點到哪一棟：斜俯視時建築在畫面上是占地往北多出一段牆面＋屋頂，那一段也算。
- * 疊在一起時取最南（畫在最前面）的；skip 是要穿過去的單號（篩選掉的）。
- */
+/** 一棟在畫面上蓋住的範圍（換算回地面座標）：占地往北、往東各多出牆面＋屋頂那一段。front 是占地南緣（排前後用）。 */
+export function buildingBox(b: Building) {
+  const half = b.size / 2;
+  const h = buildingHeight(b);
+  return { minX: b.x - half, maxX: b.x + half + OBLIQUE_X * h, minZ: b.z - half - OBLIQUE * h, maxZ: b.z + half, front: b.z + half };
+}
+
+/** 游標（地面座標）點到哪一棟：疊在一起時取最南（畫在最前面）的；skip 是要穿過去的單號（篩選掉的）。 */
 export function buildingAt(list: Building[], x: number, z: number, skip?: Set<string>): Building | null {
   let best: Building | null = null;
   for (const b of list) {
     if (skip?.has(b.key)) continue;
-    const half = b.size / 2;
-    if (Math.abs(x - b.x) > half || z > b.z + half || z < b.z - half - OBLIQUE * buildingHeight(b)) continue;
+    const r = buildingBox(b);
+    if (x < r.minX || x > r.maxX || z < r.minZ || z > r.maxZ) continue;
     if (!best || b.z > best.z) best = b;
   }
   return best;
 }
+
+/** 畫出來的那一點（地面座標）：高 y 的東西往北、往東挪。 */
+export const shown = (p: { x: number; z: number }, y: number) => ({ x: p.x + OBLIQUE_X * y, z: p.z - OBLIQUE * y });
 
 // 車（第 2 段）：素材裡 1×2 格、從上面看、車頭朝上的四款（上半格、下半格是同一欄上下兩列）
 export const CAR_SPRITES = { yellowA: 395, redA: 449, yellowB: 398, redB: 452 } as const;
