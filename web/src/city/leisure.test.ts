@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, it, expect } from 'vitest';
-import { gossipPopulation, canInteractLeisure, leisureFor, leisureHeight, mountainRoadDistance, inSpringWater, springBlocked, SPRING } from './leisure';
+import { gossipBoardSpot, GOSSIP_BOARD, gossipPopulation, canInteractLeisure, leisureFor, leisureHeight, mountainRoadDistance, inSpringWater, springBlocked, SPRING } from './leisure';
 import { AE86_VARIANT, MOTO_VARIANT, NSR_VARIANT, CAR_MODELS, handlingOf, MOTO, CAR, isMotorcycle } from './drive';
 import { mountainVehicle } from './mountainVehicles';
 import { mountainGround, mountainMesh, ROAD_LIFT, SUMMIT_Y } from './mountain';
@@ -97,6 +97,16 @@ describe('郊區休閒與八卦山', () => {
     expect(springBlocked(l, at(-3), 0.15)).toBe(false);
     expect(springBlocked(l, at(-9), 0.15)).toBe(false);
   });
+  it('走近傳聞板才可互動，平台中央、車旁與山下不能開板', () => {
+    const hill = l.sites.find(s => s.kind === 'gossip')!;
+    const board = gossipBoardSpot(hill);
+    expect(canInteractLeisure(hill, board, SUMMIT_Y + ROAD_LIFT)).toBe(true);
+    expect(canInteractLeisure(hill, hill.center, SUMMIT_Y + ROAD_LIFT)).toBe(false);
+    expect(canInteractLeisure(hill, { x: board.x, z: board.z - GOSSIP_BOARD.reach - 0.1 })).toBe(false);
+    expect(canInteractLeisure(hill, board, 0)).toBe(false);
+    const turned = { ...hill, rotY: Math.PI / 2 };
+    expect(canInteractLeisure(turned, gossipBoardSpot(turned))).toBe(true);
+  });
   it('吃瓜與鬼魂隨留言增長但有上限，空山沒有群眾', () => {
     expect(gossipPopulation(0)).toEqual({ crowd: 0, ghosts: 0 });
     expect(gossipPopulation(5)).toEqual({ crowd: 2, ghosts: 1 });
@@ -136,12 +146,21 @@ describe('八卦山分區落點', () => {
     const l = leisureFor({ minX: -100, maxX: 100, minZ: -80, maxZ: 80 });
     const g = gondolaFor(l);
     const summit = mountainLanding(l, l.hill.summit, g.stops);
-    expect(Math.hypot(summit.x - l.hill.summit.x, summit.z - l.hill.summit.z)).toBeCloseTo(4);
-    expect(mountainLanding(l, l.parking, g.stops)).toEqual(l.hill.entry);
+    expect(summit).toEqual({ x: l.hill.summit.x - 2, z: l.hill.summit.z });
+    expect(mountainLanding(l, l.parking, g.stops)).toEqual(l.parking);
     for (const st of g.stops) {
       expect(mountainLanding(l, st, g.stops)).toEqual(st.exit);
       expect(fenceAt(g, st.exit)).toBeNull();
     }
     expect(mountainLanding(l, { x: 0, z: 0 }, g.stops)).toEqual({ x: 0, z: 0 });
+    const road = l.hill.road.pts.find(p => p.y > 3 && p.y < 6)!;
+    expect(mountainLanding(l, road, g.stops)).toEqual(road);
+    for (const p of l.hill.road.pts.filter(p => p.y >= SUMMIT_Y / 2 && g.stops.every(st => Math.hypot(st.x - p.x, st.z - p.z) > 4.5))) {
+      expect(mountainLanding(l, p, g.stops)).toEqual(summit);
+    }
+    const slope = { x: road.x + 4, z: road.z + 3 };
+    const landed = mountainLanding(l, slope, g.stops);
+    expect(Math.hypot(landed.x - slope.x, landed.z - slope.z)).toBeLessThan(8);
+
   });
 });

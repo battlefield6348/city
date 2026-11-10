@@ -2,7 +2,7 @@ import type { Side } from './highway';
 import type { SpringBoardSpot } from './springBoard';
 import type { Box, Point } from './walk';
 import type { Plaza } from './suburbs';
-import { mountainFor, mountainRoadDistance as roadDistance, mountainSurface, type Mountain, type MountainPoint, type MountainSuburbs } from './mountain';
+import { mountainFor, mountainRoadDistance as roadDistance, mountainSurface, type Mountain, type MountainPoint, type MountainSuburbs, SUMMIT_Y, SUMMIT_R, ROAD_LIFT, mountainPaved } from './mountain';
 
 export type { MountainPoint } from './mountain';
 export type LeisureKind = 'spring' | 'gossip';
@@ -58,11 +58,22 @@ export const insideBox = (b: Box, p: Point) => p.x >= b.minX && p.x <= b.maxX &&
 export function leisureAt(layout: LeisureLayout | null, p: Point): LeisureSite | null {
   return layout?.sites.find(s => insideBox(s.box, p)) ?? null;
 }
-export function canInteractLeisure(site: LeisureSite, p: Point): boolean {
-  const d = Math.hypot(p.x - site.center.x, p.z - site.center.z);
-  if (site.kind === 'spring') return false; // S122：溫泉直接走進池子，不用按 E
-  if (site.kind === 'gossip') return d <= 12;
-  return insideBox(site.box, p);
+// 與場景告示牌共用同一個局部位置，靠近牌面才可互動。
+export const GOSSIP_BOARD = { x: -0.85, z: -5.5, reach: 1.0 } as const;
+export const GOSSIP_BOARDS = [
+  { ...GOSSIP_BOARD, heading: 0 },
+  { x: 0, z: -5.5, heading: 0 },
+  { x: 0.85, z: -5.5, heading: 0 }
+] as const;
+export function gossipBoardSpot(site: LeisureSite, index = 0): Point {
+  const c = Math.cos(site.rotY ?? 0), s = Math.sin(site.rotY ?? 0);
+  const board = GOSSIP_BOARDS[index]!;
+  return { x: site.center.x + board.x * c + board.z * s, z: site.center.z - board.x * s + board.z * c };
+}
+export function canInteractLeisure(site: LeisureSite, p: Point, feetY?: number): boolean {
+  if (site.kind !== 'gossip') return false;
+  if (feetY !== undefined && Math.abs(feetY - (SUMMIT_Y + ROAD_LIFT)) > 1) return false;
+  return GOSSIP_BOARDS.some((_, i) => { const board = gossipBoardSpot(site, i); return Math.hypot(p.x - board.x, p.z - board.z) <= GOSSIP_BOARD.reach; });
 }
 /**
  * 溫泉池（S122）：池子是走得進去的區域，在水裡照常走（不另立鏡頭與按鍵）。
@@ -152,9 +163,16 @@ export function mountainLanding(layout: LeisureLayout | null, p: Point, stops: {
   for (const st of stops) if (Math.hypot(p.x - st.x, p.z - st.z) <= 4.5) return st.exit;
   if (!insideBox(layout.mountain, p)) return p;
   const hill = layout.hill;
-  if (Math.hypot(p.x - hill.summit.x, p.z - hill.summit.z) <= 35) {
-    const d = Math.hypot(hill.entry.x - hill.summit.x, hill.entry.z - hill.summit.z) || 1;
-    return { x: hill.summit.x + (hill.entry.x - hill.summit.x) / d * 4, z: hill.summit.z + (hill.entry.z - hill.summit.z) / d * 4 };
+  // 使用者指定：上半山統一到山頂平台；纜車站在前面先處理，保留站點出口。
+  if ((leisureHeight(layout, p) ?? 0) >= SUMMIT_Y / 2 || Math.hypot(p.x - hill.summit.x, p.z - hill.summit.z) <= SUMMIT_R) {
+    return { x: hill.summit.x - 2, z: hill.summit.z };
   }
-  return hill.entry;
+  // 下半山點到道路／停車場留在當地，山坡移到最近的路面。
+  if (mountainPaved(hill, p)) return p;
+  let nearest: Point = hill.entry, best = Infinity;
+  for (const q of hill.road.pts) {
+    const d = Math.hypot(p.x - q.x, p.z - q.z);
+    if (d < best) { nearest = { x: q.x, z: q.z }; best = d; }
+  }
+  return nearest;
 }

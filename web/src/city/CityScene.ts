@@ -6513,7 +6513,7 @@ export class CityScene {
       this.leisureModel.setCount(this.gossipCount);
       g.add(this.leisureModel.root);
       this.placeLeisurePeople();
-      this.gondola = gondolaFor(this.leisure);
+      this.gondola = gondolaFor(this.leisure, s.roads);
       this.gondolaModel = new GondolaModel(this.gondola, this.gondolaKit);
       g.add(this.gondolaModel.root);
     }
@@ -7376,7 +7376,7 @@ export class CityScene {
   private leisureHere() {
     if (this.mode !== 'walk' || this.driving || this.inVehicle || this.flight || this.tower || this.dead !== null) return null;
     const site = leisureAt(this.leisure, this.eye);
-    return site && canInteractLeisure(site, this.eye) ? site : null;
+    return site && canInteractLeisure(site, this.eye, this.eye.y - EYE_HEIGHT) ? site : null;
   }
 
   /** 景點入口可從城市工具列前往，走路時才開放。 */

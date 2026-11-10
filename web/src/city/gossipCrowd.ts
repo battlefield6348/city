@@ -18,7 +18,7 @@ interface Person { root: THREE.Object3D; mixer: THREE.AnimationMixer; arm: THREE
  * 八卦山頂的吃瓜群眾與鬼魂（S122 從 leisureModel.ts 搬出來）。
  * 群眾用居民同一套 Kenney Mini Characters（`resKit` 複製骨架、輪流用不同角色），播 holding-right、右手拿一片
  * Food Kit 的西瓜（watermelon.glb 是 8 片 slice 拼成一整顆，取一片縮到手的大小）；S122 前是方塊、圓球拼的人。
- * 圍著山頂平台中心 `center`、面向中間；站位在平台上照 `spots` 挑（避開山路、高低差大的地方），高度照 `heightAt`（山體可能改平台高度與半徑）。
+ * 圍著傳聞板 `center` 分成小圈、面向鄰近群眾；站位在平台上照 `spots` 挑（避開山路、高低差大的地方），高度照 `heightAt`（山體可能改平台高度與半徑）。
  * 鬼魂沒有現成模型，照舊是半透明球（不再新拼）。數量照 `gossipPopulation`。
  * 骨架、身體幾何材質跟居民模板共用不釋放；西瓜片的幾何、材質與鬼魂是自己的，`dispose` 放掉。
  */
@@ -30,7 +30,7 @@ export class GossipCrowd {
   private count = 0;
   private last: number | null = null;
   private top: number;
-  constructor(private center: Point, private heightAt: (p: Point) => number, private standable: (p: Point) => boolean = () => true) {
+  constructor(private center: Point, private heightAt: (p: Point) => number, private standable: (p: Point) => boolean = () => true, private boards: Point[] = [center]) {
     this.top = heightAt(center);
     for (let i = 0; i < GHOST_MAX; i++) {
       const ghost = new THREE.Group();
@@ -61,12 +61,15 @@ export class GossipCrowd {
     const spots = this.spots();
     for (let i = 0; i < CROWD_MAX; i++) {
       const k = kit[(i * 5) % kit.length]!; // 跳著挑，相鄰的不會是同一款
-      const p = spots[i]!;
+      const p = spots[i];
+      if (!p) break;
       const root = cloneSkinned(k.scene);
       root.scale.setScalar(k.scale);
       root.traverse((o) => (o.castShadow = o instanceof THREE.Mesh));
       root.position.set(p.x, this.heightAt(p), p.z);
-      root.rotation.y = Math.atan2(this.center.x - p.x, this.center.z - p.z); // 模型正面是 +z，面向圈內
+      const partners = spots.filter(q => q !== p && Math.hypot(q.x - p.x, q.z - p.z) < 1.5);
+      const target = partners.length ? partners.reduce((t, q) => ({ x: t.x + q.x / partners.length, z: t.z + q.z / partners.length }), { x: 0, z: 0 }) : this.center;
+      root.rotation.y = Math.atan2(target.x - p.x, target.z - p.z); // 模型正面是 +z，面向圈內
       const mixer = new THREE.AnimationMixer(root);
       const clip = THREE.AnimationClip.findByName(k.clips, CLIP) ?? THREE.AnimationClip.findByName(k.clips, 'idle');
       if (clip) mixer.clipAction(clip).play();
@@ -84,19 +87,27 @@ export class GossipCrowd {
     this.setCount(this.count);
   }
 
-  /** 群眾站位：平台中心外一圈一圈找，能站（standable）、跟中心差不多高、彼此隔開的點；不夠就照最內圈補。 */
+  /** 群眾站位：傳聞板旁三個討論圈，避開正面的玩家通道及道路／停車格。 */
   private spots(): Point[] {
     const out: Point[] = [];
-    for (const r of [5.5, 4.3, 6.6, 3.2]) for (let i = 0; i < 24 && out.length < CROWD_MAX; i++) {
-      const a = (i + (r === 4.3 ? 0.5 : 0)) / 24 * Math.PI * 2;
-      const p = { x: this.center.x + Math.cos(a) * r, z: this.center.z + Math.sin(a) * r };
-      if (Math.abs(this.heightAt(p) - this.top) > 0.35 || !this.standable(p)) continue;
-      if (out.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 1.1)) continue;
-      out.push(p);
+    // 三個四人小圈：兩側與後方；牌子正面 x ±0.9、z 0～2.4 留給玩家。
+    const mid = this.boards[Math.floor(this.boards.length / 2)] ?? this.center;
+    for (const group of [{ x: -2.1, z: 0.8 }, { x: 2.1, z: 0.8 }, { x: 2.1, z: -1.0 }]) {
+      const target = { x: mid.x + group.x, z: mid.z + group.z };
+      for (let i = 0; i < 4; i++) {
+        const a = Math.PI / 4 + i * Math.PI / 2;
+        const p = { x: target.x + Math.cos(a) * 0.7, z: target.z + Math.sin(a) * 0.7 };
+        if (Math.abs(this.heightAt(p) - this.top) <= 0.35 && this.standable(p)) out.push(p);
+      }
     }
-    for (let i = out.length; i < CROWD_MAX; i++) {
-      const a = i / CROWD_MAX * Math.PI * 2;
-      out.push({ x: this.center.x + Math.cos(a) * 3.2, z: this.center.z + Math.sin(a) * 3.2 });
+    // 若個別位置被道路／停車格占用，再沿板後方找安全位置，不退回玩家通道。
+    for (const r of [2.6, 3.4, 4.2]) for (let i = 0; i < 24 && out.length < CROWD_MAX; i++) {
+      const a = i / 24 * Math.PI * 2;
+      const p = { x: this.center.x + Math.cos(a) * r, z: this.center.z + Math.sin(a) * r };
+      if (this.boards.some(board => Math.hypot(p.x - board.x, p.z - board.z) < 1.4)) continue;
+      if (Math.abs(this.heightAt(p) - this.top) > 0.35 || !this.standable(p)) continue;
+      if (out.some(q => Math.hypot(q.x - p.x, q.z - p.z) < 0.8)) continue;
+      out.push(p);
     }
     return out;
   }

@@ -6,7 +6,7 @@ import type { Point } from './walk';
 import * as THREE from 'three';
 import type { LeisureLayout } from './leisure';
 import { bambooGeometry } from './vegetation';
-import { SPRING, leisureHeight, mountainRoadDistance, scenicLinkEdge } from './leisure';
+import { SPRING, GOSSIP_BOARDS, gossipBoardSpot, leisureHeight, mountainRoadDistance, scenicLinkEdge } from './leisure';
 import { mountainGrid, mountainGround, mountainMesh, mountainRoadDistance as hillRoadDistance, ROAD_LIFT, SUMMIT_R, SUMMIT_Y } from './mountain';
 import { KR, paintSubRoad } from './subRoadModel';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -34,6 +34,26 @@ function loadNature() {
     return out;
   })().catch(() => null);
   return natureKit;
+}
+
+// Park Info Board by J-Toastie（CC-BY 3.0），以人物尺度縮到 0.8 高；快取模板，每座牌獨立複製。
+let infoBoard: Promise<NaturePart[] | null> | null = null;
+function loadInfoBoard() {
+  infoBoard ??= new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/poly-pizza/park-info-board.glb`).then(gltf => {
+    gltf.scene.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(gltf.scene), center = box.getCenter(new THREE.Vector3());
+    const scale = 0.8 / (box.max.y - box.min.y);
+    const parts: NaturePart[] = [];
+    gltf.scene.traverse(o => {
+      if (!(o instanceof THREE.Mesh)) return;
+      const mat = o.material as THREE.MeshStandardMaterial;
+      const geo = o.geometry.clone().applyMatrix4(o.matrixWorld).translate(-center.x, -box.min.y, -center.z).scale(scale, scale, scale);
+      parts.push({ geo, color: mat.color.clone() });
+      o.geometry.dispose(); mat.dispose();
+    });
+    return parts;
+  }).catch(() => null);
+  return infoBoard;
 }
 
 // 所有幾何與材質由景點群組獨有，CityScene.dropSuburbs 一併釋放。
@@ -119,14 +139,26 @@ export class LeisureModel {
         ((g.children[g.children.length - 1] as THREE.Mesh).material as THREE.MeshLambertMaterial).setValues({ polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
         const bagua = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.3, 0.12, 8), new THREE.MeshLambertMaterial({ color: '#4c5a50' }));
         bagua.position.y = 0.12; g.add(bagua);
-        this.box(g, '#a5784b', 0.2, 2.1, 0.2, -9, 1.05, 0);
-        this.box(g, '#624a37', 3.5, 1.4, 0.2, -9, 2.1, 0);
+        const placeholders = new THREE.Group(); g.add(placeholders);
+        for (const board of GOSSIP_BOARDS) {
+          const sign = new THREE.Group(); sign.position.set(board.x, ROAD_LIFT, board.z); sign.rotation.y = board.heading; g.add(sign);
+          const fallback = this.box(placeholders, '#624a37', 0.7, 0.5, 0.08, board.x, 0.55, board.z);
+          fallback.rotation.y = board.heading;
+          void loadInfoBoard().then(parts => {
+            if (!parts || !this.root.parent) return;
+            fallback.visible = false;
+            for (const p of parts) {
+              const mesh = new THREE.Mesh(p.geo.clone(), new THREE.MeshLambertMaterial({ color: p.color, vertexColors: p.geo.hasAttribute('color'), side: THREE.DoubleSide }));
+              mesh.castShadow = true; mesh.receiveShadow = true; sign.add(mesh);
+            }
+          });
+        }
       }
     }
     const summit = layout.sites.find(s => s.kind === 'gossip');
     if (summit) {
       // 山頂平台的高度由 leisureHeight 決定（山體可能改），群眾站在平台上、不站在山路上
-      this.crowd = new GossipCrowd(summit.center, (p) => leisureHeight(layout, p) ?? 0, (p) => mountainRoadDistance(layout, p) > 1.8 && layout.hill.summitSlots.every(s => Math.hypot(s.x - p.x, s.z - p.z) > 2));
+      this.crowd = new GossipCrowd(gossipBoardSpot(summit), (p) => leisureHeight(layout, p) ?? 0, (p) => mountainRoadDistance(layout, p) > 1.8 && layout.hill.summitSlots.every(s => Math.hypot(s.x - p.x, s.z - p.z) > 2), GOSSIP_BOARDS.map((_, i) => gossipBoardSpot(summit, i)));
       this.root.add(this.crowd.root);
     }
   }
