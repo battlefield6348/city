@@ -10443,6 +10443,9 @@ export class CityScene {
     const casters: THREE.Object3D[] = [];
     const aircraft = this.aircraftObjs().filter((a) => a.visible);
     for (const a of aircraft) a.visible = false; // 底層（真實高度）不畫，只在 AIR 層照壓縮後的高度畫一次，不然會有兩架
+    // 已經畫成像素的人、車：底層 3D 不畫，不然城外（沒有像素地面蓋住）會 2D、3D 疊在一起（使用者回報）
+    const doubles = this.pixelDoubles().filter((o) => o.visible);
+    for (const o of doubles) o.visible = false;
     for (const a of aircraft) a.traverse((c) => {
       c.layers.enable(AIR_LAYER);
       if (c.castShadow) {
@@ -10455,6 +10458,7 @@ export class CityScene {
       l.layers.enable(AIR_LAYER);
     }
     this.renderer.render(this.scene, cam);
+    for (const o of doubles) o.visible = true;
     this.scene.background = null;
     this.renderer.autoClear = false;
     this.renderer.render(px.scene, cam);
@@ -10479,6 +10483,25 @@ export class CityScene {
     this.scene.background = background;
     this.skyBodies.root.visible = true;
     this.weatherFx.group.visible = true;
+  }
+
+  // 有像素版本的 3D 人、車（renderPixel 畫底層時藏起來）：車流的車、自己與別人的角色和車、居民、警察、警車
+  private pixelDoubles(): THREE.Object3D[] {
+    const list: THREE.Object3D[] = [];
+    for (const g of this.carGroups) list.push(...g.meshes);
+    if (this.avatar) list.push(this.avatar.root);
+    if (this.held) list.push(this.held.obj);
+    if (this.myLights) list.push(this.myLights);
+    for (const p of this.peers.values()) {
+      if (p.rig) list.push(p.rig.root);
+      if (p.car) list.push(p.car.obj, p.car.lights);
+      if (p.held) list.push(p.held.obj);
+    }
+    for (const r of this.resRigs.values()) list.push(r.root);
+    for (const r of this.copRigs.values()) list.push(r.root);
+    for (const v of this.cruiserViews.values()) list.push(v.obj);
+    for (const p of this.peerPolice.values()) list.push(...p.cars.map((c) => c.obj), ...p.cops.map((c) => c.root));
+    return list;
   }
 
   // 天上的：自己這邊的直升機與小飛機、警用直升機、別人開的直升機與飛機
