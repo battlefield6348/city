@@ -94,6 +94,14 @@ curl -s -X POST "$IINI_URL/api/issues" -H "Authorization: Bearer $IINI_TOKEN" -H
 
 `GET /api/issues/deployment-tracking`：讀取所有未刪除 Epic 的部署總覽分區，回傳 `{key, summary, environments, issues}[]`；僅含各專案已完成的父工單，檢視者可讀，需登入。
 
+`POST /api/issues/deployments/batch`（S121）：一次改多張工單的部署紀錄，body：`{"keys":["IINI-2","IINI-7"],"add":[1],"remove":[2],"not_required":true|false}`。
+
+- `keys` 1～200 張，必須是**同一個專案**的已完成 Story／Task／Bug／Feature；重複的單號（含大小寫不同）只算一次。
+- `add` 加上環境、`remove` 拿掉環境，工單原本選的其他環境保留；同一個環境不能同時加上又移除，環境 ID 必須屬於這個專案。
+- `not_required: true` 改成不需部署並清掉所有環境，不能和 `add` 一起送；`false` 只取消不需部署、不加環境。有 `add` 時一律取消不需部署。
+- `add`、`remove`、`not_required` 至少給一個。整批在同一個 transaction：任一張不符合（未完成、跨專案、找不到）整批不生效，回 400／404。
+- 回傳 `[{key,not_required,environment_ids}]`，依單號由小到大。需編輯權限，檢視者與唯讀 API token 回 403。
+
 ## 統計（只有管理員）
 
 S120 起。只有管理員在網頁登入後能看；API token（包括管理員的 token）一律回 403，跟其他管理動作一樣（`auth.RequireAdmin`）。
