@@ -9,6 +9,7 @@ import { grenadeLaunch, grenadePower } from './grenadeCharge';
 import { SkyBodies } from './skyBodies';
 import { PixelView, type PixelCar, type PixelChar } from './pixel/PixelView';
 import { buildingAt } from './pixel/grid';
+import { aimPoint, lob } from './pixel/aim';
 import { bambooGeometry } from './vegetation';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -149,6 +150,8 @@ type SignalColor = keyof typeof SIGNAL_ON;
 const EYE_HEIGHT = 0.43;
 const WALK_SPEED = 0.37; // 單位/秒，約時速 5 公里（S33 使用者要寫實：原本 4 換算成時速 54 公里，跑步比車流快三倍多）
 const RUN_FACTOR = 4; // 按住 Shift：約時速 20 公里，車流（約 40）的一半（使用者覺得 3 倍〔15 公里〕太慢）
+const COP_CHAR = 2; // 2D 的警察用第幾個像素人物（藍灰頭髮那個）
+const FX_LAYER = 5; // 2D 疊畫的特效（renderFx）
 const TARGET_RANGE = 30; // 準心對得到多遠的建築
 const SIGN_RANGE = 40; // 行走時只顯示這個距離內的街區路牌，不然滿畫面都是
 const SIGN_Y = PLATE_TOP + 0.1; // 俯瞰時路牌貼在街區上
@@ -2895,6 +2898,7 @@ export class CityScene {
       f.done();
     }
     this.controls.enabled = !on && this.mode === 'orbit' && !this.following;
+    if (this.mode === 'walk') this.labels.domElement.style.cursor = on ? 'crosshair' : 'default';
     if (this.hovered !== null) this.setHovered(null);
   }
 
@@ -5854,6 +5858,15 @@ export class CityScene {
 
   // 準心的射線：走路是畫面正中央，車上是 CAR_AIM
   private aimRay() {
+    if (this.pixelOn) {
+      // 2D（S121 第 3 段）：從胸口往游標打；游標指著直升機、飛機就往它打，不然水平打
+      const origin = this.eye.clone().setY(this.eye.y - 0.15);
+      const cursor = this.pixelPoint() ?? { x: origin.x, z: origin.z - 1 };
+      const to = aimPoint(origin, cursor, this.airTargets());
+      const dir = new THREE.Vector3(to.x - origin.x, to.y - origin.y, to.z - origin.z);
+      if (dir.lengthSq() < 1e-6) dir.set(0, 0, -1);
+      return { origin, dir: dir.normalize() };
+    }
     this.raycaster.setFromCamera(this.inCar ? CAR_AIM : SCREEN_CENTER, this.camera);
     return { origin: this.raycaster.ray.origin.clone(), dir: this.raycaster.ray.direction.clone() };
   }
@@ -5872,7 +5885,9 @@ export class CityScene {
     const launch = grenadeLaunch(power);
     const { origin, dir } = this.aimRay();
     const pos = origin.addScaledVector(dir, 0.2);
-    const vel = dir.multiplyScalar(launch.speed).add(new THREE.Vector3(0, launch.up, 0));
+    const cursor = this.pixelOn ? this.pixelPoint() : null;
+    // 2D：落在游標，蓄力只決定最遠到哪（lob）
+    const vel = cursor ? new THREE.Vector3().copy(lob(cursor.x - pos.x, cursor.z - pos.z, power, GRENADE_GRAVITY)) : dir.multiplyScalar(launch.speed).add(new THREE.Vector3(0, launch.up, 0));
     this.spawnGrenade(pos, vel, false);
     this.myShots.push([1, ...r2v(pos), ...r2v(vel)]);
   }
@@ -7435,7 +7450,7 @@ export class CityScene {
     this.mode = mode;
     this.setTimeDriven(PLAY && mode === 'walk'); // 遊玩模式照遊戲時間，俯瞰（含選落點）照深淺色
     if (this.hovered !== null) this.setHovered(null);
-    this.labels.domElement.style.cursor = mode === 'orbit' ? 'grab' : mode === 'choose' ? 'crosshair' : 'default';
+    this.labels.domElement.style.cursor = mode === 'orbit' ? 'grab' : mode === 'choose' || this.pixelOn ? 'crosshair' : 'default'; // 2D 走路時游標就是準心
     this.emitMode();
   }
 
@@ -7651,7 +7666,7 @@ export class CityScene {
     }
     // 換武器（S35-3）：按住 Tab 開選盤（鏡頭不轉，滑鼠移動是選格子）；1～4 快捷鍵使用者要拿掉，統一用選盤
     // 沒鎖游標時不攔 Tab：用鍵盤的人要能切到「回到俯瞰」等按鈕
-    else if (e.code === 'Tab' && this.look.isLocked) {
+    else if (e.code === 'Tab' && (this.look.isLocked || this.pixelOn)) { // 2D 不鎖游標，走路時 Tab 一律是換武器
       e.preventDefault();
       if (!e.repeat && !this.wheel && !this.pingWheel && this.canShoot()) {
         this.cancelGrenade();
@@ -8333,6 +8348,13 @@ export class CityScene {
   }
 
   // 還在飛的警用直升機（自己的、別人的）機身中心：火箭追蹤、碰撞用
+  // 2D 瞄準時游標指得到的空中目標：警用直升機、自己這邊的直升機與小飛機（沒墜毀的）
+  private airTargets() {
+    const list = this.copterCenters().map((v) => ({ x: v.x, y: v.y, z: v.z }));
+    for (const a of [this.heli, this.plane]) if (a && a.wreck === null && a.state.y > 0.5) list.push({ x: a.state.x, y: a.state.y, z: a.state.z });
+    return list;
+  }
+
   private copterCenters() {
     const all = [this.copter?.wreck === null ? this.copter : null, ...[...this.peerPolice.values()].map((p) => (p.view.heli && !p.view.heli.wreck ? p.view.heli : null))];
     return all.filter((c) => !!c).map((c) => new THREE.Vector3(c.x, c.y + HELI_TOP / 2, c.z));
@@ -10297,7 +10319,7 @@ export class CityScene {
 
   // 走路鎖著游標、沒開選盤時，滑鼠鍵是攻擊與開鏡
   private aiming() {
-    return this.mode === 'walk' && this.look.isLocked && !this.wheel && !this.pingWheel;
+    return this.mode === 'walk' && (this.look.isLocked || this.pixelOn) && !this.wheel && !this.pingWheel; // 2D 不鎖游標也能打（S121 第 3 段）
   }
 
   // 左鍵按下就出手（拳頭、開槍；步槍按著連發），右鍵按著開狙擊鏡（setScope 會檢查手上是不是狙擊槍）（S35）
@@ -10318,7 +10340,7 @@ export class CityScene {
           if (this.aiming()) this.shoot('grenade', power);
         }
       } else if (down) this.attack();
-    } else if (button === 2) this.setScope(down);
+    } else if (button === 2 && !this.pixelOn) this.setScope(down); // 2D 沒有狙擊鏡（俯視看不出拉近）
   }
 
   // 手榴彈（S96）：按下開始蓄力、放開才投；條件與 shoot 的擋法一致，免得蓄了力卻投不出去
@@ -10390,11 +10412,33 @@ export class CityScene {
     this.pixel?.resize(w, h);
   }
 
+  // 2D 的特效（S121 第 3 段）：彈道、手榴彈、火箭、爆炸、煙、碎屑還是 3D 物件，用像素鏡頭疊畫在像素圖上面。
+  // 只畫標了 FX_LAYER 的（每格標一次，新產生的才不會漏）；畫的時候拿掉霧和天空，不然整片蓋成天空色
+  private renderFx(cam: THREE.Camera) {
+    const fx = [...this.tracers.map((t) => t.line), ...this.grenades.map((g) => g.obj), ...this.rockets.map((r) => r.obj), ...this.booms.map((b) => b.group), ...this.puffs.map((p) => p.mesh), ...this.bursts.map((b) => b.pts), this.hemi, this.sun];
+    if (fx.length === 2) return;
+    for (const o of fx) o.traverse((c) => c.layers.enable(FX_LAYER));
+    const { fog, background } = this.scene;
+    this.scene.fog = null;
+    this.scene.background = null;
+    cam.layers.set(FX_LAYER);
+    this.renderer.autoClear = false;
+    this.renderer.clearDepth();
+    this.renderer.render(this.scene, cam);
+    this.renderer.autoClear = true;
+    cam.layers.set(0);
+    this.scene.fog = fog;
+    this.scene.background = background;
+  }
+
   // 2D 要畫的人：自己（走路中、活著）與城裡的每個人；坐在車裡的（自己開、別人開、當乘客）不畫，畫車（pixelCars）
   private pixelChars(): PixelChar[] {
     const list: PixelChar[] = [];
     if (this.mode === 'walk' && this.dead === null && !this.flight && !this.inCar) list.push({ id: -1, x: this.eye.x, z: this.eye.z, avatar: this.avatarName });
     for (const [id, p] of this.peers) if (p.state.mode !== 'drive' && p.state.mode !== 'carride') list.push({ id, x: p.shown.x, z: p.shown.z, avatar: p.rigName });
+    // 城市居民、下了車的警察（第 3 段：打得到的都要看得到；倒地的不畫）。編號加大，不跟連線編號撞
+    for (const r of this.residents?.list ?? []) if (r.state !== 'down') list.push({ id: 1e6 + r.id, x: r.x, z: r.z, avatar: AVATARS[r.model % AVATARS.length]! });
+    for (const c of this.police.cops) if (c.state !== 'aboard' && c.state !== 'down') list.push({ id: 2e6 + c.id, x: c.x, z: c.z, avatar: null, char: COP_CHAR });
     return list;
   }
 
@@ -10515,6 +10559,7 @@ export class CityScene {
       const follow = this.mode === 'walk' ? this.eye : this.following ? (this.peers.get(this.following.id)?.shown ?? null) : null;
       this.pixel.frame(dt, this.pixelChars(), this.pixelCars(), follow, this.mode === 'walk', this.nightShown);
       this.renderer.render(this.pixel.scene, this.pixel.camera);
+      this.renderFx(this.pixel.camera);
       this.labels.render(this.scene, this.pixel.camera); // 招牌、名字、泡泡、標記照樣用 CSS2D，換鏡頭投影
     } else {
       this.renderer.render(this.scene, this.camera);

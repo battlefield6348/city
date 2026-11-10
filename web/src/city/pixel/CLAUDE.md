@@ -17,5 +17,7 @@
 - 貼圖一律 `NearestFilter`、不做 mipmap；鏡頭位置用 `snap()` 對齊整數像素
 - 2D 進城（Q）不能在同一個按鍵事件裡進：`CityScene.onKeyDown` 會把同一下 Q 當成回俯瞰。`chooseLanding` 先切 `choose`，下一格 `loop` 才 `enterWalk`
 - 車（第 2 段）：`CityScene.pixelCars()` 收車流（含自己開的、停著的、摩托車）、別人開的、自己與別人的警車，`PixelView.drawCars` 用 1×2 格的直式車圖（`grid.ts` 的 `CAR_SPRITES`／`carSprite`，車頭朝上），車頭方向 `snapHeading` 對齊 16 方向；警車用黃車乘紅藍交替的顏色當警燈、燒毀的乘深灰。坐在車裡的人（自己開、別人開、當乘客）不畫人
-- 第 3 段前 2D 還不能用武器（Tab、左鍵都要鎖游標，準心、武器標籤在 2D 也不顯示），見設計文件的分段
+- 武器（第 3 段）：`aiming()`、Tab 在 2D 不用鎖游標；`aimRay()` 在 2D 從胸口往游標打（`aim.ts` 的 `aimPoint`：游標指著直升機、飛機就瞄它，不然水平），手榴彈用 `lob` 落在游標、蓄力只決定最遠；2D 沒有狙擊鏡（右鍵不理）；游標在走路時是 crosshair，畫面中央的準心不畫
+- 特效：彈道、手榴彈、火箭、爆炸、煙、碎屑還是 3D 物件，`CityScene.renderFx` 每格標上 `FX_LAYER`，用像素鏡頭疊畫一層（畫的時候拿掉霧與天空，不然整片變天空色；燈也要標，不然 Lambert 材質全黑）
+- 人物也畫城市居民（編號 +1e6）與下了車的警察（+2e6，固定 `COP_CHAR`），倒地的不畫；別人的警察還沒畫
 - 用 swiftshader 測兩個視窗時，先把 A 切成 2D 再開 B：兩個 3D 一起跑，載入畫面會卡住不消失

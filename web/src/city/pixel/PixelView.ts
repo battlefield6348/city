@@ -9,7 +9,7 @@ const FOLLOW_TAU = 0.03; // 鏡頭跟人的平滑（秒）：約 0.1 秒內追�
 const WALK_FPS = 6;
 
 /** 2D 要畫的一個人：自己是 −1。 */
-export interface PixelChar { id: number; x: number; z: number; avatar: Avatar | null }
+export interface PixelChar { id: number; x: number; z: number; avatar: Avatar | null; char?: number } // char：直接指定第幾個像素人物（警察）
 
 /** 2D 要畫的一台車（第 2 段）：車流、自己開的、別人開的、警車。heading 同 3D（0 朝 +z）。 */
 export interface PixelCar { id: string; x: number; z: number; heading: number; variant: number; kind: 'car' | 'moto' | 'police'; burnt?: boolean }
@@ -221,7 +221,7 @@ export class PixelView {
       v.walkT = moving ? v.walkT + dt : 0;
       v.last = { x: c.x, z: c.z };
       const frame = moving ? ((1 + (Math.floor(v.walkT * WALK_FPS) % 2)) as 1 | 2) : 0;
-      const { tile, flip } = charTile(Math.max(0, AVATARS.indexOf(c.avatar ?? AVATARS[0])), v.face, frame);
+      const { tile, flip } = charTile(c.char ?? Math.max(0, AVATARS.indexOf(c.avatar ?? AVATARS[0])), v.face, frame);
       const tw = SHEET.tile / sheet.width;
       const u = (tile % SHEET.cols) * tw;
       const t = 1 - ((Math.floor(tile / SHEET.cols) + 1) * SHEET.tile) / sheet.height;
