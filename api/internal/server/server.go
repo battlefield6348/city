@@ -17,6 +17,7 @@ import (
 	"iini-city/api/internal/label"
 	"iini-city/api/internal/realtime"
 	"iini-city/api/internal/sprint"
+	"iini-city/api/internal/stats"
 	"iini-city/api/internal/user"
 )
 
@@ -52,6 +53,8 @@ func NewRouter(db *gorm.DB, cfg Config) *gin.Engine {
 	api.Use(hub.Middleware())
 	auth.Register(api, db)
 	user.Register(api.Group("/users", auth.Middleware(db), auth.RequireAdmin), db, auth.RevokeSessions)
+	// 統計頁（S120）只給管理員：成員之間的數字不公開
+	stats.Register(api.Group("/stats", auth.Middleware(db), auth.RequireAdmin), db)
 
 	authed := api.Group("", auth.Middleware(db), auth.RequireWriter)
 	user.RegisterDirectory(authed, db)

@@ -93,3 +93,14 @@ curl -s -X POST "$IINI_URL/api/issues" -H "Authorization: Bearer $IINI_TOKEN" -H
 部署紀錄補充：PUT deployments 可傳 `not_required: true` 搭配空 `environment_ids` 標示不需部署；不得同時指定環境。GET deployments 與 deployment-tracking 工單回傳 `not_required`。選取環境或送出 false 會取消不需部署。
 
 `GET /api/issues/deployment-tracking`：讀取所有未刪除 Epic 的部署總覽分區，回傳 `{key, summary, environments, issues}[]`；僅含各專案已完成的父工單，檢視者可讀，需登入。
+
+## 統計（只有管理員）
+
+S120 起。只有管理員在網頁登入後能看；API token（包括管理員的 token）一律回 403，跟其他管理動作一樣（`auth.RequireAdmin`）。
+
+| 端點 | 說明 |
+| --- | --- |
+| `GET /api/stats` | 統計總表。`?sprints=1,2,3` 指定統計期間的 Sprint（不給＝全部已開始的 Sprint）。回 `sprint_options`（可選的 Sprint，未開始的不列：`id`、`name`、`state`、`start_date`、`end_date`）、`epics`（專案完成度，目前狀態、不吃 `sprints`：`key`、`summary`、`status`，以及 Epic 底下 Story 層級工單的 `total`、`done`、`points`、`done_points`）、`members`（`id`、`name`、`role`、`active`；期間內的 `sprints` 參與 Sprint 數、`done_count`、`done_points`、`done_unestimated` 完成但沒估點的張數、`reported` 開單數；目前狀態的 `open_count`、`open_points` 手上工單） |
+| `GET /api/stats/members/:id` | 某位成員的明細，同樣吃 `?sprints=`：`done` 是期間內完成的工作項、`open` 是目前手上的，每筆有 `key`、`parent_key`（Sub-task 才有）、`summary`、`type`、`status`、`story_points`、`sprint_name` |
+
+算法：有 Sub-task 的工單算 Sub-task 的負責人（Sprint 用父工單的），沒拆的算工單本身；只記現在的負責人；完成只算排進期間內 Sprint 的工作項。

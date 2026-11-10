@@ -32,6 +32,8 @@ const router = createRouter({
     { path: '/city', name: 'city', component: () => import('@/views/CityView.vue'), meta: { bleed: true, writer: true } },
     { path: '/city/:key', name: 'city-issue', component: () => import('@/views/CityView.vue'), meta: { bleed: true, writer: true } },
     { path: '/members', name: 'members', component: () => import('@/views/MembersView.vue'), meta: { admin: true } },
+    // S120 統計頁（進度追蹤），只給管理員（API 也擋）
+    { path: '/stats', name: 'stats', component: () => import('@/views/StatsView.vue'), meta: { admin: true } },
     { path: '/tokens', name: 'tokens', component: () => import('@/views/TokensView.vue') },
     { path: '/deployments', name: 'deployments', component: () => import('@/views/DeploymentsView.vue') },
     { path: '/guide', name: 'guide', component: () => import('@/views/GuideView.vue') },

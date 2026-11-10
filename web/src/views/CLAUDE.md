@@ -115,3 +115,8 @@ S113：GuideView 的 journey／troubleshooting 新文章、部署導覽，以及
 - 畫面文字：狀態 Idea／In Review、類型 Epic／Sub-task、「工單」（含「新增工單」「N 張工單」「沒有符合的工單」；本文件舊段落的「單」「大型工作」「子任務」指的是同一件事）。BacklogView 等頁的開關叫「依 Epic 分區塊」「展開 Sub-task」。
 - `GuideView.vue` 新手教學只放三顆主按鈕「開始新手導覽／怎麼接單？／名詞解釋」，排序與部署的互動導覽收在「更多教學」下拉（使用者 2026-11-09：按鈕太多看不出重點；文章在目錄裡就有，不另放按鈕）。
 - S118：`GuideView.vue` 一篇文章可以有多支示範（`articleDemo` 陣列，`v-for` 依序顯示，`:key` 用示範 id）。
+
+### S120 統計頁
+
+- `StatsView.vue`（`/stats`，路由 `meta.admin`，導覽列「統計」只有 `auth.isAdmin` 看得到）：用途是進度追蹤，畫面文字一律用「進度追蹤」「統計期間」的中性說法（使用者 2026-11-10 要求，避免壓迫感）。外觀照部署追蹤（使用者要求風格一致）：`PageHeading`（右邊「資料怎麼算」按鈕開 `n-modal`）→ `FilterBar`（統計期間 Sprint 多選，空＝全部含進行中，不存偏好；只在「成員進度」頁籤出現，專案完成度是目前狀態不受期間影響）→ 可收合的區塊標題（同 `deployment-group-heading`）＋ `WorkTable`。成員表用 `SortHeader` 排序（預設依名字，`stats/memberStats` 的 `sortMembers`），點名字開 `n-drawer` 看算進去的工單（`detailSeq` 防舊回應；換期間時重查）；頁籤（`ViewOptions` 的 radio，同部署追蹤）：「專案進度」（預設：專案完成度 `NProgress`；「每個 Sprint 完成多少」使用者看過後拿掉，Sprint 的進度改放 Backlog 區塊標題）、「成員進度」（成員表）——先看專案再看成員（使用者 2026-11-10）。工單總覽（狀態／類型／優先度張數）使用者覺得沒必要，已拿掉。「資料怎麼算」寫明資料限制，改後端算法要一起改。
+- S120：`BacklogView.vue` 的 Sprint 區塊標題在「N 張 · X 點／已完成 Y 點（Z%）」左邊加 `NProgress` 進度條（`section-progress`，已完成點數 ÷ 總點數，沒有點數就不畫；Backlog 區塊沒有）。使用者要看 Sprint 進度，統計頁的「每個 Sprint 完成多少」改放這裡。
