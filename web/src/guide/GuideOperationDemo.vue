@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
-  NButton, NTag, NCard, NForm, NFormItem, NInput, NSelect, NCollapse, NCollapseItem,
+  NButton, NCheckbox, NTag, NCard, NForm, NFormItem, NInput, NSelect, NCollapse, NCollapseItem,
   NSpace, NEmpty, NSwitch, NRadioGroup, NRadioButton, useThemeVars
 } from 'naive-ui';
 import PageHeading from '@/components/PageHeading.vue';
@@ -58,10 +58,15 @@ const attachDemo = computed(() => props.demo === 'attachments');
 // The dialog opens on Story (the real default) and the demo picks Story too (team advice); from a parent it is preset to Sub-task.
 const formType = computed(() => subtask.value ? 'subtask' : 'story');
 // Which real page the list screen imitates; the browser address shows the same page name.
-const pageKind = computed(() => isSprint.value ? 'backlog' : props.demo === 'deployment' ? 'deployments' : 'issues');
+const deploymentDemo = computed(() => ['deployment', 'environment-management', 'deployment-batch'].includes(props.demo));
+const batchDemo = computed(() => props.demo === 'deployment-batch');
+const displayStep = computed(() => reacted.value || current.value.look ? current.value : definition.value.steps[Math.max(0, step.value - 1)]!);
+const envPanel = computed(() => displayStep.value.envPanel);
+const pickedRows = computed(() => displayStep.value.selectedRows ?? 0);
+const pageKind = computed(() => isSprint.value ? 'backlog' : deploymentDemo.value ? 'deployments' : 'issues');
 const pageTitle = computed(() => props.demo === 'board' ? '看板' : pageKind.value === 'backlog' ? 'Backlog' : pageKind.value === 'deployments' ? '部署追蹤' : '工單');
-const title = computed(() => props.demo === 'deployment' ? '改善手機結帳畫面' : subtask.value ? '確認會員操作步驟' : '整理會員操作說明');
-const rowStatus = computed(() => current.value.status ? statusID(current.value.status) : props.demo === 'deployment' || props.demo === 'finding' ? 'done' : 'todo');
+const title = computed(() => deploymentDemo.value ? '改善手機結帳畫面' : subtask.value ? '確認會員操作步驟' : '整理會員操作說明');
+const rowStatus = computed(() => current.value.status ? statusID(current.value.status) : deploymentDemo.value || props.demo === 'finding' ? 'done' : 'todo');
 // Reserve room for a later dropdown or dialog so the frame keeps one height for the whole demo.
 const hasForm = computed(() => definition.value.steps.some(item => item.screen === 'form'));
 const hasMenu = computed(() => definition.value.steps.some(item => item.menu));
@@ -73,7 +78,7 @@ function pageOf(screen: string) { return screen === 'board' ? 'board' : screen =
 const boardCard = computed(() => statusID(current.value.status || 'To Do'));
 const BOARD_OTHERS = [{ key: '範例-003', title: '更新說明截圖', status: 'todo', person: '合作夥伴（範例）', points: 1 }, { key: '範例-002', title: '確認操作步驟', status: 'done', person: '合作夥伴（範例）', points: 2 }];
 const stageClass = computed(() => ({
-  'demo-stage--modal': hasForm.value,
+  'demo-stage--modal': hasForm.value || props.demo === 'environment-management',
   'demo-stage--menu': hasMenu.value,
   'demo-stage--sprint': isSprint.value,
   'demo-stage--dragging': current.value.dragging,
@@ -103,6 +108,7 @@ const columns = computed(() => matrixView.value
     ]
   : pageKind.value === 'deployments'
   ? [
+      ...(batchDemo.value ? [{ key: 'pick', title: '', width: '36px' }] : []),
       { key: 'key', title: '單號', width: '85px' },
       { key: 'type', title: '類型', width: '74px' },
       { key: 'summary', title: '標題', width: 'minmax(160px, 1fr)' },
@@ -141,6 +147,7 @@ function envChecked(key: string, env: string) {
 }
 function listRows() {
   if (matrixView.value) return current.value.project ? ['範例-001', '範例-004'] : [];
+  if (batchDemo.value) return ['範例-001', '範例-004'];
   if (props.demo === 'drag-order') return current.value.reordered ? ['範例-002', '範例-001', '範例-003'] : ['範例-001', '範例-002', '範例-003'];
   const empty = props.demo === 'create' && !current.value.saved || props.demo === 'finding' && !includeDone.value;
   return empty ? [] : ['範例-001'];
@@ -185,7 +192,7 @@ const TYPING_MAX_MS = 4000;
 const typedLength = ref<number | null>(null);
 let typingTimer: ReturnType<typeof setTimeout> | undefined;
 function typingTotal() {
-  const texts = { title: title.value, content: description, comment: current.value.comment ?? '', query: current.value.query ?? '' };
+  const texts = { title: title.value, content: description, comment: current.value.comment ?? '', query: current.value.query ?? '', 'env-name': current.value.envName ?? '', 'env-url': current.value.envUrl ?? '' };
   return current.value.typing ? texts[current.value.typing].length : 0;
 }
 function charMs(total: number) { return Math.min(CHAR_MS, TYPING_MAX_MS / total); }
@@ -222,7 +229,7 @@ function relativeTo(frame: DOMRect, el: Element) {
 }
 // remeasure: only follow a size change (pointer, menu, ghost positions); no new click.
 async function locate(remeasure = false) {
-  const request = ++sequence;
+  const request = remeasure ? sequence : ++sequence;
   await nextTick();
   if (request !== sequence || !stage.value) return;
   const frame = stage.value.getBoundingClientRect();
@@ -232,7 +239,7 @@ async function locate(remeasure = false) {
     const field = current.value.screen === 'form' ? anchor?.querySelector('.n-base-selection') ?? anchor : anchor;
     if (field) {
       const r = relativeTo(frame, field);
-      const width = current.value.screen === 'form' ? r.width : 184;
+      const width = current.value.screen === 'form' ? r.width : current.value.menu.parent ? 368 : 184;
       menuPosition.value = { x: Math.min(r.left, frame.width - width - 6), y: r.bottom + 4, width };
     }
     await nextTick();
@@ -300,6 +307,8 @@ function enterStep() {
   startTyping();
 }
 watch(step, () => { enterStep(); void locate(); });
+// 勾選後工具列會把表格往下推，即使外框高度不變也要重定位游標。
+watch(displayStep, () => { void locate(true); }, { flush: 'post' });
 // Switching demos remounts this component (GuideView keys it by demo), so there is no demo watcher.
 // The frame's width follows the window; re-measure so the pointer, menu and ghost stay on their targets.
 let resize: ResizeObserver | undefined;
@@ -469,9 +478,12 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
                 <span v-if="needsProject">先選擇專案，再查看環境對照表。</span>
                 <span v-else-if="pageKind === 'deployments'">共 {{ totalRows }} 張已完成工單<template v-if="!current.project">，依專案分區</template></span>
                 <span v-else>共 {{ totalRows }} 張<template v-if="demo === 'finding' && !includeDone"> · <span class="demo-accent">已隱藏 1 張已完成</span></template></span>
-                <template v-if="pageKind !== 'deployments'" #actions>
+                <template #actions>
+                  <span v-if="pageKind === 'deployments'" data-demo-target="manage-environments" :title="!current.project ? '請先選擇專案' : undefined"><n-button type="primary" :disabled="!current.project">管理部署環境</n-button></span>
+                  <template v-else>
                   <span data-demo-target="create"><n-button type="primary">新增工單</n-button></span>
                   <n-button v-if="pageKind === 'backlog'">建立 Sprint</n-button>
+                  </template>
                 </template>
               </page-heading>
               <filter-bar>
@@ -523,9 +535,13 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
                   <span class="demo-muted demo-section-stats">{{ sectionStats(section) }}</span>
                   <n-button v-if="section.key === 'sprint'" size="small">結束 Sprint</n-button>
                 </div>
+                <div v-if="batchDemo && pickedRows" class="demo-batch-toolbar"><span>已勾選 {{ pickedRows }} 張</span><n-button type="primary" size="small" data-demo-target="batch-action">批次改環境</n-button><n-button size="small" quaternary>取消勾選</n-button></div>
                 <work-table :columns="columns" :rows="section.rows" :min-width="pageKind === 'deployments' ? 620 : 760" :empty="isSprint ? '尚未安排工單' : '目前沒有符合的工單'" :data-demo-table="section.key">
+                  <template #header="{ column }"><span v-if="column.key === 'pick'" data-demo-target="pick-all"><n-checkbox :checked="pickedRows === 2" :indeterminate="pickedRows === 1" /></span><span v-else>{{ column.title }}</span></template>
                   <template #cell="{ column, row }">
-                    <span v-if="column.key === 'key'" class="demo-key" :data-demo-target="keyTarget(row.key)">{{ row.key }}</span>
+                    <span v-if="column.key === 'pick' && row.key === '範例-001'" data-demo-target="pick-first"><n-checkbox :checked="pickedRows >= 1" /></span>
+                    <span v-else-if="column.key === 'pick'" data-demo-target="pick-second"><n-checkbox :checked="pickedRows >= 2" /></span>
+                    <span v-else-if="column.key === 'key'" class="demo-key" :data-demo-target="keyTarget(row.key)">{{ row.key }}</span>
                     <issue-type-tag v-else-if="column.key === 'type'" type="story" />
                     <span v-else-if="column.key === 'summary'" data-demo-target="result">{{ rowTitle(row.key) }}</span>
                     <span v-else-if="column.key === 'priority'" class="demo-trigger"><priority-tag priority="medium" /><span class="demo-muted">⌄</span></span>
@@ -539,6 +555,7 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
                       <span v-else-if="row.key === '範例-001'" class="demo-muted" data-demo-target="matrix-empty">—</span>
                       <span v-else class="demo-muted">—</span>
                     </span>
+                    <span v-else-if="column.key === 'environment' && batchDemo" data-demo-target="batch-result"><template v-if="(displayStep.batchResult ?? '正式站').includes('站')"><n-tag v-for="env in (displayStep.batchResult ?? '正式站').split('、')" :key="env" size="small">{{ env }}</n-tag></template><span v-else :style="{ color: displayStep.batchResult === '尚未選擇' ? theme.warningColor : theme.textColor3 }">{{ displayStep.batchResult }}</span></span>
                     <span v-else-if="column.key === 'environment'" class="demo-trigger" :class="fieldClass('environment')" data-demo-target="environment">
                       <n-tag v-if="current.environment" size="small">{{ current.environment }}</n-tag>
                       <span v-else :style="{ color: theme.warningColor }">尚未選擇</span>
@@ -549,6 +566,22 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
                 </work-table>
               </template>
             </template>
+          </div>
+          <div v-if="envPanel" class="demo-env-drawer">
+            <div class="demo-env-heading"><strong>部署環境</strong><span data-demo-target="env-close">×</span></div>
+            <div class="demo-env-actions"><n-button size="small" data-demo-target="env-create">新增環境</n-button></div>
+            <div v-if="displayStep.envSaved" class="demo-env-row"><strong>{{ displayStep.envName || '測試站' }}</strong><span class="demo-accent">{{ displayStep.envUrl || '未填網址' }}</span><n-button size="tiny" quaternary data-demo-target="env-edit">編輯</n-button><n-button size="tiny" quaternary data-demo-target="env-delete">刪除</n-button></div>
+            <n-empty v-else description="沒有部署環境" size="small" />
+            <div v-if="envPanel === 'confirm'" class="demo-env-confirm">確定刪除「測試站」？已有部署紀錄的環境會保留。<n-space justify="end"><n-button size="small">取消</n-button><n-button size="small" type="primary" data-demo-target="env-confirm">確定</n-button></n-space></div>
+          </div>
+          <div v-if="envPanel === 'create' || envPanel === 'edit'" class="demo-modal-mask">
+            <n-card :title="envPanel === 'edit' ? '編輯部署環境' : '新增部署環境'" class="demo-window" style="max-width: 440px">
+              <n-form>
+                <n-form-item label="環境名稱"><n-input :value="typed('env-name', current.envName || '')" placeholder="例如：測試站、正式站" data-demo-target="env-name" :class="fieldClass('env-name')" /></n-form-item>
+                <n-form-item label="網址（選填）"><n-input :value="typed('env-url', current.envUrl || '')" placeholder="https://test.example.com" data-demo-target="env-url" :class="fieldClass('env-url')" /></n-form-item>
+                <n-space justify="end"><n-button size="small">取消</n-button><n-button size="small" data-demo-target="env-save">{{ envPanel === 'edit' ? '儲存' : '新增' }}</n-button></n-space>
+              </n-form>
+            </n-card>
           </div>
           <div v-if="current.screen === 'form'" class="demo-modal-mask">
             <n-card :title="subtask ? '新增工單（範例-001 底下）' : '新增工單'" closable class="demo-window">
@@ -573,8 +606,9 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
               </n-form>
             </n-card>
           </div>
-          <div v-if="current.menu && menuOpen" class="demo-menu" :style="{ left: `${menuPosition.x}px`, top: `${menuPosition.y}px`, width: `${menuPosition.width}px` }">
-            <div
+          <div v-if="current.menu && menuOpen" class="demo-menu" :class="{ 'demo-menu--nested': current.menu.parent }" :style="{ left: `${menuPosition.x}px`, top: `${menuPosition.y}px`, width: `${menuPosition.width}px` }">
+            <div v-if="current.menu.parent" class="demo-menu-parent"><div v-for="name in ['加上環境', '移除環境', '設為不需部署', '取消不需部署']" :key="name" class="demo-menu-option" :class="{ 'demo-option-active': name === current.menu.parent }">{{ name }}<span v-if="name.endsWith('環境')"> ›</span></div></div>
+            <div class="demo-menu-choices"><div
               v-for="name in current.menu.options"
               :key="name"
               class="demo-menu-option"
@@ -584,7 +618,7 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
               <status-tag v-if="demo === 'progress'" :status="statusID(name)" />
               <n-tag v-else-if="current.menu.anchor === 'environment'" size="small">{{ name }}</n-tag>
               <span v-else>{{ name }}</span>
-            </div>
+            </div></div>
           </div>
           <!-- 看板拖曳：抓起的卡片跟著游標，原位留半透明 -->
           <div v-if="current.dragging && current.screen === 'board' && visiblePointer" class="demo-board-card demo-board-ghost" :style="{ transform: `translate(${pointer.x - 30}px, ${pointer.y - 18}px)` }">
@@ -707,4 +741,25 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
 .demo-screen { animation: demo-screen-in 300ms ease-out; }
 @keyframes demo-screen-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .demo-pointer, .demo-drag-ghost, .demo-carried-file, .demo-board-ghost { transition: none; } .demo-screen { animation: none; } }
+</style>
+
+<style scoped>
+.demo-env-drawer { position: absolute; inset: 0 0 0 auto; width: min(480px, 90%); padding: 22px; box-sizing: border-box; background: var(--iini-card); box-shadow: -8px 0 28px #0002; z-index: 2; }
+.demo-env-heading { display: flex; justify-content: space-between; padding-bottom: 20px; font-size: 18px; }
+.demo-env-actions { display: flex; justify-content: flex-end; margin-bottom: 20px; }
+.demo-env-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 12px; }
+.demo-env-row > span { flex: 1; min-width: 140px; overflow-wrap: anywhere; }
+.demo-env-confirm { margin-top: 15px; padding: 16px; border: 1px solid var(--iini-border); border-radius: 6px; font-size: 13px; }
+.demo-env-confirm .n-space { margin-top: 12px; }
+.demo-batch-toolbar { display: flex; align-items: center; gap: 12px; margin: 12px 0; font-size: 13px; }
+</style>
+
+<style scoped>
+.demo-modal-mask { z-index: 3; }
+.demo-pointer { z-index: 4; }
+</style>
+
+<style scoped>
+.demo-menu--nested { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.demo-menu--nested .demo-menu-choices { border-left: 1px solid var(--iini-border); padding-left: 4px; }
 </style>

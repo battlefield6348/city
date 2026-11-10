@@ -169,7 +169,7 @@ describe('操作示範的步驟資料', () => {
   });
 
   it('打字的步驟在要打的那一格上，而且有字可打', () => {
-    const field = { title: 'title', content: 'content', comment: 'comment', query: 'search' } as const;
+    const field = { title: 'title', content: 'content', comment: 'comment', query: 'search', 'env-name': 'env-name', 'env-url': 'env-url' } as const;
     for (const { at, step } of steps) {
       if (!step.typing) continue;
       expect(step.target, at).toBe(field[step.typing]);

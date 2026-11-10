@@ -1,4 +1,4 @@
-export type OperationDemoID = 'board' | 'pickup' | 'create' | 'description' | 'progress' | 'subtasks' | 'finding' | 'sprint' | 'deployment' | 'drag-order' | 'drag-sprint' | 'attachments';
+export type OperationDemoID = 'board' | 'pickup' | 'create' | 'description' | 'progress' | 'subtasks' | 'finding' | 'sprint' | 'deployment' | 'environment-management' | 'deployment-batch' | 'drag-order' | 'drag-sprint' | 'attachments';
 export interface DemoStep {
   caption: string;
   screen: 'list' | 'form' | 'detail' | 'editor' | 'children' | 'board';
@@ -14,9 +14,15 @@ export interface DemoStep {
   includeDone?: boolean;
   sprint?: string;
   environment?: string;
-  menu?: { anchor: string; options: string[]; choice: string };
+  menu?: { anchor: string; options: string[]; choice: string; parent?: string };
   /** This step types into the field character by character. */
-  typing?: 'title' | 'content' | 'comment' | 'query';
+  typing?: 'title' | 'content' | 'comment' | 'query' | 'env-name' | 'env-url';
+  envPanel?: 'list' | 'create' | 'edit' | 'confirm';
+  envName?: string;
+  envUrl?: string;
+  envSaved?: boolean;
+  selectedRows?: number;
+  batchResult?: string;
   /** Form dropdowns already chosen in this step (before that they show the dialog's default). （類型固定 Story，只需記父層）*/
   picked?: 'parent'[];
   /** Only looking at the result: the pointer moves there without a click. */
@@ -127,6 +133,44 @@ export const operationDemos: Record<OperationDemoID, OperationDemo> = {
     { screen: 'detail', target: 'pasted-image', filled: true, paste: 'done', attachments: WITH_PASTED, look: true, caption: '儲存後，描述裡直接顯示截圖。' },
     { screen: 'detail', target: 'comment', filled: true, paste: 'done', attachments: WITH_PASTED, look: true, caption: '留言也一樣：在留言框貼上或拖進圖片、檔案，送出後就會顯示。' }
   ] },
+  'environment-management': { title: '示範：新增、編輯和刪除部署環境', steps: [
+    { screen: 'list', target: 'manage-environments', look: true, caption: '右上角一直有「管理部署環境」。還沒選專案時不能按，提示你先選專案。' },
+    { screen: 'list', target: 'project', menu: PROJECT_MENU, caption: '先點開專案選單。' },
+    { screen: 'list', target: 'menu-choice', menu: PROJECT_MENU, caption: '選擇要設定的專案。每個專案有自己的環境。' },
+    { screen: 'list', target: 'manage-environments', project: true, envPanel: 'list', caption: '選好專案後，按綠色的「管理部署環境」，打開右側面板。' },
+    { screen: 'list', target: 'env-create', project: true, envPanel: 'create', caption: '按「新增環境」。' },
+    { screen: 'list', target: 'env-name', project: true, envPanel: 'create', envName: '測試站', typing: 'env-name', caption: '填環境名稱，例如「測試站」。同一專案內名稱不能重複。' },
+    { screen: 'list', target: 'env-url', project: true, envPanel: 'create', envName: '測試站', envUrl: 'https://test.example.com', typing: 'env-url', caption: '網址可以不填；有填時請使用完整的 http 或 https 網址。' },
+    { screen: 'list', target: 'env-save', project: true, envPanel: 'list', envName: '測試站', envUrl: 'https://test.example.com', envSaved: true, caption: '按「新增」，環境就存進這個專案。其他有編輯權限的人也能使用。' },
+    { screen: 'list', target: 'env-edit', project: true, envPanel: 'edit', envName: '測試站', envUrl: 'https://test.example.com', envSaved: true, caption: '需要改名稱或網址時，按該列的「編輯」。' },
+    { screen: 'list', target: 'env-url', project: true, envPanel: 'edit', envName: '測試站', envUrl: 'https://staging.example.com', envSaved: true, typing: 'env-url', caption: '這裡示範修改網址。' },
+    { screen: 'list', target: 'env-save', project: true, envPanel: 'list', envName: '測試站', envUrl: 'https://staging.example.com', envSaved: true, caption: '按「儲存」完成修改。' },
+    { screen: 'list', target: 'env-delete', project: true, envPanel: 'confirm', envName: '測試站', envUrl: 'https://staging.example.com', envSaved: true, caption: '不用的環境可按「刪除」，系統會先請你確認。已有部署紀錄的環境不能刪除，可改名稱或網址。' },
+    { screen: 'list', target: 'env-confirm', project: true, envPanel: 'list', envSaved: false, caption: '確認後才刪除。本例尚無部署紀錄，所以可以刪除；只是示範，不會修改真實資料。' },
+    { screen: 'list', target: 'env-close', project: true, caption: '環境清單已更新，按右上角 × 關閉面板，回到工單總覽。' },
+    { screen: 'list', target: 'result', project: true, look: true, caption: '回到工單總覽後，就能為完成的工單記錄部署環境。管理員和一般成員可以管理環境，檢視者只能查看；Epic 詳情也有相同的管理區。' }
+  ] },
+  'deployment-batch': { title: '示範：批次修改部署環境', steps: [
+    { screen: 'list', target: 'pick-first', project: true, selectedRows: 1, caption: '在「工單總覽」勾選第一張工單。' },
+    { screen: 'list', target: 'pick-second', project: true, selectedRows: 2, caption: '再勾同一專案的另一張工單。表頭核取方塊可以一次勾選這一頁。' },
+    { screen: 'list', target: 'batch-action', project: true, selectedRows: 2, menu: { anchor: 'batch-action', options: ['加上環境 ›', '移除環境 ›', '設為不需部署', '取消不需部署'], choice: '加上環境 ›' }, caption: '按「批次改環境」。一次最多 200 張，只處理這個專案、目前篩選看得到的勾選。' },
+    { screen: 'list', target: 'menu-choice', project: true, selectedRows: 2, menu: { anchor: 'batch-action', options: ['加上環境 ›', '移除環境 ›', '設為不需部署', '取消不需部署'], choice: '加上環境 ›' }, caption: '選「加上環境」，展開環境清單。' },
+    { screen: 'list', target: 'menu-choice', project: true, selectedRows: 2, menu: { anchor: 'batch-action', options: ['測試站', '正式站'], choice: '測試站', parent: '加上環境' }, caption: '選「測試站」，兩張工單都會加上測試站，原本其他環境會保留。若原本是不需部署，會取消該標記。' },
+    { screen: 'list', target: 'batch-result', project: true, selectedRows: 0, batchResult: '測試站、正式站', look: true, caption: '兩張工單已記錄測試站，原有的正式站保留；成功後清除這次的勾選。' },
+    { screen: 'list', target: 'pick-all', project: true, selectedRows: 2, batchResult: '測試站、正式站', caption: '再用表頭勾選這一頁，示範移除環境。' },
+    { screen: 'list', target: 'batch-action', project: true, selectedRows: 2, batchResult: '測試站、正式站', menu: { anchor: 'batch-action', options: ['加上環境 ›', '移除環境 ›', '設為不需部署', '取消不需部署'], choice: '移除環境 ›' }, caption: '點「批次改環境」。' },
+    { screen: 'list', target: 'menu-choice', project: true, selectedRows: 2, batchResult: '測試站、正式站', menu: { anchor: 'batch-action', options: ['加上環境 ›', '移除環境 ›', '設為不需部署', '取消不需部署'], choice: '移除環境 ›' }, caption: '選「移除環境」。' },
+    { screen: 'list', target: 'menu-choice', project: true, selectedRows: 2, batchResult: '測試站、正式站', menu: { anchor: 'batch-action', options: ['測試站', '正式站'], choice: '測試站', parent: '移除環境' }, caption: '選要移除的「測試站」，其他環境不受影響。' },
+    { screen: 'list', target: 'batch-result', project: true, batchResult: '正式站', look: true, caption: '兩張工單只保留正式站；移除環境不會自動改成不需部署。' },
+    { screen: 'list', target: 'pick-all', project: true, selectedRows: 2, batchResult: '正式站', caption: '如果確認整批工作都不用部署，重新勾選。' },
+    { screen: 'list', target: 'batch-action', project: true, selectedRows: 2, batchResult: '正式站', menu: { anchor: 'batch-action', options: ['加上環境 ›', '移除環境 ›', '設為不需部署', '取消不需部署'], choice: '設為不需部署' }, caption: '點「批次改環境」。' },
+    { screen: 'list', target: 'menu-choice', project: true, selectedRows: 2, batchResult: '正式站', menu: { anchor: 'batch-action', options: ['加上環境 ›', '移除環境 ›', '設為不需部署', '取消不需部署'], choice: '設為不需部署' }, caption: '選「設為不需部署」，會清掉所勾工單的所有環境紀錄。' },
+    { screen: 'list', target: 'batch-result', project: true, batchResult: '不需部署', look: true, caption: '兩張工單都顯示「不需部署」。' },
+    { screen: 'list', target: 'pick-all', project: true, selectedRows: 2, batchResult: '不需部署', caption: '若之後又需要部署，可重新勾選這些工單。' },
+    { screen: 'list', target: 'batch-action', project: true, selectedRows: 2, batchResult: '不需部署', menu: { anchor: 'batch-action', options: ['加上環境 ›', '移除環境 ›', '設為不需部署', '取消不需部署'], choice: '取消不需部署' }, caption: '點「批次改環境」。' },
+    { screen: 'list', target: 'menu-choice', project: true, selectedRows: 2, batchResult: '不需部署', menu: { anchor: 'batch-action', options: ['加上環境 ›', '移除環境 ›', '設為不需部署', '取消不需部署'], choice: '取消不需部署' }, caption: '選「取消不需部署」。' },
+    { screen: 'list', target: 'batch-result', project: true, batchResult: '尚未選擇', look: true, caption: '回到「尚未選擇」，不會復原先前清掉的環境；實際部署後再加上正確環境。這些操作都只是記錄，不會執行部署。' }
+  ] },
   deployment: { title: '示範：記錄部署環境、看環境對照表', steps: [
     { screen: 'list', target: 'environment', look: true, caption: '先找到一張已完成的工單。' },
     { screen: 'list', target: 'environment', menu: ENVIRONMENT_MENU, caption: '點開工單的部署環境選單。' },
@@ -150,7 +194,7 @@ export const articleDemo: Partial<Record<string, OperationDemoID[]>> = {
   'sprint-assignment': ['sprint'],
   'personal-order': ['drag-order'],
   'sprint-move': ['drag-sprint'],
-  deployment: ['deployment'],
+  deployment: ['environment-management', 'deployment', 'deployment-batch'],
   attachments: ['attachments']
 };
 

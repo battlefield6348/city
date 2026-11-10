@@ -28,6 +28,8 @@ export const backlogSortingSteps: TourStep[] = [
 export const deploymentSteps: TourStep[] = [
   { id: 'deployment-overview', route: '/deployments?view=list', target: '[data-tour="deployments"]', title: '先看哪些工作已完成', text: '「工單總覽」整理各專案已完成的工單。Sub-task 不另外記錄部署，還沒完成或沒有歸到專案的工單不會出現在這裡。' },
   { id: 'deployment-project', route: '/deployments?view=list', target: '.deployment-project', title: '依專案與條件找工作', text: '未選專案時，總覽依專案分區。選定專案後可看環境對照表；每個專案的環境各自設定。也能用類型、負責人或「尚未選擇」「不需部署」縮小範圍。' },
+  { id: 'deployment-environments', route: '/deployments?view=list', target: '[data-tour="deployments"]', title: '先選專案，再管理部署環境', text: '右上角綠色「管理部署環境」一直顯示；未選專案時停用，滑過會提示先選專案。選好後可在右側面板新增環境，或編輯名稱和網址；已有部署紀錄的環境不能刪除。', roles: ['admin', 'member'] },
+  { id: 'deployment-batch', route: '/deployments?view=list', target: '[data-tour="deployments"]', title: '多張工單一起改環境', text: '在工單總覽勾選同一專案的工單，再按「批次改環境」。可加上／移除環境、設為／取消不需部署，一次最多 200 張。表頭只勾選這一頁，篩選看不到的勾選不會送出；成功後清除這次勾選。', roles: ['admin', 'member'] },
   { id: 'deployment-practice', route: '/deployments?view=list', target: '[data-tour="deployments"]', title: '試著記錄完成後的結果', text: '正式操作時，在工單總覽或工單詳情選部署環境。現在先練習選測試站，再改選不需部署，看看兩者的差別；這不會修改真實工單。', practice: 'deployment', roles: ['admin', 'member'] },
   { id: 'deployment-read-only', route: '/deployments?view=list', target: '[data-tour="deployments"]', title: '檢視部署紀錄', text: '你目前是檢視者，可以查看環境、部署勾號及不需部署紀錄。新增環境及更新紀錄需要編輯權限。', roles: ['viewer'] },
   { id: 'deployment-matrix', route: '/deployments?view=list', target: '[aria-label="部署追蹤檢視方式"]', title: '對照表用來查，不會執行部署', text: '先選專案，再切換環境對照表。每列是工單、每欄是環境，勾號表示已有紀錄。對照表只能查看；沒有勾號也可能是尚未補紀錄。' },
