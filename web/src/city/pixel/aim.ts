@@ -4,7 +4,7 @@ import { shown } from './grid';
 type P3 = { x: number; y: number; z: number };
 
 /** 2D 打得到的一個目標：at 是要打的那一點（世界座標），kind 決定它在畫面上的圖有多大。 */
-export interface AimTarget { at: P3; kind: 'person' | 'car' | 'air'; ground?: number } // ground：人、車腳下的高度（站在高架上要往北畫）
+export interface AimTarget { at: P3; kind: 'person' | 'car' | 'air'; ground?: number } // ground：畫出來的高度（grid 的 pixelY；人車是腳下、飛機是本體），沒給是 0
 
 // 圖在地面座標上蓋住的範圍（相對「腳下／中心」；斜俯視再整個照高度往北、往東挪，見 grid 的 shown）：
 // 人的圖腳踩在位置上、身體往北一格；車、飛機以中心為準
@@ -15,7 +15,7 @@ export function targetAt(cursor: { x: number; z: number }, list: AimTarget[]): A
   let best: AimTarget | null = null;
   for (const t of list) {
     const b = BOX[t.kind];
-    const p = shown(t.at, t.kind === 'air' ? t.at.y : (t.ground ?? 0));
+    const p = shown(t.at, t.ground ?? 0);
     if (Math.abs(cursor.x - p.x) > b.w || cursor.z < p.z - b.n || cursor.z > p.z + b.s) continue;
     if (!best || t.at.z > best.at.z) best = t;
   }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Building } from '../layout';
-import { buildingAt, buildingHeight, carSprite, snapHeading, CAR_SPRITES, charTile, facing, snap, stepZoom, OBLIQUE, ROOFS, ROOF_OF, PX } from './grid';
+import { buildingAt, buildingHeight, pixelY, drawnHeight, carSprite, snapHeading, CAR_SPRITES, charTile, facing, snap, stepZoom, OBLIQUE, ROOFS, ROOF_OF, PX } from './grid';
 
 const b = (key: string, x: number, z: number, size = 2): Building => ({
   key, x, z, size, summary: '', type: 'task', status: 'todo', stage: 'lot', districtKey: null, floors: 0, builtFloors: 0, assignee: null
@@ -87,6 +87,15 @@ describe('buildingHeight', () => {
     const h4 = buildingHeight({ ...b('A', 0, 0), floors: 4 });
     expect(h50 / h4).toBeGreaterThan(2.5);
     expect(h50 / h4).toBeLessThan(4);
+  });
+});
+
+describe('pixelY', () => {
+  it('地形照真實高度，高出地形的部分才壓縮', () => {
+    expect(pixelY(12, 12)).toBe(12); // 山路上的車
+    expect(pixelY(12, 13)).toBeCloseTo(13); // 地形上一點點（跳起來）
+    expect(pixelY(0, 40)).toBeCloseTo(drawnHeight(40)); // 城裡 50 層屋頂
+    expect(pixelY(10, 50)).toBeCloseTo(10 + drawnHeight(40));
   });
 });
 

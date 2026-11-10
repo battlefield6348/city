@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Building, CityLayout } from '../layout';
 import { AVATARS, type Avatar } from '../avatars';
 import { bakeBuildings, bakeGlow, bakeGround, type BakeArea, type BuildingSprite } from './bake';
-import { OBLIQUE, PX, drawnHeight, SHEET, WALK_MIN_ZOOM, ZOOMS, buildingBox, carSprite, charTile, facing, shown, snap, snapHeading, stepZoom, type Facing } from './grid';
+import { OBLIQUE, PX, SHEET, WALK_MIN_ZOOM, ZOOMS, buildingBox, carSprite, charTile, facing, shown, snap, snapHeading, stepZoom, type Facing } from './grid';
 
 const SHEET_URL = '/sprites/kenney-rpg-urban/tilemap_packed.png';
 const FOLLOW_TAU = 0.03; // 鏡頭跟人的平滑（秒）：約 0.1 秒內追上，不會拖著跑
@@ -13,7 +13,7 @@ const DIMMED_OPACITY = 0.3; // 篩選掉的建築
 const SEE_THROUGH = 0.35; // 擋住自己的建築變多透明（使用者選）
 const GHOST_OPACITY = 0.55; // 被建築擋住的人、車在建築上畫的剪影
 
-/** 2D 要畫的一個人：自己是 −1。y 是腳下高度（站在高架上、跳起來會往上畫）；shade 是在高架底下。 */
+/** 2D 要畫的一個人：自己是 −1。y 是畫的腳下高度（CityScene.pixelY：地形照實、高出的壓縮）；shade 是在高架底下。 */
 export interface PixelChar { id: number; x: number; y?: number; z: number; avatar: Avatar | null; char?: number; shade?: boolean } // char：直接指定第幾個像素人物（警察）
 
 /** 2D 要畫的一台車（第 2 段）：車流、自己開的、別人開的、警車。heading 同 3D（0 朝 +z）。 */
@@ -289,7 +289,7 @@ export class PixelView {
       const [w, len] = CAR_SIZE[c.kind];
       v.mesh.scale.set(w, 1, len);
       v.mesh.rotation.y = snapHeading(c.heading) + Math.PI; // 圖的車頭朝上（−z），heading 0 朝 +z
-      v.mesh.position.set(c.x, drawnHeight(c.y ?? 0), c.z); // 高度照建築一樣壓縮
+      v.mesh.position.set(c.x, c.y ?? 0, c.z); // y 已經是畫的高度（CityScene.pixelY）
       v.mesh.renderOrder = sortOrder(c.z);
       const color = (v.mesh.material as THREE.MeshBasicMaterial).color;
       if (c.burnt) color.set('#3a3a3a');
@@ -336,7 +336,7 @@ export class PixelView {
       const t = 1 - ((Math.floor(tile / SHEET.cols) + 1) * SHEET.tile) / sheet.height;
       v.tex.repeat.set(flip ? -tw : tw, SHEET.tile / sheet.height);
       v.tex.offset.set(flip ? u + tw : u, t);
-      v.mesh.position.set(c.x, drawnHeight(c.y ?? 0), c.z - 0.5); // 腳踩在人的位置：圖往北（畫面上方）挪半格；高度照建築一樣壓縮
+      v.mesh.position.set(c.x, c.y ?? 0, c.z - 0.5); // 腳踩在人的位置：圖往北（畫面上方）挪半格；y 已經是畫的高度
       v.mesh.renderOrder = sortOrder(c.z);
       (v.mesh.material as THREE.MeshBasicMaterial).color.setScalar((c.shade ? SHADE : 1) * tone);
       this.placeGhost(v.ghost, v.mesh, shown({ x: c.x, z: c.z - 0.4 }, c.y ?? 0), c.z); // 看身體中間那一點

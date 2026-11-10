@@ -2,13 +2,13 @@ import { disposeGondolaKit, gondolaKit, GondolaModel, type GondolaKit } from './
 import { boardAt, CABIN, cabinAt, cabinStep, DOOR_PASS, fenceAt, fenceOut, fromCabin, gondolaFor, openCabinAt, toCabin, type CabinPoint, type Gondola } from './gondola';
 import { mountainVehicle } from './mountainVehicles';
 import { KR, paintSubRoad } from './subRoadModel';
-import { keepOnMountain, mountainPaved } from './mountain';
+import { mountainPaved } from './mountain';
 import { mountainLanding, leisureFor, canInteractLeisure, insideBox, leisureAt, leisureHeight, inSpringWater, springBlocked, SPRING, type LeisureLayout, type LeisureKind } from './leisure';
 import { LeisureModel } from './leisureModel';
 import { grenadeLaunch, grenadePower } from './grenadeCharge';
 import { SkyBodies } from './skyBodies';
 import { PixelView, type PixelCar, type PixelChar } from './pixel/PixelView';
-import { buildingAt, drawnHeight } from './pixel/grid';
+import { buildingAt, pixelY } from './pixel/grid';
 import { aimPoint, lob, type AimTarget } from './pixel/aim';
 import { bambooGeometry } from './vegetation';
 import * as THREE from 'three';
@@ -5776,8 +5776,7 @@ export class CityScene {
       return slide ?? { x: prev.x, z: prev.z };
     }
     if (this.leisure && prev && insideBox(this.leisure.mountain, prev) && !insideBox(this.leisure.mountain, p) && (leisureHeight(this.leisure, prev) ?? 0) > 0.5) return { x: prev.x, z: prev.z };
-    // 八卦山開車只走山路、停車場、山頂平台與山腳平地，開出路邊順著路推回去（mountain.ts）
-    if (!walking && this.leisure && insideBox(this.leisure.mountain, p)) return keepOnMountain(this.leisure.hill, p, m, prev);
+    // 八卦山的草坡也能開（S125 使用者要求開放，原本只走山路）：照郊區草地限速（paved 只認山路、停車場），護欄、樹不擋
     // 山寺的山壁、賽道土堤（S88）從側面上不去：不擋的話一步被墊上去，車被拋飛好幾十秒動不了（2026-11-05 使用者回報）
     if (s && prev && tooSteep(s, p, y)) return { x: prev.x, z: prev.z };
     // 地面那層不限範圍（2026-11-03 使用者要求：開放、只要不超出地圖最大範圍，走路開車都一樣；範圍由 moveWithin／drive 的 walkArea 夾）。
@@ -10615,7 +10614,7 @@ export class CityScene {
     // 高度照 2D 建築一樣壓縮（停在 50 層屋頂的直升機才會在畫出來的屋頂上）；畫完放回去
     for (const a of aircraft) a.visible = true;
     const air = aircraft.map((o) => [o, o.position.y] as const);
-    for (const [o, y] of air) o.position.y = drawnHeight(Math.max(0, y));
+    for (const [o, y] of air) o.position.y = this.pixelHeight(o.position, y);
     this.renderer.render(this.scene, cam);
     for (const [o, y] of air) o.position.y = y;
     for (const c of casters) c.castShadow = true;
@@ -10677,13 +10676,19 @@ export class CityScene {
   // 2D 要畫的人：自己（走路中、活著）與城裡的每個人；坐在車裡的（自己開、別人開、當乘客）不畫，畫車（pixelCars）
   private pixelChars(): PixelChar[] {
     const list: PixelChar[] = [];
-    const at = (p: Point, y: number) => ({ x: p.x, y, z: p.z, shade: this.underDeck(p, y) });
+    const at = (p: Point, y: number) => ({ x: p.x, y: this.pixelHeight(p, y), z: p.z, shade: this.underDeck(p, y) });
     if (this.mode === 'walk' && this.dead === null && !this.flight && !this.inCar && !this.inVehicle) list.push({ id: -1, ...at(this.eye, this.eye.y - EYE_HEIGHT), avatar: this.avatarName });
     for (const [id, p] of this.peers) if (p.state.mode === 'walk') list.push({ id, ...at(p.shown, this.groundAt(p.shown, p.state.level ?? undefined) + p.lift), avatar: p.rigName });
     // 城市居民、下了車的警察（第 3 段：打得到的都要看得到；倒地的不畫）。編號加大，不跟連線編號撞
     for (const r of this.residents?.list ?? []) if (r.state !== 'down') list.push({ id: 1e6 + r.id, ...at(r, this.groundAt(r, 0)), avatar: AVATARS[r.model % AVATARS.length]! });
     for (const c of this.police.cops) if (c.state !== 'aboard' && c.state !== 'down') list.push({ id: 2e6 + c.id, ...at(c, this.groundAt(c, 0)), avatar: null, char: COP_CHAR });
     return list;
+  }
+
+  // 2D 畫的高度（S125）：地形（山、郊區平台）照真實高度、高出的部分壓縮，人車才對得上底層 3D 的路面
+  private pixelHeight(p: Point, y: number) {
+    const terrain = leisureHeight(this.leisure, p) ?? (this.suburbs && suburbHeight(this.suburbs, p)) ?? 0;
+    return pixelY(terrain, y);
   }
 
   // 2D：這一點的上面有高架橋面（人車在底下，畫暗一點；使用者選照畫、變暗，不整個擋住）
@@ -10711,7 +10716,7 @@ export class CityScene {
   // 2D 瞄準時游標能吸住的目標（S125）：人（別人、居民、警察）、車（車流、警車，不含自己開的）、天上的
   private aimTargets(): AimTarget[] {
     const list: AimTarget[] = [];
-    const person = (p: Point, ground: number) => list.push({ at: { x: p.x, y: ground + 0.3, z: p.z }, kind: 'person', ground });
+    const person = (p: Point, ground: number) => list.push({ at: { x: p.x, y: ground + 0.3, z: p.z }, kind: 'person', ground: this.pixelHeight(p, ground) });
     for (const [, p] of this.fighters()) person(p.shown, this.groundAt(p.shown, p.state.level ?? undefined) + p.state.jump);
     for (const r of this.residentTargets()) person(r, r.y);
     for (const c of this.copTargets()) person(c, c.y);
@@ -10720,10 +10725,10 @@ export class CityScene {
       if (c === this.driving?.car) continue;
       const p = carPose(tr, c);
       const ground = this.carLevelOf(c);
-      list.push({ at: { x: p.x, y: ground + 0.3, z: p.z }, kind: 'car', ground });
+      list.push({ at: { x: p.x, y: ground + 0.3, z: p.z }, kind: 'car', ground: this.pixelHeight(p, ground) });
     }
     for (const c of this.police.cruisers) list.push({ at: { x: c.state.x, y: 0.3, z: c.state.z }, kind: 'car', ground: 0 });
-    for (const a of this.airTargets()) list.push({ at: a, kind: 'air' });
+    for (const a of this.airTargets()) list.push({ at: a, kind: 'air', ground: this.pixelHeight(a, a.y) });
     return list;
   }
 
@@ -10731,7 +10736,7 @@ export class CityScene {
   private pixelCars(): PixelCar[] {
     const list: PixelCar[] = [];
     const tr = this.traffic?.state;
-    const at = (p: Point, y: number) => ({ x: p.x, y, z: p.z, shade: this.underDeck(p, y) });
+    const at = (p: Point, y: number) => ({ x: p.x, y: this.pixelHeight(p, y), z: p.z, shade: this.underDeck(p, y) });
     if (tr) tr.cars.forEach((c, i) => {
       const p = carPose(tr, c);
       const y = c === this.driving?.car ? this.feet() : this.carLevelOf(c);
@@ -10842,7 +10847,7 @@ export class CityScene {
     this.weatherFx.update(dt, this.camera, this.weather, this.timeMix);
     this.skyBodies.update(this.camera, this.clockMinute(), seasonEnv(this.seasonNow()).daylight!, this.atm.night, Math.max(this.weather.rain, this.weather.snow * 0.6), this.timeMix);
     if (this.pixelOn && this.pixel) {
-      const follow = this.mode === 'walk' ? { x: this.eye.x, y: this.eye.y - EYE_HEIGHT, z: this.eye.z } : this.following ? (this.peers.get(this.following.id)?.shown ?? null) : null;
+      const follow = this.mode === 'walk' ? { x: this.eye.x, y: this.pixelHeight(this.eye, this.eye.y - EYE_HEIGHT), z: this.eye.z } : this.following ? (this.peers.get(this.following.id)?.shown ?? null) : null;
       this.pixel.frame(dt, this.pixelChars(), this.pixelCars(), this.airShadows(), follow, this.mode === 'walk', this.nightShown);
       this.renderPixel(this.pixel);
       this.labels.render(this.scene, this.pixel.camera); // 招牌、名字、泡泡、標記照樣用 CSS2D，換鏡頭投影

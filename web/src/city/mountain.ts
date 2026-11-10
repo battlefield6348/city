@@ -437,26 +437,6 @@ export function mountainPaved(m: Mountain, p: Point): boolean {
  * 開車在山區能去哪：山路（車身不超出護欄那條線）、停車場、山頂平台、山腳還平的地方；
  * 開出山路邊就推回路邊（順著路滑，不會一碰就停死），離路太遠（從山坡別處開進來）退回上一步。
  */
-export function keepOnMountain(m: Mountain, p: Point, half: number, prev?: Point): Point {
-  const q = m.frame.local(p);
-  const g = groundAt(m.design, q);
-  if (g === null) return p;
-  const zg = m.design.zg;
-  if (inLot(zg, q) || Math.hypot(q.x - SUMMIT.x, q.z - SUMMIT.z) <= SUMMIT_R - half || g < 0.25) return p;
-  const limit = Math.max(0.05, MOUNTAIN_ROAD_W / 2 + 0.15 - half);
-  const near = nearestRoad(m.design, q, 4);
-  if (near.d <= limit) return p;
-  if (near.i > 0) {
-    const a = m.design.route[near.i - 1]!, b = m.design.route[near.i]!;
-    const dx = b.x - a.x, dz = b.z - a.z;
-    const t = clamp01(((q.x - a.x) * dx + (q.z - a.z) * dz) / (dx * dx + dz * dz || 1));
-    const c = { x: a.x + t * dx, z: a.z + t * dz };
-    const k = limit / (near.d || 1);
-    return m.frame.world({ x: c.x + (q.x - c.x) * k, z: c.z + (q.z - c.z) * k });
-  }
-  return prev ? { x: prev.x, z: prev.z } : p;
-}
-
 /** 測試、畫地形用：局部網格與換到世界的方法。 */
 export function mountainGrid(m: Mountain) {
   const { cols, rows, heights } = m.design;

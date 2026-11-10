@@ -94,7 +94,7 @@
 - 山路：五排 V 字排列的直道（相鄰兩排在髮夾彎那頭相距 10、另一頭 20，`ROW_TILT`），四個半徑 5 的真圓弧髮夾彎（`filletRoute`，不用二次貝茲），最後轉進山頂平台（`SUMMIT_Y` 27、半徑 `SUMMIT_R` 11）；高度照沿路距離等坡度（約 7.5%，起爬與到頂各 8 長漸變），每 0.5 取樣。
 - 地形：一張 1 單位一格的網格（`Design.heights`），山坡外是自然山形，離山路 6～30 漸變成道路取樣的反距離插值（權重 1/d³；高斯插值會變成一排一層平台＋陡坎，量過棄用），離中心線 2.1 內精確等於路面、2.1～4.1 漸變，最後 4 次 3×3 平均抹平（路面、停車場、山頂、外框不動）。渲染（`mountainMesh`）與物理（`mountainGround`／`mountainSurface`，經 `leisureHeight`）用同一張網格、同一種三角形切法；路面、停車場、山頂平台比網格高 `ROAD_LIFT` 0.02，畫的時候也照這個高度並用 polygonOffset。
 - 山路外觀：`subRoadModel.ts`（從 `CityScene.placeSuburbs` 抽出的 `paintSubRoad`、`drawGuardRail`、`KR`），跟郊區公路同一套柏油、邊線、虛線；山路用 `continuous`（標線沿整條路的累計距離排、照每點法線折，彎道不裂、虛線不斷）；護欄照山寺 Hill 規則（直道下坡側、髮夾彎外側、換邊斷開），點在路面高度＋0.02；護欄立柱與橫桿各合併成一個網格。
-- 開車：`keepOnMountain` 只准山路（車身不超出護欄線）、停車場、山頂平台、山腳平地，開出路邊順著路推回（不會一碰就停死）。
+- 開車：（S125 起使用者要求開放）草坡也能開，照郊區草地限速；原本只准山路的 `keepOnMountain` 已刪。
 - 樹與岩石：Kenney Nature Kit 的 `tree_pineDefaultA.glb`、`rock_largeA.glb`（InstancedMesh、固定種子、避開路兩側 3.4、山頂平台），取代原本的錐形樹。
 
 ### 座標算法（世界座標都由 `hill.frame.world(局部)` 換）

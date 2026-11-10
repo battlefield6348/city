@@ -87,8 +87,14 @@ export function buildingAt(list: Building[], x: number, z: number, skip?: Set<st
   return best;
 }
 
-/** 畫出來的那一點（地面座標）：高 y（真實高度）的東西往北挪壓縮後的高度。 */
-export const shown = (p: { x: number; z: number }, y: number) => ({ x: p.x, z: p.z - OBLIQUE * drawnHeight(Math.max(0, y)) });
+/** 畫出來的那一點（地面座標）：畫的高度 y（已經照地形壓縮過，見 CityScene.pixelY）往北挪。 */
+export const shown = (p: { x: number; z: number }, y: number) => ({ x: p.x, z: p.z - OBLIQUE * y });
+
+/**
+ * 2D 裡一個東西畫在多高：地形（山、郊區平台）照真實高度——底層 3D 的路面就是照真實高度斜過去的，人車要對得上（使用者回報山路上的車開在草上）；
+ * 高出地形的部分（屋頂、飛機）才壓縮，跟 2D 的建築一樣。terrain 是那一點的地形高（不含高架、屋頂）。
+ */
+export const pixelY = (terrain: number, y: number) => terrain + drawnHeight(Math.max(0, y - terrain));
 
 // 車（第 2 段）：素材裡 1×2 格、從上面看、車頭朝上的四款（上半格、下半格是同一欄上下兩列）
 export const CAR_SPRITES = { yellowA: 395, redA: 449, yellowB: 398, redB: 452 } as const;
