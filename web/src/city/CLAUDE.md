@@ -192,3 +192,13 @@
 - `leisure.ts` 的 `mountainLanding`：纜車站範圍優先落在站外月台，山頂周圍 35 內落在山頂安全點，其餘山區落在山腳入口；纜車站屋頂參與選點射線。
 - `hill.summitSlots` 山頂兩格備用 AE86／NSR，與山腳分別計時補車，只有交通主機產生並同步；群眾站位避開車格。停車線取平台高度。
 - `gossipCrowd.ts` 切片放大到 0.135，往手掌前端移，果肉切面朝角色前方；仍使用 Food Kit 現成切片，沒有另拼模型。
+
+## S122 傳聞板與手機本輪整理
+
+- `CityGossip` 為山頂紙條面板，取消 no_names 確認勾選，僅山頂可發文；載入最新頁會 emit read(id)。`CityGossipReader` 為手機唯讀文章列表，沒有 POST 或輸入區，使用 --iini-* 變數跟隨手機深淺主題。
+- `CityPhone` 每次掛載預設 home，SVG 圖示＋名稱進入任務／Sprint／圖例／八卦板／賽車，子頁可回首頁；只有提供 slot 才顯示八卦與賽車。八卦未讀只顯示紅點，不放畫面上方通知。
+- 實體牌 `GOSSIP_BOARDS` 三座相鄰並排；`gossipBoardSpot` 同時提供渲染與互動位置。Park Info Board 縮到 0.8 高，作者 J-Toastie、CC-BY 3.0，署名在模型 License.txt。靠近牌 1 單位且位於平台高度才按 E 開板。
+- `GossipCrowd` 的中心改為牌旁，三個小討論圈避開正前方玩家通道；角色朝向附近群眾，保留吃瓜動作。
+- `mountainLanding` 上半山（高度 >= SUMMIT_Y/2）統一到平台安全點；纜車站先回該站出口，下半山找就近路面。
+- `gondolaFor` 檢查山路／連接路／郊區道路，支柱避開路寬再加 0.65；沿線前後移優先，必要時側移。`cableAt` 改依實際 pole.u 找分段，地面高依移動後位置重新取樣。
+- 自動測試通過，牌子外觀、群眾站位及完整遊玩／搭纜車路程待使用者人工驗收。

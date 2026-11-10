@@ -28,6 +28,8 @@ import CitySansa from '@/city/CitySansa.vue';
 import CityShrine from '@/city/CityShrine.vue';
 import CityTemple from '@/city/CityTemple.vue';
 import CityGossip from '@/city/CityGossip.vue';
+import CityGossipReader from '@/city/CityGossipReader.vue';
+import { readStore, writeStore } from '@/issues/safeStorage';
 import CitySpringScan from '@/city/CitySpringScan.vue';
 import { doneThisWeek, LAMP_LABEL, LAMP_LIFE, MAX_LAMPS, packLamps, parseLamps, todayPick, type Lamp } from '@/city/mazu';
 import { jiaoOf, type RiteKind } from '@/city/rites';
@@ -184,7 +186,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   'gondola-ride': '纜車行進中 · 車門關著，車廂裡可以走動 · V 切換視角',
   'gondola-exit': '纜車到站 · 車門開了，走出車門下車',
   'spring-board': '按 E 查看步道旁的告示牌',
-  gossip: '八卦山 · 按 E 看八卦／匿名留言',
+  gossip: '山頂傳聞板 · 按 E 看傳聞／留紙條',
   enter: '按 F 上車',
   drive: 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · H 閃大燈 · 左鍵 開槍 · Tab 換槍 · V 切換視角 · F 下車',
   heli: '按 F 上直升機',
@@ -424,10 +426,23 @@ function scanSpringBoard() {
 function springScanArrive() {
   if (!scene.value?.soakFromBoard()) springScanning.value = false;
 }
+const latestGossipId = ref(0);
+const gossipReadId = ref(0);
+const gossipReadKey = computed(() => `iini.gossip.read.${auth.user?.id ?? 'guest'}`);
+watch(gossipReadKey, key => {
+  const stored = Number(readStore(key));
+  gossipReadId.value = Number.isSafeInteger(stored) && stored >= 0 ? stored : 0;
+}, { immediate: true });
+const gossipUnread = computed(() => latestGossipId.value > gossipReadId.value);
+function markGossipRead(id: number) {
+  latestGossipId.value = id;
+  gossipReadId.value = Math.max(gossipReadId.value, id);
+  writeStore(gossipReadKey.value, String(gossipReadId.value));
+}
 let gossipTimer: ReturnType<typeof setInterval> | undefined;
 async function refreshGossipCount() {
   if (!PLAY || !scene.value) return;
-  try { const data = await api<{ total: number }>('GET', '/city/gossip'); scene.value?.setGossipCount(data.total); }
+  try { const data = await api<{ total: number; items: { id: number }[] }>('GET', '/city/gossip'); scene.value?.setGossipCount(data.total); latestGossipId.value = data.items[0]?.id ?? 0; }
   catch { /* 不阻擋城市載入，留言面板有獨立錯誤與重試 */ }
 }
 onMounted(() => { if (PLAY) { void refreshGossipCount(); gossipTimer = setInterval(refreshGossipCount, 15000); } });
@@ -1007,7 +1022,7 @@ onBeforeUnmount(offChange);
         />
         <n-modal v-model:show="springBoardOpen" preset="dialog" title="步道旁的告示牌" content="牌子上有個神祕圖樣，要拿出手機掃描看看嗎？" positive-text="拿出手機掃描" negative-text="先不要" @positive-click="scanSpringBoard" @negative-click="springBoardOpen = false" />
         <CitySpringScan v-if="springScanning" @arrive="springScanArrive" @done="springScanning = false" />
-        <CityGossip v-if="gossipOpen" @close="gossipOpen = false" @count="scene?.setGossipCount($event)" />
+        <CityGossip v-if="gossipOpen" @close="gossipOpen = false" @count="scene?.setGossipCount($event)" @read="markGossipRead" />
         <CitySansa
           v-if="templeOpen === 'sansa'"
           :stale="templeStale"
@@ -1072,6 +1087,7 @@ onBeforeUnmount(offChange);
         <city-phone
           v-if="phoneOpen"
           :tasks="phoneTasks"
+          :gossip-unread="gossipUnread"
           :sprint="activeSprint"
           :my-points="myPoints"
           :can-edit="auth.canEdit"
@@ -1081,6 +1097,7 @@ onBeforeUnmount(offChange);
           @select="selectTask"
           @close="setPhone(false)"
         >
+          <template #gossip><CityGossipReader @count="scene?.setGossipCount($event)" @read="markGossipRead" /></template>
           <template v-if="PLAY" #race>
             <city-race-app :race="race" :kinds="trackKinds" :online="connectionId() !== null" />
           </template>
