@@ -152,6 +152,8 @@ const WALK_SPEED = 0.37; // 單位/秒，約時速 5 公里（S33 使用者要�
 const RUN_FACTOR = 4; // 按住 Shift：約時速 20 公里，車流（約 40）的一半（使用者覺得 3 倍〔15 公里〕太慢）
 const COP_CHAR = 2; // 2D 的警察用第幾個像素人物（藍灰頭髮那個）
 const FX_LAYER = 5; // 2D 疊畫的特效（renderFx）
+const HIGH_LAYER = 6; // 2D 畫在像素城市上面的高架、環狀線、飛機（renderPixel）
+const PIXEL_GRASS = new THREE.Color('#5fb38f'); // 2D 底層 3D 世界沒東西的地方
 const TARGET_RANGE = 30; // 準心對得到多遠的建築
 const SIGN_RANGE = 40; // 行走時只顯示這個距離內的街區路牌，不然滿畫面都是
 const SIGN_Y = PLATE_TOP + 0.1; // 俯瞰時路牌貼在街區上
@@ -8863,7 +8865,7 @@ export class CityScene {
       const m = new THREE.Mesh(geo, mats);
       m.position.y = y0;
       m.receiveShadow = true;
-      this.city.add(m);
+      this.addHigh(m);
       return m;
     };
     const half = DECK_WIDTH / 2;
@@ -8912,7 +8914,7 @@ export class CityScene {
       // 高架底下開得過去（2026-11-03 使用者要求）：橋墩擋車（底部半寬 0.2）
       this.driveBoxes.push({ minX: p.x - RING_PIER, maxX: p.x + RING_PIER, minZ: p.y - RING_PIER, maxZ: p.y + RING_PIER });
       m.castShadow = true;
-      this.city.add(m);
+      this.addHigh(m);
     }
     // 交流道指示牌（S44-4）：每個交流道（地面道路穿過環線底下那點）沿環線往兩邊各退 SIGN_BEFORE 一座門架，跨過整個橋面
     // （柱子落在兩側護欄上，不擋車道），牌面朝外（迎著往交流道開過來的車）。帶狀路面沒記行進方向，分不出哪條匝道是出口，所以兩邊都放
@@ -8952,7 +8954,7 @@ export class CityScene {
       m.rotation.x = -Math.PI / 2;
       m.position.set((b.minX + b.maxX) / 2, 0.004, (b.minZ + b.maxZ) / 2);
       m.receiveShadow = true;
-      this.city.add(m);
+      this.addHigh(m);
     }
     // 匝道與交流道道路：每個取樣點左右各一點，路面一條帶子；有擋牆的那側從路面下 T 到路面上 0.1
     for (const r of hw.ribbons) {
@@ -8987,7 +8989,7 @@ export class CityScene {
         const m = new THREE.Mesh(geo, lambert(color, THREE.DoubleSide));
         m.receiveShadow = true;
         m.castShadow = shadow; // 路面不投：自己投在自己身上有紋路（截圖看到）
-        this.city.add(m);
+        this.addHigh(m);
       };
       strip(top, KR.asphalt, false);
       strip(lineL, KR.line, false);
@@ -9002,7 +9004,7 @@ export class CityScene {
       const m = new THREE.Mesh(pier(w, p.y - T), pillarMat.clone());
       m.position.set(p.x, (p.y - T) / 2, p.z);
       m.castShadow = true;
-      this.city.add(m);
+      this.addHigh(m);
       // 城外匝道的橋墩也擋草地上的車（城裡的在 setLayout 另外放）
       if (!p.city) this.driveBoxes.push({ minX: p.x - w / 2, maxX: p.x + w / 2, minZ: p.z - w / 2, maxZ: p.z + w / 2 });
     }
@@ -9046,7 +9048,7 @@ export class CityScene {
     const slab = (b: { minX: number; maxX: number; minZ: number; maxZ: number }, y0: number, y1: number, mat: THREE.Material) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(b.maxX - b.minX, y1 - y0, b.maxZ - b.minZ), mat);
       m.position.set((b.minX + b.maxX) / 2, (y0 + y1) / 2, (b.minZ + b.maxZ) / 2);
-      this.city.add(m);
+      this.addHigh(m);
       return m;
     };
     const wall = lambert('#8d9299');
@@ -9159,18 +9161,18 @@ export class CityScene {
         // 月台底下的柱子（在外圍道路外緣外）
         for (const a of [-L + 0.4, L - 0.4]) box(0.3, st.floor, 0.3, 1.7, -st.floor / 2, a, postMat);
       }
-      this.city.add(g);
+      this.addHigh(g);
       // 站名：樓梯口上方
       const el = document.createElement('div');
       el.className = 'city-peer-tag';
       el.textContent = `${r.name ?? '環狀線'} ${st.name}`;
       const tag = new CSS2DObject(el);
       tag.position.set(st.entry.x, st.under ? 1.4 : RAIL_Y + 1.8, st.entry.z);
-      this.city.add(tag);
+      this.addHigh(tag);
     }
     this.addDecor(new THREE.BoxGeometry(1, 1, 1), deckMat, steps, true);
     const cars = trainsAt(r, 0).map(() => Array.from({ length: TRAIN_CARS }, (_, c) => this.makeTrainCar(c === 0, c === TRAIN_CARS - 1, night)));
-    for (const train of cars) for (const car of train) this.city.add(car.g);
+    for (const train of cars) for (const car of train) this.addHigh(car.g);
     return cars;
   }
 
@@ -10279,6 +10281,8 @@ export class CityScene {
     // 已經按著一個鍵時再按（或放開）另一個，瀏覽器不發 pointerdown／up，只發帶 button 的 pointermove：
     // 開著狙擊鏡（右鍵按著）按左鍵開槍就是這樣（使用者回報開鏡時不能開槍）
     if (e.button >= 0 && this.aiming()) this.aimButton(e.button, (e.buttons & (e.button === 2 ? 2 : 1)) !== 0);
+    // 3D 走路時不讀版面：getBoundingClientRect 會逼瀏覽器重新排版（CSS2D 標籤每格都在動），游標鎖著時事件又很密，畫面會卡頓
+    if (this.mode !== 'orbit' && !this.pixelOn) return;
     const rect = this.container.getBoundingClientRect();
     this.pointerAt = { x: e.clientX - rect.left, y: e.clientY - rect.top };
     if (this.mode !== 'orbit') return;
@@ -10412,30 +10416,73 @@ export class CityScene {
     this.pixel?.resize(w, h);
   }
 
+  // 高架、環狀線（S121 第 4 段）：2D 要畫在像素城市上面，標 HIGH_LAYER
+  private addHigh(...objs: THREE.Object3D[]) {
+    this.city.add(...objs);
+    for (const o of objs) o.traverse((c) => c.layers.enable(HIGH_LAYER));
+  }
+
+  // 2D 一格的畫法（S121）：① 3D 世界從正上方畫一次當底（城外的郊區、機場、賽道都在這層）② 像素城市蓋在上面
+  // ③ 高架、環狀線、飛在天上的蓋在像素城市上面 ④ 像素的車與人 ⑤ 特效。②④ 是 pixel 的兩個 scene，①③⑤ 是同一個 3D scene 換 layer
+  private renderPixel(px: PixelView) {
+    const cam = px.camera;
+    const { fog, background } = this.scene;
+    this.scene.fog = null;
+    this.scene.background = PIXEL_GRASS;
+    this.skyBodies.root.visible = false;
+    this.weatherFx.group.visible = false;
+    for (const a of this.aircraftObjs()) a.traverse((c) => c.layers.enable(HIGH_LAYER));
+    this.hemi.layers.enable(HIGH_LAYER); // 燈也要在這層，不然高架、飛機沒有光、整片黑
+    this.sun.layers.enable(HIGH_LAYER);
+    this.renderer.render(this.scene, cam);
+    this.scene.background = null;
+    this.renderer.autoClear = false;
+    this.renderer.render(px.scene, cam);
+    cam.layers.set(HIGH_LAYER);
+    this.renderer.clearDepth();
+    this.renderer.render(this.scene, cam);
+    cam.layers.set(0);
+    this.renderer.render(px.actors, cam);
+    this.renderFx(cam);
+    this.renderer.autoClear = true;
+    this.scene.fog = fog;
+    this.scene.background = background;
+    this.skyBodies.root.visible = true;
+    this.weatherFx.group.visible = true;
+  }
+
+  // 天上的：自己這邊的直升機與小飛機、警用直升機、別人開的直升機與飛機
+  private aircraftObjs(): THREE.Object3D[] {
+    const list: THREE.Object3D[] = [];
+    if (this.heli) list.push(this.heli.obj);
+    if (this.plane) list.push(this.plane.obj);
+    if (this.copter) list.push(this.copter.model.obj);
+    for (const p of this.peers.values()) {
+      if (p.heli) list.push(p.heli.obj);
+      if (p.plane) list.push(p.plane.obj);
+    }
+    for (const p of this.peerPolice.values()) if (p.heli) list.push(p.heli.obj);
+    return list;
+  }
+
   // 2D 的特效（S121 第 3 段）：彈道、手榴彈、火箭、爆炸、煙、碎屑還是 3D 物件，用像素鏡頭疊畫在像素圖上面。
   // 只畫標了 FX_LAYER 的（每格標一次，新產生的才不會漏）；畫的時候拿掉霧和天空，不然整片蓋成天空色
   private renderFx(cam: THREE.Camera) {
     const fx = [...this.tracers.map((t) => t.line), ...this.grenades.map((g) => g.obj), ...this.rockets.map((r) => r.obj), ...this.booms.map((b) => b.group), ...this.puffs.map((p) => p.mesh), ...this.bursts.map((b) => b.pts), this.hemi, this.sun];
     if (fx.length === 2) return;
     for (const o of fx) o.traverse((c) => c.layers.enable(FX_LAYER));
-    const { fog, background } = this.scene;
-    this.scene.fog = null;
-    this.scene.background = null;
+    // renderPixel 已經拿掉霧與天空、關掉自動清除
     cam.layers.set(FX_LAYER);
-    this.renderer.autoClear = false;
     this.renderer.clearDepth();
     this.renderer.render(this.scene, cam);
-    this.renderer.autoClear = true;
     cam.layers.set(0);
-    this.scene.fog = fog;
-    this.scene.background = background;
   }
 
   // 2D 要畫的人：自己（走路中、活著）與城裡的每個人；坐在車裡的（自己開、別人開、當乘客）不畫，畫車（pixelCars）
   private pixelChars(): PixelChar[] {
     const list: PixelChar[] = [];
-    if (this.mode === 'walk' && this.dead === null && !this.flight && !this.inCar) list.push({ id: -1, x: this.eye.x, z: this.eye.z, avatar: this.avatarName });
-    for (const [id, p] of this.peers) if (p.state.mode !== 'drive' && p.state.mode !== 'carride') list.push({ id, x: p.shown.x, z: p.shown.z, avatar: p.rigName });
+    if (this.mode === 'walk' && this.dead === null && !this.flight && !this.inCar && !this.inVehicle) list.push({ id: -1, x: this.eye.x, z: this.eye.z, avatar: this.avatarName });
+    for (const [id, p] of this.peers) if (p.state.mode === 'walk') list.push({ id, x: p.shown.x, z: p.shown.z, avatar: p.rigName });
     // 城市居民、下了車的警察（第 3 段：打得到的都要看得到；倒地的不畫）。編號加大，不跟連線編號撞
     for (const r of this.residents?.list ?? []) if (r.state !== 'down') list.push({ id: 1e6 + r.id, x: r.x, z: r.z, avatar: AVATARS[r.model % AVATARS.length]! });
     for (const c of this.police.cops) if (c.state !== 'aboard' && c.state !== 'down') list.push({ id: 2e6 + c.id, x: c.x, z: c.z, avatar: null, char: COP_CHAR });
@@ -10558,8 +10605,7 @@ export class CityScene {
     if (this.pixelOn && this.pixel) {
       const follow = this.mode === 'walk' ? this.eye : this.following ? (this.peers.get(this.following.id)?.shown ?? null) : null;
       this.pixel.frame(dt, this.pixelChars(), this.pixelCars(), follow, this.mode === 'walk', this.nightShown);
-      this.renderer.render(this.pixel.scene, this.pixel.camera);
-      this.renderFx(this.pixel.camera);
+      this.renderPixel(this.pixel);
       this.labels.render(this.scene, this.pixel.camera); // 招牌、名字、泡泡、標記照樣用 CSS2D，換鏡頭投影
     } else {
       this.renderer.render(this.scene, this.camera);

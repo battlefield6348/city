@@ -7,6 +7,7 @@ import { PX, SHEET, WALK_MIN_ZOOM, ZOOMS, carSprite, charTile, facing, snap, sna
 const SHEET_URL = '/sprites/kenney-rpg-urban/tilemap_packed.png';
 const FOLLOW_TAU = 0.03; // 鏡頭跟人的平滑（秒）：約 0.1 秒內追上，不會拖著跑
 const WALK_FPS = 6;
+const CAM_HEIGHT = 600;
 
 /** 2D 要畫的一個人：自己是 −1。 */
 export interface PixelChar { id: number; x: number; z: number; avatar: Avatar | null; char?: number } // char：直接指定第幾個像素人物（警察）
@@ -49,8 +50,10 @@ const dropMesh = (m: THREE.Mesh) => {
 
 /** 俯視 2D 像素城市（S121）：自己的 scene 與正交鏡頭，畫面上方永遠是北（−z）。 */
 export class PixelView {
-  readonly scene = new THREE.Scene();
-  readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 500);
+  readonly scene = new THREE.Scene(); // 地面、建築、樹、光暈（畫在 3D 世界上面、高架下面）
+  readonly actors = new THREE.Scene(); // 車、人、懸停框（畫在高架上面）
+  // 鏡頭擺在很高的地方：飛機、直升機飛得高也還在鏡頭下面
+  readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, CAM_HEIGHT * 2);
   zoom = 1;
   center = { x: 0, z: 0 };
   private size = { w: 1, h: 1 };
@@ -69,11 +72,10 @@ export class PixelView {
   );
 
   constructor() {
-    this.scene.background = new THREE.Color('#5fb38f');
     this.camera.up.set(0, 0, -1);
     this.hover.renderOrder = 5;
     this.hover.visible = false;
-    this.scene.add(this.hover);
+    this.actors.add(this.hover);
     this.ready = new Promise((resolve, reject) => {
       const img = new Image();
       img.onload = () => {
@@ -162,7 +164,7 @@ export class PixelView {
     this.camera.updateProjectionMatrix();
     const cx = snap(this.center.x, this.zoom);
     const cz = snap(this.center.z, this.zoom);
-    this.camera.position.set(cx, 100, cz);
+    this.camera.position.set(cx, CAM_HEIGHT, cz);
     this.camera.lookAt(cx, 0, cz);
     this.camera.updateMatrixWorld();
   }
@@ -181,7 +183,7 @@ export class PixelView {
         tex.repeat.set(SHEET.tile / sheet.width, (SHEET.tile * 2) / sheet.height);
         tex.offset.set(((sprite % SHEET.cols) * SHEET.tile) / sheet.width, 1 - ((Math.floor(sprite / SHEET.cols) + 2) * SHEET.tile) / sheet.height);
         v = { mesh: flat(3, tex, { alphaTest: 0.5 }), tex, sprite };
-        this.scene.add(v.mesh);
+        this.actors.add(v.mesh);
         this.cars.set(c.id, v);
       }
       const [w, len] = CAR_SIZE[c.kind];
@@ -210,7 +212,7 @@ export class PixelView {
       if (!v) {
         const tex = pixelTexture(sheet);
         const mesh = flat(4, tex, { alphaTest: 0.5 }); // 也要 transparent：不透明的會比地面（透明）先畫、被蓋掉
-        this.scene.add(mesh);
+        this.actors.add(mesh);
         v = { mesh, tex, face: 'down', last: { x: c.x, z: c.z }, walkT: 0 };
         this.chars.set(c.id, v);
       }

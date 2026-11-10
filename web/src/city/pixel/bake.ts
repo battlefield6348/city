@@ -5,7 +5,7 @@ import { ZEBRA_AT } from '../roadTiles';
 import { PX, ROOFS, ROOF_OF, SHEET, TILE, shadowPx } from './grid';
 
 const T = SHEET.tile;
-const MARGIN = 4; // 城市外圍多畫幾個單位的草地
+const MARGIN = 1; // 城市外圍多畫一點草地；再外面是 3D 世界從正上方畫的底（S121 第 4 段）
 
 /** 烤出來的圖覆蓋的世界範圍（左上角與寬深，世界單位）。 */
 export interface BakeArea { x: number; z: number; width: number; depth: number }
