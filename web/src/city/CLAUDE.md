@@ -207,3 +207,5 @@
 - 群眾／鬼魂各上限 10，留言 1 則 1 人、3 則 1 鬼；現有鬼魂縮到 0.25、漂浮高度貼近人物。三座牌屋簷暖燈平時微亮，靠近 3 單位時漸亮。
 - `gossipLife.ts`：群眾負編號 -1～-10 的受擊與重生時程，共用居民 DOWN_SECONDS／RESPAWN_SECONDS；倒地與消失期間不再是目標。`GossipCrowd.life` 的 snapshot/apply 同步絕對到期毫秒，封包 gc 最多 10 筆。
 - `CityScene.residentTargets` 包含群眾，hitResident 將負編號轉交景點模型；八卦山不再視為 inSanctuary/refuge，纜車強制不屬聖地。正常聖地與溫泉仍保留保護。
+
+- S122 告示牌指引：牌組上方的 CSS2DObject 僅在步行距離 8 單位內且高度接近時顯示，1 單位內顯示按 E；dropPeople 時移除標記，遠處與俯瞰不顯示。
