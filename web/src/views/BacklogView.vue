@@ -3,7 +3,7 @@ import '@/components/workTable.css';
 import SortHeader from '@/components/SortHeader.vue';
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { NButton, NCheckbox, NDatePicker, NDrawer, NDrawerContent, NEmpty, NInput, NPopover, NSelect, NSpace, NSpin, NSwitch, NTag, useMessage, useThemeVars } from 'naive-ui';
+import { NButton, NCheckbox, NDatePicker, NDrawer, NDrawerContent, NEmpty, NInput, NPopover, NProgress, NSelect, NSpace, NSpin, NSwitch, NTag, useMessage, useThemeVars } from 'naive-ui';
 
 import { api } from '@/api/client';
 import { confirmCompletion } from '@/issues/confirmCompletion';
@@ -529,8 +529,10 @@ onBeforeUnmount(offChange);
         </div>
         <n-space align="center">
 
+          <!-- Sprint 完成進度（S120，使用者要求）：已完成點數 ÷ 總點數，旁邊的文字照舊 -->
+          <n-progress v-if="sec.sprint && sec.points.total" type="line" :percentage="Math.round(sec.points.done / sec.points.total * 100)" :show-indicator="false" :height="6" class="section-progress" data-testid="section-progress" :aria-label="`${sec.sprint.name} 完成 ${Math.round(sec.points.done / sec.points.total * 100)}%`" />
           <span class="muted" data-testid="section-points">
-            {{ sec.issues.length }} 張 · {{ sec.points.total }} 點<template v-if="sec.sprint">／已完成 {{ sec.points.done }} 點</template>
+            {{ sec.issues.length }} 張 · {{ sec.points.total }} 點<template v-if="sec.sprint">／已完成 {{ sec.points.done }} 點<template v-if="sec.points.total">（{{ Math.round(sec.points.done / sec.points.total * 100) }}%）</template></template>
           </span>
           <span v-if="filtering" class="muted" data-testid="section-shown">符合 {{ sec.shown.length }} 張</span>
           <n-button v-if="auth.isAdmin && sec.sprint?.state === 'future'" size="small" @click="starting = sec.sprint">開始 Sprint</n-button>
@@ -728,6 +730,7 @@ onBeforeUnmount(offChange);
 .section-toggle { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 28px; flex: 0 0 24px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--iini-text-muted); font: inherit; cursor: pointer; }
 .section-toggle:hover { background: var(--iini-sunken); }
 .section-toggle:focus-visible { outline: 2px solid var(--iini-accent); }
+.section-progress { width: 120px; }
 .section-head {
   padding: 10px 0;
   border-bottom: 1px solid var(--iini-border);
