@@ -2,7 +2,7 @@ import type { Building, CityLayout } from '../layout';
 import { ROAD, ROADSIDE, lampPosts } from '../layout';
 import { decorSpots } from '../decor';
 import { ZEBRA_AT } from '../roadTiles';
-import { OBLIQUE, OBLIQUE_X, PX, ROOFS, ROOF_OF, SHADOW_LEN, SHEET, TILE, buildingHeight } from './grid';
+import { OBLIQUE, PX, ROOFS, ROOF_OF, SHEET, TILE, buildingHeight } from './grid';
 
 const T = SHEET.tile;
 const MARGIN = 1; // 城市外圍多畫一點草地；再外面是 3D 世界從正上方畫的底（S121 第 4 段）
@@ -114,25 +114,23 @@ export function bakeGround(layout: CityLayout, img: CanvasImageSource) {
 
 export interface RoofLook { colors: Map<number, string> }
 
-/** 一棟在圖集上的位置（像素）：w × h；dx、dz 是屋頂往東、往北挪了幾像素（牆的寬與高）。 */
-export interface BuildingSprite { x: number; y: number; w: number; h: number; dx: number; dz: number }
+/** 一棟在圖集上的位置（像素）：w × h，上面 w × w 是屋頂、下面 h − w 是南面牆。 */
+export interface BuildingSprite { x: number; y: number; w: number; h: number }
 
-const SHADOW_MAX = 6; // 影子最長幾單位（約兩個建築格）
 const BLUEPRINT = 'rgba(110,160,255,0.45)'; // 還沒蓋好的樓層（同 3D 的藍圖樓層）
 
-/** 牆的材質畫進 wall（w × h，上面是頂樓）：屋頂同一套的中間格乘上顏色、壓暗；蓋好的樓層有窗，上面還沒蓋的是藍圖。 */
-function paintWall(wg: CanvasRenderingContext2D, img: CanvasImageSource, b: Building, color: string | undefined, w: number, h: number, dark: number, windows: boolean) {
-  wg.globalCompositeOperation = 'source-over';
-  wg.clearRect(0, 0, w, h);
+/** 南面牆畫在 (x, y) 起 w × h（上面是頂樓）：屋頂同一套的中間格乘上顏色、壓暗；蓋好的樓層有窗，上面還沒蓋的是藍圖。 */
+function paintWall(wg: CanvasRenderingContext2D, img: CanvasImageSource, b: Building, color: string | undefined, x: number, y: number, w: number, h: number) {
+  wg.save();
+  wg.translate(x, y);
   const [mx, my] = tileXY(ROOFS[ROOF_OF[b.stage]][1]![1]!);
   tileRect(wg, img, mx, my, T, T, 0, 0, w, h);
   wg.globalCompositeOperation = 'multiply';
   wg.fillStyle = color ?? '#ffffff';
   wg.fillRect(0, 0, w, h);
   wg.globalCompositeOperation = 'source-over';
-  wg.fillStyle = `rgba(0,0,0,${dark})`;
+  wg.fillStyle = 'rgba(0,0,0,0.25)';
   wg.fillRect(0, 0, w, h);
-  if (!windows) return; // 東面牆只要暗色材質（它的直向是南北，不是樓層）
   const floorPx = h / Math.max(1, b.floors);
   const built = Math.round(floorPx * b.builtFloors);
   {
@@ -148,17 +146,18 @@ function paintWall(wg: CanvasRenderingContext2D, img: CanvasImageSource, b: Buil
   }
   wg.fillStyle = 'rgba(0,0,0,0.35)'; // 牆腳一條暗線，看得出貼地
   wg.fillRect(0, h - 1, w, 1);
+  wg.restore();
 }
 
 /**
- * 每棟一張斜俯視的圖（S121）：屋頂往北、往東挪（高度 × OBLIQUE、OBLIQUE_X），中間露出南面牆與東面牆（東面較暗）。
+ * 每棟一張斜俯視的圖（S121）：屋頂往北挪（畫的高度 × OBLIQUE），下面露出南面牆。
  * 全部排進一張圖集，PixelView 每棟一片、跟人車一起照前後排序。狀態、負責人顏色變了就重烤。
  */
 export function bakeBuildings(layout: CityLayout, img: CanvasImageSource, look: RoofLook) {
   const items = layout.buildings.map((b) => {
     const s = Math.max(T, Math.round(b.size * PX));
     const h = buildingHeight(b);
-    return { b, s, dz: Math.round(OBLIQUE * h * PX), dx: Math.round(OBLIQUE_X * h * PX) };
+    return { b, s, dz: Math.round(OBLIQUE * h * PX) };
   });
   const width = 2048;
   const rects = new Map<string, BuildingSprite>();
@@ -166,13 +165,13 @@ export function bakeBuildings(layout: CityLayout, img: CanvasImageSource, look: 
   let y = 0;
   let row = 0;
   for (const it of [...items].sort((p, q) => q.s + q.dz - (p.s + p.dz))) {
-    if (x + it.s + it.dx > width) {
+    if (x + it.s > width) {
       x = 0;
       y += row + 1;
       row = 0;
     }
-    rects.set(it.b.key, { x, y, w: it.s + it.dx, h: it.s + it.dz, dx: it.dx, dz: it.dz });
-    x += it.s + it.dx + 1;
+    rects.set(it.b.key, { x, y, w: it.s, h: it.s + it.dz });
+    x += it.s + 1;
     row = Math.max(row, it.s + it.dz);
   }
   const c = document.createElement('canvas');
@@ -182,52 +181,16 @@ export function bakeBuildings(layout: CityLayout, img: CanvasImageSource, look: 
   g.imageSmoothingEnabled = false;
   const tmp = document.createElement('canvas');
   const tg = tmp.getContext('2d')!;
-  const wall = document.createElement('canvas');
-  const wg = wall.getContext('2d')!;
-  for (const { b, s, dx, dz } of items) {
+  for (const { b, s, dz } of items) {
     const r = rects.get(b.key)!;
     const color = b.stage === 'done' && b.assignee !== null ? look.colors.get(b.assignee) : undefined;
-    if (dz > 0) {
-      wall.width = Math.max(s, dx, 1);
-      wall.height = Math.max(dz, s, 1);
-      wg.imageSmoothingEnabled = false;
-      // 南面牆：材質 s × dz，斜切成平行四邊形（上緣往東挪 dx）
-      paintWall(wg, img, b, color, s, dz, 0.25, true);
-      g.setTransform(1, 0, -dx / dz, 1, r.x + dx, r.y + s);
-      g.drawImage(wall, 0, 0, s, dz, 0, 0, s, dz);
-      // 東面牆：材質 dx × s（橫的是往上、直的是南北），斜切到南牆右邊；比南牆暗
-      if (dx > 0) {
-        paintWall(wg, img, b, color, dx, s, 0.5, false);
-        g.setTransform(1, -dz / dx, 0, 1, r.x + s, r.y + dz);
-        g.drawImage(wall, 0, 0, dx, s, 0, 0, dx, s);
-      }
-      g.setTransform(1, 0, 0, 1, 0, 0);
-    }
+    if (dz > 0) paintWall(g, img, b, color, r.x, r.y + s, s, dz);
     roof(tg, tmp, img, b, s, color);
-    g.drawImage(tmp, 0, 0, s, s, r.x + dx, r.y, s, s);
+    g.drawImage(tmp, 0, 0, s, s, r.x, r.y, s, s);
     if (b.stage === 'lot') drawTile(g, img, TILE.sign, r.x + s / 2 - T / 2, r.y + s / 2 - T / 2);
     if (b.stage === 'construction') for (let k = 0; k + T <= s; k += T) drawTile(g, img, TILE.barrier, r.x + k, r.y + s + dz - T);
   }
   return { canvas: c, rects };
-}
-
-/** 建築在地上的影子（太陽在西邊，往東拖 高度 × SHADOW_LEN）：一次填滿，重疊的地方不會更黑。 */
-export function bakeShadows(layout: CityLayout) {
-  const a = bakeArea(layout);
-  const { c, g } = canvasFor(a);
-  const px = (x: number) => (x - a.x) * PX;
-  const pz = (z: number) => (z - a.z) * PX;
-  g.beginPath();
-  for (const b of layout.buildings) {
-    const len = Math.min(SHADOW_MAX, SHADOW_LEN * buildingHeight(b)); // 封頂：50 層的影子會蓋過大半個街區
-    if (len <= 0) continue;
-    const h = b.size / 2;
-    // 占地往東拉長：底邊兩點、頂邊兩點各往東 len（一個長方形就夠，牆擋住的部分本來就看不到）
-    g.rect(px(b.x - h), pz(b.z - h), (b.size + len) * PX, b.size * PX);
-  }
-  g.fillStyle = 'rgba(20,24,40,0.3)';
-  g.fill('nonzero');
-  return { canvas: c, area: a };
 }
 
 // 一棟的屋頂畫進 tmp（左上角 s×s）：完成的灰屋頂乘上負責人顏色，透明的邊角維持透明

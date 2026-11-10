@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Building } from '../layout';
-import { buildingAt, buildingHeight, carSprite, snapHeading, CAR_SPRITES, charTile, facing, snap, stepZoom, OBLIQUE, ROOFS, ROOF_OF, PX, OBLIQUE_X } from './grid';
+import { buildingAt, buildingHeight, carSprite, snapHeading, CAR_SPRITES, charTile, facing, snap, stepZoom, OBLIQUE, ROOFS, ROOF_OF, PX } from './grid';
 
 const b = (key: string, x: number, z: number, size = 2): Building => ({
   key, x, z, size, summary: '', type: 'task', status: 'todo', stage: 'lot', districtKey: null, floors: 0, builtFloors: 0, assignee: null
@@ -73,15 +73,20 @@ describe('buildingAt', () => {
     expect(buildingAt([tall], 0, top + 0.05)?.key).toBe('T');
     expect(buildingAt([tall], 0, top - 0.05)).toBeNull();
   });
-  it('東側牆也算', () => {
-    const tall = { ...b('T', 0, 0), floors: 5 };
-    expect(buildingAt([tall], 1 + OBLIQUE_X * buildingHeight(tall) - 0.05, -1)?.key).toBe('T');
-    expect(buildingAt([tall], 1 + OBLIQUE_X * buildingHeight(tall) + 0.05, -1)).toBeNull();
-  });
   it('疊在一起取南邊（畫在前面）那棟', () => {
     const north = { ...b('N', 0, -2), floors: 0 };
     const south = { ...b('S', 0, 0), floors: 5 };
     expect(buildingAt([south, north], 0, -1.5)?.key).toBe('S');
+  });
+});
+
+describe('buildingHeight', () => {
+  it('矮樓照比例、高樓壓縮', () => {
+    expect(buildingHeight({ ...b('A', 0, 0), floors: 2 })).toBeCloseTo(1.6);
+    const h50 = buildingHeight({ ...b('A', 0, 0), floors: 50 });
+    const h4 = buildingHeight({ ...b('A', 0, 0), floors: 4 });
+    expect(h50 / h4).toBeGreaterThan(2.5);
+    expect(h50 / h4).toBeLessThan(4);
   });
 });
 

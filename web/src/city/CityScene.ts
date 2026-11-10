@@ -8,7 +8,7 @@ import { LeisureModel } from './leisureModel';
 import { grenadeLaunch, grenadePower } from './grenadeCharge';
 import { SkyBodies } from './skyBodies';
 import { PixelView, type PixelCar, type PixelChar } from './pixel/PixelView';
-import { buildingAt } from './pixel/grid';
+import { buildingAt, drawnHeight } from './pixel/grid';
 import { aimPoint, lob, type AimTarget } from './pixel/aim';
 import { bambooGeometry } from './vegetation';
 import * as THREE from 'three';
@@ -10456,7 +10456,11 @@ export class CityScene {
     this.renderer.render(px.actors, cam);
     cam.layers.set(AIR_LAYER); // 天上的最後畫：飛過大樓上面時要蓋住大樓
     this.renderer.clearDepth();
+    // 高度照 2D 建築一樣壓縮（停在 50 層屋頂的直升機才會在畫出來的屋頂上）；畫完放回去
+    const air = this.aircraftObjs().map((o) => [o, o.position.y] as const);
+    for (const [o, y] of air) o.position.y = drawnHeight(Math.max(0, y));
     this.renderer.render(this.scene, cam);
+    for (const [o, y] of air) o.position.y = y;
     cam.layers.set(0);
     this.renderFx(cam);
     this.renderer.autoClear = true;
@@ -10516,8 +10520,9 @@ export class CityScene {
   // shortcut: 別人開的直升機、飛機沒有影子（狀態只送畫出來的位置），要的話照 p.shown 加
   private airShadows() {
     const list: { x: number; z: number; r: number }[] = [];
+    // 停在屋頂、停機坪上的不畫（heliFloor 算到屋頂）
     const add = (s: { x: number; y: number; z: number }, r: number) => {
-      if (s.y - this.groundAt(s, 0) > 0.6) list.push({ x: s.x, z: s.z, r });
+      if (s.y - this.heliFloor(s) > 0.6) list.push({ x: s.x, z: s.z, r });
     };
     if (this.heli && this.heli.wreck === null) add(this.heli.state, 1.2);
     if (this.plane && this.plane.wreck === null) add(this.plane.state, 1.6);

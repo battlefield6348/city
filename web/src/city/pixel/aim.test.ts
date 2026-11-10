@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { grenadeLaunch } from '../grenadeCharge';
 import { aimPoint, lob, targetAt } from './aim';
-import { OBLIQUE, OBLIQUE_X } from './grid';
+import { OBLIQUE, drawnHeight } from './grid';
 
 describe('aimPoint', () => {
   const from = { x: 0, y: 0.3, z: 0 };
@@ -12,12 +12,12 @@ describe('aimPoint', () => {
   });
   it('飛機照高度往北畫：游標要指在畫出來的地方', () => {
     const at = { x: 5, y: 10, z: 0 };
-    expect(aimPoint(from, { x: 5 + 10 * OBLIQUE_X, z: -10 * OBLIQUE }, [{ at, kind: 'air' }])).toBe(at);
+    expect(aimPoint(from, { x: 5, z: -drawnHeight(10) * OBLIQUE }, [{ at, kind: 'air' }])).toBe(at);
     expect(aimPoint(from, { x: 5, z: 0 }, [{ at, kind: 'air' }]).y).toBe(0.3);
   });
   it('站在高架上的人也照高度往北挪', () => {
     const at = { x: 5, y: 1.5, z: 0 };
-    const hit = targetAt({ x: 5 + 1.2 * OBLIQUE_X, z: -1.2 * OBLIQUE - 0.5 }, [{ at, kind: 'person', ground: 1.2 }]);
+    const hit = targetAt({ x: 5, z: -drawnHeight(1.2) * OBLIQUE - 0.5 }, [{ at, kind: 'person', ground: 1.2 }]);
     expect(hit?.at).toBe(at);
   });
   it('重疊時取南邊那個', () => {

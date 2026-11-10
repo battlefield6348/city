@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { Building, CityLayout } from '../layout';
 import { AVATARS, type Avatar } from '../avatars';
-import { bakeBuildings, bakeGlow, bakeGround, bakeShadows, type BakeArea, type BuildingSprite } from './bake';
-import { OBLIQUE, OBLIQUE_X, PX, SHEET, WALK_MIN_ZOOM, ZOOMS, buildingBox, carSprite, charTile, facing, shown, snap, snapHeading, stepZoom, type Facing } from './grid';
+import { bakeBuildings, bakeGlow, bakeGround, type BakeArea, type BuildingSprite } from './bake';
+import { OBLIQUE, PX, drawnHeight, SHEET, WALK_MIN_ZOOM, ZOOMS, buildingBox, carSprite, charTile, facing, shown, snap, snapHeading, stepZoom, type Facing } from './grid';
 
 const SHEET_URL = '/sprites/kenney-rpg-urban/tilemap_packed.png';
 const FOLLOW_TAU = 0.03; // 鏡頭跟人的平滑（秒）：約 0.1 秒內追上，不會拖著跑
@@ -25,7 +25,7 @@ const CAR_SIZE = { car: [0.75, 1.5], police: [0.75, 1.5], moto: [0.4, 0.8] } as 
 const POLICE_BLINK = 4; // 警燈每秒換色幾次
 
 interface CharView { mesh: THREE.Mesh; ghost: THREE.Mesh; tex: THREE.Texture; face: Facing; last: { x: number; z: number }; walkT: number }
-type Slot = 'ground' | 'glow' | 'shade';
+type Slot = 'ground' | 'glow';
 
 const pixelTexture = (src: HTMLCanvasElement | HTMLImageElement) => {
   const t = src instanceof HTMLCanvasElement ? new THREE.CanvasTexture(src) : new THREE.Texture(src);
@@ -70,7 +70,6 @@ export class PixelView {
   private ready: Promise<void>;
   private ground: THREE.Mesh | null = null;
   private glow: THREE.Mesh | null = null;
-  private shade: THREE.Mesh | null = null; // 建築在地上的影子
   private boxes: (ReturnType<typeof buildingBox> & { key: string })[] = [];
   private roads = '';
   private bakeSeq = 0;
@@ -90,8 +89,8 @@ export class PixelView {
 
   constructor() {
     this.camera.up.set(0, 0, -1);
-    // 斜俯視：高的東西往北（z − OBLIQUE × y）、往東（x + OBLIQUE_X × y）畫，在鏡頭的投影裡做，地面（y = 0）不變形
-    this.shear.set(1, OBLIQUE_X, 0, 0, 0, 1, 0, 0, 0, -OBLIQUE, 1, 0, 0, 0, 0, 1);
+    // 斜俯視：高的東西往北畫（z − OBLIQUE × y），在鏡頭的投影裡做，地面（y = 0）不變形
+    this.shear.set(1, 0, 0, 0, 0, 1, 0, 0, 0, -OBLIQUE, 1, 0, 0, 0, 0, 1);
     this.hover.renderOrder = sortOrder(1e6);
     this.hover.visible = false;
     this.actors.add(this.hover);
@@ -118,7 +117,6 @@ export class PixelView {
       this.replace('ground', bakeGround(layout, img), 0);
       this.replace('glow', bakeGlow(layout), 1, { blending: THREE.AdditiveBlending, opacity: 0 });
     }
-    this.replace('shade', bakeShadows(layout), 0.5);
     this.boxes = layout.buildings.map((b) => ({ key: b.key, ...buildingBox(b) }));
     const { canvas, rects } = bakeBuildings(layout, img, { colors });
     for (const m of this.buildings.values()) dropMesh(m, true);
@@ -139,11 +137,10 @@ export class PixelView {
     const mesh = flat(0, tex);
     const w = r.w / PX;
     const h = r.h / PX;
-    const size = (r.w - r.dx) / PX; // 占地（畫出來的，整數像素）
-    // 圖的左下角貼著占地的西南角，往北、往東延伸（屋頂與兩道牆）；斜俯視的位移已經畫進圖裡，所以這片放在地面 y = 0
-    const front = b.z + size / 2;
+    // 圖的下緣貼著占地的南緣，往北延伸（屋頂＋牆）；斜俯視的位移已經畫進圖裡，所以這片放在地面 y = 0
+    const front = b.z + w / 2;
     mesh.scale.set(w, 1, h);
-    mesh.position.set(b.x - size / 2 + w / 2, 0, front - h / 2);
+    mesh.position.set(b.x, 0, front - h / 2);
     mesh.renderOrder = sortOrder(front);
     mesh.userData.front = front;
     this.actors.add(mesh);
@@ -292,7 +289,7 @@ export class PixelView {
       const [w, len] = CAR_SIZE[c.kind];
       v.mesh.scale.set(w, 1, len);
       v.mesh.rotation.y = snapHeading(c.heading) + Math.PI; // 圖的車頭朝上（−z），heading 0 朝 +z
-      v.mesh.position.set(c.x, c.y ?? 0, c.z);
+      v.mesh.position.set(c.x, drawnHeight(c.y ?? 0), c.z); // 高度照建築一樣壓縮
       v.mesh.renderOrder = sortOrder(c.z);
       const color = (v.mesh.material as THREE.MeshBasicMaterial).color;
       if (c.burnt) color.set('#3a3a3a');
@@ -339,7 +336,7 @@ export class PixelView {
       const t = 1 - ((Math.floor(tile / SHEET.cols) + 1) * SHEET.tile) / sheet.height;
       v.tex.repeat.set(flip ? -tw : tw, SHEET.tile / sheet.height);
       v.tex.offset.set(flip ? u + tw : u, t);
-      v.mesh.position.set(c.x, c.y ?? 0, c.z - 0.5); // 腳踩在人的位置：圖往北（畫面上方）挪半格
+      v.mesh.position.set(c.x, drawnHeight(c.y ?? 0), c.z - 0.5); // 腳踩在人的位置：圖往北（畫面上方）挪半格；高度照建築一樣壓縮
       v.mesh.renderOrder = sortOrder(c.z);
       (v.mesh.material as THREE.MeshBasicMaterial).color.setScalar((c.shade ? SHADE : 1) * tone);
       this.placeGhost(v.ghost, v.mesh, shown({ x: c.x, z: c.z - 0.4 }, c.y ?? 0), c.z); // 看身體中間那一點
@@ -359,7 +356,7 @@ export class PixelView {
     this.chars.clear();
     this.cars.clear();
     this.buildings.clear();
-    for (const slot of ['ground', 'glow', 'shade'] as const) {
+    for (const slot of ['ground', 'glow'] as const) {
       const m = this[slot];
       if (m) dropMesh(m);
     }
