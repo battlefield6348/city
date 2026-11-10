@@ -152,6 +152,7 @@ const WALK_SPEED = 0.37; // 單位/秒，約時速 5 公里（S33 使用者要�
 const RUN_FACTOR = 4; // 按住 Shift：約時速 20 公里，車流（約 40）的一半（使用者覺得 3 倍〔15 公里〕太慢）
 const COP_CHAR = 2; // 2D 的警察用第幾個像素人物（藍灰頭髮那個）
 const FX_LAYER = 5; // 2D 疊畫的特效（renderFx）
+const HIGH_MIN_Y = 0.5; // 離地多高以上算高架（橋面約 1.2）
 const HIGH_LAYER = 6; // 2D 畫在像素城市上面的高架、環狀線、飛機（renderPixel）
 const PIXEL_GRASS = new THREE.Color('#5fb38f'); // 2D 底層 3D 世界沒東西的地方
 const TARGET_RANGE = 30; // 準心對得到多遠的建築
@@ -10417,9 +10418,16 @@ export class CityScene {
   }
 
   // 高架、環狀線（S121 第 4 段）：2D 要畫在像素城市上面，標 HIGH_LAYER
+  // 只標整塊離地夠高的（橋面、軌道）：同一組裡有整片郊區草地、從地面起的柱子，標了會蓋掉郊區、神社、機場（使用者回報）
   private addHigh(...objs: THREE.Object3D[]) {
     this.city.add(...objs);
-    for (const o of objs) o.traverse((c) => c.layers.enable(HIGH_LAYER));
+    const box = new THREE.Box3();
+    for (const o of objs) {
+      o.updateMatrixWorld(true);
+      o.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh && box.setFromObject(c, true).min.y >= HIGH_MIN_Y) c.layers.enable(HIGH_LAYER);
+      });
+    }
   }
 
   // 2D 一格的畫法（S121）：① 3D 世界從正上方畫一次當底（城外的郊區、機場、賽道都在這層）② 像素城市蓋在上面
