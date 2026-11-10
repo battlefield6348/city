@@ -3,8 +3,8 @@ import { ISSUE_HELP, ISSUE_TYPE_ORDER } from './issueTypes';
 import { TYPE_LABELS } from '@/api/issues';
 export interface GuideArticle { id: string; category: string; title: string; summary: string; body: string; keywords?: string[] }
 export const articles: GuideArticle[] = [
-  { id: 'start', keywords: ['流程', '整個流程', '怎麼開始', '頁首'], category: '從這裡開始', title: '第一次使用，先看這篇', summary: '一次看懂整個流程：主管開單、你接單、在看板推進度、Sprint 結束。', body: `## 整個流程長這樣
-1. **主管開單**：主管（開單、安排工作的人，通常是團隊領導者，有時是專案領導者）把要做的工作開成工單，放在 Backlog。
+  { id: 'start', keywords: ['流程', '整個流程', '怎麼開始', '頁首'], category: '從這裡開始', title: '第一次使用，先看這篇', summary: '一次看懂整個流程：團隊領導者開單、你接單、在看板推進度、Sprint 結束。', body: `## 整個流程長這樣
+1. **團隊領導者開單**：團隊領導者（有時是專案領導者）把要做的工作開成工單，放在 Backlog。
 2. **你來接單**：到 Backlog 挑一張，負責人選「指派給我」，再拖進進行中的 Sprint。見[怎麼接單？](/guide/pickup)
 3. **推進度**：在看板把卡片從 To Do 拖到 In Progress；做好了拖到 In Review，等團隊的 Review 會議一起確認，確認後由負責人拖到 Done。見[怎麼回報進度？](/guide/workflow)
 4. **Sprint 結束**：管理員結束這一輪 Sprint，沒做完的工單會移回 Backlog 或之後的 Sprint，再接著做。
@@ -32,14 +32,14 @@ export const articles: GuideArticle[] = [
 ## 遇到不懂的
 工單內容看不懂，就在留言問開單的人（詳情的「回報人」），不要用猜的。找不到東西、按不下去，看[找不到工單、改錯了、按不下去？](/guide/troubleshooting)。檢視者只能看、不能修改，需要權限請找管理員。` },
   { id: 'pickup', keywords: ['接單', '認領', '領單', '指派給我', '開始做', '做完了', 'Review 會議'], category: '從這裡開始', title: '怎麼接單？', summary: '到 Backlog 認領工單、拖進進行中的 Sprint，做完拖到 In Review 等 Review 會議確認。', body: `## 基本觀念：到 Backlog 接單
-主管會先把工單開在 Backlog，再請大家「接單」：自己挑工單、指派給自己，並拉進目前的 Sprint。點數由開單的人先估好。
+團隊領導者會先把工單開在 Backlog，再請大家「接單」：自己挑工單、指派給自己，並拉進目前的 Sprint。點數由開單的人先估好。
 
 ## 怎麼接
 1. **找工作**：到畫面最上面那排的「Backlog」。最下面叫「Backlog」的區塊是還沒排進 Sprint 的工作；可以按「未指派」只看還沒有負責人的工單。
 2. **認領**：在那一列的「負責人」選第一項「指派給我」。
 3. **排進這次的 Sprint**：按住整列，拖到上面進行中的 Sprint 區塊（也可以用那一列的 Sprint 下拉選）。**這一步別忘了**：沒排進 Sprint 的工單不會出現在看板上。
 4. **先讀懂**：點開工單，讀描述、驗收條件、附件和留言。不清楚就在留言問開單的人（詳情的「回報人」就是開單的人），不要用猜的。
-5. **要拆 Sub-task 時**：Sub-task 由負責的人自己評估、自己開，不用等主管。多人分工時各自在這張工單底下開自己的 Sub-task，負責人填自己，點數估自己那部分（1 點約 1 小時，一天約 6 點）。
+5. **要拆 Sub-task 時**：Sub-task 由負責的人自己評估、自己開，不用等團隊領導者。多人分工時各自在這張工單底下開自己的 Sub-task，負責人填自己，點數估自己那部分（1 點約 1 小時，一天約 6 點）。
 
 ## 做的過程
 1. **開始做**：狀態改成 In Progress（處理中），大家就知道有人在做了。最快的方法是在看板把卡片拖到 In Progress 那一欄；也可以在工單詳情或列表的狀態下拉改。
@@ -81,7 +81,7 @@ export const articles: GuideArticle[] = [
 | 看板 | 把進行中 Sprint 的工作依狀態分欄 | 每天看自己的工作、拖卡片改狀態 |
 
 ## 怎麼串起來
-主管把工單開在 Backlog → 你接單、拖進進行中的 Sprint → 在看板把卡片一路拖到 Done → Sprint 結束。完整說明見[第一次使用，先看這篇](/guide/start)。
+團隊領導者把工單開在 Backlog → 你接單、拖進進行中的 Sprint → 在看板把卡片一路拖到 Done → Sprint 結束。完整說明見[第一次使用，先看這篇](/guide/start)。
 
 ## 要知道的規則
 - Story、Task、Bug、Feature 可以排進 Sprint；Epic 和 Sub-task 不行（Sub-task 跟著父工單）。
@@ -152,7 +152,7 @@ export const articles: GuideArticle[] = [
   { id: 'splitting', keywords: ['子任務', '拆單'], category: '把工作說清楚', title: '什麼時候要拆 Sub-task？', summary: '需要分工或分別追蹤時再拆，不必每張都拆。', body: `## 基本觀念：拆分是為了方便合作
 Sub-task 讓一張工單中的不同部分，有各自的負責人和進度。Story 不一定要拆 Sub-task。
 
-**誰來開？** 由負責的人自己評估要不要拆、自己開，點數也自己估；主管開的是上面那張工單。
+**誰來開？** 由負責的人自己評估要不要拆、自己開，點數也自己估；團隊領導者開的是上面那張工單。
 
 ## 團隊建議
 工作需要多人合作、不同部分會分開完成，或一張工單太大而難以掌握進度時，可以考慮拆分。每一部分都應說清楚交付內容。
@@ -179,7 +179,7 @@ Sub-task 不會因為父工單設為完成就自動完成；父子點數也不�
 ## 例子一：完成會員重設密碼功能
 1. **開單**：按「新增工單」，選 Story，標題寫「[後端+前端] 讓會員可以自行重新設定密碼」，父層選會員服務專案。
 2. **補內容**：建立後打開工單，在「描述」按「編輯」，寫出背景、要交付的功能和驗收條件，最後按「儲存」。
-3. **安排和分工**：負責人選自己，現在要做就拖進進行中的 Sprint；替別人排、或要排到之後的 Sprint，先和主管確認。需要分別追蹤時，可拆設計、頁面、服務及測試等 Sub-task。
+3. **安排和分工**：負責人選自己，現在要做就拖進進行中的 Sprint；替別人排、或要排到之後的 Sprint，先和團隊領導者確認。需要分別追蹤時，可拆設計、頁面、服務及測試等 Sub-task。
 4. **回報進度**：開始處理時把狀態改成 In Progress（處理中）；做好了改成 In Review，等團隊的 Review 會議一起確認。卡住時留言寫明原因及需要的協助。
 5. **確認完成**：Review 會議照驗收條件確認，確認沒問題後由負責人改成 Done（完成）；Sub-task 要各自更新，不會一起自動完成。
 6. **記錄部署**：真正更新測試站後，才在這張工單的「部署環境」選測試站；之後更新正式站，再加選正式站。勾選本身不會執行部署。
@@ -207,14 +207,14 @@ Sub-task 不會因為父工單設為完成就自動完成；父子點數也不�
 也可以點欄位名稱排序。需要回到原本順序時，按區塊右側的「恢復預設排序」；只有改過排序時才會出現。
 
 ## 拖到另一個 Sprint 就不是個人排列了
-在 Backlog 把工單拖到另一個 Sprint，是改這張工單排在哪個 Sprint，大家都看得到。自己接的單拖進進行中的 Sprint 不用問；替別人排、排到之後的 Sprint，或移出進行中的 Sprint，才先和主管確認。
+在 Backlog 把工單拖到另一個 Sprint，是改這張工單排在哪個 Sprint，大家都看得到。自己接的單拖進進行中的 Sprint 不用問；替別人排、排到之後的 Sprint，或移出進行中的 Sprint，才先和團隊領導者確認。
 
 [怎麼排進 Sprint？（用拖的）](/guide/sprint-move) · [怎麼排進 Sprint？（用選的）](/guide/sprint-assignment)` },
   { id: 'sprint-assignment', category: '安排和追蹤', title: '怎麼排進 Sprint？（用選的）', summary: '用那一列的 Sprint 欄位選；接單時排進進行中的 Sprint，自己排進去就好，不用另外問。', keywords: ['安排工作', 'Sprint 欄位', '排程'], body: `## 兩種做法擇一
 這篇用 Sprint 欄位選；也可以用拖的，見[怎麼排進 Sprint？（用拖的）](/guide/sprint-move)。
 
 ## 什麼時候要先和團隊確認？
-接單時把自己認領的工單排進**進行中**的 Sprint，自己排進去就好，不用另外問。替別人排、排到之後的 Sprint，或把工單移出進行中的 Sprint，會改到團隊排程，先和主管確認。
+接單時把自己認領的工單排進**進行中**的 Sprint，自己排進去就好，不用另外問。替別人排、排到之後的 Sprint，或把工單移出進行中的 Sprint，會改到團隊排程，先和團隊領導者確認。
 
 ## 用欄位排進 Sprint
 1. 到 Backlog 找到工單，點開該列的 Sprint 欄位。
@@ -230,7 +230,7 @@ Story、Task、Bug、Feature 可以排入 Sprint；Epic 及 Sub-task 不能直�
 這篇用拖的；也可以用 Sprint 欄位選，見[怎麼排進 Sprint？（用選的）](/guide/sprint-assignment)。需要編輯權限。
 
 ## 什麼時候要先和團隊確認？
-接單時把自己認領的工單排進**進行中**的 Sprint，自己排進去就好，不用另外問。替別人排、排到之後的 Sprint，或把工單移出進行中的 Sprint，會改到團隊排程，先和主管確認。
+接單時把自己認領的工單排進**進行中**的 Sprint，自己排進去就好，不用另外問。替別人排、排到之後的 Sprint，或把工單移出進行中的 Sprint，會改到團隊排程，先和團隊領導者確認。
 
 ## 怎麼拖？
 1. 在 Backlog 找到工單，按住整列不放。
@@ -276,7 +276,7 @@ Story、Task、Bug、Feature 可以排入 Sprint；Epic 及 Sub-task 不能直�
 4. 資料較多時確認頁碼，或先搜尋單號縮小範圍。
 
 ## 「工單」找得到，為什麼看板沒有？
-看板顯示進行中 Sprint 的工作。工單還沒排進 Sprint、排在別的 Sprint，或該 Sprint 還沒開始時，不會出現在目前看板。先到 Backlog 查看工單的 Sprint：自己認領的工單還沒排進 Sprint，就自己拖進進行中的 Sprint；排在別的 Sprint，先和主管確認。不用重開一張工單。
+看板顯示進行中 Sprint 的工作。工單還沒排進 Sprint、排在別的 Sprint，或該 Sprint 還沒開始時，不會出現在目前看板。先到 Backlog 查看工單的 Sprint：自己認領的工單還沒排進 Sprint，就自己拖進進行中的 Sprint；排在別的 Sprint，先和團隊領導者確認。不用重開一張工單。
 
 ## 為什麼 Backlog 或部署追蹤找不到？
 - Backlog 最下面的「Backlog」區塊不列已完成工單；已結束的 Sprint 也不會一直留在工作中的區塊。要查工單，請回「工單」搜尋。
@@ -346,7 +346,7 @@ Story、Task、Bug、Feature 可以排入 Sprint；Epic 及 Sub-task 不能直�
 | Task | 一件要做的工作，用法跟 Story 一樣，團隊目前沒有硬性區分 |
 | Bug | 原本應該正常的功能壞了 |
 | Feature | 收一整批相關需求（例如一次需求會議的結論），再拆成多張 Story |
-| 主管 | 開單、安排工作的人，通常是團隊領導者，有時是專案領導者 |
+| 團隊領導者 | 開單、安排工作的人，有時是專案領導者 |
 | Sub-task | 從一張工單拆出來的一小部分，由負責的人自己開、自己估點，可以有自己的負責人 |
 | 父層 | 這張工單歸在哪張工單底下：Story、Task、Bug、Feature 的父層是 Epic，Sub-task 的父層是它被拆出來的那張工單（也叫父工單） |
 
