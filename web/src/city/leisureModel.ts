@@ -4,6 +4,7 @@ import { GossipCrowd } from './gossipCrowd';
 import type { ModelPart } from './kitModel';
 import type { Point } from './walk';
 import * as THREE from 'three';
+import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import type { LeisureLayout } from './leisure';
 import { bambooGeometry } from './vegetation';
 import { SPRING, GOSSIP_BOARDS, gossipBoardSpot, leisureHeight, mountainRoadDistance, scenicLinkEdge } from './leisure';
@@ -60,6 +61,7 @@ function loadInfoBoard() {
 export class LeisureModel {
   readonly root = new THREE.Group();
   private steam: THREE.Mesh[] = [];
+  private boardMarker: CSS2DObject | null = null;
   private boardLights: { light: THREE.PointLight; sign: THREE.Group }[] = [];
   // 溫泉大姐、吃瓜群眾用居民模板（S122），模板載好才放（attachPeople）；不歸郊區群組釋放，dropPeople 自己放
   private host: SpringHost | null = null;
@@ -143,6 +145,12 @@ export class LeisureModel {
         const placeholders = new THREE.Group(); g.add(placeholders);
         for (const board of GOSSIP_BOARDS) {
           const sign = new THREE.Group(); sign.position.set(board.x, ROAD_LIFT, board.z); sign.rotation.y = board.heading; g.add(sign);
+          if (board === GOSSIP_BOARDS[1]) {
+            const element = document.createElement('div'); element.setAttribute('aria-hidden', 'true');
+            element.textContent = '↓ 傳聞板 · 走近看傳聞／留紙條';
+            Object.assign(element.style, { color: '#f7edcf', background: 'rgba(37,43,37,.92)', border: '1px solid rgba(243,216,144,.55)', borderRadius: '5px', padding: '7px 11px', fontSize: '12px', whiteSpace: 'nowrap', pointerEvents: 'none', boxShadow: '0 2px 8px #0003' });
+            this.boardMarker = new CSS2DObject(element); this.boardMarker.position.set(0, 1.05, 0); this.boardMarker.visible = false; sign.add(this.boardMarker);
+          }
           // 屋簷下的實體暖燈；靠近時稍亮，牌框自然受到暖色照明。
           const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffd994' }));
           lamp.position.set(0, 0.65, 0.23); sign.add(lamp);
@@ -185,6 +193,8 @@ export class LeisureModel {
   }
   /** 郊區群組 dropModel 前先拿掉：骨架與居民模板共用的幾何材質不能被一起釋放。 */
   dropPeople() {
+    this.boardMarker?.removeFromParent();
+    this.boardMarker = null;
     this.host?.dispose();
     this.host = null;
     this.crowd?.dispose();
@@ -295,8 +305,14 @@ export class LeisureModel {
   setCount(count: number) {
     this.crowd?.setCount(count);
   }
-  update(t: number, player?: Point) {
+  update(t: number, player?: Point & { y?: number }) {
     this.host?.update(t, player);
+    if (this.boardMarker) {
+      const at = this.boardMarker.getWorldPosition(new THREE.Vector3());
+      const d = player ? Math.hypot(player.x - at.x, player.z - at.z) : Infinity;
+      this.boardMarker.visible = d <= 8 && (!player?.y || Math.abs(player.y - at.y) < 2);
+      this.boardMarker.element.textContent = d <= 1.0 ? '↓ 傳聞板 · 按 E 看傳聞／留紙條' : '↓ 傳聞板 · 走近看傳聞／留紙條';
+    }
     for (const { light, sign } of this.boardLights) {
       const at = sign.getWorldPosition(new THREE.Vector3());
       const near = player ? Math.hypot(player.x - at.x, player.z - at.z) : Infinity;
