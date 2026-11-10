@@ -50,8 +50,8 @@ export const operationDemos: Record<OperationDemoID, OperationDemo> = {
     { screen: 'board', target: 'col-in_progress', dragging: true, look: true, caption: '拖到 In Progress 那一欄再放開。' },
     { screen: 'board', target: 'board-card', status: 'In Progress', look: true, caption: '卡片移到 In Progress，狀態就改好了，大家都看得到。' },
     { screen: 'board', target: 'board-card', status: 'In Progress', dragging: true, caption: '做好了，再把卡片抓起來。' },
-    { screen: 'board', target: 'col-in_review', status: 'In Progress', dragging: true, look: true, caption: '拖到 In Review，然後留言請人確認。' },
-    { screen: 'board', target: 'board-card', status: 'In Review', look: true, caption: '確認沒問題後，由負責人拖到 Done。還有 Sub-task 沒完成時，系統會先跳提醒。' }
+    { screen: 'board', target: 'col-in_review', status: 'In Progress', dragging: true, look: true, caption: '做好了拖到 In Review，等團隊的 Review 會議一起確認。' },
+    { screen: 'board', target: 'board-card', status: 'In Review', look: true, caption: 'Review 會議確認沒問題後，由負責人拖到 Done。還有 Sub-task 沒完成時，系統會先跳提醒。' }
   ] },
   pickup: { title: '示範：到 Backlog 接單', steps: [
     { screen: 'list', target: 'drag-source', look: true, caption: '到 Backlog 頁。最下面的「Backlog」區塊是還沒排進 Sprint 的工作，找一張還沒有負責人的工單。' },

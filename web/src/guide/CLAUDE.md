@@ -52,3 +52,4 @@
 - 規則只有一套（使用者 2026-11-10）：接單的人自己拖進進行中的 Sprint；替別人排、排到之後的 Sprint 或移出才先確認；In Review 確認後由負責人改 Done。改相關文章時四篇（pickup、journey、sprint-assignment、sprint-move）要一致。
 - 同一件事只寫一份，其他篇連過去：狀態表在 workflow、Story／Task／Feature 在 types。操作型文章先寫「怎麼做」，觀念與規則放後面；太細的規則收到文末「進階」。
 - `articleDemo` 是陣列，一篇可以放多支示範（workflow：board、progress）。看板示範 `screen: 'board'`：欄位照 `BOARD_COLUMNS`，游標目標 `col-<狀態>`（由欄位產生，`guide.test.ts` 列在 dynamicTargets）、`board-card`；拖曳時卡片跟著游標（`.demo-board-ghost`）、原位半透明。
+- In Review 的確認方式是團隊的 **Review 會議**（使用者 2026-11-10），不是個別留言找人；文章、示範寫「拖到 In Review，等團隊的 Review 會議一起確認，確認後由負責人拖到 Done」。會議頻率沒定，不要寫。

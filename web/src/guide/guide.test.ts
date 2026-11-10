@@ -5,6 +5,7 @@ import { articles } from './articles';
 import { searchArticles } from './search';
 import { ISSUE_HELP, ISSUE_TYPE_ORDER, parentHelp } from './issueTypes';
 import { TYPE_LABELS, STATUS_LABELS } from '@/api/issues';
+import { BOARD_COLUMNS } from '@/api/sprints';
 import { stepsForRole, deploymentSteps } from './tours';
 import { newPracticeSession, practiceEnvironments } from './practiceSession';
 import { articleDemo, operationDemos, PASTED_IMAGE } from './operationDemos';
@@ -128,7 +129,7 @@ describe('操作示範的步驟資料', () => {
   const source = readFileSync(new URL('./GuideOperationDemo.vue', import.meta.url), 'utf-8');
   const staticTargets = new Set([...source.matchAll(/data-demo-target="([^"]+)"/g)].map(m => m[1]));
   // 看板的欄位目標由 BOARD_COLUMNS 產生（`col-${狀態}`）
-  const dynamicTargets = ['drag-source', 'drag-destination', 'menu-choice', 'sprint-destination', 'col-in_progress', 'col-in_review'];
+  const dynamicTargets = ['drag-source', 'drag-destination', 'menu-choice', 'sprint-destination', ...BOARD_COLUMNS.map(col => `col-${col}`)];
   const steps = Object.entries(operationDemos).flatMap(([id, demo]) => demo.steps.map((step, index) => ({ at: `${id}#${index + 1}`, step })));
 
   it('每一步的游標目標與選單錨點都在畫面上', () => {

@@ -340,7 +340,7 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
             <!-- Issue page: header, title, main column and the 基本資訊 sidebar. -->
             <!-- 看板：進行中 Sprint 依狀態分五欄，卡片拖到另一欄就是改狀態 -->
             <template v-if="baseScreen === 'board'">
-              <page-heading title="本週工作">2026-11-09 ～ 2026-11-20 · 共 3 張</page-heading>
+              <page-heading title="本週工作">2026-11-09 ～ 2026-11-20 · 共 3 張 · 6 點／已完成 2 點</page-heading>
               <div class="demo-board">
                 <div v-for="col in BOARD_COLUMNS" :key="col" class="demo-board-col" :class="{ 'demo-board-col--drop': current.dragging && current.target === `col-${col}` }" :data-demo-target="`col-${col}`">
                   <div class="demo-board-head"><strong>{{ STATUS_LABELS[col] }}</strong> <span class="demo-muted">{{ (boardCard === col ? 1 : 0) + BOARD_OTHERS.filter(c => c.status === col).length }}</span></div>
