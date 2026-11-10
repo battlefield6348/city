@@ -109,8 +109,10 @@ describe('郊區休閒與八卦山', () => {
   });
   it('吃瓜與鬼魂隨留言增長但有上限，空山沒有群眾', () => {
     expect(gossipPopulation(0)).toEqual({ crowd: 0, ghosts: 0 });
-    expect(gossipPopulation(5)).toEqual({ crowd: 2, ghosts: 1 });
-    expect(gossipPopulation(10000)).toEqual({ crowd: 12, ghosts: 6 });
+    expect(gossipPopulation(1)).toEqual({ crowd: 1, ghosts: 0 });
+    expect(gossipPopulation(3)).toEqual({ crowd: 3, ghosts: 1 });
+    expect(gossipPopulation(5)).toEqual({ crowd: 5, ghosts: 1 });
+    expect(gossipPopulation(10000)).toEqual({ crowd: 10, ghosts: 10 });
     expect(gossipPopulation(NaN)).toEqual({ crowd: 0, ghosts: 0 });
   });
   it('新車不改既有機車編號，NSR 使用機車碰撞與操控', () => {

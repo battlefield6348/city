@@ -202,3 +202,8 @@
 - `mountainLanding` 上半山（高度 >= SUMMIT_Y/2）統一到平台安全點；纜車站先回該站出口，下半山找就近路面。
 - `gondolaFor` 檢查山路／連接路／郊區道路，支柱避開路寬再加 0.65；沿線前後移優先，必要時側移。`cableAt` 改依實際 pole.u 找分段，地面高依移動後位置重新取樣。
 - 自動測試通過，牌子外觀、群眾站位及完整遊玩／搭纜車路程待使用者人工驗收。
+
+- 傳聞板 modal 的紙張變數必須放在內部 `.gossip-surface`，不能只放 NModal 根 class（scope 不會套到實際 card）；底部匿名說明可展開。
+- 群眾／鬼魂各上限 10，留言 1 則 1 人、3 則 1 鬼；現有鬼魂縮到 0.25、漂浮高度貼近人物。三座牌屋簷暖燈平時微亮，靠近 3 單位時漸亮。
+- `gossipLife.ts`：群眾負編號 -1～-10 的受擊與重生時程，共用居民 DOWN_SECONDS／RESPAWN_SECONDS；倒地與消失期間不再是目標。`GossipCrowd.life` 的 snapshot/apply 同步絕對到期毫秒，封包 gc 最多 10 筆。
+- `CityScene.residentTargets` 包含群眾，hitResident 將負編號轉交景點模型；八卦山不再視為 inSanctuary/refuge，纜車強制不屬聖地。正常聖地與溫泉仍保留保護。

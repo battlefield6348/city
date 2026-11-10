@@ -44,6 +44,7 @@ onBeforeUnmount(() => { disposed = true; clearInterval(timer); });
 </script>
 <template>
   <n-modal :show="true" preset="card" title="山頂傳聞板" class="gossip-modal" style="width: 620px; max-width: calc(100vw - 24px)" @update:show="!$event && emit('close')">
+    <div class="gossip-surface">
     <header class="board-heading">
       <svg width="38" height="30" viewBox="0 0 38 30" fill="none" aria-hidden="true"><path d="M2 26 13 6l7 12 5-8 11 16H2Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="m9 13 4 2 3-3M22 15l3 2 3-2" stroke="currentColor" stroke-width="1.3"/></svg>
       <div><span class="board-kicker">八卦山 · 山風吹來的消息</span><p class="gossip-population">{{ total }} 張傳聞紙條 · {{ gossipPopulation(total).crowd }} 位吃瓜群眾 · {{ gossipPopulation(total).ghosts }} 隻鬼魂</p></div>
@@ -65,12 +66,16 @@ onBeforeUnmount(() => { disposed = true; clearInterval(timer); });
       <label class="compose-heading" for="gossip-body">留張紙條給山風</label>
       <n-input v-model:value="body" type="textarea" maxlength="300" show-count :autosize="{ minRows: 2, maxRows: 4 }" placeholder="聽說某位旅人……" :input-props="{ id: 'gossip-body', 'aria-label': '匿名八卦內容' }" :disabled="saving" />
       <div class="compose-footer"><span>只說故事，不留人名。</span><n-button attr-type="submit" :loading="saving" :disabled="!body.trim() || saving" class="post-paper">讓山風捎去</n-button></div>
-      <p class="gossip-note">請用「某位旅人」等匿名稱呼，不留姓名、綽號或職稱。對其他成員匿名；系統保留作者資料並阻擋已知姓名與帳號，自動檢查仍可能漏掉其他身分線索。</p>
     </form>
+    <aside class="gossip-fineprint" aria-label="留言提醒">
+      <p class="gossip-disclaimer">山中傳聞，聽聽就好。<br>別急著對號入座，吃瓜也別傷人。</p>
+      <details class="gossip-details"><summary>匿名與留言說明</summary><p class="gossip-note">請用「某位旅人」等匿名稱呼，不留姓名、綽號或職稱。對其他成員匿名；系統保留作者資料並阻擋已知姓名與帳號，自動檢查仍可能漏掉其他身分線索。</p></details>
+    </aside>
+    </div>
   </n-modal>
 </template>
 <style scoped>
-.gossip-modal { --paper: #f8f0d9; --paper-alt: #eaf0dc; --paper-ink: #394336; --paper-muted: #73745b; --board: #6d6451; }
+.gossip-surface { --paper: #f8f0d9; --paper-alt: #eaf0dc; --paper-ink: #394336; --paper-muted: #73745b; --board: #6d6451; }
 .board-heading { display: flex; align-items: center; gap: 12px; color: var(--iini-text-muted); margin-bottom: 16px; }
 .board-kicker { font-size: 12px; letter-spacing: .08em; }
 .gossip-population { margin: 5px 0 0; font-size: 12px; }
@@ -90,6 +95,13 @@ onBeforeUnmount(() => { disposed = true; clearInterval(timer); });
 .gossip-form { display: grid; gap: 9px; margin-top: 20px; }
 .compose-heading { color: var(--iini-text-strong); font-size: 13px; font-weight: 600; }
 .compose-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--iini-text-muted); font-size: 12px; }
+.gossip-fineprint { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--iini-border); }
+.gossip-disclaimer { margin: 0; color: var(--iini-text-muted); font-size: 12px; line-height: 1.8; flex: 1; }
+.gossip-details { flex: 0 1 46%; font-size: 12px; color: var(--iini-text-muted); }
+.gossip-details summary { cursor: pointer; text-align: right; line-height: 1.8; }
+.gossip-details[open] summary { margin-bottom: 8px; }
+.gossip-details summary:focus-visible { outline: 2px solid var(--iini-accent); outline-offset: 3px; }
+@media (max-width: 480px) { .gossip-fineprint { flex-direction: column; gap: 8px; } .gossip-details { width: 100%; } .gossip-details summary { text-align: left; } }
 .gossip-note { margin: 0; font-size: 11px; color: var(--iini-text-muted); line-height: 1.7; }
 .rumor-paper--new { animation: paper-arrive .45s ease-out; }
 @keyframes paper-arrive { from { opacity: 0; transform: translateY(-12px) rotate(-1deg); } to { opacity: 1; transform: none; } }

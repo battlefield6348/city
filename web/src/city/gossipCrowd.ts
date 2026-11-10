@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { GossipLife, GOSSIP_CROWD_MAX } from './gossipLife';
 import { gossipPopulation } from './leisure';
 import type { ModelPart } from './kitModel';
 import type { CharacterKit } from './springHost';
 import type { Point } from './walk';
 
-export const CROWD_MAX = 12; // gossipPopulation 的群眾上限
-export const GHOST_MAX = 6;
+export const CROWD_MAX = GOSSIP_CROWD_MAX; // gossipPopulation 的群眾上限
+export const GHOST_MAX = 10;
 const SLICE_SIZE = 0.135; // 手上那片西瓜最長邊（世界單位，約 30 公分）
 // 西瓜片掛在 arm-right 骨頭（模型座標）的哪裡：綁定姿勢手臂水平往 −x 伸，手掌在骨頭外約 0.24（解析 glb 身體頂點量的），拿在手掌前端
 const SLICE_AT = new THREE.Vector3(-0.34, 0.035, 0.08);
@@ -28,6 +29,7 @@ export class GossipCrowd {
   private ghosts: THREE.Group[] = [];
   private slice: { geo: THREE.BufferGeometry; mat: THREE.Material } | null = null;
   private count = 0;
+  readonly life = new GossipLife();
   private last: number | null = null;
   private top: number;
   constructor(private center: Point, private heightAt: (p: Point) => number, private standable: (p: Point) => boolean = () => true, private boards: Point[] = [center]) {
@@ -35,6 +37,7 @@ export class GossipCrowd {
     for (let i = 0; i < GHOST_MAX; i++) {
       const ghost = new THREE.Group();
       const body = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 8), new THREE.MeshBasicMaterial({ color: '#dcefe8', transparent: true, opacity: 0.55, depthWrite: false }));
+      ghost.scale.setScalar(0.25);
       body.scale.set(0.75, 1.3, 0.7);
       ghost.add(body);
       for (const x of [-0.13, 0.13]) {
@@ -115,15 +118,23 @@ export class GossipCrowd {
   setCount(count: number) {
     this.count = count;
     const n = gossipPopulation(count);
-    this.people.forEach((m, i) => { m.root.visible = i < n.crowd; });
+    this.people.forEach((m, i) => { m.root.visible = i < n.crowd && this.life.phase(-i - 1) !== 'hidden'; });
     this.ghosts.forEach((m, i) => { m.visible = i < n.ghosts; });
   }
 
+  targets() {
+    return this.people.flatMap((m, i) => i < gossipPopulation(this.count).crowd && this.life.phase(-i - 1) === 'alive' ? [{ id: -i - 1, x: m.root.position.x, y: m.root.position.y, z: m.root.position.z }] : []);
+  }
+  hit(id: number) { return this.targets().some(p => p.id === id) && this.life.hit(id); }
   update(t: number) {
     const dt = this.last === null ? 0 : Math.min(0.1, t - this.last);
     this.last = t;
     this.people.forEach((m, i) => {
+      const phase = this.life.phase(-i - 1);
+      m.root.visible = i < gossipPopulation(this.count).crowd && phase !== 'hidden';
       if (!m.root.visible) return;
+      if (phase === 'down') { m.root.rotation.z = Math.PI / 2; m.piece.visible = false; return; }
+      m.piece.visible = true;
       m.mixer.update(dt);
       m.root.rotation.z = Math.sin(t * 1.5 + i) * 0.035; // 邊吃邊聊，身體輕晃
       if (!m.arm) return;
@@ -137,8 +148,10 @@ export class GossipCrowd {
       m.piece.quaternion.copy(armQ.invert().multiply(rootQ).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2)));
     });
     this.ghosts.forEach((m, i) => {
-      const a = t * (0.12 + i * 0.012) + i * Math.PI / 3;
-      m.position.set(this.center.x + Math.cos(a) * (5 + i), this.top + 4 + Math.sin(t * 0.8 + i) * 0.8, this.center.z + Math.sin(a) * (5 + i));
+      const a = t * (0.12 + i * 0.012) + i * Math.PI / 5;
+      const mid = this.boards[Math.floor(this.boards.length / 2)] ?? this.center;
+      const x = mid.x + Math.cos(a) * (2.8 + i * 0.12), z = mid.z + Math.sin(a) * (2.8 + i * 0.12);
+      m.position.set(x, this.heightAt({ x, z }) + 0.35 + Math.sin(t * 0.8 + i) * 0.06, z);
       m.rotation.y = -a;
     });
   }

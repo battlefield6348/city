@@ -758,6 +758,7 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
     // 直升機（S35）：主機帶 hl（場景裡驗）
     scene.value.applyHeli((e.data as { hl?: unknown }).hl);
   }
+  scene.value?.applyGossipCrowd((e.data as { gc?: unknown }).gc);
   // 打給自己的（S35）：傷害照武器由場景算；同一人同一種武器比冷卻快太多的不算
   const now = performance.now() / 1000;
   for (const { w, cop } of parseHits(e.data, connectionId() ?? -1)) {
@@ -827,6 +828,7 @@ const presence = !PLAY ? undefined : setInterval(() => {
     hl?: [number, number, number, number, 0 | 1];
     sn?: ReturnType<typeof sc.snackState>;
     rs?: ReturnType<typeof sc.residentSnapshot>;
+    gc?: ReturnType<typeof sc.gossipSnapshot>;
     po?: ReturnType<typeof sc.policeSnapshot>;
     lm?: ReturnType<typeof packLamps>;
     lp?: string;
@@ -835,6 +837,8 @@ const presence = !PLAY ? undefined : setInterval(() => {
     rc?: ReturnType<typeof race.tick>['rc'];
     rp?: ReturnType<typeof race.tick>['rp'];
   } = sc.myState();
+  const gc = sc.gossipSnapshot();
+  if (gc.length) state.gc = gc;
   if (!trackKinds.value.length) trackKinds.value = sc.trackKinds();
   const rr = race.tick();
   if (rr.rc) state.rc = rr.rc;

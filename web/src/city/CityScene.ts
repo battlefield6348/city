@@ -5582,11 +5582,13 @@ export class CityScene {
   private refuge(): Point | null {
     if (!this.suburbs || this.mode !== 'walk') return null;
     const p = this.driving ? this.driving.state : this.eye;
-    return leisureAt(this.leisure, p)?.entry ?? plazaAt(this.suburbs, p)?.gate ?? null;
+    const site = leisureAt(this.leisure, p);
+    return (site?.kind === 'spring' ? site.entry : null) ?? plazaAt(this.suburbs, p)?.gate ?? null;
   }
 
   private inSanctuary() {
-    return !!leisureAt(this.leisure, this.eye) || (!!this.suburbs && !!plazaAt(this.suburbs, this.eye));
+    if (this.gondolaWalk) return false; // 纜車不是聖地，即使路線經過園區上空也照常攻擊
+    return leisureAt(this.leisure, this.eye)?.kind === 'spring' || (!!this.suburbs && !!plazaAt(this.suburbs, this.eye));
   }
 
   // 能走、能開的地方（城市、高架與匝道、郊區平台；開車多郊區公路），出去了推回最近的一塊；m 是人或車的半寬
@@ -8449,11 +8451,15 @@ export class CityScene {
 
   // 還站著的居民（打得到的）
   private residentTargets() {
-    return (this.residents?.list ?? []).filter((p) => p.state !== 'down').map((p) => ({ id: p.id, x: p.x, y: this.groundAt(p, 0), z: p.z }));
+    return [...(this.residents?.list ?? []).filter((p) => p.state !== 'down').map((p) => ({ id: p.id, x: p.x, y: this.groundAt(p, 0), z: p.z })), ...(this.leisureModel?.crowdTargets() ?? [])];
   }
+
+  gossipSnapshot() { return this.leisureModel?.crowdSnapshot() ?? []; }
+  applyGossipCrowd(data: unknown) { this.leisureModel?.applyCrowd(data); }
 
   // 打倒一個居民：自己這邊馬上倒（手感），不是主機另外送事件給主機定案（主機的下一包會蓋過來）
   private hitResident(id: number, mine = true) {
+    if (id < 0) { if (this.leisureModel?.hitCrowd(id) && mine) this.crime('resident'); return; }
     if (!this.residents) return;
     const th = knockDown(this.residents, id);
     if (th) this.resThreats.push(th);

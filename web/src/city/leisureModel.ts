@@ -60,6 +60,7 @@ function loadInfoBoard() {
 export class LeisureModel {
   readonly root = new THREE.Group();
   private steam: THREE.Mesh[] = [];
+  private boardLights: { light: THREE.PointLight; sign: THREE.Group }[] = [];
   // 溫泉大姐、吃瓜群眾用居民模板（S122），模板載好才放（attachPeople）；不歸郊區群組釋放，dropPeople 自己放
   private host: SpringHost | null = null;
   private hostAt: { x: number; y: number; z: number; heading: number } | null = null;
@@ -142,6 +143,13 @@ export class LeisureModel {
         const placeholders = new THREE.Group(); g.add(placeholders);
         for (const board of GOSSIP_BOARDS) {
           const sign = new THREE.Group(); sign.position.set(board.x, ROAD_LIFT, board.z); sign.rotation.y = board.heading; g.add(sign);
+          // 屋簷下的實體暖燈；靠近時稍亮，牌框自然受到暖色照明。
+          const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffd994' }));
+          lamp.position.set(0, 0.65, 0.23); sign.add(lamp);
+          const hanger = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.09, 5), new THREE.MeshLambertMaterial({ color: '#5b4934' }));
+          hanger.position.set(0, 0.71, 0.23); sign.add(hanger);
+          const light = new THREE.PointLight('#ffd69c', 0.12, 1.8, 1.5); light.position.set(0, 0.55, 0.32); sign.add(light);
+          this.boardLights.push({ light, sign });
           const fallback = this.box(placeholders, '#624a37', 0.7, 0.5, 0.08, board.x, 0.55, board.z);
           fallback.rotation.y = board.heading;
           void loadInfoBoard().then(parts => {
@@ -280,11 +288,21 @@ export class LeisureModel {
   private sphere(g: THREE.Group, color: string, r: number, x: number, y: number, z: number) {
     const m = new THREE.Mesh<THREE.SphereGeometry, THREE.Material>(new THREE.SphereGeometry(r, 12, 8), new THREE.MeshLambertMaterial({ color })); m.position.set(x, y, z); g.add(m); return m;
   }
+  crowdTargets() { return this.crowd?.targets() ?? []; }
+  hitCrowd(id: number) { return this.crowd?.hit(id) ?? false; }
+  crowdSnapshot() { return this.crowd?.life.snapshot() ?? []; }
+  applyCrowd(data: unknown) { this.crowd?.life.apply(data); }
   setCount(count: number) {
     this.crowd?.setCount(count);
   }
   update(t: number, player?: Point) {
     this.host?.update(t, player);
+    for (const { light, sign } of this.boardLights) {
+      const at = sign.getWorldPosition(new THREE.Vector3());
+      const near = player ? Math.hypot(player.x - at.x, player.z - at.z) : Infinity;
+      const target = near < 3 ? 0.45 : 0.12;
+      light.intensity += (target - light.intensity) * 0.08;
+    }
     this.steam.forEach((m, i) => {
       const k = (t * 0.24 + i / 14) % 1;
       m.position.set(Math.sin(i * 2.4 + t * 0.15) * 3.8, 0.7 + k * 3.5, Math.cos(i * 2.4) * 3.8);

@@ -124,3 +124,5 @@ S113：GuideView 的 journey／troubleshooting 新文章、部署導覽，以及
 - S120：`BacklogView.vue` 的 Sprint 區塊標題在「N 張 · X 點／已完成 Y 點（Z%）」左邊加 `NProgress` 進度條（`section-progress`，已完成點數 ÷ 總點數，沒有點數就不畫；Backlog 區塊沒有）。使用者要看 Sprint 進度，統計頁的「每個 Sprint 完成多少」改放這裡。
 
 - S122：CityView 手機加入唯讀 CityGossipReader，最新留言 id 每 15 秒輪詢；已讀位置依帳號保存於 iini.gossip.read.<id>，山頂板與手機板載入最新頁後同步已讀，未讀以手機 app 紅點顯示。沒有全畫面即時通知。
+
+- S122 後續：城市狀態可帶 gc（吃瓜群眾的絕對重生時間），每位玩家接收後交給 Scene／GossipLife 驗證合併；不使用居民的正編號 rs 或 npc 事件。

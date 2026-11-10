@@ -118,7 +118,7 @@ export function springBlocked(layout: LeisureLayout | null, p: Point, m: number)
 }
 export function gossipPopulation(count: number) {
   const n = Math.max(0, Math.floor(Number.isFinite(count) ? count : 0));
-  return { crowd: Math.min(12, Math.ceil(n / 3)), ghosts: n < 5 ? 0 : Math.min(6, Math.floor(n / 5)) };
+  return { crowd: Math.min(10, n), ghosts: Math.min(10, Math.floor(n / 3)) };
 }
 // 八卦山有可步行的緩坡，不會瞬間把角色抬上山頂。
 export function scenicLinkEdge(link: SpringLink, t: number) {
