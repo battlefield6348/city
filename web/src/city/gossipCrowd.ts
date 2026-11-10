@@ -7,12 +7,12 @@ import type { Point } from './walk';
 
 export const CROWD_MAX = 12; // gossipPopulation 的群眾上限
 export const GHOST_MAX = 6;
-const SLICE_SIZE = 0.085; // 手上那片西瓜最長邊（世界單位，約 30 公分）
+const SLICE_SIZE = 0.135; // 手上那片西瓜最長邊（世界單位，約 30 公分）
 // 西瓜片掛在 arm-right 骨頭（模型座標）的哪裡：綁定姿勢手臂水平往 −x 伸，手掌在骨頭外約 0.24（解析 glb 身體頂點量的），拿在手掌前端
-const SLICE_AT = new THREE.Vector3(-0.27, 0.02, 0.06);
+const SLICE_AT = new THREE.Vector3(-0.34, 0.035, 0.08);
 const CLIP = 'holding-right'; // 右手往前拿著東西
 
-interface Person { root: THREE.Object3D; mixer: THREE.AnimationMixer; arm: THREE.Object3D | null; armRest: THREE.Quaternion | null }
+interface Person { root: THREE.Object3D; mixer: THREE.AnimationMixer; arm: THREE.Object3D | null; armRest: THREE.Quaternion | null; piece: THREE.Mesh }
 
 /**
  * 八卦山頂的吃瓜群眾與鬼魂（S122 從 leisureModel.ts 搬出來）。
@@ -56,7 +56,6 @@ export class GossipCrowd {
     const box = geo.boundingBox!;
     const size = box.getSize(new THREE.Vector3());
     geo.translate(-(box.min.x + box.max.x) / 2, -(box.min.y + box.max.y) / 2, -(box.min.z + box.max.z) / 2);
-    geo.rotateX(Math.PI / 2); // 西瓜片原本直立，躺平拿著
     geo.scale(SLICE_SIZE / Math.max(size.x, size.y, size.z), SLICE_SIZE / Math.max(size.x, size.y, size.z), SLICE_SIZE / Math.max(size.x, size.y, size.z));
     this.slice = { geo, mat: new THREE.MeshLambertMaterial({ map: melon.map, color: melon.color }) };
     const spots = this.spots();
@@ -80,7 +79,7 @@ export class GossipCrowd {
       (arm ?? root).add(piece);
       const armRest = arm && !clip?.tracks.some((t) => t.name.startsWith('arm-right.')) ? arm.quaternion.clone() : null;
       this.root.add(root);
-      this.people.push({ root, mixer, arm, armRest });
+      this.people.push({ root, mixer, arm, armRest, piece });
     }
     this.setCount(this.count);
   }
@@ -121,6 +120,10 @@ export class GossipCrowd {
       // 隔一陣子把西瓜往嘴邊送一下
       const bite = Math.max(0, Math.sin(t * 0.9 + i * 1.7)) ** 6;
       m.arm.rotateX(-bite * 0.5);
+      // 拿著時保留果肉切面的可見角度；骨頭的持物姿勢不能把果皮轉到正面。
+      const rootQ = m.root.getWorldQuaternion(new THREE.Quaternion());
+      const armQ = m.arm.getWorldQuaternion(new THREE.Quaternion());
+      m.piece.quaternion.copy(armQ.invert().multiply(rootQ).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2)));
     });
     this.ghosts.forEach((m, i) => {
       const a = t * (0.12 + i * 0.012) + i * Math.PI / 3;
