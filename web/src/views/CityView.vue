@@ -1185,6 +1185,12 @@ onBeforeUnmount(offChange);
             <div class="boot-title">城市建設中…</div>
             <div class="boot-bar" aria-hidden="true"><span :style="{ width: `${Math.round(bootProgress * 100)}%` }" /></div>
             <div class="boot-step">{{ issuesReady ? `載入模型 ${kits.done} / ${kits.total}` : '讀取工單' }}</div>
+            <!-- 讀取時就能先選畫面（S125，使用者要求：會 3D 暈的人不用先看到 3D 再切）；跟右上角按鈕是同一個設定 -->
+            <div class="boot-view" role="group" aria-label="進城後的畫面">
+              <span class="boot-step">畫面</span>
+              <n-button :theme-overrides="cityButtonTheme" size="small" :type="view2d ? 'default' : 'primary'" :aria-pressed="!view2d" data-testid="boot-view-3d" @click="view2d && toggleView()">3D</n-button>
+              <n-button :theme-overrides="cityButtonTheme" size="small" :type="view2d ? 'primary' : 'default'" :aria-pressed="view2d" data-testid="boot-view-2d" @click="!view2d && toggleView()">2D 俯視（不易暈）</n-button>
+            </div>
           </div>
         </transition>
       </div>
@@ -1714,6 +1720,12 @@ onBeforeUnmount(offChange);
 .boot-step {
   font-size: 12px;
   color: var(--iini-text-muted);
+}
+.boot-view {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
 }
 .boot-leave-active {
   transition: opacity 0.5s;
