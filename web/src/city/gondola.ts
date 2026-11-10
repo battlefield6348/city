@@ -1,5 +1,6 @@
 import type { LeisureLayout, MountainPoint } from './leisure';
 import { leisureHeight } from './leisure';
+import type { SubRoad } from './suburbs';
 import { PLAYER_RADIUS, type Point } from './walk';
 // 八卦山纜車（S122）：時刻表照 Date.now 算，每個分頁一樣、不用同步。
 // 每台車廂：山腳站停 DWELL 秒（先繞迴轉輪 TURN 秒換到上行線、停在月台邊開門）→ 上行 TRAVEL 秒 →
@@ -33,7 +34,17 @@ export interface CabinAt extends MountainPoint { u: number; stop: 0 | 1 | null; 
 /** 車廂裡的局部座標 */
 export interface CabinPoint { x: number; z: number }
 // 山腳站固定在山腳平地、支線捷運終點站月台旁（S122，2026-11-10 使用者決定不再接環狀線的站）
-export function gondolaFor(leisure: LeisureLayout): Gondola {
+export const GONDOLA_POLE_CLEARANCE = 0.65;
+export function poleRoadClearance(p: Point, roads: SubRoad[]): number {
+  let clearance = Infinity;
+  for (const road of roads) for (let i = 1; i < road.pts.length; i++) {
+    const a = road.pts[i - 1]!, b = road.pts[i]!, dx = b.x - a.x, dz = b.z - a.z;
+    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+    clearance = Math.min(clearance, Math.hypot(p.x - a.x - t * dx, p.z - a.z - t * dz) - road.w / 2);
+  }
+  return clearance;
+}
+export function gondolaFor(leisure: LeisureLayout, otherRoads: SubRoad[] = []): Gondola {
   const out = { x: Math.sin(leisure.parking.heading), z: Math.cos(leisure.parking.heading) };
   const base = leisure.hill.gondolaBase;
   const summit = leisure.sites.find(s => s.kind === 'gossip')!;
@@ -41,8 +52,24 @@ export function gondolaFor(leisure: LeisureLayout): Gondola {
   const heading = Math.atan2(top.x - base.x, top.z - base.z);
   const side = { x: Math.cos(heading), z: -Math.sin(heading) };
   const stops = [base, top].map(p => ({ ...p, y: leisureHeight(leisure, p) ?? 0, exit: { x: p.x + side.x * 2.6, z: p.z + side.z * 2.6 } })) as [GondolaStop, GondolaStop];
+  const roads = [leisure.hill.road, leisure.hill.connector, ...otherRoads];
   const poles = Array.from({ length: 9 }, (_, i) => {
-    const u = i / 8, x = base.x + (top.x - base.x) * u, z = base.z + (top.z - base.z) * u;
+    let u = i / 8;
+    let x = base.x + (top.x - base.x) * u, z = base.z + (top.z - base.z) * u;
+    if (i > 0 && i < 8 && poleRoadClearance({ x, z }, roads) < GONDOLA_POLE_CLEARANCE) {
+      // 優先沿纜線前後移，保留纜線的直線與支柱順序。
+      let found = false;
+      for (let n = 1; n <= 14 && !found; n++) for (const sign of [-1, 1]) {
+        const next = i / 8 + sign * n * 0.004;
+        const p = { x: base.x + (top.x - base.x) * next, z: base.z + (top.z - base.z) * next };
+        if (poleRoadClearance(p, roads) >= GONDOLA_POLE_CLEARANCE) { u = next; x = p.x; z = p.z; found = true; break; }
+      }
+      // 若纜線沿著公路延伸，改將支點側移至路肩外；纜線與車廂共用此路線。
+      for (let d = 0.5; d <= 20 && !found; d += 0.5) for (const sign of [-1, 1]) {
+        const p = { x: base.x + (top.x - base.x) * u + side.x * d * sign, z: base.z + (top.z - base.z) * u + side.z * d * sign };
+        if (poleRoadClearance(p, roads) >= GONDOLA_POLE_CLEARANCE) { x = p.x; z = p.z; found = true; break; }
+      }
+    }
     // 起終點低速上車，中間支柱保留離地空間，避開山體。
     const ground = leisureHeight(leisure, { x, z }) ?? 0;
     const y = i === 0 || i === 8 ? stops[i === 0 ? 0 : 1].y + 2.12 : Math.max(ground + 10, stops[0].y + (stops[1].y - stops[0].y) * u + 11);
@@ -51,7 +78,8 @@ export function gondolaFor(leisure: LeisureLayout): Gondola {
   return { stops, poles, heading };
 }
 export function cableAt(g: Gondola, u: number): MountainPoint {
-  const t = Math.max(0, Math.min(1, u)), index = Math.min(7, Math.floor(t * 8));
+  const t = Math.max(0, Math.min(1, u));
+  const index = Math.max(0, g.poles.findIndex((p, i) => i < g.poles.length - 1 && t <= g.poles[i + 1]!.u));
   const a = g.poles[index]!, b = g.poles[index + 1]!, k = (t - a.u) / (b.u - a.u);
   return { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k, y: a.y + (b.y - a.y) * k - Math.sin(k * Math.PI) * (index === 0 || index === 7 ? 0.1 : 0.3) };
 }

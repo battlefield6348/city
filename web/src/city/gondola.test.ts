@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { boardAt, CABIN, cabinAt, cabinStep, doorsAt, DOOR_PASS, fenceAt, fenceOut, fromCabin, gondolaFor, GONDOLA_CABINS, GONDOLA_LANE, GONDOLA_PERIOD, GONDOLA_TRAVEL, GONDOLA_TURN, GONDOLA_DWELL, openCabinAt, stationLocal, toCabin } from './gondola';
+import { poleRoadClearance, GONDOLA_POLE_CLEARANCE, cableAt, boardAt, CABIN, cabinAt, cabinStep, doorsAt, DOOR_PASS, fenceAt, fenceOut, fromCabin, gondolaFor, GONDOLA_CABINS, GONDOLA_LANE, GONDOLA_PERIOD, GONDOLA_TRAVEL, GONDOLA_TURN, GONDOLA_DWELL, openCabinAt, stationLocal, toCabin } from './gondola';
 import { leisureFor, leisureHeight } from './leisure';
 import { ROAD_LIFT, SUMMIT_Y } from './mountain';
 import { highwayFor, highwayHeight, type Side } from './highway';
@@ -17,6 +17,21 @@ describe('機場分隔與八卦山交通', () => {
       if (side === 'n') expect(l.mountain.minZ).toBeGreaterThan(bounds.maxZ);
       if (side === 's') expect(l.mountain.maxZ).toBeLessThan(bounds.minZ);
       expect(leisureHeight(l, l.sites.find(s => s.kind === 'gossip')!.center)).toBeCloseTo(SUMMIT_Y + ROAD_LIFT, 4);
+    }
+  });
+  it('中間支柱避開山路、引道及額外公路，纜線經過調整後的支點', () => {
+    for (const side of ['n', 's', 'e', 'w'] as Side[]) {
+      const l = leisureFor(bounds, undefined, side);
+      const initial = gondolaFor(l);
+      const p = initial.poles[3]!;
+      const road = { pts: [{ x: p.x - 30, z: p.z, y: 0 }, { x: p.x + 30, z: p.z, y: 0 }], w: 3 };
+      const g = gondolaFor(l, [road]);
+      for (const pole of g.poles.slice(1, -1)) {
+        expect(poleRoadClearance(pole, [l.hill.road, l.hill.connector, road])).toBeGreaterThanOrEqual(GONDOLA_POLE_CLEARANCE);
+        expect(pole.ground).toBe(leisureHeight(l, pole) ?? 0);
+        expect(cableAt(g, pole.u).x).toBeCloseTo(pole.x);
+        expect(cableAt(g, pole.u).z).toBeCloseTo(pole.z);
+      }
     }
   });
   it('纜車有雙向停靠與連續移動，玩家在到站期間才上下車', () => {
