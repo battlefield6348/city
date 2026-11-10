@@ -4,7 +4,7 @@ import { leisureFor, leisureHeight } from './leisure';
 import { ROAD_LIFT, SUMMIT_Y } from './mountain';
 import { highwayFor, highwayHeight, type Side } from './highway';
 import { layoutCity } from './layout';
-import { railFor, trainsAt } from './rail';
+import { mountainBranch, railFor, trainsAt } from './rail';
 import type { IssueSummary } from '@/api/issues';
 
 describe('機場分隔與八卦山交通', () => {
@@ -31,15 +31,22 @@ describe('機場分隔與八卦山交通', () => {
     }
     expect(Array.from({ length: GONDOLA_CABINS }, (_, i) => cabinAt(g, 3, i)).some(c => c.stop === 0)).toBe(true);
   });
-  it('捷運轉乘站接入既有時刻表，原機場站繼續停靠', () => {
+  it('捷運支線獨立於環狀線，從西門站接到山腳獨立纜車站旁', () => {
     const issues: IssueSummary[] = Array.from({ length: 12 }, (_, i) => ({ key: `IINI-${i + 1}`, type: 'epic', summary: 'test', status: 'done', priority: 'medium', parent_key: null, assignee_id: null, reporter_id: null, labels: [], due_date: null, sprint_id: null, story_points: null, children_total: 0, children_done: 0, created_at: '', updated_at: '', deleted_at: null }));
     const layout = layoutCity(issues); const hw = highwayFor(layout)!; expect(hw).not.toBeNull();
     const l = leisureFor(bounds, undefined, hw.airport?.side);
     const clear = (p: { x: number; z: number }) => highwayHeight(hw, p) === null;
-    const old = railFor(hw, clear)!; const rail = railFor(hw, clear, l.parking)!;
-    expect(rail.stations.length).toBe(old.stations.length + 1);
-    expect(rail.stations.some(s => s.name === '機場站')).toBe(true);
-    const i = rail.stations.findIndex(s => s.name.startsWith('八卦山')); expect(i).toBeGreaterThanOrEqual(0);
+    const ring = railFor(hw, clear)!;
+    const rail = mountainBranch(ring, l.hill.branchStop, l.hill.gondolaBase)!;
+    expect(rail).not.toBeNull();
+    expect(ring.stations.some(s => s.name === '機場站')).toBe(true);
+    expect(ring.stations.some(s => s.name.includes('八卦山'))).toBe(false);
+    expect(rail.stations.map(s => s.name)).toEqual(['西門站', '八卦山站']);
+    const i = rail.stations.findIndex(s => s.name === '八卦山站');
+    const terminal = rail.stations[i]!;
+    expect(Math.hypot(terminal.center.x - l.hill.branchStop.x, terminal.center.z - l.hill.branchStop.z)).toBeLessThan(1);
+    expect(Math.hypot(terminal.center.x - l.hill.gondolaBase.x, terminal.center.z - l.hill.gondolaBase.z)).toBeGreaterThan(5);
+    expect(Math.hypot(terminal.entry.x - l.hill.gondolaBase.x, terminal.entry.z - l.hill.gondolaBase.z)).toBeLessThan(12);
     let stops = false;
     for (let t = 0; t < rail.period; t++) if (trainsAt(rail, t).some(tr => tr.stop === i)) stops = true;
     expect(stops).toBe(true);

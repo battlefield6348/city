@@ -63,6 +63,13 @@ describe('郊區休閒與八卦山', () => {
     expect(leisureHeight(l, l.hill.gondolaBase)!).toBeLessThan(0.05);
     expect(leisureHeight(l, l.hill.branchStop)!).toBeLessThan(0.05);
   });
+  it('山頂兩格備用車都在平坦平台內，車身四角和地面同高', () => {
+    expect(l.hill.summitSlots).toHaveLength(2);
+    for (const slot of l.hill.summitSlots) for (const x of [-1.1, 1.1]) for (const z of [-0.6, 0.6]) {
+      const p = { x: slot.x + x, z: slot.z + z };
+      expect(leisureHeight(l, p)).toBeCloseTo(SUMMIT_Y + ROAD_LIFT, 3);
+    }
+  });
   it('溫泉走得進去：入口通道緩坡上池緣再下到池底，其他方向池緣擋人，池裡只露頭肩', () => {
     const spring = l.sites.find(s => s.kind === 'spring')!;
     // 不再按 E 入池
@@ -118,5 +125,23 @@ describe('郊區休閒與八卦山', () => {
     expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, rest: 'sunbathe' }, 11)?.rest).toBeUndefined();
     expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, rest: '<script>' }, 11)?.rest).toBeUndefined();
     expect(parsePeer({ m: 'drive', x: 0, z: 0, h: 0, rest: 'soak' }, 11)?.rest).toBeUndefined();
+  });
+});
+
+
+describe('八卦山分區落點', () => {
+  it('點山頂、山腳、兩座纜車站各有自己的安全落點', async () => {
+    const { mountainLanding } = await import('./leisure');
+    const { gondolaFor, fenceAt } = await import('./gondola');
+    const l = leisureFor({ minX: -100, maxX: 100, minZ: -80, maxZ: 80 });
+    const g = gondolaFor(l);
+    const summit = mountainLanding(l, l.hill.summit, g.stops);
+    expect(Math.hypot(summit.x - l.hill.summit.x, summit.z - l.hill.summit.z)).toBeCloseTo(4);
+    expect(mountainLanding(l, l.parking, g.stops)).toEqual(l.hill.entry);
+    for (const st of g.stops) {
+      expect(mountainLanding(l, st, g.stops)).toEqual(st.exit);
+      expect(fenceAt(g, st.exit)).toBeNull();
+    }
+    expect(mountainLanding(l, { x: 0, z: 0 }, g.stops)).toEqual({ x: 0, z: 0 });
   });
 });

@@ -200,7 +200,9 @@ export class GondolaModel {
       const g = new THREE.Group(); g.position.set(stop.x, stop.y, stop.z); g.rotation.y = route.heading; this.root.add(g);
       this.box(g, '#b3a78c', 6, 0.12, 5, 0, 0.06, 0);
       for (const x of [-2.5, 2.5]) for (const z of [-2, 2]) this.box(g, '#776b58', 0.18, 2.9, 0.18, x, 1.5, z);
-      this.box(g, '#53756d', 6.6, 0.18, 5.6, 0, 3, 0);
+      const roof = this.box(g, '#53756d', 6.6, 0.18, 5.6, 0, 3, 0);
+      roof.userData.walkSurface = true;
+      roof.userData.landingTarget = stop.exit;
     }
     const L = GONDOLA_LANE;
     if (kit) {

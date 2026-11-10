@@ -3,7 +3,7 @@ import { boardAt, CABIN, cabinAt, cabinStep, DOOR_PASS, fenceAt, fenceOut, fromC
 import { mountainVehicle } from './mountainVehicles';
 import { KR, paintSubRoad } from './subRoadModel';
 import { keepOnMountain, mountainPaved } from './mountain';
-import { leisureFor, canInteractLeisure, insideBox, leisureAt, leisureHeight, inSpringWater, springBlocked, SPRING, type LeisureLayout, type LeisureKind } from './leisure';
+import { mountainLanding, leisureFor, canInteractLeisure, insideBox, leisureAt, leisureHeight, inSpringWater, springBlocked, SPRING, type LeisureLayout, type LeisureKind } from './leisure';
 import { LeisureModel } from './leisureModel';
 import { grenadeLaunch, grenadePower } from './grenadeCharge';
 import { SkyBodies } from './skyBodies';
@@ -53,7 +53,7 @@ import { flickerCandles, lightCandles, makeChurch, type ChurchModel } from './ch
 import { GATES, gatesOf, startLap, stepLap, type Gate, type Lap } from './race';
 import { TRACK_ROAD_W, type TrackKind } from './raceTrack';
 import { inPolygon, roadDist, siteToWorld, underLowDeck } from './suburbs';
-import { CAR_GAP as TRAIN_GAP, CAR_LEN as TRAIN_CAR, CARS as TRAIN_CARS, doorsOpen, FLOOR, PLAT_IN, PLAT_OUT, PLATFORM_LEN, railFor, railPose, RAIL_Y, type Rail, STAIR_OUT, type Station, stationFloor, TRAIN_LEN as TRAIN_LEN_ALL, trainOver, trainsAt, UNDER_Y } from './rail';
+import { CAR_GAP as TRAIN_GAP, CAR_LEN as TRAIN_CAR, CARS as TRAIN_CARS, doorsOpen, FLOOR, PLAT_IN, PLAT_OUT, PLATFORM_LEN, mountainBranch, railFor, railPose, RAIL_Y, type Rail, STAIR_OUT, type Station, stationFloor, TRAIN_LEN as TRAIN_LEN_ALL, trainOver, trainsAt, UNDER_Y } from './rail';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SACRED_SPOTS, spotPath } from './sacredSpots';
 import { npcGreeting, npcPlacement, npcReaction, type NpcEvent } from './npcs';
@@ -1790,6 +1790,12 @@ export class CityScene {
   // 環狀線（rail.ts）：路線、車站在 city 群組（重建一起清）；trains 是每列車的車廂
   private rail: Rail | null = null;
   private trains: TrainCar[][] = [];
+  private branch: Rail | null = null;
+  private branchTrains: TrainCar[][] = [];
+  private railLine: 'ring' | 'branch' = 'ring';
+  private get activeRail() { return this.railLine === 'branch' ? this.branch : this.rail; }
+  private get activeTrains() { return this.railLine === 'branch' ? this.branchTrains : this.trains; }
+  private get railways() { return [this.rail, this.branch].filter((r): r is Rail => !!r); }
   // 在車站或車廂裡走：車站用站座標（a 沿行車方向、b 往月台那側）；車廂用列車座標（a 從車頭往後、x 往右），h 是上一格車廂的方向（轉彎時視線跟著轉）
   private railWalk: { kind: 'station'; st: number; a: number; b: number } | { kind: 'train'; k: number; a: number; x: number; h: number } | { kind: 'track'; s: number; off: number } | null = null;
   // 可以開的小飛機（S40-3）：停機坪上一台（不在 city 群組，第一次有機場才放）；flying 是自己在開；wreck 是墜毀後還剩幾秒換一台新的
@@ -2557,11 +2563,14 @@ export class CityScene {
       this.leisure = leisureFor(sub.bounds, sub.plazas.find(p => p.kind === 'shrine'), hw.airport?.side, sub);
       sub.roads.push(this.leisure.hill.connector);
       this.rail = railFor(hw, (p) => highwayHeight(hw, p) === null && !onBlock(p) && sub.roads.every((r) => roadDist(r.pts, p) > r.w / 2 + 0.4));
+      this.branch = this.rail ? mountainBranch(this.rail, this.leisure.hill.branchStop, this.leisure.hill.gondolaBase) : null;
       this.addHighway(this.highway);
-      if (this.rail) {
-        this.addRail(this.rail);
-        this.propBoxes.push(...grow(this.rail.blocks, { x: PLAYER_RADIUS, z: PLAYER_RADIUS }));
-        this.driveBoxes.push(...this.rail.blocks);
+      for (const r of this.railways) {
+        const cars = this.addRail(r);
+        if (r === this.branch) this.branchTrains = cars;
+        else this.trains = cars;
+        this.propBoxes.push(...grow(r.blocks, { x: PLAYER_RADIUS, z: PLAYER_RADIUS }));
+        this.driveBoxes.push(...r.blocks);
       }
       // 橫貫線（S39）在街道上的橋墩擋人擋車（方框不分高低：在橋面上貼著分隔島也會碰到，所以做得比分隔島外的車道窄）
       const pier = (p: Point, r: number) => ({ minX: p.x - TRUNK_PIER - r, maxX: p.x + TRUNK_PIER + r, minZ: p.z - TRUNK_PIER - r, maxZ: p.z + TRUNK_PIER + r });
@@ -2583,6 +2592,8 @@ export class CityScene {
     if (!this.highway) {
       this.suburbs = suburbsFor(layout, null);
       this.rail = null;
+      this.branch = null;
+      this.branchTrains = [];
       this.trains = [];
       this.railWalk = null;
     }
@@ -3437,12 +3448,7 @@ export class CityScene {
 
   private enterWalk(point: Point) {
     if (!this.walkArea) return;
-    if (this.leisure && insideBox(this.leisure.mountain, point)) {
-      const summit = this.leisure.sites.find(s => s.kind === 'gossip')!;
-      const toward = { x: -summit.center.x, z: -summit.center.z };
-      const d = Math.hypot(toward.x, toward.z) || 1;
-      point = { x: summit.center.x + toward.x / d * 4, z: summit.center.z + toward.z / d * 4 };
-    }
+    point = mountainLanding(this.leisure, point, this.gondola?.stops);
     this.tumble = null;
     const spot = landingSpot(point, this.walkBoxes, this.walkArea);
     this.orbitPose = { position: this.camera.position.clone(), target: this.controls.target.clone() };
@@ -3491,7 +3497,7 @@ export class CityScene {
     this.walkBoxes = [...this.buildingBoxes, ...this.propBoxes, ...parked, ...grow(this.underWalls.surface, r)];
     this.walkBoxesUnder = [...this.buildingBoxes, ...this.propBoxes, ...parked, ...grow(this.underWalls.under, r)];
     // 第三人稱鏡頭只被建築和停著的車拉近：路燈桿、樹幹這種細的東西也拉的話，走過去鏡頭會一直撞到背上（審查抓到）
-    this.camBoxes = [...this.buildingBoxes, ...parked, ...(this.suburbs ? siteBoxes(this.suburbs, PLAYER_RADIUS, 'camera') : []), ...(this.rail?.towers ?? [])];
+    this.camBoxes = [...this.buildingBoxes, ...parked, ...(this.suburbs ? siteBoxes(this.suburbs, PLAYER_RADIUS, 'camera') : []), ...this.railways.flatMap(r => r.towers)];
   }
 
   // F：開車時下車；走路時上最近的那台車（開著的、停著的都行），那台車離開車流
@@ -3548,7 +3554,7 @@ export class CityScene {
     if (this.mode === 'walk' && !this.flight && !this.paused) {
       const cleaning = this.cleanHint();
       const rw = this.railWalk;
-      const t = rw?.kind === 'train' ? trainsAt(this.rail!, Date.now() / 1000)[rw.k] : null;
+      const t = rw?.kind === 'train' ? trainsAt(this.activeRail!, Date.now() / 1000)[rw.k] : null;
       hint = rw ? (rw.kind === 'station' ? 'platform' : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() ? 'enter' : null);
     }
     if (hint === this.carHint) return;
@@ -4380,11 +4386,11 @@ export class CityScene {
   // 飛機、直升機撞高架鐵路（S99，使用者回報飛機穿過柱子與軌道）：橋墩柱（柱頂以下）與道床（軌面下 RAIL_DECK 到軌面上 RAIL_TOP）。
   // 機身底在 y、高 top，pad 是機身半寬。shortcut: 市區柱頂伸向軌道的橫樑、高架站的月台與雨棚沒算，要準再照 addRail 的方塊算
   private railHit(p: Point, y: number, top: number, pad: number) {
-    const r = this.rail;
-    if (!r) return false;
-    for (const q of r.pillars) if (y < q.y && Math.hypot(p.x - q.cx, p.z - q.cz) < RAIL_PIER / 2 + pad) return true;
-    // 路線每 1 取一點，照最近的點量會多算最多半格寬
-    for (const q of r.pts) if (q.y > 0 && y < q.y + RAIL_TOP && y + top > q.y - RAIL_DECK && Math.hypot(p.x - q.x, p.z - q.z) < BED_HALF + pad + 0.5) return true;
+    for (const r of this.railways) {
+      for (const q of r.pillars) if (y < q.y && Math.hypot(p.x - q.cx, p.z - q.cz) < RAIL_PIER / 2 + pad) return true;
+      // 路線每 1 取一點，照最近的點量會多算最多半格寬
+      for (const q of r.pts) if (q.y > 0 && y < q.y + RAIL_TOP && y + top > q.y - RAIL_DECK && Math.hypot(p.x - q.x, p.z - q.z) < BED_HALF + pad + 0.5) return true;
+    }
     return false;
   }
 
@@ -7009,10 +7015,12 @@ export class CityScene {
       ...this.suburbs.tracks.filter((t) => t.kind === 'car').map((t) => ({ kind: 'track-car', slots: t.slots, lot: t.lot, parked: t.slots.length, variant: () => RACE_CARS[Math.floor(Math.random() * RACE_CARS.length)]! }))
     ];
     if (this.leisure) {
-      // 八卦山山腳停車場（S122）：AE86、NSR 各一格，每格自己一個 lot（空了照聖地停車場補同一款）
-      const [ae86, nsr] = this.leisure.hill.slots;
-      for (const [variant, slot] of [[AE86_VARIANT, ae86!], [NSR_VARIANT, nsr!]] as const) {
-        lots.push({ kind: `mountain-${variant}`, slots: [slot], lot: { minX: slot.x - 1.1, maxX: slot.x + 1.1, minZ: slot.z - 1.1, maxZ: slot.z + 1.1 }, parked: 1, variant: () => variant });
+      // 山腳、山頂各備 AE86 與 NSR；每格獨立補車，沿用多人主機同步。
+      for (const [area, slots] of [['base', this.leisure.hill.slots], ['summit', this.leisure.hill.summitSlots]] as const) {
+        for (const [index, variant] of [AE86_VARIANT, NSR_VARIANT].entries()) {
+          const slot = slots[index]!;
+          lots.push({ kind: `mountain-${area}-${variant}`, slots: [slot], lot: { minX: slot.x - 1.1, maxX: slot.x + 1.1, minZ: slot.z - 1.1, maxZ: slot.z + 1.1 }, parked: 1, variant: () => variant });
+        }
       }
     }
     for (const z of lots) {
@@ -8953,24 +8961,26 @@ export class CityScene {
         slab({ ...b, minX: b.maxX, maxX: b.maxX + t }, low, y1, mat);
       }
     };
-    slab(r.tunnel, top - 0.1, top, wall);
-    const h = r.hall;
-    // 隧道側牆只畫車站外面那兩段：車站裡那段會立在月台上（離中心 0.8，月台 0.65～1.85）擋住列車（2026-11-04 使用者回報）
-    for (const b of boxMinus(r.tunnel, [h])) sideWalls(b, top, wall);
-    const hallMat = lambert('#d9dde2');
-    sideWalls(h, top, hallMat);
-    // 車站兩端牆（中間留隧道口）
-    const ends = alongX ? [h.minX, h.maxX] : [h.minZ, h.maxZ];
-    for (const e of ends) {
-      const tb = r.tunnel;
-      const pieces = alongX
-        ? [{ minX: e - 0.06, maxX: e + 0.06, minZ: h.minZ, maxZ: tb.minZ }, { minX: e - 0.06, maxX: e + 0.06, minZ: tb.maxZ, maxZ: h.maxZ }]
-        : [{ minZ: e - 0.06, maxZ: e + 0.06, minX: h.minX, maxX: tb.minX }, { minZ: e - 0.06, maxZ: e + 0.06, minX: tb.maxX, maxX: h.maxX }];
-      for (const b of pieces) if (b.maxX > b.minX && b.maxZ > b.minZ) slab(b, low, top, hallMat);
+    if (!r.name) {
+      slab(r.tunnel, top - 0.1, top, wall);
+      const h = r.hall;
+      // 隧道側牆只畫車站外面那兩段：車站裡那段會立在月台上（離中心 0.8，月台 0.65～1.85）擋住列車（2026-11-04 使用者回報）
+      for (const b of boxMinus(r.tunnel, [h])) sideWalls(b, top, wall);
+      const hallMat = lambert('#d9dde2');
+      sideWalls(h, top, hallMat);
+      // 車站兩端牆（中間留隧道口）
+      const ends = alongX ? [h.minX, h.maxX] : [h.minZ, h.maxZ];
+      for (const e of ends) {
+        const tb = r.tunnel;
+        const pieces = alongX
+          ? [{ minX: e - 0.06, maxX: e + 0.06, minZ: h.minZ, maxZ: tb.minZ }, { minX: e - 0.06, maxX: e + 0.06, minZ: tb.maxZ, maxZ: h.maxZ }]
+          : [{ minZ: e - 0.06, maxZ: e + 0.06, minX: h.minX, maxX: tb.minX }, { minZ: e - 0.06, maxZ: e + 0.06, minX: tb.maxX, maxX: h.maxX }];
+        for (const b of pieces) if (b.maxX > b.minX && b.maxZ > b.minZ) slab(b, low, top, hallMat);
+      }
     }
     const lamp = new THREE.MeshBasicMaterial({ color: '#fff7e0' });
     // 地下車站天花板：樓梯口挖開
-    for (const b of boxMinus(h, [r.opening])) slab(b, top - 0.12, top - 0.02, hallMat);
+    if (!r.name) for (const b of boxMinus(r.hall, [r.opening])) slab(b, top - 0.12, top - 0.02, lambert('#d9dde2'));
     // 引道兩側擋土牆（從軌道底一路到地面上一點）
     const cutWall = lambert('#a9adb3');
     for (const c of r.cuts.slice(0, 2)) sideWalls(c, 0.15, cutWall);
@@ -9050,14 +9060,15 @@ export class CityScene {
       // 站名：樓梯口上方
       const el = document.createElement('div');
       el.className = 'city-peer-tag';
-      el.textContent = `環狀線 ${st.name}`;
+      el.textContent = `${r.name ?? '環狀線'} ${st.name}`;
       const tag = new CSS2DObject(el);
       tag.position.set(st.entry.x, st.under ? 1.4 : RAIL_Y + 1.8, st.entry.z);
       this.city.add(tag);
     }
     this.addDecor(new THREE.BoxGeometry(1, 1, 1), deckMat, steps, true);
-    this.trains = trainsAt(r, 0).map(() => Array.from({ length: TRAIN_CARS }, (_, c) => this.makeTrainCar(c === 0, c === TRAIN_CARS - 1, night)));
-    for (const cars of this.trains) for (const car of cars) this.city.add(car.g);
+    const cars = trainsAt(r, 0).map(() => Array.from({ length: TRAIN_CARS }, (_, c) => this.makeTrainCar(c === 0, c === TRAIN_CARS - 1, night)));
+    for (const train of cars) for (const car of train) this.city.add(car.g);
+    return cars;
   }
 
   /**
@@ -9111,25 +9122,26 @@ export class CityScene {
 
   // 列車照電腦時間擺（俯瞰、行走都跑；每個分頁一樣，不用同步）；停站時月台那側的車門滑開
   private updateTrains() {
-    const r = this.rail;
-    if (!r) return;
-    trainsAt(r, Date.now() / 1000).forEach((t, k) => {
-      const open = doorsOpen(t);
-      const side = open > 0 ? this.doorSide(t.stop!) : 0;
-      this.trains[k]?.forEach((car, c) => {
-        const p = railPose(r, t.s - TRAIN_CAR / 2 - c * (TRAIN_CAR + TRAIN_GAP));
-        car.g.position.set(p.x, p.y, p.z);
-        car.g.rotation.set(-p.pitch, p.heading, 0);
-        car.g.updateMatrixWorld(true);
-        for (const l of car.leaves) l.m.position.z = l.z + l.dz * (TRAIN_DOOR_W / 4 + (l.side === side ? open : 0) * TRAIN_DOOR_W / 2);
+    for (const r of this.railways) {
+      const cars = r === this.branch ? this.branchTrains : this.trains;
+      trainsAt(r, Date.now() / 1000).forEach((t, k) => {
+        const open = doorsOpen(t);
+        const side = open > 0 ? this.doorSide(t.stop!, r) : 0;
+        cars[k]?.forEach((car, c) => {
+          const p = railPose(r, t.s - TRAIN_CAR / 2 - c * (TRAIN_CAR + TRAIN_GAP));
+          car.g.position.set(p.x, p.y, p.z);
+          car.g.rotation.set(-p.pitch, p.heading, 0);
+          car.g.updateMatrixWorld(true);
+          for (const l of car.leaves) l.m.position.z = l.z + l.dz * (TRAIN_DOOR_W / 4 + (l.side === side ? open : 0) * TRAIN_DOOR_W / 2);
+        });
       });
-    });
+    }
   }
 
   // 第 i 站的月台在車廂本地的哪一側（+1 是 +x）
-  private doorSide(i: number) {
-    const st = this.rail!.stations[i]!;
-    const h = railPose(this.rail!, st.s).heading;
+  private doorSide(i: number, r = this.activeRail!) {
+    const st = r.stations[i]!;
+    const h = railPose(r, st.s).heading;
     return Math.sign(st.side.x * Math.cos(h) - st.side.z * Math.sin(h)) || 1;
   }
 
@@ -9140,7 +9152,7 @@ export class CityScene {
 
   // 停在第 i 站、車門開著（至少七成）的列車編號；沒有回 null
   private openTrainAt(i: number) {
-    const k = trainsAt(this.rail!, Date.now() / 1000).findIndex((t) => t.stop === i && doorsOpen(t) >= 0.7);
+    const k = trainsAt(this.activeRail!, Date.now() / 1000).findIndex((t) => t.stop === i && doorsOpen(t) >= 0.7);
     return k < 0 ? null : k;
   }
 
@@ -9156,22 +9168,24 @@ export class CityScene {
 
   // 走路走到某站樓梯口（地面那頭）就換成在車站裡走（之後走上樓梯、月台、進車廂都由 walkRail 處理）
   private enterStation() {
-    const r = this.rail;
-    if (!r || this.railWalk || this.feet() > 0.5 || this.jumpY) return;
-    r.stations.forEach((st, i) => {
-      if (this.railWalk) return;
-      const dx = this.eye.x - st.center.x;
-      const dz = this.eye.z - st.center.z;
-      const a = dx * st.dir.x + dz * st.dir.z;
-      const b = dx * st.side.x + dz * st.side.z;
-      if (b < PLAT_OUT || b > STAIR_OUT || a < st.foot - 0.35 || a > st.foot + 0.3) return;
-      this.stopAiming();
-      // 樓梯走得到的寬度要扣掉人的半徑（stationFloor）；貼著外側進來不夾的話腳下算沒地板、高度退回月台面，
-      // 人卡在樓梯底下的實心台階裡走不動（2026-11-04 使用者回報掉到異空間）
-      this.railWalk = { kind: 'station', st: i, a, b: Math.min(b, STAIR_OUT - PLAYER_RADIUS) };
-      this.jumpY = this.jumpV = 0;
-      if (this.hovered !== null) this.setHovered(null);
-    });
+    if (this.railWalk || this.feet() > 0.5 || this.jumpY) return;
+    for (const r of this.railways) {
+      r.stations.forEach((st, i) => {
+        if (this.railWalk) return;
+        const dx = this.eye.x - st.center.x;
+        const dz = this.eye.z - st.center.z;
+        const a = dx * st.dir.x + dz * st.dir.z;
+        const b = dx * st.side.x + dz * st.side.z;
+        if (b < PLAT_OUT || b > STAIR_OUT || a < st.foot - 0.35 || a > st.foot + 0.3) return;
+        this.stopAiming();
+        // 樓梯走得到的寬度要扣掉人的半徑（stationFloor）；貼著外側進來不夾的話腳下算沒地板、高度退回月台面，
+        // 人卡在樓梯底下的實心台階裡走不動（2026-11-04 使用者回報掉到異空間）
+        this.railLine = r === this.branch ? 'branch' : 'ring';
+        this.railWalk = { kind: 'station', st: i, a, b: Math.min(b, STAIR_OUT - PLAYER_RADIUS) };
+        this.jumpY = this.jumpV = 0;
+        if (this.hovered !== null) this.setHovered(null);
+      });
+    }
   }
 
   /**
@@ -9180,7 +9194,7 @@ export class CityScene {
    * 整列相通、人跟著列車走；開著的門口走出去就到那站月台。走下樓梯口就回到地面一般走路。
    */
   private walkRail(dt: number): void {
-    const r = this.rail;
+    const r = this.activeRail;
     const w = this.railWalk!;
     const [fw, stf] = moveInput(this.keys);
     const look = this.camera.getWorldDirection(new THREE.Vector3());
@@ -9249,7 +9263,7 @@ export class CityScene {
       }
       if (w.b < 0.5 && k !== null && !low) {
         // 跨進車廂（停站時列車在月台正中間、跟月台平行）
-        const car = this.trains[k]?.[0]?.g;
+        const car = this.activeTrains[k]?.[0]?.g;
         this.railWalk = { kind: 'train', k, a: TRAIN_LEN_ALL / 2 - w.a, x: this.doorSide(w.st) * w.b, h: car?.rotation.y ?? 0 };
         return this.walkRail(0);
       }
@@ -9274,7 +9288,7 @@ export class CityScene {
       floor = p.y;
       this.eye.set(p.x + Math.cos(p.heading) * w.off, floor + EYE_HEIGHT, p.z - Math.sin(p.heading) * w.off);
     } else {
-      const cars = this.trains[w.k];
+      const cars = this.activeTrains[w.k];
       const t = trainsAt(r, Date.now() / 1000)[w.k];
       if (!cars || !t) {
         this.railWalk = null;
@@ -9323,7 +9337,7 @@ export class CityScene {
       cam.addScaledVector(look, w.kind === 'train' ? -1.1 : -RAIL_THIRD).addScaledVector(right, w.kind === 'train' ? 0.1 : THIRD_SHOULDER);
       if (this.railWalk?.kind === 'train') {
         const rw = this.railWalk;
-        const car = this.trains[rw.k]![Math.max(0, Math.min(TRAIN_CARS - 1, Math.round((rw.a - TRAIN_CAR / 2) / (TRAIN_CAR + TRAIN_GAP))))]!.g;
+        const car = this.activeTrains[rw.k]![Math.max(0, Math.min(TRAIN_CARS - 1, Math.round((rw.a - TRAIN_CAR / 2) / (TRAIN_CAR + TRAIN_GAP))))]!.g;
         const q = car.worldToLocal(cam.clone());
         const front = TRAIN_CAR / 2 + Math.round((rw.a - TRAIN_CAR / 2) / (TRAIN_CAR + TRAIN_GAP)) * (TRAIN_CAR + TRAIN_GAP);
         q.set(Math.max(-0.38, Math.min(0.38, q.x)), Math.max(FLOOR + 0.1, Math.min(0.7, q.y)), Math.max(front - TRAIN_LEN_ALL + 0.08, Math.min(front - 0.08, q.z)));
@@ -10112,7 +10126,9 @@ export class CityScene {
     const building = this.firstHit(false)?.point;
     const grounds: THREE.Object3D[] = [];
     this.suburbGroup?.traverse(o => { if (o.userData.walkSurface) grounds.push(o); });
-    const scenic = this.raycaster.intersectObjects(grounds, false)[0]?.point;
+    const scenicHit = this.raycaster.intersectObjects(grounds, false)[0];
+    const scenic = scenicHit?.point;
+    if (scenicHit?.object.userData.landingTarget && (!building || scenicHit.distance < this.raycaster.ray.origin.distanceTo(building))) return scenicHit.object.userData.landingTarget;
     const near = scenic && (!building || this.raycaster.ray.origin.distanceTo(scenic) < this.raycaster.ray.origin.distanceTo(building)) ? scenic : building;
     const hit = near ?? this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
     return hit ? { x: hit.x, z: hit.z } : null;

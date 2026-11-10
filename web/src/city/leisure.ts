@@ -145,3 +145,16 @@ export function leisureHeight(layout: LeisureLayout | null, p: Point): number | 
   }
   return null;
 }
+
+/** 俯瞰選落點：先辨識獨立纜車站，再依山頂／山腳分區。 */
+export function mountainLanding(layout: LeisureLayout | null, p: Point, stops: { x: number; z: number; exit: Point }[] = []): Point {
+  if (!layout) return p;
+  for (const st of stops) if (Math.hypot(p.x - st.x, p.z - st.z) <= 4.5) return st.exit;
+  if (!insideBox(layout.mountain, p)) return p;
+  const hill = layout.hill;
+  if (Math.hypot(p.x - hill.summit.x, p.z - hill.summit.z) <= 35) {
+    const d = Math.hypot(hill.entry.x - hill.summit.x, hill.entry.z - hill.summit.z) || 1;
+    return { x: hill.summit.x + (hill.entry.x - hill.summit.x) / d * 4, z: hill.summit.z + (hill.entry.z - hill.summit.z) / d * 4 };
+  }
+  return hill.entry;
+}

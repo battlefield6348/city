@@ -67,7 +67,8 @@ export interface Mountain {
   road: SubRoad; // 山路（世界座標，含護欄），畫法同郊區公路
   connector: SubRoad; // 外環 → 山腳的平面道路（場景併進郊區公路）
   lot: Box; // 山腳停車場（世界）
-  slots: (Point & { heading: number })[]; // [AE86, NSR]
+  slots: (Point & { heading: number })[]; // 山腳 [AE86, NSR]
+  summitSlots: (Point & { heading: number })[]; // 山頂備用 [AE86, NSR]
   parking: Point & { heading: number }; // 停車場中心
   branchStop: Point & { heading: number }; // 預留的支線捷運終點站月台中心，heading 是月台延伸方向（從城市往山）
   gondolaBase: Point; // 纜車山腳站中心（月台旁邊）
@@ -400,6 +401,7 @@ export function mountainFor(bounds: Box, airportSide?: Side, sub?: MountainSubur
     connector: { pts: [{ ...at(ringEdge, mid + offset), y: 0 }, { ...world({ x: B.minX, z: zg }), y: 0 }], w: SUB_ROAD_W },
     lot: boxOf([{ x: LOT.x0, z: zg + LOT.z0 }, { x: LOT.x1, z: zg + LOT.z1 }].map(world)),
     slots,
+    summitSlots: [-2.2, 2.2].map(z => ({ ...world({ x: SUMMIT.x + 5, z: SUMMIT.z + z }), heading: heading({ x: -1, z: 0 }) })),
     parking: { ...world({ x: (LOT.x0 + LOT.x1) / 2, z: zg + (LOT.z0 + LOT.z1) / 2 }), heading: forward },
     branchStop: { ...world({ x: BRANCH_STOP.x, z: zg + BRANCH_STOP.dz }), heading: forward },
     gondolaBase: world({ x: GONDOLA_BASE.x, z: zg + GONDOLA_BASE.dz }),

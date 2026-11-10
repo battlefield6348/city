@@ -126,7 +126,7 @@ export class LeisureModel {
     const summit = layout.sites.find(s => s.kind === 'gossip');
     if (summit) {
       // 山頂平台的高度由 leisureHeight 決定（山體可能改），群眾站在平台上、不站在山路上
-      this.crowd = new GossipCrowd(summit.center, (p) => leisureHeight(layout, p) ?? 0, (p) => mountainRoadDistance(layout, p) > 1.8);
+      this.crowd = new GossipCrowd(summit.center, (p) => leisureHeight(layout, p) ?? 0, (p) => mountainRoadDistance(layout, p) > 1.8 && layout.hill.summitSlots.every(s => Math.hypot(s.x - p.x, s.z - p.z) > 2));
       this.root.add(this.crowd.root);
     }
   }
@@ -178,16 +178,18 @@ export class LeisureModel {
     const lotMesh = new THREE.Mesh(new THREE.PlaneGeometry(lot.maxX - lot.minX, lot.maxZ - lot.minZ).rotateX(-Math.PI / 2), lotMat);
     lotMesh.position.set((lot.minX + lot.maxX) / 2, ROAD_LIFT, (lot.minZ + lot.maxZ) / 2); lotMesh.receiveShadow = true; this.root.add(lotMesh);
     const lineMat = new THREE.MeshLambertMaterial({ color: '#e8e4da', polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-    const [s0, s1] = hill.slots;
-    if (s0 && s1) {
-      // 兩格之間與兩側的分隔線，沿車身方向
-      const along = { x: Math.sin(s0.heading), z: Math.cos(s0.heading) };
-      const side = { x: s1.x - s0.x, z: s1.z - s0.z };
-      for (const k of [-0.5, 0.5, 1.5]) {
-        const line = new THREE.Mesh(new THREE.PlaneGeometry(0.05, 2).rotateX(-Math.PI / 2), lineMat);
-        line.position.set(s0.x + side.x * k, ROAD_LIFT + 0.004, s0.z + side.z * k);
-        line.rotation.y = Math.atan2(along.x, along.z);
-        this.root.add(line);
+    for (const [s0, s1] of [hill.slots, hill.summitSlots]) {
+      if (s0 && s1) {
+        // 兩格之間與兩側的分隔線，沿車身方向
+        const along = { x: Math.sin(s0.heading), z: Math.cos(s0.heading) };
+        const side = { x: s1.x - s0.x, z: s1.z - s0.z };
+        for (const k of [-0.5, 0.5, 1.5]) {
+          const line = new THREE.Mesh(new THREE.PlaneGeometry(0.05, 2).rotateX(-Math.PI / 2), lineMat);
+          const x = s0.x + side.x * k, z = s0.z + side.z * k;
+          line.position.set(x, (leisureHeight(this.layout, { x, z }) ?? ROAD_LIFT) + 0.004, z);
+          line.rotation.y = Math.atan2(along.x, along.z);
+          this.root.add(line);
+        }
       }
     }
     // 郊區群組已經拿掉（重建）就不種了，不然沒人釋放

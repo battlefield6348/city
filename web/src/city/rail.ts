@@ -51,6 +51,7 @@ export interface Station {
   foot: number; // 樓梯底（a，地面那頭；往 +a 再出去就是地面）
 }
 export interface Rail {
+  name?: string;
   pts: { x: number; y: number; z: number }[]; // 封閉路線（最後一點不重複第一點）
   cum: number[]; // 累積長度，cum[i] 是 pts[i]；cum[pts.length] 是總長
   length: number;
@@ -123,7 +124,7 @@ function filleted(poly: Point[], radii: number[]): Point[] {
  * 靠機場那一邊從城市兩個角跨過高架斜斜地接到機場、沿航廈中間（局部 u0 + 5）下到地下，機場站在航廈正下方。
  * clear(p) 是那一點地面上沒有路、建築（橋墩、車站樓梯塔才放得下）；車站被擋就沿那一邊往兩旁挪，整邊都放不下那一邊就沒有站。
  */
-export function railFor(hw: Highway, clear: (p: Point) => boolean, transfer?: Point): Rail | null {
+export function railFor(hw: Highway, clear: (p: Point) => boolean): Rail | null {
   const ap = hw.airport;
   if (!ap) return null;
   // 局部座標：原點在機場站（航廈中間、聯絡道正對面），u 從城市往外、v 沿機場那一邊
@@ -251,35 +252,6 @@ export function railFor(hw: Highway, clear: (p: Point) => boolean, transfer?: Po
       break;
     }
   }
-  if (transfer) {
-    // 在既有高架直線段加轉乘站，沿用列車停靠／月台／樓梯機制。
-    const candidates = flat.map((p, i) => ({ p, i })).filter(({ i }) => Math.abs(yAt(cum[i]!) - RAIL_Y) < 0.001 && stations.every(st => circ(st.s, cum[i]!) > PLATFORM_LEN + 5));
-    candidates.sort((a, b) => Math.hypot(a.p.x - transfer.x, a.p.z - transfer.z) - Math.hypot(b.p.x - transfer.x, b.p.z - transfer.z));
-    let added = false;
-    for (const { p, i } of candidates) {
-      if (added) break;
-      const d = dirAt(i);
-      const out = { x: -d.z, z: d.x };
-      if (out.x * p.x + out.z * p.z < 0) { out.x *= -1; out.z *= -1; }
-      for (const side of [out, { x: -out.x, z: -out.z }]) {
-        const st = station('八卦山站・纜車轉乘', i, false, side);
-        const straight = [-PLATFORM_LEN / 2, st.foot + 0.6].every(a => {
-          const near = dirAt(nearestI(at2(st.center, st.dir, st.side, a, 0)));
-          return near.x * st.dir.x + near.z * st.dir.z > 0.999;
-        });
-        if (!straight) continue;
-        let fits = true;
-        for (let a = -PLATFORM_LEN / 2; a <= st.foot + 0.6; a += 0.5) for (const b of [PLAT_OUT, (PLAT_OUT + STAIR_OUT) / 2, STAIR_OUT]) {
-          const q = at2(st.center, st.dir, st.side, a, b);
-          if (inCity(q) || !clear(q)) fits = false;
-        }
-        if (!fits) continue;
-        stations.push(st);
-        const box = boxOf([at2(st.center, st.dir, st.side, -PLATFORM_LEN / 2 - 0.1, PLAT_OUT - 0.15), at2(st.center, st.dir, st.side, st.foot - 0.45, STAIR_OUT + 0.1)]);
-        towers.push(box); stairBlocks.push(box); added = true; break;
-      }
-    }
-  }
   stations.sort((a, b) => a.s - b.s);
 
   const blocks: Box[] = [...stairBlocks, strip(dTunnel, dClear, -0.9, 0.9), strip(-dClear, -dTunnel, -0.9, 0.9)];
@@ -312,6 +284,42 @@ export function railFor(hw: Highway, clear: (p: Point) => boolean, transfer?: Po
   });
   const period = legs.reduce((t, l) => t + l.time + DWELL, 0);
   return { pts, cum, length, stations, pillars, blocks, towers, cuts, tunnel, hall, opening, legs, period };
+}
+
+/** 八卦山支線：獨立雙向軌道與折返段，西門站步行轉乘，終點在山腳。 */
+export function mountainBranch(ring: Rail, target: Point, gondola: Point): Rail | null {
+  const west = ring.stations.find(st => st.name === '西門站');
+  if (!west) return null;
+  // 支線月台放在環狀線入口外側，兩站樓梯口由地面步道相連。
+  const start = { x: west.entry.x - 6, z: west.entry.z };
+  const length0 = Math.hypot(target.x - start.x, target.z - start.z);
+  if (length0 < 25) return null;
+  const dir = { x: (target.x - start.x) / length0, z: (target.z - start.z) / length0 };
+  let side = { x: -dir.z, z: dir.x };
+  if (side.x * (gondola.x - target.x) + side.z * (gondola.z - target.z) < 0) side = { x: -side.x, z: -side.z };
+  const at = (a: number, b: number): Point => ({ x: start.x + dir.x * a + side.x * b, z: start.z + dir.z * a + side.z * b });
+  // 轉彎在月台之外，上下行分開；原環狀線的路線及停站完全不動。
+  const flat = filleted([at(-12, 0), at(length0 + 12, 0), at(length0 + 12, -8), at(-12, -8)], [4, 4, 4, 4]);
+  const pts = flat.map(p => ({ ...p, y: RAIL_Y }));
+  const cum = [0];
+  pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]!; cum.push(cum[i]! + Math.hypot(q.x - p.x, q.z - p.z)); });
+  const length = cum[pts.length]!;
+  const station = (name: string, center: Point): Station => {
+    let i = 0;
+    flat.forEach((p, k) => { if (Math.hypot(p.x - center.x, p.z - center.z) < Math.hypot(flat[i]!.x - center.x, flat[i]!.z - center.z)) i = k; });
+    const floor = RAIL_Y + FLOOR, top = -PLATFORM_LEN / 2 + 1.1, foot = top + floor / STAIR_SLOPE;
+    const c = flat[i]!;
+    return { name, center: c, s: cum[i]!, dir, side, under: false, floor, top, foot,
+      entry: { x: c.x + dir.x * (foot + 0.6) + side.x * (PLAT_OUT + STAIR_OUT) / 2, z: c.z + dir.z * (foot + 0.6) + side.z * (PLAT_OUT + STAIR_OUT) / 2 } };
+  };
+  const stations = [station('西門站', start), station('八卦山站', target)].sort((a, b) => a.s - b.s);
+  const towers = stations.map(st => boxOf([-PLATFORM_LEN / 2 - 0.1, st.foot - 0.45].flatMap(a => [PLAT_OUT - 0.15, STAIR_OUT + 0.1].map(b => ({ x: st.center.x + dir.x * a + side.x * b, z: st.center.z + dir.z * a + side.z * b })))));
+  const pillars = pts.filter((_, i) => i % 8 === 0).filter(p => !towers.some(b => p.x > b.minX - 0.3 && p.x < b.maxX + 0.3 && p.z > b.minZ - 0.3 && p.z < b.maxZ + 0.3)).map(p => ({ ...p, cx: p.x, cz: p.z }));
+  const blocks = [...towers, ...pillars.map(p => boxOf([p], 0.22))];
+  const stops = stations.map(st => (st.s + TRAIN_LEN / 2) % length);
+  const legs = stops.map((from, i) => { const dist = ((stops[(i + 1) % stops.length]! - from) % length + length) % length; return { from, dist, time: runTime(dist) }; });
+  const empty = { minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
+  return { name: '八卦山支線', pts, cum, length, stations, pillars, blocks, towers, cuts: [], tunnel: empty, hall: empty, opening: empty, legs, period: legs.reduce((t, l) => t + l.time + DWELL, 0) };
 }
 
 /** 路線上 s 那一點的位置、方向、坡度。 */
