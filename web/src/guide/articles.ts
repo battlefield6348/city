@@ -4,7 +4,7 @@ import { TYPE_LABELS } from '@/api/issues';
 export interface GuideArticle { id: string; category: string; title: string; summary: string; body: string; keywords?: string[] }
 export const articles: GuideArticle[] = [
   { id: 'start', keywords: ['流程', '整個流程', '怎麼開始', '頁首'], category: '從這裡開始', title: '第一次使用，先看這篇', summary: '一次看懂整個流程：主管開單、你接單、在看板推進度、Sprint 結束。', body: `## 整個流程長這樣
-1. **主管開單**：主管（開單、安排工作的人）把要做的工作開成工單，放在 Backlog。
+1. **主管開單**：主管（開單、安排工作的人，通常是團隊領導者，有時是專案領導者）把要做的工作開成工單，放在 Backlog。
 2. **你來接單**：到 Backlog 挑一張，負責人選「指派給我」，再拖進進行中的 Sprint。見[怎麼接單？](/guide/pickup)
 3. **推進度**：在看板把卡片從 To Do 拖到 In Progress；做好了拖到 In Review，等團隊的 Review 會議一起確認，確認後由負責人拖到 Done。見[怎麼回報進度？](/guide/workflow)
 4. **Sprint 結束**：管理員結束這一輪 Sprint，沒做完的工單會移回 Backlog 或之後的 Sprint，再接著做。
@@ -39,7 +39,7 @@ export const articles: GuideArticle[] = [
 2. **認領**：在那一列的「負責人」選第一項「指派給我」。
 3. **排進這次的 Sprint**：按住整列，拖到上面進行中的 Sprint 區塊（也可以用那一列的 Sprint 下拉選）。**這一步別忘了**：沒排進 Sprint 的工單不會出現在看板上。
 4. **先讀懂**：點開工單，讀描述、驗收條件、附件和留言。不清楚就在留言問開單的人（詳情的「回報人」就是開單的人），不要用猜的。
-5. **要多人分工時**：各自在這張工單底下開自己的 Sub-task，負責人填自己，點數估自己那部分（1 點約 1 小時，一天約 6 點）。
+5. **要拆 Sub-task 時**：Sub-task 由負責的人自己評估、自己開，不用等主管。多人分工時各自在這張工單底下開自己的 Sub-task，負責人填自己，點數估自己那部分（1 點約 1 小時，一天約 6 點）。
 
 ## 做的過程
 1. **開始做**：狀態改成 In Progress（處理中），大家就知道有人在做了。最快的方法是在看板把卡片拖到 In Progress 那一欄；也可以在工單詳情或列表的狀態下拉改。
@@ -96,7 +96,7 @@ export const articles: GuideArticle[] = [
 - **Story 和 Task 沒有硬性區分**：兩種在系統裡用法完全一樣（都能排 Sprint、估點數、拆 Sub-task、記部署）。最近的工作大多開 Story，不確定時開 Story 就好。
 - **Bug**：原本應該正常的功能壞了。
 - **Feature**：收一整批相關需求，例如一次需求會議的結論。之後拆成多張 Story，在 Story 詳情的「關聯」選 relates to、再選這張 Feature，按「新增關聯」。
-- **Sub-task**：一張工單需要分工或分別追蹤時，在它底下開 Sub-task。
+- **Sub-task**：一張工單需要分工或分別追蹤時，由負責的人自己在它底下開 Sub-task。
 
 下面列出系統目前支援的六種類型。這些說明是協助選擇，不是新增開單限制。` },
   { id: 'writing', keywords: ['開票', '開單', '新增工單', '儲存失敗', '標題前綴', '完成條件'], category: '把工作說清楚', title: '工單怎麼寫，別人才看得懂？', summary: '寫清楚為什麼做、要做出什麼、怎樣算做好。', body: `## 基本觀念：驗收條件就是「怎樣確認做好了」
@@ -151,6 +151,8 @@ export const articles: GuideArticle[] = [
 - 每個檔案最大 20MB；上傳還沒完成時不能儲存或送出。檢視者只能看附件，不能上傳。` },
   { id: 'splitting', keywords: ['子任務', '拆單'], category: '把工作說清楚', title: '什麼時候要拆 Sub-task？', summary: '需要分工或分別追蹤時再拆，不必每張都拆。', body: `## 基本觀念：拆分是為了方便合作
 Sub-task 讓一張工單中的不同部分，有各自的負責人和進度。Story 不一定要拆 Sub-task。
+
+**誰來開？** 由負責的人自己評估要不要拆、自己開，點數也自己估；主管開的是上面那張工單。
 
 ## 團隊建議
 工作需要多人合作、不同部分會分開完成，或一張工單太大而難以掌握進度時，可以考慮拆分。每一部分都應說清楚交付內容。
@@ -344,7 +346,8 @@ Story、Task、Bug、Feature 可以排入 Sprint；Epic 及 Sub-task 不能直�
 | Task | 一件要做的工作，用法跟 Story 一樣，團隊目前沒有硬性區分 |
 | Bug | 原本應該正常的功能壞了 |
 | Feature | 收一整批相關需求（例如一次需求會議的結論），再拆成多張 Story |
-| Sub-task | 從一張工單拆出來的一小部分，可以有自己的負責人 |
+| 主管 | 開單、安排工作的人，通常是團隊領導者，有時是專案領導者 |
+| Sub-task | 從一張工單拆出來的一小部分，由負責的人自己開、自己估點，可以有自己的負責人 |
 | 父層 | 這張工單歸在哪張工單底下：Story、Task、Bug、Feature 的父層是 Epic，Sub-task 的父層是它被拆出來的那張工單（也叫父工單） |
 
 ## 狀態
