@@ -101,9 +101,9 @@ export const operationDemos: Record<OperationDemoID, OperationDemo> = {
   ] },
   sprint: { title: '示範：把工單排進 Sprint', steps: [
     { screen: 'list', target: 'sprint', menu: SPRINT_MENU, caption: '在 Backlog 找到工作，點開這張工單的 Sprint 欄位。' },
-    { screen: 'list', target: 'menu-choice', menu: SPRINT_MENU, caption: '和團隊確認安排後，選擇對應的 Sprint。' },
-    { screen: 'list', target: 'sprint', sprint: '本週工作', look: true, caption: '工單從 Backlog 移到「本週工作」區塊。這會修改團隊排程，其他人也會看到。' },
-    { screen: 'list', target: 'sprint', sprint: '本週工作', saved: true, look: true, caption: '工單已排入 Sprint，不代表已開始處理；只有進行中 Sprint 的工作會出現在目前看板。' }
+    { screen: 'list', target: 'menu-choice', menu: SPRINT_MENU, caption: '選進行中的 Sprint。自己接的工單直接選；替別人排或排到之後的 Sprint，先和團隊領導者確認。' },
+    { screen: 'list', target: 'sprint', sprint: '本週工作', look: true, caption: '工單從 Backlog 移到「本週工作」區塊，其他人也看得到。' },
+    { screen: 'list', target: 'sprint', sprint: '本週工作', saved: true, look: true, caption: '工單已排進 Sprint，看板上就看得到了。' }
   ] },
   'drag-order': { title: '示範：拖曳調整自己看到的順序', steps: [
     { screen: 'list', target: 'drag-source', look: true, caption: '在同一個區塊內，找到想往前移的工單。' },
@@ -112,10 +112,10 @@ export const operationDemos: Record<OperationDemoID, OperationDemo> = {
     { screen: 'list', target: 'drag-source', reordered: true, look: true, caption: '放開後，工單順序改變。這只儲存在你的瀏覽器，不影響其他人，也不改 Sprint。' }
   ] },
   'drag-sprint': { title: '示範：把工單拖到另一個 Sprint', steps: [
-    { screen: 'list', target: 'drag-source', look: true, caption: '在 Backlog 找到準備排入 Sprint 的工單。' },
+    { screen: 'list', target: 'drag-source', look: true, caption: '在 Backlog 找到要排進 Sprint 的工單。' },
     { screen: 'list', target: 'drag-source', dragging: true, caption: '按住整列，把工單從 Backlog 抓起來。' },
     { screen: 'list', target: 'sprint-destination', dragging: true, look: true, caption: '拖到「本週工作」的 Sprint 區塊，先確認目標正確。' },
-    { screen: 'list', target: 'sprint', sprint: '本週工作', look: true, caption: '放開後，工單從 Backlog 移到這個 Sprint。這會修改團隊排程，其他人也會看到。' }
+    { screen: 'list', target: 'sprint', sprint: '本週工作', look: true, caption: '放開後，工單從 Backlog 移到這個 Sprint，其他人也看得到。' }
   ] },
   attachments: { title: '示範：上傳檔案、貼上截圖', steps: [
     { screen: 'detail', target: 'attachments', fileDrag: true, caption: '從電腦把檔案拖到「附件」區，出現虛線框和「放開即可上傳」時放開。' },

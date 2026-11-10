@@ -1,5 +1,7 @@
 # 工作指南與導覽（S110）
 
+> S115 起畫面用詞：Epic（原大型工作）、Sub-task（原子任務）、類型（原票種）、驗收條件（原完成條件）、工單（原單）。下面較早段落仍用舊叫法，意思相同。
+
 - 所有文字使用繁體中文，先說用途再給短例子；讓第一次用工作管理工具的人也看得懂。團隊用大型工作區分專案，不用職務決定票種。
 - `articles.ts` 是指南文章與分類的單一來源，正文為 Markdown；`issueTypes.ts` 是六種票種短說明、問題與範例的單一來源。`search.ts` 也搜尋共用票種內容。Feature 的團隊分界尚未定案，不自創限制。
 - `IssueTypeHelp.vue`：新增視窗用 choice 模式，只顯示一句用途；描述編輯用 writing 模式，展開才有問題、範例與另開指南。不覆寫草稿、不加必填。
@@ -38,7 +40,7 @@
 - Story／Task 團隊沒有硬性區分、系統行為相同，不要寫出替團隊發明的分界；Feature 是「收一整批需求再拆 Story、用 relates to 連回」。點數 1 點約 1 小時、一天約 6 點（使用者 2026-11-09 提供）。
 - 搜尋要找得到舊叫法：`glossary`、`splitting`、`writing`、`examples` 的 keywords 留著「大型工作」「子任務」「開票」「完成條件」等。
 - GuideView 新手教學：主按鈕只放新人需要的三個（新手導覽、怎麼接單？、名詞解釋），排序與部署的互動導覽收在「更多教學」下拉。
-- `pickup`（怎麼接單？）照團隊做法寫（使用者 2026-11-09）：團隊領導者把工單開在 Backlog，成員到 Backlog 最下面的「Backlog」區塊認領（負責人選「指派給我」），**再拖進進行中的 Sprint**（不拖就不會出現在看板，這步最常忘）；開單的人估父層點數、多人分工時各自開自己的 Sub-task 並估自己那部分、做完改 In Review 請人確認後由負責人改 Done；看板拖卡片換欄就是改狀態。示範是 `pickup`：Backlog 畫面（`dragsToSprint`，跟 drag-sprint 共用拖曳），負責人欄是 `row-assignee` 下拉。
+- `pickup`（怎麼接單？）照團隊做法寫（使用者 2026-11-09）：團隊領導者把工單開在 Backlog，成員到 Backlog 最下面的「Backlog」區塊認領（負責人選「指派給我」），**再拖進進行中的 Sprint**（不拖就不會出現在看板，這步最常忘）；開單的人估父層點數、多人分工時各自開自己的 Sub-task 並估自己那部分、做完改 In Review、Review 會議確認後由負責人改 Done；看板拖卡片換欄就是改狀態。示範是 `pickup`：Backlog 畫面（`dragsToSprint`，跟 drag-sprint 共用拖曳），負責人欄是 `row-assignee` 下拉。
 - 「單」單獨出現也一律寫「工單」（「這張工單」「N 張工單」），使用者 2026-11-09 決定；替換時注意「單一」「單位」「單號」「單向」不是這個意思。
 - 標題用台灣口語、短而直白（使用者 2026-11-09）：問句多用「怎麼…？」，不用「如何」；「與」寫「和」，「排入」寫「排進」；示範標題用「示範：…」。文章裡指向其他文章的連結文字一律用該文的標題，改標題時要一起改。
 
@@ -48,7 +50,7 @@
 
 ## S118 新人視角重整
 
-- 分類與順序：從這裡開始（start、pickup、workflow、planning）→ 把工作說清楚 → 安排與追蹤 → 遇到問題 → 參考（glossary、examples）。新人多半是接單的人，不是開單的人；開單相關（types、journey）不放在「從這裡開始」。
+- 分類與順序：從這裡開始（start、pickup、workflow、planning）→ 把工作說清楚 → 安排和追蹤 → 遇到問題 → 參考（glossary、examples）。新人多半是接單的人，不是開單的人；開單相關（types、journey）不放在「從這裡開始」。
 - 規則只有一套（使用者 2026-11-10）：接單的人自己拖進進行中的 Sprint；替別人排、排到之後的 Sprint 或移出才先確認；In Review 確認後由負責人改 Done。改相關文章時四篇（pickup、journey、sprint-assignment、sprint-move）要一致。
 - 同一件事只寫一份，其他篇連過去：狀態表在 workflow、Story／Task／Feature 在 types。操作型文章先寫「怎麼做」，觀念與規則放後面；太細的規則收到文末「進階」。
 - `articleDemo` 是陣列，一篇可以放多支示範（workflow：board、progress）。看板示範 `screen: 'board'`：欄位照 `BOARD_COLUMNS`，游標目標 `col-<狀態>`（由欄位產生，`guide.test.ts` 列在 dynamicTargets）、`board-card`；拖曳時卡片跟著游標（`.demo-board-ghost`）、原位半透明。

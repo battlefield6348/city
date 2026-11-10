@@ -20,7 +20,7 @@ const options = Object.entries(WORK_AREAS).map(([value, label]) => ({ value, lab
       <p><strong>{{ workExample(area, kind).title }}</strong></p>
       <p v-if="workExample(area, kind).parent"><span class="example-label">父工單：</span>{{ workExample(area, kind).parent }}</p>
       <p><span class="example-label">要做的事：</span>{{ workExample(area, kind).work }}</p>
-      <p><span class="example-label">怎樣算完成：</span>{{ workExample(area, kind).done }}</p>
+      <p><span class="example-label">驗收條件：</span>{{ workExample(area, kind).done }}</p>
       <p v-if="kind === 'feature' && !type" class="example-note">{{ FEATURE_NOTE }}</p>
     </section>
   </div>
