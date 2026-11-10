@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, h, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { NButton, NCheckbox, NDrawer, NDrawerContent, NDropdown, NEmpty, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NSpin, useMessage, type SelectOption } from 'naive-ui';
+import { NButton, NCheckbox, NDrawer, NDrawerContent, NDropdown, NEmpty, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NSpin, NTooltip, useMessage, type SelectOption } from 'naive-ui';
 import { compareDeployments, validDeploymentSort } from '@/deployments/sort';
 import EpicFilterSelect from '@/issues/EpicFilterSelect.vue';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
@@ -266,7 +266,10 @@ onBeforeUnmount(() => { disposed = true; seq++; projectSeq++; off(); });
     <page-heading title="部署追蹤">
       <span v-if="!needsProject">共 {{ data.issues.length }} 張已完成工單<span v-if="!selected">，依專案分區</span></span><span v-else>先選擇專案，再查看環境對照表。</span>
       <template #actions>
-        <n-button v-if="selected" :disabled="saving.size > 0" @click="manage = true">{{ auth.canEdit ? '管理部署環境' : '查看部署環境' }}</n-button>
+        <n-tooltip :disabled="!!selected" trigger="hover">
+          <template #trigger><span tabindex="0" :aria-label="!selected ? '請先選擇專案，再管理部署環境' : undefined"><n-button type="primary" :disabled="!selected || saving.size > 0" @click="manage = true">{{ auth.canEdit ? '管理部署環境' : '查看部署環境' }}</n-button></span></template>
+          請先選擇專案
+        </n-tooltip>
       </template>
     </page-heading>
     <filter-bar>
