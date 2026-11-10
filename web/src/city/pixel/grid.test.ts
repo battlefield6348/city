@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest';
+import type { Building } from '../layout';
+import { buildingAt, charTile, facing, shadowPx, snap, stepZoom, ROOFS, ROOF_OF, PX } from './grid';
+
+const b = (key: string, x: number, z: number, size = 2): Building => ({
+  key, x, z, size, summary: '', type: 'task', status: 'todo', stage: 'lot', districtKey: null, floors: 0, builtFloors: 0, assignee: null
+});
+
+describe('stepZoom', () => {
+  it('往上、往下一級', () => {
+    expect(stepZoom(1, 1)).toBe(2);
+    expect(stepZoom(1, -1)).toBe(0.5);
+  });
+  it('到底就停', () => {
+    expect(stepZoom(4, 1)).toBe(4);
+    expect(stepZoom(0.25, -1)).toBe(0.25);
+  });
+  it('走路時最少 1 倍', () => {
+    expect(stepZoom(1, -1, 1)).toBe(1);
+    expect(stepZoom(0.5, 1, 1)).toBe(1);
+  });
+});
+
+describe('snap', () => {
+  it('對齊到螢幕整數像素', () => {
+    expect(snap(0.51, 1)).toBeCloseTo(8 / PX);
+    expect(snap(0.51, 2)).toBeCloseTo(16 / (PX * 2));
+  });
+});
+
+describe('facing', () => {
+  it('四個方向（北是 −z、畫面上方）', () => {
+    expect(facing(0, -1, 'down')).toBe('up');
+    expect(facing(0, 1, 'up')).toBe('down');
+    expect(facing(1, 0, 'down')).toBe('right');
+    expect(facing(-1, 0, 'down')).toBe('left');
+  });
+  it('斜走取比較大的那一軸', () => expect(facing(0.8, -0.3, 'down')).toBe('right'));
+  it('沒動就維持原本的方向', () => expect(facing(0.0001, 0, 'left')).toBe('left'));
+});
+
+describe('charTile', () => {
+  it('第一個人物：前、後、側', () => {
+    expect(charTile(0, 'down', 0)).toEqual({ tile: 23, flip: false });
+    expect(charTile(0, 'up', 0)).toEqual({ tile: 25, flip: false });
+    expect(charTile(0, 'right', 0)).toEqual({ tile: 26, flip: false });
+    expect(charTile(0, 'left', 0)).toEqual({ tile: 26, flip: true });
+  });
+  it('走路的格往下一列；人物每 3 列一個、6 個循環', () => {
+    expect(charTile(0, 'down', 1).tile).toBe(50);
+    expect(charTile(1, 'down', 0).tile).toBe(104);
+    expect(charTile(6, 'down', 0).tile).toBe(23);
+  });
+});
+
+describe('屋頂表', () => {
+  it('五種狀態都有 3×3 拼圖', () => {
+    for (const set of Object.values(ROOF_OF)) {
+      expect(ROOFS[set]).toHaveLength(3);
+      for (const row of ROOFS[set]) expect(row).toHaveLength(3);
+    }
+  });
+});
+
+describe('buildingAt', () => {
+  const list = [b('A', 0, 0), b('B', 3, 0)];
+  it('點在占地裡', () => expect(buildingAt(list, 0.9, -0.9)?.key).toBe('A'));
+  it('點在空地', () => expect(buildingAt(list, 1.5, 0)).toBeNull());
+  it('略過指定的（篩選掉的）', () => expect(buildingAt(list, 3, 0, new Set(['B']))).toBeNull());
+});
+
+describe('shadowPx', () => {
+  it('越高越長、有上限', () => {
+    expect(shadowPx(0)).toBe(0);
+    expect(shadowPx(3)).toBe(6);
+    expect(shadowPx(50)).toBe(16);
+  });
+});

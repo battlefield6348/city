@@ -126,3 +126,5 @@ S113：GuideView 的 journey／troubleshooting 新文章、部署導覽，以及
 - S122：CityView 手機加入唯讀 CityGossipReader，最新留言 id 每 15 秒輪詢；已讀位置依帳號保存於 iini.gossip.read.<id>，山頂板與手機板載入最新頁後同步已讀，未讀以手機 app 紅點顯示。沒有全畫面即時通知。
 
 - S122 後續：城市狀態可帶 gc（吃瓜群眾的絕對重生時間），每位玩家接收後交給 Scene／GossipLife 驗證合併；不使用居民的正編號 rs 或 npc 事件。
+
+- S121：`CityView` 右上加「畫面：2D／3D」按鈕（`data-testid=city-view`，不限遊玩模式；`city/pixel/viewPref.ts` 存 localStorage），開著時呼叫 `scene.setView2d`、換 2D 的操作提示，不顯示準心、武器標籤與「點一下繼續走」（2D 不鎖游標、第 1 段還不能用武器）。

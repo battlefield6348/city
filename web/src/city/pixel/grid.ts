@@ -1,0 +1,66 @@
+import type { Building, Stage } from '../layout';
+
+// 2D 像素城市（S121）的純計算；素材是 Kenney RPG Urban Pack 的 tilemap_packed.png（27 欄 × 18 列、每格 16px、無間隔）
+export const PX = 16; // 1 世界單位畫幾個像素（縮放 1 倍時）
+export const SHEET = { cols: 27, rows: 18, tile: 16 };
+export const ZOOMS = [0.25, 0.5, 1, 2, 3, 4];
+export const WALK_MIN_ZOOM = 1; // 走路、開車最少 1 倍；¼、½ 只有俯瞰能用
+
+/** 縮放往上（1）或往下（−1）一級，停在 min 以上。 */
+export function stepZoom(zoom: number, dir: 1 | -1, min = ZOOMS[0]!): number {
+  const levels = ZOOMS.filter((z) => z >= min);
+  if (zoom < levels[0]!) return levels[0]!; // 從俯瞰的 ½ 走進城市：直接拉到最低那級
+  const i = levels.findIndex((z) => z >= zoom);
+  const at = i < 0 ? levels.length - 1 : i;
+  return levels[Math.min(levels.length - 1, Math.max(0, at + dir))]!;
+}
+
+/** 世界座標對齊到螢幕整數像素，像素不會一半粗一半細。 */
+export function snap(v: number, zoom: number) {
+  const k = PX * zoom;
+  return Math.round(v * k) / k;
+}
+
+export type Facing = 'down' | 'up' | 'left' | 'right';
+
+/** 移動量換四方向（北是 −z，畫面上方）；幾乎沒動維持原本的。 */
+export function facing(dx: number, dz: number, prev: Facing): Facing {
+  if (Math.hypot(dx, dz) < 1e-3) return prev;
+  if (Math.abs(dx) > Math.abs(dz)) return dx > 0 ? 'right' : 'left';
+  return dz < 0 ? 'up' : 'down';
+}
+
+// 人物：6 個，各佔右邊 4 欄（23～26：前、前（另一款）、後、側）× 3 列（站、走 1、走 2）；另一側用側面左右翻
+const CHAR_COL = { down: 0, up: 2, right: 3, left: 3 } as const;
+export function charTile(char: number, f: Facing, frame: 0 | 1 | 2): { tile: number; flip: boolean } {
+  const c = ((char % 6) + 6) % 6;
+  return { tile: (c * 3 + frame) * SHEET.cols + 23 + CHAR_COL[f], flip: f === 'left' };
+}
+
+// 屋頂 3×3 拼圖（上、中、下三排的格號）；中間那排、那欄重複鋪到任何大小
+export type RoofSet = 'gray' | 'beige' | 'blue' | 'red' | 'orange';
+export const ROOFS: Record<RoofSet, number[][]> = {
+  gray: [[8, 9, 10], [35, 36, 37], [62, 63, 64]],
+  beige: [[89, 90, 91], [116, 117, 118], [143, 144, 145]],
+  blue: [[170, 171, 172], [197, 198, 199], [224, 225, 226]],
+  red: [[17, 18, 19], [71, 72, 73], [98, 99, 100]],
+  orange: [[125, 126, 127], [179, 180, 181], [206, 207, 208]]
+};
+export const ROOF_OF: Record<Stage, RoofSet> = { lot: 'orange', scaffold: 'beige', construction: 'red', review: 'blue', done: 'gray' };
+
+// 其他用到的格
+export const TILE = { grass: 28, pavement: 36, asphalt: 440, crosswalk: 405, dash: 433, tree: 259, barrier: 248, sign: 334 };
+
+/** 世界點落在哪一棟的占地裡；skip 是要穿過去的單號（篩選掉的）。 */
+export function buildingAt(list: Building[], x: number, z: number, skip?: Set<string>): Building | null {
+  for (const b of list) {
+    if (skip?.has(b.key)) continue;
+    if (Math.abs(x - b.x) <= b.size / 2 && Math.abs(z - b.z) <= b.size / 2) return b;
+  }
+  return null;
+}
+
+/** 屋頂往右下的影子幾像素（縮放 1 倍）：樓層越多越長，8 層封頂。 */
+export function shadowPx(floors: number) {
+  return Math.min(floors, 8) * 2;
+}

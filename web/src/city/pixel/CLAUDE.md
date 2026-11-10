@@ -1,0 +1,20 @@
+# web/src/city/pixel/
+
+俯視 2D 像素城市（S121，給會 3D 暈的人；設計見 `docs/designs/2026-11-10-city-pixel-2d.md`，計畫見同目錄 `-plan.md`）。
+
+## 關鍵檔案
+
+- `grid.ts`：純計算（有測試）。1 世界單位 = 素材 1 格 = 16px × 縮放；縮放級距 ¼～4（走路最少 1）；畫面上方是北（−z）；人物格號（側面朝右，朝左時左右翻）、屋頂 3×3 拼圖表（狀態 → 哪一套）、用到的其他格號都在這裡，換素材只改這個檔
+- `bake.ts`：把佈局畫進 canvas。地面（路網沒變不重烤）、建築與樹（狀態、負責人顏色、篩選一變就重烤）、路燈光暈
+- `PixelView.ts`：自己的 scene 與正交鏡頭；`frame()` 每格跟隨、夜色、畫人；`toWorld()` 螢幕座標換地面座標（2D 的點選、準心、標記都靠它）
+- `viewPref.ts`：localStorage `iini.city.view`（有測試）
+
+## 慣例
+
+- 3D 的 `CityScene` 照常模擬，2D 只是換一個 scene 與鏡頭畫；CSS2D 標籤留在 3D scene，用像素鏡頭投影
+- `CityScene` 裡 2D 的分支一律看 `this.pixelOn`；新玩法要想清楚 2D 怎麼操作（游標當準心、不鎖游標）
+- 所有平面都 `depthTest: false`、靠 `renderOrder` 決定先後，**而且都要 `transparent: true`**：不透明的物件會整批比透明的先畫，renderOrder 管不到（人物曾因此被地面蓋掉）
+- 貼圖一律 `NearestFilter`、不做 mipmap；鏡頭位置用 `snap()` 對齊整數像素
+- 2D 進城（Q）不能在同一個按鍵事件裡進：`CityScene.onKeyDown` 會把同一下 Q 當成回俯瞰。`chooseLanding` 先切 `choose`，下一格 `loop` 才 `enterWalk`
+- 第 1 段 2D 還不能用武器（Tab、左鍵都要鎖游標，準心、武器標籤在 2D 也不顯示）、開車只畫人，見設計文件的分段
+- 用 swiftshader 測兩個視窗時，先把 A 切成 2D 再開 B：兩個 3D 一起跑，載入畫面會卡住不消失

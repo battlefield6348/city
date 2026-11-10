@@ -7,6 +7,8 @@ import { mountainLanding, leisureFor, canInteractLeisure, insideBox, leisureAt, 
 import { LeisureModel } from './leisureModel';
 import { grenadeLaunch, grenadePower } from './grenadeCharge';
 import { SkyBodies } from './skyBodies';
+import { PixelView, type PixelChar } from './pixel/PixelView';
+import { buildingAt } from './pixel/grid';
 import { bambooGeometry } from './vegetation';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -1750,6 +1752,10 @@ export class CityScene {
   private scoped = false;
   private wheel: { dx: number; dy: number } | null = null;
   private pingWheel: { dx: number; dy: number; at: { x: number; y: number; z: number } } | null = null;
+  // 俯視 2D 像素模式（S121）：開著時每格改畫 pixel 的 scene，3D 照常模擬只是不畫；pointerAt 是游標在畫面上的位置（2D 的「準心」）
+  private pixel: PixelView | null = null;
+  private pixelOn = false;
+  private pointerAt: { x: number; y: number } | null = null;
   private held: Held | null = null;
   private tracers: { line: THREE.Line; age: number }[] = [];
   // 頂樓跳傘（S36）：tower 不是 null 時不跑 walk()；nearTower 是站在哪棟能上頂樓的門口（按 R 搭電梯）
@@ -2258,6 +2264,12 @@ export class CityScene {
    */
   pingPoint(): { x: number; y: number; z: number } | null {
     if (this.mode !== 'walk' || this.paused || this.dead !== null) return null;
+    if (this.pixelOn) {
+      // 2D：標在游標指的地面
+      const w = this.pixelPoint();
+      if (!w || Math.hypot(w.x - this.eye.x, w.z - this.eye.z) > PING_RANGE) return null;
+      return { x: w.x, y: 0, z: w.z };
+    }
     const { origin, dir } = this.aimRay();
     this.raycaster.set(origin, dir);
     this.raycaster.far = PING_RANGE;
@@ -2516,6 +2528,7 @@ export class CityScene {
   /** 換一份佈局就整座城市重建（四百多棟重建很快，不必做差異更新）。fitCamera 為 true 時鏡頭拉到看得到全城。 */
   setLayout(layout: CityLayout, fitCamera: boolean) {
     this.layout = layout;
+    this.rebakePixel();
     this.clearCity();
 
     // 地面整片是道路，街區是墊高的人行道；車行地下道（S35）的坑道挖掉（一片片拼起來，不然坑道的路面被地面蓋住）
@@ -2857,6 +2870,36 @@ export class CityScene {
   setDimmed(keys: Set<string>) {
     this.dimmed = keys;
     this.paint();
+    this.rebakePixel();
+  }
+
+  /** 切 2D／3D（S121）：人和車留在原地，只換鏡頭、畫法、輸入。 */
+  setView2d(on: boolean) {
+    if (on === this.pixelOn) return;
+    this.pixelOn = on;
+    if (on) {
+      this.pixel ??= new PixelView();
+      this.pixel.resize(this.container.clientWidth, this.container.clientHeight);
+      const t = this.mode === 'walk' ? this.eye : this.controls.target;
+      this.pixel.center = { x: t.x, z: t.z };
+      this.rebakePixel();
+      this.look.unlock();
+      if (this.mode === 'choose') this.cancelChoose();
+    }
+    // 進出城的鏡頭飛行做到一半就直接落地
+    const f = this.flight;
+    if (f) {
+      this.flight = null;
+      this.camera.position.copy(f.to);
+      this.camera.lookAt(f.toLook);
+      f.done();
+    }
+    this.controls.enabled = !on && this.mode === 'orbit' && !this.following;
+    if (this.hovered !== null) this.setHovered(null);
+  }
+
+  private rebakePixel() {
+    if (this.pixelOn && this.pixel && this.layout) void this.pixel.setCity(this.layout, { colors: this.ownerColors, dimmed: this.dimmed });
   }
 
   /** 「走進城市」：等使用者在俯瞰畫面點一處地面（還是可以拖曳旋轉找位置）。城市還沒載入時不理會。 */
@@ -2904,7 +2947,7 @@ export class CityScene {
   chooseLanding() {
     if (!PLAY || this.mode !== 'orbit' || this.flight || !this.walkArea) return;
     this.follow(null);
-    this.setMode('choose');
+    this.setMode('choose'); // 2D 不用選：下一格 loop 直接站到畫面中央（這格就進城的話，同一下 Q 會被 onKeyDown 當成回俯瞰）
   }
 
   /** 詳細面板、手機開著時暫停行走：移動鍵、Q 都交給面板（方向鍵才能捲面板），按著的鍵當成放開，游標放開才點得到。 */
@@ -3440,7 +3483,7 @@ export class CityScene {
     const ahead = this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(5).add(this.camera.position);
     this.fly(pose.position, ahead, pose.target, ORBIT_VIEW.fov, () => {
       this.controls.target.copy(pose.target);
-      this.controls.enabled = true;
+      this.controls.enabled = !this.pixelOn;
       this.controls.update();
       this.setMode('orbit');
     });
@@ -7124,6 +7167,14 @@ export class CityScene {
   }
 
   private fly(to: THREE.Vector3, fromLook: THREE.Vector3, toLook: THREE.Vector3, toFov: number, done = () => {}) {
+    if (this.pixelOn) {
+      // 2D 沒有鏡頭動畫：3D 鏡頭直接擺到終點（切回 3D 時是對的），馬上落地
+      this.camera.position.copy(to);
+      this.camera.lookAt(toLook);
+      this.camera.fov = toFov;
+      this.camera.updateProjectionMatrix();
+      return done();
+    }
     this.flight = {
       from: this.camera.position.clone(), to: to.clone(), fromLook, toLook: toLook.clone(),
       fromFov: this.camera.fov, toFov, start: performance.now(), done
@@ -7147,7 +7198,8 @@ export class CityScene {
   private walk(dt: number) {
     const [fw, st] = moveInput(this.keys);
     const pos = this.eye;
-    const look = this.camera.getWorldDirection(new THREE.Vector3());
+    // 2D 的「前方」固定是畫面上方（北），W 往上、D 往右
+    const look = this.pixelOn ? new THREE.Vector3(0, 0, -1) : this.camera.getWorldDirection(new THREE.Vector3());
     // 自動走到點位走得快時用跑的動畫
     const running = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || (this.autoWalk?.speed ?? 0) > WALK_SPEED * 2.5;
     let move: Point | null = null;
@@ -7268,6 +7320,12 @@ export class CityScene {
 
   // 準心（畫面中央）對準的建築：跟俯瞰的 hover 一樣變亮、給浮框，浮框放在準心旁
   private updateTarget() {
+    if (this.pixelOn) {
+      const w = this.pixelPoint();
+      const b = w && Math.hypot(w.x - this.eye.x, w.z - this.eye.z) <= TARGET_RANGE ? this.pixelBuilding(w, true) : null;
+      if ((b?.key ?? null) !== this.hovered) this.setHovered(b);
+      return;
+    }
     this.pointer.set(0, 0);
     this.raycaster.setFromCamera(this.pointer, this.camera);
     this.raycaster.far = TARGET_RANGE;
@@ -7280,7 +7338,22 @@ export class CityScene {
   private setHovered(b: Building | null) {
     this.hovered = b?.key ?? null;
     this.paint();
-    this.events.hover(b, this.container.clientWidth / 2, this.container.clientHeight / 2);
+    this.pixel?.setHover(this.pixelOn ? b : null);
+    const at = this.pixelOn && this.pointerAt ? this.pointerAt : { x: this.container.clientWidth / 2, y: this.container.clientHeight / 2 };
+    this.events.hover(b, at.x, at.y);
+  }
+
+  // 2D：游標指到的地面點；游標不在畫面上是 null
+  private pixelPoint() {
+    return this.pixel && this.pointerAt ? this.pixel.toWorld(this.pointerAt.x, this.pointerAt.y) : null;
+  }
+
+  // 2D：這點上的建築。dimmedBlocks 同 firstHit：true 時篩掉的那棟擋住（回 null），false 時穿過去
+  private pixelBuilding(p: { x: number; z: number }, dimmedBlocks: boolean): Building | null {
+    const list = this.layout?.buildings ?? [];
+    const b = buildingAt(list, p.x, p.z);
+    if (!b || !this.dimmed.has(b.key)) return b;
+    return dimmedBlocks ? null : buildingAt(list, p.x, p.z, this.dimmed);
   }
 
   // 自己腳下現在多高（眼高扣掉跳躍）：高架上下兩層時判斷在哪一層
@@ -7621,6 +7694,7 @@ export class CityScene {
   // 自己 requestPointerLock 才接得到 promise：Esc 後一秒內再鎖 Chrome 會拒絕，沒接住會變成 Uncaught (in promise)；
   // 被拒時「點一下繼續走」維持顯示，再點一次就好
   private lockPointer() {
+    if (this.pixelOn) return; // 2D 不鎖游標
     const req = this.labels.domElement.requestPointerLock() as unknown as Promise<void> | undefined;
     req?.catch(() => {});
   }
@@ -8570,6 +8644,7 @@ export class CityScene {
 
   dispose() {
     this.disposed = true;
+    this.pixel?.dispose();
     this.scene.remove(this.weatherFx.group);
     this.weatherFx.dispose();
     this.skyBodies.dispose();
@@ -10162,6 +10237,12 @@ export class CityScene {
 
   // 聖地面板開著時滾輪拉近拉遠
   private onRiteWheel = (e: WheelEvent) => {
+    if (this.pixelOn) {
+      // 2D：滾輪縮放（走路最少 1 倍）
+      e.preventDefault();
+      this.pixel!.zoomBy(e.deltaY < 0 ? 1 : -1, this.mode === 'walk');
+      return;
+    }
     if (!this.riteView) return;
     e.preventDefault();
     this.riteZoom = Math.min(RITE_ZOOM[1], Math.max(RITE_ZOOM[0], this.riteZoom * (1 + e.deltaY * 0.001)));
@@ -10176,7 +10257,23 @@ export class CityScene {
     // 已經按著一個鍵時再按（或放開）另一個，瀏覽器不發 pointerdown／up，只發帶 button 的 pointermove：
     // 開著狙擊鏡（右鍵按著）按左鍵開槍就是這樣（使用者回報開鏡時不能開槍）
     if (e.button >= 0 && this.aiming()) this.aimButton(e.button, (e.buttons & (e.button === 2 ? 2 : 1)) !== 0);
+    const rect = this.container.getBoundingClientRect();
+    this.pointerAt = { x: e.clientX - rect.left, y: e.clientY - rect.top };
     if (this.mode !== 'orbit') return;
+    if (this.pixelOn) {
+      // 2D 俯瞰：按著左鍵拖曳是平移，不然是懸停
+      if (e.buttons & 1) {
+        this.pixel!.pan(e.movementX, e.movementY);
+        if (this.following) this.follow(null);
+        return;
+      }
+      const w = this.pixelPoint();
+      const b = w ? this.pixelBuilding(w, false) : null;
+      if ((b?.key ?? null) !== this.hovered) this.setHovered(b);
+      else this.events.hover(b, this.pointerAt.x, this.pointerAt.y);
+      this.labels.domElement.style.cursor = b ? 'pointer' : 'grab';
+      return;
+    }
     const b = this.pick(e);
     const key = b?.key ?? null;
     if (key !== this.hovered) {
@@ -10184,8 +10281,7 @@ export class CityScene {
       this.paint();
     }
     this.labels.domElement.style.cursor = b ? 'pointer' : 'grab';
-    const rect = this.container.getBoundingClientRect();
-    this.events.hover(b, e.clientX - rect.left, e.clientY - rect.top);
+    this.events.hover(b, this.pointerAt.x, this.pointerAt.y);
   };
 
   private onDown = (e: PointerEvent) => {
@@ -10247,6 +10343,14 @@ export class CityScene {
     if (e.button === 0 || e.button === 2) this.aimButton(e.button, false);
     if (e.button !== 0) return;
     if (Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) > 4) return;
+    if (this.pixelOn) {
+      // 2D 不鎖游標；走路時點畫面沒有作用（E 開單），俯瞰點建築開工單
+      if (this.mode === 'orbit') {
+        const w = this.pixelPoint();
+        this.events.pick((w && this.pixelBuilding(w, false)?.key) ?? null);
+      }
+      return;
+    }
     if (this.mode === 'choose') {
       const p = this.landingPoint(e);
       if (p) this.enterWalk(p);
@@ -10266,6 +10370,7 @@ export class CityScene {
 
   private onLeave = () => {
     this.riteDrag = false;
+    this.pointerAt = null;
     if (this.mode !== 'orbit') return;
     if (this.hovered !== null) {
       this.hovered = null;
@@ -10282,6 +10387,15 @@ export class CityScene {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
     this.labels.setSize(w, h);
+    this.pixel?.resize(w, h);
+  }
+
+  // 2D 要畫的人：自己（走路中、活著）與城裡的每個人；第 1 段開車的人也畫成人（車在第 2 段）
+  private pixelChars(): PixelChar[] {
+    const list: PixelChar[] = [];
+    if (this.mode === 'walk' && this.dead === null && !this.flight) list.push({ id: -1, x: this.eye.x, z: this.eye.z, avatar: this.avatarName });
+    for (const [id, p] of this.peers) list.push({ id, x: p.shown.x, z: p.shown.z, avatar: p.rigName });
+    return list;
   }
 
   private loop = () => {
@@ -10290,6 +10404,7 @@ export class CityScene {
     const dt = Math.min((now - this.lastFrame) / 1000, 0.1); // 分頁切回來時不要一步跨太遠
     this.lastFrame = now;
     this.updateAtmosphere(dt);
+    if (this.pixelOn && this.mode === 'choose') this.enterWalk(this.pixel!.center); // 2D 進城：站到畫面中央最近能走的地方（landingSpot 會推出建築）
     // 角色只在這格有跑 walk()、updateTower 時由 updateAvatar 決定顯示（飛行中、落地那格、俯瞰都不畫）；傘只在空中開傘時畫
     if (this.avatar) this.avatar.root.visible = false;
     this.canopy.visible = false;
@@ -10378,8 +10493,15 @@ export class CityScene {
     this.updateTowerHint();
     this.weatherFx.update(dt, this.camera, this.weather, this.timeMix);
     this.skyBodies.update(this.camera, this.clockMinute(), seasonEnv(this.seasonNow()).daylight!, this.atm.night, Math.max(this.weather.rain, this.weather.snow * 0.6), this.timeMix);
-    this.renderer.render(this.scene, this.camera);
-    this.labels.render(this.scene, this.camera);
+    if (this.pixelOn && this.pixel) {
+      const follow = this.mode === 'walk' ? this.eye : this.following ? (this.peers.get(this.following.id)?.shown ?? null) : null;
+      this.pixel.frame(dt, this.pixelChars(), follow, this.mode === 'walk', this.nightShown);
+      this.renderer.render(this.pixel.scene, this.pixel.camera);
+      this.labels.render(this.scene, this.pixel.camera); // 招牌、名字、泡泡、標記照樣用 CSS2D，換鏡頭投影
+    } else {
+      this.renderer.render(this.scene, this.camera);
+      this.labels.render(this.scene, this.camera);
+    }
     this.frames++;
     if (now - this.fpsSince >= 1000) {
       this.fps = Math.round((this.frames * 1000) / (now - this.fpsSince));

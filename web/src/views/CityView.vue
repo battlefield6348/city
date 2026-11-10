@@ -36,6 +36,7 @@ import { jiaoOf, type RiteKind } from '@/city/rites';
 import { staleIssues } from '@/city/sansa';
 import { addCandle, packCandles, parseCandles, type Candle } from '@/city/church';
 import { loadEmas } from '@/city/shrine';
+import { loadView, saveView } from '@/city/pixel/viewPref';
 import { disposeSound, isSoundMuted, setSacredAmbient, setSoundMuted, setSoundNight, unlockSound } from '@/city/sacredSound';
 import type { SiteKind } from '@/city/suburbs';
 import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, type CityMode, type DeathCause, type LapTimer, type TowerHint } from '@/city/CityScene';
@@ -335,6 +336,7 @@ onMounted(async () => {
   scene.value.setPaused(!!openKey.value);
   if (myAvatar.value) scene.value.setAvatar(myAvatar.value);
   scene.value.setOwnerColors(ownerColors.value);
+  if (view2d.value) scene.value.setView2d(true);
   scene.value.setEma(loadEmas(auth.user?.id ?? null).length);
   await load(true);
 });
@@ -378,6 +380,13 @@ onBeforeUnmount(() => {
 });
 
 // 聖地音效（S38-7）：AudioContext 要等使用者互動才建，第一次點擊或按鍵時 unlockSound；靜音記在 localStorage
+// 俯視 2D 像素模式（S121，給會 3D 暈的人）：存在這台瀏覽器，只影響自己的畫面
+const view2d = ref(loadView() === '2d');
+function toggleView() {
+  view2d.value = !view2d.value;
+  saveView(view2d.value ? '2d' : '3d');
+  scene.value?.setView2d(view2d.value);
+}
 const soundMuted = ref(isSoundMuted());
 function toggleSound() {
   soundMuted.value = !soundMuted.value;
@@ -944,13 +953,16 @@ onBeforeUnmount(offChange);
             <n-button :theme-overrides="cityButtonTheme" size="small" @click="scene?.cancelChoose()">取消</n-button>
           </template>
           <template v-else>
-            <span class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡） · Esc 放開滑鼠</span>
+            <span v-if="view2d" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 滾輪 縮放 · F 上下車 · T 手機 · M 地圖 · E 開滑鼠指的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡）</span>
+            <span v-else class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡） · Esc 放開滑鼠</span>
             <n-button :theme-overrides="cityButtonTheme" size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
           <n-button :theme-overrides="cityButtonTheme" v-if="templeOpen" size="small" :aria-pressed="immersive" data-testid="city-immersive" @click="immersive = !immersive">{{ immersive ? '臨場模式：開' : '臨場模式' }}</n-button>
+          <n-button :theme-overrides="cityButtonTheme" size="small" :aria-pressed="view2d" data-testid="city-view" @click="toggleView">{{ view2d ? '畫面：2D' : '畫面：3D' }}</n-button>
           <n-button :theme-overrides="cityButtonTheme" v-if="PLAY" size="small" :aria-pressed="soundMuted" data-testid="city-sound" @click="toggleSound">{{ soundMuted ? '聲音：關' : '聲音：開' }}</n-button>
         </div>
-        <div v-if="cityMode === 'walk' && !dead" class="crosshair" :class="{ 'crosshair--car': inCar }" data-testid="crosshair" />
+        <!-- 2D（S121）用游標指，不畫準心；武器第 3 段才接上，先不顯示 -->
+        <div v-if="cityMode === 'walk' && !dead && !view2d" class="crosshair" :class="{ 'crosshair--car': inCar }" data-testid="crosshair" />
         <!-- 血量（S35）：走路時下方中間；被打時整個畫面邊緣閃紅 -->
         <city-race v-if="PLAY && cityMode === 'walk'" :race="race" :kinds="trackKinds" :me="connectionId()" :name-of="nameOfConn" />
         <div v-if="lapTimer && cityMode === 'walk' && !dead" class="lap-timer" data-testid="city-lap-timer">
@@ -994,7 +1006,7 @@ onBeforeUnmount(offChange);
             <div class="wheel-name">📍 前往這裡</div>
           </div>
         </div>
-        <div v-if="cityMode === 'walk' && !dead && (!piloting || inCar) && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
+        <div v-if="cityMode === 'walk' && !dead && !view2d && (!piloting || inCar) && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
           <template v-if="sanctuary">聖地裡武器收起來了</template>
           <template v-else>{{ WEAPON_LABELS[weapon] }}<template v-if="isGun(weapon)"> · {{ reloading ? '換彈匣中…' : ammoText(weapon) }}</template></template>
         </div>
@@ -1079,7 +1091,7 @@ onBeforeUnmount(offChange);
           @stop="scene?.stopRite()"
           @close="templeOpen = null"
         />
-        <div v-if="cityMode === 'walk' && !locked && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
+        <div v-if="cityMode === 'walk' && !locked && !view2d && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
         <transition name="fade">
           <div v-if="carHint && !dead && !templeOpen && (!piloting || driveHintShown)" class="car-hint" data-testid="car-hint">
             {{ CAR_HINT_TEXT[carHint] }}
