@@ -15,7 +15,7 @@
 - `CityScene` 裡 2D 的分支一律看 `this.pixelOn`；新玩法要想清楚 2D 怎麼操作（游標當準心、不鎖游標）
 - 所有平面都 `depthTest: false`、靠 `renderOrder` 決定先後，**而且都要 `transparent: true`**：不透明的物件會整批比透明的先畫，renderOrder 管不到（人物曾因此被地面蓋掉）
 - 貼圖一律 `NearestFilter`、不做 mipmap；鏡頭位置用 `snap()` 對齊整數像素
-- 2D 進城（Q）不能在同一個按鍵事件裡進：`CityScene.onKeyDown` 會把同一下 Q 當成回俯瞰。`chooseLanding` 先切 `choose`，下一格 `loop` 才 `enterWalk`
+- 2D 進城（Q）跟 3D 一樣先切 `choose`，點地圖選落腳處（`onUp` 用 `pixelPoint`，點到建築由 `landingSpot` 推開），可拖曳、滾輪找位置，Esc 取消（使用者要求，原本直接站到畫面中央都在市中心）。不要在 Q 的按鍵事件裡直接 `enterWalk`：`onKeyDown` 會把同一下 Q 當成回俯瞰
 - 車（第 2 段）：`CityScene.pixelCars()` 收車流（含自己開的、停著的、摩托車）、別人開的、自己與別人的警車，`PixelView.drawCars` 用 1×2 格的直式車圖（`grid.ts` 的 `CAR_SPRITES`／`carSprite`，車頭朝上），車頭方向 `snapHeading` 對齊 16 方向；警車用黃車乘紅藍交替的顏色當警燈、燒毀的乘深灰。坐在車裡的人（自己開、別人開、當乘客）不畫人
 - 武器（第 3 段）：`aiming()`、Tab 在 2D 不用鎖游標；`aimRay()` 在 2D 從胸口往游標打（`aim.ts` 的 `aimPoint`：游標指著直升機、飛機就瞄它，不然水平），手榴彈用 `lob` 落在游標、蓄力只決定最遠；2D 沒有狙擊鏡（右鍵不理）；游標在走路時是 crosshair，畫面中央的準心不畫
 - 特效：彈道、手榴彈、火箭、爆炸、煙、碎屑還是 3D 物件，`CityScene.renderFx` 每格標上 `FX_LAYER`，用像素鏡頭疊畫一層（畫的時候拿掉霧與天空，不然整片變天空色；燈也要標，不然 Lambert 材質全黑）

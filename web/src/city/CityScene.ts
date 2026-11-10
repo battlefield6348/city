@@ -2891,7 +2891,6 @@ export class CityScene {
       this.pixel.center = { x: t.x, z: t.z };
       this.rebakePixel();
       this.look.unlock();
-      if (this.mode === 'choose') this.cancelChoose();
     }
     // 進出城的鏡頭飛行做到一半就直接落地
     const f = this.flight;
@@ -2955,7 +2954,7 @@ export class CityScene {
   chooseLanding() {
     if (!PLAY || this.mode !== 'orbit' || this.flight || !this.walkArea) return;
     this.follow(null);
-    this.setMode('choose'); // 2D 不用選：下一格 loop 直接站到畫面中央（這格就進城的話，同一下 Q 會被 onKeyDown 當成回俯瞰）
+    this.setMode('choose'); // 2D 也一樣點地圖選落腳處（使用者要求，不然都在市中心）
   }
 
   /** 詳細面板、手機開著時暫停行走：移動鍵、Q 都交給面板（方向鍵才能捲面板），按著的鍵當成放開，游標放開才點得到。 */
@@ -10287,14 +10286,15 @@ export class CityScene {
     if (this.mode !== 'orbit' && !this.pixelOn) return;
     const rect = this.container.getBoundingClientRect();
     this.pointerAt = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-    if (this.mode !== 'orbit') return;
+    if (this.mode !== 'orbit' && !(this.pixelOn && this.mode === 'choose')) return;
     if (this.pixelOn) {
-      // 2D 俯瞰：按著左鍵拖曳是平移，不然是懸停
+      // 2D 俯瞰、選落腳處：按著左鍵拖曳是平移，不然是懸停（選落腳處不懸停）
       if (e.buttons & 1) {
         this.pixel!.pan(e.movementX, e.movementY);
         if (this.following) this.follow(null);
         return;
       }
+      if (this.mode === 'choose') return;
       const w = this.pixelPoint();
       const b = w ? this.pixelBuilding(w, false) : null;
       if ((b?.key ?? null) !== this.hovered) this.setHovered(b);
@@ -10372,11 +10372,10 @@ export class CityScene {
     if (e.button !== 0) return;
     if (Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) > 4) return;
     if (this.pixelOn) {
-      // 2D 不鎖游標；走路時點畫面沒有作用（E 開單），俯瞰點建築開工單
-      if (this.mode === 'orbit') {
-        const w = this.pixelPoint();
-        this.events.pick((w && this.pixelBuilding(w, false)?.key) ?? null);
-      }
+      // 2D 不鎖游標；走路時點畫面沒有作用（E 開單），選落腳處點哪站哪（點到建築由 landingSpot 推到旁邊），俯瞰點建築開工單
+      const p = this.pixelPoint();
+      if (this.mode === 'choose' && p) this.enterWalk(p);
+      else if (this.mode === 'orbit') this.events.pick((p && this.pixelBuilding(p, false)?.key) ?? null);
       return;
     }
     if (this.mode === 'choose') {
@@ -10588,7 +10587,6 @@ export class CityScene {
     const dt = Math.min((now - this.lastFrame) / 1000, 0.1); // 分頁切回來時不要一步跨太遠
     this.lastFrame = now;
     this.updateAtmosphere(dt);
-    if (this.pixelOn && this.mode === 'choose') this.enterWalk(this.pixel!.center); // 2D 進城：站到畫面中央最近能走的地方（landingSpot 會推出建築）
     // 角色只在這格有跑 walk()、updateTower 時由 updateAvatar 決定顯示（飛行中、落地那格、俯瞰都不畫）；傘只在空中開傘時畫
     if (this.avatar) this.avatar.root.visible = false;
     this.canopy.visible = false;
