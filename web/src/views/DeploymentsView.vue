@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, h, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { NButton, NDrawer, NDrawerContent, NEmpty, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NSpin, useMessage, type SelectOption } from 'naive-ui';
+import { NButton, NCheckbox, NDrawer, NDrawerContent, NDropdown, NEmpty, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NSpin, useMessage, type SelectOption } from 'naive-ui';
 import { compareDeployments, validDeploymentSort } from '@/deployments/sort';
 import EpicFilterSelect from '@/issues/EpicFilterSelect.vue';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
@@ -114,7 +114,7 @@ async function loadProjects() {
   }
 }
 async function load() {
-  if (saving.size) { pending = true; return; }
+  if (saving.size || batching.value) { pending = true; return; }
   const request = ++seq;
   const key = selected.value;
   error.value = '';
@@ -152,10 +152,11 @@ watch(selected, key => {
 watch(() => [query.value, mode.value, prefs.field, prefs.descending, ...filters.types, ...filters.assignees, ...filters.environments], () => { page.value = 1; for (const key of Object.keys(groupPages)) groupPages[key] = 1; });
 onMounted(() => { void loadProjects(); void load(); void people.ensure().catch(e => message.error((e as Error).message)); });
 async function save(issue: DeployedIssue, ids: number[]) {
-  if (!auth.canEdit || saving.has(issue.key)) return;
+  if (!auth.canEdit || saving.has(issue.key) || batching.value) return;
   const project = selected.value;
   const epicKey = project || issue.epic_key;
   saving.add(issue.key);
+  if (loading.value) pending = true; // 在途中的背景重抓被作廢，結束後要補抓
   seq++;
   loading.value = false;
   try {
@@ -173,7 +174,62 @@ async function save(issue: DeployedIssue, ids: number[]) {
     if (!disposed && !saving.size && pending) { pending = false; void load(); }
   }
 }
+// 批次改環境（S121）：工單總覽可勾選，同一個專案的勾選一起加上／移除環境或設不需部署；勾選只算目前篩選看得到的
+const BATCH_MAX = 200; // 跟後端上限一致
+const picked = reactive(new Set<string>());
+const batching = ref(false);
+const canPick = computed(() => auth.canEdit && mode.value === 'list');
+function epicOf(issue: DeployedIssue) { return selected.value ?? issue.epic_key ?? ''; }
+function pickedIn(epic: string) { return matches.value.filter(i => epicOf(i) === epic && picked.has(i.key)); }
+function togglePick(key: string, on: boolean) { if (on) picked.add(key); else picked.delete(key); }
+function pageState(rows: DeployedIssue[]) {
+  const n = rows.filter(r => picked.has(r.key)).length;
+  return { checked: !!rows.length && n === rows.length, indeterminate: n > 0 && n < rows.length };
+}
+function pickPage(rows: DeployedIssue[], on: boolean) { for (const r of rows) togglePick(r.key, on); }
+function clearPicks(epic: string) { for (const r of data.value.issues) if (epicOf(r) === epic) picked.delete(r.key); }
+// 資料重抓後，不在已完成清單裡的勾選拿掉
+watch(() => data.value.issues, rows => { const keys = new Set(rows.map(r => r.key)); for (const k of [...picked]) if (!keys.has(k)) picked.delete(k); });
+watch(selected, () => picked.clear());
+function batchOptions(environments: { id: number; name: string }[]) {
+  return [
+    { label: '加上環境', key: 'add', children: environments.map(e => ({ label: e.name, key: `add:${e.id}` })), disabled: !environments.length },
+    { label: '移除環境', key: 'remove', children: environments.map(e => ({ label: e.name, key: `remove:${e.id}` })), disabled: !environments.length },
+    { type: 'divider', key: 'd1' },
+    { label: '設為不需部署', key: 'nr:on' },
+    { label: '取消不需部署', key: 'nr:off' }
+  ];
+}
+async function runBatch(epic: string, action: string) {
+  const rows = pickedIn(epic);
+  if (!rows.length || batching.value || saving.size) return;
+  if (rows.length > BATCH_MAX) { message.warning(`一次最多改 ${BATCH_MAX} 張，目前勾了 ${rows.length} 張`); return; }
+  const [kind, value] = action.split(':');
+  const body: Record<string, unknown> = { keys: rows.map(r => r.key) };
+  if (kind === 'add') body.add = [Number(value)];
+  else if (kind === 'remove') body.remove = [Number(value)];
+  else if (kind === 'nr') body.not_required = value === 'on';
+  else return;
+  batching.value = true;
+  if (loading.value) pending = true; // 在途中的背景重抓被作廢，結束後要補抓
+  seq++;
+  loading.value = false;
+  try {
+    const result = await api<{ key: string; not_required: boolean; environment_ids: number[] }[]>('POST', '/issues/deployments/batch', body);
+    for (const r of result) {
+      const row = data.value.issues.find(i => i.key === r.key);
+      if (row) { row.environment_ids = r.environment_ids; row.not_required = r.not_required; }
+    }
+    message.success(`已更新 ${result.length} 張工單`);
+  } catch (e) {
+    if (!disposed) { message.error((e as Error).message); pending = true; }
+  } finally {
+    batching.value = false;
+    if (!disposed && !saving.size && pending) { pending = false; void load(); }
+  }
+}
 const columns = computed<WorkColumn[]>(() => mode.value === 'list' ? [
+  ...(canPick.value ? [{ key: 'pick', title: '勾選', width: '28px' }] : []),
   { key: 'key', title: '單號', width: '90px' },
   { key: 'type', title: '類型', width: '74px' },
   { key: 'summary', title: '標題', width: 'minmax(240px, 1fr)' },
@@ -200,7 +256,7 @@ function optionsFor(issue: DeployedIssue) {
 const needsProject = computed(() => mode.value === 'matrix' && !selected.value);
 const environmentOptions = computed(() => data.value.environments.map(e => ({ label: e.name, value: e.id })));
 function environmentURL(key: string) { return data.value.environments.find(e => String(e.id) === key)?.url; }
-const scrollWidth = computed(() => mode.value === 'list' ? 920 : 594 + Math.max(1, data.value.environments.length) * 180);
+const scrollWidth = computed(() => mode.value === 'list' ? 920 + (canPick.value ? 36 : 0) : 594 + Math.max(1, data.value.environments.length) * 180);
 function environmentsChanged() { void loadProjects(); void load(); }
 const off = onDataChange(() => { void loadProjects(); void load(); }, ['issues']);
 onBeforeUnmount(() => { disposed = true; seq++; projectSeq++; off(); });
@@ -216,7 +272,7 @@ onBeforeUnmount(() => { disposed = true; seq++; projectSeq++; off(); });
     <filter-bar>
       <template #fields>
         <n-input v-model:value="query" :disabled="needsProject" clearable placeholder="搜尋單號或標題" :input-props="{ 'aria-label': '搜尋已完成工單' }" class="filter-search" />
-        <epic-filter-select v-model:selected="selected" :epics="projects" single :render-label="renderProjectLabel" :loading="projectsLoading" :disabled="saving.size > 0" aria-label="部署追蹤專案" class="filter-select deployment-project" />
+        <epic-filter-select v-model:selected="selected" :epics="projects" single :render-label="renderProjectLabel" :loading="projectsLoading" :disabled="saving.size > 0 || batching" aria-label="部署追蹤專案" class="filter-select deployment-project" />
         <n-select v-model:value="filters.types" :options="typeOptions" :disabled="needsProject" class="filter-select" multiple clearable placeholder="類型（可多選）" aria-label="部署追蹤篩選類型" />
         <n-select v-model:value="filters.assignees" :options="assigneeOptions" :render-label="renderPersonLabel" :render-tag="renderPersonTag" :disabled="needsProject" class="filter-select filter-select--wide" multiple clearable filterable placeholder="負責人（可多選）" aria-label="部署追蹤篩選負責人" />
         <n-select v-model:value="filters.environments" :options="[{ label: '尚未選擇', value: 'none' }, { label: '不需部署', value: 'not-required' }, ...environmentOptions]" :disabled="needsProject" class="filter-select filter-select--wide" multiple clearable placeholder="部署環境（可多選）" aria-label="部署追蹤篩選環境" />
@@ -239,14 +295,20 @@ onBeforeUnmount(() => { disposed = true; seq++; projectSeq++; off(); });
           <button type="button" :aria-expanded="!collapsed.has(section.key)" @click="toggleGroup(section.key)"><span aria-hidden="true">{{ collapsed.has(section.key) ? '▸' : '▾' }}</span> {{ section.summary }} <span class="deployment-issue-key">{{ section.key }}</span></button>
           <div class="deployment-group-tools"><span class="deployment-muted">{{ section.total }} 張 · {{ section.environments.length }} 個部署環境<template v-if="section.total > pageSize"> · 共 {{ Math.ceil(section.total / pageSize) }} 頁</template></span><n-pagination v-if="section.total > pageSize && !collapsed.has(section.key)" :page="groupPage(section.key, section.total)" :page-count="Math.ceil(section.total / pageSize)" size="small" @update:page="value => groupPages[section.key] = value" /></div>
         </div>
+      <div v-if="canPick && pickedIn(section.key).length && (selected || !collapsed.has(section.key))" class="deployment-batch" role="toolbar" :aria-label="`${section.key} 批次修改部署環境`" data-testid="deployment-batch">
+        <span>已勾選 {{ pickedIn(section.key).length }} 張</span>
+        <n-dropdown trigger="click" :options="batchOptions(section.environments)" @select="(key: string) => runBatch(section.key, key)"><n-button size="small" type="primary" :disabled="saving.size > 0 || batching">批次改環境</n-button></n-dropdown>
+        <n-button size="small" quaternary :disabled="batching" @click="clearPicks(section.key)">取消勾選</n-button>
+      </div>
       <work-table v-show="selected || !collapsed.has(section.key)" :columns="columns" :rows="section.issues" :loading="loading" :min-width="scrollWidth" :empty="hasFilters ? '沒有符合的已完成工單。' : '這個專案還沒有已完成工單。'" data-testid="deployment-table">
-        <template #header="{ column }"><sort-header v-if="['key', 'summary', 'type', 'assignee'].includes(column.key)" :label="column.title" :field="column.key" :active="prefs.field" :descending="prefs.descending" @sort="sortBy" /><span v-else>{{ column.title }}</span><a v-if="environmentURL(column.key)" :href="environmentURL(column.key)" :title="environmentURL(column.key)" target="_blank" rel="noopener noreferrer" class="deployment-environment-url"><span class="deployment-url-text">{{ environmentURL(column.key) }}</span><span aria-hidden="true">↗</span></a></template>
+        <template #header="{ column }"><n-checkbox v-if="column.key === 'pick'" v-bind="pageState(section.issues)" :disabled="batching || !section.issues.length" aria-label="勾選這一頁的工單" @update:checked="(on: boolean) => pickPage(section.issues, on)" /><sort-header v-else-if="['key', 'summary', 'type', 'assignee'].includes(column.key)" :label="column.title" :field="column.key" :active="prefs.field" :descending="prefs.descending" @sort="sortBy" /><span v-else>{{ column.title }}</span><a v-if="environmentURL(column.key)" :href="environmentURL(column.key)" :title="environmentURL(column.key)" target="_blank" rel="noopener noreferrer" class="deployment-environment-url"><span class="deployment-url-text">{{ environmentURL(column.key) }}</span><span aria-hidden="true">↗</span></a></template>
         <template #cell="{ column, row }">
-          <router-link v-if="column.key === 'key'" :to="{ name: 'issue', params: { key: row.key } }" class="deployment-issue-key">{{ row.key }}</router-link>
+          <n-checkbox v-if="column.key === 'pick'" :checked="picked.has(row.key)" :disabled="batching" :aria-label="`勾選 ${row.key}`" @update:checked="(on: boolean) => togglePick(row.key, on)" />
+          <router-link v-else-if="column.key === 'key'" :to="{ name: 'issue', params: { key: row.key } }" class="deployment-issue-key">{{ row.key }}</router-link>
           <issue-type-tag v-else-if="column.key === 'type'" :type="row.type" />
           <person-label v-else-if="column.key === 'assignee'" :person-id="row.assignee_id ?? null" />
           <router-link v-else-if="column.key === 'summary'" :to="{ name: 'issue', params: { key: row.key } }" class="deployment-issue-summary" :title="row.summary">{{ row.summary }}</router-link>
-          <issue-multi-select-menu v-else-if="column.key === 'environments'" :value="row.environment_ids" allow-not-required :not-required="row.not_required" :options="optionsFor(row)" :editable="auth.canEdit"  :saving="saving.has(row.key)" :label="`${row.key} 部署環境`" @change="(ids) => save(row, ids)" />
+          <issue-multi-select-menu v-else-if="column.key === 'environments'" :value="row.environment_ids" allow-not-required :not-required="row.not_required" :options="optionsFor(row)" :saving="saving.has(row.key) || (batching && picked.has(row.key))" :editable="auth.canEdit && !batching" :label="`${row.key} 部署環境`" @change="(ids) => save(row, ids)" />
           <span v-else-if="row.not_required" class="deployment-muted">不需部署</span>
           <span v-else-if="column.key === 'no-environments'" class="deployment-muted">尚未設定部署環境</span>
           <svg v-else-if="row.environment_ids.includes(Number(column.key))" class="deployment-checkmark" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" role="img" :aria-label="`${row.key} 已部署至 ${column.title}`"><path d="m4 10 4 4 8-9" /></svg>
@@ -266,6 +328,7 @@ onBeforeUnmount(() => { disposed = true; seq++; projectSeq++; off(); });
 .deployment-group-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--iini-border); }
 .deployment-group-heading button { display: flex; align-items: center; gap: 8px; border: 0; padding: 4px; background: transparent; color: var(--iini-text-strong); font: inherit; cursor: pointer; text-align: left; }
 .deployment-group-heading button:focus-visible { outline: 2px solid var(--iini-accent); }
+.deployment-batch { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 6px 10px; border-radius: 6px; background: var(--iini-sunken); color: var(--iini-text-strong); font-size: 13px; }
 .deployment-empty { padding: 36px 12px; }
 .deployment-table-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .deployment-muted { color: var(--iini-text-muted); font-size: 13px; line-height: 1.7; }

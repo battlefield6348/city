@@ -108,6 +108,8 @@
 
 部署追蹤 S112 定案：總覽未選專案時分區顯示，環境對照表必選專案；單號／類型／標題／負責人排序與跨專案篩選，部署環境不排序。分頁位置比照工單頁，統計「X 張 · Y 個部署環境 · 共 N 頁」（只有多頁才顯示頁數）。不需部署與實際環境互斥。詳見部署設計文件。
 
+S121 批次改環境：工單總覽（`mode === 'list'`）且 `auth.canEdit` 才有勾選欄（`canPick`），矩陣與檢視者沒有；勾選存在 `picked`（單號），工具列依專案分區各自顯示（未選專案時區塊收合就不顯示）。`runBatch` 送出時 `batching` 擋住 `load()`／`save()`，回應直接改列上的 `environment_ids`／`not_required`，失敗則重抓。細節見 `deployments/CLAUDE.md`、部署設計文件 S121。
+
 S113：GuideView 的 journey／troubleshooting 新文章、部署導覽，以及九種操作示範（Sprint 排程／個人拖曳／跨 Sprint 拖曳為獨立文章）。示範共用 GuideOperationDemo；內容維護與無寫入原則見 guide/CLAUDE.md。
 
 ### S115 用詞與新手教學
