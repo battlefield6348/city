@@ -192,6 +192,7 @@
 
 - `rail.ts` 的 `mountainBranch` 建立獨立八卦山支線，西門站地面轉乘、八卦山站在山腳，與纜車站分開；移除環狀線 `transfer` 加站。`CityScene` 同時更新兩線列車，以 `railLine` 選行走路線與車廂，碰撞／鏡頭納入支線。
 - S125 開車物理（使用者回報爬山越爬越快、甩尾放開就打正）：`drive.ts` 的 `DriveInput.grade`（車頭方向坡度，`driveCar` 每小步照腳下路面前後 `GRADE_PROBE` 量）——速度沿坡面、水平位移乘 1/√(1+坡度²)、重力沿坡面 `GRADE_G`；停著沒踩油門、坡不夠陡不會自己溜。放開手煞車後側滑照 `RECOVER_PER_SPEED` × 整體車速的時間常數收回（越快甩越久，慢的照 `GRIP`）；手煞車減速 `HANDBRAKE` 從 7 調成 3.5。支線柱子另外避開山路與山腳停車場（`branchClear`）
+- S125 地面延續（使用者回報區塊分得太明顯）：`outskirts.ts`（純函式）——`valueNoise` 給郊區草地頂點色（明暗＋偏乾的色塊）、`featherRing` 給平地園區地墊外緣 `FEATHER` 寬的漸層帶（內圈地墊色、外圈那點的草地色、外緣不規則）、`outskirtFields` 外圍農田（`planOutskirts` 用 `ok` 避開路、高架、軌道、園區、機場、八卦山、賽道、山寺的山）。住宅與往外延伸的樹試過，使用者要先不加。山寺那座山的山壁還是垂直的（跟 `suburbHeight`／`tooSteep` 綁在一起，改緩坡要一起改物理）
 - S125 八卦山開車開放（使用者要求）：草坡也能開，`keep` 不再把車推回山路（原本的 `keepOnMountain` 已刪），草地照郊區限速（`paved` 只認山路、停車場）；護欄、樹不擋車
 - S125 支線重做（使用者回報穿過交流道、媽祖廟、山坡）：`mountainBranch(ring, target, gondola, clear, free)`。轉乘站＝環狀線面向山的那站，支線軌道在它樓梯外側平行（`TRANSFER_GAP`），兩站 `Station.transfer` 分別是 `'stairs'`（環狀線，樓梯外側欄杆打開）與 `'platform'`（支線，不畫樓梯、平台、扶手、站名，雨棚只蓋自己月台）；過了月台才分岔。上下行相距 8，中段整組往旁邊挪到 `free`（場景給：郊區園區外框 +2、機場建物外）；柱子照 `clear`（同環狀線）；山腳站照 `branchStop`、月台朝纜車，折返在站後幾單位的平地。轉乘按 E（`CityScene.transferLine`，同 a、換到另一線月台），提示 `transfer`；也能直接走過去：`walkRail` 在轉乘站把另一站（`transferPartner`）的月台、樓梯也算可走（b 鏡射成 `TRANSFER_GAP − b`），走到只屬於另一站的地方就換站（使用者回報月台中間有空氣牆）。樓梯頂吊一塊指示牌（`addTransferSign`，環狀線那站畫）：面向上樓的人，左右照兩條軌道實際在哪側寫；要跟樓梯一樣窄（約 0.66），太寬兩端會被兩邊月台擋住
 - `leisure.ts` 的 `mountainLanding`：纜車站範圍優先落在站外月台，山頂周圍 35 內落在山頂安全點，其餘山區落在山腳入口；纜車站屋頂參與選點射線。

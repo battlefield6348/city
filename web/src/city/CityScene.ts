@@ -9,6 +9,7 @@ import { grenadeLaunch, grenadePower } from './grenadeCharge';
 import { SkyBodies } from './skyBodies';
 import { PixelView, type PixelCar, type PixelChar } from './pixel/PixelView';
 import { buildingAt, pixelY } from './pixel/grid';
+import { featherRing, outskirtFields, valueNoise, type Field } from './outskirts';
 import { aimPoint, lob, type AimTarget } from './pixel/aim';
 import { bambooGeometry } from './vegetation';
 import * as THREE from 'three';
@@ -152,6 +153,7 @@ const WALK_SPEED = 0.37; // 單位/秒，約時速 5 公里（S33 使用者要�
 const RUN_FACTOR = 4; // 按住 Shift：約時速 20 公里，車流（約 40）的一半（使用者覺得 3 倍〔15 公里〕太慢）
 const COP_CHAR = 2; // 2D 的警察用第幾個像素人物（藍灰頭髮那個）
 const GRADE_PROBE = 0.4; // 量車頭方向坡度時前後各看多遠（約半個車身）
+const FEATHER = 12; // 園區地墊外緣漸層帶多寬（5 在 50 大的園區旁看不出來）
 const FX_LAYER = 5; // 2D 疊畫的特效（renderFx）
 const HIGH_MIN_Y = 0.5; // 離地多高以上算高架（橋面約 1.2）
 const HIGH_LAYER = 6;
@@ -1762,6 +1764,8 @@ export class CityScene {
   private wheel: { dx: number; dy: number } | null = null;
   private pingWheel: { dx: number; dy: number; at: { x: number; y: number; z: number } } | null = null;
   // 俯視 2D 像素模式（S125）：開著時每格改畫 pixel 的 scene，3D 照常模擬只是不畫；pointerAt 是游標在畫面上的位置（2D 的「準心」）
+  // 地面延續（S125）：外圍的農田（setLayout 算位置，placeSuburbs 畫）
+  private outskirts: { fields: Field[] } | null = null;
   private pixel: PixelView | null = null;
   private pixelOn = false;
   private pointerAt: { x: number; y: number } | null = null;
@@ -2640,6 +2644,7 @@ export class CityScene {
     this.walkArea = { minX: Math.min(wa.minX, sb.minX), maxX: Math.max(wa.maxX, sb.maxX), minZ: Math.min(wa.minZ, sb.minZ), maxZ: Math.max(wa.maxZ, sb.maxZ) };
     this.propBoxes.push(...siteBoxes(suburbs, PLAYER_RADIUS));
     this.driveBoxes.push(...siteBoxes(suburbs, 0, 'drive'));
+    this.outskirts = this.planOutskirts(suburbs, leisure);
     this.parkTrackBikes(suburbs);
     this.placeSuburbs();
     this.weatherFx.setLeafSources([
@@ -6598,6 +6603,59 @@ export class CityScene {
   }
 
   // 郊區（S38）：草地、公路（帶子，照路面高度）、平台（山寺在山上）、五座建築與名牌；不在 city 群組，自己釋放
+  // 地面延續畫出來（S125）：外圍的農田（條紋貼圖），放進郊區群組
+  private drawOutskirts(g: THREE.Group, night: boolean) {
+    const o = this.outskirts;
+    if (!o) return;
+    const crops = [['#9fbf5a', '#86aa47'], ['#d8c36a', '#c2ab52'], ['#8a6a44', '#73573a']];
+    for (const f of o.fields) {
+      const [a, b] = crops[Math.floor(f.crop * crops.length) % crops.length]!;
+      const c = document.createElement('canvas');
+      c.width = 16;
+      c.height = 4;
+      const cg = c.getContext('2d');
+      if (!cg) continue;
+      cg.fillStyle = this.tone(a!, 'grass');
+      cg.fillRect(0, 0, 16, 4);
+      cg.fillStyle = this.tone(b!, 'grass');
+      cg.fillRect(0, 0, 8, 4);
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.repeat.set(f.w / 1.4, 1);
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(f.w, f.d).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: tex, color: night ? '#777777' : '#ffffff' }));
+      m.position.set(f.x, -0.008, f.z);
+      m.rotation.y = f.ry;
+      m.receiveShadow = true;
+      m.userData.disposeMap = true;
+      g.add(m);
+    }
+
+  }
+
+  // 地面延續放哪裡（S125）：避開道路、高架、軌道、郊區園區、機場、八卦山、賽道、山寺的山，地面要是平地
+  private planOutskirts(s: Suburbs, leisure: LeisureLayout) {
+    const city = this.cityArea!;
+    const hw = this.highway;
+    const areas = [...s.plazas.map((z) => z.area), ...s.tracks.map((t) => t.area)].map((poly) => ({
+      minX: Math.min(...poly.map((q) => q.x)) - 4, maxX: Math.max(...poly.map((q) => q.x)) + 4,
+      minZ: Math.min(...poly.map((q) => q.z)) - 4, maxZ: Math.max(...poly.map((q) => q.z)) + 4
+    }));
+    const blocks = [...(s.airport ? [s.airport] : []), leisure.mountain, ...leisure.sites.map((x) => x.box), ...this.railways.flatMap((r) => r.blocks)];
+    const rails = this.railways.map((r) => r.pts);
+    const okAt = (q: Point) =>
+      (!hw || highwayHeight(hw, q) === null) &&
+      !areas.some((b) => insideBox(b, q)) &&
+      !blocks.some((b) => insideBox(b, q)) &&
+      !(s.hill && inPolygon(s.hill.outline, q)) &&
+      (suburbHeight(s, q) ?? 0) === 0 &&
+      s.roads.every((r) => roadDist(r.pts, q) > r.w / 2 + 0.8) &&
+      rails.every((pts) => roadDist(pts, q) > 1.5) &&
+      leisureHeight(leisure, q) === null;
+    const ok = (p: Point, r: number) => [p, { x: p.x + r, z: p.z }, { x: p.x - r, z: p.z }, { x: p.x, z: p.z + r }, { x: p.x, z: p.z - r }].every(okAt);
+    return { fields: outskirtFields(city, ok) };
+  }
+
   private placeSuburbs() {
     this.dropSuburbs();
     const s = this.suburbs;
@@ -6608,13 +6666,57 @@ export class CityScene {
     const a = this.walkArea;
     // 城市範圍挖掉：城裡本來就是地面，地下道的坑道是挖空的，整片鋪過去會從坑道口看到一片草（使用者截圖）
     const out = { minX: a.minX - 200, maxX: a.maxX + 200, minZ: a.minZ - 200, maxZ: a.maxZ + 200 };
+    // 草地加大片的明暗色塊（S125 地面變化，使用者回報整片同一種綠、區塊分得太明顯）：頂點色照兩層雜訊
+    const grassBase = new THREE.Color(this.tone(night ? '#33452b' : '#86a95f', 'grass'));
+    const dry = new THREE.Color(this.tone(night ? '#3b4229' : '#a8a865', 'grass'));
+    const grassAt = (x: number, z: number, into = new THREE.Color()) => {
+      const k = 0.86 + 0.24 * valueNoise(x, z, 38, 40);
+      return into.copy(grassBase).lerp(dry, valueNoise(x, z, 70, 41) * 0.45).multiplyScalar(k);
+    };
+    const grassMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     for (const b of boxMinus(out, [...(this.cityArea ? [this.cityArea] : []), ...(this.rail?.cuts ?? [])])) {
-      const grass = new THREE.Mesh(new THREE.PlaneGeometry(b.maxX - b.minX, b.maxZ - b.minZ), lambert(this.tone(night ? '#33452b' : '#86a95f', 'grass')));
+      const w = b.maxX - b.minX;
+      const d = b.maxZ - b.minZ;
+      const geo = new THREE.PlaneGeometry(w, d, Math.min(120, Math.max(1, Math.ceil(w / 6))), Math.min(120, Math.max(1, Math.ceil(d / 6))));
+      const pos = geo.getAttribute('position');
+      const colors = new Float32Array(pos.count * 3);
+      const c = new THREE.Color();
+      const cx = (b.minX + b.maxX) / 2;
+      const cz = (b.minZ + b.maxZ) / 2;
+      for (let i = 0; i < pos.count; i++) {
+        grassAt(cx + pos.getX(i), cz - pos.getY(i), c); // 平面轉成地面後 y 是 −z
+        colors.set([c.r, c.g, c.b], i * 3);
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      const grass = new THREE.Mesh(geo, grassMat);
       grass.rotation.x = -Math.PI / 2;
-      grass.position.set((b.minX + b.maxX) / 2, -0.02, (b.minZ + b.maxZ) / 2);
+      grass.position.set(cx, -0.02, cz);
       grass.receiveShadow = true;
       g.add(grass);
     }
+    // 園區地墊外緣的漸層帶（S125 邊緣柔化）：內圈是地墊色、外圈是那裡的草地色，外緣不規則
+    const feather = (poly: Point[], inner: THREE.Color, y: number) => {
+      const { inner: a, outer: o } = featherRing(poly, FEATHER, 1.5, 0.7);
+      const posArr: number[] = [];
+      const colArr: number[] = [];
+      const oc = new THREE.Color();
+      for (let i = 0; i < a.length; i++) {
+        const j = (i + 1) % a.length;
+        const quad = [[a[i]!, inner], [o[i]!, grassAt(o[i]!.x, o[i]!.z, oc.clone())], [a[j]!, inner], [o[j]!, grassAt(o[j]!.x, o[j]!.z, oc.clone())]] as const;
+        for (const k of [0, 1, 2, 2, 1, 3]) {
+          const [p, col] = quad[k]!;
+          posArr.push(p.x, y, p.z);
+          colArr.push(col.r, col.g, col.b);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(colArr, 3));
+      geo.computeVertexNormals();
+      const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+      m.receiveShadow = true;
+      g.add(m);
+    };
     if (s.hill) g.add(this.hillMesh(s.hill, new THREE.MeshLambertMaterial({ color: this.tone(night ? '#2c3d26' : '#6f8f4e', 'grass'), side: THREE.DoubleSide })));
     // 稜堡腹地照聖地換地面（使用者選 SITE_GROUND）；山寺那座只鋪坡下與山頂兩塊平地，坡面留山的顏色
     const groundMat = (k: SiteKind) => lambert(this.tone((night ? GROUND_NIGHT : GROUND_DAY)[SITE_GROUND[k]], SITE_GROUND[k] === 'desert' || SITE_GROUND[k] === 'gravel' ? 'ground' : 'grass'));
@@ -6627,6 +6729,7 @@ export class CityScene {
     };
     for (const z of s.plazas) {
       const mat = groundMat(z.kind);
+      if (!z.y) feather(z.area, (mat as THREE.MeshLambertMaterial).color, -0.012);
       if (!z.y || !s.hill) pave(z.area, z.y, mat);
       else {
         const h = s.hill;
@@ -6703,6 +6806,7 @@ export class CityScene {
       // 聖地頭上的名牌拿掉了（2026-11-04 使用者要求）
       g.add(site);
     }
+    this.drawOutskirts(g, night);
     this.scene.add(g);
     if (this.leisure) {
       this.leisureModel = new LeisureModel(this.leisure);
