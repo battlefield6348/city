@@ -198,7 +198,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   board: '列車到站、車門開了 · 按 F 上車（也可以走進車廂）',
   'train-stop': '車門開了 · 按 F 在這站下車（也可以從車門走出去）',
   flying: 'W／S 油門 · A／D 轉彎 · 空白鍵 拉起（跑道上要夠快才飛得起來） · Shift 壓低 · 滑鼠 看四周 · F 下機（在空中是跳機）',
-  pilot: 'W／S 前進後退 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 滑鼠 看四周 · F 下機（在空中是跳機）',
+  pilot: 'W／S 前進後退 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 滑鼠 瞄準 · 左鍵 發射火箭 · F 下機（在空中是跳機）',
   ride: '你是乘客 · 滑鼠 看四周 · F 下車（直升機、飛機在空中是跳機）',
   carride: '你是乘客 · 滑鼠 看四周 · 左鍵 開槍 · Tab 換槍 · V 切換視角 · F 下車',
   temple: '按 E 參拜',

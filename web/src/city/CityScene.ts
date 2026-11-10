@@ -10,7 +10,7 @@ import { SkyBodies } from './skyBodies';
 import { PixelView, type PixelCar, type PixelChar } from './pixel/PixelView';
 import { buildingAt, pixelY } from './pixel/grid';
 import { featherRing, outskirtFields, valueNoise, type Field } from './outskirts';
-import { aimPoint, lob, type AimTarget } from './pixel/aim';
+import { aimPoint, lob, targetAt, type AimTarget } from './pixel/aim';
 import { bambooGeometry } from './vegetation';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -154,6 +154,8 @@ const RUN_FACTOR = 4; // 按住 Shift：約時速 20 公里，車流（約 40）
 const COP_CHAR = 2; // 2D 的警察用第幾個像素人物（藍灰頭髮那個）
 const GRADE_PROBE = 0.4; // 量車頭方向坡度時前後各看多遠（約半個車身）
 const FEATHER = 12; // 園區地墊外緣漸層帶多寬（5 在 50 大的園區旁看不出來）
+const HELI_ROCKET_COOLDOWN = 0.6; // 直升機火箭幾秒一發
+const HELI_ROCKET_RANGE = 160; // 準心對不到東西時打多遠
 const FX_LAYER = 5; // 2D 疊畫的特效（renderFx）
 const HIGH_MIN_Y = 0.5; // 離地多高以上算高架（橋面約 1.2）
 const HIGH_LAYER = 6;
@@ -1791,6 +1793,8 @@ export class CityScene {
   // wreck：被擊落後剩幾秒換新的一台（null 是好的）；parked：上一格是不是停著（變了才重算擋人的方框）
   private heli: (HeliModel & { state: HeliState; spin: number; wreck: number | null; parked: boolean }) | null = null;
   private piloting = false;
+  private heliRocketAt = -Infinity; // 上次發射直升機火箭（秒）
+  private heliPod = 1; // 這發從哪一側的發射架（左右輪流）
   // 當乘客（S35）：直升機或別人開的車；駕駛的連線編號（直升機沒人在開時 −1）、座位、上一格載具的位置（下車、跳機從這裡算）
   // S64 起也能坐別人開的小飛機（kind 'plane'）
   private riding: { kind: 'heli' | 'car' | 'plane'; pilot: number; seat: number; last: HeliState; moto?: boolean } | null = null; // moto：坐的是機車後座（騎士死了跟著摔死）
@@ -6087,6 +6091,36 @@ export class CityScene {
   // 發射火箭（使用者要有飛行時間）：從槍口直線飛向開火時算好的終點，ROCKET_SPEED 飛到才爆炸。
   // shortcut: 終點在開火時決定，飛行途中走進路線的人、車不會擋下飛彈（只有警用直升機每格檢查，見 rockets 那段）；要更真實再改成每格做碰撞。
   // ghost 是別人的（照他送的起點終點畫，飛到不爆炸，爆炸照他送的 bm）
+  // 直升機火箭（S125）：機頭下方左右兩側輪流發射，冷卻 HELI_ROCKET_COOLDOWN；目標 3D 是畫面中央準心對到的建築或地面，
+  // 2D 是游標下的目標（人、車、天上的，見 targetAt）或游標那點的地面。爆炸、傷害、同步給別人都照一般火箭（launch）
+  private heliFire() {
+    const h = this.heli;
+    const now = performance.now() / 1000;
+    if (!h || this.dead !== null || now - this.heliRocketAt < HELI_ROCKET_COOLDOWN) return;
+    this.heliRocketAt = now;
+    const st = h.state;
+    const f = { x: Math.sin(st.heading), z: Math.cos(st.heading) };
+    this.heliPod = -this.heliPod;
+    const from = new THREE.Vector3(st.x + f.x * 0.6 + f.z * 0.35 * this.heliPod, st.y + 0.25, st.z + f.z * 0.6 - f.x * 0.35 * this.heliPod);
+    let to: THREE.Vector3;
+    if (this.pixelOn) {
+      const c = this.pixelPoint() ?? { x: st.x + f.x * 10, z: st.z + f.z * 10 };
+      const t = targetAt(c, this.aimTargets());
+      to = t ? new THREE.Vector3(t.at.x, t.at.y, t.at.z) : new THREE.Vector3(c.x, this.groundAt(c, 0), c.z);
+    } else {
+      this.raycaster.setFromCamera(SCREEN_CENTER, this.camera);
+      this.raycaster.far = HELI_ROCKET_RANGE;
+      const wall = this.raycaster.intersectObjects(this.layers.filter((l) => l.pickable).map((l) => l.mesh), false)[0];
+      this.raycaster.far = Infinity;
+      const { origin, direction } = this.raycaster.ray;
+      const ground = rayGround(origin, direction);
+      const d = Math.min(wall?.distance ?? Infinity, ground ?? Infinity, HELI_ROCKET_RANGE);
+      to = origin.clone().addScaledVector(direction, d);
+    }
+    this.crime('gunfire'); // 在城裡開火照樣被通緝
+    this.launch(from, to);
+  }
+
   private launch(from: THREE.Vector3, to: THREE.Vector3, ghost = false, police = false) {
     const obj = new THREE.Group();
     const body = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, 0.13), new THREE.MeshLambertMaterial({ color: '#4a5a3a' }));
@@ -10575,6 +10609,8 @@ export class CityScene {
     }
     this.downAt = { x: e.clientX, y: e.clientY };
     this.downLocked = this.look.isLocked;
+    // 開直升機時左鍵發射火箭（S125 使用者要求）：3D 打準心、2D 打游標
+    if (e.button === 0 && this.piloting && this.mode === 'walk' && !this.paused && (this.look.isLocked || this.pixelOn)) return this.heliFire();
     if (this.aiming()) this.aimButton(e.button, true);
   };
 
