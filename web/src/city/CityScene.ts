@@ -4983,6 +4983,54 @@ export class CityScene {
     if (this.hovered !== null) this.setHovered(null);
   }
 
+  // 轉乘站樓梯頂的指示牌（S125，使用者要求）：面向上樓的人，左右寫哪邊是哪條線（照兩條軌道實際在哪側決定）
+  private addTransferSign(st: Station) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 384;
+    canvas.height = 224;
+    const g = canvas.getContext('2d');
+    if (!g) return;
+    // 上樓是往 −dir 走；面向 −dir 的右手邊 = (dir.z, −dir.x)。支線軌道在 side 那側
+    const branchRight = st.dir.z * st.side.x - st.dir.x * st.side.z > 0;
+    const ring = { name: '環狀線', to: '往各站・機場' };
+    const branch = { name: '八卦山支線', to: '往八卦山站' };
+    const [left, right] = branchRight ? [ring, branch] : [branch, ring];
+    // 樓梯口夾在兩邊月台中間，牌子要跟樓梯一樣窄（太寬兩端的箭頭會被月台擋住，使用者截圖看到）：上下兩行，左邊那條在上
+    g.fillStyle = '#1f3b57';
+    g.fillRect(0, 0, 384, 224);
+    g.fillStyle = '#ffffff';
+    g.fillRect(16, 111, 352, 2);
+    const row = (y: number, l: { name: string; to: string }, arrowLeft: boolean) => {
+      g.fillStyle = '#ffffff';
+      g.textBaseline = 'middle';
+      g.font = 'bold 40px sans-serif';
+      g.textAlign = arrowLeft ? 'left' : 'right';
+      g.fillText(arrowLeft ? `← ${l.name}` : `${l.name} →`, arrowLeft ? 16 : 368, y);
+      g.font = '24px sans-serif';
+      g.fillStyle = '#c9d8e6';
+      g.fillText(l.to, arrowLeft ? 66 : 318, y + 34);
+    };
+    row(38, left, true);
+    row(150, right, false);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.385), new THREE.MeshBasicMaterial({ map: tex }));
+    // 樓梯頂端、兩線月台中間的上方，吊在雨棚下
+    const b = (PLAT_OUT + STAIR_OUT) / 2;
+    sign.position.set(st.center.x + st.dir.x * (st.top - 0.1) + st.side.x * b, st.floor + 1.0, st.center.z + st.dir.z * (st.top - 0.1) + st.side.z * b);
+    sign.rotation.y = Math.atan2(st.dir.x, st.dir.z); // 正面朝 +dir（樓梯那頭，上樓的人看得到）
+    sign.userData.disposeMap = true;
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.42, 0.03), new THREE.MeshLambertMaterial({ color: '#2a3138' }));
+    back.position.set(0, 0, -0.02);
+    sign.add(back);
+    for (const x of [-0.25, 0.25]) {
+      const rod = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.15, 0.02), new THREE.MeshLambertMaterial({ color: '#8a9096' }));
+      rod.position.set(x, 0.26, -0.02);
+      sign.add(rod);
+    }
+    this.addHigh(sign);
+  }
+
   // 轉乘站（S125）：按 E 換到另一條線的月台（兩站同方向、只差在 side，站座標 a 一樣）；不在轉乘站的月台回 false
   private transferLine() {
     const w = this.railWalk;
@@ -9247,6 +9295,7 @@ export class CityScene {
         for (const a of [-L + 0.4, L - 0.4]) box(0.3, st.floor, 0.3, 1.7, -st.floor / 2, a, postMat);
       }
       this.addHigh(g);
+      if (st.transfer === 'stairs') this.addTransferSign(st);
       // 站名：樓梯口上方（轉乘站兩線同一個樓梯口，只掛環狀線那個、寫明轉乘）
       if (shared) continue;
       const el = document.createElement('div');
