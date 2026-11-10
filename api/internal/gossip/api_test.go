@@ -18,16 +18,16 @@ func TestAnonymousGossipPermissionsAndRateLimit(t *testing.T) {
 	if w := e.Do("GET", path, "", nil); w.Code != 401 {
 		t.Fatalf("匿名讀取 %d", w.Code)
 	}
-	if w := e.Do("POST", path, viewer, map[string]any{"body": "某位旅人吃了三顆西瓜", "no_names": true}); w.Code != 403 {
+	if w := e.Do("POST", path, viewer, map[string]any{"body": "某位旅人吃了三顆西瓜"}); w.Code != 403 {
 		t.Fatalf("viewer 發文 %d", w.Code)
 	}
-	if w := e.Do("POST", path, member, map[string]any{"body": "t r a v e l e r 偷吃西瓜", "no_names": true}); w.Code != 400 {
+	if w := e.Do("POST", path, member, map[string]any{"body": "t r a v e l e r 偷吃西瓜"}); w.Code != 400 {
 		t.Fatalf("姓名檢查 %d: %s", w.Code, w.Body)
 	}
-	if w := e.Do("POST", path, member, map[string]any{"body": "某位旅人吃了三顆西瓜"}); w.Code != 400 {
-		t.Fatalf("缺少確認 %d", w.Code)
+	if w := e.Do("POST", path, member, map[string]any{"body": ""}); w.Code != 400 {
+		t.Fatalf("空留言 %d", w.Code)
 	}
-	w := e.Do("POST", path, member, map[string]any{"body": "某位旅人吃了三顆西瓜", "no_names": true})
+	w := e.Do("POST", path, member, map[string]any{"body": "某位旅人吃了三顆西瓜"})
 	if w.Code != 201 {
 		t.Fatalf("發文 %d: %s", w.Code, w.Body)
 	}
@@ -38,7 +38,7 @@ func TestAnonymousGossipPermissionsAndRateLimit(t *testing.T) {
 	if strings.Contains(w.Body.String(), "author") || strings.Contains(w.Body.String(), "created_at") {
 		t.Fatalf("洩漏匿名資料: %s", w.Body)
 	}
-	if w := e.Do("POST", path, member, map[string]any{"body": "又一個故事", "no_names": true}); w.Code != 429 {
+	if w := e.Do("POST", path, member, map[string]any{"body": "又一個故事"}); w.Code != 429 {
 		t.Fatalf("節流 %d", w.Code)
 	}
 	w = e.Do("GET", path, viewer, nil)

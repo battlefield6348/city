@@ -26,3 +26,5 @@ Go 後端（gin + gorm + PostgreSQL），提供 IINI City 的 REST API。
 ## 與上層的關係
 
 由根目錄 `docker-compose.yml` 的 `api` 服務 build 與啟動，等 `postgres` healthy 後才起；`restart: unless-stopped`。開發用 compose 的 5432、8080 只綁 127.0.0.1。
+
+- 八卦 API 發文現只需 body，不再要求 no_names；姓名／帳號正規化檢查、匿名 DTO、節流及管理員刪除規則不變，詳見 internal/gossip/CLAUDE.md。

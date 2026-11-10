@@ -120,7 +120,7 @@ S120 起。只有管理員在網頁登入後能看；API token（包括管理員
 | API | 說明 |
 | --- | --- |
 | `GET /api/city/gossip` | 回 `{items:[{id,body}],total,next_before}`，每頁 30 則，由新到舊；帶 `?before=<next_before>` 讀下一頁，0 表示無下一頁。無作者與時間欄位 |
-| `POST /api/city/gossip` | `{body:"聽說某位旅人……",no_names:true}`，1～300 字、每人每分鐘一則。阻擋已知成員姓名／帳號與聯絡資訊，需自行確認沒有其他人名或身分線索。無法完整辨識所有陌生姓名；節流回 429。檢視者、唯讀 token 不可寫 |
+| `POST /api/city/gossip` | `{body:"聽說某位旅人……"}`，1～300 字、每人每分鐘一則。阻擋已知成員姓名／帳號與聯絡資訊；不再要求 no_names 確認欄位。無法完整辨識所有陌生姓名；節流回 429。檢視者、唯讀 token 不可寫 |
 | `DELETE /api/city/gossip/:id` | 僅網頁登入的管理員可刪除，成功回 204；API token 不可刪除 |
 
 八卦山數量與留言面板透過輪詢更新（約 15 秒），不透過城市聊天封包發送作者資訊。

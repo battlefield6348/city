@@ -102,11 +102,10 @@ func Register(g *gin.RouterGroup, db *gorm.DB, admin gin.HandlerFunc) {
 	g.POST("/city/gossip", func(c *gin.Context) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
 		var req struct {
-			Body    string `json:"body"`
-			NoNames bool   `json:"no_names"`
+			Body string `json:"body"`
 		}
-		if c.ShouldBindJSON(&req) != nil || !req.NoNames {
-			fail(c, 400, "請確認留言不含任何人名或可辨識身分資訊")
+		if c.ShouldBindJSON(&req) != nil {
+			fail(c, 400, "留言格式錯誤")
 			return
 		}
 		body := strings.TrimSpace(req.Body)
