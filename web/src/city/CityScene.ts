@@ -1,3 +1,10 @@
+import { disposeGondolaKit, gondolaKit, GondolaModel, type GondolaKit } from './gondolaModel';
+import { boardAt, CABIN, cabinAt, cabinStep, DOOR_PASS, fenceAt, fenceOut, fromCabin, gondolaFor, openCabinAt, toCabin, type CabinPoint, type Gondola } from './gondola';
+import { mountainVehicle } from './mountainVehicles';
+import { KR, paintSubRoad } from './subRoadModel';
+import { keepOnMountain, mountainPaved } from './mountain';
+import { leisureFor, canInteractLeisure, insideBox, leisureAt, leisureHeight, inSpringWater, springBlocked, SPRING, type LeisureLayout, type LeisureKind } from './leisure';
+import { LeisureModel } from './leisureModel';
 import { grenadeLaunch, grenadePower } from './grenadeCharge';
 import { SkyBodies } from './skyBodies';
 import { bambooGeometry } from './vegetation';
@@ -14,7 +21,7 @@ import { DOOR_DIR, FLOOR_HEIGHT, MODELS, STACKS, doorSide, pickModel, type Kit a
 import { lampPosts, LOT_PAD, ROAD, ROADSIDE, type Building, type CityLayout, type District, type SignalPost } from './layout';
 import { AVATARS, avatarModelUrl, type Avatar } from './avatars';
 import { addCar, carPose, carUnder, createTraffic, LANE_OFFSET, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
-import { CAR_HALF_LEN, CAR_HALF_W, CAR_MODELS, CAR_RADIUS, carBox, carExtent, drive, handlingOf, KILL_SPEED, knock, lean, MOTO, rammed, MOTO_VARIANT, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, touchesCar, type DriveState, type Pose, type Slide } from './drive';
+import { CAR_HALF_LEN, CAR_HALF_W, CAR_MODELS, CAR_RADIUS, carBox, carExtent, drive, handlingOf, KILL_SPEED, knock, lean, MOTO, rammed, MOTO_VARIANT, AE86_VARIANT, NSR_VARIANT, isMotorcycle, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, touchesCar, type DriveState, type Pose, type Slide } from './drive';
 import { BIKE_RESPAWN, bikeSpots } from './bikes';
 import { roadTiles, type TileKind } from './roadTiles';
 import { blockers, clearDistance, grow, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, sidewalkSpot, walkBounds, type Box, type Point } from './walk';
@@ -45,7 +52,7 @@ import { MAX_CANDLES, nearestSeat, PEW_SEATS } from './church';
 import { flickerCandles, lightCandles, makeChurch, type ChurchModel } from './churchModel';
 import { GATES, gatesOf, startLap, stepLap, type Gate, type Lap } from './race';
 import { TRACK_ROAD_W, type TrackKind } from './raceTrack';
-import { inPolygon, inRoadBox, roadBox, roadDist, siteToWorld, underLowDeck } from './suburbs';
+import { inPolygon, roadDist, siteToWorld, underLowDeck } from './suburbs';
 import { CAR_GAP as TRAIN_GAP, CAR_LEN as TRAIN_CAR, CARS as TRAIN_CARS, doorsOpen, FLOOR, PLAT_IN, PLAT_OUT, PLATFORM_LEN, railFor, railPose, RAIL_Y, type Rail, STAIR_OUT, type Station, stationFloor, TRAIN_LEN as TRAIN_LEN_ALL, trainOver, trainsAt, UNDER_Y } from './rail';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SACRED_SPOTS, spotPath } from './sacredSpots';
@@ -1094,6 +1101,8 @@ export interface CitySceneEvents {
   templeAway: () => void; // 面板開著時走離了那座聖地（S38：CityView 收起面板）
   cleaning: (state: { progress: number; left: number; tool: boolean; sweeping: boolean; wanted: boolean } | null) => void; // 在聖地打掃消通緝的進度（S50-7），不在打掃是 null
   lapTimer: (state: LapTimer | null) => void; // 賽道計時（S88-3）：開車順著方向衝過終點線開始，開出賽道範圍或下車給 null
+  gossip?: () => void;
+  springBoard?: () => void;
   sanctuary: (kind: SiteKind | null) => void; // 走進、開進哪座聖地的平台（S38-6，環境音、收起武器的提示用），離開給 null
   // 死了（開始死亡畫面，S33）給怎麼死的（S36 跳傘摔死另外一種說法）、復活給 null
   death: (cause: DeathCause | null) => void;
@@ -1124,7 +1133,7 @@ export interface CitySceneEvents {
 
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
-export type CarHint = 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'platform' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | null;
+export type CarHint = 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'platform' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -1203,10 +1212,6 @@ const SIGN_BEFORE = 6; // 指示牌放在交流道（地面道路穿過高架底
 const PROP_SCALE = 3; // 施工路障跟街道零件一樣放大
 const SIGNAL_HEAD = { x: -0.024, y: 0.44, step: 0.045, depth: 0.098 }; // 燈箱中心（模型座標）、三顆燈的間距、燈箱沿燈面方向（x）的厚度
 // 高架、匝道、地下道的配色（S44-2，從 City Kit Roads 的貼圖取：柏油、車道線、路緣頂與側面、橋墩），白天夜晚共用（街道零件的貼圖本來就不分）
-// 郊區公路中間的虛線（每段長、間隔），照真實比例約 1.7、1.7 公尺
-const SUB_DASH = 0.45;
-const SUB_DASH_GAP = 0.45;
-const KR = { asphalt: '#666b80', line: '#9da4c4', curb: '#bdc6ee', side: '#7d829c', pillar: '#767b98', ceiling: '#5d6175' };
 const TILE_Y = -0.008; // 零件柏油面高 0.01：壓低一點讓柏油面剛好在地面上方（跟地面同高會閃），路緣條高出 1 公分
 // 補血零食（S37）：Kenney Food Kit（CC0）
 const SNACK_URL = `${import.meta.env.BASE_URL}models/food-kit/`;
@@ -1230,7 +1235,6 @@ const VEND_HEIGHT = 0.48;
 const VEND_SHAKE = 0.25; // 被打一拳晃多久（秒）
 const HIGHWAY_DECK = 0.15; // 高架橋面厚度
 const HIGHWAY_CONCRETE = '#8d9096';
-const HIGHWAY_RAIL = '#b9bcc1';
 const RITE_SITES: SiteKind[] = ['mazu', 'sansa', 'church', 'shrine', 'pyramid']; // 已經有儀式的聖地（S38 一座一座做）
 const RITE_RANGE = 6; // 離建築外框這麼近才能按 E 參拜（稜堡很大，走到尖端不算）
 const INCENSE_LIFE = 600; // 插的香燒多久（秒）
@@ -1246,7 +1250,7 @@ const CAR_LENGTH: Record<string, number> = {
   sedan: 1.2, taxi: 1.2, suv: 1.25, van: 1.3, 'hatchback-sports': 1.2, police: 1.25, delivery: 1.35, supercar: 1.2
 };
 // 摩托車（S43，使用者挑的 Poly Pizza「Motorcycle」by Poly by Google，CC-BY 3.0）排在汽車後面，車款編號是 MOTO_VARIANT；車流只生 CAR_MODELS
-const VEHICLES = [...CAR_MODELS, 'motorcycle'];
+const VEHICLES = [...CAR_MODELS, 'motorcycle', 'ae86', 'nsr250r'];
 export const CAR_VARIANTS = VEHICLES.length;
 // 開車第一人稱的頭（離路面高 up、往車頭 fwd、往左 left；汽車駕駛座在左邊）
 // 汽車 up 原本 0.3，跟儀表板頂（0.26）幾乎一樣高、前方路面被擋住（2026-11-09 使用者截圖），抬到 0.33：儀表與方向盤落在畫面下三分之一
@@ -1532,6 +1536,16 @@ export class CityScene {
   private snackKit: SnackKit | null = null;
   private vendKit: KitMesh[] | null = null;
   private suburbs: Suburbs | null = null;
+  private leisure: LeisureLayout | null = null;
+  private leisureModel: LeisureModel | null = null;
+  private gossipCount = 0;
+  private gondola: Gondola | null = null;
+  private gondolaModel: GondolaModel | null = null;
+  private gondolaKit: GondolaKit | null = null; // 纜車車廂、支柱模型（S122，遊玩模式才載）
+  // 在纜車車廂裡走（S122）：哪台車廂、車廂局部座標（gondola.ts 的 CabinPoint）
+  private gondolaWalk: ({ id: number } & CabinPoint) | null = null;
+  private melon: KitMesh | null = null; // 吃瓜群眾手上的西瓜片（S122，Food Kit watermelon.glb 的一片）
+
   private cityArea: Box | null = null; // 城市（含外圍道路）範圍；郊區、高架另外判斷
   private suburbGroup: THREE.Group | null = null;
   private npcs = new Map<SiteKind, { root: THREE.Object3D; mixer: THREE.AnimationMixer; bubble: HTMLElement; mood: HTMLElement; tag: CSS2DObject; broom: THREE.Object3D; x: number; z: number; heading: number; lastGreeting: number; turn: number }>();
@@ -1763,7 +1777,7 @@ export class CityScene {
   private riding: { kind: 'heli' | 'car' | 'plane'; pilot: number; seat: number; last: HeliState; moto?: boolean } | null = null; // moto：坐的是機車後座（騎士死了跟著摔死）
   /** 在直升機上（自己開）或當乘客（直升機、汽車）、在環狀線車站或車廂裡：不會被撞、不算車流障礙（自己開車另外看 driving） */
   private get aboard() {
-    return this.inVehicle || !!this.railWalk;
+    return this.inVehicle || !!this.railWalk || !!this.gondolaWalk;
   }
   /** 開飛的、當乘客：不能打、不畫手上的槍；環狀線車站、車廂裡照常能用武器（2026-11-04 使用者要求） */
   private get inVehicle() {
@@ -1996,7 +2010,10 @@ export class CityScene {
       .then(fitVehicle(Math.PI, 2 * MOTO.body.len))
       .catch((err) => (console.error('摩托車模型載入失敗', err), null));
     const car = (m: string) => loadMeshes(loader, `${POLY_URL}${m}.glb`).then(fitVehicle(0, CAR_LENGTH[m]!));
-    this.track(Promise.all([...CAR_MODELS.map(car), moto])
+    const cars = CAR_MODELS.map(car);
+    const ae86 = cars[CAR_MODELS.indexOf('hatchback-sports')]!.then(meshes => mountainVehicle(meshes, 'ae86'));
+    const nsr = moto.then(meshes => meshes ? mountainVehicle(meshes, 'nsr250r') : null);
+    this.track(Promise.all([...cars, moto, ae86, nsr])
       .then((all) => this.useKit(Object.fromEntries(VEHICLES.flatMap((m, i) => (all[i] ? [[m, all[i]]] : []))), disposeKit, (k) => (this.carKit = k)))
       .catch((err) => console.error('車的模型載入失敗，路上不畫車', err)));
     this.track(Promise.all(['helicopter', 'jet'].map((n) => loadMeshes(loader, `${POLY_URL}${n}.glb`)))
@@ -2040,8 +2057,23 @@ export class CityScene {
         if (this.disposed) return all.forEach((g) => disposeObject(g.scene));
         this.resKit = all.map((g) => ({ scene: g.scene, clips: g.animations, scale: AVATAR_HEIGHT / new THREE.Box3().setFromObject(g.scene).getSize(new THREE.Vector3()).y }));
         this.placeNpcs();
+        this.placeLeisurePeople();
       })
       .catch((err) => console.error('居民模型載入失敗，城裡沒有居民', err)));
+    // 吃瓜群眾手上的西瓜（S122）：watermelon.glb 是 8 片 slice 拼成一整顆，只留一片
+    this.track(loadMeshes(loader, `${SNACK_URL}watermelon.glb`)
+      .then(([first, ...rest]) => {
+        for (const m of rest) m.geo.dispose();
+        if (!first) return;
+        if (this.disposed) return disposeKit({ m: [first] });
+        this.melon = first;
+        this.placeLeisurePeople();
+      })
+      .catch((err) => console.error('西瓜模型載入失敗，吃瓜群眾等不到西瓜', err)));
+    // 八卦山纜車（S122）：車廂（Cable Car）與支柱（Ski lift pole）載好後切好、改色，郊區重建時照它畫；失敗只是沒有車廂與支柱
+    this.track(Promise.all([loadMeshes(loader, `${POLY_URL}cablecar.glb`), loadMeshes(loader, `${POLY_URL}lift-pole.glb`)])
+      .then(([cabin, pole]) => this.useKit(gondolaKit(cabin!, pole!), disposeGondolaKit, (k) => (this.gondolaKit = k)))
+      .catch((err) => console.error('纜車模型載入失敗，不畫車廂與支柱', err)));
     this.track(loadMeshes(loader, VEND_URL)
       .then((meshes) => {
         if (this.disposed) return disposeKit({ meshes });
@@ -2110,12 +2142,12 @@ export class CityScene {
     const t = this.tower;
     // 環狀線車站、車廂裡（2026-11-04 使用者回報別人在車站裡時名單是俯瞰、城裡看不到）：送離地面那層多高、層是地面
     // （高架站、高架上的車廂是正的，機場地下站是負的）
-    const railGround = this.railWalk ? this.groundAt(this.eye, 0) : 0;
-    const j = this.railWalk ? this.eye.y - EYE_HEIGHT - railGround : t && t.phase !== 'up' ? this.eye.y - EYE_HEIGHT - this.groundAt(this.eye) : this.jumpY;
+    const railGround = this.railWalk || this.gondolaWalk ? this.groundAt(this.eye, 0) : 0; // 纜車車廂裡（S122）也一樣
+    const j = this.railWalk || this.gondolaWalk ? this.eye.y - EYE_HEIGHT - railGround : t && t.phase !== 'up' ? this.eye.y - EYE_HEIGHT - this.groundAt(this.eye) : this.jumpY;
     const g = this.weapon === 'punch' || this.inSanctuary() ? undefined : this.weapon;
-    const l = this.highway ? r2(this.railWalk ? railGround : this.groundAt(this.eye, this.feet())) : undefined;
+    const l = this.highway ? r2(this.railWalk || this.gondolaWalk ? railGround : this.groundAt(this.eye, this.feet())) : undefined;
     const rt = this.rite && !t ? packRite(this.rite) : undefined;
-    return { m: 'walk', x: r2(this.eye.x), z: r2(this.eye.z), h: r2(h), j: r2(j), p: this.myPose, a, g, l, rt };
+    return { m: 'walk', x: r2(this.eye.x), z: r2(this.eye.z), h: r2(h), j: r2(j), p: this.myPose, a, g, l, rt, rest: this.soaking() ? 'soak' as const : undefined };
   }
 
   /** 別人的狀態（S32）：走路畫角色、開車畫車，頭上有名牌；不是走路、開車就移掉。 */
@@ -2168,7 +2200,7 @@ export class CityScene {
       this.loadPeerRig(id, p, avatar);
     } else if (state.mode === 'ride' || state.mode === 'carride' || state.mode === 'planeride') {
       // 坐摩托車後座（S43）看得到人：載他的是摩托車就載角色
-      if (state.mode === 'carride' && this.vehicleOf(state.ride) === MOTO_VARIANT) this.loadPeerRig(id, p, avatar);
+      if (state.mode === 'carride' && isMotorcycle(this.vehicleOf(state.ride))) this.loadPeerRig(id, p, avatar);
       else this.dropPeerRig(p);
       this.dropPeerCar(p);
     } else if (state.mode === 'plane') {
@@ -2190,7 +2222,7 @@ export class CityScene {
       }
     } else {
       // 騎摩托車（S43）看得到騎士
-      if (state.variant === MOTO_VARIANT) this.loadPeerRig(id, p, avatar);
+      if (isMotorcycle(state.variant)) this.loadPeerRig(id, p, avatar);
       else this.dropPeerRig(p);
       // 車模型還沒載入時 car 是 null，下一則再試
       if (p.car?.variant !== state.variant) {
@@ -2355,7 +2387,7 @@ export class CityScene {
     const obj = new THREE.Group();
     obj.rotation.order = 'YXZ'; // 摩托車照轉彎傾斜（繞車頭方向）
     for (const km of meshes) {
-      const mesh = new THREE.Mesh(km.geo, new THREE.MeshLambertMaterial({ map: km.map, color: km.color }));
+      const mesh = new THREE.Mesh(km.geo, new THREE.MeshLambertMaterial({ map: km.map, color: km.color, vertexColors: !!km.geo.getAttribute('color') }));
       mesh.castShadow = true;
       obj.add(mesh);
     }
@@ -2401,13 +2433,15 @@ export class CityScene {
         setPose(p.rig, p.state.mode === 'drive' ? 'ride' : p.state.mode === 'carride' ? 'pillion' : p.state.pose);
         p.rig.mixer.update(dt);
         poseRite(p.rig.root, p.state.rite, Date.now() / 1000);
+        // 泡湯（S122）：畫在池底只露頭肩；位置本來就照池底高度，rest 確保對方送的層不對時也不會浮在水面上
+        if (p.state.rest === 'soak') p.rig.root.position.y = Math.min(p.rig.root.position.y, SPRING.floor + Math.max(0, p.lift));
       }
       // 別人手上的槍（S35-3）
       const gun = p.rig && p.state.mode === 'walk' && p.state.pose !== 'die' ? p.state.gun : null;
       p.held = swapHeld(this.scene, p.held, gun);
       if (p.held && p.rig) placeHeld(p.held.obj, p.rig.root);
       if (p.car) {
-        const moto = p.car.variant === MOTO_VARIANT;
+        const moto = isMotorcycle(p.car.variant);
         if (moto && dt > 0 && p.car.heading !== null) p.car.lean = followLean(p.car.lean, p.car.heading, heading, p.state.speed, dt);
         p.car.heading = heading;
         p.car.obj.position.set(x, p.car.lift + p.lift, z); // 他送的路面高度（高架、地下道）
@@ -2519,6 +2553,9 @@ export class CityScene {
       const hw = this.highway;
       const sub = (this.suburbs = suburbsFor(layout, hw));
       const onBlock = (p: Point) => !!hw.airport?.blocks.some(({ box: q }) => p.x > q.minX - 0.5 && p.x < q.maxX + 0.5 && p.z > q.minZ - 0.5 && p.z < q.maxZ + 0.5);
+      // 八卦山（S122）：接外環的平面道路併進郊區公路（畫法、路面高度、能不能下車都照郊區），要在其他郊區查詢之前
+      this.leisure = leisureFor(sub.bounds, sub.plazas.find(p => p.kind === 'shrine'), hw.airport?.side, sub);
+      sub.roads.push(this.leisure.hill.connector);
       this.rail = railFor(hw, (p) => highwayHeight(hw, p) === null && !onBlock(p) && sub.roads.every((r) => roadDist(r.pts, p) > r.w / 2 + 0.4));
       this.addHighway(this.highway);
       if (this.rail) {
@@ -2550,7 +2587,12 @@ export class CityScene {
       this.railWalk = null;
     }
     const suburbs = this.suburbs!;
-    const sb = suburbs.bounds;
+    if (!this.highway) {
+      this.leisure = leisureFor(suburbs.bounds, suburbs.plazas.find(p => p.kind === 'shrine'), undefined, suburbs);
+      suburbs.roads.push(this.leisure.hill.connector);
+    }
+    const leisure = this.leisure!;
+    const sb = leisure.bounds;
     const wa = this.walkArea;
     this.walkArea = { minX: Math.min(wa.minX, sb.minX), maxX: Math.max(wa.maxX, sb.maxX), minZ: Math.min(wa.minZ, sb.minZ), maxZ: Math.max(wa.maxZ, sb.maxZ) };
     this.propBoxes.push(...siteBoxes(suburbs, PLAYER_RADIUS));
@@ -2902,6 +2944,7 @@ export class CityScene {
     this.flying = false; // 飛機沒人開：在空中的話滑下去
     this.riding = null;
     this.railWalk = null;
+    this.gondolaWalk = null;
     this.tower = null;
     this.sync = null;
     const p = this.outsideDoor(b);
@@ -3357,6 +3400,7 @@ export class CityScene {
    * 走進去的飛行還沒結束也可以按，直接從半路飛回去；重複按就從目前位置重新飛。
    */
   exitWalk() {
+    this.leaveGondola();
     if (this.mode !== 'walk' || !this.orbitPose) return;
     const pose = this.orbitPose;
     if (this.driving) this.getOut();
@@ -3393,6 +3437,12 @@ export class CityScene {
 
   private enterWalk(point: Point) {
     if (!this.walkArea) return;
+    if (this.leisure && insideBox(this.leisure.mountain, point)) {
+      const summit = this.leisure.sites.find(s => s.kind === 'gossip')!;
+      const toward = { x: -summit.center.x, z: -summit.center.z };
+      const d = Math.hypot(toward.x, toward.z) || 1;
+      point = { x: summit.center.x + toward.x / d * 4, z: summit.center.z + toward.z / d * 4 };
+    }
     this.tumble = null;
     const spot = landingSpot(point, this.walkBoxes, this.walkArea);
     this.orbitPose = { position: this.camera.position.clone(), target: this.controls.target.clone() };
@@ -3492,12 +3542,14 @@ export class CityScene {
 
   // 上下車提示：有變才發事件（每格都會算）
   private updateCarHint() {
+    const cable = this.gondolaHint();
+    if (cable) { if (cable !== this.carHint) { this.carHint = cable; this.events.car(cable); } return; }
     let hint: CarHint = null;
     if (this.mode === 'walk' && !this.flight && !this.paused) {
       const cleaning = this.cleanHint();
       const rw = this.railWalk;
       const t = rw?.kind === 'train' ? trainsAt(this.rail!, Date.now() / 1000)[rw.k] : null;
-      hint = rw ? (rw.kind === 'station' ? 'platform' : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : cleaning ? cleaning : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() ? 'enter' : null;
+      hint = rw ? (rw.kind === 'station' ? 'platform' : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() ? 'enter' : null);
     }
     if (hint === this.carHint) return;
     this.carHint = hint;
@@ -3559,7 +3611,7 @@ export class CityScene {
 
   // 別人開的車畫出來的位置（碰撞、射擊用）：摩托車帶上車身大小
   private peerCarPose(p: Peer): Pose {
-    return p.state.variant === MOTO_VARIANT ? { ...p.shown, body: MOTO.body } : p.shown;
+    return isMotorcycle(p.state.variant) ? { ...p.shown, body: MOTO.body } : p.shown;
   }
 
   // 某條連線（可能是自己）正在開哪一款車；沒在開回 null
@@ -3572,7 +3624,7 @@ export class CityScene {
 
   // 某條連線（可能是自己）正在騎的摩托車：位置、路面高度、傾斜；不是摩托車回 null
   private bikeOf(id: number | null | undefined): { pose: Pose; y: number; lean: number } | null {
-    if (this.vehicleOf(id) !== MOTO_VARIANT) return null;
+    if (!isMotorcycle(this.vehicleOf(id))) return null;
     if (id === this.connId) {
       const d = this.driving!;
       return { pose: d.state, y: this.feet(), lean: d.lean };
@@ -3646,7 +3698,7 @@ export class CityScene {
     }
     const deckLevel = this.feet();
     const handling = handlingOf(d.car.variant);
-    const moto = d.car.variant === MOTO_VARIANT;
+    const moto = isMotorcycle(d.car.variant);
     const startHeading = d.state.heading;
     const startCurb = this.onDistrict(d.state);
     const others = tr.cars.filter((c) => c !== d.car && this.sameLevel(this.carLevelOf(c), deckLevel)); // 高架上下的車撞不到（S39）
@@ -3810,7 +3862,7 @@ export class CityScene {
       this.lastWheels = null;
       return;
     }
-    const track = this.driving!.car.variant === MOTO_VARIANT ? 0 : REAR_TRACK; // 摩托車只有一個後輪，兩條疊在一起
+    const track = isMotorcycle(this.driving!.car.variant) ? 0 : REAR_TRACK; // 摩托車只有一個後輪，兩條疊在一起
     const wheel = (side: number) => ({
       x: s.x - f.x * REAR_AXLE + left.x * side * track,
       z: s.z - f.z * REAR_AXLE + left.z * side * track
@@ -4191,6 +4243,7 @@ export class CityScene {
     this.tower = null;
     this.sync = null;
     this.railWalk = null; // 車站、軌道上死掉：loop 才輪得到 updateDeath（walkRail 排在它前面）
+    this.gondolaWalk = null; // 纜車車廂裡死掉也一樣（S122）
     // 跳到一半被撞：屍體落回地上
     this.eye.y -= this.jumpY;
     this.jumpY = this.jumpV = 0;
@@ -4734,7 +4787,7 @@ export class CityScene {
     for (const [pilot, p] of this.peers) {
       if (p.state.mode !== 'drive' || p.state.speed > CAR_BOARD_SPEED || Math.hypot(p.shown.x - this.eye.x, p.shown.z - this.eye.z) > ENTER_RANGE) continue;
       const taken = new Set([...this.peers.values()].filter((o) => o.state.mode === 'carride' && o.state.ride === pilot).map((o) => o.state.seat));
-      const seats = p.state.variant === MOTO_VARIANT ? MOTO_SEATS : HELI_SEATS;
+      const seats = isMotorcycle(p.state.variant) ? MOTO_SEATS : HELI_SEATS;
       for (let seat = 1; seat <= seats; seat++) if (!taken.has(seat)) return { pilot, seat };
     }
     return null;
@@ -4768,9 +4821,9 @@ export class CityScene {
         return this.die('hit', { by: null, how: 'crash' });
       }
       ride.last = this.peerCarState(p);
-      ride.moto = p.car?.variant === MOTO_VARIANT;
+      ride.moto = isMotorcycle(p.car?.variant);
       // 坐摩托車後座（S43）：看得到自己坐在騎士後面
-      if (p?.car?.variant === MOTO_VARIANT) this.seatAvatar(ride.last, ride.last.y, p.car.lean, 'pillion', PILLION_BACK, dt);
+      if (p?.car && isMotorcycle(p.car.variant)) this.seatAvatar(ride.last, ride.last.y, p.car.lean, 'pillion', PILLION_BACK, dt);
       return this.followHeli(ride.last, dt);
     }
     const e = this.peerPilot();
@@ -5523,17 +5576,25 @@ export class CityScene {
   private refuge(): Point | null {
     if (!this.suburbs || this.mode !== 'walk') return null;
     const p = this.driving ? this.driving.state : this.eye;
-    return plazaAt(this.suburbs, p)?.gate ?? null;
+    return leisureAt(this.leisure, p)?.entry ?? plazaAt(this.suburbs, p)?.gate ?? null;
   }
 
   private inSanctuary() {
-    return !!this.suburbs && !!plazaAt(this.suburbs, this.eye);
+    return !!leisureAt(this.leisure, this.eye) || (!!this.suburbs && !!plazaAt(this.suburbs, this.eye));
   }
 
   // 能走、能開的地方（城市、高架與匝道、郊區平台；開車多郊區公路），出去了推回最近的一塊；m 是人或車的半寬
   private keep(p: Point, m: number, walking: boolean, y: number, prev?: Point): Point {
     const s = this.suburbs;
     const c = this.cityArea!;
+    // 溫泉（S122）：池子走得進去，池緣與石頭那一圈只有入口通道過得去；被擋時沿軸滑（同 moveWithin）
+    if (walking && prev && springBlocked(this.leisure, p, m)) {
+      const slide = [{ x: p.x, z: prev.z }, { x: prev.x, z: p.z }].find((q) => !springBlocked(this.leisure, q, m));
+      return slide ?? { x: prev.x, z: prev.z };
+    }
+    if (this.leisure && prev && insideBox(this.leisure.mountain, prev) && !insideBox(this.leisure.mountain, p) && (leisureHeight(this.leisure, prev) ?? 0) > 0.5) return { x: prev.x, z: prev.z };
+    // 八卦山開車只走山路、停車場、山頂平台與山腳平地，開出路邊順著路推回去（mountain.ts）
+    if (!walking && this.leisure && insideBox(this.leisure.mountain, p)) return keepOnMountain(this.leisure.hill, p, m, prev);
     // 山寺的山壁、賽道土堤（S88）從側面上不去：不擋的話一步被墊上去，車被拋飛好幾十秒動不了（2026-11-05 使用者回報）
     if (s && prev && tooSteep(s, p, y)) return { x: prev.x, z: prev.z };
     // 地面那層不限範圍（2026-11-03 使用者要求：開放、只要不超出地圖最大範圍，走路開車都一樣；範圍由 moveWithin／drive 的 walkArea 夾）。
@@ -5553,6 +5614,7 @@ export class CityScene {
   // 車輪壓在高架、匝道、交流道道路上（柏油，底下的草地不算；2026-11-03 使用者回報高架上被當草地限速）。
   // highwayHeight 在全都比腳高時回最低那層，所以要確定是腳下這層，不然高架底下的草地也被當成柏油
   private paved(p: Point, y: number) {
+    if (this.leisure && insideBox(this.leisure.mountain, p) && mountainPaved(this.leisure.hill, p)) return true;
     const h = this.highway && highwayHeight(this.highway, p, y);
     return h != null && h <= y + DECK_LEVEL / 2;
   }
@@ -6310,6 +6372,10 @@ export class CityScene {
       this.bubbleTimers.delete(npc.bubble);
     }
     this.npcs.clear();
+    // 纜車車廂裡的人不趕下車（S122）：重建後同一台車廂照時刻表在同一個位置，walkGondola 接著算；沒有八卦山了才放掉
+    this.gondolaModel = null; this.gondola = null;
+    this.leisureModel?.dropPeople();
+    this.leisureModel = null;
     this.dropDirt();
     if (this.sweeping) {
       this.sweeping = null;
@@ -6371,73 +6437,16 @@ export class CityScene {
       if (ground === 'forest' || ground === 'bamboo') g.add(this.plants(s, z, ground, night));
     }
     for (const road of s.roads) {
-      // 每個取樣點照前後兩點的方向往兩側展開（彎道外側才不會一格一格裂開）；山坡上的路緣照山坡高度（路面跟著坡面斜，上坡那側才不會埋進山裡）
+      // 山坡上的路緣照山坡高度（路面跟著坡面斜，上坡那側才不會埋進山裡）
       const ey = (c: Point, y: number) => (s.hill && slopeY(s.hill, c) > 0 ? slopeY(s.hill, c) : y) + 0.02;
-      // 中心線左邊 a 到 b 那一條（左正），抬高 lift
       // 從平地爬上山坡的那段（一頭坡高 0、一頭 > 0）切成 0.25 一點：只有兩頭的話中間直線內插，比坡面浮高約 0.08，車輪陷進路面
-      const pts = road.pts.flatMap((p, k) => {
+      const band = road.pts.flatMap((p, k) => {
         const q = road.pts[k + 1];
         if (!q || !s.hill || (slopeY(s.hill, p) > 0) === (slopeY(s.hill, q) > 0)) return [p];
         const n = Math.ceil(Math.hypot(q.x - p.x, q.z - p.z) / 0.25);
         return Array.from({ length: n }, (_, i) => ({ x: p.x + ((q.x - p.x) * i) / n, z: p.z + ((q.z - p.z) * i) / n, y: p.y + ((q.y - p.y) * i) / n }));
       });
-      const band = (a: number, b: number, lift: number) => {
-        const edges = pts.map((p, k) => {
-          const { x: nx, z: nz } = ribbonNormal(pts, k);
-          const l = { x: p.x + nx * a, z: p.z + nz * a };
-          const r = { x: p.x + nx * b, z: p.z + nz * b };
-          return [l.x, ey(l, p.y) + lift, l.z, r.x, ey(r, p.y) + lift, r.z];
-        });
-        const pos: number[] = [];
-        for (let k = 0; k + 1 < edges.length; k++) {
-          const [a0, a1] = [edges[k]!.slice(0, 3), edges[k]!.slice(3)];
-          const [b0, b1] = [edges[k + 1]!.slice(0, 3), edges[k + 1]!.slice(3)];
-          pos.push(...a0, ...a1, ...b1, ...a0, ...b1, ...b0);
-        }
-        return pos;
-      };
-      // 跟山坡、草地共面的地方用 polygonOffset 壓在上面，遠看才不會一段一段閃；標線再多壓一點
-      const paint = (pos: number[], color: string, offset: number) => {
-        const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-        geo.computeVertexNormals();
-        const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: offset, polygonOffsetUnits: offset }));
-        m.receiveShadow = true;
-        g.add(m);
-      };
-      // 跟城裡的 Kenney 道路、高架同一套配色（S44-2 的 KR）
-      const w = road.w / 2;
-      paint(band(w, -w, 0), KR.asphalt, -2);
-      // 標線照每段的長度一小塊一小塊排（直路只有頭尾兩點，不能照取樣點切），落在別條路上的不畫（路口、外環接出去的地方）
-      // 別條路的外框（往外加路寬一半）：標線的點在外框外面就一定不在那條路上，不用逐段量距離——一條路的標線有幾千小塊，原本每塊都量過全部別條路
-      const others = s.roads.filter((o) => o !== road).map((o) => ({ o, ...roadBox(o.pts, o.w / 2) }));
-      const marks: number[] = [];
-      const lay = (offset: number, dash: number, gap: number) => {
-        for (let k = 0; k + 1 < road.pts.length; k++) {
-          const p0 = road.pts[k]!;
-          const p1 = road.pts[k + 1]!;
-          const len = Math.hypot(p1.x - p0.x, p1.z - p0.z);
-          if (len < 1e-6) continue;
-          const ux = (p1.x - p0.x) / len;
-          const uz = (p1.z - p0.z) / len;
-          // 正的 offset 在 ribbonNormal 那側 (−uz, ux)，跟 band 一樣
-          const at = (t: number, side: number) => {
-            const c = { x: p0.x + ux * t - uz * (offset + side), z: p0.z + uz * t + ux * (offset + side) };
-            return [c.x, ey(c, p0.y + ((p1.y - p0.y) * t) / len) + 0.004, c.z] as const;
-          };
-          for (let t = gap / 2; t < len; t += dash + gap) {
-            const e = Math.min(t + dash, len);
-            const mid = at((t + e) / 2, 0);
-            if (others.some((b) => inRoadBox(b, mid[0], mid[2]) && roadDist(b.o.pts, { x: mid[0], z: mid[2] }) < b.o.w / 2)) continue;
-            const [a0, a1, b0, b1] = [at(t, 0.03), at(t, -0.03), at(e, 0.03), at(e, -0.03)];
-            marks.push(...a0, ...a1, ...b1, ...a0, ...b1, ...b0);
-          }
-        }
-      };
-      lay(w - 0.18, 0.3, 0); // 兩側往內 0.15～0.21 的邊線（同高架）
-      lay(-w + 0.18, 0.3, 0);
-      if (!road.race) lay(0, SUB_DASH, SUB_DASH_GAP); // 中間雙向分隔的虛線（賽道是單向，不畫）
-      paint(marks, KR.line, -4);
-      for (const r of road.rails ?? []) this.drawGuardRail(r, g);
+      paintSubRoad(g, road, { ey, band, others: s.roads }); // 柏油、邊線、虛線、護欄（subRoadModel.ts，八卦山山路共用）
     }
     for (const t of s.tracks) drawTrack(g, t, night, (hex, kind, variant) => this.tone(hex, kind, variant)); // 賽道的土堤、拱門、終點線（S88）
     for (const z of s.plazas) {
@@ -6493,6 +6502,15 @@ export class CityScene {
       g.add(site);
     }
     this.scene.add(g);
+    if (this.leisure) {
+      this.leisureModel = new LeisureModel(this.leisure);
+      this.leisureModel.setCount(this.gossipCount);
+      g.add(this.leisureModel.root);
+      this.placeLeisurePeople();
+      this.gondola = gondolaFor(this.leisure);
+      this.gondolaModel = new GondolaModel(this.gondola, this.gondolaKit);
+      g.add(this.gondolaModel.root);
+    }
     this.suburbGroup = g;
     this.placeNpcs();
     // 城市重建可能移動園區；保留打掃進度，但把髒東西重放在新廣場。
@@ -6501,6 +6519,12 @@ export class CityScene {
       if (plaza) this.makeDirt(kind, dirtSpots(plaza), plaza.y);
       else this.cleanings.delete(kind);
     }
+  }
+
+  // 溫泉大姐與吃瓜群眾（S122）：居民模板、西瓜、景點模型都在了才放（各自載好時都呼叫一次）
+  private placeLeisurePeople() {
+    // 大姐用 female-c（灰髮、Q 版短髮盤起）
+    this.leisureModel?.attachPeople(this.resKit, this.melon, AVATARS.indexOf('female-c'));
   }
 
   private placeNpcs() {
@@ -6572,7 +6596,7 @@ export class CityScene {
     const t = this.suburbs?.tracks[track];
     const d = this.driving;
     // 越野賽道只能騎機車、汽車賽道只能開汽車（2026-11-06 使用者回報機車混進汽車比賽）
-    return !!t && !!d && !d.air?.air && (d.car.variant === MOTO_VARIANT) === (t.kind === 'moto') && inPolygon(t.area, d.state);
+    return !!t && !!d && !d.air?.air && (isMotorcycle(d.car.variant)) === (t.kind === 'moto') && inPolygon(t.area, d.state);
   }
 
   /** 開始比賽（S88-4）：開著車在那條賽道上才行；車移到第 slot 格停住，goAt（performance.now 毫秒）開跑，跑 laps 圈。 */
@@ -6981,9 +7005,16 @@ export class CityScene {
     let added = false;
     // 聖地停車場平常停 LOT_PARKED 台、隨機車款；汽車賽道入口的停車場（S88）停滿、都是跑車（使用者：各放四台該賽道的車）
     const lots = [
-      ...this.suburbs.plazas.map((z) => ({ kind: z.kind as string, slots: z.slots, lot: z.lot, parked: LOT_PARKED, variant: () => Math.floor(Math.random() * CAR_VARIANTS) })),
+      ...this.suburbs.plazas.map((z) => ({ kind: z.kind as string, slots: z.slots, lot: z.lot, parked: LOT_PARKED, variant: () => Math.floor(Math.random() * (MOTO_VARIANT + 1)) })),
       ...this.suburbs.tracks.filter((t) => t.kind === 'car').map((t) => ({ kind: 'track-car', slots: t.slots, lot: t.lot, parked: t.slots.length, variant: () => RACE_CARS[Math.floor(Math.random() * RACE_CARS.length)]! }))
     ];
+    if (this.leisure) {
+      // 八卦山山腳停車場（S122）：AE86、NSR 各一格，每格自己一個 lot（空了照聖地停車場補同一款）
+      const [ae86, nsr] = this.leisure.hill.slots;
+      for (const [variant, slot] of [[AE86_VARIANT, ae86!], [NSR_VARIANT, nsr!]] as const) {
+        lots.push({ kind: `mountain-${variant}`, slots: [slot], lot: { minX: slot.x - 1.1, maxX: slot.x + 1.1, minZ: slot.z - 1.1, maxZ: slot.z + 1.1 }, parked: 1, variant: () => variant });
+      }
+    }
     for (const z of lots) {
       const empty = z.slots.filter((p) => !taken(p));
       let add = this.lotsFilled ? [] : empty.slice(0, Math.max(0, z.parked - (z.slots.length - empty.length)));
@@ -7137,7 +7168,8 @@ export class CityScene {
       // 別人的車和人也擋（S32）
       p = stopAtCars(pos, p, this.peerPoses('drive', feet));
       if (!deck) p = stopAtCars(pos, p, [...this.police.cruisers.map((c) => c.state), ...this.peerCruisers()]); // 警車擋人（S56；別人的也擋，2026-11-03）
-      p = stopAtPeople(pos, p, this.peerPoses('walk', feet), 2 * PLAYER_RADIUS);
+      const host = this.leisureModel?.hostSpot();
+      p = stopAtPeople(pos, p, host ? [...this.peerPoses('walk', feet), host] : this.peerPoses('walk', feet), 2 * PLAYER_RADIUS);
       // 高架（S35）、郊區平台（S38）：走出能走的地方就推回同一層的路面（郊區公路不能走）
       p = this.keep(p, PLAYER_RADIUS, true, feet, pos);
       pos.x = p.x;
@@ -7200,6 +7232,8 @@ export class CityScene {
       if (k < 1) want.lerpVectors(eye, want, k);
     }
     want.y = Math.max(want.y, this.walkGround(want, this.feet()) + 0.1);
+    // 溫泉池上（S122）：鏡頭不沉到水面下（池底比水面低，只照地面的話會從水裡往上看）
+    if (inSpringWater(this.leisure, want)) want.y = Math.max(want.y, SPRING.water + 0.08);
     // 在地下道路口下面：鏡頭不穿出天花板（不然只看得到上層的路面）
     if (this.walkUnder && inUnderNode(this.unders, want)) want.y = Math.min(want.y, -0.2);
     return want;
@@ -7267,7 +7301,7 @@ export class CityScene {
 
   // 車的路面高度（S35）：高架、匝道、地下道（under 是在不在下層）、郊區（S38），其他地方 0（車照舊畫在 lift 高度，街區人行道那 19 公分不抬）；y 是腳下現在多高（選層）
   private roadY(p: Point, under = false, y?: number) {
-    return this.deckAt(p, y) ?? (this.suburbs && suburbHeight(this.suburbs, p)) ?? underpassHeight(this.unders, p, under) ?? 0;
+    return leisureHeight(this.leisure, p) ?? this.deckAt(p, y) ?? (this.suburbs && suburbHeight(this.suburbs, p)) ?? underpassHeight(this.unders, p, under) ?? 0;
   }
 
   // 高架路面高度（highwayHeight），但上面的路面比腳高一層時不算（人車在地面）（2026-11-03 起高架底下開得過去：
@@ -7289,6 +7323,10 @@ export class CityScene {
   private groundAt(p: Point, y?: number) {
     const hw = this.deckAt(p, y);
     if (hw != null) return hw;
+    const stop = this.gondola?.stops.find(s => Math.hypot(s.x - p.x, s.z - p.z) < 2.8);
+    if (stop) return stop.y + 0.12;
+    const leisure = leisureHeight(this.leisure, p);
+    if (leisure !== null) return leisure;
     const sub = this.suburbs && suburbHeight(this.suburbs, p);
     if (sub != null) return sub;
     // 地下道坑道（S35；路口那格回地面，下層要另外照 roadY 算）
@@ -7320,6 +7358,178 @@ export class CityScene {
 
   private emitMode(locked = this.look.isLocked) {
     this.events.mode(this.mode, locked);
+  }
+
+  setGossipCount(count: number) {
+    this.gossipCount = Math.max(0, count);
+    this.leisureModel?.setCount(this.gossipCount);
+  }
+
+  private leisureHere() {
+    if (this.mode !== 'walk' || this.driving || this.inVehicle || this.flight || this.tower || this.dead !== null) return null;
+    const site = leisureAt(this.leisure, this.eye);
+    return site && canInteractLeisure(site, this.eye) ? site : null;
+  }
+
+  /** 景點入口可從城市工具列前往，走路時才開放。 */
+  travelLeisure(kind: LeisureKind) {
+    if (this.mode !== 'walk' || this.driving || this.inVehicle || this.flight || this.tower || this.dead !== null) return false;
+    const site = this.leisure?.sites.find(s => s.kind === kind);
+    if (!site) return false;
+    this.stopAiming(); this.rite = null; this.autoWalk = null;
+    this.keys.clear(); this.jumpY = this.jumpV = 0;
+    this.eye.set(site.entry.x, EYE_HEIGHT, site.entry.z);
+    this.walkUnder = false;
+    this.camera.position.copy(this.eye);
+    this.camera.lookAt(site.center.x, EYE_HEIGHT, site.center.z);
+    return true;
+  }
+
+  private nearbyGondolaStop(): 0 | 1 | null {
+    if (!this.gondola || this.mode !== 'walk' || this.driving || this.inVehicle || this.flight || this.tower || this.dead !== null || this.railWalk || this.gondolaWalk) return null;
+    const i = this.gondola.stops.findIndex(s => Math.hypot(s.x - this.eye.x, s.z - this.eye.z) < 3.3 && Math.abs(this.feet() - s.y) < 0.7);
+    return i < 0 ? null : i as 0 | 1;
+  }
+
+  // 纜車提示（S122）：車廂裡看車門開了沒；月台上看有沒有車廂停著開門
+  private gondolaHint(): CarHint {
+    if (!this.gondola || this.mode !== 'walk' || this.dead !== null) return null;
+    const now = Date.now() / 1000;
+    const w = this.gondolaWalk;
+    if (w) {
+      const c = cabinAt(this.gondola, now, w.id);
+      return c.stop !== null && c.doors >= DOOR_PASS ? 'gondola-exit' : 'gondola-ride';
+    }
+    const stop = this.nearbyGondolaStop();
+    if (stop === null) return null;
+    return openCabinAt(this.gondola, now, stop) !== null ? 'gondola-board' : 'gondola-wait';
+  }
+
+  /**
+   * 月台旁的軌道區（S122，gondola.ts 的 fenceAt）：一般走路走進去時，剛好是停著、開著門的車廂門口就換成在車廂裡走（不用按鍵），
+   * 不然退回這一步前的位置（車廂進出站、繞迴轉輪的地方人不能站）；本來就在裡面（傳送、復活）推到最近的邊外。
+   */
+  private gondolaGate(prev: Point) {
+    const g = this.gondola;
+    if (!g || this.gondolaWalk || this.mode !== 'walk' || this.flight || this.driving || this.inVehicle || this.tower || this.railWalk || this.dead !== null) return;
+    const i = fenceAt(g, this.eye);
+    if (i === null) return;
+    const board = boardAt(g, Date.now() / 1000, this.eye);
+    if (board) {
+      this.gondolaWalk = { id: board.id, ...board.l };
+      this.jumpY = this.jumpV = 0;
+      if (this.hovered !== null) this.setHovered(null);
+      return;
+    }
+    const p = fenceAt(g, prev) === null ? prev : fenceOut(g, i, this.eye);
+    this.eye.x = p.x;
+    this.eye.z = p.z;
+  }
+
+  /** Q 回俯瞰：不在車廂裡了（人留在原地，之後由各自的流程放位置） */
+  private leaveGondola() {
+    this.gondolaWalk = null;
+  }
+
+  /**
+   * 在纜車車廂裡走（S122，使用者要求跟一般走路同一套操作：WASD、Shift、V 第一／第三人稱、滑鼠轉頭）：
+   * 人用車廂局部座標記（gondola.ts 的 cabinStep），每格照車廂位置換回世界、跟著車廂走（同環狀線車廂 railWalk 的 train）；
+   * 車門關著時被牆擋住，停站車門開了從門口走出去就回到月台一般走路。
+   */
+  private walkGondola(dt: number) {
+    const g = this.gondola;
+    const w = this.gondolaWalk!;
+    if (!g) {
+      this.gondolaWalk = null;
+      return this.settle();
+    }
+    const c = cabinAt(g, Date.now() / 1000, w.id);
+    const [fw, stf] = moveInput(this.keys);
+    const look = this.camera.getWorldDirection(new THREE.Vector3());
+    const running = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const step = (fw || stf) && !this.paused ? WALK_SPEED * (running ? RUN_FACTOR : 1) * dt : 0;
+    const move = step ? moveDir(look, fw, stf) : null;
+    // 世界的位移換到車廂局部（車廂只平移不轉向）
+    const d = move ? toCabin({ x: 0, z: 0, heading: c.heading }, { x: move.x * step, z: move.z * step }) : { x: 0, z: 0 };
+    const r = cabinStep(w, d, c.stop !== null && c.doors >= DOOR_PASS);
+    w.x = r.l.x;
+    w.z = r.l.z;
+    const p = fromCabin(c, r.l);
+    if (r.out) {
+      // 從開著的車門走出去：回到月台一般走路
+      this.gondolaWalk = null;
+      this.eye.set(p.x, this.groundAt(p) + EYE_HEIGHT, p.z);
+      this.camera.position.copy(this.eye);
+      return;
+    }
+    this.eye.set(p.x, c.y + EYE_HEIGHT, p.z);
+    // 第三人稱：在身後近一點、夾在車廂裡（車廂很小，照一般的 THIRD_DISTANCE 鏡頭會在車外、被車身擋住）
+    const cam = this.eye.clone();
+    if (this.thirdPerson && !this.scoped) {
+      const right = new THREE.Vector3(-look.z, 0, look.x).normalize();
+      cam.addScaledVector(look, -0.9).addScaledVector(right, 0.08);
+      const l = toCabin(c, cam);
+      const q = fromCabin(c, { x: Math.max(-CABIN.inner + 0.05, Math.min(CABIN.inner - 0.05, l.x)), z: Math.max(CABIN.back + 0.05, Math.min(CABIN.front - 0.05, l.z)) });
+      cam.set(q.x, Math.max(c.y + 0.1, Math.min(c.y + CABIN.roof - 0.16, cam.y)), q.z);
+    }
+    this.camera.position.copy(cam);
+    const fov = this.scoped ? SCOPE_FOV : walkFov(this.camera.aspect);
+    if (this.camera.fov !== fov) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
+    this.firstPerson = !this.thirdPerson;
+    const since = performance.now() / 1000 - this.attackAt;
+    const attacking = isGun(this.weapon) ? since < SHOOT_SECONDS && 'shoot' : since < PUNCH_SECONDS && 'punch';
+    this.myPose = attacking || (!move ? 'idle' : running ? 'sprint' : 'walk');
+    this.updateAvatar(move, dt);
+  }
+
+  private nearSpringBoard() {
+    const b = this.leisure?.board;
+    return !!b && this.mode === 'walk' && !this.driving && !this.inVehicle && !this.tower && !this.flight && this.dead === null && Math.hypot(this.eye.x - b.x, this.eye.z - b.z) < 1.8;
+  }
+
+  /** 泡在溫泉裡（S122）：腳在池裡、走路中（不在載具、塔上、車站）。同步給別人的 rest 'soak' 照它。 */
+  private soaking() {
+    return this.mode === 'walk' && !this.driving && !this.inVehicle && !this.tower && !this.railWalk && !this.gondolaWalk && inSpringWater(this.leisure, this.eye);
+  }
+
+  /**
+   * 告示牌掃描轉場（S122）：把人放進池裡就好，之後照常走（WASD、V、滑鼠轉頭、跳都沿用 walk()）。
+   * 挑離別人（含大姐）最遠的位置，多人同時掃描也不會疊在一起；面向池心。
+   */
+  soakFromBoard() {
+    const site = this.leisure?.sites.find(s => s.kind === 'spring');
+    if (!site || this.mode !== 'walk' || this.dead !== null || this.driving || this.inVehicle || this.flight || this.tower) return false;
+    this.stopAiming(); this.rite = null; this.autoWalk = null;
+    this.keys.clear(); this.jumpY = this.jumpV = 0; this.walkUnder = false;
+    const others = [...[...this.peers.values()].filter((p) => p.state.mode === 'walk').map((p) => p.shown), ...(this.leisureModel?.hostSpot() ? [this.leisureModel.hostSpot()!] : [])];
+    const entrance = Math.atan2(site.entry.z - site.center.z, site.entry.x - site.center.x);
+    let best = { x: site.center.x, z: site.center.z }, room = -1;
+    for (const r of [2, 3.6, 4.8]) for (let i = 0; i < 12; i++) {
+      const a = entrance + Math.PI / 12 + i / 12 * Math.PI * 2;
+      const p = { x: site.center.x + Math.cos(a) * r, z: site.center.z + Math.sin(a) * r };
+      const d = others.reduce((m, o) => Math.min(m, Math.hypot(o.x - p.x, o.z - p.z)), 99) - (r === 3.6 ? 0 : 0.01); // 一樣空時挑中間那圈
+      if (d > room) { room = d; best = p; }
+    }
+    this.eye.set(best.x, SPRING.floor + EYE_HEIGHT, best.z);
+    this.camera.position.copy(this.eye);
+    this.camera.lookAt(site.center.x, this.eye.y, site.center.z);
+    return true;
+  }
+
+  private interactLeisure() {
+    if (this.paused) return false;
+    if (this.nearSpringBoard()) { this.keys.clear(); this.look.unlock(); this.events.springBoard?.(); return true; }
+    const site = this.leisureHere();
+    if (!site) return false;
+    this.stopAiming(); this.rite = null; this.autoWalk = null;
+    // 溫泉直接走進池子（S122），只剩八卦山按 E 開留言
+    if (site.kind === 'gossip') {
+      this.keys.clear(); this.look.unlock(); this.events.gossip?.();
+    }
+    return true;
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
@@ -7369,6 +7579,7 @@ export class CityScene {
       }
     }
     // 準心對到的建築開單（S35 前是左鍵；開面板要用滑鼠，所以放開游標）
+    else if (e.code === 'KeyE' && !e.repeat && this.interactLeisure()) e.preventDefault();
     else if (e.code === 'KeyE' && !e.repeat && !this.riteView && this.cleanAction()) e.preventDefault();
     else if (e.code === 'KeyE' && this.riteView) return; // 聖地面板開著（不暫停）時 E 是 CityView 關面板，場景不再開一次
     else if (e.code === 'KeyE' && !e.repeat && this.riteAtSpot()) e.preventDefault();
@@ -8351,6 +8562,7 @@ export class CityScene {
     if (this.models) disposeModels(this.models);
     if (this.decorKit) disposeKit(this.decorKit);
     if (this.snackKit) disposeKit(this.snackKit);
+    if (this.melon) disposeKit({ m: [this.melon] });
     if (this.vendKit) disposeKit({ v: this.vendKit });
     this.dropSuburbs();
     for (const o of this.vendProps) dropModel(this.scene, o);
@@ -8359,6 +8571,7 @@ export class CityScene {
     gunKit = {};
     if (this.roadKit) disposeKit(this.roadKit);
     if (this.aircraft) disposeAircraft(this.aircraft);
+    if (this.gondolaKit) disposeGondolaKit(this.gondolaKit);
     this.dropAvatar();
     for (const id of [...this.resRigs.keys()]) this.dropResRig(id);
     this.clearPolice();
@@ -9318,27 +9531,6 @@ export class CityScene {
     return m;
   }
 
-  // 山路護欄：每段一條橫桿、每隔一點一支立柱（只是外觀，不擋車）
-  private drawGuardRail(pts: { x: number; z: number; y: number }[], parent: THREE.Object3D) {
-    const railMat = new THREE.MeshLambertMaterial({ color: HIGHWAY_RAIL });
-    const postMat = new THREE.MeshLambertMaterial({ color: '#8a8f94' });
-    for (let k = 0; k < pts.length; k++) {
-      const p = pts[k]!;
-      if (k % 2 === 0) {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.22, 0.05), postMat);
-        post.position.set(p.x, p.y + 0.11, p.z);
-        parent.add(post);
-      }
-      const q = pts[k + 1];
-      if (!q) continue;
-      const len = Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z);
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.06, len), railMat);
-      bar.position.set((p.x + q.x) / 2, (p.y + q.y) / 2 + 0.18, (p.z + q.z) / 2);
-      bar.lookAt(q.x, q.y + 0.18, q.z);
-      parent.add(bar);
-    }
-  }
-
   private addStreets(layout: CityLayout) {
     const st = this.palette.street;
     const box = new THREE.BoxGeometry(1, 1, 1);
@@ -9664,7 +9856,7 @@ export class CityScene {
       // 先給白色：第一次畫之後才建 instance 顏色的話，材質已照沒有 instance 顏色編譯（轟爆燒黑要用）
       const placeholders = mine.map(() => ({ x: 0, y: 0, z: 0, color: WHITE }));
       const group = meshes.map((km) => {
-        const mesh = this.addDecor(km.geo.clone(), new THREE.MeshLambertMaterial({ map: km.map, color: km.color }), placeholders, true)!;
+        const mesh = this.addDecor(km.geo.clone(), new THREE.MeshLambertMaterial({ map: km.map, color: km.color, vertexColors: !!km.geo.getAttribute('color') }), placeholders, true)!;
         // 車會動：InstancedMesh 的包圍球只在第一次算，不關掉視錐剔除的話開出原本範圍就看不見
         mesh.frustumCulled = false;
         return mesh;
@@ -9679,7 +9871,7 @@ export class CityScene {
     // 車流都在地面：高架上的人車（S39）不擋
     const list: Obstacle[] = (this.traffic?.state.cars ?? [])
       .filter((c) => c.free && c !== this.driving?.car && !this.onDeck(this.carLevelOf(c), c.free!))
-      .map((c) => ({ x: c.free!.x, z: c.free!.z, r: c.variant === MOTO_VARIANT ? MOTO.body.len : CAR_RADIUS }));
+      .map((c) => ({ x: c.free!.x, z: c.free!.z, r: isMotorcycle(c.variant) ? MOTO.body.len : CAR_RADIUS }));
     if (this.mode === 'walk' && !this.flight && !this.onDeck()) {
       const d = this.driving?.state;
       // 死掉的人不擋（S33）
@@ -9738,7 +9930,7 @@ export class CityScene {
         const ground = air ? air.y : this.roadY(p, under, level);
         const climb = air?.air ? Math.atan2(air.vy, Math.max(1, Math.abs(this.driving!.state.speed))) * 0.6 : Math.atan2(this.roadY({ x: p.x + fx, z: p.z + fz }, under, level) - this.roadY({ x: p.x - fx, z: p.z - fz }, under, level), 2 * REAR_AXLE);
         // 摩托車（S43）：騎著的照轉彎傾斜，停著的用側柱斜一點（不照爆胎沉，兩個輪子沒有左右）
-        const tilt = c.variant !== MOTO_VARIANT ? (fr + rr - fl - rl) / 2 / (2 * REAR_TRACK) : c === this.driving?.car ? this.driving.lean : c.burnt ? 0 : PARKED_LEAN;
+        const tilt = !isMotorcycle(c.variant) ? (fr + rr - fl - rl) / 2 / (2 * REAR_TRACK) : c === this.driving?.car ? this.driving.lean : c.burnt ? 0 : PARKED_LEAN;
         euler.set((fl + fr - rl - rr) / 2 / (2 * REAR_AXLE) - climb, p.heading, tilt);
         m.compose(pos.set(p.x, lift + ground - (fl + fr + rl + rr) / 4, p.z), q.setFromEuler(euler), scale);
         for (const mesh of meshes) {
@@ -9917,7 +10109,12 @@ export class CityScene {
   // 只看地面的話，點建築的牆或屋頂時射線會穿過建築落到後面，常常隔了一條路
   private landingPoint(e: PointerEvent): Point | null {
     this.aim(e);
-    const hit = this.firstHit(false)?.point ?? this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+    const building = this.firstHit(false)?.point;
+    const grounds: THREE.Object3D[] = [];
+    this.suburbGroup?.traverse(o => { if (o.userData.walkSurface) grounds.push(o); });
+    const scenic = this.raycaster.intersectObjects(grounds, false)[0]?.point;
+    const near = scenic && (!building || this.raycaster.ray.origin.distanceTo(scenic) < this.raycaster.ray.origin.distanceTo(building)) ? scenic : building;
+    const hit = near ?? this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
     return hit ? { x: hit.x, z: hit.z } : null;
   }
 
@@ -10075,7 +10272,7 @@ export class CityScene {
     if (this.avatar) this.avatar.root.visible = false;
     this.canopy.visible = false;
     // 開飛機時換遠的霧（S40-3）；下機換回走路的。飛行（進出行走）中不管，那段由 enterWalk／exitWalk 自己套
-    const flyView = this.mode === 'walk' && this.flying;
+    const flyView = this.mode === 'walk' && (!!this.flying || !!this.gondolaWalk || (!!this.leisure && insideBox(this.leisure.mountain, this.eye)));
     if (flyView !== this.flyView && !this.flight) {
       this.flyView = flyView;
       if (this.mode === 'walk') this.applyView(flyView ? FLY_VIEW : WALK_VIEW);
@@ -10087,14 +10284,17 @@ export class CityScene {
     else if (this.mode === 'walk' && this.flying) {
       if (!this.paused) this.flyPlane(dt); // 看詳細面板、手機時停在半空（同直升機懸停），不然沒人操作一直飛、撞了人在看面板時陣亡（審查抓到）
     }
+    else if (this.mode === 'walk' && this.gondolaWalk) this.walkGondola(dt);
     else if (this.mode === 'walk' && this.riding) this.rideHeli(dt);
     else if (this.mode === 'walk' && this.railWalk) this.walkRail(dt);
     else if (this.mode === 'walk' && this.driving) this.driveCar(dt);
     else if (this.mode === 'walk' && this.dead !== null) this.updateDeath(dt);
     else if (this.mode === 'walk' && this.tower) this.updateTower(dt, now);
     else if (this.mode === 'walk') {
+      const before = { x: this.eye.x, z: this.eye.z };
       this.walk(dt);
       this.enterStation();
+      this.gondolaGate(before);
     } else if (this.following) this.updateFollow(dt);
     else this.controls.update();
     // 死亡畫面慢動作（S33）：只有自己一個人在城裡時才放慢世界——有別人時車流是共用的，放慢會拖到大家（主機）或被主機的車流一直拉回去
@@ -10135,6 +10335,8 @@ export class CityScene {
     this.updateMazu();
     if (this.church) flickerCandles(this.church, performance.now() / 1000);
     if (this.doves.length) this.updateDoves();
+    this.gondolaModel?.update(Date.now() / 1000);
+    this.leisureModel?.update(performance.now() / 1000, this.mode === 'walk' ? this.eye : undefined);
     this.shrine?.update();
     this.pyramid?.update();
     this.updateSanctuary();

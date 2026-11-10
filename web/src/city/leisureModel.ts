@@ -1,0 +1,261 @@
+import { makeSpringBoard } from './springBoard';
+import { SpringHost, type CharacterKit } from './springHost';
+import { GossipCrowd } from './gossipCrowd';
+import type { ModelPart } from './kitModel';
+import type { Point } from './walk';
+import * as THREE from 'three';
+import type { LeisureLayout } from './leisure';
+import { bambooGeometry } from './vegetation';
+import { SPRING, leisureHeight, mountainRoadDistance, scenicLinkEdge } from './leisure';
+import { mountainGrid, mountainGround, mountainMesh, mountainRoadDistance as hillRoadDistance, ROAD_LIFT, SUMMIT_R, SUMMIT_Y } from './mountain';
+import { KR, paintSubRoad } from './subRoadModel';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+
+// Kenney Nature Kit（CC0，web/public/models/nature-kit/）：八卦山的松樹與岩石，整個分頁只載一次，每座山 clone 幾何
+type NatureModel = 'pine' | 'rock';
+interface NaturePart { geo: THREE.BufferGeometry; color: THREE.Color }
+const NATURE_FILES: Record<NatureModel, string> = { pine: 'tree_pineDefaultA.glb', rock: 'rock_largeA.glb' };
+let natureKit: Promise<Record<NatureModel, NaturePart[]> | null> | null = null;
+function loadNature() {
+  natureKit ??= (async () => {
+    const loader = new GLTFLoader();
+    const out = {} as Record<NatureModel, NaturePart[]>;
+    for (const [kind, file] of Object.entries(NATURE_FILES) as [NatureModel, string][]) {
+      const gltf = await loader.loadAsync(`${import.meta.env.BASE_URL}models/nature-kit/${file}`);
+      gltf.scene.updateMatrixWorld(true);
+      const parts: NaturePart[] = [];
+      gltf.scene.traverse(o => {
+        if (!(o instanceof THREE.Mesh)) return;
+        const mat = o.material as THREE.MeshStandardMaterial;
+        parts.push({ geo: o.geometry.clone().applyMatrix4(o.matrixWorld), color: mat.color.clone() });
+      });
+      out[kind] = parts;
+    }
+    return out;
+  })().catch(() => null);
+  return natureKit;
+}
+
+// 所有幾何與材質由景點群組獨有，CityScene.dropSuburbs 一併釋放。
+export class LeisureModel {
+  readonly root = new THREE.Group();
+  private steam: THREE.Mesh[] = [];
+  // 溫泉大姐、吃瓜群眾用居民模板（S122），模板載好才放（attachPeople）；不歸郊區群組釋放，dropPeople 自己放
+  private host: SpringHost | null = null;
+  private hostAt: { x: number; y: number; z: number; heading: number } | null = null;
+  private crowd: GossipCrowd | null = null;
+  constructor(readonly layout: LeisureLayout) {
+    this.drawMountain();
+    this.root.add(makeSpringBoard(layout.board));
+    for (const [link, color] of [[layout.link, '#b8ac8c']] as const) {
+      if (!link) continue;
+      const { from, to, fromY, toY } = link;
+      const dx = to.x - from.x, dz = to.z - from.z, len = Math.hypot(dx, dz) || 1;
+      const vertices: number[] = [];
+      const at = (t: number, side: number) => {
+        const edge = scenicLinkEdge(link, t), offset = edge.center + side * edge.half;
+        return [from.x + dx * t - dz / len * offset, fromY + (toY - fromY) * t, from.z + dz * t + dx / len * offset];
+      };
+      for (let i = 0; i < 32; i++) {
+        const t = i / 32, next = (i + 1) / 32;
+        vertices.push(...at(t, 1), ...at(t, -1), ...at(next, -1), ...at(t, 1), ...at(next, -1), ...at(next, 1));
+      }
+      const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3)); geo.computeVertexNormals();
+      this.root.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide })));
+    }
+    for (const s of layout.sites) {
+      const g = new THREE.Group(); g.position.set(s.center.x, s.kind === 'gossip' ? SUMMIT_Y : 0, s.center.z); g.rotation.y = s.rotY ?? 0; this.root.add(g);
+
+      // 西側入口的步道銜接既有郊區。
+
+      if (s.kind === 'spring') {
+        this.disc(g, '#718268', 16, 14, 0.05);
+        // 密竹環繞，入口方向保留缺口。
+        const entrance = Math.atan2(s.entry.z - s.center.z, s.entry.x - s.center.x);
+        const matrix = new THREE.Matrix4();
+        for (const leaves of [false, true]) {
+          const bamboo = new THREE.InstancedMesh(bambooGeometry(leaves), new THREE.MeshLambertMaterial({ color: leaves ? '#426c48' : '#72945b' }), 90);
+          for (let i = 0; i < 90; i++) {
+            const a = entrance + 0.22 + i / 90 * (Math.PI * 2 - 0.44);
+            const r = 12.5 + (i % 3) * 1.3;
+            matrix.compose(new THREE.Vector3(Math.cos(a) * r, 0.06, Math.sin(a) * r), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), i * 2.4), new THREE.Vector3(1.4, 1.7 + i % 4 * 0.12, 1.4));
+            bamboo.setMatrixAt(i, matrix);
+          }
+          bamboo.castShadow = true; g.add(bamboo);
+        }
+        const path = this.box(g, '#b8ac8c', 2, 0.06, 9, Math.cos(entrance) * 6, 0.09, Math.sin(entrance) * 6);
+        path.rotation.y = Math.PI / 2 - entrance;
+        // 大姐泡在入口右手邊的池裡、面向池心（腳在池底，只露頭肩）
+        const ha = entrance + 0.6, hx = s.center.x + Math.cos(ha) * 4.9, hz = s.center.z + Math.sin(ha) * 4.9;
+        this.hostAt = { x: hx, y: SPRING.floor, z: hz, heading: Math.atan2(s.center.x - hx, s.center.z - hz) };
+        // 池子（S122 起走得進去，高度見 leisure.ts 的 SPRING）：石砌池身、不透明水面蓋住水面下的身體
+        this.cylinder(g, '#716c62', 6.5, 0.45, 0, 0.25, 0);
+        this.cylinder(g, '#72ccc5', SPRING.pool, 0.12, 0, SPRING.water - 0.06, 0);
+        for (let i = 0; i < 16; i++) {
+          const a = i / 16 * Math.PI * 2;
+          const off = Math.abs(Math.atan2(Math.sin(a - entrance), Math.cos(a - entrance)));
+          if (off < 0.3) continue; // 入口通道不放石頭
+          const rock = this.sphere(g, '#8b8b7f', 0.65, Math.cos(a) * 6.2, 0.65, Math.sin(a) * 6.2); rock.scale.set(1.4, 0.7, 1);
+        }
+        // 入口木棧板緩坡：從步道爬上池緣（跟 SPRING 的 rampOut～ledgeOut 一致），再沿池內斜坡走進水裡
+        const rise = SPRING.rimTop - SPRING.path, run = SPRING.rampOut - SPRING.ledgeOut, mid = (SPRING.rampOut + SPRING.ledgeOut) / 2;
+        const deck = this.box(g, '#987554', SPRING.gap * 2, 0.18, Math.hypot(rise, run), Math.cos(entrance) * mid, (SPRING.rimTop + SPRING.path) / 2 - 0.09, Math.sin(entrance) * mid);
+        deck.rotation.order = 'YXZ';
+        deck.rotation.y = Math.PI / 2 - entrance;
+        deck.rotation.x = Math.atan2(rise, run);
+        for (const z of [-10, 10]) for (const x of [-10, 10]) {
+          this.box(g, '#604c3e', 0.2, 2, 0.2, x, 1, z);
+          this.box(g, '#ffe2a1', 0.7, 0.65, 0.7, x, 2.1, z);
+        }
+        for (let i = 0; i < 14; i++) {
+          const m = this.sphere(g, '#eefaf4', 0.45, 0, 1, 0);
+          (m.material as THREE.Material).dispose();
+          m.material = new THREE.MeshBasicMaterial({ color: '#eefaf4', transparent: true, opacity: 0.18, depthWrite: false });
+          this.steam.push(m);
+        }
+      } else {
+        // 山頂平台（S122：半徑 SUMMIT_R，高度同路面 ROAD_LIFT，壓在地形上）
+        this.disc(g, '#b9b091', SUMMIT_R, SUMMIT_R, ROAD_LIFT);
+        ((g.children[g.children.length - 1] as THREE.Mesh).material as THREE.MeshLambertMaterial).setValues({ polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+        const bagua = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.3, 0.12, 8), new THREE.MeshLambertMaterial({ color: '#4c5a50' }));
+        bagua.position.y = 0.12; g.add(bagua);
+        this.box(g, '#a5784b', 0.2, 2.1, 0.2, -9, 1.05, 0);
+        this.box(g, '#624a37', 3.5, 1.4, 0.2, -9, 2.1, 0);
+      }
+    }
+    const summit = layout.sites.find(s => s.kind === 'gossip');
+    if (summit) {
+      // 山頂平台的高度由 leisureHeight 決定（山體可能改），群眾站在平台上、不站在山路上
+      this.crowd = new GossipCrowd(summit.center, (p) => leisureHeight(layout, p) ?? 0, (p) => mountainRoadDistance(layout, p) > 1.8);
+      this.root.add(this.crowd.root);
+    }
+  }
+  /** 居民模板與西瓜載好後放溫泉大姐與吃瓜群眾（S122，CityScene 載好任一個都呼叫；放過不重放）。 */
+  attachPeople(kit: CharacterKit[] | null, melon: ModelPart | null, hostModel: number) {
+    const k = kit?.[hostModel];
+    if (k && this.hostAt && !this.host) {
+      this.host = new SpringHost(k, this.hostAt);
+      this.root.add(this.host.root);
+    }
+    this.crowd?.setPeople(kit, melon);
+  }
+  /** 溫泉大姐的位置（池裡走路時擋人）。 */
+  hostSpot(): Point | null {
+    return this.host ? { x: this.hostAt!.x, z: this.hostAt!.z } : null;
+  }
+  /** 郊區群組 dropModel 前先拿掉：骨架與居民模板共用的幾何材質不能被一起釋放。 */
+  dropPeople() {
+    this.host?.dispose();
+    this.host = null;
+    this.crowd?.dispose();
+    this.crowd = null;
+  }
+  // 八卦山（S122）：地形網格跟物理同一份（mountain.ts），山路照郊區公路的畫法（subRoadModel.ts），樹與岩石用 Kenney Nature Kit
+  private drawMountain() {
+    const hill = this.layout.hill;
+    const { pos, index } = mountainMesh(hill);
+    const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setIndex(index);
+    geo.computeVertexNormals();
+    const heights = mountainGrid(hill).heights;
+    // 坡陡的地方偏土石色、高處偏深綠（只靠頂點色，不另外貼圖）
+    const n = geo.getAttribute('normal'), colors = new Float32Array(pos.length);
+    const grass = new THREE.Color('#6f8955'), forest = new THREE.Color('#58744a'), rock = new THREE.Color('#8a8064'), c = new THREE.Color();
+    for (let k = 0; k < n.count; k++) {
+      const steep = THREE.MathUtils.smoothstep(1 - n.getY(k), 0.25, 0.6);
+      c.copy(grass).lerp(forest, THREE.MathUtils.clamp(heights[k]! / SUMMIT_Y, 0, 1) * 0.7).lerp(rock, steep);
+      colors[k * 3] = c.r; colors[k * 3 + 1] = c.g; colors[k * 3 + 2] = c.b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    const terrain = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    terrain.userData.walkSurface = true; terrain.receiveShadow = true; this.root.add(terrain);
+    const ground = (p: Point) => mountainGround(hill, p) ?? 0;
+    // 山路：柏油、邊線、虛線、護欄同郊區公路；路面在地形上 ROAD_LIFT（物理同值）
+    paintSubRoad(this.root, hill.road, { ey: (p) => ground(p) + ROAD_LIFT, others: [hill.connector], continuous: true });
+    // 山腳停車場：平的柏油與兩格白線
+    const lot = hill.lot;
+    const lotMat = new THREE.MeshLambertMaterial({ color: KR.asphalt, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const lotMesh = new THREE.Mesh(new THREE.PlaneGeometry(lot.maxX - lot.minX, lot.maxZ - lot.minZ).rotateX(-Math.PI / 2), lotMat);
+    lotMesh.position.set((lot.minX + lot.maxX) / 2, ROAD_LIFT, (lot.minZ + lot.maxZ) / 2); lotMesh.receiveShadow = true; this.root.add(lotMesh);
+    const lineMat = new THREE.MeshLambertMaterial({ color: '#e8e4da', polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    const [s0, s1] = hill.slots;
+    if (s0 && s1) {
+      // 兩格之間與兩側的分隔線，沿車身方向
+      const along = { x: Math.sin(s0.heading), z: Math.cos(s0.heading) };
+      const side = { x: s1.x - s0.x, z: s1.z - s0.z };
+      for (const k of [-0.5, 0.5, 1.5]) {
+        const line = new THREE.Mesh(new THREE.PlaneGeometry(0.05, 2).rotateX(-Math.PI / 2), lineMat);
+        line.position.set(s0.x + side.x * k, ROAD_LIFT + 0.004, s0.z + side.z * k);
+        line.rotation.y = Math.atan2(along.x, along.z);
+        this.root.add(line);
+      }
+    }
+    // 郊區群組已經拿掉（重建）就不種了，不然沒人釋放
+    void loadNature().then(kit => { if (kit && this.root.parent?.parent) this.plantMountain(kit); });
+  }
+  // 針葉林與岩石：固定種子撒點，避開路面兩側、停車場與山頂平台（只畫不擋）；模型載好才種
+  private plantMountain(kit: Record<NatureModel, NaturePart[]>) {
+    const hill = this.layout.hill, b = this.layout.mountain;
+    let seed = 7;
+    const rand = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+    const spots: { x: number; z: number; y: number; s: number; r: number }[] = [];
+    const rocks: typeof spots = [];
+    for (let tries = 0; tries < 6000 && spots.length < 420; tries++) {
+      const p = { x: b.minX + (b.maxX - b.minX) * rand(), z: b.minZ + (b.maxZ - b.minZ) * rand() };
+      const y = mountainGround(hill, p) ?? 0;
+      if (y < 0.4 || hillRoadDistance(hill, p) < 3.4) continue;
+      if (Math.hypot(p.x - hill.summit.x, p.z - hill.summit.z) < SUMMIT_R + 2) continue;
+      if (spots.some(q => Math.hypot(q.x - p.x, q.z - p.z) < 2.6)) continue;
+      const item = { ...p, y, s: 0.8 + rand() * 0.6, r: rand() * Math.PI * 2 };
+      if (rand() < 0.07) rocks.push(item); else spots.push(item);
+    }
+    const place = (parts: NaturePart[], list: typeof spots, height: number) => {
+      if (!list.length) return;
+      const box = new THREE.Box3();
+      for (const part of parts) { part.geo.computeBoundingBox(); box.union(part.geo.boundingBox!); }
+      const k = height / Math.max(0.001, box.max.y - box.min.y);
+      const m = new THREE.Matrix4();
+      for (const part of parts) {
+        const mesh = new THREE.InstancedMesh(part.geo.clone(), new THREE.MeshLambertMaterial({ color: part.color }), list.length);
+        list.forEach((q, i) => {
+          // 往下埋一點，坡上的樹不會一邊懸空
+          m.compose(new THREE.Vector3(q.x, q.y - 0.15 - box.min.y * k * q.s, q.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), q.r), new THREE.Vector3(k * q.s, k * q.s, k * q.s));
+          mesh.setMatrixAt(i, m);
+        });
+        mesh.castShadow = true; mesh.receiveShadow = true;
+        this.root.add(mesh);
+      }
+    };
+    place(kit.pine, spots, 4.2); // 約 16 公尺高的松樹
+    place(kit.rock, rocks, 1.1);
+  }
+  private disc(g: THREE.Group, color: string, rx: number, rz: number, y: number) {
+    const points = Array.from({ length: 65 }, (_, i) => {
+      const a = i / 64 * Math.PI * 2, rough = 1 + 0.035 * Math.sin(a * 5) + 0.025 * Math.cos(a * 7);
+      return new THREE.Vector2(Math.cos(a) * rx * rough, Math.sin(a) * rz * rough);
+    });
+    const m = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(points)).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color }));
+    m.position.y = y; m.receiveShadow = true; g.add(m);
+  }
+  private box(g: THREE.Group, color: string, w: number, h: number, d: number, x: number, y: number, z: number) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color })); m.position.set(x, y, z); m.receiveShadow = true; g.add(m); return m;
+  }
+  private cylinder(g: THREE.Group, color: string, r: number, h: number, x: number, y: number, z: number) {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 40), new THREE.MeshLambertMaterial({ color })); m.position.set(x, y, z); g.add(m); return m;
+  }
+  private sphere(g: THREE.Group, color: string, r: number, x: number, y: number, z: number) {
+    const m = new THREE.Mesh<THREE.SphereGeometry, THREE.Material>(new THREE.SphereGeometry(r, 12, 8), new THREE.MeshLambertMaterial({ color })); m.position.set(x, y, z); g.add(m); return m;
+  }
+  setCount(count: number) {
+    this.crowd?.setCount(count);
+  }
+  update(t: number, player?: Point) {
+    this.host?.update(t, player);
+    this.steam.forEach((m, i) => {
+      const k = (t * 0.24 + i / 14) % 1;
+      m.position.set(Math.sin(i * 2.4 + t * 0.15) * 3.8, 0.7 + k * 3.5, Math.cos(i * 2.4) * 3.8);
+      m.scale.setScalar(0.5 + k * 1.8); (m.material as THREE.MeshBasicMaterial).opacity = Math.sin(k * Math.PI) * 0.2;
+    });
+    this.crowd?.update(t);
+  }
+}

@@ -39,7 +39,10 @@ export const CAR_MODELS = ['sedan', 'taxi', 'suv', 'van', 'hatchback-sports', 'p
 export const MOTO_VARIANT = CAR_MODELS.length; // 摩托車排在所有汽車後面（車流只生汽車）
 // 極速約時速 110 公里（S54，原本 15）
 export const MOTO: Handling = { body: { len: 0.3, w: 0.12 }, top: 8.15, accel: 10, turnRate: 3.4, turnFull: 1.5 };
-export const handlingOf = (variant: number) => (variant === MOTO_VARIANT ? MOTO : CAR);
+export const AE86_VARIANT = MOTO_VARIANT + 1;
+export const NSR_VARIANT = MOTO_VARIANT + 2;
+export const isMotorcycle = (variant: number | null | undefined) => variant === MOTO_VARIANT || variant === NSR_VARIANT;
+export const handlingOf = (variant: number) => (isMotorcycle(variant) ? MOTO : CAR);
 const LEAN = 0.05; // 摩托車轉彎傾斜：每（弧度/秒 × 單位/秒）傾斜幾弧度
 export const MAX_LEAN = 0.6;
 

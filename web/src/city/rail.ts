@@ -123,7 +123,7 @@ function filleted(poly: Point[], radii: number[]): Point[] {
  * 靠機場那一邊從城市兩個角跨過高架斜斜地接到機場、沿航廈中間（局部 u0 + 5）下到地下，機場站在航廈正下方。
  * clear(p) 是那一點地面上沒有路、建築（橋墩、車站樓梯塔才放得下）；車站被擋就沿那一邊往兩旁挪，整邊都放不下那一邊就沒有站。
  */
-export function railFor(hw: Highway, clear: (p: Point) => boolean): Rail | null {
+export function railFor(hw: Highway, clear: (p: Point) => boolean, transfer?: Point): Rail | null {
   const ap = hw.airport;
   if (!ap) return null;
   // 局部座標：原點在機場站（航廈中間、聯絡道正對面），u 從城市往外、v 沿機場那一邊
@@ -249,6 +249,35 @@ export function railFor(hw: Highway, clear: (p: Point) => boolean): Rail | null 
       towers.push(box);
       stairBlocks.push(box);
       break;
+    }
+  }
+  if (transfer) {
+    // 在既有高架直線段加轉乘站，沿用列車停靠／月台／樓梯機制。
+    const candidates = flat.map((p, i) => ({ p, i })).filter(({ i }) => Math.abs(yAt(cum[i]!) - RAIL_Y) < 0.001 && stations.every(st => circ(st.s, cum[i]!) > PLATFORM_LEN + 5));
+    candidates.sort((a, b) => Math.hypot(a.p.x - transfer.x, a.p.z - transfer.z) - Math.hypot(b.p.x - transfer.x, b.p.z - transfer.z));
+    let added = false;
+    for (const { p, i } of candidates) {
+      if (added) break;
+      const d = dirAt(i);
+      const out = { x: -d.z, z: d.x };
+      if (out.x * p.x + out.z * p.z < 0) { out.x *= -1; out.z *= -1; }
+      for (const side of [out, { x: -out.x, z: -out.z }]) {
+        const st = station('八卦山站・纜車轉乘', i, false, side);
+        const straight = [-PLATFORM_LEN / 2, st.foot + 0.6].every(a => {
+          const near = dirAt(nearestI(at2(st.center, st.dir, st.side, a, 0)));
+          return near.x * st.dir.x + near.z * st.dir.z > 0.999;
+        });
+        if (!straight) continue;
+        let fits = true;
+        for (let a = -PLATFORM_LEN / 2; a <= st.foot + 0.6; a += 0.5) for (const b of [PLAT_OUT, (PLAT_OUT + STAIR_OUT) / 2, STAIR_OUT]) {
+          const q = at2(st.center, st.dir, st.side, a, b);
+          if (inCity(q) || !clear(q)) fits = false;
+        }
+        if (!fits) continue;
+        stations.push(st);
+        const box = boxOf([at2(st.center, st.dir, st.side, -PLATFORM_LEN / 2 - 0.1, PLAT_OUT - 0.15), at2(st.center, st.dir, st.side, st.foot - 0.45, STAIR_OUT + 0.1)]);
+        towers.push(box); stairBlocks.push(box); added = true; break;
+      }
     }
   }
   stations.sort((a, b) => a.s - b.s);

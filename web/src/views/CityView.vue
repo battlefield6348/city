@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { NButton, NDrawer, NDrawerContent, NSelect, NSpin, useMessage, type GlobalThemeOverrides } from 'naive-ui';
+import { NButton, NDrawer, NDrawerContent, NModal, NSelect, NSpin, useMessage, type GlobalThemeOverrides } from 'naive-ui';
 
 import { api } from '@/api/client';
 import { STATUS_LABELS, TYPE_LABELS, type IssueDetail, type IssueSummary } from '@/api/issues';
@@ -27,6 +27,8 @@ import CityPyramid from '@/city/CityPyramid.vue';
 import CitySansa from '@/city/CitySansa.vue';
 import CityShrine from '@/city/CityShrine.vue';
 import CityTemple from '@/city/CityTemple.vue';
+import CityGossip from '@/city/CityGossip.vue';
+import CitySpringScan from '@/city/CitySpringScan.vue';
 import { doneThisWeek, LAMP_LABEL, LAMP_LIFE, MAX_LAMPS, packLamps, parseLamps, todayPick, type Lamp } from '@/city/mazu';
 import { jiaoOf, type RiteKind } from '@/city/rites';
 import { staleIssues } from '@/city/sansa';
@@ -177,6 +179,12 @@ let driveHintTimer: ReturnType<typeof setTimeout> | undefined;
 const inCar = computed(() => carHint.value === 'drive' || carHint.value === 'carride');
 const piloting = computed(() => inCar.value || carHint.value === 'pilot' || carHint.value === 'ride' || carHint.value === 'flying' || carHint.value === 'platform' || carHint.value === 'train-stop');
 const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
+  'gondola-board': '纜車到站 · 車門開了，直接走進車廂',
+  'gondola-wait': '纜車站 · 請稍候車廂進站',
+  'gondola-ride': '纜車行進中 · 車門關著，車廂裡可以走動 · V 切換視角',
+  'gondola-exit': '纜車到站 · 車門開了，走出車門下車',
+  'spring-board': '按 E 查看步道旁的告示牌',
+  gossip: '八卦山 · 按 E 看八卦／匿名留言',
   enter: '按 F 上車',
   drive: 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · H 閃大燈 · 左鍵 開槍 · Tab 換槍 · V 切換視角 · F 下車',
   heli: '按 F 上直升機',
@@ -276,6 +284,8 @@ onMounted(async () => {
       locked.value = l;
     },
     car: (h) => (carHint.value = h),
+    springBoard: () => { springBoardOpen.value = true; },
+    gossip: () => { gossipOpen.value = true; },
     temple: (k) => (templeOpen.value = k),
     jiaoLanded: () => {
       jiaoLanded.value++;
@@ -404,6 +414,24 @@ const phoneOpen = ref(false);
 // 武器店（S35）：場景在櫃台前按 E 時打開；開著時跟手機一樣暫停
 // 郊區聖地（S38-2 起）：站在平台上按 E 打開那座的面板；開著時跟武器店一樣暫停
 const templeOpen = ref<SiteKind | null>(null);
+const gossipOpen = ref(false);
+const springBoardOpen = ref(false);
+const springScanning = ref(false);
+function scanSpringBoard() {
+  springBoardOpen.value = false;
+  springScanning.value = true;
+}
+function springScanArrive() {
+  if (!scene.value?.soakFromBoard()) springScanning.value = false;
+}
+let gossipTimer: ReturnType<typeof setInterval> | undefined;
+async function refreshGossipCount() {
+  if (!PLAY || !scene.value) return;
+  try { const data = await api<{ total: number }>('GET', '/city/gossip'); scene.value?.setGossipCount(data.total); }
+  catch { /* 不阻擋城市載入，留言面板有獨立錯誤與重試 */ }
+}
+onMounted(() => { if (PLAY) { void refreshGossipCount(); gossipTimer = setInterval(refreshGossipCount, 15000); } });
+onBeforeUnmount(() => clearInterval(gossipTimer));
 // 參拜補血（S38-6）：站在哪座聖地的平台上（武器收起來）；面板開著時每秒問場景冷卻還剩幾秒
 const sanctuary = ref<SiteKind | null>(null);
 const paperIn = ref(0); // 自己燒的金紙進爐幾次（S38）
@@ -540,7 +568,7 @@ function sendChat(text: string) {
   scene.value?.say(null, text);
 }
 // 聖地面板不暫停（使用者要參拜時也能走動）：WASD 照走，走離聖地面板自動收起（場景的 templeAway）
-watch([openKey, phoneOpen, mapOpen, chatOpen], ([key, phone, map, chat]) => scene.value?.setPaused(!!key || phone || map || chat));
+watch([openKey, phoneOpen, mapOpen, chatOpen, gossipOpen, springBoardOpen, springScanning], ([key, phone, map, chat, gossip, board, scanning]) => scene.value?.setPaused(!!key || phone || map || chat || gossip || board || scanning));
 // 打開那一刻人站的位置（手機開著人不會動）
 const phoneFrom = ref<Point | null>(null);
 const phoneTasks = computed(() => myTasks(issues.value, auth.user?.id ?? null, phoneFrom.value, layout.value.buildings));
@@ -579,6 +607,8 @@ function onPhoneKey(e: KeyboardEvent) {
   // 跟隨中 Esc 停止（S49）；詳細面板開著時 Esc 先給面板
   if (e.code === 'Escape' && followId.value !== null && !openKey.value) return scene.value?.follow(null);
   // Enter 開聊天（詳細面板開著、選落腳點時不行）；輸入框裡的 Enter 由 CityChat 自己處理，焦點在按鈕、連結上的 Enter 照常按下去
+  if (springScanning.value || springBoardOpen.value) return;
+  if (gossipOpen.value) { if (e.code === 'Escape') gossipOpen.value = false; return; }
   const onControl = e.target instanceof Element && !!e.target.closest('button, a, [role="button"]');
   if (PLAY && (e.code === 'Enter' || e.code === 'NumpadEnter') && !onControl && !chatOpen.value && !openKey.value && cityMode.value !== 'choose') {
     e.preventDefault();
@@ -604,6 +634,9 @@ window.addEventListener('keydown', onPhoneKey);
 onBeforeUnmount(() => window.removeEventListener('keydown', onPhoneKey));
 // 回到俯瞰時手機、地圖跟著收起來
 function closeOverlays() {
+  springBoardOpen.value = false;
+  springScanning.value = false;
+  gossipOpen.value = false;
   setPhone(false);
   setMap(false);
   templeOpen.value = null;
@@ -972,6 +1005,9 @@ onBeforeUnmount(offChange);
           :paper-in="paperIn"
           @close="templeOpen = null"
         />
+        <n-modal v-model:show="springBoardOpen" preset="dialog" title="步道旁的告示牌" content="牌子上有個神祕圖樣，要拿出手機掃描看看嗎？" positive-text="拿出手機掃描" negative-text="先不要" @positive-click="scanSpringBoard" @negative-click="springBoardOpen = false" />
+        <CitySpringScan v-if="springScanning" @arrive="springScanArrive" @done="springScanning = false" />
+        <CityGossip v-if="gossipOpen" @close="gossipOpen = false" @count="scene?.setGossipCount($event)" />
         <CitySansa
           v-if="templeOpen === 'sansa'"
           :stale="templeStale"
@@ -1024,7 +1060,7 @@ onBeforeUnmount(offChange);
           @stop="scene?.stopRite()"
           @close="templeOpen = null"
         />
-        <div v-if="cityMode === 'walk' && !locked && !phoneOpen && !mapOpen && !templeOpen && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
+        <div v-if="cityMode === 'walk' && !locked && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
         <transition name="fade">
           <div v-if="carHint && !dead && !templeOpen && (!piloting || driveHintShown)" class="car-hint" data-testid="car-hint">
             {{ CAR_HINT_TEXT[carHint] }}

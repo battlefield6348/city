@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import type { SiteKind } from './suburbs';
 
-const CLOTHES: Record<SiteKind, { shirt: string; pants: string }> = {
+// 'spring'（S122）：溫泉大姐泡在池裡只露頭肩，身上是米白浴巾色（水面下看不到褲子）
+export type NpcOutfit = SiteKind | 'spring';
+const CLOTHES: Record<NpcOutfit, { shirt: string; pants: string }> = {
   mazu: { shirt: '#193b70', pants: '#171a20' },
   sansa: { shirt: '#777b7a', pants: '#777b7a' },
   church: { shirt: '#181a20', pants: '#181a20' },
   shrine: { shirt: '#f4f1e9', pants: '#bb2730' },
-  pyramid: { shirt: '#e8dcc0', pants: '#e8dcc0' }
+  pyramid: { shirt: '#e8dcc0', pants: '#e8dcc0' },
+  spring: { shirt: '#f1eadb', pants: '#f1eadb' }
 };
 
 // 服裝（S50 合併後第二次重寫，使用者截圖：衣服一條條橫紋、臉也被染色）：改色票的話，色票上相鄰的顏色很接近、換色會漏到臉，
@@ -53,7 +56,7 @@ function box(parent: THREE.Object3D, color: string, size: [number, number, numbe
 }
 
 /** 複製後的 Kenney 骨架專用；材質與貼圖單獨複製，不改居民模板。 */
-export function dressNpc(root: THREE.Object3D, kind: SiteKind) {
+export function dressNpc(root: THREE.Object3D, kind: NpcOutfit) {
   let body: THREE.Mesh | null = null;
   let headMesh: THREE.Mesh | null = null;
   root.traverse((o) => {
@@ -109,7 +112,7 @@ export function dressNpc(root: THREE.Object3D, kind: SiteKind) {
     box(torso, '#d43e3b', [0.025, 0.29, 0.025], [0, 0.04, 0.17]);
     box(hand, '#bd9b41', [0.018, 0.22, 0.018], [0, -0.14, 0.07]);
     for (let i = 0; i < 3; i++) box(hand, '#ebc65a', [0.055, 0.025, 0.025], [(i - 1) * 0.035, -0.25, 0.07]);
-  } else {
+  } else if (kind === 'pyramid') {
     // male-f 的頭頂在 head 節點局部 y 約 0.33；原本 y 0.15 的頭巾埋在頭髮裡。
     box(head, '#235287', [0.47, 0.09, 0.37], [0, 0.34, 0]);
     for (const x of [-0.17, -0.085, 0, 0.085, 0.17]) box(head, '#d5ac51', [0.018, 0.09, 0.38], [x, 0.34, 0]);

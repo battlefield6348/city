@@ -21,3 +21,5 @@
   - knife.glb：「Knife」by Quaternius — https://poly.pizza/m/N9bfPFP1hr（CC0，不用標示作者）
   - grenade.glb：「Hand Grenade」by CreativeTrio — https://poly.pizza/m/YWhHlmKOtx（CC0，不用標示作者）
   - minigun.glb：「Gatelng Gun Turret」by Zsky — https://poly.pizza/m/T8ofhRSenf（CC-BY 3.0，火神機砲；載入時拿掉底座、支架、彈箱，只用槍）
+- cablecar.glb：「Cable Car」by Bruno Oliveira — https://poly.pizza/m/1cViRrLkTIk（CC-BY 3.0，八卦山纜車車廂；載入時切掉底下的輪子與底盤、改成米白＋墨綠配色、側面挖出車門）
+- lift-pole.glb：「Ski lift pole」by Poly by Google — https://poly.pizza/m/1nMSE0mYj_C（CC-BY 3.0，八卦山纜車的支柱；車廂吊桿與吊輪也從這個模型切出來）

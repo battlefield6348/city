@@ -1,3 +1,4 @@
+import type { RestPose } from './leisure';
 // 城市多人在線（S32）：自己的狀態怎麼送、別人的狀態怎麼收（純函式，不碰 Three.js）。
 // 別人的 data 是另一個分頁送的、伺服器不檢查（只補 from／user），所以這裡要當不可信資料驗過才用。
 
@@ -18,6 +19,7 @@ export const HELI_SEATS = 3; // 直升機、汽車除了駕駛最多坐幾個人
 export const PLANE_SEATS = 10; // 小飛機除了駕駛最多坐幾個人（S64 使用者要求）
 
 export interface PeerState {
+  rest?: RestPose | null;
   mode: PeerMode;
   x: number;
   z: number;
@@ -41,6 +43,7 @@ export interface PeerState {
 
 // 線上格式：欄位縮短（每秒約 10 則 × 每個人）
 export interface PeerWire {
+  rest?: RestPose;
   m: PeerMode;
   x?: number;
   z?: number;
@@ -117,6 +120,7 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
   if (riding && (!int(d.r, -1, 2 ** 31) || !int(d.q, 1, d.m === 'planeride' ? PLANE_SEATS : HELI_SEATS))) return null;
   const v = d.v;
   return {
+    ...(d.m === 'walk' && d.rest === 'soak' ? { rest: d.rest } : {}),
     mode: d.m,
     x: d.x,
     z: d.z,
