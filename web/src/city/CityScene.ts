@@ -156,6 +156,7 @@ const HIGH_MIN_Y = 0.5; // 離地多高以上算高架（橋面約 1.2）
 const HIGH_LAYER = 6;
 const AIR_LAYER = 7; // 2D 最後畫的直升機、飛機（renderPixel） // 2D 畫在像素城市上面的高架、環狀線、飛機（renderPixel）
 const PIXEL_GRASS = new THREE.Color('#5fb38f'); // 2D 底層 3D 世界沒東西的地方
+const STATION_NEAR = 2.5; // 離車站樓梯口多近能按 F 進站
 const TARGET_RANGE = 30; // 準心對得到多遠的建築
 const SIGN_RANGE = 40; // 行走時只顯示這個距離內的街區路牌，不然滿畫面都是
 const SIGN_Y = PLATE_TOP + 0.1; // 俯瞰時路牌貼在街區上
@@ -1142,7 +1143,7 @@ export interface CitySceneEvents {
 
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
-export type CarHint = 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'platform' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | null;
+export type CarHint = 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'station' | 'platform' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -3605,7 +3606,7 @@ export class CityScene {
       const cleaning = this.cleanHint();
       const rw = this.railWalk;
       const t = rw?.kind === 'train' ? trainsAt(this.activeRail!, Date.now() / 1000)[rw.k] : null;
-      hint = rw ? (rw.kind === 'station' ? 'platform' : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() ? 'enter' : null);
+      hint = rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() ? 'enter' : this.nearStation() ? 'station' : null);
     }
     if (hint === this.carHint) return;
     this.carHint = hint;
@@ -4947,7 +4948,56 @@ export class CityScene {
     if (seat) return this.boardRide('plane', seat.pilot, seat.seat);
     const car = this.nearPeerCar();
     if (car) return this.boardRide('car', car.pilot, car.seat);
+    if (this.railWalk) return this.railF();
+    const st = this.nearStation();
+    if (st && !this.nearestCar() && !this.driving) return this.enterPlatform(st.r, st.i);
     if (!this.tower) this.toggleCar();
+  }
+
+  // 捷運一鍵進站、上下車（使用者要求，2D 走樓梯、對準車門很難）：地面在哪條線哪一站的樓梯口附近，沒有是 null
+  private nearStation(): { r: Rail; i: number } | null {
+    if (this.railWalk || this.inVehicle || this.feet() > 0.5) return null;
+    for (const r of this.railways) {
+      const i = r.stations.findIndex((st) => {
+        const p = this.stationPoint(st, st.foot, (PLAT_OUT + STAIR_OUT) / 2);
+        return Math.hypot(p.x - this.eye.x, p.z - this.eye.z) < STATION_NEAR;
+      });
+      if (i >= 0) return { r, i };
+    }
+    return null;
+  }
+
+  // 直接站到月台中間、靠列車那側（walkRail 下一格照月台高度擺好）
+  private enterPlatform(r: Rail, i: number) {
+    this.stopAiming();
+    this.railLine = r === this.branch ? 'branch' : 'ring';
+    this.railWalk = { kind: 'station', st: i, a: 0, b: PLAT_IN + PLAYER_RADIUS + 0.05 };
+    this.jumpY = this.jumpV = 0;
+    if (this.hovered !== null) this.setHovered(null);
+  }
+
+  // 在月台：車門開著就上車（站到最近的車門裡面），沒車就出站回樓梯口；在車廂：停站開門就在這站下車
+  private railF() {
+    const w = this.railWalk!;
+    const r = this.activeRail!;
+    if (w.kind === 'station') {
+      const k = this.openTrainAt(w.st);
+      if (k !== null) {
+        const car = this.activeTrains[k]?.[0]?.g;
+        this.railWalk = { kind: 'train', k, a: this.nearestDoor(TRAIN_LEN_ALL / 2 - w.a), x: 0, h: car?.rotation.y ?? 0 };
+        return;
+      }
+      const st = r.stations[w.st]!;
+      const p = this.stationPoint(st, st.foot + 0.5, (PLAT_OUT + STAIR_OUT) / 2);
+      this.railWalk = null;
+      this.eye.set(p.x, this.groundAt(p, 0) + EYE_HEIGHT, p.z);
+      return;
+    }
+    if (w.kind === 'train') {
+      const t = trainsAt(r, Date.now() / 1000)[w.k];
+      if (!t || t.stop == null || doorsOpen(t) <= 0) return;
+      this.railWalk = { kind: 'station', st: t.stop, a: TRAIN_LEN_ALL / 2 - w.a, b: PLAT_IN + PLAYER_RADIUS + 0.3 };
+    }
   }
 
   // 開直升機（S35）：W／S 前後、A／D 轉向、空白鍵上升、Shift 下降；鏡頭在機尾後上方跟著
@@ -9303,7 +9353,7 @@ export class CityScene {
     const r = this.activeRail;
     const w = this.railWalk!;
     const [fw, stf] = moveInput(this.keys);
-    const look = this.camera.getWorldDirection(new THREE.Vector3());
+    const look = this.pixelOn ? new THREE.Vector3(0, 0, -1) : this.camera.getWorldDirection(new THREE.Vector3()); // 2D：W 往畫面上方
     const running = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
     const step = (fw || stf) && !this.paused ? WALK_SPEED * (running ? RUN_FACTOR : 1) * dt : 0;
     const move = step ? moveDir(look, fw, stf) : null;
