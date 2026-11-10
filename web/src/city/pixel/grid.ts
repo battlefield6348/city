@@ -1,9 +1,12 @@
 import type { Building, Stage } from '../layout';
+import { FLOOR_HEIGHT } from '../model';
 
 // 2D 像素城市（S121）的純計算；素材是 Kenney RPG Urban Pack 的 tilemap_packed.png（27 欄 × 18 列、每格 16px、無間隔）
 export const PX = 16; // 1 世界單位畫幾個像素（縮放 1 倍時）
 export const SHEET = { cols: 27, rows: 18, tile: 16 };
 export const ZOOMS = [0.25, 0.5, 1, 2, 3, 4];
+// 斜俯視（3/4 視角）：高 1 單位的東西在畫面上往上（北）畫 OBLIQUE 單位；地面不變形
+export const OBLIQUE = 0.6;
 export const WALK_MIN_ZOOM = 1; // 走路、開車最少 1 倍；¼、½ 只有俯瞰能用
 
 /** 縮放往上（1）或往下（−1）一級，停在 min 以上。 */
@@ -51,18 +54,22 @@ export const ROOF_OF: Record<Stage, RoofSet> = { lot: 'orange', scaffold: 'beige
 // 其他用到的格
 export const TILE = { grass: 28, pavement: 36, asphalt: 440, crosswalk: 405, dash: 433, tree: 259, barrier: 248, sign: 334 };
 
-/** 世界點落在哪一棟的占地裡；skip 是要穿過去的單號（篩選掉的）。 */
+/** 2D 建築的高度（世界單位）：全部樓層（含還沒蓋好的藍圖樓層），跟 3D 的樓層高一樣。 */
+export const buildingHeight = (b: Building) => b.floors * FLOOR_HEIGHT;
+
+/**
+ * 游標（地面座標）點到哪一棟：斜俯視時建築在畫面上是占地往北多出一段牆面＋屋頂，那一段也算。
+ * 疊在一起時取最南（畫在最前面）的；skip 是要穿過去的單號（篩選掉的）。
+ */
 export function buildingAt(list: Building[], x: number, z: number, skip?: Set<string>): Building | null {
+  let best: Building | null = null;
   for (const b of list) {
     if (skip?.has(b.key)) continue;
-    if (Math.abs(x - b.x) <= b.size / 2 && Math.abs(z - b.z) <= b.size / 2) return b;
+    const half = b.size / 2;
+    if (Math.abs(x - b.x) > half || z > b.z + half || z < b.z - half - OBLIQUE * buildingHeight(b)) continue;
+    if (!best || b.z > best.z) best = b;
   }
-  return null;
-}
-
-/** 屋頂往右下的影子幾像素（縮放 1 倍）：樓層越多越長，8 層封頂。 */
-export function shadowPx(floors: number) {
-  return Math.min(floors, 8) * 2;
+  return best;
 }
 
 // 車（第 2 段）：素材裡 1×2 格、從上面看、車頭朝上的四款（上半格、下半格是同一欄上下兩列）

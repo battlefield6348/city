@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Building } from '../layout';
-import { buildingAt, carSprite, snapHeading, CAR_SPRITES, charTile, facing, shadowPx, snap, stepZoom, ROOFS, ROOF_OF, PX } from './grid';
+import { buildingAt, buildingHeight, carSprite, snapHeading, CAR_SPRITES, charTile, facing, snap, stepZoom, OBLIQUE, ROOFS, ROOF_OF, PX } from './grid';
 
 const b = (key: string, x: number, z: number, size = 2): Building => ({
   key, x, z, size, summary: '', type: 'task', status: 'todo', stage: 'lot', districtKey: null, floors: 0, builtFloors: 0, assignee: null
@@ -64,16 +64,19 @@ describe('屋頂表', () => {
 
 describe('buildingAt', () => {
   const list = [b('A', 0, 0), b('B', 3, 0)];
-  it('點在占地裡', () => expect(buildingAt(list, 0.9, -0.9)?.key).toBe('A'));
+  it('點在占地裡', () => expect(buildingAt(list, 0.9, 0.9)?.key).toBe('A'));
   it('點在空地', () => expect(buildingAt(list, 1.5, 0)).toBeNull());
   it('略過指定的（篩選掉的）', () => expect(buildingAt(list, 3, 0, new Set(['B']))).toBeNull());
-});
-
-describe('shadowPx', () => {
-  it('越高越長、有上限', () => {
-    expect(shadowPx(0)).toBe(0);
-    expect(shadowPx(3)).toBe(6);
-    expect(shadowPx(50)).toBe(16);
+  it('斜俯視：點到往北多出來的牆面、屋頂也算', () => {
+    const tall = { ...b('T', 0, 0), floors: 5 };
+    const top = -1 - OBLIQUE * buildingHeight(tall);
+    expect(buildingAt([tall], 0, top + 0.05)?.key).toBe('T');
+    expect(buildingAt([tall], 0, top - 0.05)).toBeNull();
+  });
+  it('疊在一起取南邊（畫在前面）那棟', () => {
+    const north = { ...b('N', 0, -2), floors: 0 };
+    const south = { ...b('S', 0, 0), floors: 5 };
+    expect(buildingAt([south, north], 0, -1.5)?.key).toBe('S');
   });
 });
 

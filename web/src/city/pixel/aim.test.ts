@@ -1,15 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import { grenadeLaunch } from '../grenadeCharge';
-import { aimPoint, lob } from './aim';
+import { aimPoint, lob, targetAt } from './aim';
+import { OBLIQUE } from './grid';
 
 describe('aimPoint', () => {
   const from = { x: 0, y: 0.3, z: 0 };
-  it('游標下沒有空中的東西：照胸口高度平射到游標', () => expect(aimPoint(from, { x: 5, z: -2 }, [])).toEqual({ x: 5, y: 0.3, z: -2 }));
-  it('游標在直升機上：瞄它的中心', () => {
-    const heli = { x: 5.5, y: 6, z: -2 };
-    expect(aimPoint(from, { x: 5, z: -2 }, [heli])).toBe(heli);
+  it('游標下沒有目標：照胸口高度平射到游標', () => expect(aimPoint(from, { x: 5, z: -2 }, [])).toEqual({ x: 5, y: 0.3, z: -2 }));
+  it('游標在人的圖上（身體在腳的北邊）：打他的實際位置', () => {
+    const at = { x: 5, y: 0.3, z: 0 };
+    expect(aimPoint(from, { x: 5.2, z: -0.6 }, [{ at, kind: 'person' }])).toBe(at);
   });
-  it('離游標太遠的不算', () => expect(aimPoint(from, { x: 5, z: -2 }, [{ x: 9, y: 6, z: -2 }]).y).toBe(0.3));
+  it('飛機照高度往北畫：游標要指在畫出來的地方', () => {
+    const at = { x: 5, y: 10, z: 0 };
+    expect(aimPoint(from, { x: 5, z: -10 * OBLIQUE }, [{ at, kind: 'air' }])).toBe(at);
+    expect(aimPoint(from, { x: 5, z: 0 }, [{ at, kind: 'air' }]).y).toBe(0.3);
+  });
+  it('站在高架上的人也照高度往北挪', () => {
+    const at = { x: 5, y: 1.5, z: 0 };
+    const hit = targetAt({ x: 5, z: -1.2 * OBLIQUE - 0.5 }, [{ at, kind: 'person', ground: 1.2 }]);
+    expect(hit?.at).toBe(at);
+  });
+  it('重疊時取南邊那個', () => {
+    const a = { at: { x: 0, y: 0.3, z: 0 }, kind: 'person' as const };
+    const b = { at: { x: 0, y: 0.3, z: 0.5 }, kind: 'person' as const };
+    expect(targetAt({ x: 0, z: -0.2 }, [a, b])).toBe(b);
+  });
 });
 
 describe('lob', () => {

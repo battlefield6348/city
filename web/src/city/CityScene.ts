@@ -9,7 +9,7 @@ import { grenadeLaunch, grenadePower } from './grenadeCharge';
 import { SkyBodies } from './skyBodies';
 import { PixelView, type PixelCar, type PixelChar } from './pixel/PixelView';
 import { buildingAt } from './pixel/grid';
-import { aimPoint, lob } from './pixel/aim';
+import { aimPoint, lob, type AimTarget } from './pixel/aim';
 import { bambooGeometry } from './vegetation';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -153,7 +153,8 @@ const RUN_FACTOR = 4; // 按住 Shift：約時速 20 公里，車流（約 40）
 const COP_CHAR = 2; // 2D 的警察用第幾個像素人物（藍灰頭髮那個）
 const FX_LAYER = 5; // 2D 疊畫的特效（renderFx）
 const HIGH_MIN_Y = 0.5; // 離地多高以上算高架（橋面約 1.2）
-const HIGH_LAYER = 6; // 2D 畫在像素城市上面的高架、環狀線、飛機（renderPixel）
+const HIGH_LAYER = 6;
+const AIR_LAYER = 7; // 2D 最後畫的直升機、飛機（renderPixel） // 2D 畫在像素城市上面的高架、環狀線、飛機（renderPixel）
 const PIXEL_GRASS = new THREE.Color('#5fb38f'); // 2D 底層 3D 世界沒東西的地方
 const TARGET_RANGE = 30; // 準心對得到多遠的建築
 const SIGN_RANGE = 40; // 行走時只顯示這個距離內的街區路牌，不然滿畫面都是
@@ -2876,7 +2877,7 @@ export class CityScene {
   setDimmed(keys: Set<string>) {
     this.dimmed = keys;
     this.paint();
-    this.rebakePixel();
+    this.pixel?.setDimmed(keys);
   }
 
   /** 切 2D／3D（S121）：人和車留在原地，只換鏡頭、畫法、輸入。 */
@@ -2906,7 +2907,7 @@ export class CityScene {
   }
 
   private rebakePixel() {
-    if (this.pixelOn && this.pixel && this.layout) void this.pixel.setCity(this.layout, { colors: this.ownerColors, dimmed: this.dimmed });
+    if (this.pixelOn && this.pixel && this.layout) void this.pixel.setCity(this.layout, this.ownerColors, this.dimmed);
   }
 
   /** 「走進城市」：等使用者在俯瞰畫面點一處地面（還是可以拖曳旋轉找位置）。城市還沒載入時不理會。 */
@@ -5865,7 +5866,7 @@ export class CityScene {
       // 2D（S121 第 3 段）：從胸口往游標打；游標指著直升機、飛機就往它打，不然水平打
       const origin = this.eye.clone().setY(this.eye.y - 0.15);
       const cursor = this.pixelPoint() ?? { x: origin.x, z: origin.z - 1 };
-      const to = aimPoint(origin, cursor, this.airTargets());
+      const to = aimPoint(origin, cursor, this.aimTargets());
       const dir = new THREE.Vector3(to.x - origin.x, to.y - origin.y, to.z - origin.z);
       if (dir.lengthSq() < 1e-6) dir.set(0, 0, -1);
       return { origin, dir: dir.normalize() };
@@ -10439,9 +10440,11 @@ export class CityScene {
     this.scene.background = PIXEL_GRASS;
     this.skyBodies.root.visible = false;
     this.weatherFx.group.visible = false;
-    for (const a of this.aircraftObjs()) a.traverse((c) => c.layers.enable(HIGH_LAYER));
-    this.hemi.layers.enable(HIGH_LAYER); // 燈也要在這層，不然高架、飛機沒有光、整片黑
-    this.sun.layers.enable(HIGH_LAYER);
+    for (const a of this.aircraftObjs()) a.traverse((c) => c.layers.enable(AIR_LAYER));
+    for (const l of [this.hemi, this.sun]) {
+      l.layers.enable(HIGH_LAYER); // 燈也要在這兩層，不然高架、飛機沒有光、整片黑
+      l.layers.enable(AIR_LAYER);
+    }
     this.renderer.render(this.scene, cam);
     this.scene.background = null;
     this.renderer.autoClear = false;
@@ -10451,6 +10454,10 @@ export class CityScene {
     this.renderer.render(this.scene, cam);
     cam.layers.set(0);
     this.renderer.render(px.actors, cam);
+    cam.layers.set(AIR_LAYER); // 天上的最後畫：飛過大樓上面時要蓋住大樓
+    this.renderer.clearDepth();
+    this.renderer.render(this.scene, cam);
+    cam.layers.set(0);
     this.renderFx(cam);
     this.renderer.autoClear = true;
     this.scene.fog = fog;
@@ -10489,11 +10496,51 @@ export class CityScene {
   // 2D 要畫的人：自己（走路中、活著）與城裡的每個人；坐在車裡的（自己開、別人開、當乘客）不畫，畫車（pixelCars）
   private pixelChars(): PixelChar[] {
     const list: PixelChar[] = [];
-    if (this.mode === 'walk' && this.dead === null && !this.flight && !this.inCar && !this.inVehicle) list.push({ id: -1, x: this.eye.x, z: this.eye.z, avatar: this.avatarName });
-    for (const [id, p] of this.peers) if (p.state.mode === 'walk') list.push({ id, x: p.shown.x, z: p.shown.z, avatar: p.rigName });
+    const at = (p: Point, y: number) => ({ x: p.x, y, z: p.z, shade: this.underDeck(p, y) });
+    if (this.mode === 'walk' && this.dead === null && !this.flight && !this.inCar && !this.inVehicle) list.push({ id: -1, ...at(this.eye, this.eye.y - EYE_HEIGHT), avatar: this.avatarName });
+    for (const [id, p] of this.peers) if (p.state.mode === 'walk') list.push({ id, ...at(p.shown, this.groundAt(p.shown, p.state.level ?? undefined) + p.lift), avatar: p.rigName });
     // 城市居民、下了車的警察（第 3 段：打得到的都要看得到；倒地的不畫）。編號加大，不跟連線編號撞
-    for (const r of this.residents?.list ?? []) if (r.state !== 'down') list.push({ id: 1e6 + r.id, x: r.x, z: r.z, avatar: AVATARS[r.model % AVATARS.length]! });
-    for (const c of this.police.cops) if (c.state !== 'aboard' && c.state !== 'down') list.push({ id: 2e6 + c.id, x: c.x, z: c.z, avatar: null, char: COP_CHAR });
+    for (const r of this.residents?.list ?? []) if (r.state !== 'down') list.push({ id: 1e6 + r.id, ...at(r, this.groundAt(r, 0)), avatar: AVATARS[r.model % AVATARS.length]! });
+    for (const c of this.police.cops) if (c.state !== 'aboard' && c.state !== 'down') list.push({ id: 2e6 + c.id, ...at(c, this.groundAt(c, 0)), avatar: null, char: COP_CHAR });
+    return list;
+  }
+
+  // 2D：這一點的上面有高架橋面（人車在底下，畫暗一點；使用者選照畫、變暗，不整個擋住）
+  // shortcut: 只看高架，環狀線的高架段底下不算
+  private underDeck(p: Point, y: number) {
+    const h = this.highway && highwayHeight(this.highway, p);
+    return h != null && h > y + HIGH_MIN_Y;
+  }
+
+  // 2D：天上的直升機、飛機在地上的影子（斜俯視時本體往北畫，影子是它真正的位置）
+  // shortcut: 別人開的直升機、飛機沒有影子（狀態只送畫出來的位置），要的話照 p.shown 加
+  private airShadows() {
+    const list: { x: number; z: number; r: number }[] = [];
+    const add = (s: { x: number; y: number; z: number }, r: number) => {
+      if (s.y - this.groundAt(s, 0) > 0.6) list.push({ x: s.x, z: s.z, r });
+    };
+    if (this.heli && this.heli.wreck === null) add(this.heli.state, 1.2);
+    if (this.plane && this.plane.wreck === null) add(this.plane.state, 1.6);
+    if (this.copter && this.copter.wreck === null) add(this.copter, 1.2);
+    return list;
+  }
+
+  // 2D 瞄準時游標能吸住的目標（S121）：人（別人、居民、警察）、車（車流、警車，不含自己開的）、天上的
+  private aimTargets(): AimTarget[] {
+    const list: AimTarget[] = [];
+    const person = (p: Point, ground: number) => list.push({ at: { x: p.x, y: ground + 0.3, z: p.z }, kind: 'person', ground });
+    for (const [, p] of this.fighters()) person(p.shown, this.groundAt(p.shown, p.state.level ?? undefined) + p.state.jump);
+    for (const r of this.residentTargets()) person(r, r.y);
+    for (const c of this.copTargets()) person(c, c.y);
+    const tr = this.traffic?.state;
+    if (tr) for (const c of tr.cars) {
+      if (c === this.driving?.car) continue;
+      const p = carPose(tr, c);
+      const ground = this.carLevelOf(c);
+      list.push({ at: { x: p.x, y: ground + 0.3, z: p.z }, kind: 'car', ground });
+    }
+    for (const c of this.police.cruisers) list.push({ at: { x: c.state.x, y: 0.3, z: c.state.z }, kind: 'car', ground: 0 });
+    for (const a of this.airTargets()) list.push({ at: a, kind: 'air' });
     return list;
   }
 
@@ -10501,17 +10548,19 @@ export class CityScene {
   private pixelCars(): PixelCar[] {
     const list: PixelCar[] = [];
     const tr = this.traffic?.state;
+    const at = (p: Point, y: number) => ({ x: p.x, y, z: p.z, shade: this.underDeck(p, y) });
     if (tr) tr.cars.forEach((c, i) => {
       const p = carPose(tr, c);
-      list.push({ id: `t${c.id ?? `i${i}`}`, x: p.x, z: p.z, heading: p.heading, variant: c.variant, kind: c.variant === MOTO_VARIANT ? 'moto' : 'car', burnt: c.burnt });
+      const y = c === this.driving?.car ? this.feet() : this.carLevelOf(c);
+      list.push({ id: `t${c.id ?? `i${i}`}`, ...at(p, y), heading: p.heading, variant: c.variant, kind: c.variant === MOTO_VARIANT ? 'moto' : 'car', burnt: c.burnt });
     });
     for (const [id, p] of this.peers) {
       if (p.state.mode !== 'drive') continue;
       const variant = p.car?.variant ?? p.state.variant;
-      list.push({ id: `d${id}`, x: p.shown.x, z: p.shown.z, heading: p.shown.heading, variant, kind: variant === MOTO_VARIANT ? 'moto' : 'car' });
+      list.push({ id: `d${id}`, ...at(p.shown, this.groundAt(p.shown, p.state.level ?? undefined)), heading: p.shown.heading, variant, kind: variant === MOTO_VARIANT ? 'moto' : 'car' });
     }
-    for (const c of this.police.cruisers) list.push({ id: `p${c.id}`, x: c.state.x, z: c.state.z, heading: c.state.heading, variant: 0, kind: 'police', burnt: c.burnt });
-    this.peerCruisers().forEach((c, i) => list.push({ id: `q${i}`, ...c, variant: 0, kind: 'police' }));
+    for (const c of this.police.cruisers) list.push({ id: `p${c.id}`, ...at(c.state, 0), heading: c.state.heading, variant: 0, kind: 'police', burnt: c.burnt });
+    this.peerCruisers().forEach((c, i) => list.push({ id: `q${i}`, ...at(c, 0), heading: c.heading, variant: 0, kind: 'police' }));
     return list;
   }
 
@@ -10611,8 +10660,8 @@ export class CityScene {
     this.weatherFx.update(dt, this.camera, this.weather, this.timeMix);
     this.skyBodies.update(this.camera, this.clockMinute(), seasonEnv(this.seasonNow()).daylight!, this.atm.night, Math.max(this.weather.rain, this.weather.snow * 0.6), this.timeMix);
     if (this.pixelOn && this.pixel) {
-      const follow = this.mode === 'walk' ? this.eye : this.following ? (this.peers.get(this.following.id)?.shown ?? null) : null;
-      this.pixel.frame(dt, this.pixelChars(), this.pixelCars(), follow, this.mode === 'walk', this.nightShown);
+      const follow = this.mode === 'walk' ? { x: this.eye.x, y: this.eye.y - EYE_HEIGHT, z: this.eye.z } : this.following ? (this.peers.get(this.following.id)?.shown ?? null) : null;
+      this.pixel.frame(dt, this.pixelChars(), this.pixelCars(), this.airShadows(), follow, this.mode === 'walk', this.nightShown);
       this.renderPixel(this.pixel);
       this.labels.render(this.scene, this.pixel.camera); // 招牌、名字、泡泡、標記照樣用 CSS2D，換鏡頭投影
     } else {

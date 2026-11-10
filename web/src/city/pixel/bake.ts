@@ -2,7 +2,7 @@ import type { Building, CityLayout } from '../layout';
 import { ROAD, ROADSIDE, lampPosts } from '../layout';
 import { decorSpots } from '../decor';
 import { ZEBRA_AT } from '../roadTiles';
-import { PX, ROOFS, ROOF_OF, SHEET, TILE, shadowPx } from './grid';
+import { OBLIQUE, PX, ROOFS, ROOF_OF, SHEET, TILE, buildingHeight } from './grid';
 
 const T = SHEET.tile;
 const MARGIN = 1; // 城市外圍多畫一點草地；再外面是 3D 世界從正上方畫的底（S121 第 4 段）
@@ -73,7 +73,7 @@ function drawNine(g: CanvasRenderingContext2D, img: CanvasImageSource, set: numb
   part(bot[2]!, H, H, H, H, x + w - H, y + h - H, H, H);
 }
 
-/** 地面：草地、街區人行道、柏油路、中線虛線、路口斑馬線。路網沒變就不用重烤。 */
+/** 地面：草地、街區人行道、柏油路、中線虛線、路口斑馬線、樹。路網沒變就不用重烤。 */
 export function bakeGround(layout: CityLayout, img: CanvasImageSource) {
   const a = bakeArea(layout);
   const { c, g } = canvasFor(a);
@@ -105,46 +105,94 @@ export function bakeGround(layout: CityLayout, img: CanvasImageSource) {
       }
     }
   }
-  return { canvas: c, area: a };
-}
-
-export interface RoofLook { colors: Map<number, string>; dimmed: Set<string> }
-
-/** 建築與樹：狀態、負責人顏色、篩選變淡一改就重烤（地面不用）。 */
-export function bakeBuildings(layout: CityLayout, img: CanvasImageSource, look: RoofLook) {
-  const a = bakeArea(layout);
-  const { c, g } = canvasFor(a);
-  const px = (x: number) => (x - a.x) * PX;
-  const pz = (z: number) => (z - a.z) * PX;
-  const tmp = document.createElement('canvas');
-  const tg = tmp.getContext('2d')!;
-  // 北邊的先畫，南邊的影子、招牌才蓋在上面
-  const list = [...layout.buildings].sort((p, q) => p.z - q.z);
-  for (const b of list) {
-    const s = Math.max(T, Math.round(b.size * PX));
-    const x = Math.round(px(b.x) - s / 2);
-    const y = Math.round(pz(b.z) - s / 2);
-    g.globalAlpha = look.dimmed.has(b.key) ? 0.3 : 1;
-    const sh = shadowPx(b.floors);
-    if (sh) {
-      g.fillStyle = 'rgba(0,0,0,0.25)';
-      g.fillRect(x + sh, y + sh, s, s);
-    }
-    roof(tg, tmp, img, b, s, look.colors);
-    g.drawImage(tmp, 0, 0, s, s, x, y, s, s);
-    if (b.stage === 'lot') drawTile(g, img, TILE.sign, x + s / 2 - T / 2, y + s / 2 - T / 2);
-    if (b.stage === 'construction') for (let k = 0; k + T <= s; k += T) drawTile(g, img, TILE.barrier, x + k, y + s - T / 2);
-  }
-  g.globalAlpha = 1;
   for (const t of decorSpots(layout)) {
-    if (t.kind === 'planter') continue; // 花台第 1 段不畫
+    if (t.kind === 'planter') continue; // 花台不畫
     drawTile(g, img, TILE.tree, px(t.x) - T / 2, pz(t.z) - T * 0.75); // 樹幹底部踩在種的位置
   }
   return { canvas: c, area: a };
 }
 
+export interface RoofLook { colors: Map<number, string> }
+
+/** 一棟在圖集上的位置（像素）：w × h，上面 w × w 是屋頂、下面 h − w 是朝南的牆。 */
+export interface BuildingSprite { x: number; y: number; w: number; h: number }
+
+const WALL_DARK = 0.72; // 牆比屋頂暗多少（看得出是立面）
+const BLUEPRINT = 'rgba(110,160,255,0.45)'; // 還沒蓋好的樓層（同 3D 的藍圖樓層）
+
+/**
+ * 每棟一張斜俯視的圖（S121）：屋頂＋南面牆，牆高 = OBLIQUE × 樓層高；蓋好的樓層有窗、還沒蓋的是藍圖。
+ * 全部排進一張圖集，PixelView 每棟一片、跟人車一起照前後排序。狀態、負責人顏色變了就重烤。
+ */
+export function bakeBuildings(layout: CityLayout, img: CanvasImageSource, look: RoofLook) {
+  const items = layout.buildings.map((b) => {
+    const s = Math.max(T, Math.round(b.size * PX));
+    return { b, s, wall: Math.round(OBLIQUE * buildingHeight(b) * PX) };
+  });
+  // 一列一列排（高的先排比較省空間）
+  const width = 2048;
+  const rects = new Map<string, BuildingSprite>();
+  let x = 0;
+  let y = 0;
+  let row = 0;
+  for (const it of [...items].sort((p, q) => q.s + q.wall - (p.s + p.wall))) {
+    if (x + it.s > width) {
+      x = 0;
+      y += row + 1;
+      row = 0;
+    }
+    rects.set(it.b.key, { x, y, w: it.s, h: it.s + it.wall });
+    x += it.s + 1;
+    row = Math.max(row, it.s + it.wall);
+  }
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = Math.max(1, y + row);
+  const g = c.getContext('2d')!;
+  g.imageSmoothingEnabled = false;
+  const tmp = document.createElement('canvas');
+  const tg = tmp.getContext('2d')!;
+  for (const { b, s, wall } of items) {
+    const r = rects.get(b.key)!;
+    const color = b.stage === 'done' && b.assignee !== null ? look.colors.get(b.assignee) : undefined;
+    if (wall > 0) {
+      // 牆：屋頂同一套的中間那格當材質、壓暗；從下面往上，蓋好的樓層有一排排窗，上面還沒蓋的是藍圖
+      const [mx, my] = tileXY(ROOFS[ROOF_OF[b.stage]][1]![1]!);
+      tileRect(g, img, mx, my, T, T, r.x, r.y + s, s, wall);
+      g.fillStyle = color ?? '#ffffff';
+      g.globalCompositeOperation = 'multiply';
+      g.fillRect(r.x, r.y + s, s, wall);
+      g.fillStyle = `rgba(0,0,0,${1 - WALL_DARK})`;
+      g.globalCompositeOperation = 'source-over';
+      g.fillRect(r.x, r.y + s, s, wall);
+      const built = b.floors ? Math.round((wall * b.builtFloors) / b.floors) : wall;
+      const floorPx = wall / Math.max(1, b.floors);
+      for (let k = 0; k < b.builtFloors; k++) {
+        const fy = r.y + s + wall - (k + 1) * floorPx;
+        for (let wx = r.x + 3; wx + 4 <= r.x + s - 2; wx += 6) {
+          g.fillStyle = '#cfe3f2';
+          g.fillRect(wx, Math.round(fy + floorPx * 0.25), 3, Math.max(1, Math.round(floorPx * 0.45)));
+        }
+      }
+      if (built < wall) {
+        g.fillStyle = BLUEPRINT;
+        g.fillRect(r.x, r.y + s, s, wall - built);
+        g.strokeStyle = 'rgba(200,225,255,0.8)';
+        g.strokeRect(r.x + 0.5, r.y + s + 0.5, s - 1, wall - built - 1);
+      }
+      g.fillStyle = 'rgba(0,0,0,0.35)'; // 牆腳一條暗線，看得出貼地
+      g.fillRect(r.x, r.y + s + wall - 1, s, 1);
+    }
+    roof(tg, tmp, img, b, s, color);
+    g.drawImage(tmp, 0, 0, s, s, r.x, r.y, s, s);
+    if (b.stage === 'lot') drawTile(g, img, TILE.sign, r.x + s / 2 - T / 2, r.y + s / 2 - T / 2);
+    if (b.stage === 'construction') for (let k = 0; k + T <= s; k += T) drawTile(g, img, TILE.barrier, r.x + k, r.y + s + wall - T);
+  }
+  return { canvas: c, rects };
+}
+
 // 一棟的屋頂畫進 tmp（左上角 s×s）：完成的灰屋頂乘上負責人顏色，透明的邊角維持透明
-function roof(tg: CanvasRenderingContext2D, tmp: HTMLCanvasElement, img: CanvasImageSource, b: Building, s: number, colors: Map<number, string>) {
+function roof(tg: CanvasRenderingContext2D, tmp: HTMLCanvasElement, img: CanvasImageSource, b: Building, s: number, color: string | undefined) {
   if (tmp.width < s) {
     tmp.width = tmp.height = s;
   }
@@ -152,7 +200,6 @@ function roof(tg: CanvasRenderingContext2D, tmp: HTMLCanvasElement, img: CanvasI
   tg.globalCompositeOperation = 'source-over';
   tg.clearRect(0, 0, tmp.width, tmp.height);
   drawNine(tg, img, ROOFS[ROOF_OF[b.stage]], 0, 0, s, s);
-  const color = b.stage === 'done' && b.assignee !== null ? colors.get(b.assignee) : undefined;
   if (!color) return;
   tg.globalCompositeOperation = 'multiply';
   tg.fillStyle = color;
