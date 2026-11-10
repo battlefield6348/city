@@ -16,5 +16,6 @@
 - 所有平面都 `depthTest: false`、靠 `renderOrder` 決定先後，**而且都要 `transparent: true`**：不透明的物件會整批比透明的先畫，renderOrder 管不到（人物曾因此被地面蓋掉）
 - 貼圖一律 `NearestFilter`、不做 mipmap；鏡頭位置用 `snap()` 對齊整數像素
 - 2D 進城（Q）不能在同一個按鍵事件裡進：`CityScene.onKeyDown` 會把同一下 Q 當成回俯瞰。`chooseLanding` 先切 `choose`，下一格 `loop` 才 `enterWalk`
-- 第 1 段 2D 還不能用武器（Tab、左鍵都要鎖游標，準心、武器標籤在 2D 也不顯示）、開車只畫人，見設計文件的分段
+- 車（第 2 段）：`CityScene.pixelCars()` 收車流（含自己開的、停著的、摩托車）、別人開的、自己與別人的警車，`PixelView.drawCars` 用 1×2 格的直式車圖（`grid.ts` 的 `CAR_SPRITES`／`carSprite`，車頭朝上），車頭方向 `snapHeading` 對齊 16 方向；警車用黃車乘紅藍交替的顏色當警燈、燒毀的乘深灰。坐在車裡的人（自己開、別人開、當乘客）不畫人
+- 第 3 段前 2D 還不能用武器（Tab、左鍵都要鎖游標，準心、武器標籤在 2D 也不顯示），見設計文件的分段
 - 用 swiftshader 測兩個視窗時，先把 A 切成 2D 再開 B：兩個 3D 一起跑，載入畫面會卡住不消失

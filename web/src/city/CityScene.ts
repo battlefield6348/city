@@ -7,7 +7,7 @@ import { mountainLanding, leisureFor, canInteractLeisure, insideBox, leisureAt, 
 import { LeisureModel } from './leisureModel';
 import { grenadeLaunch, grenadePower } from './grenadeCharge';
 import { SkyBodies } from './skyBodies';
-import { PixelView, type PixelChar } from './pixel/PixelView';
+import { PixelView, type PixelCar, type PixelChar } from './pixel/PixelView';
 import { buildingAt } from './pixel/grid';
 import { bambooGeometry } from './vegetation';
 import * as THREE from 'three';
@@ -10390,11 +10390,29 @@ export class CityScene {
     this.pixel?.resize(w, h);
   }
 
-  // 2D 要畫的人：自己（走路中、活著）與城裡的每個人；第 1 段開車的人也畫成人（車在第 2 段）
+  // 2D 要畫的人：自己（走路中、活著）與城裡的每個人；坐在車裡的（自己開、別人開、當乘客）不畫，畫車（pixelCars）
   private pixelChars(): PixelChar[] {
     const list: PixelChar[] = [];
-    if (this.mode === 'walk' && this.dead === null && !this.flight) list.push({ id: -1, x: this.eye.x, z: this.eye.z, avatar: this.avatarName });
-    for (const [id, p] of this.peers) list.push({ id, x: p.shown.x, z: p.shown.z, avatar: p.rigName });
+    if (this.mode === 'walk' && this.dead === null && !this.flight && !this.inCar) list.push({ id: -1, x: this.eye.x, z: this.eye.z, avatar: this.avatarName });
+    for (const [id, p] of this.peers) if (p.state.mode !== 'drive' && p.state.mode !== 'carride') list.push({ id, x: p.shown.x, z: p.shown.z, avatar: p.rigName });
+    return list;
+  }
+
+  // 2D 要畫的車（S121 第 2 段）：車流（含自己開的、停著的）、別人開的、自己的與別人的警車
+  private pixelCars(): PixelCar[] {
+    const list: PixelCar[] = [];
+    const tr = this.traffic?.state;
+    if (tr) tr.cars.forEach((c, i) => {
+      const p = carPose(tr, c);
+      list.push({ id: `t${c.id ?? `i${i}`}`, x: p.x, z: p.z, heading: p.heading, variant: c.variant, kind: c.variant === MOTO_VARIANT ? 'moto' : 'car', burnt: c.burnt });
+    });
+    for (const [id, p] of this.peers) {
+      if (p.state.mode !== 'drive') continue;
+      const variant = p.car?.variant ?? p.state.variant;
+      list.push({ id: `d${id}`, x: p.shown.x, z: p.shown.z, heading: p.shown.heading, variant, kind: variant === MOTO_VARIANT ? 'moto' : 'car' });
+    }
+    for (const c of this.police.cruisers) list.push({ id: `p${c.id}`, x: c.state.x, z: c.state.z, heading: c.state.heading, variant: 0, kind: 'police', burnt: c.burnt });
+    this.peerCruisers().forEach((c, i) => list.push({ id: `q${i}`, ...c, variant: 0, kind: 'police' }));
     return list;
   }
 
@@ -10495,7 +10513,7 @@ export class CityScene {
     this.skyBodies.update(this.camera, this.clockMinute(), seasonEnv(this.seasonNow()).daylight!, this.atm.night, Math.max(this.weather.rain, this.weather.snow * 0.6), this.timeMix);
     if (this.pixelOn && this.pixel) {
       const follow = this.mode === 'walk' ? this.eye : this.following ? (this.peers.get(this.following.id)?.shown ?? null) : null;
-      this.pixel.frame(dt, this.pixelChars(), follow, this.mode === 'walk', this.nightShown);
+      this.pixel.frame(dt, this.pixelChars(), this.pixelCars(), follow, this.mode === 'walk', this.nightShown);
       this.renderer.render(this.pixel.scene, this.pixel.camera);
       this.labels.render(this.scene, this.pixel.camera); // 招牌、名字、泡泡、標記照樣用 CSS2D，換鏡頭投影
     } else {

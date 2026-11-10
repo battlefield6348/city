@@ -64,3 +64,17 @@ export function buildingAt(list: Building[], x: number, z: number, skip?: Set<st
 export function shadowPx(floors: number) {
   return Math.min(floors, 8) * 2;
 }
+
+// 車（第 2 段）：素材裡 1×2 格、從上面看、車頭朝上的四款（上半格、下半格是同一欄上下兩列）
+export const CAR_SPRITES = { yellowA: 395, redA: 449, yellowB: 398, redB: 452 } as const;
+// 3D 的車款（drive.ts 的 CAR_MODELS 順序：sedan、taxi、suv、van、hatchback-sports、police、delivery、supercar）對應到哪一款；摩托車另外畫
+const BY_VARIANT = [CAR_SPRITES.redA, CAR_SPRITES.yellowA, CAR_SPRITES.redB, CAR_SPRITES.yellowB, CAR_SPRITES.redA, CAR_SPRITES.yellowB, CAR_SPRITES.yellowB, CAR_SPRITES.redB];
+export function carSprite(variant: number): number {
+  return BY_VARIANT[((variant % BY_VARIANT.length) + BY_VARIANT.length) % BY_VARIANT.length]!;
+}
+
+/** 車頭方向對齊到 steps 個方向（像素圖任意角度旋轉會糊，16 方向轉彎還算順）。heading 同 3D：0 朝 +z（畫面下方）。 */
+export function snapHeading(heading: number, steps = 16) {
+  const k = (Math.PI * 2) / steps;
+  return Math.round(heading / k) * k;
+}

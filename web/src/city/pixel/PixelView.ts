@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Building, CityLayout } from '../layout';
 import { AVATARS, type Avatar } from '../avatars';
 import { bakeBuildings, bakeGlow, bakeGround, type BakeArea, type RoofLook } from './bake';
-import { PX, SHEET, WALK_MIN_ZOOM, ZOOMS, charTile, facing, snap, stepZoom, type Facing } from './grid';
+import { PX, SHEET, WALK_MIN_ZOOM, ZOOMS, carSprite, charTile, facing, snap, snapHeading, stepZoom, type Facing } from './grid';
 
 const SHEET_URL = '/sprites/kenney-rpg-urban/tilemap_packed.png';
 const FOLLOW_TAU = 0.03; // 鏡頭跟人的平滑（秒）：約 0.1 秒內追上，不會拖著跑
@@ -10,6 +10,14 @@ const WALK_FPS = 6;
 
 /** 2D 要畫的一個人：自己是 −1。 */
 export interface PixelChar { id: number; x: number; z: number; avatar: Avatar | null }
+
+/** 2D 要畫的一台車（第 2 段）：車流、自己開的、別人開的、警車。heading 同 3D（0 朝 +z）。 */
+export interface PixelCar { id: string; x: number; z: number; heading: number; variant: number; kind: 'car' | 'moto' | 'police'; burnt?: boolean }
+
+// 畫出來的大小（世界單位，寬 × 長）：比 3D 車身（0.6 × 1.2）大一點才看得清楚，一條車道（1.5）還放得下
+// shortcut: 0.75 倍不是整數倍，像素會有一點不均勻；要完全銳利就得畫 12×24 的專用車圖
+const CAR_SIZE = { car: [0.75, 1.5], police: [0.75, 1.5], moto: [0.4, 0.8] } as const;
+const POLICE_BLINK = 4; // 警燈每秒換色幾次
 
 interface CharView { mesh: THREE.Mesh; tex: THREE.Texture; face: Facing; last: { x: number; z: number }; walkT: number }
 type Slot = 'ground' | 'roofs' | 'glow';
@@ -54,6 +62,7 @@ export class PixelView {
   private roads = '';
   private bakeSeq = 0;
   private chars = new Map<number, CharView>();
+  private cars = new Map<string, { mesh: THREE.Mesh; tex: THREE.Texture; sprite: number }>();
   private hover = new THREE.LineLoop(
     new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 0, -0.5), new THREE.Vector3(0.5, 0, 0.5), new THREE.Vector3(-0.5, 0, 0.5)]),
     new THREE.LineBasicMaterial({ color: '#ffffff', depthTest: false })
@@ -62,7 +71,7 @@ export class PixelView {
   constructor() {
     this.scene.background = new THREE.Color('#5fb38f');
     this.camera.up.set(0, 0, -1);
-    this.hover.renderOrder = 3;
+    this.hover.renderOrder = 5;
     this.hover.visible = false;
     this.scene.add(this.hover);
     this.ready = new Promise((resolve, reject) => {
@@ -132,7 +141,7 @@ export class PixelView {
   }
 
   /** 每格：鏡頭跟著 follow（null 是自由平移）、夜色、人物。 */
-  frame(dt: number, chars: PixelChar[], follow: { x: number; z: number } | null, walking: boolean, night: number) {
+  frame(dt: number, chars: PixelChar[], cars: PixelCar[], follow: { x: number; z: number } | null, walking: boolean, night: number) {
     if (walking && this.zoom < WALK_MIN_ZOOM) this.zoom = WALK_MIN_ZOOM;
     if (follow) {
       const k = 1 - Math.exp(-dt / FOLLOW_TAU);
@@ -142,7 +151,10 @@ export class PixelView {
     const tone = 1 - 0.55 * night;
     for (const m of [this.ground, this.roofs]) (m?.material as THREE.MeshBasicMaterial | undefined)?.color.setRGB(tone, tone, Math.min(1, tone * 1.08));
     if (this.glow) (this.glow.material as THREE.MeshBasicMaterial).opacity = night;
-    if (this.sheet) this.drawChars(dt, chars);
+    if (this.sheet) {
+      this.drawCars(cars);
+      this.drawChars(dt, chars);
+    }
     const k = PX * this.zoom;
     const hw = this.size.w / 2 / k;
     const hh = this.size.h / 2 / k;
@@ -153,6 +165,39 @@ export class PixelView {
     this.camera.position.set(cx, 100, cz);
     this.camera.lookAt(cx, 0, cz);
     this.camera.updateMatrixWorld();
+  }
+
+  private drawCars(list: PixelCar[]) {
+    const sheet = this.sheet!;
+    const seen = new Set<string>();
+    const blink = Math.floor((performance.now() / 1000) * POLICE_BLINK) % 2;
+    for (const c of list) {
+      seen.add(c.id);
+      const sprite = carSprite(c.kind === 'police' ? 3 : c.variant);
+      let v = this.cars.get(c.id);
+      if (!v || v.sprite !== sprite) {
+        if (v) dropMesh(v.mesh);
+        const tex = pixelTexture(sheet);
+        tex.repeat.set(SHEET.tile / sheet.width, (SHEET.tile * 2) / sheet.height);
+        tex.offset.set(((sprite % SHEET.cols) * SHEET.tile) / sheet.width, 1 - ((Math.floor(sprite / SHEET.cols) + 2) * SHEET.tile) / sheet.height);
+        v = { mesh: flat(3, tex, { alphaTest: 0.5 }), tex, sprite };
+        this.scene.add(v.mesh);
+        this.cars.set(c.id, v);
+      }
+      const [w, len] = CAR_SIZE[c.kind];
+      v.mesh.scale.set(w, 1, len);
+      v.mesh.rotation.y = snapHeading(c.heading) + Math.PI; // 圖的車頭朝上（−z），heading 0 朝 +z
+      v.mesh.position.set(c.x, 0, c.z);
+      const color = (v.mesh.material as THREE.MeshBasicMaterial).color;
+      if (c.burnt) color.set('#3a3a3a');
+      else if (c.kind === 'police') color.set(blink ? '#ff8f8f' : '#8fa8ff');
+      else color.set('#ffffff');
+    }
+    for (const [id, v] of this.cars) {
+      if (seen.has(id)) continue;
+      dropMesh(v.mesh);
+      this.cars.delete(id);
+    }
   }
 
   private drawChars(dt: number, list: PixelChar[]) {
@@ -193,8 +238,9 @@ export class PixelView {
 
   dispose() {
     this.bakeSeq++;
-    for (const v of this.chars.values()) dropMesh(v.mesh);
+    for (const v of [...this.chars.values(), ...this.cars.values()]) dropMesh(v.mesh);
     this.chars.clear();
+    this.cars.clear();
     for (const slot of ['ground', 'roofs', 'glow'] as const) {
       const m = this[slot];
       if (m) dropMesh(m);

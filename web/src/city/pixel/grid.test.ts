@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Building } from '../layout';
-import { buildingAt, charTile, facing, shadowPx, snap, stepZoom, ROOFS, ROOF_OF, PX } from './grid';
+import { buildingAt, carSprite, snapHeading, CAR_SPRITES, charTile, facing, shadowPx, snap, stepZoom, ROOFS, ROOF_OF, PX } from './grid';
 
 const b = (key: string, x: number, z: number, size = 2): Building => ({
   key, x, z, size, summary: '', type: 'task', status: 'todo', stage: 'lot', districtKey: null, floors: 0, builtFloors: 0, assignee: null
@@ -74,5 +74,21 @@ describe('shadowPx', () => {
     expect(shadowPx(0)).toBe(0);
     expect(shadowPx(3)).toBe(6);
     expect(shadowPx(50)).toBe(16);
+  });
+});
+
+describe('carSprite', () => {
+  it('計程車是黃的、其他車款也都有圖', () => {
+    expect(carSprite(1)).toBe(CAR_SPRITES.yellowA);
+    for (let v = 0; v < 8; v++) expect(Object.values(CAR_SPRITES)).toContain(carSprite(v));
+  });
+  it('超出範圍的車款循環', () => expect(carSprite(9)).toBe(carSprite(1)));
+});
+
+describe('snapHeading', () => {
+  it('對齊到 16 方向', () => {
+    expect(snapHeading(0.1)).toBe(0);
+    expect(snapHeading(Math.PI / 2 + 0.05)).toBeCloseTo(Math.PI / 2);
+    expect(snapHeading(0.3)).toBeCloseTo(Math.PI / 8);
   });
 });
