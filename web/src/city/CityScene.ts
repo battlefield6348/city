@@ -56,7 +56,7 @@ import { flickerCandles, lightCandles, makeChurch, type ChurchModel } from './ch
 import { GATES, gatesOf, startLap, stepLap, type Gate, type Lap } from './race';
 import { TRACK_ROAD_W, type TrackKind } from './raceTrack';
 import { inPolygon, roadDist, siteToWorld, underLowDeck } from './suburbs';
-import { CAR_GAP as TRAIN_GAP, CAR_LEN as TRAIN_CAR, CARS as TRAIN_CARS, doorsOpen, FLOOR, PLAT_IN, PLAT_OUT, PLATFORM_LEN, mountainBranch, railFor, railPose, RAIL_Y, type Rail, STAIR_OUT, type Station, stationFloor, TRAIN_LEN as TRAIN_LEN_ALL, trainOver, trainsAt, UNDER_Y } from './rail';
+import { CAR_GAP as TRAIN_GAP, CAR_LEN as TRAIN_CAR, CARS as TRAIN_CARS, doorsOpen, FLOOR, PLAT_IN, PLAT_OUT, PLATFORM_LEN, mountainBranch, railFor, railPose, RAIL_Y, type Rail, STAIR_OUT, type Station, stationFloor, TRAIN_LEN as TRAIN_LEN_ALL, trainOver, trainsAt, TRANSFER_GAP, UNDER_Y } from './rail';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SACRED_SPOTS, spotPath } from './sacredSpots';
 import { npcGreeting, npcPlacement, npcReaction, type NpcEvent } from './npcs';
@@ -4986,14 +4986,21 @@ export class CityScene {
   // 轉乘站（S125）：按 E 換到另一條線的月台（兩站同方向、只差在 side，站座標 a 一樣）；不在轉乘站的月台回 false
   private transferLine() {
     const w = this.railWalk;
-    const here = w?.kind === 'station' ? this.activeRail?.stations[w.st] : null;
-    if (!w || w.kind !== 'station' || !here?.transfer) return false;
-    const other = this.railLine === 'branch' ? this.rail : this.branch;
-    const i = other?.stations.findIndex((st) => st.transfer && st.name === here.name) ?? -1;
-    if (!other || i < 0) return false;
-    this.railLine = other === this.branch ? 'branch' : 'ring';
-    this.railWalk = { kind: 'station', st: i, a: w.a, b: PLAT_IN + PLAYER_RADIUS + 0.05 };
+    const p = this.transferPartner();
+    if (!w || w.kind !== 'station' || !p) return false;
+    this.railLine = p.rail === this.branch ? 'branch' : 'ring';
+    this.railWalk = { kind: 'station', st: p.i, a: w.a, b: PLAT_IN + PLAYER_RADIUS + 0.05 };
     return true;
+  }
+
+  // 站在轉乘站時，另一條線的那一站（同名、也標了 transfer）；不在轉乘站是 null
+  private transferPartner(): { rail: Rail; i: number; st: Station } | null {
+    const w = this.railWalk;
+    const here = w?.kind === 'station' ? this.activeRail?.stations[w.st] : null;
+    if (!here?.transfer) return null;
+    const rail = this.railLine === 'branch' ? this.rail : this.branch;
+    const i = rail?.stations.findIndex((st) => st.transfer && st.name === here.name) ?? -1;
+    return rail && i >= 0 ? { rail, i, st: rail.stations[i]! } : null;
   }
 
   // 在月台：車門開著就上車（站到最近的車門裡面），沒車就出站回樓梯口；在車廂：停站開門就在這站下車
@@ -9408,8 +9415,11 @@ export class CityScene {
       if (this.eye.y - EYE_HEIGHT < st.floor - 0.1 && onBed(w.a, w.b) && trainOver(r, st.s + w.a, now, R)) return this.die('hit', { by: null, how: 'train' });
       // 月台邊往列車那段：開著的門附近才走得過去（站座標 a ↔ 列車座標 TRAIN_LEN_ALL / 2 − a）
       const door = (a: number) => (k === null ? null : TRAIN_LEN_ALL / 2 - this.nearestDoor(TRAIN_LEN_ALL / 2 - a));
+      // 轉乘站（S125）：另一條線的月台、樓梯也走得到（站座標 a 一樣、b 鏡射），不然中間有空氣牆（使用者回報）
+      const partner = this.transferPartner();
+      const across = (a: number, b: number) => (partner ? stationFloor(partner.st, a, TRANSFER_GAP - b, R) : null);
       const floorAt = (a: number, b: number) => {
-        const f = stationFloor(st, a, b, R);
+        const f = stationFloor(st, a, b, R) ?? across(a, b);
         if (f !== null) return f;
         const d = door(a);
         if (b >= 0.3 && b < PLAT_IN + R && d !== null && Math.abs(a - d) <= DOOR_SNAP) return st.floor;
@@ -9436,6 +9446,12 @@ export class CityScene {
       if (w.b < PLAT_IN + R && !low) {
         const d = door(w.a)!;
         w.a = d + Math.max(-snap, Math.min(snap, w.a - d)); // 順著對準門口
+      }
+      if (partner && stationFloor(st, w.a, w.b, R) === null && across(w.a, w.b) !== null) {
+        // 走到另一條線那邊了：換成那一站（之後月台邊、車門都照那條線）
+        this.railLine = partner.rail === this.branch ? 'branch' : 'ring';
+        this.railWalk = { kind: 'station', st: partner.i, a: w.a, b: TRANSFER_GAP - w.b };
+        return this.walkRail(0);
       }
       const p = this.stationPoint(st, w.a, w.b);
       if (w.a > st.foot + 0.45) {
