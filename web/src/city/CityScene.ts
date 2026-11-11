@@ -25,7 +25,7 @@ import { DOOR_DIR, FLOOR_HEIGHT, MODELS, STACKS, doorSide, pickModel, type Kit a
 import { lampPosts, LOT_PAD, ROAD, ROADSIDE, type Building, type CityLayout, type District, type SignalPost } from './layout';
 import { AVATARS, avatarModelUrl, type Avatar } from './avatars';
 import { addCar, carPose, carUnder, createTraffic, LANE_OFFSET, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
-import { CAR_HALF_LEN, CAR_HALF_W, CAR_MODELS, CAR_RADIUS, carBox, carExtent, drive, handlingOf, KILL_SPEED, knock, lean, MOTO, rammed, MOTO_VARIANT, AE86_VARIANT, NSR_VARIANT, isMotorcycle, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, touchesCar, type DriveState, type Pose, type Slide } from './drive';
+import { CAR_HALF_LEN, CAR_HALF_W, CAR_MODELS, CAR_RADIUS, carBox, carExtent, drive, handlingOf, KILL_SPEED, knock, lean, MOTO, rammed, MOTO_VARIANT, AE86_VARIANT, NSR_VARIANT, isMotorcycle, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, touchesCar, type DriveInput, type DriveState, type Handling, type Pose, type Slide } from './drive';
 import { BIKE_RESPAWN, bikeSpots } from './bikes';
 import { roadTiles, type TileKind } from './roadTiles';
 import { blockers, clearDistance, grow, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, sidewalkSpot, walkBounds, type Box, type Point } from './walk';
@@ -3561,6 +3561,8 @@ export class CityScene {
     if (this.driving) return this.onSuburbRoad() ? undefined : this.getOut(true);
     this.stopAiming();
     const tr = this.traffic?.state;
+    const cop = this.nearCruiser();
+    if (tr && cop) return this.stealCruiser(tr, cop);
     const best = this.nearestCar();
     if (!tr || !best) return;
     if (!best.free) this.crime('carjack'); // 從車流搶車（停著的不算，S56）
@@ -3584,6 +3586,37 @@ export class CityScene {
     this.eye.z = p.z;
     if (this.hovered !== null) this.setHovered(null);
     this.updateWalkBoxes();
+  }
+
+  // 警察都下車了（或倒了）、沒被炸爛的警車，ENTER_RANGE 內而且比最近的一般車還近（2026-11-11 使用者要求：警察下車後警車開得走）
+  private nearCruiser(): Cruiser | null {
+    const tr = this.traffic?.state;
+    const near = this.nearestCar();
+    const nearDist = near && tr ? Math.hypot(carPose(tr, near).x - this.eye.x, carPose(tr, near).z - this.eye.z) : ENTER_RANGE;
+    let best: Cruiser | null = null;
+    let bestDist = nearDist;
+    for (const c of this.police.cruisers) {
+      if (c.burnt || this.police.cops.some((p) => p.car === c.id && p.state === 'aboard')) continue;
+      const dist = Math.hypot(c.state.x - this.eye.x, c.state.z - this.eye.z);
+      if (dist < bestDist) [best, bestDist] = [c, dist];
+    }
+    return best;
+  }
+
+  // 開走警車：從追捕名單拿掉、變成一台自己開的車流警車；下了車的警察留著徒步追（車不見了 copThink 當成車爛了）。
+  // 不是主機時用負的編號（不跟主機的撞號），主機找不到那台、take 事件不理；下車照一般停車事件請主機停一台
+  private stealCruiser(tr: Traffic, c: Cruiser) {
+    const P = this.police;
+    P.cruisers = P.cruisers.filter((x) => x !== c);
+    P.gone.delete(c.id);
+    P.goals.delete(c.id);
+    this.dropCruiserView(c.id);
+    const pose = { x: c.state.x, z: c.state.z, heading: c.state.heading };
+    const car: Car = { id: this.trafficHost ? tr.nextId++ : -1 - P.nextId++, lane: 0, s: 0, turn: null, variant: POLICE_VARIANT, free: pose };
+    tr.cars.push(car);
+    this.redrawCars();
+    this.crime('carjack');
+    this.takeCar(tr, car, pose);
   }
 
   // 離人最近、ENTER_RANGE 內的車（開著的、停著的都算）
@@ -3610,7 +3643,7 @@ export class CityScene {
       const cleaning = this.cleanHint();
       const rw = this.railWalk;
       const t = rw?.kind === 'train' ? trainsAt(this.activeRail!, Date.now() / 1000)[rw.k] : null;
-      hint = rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() ? 'enter' : this.nearStation() ? 'station' : null);
+      hint = rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() ? 'enter' : this.nearStation() ? 'station' : null);
     }
     if (hint === this.carHint) return;
     this.carHint = hint;
@@ -3746,6 +3779,26 @@ export class CityScene {
   }
 
   // 每格開車：W／S 油門與煞車倒車、A／D 轉向、空白鍵手煞車；鏡頭在車後上方跟著車頭轉（側滑時往行進方向偏），被建築擋住就拉近
+  // 車子走一小步的物理（自己開的車、追人的警車共用，2026-11-11 使用者要求警車跟我們同一套）：
+  // 擋車的方框（高架上不吃底下的、地下道分層）、車頭方向的坡度、推回能開的路面（scrape）、郊外地面限速
+  private carStep(before: DriveState, input: DriveInput, dt: number, level: number, under: boolean, poses: Pose[], handling: Handling) {
+    // 地下道（S35）：上層擋洞口、下層擋路口下面兩側
+    // 在高架、匝道上（腳下是架高的路面，同 keep 的 raised）底下的建築、路燈、橋墩都不擋（邊緣由 keepOnRoad 管；
+    // 只看 onDeck 的話匝道爬到 DECK_LEVEL 前會被自己底下的橋墩擋住，2026-11-03 使用者回報交流道上不去）
+    const boxes = this.onDeck(level, before) || (level > RAISED && this.highway && highwayHeight(this.highway, before, level) != null) ? [] : this.unders.length ? [...this.driveBoxes, ...(under ? this.underWalls.under : this.underWalls.surface)] : this.driveBoxes;
+    // 車頭方向的坡度（S125：爬山要變慢、下坡變快），照腳下這層的路面前後各量 GRADE_PROBE
+    const fx = Math.sin(before.heading);
+    const fz = Math.cos(before.heading);
+    const ahead = this.groundAt({ x: before.x + fx * GRADE_PROBE, z: before.z + fz * GRADE_PROBE }, level);
+    const behind = this.groundAt({ x: before.x - fx * GRADE_PROBE, z: before.z - fz * GRADE_PROBE }, level);
+    const { hit, impact, ...state } = drive(before, { ...input, grade: (ahead - behind) / (2 * GRADE_PROBE) }, dt, boxes, this.walkArea!, poses, handling);
+    // 高架（S35）、郊區公路（S38）：開出能開的地方就推回路面，車頭順著護欄轉、只扣掉撞進去的速度（scrape）
+    if (this.highway || this.suburbs) Object.assign(state, scrape(state, this.keep(state, handling.body.w, false, level, before)));
+    const cap = this.suburbs?.plazas.some((z) => pyramidSandAt(z, state)) ? 3 : this.suburbs && !this.paved(state, level) && GROUND_FX[this.wheelGround(state) ?? 'gravel'].speed;
+    if (cap && Math.abs(state.speed) > cap) state.speed = Math.sign(state.speed) * Math.max(cap, Math.abs(state.speed) - GRASS_DRAG * dt);
+    return { hit, impact, state };
+  }
+
   private driveCar(dt: number) {
     const d = this.driving!;
     const tr = this.traffic!.state;
@@ -3783,23 +3836,8 @@ export class CityScene {
     const hitFrom = d.state;
     for (let i = 0; i < steps; i++) {
       const before = d.state;
-      // 地下道（S35）：上層擋洞口、下層擋路口下面兩側
-      // 在高架、匝道上（腳下是架高的路面，同 keep 的 raised）底下的建築、路燈、橋墩都不擋（邊緣由 keepOnRoad 管；
-      // 只看 onDeck 的話匝道爬到 DECK_LEVEL 前會被自己底下的橋墩擋住，2026-11-03 使用者回報交流道上不去）
-      const boxes = this.onDeck(level, before) || (level > RAISED && this.highway && highwayHeight(this.highway, before, level) != null) ? [] : this.unders.length ? [...this.driveBoxes, ...(d.under ? this.underWalls.under : this.underWalls.surface)] : this.driveBoxes;
-      // 車頭方向的坡度（S125：爬山要變慢、下坡變快），照腳下這層的路面前後各量 GRADE_PROBE
-      const fx = Math.sin(before.heading);
-      const fz = Math.cos(before.heading);
-      const ahead = this.groundAt({ x: before.x + fx * GRADE_PROBE, z: before.z + fz * GRADE_PROBE }, level);
-      const behind = this.groundAt({ x: before.x - fx * GRADE_PROBE, z: before.z - fz * GRADE_PROBE }, level);
-      const { hit, impact, ...state } = drive(before, { ...input, grade: (ahead - behind) / (2 * GRADE_PROBE) }, dt / steps, boxes, this.walkArea!, poses, handling);
+      const { hit, impact, state } = this.carStep(before, input, dt / steps, level, !!d.under, poses, handling);
       bump = Math.max(bump, impact);
-      // 高架（S35）、郊區公路（S38）：開出能開的地方就推回路面，車頭順著護欄轉、只扣掉撞進去的速度（scrape）
-      if (this.highway || this.suburbs) {
-        Object.assign(state, scrape(state, this.keep(state, handling.body.w, false, level, before)));
-      }
-      const cap = this.suburbs?.plazas.some((z) => pyramidSandAt(z, state)) ? 3 : this.suburbs && !this.paved(state, level) && GROUND_FX[this.wheelGround(state) ?? 'gravel'].speed;
-      if (cap && Math.abs(state.speed) > cap) state.speed = Math.sign(state.speed) * Math.max(cap, Math.abs(state.speed) - (GRASS_DRAG * dt) / steps);
       d.state = state;
       if (this.highway) level = this.groundAt(state, level);
       // 開進坑道就是下層，在路口那格維持原本的層，離開就回地面
@@ -6109,6 +6147,16 @@ export class CityScene {
       const d = Math.min(wall?.distance ?? Infinity, ground ?? Infinity, HELI_ROCKET_RANGE);
       to = origin.clone().addScaledVector(direction, d);
     }
+    // 從機身飛到目標的路上碰到建築就炸在牆上（使用者回報 2D 瞄哪打哪、穿牆；3D 準心射線起點是鏡頭不是機身，一樣會漏）
+    const dir = to.clone().sub(from);
+    const len = dir.length();
+    if (len > 1e-6) {
+      this.raycaster.set(from, dir.divideScalar(len));
+      this.raycaster.far = len;
+      const block = this.raycaster.intersectObjects(this.layers.filter((l) => l.pickable).map((l) => l.mesh), false)[0];
+      this.raycaster.far = Infinity;
+      if (block) to = block.point.clone();
+    }
     this.crime('gunfire'); // 在城裡開火照樣被通緝
     this.launch(from, to);
   }
@@ -8233,11 +8281,14 @@ export class CityScene {
       const me = myCar ? others.push(myCar) - 1 : -1;
       const before = { x: s.x, z: s.z };
       // 切成小步（同自己開車）：低 FPS 一步 0.1 秒、全速走 0.74，會穿過細的桿子
+      // 物理同自己開車（carStep：坡度、草地限速、推回路面）；警車只在地面那層
       let r = { ...s, hit: null as number | null };
+      let level = this.groundAt(s, 0);
       for (let i = 0, n = Math.ceil(dt / DRIVE_STEP); i < n; i++) {
-        const st = drive(r, input, dt / n, this.driveBoxes, this.walkArea, others, POLICE_CAR);
-        r = { x: st.x, z: st.z, heading: st.heading, speed: st.speed, slip: st.slip, hit: st.hit };
-        if (st.hit !== null) break;
+        const { hit, state: st } = this.carStep(r, input, dt / n, level, false, others, POLICE_CAR);
+        r = { x: st.x, z: st.z, heading: st.heading, speed: st.speed, slip: st.slip, hit };
+        level = this.groundAt(st, level);
+        if (hit !== null) break;
       }
       c.state = { x: r.x, z: r.z, heading: r.heading, speed: r.speed, slip: r.slip };
       Object.assign(c, updateStuck(c, input, Math.hypot(r.x - before.x, r.z - before.z), dt));
