@@ -9,6 +9,7 @@ import { SPRINT_TYPES, type Sprint } from '@/api/sprints';
 import { avatarOf } from '@/city/avatars';
 import { parseClock } from '@/city/atmosphere';
 import { parseSeason } from '@/city/season';
+import { KAIJU_HP, kaijuClock } from '@/city/kaiju';
 import { PLAY } from '@/play';
 import { colorOf } from '@/city/userColors';
 import CityChat, { type ChatLine } from '@/city/CityChat.vue';
@@ -48,6 +49,7 @@ import { layoutCity, type Building } from '@/city/layout';
 import { IDLE_EVERY, parseChat, parsePeer, parsePing, type Ping, type PingKind, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
 import { parseSnacks } from '@/city/snacks';
 import { parsePolice, parsePoliceHits, type PoliceHit } from '@/city/police';
+import { parseArmy, type ArmyWire } from '@/city/army';
 import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, MAG, parseHits, parseTires, parseBooms, parseShots, type ShotWire, WHEEL_SLOTS, wheelAngle, type Gun, type Hit, type Weapon, isGun, WEAPON_LABELS } from '@/city/combat';
 import { myTasks } from '@/city/phone';
 import type { TrafficEvent, TrafficWire } from '@/city/trafficSync';
@@ -175,6 +177,7 @@ const carHint = ref<CarHint>(null);
 const DRIVE_HINT_MS = 5000;
 const driveHintShown = ref(false);
 const wanted = ref({ stars: 0, evading: false }); // 通緝（S56）
+const kaiju = ref<{ left: number; hp: number; mine: boolean; name: string; energy: number } | null>(null); // 城裡的怪獸（S126）：倒數、血條
 const speedoShown = ref(false); // 時速表（S54）在右下角時聊天往上讓開
 let driveHintTimer: ReturnType<typeof setTimeout> | undefined;
 // 開車、開直升機、坐直升機都是在載具上（藏血條與槍）；按鍵說明只在剛上去時顯示一陣子
@@ -326,7 +329,9 @@ onMounted(async () => {
     },
     tower: (h) => (towerHint.value = h),
     follow: (id) => (followId.value = id),
-    wanted: (stars, evading) => (wanted.value = { stars, evading })
+    wanted: (stars, evading) => (wanted.value = { stars, evading }),
+    kaiju: (s) => (kaiju.value = s),
+    kaijuBusy: () => message.warning('已經有人變身成怪獸了，同時只能一隻')
   });
   if (import.meta.env.DEV) (window as unknown as { __city: CityScene }).__city = scene.value;
   scene.value.setTheme(theme.isDark);
@@ -750,6 +755,7 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   scene.value?.setPeer(e.from, people.nameOf(e.user), s.avatar ?? avatarOf({ id: e.user, avatar: null }), s);
   // 追他的警察（S56-4）：沒帶 po 就收掉
   scene.value?.setPeerPolice(e.from, parsePolice((e.data as { po?: unknown }).po));
+  scene.value?.setPeerArmy(e.from, parseArmy((e.data as { ar?: unknown }).ar)); // 別人變身怪獸時打他的軍隊（S126）
   // 主機的車流照著校正；別人的搶車、撞車、停車由主機算（scene 裡都會再驗）。主機換了馬上告訴場景，不等下一次送
   const d = e.data as { t?: unknown; e?: unknown };
   const { host, me } = trafficHost();
@@ -842,6 +848,7 @@ const presence = !PLAY ? undefined : setInterval(() => {
     rs?: ReturnType<typeof sc.residentSnapshot>;
     gc?: ReturnType<typeof sc.gossipSnapshot>;
     po?: ReturnType<typeof sc.policeSnapshot>;
+    ar?: ArmyWire;
     lm?: ReturnType<typeof packLamps>;
     lp?: string;
     cd?: ReturnType<typeof packCandles>;
@@ -859,6 +866,8 @@ const presence = !PLAY ? undefined : setInterval(() => {
   // 追自己的警察（S56-4）：別人照著畫
   const po = sc.policeSnapshot();
   if (po) state.po = po;
+  const ar = sc.armySnapshot(); // 變身怪獸時打自己的軍隊（S126）
+  if (ar) state.ar = ar;
   pending.push(...sc.takeTrafficEvents());
   if (pending.length) state.e = pending.slice(0, MAX_EVENTS);
   pendingHits.push(...sc.takeHits());
@@ -975,6 +984,12 @@ onBeforeUnmount(offChange);
           <div v-if="lapTimer.last !== null">上一圈 {{ lapTime(lapTimer.last) }}</div>
           <div v-if="lapTimer.best !== null">最佳 {{ lapTime(lapTimer.best) }}</div>
         </div>
+        <div v-if="kaiju && cityMode === 'walk'" class="kaiju-timer" role="timer" aria-label="怪獸剩下時間與血量" data-testid="city-kaiju">
+          <div class="kaiju-title">{{ kaiju.mine ? '怪獸模式' : `${kaiju.name} 變成怪獸了！` }} · {{ kaijuClock(kaiju.left) }}</div>
+          <div class="kaiju-hp" role="meter" aria-label="怪獸血量" :aria-valuenow="Math.round(kaiju.hp)" aria-valuemin="0" :aria-valuemax="KAIJU_HP"><span :style="{ width: `${(kaiju.hp / KAIJU_HP) * 100}%` }" /></div>
+          <div v-if="kaiju.mine" class="kaiju-hp kaiju-energy" role="meter" aria-label="吐息能量" :aria-valuenow="Math.round(kaiju.energy * 100)" aria-valuemin="0" aria-valuemax="100"><span :style="{ width: `${kaiju.energy * 100}%` }" /></div>
+          <div>{{ kaiju.mine ? 'WASD 走 · Shift 跑 · 左鍵按住 吐息（最多 5 秒，放開充能）' : '用槍、火箭筒、手榴彈打牠（爆炸最痛）' }}</div>
+        </div>
         <div v-if="cleaning && cityMode === 'walk' && !dead" class="clean" role="progressbar" aria-label="打掃進度" :aria-valuenow="Math.round(cleaning.progress * 100)" aria-valuemin="0" aria-valuemax="100" data-testid="city-clean">
           <span>{{ !cleaning.tool ? '先找 NPC 領打掃用具' : cleaning.sweeping ? '打掃中…' : `${cleaning.wanted ? '打掃消通緝' : '幫忙打掃'}：還剩 ${cleaning.left} 堆` }}</span>
           <span class="clean-bar"><span :style="{ width: `${cleaning.progress * 100}%` }" /></span>
@@ -1009,7 +1024,7 @@ onBeforeUnmount(offChange);
             <div class="wheel-name">📍 前往這裡</div>
           </div>
         </div>
-        <div v-if="cityMode === 'walk' && !dead && (!piloting || inCar) && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
+        <div v-if="cityMode === 'walk' && !kaiju?.mine && !dead && (!piloting || inCar) && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
           <template v-if="sanctuary">聖地裡武器收起來了</template>
           <template v-else>{{ WEAPON_LABELS[weapon] }}<template v-if="isGun(weapon)"> · {{ reloading ? '換彈匣中…' : ammoText(weapon) }}</template></template>
         </div>
@@ -1207,6 +1222,48 @@ onBeforeUnmount(offChange);
 </template>
 
 <style scoped>
+/* 變身怪獸倒數（S126）：HUD 固定深底白字，同擊殺通知 */
+.kaiju-timer {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border-radius: 8px;
+  background: rgba(20, 10, 0, 0.75);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.kaiju-title {
+  color: #ff9a3c;
+  font-weight: 700;
+}
+.kaiju-hp {
+  width: 320px;
+  max-width: 70vw;
+  height: 10px;
+  margin: 4px 0;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.2);
+  overflow: hidden;
+}
+.kaiju-hp span {
+  display: block;
+  height: 100%;
+  background: #ff5a1f;
+  transition: width 0.2s;
+}
+.kaiju-energy {
+  height: 6px;
+}
+.kaiju-energy span {
+  background: #ffd23c;
+  transition: none;
+}
 .lap-timer {
   position: absolute;
   top: 160px;

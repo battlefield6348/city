@@ -6,6 +6,7 @@ import { AVATARS, type Avatar } from './avatars';
 import { GUNS, type Gun, type HeldKind } from './combat';
 import { parseRite, type Rite, type RiteWire } from './rites';
 import { MAX_STARS } from './wanted';
+import { KAIJU_HP, KAIJU_SECONDS } from './kaiju';
 
 export const AVATAR_POSES = ['idle', 'walk', 'sprint', 'jump', 'die', 'punch', 'shoot', 'fall', 'chute', 'ride', 'pillion'] as const; // ride／pillion（S43）騎摩托車、坐後座，照模式畫、不在線上送
 export type AvatarPose = (typeof AVATAR_POSES)[number];
@@ -39,11 +40,17 @@ export interface PeerState {
   roll: number; // 開飛機時機身傾斜（ro）
   rite: Rite | null; // 正在做的參拜動作（S38，rt；照開始時間自己播）
   stars: number; // 通緝幾顆星（ws；沒送是 0）
+  kaiju: number; // 變身怪獸剩幾秒（S126，kj；0 是沒在變身）
+  breath: { x: number; y: number; z: number } | null; // 變身怪獸噴光束時打到哪（kb）
+  kaijuHp: number; // 變身怪獸剩多少血（kh）
 }
 
 // 線上格式：欄位縮短（每秒約 10 則 × 每個人）
 export interface PeerWire {
   rest?: RestPose;
+  kj?: number; // 變身怪獸剩幾秒（S126，只有走路時送）
+  kb?: [number, number, number]; // 噴光束時的終點
+  kh?: number; // 變身怪獸剩多少血
   m: PeerMode;
   x?: number;
   z?: number;
@@ -110,7 +117,7 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
   if (typeof data !== 'object' || data === null) return null;
   const d = data as Record<string, unknown>;
   const avatar = AVATARS.includes(d.a as Avatar) ? (d.a as Avatar) : null;
-  const base: PeerState = { mode: 'off', x: 0, z: 0, heading: 0, jump: 0, pose: 'idle', variant: 0, avatar: null, hidden: d.bg === 1, speed: 0, gun: null, ride: null, seat: 0, level: null, lights: false, pitch: 0, roll: 0, rite: null, stars: 0 };
+  const base: PeerState = { mode: 'off', x: 0, z: 0, heading: 0, jump: 0, pose: 'idle', variant: 0, avatar: null, hidden: d.bg === 1, speed: 0, gun: null, ride: null, seat: 0, level: null, lights: false, pitch: 0, roll: 0, rite: null, stars: 0, kaiju: 0, breath: null, kaijuHp: 0 };
   if (d.m === 'off') return base;
   if (d.m === 'orbit') return { ...base, mode: 'orbit', avatar };
   if (d.m !== 'walk' && d.m !== 'drive' && d.m !== 'heli' && d.m !== 'ride' && d.m !== 'carride' && d.m !== 'plane' && d.m !== 'planeride') return null;
@@ -121,6 +128,9 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
   const v = d.v;
   return {
     ...(d.m === 'walk' && d.rest === 'soak' ? { rest: d.rest } : {}),
+    kaiju: d.m === 'walk' && finite(d.kj) ? Math.min(Math.max(d.kj, 0), KAIJU_SECONDS) : 0,
+    kaijuHp: d.m === 'walk' && finite(d.kh) ? Math.min(Math.max(d.kh, 0), KAIJU_HP) : 0,
+    breath: d.m === 'walk' && Array.isArray(d.kb) && d.kb.length === 3 && d.kb.every((n) => finite(n) && Math.abs(n) <= MAX_COORD) ? { x: d.kb[0], y: d.kb[1], z: d.kb[2] } : null,
     mode: d.m,
     x: d.x,
     z: d.z,

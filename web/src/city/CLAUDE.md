@@ -216,3 +216,11 @@
 - `CityScene.residentTargets` 包含群眾，hitResident 將負編號轉交景點模型；八卦山不再視為 inSanctuary/refuge，纜車強制不屬聖地。正常聖地與溫泉仍保留保護。
 
 - S122 告示牌指引：牌組上方的 CSS2DObject 僅在步行距離 8 單位內且高度接近時顯示，1 單位內顯示按 E；dropPeople 時移除標記，遠處與俯瞰不顯示。
+
+## S126 秘技變身怪獸與軍隊（設計見 `docs/designs/2026-11-11-city-kaiju.md`）
+
+- `kaiju.ts`（純函式，`kaiju.test.ts`）：秘技 `konami`（上上下下左左右右，鍵間隔 `KONAMI_GAP`）、`KAIJU_SECONDS` 300、高 `KAIJU_HEIGHT`（50 公尺）、走跑速度、鏡頭 `KAIJU_CAM`；血量 `KAIJU_HP` 4000、`kaijuDamage`（各武器倍率：子彈刮痧、狙擊 0.4、爆炸全額、近戰 0）、回血 `KAIJU_REGEN_DELAY`／`KAIJU_REGEN`、倒地 `KAIJU_DEATH`；身體方盒 `KAIJU_BODY`、`rayKaiju`／`kaijuDistance`（射擊、爆炸判定）；吐息能量 `stepEnergy`（滿的最多噴 `BREATH_SECONDS` 5 秒，放開才充、0 到滿 `BREATH_CHARGE` 5 秒，用光要放開）、射程 `BREATH_RANGE`、拆樓間隔 `BREATH_TICK`、終點爆炸 `BREATH_BOOM`
+- `kaijuModel.ts`：Quaternius CC0 T-Rex（`poly-pizza/trex.glb`）放大、頭轉 +z、換色、沿脊椎骨頭掛發光背鰭（`kaijuTemplate`，世界大小換回骨頭縮放）；`makeKaiju`（`cloneSkinned`，背鰭材質每隻一份）、`setKaijuPose`（idle／walk／run／roar／death）、光束 `makeBeam`／`placeBeam`。**不做成哥吉拉**（東寶的角色）：使用者多次要求黑身藍光照哥吉拉的樣子，維持原創配色
+- `army.ts`（純函式，`army.test.ts`）：坦克、士兵、飛彈車、直升機、戰鬥機（`ARMY_SIZE`）`spawnArmy` 在外圍、`stepArmy` 圍上來開火（回傳 `ArmyShot`）、`beamHits`／`blastUnits` 被怪獸打爆、殘骸 `WRECK_KEEP` 後收掉並補；線上 `packArmy`／`parseArmy`（`ar`）。shortcut：地面部隊直線開、穿過建築
+- `holes.ts`：橋面、軌道、高架車站打穿：`patchHoles` 讓材質在著色器裡丟掉破洞圓柱內的像素（只挖離地 0.3 以上），`addHole`／`clearHoles`。shortcut：只是畫面，人車列車照樣走得過去
+- 場景：`startKaiju`（走路、沒在載具時；有別人在變身不行，發 `kaijuBusy`；幾乎同時變身時晚的讓）、`walkKaiju`（不被建築擋、範圍照 `walkArea`、鏡頭在背後，不震鏡頭）、`breathe`（`held` 按著左鍵、能量、光束沿線 `collapse` 倒樓、穿過的路面橋面 `addScar`、終點 `explode`）、`endKaiju`；`kaiju.hp`：`takeHit` 只收玩家的（`cop` 不算），打光播倒地再 `die`；別人的怪獸 `Peer.kaiju`／`beam`，`shoot` 用 `rayKaiju`、`explode` 用 `kaijuDistance`（警察、軍隊的不算）打給他；倒的樓 `collapses.hold` 停在瓦礫，那隻怪獸變回人才長回來；`anyKaiju()` 時通緝作廢、不加星、電車停駛（`railClock` 時間停住）、爆炸留焦坑（`scars`）、高處 `breakDeck` 開洞掉碎塊（`debris`），沒有怪獸了全部清掉；自己變身時警力全出（`stars` 當 `MAX_STARS`），打不痛；軍隊 `army`（自己算）／`peerArmies`（照別人送的畫）、`drawArmy`、`fireArmy`（砲彈飛彈走 `launch(…, police)`），士兵用 `makeCopTemplate(scene, true)`（軍綠、鋼盔），坦克 `tankKit`、戰鬥機 `jetKit`（使用者指定，CC-BY）；2D 時怪獸、軍隊畫在 `aircraftObjs`，光束、焦坑、碎塊進 `renderFx`；線上 `kj`／`kh`／`kb`（`peers.ts`）；HUD 事件 `kaiju`（倒數、血、能量）

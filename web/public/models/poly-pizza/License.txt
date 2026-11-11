@@ -28,3 +28,7 @@
   Source: https://poly.pizza/m/KUjDbhPG3K
   License: CC-BY 3.0 — https://creativecommons.org/licenses/by/3.0/
   Changes: scaled to character size at runtime; placed three copies on the summit.
+- S126 變身怪獸與軍隊：
+  - trex.glb：「T-Rex」by Quaternius — https://poly.pizza/m/UYtneO5FpF（CC0，不用標示作者；放大成 50 公尺的原創怪獸，背上另外加背鰭）
+  - tank.glb：「Tank」by Poly by Google — https://poly.pizza/m/4t0RMXCl_Ud（CC-BY 3.0，使用者指定；原始模型斜放，載入時轉成砲管朝前）
+  - fighter.glb：「Jet」by jeremy — https://poly.pizza/m/6fyLMORhgGK（CC-BY 3.0，使用者指定；戰鬥機）

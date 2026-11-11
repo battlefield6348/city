@@ -1,0 +1,90 @@
+import { describe, expect, it } from 'vitest';
+import { KONAMI, KONAMI_GAP, kaijuClock, kaijuLeft, konami } from './kaiju';
+
+const press = (codes: string[], gap = 0.2) => {
+  const buf = { n: 0, at: 0 };
+  return codes.map((c, i) => konami(buf, c, 1 + i * gap));
+};
+
+describe('konami', () => {
+  it('整串照順序按完才觸發一次', () => {
+    const r = press(KONAMI);
+    expect(r.slice(0, -1).every((x) => !x)).toBe(true);
+    expect(r[r.length - 1]).toBe(true);
+  });
+
+  it('按錯中斷，之後重按一整串還是觸發', () => {
+    const r = press(['ArrowUp', 'ArrowUp', 'ArrowLeft', ...KONAMI]);
+    expect(r.filter(Boolean)).toHaveLength(1);
+    expect(r[r.length - 1]).toBe(true);
+  });
+
+  it('多按一個上（上上上下下…）也算', () => {
+    expect(press(["ArrowUp", ...KONAMI]).pop()).toBe(true);
+  });
+
+  it('兩個鍵隔太久要重來', () => {
+    const buf = { n: 0, at: 0 };
+    KONAMI.slice(0, 4).forEach((c, i) => konami(buf, c, 1 + i * 0.2));
+    let t = 1 + 4 * 0.2 + KONAMI_GAP + 0.1;
+    expect(KONAMI.slice(4).map((c) => konami(buf, c, (t += 0.2))).some(Boolean)).toBe(false);
+  });
+
+  it('觸發後歸零，不會接著一個鍵又觸發', () => {
+    const buf = { n: 0, at: 0 };
+    KONAMI.forEach((c, i) => konami(buf, c, 1 + i * 0.2));
+    expect(konami(buf, 'ArrowRight', 3)).toBe(false);
+  });
+});
+
+describe('倒數', () => {
+  it('剩幾秒、顯示 m:ss', () => {
+    expect(kaijuLeft(10_000, 4_000)).toBe(6);
+    expect(kaijuLeft(10_000, 12_000)).toBe(0);
+    expect(kaijuClock(300)).toBe('5:00');
+    expect(kaijuClock(61.2)).toBe('1:02');
+    expect(kaijuClock(0)).toBe('0:00');
+  });
+});
+
+import { KAIJU_HP, kaijuDamage, kaijuDistance, rayKaiju } from './kaiju';
+
+describe('打怪獸', () => {
+  it('子彈刮痧、爆炸全額、近戰打不到；一個人用步槍要打很久', () => {
+    expect(kaijuDamage('knife', 50)).toBe(0);
+    expect(kaijuDamage('rocket', 100)).toBe(100);
+    const rifleDps = kaijuDamage('rifle', 25) * 10;
+    expect(KAIJU_HP / rifleDps).toBeGreaterThan(120);
+    expect(kaijuDamage('unknown', 10)).toBe(0);
+  });
+
+  it('射線打得到身體、打不到旁邊；朝向會轉', () => {
+    const k = { x: 10, y: 0, z: 0, heading: Math.PI / 2 }; // 頭朝 +x
+    expect(rayKaiju({ x: 10, y: 5, z: -30 }, { x: 0, y: 0, z: 1 }, k)).toBeCloseTo(30 - 2.6, 1);
+    expect(rayKaiju({ x: 10, y: 15, z: -30 }, { x: 0, y: 0, z: 1 }, k)).toBeNull(); // 太高
+    expect(rayKaiju({ x: 30, y: 5, z: -30 }, { x: 0, y: 0, z: 1 }, k)).toBeNull(); // 頭前面 20 外
+    expect(rayKaiju({ x: 15, y: 5, z: -30 }, { x: 0, y: 0, z: 1 }, k)).not.toBeNull(); // 頭那段
+  });
+
+  it('爆炸離身體多遠', () => {
+    const k = { x: 0, y: 0, z: 0, heading: 0 };
+    expect(kaijuDistance({ x: 0, y: 5, z: 0 }, k)).toBe(0);
+    expect(kaijuDistance({ x: 4.6, y: 5, z: 0 }, k)).toBeCloseTo(2, 5);
+  });
+});
+
+import { BREATH_MIN, stepEnergy } from './kaiju';
+
+describe('吐息能量', () => {
+  it('滿的噴 5 秒用光、空的充 5 秒滿', () => {
+    let e = 1;
+    for (let i = 0; i < 49; i++) e = stepEnergy(e, true, 0.1);
+    expect(e).toBeGreaterThan(0);
+    e = stepEnergy(e, true, 0.1);
+    expect(e).toBeCloseTo(0, 6);
+    for (let i = 0; i < 50; i++) e = stepEnergy(e, false, 0.1);
+    expect(e).toBeCloseTo(1, 6);
+    expect(stepEnergy(1, false, 1)).toBe(1);
+    expect(BREATH_MIN).toBeLessThan(0.2);
+  });
+});

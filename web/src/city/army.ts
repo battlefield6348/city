@@ -1,0 +1,175 @@
+// 變身怪獸時出動的軍隊（S126，純函式）：坦克、士兵、飛彈車、直升機、戰鬥機圍著怪獸打。
+// 使用者決定：打怪獸純氣氛（怪獸無敵、不扣時間），只瞄怪獸，但爆炸範圍內的人車照樣受傷（場景用警用火箭 launch(…, police) 打）。
+// 由變身的人自己的分頁算（同警察），packArmy／parseArmy 同步給別人畫。
+// shortcut: 地面部隊不看建築、路網，直線開過去（穿過建築）；要真實再接 waypoint／driveBoxes
+
+export type UnitKind = 'tank' | 'soldier' | 'missile' | 'heli' | 'jet';
+export const UNIT_KINDS: UnitKind[] = ['tank', 'soldier', 'missile', 'heli', 'jet'];
+
+export interface Unit {
+  id: number;
+  kind: UnitKind;
+  x: number;
+  y: number; // 離地高度（地面部隊 0，場景照地形加上去）
+  z: number;
+  heading: number; // 0 朝 +z
+  cool: number; // 還要幾秒才能再開火
+  dead: number | null; // 被打爆幾秒了（活著 null）
+  orbit: number; // 直升機繞的角度、戰鬥機這趟從哪個方向來
+}
+
+export interface ArmyShot {
+  kind: 'shell' | 'bullet' | 'missile';
+  from: { x: number; y: number; z: number };
+  to: { x: number; y: number; z: number };
+}
+
+export interface Army {
+  units: Unit[];
+  nextId: number;
+  reinforce: number; // 還要幾秒補下一個
+}
+
+// 每種幾個、在怪獸多遠停下來打、多快、多久開一次火
+export const ARMY_SIZE: Record<UnitKind, number> = { tank: 4, soldier: 8, missile: 2, heli: 2, jet: 2 };
+const STANDOFF: Record<UnitKind, number> = { tank: 26, soldier: 18, missile: 38, heli: 28, jet: 0 };
+const SPEED: Record<UnitKind, number> = { tank: 2.5, soldier: 1.4, missile: 3, heli: 0.35, jet: 26 }; // heli 是每秒繞幾弧度
+const FIRE_EVERY: Record<UnitKind, number> = { tank: 3, soldier: 0.5, missile: 6, heli: 2.5, jet: 1.2 };
+export const UNIT_ALT: Record<UnitKind, number> = { tank: 0, soldier: 0, missile: 0, heli: 16, jet: 24 };
+const SPAWN_MIN = 45;
+const SPAWN_MAX = 65;
+const JET_TURN = 90; // 戰鬥機飛出這麼遠就掉頭再來一趟
+const JET_FIRE_RANGE = 45; // 戰鬥機在這個距離內、正朝怪獸飛時才開火
+export const WRECK_KEEP = 6; // 打爆的殘骸留幾秒
+const REINFORCE = 8; // 少了幾秒補一個
+
+type Rand = () => number;
+type Target = { x: number; z: number; height: number };
+
+const unitAt = (id: number, kind: UnitKind, t: Target, rand: Rand): Unit => {
+  const a = rand() * Math.PI * 2;
+  const r = SPAWN_MIN + rand() * (SPAWN_MAX - SPAWN_MIN);
+  const x = t.x + Math.sin(a) * r;
+  const z = t.z + Math.cos(a) * r;
+  return { id, kind, x, y: UNIT_ALT[kind], z, heading: Math.atan2(t.x - x, t.z - z), cool: rand() * FIRE_EVERY[kind], dead: null, orbit: a };
+};
+
+/** 出動：每種照 ARMY_SIZE 在怪獸外圍隨機一圈出現。 */
+export function spawnArmy(t: Target, rand: Rand = Math.random): Army {
+  const army: Army = { units: [], nextId: 1, reinforce: REINFORCE };
+  for (const k of UNIT_KINDS) for (let i = 0; i < ARMY_SIZE[k]; i++) army.units.push(unitAt(army.nextId++, k, t, rand));
+  return army;
+}
+
+const turnTo = (h: number, want: number, rate: number) => {
+  const d = Math.atan2(Math.sin(want - h), Math.cos(want - h));
+  return h + Math.max(-rate, Math.min(rate, d));
+};
+
+// 打怪獸身上的隨機一點（身體中段到頭）
+const aimAt = (t: Target, rand: Rand) => ({ x: t.x + (rand() - 0.5) * 3, y: t.height * (0.35 + rand() * 0.5), z: t.z + (rand() - 0.5) * 3 });
+
+/** 走一格：移動、開火（回傳這格要打出去的）、殘骸過期移掉、少了補。shot 的 y 是離地高度。 */
+export function stepArmy(army: Army, t: Target, dt: number, rand: Rand = Math.random): ArmyShot[] {
+  const shots: ArmyShot[] = [];
+  for (const u of army.units) {
+    if (u.dead !== null) {
+      u.dead += dt;
+      if (u.kind === 'heli' || u.kind === 'jet') u.y = Math.max(0, u.y - 12 * dt); // 打下來的往下掉
+      continue;
+    }
+    const dx = t.x - u.x;
+    const dz = t.z - u.z;
+    const dist = Math.hypot(dx, dz);
+    const toward = Math.atan2(dx, dz);
+    let firing = false;
+    if (u.kind === 'heli') {
+      u.orbit += SPEED.heli * dt;
+      const r = STANDOFF.heli;
+      const wx = t.x + Math.sin(u.orbit) * r;
+      const wz = t.z + Math.cos(u.orbit) * r;
+      const k = Math.min(1, dt * 1.5); // 往繞圈的位置靠（剛出現時從遠處飛過來）
+      u.x += (wx - u.x) * k;
+      u.z += (wz - u.z) * k;
+      u.heading = turnTo(u.heading, toward, dt * 3);
+      firing = dist < r * 1.5;
+    } else if (u.kind === 'jet') {
+      u.x += Math.sin(u.heading) * SPEED.jet * dt;
+      u.z += Math.cos(u.heading) * SPEED.jet * dt;
+      const ahead = Math.abs(Math.atan2(Math.sin(toward - u.heading), Math.cos(toward - u.heading))) < 0.5;
+      // 飛過頭、飛遠了：慢慢轉回來再衝一趟
+      if (dist > JET_TURN || (!ahead && dist > 30)) u.heading = turnTo(u.heading, toward, dt * 1.2);
+      firing = ahead && dist < JET_FIRE_RANGE;
+    } else {
+      u.heading = turnTo(u.heading, toward, dt * 2);
+      const gap = dist - STANDOFF[u.kind];
+      if (Math.abs(gap) > 1) {
+        const step = Math.sign(gap) * Math.min(Math.abs(gap), SPEED[u.kind] * dt);
+        u.x += Math.sin(toward) * step;
+        u.z += Math.cos(toward) * step;
+      }
+      firing = dist < STANDOFF[u.kind] + 15;
+    }
+    u.cool -= dt;
+    if (!firing || u.cool > 0) continue;
+    u.cool = FIRE_EVERY[u.kind] * (0.8 + rand() * 0.4);
+    const from = { x: u.x + Math.sin(u.heading) * 1.2, y: u.y + (u.kind === 'soldier' ? 0.3 : u.kind === 'tank' ? 0.55 : 0.4), z: u.z + Math.cos(u.heading) * 1.2 };
+    const kind = u.kind === 'soldier' ? 'bullet' : u.kind === 'tank' ? 'shell' : 'missile';
+    shots.push({ kind, from, to: aimAt(t, rand) });
+    if (u.kind === 'missile') shots.push({ kind, from: { ...from, y: from.y + 0.3 }, to: aimAt(t, rand) }); // 飛彈車一次兩發
+  }
+  army.units = army.units.filter((u) => u.dead === null || u.dead < WRECK_KEEP);
+  // 少了就補（每 REINFORCE 秒一個，補最缺的那種）
+  const missing = UNIT_KINDS.map((k) => [k, ARMY_SIZE[k] - army.units.filter((u) => u.kind === k && u.dead === null).length] as const).sort((a, b) => b[1] - a[1])[0]!;
+  if (missing[1] > 0 && (army.reinforce -= dt) <= 0) {
+    army.reinforce = REINFORCE;
+    army.units.push(unitAt(army.nextId++, missing[0], t, rand));
+  }
+  return shots;
+}
+
+/** 怪獸的光束從 from 往 dir（單位向量）長 len：碰到的（離光束 radius 內）打爆，回傳打爆的。y 都是離地高度。 */
+export function beamHits(army: Army, from: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, len: number, radius: number): Unit[] {
+  const hit: Unit[] = [];
+  for (const u of army.units) {
+    if (u.dead !== null) continue;
+    const vx = u.x - from.x;
+    const vy = u.y + 0.5 - from.y;
+    const vz = u.z - from.z;
+    const s = Math.max(0, Math.min(len, vx * dir.x + vy * dir.y + vz * dir.z));
+    if (Math.hypot(vx - dir.x * s, vy - dir.y * s, vz - dir.z * s) < radius) {
+      u.dead = 0;
+      hit.push(u);
+    }
+  }
+  return hit;
+}
+
+/** 爆炸範圍內的打爆（光束終點的爆炸、別人的火箭）。 */
+export function blastUnits(army: Army, at: { x: number; y: number; z: number }, radius: number): Unit[] {
+  const hit = army.units.filter((u) => u.dead === null && Math.hypot(u.x - at.x, u.y - at.y, u.z - at.z) < radius);
+  for (const u of hit) u.dead = 0;
+  return hit;
+}
+
+// 線上格式 ar：[[編號, 種類索引, x, y, z, 朝向, 打爆了 0/1], …]
+export type ArmyWire = [number, number, number, number, number, number, 0 | 1][];
+export const MAX_UNITS = 24;
+
+export function packArmy(army: Army): ArmyWire {
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  return army.units.slice(0, MAX_UNITS).map((u) => [u.id, UNIT_KINDS.indexOf(u.kind), r2(u.x), r2(u.y), r2(u.z), r2(u.heading), u.dead === null ? 0 : 1]);
+}
+
+/** 別人送的（不可信）：格式不對整包 null，最多 MAX_UNITS 個。 */
+export function parseArmy(data: unknown): { id: number; kind: UnitKind; x: number; y: number; z: number; heading: number; dead: boolean }[] | null {
+  if (!Array.isArray(data) || data.length > MAX_UNITS) return null;
+  const out = [];
+  for (const w of data) {
+    if (!Array.isArray(w) || w.length !== 7 || !w.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 1e4)) return null;
+    const kind = UNIT_KINDS[w[1]];
+    if (!kind || !Number.isInteger(w[0])) return null;
+    out.push({ id: w[0], kind, x: w[2], y: w[3], z: w[4], heading: w[5], dead: w[6] === 1 });
+  }
+  return out;
+}
