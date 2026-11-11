@@ -9,7 +9,7 @@ import { grenadeLaunch, grenadePower } from './grenadeCharge';
 import { SkyBodies } from './skyBodies';
 import { PixelView, type PixelCar, type PixelChar } from './pixel/PixelView';
 import { buildingAt, pixelY } from './pixel/grid';
-import { featherRing, outskirtFields, valueNoise, type Field } from './outskirts';
+import { featherRing, valueNoise } from './outskirts';
 import { aimPoint, lob, targetAt, type AimTarget } from './pixel/aim';
 import { bambooGeometry } from './vegetation';
 import * as THREE from 'three';
@@ -49,7 +49,7 @@ import { VEND_CHANCE, VEND_COOLDOWN, VEND_HALF, vendBoxes, vendOut, vendSpots, t
 import type { Kill } from './kills';
 import { HELI_SEATS, PLANE_SEATS, STILL, approach, motionOf, predict, type AvatarPose, type Motion, type PeerState, type PeerWire, type PingKind, pingSlot } from './peers';
 import { blessLeft } from './blessing';
-import { type Ground, groundUnder, type Hill, plantSpots, type Plaza, SITE_GROUND, slopeY, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_SIZE, suburbHeight, suburbsFor, tooSteep, type SiteKind, type Suburbs } from './suburbs';
+import { type Ground, groundUnder, type Hill, hillGrid, hillY, plantSpots, type Plaza, SITE_GROUND, slopeY, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_SIZE, suburbHeight, suburbsFor, tooSteep, type SiteKind, type Suburbs } from './suburbs';
 import { JIAO_LABELS, MAX_LAMPS } from './mazu';
 import { lightLamps, makeMazu, makeSansa, type MazuModel } from './sacredModel';
 import { MAX_CANDLES, nearestSeat, PEW_SEATS } from './church';
@@ -1045,19 +1045,6 @@ function placeSeated(rig: Rig, s: { x: number; z: number; heading: number }, y: 
   rig.root.rotation.set(0, h, tilt); // XYZ：先繞自己的前後軸傾，再轉到車頭方向
 }
 
-// 多邊形留下 f(p) <= 0 那側（f 是線性的）
-function clipPoly(poly: Point[], f: (p: Point) => number): Point[] {
-  const out: Point[] = [];
-  poly.forEach((a, i) => {
-    const b = poly[(i + 1) % poly.length]!;
-    const fa = f(a);
-    const fb = f(b);
-    if (fa <= 0) out.push(a);
-    if (fa <= 0 !== fb <= 0) out.push({ x: a.x + ((b.x - a.x) * fa) / (fa - fb), z: a.z + ((b.z - a.z) * fa) / (fa - fb) });
-  });
-  return out;
-}
-
 // 自己頭上的泡泡：0 大小的錨點（CSS2D 會把元素中心對到那一點），泡泡用 CSS 往上長
 function bubbleAnchor() {
   const el = document.createElement('div');
@@ -1766,8 +1753,6 @@ export class CityScene {
   private wheel: { dx: number; dy: number } | null = null;
   private pingWheel: { dx: number; dy: number; at: { x: number; y: number; z: number } } | null = null;
   // 俯視 2D 像素模式（S125）：開著時每格改畫 pixel 的 scene，3D 照常模擬只是不畫；pointerAt 是游標在畫面上的位置（2D 的「準心」）
-  // 地面延續（S125）：外圍的農田（setLayout 算位置，placeSuburbs 畫）
-  private outskirts: { fields: Field[] } | null = null;
   private pixel: PixelView | null = null;
   private pixelOn = false;
   private pointerAt: { x: number; y: number } | null = null;
@@ -2648,7 +2633,6 @@ export class CityScene {
     this.walkArea = { minX: Math.min(wa.minX, sb.minX), maxX: Math.max(wa.maxX, sb.maxX), minZ: Math.min(wa.minZ, sb.minZ), maxZ: Math.max(wa.maxZ, sb.maxZ) };
     this.propBoxes.push(...siteBoxes(suburbs, PLAYER_RADIUS));
     this.driveBoxes.push(...siteBoxes(suburbs, 0, 'drive'));
-    this.outskirts = this.planOutskirts(suburbs, leisure);
     this.parkTrackBikes(suburbs);
     this.placeSuburbs();
     this.weatherFx.setLeafSources([
@@ -6637,59 +6621,6 @@ export class CityScene {
   }
 
   // 郊區（S38）：草地、公路（帶子，照路面高度）、平台（山寺在山上）、五座建築與名牌；不在 city 群組，自己釋放
-  // 地面延續畫出來（S125）：外圍的農田（條紋貼圖），放進郊區群組
-  private drawOutskirts(g: THREE.Group, night: boolean) {
-    const o = this.outskirts;
-    if (!o) return;
-    const crops = [['#9fbf5a', '#86aa47'], ['#d8c36a', '#c2ab52'], ['#8a6a44', '#73573a']];
-    for (const f of o.fields) {
-      const [a, b] = crops[Math.floor(f.crop * crops.length) % crops.length]!;
-      const c = document.createElement('canvas');
-      c.width = 16;
-      c.height = 4;
-      const cg = c.getContext('2d');
-      if (!cg) continue;
-      cg.fillStyle = this.tone(a!, 'grass');
-      cg.fillRect(0, 0, 16, 4);
-      cg.fillStyle = this.tone(b!, 'grass');
-      cg.fillRect(0, 0, 8, 4);
-      const tex = new THREE.CanvasTexture(c);
-      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.repeat.set(f.w / 1.4, 1);
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(f.w, f.d).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: tex, color: night ? '#777777' : '#ffffff' }));
-      m.position.set(f.x, -0.008, f.z);
-      m.rotation.y = f.ry;
-      m.receiveShadow = true;
-      m.userData.disposeMap = true;
-      g.add(m);
-    }
-
-  }
-
-  // 地面延續放哪裡（S125）：避開道路、高架、軌道、郊區園區、機場、八卦山、賽道、山寺的山，地面要是平地
-  private planOutskirts(s: Suburbs, leisure: LeisureLayout) {
-    const city = this.cityArea!;
-    const hw = this.highway;
-    const areas = [...s.plazas.map((z) => z.area), ...s.tracks.map((t) => t.area)].map((poly) => ({
-      minX: Math.min(...poly.map((q) => q.x)) - 4, maxX: Math.max(...poly.map((q) => q.x)) + 4,
-      minZ: Math.min(...poly.map((q) => q.z)) - 4, maxZ: Math.max(...poly.map((q) => q.z)) + 4
-    }));
-    const blocks = [...(s.airport ? [s.airport] : []), leisure.mountain, ...leisure.sites.map((x) => x.box), ...this.railways.flatMap((r) => r.blocks)];
-    const rails = this.railways.map((r) => r.pts);
-    const okAt = (q: Point) =>
-      (!hw || highwayHeight(hw, q) === null) &&
-      !areas.some((b) => insideBox(b, q)) &&
-      !blocks.some((b) => insideBox(b, q)) &&
-      !(s.hill && inPolygon(s.hill.outline, q)) &&
-      (suburbHeight(s, q) ?? 0) === 0 &&
-      s.roads.every((r) => roadDist(r.pts, q) > r.w / 2 + 0.8) &&
-      rails.every((pts) => roadDist(pts, q) > 1.5) &&
-      leisureHeight(leisure, q) === null;
-    const ok = (p: Point, r: number) => [p, { x: p.x + r, z: p.z }, { x: p.x - r, z: p.z }, { x: p.x, z: p.z + r }, { x: p.x, z: p.z - r }].every(okAt);
-    return { fields: outskirtFields(city, ok) };
-  }
-
   private placeSuburbs() {
     this.dropSuburbs();
     const s = this.suburbs;
@@ -6751,9 +6682,9 @@ export class CityScene {
       m.receiveShadow = true;
       g.add(m);
     };
-    if (s.hill) g.add(this.hillMesh(s.hill, new THREE.MeshLambertMaterial({ color: this.tone(night ? '#2c3d26' : '#6f8f4e', 'grass'), side: THREE.DoubleSide })));
-    // 稜堡腹地照聖地換地面（使用者選 SITE_GROUND）；山寺那座只鋪坡下與山頂兩塊平地，坡面留山的顏色
+    // 稜堡腹地照聖地換地面（使用者選 SITE_GROUND）；山寺那座不另外鋪：整座山就是那個地面色，往四周緩坡漸變成草地（S125，方形地墊邊緣太硬）
     const groundMat = (k: SiteKind) => lambert(this.tone((night ? GROUND_NIGHT : GROUND_DAY)[SITE_GROUND[k]], SITE_GROUND[k] === 'desert' || SITE_GROUND[k] === 'gravel' ? 'ground' : 'grass'));
+    if (s.hill) g.add(this.hillMesh(s.hill, groundMat('sansa').color.clone(), (x, z) => grassAt(x, z)));
     const pave = (poly: Point[], y: number, mat: THREE.Material) => {
       if (poly.length < 3) return;
       const m = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(poly.map((p) => new THREE.Vector2(p.x, -p.z)))).rotateX(-Math.PI / 2), mat);
@@ -6763,14 +6694,8 @@ export class CityScene {
     };
     for (const z of s.plazas) {
       const mat = groundMat(z.kind);
-      if (!z.y) feather(z.area, (mat as THREE.MeshLambertMaterial).color, -0.012);
+      if (!z.y) feather(z.area, (mat as THREE.MeshLambertMaterial).color, -0.008); // 草地 −0.02 與地墊 +0.005 中間
       if (!z.y || !s.hill) pave(z.area, z.y, mat);
-      else {
-        const h = s.hill;
-        const along = (p: Point) => (p.x - h.origin.x) * h.up.x + (p.z - h.origin.z) * h.up.z;
-        pave(clipPoly(z.area, along), 0, mat);
-        pave(clipPoly(z.area, (p) => h.run - along(p)), h.y, mat);
-      }
       drawCampus(g, z, night, (hex, kind, variant) => this.tone(hex, kind, variant)); // 進園道路的裝飾（S50，各聖地自己畫）
       const ground = SITE_GROUND[z.kind];
       if (ground === 'forest' || ground === 'bamboo') g.add(this.plants(s, z, ground, night));
@@ -6840,10 +6765,9 @@ export class CityScene {
       // 聖地頭上的名牌拿掉了（2026-11-04 使用者要求）
       g.add(site);
     }
-    this.drawOutskirts(g, night);
     this.scene.add(g);
     if (this.leisure) {
-      this.leisureModel = new LeisureModel(this.leisure);
+      this.leisureModel = new LeisureModel(this.leisure, (x, z) => grassAt(x, z));
       this.leisureModel.setCount(this.gossipCount);
       g.add(this.leisureModel.root);
       this.placeLeisurePeople();
@@ -9222,7 +9146,8 @@ export class CityScene {
     // 城市以外鋪草地（整片地面是柏油色，不鋪的話俯瞰分不出哪裡能開）；草地與薄的面不投影子（自己投在自己身上有紋路）
     const grass = this.tone(this.palette === NIGHT ? '#33452b' : '#86a95f', 'grass');
     const g = hw.airport ? PLANE_ROAM + 30 : 6; // 有機場就鋪到飛機飛得到的範圍外（S40-3：再外面什麼都沒有，飛出去只看到天空色）
-    for (const b of boxMinus({ minX: hw.outer.minX - g, maxX: hw.outer.maxX + g, minZ: hw.outer.minZ - g, maxZ: hw.outer.maxZ + g }, [hw.city, ...(this.rail?.cuts ?? [])])) {
+    // 有郊區時由 placeSuburbs 鋪（有明暗色塊、園區漸層帶）；這層蓋在它上面 0.024，會把那些整片蓋成單色（S125 截圖）
+    if (!this.suburbs) for (const b of boxMinus({ minX: hw.outer.minX - g, maxX: hw.outer.maxX + g, minZ: hw.outer.minZ - g, maxZ: hw.outer.maxZ + g }, [hw.city, ...(this.rail?.cuts ?? [])])) {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(b.maxX - b.minX, b.maxZ - b.minZ), lambert(grass));
       m.rotation.x = -Math.PI / 2;
       m.position.set((b.minX + b.maxX) / 2, 0.004, (b.minZ + b.maxZ) / 2);
@@ -9913,29 +9838,35 @@ export class CityScene {
     this.addDecor(new THREE.BoxGeometry(1, 1, 1), lightMat, lights);
   }
 
-  // 山寺園區的山：坡面（坡腳兩角到坡頂兩角）、山頂（坡頂到山的後緣，outline 中間那幾點）與四周落到地面的山壁
-  private hillMesh(h: Hill, mat: THREE.Material) {
-    const o = h.outline;
-    const l0 = o[0]!;
-    const r0 = o[o.length - 1]!;
-    const l1 = o[1]!;
-    const r1 = o[o.length - 2]!;
-    const v = (p: Point, y: number) => [p.x, y, p.z];
+  // 山寺園區的山（S125 起含四周緩坡）：照 hillGrid 的格線取 hillY（坡頂、外框落在格線上，跟物理一致）；
+  // 顏色從坡腳那點的郊區草地色漸變到山的顏色，整個三角形都在地面上的不畫（露出底下的草地）
+  private hillMesh(h: Hill, top: THREE.Color, grassAt: (x: number, z: number) => THREE.Color) {
+    const { us, ss, world } = hillGrid(h);
     const pos: number[] = [];
-    const tri = (a: number[], b: number[], c: number[]) => pos.push(...a, ...b, ...c);
-    tri(v(l0, 0), v(l1, h.y), v(r1, h.y));
-    tri(v(l0, 0), v(r1, h.y), v(r0, 0));
-    for (let k = 2; k < o.length - 2; k++) tri(v(l1, h.y), v(o[k]!, h.y), v(o[k + 1]!, h.y)); // 山頂扇形
-    const wall: [Point, number][] = o.map((p, k) => [p, k === 0 || k === o.length - 1 ? 0 : h.y]);
-    for (let k = 0; k + 1 < wall.length; k++) {
-      const [a, ya] = wall[k]!;
-      const [b, yb] = wall[k + 1]!;
-      tri(v(a, ya), v(b, yb), v(b, -0.4));
-      tri(v(a, ya), v(b, -0.4), v(a, -0.4));
-    }
-    const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    const col: number[] = [];
+    const ys: number[] = [];
+    for (const sv of ss)
+      for (const uv of us) {
+        const p = world(uv, sv);
+        const y = hillY(h, p);
+        const c = grassAt(p.x, p.z).lerp(top, THREE.MathUtils.smoothstep(y, 0, 1.2));
+        pos.push(p.x, y, p.z);
+        col.push(c.r, c.g, c.b);
+        ys.push(y);
+      }
+    const n = us.length;
+    const index: number[] = [];
+    for (let j = 0; j + 1 < ss.length; j++)
+      for (let i = 0; i + 1 < n; i++) {
+        const a = j * n + i;
+        const quad = [a, a + 1, a + n, a + n + 1];
+        if (quad.every((k) => ys[k]! < 0.005)) continue;
+        index.push(a, a + n, a + 1, a + 1, a + n, a + n + 1);
+      }
+    const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)).setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setIndex(index);
     geo.computeVertexNormals();
-    const m = new THREE.Mesh(geo, mat);
+    const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
     m.receiveShadow = true;
     return m;
   }

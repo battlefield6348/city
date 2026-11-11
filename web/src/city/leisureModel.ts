@@ -67,7 +67,8 @@ export class LeisureModel {
   private host: SpringHost | null = null;
   private hostAt: { x: number; y: number; z: number; heading: number } | null = null;
   private crowd: GossipCrowd | null = null;
-  constructor(readonly layout: LeisureLayout) {
+  /** `grassAt`：郊區草地在那一點的顏色（場景給）；山腳照它，越高才越偏山的顏色，跟草地接得起來（S125）。 */
+  constructor(readonly layout: LeisureLayout, private readonly grassAt?: (x: number, z: number) => THREE.Color) {
     this.drawMountain();
     this.root.add(makeSpringBoard(layout.board));
     for (const [link, color] of [[layout.link, '#b8ac8c']] as const) {
@@ -214,6 +215,8 @@ export class LeisureModel {
     for (let k = 0; k < n.count; k++) {
       const steep = THREE.MathUtils.smoothstep(1 - n.getY(k), 0.25, 0.6);
       c.copy(grass).lerp(forest, THREE.MathUtils.clamp(heights[k]! / SUMMIT_Y, 0, 1) * 0.7).lerp(rock, steep);
+      // 山腳（高 2.5 以內）往郊區草地色收：原本整座山一個綠、邊緣鋸齒一圈很明顯（使用者截圖）
+      if (this.grassAt) c.lerp(this.grassAt(pos[k * 3]!, pos[k * 3 + 2]!), 1 - THREE.MathUtils.smoothstep(heights[k]!, 0, 2.5));
       colors[k * 3] = c.r; colors[k * 3 + 1] = c.g; colors[k * 3 + 2] = c.b;
     }
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));

@@ -1,18 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boxDistance, featherRing, outskirtFields, valueNoise } from './outskirts';
-
-const city = { minX: -30, maxX: 30, minZ: -30, maxZ: 30 };
-const everywhere = () => true;
-
-describe('農田（S125）', () => {
-  it('農田在外圍、同一張地圖一樣、ok 不准的不放', () => {
-    const fs = outskirtFields(city, everywhere);
-    expect(fs.length).toBeGreaterThan(0);
-    expect(outskirtFields(city, everywhere)).toEqual(fs);
-    for (const f of fs) expect(boxDistance(city, f)).toBeGreaterThanOrEqual(30);
-    expect(outskirtFields(city, (p) => p.x > 0).every((f) => f.x > 0)).toBe(true);
-  });
-});
+import { featherRing, valueNoise } from './outskirts';
 
 describe('漸層帶與雜訊', () => {
   it('雜訊在 0～1、相鄰點連續', () => {
@@ -28,5 +15,9 @@ describe('漸層帶與雜訊', () => {
     const { inner, outer } = featherRing(sq, 4);
     expect(inner.length).toBe(outer.length);
     for (const p of outer) expect(p.x < 0 || p.x > 10 || p.z < 0 || p.z > 10).toBe(true);
+    // 凹的 L 形、反方向繞：缺角那兩條邊的外圈也要在外面（不在 L 裡）
+    const L = [{ x: 0, z: 0 }, { x: 0, z: 10 }, { x: 10, z: 10 }, { x: 10, z: 8 }, { x: 2, z: 8 }, { x: 2, z: 0 }];
+    const inL = (p: { x: number; z: number }) => p.x > 0 && p.z > 0 && p.z < 10 && p.x < 10 && (p.x < 2 || p.z > 8);
+    for (const p of featherRing(L, 1, 1.5, 0).outer) expect(inL(p)).toBe(false);
   });
 });

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { stepAir, type Air } from './airborne';
 import { layoutCity } from './layout';
 import { highwayFor } from './highway';
-import { groundUnder, inCountry, inPolygon, PLAZA, suburbHeight, plantSpots, roadDist, SITE_GROUND, slopeY, suburbsFor, tooSteep } from './suburbs';
+import { groundUnder, HILL, HILL_RUN, HILL_SKIRT, inCountry, inPolygon, PLAZA, suburbHeight, plantSpots, roadDist, SITE_GROUND, slopeY, suburbsFor, tooSteep } from './suburbs';
 import type { IssueSummary } from '@/api/issues';
 
 function issue(n: number): IssueSummary {
@@ -144,6 +144,27 @@ describe('山寺的路與山坡', () => {
         for (const q of [at(a + 0.1, b), at(a, b + 0.1)]) worst = Math.max(worst, Math.abs((suburbHeight(s, q) ?? 0) - y));
       }
     expect(worst).toBeLessThan(0.03);
+  });
+  // S125：四周的山壁改成 HILL_SKIRT 寬的緩坡（使用者回報垂直山壁像蛋糕）——從旁邊、後面都能一步步走上去
+  it('整座山含四周緩坡高度連續，從側面走上去不會被當成牆', () => {
+    const h = s.hill!;
+    const u = { x: -h.up.z, z: h.up.x };
+    const at = (a: number, b: number) => ({ x: h.origin.x + u.x * a + h.up.x * b, z: h.origin.z + u.z * a + h.up.z * b });
+    const back = HILL_RUN + PLAZA + 8;
+    let worst = 0;
+    for (let a = -16 - HILL_SKIRT; a <= 16 + HILL_SKIRT; a += 0.5)
+      for (let b = -4; b <= back + HILL_SKIRT; b += 0.5) {
+        const y = suburbHeight(s, at(a, b)) ?? 0;
+        for (const q of [at(a + 0.1, b), at(a, b + 0.1)]) worst = Math.max(worst, Math.abs((suburbHeight(s, q) ?? 0) - y));
+      }
+    expect(worst).toBeLessThan(0.05);
+    let y = 0;
+    for (let a = 16 + HILL_SKIRT + 1; a >= 0; a -= 0.1) {
+      const p = at(a, HILL_RUN + 10);
+      expect(tooSteep(s, p, y)).toBe(false);
+      y = suburbHeight(s, p) ?? 0;
+    }
+    expect(y).toBeCloseTo(HILL, 5);
   });
 });
 

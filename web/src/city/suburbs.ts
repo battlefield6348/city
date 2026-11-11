@@ -356,6 +356,42 @@ export function slopeY(h: Hill, p: Point): number {
   return h.y * Math.min(1, Math.max(0, s / h.run));
 }
 
+export const HILL_SKIRT = 12; // 山寺那座山四周往外落到地面的緩坡多寬（S125 使用者回報山壁垂直像蛋糕；最陡約 1.5 × HILL ÷ 12 ≈ 37%）
+
+/** 山在自己的座標：u 橫向（坡腳左右 ±w）、s 沿上坡（0 坡腳～back 後緣）。outline 是長方形（suburbsFor 建的）。 */
+function hillFrame(h: Hill, p: Point) {
+  const side = { x: -h.up.z, z: h.up.x };
+  const rel = (q: Point) => ({ u: (q.x - h.origin.x) * side.x + (q.z - h.origin.z) * side.z, s: (q.x - h.origin.x) * h.up.x + (q.z - h.origin.z) * h.up.z });
+  const w = Math.abs(rel(h.outline[0]!).u);
+  const back = rel(h.outline[2]!).s;
+  return { ...rel(p), w, back, side };
+}
+
+/** 山寺那座山的地面高度含四周的緩坡：外框裡同 slopeY，外面照最近那點的高度在 HILL_SKIRT 內平滑落到 0。 */
+export function hillY(h: Hill, p: Point): number {
+  const { u, s, w, back } = hillFrame(h, p);
+  const cu = Math.max(-w, Math.min(w, u));
+  const cs = Math.max(0, Math.min(back, s));
+  const edge = h.y * Math.min(1, cs / h.run);
+  const t = Math.min(1, Math.hypot(u - cu, s - cs) / HILL_SKIRT);
+  return edge * (1 - t * t * (3 - 2 * t));
+}
+
+/** 畫山用的格線（山的座標，u 與 s 各一串）：坡頂、外框都剛好落在格線上，畫出來跟 hillY 的折線一致。 */
+export function hillGrid(h: Hill, step = 1.5) {
+  const { w, back, side } = hillFrame(h, h.origin);
+  const line = (a: number, b: number, keep: number[]) => {
+    const out = new Set(keep);
+    for (let x = a; x < b; x += step) out.add(+x.toFixed(4));
+    out.add(b);
+    return [...out].filter((x) => x >= a && x <= b).sort((m, n) => m - n);
+  };
+  const us = line(-w - HILL_SKIRT, w + HILL_SKIRT, [-w, w]);
+  const ss = line(0, back + HILL_SKIRT, [h.run, back]);
+  const world = (u: number, s: number): Point => ({ x: h.origin.x + side.x * u + h.up.x * s, z: h.origin.z + side.z * u + h.up.z * s });
+  return { us, ss, world };
+}
+
 /**
  * 郊區草地（S38，使用者要求不擋車，只是開得慢、濺東西）：郊區範圍裡、城市以外、不是機場。
  * 城市邊與高架底下也是（2026-11-03 使用者要求城市邊開出去、高架底下只有橋墩擋；原本只到高架外緣以外）；
@@ -457,7 +493,7 @@ export function suburbHeight(s: Suburbs, p: Point): number | null {
   // 山寺的路照坡面（跟畫的 ey 一樣）：只照中心線的話髮夾彎橫向是平的，路邊跟山坡差到 0.15，開出路邊那格被 stepAir 拋起來（使用者截圖）
   if (best) return z?.y && s.hill ? slopeY(s.hill, p) : best.y;
   if (z) return plazaY(s, z, p);
-  return s.hill && inCountry(s, p) ? slopeY(s.hill, p) || null : null;
+  return s.hill ? hillY(s.hill, p) || null : null; // 緩坡比郊區外緣（ZONE_MARGIN）寬，不看 inCountry，不然在外緣那圈又是一道牆
 }
 
 const STEP_UP = 0.3; // 一步往上跨超過這個就是牆（坡面、路面一步只差幾公分）
