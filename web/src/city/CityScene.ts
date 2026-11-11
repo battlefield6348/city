@@ -8277,7 +8277,8 @@ export class CityScene {
       // 鳴笛讓路中（頂太久）不算車流，直接穿過去
       c.ghost = Math.max(0, (c.ghost ?? 0) - dt);
       const traffic = c.ghost ? [] : (tr?.cars ?? []).filter((x) => this.sameLevel(this.carLevelOf(x), 0) && !carUnder(tr!, x));
-      const others: Pose[] = [...traffic.map((x) => carPose(tr!, x)), ...P.cruisers.filter((o) => o !== c).map((o) => o.state)];
+      // 別人開的車也擋（2026-11-11 使用者回報：追 A 的警車在我畫面上直接穿過我的車）；位置由他的分頁決定，撞到只停不推
+      const others: Pose[] = [...traffic.map((x) => carPose(tr!, x)), ...P.cruisers.filter((o) => o !== c).map((o) => o.state), ...this.peerPoses('drive', 0)];
       const me = myCar ? others.push(myCar) - 1 : -1;
       const before = { x: s.x, z: s.z };
       // 切成小步（同自己開車）：低 FPS 一步 0.1 秒、全速走 0.74，會穿過細的桿子
