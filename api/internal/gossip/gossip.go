@@ -1,4 +1,5 @@
-// Package gossip 提供城市八卦山的匿名留言；作者只在伺服器內用於節流，不放進公開 DTO。
+// Package gossip 提供城市八卦山的匿名留言。資料庫只存內容，不存作者與時間；
+// 每人每分鐘一則的節流只記在程式記憶體，重啟即清空。
 package gossip
 
 import (
@@ -7,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -14,20 +16,17 @@ import (
 	"github.com/gin-gonic/gin"
 	"golang.org/x/text/unicode/norm"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 	"iini-city/api/internal/user"
 )
 
+// entry 刻意沒有作者與時間欄位：資料庫裡就不存在，管理員也查不出是誰留的。
 type entry struct {
-	ID        int64     `json:"id"`
-	AuthorID  int64     `json:"-"`
-	Body      string    `json:"body"`
-	CreatedAt time.Time `json:"-"`
+	ID   int64  `json:"id"`
+	Body string `json:"body"`
 }
 
 func (entry) TableName() string { return "city_gossips" }
 
-// 不回傳作者、精確時間、是否為本人，降低從資料比對身分的機會。
 type page struct {
 	Items      []entry `json:"items"`
 	Total      int64   `json:"total"`
@@ -60,11 +59,44 @@ func validate(body string, identities []string) error {
 	}
 	return nil
 }
+
+// limiter 記每位使用者上次發文時間，只在記憶體、不寫資料庫，也不記是哪一則。
+type limiter struct {
+	mu   sync.Mutex
+	last map[int64]time.Time
+}
+
+// allow 在 every 內已發過就拒絕；同時清掉過期紀錄，避免記憶體裡留得比節流需要的更久。
+func (l *limiter) allow(id int64, now time.Time, every time.Duration) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for k, t := range l.last {
+		if now.Sub(t) >= every {
+			delete(l.last, k)
+		}
+	}
+	if _, ok := l.last[id]; ok {
+		return false
+	}
+	l.last[id] = now
+	return true
+}
+
+// undo 在寫入失敗時撤回這次的節流紀錄，讓使用者可以重試。
+func (l *limiter) undo(id int64, at time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.last[id].Equal(at) {
+		delete(l.last, id)
+	}
+}
+
 func fail(c *gin.Context, status int, text string) {
 	c.AbortWithStatusJSON(status, gin.H{"error": text})
 }
 
 func Register(g *gin.RouterGroup, db *gorm.DB, admin gin.HandlerFunc) {
+	rate := &limiter{last: map[int64]time.Time{}}
 	g.GET("/city/gossip", func(c *gin.Context) {
 		before := int64(0)
 		if raw := c.Query("before"); raw != "" {
@@ -122,28 +154,14 @@ func Register(g *gin.RouterGroup, db *gorm.DB, admin gin.HandlerFunc) {
 			fail(c, 400, err.Error())
 			return
 		}
-		e := entry{AuthorID: user.Current(c).ID, Body: body}
-		limited := errors.New("rate limit")
-		err := db.Transaction(func(tx *gorm.DB) error {
-			// 同一作者的並行請求也只允許一則，最多每分鐘一則。
-			var u user.User
-			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").First(&u, e.AuthorID).Error; err != nil {
-				return err
-			}
-			var n int64
-			if err := tx.Model(&entry{}).Where("author_id = ? AND created_at > ?", e.AuthorID, time.Now().Add(-time.Minute)).Count(&n).Error; err != nil {
-				return err
-			}
-			if n > 0 {
-				return limited
-			}
-			return tx.Create(&e).Error
-		})
-		if errors.Is(err, limited) {
+		uid, now := user.Current(c).ID, time.Now()
+		if !rate.allow(uid, now, time.Minute) {
 			fail(c, 429, "先吃口瓜，每分鐘只能留一則八卦")
 			return
 		}
-		if err != nil {
+		e := entry{Body: body}
+		if err := db.Create(&e).Error; err != nil {
+			rate.undo(uid, now)
 			fail(c, 500, "留言失敗")
 			return
 		}

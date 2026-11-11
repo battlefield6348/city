@@ -41,8 +41,20 @@ func TestAnonymousGossipPermissionsAndRateLimit(t *testing.T) {
 	if w := e.Do("POST", path, member, map[string]any{"body": "又一個故事"}); w.Code != 429 {
 		t.Fatalf("節流 %d", w.Code)
 	}
+	// 節流是每人各自計算：另一位成員不受影響
+	if w := e.Do("POST", path, admin, map[string]any{"body": "聽說山頂有溫泉蛋"}); w.Code != 201 {
+		t.Fatalf("另一人發文 %d: %s", w.Code, w.Body)
+	}
+	// 資料庫本身不能存作者或時間，管理員直接查表也看不出是誰、何時留的
+	var cols []string
+	if err := e.DB.Raw(`SELECT column_name FROM information_schema.columns WHERE table_name = 'city_gossips' ORDER BY column_name`).Scan(&cols).Error; err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(cols, ",") != "body,id" {
+		t.Fatalf("city_gossips 欄位應只有 id、body：%v", cols)
+	}
 	w = e.Do("GET", path, viewer, nil)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"total":1`) || strings.Contains(w.Body.String(), "author") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"total":2`) || strings.Contains(w.Body.String(), "author") {
 		t.Fatalf("列表 %d: %s", w.Code, w.Body)
 	}
 	target := fmt.Sprintf("%s/%d", path, entry.ID)
