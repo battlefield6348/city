@@ -2,7 +2,7 @@ import { disposeGondolaKit, gondolaKit, GondolaModel, type GondolaKit } from './
 import { boardAt, CABIN, cabinAt, cabinStep, DOOR_PASS, fenceAt, fenceOut, fromCabin, gondolaFor, openCabinAt, toCabin, type CabinPoint, type Gondola } from './gondola';
 import { mountainVehicle } from './mountainVehicles';
 import { KR, paintSubRoad } from './subRoadModel';
-import { mountainPaved } from './mountain';
+import { mountainGround, mountainPaved } from './mountain';
 import { mountainLanding, mountainRoadDistance, leisureFor, canInteractLeisure, insideBox, leisureAt, leisureHeight, inSpringWater, springBlocked, SPRING, type LeisureLayout, type LeisureKind } from './leisure';
 import { LeisureModel } from './leisureModel';
 import { grenadeLaunch, grenadePower } from './grenadeCharge';
@@ -3798,7 +3798,7 @@ export class CityScene {
       if (this.highway || this.suburbs) {
         Object.assign(state, scrape(state, this.keep(state, handling.body.w, false, level, before)));
       }
-      const cap = this.suburbs?.plazas.some((z) => pyramidSandAt(z, state)) ? 3 : this.suburbs && !this.paved(state, level) && GROUND_FX[groundUnder(this.suburbs, state) ?? 'gravel'].speed;
+      const cap = this.suburbs?.plazas.some((z) => pyramidSandAt(z, state)) ? 3 : this.suburbs && !this.paved(state, level) && GROUND_FX[this.wheelGround(state) ?? 'gravel'].speed;
       if (cap && Math.abs(state.speed) > cap) state.speed = Math.sign(state.speed) * Math.max(cap, Math.abs(state.speed) - (GRASS_DRAG * dt) / steps);
       d.state = state;
       if (this.highway) level = this.groundAt(state, level);
@@ -3853,7 +3853,7 @@ export class CityScene {
     const f = new THREE.Vector3(Math.sin(d.state.heading), 0, Math.cos(d.state.heading));
     const left = new THREE.Vector3(f.z, 0, -f.x);
     this.addSkids(f, left);
-    const ground = this.suburbs && !this.paved(d.state, this.feet()) && groundUnder(this.suburbs, d.state);
+    const ground = this.suburbs && !this.paved(d.state, this.feet()) && this.wheelGround(d.state);
     if (this.suburbs?.plazas.some((z) => pyramidSandAt(z, d.state))) this.splashMud(dt, f, left, GROUND_FX.desert);
     else if (ground) this.splashMud(dt, f, left, GROUND_FX[ground]);
     // 往前開而且在側滑：鏡頭往行進方向偏，看得到車身打橫；倒車時不偏，不然鏡頭會甩到車頭前面。
@@ -5793,6 +5793,14 @@ export class CityScene {
     if (!s || raised || (base.x === p.x && base.z === p.z)) return base; // 在橋面上時底下的草地不算（不然開出橋面邊就掉下去）
     const alt = pushOntoSuburb(s, p, m, walking);
     return Math.hypot(alt.x - p.x, alt.z - p.z) < Math.hypot(base.x - p.x, base.z - p.z) ? alt : base;
+  }
+
+  // 車輪底下的郊外地面：郊區照 groundUnder；八卦山在郊區範圍外（groundUnder 回 null，原本被當成碎石不減速，使用者回報），山路以外都是草地
+  private wheelGround(p: Point): keyof typeof GROUND_FX | null {
+    const g = this.suburbs && groundUnder(this.suburbs, p);
+    if (g) return g;
+    if (!this.leisure || !insideBox(this.leisure.mountain, p) || mountainGround(this.leisure.hill, p) === null) return null;
+    return this.suburbs && suburbHeight(this.suburbs, p) !== null ? null : 'grass'; // 接外環的連接路伸進山區那一小段是柏油
   }
 
   // 車輪壓在高架、匝道、交流道道路上（柏油，底下的草地不算；2026-11-03 使用者回報高架上被當草地限速）。

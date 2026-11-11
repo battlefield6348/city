@@ -427,10 +427,10 @@ export function mountainSurface(m: Mountain, p: Point): number | null {
   const paved = inLot(m.design.zg, q) || Math.hypot(q.x - SUMMIT.x, q.z - SUMMIT.z) <= SUMMIT_R || nearestRoad(m.design, q, MOUNTAIN_ROAD_W).d <= MOUNTAIN_ROAD_W / 2;
   return g + (paved ? ROAD_LIFT : 0);
 }
-/** 柏油（山路、停車場）：限速、濺泥巴不算。 */
+/** 鋪過的地面（山路、停車場、山頂平台）：限速、濺泥巴不算（山頂平台原本被當草地減速，使用者回報）。 */
 export function mountainPaved(m: Mountain, p: Point): boolean {
   const q = m.frame.local(p);
-  return inLot(m.design.zg, q) || nearestRoad(m.design, q, MOUNTAIN_ROAD_W).d <= MOUNTAIN_ROAD_W / 2 + 0.2;
+  return inLot(m.design.zg, q) || Math.hypot(q.x - SUMMIT.x, q.z - SUMMIT.z) <= SUMMIT_R || nearestRoad(m.design, q, MOUNTAIN_ROAD_W).d <= MOUNTAIN_ROAD_W / 2 + 0.2;
 }
 
 /**
