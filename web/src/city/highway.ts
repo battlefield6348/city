@@ -3,11 +3,13 @@
 // 能走、能開的範圍＝城市、橋面兩邊的車道、帶狀路面（匝道、交流道道路）；碰撞照「離路中心線多遠」判斷，不用方框
 // （方框照車身外框長大，斜著時比車身大一圈，轉彎容易卡住，使用者回報）。
 // 同一個水平位置可能有上下兩層（交流道道路從橋面下穿過）：高度與碰撞都要給「腳下現在多高」，只算同一層。
-import { ROAD, type CityLayout } from './layout';
+import { lampPosts, ROAD, type CityLayout } from './layout';
 import { airportAt, type Airport } from './airport';
 import { walkBounds, type Box, type Point } from './walk';
 
 export const HIGHWAY_HEIGHT = 1.2; // 高架高度（約 4.5 公尺）
+export const PORTAL_OUT = ROAD / 2 + 0.1; // 門形橋墩的柱子離路中心線（人行道緣，路面不擋車）
+const PORTAL_LAMP_GAP = 0.9; // 柱子離路燈（與旁邊停的摩托車）至少多遠
 export const TRUNK_HEIGHT = 2.6; // 橫貫線高度（約 10 公尺：路燈頂 2.0，橋面底要高過它）
 export const HIGHWAY_GAP = 8; // 城市外緣到高架內緣的空地（內側匝道在這裡爬升；高架外側也留這麼寬給外側匝道）
 export const DECK_WIDTH = 3; // 高架路面寬（雙向各一線，約 11 公尺）
@@ -49,6 +51,7 @@ export interface Highway {
   ribbons: Ribbon[];
   trunk: { axis: 'x' | 'z'; at: number } | null; // 橫貫線沿哪個軸、在另一軸的哪裡（沿 z 就是 x = at）；城市太小或沒有一路通到底的路是 null
   pillars: { x: number; z: number; y: number; city: boolean }[]; // 帶狀路面的橋墩（環線的照中心線另外放）；city：在城市裡，要擋人擋車
+  portals: { a: Point; b: Point; y: number }[]; // 橫貫線在城裡的門形橋墩（S128）：兩根柱子（也在 pillars，city）立在兩側人行道，a、b 之間一根橫樑
   airport: Airport | null; // 郊區機場（S40）：有高架就有
 }
 
@@ -352,7 +355,7 @@ export function highwayFor(layout: CityLayout): Highway | null {
     airport.pads.forEach(fit);
     for (const q of airport.blocks) fit(q.box);
   }
-  const hw: Highway = { city, hx, hz, outer, ribbons, trunk, pillars: [], airport };
+  const hw: Highway = { city, hx, hz, outer, ribbons, trunk, pillars: [], portals: [], airport };
   // 擋牆：離地的路面邊上，外面不是同高度的路面就有（加減速車道、橫貫線分隔島兩邊照這個自動決定）
   for (const r of ribbons) {
     r.walls = r.pts.map((p, k): [boolean, boolean] => {
@@ -366,7 +369,7 @@ export function highwayFor(layout: CityLayout): Highway | null {
       return [!open(1), !open(-1)];
     });
   }
-  // 橋墩：帶狀路面每 3 單位一根，底下有別的路面、在城市裡（街道上）不放；橫貫線在城裡改放在分隔島下面，路口不放
+  // 橋墩：帶狀路面每 3 單位一根，底下有別的路面、在城市裡（街道上）不放；橫貫線在城裡另外放門形橋墩（下面）
   for (const r of ribbons) {
     for (let k = 3; k < r.pts.length; k += 6) {
       const p = r.pts[k]!;
@@ -379,10 +382,22 @@ export function highwayFor(layout: CityLayout): Highway | null {
     const t = trunk;
     const lo = t.axis === 'x' ? city.minX : city.minZ;
     const hi = t.axis === 'x' ? city.maxX : city.maxZ;
-    for (let s = lo + 2.5; s < hi; s += 5) {
-      const p = t.axis === 'x' ? { x: s, z: t.at } : { x: t.at, z: s };
-      if (layout.intersections.some((i) => Math.hypot(i.x - p.x, i.z - p.z) < ROAD / 2 + 0.8)) continue;
-      hw.pillars.push({ ...p, y: TRUNK_HEIGHT, city: true });
+    // 門形橋墩（S128 使用者：橋墩不該立在馬路中間）：兩根柱子立在兩側人行道緣（PORTAL_OUT），橫樑托住橋面；
+    // 每 5 一組，避開路口與路燈（照原位往兩旁挪，都挪不開就不放這組）
+    const at = (s: number, off: number): Point => (t.axis === 'x' ? { x: s, z: t.at + off } : { x: t.at + off, z: s });
+    const lamps = lampPosts(layout);
+    const clear = (s: number) =>
+      [-1, 1].every((k) => {
+        const p = at(s, k * PORTAL_OUT);
+        return !layout.intersections.some((i) => Math.hypot(i.x - p.x, i.z - p.z) < ROAD / 2 + 0.8) && !lamps.some((l) => Math.hypot(l.x - p.x, l.z - p.z) < PORTAL_LAMP_GAP);
+      });
+    for (let s0 = lo + 2.5; s0 < hi; s0 += 5) {
+      const s = [0, 0.6, -0.6, 1.2, -1.2].map((d) => s0 + d).find((v) => v > lo && v < hi && clear(v));
+      if (s === undefined) continue;
+      const a = at(s, -PORTAL_OUT);
+      const b = at(s, PORTAL_OUT);
+      hw.pillars.push({ ...a, y: TRUNK_HEIGHT, city: true }, { ...b, y: TRUNK_HEIGHT, city: true });
+      hw.portals.push({ a, b, y: TRUNK_HEIGHT });
     }
   }
   return hw;

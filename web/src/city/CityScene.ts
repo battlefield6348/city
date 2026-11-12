@@ -414,7 +414,7 @@ const PLANE_ROAM = 120; // 飛機能飛出走路範圍多遠
 const PLANE_RETURN = 20; // 沒人開、停在停機位以外多久就開回停機位
 const PLANE_RESPAWN = 30; // 墜毀後幾秒停機坪換一台
 const DECK_LEVEL = 0.6; // 腳下高過這個就是在高架上（地面約 0、人行道 0.05、環線 1.2、橫貫線 2.6）
-const TRUNK_PIER = 0.1; // 橫貫線在街道上的橋墩半寬（立在路中間，車道離中心線 0.75）
+const TRUNK_PIER = 0.1; // 橫貫線在街道上的橋墩半寬（S128 起是門形橋墩的柱子，立在兩側人行道緣）
 const HELI_TILT = 0.22; // 全速往前時機頭往下壓多少（弧度）
 const HELI_HALF_LEN = 1.15; // 機身加尾桿的半長、半寬（擋人擋車、子彈打不打得到）；方框中心在機身中心往後 HELI_BOX_BACK
 const HELI_HALF_W = 0.32;
@@ -8461,6 +8461,9 @@ export class CityScene {
       n.transformDirection(m);
     }
     n.transformDirection(h.object.matrixWorld);
+    // 雙面的帶狀路面（橫貫線、匝道：照取樣點拼的，三角形繞的方向看路線走向，法線可能朝下）：翻成朝上再判斷
+    // （S128 使用者回報橫貫線打不壞；原本只認 n.y > 0.5，朝下的那幾條整條略過）
+    if (n.y < 0 && (h.object as THREE.Mesh).material && ((h.object as THREE.Mesh).material as THREE.Material).side === THREE.DoubleSide) n.negate();
     return n.y > 0.5 ? n : null;
   }
 
@@ -10484,7 +10487,16 @@ export class CityScene {
       strip(wallR, KR.curb, true, (k) => r.walls[k]![1]);
     }
     if (hw.airport) this.addAirport(hw.airport);
-    // 帶狀路面的橋墩（S39 橫貫線在城裡的立在分隔島下面）
+    // 橫貫線在城裡的門形橋墩橫樑（S128：柱子立在兩側人行道，橫樑橫過馬路托住橋面）
+    for (const { a, b, y } of hw.portals) {
+      const len = Math.hypot(b.x - a.x, b.z - a.z) + 2 * TRUNK_PIER;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, len), pillarMat.clone());
+      m.position.set((a.x + b.x) / 2, y - T - 0.15, (a.z + b.z) / 2);
+      m.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
+      m.castShadow = true;
+      this.addHigh(markSwap(m));
+    }
+    // 帶狀路面的橋墩（城裡的是橫貫線門形橋墩的柱子）
     for (const p of hw.pillars) {
       const w = p.city ? 2 * TRUNK_PIER : 0.3;
       const m = new THREE.Mesh(pier(w, p.y - T), pillarMat.clone());

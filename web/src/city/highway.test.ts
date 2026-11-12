@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { IssueSummary } from '@/api/issues';
-import { layoutCity, ROAD, type CityLayout } from './layout';
+import { lampPosts, layoutCity, ROAD, type CityLayout } from './layout';
 import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT as H, highwayFor, highwayHeight, keepOnRoad, MEDIAN, RAMP_WIDTH, ribbonNormal, ringOffset, TRUNK_HEIGHT, type Highway } from './highway';
 
 // walkBounds 只看寬深（再加外圍道路）；沒有路，不蓋橫貫線
@@ -195,6 +195,18 @@ describe('highwayFor（環城高架，S35）', () => {
         const p = t.axis === 'z' ? { x: t.at + 0.8, z: 0 } : { x: 0, z: t.at + 0.8 };
         expect(highwayHeight(hw!, p, TRUNK_HEIGHT)).toBe(TRUNK_HEIGHT);
         expect(highwayHeight(hw!, p, 0)).toBeNull();
+      }
+    });
+
+    it('城裡的橋墩是門形：柱子立在兩側人行道、不在馬路上，避開路燈（S128 使用者：橋墩不該立在馬路中間）', () => {
+      for (const { l, hw } of built) {
+        const t = hw!.trunk!;
+        expect(hw!.portals.length).toBeGreaterThan(0);
+        const lamps = lampPosts(l);
+        for (const p of hw!.pillars.filter((q) => q.city)) {
+          expect(Math.abs((t.axis === 'z' ? p.x : p.z) - t.at)).toBeGreaterThanOrEqual(ROAD / 2);
+          for (const lp of lamps) expect(Math.hypot(lp.x - p.x, lp.z - p.z)).toBeGreaterThan(0.5);
+        }
       }
     });
 
