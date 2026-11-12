@@ -1,10 +1,10 @@
 這個資料夾的模型來自 Poly Pizza（https://poly.pizza）。除了註明 CC0 的，授權都是 CC-BY 3.0（https://creativecommons.org/licenses/by/3.0/），使用時須標示作者。
-載入後有轉正、縮放；直升機把主旋翼切出來轉、摩托車轉 180 度，原始檔未修改。
+載入後有轉正、縮放；直升機把主旋翼切出來轉、摩托車轉 180 度，原始檔未修改（下面兩個例外）。
 
 - helicopter.glb：「Helicopter」by jeremy — https://poly.pizza/m/eb7b31pjGtQ
-- jet.glb：「Jet」by Poly by Google — https://poly.pizza/m/bgUY8zN2Bq9
+- jet.glb：「Jet」by Poly by Google — https://poly.pizza/m/bgUY8zN2Bq9（2026-11-12 修改：顏色貼圖從 2048 縮到 1024）
 - motorcycle.glb：「Motorcycle」by Poly by Google — https://poly.pizza/m/dse64pqMKAR（S43）
-- supercar.glb：「CAR Model」by Ignition Labs — https://poly.pizza/m/5zUWP5UsLg-（S45，CC-BY 3.0）
+- supercar.glb：「CAR Model」by Ignition Labs — https://poly.pizza/m/5zUWP5UsLg-（S45，CC-BY 3.0；2026-11-12 修改：拿掉沒用到的金屬度／粗糙度貼圖）
 - police.glb：「Police Car」by Quaternius — https://poly.pizza/m/BwwnUrWGmV（S45，CC0，不用標示作者）
 - 汽車（S46，使用者要求全部換成 Poly Pizza；Quaternius，CC0，不用標示作者）：
   - sedan.glb：「Car」— https://poly.pizza/m/Cz6yDaUcM9

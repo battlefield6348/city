@@ -2011,6 +2011,11 @@ export class CityScene {
         console.error('載入完成後重建城市失敗', err);
       } finally {
         this.events.loading(++this.loadDone, this.loadTotal);
+        if (this.loadDone === this.loadTotal && this.afterLoad) {
+          const next = this.afterLoad;
+          this.afterLoad = null;
+          next();
+        }
       }
     });
   }
@@ -2021,9 +2026,14 @@ export class CityScene {
   }
 
   private rebuildQueued = false;
+  // 模型還在載入時收到的佈局（見 setLayout）：等最後一組載完才建，fitCamera 也留到那時
+  private pendingLayout: { layout: CityLayout; fit: boolean } | null = null;
   private rebuildNow() {
     this.rebuildQueued = false;
-    if (this.layout) this.setLayout(this.layout, false);
+    const p = this.pendingLayout;
+    this.pendingLayout = null;
+    if (p) this.buildCity(p.layout, p.fit);
+    else if (this.layout) this.buildCity(this.layout, false);
   }
 
   // 載入建築模型與街景裝飾，各自完成後用目前的佈局重建；兩組分開載入，裝飾失敗不會讓建築退回方塊
@@ -2093,41 +2103,8 @@ export class CityScene {
     this.track(Promise.all(guns.map((g) => loadMeshes(loader, `${POLY_URL}${GUN_MODELS[g]!.file}.glb`).then((m) => fitGun(g, m))))
       .then((all) => this.useKit(Object.fromEntries(guns.map((g, i) => [g, all[i]!])), disposeKit, (k) => (gunKit = k)))
       .catch((err) => console.error('武器模型載入失敗，照舊用方塊', err)));
-    // 軍隊（S126）：坦克模型（轉正縮好）與士兵模板（軍綠制服、鋼盔）；失敗只是改畫方塊
-    this.track(loadMeshes(loader, `${POLY_URL}tank.glb`)
-      .then((meshes) => {
-        if (this.disposed) return disposeKit({ meshes });
-        const fit = fitMatrix(meshes, TANK_YAW, TANK_LENGTH);
-        for (const m of meshes) m.geo.applyMatrix4(fit);
-        this.tankKit = meshes;
-      })
-      .catch((err) => console.error('坦克模型載入失敗，改畫方塊', err)));
-    // 戰鬥機（使用者指定的 Jet by jeremy，機頭已經朝 +z）；失敗改用小飛機模型
-    this.track(loadMeshes(loader, `${POLY_URL}fighter.glb`)
-      .then((meshes) => {
-        if (this.disposed) return disposeKit({ meshes });
-        const fit = fitMatrix(meshes, 0, JET_LENGTH);
-        for (const m of meshes) m.geo.applyMatrix4(fit);
-        this.jetKit = meshes;
-      })
-      .catch((err) => console.error('戰鬥機模型載入失敗，改用小飛機', err)));
-    this.track(Promise.all(COP_AVATARS.map((a) => loader.loadAsync(avatarModelUrl(a))))
-      .then((all) => {
-        if (this.disposed) return all.forEach((g) => disposeObject(g.scene));
-        this.soldierKit = all.map((g) => {
-          const scale = AVATAR_HEIGHT / new THREE.Box3().setFromObject(g.scene).getSize(new THREE.Vector3()).y;
-          makeCopTemplate(g.scene, true);
-          return { scene: g.scene, clips: g.animations, scale };
-        });
-      })
-      .catch((err) => console.error('士兵模型載入失敗', err)));
-    // 變身怪獸（S126）：模板載好就好，變身時才複製；失敗只是秘技沒反應
-    this.track(loader.loadAsync(`${POLY_URL}trex.glb`)
-      .then((g) => {
-        if (this.disposed) return disposeObject(g.scene);
-        this.kaijuKit = kaijuTemplate(g);
-      })
-      .catch((err) => console.error('怪獸模型載入失敗，秘技不能用', err)));
+    // S126 的模型不常用：等上面全部載完（載入畫面消失）才開始載，不拖慢進城市；載好前變身沒反應、軍隊畫方塊
+    this.afterLoad = () => this.loadRareKits(loader);
     this.track(Promise.all(SNACK_KINDS.map((k) => loadMeshes(loader, `${SNACK_URL}${SNACK_MODELS[k]}.glb`)))
       .then((snacks) => {
         // 零食是撿到、掉出來時才建模型，不用重建城市
@@ -2634,6 +2611,45 @@ export class CityScene {
     return [...this.peers].filter(([, p]) => p.state.mode === 'walk' && !p.kaiju && p.state.pose !== 'die' && (p.state.jump < PEER_AIRBORNE || (p.state.pose !== 'fall' && p.state.pose !== 'chute')));
   }
 
+  private afterLoad: (() => void) | null = null;
+  private loadRareKits(loader: GLTFLoader) {
+    // 軍隊（S126）：坦克模型（轉正縮好）與士兵模板（軍綠制服、鋼盔）；失敗只是改畫方塊
+    void (loadMeshes(loader, `${POLY_URL}tank.glb`)
+      .then((meshes) => {
+        if (this.disposed) return disposeKit({ meshes });
+        const fit = fitMatrix(meshes, TANK_YAW, TANK_LENGTH);
+        for (const m of meshes) m.geo.applyMatrix4(fit);
+        this.tankKit = meshes;
+      })
+      .catch((err) => console.error('坦克模型載入失敗，改畫方塊', err)));
+    // 戰鬥機（使用者指定的 Jet by jeremy，機頭已經朝 +z）；失敗改用小飛機模型
+    void (loadMeshes(loader, `${POLY_URL}fighter.glb`)
+      .then((meshes) => {
+        if (this.disposed) return disposeKit({ meshes });
+        const fit = fitMatrix(meshes, 0, JET_LENGTH);
+        for (const m of meshes) m.geo.applyMatrix4(fit);
+        this.jetKit = meshes;
+      })
+      .catch((err) => console.error('戰鬥機模型載入失敗，改用小飛機', err)));
+    void (Promise.all(COP_AVATARS.map((a) => loader.loadAsync(avatarModelUrl(a))))
+      .then((all) => {
+        if (this.disposed) return all.forEach((g) => disposeObject(g.scene));
+        this.soldierKit = all.map((g) => {
+          const scale = AVATAR_HEIGHT / new THREE.Box3().setFromObject(g.scene).getSize(new THREE.Vector3()).y;
+          makeCopTemplate(g.scene, true);
+          return { scene: g.scene, clips: g.animations, scale };
+        });
+      })
+      .catch((err) => console.error('士兵模型載入失敗', err)));
+    // 變身怪獸（S126）：模板載好就好，變身時才複製；失敗只是秘技沒反應
+    void (loader.loadAsync(`${POLY_URL}trex.glb`)
+      .then((g) => {
+        if (this.disposed) return disposeObject(g.scene);
+        this.kaijuKit = kaijuTemplate(g);
+      })
+      .catch((err) => console.error('怪獸模型載入失敗，秘技不能用', err)));
+  }
+
   // 載入完成：場景已經 dispose 就放掉，否則記下來並重建
   private useKit<T>(kit: T, dispose: (kit: T) => void, assign: (kit: T) => void) {
     if (this.disposed) {
@@ -2649,6 +2665,16 @@ export class CityScene {
 
   /** 換一份佈局就整座城市重建（四百多棟重建很快，不必做差異更新）。fitCamera 為 true 時鏡頭拉到看得到全城。 */
   setLayout(layout: CityLayout, fitCamera: boolean) {
+    // 模型還在載入：載入畫面蓋著，現在用方塊建一次城市沒人看得到、載完又整座重建（一次幾百毫秒），先記著等載完一起建
+    if (this.loadDone < this.loadTotal) {
+      this.pendingLayout = { layout, fit: (this.pendingLayout?.fit ?? false) || fitCamera };
+      this.rebuildQueued = true;
+      return;
+    }
+    this.buildCity(layout, fitCamera);
+  }
+
+  private buildCity(layout: CityLayout, fitCamera: boolean) {
     this.layout = layout;
     this.rebakePixel();
     this.clearCity();
