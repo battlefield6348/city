@@ -182,6 +182,7 @@ describe('警察同步（S56-4）', () => {
   it('打到別人的警察：只留打給自己的、格式對的', () => {
     const ph = [{ to: 5, k: 'cop', i: 3, w: 'pistol' }, { to: 5, k: 'car', i: 1, w: 'rocket' }, { to: 5, k: 'heli', i: 0, w: 'car' }, { to: 6, k: 'cop', i: 3, w: 'pistol' }, { to: 5, k: 'tank', i: 1, w: 'rocket' }, { to: 5, k: 'cop', i: 1.5, w: 'pistol' }, { to: 5, k: 'cop', i: 1, w: 'laser' }];
     expect(parsePoliceHits({ ph }, 5)).toEqual([{ k: 'cop', i: 3, w: 'pistol' }, { k: 'car', i: 1, w: 'rocket' }, { k: 'heli', i: 0, w: 'car' }]);
+    expect(parsePoliceHits({ ph: [{ to: 5, k: 'army', i: 12, w: 'rocket' }] }, 5)).toEqual([{ k: 'army', i: 12, w: 'rocket' }]); // 打下變身的人軍隊裡的戰鬥機
     expect(parsePoliceHits({ ph: 'x' }, 5)).toEqual([]);
     expect(parsePoliceHits(null, 5)).toEqual([]);
   });

@@ -4,7 +4,7 @@ import { shown } from './grid';
 type P3 = { x: number; y: number; z: number };
 
 /** 2D 打得到的一個目標：at 是要打的那一點（世界座標），kind 決定它在畫面上的圖有多大。 */
-export interface AimTarget { at: P3; kind: 'person' | 'car' | 'air'; ground?: number } // ground：畫出來的高度（grid 的 pixelY；人車是腳下、飛機是本體），沒給是 0
+export interface AimTarget { at: P3; kind: 'person' | 'car' | 'air'; ground?: number; key?: string } // ground：畫出來的高度（grid 的 pixelY；人車是腳下、飛機是本體），沒給是 0；key：鎖定用的編號（lockOn.ts）
 
 // 圖在地面座標上蓋住的範圍（相對「腳下／中心」；斜俯視再整個照高度往北、往東挪，見 grid 的 shown）：
 // 人的圖腳踩在位置上、身體往北一格；車、飛機以中心為準

@@ -123,7 +123,8 @@ export function createTraffic(layout: CityLayout, seed: number, variants: number
       const edge = Math.min(ROAD / 2 + CAR_HALF, len / 2);
       const length = len - 2 * edge;
       const stopAt = len - STOP_LINE - CAR_HALF - edge;
-      const lit = (arms.get(key(bx, bz)) ?? 0) >= 3;
+      // 地下道的路口（2026-11-12 使用者回報）：下沉方向從底下穿過，地面只剩另一個方向直行，不是路口了、不看燈
+      const lit = (arms.get(key(bx, bz)) ?? 0) >= 3 && !unders.has(key(bx, bz));
       const underTo = unders.get(key(bx, bz)) === axis;
       lanes.push({
         road,

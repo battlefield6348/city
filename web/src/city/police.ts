@@ -331,12 +331,12 @@ export function parsePolice(data: unknown): PoliceView | null {
 // w 是 'car' 時是開車撞倒
 export interface PoliceHit {
   to: number; // 警察的主人（連線編號）
-  k: 'cop' | 'car' | 'heli';
-  i: number; // 警察、警車的編號（直升機只有一架，0）
+  k: 'cop' | 'car' | 'heli' | 'army';
+  i: number; // 警察、警車的編號（直升機只有一架，0）；army 是變身時軍隊的單位編號（2026-11-12 打下電腦開的戰鬥機，to 是變身的人）
   w: Weapon | 'car';
 }
 const MAX_POLICE_HITS = 8;
-const HIT_KINDS = ['cop', 'car', 'heli'] as const;
+const HIT_KINDS = ['cop', 'car', 'heli', 'army'] as const;
 
 /** 別人送來的 ph（不可信）：只留打給 me 的、格式對的。 */
 export function parsePoliceHits(data: unknown, me: number): Omit<PoliceHit, 'to'>[] {

@@ -2005,6 +2005,34 @@ onBeforeUnmount(offChange);
   border-radius: 10px;
   white-space: nowrap;
 }
+/* 鎖定框（2026-11-12，city/lockOn.ts）：鎖定中黃色虛線、從大縮到目標上（場景改 scale），鎖上變紅實線並寫「鎖定」 */
+.city-lock {
+  width: 36px;
+  height: 36px;
+  border: 2px dashed #ffd23f;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  position: relative;
+}
+.city-lock--on {
+  border: 2px solid #ff3b30;
+}
+.city-lock--on::after {
+  content: '鎖定';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-top: 3px;
+  background: #ff3b30;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 0 6px;
+  border-radius: 3px;
+  white-space: nowrap;
+}
 /* 落進樹叢彈出的補血零食（S36-6）：吃到什麼、補了多少 */
 .city-snack-tag {
   background: rgba(46, 125, 50, 0.85);

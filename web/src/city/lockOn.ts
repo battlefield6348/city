@@ -1,0 +1,57 @@
+// 鎖定與追蹤彈（2026-11-12 使用者要求：武器都是直線的不好瞄準，戰鬥機鎖地面的人車、地面火箭筒鎖天上的戰鬥機；純函式）
+// 準心對著同一個目標 LOCK_SECONDS 才鎖上，換目標或離開就從頭算；鎖上後發射的飛彈每秒最多轉 MISSILE_TURN 追過去（不是瞬間轉向）
+
+type V3 = { x: number; y: number; z: number };
+
+export const LOCK_SECONDS = 2; // 使用者：一秒太快，改兩秒
+export const LOCK_ANGLE = 0.1; // 3D：目標離準心射線幾弧度內（約 6°）
+export const LOCK_RANGE = 120;
+export const MISSILE_SPEED = 40; // 比戰鬥機最快的 30 快，追得上
+export const MISSILE_TURN = 2.5; // 每秒最多轉幾弧度（轉彎半徑約 16）
+export const MISSILE_RANGE = 240; // 鎖定飛彈最多飛多遠（約 6 秒）
+export const MISSILE_HIT = 1.2; // 離目標中心這麼近就炸
+
+export interface Lock { key: string | null; t: number }
+export const NO_LOCK: Lock = { key: null, t: 0 };
+
+/** 射線（dir 單位向量）錐形 LOCK_ANGLE、LOCK_RANGE 內離準心最近的目標；沒有是 null。 */
+export function pickTarget(origin: V3, dir: V3, list: { key: string; at: V3 }[]): string | null {
+  let best: string | null = null;
+  let bestA = LOCK_ANGLE;
+  for (const { key, at } of list) {
+    const v = { x: at.x - origin.x, y: at.y - origin.y, z: at.z - origin.z };
+    const d = Math.hypot(v.x, v.y, v.z);
+    if (d < 1e-6 || d > LOCK_RANGE) continue;
+    const a = Math.acos(Math.max(-1, Math.min(1, (v.x * dir.x + v.y * dir.y + v.z * dir.z) / d)));
+    if (a < bestA) [best, bestA] = [key, a];
+  }
+  return best;
+}
+
+/** 這格準心對著 key：同一個就累計，換了或沒有就從頭算。 */
+export function stepLock(lock: Lock, key: string | null, dt: number): Lock {
+  if (key === null) return NO_LOCK;
+  return key === lock.key ? { key, t: lock.t + dt } : { key, t: 0 };
+}
+
+export const isLocked = (l: Lock) => l.key !== null && l.t >= LOCK_SECONDS;
+
+/** 飛彈方向（單位向量）往目標轉，這格最多轉 MISSILE_TURN × dt；回傳新的單位向量。 */
+export function steer(dir: V3, pos: V3, target: V3, dt: number): V3 {
+  const w = { x: target.x - pos.x, y: target.y - pos.y, z: target.z - pos.z };
+  const len = Math.hypot(w.x, w.y, w.z);
+  if (len < 1e-6) return dir;
+  const want = { x: w.x / len, y: w.y / len, z: w.z / len };
+  const cos = Math.max(-1, Math.min(1, dir.x * want.x + dir.y * want.y + dir.z * want.z));
+  const a = Math.acos(cos);
+  const max = MISSILE_TURN * dt;
+  if (a <= max) return want;
+  // 在 dir 與 want 張成的平面上轉 max（正後方時 sin a 是 0，隨便挑一個垂直方向轉）
+  let p = { x: want.x - dir.x * cos, y: want.y - dir.y * cos, z: want.z - dir.z * cos };
+  let pl = Math.hypot(p.x, p.y, p.z);
+  if (pl < 1e-6) [p, pl] = [Math.abs(dir.y) < 0.9 ? { x: -dir.z, y: 0, z: dir.x } : { x: 1, y: 0, z: 0 }, 1];
+  const [c, s] = [Math.cos(max), Math.sin(max) / Math.hypot(p.x, p.y, p.z)];
+  const out = { x: dir.x * c + p.x * s, y: dir.y * c + p.y * s, z: dir.z * c + p.z * s };
+  const ol = Math.hypot(out.x, out.y, out.z);
+  return { x: out.x / ol, y: out.y / ol, z: out.z / ol };
+}
