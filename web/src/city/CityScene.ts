@@ -27,7 +27,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { BREATH_BOOM, BREATH_MIN, BREATH_RANGE, BREATH_TICK, stepEnergy, KAIJU_DEATH, KAIJU_HP, KAIJU_REGEN, KAIJU_REGEN_DELAY, kaijuDamage, kaijuDistance, rayKaiju, KAIJU_CAM, KAIJU_HEIGHT, KAIJU_RUN, KAIJU_SECONDS, KAIJU_WALK, KONAMI, kaijuLeft, konami } from './kaiju';
 import { beamHits, blastUnits, DRIVABLE, driveUnit, packArmy, spawnArmy, stepArmy, type Army, type ArmyWire, type UnitKind, type UnitView } from './army';
-import { GUARD_DAMAGE, GUARD_FIRE, GUARD_RANGE, inBase } from './base';
+import { GUARD_CEILING, GUARD_DAMAGE, GUARD_FIRE, GUARD_RANGE, inBase } from './base';
 import { drawBase } from './baseModel';
 import { addHole, clearHoles, holeCount, patchHoles } from './holes';
 import { disposeBeam, dropKaiju, kaijuTemplate, makeBeam, makeKaiju, placeBeam, setKaijuPose, type KaijuKit, type KaijuRig } from './kaijuModel';
@@ -4016,8 +4016,8 @@ export class CityScene {
     const fz = Math.cos(before.heading);
     const ahead = this.groundAt({ x: before.x + fx * GRADE_PROBE, z: before.z + fz * GRADE_PROBE }, level);
     const behind = this.groundAt({ x: before.x - fx * GRADE_PROBE, z: before.z - fz * GRADE_PROBE }, level);
-    const parked = this.suburbs?.base && !this.onDeck(level, before) ? this.baseParkedBoxes(0) : [];
-    const solid = [...(open ? boxes.filter((b) => b.minX !== open.minX || b.maxX !== open.maxX || b.minZ !== open.minZ || b.maxZ !== open.maxZ) : boxes), ...parked];
+    // 只有軍隊的車（帶 open）開得進基地：停著的載具只對它們擋，一般車、警車每小步不用多算（審查抓到）
+    const solid = open ? [...boxes.filter((b) => b.minX !== open.minX || b.maxX !== open.maxX || b.minZ !== open.minZ || b.maxZ !== open.maxZ), ...this.baseParkedBoxes(0)] : boxes;
     const { hit, impact, ...state } = drive(before, { ...input, grade: (ahead - behind) / (2 * GRADE_PROBE) }, dt, solid, this.walkArea!, poses, handling);
     // 高架（S35）、郊區公路（S38）：開出能開的地方就推回路面，車頭順著護欄轉、只扣掉撞進去的速度（scrape）
     if (this.highway || this.suburbs) Object.assign(state, scrape(state, this.keep(state, handling.body.w, false, level, before)));
@@ -7997,7 +7997,7 @@ export class CityScene {
     const slots = this.baseSlots();
     const ok = Array.isArray(av) && av.length === 6 && av.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 1e4);
     const slot = ok ? (av[0] as number) - BASE_RIDE : -1;
-    if (ok && Number.isInteger(slot) && DRIVABLE.includes(slots[slot]?.kind as UnitKind)) {
+    if (ok && !(av as number[])[5] && Number.isInteger(slot) && DRIVABLE.includes(slots[slot]?.kind as UnitKind)) { // 墜毀的最後一則不畫（不然墜毀點留一架完好的）
       const [, x, lift, z, heading] = av as number[];
       this.peerBaseRides.set(from, { slot, x: x!, lift: Math.max(0, lift!), z: z!, heading: heading! });
     } else this.peerBaseRides.delete(from);
@@ -8209,7 +8209,7 @@ export class CityScene {
     const base = this.suburbs?.base;
     if (base) {
       if (!this.anyKaiju()) this.baseSlots().forEach((st, i) => !this.baseSlotTaken(i) && want.set(`base:${i}`, { kind: st.kind, x: st.x, y: 0, z: st.z, heading: st.heading, dead: false, driver: null }));
-      const sig = [...want.keys()].join();
+      const sig = [...want.keys()].filter((k) => k.startsWith('base:')).join(); // 只看停著的：打怪獸時補兵、殘骸不用重算擋人方框
       if (sig !== this.baseParkedSig) {
         this.baseParkedSig = sig;
         if (this.walkArea) this.updateWalkBoxes(); // 停著的車被開走、開回來、變身打仗：擋人的方框跟著變
@@ -9463,10 +9463,12 @@ export class CityScene {
     for (const g of this.guards) if (g?.down != null && now - g.down > GUARD_RESPAWN) Object.assign(g, { hp: COP_HP, down: null, gen: g.gen + 1 });
     if (this.mode !== 'walk' || this.dead !== null || this.anyKaiju()) return;
     const me = { x: this.eye.x, z: this.eye.z };
-    if (!inBase(base, me) && now > this.guardAlert) return;
+    if (this.eye.y - EYE_HEIGHT - this.groundAt(me, 0) > GUARD_CEILING) return; // 高空飛過不算（開直升機、飛機時 eye 跟著機身）
+    const intruding = inBase(base, me);
+    if (!intruding && now > this.guardAlert) return;
     this.guardTarget = me;
-    if (inBase(base, me)) this.crime('trespass');
-    const walls = base.buildings.map((q) => q.box);
+    if (intruding) this.crime('trespass');
+    const walls = [...base.walls, ...base.buildings.map((q) => q.box)]; // 圍牆也擋視線（門口的衛兵隔著前牆打不到裡面）
     base.guards.forEach((gd, i) => {
       if (this.guards[i]?.down != null) return;
       const cool = (this.guardCool[i] ?? Math.random() * GUARD_FIRE) - dt;

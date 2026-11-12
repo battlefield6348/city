@@ -3,7 +3,7 @@
 // 有人變身怪獸才從基地出動；圍牆、瞭望塔、大門柵欄、衛兵，闖進圍牆裡會被衛兵開槍並通緝。
 // 局部座標同園區（campusRoads.ts）：u 沿外環方向（大門 0）、s 從外環中心線往外；Q(u, s) 換到世界座標。
 // 圍牆前面是一塊門前廣場（停車、下車），大門的柵欄擋車不擋人（人走得進去，進去就被打）。
-import type { UnitKind } from './army';
+import type { Stand, UnitKind } from './army';
 import type { RoadPt, SubRoad } from './suburbs';
 import type { Box, Point } from './walk';
 
@@ -24,12 +24,6 @@ export interface BaseBuilding {
   box: Box; // 世界座標
   h: number; // 高
   heading: number; // 正面朝向（朝大門那邊）
-}
-export interface Stand {
-  kind: UnitKind;
-  x: number;
-  z: number;
-  heading: number;
 }
 export interface Guard {
   x: number;
@@ -61,15 +55,10 @@ const boxOf = (pts: Point[]): Box => ({ minX: Math.min(...pts.map((p) => p.x)), 
 /** 基地：s0 是基地前緣離外環中心線多遠（suburbsFor 往外推到不碰其他園區）。 */
 export function baseAt(Q: Q, s0: number): Base {
   const o = Q(0, 0);
-  const out = (() => {
-    const p = Q(0, 1);
-    return { x: p.x - o.x, z: p.z - o.z };
-  })();
-  const head = (du: number, ds: number) => {
-    const p = Q(du, ds);
-    return Math.atan2(p.x - o.x, p.z - o.z);
-  };
-  const toGate = head(0, -1); // 朝外環（大門）
+  const o1 = Q(0, 1);
+  const out = { x: o1.x - o.x, z: o1.z - o.z };
+  const g = Q(0, -1);
+  const toGate = Math.atan2(g.x - o.x, g.z - o.z); // 朝外環（大門）
   const rect = (u0: number, s0_: number, u1: number, s1: number) => boxOf([Q(u0, s0_), Q(u1, s1)]);
   const hw = BASE_W / 2;
   const sF = s0 + FORE; // 前牆
@@ -100,9 +89,10 @@ export function baseAt(Q: Q, s0: number): Base {
     ...[7, 10].map((u) => stand('jet', u, sF + 15))
   ];
   const parkedJets = [13, 16, 19].map((u) => stand('jet', u, sF + 15));
+  const mid = Q(0, sF + 17);
   const guards: Guard[] = [
     ...[-1, 1].map((k) => ({ ...Q(k * (GATE_W / 2 + 0.5), sF - 0.6), y: 0, heading: toGate })),
-    ...towerAt.map((p) => ({ ...p, y: TOWER_H, heading: Math.atan2(p.x - Q(0, sF + 17).x, p.z - Q(0, sF + 17).z) })) // 塔上的面朝外
+    ...towerAt.map((p) => ({ ...p, y: TOWER_H, heading: Math.atan2(p.x - mid.x, p.z - mid.z) })) // 塔上的面朝外
   ];
   const line = (s: number): RoadPt => ({ ...Q(0, s), y: 0 });
   const area = [Q(-hw, s0), Q(hw, s0), Q(hw, sB), Q(-hw, sB)];
@@ -136,11 +126,12 @@ export const onBase = (b: Base | null, p: Point, m = 0) => !!b && inside(b.box, 
 export function baseBoxes(b: Base | null, radius: number, use: 'walk' | 'drive' | 'camera' = 'walk'): Box[] {
   if (!b) return [];
   const grow = (q: Box) => ({ minX: q.minX - radius, maxX: q.maxX + radius, minZ: q.minZ - radius, maxZ: q.maxZ + radius });
-  const all = [...b.walls, ...b.towers, ...b.buildings.map((q) => q.box)];
-  return [...all, ...(use === 'drive' ? [b.barrier] : [])].map(grow);
+  return [...b.walls, ...b.towers, ...b.buildings.map((q) => q.box), ...(use === 'drive' ? [b.barrier] : [])].map(grow);
 }
 
 // 衛兵（S128）：看得到闖入者（範圍內、視線沒被擋）就每 GUARD_FIRE 秒開一槍
 export const GUARD_RANGE = 40;
 export const GUARD_FIRE = 1.2;
 export const GUARD_DAMAGE = 12;
+// 低空才算闖入（使用者決定）：離地超過這個高度（瞭望塔兩倍，約 24 公尺）飛過基地上空不算、衛兵不開槍
+export const GUARD_CEILING = TOWER_H * 2;

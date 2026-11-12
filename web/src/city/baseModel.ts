@@ -107,36 +107,36 @@ function building(q: BaseBuilding, add: Add, slab: Slab) {
   const d = b.maxZ - b.minZ;
   // 正面朝大門：照朝向決定拱頂沿哪個軸
   const frontX = Math.abs(Math.sin(q.heading)) > 0.5; // 正面朝 ±x
+  const face = frontX ? d : w; // 正面寬
+  // 正面牆面正中間（往外 0.01），與貼在正面上的薄片（門、窗）
+  const fx = frontX ? x + Math.sign(Math.sin(q.heading)) * (w / 2 + 0.01) : x;
+  const fz = frontX ? z : z + Math.sign(Math.cos(q.heading)) * (d / 2 + 0.01);
+  const pane = (len: number, ph: number, color: string, px: number, py: number, pz: number) =>
+    add(new THREE.BoxGeometry(frontX ? 0.02 : len, ph, frontX ? len : 0.02), color, px, py, pz, false);
   if (q.kind === 'hangar') {
     // 機庫：矮牆加半圓拱頂（圓柱軸沿正面方向，從正面看是拱形）
     slab(b, 0, h * 0.35, '#7c8470');
-    const r = (frontX ? d : w) / 2;
-    const len = frontX ? w : d;
+    const r = face / 2;
     // 半圓柱（θ 0～π 是 x ≥ 0 那半）：繞 z 轉 90° 變成半圓朝上、軸沿 x，正面朝 ±z 時再繞 y 轉 90°；高壓到 h × 0.65
-    const geo = new THREE.CylinderGeometry(r, r, len, 24, 1, false, 0, Math.PI).rotateZ(Math.PI / 2);
+    const geo = new THREE.CylinderGeometry(r, r, frontX ? w : d, 24, 1, false, 0, Math.PI).rotateZ(Math.PI / 2);
     if (!frontX) geo.rotateY(Math.PI / 2);
     add(geo.scale(1, (h * 0.65) / r, 1), '#8f988a', x, h * 0.35, z);
-    // 正面的大門（深色）
-    const fx = frontX ? x + Math.sign(Math.sin(q.heading)) * (w / 2 + 0.01) : x;
-    const fz = frontX ? z : z + Math.sign(Math.cos(q.heading)) * (d / 2 + 0.01);
-    add(new THREE.BoxGeometry(frontX ? 0.02 : w * 0.7, h * 0.7, frontX ? d * 0.7 : 0.02), '#30343a', fx, h * 0.35, fz, false);
+    pane(face * 0.7, h * 0.7, '#30343a', fx, h * 0.35, fz); // 正面的大門（深色）
     return;
   }
   if (q.kind === 'booth') {
     slab(b, 0, h, '#e6e2d6');
     slab({ minX: b.minX - 0.08, maxX: b.maxX + 0.08, minZ: b.minZ - 0.08, maxZ: b.maxZ + 0.08 }, h, 0.08, '#c8302c');
-    add(new THREE.BoxGeometry(frontX ? 0.02 : w * 0.7, h * 0.35, frontX ? d * 0.7 : 0.02), '#3e5a75', x + (frontX ? Math.sign(Math.sin(q.heading)) * (w / 2 + 0.01) : 0), h * 0.6, z + (frontX ? 0 : Math.sign(Math.cos(q.heading)) * (d / 2 + 0.01)), false);
+    pane(face * 0.7, h * 0.35, '#3e5a75', fx, h * 0.6, fz);
     return;
   }
   // 營房、指揮部：軍綠方塊加深色平屋頂，一排窗
   slab(b, 0, h, q.kind === 'hq' ? '#b9b39b' : '#7d8565');
   slab({ minX: b.minX - 0.1, maxX: b.maxX + 0.1, minZ: b.minZ - 0.1, maxZ: b.maxZ + 0.1 }, h, 0.1, ROOF);
-  const n = Math.floor((frontX ? d : w) / 1.4);
+  const n = Math.floor(face / 1.4);
   for (let i = 0; i < n; i++) {
     const f = (i + 0.5) / n - 0.5;
-    const fx = frontX ? x + Math.sign(Math.sin(q.heading)) * (w / 2 + 0.01) : x + f * w;
-    const fz = frontX ? z + f * d : z + Math.sign(Math.cos(q.heading)) * (d / 2 + 0.01);
-    add(new THREE.BoxGeometry(frontX ? 0.02 : 0.5, 0.25, frontX ? 0.5 : 0.02), '#3e5a75', fx, h * 0.6, fz, false);
+    pane(0.5, 0.25, '#3e5a75', frontX ? fx : x + f * w, h * 0.6, frontX ? z + f * d : fz);
   }
   if (q.kind === 'hq') {
     // 旗桿與軍旗（正面中間往前）
