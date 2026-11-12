@@ -4,12 +4,17 @@
 import type { Box, Point } from '../walk';
 import type { Highway } from '../highway';
 import { SITE_GROUND, type Suburbs } from '../suburbs';
+import type { MazuRoadDecor } from '../roadMazu';
 import { PX, TILE } from './grid';
+import { artCanvas, PLATFORM_RIM, POND_RIM, type Art } from './groundArt';
 
 export const CHUNK = 32; // 一塊幾個世界單位（16px × 32 = 512px 見方）
 
-/** 一塊面：多邊形填一種格子；tint 是蓋一層半透明顏色（森林、竹林把草地壓暗一點） */
-export interface WorldFill { poly: Point[]; tile: number; surface?: 'stone'; tint?: string; box?: Rect }
+/**
+ * 一塊面：多邊形填一種格子；tint 是蓋一層半透明顏色（森林、竹林把草地壓暗一點）。
+ * art（郊外地面第 2 輪）：有的話改用 groundArt.ts 程式畫的圖樣（沙地、水面、各聖地地磚），tile 只留著當種類記號；rim 是外緣描一圈（池岸、平台邊）
+ */
+export interface WorldFill { poly: Point[]; tile: number; surface?: 'stone'; art?: Art; rim?: string; tint?: string; box?: Rect }
 /** 一條路：中心線、寬；road 有白邊線與中間虛線，race 只有邊線，runway 中間是長虛線 */
 export interface WorldStrip { pts: Point[]; w: number; kind: 'road' | 'race' | 'runway' | 'path'; box?: Rect }
 export interface WorldGround { fills: WorldFill[]; strips: WorldStrip[] }
@@ -22,6 +27,7 @@ const EDGE = '#e9ece6'; // 路邊線（同 3D 的 KR.line，偏白）
 const EDGE_W = 0.12; // 邊線寬（世界單位）
 const DASH: [number, number] = [1, 1]; // 中間虛線一段、一空（世界單位）
 const RUNWAY_DASH: [number, number] = [4, 3];
+const RIM_W = 0.25; // 池岸、平台外緣描邊寬（世界單位，一半在面裡、一半在外）
 
 export const boxPoly = (b: { minX: number; maxX: number; minZ: number; maxZ: number }): Point[] => [
   { x: b.minX, z: b.minZ },
@@ -75,8 +81,14 @@ const tileCanvas = (img: CanvasImageSource, n: number, cols: number, size: numbe
  * 路每塊都從頭畫整條（裁在這塊裡），虛線的相位才接得起來。
  */
 export function paintChunk(g: CanvasRenderingContext2D, img: CanvasImageSource, sheet: { cols: number; tile: number }, w: WorldGround, cx: number, cz: number) {
-  const r = chunkRect(cx, cz);
-  const size = CHUNK * PX;
+  paintGround(g, img, sheet, w, chunkRect(cx, cz), true);
+}
+
+/**
+ * 照描述畫世界範圍 r 到 g（每單位 PX 像素，左上角是 r 的 minX、minZ）。grass 是先整片鋪草地（區塊要；山寺的山只疊路與平台，不鋪）。
+ * r 的左上角要是 4 的整數倍：圖樣最大 4 單位一張（沙地），pattern 從左上角開始鋪，才跟相鄰的塊接得起來。
+ */
+export function paintGround(g: CanvasRenderingContext2D, img: CanvasImageSource, sheet: { cols: number; tile: number }, w: WorldGround, r: Rect, grass: boolean) {
   const patterns = new Map<number, CanvasPattern>();
   const pattern = (n: number) => {
     let p = patterns.get(n);
@@ -97,17 +109,32 @@ export function paintChunk(g: CanvasRenderingContext2D, img: CanvasImageSource, 
   sg.fillStyle='#c4c9c5';sg.fillRect(1,1,14,6);sg.fillRect(1,9,6,6);sg.fillRect(9,9,6,6);
   sg.fillStyle='#d7d9ce';sg.fillRect(2,1,12,1);sg.fillRect(2,9,4,1);sg.fillRect(10,9,4,1);
   const stonePattern=g.createPattern(stone,'repeat')!;
+  const arts = new Map<Art, CanvasPattern>();
+  const art = (a: Art) => {
+    let p = arts.get(a);
+    if (!p) arts.set(a, (p = g.createPattern(artCanvas(a), 'repeat')!));
+    return p;
+  };
   g.imageSmoothingEnabled = false;
-  g.fillStyle = pattern(TILE.grass);
-  g.fillRect(0, 0, size, size);
+  if (grass) {
+    g.fillStyle = pattern(TILE.grass);
+    g.fillRect(0, 0, (r.maxX - r.minX) * PX, (r.maxZ - r.minZ) * PX);
+  }
   for (const f of w.fills) {
     if (!overlaps(fillBox(f), r)) continue;
     path(f.poly, true);
-    g.fillStyle = f.surface === 'stone' ? stonePattern : pattern(f.tile);
+    g.fillStyle = f.art ? art(f.art) : f.surface === 'stone' ? stonePattern : pattern(f.tile);
     g.fill();
     if (f.tint) {
       g.fillStyle = f.tint;
       g.fill();
+    }
+    if (f.rim) {
+      g.strokeStyle = f.rim;
+      g.lineWidth = RIM_W * PX;
+      g.lineJoin = 'miter';
+      g.setLineDash([]);
+      g.stroke();
     }
   }
   g.lineCap = 'butt';
@@ -134,12 +161,15 @@ export function paintChunk(g: CanvasRenderingContext2D, img: CanvasImageSource, 
 export function worldGround(s: Suburbs | null, hw: Highway | null, lots: Box[] = [], base: Box | null = null): WorldGround {
   const fills: WorldFill[] = base ? [{ poly: boxPoly(base), tile: TILE.asphalt }] : []; // 城市整片 3D 地面（路面色，比城市大一圈）
   const strips: WorldStrip[] = [];
+  // 山寺在山頂（z.y > 0）：平台與停車場畫在山的像素地形上（terrainPixel.ts），平的地面不畫
+  const flatPlazas = (s?.plazas ?? []).filter((z) => !z.y);
   for (const z of s?.plazas ?? []) {
     const g = SITE_GROUND[z.kind];
-    fills.push({ poly: z.area, tile: GROUND_TILE[g], tint: z.kind === 'shrine' ? 'rgba(109,157,46,0.65)' : GROUND_TINT[g] });
+    fills.push({ poly: z.area, tile: GROUND_TILE[g], ...(g === 'desert' ? { art: 'sand' as const } : {}), tint: z.kind === 'shrine' ? 'rgba(109,157,46,0.65)' : GROUND_TINT[g] });
   }
-  for (const z of s?.plazas ?? []) fills.push({ poly: boxPoly(z.box), tile: PLATFORM_TILE, ...(z.kind === 'shrine' ? { surface: 'stone' as const } : {}) });
-  for (const b of [...(s?.plazas ?? []).map((z) => z.lot), ...(s?.tracks ?? []).map((t) => t.lot), ...lots]) fills.push({ poly: boxPoly(b), tile: TILE.asphalt });
+  for (const z of s?.plazas ?? []) for (const poly of pondPolys(z.decor.mazu as MazuRoadDecor | undefined)) fills.push({ poly, tile: PLATFORM_TILE, art: 'water', rim: POND_RIM });
+  for (const z of flatPlazas) fills.push({ poly: boxPoly(z.box), tile: PLATFORM_TILE, ...(z.kind === 'shrine' ? { surface: 'stone' as const } : { art: `pave-${z.kind}` as const, rim: PLATFORM_RIM }) });
+  for (const b of [...flatPlazas.map((z) => z.lot), ...(s?.tracks ?? []).map((t) => t.lot), ...lots]) fills.push({ poly: boxPoly(b), tile: TILE.asphalt });
   const ap = hw?.airport;
   if (ap) for (const b of ap.pads) fills.push({ poly: boxPoly(b), tile: PLATFORM_TILE });
   for (const r of hw?.ribbons ?? []) if ((r.kind === 'cross' || r.kind === 'link') && r.ys.every((y) => Math.abs(y) < 0.02)) strips.push({ pts: r.pts, w: r.width, kind: 'road' });
@@ -151,4 +181,17 @@ export function worldGround(s: Suburbs | null, hw: Highway | null, lots: Box[] =
   }
   if (ap) strips.push({ pts: [ap.runway.a, ap.runway.b], w: ap.runway.width, kind: 'runway' });
   return { fills, strips };
+}
+
+/** 媽祖廟拱橋兩側的水池（同 campusDecor.ts 的 drawMazu：橋寬外 0.2 起到 pondSide、橋中心前後 pondHalf） */
+export function pondPolys(d: MazuRoadDecor | undefined): Point[][] {
+  if (!d) return [];
+  const at = (u: number, s: number): Point => ({ x: d.origin.x + d.side.x * u + d.out.x * s, z: d.origin.z + d.side.z * u + d.out.z * s });
+  return [-1, 1].map((sign) => {
+    const u0 = sign < 0 ? -d.pondSide : d.width / 2 + 0.2;
+    const u1 = sign < 0 ? -d.width / 2 - 0.2 : d.pondSide;
+    const s0 = d.bridgeS - d.pondHalf;
+    const s1 = d.bridgeS + d.pondHalf;
+    return [at(u0, s0), at(u1, s0), at(u1, s1), at(u0, s1)];
+  });
 }

@@ -3,7 +3,8 @@ import { layoutCity } from '../layout';
 import { highwayFor } from '../highway';
 import { suburbsFor, SITE_GROUND } from '../suburbs';
 import type { IssueSummary } from '@/api/issues';
-import { CHUNK, GROUND_TILE, PLATFORM_TILE, chunkHasContent, chunkRect, chunksIn, worldGround } from './world';
+import { CHUNK, GROUND_TILE, PLATFORM_TILE, chunkHasContent, chunkRect, chunksIn, pondPolys, worldGround } from './world';
+import type { MazuRoadDecor } from '../roadMazu';
 import { TILE } from './grid';
 
 function issue(n: number): IssueSummary {
@@ -36,12 +37,16 @@ describe('2D 城外地面（郊區第 1 段）', () => {
     expect(list[0]).toEqual({ cx: 0, cz: 0 });
   });
 
-  it('每座聖地的腹地照它的地面種類、平台鋪石板；停車場、機場、賽道都有', () => {
+  it('每座聖地的腹地照它的地面種類、平地的平台鋪石板（山寺在山頂，畫在山的像素地形上）；停車場、機場、賽道都有', () => {
     for (const z of s.plazas) {
       expect(w.fills.some((f) => f.poly === z.area && f.tile === GROUND_TILE[SITE_GROUND[z.kind]])).toBe(true);
-      expect(w.fills.some((f) => f.tile === PLATFORM_TILE && f.poly[0]!.x === z.box.minX && f.poly[0]!.z === z.box.minZ)).toBe(true);
+      const platform = w.fills.find((f) => f.tile === PLATFORM_TILE && f.poly[0]!.x === z.box.minX && f.poly[0]!.z === z.box.minZ);
+      if (z.y) expect(platform).toBeUndefined();
+      else expect(platform).toBeTruthy();
     }
-    expect(w.fills.filter((f) => f.tile === TILE.asphalt).length).toBe(s.plazas.length + s.tracks.length);
+    const flat = s.plazas.filter((z) => !z.y).length;
+    expect(flat).toBe(s.plazas.length - 1);
+    expect(w.fills.filter((f) => f.tile === TILE.asphalt).length).toBe(flat + s.tracks.length);
     expect(w.strips.filter((r) => r.kind === 'race').length).toBeGreaterThan(0);
     expect(w.strips.filter((r) => r.kind === 'runway')).toHaveLength(hw?.airport ? 1 : 0);
   });
@@ -57,5 +62,26 @@ describe('2D 城外地面（郊區第 1 段）', () => {
     const road = s.roads[0]!.pts[0]!;
     expect(chunkHasContent(w, Math.floor(road.x / CHUNK), Math.floor(road.z / CHUNK))).toBe(true);
     expect(chunkHasContent(w, 1000, 1000)).toBe(false);
+  });
+
+  it('郊外地面第 2 輪：平地平台照聖地換地磚（神社沿用石板）、金字塔腹地是沙地、媽祖廟拱橋兩側有水池', () => {
+    for (const z of s.plazas.filter((p) => !p.y)) {
+      const platform = w.fills.find((f) => f.tile === PLATFORM_TILE && f.poly[0]!.x === z.box.minX && f.poly[0]!.z === z.box.minZ)!;
+      if (z.kind === 'shrine') expect(platform.surface).toBe('stone');
+      else expect(platform.art).toBe(`pave-${z.kind}`);
+    }
+    const pyramid = s.plazas.find((p) => p.kind === 'pyramid')!;
+    expect(w.fills.find((f) => f.poly === pyramid.area)!.art).toBe('sand');
+    const mazu = s.plazas.find((p) => p.kind === 'mazu')!;
+    const d = mazu.decor.mazu as MazuRoadDecor;
+    const ponds = pondPolys(d);
+    expect(ponds).toHaveLength(2);
+    expect(w.fills.filter((f) => f.art === 'water')).toHaveLength(2);
+    // 兩個水池在進香大道兩側（拱橋中心沿路兩邊各一個），不壓到路面
+    const bridge = { x: d.origin.x + d.out.x * d.bridgeS, z: d.origin.z + d.out.z * d.bridgeS };
+    const side = (p: { x: number; z: number }) => (p.x - bridge.x) * d.side.x + (p.z - bridge.z) * d.side.z;
+    const [a, b] = ponds.map((poly) => poly.map(side));
+    expect(Math.max(...a!)).toBeLessThan(-d.width / 2);
+    expect(Math.min(...b!)).toBeGreaterThan(d.width / 2);
   });
 });

@@ -20,6 +20,7 @@ import { worldGround } from './pixel/world';
 import { featherRing, valueNoise } from './outskirts';
 import { aimPoint, lob, targetAt, type AimTarget } from './pixel/aim';
 import { markPixelTree, PixelTrees, PLANT_ARGS, treeMeshes } from './pixel/treesPixel';
+import { markPixelGround, PixelHill, pixelGroundMeshes, shadowCasters } from './pixel/terrainPixel';
 import { bambooGeometry } from './vegetation';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -1836,6 +1837,7 @@ export class CityScene {
   private pixelWorldOf: Suburbs | null | undefined = undefined; // 城外像素地面照哪一份郊區算的（同一份就不重算、不重烤）
   private pixelCovered: THREE.Object3D[] | null = null; // 2D 底層不畫的 3D 物件（被像素城市整個蓋住）；clearCity 清掉，下次 renderPixel 重算
   private pixelTrees: PixelTrees | null = null; // 城外的像素樹（2D 第一次開才建）
+  private pixelHill: PixelHill | null = null; // 山寺那座山的像素地形（2D 第一次看到城外才建，terrainPixel.ts）
   private pointerAt: { x: number; y: number } | null = null;
   private held: Held | null = null;
   private tracers: { line: THREE.Line; age: number }[] = [];
@@ -7094,7 +7096,7 @@ export class CityScene {
     };
     // 稜堡腹地照聖地換地面（使用者選 SITE_GROUND）；山寺那座不另外鋪：整座山就是那個地面色，往四周緩坡漸變成草地（S125，方形地墊邊緣太硬）
     const groundMat = (k: SiteKind) => lambert(this.tone((night ? GROUND_NIGHT : GROUND_DAY)[SITE_GROUND[k]], SITE_GROUND[k] === 'desert' || SITE_GROUND[k] === 'gravel' ? 'ground' : 'grass'));
-    if (s.hill) g.add(this.hillMesh(s.hill, groundMat('sansa').color.clone(), (x, z) => grassAt(x, z)));
+    if (s.hill) g.add(markPixelGround(this.hillMesh(s.hill, groundMat('sansa').color.clone(), (x, z) => grassAt(x, z)), 'hill')); // 2D 換成 PixelHill
     const pave = (poly: Point[], y: number, mat: THREE.Material) => {
       if (poly.length < 3) return;
       const m = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(poly.map((p) => new THREE.Vector2(p.x, -p.z)))).rotateX(-Math.PI / 2), mat);
@@ -7120,7 +7122,10 @@ export class CityScene {
         const n = Math.ceil(Math.hypot(q.x - p.x, q.z - p.z) / 0.25);
         return Array.from({ length: n }, (_, i) => ({ x: p.x + ((q.x - p.x) * i) / n, z: p.z + ((q.z - p.z) * i) / n, y: p.y + ((q.y - p.y) * i) / n }));
       });
+      const before = g.children.length;
       paintSubRoad(g, road, { ey, band, others: s.roads }); // 柏油、邊線、虛線、護欄（subRoadModel.ts，八卦山山路共用）
+      // 山寺的山路：2D 畫在 PixelHill 的像素地形上，3D 那份不畫
+      if (s.hill && road.pts.some((p) => slopeY(s.hill!, p) > 0)) for (const c of g.children.slice(before)) markPixelGround(c, 'hill');
     }
     for (const t of s.tracks) drawTrack(g, t, night, (hex, kind, variant) => this.tone(hex, kind, variant)); // 賽道的土堤、拱門、終點線（S88）
     this.landmarks.clear();
@@ -7136,19 +7141,19 @@ export class CityScene {
       const plaza = new THREE.Mesh(new THREE.BoxGeometry(PLAZA, 0.1, PLAZA), lambert(this.tone(night ? '#5f5a52' : '#d4cdbd', 'ground')));
       plaza.position.set(z.center.x, z.y - 0.04, z.center.z);
       plaza.receiveShadow = true;
-      g.add(z.kind === 'shrine' ? markShrine(plaza) : plaza);
+      g.add(z.kind === 'shrine' ? markShrine(plaza) : markPixelGround(plaza, z.y ? 'hill' : 'plaza')); // 2D 換成像素地磚（平地）或山上的石板（PixelHill）
       const lw = z.lot.maxX - z.lot.minX;
       const ld = z.lot.maxZ - z.lot.minZ;
       const lot = new THREE.Mesh(new THREE.BoxGeometry(lw, 0.02, ld), lambert(KR.asphalt));
       lot.position.set((z.lot.minX + z.lot.maxX) / 2, z.y + 0.02, (z.lot.minZ + z.lot.maxZ) / 2);
       lot.receiveShadow = true;
-      g.add(lot);
+      g.add(z.y ? markPixelGround(lot, 'hill') : lot);
       const alongX = lw > ld;
       for (let i = 0; i <= z.slots.length; i++) {
         const k = i / z.slots.length - 0.5;
         const line = new THREE.Mesh(new THREE.BoxGeometry(alongX ? 0.05 : lw * 0.8, 0.01, alongX ? ld * 0.8 : 0.05), lambert('#e8e4da'));
         line.position.set(lot.position.x + (alongX ? k * lw : 0), z.y + 0.035, lot.position.z + (alongX ? 0 : k * ld));
-        g.add(line);
+        g.add(z.y ? markPixelGround(line, 'hill') : line);
       }
       const c = siteCenter(z);
       const site = new THREE.Group();
@@ -10153,6 +10158,7 @@ export class CityScene {
     }
     this.pixel?.dispose();
     this.pixelTrees?.dispose();
+    this.pixelHill?.dispose();
     this.scene.remove(this.weatherFx.group);
     this.weatherFx.dispose();
     this.skyBodies.dispose();
@@ -12003,6 +12009,7 @@ export class CityScene {
     const casters: THREE.Object3D[] = [];
     const air: (readonly [THREE.Object3D, number])[] = [];
     const layered: THREE.Object3D[] = []; // 暫時多開 HIGH／AIR 圖層的（燈、飛機）：畫完關回去，切回 3D 時不留痕跡
+    const added: THREE.Object3D[] = []; // 只在底層那次放進 scene 的（山寺的像素地形）
     try {
       this.scene.fog = null;
       this.scene.background = PIXEL_GRASS;
@@ -12039,6 +12046,16 @@ export class CityScene {
         }
         // 城外的像素地面（郊區第 1 段）：先畫，底層 3D 的建築、山、樹畫在它上面；貼地的平面（草地、公路、停機坪）已經換成像素，3D 那份不畫
         const world = px.hasWorld;
+        // 郊外地面第 2 輪：山寺的山換成像素地形（暫時放進 scene，finally 拿掉）；郊外的 3D 不投影子（長斜影跟像素地面不搭）
+        const hill = world ? (this.pixelHill ??= new PixelHill()).mesh(this.suburbs, this.nightShown) : null;
+        if (hill) {
+          this.scene.add(hill);
+          added.push(hill);
+        }
+        if (world && shadowDue) for (const c of shadowCasters(this.suburbGroup)) {
+          c.castShadow = false;
+          casters.push(c);
+        }
         if (world) {
           this.renderer.render(px.world, cam);
           this.renderer.autoClear = false;
@@ -12047,11 +12064,12 @@ export class CityScene {
         }
         // 底層不畫：天上的（真實高度；AIR 層照壓縮後的高度另外畫，不然有兩架）、已經畫成像素的人車（城外會 2D、3D 疊在一起，使用者回報）、
         // 被像素城市整個蓋住的城裡建築街道、（有城外像素地面時）貼地的平面
-        const hide = [...aircraft, ...this.pixelDoubles(), ...(area ? this.coveredMeshes(area) : []), ...(world ? this.flatGround() : [])].filter((o) => o.visible);
+        const hide = [...aircraft, ...this.pixelDoubles(), ...(area ? this.coveredMeshes(area) : []), ...(world ? [...this.flatGround(), ...pixelGroundMeshes(this.suburbGroup, hill !== null)] : [])].filter((o) => o.visible);
         for (const o of hide) o.visible = false;
         hidden.push(...hide);
         this.renderer.render(this.scene, cam);
         for (const o of hidden.splice(0)) o.visible = true;
+        for (const o of added.splice(0)) o.removeFromParent();
       }
       this.scene.background = null;
       this.renderer.autoClear = false;
@@ -12077,6 +12095,7 @@ export class CityScene {
         o.layers.disable(AIR_LAYER);
       }
       for (const o of hidden) o.visible = true;
+      for (const o of added) o.removeFromParent();
       for (const [o, y] of air) o.position.y = y;
       for (const c of casters) c.castShadow = true;
       cam.layers.set(0);
