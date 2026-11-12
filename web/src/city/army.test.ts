@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ARMY_SIZE, beamHits, blastUnits, packArmy, parseArmy, spawnArmy, stepArmy, UNIT_KINDS, WRECK_KEEP } from './army';
+import { ARMY_SIZE, beamHits, blastUnits, DRIVER_TIMEOUT, driveUnit, packArmy, PARKED_JETS, parseArmy, spawnArmy, stepArmy, UNIT_KINDS, WRECK_KEEP } from './army';
 
 const seq = (seed = 1) => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
 const t = { x: 0, z: 0, height: 13 };
@@ -51,8 +51,55 @@ describe('軍隊', () => {
     const back = parseArmy(JSON.parse(JSON.stringify(packArmy(a))))!;
     expect(back).toHaveLength(a.units.length);
     expect(back[0]!.kind).toBe(a.units[0]!.kind);
-    expect(parseArmy([[1, 9, 0, 0, 0, 0, 0]])).toBeNull();
-    expect(parseArmy([[1, 0, 'x', 0, 0, 0, 0]])).toBeNull();
+    expect(parseArmy([[1, 9, 0, 0, 0, 0, 0, -1, 0]])).toBeNull();
+    expect(parseArmy([[1, 0, 'x', 0, 0, 0, 0, -1, 0]])).toBeNull();
+    expect(parseArmy([[1, 0, 0, 0, 0, 0, 0]])).toBeNull(); // 舊格式
+    a.units[0]!.driver = 7;
+    expect(parseArmy(packArmy(a))![0]!.driver).toBe(7);
     expect(parseArmy('no')).toBeNull();
+  });
+
+  it('機場停的戰鬥機：不動、不開火、不算進要補的數量', () => {
+    const stands = [{ x: 100, z: 0, heading: 1 }, { x: 100, z: 5, heading: 1 }, { x: 100, z: 10, heading: 1 }, { x: 100, z: 15, heading: 1 }];
+    const a = spawnArmy(t, seq(3), stands);
+    const parked = a.units.filter((u) => u.parked);
+    expect(parked).toHaveLength(PARKED_JETS);
+    const shots = [];
+    for (let i = 0; i < 200; i++) shots.push(...stepArmy(a, t, 0.1, seq(i)));
+    for (const u of parked) expect([u.x, u.y, u.z]).toEqual([100, 0, stands[parked.indexOf(u)]!.z]);
+    expect(a.units.filter((u) => u.kind === 'jet' && !u.parked && u.dead === null)).toHaveLength(ARMY_SIZE.jet);
+  });
+
+  it('先搶先贏：第一個在旁邊的人拿到，別人搶不走；沒送位置就交還給電腦', () => {
+    const a = spawnArmy(t, seq(6));
+    const tank = a.units.find((u) => u.kind === 'tank')!;
+    const soldier = a.units.find((u) => u.kind === 'soldier')!;
+    expect(driveUnit(a, 1, [tank.id, tank.x + 30, 0, tank.z, 0, 0])).toBe(false); // 太遠
+    expect(driveUnit(a, 1, [soldier.id, soldier.x, 0, soldier.z, 0, 0])).toBe(false); // 士兵不能開
+    expect(driveUnit(a, 1, [tank.id, tank.x, 0, tank.z, 0, 0])).toBe(true);
+    expect(driveUnit(a, 2, [tank.id, tank.x, 0, tank.z, 0, 0])).toBe(false);
+    expect(driveUnit(a, 1, [tank.id, 5, 0, 6, 2, 0])).toBe(true);
+    expect([tank.x, tank.z, tank.heading, tank.driver]).toEqual([5, 6, 2, 1]);
+    // 開走的不算數，電腦補一台；開的人一直送位置就一直是他的
+    for (let i = 0; i < 100; i++) {
+      stepArmy(a, t, 0.1, seq(i));
+      driveUnit(a, 1, [tank.id, 5, 0, 6, 2, 0]);
+    }
+    expect(a.units.filter((u) => u.kind === 'tank' && u.dead === null && u.driver === null)).toHaveLength(ARMY_SIZE.tank);
+    expect([tank.x, tank.z, tank.driver]).toEqual([5, 6, 1]);
+    for (let i = 0; i <= DRIVER_TIMEOUT * 10; i++) stepArmy(a, t, 0.1, seq(i));
+    expect(tank.driver).toBeNull();
+    expect(driveUnit(a, 1, ['x', 0, 0, 0, 0, 0])).toBe(false);
+  });
+
+  it('開的人墜毀：那台算打爆；天上的戰鬥機搶不到', () => {
+    const a = spawnArmy(t, seq(8), [{ x: 100, z: 0, heading: 0 }]);
+    const jet = a.units.find((u) => u.parked)!;
+    const flying = a.units.find((u) => u.kind === 'jet' && !u.parked)!;
+    expect(driveUnit(a, 3, [flying.id, flying.x, flying.y, flying.z, 0, 0])).toBe(false);
+    expect(driveUnit(a, 3, [jet.id, 100, 0, 0, 0, 0])).toBe(true);
+    expect(jet.parked).toBe(false);
+    expect(driveUnit(a, 3, [jet.id, 120, 20, 0, 0, 1])).toBe(true);
+    expect(jet.dead).toBe(0);
   });
 });

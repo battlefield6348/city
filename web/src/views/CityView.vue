@@ -183,8 +183,10 @@ let driveHintTimer: ReturnType<typeof setTimeout> | undefined;
 // 開車、開直升機、坐直升機都是在載具上（藏血條與槍）；按鍵說明只在剛上去時顯示一陣子
 // 在汽車機車上（駕駛或乘客）：能開槍（2026-11-05），武器與準心照常顯示，準心往上移（CityScene 的 CAR_AIM）
 const inCar = computed(() => carHint.value === 'drive' || carHint.value === 'carride');
-const piloting = computed(() => inCar.value || carHint.value === 'pilot' || carHint.value === 'ride' || carHint.value === 'flying' || carHint.value === 'platform' || carHint.value === 'transfer' || carHint.value === 'board' || carHint.value === 'train-stop');
+const piloting = computed(() => inCar.value || carHint.value === 'army-drive' || carHint.value === 'army-fly' || carHint.value === 'pilot' || carHint.value === 'ride' || carHint.value === 'flying' || carHint.value === 'platform' || carHint.value === 'transfer' || carHint.value === 'board' || carHint.value === 'train-stop');
 const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
+  'army-drive': 'W／S 前進後退 · A／D 轉向 · 空白鍵 手煞車 · 滑鼠 瞄準 · 左鍵 開火 · F 下車',
+  'army-fly': 'W／S 油門 · A／D 轉彎 · 空白鍵 拉起（要夠快才飛得起來） · Shift 壓低 · 滑鼠 瞄準 · 左鍵 發射飛彈 · F 下機（在空中是跳傘）',
   'gondola-board': '纜車到站 · 車門開了 · 按 F 上車（也可以直接走進車廂）',
   'gondola-wait': '纜車站 · 請稍候車廂進站',
   'gondola-ride': '纜車行進中 · 車門關著，車廂裡可以走動 · V 切換視角',
@@ -212,7 +214,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   'rite-mat': '按 E 跪拜三拜 · 移動就起身'
 };
 watch(carHint, (h, prev) => {
-  if ((h !== 'drive' && h !== 'carride' && h !== 'pilot' && h !== 'ride' && h !== 'flying' && h !== 'platform' && h !== 'transfer' && h !== 'board' && h !== 'train-stop') || prev === h) return;
+  if ((h !== 'drive' && h !== 'carride' && h !== 'army-drive' && h !== 'army-fly' && h !== 'pilot' && h !== 'ride' && h !== 'flying' && h !== 'platform' && h !== 'transfer' && h !== 'board' && h !== 'train-stop') || prev === h) return;
   driveHintShown.value = true;
   clearTimeout(driveHintTimer);
   driveHintTimer = setTimeout(() => (driveHintShown.value = false), DRIVE_HINT_MS);
@@ -756,6 +758,7 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   // 追他的警察（S56-4）：沒帶 po 就收掉
   scene.value?.setPeerPolice(e.from, parsePolice((e.data as { po?: unknown }).po));
   scene.value?.setPeerArmy(e.from, parseArmy((e.data as { ar?: unknown }).ar)); // 別人變身怪獸時打他的軍隊（S126）
+  scene.value?.armyDrive(e.from, (e.data as { av?: unknown }).av); // 自己變身時別人開走自己軍隊的車（S126）
   // 主機的車流照著校正；別人的搶車、撞車、停車由主機算（scene 裡都會再驗）。主機換了馬上告訴場景，不等下一次送
   const d = e.data as { t?: unknown; e?: unknown };
   const { host, me } = trafficHost();

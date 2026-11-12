@@ -2,6 +2,8 @@
 // 使用者決定：打怪獸純氣氛（怪獸無敵、不扣時間），只瞄怪獸，但爆炸範圍內的人車照樣受傷（場景用警用火箭 launch(…, police) 打）。
 // 由變身的人自己的分頁算（同警察），packArmy／parseArmy 同步給別人畫。
 // shortcut: 地面部隊不看建築、路網，直線開過去（穿過建築）；要真實再接 waypoint／driveBoxes
+// 玩家駕駛（S126，使用者要求）：坦克、飛彈車、機場停著的戰鬥機（parked）別人可以開走。開的人自己算移動、送 av 給變身的人，
+// 這邊 driveUnit 先到先得記下 driver（之後別人搶不走），電腦不再控制那台；DRIVER_TIMEOUT 沒收到就交還給電腦
 
 export type UnitKind = 'tank' | 'soldier' | 'missile' | 'heli' | 'jet';
 export const UNIT_KINDS: UnitKind[] = ['tank', 'soldier', 'missile', 'heli', 'jet'];
@@ -16,7 +18,15 @@ export interface Unit {
   cool: number; // 還要幾秒才能再開火
   dead: number | null; // 被打爆幾秒了（活著 null）
   orbit: number; // 直升機繞的角度、戰鬥機這趟從哪個方向來
+  driver: number | null; // 玩家在開（連線編號），電腦不控制
+  parked: boolean; // 停在機場等人開的戰鬥機（不動、不開火、不算進要補的數量）
+  heard: number; // 開的人多久沒送位置了（秒）
 }
+
+export const DRIVABLE: UnitKind[] = ['tank', 'missile', 'jet'];
+export const PARKED_JETS = 3; // 機場停幾架戰鬥機（全城共用，先搶先贏，開走不補）
+const CLAIM_RANGE = 15; // 搶的人送的位置離那台這麼近才算（上車距離由開的人判斷；電腦開的坦克在申請送到前還在動，他看到的又是較舊的位置，網路、畫面卡的時候差很多）
+export const DRIVER_TIMEOUT = 1.5;
 
 export interface ArmyShot {
   kind: 'shell' | 'bullet' | 'missile';
@@ -51,14 +61,31 @@ const unitAt = (id: number, kind: UnitKind, t: Target, rand: Rand): Unit => {
   const r = SPAWN_MIN + rand() * (SPAWN_MAX - SPAWN_MIN);
   const x = t.x + Math.sin(a) * r;
   const z = t.z + Math.cos(a) * r;
-  return { id, kind, x, y: UNIT_ALT[kind], z, heading: Math.atan2(t.x - x, t.z - z), cool: rand() * FIRE_EVERY[kind], dead: null, orbit: a };
+  return { id, kind, x, y: UNIT_ALT[kind], z, heading: Math.atan2(t.x - x, t.z - z), cool: rand() * FIRE_EVERY[kind], dead: null, orbit: a, driver: null, parked: false, heard: 0 };
 };
 
-/** 出動：每種照 ARMY_SIZE 在怪獸外圍隨機一圈出現。 */
-export function spawnArmy(t: Target, rand: Rand = Math.random): Army {
+/** 出動：每種照 ARMY_SIZE 在怪獸外圍隨機一圈出現；stands 是機場停戰鬥機的位置（沒有機場就空的）。 */
+export function spawnArmy(t: Target, rand: Rand = Math.random, stands: { x: number; z: number; heading: number }[] = []): Army {
   const army: Army = { units: [], nextId: 1, reinforce: REINFORCE };
   for (const k of UNIT_KINDS) for (let i = 0; i < ARMY_SIZE[k]; i++) army.units.push(unitAt(army.nextId++, k, t, rand));
+  for (const s of stands.slice(0, PARKED_JETS)) army.units.push({ ...unitAt(army.nextId++, 'jet', t, rand), ...s, y: 0, parked: true });
   return army;
+}
+
+/** 玩家開的那台（av：[編號, x, 離地高度, z, 朝向, 炸了 0/1]，不可信）：沒人開而且人在旁邊才搶得到，之後只認他。回傳有沒有收。 */
+export function driveUnit(army: Army, from: number, av: unknown): boolean {
+  if (!Array.isArray(av) || av.length !== 6 || !av.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 1e4)) return false;
+  const [id, x, y, z, heading, crashed] = av as [number, number, number, number, number, number];
+  const u = army.units.find((v) => v.id === id);
+  if (!u || u.dead !== null || !DRIVABLE.includes(u.kind)) return false;
+  if (u.driver === null) {
+    if (Math.hypot(u.x - x, u.z - z) > CLAIM_RANGE || (u.kind === 'jet' && !u.parked)) return false; // 天上的戰鬥機搶不到
+    u.driver = from;
+    u.parked = false;
+  } else if (u.driver !== from) return false;
+  Object.assign(u, { x, y: Math.max(0, y), z, heading, heard: 0 });
+  if (crashed) u.dead = 0;
+  return true;
 }
 
 const turnTo = (h: number, want: number, rate: number) => {
@@ -78,6 +105,8 @@ export function stepArmy(army: Army, t: Target, dt: number, rand: Rand = Math.ra
       if (u.kind === 'heli' || u.kind === 'jet') u.y = Math.max(0, u.y - 12 * dt); // 打下來的往下掉
       continue;
     }
+    if (u.driver !== null && (u.heard += dt) > DRIVER_TIMEOUT) u.driver = null; // 下車、斷線：交還給電腦
+    if (u.driver !== null || u.parked) continue;
     const dx = t.x - u.x;
     const dz = t.z - u.z;
     const dist = Math.hypot(dx, dz);
@@ -120,7 +149,7 @@ export function stepArmy(army: Army, t: Target, dt: number, rand: Rand = Math.ra
   }
   army.units = army.units.filter((u) => u.dead === null || u.dead < WRECK_KEEP);
   // 少了就補（每 REINFORCE 秒一個，補最缺的那種）
-  const missing = UNIT_KINDS.map((k) => [k, ARMY_SIZE[k] - army.units.filter((u) => u.kind === k && u.dead === null).length] as const).sort((a, b) => b[1] - a[1])[0]!;
+  const missing = UNIT_KINDS.map((k) => [k, ARMY_SIZE[k] - army.units.filter((u) => u.kind === k && u.dead === null && u.driver === null && !u.parked).length] as const).sort((a, b) => b[1] - a[1])[0]!;
   if (missing[1] > 0 && (army.reinforce -= dt) <= 0) {
     army.reinforce = REINFORCE;
     army.units.push(unitAt(army.nextId++, missing[0], t, rand));
@@ -152,24 +181,25 @@ export function blastUnits(army: Army, at: { x: number; y: number; z: number }, 
   return hit;
 }
 
-// 線上格式 ar：[[編號, 種類索引, x, y, z, 朝向, 打爆了 0/1], …]
-export type ArmyWire = [number, number, number, number, number, number, 0 | 1][];
-export const MAX_UNITS = 24;
+// 線上格式 ar：[[編號, 種類索引, x, y, z, 朝向, 打爆了 0/1, 誰在開（-1 沒人）, 停在機場 0/1], …]
+export type ArmyWire = [number, number, number, number, number, number, 0 | 1, number, 0 | 1][];
+export const MAX_UNITS = 32;
+export type UnitView = { id: number; kind: UnitKind; x: number; y: number; z: number; heading: number; dead: boolean; driver: number | null; parked: boolean };
 
 export function packArmy(army: Army): ArmyWire {
   const r2 = (n: number) => Math.round(n * 100) / 100;
-  return army.units.slice(0, MAX_UNITS).map((u) => [u.id, UNIT_KINDS.indexOf(u.kind), r2(u.x), r2(u.y), r2(u.z), r2(u.heading), u.dead === null ? 0 : 1]);
+  return army.units.slice(0, MAX_UNITS).map((u) => [u.id, UNIT_KINDS.indexOf(u.kind), r2(u.x), r2(u.y), r2(u.z), r2(u.heading), u.dead === null ? 0 : 1, u.driver ?? -1, u.parked ? 1 : 0]);
 }
 
 /** 別人送的（不可信）：格式不對整包 null，最多 MAX_UNITS 個。 */
-export function parseArmy(data: unknown): { id: number; kind: UnitKind; x: number; y: number; z: number; heading: number; dead: boolean }[] | null {
+export function parseArmy(data: unknown): UnitView[] | null {
   if (!Array.isArray(data) || data.length > MAX_UNITS) return null;
   const out = [];
   for (const w of data) {
-    if (!Array.isArray(w) || w.length !== 7 || !w.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 1e4)) return null;
+    if (!Array.isArray(w) || w.length !== 9 || !w.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 2 ** 31)) return null;
     const kind = UNIT_KINDS[w[1]];
-    if (!kind || !Number.isInteger(w[0])) return null;
-    out.push({ id: w[0], kind, x: w[2], y: w[3], z: w[4], heading: w[5], dead: w[6] === 1 });
+    if (!kind || !Number.isInteger(w[0]) || !Number.isInteger(w[7]) || w.slice(2, 6).some((n: number) => Math.abs(n) >= 1e4)) return null;
+    out.push({ id: w[0], kind, x: w[2], y: w[3], z: w[4], heading: w[5], dead: w[6] === 1, driver: w[7] >= 0 ? w[7] : null, parked: w[8] === 1 });
   }
   return out;
 }

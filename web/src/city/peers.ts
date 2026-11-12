@@ -51,6 +51,7 @@ export interface PeerWire {
   kj?: number; // 變身怪獸剩幾秒（S126，只有走路時送）
   kb?: [number, number, number]; // 噴光束時的終點
   kh?: number; // 變身怪獸剩多少血
+  av?: number[]; // 開別人軍隊裡的那台（S126）：[編號, x, 離地高度, z, 朝向, 炸了 0/1]，變身的人用 army.ts 的 driveUnit 驗
   m: PeerMode;
   x?: number;
   z?: number;
