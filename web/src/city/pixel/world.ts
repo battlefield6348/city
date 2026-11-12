@@ -9,9 +9,9 @@ import { PX, TILE } from './grid';
 export const CHUNK = 32; // 一塊幾個世界單位（16px × 32 = 512px 見方）
 
 /** 一塊面：多邊形填一種格子；tint 是蓋一層半透明顏色（森林、竹林把草地壓暗一點） */
-export interface WorldFill { poly: Point[]; tile: number; tint?: string; box?: Rect }
+export interface WorldFill { poly: Point[]; tile: number; surface?: 'stone'; tint?: string; box?: Rect }
 /** 一條路：中心線、寬；road 有白邊線與中間虛線，race 只有邊線，runway 中間是長虛線 */
-export interface WorldStrip { pts: Point[]; w: number; kind: 'road' | 'race' | 'runway'; box?: Rect }
+export interface WorldStrip { pts: Point[]; w: number; kind: 'road' | 'race' | 'runway' | 'path'; box?: Rect }
 export interface WorldGround { fills: WorldFill[]; strips: WorldStrip[] }
 
 // 腹地地面（suburbs.ts 的 SITE_GROUND）換成哪一格
@@ -90,13 +90,20 @@ export function paintChunk(g: CanvasRenderingContext2D, img: CanvasImageSource, 
     pts.forEach((p, i) => (i ? g.lineTo(X(p.x), Z(p.z)) : g.moveTo(X(p.x), Z(p.z))));
     if (close) g.closePath();
   };
+  const stone = document.createElement('canvas');
+  stone.width = stone.height = 16;
+  const sg = stone.getContext('2d')!;
+  sg.fillStyle='#9a9e9c';sg.fillRect(0,0,16,16);
+  sg.fillStyle='#c4c9c5';sg.fillRect(1,1,14,6);sg.fillRect(1,9,6,6);sg.fillRect(9,9,6,6);
+  sg.fillStyle='#d7d9ce';sg.fillRect(2,1,12,1);sg.fillRect(2,9,4,1);sg.fillRect(10,9,4,1);
+  const stonePattern=g.createPattern(stone,'repeat')!;
   g.imageSmoothingEnabled = false;
   g.fillStyle = pattern(TILE.grass);
   g.fillRect(0, 0, size, size);
   for (const f of w.fills) {
     if (!overlaps(fillBox(f), r)) continue;
     path(f.poly, true);
-    g.fillStyle = pattern(f.tile);
+    g.fillStyle = f.surface === 'stone' ? stonePattern : pattern(f.tile);
     g.fill();
     if (f.tint) {
       g.fillStyle = f.tint;
@@ -115,8 +122,8 @@ export function paintChunk(g: CanvasRenderingContext2D, img: CanvasImageSource, 
     g.stroke();
   };
   for (const s of near) stroke(s, EDGE, s.w);
-  for (const s of near) stroke(s, pattern(TILE.asphalt), s.w - EDGE_W * 2);
-  for (const s of near) if (s.kind !== 'race') stroke(s, EDGE, EDGE_W, s.kind === 'runway' ? RUNWAY_DASH : DASH);
+  for (const s of near) stroke(s, s.kind === 'path' ? stonePattern : pattern(TILE.asphalt), s.w - EDGE_W * 2);
+  for (const s of near) if (s.kind !== 'race' && s.kind !== 'path') stroke(s, EDGE, EDGE_W, s.kind === 'runway' ? RUNWAY_DASH : DASH);
   g.setLineDash([]);
 }
 
@@ -129,14 +136,19 @@ export function worldGround(s: Suburbs | null, hw: Highway | null, lots: Box[] =
   const strips: WorldStrip[] = [];
   for (const z of s?.plazas ?? []) {
     const g = SITE_GROUND[z.kind];
-    fills.push({ poly: z.area, tile: GROUND_TILE[g], tint: GROUND_TINT[g] });
+    fills.push({ poly: z.area, tile: GROUND_TILE[g], tint: z.kind === 'shrine' ? 'rgba(109,157,46,0.65)' : GROUND_TINT[g] });
   }
-  for (const z of s?.plazas ?? []) fills.push({ poly: boxPoly(z.box), tile: PLATFORM_TILE });
+  for (const z of s?.plazas ?? []) fills.push({ poly: boxPoly(z.box), tile: PLATFORM_TILE, ...(z.kind === 'shrine' ? { surface: 'stone' as const } : {}) });
   for (const b of [...(s?.plazas ?? []).map((z) => z.lot), ...(s?.tracks ?? []).map((t) => t.lot), ...lots]) fills.push({ poly: boxPoly(b), tile: TILE.asphalt });
   const ap = hw?.airport;
   if (ap) for (const b of ap.pads) fills.push({ poly: boxPoly(b), tile: PLATFORM_TILE });
   for (const r of hw?.ribbons ?? []) if ((r.kind === 'cross' || r.kind === 'link') && r.ys.every((y) => Math.abs(y) < 0.02)) strips.push({ pts: r.pts, w: r.width, kind: 'road' });
-  for (const r of s?.roads ?? []) strips.push({ pts: r.pts, w: r.w, kind: r.race ? 'race' : 'road' });
+  const shrine=s?.plazas.find(p=>p.kind==='shrine');
+  const shrineArea=shrine ? bounds(shrine.area,0) : null;
+  for (const r of s?.roads ?? []) {
+    const path=shrineArea && r.pts.every(p=>p.x>=shrineArea.minX-8&&p.x<=shrineArea.maxX+8&&p.z>=shrineArea.minZ-8&&p.z<=shrineArea.maxZ+8);
+    strips.push({pts:r.pts,w:r.w,kind:r.race?'race':path?'path':'road'});
+  }
   if (ap) strips.push({ pts: [ap.runway.a, ap.runway.b], w: ap.runway.width, kind: 'runway' });
   return { fills, strips };
 }

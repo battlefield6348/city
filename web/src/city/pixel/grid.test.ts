@@ -41,15 +41,15 @@ describe('facing', () => {
 
 describe('charTile', () => {
   it('第一個人物：前、後、側', () => {
-    expect(charTile(0, 'down', 0)).toEqual({ tile: 23, flip: false });
+    expect(charTile(0, 'down', 0)).toEqual({ tile: 24, flip: false });
     expect(charTile(0, 'up', 0)).toEqual({ tile: 25, flip: false });
     expect(charTile(0, 'right', 0)).toEqual({ tile: 26, flip: false });
-    expect(charTile(0, 'left', 0)).toEqual({ tile: 26, flip: true });
+    expect(charTile(0, 'left', 0)).toEqual({ tile: 23, flip: false });
   });
   it('走路的格往下一列；人物每 3 列一個、6 個循環', () => {
-    expect(charTile(0, 'down', 1).tile).toBe(50);
-    expect(charTile(1, 'down', 0).tile).toBe(104);
-    expect(charTile(6, 'down', 0).tile).toBe(23);
+    expect(charTile(0, 'down', 1).tile).toBe(51);
+    expect(charTile(1, 'down', 0).tile).toBe(105);
+    expect(charTile(6, 'down', 0).tile).toBe(24);
   });
 });
 

@@ -7,8 +7,10 @@ import * as THREE from 'three';
 import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import type { LeisureLayout } from './leisure';
 import { bambooGeometry } from './vegetation';
+import { mountainPlantSpots, springBambooRing, springEntrance, type MountainPlant } from './leisurePlants';
+import { markPixelTree } from './pixel/treesPixel';
 import { SPRING, GOSSIP_BOARDS, gossipBoardSpot, leisureHeight, mountainRoadDistance, scenicLinkEdge } from './leisure';
-import { mountainGrid, mountainGround, mountainMesh, mountainRoadDistance as hillRoadDistance, ROAD_LIFT, SUMMIT_R, SUMMIT_Y } from './mountain';
+import { mountainGrid, mountainGround, mountainMesh, ROAD_LIFT, SUMMIT_R, SUMMIT_Y } from './mountain';
 import { KR, paintSubRoad } from './subRoadModel';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
@@ -100,17 +102,16 @@ export class LeisureModel {
       if (s.kind === 'spring') {
         this.disc(g, '#718268', 16, 14, 0.05);
         // 密竹環繞，入口方向保留缺口。
-        const entrance = Math.atan2(s.entry.z - s.center.z, s.entry.x - s.center.x);
+        const entrance = springEntrance(s);
         const matrix = new THREE.Matrix4();
+        const ring = springBambooRing(entrance); // 2D 照同一份畫像素竹子（pixel/treesPixel.ts）
         for (const leaves of [false, true]) {
-          const bamboo = new THREE.InstancedMesh(bambooGeometry(leaves), new THREE.MeshLambertMaterial({ color: leaves ? '#426c48' : '#72945b' }), 90);
-          for (let i = 0; i < 90; i++) {
-            const a = entrance + 0.22 + i / 90 * (Math.PI * 2 - 0.44);
-            const r = 12.5 + (i % 3) * 1.3;
-            matrix.compose(new THREE.Vector3(Math.cos(a) * r, 0.06, Math.sin(a) * r), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), i * 2.4), new THREE.Vector3(1.4, 1.7 + i % 4 * 0.12, 1.4));
+          const bamboo = new THREE.InstancedMesh(bambooGeometry(leaves), new THREE.MeshLambertMaterial({ color: leaves ? '#426c48' : '#72945b' }), ring.length);
+          ring.forEach((p, i) => {
+            matrix.compose(new THREE.Vector3(p.x, 0.06, p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), i * 2.4), new THREE.Vector3(1.4, 1.7 + i % 4 * 0.12, 1.4));
             bamboo.setMatrixAt(i, matrix);
-          }
-          bamboo.castShadow = true; g.add(bamboo);
+          });
+          bamboo.castShadow = true; g.add(markPixelTree(bamboo));
         }
         const path = this.box(g, '#b8ac8c', 2, 0.06, 9, Math.cos(entrance) * 6, 0.09, Math.sin(entrance) * 6);
         path.rotation.y = Math.PI / 2 - entrance;
@@ -259,21 +260,8 @@ export class LeisureModel {
   }
   // 針葉林與岩石：固定種子撒點，避開路面兩側、停車場與山頂平台（只畫不擋）；模型載好才種
   private plantMountain(kit: Record<NatureModel, NaturePart[]>) {
-    const hill = this.layout.hill, b = this.layout.mountain;
-    let seed = 7;
-    const rand = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
-    const spots: { x: number; z: number; y: number; s: number; r: number }[] = [];
-    const rocks: typeof spots = [];
-    for (let tries = 0; tries < 6000 && spots.length < 420; tries++) {
-      const p = { x: b.minX + (b.maxX - b.minX) * rand(), z: b.minZ + (b.maxZ - b.minZ) * rand() };
-      const y = mountainGround(hill, p) ?? 0;
-      if (y < 0.4 || hillRoadDistance(hill, p) < 3.4) continue;
-      if (Math.hypot(p.x - hill.summit.x, p.z - hill.summit.z) < SUMMIT_R + 2) continue;
-      if (spots.some(q => Math.hypot(q.x - p.x, q.z - p.z) < 2.6)) continue;
-      const item = { ...p, y, s: 0.8 + rand() * 0.6, r: rand() * Math.PI * 2 };
-      if (rand() < 0.07) rocks.push(item); else spots.push(item);
-    }
-    const place = (parts: NaturePart[], list: typeof spots, height: number) => {
+    const { pines: spots, rocks } = mountainPlantSpots(this.layout); // 2D 照同一份畫像素樹（pixel/treesPixel.ts）
+    const place = (parts: NaturePart[], list: MountainPlant[], height: number, tree: boolean) => {
       if (!list.length) return;
       const box = new THREE.Box3();
       for (const part of parts) { part.geo.computeBoundingBox(); box.union(part.geo.boundingBox!); }
@@ -287,11 +275,11 @@ export class LeisureModel {
           mesh.setMatrixAt(i, m);
         });
         mesh.castShadow = true; mesh.receiveShadow = true;
-        this.root.add(mesh);
+        this.root.add(tree ? markPixelTree(mesh) : mesh);
       }
     };
-    place(kit.pine, spots, 4.2); // 約 16 公尺高的松樹
-    place(kit.rock, rocks, 1.1);
+    place(kit.pine, spots, 4.2, true); // 約 16 公尺高的松樹
+    place(kit.rock, rocks, 1.1, false);
   }
   private disc(g: THREE.Group, color: string, rx: number, rz: number, y: number) {
     const points = Array.from({ length: 65 }, (_, i) => {

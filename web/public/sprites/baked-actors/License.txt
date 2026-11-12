@@ -1,0 +1,9 @@
+Characters: derived from Kenney Mini Characters, CC0.
+https://kenney.nl/assets/mini-characters
+Source models and original license: ../../models/mini-characters/
+Motorcycle: Motorcycle by Poly by Google, CC-BY 3.0.
+https://poly.pizza/m/dse64pqMKAR
+https://creativecommons.org/licenses/by/3.0/
+Source model and original attribution: ../../models/poly-pizza/License.txt
+Modifications: rendered to low-resolution transparent sprite sheets; police body recolored and cap added.
+Generated locally using tools/bake-pixel-actors.cjs.

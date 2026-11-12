@@ -107,7 +107,9 @@ export function bakeGround(layout: CityLayout, img: CanvasImageSource) {
   }
   for (const t of decorSpots(layout)) {
     if (t.kind === 'planter') continue; // 花台不畫
-    drawTile(g, img, TILE.tree, px(t.x) - T / 2, pz(t.z) - T * 0.75); // 樹幹底部踩在種的位置
+    // 樹是上下兩格：從樹冠開始取完整 16×32，樹腳對齊種植位置。
+    const [tx, ty] = tileXY(TILE.tree);
+    g.drawImage(img, tx, ty, T, T * 2, Math.round(px(t.x) - T / 2), Math.round(pz(t.z) - T * 2), T, T * 2);
   }
   return { canvas: c, area: a };
 }
@@ -203,11 +205,15 @@ function roof(tg: CanvasRenderingContext2D, tmp: HTMLCanvasElement, img: CanvasI
   tg.clearRect(0, 0, tmp.width, tmp.height);
   drawNine(tg, img, ROOFS[ROOF_OF[b.stage]], 0, 0, s, s);
   if (!color) return;
+  const mask = document.createElement('canvas');
+  mask.width = mask.height = s;
+  mask.getContext('2d')!.drawImage(tmp, 0, 0);
   tg.globalCompositeOperation = 'multiply';
   tg.fillStyle = color;
   tg.fillRect(0, 0, s, s);
   tg.globalCompositeOperation = 'destination-in';
-  drawNine(tg, img, ROOFS.gray, 0, 0, s, s);
+  // destination-in 必須一次套完整遮罩；逐格畫會把其他格清成透明。
+  tg.drawImage(mask, 0, 0);
   tg.globalCompositeOperation = 'source-over';
 }
 

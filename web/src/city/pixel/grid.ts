@@ -35,10 +35,10 @@ export function facing(dx: number, dz: number, prev: Facing): Facing {
 }
 
 // 人物：6 個，各佔右邊 4 欄（23～26：前、前（另一款）、後、側）× 3 列（站、走 1、走 2）；另一側用側面左右翻
-const CHAR_COL = { down: 0, up: 2, right: 3, left: 3 } as const;
+const CHAR_COL = { down: 1, up: 2, right: 3, left: 0 } as const;
 export function charTile(char: number, f: Facing, frame: 0 | 1 | 2): { tile: number; flip: boolean } {
   const c = ((char % 6) + 6) % 6;
-  return { tile: (c * 3 + frame) * SHEET.cols + 23 + CHAR_COL[f], flip: f === 'left' };
+  return { tile: (c * 3 + frame) * SHEET.cols + 23 + CHAR_COL[f], flip: false };
 }
 
 // 屋頂 3×3 拼圖（上、中、下三排的格號）；中間那排、那欄重複鋪到任何大小
@@ -53,7 +53,7 @@ export const ROOFS: Record<RoofSet, number[][]> = {
 export const ROOF_OF: Record<Stage, RoofSet> = { lot: 'orange', scaffold: 'beige', construction: 'red', review: 'blue', done: 'gray' };
 
 // 其他用到的格
-export const TILE = { grass: 28, pavement: 36, asphalt: 440, crosswalk: 405, dash: 433, tree: 259, barrier: 248, sign: 334 };
+export const TILE = { grass: 28, pavement: 36, asphalt: 440, crosswalk: 405, dash: 433, tree: 232, barrier: 248, sign: 334 };
 
 const FULL_HEIGHT = 3; // 這個高度（世界單位，約 4 層）以內照比例畫
 const TALL_GAIN = 1.2;

@@ -1,4 +1,6 @@
+import { markShrine } from './pixel/ShrinePixel';
 import { gardenCrown, gardenTrunk } from './vegetation';
+import { markPixelTree } from './pixel/treesPixel';
 // 進園道路的裝飾（S50，Three.js）：照聖地分派，資料是 road<聖地>.ts 回傳的 decor。每座各寫自己的函式（S50-2～5 填），
 // 畫在 group 裡（placeSuburbs 的郊區群組，dropSuburbs 一起釋放）
 import * as THREE from 'three';
@@ -54,7 +56,7 @@ function drawShrine(group: THREE.Group, plaza: Plaza, night: boolean) {
     });
     mesh.instanceMatrix.needsUpdate = true;
     mesh.castShadow = !glow;
-    group.add(mesh);
+    group.add(markShrine(mesh));
   };
   draw(red, night ? '#a92319' : '#df321e');
   draw(black, '#202023');
@@ -80,7 +82,7 @@ function drawChurch(group: THREE.Group, plaza: Plaza, night: boolean, tone: Tone
     });
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    group.add(mesh);
+    group.add(markPixelTree(mesh)); // 2D 改畫像素樹（pixel/treesPixel.ts），這份藏起來
   };
   const sizes = trees.map((_, i) => 0.9 + (i % 4) * 0.07);
   treePart(gardenTrunk(), night ? '#514333' : '#765536', 0, sizes.map((a) => [a, 1, a]));

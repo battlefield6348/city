@@ -1,11 +1,17 @@
+import { mikoSheet } from './mikoSprite';
+import { ShrinePixel } from './ShrinePixel';
+import { policeSheet } from './policeSprite';
 import * as THREE from 'three';
 import type { Building, CityLayout } from '../layout';
 import { AVATARS, type Avatar } from '../avatars';
 import { bakeBuildings, bakeGlow, bakeGround, type BakeArea, type BuildingSprite } from './bake';
 import { CHUNK, chunkHasContent, chunksIn, paintChunk, type WorldGround } from './world';
+import type { Highway } from '../highway';
+import type { Rail } from '../rail';
+import { HighwayPixel } from './highwayPixel';
 import { OBLIQUE, PX, SHEET, WALK_MIN_ZOOM, ZOOMS, buildingBox, carSprite, charTile, facing, shown, snap, snapHeading, stepZoom, type Facing } from './grid';
 
-const SHEET_URL = '/sprites/kenney-rpg-urban/tilemap_packed.png';
+export const SHEET_URL = '/sprites/kenney-rpg-urban/tilemap_packed.png';
 const FOLLOW_TAU = 0.03; // 鏡頭跟人的平滑（秒）：約 0.1 秒內追上，不會拖著跑
 const WALK_FPS = 6;
 const CAM_HEIGHT = 600;
@@ -19,14 +25,14 @@ const WORLD_IDLE = 120; // 幾格沒用到才可以丟
 const WORLD_ORDER = -1; // 城外地面在城市地面（0）底下
 
 /** 2D 要畫的一個人：自己是 −1。y 是畫的腳下高度（CityScene.pixelY：地形照實、高出的壓縮）；shade 是在高架底下。 */
-export interface PixelChar { id: number; x: number; y?: number; z: number; avatar: Avatar | null; char?: number; shade?: boolean } // char：直接指定第幾個像素人物（警察）
+export interface PixelChar { id: number; x: number; y?: number; z: number; avatar: Avatar | null; char?: number; shade?: boolean; miko?: boolean; heading?: number } // char：直接指定第幾個像素人物（警察）
 
 /** 2D 要畫的一台車（第 2 段）：車流、自己開的、別人開的、警車。heading 同 3D（0 朝 +z）。 */
-export interface PixelCar { id: string; x: number; y?: number; z: number; heading: number; variant: number; kind: 'car' | 'moto' | 'police'; burnt?: boolean; shade?: boolean }
+export interface PixelCar { id: string; x: number; y?: number; z: number; heading: number; variant: number; kind: 'car' | 'moto' | 'police'; burnt?: boolean; shade?: boolean; occupied?: boolean }
 
 // 畫出來的大小（世界單位，寬 × 長）：比 3D 車身（0.6 × 1.2）大一點才看得清楚，一條車道（1.5）還放得下
 // shortcut: 0.75 倍不是整數倍，像素會有一點不均勻；要完全銳利就得畫 12×24 的專用車圖
-const CAR_SIZE = { car: [0.75, 1.5], police: [0.75, 1.5], moto: [0.4, 0.8] } as const;
+const CAR_SIZE = { car: [0.75, 1.5], police: [0.75, 1.5], moto: [0.8, 1.6] } as const;
 const POLICE_BLINK = 4; // 警燈每秒換色幾次
 
 interface CharView { mesh: THREE.Mesh; ghost: THREE.Mesh; tex: THREE.Texture; face: Facing; last: { x: number; z: number }; walkT: number }
@@ -58,7 +64,9 @@ const dropMesh = (m: THREE.Mesh, keepMap = false) => {
 };
 
 // 人、車、建築一起照「前緣」的 z 排先後（北邊的先畫、南邊的蓋在上面）；地上的影子在最底下
-const sortOrder = (frontZ: number) => 1_000_000 + frontZ * 100;
+export const sortOrder = (frontZ: number) => 1_000_000 + frontZ * 100;
+/** 夜色（0～1）時像素圖乘多少亮度（城外的像素樹也用，pixel/treesPixel.ts）。 */
+export const nightTone = (night: number) => 1 - 0.55 * night;
 const SHADOW_ORDER = 10;
 const GHOST_ORDER = 3_000_000; // 剪影畫在所有建築上面
 
@@ -66,13 +74,16 @@ const GHOST_ORDER = 3_000_000; // 剪影畫在所有建築上面
 export class PixelView {
   readonly scene = new THREE.Scene(); // 地面、樹、光暈（畫在 3D 世界上面、高架下面）
   readonly actors = new THREE.Scene(); // 建築、車、人、影子、懸停框（畫在高架上面）
+  readonly shrine = new ShrinePixel(this.actors);
   readonly world = new THREE.Scene(); // 城外地面（world.ts，一塊一塊烤）：最先畫，底層 3D 的建築、山、樹畫在它上面
+  readonly highway = new HighwayPixel(); // 高架、匝道、軌道與橋墩（highway.scene，畫在地面與人車之間）
   // 鏡頭擺在很高的地方：飛機、直升機飛得高也還在鏡頭下面
   readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, CAM_HEIGHT * 2);
   zoom = 1;
   center = { x: 0, z: 0 };
   private size = { w: 1, h: 1 };
   private sheet: HTMLImageElement | null = null;
+  private bikeSheet: HTMLImageElement | null = null;
   private ready: Promise<void>;
   private ground: THREE.Mesh | null = null;
   groundArea: BakeArea | null = null; // 地面實際烤的範圍（素材圖載完、烤好才有）；CityScene 判斷 2D 底層要不要畫
@@ -108,13 +119,25 @@ export class PixelView {
     this.actors.add(this.hover);
     this.ready = new Promise((resolve, reject) => {
       const img = new Image();
-      img.onload = () => {
+      img.onload = async () => {
         this.sheet = img;
+        const load = (name: string) => new Promise<HTMLImageElement | null>((done) => {
+          const asset = new Image();
+          asset.onload = () => done(asset);
+          asset.onerror = () => done(null);
+          asset.src = `/sprites/baked-actors/${name}.png?v=2`;
+        });
+        this.bikeSheet = await load('motorcycle');
         resolve();
       };
       img.onerror = reject;
       img.src = SHEET_URL;
     });
+  }
+
+  /** 高架、鐵路換了才重建（每格呼叫；素材還沒載入就先不畫）。 */
+  syncHighway(hw: Highway | null, rails: Rail[]) {
+    if (this.sheet) this.highway.sync(hw, rails, this.sheet);
   }
 
   /** 換佈局、屋頂顏色時重烤；路網沒變就不重烤地面。素材還沒載入時等它，只套最後一次。 */
@@ -289,9 +312,10 @@ export class PixelView {
       this.center.x += (f.x - this.center.x) * k;
       this.center.z += (f.z - this.center.z) * k;
     }
-    const tone = 1 - 0.55 * night;
+    const tone = nightTone(night);
     const tint = (m: THREE.Mesh | null | undefined) => (m?.material as THREE.MeshBasicMaterial | undefined)?.color.setRGB(tone, tone, Math.min(1, tone * 1.08));
     tint(this.ground);
+    this.highway.tint(tone);
     for (const m of this.buildings.values()) tint(m);
     // 擋住自己（鏡頭跟著的那個）的建築變半透明；篩選掉的維持淡
     const see = new Set(follow ? this.covering(shown({ x: follow.x, z: follow.z - 0.4 }, Math.max(0, follow.y ?? 0)), follow.z).map((b) => b.key) : []);
@@ -320,7 +344,7 @@ export class PixelView {
 
   // 被建築擋住時在建築上面畫一層半透明的同一張圖（剪影），不然整個人不見（使用者回報）
   private placeGhost(ghost: THREE.Mesh, body: THREE.Mesh, p: { x: number; z: number }, z: number) {
-    ghost.visible = this.covering(p, z).length > 0;
+    ghost.visible = this.covering(p, z).length > 0 || this.shrine.covers({x:p.x,z});
     if (!ghost.visible) return;
     ghost.position.copy(body.position);
     ghost.rotation.copy(body.rotation);
@@ -357,25 +381,32 @@ export class PixelView {
     const blink = Math.floor((performance.now() / 1000) * POLICE_BLINK) % 2;
     for (const c of list) {
       seen.add(c.id);
-      const sprite = carSprite(c.kind === 'police' ? 3 : c.variant);
+      const sprite = c.kind === 'police' ? -1 : c.kind === 'moto' ? -2 : carSprite(c.variant);
       let v = this.cars.get(c.id);
       if (!v || v.sprite !== sprite) {
         if (v) this.dropCar(v);
-        const tex = pixelTexture(sheet);
-        tex.repeat.set(SHEET.tile / sheet.width, (SHEET.tile * 2) / sheet.height);
-        tex.offset.set(((sprite % SHEET.cols) * SHEET.tile) / sheet.width, 1 - ((Math.floor(sprite / SHEET.cols) + 2) * SHEET.tile) / sheet.height);
-        v = { mesh: flat(0, tex, { alphaTest: 0.5 }), ghost: this.ghostOf(tex), tex, sprite };
+        const tex = pixelTexture(c.kind === 'police' ? policeSheet(sheet) : c.kind === 'moto' && this.bikeSheet ? this.bikeSheet : sheet);
+        if (c.kind === 'police') {
+          tex.repeat.set(0.5, 1);
+        } else if (c.kind === 'moto' && this.bikeSheet) {
+          tex.repeat.set(0.5, 1);
+        } else {
+          tex.repeat.set(SHEET.tile / sheet.width, (SHEET.tile * 2) / sheet.height);
+          tex.offset.set(((sprite % SHEET.cols) * SHEET.tile) / sheet.width, 1 - ((Math.floor(sprite / SHEET.cols) + 2) * SHEET.tile) / sheet.height);
+        }
+        v = { mesh: flat(0, tex, { alphaTest: 0.5, depthTest: true }), ghost: this.ghostOf(tex), tex, sprite };
         this.actors.add(v.mesh);
         this.cars.set(c.id, v);
       }
+      if (c.kind === 'moto' && this.bikeSheet) v.tex.offset.x = c.occupied ? 0.5 : 0;
+      if (c.kind === 'police') v.tex.offset.x = c.burnt ? 0 : blink * 0.5;
       const [w, len] = CAR_SIZE[c.kind];
       v.mesh.scale.set(w, 1, len);
       v.mesh.rotation.y = snapHeading(c.heading) + Math.PI; // 圖的車頭朝上（−z），heading 0 朝 +z
-      v.mesh.position.set(c.x, c.y ?? 0, c.z); // y 已經是畫的高度（CityScene.pixelY）
+      v.mesh.position.set(c.x, (c.y ?? 0) + 0.05, c.z); // y 已經是畫的高度（CityScene.pixelY）
       v.mesh.renderOrder = sortOrder(c.z);
       const color = (v.mesh.material as THREE.MeshBasicMaterial).color;
       if (c.burnt) color.set('#3a3a3a');
-      else if (c.kind === 'police') color.set(blink ? '#ff8f8f' : '#8fa8ff');
       else color.setRGB(1, 1, 1);
       color.multiplyScalar((c.shade ? SHADE : 1) * tone);
       this.placeGhost(v.ghost, v.mesh, shown(c, c.y ?? 0), c.z);
@@ -392,6 +423,8 @@ export class PixelView {
     dropMesh(v.mesh);
   }
 
+  private mikoAtlas: HTMLCanvasElement | null = null;
+
   private drawChars(dt: number, list: PixelChar[], tone: number) {
     const sheet = this.sheet!;
     const seen = new Set<number>();
@@ -399,8 +432,8 @@ export class PixelView {
       seen.add(c.id);
       let v = this.chars.get(c.id);
       if (!v) {
-        const tex = pixelTexture(sheet);
-        const mesh = flat(0, tex, { alphaTest: 0.5 });
+        const tex = pixelTexture(c.miko ? (this.mikoAtlas ??= mikoSheet(sheet)) : sheet);
+        const mesh = flat(0, tex, { alphaTest: 0.5, depthTest: true });
         this.actors.add(mesh);
         v = { mesh, ghost: this.ghostOf(tex), tex, face: 'down', last: { x: c.x, z: c.z }, walkT: 0 };
         this.chars.set(c.id, v);
@@ -408,17 +441,17 @@ export class PixelView {
       const dx = c.x - v.last.x;
       const dz = c.z - v.last.z;
       const moving = Math.hypot(dx, dz) > 1e-3;
-      v.face = facing(dx, dz, v.face);
+      v.face = !moving && c.heading !== undefined ? facing(Math.sin(c.heading), Math.cos(c.heading), v.face) : facing(dx, dz, v.face);
       v.walkT = moving ? v.walkT + dt : 0;
       v.last = { x: c.x, z: c.z };
-      const frame = moving ? ((1 + (Math.floor(v.walkT * WALK_FPS) % 2)) as 1 | 2) : 0;
-      const { tile, flip } = charTile(c.char ?? Math.max(0, AVATARS.indexOf(c.avatar ?? AVATARS[0])), v.face, frame);
-      const tw = SHEET.tile / sheet.width;
-      const u = (tile % SHEET.cols) * tw;
-      const t = 1 - ((Math.floor(tile / SHEET.cols) + 1) * SHEET.tile) / sheet.height;
-      v.tex.repeat.set(flip ? -tw : tw, SHEET.tile / sheet.height);
-      v.tex.offset.set(flip ? u + tw : u, t);
-      v.mesh.position.set(c.x, c.y ?? 0, c.z - 0.5); // 腳踩在人的位置：圖往北（畫面上方）挪半格；y 已經是畫的高度
+        const phase = Math.floor(v.walkT * WALK_FPS) % 4;
+        const frame: 0 | 1 | 2 = moving ? ([0, 1, 0, 2] as const)[phase]! : 0;
+        const { tile, flip } = charTile(c.char ?? Math.max(0, AVATARS.indexOf(c.avatar ?? AVATARS[0])), v.face, frame);
+        const tw = SHEET.tile / sheet.width;
+        const u = (tile % SHEET.cols) * tw;
+        v.tex.repeat.set(flip ? -tw : tw, SHEET.tile / sheet.height);
+        v.tex.offset.set(flip ? u + tw : u, 1 - ((Math.floor(tile / SHEET.cols) + 1) * SHEET.tile) / sheet.height);
+      v.mesh.position.set(c.x, (c.y ?? 0) + 0.05, c.z - 0.5); // 腳踩在人的位置：圖往北（畫面上方）挪半格；y 已經是畫的高度
       v.mesh.renderOrder = sortOrder(c.z);
       (v.mesh.material as THREE.MeshBasicMaterial).color.setScalar((c.shade ? SHADE : 1) * tone);
       this.placeGhost(v.ghost, v.mesh, shown({ x: c.x, z: c.z - 0.4 }, c.y ?? 0), c.z); // 看身體中間那一點
@@ -432,6 +465,8 @@ export class PixelView {
 
   dispose() {
     this.bakeSeq++;
+    this.highway.dispose();
+    this.shrine.dispose();
     for (const v of [...this.chars.values(), ...this.cars.values()]) this.dropCar(v);
     for (const m of this.buildings.values()) dropMesh(m, true);
     this.atlas?.dispose();
