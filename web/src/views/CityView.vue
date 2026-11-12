@@ -798,7 +798,7 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   }
   for (const b of parseBooms(e.data)) scene.value?.boom(b);
   // 別人開飛機撞倒的樓（S63）：照樣倒，砸到自己算他的
-  for (const k of parseCollapses(e.data, (key) => layout.value.buildings.some((b) => b.key === key))) scene.value?.collapse(k, e.from);
+  for (const k of parseCollapses(e.data, (key) => layout.value.buildings.some((b) => b.key === key) || !!scene.value?.hasLandmark(key))) scene.value?.collapse(k, e.from); // 城外地標（聖地、基地，S128）也收
   for (const s of parseShots(e.data)) scene.value?.ghostShot(s);
   const tires = parseTires(e.data, connectionId() ?? -1);
   if (tires) scene.value?.flatTires(tires);

@@ -16,7 +16,10 @@ const OLIVE = '#56603a';
 const OLIVE_DARK = '#3f4729';
 const ROOF = '#4b5340';
 
-export function drawBase(g: THREE.Group, b: Base, night: boolean): void {
+/** 畫基地；回傳怪獸拆得倒的那幾棟（瞭望塔、建築，各自一個群組；key 照順序，每個分頁一樣，倒塌同步用）。 */
+export function drawBase(g: THREE.Group, b: Base, night: boolean): { key: string; obj: THREE.Group; box: Box; top: number }[] {
+  const parts: { key: string; obj: THREE.Group; box: Box; top: number }[] = [];
+  let into: THREE.Group = g; // 瞭望塔、建築畫進自己的群組（倒塌時整組壓扁）
   const mats = new Map<string, THREE.MeshLambertMaterial>();
   const mat = (c: string, glow = false) => {
     const key = c + (glow ? '!' : '');
@@ -29,8 +32,13 @@ export function drawBase(g: THREE.Group, b: Base, night: boolean): void {
     m.position.set(x, y, z);
     m.castShadow = shadow;
     m.receiveShadow = true;
-    g.add(m);
+    into.add(m);
     return m;
+  };
+  const own = (box: Box, top: number) => {
+    into = new THREE.Group();
+    g.add(into);
+    parts.push({ key: `base:${parts.length}`, obj: into, box, top });
   };
   // 方框 q 從 y0 往上 h
   const slab = (q: Box, y0: number, h: number, color: string, shadow = true) =>
@@ -77,6 +85,7 @@ export function drawBase(g: THREE.Group, b: Base, night: boolean): void {
 
   // 瞭望塔：四根腳、平台、欄杆、尖頂、探照燈
   for (const t of b.towers) {
+    own(t, TOWER_H + 1);
     const x = (t.minX + t.maxX) / 2;
     const z = (t.minZ + t.maxZ) / 2;
     const r = (t.maxX - t.minX) / 2;
@@ -88,12 +97,17 @@ export function drawBase(g: THREE.Group, b: Base, night: boolean): void {
     add(new THREE.BoxGeometry(0.16, 0.12, 0.16), '#ffe9a8', x, TOWER_H + 0.42, z, false, true);
   }
 
-  for (const q of b.buildings) building(q, add, slab);
+  for (const q of b.buildings) {
+    own(q.box, q.h + 0.1);
+    building(q, add, slab);
+  }
+  into = g;
   for (const p of b.pads) {
     const pad = makeHelipad(4);
     pad.position.set(p.x, 0.006, p.z);
     g.add(pad);
   }
+  return parts;
 }
 
 type Add = (geo: THREE.BufferGeometry, color: string, x: number, y: number, z: number, shadow?: boolean, glow?: boolean) => THREE.Mesh;

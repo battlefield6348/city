@@ -1920,6 +1920,10 @@ export class CityScene {
   // 倒塌中的建築（S63）：單號 → 開始時間（performance.now 秒）與往哪邊歪；重建好就移掉
   // hold（S126）：變身怪獸拆的樓，倒下後一直是瓦礫，等那隻怪獸（−1 是自己，其他是連線編號）變回人才長回來
   private collapses = new Map<string, { at: number; dir: number; hold?: number }>();
+  // 城外拆得倒的地標（使用者 2026-11-12 要求怪獸也能拆聖地那些景點）：五座聖地（site:種類）、基地的瞭望塔與建築（base:i）；
+  // 跟城裡的建築共用 collapses（倒塌、瓦礫、怪獸變回人才長回來、cl 同步），畫法是整組壓扁。shortcut：倒了照樣擋人擋車
+  private landmarks = new Map<string, { obj: THREE.Object3D; x: number; y: number; z: number; r: number; box: Box; top: number }>();
+  private landmarkBase = new WeakMap<THREE.Object3D, THREE.Matrix4>(); // 倒之前的矩陣
   private myCollapses: string[] = [];
   private collapseBase = new WeakMap<THREE.InstancedMesh, Map<number, THREE.Matrix4>>(); // 倒之前的 instance 矩陣
   private planeHit: Building | null = null; // 這一步飛機撞到的建築
@@ -4870,9 +4874,23 @@ export class CityScene {
    * by 是撞的人的連線編號（自己撞的、沒人開的是 null），send 是要不要送給大家（takeCollapses），heading 是往哪邊歪。
    */
   collapse(key: string, by: number | null, send = false, heading = Math.random() * Math.PI * 2) {
+    const hold = by === null ? (this.kaiju ? -1 : undefined) : (this.peers.get(by)?.state.kaiju ?? 0) > 0 ? by : undefined;
+    const lm = this.landmarks.get(key);
+    if (lm) {
+      // 城外地標：一樣倒、揚灰，不砸人（shortcut）
+      if (this.collapses.has(key)) return;
+      this.collapses.set(key, { at: performance.now() / 1000, dir: heading, hold });
+      if (send) this.myCollapses.push(key);
+      for (let i = 0; i < 18; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const r = lm.r * (0.3 + Math.random() * 0.6);
+        this.addPuff(new THREE.Vector3(lm.x + Math.cos(a) * r, lm.y + Math.random() * Math.min(lm.top, 2), lm.z + Math.sin(a) * r), 0.4 + Math.random() * 0.4, 4 + Math.random() * 2, '#a89f92');
+      }
+      this.resThreats.push({ x: lm.x, z: lm.z, r: lm.r + HURT_REACH * 2 });
+      return;
+    }
     const b = this.layout?.buildings.find((x) => x.key === key);
     if (!b || b.builtFloors <= 0 || this.collapses.has(key)) return;
-    const hold = by === null ? (this.kaiju ? -1 : undefined) : (this.peers.get(by)?.state.kaiju ?? 0) > 0 ? by : undefined;
     this.collapses.set(key, { at: performance.now() / 1000, dir: heading, hold });
     if (send) this.myCollapses.push(key);
     const h = b.builtFloors * FLOOR_HEIGHT;
@@ -4905,6 +4923,11 @@ export class CityScene {
     if (!this.hp) this.die('hit', kill);
   }
 
+  /** 別人送的倒塌 key 認不認得：城外地標（S128 起；城裡的建築由 CityView 照佈局判斷）。 */
+  hasLandmark(key: string) {
+    return this.landmarks.has(key);
+  }
+
   /** 自己撞倒的建築單號，交給 CityView 放進狀態的 cl。 */
   takeCollapses() {
     const c = this.myCollapses;
@@ -4929,12 +4952,13 @@ export class CityScene {
         }
       }
       const s = collapseShape(now - c.at);
-      if (!s || !b) {
+      const lm = this.landmarks.get(key);
+      if (!s || (!b && !lm)) {
         this.collapses.delete(key);
         shapes.set(key, null);
         continue;
       }
-      const pivot = new THREE.Vector3(b.x, PLATE_TOP, b.z);
+      const pivot = b ? new THREE.Vector3(b.x, PLATE_TOP, b.z) : new THREE.Vector3(lm!.x, lm!.y, lm!.z);
       const axis = new THREE.Vector3(Math.cos(c.dir), 0, -Math.sin(c.dir)); // 往 heading 那邊倒（繞機頭右手邊的軸）
       shapes.set(key, new THREE.Matrix4().makeTranslation(pivot.x, pivot.y, pivot.z)
         .multiply(new THREE.Matrix4().makeRotationAxis(axis, s.tilt))
@@ -4965,6 +4989,25 @@ export class CityScene {
       }
     }
     for (const p of this.props) p.visible = !this.dimmed.has(p.userData.owner) && !this.collapses.has(p.userData.owner); // 起重機、旗子跟著倒
+    // 城外地標：整組照倒塌形狀壓扁（群組的父層是單位矩陣，形狀是世界座標），長回來就放回原本的矩陣
+    for (const [key, shape] of shapes) {
+      const o = this.landmarks.get(key)?.obj;
+      if (!o) continue;
+      let orig = this.landmarkBase.get(o);
+      if (!orig) {
+        if (!shape) continue;
+        o.updateMatrix();
+        this.landmarkBase.set(o, (orig = o.matrix.clone()));
+        o.matrixAutoUpdate = false;
+      }
+      if (shape) o.matrix.multiplyMatrices(shape, orig);
+      else {
+        o.matrix.copy(orig);
+        o.matrixAutoUpdate = true;
+        this.landmarkBase.delete(o);
+      }
+      o.matrixWorldNeedsUpdate = true;
+    }
   }
 
   // 墜毀：爆炸、燒黑變殘骸，PLANE_RESPAWN 秒後停機坪換一台；自己在開的話陣亡
@@ -7078,7 +7121,15 @@ export class CityScene {
       paintSubRoad(g, road, { ey, band, others: s.roads }); // 柏油、邊線、虛線、護欄（subRoadModel.ts，八卦山山路共用）
     }
     for (const t of s.tracks) drawTrack(g, t, night, (hex, kind, variant) => this.tone(hex, kind, variant)); // 賽道的土堤、拱門、終點線（S88）
-    if (s.base) drawBase(g, s.base, night); // 軍事基地（S128）：停著的載具與衛兵由 drawArmy 畫
+    this.landmarks.clear();
+    const landmark = (key: string, obj: THREE.Object3D, y: number) => {
+      obj.updateMatrixWorld(true);
+      const bb = new THREE.Box3().setFromObject(obj);
+      const box = { minX: bb.min.x, maxX: bb.max.x, minZ: bb.min.z, maxZ: bb.max.z };
+      this.landmarks.set(key, { obj, x: (box.minX + box.maxX) / 2, y, z: (box.minZ + box.maxZ) / 2, r: Math.max(box.maxX - box.minX, box.maxZ - box.minZ) / 2, box, top: bb.max.y - y });
+    };
+    // 軍事基地（S128）：停著的載具與衛兵由 drawArmy 畫；瞭望塔、建築怪獸拆得倒
+    if (s.base) for (const p of drawBase(g, s.base, night)) landmark(p.key, p.obj, 0);
     for (const z of s.plazas) {
       const plaza = new THREE.Mesh(new THREE.BoxGeometry(PLAZA, 0.1, PLAZA), lambert(this.tone(night ? '#5f5a52' : '#d4cdbd', 'ground')));
       plaza.position.set(z.center.x, z.y - 0.04, z.center.z);
@@ -7128,6 +7179,7 @@ export class CityScene {
       addRiteMats(site, z.kind);
       site.position.set(c.x, z.y, c.z);
       site.rotation.y = z.rotY;
+      landmark(`site:${z.kind}`, site, z.y); // 怪獸拆得倒
       // 聖地頭上的名牌拿掉了（2026-11-04 使用者要求）
       g.add(z.kind === 'shrine' ? markShrine(site) : site);
     }
@@ -7907,6 +7959,8 @@ export class CityScene {
       if (b.builtFloors <= 0 || this.collapses.has(b.key)) continue;
       if (kaijuDistance({ x: b.x, y: at.y + 1, z: b.z }, at) < b.size / 2) this.collapse(b.key, null, true, k.heading);
     }
+    // 城外地標（聖地、基地）：身體碰到就倒
+    for (const [key, lm] of this.landmarks) if (!this.collapses.has(key) && kaijuDistance({ x: lm.x, y: at.y + 1, z: lm.z }, at) < lm.r) this.collapse(key, null, true, k.heading);
     // 左右腳輪流：身體中段往兩側
     k.foot = -k.foot;
     const side = { x: Math.cos(k.heading) * 1.6 * k.foot, z: -Math.sin(k.heading) * 1.6 * k.foot };
@@ -7970,6 +8024,11 @@ export class CityScene {
       for (const h of this.raycaster.intersectObjects(pickable.map((l) => l.mesh), false)) {
         const b = h.instanceId !== undefined ? pickable.find((l) => l.mesh === h.object)?.owners[h.instanceId] : undefined;
         if (b) this.collapse(b.key, null, true, k.heading);
+      }
+      // 城外地標（聖地、基地）：光束穿過外框就倒
+      for (const [key, lm] of this.landmarks) {
+        const h = !this.collapses.has(key) && rayBox({ x: mouth.x, y: mouth.y - lm.y, z: mouth.z }, dir, lm.box, lm.top);
+        if (h && h.dist < len) this.collapse(key, null, true, k.heading);
       }
       // 光束穿過的高架橋面、軌道、路面也燒壞（建築以外的）
       for (const h of this.raycaster.intersectObject(this.city, true).slice(0, 6)) {

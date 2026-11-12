@@ -130,3 +130,5 @@ S113：GuideView 的 journey／troubleshooting 新文章、部署導覽，以及
 - S125：`CityView` 右上加「畫面：2D／3D」按鈕（`data-testid=city-view`，不限遊玩模式；`city/pixel/viewPref.ts` 存 localStorage），開著時呼叫 `scene.setView2d`、換 2D 的操作提示（左鍵朝滑鼠攻擊、按住 Tab 換武器、滾輪縮放），不顯示畫面中央的準心與「點一下繼續走」（2D 不鎖游標，游標就是準心）；武器標籤照常顯示。城市讀取畫面（`.boot`）也有 3D／2D 兩顆按鈕（`boot-view-3d`／`boot-view-2d`），跟右上角是同一個設定，讓會 3D 暈的人進城前就選好。
 
 - S126：`CityView` 接場景的 `kaiju` 事件，上方 `.kaiju-timer`（`data-testid=city-kaiju`）顯示倒數、怪獸血條（每個人都看得到，別人變身時寫「某某變成怪獸了！」）、自己變身時的吐息能量條；`kaijuBusy` 提示同時只能一隻；自己變身時藏武器標籤；狀態多帶軍隊 `ar`（`scene.armySnapshot()`），收到的 `parseArmy` 交給 `scene.setPeerArmy`
+
+- S128：`CityView` 收別人的倒塌 `cl` 時，除了城裡建築的單號也認城外地標（`scene.hasLandmark`：聖地 `site:種類`、基地 `base:i`），怪獸拆的聖地與基地建築大家一起倒。
