@@ -43,22 +43,31 @@ export function stepGear(gear: THREE.Object3D | undefined, alt: number, dt: numb
   gear.visible = k > 0;
 }
 
+/**
+ * 收起起落架姿態的模型（機腹貼地）加上起落架：機身抬高 h、spots（機頭 +z 的 x, z）各一根支柱加一個輪子。
+ * 小飛機與戰鬥機共用；回傳的 gear 交給 stepGear 收放。
+ */
+export function withGear(body: THREE.Object3D, spots: readonly (readonly [number, number])[], h: number, wheel: number) {
+  body.position.y = h;
+  const gear = new THREE.Group();
+  gear.position.y = h;
+  for (const [x, z] of spots) {
+    gear.add(part(box(h / 5, h, h / 5), '#555', x, -h / 2, z));
+    gear.add(part(new THREE.CylinderGeometry(wheel, wheel, wheel * 0.8, 10).rotateZ(Math.PI / 2), '#222', x, wheel - h, z));
+  }
+  const obj = new THREE.Group();
+  obj.add(body, gear);
+  return { obj, gear };
+}
+
 /** 可以開的小飛機：上單翼、機頭一個螺旋槳、三個固定輪。 */
 export function makeSmallPlane(kit?: ModelPart[] | null): SmallPlane {
   // 噴射機沒有螺旋槳，prop 是空的
   // 模型是收起起落架的飛行姿態（機腹貼地），機身抬高 GEAR_H、底下加三組起落架
   if (kit) {
-    const body = partsObject(kit);
-    body.position.y = GEAR_H;
-    const gear = new THREE.Group();
-    gear.position.y = GEAR_H;
-    for (const [x, z] of GEAR_SPOTS) {
-      gear.add(part(box(0.025, GEAR_H, 0.025), '#555', x, -GEAR_H / 2, z));
-      gear.add(part(new THREE.CylinderGeometry(GEAR_WHEEL, GEAR_WHEEL, 0.035, 10).rotateZ(Math.PI / 2), '#222', x, GEAR_WHEEL - GEAR_H, z));
-    }
+    const { obj, gear } = withGear(partsObject(kit), GEAR_SPOTS, GEAR_H, GEAR_WHEEL);
     const prop = new THREE.Object3D();
-    const obj = new THREE.Group();
-    obj.add(body, gear, prop);
+    obj.add(prop);
     return { obj, prop, gear };
   }
   const g = new THREE.Group();

@@ -52,7 +52,7 @@ import { METERS_PER_UNIT } from './phone';
 import { commit, evading, shareStars, tickWanted, WANTED_NONE, MAX_STARS, type Crime, type Wanted } from './wanted';
 import { cornerRange, GHOST_SECONDS, POLICE_CAR, JAM_SECONDS, laneAim, lineClear, PATROLS, waypoint, chaseInput, COP_HP, COP_RUN, copThink, CREW, cruisersFor, DISMOUNT, dismount, SLOW_DOWN, hitChance, RESPAWN_SECONDS as POLICE_RESPAWN, SEE_RANGE, spawnSpot, updateStuck, type Cop, type Cruiser, packPolice, type PoliceHit, type PoliceView, type PoliceWire } from './police';
 import { applyResidents, createResidents, knockDown, packResidents, relayoutResidents, RESIDENT_MODELS, scare, SCARE, stepResidents, type ResidentState, type ResidentWire, type Residents, type Threat } from './residents';
-import { makeSmallPlane, smallPlaneKit, stepGear, type SmallPlane } from './planeModel';
+import { makeSmallPlane, smallPlaneKit, stepGear, withGear, type SmallPlane } from './planeModel';
 import { PLANE_BODY, planeSweep, stepPlane, type PlaneInput, type PlaneState } from './plane';
 import { COLLAPSE_FALL, collapseShape, crushDamage, HURT_REACH, RUBBLE, RUBBLE_SECONDS } from './collapse';
 import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT, highwayFor, highwayHeight, keepOnRoad, MEDIAN, RAMP_WIDTH, ribbonNormal, type Highway } from './highway';
@@ -939,7 +939,10 @@ const WRECK_REMOVE = 15; // 炸爛、沒人的警車多久後收掉
 const NAVY = new THREE.Color('#1d3461');
 const OLIVE = new THREE.Color('#4b5a2a'); // 軍綠（S126 軍隊）
 const TANK_LENGTH = 2.6; // 坦克全長含砲管（約 10 公尺）
-const JET_LENGTH = 4.5; // 戰鬥機全長（約 17 公尺）
+// 戰鬥機的起落架（模型是收輪的飛行姿態）：鼻輪與兩個主輪，機頭 +z、原點在機身中心
+const JET_GEAR = [[0, 0.5], [0.13, -0.12], [-0.13, -0.12]] as const;
+const jetObject = (kit: KitMesh[]) => withGear(partsObject(kit), JET_GEAR, 0.08, 0.03);
+const JET_LENGTH = 1.8; // 戰鬥機全長：旁邊小飛機（2.4）像大型私人飛機（Gulfstream 約 30 公尺），F-16 約 15 公尺；三角翼又寬又深色，看起來比數字大，4.5、3、2.2 使用者都覺得比私人飛機大
 const TANK_YAW = -Math.atan2(222, 163); // 模型（Poly by Google）整台斜放，砲管朝 (222, 163) 方向（量 glb 的砲管 Cylinder058 外框）；轉回朝 +z
 // 警用直升機（S56-3）：3 星才派，在你上空繞（半徑 COPTER_ORBIT、離地 COPTER_ALT），每 COPTER_FIRE 秒發一枚火箭（火箭筒的飛彈與爆炸）；被炸下來 COPTER_RESPAWN 秒後再派
 const COPTER_ORBIT = 7;
@@ -1854,7 +1857,7 @@ export class CityScene {
   // cool 是下次能開火的時間、since 是上車時間（等變身的人確認）；crashed 是墜毀時要送一次的最後狀態
   private armyRide: { owner: number; id: number; kind: 'tank' | 'missile' | 'jet'; drive?: DriveState; plane?: PlaneState; cool: number; since: number; gone: number } | null = null;
   private armyCrash: number[] | null = null;
-  private armyViews = new Map<string, { kind: UnitKind; obj: THREE.Object3D; rig?: CopRig; rotor?: THREE.Object3D; burnt: boolean }>();
+  private armyViews = new Map<string, { kind: UnitKind; obj: THREE.Object3D; rig?: CopRig; rotor?: THREE.Object3D; gear?: THREE.Object3D; burnt: boolean }>();
   private tankKit: KitMesh[] | null = null;
   // 怪獸拆路（S126）：路面、高架橋面、軌道上的焦坑與碎塊（環狀覆寫），城裡沒有怪獸了就全部清掉（同建築長回來）
   private scars: { pit: THREE.InstancedMesh; rubble: THREE.InstancedMesh; next: number } | null = null;
@@ -8132,6 +8135,7 @@ export class CityScene {
       if (key === mineKey && r?.plane) v.obj.rotation.set(-r.plane.pitch, r.plane.heading, -r.plane.roll);
       else v.obj.rotation.set(0, u.heading, 0);
       if (v.rotor) v.rotor.rotation.y += ROTOR_SPEED * dt;
+      stepGear(v.gear, u.y, dt); // 戰鬥機離地就收輪
       if (u.dead && !v.burnt) {
         v.burnt = true;
         if (v.rig) setCopPose(v.rig, 'down');
@@ -8144,7 +8148,7 @@ export class CityScene {
     }
   }
 
-  private makeArmyView(kind: UnitKind): { kind: UnitKind; obj: THREE.Object3D; rig?: CopRig; rotor?: THREE.Object3D; burnt: boolean } {
+  private makeArmyView(kind: UnitKind): { kind: UnitKind; obj: THREE.Object3D; rig?: CopRig; rotor?: THREE.Object3D; gear?: THREE.Object3D; burnt: boolean } {
     const olive = (m: THREE.Object3D, mix = 0.65) => m.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       const old = o.material as THREE.MeshLambertMaterial;
@@ -8156,6 +8160,7 @@ export class CityScene {
     let obj: THREE.Object3D;
     let rig: CopRig | undefined;
     let rotor: THREE.Object3D | undefined;
+    let gear: THREE.Object3D | undefined;
     if (kind === 'tank' && this.tankKit) obj = partsObject(this.tankKit, (c: THREE.Color) => c.clone().lerp(OLIVE, 0.4));
     else if (kind === 'soldier' && this.soldierKit) {
       rig = makeCopRig(this.soldierKit[Math.floor(Math.random() * this.soldierKit.length)]!);
@@ -8184,7 +8189,7 @@ export class CityScene {
       olive(h.obj);
       obj = h.obj;
       rotor = h.rotor;
-    } else if (kind === 'jet' && this.jetKit) obj = partsObject(this.jetKit);
+    } else if (kind === 'jet' && this.jetKit) ({ obj, gear } = jetObject(this.jetKit));
     else if (kind === 'jet') {
       const j = makeSmallPlane(this.aircraft?.plane);
       j.obj.traverse((o) => {
@@ -8204,7 +8209,7 @@ export class CityScene {
     }
     obj.traverse((o) => (o.castShadow = o instanceof THREE.Mesh));
     this.scene.add(obj);
-    return { kind, obj, rig, rotor, burnt: false };
+    return { kind, obj, rig, rotor, gear, burnt: false };
   }
 
   private dropArmyView(v: { obj: THREE.Object3D; rig?: CopRig }) {
@@ -8870,7 +8875,7 @@ export class CityScene {
       // 開車時按住是手煞車；走路、頂樓是跳（只能從腳下起跳，按住不放不連跳）；空中是開傘（S36）
       e.preventDefault(); // 不要捲動頁面
       const t = this.tower;
-      if (this.driving || this.piloting || this.flying) this.keys.add(e.code); // 開車是手煞車、開直升機是上升、開飛機是拉起
+      if (this.driving || this.piloting || this.flying || this.armyRide) this.keys.add(e.code); // 開車、坦克是手煞車、開直升機是上升、開飛機、戰鬥機是拉起
       else if (e.repeat || this.flight) return;
       else if (t?.phase === 'air') t.fall.chute = !t.fall.chute; // 再按一次收傘（使用者決定，可以再開）
       else if ((!t || t.phase === 'roof') && !this.jumpY) this.jumpV = JUMP_SPEED; // 頂樓也是跳（跳著衝出邊緣才跳傘，見 walkRoof）
