@@ -1,5 +1,6 @@
 import { mikoSheet } from './mikoSprite';
 import { ShrinePixel } from './ShrinePixel';
+import { AirportPixel } from './airportPixel';
 import { policeSheet } from './policeSprite';
 import * as THREE from 'three';
 import type { Building, CityLayout } from '../layout';
@@ -77,6 +78,7 @@ export class PixelView {
   readonly shrine = new ShrinePixel(this.actors);
   readonly world = new THREE.Scene(); // 城外地面（world.ts，一塊一塊烤）：最先畫，底層 3D 的建築、山、樹畫在它上面
   readonly highway = new HighwayPixel(); // 高架、匝道、軌道與橋墩（highway.scene，畫在地面與人車之間）
+  readonly airport = new AirportPixel(this.actors, this.world); // 機場建物（actors）與地面標線（world）
   // 鏡頭擺在很高的地方：飛機、直升機飛得高也還在鏡頭下面
   readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, CAM_HEIGHT * 2);
   zoom = 1;
@@ -344,7 +346,7 @@ export class PixelView {
 
   // 被建築擋住時在建築上面畫一層半透明的同一張圖（剪影），不然整個人不見（使用者回報）
   private placeGhost(ghost: THREE.Mesh, body: THREE.Mesh, p: { x: number; z: number }, z: number) {
-    ghost.visible = this.covering(p, z).length > 0 || this.shrine.covers({x:p.x,z});
+    ghost.visible = this.covering(p, z).length > 0 || this.shrine.covers({x:p.x,z}) || this.airport.covers(p, z);
     if (!ghost.visible) return;
     ghost.position.copy(body.position);
     ghost.rotation.copy(body.rotation);
@@ -467,6 +469,7 @@ export class PixelView {
     this.bakeSeq++;
     this.highway.dispose();
     this.shrine.dispose();
+    this.airport.dispose();
     for (const v of [...this.chars.values(), ...this.cars.values()]) this.dropCar(v);
     for (const m of this.buildings.values()) dropMesh(m, true);
     this.atlas?.dispose();

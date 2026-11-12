@@ -1,6 +1,7 @@
 import { cityHallFence } from './cityHall';
 import { makeCityHall } from './cityHallModel';
 import { markShrine, shrineMeshes } from './pixel/ShrinePixel';
+import { airportMeshes, markAirport } from './pixel/airportPixel';
 import { disposeGondolaKit, gondolaKit, GondolaModel, type GondolaKit } from './gondolaModel';
 import { boardAt, BOARD_POINT, CABIN, cabinAt, cabinStep, DOOR_PASS, fenceAt, fenceOut, fromCabin, gondolaFor, openCabinAt, toCabin, type CabinPoint, type Gondola } from './gondola';
 import { mountainVehicle } from './mountainVehicles';
@@ -11064,12 +11065,12 @@ export class CityScene {
       const body = new THREE.Mesh(new THREE.BoxGeometry(w, height, d), kind === 'terminal' ? glass : lambert('#d8d6cf'));
       body.position.set((q.minX + q.maxX) / 2, height / 2, (q.minZ + q.maxZ) / 2);
       body.castShadow = body.receiveShadow = true;
-      this.city.add(body);
+      this.city.add(markAirport(body)); // 2D 由 pixel/airportPixel.ts 畫（markAirport 的都是）
       const cap = new THREE.Mesh(new THREE.BoxGeometry(kind === 'tower' ? w * 1.6 : w + 0.2, kind === 'tower' ? 1 : 0.15, kind === 'tower' ? d * 1.6 : d + 0.2), lambert(kind === 'tower' ? '#5f8fb4' : '#e4e2da'));
       cap.position.set(body.position.x, height + (kind === 'tower' ? 0.5 : 0.075), body.position.z);
       cap.castShadow = true;
       if (kind === 'tower') this.litEmissive(cap.material as THREE.MeshLambertMaterial, '#3a6a8f');
-      this.city.add(cap);
+      this.city.add(markAirport(cap));
     }
     this.decorateAirport(ap, night);
   }
@@ -11127,7 +11128,7 @@ export class CityScene {
     const sock = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.6, 8, 1, true), new THREE.MeshLambertMaterial({ color: '#ef7d2d', side: THREE.DoubleSide }));
     sock.rotation.z = -Math.PI / 2; // 寬口接在桿子上、尖端朝 +x
     sock.position.set(sockAt.x + 0.3, 1.1, sockAt.z);
-    this.city.add(sock);
+    this.city.add(markAirport(sock));
     // 塔台：底座、塔身橫帶、塔頂下的走道與屋頂、天線與頂端紅燈
     const tower = ap.blocks.find((b) => b.kind === 'tower');
     if (tower) {
@@ -11161,12 +11162,12 @@ export class CityScene {
       sign.position.set(at.x, 1.7, at.z);
       sign.rotation.y = Math.atan2(o.x - ap.world(ap.u0 + 1, 0).x, o.z - ap.world(ap.u0 + 1, 0).z); // 面向城市（−u）
       sign.userData.disposeMap = true;
-      this.city.add(sign);
+      this.city.add(markAirport(sign));
     }
-    this.addDecor(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), solid, true);
+    markAirport(this.addDecor(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), solid, true));
     const lightMat = new THREE.MeshBasicMaterial();
     this.litColor(lightMat, '#d9d9d2', '#fff6d6', lampOn);
-    this.addDecor(new THREE.BoxGeometry(1, 1, 1), lightMat, lights);
+    markAirport(this.addDecor(new THREE.BoxGeometry(1, 1, 1), lightMat, lights));
   }
 
   // 山寺園區的山（S125 起含四周緩坡）：照 hillGrid 的格線取 hillY（坡頂、外框落在格線上，跟物理一致）；
@@ -12170,6 +12171,7 @@ export class CityScene {
       if (npc) list.push(npc.root);
     }
     if (this.pixelTrees?.ready) list.push(...treeMeshes(this.suburbGroup)); // 載入中保留 3D 樹
+    if (this.pixel?.airport.ready) list.push(...airportMeshes(this.city)); // 機場建物、裝飾、跑道燈（pixel/airportPixel.ts）
     return list;
   }
 
@@ -12392,6 +12394,8 @@ export class CityScene {
       this.pixel.shrine.sync(this.suburbs?.plazas.find(p => p.kind === 'shrine') ?? null, this.suburbs);
       this.pixel.shrine.setEma(this.emaHung);
       this.pixel.shrine.frame(this.nightShown, this.mode === 'walk' ? this.eye : null);
+      this.pixel.airport.sync(this.highway?.airport ?? null, this.rail?.opening ?? null);
+      this.pixel.airport.frame(this.nightShown, follow);
       this.pixel.frame(dt, this.pixelChars(), this.pixelCars(), this.airShadows(), follow, this.mode === 'walk', this.nightShown);
       this.pixelTrees ??= new PixelTrees(this.pixel.actors);
       this.pixelTrees.sync(this.suburbs, this.leisure, (p, y) => this.pixelHeight(p, y));
