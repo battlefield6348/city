@@ -235,6 +235,6 @@
 - 場景：停著的載具與衛兵走 `drawArmy`（key `base:i`、`guard:i:gen`；有人變身時 `base:` 換成出動的軍隊）；模型還沒載好畫的替代品（`fallback`）載好就換掉（`armyKitMissing`）；`baseParkedBoxes` 停著的擋人（`updateWalkBoxes`，`base:` 的 key 變了才重算）、擋軍隊的車（`carStep` 帶 `open` 時才算；一般車進不了柵欄）；平常開走：`armyRide.owner` 是 `BASE_OWNER`、編號 `BASE_RIDE` + 停車位（`baseSlots` 索引），`nearArmyUnit` 沒人變身時列基地的、`peerBaseRides` 收別人的 `av`（`armyDrive`），`carStep` 的 `open` 讓軍隊的車穿過柵欄；衛兵 `updateGuards`（闖入 `crime('trespass')`，至少 2 星；看得到的輪流開槍 `copHurt(GUARD_DAMAGE, 'rifle')`；`guardAlert` 打了衛兵後圍牆外也開槍；離地超過 `GUARD_CEILING` 飛過不算〔使用者決定低空才算〕；開軍隊的車屬於 `aboard`，`copHurt` 打不到〔使用者決定比照開車〕）、打衛兵併進 `copTargets`（編號 `GUARD_ID` − i）、`hitCop` 轉 `hitGuard`，倒地 `GUARD_RESPAWN` 後換新的；`startKaiju` 的 `spawnArmy` 帶 `base.parkedJets`、`base.stands`（原本機場的 `JET_STANDS` 拿掉）
 - `army.ts`：`Army.depot`、`spawnArmy(t, rand, stands, depot)`（有停車位的從基地出發、補兵也是；士兵照舊外圍），地面部隊離停下來的距離超過 `DEPLOY_GAP` 開 `DEPLOY` 倍快，直升機戰鬥機從地面 `CLIMB` 爬升
 - 坦克砲彈（使用者要求不是火箭）：`launch(…, shell)` 發亮彈頭加曳光、砲口煙、`SHELL_SPEED`、不冒煙不追蹤；`fireArmy` 的 `shell`、自己開坦克都走它；線上 `sh` 種類 2（`combat.ts` 的 `parseShots`／`Shot.kind: 'shell'`）
-- 坦克砲塔：`TANK_TURRET` 是模型裡砲塔那幾塊的節點名稱，`makeArmyView` 分成以 `Box011`（砲塔座）中心為軸的群組 `turret`；自己開的 `armyRide.turret` 照準心水平方向、每秒最多 `TURRET_RATE`，`armyFire` 從砲塔方向出砲；其他坦克砲塔朝車頭
+- 坦克砲塔：`TANK_TURRET` 是模型裡砲塔那幾塊的節點名稱，`makeArmyView` 分成以 `Box011`（砲塔座）中心為軸的群組 `turret`；自己開的 `armyRide.turret` 照準心水平方向、每秒最多 `TURRET_RATE`，`armyFire` 從砲塔方向出砲；其他坦克砲塔朝車頭；坦克鏡頭 `TANK_CAM.near`：滑鼠往下拉時看的點往車前地面拉近、壓低（拉到底準心落在車前約 1.8，使用者回報太近打不到），開坦克時鏡頭停手不轉回車後（`followHeli` 只有沒帶 `near` 的才轉回）
 - shortcut：衛兵每個分頁各自算、只打自己、倒地不同步；別人看不到你轉砲塔；平常開走的車下車就回停車位；2D 只有基地的路
 

@@ -175,7 +175,8 @@ const TANK_DRIVE: Handling = { ...handlingOf(0), body: { len: 1, w: 0.45 }, acce
 const MISSILE_DRIVE: Handling = { ...handlingOf(0), cap: 7 };
 const ARMY_FIRE: Record<'tank' | 'missile' | 'jet', number> = { tank: 1.2, missile: 2.5, jet: 0.8 };
 // 看的點接近鏡頭高度（準心＝畫面中央要指向前方遠處；往下看的話準心對到車前幾步的地面，砲彈全打在地上，實測抓到）
-const TANK_CAM = { distance: 4.5, height: 1.6, floor: 0.3, ahead: 6, lookY: 1.4 };
+// near（S128 使用者回報坦克不能往下瞄、太近打不到）：滑鼠往下拉時看的點往車前地面拉近、壓低，拉到底看車頭前 ahead × near 的地面
+const TANK_CAM = { distance: 4.5, height: 1.6, floor: 0.3, ahead: 6, lookY: 1.4, near: 0.3 };
 const JET_CAM = { distance: 9, height: 2.8, floor: 0.3, ahead: 6, lookY: 2 };
 const ARMY_ENTER = 2.2; // 離那台多近能按 F（坦克、戰鬥機比車大）
 // 平常（沒人變身）開軍事基地停著的車（S128 使用者問「為什麼裡面的載具都不能開」）：armyRide 的 owner 是 BASE_OWNER，
@@ -5181,11 +5182,12 @@ export class CityScene {
   }
 
   // 鏡頭在機尾後上方跟著（開直升機、坐直升機共用），滑鼠繞著看、停一陣子轉回機尾後
-  private followHeli(s: { x: number; y: number; z: number; heading: number }, dt: number, cam = HELI_CAM) {
+  private followHeli(s: { x: number; y: number; z: number; heading: number }, dt: number, cam: typeof HELI_CAM & { near?: number } = HELI_CAM) {
     this.eye.set(s.x, s.y + EYE_HEIGHT, s.z);
     const l = this.heliLook;
     l.idle += dt;
-    if (l.idle > CHASE_RECENTER_DELAY && !this.riding) { // 當乘客不轉回去：瞄著天上停手，鏡頭不能自己往下掉
+    // 當乘客不轉回去：瞄著天上停手，鏡頭不能自己往下掉；開坦克也不轉回去（S128：砲塔跟著準心，瞄好停手不能被拉走）
+    if (l.idle > CHASE_RECENTER_DELAY && !this.riding && cam.near === undefined) {
       const k = Math.max(0, 1 - CHASE_RECENTER * dt);
       l.yaw = Math.atan2(Math.sin(l.yaw), Math.cos(l.yaw)) * k;
       l.pitch *= k;
@@ -5196,7 +5198,9 @@ export class CityScene {
     this.camera.position.lerp(want, Math.min(1, dt * CHASE_FOLLOW));
     // 滑鼠往上推（pitch 負）：鏡頭壓低之外，看的點也往上抬（2026-11-06 使用者要求乘客打得到頭上的直升機；子彈照準心）
     const up = Math.tan(Math.min(LOOK_UP_MAX, Math.max(0, -l.pitch) * 2)) * cam.ahead;
-    this.camera.lookAt(s.x + f.x * cam.ahead, s.y + cam.lookY + up, s.z + f.z * cam.ahead);
+    const down = cam.near === undefined ? 0 : Math.min(1, Math.max(0, l.pitch) / HELI_PITCH[1]); // 往下拉多少（0～1，坦克才有）
+    const ahead = cam.ahead * (1 - down * (1 - (cam.near ?? 1)));
+    this.camera.lookAt(s.x + f.x * ahead, s.y + cam.lookY * (1 - down) + up, s.z + f.z * ahead);
     this.updateSigns();
   }
 
