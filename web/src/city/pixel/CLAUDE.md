@@ -56,3 +56,11 @@
 - 接線（`CityScene.renderPixel`，只在有城外像素地面的底層那次）：PixelHill 的網格 `scene.add` 進去畫完就拿掉（`added`，`finally` 也再拿一次）；`hide` 多 `pixelGroundMeshes(suburbGroup, 山好了沒)`；陰影到期那格把 `suburbGroup` 裡 `castShadow` 的物件（`shadowCasters`）暫時關掉（放進原本的 `casters`，`finally` 改回 true），郊外的建築、模型不再在 2D 投長斜影。切回 3D 比對過：場景物件數、顯示、投影、圖層、`shadowMap.autoUpdate` 跟切 2D 前一樣
 - 慣例：新的貼地 3D 東西在 2D 換成像素時，3D 那份標 `markPixelGround`（不要調 `FLAT_H`／`FLAT_TOP`，會把別的東西一起藏掉）；有高度的地形要畫成像素時照 PixelHill 做「像素貼圖貼在真實高度的網格上」，不要畫在 y = 0 的平面（斜俯視會跟人車對不上）
 - 還沒做：八卦山（`leisureModel`）仍是 3D 山體＋3D 山路；山的東側緩坡明暗分界有一條彎曲的線（坡向跨過量化門檻），看起來像地形起伏，沒有再修
+## 四座聖地像素建築（2026-11-12）
+
+- 媽祖廟、山寺、教堂、金字塔照神社的做法換成獨立的像素物件（神社 `ShrinePixel` 不動）；素材是**程式逐像素畫的**（使用者選），不用外部圖片：`siteRaster.ts`（純計算，有測試）用面描述建築（`Shape`：方塊、台體、兩面坡、廡殿、貼面），照固定北向斜俯視（畫面 Y = z − `OBLIQUE` × y）逐像素 z-buffer 畫成一張圖，加西北上方的打光、花紋（瓦、磚、石板、格子窗、彩色玻璃、象形文字，吃建築座標）、外框與前後交界描邊。四個朝向（`dirOf(rotY)`）是把建築座標先轉成世界方向再投影，各自看到朝南那面（朝東時看到的是建築西側），不是把正面圖轉過去；東西向的牆剛好跟視線平行、看不到
+- `siteModels.ts`：四座的描述，尺寸、牆、家具全部照 `mazu.ts`／`sansa.ts`／`church.ts`／`pyramid.ts` 的資料；一座拆成建築（排序照南緣 `sortOrder`）、室內剖面（地板、0.4 高的矮牆、神桌神像、長椅、獻燭台、墓室）、地面（石板、拜墊、台階，`renderOrder` 5 永遠在人下面）、獨立道具（盤龍柱、石獅、天公爐、金爐、光明燈架、方尖碑，各自排序）。shortcut：3D 的屋簷比牆往前伸 1 以上，斜俯視時整面正面牆被屋簷蓋住，像素版把屋簷收到牆前 0.2～0.35（只是畫面，碰撞照舊）；金字塔畫成階梯狀（使用者要砂岩階梯，3D 是平滑斜面）
+- `SitePixel.ts`（`PixelView.sites`）：`sync(郊區的 plazas)` 郊區換了才重畫（圖依「種類:朝向:部位」快取，四座四向全部畫完約 0.2 秒，同步畫好就 ready），擺在 `siteCenter` 加圖的偏移、高度 `site.y`（山寺在山上，跟著斜俯視一起往北挪）；`frame`：人走進 `inside`（建築座標）就藏建築、換剖面；擋住自己的建築或道具變半透明（`SEE_THROUGH`），別人被擋由 `covers(p, z)`（`opaqueAt` 看圖上那一點有沒有畫）讓 `PixelView.placeGhost` 畫剪影；光明燈（只有燈架正面朝南才畫）、獻燭台的燭火、祭壇與火把的火、金爐煙囪冒火、天公爐的香是另外疊的小亮點（`CityScene` 傳 `lampsLit`、`candlesLit`、`mazu.fire.visible`、`incense.length`）
+- 3D 那份：`placeSuburbs` 用 `markSite(site, kind)` 標聖地群組（含拜墊、香），`pixelDoubles` 照 `sites.ready(kind)` 藏；按 E 參拜、走到點位、碰撞都還是 3D 那套，2D 照常可用
+- 聖地 NPC：`npcSprite.ts` 同巫女只換色票（廟公、神父、祭司用第 0 個人物換頭髮衣褲，僧人用光頭的第 4 個），`PixelChar.npc`、`PixelView` 每座一張換過色的人物圖
+- 已知：朝北（這張地圖的山寺、教堂）時正門在建築北側，站在門口一定被建築的圖蓋住，只能靠半透明；朝東西時正門那面看不到，靠地上的中路、台階、廊前的柱子看出入口；進園道路的裝飾（媽祖廟牌樓與燈籠、教堂噴泉、金字塔沙丘）還是 3D

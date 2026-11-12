@@ -2,6 +2,8 @@ import { cityHallFence } from './cityHall';
 import { makeCityHall } from './cityHallModel';
 import { markShrine, shrineMeshes } from './pixel/ShrinePixel';
 import { airportMeshes, markAirport } from './pixel/airportPixel';
+import { markSite, siteMeshes } from './pixel/SitePixel';
+import { NPC_CHAR } from './pixel/npcSprite';
 import { disposeGondolaKit, gondolaKit, GondolaModel, type GondolaKit } from './gondolaModel';
 import { boardAt, BOARD_POINT, CABIN, cabinAt, cabinStep, DOOR_PASS, fenceAt, fenceOut, fromCabin, gondolaFor, openCabinAt, toCabin, type CabinPoint, type Gondola } from './gondola';
 import { mountainVehicle } from './mountainVehicles';
@@ -7188,7 +7190,7 @@ export class CityScene {
       site.rotation.y = z.rotY;
       landmark(`site:${z.kind}`, site, z.y); // 怪獸拆得倒
       // 聖地頭上的名牌拿掉了（2026-11-04 使用者要求）
-      g.add(z.kind === 'shrine' ? markShrine(site) : site);
+      g.add(z.kind === 'shrine' ? markShrine(site) : markSite(site, z.kind)); // 2D 有像素版本（神社 ShrinePixel、其他四座 SitePixel）
     }
     this.scene.add(g);
     if (this.leisure) {
@@ -12189,6 +12191,11 @@ export class CityScene {
       const npc = this.npcs.get('shrine');
       if (npc) list.push(npc.root);
     }
+    if (this.pixel) {
+      const sites = this.pixel.sites;
+      list.push(...siteMeshes(this.suburbGroup, (k) => sites.ready(k)));
+      for (const [kind, npc] of this.npcs) if (kind !== 'shrine' && sites.ready(kind)) list.push(npc.root);
+    }
     if (this.pixelTrees?.ready) list.push(...treeMeshes(this.suburbGroup)); // 載入中保留 3D 樹
     if (this.pixel?.airport.ready) list.push(...airportMeshes(this.city)); // 機場建物、裝飾、跑道燈（pixel/airportPixel.ts）
     return list;
@@ -12238,6 +12245,12 @@ export class CityScene {
     for (const r of this.residents?.list ?? []) if (r.state !== 'down') list.push({ id: 1e6 + r.id, ...at(r, this.groundAt(r, 0)), avatar: AVATARS[r.model % AVATARS.length]! });
     const shrineNpc = this.npcs.get('shrine');
     if (shrineNpc && this.pixel?.shrine.ready) list.push({ id: 3e6, ...at(shrineNpc, this.groundAt(shrineNpc, 0)), avatar: AVATARS[0], miko: true, heading: shrineNpc.heading });
+    // 其他四座的 NPC 也畫成像素人物（同巫女：換色，見 pixel/npcSprite.ts）
+    let n = 1;
+    for (const [kind, npc] of this.npcs) {
+      if (kind === 'shrine' || !this.pixel?.sites.ready(kind)) continue;
+      list.push({ id: 3e6 + n++, ...at(npc, this.groundAt(npc, 0)), avatar: null, char: NPC_CHAR[kind], npc: kind, heading: npc.heading });
+    }
     for (const c of this.police.cops) if (c.state !== 'aboard' && c.state !== 'down') list.push({ id: 2e6 + c.id, ...at(c, this.groundAt(c, 0)), avatar: null, char: COP_CHAR });
     return list;
   }
@@ -12415,6 +12428,8 @@ export class CityScene {
       this.pixel.shrine.frame(this.nightShown, this.mode === 'walk' ? this.eye : null);
       this.pixel.airport.sync(this.highway?.airport ?? null, this.rail?.opening ?? null);
       this.pixel.airport.frame(this.nightShown, follow);
+      this.pixel.sites.sync(this.suburbs?.plazas ?? null);
+      this.pixel.sites.frame(this.nightShown, this.mode === 'walk' ? this.eye : null, { lamps: this.lampsLit, candles: this.candlesLit, fire: !!this.mazu?.fire.visible, incense: this.incense.length });
       this.pixel.frame(dt, this.pixelChars(), this.pixelCars(), this.airShadows(), follow, this.mode === 'walk', this.nightShown);
       this.pixelTrees ??= new PixelTrees(this.pixel.actors);
       this.pixelTrees.sync(this.suburbs, this.leisure, (p, y) => this.pixelHeight(p, y));
