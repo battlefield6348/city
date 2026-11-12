@@ -23,6 +23,25 @@ export function targetAt(cursor: { x: number; z: number }, list: AimTarget[]): A
 }
 
 /**
+ * 2D 鎖定（2026-11-12，見 lockOn.ts）：游標附近 near 內（照畫出來的位置）最近、有 key 的目標；正在鎖的 keep 在 hold 內就繼續鎖它。沒有是 null。
+ */
+export function lockNear(cursor: { x: number; z: number }, list: AimTarget[], near: number, hold: number, keep: string | null): string | null {
+  const dist = (t: AimTarget) => {
+    const p = shown(t.at, t.ground ?? 0);
+    return Math.hypot(cursor.x - p.x, cursor.z - p.z);
+  };
+  const held = keep === null ? undefined : list.find((t) => t.key === keep);
+  if (held && dist(held) < hold) return keep;
+  let best: string | null = null;
+  let bestD = near;
+  for (const t of list) {
+    const d = dist(t);
+    if (t.key && d < bestD) [best, bestD] = [t.key, d];
+  }
+  return best;
+}
+
+/**
  * 2D 開槍瞄哪一點（S125 第 3 段）：游標落在誰的圖上就打他的實際位置（使用者回報：明明瞄在人上卻打不到——
  * 人的圖畫在腳的北邊一格，照游標打會從他北邊擦過去）；都沒有就照 from 的高度（胸口）平射到游標。
  */

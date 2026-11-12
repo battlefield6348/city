@@ -4,25 +4,35 @@
 type V3 = { x: number; y: number; z: number };
 
 export const LOCK_SECONDS = 2; // 使用者：一秒太快，改兩秒
-export const LOCK_ANGLE = 0.1; // 3D：目標離準心射線幾弧度內（約 6°）
+// 3D：目標離準心射線幾弧度內開始鎖（約 15°）；鎖著的那個在 LOCK_HOLD（約 25°）內都不放（使用者：要準心一直瞄著太嚴苛，飛機也在動，大概附近就好）
+export const LOCK_ANGLE = 0.26;
+export const LOCK_HOLD = 0.44;
 export const LOCK_RANGE = 120;
 export const MISSILE_SPEED = 40; // 比戰鬥機最快的 30 快，追得上
 export const MISSILE_TURN = 2.5; // 每秒最多轉幾弧度（轉彎半徑約 16）
 export const MISSILE_RANGE = 240; // 鎖定飛彈最多飛多遠（約 6 秒）
 export const MISSILE_HIT = 1.2; // 離目標中心這麼近就炸
+export const MISSILE_BOOST = 6; // 出手後先直直往前飛這麼遠才開始轉（使用者：先從飛機往前飛出再轉彎）
 
 export interface Lock { key: string | null; t: number }
 export const NO_LOCK: Lock = { key: null, t: 0 };
 
-/** 射線（dir 單位向量）錐形 LOCK_ANGLE、LOCK_RANGE 內離準心最近的目標；沒有是 null。 */
-export function pickTarget(origin: V3, dir: V3, list: { key: string; at: V3 }[]): string | null {
+/**
+ * 準心（射線，dir 單位向量）要鎖誰：正在鎖的 keep 還在 LOCK_HOLD 內就繼續鎖它（附近有更靠準心的也不換，不然兩台車並排時一直換、永遠鎖不上）；
+ * 不然挑 LOCK_ANGLE、LOCK_RANGE 內離準心最近的；沒有是 null。
+ */
+export function pickTarget(origin: V3, dir: V3, list: { key: string; at: V3 }[], keep: string | null = null): string | null {
+  const angle = (at: V3) => {
+    const v = { x: at.x - origin.x, y: at.y - origin.y, z: at.z - origin.z };
+    const d = Math.hypot(v.x, v.y, v.z);
+    return d < 1e-6 || d > LOCK_RANGE ? Infinity : Math.acos(Math.max(-1, Math.min(1, (v.x * dir.x + v.y * dir.y + v.z * dir.z) / d)));
+  };
+  const held = keep === null ? undefined : list.find((t) => t.key === keep);
+  if (held && angle(held.at) < LOCK_HOLD) return keep;
   let best: string | null = null;
   let bestA = LOCK_ANGLE;
   for (const { key, at } of list) {
-    const v = { x: at.x - origin.x, y: at.y - origin.y, z: at.z - origin.z };
-    const d = Math.hypot(v.x, v.y, v.z);
-    if (d < 1e-6 || d > LOCK_RANGE) continue;
-    const a = Math.acos(Math.max(-1, Math.min(1, (v.x * dir.x + v.y * dir.y + v.z * dir.z) / d)));
+    const a = angle(at);
     if (a < bestA) [best, bestA] = [key, a];
   }
   return best;

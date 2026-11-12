@@ -20,7 +20,7 @@ import type { BakeArea } from './pixel/bake';
 import { coveredBy, fillsView } from './pixel/cover';
 import { worldGround } from './pixel/world';
 import { featherRing, valueNoise } from './outskirts';
-import { aimPoint, lob, targetAt, type AimTarget } from './pixel/aim';
+import { aimPoint, lob, lockNear, targetAt, type AimTarget } from './pixel/aim';
 import { markPixelTree, PixelTrees, PLANT_ARGS, treeMeshes } from './pixel/treesPixel';
 import { markPixelGround, PixelHill, pixelGroundMeshes, shadowCasters } from './pixel/terrainPixel';
 import { bambooGeometry } from './vegetation';
@@ -30,7 +30,8 @@ import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockCont
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { BREATH_BOOM, BREATH_MIN, BREATH_RANGE, BREATH_TICK, stepEnergy, KAIJU_DEATH, KAIJU_HP, KAIJU_REGEN, KAIJU_REGEN_DELAY, kaijuDamage, kaijuDistance, rayKaiju, KAIJU_CAM, KAIJU_HEIGHT, KAIJU_RUN, KAIJU_SECONDS, KAIJU_WALK, KONAMI, kaijuLeft, konami } from './kaiju';
-import { isLocked, LOCK_SECONDS, MISSILE_HIT, MISSILE_RANGE, MISSILE_SPEED, NO_LOCK, pickTarget, steer, stepLock, type Lock } from './lockOn';
+import { isLocked, LOCK_SECONDS, MISSILE_BOOST, MISSILE_HIT, MISSILE_RANGE, MISSILE_SPEED, NO_LOCK, pickTarget, steer, stepLock, type Lock } from './lockOn';
+import { PuffCloud } from './puffs';
 import { beamHits, blastUnits, DRIVABLE, driveUnit, packArmy, spawnArmy, stepArmy, type Army, type ArmyWire, type UnitKind, type UnitView } from './army';
 import { baseSolids, GUARD_CEILING, GUARD_DAMAGE, GUARD_FIRE, GUARD_RANGE, inBase } from './base';
 import { drawBase } from './baseModel';
@@ -184,6 +185,7 @@ const ARMY_FIRE: Record<'tank' | 'missile' | 'jet', number> = { tank: 1.2, missi
 const TANK_CAM = { distance: 4.5, height: 1.6, floor: 0.3, ahead: 6, lookY: 1.4, near: 0.3 };
 const JET_CAM = { distance: 9, height: 2.8, floor: 0.3, ahead: 6, lookY: 2 };
 const JET_STANDS = [-14, -7, 7]; // 變身時機場停給玩家開的戰鬥機（停機坪局部 v）
+const LOCK_NEAR_2D = 4; // 2D 鎖定：游標離目標畫出來的位置多近開始鎖（世界單位，約 15 公尺）；鎖著的放寬到 1.7 倍才放（2026-11-12）
 const ARMY_ENTER = 2.2; // 離那台多近能按 F（坦克、戰鬥機比車大）
 // 平常（沒人變身）開軍事基地停著的車（S128 使用者問「為什麼裡面的載具都不能開」）：armyRide 的 owner 是 BASE_OWNER，
 // 編號是 BASE_RIDE + 基地停車位的索引（stands 接 parkedJets），送 av 讓別人畫、讓停車位空著
@@ -279,7 +281,6 @@ const GRENADE_BOUNCE = 0.35;
 const GRENADE_GRAVITY = 6;
 const PUFF_GAP = 0.08; // 飛彈每飛多遠留一團煙（0.2 時一顆顆分開像珠子，截圖抓到）
 const PUFF_SECONDS = 1.5; // 煙多久散掉
-const PUFF_GEO = new THREE.SphereGeometry(1, 8, 6); // 煙團共用（很小，不釋放）
 const ROCKET_SPEED = 15; // 火箭飛多快（單位/秒，約 56 公尺/秒；射程 80 要飛 5 秒多）
 const SHELL_SPEED = 60; // 坦克砲彈（S128 使用者要求砲彈不是火箭）：快很多、不冒煙，畫面上是一道發亮的曳光
 const BLAST_COUNT = 80; // 爆炸噴幾顆火花
@@ -1922,10 +1923,10 @@ export class CityScene {
   // ghost：別人的（S35，照他送的彈道畫一份，飛到不爆炸、不算傷害；爆炸照他送的 bm 畫）
   private grenades: { obj: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; fuse: number; ghost: boolean }[] = [];
   private myShots: ShotWire[] = []; // 自己剛發射的火箭、丟出去的手榴彈，交給 CityView 送給別人畫
-  private rockets: { obj: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t: number; len: number; puffAt: number; ghost: boolean; police?: boolean; homing?: boolean; shell?: boolean; lock?: { key: string; air: boolean; dir: THREE.Vector3 } }[] = [];
+  private rockets: { obj: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t: number; len: number; puffAt: number; ghost: boolean; police?: boolean; homing?: boolean; shell?: boolean; lock?: { key: string; air: boolean; dir: THREE.Vector3; prev?: { at: THREE.Vector3; t: number } } }[] = [];
   private lock: Lock = NO_LOCK; // 準心對著誰、對了多久（lockOn.ts）
   private lockMark: CSS2DObject | null = null; // 鎖定框（第一次要畫才建）
-  private puffs: { mesh: THREE.Mesh; age: number; size: number; life: number }[] = [];
+  private puffs = new PuffCloud(); // 煙團全部共用一個 InstancedMesh（2026-11-12 效能，見 puffs.ts）
   // 倒塌中的建築（S63）：單號 → 開始時間（performance.now 秒）與往哪邊歪；重建好就移掉
   // hold（S126）：變身怪獸拆的樓，倒下後一直是瓦礫，等那隻怪獸（−1 是自己，其他是連線編號）變回人才長回來
   private collapses = new Map<string, { at: number; dir: number; hold?: number }>();
@@ -6539,17 +6540,31 @@ export class CityScene {
     if (!ghost) this.myShots.push([0, ...r2v(from), ...r2v(to)]);
   }
 
-  // 鎖定的飛彈飛一格（2026-11-12）：往目標轉、往前飛；碰到目標、落地、飛完射程就炸。回傳還在不在飛。
-  // shortcut: 飛行途中不看建築（同一般火箭），會穿樓；別人看到的是開火時照準心的直線（sh 沒帶鎖定），要同步再加欄位
+  // 鎖定的飛彈飛一格（2026-11-12）：先直直飛 MISSILE_BOOST 再往目標轉、往前飛；碰到目標、撞到東西（建築、基地圍牆瞭望塔、
+  // 路燈樹木、地面，使用者：撞到實體要被擋下、不能無條件命中）、飛完射程就炸。回傳還在不在飛。
+  // shortcut: 別人看到的是開火時照準心的直線（sh 沒帶鎖定），要同步再加欄位；高架橋面只照 groundAt 擋（從底下往上鑽會穿過去）
   private flyLocked(r: (typeof this.rockets)[number], dt: number): boolean {
     const lk = r.lock!;
     const p = r.obj.position;
     const target = this.lockAt(lk.key, lk.air);
-    if (target) {
-      const d = steer(lk.dir, p, target, dt);
+    const now = performance.now();
+    if (target && r.t >= MISSILE_BOOST) {
+      // 瞄目標等一下會到的地方（速度照真實時間量——別人、軍隊的位置照真實時間動，dt 在掉格時被夾住會把速度量大好幾倍；
+      // 乘上飛過去要的時間，最多 1 秒），不然橫著飛的目標會被繞圈追不到（瀏覽器實測）
+      const gap = lk.prev ? (now - lk.prev.t) / 1000 : 0;
+      const ahead = lk.prev && gap > 0.005 ? target.clone().addScaledVector(target.clone().sub(lk.prev.at), Math.min(1, p.distanceTo(target) / MISSILE_SPEED) / gap) : target;
+      const d = steer(lk.dir, p, ahead, dt);
       lk.dir.set(d.x, d.y, d.z);
     }
+    lk.prev = target ? { at: target, t: now } : undefined;
     const step = MISSILE_SPEED * dt;
+    const wall = this.missileWall(p, lk.dir, step);
+    if (wall !== null) {
+      const at = p.clone().addScaledVector(lk.dir, wall);
+      dropModel(this.scene, r.obj);
+      if (!r.ghost) this.explode(at);
+      return false;
+    }
     r.t += step;
     p.addScaledVector(lk.dir, step);
     r.obj.lookAt(p.clone().add(lk.dir));
@@ -6567,14 +6582,24 @@ export class CityScene {
     return true;
   }
 
+  // 從 from 往 dir（單位向量）far 以內最先撞到的實體（建築、基地圍牆瞭望塔、路燈樹木花台）的距離；沒有是 null
+  private missileWall(from: THREE.Vector3, dir: THREE.Vector3, far: number): number | null {
+    this.raycaster.set(from, dir);
+    this.raycaster.far = far;
+    let d = this.raycaster.intersectObjects(this.layers.filter((l) => l.pickable).map((l) => l.mesh), false)[0]?.distance ?? Infinity;
+    this.raycaster.far = Infinity;
+    d = Math.min(d, this.baseHit(from, dir, far)?.dist ?? Infinity);
+    for (const s of this.shotProps) {
+      const h = rayBox(from, dir, s.box, s.top);
+      if (h && h.dist > 0.05) d = Math.min(d, h.dist); // 起點在方框裡的不算（槍口貼著樹幹、路燈出手）
+    }
+    return d < far ? d : null;
+  }
+
   // 飛彈的一團煙（剛冒出來偏白，散開時是灰的）
   private addPuff(at: THREE.Vector3, size = 0.035 + Math.random() * 0.025, life = PUFF_SECONDS, color = '#b9b4ad') {
-    const mesh = new THREE.Mesh(PUFF_GEO, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, depthWrite: false }));
-    const j = () => (Math.random() - 0.5) * 0.05;
-    mesh.position.set(at.x + j(), at.y + j(), at.z + j());
-    mesh.scale.setScalar(size);
-    this.scene.add(mesh);
-    this.puffs.push({ mesh, age: 0, size, life });
+    if (!this.puffs.mesh.parent) this.scene.add(this.puffs.mesh);
+    this.puffs.add(at, size, life, color);
   }
 
   // police（S73，使用者要求警用直升機的飛彈什麼都炸得到）：警察的火箭——炸到的不算自己犯罪、不算自己打中（命中標記、擊殺），
@@ -6826,20 +6851,7 @@ export class CityScene {
       else if (!r.ghost) this.explode(r.to);
       return false;
     });
-    this.puffs = this.puffs.filter((p) => {
-      p.age += dt;
-      const mat = p.mesh.material as THREE.MeshBasicMaterial;
-      if (p.age >= p.life) {
-        this.scene.remove(p.mesh);
-        mat.dispose();
-        return false;
-      }
-      const s = p.age / p.life;
-      p.mesh.scale.setScalar(p.size * (1 + 2.5 * Math.sqrt(s)));
-      p.mesh.position.y += 0.06 * dt;
-      mat.opacity = 0.55 * (1 - s);
-      return true;
-    });
+    this.puffs.update(dt);
     this.booms = this.booms.filter((b) => {
       b.age += dt;
       if (b.age >= BOOM_SECONDS) {
@@ -8328,8 +8340,12 @@ export class CityScene {
     const f = { x: Math.sin(aim), z: Math.cos(aim) };
     const ahead = r.kind === 'jet' ? 2.6 : 1.4;
     const from = new THREE.Vector3(s.x + f.x * ahead, s.y + (r.kind === 'tank' ? 0.55 : r.kind === 'missile' ? 0.8 : 0.1), s.z + f.z * ahead);
-    const to = this.rocketTarget(from, s.heading);
-    this.launch(from, to, false, false, r.kind === 'tank', r.kind === 'jet' ? this.lockShot() : undefined); // 坦克是砲彈（S128）；戰鬥機鎖上了就追（2026-11-12）
+    const lock = r.kind === 'jet' ? this.lockShot() : undefined;
+    // 戰鬥機鎖上了：飛彈順著機頭（含仰角）出去，飛一段再轉向目標（2026-11-12）；沒鎖照準心直線
+    const pitch = r.plane?.pitch ?? 0;
+    const nose = new THREE.Vector3(f.x * Math.cos(pitch), Math.sin(pitch), f.z * Math.cos(pitch));
+    const to = lock ? from.clone().addScaledVector(nose, 50) : this.rocketTarget(from, s.heading);
+    this.launch(from, to, false, false, r.kind === 'tank', lock); // 坦克是砲彈（S128）
     if (r.kind === 'missile') this.launch(from.clone().setY(from.y + 0.3), to.clone().add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5)));
   }
 
@@ -10257,7 +10273,7 @@ export class CityScene {
     for (const b of this.booms) dropModel(this.scene, b.group);
     for (const r of this.rockets) dropModel(this.scene, r.obj);
     for (const g of this.grenades) dropModel(this.scene, g.obj);
-    for (const p of this.puffs) (p.mesh.material as THREE.Material).dispose();
+    this.puffs.dispose();
     this.holes.geometry.dispose();
     (this.holes.material as THREE.Material).dispose();
     this.holes.dispose();
@@ -12279,7 +12295,7 @@ export class CityScene {
   private renderFx(cam: THREE.Camera) {
     // 光束吐息、路面焦坑（S126）也疊在像素城市上面（使用者回報 2D 光束被蓋在下面）
     const kaijuFx: THREE.Object3D[] = [...(this.kaiju ? [this.kaiju.beam] : []), ...[...this.peers.values()].flatMap((p) => (p.beam ? [p.beam] : [])), ...(this.scars ? [this.scars.pit, this.scars.rubble] : []), ...(this.debrisMesh ? [this.debrisMesh] : [])];
-    const fx = [...kaijuFx, ...this.tracers.map((t) => t.line), ...this.grenades.map((g) => g.obj), ...this.rockets.map((r) => r.obj), ...this.booms.map((b) => b.group), ...this.puffs.map((p) => p.mesh), ...this.bursts.map((b) => b.pts), this.hemi, this.sun];
+    const fx = [...kaijuFx, ...this.tracers.map((t) => t.line), ...this.grenades.map((g) => g.obj), ...this.rockets.map((r) => r.obj), ...this.booms.map((b) => b.group), ...(this.puffs.size ? [this.puffs.mesh] : []), ...this.bursts.map((b) => b.pts), this.hemi, this.sun];
     if (fx.length === 2) return;
     for (const o of fx) o.traverse((c) => c.layers.enable(FX_LAYER));
     // renderPixel 已經拿掉霧與天空、關掉自動清除
@@ -12363,14 +12379,14 @@ export class CityScene {
     let key: string | null = null;
     if (list.length && this.pixelOn) {
       const c = this.pixelPoint();
-      key = c ? (targetAt(c, list)?.key ?? null) : null;
+      key = c ? lockNear(c, list, LOCK_NEAR_2D, LOCK_NEAR_2D * 1.7, this.lock.key) : null;
     } else if (list.length) {
       let ray: { origin: THREE.Vector3; dir: THREE.Vector3 };
       if (jet) {
         this.raycaster.setFromCamera(SCREEN_CENTER, this.camera); // 同 rocketTarget：戰鬥機的準心在畫面正中央
         ray = { origin: this.raycaster.ray.origin, dir: this.raycaster.ray.direction };
       } else ray = this.aimRay();
-      key = pickTarget(ray.origin, ray.dir, list.flatMap((t) => (t.key ? [{ key: t.key, at: t.at }] : [])));
+      key = pickTarget(ray.origin, ray.dir, list.flatMap((t) => (t.key ? [{ key: t.key, at: t.at }] : [])), this.lock.key);
     }
     this.lock = stepLock(this.lock, key, dt);
     const at = key === null ? null : list.find((t) => t.key === key)!.at;

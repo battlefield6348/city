@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { grenadeLaunch } from '../grenadeCharge';
-import { aimPoint, lob, targetAt } from './aim';
+import { aimPoint, lob, lockNear, targetAt } from './aim';
+import { shown } from './grid';
 import { OBLIQUE, drawnHeight } from './grid';
 
 describe('aimPoint', () => {
@@ -50,5 +51,15 @@ describe('lob', () => {
     expect(v.x).toBe(0);
     expect(v.z).toBe(0);
     expect(v.y).toBeGreaterThan(0);
+  });
+});
+
+describe('lockNear', () => {
+  const t = (key: string, x: number) => ({ key, kind: 'car' as const, at: { x, y: 0.3, z: 0 } });
+  const c = (x: number) => shown({ x, z: 0 }, 0);
+  it('游標附近就鎖得到、挑最近的；鎖著的在 hold 內不換', () => {
+    expect(lockNear(c(2), [t('a', 0), t('b', 3)], 4, 6, null)).toBe('b');
+    expect(lockNear(c(2), [t('a', 0), t('b', 3)], 4, 6, 'a')).toBe('a');
+    expect(lockNear(c(20), [t('a', 0)], 4, 6, 'a')).toBeNull();
   });
 });
