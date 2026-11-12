@@ -58,8 +58,10 @@ describe('lockNear', () => {
   const t = (key: string, x: number) => ({ key, kind: 'car' as const, at: { x, y: 0.3, z: 0 } });
   const c = (x: number) => shown({ x, z: 0 }, 0);
   it('游標附近就鎖得到、挑最近的；鎖著的在 hold 內不換', () => {
-    expect(lockNear(c(2), [t('a', 0), t('b', 3)], 4, 6, null)).toBe('b');
-    expect(lockNear(c(2), [t('a', 0), t('b', 3)], 4, 6, 'a')).toBe('a');
-    expect(lockNear(c(20), [t('a', 0)], 4, 6, 'a')).toBeNull();
+    const o = { x: 0, y: 0, z: 0 };
+    expect(lockNear(c(2), [t('a', 0), t('b', 3)], 4, 6, null, o, 100)).toBe('b');
+    expect(lockNear(c(2), [t('a', 0), t('b', 3)], 4, 6, 'a', o, 100)).toBe('a');
+    expect(lockNear(c(20), [t('a', 0)], 4, 6, 'a', o, 100)).toBeNull();
+    expect(lockNear(c(50), [t('far', 50)], 4, 6, 'far', o, 40)).toBeNull(); // 離自己超過射程就鎖不到、鎖著的也掉
   });
 });

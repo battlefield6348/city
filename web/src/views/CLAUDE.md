@@ -131,4 +131,6 @@ S113：GuideView 的 journey／troubleshooting 新文章、部署導覽，以及
 
 - S126：`CityView` 接場景的 `kaiju` 事件，上方 `.kaiju-timer`（`data-testid=city-kaiju`）顯示倒數、怪獸血條（每個人都看得到，別人變身時寫「某某變成怪獸了！」）、自己變身時的吐息能量條；`kaijuBusy` 提示同時只能一隻；自己變身時藏武器標籤；狀態多帶軍隊 `ar`（`scene.armySnapshot()`），收到的 `parseArmy` 交給 `scene.setPeerArmy`
 
+- 被鎖定警告（2026-11-12 使用者要求，只要畫面不要聲音）：送狀態前 `scene.lockWire()` 放進 `lw`；收到每則狀態都 `setLockedBy(連線編號, parseLockWarn(...))`（沒帶 lw 就是解除，`dropPeer` 也清），`lockWarn` 取最高的：上方中間 `.lock-warn`（`data-testid=city-lock-warn`，`role=alert`）1 黃「有人正在鎖定你」、2 紅「你被鎖定了」、3 紅色閃「飛彈來襲」（減少動態時不閃），2、3 再加畫面四周泛紅 `.lock-edge`；只在 walk 模式、沒死時顯示
+
 - S128：`CityView` 收別人的倒塌 `cl` 時，除了城裡建築的單號也認城外地標（`scene.hasLandmark`：聖地 `site:種類`、基地 `base:i`），怪獸拆的聖地與基地建築大家一起倒。

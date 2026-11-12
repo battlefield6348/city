@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isLocked, LOCK_ANGLE, LOCK_HOLD, LOCK_RANGE, LOCK_SECONDS, MISSILE_HIT, MISSILE_SPEED, MISSILE_TURN, NO_LOCK, pickTarget, steer, stepLock } from './lockOn';
+import { fuse, isLocked, packLockWarn, parseLockWarn, LOCK_ANGLE, LOCK_HOLD, LOCK_RANGE, LOCK_SECONDS, MISSILE_HIT, MISSILE_SPEED, MISSILE_TURN, NO_LOCK, pickTarget, steer, stepLock } from './lockOn';
 
 const O = { x: 0, y: 0, z: 0 };
 const FWD = { x: 0, y: 0, z: 1 };
@@ -25,11 +25,18 @@ describe('lockOn', () => {
     expect(pickTarget(O, FWD, [{ key: 'a', at: at(LOCK_HOLD * 1.1) }], 'a')).toBeNull();
   });
 
-  it('同一個目標對滿兩秒才鎖上，換目標或離開從頭算', () => {
-    let l = NO_LOCK;
-    for (let i = 0; i < 20; i++) l = stepLock(l, 'a', 0.1);
+  it('超出 range 就鎖不到，鎖著的也會掉', () => {
+    const list = [{ key: 'a', at: { x: 0, y: 0, z: 70 } }];
+    expect(pickTarget(O, FWD, list)).toBe('a');
+    expect(pickTarget(O, FWD, list, null, 60)).toBeNull();
+    expect(pickTarget(O, FWD, list, 'a', 60)).toBeNull();
+  });
+
+  it('同一個目標對滿 LOCK_SECONDS 才鎖上，換目標或離開從頭算', () => {
+    let l = stepLock(NO_LOCK, 'a', 0.1); // 第一格從 0 起算
+    l = stepLock(l, 'a', LOCK_SECONDS - 0.01);
     expect(isLocked(l)).toBe(false);
-    l = stepLock(l, 'a', 0.11);
+    l = stepLock(l, 'a', 0.02);
     expect(l.t).toBeGreaterThanOrEqual(LOCK_SECONDS);
     expect(isLocked(l)).toBe(true);
     expect(isLocked(stepLock(l, 'b', 0.1))).toBe(false);
@@ -46,6 +53,13 @@ describe('lockOn', () => {
     expect(Math.acos(back.z)).toBeCloseTo(MISSILE_TURN * 0.1, 6);
   });
 
+  it('近炸引信：這一步路上擦過目標就算，只看終點會漏', () => {
+    const t = { x: 1, y: 0, z: 2 };
+    expect(fuse(O, FWD, 4, t)).toBeCloseTo(2); // 終點 (0,0,4) 離目標 2.2，但路上最近只差 1
+    expect(fuse(O, FWD, 1, t)).toBeNull(); // 還沒飛到
+    expect(fuse(O, FWD, 4, { x: 3, y: 0, z: 2 })).toBeNull();
+  });
+
   it('追得上照戰鬥機速度橫著飛過去的目標', () => {
     let pos = { ...O };
     let dir = { ...FWD };
@@ -58,5 +72,16 @@ describe('lockOn', () => {
       hit = Math.hypot(pos.x - jet.x, pos.y - jet.y, pos.z - jet.z) < MISSILE_HIT;
     }
     expect(hit).toBe(true);
+  });
+
+  it('被鎖定警告：同一人取最高，只認打給自己的、等級對的', () => {
+    const lw = packLockWarn([[5, 1], [5, 3], [7, 2]]);
+    expect(lw).toEqual([[5, 3], [7, 2]]);
+    expect(packLockWarn([])).toBeNull();
+    expect(parseLockWarn({ lw }, 5)).toBe(3);
+    expect(parseLockWarn({ lw }, 7)).toBe(2);
+    expect(parseLockWarn({ lw }, 9)).toBe(0);
+    expect(parseLockWarn({ lw: [[5, 9], ['5', 2], 'x'] }, 5)).toBe(0);
+    expect(parseLockWarn({}, 5)).toBe(0);
   });
 });

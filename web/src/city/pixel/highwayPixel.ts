@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT, MEDIAN, ribbonNormal, type Highway } from '../highway';
+import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT, LANE, LANE_WIDTH, MEDIAN, ribbonNormal, type Highway } from '../highway';
 import type { Rail } from '../rail';
 import type { Box, Point } from '../walk';
 import { PX, SHEET, TILE } from './grid';
@@ -175,6 +175,11 @@ function roadTexture(img: CanvasImageSource, width: number, look: RoadLook, wall
     col(x0 + m - 1, '#7c838b');
     col(x0 - 2, '#f2f2f2');
     col(x0 + m + 1, '#f2f2f2');
+    // 每個方向兩線（2026-11-12）：那個方向正中間一條虛線
+    const off = Math.round((MEDIAN / 2 + LANE_WIDTH / 2) * PX);
+    for (const x of [mid - off, mid + off]) col(x, '#f2f2f2', 4, 4 + PX / 2);
+  } else if (look === 'lane' && width >= 2 * LANE) {
+    col(mid, '#f2f2f2', 4, 4 + PX / 2); // 兩線的帶狀路面（橫貫線）：中間一條虛線
   } else if (look === 'two') {
     col(mid, '#f2f2f2', 4, 4 + PX / 2); // 一段虛線，跟城裡路的中線差不多長
   }

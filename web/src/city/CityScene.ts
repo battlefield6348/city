@@ -30,7 +30,7 @@ import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockCont
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { BREATH_BOOM, BREATH_MIN, BREATH_RANGE, BREATH_TICK, stepEnergy, KAIJU_DEATH, KAIJU_HP, KAIJU_REGEN, KAIJU_REGEN_DELAY, kaijuDamage, kaijuDistance, rayKaiju, KAIJU_CAM, KAIJU_HEIGHT, KAIJU_RUN, KAIJU_SECONDS, KAIJU_WALK, KONAMI, kaijuLeft, konami } from './kaiju';
-import { isLocked, LOCK_SECONDS, MISSILE_BOOST, MISSILE_HIT, MISSILE_RANGE, MISSILE_SPEED, NO_LOCK, pickTarget, steer, stepLock, type Lock } from './lockOn';
+import { fuse, isLocked, LOCK_RANGE, LOCK_SECONDS, MISSILE_BOOST, MISSILE_HIT, MISSILE_RANGE, MISSILE_SPEED, NO_LOCK, pickTarget, packLockWarn, steer, stepLock, type Lock, type LockWarn, type LockWire } from './lockOn';
 import { PuffCloud } from './puffs';
 import { beamHits, blastUnits, DRIVABLE, driveUnit, packArmy, spawnArmy, stepArmy, type Army, type ArmyWire, type UnitKind, type UnitView } from './army';
 import { baseSolids, GUARD_CEILING, GUARD_DAMAGE, GUARD_FIRE, GUARD_RANGE, inBase } from './base';
@@ -63,7 +63,7 @@ import { applyResidents, createResidents, knockDown, packResidents, relayoutResi
 import { makeSmallPlane, smallPlaneKit, stepGear, withGear, type SmallPlane } from './planeModel';
 import { PLANE_BODY, planeSweep, stepPlane, type PlaneInput, type PlaneState } from './plane';
 import { COLLAPSE_FALL, collapseShape, crushDamage, HURT_REACH, RUBBLE, RUBBLE_SECONDS } from './collapse';
-import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT, highwayFor, highwayHeight, keepOnRoad, MEDIAN, RAMP_WIDTH, ribbonNormal, type Highway } from './highway';
+import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT, highwayFor, highwayHeight, keepOnRoad, LANE, LANE_WIDTH, MEDIAN, RAMP_WIDTH, ribbonNormal, type Highway } from './highway';
 import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, TREE_SNACKS, VEND_SNACKS, eatSnack, packSnacks, type Snack, type SnackDrop } from './snacks';
 import { VEND_CHANCE, VEND_COOLDOWN, VEND_HALF, vendBoxes, vendOut, vendSpots, type VendSpot } from './vending';
 import type { Kill } from './kills';
@@ -185,6 +185,10 @@ const ARMY_FIRE: Record<'tank' | 'missile' | 'jet', number> = { tank: 1.2, missi
 const TANK_CAM = { distance: 4.5, height: 1.6, floor: 0.3, ahead: 6, lookY: 1.4, near: 0.3 };
 const JET_CAM = { distance: 9, height: 2.8, floor: 0.3, ahead: 6, lookY: 2 };
 const JET_STANDS = [-14, -7, 7]; // 變身時機場停給玩家開的戰鬥機（停機坪局部 v）
+const LANE_DASH = 1; // 高速公路分線虛線一段多長、每多遠一段（2026-11-12 主線改兩線道）
+const LANE_DASH_EVERY = 3;
+const STEP_SLACK = 0.5; // 帶狀路面約每 0.5 取一點：虛線那段要容許一個取樣間距，不然一段只剩半格
+const AIR_KEY = /^[abh]/; // 天上的鎖定目標編號（lockTargets(true)：軍隊戰鬥機、基地戰鬥機、警用直升機）
 const LOCK_NEAR_2D = 4; // 2D 鎖定：游標離目標畫出來的位置多近開始鎖（世界單位，約 15 公尺）；鎖著的放寬到 1.7 倍才放（2026-11-12）
 const ARMY_ENTER = 2.2; // 離那台多近能按 F（坦克、戰鬥機比車大）
 // 平常（沒人變身）開軍事基地停著的車（S128 使用者問「為什麼裡面的載具都不能開」）：armyRide 的 owner 是 BASE_OWNER，
@@ -6559,8 +6563,9 @@ export class CityScene {
     lk.prev = target ? { at: target, t: now } : undefined;
     const step = MISSILE_SPEED * dt;
     const wall = this.missileWall(p, lk.dir, step);
-    if (wall !== null) {
-      const at = p.clone().addScaledVector(lk.dir, wall);
+    const hit = target ? fuse(p, lk.dir, wall ?? step, target) : null; // 撞牆前擦過目標就在那裡炸
+    if (hit !== null || wall !== null) {
+      const at = p.clone().addScaledVector(lk.dir, hit ?? wall!);
       dropModel(this.scene, r.obj);
       if (!r.ghost) this.explode(at);
       return false;
@@ -6570,7 +6575,7 @@ export class CityScene {
     r.obj.lookAt(p.clone().add(lk.dir));
     // 飛得比火箭快將近三倍，煙照四倍間隔留（同樣間隔一秒五百團）
     for (; r.puffAt + PUFF_GAP * 4 <= r.t; r.puffAt += PUFF_GAP * 4) this.addPuff(p.clone().addScaledVector(lk.dir, r.puffAt - r.t));
-    if ((target && p.distanceTo(target) < MISSILE_HIT) || r.t >= r.len || p.y <= this.groundAt(p, p.y)) {
+    if (r.t >= r.len || p.y <= this.groundAt(p, p.y)) {
       const at = p.clone();
       dropModel(this.scene, r.obj);
       if (!r.ghost) this.explode(at);
@@ -10444,6 +10449,18 @@ export class CityScene {
     // 車道邊線（S44-2）：兩側護欄內、分隔島旁各一條
     const line = lambert(KR.line);
     for (const e of [half - 0.21, -half + 0.15, MEDIAN / 2 + 0.1, -MEDIAN / 2 - 0.16]) ring(e, e + 0.06, 0.004, H, line);
+    // 每個方向兩線（2026-11-12 使用者要求）：那個方向正中間一條虛線（每 LANE_DASH_EVERY 一段 LANE_DASH 長）
+    const dashes: Decor[] = [];
+    for (const e of [MEDIAN / 2 + LANE_WIDTH / 2, -MEDIAN / 2 - LANE_WIDTH / 2]) {
+      const path = rounded(new THREE.Path(), e);
+      const n = Math.floor(path.getLength() / LANE_DASH_EVERY);
+      for (let i = 0; i < n; i++) {
+        const a = path.getPointAt(i / n);
+        const b = path.getPointAt(Math.min(1, (i + LANE_DASH / LANE_DASH_EVERY) / n));
+        dashes.push({ x: (a.x + b.x) / 2, y: H + 0.002, z: (a.y + b.y) / 2, sx: 0.06, sy: 0.004, sz: Math.hypot(b.x - a.x, b.y - a.y), ry: Math.atan2(b.x - a.x, b.y - a.y) });
+      }
+    }
+    markSwap(this.addDecor(new THREE.BoxGeometry(1, 1, 1), line, dashes, false));
     const crosses = hw.ribbons.filter((r) => r.kind === 'cross' || r.kind === 'link');
     const onCross = (p: Point) => crosses.some((c) => {
       const [a, b] = c.pts as [Point, Point];
@@ -10535,6 +10552,8 @@ export class CityScene {
       const wallR: number[] = [];
       const lineL: number[] = [];
       const lineR: number[] = [];
+      const lineC: number[] = []; // 兩線的帶狀路面（橫貫線）中間的虛線
+      const cum: number[] = [0];
       const w = r.width / 2;
       for (let k = 0; k < n; k++) {
         const p = r.pts[k]!;
@@ -10547,6 +10566,8 @@ export class CityScene {
         const ly = y + 0.004;
         lineL.push(p.x + nx * (w - 0.15), ly, p.z + nz * (w - 0.15), p.x + nx * (w - 0.21), ly, p.z + nz * (w - 0.21));
         lineR.push(p.x - nx * (w - 0.21), ly, p.z - nz * (w - 0.21), p.x - nx * (w - 0.15), ly, p.z - nz * (w - 0.15));
+        lineC.push(p.x + nx * 0.03, ly, p.z + nz * 0.03, p.x - nx * 0.03, ly, p.z - nz * 0.03);
+        if (k) cum.push(cum[k - 1]! + Math.hypot(p.x - r.pts[k - 1]!.x, p.z - r.pts[k - 1]!.z));
       }
       // 每兩個取樣點之間兩個三角形（雙面，不用管繞的方向）；keep 給了就只畫兩端都要的那幾段
       const strip = (pos: number[], color: string, shadow: boolean, keep?: (k: number) => boolean) => {
@@ -10565,6 +10586,7 @@ export class CityScene {
       strip(top, KR.asphalt, false);
       strip(lineL, KR.line, false);
       strip(lineR, KR.line, false);
+      if (r.width >= 2 * LANE) strip(lineC, KR.line, false, (k) => cum[k]! % LANE_DASH_EVERY < LANE_DASH + STEP_SLACK);
       strip(wallL, KR.curb, true, (k) => r.walls[k]![0]);
       strip(wallR, KR.curb, true, (k) => r.walls[k]![1]);
     }
@@ -12357,14 +12379,14 @@ export class CityScene {
   // 2D 瞄準時游標能吸住的目標（S125）：人（別人、居民、警察）、車（車流、警車，不含自己開的）、天上的
   private aimTargets(): AimTarget[] {
     const list: AimTarget[] = [];
-    const add = (key: string, kind: 'person' | 'car', p: Point, ground: number) => list.push({ key, at: { x: p.x, y: ground + 0.3, z: p.z }, kind, ground: this.pixelHeight(p, ground) });
+    const add = (key: string, kind: 'person' | 'car', p: Point, ground: number, wreck?: boolean) => list.push({ key, at: { x: p.x, y: ground + 0.3, z: p.z }, kind, ground: this.pixelHeight(p, ground), ...(wreck ? { wreck } : {}) });
     for (const [id, p] of this.fighters()) add(`p${id}`, 'person', p.shown, this.groundAt(p.shown, p.state.level ?? undefined) + p.state.jump);
     for (const r of this.residentTargets()) add(`r${r.id}`, 'person', r, r.y);
     for (const c of this.copTargets()) add(`c${c.id}`, 'person', c, c.y);
     const tr = this.traffic?.state;
-    if (tr) tr.cars.forEach((c, i) => c !== this.driving?.car && add(`t${c.id ?? `i${i}`}`, 'car', carPose(tr, c), this.carLevelOf(c)));
+    if (tr) tr.cars.forEach((c, i) => c !== this.driving?.car && add(`t${c.id ?? `i${i}`}`, 'car', carPose(tr, c), this.carLevelOf(c), c.burnt));
     for (const [id, p] of this.peers) if (p.state.mode === 'drive') add(`d${id}`, 'car', p.shown, this.groundAt(p.shown, p.state.level ?? undefined));
-    for (const c of this.police.cruisers) add(`k${c.id}`, 'car', c.state, 0);
+    for (const c of this.police.cruisers) add(`k${c.id}`, 'car', c.state, 0, c.burnt);
     for (const a of this.airTargets()) list.push({ at: a, kind: 'air', ground: this.pixelHeight(a, a.y) });
     return list;
   }
@@ -12375,18 +12397,21 @@ export class CityScene {
     const r = this.armyRide;
     const jet = r?.kind === 'jet' && !!r.plane && this.dead === null;
     const bazooka = !jet && this.mode === 'walk' && this.weapon === 'rocket' && this.canShoot();
-    const list = jet || bazooka ? this.lockTargets(bazooka) : [];
+    // 戰鬥機地面、天上都鎖（使用者回報開戰鬥機被警用直升機追時鎖不到）；火箭筒只鎖天上
+    const list = jet ? [...this.lockTargets(false), ...this.lockTargets(true)] : bazooka ? this.lockTargets(true) : [];
     let key: string | null = null;
+    const range = jet ? LOCK_RANGE : WEAPONS.rocket.range; // 使用者：不能無限距離鎖定；火箭筒照它的射程
     if (list.length && this.pixelOn) {
       const c = this.pixelPoint();
-      key = c ? lockNear(c, list, LOCK_NEAR_2D, LOCK_NEAR_2D * 1.7, this.lock.key) : null;
+      const from = jet ? r!.plane! : this.eye;
+      key = c ? lockNear(c, list, LOCK_NEAR_2D, LOCK_NEAR_2D * 1.7, this.lock.key, from, range) : null;
     } else if (list.length) {
       let ray: { origin: THREE.Vector3; dir: THREE.Vector3 };
       if (jet) {
         this.raycaster.setFromCamera(SCREEN_CENTER, this.camera); // 同 rocketTarget：戰鬥機的準心在畫面正中央
         ray = { origin: this.raycaster.ray.origin, dir: this.raycaster.ray.direction };
       } else ray = this.aimRay();
-      key = pickTarget(ray.origin, ray.dir, list.flatMap((t) => (t.key ? [{ key: t.key, at: t.at }] : [])), this.lock.key);
+      key = pickTarget(ray.origin, ray.dir, list.flatMap((t) => (t.key ? [{ key: t.key, at: t.at }] : [])), this.lock.key, range);
     }
     this.lock = stepLock(this.lock, key, dt);
     const at = key === null ? null : list.find((t) => t.key === key)!.at;
@@ -12412,6 +12437,7 @@ export class CityScene {
   // 炸到天上的戰鬥機（2026-11-12）：有人在開的打給開的人（他那邊墜機陣亡，軍隊的照 av 記成打爆）；
   // 電腦開的送給變身的人（ph 的 army，他那邊打爆、停機位的照 restock 補）
   private hitJet(key: string, w: 'rocket' | 'grenade') {
+    if (key.startsWith('h')) return; // 警用直升機：explode 自己會擊落
     if (key.startsWith('b')) return void this.hits.push({ to: Number(key.slice(1)), w });
     const [owner, id] = key.slice(1).split(':').map(Number) as [number, number];
     const u = this.peerArmies.get(owner)?.find((v) => v.id === id);
@@ -12426,16 +12452,36 @@ export class CityScene {
     return t ? new THREE.Vector3(t.at.x, t.at.y, t.at.z) : null;
   }
 
+  // 鎖定目標背後是哪個玩家（連線編號）：走路的人、開車的人、開基地戰鬥機的人、開軍隊戰鬥機的人；不是玩家（車流、居民、警察、電腦開的）是 null
+  private lockOwner(key: string): number | null {
+    if (/^[pdb]/.test(key)) return Number(key.slice(1));
+    if (!key.startsWith('a')) return null;
+    const [owner, id] = key.slice(1).split(':').map(Number) as [number, number];
+    return this.peerArmies.get(owner)?.find((u) => u.id === id)?.driver ?? null;
+  }
+
+  /** 被鎖定警告（2026-11-12）：自己正在鎖誰（鎖定中 1、鎖上 2）、鎖定的飛彈正在追誰（3），CityView 放進狀態的 lw。 */
+  lockWire(): LockWire | null {
+    const list: [number, LockWarn][] = [];
+    const add = (key: string, lv: LockWarn) => {
+      const to = this.lockOwner(key);
+      if (to !== null && to !== this.connId) list.push([to, lv]);
+    };
+    if (this.lock.key !== null) add(this.lock.key, isLocked(this.lock) ? 2 : 1);
+    for (const m of this.rockets) if (m.lock && !m.ghost) add(m.lock.key, 3);
+    return packLockWarn(list);
+  }
+
   /** 這次發射要不要追：鎖上了才給。 */
   private lockShot(): { key: string; air: boolean } | undefined {
     if (!isLocked(this.lock) || this.lock.key === null) return undefined;
-    return { key: this.lock.key, air: this.armyRide?.kind !== 'jet' };
+    return { key: this.lock.key, air: AIR_KEY.test(this.lock.key) };
   }
 
   // 鎖得到的目標（2026-11-12 使用者要求）：開戰鬥機鎖地面的人車（同 aimTargets），拿火箭筒鎖天上的戰鬥機——
   // 軍隊的（`a連線編號:單位編號`，在開的玩家那台也在裡面）與別人平常開走的基地戰鬥機（`b連線編號`）；自己開的不算
   private lockTargets(air: boolean): AimTarget[] {
-    if (!air) return this.aimTargets().filter((t) => t.kind !== 'air');
+    if (!air) return this.aimTargets().filter((t) => t.kind !== 'air' && !t.wreck); // 炸爛的車不算（使用者回報還鎖得到）
     const list: AimTarget[] = [];
     const jet = (key: string, p: Point, lift: number) => {
       if (lift < 0.5) return; // 停在地上的不算天上
@@ -12448,6 +12494,13 @@ export class CityScene {
     }
     const slots = this.baseSlots();
     for (const [id, v] of this.peerBaseRides) if (slots[v.slot]?.kind === 'jet') jet(`b${id}`, v, v.lift);
+    // 警用直升機（使用者回報被追時鎖不到）：自己的 `h-1`、別人的 `h連線編號`；炸到照 explode 原本擊落直升機那套，不走 hitJet
+    const copter = (key: string, c: { x: number; y: number; z: number }) => {
+      const at = { x: c.x, y: c.y + HELI_TOP / 2, z: c.z };
+      list.push({ key, at, kind: 'air', ground: this.pixelHeight(at, at.y) });
+    };
+    if (this.copter?.wreck === null) copter('h-1', this.copter);
+    for (const [owner, pp] of this.peerPolice) if (pp.view.heli && !pp.view.heli.wreck) copter(`h${owner}`, pp.view.heli);
     return list;
   }
 

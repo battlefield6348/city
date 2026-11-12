@@ -50,6 +50,7 @@ import { IDLE_EVERY, parseChat, parsePeer, parsePing, type Ping, type PingKind, 
 import { parseSnacks } from '@/city/snacks';
 import { parsePolice, parsePoliceHits, type PoliceHit } from '@/city/police';
 import { parseArmy, type ArmyWire } from '@/city/army';
+import { parseLockWarn, type LockWarn, type LockWire } from '@/city/lockOn';
 import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, MAG, parseHits, parseTires, parseBooms, parseShots, type ShotWire, WHEEL_SLOTS, wheelAngle, type Gun, type Hit, type Weapon, isGun, WEAPON_LABELS } from '@/city/combat';
 import { myTasks } from '@/city/phone';
 import type { TrafficEvent, TrafficWire } from '@/city/trafficSync';
@@ -714,6 +715,7 @@ const roster = computed(() => {
 });
 function dropPeer(id: number) {
   race.drop(id);
+  setLockedBy(id, 0);
   if (online.delete(id)) onlineVersion.value++;
   for (const k of lastHits.keys()) if (k.startsWith(`${id}:`)) lastHits.delete(k);
   scene.value?.removePeer(id);
@@ -759,6 +761,7 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   scene.value?.setPeerPolice(e.from, parsePolice((e.data as { po?: unknown }).po));
   scene.value?.setPeerArmy(e.from, parseArmy((e.data as { ar?: unknown }).ar)); // 別人變身怪獸時打他的軍隊（S126）
   scene.value?.armyDrive(e.from, (e.data as { av?: unknown }).av); // 自己變身時別人開走自己軍隊的車（S126）
+  setLockedBy(e.from, parseLockWarn(e.data, connectionId() ?? -1));
   // 主機的車流照著校正；別人的搶車、撞車、停車由主機算（scene 裡都會再驗）。主機換了馬上告訴場景，不等下一次送
   const d = e.data as { t?: unknown; e?: unknown };
   const { host, me } = trafficHost();
@@ -827,6 +830,15 @@ let pendingCollapses: string[] = []; // 自己開飛機撞倒的樓（S63）
 let pendingShots: ShotWire[] = []; // 自己剛發射的火箭、丟出去的手榴彈（S35），別人照著畫彈道
 // 別人（連線編號:武器）上次打中自己的時間，擋太快的
 const lastHits = new Map<string, HitBudget>();
+// 被鎖定警告（2026-11-12 使用者要求，不要聲音）：誰在鎖自己（連線編號 → 等級），照最高的顯示；他的下一則沒帶 lw、離開就解除
+const lockedBy = new Map<number, LockWarn>();
+const lockWarn = ref<LockWarn>(0);
+const LOCK_WARN_TEXT: Record<Exclude<LockWarn, 0>, string> = { 1: '⚠ 有人正在鎖定你', 2: '⚠ 你被鎖定了', 3: '⚠ 飛彈來襲' };
+function setLockedBy(id: number, lv: LockWarn) {
+  if (lv) lockedBy.set(id, lv);
+  else lockedBy.delete(id);
+  lockWarn.value = Math.max(0, ...lockedBy.values()) as LockWarn;
+}
 const presence = !PLAY ? undefined : setInterval(() => {
   const now = performance.now();
   for (const [id, p] of online) if (now - p.seen > STALE_AFTER * 1000) dropPeer(id);
@@ -842,6 +854,7 @@ const presence = !PLAY ? undefined : setInterval(() => {
     e?: TrafficEvent[];
     t?: TrafficWire;
     hit?: Hit[];
+    lw?: LockWire;
     ph?: PoliceHit[];
     bm?: [number, number, number][];
     cl?: string[];
@@ -873,6 +886,8 @@ const presence = !PLAY ? undefined : setInterval(() => {
   if (ar) state.ar = ar;
   pending.push(...sc.takeTrafficEvents());
   if (pending.length) state.e = pending.slice(0, MAX_EVENTS);
+  const lw = sc.lockWire(); // 正在鎖誰、飛彈在追誰（被鎖的人看得到警告）
+  if (lw) state.lw = lw;
   pendingHits.push(...sc.takeHits());
   if (pendingHits.length) state.hit = pendingHits.slice(0, MAX_HITS);
   pendingPoliceHits.push(...sc.takePoliceHits());
@@ -987,6 +1002,8 @@ onBeforeUnmount(offChange);
           <div v-if="lapTimer.last !== null">上一圈 {{ lapTime(lapTimer.last) }}</div>
           <div v-if="lapTimer.best !== null">最佳 {{ lapTime(lapTimer.best) }}</div>
         </div>
+        <div v-if="lockWarn && cityMode === 'walk' && !dead" :class="['lock-warn', `lock-warn--${lockWarn}`]" role="alert" data-testid="city-lock-warn">{{ LOCK_WARN_TEXT[lockWarn] }}</div>
+        <div v-if="lockWarn >= 2 && cityMode === 'walk' && !dead" class="lock-edge" aria-hidden="true" />
         <div v-if="kaiju && cityMode === 'walk'" class="kaiju-timer" role="timer" aria-label="怪獸剩下時間與血量" data-testid="city-kaiju">
           <div class="kaiju-title">{{ kaiju.mine ? '怪獸模式' : `${kaiju.name} 變成怪獸了！` }} · {{ kaijuClock(kaiju.left) }}</div>
           <div class="kaiju-hp" role="meter" aria-label="怪獸血量" :aria-valuenow="Math.round(kaiju.hp)" aria-valuemin="0" :aria-valuemax="KAIJU_HP"><span :style="{ width: `${(kaiju.hp / KAIJU_HP) * 100}%` }" /></div>
@@ -1226,6 +1243,49 @@ onBeforeUnmount(offChange);
 
 <style scoped>
 /* 變身怪獸倒數（S126）：HUD 固定深底白字，同擊殺通知 */
+/* 被鎖定警告（2026-11-12）：畫面上方中間（怪獸倒數下面），1 黃、2 紅、3 紅色閃；2、3 畫面四周泛紅。HUD 固定深底，不跟主題 */
+.lock-warn {
+  position: absolute;
+  top: 190px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 16px;
+  border-radius: 6px;
+  background: rgba(20, 10, 0, 0.78);
+  color: #ffd23f;
+  border: 2px solid #ffd23f;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  pointer-events: none;
+  z-index: 2;
+}
+.lock-warn--2,
+.lock-warn--3 {
+  color: #ffffff;
+  background: rgba(180, 20, 20, 0.85);
+  border-color: #ff3b30;
+}
+.lock-warn--3 {
+  animation: lock-blink 0.5s steps(2, jump-none) infinite;
+}
+.lock-edge {
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 60px 10px rgba(255, 40, 30, 0.45);
+  pointer-events: none;
+  z-index: 1;
+}
+@keyframes lock-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lock-warn--3 {
+    animation: none;
+  }
+}
 .kaiju-timer {
   position: absolute;
   top: 120px; /* 行走操作說明在最上面（兩行），不然被蓋住 */
