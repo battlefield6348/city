@@ -255,6 +255,8 @@ function optionsFor(issue: DeployedIssue) {
 }
 const needsProject = computed(() => mode.value === 'matrix' && !selected.value);
 const environmentOptions = computed(() => data.value.environments.map(e => ({ label: e.name, value: e.id })));
+// 環境對照表用加入時間取代勾勾；舊紀錄沒時間才顯示勾勾
+function deployedTime(issue: DeployedIssue, key: string) { const t = issue.deployed_at?.[Number(key)]; return t ? new Date(t).toLocaleString('zh-TW', { hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''; }
 function environmentURL(key: string) { return data.value.environments.find(e => String(e.id) === key)?.url; }
 const scrollWidth = computed(() => mode.value === 'list' ? 920 + (canPick.value ? 36 : 0) : 594 + Math.max(1, data.value.environments.length) * 180);
 function environmentsChanged() { void loadProjects(); void load(); }
@@ -314,6 +316,7 @@ onBeforeUnmount(() => { disposed = true; seq++; projectSeq++; off(); });
           <issue-multi-select-menu v-else-if="column.key === 'environments'" :value="row.environment_ids" allow-not-required :not-required="row.not_required" :options="optionsFor(row)" :times="row.deployed_at ?? {}" :saving="saving.has(row.key) || (batching && picked.has(row.key))" :editable="auth.canEdit && !batching" :label="`${row.key} 部署環境`" @change="(ids) => save(row, ids)" />
           <span v-else-if="row.not_required" class="deployment-muted">不需部署</span>
           <span v-else-if="column.key === 'no-environments'" class="deployment-muted">尚未設定部署環境</span>
+          <span v-else-if="row.environment_ids.includes(Number(column.key)) && row.deployed_at?.[Number(column.key)]" class="deployment-time" :aria-label="`${row.key} ${deployedTime(row, column.key)} 加入 ${column.title}`">{{ deployedTime(row, column.key) }}</span>
           <svg v-else-if="row.environment_ids.includes(Number(column.key))" class="deployment-checkmark" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" role="img" :aria-label="`${row.key} 已部署至 ${column.title}`"><path d="m4 10 4 4 8-9" /></svg>
           <span v-else class="deployment-muted" :aria-label="`${row.key} 尚未記錄部署至 ${column.title}`">—</span>
         </template>
@@ -341,6 +344,7 @@ onBeforeUnmount(() => { disposed = true; seq++; projectSeq++; off(); });
 .deployment-environment-url { display: flex; align-items: center; justify-content: center; gap: 3px; min-width: 0; max-width: 100%; margin-top: 3px; color: var(--iini-accent); font-size: 12px; font-weight: 400; white-space: nowrap; }
 .deployment-url-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .deployment-environment-url > :last-child { flex: none; }
+.deployment-page :deep(.deployment-time) { color: var(--iini-accent); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .deployment-page :deep(.deployment-checkmark) { color: var(--iini-accent); vertical-align: middle; }
 .deployment-page :deep(.deployment-tags) { display: flex; flex-wrap: wrap; gap: 6px; }
 </style>
