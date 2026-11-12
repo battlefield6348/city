@@ -85,3 +85,18 @@ describe('2D 城外地面（郊區第 1 段）', () => {
     expect(Math.min(...b!)).toBeGreaterThan(d.width / 2);
   });
 });
+
+describe('路寬收窄（山寺髮夾彎接直路）', () => {
+  it('寬的路接到窄的路那頭收到窄路的寬度、中間維持原寬', async () => {
+    const { taperStrips, stripWidthAt, TAPER } = await import('./world');
+    const straight = { pts: [{ x: 0, z: 0 }, { x: 10, z: 0 }], w: 2.2, kind: 'road' as const };
+    const hairpin = { pts: [{ x: 10, z: 0 }, { x: 13, z: 3 }, { x: 10, z: 6 }], w: 2.8, kind: 'road' as const };
+    const [s, h] = taperStrips([straight, hairpin]);
+    expect(s!.ends).toBeUndefined();
+    expect(h!.ends).toEqual([2.2, 2.8]);
+    const len = 2 * Math.hypot(3, 3);
+    expect(stripWidthAt(h!, 0, len)).toBeCloseTo(2.2);
+    expect(stripWidthAt(h!, TAPER, len)).toBeCloseTo(2.8);
+    expect(stripWidthAt(h!, len, len)).toBeCloseTo(2.8);
+  });
+});

@@ -144,11 +144,12 @@ export class SitePixel {
   }
 
   /** 每格：夜色、人走進建築就換剖面、擋住自己的建築變半透明、點亮的燈與火。player 是走路中的自己（世界座標）。 */
-  frame(night: number, player: Point | null, state: SiteState) {
+  frame(night: number, player: (Point & { y: number }) | null, state: SiteState) {
     const tone = nightTone(night);
     for (const m of this.materials) m.color.copy(m.userData.base as THREE.Color).multiplyScalar(tone);
     const t = performance.now() / 1000;
-    const head = player && { x: player.x, z: player.z - 0.4 }; // 自己畫出來的那一點（腳往北一點）
+    // 自己畫出來的那一點（腳往北一點，再照畫的高度 y 斜俯視往北挪；covered 收的是畫面上的點，山上的山寺不挪的話差約 1.8，審查抓到）
+    const head = player && { x: player.x, z: player.z - 0.4 - OBLIQUE * player.y };
     const seeThrough = (b: Built, s: Sprite) => {
       (s.mesh.material as THREE.MeshBasicMaterial).opacity = player && head && this.covered(b, s, head, player.z) ? SEE_THROUGH : 1;
     };

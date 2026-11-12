@@ -42,7 +42,7 @@ describe('聖地像素圖的朝向與投影', () => {
     expect(r.w).toBeGreaterThanOrEqual(2 * PX);
   });
 
-  it('同一座的四個朝向是各自畫的（不是同一張轉過去）：朝東時看到的是建築的西側那面', () => {
+  it('同一座的四個朝向是各自畫的（不是同一張轉過去）：朝東時看到建築的西側那面，微斜再露出朝東的正面', () => {
     // 正面（+z）掛一片紅、西側（−x）掛一片藍：朝南看得到紅，朝東（rotY = π/2）時西側朝南、看得到藍
     const s = new Shape().box(-1, 1, 0, 1, -1, 1, '#808080').box(-0.3, 0.3, 0.2, 0.8, 1, 1.05, '#ff0000').box(-1.05, -1, 0.2, 0.8, -0.3, 0.3, '#0000ff');
     const has = (dir: number, ch: 0 | 2) => {
@@ -53,7 +53,8 @@ describe('聖地像素圖的朝向與投影', () => {
     expect(has(0, 0)).toBe(true);
     expect(has(0, 2)).toBe(false);
     expect(has(1, 2)).toBe(true);
-    expect(has(1, 0)).toBe(false);
+    expect(has(1, 0)).toBe(true); // 微斜（SKEW）：朝東西的正門要看得到（使用者要求，同神社）
+    expect(has(2, 0)).toBe(false); // 朝北的正門在背面，照樣看不到
   });
 });
 

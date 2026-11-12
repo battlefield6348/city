@@ -16,7 +16,36 @@ export const CHUNK = 32; // 一塊幾個世界單位（16px × 32 = 512px 見方
  */
 export interface WorldFill { poly: Point[]; tile: number; surface?: 'stone'; art?: Art; rim?: string; tint?: string; box?: Rect }
 /** 一條路：中心線、寬；road 有白邊線與中間虛線，race 只有邊線，runway 中間是長虛線 */
-export interface WorldStrip { pts: Point[]; w: number; kind: 'road' | 'race' | 'runway' | 'path'; box?: Rect }
+export interface WorldStrip { pts: Point[]; w: number; kind: 'road' | 'race' | 'runway' | 'path'; box?: Rect; ends?: [number, number] }
+/** 收窄的長度（世界單位）：比較寬的路（山寺的髮夾彎）在接到窄路的那頭，這段距離內漸漸收到窄路的寬度 */
+export const TAPER = 1.6;
+
+/**
+ * 路頭尾接到比較窄的路時記下那頭的寬度（`ends`），畫的時候漸漸收窄。
+ * 山寺髮夾彎（HAIRPIN_W 2.8）接直路（SUB_ROAD_W 2.2）原本各畫各的寬度，交接處錯開一個台階（使用者截圖「路斷了」）。
+ */
+export function taperStrips(strips: WorldStrip[]): WorldStrip[] {
+  const near = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z) < 0.05;
+  const endWidth = (s: WorldStrip, p: Point) => {
+    let w = s.w;
+    for (const o of strips) if (o !== s && o.w < w && (near(o.pts[0]!, p) || near(o.pts[o.pts.length - 1]!, p))) w = o.w;
+    return w;
+  };
+  return strips.map((s) => {
+    const ends: [number, number] = [endWidth(s, s.pts[0]!), endWidth(s, s.pts[s.pts.length - 1]!)];
+    return ends[0] < s.w || ends[1] < s.w ? { ...s, ends } : s;
+  });
+}
+
+/** 收窄的路在離起點 d、全長 len 那一點的寬度（兩頭照 ends、中間 w，TAPER 內 smoothstep 過渡） */
+export function stripWidthAt(s: WorldStrip, d: number, len: number): number {
+  if (!s.ends) return s.w;
+  const blend = (end: number, dist: number) => {
+    const t = Math.min(1, Math.max(0, dist / TAPER));
+    return end + (s.w - end) * t * t * (3 - 2 * t);
+  };
+  return Math.min(blend(s.ends[0], d), blend(s.ends[1], len - d));
+}
 export interface WorldGround { fills: WorldFill[]; strips: WorldStrip[] }
 
 // 腹地地面（suburbs.ts 的 SITE_GROUND）換成哪一格
@@ -148,8 +177,31 @@ export function paintGround(g: CanvasRenderingContext2D, img: CanvasImageSource,
     g.lineWidth = width * PX;
     g.stroke();
   };
-  for (const s of near) stroke(s, EDGE, s.w);
-  for (const s of near) stroke(s, s.kind === 'path' ? stonePattern : pattern(TILE.asphalt), s.w - EDGE_W * 2);
+  // 會收窄的路（ends）一段一段照寬度畫，圓頭接起來；extra 是比路寬少多少（柏油扣掉兩側邊線）
+  const band = (s: WorldStrip, style: string | CanvasPattern, extra: number) => {
+    if (!s.ends) return stroke(s, style, s.w - extra);
+    const cum = [0];
+    for (let k = 1; k < s.pts.length; k++) cum.push(cum[k - 1]! + Math.hypot(s.pts[k]!.x - s.pts[k - 1]!.x, s.pts[k]!.z - s.pts[k - 1]!.z));
+    const len = cum[cum.length - 1]!;
+    g.setLineDash([]);
+    g.strokeStyle = style;
+    g.lineCap = 'round';
+    for (let k = 1; k < s.pts.length; k++) {
+      const a = s.pts[k - 1]!, b = s.pts[k]!;
+      const n = Math.max(1, Math.ceil((cum[k]! - cum[k - 1]!) / 0.25));
+      for (let i = 0; i < n; i++) {
+        const t0 = i / n, t1 = (i + 1) / n;
+        g.beginPath();
+        g.moveTo(X(a.x + (b.x - a.x) * t0), Z(a.z + (b.z - a.z) * t0));
+        g.lineTo(X(a.x + (b.x - a.x) * t1), Z(a.z + (b.z - a.z) * t1));
+        g.lineWidth = (stripWidthAt(s, cum[k - 1]! + (cum[k]! - cum[k - 1]!) * (t0 + t1) / 2, len) - extra) * PX;
+        g.stroke();
+      }
+    }
+    g.lineCap = 'butt';
+  };
+  for (const s of near) band(s, EDGE, 0);
+  for (const s of near) band(s, s.kind === 'path' ? stonePattern : pattern(TILE.asphalt), EDGE_W * 2);
   for (const s of near) if (s.kind !== 'race' && s.kind !== 'path') stroke(s, EDGE, EDGE_W, s.kind === 'runway' ? RUNWAY_DASH : DASH);
   g.setLineDash([]);
 }
@@ -180,7 +232,7 @@ export function worldGround(s: Suburbs | null, hw: Highway | null, lots: Box[] =
     strips.push({pts:r.pts,w:r.w,kind:r.race?'race':path?'path':'road'});
   }
   if (ap) strips.push({ pts: [ap.runway.a, ap.runway.b], w: ap.runway.width, kind: 'runway' });
-  return { fills, strips };
+  return { fills, strips: taperStrips(strips) };
 }
 
 /** 媽祖廟拱橋兩側的水池（同 campusDecor.ts 的 drawMazu：橋寬外 0.2 起到 pondSide、橋中心前後 pondHalf） */

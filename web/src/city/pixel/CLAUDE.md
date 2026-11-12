@@ -56,6 +56,7 @@
 - `terrainPixel.ts`：① 3D 那份不畫的標記 `markPixelGround(物件, 'plaza' | 'hill')`／`pixelGroundMeshes(根, 山好了沒)`：平地聖地的 3D 平台方塊（厚 0.1，過不了 `flatGround` 的 `FLAT_H`，原本在 2D 是一整塊素灰色）標 `plaza`；山寺的山、山上的路（`paintSubRoad` 新加的子物件）、山頂平台、停車場與格線標 `hill`。② 山寺那座山 `PixelHill`：照 `hillY` 一個像素一個像素畫（`paintHillTerrain`：每 `HILL_STEP` 0.5 一層 `hillBand`、坡向三階明暗 `hillLight`〔光從西北〕、跨層的像素壓暗成等高線、`HILL_MIN` 以下透明露出像素草地），再用 `paintGround` 疊山路、山寺石板平台、停車場（`hillGround`）與護欄短柱，貼在跟 3D 山同一套格線（`hillGrid`、`hillY`）的網格上（uv 照世界 x、z；`MeshBasicMaterial` + `alphaTest`，不受光、不收影子）。網格有真實高度，斜俯視自動往北畫，人車照 `pixelHeight` 畫的位置就落在畫出來的山路上（實際走上山路、站上山頂驗過）。圖集自己載（`SHEET_URL`），載好前 `mesh()` 回 null、`hill` 標記的 3D 照畫。郊區換一份才重烤
 - 接線（`CityScene.renderPixel`，只在有城外像素地面的底層那次）：PixelHill 的網格 `scene.add` 進去畫完就拿掉（`added`，`finally` 也再拿一次）；`hide` 多 `pixelGroundMeshes(suburbGroup, 山好了沒)`；陰影到期那格把 `suburbGroup` 裡 `castShadow` 的物件（`shadowCasters`）暫時關掉（放進原本的 `casters`，`finally` 改回 true），郊外的建築、模型不再在 2D 投長斜影。切回 3D 比對過：場景物件數、顯示、投影、圖層、`shadowMap.autoUpdate` 跟切 2D 前一樣
 - 慣例：新的貼地 3D 東西在 2D 換成像素時，3D 那份標 `markPixelGround`（不要調 `FLAT_H`／`FLAT_TOP`，會把別的東西一起藏掉）；有高度的地形要畫成像素時照 PixelHill 做「像素貼圖貼在真實高度的網格上」，不要畫在 y = 0 的平面（斜俯視會跟人車對不上）
+- 路寬收窄（使用者回報山寺山路「路斷了」）：髮夾彎 `HAIRPIN_W` 2.8 比直路 2.2 寬，各畫各的寬度交接處錯開一階。`world.ts` 的 `taperStrips` 找頭尾接到比較窄的路的那頭記 `ends`，`paintGround` 對有 `ends` 的路一小段一小段（0.25）照 `stripWidthAt` 的寬度畫（`TAPER` 1.6 內 smoothstep 收到窄路寬、圓頭接起來），`worldGround`、`hillGround` 都過它
 - 還沒做：八卦山（`leisureModel`）仍是 3D 山體＋3D 山路；山的東側緩坡明暗分界有一條彎曲的線（坡向跨過量化門檻），看起來像地形起伏，沒有再修
 ## 四座聖地像素建築（2026-11-12）
 
@@ -64,4 +65,5 @@
 - `SitePixel.ts`（`PixelView.sites`）：`sync(郊區的 plazas)` 郊區換了才重畫（圖依「種類:朝向:部位」快取，四座四向全部畫完約 0.2 秒，同步畫好就 ready），擺在 `siteCenter` 加圖的偏移、高度 `site.y`（山寺在山上，跟著斜俯視一起往北挪）；`frame`：人走進 `inside`（建築座標）就藏建築、換剖面；擋住自己的建築或道具變半透明（`SEE_THROUGH`），別人被擋由 `covers(p, z)`（`opaqueAt` 看圖上那一點有沒有畫）讓 `PixelView.placeGhost` 畫剪影；光明燈（只有燈架正面朝南才畫）、獻燭台的燭火、祭壇與火把的火、金爐煙囪冒火、天公爐的香是另外疊的小亮點（`CityScene` 傳 `lampsLit`、`candlesLit`、`mazu.fire.visible`、`incense.length`）
 - 3D 那份：`placeSuburbs` 用 `markSite(site, kind)` 標聖地群組（含拜墊、香），`pixelDoubles` 照 `sites.ready(kind)` 藏；按 E 參拜、走到點位、碰撞都還是 3D 那套，2D 照常可用
 - 聖地 NPC：`npcSprite.ts` 同巫女只換色票（廟公、神父、祭司用第 0 個人物換頭髮衣褲，僧人用光頭的第 4 個），`PixelChar.npc`、`PixelView` 每座一張換過色的人物圖
-- 已知：朝北（這張地圖的山寺、教堂）時正門在建築北側，站在門口一定被建築的圖蓋住，只能靠半透明；朝東西時正門那面看不到，靠地上的中路、台階、廊前的柱子看出入口；進園道路的裝飾（媽祖廟牌樓與燈籠、教堂噴泉、金字塔沙丘）還是 3D
+- 微斜（使用者選，同神社那批圖看得到正面）：朝東、朝西時正門那面跟北向鏡頭平行、照實投影畫不出來，`siteRaster.ts` 的 `skewOf(dir)` 讓高的東西再往正門反方向挪 `SKEW` × 高度（鏡頭方向 (K, 1, OBLIQUE)），正門那面露出來；朝南不用。道具也一起斜（同一座同一個鏡頭）。山上的山寺判斷擋住自己時，`frame` 收的 `player.y` 是畫的高度（`pixelHeight`），照斜俯視挪過才跟 `covered` 比
+- 已知：朝北（這張地圖的山寺、教堂）時正門在建築北側，站在門口一定被建築的圖蓋住，只能靠半透明（神社朝北也看不到正門）；進園道路的裝飾（媽祖廟牌樓與燈籠、教堂噴泉、金字塔沙丘）還是 3D

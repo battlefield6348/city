@@ -12246,10 +12246,11 @@ export class CityScene {
     const shrineNpc = this.npcs.get('shrine');
     if (shrineNpc && this.pixel?.shrine.ready) list.push({ id: 3e6, ...at(shrineNpc, this.groundAt(shrineNpc, 0)), avatar: AVATARS[0], miko: true, heading: shrineNpc.heading });
     // 其他四座的 NPC 也畫成像素人物（同巫女：換色，見 pixel/npcSprite.ts）
-    let n = 1;
+    // 編號照種類固定（照 npcs 的順序的話，重建後機場換邊、聖地順序變了，PixelView 照編號快取的換色人物圖會套到別座，審查抓到）
+    const NPC_ORDER: SiteKind[] = ['mazu', 'sansa', 'church', 'pyramid'];
     for (const [kind, npc] of this.npcs) {
       if (kind === 'shrine' || !this.pixel?.sites.ready(kind)) continue;
-      list.push({ id: 3e6 + n++, ...at(npc, this.groundAt(npc, 0)), avatar: null, char: NPC_CHAR[kind], npc: kind, heading: npc.heading });
+      list.push({ id: 3e6 + NPC_ORDER.indexOf(kind) + 1, ...at(npc, this.groundAt(npc, 0)), avatar: null, char: NPC_CHAR[kind], npc: kind, heading: npc.heading });
     }
     for (const c of this.police.cops) if (c.state !== 'aboard' && c.state !== 'down') list.push({ id: 2e6 + c.id, ...at(c, this.groundAt(c, 0)), avatar: null, char: COP_CHAR });
     return list;
@@ -12429,7 +12430,7 @@ export class CityScene {
       this.pixel.airport.sync(this.highway?.airport ?? null, this.rail?.opening ?? null);
       this.pixel.airport.frame(this.nightShown, follow);
       this.pixel.sites.sync(this.suburbs?.plazas ?? null);
-      this.pixel.sites.frame(this.nightShown, this.mode === 'walk' ? this.eye : null, { lamps: this.lampsLit, candles: this.candlesLit, fire: !!this.mazu?.fire.visible, incense: this.incense.length });
+      this.pixel.sites.frame(this.nightShown, this.mode === 'walk' ? { x: this.eye.x, z: this.eye.z, y: this.pixelHeight(this.eye, this.eye.y - EYE_HEIGHT) } : null, { lamps: this.lampsLit, candles: this.candlesLit, fire: !!this.mazu?.fire.visible, incense: this.incense.length });
       this.pixel.frame(dt, this.pixelChars(), this.pixelCars(), this.airShadows(), follow, this.mode === 'walk', this.nightShown);
       this.pixelTrees ??= new PixelTrees(this.pixel.actors);
       this.pixelTrees.sync(this.suburbs, this.leisure, (p, y) => this.pixelHeight(p, y));

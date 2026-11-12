@@ -8,7 +8,7 @@ import type { Point } from '../walk';
 import { hillGrid, hillY, type Hill, type Suburbs } from '../suburbs';
 import { PX, SHEET, TILE } from './grid';
 import { nightTone, pixelTexture, SHEET_URL, tintNight } from './PixelView';
-import { boxPoly, paintGround, PLATFORM_TILE, type Rect, type WorldGround } from './world';
+import { boxPoly, paintGround, PLATFORM_TILE, taperStrips, type Rect, type WorldGround } from './world';
 import { hash, hex, PLATFORM_RIM, shadeRGB, type RGB } from './groundArt';
 
 // ---- 3D 那份不畫的標記（同 ShrinePixel 的 markShrine） ----
@@ -124,7 +124,7 @@ export function hillGround(s: Suburbs, r: Rect): WorldGround {
     : [];
   const near = (p: Point) => p.x >= r.minX - 4 && p.x <= r.maxX + 4 && p.z >= r.minZ - 4 && p.z <= r.maxZ + 4;
   const strips: WorldGround['strips'] = s.roads.filter((rd) => !rd.race && rd.pts.some(near)).map((rd) => ({ pts: rd.pts, w: rd.w, kind: 'road' as const }));
-  return { fills, strips };
+  return { fills, strips: taperStrips(strips) };
 }
 
 // ---- 畫出來（DOM、Three.js） ----
