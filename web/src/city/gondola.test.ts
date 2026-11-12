@@ -56,7 +56,9 @@ describe('機場分隔與八卦山交通', () => {
     expect(rail).not.toBeNull();
     expect(ring.stations.some(s => s.name === '機場站')).toBe(true);
     expect(ring.stations.some(s => s.name.includes('八卦山'))).toBe(false);
-    expect(rail.stations.map(s => s.name)).toEqual(['西門站', '八卦山站']);
+    // 轉乘站是環狀線面向山的那一站，哪一站看城市的方向
+    expect(rail.stations.map(s => s.name)[1]).toBe('八卦山站');
+    expect(ring.stations.map(s => s.name)).toContain(rail.stations[0]!.name);
     const i = rail.stations.findIndex(s => s.name === '八卦山站');
     const terminal = rail.stations[i]!;
     expect(Math.hypot(terminal.center.x - l.hill.branchStop.x, terminal.center.z - l.hill.branchStop.z)).toBeLessThan(1);

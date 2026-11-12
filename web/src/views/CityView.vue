@@ -96,7 +96,7 @@ const trackKinds = ref<TrackKind[]>([]);
 const race = useCityRace({ scene, me: () => connectionId(), tracks: () => trackKinds.value.length, notify: (t) => message.info(t) });
 
 const layout = computed(() => layoutCity(issues.value));
-const districtCount = computed(() => layout.value.districts.filter((d) => d.key).length);
+const districtCount = computed(() => layout.value.districts.filter((d) => d.key && !d.civic).length);
 const hasUnsorted = computed(() => layout.value.districts.some((d) => !d.key));
 const byKey = computed(() => new Map(issues.value.map((i) => [i.key, i])));
 // 提示框的點數；沒填顯示「未估」

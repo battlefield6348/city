@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { IssueSummary, IssueStatus, IssueType } from '@/api/issues';
-import { BUILDING_SIZE, CELL, LOT_PAD, ROAD, layoutCity } from './layout';
+import { BUILDING_SIZE, CELL, CIVIC_KEY, LOT_PAD, ROAD, layoutCity } from './layout';
 
 let n = 0;
 function issue(type: IssueType, status: IssueStatus, parent: string | null, children = 0, done = 0): IssueSummary {
@@ -51,7 +51,7 @@ describe('layoutCity', () => {
     const b = layoutCity([...sample()].reverse());
     expect(b).toEqual(a);
 
-    expect(a.districts.map((d) => d.key)).toEqual(['IINI-1', 'IINI-2', null, 'IINI-3']);
+    expect(a.districts.map((d) => d.key)).toEqual(['IINI-1', CIVIC_KEY, 'IINI-2', null, 'IINI-3']);
     expect(a.buildings).toHaveLength(8);
     expect(a.buildings.some((x) => x.type === 'subtask' || x.type === 'epic')).toBe(false);
 
@@ -172,6 +172,27 @@ describe('路網', () => {
       const busy = intersections.filter((i) => i.arms >= 3).length;
       expect(signals).toHaveLength(busy * 2);
       expect(signals.filter((s) => s.axis === 'ew')).toHaveLength(busy);
+    }
+  });
+
+  it('市政廣場在市中心附近，不跟其他街區重疊', () => {
+    n = 0;
+    const list: IssueSummary[] = [];
+    for (let e = 0; e < 30; e++) {
+      const epic = issue('epic', 'idea', null);
+      list.push(epic);
+      for (let k = 0; k < (e * 7) % 11; k++) list.push(issue('story', 'todo', epic.key));
+    }
+    const { districts, width, depth } = layoutCity(list);
+    const civic = districts.filter((d) => d.civic);
+    expect(civic).toHaveLength(1);
+    const c = civic[0]!;
+    expect(Math.abs(c.x + c.width / 2)).toBeLessThan(width / 4);
+    expect(Math.abs(c.z + c.depth / 2)).toBeLessThan(depth / 4);
+    for (const d of districts) {
+      if (d === c) continue;
+      const apart = d.x >= c.x + c.width || d.x + d.width <= c.x || d.z >= c.z + c.depth || d.z + d.depth <= c.z;
+      expect(apart).toBe(true);
     }
   });
 

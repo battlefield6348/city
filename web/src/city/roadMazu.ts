@@ -43,7 +43,8 @@ export function roadMazu(c: CampusCtx, w: number): CampusRoad {
     ...lanterns.flatMap((s) => [box(-poleU - 0.1, -poleU + 0.1, s - 0.1, s + 0.1), box(poleU - 0.1, poleU + 0.1, s - 0.1, s + 0.1)])
   ];
   // 尖拱的折線斜率在頂點反轉；60 FPS 下速度 6 的垂直慣性會超過 AIR_GAP。
-  const n = Math.ceil(c.len * 10);
+  // 點數取偶數，拱頂（s = len / 2）才一定是取樣點；奇數時漏掉拱頂，最高只到約 0.49、速度 6 跳不起來
+  const n = 2 * Math.ceil(c.len * 5);
   const pts = Array.from({ length: n + 1 }, (_, k) => {
     const s = (c.len * k) / n;
     const y = bridgeHeight * Math.max(0, 1 - Math.abs(s - bridgeS) / bridgeHalf);

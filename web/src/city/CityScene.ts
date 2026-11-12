@@ -1,3 +1,5 @@
+import { cityHallFence } from './cityHall';
+import { makeCityHall } from './cityHallModel';
 import { disposeGondolaKit, gondolaKit, GondolaModel, type GondolaKit } from './gondolaModel';
 import { boardAt, BOARD_POINT, CABIN, cabinAt, cabinStep, DOOR_PASS, fenceAt, fenceOut, fromCabin, gondolaFor, openCabinAt, toCabin, type CabinPoint, type Gondola } from './gondola';
 import { mountainVehicle } from './mountainVehicles';
@@ -9923,14 +9925,22 @@ export class CityScene {
     plate.receiveShadow = true;
     this.city.add(plate);
 
+    // 市政廣場（市中心）：市政大樓加施工圍籬，路牌只寫名稱
+    if (d.civic) {
+      const f = cityHallFence(d);
+      const hall = makeCityHall(f.maxX - f.minX, f.maxZ - f.minZ);
+      hall.position.set(d.x + d.width / 2, PLATE_TOP, d.z + d.depth / 2);
+      this.city.add(hall);
+    }
     // 路牌：街區北緣中間，名稱加棟數
     const sign = document.createElement('div');
     // 未分類用灰底；還沒有工單的街區用小一號的半透明路牌，免得一排空街區的路牌疊在一起
     let signClass = 'city-sign';
     if (!d.key) signClass += ' city-sign--none';
-    else if (d.buildingCount === 0) signClass += ' city-sign--empty';
+    else if (d.buildingCount === 0 && !d.civic) signClass += ' city-sign--empty';
     sign.className = signClass;
-    sign.textContent = d.buildingCount === 0 ? `${d.name}（尚無工單）` : `${d.name} · ${d.buildingCount} 棟`;
+    if (d.civic) sign.textContent = d.name;
+    else sign.textContent = d.buildingCount === 0 ? `${d.name}（尚無工單）` : `${d.name} · ${d.buildingCount} 棟`;
     const label = new CSS2DObject(sign);
     label.position.set(d.x + d.width / 2, SIGN_Y, d.z);
     this.city.add(label);

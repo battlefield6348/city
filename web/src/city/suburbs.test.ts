@@ -175,7 +175,7 @@ describe('山寺的坡只在山上', () => {
     const church = s.plazas.find((z) => z.kind === 'church')!;
     const hill = s.hill!;
     expect(slopeY(hill, { x: church.center.x, z: church.center.z })).toBe(0);
-    expect(slopeY(hill, { x: hill.origin.x, z: hill.origin.z + hill.run * 2 })).toBe(hill.y);
+    expect(slopeY(hill, { x: hill.origin.x + hill.up.x * hill.run * 2, z: hill.origin.z + hill.up.z * hill.run * 2 })).toBe(hill.y);
   });
 });
 

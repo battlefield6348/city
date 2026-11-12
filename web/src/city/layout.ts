@@ -52,6 +52,8 @@ export interface District {
   width: number;
   depth: number;
   buildingCount: number;
+  // 市政廣場（市中心預留給市政大樓的那塊，不是工單的街區）
+  civic?: boolean;
 }
 
 // 道路中心線的一段：兩端都是路口中心，沿 x 或沿 z（x1 <= x2、z1 <= z2）
@@ -99,6 +101,11 @@ export const ROADSIDE = ROAD / 2 + 0.25; // 從路中心線到路邊（斑馬線
 const LAMP_SPACING = 7; // 路燈間距
 const LAMP_START = ROADSIDE + 0.7 + 0.4; // 路口、斑馬線（深 0.7）之後才開始放路燈、畫虛線
 const EMPTY_DISTRICT_CELLS = 1; // 沒有建築的街區也留一格空地
+// 市政廣場：市中心預留 CIVIC_COLS × CIVIC_ROWS 格給市政大樓（使用者要求），路網照一般街區繞著它
+export const CIVIC_KEY = 'civic';
+export const CIVIC_NAME = '市政廣場';
+const CIVIC_COLS = 5;
+const CIVIC_ROWS = 4;
 
 // 點數對應占地（使用者決定用占地反映點數，高度已是子任務數）：0 點最小，13 點以上封頂；
 // 用平方根，小點數之間也看得出差別。最大占地加上地基仍小於一格，相鄰建築不會碰在一起
@@ -150,23 +157,37 @@ export function layoutCity(issues: IssueSummary[]): CityLayout {
     return { key, list, cols, width: cols * CELL + PADDING * 2, depth: rows * CELL + PADDING * 2 };
   });
 
+  const civic = { key: CIVIC_KEY, list: [], cols: CIVIC_COLS, width: CIVIC_COLS * CELL + PADDING * 2, depth: CIVIC_ROWS * CELL + PADDING * 2 };
+
   // 街區一排一排擺（shelf packing）；每排目標寬度取總面積開根號，讓整座城市接近正方形
-  const totalArea = sized.reduce((s, d) => s + (d.width + ROAD) * (d.depth + ROAD), 0);
+  const totalArea = [...sized, civic].reduce((s, d) => s + (d.width + ROAD) * (d.depth + ROAD), 0);
   const targetWidth = Math.max(Math.sqrt(totalArea), ...sized.map((d) => d.width));
   const rows: Row[] = [];
   let x = 0;
-  let z = 0;
   for (const d of sized) {
     let row = rows[rows.length - 1];
     if (!row || (x > 0 && x + d.width > targetWidth)) {
-      if (row) z += row.depth + ROAD;
       x = 0;
-      row = { z, depth: 0, items: [] };
+      row = { z: 0, depth: 0, items: [] };
       rows.push(row);
     }
-    row.items.push({ d, x, z });
+    row.items.push({ d, x, z: 0 });
     x += d.width + ROAD;
-    row.depth = Math.max(row.depth, d.depth);
+  }
+  // 市政廣場插在中間那排的中間，後面的街區往右挪（沒有資料就沒有城市，也不蓋）；之後才一排排算 z
+  const mid = rows[Math.floor((rows.length - 1) / 2)];
+  if (mid) {
+    const at = Math.ceil(mid.items.length / 2);
+    const prev = mid.items[at - 1];
+    mid.items.splice(at, 0, { d: civic, x: prev ? prev.x + prev.d.width + ROAD : 0, z: 0 });
+    for (const p of mid.items.slice(at + 1)) p.x += civic.width + ROAD;
+  }
+  let z = 0;
+  for (const r of rows) {
+    r.z = z;
+    r.depth = Math.max(...r.items.map((p) => p.d.depth));
+    for (const p of r.items) p.z = z;
+    z += r.depth + ROAD;
   }
   const placed = rows.flatMap((r) => r.items);
   const width = Math.max(...placed.map((p) => p.x + p.d.width), 0);
@@ -179,6 +200,10 @@ export function layoutCity(issues: IssueSummary[]): CityLayout {
   const districts: District[] = [];
   const buildings: Building[] = [];
   for (const { d, x: dx, z: dz } of placed) {
+    if (d === civic) {
+      districts.push({ key: CIVIC_KEY, name: CIVIC_NAME, status: null, x: dx + ox, z: dz + oz, width: d.width, depth: d.depth, buildingCount: 0, civic: true });
+      continue;
+    }
     const epic = d.key ? epicByKey.get(d.key) : undefined;
     districts.push({
       key: d.key,

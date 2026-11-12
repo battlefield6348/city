@@ -74,7 +74,8 @@ export function decorSpots(layout: CityLayout): DecorSpot[] {
       strip((e) => [d.x + e, z], true);
       strip((e) => [d.x + d.width - e, z], true);
     }
-    // 沒有建築的空格（最後一排沒排滿、空街區）
+    // 沒有建築的空格（最後一排沒排滿、空街區）；市政廣場整塊是市政大樓，不種
+    if (d.civic) continue;
     for (let c = d.buildingCount; c < cols * rows; c++) {
       const x = d.x + PADDING + (c % cols) * CELL + CELL / 2;
       const z = d.z + PADDING + Math.floor(c / cols) * CELL + CELL / 2;
