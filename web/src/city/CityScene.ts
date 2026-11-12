@@ -178,6 +178,7 @@ const ARMY_FIRE: Record<'tank' | 'missile' | 'jet', number> = { tank: 1.2, missi
 // near（S128 使用者回報坦克不能往下瞄、太近打不到）：滑鼠往下拉時看的點往車前地面拉近、壓低，拉到底看車頭前 ahead × near 的地面
 const TANK_CAM = { distance: 4.5, height: 1.6, floor: 0.3, ahead: 6, lookY: 1.4, near: 0.3 };
 const JET_CAM = { distance: 9, height: 2.8, floor: 0.3, ahead: 6, lookY: 2 };
+const JET_STANDS = [-14, -7, 7]; // 變身時機場停給玩家開的戰鬥機（停機坪局部 v）
 const ARMY_ENTER = 2.2; // 離那台多近能按 F（坦克、戰鬥機比車大）
 // 平常（沒人變身）開軍事基地停著的車（S128 使用者問「為什麼裡面的載具都不能開」）：armyRide 的 owner 是 BASE_OWNER，
 // 編號是 BASE_RIDE + 基地停車位的索引（stands 接 parkedJets），送 av 讓別人畫、讓停車位空著
@@ -7862,8 +7863,10 @@ export class CityScene {
     this.kaiju = { until: Date.now() + KAIJU_SECONDS * 1000, rig, heading, breath: false, beam, tick: 0, boom: 0, to: null, hp: KAIJU_HP, hurtAt: 0, dying: null, killer: null, energy: 1, held: false, drained: false, stomp: 0, foot: 1 };
     this.scene.add(rig.root, beam);
     const base = this.suburbs?.base;
-    // 軍隊從軍事基地出動（S128）；停在基地的戰鬥機給別人開（S126 原本停機場）
-    this.army = spawnArmy({ x: this.eye.x, z: this.eye.z, height: KAIJU_HEIGHT }, Math.random, base?.parkedJets ?? [], base?.stands ?? []);
+    const ap = this.highway?.airport;
+    const stands = ap ? JET_STANDS.map((v) => ({ ...ap.world(ap.u0 + 13, v), heading: ap.stand.heading })) : [];
+    // 軍隊從軍事基地出動（S128）；機場停三架戰鬥機給別人開（S126；使用者 2026-11-12 要留在機場、打爆馬上補）
+    this.army = spawnArmy({ x: this.eye.x, z: this.eye.z, height: KAIJU_HEIGHT }, Math.random, stands, base?.stands ?? []);
     setKaijuPose(rig, 'roar');
     if (this.hovered !== null) this.setHovered(null);
   }

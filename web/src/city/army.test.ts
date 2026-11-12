@@ -70,6 +70,24 @@ describe('軍隊', () => {
     expect(a.units.filter((u) => u.kind === 'jet' && !u.parked && u.dead === null)).toHaveLength(ARMY_SIZE.jet);
   });
 
+  it('機場的戰鬥機打爆了馬上在原位補，開走的不補', () => {
+    const stands = [{ x: 100, z: 0, heading: 1 }, { x: 100, z: 5, heading: 1 }, { x: 100, z: 10, heading: 1 }];
+    const a = spawnArmy(t, seq(3), stands);
+    const parked = () => a.units.filter((u) => u.parked && u.dead === null);
+    const first = parked()[0]!;
+    blastUnits(a, { x: 100, y: 0, z: 0 }, 1);
+    stepArmy(a, t, 0.1, seq(1));
+    expect(parked()).toHaveLength(3);
+    expect(a.units.some((u) => u.id === first.id)).toBe(false); // 殘骸換掉
+    const jet = parked()[1]!;
+    expect(driveUnit(a, 7, [jet.id, 100, 0, 5, 1, 0])).toBe(true);
+    stepArmy(a, t, 0.1, seq(2));
+    expect(parked()).toHaveLength(2); // 開走不補
+    expect(driveUnit(a, 7, [jet.id, 300, 20, 5, 1, 1])).toBe(true); // 墜毀
+    stepArmy(a, t, 0.1, seq(3));
+    expect(parked()).toHaveLength(3);
+  });
+
   it('先搶先贏：第一個在旁邊的人拿到，別人搶不走；沒送位置就交還給電腦', () => {
     const a = spawnArmy(t, seq(6));
     const tank = a.units.find((u) => u.kind === 'tank')!;

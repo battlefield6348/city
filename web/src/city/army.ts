@@ -20,11 +20,12 @@ export interface Unit {
   orbit: number; // 直升機繞的角度、戰鬥機這趟從哪個方向來
   driver: number | null; // 玩家在開（連線編號），電腦不控制
   parked: boolean; // 停在機場等人開的戰鬥機（不動、不開火、不算進要補的數量）
+  home: number | null; // 從機場第幾個停機位來的（那架打爆了馬上在原位補一架）
   heard: number; // 開的人多久沒送位置了（秒）
 }
 
 export const DRIVABLE: UnitKind[] = ['tank', 'missile', 'jet'];
-export const PARKED_JETS = 3; // 停幾架戰鬥機給玩家開（S128 起停在軍事基地；全城共用，先搶先贏，開走不補）
+export const PARKED_JETS = 3; // 機場停幾架戰鬥機給玩家開（全城共用，先搶先贏；開走不補，打爆了馬上在原位補一架）
 const CLAIM_RANGE = 15; // 搶的人送的位置離那台這麼近才算（上車距離由開的人判斷；電腦開的坦克在申請送到前還在動，他看到的又是較舊的位置，網路、畫面卡的時候差很多）
 export const DRIVER_TIMEOUT = 1.5;
 
@@ -38,6 +39,7 @@ export interface Army {
   units: Unit[];
   nextId: number;
   reinforce: number; // 還要幾秒補下一個
+  stands: { x: number; z: number; heading: number }[]; // 機場給玩家開的戰鬥機停機位
   depot: Stand[]; // 軍事基地停車的位置（S128）：坦克、飛彈車、直升機、戰鬥機從這裡出動、補充；沒有基地是空的
 }
 export type Stand = { kind: UnitKind; x: number; z: number; heading: number };
@@ -66,7 +68,7 @@ const unitAt = (id: number, kind: UnitKind, t: Target, rand: Rand): Unit => {
   const r = SPAWN_MIN + rand() * (SPAWN_MAX - SPAWN_MIN);
   const x = t.x + Math.sin(a) * r;
   const z = t.z + Math.cos(a) * r;
-  return { id, kind, x, y: UNIT_ALT[kind], z, heading: Math.atan2(t.x - x, t.z - z), cool: rand() * FIRE_EVERY[kind], dead: null, orbit: a, driver: null, parked: false, heard: 0 };
+  return { id, kind, x, y: UNIT_ALT[kind], z, heading: Math.atan2(t.x - x, t.z - z), cool: rand() * FIRE_EVERY[kind], dead: null, orbit: a, driver: null, parked: false, home: null, heard: 0 };
 };
 
 // 第 i 個這種的：基地有這種的停車位就從那裡出發（停在地上，起飛的由 stepArmy 爬升），沒有就在怪獸外圍
@@ -79,10 +81,19 @@ const deployAt = (army: Army, id: number, kind: UnitKind, t: Target, rand: Rand,
 
 /** 出動：每種照 ARMY_SIZE；depot 是軍事基地的停車位（S128，士兵沒有、照舊在怪獸外圍出現）；stands 是停著給玩家開的戰鬥機。 */
 export function spawnArmy(t: Target, rand: Rand = Math.random, stands: { x: number; z: number; heading: number }[] = [], depot: Stand[] = []): Army {
-  const army: Army = { units: [], nextId: 1, reinforce: REINFORCE, depot };
+  const army: Army = { units: [], nextId: 1, reinforce: REINFORCE, stands: stands.slice(0, PARKED_JETS), depot };
   for (const k of UNIT_KINDS) for (let i = 0; i < ARMY_SIZE[k]; i++) army.units.push(deployAt(army, army.nextId++, k, t, rand, i));
-  for (const s of stands.slice(0, PARKED_JETS)) army.units.push({ ...unitAt(army.nextId++, 'jet', t, rand), ...s, y: 0, parked: true });
+  restock(army, t, rand);
   return army;
+}
+
+// 機場停機位上的戰鬥機打爆了（停著被打、開走後墜毀都算）就馬上在原位補一架（使用者：避免沒有戰力）；停著被打爆的殘骸直接換掉
+function restock(army: Army, t: Target, rand: Rand) {
+  army.stands.forEach((s, i) => {
+    if (army.units.some((u) => u.home === i && u.dead === null)) return;
+    army.units = army.units.filter((u) => !(u.home === i && u.parked));
+    army.units.push({ ...unitAt(army.nextId++, 'jet', t, rand), ...s, y: 0, parked: true, home: i });
+  });
 }
 
 /** 玩家開的那台（av：[編號, x, 離地高度, z, 朝向, 炸了 0/1]，不可信）：沒人開而且人在旁邊才搶得到，之後只認他。回傳有沒有收。 */
@@ -163,6 +174,7 @@ export function stepArmy(army: Army, t: Target, dt: number, rand: Rand = Math.ra
     if (u.kind === 'missile') shots.push({ kind, from: { ...from, y: from.y + 0.3 }, to: aimAt(t, rand) }); // 飛彈車一次兩發
   }
   army.units = army.units.filter((u) => u.dead === null || u.dead < WRECK_KEEP);
+  restock(army, t, rand);
   // 少了就補（每 REINFORCE 秒一個，補最缺的那種）
   const missing = UNIT_KINDS.map((k) => [k, ARMY_SIZE[k] - army.units.filter((u) => u.kind === k && u.dead === null && u.driver === null && !u.parked).length] as const).sort((a, b) => b[1] - a[1])[0]!;
   if (missing[1] > 0 && (army.reinforce -= dt) <= 0) {
