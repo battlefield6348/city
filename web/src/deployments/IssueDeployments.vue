@@ -32,7 +32,7 @@ onBeforeUnmount(() => { disposed = true; seq++; off(); });
   <div class="issue-deployments" data-testid="issue-deployments">
     <p v-if="error" role="alert">{{ error }} <n-button size="tiny" @click="load">重試</n-button></p>
     <template v-else>
-      <issue-multi-select-menu :value="state?.environment_ids ?? []" allow-not-required :not-required="state?.not_required" :options="state?.environments.map(e => ({ label: e.name, value: e.id })) ?? []" :editable="auth.canEdit" :saving="saving" :loading="loading" :disabled="status !== 'done' || !state?.epic_key" :label="`${issueKey} 部署環境`" @change="save" />
+      <issue-multi-select-menu :value="state?.environment_ids ?? []" allow-not-required :not-required="state?.not_required" :options="state?.environments.map(e => ({ label: e.name, value: e.id })) ?? []" :times="state?.deployed_at ?? {}" :editable="auth.canEdit" :saving="saving" :loading="loading" :disabled="status !== 'done' || !state?.epic_key" :label="`${issueKey} 部署環境`" @change="save" />
       <p v-if="status !== 'done'">工單完成後才能選擇；既有部署紀錄會保留。</p>
       <p v-else-if="state && !state.epic_key">請先將工單歸到 Epic（專案）。</p>
       <p v-else-if="state && !state.environments.length">需要部署時，請先在所屬 Epic 設定環境；也可以選擇「不需部署」。</p>

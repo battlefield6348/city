@@ -164,7 +164,7 @@ async function save(issue: DeployedIssue, ids: number[]) {
     if (!disposed && project === selected.value) {
       if (result.epic_key === epicKey) {
         const row = data.value.issues.find(i => i.key === issue.key);
-        if (row) { row.environment_ids = result.environment_ids; row.not_required = result.not_required; }
+        if (row) { row.environment_ids = result.environment_ids; row.not_required = result.not_required; row.deployed_at = result.deployed_at; }
       } else pending = true;
     }
   } catch (e) {
@@ -215,10 +215,10 @@ async function runBatch(epic: string, action: string) {
   seq++;
   loading.value = false;
   try {
-    const result = await api<{ key: string; not_required: boolean; environment_ids: number[] }[]>('POST', '/issues/deployments/batch', body);
+    const result = await api<{ key: string; not_required: boolean; environment_ids: number[]; deployed_at?: Record<number, string> }[]>('POST', '/issues/deployments/batch', body);
     for (const r of result) {
       const row = data.value.issues.find(i => i.key === r.key);
-      if (row) { row.environment_ids = r.environment_ids; row.not_required = r.not_required; }
+      if (row) { row.environment_ids = r.environment_ids; row.not_required = r.not_required; row.deployed_at = r.deployed_at; }
     }
     message.success(`已更新 ${result.length} 張工單`);
   } catch (e) {
@@ -234,7 +234,7 @@ const columns = computed<WorkColumn[]>(() => mode.value === 'list' ? [
   { key: 'type', title: '類型', width: '74px' },
   { key: 'summary', title: '標題', width: 'minmax(240px, 1fr)' },
   { key: 'assignee', title: '負責人', width: '160px' },
-  { key: 'environments', title: '部署環境', width: '300px' }
+  { key: 'environments', title: '部署環境', width: '480px' }
 ] : [
   { key: 'key', title: '單號', width: '90px', fixed: true },
   { key: 'type', title: '類型', width: '74px' },
@@ -311,7 +311,7 @@ onBeforeUnmount(() => { disposed = true; seq++; projectSeq++; off(); });
           <issue-type-tag v-else-if="column.key === 'type'" :type="row.type" />
           <person-label v-else-if="column.key === 'assignee'" :person-id="row.assignee_id ?? null" />
           <router-link v-else-if="column.key === 'summary'" :to="{ name: 'issue', params: { key: row.key } }" class="deployment-issue-summary" :title="row.summary">{{ row.summary }}</router-link>
-          <issue-multi-select-menu v-else-if="column.key === 'environments'" :value="row.environment_ids" allow-not-required :not-required="row.not_required" :options="optionsFor(row)" :saving="saving.has(row.key) || (batching && picked.has(row.key))" :editable="auth.canEdit && !batching" :label="`${row.key} 部署環境`" @change="(ids) => save(row, ids)" />
+          <issue-multi-select-menu v-else-if="column.key === 'environments'" :value="row.environment_ids" allow-not-required :not-required="row.not_required" :options="optionsFor(row)" :times="row.deployed_at ?? {}" :saving="saving.has(row.key) || (batching && picked.has(row.key))" :editable="auth.canEdit && !batching" :label="`${row.key} 部署環境`" @change="(ids) => save(row, ids)" />
           <span v-else-if="row.not_required" class="deployment-muted">不需部署</span>
           <span v-else-if="column.key === 'no-environments'" class="deployment-muted">尚未設定部署環境</span>
           <svg v-else-if="row.environment_ids.includes(Number(column.key))" class="deployment-checkmark" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" role="img" :aria-label="`${row.key} 已部署至 ${column.title}`"><path d="m4 10 4 4 8-9" /></svg>

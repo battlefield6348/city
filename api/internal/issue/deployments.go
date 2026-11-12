@@ -24,25 +24,38 @@ type DeploymentEnvironment struct {
 	UpdatedAt time.Time `json:"-"`
 }
 type IssueDeployment struct {
-	IssueID       int64 `json:"-"`
-	EnvironmentID int64 `json:"environment_id"`
+	IssueID       int64      `json:"-"`
+	EnvironmentID int64      `json:"environment_id"`
+	CreatedAt     *time.Time `json:"-"` // NULL＝S129 之前加上的，時間不明
 }
+
+// deployedAt 是環境 id → 加上時間；時間不明的不列。
+type deployedAt map[int64]time.Time
+
+func (m deployedAt) add(d IssueDeployment) {
+	if d.CreatedAt != nil {
+		m[d.EnvironmentID] = *d.CreatedAt
+	}
+}
+
 type deploymentState struct {
 	NotRequired    bool                    `json:"not_required"`
 	EpicKey        *string                 `json:"epic_key"`
 	Environments   []DeploymentEnvironment `json:"environments"`
 	EnvironmentIDs []int64                 `json:"environment_ids"`
+	DeployedAt     deployedAt              `json:"deployed_at"`
 }
 type deployedIssue struct {
-	ParentID       int64   `json:"-"`
-	NotRequired    bool    `json:"not_required" gorm:"column:deployment_not_required"`
-	ID             int64   `json:"-"`
-	Number         int64   `json:"-"`
-	Key            string  `json:"key"`
-	Summary        string  `json:"summary"`
-	Type           Type    `json:"type"`
-	AssigneeID     *int64  `json:"assignee_id"`
-	EnvironmentIDs []int64 `json:"environment_ids"`
+	ParentID       int64      `json:"-"`
+	NotRequired    bool       `json:"not_required" gorm:"column:deployment_not_required"`
+	ID             int64      `json:"-"`
+	Number         int64      `json:"-"`
+	Key            string     `json:"key"`
+	Summary        string     `json:"summary"`
+	Type           Type       `json:"type"`
+	AssigneeID     *int64     `json:"assignee_id"`
+	EnvironmentIDs []int64    `json:"environment_ids"`
+	DeployedAt     deployedAt `json:"deployed_at" gorm:"-"`
 }
 
 func registerDeployments(g *gin.RouterGroup, db *gorm.DB) {
@@ -93,7 +106,7 @@ func requireDeploymentEpic(tx *gorm.DB, key string, write bool) (*Issue, error) 
 	return epic, nil
 }
 func readDeploymentState(tx *gorm.DB, i *Issue) (*deploymentState, error) {
-	state := &deploymentState{NotRequired: i.DeploymentNotRequired, Environments: []DeploymentEnvironment{}, EnvironmentIDs: []int64{}}
+	state := &deploymentState{NotRequired: i.DeploymentNotRequired, Environments: []DeploymentEnvironment{}, EnvironmentIDs: []int64{}, DeployedAt: deployedAt{}}
 	epic, err := deploymentEpic(tx, i)
 	if err != nil || epic == nil {
 		return state, err
@@ -103,8 +116,15 @@ func readDeploymentState(tx *gorm.DB, i *Issue) (*deploymentState, error) {
 	if err := tx.Where("epic_id = ?", epic.ID).Order("id").Find(&state.Environments).Error; err != nil {
 		return nil, err
 	}
-	err = tx.Table("issue_deployments d").Joins("JOIN deployment_environments e ON e.id = d.environment_id").Where("d.issue_id = ? AND e.epic_id = ?", i.ID, epic.ID).Order("d.environment_id").Pluck("d.environment_id", &state.EnvironmentIDs).Error
-	return state, err
+	var selected []IssueDeployment
+	if err := tx.Table("issue_deployments d").Select("d.environment_id, d.created_at").Joins("JOIN deployment_environments e ON e.id = d.environment_id").Where("d.issue_id = ? AND e.epic_id = ?", i.ID, epic.ID).Order("d.environment_id").Scan(&selected).Error; err != nil {
+		return nil, err
+	}
+	for _, d := range selected {
+		state.EnvironmentIDs = append(state.EnvironmentIDs, d.EnvironmentID)
+		state.DeployedAt.add(d)
+	}
+	return state, nil
 }
 func getDeployments(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -174,11 +194,16 @@ func putDeployments(db *gorm.DB) gin.HandlerFunc {
 					return badRequest("部署環境必須屬於這張工單的專案")
 				}
 			}
-			if err := tx.Where("issue_id = ?", i.ID).Delete(&IssueDeployment{}).Error; err != nil {
+			// 只刪拿掉的、只補新勾的，原本就勾著的保留加上時間
+			remove := tx.Where("issue_id = ?", i.ID)
+			if len(ids) > 0 {
+				remove = remove.Where("environment_id NOT IN ?", ids)
+			}
+			if err := remove.Delete(&IssueDeployment{}).Error; err != nil {
 				return err
 			}
 			for _, id := range ids {
-				if err := tx.Create(&IssueDeployment{IssueID: i.ID, EnvironmentID: id}).Error; err != nil {
+				if err := tx.Exec("INSERT INTO issue_deployments (issue_id, environment_id) VALUES (?, ?) ON CONFLICT DO NOTHING", i.ID, id).Error; err != nil {
 					return err
 				}
 			}
@@ -358,17 +383,19 @@ func deploymentTracking(db *gorm.DB) gin.HandlerFunc {
 			for n := range items {
 				items[n].Key = Key(items[n].Number)
 				items[n].EnvironmentIDs = []int64{}
+				items[n].DeployedAt = deployedAt{}
 				ids = append(ids, items[n].ID)
 				positions[items[n].ID] = n
 			}
 			if len(ids) > 0 {
 				var selected []IssueDeployment
-				if err := tx.Table("issue_deployments d").Select("d.issue_id, d.environment_id").Joins("JOIN deployment_environments e ON e.id = d.environment_id").Where("d.issue_id IN ? AND e.epic_id = ?", ids, epic.ID).Order("d.environment_id").Scan(&selected).Error; err != nil {
+				if err := tx.Table("issue_deployments d").Select("d.issue_id, d.environment_id, d.created_at").Joins("JOIN deployment_environments e ON e.id = d.environment_id").Where("d.issue_id IN ? AND e.epic_id = ?", ids, epic.ID).Order("d.environment_id").Scan(&selected).Error; err != nil {
 					return err
 				}
 				for _, selection := range selected {
 					pos := positions[selection.IssueID]
 					items[pos].EnvironmentIDs = append(items[pos].EnvironmentIDs, selection.EnvironmentID)
+					items[pos].DeployedAt.add(selection)
 				}
 			}
 			return nil
@@ -429,17 +456,18 @@ func allDeploymentTracking(db *gorm.DB) gin.HandlerFunc {
 			if err := tx.Table("issues i").Select("i.id, i.number, i.summary, i.type, i.assignee_id, i.deployment_not_required, i.parent_id").Joins("JOIN issues p ON p.id = i.parent_id AND p.type = 'epic' AND p.deleted_at IS NULL").Where("i.deleted_at IS NULL AND i.status = 'done' AND i.type IN ?", []string{"story", "task", "bug", "feature"}).Order("i.number").Scan(&items).Error; err != nil {
 				return err
 			}
-			type selection struct {
-				IssueID       int64
-				EnvironmentID int64
-			}
-			var selections []selection
-			if err := tx.Table("issue_deployments d").Select("d.issue_id, d.environment_id").Joins("JOIN issues i ON i.id = d.issue_id").Joins("JOIN deployment_environments e ON e.id = d.environment_id AND e.epic_id = i.parent_id").Where("i.deleted_at IS NULL AND i.status = 'done'").Order("d.environment_id").Scan(&selections).Error; err != nil {
+			var selections []IssueDeployment
+			if err := tx.Table("issue_deployments d").Select("d.issue_id, d.environment_id, d.created_at").Joins("JOIN issues i ON i.id = d.issue_id").Joins("JOIN deployment_environments e ON e.id = d.environment_id AND e.epic_id = i.parent_id").Where("i.deleted_at IS NULL AND i.status = 'done'").Order("d.environment_id").Scan(&selections).Error; err != nil {
 				return err
 			}
 			byIssue := map[int64][]int64{}
+			times := map[int64]deployedAt{}
 			for _, s := range selections {
 				byIssue[s.IssueID] = append(byIssue[s.IssueID], s.EnvironmentID)
+				if times[s.IssueID] == nil {
+					times[s.IssueID] = deployedAt{}
+				}
+				times[s.IssueID].add(s)
 			}
 			for _, row := range items {
 				if n, ok := positions[row.ParentID]; ok {
@@ -447,6 +475,10 @@ func allDeploymentTracking(db *gorm.DB) gin.HandlerFunc {
 					row.EnvironmentIDs = []int64{}
 					if ids := byIssue[row.ID]; ids != nil {
 						row.EnvironmentIDs = ids
+					}
+					row.DeployedAt = deployedAt{}
+					if t := times[row.ID]; t != nil {
+						row.DeployedAt = t
 					}
 					groups[n].Issues = append(groups[n].Issues, row)
 				}
@@ -500,9 +532,10 @@ func batchDeployments(db *gorm.DB) gin.HandlerFunc {
 			}
 		}
 		type result struct {
-			Key            string  `json:"key"`
-			NotRequired    bool    `json:"not_required"`
-			EnvironmentIDs []int64 `json:"environment_ids"`
+			Key            string     `json:"key"`
+			NotRequired    bool       `json:"not_required"`
+			EnvironmentIDs []int64    `json:"environment_ids"`
+			DeployedAt     deployedAt `json:"deployed_at"`
 		}
 		results := []result{}
 		err := db.Transaction(func(tx *gorm.DB) error {
@@ -593,7 +626,7 @@ func batchDeployments(db *gorm.DB) gin.HandlerFunc {
 					return err
 				}
 				changed = append(changed, Key(i.Number))
-				results = append(results, result{Key: Key(i.Number), NotRequired: notRequired, EnvironmentIDs: state.EnvironmentIDs})
+				results = append(results, result{Key: Key(i.Number), NotRequired: notRequired, EnvironmentIDs: state.EnvironmentIDs, DeployedAt: state.DeployedAt})
 			}
 			realtime.SetKeys(c, changed...)
 			return nil

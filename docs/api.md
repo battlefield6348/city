@@ -90,6 +90,8 @@ curl -s -X POST "$IINI_URL/api/issues" -H "Authorization: Bearer $IINI_TOKEN" -H
 
 `GET /api/issues?type=epic` 的每筆 Epic 另帶 `deployment_environment_count`（含 0），供專案選單顯示已設定環境數量。
 
+部署時間：GET／PUT deployments、deployment-tracking 的工單與 batch 回傳都帶 `deployed_at`（`{環境 id: ISO 時間}`，該環境加上的時間；2026-11-12 之前加上的沒有記錄，不會出現在裡面）。PUT 重送時原本就勾著的環境保留原時間，拿掉再勾回來才換成新時間。
+
 部署紀錄補充：PUT deployments 可傳 `not_required: true` 搭配空 `environment_ids` 標示不需部署；不得同時指定環境。GET deployments 與 deployment-tracking 工單回傳 `not_required`。選取環境或送出 false 會取消不需部署。
 
 `GET /api/issues/deployment-tracking`：讀取所有未刪除 Epic 的部署總覽分區，回傳 `{key, summary, environments, issues}[]`；僅含各專案已完成的父工單，檢視者可讀，需登入。
@@ -100,7 +102,7 @@ curl -s -X POST "$IINI_URL/api/issues" -H "Authorization: Bearer $IINI_TOKEN" -H
 - `add` 加上環境、`remove` 拿掉環境，工單原本選的其他環境保留；同一個環境不能同時加上又移除，環境 ID 必須屬於這個專案。
 - `not_required: true` 改成不需部署並清掉所有環境，不能和 `add` 一起送；`false` 只取消不需部署、不加環境。有 `add` 時一律取消不需部署。
 - `add`、`remove`、`not_required` 至少給一個。整批在同一個 transaction：任一張不符合（未完成、跨專案、找不到）整批不生效，回 400／404。
-- 回傳 `[{key,not_required,environment_ids}]`，依單號由小到大。需編輯權限，檢視者與唯讀 API token 回 403。
+- 回傳 `[{key,not_required,environment_ids,deployed_at}]`，依單號由小到大。需編輯權限，檢視者與唯讀 API token 回 403。
 
 ## 統計（只有管理員）
 

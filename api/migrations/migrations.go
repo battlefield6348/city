@@ -25,6 +25,7 @@ var all = []*gormigrate.Migration{
 	addDeploymentNotRequired,
 	createCityGossip,
 	dropCityGossipAuthor,
+	addIssueDeploymentCreatedAt,
 }
 
 // Run 套用尚未執行的 migration。

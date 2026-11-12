@@ -40,3 +40,4 @@
 
 - S121：`POST /deployments/batch`（`batchDeployments`）一次改同一個專案多張已完成父工單：`add`／`remove` 增減環境（保留其他已選的）、`not_required` true 清空環境、false 只取消。1～200 張，單號依數字排序後逐張 `forUpdate` 鎖（鎖順序一致）、同一張只處理一次；整批同一個 transaction，任一張不合規則整批回 400／404。測試在 `deployments_batch_test.go`（測試 DB `iini_test_deployment_batch`）。
 - S112 補充：GET `/deployment-tracking` 以固定查詢數回傳各專案分區，GET `/:key/deployment-tracking` 回傳單一專案；PUT deployments 的 not_required 與環境互斥。`issues.deployment_not_required` 經第二支 migration 新增，重新開啟保留紀錄，API 仍限制只有已完成父工單能更新。
+- `issue_deployments.created_at`（migration `202611121200_add_issue_deployment_created_at`）：環境加上的時間，API 以 `deployed_at`（環境 id → 時間）回傳；舊紀錄是 NULL、刻意不回填。PUT 只刪拿掉的、`ON CONFLICT DO NOTHING` 補新的，不能改回「全刪再插」，否則時間會被洗掉（`TestDeploymentTimestamps`）。

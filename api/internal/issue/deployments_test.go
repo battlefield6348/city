@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"iini-city/api/internal/testutil"
 	"iini-city/api/internal/user"
@@ -172,4 +173,54 @@ func TestDeploymentTracking(t *testing.T) {
 	expect(put(done.Key, []int64{otherEnv.ID}), 200)
 	expect(put(done.Key, []int64{}), 200)
 	expect(e.Do("DELETE", fmt.Sprintf("/api/issues/%s/environments/%d", epic.Key, testEnv.ID), token, nil), 204)
+}
+
+// 重新儲存時，原本就勾著的環境保留加上時間；拿掉再勾回來才換新時間
+func TestDeploymentTimestamps(t *testing.T) {
+	e := testutil.NewEnv(t, "deployment_timestamps")
+	e.SeedUser("deploytime", "password123", user.RoleMember)
+	token := e.Login("deploytime", "password123")
+	epic := create(t, e, token, map[string]any{"type": "epic", "summary": "專案"})
+	done := create(t, e, token, map[string]any{"type": "story", "summary": "完成", "status": "done", "parent_key": epic.Key})
+	env := func(name string) int64 {
+		w := e.Do("POST", "/api/issues/"+epic.Key+"/environments", token, map[string]any{"name": name})
+		var got struct{ ID int64 }
+		testutil.Decode(t, w, &got)
+		return got.ID
+	}
+	a, b := env("A"), env("B")
+	put := func(ids ...int64) map[string]time.Time {
+		w := e.Do("PUT", "/api/issues/"+done.Key+"/deployments", token, map[string]any{"environment_ids": ids})
+		if w.Code != 200 {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		var got struct {
+			DeployedAt map[string]time.Time `json:"deployed_at"`
+		}
+		testutil.Decode(t, w, &got)
+		return got.DeployedAt
+	}
+	ka, kb := fmt.Sprint(a), fmt.Sprint(b)
+	first := put(a)
+	if first[ka].IsZero() || len(first) != 1 {
+		t.Fatalf("missing time %v", first)
+	}
+	time.Sleep(10 * time.Millisecond)
+	second := put(a, b)
+	if !second[ka].Equal(first[ka]) || second[kb].IsZero() {
+		t.Fatalf("time not kept %v → %v", first, second)
+	}
+	if third := put(b); len(third) != 1 || !third[kb].Equal(second[kb]) {
+		t.Fatalf("removed env kept or time changed %v", third)
+	}
+	w := e.Do("GET", "/api/issues/"+epic.Key+"/deployment-tracking", token, nil)
+	var tracking struct {
+		Issues []struct {
+			DeployedAt map[string]time.Time `json:"deployed_at"`
+		} `json:"issues"`
+	}
+	testutil.Decode(t, w, &tracking)
+	if len(tracking.Issues) != 1 || !tracking.Issues[0].DeployedAt[kb].Equal(second[kb]) {
+		t.Fatalf("tracking %+v", tracking)
+	}
 }
