@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type { IssueSummary } from '@/api/issues';
-import { baseBoxes, inBase, onBase } from './base';
+import { baseBoxes, baseSolids, inBase, onBase, TOWER_H } from './base';
+import { rayBox } from './combat';
 import { highwayFor } from './highway';
 import { layoutCity } from './layout';
 import { leisureFor } from './leisure';
@@ -54,5 +55,14 @@ describe('軍事基地（S128）', () => {
   it('沒有高架（小城市、沒機場）就沒有基地', () => {
     const layout = layoutCity(Array.from({ length: 6 }, (_, i) => issue(i + 1)));
     expect(suburbsFor(layout, null).base).toBeNull();
+  });
+  it('瞭望塔、圍牆擋子彈火箭：從塔外平射塔頂高度打得到（S128 使用者回報穿過去）', () => {
+    const layout = layoutCity(Array.from({ length: 120 }, (_, i) => issue(i + 1)));
+    const b = suburbsFor(layout, highwayFor(layout)).base!;
+    const t = b.towers[0]!;
+    const c = { x: (t.minX + t.maxX) / 2, z: (t.minZ + t.maxZ) / 2 };
+    const eye = { x: c.x - 10, y: TOWER_H + 0.5, z: c.z };
+    const hits = baseSolids(b).map((q) => rayBox(eye, { x: 1, y: 0, z: 0 }, q.box, q.top)).filter((h) => h && h.dist < 11);
+    expect(hits.length).toBeGreaterThan(0);
   });
 });

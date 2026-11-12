@@ -122,6 +122,12 @@ export const inBase = (b: Base | null, p: Point) => !!b && inside(b.inner, p);
 /** 在基地範圍裡（含門前廣場）：能下車、能走。 */
 export const onBase = (b: Base | null, p: Point, m = 0) => !!b && inside(b.box, p, -m);
 
+/** 擋子彈、火箭的實體與各自的高（S128 使用者回報飛彈砲彈穿過瞭望塔）：圍牆、瞭望塔（到尖頂）、建築。 */
+export function baseSolids(b: Base | null): { box: Box; top: number }[] {
+  if (!b) return [];
+  return [...b.walls.map((box) => ({ box, top: WALL_H })), ...b.towers.map((box) => ({ box, top: TOWER_H + 1 })), ...b.buildings.map((q) => ({ box: q.box, top: q.h + 0.1 }))];
+}
+
 /** 擋人擋車的方框（加 radius）：圍牆、瞭望塔、建築；drive 多擋大門柵欄（人從柵欄底下鑽過去）。 */
 export function baseBoxes(b: Base | null, radius: number, use: 'walk' | 'drive' | 'camera' = 'walk'): Box[] {
   if (!b) return [];

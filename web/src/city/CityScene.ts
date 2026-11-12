@@ -27,7 +27,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { BREATH_BOOM, BREATH_MIN, BREATH_RANGE, BREATH_TICK, stepEnergy, KAIJU_DEATH, KAIJU_HP, KAIJU_REGEN, KAIJU_REGEN_DELAY, kaijuDamage, kaijuDistance, rayKaiju, KAIJU_CAM, KAIJU_HEIGHT, KAIJU_RUN, KAIJU_SECONDS, KAIJU_WALK, KONAMI, kaijuLeft, konami } from './kaiju';
 import { beamHits, blastUnits, DRIVABLE, driveUnit, packArmy, spawnArmy, stepArmy, type Army, type ArmyWire, type UnitKind, type UnitView } from './army';
-import { GUARD_CEILING, GUARD_DAMAGE, GUARD_FIRE, GUARD_RANGE, inBase } from './base';
+import { baseSolids, GUARD_CEILING, GUARD_DAMAGE, GUARD_FIRE, GUARD_RANGE, inBase } from './base';
 import { drawBase } from './baseModel';
 import { addHole, clearHoles, holeCount, patchHoles } from './holes';
 import { disposeBeam, dropKaiju, kaijuTemplate, makeBeam, makeKaiju, placeBeam, setKaijuPose, type KaijuKit, type KaijuRig } from './kaijuModel';
@@ -6164,7 +6164,8 @@ export class CityScene {
     this.raycaster.far = range;
     const wallHit = this.raycaster.intersectObjects(this.layers.filter((l) => l.pickable).map((l) => l.mesh), false)[0];
     this.raycaster.far = Infinity;
-    const wall = wallHit?.distance ?? Infinity;
+    const baseHit = this.baseHit(origin, dir, range); // 基地的圍牆、瞭望塔、建築（S128）也擋子彈
+    const wall = Math.min(wallHit?.distance ?? Infinity, baseHit?.dist ?? Infinity);
     // car：打到的是哪台車（車流的 Car 或別人開的車的連線編號），看是不是打在輪胎上
     type Target = { car: Car } | { peer: number };
     // wreck：火神機砲打到這台載具時做的事（S74：累積傷害，夠了才打爆；其他槍不用）
@@ -6178,7 +6179,8 @@ export class CityScene {
       if (wearDown(this.wear, key, hp, WEAPONS.minigun.damage, now)) go();
     };
     const hitPeer = (id: number, hp: number) => chew(`p${id}`, hp, () => this.hits.push({ to: id, w: gun })); // 別人開的載具：打給他，他自己的分頁打爆（takeHit）
-    if (wallHit) consider(wall, 'concrete', faceNormal(wallHit));
+    if (wallHit) consider(wallHit.distance, 'concrete', faceNormal(wallHit));
+    if (baseHit) consider(baseHit.dist, 'concrete', baseHit.normal);
     const people = this.fighters().map(([id, p]) => ({ id, x: p.shown.x, y: this.groundAt(p.shown, p.state.level ?? undefined) + p.state.jump, z: p.shown.z }));
     const to = shotTarget(origin, dir, people, range, wall);
     if (to !== null) {
@@ -6432,7 +6434,24 @@ export class CityScene {
   }
 
   // shell：坦克砲彈（S128）——發亮的彈頭拖一道短曳光、砲口噴一團煙，飛 SHELL_SPEED、沿路不冒煙、不追直升機，落地照樣爆炸
+  // 射線最先碰到基地實體的距離與那一面朝外（far 以內；起點在實體裡的不算）
+  private baseHit(origin: THREE.Vector3, dir: THREE.Vector3, far: number): { dist: number; normal: THREE.Vector3 } | null {
+    let best: { dist: number; normal: THREE.Vector3 } | null = null;
+    for (const { box, top } of baseSolids(this.suburbs?.base ?? null)) {
+      const h = rayBox(origin, dir, box, top);
+      if (h && h.dist > 0.05 && h.dist < far && (!best || h.dist < best.dist)) best = { dist: h.dist, normal: new THREE.Vector3(h.normal.x, h.normal.y, h.normal.z) };
+    }
+    return best;
+  }
+
   private launch(from: THREE.Vector3, to: THREE.Vector3, ghost = false, police = false, shell = false) {
+    // 路上碰到基地的圍牆、瞭望塔、建築就炸在那裡（S128；城裡的建築由各自的瞄準先截過）。別人的照他送的終點，不再截
+    if (!ghost) {
+      const len = from.distanceTo(to);
+      const dir = to.clone().sub(from).divideScalar(len || 1);
+      const h = len > 0 ? this.baseHit(from, dir, len) : null;
+      if (h) to = from.clone().addScaledVector(dir, h.dist);
+    }
     if (shell) {
       const obj = new THREE.Group();
       const glow = (r: number, len: number, color: string, opacity: number) =>
