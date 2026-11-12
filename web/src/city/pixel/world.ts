@@ -36,7 +36,7 @@ export const boxPoly = (b: { minX: number; maxX: number; minZ: number; maxZ: num
   { x: b.minX, z: b.maxZ },
 ];
 
-interface Rect { minX: number; maxX: number; minZ: number; maxZ: number }
+export interface Rect { minX: number; maxX: number; minZ: number; maxZ: number }
 const bounds = (pts: Point[], pad: number): Rect => ({
   minX: Math.min(...pts.map((p) => p.x)) - pad,
   maxX: Math.max(...pts.map((p) => p.x)) + pad,

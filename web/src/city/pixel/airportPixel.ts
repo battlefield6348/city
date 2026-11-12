@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { RUNWAY_LENGTH, RUNWAY_U, RUNWAY_WIDTH, TAXI_U, type Airport } from '../airport';
 import type { Box, Point } from '../walk';
 import { OBLIQUE, PX, SHEET, TILE, drawnHeight, shown } from './grid';
-import { SHEET_URL, sortOrder } from './PixelView';
+import { nightTone, pixelTexture, SEE_THROUGH, SHEET_URL, sortOrder, tintNight } from './PixelView';
+import type { Rect } from './world';
 
 // 2D 郊區機場（S125，2026-11-12）：航廈、空橋、塔台、雨遮、招牌、行李拖車、風向袋換成 canvas 逐像素畫的斜俯視圖，
 // 停機坪、滑行道、跑道頭的標線另外畫一張貼地圖（放在 PixelView.world，城外像素地面上面、底層 3D 下面）。
@@ -20,7 +21,6 @@ export function markAirport<T extends THREE.Object3D | null>(o: T): T {
 export const airportMeshes = (root: THREE.Object3D) => root.children.filter((o) => o.userData[PIXEL_AIRPORT]);
 
 export type Mat = 'glass' | 'roof' | 'sky' | 'grey' | 'dark' | 'white' | 'yellow' | 'bridge' | 'canopy' | 'tower' | 'cab' | 'red' | 'orange' | 'sign';
-export interface Rect { minX: number; maxX: number; minZ: number; maxZ: number }
 /** 一個方塊：世界座標的外框，y0～y1 是畫的高度（已經過 drawnHeight） */
 export interface Cube extends Rect { y0: number; y1: number; mat: Mat }
 /** 一個獨立物件（一張圖）：box 是占地外框、top 是最高、front 是南緣（排前後用） */
@@ -204,21 +204,23 @@ const shade = (hex: string, k: number) => {
 
 interface Face { x: number; y: number; w: number; h: number }
 
+/** 空白的 W × H 畫布（不做平滑，像素畫用） */
+function blankCanvas(W: number, H: number) {
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d')!;
+  g.imageSmoothingEnabled = false;
+  return { c, g };
+}
+
 /** 一個物件畫成一張圖（加一張夜間亮燈圖）：只畫每個方塊的頂面與南面，北緣是圖的上緣 */
 function paintPiece(p: Piece, textFront: boolean) {
   const r = pieceRect(p);
   const W = Math.max(1, Math.ceil((r.maxX - r.minX) * PX));
   const H = Math.max(1, Math.ceil((r.maxZ - r.minZ) * PX));
-  const make = () => {
-    const c = document.createElement('canvas');
-    c.width = W;
-    c.height = H;
-    const g = c.getContext('2d')!;
-    g.imageSmoothingEnabled = false;
-    return { c, g };
-  };
-  const base = make();
-  const lit = make();
+  const base = blankCanvas(W, H);
+  const lit = blankCanvas(W, H);
   let anyLit = false;
   const g = base.g, l = lit.g;
   const X = (x: number) => Math.round((x - r.minX) * PX);
@@ -314,16 +316,8 @@ function paintGround(ap: Airport, sheet: HTMLImageElement | null, hole: Box | nu
     maxZ: Math.ceil(Math.max(...all.map((b) => b.maxZ)) + MARGIN)
   };
   const W = (r.maxX - r.minX) * PX, H = (r.maxZ - r.minZ) * PX;
-  const mk = () => {
-    const c = document.createElement('canvas');
-    c.width = W;
-    c.height = H;
-    const g = c.getContext('2d')!;
-    g.imageSmoothingEnabled = false;
-    return { c, g };
-  };
-  const { c, g } = mk();
-  const { c: lc, g: l } = mk();
+  const { c, g } = blankCanvas(W, H);
+  const { c: lc, g: l } = blankCanvas(W, H);
   const px = (b: Rect) => {
     const x0 = Math.round((b.minX - r.minX) * PX), y0 = Math.round((b.minZ - r.minZ) * PX);
     return [x0, y0, Math.max(1, Math.round((b.maxX - r.minX) * PX) - x0), Math.max(1, Math.round((b.maxZ - r.minZ) * PX) - y0)] as const;
@@ -412,16 +406,7 @@ function paintGround(ap: Airport, sheet: HTMLImageElement | null, hole: Box | nu
   return { canvas: c, lit: lc, rect: r };
 }
 
-const SEE_THROUGH = 0.35; // 同 PixelView：擋住自己的變半透明
 const GROUND_ORDER = -0.5; // 城外像素地面（−1）上面
-
-const texture = (c: HTMLCanvasElement) => {
-  const t = new THREE.CanvasTexture(c);
-  t.magFilter = t.minFilter = THREE.NearestFilter;
-  t.generateMipmaps = false;
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-};
 
 /** 2D 的機場：建物在 actors（跟人車一起排前後），地面標線在 world（城外像素地面上面）。 */
 export class AirportPixel {
@@ -445,7 +430,7 @@ export class AirportPixel {
   }
 
   private plane(c: HTMLCanvasElement, w: number, h: number, extra: THREE.MeshBasicMaterialParameters = {}) {
-    const m = new THREE.MeshBasicMaterial({ map: texture(c), transparent: true, depthTest: false, depthWrite: false, ...extra });
+    const m = new THREE.MeshBasicMaterial({ map: pixelTexture(c), transparent: true, depthTest: false, depthWrite: false, ...extra });
     return new THREE.Mesh(new THREE.PlaneGeometry(w, h).rotateX(-Math.PI / 2), m);
   }
 
@@ -487,16 +472,16 @@ export class AirportPixel {
 
   /** 每格：夜色、擋住自己（鏡頭跟的那個）的變半透明。follow 的 y 是畫的高度 */
   frame(night: number, follow: { x: number; y?: number; z: number } | null) {
-    const tone = 1 - 0.55 * night;
+    const tone = nightTone(night);
     const at = follow ? shown({ x: follow.x, z: follow.z - 0.4 }, Math.max(0, follow.y ?? 0)) : null;
     for (const { piece, mesh, lit } of this.pieces) {
       const m = mesh.material as THREE.MeshBasicMaterial;
-      m.color.setRGB(tone, tone, Math.min(1, tone * 1.08));
+      tintNight(m, tone);
       const see = !!at && !!follow && pieceCovers(piece, at, follow.z);
       m.opacity = see ? SEE_THROUGH : 1;
       if (lit) (lit.material as THREE.MeshBasicMaterial).opacity = night * (see ? SEE_THROUGH : 0.9);
     }
-    for (const m of this.groundMeshes) (m.material as THREE.MeshBasicMaterial).color.setRGB(tone, tone, Math.min(1, tone * 1.08));
+    for (const m of this.groundMeshes) tintNight(m.material as THREE.MeshBasicMaterial, tone);
     for (const m of this.glow) (m.material as THREE.MeshBasicMaterial).opacity = night;
   }
 

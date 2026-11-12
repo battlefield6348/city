@@ -1,10 +1,12 @@
 // 聖地像素建築的小型光柵器（S125，2026-11-12）：用面（多邊形）描述建築，照固定北向的斜俯視（OBLIQUE）逐像素畫成一張圖。
 // 鏡頭固定朝北，聖地的 rotY 依所在邊不同：先把建築座標轉成世界方向再投影，所以四個朝向各自看到「朝南那面」，不是把正面圖轉向。
 // 純計算（不碰 DOM、Three.js），有測試；SitePixel 把結果放進 canvas。
+import { hex, type RGB } from './groundArt';
 import { OBLIQUE, PX } from './grid';
 
+export { hex, type RGB }; // 色碼換 RGB 跟城外地面圖樣共用一份（groundArt.ts）
+
 export type V3 = readonly [number, number, number]; // x、y（往上）、z（建築座標：正面 +z）
-export type RGB = readonly [number, number, number];
 /** 面上的花紋：回傳亮度倍數，或直接換一個顏色（彩色玻璃）。p 是建築座標，四個朝向的花紋才一致。 */
 export type Tex = (p: V3, n: V3) => number | RGB;
 
@@ -16,8 +18,6 @@ export interface Face {
   tex?: Tex;
   flat?: boolean; // 不打光（發光的燈、火）
 }
-
-export const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 
 const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -211,7 +211,7 @@ export function opaqueAt(r: Raster, x: number, z: number) {
 }
 
 // 常用花紋（座標是建築座標）
-const frac = (v: number) => v - Math.floor(v);
+export const frac = (v: number) => v - Math.floor(v);
 /** 瓦片：沿坡一排排、橫向一壟壟。 */
 export const tiles = (row = 0.22, col = 0.24): Tex => (p) => (frac(p[1] / row) < 0.28 ? 0.78 : frac(p[0] / col + p[2] / col) < 0.2 ? 0.88 : 1);
 /** 磚／石塊：一排排錯縫。 */

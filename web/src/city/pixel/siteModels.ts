@@ -8,7 +8,7 @@ import { PYRAMID, pyramidParts } from '../pyramid';
 import { SANSA_ALTAR, SANSA_HALL, SANSA_INTERIOR } from '../sansa';
 import type { SiteKind } from '../suburbs';
 import type { Point } from '../walk';
-import { bricks, hex, planks, Shape, slabs, tiles, type RGB, type Tex, type V3 } from './siteRaster';
+import { bricks, frac, hex, planks, Shape, slabs, tiles, type RGB, type Tex, type V3 } from './siteRaster';
 
 export type ArtKind = Exclude<SiteKind, 'shrine'>;
 export const ART_KINDS: ArtKind[] = ['mazu', 'sansa', 'church', 'pyramid'];
@@ -31,7 +31,6 @@ export interface SiteArt {
   flames?: Glow[];
 }
 
-const frac = (v: number) => v - Math.floor(v);
 const hash = (a: number, b: number) => frac(Math.sin(a * 127.1 + b * 311.7) * 43758.5453);
 
 /** 盤龍柱：金、青交錯往上繞。 */

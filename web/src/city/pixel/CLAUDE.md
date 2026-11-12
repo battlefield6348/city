@@ -16,6 +16,7 @@
 - `CityScene` 裡 2D 的分支一律看 `this.pixelOn`；新玩法要想清楚 2D 怎麼操作（游標當準心、不鎖游標）
 - 所有平面都 `depthTest: false`、靠 `renderOrder` 決定先後，**而且都要 `transparent: true`**：不透明的物件會整批比透明的先畫，renderOrder 管不到（人物曾因此被地面蓋掉）
 - 貼圖一律 `NearestFilter`、不做 mipmap；鏡頭位置用 `snap()` 對齊整數像素
+- 共用的小工具不要各寫一份：貼圖用 `PixelView` 的 `pixelTexture`、夜色用 `nightTone`＋`tintNight`、擋住自己的半透明用 `SEE_THROUGH`；世界範圍型別用 `world.ts` 的 `Rect`；色碼換 RGB 用 `groundArt.ts` 的 `hex`（`siteRaster.ts` 轉出口同一份）
 - 2D 進城（Q）跟 3D 一樣先切 `choose`，點地圖選落腳處（`onUp` 用 `pixelPoint`，點到建築由 `landingSpot` 推開），可拖曳、滾輪找位置，Esc 取消（使用者要求，原本直接站到畫面中央都在市中心）。不要在 Q 的按鍵事件裡直接 `enterWalk`：`onKeyDown` 會把同一下 Q 當成回俯瞰
 - 車（第 2 段）：`CityScene.pixelCars()` 收車流（含自己開的、停著的、摩托車）、別人開的、自己與別人的警車，`PixelView.drawCars` 用 1×2 格的直式車圖（`grid.ts` 的 `CAR_SPRITES`／`carSprite`，車頭朝上），車頭方向 `snapHeading` 對齊 16 方向；警車用黃車乘紅藍交替的顏色當警燈、燒毀的乘深灰。坐在車裡的人（自己開、別人開、當乘客）不畫人
 - 武器（第 3 段）：`aiming()`、Tab 在 2D 不用鎖游標；`aimRay()` 在 2D 從胸口往游標打（`aim.ts` 的 `aimPoint`：游標指著直升機、飛機就瞄它，不然水平），手榴彈用 `lob` 落在游標、蓄力只決定最遠；2D 沒有狙擊鏡（右鍵不理）；游標在走路時是 crosshair，畫面中央的準心不畫

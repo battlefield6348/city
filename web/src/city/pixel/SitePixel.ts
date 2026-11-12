@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { siteCenter, siteToWorld, type Plaza, type SiteKind } from '../suburbs';
 import type { Point } from '../walk';
 import { OBLIQUE, PX } from './grid';
-import { sortOrder } from './PixelView';
+import { nightTone, pixelTexture, SEE_THROUGH, sortOrder } from './PixelView';
 import { ART_KINDS, siteArt, type ArtKind, type Glow, type SiteArt } from './siteModels';
 import { dirOf, opaqueAt, raster, type Raster, type Shape } from './siteRaster';
 
@@ -40,10 +40,8 @@ export function siteRaster(kind: ArtKind, dir: number, part: string, shape: Shap
   return r;
 }
 
-const SEE_THROUGH = 0.35; // 擋住自己時建築變多透明（同城市建築）
 const GROUND_ORDER = 5; // 石板、拜墊：在所有人車下面
 const CUT_ORDER = 6; // 室內剖面
-const tone = (night: number) => 1 - night * 0.55;
 
 interface Sprite { mesh: THREE.Mesh; raster: Raster; front: number }
 interface Built {
@@ -95,10 +93,7 @@ export class SitePixel {
     canvas.width = r.w;
     canvas.height = r.h;
     canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(r.rgba), r.w, r.h), 0, 0);
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.minFilter = texture.magFilter = THREE.NearestFilter;
-    texture.generateMipmaps = false;
-    texture.colorSpace = THREE.SRGBColorSpace;
+    const texture = pixelTexture(canvas);
     this.textures.push(texture);
     const w = r.w / PX, h = r.h / PX, c = siteCenter(site);
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h).rotateX(-Math.PI / 2), this.material({ map: texture, alphaTest: 0.08 }));
@@ -134,8 +129,8 @@ export class SitePixel {
       cutaway.mesh.visible = false;
       const props = art.props.map((s, i) => this.sprite(site, siteRaster(kind, dir, `prop${i}`, s), null));
       // 光明燈掛在燈架正面：那面朝南（正面朝南的朝向）才看得到
-      const slotOrder = art.slotFace === 'inside' ? CUT_ORDER + 1 : null;
-      const slots = art.slotFace === 'front' && dir !== 0 ? [] : (art.slots ?? []).map((g) => this.glow(site, g, art.slotFace === 'inside' ? 0.06 : 0.16, art.slotFace === 'inside' ? 0.08 : 0.12, slotOrder));
+      const indoor = art.slotFace === 'inside';
+      const slots = art.slotFace === 'front' && dir !== 0 ? [] : (art.slots ?? []).map((g) => (indoor ? this.glow(site, g, 0.06, 0.08, CUT_ORDER + 1) : this.glow(site, g, 0.16, 0.12, null)));
       const flames = (art.flames ?? []).map((g) => this.glow(site, g, 0.07, 0.1, CUT_ORDER + 1));
       let fire: THREE.Mesh | null = null;
       const sticks: THREE.Mesh[] = [];
@@ -150,15 +145,19 @@ export class SitePixel {
 
   /** 每格：夜色、人走進建築就換剖面、擋住自己的建築變半透明、點亮的燈與火。player 是走路中的自己（世界座標）。 */
   frame(night: number, player: Point | null, state: SiteState) {
-    for (const m of this.materials) m.color.copy(m.userData.base as THREE.Color).multiplyScalar(tone(night));
+    const tone = nightTone(night);
+    for (const m of this.materials) m.color.copy(m.userData.base as THREE.Color).multiplyScalar(tone);
     const t = performance.now() / 1000;
+    const head = player && { x: player.x, z: player.z - 0.4 }; // 自己畫出來的那一點（腳往北一點）
+    const seeThrough = (b: Built, s: Sprite) => {
+      (s.mesh.material as THREE.MeshBasicMaterial).opacity = player && head && this.covered(b, s, head, player.z) ? SEE_THROUGH : 1;
+    };
     for (const b of this.built.values()) {
       const inside = !!player && b.art.inside(siteLocal(b.site, player));
       b.building.mesh.visible = !inside;
       b.cutaway.mesh.visible = inside;
-      const behind = !!player && !inside && this.covered(b, b.building, { x: player.x, z: player.z - 0.4 }, player.z);
-      (b.building.mesh.material as THREE.MeshBasicMaterial).opacity = behind ? SEE_THROUGH : 1;
-      for (const p of b.props) (p.mesh.material as THREE.MeshBasicMaterial).opacity = player && this.covered(b, p, { x: player.x, z: player.z - 0.4 }, player.z) ? SEE_THROUGH : 1;
+      seeThrough(b, b.building); // 在裡面時建築藏起來，covered 看 visible 會是 false
+      for (const p of b.props) seeThrough(b, p);
       const lit = b.kind === 'mazu' ? state.lamps : state.candles;
       b.slots.forEach((m, i) => (m.visible = i < lit && (b.art.slotFace !== 'inside' || inside)));
       b.flames.forEach((m, i) => {

@@ -20,7 +20,7 @@ const WALK_FPS = 6;
 const CAM_HEIGHT = 600;
 const SHADE = 0.45; // 高架底下的人車壓暗到幾成
 const DIMMED_OPACITY = 0.3; // 篩選掉的建築
-const SEE_THROUGH = 0.35; // 擋住自己的建築變多透明（使用者選）
+export const SEE_THROUGH = 0.35; // 擋住自己的建築變多透明（使用者選；機場、聖地的像素建築也用）
 const GHOST_OPACITY = 0.55; // 被建築擋住的人、車在建築上畫的剪影
 const WORLD_BAKE_PER_FRAME = 3; // 城外地面一格最多烤幾塊（一塊 512×512，烤一塊約幾毫秒；縮到最小一次要幾十塊，分幾格烤完）
 const WORLD_KEEP = 160; // 最多留幾塊；超過就丟掉最久沒用到的
@@ -41,7 +41,8 @@ const POLICE_BLINK = 4; // 警燈每秒換色幾次
 interface CharView { mesh: THREE.Mesh; ghost: THREE.Mesh; tex: THREE.Texture; face: Facing; last: { x: number; z: number }; walkT: number }
 type Slot = 'ground' | 'glow';
 
-const pixelTexture = (src: HTMLCanvasElement | HTMLImageElement) => {
+/** 像素圖的貼圖（不糊、不做 mipmap、sRGB）；機場、聖地、山的像素圖也用。 */
+export const pixelTexture = (src: HTMLCanvasElement | HTMLImageElement) => {
   const t = src instanceof HTMLCanvasElement ? new THREE.CanvasTexture(src) : new THREE.Texture(src);
   t.magFilter = t.minFilter = THREE.NearestFilter;
   t.generateMipmaps = false;
@@ -70,6 +71,8 @@ const dropMesh = (m: THREE.Mesh, keepMap = false) => {
 export const sortOrder = (frontZ: number) => 1_000_000 + frontZ * 100;
 /** 夜色（0～1）時像素圖乘多少亮度（城外的像素樹也用，pixel/treesPixel.ts）。 */
 export const nightTone = (night: number) => 1 - 0.55 * night;
+/** 像素圖照夜色調暗（tone 是 nightTone 的結果；藍色多留一點）。 */
+export const tintNight = (m: THREE.MeshBasicMaterial, tone: number) => m.color.setRGB(tone, tone, Math.min(1, tone * 1.08));
 const SHADOW_ORDER = 10;
 const GHOST_ORDER = 3_000_000; // 剪影畫在所有建築上面
 
@@ -235,7 +238,7 @@ export class PixelView {
         this.worldChunks.delete(key);
       }
     }
-    for (const { mesh } of this.worldChunks.values()) (mesh.material as THREE.MeshBasicMaterial).color.setRGB(tone, tone, Math.min(1, tone * 1.08));
+    for (const { mesh } of this.worldChunks.values()) tintNight(mesh.material as THREE.MeshBasicMaterial, tone);
   }
 
   private bakeChunk(w: WorldGround, cx: number, cz: number, content: boolean) {
@@ -318,7 +321,9 @@ export class PixelView {
       this.center.z += (f.z - this.center.z) * k;
     }
     const tone = nightTone(night);
-    const tint = (m: THREE.Mesh | null | undefined) => (m?.material as THREE.MeshBasicMaterial | undefined)?.color.setRGB(tone, tone, Math.min(1, tone * 1.08));
+    const tint = (m: THREE.Mesh | null | undefined) => {
+      if (m) tintNight(m.material as THREE.MeshBasicMaterial, tone);
+    };
     tint(this.ground);
     this.highway.tint(tone);
     for (const m of this.buildings.values()) tint(m);

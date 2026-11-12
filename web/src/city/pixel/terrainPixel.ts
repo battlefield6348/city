@@ -7,9 +7,9 @@ import * as THREE from 'three';
 import type { Point } from '../walk';
 import { hillGrid, hillY, type Hill, type Suburbs } from '../suburbs';
 import { PX, SHEET, TILE } from './grid';
-import { nightTone, SHEET_URL } from './PixelView';
-import { boxPoly, paintGround, PLATFORM_TILE, type WorldGround } from './world';
-import { hash, PLATFORM_RIM, shadeRGB, type RGB } from './groundArt';
+import { nightTone, pixelTexture, SHEET_URL, tintNight } from './PixelView';
+import { boxPoly, paintGround, PLATFORM_TILE, type Rect, type WorldGround } from './world';
+import { hash, hex, PLATFORM_RIM, shadeRGB, type RGB } from './groundArt';
 
 // ---- 3D 那份不畫的標記（同 ShrinePixel 的 markShrine） ----
 const PIXEL_GROUND = 'pixelGround';
@@ -41,9 +41,7 @@ export function shadowCasters(root: THREE.Object3D | null): THREE.Object3D[] {
 export const HILL_STEP = 0.5; // 等高分層：每 0.5 單位高一層（HILL 3 → 坡上 6 層、山頂 1 層）
 export const HILL_MIN = 0.05; // 比這個低的當平地：透明，露出底下的像素草地（緩坡外緣跟草地接得起來）
 // 由低到高（偏森林色往上變亮、偏黃），最後一個是山頂平地
-const HILL_COLORS: RGB[] = ['#3b8f6e', '#44966f', '#4f9c6c', '#5ba268', '#68a764', '#76ac60', '#86b25e'].map(
-  (c) => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)] as const
-);
+const HILL_COLORS: RGB[] = ['#3b8f6e', '#44966f', '#4f9c6c', '#5ba268', '#68a764', '#76ac60', '#86b25e'].map(hex);
 const LIGHT = { x: -0.45, z: -0.89 }; // 往光源的方向（西北偏北：朝北、朝西的坡亮）
 const CONTOUR = 0.72; // 等高線壓暗到幾成
 
@@ -60,7 +58,6 @@ export function hillLight(gx: number, gz: number): number {
   return v > 0.05 ? 1.1 : v < -0.05 ? 0.84 : 1;
 }
 
-export interface Rect { minX: number; maxX: number; minZ: number; maxZ: number }
 /** 山（含緩坡）的世界範圍，左上角對齊 4 的整數倍（圖樣跟地面的格子對齊） */
 export function hillRect(h: Hill): Rect {
   const { us, ss, world } = hillGrid(h);
@@ -153,8 +150,7 @@ export class PixelHill {
       this.obj = this.build(s, s.hill, this.sheet);
       this.of = s;
     }
-    const tone = nightTone(night);
-    (this.obj!.material as THREE.MeshBasicMaterial).color.setRGB(tone, tone, Math.min(1, tone * 1.08));
+    tintNight(this.obj!.material as THREE.MeshBasicMaterial, nightTone(night));
     return this.obj;
   }
 
@@ -181,10 +177,7 @@ export class PixelHill {
         g.stroke();
       }
     g.setLineDash([]);
-    const tex = new THREE.CanvasTexture(c);
-    tex.magFilter = tex.minFilter = THREE.NearestFilter;
-    tex.generateMipmaps = false;
-    tex.colorSpace = THREE.SRGBColorSpace;
+    const tex = pixelTexture(c);
     // 網格：同 CityScene.hillMesh（hillGrid 格線上取 hillY，整格都在平地的不畫），多一組照世界 x、z 的 uv
     const { us, ss, world } = hillGrid(h);
     const pos: number[] = [];

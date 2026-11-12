@@ -11,7 +11,7 @@ export type Art = 'sand' | 'water' | `pave-${Paving}`;
 /** 每種圖樣一張多大（像素，1 世界單位 16px）：沙丘紋要大一點才不會一眼看出重複 */
 export const ART_SIZE: Record<Art, number> = { sand: 64, water: 32, 'pave-mazu': 32, 'pave-sansa': 32, 'pave-church': 32, 'pave-pyramid': 32 };
 
-const hex = (s: string): RGB => [parseInt(s.slice(1, 3), 16), parseInt(s.slice(3, 5), 16), parseInt(s.slice(5, 7), 16)];
+export const hex = (s: string): RGB => [parseInt(s.slice(1, 3), 16), parseInt(s.slice(3, 5), 16), parseInt(s.slice(5, 7), 16)];
 /** 整數座標的雜湊（0～1）：同一點永遠同一個值 */
 export function hash(x: number, y: number, seed = 0): number {
   let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(seed | 0, 1442695041);
