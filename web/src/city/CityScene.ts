@@ -1814,7 +1814,7 @@ export class CityScene {
   private kaijuKit: KaijuKit | null = null;
   // breath：左鍵按著噴光束（tick／boom 是下次拆樓、爆炸的倒數，to 是這格光束終點，送給別人畫）
   // hp／hurtAt：血量與上次被打（S126，只有玩家打得痛）；dying：被打死後倒地幾秒了，killer 是誰打死的
-  private kaiju: { until: number; rig: KaijuRig; heading: number; breath: boolean; beam: THREE.Group; tick: number; boom: number; to: THREE.Vector3 | null; hp: number; hurtAt: number; dying: number | null; killer: number | null; energy: number; held: boolean; drained: boolean } | null = null;
+  private kaiju: { until: number; rig: KaijuRig; heading: number; breath: boolean; beam: THREE.Group; tick: number; boom: number; to: THREE.Vector3 | null; hp: number; hurtAt: number; dying: number | null; killer: number | null; energy: number; held: boolean; drained: boolean; stomp: number; foot: number } | null = null;
   private kaijuHudSent = '';
   private konamiBuf = { n: 0, at: 0 };
   // 軍隊（S126）：自己變身時打自己的（army，自己算）、別人變身時打他的（peerArmies，照他送的畫）；畫的東西照 `擁有者:編號` 記
@@ -7646,7 +7646,7 @@ export class CityScene {
     const look = this.camera.getWorldDirection(new THREE.Vector3());
     const heading = this.pixelOn ? Math.PI : Math.atan2(look.x, look.z);
     const beam = makeBeam();
-    this.kaiju = { until: Date.now() + KAIJU_SECONDS * 1000, rig, heading, breath: false, beam, tick: 0, boom: 0, to: null, hp: KAIJU_HP, hurtAt: 0, dying: null, killer: null, energy: 1, held: false, drained: false };
+    this.kaiju = { until: Date.now() + KAIJU_SECONDS * 1000, rig, heading, breath: false, beam, tick: 0, boom: 0, to: null, hp: KAIJU_HP, hurtAt: 0, dying: null, killer: null, energy: 1, held: false, drained: false, stomp: 0, foot: 1 };
     this.scene.add(rig.root, beam);
     this.army = spawnArmy({ x: this.eye.x, z: this.eye.z, height: KAIJU_HEIGHT }); // 軍隊出動（S126）
     setKaijuPose(rig, 'roar');
@@ -7715,6 +7715,7 @@ export class CityScene {
     if (k.breath && !this.paused) setKaijuPose(r, 'roar');
     else if (!roaring) setKaijuPose(r, moving ? (running ? 'run' : 'walk') : 'idle');
     r.mixer.update(dt);
+    if (moving) this.trample(dt, running);
     this.breathe(dt);
     if (this.army && !this.paused) this.fireArmy(stepArmy(this.army, { x: pos.x, z: pos.z, height: KAIJU_HEIGHT }, dt), ground);
     if (!this.pixelOn) {
@@ -7731,6 +7732,23 @@ export class CityScene {
     }
     this.myPose = 'idle';
     this.updateSigns();
+  }
+
+  // 走過去就踩壞（S126 使用者要求）：身體碰到的建築倒塌，每一步在腳下留焦坑，踩到高架、軌道、車站就踩穿（addScar → breakDeck）
+  private trample(dt: number, running: boolean) {
+    const k = this.kaiju!;
+    if ((k.stomp -= dt) > 0) return;
+    k.stomp = running ? 0.25 : 0.45; // 一步多久
+    const at = { x: this.eye.x, y: this.groundAt(this.eye, 0), z: this.eye.z, heading: k.heading };
+    for (const b of this.layout?.buildings ?? []) {
+      if (b.builtFloors <= 0 || this.collapses.has(b.key)) continue;
+      if (kaijuDistance({ x: b.x, y: at.y + 1, z: b.z }, at) < b.size / 2) this.collapse(b.key, null, true, k.heading);
+    }
+    // 左右腳輪流：身體中段往兩側
+    k.foot = -k.foot;
+    const side = { x: Math.cos(k.heading) * 1.6 * k.foot, z: -Math.sin(k.heading) * 1.6 * k.foot };
+    const fwd = { x: Math.sin(k.heading) * 1.5, z: Math.cos(k.heading) * 1.5 };
+    this.scarBelow(new THREE.Vector3(at.x + side.x + fwd.x, at.y + 5, at.z + side.z + fwd.z));
   }
 
   // 光束吐息（S126）：從頭往準心（3D）或游標（2D）噴；沿線打到的建築全倒（倒到變回人才長回來，見 collapse 的 hold），

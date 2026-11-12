@@ -1225,7 +1225,7 @@ onBeforeUnmount(offChange);
 /* 變身怪獸倒數（S126）：HUD 固定深底白字，同擊殺通知 */
 .kaiju-timer {
   position: absolute;
-  top: 12px;
+  top: 120px; /* 行走操作說明在最上面（兩行），不然被蓋住 */
   left: 50%;
   transform: translateX(-50%);
   padding: 8px 16px;
