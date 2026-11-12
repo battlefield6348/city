@@ -58,6 +58,11 @@ function loadInfoBoard() {
 }
 
 // 所有幾何與材質由景點群組獨有，CityScene.dropSuburbs 一併釋放。
+const HOST_INSET = 0.38; // 大姐離池緣多近（身體中心到池內緣）：往前平放的手臂剛好擱在面前那塊矮石上
+const HOST_ROCK_R = SPRING.pool + 0.12; // 那塊矮石的中心離池心多遠
+const SPRING_ROCKS = 22; // 池邊那圈石頭幾顆
+const HOST_ROCK_Y = 0.43; // 矮石中心高度（頂端約 0.59，大姐肩膀約 0.58）
+
 export class LeisureModel {
   readonly root = new THREE.Group();
   private steam: THREE.Mesh[] = [];
@@ -109,18 +114,22 @@ export class LeisureModel {
         }
         const path = this.box(g, '#b8ac8c', 2, 0.06, 9, Math.cos(entrance) * 6, 0.09, Math.sin(entrance) * 6);
         path.rotation.y = Math.PI / 2 - entrance;
-        // 大姐泡在入口右手邊的池裡、面向池心（腳在池底，只露頭肩）
-        const ha = entrance + 0.6, hx = s.center.x + Math.cos(ha) * 4.9, hz = s.center.z + Math.sin(ha) * 4.9;
-        this.hostAt = { x: hx, y: SPRING.floor, z: hz, heading: Math.atan2(s.center.x - hx, s.center.z - hz) };
+        // 大姐在入口右手邊、趴在池緣內側（腳在池底，只露頭肩）、面向池外：走在池邊的人看得到她的臉（2026-11-12 起，原本在池裡面向池心）
+        const ha = entrance + 0.6, hr = SPRING.pool - HOST_INSET, hx = s.center.x + Math.cos(ha) * hr, hz = s.center.z + Math.sin(ha) * hr;
+        this.hostAt = { x: hx, y: SPRING.floor, z: hz, heading: Math.atan2(hx - s.center.x, hz - s.center.z) };
         // 池子（S122 起走得進去，高度見 leisure.ts 的 SPRING）：石砌池身、不透明水面蓋住水面下的身體
         this.cylinder(g, '#716c62', 6.5, 0.45, 0, 0.25, 0);
         this.cylinder(g, '#72ccc5', SPRING.pool, 0.12, 0, SPRING.water - 0.06, 0);
-        for (let i = 0; i < 16; i++) {
-          const a = i / 16 * Math.PI * 2;
+        // 池邊一圈石頭（2026-11-12 使用者要小一點：半徑 0.65 → 0.42、頂端約 1.1 → 0.8，顆數 16 → 22 圈才不會有空隙；只是裝飾，擋人照 springBlocked）
+        for (let i = 0; i < SPRING_ROCKS; i++) {
+          const a = i / SPRING_ROCKS * Math.PI * 2;
           const off = Math.abs(Math.atan2(Math.sin(a - entrance), Math.cos(a - entrance)));
           if (off < 0.3) continue; // 入口通道不放石頭
-          const rock = this.sphere(g, '#8b8b7f', 0.65, Math.cos(a) * 6.2, 0.65, Math.sin(a) * 6.2); rock.scale.set(1.4, 0.7, 1);
+          const rock = this.sphere(g, '#8b8b7f', 0.42, Math.cos(a) * 6.2, 0.5, Math.sin(a) * 6.2); rock.scale.set(1.4, 0.7, 1);
         }
+        // 大姐面前一塊矮扁的池邊石（跟上面那圈同一種壓扁圓石）：那圈頂端約 0.8、還是比她肩膀高，手臂擱不上去；這塊頂端約在她肩膀高度
+        const lean = this.sphere(g, '#8f8c80', 0.42, Math.cos(ha) * HOST_ROCK_R, HOST_ROCK_Y, Math.sin(ha) * HOST_ROCK_R);
+        lean.scale.set(1.25, 0.38, 1.25);
         // 入口木棧板緩坡：從步道爬上池緣（跟 SPRING 的 rampOut～ledgeOut 一致），再沿池內斜坡走進水裡
         const rise = SPRING.rimTop - SPRING.path, run = SPRING.rampOut - SPRING.ledgeOut, mid = (SPRING.rampOut + SPRING.ledgeOut) / 2;
         const deck = this.box(g, '#987554', SPRING.gap * 2, 0.18, Math.hypot(rise, run), Math.cos(entrance) * mid, (SPRING.rimTop + SPRING.path) / 2 - 0.09, Math.sin(entrance) * mid);

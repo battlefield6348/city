@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { SiteKind } from './suburbs';
 
-// 'spring'（S122）：溫泉大姐泡在池裡只露頭肩，身上是米白浴巾色（水面下看不到褲子）
+// 'spring'（S122）：溫泉大姐泡在池裡只露頭肩；2026-11-12 起上身照臉的膚色（露肩），頭上包白毛巾（`towelWrap`）
 export type NpcOutfit = SiteKind | 'spring';
 const CLOTHES: Record<NpcOutfit, { shirt: string; pants: string }> = {
   mazu: { shirt: '#193b70', pants: '#171a20' },
@@ -35,7 +35,34 @@ function pixels(tex: THREE.Texture) {
   };
 }
 
-// 臉的膚色：頭部網格用得最多的顏色
+// 臉的膚色：頭部最前面那層（臉）朝前（法線 +z）的三角面裡，面積最大的那個面中心點的貼圖色。
+// 低多邊形的臉只有幾個大面：取頂點的 UV 會落在面的角上（眼睛、輪廓）；不限最前面會算到頭髮內側也朝前的面，頭髮總面積比臉大
+function faceOf(head: THREE.BufferGeometry, at: (u: number, v: number) => [number, number, number]): [number, number, number] | null {
+  const pos = head.getAttribute('position');
+  const uv = head.getAttribute('uv');
+  if (!pos || !uv) return null;
+  head.computeBoundingBox();
+  const { min, max } = head.boundingBox!;
+  const front = max.z - (max.z - min.z) * 0.12;
+  const idx = head.getIndex();
+  const n = idx ? idx.count : pos.count;
+  const v = (k: number) => (idx ? idx.getX(k) : k);
+  const p = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const e1 = new THREE.Vector3(), e2 = new THREE.Vector3();
+  let best: { area: number; ks: number[] } | null = null;
+  for (let t = 0; t + 2 < n; t += 3) {
+    const ks = [v(t), v(t + 1), v(t + 2)];
+    ks.forEach((k, i) => p[i]!.fromBufferAttribute(pos, k));
+    const normal = e1.subVectors(p[1]!, p[0]!).cross(e2.subVectors(p[2]!, p[0]!));
+    const area = normal.length();
+    if (area === 0 || normal.z / area < 0.9 || (p[0]!.z + p[1]!.z + p[2]!.z) / 3 < front) continue;
+    if (!best || area > best.area) best = { area, ks };
+  }
+  if (!best) return null;
+  const [a, b, c] = best.ks as [number, number, number];
+  return at((uv.getX(a) + uv.getX(b) + uv.getX(c)) / 3, (uv.getY(a) + uv.getY(b) + uv.getY(c)) / 3);
+}
+
 function skinOf(head: THREE.BufferGeometry, at: (u: number, v: number) => [number, number, number]) {
   const uv = head.getAttribute('uv');
   const count = new Map<string, number>();
@@ -55,6 +82,32 @@ function box(parent: THREE.Object3D, color: string, size: [number, number, numbe
   return mesh;
 }
 
+// 頭上包成一團的白毛巾：一圈繞頭的布、頭頂鼓起來的一團、前上方的結。大小照頭的外框換到 head 節點座標後按比例算（同警帽；
+// 頭模型、head 節點各自有位移縮放，照幾何的數字做會大一圈）。
+// 2026-11-12 使用者同意例外用簡單幾何：Poly Pizza 只有掛著、摺好的毛巾，沒有包在頭上的
+function towelWrap(root: THREE.Object3D, head: THREE.Object3D, headMesh: THREE.Mesh) {
+  root.updateMatrixWorld(true);
+  const world = new THREE.Box3().setFromObject(headMesh);
+  const b = new THREE.Box3().setFromPoints([world.min, world.max].map((v) => head.worldToLocal(v.clone())));
+  const size = b.getSize(new THREE.Vector3());
+  const c = b.getCenter(new THREE.Vector3());
+  const mat = new THREE.MeshLambertMaterial({ color: '#f7f5ef', flatShading: true });
+  const band = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.16, 6, 16), mat); // 單位圓環，下面照頭的寬、深縮放
+  band.rotation.x = Math.PI / 2;
+  band.scale.set(size.x * 0.9, size.z * 0.9, size.y * 1.1);
+  band.position.set(c.x, b.min.y + size.y * 0.74, c.z);
+  const crown = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 8), mat);
+  crown.scale.set(size.x * 0.88, size.y * 0.85, size.z * 0.92);
+  crown.position.set(c.x, b.max.y - size.y * 0.12, c.z - size.z * 0.04);
+  const knot = new THREE.Mesh(new THREE.SphereGeometry(0.5, 8, 6), mat);
+  knot.scale.set(size.x * 0.32, size.y * 0.2, size.z * 0.26);
+  knot.position.set(c.x, b.max.y + size.y * 0.24, c.z + size.z * 0.1);
+  for (const m of [band, crown, knot]) {
+    m.castShadow = true;
+    head.add(m);
+  }
+}
+
 /** 複製後的 Kenney 骨架專用；材質與貼圖單獨複製，不改居民模板。 */
 export function dressNpc(root: THREE.Object3D, kind: NpcOutfit) {
   let body: THREE.Mesh | null = null;
@@ -70,7 +123,10 @@ export function dressNpc(root: THREE.Object3D, kind: NpcOutfit) {
   if (b && map) {
     const at = pixels(map);
     const skin = h ? skinOf(h.geometry, at) : null;
-    const shirt = new THREE.Color(CLOTHES[kind].shirt);
+    // 溫泉大姐露肩：上身用臉正中央的顏色（水面下的褲子看不到，照舊）。不能用 skinOf：它取頭部最多的顏色，頭髮多的角色會拿到髮色
+    const headMap = (h?.material as THREE.MeshStandardMaterial | undefined)?.map;
+    const face = kind === 'spring' && h && headMap ? faceOf(h.geometry, headMap === map ? at : pixels(headMap)) : null; // 臉照頭自己的貼圖查
+    const shirt = face ? new THREE.Color().setRGB(face[0] / 255, face[1] / 255, face[2] / 255, THREE.SRGBColorSpace) : new THREE.Color(CLOTHES[kind].shirt);
     const pants = new THREE.Color(CLOTHES[kind].pants);
     const geo = b.geometry.clone(); // 骨架複製品的幾何是共用的，要自己一份才能加頂點顏色
     const uv = geo.getAttribute('uv');
@@ -112,6 +168,8 @@ export function dressNpc(root: THREE.Object3D, kind: NpcOutfit) {
     box(torso, '#d43e3b', [0.025, 0.29, 0.025], [0, 0.04, 0.17]);
     box(hand, '#bd9b41', [0.018, 0.22, 0.018], [0, -0.14, 0.07]);
     for (let i = 0; i < 3; i++) box(hand, '#ebc65a', [0.055, 0.025, 0.025], [(i - 1) * 0.035, -0.25, 0.07]);
+  } else if (kind === 'spring') {
+    if (h) towelWrap(root, head, h);
   } else if (kind === 'pyramid') {
     // male-f 的頭頂在 head 節點局部 y 約 0.33；原本 y 0.15 的頭巾埋在頭髮裡。
     box(head, '#235287', [0.47, 0.09, 0.37], [0, 0.34, 0]);

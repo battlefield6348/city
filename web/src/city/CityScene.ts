@@ -161,6 +161,8 @@ const FEATHER = 12; // 園區地墊外緣漸層帶多寬（5 在 50 大的園區
 const HELI_ROCKET_COOLDOWN = 0.6; // 直升機火箭幾秒一發
 const HELI_ROCKET_RANGE = 160; // 準心對不到東西時打多遠
 const FX_LAYER = 5; // 2D 疊畫的特效（renderFx）
+const SOAK_STEP = 0.11; // 掃告示牌進溫泉：站在大姐旁邊，沿池緣每隔多少弧度一個位置（池緣半徑約 5.4，約 0.6 單位）
+const SOAK_GAP = 0.4; // 那個位置這距離內有人就換下一個
 const HIGH_MIN_Y = 0.5; // 離地多高以上算高架（橋面約 1.2）
 const HIGH_LAYER = 6;
 const AIR_LAYER = 7; // 2D 最後畫的直升機、飛機（renderPixel） // 2D 畫在像素城市上面的高架、環狀線、飛機（renderPixel）
@@ -7019,7 +7021,7 @@ export class CityScene {
   // 溫泉大姐與吃瓜群眾（S122）：居民模板、西瓜、景點模型都在了才放（各自載好時都呼叫一次）
   private placeLeisurePeople() {
     // 大姐用 female-c（灰髮、Q 版短髮盤起）
-    this.leisureModel?.attachPeople(this.resKit, this.melon, AVATARS.indexOf('female-c'));
+    this.leisureModel?.attachPeople(this.resKit, this.melon, AVATARS.indexOf('female-e')); // 溫泉大姐：黑髮（2026-11-12 從 female-c 換）
   }
 
   private placeNpcs() {
@@ -8496,7 +8498,22 @@ export class CityScene {
     const others = [...[...this.peers.values()].filter((p) => p.state.mode === 'walk').map((p) => p.shown), ...(this.leisureModel?.hostSpot() ? [this.leisureModel.hostSpot()!] : [])];
     const entrance = Math.atan2(site.entry.z - site.center.z, site.entry.x - site.center.x);
     let best = { x: site.center.x, z: site.center.z }, room = -1;
-    for (const r of [2, 3.6, 4.8]) for (let i = 0; i < 12; i++) {
+    // 優先站在大姐左右兩側、跟她一樣靠在池緣內側（2026-11-12 使用者要求）：從最近的開始左右輪流，被別人站了（SOAK_GAP 內）才往外
+    const host = this.leisureModel?.hostSpot();
+    if (host) {
+      const ha = Math.atan2(host.z - site.center.z, host.x - site.center.x);
+      const hr = Math.hypot(host.x - site.center.x, host.z - site.center.z);
+      for (const k of [1, -1, 2, -2, 3, -3]) {
+        const a = ha + k * SOAK_STEP;
+        const p = { x: site.center.x + Math.cos(a) * hr, z: site.center.z + Math.sin(a) * hr };
+        if (others.every((o) => Math.hypot(o.x - p.x, o.z - p.z) > SOAK_GAP)) {
+          best = p;
+          room = Infinity;
+          break;
+        }
+      }
+    }
+    if (room < 0) for (const r of [2, 3.6, 4.8]) for (let i = 0; i < 12; i++) {
       const a = entrance + Math.PI / 12 + i / 12 * Math.PI * 2;
       const p = { x: site.center.x + Math.cos(a) * r, z: site.center.z + Math.sin(a) * r };
       const d = others.reduce((m, o) => Math.min(m, Math.hypot(o.x - p.x, o.z - p.z)), 99) - (r === 3.6 ? 0 : 0.01); // 一樣空時挑中間那圈
@@ -8504,7 +8521,9 @@ export class CityScene {
     }
     this.eye.set(best.x, SPRING.floor + EYE_HEIGHT, best.z);
     this.camera.position.copy(this.eye);
-    this.camera.lookAt(site.center.x, this.eye.y, site.center.z);
+    // 站在大姐旁邊時鏡頭直接面對她（使用者要求），不然面向池心
+    const face = host && room === Infinity ? host : site.center;
+    this.camera.lookAt(face.x, this.eye.y, face.z);
     return true;
   }
 
