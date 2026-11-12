@@ -1,5 +1,5 @@
 import { disposeGondolaKit, gondolaKit, GondolaModel, type GondolaKit } from './gondolaModel';
-import { boardAt, CABIN, cabinAt, cabinStep, DOOR_PASS, fenceAt, fenceOut, fromCabin, gondolaFor, openCabinAt, toCabin, type CabinPoint, type Gondola } from './gondola';
+import { boardAt, BOARD_POINT, CABIN, cabinAt, cabinStep, DOOR_PASS, fenceAt, fenceOut, fromCabin, gondolaFor, openCabinAt, toCabin, type CabinPoint, type Gondola } from './gondola';
 import { mountainVehicle } from './mountainVehicles';
 import { KR, paintSubRoad } from './subRoadModel';
 import { mountainGround, mountainPaved } from './mountain';
@@ -5144,6 +5144,7 @@ export class CityScene {
 
   // F：開直升機時下機；直升機旁邊上機；其他照舊上下車（頂樓、空中不能上車）
   private pressF() {
+    if (this.gondolaWalk) return this.gondolaF(); // 車廂內優先處理纜車上下車
     if (this.flying) return this.leavePlane();
     if (this.nearPlane()) return this.boardPlane();
     if (this.piloting) return this.leaveHeli();
@@ -5156,6 +5157,7 @@ export class CityScene {
     const car = this.nearPeerCar();
     if (car) return this.boardRide('car', car.pilot, car.seat);
     if (this.railWalk) return this.railF();
+    if (this.boardGondola()) return;
     const st = this.nearStation();
     if (st && !this.nearestCar() && !this.driving) return this.enterPlatform(st.r, st.i);
     if (!this.tower) this.toggleCar();
@@ -8415,6 +8417,31 @@ export class CityScene {
     const p = fenceAt(g, prev) === null ? prev : fenceOut(g, i, this.eye);
     this.eye.x = p.x;
     this.eye.z = p.z;
+  }
+
+  // 纜車按 F 上下車（2026-11-12 使用者要求比照捷運；走進走出照樣可以）：月台上有車廂停著、門開著就站進車門裡
+  private boardGondola() {
+    const g = this.gondola;
+    const i = this.nearbyGondolaStop();
+    if (!g || i === null) return false;
+    const id = openCabinAt(g, Date.now() / 1000, i);
+    if (id === null) return false;
+    this.stopAiming();
+    this.gondolaWalk = { id, ...BOARD_POINT };
+    this.jumpY = this.jumpV = 0;
+    if (this.hovered !== null) this.setHovered(null);
+    return true;
+  }
+
+  // 車廂裡按 F：到站、門開著就下到那站的出口（站外月台）；行進中不理
+  private gondolaF() {
+    const g = this.gondola!;
+    const c = cabinAt(g, Date.now() / 1000, this.gondolaWalk!.id);
+    if (c.stop === null || c.doors < DOOR_PASS) return;
+    const p = g.stops[c.stop].exit;
+    this.gondolaWalk = null;
+    this.eye.set(p.x, this.groundAt(p) + EYE_HEIGHT, p.z);
+    this.camera.position.copy(this.eye);
   }
 
   /** Q 回俯瞰：不在車廂裡了（人留在原地，之後由各自的流程放位置） */

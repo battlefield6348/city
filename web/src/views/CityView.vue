@@ -185,10 +185,10 @@ let driveHintTimer: ReturnType<typeof setTimeout> | undefined;
 const inCar = computed(() => carHint.value === 'drive' || carHint.value === 'carride');
 const piloting = computed(() => inCar.value || carHint.value === 'pilot' || carHint.value === 'ride' || carHint.value === 'flying' || carHint.value === 'platform' || carHint.value === 'transfer' || carHint.value === 'board' || carHint.value === 'train-stop');
 const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
-  'gondola-board': '纜車到站 · 車門開了，直接走進車廂',
+  'gondola-board': '纜車到站 · 車門開了 · 按 F 上車（也可以直接走進車廂）',
   'gondola-wait': '纜車站 · 請稍候車廂進站',
   'gondola-ride': '纜車行進中 · 車門關著，車廂裡可以走動 · V 切換視角',
-  'gondola-exit': '纜車到站 · 車門開了，走出車門下車',
+  'gondola-exit': '纜車到站 · 車門開了 · 按 F 在這站下車（也可以從車門走出去）',
   'spring-board': '按 E 查看步道旁的告示牌',
   gossip: '山頂傳聞板 · 按 E 看傳聞／留紙條',
   enter: '按 F 上車',

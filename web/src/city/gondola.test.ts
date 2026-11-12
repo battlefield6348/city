@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { poleRoadClearance, GONDOLA_POLE_CLEARANCE, cableAt, boardAt, CABIN, cabinAt, cabinStep, doorsAt, DOOR_PASS, fenceAt, fenceOut, fromCabin, gondolaFor, GONDOLA_CABINS, GONDOLA_LANE, GONDOLA_PERIOD, GONDOLA_TRAVEL, GONDOLA_TURN, GONDOLA_DWELL, openCabinAt, stationLocal, toCabin } from './gondola';
+import { poleRoadClearance, GONDOLA_POLE_CLEARANCE, cableAt, boardAt, BOARD_POINT, CABIN, cabinAt, cabinStep, doorsAt, DOOR_PASS, fenceAt, fenceOut, fromCabin, gondolaFor, GONDOLA_CABINS, GONDOLA_LANE, GONDOLA_PERIOD, GONDOLA_TRAVEL, GONDOLA_TURN, GONDOLA_DWELL, openCabinAt, stationLocal, toCabin } from './gondola';
 import { leisureFor, leisureHeight } from './leisure';
 import { ROAD_LIFT, SUMMIT_Y } from './mountain';
 import { highwayFor, highwayHeight, type Side } from './highway';
@@ -171,6 +171,16 @@ describe('纜車車廂走進走出（S122）', () => {
     // 站在門口時門關上：退回車廂裡
     const back = cabinStep({ x: CABIN.halfW, z: 0.35 }, { x: 0, z: 0 }, false);
     expect(back.l.x).toBeLessThanOrEqual(CABIN.inner);
+  });
+  it('按 F 上車站的位置在車廂裡：門關上也不會被推動，門開著往外走得出去', () => {
+    for (const open of [false, true]) {
+      const r = cabinStep(BOARD_POINT, { x: 0, z: 0 }, open);
+      expect(r.out).toBe(false);
+      expect(r.l).toEqual(BOARD_POINT);
+    }
+    let m = BOARD_POINT, out = false;
+    for (let i = 0; i < 40 && !out; i++) ({ l: m, out } = cabinStep(m, { x: 0.05, z: 0 }, true));
+    expect(out).toBe(true);
   });
   it('月台旁的軌道區擋人：只有停著、門開著的車廂門口走得進去', () => {
     const t0 = GONDOLA_DWELL / 2; // 車廂 0 停在山腳站、門開著

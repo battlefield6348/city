@@ -183,6 +183,8 @@ export function boardAt(g: Gondola, now: number, p: Point): { id: number; l: Cab
   }
   return null;
 }
+/** 按 F 上車站的位置（車廂局部座標）：車門正中間往內、車廂中線上（同捷運按 F 上車站到車門裡） */
+export const BOARD_POINT: CabinPoint = { x: 0, z: (CABIN.door[0] + CABIN.door[1]) / 2 };
 /** 停在第 i 站、車門開著（DOOR_PASS 以上）的車廂；沒有回 null */
 export function openCabinAt(g: Gondola, now: number, i: 0 | 1) {
   for (let id = 0; id < GONDOLA_CABINS; id++) {
