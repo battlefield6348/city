@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import { layoutCity } from '../layout';
+import { highwayFor } from '../highway';
+import { suburbsFor, SITE_GROUND } from '../suburbs';
+import type { IssueSummary } from '@/api/issues';
+import { CHUNK, GROUND_TILE, PLATFORM_TILE, chunkHasContent, chunkRect, chunksIn, worldGround } from './world';
+import { TILE } from './grid';
+
+function issue(n: number): IssueSummary {
+  return { key: `IINI-${n}`, type: 'story', status: 'todo', priority: 'medium', summary: '', parent_key: `E-${n % 12}`, assignee_id: null, reporter_id: null, labels: [], due_date: null, sprint_id: null, story_points: 3, created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z', deleted_at: null } as unknown as IssueSummary;
+}
+
+describe('2D 城外地面（郊區第 1 段）', () => {
+  const layout = layoutCity(Array.from({ length: 300 }, (_, i) => issue(i + 1)));
+  const hw = highwayFor(layout);
+  const s = suburbsFor(layout, hw);
+  const w = worldGround(s, hw);
+  it('測試用的城市夠大，有高架與機場', () => {
+    expect(hw?.airport).toBeTruthy();
+  });
+
+  it('區塊跟世界格線對齊：左上角是 CHUNK 的整數倍、相鄰兩塊剛好接上', () => {
+    const a = chunkRect(-3, 2);
+    expect(a.minX).toBe(-3 * CHUNK);
+    expect(a.minZ).toBe(2 * CHUNK);
+    expect(chunkRect(-2, 2).minX).toBe(a.maxX);
+    expect(chunkRect(-3, 3).minZ).toBe(a.maxZ);
+  });
+
+  it('範圍蓋到的塊全部列出、沒有重複，畫面中間那塊排第一', () => {
+    const view = { minX: -50, maxX: 70, minZ: -10, maxZ: 40 };
+    const list = chunksIn(view, { x: 10, z: 15 });
+    const keys = new Set(list.map((c) => `${c.cx},${c.cz}`));
+    expect(keys.size).toBe(list.length);
+    for (let x = view.minX; x < view.maxX; x += 5) for (let z = view.minZ; z < view.maxZ; z += 5) expect(keys.has(`${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`)).toBe(true);
+    expect(list[0]).toEqual({ cx: 0, cz: 0 });
+  });
+
+  it('每座聖地的腹地照它的地面種類、平台鋪石板；停車場、機場、賽道都有', () => {
+    for (const z of s.plazas) {
+      expect(w.fills.some((f) => f.poly === z.area && f.tile === GROUND_TILE[SITE_GROUND[z.kind]])).toBe(true);
+      expect(w.fills.some((f) => f.tile === PLATFORM_TILE && f.poly[0]!.x === z.box.minX && f.poly[0]!.z === z.box.minZ)).toBe(true);
+    }
+    expect(w.fills.filter((f) => f.tile === TILE.asphalt).length).toBe(s.plazas.length + s.tracks.length);
+    expect(w.strips.filter((r) => r.kind === 'race').length).toBeGreaterThan(0);
+    expect(w.strips.filter((r) => r.kind === 'runway')).toHaveLength(hw?.airport ? 1 : 0);
+  });
+
+  it('高架只取貼地的道路，爬升的匝道、橋面不畫進地面', () => {
+    const ground = hw!.ribbons.filter((r) => (r.kind === 'cross' || r.kind === 'link') && r.ys.every((y) => Math.abs(y) < 0.02));
+    const fromHw = w.strips.filter((r) => hw!.ribbons.some((h) => h.pts === r.pts));
+    expect(fromHw).toHaveLength(ground.length);
+    expect(fromHw.length).toBeGreaterThan(0);
+  });
+
+  it('只有草地的塊判斷得出來（可以共用同一張）；有路經過的塊有內容', () => {
+    const road = s.roads[0]!.pts[0]!;
+    expect(chunkHasContent(w, Math.floor(road.x / CHUNK), Math.floor(road.z / CHUNK))).toBe(true);
+    expect(chunkHasContent(w, 1000, 1000)).toBe(false);
+  });
+});

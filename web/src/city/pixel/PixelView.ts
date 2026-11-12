@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Building, CityLayout } from '../layout';
 import { AVATARS, type Avatar } from '../avatars';
 import { bakeBuildings, bakeGlow, bakeGround, type BakeArea, type BuildingSprite } from './bake';
+import { CHUNK, chunkHasContent, chunksIn, paintChunk, type WorldGround } from './world';
 import { OBLIQUE, PX, SHEET, WALK_MIN_ZOOM, ZOOMS, buildingBox, carSprite, charTile, facing, shown, snap, snapHeading, stepZoom, type Facing } from './grid';
 
 const SHEET_URL = '/sprites/kenney-rpg-urban/tilemap_packed.png';
@@ -12,6 +13,10 @@ const SHADE = 0.45; // 高架底下的人車壓暗到幾成
 const DIMMED_OPACITY = 0.3; // 篩選掉的建築
 const SEE_THROUGH = 0.35; // 擋住自己的建築變多透明（使用者選）
 const GHOST_OPACITY = 0.55; // 被建築擋住的人、車在建築上畫的剪影
+const WORLD_BAKE_PER_FRAME = 3; // 城外地面一格最多烤幾塊（一塊 512×512，烤一塊約幾毫秒；縮到最小一次要幾十塊，分幾格烤完）
+const WORLD_KEEP = 160; // 最多留幾塊；超過就丟掉最久沒用到的
+const WORLD_IDLE = 120; // 幾格沒用到才可以丟
+const WORLD_ORDER = -1; // 城外地面在城市地面（0）底下
 
 /** 2D 要畫的一個人：自己是 −1。y 是畫的腳下高度（CityScene.pixelY：地形照實、高出的壓縮）；shade 是在高架底下。 */
 export interface PixelChar { id: number; x: number; y?: number; z: number; avatar: Avatar | null; char?: number; shade?: boolean } // char：直接指定第幾個像素人物（警察）
@@ -61,6 +66,7 @@ const GHOST_ORDER = 3_000_000; // 剪影畫在所有建築上面
 export class PixelView {
   readonly scene = new THREE.Scene(); // 地面、樹、光暈（畫在 3D 世界上面、高架下面）
   readonly actors = new THREE.Scene(); // 建築、車、人、影子、懸停框（畫在高架上面）
+  readonly world = new THREE.Scene(); // 城外地面（world.ts，一塊一塊烤）：最先畫，底層 3D 的建築、山、樹畫在它上面
   // 鏡頭擺在很高的地方：飛機、直升機飛得高也還在鏡頭下面
   readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, CAM_HEIGHT * 2);
   zoom = 1;
@@ -69,7 +75,12 @@ export class PixelView {
   private sheet: HTMLImageElement | null = null;
   private ready: Promise<void>;
   private ground: THREE.Mesh | null = null;
+  groundArea: BakeArea | null = null; // 地面實際烤的範圍（素材圖載完、烤好才有）；CityScene 判斷 2D 底層要不要畫
   private glow: THREE.Mesh | null = null;
+  private worldGround: WorldGround | null = null;
+  private worldChunks = new Map<string, { mesh: THREE.Mesh; used: number }>();
+  private grassChunk: THREE.Texture | null = null; // 只有草地的塊共用這張
+  private frameNo = 0;
   private boxes: (ReturnType<typeof buildingBox> & { key: string })[] = [];
   private roads = '';
   private bakeSeq = 0;
@@ -91,6 +102,7 @@ export class PixelView {
     this.camera.up.set(0, 0, -1);
     // 斜俯視：高的東西往北畫（z − OBLIQUE × y），在鏡頭的投影裡做，地面（y = 0）不變形
     this.shear.set(1, 0, 0, 0, 0, 1, 0, 0, 0, -OBLIQUE, 1, 0, 0, 0, 0, 1);
+    this.world.background = new THREE.Color('#5fb38f'); // 城外地面還沒烤到的塊先露出草地色（同 CityScene 的 PIXEL_GRASS，改一邊要改另一邊）
     this.hover.renderOrder = sortOrder(1e6);
     this.hover.visible = false;
     this.actors.add(this.hover);
@@ -147,6 +159,74 @@ export class PixelView {
     return mesh;
   }
 
+  /** 城外地面換了（郊區、高架重算）：丟掉烤好的塊，之後照鏡頭範圍重烤；null 是不畫（底層 3D 照舊整個畫） */
+  setWorld(w: WorldGround | null) {
+    if (w === this.worldGround) return;
+    this.worldGround = w;
+    this.dropWorld();
+  }
+
+  /** 城外地面有沒有在畫（素材圖載好、有描述）：CityScene 照它決定底層 3D 要不要藏起貼地的平面 */
+  get hasWorld() {
+    return this.worldGround !== null && this.sheet !== null;
+  }
+
+  private dropWorld() {
+    for (const { mesh } of this.worldChunks.values()) this.dropChunk(mesh);
+    this.worldChunks.clear();
+  }
+
+  // 共用的草地圖不放（dispose 才放）
+  private dropChunk(mesh: THREE.Mesh) {
+    dropMesh(mesh, (mesh.material as THREE.MeshBasicMaterial).map === this.grassChunk);
+  }
+
+  // 鏡頭看得到的塊（地面 y = 0 不受斜俯視影響，照鏡頭範圍外加半塊）：已經烤好的記一下用到，沒有的每格最多烤 WORLD_BAKE_PER_FRAME 塊
+  private updateWorld(hw: number, hh: number, cx: number, cz: number, tone: number) {
+    const w = this.worldGround;
+    if (!w || !this.sheet) return;
+    this.frameNo++;
+    const pad = CHUNK / 2;
+    let baked = 0;
+    for (const { cx: x, cz: z } of chunksIn({ minX: cx - hw - pad, maxX: cx + hw + pad, minZ: cz - hh - pad, maxZ: cz + hh + pad }, { x: cx, z: cz })) {
+      const key = `${x},${z}`;
+      const have = this.worldChunks.get(key);
+      if (have) have.used = this.frameNo;
+      else {
+        // 只有草地的塊共用一張圖、幾乎不花成本，不佔每格的名額（不然縮到最小時路面要等很久才出來）
+        const content = chunkHasContent(w, x, z);
+        if (content && baked >= WORLD_BAKE_PER_FRAME) continue;
+        if (content) baked++;
+        this.worldChunks.set(key, { mesh: this.bakeChunk(w, x, z, content), used: this.frameNo });
+      }
+    }
+    if (this.worldChunks.size > WORLD_KEEP) {
+      const old = [...this.worldChunks].filter(([, c]) => c.used < this.frameNo - WORLD_IDLE).sort((a, b) => a[1].used - b[1].used);
+      for (const [key, c] of old.slice(0, this.worldChunks.size - WORLD_KEEP)) {
+        this.dropChunk(c.mesh);
+        this.worldChunks.delete(key);
+      }
+    }
+    for (const { mesh } of this.worldChunks.values()) (mesh.material as THREE.MeshBasicMaterial).color.setRGB(tone, tone, Math.min(1, tone * 1.08));
+  }
+
+  private bakeChunk(w: WorldGround, cx: number, cz: number, content: boolean) {
+    const paint = () => {
+      const c = document.createElement('canvas');
+      c.width = c.height = CHUNK * PX;
+      paintChunk(c.getContext('2d')!, this.sheet!, SHEET, w, cx, cz);
+      return pixelTexture(c);
+    };
+    let tex: THREE.Texture;
+    if (content) tex = paint();
+    else tex = this.grassChunk ??= paint(); // 只有草地：每塊長一樣（格子跟世界對齊，塊的邊長是格子的整數倍）
+    const mesh = flat(WORLD_ORDER, tex);
+    mesh.scale.set(CHUNK, 1, CHUNK);
+    mesh.position.set((cx + 0.5) * CHUNK, 0, (cz + 0.5) * CHUNK);
+    this.world.add(mesh);
+    return mesh;
+  }
+
   setDimmed(dimmed: Set<string>) {
     this.dimmed = dimmed;
   }
@@ -165,6 +245,7 @@ export class PixelView {
     mesh.scale.set(w, 1, h);
     mesh.position.set(baked.area.x + w / 2, 0, baked.area.z + h / 2);
     this[slot] = mesh;
+    if (slot === 'ground') this.groundArea = baked.area;
     this.scene.add(mesh);
   }
 
@@ -226,6 +307,7 @@ export class PixelView {
     const hh = this.size.h / 2 / k;
     const cx = snap(this.center.x, this.zoom);
     const cz = snap(this.center.z, this.zoom);
+    this.updateWorld(hw, hh, cx, cz, tone);
     this.camera.position.set(cx, CAM_HEIGHT, cz);
     this.camera.lookAt(cx, 0, cz);
     this.camera.updateMatrixWorld();
@@ -360,6 +442,9 @@ export class PixelView {
       const m = this[slot];
       if (m) dropMesh(m);
     }
+    this.dropWorld();
+    this.grassChunk?.dispose();
+    this.grassChunk = null;
     this.shadowGeo.dispose();
     this.shadowMat.dispose();
     this.hover.geometry.dispose();

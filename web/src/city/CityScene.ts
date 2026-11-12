@@ -11,6 +11,9 @@ import { grenadeLaunch, grenadePower } from './grenadeCharge';
 import { SkyBodies } from './skyBodies';
 import { PixelView, type PixelCar, type PixelChar } from './pixel/PixelView';
 import { buildingAt, pixelY } from './pixel/grid';
+import type { BakeArea } from './pixel/bake';
+import { coveredBy, fillsView } from './pixel/cover';
+import { worldGround } from './pixel/world';
 import { featherRing, valueNoise } from './outskirts';
 import { aimPoint, lob, targetAt, type AimTarget } from './pixel/aim';
 import { bambooGeometry } from './vegetation';
@@ -176,6 +179,10 @@ const ARMY_GONE_WAIT = 1; // 軍隊不見了多久才下來（變身結束；比
 const FX_LAYER = 5; // 2D 疊畫的特效（renderFx）
 const SOAK_STEP = 0.11; // 掃告示牌進溫泉：站在大姐旁邊，沿池緣每隔多少弧度一個位置（池緣半徑約 5.4，約 0.6 單位）
 const SOAK_GAP = 0.4; // 那個位置這距離內有人就換下一個
+const CITY_GROUND_PAD = 24; // 城市整片 3D 地面比城市寬深各多多少（2D 城外像素地面也照這個鋪路面色）
+const FLAT_H = 0.08; // 2D 有城外像素地面時，3D 貼地平面的判斷：外框高低差小於這個
+const FLAT_TOP = 0.15; // 而且頂端低於這個（人行道、標線、停機坪、跑道都在 0.1 以下；平台、山都高過）
+const PIXEL_SHADOW_EVERY = 500; // 2D 時 3D 陰影幾毫秒才重算一次（陰影範圍是整個世界，每格重算佔底層 draw call 的八成；2D 會動的人車都是像素圖）
 const HIGH_MIN_Y = 0.5; // 離地多高以上算高架（橋面約 1.2）
 const HIGH_LAYER = 6;
 const AIR_LAYER = 7; // 2D 最後畫的直升機、飛機（renderPixel） // 2D 畫在像素城市上面的高架、環狀線、飛機（renderPixel）
@@ -1801,6 +1808,10 @@ export class CityScene {
   // 俯視 2D 像素模式（S125）：開著時每格改畫 pixel 的 scene，3D 照常模擬只是不畫；pointerAt 是游標在畫面上的位置（2D 的「準心」）
   private pixel: PixelView | null = null;
   private pixelOn = false;
+  private pixelShadowAt = -Infinity; // 2D 上次重算陰影的時間
+  private pixelFlat: THREE.Object3D[] | null = null; // 2D 有城外像素地面時底層不畫的貼地平面（flatGround）；clearCity、dropSuburbs 清掉
+  private pixelWorldOf: Suburbs | null | undefined = undefined; // 城外像素地面照哪一份郊區算的（同一份就不重算、不重烤）
+  private pixelCovered: THREE.Object3D[] | null = null; // 2D 底層不畫的 3D 物件（被像素城市整個蓋住）；clearCity 清掉，下次 renderPixel 重算
   private pointerAt: { x: number; y: number } | null = null;
   private held: Held | null = null;
   private tracers: { line: THREE.Line; age: number }[] = [];
@@ -2713,8 +2724,8 @@ export class CityScene {
     this.clearCity();
 
     // 地面整片是道路，街區是墊高的人行道；車行地下道（S35）的坑道挖掉（一片片拼起來，不然坑道的路面被地面蓋住）
-    const gw = (layout.width + 24) / 2;
-    const gd = (layout.depth + 24) / 2;
+    const gw = (layout.width + CITY_GROUND_PAD) / 2;
+    const gd = (layout.depth + CITY_GROUND_PAD) / 2;
     const groundMat = new THREE.MeshLambertMaterial({ color: this.palette.road });
     for (const b of boxMinus({ minX: -gw, maxX: gw, minZ: -gd, maxZ: gd }, underpassesFor(layout).flatMap(trenchBoxes))) {
       const ground = new THREE.Mesh(new THREE.PlaneGeometry(b.maxX - b.minX, b.maxZ - b.minZ), groundMat.clone());
@@ -2814,6 +2825,7 @@ export class CityScene {
     this.driveBoxes.push(...siteBoxes(suburbs, 0, 'drive'));
     this.parkTrackBikes(suburbs);
     this.placeSuburbs();
+    this.syncPixelWorld(); // 郊區、高架、八卦山都換成這次的才算城外像素地面（setLayout 開頭的 rebakePixel 看到的還是上一份，審查抓到）
     this.weatherFx.setLeafSources([
       ...decorSpots(layout).filter(p => p.kind !== 'planter').map(p => ({ x: p.x, z: p.z, ground: PLATE_TOP, height: p.kind === 'tree-large' ? 1.5 : 0.85, radius: 0.25 })),
       ...suburbs.plazas.flatMap(plaza => ((plaza.decor.churchTrees ?? []) as Point[]).map(p => ({ x: p.x, z: p.z, ground: plaza.y, height: 2.5, radius: 0.7 })))
@@ -3068,6 +3080,11 @@ export class CityScene {
   setView2d(on: boolean) {
     if (on === this.pixelOn) return;
     this.pixelOn = on;
+    if (!on && this.pixel) {
+      // 切回 3D：烤好的城外地面塊（每塊 CPU、GPU 各約 1MB）放掉，下次進 2D 再烤
+      this.pixel.setWorld(null);
+      this.pixelWorldOf = undefined;
+    }
     if (on) {
       this.pixel ??= new PixelView();
       this.pixel.resize(this.container.clientWidth, this.container.clientHeight);
@@ -3090,7 +3107,9 @@ export class CityScene {
   }
 
   private rebakePixel() {
-    if (this.pixelOn && this.pixel && this.layout) void this.pixel.setCity(this.layout, this.ownerColors, this.dimmed);
+    if (!this.pixelOn || !this.pixel || !this.layout) return;
+    void this.pixel.setCity(this.layout, this.ownerColors, this.dimmed);
+    this.syncPixelWorld();
   }
 
   /** 「走進城市」：等使用者在俯瞰畫面點一處地面（還是可以拖曳旋轉找位置）。城市還沒載入時不理會。 */
@@ -6862,6 +6881,7 @@ export class CityScene {
   }
 
   private dropSuburbs() {
+    this.pixelFlat = null;
     for (const npc of this.npcs.values()) {
       npc.mixer.stopAllAction();
       npc.root.parent?.remove(npc.root);
@@ -11412,6 +11432,8 @@ export class CityScene {
   }
 
   private clearCity() {
+    this.pixelCovered = null;
+    this.pixelFlat = null;
     this.nightFx = []; // 發光件的登記跟著城市重建（舊的材質已經釋放）
     this.city.traverse((o) => {
       // InstancedMesh 的 instanceMatrix / instanceColor buffer 要靠它自己的 dispose 才會釋放
@@ -11658,54 +11680,154 @@ export class CityScene {
   private renderPixel(px: PixelView) {
     const cam = px.camera;
     const { fog, background } = this.scene;
-    this.scene.fog = null;
-    this.scene.background = PIXEL_GRASS;
-    this.skyBodies.root.visible = false;
-    this.weatherFx.group.visible = false;
-    // 天上的不投 3D 的太陽陰影：2D 另外在正下方畫圓影子（airShadows），兩個都畫會有兩個影子（使用者回報）；畫完放回去
+    const shadows = this.renderer.shadowMap.autoUpdate;
+    // 下面暫時改掉的東西（霧、天空、藏起來的物件、陰影）一律在 finally 放回：中途拋例外時城裡整片藏著、3D 陰影凍住都很難查
+    const hidden: THREE.Object3D[] = [];
     const casters: THREE.Object3D[] = [];
-    const aircraft = this.aircraftObjs().filter((a) => a.visible);
-    for (const a of aircraft) a.visible = false; // 底層（真實高度）不畫，只在 AIR 層照壓縮後的高度畫一次，不然會有兩架
-    // 已經畫成像素的人、車：底層 3D 不畫，不然城外（沒有像素地面蓋住）會 2D、3D 疊在一起（使用者回報）
-    const doubles = this.pixelDoubles().filter((o) => o.visible);
-    for (const o of doubles) o.visible = false;
-    for (const a of aircraft) a.traverse((c) => {
-      c.layers.enable(AIR_LAYER);
-      if (c.castShadow) {
-        c.castShadow = false;
-        casters.push(c);
+    const air: (readonly [THREE.Object3D, number])[] = [];
+    const layered: THREE.Object3D[] = []; // 暫時多開 HIGH／AIR 圖層的（燈、飛機）：畫完關回去，切回 3D 時不留痕跡
+    try {
+      this.scene.fog = null;
+      this.scene.background = PIXEL_GRASS;
+      this.skyBodies.root.visible = false;
+      this.weatherFx.group.visible = false;
+      // 天上的不投 3D 的太陽陰影：2D 另外在正下方畫圓影子（airShadows），兩個都畫會有兩個影子（使用者回報）
+      const aircraft = this.aircraftObjs().filter((a) => a.visible);
+      for (const a of aircraft) a.traverse((c) => {
+        c.layers.enable(AIR_LAYER);
+        layered.push(c);
+        if (c.castShadow) {
+          c.castShadow = false;
+          casters.push(c);
+        }
+      });
+      for (const l of [this.hemi, this.sun]) {
+        l.layers.enable(HIGH_LAYER); // 燈也要在這兩層，不然高架、飛機沒有光、整片黑
+        l.layers.enable(AIR_LAYER);
+        layered.push(l);
       }
-    });
-    for (const l of [this.hemi, this.sun]) {
-      l.layers.enable(HIGH_LAYER); // 燈也要在這兩層，不然高架、飛機沒有光、整片黑
-      l.layers.enable(AIR_LAYER);
+      // 陰影圖：範圍是整個世界（±130），每格重算佔底層 draw call 的八成（量過 795 次裡 666 次）；2D 每 PIXEL_SHADOW_EVERY 才在底層這次算一次，
+      // 後面同一個 scene 的幾次（高架、天上、特效）一律沿用，不然一格重算三次
+      this.renderer.shadowMap.autoUpdate = false;
+      const now = performance.now();
+      const shadowDue = now - this.pixelShadowAt >= PIXEL_SHADOW_EVERY;
+      const area = px.groundArea; // 像素地面真的烤好了才省（素材圖還沒載完、載入失敗時照舊整個畫，不然整片黑或城裡破洞）
+      // 畫面整個在像素地面裡就不畫底層（陰影要重算的那格照畫，不然高架上的影子一直停在進 2D 前那張）
+      if (area && !shadowDue && this.pixelFillsView(cam, area)) {
+        this.renderer.clear();
+      } else {
+        if (shadowDue) {
+          this.pixelShadowAt = now;
+          this.renderer.shadowMap.needsUpdate = true;
+        }
+        // 城外的像素地面（郊區第 1 段）：先畫，底層 3D 的建築、山、樹畫在它上面；貼地的平面（草地、公路、停機坪）已經換成像素，3D 那份不畫
+        const world = px.hasWorld;
+        if (world) {
+          this.renderer.render(px.world, cam);
+          this.renderer.autoClear = false;
+          this.renderer.clearDepth();
+          this.scene.background = null;
+        }
+        // 底層不畫：天上的（真實高度；AIR 層照壓縮後的高度另外畫，不然有兩架）、已經畫成像素的人車（城外會 2D、3D 疊在一起，使用者回報）、
+        // 被像素城市整個蓋住的城裡建築街道、（有城外像素地面時）貼地的平面
+        const hide = [...aircraft, ...this.pixelDoubles(), ...(area ? this.coveredMeshes(area) : []), ...(world ? this.flatGround() : [])].filter((o) => o.visible);
+        for (const o of hide) o.visible = false;
+        hidden.push(...hide);
+        this.renderer.render(this.scene, cam);
+        for (const o of hidden.splice(0)) o.visible = true;
+      }
+      this.scene.background = null;
+      this.renderer.autoClear = false;
+      this.renderer.render(px.scene, cam);
+      cam.layers.set(HIGH_LAYER);
+      this.renderer.clearDepth();
+      this.renderer.render(this.scene, cam);
+      cam.layers.set(0);
+      this.renderer.render(px.actors, cam);
+      cam.layers.set(AIR_LAYER); // 天上的最後畫：飛過大樓上面時要蓋住大樓
+      this.renderer.clearDepth();
+      // 高度照 2D 建築一樣壓縮（停在 50 層屋頂的直升機才會在畫出來的屋頂上）；畫完放回去
+      for (const o of aircraft) air.push([o, o.position.y]);
+      for (const [o, y] of air) o.position.y = this.pixelHeight(o.position, y);
+      this.renderer.render(this.scene, cam);
+      cam.layers.set(0);
+      this.renderFx(cam);
+    } finally {
+      for (const o of layered) {
+        o.layers.disable(HIGH_LAYER);
+        o.layers.disable(AIR_LAYER);
+      }
+      for (const o of hidden) o.visible = true;
+      for (const [o, y] of air) o.position.y = y;
+      for (const c of casters) c.castShadow = true;
+      cam.layers.set(0);
+      this.renderer.shadowMap.autoUpdate = shadows;
+      this.renderer.autoClear = true;
+      this.scene.fog = fog;
+      this.scene.background = background;
+      this.skyBodies.root.visible = true;
+      this.weatherFx.group.visible = true;
     }
-    this.renderer.render(this.scene, cam);
-    for (const o of doubles) o.visible = true;
-    this.scene.background = null;
-    this.renderer.autoClear = false;
-    this.renderer.render(px.scene, cam);
-    cam.layers.set(HIGH_LAYER);
-    this.renderer.clearDepth();
-    this.renderer.render(this.scene, cam);
-    cam.layers.set(0);
-    this.renderer.render(px.actors, cam);
-    cam.layers.set(AIR_LAYER); // 天上的最後畫：飛過大樓上面時要蓋住大樓
-    this.renderer.clearDepth();
-    // 高度照 2D 建築一樣壓縮（停在 50 層屋頂的直升機才會在畫出來的屋頂上）；畫完放回去
-    for (const a of aircraft) a.visible = true;
-    const air = aircraft.map((o) => [o, o.position.y] as const);
-    for (const [o, y] of air) o.position.y = this.pixelHeight(o.position, y);
-    this.renderer.render(this.scene, cam);
-    for (const [o, y] of air) o.position.y = y;
-    for (const c of casters) c.castShadow = true;
-    cam.layers.set(0);
-    this.renderFx(cam);
-    this.renderer.autoClear = true;
-    this.scene.fog = fog;
-    this.scene.background = background;
-    this.skyBodies.root.visible = true;
-    this.weatherFx.group.visible = true;
+  }
+
+  // 像素地面有沒有蓋滿畫面（地面四角投影到 NDC；鏡頭矩陣 PixelView.frame 已經更新過）：有的話 2D 底層整個不用畫
+  private pixelFillsView(cam: THREE.Camera, a: BakeArea) {
+    const v = new THREE.Vector3();
+    const corners = ([[a.x, a.z], [a.x + a.width, a.z], [a.x, a.z + a.depth], [a.x + a.width, a.z + a.depth]] as const).map(([x, z]) => {
+      v.set(x, 0, z).project(cam);
+      return { x: v.x, y: v.y };
+    });
+    return fillsView(corners);
+  }
+
+  // 有城外像素地面時底層不畫的貼地平面：city、郊區群組裡外框又扁（高低差 FLAT_H 內）又貼地（頂端 FLAT_TOP 以下）的東西——
+  // 草地、郊區公路與標線、停車場、停機坪、高架底下的地面道路、城市整片 3D 地面。山、平台、建築、樹都有高度，照畫。
+  // 清單在 clearCity、dropSuburbs 清掉，下次 2D 重算；之後才加進群組的照畫（只是多畫一點）
+  private flatGround(): THREE.Object3D[] {
+    if (this.pixelFlat) return this.pixelFlat;
+    const list: THREE.Object3D[] = [];
+    const box = new THREE.Box3();
+    for (const g of [this.city, this.suburbGroup]) {
+      if (!g) continue;
+      g.updateMatrixWorld(true);
+      g.traverse((o) => {
+        if (!(o as THREE.Mesh).geometry || (o as THREE.Sprite).isSprite) return;
+        if (box.setFromObject(o).isEmpty()) return;
+        if (box.max.y - box.min.y < FLAT_H && box.max.y < FLAT_TOP) list.push(o);
+      });
+    }
+    return (this.pixelFlat = list);
+  }
+
+  // 城外像素地面：郊區重算過（新的一份）才換，篩選、換屋頂顏色不重烤；只在 2D 時算（切回 3D 時 setView2d 丟掉）。
+  // 城市整片 3D 地面（比城市大一圈、在高架底下那圈）是路面色，像素也鋪一樣的；八卦山停車場也鋪柏油
+  private syncPixelWorld() {
+    if (!this.pixelOn || !this.pixel || this.pixelWorldOf === this.suburbs) return;
+    this.pixelWorldOf = this.suburbs;
+    const l = this.layout;
+    const base = l ? { minX: -(l.width + CITY_GROUND_PAD) / 2, maxX: (l.width + CITY_GROUND_PAD) / 2, minZ: -(l.depth + CITY_GROUND_PAD) / 2, maxZ: (l.depth + CITY_GROUND_PAD) / 2 } : null;
+    this.pixel.setWorld(this.suburbs ? worldGround(this.suburbs, this.highway, this.leisure ? [this.leisure.hill.lot] : [], base) : null);
+  }
+
+  // 2D 底層不畫的：city 群組裡外框整個落在像素地面範圍的東西（整組被蓋住就收整組、不往下收）；高架、環狀線這種一半在城外的照畫，
+  // 城裡的橫貫線在 HIGH_LAYER 那次照樣畫。清單在 clearCity 清掉；之後才加進 city 的照畫（只是少省一點）。
+  // 前提：city 群組裡會動、開得出城的只有列車（排除）——之後在 city 放會動的東西要加進 moving，不然它開到城外會不見
+  private coveredMeshes(area: BakeArea): THREE.Object3D[] {
+    if (this.pixelCovered) return this.pixelCovered;
+    const list: THREE.Object3D[] = [];
+    const moving = new Set<THREE.Object3D>([...this.trains, ...this.branchTrains].flat().map((t) => t.g));
+    const box = new THREE.Box3();
+    this.city.updateMatrixWorld(true);
+    const visit = (o: THREE.Object3D) => {
+      if (moving.has(o)) return;
+      if (!box.setFromObject(o).isEmpty() && coveredBy(box, area)) {
+        list.push(o);
+        return;
+      }
+      for (const c of o.children) visit(c);
+    };
+    for (const c of this.city.children) visit(c);
+    return (this.pixelCovered = list);
   }
 
   // 有像素版本的 3D 人、車（renderPixel 畫底層時藏起來）：車流的車、自己與別人的角色和車、居民、警察、警車
