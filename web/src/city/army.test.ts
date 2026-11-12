@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ARMY_SIZE, beamHits, blastUnits, DRIVER_TIMEOUT, driveUnit, packArmy, PARKED_JETS, parseArmy, spawnArmy, stepArmy, UNIT_KINDS, WRECK_KEEP } from './army';
+import { ARMY_SIZE, beamHits, blastUnits, DRIVER_TIMEOUT, driveUnit, packArmy, PARKED_JETS, parseArmy, spawnArmy, stepArmy, UNIT_ALT, UNIT_KINDS, WRECK_KEEP } from './army';
 
 const seq = (seed = 1) => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
 const t = { x: 0, z: 0, height: 13 };
@@ -101,5 +101,19 @@ describe('軍隊', () => {
     expect(jet.parked).toBe(false);
     expect(driveUnit(a, 3, [jet.id, 120, 20, 0, 0, 1])).toBe(true);
     expect(jet.dead).toBe(0);
+  });
+  it('從軍事基地出動（S128）：有停車位的從基地出發、地面部隊遠的時候開快一點、飛的從地面爬升；士兵照舊在外圍', () => {
+    const depot = [{ kind: 'tank' as const, x: 300, z: 0, heading: 0 }, { kind: 'heli' as const, x: 300, z: 10, heading: 0 }];
+    const a = spawnArmy(t, seq(9), [], depot);
+    const tanks = a.units.filter((u) => u.kind === 'tank');
+    expect(tanks.every((u) => u.x === 300 && u.z === 0)).toBe(true);
+    const heli = a.units.find((u) => u.kind === 'heli')!;
+    expect([heli.x, heli.y, heli.z]).toEqual([300, 0, 10]);
+    expect(a.units.filter((u) => u.kind === 'soldier').every((u) => Math.hypot(u.x - t.x, u.z - t.z) < 70)).toBe(true);
+    stepArmy(a, t, 0.5, seq(1));
+    expect(300 - tanks[0]!.x).toBeGreaterThan(2.5 * 0.5 * 2); // 照打仗速度只走 1.25
+    expect(heli.y).toBeGreaterThan(0);
+    for (let i = 0; i < 40; i++) stepArmy(a, t, 0.1, seq(i));
+    expect(heli.y).toBe(UNIT_ALT.heli);
   });
 });

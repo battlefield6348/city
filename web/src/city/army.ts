@@ -24,7 +24,7 @@ export interface Unit {
 }
 
 export const DRIVABLE: UnitKind[] = ['tank', 'missile', 'jet'];
-export const PARKED_JETS = 3; // 機場停幾架戰鬥機（全城共用，先搶先贏，開走不補）
+export const PARKED_JETS = 3; // 停幾架戰鬥機給玩家開（S128 起停在軍事基地；全城共用，先搶先贏，開走不補）
 const CLAIM_RANGE = 15; // 搶的人送的位置離那台這麼近才算（上車距離由開的人判斷；電腦開的坦克在申請送到前還在動，他看到的又是較舊的位置，網路、畫面卡的時候差很多）
 export const DRIVER_TIMEOUT = 1.5;
 
@@ -38,7 +38,9 @@ export interface Army {
   units: Unit[];
   nextId: number;
   reinforce: number; // 還要幾秒補下一個
+  depot: Stand[]; // 軍事基地停車的位置（S128）：坦克、飛彈車、直升機、戰鬥機從這裡出動、補充；沒有基地是空的
 }
+export type Stand = { kind: UnitKind; x: number; z: number; heading: number };
 
 // 每種幾個、在怪獸多遠停下來打、多快、多久開一次火
 export const ARMY_SIZE: Record<UnitKind, number> = { tank: 4, soldier: 8, missile: 2, heli: 2, jet: 2 };
@@ -52,6 +54,9 @@ const JET_TURN = 90; // 戰鬥機飛出這麼遠就掉頭再來一趟
 const JET_FIRE_RANGE = 45; // 戰鬥機在這個距離內、正朝怪獸飛時才開火
 export const WRECK_KEEP = 6; // 打爆的殘骸留幾秒
 const REINFORCE = 8; // 少了幾秒補一個
+const DEPLOY = 3; // 從基地開過來的地面部隊離停下來的距離還遠（DEPLOY_GAP 外）時，速度乘這個（基地常在一百多單位外，照打仗的速度要開一分鐘）
+const DEPLOY_GAP = 20;
+const CLIMB = 8; // 從基地起飛的直升機、戰鬥機每秒爬多高
 
 type Rand = () => number;
 type Target = { x: number; z: number; height: number };
@@ -64,10 +69,18 @@ const unitAt = (id: number, kind: UnitKind, t: Target, rand: Rand): Unit => {
   return { id, kind, x, y: UNIT_ALT[kind], z, heading: Math.atan2(t.x - x, t.z - z), cool: rand() * FIRE_EVERY[kind], dead: null, orbit: a, driver: null, parked: false, heard: 0 };
 };
 
-/** 出動：每種照 ARMY_SIZE 在怪獸外圍隨機一圈出現；stands 是機場停戰鬥機的位置（沒有機場就空的）。 */
-export function spawnArmy(t: Target, rand: Rand = Math.random, stands: { x: number; z: number; heading: number }[] = []): Army {
-  const army: Army = { units: [], nextId: 1, reinforce: REINFORCE };
-  for (const k of UNIT_KINDS) for (let i = 0; i < ARMY_SIZE[k]; i++) army.units.push(unitAt(army.nextId++, k, t, rand));
+// 第 i 個這種的：基地有這種的停車位就從那裡出發（停在地上，起飛的由 stepArmy 爬升），沒有就在怪獸外圍
+const deployAt = (army: Army, id: number, kind: UnitKind, t: Target, rand: Rand, i: number): Unit => {
+  const slots = army.depot.filter((s) => s.kind === kind);
+  const u = unitAt(id, kind, t, rand);
+  const s = slots[i % Math.max(1, slots.length)];
+  return s ? { ...u, x: s.x, z: s.z, y: 0, heading: s.heading } : u;
+};
+
+/** 出動：每種照 ARMY_SIZE；depot 是軍事基地的停車位（S128，士兵沒有、照舊在怪獸外圍出現）；stands 是停著給玩家開的戰鬥機。 */
+export function spawnArmy(t: Target, rand: Rand = Math.random, stands: { x: number; z: number; heading: number }[] = [], depot: Stand[] = []): Army {
+  const army: Army = { units: [], nextId: 1, reinforce: REINFORCE, depot };
+  for (const k of UNIT_KINDS) for (let i = 0; i < ARMY_SIZE[k]; i++) army.units.push(deployAt(army, army.nextId++, k, t, rand, i));
   for (const s of stands.slice(0, PARKED_JETS)) army.units.push({ ...unitAt(army.nextId++, 'jet', t, rand), ...s, y: 0, parked: true });
   return army;
 }
@@ -120,9 +133,11 @@ export function stepArmy(army: Army, t: Target, dt: number, rand: Rand = Math.ra
       const k = Math.min(1, dt * 1.5); // 往繞圈的位置靠（剛出現時從遠處飛過來）
       u.x += (wx - u.x) * k;
       u.z += (wz - u.z) * k;
+      u.y = Math.min(UNIT_ALT.heli, u.y + CLIMB * dt); // 從基地停機坪起飛
       u.heading = turnTo(u.heading, toward, dt * 3);
       firing = dist < r * 1.5;
     } else if (u.kind === 'jet') {
+      u.y = Math.min(UNIT_ALT.jet, u.y + CLIMB * dt);
       u.x += Math.sin(u.heading) * SPEED.jet * dt;
       u.z += Math.cos(u.heading) * SPEED.jet * dt;
       const ahead = Math.abs(Math.atan2(Math.sin(toward - u.heading), Math.cos(toward - u.heading))) < 0.5;
@@ -133,7 +148,7 @@ export function stepArmy(army: Army, t: Target, dt: number, rand: Rand = Math.ra
       u.heading = turnTo(u.heading, toward, dt * 2);
       const gap = dist - STANDOFF[u.kind];
       if (Math.abs(gap) > 1) {
-        const step = Math.sign(gap) * Math.min(Math.abs(gap), SPEED[u.kind] * dt);
+        const step = Math.sign(gap) * Math.min(Math.abs(gap), SPEED[u.kind] * (gap > DEPLOY_GAP ? DEPLOY : 1) * dt);
         u.x += Math.sin(toward) * step;
         u.z += Math.cos(toward) * step;
       }
@@ -152,7 +167,7 @@ export function stepArmy(army: Army, t: Target, dt: number, rand: Rand = Math.ra
   const missing = UNIT_KINDS.map((k) => [k, ARMY_SIZE[k] - army.units.filter((u) => u.kind === k && u.dead === null && u.driver === null && !u.parked).length] as const).sort((a, b) => b[1] - a[1])[0]!;
   if (missing[1] > 0 && (army.reinforce -= dt) <= 0) {
     army.reinforce = REINFORCE;
-    army.units.push(unitAt(army.nextId++, missing[0], t, rand));
+    army.units.push(deployAt(army, army.nextId++, missing[0], t, rand, Math.floor(rand() * 8)));
   }
   return shots;
 }

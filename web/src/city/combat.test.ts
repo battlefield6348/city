@@ -221,9 +221,10 @@ describe('小刀與手榴彈（S35）', () => {
 
 describe('parseShots（別人的火箭、手榴彈彈道，S35）', () => {
   it('收合法的，壞的跳過', () => {
-    expect(parseShots({ sh: [[0, 1, 2, 3, 4, 5, 6], [1, 0, 1, 0, 3, 1.5, 4], [2, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 99, 0, 0], [0, 1, 2]] })).toEqual([
+    expect(parseShots({ sh: [[0, 1, 2, 3, 4, 5, 6], [1, 0, 1, 0, 3, 1.5, 4], [2, 0, 0, 0, 7, 8, 9], [3, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 99, 0, 0], [0, 1, 2]] })).toEqual([
       { kind: 'rocket', from: { x: 1, y: 2, z: 3 }, to: { x: 4, y: 5, z: 6 } },
-      { kind: 'grenade', from: { x: 0, y: 1, z: 0 }, vel: { x: 3, y: 1.5, z: 4 } }
+      { kind: 'grenade', from: { x: 0, y: 1, z: 0 }, vel: { x: 3, y: 1.5, z: 4 } },
+      { kind: 'shell', from: { x: 0, y: 0, z: 0 }, to: { x: 7, y: 8, z: 9 } } // 坦克砲彈（S128）
     ]);
     expect(parseShots(null)).toEqual([]);
   });
