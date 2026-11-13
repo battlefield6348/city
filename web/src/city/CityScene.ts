@@ -52,7 +52,7 @@ import { blockers, clearDistance, grow, landingSpot, moveWithin, PLAYER_RADIUS, 
 import { cushions, door, DOOR_RANGE, helipadBuilding, landing, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
 import { grounded, HELI_SPEED, LAND_GAP, stepHeli, type HeliState } from './heli';
 import { heliKit, makeHeli, makeHelipad, type HeliKit, type HeliModel } from './heliModel';
-import { disposeParts, fitMatrix, partsObject, sliceY, splitTriangles, type ModelPart } from './kitModel';
+import { disposeParts, fitMatrix, mergeStatic, partsObject, sliceY, splitTriangles, type ModelPart } from './kitModel';
 import { boxMinus, inTrench, inUnderNode, trenchBoxes, TRENCH_LEN, UNDER_DEPTH, underpassesFor, underpassHeight, underpassWalls, type Underpass } from './underpass';
 import { RUNWAY_LENGTH, RUNWAY_U, RUNWAY_WIDTH, TAXI_U, type Airport } from './airport';
 import { PLAY } from '@/play';
@@ -6573,6 +6573,14 @@ export class CityScene {
     r.t += step;
     p.addScaledVector(lk.dir, step);
     r.obj.lookAt(p.clone().add(lk.dir));
+    // 鎖怪獸的：碰到身體就炸（身體很大，瞄的是中段，等飛到中心點會先穿進身體裡）
+    const kz = lk.key.startsWith('z') ? this.peers.get(Number(lk.key.slice(1))) : undefined;
+    if (kz?.kaiju && kaijuDistance(p, { ...kz.shown, y: this.groundAt(kz.shown, 0) }) < 0.3) {
+      const at = p.clone();
+      dropModel(this.scene, r.obj);
+      if (!r.ghost) this.explode(at);
+      return false;
+    }
     // 飛得比火箭快將近三倍，煙照四倍間隔留（同樣間隔一秒五百團）
     for (; r.puffAt + PUFF_GAP * 4 <= r.t; r.puffAt += PUFF_GAP * 4) this.addPuff(p.clone().addScaledVector(lk.dir, r.puffAt - r.t));
     if (r.t >= r.len || p.y <= this.groundAt(p, p.y)) {
@@ -8503,6 +8511,8 @@ export class CityScene {
       const size = kind === 'soldier' ? [0.2, 0.45, 0.2] : [0.9, 0.5, TANK_LENGTH];
       obj = new THREE.Mesh(new THREE.BoxGeometry(size[0], size[1], size[2]).translate(0, size[1]! / 2, 0), new THREE.MeshLambertMaterial({ color: OLIVE }));
     }
+    // 不會動的零件照材質合併（2026-11-12 效能：27 台、274 塊零件，每塊一次繪製呼叫、陰影再一次）；旋翼、起落架、砲塔、士兵骨架不動
+    if (!rig) mergeStatic(obj, [rotor, gear, turret]);
     obj.traverse((o) => (o.castShadow = o instanceof THREE.Mesh));
     this.scene.add(obj);
     return { kind, obj, rig, rotor, gear, turret, burnt: false, fallback };
@@ -12401,18 +12411,22 @@ export class CityScene {
     const list = jet ? [...this.lockTargets(false), ...this.lockTargets(true)] : bazooka ? this.lockTargets(true) : [];
     let key: string | null = null;
     const range = jet ? LOCK_RANGE : WEAPONS.rocket.range; // 使用者：不能無限距離鎖定；火箭筒照它的射程
-    if (list.length && this.pixelOn) {
-      const c = this.pixelPoint();
-      const from = jet ? r!.plane! : this.eye;
-      key = c ? lockNear(c, list, LOCK_NEAR_2D, LOCK_NEAR_2D * 1.7, this.lock.key, from, range) : null;
-    } else if (list.length) {
+    // 戰鬥機有怪獸時優先鎖怪獸（2026-11-12 使用者要求）：怪獸在範圍、準心附近就先挑它，正在鎖別的也換過去
+    const kaiju = list.filter((t) => t.key?.startsWith('z'));
+    const pick = (from: AimTarget[]) => {
+      if (!from.length) return null;
+      if (this.pixelOn) {
+        const c = this.pixelPoint();
+        return c ? lockNear(c, from, LOCK_NEAR_2D, LOCK_NEAR_2D * 1.7, this.lock.key, jet ? r!.plane! : this.eye, range) : null;
+      }
       let ray: { origin: THREE.Vector3; dir: THREE.Vector3 };
       if (jet) {
         this.raycaster.setFromCamera(SCREEN_CENTER, this.camera); // 同 rocketTarget：戰鬥機的準心在畫面正中央
         ray = { origin: this.raycaster.ray.origin, dir: this.raycaster.ray.direction };
       } else ray = this.aimRay();
-      key = pickTarget(ray.origin, ray.dir, list.flatMap((t) => (t.key ? [{ key: t.key, at: t.at }] : [])), this.lock.key, range);
-    }
+      return pickTarget(ray.origin, ray.dir, from.flatMap((t) => (t.key ? [{ key: t.key, at: t.at }] : [])), this.lock.key, range);
+    };
+    key = pick(kaiju) ?? pick(list);
     this.lock = stepLock(this.lock, key, dt);
     const at = key === null ? null : list.find((t) => t.key === key)!.at;
     if (!at) {
@@ -12454,7 +12468,7 @@ export class CityScene {
 
   // 鎖定目標背後是哪個玩家（連線編號）：走路的人、開車的人、開基地戰鬥機的人、開軍隊戰鬥機的人；不是玩家（車流、居民、警察、電腦開的）是 null
   private lockOwner(key: string): number | null {
-    if (/^[pdb]/.test(key)) return Number(key.slice(1));
+    if (/^[pdbz]/.test(key)) return Number(key.slice(1));
     if (!key.startsWith('a')) return null;
     const [owner, id] = key.slice(1).split(':').map(Number) as [number, number];
     return this.peerArmies.get(owner)?.find((u) => u.id === id)?.driver ?? null;
@@ -12481,7 +12495,16 @@ export class CityScene {
   // 鎖得到的目標（2026-11-12 使用者要求）：開戰鬥機鎖地面的人車（同 aimTargets），拿火箭筒鎖天上的戰鬥機——
   // 軍隊的（`a連線編號:單位編號`，在開的玩家那台也在裡面）與別人平常開走的基地戰鬥機（`b連線編號`）；自己開的不算
   private lockTargets(air: boolean): AimTarget[] {
-    if (!air) return this.aimTargets().filter((t) => t.kind !== 'air' && !t.wreck); // 炸爛的車不算（使用者回報還鎖得到）
+    if (!air) {
+      const list = this.aimTargets().filter((t) => t.kind !== 'air' && !t.wreck); // 炸爛的車不算（使用者回報還鎖得到）
+      // 別人變的怪獸（`z連線編號`）：瞄身體中段；戰鬥機優先鎖它（見 updateLock）
+      for (const [id, p] of this.peers) {
+        if (!p.kaiju) continue;
+        const at = { x: p.shown.x, y: this.groundAt(p.shown, 0) + KAIJU_HEIGHT * 0.55, z: p.shown.z };
+        list.push({ key: `z${id}`, at, kind: 'air', ground: this.pixelHeight(at, at.y) });
+      }
+      return list;
+    }
     const list: AimTarget[] = [];
     const jet = (key: string, p: Point, lift: number) => {
       if (lift < 0.5) return; // 停在地上的不算天上

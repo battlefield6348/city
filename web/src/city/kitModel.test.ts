@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { fitMatrix, partsObject, sliceY, splitTriangles } from './kitModel';
+import { fitMatrix, mergeStatic, partsObject, sliceY, splitTriangles } from './kitModel';
 
 const part = (geo: THREE.BufferGeometry) => ({ geo, map: null, color: new THREE.Color('#ff0000') });
 
@@ -69,5 +69,29 @@ describe('sliceY', () => {
     // uv 跟著內插：中段的 uv 不會超出原本的範圍
     const uv = parts[1]!.getAttribute('uv');
     for (let i = 0; i < uv.count; i++) expect(uv.getY(i)).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('mergeStatic', () => {
+  it('同材質的零件併成一塊、位置照舊，keep 的子樹不動', () => {
+    const red = () => new THREE.MeshLambertMaterial({ color: '#ff0000' });
+    const root = new THREE.Group();
+    root.position.set(10, 0, 0); // root 自己的位置不能烘進去
+    const a = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), red());
+    const b = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), red());
+    b.position.set(0, 2, 0);
+    const blue = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: '#0000ff' }));
+    const rotor = new THREE.Group().add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), red()));
+    root.add(a, new THREE.Group().add(b), blue, rotor);
+    expect(mergeStatic(root, [rotor])).toBe(1);
+    const meshes: THREE.Mesh[] = [];
+    root.traverse((o) => o instanceof THREE.Mesh && meshes.push(o));
+    expect(meshes).toHaveLength(3); // 紅（合併）、藍、旋翼裡那塊
+    expect(rotor.children).toHaveLength(1);
+    const merged = meshes.find((m) => m.parent === root && (m.material as THREE.MeshLambertMaterial).color.getHexString() === 'ff0000')!;
+    merged.geometry.computeBoundingBox();
+    expect(merged.geometry.boundingBox!.min.y).toBeCloseTo(-0.5);
+    expect(merged.geometry.boundingBox!.max.y).toBeCloseTo(2.5);
+    expect(merged.geometry.boundingBox!.min.x).toBeCloseTo(-0.5); // 沒有把 root 的 x 10 烘進去
   });
 });

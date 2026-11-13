@@ -1,6 +1,7 @@
 // 外部飛機模型（S41，Poly Pizza CC-BY）的共用處理：載入後先轉正、縮放、擺原點（一次），每台再各自複製幾何與材質
 // （殘骸要把顏色換成燒黑、dropModel 會釋放，不能共用）。
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /** 載入的一塊模型（CityScene 的 KitMesh 也符合）。 */
 export interface ModelPart {
@@ -105,4 +106,47 @@ export function disposeParts(parts: ModelPart[]) {
     p.geo.dispose();
     p.map?.dispose();
   }
+}
+
+/**
+ * 把 root 底下不會動的零件照材質合併成一塊（2026-11-12 效能：變身時軍隊 27 台、274 塊零件，每塊一次繪製呼叫，陰影再一次）。
+ * keep 裡的子樹（會轉、會收的旋翼、起落架、砲塔）與骨架網格不動；材質（種類、顏色、貼圖、透明、雙面）與頂點屬性都一樣的才併在一起，
+ * 合併後用第一塊的材質、其他的材質放掉。外觀與位置不變（各塊照它相對 root 的矩陣烘進頂點）。回傳合併後少了幾塊。
+ */
+export function mergeStatic(root: THREE.Object3D, keep: (THREE.Object3D | undefined)[] = []): number {
+  root.updateMatrixWorld(true);
+  const inv = root.matrixWorld.clone().invert();
+  const kept = new Set(keep.filter((k): k is THREE.Object3D => !!k));
+  const groups = new Map<string, THREE.Mesh[]>();
+  const walk = (o: THREE.Object3D) => {
+    if (kept.has(o)) return;
+    if (o instanceof THREE.Mesh && !(o instanceof THREE.SkinnedMesh) && !(o instanceof THREE.InstancedMesh) && !Array.isArray(o.material)) {
+      const m = o.material as THREE.MeshLambertMaterial;
+      const g = o.geometry;
+      const key = [m.type, m.color?.getHexString(), m.map?.uuid, m.transparent, m.opacity, m.side, m.vertexColors, !!g.index, Object.keys(g.attributes).sort().join()].join('|');
+      groups.set(key, [...(groups.get(key) ?? []), o]);
+    }
+    for (const c of o.children) walk(c);
+  };
+  walk(root);
+  let saved = 0;
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    const geos = list.map((o) => o.geometry.clone().applyMatrix4(inv.clone().multiply(o.matrixWorld)));
+    const merged = mergeGeometries(geos);
+    for (const g of geos) g.dispose();
+    if (!merged) continue; // 屬性對不上就照舊分開
+    const first = list[0]!;
+    const mesh = new THREE.Mesh(merged, first.material);
+    mesh.castShadow = first.castShadow;
+    mesh.receiveShadow = first.receiveShadow;
+    root.add(mesh);
+    for (const o of list) {
+      o.removeFromParent();
+      o.geometry.dispose();
+      if (o !== first) (o.material as THREE.Material).dispose();
+    }
+    saved += list.length - 1;
+  }
+  return saved;
 }
