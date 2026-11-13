@@ -1,5 +1,5 @@
 // 景觀咖啡廳的樣子（S133，方塊拼）：外觀照使用者給的「融入山坡的房子」——順著坡退下去的兩段平屋頂（屋頂種草、邊上一排綠籬）、
-// 埋進坡裡的部分是石砌擋土牆、露出來的是玻璃、後牆暖木色；面海整面挑高落地玻璃，外面石砌平台加玻璃欄杆、平台下石牆接回山坡。
+// 兩側與面海整面玻璃（使用者：左前右都要看得到海，側邊的牆拿掉）、後牆暖木色；面海整面挑高落地玻璃，外面石砌平台加玻璃欄杆、平台下石牆接回山坡。
 // 內裝照第一張照片：45 度一階一階往窗邊下去的木頭階梯座位（中間一條石頭小台階走道）、深色坐墊與矮桌、圓球吊燈。
 // 原點在後牆中間的門口地板，+z 往海（group 轉 heading）；x 是往海看的右手邊（cafe.ts 的 −s）。地形在整棟範圍裡挖空（leisureModel）。
 import * as THREE from 'three';
@@ -83,12 +83,6 @@ export function drawCafe(g: THREE.Group, c: Cafe, ground: (x: number, z: number)
   let deep = 0;
   for (let x = -half; x <= half + 1e-6; x += 1) deep = Math.max(deep, below(x, D + terrace) - CAFE_LOW);
   if (deep > 0) add(box(W + 0.4, deep + 0.4, 0.3, 0, LOW - (deep + 0.4) / 2, D + terrace + 0.15), stone);
-  // 兩側：門口高度以下是石砌擋土牆（埋進坡裡那段），上面是玻璃；牆頂外側一排綠籬
-  const sideLen = D + terrace;
-  for (const sx of [-1, 1]) {
-    add(box(0.3, -BOTTOM, sideLen + 0.3, sx * (half + 0.15), BOTTOM / 2, sideLen / 2), stone);
-    add(box(0.22, 0.14, sideLen, sx * (half + 0.42), 0.07 - 0.02, sideLen / 2), hedge);
-  }
   // 屋頂：後段高、前段往下退一段（中間一條高窗），都是草屋頂加木頭封邊、邊上一排綠籬
   const roof = (z0: number, z1: number, y: number) => {
     add(box(W + 0.6, 0.16, z1 - z0, 0, y + 0.08, (z0 + z1) / 2), facade);
@@ -115,10 +109,13 @@ export function drawCafe(g: THREE.Group, c: Cafe, ground: (x: number, z: number)
   pane(W, CAFE_ROOF_LOW - LOW, 0, (CAFE_ROOF_LOW + LOW) / 2, D, false);
   mullions(W, (u) => [-half + u, D], LOW, () => CAFE_ROOF_LOW);
   add(box(W, 0.1, 0.06, 0, LOW + 1.6, D), frame); // 中間一道粗橫樑
+  // 兩側也是整面玻璃，從最下面那階到屋頂（使用者：左前右都是海，側邊的牆拿掉）；階梯底下的結構擋住玻璃下半段
   for (const sx of [-1, 1]) {
-    pane(CAFE_ROOF_STEP, H, sx * half, H / 2, CAFE_ROOF_STEP / 2, true);
-    pane(D - CAFE_ROOF_STEP, CAFE_ROOF_LOW, sx * half, CAFE_ROOF_LOW / 2, (D + CAFE_ROOF_STEP) / 2, true);
-    mullions(D, (u) => [sx * half, u], 0, (u) => (u < CAFE_ROOF_STEP ? H : CAFE_ROOF_LOW));
+    pane(CAFE_ROOF_STEP, H - LOW, sx * half, (H + LOW) / 2, CAFE_ROOF_STEP / 2, true);
+    pane(D - CAFE_ROOF_STEP, CAFE_ROOF_LOW - LOW, sx * half, (CAFE_ROOF_LOW + LOW) / 2, (D + CAFE_ROOF_STEP) / 2, true);
+    mullions(D, (u) => [sx * half, u], LOW, (u) => (u < CAFE_ROOF_STEP ? H : CAFE_ROOF_LOW));
+    add(box(0.06, 0.1, D, sx * half, LOW + 1.6, D / 2), frame); // 跟面海那面同一道橫樑
+    add(box(0.3, 0.12, terrace, sx * (half + 0.15), LOW - 0.06, D + terrace / 2), stone); // 窗外平台兩側的石頭邊
   }
   // 坐墊（深灰扁圓）與矮桌：照 cafe.seats（世界座標）換到咖啡廳座標
   const o = new THREE.Object3D();

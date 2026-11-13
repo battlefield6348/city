@@ -18,6 +18,8 @@ export const CAFE = {
   terrace: 1.4, // 窗外石砌平台多深（跟最下面那階一樣高）
   wall: 0.08
 } as const;
+/** 咖啡廳前面多遠、兩側各一半這麼遠不種樹（看得到海，使用者：前面的樹擋到）。 */
+export const CAFE_VIEW = 40;
 /** 室內深（後牆到面海的玻璃）。 */
 export const CAFE_D = CAFE.entry + (CAFE.tiers - 1) * CAFE.tierD + CAFE.front;
 /** 最下面那階（窗邊、窗外平台）比門口低多少。 */
