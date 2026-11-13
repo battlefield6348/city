@@ -2056,7 +2056,8 @@ export class CityScene {
     private container: HTMLElement,
     private events: CitySceneEvents
   ) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    // 不開抗鋸齒（S135-5，使用者決定）：MSAA 每個像素畫四次，軟體繪圖量到 FPS 3.4 → 6.7，邊緣的鋸齒換得起
+    this.renderer = new THREE.WebGLRenderer({ antialias: false });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     // 正式版不逐個檢查著色器編譯錯誤：這個檢查每個材質第一次用時都要同步等編譯完成（getShaderInfoLog），載入時有幾十種材質，量到約佔載入的三成；
     // 關掉後瀏覽器可以平行編譯。開發時留著（寫錯著色器才看得到錯誤）
