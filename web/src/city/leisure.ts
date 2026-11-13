@@ -2,8 +2,8 @@ import type { Side } from './highway';
 import type { SpringBoardSpot } from './springBoard';
 import type { Box, Point } from './walk';
 import type { Plaza } from './suburbs';
-import { cafeAt, cafeFloor, type Cafe } from './cafe';
-import { mountainFor, mountainRoadDistance as roadDistance, mountainSurface, type Mountain, type MountainPoint, type MountainSuburbs, SUMMIT_Y, SUMMIT_R, ROAD_LIFT, mountainPaved } from './mountain';
+import { cafeAt, cafeCarve, cafeFloor, type Cafe } from './cafe';
+import { carveMountain, mountainFor, mountainRoadDistance as roadDistance, mountainSurface, type Mountain, type MountainPoint, type MountainSuburbs, SUMMIT_Y, SUMMIT_R, ROAD_LIFT, mountainPaved } from './mountain';
 
 export type { MountainPoint } from './mountain';
 export type LeisureKind = 'spring' | 'gossip';
@@ -52,6 +52,7 @@ export function leisureFor(bounds: Box, shrine?: Plaza, airportSide?: Side, sub?
   // 景觀咖啡廳（S133）：山頂往海那一側（海在機場順時針那一邊，同 suburbs.ts 的 addBeach）
   const sea = CW_OUT[airportSide ?? 'e'];
   const cafe = cafeAt(hill.summit, sea, (p) => mountainSurface(hill, p) ?? 0);
+  carveMountain(hill, (p) => cafeCarve(cafe, p)); // 兩側與前面的山坡削平（使用者：側邊看出去被山擋住）
   return { link, board, sites, mountain, hill, road, parking: hill.parking, cafe, bounds: {
     minX: Math.min(bounds.minX, ...all.map(b => b.minX)) - 2,
     maxX: Math.max(bounds.maxX, ...all.map(b => b.maxX)) + 2,

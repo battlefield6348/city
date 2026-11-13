@@ -446,6 +446,17 @@ export function mountainGrid(m: Mountain) {
  * 畫地形用的頂點（世界座標 xyz）與三角形索引：跟 `groundAt` 同一種切法；整個三角形都是平地（山腳外圍，< 0.03）的不畫，露出郊區草地。
  * 鏡射那一側的三角形會是順時針，這裡一律排成從上面看逆時針（法線朝上）。
  */
+/** 把地形削低到 cap 給的高度以下（cap 回 null 的地方不動）：S133 咖啡廳兩側與前面的山坡削平，畫面與走路開車同一份高度。 */
+export function carveMountain(m: Mountain, cap: (p: Point) => number | null) {
+  // 地形照 zg 快取、不同城市共用：削在複本上，不然換了機場方向後上一次削的山谷還留著
+  m.design = { ...m.design, heights: m.design.heights.slice() };
+  const { cols, rows, heights } = m.design;
+  for (let row = 0; row <= rows; row++) for (let col = 0; col <= cols; col++) {
+    const k = row * (cols + 1) + col;
+    const c = cap(m.frame.world({ x: MOUNTAIN_BOX.minX + col * CELL, z: MOUNTAIN_BOX.minZ + row * CELL }));
+    if (c !== null && heights[k]! > c) heights[k] = Math.max(0, c);
+  }
+}
 /** hole：這些地方的三角形不畫（S133 咖啡廳嵌進山坡，地形在建築範圍裡挖空），照三角形中心判斷。 */
 export function mountainMesh(m: Mountain, hole?: (p: Point) => boolean) {
   const { cols, rows, heights } = m.design;

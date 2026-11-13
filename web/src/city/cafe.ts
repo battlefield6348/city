@@ -113,6 +113,23 @@ export function cafeFloor(c: Cafe | null | undefined, p: Point): number | null {
   return c.base - tierDrop(q.f, q.s);
 }
 
+const CARVE_SLOPE = 0.22; // 削平的山坡離建築每遠 1 往上多少（緩，接回原本的坡）
+const CARVE_REACH = 30; // 削到多遠
+/**
+ * 咖啡廳兩側與前面的山坡要削到多低（使用者：側邊的山坡抹掉、要平順）：沿著座位的 45 度斜線再低一點，前面平台外繼續往下；
+ * 離建築越遠允許越高（CARVE_SLOPE），超過原本的坡就不動。後牆以後（山頂那邊）回 null。
+ */
+export function cafeCarve(c: Cafe, p: Point): number | null {
+  const q = cafeLocal(c, p);
+  const W2 = CAFE.W / 2 + 0.3;
+  const out = Math.max(0, Math.abs(q.s) - W2);
+  if (q.f < 0 || q.f > CAFE_D + CAFE.terrace + CARVE_REACH || out > CARVE_REACH) return null;
+  const run = CAFE.tiers * CAFE.tierD;
+  const end = CAFE_D + CAFE.terrace;
+  const line = q.f <= end ? c.base - CAFE_LOW * Math.min(1, Math.max(0, q.f - CAFE.entry) / run) : c.base - CAFE_LOW - (q.f - end) * 0.45;
+  return line - 0.15 + out * CARVE_SLOPE;
+}
+
 /** 離 p 最近、SEAT_REACH 內、上面沒人的坐墊；沒有回 null。 */
 export function nearSeat(c: Cafe | null | undefined, p: Point, others: Point[] = []): CafeSeat | null {
   let best: CafeSeat | null = null;

@@ -62,6 +62,12 @@ describe('景觀咖啡廳（S133）', () => {
       expect(Math.abs(c.base - ground(-0.5, 0))).toBeLessThan(0.15); // 從山頂直接走進門
       expect(ground(CAFE_D, 0)).toBeLessThan(ground(0, 0) - 1); // 真的在坡上
       expect(ground(CAFE_D + CAFE.terrace, 0)).toBeLessThan(c.base - CAFE_LOW + 1.2); // 窗外平台不會被埋得看不到海
+      // 兩側與前面的山坡削平（使用者要求）：靠玻璃那邊比最低那階還低，往外慢慢接回去、沒有斷崖；門口外面的地面不動
+      for (const sx of [-1, 1]) expect(ground(CAFE_D - 0.5, sx * (CAFE.W / 2 + 1))).toBeLessThan(c.base - CAFE_LOW + 0.3);
+      for (let f = 0; f < CAFE_D + 10; f += 1) for (let b = -(CAFE.W / 2 + 10); b <= CAFE.W / 2 + 10; b += 1) { // 建築四周削過的那一圈（再外面是原本的山，本來就有陡的地方）
+        expect(Math.abs(ground(f + 1, b) - ground(f, b)), `${f},${b}`).toBeLessThan(1.05); // 最陡跟座位一樣 45 度，沒有斷崖
+        expect(Math.abs(ground(f, b + 1) - ground(f, b)), `${f},${b}`).toBeLessThan(1.05); // 最陡跟座位一樣 45 度，沒有斷崖
+      }
       const path = cafePath(c, L.hill.summit, { x: L.hill.summit.x - c.f.x * 7, z: L.hill.summit.z - c.f.z * 7 }, L.hill.summitSlots);
       expect(Math.abs(cafeLocal(c, path[path.length - 1]!).f)).toBeLessThan(0.1);
     });
