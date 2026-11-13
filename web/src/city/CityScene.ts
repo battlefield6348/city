@@ -17,9 +17,11 @@ import { disposeGondolaKit, gondolaKit, GondolaModel, type GondolaKit } from './
 import { boardAt, BOARD_POINT, CABIN, cabinAt, cabinStep, DOOR_PASS, fenceAt, fenceOut, fromCabin, gondolaFor, openCabinAt, toCabin, type CabinPoint, type Gondola } from './gondola';
 import { mountainVehicle } from './mountainVehicles';
 import { KR, paintSubRoad } from './subRoadModel';
-import { mountainGround, mountainPaved } from './mountain';
+import { mountainGround, mountainPaved, mountainSurface } from './mountain';
 import { drawBeach, WATER_Y, type BeachView } from './beachModel';
 import { nearLounger, SAND_WIGGLE } from './beach';
+import { cafePath, nearSeat } from './cafe';
+import { drawCafe, drawCafePath } from './cafeModel';
 import { mountainLanding, mountainRoadDistance, leisureFor, canInteractLeisure, insideBox, leisureAt, leisureHeight, inSpringWater, springBlocked, SPRING, type LeisureLayout, type LeisureKind } from './leisure';
 import { LeisureModel } from './leisureModel';
 import { grenadeLaunch, grenadePower } from './grenadeCharge';
@@ -1240,7 +1242,7 @@ export interface CitySceneEvents {
 
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
-export type CarHint = 'civic' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'lying' | null;
+export type CarHint = 'civic' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -2919,6 +2921,9 @@ export class CityScene {
     const wa = this.walkArea;
     this.walkArea = { minX: Math.min(wa.minX, sb.minX, zb.minX), maxX: Math.max(wa.maxX, sb.maxX, zb.maxX), minZ: Math.min(wa.minZ, sb.minZ, zb.minZ), maxZ: Math.max(wa.maxZ, sb.maxZ, zb.maxZ) };
     this.propBoxes.push(...siteBoxes(suburbs, PLAYER_RADIUS));
+    // 景觀咖啡廳（S133）的牆：擋人、擋車（鏡頭見 updateWalkBoxes 的 camBoxes）
+    this.propBoxes.push(...grow(leisure.cafe.walls, { x: PLAYER_RADIUS, z: PLAYER_RADIUS }));
+    this.driveBoxes.push(...leisure.cafe.walls);
     this.driveBoxes.push(...siteBoxes(suburbs, 0, 'drive'));
     this.parkTrackBikes(suburbs);
     this.placeSuburbs();
@@ -3858,7 +3863,7 @@ export class CityScene {
     this.walkBoxes = [...this.buildingBoxes, ...this.propBoxes, ...parked, ...grow(this.underWalls.surface, r), ...this.baseParkedBoxes(PLAYER_RADIUS)];
     this.walkBoxesUnder = [...this.buildingBoxes, ...this.propBoxes, ...parked, ...grow(this.underWalls.under, r)];
     // 第三人稱鏡頭只被建築和停著的車拉近：路燈桿、樹幹這種細的東西也拉的話，走過去鏡頭會一直撞到背上（審查抓到）
-    this.camBoxes = [...this.buildingBoxes, ...parked, ...(this.suburbs ? siteBoxes(this.suburbs, PLAYER_RADIUS, 'camera') : []), ...this.railways.flatMap(r => r.towers)];
+    this.camBoxes = [...this.buildingBoxes, ...parked, ...(this.suburbs ? siteBoxes(this.suburbs, PLAYER_RADIUS, 'camera') : []), ...this.railways.flatMap(r => r.towers), ...(this.leisure?.cafe.walls ?? [])];
   }
 
   // F：開車時下車；走路時上最近的那台車（開著的、停著的都行），那台車離開車流
@@ -3950,7 +3955,7 @@ export class CityScene {
       const cleaning = this.cleanHint();
       const rw = this.railWalk;
       const t = rw?.kind === 'train' ? trainsAt(this.activeRail!, this.railClock())[rw.k] : null;
-      hint = this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.nearCityHall() ? 'civic' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? 'lounge' : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
+      hint = this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.nearCityHall() ? 'civic' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? (this.loungerHere()!.kind === 'lie' ? 'lounge' : 'cafe-seat') : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
     }
     if (hint === this.carHint) return;
     this.carHint = hint;
@@ -5860,16 +5865,19 @@ export class CityScene {
 
 
   // 轉向建築：角色與鏡頭（第三人稱鏡頭在角色背後）
-  // 沙灘躺椅（S132）：躺著的時候
+  // 沙灘躺椅（S132）躺著、咖啡廳坐墊（S133）坐著的時候
   private lying() {
-    return this.rite?.kind === 'lie' && !riteOver(this.rite, Date.now() / 1000);
+    return (this.rite?.kind === 'lie' || this.rite?.kind === 'cushion') && !riteOver(this.rite, Date.now() / 1000);
   }
 
   // 走路站在躺椅旁、上面沒人：可以按 E 躺下
   private loungerHere() {
     if (this.mode !== 'walk' || this.kaiju || this.flight || this.sweeping || this.driving || this.inVehicle || this.tower || this.railWalk || this.dead !== null || this.lying()) return null;
     const others = [...this.peers.values()].filter((p) => p.state.mode === 'walk').map((p) => p.shown);
-    return nearLounger(this.suburbs?.beach ?? null, this.eye, others);
+    const l = nearLounger(this.suburbs?.beach ?? null, this.eye, others);
+    if (l) return { ...l, kind: 'lie' as const };
+    const c = nearSeat(this.leisure?.cafe, this.eye, others);
+    return c && { ...c, pitch: 0, kind: 'cushion' as const };
   }
 
   /** E：躺上旁邊的躺椅、面向海（之後滑鼠看四周、移動或再按 E 起身）；已經躺著就起身。 */
@@ -5886,7 +5894,7 @@ export class CityScene {
     this.faceRite(l.heading);
     // 躺著眼睛低，平視的話海只剩地平線一條：一開始稍微往下看浪打上來的地方（之後滑鼠自己轉）
     this.camera.rotateX(-0.12);
-    this.beginRite({ kind: 'lie', at: Date.now() / 1000, seed: newSeed(), n: 1, plant: false });
+    this.beginRite({ kind: l.kind, at: Date.now() / 1000, seed: newSeed(), n: 1, plant: false });
     return true;
   }
 
@@ -7485,6 +7493,12 @@ export class CityScene {
       this.gondola = gondolaFor(this.leisure, s.roads);
       this.gondolaModel = new GondolaModel(this.gondola, this.gondolaKit);
       g.add(markScenery(this.gondolaModel.root, 'gondola'));
+      // 景觀咖啡廳（S133）與纜車山頂站走過去的步道：柱子照山的地形（不是咖啡廳地板）
+      const L = this.leisure;
+      const terrain = (x: number, z: number) => mountainSurface(L.hill, { x, z }) ?? 0;
+      drawCafe(g, L.cafe, terrain, night);
+      const top = this.gondola.stops.reduce((a, b) => (Math.hypot(b.x - L.hill.summit.x, b.z - L.hill.summit.z) < Math.hypot(a.x - L.hill.summit.x, a.z - L.hill.summit.z) ? b : a));
+      drawCafePath(g, cafePath(L.cafe, L.hill.summit, top.exit, L.hill.summitSlots), terrain, night);
     }
     this.suburbGroup = g;
     this.placeNpcs();

@@ -2,6 +2,7 @@ import type { Side } from './highway';
 import type { SpringBoardSpot } from './springBoard';
 import type { Box, Point } from './walk';
 import type { Plaza } from './suburbs';
+import { cafeAt, cafeFloor, type Cafe } from './cafe';
 import { mountainFor, mountainRoadDistance as roadDistance, mountainSurface, type Mountain, type MountainPoint, type MountainSuburbs, SUMMIT_Y, SUMMIT_R, ROAD_LIFT, mountainPaved } from './mountain';
 
 export type { MountainPoint } from './mountain';
@@ -13,8 +14,11 @@ export interface SpringLink { from: Point; to: Point; fromY: number; toY: number
  * `mountain` 是八卦山的世界外框、`hill` 是山形與山路（見 mountain.ts）；`road` 是山路中心線（世界、含高度）；
  * `parking` 山腳停車場中心（環狀線轉乘站、纜車找它）。
  */
-export interface LeisureLayout { link: SpringLink | null; board: SpringBoardSpot; sites: LeisureSite[]; bounds: Box; mountain: Box; hill: Mountain; road: MountainPoint[]; parking: Point & { heading: number } }
+export interface LeisureLayout { link: SpringLink | null; board: SpringBoardSpot; sites: LeisureSite[]; bounds: Box; mountain: Box; hill: Mountain; road: MountainPoint[]; parking: Point & { heading: number }; cafe: Cafe }
 export const LEISURE_NAMES: Record<LeisureKind, string> = { spring: '雲霧溫泉', gossip: '八卦山' };
+
+// 機場那一邊順時針轉過去那一邊往外的方向（海那邊，S132／S133）
+const CW_OUT: Record<Side, Point> = { n: { x: 1, z: 0 }, e: { x: 0, z: 1 }, s: { x: -1, z: 0 }, w: { x: 0, z: -1 } };
 
 // 山區放在機場相反側、郊區範圍外；給了郊區（sub）時山路的平面道路接到外環（見 mountain.ts 的 mountainFor）。
 export function leisureFor(bounds: Box, shrine?: Plaza, airportSide?: Side, sub?: MountainSuburbs): LeisureLayout {
@@ -45,7 +49,10 @@ export function leisureFor(bounds: Box, shrine?: Plaza, airportSide?: Side, sub?
     to: { x: spring.center.x - dx / len * 10, z: spring.center.z - dz / len * 10 },
     fromY: shrine.y + 0.018, toY: 0.12
   } : null;
-  return { link, board, sites, mountain, hill, road, parking: hill.parking, bounds: {
+  // 景觀咖啡廳（S133）：山頂往海那一側（海在機場順時針那一邊，同 suburbs.ts 的 addBeach）
+  const sea = CW_OUT[airportSide ?? 'e'];
+  const cafe = cafeAt(hill.summit, sea, (p) => mountainSurface(hill, p) ?? 0);
+  return { link, board, sites, mountain, hill, road, parking: hill.parking, cafe, bounds: {
     minX: Math.min(bounds.minX, ...all.map(b => b.minX)) - 2,
     maxX: Math.max(bounds.maxX, ...all.map(b => b.maxX)) + 2,
     minZ: Math.min(bounds.minZ, ...all.map(b => b.minZ)) - 2,
@@ -140,6 +147,9 @@ export function springLinkHeight(link: SpringLink | null | undefined, p: Point):
   return link.fromY + (link.toY - link.fromY) * along;
 }
 export function leisureHeight(layout: LeisureLayout | null, p: Point): number | null {
+  // 景觀咖啡廳（S133）的地板（一階一階往窗邊下去）蓋過山的地形
+  const cafe = cafeFloor(layout?.cafe, p);
+  if (cafe !== null) return cafe;
   // 八卦山（S122）：地形網格＋路面，跟畫出來的同一份高度
   if (layout && insideBox(layout.mountain, p)) return mountainSurface(layout.hill, p);
   const path = springLinkHeight(layout?.link, p);

@@ -227,6 +227,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   'rite-jiao': '按 E 擲筊 · 移動就停',
   'rite-mat': '按 E 跪拜三拜 · 移動就起身',
   lounge: '按 E 躺上躺椅看海',
+  'cafe-seat': '按 E 坐下看海',
   lying: '滑鼠 看四周 · 按 E 或移動就起身'
 };
 watch(carHint, (h, prev) => {

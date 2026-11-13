@@ -275,3 +275,11 @@
 - 海浪聲：場景發 `beach(near)`（沙灘內緣再往陸地 15 內），CityView 給 `sacredSound.ts` 的 `setBeachAmbient`：沒有聖地環境音時改放 `AMBIENCE.beach`（低頻雜訊照 7 秒起伏）
 - 2D：`pixel/world.ts` 的 `worldGround` 鋪沙灘（`art: 'sand'`）與海（`art: 'water'`），浪沒有動；躺椅、傘、救生員塔照 3D 畫
 - shortcut：小地圖、全螢幕地圖沒畫沙灘與海（郊區本來就沒畫）；不能游泳、海裡沒有東西
+
+## S133 八卦山景觀咖啡廳（設計見設計文件 S133）
+
+- `cafe.ts`（純函式，`cafe.test.ts`）：`CAFE` 尺寸（後牆離山頂 `from` 16、深 `D`、寬 `W`、牆高 `H`、門口平台 `entry`、`tiers` 階每階 `tierD` 深低 `drop`、門寬、門外台階 `ramp`）；`cafeAt(summit, out, ground)`：往海那側（`leisure.ts` 的 `CW_OUT`，同沙灘那一邊）、地板墊到最低那階也在地形上面（山肩往海略高），`rampY` 門外台階底；`cafeFloor`（門外台階照斜坡、門口平、一階一階往窗邊下去；`leisureHeight` 最先看它，蓋過山的地形）；`walls`（後牆門口留開、兩側與前面玻璃牆）場景併進 `propBoxes`、`driveBoxes`、`camBoxes`；`seats` 坐墊（每階前緣一排、中間兩階正中間是植栽）、`nearSeat`；`cafePath(cafe, summit, exit, slots)` 纜車山頂站出口走到門外台階下的步道折線（出口在山頂另一側就從停車格另一邊 `PATH_SIDE` 繞過來）；`cafeWorld`／`cafeLocal`
+- `cafeModel.ts`：`drawCafe(group, cafe, terrain, night)` 方塊拼：地板（門口淺木、階梯深木）、水泥底板與撐到山坡的柱子、門外台階、白色後牆與屋頂、三面玻璃（淡藍半透明一整片、白色直框每 0.9、中間一道粗橫樑）、植栽（白石與草叢）、深灰坐墊與矮桌（InstancedMesh）、16 顆圓球吊燈（白天微亮、晚上亮）；`drawCafePath` 石板步道（貼地形）加一側矮燈柱；`placeSuburbs` 在纜車算好後呼叫（柱子照 `mountainSurface`，不是咖啡廳地板）
+- 坐下：`rites.ts` 的 `cushion`（坐在那一階邊上、手放腿上、頭不低），場景 `loungerHere` 先找躺椅再找坐墊（提示 `cafe-seat`），之後同躺椅（`lieDown`、`lying`、`lieEye` 第一人稱、滑鼠轉頭、E 或移動起身）
+- `leisurePlants.ts` 的松樹與岩石避開咖啡廳與步道那一整條（咖啡廳座標 f 從山頂後面 9 到咖啡廳前面 2、左右多 2）
+- shortcut：不進 `landmarks`（怪獸拆不倒）、不擋子彈；2D 像素模式沒畫
