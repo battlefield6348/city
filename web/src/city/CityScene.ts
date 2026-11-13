@@ -1759,6 +1759,7 @@ export class CityScene {
   private shadowSun = new THREE.Vector3();
   private shadowR = 0;
   private shadowDirty = true; // 城市、郊區重建了
+  private readonly cullSphere = new THREE.Sphere();
   private hovered: string | null = null;
   private frame = 0;
   private resizeObserver: ResizeObserver;
@@ -13209,6 +13210,40 @@ export class CityScene {
     this.renderer.shadowMap.needsUpdate = true;
   }
 
+  /**
+   * 霧外面的不畫（S135-2）：走路時霧在 fog.far 就完全是天空色，整個（包圍球）都在那外面的城裡、郊區網格這格先藏起來，畫完放回——畫面不變。
+   * 量過：在城市中心走路時八卦山、松樹、園區、海這些都在霧外面，原本照畫，佔約四成三角形。
+   * 不管：視錐剔除關掉的（車、特效：包圍球不準）、海（userData.beach：自己的霧比較淡）。俯瞰（霧在 460）不做。
+   */
+  private fogCull(): THREE.Object3D[] {
+    const fog = this.scene.fog;
+    if (!(fog instanceof THREE.Fog) || this.mode !== 'walk') return [];
+    const far = fog.far;
+    const cam = this.camera.position;
+    const hidden: THREE.Object3D[] = [];
+    const sphere = this.cullSphere;
+    const visit = (o: THREE.Object3D) => {
+      if (!o.visible || o.userData.beach) return;
+      const m = o as THREE.Mesh;
+      if (m.isMesh && o.frustumCulled) {
+        const inst = o as THREE.InstancedMesh;
+        const local = inst.isInstancedMesh ? (inst.boundingSphere ?? (inst.computeBoundingSphere(), inst.boundingSphere)) : (m.geometry.boundingSphere ?? (m.geometry.computeBoundingSphere(), m.geometry.boundingSphere));
+        if (local) {
+          sphere.copy(local).applyMatrix4(o.matrixWorld);
+          if (sphere.center.distanceTo(cam) - sphere.radius > far) {
+            o.visible = false;
+            hidden.push(o);
+            return;
+          }
+        }
+      }
+      for (const c of o.children) visit(c);
+    };
+    visit(this.city);
+    if (this.suburbGroup) visit(this.suburbGroup);
+    return hidden;
+  }
+
   // 不會動、會投影子的網格加進靜態陰影那層（會動的：骨架人物、視錐剔除關掉的 InstancedMesh〔車〕、標了 userData.mover 的整組〔列車、纜車〕不加）
   private tagStatic(root: THREE.Object3D | null) {
     if (!root) return;
@@ -13411,7 +13446,12 @@ export class CityScene {
       this.blobs.mesh.visible = true;
       this.placeSun();
       this.updateBlobs();
-      this.renderer.render(this.scene, this.camera);
+      const fogged = this.fogCull();
+      try {
+        this.renderer.render(this.scene, this.camera);
+      } finally {
+        for (const o of fogged) o.visible = true;
+      }
       this.labels.render(this.scene, this.camera);
     }
     this.emitKaijuHud();
