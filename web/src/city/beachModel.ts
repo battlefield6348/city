@@ -10,6 +10,7 @@ import type { Box } from './walk';
 export const WAVE_PERIOD = 7; // 一波浪幾秒
 export const WAVE_REACH = 2.5; // 浪最多漫上沙灘多遠（約 9 公尺）
 const SEA_FAR = 2500; // 海往外鋪多遠（遠處被霧蓋掉）
+const SEA_CHUNK = 40; // 近岸細網格沿海岸每段多長（S135）
 const SEABED = 1.5; // 淺水區外海床往下多深（要比湧浪最低的波谷深很多，不然波谷時沙子從海裡透出來，使用者截圖）
 const SEABED_RUN = 6; // 從淺水區外緣斜到最深要多遠
 export const WATER_Y = 0.06 - SEA_DROP; // 海面高（淺水區的底是 −SEA_DROP，水蓋過腳踝）
@@ -254,13 +255,24 @@ export function drawBeach(g: THREE.Group, b: Beach, area: Box, night: boolean, t
   const near0 = b.shore - SHORE_WIGGLE - WAVE_REACH - 0.5;
   const near1 = b.shore + SHORE_WIGGLE + 90;
   const ds = [...steps(near0, b.shore + SHORE_WIGGLE + 16, 0.5), ...steps(b.shore + SHORE_WIGGLE + 17, near1, 2)];
-  const near = new THREE.Mesh(grid(b, steps(u0, u1, 1.5), ds, () => WATER_Y), waterMat);
+  // 近岸細網格沿海岸切成每段 SEA_CHUNK（S135 效能：原本一整片沿整條海岸、每格都畫，城市中心走路時是畫面裡最大的一塊）：
+  // 視錐外的段落 three.js 自己略過，太遠的由場景的 fogCull 照海的霧（陸地的兩倍）略過；包圍球加大 1（頂點在著色器裡抬高）
+  const near: THREE.Mesh[] = [];
+  for (let ua = u0; ua < u1; ua += SEA_CHUNK) {
+    const m = new THREE.Mesh(grid(b, steps(ua, Math.min(u1, ua + SEA_CHUNK), 1.5), ds, () => WATER_Y), waterMat);
+    m.geometry.computeBoundingSphere();
+    m.geometry.boundingSphere!.radius += 1;
+    m.userData.beach = 'sea-near';
+    near.push(m);
+  }
   const far = new THREE.Mesh(grid(b, [u0 - SEA_FAR, u0, u1, u1 + SEA_FAR], [near1, near1 + SEA_FAR], () => WATER_Y), waterMat);
   const sides = [-1, 1].map((k) => new THREE.Mesh(grid(b, k < 0 ? [u0 - SEA_FAR, u0] : [u1, u1 + SEA_FAR], [near0 + SHORE_WIGGLE, near1], () => WATER_Y), waterMat));
-  for (const w of [near, far, ...sides]) {
-    w.renderOrder = 1;
-    w.frustumCulled = false; // 頂點在著色器裡抬高，包圍球算不到
+  for (const w of [far, ...sides]) {
+    w.frustumCulled = false; // 一大片平的，包圍球一定在畫面裡
     w.userData.beach = 'sea';
+  }
+  for (const w of [...near, far, ...sides]) {
+    w.renderOrder = 1;
     g.add(w);
   }
   drawProps(g, b, night);
