@@ -38,7 +38,7 @@ let cat = null;
 let dog = null;
 let mySeat = null;
 
-const hooks = { interact: () => {}, talk: () => {} };
+const hooks = { interact: () => {}, talk: () => {}, notify: null, myConnection: null };
 export function setHooks(h) { Object.assign(hooks, h); }
 export function setPaused(v) { paused = v; if (v) keys.clear(); }
 
@@ -180,7 +180,7 @@ function standUp(npc) {
 }
 
 function updateNpc(npc, dt) {
-  if (npc.isPlayer || npc.isPet) return;
+  if (npc.isPlayer || npc.isPet || npc.isPeer) return;
   npc.timer -= dt;
   if (npc.mode === 'seated') {
     if (npc.seat) { npc.x = npc.seat.x; npc.y = npc.seat.y; }
@@ -305,27 +305,118 @@ export function pinToBoard(count) {
   setTimeout(() => celebrate('board', `+${count} 委託`), n * 220 + 200);
 }
 
-// 被指派的人看到通知：驚嘆號 → 走去布告欄看一眼 → 開心 → 回座
+// 被指派的人看到通知（S130）：對方此刻也在公會裡才播——他頭上冒驚嘆號，並請他自己的畫面讓他走去布告欄看一眼（presence 的 n）；
+// 不在公會裡回 false（只留一般的成功提示）。
 export function notifyAssignee(personId) {
-  const npc = actors.find((a) => a.personId === personId && !a.isPlayer);
+  const npc = actors.find((a) => a.isPeer && a.personId === personId);
   if (!npc) return false;
+  npc.showEmote(EMOTE.exclaim, 1.5);
+  npc.hop = 0.25;
+  hooks.notify?.(personId);
+  return true;
+}
+
+// 自己被開了委託、對方張貼時自己也在公會裡：驚嘆號 → 走去布告欄看一眼 → 開心（自己的角色，大家都看得到）
+export function answerNotice() {
+  if (!player || paused || player.path.length) return;
   const [bx, by] = INTERACTABLES.board.spot;
   const spots = [[bx - 2, by + 1], [bx + 2, by + 1], [bx - 1, by + 2], [bx + 1, by + 2], [bx + 3, by]];
   const [tx, ty] = spots[Math.floor(Math.random() * spots.length)];
-  npc.showEmote(EMOTE.exclaim, 1.5);
-  npc.hop = 0.25;
+  player.showEmote(EMOTE.exclaim, 1.5);
+  player.hop = 0.25;
   setTimeout(() => {
-    if (npc.seated) standUp(npc);
-    npc.mode = 'walking';
-    npc.walkTo(tx, ty, () => {
-      npc.dir = 'up';
-      npc.mode = 'visiting';
-      npc.timer = 4;
-      setTimeout(() => { npc.showEmote(EMOTE.happy, 2); npc.hop = 0.25; }, 1500);
+    if (paused) return;
+    leaveSeat();
+    player.walkTo(tx, ty, () => {
+      player.dir = 'up';
+      setTimeout(() => { player.showEmote(EMOTE.happy, 2); player.hop = 0.25; }, 1500);
     });
   }, 900);
+}
+
+// ---------------------------------------------------------------- 在線的人（S130-4，資料由 presence.ts 收）
+
+const peerActors = new Map(); // 連線編號 → Actor
+const PEER_SNAP = 64; // 差太多（剛進來、瞬移）直接跳過去
+
+export function upsertPeer(from, user, name, sprite, wire) {
+  let a = peerActors.get(from);
+  if (!a) {
+    a = new Actor({ x: wire.x, y: wire.y, isPeer: true, personId: user, name, sprite, speed: 90 });
+    peerActors.set(from, a);
+    actors.push(a);
+  }
+  Object.assign(a, { personId: user, name, sprite, tx: wire.x, ty: wire.y, wdir: wire.d, seatIdx: wire.s });
+  if (wire.s >= 0 && wire.s === playerSeat && from < (hooks.myConnection?.() ?? Infinity)) {
+    // 同時坐同一張：連線編號小的留著
+    leaveSeat();
+    player.showEmote(EMOTE.question, 1.5);
+  }
+}
+
+export function removePeer(from) {
+  const a = peerActors.get(from);
+  if (!a) return;
+  peerActors.delete(from);
+  actors.splice(actors.indexOf(a), 1);
+}
+
+function updatePeer(a, dt) {
+  const seat = a.seatIdx >= 0 ? SEATS[a.seatIdx] : null;
+  const tx = seat ? seat.x : a.tx, ty = seat ? seat.y : a.ty;
+  a.seated = !!seat;
+  const dx = tx - a.x, dy = ty - a.y, dist = Math.hypot(dx, dy);
+  if (dist > PEER_SNAP) { a.x = tx; a.y = ty; }
+  else if (dist > 0.5) {
+    const step = Math.min(dist, a.speed * dt);
+    a.x += (dx / dist) * step; a.y += (dy / dist) * step;
+    if (!seat) a.moving = true;
+  }
+  a.dir = seat ? 'down' : a.wdir;
+}
+
+// ---------------------------------------------------------------- 坐下（S130-4：站在空椅子旁按 S 坐下，坐著再按 S 起立）
+
+let playerSeat = null; // 坐在 SEATS 第幾張
+const SIT_REACH = 22; // 離椅子多近算旁邊（像素）
+const seatTaken = (i) => [...peerActors.values()].some((a) => a.seatIdx === i);
+
+function leaveSeat() {
+  if (playerSeat == null) return;
+  const s = SEATS[playerSeat];
+  playerSeat = null;
+  player.seated = false;
+  player.y = s.tile[1] * T + 13;
+  player.x = s.tile[0] * T + 8;
+}
+
+function trySit() {
+  if (!player) return false;
+  if (playerSeat != null) { leaveSeat(); sfx.play('blip'); return true; }
+  let best = -1, bd = SIT_REACH;
+  SEATS.forEach((s, i) => {
+    const c = tileCenter(s.tile[0], s.tile[1]);
+    const d = Math.hypot(c.x - player.x, c.y - player.y);
+    if (d < bd && !seatTaken(i)) { bd = d; best = i; }
+  });
+  if (best < 0) return false;
+  const seat = SEATS[best];
+  player.walkTo(seat.tile[0], seat.tile[1], () => {
+    if (seatTaken(best)) { player.showEmote(EMOTE.question, 1.5); return; }
+    playerSeat = best;
+    player.seated = true;
+    player.dir = 'down';
+    sfx.play('thud');
+  });
   return true;
 }
+
+/** 自己的狀態（presence 送出去的）。 */
+export function myWire() {
+  if (!player) return null;
+  return { x: Math.round(player.x), y: Math.round(player.y), d: player.dir, s: playerSeat ?? -1 };
+}
+export const seatCount = () => SEATS.length;
 
 export function celebrate(id, text) {
   const p = stationPoint(id);
@@ -390,6 +481,8 @@ const DIR_KEYS = {
 
 window.addEventListener('keydown', (e) => {
   if (paused || e.target.closest?.('input, textarea, select')) return;
+  // S 在空椅子旁是坐下、坐著是起立；不在椅子旁照舊往下走
+  if (e.code === 'KeyS' && !e.repeat && trySit()) { e.preventDefault(); return; }
   if (DIR_KEYS[e.code]) { keys.add(e.code); e.preventDefault(); }
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
@@ -707,6 +800,8 @@ function loop(ts) {
     let vx = 0, vy = 0;
     if (!paused) for (const k of keys) { const d = DIR_KEYS[k]; if (d) { vx += d[0]; vy += d[1]; } }
     for (const a of actors) a.moving = false;
+    if (playerSeat != null && (vx || vy || player.path.length)) leaveSeat(); // 坐著按方向鍵、點地板、去站點就站起來走
+    if (playerSeat != null) { const st = SEATS[playerSeat]; player.x = st.x; player.y = st.y; player.dir = 'down'; }
     if (vx || vy) {
       player.path = [];
       player.onArrive = null;
@@ -723,6 +818,7 @@ function loop(ts) {
       if (stepT > 0.3) { stepT = 0; sfx.play('step'); }
     }
     for (const a of actors) {
+      if (a.isPeer) updatePeer(a, dt);
       updateNpc(a, dt);
       a.update(dt);
       if (a.isPet) updatePet(a, dt);
@@ -777,3 +873,4 @@ export function start() {
 }
 
 export { COLS, ROWS };
+export { SEATS as SEATS_DEBUG }; // playwright 用（S130-4）

@@ -8,6 +8,8 @@ import * as game from './game';
 import * as ui from './ui';
 import * as sfx from './sfx';
 import { onDataChange } from '@/realtime';
+import { W, H } from './world';
+import { initPresence, startPresence, stopPresence, notify, myConnection } from './presence';
 
 const $ = (s) => root.querySelector(s);
 let active = false;
@@ -85,6 +87,8 @@ function onKey(e) {
   if (e.key === '?' || e.key === 'h') ui.openPanel('help');
 }
 window.addEventListener('keydown', onKey);
+// 開發時給 playwright 讀（同 CityView 的 window.__city）
+if (import.meta.env.DEV) window.__guild = { game, state };
 
 function diffNotify(before, after) {
   const prev = new Map(before.map((i) => [i.key, i]));
@@ -112,7 +116,16 @@ async function boot() {
   bindHud();
   await document.fonts.load('16px Cubic11').catch(() => {});
   await Promise.all([loadAll(), preload(CHARACTERS)]);
-  game.setHooks({ interact: (id) => game.touch(id, () => ui.openPanel(id)), talk: talkTo });
+  game.setHooks({ interact: (id) => game.touch(id, () => ui.openPanel(id)), talk: talkTo, notify, myConnection });
+  // 在線的人（S130-4）：名字照伺服器補的帳號 id 查成員名單（不信對方送的），角色照他送的城市角色
+  initPresence({
+    mine: () => (state.me ? { ...game.myWire(), a: state.me.avatar ?? null } : null),
+    upsert: (from, user, wire) => game.upsertPeer(from, user, personName(user), game.spriteOf({ id: user, avatar: wire.a }), wire),
+    remove: game.removePeer,
+    noticed: game.answerNotice,
+    myUserId: () => state.me?.id ?? null,
+    bounds: () => ({ w: W, h: H, seats: game.seatCount() }),
+  });
   game.start();
   paintFace($('#hud-avatar'), game.player.sprite);
   on('issues', updateHud);
@@ -140,6 +153,7 @@ export async function open(hooks) {
   if (!active) return;
   loading.classList.add('hidden');
   game.resume();
+  startPresence();
   // 別人改了工單（看板、Backlog、其他公會的人）跟著重抓；再加 30 秒一次保底
   offData = onDataChange(refresh, ['issues', 'sprints']);
   refreshTimer = setInterval(refresh, 30000);
@@ -156,6 +170,7 @@ export function close() {
   ui.closePanel();
   ui.closeDialog(true);
   game.pause();
+  if (booted) stopPresence();
   sfx.silence();
   offData?.();
   offData = null;

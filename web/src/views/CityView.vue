@@ -769,6 +769,8 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
     return;
   }
   if (e.type === 'left') return dropPeer(e.from);
+  // 公會的位置（S130，{guild}）是另外一則，由 guild/presence.ts 自己收
+  if (e.data && typeof e.data === 'object' && 'guild' in e.data) return;
   // 聊天是另外一則，不是狀態（交給 parsePeer 會被當成壞資料把人移掉）
   const kill = parseKill(e.data);
   if (kill) return addKill(kill, people.nameOf(e.user), false);

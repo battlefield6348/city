@@ -10,15 +10,18 @@
 - `store.ts`：資料層。`api.get/post/patch` 走網站的 `@/api/client`（目前登入者的 token 與 `X-Client-Id`，權限照後端，改了單別人的看板、Backlog 靠既有即時同步刷新）；`api.draft` 走 `draft.ts`；`state.config.llm` 第一次擬稿後才知道（null／true／false）
 - `draft.ts`（`draft.test.ts`）：布告欄擬稿。`draftActions(text, state)`：先打後端 `POST /city/guild/draft`（`api/internal/guild`，帶 `promptContext` 組好的成員、Epic、Sprint、進行中工單），回 `llm: false`（沒設定）或失敗（含 429 太頻繁）就用 `ruleParse`（原型 `server.js` 的規則解析：日期、指派、類型、優先度、點數、標籤、Sprint、Epic），兩種結果都過 `normalizeActions`（**LLM 回的內容不可信**：負責人要可指派、Epic、Sprint 要在清單裡、欄位值要合法，不是物件的動作略過）。只產生草稿，布告欄確認張貼才用工單 API 建立
 - `game.ts`：地圖、角色、鏡頭、輸入、繪製（原型照搬）。S130 改：`pause()`／`resume()`（收起來時停 `requestAnimationFrame`）、`spriteOf(user)`（城市角色 `avatarOf` 的 12 種對到 12 個像素角色 `AVATAR_SPRITE`，沒選過照帳號 id 輪流，同一人每次一樣）；`syncNpcs` 不再把全部可指派成員塞進座位當 NPC（原型做法，使用者要求拿掉），只建自己與兩隻寵物、「我的座位」固定 `SEATS[8]`；`ambientChatter`（NPC 隨機講手上的單）拿掉——場上的人都是真人
+- `presence.ts`（`presence.test.ts`）：在線的人（S130-4）。走城市既有 WebSocket 的另外一則 `{guild: {x, y, d, s, a, n?}}`（公會地圖像素座標、面向、坐第幾張椅子〔-1 站著〕、城市角色、要請誰走去布告欄的帳號），同聊天 `{chat}`，不併進 3D 行走狀態、後端只轉送不解讀；**CityView 的 `onCity` 看到 `guild` 就跳過**。`startPresence` 每 150 毫秒有變才送、沒變每秒一次心跳，`stopPresence` 送 `{guild: null}`（遊玩模式關閉時再補 `leaveCity`：城市頁不會送，伺服器會一直轉城市訊息過來）；收：`parseGuild` 驗（不可信：座標要在地圖裡、面向／椅子／角色不認得用預設、`n` 只留整數），`null`、`left`、`reset`、`STALE_AFTER` 5 秒沒消息就移掉；名字照伺服器補的帳號 id 查成員名單（不信對方送的）、角色照對方送的 `a`。`initPresence` 只註冊一次，公會收起來時也照樣更新別人
+- `game.ts` 的在線與坐下（S130-4）：別人是 `isPeer` 的 Actor（`upsertPeer`／`removePeer`，以連線編號為 key，同一人兩個分頁是兩個），`updatePeer` 每格往收到的位置靠、差超過 `PEER_SNAP` 直接跳、坐著就放到那張椅子；`updateNpc` 跳過 `isPeer`（不然會被當 NPC 自己亂走）。S（`trySit`）：坐著就起立；站在空椅子（`SEATS`，別人坐的不算）`SIT_REACH` 內就走過去坐下；都不是照舊往下走；坐著按方向鍵、點地板、去站點都會先站起來（`leaveSeat`）；同時坐同一張時連線編號小的留著。布告欄張貼後 `notifyAssignee`：對方在公會裡才冒驚嘆號並把帳號放進下一則的 `n`，對方自己的畫面 `answerNotice` 讓他的角色走去布告欄看（大家都看得到）；不在公會裡回 false、只留一般成功提示
 - `world.ts`（地圖、家具、碰撞、尋路、站點 `INTERACTABLES`、`SEATS`）、`ui.ts`（各站點視窗、布告欄、檔案室看板與詳情、會議桌、酒館〔既有八卦 API〕、對話框）、`art.ts`（素材 `/guild/assets`）、`sfx.ts`（Web Audio 合成音效與背景音樂，開關存 `iini.guild.sfx`／`iini.guild.bgm`、`silence()`）：原型照搬，改了素材路徑、說明文字、Markdown 連結只認 http(s)（站內 `/api/` 附件要帶 token，只顯示文字）
 
 ## 慣例與約束
 
+- `@ts-nocheck` 連重複宣告都不報（S130-4 加的 `standUp` 跟原型同名，`vue-tsc` 過了、Vite 轉檔失敗、公會整個打不開）：改這些檔之後要 `npm run build` 或 `npx esbuild src/guild/<檔>.ts --log-level=error` 確認
 - shortcut：原型搬過來的檔案開頭都是 `// @ts-nocheck`，還沒補型別；大改哪個檔時再補（新寫的 `main.ts` 也還是 nocheck，因為它呼叫的都是沒型別的模組）
 - 素材在 `web/public/guild/`：`assets/`（Ninja Adventure Asset Pack，CC0，`License.txt`）、`fonts/Cubic_11.woff2`（俐方體 11 號，OFL，授權檔同層）
 - 公會開著時 CityView `setPaused(true)` 加 `setCovered(true)`（城市照常模擬、不畫，不然慢的電腦公會只剩幾格；swiftshader 量到走一段路從一分鐘變幾秒）；人物、鏡頭停在原地，關掉後接著玩
 - 不能改看板、Backlog、工單頁等產品頁面與 `api/internal/issue` 等既有後端行為（需求文件明訂）；公會只是另一個呼叫既有 API 的畫面
-- playwright：公會的按鍵掛在 window，走去站點要時間（`game.touch` 先走過去才開視窗），等 `#panel-layer` 沒有 `.hidden` 再操作；沒開視窗時按 Esc 會離開公會
+- playwright：開發時 `window.__guild`（`{ game, state }`，`main.ts` 設）讀公會狀態（`page.evaluate` 裡 `import('/src/guild/game.ts')` 拿到的可能是另一份模組：HMR 後網址帶 `?t=`）；`SEATS_DEBUG` 是椅子；兩個人要各開一個 `browser.newContext()`。公會的按鍵掛在 window，走去站點要時間（`game.touch` 先走過去才開視窗），等 `#panel-layer` 沒有 `.hidden` 再操作；沒開視窗時按 Esc 會離開公會
 
 ## 與上層的關係
 
