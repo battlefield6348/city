@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { bump, carTrack, GRID_SLOTS, motoTrack, TRACK_D, TRACK_ROAD_W, TRACK_W } from './raceTrack';
+import { bump, carTrack, GRID_SLOTS, TRACK_D, TRACK_ROAD_W, TRACK_W } from './raceTrack';
 import { stepAir, type Air } from './airborne';
 import { roadDist } from './suburbs';
 
 const Q = (u: number, s: number) => ({ x: u, z: s }); // 局部座標直接當世界座標
 const S0 = 4;
 const tracks = [
-  { name: '汽車', ...carTrack(Q, S0), maxSlope: 0.35, minTop: 1.9 },
-  { name: '機車', ...motoTrack(Q, S0), maxSlope: 0.6, minTop: 1.1 }
+  { name: '汽車', ...carTrack(Q, S0), maxSlope: 0.35, minTop: 1.9 } // S134 起只剩這條（機車越野賽道拿掉了）
 ];
 
 describe('賽道（S88）', () => {
@@ -98,10 +97,6 @@ describe('賽道（S88）', () => {
       expect(track.loop.some((p) => inLot(p))).toBe(false);
     });
 
-  it('越野賽道折返的彎都有土堤、汽車賽道沒有', () => {
-    expect(tracks[0]!.track.props).toHaveLength(0);
-    expect(tracks[1]!.track.props.length).toBeGreaterThan(50);
-  });
 });
 
 // 照場景的方式（stepAir）用固定水平速度沿迴圈開一圈，記下每次騰空：從哪裡飛、在哪裡落地、最高離地多少、飛行中賽道轉了多少

@@ -76,8 +76,7 @@ describe('郊區腹地的植物', () => {
         expect(sb.roads.some((r) => r.pts.some((p) => Math.hypot(p.x - z.center.x, p.z - z.center.z) < PLAZA)), `${n} 棟：${z.kind} 沒有路`).toBe(true);
       });
       // 賽道（S88）：媽祖廟兩旁汽車、機車各一條，不壓到園區、高架、城市、機場，在郊區範圍裡
-      expect(sb.tracks.map((t) => t.kind), `${n} 棟`).toEqual(['car', 'moto']);
-      expect(overlap(sb.tracks[0]!.area, sb.tracks[1]!.area), `${n} 棟：兩條賽道重疊`).toBe(false);
+      expect(sb.tracks.map((t) => t.kind), `${n} 棟`).toEqual(['car']); // S134 起只剩一條，汽車機車共用
       for (const t of sb.tracks) {
         sb.plazas.forEach((z) => expect(overlap(t.area, z.area), `${n} 棟：賽道壓到 ${z.kind}`).toBe(false));
         expect(overlap(t.area, [{ x: inner.minX, z: inner.minZ }, { x: inner.maxX, z: inner.maxZ }]), `${n} 棟：賽道壓到高架或城市`).toBe(false);

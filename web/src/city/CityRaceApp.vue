@@ -9,7 +9,7 @@ import type { useCityRace } from './useCityRace';
 const props = defineProps<{ race: ReturnType<typeof useCityRace>; kinds: TrackKind[]; online: boolean }>();
 const tr = ref(0);
 const n = ref(3);
-const name = (k: TrackKind | undefined) => (k === 'moto' ? '越野賽道（機車）' : '汽車賽道');
+const name = (_k: TrackKind | undefined) => '賽道（汽車、機車都能跑）'; // S134 起只剩一條
 </script>
 
 <template>

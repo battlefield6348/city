@@ -14,8 +14,8 @@ const props = defineProps<{
 }>();
 
 const r = props.race;
-const trackName = (tr: number) => (props.kinds[tr] === 'moto' ? '越野賽道' : '汽車賽道');
-const ride = (tr: number) => (props.kinds[tr] === 'moto' ? '騎機車' : '開汽車'); // 越野只能機車、汽車賽道只能汽車
+const trackName = (_tr: number) => '賽道'; // S134 起只剩一條，汽車、機車都能跑
+const ride = (_tr: number) => '開汽車或騎機車';
 const time = (ms: number) => `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(1).padStart(4, '0')}`;
 const w = computed(() => r.mine.value?.w ?? null);
 const isHost = computed(() => !!r.hosting.value);

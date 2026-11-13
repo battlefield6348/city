@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { crossed, GATES, gatesOf, startLap, stepLap, type Lap } from './race';
-import { carTrack, motoTrack } from './raceTrack';
+import { carTrack } from './raceTrack';
 
 const Q = (u: number, s: number) => ({ x: u, z: s });
 
-for (const [name, make] of [['汽車', carTrack], ['機車', motoTrack]] as const) {
+for (const [name, make] of [['汽車', carTrack]] as const) {
   describe(`${name}賽道的檢查點與圈速（S88-3）`, () => {
     const { track } = make(Q, 4);
     const gates = gatesOf(track);

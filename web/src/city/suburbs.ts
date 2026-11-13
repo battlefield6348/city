@@ -15,7 +15,7 @@ import type { CityLayout } from './layout';
 import { MAZU_INTERIOR } from './mazu';
 import { SANSA_INTERIOR } from './sansa';
 import { pyramidParts } from './pyramid';
-import { carTrack, motoTrack, TRACK_D, TRACK_W, type Track } from './raceTrack';
+import { carTrack, TRACK_D, TRACK_W, type Track } from './raceTrack';
 import { BASE_D, BASE_W, baseAt, baseBoxes, onBase, type Base } from './base';
 import { beachBoxes, beachLat, beachProps, beachY, sandOf, SHALLOW_W, SHORE_WIGGLE, shoreOf, type Beach } from './beach';
 import { shrineParts } from './shrine';
@@ -340,7 +340,7 @@ export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
   }
   // 賽道（S88）：媽祖廟那一邊、媽祖廟兩旁（汽車、機車各一側）；往外推到不碰其他園區（小城市時轉角另一邊的園區會伸過來）
   const tracks: Track[] = [];
-  for (const [dir, make] of [[-1, carTrack], [1, motoTrack]] as const) {
+  for (const [dir, make] of [[-1, carTrack]] as const) { // 一條（S134：汽車機車共用，原本另一側的機車越野賽道拿掉了）
     const f = frame(OPP[airSide]);
     const lc = (f.lo + f.hi) / 2 + dir * (CAMPUS_W / 2 + TRACK_GAP + TRACK_W / 2);
     const Q = (u: number, s: number) => f.P(lc + u, f.edge + s);

@@ -283,3 +283,9 @@
 - 地形挖空：`mountain.ts` 的 `mountainMesh(m, hole)` 照三角形中心跳過，`leisureModel` 給 `insideCafe(…, 0.3)`（含兩側石牆）；`leisurePlants.ts` 的松樹與岩石避開咖啡廳到山頂那一整條，咖啡廳前面 `CAFE_VIEW` 40、兩側各 20 也不種（使用者：前面的樹擋到海）
 - 坐下：`rites.ts` 的 `cushion`（坐在那一階上、手放腿上、頭不低），場景 `loungerHere` 先找躺椅再找坐墊（提示 `cafe-seat`），之後同躺椅（`lieDown`、`lying`、`lieEye` 第一人稱、滑鼠轉頭、E 或移動起身）
 - shortcut：不進 `landmarks`（怪獸拆不倒）、不擋子彈；2D 像素模式沒畫
+
+## S134 賽道只留一條、汽車機車共用
+
+- 使用者要求只留一條、汽車機車都能用：`raceTrack.ts` 拿掉機車越野賽道（`MOTO`、桌台 `table`、連續起伏 `whoops`、`motoTrack`），`TrackKind` 只剩 `'car'`（型別留著給比賽同步與畫面）；土堤 `berms` 的程式還在（現在沒有賽道用）；`suburbsFor` 只在媽祖廟一側放一條
+- 場景：`raceAt` 不看車種（原本越野只能機車、汽車賽道只能汽車）；入口停車場 `TRACK_CARS` 2：前兩格 `updateLots` 補跑車、後兩格併進摩托車停車點（`parkTrackBikes`、建 `bikes` 時）
+- `CityRace.vue`／`CityRaceApp.vue` 的賽道名稱改成「賽道（汽車、機車都能跑）」；上面 S88 段落提到兩條賽道、越野土堤、機車停車場的描述是歷史

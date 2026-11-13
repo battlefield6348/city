@@ -90,6 +90,7 @@ import { MAX_CANDLES, nearestSeat, PEW_SEATS } from './church';
 import { flickerCandles, lightCandles, makeChurch, type ChurchModel } from './churchModel';
 import { GATES, gatesOf, startLap, stepLap, type Gate, type Lap } from './race';
 import { TRACK_ROAD_W, type TrackKind } from './raceTrack';
+const TRACK_CARS = 2; // 賽道入口停車場（S134）：前兩格停跑車（updateLots 補），後兩格是機車停車點（bikes）
 import { inPolygon, roadDist, siteToWorld, underLowDeck } from './suburbs';
 import { CAR_GAP as TRAIN_GAP, CAR_LEN as TRAIN_CAR, CARS as TRAIN_CARS, doorsOpen, FLOOR, PLAT_IN, PLAT_OUT, PLATFORM_LEN, mountainBranch, railFor, railPose, RAIL_Y, type Rail, STAIR_OUT, type Station, stationFloor, TRAIN_LEN as TRAIN_LEN_ALL, trainOver, trainsAt, TRANSFER_GAP, UNDER_Y } from './rail';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -3982,7 +3983,7 @@ export class CityScene {
   private parkTrackBikes(s: Suburbs) {
     const b = this.bikes;
     if (!b || !this.traffic) return; // 車的模型還沒載好：之後 addCars 建停車點時郊區已經在了
-    const extra = s.tracks.filter((t) => t.kind === 'moto').flatMap((t) => t.slots).filter((sp) => !b.spots.some((q) => Math.hypot(q.x - sp.x, q.z - sp.z) < 0.1));
+    const extra = s.tracks.flatMap((t) => t.slots.slice(TRACK_CARS)).filter((sp) => !b.spots.some((q) => Math.hypot(q.x - sp.x, q.z - sp.z) < 0.1));
     b.spots.push(...extra);
     const park = extra.filter((sp) => !this.bikeAt(sp));
     for (const sp of park) this.parkBike(sp);
@@ -7584,8 +7585,8 @@ export class CityScene {
   raceAt(track: number): boolean {
     const t = this.suburbs?.tracks[track];
     const d = this.driving;
-    // 越野賽道只能騎機車、汽車賽道只能開汽車（2026-11-06 使用者回報機車混進汽車比賽）
-    return !!t && !!d && !d.air?.air && (isMotorcycle(d.car.variant)) === (t.kind === 'moto') && inPolygon(t.area, d.state);
+    // S134 起只剩一條賽道，汽車、機車都能跑（原本越野只能騎機車、汽車賽道只能開汽車）
+    return !!t && !!d && !d.air?.air && inPolygon(t.area, d.state);
   }
 
   /** 開始比賽（S88-4）：開著車在那條賽道上才行；車移到第 slot 格停住，goAt（performance.now 毫秒）開跑，跑 laps 圈。 */
@@ -7995,7 +7996,7 @@ export class CityScene {
     // 聖地停車場平常停 LOT_PARKED 台、隨機車款；汽車賽道入口的停車場（S88）停滿、都是跑車（使用者：各放四台該賽道的車）
     const lots = [
       ...this.suburbs.plazas.map((z) => ({ kind: z.kind as string, slots: z.slots, lot: z.lot, parked: LOT_PARKED, variant: () => Math.floor(Math.random() * (MOTO_VARIANT + 1)) })),
-      ...this.suburbs.tracks.filter((t) => t.kind === 'car').map((t) => ({ kind: 'track-car', slots: t.slots, lot: t.lot, parked: t.slots.length, variant: () => RACE_CARS[Math.floor(Math.random() * RACE_CARS.length)]! }))
+      ...this.suburbs.tracks.map((t) => ({ kind: 'track-car', slots: t.slots.slice(0, TRACK_CARS), lot: t.lot, parked: TRACK_CARS, variant: () => RACE_CARS[Math.floor(Math.random() * RACE_CARS.length)]! }))
     ];
     if (this.leisure) {
       // 山腳、山頂各備 AE86 與 NSR；每格獨立補車，沿用多人主機同步。
@@ -12089,7 +12090,7 @@ export class CityScene {
       // 之後路網再變（停車點跟著變）就交給 refillBikes 照計時與上限補，不然每變一次就多一批（審查抓到）
       const first = !this.bikes;
       // 越野賽道入口的停車場（S88）也是摩托車停車點：一開始各停一台，被騎走照樣補
-      this.bikes = { spots: [...bikeSpots(layout), ...(this.suburbs?.tracks.filter((t) => t.kind === 'moto').flatMap((t) => t.slots) ?? [])], empty: [] };
+      this.bikes = { spots: [...bikeSpots(layout), ...(this.suburbs?.tracks.flatMap((t) => t.slots.slice(TRACK_CARS)) ?? [])], empty: [] };
       if (first) for (const spot of this.bikes.spots) this.parkBike(spot);
     }
     const cars = this.traffic.state.cars;
