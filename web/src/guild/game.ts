@@ -713,6 +713,7 @@ function render() {
   }
   drawPlaque(11 * T, 11.2 * T, '冒險者大廳', false);
   drawPlaque(23.5 * T, 23.6 * T, 'IINI 冒險者公會', false);
+  drawPlaque(15 * T, 3.4 * T, '↑ 勇者雕像園', false); // 北牆後門（S130）
   drawPlaque((DOOR[0] + 1) * T, (ROWS - 2.6) * T, '↓ 回市政大樓', false);
 
   for (const a of actors) {

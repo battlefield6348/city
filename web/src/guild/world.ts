@@ -23,7 +23,7 @@ const block = (x, y, w = 1, h = 1) => {
   for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if (solid[j + GY]) solid[j + GY][i] = true;
 };
 const unblock = (x, y) => { if (solid[y + GY]) solid[y + GY][x] = false; };
-export const BACK_DOOR = 14; // 北牆的後門（只有一格寬：兩旁是五斗櫃與木桶）
+export const BACK_DOOR = [14, 15]; // 北牆的後門（兩格寬同正門；左邊五斗櫃、右邊木箱，原本擋在門口的木桶挪到 17）
 
 // ---------------------------------------------------------------- 素材座標（單位：tile）
 
@@ -145,7 +145,7 @@ function buildFurniture() {
   place('counter', 19, 7);
   place('potionRed', 23, 6);
   place('plant', 24, 5, { solid: 1 });
-  place('barrel2', 15, 6);
+  place('barrel2', 17, 6);
   place('crate', 16, 6);
   place('swordBarrel', 26, 5, { solid: 1 });
   place('jar', 27, 6);
@@ -393,7 +393,7 @@ export function buildStatic(people = []) {
     if (!inside && !outside) block(x, y);
   }
   for (const dx of DOOR) unblock(dx, BY1);
-  for (let y = BY0; y < FY0; y++) unblock(BACK_DOOR, y);
+  for (let y = BY0; y < FY0; y++) for (const dx of BACK_DOOR) unblock(dx, y);
   { const [fx, fy, fw, fh] = INTERACTABLES.fame.rect; block(fx, fy, fw, fh); } // 石碑擋路
   for (const st of STATUES) block(st.x, st.y); // 台座擋路
   block(0, -GY, COLS, 1);
@@ -630,11 +630,11 @@ function statueCanvas(p, former) {
 // 花園地面：後門出去的石板小徑一路往北、小廣場、花叢
 function drawGarden(g) {
   for (let y = -GY + 2; y < BY0; y++) {
-    tile(g, 'floor', 0, 8, BACK_DOOR - 1, y);
-    tile(g, 'floor', 2, 8, BACK_DOOR, y);
+    tile(g, 'floor', 0, 8, BACK_DOOR[0], y);
+    tile(g, 'floor', 2, 8, BACK_DOOR[1], y);
   }
   for (let y = -GY + 2; y < 0; y++) for (let x = 1; x < COLS - 1; x++) {
-    if (x >= BACK_DOOR - 1 && x <= BACK_DOOR + 2) continue;
+    if (x >= BACK_DOOR[0] - 1 && x <= BACK_DOOR[1] + 1) continue;
     if (STATUES.some((st) => st.x === x && (st.y === y || st.y - 1 === y))) continue;
     const h = hashStr(`gf${x},${y}`) % 100;
     if (h < 7) region(g, 'nature', [1, 3, 6][h % 3], 11, 1, 1, x, y); // 小花
@@ -653,12 +653,35 @@ function drawStele(g) {
   for (let r = 0; r < 4; r++) g.fillRect(x + 6, y + 1 + r * 3, w - 12 - (r % 2) * 6, 1); // 刻字
 }
 
-// 北牆後門：牆上開一格、門框
+// 北牆後門（S130）：兩格寬的門洞，木頭門框（兩側門柱、上面橫樑）、門檻石、門內一塊門墊；使用者回報一格寬直接挖穿像硬鑿出來的
 function drawBackDoor(g) {
-  for (let y = BY0; y < FY0; y++) tile(g, 'ifloor', 1, 13, BACK_DOOR, y);
-  g.fillStyle = '#3e2219';
-  g.fillRect(BACK_DOOR * T - 2, BY0 * T, 2, (FY0 - BY0) * T);
-  g.fillRect((BACK_DOOR + 1) * T, BY0 * T, 2, (FY0 - BY0) * T);
-  g.fillStyle = '#a8673d';
-  g.fillRect(BACK_DOOR * T - 2, BY0 * T, T + 4, 2);
+  const [d0, d1] = BACK_DOOR;
+  const x0 = d0 * T, x1 = (d1 + 1) * T, y0 = BY0 * T, y1 = FY0 * T;
+  for (let y = BY0; y < FY0; y++) for (let x = d0; x <= d1; x++) {
+    const [sx, sy] = STONE[hashStr(`bd${x},${y}`) % STONE.length];
+    tile(g, 'ifloor', sx, sy, x, y);
+  }
+  const px = (c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+  // 門洞兩側往裡的陰影（牆的厚度）
+  px('rgba(40,20,10,0.35)', x0, y0, 3, y1 - y0);
+  px('rgba(40,20,10,0.35)', x1 - 3, y0, 3, y1 - y0);
+  // 門柱
+  for (const x of [x0 - 4, x1]) {
+    px('#3e2219', x, y0, 4, y1 - y0);
+    px('#8f563b', x + 1, y0, 2, y1 - y0);
+    px('#b06c42', x + 1, y0, 1, y1 - y0);
+  }
+  // 橫樑（在牆面上緣）與兩端的鉚釘
+  const by = (BY0 + 1) * T - 3;
+  px('#3e2219', x0 - 6, by, x1 - x0 + 12, 6);
+  px('#a2603a', x0 - 5, by + 1, x1 - x0 + 10, 3);
+  px('#d6995f', x0 - 5, by + 1, x1 - x0 + 10, 1);
+  px('#e0b050', x0 - 3, by + 2, 2, 2);
+  px('#e0b050', x1 + 1, by + 2, 2, 2);
+  // 門檻石
+  px('#8a8a80', x0, y1 - 2, x1 - x0, 2);
+  // 門墊
+  px('#7a4530', x0 + 3, y1 + 2, x1 - x0 - 6, 10);
+  px('#b0524a', x0 + 5, y1 + 4, x1 - x0 - 10, 6);
+  px('#e0b050', x0 + 5, y1 + 6, x1 - x0 - 10, 1);
 }
