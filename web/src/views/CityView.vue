@@ -453,6 +453,15 @@ function closeGuild() {
   guildOpen.value = false;
   civicOpen.value = true; // 公會裡 Esc 回到市政大樓選單
 }
+// 公會的程式第一次打開才載（8-bit 畫面掛在 body 底下、自己收按鍵，見 guild/main.ts）
+let guildMod: typeof import('@/guild/main') | null = null;
+watch(guildOpen, async (open) => {
+  scene.value?.setCovered(open);
+  if (!open) return guildMod?.close();
+  guildMod ??= await import('@/guild/main');
+  if (guildOpen.value) await guildMod.open({ exit: closeGuild });
+});
+onBeforeUnmount(() => guildMod?.close());
 const springBoardOpen = ref(false);
 const springScanning = ref(false);
 const springCloseup = ref(false);

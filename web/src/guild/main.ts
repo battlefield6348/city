@@ -1,0 +1,163 @@
+// @ts-nocheck — shortcut: 原型 main.js 改寫（S130），還沒補型別
+// 冒險者公會的進出點（S130）：CityView 從市政大樓選單打開（open）、公會裡 Esc 或🚪回選單（hooks.exit）。
+// 原型的標題畫面拿掉；第一次打開才載資料、建地圖，之後再開只重新抓工單、接著跑。
+import { root } from './dom';
+import { state, loadAll, refreshIssues, on, personName, STATUS_LABEL } from './store';
+import { preload, paintFace, CHARACTERS, EMOTE } from './art';
+import * as game from './game';
+import * as ui from './ui';
+import * as sfx from './sfx';
+import { onDataChange } from '@/realtime';
+
+const $ = (s) => root.querySelector(s);
+let active = false;
+let booted = null; // 第一次載入的 promise
+let exitHook = () => {};
+let offData = null;
+let refreshTimer = null;
+
+function updateHud() {
+  const me = state.me;
+  $('#hud-name').textContent = `${me.display_name}`;
+  const sp = state.activeSprint, st = state.sprintStats;
+  const mine = state.issues.filter((i) => i.assignee_id === me.id && i.status !== 'done').length;
+  $('#hud-sprint').textContent = sp ? `${sp.name} · 剩 ${st?.daysLeft ?? '?'} 天 · 手上 ${mine} 張` : '目前沒有進行中的 Sprint';
+  $('#hud-exp').style.width = `${Math.round((st?.ratio || 0) * 100)}%`;
+  $('#hud-exp-text').textContent = st ? `Sprint ${st.done}/${st.total} 點` : 'Sprint';
+}
+
+// 點到在線的人：看他手上的任務、開一張委託給他（不在公會裡的人不會出現，點不到）
+function talkTo(npc) {
+  sfx.play('select');
+  if (npc.isPet) return;
+  const mine = state.issues.filter((i) => i.assignee_id === npc.personId && i.status !== 'done');
+  const doing = mine.filter((i) => i.status === 'in_progress');
+  const review = mine.filter((i) => i.status === 'in_review');
+  const lines = [];
+  if (doing.length) lines.push(`正在做：${doing.slice(0, 2).map((i) => `${i.key}「${i.summary}」`).join('、')}${doing.length > 2 ? ` 等 ${doing.length} 張` : ''}`);
+  if (review.length) lines.push(`送驗中：${review.map((i) => i.key).join('、')}`);
+  lines.push(mine.length ? `這期手上還有 ${mine.length} 張。` : '這期的任務都完成了。');
+  ui.showDialog(npc.name, lines.join('\n'), [
+    { label: '📋 看他的任務', fn: () => ui.openPanel('manage', { assignee: String(npc.personId) }) },
+    { label: '📜 開一張委託給他', fn: () => game.touch('board', () => ui.openPanel('board', { prefill: `請 ${npc.name} ` })) },
+    ...(review.length ? [{ label: '🔖 去驗收台看看', fn: () => go('review') }] : []),
+    { label: '👋 先這樣', fn: () => game.npcEmote(npc.personId, EMOTE.smile) },
+  ], npc.sprite);
+}
+
+function go(id) {
+  if (!active || !state.me) return;
+  if (ui.isOpen()) ui.closePanel();
+  sfx.play('select');
+  game.touch(id, () => ui.openPanel(id));
+}
+
+function bindHud() {
+  root.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => go(b.dataset.go)));
+  const sfxBtn = $('#btn-sfx'), bgmBtn = $('#btn-bgm');
+  sfxBtn.classList.toggle('off', !sfx.isSfxOn());
+  bgmBtn.classList.toggle('off', !sfx.isBgmOn());
+  sfxBtn.addEventListener('click', () => sfxBtn.classList.toggle('off', !sfx.toggleSfx()));
+  bgmBtn.addEventListener('click', () => bgmBtn.classList.toggle('off', !sfx.toggleBgm()));
+  $('#btn-help').addEventListener('click', () => ui.openPanel('help'));
+  $('#btn-exit').addEventListener('click', () => exitHook());
+}
+
+// 公會開著時才收按鍵（掛在 window 的 capture，城市自己的按鍵處理在城市暫停時本來就不動）
+function onKey(e) {
+  if (!active) return;
+  if (ui.dialogKey(e)) { e.preventDefault(); return; }
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    if (ui.isOpen()) ui.closePanel(); else exitHook(); // 沒有視窗時 Esc 回市政大樓選單
+    return;
+  }
+  if (e.target.closest?.('input, textarea, select')) return;
+  if (!state.me) return;
+  const map = { 1: 'board', 2: 'manage', 3: 'sprint', 4: 'pantry', 5: 'desk', 6: 'review', 7: 'vault' };
+  if (map[e.key]) { go(map[e.key]); return; }
+  if (ui.isOpen()) return;
+  if (['e', 'E', ' ', 'Enter'].includes(e.key)) {
+    e.preventDefault();
+    if (!game.interactNearby()) game.playerEmote(EMOTE.question);
+    return;
+  }
+  if (e.key === '?' || e.key === 'h') ui.openPanel('help');
+}
+window.addEventListener('keydown', onKey);
+
+function diffNotify(before, after) {
+  const prev = new Map(before.map((i) => [i.key, i]));
+  for (const i of after) {
+    const p = prev.get(i.key);
+    if (!p) { ui.toast(`📜 新委託 ${i.key}：${i.summary.slice(0, 24)}`); continue; }
+    if (p.status !== i.status) {
+      if (i.assignee_id) game.npcSay(i.assignee_id, `${i.key} → ${STATUS_LABEL[i.status]}`, 5);
+      if (i.status === 'done') ui.toast(`🏆 ${personName(i.assignee_id)} 完成了 ${i.key}`, 'gold');
+    }
+  }
+}
+
+async function refresh() {
+  if (!active || !state.me) return;
+  const before = state.issues;
+  try {
+    await refreshIssues();
+    game.syncNpcs();
+    diffNotify(before, state.issues);
+  } catch { /* 下次再試 */ }
+}
+
+async function boot() {
+  bindHud();
+  await document.fonts.load('16px Cubic11').catch(() => {});
+  await Promise.all([loadAll(), preload(CHARACTERS)]);
+  game.setHooks({ interact: (id) => game.touch(id, () => ui.openPanel(id)), talk: talkTo });
+  game.start();
+  paintFace($('#hud-avatar'), game.player.sprite);
+  on('issues', updateHud);
+  updateHud();
+}
+
+/** 打開公會（S130）。hooks.exit：公會裡要離開時呼叫（CityView 收起公會、回到市政大樓選單）。 */
+export async function open(hooks) {
+  exitHook = hooks.exit;
+  active = true;
+  root.style.display = '';
+  const loading = $('#guild-loading');
+  loading.classList.remove('err');
+  loading.classList.toggle('hidden', !!state.me);
+  sfx.unlock();
+  try {
+    if (!booted) booted = boot();
+    await booted;
+  } catch (e) {
+    booted = null; // 下次打開再試
+    loading.textContent = `進不了公會：${e.message}（Esc 回市政大樓）`;
+    loading.classList.add('err');
+    return;
+  }
+  if (!active) return;
+  loading.classList.add('hidden');
+  game.resume();
+  // 別人改了工單（看板、Backlog、其他公會的人）跟著重抓；再加 30 秒一次保底
+  offData = onDataChange(refresh, ['issues', 'sprints']);
+  refreshTimer = setInterval(refresh, 30000);
+  void refresh();
+  game.playerEmote(EMOTE.happy);
+  const review = state.issues.filter((i) => i.reporter_id === state.me.id && i.status === 'in_review');
+  if (review.length) setTimeout(() => ui.toast(`🔖 驗收台上有 ${review.length} 張你開的單`, 'gold'), 1200);
+}
+
+/** 收起公會：停掉畫面與背景音樂（之後 open 從原位接著跑）。 */
+export function close() {
+  active = false;
+  root.style.display = 'none';
+  ui.closePanel();
+  ui.closeDialog(true);
+  game.pause();
+  sfx.silence();
+  offData?.();
+  offData = null;
+  clearInterval(refreshTimer);
+}

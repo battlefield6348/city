@@ -1,0 +1,276 @@
+/* 冒險者公會（S130）：原型 forInterview/iini-pixel-office 的 style.css，選擇器全部限定在 #guild-root 裡（不然 .panel、.tag、.hidden 會污染整個網站） */
+@font-face {
+  font-family: 'Cubic11';
+  src: url('/guild/fonts/Cubic_11.woff2') format('woff2');
+  font-display: block;
+}
+
+#guild-root {
+  --ink: #2a1810;
+  --wood: #5a3426;
+  --wood-2: #7a4530;
+  --wood-3: #a8673d;
+  --paper: #f6e7c4;
+  --paper-2: #ead39f;
+  --paper-ink: #3e2219;
+  --line: #fff3d6;
+  --gold: #ffcd4b;
+  --red: #c8443c;
+  --green: #4f9a4a;
+  --blue: #4a7fc4;
+  --muted: #d9b98a;
+}
+
+#guild-root, #guild-root * { box-sizing: border-box; margin: 0; padding: 0; }
+#guild-root { width: 100%; height: 100%; overflow: hidden; background: var(--ink); }
+#guild-root {
+  font-family: 'Cubic11', 'Microsoft JhengHei', monospace;
+  font-size: 16px;
+  color: var(--line);
+  -webkit-font-smoothing: none;
+  image-rendering: pixelated;
+}
+#guild-root button, #guild-root input, #guild-root select, #guild-root textarea { font-family: inherit; font-size: inherit; color: inherit; }
+#guild-root .hidden { display: none !important; }
+#guild-root .muted { color: var(--muted); }
+#guild-root .gold { color: var(--gold); }
+#guild-root a { color: #3a6fc4; }
+
+#guild-root { position: fixed; inset: 0; }
+#guild-root #game { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; cursor: pointer; }
+
+/* ---------- 像素外框：深色描邊 + 亮/暗內邊 ---------- */
+#guild-root .hud-box, #guild-root .panel, #guild-root .px-btn, #guild-root .toast {
+  box-shadow:
+    0 -4px 0 0 var(--ink), 0 4px 0 0 var(--ink), -4px 0 0 0 var(--ink), 4px 0 0 0 var(--ink),
+    inset 0 -4px 0 0 rgba(0,0,0,.28), inset 0 4px 0 0 rgba(255,255,255,.14);
+}
+
+#guild-root .px-btn {
+  background: var(--wood-2);
+  border: none;
+  padding: 8px 14px;
+  cursor: pointer;
+  color: var(--line);
+  white-space: nowrap;
+  margin: 4px;
+}
+#guild-root .px-btn:hover { background: var(--wood-3); color: #fff; }
+#guild-root .px-btn:active { transform: translateY(2px); }
+#guild-root .px-btn.gold { background: var(--gold); color: var(--ink); }
+#guild-root .px-btn.gold:hover { background: #ffe08a; }
+#guild-root .px-btn.green { background: var(--green); }
+#guild-root .px-btn.green:hover { background: #5fb35a; }
+#guild-root .px-btn.red { background: #9a3a32; }
+#guild-root .px-btn.small { padding: 4px 8px; font-size: 13px; margin: 2px; }
+#guild-root .px-btn:disabled { opacity: .55; cursor: wait; }
+#guild-root .px-btn.icon { width: 44px; height: 44px; padding: 0; font-size: 20px; }
+#guild-root .px-btn.off { opacity: .45; }
+
+/* ---------- HUD ---------- */
+#guild-root .hud-box { position: absolute; background: rgba(74, 42, 28, .94); }
+#guild-root #hud-top-left { top: 16px; left: 16px; padding: 10px 14px; }
+#guild-root .hud-player { display: flex; gap: 12px; align-items: center; }
+#guild-root #hud-avatar { width: 64px; height: 64px; image-rendering: pixelated; background: var(--paper-2); box-shadow: 0 0 0 3px var(--ink); }
+#guild-root .hud-name { color: var(--gold); font-size: 18px; }
+#guild-root .hud-sprint { font-size: 13px; color: var(--muted); margin: 3px 0 6px; }
+#guild-root .exp-bar { position: relative; width: 210px; height: 16px; background: var(--ink); box-shadow: 0 0 0 2px var(--wood-3); }
+#guild-root .exp-fill { height: 100%; width: 0; background: repeating-linear-gradient(90deg, #6cc04a 0 6px, #58a83c 6px 8px); transition: width .6s steps(12); }
+#guild-root #hud-exp-text { position: absolute; inset: 0; font-size: 12px; line-height: 16px; text-align: center; color: #fff; text-shadow: 1px 1px 0 var(--ink); }
+
+#guild-root #hud-top-right { position: absolute; top: 16px; right: 16px; display: flex; gap: 6px; }
+#guild-root #hud-bottom { left: 50%; bottom: 18px; transform: translateX(-50%); padding: 6px 8px; display: flex; gap: 2px; }
+#guild-root .px-btn.action { font-size: 14px; padding: 8px 11px; }
+#guild-root .key { display: inline-block; background: var(--ink); color: var(--gold); padding: 0 5px; margin-right: 6px; font-size: 12px; }
+#guild-root #minimap { right: 16px; bottom: 18px; width: 176px; height: 128px; image-rendering: pixelated; }
+
+/* ---------- toasts ---------- */
+#guild-root #toasts { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 10px; align-items: center; pointer-events: none; z-index: 40; }
+#guild-root .toast { background: var(--wood); padding: 8px 16px; animation: g-toast-in .25s steps(4); max-width: 560px; }
+#guild-root .toast.ok { background: #3c6e34; }
+#guild-root .toast.err { background: #7a2a24; }
+#guild-root .toast.gold { background: var(--gold); color: var(--ink); }
+@keyframes g-toast-in { from { transform: translateY(-20px); opacity: 0; } }
+
+/* ---------- 對話框（羊皮紙 + 頭像） ---------- */
+#guild-root #dialog {
+  position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%);
+  width: min(780px, 92vw); min-height: 128px; background: var(--paper); color: var(--paper-ink);
+  padding: 16px 20px 14px; z-index: 30; display: flex; gap: 16px; align-items: flex-start;
+  box-shadow: 0 0 0 4px var(--wood), 0 0 0 8px var(--ink), inset 0 -4px 0 0 var(--paper-2);
+}
+#guild-root #dialog-face { width: 96px; height: 96px; image-rendering: pixelated; flex: none; background: var(--paper-2); box-shadow: 0 0 0 4px var(--wood), 0 0 0 6px var(--ink); margin: 4px; }
+#guild-root .dialog-main { flex: 1; min-width: 0; }
+#guild-root .dialog-name { display: inline-block; background: var(--wood); color: var(--gold); padding: 2px 12px; margin-bottom: 8px; box-shadow: 0 0 0 3px var(--ink); }
+#guild-root .dialog-text { font-size: 17px; line-height: 1.65; min-height: 56px; white-space: pre-wrap; }
+#guild-root .dialog-choices { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+#guild-root .dialog-choices .px-btn { background: var(--paper-2); color: var(--paper-ink); }
+#guild-root .dialog-choices .px-btn:hover, #guild-root .dialog-choices .px-btn.sel { background: var(--gold); }
+#guild-root .dialog-choices .px-btn.sel::before { content: '▶ '; }
+#guild-root .dialog-arrow { position: absolute; right: 16px; bottom: 8px; animation: g-blink 0.8s steps(1) infinite; }
+@keyframes g-blink { 50% { opacity: 0; } }
+
+/* ---------- 視窗 ---------- */
+#guild-root #panel-layer { position: absolute; inset: 0; background: rgba(20, 10, 5, .5); display: flex; align-items: center; justify-content: center; z-index: 20; }
+#guild-root .panel {
+  width: min(1180px, 94vw); height: min(780px, 88vh); background: var(--wood);
+  display: flex; flex-direction: column; animation: g-panel-in .18s steps(3);
+}
+#guild-root .panel-board, #guild-root .panel-desk, #guild-root .panel-review, #guild-root .panel-vault { width: min(820px, 94vw); }
+@keyframes g-panel-in { from { transform: scale(.92); opacity: 0; } }
+#guild-root .panel-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; background: var(--wood-2); border-bottom: 4px solid var(--ink); }
+#guild-root .panel-title { font-size: 22px; color: var(--gold); text-shadow: 2px 2px 0 var(--ink); }
+#guild-root .panel-sub { font-size: 13px; color: var(--muted); margin-left: 12px; }
+#guild-root .panel-body { flex: 1; overflow: hidden; display: flex; min-height: 0; }
+#guild-root .scroll { overflow-y: auto; }
+#guild-root .scroll::-webkit-scrollbar { width: 14px; }
+#guild-root .scroll::-webkit-scrollbar-track { background: var(--ink); }
+#guild-root .scroll::-webkit-scrollbar-thumb { background: var(--wood-3); border: 3px solid var(--ink); }
+
+#guild-root .px-input, #guild-root .px-select, #guild-root .px-textarea {
+  background: #fffaf0; color: var(--paper-ink); border: none; padding: 7px 9px; outline: none;
+  box-shadow: inset 0 0 0 2px #8b6b43; width: 100%;
+}
+#guild-root .px-input:focus, #guild-root .px-select:focus, #guild-root .px-textarea:focus { box-shadow: inset 0 0 0 2px #c8443c; }
+#guild-root .px-textarea { resize: vertical; line-height: 1.55; }
+#guild-root .px-select { cursor: pointer; }
+#guild-root label.fld { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: #7a5a3a; }
+
+#guild-root .tag { display: inline-block; font-size: 11px; padding: 0 5px; color: #fff; box-shadow: 0 0 0 1px var(--ink); margin-right: 4px; }
+#guild-root .empty-hint { color: #7a5a3a; text-align: center; padding: 18px; line-height: 1.8; }
+#guild-root .station-body > .empty-hint, #guild-root #pinned .empty-hint { color: #fff3d6; text-shadow: 2px 2px 0 var(--ink); }
+#guild-root .notes { font-size: 13px; color: #a0502a; line-height: 1.5; margin-top: 8px; }
+#guild-root .ai-badge { font-size: 12px; padding: 2px 8px; background: var(--wood-2); color: var(--line); box-shadow: 0 0 0 2px var(--ink); }
+#guild-root .ai-badge.llm { background: #3c6e34; }
+
+/* ---------- 布告欄視窗 ---------- */
+#guild-root .board-scroll, #guild-root .station-body {
+  flex: 1; padding: 18px 20px; display: flex; flex-direction: column; gap: 18px;
+  background: radial-gradient(circle at 20% 30%, rgba(0,0,0,.07) 0 2px, transparent 3px) 0 0/14px 14px, #b98552;
+}
+#guild-root .parch { background: var(--paper); color: var(--paper-ink); padding: 14px 16px 16px; box-shadow: 0 0 0 3px var(--ink), 6px 6px 0 2px rgba(0,0,0,.22); }
+#guild-root .parch-title { display: flex; justify-content: space-between; align-items: center; font-size: 18px; margin-bottom: 10px; }
+#guild-root .entry { background: #fffaf0; padding: 8px 10px 10px; margin-bottom: 10px; box-shadow: 0 0 0 2px #8b6b43; position: relative; }
+#guild-root .entry::before { content: ''; position: absolute; top: -5px; left: 50%; width: 10px; height: 10px; margin-left: -5px; background: var(--red); box-shadow: 0 0 0 2px var(--ink); }
+#guild-root .entry-head { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: #7a5a3a; margin-bottom: 4px; min-height: 26px; }
+#guild-root .entry-text { box-shadow: none; background: repeating-linear-gradient(#fffaf0 0 24px, #ead9b6 24px 25px); line-height: 25px; padding: 0 4px; min-height: 77px; }
+#guild-root .entry-text:focus { box-shadow: none; outline: 2px dashed #c8443c; }
+#guild-root .paper-add { width: 100%; margin: 2px 0 8px; background: transparent; color: #7a5a3a; box-shadow: inset 0 0 0 2px #b89a6a; }
+#guild-root .paper-add:hover { background: #fff3d6; color: var(--paper-ink); }
+#guild-root .examples { font-size: 13px; color: #7a5a3a; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+#guild-root .examples a { color: #3a6fc4; }
+#guild-root .sec-title { color: #fff3d6; text-shadow: 2px 2px 0 var(--ink); font-size: 17px; margin: 0 0 10px; }
+#guild-root .board-foot { display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 10px 16px; background: var(--wood-2); border-top: 4px solid var(--ink); }
+#guild-root .board-foot .muted { margin-right: auto; font-size: 13px; }
+
+#guild-root .quest-row {
+  display: flex; gap: 10px; align-items: center; background: var(--paper); color: var(--paper-ink); padding: 8px 10px;
+  box-shadow: 0 0 0 3px var(--ink), 4px 4px 0 2px rgba(0,0,0,.2); border-left: 6px solid var(--prio, #999); margin-bottom: 4px;
+}
+#guild-root .quest-icon { width: 32px; height: 32px; image-rendering: pixelated; flex: none; }
+#guild-root .quest-main { flex: 1; min-width: 0; }
+#guild-root .quest-k { font-size: 12px; color: #7a5a3a; }
+#guild-root .quest-s { font-size: 15px; line-height: 1.4; margin: 2px 0; word-break: break-word; }
+#guild-root .quest-m { font-size: 12px; color: #7a5a3a; }
+#guild-root .quest-act { display: flex; flex-direction: column; align-items: stretch; }
+#guild-root #pinned, #guild-root #drafts { display: flex; flex-direction: column; gap: 10px; }
+
+#guild-root .draft { background: var(--paper); color: var(--paper-ink); padding: 14px; box-shadow: 0 0 0 3px var(--ink), 6px 6px 0 2px rgba(0,0,0,.22); position: relative; }
+#guild-root .draft-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+#guild-root .draft-op { font-size: 13px; padding: 2px 8px; color: #fff; box-shadow: 0 0 0 2px var(--ink); }
+#guild-root .draft-op.create { background: #3c7e3a; } #guild-root .draft-op.update { background: #3a6fc4; } #guild-root .draft-op.comment { background: #8a4fc4; }
+#guild-root .draft .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+#guild-root .draft .grid .wide { grid-column: span 4; }
+#guild-root .draft .grid .half { grid-column: span 2; }
+#guild-root .draft.done { opacity: .75; }
+#guild-root .draft .stamp { position: absolute; right: 18px; top: 40px; transform: rotate(-12deg); color: var(--red); border: 4px solid var(--red); padding: 4px 10px; font-size: 22px; background: rgba(255,250,240,.85); }
+#guild-root .draft .stamp.ok { color: #2f7a3a; border-color: #2f7a3a; }
+#guild-root .draft-result { font-size: 13px; margin-top: 8px; color: var(--red); }
+
+/* ---------- 檔案室（看板） ---------- */
+#guild-root .manage-wrap { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+#guild-root .toolbar { display: flex; gap: 8px; padding: 10px 14px; align-items: center; background: var(--wood); border-bottom: 4px solid var(--ink); flex-wrap: wrap; }
+#guild-root .toolbar .px-select, #guild-root .toolbar .px-input { width: auto; }
+#guild-root .kanban { flex: 1; display: flex; gap: 12px; padding: 12px; overflow-x: auto; min-height: 0; background: #8a5a3b; }
+#guild-root .col { flex: 1; min-width: 220px; background: #6b412c; display: flex; flex-direction: column; box-shadow: 0 0 0 3px var(--ink); }
+#guild-root .col-head { padding: 8px 10px; display: flex; justify-content: space-between; border-bottom: 3px solid var(--ink); background: var(--wood-2); }
+#guild-root .col-body { flex: 1; padding: 8px; display: flex; flex-direction: column; gap: 8px; min-height: 60px; }
+#guild-root .col.drop { background: #7a4f36; box-shadow: 0 0 0 3px var(--gold); }
+#guild-root .card { background: var(--paper); color: var(--paper-ink); padding: 8px 9px; cursor: grab; box-shadow: 0 0 0 2px var(--ink), 3px 3px 0 2px rgba(0,0,0,.3); border-left: 6px solid var(--prio, #999); }
+#guild-root .card:hover { background: #fff2d4; }
+#guild-root .card.sel { outline: 3px solid var(--gold); }
+#guild-root .card .k { font-size: 12px; display: flex; justify-content: space-between; color: #7a5a3a; }
+#guild-root .card .s { font-size: 14px; line-height: 1.35; margin: 3px 0; word-break: break-word; }
+#guild-root .card .m { font-size: 12px; color: #7a5a3a; display: flex; justify-content: space-between; gap: 6px; }
+
+#guild-root .detail { width: 470px; border-left: 4px solid var(--ink); background: var(--paper); color: var(--paper-ink); display: flex; flex-direction: column; min-height: 0; }
+#guild-root .detail .panel-head { color: var(--line); }
+#guild-root .detail-body { flex: 1; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+#guild-root .detail .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#guild-root .detail h3 { color: #a0502a; font-size: 16px; margin-top: 6px; }
+#guild-root .md { background: #fffaf0; padding: 10px; font-size: 14px; line-height: 1.6; box-shadow: inset 0 0 0 2px #b89a6a; word-break: break-word; }
+#guild-root .md h1, #guild-root .md h2, #guild-root .md h3 { color: #a0502a; font-size: 15px; margin: 6px 0 2px; }
+#guild-root .md code { background: var(--paper-2); padding: 0 4px; }
+#guild-root .md ul { padding-left: 18px; }
+#guild-root .comment { background: #fffaf0; padding: 8px 10px; font-size: 14px; line-height: 1.5; box-shadow: 0 0 0 2px #b89a6a; }
+#guild-root .comment .who { color: #a0502a; font-size: 12px; margin-bottom: 3px; }
+#guild-root .child { display: flex; justify-content: space-between; font-size: 13.5px; padding: 4px 6px; background: var(--paper-2); cursor: pointer; }
+#guild-root .child:hover { background: #f4d89a; }
+
+/* ---------- 作戰會議桌 ---------- */
+#guild-root .sprint-body { flex: 1; padding: 18px 22px; display: grid; grid-template-columns: 1.1fr 1fr; gap: 22px; background: var(--paper); color: var(--paper-ink); }
+#guild-root .wb-title { font-size: 26px; color: #a0502a; }
+#guild-root .wb-sub { color: #7a5a3a; margin: 4px 0 14px; }
+#guild-root .big-bar { height: 34px; background: #fffaf0; box-shadow: 0 0 0 3px var(--ink); position: relative; margin: 6px 0 18px; }
+#guild-root .big-bar > div { height: 100%; background: repeating-linear-gradient(90deg, #6cc04a 0 10px, #58a83c 10px 14px); }
+#guild-root .big-bar > span { position: absolute; inset: 0; text-align: center; line-height: 34px; font-size: 16px; }
+#guild-root .stat-row { display: flex; gap: 10px; margin-bottom: 18px; }
+#guild-root .stat { flex: 1; background: #fffaf0; padding: 10px; box-shadow: 0 0 0 3px var(--ink); text-align: center; }
+#guild-root .stat b { display: block; font-size: 28px; }
+#guild-root .member-row { display: grid; grid-template-columns: 44px 110px 1fr 76px; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 14px; }
+#guild-root .member-row canvas { width: 38px; height: 38px; image-rendering: pixelated; box-shadow: 0 0 0 2px var(--ink); background: var(--paper-2); }
+#guild-root .mini-bar { height: 14px; background: #fffaf0; box-shadow: 0 0 0 2px var(--ink); display: flex; }
+#guild-root .mini-bar > i { display: block; height: 100%; }
+#guild-root .epic-row { margin-bottom: 10px; font-size: 14px; }
+
+/* ---------- 酒館 ---------- */
+#guild-root .gossip-body { flex: 1; display: flex; background: #6b412c; min-height: 0; }
+#guild-root .gossip-list { flex: 1; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+#guild-root .gossip-item { background: var(--paper); color: var(--paper-ink); padding: 10px 12px; box-shadow: 0 0 0 3px var(--ink); line-height: 1.5; max-width: 80%; }
+#guild-root .gossip-item:nth-child(even) { align-self: flex-end; background: #ffe6a8; }
+#guild-root .gossip-side { width: 340px; padding: 16px; background: var(--wood); border-left: 4px solid var(--ink); display: flex; flex-direction: column; gap: 10px; }
+#guild-root .gossip-side .notes { color: var(--muted); }
+
+/* ---------- 說明 ---------- */
+#guild-root .help-body { padding: 22px 28px; line-height: 1.9; font-size: 16px; background: var(--paper); color: var(--paper-ink); flex: 1; }
+#guild-root .help-body kbd { background: var(--wood); color: var(--gold); padding: 1px 6px; box-shadow: 0 0 0 2px var(--ink); }
+#guild-root .help-body .muted { color: #8a6a4a; }
+
+/* ---------- 標題畫面 ---------- */
+#guild-root #title-screen {
+  position: absolute; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px;
+  background:
+    repeating-linear-gradient(90deg, rgba(0,0,0,.08) 0 2px, transparent 2px 16px),
+    linear-gradient(#3a2216 0%, #5a3426 55%, #7a4530 100%);
+  cursor: pointer;
+}
+#guild-root .title-logo { text-align: center; position: relative; padding: 26px 48px; background: var(--paper); color: var(--paper-ink); box-shadow: 0 0 0 6px var(--wood), 0 0 0 10px var(--ink), 10px 10px 0 8px rgba(0,0,0,.35); }
+#guild-root .logo-small { color: #a0502a; font-size: 18px; letter-spacing: 6px; }
+#guild-root .logo-big { font-size: 72px; color: var(--gold); letter-spacing: 8px; text-shadow: 4px 4px 0 #a0502a, 8px 8px 0 var(--ink); margin: 8px 0; }
+#guild-root .logo-sub { font-size: 18px; color: #7a5a3a; letter-spacing: 2px; }
+#guild-root .title-status { color: var(--muted); position: relative; }
+#guild-root .title-status.err { color: #ffb0a0; max-width: 680px; text-align: center; line-height: 1.6; }
+#guild-root .title-start { font-size: 24px; color: #fff; animation: g-blink 1s steps(1) infinite; position: relative; text-shadow: 2px 2px 0 var(--ink); }
+#guild-root .title-foot { position: absolute; bottom: 24px; color: var(--muted); font-size: 14px; }
+
+@media (max-width: 1100px) {
+  #guild-root .px-btn.action { font-size: 12px; padding: 6px 7px; }
+  #guild-root .px-btn.action .key { display: none; }
+  #guild-root #minimap { display: none; }
+  #guild-root .detail { width: 360px; }
+}
+
+/* 蓋在 3D 城市上（S130）：比城市的 HUD、naive-ui 浮層低一點的訊息還要高 */
+#guild-root { z-index: 1500; }
+#guild-root .guild-loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--ink); color: var(--muted); font-size: 20px; z-index: 50; }
+#guild-root .guild-loading.err { color: #ffb0a0; }

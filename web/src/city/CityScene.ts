@@ -1632,6 +1632,7 @@ export class CityScene {
   private vendKit: KitMesh[] | null = null;
   private suburbs: Suburbs | null = null;
   private leisure: LeisureLayout | null = null;
+  private covered = false;
   private hallObj: THREE.Object3D | null = null; // 市政大樓（S130：俯瞰點它開市政功能選單）
   private leisureModel: LeisureModel | null = null;
   private gossipCount = 0;
@@ -3234,6 +3235,11 @@ export class CityScene {
   }
 
   /** 詳細面板、手機開著時暫停行走：移動鍵、Q 都交給面板（方向鍵才能捲面板），按著的鍵當成放開，游標放開才點得到。 */
+  /** 畫面被整個蓋住時不畫（S130：公會蓋在城市上，3D 照畫的話慢的電腦公會只剩幾格）。 */
+  setCovered(covered: boolean) {
+    this.covered = covered;
+  }
+
   setPaused(paused: boolean) {
     this.paused = paused;
     if (!paused) return;
@@ -12979,7 +12985,9 @@ export class CityScene {
     this.updateTreeDamage();
     this.weatherFx.update(dt, this.camera, this.weather, this.timeMix);
     this.skyBodies.update(this.camera, this.clockMinute(), seasonEnv(this.seasonNow()).daylight!, this.atm.night, Math.max(this.weather.rain, this.weather.snow * 0.6), this.timeMix);
-    if (this.pixelOn && this.pixel) {
+    // 整個畫面被別的東西蓋住（S130 公會）：照常模擬（車流主機、多人同步），只是不畫
+    if (this.covered) { /* 不畫 */ }
+    else if (this.pixelOn && this.pixel) {
       const follow = this.mode === 'walk' ? { x: this.eye.x, y: this.pixelHeight(this.eye, this.eye.y - EYE_HEIGHT), z: this.eye.z } : this.following ? (this.peers.get(this.following.id)?.shown ?? null) : null;
       this.pixel.syncScenery(this.suburbs, this.leisure);
       this.pixel.syncTransit(this.railways, this.gondola);

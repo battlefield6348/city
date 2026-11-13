@@ -37,3 +37,5 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 - S122 後續已完成：修正傳聞板深淺模式、補底部說明排版；牌上暖燈與近距離增亮；人口每則一人／每三則一鬼、各十；八卦山／纜車開放攻擊、群眾受擊後重生與狀態同步。623 項前端測試及建置通過，實際戰鬥、雙人同步與燈光待遊玩驗收。
 
 - S126：`public/models/poly-pizza/` 加 `trex.glb`（Quaternius，CC0，變身怪獸）、`tank.glb`（Poly by Google，CC-BY 3.0）、`fighter.glb`（jeremy，CC-BY 3.0），作者寫在同層 `License.txt`
+
+- S130：`public/guild/` 是冒險者公會的素材（`assets/` Ninja Adventure Asset Pack，CC0；`fonts/` 俐方體 11 號，OFL），程式在 `src/guild/`。

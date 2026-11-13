@@ -136,3 +136,5 @@ S113：GuideView 的 journey／troubleshooting 新文章、部署導覽，以及
 - S128：`CityView` 收別人的倒塌 `cl` 時，除了城裡建築的單號也認城外地標（`scene.hasLandmark`：聖地 `site:種類`、基地 `base:i`），怪獸拆的聖地與基地建築大家一起倒。
 
 - S129：`kaiju` 事件多 `npc`，電腦控制的怪獸標題寫「失控怪獸出現了！」；收別人的打擊時另外 `parseHits(data, npcKaijuId(自己))`（打自己召喚的怪獸，`連線編號:nk:武器` 一樣照 `allowHit` 擋）交給 `scene.hitNpcKaiju`
+
+- S130：`CityView` 接場景的 `civic` 事件開 `city/CityCivic.vue`（市政大樓功能選單，`civicOpen`），選了冒險者公會設 `guildOpen`：第一次動態 import `@/guild/main` 再 `open({ exit: closeGuild })`（公會裡 Esc 回選單），關掉 `close()`；`civicOpen`、`guildOpen` 併進 `setPaused`，公會開著再 `scene.setCovered(true)`（照常模擬、不畫）；兩者開著時 `onPhoneKey` 不理按鍵；`CAR_HINT_TEXT` 多 `civic`（大門口按 E）。

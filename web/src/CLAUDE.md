@@ -44,3 +44,5 @@
 - S122 後續已完成：修正傳聞板深淺模式、補底部說明排版；牌上暖燈與近距離增亮；人口每則一人／每三則一鬼、各十；八卦山／纜車開放攻擊、群眾受擊後重生與狀態同步。623 項前端測試及建置通過，實際戰鬥、雙人同步與燈光待遊玩驗收。
 
 - S127：城市中間插一塊市政廣場（`city/layout.ts` 的 `District.civic`），上面是施工圍籬圍起來的市政大樓；`views/CityView.vue` 的街區數不算它。細節見 `city/CLAUDE.md`。
+
+- S130：`guild/` 市政大樓冒險者公會（8-bit 公會大廳，原型 forInterview 改寫進來），由 `views/CityView.vue` 動態載入，見 `guild/CLAUDE.md`。
