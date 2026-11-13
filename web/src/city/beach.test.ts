@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { beachBoxes, beachProps, LOUNGE_FROM_SHORE, nearLounger, SHORE_WIGGLE, shoreAt, shoreOf, type Beach } from './beach';
+import { beachBoxes, beachProps, beachY, nearLounger, sandOf, SEA_DROP, SHORE_WIGGLE, shoreAt, shoreOf, slopeAt, type Beach } from './beach';
 
 const beachOf = (out: { x: number; z: number }): Beach => {
   const shore = 120;
-  return { side: out.z > 0 ? 's' : 'e', out, sand: shore - 18, shore, ...beachProps({ out, shore }, -80, 80) };
+  return { side: out.z > 0 ? 's' : 'e', out, sand: shore - 18, shore, ...beachProps({ out, shore, sand: shore - 18 }, -80, 80) };
 };
 
 describe('沙灘的躺椅（S132）', () => {
@@ -15,7 +15,9 @@ describe('沙灘的躺椅（S132）', () => {
       expect(b.loungers.length).toBe(b.umbrellas.length * 2);
       expect(b.umbrellas.length).toBe(2); // 兩組（使用者要少一點）
       for (const l of b.loungers) {
-        expect(d(l) - shoreOf(b, l)).toBeCloseTo(-LOUNGE_FROM_SHORE, 0); // 跟著那裡的海岸線（一組兩張差一點點）
+        expect(d(l)).toBeLessThan(shoreOf(b, l) - 3); // 坡的上段（往下看得到海）
+        expect(l.y).toBeCloseTo(beachY(b, l)!); // 放在沙上
+        expect(l.pitch).toBeGreaterThan(0); // 順著坡往海那邊低
         expect(d(l)).toBeGreaterThan(b.sand);
         expect(Math.sin(l.heading)).toBeCloseTo(out.x);
         expect(Math.cos(l.heading)).toBeCloseTo(out.z);
@@ -43,5 +45,25 @@ describe('海岸線是彎的（S132）', () => {
     expect(100 - Math.min(...vals)).toBeLessThanOrEqual(SHORE_WIGGLE);
     expect(Math.max(...vals) - Math.min(...vals)).toBeGreaterThan(SHORE_WIGGLE);
     vals.slice(1).forEach((v, i) => expect(Math.abs(v - vals[i]!)).toBeLessThan(0.3));
+  });
+});
+
+describe('沙灘往海的坡（S132）', () => {
+  it('內緣 0、海岸線 −SEA_DROP、往海一路往下而且連續，靠海那段平緩', () => {
+    const b = { sand: 100, shore: 118, out: { x: 0, z: 1 } };
+    for (const u of [-50, -7, 0, 13, 40]) {
+      const s0 = 100 + 0; // sandAt 只往海那邊彎
+      expect(slopeAt(b, u, s0 - 1)).toBeNull(); // 內緣以內是草地
+      let prev = 0;
+      for (let d = sandOf(b, { x: -u, z: 0 }) ; d < 130; d += 0.25) {
+        const y = slopeAt(b, u, d)!;
+        expect(y).toBeLessThanOrEqual(prev + 1e-9);
+        expect(prev - y).toBeLessThan(0.1); // 0.25 一步最多掉 0.1（坡度 40% 以內）
+        prev = y;
+      }
+      expect(slopeAt(b, u, shoreAt(b, u))).toBeCloseTo(-SEA_DROP);
+      const near = slopeAt(b, u, shoreAt(b, u) - 1)!;
+      expect(near + SEA_DROP).toBeLessThan(0.05); // 浪漫上來的地方幾乎是平的（水面高 0.06 蓋得過去）
+    }
   });
 });

@@ -2,7 +2,7 @@
 // 海水邊緣漫上沙灘再退回、退過的沙變深慢慢乾）。只用兩個網格，不做物理模擬。座標照 Beach 的 out（往海）與沿岸方向。
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { LOUNGER_HALF, sandAt, SHALLOW_W, SHORE_WIGGLE, TOWER_HALF, type Beach } from './beach';
+import { beachY, LOUNGER_HALF, sandAt, SEA_DROP, shoreAt, SHALLOW_W, SHORE_WIGGLE, slopeAt, TOWER_HALF, type Beach } from './beach';
 import { valueNoise } from './outskirts';
 import { LIE_RECLINE } from './rites';
 import type { Box } from './walk';
@@ -12,7 +12,7 @@ export const WAVE_REACH = 2.5; // 浪最多漫上沙灘多遠（約 9 公尺）
 const SEA_FAR = 2500; // 海往外鋪多遠（遠處被霧蓋掉）
 const SEABED = 1.5; // 淺水區外海床往下多深（要比湧浪最低的波谷深很多，不然波谷時沙子從海裡透出來，使用者截圖）
 const SEABED_RUN = 6; // 從淺水區外緣斜到最深要多遠
-export const WATER_Y = 0.06; // 海面高（淺水區人腳在 0，水蓋過腳踝）
+export const WATER_Y = 0.06 - SEA_DROP; // 海面高（淺水區的底是 −SEA_DROP，水蓋過腳踝）
 
 const SAND_DAY = '#e8d6a2';
 const SAND_NIGHT = '#6a6047';
@@ -62,11 +62,13 @@ function sandMesh(b: Beach, us: number[], flat: number, sand: THREE.Color, grass
   let rows = 0;
   for (const u of us) {
     const s0 = sandAt(b, u);
-    const ds = [s0 - FRINGE, s0 - FRINGE / 3, ...Array.from({ length: 6 }, (_, k) => s0 + ((flat - s0) * (k + 1)) / 6), ...steps(flat + 1, flat + SEABED_RUN, 1), flat + 60];
+    const sh = shoreAt(b, u);
+    // 坡（內緣到這裡的海岸線）切 10 段才貼得住 slopeAt 的曲線（走路的高度照它），再到淺水區外緣、海床
+    const ds = [s0 - FRINGE, s0 - FRINGE / 3, ...Array.from({ length: 10 }, (_, k) => s0 + ((sh - s0) * (k + 1)) / 10), flat, ...steps(flat + 1, flat + SEABED_RUN, 1), flat + 60];
     rows = ds.length;
     for (const d of ds) {
       const p = world(u, d);
-      const y = d <= flat ? -0.015 : -0.015 - SEABED * Math.min(1, (d - flat) / SEABED_RUN);
+      const y = (d <= flat ? (slopeAt(b, u, d) ?? 0) : -SEA_DROP - SEABED * Math.min(1, (d - flat) / SEABED_RUN)) - 0.015;
       pos.push(p.x, y, p.z);
       // 沙的深淺：大片的乾濕斑塊加細一點的顆粒感；越靠海越潮（深）
       c.copy(dry).lerp(damp, Math.min(1, valueNoise(p.x, p.z, 9, 61) * 0.7 + Math.max(0, (d - (b.shore - 6)) / 8) * 0.5));
@@ -270,13 +272,13 @@ export function drawBeach(g: THREE.Group, b: Beach, area: Box, night: boolean, t
   };
 }
 
-// 一組 instance：每個位置照 heading 轉、放在地上（y 0）
-function instanced(geo: THREE.BufferGeometry, mat: THREE.Material, at: { x: number; z: number; heading: number }[], colors?: THREE.Color[]) {
+// 一組 instance：每個位置照 heading 轉、放在 y（沒給是 0）、順著坡往前低 pitch
+function instanced(geo: THREE.BufferGeometry, mat: THREE.Material, at: { x: number; z: number; heading: number; y?: number; pitch?: number }[], colors?: THREE.Color[]) {
   const m = new THREE.InstancedMesh(geo, mat, at.length);
   const o = new THREE.Object3D();
   at.forEach((p, i) => {
-    o.position.set(p.x, 0, p.z);
-    o.rotation.set(0, p.heading, 0);
+    o.position.set(p.x, p.y ?? 0, p.z);
+    o.rotation.set(p.pitch ?? 0, p.heading, 0, 'YXZ');
     o.updateMatrix();
     m.setMatrixAt(i, o.matrix);
     if (colors) m.setColorAt(i, colors[i % colors.length]!);
@@ -313,7 +315,7 @@ function drawProps(g: THREE.Group, b: Beach, night: boolean) {
   const dim = (c: string) => new THREE.Color(c).multiplyScalar(night ? 0.45 : 1);
   if (b.loungers.length) g.add(instanced(loungerGeometry(), new THREE.MeshLambertMaterial({ color: '#ffffff' }), b.loungers, [dim('#f4f1ea'), dim('#2f7fd1')]));
   // 防曬傘：桿子加一頂八角錐，顏色每組輪流
-  const ups = b.umbrellas.map((p) => ({ ...p, heading: 0 }));
+  const ups = b.umbrellas.map((p) => ({ ...p, heading: 0, y: beachY(b, p) ?? 0 }));
   if (ups.length) {
     g.add(instanced(new THREE.CylinderGeometry(0.012, 0.012, 0.62, 6).translate(0, 0.31, 0), new THREE.MeshLambertMaterial({ color: dim('#e9e4d8') }), ups));
     const canopy = new THREE.ConeGeometry(0.46, 0.14, 8, 1, true).translate(0, 0.62, 0);
@@ -332,7 +334,7 @@ function drawProps(g: THREE.Group, b: Beach, night: boolean) {
     o.add(new THREE.Mesh(box(T * 1.6, 0.2, T * 1.4, 0, 0.7, -0.05), white)); // 小屋
     o.add(new THREE.Mesh(new THREE.ConeGeometry(T * 1.35, 0.16, 4, 1).rotateY(Math.PI / 4).translate(0, 0.88, -0.05), red));
     o.add(new THREE.Mesh(box(0.2, 0.012, 0.5, 0, 0.28, T + 0.18, -1.0), wood)); // 梯子
-    o.position.set(t.x, 0, t.z);
+    o.position.set(t.x, beachY(b, t) ?? 0, t.z);
     o.rotation.y = t.heading;
     o.traverse((m) => { m.castShadow = true; m.receiveShadow = true; });
     g.add(o);

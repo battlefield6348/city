@@ -17,7 +17,7 @@ import { SANSA_INTERIOR } from './sansa';
 import { pyramidParts } from './pyramid';
 import { carTrack, motoTrack, TRACK_D, TRACK_W, type Track } from './raceTrack';
 import { BASE_D, BASE_W, baseAt, baseBoxes, onBase, type Base } from './base';
-import { beachBoxes, beachLat, beachProps, sandOf, SHALLOW_W, SHORE_WIGGLE, shoreOf, type Beach } from './beach';
+import { beachBoxes, beachLat, beachProps, beachY, sandOf, SHALLOW_W, SHORE_WIGGLE, shoreOf, type Beach } from './beach';
 import { shrineParts } from './shrine';
 import { walkBounds, type Box, type Point } from './walk';
 
@@ -399,7 +399,7 @@ export function addBeach(s: Suburbs, avoid: Box[] = []): Beach {
   const lat = beachLat({ out });
   const ring = s.roads[0]!.pts.map((q) => q.x * lat.x + q.z * lat.z);
   const shore = sand + SAND_W;
-  const beach: Beach = { side, out, sand, shore, ...beachProps({ out, shore }, Math.min(...ring), Math.max(...ring)) };
+  const beach: Beach = { side, out, sand, shore, ...beachProps({ out, shore, sand }, Math.min(...ring), Math.max(...ring)) };
   const edge = beach.shore + SHORE_WIGGLE + SHALLOW_W;
   const b = s.bounds;
   if (out.x > 0) b.maxX = Math.max(b.maxX, edge);
@@ -563,6 +563,8 @@ const plazaY = (s: Suburbs, z: Plaza, p: Point) => (z.y && s.hill ? slopeY(s.hil
 
 /** 平台、公路路面的高度；不在上面回 null。 */
 export function suburbHeight(s: Suburbs, p: Point): number | null {
+  const by = s.beach && beachY(s.beach, p); // 沙灘往海的坡與淺水區的底（S132）
+  if (by != null) return by;
   const z = plazaAt(s, p);
   // 建築與停車場那塊平台照平台高度；園區其他地方站在進園道路上就照路面（S50：拱橋、沙丘），不在路上才照平台
   if (z && inBox(p, z.box)) return plazaY(s, z, p);

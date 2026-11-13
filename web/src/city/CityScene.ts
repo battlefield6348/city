@@ -383,6 +383,7 @@ const NPC_LEASH = 1.2; // 最多被推離原位多遠
 const DOVE_SECONDS = 5; // 鴿子飛多久消失
 // 臨場模式時用第一人稱的動作：鏡頭跟著頭鞠躬、跪下（使用者要拜拜時第一人稱畫面跟著變化）；擲筊、燒金紙、木魚、念珠主角是道具，照樣第三人稱特寫
 const IMMERSIVE_RITES: RiteKind[] = ['pray', 'pewpray', 'sit', 'pew', 'bow', 'kneel', 'palms', 'incense'];
+const LIE_FACE = 0.1; // 躺椅上（S132）眼睛離椅背多遠（臉的厚度加一點）
 const HIP_H = 0.17; // 人的胯高（場景單位，約 64 公分）：鞠躬時頭繞著它往前彎
 const IMMERSIVE_BREATH = 5.5; // 臨場模式呼吸一次幾秒
 const IMMERSIVE_SWAY = 0.006; // 呼吸起伏多少（場景單位，約 2 公分）
@@ -4425,7 +4426,7 @@ export class CityScene {
       const i = this.mudNext;
       this.mudNext = (i + 1) % MUD_MAX;
       const a = Math.random() * Math.PI * 2;
-      this.mudPos[i]!.set(this.eye.x + Math.cos(a) * 0.06, WATER_Y, this.eye.z + Math.sin(a) * 0.06);
+      this.mudPos[i]!.set(this.eye.x + Math.cos(a) * 0.06, WATER_Y, this.eye.z + Math.sin(a) * 0.06); // 海面（沙灘往下斜，海面在 −SEA_DROP 附近）
       this.mudVel[i]!.set(Math.cos(a) * (0.2 + Math.random() * 0.4), 0.8 + Math.random() * 1.2, Math.sin(a) * (0.2 + Math.random() * 0.4));
       this.mudGravity[i] = MUD_GRAVITY;
       this.mud.setColorAt(i, this.mudColor.set(i % 3 ? '#f4fbff' : '#9fd9e6'));
@@ -5895,8 +5896,9 @@ export class CityScene {
     const pose = ritePose(this.rite!, Date.now() / 1000 - this.rite!.at);
     const bend = pose.torso * pose.weight;
     const up = EYE_HEIGHT - HIP_H;
-    const hy = HIP_H - HIP_H * pose.sit * pose.seat * pose.weight + Math.cos(bend) * up;
-    const hf = Math.sin(bend) * up;
+    // 臉在上半身前面：沿著臉朝的方向（上半身的法線）往外 LIE_FACE，不然眼睛剛好落在椅背面上、整個畫面是椅背（截圖抓到）
+    const hy = HIP_H - HIP_H * pose.sit * pose.seat * pose.weight + Math.cos(bend) * up - Math.sin(bend) * LIE_FACE;
+    const hf = Math.sin(bend) * up + Math.cos(bend) * LIE_FACE;
     const feet = this.eye.y - EYE_HEIGHT - this.jumpY;
     return into.set(this.eye.x + Math.sin(h) * hf, feet + hy, this.eye.z + Math.cos(h) * hf);
   }

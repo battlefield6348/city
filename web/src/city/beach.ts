@@ -16,15 +16,19 @@ export interface Beach {
   umbrellas: Point[];
   towers: { x: number; z: number; heading: number }[]; // 救生員塔（面向海）
 }
-/** 躺椅：x、z 是躺下時屁股的位置，heading 面向海（0 朝 +z，同角色）。 */
+/** 躺椅：x、z 是躺下時屁股的位置，heading 面向海（0 朝 +z，同角色）；y 是那裡沙灘的高度、pitch 是順著坡往海那邊低多少（弧度）。 */
 export interface Lounger {
   x: number;
   z: number;
   heading: number;
+  y: number;
+  pitch: number;
 }
 
 export const SHALLOW_W = 5; // 淺水區多寬：走得進去，再往外推回來
-export const LOUNGE_FROM_SHORE = 4.5; // 躺椅離海岸線多遠（浪最多漫上來 2.5，躺著看得到浪打上來）
+export const LOUNGE_AT = 0.35; // 躺椅在沙灘坡上的位置（0 內緣、1 海岸線）：坡的上段，躺著往下看得到整片海與浪（使用者：躺著看不到什麼）
+// 沙灘是往海傾斜的坡（使用者要求）：陸地不動，沙灘從內緣 0 往下到海岸線 −SEA_DROP，海面跟著低；靠陸地陡、靠海平（浪漫上來的地方幾乎是平的）
+export const SEA_DROP = 1.5; // 約 5.6 公尺
 const GROUP_EVERY = 9; // 每組（兩張躺椅夾一支傘）沿岸間隔
 const MAX_GROUPS = 2; // 使用者：躺椅跟陽傘少一點，兩組就好
 const PAIR = 0.42; // 一組兩張躺椅離傘中心
@@ -46,6 +50,18 @@ export const sandAt = (b: Pick<Beach, 'sand'>, u: number) => b.sand + SAND_WIGGL
 export const sandOf = (b: Pick<Beach, 'sand' | 'out'>, p: Point) => sandAt(b, p.x * -b.out.z + p.z * b.out.x);
 /** 點 p 那裡的海岸線（沿 out 的距離）。 */
 export const shoreOf = (b: Pick<Beach, 'shore' | 'out'>, p: Point) => shoreAt(b, p.x * -b.out.z + p.z * b.out.x);
+
+/** 沙灘坡在沿岸 u、往海 d 的高度：內緣以內 null（草地，不歸這裡），內緣 0 往下到海岸線 −SEA_DROP，再往外（淺水區的底）−SEA_DROP。beachModel 的沙灘網格照這條畫。 */
+export function slopeAt(b: Pick<Beach, 'sand' | 'shore'>, u: number, d: number): number | null {
+  const s0 = sandAt(b, u);
+  if (d < s0) return null;
+  const sh = shoreAt(b, u);
+  if (d >= sh) return -SEA_DROP;
+  const k = 1 - (d - s0) / (sh - s0);
+  return -SEA_DROP * (1 - k * k);
+}
+/** 點 p 的沙灘高度（同 slopeAt）。 */
+export const beachY = (b: Pick<Beach, 'sand' | 'shore' | 'out'>, p: Point) => slopeAt(b, p.x * -b.out.z + p.z * b.out.x, p.x * b.out.x + p.z * b.out.z);
 /** 沿岸 u、往海 d 換成世界座標。 */
 export function beachWorld(b: Pick<Beach, 'out'>, u: number, d: number): Point {
   const lat = beachLat(b);
@@ -53,7 +69,7 @@ export function beachWorld(b: Pick<Beach, 'out'>, u: number, d: number): Point {
 }
 
 /** 躺椅、傘、救生員塔沿 [u0, u1]（外環那一段沿岸範圍）排：中間一組一組，兩端各一座救生員塔。 */
-export function beachProps(b: Pick<Beach, 'out' | 'shore'>, u0: number, u1: number): Pick<Beach, 'loungers' | 'umbrellas' | 'towers'> {
+export function beachProps(b: Pick<Beach, 'out' | 'shore' | 'sand'>, u0: number, u1: number): Pick<Beach, 'loungers' | 'umbrellas' | 'towers'> {
   const heading = Math.atan2(b.out.x, b.out.z);
   const span = u1 - u0 - 24;
   const n = Math.max(1, Math.min(MAX_GROUPS, Math.floor(span / GROUP_EVERY)));
@@ -62,9 +78,14 @@ export function beachProps(b: Pick<Beach, 'out' | 'shore'>, u0: number, u1: numb
   const umbrellas: Point[] = [];
   for (let i = 0; i < n; i++) {
     const u = mid + (i - (n - 1) / 2) * GROUP_EVERY;
-    const d = shoreAt(b, u) - LOUNGE_FROM_SHORE; // 一組跟著那裡的海岸線進退
+    const s0 = sandAt(b, u);
+    const d = s0 + (shoreAt(b, u) - s0) * LOUNGE_AT; // 一組跟著那裡的沙灘寬窄進退
     umbrellas.push(beachWorld(b, u, d - 0.15));
-    for (const k of [-1, 1]) loungers.push({ ...beachWorld(b, u + k * PAIR, d), heading });
+    for (const k of [-1, 1]) {
+      const y = (uu: number, dd: number) => slopeAt(b, uu, dd) ?? 0;
+      const pitch = Math.atan2(y(u + k * PAIR, d - 0.3) - y(u + k * PAIR, d + 0.4), 0.7); // 椅背到腳那段的坡度
+      loungers.push({ ...beachWorld(b, u + k * PAIR, d), heading, y: y(u + k * PAIR, d), pitch });
+    }
   }
   const half = ((n - 1) / 2) * GROUP_EVERY + GROUP_EVERY;
   const towers = [-1, 1].map((k) => ({ ...beachWorld(b, mid + k * half, shoreAt(b, mid + k * half) - 4), heading }));
