@@ -752,8 +752,13 @@ BUILDERS.sprint = () => {
 // ---------------------------------------------------------------- 酒館（匿名留言）
 
 BUILDERS.pantry = async () => {
-  panel.innerHTML = head('🍺 酒館', '匿名留言板 · 每人每分鐘一則 · 不能提到成員姓名') + `
-    <div class="gossip-body">
+  panel.innerHTML = head('🍺 酒館', '匿名留言板 · 名人堂') + `
+    <div class="tavern-tabs">
+      <button class="px-btn small sel" data-tab="gossip">🗣 八卦</button>
+      <button class="px-btn small" data-tab="fame" data-testid="guild-fame-tab">🏅 名人堂</button>
+    </div>
+    <div class="fame-wall scroll hidden" id="g-fame" data-testid="guild-fame"></div>
+    <div class="gossip-body" id="g-gossip">
       <div class="gossip-list scroll" id="g-list">讀取中…</div>
       <div class="gossip-side">
         <div>點杯飲料，看看大家在聊什麼</div>
@@ -775,6 +780,14 @@ BUILDERS.pantry = async () => {
       if (list) list.textContent = '讀取失敗：' + e.message;
     }
   };
+  $$('[data-tab]', panel).forEach((b) => b.addEventListener('click', () => {
+    const fame = b.dataset.tab === 'fame';
+    $$('[data-tab]', panel).forEach((x) => x.classList.toggle('sel', x === b));
+    $('#g-gossip').classList.toggle('hidden', fame);
+    $('#g-fame').classList.toggle('hidden', !fame);
+    if (fame) renderFame();
+    sfx.play('blip');
+  }));
   $('#g-send').addEventListener('click', async () => {
     const body = $('#g-text').value.trim();
     if (!body) return;
@@ -791,6 +804,26 @@ BUILDERS.pantry = async () => {
   });
   load();
 };
+
+// 名人堂（S130，使用者要求）：所有待過這個系統的人，含停用、已移除（離職、帳號關閉）的，看得到以前有哪些夥伴。
+// 資料是 /people（本來就含停用與移除的帳號，舊單才顯示得出名字）；頭像照他的城市角色（spriteOf）。
+const FAME_TAG = { here: ['⚔ 在公會裡', '#3c6e34'], active: ['在職', '#5a6a8a'], inactive: ['已停用', '#8a6a4a'], removed: ['已離開', '#7a2a24'] };
+function renderFame() {
+  const box = $('#g-fame');
+  const here = game.onlineUserIds();
+  const rank = (p) => (here.has(p.id) ? 0 : p.removed ? 3 : p.active ? 1 : 2);
+  const kind = (p) => ['here', 'active', 'inactive', 'removed'][rank(p)];
+  const all = [...state.peopleById.values()].sort((a, b) => rank(a) - rank(b) || a.display_name.localeCompare(b.display_name, 'zh-Hant'));
+  const former = all.filter((p) => p.removed || !p.active).length;
+  box.innerHTML = `<div class="fame-title">🏅 名人堂 · ${all.length} 位冒險者${former ? `（其中 ${former} 位已離開或停用）` : ''}</div>
+    <div class="fame-grid">${all.map((p) => `
+      <div class="fame-card ${p.removed || !p.active ? 'former' : ''}">
+        <canvas width="38" height="38" data-fame="${p.id}"></canvas>
+        <div class="fame-name" title="${esc(p.username)}">${esc(p.display_name)}</div>
+        <span class="tag" style="background:${FAME_TAG[kind(p)][1]}">${FAME_TAG[kind(p)][0]}</span>
+      </div>`).join('')}</div>`;
+  $$('[data-fame]', box).forEach((c) => paintFace(c, game.spriteOf(state.peopleById.get(Number(c.dataset.fame)))));
+}
 
 // ---------------------------------------------------------------- 說明
 

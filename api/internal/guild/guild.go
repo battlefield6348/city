@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -27,16 +28,27 @@ type LLM struct {
 	Model   string
 }
 
-// Enabled：有金鑰，或是本機的模型（Ollama 不用金鑰）。
+// Enabled：有金鑰，或明確設了網址（內網的 Ollama 不用金鑰；API 在容器裡，網址通常是主機 IP，不會是 localhost）。
 func (l LLM) Enabled() bool {
-	return l.APIKey != "" || strings.Contains(l.BaseURL, "localhost") || strings.Contains(l.BaseURL, "127.0.0.1")
+	return l.APIKey != "" || l.BaseURL != ""
+}
+
+const defaultBaseURL = "https://api.openai.com/v1"
+
+func (l LLM) url() string {
+	if l.BaseURL == "" {
+		return defaultBaseURL
+	}
+	return strings.TrimRight(l.BaseURL, "/")
 }
 
 const (
 	maxText    = 4000
 	maxContext = 30000
-	minGap     = 3 * time.Second // 每人兩次擬稿至少隔幾秒（每次都花 LLM 的錢）
-	callLimit  = 60 * time.Second
+	// 每次都花 LLM 的錢：每人一口氣最多 burst 次（布告欄一次寫好幾張是逐張送），之後每 refill 補一次
+	burst     = 5
+	refill    = 3 * time.Second
+	callLimit = 50 * time.Second // 整個擬稿（含 400 重試）的上限，要比 nginx 的 proxy_read_timeout 60 秒短
 )
 
 type draftReq struct {
@@ -46,9 +58,13 @@ type draftReq struct {
 
 // Register 掛 POST /city/guild/draft（已登入、可寫的人）。
 func Register(g *gin.RouterGroup, llm LLM) {
-	client := &http.Client{Timeout: callLimit}
+	client := &http.Client{}
 	var mu sync.Mutex
-	last := map[int64]time.Time{}
+	type bucket struct {
+		tokens float64
+		at     time.Time
+	}
+	buckets := map[int64]*bucket{} // 帳號 id 為鍵，大小受成員數限制
 	g.POST("/city/guild/draft", func(c *gin.Context) {
 		if !llm.Enabled() {
 			c.JSON(200, gin.H{"llm": false})
@@ -66,18 +82,29 @@ func Register(g *gin.RouterGroup, llm LLM) {
 		u := user.Current(c)
 		now := time.Now()
 		mu.Lock()
-		ok := now.Sub(last[u.ID]) >= minGap
+		b := buckets[u.ID]
+		if b == nil {
+			b = &bucket{tokens: burst, at: now}
+			buckets[u.ID] = b
+		}
+		b.tokens = min(burst, b.tokens+now.Sub(b.at).Seconds()/refill.Seconds())
+		b.at = now
+		ok := b.tokens >= 1
 		if ok {
-			last[u.ID] = now
+			b.tokens--
 		}
 		mu.Unlock()
 		if !ok {
 			c.JSON(429, gin.H{"error": "擬稿太頻繁，稍等幾秒再試"})
 			return
 		}
-		out, err := callLLM(c.Request.Context(), client, llm, systemPrompt(u.DisplayName, u.ID, req.Context, now), req.Text)
+		ctx, cancel := context.WithTimeout(c.Request.Context(), callLimit)
+		defer cancel()
+		out, err := callLLM(ctx, client, llm, systemPrompt(u.DisplayName, u.ID, req.Context, now), req.Text)
 		if err != nil {
-			c.JSON(502, gin.H{"error": "AI 擬稿失敗：" + err.Error()})
+			// 原因只記在伺服器（錯誤字串可能含內部的 LLM 網址）
+			log.Printf("guild: LLM 擬稿失敗: %v", err)
+			c.JSON(502, gin.H{"error": "AI 擬稿暫時失敗"})
 			return
 		}
 		c.JSON(200, gin.H{"llm": true, "model": llm.Model, "reply": out.Reply, "actions": out.Actions, "notes": out.Notes})
@@ -133,7 +160,7 @@ func callLLM(ctx context.Context, client *http.Client, llm LLM, system, text str
 
 func post(ctx context.Context, client *http.Client, llm LLM, body any) (*http.Response, error) {
 	buf, _ := json.Marshal(body)
-	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(llm.BaseURL, "/")+"/chat/completions", bytes.NewReader(buf))
+	req, err := http.NewRequestWithContext(ctx, "POST", llm.url()+"/chat/completions", bytes.NewReader(buf))
 	if err != nil {
 		return nil, err
 	}

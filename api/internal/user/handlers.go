@@ -295,9 +295,11 @@ func RegisterDirectory(g *gin.RouterGroup, db *gorm.DB) {
 			AssignedCount int64 `json:"assigned_count"`
 			// 自己選的顏色（S35，城市屋頂用）；null＝沒選過
 			Color *string `json:"color"`
+			// 城市角色（S130：公會裡沒在線的人也照他的角色畫）；null＝沒選過
+			Avatar *string `json:"avatar"`
 		}
 		var people []person
-		if err := db.Model(&User{}).Select("id, username, display_name, active, color, active AND role <> 'viewer' AS assignable, deleted_at IS NOT NULL AS removed, " +
+		if err := db.Model(&User{}).Select("id, username, display_name, active, color, avatar, active AND role <> 'viewer' AS assignable, deleted_at IS NOT NULL AS removed, " +
 			"(SELECT count(*) FROM issues i WHERE i.assignee_id = users.id AND i.deleted_at IS NULL) AS assigned_count").
 			Order("display_name").Scan(&people).Error; err != nil {
 			abort(c, http.StatusInternalServerError, "讀取成員失敗")

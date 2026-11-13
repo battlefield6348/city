@@ -119,6 +119,7 @@ export function stopPresence() {
 
 /** 張貼委託後請被指派的人走去布告欄看（對方自己的畫面動他的角色，大家都看得到）。 */
 export function notify(userId: number) {
+  if (!active) return; // 張貼後 1.6 秒才通知，這中間關掉公會的話不要留到下次打開才送
   if (!pendingNotify.includes(userId)) pendingNotify.push(userId);
 }
 

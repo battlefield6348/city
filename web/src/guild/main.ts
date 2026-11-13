@@ -8,6 +8,7 @@ import * as game from './game';
 import * as ui from './ui';
 import * as sfx from './sfx';
 import { onDataChange } from '@/realtime';
+import { useAuthStore } from '@/stores/auth';
 import { W, H } from './world';
 import { initPresence, startPresence, stopPresence, notify, myConnection } from './presence';
 
@@ -54,7 +55,11 @@ function go(id) {
   game.touch(id, () => ui.openPanel(id));
 }
 
+let hudBound = false; // 只綁一次（第一次 boot 失敗再開時 boot 會重跑）
 function bindHud() {
+  if (hudBound) return;
+  hudBound = true;
+  on('issues', updateHud);
   root.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => go(b.dataset.go)));
   const sfxBtn = $('#btn-sfx'), bgmBtn = $('#btn-bgm');
   sfxBtn.classList.toggle('off', !sfx.isSfxOn());
@@ -120,7 +125,8 @@ async function boot() {
   // 在線的人（S130-4）：名字照伺服器補的帳號 id 查成員名單（不信對方送的），角色照他送的城市角色
   initPresence({
     mine: () => (state.me ? { ...game.myWire(), a: state.me.avatar ?? null } : null),
-    upsert: (from, user, wire) => game.upsertPeer(from, user, personName(user), game.spriteOf({ id: user, avatar: wire.a }), wire),
+    // 角色先照成員名單的（伺服器的資料），名單沒有才用他送的
+    upsert: (from, user, wire) => game.upsertPeer(from, user, personName(user), game.spriteOf({ id: user, avatar: state.peopleById.get(user)?.avatar ?? wire.a }), wire),
     remove: game.removePeer,
     noticed: game.answerNotice,
     myUserId: () => state.me?.id ?? null,
@@ -128,13 +134,25 @@ async function boot() {
   });
   game.start();
   paintFace($('#hud-avatar'), game.player.sprite);
-  on('issues', updateHud);
   updateHud();
 }
+
+// 同一分頁登出換帳號（SPA 不重新整理）：重抓資料、換掉自己的角色
+async function reload() {
+  await loadAll();
+  game.resetSelf();
+  game.syncNpcs();
+  paintFace($('#hud-avatar'), game.player.sprite);
+  updateHud();
+}
+
+let generation = 0; // 開關的次數：await 回來時已經被關掉（或又開了一次）就不接著做
 
 /** 打開公會（S130）。hooks.exit：公會裡要離開時呼叫（CityView 收起公會、回到市政大樓選單）。 */
 export async function open(hooks) {
   exitHook = hooks.exit;
+  if (active) return;
+  const gen = ++generation;
   active = true;
   root.style.display = '';
   const loading = $('#guild-loading');
@@ -144,13 +162,15 @@ export async function open(hooks) {
   try {
     if (!booted) booted = boot();
     await booted;
+    const uid = useAuthStore().user?.id;
+    if (uid != null && uid !== state.me?.id) await (booted = reload());
   } catch (e) {
     booted = null; // 下次打開再試
     loading.textContent = `進不了公會：${e.message}（Esc 回市政大樓）`;
     loading.classList.add('err');
     return;
   }
-  if (!active) return;
+  if (gen !== generation || !active) return;
   loading.classList.add('hidden');
   game.resume();
   startPresence();
@@ -165,6 +185,8 @@ export async function open(hooks) {
 
 /** 收起公會：停掉畫面與背景音樂（之後 open 從原位接著跑）。 */
 export function close() {
+  if (!active) return;
+  generation++;
   active = false;
   root.style.display = 'none';
   ui.closePanel();

@@ -64,8 +64,20 @@ func TestDraftCallsLLM(t *testing.T) {
 	if auth != "Bearer k" || got.Model != "m" || len(got.Messages) != 2 || !strings.Contains(got.Messages[0].Content, "1: member") || got.Messages[1].Content != "修登入" {
 		t.Fatalf("送給 LLM 的內容不對：%s %+v", auth, got)
 	}
-	// 每人每 3 秒一次
-	if w := e.Do("POST", "/api/city/guild/draft", tok, map[string]any{"text": "再一張"}); w.Code != 429 || calls != 1 {
+	// 一次寫好幾張：連發 5 次都過，第 6 次被擋
+	for i := 2; i <= 5; i++ {
+		if w := e.Do("POST", "/api/city/guild/draft", tok, map[string]any{"text": "再一張"}); w.Code != 200 {
+			t.Fatalf("第 %d 張 %d", i, w.Code)
+		}
+	}
+	if w := e.Do("POST", "/api/city/guild/draft", tok, map[string]any{"text": "再一張"}); w.Code != 429 || calls != 5 {
 		t.Fatalf("節流 %d calls=%d", w.Code, calls)
+	}
+	// LLM 壞掉：回固定訊息，不帶內部網址
+	fake.Close()
+	e.SeedUser("other", "other-pass", user.RoleMember)
+	w = e.Do("POST", "/api/city/guild/draft", e.Login("other", "other-pass"), map[string]any{"text": "x"})
+	if w.Code != 502 || strings.Contains(w.Body.String(), "127.0.0.1") {
+		t.Fatalf("LLM 壞掉 %d %s", w.Code, w.Body)
 	}
 }

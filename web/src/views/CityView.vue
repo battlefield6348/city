@@ -455,13 +455,18 @@ function closeGuild() {
 }
 // 公會的程式第一次打開才載（8-bit 畫面掛在 body 底下、自己收按鍵，見 guild/main.ts）
 let guildMod: typeof import('@/guild/main') | null = null;
+let unmounted = false;
 watch(guildOpen, async (open) => {
   scene.value?.setCovered(open);
   if (!open) return guildMod?.close();
   guildMod ??= await import('@/guild/main');
-  if (guildOpen.value) await guildMod.open({ exit: closeGuild });
+  // import 回來時已經離開城市頁（或又關掉了）就不開，不然公會蓋在別頁上、關不掉
+  if (guildOpen.value && !unmounted) await guildMod.open({ exit: closeGuild });
 });
-onBeforeUnmount(() => guildMod?.close());
+onBeforeUnmount(() => {
+  unmounted = true;
+  guildMod?.close();
+});
 const springBoardOpen = ref(false);
 const springScanning = ref(false);
 const springCloseup = ref(false);
@@ -668,12 +673,12 @@ function setMap(open: boolean) {
 }
 function onPhoneKey(e: KeyboardEvent) {
   if (isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  if (civicOpen.value || guildOpen.value) return; // 選單（naive-ui 自己處理 Esc）與公會自己收按鍵
   // 跟隨中 Esc 停止（S49）；詳細面板開著時 Esc 先給面板
   if (e.code === 'Escape' && followId.value !== null && !openKey.value) return scene.value?.follow(null);
   // Enter 開聊天（詳細面板開著、選落腳點時不行）；輸入框裡的 Enter 由 CityChat 自己處理，焦點在按鈕、連結上的 Enter 照常按下去
   if (springScanning.value || springBoardOpen.value) return;
   if (gossipOpen.value) { if (e.code === 'Escape') gossipOpen.value = false; return; }
-  if (civicOpen.value || guildOpen.value) return; // 選單（naive-ui 自己處理 Esc）與公會自己收按鍵
   const onControl = e.target instanceof Element && !!e.target.closest('button, a, [role="button"]');
   if (PLAY && (e.code === 'Enter' || e.code === 'NumpadEnter') && !onControl && !chatOpen.value && !openKey.value && cityMode.value !== 'choose') {
     e.preventDefault();

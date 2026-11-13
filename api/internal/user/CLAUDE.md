@@ -23,3 +23,5 @@
 ## 與上層的關係
 
 由 `internal/server` 掛在 `/api/users`，前面先掛 `auth.Middleware` 與 `auth.RequireAdmin`。
+
+- S130：`GET /people` 多帶 `avatar`（城市角色，null＝沒選過），冒險者公會畫不在線的人的 NPC、名人堂頭像用。

@@ -45,7 +45,7 @@ IINI City 部署在公司內網給團隊共用的設定、步驟與日常操作�
 | `BACKUP_KEEP_DAYS` | 備份保留天數 | `30` |
 | `BACKUP_CRON` | 備份時間（cron 格式，時區 Asia/Taipei） | `30 2 * * *` |
 | `VITE_PLAY_MODE` | 遊玩模式：`on` 才開走進城市、開車、武器、商店、手機、聊天、多人在線、郊區聖地；不寫或其他值是關，城市只能俯瞰看單（房子、城裡道路、樹照常；沒有車、高架、機場、郊區）。**build 時寫進前端**，改了要 `docker compose -f deploy/docker-compose.yml up -d --build web`，只 restart 不會變 | 照需要 |
-| `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL` | 市政大樓冒險者公會布告欄的 AI 擬稿（S130，OpenAI 相容 API；預設 `https://api.openai.com/v1`、`gpt-4o-mini`）。`LLM_API_KEY` 不設（而且網址不是 localhost）就不啟用，布告欄改用規則解析；金鑰只在 API 容器，不會送到瀏覽器。改了要 `docker compose -f deploy/docker-compose.yml up -d api`（再 `restart web`，見下方 nginx 的注意事項） | 照需要 |
+| `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL` | 市政大樓冒險者公會布告欄的 AI 擬稿（S130，OpenAI 相容 API；預設 `https://api.openai.com/v1`、`gpt-4o-mini`）。`LLM_API_KEY`、`LLM_BASE_URL` 都不設就不啟用，布告欄改用規則解析；只設金鑰是 OpenAI，內網的 Ollama 只設 `LLM_BASE_URL=http://<主機 IP>:11434/v1`（API 在容器裡，不能寫 localhost）；金鑰只在 API 容器，不會送到瀏覽器。改了要 `docker compose -f deploy/docker-compose.yml up -d api`（再 `restart web`，見下方 nginx 的注意事項） | 照需要 |
 | `PG_CLIENT_VERSION` | 備份用的 `pg_dump` 版本，**不能比資料庫伺服器舊** | 照 149 的主版本號填 |
 
 匯入 Jira 另外需要 `JIRA_URL`、`JIRA_USERNAME`、`JIRA_API_TOKEN`，放在主機上的 `/root/jira.env`（`chmod 600`，不要放進 repo）。

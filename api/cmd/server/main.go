@@ -40,12 +40,9 @@ func main() {
 	}
 }
 
-// llmConfig 讀公會 AI 擬稿的模型設定（S130，OpenAI 相容 API）；LLM_API_KEY 沒設而且不是本機模型就不啟用。
+// llmConfig 讀公會 AI 擬稿的模型設定（S130，OpenAI 相容 API）；LLM_API_KEY、LLM_BASE_URL 都沒設就不啟用（只設金鑰是 OpenAI）。
 func llmConfig() guild.LLM {
 	l := guild.LLM{BaseURL: os.Getenv("LLM_BASE_URL"), APIKey: os.Getenv("LLM_API_KEY"), Model: os.Getenv("LLM_MODEL")}
-	if l.BaseURL == "" {
-		l.BaseURL = "https://api.openai.com/v1"
-	}
 	if l.Model == "" {
 		l.Model = "gpt-4o-mini"
 	}

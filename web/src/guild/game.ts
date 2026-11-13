@@ -134,8 +134,13 @@ const AVATAR_SPRITE = {
 };
 export const spriteOf = (user) => AVATAR_SPRITE[avatarOf(user)];
 
-// S130：原型把所有可指派成員塞進座位當 NPC，這裡拿掉——公會裡只有自己與此刻也開著公會的人（presence.ts）。
-// 「我的座位」固定是 SEATS[8]（站點 desk），其他椅子大家都能坐（S 坐下）。
+// 公會裡的人（S130）：沒在線的成員是 NPC（照原型坐在座位上、偶爾走動、講手上的單），讓人覺得大家都在公會裡；
+// 那個人自己進公會（presence 收到他）就把他的 NPC 拿掉、換成真人，離開了再放回來（使用者 2026-11-13 要求）。
+// 「我的座位」固定是 SEATS[8]（站點 desk），NPC 不坐；其他椅子 NPC 坐著時真人要坐，NPC 讓座。
+const onlineUsers = () => new Set([...peerActors.values()].map((a) => a.personId));
+/** 此刻在公會裡的帳號（含自己；名人堂用）。 */
+export const onlineUserIds = () => new Set([state.me?.id, ...onlineUsers()]);
+
 export function syncNpcs() {
   const me = state.me;
   if (!player) {
@@ -154,6 +159,57 @@ export function syncNpcs() {
     zone: [mySeat.tile[0] - 1, mySeat.tile[1], 3, 1], rect: [mySeat.table.x, mySeat.table.y, 3, 1], label: null,
   };
   mySeat.busy = state.issues.some((i) => i.assignee_id === me.id && i.status === 'in_progress');
+
+  const online = onlineUsers();
+  const counts = new Map();
+  for (const i of state.issues) if (i.assignee_id != null) counts.set(i.assignee_id, (counts.get(i.assignee_id) || 0) + 1);
+  const crew = state.people
+    .filter((p) => p.assignable && p.active && !p.removed && p.id !== me.id && !online.has(p.id))
+    .sort((a, b) => (counts.get(b.id) || 0) - (counts.get(a.id) || 0) || b.assigned_count - a.assigned_count)
+    .slice(0, SEATS.length - 1);
+  const keep = new Set(crew.map((p) => p.id));
+  for (const npc of actors.filter((a) => a.isNpc && !keep.has(a.personId))) dropNpc(npc);
+  for (const p of crew) {
+    let npc = actors.find((a) => a.isNpc && a.personId === p.id);
+    if (!npc) {
+      const seat = SEATS.find((st, i) => st !== mySeat && !st.owner && i !== playerSeat && !seatTaken(i));
+      npc = new Actor({ x: seat?.x ?? tileCenter(...WANDER_SPOTS[0]).x, y: seat?.y ?? tileCenter(...WANDER_SPOTS[0]).y, sprite: spriteOf(p), name: p.display_name, personId: p.id, isNpc: true, seated: !!seat, dir: 'down', mode: seat ? 'seated' : 'idle', timer: 8 + Math.random() * 40 });
+      if (seat) { npc.seat = seat; seat.owner = p.id; }
+      actors.push(npc);
+    }
+    npc.name = p.display_name;
+  }
+  for (const st of SEATS) if (st !== mySeat) st.busy = !!st.owner && state.issues.some((i) => i.assignee_id === st.owner && i.status === 'in_progress');
+}
+
+// 換帳號（main.ts 的 reload）：拿掉自己、寵物與 NPC，syncNpcs 照新的人重建（別人留著）
+export function resetSelf() {
+  for (const a of actors.filter((x) => !x.isPeer)) actors.splice(actors.indexOf(a), 1);
+  for (const st of SEATS) st.owner = null;
+  player = null;
+  playerSeat = null;
+}
+
+function dropNpc(npc) {
+  if (npc.seat?.owner === npc.personId) npc.seat.owner = null;
+  actors.splice(actors.indexOf(npc), 1);
+}
+
+// 真人要坐 NPC 的椅子：NPC 起身走開（之後在大廳裡閒晃）
+function evictNpc(seat) {
+  const npc = actors.find((a) => a.isNpc && a.seat === seat);
+  if (!npc) return;
+  if (npc.seated) standUp(npc);
+  npc.seat = null;
+  seat.owner = null;
+  seat.busy = false;
+  wander(npc);
+}
+
+function wander(npc) {
+  const [tx, ty] = WANDER_SPOTS[Math.floor(Math.random() * WANDER_SPOTS.length)];
+  npc.mode = 'walking';
+  if (!npc.walkTo(tx, ty, () => { npc.mode = 'idle'; npc.timer = 6 + Math.random() * 10; npc.dir = 'down'; })) { npc.mode = 'idle'; npc.timer = 10; }
 }
 
 export function spriteFor(personId) {
@@ -168,7 +224,7 @@ function sitDown(npc) {
 }
 
 function backToSeat(npc) {
-  if (!npc.seat) { npc.mode = 'idle'; npc.timer = 10; return; }
+  if (!npc.seat) return wander(npc); // 椅子讓給真人了：繼續閒晃
   const [sx, sy] = npc.seat.tile;
   npc.mode = 'walking';
   if (!npc.walkTo(sx, sy, () => sitDown(npc))) sitDown(npc);
@@ -180,7 +236,7 @@ function standUp(npc) {
 }
 
 function updateNpc(npc, dt) {
-  if (npc.isPlayer || npc.isPet || npc.isPeer) return;
+  if (!npc.isNpc) return;
   npc.timer -= dt;
   if (npc.mode === 'seated') {
     if (npc.seat) { npc.x = npc.seat.x; npc.y = npc.seat.y; }
@@ -220,7 +276,7 @@ function ambientChatter(dt) {
   ambientT -= dt;
   if (ambientT > 0) return;
   ambientT = 7 + Math.random() * 8;
-  const npcs = actors.filter((a) => a.personId && !a.isPlayer && time > a.bubbleUntil);
+  const npcs = actors.filter((a) => a.isNpc && time > a.bubbleUntil);
   if (!npcs.length) return;
   const n = npcs[Math.floor(Math.random() * npcs.length)];
   const line = npcLine(n);
@@ -308,11 +364,31 @@ export function pinToBoard(count) {
 // 被指派的人看到通知（S130）：對方此刻也在公會裡才播——他頭上冒驚嘆號，並請他自己的畫面讓他走去布告欄看一眼（presence 的 n）；
 // 不在公會裡回 false（只留一般的成功提示）。
 export function notifyAssignee(personId) {
-  const npc = actors.find((a) => a.isPeer && a.personId === personId);
+  const peer = actors.find((a) => a.isPeer && a.personId === personId);
+  if (peer) {
+    peer.showEmote(EMOTE.exclaim, 1.5);
+    peer.hop = 0.25;
+    hooks.notify?.(personId);
+    return true;
+  }
+  // 不在線的人：他的 NPC 照原型走去布告欄看一眼（只有自己的畫面）
+  const npc = actors.find((a) => a.isNpc && a.personId === personId);
   if (!npc) return false;
+  const [bx, by] = INTERACTABLES.board.spot;
+  const spots = [[bx - 2, by + 1], [bx + 2, by + 1], [bx - 1, by + 2], [bx + 1, by + 2], [bx + 3, by]];
+  const [tx, ty] = spots[Math.floor(Math.random() * spots.length)];
   npc.showEmote(EMOTE.exclaim, 1.5);
   npc.hop = 0.25;
-  hooks.notify?.(personId);
+  setTimeout(() => {
+    if (npc.seated) standUp(npc);
+    npc.mode = 'walking';
+    npc.walkTo(tx, ty, () => {
+      npc.dir = 'up';
+      npc.mode = 'visiting';
+      npc.timer = 4;
+      setTimeout(() => { npc.showEmote(EMOTE.happy, 2); npc.hop = 0.25; }, 1500);
+    });
+  }, 900);
   return true;
 }
 
@@ -345,6 +421,7 @@ export function upsertPeer(from, user, name, sprite, wire) {
     a = new Actor({ x: wire.x, y: wire.y, isPeer: true, personId: user, name, sprite, speed: 90 });
     peerActors.set(from, a);
     actors.push(a);
+    syncNpcs(); // 他本人來了：他的 NPC 拿掉
   }
   Object.assign(a, { personId: user, name, sprite, tx: wire.x, ty: wire.y, wdir: wire.d, seatIdx: wire.s });
   if (wire.s >= 0 && wire.s === playerSeat && from < (hooks.myConnection?.() ?? Infinity)) {
@@ -359,10 +436,12 @@ export function removePeer(from) {
   if (!a) return;
   peerActors.delete(from);
   actors.splice(actors.indexOf(a), 1);
+  if (state.me) syncNpcs(); // 他走了：沒有別的分頁在線就放回 NPC
 }
 
 function updatePeer(a, dt) {
   const seat = a.seatIdx >= 0 ? SEATS[a.seatIdx] : null;
+  if (seat?.owner && seat.owner !== a.personId) evictNpc(seat);
   const tx = seat ? seat.x : a.tx, ty = seat ? seat.y : a.ty;
   a.seated = !!seat;
   const dx = tx - a.x, dy = ty - a.y, dist = Math.hypot(dx, dy);
@@ -403,6 +482,7 @@ function trySit() {
   const seat = SEATS[best];
   player.walkTo(seat.tile[0], seat.tile[1], () => {
     if (seatTaken(best)) { player.showEmote(EMOTE.question, 1.5); return; }
+    evictNpc(seat);
     playerSeat = best;
     player.seated = true;
     player.dir = 'down';
@@ -823,7 +903,7 @@ function loop(ts) {
       a.update(dt);
       if (a.isPet) updatePet(a, dt);
     }
-    // S130：原型的 ambientChatter（NPC 隨機講手上的單）拿掉——場上的人都是真人，不替他們說話
+    ambientChatter(dt); // 只有 NPC 會講（真人不替他說話）
     updateCamera(dt, false);
   }
 

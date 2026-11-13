@@ -43,7 +43,7 @@ curl -s "$IINI_URL/api/issues?type=story&status=todo,in_progress" -H "Authorizat
 | `GET /api/issues/IINI-12/comments` | 留言 |
 | `GET /api/issues/IINI-12/attachments` | 附件清單；`GET /api/attachments/<id>` 下載 |
 | `GET /api/sprints` | Sprint 清單（`state`：`future` 未開始、`active` 進行中、`closed` 已結束） |
-| `GET /api/people` | 成員清單（`id`、顯示名稱）；`assignable: true` 的人才能當負責人；`removed: true` 是已移除的成員，只用來顯示舊單上的名字 |
+| `GET /api/people` | 成員清單（`id`、顯示名稱）；`assignable: true` 的人才能當負責人；`removed: true` 是已移除的成員，只用來顯示舊單上的名字；每筆另帶 `avatar`（城市角色 `male-a`～`f`、`female-a`～`f`，`null`＝沒選過） |
 | `GET /api/labels/colors` | 標籤顏色：`{"標籤名稱": "色票 id"}`，只列有人設過顏色的標籤（沒列的網站顯示預設灰色）；色票 id 是 `blue`、`sky`、`teal`、`green`、`lime`、`purple`、`indigo`、`pink`、`brown`、`gray` |
 | `GET /api/me` | token 的主人（管理員的 token 在這裡顯示成 `member`，因為 token 不能做管理動作）；`avatar` 是城市裡的角色（`male-a`～`f`、`female-a`～`f`，`null`＝沒選過），只能在網頁右上角選單「選擇角色」改，token 改不了；`color` 是自己的顏色（`#rrggbb`，城市裡指派給他的單屋頂用這個顏色，`null`＝沒選過、依帳號自動分配），在選單「選擇顏色」改，token 也改不了 |
 
@@ -131,6 +131,6 @@ S120 起。只有管理員在網頁登入後能看；API token（包括管理員
 
 | API | 說明 |
 | --- | --- |
-| `POST /api/city/guild/draft` | 布告欄的 AI 擬稿：`{text:"請 ryan 修登入頁，週五前，3 點", context:"## 可指派成員…"}`（`text` 最多 4000 字，`context` 是給模型參考的成員、Epic、Sprint、工單清單，最多 30000 字）。**只擬稿、不寫入**：回 `{llm:true, model, reply, actions:[…], notes:[…]}`，`actions` 是模型給的 `create`／`update`／`comment` 草稿（未驗證，要自己檢查欄位再用工單 API 建立）。伺服器沒設定 LLM 時回 `{llm:false}`；模型失敗回 502；每人每 3 秒一次，太快回 429 |
+| `POST /api/city/guild/draft` | 布告欄的 AI 擬稿：`{text:"請 ryan 修登入頁，週五前，3 點", context:"## 可指派成員…"}`（`text` 最多 4000 字，`context` 是給模型參考的成員、Epic、Sprint、工單清單，最多 30000 字）。**只擬稿、不寫入**：回 `{llm:true, model, reply, actions:[…], notes:[…]}`，`actions` 是模型給的 `create`／`update`／`comment` 草稿（未驗證，要自己檢查欄位再用工單 API 建立）。伺服器沒設定 LLM 時回 `{llm:false}`；模型失敗回 502；每人一口氣最多 5 次、之後每 3 秒補一次，太快回 429 |
 
 八卦山數量與留言面板透過輪詢更新（約 15 秒），不透過城市聊天封包發送作者資訊。
