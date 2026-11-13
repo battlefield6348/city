@@ -10,6 +10,10 @@ services:
       PORT: "8080"
       ATTACHMENTS_DIR: /data/attachments
       GIN_MODE: release
+      # 冒險者公會布告欄的 AI 擬稿（S130，OpenAI 相容）；LLM_API_KEY 不設就用規則解析
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
     volumes:
       - ${IINI_DATA:-/srv/iini-city}/attachments:/data/attachments
     # 即時同步的連線清單在記憶體裡，API 只能開一個程序，不要 scale

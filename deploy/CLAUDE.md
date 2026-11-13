@@ -27,3 +27,4 @@
 ## 與上層的關係
 
 根目錄的 `docker-compose.yml` 是開發環境（含資料庫、port 綁 127.0.0.1）；這裡是正式環境，兩者共用 `api/Dockerfile`。
+- S130：`api` 多帶 `LLM_BASE_URL`／`LLM_API_KEY`／`LLM_MODEL`（公會 AI 擬稿，從 `deploy/.env` 讀，不設就用規則解析）；公會素材在 `/guild/`（不在 `/assets/`、`/models/` 的快取規則裡，照一般靜態檔每次驗證）
