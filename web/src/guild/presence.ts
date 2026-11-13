@@ -57,6 +57,19 @@ let lastSent = '';
 let lastAt = 0;
 let pendingNotify: number[] = [];
 const seen = new Map<number, number>(); // 連線編號 → 最後收到的時間
+// 此刻在城市裡的人（勇者之牆的「在城市中」）：別人的城市狀態是 {m: 模式, …}，m 是 off 或連線斷了、STALE_AFTER 沒消息就不算
+const inCity = new Map<number, { user: number; at: number }>();
+
+/** 此刻在城市裡（不在公會）的帳號。遊玩模式關閉時大家不送城市狀態，這裡是空的。 */
+export function cityUserIds(): Set<number> {
+  const now = performance.now();
+  const ids = new Set<number>();
+  for (const [from, c] of inCity) {
+    if (now - c.at > STALE_AFTER) inCity.delete(from);
+    else ids.add(c.user);
+  }
+  return ids;
+}
 
 /** 註冊收訊息（只做一次；公會收起來時也照樣更新別人，打開時馬上看得到）。 */
 export function initPresence(h: PresenceHooks) {
@@ -65,9 +78,18 @@ export function initPresence(h: PresenceHooks) {
   onCity((e) => {
     if (e.type === 'reset') {
       for (const id of [...seen.keys()]) drop(id);
+      inCity.clear();
       return;
     }
-    if (e.type === 'left') return drop(e.from);
+    if (e.type === 'left') {
+      inCity.delete(e.from);
+      return drop(e.from);
+    }
+    const m = (e.data as { m?: unknown } | null)?.m;
+    if (typeof m === 'string') {
+      if (m === 'off') inCity.delete(e.from);
+      else inCity.set(e.from, { user: e.user, at: performance.now() });
+    }
     const { w, h: hh, seats } = h.bounds();
     const wire = parseGuild(e.data, w, hh, seats);
     if (wire === undefined) return;

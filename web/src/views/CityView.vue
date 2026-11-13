@@ -865,6 +865,7 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   }
 });
 let lastSent = '';
+let inGuild = false; // 已經告訴大家自己進公會了（送過 off）
 let sentAt = 0;
 let budgetAt = 0;
 // 還沒送出去的車流事件、打中的人（斷線、重連中送不出去時留著）
@@ -894,6 +895,14 @@ const presence = !PLAY ? undefined : setInterval(() => {
   }
   const sc = scene.value;
   if (!sc) return;
+  // 進了冒險者公會（S130，使用者要求）：不在城市裡了——送一次 off 讓別人把自己的角色、在線名單拿掉，之後不送城市狀態；
+  // 公會裡的位置是另外一則 {guild}（guild/presence.ts）。關掉公會就照常送，角色從市政大樓門口回來
+  if (guildOpen.value) {
+    if (!inGuild && sendCity({ m: 'off' })) inGuild = true;
+    lastSent = '';
+    return;
+  }
+  inGuild = false;
   const { me: host } = trafficHost();
   sc.setTrafficHost(host, !online.size, connectionId());
   const state: ReturnType<typeof sc.myState> & {

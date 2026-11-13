@@ -9,6 +9,7 @@ import {
 import { paintFace, EMOTE } from './art';
 import * as sfx from './sfx';
 import * as game from './game';
+import { cityUserIds } from './presence';
 
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
@@ -794,7 +795,7 @@ BUILDERS.pantry = async () => {
 
 // 勇者之牆（S130，使用者要求，獨立站點 fame：酒館吧台右邊的畫像牆）：所有待過這個系統的人，含停用、已移除（離職、帳號關閉）的，看得到以前有哪些夥伴。
 // 資料是 /people（本來就含停用與移除的帳號，舊單才顯示得出名字）；頭像照他的城市角色（spriteOf）。
-const FAME_TAG = { here: ['⚔ 在公會裡', '#3c6e34'], active: ['在職', '#5a6a8a'], inactive: ['已停用', '#8a6a4a'], removed: ['已離開', '#7a2a24'] };
+const FAME_TAG = { here: ['⚔ 在公會裡', '#3c6e34'], city: ['🏙 在城市中', '#2f6a8a'], active: ['在職', '#5a6a8a'], inactive: ['已停用', '#8a6a4a'], removed: ['已離開', '#7a2a24'] };
 BUILDERS.fame = () => {
   panel.innerHTML = head('🛡 勇者之牆', '所有待過公會的冒險者，包含已經離開的夥伴') + '<div class="fame-wall scroll" id="g-fame" data-testid="guild-fame"></div>';
   renderFame();
@@ -804,8 +805,9 @@ BUILDERS.fame = () => {
 function renderFame() {
   const box = $('#g-fame');
   const here = game.onlineUserIds();
-  const rank = (p) => (here.has(p.id) ? 0 : p.removed ? 3 : p.active ? 1 : 2);
-  const kind = (p) => ['here', 'active', 'inactive', 'removed'][rank(p)];
+  const city = cityUserIds();
+  const rank = (p) => (here.has(p.id) ? 0 : city.has(p.id) ? 1 : p.removed ? 4 : p.active ? 2 : 3);
+  const kind = (p) => ['here', 'city', 'active', 'inactive', 'removed'][rank(p)];
   const all = [...state.peopleById.values()].sort((a, b) => rank(a) - rank(b) || a.display_name.localeCompare(b.display_name, 'zh-Hant'));
   const former = all.filter((p) => p.removed || !p.active).length;
   box.innerHTML = `<div class="fame-title">🛡 勇者之牆 · ${all.length} 位冒險者${former ? `（其中 ${former} 位已離開或停用）` : ''}</div>
