@@ -251,3 +251,11 @@
 - 同步：狀態多送 `nk`（`peers.ts` 的 `packNpcKaiju`／`parseNpcKaiju`，`PeerState.npc`，不論召喚的人在做什麼都收）；每個人（含召喚的人自己，每 `SEND_EVERY` 更新）在 `peers` 放一位編號 `npcKaijuId(召喚的人)`（負的）的假在線怪獸（`npcPeerState` 照變身怪獸的格式走 `parsePeer`），所以畫面、射擊、爆炸、鎖定、血條、拆樓的 hold（`kaijuOf`）都沿用變身怪獸那套；打牠的打擊 `to` 是牠的編號，召喚的人自己打的直接扣（`hitKaiju`），別人的由 CityView `parseHits(…, npcKaijuId(自己))` 交給 `hitNpcKaiju`；軍隊算不算數看 `armyHost`（他變身或他叫了怪獸）；`fighters` 不算負編號；`lockOwner` 負編號不送警告；別人的怪獸血打光時畫倒地動作
 - 召喚的人也開得到自己那批軍隊的車（2026-11-13 使用者回報機場的戰鬥機開不了）：`nearArmyUnit` 多列自己的 `army`（`parseArmy(packArmy(...))`，owner 是自己的連線編號），`rideArmy` 開自己的直接 `driveUnit(this.army, …)`、不用送，`crashArmy` 也直接記墜毀
 - shortcut：召喚的人回俯瞰或離開城市怪獸就消失；警察不去打牠；牠直線走、穿過建築（踩倒）
+
+## S131 叫自己的車（設計見設計文件 S131）
+
+- `myVehicle.ts`（純函式，`myVehicle.test.ts`）：`MY_VEHICLES` 可選車款（名稱同場景的 `VEHICLES`，不含警車）、`parseMyVehicle`／`loadMyVehicle`／`saveMyVehicle`（localStorage `iini.city.vehicle`，不認得用 `DEFAULT_VEHICLE`）、`SUMMON_COOLDOWN` 10 秒
+- `CityGarageApp.vue`：手機「我的車」分頁（`CityPhone` 的 `garage` slot，沒給 slot 不顯示），emit `pick`
+- 場景：`setMyVehicle(名稱)`；C 走 `summonCar`：`canFight` 而且不在頂樓、載具、地下道、高架（`onDeck`）才叫，照角色朝向右、左、前、後找空位（`keep` 推回能開的地面、`landingSpot` 推出 `driveBoxes`、被推超過 `SUMMON_SLACK` 或碰到別台車就換下一個），車頭朝人面對的方向；主機直接放 `free` 車、不是主機送 `park`；`summoned` 記位置與車款，下次叫時 `isSummoned`（`SUMMON_MATCH` 內、同款、沒燒黑、沒人在開）那台 `dropSummoned`（不是主機送 `take`）；`takeCar` 記 `summonRide`，`getOut` 時把 `summoned` 移到停下的地方。發 `summon(ok|wait|blocked|full, 剩幾秒)` 事件
+- shortcut：沒擋別人正在開的車（不在 `tr.cars`）；不是主機時主機若因 `MAX_PARKED` 不收，畫面照樣說叫到了；滑行中下車的話記下的是下車那點，車滑走後就不會被收
+

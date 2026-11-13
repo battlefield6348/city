@@ -57,6 +57,7 @@ import { addCar, carPose, carUnder, createTraffic, LANE_OFFSET, signalColor, ste
 import { CAR_HALF_LEN, CAR_HALF_W, CAR_MODELS, CAR_RADIUS, carBox, carExtent, drive, handlingOf, KILL_SPEED, knock, lean, MOTO, rammed, MOTO_VARIANT, AE86_VARIANT, NSR_VARIANT, isMotorcycle, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, touchesCar, type DriveInput, type DriveState, type Handling, type Pose, type Slide } from './drive';
 import { BIKE_RESPAWN, bikeSpots } from './bikes';
 import { roadTiles, type TileKind } from './roadTiles';
+import { DEFAULT_VEHICLE, SUMMON_COOLDOWN } from './myVehicle';
 import { blockers, clearDistance, grow, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, sidewalkSpot, walkBounds, type Box, type Point } from './walk';
 import { cushions, door, DOOR_RANGE, helipadBuilding, landing, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
 import { grounded, HELI_SPEED, LAND_GAP, stepHeli, type HeliState } from './heli';
@@ -333,6 +334,11 @@ const DEATH_CAM_FROM = { r: 0.8, h: 0.4 };
 const DEATH_CAM_TO = { r: 2.6, h: 2 };
 const DEATH_CAM_SPIN = 0.35; // 弧度/秒
 const SYNC_STALE = 1; // 不是主機時，這麼久沒對上主機的車流就自己撞開車（使用者決定：單資料重抓、路網不同時照樣有手感）
+// 叫車（S131）：停在人旁邊多遠（左右、前後）、被推開超過多少就換下一個位置、上次那台離記下的位置多近才算還在原地
+const SUMMON_SIDE = 0.9;
+const SUMMON_AHEAD = 1.4;
+const SUMMON_SLACK = 0.5;
+const SUMMON_MATCH = 1;
 const MAX_PARKED = 60; // 主機最多替別人停幾台車（不然一個分頁狂送停車就讓主機的車流卡住）
 // 甩尾（S30）：側滑超過 SKID_SLIP 才在兩個後輪畫輪胎痕；最多 SKID_MAX 段（舊的被覆寫），SKID_SECONDS 秒淡成路面色
 const SKID_SLIP = 1.5;
@@ -1222,6 +1228,8 @@ export interface CitySceneEvents {
   kaiju?: (s: { left: number; hp: number; mine: boolean; name: string; energy: number; npc: boolean } | null) => void;
   // 想變身但已經有人在變身（S126 使用者決定：同時只能一個人，不然太亂）
   kaijuBusy?: () => void;
+  // 按 C 叫車（S131）：ok 叫到了、wait 冷卻中（還要幾秒）、blocked 這裡不能叫、full 身旁沒有空位
+  summon?: (r: 'ok' | 'wait' | 'blocked' | 'full', left?: number) => void;
 }
 
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
@@ -1737,6 +1745,11 @@ export class CityScene {
   private propBoxes: Box[] = [];
   private camBoxes: Box[] = [];
   private driveBoxes: Box[] = []; // 建築與街道家具，沒加半徑（開車時照車頭方向加上車身外框）
+  // 我的車（S131）：叫哪一款、上次叫出來（或開過後停下）的位置、上次叫的時間、現在開的是不是它
+  private myVehicle = CAR_MODELS.indexOf(DEFAULT_VEHICLE);
+  private summoned: { x: number; z: number; v: number } | null = null;
+  private summonAt = -Infinity;
+  private summonRide = false;
   // 正在開的車（已經離開車流，car.free 每格跟著 state 更新）；開車時 eye 跟著車走
   // yaw、pitch：滑鼠繞著車看的角度（0 是車後方），上車時歸零
   // under（S35 地下道）：在下層（從坑道開進來，在路口下面也是下層；離開坑道與路口就回地面）
@@ -3854,6 +3867,7 @@ export class CityScene {
   private takeCar(tr: Traffic, best: Car, p: { x: number; z: number; heading: number }) {
     // 從車流搶走的補一台同款的（路上車數不變）；搶停著的不補。每款車的 InstancedMesh 數量固定，所以車重畫
     // 不是主機時由主機移掉這台、補車
+    this.summonRide = this.isSummoned(tr, best);
     if (!this.trafficHost) this.trafficEvents.push({ k: 'take', i: best.id! });
     else if (!best.free && addCar(tr, best.variant)) this.redrawCars();
     best.free = { ...p };
@@ -4013,9 +4027,69 @@ export class CityScene {
    * 下車；bail 是自己按 F 跳車（S55）：照車速扣血、往前滾，夠快就摔死。coast：車子帶著速度往前滑（沒人開，慢慢停）；
    * 在車裡被炸的殘骸、機車撞牆把人甩出去時車留在原地（coast false，停車事件也不帶速度，不然主機那邊照樣滑）。
    */
+  /** 我的車（S131）：C 叫車用哪一款（`myVehicle.ts` 的名稱，CityView 照 localStorage 給）。 */
+  setMyVehicle(name: string) {
+    const v = VEHICLES.indexOf(name);
+    if (v >= 0 && v !== POLICE_VARIANT) this.myVehicle = v;
+  }
+
+  // 叫自己的車（S131）：走在地面那層（不在載具、頂樓、高架、地下道、聖地、變身中）時，停一台在身旁；
+  // 同時只留一台：上一台還停在叫出來（或你開過後停下）的地方就收掉。停車沿用下車的 park 事件、收車沿用 take
+  private summonCar() {
+    const tr = this.traffic?.state;
+    const area = this.walkArea;
+    const now = performance.now() / 1000;
+    if (!tr || !area || !this.canFight() || this.tower || this.aboard || this.walkUnder || this.onDeck(this.feet(), this.eye)) return this.events.summon?.('blocked');
+    const left = this.summonAt + SUMMON_COOLDOWN - now;
+    if (left > 0) return this.events.summon?.('wait', Math.ceil(left));
+    const v = this.myVehicle;
+    const body = handlingOf(v).body;
+    const h = this.avatar?.root.rotation.y ?? 0;
+    const fx = Math.sin(h), fz = Math.cos(h);
+    const old = this.summoned ? tr.cars.find((c) => this.isSummoned(tr, c)) : undefined;
+    const others = tr.cars.filter((c) => c !== old).map((c) => carPose(tr, c));
+    // 右邊、左邊、前面、後面依序找空位，車頭朝人面對的方向
+    for (const [side, ahead] of [[-1, 0], [1, 0], [0, 1], [0, -1]] as const) {
+      const want = { x: this.eye.x + fz * side * SUMMON_SIDE + fx * ahead * SUMMON_AHEAD, z: this.eye.z - fx * side * SUMMON_SIDE + fz * ahead * SUMMON_AHEAD };
+      let p = this.keep(want, body.w, false, 0);
+      p = landingSpot(p, grow(this.driveBoxes, carExtent(h, body)), area);
+      if (Math.hypot(p.x - want.x, p.z - want.z) > SUMMON_SLACK) continue;
+      if (others.some((o) => touchesCar(p, o, 2 * CAR_HALF_LEN))) continue;
+      if (old) this.dropSummoned(tr, old);
+      if (this.trafficHost) {
+        tr.cars.push({ id: tr.nextId++, lane: 0, s: 0, turn: null, variant: v, free: { x: p.x, z: p.z, heading: h } });
+        this.redrawCars();
+      } else this.trafficEvents.push({ k: 'park', x: p.x, z: p.z, h, v });
+      this.summoned = { x: p.x, z: p.z, v };
+      this.summonAt = now;
+      this.updateWalkBoxes();
+      return this.events.summon?.('ok');
+    }
+    this.events.summon?.('full');
+  }
+
+  // 上次叫出來的車還停在原地（沒燒黑、沒人在開）
+  private isSummoned(tr: Traffic, c: Car) {
+    const s = this.summoned;
+    if (!s || !c.free || c.burnt || c.variant !== s.v || c === this.driving?.car) return false;
+    const p = carPose(tr, c);
+    return Math.hypot(p.x - s.x, p.z - s.z) < SUMMON_MATCH;
+  }
+
+  private dropSummoned(tr: Traffic, c: Car) {
+    if (!this.trafficHost && c.id !== undefined) this.trafficEvents.push({ k: 'take', i: c.id });
+    tr.cars.splice(tr.cars.indexOf(c), 1);
+    this.slides.delete(c);
+    this.wrecks.delete(c);
+    this.redrawCars();
+  }
+
   private getOut(bail = false, coast = true) {
     const d = this.driving!;
     this.driving = null;
+    // 開的是自己叫出來的車（S131）：停下的地方就是它的新位置，下次叫車照這裡收
+    if (this.summonRide) this.summoned = { x: d.state.x, z: d.state.z, v: d.car.variant };
+    this.summonRide = false;
     this.cancelGrenade(); // 上下車都取消蓄力（上車在 toggleCar 的 stopAiming，S96）
     const fx = Math.sin(d.state.heading);
     const fz = Math.cos(d.state.heading);
@@ -9396,6 +9470,7 @@ export class CityScene {
       else this.thirdPerson = !this.thirdPerson;
     }
     else if (e.code === 'KeyF' && !this.flight) this.pressF();
+    else if (e.code === 'KeyC' && !e.repeat && !this.flight) this.summonCar(); // 叫自己的車（S131）
     // 搭電梯（S36）：E 是 S35 的開單，使用者決定電梯改按 R；不在門口、頂樓的電梯口時 R 是換彈匣
     else if (e.code === 'KeyR' && !this.flight && this.inCar) this.startReload();
     else if (e.code === 'KeyR' && !this.flight && !this.driving && !this.inVehicle) {

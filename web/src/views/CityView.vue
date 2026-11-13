@@ -46,6 +46,8 @@ import type { SiteKind } from '@/city/suburbs';
 import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, type CityMode, type DeathCause, type LapTimer, type TowerHint } from '@/city/CityScene';
 import CityRace from '@/city/CityRace.vue';
 import CityRaceApp from '@/city/CityRaceApp.vue';
+import CityGarageApp from '@/city/CityGarageApp.vue';
+import { loadMyVehicle, saveMyVehicle, type MyVehicle } from '@/city/myVehicle';
 import type { TrackKind } from '@/city/raceTrack';
 import { useCityRace } from '@/city/useCityRace';
 import { layoutCity, type Building } from '@/city/layout';
@@ -74,6 +76,13 @@ const people = usePeopleStore();
 const { renderPersonLabel } = usePersonLabel();
 const theme = useThemeStore();
 const message = useMessage();
+// 我的車（S131）：手機挑一款，走路時按 C 叫到身旁；只存在這台電腦（localStorage）
+const myVehicle = ref<MyVehicle>(loadMyVehicle());
+function pickVehicle(v: MyVehicle) {
+  myVehicle.value = v;
+  saveMyVehicle(v);
+  scene.value?.setMyVehicle(v);
+}
 // 場景可能是夜晚，但介面仍是淺色；按鈕要有自己的底色，不能透出夜空。
 const cityButtonTheme: NonNullable<GlobalThemeOverrides['Button']> = {
   color: 'var(--iini-overlay)',
@@ -339,8 +348,15 @@ onMounted(async () => {
     follow: (id) => (followId.value = id),
     wanted: (stars, evading) => (wanted.value = { stars, evading }),
     kaiju: (s) => (kaiju.value = s),
-    kaijuBusy: () => message.warning('已經有人變身成怪獸了，同時只能一隻')
+    kaijuBusy: () => message.warning('已經有人變身成怪獸了，同時只能一隻'),
+    summon: (r, left) => {
+      if (r === 'ok') message.success('你的車停在旁邊了');
+      else if (r === 'wait') message.info(`剛叫過車，再等 ${left} 秒`);
+      else if (r === 'full') message.warning('旁邊沒有空位停車，換個地方再叫');
+      else message.warning('這裡叫不到車：要走在地面上，不在載具、頂樓、高架、地下道或聖地裡');
+    }
   });
+  scene.value.setMyVehicle(myVehicle.value);
   if (import.meta.env.DEV) (window as unknown as { __city: CityScene }).__city = scene.value;
   scene.value.setTheme(theme.isDark);
   // 開發時的測試用：網址 ?time=21:30 固定遊戲時間、?season=winter 指定季節。正式版不開（使用者要求：不讓使用者自己選季節、也不顯示時間，
@@ -1038,8 +1054,8 @@ onBeforeUnmount(offChange);
             <n-button :theme-overrides="cityButtonTheme" size="small" @click="scene?.cancelChoose()">取消</n-button>
           </template>
           <template v-else>
-            <span v-if="view2d" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 滾輪 縮放 · F 上下車 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 朝滑鼠攻擊 · 按住 Tab 換武器 · E 開滑鼠指的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡）</span>
-            <span v-else class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡） · Esc 放開滑鼠</span>
+            <span v-if="view2d" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 滾輪 縮放 · F 上下車 · C 叫我的車 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 朝滑鼠攻擊 · 按住 Tab 換武器 · E 開滑鼠指的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡）</span>
+            <span v-else class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · C 叫我的車 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡） · Esc 放開滑鼠</span>
             <n-button :theme-overrides="cityButtonTheme" size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
           <n-button :theme-overrides="cityButtonTheme" v-if="templeOpen" size="small" :aria-pressed="immersive" data-testid="city-immersive" @click="immersive = !immersive">{{ immersive ? '臨場模式：開' : '臨場模式' }}</n-button>
@@ -1209,6 +1225,7 @@ onBeforeUnmount(offChange);
           @close="setPhone(false)"
         >
           <template #gossip><CityGossipReader @count="scene?.setGossipCount($event)" @read="markGossipRead" /></template>
+          <template v-if="PLAY" #garage><city-garage-app :selected="myVehicle" @pick="pickVehicle" /></template>
           <template v-if="PLAY" #race>
             <city-race-app :race="race" :kinds="trackKinds" :online="connectionId() !== null" />
           </template>

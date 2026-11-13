@@ -22,13 +22,14 @@ defineProps<{
 }>();
 const emit = defineEmits<{ open: [key: string]; travel: [key: string]; select: [key: string]; close: [] }>();
 
-type PhoneApp = 'tasks' | 'sprint' | 'legend' | 'race' | 'gossip';
+type PhoneApp = 'tasks' | 'sprint' | 'legend' | 'race' | 'gossip' | 'garage';
 const tab = ref<'home' | PhoneApp>('home');
 const apps: { id: PhoneApp; name: string; paths: string[]; color: string }[] = [
   { id: 'tasks', name: '任務', paths: ['M8 5H6a2 2 0 0 0-2 2v13h16V7a2 2 0 0 0-2-2h-2', 'M8 3h8v5H8z', 'm8 14 2 2 5-5'], color: '#567b65' },
   { id: 'sprint', name: 'Sprint', paths: ['M5 20V4', 'M5 5h14l-4 4 4 4H5'], color: '#6886a2' },
   { id: 'legend', name: '圖例', paths: ['m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Z', 'M9 3v15m6-12v15'], color: '#aa8654' },
   { id: 'gossip', name: '八卦板', paths: ['M4 4h16v12H9l-5 4V4Z', 'M8 8h8M8 12h5'], color: '#8f7959' },
+  { id: 'garage', name: '我的車', paths: ['M5 17h14v-5l-2-5H7l-2 5v5Z', 'M5 12h14', 'M7.5 17v2m9-2v2', 'M8 14.5h1m6 0h1'], color: '#5b7f97' },
   { id: 'race', name: '賽車', paths: ['m5 9 2-5h10l2 5', 'M3 9h18v9H3z', 'M5 18v3m14-3v3M6 13h2m8 0h2'], color: '#a96958' }
 ];
 const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 1000).toFixed(1)} 公里` : `${m} 公尺`);
@@ -45,7 +46,7 @@ const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 10
       <div class="phone-home-heading"><span>IINI CITY</span><p>今天想做點什麼？</p></div>
       <div class="phone-apps">
         <template v-for="app in apps" :key="app.id">
-          <button v-if="(app.id !== 'race' || $slots.race) && (app.id !== 'gossip' || $slots.gossip)" type="button" class="phone-app" :data-testid="`phone-tab-${app.id}`" @click="tab = app.id">
+          <button v-if="(app.id !== 'race' || $slots.race) && (app.id !== 'gossip' || $slots.gossip) && (app.id !== 'garage' || $slots.garage)" type="button" class="phone-app" :data-testid="`phone-tab-${app.id}`" @click="tab = app.id">
             <span class="app-icon" :style="{ '--app-color': app.color }"><svg width="29" height="29" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path v-for="(d, i) in app.paths" :key="i" :d="d" /></svg><span v-if="app.id === 'gossip' && gossipUnread" class="app-unread" role="img" aria-label="有未讀八卦" /><span v-if="app.id === 'tasks' && canEdit && tasks.length" class="app-count">{{ tasks.length }}</span></span>
             <span>{{ app.name }}</span>
           </button>
@@ -91,6 +92,8 @@ const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 10
     </div>
 
     <div v-else-if="tab === 'gossip'" class="phone-body"><slot name="gossip" /></div>
+
+    <div v-else-if="tab === 'garage'" class="phone-body"><slot name="garage" /></div>
 
     <div v-else-if="tab === 'race'" class="phone-body">
       <slot name="race" />
