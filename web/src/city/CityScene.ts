@@ -231,7 +231,7 @@ const FLAT_TOP = 0.15; // 而且頂端低於這個（人行道、標線、停機
 const PIXEL_SHADOW_EVERY = 500; // 2D 時 3D 陰影幾毫秒才重算一次（陰影範圍是整個世界，每格重算佔底層 draw call 的八成；2D 會動的人車都是像素圖）
 const HIGH_MIN_Y = 0.5; // 離地多高以上算高架（橋面約 1.2）
 const HIGH_LAYER = 6;
-// 效能（S135）：太陽的大陰影圖只畫這一層（不會動的建築、樹、路燈、園區；tagStatic 標），只在需要時重算（shadowDue）；
+// 效能（S135）：太陽的大陰影圖只畫標了這一層的（不會動的建築、樹、路燈、園區；tagStatic 標；重算那格 muteMovers 把其他的暫時關掉投影子），只在需要時重算（placeSun）；
 // 會動的車、人改畫貼地圓影（blobShadows.ts）。走路時陰影範圍以自己為中心 SHADOW_NEAR，俯瞰照舊整座城 SHADOW_WIDE
 const STATIC_SHADOW_LAYER = 9;
 const SHADOW_NEAR = 50;
@@ -2082,7 +2082,6 @@ export class CityScene {
     s.left = s.bottom = -SHADOW_WIDE;
     s.right = s.top = SHADOW_WIDE;
     s.far = 400;
-    s.layers.set(STATIC_SHADOW_LAYER);
     this.scene.add(sun, sun.target, this.blobs.mesh);
     this.scene.add(this.city);
     this.scene.add(this.weatherFx.group, this.skyBodies.root);
@@ -13197,7 +13196,7 @@ export class CityScene {
    * 大陰影圖只畫靜態那層、不自動重算：重建了、人走出範圍的四分之一、太陽轉了、有樓在倒、或過了 SHADOW_EVERY 才重算。
    * 原本每格把整座城的陰影重畫一次，佔每格繪製量的一半以上（實測 2205 次裡約 1250 次）。
    */
-  private placeSun() {
+  private placeSun(): boolean {
     const near = this.mode === 'walk';
     const R = near ? SHADOW_NEAR : SHADOW_WIDE;
     const fx = near ? this.eye.x : 0;
@@ -13212,7 +13211,7 @@ export class CityScene {
       this.shadowSun.angleTo(this.sunBase) > 0.01 ||
       this.collapses.size > 0 ||
       now - this.shadowAt > SHADOW_EVERY;
-    if (!due) return;
+    if (!due) return false;
     this.shadowDirty = false;
     this.shadowAt = now;
     this.shadowR = R;
@@ -13230,6 +13229,20 @@ export class CityScene {
     this.tagStatic(this.city);
     this.tagStatic(this.suburbGroup);
     this.renderer.shadowMap.needsUpdate = true;
+    return true;
+  }
+
+  // 會投影子、但沒標靜態那層的（車、人、軍隊、直升機飛機…）暫時關掉投影子，回傳要還原的。
+  // three.js 的陰影圖照「畫面相機」的圖層挑物件（WebGLShadowMap 的 renderObject），不看陰影相機的圖層，只能這樣排除
+  private muteMovers(): THREE.Object3D[] {
+    const out: THREE.Object3D[] = [];
+    this.scene.traverse((o) => {
+      if (o.castShadow && !o.layers.isEnabled(STATIC_SHADOW_LAYER)) {
+        o.castShadow = false;
+        out.push(o);
+      }
+    });
+    return out;
   }
 
   /**
@@ -13314,7 +13327,14 @@ export class CityScene {
     }
     for (const c of this.police.cruisers) car(c.state, this.groundAt(c.state, 0), false);
     for (const c of this.peerCruisers()) car(c, this.groundAt(c, 0), false);
-    if (this.mode === 'walk' && !this.flight && !this.inCar && !this.inVehicle && this.dead === null && !this.kaiju) person(this.eye, this.feet());
+    if (this.mode === 'walk' && !this.flight && !this.inCar && !this.inVehicle && !this.armyRide && this.dead === null && !this.kaiju) person(this.eye, this.feet());
+    // 軍隊的地面部隊（自己的、別人的、基地停著的；直升機戰鬥機在天上不畫）
+    for (const v of this.armyViews.values()) {
+      if (v.kind === 'heli' || v.kind === 'jet') continue;
+      const p = v.obj.position;
+      if (v.kind === 'soldier') person(p, p.y);
+      else list.push({ x: p.x, y: p.y, z: p.z, heading: v.obj.rotation.y, w: 1.0, l: v.kind === 'tank' ? 2.0 : 1.7 });
+    }
     for (const p of this.peers.values()) {
       const y = this.groundAt(p.shown, p.state.level ?? undefined);
       if (p.state.mode === 'walk' && !p.kaiju) person(p.shown, y);
@@ -13490,13 +13510,16 @@ export class CityScene {
       this.labels.render(this.scene, this.pixel.camera); // 招牌、名字、泡泡、標記照樣用 CSS2D，換鏡頭投影
     } else {
       this.blobs.mesh.visible = true;
-      this.placeSun();
+      const refresh = this.placeSun();
       this.updateBlobs();
       const fogged = this.fogCull();
+      // 重算大陰影圖的這格：會動的（沒標靜態那層的）暫時不投影子，不然它的影子留在重算那一刻的位置（使用者回報坦克、直升機的影子沒跟上）
+      const muted = refresh ? this.muteMovers() : [];
       try {
         this.renderer.render(this.scene, this.camera);
       } finally {
         for (const o of fogged) o.visible = true;
+        for (const o of muted) o.castShadow = true;
       }
       this.labels.render(this.scene, this.camera);
     }
