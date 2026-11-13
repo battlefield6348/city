@@ -245,6 +245,7 @@ export class GondolaModel {
       const grip = partsObject(kit.grip);
       grip.position.y = CABIN.hang + 0.02;
       g.add(grip);
+      g.userData.mover = true; // 會動：不進靜態陰影圖（S135）
       this.cabins.push({ root: g, leaves });
     }
   }

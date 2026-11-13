@@ -290,3 +290,9 @@
 - 使用者要求只留一條、汽車機車都能用：`raceTrack.ts` 拿掉機車越野賽道（`MOTO`、桌台 `table`、連續起伏 `whoops`、`motoTrack`），`TrackKind` 只剩 `'car'`（型別留著給比賽同步與畫面）；土堤 `berms` 的程式還在（現在沒有賽道用）；`suburbsFor` 只在媽祖廟一側放一條
 - 場景：`raceAt` 不看車種（原本越野只能機車、汽車賽道只能汽車）；入口停車場 `TRACK_CARS` 2：前兩格 `updateLots` 補跑車、後兩格併進摩托車停車點（`parkTrackBikes`、建 `bikes` 時）
 - `CityRace.vue`／`CityRaceApp.vue` 的賽道名稱改成「賽道（汽車、機車都能跑）」；上面 S88 段落提到兩條賽道、越野土堤、機車停車場的描述是歷史
+
+## S135 城市效能（設計見設計文件 S135）
+
+- 第 1 步陰影：`placeSun()` 每格在 render 前跑（3D 與 2D 分支都是）：太陽方向是 `sunBase`（`updateAtmosphere` 寫它，不再直接寫 `sun.position`），位置＝陰影中心＋`sunBase`、`sun.target` 在陰影中心（走路以自己為中心 `SHADOW_NEAR` 50，其他 `SHADOW_WIDE` 130 以原點為中心）；`shadowMap.autoUpdate` 一律關，只在 `shadowDirty`（`buildCity`、`placeSuburbs` 設）、範圍變了、陰影中心離自己超過範圍四分之一、太陽轉超過 0.01、有樓在倒（`collapses`）、或過 `SHADOW_EVERY` 10 秒才 `needsUpdate`；陰影相機只看 `STATIC_SHADOW_LAYER` 9，每次重算前 `tagStatic(city)`、`tagStatic(suburbGroup)` 把會投影子的靜態網格加進那層（骨架人物、`frustumCulled` 關掉的 InstancedMesh〔車〕、`userData.mover` 的整組〔列車車廂、纜車車廂〕不加）；**新的會動的東西放在 city 或郊區群組裡要標 `userData.mover`**，不然它的影子停在重算那一刻的位置；不在這兩個群組的（玩家、直升機、飛機、軍隊、怪獸）本來就不投大陰影
+- 會動的車、人改畫貼地圓影：`blobShadows.ts` 的 `BlobShadows`（一個 InstancedMesh、徑向漸層貼圖、夜裡淡）；`updateBlobs()` 收車流、警車、別人的警車、自己、別人（走路或開車）、居民、下車的警察、聖地 NPC，高度照 `groundAt`；只在 3D（2D 有 `airShadows`）
+- 實測（軟體繪圖、城市中心走路）：穩定時每格 951 次繪製（原本 2205）、三角形約 81 萬（原本 183 萬）、FPS 1.8 → 約 2.1；量法：`page.evaluate` 包住 `renderer.render` 記 `renderer.info.render`（`info.autoReset = false`、每次 render 前 reset）

@@ -19,6 +19,7 @@ import { mountainVehicle } from './mountainVehicles';
 import { KR, paintSubRoad } from './subRoadModel';
 import { mountainGround, mountainPaved, mountainSurface } from './mountain';
 import { drawBeach, WATER_Y, type BeachView } from './beachModel';
+import { BlobShadows, type Blob } from './blobShadows';
 import { nearLounger, SAND_WIGGLE } from './beach';
 import { cafePath, nearSeat } from './cafe';
 import { drawCafe, drawCafePath } from './cafeModel';
@@ -229,6 +230,12 @@ const FLAT_TOP = 0.15; // 而且頂端低於這個（人行道、標線、停機
 const PIXEL_SHADOW_EVERY = 500; // 2D 時 3D 陰影幾毫秒才重算一次（陰影範圍是整個世界，每格重算佔底層 draw call 的八成；2D 會動的人車都是像素圖）
 const HIGH_MIN_Y = 0.5; // 離地多高以上算高架（橋面約 1.2）
 const HIGH_LAYER = 6;
+// 效能（S135）：太陽的大陰影圖只畫這一層（不會動的建築、樹、路燈、園區；tagStatic 標），只在需要時重算（shadowDue）；
+// 會動的車、人改畫貼地圓影（blobShadows.ts）。走路時陰影範圍以自己為中心 SHADOW_NEAR，俯瞰照舊整座城 SHADOW_WIDE
+const STATIC_SHADOW_LAYER = 9;
+const SHADOW_NEAR = 50;
+const SHADOW_WIDE = 130;
+const SHADOW_EVERY = 10000; // 沒別的理由也每 10 秒重算一次（毫秒）
 const AIR_LAYER = 7; // 2D 最後畫的直升機、飛機（renderPixel） // 2D 畫在像素城市上面的高架、環狀線、飛機（renderPixel）
 const PIXEL_GRASS = new THREE.Color('#5fb38f'); // 2D 底層 3D 世界沒東西的地方
 const STATION_NEAR = 2.5; // 離車站樓梯口多近能按 F 進站
@@ -1739,6 +1746,13 @@ export class CityScene {
   private layout: CityLayout | null = null;
   private hemi = new THREE.HemisphereLight();
   private sun = new THREE.DirectionalLight();
+  private sunBase = SUN_REST.clone(); // 太陽方向（atmosphere 算的位置，原點為中心）；實際位置照陰影中心加上去（placeSun）
+  private readonly blobs = new BlobShadows();
+  private shadowAt = 0;
+  private shadowFocus = new THREE.Vector3(Infinity, 0, 0);
+  private shadowSun = new THREE.Vector3();
+  private shadowR = 0;
+  private shadowDirty = true; // 城市、郊區重建了
   private hovered: string | null = null;
   private frame = 0;
   private resizeObserver: ResizeObserver;
@@ -2051,10 +2065,11 @@ export class CityScene {
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     const s = sun.shadow.camera;
-    s.left = s.bottom = -130;
-    s.right = s.top = 130;
+    s.left = s.bottom = -SHADOW_WIDE;
+    s.right = s.top = SHADOW_WIDE;
     s.far = 400;
-    this.scene.add(sun);
+    s.layers.set(STATIC_SHADOW_LAYER);
+    this.scene.add(sun, sun.target, this.blobs.mesh);
     this.scene.add(this.city);
     this.scene.add(this.weatherFx.group, this.skyBodies.root);
     // 先建好 instance 顏色：第一次畫之後才建的話，材質已經照「沒有 instance 顏色」編譯了
@@ -2816,6 +2831,7 @@ export class CityScene {
   }
 
   private buildCity(layout: CityLayout, fitCamera: boolean) {
+    this.shadowDirty = true;
     this.layout = layout;
     this.rebakePixel();
     this.clearCity();
@@ -3132,7 +3148,7 @@ export class CityScene {
     this.hemi.intensity = lerp(p.hemi.intensity, a.hemi.intensity);
     this.sun.color.copy(this.baseColors.sun).lerp(this.atmColors.sun, mix);
     this.sun.intensity = lerp(p.sun.intensity, a.sun.intensity);
-    this.sun.position.set(lerp(SUN_REST.x, a.sun.x), lerp(SUN_REST.y, a.sun.y), lerp(SUN_REST.z, a.sun.z));
+    this.sunBase.set(lerp(SUN_REST.x, a.sun.x), lerp(SUN_REST.y, a.sun.y), lerp(SUN_REST.z, a.sun.z)); // 太陽方向；位置在 placeSun 照陰影中心加上去
     const night = lerp(p === NIGHT ? 1 : 0, a.night);
     this.nightShown = night;
     for (const fx of this.nightFx) fx(night);
@@ -7502,6 +7518,7 @@ export class CityScene {
       drawCafePath(g, cafePath(L.cafe, L.hill.summit, top.exit, L.hill.summitSlots), terrain, night);
     }
     this.suburbGroup = g;
+    this.shadowDirty = true;
     this.placeNpcs();
     // 城市重建可能移動園區；保留打掃進度，但把髒東西重放在新廣場。
     for (const [kind] of this.cleanings) {
@@ -10696,6 +10713,7 @@ export class CityScene {
 
   dispose() {
     this.disposed = true;
+    this.blobs.dispose();
     this.clearScars();
     if (this.kaiju) {
       dropKaiju(this.kaiju.rig);
@@ -11322,6 +11340,7 @@ export class CityScene {
       g.add(m);
       leaves.push({ m, side: sx, z, dz });
     }
+    g.userData.mover = true; // 會動：不進靜態陰影圖（S135）
     return { g, leaves };
   }
 
@@ -13079,6 +13098,82 @@ export class CityScene {
   }
 
   // 2D 要畫的車（S125 第 2 段）：車流（含自己開的、停著的）、別人開的、自己的與別人的警車
+  /**
+   * 太陽與陰影圖（S135 效能）：陰影範圍以陰影中心為準（走路以自己為中心 SHADOW_NEAR，其他整座城 SHADOW_WIDE），
+   * 大陰影圖只畫靜態那層、不自動重算：重建了、人走出範圍的四分之一、太陽轉了、有樓在倒、或過了 SHADOW_EVERY 才重算。
+   * 原本每格把整座城的陰影重畫一次，佔每格繪製量的一半以上（實測 2205 次裡約 1250 次）。
+   */
+  private placeSun() {
+    const near = this.mode === 'walk';
+    const R = near ? SHADOW_NEAR : SHADOW_WIDE;
+    const fx = near ? this.eye.x : 0;
+    const fz = near ? this.eye.z : 0;
+    const now = performance.now();
+    this.renderer.shadowMap.autoUpdate = false;
+    const due =
+      this.shadowDirty ||
+      R !== this.shadowR ||
+      Math.hypot(fx - this.shadowFocus.x, fz - this.shadowFocus.z) > R / 4 ||
+      this.shadowSun.lengthSq() === 0 ||
+      this.shadowSun.angleTo(this.sunBase) > 0.01 ||
+      this.collapses.size > 0 ||
+      now - this.shadowAt > SHADOW_EVERY;
+    if (!due) return;
+    this.shadowDirty = false;
+    this.shadowAt = now;
+    this.shadowR = R;
+    this.shadowFocus.set(fx, 0, fz);
+    this.shadowSun.copy(this.sunBase);
+    this.sun.target.position.copy(this.shadowFocus);
+    this.sun.target.updateMatrixWorld();
+    this.sun.position.copy(this.shadowFocus).add(this.sunBase);
+    const s = this.sun.shadow.camera;
+    if (s.right !== R) {
+      s.left = s.bottom = -R;
+      s.right = s.top = R;
+      s.updateProjectionMatrix();
+    }
+    this.tagStatic(this.city);
+    this.tagStatic(this.suburbGroup);
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  // 不會動、會投影子的網格加進靜態陰影那層（會動的：骨架人物、視錐剔除關掉的 InstancedMesh〔車〕、標了 userData.mover 的整組〔列車、纜車〕不加）
+  private tagStatic(root: THREE.Object3D | null) {
+    if (!root) return;
+    const visit = (o: THREE.Object3D) => {
+      if (o.userData.mover) return;
+      const m = o as THREE.Mesh;
+      if (m.isMesh && o.castShadow && !(o as THREE.SkinnedMesh).isSkinnedMesh && !((o as THREE.InstancedMesh).isInstancedMesh && !o.frustumCulled)) o.layers.enable(STATIC_SHADOW_LAYER);
+      for (const c of o.children) visit(c);
+    };
+    visit(root);
+  }
+
+  // 會動的車、人：腳下的貼地圓影（S135；不進大陰影圖）
+  private updateBlobs() {
+    const list: Blob[] = [];
+    const car = (p: { x: number; z: number; heading: number }, y: number, moto: boolean) => list.push({ x: p.x, y, z: p.z, heading: p.heading, w: moto ? 0.42 : 0.78, l: moto ? 1.05 : 1.4 });
+    const person = (p: Point, y: number) => list.push({ x: p.x, y, z: p.z, heading: 0, w: 0.32, l: 0.32 });
+    const tr = this.traffic?.state;
+    if (tr) for (const c of tr.cars) {
+      const p = carPose(tr, c);
+      car(p, c === this.driving?.car ? this.feet() : this.groundAt(p, this.carLevelOf(c)), isMotorcycle(c.variant));
+    }
+    for (const c of this.police.cruisers) car(c.state, this.groundAt(c.state, 0), false);
+    for (const c of this.peerCruisers()) car(c, this.groundAt(c, 0), false);
+    if (this.mode === 'walk' && !this.flight && !this.inCar && !this.inVehicle && this.dead === null && !this.kaiju) person(this.eye, this.feet());
+    for (const p of this.peers.values()) {
+      const y = this.groundAt(p.shown, p.state.level ?? undefined);
+      if (p.state.mode === 'walk' && !p.kaiju) person(p.shown, y);
+      else if (p.state.mode === 'drive') car(p.shown, y, isMotorcycle(p.car?.variant ?? p.state.variant));
+    }
+    for (const r of this.residents?.list ?? []) if (r.state !== 'down') person(r, this.groundAt(r, 0));
+    for (const c of this.police.cops) if (c.state !== 'aboard' && c.state !== 'down') person(c, this.groundAt(c, 0));
+    for (const n of this.npcs.values()) person(n, this.groundAt(n, 0));
+    this.blobs.set(list, this.nightShown);
+  }
+
   private pixelCars(): PixelCar[] {
     const list: PixelCar[] = [];
     const tr = this.traffic?.state;
@@ -13234,12 +13329,17 @@ export class CityScene {
       const swapped = [...(this.pixel.highway.ready ? hideSwapped(this.city) : []), ...replacements];
       for (const o of replacements) o.visible=false; // 有像素版的高架、軌道：3D 那份這格不畫，畫完一定放回
       try {
+        this.blobs.mesh.visible = false; // 2D 有自己的影子
+        this.placeSun();
         this.renderPixel(this.pixel);
       } finally {
         showSwapped(swapped);
       }
       this.labels.render(this.scene, this.pixel.camera); // 招牌、名字、泡泡、標記照樣用 CSS2D，換鏡頭投影
     } else {
+      this.blobs.mesh.visible = true;
+      this.placeSun();
+      this.updateBlobs();
       this.renderer.render(this.scene, this.camera);
       this.labels.render(this.scene, this.camera);
     }
