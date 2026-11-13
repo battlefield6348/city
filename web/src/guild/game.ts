@@ -485,6 +485,12 @@ function trySit() {
   return true;
 }
 
+/** 聊天泡泡（chat.ts）：from 是連線編號（null 是自己）；在公會裡的真人優先，不然是那個人的 NPC（城市裡的人說話，公會裡他的 NPC 冒泡泡）。 */
+export function chatBubble(from, user, text) {
+  const a = from == null ? player : peerActors.get(from) ?? actors.find((x) => x.isNpc && x.personId === user);
+  a?.say(text, 6);
+}
+
 /** 自己的狀態（presence 送出去的）。 */
 export function myWire() {
   if (!player) return null;

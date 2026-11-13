@@ -11,6 +11,7 @@ import { onDataChange } from '@/realtime';
 import { useAuthStore } from '@/stores/auth';
 import { W, H } from './world';
 import { initPresence, startPresence, stopPresence, notify, myConnection } from './presence';
+import { initChat, startChat, stopChat, openInput, chatOpen } from './chat';
 
 const $ = (s) => root.querySelector(s);
 let active = false;
@@ -84,7 +85,9 @@ function onKey(e) {
   const map = { 1: 'board', 2: 'manage', 3: 'sprint', 4: 'pantry', 5: 'desk', 6: 'review', 7: 'vault', 8: 'fame' };
   if (map[e.key]) { go(map[e.key]); return; }
   if (ui.isOpen()) return;
-  if (['e', 'E', ' ', 'Enter'].includes(e.key)) {
+  // Enter 是聊天（同城市）；調查用 E 或空白鍵
+  if (e.key === 'Enter' && !e.isComposing && !chatOpen()) { e.preventDefault(); openInput(); return; }
+  if (['e', 'E', ' '].includes(e.key)) {
     e.preventDefault();
     if (!game.interactNearby()) game.playerEmote(EMOTE.question);
     return;
@@ -132,6 +135,12 @@ async function boot() {
     myUserId: () => state.me?.id ?? null,
     bounds: () => ({ w: W, h: H, seats: game.seatCount() }),
   });
+  initChat({
+    nameOf: personName,
+    myName: () => state.me?.display_name ?? '我',
+    bubble: game.chatBubble,
+    toast: (m) => ui.toast(m, 'err'),
+  });
   game.start();
   paintFace($('#hud-avatar'), game.player.sprite);
   updateHud();
@@ -174,6 +183,7 @@ export async function open(hooks) {
   loading.classList.add('hidden');
   game.resume();
   startPresence();
+  startChat();
   // 別人改了工單（看板、Backlog、其他公會的人）跟著重抓；再加 30 秒一次保底
   offData = onDataChange(refresh, ['issues', 'sprints']);
   refreshTimer = setInterval(refresh, 30000);
@@ -193,6 +203,7 @@ export function close() {
   ui.closeDialog(true);
   game.pause();
   if (booted) stopPresence();
+  stopChat();
   sfx.silence();
   offData?.();
   offData = null;

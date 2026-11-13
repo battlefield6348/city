@@ -288,3 +288,10 @@
 @media (min-width: 1101px) {
   #guild-root #hud-bottom { left: calc(50% - 104px); }
 }
+
+/* 聊天（S130，跟城市聊天同一個頻道）：左下角、底部站點列上面；沒在打字時不擋點擊 */
+#guild-root #guild-chat { position: absolute; left: 16px; bottom: 84px; width: min(420px, 60vw); display: flex; flex-direction: column; gap: 4px; pointer-events: none; z-index: 15; }
+#guild-root #guild-chat-log { display: flex; flex-direction: column; gap: 3px; }
+#guild-root .guild-chat-line { align-self: flex-start; background: rgba(42, 24, 16, .82); padding: 3px 8px; font-size: 14px; line-height: 1.4; word-break: break-word; }
+#guild-root .guild-chat-line b { color: var(--gold); font-weight: normal; }
+#guild-root #guild-chat-input { pointer-events: auto; width: 100%; }

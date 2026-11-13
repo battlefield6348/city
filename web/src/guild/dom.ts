@@ -36,6 +36,10 @@ root.innerHTML = `
     <button class="px-btn action" data-go="fame" data-testid="guild-go-fame"><span class="key">8</span>🛡 勇者之牆</button>
   </div>
   <canvas id="minimap" class="hud-box"></canvas>
+  <div id="guild-chat" data-testid="guild-chat">
+    <div id="guild-chat-log" role="log" aria-live="polite"></div>
+    <input id="guild-chat-input" class="px-input hidden" placeholder="說點什麼…（Enter 送出、Esc 取消）" aria-label="聊天" data-testid="guild-chat-input" />
+  </div>
   <div id="toasts"></div>
   <div id="dialog" class="hidden">
     <canvas id="dialog-face" width="38" height="38"></canvas>
