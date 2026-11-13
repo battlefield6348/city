@@ -38,10 +38,10 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { BREATH_BOOM, BREATH_MIN, BREATH_RANGE, BREATH_TICK, stepEnergy, KAIJU_DEATH, KAIJU_HP, KAIJU_REGEN, KAIJU_REGEN_DELAY, kaijuDamage, kaijuDistance, rayKaiju, KAIJU_CAM, KAIJU_HEIGHT, KAIJU_RUN, KAIJU_SECONDS, KAIJU_WALK, KONAMI, kaijuLeft, konami } from './kaiju';
+import { BREATH_BOOM, BREATH_MIN, BREATH_RANGE, BREATH_TICK, stepEnergy, KAIJU_DEATH, KAIJU_HP, KAIJU_REGEN, KAIJU_REGEN_DELAY, kaijuDamage, kaijuDistance, rayKaiju, KAIJU_CAM, KAIJU_HEIGHT, KAIJU_RUN, KAIJU_SECONDS, KAIJU_WALK, KONAMI, KONAMI_REVERSE, kaijuLeft, konami, NPC_KAIJU_FOCUS, NPC_KAIJU_NAME, NPC_KAIJU_REACH, npcKaijuId, npcKaijuOwner, pickPrey } from './kaiju';
 import { fuse, isLocked, LOCK_RANGE, LOCK_SECONDS, MISSILE_BOOST, MISSILE_HIT, MISSILE_RANGE, MISSILE_SPEED, NO_LOCK, pickTarget, packLockWarn, steer, stepLock, type Lock, type LockWarn, type LockWire } from './lockOn';
 import { PuffCloud } from './puffs';
-import { beamHits, blastUnits, DRIVABLE, driveUnit, packArmy, spawnArmy, stepArmy, type Army, type ArmyWire, type UnitKind, type UnitView } from './army';
+import { beamHits, blastUnits, DRIVABLE, driveUnit, packArmy, parseArmy, spawnArmy, stepArmy, type Army, type ArmyWire, type UnitKind, type UnitView } from './army';
 import { baseSolids, GUARD_CEILING, GUARD_DAMAGE, GUARD_FIRE, GUARD_RANGE, inBase } from './base';
 import { drawBase } from './baseModel';
 import { addHole, clearHoles, holeCount, patchHoles } from './holes';
@@ -76,7 +76,7 @@ import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT, highwayFor, highwayHeight, keepOnRo
 import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, TREE_SNACKS, VEND_SNACKS, eatSnack, packSnacks, type Snack, type SnackDrop } from './snacks';
 import { VEND_CHANCE, VEND_COOLDOWN, VEND_HALF, vendBoxes, vendOut, vendSpots, type VendSpot } from './vending';
 import type { Kill } from './kills';
-import { HELI_SEATS, PLANE_SEATS, STILL, approach, motionOf, predict, type AvatarPose, type Motion, type PeerState, type PeerWire, type PingKind, pingSlot } from './peers';
+import { HELI_SEATS, PLANE_SEATS, SEND_EVERY, STILL, approach, motionOf, packNpcKaiju, parsePeer, predict, type NpcKaiju, type AvatarPose, type Motion, type PeerState, type PeerWire, type PingKind, pingSlot } from './peers';
 import { blessLeft } from './blessing';
 import { type Ground, groundUnder, type Hill, hillGrid, hillY, plantSpots, type Plaza, SITE_GROUND, slopeY, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_SIZE, suburbHeight, suburbsFor, tooSteep, type SiteKind, type Suburbs } from './suburbs';
 import { JIAO_LABELS, MAX_LAMPS } from './mazu';
@@ -463,8 +463,6 @@ function heliBox(s: { x: number; z: number; heading: number }, r: number): Box {
 }
 const CHASE_DRIFT_FOLLOW = 3; // 拉手煞車時
 const CHASE_PITCH = [-0.25, 0.9] as const; // 開車時滑鼠上下看的範圍（弧度，正的是鏡頭抬高往下看）
-const CHASE_RECENTER_DELAY = 1.5; // 開車時滑鼠停幾秒後鏡頭轉回車後
-const CHASE_RECENTER = 3; // 轉回去時每秒收回幾成
 const CHASE_SLIDE = 0.5; // 側滑時追車鏡頭往行進方向偏多少（0 只看車頭、1 只看行進方向），車身打橫才看得出來
 // 跳躍（S30）：只是眼高的拋物線，約 0.5 秒落地、最高約 1 公尺；碰撞照舊只看 2D 方框，跳不上建築
 const JUMP_SPEED = 2.15;
@@ -1220,7 +1218,7 @@ export interface CitySceneEvents {
   wanted: (stars: number, evading: boolean) => void;
   // 變身怪獸（S126）：剩幾秒（每秒一次），變回人給 null
   // 城裡的怪獸（自己或別人變的，S126）：剩幾秒、血量、是不是自己、誰；沒有怪獸給 null（有變才發）
-  kaiju?: (s: { left: number; hp: number; mine: boolean; name: string; energy: number } | null) => void;
+  kaiju?: (s: { left: number; hp: number; mine: boolean; name: string; energy: number; npc: boolean } | null) => void;
   // 想變身但已經有人在變身（S126 使用者決定：同時只能一個人，不然太亂）
   kaijuBusy?: () => void;
 }
@@ -1737,9 +1735,9 @@ export class CityScene {
   private camBoxes: Box[] = [];
   private driveBoxes: Box[] = []; // 建築與街道家具，沒加半徑（開車時照車頭方向加上車身外框）
   // 正在開的車（已經離開車流，car.free 每格跟著 state 更新）；開車時 eye 跟著車走
-  // yaw、pitch：滑鼠繞著車看的角度（0 是車後方），上車時歸零；idle 是滑鼠多久沒動（秒）
+  // yaw、pitch：滑鼠繞著車看的角度（0 是車後方），上車時歸零
   // under（S35 地下道）：在下層（從坑道開進來，在路口下面也是下層；離開坑道與路口就回地面）
-  private driving: { car: Car; state: DriveState; yaw: number; pitch: number; idle: number; under: boolean; lean: number; air?: Air } | null = null; // lean：摩托車轉彎傾斜（S43）；air：郊區裡車的高度與垂直速度（S50，可以離開路面）
+  private driving: { car: Car; state: DriveState; yaw: number; pitch: number; under: boolean; lean: number; air?: Air } | null = null; // lean：摩托車轉彎傾斜（S43）；air：郊區裡車的高度與垂直速度（S50，可以離開路面）
   private bikes: { spots: Pose[]; empty: number[] } | null = null; // 摩托車停車點與各自空了幾秒（S43，主機補車用）
   private carHint: CarHint = null;
   // 被撞開、還在滑的車（都已經是 free）；滑停了就移掉
@@ -1888,6 +1886,13 @@ export class CityScene {
   private kaiju: { until: number; rig: KaijuRig; heading: number; breath: boolean; beam: THREE.Group; tick: number; boom: number; to: THREE.Vector3 | null; hp: number; hurtAt: number; dying: number | null; killer: number | null; energy: number; held: boolean; drained: boolean; stomp: number; foot: number } | null = null;
   private kaijuHudSent = '';
   private konamiBuf = { n: 0, at: 0 };
+  private summonBuf = { n: 0, at: 0 }; // 反過來那串（S129 召喚電腦怪獸）
+  // 自己召喚的電腦怪獸（S129）：自己的分頁算，狀態送 nk；畫面、射擊、鎖定照「編號 id 的在線怪獸」走（peers 裡一位假的）
+  private npc: {
+    id: number; until: number; x: number; z: number; heading: number; hp: number; hurtAt: number; dying: number | null;
+    energy: number; breath: boolean; drained: boolean; to: THREE.Vector3 | null; tick: number; boom: number; stomp: number; foot: number;
+    prey: { x: number; z: number; at: () => THREE.Vector3 | null } | null; focus: number; sent: number;
+  } | null = null;
   // 軍隊（S126）：自己變身時打自己的（army，自己算）、別人變身時打他的（peerArmies，照他送的畫）；畫的東西照 `擁有者:編號` 記
   private army: Army | null = null;
   private peerArmies = new Map<number, UnitView[]>();
@@ -1937,7 +1942,7 @@ export class CityScene {
   private plane: (SmallPlane & { state: PlaneState; wreck: number | null; standKey: string; idle: number }) | null = null;
   private flying = false;
   private flyView = false; // 現在套的是不是開飛機的遠霧
-  private heliLook = { yaw: 0, pitch: 0, idle: 0 }; // 開直升機時滑鼠繞著看（同開車的 yaw／pitch，停一陣子轉回機尾後）
+  private heliLook = { yaw: 0, pitch: 0 }; // 開直升機時滑鼠繞著看（同開車的 yaw／pitch，不自己轉回去）
   // ghost：別人的（S35，照他送的彈道畫一份，飛到不爆炸、不算傷害；爆炸照他送的 bm 畫）
   private grenades: { obj: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; fuse: number; ghost: boolean }[] = [];
   private myShots: ShotWire[] = []; // 自己剛發射的火箭、丟出去的手榴彈，交給 CityView 送給別人畫
@@ -2282,6 +2287,7 @@ export class CityScene {
     const w = this.stateWire();
     // 開軍隊的車墜毀（S126）：人已經不在車上了，最後一次的 av（炸了）附在下一則狀態送給變身的人
     if (this.armyCrash) [w.av, this.armyCrash] = [this.armyCrash, null];
+    if (this.npc) w.nk = packNpcKaiju(this.npcWire());
     return w;
   }
 
@@ -2327,7 +2333,13 @@ export class CityScene {
 
   /** 別人的狀態（S32）：走路畫角色、開車畫車，頭上有名牌；不是走路、開車就移掉。 */
   setPeer(id: number, name: string, avatar: Avatar, state: PeerState) {
-    if (state.mode === 'orbit' || state.mode === 'off') return this.removePeer(id);
+    // 他召喚的電腦怪獸（S129）：在 peers 裡放一位假的在線怪獸（編號 npcKaijuId），不論他自己在做什麼
+    if (id >= 0) {
+      const npc = state.npc ? this.npcPeerState(state.npc) : null;
+      if (npc) this.setPeer(npcKaijuId(id), NPC_KAIJU_NAME, AVATARS[0]!, npc);
+      else if (this.peers.has(npcKaijuId(id))) this.removePeer(npcKaijuId(id));
+    }
+    if (state.mode === 'orbit' || state.mode === 'off') return this.removePeer(id, false);
     // 別人開槍、打人也嚇到附近的居民（S53；火箭、手榴彈的爆炸走 boom）
     if (state.pose === 'shoot' || state.pose === 'punch') this.resThreats.push({ x: state.x, z: state.z, r: state.pose === 'shoot' ? SCARE.shot : SCARE.melee });
     let p = this.peers.get(id);
@@ -2382,7 +2394,8 @@ export class CityScene {
       this.dropPeerRig(p);
     } else if (state.mode === 'walk') {
       this.dropPeerCar(p);
-      this.loadPeerRig(id, p, avatar);
+      if (npcKaijuOwner(id) === null) this.loadPeerRig(id, p, avatar); // 電腦怪獸（S129）模型還沒載好時什麼都不畫
+      else this.dropPeerRig(p);
     } else if (state.mode === 'ride' || state.mode === 'carride' || state.mode === 'planeride') {
       // 坐摩托車後座（S43）看得到人：載他的是摩托車就載角色
       if (state.mode === 'carride' && isMotorcycle(this.vehicleOf(state.ride))) this.loadPeerRig(id, p, avatar);
@@ -2497,7 +2510,8 @@ export class CityScene {
     if (b.visible) b.position.set(this.eye.x, this.eye.y - EYE_HEIGHT + (this.driving ? PEER_CAR_TAG : AVATAR_HEIGHT + PEER_TAG_GAP), this.eye.z);
   }
 
-  removePeer(id: number) {
+  removePeer(id: number, npc = true) {
+    if (npc && id >= 0 && this.peers.has(npcKaijuId(id))) this.removePeer(npcKaijuId(id)); // 他召喚的電腦怪獸（S129）跟著收掉
     this.dropPeerPolice(id); // 他離開城市、回俯瞰：追他的警察也收掉（S56-4）
     this.peerArmies.delete(id); // 打他的軍隊（S126）
     this.peerBaseRides.delete(id); // 他平常開走的基地載具（S128）
@@ -2665,7 +2679,7 @@ export class CityScene {
         p.kaiju.root.position.set(x, ground, z);
         p.kaiju.root.rotation.set(0, heading, 0);
         const v = Math.hypot(p.motion.x, p.motion.z); // 兩則之間量的速度
-        setKaijuPose(p.kaiju, p.state.kaijuHp <= 0 ? 'death' : p.state.breath ? 'roar' : v > KAIJU_WALK * 1.3 ? 'run' : v > 0.3 ? 'walk' : 'idle');
+        setKaijuPose(p.kaiju, p.state.kaijuHp <= 0 ? 'death' : p.state.breath ? 'roar' : v > KAIJU_WALK * 1.3 ? 'run' : v > 0.3 ? 'walk' : 'idle'); // 血打光是倒地（S129）
         p.kaiju.mixer.update(dt);
         // 他噴的光束：從他怪獸的頭拉到他送的終點
         const br = p.state.breath;
@@ -2707,7 +2721,7 @@ export class CityScene {
 
   // 打得到的別人（S35）：走路中、沒倒地；站在頂樓的也打得到（2026-11-03 使用者要求頂樓能開槍，兩邊要對等），空中（掉落、開傘）的打不到
   private fighters() {
-    return [...this.peers].filter(([, p]) => p.state.mode === 'walk' && !p.kaiju && p.state.pose !== 'die' && (p.state.jump < PEER_AIRBORNE || (p.state.pose !== 'fall' && p.state.pose !== 'chute')));
+    return [...this.peers].filter(([id, p]) => id >= 0 && p.state.mode === 'walk' && !p.kaiju && p.state.pose !== 'die' && (p.state.jump < PEER_AIRBORNE || (p.state.pose !== 'fall' && p.state.pose !== 'chute')));
   }
 
   private afterLoad: (() => void) | null = null;
@@ -3724,6 +3738,7 @@ export class CityScene {
   exitWalk() {
     this.leaveGondola();
     this.endKaiju();
+    this.endNpc(); // 召喚的人回俯瞰，電腦怪獸收掉（shortcut）
     if (this.mode !== 'walk' || !this.orbitPose) return;
     const pose = this.orbitPose;
     if (this.driving) this.getOut();
@@ -3837,7 +3852,7 @@ export class CityScene {
     this.slides.delete(best);
     this.wrecks.delete(best);
     this.tumble = null;
-    this.driving = { car: best, state: { x: p.x, z: p.z, heading: p.heading, speed: 0, slip: 0 }, yaw: 0, pitch: 0, idle: 0, under: this.carIsUnder(best, p), lean: 0 };
+    this.driving = { car: best, state: { x: p.x, z: p.z, heading: p.heading, speed: 0, slip: 0 }, yaw: 0, pitch: 0, under: this.carIsUnder(best, p), lean: 0 };
     this.jumpY = this.jumpV = 0;
     this.lastWheels = null;
     this.eye.x = p.x;
@@ -4163,13 +4178,7 @@ export class CityScene {
       const travel = f.clone().multiplyScalar(d.state.speed).addScaledVector(left, d.state.slip).normalize();
       dir.lerp(travel, slide).normalize();
     }
-    // 滑鼠停一陣子就轉回車後（yaw 先換到 ±π 內，走短的那邊）
-    d.idle += dt;
-    if (d.idle > CHASE_RECENTER_DELAY) {
-      const k = Math.max(0, 1 - CHASE_RECENTER * dt);
-      d.yaw = Math.atan2(Math.sin(d.yaw), Math.cos(d.yaw)) * k;
-      d.pitch *= k;
-    }
+    // 滑鼠轉過去就停在那裡，不自己轉回車後（2026-11-13 使用者要求所有載具都關掉）
     dir.applyAxisAngle(new THREE.Vector3(0, 1, 0), d.yaw);
     if (this.carFirstPerson) return this.driverView(d, pos, dir, moto);
     const chase = moto ? MOTO_CHASE : CAR_CHASE;
@@ -4768,7 +4777,7 @@ export class CityScene {
     this.tower = null;
     this.sync = null;
     this.piloting = true;
-    this.heliLook = { yaw: 0, pitch: 0, idle: 0 };
+    this.heliLook = { yaw: 0, pitch: 0 };
     this.keys.clear();
     this.jumpY = this.jumpV = 0;
     if (this.hovered !== null) this.setHovered(null);
@@ -4846,7 +4855,7 @@ export class CityScene {
   private boardPlane() {
     this.stopAiming();
     this.flying = true;
-    this.heliLook = { yaw: 0, pitch: 0, idle: 0 };
+    this.heliLook = { yaw: 0, pitch: 0 };
     this.keys.clear();
     this.jumpY = this.jumpV = 0;
     if (this.hovered !== null) this.setHovered(null);
@@ -4903,7 +4912,7 @@ export class CityScene {
    * by 是撞的人的連線編號（自己撞的、沒人開的是 null），send 是要不要送給大家（takeCollapses），heading 是往哪邊歪。
    */
   collapse(key: string, by: number | null, send = false, heading = Math.random() * Math.PI * 2) {
-    const hold = by === null ? (this.kaiju ? -1 : undefined) : (this.peers.get(by)?.state.kaiju ?? 0) > 0 ? by : undefined;
+    const hold = by === null ? (this.kaiju || this.npc ? -1 : undefined) : this.kaijuOf(by);
     const lm = this.landmarks.get(key);
     if (lm) {
       // 城外地標：一樣倒、揚灰，不砸人（shortcut）
@@ -4973,7 +4982,7 @@ export class CityScene {
       const b = this.layout?.buildings.find((x) => x.key === key);
       if (c.hold !== undefined) {
         // 怪獸還在：停在瓦礫；變回人（或離開）了就從瓦礫開始長回來
-        const alive = c.hold === -1 ? !!this.kaiju : (this.peers.get(c.hold)?.state.kaiju ?? 0) > 0;
+        const alive = c.hold === -1 ? !!this.kaiju || !!this.npc : (this.peers.get(c.hold)?.state.kaiju ?? 0) > 0;
         if (alive) c.at = Math.max(c.at, now - COLLAPSE_FALL - 1); // 倒完就停在瓦礫那段，不往重建走
         else {
           c.at = Math.min(c.at, now - COLLAPSE_FALL - RUBBLE_SECONDS);
@@ -5130,7 +5139,7 @@ export class CityScene {
     this.tower = null;
     this.sync = null;
     this.riding = { kind, pilot, seat, last: kind === 'heli' ? this.peerHeliState(p) : kind === 'plane' ? this.peerPlaneState(p) : this.peerCarState(p) };
-    this.heliLook = { yaw: 0, pitch: 0, idle: 0 };
+    this.heliLook = { yaw: 0, pitch: 0 };
     this.keys.clear();
     this.jumpY = this.jumpV = 0;
     if (this.hovered !== null) this.setHovered(null);
@@ -5253,17 +5262,10 @@ export class CityScene {
     this.followHeli(ride.last, dt);
   }
 
-  // 鏡頭在機尾後上方跟著（開直升機、坐直升機共用），滑鼠繞著看、停一陣子轉回機尾後
+  // 鏡頭在機尾後上方跟著（開直升機、坐直升機共用），滑鼠繞著看
   private followHeli(s: { x: number; y: number; z: number; heading: number }, dt: number, cam: typeof HELI_CAM & { near?: number } = HELI_CAM) {
     this.eye.set(s.x, s.y + EYE_HEIGHT, s.z);
-    const l = this.heliLook;
-    l.idle += dt;
-    // 當乘客不轉回去：瞄著天上停手，鏡頭不能自己往下掉；開坦克也不轉回去（S128：砲塔跟著準心，瞄好停手不能被拉走）
-    if (l.idle > CHASE_RECENTER_DELAY && !this.riding && cam.near === undefined) {
-      const k = Math.max(0, 1 - CHASE_RECENTER * dt);
-      l.yaw = Math.atan2(Math.sin(l.yaw), Math.cos(l.yaw)) * k;
-      l.pitch *= k;
-    }
+    const l = this.heliLook; // 不自己轉回機尾後（2026-11-13 使用者要求所有載具都關掉）
     const f = new THREE.Vector3(Math.sin(s.heading + l.yaw), 0, Math.cos(s.heading + l.yaw));
     const want = new THREE.Vector3(s.x, s.y + cam.height + cam.distance * Math.sin(l.pitch), s.z).addScaledVector(f, -cam.distance * Math.cos(l.pitch));
     want.y = Math.max(want.y, this.heliFloor(want) + cam.floor); // 往上看時鏡頭不鑽進地面、屋頂
@@ -6347,7 +6349,7 @@ export class CityScene {
     if (kaijuId !== null) consider(kaijuDist, 'metal');
     consider(rayGround(origin, dir), 'ground', new THREE.Vector3(0, 1, 0));
     if (kaijuId !== null && gun !== 'rocket' && hit.dist === kaijuDist) {
-      this.hits.push({ to: kaijuId, w: gun });
+      this.hitKaiju(kaijuId, gun);
       this.markHit(kaijuId);
     }
     if (rid !== null && gun !== 'rocket' && hit.dist === resDist) this.hitResident(rid);
@@ -6642,7 +6644,7 @@ export class CityScene {
     const people = this.fighters().map(([id, p]) => ({ id, x: p.shown.x, z: p.shown.z }));
     for (const id of blastTargets(at, people)) hit(id);
     // 別人變的怪獸（S126）：爆炸碰到身體就算；警察、軍隊的火箭不算（打不痛）
-    if (!police) for (const [id, p] of this.peers) if (p.kaiju && kaijuDistance(at, { ...p.shown, y: this.groundAt(p.shown, 0) }) < BLAST_RADIUS + 0.5) hit(id);
+    if (!police) for (const [id, p] of this.peers) if (p.kaiju && kaijuDistance(at, { ...p.shown, y: this.groundAt(p.shown, 0) }) < BLAST_RADIUS + 0.5) id === this.npc?.id ? this.hitNpcKaiju(w) : hit(id);
     for (const id of blastTargets(at, this.residentTargets())) this.hitResident(id, !police);
     if (!police) for (const t of this.lockTargets(true)) if (Math.hypot(t.at.x - at.x, t.at.y - at.y, t.at.z - at.z) < BLAST_RADIUS + MISSILE_HIT) this.hitJet(t.key!, w); // 天上的戰鬥機（2026-11-12）
     this.blastPolice(at, w, police);
@@ -7932,10 +7934,10 @@ export class CityScene {
   // 怪獸血條與倒數（S126）：自己變的優先，不然是別人變的那隻；整數有變才發
   private emitKaijuHud() {
     const k = this.kaiju;
-    let s: { left: number; hp: number; mine: boolean; name: string; energy: number } | null = null;
-    if (k) s = { left: kaijuLeft(k.until, Date.now()), hp: k.hp, mine: true, name: '', energy: k.energy };
-    else for (const p of this.peers.values()) if (p.kaiju && p.state.kaiju > 0) s = { left: p.state.kaiju, hp: p.state.kaijuHp, mine: false, name: p.name.textContent ?? '', energy: 0 };
-    const key = s ? `${Math.ceil(s.left)}|${Math.round(s.hp)}|${s.mine}|${s.name}|${Math.round(s.energy * 50)}` : '';
+    let s: { left: number; hp: number; mine: boolean; name: string; energy: number; npc: boolean } | null = null;
+    if (k) s = { left: kaijuLeft(k.until, Date.now()), hp: k.hp, mine: true, name: '', energy: k.energy, npc: false };
+    else for (const [id, p] of this.peers) if (p.kaiju && p.state.kaiju > 0) s = { left: p.state.kaiju, hp: p.state.kaijuHp, mine: false, name: p.name.textContent ?? '', energy: 0, npc: npcKaijuOwner(id) !== null };
+    const key = s ? `${Math.ceil(s.left)}|${Math.round(s.hp)}|${s.mine}|${s.name}|${Math.round(s.energy * 50)}|${s.npc}` : '';
     if (key === this.kaijuHudSent) return;
     this.kaijuHudSent = key;
     this.events.kaiju?.(s);
@@ -7973,6 +7975,169 @@ export class CityScene {
     this.kaiju = null;
     this.army = null; // 軍隊撤退（畫的東西由 drawArmy 收掉）
     if (this.mode === 'walk') this.settle();
+  }
+
+  // ── 電腦控制的怪獸（S129，使用者要求：反過來的秘技叫出一隻，無差別隨機攻擊建築、行人、軍隊、玩家）──
+  // 召喚的人的分頁算（跟變身時的軍隊一樣），狀態併在自己的狀態裡送 nk；每個人（含自己）在 peers 放一位編號 npcKaijuId 的假怪獸，
+  // 畫面、射擊、爆炸、鎖定、拆樓的 hold、血條都照「別人變的怪獸」那套走；打牠的打擊照這個編號送給召喚的人（CityView → hitNpcKaiju）
+
+  // 走路、活著時才叫得出來；城裡已經有怪獸（自己變的、別人變的、別人叫的）不行
+  private summonKaiju() {
+    if (!this.kaijuKit || this.npc || this.anyKaiju() || this.mode !== 'walk' || this.dead !== null || !this.walkArea) return;
+    if ([...this.peers.values()].some((p) => p.state.kaiju > 0)) return this.events.kaijuBusy?.();
+    const look = this.pixelOn ? new THREE.Vector3(0, 0, -1) : this.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
+    const a = this.walkArea;
+    // 在面前 45（約 170 公尺）出現、面向召喚的人
+    const x = THREE.MathUtils.clamp(this.eye.x + look.x * 45, a.minX, a.maxX);
+    const z = THREE.MathUtils.clamp(this.eye.z + look.z * 45, a.minZ, a.maxZ);
+    this.npc = {
+      id: npcKaijuId(this.connId ?? 0), until: Date.now() + KAIJU_SECONDS * 1000, x, z, heading: Math.atan2(this.eye.x - x, this.eye.z - z),
+      hp: KAIJU_HP, hurtAt: 0, dying: null, energy: 1, breath: false, drained: false, to: null, tick: 0, boom: 0, stomp: 0, foot: 1, prey: null, focus: 0, sent: 0,
+    };
+    const ap = this.highway?.airport;
+    const stands = ap ? JET_STANDS.map((v) => ({ ...ap.world(ap.u0 + 13, v), heading: ap.stand.heading })) : [];
+    this.army = spawnArmy({ x, z, height: KAIJU_HEIGHT }, Math.random, stands, this.suburbs?.base?.stands ?? []); // 軍隊照樣出動打牠
+  }
+
+  private endNpc() {
+    const n = this.npc;
+    if (!n) return;
+    this.npc = null;
+    this.removePeer(n.id);
+    if (!this.kaiju) this.army = null;
+  }
+
+  private npcWire(): NpcKaiju {
+    const n = this.npc!;
+    return { x: n.x, z: n.z, heading: n.heading, left: kaijuLeft(n.until, Date.now()), hp: n.hp, breath: n.to };
+  }
+
+  // 收到的（或自己算的）電腦怪獸換成一位假的在線怪獸的狀態：照別人變身時送的格式組好再走一次 parsePeer
+  private npcPeerState(k: NpcKaiju): PeerState | null {
+    const b = k.breath;
+    return parsePeer({ m: 'walk', x: k.x, z: k.z, h: k.heading, kj: Math.max(k.left, 0.01), kh: k.hp, kb: b ? [b.x, b.y, b.z] : undefined }, CAR_VARIANTS);
+  }
+
+  // 打到電腦怪獸（自己叫的直接扣、別人叫的送給他；S129）
+  private hitKaiju(id: number, w: Weapon) {
+    if (id === this.npc?.id) this.hitNpcKaiju(w);
+    else this.hits.push({ to: id, w });
+  }
+
+  /** 自己召喚的電腦怪獸被打（S129，CityView 收別人的打擊也走這裡）：同變身怪獸只有玩家打得痛，打光就倒。 */
+  hitNpcKaiju(w: Weapon, cop = false) {
+    const n = this.npc;
+    if (!n || cop || n.dying !== null) return;
+    n.hp = Math.max(0, n.hp - kaijuDamage(w, WEAPONS[w].damage));
+    n.hurtAt = performance.now() / 1000;
+    if (!n.hp) n.dying = 0;
+  }
+
+  // 那個人變的怪獸（他自己）或他叫的電腦怪獸的編號；都沒有是 undefined（倒樓的 hold 用）
+  private kaijuOf(owner: number): number | undefined {
+    if ((this.peers.get(owner)?.state.kaiju ?? 0) > 0) return owner;
+    return this.peers.get(npcKaijuId(owner))?.kaiju ? npcKaijuId(owner) : undefined;
+  }
+
+  // 這個人送的軍隊還算不算數：他在變身或他叫了電腦怪獸
+  private armyHost(owner: number) {
+    if (owner === (this.connId ?? 0) && this.npc) return !!this.army; // 自己叫的
+    return !!(this.peers.get(owner)?.kaiju || this.peers.get(npcKaijuId(owner))?.kaiju);
+  }
+
+  // 每格：時間到或被打死就收掉；沒目標或盯太久就換一個，離太遠走過去（一路踩壞），夠近就停下來噴（能量規則同玩家，用光要等充滿）
+  private stepNpc(dt: number) {
+    const n = this.npc!;
+    if (kaijuLeft(n.until, Date.now()) <= 0) return this.endNpc();
+    const ground = this.groundAt(n, 0);
+    if (n.dying !== null) {
+      [n.breath, n.to] = [false, null];
+      if ((n.dying += dt) >= KAIJU_DEATH) {
+        this.explode(new THREE.Vector3(n.x, ground + 2, n.z), 'rocket', true);
+        return this.endNpc();
+      }
+    } else {
+      if (performance.now() / 1000 - n.hurtAt > KAIJU_REGEN_DELAY) n.hp = Math.min(KAIJU_HP, n.hp + KAIJU_REGEN * dt);
+      let aim = n.prey?.at() ?? null;
+      if (!aim || (n.focus -= dt) <= 0) {
+        n.prey = this.pickNpcPrey(n);
+        n.focus = NPC_KAIJU_FOCUS;
+        aim = n.prey?.at() ?? null;
+      }
+      const dx = aim ? aim.x - n.x : 0;
+      const dz = aim ? aim.z - n.z : 0;
+      const dist = Math.hypot(dx, dz);
+      const near = !!aim && dist < NPC_KAIJU_REACH;
+      if (aim) {
+        const turn = Math.atan2(dx, dz) - n.heading;
+        n.heading += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 3);
+      }
+      if (aim && !near && this.walkArea) {
+        const a = this.walkArea;
+        const step = Math.min(KAIJU_WALK * dt, dist - NPC_KAIJU_REACH);
+        n.x = THREE.MathUtils.clamp(n.x + (dx / dist) * step, a.minX, a.maxX);
+        n.z = THREE.MathUtils.clamp(n.z + (dz / dist) * step, a.minZ, a.maxZ);
+        this.trample(n, n, dt, false);
+      }
+      n.breath = near && !n.drained && n.energy >= BREATH_MIN;
+      n.energy = stepEnergy(n.energy, n.breath, dt);
+      if (n.breath && n.energy <= 0) [n.breath, n.drained] = [false, true];
+      if (n.drained && n.energy >= 1) n.drained = false;
+      if (n.breath && aim) {
+        // 從嘴巴噴：模型在的話照頭的位置（同變身怪獸），不然抓身高八成五
+        const rig = this.peers.get(n.id)?.kaiju;
+        const fwd = new THREE.Vector3(Math.sin(n.heading), 0, Math.cos(n.heading));
+        let mouth = new THREE.Vector3(n.x, ground + KAIJU_HEIGHT * 0.85, n.z);
+        if (rig) {
+          rig.root.updateMatrixWorld(true);
+          mouth = rig.head.getWorldPosition(new THREE.Vector3()).addScaledVector(fwd, KAIJU_HEIGHT * 0.12);
+        }
+        const dir = aim.clone().sub(mouth).normalize();
+        const len = Math.min(rayGround(mouth, dir) ?? Infinity, BREATH_RANGE);
+        n.to = mouth.clone().addScaledVector(dir, len);
+        this.beamFx(n, mouth, dir, len, n.to, dt, true);
+      } else n.to = null;
+      if (this.army && !this.kaiju) this.fireArmy(stepArmy(this.army, { x: n.x, z: n.z, height: KAIJU_HEIGHT }, dt), ground);
+    }
+    // 跟收到別人的一樣每 SEND_EVERY 更新一次那位假怪獸（approach 平滑、motionOf 量走路速度）
+    if ((n.sent -= dt) > 0) return;
+    n.sent = SEND_EVERY;
+    const st = this.npcPeerState(this.npcWire());
+    if (st) this.setPeer(n.id, NPC_KAIJU_NAME, AVATARS[0]!, st);
+  }
+
+  // 無差別：建築（含城外地標）、行人（居民群眾）、軍隊、玩家（走路、開車的別人與自己）各一類，pickPrey 先挑類別再挑近的
+  private pickNpcPrey(from: { x: number; z: number }) {
+    type Prey = { x: number; z: number; at: () => THREE.Vector3 | null };
+    const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+    const blocks: Prey[] = (this.layout?.buildings ?? [])
+      .filter((b) => b.builtFloors > 0 && !this.collapses.has(b.key))
+      .map((b) => ({ x: b.x, z: b.z, at: () => (this.collapses.has(b.key) ? null : v(b.x, this.groundAt(b, 0) + 1, b.z)) }));
+    for (const [key, lm] of this.landmarks) if (!this.collapses.has(key)) blocks.push({ x: lm.x, z: lm.z, at: () => (this.collapses.has(key) ? null : v(lm.x, lm.y + 1, lm.z)) });
+    const walkers: Prey[] = this.residentTargets().map((r) => ({
+      x: r.x, z: r.z,
+      at: () => {
+        const t = this.residentTargets().find((q) => q.id === r.id);
+        return t ? v(t.x, t.y + 0.3, t.z) : null;
+      },
+    }));
+    const units: Prey[] = (this.army?.units ?? []).filter((u) => u.dead === null).map((u) => ({
+      x: u.x, z: u.z,
+      at: () => {
+        const w = this.army?.units.find((q) => q.id === u.id && q.dead === null);
+        return w ? v(w.x, this.groundAt(w, 0) + w.y + 0.5, w.z) : null;
+      },
+    }));
+    const players: Prey[] = [...this.peers].filter(([id, p]) => id >= 0 && (p.state.mode === 'walk' || p.state.mode === 'drive') && !p.kaiju && p.state.pose !== 'die').map(([id, p]) => ({
+      x: p.shown.x, z: p.shown.z,
+      at: () => {
+        const q = this.peers.get(id);
+        return q && (q.state.mode === 'walk' || q.state.mode === 'drive') && q.state.pose !== 'die' ? v(q.shown.x, this.groundAt(q.shown, 0) + 0.3, q.shown.z) : null;
+      },
+    }));
+    const meOk = () => this.mode === 'walk' && this.dead === null && !this.aboard;
+    if (meOk()) players.push({ x: this.eye.x, z: this.eye.z, at: () => (meOk() ? v(this.eye.x, this.feet() + 0.3, this.eye.z) : null) });
+    return pickPrey<Prey>([blocks, walkers, units, players], from, Math.random);
   }
 
   // 變身中：WASD 走（3D 照視線、2D 往北），Shift 跑；不被建築、人車擋（50 公尺），範圍照走路；鏡頭在背後高處
@@ -8026,7 +8191,7 @@ export class CityScene {
     if (k.breath && !this.paused) setKaijuPose(r, 'roar');
     else if (!roaring) setKaijuPose(r, moving ? (running ? 'run' : 'walk') : 'idle');
     r.mixer.update(dt);
-    if (moving) this.trample(dt, running);
+    if (moving) this.trample(k, this.eye, dt, running);
     this.breathe(dt);
     if (this.army && !this.paused) this.fireArmy(stepArmy(this.army, { x: pos.x, z: pos.z, height: KAIJU_HEIGHT }, dt), ground);
     if (!this.pixelOn) {
@@ -8046,11 +8211,10 @@ export class CityScene {
   }
 
   // 走過去就踩壞（S126 使用者要求）：身體碰到的建築倒塌，每一步在腳下留焦坑，踩到高架、軌道、車站就踩穿（addScar → breakDeck）
-  private trample(dt: number, running: boolean) {
-    const k = this.kaiju!;
+  private trample(k: { stomp: number; foot: number; heading: number }, pos: { x: number; z: number }, dt: number, running: boolean) {
     if ((k.stomp -= dt) > 0) return;
     k.stomp = running ? 0.25 : 0.45; // 一步多久
-    const at = { x: this.eye.x, y: this.groundAt(this.eye, 0), z: this.eye.z, heading: k.heading };
+    const at = { x: pos.x, y: this.groundAt(pos, 0), z: pos.z, heading: k.heading };
     for (const b of this.layout?.buildings ?? []) {
       if (b.builtFloors <= 0 || this.collapses.has(b.key)) continue;
       if (kaijuDistance({ x: b.x, y: at.y + 1, z: b.z }, at) < b.size / 2) this.collapse(b.key, null, true, k.heading);
@@ -8121,6 +8285,12 @@ export class CityScene {
     const end = mouth.clone().addScaledVector(dir, len);
     k.to = end;
     placeBeam(k.beam, mouth, end, performance.now() / 1000);
+    this.beamFx(k, mouth, dir, len, end, dt);
+  }
+
+  // 光束打到的東西（S126；S129 電腦怪獸也用，npc 時終點的爆炸照警察的火箭算：不算誰的、擊殺沒有兇手）：
+  // 沿線的建築、城外地標倒，穿過的路面燒壞，軍隊被打爆，終點每 BREATH_BOOM 秒炸一次
+  private beamFx(k: { tick: number; boom: number; heading: number }, mouth: THREE.Vector3, dir: THREE.Vector3, len: number, end: THREE.Vector3, dt: number, npc = false) {
     if ((k.tick -= dt) <= 0) {
       k.tick = BREATH_TICK;
       this.raycaster.set(mouth, dir);
@@ -8148,7 +8318,7 @@ export class CityScene {
     }
     if ((k.boom -= dt) <= 0) {
       k.boom = BREATH_BOOM;
-      this.explode(end, 'rocket');
+      this.explode(end, 'rocket', npc);
       if (this.army) for (const u of blastUnits(this.army, { x: end.x, y: end.y - this.groundAt(end, 0), z: end.z }, 4)) this.boom(new THREE.Vector3(u.x, this.groundAt(u, 0) + u.y + 0.5, u.z));
     }
   }
@@ -8228,8 +8398,10 @@ export class CityScene {
         if (!DRIVABLE.includes(st.kind) || d >= bestDist || this.baseSlotTaken(i)) return;
         [best, bestDist] = [{ owner: BASE_OWNER, u: { id: BASE_RIDE + i, kind: st.kind, x: st.x, y: 0, z: st.z, heading: st.heading, dead: false, driver: null, parked: true } }, d];
       });
-    for (const [owner, list] of this.peerArmies) {
-      if (!this.peers.get(owner)?.kaiju) continue;
+    // 自己召喚的電腦怪獸（S129）的軍隊也開得到（2026-11-13 使用者回報機場的戰鬥機開不了）
+    const own: [number, UnitView[]][] = this.npc && this.army ? [[this.connId ?? 0, parseArmy(packArmy(this.army)) ?? []]] : [];
+    for (const [owner, list] of [...this.peerArmies, ...own]) {
+      if (!this.armyHost(owner)) continue;
       for (const u of list) {
         if (u.dead || u.driver !== null || !DRIVABLE.includes(u.kind) || (u.kind === 'jet' && !u.parked)) continue;
         const d = Math.hypot(u.x - this.eye.x, u.z - this.eye.z);
@@ -8248,7 +8420,7 @@ export class CityScene {
       owner, id: u.id, kind, cool: 0, since: performance.now() / 1000, gone: 0,
       ...(kind === 'jet' ? { plane: { x: u.x, y: g, z: u.z, heading: u.heading, pitch: 0, roll: 0, speed: 0 } } : { drive: { x: u.x, z: u.z, heading: u.heading, speed: 0, slip: 0 } })
     };
-    this.heliLook = { yaw: 0, pitch: 0, idle: 0 };
+    this.heliLook = { yaw: 0, pitch: 0 };
     this.keys.clear();
     this.tumble = null;
     this.jumpY = this.jumpV = 0;
@@ -8277,9 +8449,15 @@ export class CityScene {
       const me = this.connId ?? Infinity;
       if (this.anyKaiju() || [...this.peerBaseRides].some(([id, v]) => BASE_RIDE + v.slot === r.id && id < me)) return this.leaveArmy();
     }
-    const list = this.peerArmies.get(r.owner);
+    const me = this.connId ?? 0;
+    const own = r.owner === me && this.npc && this.army; // 開自己召喚的怪獸的軍隊（S129）：直接改自己的 army，不用送
+    if (own) {
+      const av = this.stateWire().av;
+      if (av) driveUnit(this.army!, me, av);
+    }
+    const list = own ? parseArmy(packArmy(this.army!)) ?? undefined : this.peerArmies.get(r.owner);
     const u = list?.find((v) => v.id === r.id);
-    const mine = u?.driver === this.connId;
+    const mine = u?.driver === me;
     if (u?.dead && mine) {
       const s = r.plane ?? { ...r.drive!, y: this.groundAt(r.drive!, 0) };
       this.boom(new THREE.Vector3(s.x, s.y + 0.5, s.z));
@@ -8287,7 +8465,7 @@ export class CityScene {
       return this.die('hit', { by: r.owner, how: 'rocket' });
     }
     // 軍隊、怪獸不見了等一下再下來（變身的人卡一下沒送狀態、被當成離線時軍隊會暫時清掉）
-    r.gone = r.owner !== BASE_OWNER && (!list || !this.peers.get(r.owner)?.kaiju || !u) ? r.gone + dt : 0;
+    r.gone = r.owner !== BASE_OWNER && (!list || !this.armyHost(r.owner) || !u) ? r.gone + dt : 0;
     // 被別人搶先（變身的人記的是別人）就下來；一直沒確認（變身的人判太遠沒收）等久一點，網路慢的時候確認會晚到
     const lost = r.owner !== BASE_OWNER && u && !mine && (u.driver !== null || performance.now() / 1000 - r.since > ARMY_CLAIM_WAIT);
     if (r.gone > ARMY_GONE_WAIT || u?.dead || lost) return this.leaveArmy();
@@ -8337,7 +8515,9 @@ export class CityScene {
     const s = r.plane!;
     this.boom(new THREE.Vector3(s.x, s.y + 0.3, s.z));
     this.myBooms.push([Math.round(s.x * 100) / 100, Math.round((s.y + 0.3) * 100) / 100, Math.round(s.z * 100) / 100]);
-    this.armyCrash = [r.id, s.x, Math.max(0, s.y - this.groundAt(s, 0)), s.z, s.heading, 1];
+    const crash = [r.id, s.x, Math.max(0, s.y - this.groundAt(s, 0)), s.z, s.heading, 1];
+    if (r.owner === (this.connId ?? 0) && this.npc && this.army) driveUnit(this.army, r.owner, crash); // 自己召喚的怪獸的軍隊直接記墜毀（S129）
+    else this.armyCrash = crash;
     this.armyRide = null;
     this.die('hit', kill);
   }
@@ -8400,7 +8580,7 @@ export class CityScene {
     const want = new Map<string, { kind: UnitKind; x: number; y: number; z: number; heading: number; dead: boolean; driver: number | null }>();
     for (const u of this.army?.units ?? []) want.set(`-1:${u.id}`, { ...u, dead: u.dead !== null });
     for (const [owner, list] of this.peerArmies) {
-      if (!this.peers.get(owner)?.kaiju) continue;
+      if (!this.armyHost(owner)) continue;
       for (const u of list) want.set(`${owner}:${u.id}`, u);
     }
     // 軍事基地（S128）：沒人變身時停著的坦克、飛彈車、直升機、戰鬥機（有人變身就換成出動的軍隊）；衛兵一直站崗，有人闖入就轉向他
@@ -9177,6 +9357,8 @@ export class CityScene {
     }
     // 秘技（S126）：上上下下左左右右變身怪獸；方向鍵照樣會走一下
     if (!e.repeat && KONAMI.includes(e.code) && konami(this.konamiBuf, e.code, performance.now() / 1000)) this.startKaiju();
+    // 反過來（右右左左下下上上）召喚一隻電腦控制的怪獸（S129）
+    if (!e.repeat && KONAMI.includes(e.code) && konami(this.summonBuf, e.code, performance.now() / 1000, KONAMI_REVERSE)) this.summonKaiju();
     // 變身中只認移動、Shift、Q（不能上車、開單、換槍、跳）
     if (this.kaiju && e.code !== 'KeyQ' && !MOVE_KEYS[e.code] && !e.code.startsWith('Shift')) {
       if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
@@ -9266,7 +9448,6 @@ export class CityScene {
     d.yaw -= e.movementX * 0.002;
     const [lo, hi] = this.riding ? RIDE_PITCH : this.aboard ? HELI_PITCH : CHASE_PITCH;
     d.pitch = THREE.MathUtils.clamp(d.pitch + e.movementY * 0.002, lo, hi);
-    d.idle = 0;
   };
 
   // 選盤開著時累計滑鼠移動（游標鎖著時 PointerLockControls 已停，鏡頭不轉）
@@ -12589,7 +12770,10 @@ export class CityScene {
 
   // 鎖定目標背後是哪個玩家（連線編號）：走路的人、開車的人、開基地戰鬥機的人、開軍隊戰鬥機的人；不是玩家（車流、居民、警察、電腦開的）是 null
   private lockOwner(key: string): number | null {
-    if (/^[pdbz]/.test(key)) return Number(key.slice(1));
+    if (/^[pdbz]/.test(key)) {
+      const id = Number(key.slice(1));
+      return id >= 0 ? id : null; // 電腦怪獸（S129，負編號）沒有人收警告
+    }
     if (!key.startsWith('a')) return null;
     const [owner, id] = key.slice(1).split(':').map(Number) as [number, number];
     return this.peerArmies.get(owner)?.find((u) => u.id === id)?.driver ?? null;
@@ -12633,7 +12817,7 @@ export class CityScene {
       list.push({ key, at, kind: 'air', ground: this.pixelHeight(at, at.y) });
     };
     for (const [owner, units] of this.peerArmies) {
-      if (!this.peers.get(owner)?.kaiju) continue;
+      if (!this.armyHost(owner)) continue;
       for (const u of units) if (u.kind === 'jet' && !u.dead && u.driver !== this.connId) jet(`a${owner}:${u.id}`, u, u.y);
     }
     const slots = this.baseSlots();
@@ -12715,6 +12899,7 @@ export class CityScene {
     if (this.firing && (this.weapon === 'rifle' || this.weapon === 'minigun')) this.attack(); // 按住連發（S74 火神機砲也是）
     this.updateHeld();
     this.fadeTracers(dt);
+    if (this.npc) this.stepNpc(dt);
     this.updateLock(dt);
     this.updateEffects(dt);
     this.updatePeers(world);

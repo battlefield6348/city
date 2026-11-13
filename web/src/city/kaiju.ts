@@ -2,6 +2,8 @@
 // 外型不能是哥吉拉（東寶的角色），用 Quaternius 的 CC0 T-Rex 放大、加背鰭，見 kaijuModel.ts
 
 export const KONAMI = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowLeft', 'ArrowRight', 'ArrowRight'];
+// 反過來（右右左左下下上上）是召喚一隻電腦控制的怪獸（S129，使用者要求）
+export const KONAMI_REVERSE = [...KONAMI].reverse();
 export const KONAMI_GAP = 1.5; // 兩個鍵之間超過幾秒就重來
 export const KAIJU_SECONDS = 300; // 一次扮演 5 分鐘（使用者決定）
 export const KAIJU_HEIGHT = 50 / 3.75; // 50 公尺（1 單位約 3.75 公尺）
@@ -87,13 +89,13 @@ export interface KonamiBuffer {
 }
 
 /** 按了一個鍵：照順序對就往下走，錯了或隔太久重來（錯的那個鍵剛好是開頭就算第一個）；整串對完回 true 並歸零。 */
-export function konami(buf: KonamiBuffer, code: string, now: number): boolean {
+export function konami(buf: KonamiBuffer, code: string, now: number, seq = KONAMI): boolean {
   if (now - buf.at > KONAMI_GAP) buf.n = 0;
   buf.at = now;
-  if (code === KONAMI[buf.n]) buf.n++;
-  // 對錯了：多按了一個「上」（上上上下…）時最後兩個「上」還算數，其他「上」從第一個重來
-  else buf.n = code === KONAMI[0] ? (buf.n === 2 ? 2 : 1) : 0;
-  if (buf.n < KONAMI.length) return false;
+  if (code === seq[buf.n]) buf.n++;
+  // 對錯了：開頭兩個一樣的鍵多按了一個（上上上下…）時最後兩個還算數，其他從第一個重來
+  else buf.n = code === seq[0] ? (buf.n === 2 ? 2 : 1) : 0;
+  if (buf.n < seq.length) return false;
   buf.n = 0;
   return true;
 }
@@ -107,4 +109,32 @@ export function kaijuLeft(until: number, now: number): number {
 export function kaijuClock(seconds: number): string {
   const s = Math.ceil(seconds);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+// 電腦控制的怪獸（S129）：召喚的人的分頁算，狀態併在他的狀態裡送（nk），別人當成一位假的在線玩家怪獸畫，
+// 編號用 npcKaijuId（負的，不會跟連線編號撞），打牠的打擊照這個編號送給召喚的人
+export const NPC_KAIJU_NAME = '失控怪獸';
+export const NPC_KAIJU_REACH = 40; // 離目標多近停下來噴
+export const NPC_KAIJU_FOCUS = 20; // 盯同一個目標最多幾秒，到了換一個
+
+export function npcKaijuId(owner: number): number {
+  return -1000 - owner;
+}
+
+/** 召喚的人的連線編號；不是電腦怪獸的編號回 null。 */
+export function npcKaijuOwner(id: number): number | null {
+  return id <= -1000 ? -1000 - id : null;
+}
+
+/**
+ * 挑下一個要打的（無差別）：先隨機挑一類（建築、行人、軍隊、玩家，空的不算），再從那類離怪獸最近的幾個裡隨機挑一個
+ * （整座城隨機挑的話常常走到城的另一頭才打得到）。都沒有回 null。
+ */
+export function pickPrey<T extends { x: number; z: number }>(groups: T[][], from: { x: number; z: number }, rand: () => number, near = 6): T | null {
+  const live = groups.filter((g) => g.length);
+  if (!live.length) return null;
+  const g = live[Math.floor(rand() * live.length)]!;
+  const d = (t: T) => Math.hypot(t.x - from.x, t.z - from.z);
+  const close = [...g].sort((a, b) => d(a) - d(b)).slice(0, near);
+  return close[Math.floor(rand() * close.length)]!;
 }

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { approach, CHAT_MAX, motionOf, parseChat, parsePing, pingSlot, parsePeer, predict, STILL, TELEPORT, type PeerState } from './peers';
+import { approach, CHAT_MAX, motionOf, parseChat, parsePing, pingSlot, packNpcKaiju, parseNpcKaiju, parsePeer, predict, STILL, TELEPORT, type PeerState } from './peers';
 
 describe('parsePeer', () => {
   it('走路、開車、俯瞰的狀態照收', () => {
     expect(parsePeer({ m: 'walk', x: 1.5, z: -2, h: 0.3, j: 0.2, p: 'sprint', a: 'female-b' }, 7)).toEqual({
-      mode: 'walk', x: 1.5, z: -2, heading: 0.3, jump: 0.2, pose: 'sprint', variant: 0, avatar: 'female-b', hidden: false, speed: 0, gun: null, ride: null, seat: 0, level: null, lights: false, pitch: 0, roll: 0, rite: null, stars: 0, kaiju: 0, breath: null, kaijuHp: 0
+      mode: 'walk', x: 1.5, z: -2, heading: 0.3, jump: 0.2, pose: 'sprint', variant: 0, avatar: 'female-b', hidden: false, speed: 0, gun: null, ride: null, seat: 0, level: null, lights: false, pitch: 0, roll: 0, rite: null, stars: 0, kaiju: 0, breath: null, kaijuHp: 0, npc: null
     });
     // 開小飛機（S40-3）：仰角、傾斜夾住，只算飛機的
     expect(parsePeer({ m: 'plane', x: 0, z: 0, h: 0, j: 20, pi: 0.3, ro: -9 }, 7)).toMatchObject({ mode: 'plane', jump: 20, pitch: 0.3, roll: -1.2 });
@@ -144,5 +144,22 @@ describe('pingSlot', () => {
     expect(pingSlot(-40, 5)).toBe('q');
     expect(pingSlot(40, -5)).toBe('go');
     expect(pingSlot(5, 5)).toBeNull();
+  });
+});
+
+describe('電腦怪獸 nk（S129）', () => {
+  it('打包拆開一樣；沒在噴沒有光束', () => {
+    const k = { x: 1.5, z: -2, heading: 0.3, left: 120, hp: 3000, breath: { x: 4, y: 5, z: 6 } };
+    expect(parseNpcKaiju(packNpcKaiju(k))).toEqual(k);
+    expect(parseNpcKaiju(packNpcKaiju({ ...k, breath: null }))?.breath).toBeNull();
+  });
+  it('壞資料當沒有；不論召喚的人在做什麼都收', () => {
+    expect(parseNpcKaiju([1, 2, 3])).toBeNull();
+    expect(parseNpcKaiju([1, 2, 0, 0, 100])).toBeNull(); // 時間到
+    expect(parseNpcKaiju([1, 'x', 0, 10, 100])).toBeNull();
+    expect(parseNpcKaiju([1e9, 2, 0, 10, 100])).toBeNull();
+    expect(parseNpcKaiju([1, 2, 0, 9000, 9000])).toMatchObject({ left: 300, hp: 4000 });
+    expect(parsePeer({ m: 'orbit', nk: [1, 2, 0, 10, 100] }, 8)?.npc).toMatchObject({ x: 1, z: 2 });
+    expect(parsePeer({ m: 'drive', x: 0, z: 0, h: 0, nk: [1, 2, 0, 10, 100] }, 8)?.npc).toMatchObject({ x: 1 });
   });
 });

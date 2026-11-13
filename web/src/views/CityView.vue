@@ -10,7 +10,7 @@ import { SPRINT_TYPES, type Sprint } from '@/api/sprints';
 import { avatarOf } from '@/city/avatars';
 import { parseClock } from '@/city/atmosphere';
 import { parseSeason } from '@/city/season';
-import { KAIJU_HP, kaijuClock } from '@/city/kaiju';
+import { KAIJU_HP, kaijuClock, npcKaijuId } from '@/city/kaiju';
 import { PLAY } from '@/play';
 import { colorOf } from '@/city/userColors';
 import CityChat, { type ChatLine } from '@/city/CityChat.vue';
@@ -180,7 +180,7 @@ const carHint = ref<CarHint>(null);
 const DRIVE_HINT_MS = 5000;
 const driveHintShown = ref(false);
 const wanted = ref({ stars: 0, evading: false }); // 通緝（S56）
-const kaiju = ref<{ left: number; hp: number; mine: boolean; name: string; energy: number } | null>(null); // 城裡的怪獸（S126）：倒數、血條
+const kaiju = ref<{ left: number; hp: number; mine: boolean; name: string; energy: number; npc: boolean } | null>(null); // 城裡的怪獸（S126）：倒數、血條
 const speedoShown = ref(false); // 時速表（S54）在右下角時聊天往上讓開
 let driveHintTimer: ReturnType<typeof setTimeout> | undefined;
 // 開車、開直升機、坐直升機都是在載具上（藏血條與槍）；按鍵說明只在剛上去時顯示一陣子
@@ -798,6 +798,14 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
     lastHits.set(key, r.budget);
     if (r.ok) scene.value?.takeHit(e.from, w, cop);
   }
+  // 打自己召喚的電腦怪獸（S129）：打擊的對象是牠的編號；一樣擋太快的
+  const me0 = connectionId();
+  if (me0 !== null) for (const { w, cop } of parseHits(e.data, npcKaijuId(me0))) {
+    const key = `${e.from}:nk:${cop ? 'cop' : w}`;
+    const r = allowHit(lastHits.get(key), now, w);
+    lastHits.set(key, r.budget);
+    if (r.ok) scene.value?.hitNpcKaiju(w, cop);
+  }
   // 打到自己的警察（2026-11-03）：同一人同一種武器一樣擋太快的（撞的照拳頭算）
   for (const h of parsePoliceHits(e.data, connectionId() ?? -1)) {
     const w = h.w === 'car' ? 'punch' : h.w;
@@ -1012,7 +1020,7 @@ onBeforeUnmount(offChange);
         <div v-if="lockWarn && cityMode === 'walk' && !dead" :class="['lock-warn', `lock-warn--${lockWarn}`]" role="alert" data-testid="city-lock-warn">{{ LOCK_WARN_TEXT[lockWarn] }}</div>
         <div v-if="lockWarn >= 2 && cityMode === 'walk' && !dead" class="lock-edge" aria-hidden="true" />
         <div v-if="kaiju && cityMode === 'walk'" class="kaiju-timer" role="timer" aria-label="怪獸剩下時間與血量" data-testid="city-kaiju">
-          <div class="kaiju-title">{{ kaiju.mine ? '怪獸模式' : `${kaiju.name} 變成怪獸了！` }} · {{ kaijuClock(kaiju.left) }}</div>
+          <div class="kaiju-title">{{ kaiju.mine ? '怪獸模式' : kaiju.npc ? '失控怪獸出現了！' : `${kaiju.name} 變成怪獸了！` }} · {{ kaijuClock(kaiju.left) }}</div>
           <div class="kaiju-hp" role="meter" aria-label="怪獸血量" :aria-valuenow="Math.round(kaiju.hp)" aria-valuemin="0" :aria-valuemax="KAIJU_HP"><span :style="{ width: `${(kaiju.hp / KAIJU_HP) * 100}%` }" /></div>
           <div v-if="kaiju.mine" class="kaiju-hp kaiju-energy" role="meter" aria-label="吐息能量" :aria-valuenow="Math.round(kaiju.energy * 100)" aria-valuemin="0" aria-valuemax="100"><span :style="{ width: `${kaiju.energy * 100}%` }" /></div>
           <div>{{ kaiju.mine ? 'WASD 走 · Shift 跑 · 左鍵按住 吐息（最多 5 秒，放開充能）' : '用槍、火箭筒、手榴彈打牠（爆炸最痛）' }}</div>

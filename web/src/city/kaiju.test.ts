@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { KONAMI, KONAMI_GAP, kaijuClock, kaijuLeft, konami } from './kaiju';
+import { KONAMI, KONAMI_GAP, KONAMI_REVERSE, kaijuClock, kaijuLeft, konami, npcKaijuId, npcKaijuOwner, pickPrey } from './kaiju';
 
 const press = (codes: string[], gap = 0.2) => {
   const buf = { n: 0, at: 0 };
@@ -86,5 +86,34 @@ describe('吐息能量', () => {
     expect(e).toBeCloseTo(1, 6);
     expect(stepEnergy(1, false, 1)).toBe(1);
     expect(BREATH_MIN).toBeLessThan(0.2);
+  });
+});
+
+describe('召喚電腦怪獸（S129）', () => {
+  it('右右左左下下上上：反過來那串才算，正的那串不算', () => {
+    const buf = { n: 0, at: 0 };
+    expect(KONAMI_REVERSE).toEqual(['ArrowRight', 'ArrowRight', 'ArrowLeft', 'ArrowLeft', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp']);
+    expect(KONAMI_REVERSE.map((c, i) => konami(buf, c, 1 + i * 0.2, KONAMI_REVERSE)).pop()).toBe(true);
+    const buf2 = { n: 0, at: 0 };
+    expect(KONAMI.map((c, i) => konami(buf2, c, 1 + i * 0.2, KONAMI_REVERSE)).some(Boolean)).toBe(false);
+    const buf3 = { n: 0, at: 0 }; // 多按一個「右」照樣算
+    expect(['ArrowRight', ...KONAMI_REVERSE].map((c, i) => konami(buf3, c, 1 + i * 0.2, KONAMI_REVERSE)).pop()).toBe(true);
+  });
+
+  it('編號是負的、換得回召喚的人，連線編號不算', () => {
+    expect(npcKaijuId(0)).toBeLessThan(-999);
+    expect(npcKaijuOwner(npcKaijuId(7))).toBe(7);
+    expect(npcKaijuOwner(3)).toBeNull();
+    expect(npcKaijuOwner(-1)).toBeNull();
+  });
+
+  it('pickPrey 跳過空的類別、只從最近的幾個裡挑', () => {
+    const far = Array.from({ length: 10 }, (_, i) => ({ x: 100 + i, z: 0 }));
+    const near = { x: 1, z: 0 };
+    let n = 0;
+    const rand = () => [0.99, 0][n++ % 2]!; // 挑最後一類、那類的第一個（最近的）
+    expect(pickPrey([[], far, [near, { x: 50, z: 0 }]], { x: 0, z: 0 }, rand)).toBe(near);
+    for (let i = 0; i < 30; i++) expect(pickPrey([far], { x: 0, z: 0 }, Math.random, 3)!.x).toBeLessThan(103);
+    expect(pickPrey([[], []], { x: 0, z: 0 }, Math.random)).toBeNull();
   });
 });

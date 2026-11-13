@@ -134,3 +134,5 @@ S113：GuideView 的 journey／troubleshooting 新文章、部署導覽，以及
 - 被鎖定警告（2026-11-12 使用者要求，只要畫面不要聲音）：送狀態前 `scene.lockWire()` 放進 `lw`；收到每則狀態都 `setLockedBy(連線編號, parseLockWarn(...))`（沒帶 lw 就是解除，`dropPeer` 也清），`lockWarn` 取最高的：上方中間 `.lock-warn`（`data-testid=city-lock-warn`，`role=alert`）1 黃「有人正在鎖定你」、2 紅「你被鎖定了」、3 紅色閃「飛彈來襲」（減少動態時不閃），2、3 再加畫面四周泛紅 `.lock-edge`；只在 walk 模式、沒死時顯示
 
 - S128：`CityView` 收別人的倒塌 `cl` 時，除了城裡建築的單號也認城外地標（`scene.hasLandmark`：聖地 `site:種類`、基地 `base:i`），怪獸拆的聖地與基地建築大家一起倒。
+
+- S129：`kaiju` 事件多 `npc`，電腦控制的怪獸標題寫「失控怪獸出現了！」；收別人的打擊時另外 `parseHits(data, npcKaijuId(自己))`（打自己召喚的怪獸，`連線編號:nk:武器` 一樣照 `allowHit` 擋）交給 `scene.hitNpcKaiju`

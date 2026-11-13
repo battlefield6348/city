@@ -43,6 +43,17 @@ export interface PeerState {
   kaiju: number; // 變身怪獸剩幾秒（S126，kj；0 是沒在變身）
   breath: { x: number; y: number; z: number } | null; // 變身怪獸噴光束時打到哪（kb）
   kaijuHp: number; // 變身怪獸剩多少血（kh）
+  npc: NpcKaiju | null; // 他召喚的電腦怪獸（S129，nk；不論他自己在做什麼）
+}
+
+/** 電腦控制的怪獸（S129）：召喚的人的分頁算好送出來的樣子。 */
+export interface NpcKaiju {
+  x: number;
+  z: number;
+  heading: number;
+  left: number; // 剩幾秒
+  hp: number;
+  breath: { x: number; y: number; z: number } | null; // 噴光束時打到哪
 }
 
 // 線上格式：欄位縮短（每秒約 10 則 × 每個人）
@@ -51,6 +62,7 @@ export interface PeerWire {
   kj?: number; // 變身怪獸剩幾秒（S126，只有走路時送）
   kb?: [number, number, number]; // 噴光束時的終點
   kh?: number; // 變身怪獸剩多少血
+  nk?: number[]; // 召喚的電腦怪獸（S129）：[x, z, 朝向, 剩幾秒, 血, 光束終點 x, y, z（沒在噴就沒有）]
   av?: number[]; // 開別人軍隊裡的那台（S126）：[編號, x, 離地高度, z, 朝向, 炸了 0/1]，變身的人用 army.ts 的 driveUnit 驗
   m: PeerMode;
   x?: number;
@@ -118,9 +130,9 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
   if (typeof data !== 'object' || data === null) return null;
   const d = data as Record<string, unknown>;
   const avatar = AVATARS.includes(d.a as Avatar) ? (d.a as Avatar) : null;
-  const base: PeerState = { mode: 'off', x: 0, z: 0, heading: 0, jump: 0, pose: 'idle', variant: 0, avatar: null, hidden: d.bg === 1, speed: 0, gun: null, ride: null, seat: 0, level: null, lights: false, pitch: 0, roll: 0, rite: null, stars: 0, kaiju: 0, breath: null, kaijuHp: 0 };
+  const base: PeerState = { mode: 'off', x: 0, z: 0, heading: 0, jump: 0, pose: 'idle', variant: 0, avatar: null, hidden: d.bg === 1, speed: 0, gun: null, ride: null, seat: 0, level: null, lights: false, pitch: 0, roll: 0, rite: null, stars: 0, kaiju: 0, breath: null, kaijuHp: 0, npc: null };
   if (d.m === 'off') return base;
-  if (d.m === 'orbit') return { ...base, mode: 'orbit', avatar };
+  if (d.m === 'orbit') return { ...base, mode: 'orbit', avatar, npc: parseNpcKaiju(d.nk) };
   if (d.m !== 'walk' && d.m !== 'drive' && d.m !== 'heli' && d.m !== 'ride' && d.m !== 'carride' && d.m !== 'plane' && d.m !== 'planeride') return null;
   if (!finite(d.x) || !finite(d.z) || !finite(d.h)) return null;
   const int = (n: unknown, lo: number, hi: number): n is number => typeof n === 'number' && Number.isInteger(n) && n >= lo && n <= hi;
@@ -131,6 +143,7 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     ...(d.m === 'walk' && d.rest === 'soak' ? { rest: d.rest } : {}),
     kaiju: d.m === 'walk' && finite(d.kj) ? Math.min(Math.max(d.kj, 0), KAIJU_SECONDS) : 0,
     kaijuHp: d.m === 'walk' && finite(d.kh) ? Math.min(Math.max(d.kh, 0), KAIJU_HP) : 0,
+    npc: parseNpcKaiju(d.nk),
     breath: d.m === 'walk' && Array.isArray(d.kb) && d.kb.length === 3 && d.kb.every((n) => finite(n) && Math.abs(n) <= MAX_COORD) ? { x: d.kb[0], y: d.kb[1], z: d.kb[2] } : null,
     mode: d.m,
     x: d.x,
@@ -193,4 +206,19 @@ export function approach(cur: Pose, target: Pose, dt: number): Pose {
   const k = Math.min(1, dt * 12);
   const turn = Math.atan2(Math.sin(target.heading - cur.heading), Math.cos(target.heading - cur.heading));
   return { x: cur.x + (target.x - cur.x) * k, z: cur.z + (target.z - cur.z) * k, heading: cur.heading + turn * k };
+}
+
+/** 別人召喚的電腦怪獸（S129，nk）：不可信，數字壞掉、超出範圍就當沒有。 */
+export function parseNpcKaiju(nk: unknown): NpcKaiju | null {
+  if (!Array.isArray(nk) || (nk.length !== 5 && nk.length !== 8) || !nk.every(finite)) return null;
+  const [x, z, h, left, hp, bx, by, bz] = nk as number[];
+  if (left! <= 0) return null; // finite 已經擋掉超出 MAX_COORD 的
+  const breath = bx === undefined ? null : { x: bx, y: by!, z: bz! };
+  return { x: x!, z: z!, heading: h!, left: Math.min(left!, KAIJU_SECONDS), hp: Math.min(Math.max(hp!, 0), KAIJU_HP), breath };
+}
+
+export function packNpcKaiju(k: NpcKaiju): number[] {
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const out = [r2(k.x), r2(k.z), r2(k.heading), Math.ceil(k.left), Math.round(k.hp)];
+  return k.breath ? [...out, r2(k.breath.x), r2(k.breath.y), r2(k.breath.z)] : out;
 }
