@@ -234,6 +234,7 @@ const HIGH_LAYER = 6;
 // 會動的車、人改畫貼地圓影（blobShadows.ts）。走路時陰影範圍以自己為中心 SHADOW_NEAR，俯瞰照舊整座城 SHADOW_WIDE
 const STATIC_SHADOW_LAYER = 9;
 const SHADOW_NEAR = 50;
+const ARMY_CAR_R = 0.55; // 坦克、飛彈車擋路時當成多大的圓（同車的 CAR_RADIUS）
 const SHADOW_WIDE = 130;
 const SHADOW_EVERY = 10000; // 沒別的理由也每 10 秒重算一次（毫秒）
 const AIR_LAYER = 7; // 2D 最後畫的直升機、飛機（renderPixel） // 2D 畫在像素城市上面的高架、環狀線、飛機（renderPixel）
@@ -4434,11 +4435,47 @@ export class CityScene {
     }
   }
 
-  // 軍隊的地面部隊（坦克、飛彈車、士兵）在外圍隨機出生、直線開過來，海邊時會落進海裡（S132）：每格擋回海岸線
-  private armyAshore() {
-    const s = this.suburbs;
-    if (!s?.beach || !this.army) return;
-    for (const u of this.army.units) if (u.kind !== 'heli' && u.kind !== 'jet' && u.driver === null) Object.assign(u, keepAshore(s, u, 0.6, false));
+  // 軍隊的地面部隊（坦克、飛彈車、士兵）：army.ts 只會直線朝目標走（純函式、不知道世界），這裡每格照上一格的位置補碰撞（2026-11-13 使用者回報穿過所有東西）：
+  // 坦克、飛彈車照開車的方框（建築、街道家具，加 ARMY_CAR_R）、士兵照走路的方框，沿牆滑（moveWithin）；剛出生卡在裡面就推出去（landingSpot）；
+  // 海邊擋回海岸線（S132）。玩家開的（driver）照開車那套，不在這裡
+  private armyLast = new Map<number, Point>();
+  private armyBoxes: { from: Box[]; grown: Box[] } | null = null;
+  private armyGround() {
+    const army = this.army;
+    if (!army || !this.walkArea) return this.armyLast.clear();
+    if (this.armyBoxes?.from !== this.driveBoxes) this.armyBoxes = { from: this.driveBoxes, grown: grow(this.driveBoxes, { x: ARMY_CAR_R, z: ARMY_CAR_R }) };
+    const seen = new Set<number>();
+    for (const u of army.units) {
+      if (u.kind === 'heli' || u.kind === 'jet' || u.driver !== null || u.dead !== null) continue;
+      seen.add(u.id);
+      const boxes = u.kind === 'soldier' ? this.walkBoxes : this.armyBoxes.grown;
+      const prev = this.armyLast.get(u.id);
+      let p: Point = prev ? moveWithin(prev, u.x - prev.x, u.z - prev.z, boxes, this.walkArea) : landingSpot(u, boxes, this.walkArea);
+      if (this.suburbs) p = keepAshore(this.suburbs, p, 0.6, false);
+      u.x = p.x;
+      u.z = p.z;
+    }
+    // 彼此也擋（使用者：坦克都融合在一起）：靠太近就各往反方向推開一半，推的時候照樣沿牆滑
+    const ground = army.units.filter((u) => seen.has(u.id));
+    const radius = (u: (typeof ground)[number]) => (u.kind === 'soldier' ? PLAYER_RADIUS : ARMY_CAR_R);
+    for (let i = 0; i < ground.length; i++) for (let j = i + 1; j < ground.length; j++) {
+      const a = ground[i]!;
+      const b = ground[j]!;
+      const min = radius(a) + radius(b);
+      let dx = b.x - a.x;
+      let dz = b.z - a.z;
+      let d = Math.hypot(dx, dz);
+      if (d >= min) continue;
+      if (d < 1e-6) [dx, dz, d] = [Math.cos(a.id + b.id), Math.sin(a.id + b.id), 1]; // 疊在同一點：照編號挑個方向
+      const push = (min - d) / 2;
+      for (const [u, k] of [[a, -1], [b, 1]] as const) {
+        const q = moveWithin(u, (k * dx * push) / d, (k * dz * push) / d, u.kind === 'soldier' ? this.walkBoxes : this.armyBoxes.grown, this.walkArea);
+        u.x = q.x;
+        u.z = q.z;
+      }
+    }
+    for (const u of ground) this.armyLast.set(u.id, { x: u.x, z: u.z });
+    for (const id of this.armyLast.keys()) if (!seen.has(id)) this.armyLast.delete(id);
   }
 
   // 走在淺水裡（S132）：腳邊往四周濺白色水花，用車輪濺泥巴同一組粒子
@@ -8329,7 +8366,7 @@ export class CityScene {
         this.beamFx(n, mouth, dir, len, n.to, dt, true);
       } else n.to = null;
       if (this.army && !this.kaiju) this.fireArmy(stepArmy(this.army, { x: n.x, z: n.z, height: KAIJU_HEIGHT }, dt), ground);
-      this.armyAshore();
+      this.armyGround();
     }
     // 跟收到別人的一樣每 SEND_EVERY 更新一次那位假怪獸（approach 平滑、motionOf 量走路速度）
     if ((n.sent -= dt) > 0) return;
@@ -8426,7 +8463,7 @@ export class CityScene {
     if (moving) this.trample(k, this.eye, dt, running);
     this.breathe(dt);
     if (this.army && !this.paused) this.fireArmy(stepArmy(this.army, { x: pos.x, z: pos.z, height: KAIJU_HEIGHT }, dt), ground);
-    this.armyAshore();
+    this.armyGround();
     if (!this.pixelOn) {
       const head = new THREE.Vector3(pos.x, ground + KAIJU_HEIGHT * KAIJU_CAM.look, pos.z);
       const flat = new THREE.Vector3(look.x, 0, look.z).normalize();
