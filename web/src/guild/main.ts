@@ -149,7 +149,7 @@ async function boot() {
   initPresence({
     mine: () => (state.me ? { ...game.myWire(), a: state.me.avatar ?? null } : null),
     // 角色先照他送的（已照 AVATARS 驗過；換頭像後成員名單要重抓才會變，照名單的話別人看不到他換），沒送才照成員名單
-    upsert: (from, user, wire) => game.upsertPeer(from, user, personName(user), game.spriteOf({ id: user, avatar: wire.a ?? state.peopleById.get(user)?.avatar ?? null }), wire),
+    upsert: (from, user, wire) => (wire.a && game.avatarChanged(user, wire.a), game.upsertPeer(from, user, personName(user), game.spriteOf({ id: user, avatar: wire.a ?? state.peopleById.get(user)?.avatar ?? null }), wire)),
     remove: game.removePeer,
     noticed: game.answerNotice,
     myUserId: () => state.me?.id ?? null,

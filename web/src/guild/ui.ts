@@ -821,6 +821,7 @@ BUILDERS.avatar = () => {
       await useAuthStore().setAvatar(a);
       state.me = { ...state.me, avatar: a };
       game.setMySprite(game.spriteOf(state.me));
+      game.avatarChanged(state.me.id, a);
       paintFace($('#hud-avatar'), game.player.sprite);
       sfx.play('success');
       toast('🪞 換好頭像了', 'ok');

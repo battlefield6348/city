@@ -579,9 +579,18 @@ function layoutStatues(people) {
   list.forEach((p, i) => {
     const x = STATUE_COLS[i % STATUE_COLS.length], y = -1 - STATUE_ROW_GAP * Math.floor(i / STATUE_COLS.length);
     const former = p.removed || !p.active;
-    STATUES.push({ person: p, x, y, former });
-    PROPS.push({ canvas: statueCanvas(p, former), x, y: y - 1, w: 1, h: 2, baseY: (y + 1) * T });
+    const prop = { canvas: statueCanvas(p, former), x, y: y - 1, w: 1, h: 2, baseY: (y + 1) * T };
+    STATUES.push({ person: p, x, y, former, prop });
+    PROPS.push(prop);
   });
+}
+
+/** 有人換了頭像（自己在公會裡換、或別人的在線狀態帶來新的角色）：那座雕像照新角色重刻（雕像是逐格畫的道具，馬上看得到）。 */
+export function refreshStatue(person) {
+  const st = STATUES.find((s) => s.person.id === person.id);
+  if (!st || st.person.avatar === person.avatar) return;
+  st.person = person;
+  st.prop.canvas = statueCanvas(person, st.former);
 }
 
 // 石像：角色的第一格（朝下站著）照亮度換成石頭色，下面一座台座；停用、已離開的再爬上藤蔓、長青苔

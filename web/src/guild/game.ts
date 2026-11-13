@@ -5,7 +5,7 @@ import './dom'; // 元素要先建好（見 dom.ts）
 import { T, drawCharacter, drawEmote, drawFx, drawCat, drawItem, sheet, EMOTE, spriteOf } from './art';
 import {
   W, H, COLS, ROWS, buildStatic, drawDynamic, drawTableItems, drawProp, sortedProps, findPath, walkable, nearestWalkable,
-  INTERACTABLES, SEATS, DOOR, STATUES, top,
+  INTERACTABLES, SEATS, DOOR, STATUES, top, refreshStatue,
 } from './world';
 import { state } from './store';
 import * as sfx from './sfx';
@@ -147,6 +147,15 @@ export function resetSelf() {
   for (const st of SEATS) st.owner = null;
   player = null;
   playerSeat = null;
+}
+
+/** 某人的角色換了（自己換、或別人在線狀態帶來的）：成員名單（勇者名冊的頭像）與他的雕像跟著換。 */
+export function avatarChanged(userId, avatar) {
+  const p = state.peopleById.get(userId);
+  if (!p || p.avatar === avatar) return;
+  const next = { ...p, avatar };
+  state.peopleById.set(userId, next);
+  refreshStatue(next);
 }
 
 /** 換頭像（ui.ts 的 BUILDERS.avatar）。 */
@@ -732,12 +741,19 @@ function render() {
     drawBubble(sx(a.x), sy(a.y - 18 - (a.emote && time < a.emoteUntil ? 14 : 0)) - 4, a.bubble);
   }
 
-  // 雕像的名牌：附近 4 格內、或滑鼠指著的才顯示（一百多座全顯示會蓋滿畫面）
+  // 雕像底下的名牌（使用者要求一直顯示）：只畫畫面上看得到的；雕像間隔 3 格，太長的名字截短（滑鼠指著才顯示全名）
   const hoverStatue = mouse && !paused && !hoverActor && !hoverStation ? statueAt(mouse) : null;
-  if (player) for (const st of STATUES) {
-    const f = statueFront(st);
-    if (st !== hoverStatue && Math.hypot(f.x - player.x, f.y - player.y) > 4 * T) continue;
-    drawTag(sx(st.x * T + 8), sy((st.y + 1) * T + 1), st.person.display_name, st.former ? '#c8c8b0' : '#ffffff');
+  ctx.font = `${Math.max(11, fontPx - 6)}px Cubic11`;
+  const maxW = 3 * T * Z - 14;
+  for (const st of STATUES) {
+    const x = sx(st.x * T + 8), y = sy((st.y + 1) * T + 1);
+    if (x < -maxW || x > canvas.width + maxW || y < -40 || y > canvas.height + 40) continue;
+    let name = st.person.display_name;
+    if (st !== hoverStatue && ctx.measureText(name).width > maxW) {
+      while (name.length > 1 && ctx.measureText(name + '…').width > maxW) name = name.slice(0, -1);
+      name += '…';
+    }
+    drawTag(x, y, name, st.former ? '#c8c8b0' : '#ffffff');
   }
 
   if (hoverActor && !hoverActor.isPet) drawTag(sx(hoverActor.x), sy(hoverActor.y - 22) - fontPx, `點擊交談`, '#3e2219', '#ffcd4b');
@@ -867,3 +883,4 @@ export function start() {
 
 export { COLS, ROWS };
 export { SEATS as SEATS_DEBUG }; // playwright 用（S130-4）
+export { STATUES as STATUES_DEBUG }; // playwright 用（S130）
