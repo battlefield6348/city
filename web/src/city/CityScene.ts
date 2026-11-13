@@ -7,7 +7,7 @@ import type { PixelMover } from './pixel/moverPixel';
 import { markScenery, sceneryMeshes } from './pixel/scenerySprites';
 import { remoteCops } from './pixel/remoteCops';
 import { PixelMountain, mountainMeshes } from './pixel/mountainPixel';
-import { cityHallFence } from './cityHall';
+import { cityHallDoorAt, onCivicPlaza } from './cityHall';
 import { makeCityHall } from './cityHallModel';
 import { markShrine, shrineMeshes } from './pixel/ShrinePixel';
 import { airportMeshes, markAirport } from './pixel/airportPixel';
@@ -1189,6 +1189,7 @@ export interface CitySceneEvents {
   cleaning: (state: { progress: number; left: number; tool: boolean; sweeping: boolean; wanted: boolean } | null) => void; // 在聖地打掃消通緝的進度（S50-7），不在打掃是 null
   lapTimer: (state: LapTimer | null) => void; // 賽道計時（S88-3）：開車順著方向衝過終點線開始，開出賽道範圍或下車給 null
   gossip?: () => void;
+  civic?: () => void; // 市政大樓：俯瞰點大樓、2D 點廣場、走到大門口按 E（S130），CityView 開市政功能選單
   springBoard?: () => void;
   sanctuary: (kind: SiteKind | null) => void; // 走進、開進哪座聖地的平台（S38-6，環境音、收起武器的提示用），離開給 null
   // 死了（開始死亡畫面，S33）給怎麼死的（S36 跳傘摔死另外一種說法）、復活給 null
@@ -1225,7 +1226,7 @@ export interface CitySceneEvents {
 
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
-export type CarHint = 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | null;
+export type CarHint = 'civic' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -1631,6 +1632,7 @@ export class CityScene {
   private vendKit: KitMesh[] | null = null;
   private suburbs: Suburbs | null = null;
   private leisure: LeisureLayout | null = null;
+  private hallObj: THREE.Object3D | null = null; // 市政大樓（S130：俯瞰點它開市政功能選單）
   private leisureModel: LeisureModel | null = null;
   private gossipCount = 0;
   private gondola: Gondola | null = null;
@@ -3916,7 +3918,7 @@ export class CityScene {
       const cleaning = this.cleanHint();
       const rw = this.railWalk;
       const t = rw?.kind === 'train' ? trainsAt(this.activeRail!, this.railClock())[rw.k] : null;
-      hint = this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
+      hint = this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.nearCityHall() ? 'civic' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
     }
     if (hint === this.carHint) return;
     this.carHint = hint;
@@ -9324,6 +9326,19 @@ export class CityScene {
     return true;
   }
 
+  /** 走路站在市政大樓大門口（S130）。 */
+  private nearCityHall() {
+    if (!this.layout || this.mode !== 'walk' || this.driving || this.inVehicle || this.flight || this.tower || this.dead !== null) return false;
+    return this.eye.y - EYE_HEIGHT < 0.5 && !!cityHallDoorAt(this.layout.districts, this.eye);
+  }
+
+  private openCivic() {
+    if (this.paused || !this.events.civic || !this.nearCityHall()) return false;
+    this.stopAiming(); this.keys.clear(); this.look.unlock();
+    this.events.civic();
+    return true;
+  }
+
   private interactLeisure() {
     if (this.paused) return false;
     if (this.nearSpringBoard()) { this.keys.clear(); this.look.unlock(); this.events.springBoard?.(); return true; }
@@ -9393,6 +9408,7 @@ export class CityScene {
       }
     }
     // 準心對到的建築開單（S35 前是左鍵；開面板要用滑鼠，所以放開游標）
+    else if (e.code === 'KeyE' && !e.repeat && this.openCivic()) e.preventDefault();
     else if (e.code === 'KeyE' && !e.repeat && this.interactLeisure()) e.preventDefault();
     else if (e.code === 'KeyE' && !e.repeat && this.transferLine()) e.preventDefault();
     else if (e.code === 'KeyE' && !e.repeat && !this.riteView && this.cleanAction()) e.preventDefault();
@@ -10557,12 +10573,12 @@ export class CityScene {
     plate.receiveShadow = true;
     this.city.add(plate);
 
-    // 市政廣場（市中心）：市政大樓加施工圍籬，路牌只寫名稱
+    // 市政廣場（市中心）：市政大樓（S130 起開放，俯瞰點它開市政功能選單），路牌只寫名稱
     if (d.civic) {
-      const f = cityHallFence(d);
-      const hall = makeCityHall(f.maxX - f.minX, f.maxZ - f.minZ);
+      const hall = makeCityHall();
       hall.position.set(d.x + d.width / 2, PLATE_TOP, d.z + d.depth / 2);
       this.city.add(hall);
+      this.hallObj = hall;
     }
     // 路牌：街區北緣中間，名稱加棟數
     const sign = document.createElement('div');
@@ -12087,6 +12103,7 @@ export class CityScene {
   }
 
   private clearCity() {
+    this.hallObj = null;
     this.pixelCovered = null;
     this.pixelFlat = null;
     this.nightFx = []; // 發光件的登記跟著城市重建（舊的材質已經釋放）
@@ -12275,7 +12292,12 @@ export class CityScene {
       // 2D 不鎖游標；走路時點畫面沒有作用（E 開單），選落腳處點哪站哪（點到建築由 landingSpot 推到旁邊），俯瞰點建築開工單
       const p = this.pixelPoint();
       if (this.mode === 'choose' && p) this.enterWalk(p);
-      else if (this.mode === 'orbit') this.events.pick((p && this.pixelBuilding(p, false)?.key) ?? null);
+      else if (this.mode === 'orbit') {
+        const b = p && this.pixelBuilding(p, false);
+        // 2D 沒畫市政大樓，點市政廣場地面就開選單（S130）
+        if (!b && p && this.layout && this.events.civic && onCivicPlaza(this.layout.districts, p)) this.events.civic();
+        else this.events.pick(b?.key ?? null);
+      }
       return;
     }
     if (this.mode === 'choose') {
@@ -12292,7 +12314,10 @@ export class CityScene {
       if (!this.look.isLocked && !this.downLocked) this.lockPointer();
       return;
     }
-    this.events.pick(this.pick(e)?.key ?? null);
+    const b = this.pick(e);
+    // 沒點到工單建築、點到市政大樓：開市政功能選單（S130；pick 已經照這次點的位置 aim 過）
+    if (!b && this.hallObj && this.events.civic && this.raycaster.intersectObject(this.hallObj, true).length) return this.events.civic();
+    this.events.pick(b?.key ?? null);
   };
 
   private onLeave = () => {

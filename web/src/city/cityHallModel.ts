@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { HALL } from './cityHall';
 
 // 市政大樓的樣子（方塊拼，沒有合適的 CC0 模型）：新古典式——基座與大台階、八柱柱廊加三角山牆、兩翼、鼓座上的銅綠圓頂與頂塔、國旗；
-// 外圍一圈施工圍籬加告示牌。原點在廣場中心的地面（街區面），正面 +z；fenceW／fenceD 是圍籬外框。
+// S130 起拆掉施工圍籬與告示牌（大樓開放，大門口按 E 開市政功能選單）。原點在廣場中心的地面（街區面），正面 +z。
 
 const STONE = '#E6DFCF';
 const TRIM = '#F5F1E6';
@@ -11,10 +11,8 @@ const ROOF = '#7D8B96';
 const COPPER = '#6FA392';
 const GOLD = '#D4AF37';
 const GLASS = '#3E5A75';
-const FENCE = '#2F7D4F';
-const FENCE_TOP = '#F2F2F2';
 
-export function makeCityHall(fenceW: number, fenceD: number): THREE.Group {
+export function makeCityHall(): THREE.Group {
   const root = new THREE.Group();
   const mats = new Map<string, THREE.MeshLambertMaterial>();
   const mat = (c: string) => {
@@ -113,56 +111,5 @@ export function makeCityHall(fenceW: number, fenceD: number): THREE.Group {
   put(new THREE.CylinderGeometry(0.025, 0.025, 1.4, 6), '#C9CCD0', 0, lanY + 1.8, cz, false);
   box(0.6, 0.38, 0.02, '#C8102E', 0.31, lanY + 2.05, cz).castShadow = false;
 
-  // 施工圍籬：一圈綠色鋼板（上緣白條）、每 2 一根立柱；正面中間掛告示牌
-  const FH = 0.65;
-  const panel = (len: number, x: number, z: number, alongX: boolean) => {
-    box(alongX ? len : 0.05, FH, alongX ? 0.05 : len, FENCE, x, 0, z);
-    box(alongX ? len : 0.06, 0.08, alongX ? 0.06 : len, FENCE_TOP, x, FH - 0.08, z);
-  };
-  const hw = fenceW / 2;
-  const hd = fenceD / 2;
-  panel(fenceW, 0, -hd, true);
-  panel(fenceW, 0, hd, true);
-  panel(fenceD, -hw, 0, false);
-  panel(fenceD, hw, 0, false);
-  for (let x = -hw; x <= hw + 1e-6; x += fenceW / Math.round(fenceW / 2)) {
-    box(0.08, FH + 0.05, 0.08, FENCE_TOP, x, 0, -hd);
-    box(0.08, FH + 0.05, 0.08, FENCE_TOP, x, 0, hd);
-  }
-  for (let z = -hd; z <= hd + 1e-6; z += fenceD / Math.round(fenceD / 2)) {
-    box(0.08, FH + 0.05, 0.08, FENCE_TOP, -hw, 0, z);
-    box(0.08, FH + 0.05, 0.08, FENCE_TOP, hw, 0, z);
-  }
-  const sign = makeSign();
-  if (sign) {
-    sign.position.set(0, FH / 2 + 0.05, hd + 0.04);
-    root.add(sign);
-  }
   return root;
-}
-
-// 圍籬正面的告示牌（canvas 字）；沒有 2D canvas（測試環境）就不掛
-function makeSign(): THREE.Mesh | null {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 128;
-  const g = canvas.getContext('2d');
-  if (!g) return null;
-  g.fillStyle = '#F7F3E8';
-  g.fillRect(0, 0, 512, 128);
-  g.fillStyle = '#F2C200';
-  g.fillRect(0, 0, 512, 14);
-  g.fillRect(0, 114, 512, 14);
-  g.fillStyle = '#1f3b57';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.font = 'bold 46px sans-serif';
-  g.fillText('市政大樓 施工中', 256, 50);
-  g.font = '26px sans-serif';
-  g.fillText('市政會議室 即將開放', 256, 94);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.6), new THREE.MeshBasicMaterial({ map: tex }));
-  m.userData.disposeMap = true; // clearCity 照它放貼圖
-  return m;
 }

@@ -29,6 +29,7 @@ import CityPyramid from '@/city/CityPyramid.vue';
 import CitySansa from '@/city/CitySansa.vue';
 import CityShrine from '@/city/CityShrine.vue';
 import CityTemple from '@/city/CityTemple.vue';
+import CityCivic from '@/city/CityCivic.vue';
 import CityGossip from '@/city/CityGossip.vue';
 import CityGossipReader from '@/city/CityGossipReader.vue';
 import { readStore, writeStore } from '@/issues/safeStorage';
@@ -196,6 +197,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   'gondola-exit': '纜車到站 · 車門開了 · 按 F 在這站下車（也可以從車門走出去）',
   'spring-board': '按 E 查看步道旁的告示牌',
   gossip: '山頂傳聞板 · 按 E 看傳聞／留紙條',
+  civic: '市政大樓大門口 · 按 E 進去看看',
   enter: '按 F 上車',
   drive: 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · H 閃大燈 · 左鍵 開槍 · Tab 換槍 · V 切換視角 · F 下車',
   heli: '按 F 上直升機',
@@ -300,6 +302,7 @@ onMounted(async () => {
     car: (h) => (carHint.value = h),
     springBoard: () => { springBoardOpen.value = true; },
     gossip: () => { gossipOpen.value = true; },
+    civic: () => { civicOpen.value = true; },
     temple: (k) => (templeOpen.value = k),
     jiaoLanded: () => {
       jiaoLanded.value++;
@@ -439,6 +442,17 @@ const phoneOpen = ref(false);
 // 郊區聖地（S38-2 起）：站在平台上按 E 打開那座的面板；開著時跟武器店一樣暫停
 const templeOpen = ref<SiteKind | null>(null);
 const gossipOpen = ref(false);
+// 市政大樓（S130）：功能選單與冒險者公會；兩個都關掉才恢復城市操作，鏡頭與人物都停在原地
+const civicOpen = ref(false);
+const guildOpen = ref(false);
+function openCivicFeature(id: 'guild') {
+  civicOpen.value = false;
+  if (id === 'guild') guildOpen.value = true;
+}
+function closeGuild() {
+  guildOpen.value = false;
+  civicOpen.value = true; // 公會裡 Esc 回到市政大樓選單
+}
 const springBoardOpen = ref(false);
 const springScanning = ref(false);
 const springCloseup = ref(false);
@@ -609,7 +623,7 @@ function sendChat(text: string) {
   scene.value?.say(null, text);
 }
 // 聖地面板不暫停（使用者要參拜時也能走動）：WASD 照走，走離聖地面板自動收起（場景的 templeAway）
-watch([openKey, phoneOpen, mapOpen, chatOpen, gossipOpen, springBoardOpen, springScanning, springCloseup], ([key, phone, map, chat, gossip, board, scanning, closeup]) => scene.value?.setPaused(!!key || phone || map || chat || gossip || board || scanning || closeup));
+watch([openKey, phoneOpen, mapOpen, chatOpen, gossipOpen, springBoardOpen, springScanning, springCloseup, civicOpen, guildOpen], ([key, phone, map, chat, gossip, board, scanning, closeup, civic, guild]) => scene.value?.setPaused(!!key || phone || map || chat || gossip || board || scanning || closeup || civic || guild));
 // 打開那一刻人站的位置（手機開著人不會動）
 const phoneFrom = ref<Point | null>(null);
 const phoneTasks = computed(() => myTasks(issues.value, auth.user?.id ?? null, phoneFrom.value, layout.value.buildings));
@@ -650,6 +664,7 @@ function onPhoneKey(e: KeyboardEvent) {
   // Enter 開聊天（詳細面板開著、選落腳點時不行）；輸入框裡的 Enter 由 CityChat 自己處理，焦點在按鈕、連結上的 Enter 照常按下去
   if (springScanning.value || springBoardOpen.value) return;
   if (gossipOpen.value) { if (e.code === 'Escape') gossipOpen.value = false; return; }
+  if (civicOpen.value || guildOpen.value) return; // 選單（naive-ui 自己處理 Esc）與公會自己收按鍵
   const onControl = e.target instanceof Element && !!e.target.closest('button, a, [role="button"]');
   if (PLAY && (e.code === 'Enter' || e.code === 'NumpadEnter') && !onControl && !chatOpen.value && !openKey.value && cityMode.value !== 'choose') {
     e.preventDefault();
@@ -1092,6 +1107,7 @@ onBeforeUnmount(offChange);
         <n-modal v-model:show="springBoardOpen" preset="dialog" title="步道旁的告示牌" content="牌子上有個神祕圖樣，要拿出手機掃描看看嗎？" positive-text="拿出手機掃描" negative-text="先不要" @positive-click="scanSpringBoard" @negative-click="springBoardOpen = false" />
         <CitySpringCloseup v-if="springCloseup" @close="springCloseup = false" />
         <CitySpringScan v-if="springScanning" :pixel="view2d" @arrive="springScanArrive" @done="springScanning = false" />
+        <CityCivic v-if="civicOpen" @close="civicOpen = false" @open="openCivicFeature" />
         <CityGossip v-if="gossipOpen" @close="gossipOpen = false" @count="scene?.setGossipCount($event)" @read="markGossipRead" />
         <CitySansa
           v-if="templeOpen === 'sansa'"
