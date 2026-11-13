@@ -235,7 +235,9 @@ const HIGH_LAYER = 6;
 // 會動的車、人改畫貼地圓影（blobShadows.ts）。走路時陰影範圍以自己為中心 SHADOW_NEAR，俯瞰照舊整座城 SHADOW_WIDE
 const STATIC_SHADOW_LAYER = 9;
 const SHADOW_NEAR = 50;
-const ARMY_CAR_R = 0.55; // 坦克、飛彈車擋路時當成多大的圓（同車的 CAR_RADIUS）
+const ARMY_CAR_R = 0.75; // 坦克、飛彈車撞牆時方框加多少（車頭車尾比一般車長，0.55 的話車頭插進牆裡）
+const ARMY_BODY_R = 0.5; // 坦克、飛彈車彼此擋：車身前後各一個這麼大的圓
+const ARMY_BODY_OFF = 0.55; // 那兩個圓離車中心多遠（沿車頭方向）
 const ARMY_NAV_CELL = 0.75; // 軍隊找路的格子大小
 const ARMY_NAV_R = 0.4; // 找路時方框加多少（比碰撞的 ARMY_CAR_R 小：軍營大門 3 寬，用碰撞的半徑會把門口格子全擋掉；實際照碰撞沿牆滑）
 const ARMY_REFLOW = 1500; // flow field 多久重算（毫秒）
@@ -4490,24 +4492,39 @@ export class CityScene {
       u.x = p.x;
       u.z = p.z;
     }
-    // 彼此也擋（使用者：坦克都融合在一起）：靠太近就各往反方向推開一半，推的時候照樣沿牆滑
+    // 彼此也擋（使用者：坦克都融合在一起）：車身前後各一個圓（坦克全長 2.6、寬 0.9，一個小圓的話車頭車尾照樣穿過去）、士兵一個小圓；
+    // 被打爆的殘骸不會動、照樣擋（同日使用者截圖：活的坦克開進冒煙的殘骸裡），只推活的那台；推的時候照樣沿牆滑
     const ground = army.units.filter((u) => seen.has(u.id));
-    const radius = (u: (typeof ground)[number]) => (u.kind === 'soldier' ? PLAYER_RADIUS : ARMY_CAR_R);
-    for (let i = 0; i < ground.length; i++) for (let j = i + 1; j < ground.length; j++) {
-      const a = ground[i]!;
-      const b = ground[j]!;
-      const min = radius(a) + radius(b);
-      let dx = b.x - a.x;
-      let dz = b.z - a.z;
-      let d = Math.hypot(dx, dz);
-      if (d >= min) continue;
-      if (d < 1e-6) [dx, dz, d] = [Math.cos(a.id + b.id), Math.sin(a.id + b.id), 1]; // 疊在同一點：照編號挑個方向
-      const push = (min - d) / 2;
-      for (const [u, k] of [[a, -1], [b, 1]] as const) {
-        const q = moveWithin(u, (k * dx * push) / d, (k * dz * push) / d, u.kind === 'soldier' ? this.walkBoxes : this.armyBoxes.grown, this.walkArea);
-        u.x = q.x;
-        u.z = q.z;
+    const wrecks = army.units.filter((u) => u.dead !== null && (u.kind === 'tank' || u.kind === 'missile'));
+    type U = (typeof army.units)[number];
+    const circles = (u: U) =>
+      u.kind === 'soldier'
+        ? [{ x: u.x, z: u.z, r: PLAYER_RADIUS }]
+        : [-1, 1].map((k) => ({ x: u.x + Math.sin(u.heading) * ARMY_BODY_OFF * k, z: u.z + Math.cos(u.heading) * ARMY_BODY_OFF * k, r: ARMY_BODY_R }));
+    const shove = (u: U, dx: number, dz: number) => {
+      const q = moveWithin(u, dx, dz, u.kind === 'soldier' ? this.walkBoxes : this.armyBoxes!.grown, this.walkArea!);
+      u.x = q.x;
+      u.z = q.z;
+    };
+    // 兩台最深的那一對圓的重疊：沿兩圓中心連線推開（share 是 a 推多少，其餘推 b）
+    const separate = (a: U, b: U, share: number) => {
+      let best: { dx: number; dz: number; d: number; over: number } | null = null;
+      for (const p of circles(a)) for (const q of circles(b)) {
+        const dx = q.x - p.x;
+        const dz = q.z - p.z;
+        const d = Math.hypot(dx, dz);
+        const over = p.r + q.r - d;
+        if (over > 0 && (!best || over > best.over)) best = { dx, dz, d, over };
       }
+      if (!best) return;
+      let { dx, dz, d } = best;
+      if (d < 1e-6) [dx, dz, d] = [Math.cos(a.id + b.id), Math.sin(a.id + b.id), 1]; // 疊在同一點：照編號挑個方向
+      if (share > 0) shove(a, (-dx / d) * best.over * share, (-dz / d) * best.over * share);
+      if (share < 1) shove(b, (dx / d) * best.over * (1 - share), (dz / d) * best.over * (1 - share));
+    };
+    for (let i = 0; i < ground.length; i++) {
+      for (let j = i + 1; j < ground.length; j++) separate(ground[i]!, ground[j]!, 0.5);
+      for (const w of wrecks) separate(ground[i]!, w, 1);
     }
     for (const u of ground) this.armyLast.set(u.id, { x: u.x, z: u.z });
     for (const id of this.armyLast.keys()) if (!seen.has(id)) this.armyLast.delete(id);
@@ -13223,14 +13240,15 @@ export class CityScene {
     const hidden: THREE.Object3D[] = [];
     const sphere = this.cullSphere;
     const visit = (o: THREE.Object3D) => {
-      if (!o.visible || o.userData.beach) return;
+      const sea = o.userData.beach === 'sea-near'; // 近岸海面一段一段：照海自己的霧（beachModel：fogFar × 2 才全白）
+      if (!o.visible || (o.userData.beach && !sea)) return;
       const m = o as THREE.Mesh;
       if (m.isMesh && o.frustumCulled) {
         const inst = o as THREE.InstancedMesh;
         const local = inst.isInstancedMesh ? (inst.boundingSphere ?? (inst.computeBoundingSphere(), inst.boundingSphere)) : (m.geometry.boundingSphere ?? (m.geometry.computeBoundingSphere(), m.geometry.boundingSphere));
         if (local) {
           sphere.copy(local).applyMatrix4(o.matrixWorld);
-          if (sphere.center.distanceTo(cam) - sphere.radius > far) {
+          if (sphere.center.distanceTo(cam) - sphere.radius > (sea ? far * 2 : far)) {
             o.visible = false;
             hidden.push(o);
             return;
