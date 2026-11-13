@@ -236,6 +236,10 @@ const HIGH_LAYER = 6;
 const STATIC_SHADOW_LAYER = 9;
 const SHADOW_NEAR = 50;
 const ARMY_CAR_R = 0.75; // 坦克、飛彈車撞牆時方框加多少（車頭車尾比一般車長，0.55 的話車頭插進牆裡）
+const ANIM_NEAR = 20; // 骨架動畫每格更新的距離（S135-4）
+const ANIM_MID_D = 60; // 這以內每 ANIM_MID 格更新一次，再遠每 ANIM_FAR 格
+const ANIM_MID = 3;
+const ANIM_FAR = 6;
 const ARMY_BODY_R = 0.5; // 坦克、飛彈車彼此擋：車身前後各一個這麼大的圓
 const ARMY_BODY_OFF = 0.55; // 那兩個圓離車中心多遠（沿車頭方向）
 const ARMY_NAV_CELL = 0.75; // 軍隊找路的格子大小
@@ -1762,6 +1766,7 @@ export class CityScene {
   private shadowR = 0;
   private shadowDirty = true; // 城市、郊區重建了
   private readonly cullSphere = new THREE.Sphere();
+  private readonly animLod = new WeakMap<object, { acc: number; n: number }>();
   private hovered: string | null = null;
   private frame = 0;
   private resizeObserver: ResizeObserver;
@@ -2692,7 +2697,7 @@ export class CityScene {
         p.rig.root.rotation.set(0, heading, 0);
         // 騎摩托車、坐後座（S43）的動作照模式給：carride 的封包不帶動作，照 p.state.pose 會每格 idle／pillion 來回重設（審查抓到）
         setPose(p.rig, p.state.mode === 'drive' ? 'ride' : p.state.mode === 'carride' ? 'pillion' : p.state.pose);
-        p.rig.mixer.update(dt);
+        p.rig.mixer.update(this.animDt(p.rig, p.rig.root.position, dt));
         poseRite(p.rig.root, p.state.rite, Date.now() / 1000);
         // 泡湯（S122）：畫在池底只露頭肩；位置本來就照池底高度，rest 確保對方送的層不對時也不會浮在水面上
         if (p.state.rest === 'soak') p.rig.root.position.y = Math.min(p.rig.root.position.y, SPRING.floor + Math.max(0, p.lift));
@@ -8075,7 +8080,7 @@ export class CityScene {
 
   private updateNpcs(dt: number) {
     for (const [kind, npc] of this.npcs) {
-      npc.mixer.update(dt);
+      npc.mixer.update(this.animDt(npc, npc.root.position, dt));
       if (this.mode !== 'walk' || this.dead !== null || this.driving || this.piloting || this.flying) continue;
       const dx = this.eye.x - npc.x;
       const dz = this.eye.z - npc.z;
@@ -8965,7 +8970,7 @@ export class CityScene {
       }
       if (v.rig) {
         if (!u.dead) setCopPose(v.rig, 'aim');
-        v.rig.mixer.update(dt);
+        v.rig.mixer.update(this.animDt(v.rig, v.rig.root.position, dt));
       }
     }
   }
@@ -10335,7 +10340,7 @@ export class CityScene {
       }
       rig.root.position.set(cop.x, this.groundAt(cop, 0), cop.z);
       rig.root.rotation.y = cop.heading;
-      rig.mixer.update(dt);
+      rig.mixer.update(this.animDt(rig, cop, dt));
     }
   }
 
@@ -10646,7 +10651,7 @@ export class CityScene {
           r.pose = pose;
         }
         near(r.root, c.x, this.groundAt(c, 0), c.z, c.heading);
-        r.mixer.update(dt);
+        r.mixer.update(this.animDt(r, c, dt));
       });
       if (v.heli && !p.heli) {
         p.heli = this.makeCopterModel();
@@ -10784,7 +10789,7 @@ export class CityScene {
       }
       rig.root.position.set(s.x, this.groundAt(s, 0), s.z); // 居民都在地面那層（高架底下的街道不會畫到橋面上）
       rig.root.rotation.y = s.heading;
-      rig.mixer.update(dt);
+      rig.mixer.update(this.animDt(rig, s, dt));
     }
     for (const id of [...this.resRigs.keys()]) if (!alive.has(id)) this.dropResRig(id);
   }
@@ -13243,7 +13248,8 @@ export class CityScene {
       const sea = o.userData.beach === 'sea-near'; // 近岸海面一段一段：照海自己的霧（beachModel：fogFar × 2 才全白）
       if (!o.visible || (o.userData.beach && !sea)) return;
       const m = o as THREE.Mesh;
-      if (m.isMesh && o.frustumCulled) {
+      // 材質不吃霧的（夜裡的燈、發光件）在霧外面照樣看得到，不藏
+      if (m.isMesh && o.frustumCulled && (sea || (m.material as THREE.Material & { fog?: boolean }).fog !== false)) {
         const inst = o as THREE.InstancedMesh;
         const local = inst.isInstancedMesh ? (inst.boundingSphere ?? (inst.computeBoundingSphere(), inst.boundingSphere)) : (m.geometry.boundingSphere ?? (m.geometry.computeBoundingSphere(), m.geometry.boundingSphere));
         if (local) {
@@ -13259,7 +13265,29 @@ export class CityScene {
     };
     visit(this.city);
     if (this.suburbGroup) visit(this.suburbGroup);
+    // 場景裡其他會動的（別的玩家、居民、警察、軍隊、直升機飛機、NPC）也照霧裁（S135-4）；城裡、郊區已經看過，天空、天氣、圓影這些視錐剔除關掉的不會被藏
+    for (const c of this.scene.children) if (c !== this.city && c !== this.suburbGroup) visit(c);
     return hidden;
+  }
+
+  /**
+   * 骨架動畫照離鏡頭多遠降頻（S135-4）：ANIM_NEAR 內每格更新；再遠每 ANIM_MID／ANIM_FAR 格更新一次、把累積的時間一次補上（動作速度不變）；
+   * 走路時在霧外面完全不更新（看不到）。回傳這格要給 mixer.update 的秒數（0 是這格跳過）。
+   */
+  private animDt(owner: object, at: { x: number; z: number }, dt: number): number {
+    const st = this.animLod.get(owner) ?? { acc: 0, n: 0 };
+    this.animLod.set(owner, st);
+    const cam = this.camera.position;
+    const d = Math.hypot(at.x - cam.x, at.z - cam.z);
+    const fog = this.scene.fog;
+    st.acc = Math.min(1, st.acc + dt);
+    if (this.mode === 'walk' && fog instanceof THREE.Fog && d > fog.far) return 0;
+    const every = d < ANIM_NEAR ? 1 : d < ANIM_MID_D ? ANIM_MID : ANIM_FAR;
+    if (++st.n < every) return 0;
+    st.n = 0;
+    const out = st.acc;
+    st.acc = 0;
+    return out;
   }
 
   // 不會動、會投影子的網格加進靜態陰影那層（會動的：骨架人物、視錐剔除關掉的 InstancedMesh〔車〕、標了 userData.mover 的整組〔列車、纜車〕不加）
