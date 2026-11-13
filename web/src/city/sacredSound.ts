@@ -30,7 +30,8 @@ let muted = readMuted();
 let night = false;
 let voices = 0;
 let wantAmbient: SiteKind | null = null;
-let ambient: { kind: SiteKind; stop: () => void } | null = null;
+type AmbientKind = SiteKind | 'beach';
+let ambient: { kind: AmbientKind; stop: () => void } | null = null;
 
 function readMuted() {
   try {
@@ -331,14 +332,22 @@ const SYNTH: Record<SacredSound, Synth> = {
 type Pad = { type: OscillatorType; freqs: number[]; gain: number; lp: number };
 type Noise = { f: number; q: number; gain: number; rate: number };
 type Ambience = { wind: number; lp: number; birds: boolean; toll?: SacredSound; every?: [number, number]; pad?: Pad; noise?: Noise };
-const AMBIENCE: Record<SiteKind, Ambience> = {
+const AMBIENCE: Record<AmbientKind, Ambience> = {
   // 使用者要更紓壓：底都用柔和的正弦和弦（五聲音階、低通）、雜訊只留神社很輕的流水，遠處的鐘聲稀一點
   mazu: { wind: 0.35, lp: 650, birds: true, toll: 'chime', every: [30, 60], pad: { type: 'sine', freqs: [196, 293.66, 392, 440], gain: 0.012, lp: 900 } },
   sansa: { wind: 0.6, lp: 650, birds: true, toll: 'bell', every: [50, 90], pad: { type: 'sine', freqs: [98, 146.83, 196], gain: 0.02, lp: 450 } },
   church: { wind: 0.25, lp: 550, birds: false, toll: 'churchBell', every: [80, 150], pad: { type: 'sine', freqs: [130.81, 196, 261.63, 329.63], gain: 0.014, lp: 1000 } },
   shrine: { wind: 0.45, lp: 700, birds: true, toll: 'shrineBell', every: [45, 90], noise: { f: 1800, q: 1.2, gain: 0.12, rate: 0.6 }, pad: { type: 'sine', freqs: [220, 329.63, 440], gain: 0.01, lp: 800 } },
-  pyramid: { wind: 0.9, lp: 800, birds: false, pad: { type: 'sine', freqs: [55, 82.41, 110], gain: 0.03, lp: 350 } }
+  pyramid: { wind: 0.9, lp: 800, birds: false, pad: { type: 'sine', freqs: [55, 82.41, 110], gain: 0.03, lp: 350 } },
+  // 沙灘（S132）：海浪是低頻雜訊，照一波浪的週期（beachModel 的 WAVE_PERIOD 7 秒）起伏
+  beach: { wind: 0.5, lp: 600, birds: false, noise: { f: 420, q: 0.45, gain: 0.55, rate: 1 / 7 } }
 };
+let wantBeach = false;
+/** 在沙灘附近（S132）：沒有聖地的環境音時改放海浪。場景的 beach 事件給。 */
+export function setBeachAmbient(on: boolean) {
+  wantBeach = on;
+  refreshAmbient();
+}
 
 /** 現在靠近哪座聖地（null 是離開）：換了就淡出舊的、淡入新的。場景的 sanctuary 事件給。 */
 export function setSacredAmbient(kind: SiteKind | null) {
@@ -347,13 +356,13 @@ export function setSacredAmbient(kind: SiteKind | null) {
 }
 
 function refreshAmbient() {
-  const want = muted || !bus ? null : wantAmbient;
+  const want = muted || !bus ? null : (wantAmbient ?? (wantBeach ? 'beach' : null));
   if (ambient?.kind === want) return;
   ambient?.stop();
   ambient = want && bus ? startAmbient(bus, want) : null;
 }
 
-function startAmbient(b: Bus, kind: SiteKind) {
+function startAmbient(b: Bus, kind: AmbientKind) {
   const a = AMBIENCE[kind];
   const ctx = b.ctx;
   const now = ctx.currentTime;
@@ -493,6 +502,7 @@ function startAmbient(b: Bus, kind: SiteKind) {
 /** 離開城市頁面：停掉環境音、關掉 AudioContext。 */
 export function disposeSound() {
   wantAmbient = null;
+  wantBeach = false;
   ambient?.stop();
   ambient = null;
   void bus?.ctx.close();

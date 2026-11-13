@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { stepAir, type Air } from './airborne';
 import { layoutCity } from './layout';
 import { highwayFor } from './highway';
-import { groundUnder, HILL, HILL_RUN, HILL_SKIRT, inCountry, inPolygon, PLAZA, suburbHeight, plantSpots, roadDist, SITE_GROUND, slopeY, suburbsFor, tooSteep } from './suburbs';
+import { addBeach, groundUnder, inSea, inShallow, keepAshore, onSand, HILL, HILL_RUN, HILL_SKIRT, inCountry, inPolygon, PLAZA, suburbHeight, plantSpots, roadDist, SITE_GROUND, slopeY, suburbsFor, tooSteep } from './suburbs';
+import { leisureFor } from './leisure';
 import type { IssueSummary } from '@/api/issues';
 
 function issue(n: number): IssueSummary {
@@ -195,4 +196,47 @@ describe('往上跨太高擋住（S88）', () => {
     const s = suburbsFor(layout, highwayFor(layout));
     expect(tooSteep(s, { x: 0, z: 0 }, -0.9)).toBe(false);
   });
+});
+
+describe('沙灘與海（S132）', () => {
+  const CW = { n: 'e', e: 's', s: 'w', w: 'n' } as const;
+  const OUT = { n: { x: 0, z: -1 }, s: { x: 0, z: 1 }, e: { x: 1, z: 0 }, w: { x: -1, z: 0 } } as const;
+  for (const n of [20, 60, 129, 400, 840]) {
+    it(`${n} 棟：沙灘在機場順時針那一邊、所有東西都在沙灘內側；山寺、教堂在機場那一邊、互不重疊`, () => {
+      const city = layoutCity(Array.from({ length: n }, (_, i) => ({ ...issue(i + 1), parent_key: `E-${i % 12}` })));
+      const hw = highwayFor(city);
+      const s = suburbsFor(city, hw);
+      const air = hw?.airport?.side ?? 'e';
+      const leisure = leisureFor(s.bounds, s.plazas.find((z) => z.kind === 'shrine'), hw?.airport?.side, s);
+      const b = addBeach(s, [leisure.mountain, ...leisure.sites.map((x) => x.box)]);
+      expect(b.side).toBe(CW[air]);
+      const d = (p: { x: number; z: number }) => p.x * OUT[b.side].x + p.z * OUT[b.side].z;
+      // 機場那一邊：山寺、教堂排在基地兩旁（往外看左右各一）
+      const o = OUT[air];
+      for (const k of ['sansa', 'church'] as const) {
+        const z = s.plazas.find((q) => q.kind === k)!;
+        expect(z.center.x * o.x + z.center.z * o.z, `${k} 不在機場那一邊`).toBeGreaterThan(0);
+        expect(Math.abs(z.center.x * o.x + z.center.z * o.z)).toBeGreaterThan(Math.abs(z.center.x * o.z) + Math.abs(z.center.z * o.x) - 60);
+      }
+      // 所有園區、賽道、基地、八卦山、外環都在沙灘內緣以內
+      const pts = [...s.plazas.flatMap((z) => z.area), ...s.tracks.flatMap((t) => t.area), ...(s.base?.area ?? []), ...s.roads.flatMap((r) => r.pts)];
+      for (const p of pts) expect(d(p), `${n} 棟：有東西伸進沙灘或海裡`).toBeLessThan(b.sand);
+      for (const m of [leisure.mountain, ...leisure.sites.map((x) => x.box)]) for (const p of [{ x: m.minX, z: m.minZ }, { x: m.maxX, z: m.maxZ }]) expect(d(p)).toBeLessThan(b.sand);
+      // 郊區範圍延伸到淺水區外緣
+      const o2 = OUT[b.side];
+      const mid = { x: o2.x * (b.sand + b.shore) / 2, z: o2.z * (b.sand + b.shore) / 2 };
+      expect(onSand(s, mid)).toBe(true);
+      expect(groundUnder(s, mid)).toBe('sand');
+      expect(inCountry(s, mid)).toBe(true);
+      const wet = { x: o2.x * (b.shore + 2), z: o2.z * (b.shore + 2) };
+      expect(inShallow(s, wet)).toBe(true);
+      expect(inCountry(s, wet)).toBe(false); // 車開不進海
+      const deep = { x: o2.x * (b.shore + 40), z: o2.z * (b.shore + 40) };
+      expect(inSea(s, deep) && !inShallow(s, deep)).toBe(true);
+      // 走路最多到淺水區外緣、開車到海岸線
+      expect(d(keepAshore(s, deep, 0.2, true))).toBeCloseTo(b.shore + 5 - 0.2);
+      expect(d(keepAshore(s, deep, 0.3, false))).toBeCloseTo(b.shore - 0.3);
+      expect(keepAshore(s, mid, 0.3, false)).toEqual(mid);
+    });
+  }
 });

@@ -18,6 +18,8 @@ import { boardAt, BOARD_POINT, CABIN, cabinAt, cabinStep, DOOR_PASS, fenceAt, fe
 import { mountainVehicle } from './mountainVehicles';
 import { KR, paintSubRoad } from './subRoadModel';
 import { mountainGround, mountainPaved } from './mountain';
+import { drawBeach, WATER_Y, type BeachView } from './beachModel';
+import { nearLounger } from './beach';
 import { mountainLanding, mountainRoadDistance, leisureFor, canInteractLeisure, insideBox, leisureAt, leisureHeight, inSpringWater, springBlocked, SPRING, type LeisureLayout, type LeisureKind } from './leisure';
 import { LeisureModel } from './leisureModel';
 import { grenadeLaunch, grenadePower } from './grenadeCharge';
@@ -79,7 +81,7 @@ import { VEND_CHANCE, VEND_COOLDOWN, VEND_HALF, vendBoxes, vendOut, vendSpots, t
 import type { Kill } from './kills';
 import { HELI_SEATS, PLANE_SEATS, SEND_EVERY, STILL, approach, motionOf, packNpcKaiju, parsePeer, predict, type NpcKaiju, type AvatarPose, type Motion, type PeerState, type PeerWire, type PingKind, pingSlot } from './peers';
 import { blessLeft } from './blessing';
-import { type Ground, groundUnder, type Hill, hillGrid, hillY, plantSpots, type Plaza, SITE_GROUND, slopeY, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_SIZE, suburbHeight, suburbsFor, tooSteep, type SiteKind, type Suburbs } from './suburbs';
+import { addBeach, inShallow, keepAshore, type Ground, groundUnder, type Hill, hillGrid, hillY, plantSpots, type Plaza, SITE_GROUND, slopeY, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_SIZE, suburbHeight, suburbsFor, tooSteep, type SiteKind, type Suburbs } from './suburbs';
 import { JIAO_LABELS, MAX_LAMPS } from './mazu';
 import { lightLamps, makeMazu, makeSansa, type MazuModel } from './sacredModel';
 import { MAX_CANDLES, nearestSeat, PEW_SEATS } from './church';
@@ -362,7 +364,8 @@ const GROUND_FX: Record<Ground | 'field', { speed: number | null; colors: string
   desert: { speed: 3.5, colors: ['#e8d19c', '#d9bf85', '#f0dcae'], rate: MUD_RATE * 2, up: 0.8, gravity: MUD_GRAVITY * 0.5 },
   gravel: { speed: null, colors: ['#9a958a', '#bdb7a8', '#6f6a60'], rate: MUD_RATE * 0.6, up: 1.3, gravity: MUD_GRAVITY },
   forest: { speed: 4.5, colors: ['#6b4f2a', '#8a6a2f', '#4f6b3a'], rate: MUD_RATE * 0.8, up: 0.9, gravity: MUD_GRAVITY * 0.35 },
-  bamboo: { speed: 4.5, colors: ['#9fbf5a', '#c9cf7a', '#7d9a3e'], rate: MUD_RATE * 0.8, up: 0.9, gravity: MUD_GRAVITY * 0.3 }
+  bamboo: { speed: 4.5, colors: ['#9fbf5a', '#c9cf7a', '#7d9a3e'], rate: MUD_RATE * 0.8, up: 0.9, gravity: MUD_GRAVITY * 0.3 },
+  sand: { speed: 3.5, colors: ['#e8d6a2', '#d8c48c', '#f2e4bc'], rate: MUD_RATE * 2, up: 0.8, gravity: MUD_GRAVITY * 0.5 } // 沙灘（S132）同沙漠
 };
 // 聖地面板開著時的鏡頭（S38）：人物側邊多遠、往後多少、高度、看人物前方多遠，往旁邊轉多少弧度讓人物落在畫面左半邊
 const AUTO_WALK_SECONDS = 2.5; // 走到動作點位最多花幾秒（遠的就走快一點）
@@ -391,8 +394,8 @@ const JIAO_HOLD = 2.2;
 const PAPER_CAM = { back: -0.15, side: 0.8, up: 0.4, ahead: 0.35, look: 0.33 }; // 越肩會被帽沿擋住手（截圖），改從側面拍 // 筊停穩後特寫再停幾秒（結果揭曉）
 const RITE_CAM = { side: 1.2, back: 0.35, front: 1.4, up: 0.7, ahead: 0.45, shift: 0.25, follow: 4 }; // front 原本 0.9，坐著時人物塞滿畫面（使用者截圖）
 // 稜堡腹地的地面顏色（S38，使用者選：SITE_GROUND）
-const GROUND_DAY: Record<Ground, string> = { desert: '#e2c98f', forest: '#4f6b3a', bamboo: '#7d8a4a', grass: '#8fbf5a', gravel: '#c9c2ae' };
-const GROUND_NIGHT: Record<Ground, string> = { desert: '#6b5d40', forest: '#26331d', bamboo: '#3a4024', grass: '#3d5228', gravel: '#56524a' };
+const GROUND_DAY: Record<Ground, string> = { desert: '#e2c98f', forest: '#4f6b3a', bamboo: '#7d8a4a', grass: '#8fbf5a', gravel: '#c9c2ae', sand: '#e8d6a2' };
+const GROUND_NIGHT: Record<Ground, string> = { desert: '#6b5d40', forest: '#26331d', bamboo: '#3a4024', grass: '#3d5228', gravel: '#56524a', sand: '#6a6047' };
 const FLAT_SINK = 0.05; // 爆掉的輪胎那個角往下沉多少（約 19 公分；四個全爆整台貼地）
 const REAR_AXLE = 0.4; // 後輪在車身中心後方多遠（車長約 1.2）
 const REAR_TRACK = 0.22; // 兩個後輪各離中心線多遠（車寬約 0.6）
@@ -1198,6 +1201,7 @@ export interface CitySceneEvents {
   gossip?: () => void;
   civic?: () => void; // 市政大樓：俯瞰點大樓、2D 點廣場、走到大門口按 E（S130），CityView 開市政功能選單
   springBoard?: () => void;
+  beach: (near: boolean) => void; // 走到沙灘附近（S132，換成海浪環境音），離開給 false
   sanctuary: (kind: SiteKind | null) => void; // 走進、開進哪座聖地的平台（S38-6，環境音、收起武器的提示用），離開給 null
   // 死了（開始死亡畫面，S33）給怎麼死的（S36 跳傘摔死另外一種說法）、復活給 null
   death: (cause: DeathCause | null) => void;
@@ -1235,7 +1239,7 @@ export interface CitySceneEvents {
 
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
-export type CarHint = 'civic' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | null;
+export type CarHint = 'civic' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'lying' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -1654,6 +1658,7 @@ export class CityScene {
 
   private cityArea: Box | null = null; // 城市（含外圍道路）範圍；郊區、高架另外判斷
   private suburbGroup: THREE.Group | null = null;
+  private beachView: BeachView | null = null; // 沙灘與海（S132），每格更新浪
   private npcs = new Map<SiteKind, { root: THREE.Object3D; mixer: THREE.AnimationMixer; bubble: HTMLElement; mood: HTMLElement; tag: CSS2DObject; broom: THREE.Object3D; x: number; z: number; heading: number; lastGreeting: number; turn: number }>();
   private mazu: MazuModel | null = null;
   private incense: number[] = []; // 自己插的每把香（三支）燒到幾秒（performance.now）；只有自己看得到
@@ -1681,6 +1686,7 @@ export class CityScene {
   private emaHung = 0; // 自己這週掛的繪馬（CityView 照 localStorage 給）
   private blessedAt: Partial<Record<SiteKind, number>> = {}; // 每座聖地上次參拜補血的電腦時間（S38-6）
   private sanctuaryKind: SiteKind | null = null;
+  private nearBeach = false;
   private vends: VendSpot[] = [];
   private vendProps: THREE.Object3D[] = [];
   private vendCool = new Map<number, number>(); // 主機：第幾台冷卻到電腦時間幾秒
@@ -2341,7 +2347,7 @@ export class CityScene {
     // （高架站、高架上的車廂是正的，機場地下站是負的）
     const railGround = this.railWalk || this.gondolaWalk ? this.groundAt(this.eye, 0) : 0; // 纜車車廂裡（S122）也一樣
     const j = this.railWalk || this.gondolaWalk ? this.eye.y - EYE_HEIGHT - railGround : t && t.phase !== 'up' ? this.eye.y - EYE_HEIGHT - this.groundAt(this.eye) : this.jumpY;
-    const g = this.weapon === 'punch' || this.inSanctuary() ? undefined : this.weapon;
+    const g = this.weapon === 'punch' || this.inSanctuary() || this.lying() ? undefined : this.weapon;
     const l = this.highway ? r2(this.railWalk || this.gondolaWalk ? railGround : this.groundAt(this.eye, this.feet())) : undefined;
     const rt = this.rite && !t ? packRite(this.rite) : undefined;
     const kz = this.kaiju;
@@ -2853,6 +2859,7 @@ export class CityScene {
       const onBlock = (p: Point) => !!hw.airport?.blocks.some(({ box: q }) => p.x > q.minX - 0.5 && p.x < q.maxX + 0.5 && p.z > q.minZ - 0.5 && p.z < q.maxZ + 0.5);
       // 八卦山（S122）：接外環的平面道路併進郊區公路（畫法、路面高度、能不能下車都照郊區），要在其他郊區查詢之前
       this.leisure = leisureFor(sub.bounds, sub.plazas.find(p => p.kind === 'shrine'), hw.airport?.side, sub);
+      addBeach(sub, [this.leisure.mountain, ...this.leisure.sites.map((x) => x.box)]); // 沙灘與海（S132）：在八卦山外面
       sub.roads.push(this.leisure.hill.connector);
       const clear = (p: Point) => highwayHeight(hw, p) === null && !onBlock(p) && sub.roads.every((r) => roadDist(r.pts, p) > r.w / 2 + 0.4);
       this.rail = railFor(hw, clear);
@@ -2902,12 +2909,14 @@ export class CityScene {
     const suburbs = this.suburbs!;
     if (!this.highway) {
       this.leisure = leisureFor(suburbs.bounds, suburbs.plazas.find(p => p.kind === 'shrine'), undefined, suburbs);
+      addBeach(suburbs, [this.leisure.mountain, ...this.leisure.sites.map((x) => x.box)]);
       suburbs.roads.push(this.leisure.hill.connector);
     }
     const leisure = this.leisure!;
     const sb = leisure.bounds;
+    const zb = suburbs.bounds; // addBeach 往海那邊延伸過（S132），八卦山的範圍沒含到
     const wa = this.walkArea;
-    this.walkArea = { minX: Math.min(wa.minX, sb.minX), maxX: Math.max(wa.maxX, sb.maxX), minZ: Math.min(wa.minZ, sb.minZ), maxZ: Math.max(wa.maxZ, sb.maxZ) };
+    this.walkArea = { minX: Math.min(wa.minX, sb.minX, zb.minX), maxX: Math.max(wa.maxX, sb.maxX, zb.maxX), minZ: Math.min(wa.minZ, sb.minZ, zb.minZ), maxZ: Math.max(wa.maxZ, sb.maxZ, zb.maxZ) };
     this.propBoxes.push(...siteBoxes(suburbs, PLAYER_RADIUS));
     this.driveBoxes.push(...siteBoxes(suburbs, 0, 'drive'));
     this.parkTrackBikes(suburbs);
@@ -3940,7 +3949,7 @@ export class CityScene {
       const cleaning = this.cleanHint();
       const rw = this.railWalk;
       const t = rw?.kind === 'train' ? trainsAt(this.activeRail!, this.railClock())[rw.k] : null;
-      hint = this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.nearCityHall() ? 'civic' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
+      hint = this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.nearCityHall() ? 'civic' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? 'lounge' : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
     }
     if (hint === this.carHint) return;
     this.carHint = hint;
@@ -4396,6 +4405,30 @@ export class CityScene {
         .setY((1.5 + Math.random() * 2.5) * fx.up);
       this.mudGravity[i] = fx.gravity;
       this.mud.setColorAt(i, this.mudColor.set(fx.colors[i % fx.colors.length]!));
+      this.mud.instanceColor!.needsUpdate = true;
+      this.mudAge[i] = 0;
+      this.mud.count = Math.max(this.mud.count, i + 1);
+    }
+  }
+
+  // 軍隊的地面部隊（坦克、飛彈車、士兵）在外圍隨機出生、直線開過來，海邊時會落進海裡（S132）：每格擋回海岸線
+  private armyAshore() {
+    const s = this.suburbs;
+    if (!s?.beach || !this.army) return;
+    for (const u of this.army.units) if (u.kind !== 'heli' && u.kind !== 'jet') Object.assign(u, keepAshore(s, u, 0.6, false));
+  }
+
+  // 走在淺水裡（S132）：腳邊往四周濺白色水花，用車輪濺泥巴同一組粒子
+  private splashFeet(dt: number, speed: number) {
+    this.mudOwed += speed * 10 * dt;
+    for (; this.mudOwed >= 1; this.mudOwed--) {
+      const i = this.mudNext;
+      this.mudNext = (i + 1) % MUD_MAX;
+      const a = Math.random() * Math.PI * 2;
+      this.mudPos[i]!.set(this.eye.x + Math.cos(a) * 0.06, WATER_Y, this.eye.z + Math.sin(a) * 0.06);
+      this.mudVel[i]!.set(Math.cos(a) * (0.2 + Math.random() * 0.4), 0.8 + Math.random() * 1.2, Math.sin(a) * (0.2 + Math.random() * 0.4));
+      this.mudGravity[i] = MUD_GRAVITY;
+      this.mud.setColorAt(i, this.mudColor.set(i % 3 ? '#f4fbff' : '#9fd9e6'));
       this.mud.instanceColor!.needsUpdate = true;
       this.mudAge[i] = 0;
       this.mud.count = Math.max(this.mud.count, i + 1);
@@ -5826,6 +5859,48 @@ export class CityScene {
 
 
   // 轉向建築：角色與鏡頭（第三人稱鏡頭在角色背後）
+  // 沙灘躺椅（S132）：躺著的時候
+  private lying() {
+    return this.rite?.kind === 'lie' && !riteOver(this.rite, Date.now() / 1000);
+  }
+
+  // 走路站在躺椅旁、上面沒人：可以按 E 躺下
+  private loungerHere() {
+    if (this.mode !== 'walk' || this.driving || this.inVehicle || this.tower || this.railWalk || this.dead !== null || this.lying()) return null;
+    const others = [...this.peers.values()].filter((p) => p.state.mode === 'walk').map((p) => p.shown);
+    return nearLounger(this.suburbs?.beach ?? null, this.eye, others);
+  }
+
+  /** E：躺上旁邊的躺椅、面向海（之後滑鼠看四周、移動或再按 E 起身）；已經躺著就起身。 */
+  private lieDown() {
+    if (this.lying()) {
+      this.stopRite();
+      return true;
+    }
+    const l = this.loungerHere();
+    if (!l) return false;
+    this.stopAiming();
+    this.eye.x = l.x;
+    this.eye.z = l.z;
+    this.faceRite(l.heading);
+    // 躺著眼睛低，平視的話海只剩地平線一條：一開始稍微往下看浪打上來的地方（之後滑鼠自己轉）
+    this.camera.rotateX(-0.12);
+    this.beginRite({ kind: 'lie', at: Date.now() / 1000, seed: newSeed(), n: 1, plant: false });
+    return true;
+  }
+
+  // 躺著時眼睛在哪：照 lie 的姿勢從胯往後仰（同 immersiveCamera 的算法）
+  private lieEye(into: THREE.Vector3) {
+    const h = this.avatar?.root.rotation.y ?? 0;
+    const pose = ritePose(this.rite!, Date.now() / 1000 - this.rite!.at);
+    const bend = pose.torso * pose.weight;
+    const up = EYE_HEIGHT - HIP_H;
+    const hy = HIP_H - HIP_H * pose.sit * pose.seat * pose.weight + Math.cos(bend) * up;
+    const hf = Math.sin(bend) * up;
+    const feet = this.eye.y - EYE_HEIGHT - this.jumpY;
+    return into.set(this.eye.x + Math.sin(h) * hf, feet + hy, this.eye.z + Math.cos(h) * hf);
+  }
+
   private faceRite(heading: number) {
     if (this.avatar) this.avatar.root.rotation.y = heading;
     this.camera.position.copy(this.eye);
@@ -6151,6 +6226,9 @@ export class CityScene {
 
   // 走進、開進聖地的平台時收起武器（使用者要求：聖地裡不能拿槍，updateHeld、myState 照 inSanctuary 不畫不送），有變才發 sanctuary
   private updateSanctuary() {
+    const bc = this.suburbs?.beach;
+    const near = this.mode === 'walk' && !!bc && this.eye.x * bc.out.x + this.eye.z * bc.out.z > bc.sand - 15; // 沙灘內緣再往陸地 15 就聽得到海浪
+    if (near !== this.nearBeach) this.events.beach((this.nearBeach = near));
     const kind = this.mode === 'walk' && this.suburbs ? (plazaAt(this.suburbs, this.eye)?.kind ?? null) : null;
     if (kind === this.sanctuaryKind) return;
     this.sanctuaryKind = kind;
@@ -6244,6 +6322,7 @@ export class CityScene {
   // 能走、能開的地方（城市、高架與匝道、郊區平台；開車多郊區公路），出去了推回最近的一塊；m 是人或車的半寬
   private keep(p: Point, m: number, walking: boolean, y: number, prev?: Point): Point {
     const s = this.suburbs;
+    if (s) p = keepAshore(s, p, m, walking); // 海（S132）：走路到淺水區外緣、開車到海岸線
     const c = this.cityArea!;
     // 溫泉（S122）：池子走得進去，池緣與石頭那一圈只有入口通道過得去；被擋時沿軸滑（同 moveWithin）
     if (walking && prev && springBlocked(this.leisure, p, m)) {
@@ -6294,6 +6373,7 @@ export class CityScene {
 
   // 左鍵：拿拳頭出拳、拿槍開槍
   private attack() {
+    if (this.lying()) return; // 躺椅上（S132）不出手；照樣打得到你，起身才能還手
     if (this.inCar) {
       if (isGun(this.weapon)) this.shoot(this.weapon); // 車上只能開槍，拳頭小刀不理
       return;
@@ -7037,7 +7117,7 @@ export class CityScene {
 
   // 手上的槍：換槍時換模型；第一人稱在鏡頭右下角、第三人稱在角色右手附近；開車、死掉、狙擊鏡開著時不畫
   private updateHeld() {
-    const gun = this.weapon === 'punch' || this.kaiju || this.mode !== 'walk' || this.driving || this.inVehicle || this.dead !== null || this.inSanctuary() ? null : this.weapon;
+    const gun = this.weapon === 'punch' || this.kaiju || this.mode !== 'walk' || this.driving || this.inVehicle || this.dead !== null || this.inSanctuary() || this.lying() ? null : this.weapon;
     const h = (this.held = swapHeld(this.scene, this.held, gun));
     if (!h) return;
     h.obj.visible = !this.scoped && !this.flight;
@@ -7214,6 +7294,7 @@ export class CityScene {
     this.shrine = null;
     this.pyramid?.dispose();
     this.pyramid = null;
+    this.beachView = null;
     if (!this.suburbGroup) return;
     // CSS2D 名牌的 DOM 不會跟著物件拿掉
     this.suburbGroup.traverse((o) => {
@@ -7242,7 +7323,10 @@ export class CityScene {
       return into.copy(grassBase).lerp(dry, valueNoise(x, z, 70, 41) * 0.45).multiplyScalar(k);
     };
     const grassMat = new THREE.MeshLambertMaterial({ vertexColors: true });
-    for (const b of boxMinus(out, [...(this.cityArea ? [this.cityArea] : []), ...(this.rail?.cuts ?? [])])) {
+    // 沙灘那一邊（S132）沙灘內緣以外不鋪草，由 drawBeach 鋪沙與海
+    const bc = s.beach;
+    const seaSide = bc && (bc.out.x > 0 ? { ...out, minX: bc.sand } : bc.out.x < 0 ? { ...out, maxX: -bc.sand } : bc.out.z > 0 ? { ...out, minZ: bc.sand } : { ...out, maxZ: -bc.sand });
+    for (const b of boxMinus(out, [...(this.cityArea ? [this.cityArea] : []), ...(this.rail?.cuts ?? []), ...(seaSide ? [seaSide] : [])])) {
       const w = b.maxX - b.minX;
       const d = b.maxZ - b.minZ;
       const geo = new THREE.PlaneGeometry(w, d, Math.min(120, Math.max(1, Math.ceil(w / 6))), Math.min(120, Math.max(1, Math.ceil(d / 6))));
@@ -7262,6 +7346,7 @@ export class CityScene {
       grass.receiveShadow = true;
       g.add(grass);
     }
+    if (bc) this.beachView = drawBeach(g, bc, a, night, (hex) => this.tone(hex, 'ground'));
     // 園區地墊外緣的漸層帶（S125 邊緣柔化）：內圈是地墊色、外圈是那裡的草地色，外緣不規則
     const feather = (poly: Point[], inner: THREE.Color, y: number) => {
       const { inner: a, outer: o } = featherRing(poly, FEATHER, 1.5, 0.7);
@@ -8209,6 +8294,7 @@ export class CityScene {
         this.beamFx(n, mouth, dir, len, n.to, dt, true);
       } else n.to = null;
       if (this.army && !this.kaiju) this.fireArmy(stepArmy(this.army, { x: n.x, z: n.z, height: KAIJU_HEIGHT }, dt), ground);
+      this.armyAshore();
     }
     // 跟收到別人的一樣每 SEND_EVERY 更新一次那位假怪獸（approach 平滑、motionOf 量走路速度）
     if ((n.sent -= dt) > 0) return;
@@ -8305,6 +8391,7 @@ export class CityScene {
     if (moving) this.trample(k, this.eye, dt, running);
     this.breathe(dt);
     if (this.army && !this.paused) this.fireArmy(stepArmy(this.army, { x: pos.x, z: pos.z, height: KAIJU_HEIGHT }, dt), ground);
+    this.armyAshore();
     if (!this.pixelOn) {
       const head = new THREE.Vector3(pos.x, ground + KAIJU_HEIGHT * KAIJU_CAM.look, pos.z);
       const flat = new THREE.Vector3(look.x, 0, look.z).normalize();
@@ -9037,6 +9124,10 @@ export class CityScene {
       this.firstPerson = this.immersive && !this.autoWalk && (!this.rite || IMMERSIVE_RITES.includes(this.rite.kind) || riteOver(this.rite, Date.now() / 1000));
       if (this.firstPerson) this.immersiveCamera();
       else this.riteCamera(dt);
+    } else if (this.lying()) {
+      // 躺椅上（S132）：第一人稱、眼睛照躺姿，滑鼠照常轉頭（PointerLockControls 只轉方向）
+      this.firstPerson = true;
+      this.lieEye(this.camera.position);
     } else {
       this.firstPerson = false;
       this.camera.position.copy(this.scoped ? this.eye : this.viewpoint(look));
@@ -9050,6 +9141,7 @@ export class CityScene {
     const attacking = !isGun(this.weapon) || !this.canFight() ? since < PUNCH_SECONDS && 'punch' : since < SHOOT_SECONDS && 'shoot';
     this.myPose = this.tumble ? 'fall' : attacking || (this.jumpY ? 'jump' : !move ? 'idle' : running ? 'sprint' : 'walk');
     this.updateRite(move);
+    if (move && this.suburbs && inShallow(this.suburbs, this.eye)) this.splashFeet(dt, running ? WALK_SPEED * RUN_FACTOR : WALK_SPEED);
     // 聖地面板開著時走離那座聖地就收起面板（面板不暫停，人可以走動）
     if (this.riteView && !this.autoWalk && !this.nearTemple()) this.events.templeAway();
     this.updateAvatar(move, dt);
@@ -9522,6 +9614,7 @@ export class CityScene {
     else if (e.code === 'KeyE' && !e.repeat && this.interactLeisure()) e.preventDefault();
     else if (e.code === 'KeyE' && !e.repeat && this.transferLine()) e.preventDefault();
     else if (e.code === 'KeyE' && !e.repeat && !this.riteView && this.cleanAction()) e.preventDefault();
+    else if (e.code === 'KeyE' && !e.repeat && !this.riteView && this.lieDown()) e.preventDefault();
     else if (e.code === 'KeyE' && this.riteView) return; // 聖地面板開著（不暫停）時 E 是 CityView 關面板，場景不再開一次
     else if (e.code === 'KeyE' && !e.repeat && this.riteAtSpot()) e.preventDefault();
     else if (e.code === 'KeyE' && !e.repeat && this.nearTemple()) {
@@ -13065,6 +13158,7 @@ export class CityScene {
     this.updateVends();
     this.updateLots();
     this.updateMazu();
+    this.beachView?.update(Date.now() / 1000, this.nightness());
     if (this.church) flickerCandles(this.church, performance.now() / 1000);
     if (this.doves.length) this.updateDoves();
     this.gondolaModel?.update(Date.now() / 1000);

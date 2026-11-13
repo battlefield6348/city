@@ -41,7 +41,7 @@ import { staleIssues } from '@/city/sansa';
 import { addCandle, packCandles, parseCandles, type Candle } from '@/city/church';
 import { loadEmas } from '@/city/shrine';
 import { loadView, saveView } from '@/city/pixel/viewPref';
-import { disposeSound, isSoundMuted, setSacredAmbient, setSoundMuted, setSoundNight, unlockSound } from '@/city/sacredSound';
+import { disposeSound, isSoundMuted, setBeachAmbient, setSacredAmbient, setSoundMuted, setSoundNight, unlockSound } from '@/city/sacredSound';
 import type { SiteKind } from '@/city/suburbs';
 import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, type CityMode, type DeathCause, type LapTimer, type TowerHint } from '@/city/CityScene';
 import CityRace from '@/city/CityRace.vue';
@@ -225,7 +225,9 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   sweep: '按 E 打掃這一堆',
   'rite-censer': '按 E 持香三拜（拜完插進天公爐） · 移動就停',
   'rite-jiao': '按 E 擲筊 · 移動就停',
-  'rite-mat': '按 E 跪拜三拜 · 移動就起身'
+  'rite-mat': '按 E 跪拜三拜 · 移動就起身',
+  lounge: '按 E 躺上躺椅看海',
+  lying: '滑鼠 看四周 · 按 E 或移動就起身'
 };
 watch(carHint, (h, prev) => {
   if ((h !== 'drive' && h !== 'carride' && h !== 'army-drive' && h !== 'army-fly' && h !== 'pilot' && h !== 'ride' && h !== 'flying' && h !== 'platform' && h !== 'transfer' && h !== 'board' && h !== 'train-stop') || prev === h) return;
@@ -322,6 +324,7 @@ onMounted(async () => {
     cleaning: (st) => (cleaning.value = st),
     lapTimer: (st) => (lapTimer.value = st),
     paperIn: () => { paperIn.value++; scene.value?.npcReact('mazu', 'paper'); },
+    beach: (on) => setBeachAmbient(on),
     sanctuary: (k) => {
       sanctuary.value = k;
       setSacredAmbient(k);

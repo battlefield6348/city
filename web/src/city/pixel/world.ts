@@ -49,7 +49,7 @@ export function stripWidthAt(s: WorldStrip, d: number, len: number): number {
 export interface WorldGround { fills: WorldFill[]; strips: WorldStrip[] }
 
 // 腹地地面（suburbs.ts 的 SITE_GROUND）換成哪一格
-export const GROUND_TILE = { desert: 110, forest: TILE.grass, bamboo: TILE.grass, grass: TILE.grass, gravel: 117 } as const;
+export const GROUND_TILE = { desert: 110, forest: TILE.grass, bamboo: TILE.grass, grass: TILE.grass, gravel: 117, sand: 110 } as const;
 export const GROUND_TINT: Partial<Record<keyof typeof GROUND_TILE, string>> = { forest: 'rgba(10,60,30,0.28)', bamboo: 'rgba(60,90,20,0.2)' };
 export const PLATFORM_TILE = 36; // 聖地平台、機場水泥地
 const EDGE = '#e9ece6'; // 路邊線（同 3D 的 KR.line，偏白）
@@ -215,6 +215,18 @@ export function worldGround(s: Suburbs | null, hw: Highway | null, lots: Box[] =
   const strips: WorldStrip[] = [];
   // 山寺在山頂（z.y > 0）：平台與停車場畫在山的像素地形上（terrainPixel.ts），平的地面不畫
   const flatPlazas = (s?.plazas ?? []).filter((z) => !z.y);
+  // 沙灘與海（S132）：沙灘一條、海岸線往外是水（同媽祖廟水池的 water），沿岸鋪過整個郊區範圍
+  const bc = s?.beach;
+  if (bc && s) {
+    const b = s.bounds;
+    const lat = { x: -bc.out.z, z: bc.out.x };
+    const us = [b.minX, b.maxX].flatMap((x) => [b.minZ, b.maxZ].map((z) => x * lat.x + z * lat.z));
+    const [u0, u1] = [Math.min(...us) - 60, Math.max(...us) + 60];
+    const at = (u: number, d: number): Point => ({ x: lat.x * u + bc.out.x * d, z: lat.z * u + bc.out.z * d });
+    const band = (d0: number, d1: number) => [at(u0, d0), at(u1, d0), at(u1, d1), at(u0, d1)];
+    fills.push({ poly: band(bc.sand, bc.shore), tile: GROUND_TILE.sand, art: 'sand' });
+    fills.push({ poly: band(bc.shore, bc.shore + 120), tile: PLATFORM_TILE, art: 'water' });
+  }
   for (const z of s?.plazas ?? []) {
     const g = SITE_GROUND[z.kind];
     fills.push({ poly: z.area, tile: GROUND_TILE[g], ...(g === 'desert' ? { art: 'sand' as const } : {}), tint: z.kind === 'shrine' ? 'rgba(109,157,46,0.65)' : GROUND_TINT[g] });

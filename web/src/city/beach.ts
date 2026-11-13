@@ -1,0 +1,88 @@
+// 沙灘（S132，純函式）：海岸線的座標、躺椅與防曬傘、救生員塔放在哪裡、擋人擋車的方框、走到哪張躺椅旁邊。
+// 範圍與海岸線由 suburbs.ts 的 addBeach 算（它要看所有郊區的東西在哪）。
+import type { Side } from './highway';
+import type { Box, Point } from './walk';
+
+/**
+ * 一條跟那一邊平行的海岸線，往 out 方向依序是沙灘（sand～shore）、淺水（shore～shore + SHALLOW_W，走得進去）、海（再往外，進不去）。
+ * 座標是沿 out 的距離 d（點 p 的 d＝p · out）、沿岸的 u（p · lat，lat 是 out 往左轉 90°）。
+ */
+export interface Beach {
+  side: Side;
+  out: Point;
+  sand: number; // 沙灘內緣（草地到沙灘）
+  shore: number; // 海岸線
+  loungers: Lounger[];
+  umbrellas: Point[];
+  towers: { x: number; z: number; heading: number }[]; // 救生員塔（面向海）
+}
+/** 躺椅：x、z 是躺下時屁股的位置，heading 面向海（0 朝 +z，同角色）。 */
+export interface Lounger {
+  x: number;
+  z: number;
+  heading: number;
+}
+
+export const SHALLOW_W = 5; // 淺水區多寬：走得進去，再往外推回來
+export const LOUNGE_FROM_SHORE = 4.5; // 躺椅離海岸線多遠（浪最多漫上來 2.5，躺著看得到浪打上來）
+const GROUP_EVERY = 9; // 每組（兩張躺椅夾一支傘）沿岸間隔
+const MAX_GROUPS = 14;
+const PAIR = 0.42; // 一組兩張躺椅離傘中心
+export const LOUNGER_HALF = { w: 0.13, back: 0.28, front: 0.42 }; // 躺椅半寬、屁股往後（椅背）、往前（腳）多長
+export const LOUNGE_REACH = 0.7; // 離躺椅這麼近按 E 躺下
+export const TOWER_HALF = 0.35; // 救生員塔底座半邊
+const TAKEN = 0.2; // 躺椅上 0.2 內有人就算有人躺
+
+export const beachLat = (b: Pick<Beach, 'out'>): Point => ({ x: -b.out.z, z: b.out.x });
+/** 沿岸 u、往海 d 換成世界座標。 */
+export function beachWorld(b: Pick<Beach, 'out'>, u: number, d: number): Point {
+  const lat = beachLat(b);
+  return { x: lat.x * u + b.out.x * d, z: lat.z * u + b.out.z * d };
+}
+
+/** 躺椅、傘、救生員塔沿 [u0, u1]（外環那一段沿岸範圍）排：中間一組一組，兩端各一座救生員塔。 */
+export function beachProps(b: Pick<Beach, 'out' | 'shore'>, u0: number, u1: number): Pick<Beach, 'loungers' | 'umbrellas' | 'towers'> {
+  const heading = Math.atan2(b.out.x, b.out.z);
+  const d = b.shore - LOUNGE_FROM_SHORE;
+  const span = u1 - u0 - 24;
+  const n = Math.max(1, Math.min(MAX_GROUPS, Math.floor(span / GROUP_EVERY)));
+  const mid = (u0 + u1) / 2;
+  const loungers: Lounger[] = [];
+  const umbrellas: Point[] = [];
+  for (let i = 0; i < n; i++) {
+    const u = mid + (i - (n - 1) / 2) * GROUP_EVERY;
+    umbrellas.push(beachWorld(b, u, d - 0.15));
+    for (const k of [-1, 1]) loungers.push({ ...beachWorld(b, u + k * PAIR, d), heading });
+  }
+  const half = ((n - 1) / 2) * GROUP_EVERY + GROUP_EVERY;
+  const towers = [-1, 1].map((k) => ({ ...beachWorld(b, mid + k * half, b.shore - 4), heading }));
+  return { loungers, umbrellas, towers };
+}
+
+// 躺椅自己的座標（前 +、左右）換到世界的軸對齊外框（heading 是 90° 的倍數）
+function loungerBox(l: Lounger, r: number): Box {
+  const f = { x: Math.sin(l.heading), z: Math.cos(l.heading) };
+  const pts = [-LOUNGER_HALF.back, LOUNGER_HALF.front].flatMap((a) => [-LOUNGER_HALF.w, LOUNGER_HALF.w].map((s) => ({ x: l.x + f.x * a + f.z * s, z: l.z + f.z * a - f.x * s })));
+  return { minX: Math.min(...pts.map((p) => p.x)) - r, maxX: Math.max(...pts.map((p) => p.x)) + r, minZ: Math.min(...pts.map((p) => p.z)) - r, maxZ: Math.max(...pts.map((p) => p.z)) + r };
+}
+
+/** 擋的方框：救生員塔走路、開車都擋；躺椅與傘只擋車（人走得過去，躺下、起身不會卡在椅子的方框裡）。 */
+export function beachBoxes(b: Beach | null, radius: number, use: 'walk' | 'drive' | 'camera'): Box[] {
+  if (!b) return [];
+  const towers = b.towers.map((t) => ({ minX: t.x - TOWER_HALF - radius, maxX: t.x + TOWER_HALF + radius, minZ: t.z - TOWER_HALF - radius, maxZ: t.z + TOWER_HALF + radius }));
+  if (use !== 'drive') return towers;
+  return [...towers, ...b.loungers.map((l) => loungerBox(l, radius)), ...b.umbrellas.map((u) => ({ minX: u.x - 0.05 - radius, maxX: u.x + 0.05 + radius, minZ: u.z - 0.05 - radius, maxZ: u.z + 0.05 + radius }))];
+}
+
+/** 離 p 最近、LOUNGE_REACH 內、上面沒人（others 是別人的位置）的躺椅；沒有回 null。 */
+export function nearLounger(b: Beach | null, p: Point, others: Point[] = []): Lounger | null {
+  let best: Lounger | null = null;
+  let bd = LOUNGE_REACH;
+  for (const l of b?.loungers ?? []) {
+    const d = Math.hypot(l.x - p.x, l.z - p.z);
+    if (d >= bd || others.some((o) => Math.hypot(o.x - l.x, o.z - l.z) < TAKEN)) continue;
+    best = l;
+    bd = d;
+  }
+  return best;
+}

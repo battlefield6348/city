@@ -17,6 +17,7 @@ import { SANSA_INTERIOR } from './sansa';
 import { pyramidParts } from './pyramid';
 import { carTrack, motoTrack, TRACK_D, TRACK_W, type Track } from './raceTrack';
 import { BASE_D, BASE_W, baseAt, baseBoxes, onBase, type Base } from './base';
+import { beachBoxes, beachLat, beachProps, SHALLOW_W, type Beach } from './beach';
 import { shrineParts } from './shrine';
 import { walkBounds, type Box, type Point } from './walk';
 
@@ -71,6 +72,7 @@ export interface Suburbs {
   airport: Box | null; // 同事的郊區機場（S40）整塊的範圍（含 AIRPORT_CLEAR）：不是草地、公路繞開
   tracks: Track[]; // 賽道（S88）：媽祖廟那一邊、媽祖廟旁
   base: Base | null; // 軍事基地（S128）：機場那一邊、外環外側；沒有機場（小城市）就沒有
+  beach: Beach | null; // 沙灘與海（S132）：機場順時針那一邊；addBeach 在八卦山算好後才補上
 }
 
 const OUT: Record<Side, Point> = { n: { x: 0, z: -1 }, s: { x: 0, z: 1 }, e: { x: 1, z: 0 }, w: { x: -1, z: 0 } };
@@ -174,8 +176,8 @@ const CAMPUS_ROAD_W = 2.2; // 進園道路預設寬（同郊區公路）
 const CAMPUS_ROADS: Record<Exclude<SiteKind, 'sansa'>, (c: CampusCtx, w: number) => CampusRoad> = { mazu: roadMazu, church: roadChurch, shrine: roadShrine, pyramid: roadPyramid };
 const TRACK_GAP = 6; // 賽道跟園區之間至少隔多遠（S88）
 const ZONE_MARGIN = 8; // 郊區（草地）比外環與園區多出去多少
-// 每邊放哪幾座：機場那一邊不放；對面放一座、兩旁各兩座（照使用者選的圖）
-const SLOTS: Record<'opposite' | 'cw' | 'ccw', readonly SiteKind[]> = { opposite: ['mazu'], cw: ['sansa', 'church'], ccw: ['shrine', 'pyramid'] };
+// 每邊放哪幾座（S132 使用者決定）：對面一座、機場那一邊兩座（夾著軍事基地）、逆時針那一邊兩座；機場順時針那一邊是沙灘與海
+const SLOTS: Record<'opposite' | 'airside' | 'ccw', readonly SiteKind[]> = { opposite: ['mazu'], airside: ['sansa', 'church'], ccw: ['shrine', 'pyramid'] };
 const CW: Record<Side, Side> = { n: 'e', e: 's', s: 'w', w: 'n' };
 const OPP: Record<Side, Side> = { n: 's', s: 'n', e: 'w', w: 'e' };
 
@@ -237,7 +239,7 @@ export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
   const airSide: Side = hw?.airport?.side ?? 'e'; // 沒有機場時東邊空著當公園
   const sites: [Side, readonly SiteKind[]][] = [
     [OPP[airSide], SLOTS.opposite],
-    [CW[airSide], SLOTS.cw],
+    [airSide, SLOTS.airside],
     [CW[OPP[airSide]], SLOTS.ccw]
   ];
   // 城裡出城的路接到外環：有高架就從那邊穿越道（放不下是菱形交流道的地面道路）外端直直往外，沒有高架從城市外緣正中間；
@@ -254,8 +256,10 @@ export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
     const f = frame(side);
     const mid = (f.lo + f.hi) / 2;
     const len = f.hi - f.lo;
+    // 機場那一邊正中間留給軍事基地（S128），兩座排在它兩旁
+    const spread = Math.max(len / 4, CAMPUS_W / 2 + 2, side === airSide && hw?.airport ? BASE_W / 2 + TRACK_GAP + CAMPUS_W / 2 : 0);
     kinds.forEach((kind, k) => {
-      const l = kinds.length === 1 ? mid : mid + (k ? 1 : -1) * Math.max(len / 4, CAMPUS_W / 2 + 2);
+      const l = kinds.length === 1 ? mid : mid + (k ? 1 : -1) * spread;
       const front = f.edge + CAMPUS_GAP;
       const depth = kind === 'sansa' ? HILL_RUN + PLAZA + 8 : CAMPUS_D;
       const area = [f.P(l - CAMPUS_W / 2, front), f.P(l + CAMPUS_W / 2, front), f.P(l + CAMPUS_W / 2, front + depth), f.P(l - CAMPUS_W / 2, front + depth)];
@@ -360,7 +364,61 @@ export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
   const zs = corners.map((p) => p.z);
   const bounds = { minX: Math.min(...xs) - ZONE_MARGIN, maxX: Math.max(...xs) + ZONE_MARGIN, minZ: Math.min(...zs) - ZONE_MARGIN, maxZ: Math.max(...zs) + ZONE_MARGIN };
   const zone = [{ x: bounds.minX, z: bounds.minZ }, { x: bounds.maxX, z: bounds.minZ }, { x: bounds.maxX, z: bounds.maxZ }, { x: bounds.minX, z: bounds.maxZ }];
-  return { roads, plazas, hill, zone, hw, city, airport, bounds, tracks, base: milBase };
+  return { roads, plazas, hill, zone, hw, city, airport, bounds, tracks, base: milBase, beach: null };
+}
+
+export const SAND_W = 18; // 沙灘多寬（約 67 公尺）
+const BEACH_GAP = 4; // 外環、園區等最外緣到沙灘內緣
+const outDist = (b: Beach, p: Point) => p.x * b.out.x + p.z * b.out.z;
+
+/**
+ * 在機場順時針那一邊補上沙灘與海（S132）：沙灘內緣在那個方向所有東西（外環、園區、賽道、基地、機場、avoid——八卦山）最外面再 BEACH_GAP，
+ * 郊區範圍（bounds、zone）往海那邊延伸到淺水區外緣。要在 leisureFor 之後呼叫（八卦山的範圍算進 avoid）。
+ */
+export function addBeach(s: Suburbs, avoid: Box[] = []): Beach {
+  const side = CW[s.hw?.airport?.side ?? 'e'];
+  const out = OUT[side];
+  const far = (b: Box) => (out.x ? (out.x > 0 ? b.maxX : -b.minX) : out.z > 0 ? b.maxZ : -b.minZ);
+  const taken: Box[] = [
+    roadBox(s.roads[0]!.pts, s.roads[0]!.w / 2),
+    s.city,
+    ...s.plazas.map((z) => { const b = boxOf(z.area); const k = z.kind === 'sansa' ? HILL_SKIRT : 0; return { minX: b.minX - k, maxX: b.maxX + k, minZ: b.minZ - k, maxZ: b.maxZ + k }; }),
+    ...s.tracks.map((t) => boxOf(t.area)),
+    ...(s.base ? [boxOf(s.base.area)] : []),
+    ...(s.airport ? [s.airport] : []),
+    ...avoid
+  ];
+  const sand = Math.max(...taken.map(far)) + BEACH_GAP;
+  // 躺椅、救生員塔排在外環那一段沿岸範圍（地圖再寬的地方只有沙灘）
+  const lat = beachLat({ out });
+  const ring = s.roads[0]!.pts.map((q) => q.x * lat.x + q.z * lat.z);
+  const shore = sand + SAND_W;
+  const beach: Beach = { side, out, sand, shore, ...beachProps({ out, shore }, Math.min(...ring), Math.max(...ring)) };
+  const edge = beach.shore + SHALLOW_W;
+  const b = s.bounds;
+  if (out.x > 0) b.maxX = Math.max(b.maxX, edge);
+  else if (out.x < 0) b.minX = Math.min(b.minX, -edge);
+  else if (out.z > 0) b.maxZ = Math.max(b.maxZ, edge);
+  else b.minZ = Math.min(b.minZ, -edge);
+  s.zone = [{ x: b.minX, z: b.minZ }, { x: b.maxX, z: b.minZ }, { x: b.maxX, z: b.maxZ }, { x: b.minX, z: b.maxZ }];
+  s.beach = beach;
+  return beach;
+}
+
+/** 在沙灘上（不含淺水）。 */
+export const onSand = (s: Suburbs, p: Point) => !!s.beach && outDist(s.beach, p) >= s.beach.sand && outDist(s.beach, p) <= s.beach.shore;
+/** 在海裡（含淺水）。 */
+export const inSea = (s: Suburbs, p: Point) => !!s.beach && outDist(s.beach, p) > s.beach.shore;
+/** 在淺水區（走得進去的那段海）。 */
+export const inShallow = (s: Suburbs, p: Point) => inSea(s, p) && outDist(s.beach!, p) <= s.beach!.shore + SHALLOW_W;
+
+/** 擋在海邊（S132）：走路最遠到淺水區外緣、開車到海岸線（各往內 m），超過就沿 out 拉回來，沿岸方向照走（沿著水邊滑）。 */
+export function keepAshore(s: Suburbs, p: Point, m: number, walking: boolean): Point {
+  const b = s.beach;
+  if (!b) return p;
+  const limit = (walking ? b.shore + SHALLOW_W : b.shore) - m;
+  const over = outDist(b, p) - limit;
+  return over > 0 ? { x: p.x - b.out.x * over, z: p.z - b.out.z * over } : p;
 }
 
 /** 山寺那面坡的高度：沿 up 從 origin 走 run 由 0 升到 y，再往上（尖端那塊山頂）都是 y；坡下與山的外框（outline）以外是 0。 */
@@ -414,6 +472,7 @@ export function hillGrid(h: Hill, step = 1.5) {
  */
 export function inCountry(s: Suburbs, p: Point, m = 0): boolean {
   if (!inPolygon(s.zone, p) || (m > 0 && nearestEdge(s.zone, p).d < m)) return false;
+  if (s.beach && outDist(s.beach, p) > s.beach.shore - m) return false; // 海（S132）不是草地、車開不進去
   if (s.airport && inBox(p, { minX: s.airport.minX - m, maxX: s.airport.maxX + m, minZ: s.airport.minZ - m, maxZ: s.airport.maxZ + m })) return false;
   return !inBox(p, s.city);
 }
@@ -630,7 +689,8 @@ export function siteBoxes(s: Suburbs, radius: number, use: 'walk' | 'drive' | 'c
     const props = z.props.map((b) => ({ minX: b.minX - radius, maxX: b.maxX + radius, minZ: b.minZ - radius, maxZ: b.maxZ + radius }));
     return [...[...own, ...(SITE_OUTSIDE[z.kind] ?? [])].map((b) => worldBox(z, b, radius)), ...props];
   }).concat(s.tracks.flatMap((t) => t.props.map((b) => ({ minX: b.minX - radius, maxX: b.maxX + radius, minZ: b.minZ - radius, maxZ: b.maxZ + radius })))) // 越野賽道彎道外側的土堤（S88）
-    .concat(baseBoxes(s.base, radius, use)); // 軍事基地的圍牆、瞭望塔、建築（S128；開車多擋大門柵欄）
+    .concat(baseBoxes(s.base, radius, use)) // 軍事基地的圍牆、瞭望塔、建築（S128；開車多擋大門柵欄）
+    .concat(beachBoxes(s.beach, radius, use)); // 沙灘（S132）：救生員塔擋人擋車，躺椅與傘只擋車
 }
 
 /** 在公路或草地上（不在平台、也不在城市或高架那段起點）：這裡不能下車。 */
@@ -640,7 +700,7 @@ export function onSuburbRoad(s: Suburbs, p: Point, city: Box): boolean {
 }
 
 // 腹地的地面（使用者選）：金字塔沙漠、山寺森林、神社竹林、教堂草地、媽祖廟石子路
-export type Ground = 'desert' | 'forest' | 'bamboo' | 'grass' | 'gravel';
+export type Ground = 'desert' | 'forest' | 'bamboo' | 'grass' | 'gravel' | 'sand';
 export const SITE_GROUND: Record<SiteKind, Ground> = { pyramid: 'desert', sansa: 'forest', shrine: 'bamboo', church: 'grass', mazu: 'gravel' };
 
 /**
@@ -675,6 +735,6 @@ export function plantSpots(s: Suburbs, z: Plaza, count: number, gap: number, see
 export function groundUnder(s: Suburbs, p: Point): Ground | 'field' | null {
   if (!inCountry(s, p) || onBase(s.base, p) || segmentsAt(s, p).some(([a, b, h]) => nearest(a, b, p).d <= h)) return null; // 基地（S128）是水泥地
   const z = s.plazas.find((q) => inPolygon(q.area, p));
-  if (!z) return 'field';
+  if (!z) return onSand(s, p) ? 'sand' : 'field';
   return inBox(p, z.box) ? null : SITE_GROUND[z.kind];
 }

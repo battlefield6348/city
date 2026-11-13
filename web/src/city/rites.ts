@@ -9,7 +9,8 @@ import type { SiteKind } from './suburbs';
 // bow 站著合掌鞠躬；kneel 跪下拜（山寺）；palms 合掌致意；incense 持香拜（媽祖廟）；jiao 擲筊；
 // sit 盤坐在地上（金字塔打坐）、pew 坐在長椅上合掌（教堂祈禱）、moktak 盤坐敲木魚、beads 盤坐撥念珠（山寺）：一直坐到起身（scene.stopRite）或移動
 // pray 站著合掌低頭祈禱、pewpray 坐在長椅上合掌祈禱（S38 使用者要祈禱跟坐長椅分開）；pew 是坐著、手放腿上
-export const RITE_KINDS = ['bow', 'kneel', 'palms', 'incense', 'jiao', 'sit', 'pew', 'moktak', 'beads', 'pray', 'pewpray', 'paper', 'sweep'] as const;
+// lie 躺在沙灘躺椅上看海（S132）：上半身往後仰 LIE_RECLINE、腿往前伸，一直躺到起身
+export const RITE_KINDS = ['bow', 'kneel', 'palms', 'incense', 'jiao', 'sit', 'pew', 'moktak', 'beads', 'pray', 'pewpray', 'paper', 'sweep', 'lie'] as const;
 // sweep 拿掃帚掃地（S50-7 打掃消通緝）：一直掃到這堆掃完或移動
 // paper 燒金紙：雙手捧一疊金紙舉到胸前、往前送進金爐口（PAPER_RELEASE 離手），再收回
 export type RiteKind = (typeof RITE_KINDS)[number];
@@ -61,6 +62,8 @@ const SIT_SECONDS = 3600; // 坐著：最多一小時，平常由起身結束
 const SIT_IN = 0.8; // 坐下、站起來幾秒
 // 盤坐時身體下沉幾成腿長：胯要留在拜墊（約 0.035 高）上面、腿有厚度——0.95 時腿和屁股都埋進地板（使用者回報被地板吃掉）
 const SIT_SEAT = 0.6;
+export const LIE_RECLINE = 1.05; // 躺椅上半身往後仰幾弧度（離垂直）
+const LIE_SEAT = 0.55; // 躺椅坐下沉幾成腿長（屁股落在椅面 beachModel 的 LOUNGE_SEAT_Y 附近）
 const JIAO_SECONDS = 6;
 // 燒金紙（使用者要手上一疊、一張一張飛進去、最後手上才空）：PAPER_RELEASE 開始送第一張，之後每 PAPER_STAGGER 秒送一張，
 // 每張飛 PAPER_FLY 秒進爐口；第一張進爐（PAPER_IN）火冒起來，最後一張進爐（PAPER_LAST）手上空了、手放下
@@ -97,6 +100,7 @@ export function riteSeconds(r: Pick<Rite, 'kind' | 'n'>): number {
     case 'pray':
     case 'pewpray':
     case 'sweep':
+    case 'lie':
       return SIT_SECONDS;
   }
 }
@@ -154,6 +158,11 @@ export function ritePose(r: Pick<Rite, 'kind' | 'n'>, t: number): RitePose {
       const seated = r.kind !== 'pray';
       const onPew = r.kind === 'pew' || r.kind === 'pewpray';
       return { ...REST, head: (r.kind === 'pray' || r.kind === 'pewpray' ? 0.35 : 0.2) * k, armX: arm * k, armIn: inward * k, sit: seated ? k : 0, seat: onPew ? 0.45 : SIT_SEAT, weight: 1 };
+    }
+    case 'lie': {
+      // 躺椅（S132）：坐上去再往後仰到椅背（beachModel 的 BACK_TILT 同角度），手放身體兩側，頭抬一點看海
+      const k = nr(t / SIT_IN);
+      return { ...REST, torso: -LIE_RECLINE * k, head: 0.55 * k, armX: -0.2 * k, sit: k, seat: LIE_SEAT, weight: 1 };
     }
     case 'bow': {
       // 合掌、彎腰約 45 度再起來
