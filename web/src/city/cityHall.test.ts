@@ -21,15 +21,13 @@ describe('市政大樓（S130）', () => {
       expect(b.maxZ).toBeLessThan(plaza.z + plaza.depth);
     }
     expect(inside({ x: cx, z: cz - 2 }, boxes[0]!)).toBe(true); // 主樓裡面擋
-    // 大門口那一條中間每一點都不在擋的方框裡，而且算在門口
-    let doors = 0;
-    for (let z = cz; z < plaza.z + plaza.depth; z += 0.1) {
-      const p = { x: cx, z };
-      if (!cityHallDoorAt([plaza], p)) continue;
-      doors++;
-      expect(boxes.some((b) => inside(p, b))).toBe(false);
+    // 從廣場前緣直直往大樓走：被台階擋住停下的那一點（貼著台階）一定算在門口（使用者回報走太近反而按不了 E）；
+    // 從那點往外一段距離都算，中間不會斷
+    for (const x of [cx, cx - 3, cx + 3]) {
+      const stop = Math.max(...boxes.filter((b) => x > b.minX && x < b.maxX).map((b) => b.maxZ)) + 1e-3;
+      expect(cityHallDoorAt([plaza], { x, z: stop })).not.toBeNull();
+      for (let z = stop; z < stop + 1.5; z += 0.05) expect(cityHallDoorAt([plaza], { x, z })).not.toBeNull();
     }
-    expect(doors).toBeGreaterThan(5);
   });
 
   it('門口只在大樓正面；其他街區不算', () => {

@@ -27,7 +27,7 @@ export const HALL = {
 const H = HALL;
 const FRONT = -H.back + H.mainD / 2; // 主樓正面（大門）的 z
 const STEPS_END = FRONT + H.porticoD + 0.3 + 5 * 0.22; // 大台階最前緣（同 cityHallModel 的五階）
-const DOOR_REACH = 1.6; // 台階前多遠內算站在大門口
+const DOOR_REACH = 2; // 台階前多遠內算站在大門口
 
 /** 大樓本體占地（廣場局部座標，不加半徑）：主樓加兩翼與基座、柱廊加大台階。 */
 export function cityHallBodies(): Box[] {
@@ -59,7 +59,8 @@ export function cityHallDoorAt(districts: District[], p: { x: number; z: number 
       const c = center(d);
       const lx = p.x - c.x;
       const lz = p.z - c.z;
-      return Math.abs(lx) <= H.mainW / 2 && lz >= STEPS_END + 0.2 && lz <= STEPS_END + DOOR_REACH; // 0.2：人的半徑擋在台階前
+      // 從台階前緣算起：人被台階擋住時停在前緣外一個半徑，一路走到底也要算在門口（原本從 +0.2 算，貼著台階反而不算）
+      return Math.abs(lx) <= (H.mainW + 0.6) / 2 && lz >= STEPS_END && lz <= STEPS_END + DOOR_REACH;
     }) ?? null
   );
 }
