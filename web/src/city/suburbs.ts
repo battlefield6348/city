@@ -182,6 +182,12 @@ const CW: Record<Side, Side> = { n: 'e', e: 's', s: 'w', w: 'n' };
 const OPP: Record<Side, Side> = { n: 's', s: 'n', e: 'w', w: 'e' };
 
 const boxOf = (pts: Point[]): Box => ({ minX: Math.min(...pts.map((p) => p.x)), maxX: Math.max(...pts.map((p) => p.x)), minZ: Math.min(...pts.map((p) => p.z)), maxZ: Math.max(...pts.map((p) => p.z)) });
+// 園區的外框；山寺那座山四周的緩坡（HILL_SKIRT）也算
+const skirted = (z: Plaza): Box => {
+  const b = boxOf(z.area);
+  const k = z.kind === 'sansa' ? HILL_SKIRT : 0;
+  return { minX: b.minX - k, maxX: b.maxX + k, minZ: b.minZ - k, maxZ: b.maxZ + k };
+};
 const touches = (a: Box, b: Box, gap: number) => a.minX < b.maxX + gap && b.minX < a.maxX + gap && a.minZ < b.maxZ + gap && b.minZ < a.maxZ + gap;
 
 export function inPolygon(poly: Point[], p: Point): boolean {
@@ -257,7 +263,7 @@ export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
     const mid = (f.lo + f.hi) / 2;
     const len = f.hi - f.lo;
     // 機場那一邊正中間留給軍事基地（S128），兩座排在它兩旁
-    const spread = Math.max(len / 4, CAMPUS_W / 2 + 2, side === airSide && hw?.airport ? BASE_W / 2 + TRACK_GAP + CAMPUS_W / 2 : 0);
+    const spread = Math.max(len / 4, CAMPUS_W / 2 + 2, side === airSide && hw?.airport ? BASE_W / 2 + TRACK_GAP + HILL_SKIRT + CAMPUS_W / 2 : 0); // 山寺的緩坡往外伸 HILL_SKIRT，不能蓋進基地
     kinds.forEach((kind, k) => {
       const l = kinds.length === 1 ? mid : mid + (k ? 1 : -1) * spread;
       const front = f.edge + CAMPUS_GAP;
@@ -352,7 +358,7 @@ export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
     const lc = (f.lo + f.hi) / 2;
     const Q = (u: number, s: number) => f.P(lc + u, f.edge + s);
     const rect = (s0: number) => boxOf([Q(-BASE_W / 2, s0), Q(BASE_W / 2, s0 + BASE_D)]);
-    const taken = [...plazas.map((z) => boxOf(z.area)), ...tracks.map((t) => boxOf(t.area))];
+    const taken = [...plazas.map((z) => skirted(z)), ...tracks.map((t) => boxOf(t.area))];
     let s0 = CAMPUS_GAP;
     while (taken.some((b) => touches(b, rect(s0), TRACK_GAP))) s0 += 2;
     milBase = baseAt(Q, s0);
@@ -382,7 +388,7 @@ export function addBeach(s: Suburbs, avoid: Box[] = []): Beach {
   const taken: Box[] = [
     roadBox(s.roads[0]!.pts, s.roads[0]!.w / 2),
     s.city,
-    ...s.plazas.map((z) => { const b = boxOf(z.area); const k = z.kind === 'sansa' ? HILL_SKIRT : 0; return { minX: b.minX - k, maxX: b.maxX + k, minZ: b.minZ - k, maxZ: b.maxZ + k }; }),
+    ...s.plazas.map(skirted),
     ...s.tracks.map((t) => boxOf(t.area)),
     ...(s.base ? [boxOf(s.base.area)] : []),
     ...(s.airport ? [s.airport] : []),

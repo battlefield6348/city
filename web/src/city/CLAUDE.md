@@ -264,9 +264,11 @@
 - `beach.ts`（純函式，`beach.test.ts`）：`Beach`（`side`、往海的 `out`、沙灘內緣 `sand`、海岸線 `shore`，座標是沿 out 的距離 d）、`SHALLOW_W` 淺水區寬、`beachProps` 沿外環那段沿岸排躺椅（兩張夾一支傘、離海岸線 `LOUNGE_FROM_SHORE`、面向海）與兩端救生員塔、`beachBoxes`（救生員塔擋人擋車；躺椅與傘只擋車——人走得過去，躺下起身不會卡在方框裡）、`nearLounger`（`LOUNGE_REACH` 內、上面 0.2 內沒人的那張）
 - `suburbs.ts`：`addBeach(s, avoid)` 在八卦山算好後補（`setLayout` 兩個分支都在 `leisureFor` 之後；avoid 是八卦山與景點範圍）：沙灘內緣在機場順時針那一邊所有東西（外環、園區〔山寺加 `HILL_SKIRT`〕、賽道、基地、機場、城市、avoid）最外面再 4，`SAND_W` 寬，`bounds`／`zone` 往海延伸到淺水區外緣；`onSand`／`inSea`／`inShallow`；`keepAshore`（場景 `keep` 第一步：走路到淺水區外緣、開車到海岸線，沿 out 拉回、沿岸照走）；`inCountry` 海不算草地；`groundUnder` 沙灘是 `sand`（`GROUND_FX.sand` 同沙漠：限速、濺沙）；`siteBoxes` 併進 `beachBoxes`；`walkArea` 另外併進 `suburbs.bounds`（八卦山的 `leisure.bounds` 沒含沙灘）
 - `beachModel.ts`：`drawBeach(group, beach, walkArea, night, tone)`（`placeSuburbs` 呼叫；草地在沙灘內緣以外不鋪）：沙一塊平面（淺水區外斜到海床）、海一塊 `ShaderMaterial`（近岸淺綠到深藍、細紋、浪花帶每 `WAVE_PERIOD` 秒往岸上推、海水邊緣漫上沙灘 `WAVE_REACH` 再退、退過的沙疊一層半透明深褐慢慢淡掉〔濕沙〕，水面高 `WATER_Y`），回傳 `update(秒, 夜色)`（`loop` 在 `updateMazu` 後照 `Date.now()` 呼叫，大家的浪一樣）；躺椅（`LOUNGE_SEAT_Y`、椅背照 `rites.ts` 的 `LIE_RECLINE`）與傘是 InstancedMesh、救生員塔方塊拼
-- 躺椅：`rites.ts` 的 `lie`（上半身往後仰 `LIE_RECLINE`、腿往前伸，坐到椅面高），多人照 `rt` 同步不用另外寫；場景 `loungerHere`（提示 `lounge`）、E 走 `lieDown`（站到躺椅上、面向海、鏡頭先往下 0.12；再按 E 或移動起身），躺著時 `walk()` 改第一人稱 `lieEye`（照躺姿從胯往後仰），方向由 PointerLockControls 照常轉；提示 `lying`；躺著不畫手上的槍、`myState` 不送 `g`、左鍵不出手（照樣打得到你）
+- 躺椅：`rites.ts` 的 `lie`（上半身往後仰 `LIE_RECLINE`、腿往前伸，坐到椅面高），多人照 `rt` 同步不用另外寫；場景 `loungerHere`（提示 `lounge`；怪獸、飛行、打掃、載具、頂樓、死掉時沒有）、E 走 `lieDown`（站到躺椅上、面向海、鏡頭先往下 0.12；再按 E 或移動起身），躺著時 `walk()` 改第一人稱 `lieEye`（照躺姿從胯往後仰），方向由 PointerLockControls 照常轉；提示 `lying`；躺著不畫手上的槍、`myState` 不送 `g`、左鍵不出手（照樣打得到你）
 - 淺水：`walk()` 在 `inShallow` 裡移動時 `splashFeet` 用濺泥巴那組粒子噴白色水花
-- 軍隊的坦克、飛彈車、士兵每格 `armyAshore` 擋回海岸線（外圍隨機出生、直線開過來）；怪獸不擋（走進海裡）
+- 軍隊的坦克、飛彈車、士兵（電腦開的）每格 `armyAshore` 擋回海岸線（外圍隨機出生、直線開過來）；怪獸不擋（走進海裡）
+- 機場那一邊的山寺、教堂離基地中心 `BASE_W/2 + TRACK_GAP + HILL_SKIRT + CAMPUS_W/2`，基地往外推時山寺也照緩坡外框算（`skirted`）；`suburbs.test.ts` 驗 `hillY` 在基地裡全是 0
+- 在海上跳機、降落傘落海：落地後第一步被 `keepAshore` 瞬間拉回淺水區外緣（2026-11-13 使用者決定維持）
 - 海浪聲：場景發 `beach(near)`（沙灘內緣再往陸地 15 內），CityView 給 `sacredSound.ts` 的 `setBeachAmbient`：沒有聖地環境音時改放 `AMBIENCE.beach`（低頻雜訊照 7 秒起伏）
 - 2D：`pixel/world.ts` 的 `worldGround` 鋪沙灘（`art: 'sand'`）與海（`art: 'water'`），浪沒有動；躺椅、傘、救生員塔照 3D 畫
 - shortcut：小地圖、全螢幕地圖沒畫沙灘與海（郊區本來就沒畫）；不能游泳、海裡沒有東西

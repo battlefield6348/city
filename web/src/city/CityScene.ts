@@ -4415,7 +4415,7 @@ export class CityScene {
   private armyAshore() {
     const s = this.suburbs;
     if (!s?.beach || !this.army) return;
-    for (const u of this.army.units) if (u.kind !== 'heli' && u.kind !== 'jet') Object.assign(u, keepAshore(s, u, 0.6, false));
+    for (const u of this.army.units) if (u.kind !== 'heli' && u.kind !== 'jet' && u.driver === null) Object.assign(u, keepAshore(s, u, 0.6, false));
   }
 
   // 走在淺水裡（S132）：腳邊往四周濺白色水花，用車輪濺泥巴同一組粒子
@@ -5866,7 +5866,7 @@ export class CityScene {
 
   // 走路站在躺椅旁、上面沒人：可以按 E 躺下
   private loungerHere() {
-    if (this.mode !== 'walk' || this.driving || this.inVehicle || this.tower || this.railWalk || this.dead !== null || this.lying()) return null;
+    if (this.mode !== 'walk' || this.kaiju || this.flight || this.sweeping || this.driving || this.inVehicle || this.tower || this.railWalk || this.dead !== null || this.lying()) return null;
     const others = [...this.peers.values()].filter((p) => p.state.mode === 'walk').map((p) => p.shown);
     return nearLounger(this.suburbs?.beach ?? null, this.eye, others);
   }

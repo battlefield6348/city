@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { stepAir, type Air } from './airborne';
 import { layoutCity } from './layout';
 import { highwayFor } from './highway';
-import { addBeach, groundUnder, inSea, inShallow, keepAshore, onSand, HILL, HILL_RUN, HILL_SKIRT, inCountry, inPolygon, PLAZA, suburbHeight, plantSpots, roadDist, SITE_GROUND, slopeY, suburbsFor, tooSteep } from './suburbs';
+import { addBeach, hillY, groundUnder, inSea, inShallow, keepAshore, onSand, HILL, HILL_RUN, HILL_SKIRT, inCountry, inPolygon, PLAZA, suburbHeight, plantSpots, roadDist, SITE_GROUND, slopeY, suburbsFor, tooSteep } from './suburbs';
 import { leisureFor } from './leisure';
 import type { IssueSummary } from '@/api/issues';
 
@@ -218,6 +218,8 @@ describe('沙灘與海（S132）', () => {
         expect(z.center.x * o.x + z.center.z * o.z, `${k} 不在機場那一邊`).toBeGreaterThan(0);
         expect(Math.abs(z.center.x * o.x + z.center.z * o.z)).toBeGreaterThan(Math.abs(z.center.x * o.z) + Math.abs(z.center.z * o.x) - 60);
       }
+      // 山寺那座山的緩坡不蓋進軍事基地（審查抓到：原本只隔 6、緩坡伸 12，基地地面被抬高 1.5）
+      if (s.base && s.hill) for (let x = s.base.box.minX; x <= s.base.box.maxX; x += 1) for (let z = s.base.box.minZ; z <= s.base.box.maxZ; z += 1) expect(hillY(s.hill, { x, z }), `${n} 棟：山坡伸進基地`).toBe(0);
       // 所有園區、賽道、基地、八卦山、外環都在沙灘內緣以內
       const pts = [...s.plazas.flatMap((z) => z.area), ...s.tracks.flatMap((t) => t.area), ...(s.base?.area ?? []), ...s.roads.flatMap((r) => r.pts)];
       for (const p of pts) expect(d(p), `${n} 棟：有東西伸進沙灘或海裡`).toBeLessThan(b.sand);
