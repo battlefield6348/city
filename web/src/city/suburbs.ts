@@ -17,7 +17,7 @@ import { SANSA_INTERIOR } from './sansa';
 import { pyramidParts } from './pyramid';
 import { carTrack, motoTrack, TRACK_D, TRACK_W, type Track } from './raceTrack';
 import { BASE_D, BASE_W, baseAt, baseBoxes, onBase, type Base } from './base';
-import { beachBoxes, beachLat, beachProps, SHALLOW_W, type Beach } from './beach';
+import { beachBoxes, beachLat, beachProps, SHALLOW_W, SHORE_WIGGLE, shoreOf, type Beach } from './beach';
 import { shrineParts } from './shrine';
 import { walkBounds, type Box, type Point } from './walk';
 
@@ -400,7 +400,7 @@ export function addBeach(s: Suburbs, avoid: Box[] = []): Beach {
   const ring = s.roads[0]!.pts.map((q) => q.x * lat.x + q.z * lat.z);
   const shore = sand + SAND_W;
   const beach: Beach = { side, out, sand, shore, ...beachProps({ out, shore }, Math.min(...ring), Math.max(...ring)) };
-  const edge = beach.shore + SHALLOW_W;
+  const edge = beach.shore + SHORE_WIGGLE + SHALLOW_W;
   const b = s.bounds;
   if (out.x > 0) b.maxX = Math.max(b.maxX, edge);
   else if (out.x < 0) b.minX = Math.min(b.minX, -edge);
@@ -412,17 +412,18 @@ export function addBeach(s: Suburbs, avoid: Box[] = []): Beach {
 }
 
 /** 在沙灘上（不含淺水）。 */
-export const onSand = (s: Suburbs, p: Point) => !!s.beach && outDist(s.beach, p) >= s.beach.sand && outDist(s.beach, p) <= s.beach.shore;
+export const onSand = (s: Suburbs, p: Point) => !!s.beach && outDist(s.beach, p) >= s.beach.sand && outDist(s.beach, p) <= shoreOf(s.beach, p);
 /** 在海裡（含淺水）。 */
-export const inSea = (s: Suburbs, p: Point) => !!s.beach && outDist(s.beach, p) > s.beach.shore;
+export const inSea = (s: Suburbs, p: Point) => !!s.beach && outDist(s.beach, p) > shoreOf(s.beach, p);
 /** 在淺水區（走得進去的那段海）。 */
-export const inShallow = (s: Suburbs, p: Point) => inSea(s, p) && outDist(s.beach!, p) <= s.beach!.shore + SHALLOW_W;
+export const inShallow = (s: Suburbs, p: Point) => inSea(s, p) && outDist(s.beach!, p) <= shoreOf(s.beach!, p) + SHALLOW_W;
 
 /** 擋在海邊（S132）：走路最遠到淺水區外緣、開車到海岸線（各往內 m），超過就沿 out 拉回來，沿岸方向照走（沿著水邊滑）。 */
 export function keepAshore(s: Suburbs, p: Point, m: number, walking: boolean): Point {
   const b = s.beach;
   if (!b) return p;
-  const limit = (walking ? b.shore + SHALLOW_W : b.shore) - m;
+  const shore = shoreOf(b, p); // 沿 out 拉回不改沿岸位置，同一條海岸線
+  const limit = (walking ? shore + SHALLOW_W : shore) - m;
   const over = outDist(b, p) - limit;
   return over > 0 ? { x: p.x - b.out.x * over, z: p.z - b.out.z * over } : p;
 }
@@ -478,7 +479,7 @@ export function hillGrid(h: Hill, step = 1.5) {
  */
 export function inCountry(s: Suburbs, p: Point, m = 0): boolean {
   if (!inPolygon(s.zone, p) || (m > 0 && nearestEdge(s.zone, p).d < m)) return false;
-  if (s.beach && outDist(s.beach, p) > s.beach.shore - m) return false; // 海（S132）不是草地、車開不進去
+  if (s.beach && outDist(s.beach, p) > shoreOf(s.beach, p) - m) return false; // 海（S132）不是草地、車開不進去
   if (s.airport && inBox(p, { minX: s.airport.minX - m, maxX: s.airport.maxX + m, minZ: s.airport.minZ - m, maxZ: s.airport.maxZ + m })) return false;
   return !inBox(p, s.city);
 }

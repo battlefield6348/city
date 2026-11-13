@@ -5,6 +5,7 @@ import { layoutCity } from './layout';
 import { highwayFor } from './highway';
 import { addBeach, hillY, groundUnder, inSea, inShallow, keepAshore, onSand, HILL, HILL_RUN, HILL_SKIRT, inCountry, inPolygon, PLAZA, suburbHeight, plantSpots, roadDist, SITE_GROUND, slopeY, suburbsFor, tooSteep } from './suburbs';
 import { leisureFor } from './leisure';
+import { shoreAt } from './beach';
 import type { IssueSummary } from '@/api/issues';
 
 function issue(n: number): IssueSummary {
@@ -226,18 +227,19 @@ describe('沙灘與海（S132）', () => {
       for (const m of [leisure.mountain, ...leisure.sites.map((x) => x.box)]) for (const p of [{ x: m.minX, z: m.minZ }, { x: m.maxX, z: m.maxZ }]) expect(d(p)).toBeLessThan(b.sand);
       // 郊區範圍延伸到淺水區外緣
       const o2 = OUT[b.side];
-      const mid = { x: o2.x * (b.sand + b.shore) / 2, z: o2.z * (b.sand + b.shore) / 2 };
+      const sh = shoreAt(b, 0); // 沿岸 u = 0 那裡的海岸線（海岸線是彎的）
+      const mid = { x: o2.x * (b.sand + sh) / 2, z: o2.z * (b.sand + sh) / 2 };
       expect(onSand(s, mid)).toBe(true);
       expect(groundUnder(s, mid)).toBe('sand');
       expect(inCountry(s, mid)).toBe(true);
-      const wet = { x: o2.x * (b.shore + 2), z: o2.z * (b.shore + 2) };
+      const wet = { x: o2.x * (sh + 2), z: o2.z * (sh + 2) };
       expect(inShallow(s, wet)).toBe(true);
       expect(inCountry(s, wet)).toBe(false); // 車開不進海
-      const deep = { x: o2.x * (b.shore + 40), z: o2.z * (b.shore + 40) };
+      const deep = { x: o2.x * (sh + 40), z: o2.z * (sh + 40) };
       expect(inSea(s, deep) && !inShallow(s, deep)).toBe(true);
       // 走路最多到淺水區外緣、開車到海岸線
-      expect(d(keepAshore(s, deep, 0.2, true))).toBeCloseTo(b.shore + 5 - 0.2);
-      expect(d(keepAshore(s, deep, 0.3, false))).toBeCloseTo(b.shore - 0.3);
+      expect(d(keepAshore(s, deep, 0.2, true))).toBeCloseTo(sh + 5 - 0.2);
+      expect(d(keepAshore(s, deep, 0.3, false))).toBeCloseTo(sh - 0.3);
       expect(keepAshore(s, mid, 0.3, false)).toEqual(mid);
     });
   }

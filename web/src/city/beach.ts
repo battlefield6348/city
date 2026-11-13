@@ -11,7 +11,7 @@ export interface Beach {
   side: Side;
   out: Point;
   sand: number; // 沙灘內緣（草地到沙灘）
-  shore: number; // 海岸線
+  shore: number; // 海岸線的平均位置（實際照 shoreAt 沿岸彎來彎去）
   loungers: Lounger[];
   umbrellas: Point[];
   towers: { x: number; z: number; heading: number }[]; // 救生員塔（面向海）
@@ -34,6 +34,13 @@ export const TOWER_HALF = 0.35; // 救生員塔底座半邊
 const TAKEN = 0.2; // 躺椅上 0.2 內有人就算有人躺
 
 export const beachLat = (b: Pick<Beach, 'out'>): Point => ({ x: -b.out.z, z: b.out.x });
+
+// 海岸線不是直的（S132 使用者：海岸線沒有這麼筆直）：兩個正弦疊出幾處小海灣與岬角，最多離平均 SHORE_WIGGLE。
+// beachModel.ts 的著色器 SHORE_GLSL 是同一條式子，改一邊要改另一邊
+export const SHORE_WIGGLE = 4;
+export const shoreAt = (b: Pick<Beach, 'shore'>, u: number) => b.shore + SHORE_WIGGLE * (0.6 * Math.sin(u * 0.045 + 0.7) + 0.4 * Math.sin(u * 0.11 + 2.1));
+/** 點 p 那裡的海岸線（沿 out 的距離）。 */
+export const shoreOf = (b: Pick<Beach, 'shore' | 'out'>, p: Point) => shoreAt(b, p.x * -b.out.z + p.z * b.out.x);
 /** 沿岸 u、往海 d 換成世界座標。 */
 export function beachWorld(b: Pick<Beach, 'out'>, u: number, d: number): Point {
   const lat = beachLat(b);
@@ -43,7 +50,6 @@ export function beachWorld(b: Pick<Beach, 'out'>, u: number, d: number): Point {
 /** 躺椅、傘、救生員塔沿 [u0, u1]（外環那一段沿岸範圍）排：中間一組一組，兩端各一座救生員塔。 */
 export function beachProps(b: Pick<Beach, 'out' | 'shore'>, u0: number, u1: number): Pick<Beach, 'loungers' | 'umbrellas' | 'towers'> {
   const heading = Math.atan2(b.out.x, b.out.z);
-  const d = b.shore - LOUNGE_FROM_SHORE;
   const span = u1 - u0 - 24;
   const n = Math.max(1, Math.min(MAX_GROUPS, Math.floor(span / GROUP_EVERY)));
   const mid = (u0 + u1) / 2;
@@ -51,11 +57,12 @@ export function beachProps(b: Pick<Beach, 'out' | 'shore'>, u0: number, u1: numb
   const umbrellas: Point[] = [];
   for (let i = 0; i < n; i++) {
     const u = mid + (i - (n - 1) / 2) * GROUP_EVERY;
+    const d = shoreAt(b, u) - LOUNGE_FROM_SHORE; // 一組跟著那裡的海岸線進退
     umbrellas.push(beachWorld(b, u, d - 0.15));
     for (const k of [-1, 1]) loungers.push({ ...beachWorld(b, u + k * PAIR, d), heading });
   }
   const half = ((n - 1) / 2) * GROUP_EVERY + GROUP_EVERY;
-  const towers = [-1, 1].map((k) => ({ ...beachWorld(b, mid + k * half, b.shore - 4), heading }));
+  const towers = [-1, 1].map((k) => ({ ...beachWorld(b, mid + k * half, shoreAt(b, mid + k * half) - 4), heading }));
   return { loungers, umbrellas, towers };
 }
 

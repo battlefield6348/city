@@ -39,3 +39,5 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 - S126：`public/models/poly-pizza/` 加 `trex.glb`（Quaternius，CC0，變身怪獸）、`tank.glb`（Poly by Google，CC-BY 3.0）、`fighter.glb`（jeremy，CC-BY 3.0），作者寫在同層 `License.txt`
 
 - S130：`public/guild/` 是冒險者公會的素材（`assets/` Ninja Adventure Asset Pack，CC0；`fonts/` 俐方體 11 號，OFL），程式在 `src/guild/`。
+
+- S132：`public/textures/waternormals.jpg` 是海面細紋的法線貼圖（three.js 範例原檔，MIT，作者寫在同層 `License.txt`），`src/city/beachModel.ts` 用。

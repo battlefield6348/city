@@ -2,14 +2,15 @@
 // 海水邊緣漫上沙灘再退回、退過的沙變深慢慢乾）。只用兩個網格，不做物理模擬。座標照 Beach 的 out（往海）與沿岸方向。
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { LOUNGER_HALF, SHALLOW_W, TOWER_HALF, type Beach } from './beach';
+import { LOUNGER_HALF, SHALLOW_W, SHORE_WIGGLE, TOWER_HALF, type Beach } from './beach';
 import { LIE_RECLINE } from './rites';
 import type { Box } from './walk';
 
 export const WAVE_PERIOD = 7; // 一波浪幾秒
 export const WAVE_REACH = 2.5; // 浪最多漫上沙灘多遠（約 9 公尺）
 const SEA_FAR = 2500; // 海往外鋪多遠（遠處被霧蓋掉）
-const SEABED = 0.7; // 淺水區外海床往下多深
+const SEABED = 1.5; // 淺水區外海床往下多深（要比湧浪最低的波谷深很多，不然波谷時沙子從海裡透出來，使用者截圖）
+const SEABED_RUN = 6; // 從淺水區外緣斜到最深要多遠
 export const WATER_Y = 0.06; // 海面高（淺水區人腳在 0，水蓋過腳踝）
 
 const SAND_DAY = '#e8d6a2';
@@ -24,33 +25,79 @@ export function beachFrame(b: Beach) {
   return { lat, world };
 }
 
-// 把 (u, d) 的長方形轉成平面幾何（頂點 y 由 height(d) 給），uSegs × dSegs 格
-function strip(b: Beach, u0: number, u1: number, d0: number, d1: number, dSegs: number, height: (d: number) => number) {
+// 照沿岸 us、往海 ds 的格點拼平面（頂點 y 由 height(d) 給）
+function grid(b: Beach, us: number[], ds: number[], height: (d: number) => number) {
   const { world } = beachFrame(b);
   const pos: number[] = [];
   const idx: number[] = [];
-  const ds = Array.from({ length: dSegs + 1 }, (_, i) => d0 + ((d1 - d0) * i) / dSegs);
-  for (const d of ds) for (const u of [u0, u1]) {
+  for (const d of ds) for (const u of us) {
     const p = world(u, d);
     pos.push(p.x, height(d), p.z);
   }
-  for (let i = 0; i < dSegs; i++) {
-    const a = i * 2;
-    idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); // 兩面都畫（材質 DoubleSide），不用管繞的方向
-  }
+  const n = us.length;
+  for (let i = 0; i + 1 < ds.length; i++)
+    for (let j = 0; j + 1 < n; j++) {
+      const a = i * n + j;
+      idx.push(a, a + 1, a + n, a + 1, a + n + 1, a + n); // 兩面都畫（材質 DoubleSide），不用管繞的方向
+    }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setIndex(idx);
   geo.computeVertexNormals();
   return geo;
 }
+const steps = (a: number, b: number, step: number) => Array.from({ length: Math.ceil((b - a) / step) + 1 }, (_, i) => Math.min(b, a + i * step));
+
+// 頂點、片段著色器共用：海岸線（同 beach.ts 的 shoreAt）、一波浪的相位、漫上沙灘的邊緣、浪峰在哪、海面高度
+const WAVE_GLSL = /* glsl */ `
+  uniform float uTime;
+  uniform vec2 uOut;
+  uniform float uShore;
+  uniform float uPeriod;
+  uniform float uReach;
+  float shoreAt(float u) { return uShore + ${SHORE_WIGGLE.toFixed(1)} * (0.6 * sin(u * 0.045 + 0.7) + 0.4 * sin(u * 0.11 + 2.1)); }
+  float phaseAt(float u) { return fract(uTime / uPeriod + sin(u * 0.05) * 0.04); }
+  // 海水邊緣：浪打上來（ph 0.5～0.72 漫到 -reach），再慢慢退回海岸線
+  float edgeAt(float u, float ph) {
+    float run = smoothstep(0.5, 0.72, ph) * (1.0 - smoothstep(0.72, 1.0, ph));
+    return -uReach * run + sin(u * 0.31 + uTime * 0.4) * 0.15;
+  }
+  // 浪峰：從外海 14 推到邊緣（ph 0～0.72）
+  float frontAt(float ph, float edge) { return mix(14.0, edge, smoothstep(0.0, 0.72, ph)); }
+  // 浪峰隆起多高（碎浪前最高，推到岸邊變平）
+  float crestAt(float d, float ph, float front) {
+    float k = (d - front) / 1.3;
+    float rise = smoothstep(0.0, 0.12, ph) * (1.0 - smoothstep(0.5, 0.7, ph));
+    return 0.3 * exp(-k * k) * (k < 0.0 ? 1.4 : 1.0) * rise * smoothstep(0.0, 4.0, d); // 靠岸那側陡一點
+  }
+  // 海面高度（離 WATER_Y）：外海湧浪三層往岸邊推，近岸變小；加上這一波的浪峰
+  float waveAt(vec2 p, out float crest) {
+    float u = dot(p, vec2(-uOut.y, uOut.x));
+    float a = dot(p, uOut);
+    float d = a - shoreAt(u);
+    float ph = phaseAt(u);
+    float front = frontAt(ph, edgeAt(u, ph));
+    float swell = 0.1 * sin(0.42 * a + 1.5 * uTime + 0.12 * u)
+      + 0.05 * sin(0.85 * a - 0.33 * u + 2.4 * uTime)
+      + 0.022 * sin(1.9 * (p.x * 0.7 + p.y * 0.3) + 3.1 * uTime);
+    // 淺水區海床是平的、只比水面低 0.08：那裡（含海岸線彎進去最多 2 × SHORE_WIGGLE）湧浪不起伏，只有往上隆起的浪峰
+    float open = smoothstep(${(SHALLOW_W + 2 * SHORE_WIGGLE + 1).toFixed(1)}, ${(SHALLOW_W + 2 * SHORE_WIGGLE + 13).toFixed(1)}, d) * (1.0 - smoothstep(60.0, 90.0, d));
+    crest = crestAt(d, ph, front);
+    return swell * open + crest;
+  }
+`;
 
 const WATER_VERT = /* glsl */ `
   #include <fog_pars_vertex>
+  ${WAVE_GLSL}
   varying vec3 vWorld;
+  varying float vCrest;
   void main() {
     vec4 wp = modelMatrix * vec4(position, 1.0);
+    float crest;
+    wp.y += waveAt(wp.xz, crest);
     vWorld = wp.xyz;
+    vCrest = crest;
     vec4 mvPosition = viewMatrix * wp;
     gl_Position = projectionMatrix * mvPosition;
     #include <fog_vertex>
@@ -58,22 +105,26 @@ const WATER_VERT = /* glsl */ `
 `;
 const WATER_FRAG = /* glsl */ `
   #include <fog_pars_fragment>
-  uniform float uTime;
+  ${WAVE_GLSL}
   uniform float uNight;
-  uniform vec2 uOut;
-  uniform float uShore;
-  uniform float uPeriod;
-  uniform float uReach;
-  uniform vec3 uSand;
+  uniform sampler2D uNormals;
+  // 水面細紋（同 three.js Ocean 範例 Water.js 的 getNoise）：同一張法線貼圖兩種尺度、往兩個方向捲動疊起來。
+  // 範例有四層，另外兩層是幾公里大的紋路，這裡的海看不出來；沒有顯示卡（軟體繪圖）每個像素少取兩次貼圖
+  vec3 ripples(vec2 uv) {
+    vec2 uv0 = uv / 103.0 + vec2(uTime / 17.0, uTime / 29.0);
+    vec2 uv1 = uv / 107.0 - vec2(uTime / -19.0, uTime / 31.0);
+    vec4 n = texture2D(uNormals, uv0) + texture2D(uNormals, uv1);
+    n = n - 1.0; // 兩張相加 0～2 換成 −1～1
+    return normalize(n.xzy * vec3(1.5, 1.0, 1.5));
+  }
   varying vec3 vWorld;
+  varying float vCrest;
   void main() {
     vec2 p = vWorld.xz;
-    float d = dot(p, uOut) - uShore; // 往海為正
     float u = dot(p, vec2(-uOut.y, uOut.x));
-    float ph = fract(uTime / uPeriod + sin(u * 0.05) * 0.04);
-    // 海水邊緣：浪打上來（ph 0.55～0.75 漫到 -reach），再慢慢退回海岸線
-    float run = smoothstep(0.5, 0.72, ph) * (1.0 - smoothstep(0.72, 1.0, ph));
-    float edge = -uReach * run + sin(u * 0.31 + uTime * 0.4) * 0.15;
+    float d = dot(p, uOut) - shoreAt(u); // 往海為正
+    float ph = phaseAt(u);
+    float edge = edgeAt(u, ph);
     // 濕沙：浪退過的地方顏色變深，離最高點越久越淡（打上來前最乾）
     float since = fract(ph - 0.72 + 1.0); // 0 在最高點
     float wet = (d > -uReach * 1.05) ? (0.35 * (1.0 - since * 0.7)) * smoothstep(-uReach * 1.05, -uReach * 0.7, d) : 0.0;
@@ -84,26 +135,47 @@ const WATER_FRAG = /* glsl */ `
       #include <fog_fragment>
       return;
     }
-    // 水色：岸邊淺綠透明、往外深藍
-    vec3 shallow = vec3(0.35, 0.72, 0.70);
-    vec3 deep = vec3(0.05, 0.25, 0.45);
-    vec3 col = mix(shallow, deep, smoothstep(0.0, 30.0, d));
-    // 水面細紋
-    float ripple = sin(p.x * 1.7 + uTime * 1.3) * sin(p.y * 1.3 - uTime * 1.1) * 0.5 + 0.5;
-    col += vec3(0.05) * ripple * (1.0 - smoothstep(10.0, 80.0, d));
-    // 浪花：一條白線從外面推到邊緣（ph 0～0.72），加上邊緣本身的白沫
-    float front = mix(14.0, edge, smoothstep(0.0, 0.72, ph));
-    float foam = smoothstep(1.0, 0.0, abs(d - front)) * smoothstep(0.0, 0.15, ph) * (0.6 + 0.4 * sin(u * 0.7 + uTime));
+    // 起伏的明暗：照實際的面（螢幕導數）打光，加太陽反光與斜看時反射天空
+    vec3 ng = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+    if (ng.y < 0.0) ng = -ng;
+    vec3 rn = ripples(p * 3.75); // Ocean 範例的單位是公尺、這裡 1 ≈ 3.75 公尺：紋路一樣約 100 公尺重複一次（太細的話縮小取樣把法線平均掉，整片變平）
+    vec3 n = normalize(vec3(ng.x + rn.x, ng.y, ng.z + rn.z));
+    vec3 v = normalize(cameraPosition - vWorld);
+    vec3 l = normalize(vec3(0.35, 0.8, 0.3));
+    float day = 1.0 - uNight;
+    vec3 shallow = vec3(0.22, 0.60, 0.58);
+    vec3 deep = vec3(0.02, 0.16, 0.32);
+    vec3 col = mix(shallow, deep, smoothstep(0.0, 18.0, d));
+    col *= 0.55 + 0.6 * max(dot(n, l), 0.0);
+    float fres = pow(1.0 - max(dot(n, v), 0.0), 3.0);
+    col = mix(col, vec3(0.72, 0.84, 0.95) * mix(1.0, 0.25, uNight), fres * 0.45);
+    col += vec3(1.0, 0.95, 0.85) * pow(max(dot(reflect(-l, n), v), 0.0), 100.0) * 1.6 * day; // 太陽反光（同 Water.js 的 shiny 100）
+    // 浪花：浪峰頂上、碎在邊緣的白沫
+    float front = frontAt(ph, edge);
+    float foam = smoothstep(0.1, 0.24, vCrest) * (0.7 + 0.3 * sin(u * 0.9 + uTime * 1.3));
+    foam = max(foam, smoothstep(1.0, 0.0, abs(d - front)) * smoothstep(0.55, 0.75, ph) * 0.8); // 碎開往岸上推的那一條
     foam = max(foam, smoothstep(0.6, 0.0, d - edge) * 0.9);
-    col = mix(col, vec3(0.95, 0.97, 0.98), clamp(foam, 0.0, 1.0));
-    col *= mix(1.0, 0.28, uNight);
-    float alpha = mix(0.55, 0.95, smoothstep(0.0, 6.0, d));
-    alpha = max(alpha, foam);
+    col = mix(col, vec3(0.95, 0.97, 0.98) * mix(1.0, 0.35, uNight), clamp(foam, 0.0, 1.0));
+    col *= mix(1.0, 0.35, uNight);
+    float alpha = max(mix(0.55, 0.95, smoothstep(0.0, 6.0, d)), foam);
     gl_FragColor = vec4(col, alpha);
     #include <colorspace_fragment>
-    #include <fog_fragment>
+    // 海上的霧比陸地淡（走路的霧 25～110 一開就把海洗成天空色）：從 3 倍起霧、2 倍處全白，都在鏡頭遠裁切面內，地平線自然融進天空
+    #ifdef USE_FOG
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(fogNear * 3.0, fogFar * 2.0, vFogDepth));
+    #endif
   }
 `;
+
+// 水面法線貼圖（three.js 範例的 waternormals.jpg，MIT，見 public/textures/License.txt）：整個頁面共用一張、不釋放（同 glowMap）
+let normals: THREE.Texture | null = null;
+function waterNormals() {
+  if (!normals) {
+    normals = new THREE.TextureLoader().load('/textures/waternormals.jpg');
+    normals.wrapS = normals.wrapT = THREE.RepeatWrapping;
+  }
+  return normals;
+}
 
 export interface BeachView {
   update(seconds: number, night: number): void;
@@ -115,15 +187,14 @@ export function drawBeach(g: THREE.Group, b: Beach, area: Box, night: boolean, t
   const us = [area.minX, area.maxX].flatMap((x) => [area.minZ, area.maxZ].map((z) => x * lat.x + z * lat.z));
   const u0 = Math.min(...us) - 200;
   const u1 = Math.max(...us) + 200;
-  // 沙灘：沙灘內緣到淺水區外緣是平的（y −0.02，同草地），再往外斜到海床
+  // 沙灘：沙灘內緣到最外面那段海岸線的淺水區外緣是平的（y −0.02，同草地），再往外斜到海床
   const sandColor = new THREE.Color(tone(night ? SAND_NIGHT : SAND_DAY));
   const sandMat = new THREE.MeshLambertMaterial({ color: sandColor, side: THREE.DoubleSide });
-  const flat = b.shore + SHALLOW_W;
-  const sand = new THREE.Mesh(strip(b, u0, u1, b.sand, flat + 40, 8, (d) => (d <= flat ? -0.02 : -0.02 - SEABED * Math.min(1, (d - flat) / 40))), sandMat);
+  const flat = b.shore + SHORE_WIGGLE + SHALLOW_W;
+  const sand = new THREE.Mesh(grid(b, [u0, u1], [...steps(b.sand, flat, 5), ...steps(flat + 1, flat + SEABED_RUN, 1), flat + 60], (d) => (d <= flat ? -0.02 : -0.02 - SEABED * Math.min(1, (d - flat) / SEABED_RUN))), sandMat);
   sand.receiveShadow = true;
   sand.userData.beach = 'sand';
   g.add(sand);
-  // 海：從海岸線往陸地多 WAVE_REACH（浪漫上來、濕沙）一路鋪到遠方
   const uniforms = THREE.UniformsUtils.merge([
     THREE.UniformsLib.fog,
     {
@@ -133,14 +204,23 @@ export function drawBeach(g: THREE.Group, b: Beach, area: Box, night: boolean, t
       uShore: { value: b.shore },
       uPeriod: { value: WAVE_PERIOD },
       uReach: { value: WAVE_REACH },
-      uSand: { value: sandColor.clone() }
+      uNormals: { value: waterNormals() }
     }
   ]);
   const waterMat = new THREE.ShaderMaterial({ uniforms, vertexShader: WATER_VERT, fragmentShader: WATER_FRAG, transparent: true, fog: true, depthWrite: false, side: THREE.DoubleSide });
-  const water = new THREE.Mesh(strip(b, u0 - SEA_FAR, u1 + SEA_FAR, b.shore - WAVE_REACH - 0.5, b.shore + SEA_FAR, 1, () => WATER_Y), waterMat);
-  water.renderOrder = 1;
-  water.userData.beach = 'sea';
-  g.add(water);
+  // 海：近岸（浪漫上來的地方到外海 90，起伏要細）每 0.5～2 一格，再往外到遠方是粗的一大塊（平的，霧蓋掉）
+  const near0 = b.shore - SHORE_WIGGLE - WAVE_REACH - 0.5;
+  const near1 = b.shore + SHORE_WIGGLE + 90;
+  const ds = [...steps(near0, b.shore + SHORE_WIGGLE + 16, 0.5), ...steps(b.shore + SHORE_WIGGLE + 17, near1, 2)];
+  const near = new THREE.Mesh(grid(b, steps(u0, u1, 1.5), ds, () => WATER_Y), waterMat);
+  const far = new THREE.Mesh(grid(b, [u0 - SEA_FAR, u0, u1, u1 + SEA_FAR], [near1, near1 + SEA_FAR], () => WATER_Y), waterMat);
+  const sides = [-1, 1].map((k) => new THREE.Mesh(grid(b, k < 0 ? [u0 - SEA_FAR, u0] : [u1, u1 + SEA_FAR], [near0 + SHORE_WIGGLE, near1], () => WATER_Y), waterMat));
+  for (const w of [near, far, ...sides]) {
+    w.renderOrder = 1;
+    w.frustumCulled = false; // 頂點在著色器裡抬高，包圍球算不到
+    w.userData.beach = 'sea';
+    g.add(w);
+  }
   drawProps(g, b, night);
   return {
     update(seconds, n) {
