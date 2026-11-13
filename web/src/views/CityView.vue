@@ -67,7 +67,7 @@ import { usePersonLabel } from '@/issues/usePersonLabel';
 import { usePeopleStore } from '@/stores/people';
 import { useThemeStore } from '@/stores/theme';
 import { sumPoints } from '@/sprints/points';
-import { connectionId, leaveCity, onCity, onDataChange, sendCity } from '@/realtime';
+import { connectionId, leaveCity, onCity, onDataChange, onSummon, sendCity } from '@/realtime';
 
 const route = useRoute();
 const router = useRouter();
@@ -488,6 +488,28 @@ onBeforeUnmount(() => {
   unmounted = true;
   guildMod?.close();
 });
+// 管理員在公會按「召回所有人」（S136）：在城市頁的人直接進公會（收起手機、地圖、聊天、市政選單，放開游標）；
+// 從別頁的通知按「前往」進來的帶 ?guild=1，城市載好就開。自己召回的不理
+function summonToGuild() {
+  phoneOpen.value = mapOpen.value = chatOpen.value = civicOpen.value = false;
+  if (document.pointerLockElement) document.exitPointerLock();
+  guildOpen.value = true;
+}
+const offSummon = onSummon((by) => {
+  if (by === auth.user?.id || guildOpen.value) return;
+  summonToGuild();
+  message.info('管理員召集大家到冒險者公會');
+});
+onBeforeUnmount(offSummon);
+watch(
+  booted,
+  (b) => {
+    if (!b || route.query.guild !== '1') return;
+    void router.replace({ query: { ...route.query, guild: undefined } });
+    summonToGuild();
+  },
+  { immediate: true }
+);
 const springBoardOpen = ref(false);
 const springScanning = ref(false);
 const springCloseup = ref(false);

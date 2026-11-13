@@ -29,3 +29,5 @@
 ## 與上層的關係
 
 由 `views/CityView.vue` 在市政大樓選單（`city/CityCivic.vue`）選了「冒險者公會」時動態 import（第一次打開才載）；後端擬稿端點見 `api/internal/guild/`。
+
+- 召回所有人（S136，管理員）：右上角 `#btn-summon`（`dom.ts`，`open` 時照 `useAuthStore().isAdmin` 顯示），`main.ts` 的 `summonAll` 先 `confirm` 再 `api.post('/city/guild/summon')`（後端見 `api/internal/guild/summon.go`），成功 toast、失敗（含 429 冷卻）顯示原因；收的那邊在 `views/CityView.vue`（`onSummon` → `summonToGuild`）與 `components/SummonPrompt.vue`

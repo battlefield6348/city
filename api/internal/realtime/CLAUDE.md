@@ -31,3 +31,5 @@
 由 `internal/server` 建立：`/api/ws` 掛在 `api.Use(hub.Middleware())` 之前；token 驗證用 `auth.Authenticate`（傳函式進來，避免 import 循環）。
 
 - S91：city-leave 除設 inCity=false，也透過 publishExcept 立即廣播 left，獨立於 city 的 token bucket 限流。
+
+- `summon`（S136）：`internal/guild/summon.go` 用 `Publish` 發，送給所有登入中的連線（不是 city 那種只送城市頁的）；`Event.User` 是召回的管理員

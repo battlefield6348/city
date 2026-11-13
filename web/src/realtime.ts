@@ -23,6 +23,8 @@ const handlers = new Set<(e: ChangeEvent) => void>();
 // 城市多人在線：別人的狀態（from 是連線編號、user 是伺服器補的帳號 id，data 不可信）或某條連線斷了
 export type CityEvent = { type: 'city'; from: number; user: number; data: unknown } | { type: 'left'; from: number } | { type: 'reset' };
 const cityHandlers = new Set<(e: CityEvent) => void>();
+// 管理員在冒險者公會召回所有人（S136）：user 是誰召回的（伺服器補的）
+const summonHandlers = new Set<(user: number) => void>();
 let ready = false;
 let connId: number | null = null;
 let socket: WebSocket | null = null;
@@ -49,6 +51,9 @@ function open() {
     if (e.type === 'city' || e.type === 'left') {
       const ce = e as unknown as CityEvent;
       cityHandlers.forEach((h) => h(ce));
+    } else if (e.type === 'summon') {
+      const user = (e as { user?: number }).user;
+      if (typeof user === 'number') summonHandlers.forEach((h) => h(user));
     } else if (e.type === 'ready') {
       retry = 0;
       ready = true;
@@ -112,6 +117,12 @@ export function connectionId(): number | null {
 }
 
 // onCity 收別人的城市狀態與離開；回傳取消訂閱
+/** 管理員召回所有人到冒險者公會（S136）：在城市頁的 CityView 直接打開公會，其他頁的 SummonPrompt 跳通知。 */
+export function onSummon(handler: (user: number) => void): () => void {
+  summonHandlers.add(handler);
+  return () => summonHandlers.delete(handler);
+}
+
 export function onCity(handler: (e: CityEvent) => void): () => void {
   cityHandlers.add(handler);
   return () => cityHandlers.delete(handler);

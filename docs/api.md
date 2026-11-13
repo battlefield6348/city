@@ -132,5 +132,6 @@ S120 起。只有管理員在網頁登入後能看；API token（包括管理員
 | API | 說明 |
 | --- | --- |
 | `POST /api/city/guild/draft` | 布告欄的 AI 擬稿：`{text:"請 ryan 修登入頁，週五前，3 點", context:"## 可指派成員…"}`（`text` 最多 4000 字，`context` 是給模型參考的成員、Epic、Sprint、工單清單，最多 30000 字）。**只擬稿、不寫入**：回 `{llm:true, model, reply, actions:[…], notes:[…]}`，`actions` 是模型給的 `create`／`update`／`comment` 草稿（未驗證，要自己檢查欄位再用工單 API 建立）。伺服器沒設定 LLM 時回 `{llm:false}`；模型失敗回 502；每人一口氣最多 5 次、之後每 3 秒補一次，太快回 429 |
+| `POST /api/city/guild/summon` | 召回所有在線的人到冒險者公會（S136）：**只有管理員、只能在網頁上用**（API token 一律 403）。不寫資料，只發一則即時同步事件；同一個管理員 10 秒內再呼叫回 429，成功回 204 |
 
 八卦山數量與留言面板透過輪詢更新（約 15 秒），不透過城市聊天封包發送作者資訊。

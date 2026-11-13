@@ -21,6 +21,7 @@ import { useGuideAnnouncement } from '@/guide/useGuideAnnouncement';
 import GuideTourHost from '@/guide/GuideTourHost.vue';
 import UserMenu from '@/components/UserMenu.vue';
 import CompletionPrompt from '@/issues/CompletionPrompt.vue';
+import SummonPrompt from '@/components/SummonPrompt.vue';
 import * as realtime from '@/realtime';
 import { useAuthStore } from '@/stores/auth';
 import { THEME_LABELS, useThemeStore } from '@/stores/theme';
@@ -70,6 +71,7 @@ watch(
     <n-global-style />
     <n-message-provider>
       <completion-prompt />
+      <summon-prompt />
       <guide-tour-host />
       <guide-announcement />
       <n-layout class="app">

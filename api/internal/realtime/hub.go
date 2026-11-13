@@ -17,7 +17,8 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// Event 是推給前端的訊息。Type：ready（登入成功）、changed（資料變了）、city（別人在城市裡的狀態）、left（某條連線斷了）。
+// Event 是推給前端的訊息。Type：ready（登入成功）、changed（資料變了）、city（別人在城市裡的狀態）、left（某條連線斷了）、
+// summon（管理員在冒險者公會召回所有人，User 是誰召回的；S136，見 internal/guild/summon.go，送給所有登入中的連線）。
 type Event struct {
 	Type string `json:"type"`
 	// Resource：issues、links、comments、attachments、sprints、users

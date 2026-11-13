@@ -2,7 +2,7 @@
 // 冒險者公會的進出點（S130）：CityView 從市政大樓選單打開（open）、公會裡 Esc 或🚪回選單（hooks.exit）。
 // 原型的標題畫面拿掉；第一次打開才載資料、建地圖，之後再開只重新抓工單、接著跑。
 import { root } from './dom';
-import { state, loadAll, refreshIssues, on, personName, STATUS_LABEL } from './store';
+import { state, loadAll, refreshIssues, on, personName, STATUS_LABEL, api } from './store';
 import { preload, paintFace, CHARACTERS, EMOTE } from './art';
 import * as game from './game';
 import * as ui from './ui';
@@ -88,7 +88,19 @@ function bindHud() {
   bgmBtn.addEventListener('click', () => bgmBtn.classList.toggle('off', !sfx.toggleBgm()));
   $('#btn-help').addEventListener('click', () => ui.openPanel('help'));
   $('#btn-exit').addEventListener('click', () => exitHook());
+  $('#btn-summon').addEventListener('click', summonAll);
   $('#hud-avatar').addEventListener('click', () => go('avatar'));
+}
+
+// 召回所有人（S136，管理員）：後端 POST /city/guild/summon 發即時同步的 summon，城市頁的人直接進公會、別頁的人跳通知
+async function summonAll() {
+  if (!window.confirm('把所有在線的人召回冒險者公會？\n（在城市裡的人會直接被帶進公會，在其他頁面的人會收到通知）')) return;
+  try {
+    await api.post('/city/guild/summon');
+    ui.toast('📣 已召回所有在線的人', 'gold');
+  } catch (e) {
+    ui.toast(`召回失敗：${e.message}`, 'err');
+  }
 }
 
 // 公會開著時才收按鍵（掛在 window 的 capture，城市自己的按鍵處理在城市暫停時本來就不動）
@@ -200,6 +212,7 @@ export async function open(hooks) {
     return;
   }
   if (gen !== generation || !active) return;
+  $('#btn-summon').hidden = !useAuthStore().isAdmin; // 換帳號時也跟著變
   loading.classList.add('hidden');
   game.resume();
   startPresence();

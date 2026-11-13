@@ -141,3 +141,5 @@ S113：GuideView 的 journey／troubleshooting 新文章、部署導覽，以及
 - S130：公會開著時（`guildOpen`）送狀態的 `presence` 迴圈只送一次 `{m: 'off'}`（`inGuild` 記著）就不再送 3D 狀態——使用者要求進公會的人不該還出現在城市裡；別人照既有的 `off` 把他從場景與在線名單拿掉，關掉公會照常送、他從市政大樓門口回來。公會裡的位置與聊天是另外的 `{guild}`、`{chat}`
 
 - S131：`CityView.vue` 的「我的車」：`myVehicle`（`loadMyVehicle`）、`pickVehicle` 存 localStorage 並 `scene.setMyVehicle`；手機 `#garage` slot 放 `CityGarageApp`（只在 `PLAY`）；場景 `summon` 事件用 `message` 提示結果（`lost`：不是主機時主機沒停那台車，提示可以馬上再叫）；走路按鍵說明多「C 叫我的車」
+
+- S136 召回所有人：`CityView.vue` 的 `onSummon` 收到別人（管理員）召回就 `summonToGuild`（收起手機、地圖、聊天、市政選單、放開游標、打開公會）並提示；網址帶 `?guild=1`（別頁通知按「前往」）時城市載好就打開公會、把參數拿掉

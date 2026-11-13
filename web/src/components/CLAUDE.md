@@ -19,3 +19,5 @@
 ## 與上層的關係
 
 由 `App.vue` 使用（`UserMenu`），`UserMenu` 再內嵌 `ChangePasswordModal`、`AvatarModal`、`ColorModal`。
+
+- `SummonPrompt.vue`（S136）：管理員在冒險者公會召回所有人時，不在城市頁的人跳一則通知（naive-ui `message`，15 秒、可關）加「前往」按鈕（`router.push({ name: 'city', query: { guild: '1' } })`，CityView 載好就打開公會）；在城市頁、檢視者、自己召回的不跳；`App.vue` 掛在 `n-message-provider` 裡面（同 `CompletionPrompt`）

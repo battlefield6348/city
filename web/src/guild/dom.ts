@@ -23,6 +23,7 @@ root.innerHTML = `
     <button class="px-btn icon" id="btn-sfx" title="音效">🔊</button>
     <button class="px-btn icon" id="btn-bgm" title="背景音樂">🎵</button>
     <button class="px-btn icon" id="btn-help" title="操作說明">❓</button>
+    <button class="px-btn" id="btn-summon" title="把所有在線的人召回冒險者公會（管理員）" data-testid="guild-summon" hidden>📣 召回所有人</button>
     <button class="px-btn icon" id="btn-exit" title="離開公會（Esc）" data-testid="guild-exit">🚪</button>
   </div>
   <div id="hud-bottom" class="hud-box">

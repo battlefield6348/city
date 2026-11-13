@@ -69,6 +69,8 @@ func NewRouter(db *gorm.DB, cfg Config) *gin.Engine {
 	attachment.Register(authed, db, cfg.AttachmentsDir)
 	gossip.Register(authed, db, auth.RequireAdmin)
 	guild.Register(authed, cfg.LLM)
+	// 公會召回所有人（S136）只給管理員；發的是即時同步事件，不寫資料
+	guild.RegisterSummon(api.Group("", auth.Middleware(db), auth.RequireAdmin), hub.Publish)
 	return r
 }
 

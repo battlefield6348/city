@@ -81,3 +81,26 @@ func TestDraftCallsLLM(t *testing.T) {
 		t.Fatalf("LLM 壞掉 %d %s", w.Code, w.Body)
 	}
 }
+
+// 召回所有人（S136）：只有管理員；成員、檢視者 403；冷卻內再按 429
+func TestSummon(t *testing.T) {
+	e := testutil.NewEnv(t, "guild_summon")
+	e.SeedUser("admin", "admin-pass", user.RoleAdmin)
+	e.SeedUser("member", "member-pass", user.RoleMember)
+	e.SeedUser("viewer", "viewer-pass", user.RoleViewer)
+	if w := e.Do("POST", "/api/city/guild/summon", "", nil); w.Code != 401 {
+		t.Fatalf("沒登入 %d", w.Code)
+	}
+	for _, who := range []string{"member", "viewer"} {
+		if w := e.Do("POST", "/api/city/guild/summon", e.Login(who, who+"-pass"), nil); w.Code != 403 {
+			t.Fatalf("%s 要 403：%d", who, w.Code)
+		}
+	}
+	admin := e.Login("admin", "admin-pass")
+	if w := e.Do("POST", "/api/city/guild/summon", admin, nil); w.Code != 204 {
+		t.Fatalf("管理員要 204：%d %s", w.Code, w.Body)
+	}
+	if w := e.Do("POST", "/api/city/guild/summon", admin, nil); w.Code != 429 {
+		t.Fatalf("冷卻內要 429：%d", w.Code)
+	}
+}
