@@ -126,13 +126,13 @@ function npcLine(npc) {
   return null;
 }
 
-export { spriteOf }; // 在 art.ts（world.ts 的名人堂畫像也要用）
+export { spriteOf }; // 在 art.ts（world.ts 的勇者之牆畫像也要用）
 
 // 公會裡的人（S130）：沒在線的成員是 NPC（照原型坐在座位上、偶爾走動、講手上的單），讓人覺得大家都在公會裡；
 // 那個人自己進公會（presence 收到他）就把他的 NPC 拿掉、換成真人，離開了再放回來（使用者 2026-11-13 要求）。
 // 「我的座位」固定是 SEATS[8]（站點 desk），NPC 不坐；其他椅子 NPC 坐著時真人要坐，NPC 讓座。
 const onlineUsers = () => new Set([...peerActors.values()].map((a) => a.personId));
-/** 此刻在公會裡的帳號（含自己；名人堂用）。 */
+/** 此刻在公會裡的帳號（含自己；勇者之牆用）。 */
 export const onlineUserIds = () => new Set([state.me?.id, ...onlineUsers()]);
 
 export function syncNpcs() {

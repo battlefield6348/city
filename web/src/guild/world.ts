@@ -118,8 +118,8 @@ export const INTERACTABLES = {
   manage: { name: '公會檔案室', spot: [34, 8], face: 'up', zone: [30, 7, 10, 3], rect: [30, 5, 10, 2], label: [34.5, 4.4] },
   sprint: { name: '作戰會議桌', spot: [32, 15], face: 'up', zone: [30, 15, 6, 2], rect: [31, 13, 3, 2], label: [32.5, 12.4] },
   pantry: { name: '酒館吧台', spot: [6, 15], face: 'up', zone: [4, 15, 5, 2], rect: [5, 13, 3, 2], label: [6.5, 12.4] },
-  // 名人堂（S130，使用者要求獨立的站點，放在酒館吧台右邊；大廳東側使用者覺得奇怪）
-  fame: { name: '名人堂', spot: [10, 15], face: 'up', zone: [9, 15, 4, 2], rect: [9, 13, 4, 2], label: [11, 12.6] },
+  // 勇者之牆（S130，使用者要求獨立的站點，放在酒館吧台右邊；大廳東側使用者覺得奇怪）
+  fame: { name: '勇者之牆', spot: [10, 15], face: 'up', zone: [9, 15, 4, 2], rect: [9, 13, 4, 2], label: [11, 12.6] },
   vault: { name: '榮譽寶庫', spot: [34, 21], face: 'up', zone: [31, 21, 7, 2], rect: [32, 20, 5, 1], label: [34.5, 19.2] },
 };
 
@@ -354,7 +354,7 @@ function drawWindow(g, x, y0) {
 }
 
 // 布告欄框（便條由動態層畫）
-// 名人堂畫像牆（S130）：深色木框、紅絨布、金邊；畫像（大家的角色輪流）由 drawDynamic 畫
+// 勇者之牆畫像牆（S130）：深色木框、紅絨布、金邊；畫像（大家的角色輪流）由 drawDynamic 畫
 const FAME_SLOTS = 3;
 function drawFameFrame(g) {
   const [fx, fy, fw, fh] = INTERACTABLES.fame.rect;
@@ -400,7 +400,7 @@ export function buildStatic() {
     if (!inside && !outside) block(x, y);
   }
   for (const dx of DOOR) unblock(dx, BY1);
-  { const [fx, fy, fw, fh] = INTERACTABLES.fame.rect; block(fx, fy, fw, fh); } // 名人堂畫像牆擋路
+  { const [fx, fy, fw, fh] = INTERACTABLES.fame.rect; block(fx, fy, fw, fh); } // 勇者之牆畫像牆擋路
   block(0, 0, COLS, 1);
   for (let y = 0; y < ROWS; y++) { block(0, y); block(COLS - 1, y); }
   block(0, ROWS - 1, COLS, 1);
@@ -487,7 +487,7 @@ export function drawDynamic(ctx, t, data) {
 
   drawItem(ctx, 'cup', 39 * T + 8, 20 * T + 6);
 
-  // 名人堂畫像：所有待過的人（含已離開）照名字排，每 3 秒換下一組
+  // 勇者之牆畫像：所有待過的人（含已離開）照名字排，每 3 秒換下一組
   const people = [...(data.peopleById?.values() || [])].sort((a, b) => a.display_name.localeCompare(b.display_name, 'zh-Hant'));
   if (people.length) {
     const [fx, fy, fw] = INTERACTABLES.fame.rect;
