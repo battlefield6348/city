@@ -39,6 +39,7 @@
 - API 連哪個庫由 `IINI_DB` 決定（預設 `iini`，是測試用的少量資料）；要用 Jira 匯入的真實資料就在根目錄 `.env`（已 gitignore）寫 `IINI_DB=iini_jira`。兩個庫共用 compose 的 `attachments` volume；匯入到 `iini_jira` 時 `ATTACHMENTS_DIR` 要指到這個 volume（或匯入後用 `docker compose cp <目錄>/. api:/data/attachments/` 複製進去）
 - 這台機器的 5432 可能被系統的 PostgreSQL 16 佔走（`docker compose up` 報 `ports are not available`）：不要停系統的（別的專案在用），在 repo 外寫一份 override 把 DB 對到別的 port，例如 `printf 'services:\n  postgres:\n    ports: !override\n      - "127.0.0.1:15433:5432"\n' > /tmp/override.yml`，之後一律 `docker compose -f docker-compose.yml -f /tmp/override.yml ...`；要寫 `!override`，不然 ports 是疊加不是取代、照樣撞埠；`cmd/admin`、匯入的 `DATABASE_URL` 也要換成 15433（API 在容器裡連 `postgres:5432`，不受影響）
 - 前端：`cd web && npm install && npm run dev`，開 http://localhost:5173；城市預設只能俯瞰（S52 遊玩模式關閉），要測走進城市、開車、武器、多人、聖地就 `VITE_PLAY_MODE=on npm run dev`（或寫進 `web/.env.local`），兩種模式可以各開一個 dev server（`npx vite --port 5174 --strictPort`）同時比對
+- 停自己開的 dev server 要照 port 找 pid：`kill $(ss -ltnp | grep ':5178' | grep -o 'pid=[0-9]*' | cut -d= -f2)`；不要用 `pkill -f "<含 port 的字串>"`（會比對到下指令的 shell 自己），也不要動使用者開著的 5173
 - 匯入 Jira：`cd api && set -a && source ~/.config/jira.env && set +a && DATABASE_URL=... ATTACHMENTS_DIR=... go run ./cmd/import-jira -dry-run`（先試跑看報告，拿掉 `-dry-run` 才寫入）；開發 DB `iini` 有自己開的測試單，會被判定撞號，匯入的資料在另一個庫 `iini_jira`
 - 開發環境連 `iini_jira` 時，不要跑會「新增單」的瀏覽器或 API 測試：新單號（861 以後）之後會跟 Jira 新開的單撞號，重新匯入會整批中止；要測新增請切回 `iini` 或用測試資料庫
 - 要測新增單時用 `IINI_DB=iini docker compose up -d --build api`（shell 變數蓋過 `.env`），測完不帶變數再跑一次切回；`iini` 沒有已知密碼的帳號，用 `echo -n '<密碼>' | DATABASE_URL=postgres://iini:iini@localhost:5432/iini?sslmode=disable go run ./cmd/admin -username <帳號> -name <名稱>` 自建
@@ -59,6 +60,7 @@
 **有進度表時 `--segment-base` 不是最終答案**：專案有 `task-planner` 產的進度表（根目錄 CLAUDE.md 開頭的指路句會寫明檔名，通常在 `docs/designs/`）時，
 `<起點>` 以**表上這段 commits 欄的起點**為準。回頭做 `BLOCKED` 過的段落時兩者會不一樣 —— 中間插做別段會把 `--segment-base` 往後推，
 用它就漏掉這段先前已經寫好的部分；表上那個較舊、較寬，只會多審。
+**拉了別人的 commit 後起點失效**：gate 印「段落起點 … 不在目前分支的歷史裡」時，它會改從很久以前的共同祖先算，把同事的改動都當成要補 CLAUDE.md 的欠帳（十幾個無關目錄），`--start-segment` 也會拒絕重記起點。這種欠帳不是這段的，不要照名單去補別人的目錄；請使用者自己跑 `rm .git/dd-segment-base` 再記起點（AI 刪這個檔會被權限擋下）。開段落前先跑 `--start-segment`，看到這個警告就先處理
 
 1. **實作功能 + 首輪測試通過**（相關既有測試跑綠 + 基本手動驗證，不可帶紅燈進 commit）
 2. **commit**（第一次 — 保留簡化前還原點）

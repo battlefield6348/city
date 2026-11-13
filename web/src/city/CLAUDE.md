@@ -46,7 +46,7 @@
 - `kills.ts`：擊殺通知（使用者要像 CS 那樣，純函式）：`Kill`（`by` 誰幹的連線編號，null 是沒有兇手：車流的車、摔死、墜機、自己的火箭手榴彈炸到自己；`how` 是 `KillHow`＝武器或 `car`／`fall`／`crash`／`collapse`〔S63 被倒下的樓壓死〕／`train`〔跳下軌道被列車撞〕）、`KILL_LABELS`、`packKill`（線上格式 `{ kill: { w, b? } }`，跟聊天一樣另外一則、不併進狀態）、`parseKill`（別人送的不可信：死法要是 `KILL_LABELS` 自己的鍵——不能用 `in`，`'toString'` 也算在物件上，測試抓到——連線編號要是非負整數）；`kills.test.ts`
 - `CityKillFeed.vue`：擊殺通知列（右上角、行走按鈕下面，`pointer-events: none`，`role="log"`）：props `lines`（`KillLine`：兇手名字〔null 不顯示〕、死法、死者、`mine` 跟自己有關就紅框）、每則顯示 6 秒；HUD 固定深底白字
 - `CityLegend.vue`：建築外觀與類型的圖例（S34，從 `CityView` 搬出來）：俯瞰時在城市左下角、走路時在手機的「圖例」分頁，兩邊同一份；只有內容，外框由使用的地方給
-- `CityPhone.vue`：手機畫面（S31）：任務、Sprint、圖例（S34，`CityLegend`）三個分頁，資料全由 `CityView` 傳進來（`tasks`、`sprint`〔進行中的，沒有是 null〕、`myPoints`、`canEdit`），emit `open(key)`、`travel(key)`、`select(key)`、`close`；檢視者的任務分頁只顯示說明（2026-11-04 起檢視者進不了城市頁，這段只是保險）；不攔按鍵（T 由 `CityView` 在 window 上聽，攔了焦點在手機按鈕上時關不掉）；點任務卡（不是按鈕，按鈕 `@click.stop`）或卡上的「標記」emit `select`，`selected` 那張黃框、按鈕變「取消標記」；卡片不要加 `role="button"`（裡面有按鈕，無障礙名稱會把整張卡念成一個按鈕，`getByRole('button', { name: '開單' })` 也會先對到卡片）
+- `CityPhone.vue`：手機畫面（S31）：任務、Sprint、圖例（S34，`CityLegend`）分頁，之後加了八卦板、賽車、我的車（S122、S88、S131，由 slot 提供，見下方），資料全由 `CityView` 傳進來（`tasks`、`sprint`〔進行中的，沒有是 null〕、`myPoints`、`canEdit`），emit `open(key)`、`travel(key)`、`select(key)`、`close`；檢視者的任務分頁只顯示說明（2026-11-04 起檢視者進不了城市頁，這段只是保險）；不攔按鍵（T 由 `CityView` 在 window 上聽，攔了焦點在手機按鈕上時關不掉）；點任務卡（不是按鈕，按鈕 `@click.stop`）或卡上的「標記」emit `select`，`selected` 那張黃框、按鈕變「取消標記」；卡片不要加 `role="button"`（裡面有按鈕，無障礙名稱會把整張卡念成一個按鈕，`getByRole('button', { name: '開單' })` 也會先對到卡片）
 - `mapDraw.ts`：小地圖與全螢幕地圖共用的 canvas 畫法（S34）：`makeBase(layout, dimmed)` 把街區、建築（顏色同圖例、篩選掉的變淡，地面整片當道路）畫成一張底圖（每單位 `BASE_SCALE` 像素、邊長上限 `BASE_MAX` 2048），由 `CityView` 用 `computed` 算一次給兩個地圖共用（不要各自 `makeBase`：大城一張十幾 MB，即時同步每次重載都會重畫）；`paintBase(ctx, base, view, dpr, cx, cy)` 用 `mapMatrix` 切到世界座標貼上底圖（之後可直接用世界座標畫）；`taskFrame` 黃框（世界座標）；`pulseRing`（標記那張往外擴散的圈）、`peerDot`、`selfIcon(ctx, x, y, angle, driving)`（走路箭頭、開車車子）在像素座標畫；顏色固定（雷達風，亮暗主題共用）
 - `CityMinimap.vue`：左下角小地圖（S34）：props `scene`、`layout`、`base`（共用底圖）、`tasks`（我的任務單號）、`selected`；canvas 像素大小要 `Math.round(SIZE * dpr)`（非整數縮放時不取整數每格都重建）；自己的 `requestAnimationFrame` 每格讀 `scene.mapView()`（null 就藏起來），以人為中心、跟著轉，畫範圍內的黃框、範圍外的邊緣箭頭（`toEdge`）、標記那張的擴散圈、在線的人、中間的自己；上下車時半徑在 `MAP_RADIUS_WALK`、`MAP_RADIUS_DRIVE` 之間漸變
 - `CityMap.vue`：全螢幕地圖（S34，蓋住整個城市畫面）：props 同小地圖再加 `dimmed`（篩選掉的點不到），emit `open`、`travel`、`select`、`close`；`fitView` 把城市（加外圍道路）塞滿左邊、上方固定 −z，右邊是記號說明＋`CityLegend`；點畫面用 `fromMap`＋`buildingAt` 找建築（篩選掉的點不到），跳出小卡（我的任務多「標記」）；自己的箭頭轉到 `atan2(sin h, −cos h)`；容器大小用 `ResizeObserver` 量，大小或 `layout` 變了收起小卡
@@ -206,7 +206,7 @@
 ## S122 傳聞板與手機本輪整理
 
 - `CityGossip` 為山頂紙條面板，取消 no_names 確認勾選，僅山頂可發文；載入最新頁會 emit read(id)。`CityGossipReader` 為手機唯讀文章列表，沒有 POST 或輸入區，使用 --iini-* 變數跟隨手機深淺主題。
-- `CityPhone` 每次掛載預設 home，SVG 圖示＋名稱進入任務／Sprint／圖例／八卦板／賽車，子頁可回首頁；只有提供 slot 才顯示八卦與賽車。八卦未讀只顯示紅點，不放畫面上方通知。
+- `CityPhone` 每次掛載預設 home，SVG 圖示＋名稱進入任務／Sprint／圖例／八卦板／賽車／我的車，子頁可回首頁；只有提供 slot 才顯示八卦、賽車與我的車（S131 `garage`）。八卦未讀只顯示紅點，不放畫面上方通知。
 - 實體牌 `GOSSIP_BOARDS` 三座相鄰並排；`gossipBoardSpot` 同時提供渲染與互動位置。Park Info Board 縮到 0.8 高，作者 J-Toastie、CC-BY 3.0，署名在模型 License.txt。靠近牌 1 單位且位於平台高度才按 E 開板。
 - `GossipCrowd` 的中心改為牌旁，三個小討論圈避開正前方玩家通道；角色朝向附近群眾，保留吃瓜動作。
 - `mountainLanding` 上半山（高度 >= SUMMIT_Y/2）統一到平台安全點；纜車站先回該站出口，下半山找就近路面。
