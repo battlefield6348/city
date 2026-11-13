@@ -1,6 +1,6 @@
 // 八卦山的松樹與岩石、溫泉的竹叢擺在哪（S125，從 leisureModel.ts 抽出來的純函式）：3D 照這份種模型，2D 照同一份畫像素樹（pixel/treesPixel.ts）
 import type { LeisureSite, LeisureLayout } from './leisure';
-import { CAFE, cafeLocal } from './cafe';
+import { CAFE, CAFE_D, cafeLocal } from './cafe';
 import { mountainGround, mountainRoadDistance, SUMMIT_R } from './mountain';
 import type { Point } from './walk';
 
@@ -21,7 +21,7 @@ export function mountainPlantSpots(layout: LeisureLayout): { pines: MountainPlan
     if (Math.hypot(p.x - hill.summit.x, p.z - hill.summit.z) < SUMMIT_R + 2) continue;
     // 景觀咖啡廳（S133）與山頂走過去的步道那一整條（含步道往旁邊繞的那側）不種
     const q = cafeLocal(layout.cafe, p);
-    if (q.f > -(CAFE.from + 9) && q.f < CAFE.D + 2 && Math.abs(q.s) < CAFE.W / 2 + 2) continue;
+    if (q.f > -(CAFE.from + 9) && q.f < CAFE_D + CAFE.terrace + 2 && Math.abs(q.s) < CAFE.W / 2 + 2) continue;
     if (pines.some(q => Math.hypot(q.x - p.x, q.z - p.z) < 2.6)) continue;
     const item = { ...p, y, s: 0.8 + rand() * 0.6, r: rand() * Math.PI * 2 };
     if (rand() < 0.07) rocks.push(item); else pines.push(item);

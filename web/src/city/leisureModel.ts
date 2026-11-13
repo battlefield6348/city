@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import type { LeisureLayout } from './leisure';
 import { bambooGeometry } from './vegetation';
+import { insideCafe } from './cafe';
 import { mountainPlantSpots, springBambooRing, springBambooWorld, springEntrance, type MountainPlant } from './leisurePlants';
 import { markPixelTree } from './pixel/treesPixel';
 import { SPRING, GOSSIP_BOARDS, gossipBoardSpot, leisureHeight, mountainRoadDistance, scenicLinkEdge } from './leisure';
@@ -220,7 +221,7 @@ export class LeisureModel {
   // 八卦山（S122）：地形網格跟物理同一份（mountain.ts），山路照郊區公路的畫法（subRoadModel.ts），樹與岩石用 Kenney Nature Kit
   private drawMountain() {
     const hill = this.layout.hill;
-    const { pos, index } = mountainMesh(hill);
+    const { pos, index } = mountainMesh(hill, (p) => insideCafe(this.layout.cafe, p, 0.3)); // 咖啡廳（S133）嵌進山坡：建築範圍（含兩側石牆）挖空
     const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setIndex(index);
     geo.computeVertexNormals();

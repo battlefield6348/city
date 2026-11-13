@@ -1,11 +1,12 @@
-// 景觀咖啡廳的樣子（S133，方塊拼，照使用者給的照片）：面海與兩側整面挑高落地玻璃、白色窗框（中間一道橫樑分上下兩層）、
-// 白色後牆（門口留開）與屋頂、圓球吊燈、往窗邊一階一階下去的木頭座位區、深色坐墊與小桌、中間兩階的植栽；
-// 前半段懸空，底下柱子撐到山坡。原點在後牆中間的門口地板，+z 往海（group 轉 heading）；x 是往海看的右手邊（cafe.ts 的 −s）。
+// 景觀咖啡廳的樣子（S133，方塊拼）：外觀照使用者給的「融入山坡的房子」——順著坡退下去的兩段平屋頂（屋頂種草、邊上一排綠籬）、
+// 埋進坡裡的部分是石砌擋土牆、露出來的是玻璃、後牆暖木色；面海整面挑高落地玻璃，外面石砌平台加玻璃欄杆、平台下石牆接回山坡。
+// 內裝照第一張照片：45 度一階一階往窗邊下去的木頭階梯座位（中間一條石頭小台階走道）、深色坐墊與矮桌、圓球吊燈。
+// 原點在後牆中間的門口地板，+z 往海（group 轉 heading）；x 是往海看的右手邊（cafe.ts 的 −s）。地形在整棟範圍裡挖空（leisureModel）。
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CAFE, cafeLocal, planterSpan, type Cafe } from './cafe';
+import { CAFE, CAFE_D, CAFE_LOW, cafeLocal, tierStart, type Cafe } from './cafe';
 
-const box = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+const box = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(Math.max(w, 1e-3), Math.max(h, 1e-3), Math.max(d, 1e-3)).translate(x, y, z);
 
 // 固定種子的亂數（吊燈的位置、大小每次重建都一樣）
 function seeded(seed: number) {
@@ -13,18 +14,21 @@ function seeded(seed: number) {
   return () => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0) / 2 ** 32);
 }
 
+export const CAFE_ROOF_STEP = CAFE.entry + 1.2; // 屋頂在這裡往下退一段
+export const CAFE_ROOF_LOW = 1.3; // 前段屋頂比門口高多少
+
 export function drawCafe(g: THREE.Group, c: Cafe, ground: (x: number, z: number) => number, night: boolean) {
   const root = new THREE.Group();
   root.position.set(c.origin.x, c.base, c.origin.z);
   root.rotation.y = c.heading;
   g.add(root);
   const mats = new Map<string, THREE.Material>();
-  const lambert = (color: string, extra: THREE.MeshLambertMaterialParameters = {}) => {
-    const key = color + JSON.stringify(extra);
-    let m = mats.get(key);
-    if (!m) mats.set(key, (m = new THREE.MeshLambertMaterial({ color, ...extra })));
+  const lambert = (color: string) => {
+    let m = mats.get(color);
+    if (!m) mats.set(color, (m = new THREE.MeshLambertMaterial({ color })));
     return m;
   };
+  const dim = (day: string, nite: string) => lambert(night ? nite : day);
   const add = (geo: THREE.BufferGeometry, mat: THREE.Material, shadow = true) => {
     const m = new THREE.Mesh(geo, mat);
     m.castShadow = shadow;
@@ -32,121 +36,124 @@ export function drawCafe(g: THREE.Group, c: Cafe, ground: (x: number, z: number)
     root.add(m);
     return m;
   };
-  const { D, W, H, entry, tiers, tierD, drop } = CAFE;
+  // 咖啡廳座標 (x, z) 那裡的地形比門口低多少（正的是低）
+  const below = (x: number, z: number) => c.base - ground(c.origin.x + c.f.x * z - c.s.x * x, c.origin.z + c.f.z * z - c.s.z * x);
+  const { W, entry, tiers, tierD, drop, aisle, H, terrace } = CAFE;
+  const D = CAFE_D;
   const half = W / 2;
-  const wood = lambert('#a8754a');
-  const woodLight = lambert('#c9ae8c');
-  const white = lambert('#f2f2ef');
-  const concrete = lambert('#b9b6ae');
-  const FLOOR_T = 0.6; // 地板結構多厚
-  // 地板：門口平台、一階一階、最前面靠窗的走道
-  add(box(W, FLOOR_T, entry, 0, -FLOOR_T / 2, entry / 2), woodLight);
-  for (let k = 0; k <= tiers; k++) {
-    const z0 = entry + k * tierD;
-    const z1 = k === tiers ? D : z0 + tierD;
+  const LOW = -CAFE_LOW;
+  const BOTTOM = LOW - 0.35; // 結構底
+  const wood = dim('#a8754a', '#4f3826');
+  const woodLight = dim('#c9ae8c', '#5c5040');
+  const stone = dim('#cdbfa6', '#5d574b');
+  const stoneDark = dim('#a99c84', '#4b463d');
+  const facade = dim('#8a6446', '#3e2e22');
+  const green = dim('#6f9147', '#2f4022');
+  const hedge = dim('#4f7a35', '#24361a');
+  const frame = dim('#5e5246', '#2b2620');
+  // 地板：門口平台、兩側 45 度的木頭階梯（中間留走道）、最下面那階到窗邊
+  add(box(W, -BOTTOM, entry, 0, BOTTOM / 2, entry / 2), woodLight);
+  const sideW = half - aisle;
+  for (let k = 0; k < tiers; k++) {
+    const z0 = tierStart(k);
+    const z1 = k === tiers - 1 ? D : z0 + tierD;
     const top = -(k + 1) * drop;
-    add(box(W, FLOOR_T, z1 - z0, 0, top - FLOOR_T / 2, (z0 + z1) / 2), k === tiers ? woodLight : wood);
+    for (const sx of [-1, 1]) add(box(sideW, top - BOTTOM, z1 - z0, sx * (aisle + sideW / 2), (top + BOTTOM) / 2, (z0 + z1) / 2), k === tiers - 1 ? woodLight : wood);
   }
-  // 底下：整片水泥底板，再往下到山坡的柱子（前半段懸空的地方才看得到）
-  add(box(W + 0.2, 0.15, D + 0.2, 0, -FLOOR_T - 0.075 - (tiers + 1) * drop, D / 2), concrete);
-  const under = -FLOOR_T - 0.15 - (tiers + 1) * drop;
-  for (const z of [D * 0.35, D * 0.68, D - 0.15]) for (const x of [-half + 0.15, 0, half - 0.15]) {
-    const w = { x: c.origin.x + c.f.x * z - c.s.x * x, z: c.origin.z + c.f.z * z - c.s.z * x };
-    const len = under - (ground(w.x, w.z) - c.base);
-    if (len > 0.05) add(box(0.22, len + 0.3, 0.22, x, under - len / 2 + 0.15, z), concrete);
+  // 走道：石頭小台階（每階 0.1）照斜坡一路下到最下面那階
+  const n = Math.round(CAFE_LOW / 0.1);
+  for (let i = 0; i < n; i++) {
+    const z0 = entry + (i * tiers * tierD) / n;
+    const z1 = i === n - 1 ? D : entry + ((i + 1) * tiers * tierD) / n;
+    const top = -(i + 0.5) * (CAFE_LOW / n);
+    add(box(aisle * 2, top - BOTTOM, z1 - z0, 0, (top + BOTTOM) / 2, (z0 + z1) / 2), i % 2 ? stone : stoneDark);
   }
-  // 門外台階：從山頂地面一階一階上到門口（高度照 cafe.ts 的斜坡算）
-  const rise = c.base - c.rampY;
-  const steps = Math.max(2, Math.round(rise / 0.06));
-  for (let i = 0; i < steps; i++) {
-    const top = -rise + (rise * (i + 1)) / steps;
-    const z0 = -CAFE.ramp + (CAFE.ramp * i) / steps;
-    add(box(CAFE.door + 0.3, top + rise + 0.2, CAFE.ramp - (z0 + CAFE.ramp), 0, (top - rise - 0.2) / 2, (z0 + 0) / 2), i % 2 ? woodLight : concrete);
-  }
-  // 後牆（門口留開）、門框上方、屋頂
-  const dh = 1.1; // 門高
-  add(box(half - CAFE.door / 2, H, CAFE.wall, -(half + CAFE.door / 2) / 2, H / 2, -CAFE.wall / 2), white);
-  add(box(half - CAFE.door / 2, H, CAFE.wall, (half + CAFE.door / 2) / 2, H / 2, -CAFE.wall / 2), white);
-  add(box(CAFE.door, H - dh, CAFE.wall, 0, dh + (H - dh) / 2, -CAFE.wall / 2), white);
-  add(box(W + 0.4, 0.14, D + 0.5, 0, H + 0.07, D / 2 + 0.1), white);
-  // 玻璃牆：兩側與面海，白色窗框（直的每 0.9、中間一道粗橫樑、上下框），玻璃一整片淡藍半透明
-  const frame = lambert('#f7f7f5');
+  // 窗外石砌平台、前緣玻璃欄杆與一排綠籬，平台下石牆一路接到山坡
+  add(box(W, 0.12, terrace, 0, LOW - 0.06, D + terrace / 2), stone);
   const glass = new THREE.MeshLambertMaterial({ color: '#cfe6ee', transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
-  const bottom = -(tiers + 1) * drop;
-  const span = H - bottom;
-  const glassWall = (len: number, at: (u: number) => [number, number], along: 'x' | 'z') => {
-    const geo = new THREE.PlaneGeometry(len, span);
-    if (along === 'z') geo.rotateY(Math.PI / 2);
-    const [cx, cz] = at(len / 2);
-    geo.translate(cx, bottom + span / 2, cz);
-    const m = add(geo, glass, false);
+  const pane = (w: number, h: number, x: number, y: number, z: number, alongZ: boolean) => {
+    const geo = new THREE.PlaneGeometry(w, h);
+    if (alongZ) geo.rotateY(Math.PI / 2);
+    const m = add(geo.translate(x, y, z), glass, false);
     m.renderOrder = 2;
-    for (let u = 0; u <= len + 1e-6; u += len / Math.round(len / 0.9)) {
+  };
+  pane(W, 0.32, 0, LOW + 0.16, D + terrace, false);
+  add(box(W, 0.03, 0.04, 0, LOW + 0.33, D + terrace), frame);
+  add(box(W - 0.2, 0.14, 0.18, 0, LOW + 0.07, D + terrace - 0.2), hedge);
+  let deep = 0;
+  for (let x = -half; x <= half + 1e-6; x += 1) deep = Math.max(deep, below(x, D + terrace) - CAFE_LOW);
+  if (deep > 0) add(box(W + 0.4, deep + 0.4, 0.3, 0, LOW - (deep + 0.4) / 2, D + terrace + 0.15), stone);
+  // 兩側：門口高度以下是石砌擋土牆（埋進坡裡那段），上面是玻璃；牆頂外側一排綠籬
+  const sideLen = D + terrace;
+  for (const sx of [-1, 1]) {
+    add(box(0.3, -BOTTOM, sideLen + 0.3, sx * (half + 0.15), BOTTOM / 2, sideLen / 2), stone);
+    add(box(0.22, 0.14, sideLen, sx * (half + 0.42), 0.07 - 0.02, sideLen / 2), hedge);
+  }
+  // 屋頂：後段高、前段往下退一段（中間一條高窗），都是草屋頂加木頭封邊、邊上一排綠籬
+  const roof = (z0: number, z1: number, y: number) => {
+    add(box(W + 0.6, 0.16, z1 - z0, 0, y + 0.08, (z0 + z1) / 2), facade);
+    add(box(W + 0.5, 0.05, z1 - z0 - 0.1, 0, y + 0.185, (z0 + z1) / 2), green);
+    add(box(W + 0.4, 0.12, 0.2, 0, y + 0.26, z1 - 0.15), hedge);
+  };
+  roof(-0.3, CAFE_ROOF_STEP, H);
+  roof(CAFE_ROOF_STEP, D + 0.3, CAFE_ROOF_LOW);
+  pane(W, H - CAFE_ROOF_LOW, 0, (H + CAFE_ROOF_LOW) / 2, CAFE_ROOF_STEP, false);
+  // 後牆：暖木色外牆，門口留開、上面一段
+  const dh = 1.1;
+  add(box(half - CAFE.door / 2, H, 0.12, -(half + CAFE.door / 2) / 2, H / 2, -0.06), facade);
+  add(box(half - CAFE.door / 2, H, 0.12, (half + CAFE.door / 2) / 2, H / 2, -0.06), facade);
+  add(box(CAFE.door, H - dh, 0.12, 0, dh + (H - dh) / 2, -0.06), facade);
+  // 玻璃牆與窗框：面海那面從最下面那階到前段屋頂（挑高）、兩側從門口高度到屋頂
+  const mullions = (len: number, at: (u: number) => [number, number], y0: number, y1: (u: number) => number) => {
+    const steps = Math.round(len / 0.9);
+    for (let i = 0; i <= steps; i++) {
+      const u = (len * i) / steps;
       const [x, z] = at(u);
-      add(box(0.06, span, 0.06, x, bottom + span / 2, z), frame);
-    }
-    for (const [y, t] of [[bottom + 0.03, 0.06], [1.35, 0.16], [H - 0.04, 0.08]] as const) {
-      const [x0, z0] = at(0);
-      const [x1, z1] = at(len);
-      add(box(Math.abs(x1 - x0) + 0.06, t, Math.abs(z1 - z0) + 0.06, (x0 + x1) / 2, y, (z0 + z1) / 2), frame);
+      add(box(0.05, y1(u) - y0, 0.05, x, (y0 + y1(u)) / 2, z), frame);
     }
   };
-  glassWall(W, (u) => [-half + u, D], 'x');
-  glassWall(D, (u) => [-half, u], 'z');
-  glassWall(D, (u) => [half, u], 'z');
-  // 中間兩階的植栽：木框加白石頭、幾叢細長的草
-  const p = planterSpan();
-  add(box(p.s * 2, 0.16, p.f1 - p.f0 - 0.2, 0, -2 * drop + 0.08, (p.f0 + p.f1) / 2), wood);
-  add(box(p.s * 2 - 0.06, 0.02, p.f1 - p.f0 - 0.26, 0, -2 * drop + 0.165, (p.f0 + p.f1) / 2), lambert('#e3e1da'));
-  const rand = seeded(7);
-  const tuftGeo = new THREE.ConeGeometry(0.05, 0.42, 5).translate(0, 0.21, 0);
-  const tufts = new THREE.InstancedMesh(tuftGeo, lambert(night ? '#3c4a2a' : '#7e8f4a'), 9);
-  const o = new THREE.Object3D();
-  for (let i = 0; i < 9; i++) {
-    o.position.set((rand() - 0.5) * p.s * 1.6, -2 * drop + 0.17, p.f0 + 0.2 + rand() * (p.f1 - p.f0 - 0.4));
-    o.rotation.set((rand() - 0.5) * 0.4, rand() * 6, (rand() - 0.5) * 0.4);
-    o.scale.setScalar(0.7 + rand() * 0.6);
-    o.updateMatrix();
-    tufts.setMatrixAt(i, o.matrix);
+  pane(W, CAFE_ROOF_LOW - LOW, 0, (CAFE_ROOF_LOW + LOW) / 2, D, false);
+  mullions(W, (u) => [-half + u, D], LOW, () => CAFE_ROOF_LOW);
+  add(box(W, 0.1, 0.06, 0, LOW + 1.6, D), frame); // 中間一道粗橫樑
+  for (const sx of [-1, 1]) {
+    pane(CAFE_ROOF_STEP, H, sx * half, H / 2, CAFE_ROOF_STEP / 2, true);
+    pane(D - CAFE_ROOF_STEP, CAFE_ROOF_LOW, sx * half, CAFE_ROOF_LOW / 2, (D + CAFE_ROOF_STEP) / 2, true);
+    mullions(D, (u) => [sx * half, u], 0, (u) => (u < CAFE_ROOF_STEP ? H : CAFE_ROOF_LOW));
   }
-  root.add(tufts);
-  // 坐墊（深灰扁圓）與小桌：照 cafe.seats（世界座標）換到咖啡廳座標
+  // 坐墊（深灰扁圓）與矮桌：照 cafe.seats（世界座標）換到咖啡廳座標
+  const o = new THREE.Object3D();
   const seatLocal = c.seats.map((st) => ({ ...cafeLocal(c, st), y: st.y - c.base }));
   const cushions = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.1, 0.1, 0.025, 12).translate(0, 0.0125, 0), lambert('#3b3e42'), seatLocal.length);
+  const tables = new THREE.InstancedMesh(mergeGeometries([box(0.18, 0.04, 0.16, 0, 0.1, 0), box(0.03, 0.08, 0.03, 0, 0.04, 0)])!, lambert('#2e3033'), seatLocal.length);
   seatLocal.forEach((q, i) => {
     o.position.set(-q.s, q.y, q.f);
-    o.rotation.set(0, 0, 0);
-    o.scale.setScalar(1);
     o.updateMatrix();
     cushions.setMatrixAt(i, o.matrix);
+    o.position.set(-q.s, q.y, q.f + 0.2);
+    o.updateMatrix();
+    tables.setMatrixAt(i, o.matrix);
   });
   cushions.receiveShadow = true;
-  root.add(cushions);
-  const tables = seatLocal.filter((_, i) => i % 2 === 0);
-  const tableMesh = new THREE.InstancedMesh(mergeGeometries([box(0.2, 0.05, 0.2, 0, 0.12, 0), box(0.03, 0.1, 0.03, 0, 0.05, 0)])!, lambert('#2e3033'), tables.length); // 矮桌：桌面加一根腳
-  tables.forEach((q, i) => {
-    o.position.set(-q.s - 0.3, q.y, q.f - 0.05);
-    o.updateMatrix();
-    tableMesh.setMatrixAt(i, o.matrix);
-  });
-  tableMesh.castShadow = true;
-  root.add(tableMesh);
-  // 圓球吊燈：大小、高度不一，白天微亮、晚上亮
-  const lamps = 16;
+  tables.castShadow = true;
+  root.add(cushions, tables);
+  // 圓球吊燈：大小、高度不一，從屋頂垂下來，白天微亮、晚上亮
+  const rand = seeded(7);
+  const lamps = 18;
   const globe = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshLambertMaterial({ color: '#fbf3e6', emissive: '#ffe9c8', emissiveIntensity: night ? 1 : 0.45 }), lamps);
   const cord = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.006, 0.006, 1, 4).translate(0, 0.5, 0), lambert('#d8d8d8'), lamps);
   for (let i = 0; i < lamps; i++) {
-    const r = 0.12 + rand() * 0.22;
+    const r = 0.1 + rand() * 0.18;
     const x = (rand() - 0.5) * (W - 1);
-    const z = 0.8 + rand() * (D - 1.4);
-    const y = 1.0 + rand() * (H - 1.5);
+    const z = entry + 0.3 + rand() * (D - entry - 0.6);
+    const ceil = z < CAFE_ROOF_STEP ? H : CAFE_ROOF_LOW;
+    const floor = -Math.min(CAFE_LOW, Math.max(0, Math.ceil((z - entry) / tierD)) * drop);
+    const y = floor + 0.9 + rand() * Math.max(0.1, ceil - floor - 1.3);
     o.position.set(x, y, z);
-    o.rotation.set(0, 0, 0);
     o.scale.setScalar(r);
     o.updateMatrix();
     globe.setMatrixAt(i, o.matrix);
     o.position.set(x, y + r, z);
-    o.scale.set(1, H - y - r, 1);
+    o.scale.set(1, Math.max(0.01, ceil - y - r), 1);
     o.updateMatrix();
     cord.setMatrixAt(i, o.matrix);
   }

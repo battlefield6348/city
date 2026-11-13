@@ -446,7 +446,8 @@ export function mountainGrid(m: Mountain) {
  * 畫地形用的頂點（世界座標 xyz）與三角形索引：跟 `groundAt` 同一種切法；整個三角形都是平地（山腳外圍，< 0.03）的不畫，露出郊區草地。
  * 鏡射那一側的三角形會是順時針，這裡一律排成從上面看逆時針（法線朝上）。
  */
-export function mountainMesh(m: Mountain) {
+/** hole：這些地方的三角形不畫（S133 咖啡廳嵌進山坡，地形在建築範圍裡挖空），照三角形中心判斷。 */
+export function mountainMesh(m: Mountain, hole?: (p: Point) => boolean) {
   const { cols, rows, heights } = m.design;
   const pos = new Float32Array((cols + 1) * (rows + 1) * 3);
   for (let row = 0; row <= rows; row++) for (let col = 0; col <= cols; col++) {
@@ -461,7 +462,9 @@ export function mountainMesh(m: Mountain) {
   const index: number[] = [];
   const flat = (...v: number[]) => v.every((k) => heights[k]! < 0.03);
   const tri = (a: number, b: number, c: number) => {
-    if (!flat(a, b, c)) index.push(...(ccw ? [a, b, c] : [a, c, b]));
+    if (flat(a, b, c)) return;
+    if (hole && hole({ x: (pos[a * 3]! + pos[b * 3]! + pos[c * 3]!) / 3, z: (pos[a * 3 + 2]! + pos[b * 3 + 2]! + pos[c * 3 + 2]!) / 3 })) return;
+    index.push(...(ccw ? [a, b, c] : [a, c, b]));
   };
   for (let row = 0; row < rows; row++) for (let col = 0; col < cols; col++) {
     const a = row * (cols + 1) + col, b = a + 1, c = a + cols + 1, d = c + 1;
