@@ -3,7 +3,7 @@ export interface TourStep { id?: string; target: string; title: string; text: st
 export const introductionSteps: TourStep[] = [
   { id: 'areas', route: '/guide', target: '[data-tour="main-nav"]', title: '先認識這幾個地方', text: '「工單」找工作，「看板」看進度，「Backlog」安排工作。忘記怎麼操作時，隨時回到工作指南。' },
   { id: 'board', route: '/board', target: '[data-tour="board"]', title: '看板：工作做到哪裡了？', text: '看板把工作依狀態放在不同欄，讓你知道哪些還沒開始、哪些正在做、哪些等確認。沒有工單時也沒關係，可以先認識這個頁面。' },
-  { id: 'backlog', route: '/backlog', target: '[data-tour="backlog"]', title: 'Backlog：接下來要做什麼？', text: '在這裡整理工作、安排 Sprint，也就是團隊一起工作的某段期間。團隊用 Epic 區分專案；「專案」篩選就是依這個分類找工作。跨 Sprint 拖曳會影響團隊排程；同區塊內拖曳只改自己的排列。' },
+  { id: 'backlog', route: '/backlog', target: '[data-tour="backlog"]', title: 'Backlog：接下來要做什麼？', text: '在這裡整理工作、安排 Sprint，也就是團隊一起工作的某段期間。Sprint 標題旁的進度條依已完成點數／總點數計算，不是工單張數。團隊用 Epic 區分專案；「專案」篩選就是依這個分類找工作。跨 Sprint 拖曳會影響團隊排程；同區塊內拖曳只改自己的排列。' },
   { id: 'types', route: '/guide/types', target: '[data-tour="guide-article"]', title: '先看目的，再選工單類型', text: '不用按職務選類型。點選下方類型，看看哪種比較符合你要做的事。', practice: 'types' },
   { id: 'create', route: '/issues', target: '[data-tour="create-issue"]', title: '試著寫一張工單', text: '正式建立時從「新增工單」開始。現在先在下面練習：選類型、填標題，再按練習建立。這裡不會新增真正的工單。', practice: 'create', roles: ['admin', 'member'] },
   { id: 'update', route: '/issues', target: '[data-tour="issues"]', title: '讓合作的人知道進度', text: '正式操作時，點開一張工單可改狀態與負責人、補描述及留言。現在先在下面試一次，不會改到真正的工作。', practice: 'update', roles: ['admin', 'member'] },
@@ -30,8 +30,9 @@ export const deploymentSteps: TourStep[] = [
   { id: 'deployment-project', route: '/deployments?view=list', target: '.deployment-project', title: '依專案與條件找工作', text: '未選專案時，總覽依專案分區。選定專案後可看環境對照表；每個專案的環境各自設定。也能用類型、負責人或「尚未選擇」「不需部署」縮小範圍。' },
   { id: 'deployment-environments', route: '/deployments?view=list', target: '[data-tour="deployments"]', title: '先選專案，再管理部署環境', text: '右上角綠色「管理部署環境」一直顯示；未選專案時停用，滑過會提示先選專案。選好後可在右側面板新增環境，或編輯名稱和網址；已有部署紀錄的環境不能刪除。', roles: ['admin', 'member'] },
   { id: 'deployment-batch', route: '/deployments?view=list', target: '[data-tour="deployments"]', title: '多張工單一起改環境', text: '在工單總覽勾選同一專案的工單，再按「批次改環境」。可加上／移除環境、設為／取消不需部署，一次最多 200 張。表頭只勾選這一頁，篩選看不到的勾選不會送出；成功後清除這次勾選。', roles: ['admin', 'member'] },
+  { id: 'deployment-tags', route: '/deployments?view=list', target: '[data-tour="deployments"]', title: '環境多了，也沒有不見', text: '可編輯的環境選單先顯示 5 個標籤，剩下收成 +N；點開可看全部，勾號表示已選。滑過標籤可看加入時間。檢視者的唯讀畫面會列出全部標籤。' },
   { id: 'deployment-practice', route: '/deployments?view=list', target: '[data-tour="deployments"]', title: '試著記錄完成後的結果', text: '正式操作時，在工單總覽或工單詳情選部署環境。現在先練習選測試站，再改選不需部署，看看兩者的差別；這不會修改真實工單。', practice: 'deployment', roles: ['admin', 'member'] },
-  { id: 'deployment-read-only', route: '/deployments?view=list', target: '[data-tour="deployments"]', title: '檢視部署紀錄', text: '你目前是檢視者，可以查看環境、部署勾號及不需部署紀錄。新增環境及更新紀錄需要編輯權限。', roles: ['viewer'] },
-  { id: 'deployment-matrix', route: '/deployments?view=list', target: '[aria-label="部署追蹤檢視方式"]', title: '對照表用來查，不會執行部署', text: '先選專案，再切換環境對照表。每列是工單、每欄是環境，勾號表示已有紀錄。對照表只能查看；沒有勾號也可能是尚未補紀錄。' },
+  { id: 'deployment-read-only', route: '/deployments?view=list', target: '[data-tour="deployments"]', title: '檢視部署紀錄', text: '你目前是檢視者，可以查看環境、加入時間及不需部署紀錄；沒有保存時間的舊紀錄會顯示勾號。新增環境及更新紀錄需要編輯權限。', roles: ['viewer'] },
+  { id: 'deployment-matrix', route: '/deployments?view=list', target: '[aria-label="部署追蹤檢視方式"]', title: '對照表用來查，不會執行部署', text: '先選專案，再切換環境對照表。每列是工單、每欄是環境。日期和時間表示環境加入紀錄的時間，舊紀錄沒有時間才顯示勾號；「—」是尚未記錄。「加入時間」不等於真正上線時間，對照表只能查看，不會執行部署。' },
   { id: 'deployment-guide', route: '/guide/deployment', target: '[data-tour="guide-article"]', title: '忘記時回來查這裡', text: '這篇指南說明環境設定、不需部署及篩選方式。想從開單一路看到交付，可看「自己開單，從頭做到完」；找不到工單時可看「找不到工單、改錯了、按不下去？」。' }
 ];

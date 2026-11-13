@@ -1,4 +1,5 @@
-export type OperationDemoID = 'board' | 'pickup' | 'create' | 'description' | 'progress' | 'subtasks' | 'finding' | 'sprint' | 'deployment' | 'environment-management' | 'deployment-batch' | 'drag-order' | 'drag-sprint' | 'attachments';
+import { DEMO_ENVIRONMENTS } from './demoTracking';
+export type OperationDemoID = 'sprint-progress' | 'deployment-tags' | 'board' | 'pickup' | 'create' | 'description' | 'progress' | 'subtasks' | 'finding' | 'sprint' | 'deployment' | 'environment-management' | 'deployment-batch' | 'drag-order' | 'drag-sprint' | 'attachments';
 export interface DemoStep {
   caption: string;
   screen: 'list' | 'form' | 'detail' | 'editor' | 'children' | 'board';
@@ -27,6 +28,8 @@ export interface DemoStep {
   picked?: 'parent'[];
   /** Only looking at the result: the pointer moves there without a click. */
   look?: boolean;
+  /** 游標停在標籤後顯示時間提示，不模擬點擊。 */
+  hover?: boolean;
   /** The pointer carries a file from the computer (drag upload). */
   fileDrag?: boolean;
   /** Files already in the 附件 section. */
@@ -47,9 +50,24 @@ const STATUS_MENU = { anchor: 'status', options: ['To Do', 'Idea', 'In Progress'
 const SPRINT_MENU = { anchor: 'sprint', options: ['Backlog', '本週工作（範例 Sprint）'], choice: '本週工作（範例 Sprint）' };
 const ASSIGNEE_MENU = { anchor: 'row-assignee', options: ['指派給我', '未指派', '合作夥伴（範例）'], choice: '指派給我' };
 const PROJECT_MENU = { anchor: 'project', options: ['會員服務專案', '官網改版'], choice: '會員服務專案' };
+const MANY_ENVIRONMENTS_MENU = { anchor: 'environment', options: DEMO_ENVIRONMENTS, choice: '整合站' };
 const ENVIRONMENT_MENU = { anchor: 'environment', options: ['不需部署', '測試站', '正式站'], choice: '測試站' };
 export interface OperationDemo { title: string; steps: DemoStep[] }
 export const operationDemos: Record<OperationDemoID, OperationDemo> = {
+  'sprint-progress': { title: '示範：看懂 Sprint 完成進度', steps: [
+    { screen: 'list', target: 'sprint-progress', look: true, caption: '這輪有 3 點和 2 點兩張工單，已完成 2 點，所以進度是 2 ÷ 5＝40%，不是一半的張數。' },
+    { screen: 'list', target: 'status', menu: { anchor: 'status', options: ['To Do', 'In Progress', 'In Review', 'Done'], choice: 'Done' }, caption: '另一張工作也已通過 Review 會議確認，由負責人點開狀態。' },
+    { screen: 'list', target: 'menu-choice', menu: { anchor: 'status', options: ['To Do', 'In Progress', 'In Review', 'Done'], choice: 'Done' }, caption: '選 Done。這裡只演示已確認完成的結果；不要只為了讓進度條變滿而改狀態。' },
+    { screen: 'list', target: 'sprint-progress', status: 'Done', saved: true, look: true, caption: '兩張都完成，已完成 5 點／總共 5 點，進度變成 100%。沒有總點數時不顯示進度條；完成也不等於已部署。' }
+  ] },
+  'deployment-tags': { title: '示範：看完整環境和加入時間', steps: [
+    { screen: 'list', target: 'environment', look: true, caption: '這張範例工單已有 7 個環境紀錄。可編輯的選單先顯示 5 個，其餘收成 +2；檢視者的唯讀畫面會列出全部。' },
+    { screen: 'list', target: 'environment-time', hover: true, caption: '把游標停在「測試站」標籤，查看加上時間。這是補紀錄的時間，不是部署系統回報的真正上線時間。' },
+    { screen: 'list', target: 'environment-overflow', look: true, caption: '+2 代表還有兩個已選環境，不是紀錄消失。' },
+    { screen: 'list', target: 'environment', menu: MANY_ENVIRONMENTS_MENU, caption: '點開部署環境選單。' },
+    { screen: 'list', target: 'environment-options', menu: MANY_ENVIRONMENTS_MENU, look: true, caption: '選單列出全部 7 個環境，勾號表示已選。若再點一次已選環境，才會取消它。' },
+    { screen: 'list', target: 'environment', look: true, caption: '關閉選單，紀錄保留。加選其他環境不會刷新原本的時間；取消後重新加上才會留下新時間。' }
+  ] },
   board: { title: '示範：在看板拖卡片改狀態', steps: [
     { screen: 'board', target: 'board-card', look: true, caption: '看板依狀態分欄，顯示進行中 Sprint 的工作。先找到自己的卡片。' },
     { screen: 'board', target: 'board-card', dragging: true, caption: '要開始做了：按住卡片，抓起來。' },
@@ -179,12 +197,15 @@ export const operationDemos: Record<OperationDemoID, OperationDemo> = {
     { screen: 'list', target: 'view-matrix', environment: '測試站', view: 'matrix', caption: '想一次看整個專案的部署情況，按右邊的「環境對照表」。' },
     { screen: 'list', target: 'project', environment: '測試站', view: 'matrix', menu: PROJECT_MENU, caption: '對照表一次只看一個專案，要先選專案：點開「專案（Epic）」。' },
     { screen: 'list', target: 'menu-choice', environment: '測試站', view: 'matrix', menu: PROJECT_MENU, caption: '選「會員服務專案」。' },
-    { screen: 'list', target: 'matrix-check', environment: '測試站', view: 'matrix', project: true, look: true, caption: '每一列是一張工單，每一欄是一個環境。打勾代表已記錄部署到那個環境。' },
+    { screen: 'list', target: 'matrix-time', environment: '測試站', view: 'matrix', project: true, look: true, caption: '每列是工單、每欄是環境。日期和時間表示這個環境加到工單的時間；不是實際上線時間。' },
+    { screen: 'list', target: 'matrix-legacy', environment: '測試站', view: 'matrix', project: true, look: true, caption: '舊紀錄沒保存加入時間，才會顯示勾號。它一樣表示已有紀錄。' },
+    { screen: 'list', target: 'matrix-not-required', environment: '測試站', view: 'matrix', project: true, look: true, caption: '設計稿或文件若已標示不用部署，格子會直接寫「不需部署」。' },
     { screen: 'list', target: 'matrix-empty', environment: '測試站', view: 'matrix', project: true, look: true, caption: '「—」代表還沒有紀錄，不一定是沒部署，也可能只是還沒補。對照表只能看；要記錄請回「工單總覽」選。' }
   ] }
 };
 // 一篇文章可以放多支示範，依序顯示（S118：回報進度先看看板拖卡片，再看詳情改狀態與留言）
 export const articleDemo: Partial<Record<string, OperationDemoID[]>> = {
+  planning: ['sprint-progress'],
   journey: ['create'],
   pickup: ['pickup'],
   writing: ['description'],
@@ -194,7 +215,7 @@ export const articleDemo: Partial<Record<string, OperationDemoID[]>> = {
   'sprint-assignment': ['sprint'],
   'personal-order': ['drag-order'],
   'sprint-move': ['drag-sprint'],
-  deployment: ['environment-management', 'deployment', 'deployment-batch'],
+  deployment: ['environment-management', 'deployment', 'deployment-tags', 'deployment-batch'],
   attachments: ['attachments']
 };
 

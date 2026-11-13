@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
-  NButton, NCheckbox, NTag, NCard, NForm, NFormItem, NInput, NSelect, NCollapse, NCollapseItem,
+  NButton, NCheckbox, NTag, NCard, NProgress, NForm, NFormItem, NInput, NSelect, NCollapse, NCollapseItem,
   NSpace, NEmpty, NSwitch, NRadioGroup, NRadioButton, useThemeVars
 } from 'naive-ui';
 import PageHeading from '@/components/PageHeading.vue';
@@ -19,6 +19,7 @@ import PersonLabel from '@/issues/PersonLabel.vue';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
 import WorkTable from '@/components/WorkTable.vue';
 import { operationDemos, DRAFT_FILE, PASTED_IMAGE, type OperationDemoID } from './operationDemos';
+import { DEMO_ADDED_AT, DEMO_ENVIRONMENTS, demoDeploymentRecord, demoSprintProgress } from './demoTracking';
 import { renderMarkdown } from '@/issues/markdown';
 import { attachmentMarkdown } from '@/issues/attachments';
 import { uploadingHolder } from '@/issues/useAttachmentInsert';
@@ -52,13 +53,15 @@ function statusID(label: string): IssueStatus {
 }
 // 接單（pickup）也在 Backlog：認領後把工單拖進進行中的 Sprint，跟 drag-sprint 同一套拖曳
 const dragsToSprint = computed(() => props.demo === 'drag-sprint' || props.demo === 'pickup');
-const isSprint = computed(() => props.demo === 'sprint' || dragsToSprint.value);
+const progressDemo = computed(() => props.demo === 'sprint-progress');
+const manyEnvironments = computed(() => props.demo === 'deployment-tags');
+const isSprint = computed(() => props.demo === 'sprint' || dragsToSprint.value || progressDemo.value);
 const subtask = computed(() => props.demo === 'subtasks');
 const attachDemo = computed(() => props.demo === 'attachments');
 // The dialog opens on Story (the real default) and the demo picks Story too (team advice); from a parent it is preset to Sub-task.
 const formType = computed(() => subtask.value ? 'subtask' : 'story');
 // Which real page the list screen imitates; the browser address shows the same page name.
-const deploymentDemo = computed(() => ['deployment', 'environment-management', 'deployment-batch'].includes(props.demo));
+const deploymentDemo = computed(() => ['deployment', 'deployment-tags', 'environment-management', 'deployment-batch'].includes(props.demo));
 const batchDemo = computed(() => props.demo === 'deployment-batch');
 const displayStep = computed(() => reacted.value || current.value.look ? current.value : definition.value.steps[Math.max(0, step.value - 1)]!);
 const envPanel = computed(() => displayStep.value.envPanel);
@@ -78,6 +81,7 @@ function pageOf(screen: string) { return screen === 'board' ? 'board' : screen =
 const boardCard = computed(() => statusID(current.value.status || 'To Do'));
 const BOARD_OTHERS = [{ key: '範例-003', title: '更新說明截圖', status: 'todo', person: '合作夥伴（範例）', points: 1 }, { key: '範例-002', title: '確認操作步驟', status: 'done', person: '合作夥伴（範例）', points: 2 }];
 const stageClass = computed(() => ({
+  'demo-stage--deployments': deploymentDemo.value,
   'demo-stage--modal': hasForm.value || props.demo === 'environment-management',
   'demo-stage--menu': hasMenu.value,
   'demo-stage--sprint': isSprint.value,
@@ -86,7 +90,7 @@ const stageClass = computed(() => ({
   'demo-stage--drop-before': props.demo === 'drag-order' && current.value.dragging && current.value.target === 'drag-destination'
 }));
 
-const rowTitles: Record<string, string> = { '範例-002': '確認操作步驟', '範例-003': '更新說明截圖', '範例-004': '修正付款失敗的提示' };
+const rowTitles: Record<string, string> = { '範例-005': '交付會員教學文件', '範例-002': '確認操作步驟', '範例-003': '更新說明截圖', '範例-004': '修正付款失敗的提示' };
 // 範例-001 是每個示範的主角，用示範自己的標題；其他列用固定的範例標題
 function rowTitle(key: string) { return rowTitles[key] ?? title.value; }
 const rowPoints: Record<string, number> = { '範例-001': 3, '範例-002': 2, '範例-003': 1 };
@@ -100,20 +104,20 @@ function keyTarget(key: string) {
 }
 const columns = computed(() => matrixView.value
   ? [
-      { key: 'key', title: '單號', width: '85px' },
-      { key: 'type', title: '類型', width: '74px' },
+      { key: 'key', title: '單號', width: '74px' },
+      { key: 'type', title: '類型', width: '60px' },
       { key: 'summary', title: '標題', width: 'minmax(140px, 1fr)' },
-      { key: 'assignee', title: '負責人', width: '110px' },
-      ...MATRIX_ENVIRONMENTS.map(env => ({ ...env, width: '90px', align: 'center' as const }))
+      { key: 'assignee', title: '負責人', width: '90px' },
+      ...MATRIX_ENVIRONMENTS.map(env => ({ ...env, width: '154px', align: 'center' as const }))
     ]
   : pageKind.value === 'deployments'
   ? [
       ...(batchDemo.value ? [{ key: 'pick', title: '', width: '36px' }] : []),
-      { key: 'key', title: '單號', width: '85px' },
-      { key: 'type', title: '類型', width: '74px' },
-      { key: 'summary', title: '標題', width: 'minmax(160px, 1fr)' },
-      { key: 'assignee', title: '負責人', width: '150px' },
-      { key: 'environment', title: '部署環境', width: '160px' }
+      { key: 'key', title: '單號', width: '74px' },
+      { key: 'type', title: '類型', width: '60px' },
+      { key: 'summary', title: '標題', width: 'minmax(140px, 1fr)' },
+      { key: 'assignee', title: '負責人', width: '90px' },
+      { key: 'environment', title: '部署環境', width: 'minmax(220px, 1.2fr)' }
     ]
   : [
       { key: 'key', title: '單號', width: '78px' },
@@ -141,30 +145,35 @@ const matrixView = computed(() => current.value.target === 'view-matrix' && !rea
   : current.value.view === 'matrix');
 const needsProject = computed(() => matrixView.value && !current.value.project);
 const MATRIX_ENVIRONMENTS = [{ key: 'env-test', title: '測試站' }, { key: 'env-prod', title: '正式站' }];
-// 範例-004 兩個環境都有紀錄，對照表才看得出打勾和「—」的差別
-function envChecked(key: string, env: string) {
-  return key === '範例-004' || env === 'env-test' && current.value.environment === '測試站';
-}
+// 有時間／舊紀錄／未記錄／不需部署均有獨立範例。
+function envRecord(key: string, env: string) { return demoDeploymentRecord(key, env, current.value.environment === '測試站'); }
+const selectedEnvironments = computed(() => manyEnvironments.value ? DEMO_ENVIRONMENTS : current.value.environment ? [current.value.environment] : []);
 function listRows() {
-  if (matrixView.value) return current.value.project ? ['範例-001', '範例-004'] : [];
+  if (matrixView.value) return current.value.project ? ['範例-001', '範例-004', '範例-005'] : [];
   if (batchDemo.value) return ['範例-001', '範例-004'];
   if (props.demo === 'drag-order') return current.value.reordered ? ['範例-002', '範例-001', '範例-003'] : ['範例-001', '範例-002', '範例-003'];
   const empty = props.demo === 'create' && !current.value.saved || props.demo === 'finding' && !includeDone.value;
   return empty ? [] : ['範例-001'];
 }
-const tableSections = computed(() => isSprint.value
+const tableSections = computed(() => progressDemo.value
+  ? [{ key: 'sprint', rows: [{ key: '範例-001' }, { key: '範例-002' }] }, { key: 'backlog', rows: [] }]
+  : isSprint.value
   ? [
       { key: 'sprint', rows: current.value.sprint ? [{ key: '範例-001' }] : [] },
       { key: 'backlog', rows: current.value.sprint ? [] : [{ key: '範例-001' }] }
     ]
   : [{ key: 'list', rows: listRows().map(key => ({ key })) }]);
 const totalRows = computed(() => tableSections.value.reduce((sum, section) => sum + section.rows.length, 0));
+function rowStatusFor(key: string): IssueStatus { return progressDemo.value && key === '範例-002' ? 'done' : rowStatus.value; }
+function sectionProgress(section: { key: string; rows: { key: string }[] }) {
+  return demoSprintProgress(section.rows.map(row => ({ points: rowPoint(row.key), done: rowStatusFor(row.key) === 'done' })));
+}
 function sectionStats(section: { key: string; rows: { key: string }[] }) {
   const count = section.rows.length;
-  if (pageKind.value === 'deployments') return `${count} 張 · 2 個部署環境`;
+  if (pageKind.value === 'deployments') return `${count} 張 · ${manyEnvironments.value ? 7 : 2} 個部署環境`;
   if (pageKind.value === 'issues') return `${count} 張`;
-  const points = section.rows.reduce((sum, row) => sum + (rowPoint(row.key) ?? 0), 0);
-  return `${count} 張 · ${points} 點${section.key === 'sprint' ? '／已完成 0 點' : ''}`;
+  const p = sectionProgress(section);
+  return `${count} 張 · ${p.total} 點${section.key === 'sprint' ? `／已完成 ${p.done} 點${p.percentage !== null ? `（${p.percentage}%）` : ''}` : ''}`;
 }
 // 照團隊實際寫單的段落（背景、依據、驗收條件、已確認）縮短；用一般文字、不用 Markdown 符號，不是工程師也看得懂
 const description = [
@@ -232,7 +241,7 @@ async function locate(remeasure = false) {
   const request = remeasure ? sequence : ++sequence;
   await nextTick();
   if (request !== sequence || !stage.value) return;
-  const frame = stage.value.getBoundingClientRect();
+  let frame = stage.value.getBoundingClientRect();
   if (current.value.menu) {
     const anchor = stage.value.querySelector<HTMLElement>(`[data-demo-target="${current.value.menu.anchor}"]`);
     // In the dialog the menu drops from the select itself and is as wide as it, like naive-ui's.
@@ -249,6 +258,16 @@ async function locate(remeasure = false) {
     ? stage.value.querySelector<HTMLElement>('[data-demo-table="sprint"] .table-empty')
     : stage.value.querySelector<HTMLElement>(`[data-demo-target="${current.value.target}"]`);
   if (!el) { visiblePointer.value = false; return; }
+  // 窄畫面只捲動示範內部，讓游標要看的欄位進入畫面，不把整頁撐寬。
+  if (!remeasure) {
+    const viewport = stage.value.closest<HTMLElement>('.demo-viewport');
+    if (viewport) {
+      const target = el.getBoundingClientRect(), view = viewport.getBoundingClientRect();
+      const left = target.left + Math.min(45, target.width / 2);
+      if (left < view.left + 24 || left > view.right - 24) viewport.scrollLeft += left - view.left - view.width / 2;
+      frame = stage.value.getBoundingClientRect();
+    }
+  }
   if (current.value.dragging) {
     const row = relativeTo(frame, el.closest('[role="row"]') ?? el);
     ghost.value = { x: row.left, y: row.top, width: row.width, height: row.height };
@@ -302,8 +321,8 @@ function move(delta: number) {
 function enterStep() {
   if (!current.value.dragging) ghostReady.value = false;
   clearTimeout(reactTimer);
-  reacted.value = !!current.value.look;
-  menuOpen.value = !!current.value.menu && current.value.target === 'menu-choice';
+  reacted.value = !!current.value.look && !current.value.hover;
+  menuOpen.value = !!current.value.menu && (current.value.target === 'menu-choice' || !!current.value.look);
   startTyping();
 }
 watch(step, () => { enterStep(); void locate(); });
@@ -532,11 +551,12 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
                     <strong>會員服務專案</strong>
                     <span class="demo-key">範例-100</span>
                   </template>
+                  <n-progress v-if="section.key === 'sprint' && sectionProgress(section).total" type="line" :percentage="sectionProgress(section).percentage!" :show-indicator="false" :height="6" class="demo-sprint-progress" data-demo-target="sprint-progress" :aria-label="`完成 ${sectionProgress(section).percentage}%`" />
                   <span class="demo-muted demo-section-stats">{{ sectionStats(section) }}</span>
                   <n-button v-if="section.key === 'sprint'" size="small">結束 Sprint</n-button>
                 </div>
                 <div v-if="batchDemo && pickedRows" class="demo-batch-toolbar"><span>已勾選 {{ pickedRows }} 張</span><n-button type="primary" size="small" data-demo-target="batch-action">批次改環境</n-button><n-button size="small" quaternary>取消勾選</n-button></div>
-                <work-table :columns="columns" :rows="section.rows" :min-width="pageKind === 'deployments' ? 620 : 760" :empty="isSprint ? '尚未安排工單' : '目前沒有符合的工單'" :data-demo-table="section.key">
+                <work-table :columns="columns" :rows="section.rows" :min-width="pageKind === 'deployments' ? 720 : 760" :empty="isSprint ? '尚未安排工單' : '目前沒有符合的工單'" :data-demo-table="section.key">
                   <template #header="{ column }"><span v-if="column.key === 'pick'" data-demo-target="pick-all"><n-checkbox :checked="pickedRows === 2" :indeterminate="pickedRows === 1" /></span><span v-else>{{ column.title }}</span></template>
                   <template #cell="{ column, row }">
                     <span v-if="column.key === 'pick' && row.key === '範例-001'" data-demo-target="pick-first"><n-checkbox :checked="pickedRows >= 1" /></span>
@@ -545,23 +565,30 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
                     <issue-type-tag v-else-if="column.key === 'type'" type="story" />
                     <span v-else-if="column.key === 'summary'" data-demo-target="result">{{ rowTitle(row.key) }}</span>
                     <span v-else-if="column.key === 'priority'" class="demo-trigger"><priority-tag priority="medium" /><span class="demo-muted">⌄</span></span>
-                    <span v-else-if="column.key === 'status'" class="demo-trigger"><status-tag :status="rowStatus" /><span class="demo-muted">⌄</span></span>
+                    <span v-else-if="column.key === 'status'" class="demo-trigger" data-demo-target="status"><status-tag :status="rowStatusFor(row.key)" /><span class="demo-muted">⌄</span></span>
                     <points-badge v-else-if="column.key === 'points'" :points="rowPoint(row.key)" />
                     <person-label v-else-if="column.key === 'assignee' && pageKind === 'deployments'" :person-id="null" :label="assigneeLabel" />
                     <span v-else-if="column.key === 'assignee'" class="demo-trigger" :class="fieldClass('row-assignee')" data-demo-target="row-assignee"><person-label :person-id="null" :label="assigneeLabel" /><span class="demo-muted">⌄</span></span>
                     <span v-else-if="column.key.startsWith('env-')">
-                      <span v-if="envChecked(row.key, column.key) && row.key === '範例-001'" class="demo-check" data-demo-target="matrix-check"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="m4 10 4 4 8-9" /></svg></span>
-                      <span v-else-if="envChecked(row.key, column.key)" class="demo-check"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="m4 10 4 4 8-9" /></svg></span>
+                      <span v-if="row.key === '範例-005' && column.key === 'env-test'" class="demo-muted" data-demo-target="matrix-not-required">不需部署</span>
+                      <span v-else-if="row.key === '範例-005'" class="demo-muted">不需部署</span>
+                      <span v-else-if="typeof envRecord(row.key, column.key) === 'string' && row.key === '範例-001'" class="demo-deployment-time" data-demo-target="matrix-time">{{ envRecord(row.key, column.key) }}</span>
+                      <span v-else-if="typeof envRecord(row.key, column.key) === 'string'" class="demo-deployment-time">{{ envRecord(row.key, column.key) }}</span>
+                      <span v-else-if="envRecord(row.key, column.key) === null" class="demo-check" data-demo-target="matrix-legacy"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="m4 10 4 4 8-9" /></svg></span>
                       <span v-else-if="row.key === '範例-001'" class="demo-muted" data-demo-target="matrix-empty">—</span>
                       <span v-else class="demo-muted">—</span>
                     </span>
                     <span v-else-if="column.key === 'environment' && batchDemo" data-demo-target="batch-result"><template v-if="(displayStep.batchResult ?? '正式站').includes('站')"><n-tag v-for="env in (displayStep.batchResult ?? '正式站').split('、')" :key="env" size="small">{{ env }}</n-tag></template><span v-else :style="{ color: displayStep.batchResult === '尚未選擇' ? theme.warningColor : theme.textColor3 }">{{ displayStep.batchResult }}</span></span>
                     <span v-else-if="column.key === 'environment'" class="demo-trigger" :class="fieldClass('environment')" data-demo-target="environment">
-                      <n-tag v-if="current.environment" size="small">{{ current.environment }}</n-tag>
-                      <span v-else :style="{ color: theme.warningColor }">尚未選擇</span>
+                      <template v-for="(env, i) in selectedEnvironments.slice(0, 5)" :key="env">
+                        <span v-if="i === 0" data-demo-target="environment-time"><n-tag size="small" :title="`加上於 ${DEMO_ADDED_AT}`">{{ env }}</n-tag></span>
+                        <n-tag v-else size="small" :title="`加上於 ${DEMO_ADDED_AT}`">{{ env }}</n-tag>
+                      </template>
+                      <span v-if="selectedEnvironments.length > 5" data-demo-target="environment-overflow"><n-tag size="small">+{{ selectedEnvironments.length - 5 }}</n-tag></span>
+                      <span v-if="!selectedEnvironments.length" :style="{ color: theme.warningColor }">尚未選擇</span>
                       <span class="demo-muted">⌄</span>
                     </span>
-                    <span v-else-if="column.key === 'sprint'" class="demo-trigger" :class="fieldClass('sprint')" data-demo-target="sprint">{{ current.sprint || 'Backlog' }} <span class="demo-muted">⌄</span></span>
+                    <span v-else-if="column.key === 'sprint'" class="demo-trigger" :class="fieldClass('sprint')" data-demo-target="sprint">{{ section.key === 'sprint' ? '本週工作' : 'Backlog' }} <span class="demo-muted">⌄</span></span>
                   </template>
                 </work-table>
               </template>
@@ -608,18 +635,19 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
           </div>
           <div v-if="current.menu && menuOpen" class="demo-menu" :class="{ 'demo-menu--nested': current.menu.parent }" :style="{ left: `${menuPosition.x}px`, top: `${menuPosition.y}px`, width: `${menuPosition.width}px` }">
             <div v-if="current.menu.parent" class="demo-menu-parent"><div v-for="name in ['加上環境', '移除環境', '設為不需部署', '取消不需部署']" :key="name" class="demo-menu-option" :class="{ 'demo-option-active': name === current.menu.parent }">{{ name }}<span v-if="name.endsWith('環境')"> ›</span></div></div>
-            <div class="demo-menu-choices"><div
+            <div class="demo-menu-choices" data-demo-target="environment-options"><div
               v-for="name in current.menu.options"
               :key="name"
               class="demo-menu-option"
               :class="{ 'demo-option-active': current.target === 'menu-choice' && reacted && name === current.menu.choice }"
               :data-demo-target="name === current.menu.choice ? 'menu-choice' : undefined"
             >
-              <status-tag v-if="demo === 'progress'" :status="statusID(name)" />
-              <n-tag v-else-if="current.menu.anchor === 'environment'" size="small">{{ name }}</n-tag>
+              <status-tag v-if="demo === 'progress' || progressDemo" :status="statusID(name)" />
+              <template v-else-if="current.menu.anchor === 'environment'"><n-tag size="small">{{ name }}</n-tag><span v-if="selectedEnvironments.includes(name)" class="demo-environment-selected" aria-label="已選擇">✓</span></template>
               <span v-else>{{ name }}</span>
             </div></div>
           </div>
+          <div v-if="current.hover && reacted && visiblePointer" class="demo-tag-tooltip" :style="{ left: `${pointer.x + 8}px`, top: `${pointer.y - 36}px` }">加上於 {{ DEMO_ADDED_AT }}</div>
           <!-- 看板拖曳：抓起的卡片跟著游標，原位留半透明 -->
           <div v-if="current.dragging && current.screen === 'board' && visiblePointer" class="demo-board-card demo-board-ghost" :style="{ transform: `translate(${pointer.x - 30}px, ${pointer.y - 18}px)` }">
             <div>整理會員操作說明</div>
@@ -762,4 +790,13 @@ onBeforeUnmount(() => { sequence++; stopTimer(); stopTyping(); clearTimeout(reac
 <style scoped>
 .demo-menu--nested { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .demo-menu--nested .demo-menu-choices { border-left: 1px solid var(--iini-border); padding-left: 4px; }
+</style>
+
+<style scoped>
+.demo-sprint-progress { width: 88px; flex: 0 0 88px; }
+.demo-stage--deployments { min-width: 720px; }
+.demo-stage--deployments .demo-trigger { flex-wrap: wrap; max-width: 100%; box-sizing: border-box; }
+.demo-deployment-time { white-space: nowrap; font-size: 12px; color: var(--iini-text); }
+.demo-environment-selected { margin-left: auto; opacity: .65; }
+.demo-tag-tooltip { position: absolute; z-index: 5; padding: 6px 9px; border-radius: 4px; background: var(--iini-text-strong); color: var(--iini-card); font-size: 12px; white-space: nowrap; pointer-events: none; }
 </style>

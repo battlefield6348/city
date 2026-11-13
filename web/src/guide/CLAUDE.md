@@ -3,7 +3,7 @@
 > S115 起畫面用詞：Epic（原大型工作）、Sub-task（原子任務）、類型（原票種）、驗收條件（原完成條件）、工單（原單）。下面較早段落仍用舊叫法，意思相同。
 
 - 所有文字使用繁體中文，先說用途再給短例子；讓第一次用工作管理工具的人也看得懂。團隊用大型工作區分專案，不用職務決定票種。
-- `articles.ts` 是指南文章與分類的單一來源，正文為 Markdown；`issueTypes.ts` 是六種票種短說明、問題與範例的單一來源。`search.ts` 也搜尋共用票種內容。Feature 的團隊分界尚未定案，不自創限制。
+- `articles.ts` 是指南文章與分類的單一來源，正文為 Markdown；`issueTypes.ts` 是六種票種短說明、問題與範例的單一來源。`search.ts` 也搜尋共用票種內容。Story／Task 的團隊做法沒有硬性分界；Feature 依 S115 的現行規則收一批需求再拆 Story，不自創新限制。
 - `IssueTypeHelp.vue`：新增視窗用 choice 模式，只顯示一句用途；描述編輯用 writing 模式，展開才有問題、範例與另開指南。不覆寫草稿、不加必填。
 - `tours.ts` 放步驟、路由與角色條件；`GuidedTour.vue` 通用引擎；`GuideTourHost.vue` 是 App 內的完整導覽入口。完整導覽主動開始，`tourState.ts` 協調所有導覽不重疊。
 - `GuidePracticePanel.vue` 只改 GuidedTour 每次開始新建的 practiceSession，上一／下一步保留同一張練習單；禁止業務資料寫入。檢視者沒有建立／修改練習。
@@ -46,7 +46,7 @@
 
 ## S117 部署示範的環境對照表
 
-- 步驟欄位 `view: 'matrix'`（按「環境對照表」才切換，`matrixView` 在點之前沿用上一步，同 `includeDone`）、`project`（對照表已選專案）。沒選專案時照真實頁面顯示「請先選擇 Epic（專案）」；選了之後不分區、上方寫「N 張 · 2 個部署環境」，欄位是測試站、正式站（`MATRIX_ENVIRONMENTS`），範例-004 兩欄都打勾（`envChecked`）。游標目標 `matrix-check`、`matrix-empty` 只放在範例-001 的格子上（`data-demo-target` 要寫成靜態屬性，所以用 v-if 分支）。部署頁的負責人欄跟真實總覽一樣只顯示名字、不是下拉。
+- 步驟欄位 `view: 'matrix'`（點了才切換）、`project`（已選專案）維持原規則。選專案後不分區；範例-001 測試站顯示加入時間、正式站顯示「—」；範例-004 測試站是舊紀錄勾號、正式站有時間；範例-005 顯示不需部署。固定資料在 demoTracking.ts；游標目標為 matrix-time／matrix-legacy／matrix-empty／matrix-not-required。負責人只顯示名字，不是下拉。
 
 ## S118 新人視角重整
 
@@ -63,3 +63,10 @@
 - deployment 文章依序放 `environment-management`、`deployment`、`deployment-batch` 三支示範。管理示範包含選專案、側欄、新增／編輯表單、刪除確認，最後關閉側欄回列表；文案明列 Epic 詳情的另一個入口。批次示範包含核取方塊、工具列、兩層環境選單與四種操作，送出後清除勾選。
 - `displayStep` 延後到點擊才套用畫面狀態；勾選造成工具列出現時重新定位游標，不能只靠外框 ResizeObserver。ResizeObserver 重量測不得取消新步驟的點擊計時。表單層級在側欄上方，游標在表單上方。
 - 管理權限照 `auth.canEdit`（admin／member）；檢視者只能查看。已有部署紀錄的環境不能刪。取消不需部署不會復原被清掉的環境。
+
+## 2026-11-13：部署時間、標籤與 Sprint 進度
+
+- 現行環境對照表優先顯示加入時間，只有舊紀錄沒有時間才顯示勾號；「—」是未記錄，不需部署另顯示文字。加入時間是補紀錄時間，不等於實際上線時間。S117 段落已同步現行圖格與目標。
+- deployment 文章現在有 environment-management、deployment、deployment-tags、deployment-batch 四支示範；planning 有 sprint-progress。deployment-tags 以既有 7 個紀錄示範可編輯標籤先 5 個＋2、hover 時間與完整選單；不模擬偷偷新增環境。
+- demoTracking.ts 集中固定時間／環境範例與點數進度計算；Sprint 進度按點數，2／5=40%，不是按張數。無總點數不顯示進度條。
+- hover 步驟同樣等游標移到後才反應；桌機示範完整顯示，不設 1100px 固定寬度；部署表格用彈性欄寬，窄畫面才在示範內橫向捲動並跟隨目標，不推寬整頁。實際業務寫入依然禁止。新版核對與本機驗證見 docs/designs/2026-11-13-guide-freshness-audit.md。
