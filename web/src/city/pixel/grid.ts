@@ -8,6 +8,7 @@ export const ZOOMS = [0.25, 0.5, 1, 2, 3, 4];
 // 斜俯視（3/4 視角）：高 1 單位的東西在畫面上往上（北）畫 OBLIQUE 單位，建築露出南面牆；地面不變形。
 // （往東斜、地上長影子試過，使用者看了覺得更怪：房子歪成平行四邊形、影子像污漬，已拿掉）
 export const OBLIQUE = 0.6;
+export const WALK_DEFAULT_ZOOM = 2; // 走進城市時人物放大，仍可用滾輪縮回原範圍
 export const WALK_MIN_ZOOM = 1; // 走路、開車最少 1 倍；¼、½ 只有俯瞰能用
 
 /** 縮放往上（1）或往下（−1）一級，停在 min 以上。 */

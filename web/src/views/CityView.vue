@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CityLoadingTips from '@/components/CityLoadingTips.vue';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { NButton, NDrawer, NDrawerContent, NModal, NSelect, NSpin, useMessage, type GlobalThemeOverrides } from 'naive-ui';
@@ -1227,6 +1228,7 @@ onBeforeUnmount(offChange);
               <n-button :theme-overrides="cityButtonTheme" size="small" :type="view2d ? 'default' : 'primary'" :aria-pressed="!view2d" data-testid="boot-view-3d" @click="view2d && toggleView()">3D</n-button>
               <n-button :theme-overrides="cityButtonTheme" size="small" :type="view2d ? 'primary' : 'default'" :aria-pressed="view2d" data-testid="boot-view-2d" @click="!view2d && toggleView()">2D 俯視（不易暈）</n-button>
             </div>
+            <CityLoadingTips v-if="PLAY" />
           </div>
         </transition>
       </div>

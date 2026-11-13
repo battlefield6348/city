@@ -15,7 +15,7 @@ import { grenadeLaunch, grenadePower } from './grenadeCharge';
 import { SkyBodies } from './skyBodies';
 import { hideSwapped, markSwap, showSwapped } from './pixel/highwayPixel';
 import { PixelView, type PixelCar, type PixelChar } from './pixel/PixelView';
-import { buildingAt, pixelY } from './pixel/grid';
+import { buildingAt, pixelY, WALK_DEFAULT_ZOOM } from './pixel/grid';
 import type { BakeArea } from './pixel/bake';
 import { coveredBy, fillsView } from './pixel/cover';
 import { worldGround } from './pixel/world';
@@ -3130,6 +3130,7 @@ export class CityScene {
     if (on) {
       this.pixel ??= new PixelView();
       this.pixel.resize(this.container.clientWidth, this.container.clientHeight);
+      if (this.mode === 'walk') this.pixel.zoom = Math.max(WALK_DEFAULT_ZOOM, this.pixel.zoom);
       const t = this.mode === 'walk' ? this.eye : this.controls.target;
       this.pixel.center = { x: t.x, z: t.z };
       this.rebakePixel();
@@ -3752,6 +3753,7 @@ export class CityScene {
     this.orbitPose = { position: this.camera.position.clone(), target: this.controls.target.clone() };
     this.controls.enabled = false;
     this.setMode('walk');
+    if (this.pixelOn && this.pixel) this.pixel.zoom = Math.max(WALK_DEFAULT_ZOOM, this.pixel.zoom);
     const eye = new THREE.Vector3(spot.x, this.groundAt(spot, 0) + EYE_HEIGHT, spot.z); // 落在地面那層（S39：點到橫貫線底下的街道不會站到橋面上、城裡又沒有出口）
     // 面向城市中心；落在中心附近就面向北；落在郊區平台上就面向那座聖地（S38，使用者要求）
     const plaza = this.suburbs && plazaAt(this.suburbs, spot);
