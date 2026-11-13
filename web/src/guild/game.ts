@@ -5,7 +5,7 @@ import './dom'; // 元素要先建好（見 dom.ts）
 import { T, drawCharacter, drawEmote, drawFx, drawCat, drawItem, sheet, EMOTE, spriteOf } from './art';
 import {
   W, H, COLS, ROWS, buildStatic, drawDynamic, drawTableItems, drawProp, sortedProps, findPath, walkable, nearestWalkable,
-  INTERACTABLES, SEATS, DOOR,
+  INTERACTABLES, SEATS, DOOR, STATUES, top,
 } from './world';
 import { state } from './store';
 import * as sfx from './sfx';
@@ -37,7 +37,7 @@ let cat = null;
 let dog = null;
 let mySeat = null;
 
-const hooks = { interact: () => {}, talk: () => {}, notify: null, myConnection: null, leave: null };
+const hooks = { interact: () => {}, talk: () => {}, notify: null, myConnection: null, leave: null, statue: null };
 export function setHooks(h) { Object.assign(hooks, h); }
 export function setPaused(v) { paused = v; if (v) keys.clear(); }
 
@@ -113,12 +113,12 @@ function blockedAt(x, y) {
 
 // ---------------------------------------------------------------- 自己
 
-export { spriteOf }; // 在 art.ts（world.ts 的勇者之牆畫像也要用）
+export { spriteOf }; // 在 art.ts（world.ts 的雕像也要用）
 
 // 公會裡只有自己與此刻也開著公會的人（presence.ts）。原型把所有可指派成員塞進座位當 NPC；S130 試過「沒在線的人是會自己走動的 NPC」，
 // 使用者看過後要求拿掉（2026-11-13），不要再加回來。「我的座位」固定是 SEATS[8]（站點 desk），其他椅子大家都能坐（S 坐下）。
 const onlineUsers = () => new Set([...peerActors.values()].map((a) => a.personId));
-/** 此刻在公會裡的帳號（含自己；勇者之牆用）。 */
+/** 此刻在公會裡的帳號（含自己；勇者雕像園用）。 */
 export const onlineUserIds = () => new Set([state.me?.id, ...onlineUsers()]);
 
 export function syncSelf() {
@@ -433,9 +433,28 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 window.addEventListener('blur', () => keys.clear());
 
+// 勇者雕像園（S130）：站在雕像前（台座下面那格）或旁邊 STATUE_REACH 內
+const STATUE_REACH = 22;
+const statueFront = (st) => ({ x: st.x * T + 8, y: (st.y + 1) * T + 13 });
+function nearbyStatue() {
+  if (!player) return null;
+  let best = null, bd = STATUE_REACH;
+  for (const st of STATUES) {
+    const f = statueFront(st);
+    const d = Math.hypot(f.x - player.x, f.y - player.y);
+    if (d < bd) { bd = d; best = st; }
+  }
+  return best;
+}
+function statueAt(w) {
+  return STATUES.find((st) => w.x >= st.x * T && w.x < (st.x + 1) * T && w.y >= (st.y - 1) * T && w.y < (st.y + 1) * T) || null;
+}
+
 export function interactNearby() {
   const npc = nearbyNpc();
   if (npc) { faceEachOther(npc); hooks.talk(npc); return true; }
+  const st = nearbyStatue();
+  if (st) { player.dir = 'up'; hooks.statue?.(st); return true; }
   const id = nearbyInteractable();
   if (id) { player.dir = INTERACTABLES[id].face; hooks.interact(id); return true; }
   return false;
@@ -486,6 +505,12 @@ canvas.addEventListener('click', (e) => {
   }
   const id = stationAt(w);
   if (id) { sfx.play('select'); hooks.interact(id); return; }
+  const st = statueAt(w);
+  if (st) {
+    sfx.play('select');
+    player.walkTo(st.x, st.y + 1, () => { player.dir = 'up'; hooks.statue?.(st); });
+    return;
+  }
   const [tx, ty] = toTile(w.x, w.y + 3);
   if (player.walkTo(tx, ty)) {
     sfx.play('blip');
@@ -522,7 +547,8 @@ function updateCamera(dt, snap) {
   cam.x += (tx - cam.x) * k;
   cam.y += (ty - cam.y) * k;
   cam.x = viewW >= W ? (W - viewW) / 2 : Math.max(0, Math.min(W - viewW, cam.x));
-  cam.y = viewH >= H ? (H - viewH) / 2 : Math.max(0, Math.min(H - viewH, cam.y));
+  const minY = top(); // 北邊的雕像園在負的座標
+  cam.y = viewH >= H - minY ? minY + (H - minY - viewH) / 2 : Math.max(minY, Math.min(H - viewH, cam.y));
 }
 
 const sx = (wx) => Math.round((wx - cam.x) * Z);
@@ -625,7 +651,7 @@ function render() {
   cam.y = Math.round(cam.y * Z) / Z;
   ctx.setTransform(Z, 0, 0, Z, -cam.x * Z, -cam.y * Z);
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(staticLayer, 0, 0);
+  ctx.drawImage(staticLayer, 0, top());
   drawDynamic(ctx, time, state);
 
   const hoverActor = mouse && !paused ? actorAt(mouse) : null;
@@ -700,10 +726,19 @@ function render() {
     drawBubble(sx(a.x), sy(a.y - 18 - (a.emote && time < a.emoteUntil ? 14 : 0)) - 4, a.bubble);
   }
 
+  // 雕像的名牌：附近 4 格內、或滑鼠指著的才顯示（一百多座全顯示會蓋滿畫面）
+  const hoverStatue = mouse && !paused && !hoverActor && !hoverStation ? statueAt(mouse) : null;
+  if (player) for (const st of STATUES) {
+    const f = statueFront(st);
+    if (st !== hoverStatue && Math.hypot(f.x - player.x, f.y - player.y) > 4 * T) continue;
+    drawTag(sx(st.x * T + 8), sy((st.y + 1) * T + 1), st.person.display_name, st.former ? '#c8c8b0' : '#ffffff');
+  }
+
   if (hoverActor && !hoverActor.isPet) drawTag(sx(hoverActor.x), sy(hoverActor.y - 22) - fontPx, `點擊交談`, '#3e2219', '#ffcd4b');
   if (!paused && player && !player.path.length) {
     const npc = nearbyNpc();
-    const label = npc ? `[E] 和 ${npc.name} 聊聊` : near ? `[E] ${INTERACTABLES[near].name}` : null;
+    const statue = npc ? null : nearbyStatue();
+    const label = npc ? `[E] 和 ${npc.name} 聊聊` : statue ? `[E] 看看 ${statue.person.display_name} 的雕像` : near ? `[E] ${INTERACTABLES[near].name}` : null;
     if (label && Math.floor(time * 2.2) % 2 === 0) drawTag(sx(player.x), sy(player.y + 2) + fontPx + 6, label, '#3e2219', '#ffcd4b');
   }
 
@@ -726,11 +761,11 @@ function renderMinimap() {
     if (a.isPet) continue;
     mctx.fillStyle = a.isPlayer ? '#ffcd4b' : '#ffffff';
     const sz = a.isPlayer ? 4 : 2;
-    mctx.fillRect(Math.round(a.x * s) - sz / 2, Math.round(a.y * s) - sz, sz, sz);
+    mctx.fillRect(Math.round(a.x * s) - sz / 2, Math.round((a.y - top()) * s) - sz, sz, sz);
   }
   mctx.strokeStyle = '#ffcd4b';
   mctx.lineWidth = 1;
-  mctx.strokeRect(Math.round(cam.x * s) + 0.5, Math.round(cam.y * s) + 0.5, Math.round(viewW * s), Math.round(viewH * s));
+  mctx.strokeRect(Math.round(cam.x * s) + 0.5, Math.round((cam.y - top()) * s) + 0.5, Math.round(viewW * s), Math.round(viewH * s));
 }
 
 // ---------------------------------------------------------------- loop
@@ -815,10 +850,10 @@ export function resume() {
 }
 
 export function start() {
-  staticLayer = buildStatic();
+  staticLayer = buildStatic([...state.peopleById.values()]);
   props = sortedProps();
   mini.width = W / 4;
-  mini.height = H / 4;
+  mini.height = (H - top()) / 4;
   resize();
   syncSelf();
   updateCamera(0, true);

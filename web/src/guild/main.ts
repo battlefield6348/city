@@ -9,7 +9,7 @@ import * as ui from './ui';
 import * as sfx from './sfx';
 import { onDataChange } from '@/realtime';
 import { useAuthStore } from '@/stores/auth';
-import { W, H } from './world';
+import { W, H, top } from './world';
 import { initPresence, startPresence, stopPresence, notify, myConnection } from './presence';
 import { initChat, startChat, stopChat, openInput, chatOpen } from './chat';
 
@@ -47,6 +47,24 @@ function talkTo(npc) {
     ...(review.length ? [{ label: '🔖 去驗收台看看', fn: () => go('review') }] : []),
     { label: '👋 先這樣', fn: () => game.npcEmote(npc.personId, EMOTE.smile) },
   ], npc.sprite);
+}
+
+// 勇者雕像園的雕像（S130）：誰、現在在哪；在職的可以看他的任務、開委託給他
+function lookStatue(st) {
+  sfx.play('select');
+  const p = st.person;
+  const where = ui.fameStatus(p);
+  const text = st.former
+    ? `${where}。\n藤蔓爬滿了台座——曾經一起在公會裡奮戰過的冒險者。`
+    : `${where}。\n雕像擦得亮亮的，台座上刻著他的名字。`;
+  ui.showDialog(`🗿 ${p.display_name}`, text, [
+    ...(!st.former ? [
+      { label: '📋 看他的任務', fn: () => ui.openPanel('manage', { assignee: String(p.id) }) },
+      { label: '📜 開一張委託給他', fn: () => game.touch('board', () => ui.openPanel('board', { prefill: `請 ${p.display_name} ` })) },
+    ] : []),
+    { label: '📖 看完整名冊', fn: () => go('fame') },
+    { label: '👋 先這樣', fn: () => {} },
+  ], game.spriteOf(p));
 }
 
 function go(id) {
@@ -124,7 +142,7 @@ async function boot() {
   bindHud();
   await document.fonts.load('16px Cubic11').catch(() => {});
   await Promise.all([loadAll(), preload(CHARACTERS)]);
-  game.setHooks({ interact: (id) => game.touch(id, () => ui.openPanel(id)), talk: talkTo, notify, myConnection, leave: () => exitHook() });
+  game.setHooks({ interact: (id) => game.touch(id, () => ui.openPanel(id)), talk: talkTo, notify, myConnection, leave: () => exitHook(), statue: lookStatue });
   // 在線的人（S130-4）：名字照伺服器補的帳號 id 查成員名單（不信對方送的），角色照他送的城市角色
   initPresence({
     mine: () => (state.me ? { ...game.myWire(), a: state.me.avatar ?? null } : null),
@@ -133,7 +151,7 @@ async function boot() {
     remove: game.removePeer,
     noticed: game.answerNotice,
     myUserId: () => state.me?.id ?? null,
-    bounds: () => ({ w: W, h: H, seats: game.seatCount() }),
+    bounds: () => ({ w: W, h: H, seats: game.seatCount(), minY: top() }),
   });
   initChat({
     nameOf: personName,

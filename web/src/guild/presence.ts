@@ -22,16 +22,16 @@ export const STALE_AFTER = 5000;
 
 /**
  * 驗別人送的（不可信）：不是公會訊息回 undefined；{guild: null} 是離開回 null；格式不對整則丟掉也回 undefined。
- * w、h 是地圖像素大小，seats 是椅子數。
+ * w、h 是地圖像素大小（minY 是上緣，北邊的雕像園在負的座標），seats 是椅子數。
  */
-export function parseGuild(data: unknown, w: number, h: number, seats: number): GuildWire | null | undefined {
+export function parseGuild(data: unknown, w: number, h: number, seats: number, minY = 0): GuildWire | null | undefined {
   if (!data || typeof data !== 'object' || !('guild' in data)) return undefined;
   const g = (data as { guild: unknown }).guild;
   if (g === null) return null;
   if (!g || typeof g !== 'object') return undefined;
   const { x, y, d, s, a, n } = g as Record<string, unknown>;
   if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return undefined;
-  if (x < 0 || y < 0 || x > w || y > h) return undefined;
+  if (x < 0 || y < minY || x > w || y > h) return undefined; // minY：北邊的雕像園是負的
   const seat = Number.isInteger(s) && (s as number) >= 0 && (s as number) < seats ? (s as number) : -1;
   const avatar = typeof a === 'string' && (AVATARS as readonly string[]).includes(a) ? a : null;
   const notify = Array.isArray(n) ? n.filter((id): id is number => Number.isSafeInteger(id)).slice(0, 10) : undefined;
@@ -47,7 +47,7 @@ export interface PresenceHooks {
   /** 有人開委託給自己（對方張貼時自己也在公會裡）。 */
   noticed(): void;
   myUserId(): number | null;
-  bounds(): { w: number; h: number; seats: number };
+  bounds(): { w: number; h: number; seats: number; minY: number };
 }
 
 let hooks: PresenceHooks | null = null;
@@ -57,7 +57,7 @@ let lastSent = '';
 let lastAt = 0;
 let pendingNotify: number[] = [];
 const seen = new Map<number, number>(); // 連線編號 → 最後收到的時間
-// 此刻在城市裡的人（勇者之牆的「在城市中」）：別人的城市狀態是 {m: 模式, …}，m 是 off 或連線斷了、STALE_AFTER 沒消息就不算
+// 此刻在城市裡的人（勇者雕像園的「在城市中」）：別人的城市狀態是 {m: 模式, …}，m 是 off 或連線斷了、STALE_AFTER 沒消息就不算
 const inCity = new Map<number, { user: number; at: number }>();
 
 /** 此刻在城市裡（不在公會）的帳號。遊玩模式關閉時大家不送城市狀態，這裡是空的。 */
@@ -90,8 +90,8 @@ export function initPresence(h: PresenceHooks) {
       if (m === 'off') inCity.delete(e.from);
       else inCity.set(e.from, { user: e.user, at: performance.now() });
     }
-    const { w, h: hh, seats } = h.bounds();
-    const wire = parseGuild(e.data, w, hh, seats);
+    const { w, h: hh, seats, minY } = h.bounds();
+    const wire = parseGuild(e.data, w, hh, seats, minY);
     if (wire === undefined) return;
     if (wire === null) return drop(e.from);
     seen.set(e.from, performance.now());

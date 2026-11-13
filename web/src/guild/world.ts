@@ -1,7 +1,7 @@
 // @ts-nocheck — shortcut: 原型 forInterview/iini-pixel-office 的 world.js 照原樣搬進來（S130），還沒補型別；要大改這個檔時再補
 // 公會大廳地圖：地板、牆面、家具（y 排序）、碰撞、尋路與互動點
 
-import { T, sheet, makeCanvas, drawItem, hashStr, drawCharacter, spriteOf } from './art';
+import { T, sheet, makeCanvas, drawItem, hashStr, image, charUrl, spriteOf } from './art';
 
 export const COLS = 44;
 export const ROWS = 32;
@@ -14,11 +14,16 @@ const BX0 = 3, BX1 = 40, BY0 = 3, BY1 = 23;
 const FX0 = BX0 + 1, FX1 = BX1 - 1, FY0 = BY0 + 3, FY1 = BY1 - 1;
 export const DOOR = [21, 22];
 
-const solid = Array.from({ length: ROWS }, () => new Array(COLS).fill(false));
+// 勇者雕像園（S130，使用者要求）：建築北邊的花園，照人數往北長。建築的座標不動，花園在負的列（-GY ～ -1，加上 0～2 的小廣場）；
+// 碰撞、底圖、鏡頭、小地圖都多一個上緣位移 top()（像素，負的）
+export let GY = 0;
+export const top = () => -GY * T;
+let solid = [];
 const block = (x, y, w = 1, h = 1) => {
-  for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if (solid[j]) solid[j][i] = true;
+  for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if (solid[j + GY]) solid[j + GY][i] = true;
 };
-const unblock = (x, y) => { if (solid[y]) solid[y][x] = false; };
+const unblock = (x, y) => { if (solid[y + GY]) solid[y + GY][x] = false; };
+export const BACK_DOOR = 14; // 北牆的後門（只有一格寬：兩旁是五斗櫃與木桶）
 
 // ---------------------------------------------------------------- 素材座標（單位：tile）
 
@@ -105,6 +110,7 @@ function place(name, x, y, opts = {}) {
 }
 
 export function drawProp(ctx, p) {
+  if (p.canvas) { ctx.drawImage(p.canvas, p.x * T, p.y * T); return; } // 雕像（自己畫好的 canvas）
   const img = sheet(p.sh);
   if (!img) return;
   ctx.drawImage(img, p.sx * T, p.sy * T, p.w * T, p.h * T, p.x * T, p.y * T, p.w * T, p.h * T);
@@ -118,8 +124,8 @@ export const INTERACTABLES = {
   manage: { name: '公會檔案室', spot: [34, 8], face: 'up', zone: [30, 7, 10, 3], rect: [30, 5, 10, 2], label: [34.5, 4.4] },
   sprint: { name: '作戰會議桌', spot: [32, 15], face: 'up', zone: [30, 15, 6, 2], rect: [31, 13, 3, 2], label: [32.5, 12.4] },
   pantry: { name: '酒館吧台', spot: [6, 15], face: 'up', zone: [4, 15, 5, 2], rect: [5, 13, 3, 2], label: [6.5, 12.4] },
-  // 勇者之牆（S130，使用者要求獨立的站點，放在酒館吧台右邊；大廳東側使用者覺得奇怪）
-  fame: { name: '勇者之牆', spot: [10, 15], face: 'up', zone: [9, 15, 4, 2], rect: [9, 13, 4, 2], label: [11, 12.6] },
+  // 勇者雕像園的石碑（S130）：北牆後門出去的小廣場上，E 打開完整名冊（雕像本身另外點）
+  fame: { name: '勇者雕像園', spot: [17, 2], face: 'up', zone: [15, 1, 5, 2], rect: [16, 0, 3, 1], label: [17.5, -0.6] },
   vault: { name: '榮譽寶庫', spot: [34, 21], face: 'up', zone: [31, 21, 7, 2], rect: [32, 20, 5, 1], label: [34.5, 19.2] },
 };
 
@@ -209,7 +215,7 @@ function buildFurniture() {
     const h = P[n][4];
     place(n, x, y, { solid: h >= 3 ? 2 : 1 });
   }
-  for (let x = 0; x < COLS; x += 3) place(x % 2 ? 'bush' : 'pine', x, 0, { solid: 2 });
+  for (let x = 0; x < COLS; x += 3) place(x % 2 ? 'bush' : 'pine', x, -GY, { solid: 2 }); // 花園最北邊的樹籬（原本在建築北邊）
   place('sign', 23, 24);
   for (let y = 25; y < ROWS; y += 1) {
     if (y % 2) { place(['flowerR', 'flowerW', 'flowerY'][y % 3], 19, y, { solid: 'none', flat: true }); place(['flowerY', 'flowerR', 'flowerW'][y % 3], 24, y, { solid: 'none', flat: true }); }
@@ -234,7 +240,7 @@ function region(g, name, sx, sy, w, h, x, y) {
 const GRASS_DETAIL = [[2, 11], [3, 11], [1, 12], [2, 12], [3, 12], [4, 12]];
 
 function drawGround(g) {
-  for (let y = 0; y < ROWS; y++) {
+  for (let y = -GY; y < ROWS; y++) {
     for (let x = 0; x < COLS; x++) {
       const h = hashStr(`${x},${y}`) % 100;
       if (h < 12) { const [sx, sy] = GRASS_DETAIL[h % GRASS_DETAIL.length]; tile(g, 'floor', sx, sy, x, y); }
@@ -354,25 +360,6 @@ function drawWindow(g, x, y0) {
 }
 
 // 布告欄框（便條由動態層畫）
-// 勇者之牆畫像牆（S130）：深色木框、紅絨布、金邊；畫像（大家的角色輪流）由 drawDynamic 畫
-const FAME_SLOTS = 3;
-function drawFameFrame(g) {
-  const [fx, fy, fw, fh] = INTERACTABLES.fame.rect;
-  const x = fx * T, y = fy * T, w = fw * T, h = fh * T;
-  const px = (c, a, b, ww, hh) => { g.fillStyle = c; g.fillRect(x + a, y + b, ww, hh); };
-  px('rgba(40,20,10,0.3)', 2, h - 2, w, 3); // 影子
-  px('#3e2219', 0, 0, w, h - 1);
-  px('#7a2a24', 2, 2, w - 4, h - 5);
-  px('#e0b050', 2, 2, w - 4, 1); px('#e0b050', 2, h - 4, w - 4, 1);
-  const sw = Math.floor((w - 8) / FAME_SLOTS);
-  for (let i = 0; i < FAME_SLOTS; i++) {
-    const sx = 4 + i * sw + 1;
-    px('#e0b050', sx, 5, sw - 2, h - 11);
-    px('#f2e2b8', sx + 1, 6, sw - 4, h - 13);
-  }
-  px('#e0b050', w / 2 - 3, h - 7, 6, 2); // 小名牌
-}
-
 function drawBoardFrame(g) {
   const [bx, by, bw] = INTERACTABLES.board.rect;
   const x = bx * T, y = by * T + 1, w = bw * T, h = 29;
@@ -391,26 +378,37 @@ function drawBoardFrame(g) {
 }
 
 let built = false;
-export function buildStatic() {
-  if (!built) { buildFurniture(); built = true; }
-  // 牆與外圍的碰撞
-  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+/** people：全部的人（含停用、已移除），照這份蓋雕像、決定花園多大。只在第一次打開公會時建一次（shortcut：之後新增的人要重新整理才有雕像）。 */
+export function buildStatic(people = []) {
+  if (!built) {
+    layoutStatues(people);
+    solid = Array.from({ length: ROWS + GY }, () => new Array(COLS).fill(false));
+    buildFurniture();
+    built = true;
+  }
+  // 牆與外圍的碰撞（建築北邊與花園都能走）
+  for (let y = -GY; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
     const inside = x >= FX0 && x <= FX1 && y >= FY0 && y <= FY1;
-    const outside = y > BY1 || ((x < BX0 || x > BX1) && y >= BY0 + 1);
+    const outside = y > BY1 || y < BY0 || ((x < BX0 || x > BX1) && y >= BY0 + 1);
     if (!inside && !outside) block(x, y);
   }
   for (const dx of DOOR) unblock(dx, BY1);
-  { const [fx, fy, fw, fh] = INTERACTABLES.fame.rect; block(fx, fy, fw, fh); } // 勇者之牆畫像牆擋路
-  block(0, 0, COLS, 1);
-  for (let y = 0; y < ROWS; y++) { block(0, y); block(COLS - 1, y); }
+  for (let y = BY0; y < FY0; y++) unblock(BACK_DOOR, y);
+  { const [fx, fy, fw, fh] = INTERACTABLES.fame.rect; block(fx, fy, fw, fh); } // 石碑擋路
+  for (const st of STATUES) block(st.x, st.y); // 台座擋路
+  block(0, -GY, COLS, 1);
+  for (let y = -GY; y < ROWS; y++) { block(0, y); block(COLS - 1, y); }
   block(0, ROWS - 1, COLS, 1);
 
-  const [c, g] = makeCanvas(W, H);
+  const [c, g] = makeCanvas(W, H + GY * T);
+  g.translate(0, GY * T);
   drawGround(g);
+  drawGarden(g);
+  drawStele(g);
   drawInterior(g);
   drawWalls(g);
+  drawBackDoor(g);
   drawBoardFrame(g);
-  drawFameFrame(g);
   // 掛在牆上的裝飾
   region(g, 'house', 22, 20, 1, 2, 17, 4);
   region(g, 'house', 23, 20, 1, 2, 23, 4);
@@ -486,18 +484,6 @@ export function drawDynamic(ctx, t, data) {
   ctx.fillRect(32 * T + 4 + tw * 12, 20 * T + 3, 1, 1);
 
   drawItem(ctx, 'cup', 39 * T + 8, 20 * T + 6);
-
-  // 勇者之牆畫像：所有待過的人（含已離開）照名字排，每 3 秒換下一組
-  const people = [...(data.peopleById?.values() || [])].sort((a, b) => a.display_name.localeCompare(b.display_name, 'zh-Hant'));
-  if (people.length) {
-    const [fx, fy, fw] = INTERACTABLES.fame.rect;
-    const sw = Math.floor((fw * T - 8) / FAME_SLOTS);
-    const page = Math.floor(t / 3) % Math.ceil(people.length / FAME_SLOTS);
-    for (let i = 0; i < FAME_SLOTS; i++) {
-      const p = people[page * FAME_SLOTS + i];
-      if (p) drawCharacter(ctx, spriteOf(p), 'down', 0, fx * T + 4 + i * sw + sw / 2, fy * T + 24);
-    }
-  }
 }
 
 // 座位上有人在做事時，桌上放一張攤開的卷軸
@@ -522,7 +508,7 @@ export function drawTableItems(ctx, seats) {
 // ---------------------------------------------------------------- 碰撞與尋路
 
 export function walkable(tx, ty) {
-  return tx >= 0 && ty >= 0 && tx < COLS && ty < ROWS && !solid[ty][tx];
+  return tx >= 0 && ty >= -GY && tx < COLS && ty < ROWS && !solid[ty + GY][tx];
 }
 
 export function nearestWalkable(tx, ty) {
@@ -542,7 +528,7 @@ export function findPath(sx, sy, ex, ey) {
   const end = nearestWalkable(ex, ey);
   if (!end) return null;
   [ex, ey] = end;
-  const key = (x, y) => y * COLS + x;
+  const key = (x, y) => (y + GY) * COLS + x;
   const open = [[sx, sy]];
   const came = new Map();
   const gs = new Map([[key(sx, sy), 0]]);
@@ -556,7 +542,7 @@ export function findPath(sx, sy, ex, ey) {
     if (cx === ex && cy === ey) {
       const path = [[cx, cy]];
       let k = ck;
-      while (came.has(k)) { k = came.get(k); path.unshift([k % COLS, Math.floor(k / COLS)]); }
+      while (came.has(k)) { k = came.get(k); path.unshift([k % COLS, Math.floor(k / COLS) - GY]); }
       path.shift();
       return path;
     }
@@ -576,3 +562,103 @@ export function findPath(sx, sy, ex, ey) {
   return null;
 }
 
+
+// ---------------------------------------------------------------- 勇者雕像園（S130）
+
+// 每個人一座雕像：自己的城市角色化成石像。在職的乾淨淺色、停用或已離開的暗色爬滿藤蔓；在職的排在靠後門那邊
+export const STATUES = []; // { person, x, y（台座那一格）, former }
+const STATUE_COLS = [2, 5, 8, 11, 20, 23, 26, 29, 32, 35, 38, 41]; // 中間 12～19 留給後門小徑與石碑（石碑不能擋在雕像前面）
+const STATUE_ROW_GAP = 3;
+
+function layoutStatues(people) {
+  const rank = (p) => (p.removed ? 2 : p.active ? 0 : 1);
+  const list = [...people].sort((a, b) => rank(a) - rank(b) || a.display_name.localeCompare(b.display_name, 'zh-Hant'));
+  const rows = Math.max(1, Math.ceil(list.length / STATUE_COLS.length));
+  GY = rows * STATUE_ROW_GAP + 2; // 最北兩列是樹籬
+  STATUES.length = 0;
+  list.forEach((p, i) => {
+    const x = STATUE_COLS[i % STATUE_COLS.length], y = -1 - STATUE_ROW_GAP * Math.floor(i / STATUE_COLS.length);
+    const former = p.removed || !p.active;
+    STATUES.push({ person: p, x, y, former });
+    PROPS.push({ canvas: statueCanvas(p, former), x, y: y - 1, w: 1, h: 2, baseY: (y + 1) * T });
+  });
+}
+
+// 石像：角色的第一格（朝下站著）照亮度換成石頭色，下面一座台座；停用、已離開的再爬上藤蔓、長青苔
+const mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+function statueCanvas(p, former) {
+  const [c, g] = makeCanvas(T, T * 2);
+  const dark = hex(former ? '#4a4c42' : '#8c897e'), light = hex(former ? '#9b9a88' : '#ece6d6');
+  // 台座
+  g.fillStyle = former ? '#5d5a4e' : '#a29c8c'; g.fillRect(1, 22, 14, 10);
+  g.fillStyle = former ? '#77735f' : '#cfc8b6'; g.fillRect(1, 22, 14, 2);
+  g.fillStyle = former ? '#3f3d34' : '#7d786b'; g.fillRect(1, 30, 14, 2);
+  g.fillStyle = former ? '#6b6756' : '#bbb4a2'; g.fillRect(4, 26, 8, 2); // 名牌
+  // 人像
+  const img = image(charUrl(spriteOf(p)));
+  if (img) {
+    g.drawImage(img, 0, 0, 16, 16, 0, 7, 16, 16);
+    const d = g.getImageData(0, 7, 16, 16);
+    for (let i = 0; i < d.data.length; i += 4) {
+      if (!d.data[i + 3]) continue;
+      const l = (0.3 * d.data[i] + 0.59 * d.data[i + 1] + 0.11 * d.data[i + 2]) / 255;
+      const [r, gg, b] = mix(dark, light, Math.min(1, l * 1.25));
+      d.data[i] = r; d.data[i + 1] = gg; d.data[i + 2] = b; d.data[i + 3] = 255;
+    }
+    g.putImageData(d, 0, 7);
+  }
+  if (!former) return c;
+  // 藤蔓：從台座兩側往上爬（照帳號 id 固定，每次看起來一樣）、青苔與葉子
+  let seed = hashStr(`vine${p.id}`);
+  const rnd = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296);
+  const px = (col, x, y) => { g.fillStyle = col; g.fillRect(x, y, 1, 1); };
+  for (const side of [0, 1]) {
+    let x = side ? 12 + Math.floor(rnd() * 2) : 2 + Math.floor(rnd() * 2);
+    const topY = 6 + Math.floor(rnd() * 8);
+    for (let y = 31; y >= topY; y--) {
+      if (rnd() < 0.35) x = Math.max(1, Math.min(14, x + (rnd() < 0.5 ? -1 : 1)));
+      px('#2f5a24', x, y);
+      if (rnd() < 0.3) px(rnd() < 0.5 ? '#5fa040' : '#7cc050', x + (rnd() < 0.5 ? -1 : 1), y);
+    }
+  }
+  for (let i = 0; i < 14; i++) px(['#3f7d2e', '#5fa040', '#2f5a24'][i % 3], 1 + Math.floor(rnd() * 14), 20 + Math.floor(rnd() * 12)); // 台座上的青苔
+  for (let i = 0; i < 6; i++) px('#6fb848', 3 + Math.floor(rnd() * 10), 8 + Math.floor(rnd() * 12)); // 身上的葉子
+  return c;
+}
+
+// 花園地面：後門出去的石板小徑一路往北、小廣場、花叢
+function drawGarden(g) {
+  for (let y = -GY + 2; y < BY0; y++) {
+    tile(g, 'floor', 0, 8, BACK_DOOR - 1, y);
+    tile(g, 'floor', 2, 8, BACK_DOOR, y);
+  }
+  for (let y = -GY + 2; y < 0; y++) for (let x = 1; x < COLS - 1; x++) {
+    if (x >= BACK_DOOR - 1 && x <= BACK_DOOR + 2) continue;
+    if (STATUES.some((st) => st.x === x && (st.y === y || st.y - 1 === y))) continue;
+    const h = hashStr(`gf${x},${y}`) % 100;
+    if (h < 7) region(g, 'nature', [1, 3, 6][h % 3], 11, 1, 1, x, y); // 小花
+  }
+}
+
+// 石碑（站點 fame）：刻著「勇者雕像園」的灰石板，E 打開完整名冊
+function drawStele(g) {
+  const [sx, sy, sw] = INTERACTABLES.fame.rect;
+  const x = sx * T, y = sy * T, w = sw * T;
+  g.fillStyle = 'rgba(40,20,10,0.3)'; g.fillRect(x + 2, y + 13, w, 4);
+  g.fillStyle = '#5d5a4e'; g.fillRect(x, y - 6, w, 20);
+  g.fillStyle = '#a29c8c'; g.fillRect(x + 2, y - 4, w - 4, 16);
+  g.fillStyle = '#cfc8b6'; g.fillRect(x + 2, y - 4, w - 4, 2);
+  g.fillStyle = '#6b6756';
+  for (let r = 0; r < 4; r++) g.fillRect(x + 6, y + 1 + r * 3, w - 12 - (r % 2) * 6, 1); // 刻字
+}
+
+// 北牆後門：牆上開一格、門框
+function drawBackDoor(g) {
+  for (let y = BY0; y < FY0; y++) tile(g, 'ifloor', 1, 13, BACK_DOOR, y);
+  g.fillStyle = '#3e2219';
+  g.fillRect(BACK_DOOR * T - 2, BY0 * T, 2, (FY0 - BY0) * T);
+  g.fillRect((BACK_DOOR + 1) * T, BY0 * T, 2, (FY0 - BY0) * T);
+  g.fillStyle = '#a8673d';
+  g.fillRect(BACK_DOOR * T - 2, BY0 * T, T + 4, 2);
+}

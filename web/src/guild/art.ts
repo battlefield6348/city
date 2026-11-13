@@ -65,7 +65,7 @@ export function image(url) {
 }
 
 export const sheet = (name) => image(SHEETS[name]);
-const charUrl = (name) => `${A}/Actor/Characters/${name}/SpriteSheet.png`;
+export const charUrl = (name) => `${A}/Actor/Characters/${name}/SpriteSheet.png`;
 export const faceUrl = (name) => `${A}/Actor/Characters/${name}/Faceset.png`;
 export const emoteUrl = (n) => `${A}/Ui/Emote/emote${n}.png`;
 

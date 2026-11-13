@@ -793,14 +793,22 @@ BUILDERS.pantry = async () => {
   load();
 };
 
-// 勇者之牆（S130，使用者要求，獨立站點 fame：酒館吧台右邊的畫像牆）：所有待過這個系統的人，含停用、已移除（離職、帳號關閉）的，看得到以前有哪些夥伴。
+// 勇者雕像園的名冊（S130，使用者要求，站點 fame：北牆後門出去、雕像園入口的石碑）：所有待過這個系統的人，含停用、已移除（離職、帳號關閉）的，看得到以前有哪些夥伴。
 // 資料是 /people（本來就含停用與移除的帳號，舊單才顯示得出名字）；頭像照他的城市角色（spriteOf）。
 const FAME_TAG = { here: ['⚔ 在公會裡', '#3c6e34'], city: ['🏙 在城市中', '#2f6a8a'], active: ['在職', '#5a6a8a'], inactive: ['已停用', '#8a6a4a'], removed: ['已離開', '#7a2a24'] };
 BUILDERS.fame = () => {
-  panel.innerHTML = head('🛡 勇者之牆', '所有待過公會的冒險者，包含已經離開的夥伴') + '<div class="fame-wall scroll" id="g-fame" data-testid="guild-fame"></div>';
+  panel.innerHTML = head('🗿 勇者雕像園', '所有待過公會的冒險者，包含已經離開的夥伴；花園裡每個人都有一座雕像') + '<div class="fame-wall scroll" id="g-fame" data-testid="guild-fame"></div>';
   renderFame();
   sfx.play('chest');
 };
+
+/** 這個人現在的狀態文字（雕像的對話框用）。 */
+export function fameStatus(p) {
+  const here = game.onlineUserIds(), city = cityUserIds();
+  if (here.has(p.id)) return '⚔ 正在公會裡';
+  if (city.has(p.id)) return '🏙 正在城市中';
+  return p.removed ? '已離開公會' : p.active ? '在職' : '帳號已停用';
+}
 
 function renderFame() {
   const box = $('#g-fame');
@@ -810,7 +818,7 @@ function renderFame() {
   const kind = (p) => ['here', 'city', 'active', 'inactive', 'removed'][rank(p)];
   const all = [...state.peopleById.values()].sort((a, b) => rank(a) - rank(b) || a.display_name.localeCompare(b.display_name, 'zh-Hant'));
   const former = all.filter((p) => p.removed || !p.active).length;
-  box.innerHTML = `<div class="fame-title">🛡 勇者之牆 · ${all.length} 位冒險者${former ? `（其中 ${former} 位已離開或停用）` : ''}</div>
+  box.innerHTML = `<div class="fame-title">🗿 勇者名冊 · ${all.length} 位冒險者${former ? `（其中 ${former} 位已離開或停用）` : ''}</div>
     <div class="fame-grid">${all.map((p) => `
       <div class="fame-card ${p.removed || !p.active ? 'former' : ''}">
         <canvas width="38" height="38" data-fame="${p.id}"></canvas>
@@ -833,7 +841,7 @@ BUILDERS.help = () => {
     <p>🍺 <kbd>4</kbd> 酒館：匿名留言板。</p>
     <p>💬 <kbd>Enter</kbd> 聊天（跟城市聊天同一個頻道，城市裡的人也看得到），Enter 送出、Esc 取消。</p>
     <p>🚪 離開：<kbd>Esc</kbd>、右上角🚪，或從大門沿小徑一直往下走出公會。</p>
-    <p>🏅 <kbd>8</kbd> 勇者之牆（酒館吧台右邊的畫像牆）：所有待過公會的冒險者，包含已經離開的夥伴。</p>
+    <p>🗿 <kbd>8</kbd> 勇者雕像園（從大廳北牆的後門出去）：每個待過公會的人都有一座自己角色的石像，在職的乾乾淨淨、已經離開的爬滿藤蔓；點雕像或站在前面按 <kbd>E</kbd> 看是誰，入口的石碑是完整名冊。</p>
     <p>💬 公會裡的人都是此刻也開著公會的同事：點他可以聊聊、看他的任務、開委託給他。布告欄上的便條就是待辦委託。</p>
     <p>🪑 站在空椅子旁按 <kbd>S</kbd> 坐下，坐著再按 <kbd>S</kbd> 站起來（一張椅子只能坐一個人）。</p>
     <p>🔒 所有操作都是用你自己的帳號與權限；刪單等管理動作請到網站的工單頁操作。</p>
