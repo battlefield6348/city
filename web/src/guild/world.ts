@@ -118,8 +118,8 @@ export const INTERACTABLES = {
   manage: { name: '公會檔案室', spot: [34, 8], face: 'up', zone: [30, 7, 10, 3], rect: [30, 5, 10, 2], label: [34.5, 4.4] },
   sprint: { name: '作戰會議桌', spot: [32, 15], face: 'up', zone: [30, 15, 6, 2], rect: [31, 13, 3, 2], label: [32.5, 12.4] },
   pantry: { name: '酒館吧台', spot: [6, 15], face: 'up', zone: [4, 15, 5, 2], rect: [5, 13, 3, 2], label: [6.5, 12.4] },
-  // 名人堂（S130，使用者要求獨立的站點、放在冒險者大廳裡）：長桌區東側、作戰會議桌旁的畫像牆
-  fame: { name: '名人堂', spot: [28, 15], face: 'up', zone: [27, 15, 3, 1], rect: [27, 13, 4, 2], label: [29, 12.4] },
+  // 名人堂（S130，使用者要求獨立的站點，放在酒館吧台右邊；大廳東側使用者覺得奇怪）
+  fame: { name: '名人堂', spot: [10, 15], face: 'up', zone: [9, 15, 4, 2], rect: [9, 13, 4, 2], label: [11, 12.6] },
   vault: { name: '榮譽寶庫', spot: [34, 21], face: 'up', zone: [31, 21, 7, 2], rect: [32, 20, 5, 1], label: [34.5, 19.2] },
 };
 
