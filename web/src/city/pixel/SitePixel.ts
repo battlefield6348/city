@@ -7,7 +7,7 @@ import type { Point } from '../walk';
 import { OBLIQUE, PX } from './grid';
 import { nightTone, pixelTexture, SEE_THROUGH, sortOrder } from './PixelView';
 import { ART_KINDS, siteArt, type ArtKind, type Glow, type SiteArt } from './siteModels';
-import { dirOf, opaqueAt, raster, type Raster, type Shape } from './siteRaster';
+import { depthOf, skewOf, dirOf, opaqueAt, raster, type Raster, type Shape } from './siteRaster';
 
 const PIXEL_SITE = 'pixelSite';
 /** 標成「2D 有像素版本」的 3D 聖地模型（renderPixel 畫底層時藏起來）。 */
@@ -108,7 +108,8 @@ export class SitePixel {
   private glow(site: Plaza, g: Glow, w: number, h: number, order: number | null) {
     const at = siteToWorld(site, g);
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h).rotateX(-Math.PI / 2), this.material({ color: g.color }));
-    mesh.position.set(at.x, site.y + 0.1, at.z - OBLIQUE * g.y);
+    const dir = dirOf(site.rotY);
+    mesh.position.set(at.x - skewOf(dir) * g.y, site.y + 0.1, at.z - depthOf(dir) * g.y);
     mesh.renderOrder = order ?? sortOrder(at.z) + 1; // 沒指定就照自己的位置排（燈架上的燈跟燈架同一排）
     mesh.visible = false;
     this.root.add(mesh);

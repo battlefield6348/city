@@ -1,3 +1,14 @@
+import { melonCanvas } from './crowdArt';
+import { PixelScars } from './scorchPixel';
+import { PixelKaiju } from './PixelKaiju';
+import { stationScenery, gondolaScenery } from './transitScenery';
+import type { Gondola } from '../gondola';
+import { PixelMovers } from './moverPixel';
+import { ScenerySprites } from './scenerySprites';
+import { baseScenery, campusScenery, leisureScenery, trackScenery } from './worldScenery';
+import { PixelRoads } from './roadPixel';
+import type { Suburbs } from '../suburbs';
+import type { LeisureLayout } from '../leisure';
 import { mikoSheet } from './mikoSprite';
 import { ShrinePixel } from './ShrinePixel';
 import { AirportPixel } from './airportPixel';
@@ -12,7 +23,7 @@ import { CHUNK, chunkHasContent, chunksIn, paintChunk, type WorldGround } from '
 import type { Highway } from '../highway';
 import type { Rail } from '../rail';
 import { HighwayPixel } from './highwayPixel';
-import { OBLIQUE, PX, SHEET, WALK_MIN_ZOOM, ZOOMS, buildingBox, carSprite, charTile, facing, shown, snap, snapHeading, stepZoom, type Facing } from './grid';
+import { OBLIQUE, PX, SHEET, WALK_DEFAULT_ZOOM, WALK_MIN_ZOOM, ZOOMS, buildingBox, carSprite, charTile, facing, shown, snap, snapHeading, stepZoom, type Facing } from './grid';
 
 export const SHEET_URL = '/sprites/kenney-rpg-urban/tilemap_packed.png';
 const FOLLOW_TAU = 0.03; // 鏡頭跟人的平滑（秒）：約 0.1 秒內追上，不會拖著跑
@@ -28,7 +39,7 @@ const WORLD_IDLE = 120; // 幾格沒用到才可以丟
 const WORLD_ORDER = -1; // 城外地面在城市地面（0）底下
 
 /** 2D 要畫的一個人：自己是 −1。y 是畫的腳下高度（CityScene.pixelY：地形照實、高出的壓縮）；shade 是在高架底下。 */
-export interface PixelChar { id: number; x: number; y?: number; z: number; avatar: Avatar | null; char?: number; shade?: boolean; miko?: boolean; npc?: keyof typeof NPC_PALETTES; heading?: number } // char：直接指定第幾個像素人物（警察）
+export interface PixelChar { id: number | string; x: number; y?: number; z: number; avatar: Avatar | null; char?: number; shade?: boolean; miko?: boolean; npc?: keyof typeof NPC_PALETTES; heading?: number; melon?: boolean; down?: boolean } // char：直接指定第幾個像素人物（警察）
 
 /** 2D 要畫的一台車（第 2 段）：車流、自己開的、別人開的、警車。heading 同 3D（0 朝 +z）。 */
 export interface PixelCar { id: string; x: number; y?: number; z: number; heading: number; variant: number; kind: 'car' | 'moto' | 'police'; burnt?: boolean; shade?: boolean; occupied?: boolean }
@@ -38,7 +49,7 @@ export interface PixelCar { id: string; x: number; y?: number; z: number; headin
 const CAR_SIZE = { car: [0.75, 1.5], police: [0.75, 1.5], moto: [0.8, 1.6] } as const;
 const POLICE_BLINK = 4; // 警燈每秒換色幾次
 
-interface CharView { mesh: THREE.Mesh; ghost: THREE.Mesh; tex: THREE.Texture; face: Facing; last: { x: number; z: number }; walkT: number }
+interface CharView { mesh: THREE.Mesh; ghost: THREE.Mesh; tex: THREE.Texture; face: Facing; last: { x: number; z: number }; walkT: number; prop?: THREE.Mesh }
 type Slot = 'ground' | 'glow';
 
 /** 像素圖的貼圖（不糊、不做 mipmap、sRGB）；機場、聖地、山的像素圖也用。 */
@@ -79,15 +90,39 @@ const GHOST_ORDER = 3_000_000; // 剪影畫在所有建築上面
 /** 俯視 2D 像素城市（S125）：自己的 scene 與正交鏡頭，畫面上方永遠是北（−z），斜俯視（高的東西往北畫）。 */
 export class PixelView {
   readonly scene = new THREE.Scene(); // 地面、樹、光暈（畫在 3D 世界上面、高架下面）
+  readonly world = new THREE.Scene();
   readonly actors = new THREE.Scene(); // 建築、車、人、影子、懸停框（畫在高架上面）
+  readonly movers = new PixelMovers(this.actors);
+  readonly kaiju = new PixelKaiju(this.actors);
+  readonly scars = new PixelScars();
+  readonly scenery = new ScenerySprites(this.actors, this.world);
+  readonly suburbRoads = new PixelRoads();
+  readonly transit = new ScenerySprites(this.actors);
+  private transitRails: Rail[] = [];
+  private transitGondola: Gondola | null = null;
+  syncTransit(rails: Rail[], gondola: Gondola | null) {
+    if (gondola === this.transitGondola && rails.length === this.transitRails.length && rails.every((r,i)=>r===this.transitRails[i])) return;
+    this.transitRails = [...rails]; this.transitGondola = gondola;
+    this.transit.build([...stationScenery(rails), ...(gondola ? gondolaScenery(gondola) : [])], ['rail', 'gondola']);
+  }
+  private sceneryOf: Suburbs | null = null;
+  private leisureOf: LeisureLayout | null = null;
+  syncScenery(s: Suburbs | null, l: LeisureLayout | null) {
+    if (s === this.sceneryOf && l === this.leisureOf) return;
+    this.sceneryOf = s; this.leisureOf = l;
+    this.scenery.build([...(s?.base ? baseScenery(s.base) : []), ...(s ? campusScenery(s) : []), ...(s ? trackScenery(s) : []), ...(l ? leisureScenery(l) : [])], ['base', 'campus', 'tracks', 'leisure']);
+    this.suburbRoads.sync(s);
+  }
   readonly shrine = new ShrinePixel(this.actors);
   readonly sites = new SitePixel(this.actors); // 媽祖廟、山寺、教堂、金字塔
-  readonly world = new THREE.Scene(); // 城外地面（world.ts，一塊一塊烤）：最先畫，底層 3D 的建築、山、樹畫在它上面
   readonly highway = new HighwayPixel(); // 高架、匝道、軌道與橋墩（highway.scene，畫在地面與人車之間）
   readonly airport = new AirportPixel(this.actors, this.world); // 機場建物（actors）與地面標線（world）
   // 鏡頭擺在很高的地方：飛機、直升機飛得高也還在鏡頭下面
   readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, CAM_HEIGHT * 2);
-  zoom = 1;
+  zoom = 0.5;
+  private walkingView = false;
+  private overviewZoom = 0.5;
+  private walkingZoom = WALK_DEFAULT_ZOOM;
   center = { x: 0, z: 0 };
   private size = { w: 1, h: 1 };
   private sheet: HTMLImageElement | null = null;
@@ -106,7 +141,9 @@ export class PixelView {
   private atlas: THREE.Texture | null = null;
   private buildings = new Map<string, THREE.Mesh>();
   private dimmed = new Set<string>();
-  private chars = new Map<number, CharView>();
+  private melonTexture: THREE.Texture | null = null;
+  get charactersReady() { return !!this.sheet; }
+  private chars = new Map<number | string, CharView>();
   private cars = new Map<string, { mesh: THREE.Mesh; ghost: THREE.Mesh; tex: THREE.Texture; sprite: number }>();
   private shadows: THREE.Mesh[] = [];
   private shadowGeo = new THREE.CircleGeometry(0.5, 12).rotateX(-Math.PI / 2);
@@ -297,7 +334,16 @@ export class PixelView {
   /** 螢幕座標（相對畫面左上角，CSS 像素）換世界地面座標（y = 0，斜俯視不影響地面）。 */
   toWorld(sx: number, sy: number) {
     const k = PX * this.zoom;
-    return { x: this.center.x + (sx - this.size.w / 2) / k, z: this.center.z + (sy - this.size.h / 2) / k };
+    return { x: snap(this.center.x, this.zoom) + (sx - this.size.w / 2) / k, z: snap(this.center.z, this.zoom) + (sy - this.size.h / 2) / k };
+  }
+
+  /** 俯瞰與步行各記一份縮放；泡湯近景也不會把俯瞰視角帶近。 */
+  setWalking(walking: boolean) {
+    if (walking === this.walkingView) return;
+    if (this.walkingView) this.walkingZoom = this.zoom;
+    else this.overviewZoom = this.zoom;
+    this.walkingView = walking;
+    this.zoom = walking ? this.walkingZoom : this.overviewZoom;
   }
 
   pan(dx: number, dy: number) {
@@ -307,6 +353,7 @@ export class PixelView {
   }
 
   zoomBy(dir: 1 | -1, walking: boolean) {
+    this.setWalking(walking);
     this.zoom = stepZoom(this.zoom, dir, walking ? WALK_MIN_ZOOM : ZOOMS[0]);
   }
 
@@ -354,7 +401,7 @@ export class PixelView {
 
   // 被建築擋住時在建築上面畫一層半透明的同一張圖（剪影），不然整個人不見（使用者回報）
   private placeGhost(ghost: THREE.Mesh, body: THREE.Mesh, p: { x: number; z: number }, z: number) {
-    ghost.visible = this.covering(p, z).length > 0 || this.shrine.covers({x:p.x,z}) || this.airport.covers(p, z) || this.sites.covers(p, z);
+    ghost.visible = this.covering(p, z).length > 0 || this.shrine.covers({x:p.x,z}) || this.airport.covers(p, z) || this.sites.covers(p, z) || this.scenery.covers(p,z) || this.transit.covers(p,z);
     if (!ghost.visible) return;
     ghost.position.copy(body.position);
     ghost.rotation.copy(body.rotation);
@@ -428,7 +475,8 @@ export class PixelView {
     }
   }
 
-  private dropCar(v: { mesh: THREE.Mesh; ghost: THREE.Mesh }) {
+  private dropCar(v: { mesh: THREE.Mesh; ghost: THREE.Mesh; prop?: THREE.Mesh }) {
+    if (v.prop) dropMesh(v.prop, true);
     dropMesh(v.ghost, true);
     dropMesh(v.mesh);
   }
@@ -438,7 +486,7 @@ export class PixelView {
 
   private drawChars(dt: number, list: PixelChar[], tone: number) {
     const sheet = this.sheet!;
-    const seen = new Set<number>();
+    const seen = new Set<number | string>();
     for (const c of list) {
       seen.add(c.id);
       let v = this.chars.get(c.id);
@@ -464,9 +512,21 @@ export class PixelView {
         const u = (tile % SHEET.cols) * tw;
         v.tex.repeat.set(flip ? -tw : tw, SHEET.tile / sheet.height);
         v.tex.offset.set(flip ? u + tw : u, 1 - ((Math.floor(tile / SHEET.cols) + 1) * SHEET.tile) / sheet.height);
-      v.mesh.position.set(c.x, (c.y ?? 0) + 0.05, c.z - 0.5); // 腳踩在人的位置：圖往北（畫面上方）挪半格；y 已經是畫的高度
+      v.mesh.rotation.y = c.down ? Math.PI / 2 : 0;
+      v.mesh.position.set(c.x, (c.y ?? 0) + 0.05, c.z - (c.down ? 0.1 : 0.5)); // 腳踩在人的位置：圖往北（畫面上方）挪半格；y 已經是畫的高度
       v.mesh.renderOrder = sortOrder(c.z);
       (v.mesh.material as THREE.MeshBasicMaterial).color.setScalar((c.shade ? SHADE : 1) * tone);
+      if (c.melon && !v.prop) {
+        v.prop = flat(0, this.melonTexture ??= pixelTexture(melonCanvas()), { alphaTest: 0.5 });
+        v.prop.scale.set(7 / PX, 1, 6 / PX); this.actors.add(v.prop);
+      }
+      if (v.prop) {
+        v.prop.visible = !!c.melon && !c.down;
+        const bite = Math.floor(performance.now() / 700 + String(c.id).length) % 4 === 0;
+        v.prop.position.set(c.x + (v.face === 'left' ? -0.3 : 0.3), (c.y ?? 0) + 0.05, c.z - (bite ? 0.77 : 0.52));
+        v.prop.renderOrder = v.mesh.renderOrder + 0.1;
+        tintNight(v.prop.material as THREE.MeshBasicMaterial, tone);
+      }
       this.placeGhost(v.ghost, v.mesh, shown({ x: c.x, z: c.z - 0.4 }, c.y ?? 0), c.z); // 看身體中間那一點
     }
     for (const [id, v] of this.chars) {
@@ -478,10 +538,17 @@ export class PixelView {
 
   dispose() {
     this.bakeSeq++;
+    this.melonTexture?.dispose();
     this.highway.dispose();
     this.shrine.dispose();
     this.airport.dispose();
     this.sites.dispose();
+    this.scenery.dispose();
+    this.transit.dispose();
+    this.movers.dispose();
+    this.kaiju.dispose();
+    this.scars.dispose();
+    this.suburbRoads.dispose();
     for (const v of [...this.chars.values(), ...this.cars.values()]) this.dropCar(v);
     for (const m of this.buildings.values()) dropMesh(m, true);
     this.atlas?.dispose();

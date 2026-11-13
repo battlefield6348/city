@@ -1,3 +1,6 @@
+import { markTreeInstances } from './treeDamage';
+import { markScenery } from './pixel/scenerySprites';
+import { markMountain } from './pixel/mountainPixel';
 import { makeSpringBoard } from './springBoard';
 import { SpringHost, type CharacterKit } from './springHost';
 import { GossipCrowd } from './gossipCrowd';
@@ -7,7 +10,7 @@ import * as THREE from 'three';
 import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import type { LeisureLayout } from './leisure';
 import { bambooGeometry } from './vegetation';
-import { mountainPlantSpots, springBambooRing, springEntrance, type MountainPlant } from './leisurePlants';
+import { mountainPlantSpots, springBambooRing, springBambooWorld, springEntrance, type MountainPlant } from './leisurePlants';
 import { markPixelTree } from './pixel/treesPixel';
 import { SPRING, GOSSIP_BOARDS, gossipBoardSpot, leisureHeight, mountainRoadDistance, scenicLinkEdge } from './leisure';
 import { mountainGrid, mountainGround, mountainMesh, ROAD_LIFT, SUMMIT_R, SUMMIT_Y } from './mountain';
@@ -77,7 +80,7 @@ export class LeisureModel {
   /** `grassAt`：郊區草地在那一點的顏色（場景給）；山腳照它，越高才越偏山的顏色，跟草地接得起來（S125）。 */
   constructor(readonly layout: LeisureLayout, private readonly grassAt?: (x: number, z: number) => THREE.Color) {
     this.drawMountain();
-    this.root.add(makeSpringBoard(layout.board));
+    this.root.add(markScenery(makeSpringBoard(layout.board), 'leisure'));
     for (const [link, color] of [[layout.link, '#b8ac8c']] as const) {
       if (!link) continue;
       const { from, to, fromY, toY } = link;
@@ -92,10 +95,10 @@ export class LeisureModel {
         vertices.push(...at(t, 1), ...at(t, -1), ...at(next, -1), ...at(t, 1), ...at(next, -1), ...at(next, 1));
       }
       const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3)); geo.computeVertexNormals();
-      this.root.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide })));
+      this.root.add(markScenery(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide })), 'leisure'));
     }
     for (const s of layout.sites) {
-      const g = new THREE.Group(); g.position.set(s.center.x, s.kind === 'gossip' ? SUMMIT_Y : 0, s.center.z); g.rotation.y = s.rotY ?? 0; this.root.add(g);
+      const g = new THREE.Group(); g.position.set(s.center.x, s.kind === 'gossip' ? SUMMIT_Y : 0, s.center.z); g.rotation.y = s.rotY ?? 0; this.root.add(markScenery(g, 'leisure'));
 
       // 西側入口的步道銜接既有郊區。
 
@@ -111,7 +114,7 @@ export class LeisureModel {
             matrix.compose(new THREE.Vector3(p.x, 0.06, p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), i * 2.4), new THREE.Vector3(1.4, 1.7 + i % 4 * 0.12, 1.4));
             bamboo.setMatrixAt(i, matrix);
           });
-          bamboo.castShadow = true; g.add(markPixelTree(bamboo));
+          bamboo.castShadow = true; markTreeInstances(bamboo, springBambooWorld(s)); g.add(markPixelTree(bamboo));
         }
         const path = this.box(g, '#b8ac8c', 2, 0.06, 9, Math.cos(entrance) * 6, 0.09, Math.sin(entrance) * 6);
         path.rotation.y = Math.PI / 2 - entrance;
@@ -158,9 +161,12 @@ export class LeisureModel {
           const sign = new THREE.Group(); sign.position.set(board.x, ROAD_LIFT, board.z); sign.rotation.y = board.heading; g.add(sign);
           if (board === GOSSIP_BOARDS[1]) {
             const element = document.createElement('div'); element.setAttribute('aria-hidden', 'true');
-            element.textContent = '↓ 傳聞板 · 走近看傳聞／留紙條';
-            Object.assign(element.style, { color: '#f7edcf', background: 'rgba(37,43,37,.92)', border: '1px solid rgba(243,216,144,.55)', borderRadius: '5px', padding: '7px 11px', fontSize: '12px', whiteSpace: 'nowrap', pointerEvents: 'none', boxShadow: '0 2px 8px #0003' });
-            this.boardMarker = new CSS2DObject(element); this.boardMarker.position.set(0, 1.05, 0); this.boardMarker.visible = false; sign.add(this.boardMarker);
+            element.textContent = '↓ 傳聞板 · 靠近後按 E 看傳聞／留紙條';
+            Object.assign(element.style, { color: '#f7edcf', background: 'rgba(37,43,37,.92)', border: '1px solid rgba(243,216,144,.55)', borderRadius: '5px', padding: '7px 11px', fontSize: '12px', whiteSpace: 'nowrap', pointerEvents: 'none', boxShadow: '0 2px 8px #0003', marginTop: '-14px' });
+            this.boardMarker = new CSS2DObject(element);
+            this.boardMarker.center.set(0.5, 1); // 底邊掛在牌頂上方，固定螢幕留白不隨縮放消失。
+            this.boardMarker.position.set(0, 1.6, -0.15);
+            this.boardMarker.visible = false; sign.add(this.boardMarker);
           }
           // 屋簷下的實體暖燈；靠近時稍亮，牌框自然受到暖色照明。
           const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffd994' }));
@@ -231,15 +237,17 @@ export class LeisureModel {
     }
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     const terrain = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
-    terrain.userData.walkSurface = true; terrain.receiveShadow = true; this.root.add(terrain);
+    terrain.userData.walkSurface = true; terrain.receiveShadow = true; this.root.add(markMountain(terrain));
     const ground = (p: Point) => mountainGround(hill, p) ?? 0;
     // 山路：柏油、邊線、虛線、護欄同郊區公路；路面在地形上 ROAD_LIFT（物理同值）
+    const roadStart = this.root.children.length;
     paintSubRoad(this.root, hill.road, { ey: (p) => ground(p) + ROAD_LIFT, others: [hill.connector], continuous: true });
+    for (const o of this.root.children.slice(roadStart)) markMountain(o);
     // 山腳停車場：平的柏油與兩格白線
     const lot = hill.lot;
     const lotMat = new THREE.MeshLambertMaterial({ color: KR.asphalt, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     const lotMesh = new THREE.Mesh(new THREE.PlaneGeometry(lot.maxX - lot.minX, lot.maxZ - lot.minZ).rotateX(-Math.PI / 2), lotMat);
-    lotMesh.position.set((lot.minX + lot.maxX) / 2, ROAD_LIFT, (lot.minZ + lot.maxZ) / 2); lotMesh.receiveShadow = true; this.root.add(lotMesh);
+    lotMesh.position.set((lot.minX + lot.maxX) / 2, ROAD_LIFT, (lot.minZ + lot.maxZ) / 2); lotMesh.receiveShadow = true; this.root.add(markMountain(lotMesh));
     const lineMat = new THREE.MeshLambertMaterial({ color: '#e8e4da', polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     for (const [s0, s1] of [hill.slots, hill.summitSlots]) {
       if (s0 && s1) {
@@ -251,7 +259,7 @@ export class LeisureModel {
           const x = s0.x + side.x * k, z = s0.z + side.z * k;
           line.position.set(x, (leisureHeight(this.layout, { x, z }) ?? ROAD_LIFT) + 0.004, z);
           line.rotation.y = Math.atan2(along.x, along.z);
-          this.root.add(line);
+          this.root.add(markMountain(line));
         }
       }
     }
@@ -261,7 +269,7 @@ export class LeisureModel {
   // 針葉林與岩石：固定種子撒點，避開路面兩側、停車場與山頂平台（只畫不擋）；模型載好才種
   private plantMountain(kit: Record<NatureModel, NaturePart[]>) {
     const { pines: spots, rocks } = mountainPlantSpots(this.layout); // 2D 照同一份畫像素樹（pixel/treesPixel.ts）
-    const place = (parts: NaturePart[], list: MountainPlant[], height: number, tree: boolean) => {
+    const place = (parts: NaturePart[], list: MountainPlant[], height: number, trees = false) => {
       if (!list.length) return;
       const box = new THREE.Box3();
       for (const part of parts) { part.geo.computeBoundingBox(); box.union(part.geo.boundingBox!); }
@@ -275,11 +283,12 @@ export class LeisureModel {
           mesh.setMatrixAt(i, m);
         });
         mesh.castShadow = true; mesh.receiveShadow = true;
-        this.root.add(tree ? markPixelTree(mesh) : mesh);
+        if (trees) markTreeInstances(mesh, list);
+        this.root.add(markPixelTree(mesh)); // 松樹、岩石都由像素物件替代
       }
     };
     place(kit.pine, spots, 4.2, true); // 約 16 公尺高的松樹
-    place(kit.rock, rocks, 1.1, false);
+    place(kit.rock, rocks, 1.1);
   }
   private disc(g: THREE.Group, color: string, rx: number, rz: number, y: number) {
     const points = Array.from({ length: 65 }, (_, i) => {
@@ -298,6 +307,9 @@ export class LeisureModel {
   private sphere(g: THREE.Group, color: string, r: number, x: number, y: number, z: number) {
     const m = new THREE.Mesh<THREE.SphereGeometry, THREE.Material>(new THREE.SphereGeometry(r, 12, 8), new THREE.MeshLambertMaterial({ color })); m.position.set(x, y, z); g.add(m); return m;
   }
+  pixelFigures() {
+    return [...(this.crowd?.pixelFigures() ?? []), ...(this.host ? [{id:'spring-host',kind:'host' as const,source:this.host.root,down:false}] : [])];
+  }
   crowdTargets() { return this.crowd?.targets() ?? []; }
   hitCrowd(id: number) { return this.crowd?.hit(id) ?? false; }
   crowdSnapshot() { return this.crowd?.life.snapshot() ?? []; }
@@ -309,9 +321,9 @@ export class LeisureModel {
     this.host?.update(t, player);
     if (this.boardMarker) {
       const at = this.boardMarker.getWorldPosition(new THREE.Vector3());
-      const d = player ? Math.hypot(player.x - at.x, player.z - at.z) : Infinity;
+      const d = player ? Math.min(...this.boardLights.map(({ sign }) => { const p = sign.getWorldPosition(new THREE.Vector3()); return Math.hypot(player.x - p.x, player.z - p.z); })) : Infinity;
       this.boardMarker.visible = d <= 8 && (!player?.y || Math.abs(player.y - at.y) < 2);
-      this.boardMarker.element.textContent = d <= 1.0 ? '↓ 傳聞板 · 按 E 看傳聞／留紙條' : '↓ 傳聞板 · 走近看傳聞／留紙條';
+      this.boardMarker.element.textContent = d <= 1.0 ? 'E 看傳聞 · 留一則職場八卦' : '↓ 傳聞板 · 靠近後按 E 看傳聞／留紙條';
     }
     for (const { light, sign } of this.boardLights) {
       const at = sign.getWorldPosition(new THREE.Vector3());

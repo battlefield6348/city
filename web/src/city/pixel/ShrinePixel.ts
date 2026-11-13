@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { SHRINE, EMA_SLOTS } from '../shrine';
-import { plantSpots, siteCenter, siteToWorld, type Plaza, type Suburbs } from '../suburbs';
+import { siteCenter, siteToWorld, type Plaza, type Suburbs } from '../suburbs';
 import type { ShrineDecor } from '../roadShrine';
 import { SACRED_SPOTS } from '../sacredSpots';
 import type { Point } from '../walk';
@@ -102,7 +102,7 @@ export class ShrinePixel {
     this.gate(siteToWorld(site,{x:0,z:SHRINE.torii.z}),SHRINE.torii.x,site.rotY,1.65);
     this.sprite('ema',SHRINE.ema,1.8,site.rotY);
     this.sprite('water',SHRINE.temizuya,1.7,site.rotY);
-    if(suburbs)for(const at of plantSpots(suburbs,site,90,0.9,23))this.sprite('bamboo',at,1.1,0,false);
+    // 神社與溫泉竹叢統一由 PixelTrees 使用同一張 bamboo.png 畫，不再另種一份。
     for(const [key,text] of [['temizuya','E 淨手'],['box','E 參拜'],['ema','E 繪馬'],['kuji','E 御神籤']] as const){
       const at=siteToWorld(site,SACRED_SPOTS.shrine[key]!);
       const c=document.createElement('canvas');c.width=128;c.height=32;const g=c.getContext('2d')!;

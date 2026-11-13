@@ -1,3 +1,4 @@
+import { terraceColor, TERRACE_HEIGHT } from './mountainPixel';
 // 2D 城外的地形與「3D 那份不畫」的標記（郊外地面第 2 輪，2026-11-12）。
 // 山寺那座山：照 hillY 一格一格畫成像素地形（等高分層、明暗、等高線），山路、山頂平台、停車場也畫在同一張圖上，
 // 貼在跟 3D 山同一套格線（hillGrid）的網格上——網格有真實高度，斜俯視（OBLIQUE）自動把高的地方往北畫，
@@ -9,7 +10,7 @@ import { hillGrid, hillY, type Hill, type Suburbs } from '../suburbs';
 import { PX, SHEET, TILE } from './grid';
 import { nightTone, pixelTexture, SHEET_URL, tintNight } from './PixelView';
 import { boxPoly, paintGround, PLATFORM_TILE, taperStrips, type Rect, type WorldGround } from './world';
-import { hash, hex, PLATFORM_RIM, shadeRGB, type RGB } from './groundArt';
+import { PLATFORM_RIM } from './groundArt';
 
 // ---- 3D 那份不畫的標記（同 ShrinePixel 的 markShrine） ----
 const PIXEL_GROUND = 'pixelGround';
@@ -40,10 +41,7 @@ export function shadowCasters(root: THREE.Object3D | null): THREE.Object3D[] {
 // ---- 山的像素地形（純計算） ----
 export const HILL_STEP = 0.5; // 等高分層：每 0.5 單位高一層（HILL 3 → 坡上 6 層、山頂 1 層）
 export const HILL_MIN = 0.05; // 比這個低的當平地：透明，露出底下的像素草地（緩坡外緣跟草地接得起來）
-// 由低到高（偏森林色往上變亮、偏黃），最後一個是山頂平地
-const HILL_COLORS: RGB[] = ['#3b8f6e', '#44966f', '#4f9c6c', '#5ba268', '#68a764', '#76ac60', '#86b25e'].map(hex);
 const LIGHT = { x: -0.45, z: -0.89 }; // 往光源的方向（西北偏北：朝北、朝西的坡亮）
-const CONTOUR = 0.72; // 等高線壓暗到幾成
 
 /** 高度 y 落在第幾層：比 HILL_MIN 低是 −1（不畫）；到山頂 top 是最上面那層（山頂平地） */
 export function hillBand(y: number, top: number): number {
@@ -94,18 +92,9 @@ export function paintHillTerrain(data: Uint8ClampedArray, width: number, h: Hill
         data[k + 3] = 0;
         continue;
       }
-      // 坡向：用往前 2 個像素的差（1 個像素在緩坡上太小、量化後一格一格跳）
-      const gx = (Y(i + 2, j) - Y(Math.max(0, i - 2), j)) / ((Math.min(i + 2, width) - Math.max(0, i - 2)) * step);
-      const gz = (Y(i, j + 2) - Y(i, Math.max(0, j - 2))) / ((Math.min(j + 2, height) - Math.max(0, j - 2)) * step);
-      let c = shadeRGB(HILL_COLORS[Math.min(band, HILL_COLORS.length - 1)]!, band === Math.round(top / HILL_STEP) ? 1 : hillLight(gx, gz));
-      const right = hillBand(Y(i + 1, j), top);
-      const down = hillBand(Y(i, j + 1), top);
-      if ((right >= 0 && right !== band) || (down >= 0 && down !== band)) c = shadeRGB(c, CONTOUR);
-      else {
-        const n = hash(Math.round(r.minX * px) + i, Math.round(r.minZ * px) + j, 21);
-        if (n < 0.06) c = shadeRGB(c, 0.88);
-        else if (n > 0.965) c = shadeRGB(c, 1.12);
-      }
+      // 山寺與八卦山共用草皮台面、岩層與亮邊，僅調整每層實際高度。
+      const scale = TERRACE_HEIGHT / HILL_STEP;
+      const c = terraceColor(y * scale, Y(i, Math.max(0, j - 1)) * scale, Y(i, j + 1) * scale, r.minX + i / px, r.minZ + j / px)!;
       data[k] = c[0];
       data[k + 1] = c[1];
       data[k + 2] = c[2];

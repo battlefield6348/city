@@ -9,7 +9,7 @@ import { mountainPlantSpots, springBambooRing, springBambooWorld, springEntrance
 import { mountainGround } from '../mountain';
 import { plantSpots, SITE_GROUND, suburbsFor } from '../suburbs';
 import { OBLIQUE } from './grid';
-import { markPixelTree, PLANT_ARGS, treeMeshes, treeRect, treeSpots, TREE_SPRITES } from './treesPixel';
+import { markPixelTree, PLANT_ARGS, treeMeshes, treeRect, treeSpots, treeSize, TREE_SPRITES } from './treesPixel';
 
 function issue(n: number): IssueSummary {
   return { key: `IINI-${n}`, type: 'story', status: 'todo', priority: 'medium', summary: '', parent_key: null, assignee_id: null, reporter_id: null, labels: [], due_date: null, sprint_id: null, story_points: 3, created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z', deleted_at: null };
@@ -33,13 +33,13 @@ describe('城外的像素樹（S125）', () => {
     }
   });
 
-  it('教堂行道樹、八卦山松樹（不含岩石）、溫泉竹叢都在', () => {
+  it('教堂行道樹、八卦山松樹與岩石、溫泉竹叢都在', () => {
     const church = s.plazas.find((z) => z.kind === 'church')!;
     expect(all.filter((t) => t.kind === 'round').length).toBe((church.decor.churchTrees as unknown[]).length);
     const { pines, rocks } = mountainPlantSpots(l);
     expect(pines.length).toBeGreaterThan(100);
     expect(all.filter((t) => t.kind === 'tall').length).toBe(pines.length);
-    for (const r of rocks) expect(all.some((t) => t.x === r.x && t.z === r.z)).toBe(false);
+    for (const r of rocks) expect(all.some((t) => t.kind === 'rock' && t.x === r.x && t.z === r.z)).toBe(true);
     const spring = l.sites.find((x) => x.kind === 'spring')!;
     expect(all.filter((t) => t.kind === 'slender' && Math.hypot(t.x - spring.center.x, t.z - spring.center.z) < 16).length).toBe(90);
   });
@@ -66,7 +66,7 @@ describe('城外的像素樹（S125）', () => {
   });
 
   it('畫面上蓋住的範圍：樹腳往北 rows 格，高處照斜俯視往北挪', () => {
-    expect(treeRect({ x: 3, z: 10, kind: 'tall' }, 0)).toEqual({ minX: 2.5, maxX: 3.5, minZ: 10 - TREE_SPRITES.tall.rows, maxZ: 10 });
+    expect(treeRect({ x: 3, z: 10, kind: 'tall' }, 0)).toEqual({ minX: 3 - treeSize({ kind: 'tall' }).w / 2, maxX: 3 + treeSize({ kind: 'tall' }).w / 2, minZ: 10 - treeSize({ kind: 'tall' }).h, maxZ: 10 });
     const r = treeRect({ x: 0, z: 0, kind: 'conifer' }, 5);
     expect(r.maxZ).toBeCloseTo(-OBLIQUE * 5);
   });

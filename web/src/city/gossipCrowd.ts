@@ -122,6 +122,9 @@ export class GossipCrowd {
     this.ghosts.forEach((m, i) => { m.visible = i < n.ghosts; });
   }
 
+  pixelFigures() {
+    return [...this.people.map((p,i)=>({id:`crowd:${i}`,kind:'person' as const,variant:i,source:p.root,down:this.life.phase(-i-1)==='down'})),...this.ghosts.map((source,i)=>({id:`ghost:${i}`,kind:'ghost' as const,source,down:false}))];
+  }
   targets() {
     return this.people.flatMap((m, i) => i < gossipPopulation(this.count).crowd && this.life.phase(-i - 1) === 'alive' ? [{ id: -i - 1, x: m.root.position.x, y: m.root.position.y, z: m.root.position.z }] : []);
   }

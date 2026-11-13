@@ -33,6 +33,7 @@ import CityGossip from '@/city/CityGossip.vue';
 import CityGossipReader from '@/city/CityGossipReader.vue';
 import { readStore, writeStore } from '@/issues/safeStorage';
 import CitySpringScan from '@/city/CitySpringScan.vue';
+import CitySpringCloseup from '@/city/CitySpringCloseup.vue';
 import { doneThisWeek, LAMP_LABEL, LAMP_LIFE, MAX_LAMPS, packLamps, parseLamps, todayPick, type Lamp } from '@/city/mazu';
 import { jiaoOf, type RiteKind } from '@/city/rites';
 import { staleIssues } from '@/city/sansa';
@@ -440,12 +441,16 @@ const templeOpen = ref<SiteKind | null>(null);
 const gossipOpen = ref(false);
 const springBoardOpen = ref(false);
 const springScanning = ref(false);
+const springCloseup = ref(false);
 function scanSpringBoard() {
   springBoardOpen.value = false;
+  springCloseup.value = false;
+  if (view2d.value) { const portrait = new Image(); portrait.src = '/sprites/spring-pixel/host-closeup-pixel.png'; }
   springScanning.value = true;
 }
 function springScanArrive() {
   if (!scene.value?.soakFromBoard()) springScanning.value = false;
+  else springCloseup.value = view2d.value;
 }
 const latestGossipId = ref(0);
 const gossipReadId = ref(0);
@@ -604,7 +609,7 @@ function sendChat(text: string) {
   scene.value?.say(null, text);
 }
 // 聖地面板不暫停（使用者要參拜時也能走動）：WASD 照走，走離聖地面板自動收起（場景的 templeAway）
-watch([openKey, phoneOpen, mapOpen, chatOpen, gossipOpen, springBoardOpen, springScanning], ([key, phone, map, chat, gossip, board, scanning]) => scene.value?.setPaused(!!key || phone || map || chat || gossip || board || scanning));
+watch([openKey, phoneOpen, mapOpen, chatOpen, gossipOpen, springBoardOpen, springScanning, springCloseup], ([key, phone, map, chat, gossip, board, scanning, closeup]) => scene.value?.setPaused(!!key || phone || map || chat || gossip || board || scanning || closeup));
 // 打開那一刻人站的位置（手機開著人不會動）
 const phoneFrom = ref<Point | null>(null);
 const phoneTasks = computed(() => myTasks(issues.value, auth.user?.id ?? null, phoneFrom.value, layout.value.buildings));
@@ -672,6 +677,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPhoneKey));
 function closeOverlays() {
   springBoardOpen.value = false;
   springScanning.value = false;
+  springCloseup.value = false;
   gossipOpen.value = false;
   setPhone(false);
   setMap(false);
@@ -1076,7 +1082,8 @@ onBeforeUnmount(offChange);
           @close="templeOpen = null"
         />
         <n-modal v-model:show="springBoardOpen" preset="dialog" title="步道旁的告示牌" content="牌子上有個神祕圖樣，要拿出手機掃描看看嗎？" positive-text="拿出手機掃描" negative-text="先不要" @positive-click="scanSpringBoard" @negative-click="springBoardOpen = false" />
-        <CitySpringScan v-if="springScanning" @arrive="springScanArrive" @done="springScanning = false" />
+        <CitySpringCloseup v-if="springCloseup" @close="springCloseup = false" />
+        <CitySpringScan v-if="springScanning" :pixel="view2d" @arrive="springScanArrive" @done="springScanning = false" />
         <CityGossip v-if="gossipOpen" @close="gossipOpen = false" @count="scene?.setGossipCount($event)" @read="markGossipRead" />
         <CitySansa
           v-if="templeOpen === 'sansa'"

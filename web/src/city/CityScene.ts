@@ -1,3 +1,12 @@
+import { TreeDamage, applyTreeDamage, markTreeInstances } from './treeDamage';
+import { pixelSurfacePoint, rayTerrain } from './pixel/terrainAim';
+import type { PixelScar } from './pixel/scorchPixel';
+import { kaijuMouth } from './pixel/kaijuArt';
+import type { PixelKaijuState } from './pixel/PixelKaiju';
+import type { PixelMover } from './pixel/moverPixel';
+import { markScenery, sceneryMeshes } from './pixel/scenerySprites';
+import { remoteCops } from './pixel/remoteCops';
+import { PixelMountain, mountainMeshes } from './pixel/mountainPixel';
 import { cityHallFence } from './cityHall';
 import { makeCityHall } from './cityHallModel';
 import { markShrine, shrineMeshes } from './pixel/ShrinePixel';
@@ -15,13 +24,13 @@ import { grenadeLaunch, grenadePower } from './grenadeCharge';
 import { SkyBodies } from './skyBodies';
 import { hideSwapped, markSwap, showSwapped } from './pixel/highwayPixel';
 import { PixelView, type PixelCar, type PixelChar } from './pixel/PixelView';
-import { buildingAt, pixelY, WALK_DEFAULT_ZOOM } from './pixel/grid';
+import { buildingAt, pixelY, shown } from './pixel/grid';
 import type { BakeArea } from './pixel/bake';
 import { coveredBy, fillsView } from './pixel/cover';
 import { worldGround } from './pixel/world';
 import { featherRing, valueNoise } from './outskirts';
 import { aimPoint, lob, lockNear, targetAt, type AimTarget } from './pixel/aim';
-import { markPixelTree, PixelTrees, PLANT_ARGS, treeMeshes } from './pixel/treesPixel';
+import { markPixelTree, PixelTrees, PLANT_ARGS, treeMeshes, treeSpots } from './pixel/treesPixel';
 import { markPixelGround, PixelHill, pixelGroundMeshes, shadowCasters } from './pixel/terrainPixel';
 import { bambooGeometry } from './vegetation';
 import * as THREE from 'three';
@@ -1845,6 +1854,8 @@ export class CityScene {
   private pixelWorldOf: Suburbs | null | undefined = undefined; // 城外像素地面照哪一份郊區算的（同一份就不重算、不重烤）
   private pixelCovered: THREE.Object3D[] | null = null; // 2D 底層不畫的 3D 物件（被像素城市整個蓋住）；clearCity 清掉，下次 renderPixel 重算
   private pixelTrees: PixelTrees | null = null; // 城外的像素樹（2D 第一次開才建）
+  private springReveal: { center: Point; until: number } | null = null;
+  private pixelMountain: PixelMountain | null = null;
   private pixelHill: PixelHill | null = null; // 山寺那座山的像素地形（2D 第一次看到城外才建，terrainPixel.ts）
   private pointerAt: { x: number; y: number } | null = null;
   private held: Held | null = null;
@@ -1888,6 +1899,9 @@ export class CityScene {
   private armyViews = new Map<string, { kind: UnitKind; obj: THREE.Object3D; rig?: CopRig; rotor?: THREE.Object3D; gear?: THREE.Object3D; turret?: THREE.Object3D; burnt: boolean; fallback: boolean }>();
   private tankKit: KitMesh[] | null = null;
   // 怪獸拆路（S126）：路面、高架橋面、軌道上的焦坑與碎塊（環狀覆寫），城裡沒有怪獸了就全部清掉（同建築長回來）
+  private treeDamage = new TreeDamage();
+  private treeDamageOf: { s: Suburbs | null; l: LeisureLayout | null } | null = null;
+  private pixelScarMarks = new Map<number, PixelScar>();
   private scars: { pit: THREE.InstancedMesh; rubble: THREE.InstancedMesh; next: number } | null = null;
   private jetKit: KitMesh[] | null = null;
   private soldierKit: CopKit | null = null;
@@ -2651,7 +2665,7 @@ export class CityScene {
         p.kaiju.root.position.set(x, ground, z);
         p.kaiju.root.rotation.set(0, heading, 0);
         const v = Math.hypot(p.motion.x, p.motion.z); // 兩則之間量的速度
-        setKaijuPose(p.kaiju, v > KAIJU_WALK * 1.3 ? 'run' : v > 0.3 ? 'walk' : 'idle');
+        setKaijuPose(p.kaiju, p.state.kaijuHp <= 0 ? 'death' : p.state.breath ? 'roar' : v > KAIJU_WALK * 1.3 ? 'run' : v > 0.3 ? 'walk' : 'idle');
         p.kaiju.mixer.update(dt);
         // 他噴的光束：從他怪獸的頭拉到他送的終點
         const br = p.state.breath;
@@ -2661,7 +2675,6 @@ export class CityScene {
             p.kaiju.root.updateMatrixWorld(true);
             const from = p.kaiju.head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading)).multiplyScalar(KAIJU_HEIGHT * 0.12));
             placeBeam(p.beam, from, new THREE.Vector3(br.x, br.y, br.z), performance.now() / 1000);
-            setKaijuPose(p.kaiju, 'roar');
           } else p.beam.visible = false;
         }
       }
@@ -3122,6 +3135,7 @@ export class CityScene {
   setView2d(on: boolean) {
     if (on === this.pixelOn) return;
     this.pixelOn = on;
+    this.springReveal = null;
     if (!on && this.pixel) {
       // 切回 3D：烤好的城外地面塊（每塊 CPU、GPU 各約 1MB）放掉，下次進 2D 再烤
       this.pixel.setWorld(null);
@@ -3130,7 +3144,7 @@ export class CityScene {
     if (on) {
       this.pixel ??= new PixelView();
       this.pixel.resize(this.container.clientWidth, this.container.clientHeight);
-      if (this.mode === 'walk') this.pixel.zoom = Math.max(WALK_DEFAULT_ZOOM, this.pixel.zoom);
+      this.pixel.setWalking(this.mode === 'walk');
       const t = this.mode === 'walk' ? this.eye : this.controls.target;
       this.pixel.center = { x: t.x, z: t.z };
       this.rebakePixel();
@@ -3753,7 +3767,6 @@ export class CityScene {
     this.orbitPose = { position: this.camera.position.clone(), target: this.controls.target.clone() };
     this.controls.enabled = false;
     this.setMode('walk');
-    if (this.pixelOn && this.pixel) this.pixel.zoom = Math.max(WALK_DEFAULT_ZOOM, this.pixel.zoom);
     const eye = new THREE.Vector3(spot.x, this.groundAt(spot, 0) + EYE_HEIGHT, spot.z); // 落在地面那層（S39：點到橫貫線底下的街道不會站到橋面上、城裡又沒有出口）
     // 面向城市中心；落在中心附近就面向北；落在郊區平台上就面向那座聖地（S38，使用者要求）
     const plaza = this.suburbs && plazaAt(this.suburbs, spot);
@@ -7052,6 +7065,7 @@ export class CityScene {
         }
       }
       mesh.castShadow = true;
+      markTreeInstances(mesh, spots);
       out.add(mesh);
     }
     return markPixelTree(out); // 2D 改畫像素樹（pixel/treesPixel.ts），這份藏起來
@@ -7172,7 +7186,9 @@ export class CityScene {
       const mat = groundMat(z.kind);
       if (!z.y) feather(z.area, (mat as THREE.MeshLambertMaterial).color, -0.008); // 草地 −0.02 與地墊 +0.005 中間
       if (!z.y || !s.hill) pave(z.area, z.y, mat);
+      const campusStart = g.children.length;
       drawCampus(g, z, night, (hex, kind, variant) => this.tone(hex, kind, variant)); // 進園道路的裝飾（S50，各聖地自己畫）
+      if (z.kind !== 'shrine') for (const o of g.children.slice(campusStart)) if (!o.userData.pixelTree) markScenery(o, 'campus');
       const ground = SITE_GROUND[z.kind];
       if (ground === 'forest' || ground === 'bamboo') g.add(this.plants(s, z, ground, night));
     }
@@ -7190,8 +7206,11 @@ export class CityScene {
       paintSubRoad(g, road, { ey, band, others: s.roads }); // 柏油、邊線、虛線、護欄（subRoadModel.ts，八卦山山路共用）
       // 山寺的山路：2D 畫在 PixelHill 的像素地形上，3D 那份不畫
       if (s.hill && road.pts.some((p) => slopeY(s.hill!, p) > 0)) for (const c of g.children.slice(before)) markPixelGround(c, 'hill');
+      for (const c of g.children.slice(before)) markScenery(c, 'roads');
     }
-    for (const t of s.tracks) drawTrack(g, t, night, (hex, kind, variant) => this.tone(hex, kind, variant)); // 賽道的土堤、拱門、終點線（S88）
+    const trackStart = g.children.length;
+    for (const t of s.tracks) drawTrack(g, t, night, (hex, kind, variant) => this.tone(hex, kind, variant));
+    for (const o of g.children.slice(trackStart)) markScenery(o, 'tracks'); // 賽道的土堤、拱門、終點線（S88）
     this.landmarks.clear();
     const landmark = (key: string, obj: THREE.Object3D, y: number) => {
       obj.updateMatrixWorld(true);
@@ -7200,7 +7219,9 @@ export class CityScene {
       this.landmarks.set(key, { obj, x: (box.minX + box.maxX) / 2, y, z: (box.minZ + box.maxZ) / 2, r: Math.max(box.maxX - box.minX, box.maxZ - box.minZ) / 2, box, top: bb.max.y - y });
     };
     // 軍事基地（S128）：停著的載具與衛兵由 drawArmy 畫；瞭望塔、建築怪獸拆得倒
+    const baseStart = g.children.length;
     if (s.base) for (const p of drawBase(g, s.base, night)) landmark(p.key, p.obj, 0);
+    for (const o of g.children.slice(baseStart)) markScenery(o, 'base');
     for (const z of s.plazas) {
       const plaza = new THREE.Mesh(new THREE.BoxGeometry(PLAZA, 0.1, PLAZA), lambert(this.tone(night ? '#5f5a52' : '#d4cdbd', 'ground')));
       plaza.position.set(z.center.x, z.y - 0.04, z.center.z);
@@ -7262,7 +7283,7 @@ export class CityScene {
       this.placeLeisurePeople();
       this.gondola = gondolaFor(this.leisure, s.roads);
       this.gondolaModel = new GondolaModel(this.gondola, this.gondolaKit);
-      g.add(this.gondolaModel.root);
+      g.add(markScenery(this.gondolaModel.root, 'gondola'));
     }
     this.suburbGroup = g;
     this.placeNpcs();
@@ -8062,17 +8083,20 @@ export class CityScene {
       return;
     }
     r.root.updateMatrixWorld(true);
-    const mouth = r.head.getWorldPosition(new THREE.Vector3());
+    const mouth = this.pixelOn
+      ? new THREE.Vector3().copy(kaijuMouth({ ...r.root.position, heading: k.heading }))
+      : r.head.getWorldPosition(new THREE.Vector3());
     const fwd = new THREE.Vector3(Math.sin(k.heading), 0, Math.cos(k.heading));
-    mouth.addScaledVector(fwd, KAIJU_HEIGHT * 0.12);
+    if (!this.pixelOn) mouth.addScaledVector(fwd, KAIJU_HEIGHT * 0.12);
     // 瞄哪：3D 是畫面中央準心對到的建築、地面或遠方；2D 是游標的地面
     let aim: THREE.Vector3;
     // 準心（游標）對到軍隊的車、飛機就瞄那台的中心（2026-11-12 使用者回報：只看建築、地面的話瞄的是飛機後面的地面，
     // 光束從嘴巴出去有視差、要掃過去才打得到）
     if (this.pixelOn) {
-      const c = this.pixelPoint();
-      const u = c && this.armyNear(c);
-      aim = u ?? (c ? new THREE.Vector3(c.x, this.groundAt(c, 0), c.z) : mouth.clone().addScaledVector(fwd, 30).setY(0));
+      const cursor = this.pixelPoint();
+      const u = cursor && this.armyNear(cursor);
+      const c = cursor && pixelSurfacePoint(cursor, p => this.pixelHeight(p, this.groundAt(p, 0)));
+      aim = u ?? (c ? new THREE.Vector3(c.x, this.groundAt(c, 0), c.z) : mouth.clone().addScaledVector(fwd, 30).setY(r.root.position.y));
     } else {
       this.raycaster.setFromCamera(SCREEN_CENTER, this.camera);
       const { origin, direction } = this.raycaster.ray;
@@ -8084,9 +8108,15 @@ export class CityScene {
     const dir = aim.clone().sub(mouth);
     const turn = Math.atan2(dir.x, dir.z) - k.heading;
     k.heading += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 3);
+    if (this.pixelOn) {
+      // 轉向後重新取嘴部：像素圖、命中射線與光束都採相同方向格，沒有一格的骨架落差。
+      r.root.rotation.y = k.heading;
+      mouth.copy(kaijuMouth({ ...r.root.position, heading: k.heading }));
+      dir.copy(aim).sub(mouth);
+    }
     dir.normalize();
     // 光束一路穿過建築，停在地面或最遠距離
-    const g = rayGround(mouth, dir);
+    const g = this.pixelOn ? rayTerrain(mouth, dir, BREATH_RANGE, p => this.groundAt(p, 0)) : rayGround(mouth, dir);
     const len = Math.min(g ?? Infinity, BREATH_RANGE);
     const end = mouth.clone().addScaledVector(dir, len);
     k.to = end;
@@ -8332,12 +8362,13 @@ export class CityScene {
     return best;
   }
 
-  /** 2D：游標（地面座標）水平距離內最近的軍隊單位中心。 */
+  /** 2D：比對游標與載具「畫出來」的位置，飛行高度／山地不能當成平地。 */
   private armyNear(c: { x: number; z: number }): THREE.Vector3 | null {
     let best: THREE.Vector3 | null = null;
     let bestD = Infinity;
     for (const { at, r } of this.armyCenters()) {
-      const d = Math.hypot(at.x - c.x, at.z - c.z);
+      const p = shown(at, this.pixelHeight(at, at.y));
+      const d = Math.hypot(p.x - c.x, p.z - c.z);
       if (d < r && d < bestD) [best, bestD] = [at, d];
     }
     return best;
@@ -8571,6 +8602,7 @@ export class CityScene {
     const i = sc.next++ % MAX;
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal.normalize());
     const r = 1.2 + Math.random() * 1.3;
+    this.pixelScarMarks.set(i, { id: i, x: at.x, y: at.y, z: at.z, radius: r, seed: sc.next });
     sc.pit.setMatrixAt(i, new THREE.Matrix4().compose(at.clone().addScaledVector(normal, 0.02), q, new THREE.Vector3(r, r, 1)));
     sc.pit.count = Math.max(sc.pit.count, i + 1);
     sc.pit.instanceMatrix.needsUpdate = true;
@@ -8633,6 +8665,7 @@ export class CityScene {
 
   // 城裡沒有怪獸了：焦坑、碎塊全部清掉（路修好）
   private clearScars() {
+    this.pixelScarMarks.clear();
     this.debris = [];
     if (this.debrisMesh) {
       this.scene.remove(this.debrisMesh);
@@ -8891,6 +8924,7 @@ export class CityScene {
 
   private setMode(mode: CityMode) {
     this.mode = mode;
+    if (this.pixelOn) this.pixel?.setWalking(mode === 'walk');
     this.setTimeDriven(PLAY && mode === 'walk'); // 遊玩模式照遊戲時間，俯瞰（含選落點）照深淺色
     if (this.hovered !== null) this.setHovered(null);
     this.labels.domElement.style.cursor = mode === 'orbit' ? 'grab' : mode === 'choose' || this.pixelOn ? 'crosshair' : 'default'; // 2D 走路時游標就是準心
@@ -9095,6 +9129,14 @@ export class CityScene {
       if (d > room) { room = d; best = p; }
     }
     this.eye.set(best.x, SPRING.floor + EYE_HEIGHT, best.z);
+    // 3D 掃描入池預設用第一人稱，直接站在大姊身旁；2D 保留自己的像素鏡頭。
+    if (!this.pixelOn) this.thirdPerson = false;
+    else if (this.pixel) {
+      // 入池後保留近景；轉場期間看完整池邊，回到操作時再接回人物跟隨。
+      const width = this.container.clientWidth;
+      this.pixel.zoom = width < 600 ? 3 : 4;
+      this.springReveal = { center: host ? { x: (best.x + host.x) / 2, z: (best.z + host.z) / 2 } : { ...best }, until: performance.now() + 2400 };
+    }
     this.camera.position.copy(this.eye);
     // 站在大姐旁邊時鏡頭直接面對她（使用者要求），不然面向池心
     const face = host && room === Infinity ? host : site.center;
@@ -10244,6 +10286,7 @@ export class CityScene {
     this.pixel?.dispose();
     this.pixelTrees?.dispose();
     this.pixelHill?.dispose();
+    this.pixelMountain?.dispose();
     this.scene.remove(this.weatherFx.group);
     this.weatherFx.dispose();
     this.skyBodies.dispose();
@@ -10630,6 +10673,7 @@ export class CityScene {
    * 引道兩側擋土牆、高架站（月台、雨棚、樓梯塔）、機場站地面入口、站名，以及列車（trains，每格 updateTrains 擺）；都在 city 群組。
    */
   private addRail(r: Rail) {
+    const railStart = this.city.children.length;
     const lambert = (color: string) => new THREE.MeshLambertMaterial({ color });
     const night = this.palette === NIGHT;
     const unit = new THREE.BoxGeometry(1, 1, 1);
@@ -10810,6 +10854,7 @@ export class CityScene {
     this.addDecor(new THREE.BoxGeometry(1, 1, 1), deckMat, steps, true);
     const cars = trainsAt(r, 0).map(() => Array.from({ length: TRAIN_CARS }, (_, c) => this.makeTrainCar(c === 0, c === TRAIN_CARS - 1, night)));
     for (const train of cars) for (const car of train) this.addHigh(car.g);
+    for (const o of this.city.children.slice(railStart)) if (!(o instanceof CSS2DObject)) markScenery(o, 'rail');
     return cars;
   }
 
@@ -12122,7 +12167,8 @@ export class CityScene {
       this.skyBodies.root.visible = false;
       this.weatherFx.group.visible = false;
       // 天上的不投 3D 的太陽陰影：2D 另外在正下方畫圓影子（airShadows），兩個都畫會有兩個影子（使用者回報）
-      const aircraft = this.aircraftObjs().filter((a) => a.visible);
+      const nativeSources = new Set([...px.movers.sources, ...px.kaiju.sources]);
+      const aircraft = this.aircraftObjs().filter((a) => a.visible && !nativeSources.has(a));
       for (const a of aircraft) a.traverse((c) => {
         c.layers.enable(AIR_LAYER);
         layered.push(c);
@@ -12158,6 +12204,9 @@ export class CityScene {
           this.scene.add(hill);
           added.push(hill);
         }
+        if (world && px.suburbRoads.ready) { this.scene.add(px.suburbRoads.root); added.push(px.suburbRoads.root); }
+        const mountain = world ? (this.pixelMountain ??= new PixelMountain()).mesh(this.leisure?.hill ?? null, this.nightShown) : null;
+        if (mountain) { this.scene.add(mountain); added.push(mountain); }
         if (world && shadowDue) for (const c of shadowCasters(this.suburbGroup)) {
           c.castShadow = false;
           casters.push(c);
@@ -12170,7 +12219,7 @@ export class CityScene {
         }
         // 底層不畫：天上的（真實高度；AIR 層照壓縮後的高度另外畫，不然有兩架）、已經畫成像素的人車（城外會 2D、3D 疊在一起，使用者回報）、
         // 被像素城市整個蓋住的城裡建築街道、（有城外像素地面時）貼地的平面
-        const hide = [...aircraft, ...this.pixelDoubles(), ...(area ? this.coveredMeshes(area) : []), ...(world ? [...this.flatGround(), ...pixelGroundMeshes(this.suburbGroup, hill !== null)] : [])].filter((o) => o.visible);
+        const hide = [...aircraft, ...this.pixelDoubles(), ...(area ? this.coveredMeshes(area) : []), ...(world ? [...this.flatGround(), ...pixelGroundMeshes(this.suburbGroup, hill !== null), ...(mountain ? mountainMeshes(this.suburbGroup) : [])] : [])].filter((o) => o.visible);
         for (const o of hide) o.visible = false;
         hidden.push(...hide);
         this.renderer.render(this.scene, cam);
@@ -12180,8 +12229,9 @@ export class CityScene {
       this.scene.background = null;
       this.renderer.autoClear = false;
       this.renderer.render(px.scene, cam);
+      this.renderer.render(px.scars.scene, cam);
       this.renderer.clearDepth();
-      px.syncHighway(this.highway, []);
+      px.syncHighway(this.highway, this.railways);
       this.renderer.render(px.highway.scene, cam);
       cam.layers.set(HIGH_LAYER);
       this.renderer.render(this.scene, cam);
@@ -12195,6 +12245,7 @@ export class CityScene {
       this.renderer.render(this.scene, cam);
       cam.layers.set(0);
       this.renderFx(cam);
+      this.renderer.render(px.kaiju.effects, cam);
     } finally {
       for (const o of layered) {
         o.layers.disable(HIGH_LAYER);
@@ -12296,6 +12347,8 @@ export class CityScene {
       if (npc) list.push(npc.root);
     }
     if (this.pixel) {
+      list.push(...sceneryMeshes(this.suburbGroup, k => k === 'roads' ? this.pixel!.suburbRoads.ready : this.pixel!.scenery.ready(k) || this.pixel!.transit.ready(k)));
+      list.push(...sceneryMeshes(this.city, k => this.pixel!.transit.ready(k)), ...this.pixel.movers.sources, ...this.pixel.kaiju.sources);
       const sites = this.pixel.sites;
       list.push(...siteMeshes(this.suburbGroup, (k) => sites.ready(k)));
       for (const [kind, npc] of this.npcs) if (kind !== 'shrine' && sites.ready(kind)) list.push(npc.root);
@@ -12339,6 +12392,67 @@ export class CityScene {
     cam.layers.set(0);
   }
 
+  private pixelCrowdSources() {
+    return this.pixel?.charactersReady ? (this.leisureModel?.pixelFigures() ?? []).filter(f => f.kind === 'person' && f.source.visible).map(f => f.source) : [];
+  }
+
+  private updateTreeDamage() {
+    if (!this.treeDamageOf || this.treeDamageOf.s !== this.suburbs || this.treeDamageOf.l !== this.leisure) {
+      this.treeDamageOf = { s: this.suburbs, l: this.leisure };
+      this.treeDamage.setTrees(treeSpots(this.suburbs, this.leisure));
+    }
+    if (!this.anyKaiju()) this.treeDamage.clear();
+    else {
+      const hit = (rig: KaijuRig, to: { x: number; y: number; z: number } | null, beam?: THREE.Object3D | null) => {
+        const at = { ...rig.root.position, heading: rig.root.rotation.y };
+        this.treeDamage.body(at);
+        if (to) this.treeDamage.beam(this.pixelOn ? kaijuMouth(at) : beam?.position ?? kaijuMouth(at), to);
+      };
+      if (this.kaiju && this.kaiju.dying === null) hit(this.kaiju.rig, this.kaiju.to, this.kaiju.beam);
+      for (const p of this.peers.values()) if (p.kaiju && p.state.kaijuHp > 0) hit(p.kaiju, p.state.breath ?? null, p.beam);
+    }
+    applyTreeDamage(this.suburbGroup, this.treeDamage.destroyed);
+  }
+
+  private pixelKaiju(): PixelKaijuState[] {
+    const list: PixelKaijuState[] = [];
+    const add = (id: string, rig: KaijuRig, target: { x: number; y: number; z: number } | null, beam: THREE.Object3D | null, dying?: number) => {
+      const p = rig.root.position;
+      list.push({ id, source: rig.root, beamSource: beam, x: p.x, z: p.z, y: this.pixelHeight(p, p.y), heading: rig.root.rotation.y,
+        action: rig.pose, time: rig.actions[rig.pose].time, dying,
+        target: target ? { x: target.x, z: target.z, y: this.pixelHeight(target, target.y) } : null });
+    };
+    if (this.kaiju) add('local', this.kaiju.rig, this.kaiju.to, this.kaiju.beam, this.kaiju.dying ?? undefined);
+    for (const [id, p] of this.peers) if (p.kaiju) add(`peer:${id}`, p.kaiju, p.state.breath ?? null, p.beam ?? null);
+    return list;
+  }
+
+  private pixelVehicles(): PixelMover[] {
+    const list: PixelMover[] = [];
+    const add = (id: string, kind: PixelMover['kind'], source: THREE.Object3D | undefined, open = false, burnt = false) => {
+      if (!source || !source.visible) return;
+      const p = source.position;
+      list.push({ id, kind, source, x: p.x, z: p.z, y: this.pixelHeight(p, p.y), heading: source.rotation.y, open, burnt, air: (kind === 'heli' || kind === 'plane' || kind === 'jet') && p.y - this.groundAt(p,0) > 1 });
+    };
+    add('heli', 'heli', this.heli?.obj); add('plane', 'plane', this.plane?.obj); add('police-heli', 'heli', this.copter?.model.obj);
+    for (const [id,p] of this.peers) { add(`heli:${id}`,'heli',p.heli?.obj); add(`plane:${id}`,'plane',p.plane?.obj); }
+    for (const [id,p] of this.peerPolice) add(`police-heli:${id}`,'heli',p.heli?.obj);
+    for (const [id,v] of this.armyViews) { add(`army:${id}`,v.kind,v.obj,false,v.burnt); const last=list[list.length-1]; if(last?.id===`army:${id}`) last.turret=v.turret?.rotation.y; }
+    for (const f of this.leisureModel?.pixelFigures() ?? []) if (f.kind !== 'person') add(f.id, f.kind, f.source);
+    for (const [ri,r] of this.railways.entries()) {
+      const cars = r === this.branch ? this.branchTrains : this.trains;
+      trainsAt(r,this.railClock()).forEach((train,k)=>cars[k]?.forEach((car,c)=>{
+        const visible = car.g.position.y > -0.2 || this.mode === 'walk' && this.feet() < -0.3;
+        if (visible) add(`train:${ri}:${k}:${c}`,'train',car.g,doorsOpen(train)>0.4 || !!this.railWalk);
+      }));
+    }
+    if (this.gondola) for (let i=0;i<4;i++) {
+      const c=cabinAt(this.gondola,Date.now()/1000,i), source=this.gondolaModel?.cabin(i);
+      list.push({ id:`cabin:${i}`,kind:'cabin',source,x:c.x,z:c.z,y:this.pixelHeight(c,c.y),heading:c.heading,open:c.doors>0.4 || this.gondolaWalk?.id===i });
+    }
+    return list;
+  }
+
   // 2D 要畫的人：自己（走路中、活著）與城裡的每個人；坐在車裡的（自己開、別人開、當乘客）不畫，畫車（pixelCars）
   private pixelChars(): PixelChar[] {
     const list: PixelChar[] = [];
@@ -12357,6 +12471,11 @@ export class CityScene {
       list.push({ id: 3e6 + NPC_ORDER.indexOf(kind) + 1, ...at(npc, this.groundAt(npc, 0)), avatar: null, char: NPC_CHAR[kind], npc: kind, heading: npc.heading });
     }
     for (const c of this.police.cops) if (c.state !== 'aboard' && c.state !== 'down') list.push({ id: 2e6 + c.id, ...at(c, this.groundAt(c, 0)), avatar: null, char: COP_CHAR });
+    for (const f of this.leisureModel?.pixelFigures() ?? []) if (f.kind === 'person' && f.source.visible) {
+      const p = f.source.position;
+      list.push({ id: f.id, ...at(p, p.y), avatar: AVATARS[(f.variant * 5) % AVATARS.length]!, heading: f.source.rotation.y, melon: true, down: f.down });
+    }
+    for (const c of remoteCops(this.peerPolice)) list.push({ id: c.id, ...at(c, this.groundAt(c, 0)), avatar: null, char: COP_CHAR, heading: c.heading });
     return list;
   }
 
@@ -12647,10 +12766,19 @@ export class CityScene {
     this.checkRunOver();
     this.updateCarHint();
     this.updateTowerHint();
+    this.updateTreeDamage();
     this.weatherFx.update(dt, this.camera, this.weather, this.timeMix);
     this.skyBodies.update(this.camera, this.clockMinute(), seasonEnv(this.seasonNow()).daylight!, this.atm.night, Math.max(this.weather.rain, this.weather.snow * 0.6), this.timeMix);
     if (this.pixelOn && this.pixel) {
       const follow = this.mode === 'walk' ? { x: this.eye.x, y: this.pixelHeight(this.eye, this.eye.y - EYE_HEIGHT), z: this.eye.z } : this.following ? (this.peers.get(this.following.id)?.shown ?? null) : null;
+      this.pixel.syncScenery(this.suburbs, this.leisure);
+      this.pixel.syncTransit(this.railways, this.gondola);
+      this.pixel.transit.frame(this.nightShown, follow);
+      this.pixel.movers.frame(this.pixelVehicles(), this.nightShown);
+      this.pixel.kaiju.frame(this.pixelKaiju(), this.nightShown, now);
+      this.pixel.scars.frame([...this.pixelScarMarks.values()].map(p => ({ ...p, y: this.pixelHeight(p, p.y) })), this.scars ? [this.scars.pit, this.scars.rubble] : [], this.nightShown);
+      this.pixel.scenery.frame(this.nightShown, follow, new Set(this.collapses.keys()));
+      this.pixel.suburbRoads.frame(this.nightShown);
       this.pixel.shrine.sync(this.suburbs?.plazas.find(p => p.kind === 'shrine') ?? null, this.suburbs);
       this.pixel.shrine.setEma(this.emaHung);
       this.pixel.shrine.frame(this.nightShown, this.mode === 'walk' ? this.eye : null);
@@ -12658,12 +12786,18 @@ export class CityScene {
       this.pixel.airport.frame(this.nightShown, follow);
       this.pixel.sites.sync(this.suburbs?.plazas ?? null);
       this.pixel.sites.frame(this.nightShown, this.mode === 'walk' ? { x: this.eye.x, z: this.eye.z, y: this.pixelHeight(this.eye, this.eye.y - EYE_HEIGHT) } : null, { lamps: this.lampsLit, candles: this.candlesLit, fire: !!this.mazu?.fire.visible, incense: this.incense.length });
-      this.pixel.frame(dt, this.pixelChars(), this.pixelCars(), this.airShadows(), follow, this.mode === 'walk', this.nightShown);
+      const reveal = this.springReveal;
+      if (reveal && now >= reveal.until) this.springReveal = null;
+      const cameraFollow = this.springReveal ? { ...this.springReveal.center, y: SPRING.water } : follow;
+      this.pixel.frame(dt, this.pixelChars(), this.pixelCars(), this.airShadows(), cameraFollow, this.mode === 'walk', this.nightShown);
       this.pixelTrees ??= new PixelTrees(this.pixel.actors);
       this.pixelTrees.sync(this.suburbs, this.leisure, (p, y) => this.pixelHeight(p, y));
-      this.pixelTrees.frame(this.nightShown, follow, this.pixel.shrine.ready ? this.suburbs?.plazas.find(p => p.kind === 'shrine') : undefined);
-      this.pixel.syncHighway(this.highway, []);
-      const swapped = this.pixel.highway.ready ? hideSwapped(this.city) : []; // 有像素版的高架、軌道：3D 那份這格不畫，畫完一定放回
+      this.pixelTrees.frame(this.nightShown, follow, undefined, this.treeDamage.destroyed);
+      this.pixel.syncHighway(this.highway, this.railways);
+      const ready = (key: string) => key === 'roads' ? this.pixel!.suburbRoads.ready : this.pixel!.scenery.ready(key) || this.pixel!.transit.ready(key);
+      const replacements = [...sceneryMeshes(this.city,ready), ...sceneryMeshes(this.suburbGroup,ready), ...this.pixel.movers.sources, ...this.pixel.kaiju.sources, ...this.pixel.scars.sources, ...this.pixelCrowdSources()].filter(o=>o.visible);
+      const swapped = [...(this.pixel.highway.ready ? hideSwapped(this.city) : []), ...replacements];
+      for (const o of replacements) o.visible=false; // 有像素版的高架、軌道：3D 那份這格不畫，畫完一定放回
       try {
         this.renderPixel(this.pixel);
       } finally {

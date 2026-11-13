@@ -1,10 +1,12 @@
+import { treeKey } from '../treeDamage';
+import { paintNature } from './natureArt';
 import * as THREE from 'three';
 import type { LeisureLayout } from '../leisure';
 import { mountainPlantSpots, springBambooWorld } from '../leisurePlants';
 import { plantSpots, SITE_GROUND, slopeY, type Plaza, type Suburbs } from '../suburbs';
 import type { Point } from '../walk';
-import { SHEET, shown } from './grid';
-import { nightTone, SHEET_URL, sortOrder } from './PixelView';
+import { shown } from './grid';
+import { nightTone, sortOrder } from './PixelView';
 
 // 城外的樹在 2D 畫成像素樹（S125）：郊區森林與竹林、教堂行道樹、八卦山松樹、溫泉竹叢。
 // 位置一律從 3D 種樹用的同一份純函式拿（不重新亂數），3D 那份標上 PIXEL_TREE，renderPixel 畫底層時藏起來。
@@ -30,8 +32,9 @@ export const PLANT_ARGS: Record<'forest' | 'bamboo', [count: number, gap: number
 
 // 像素樹的樣子（tilemap_packed.png 的格號，tile 是最上面那格，rows 是往下幾格）
 // conifer：有樹幹的小針葉樹（森林）；tall：兩格高的大樹（八卦山 16 公尺的松樹）；slender：兩格高的細樹（竹叢）；round：圓樹冠（教堂行道樹）
-export type TreeKind = 'conifer' | 'tall' | 'slender' | 'round';
+export type TreeKind = 'conifer' | 'tall' | 'slender' | 'round' | 'rock';
 export const TREE_SPRITES: Record<TreeKind, { tile: number; rows: 1 | 2 }> = {
+  rock: { tile: 0, rows: 1 },
   conifer: { tile: 265, rows: 1 },
   tall: { tile: 232, rows: 2 },
   slender: { tile: 233, rows: 2 },
@@ -39,7 +42,7 @@ export const TREE_SPRITES: Record<TreeKind, { tile: number; rows: 1 | 2 }> = {
 };
 
 /** 一棵像素樹：y 是那裡的地形（真實高度，畫的時候再照 CityScene.pixelHeight 換算）。 */
-export interface TreeSpot { x: number; z: number; y: number; kind: TreeKind }
+export interface TreeSpot { x: number; z: number; y: number; kind: TreeKind; scale?: number }
 
 /** 森林、竹林那座腹地的樹（位置與高度同 CityScene.plants）。 */
 function siteTrees(s: Suburbs, z: Plaza): TreeSpot[] {
@@ -58,16 +61,24 @@ export function treeSpots(s: Suburbs | null, leisure: LeisureLayout | null): Tre
     for (const p of (z.decor.churchTrees as Point[] | undefined) ?? []) out.push({ x: p.x, z: p.z, y: z.y, kind: 'round' });
   }
   if (leisure) {
-    for (const p of mountainPlantSpots(leisure).pines) out.push({ x: p.x, z: p.z, y: p.y, kind: 'tall' });
+    const { pines, rocks } = mountainPlantSpots(leisure);
+    for (const p of pines) out.push({ x: p.x, z: p.z, y: p.y, kind: 'tall', scale: p.s });
+    for (const p of rocks) out.push({ x: p.x, z: p.z, y: p.y, kind: 'rock', scale: p.s });
     for (const site of leisure.sites) if (site.kind === 'spring') for (const p of springBambooWorld(site)) out.push({ ...p, y: 0.06, kind: 'slender' });
   }
   return out;
 }
 
 /** 畫面上蓋住的範圍（地面座標）：樹腳在 (x, z)、畫的高度 y；圖往北延伸 rows 格。 */
-export function treeRect(t: { x: number; z: number; kind: TreeKind }, y: number) {
+export function treeRect(t: { x: number; z: number; kind: TreeKind; scale?: number }, y: number) {
   const foot = shown(t, y);
-  return { minX: t.x - 0.5, maxX: t.x + 0.5, minZ: foot.z - TREE_SPRITES[t.kind].rows, maxZ: foot.z };
+  const { w, h } = treeSize(t);
+  return { minX: t.x - w / 2, maxX: t.x + w / 2, minZ: foot.z - h, maxZ: foot.z };
+}
+
+export function treeSize(t: { kind: TreeKind; scale?: number }) {
+  const scale = t.scale ?? 1;
+  return { w: (t.kind === 'tall' ? 2.8 : t.kind === 'rock' ? 1.5 : t.kind === 'round' ? 2.2 : t.kind === 'slender' ? 1.1 : 1.8) * scale, h: (t.kind === 'tall' ? 4.2 : t.kind === 'rock' ? 1.1 : t.kind === 'round' ? 3.1 : t.kind === 'slender' ? 1.5125 : 2.8) * scale };
 }
 
 const SEE_THROUGH = 0.35; // 擋住自己的樹變多透明（同建築）
@@ -78,33 +89,41 @@ const SEE_THROUGH = 0.35; // 擋住自己的樹變多透明（同建築）
  */
 export class PixelTrees {
   ready = false;
-  private sheet: THREE.Texture;
+  private disposed = false;
   private looks = new Map<TreeKind, { geo: THREE.PlaneGeometry; mat: THREE.MeshBasicMaterial; see: THREE.MeshBasicMaterial; tex: THREE.Texture }>();
   private trees: { mesh: THREE.Mesh; spot: TreeSpot; y: number }[] = [];
   private key: { s: Suburbs | null; l: LeisureLayout | null } | null = null;
 
   constructor(private readonly scene: THREE.Scene) {
-    this.sheet = new THREE.TextureLoader().load(SHEET_URL, () => {
-      for (const look of this.looks.values()) look.tex.needsUpdate = true;
-      this.ready = true;
-    });
-    this.sheet.magFilter = this.sheet.minFilter = THREE.NearestFilter;
-    this.sheet.generateMipmaps = false;
-    this.sheet.colorSpace = THREE.SRGBColorSpace;
-    for (const [kind, { tile, rows }] of Object.entries(TREE_SPRITES) as [TreeKind, (typeof TREE_SPRITES)[TreeKind]][]) {
-      const tex = this.sheet.clone(); // 共用同一張圖（source），只換 UV；圖載好時一起更新
-      const w = SHEET.cols * SHEET.tile;
-      const h = SHEET.rows * SHEET.tile;
-      tex.repeat.set(SHEET.tile / w, (SHEET.tile * rows) / h);
-      tex.offset.set(((tile % SHEET.cols) * SHEET.tile) / w, 1 - ((Math.floor(tile / SHEET.cols) + rows) * SHEET.tile) / h);
+    for (const kind of Object.keys(TREE_SPRITES) as TreeKind[]) {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 32;
+      paintNature(canvas.getContext('2d')!, kind === 'rock' ? 'rock' : kind === 'slender' ? 'bamboo' : kind === 'round' ? 'round' : 'pine');
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.magFilter = tex.minFilter = THREE.NearestFilter;
+      tex.generateMipmaps = false;
+      tex.colorSpace = THREE.SRGBColorSpace;
       const opts = { map: tex, transparent: true, depthTest: false, depthWrite: false, alphaTest: 0.5 };
       this.looks.set(kind, {
-        geo: new THREE.PlaneGeometry(1, rows).rotateX(-Math.PI / 2), // 圖的上緣在北（−z）
+        geo: new THREE.PlaneGeometry(treeSize({ kind }).w, treeSize({ kind }).h).rotateX(-Math.PI / 2), // 圖的上緣在北（−z）
         mat: new THREE.MeshBasicMaterial(opts),
         see: new THREE.MeshBasicMaterial({ ...opts, opacity: SEE_THROUGH, alphaTest: 0.05 }),
         tex
       });
     }
+    const img = new Image();
+    img.onload = () => {
+      if (this.disposed) return;
+      const look = this.looks.get('slender')!;
+      const tex = new THREE.Texture(img);
+      tex.magFilter = tex.minFilter = THREE.NearestFilter;
+      tex.generateMipmaps = false; tex.colorSpace = THREE.SRGBColorSpace; tex.needsUpdate = true;
+      look.tex.dispose(); look.tex = tex; look.mat.map = look.see.map = tex;
+      look.mat.needsUpdate = look.see.needsUpdate = true;
+      this.ready = true;
+    };
+    img.onerror = () => { if (!this.disposed) this.ready = true; };
+    img.src = '/sprites/shrine-pixel/bamboo.png';
   }
 
   /** 郊區或八卦山換了（重建城市）才重種；height 是 CityScene.pixelHeight（地形照實、高出的壓縮）。 */
@@ -117,7 +136,9 @@ export class PixelTrees {
       const mesh = new THREE.Mesh(look.geo, look.mat);
       const y = height(spot, spot.y);
       // 樹幹底部踩在種的位置：圖往北挪半張（再往南 0.1，素材的樹幹底下留了一兩個像素）
-      mesh.position.set(spot.x, y, spot.z - TREE_SPRITES[spot.kind].rows / 2 + 0.1);
+      const { h } = treeSize(spot);
+      mesh.scale.setScalar(spot.scale ?? 1);
+      mesh.position.set(spot.x, y, spot.z - h / 2 + 0.1);
       mesh.renderOrder = sortOrder(spot.z);
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
@@ -127,15 +148,15 @@ export class PixelTrees {
   }
 
   /** 每格：夜色、擋住自己（鏡頭跟的那個，y 是畫的腳下高度）的樹變半透明。 */
-  frame(night: number, follow: { x: number; y?: number; z: number } | null, exclude?: Plaza) {
+  frame(night: number, follow: { x: number; y?: number; z: number } | null, exclude?: Plaza, destroyed: ReadonlySet<string> = new Set()) {
     const tone = nightTone(night);
     for (const look of this.looks.values()) for (const m of [look.mat, look.see]) m.color.setRGB(tone, tone, Math.min(1, tone * 1.08));
     const me = follow && shown({ x: follow.x, z: follow.z - 0.4 }, Math.max(0, follow.y ?? 0));
     const bounds = exclude ? { minX: Math.min(...exclude.area.map(p=>p.x)), maxX: Math.max(...exclude.area.map(p=>p.x)), minZ: Math.min(...exclude.area.map(p=>p.z)), maxZ: Math.max(...exclude.area.map(p=>p.z)) } : null;
     for (const t of this.trees) {
-      t.mesh.visible = !bounds || t.spot.x < bounds.minX || t.spot.x > bounds.maxX || t.spot.z < bounds.minZ || t.spot.z > bounds.maxZ;
+      t.mesh.visible = this.ready && !destroyed.has(treeKey(t.spot)) && (!bounds || t.spot.x < bounds.minX || t.spot.x > bounds.maxX || t.spot.z < bounds.minZ || t.spot.z > bounds.maxZ);
       let see = false;
-      if (me && t.spot.z > follow!.z + 0.05 && Math.abs(t.spot.x - me.x) < 0.5) {
+      if (me && t.spot.z > follow!.z + 0.05 && Math.abs(t.spot.x - me.x) < treeSize(t.spot).w / 2) {
         const r = treeRect(t.spot, t.y);
         see = me.z >= r.minZ && me.z <= r.maxZ;
       }
@@ -150,6 +171,7 @@ export class PixelTrees {
   }
 
   dispose() {
+    this.disposed = true;
     this.clear();
     for (const look of this.looks.values()) {
       look.geo.dispose();
@@ -157,6 +179,5 @@ export class PixelTrees {
       look.see.dispose();
       look.tex.dispose();
     }
-    this.sheet.dispose();
   }
 }

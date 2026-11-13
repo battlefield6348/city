@@ -54,7 +54,8 @@ describe('聖地像素圖的朝向與投影', () => {
     expect(has(0, 2)).toBe(false);
     expect(has(1, 2)).toBe(true);
     expect(has(1, 0)).toBe(true); // 微斜（SKEW）：朝東西的正門要看得到（使用者要求，同神社）
-    expect(has(2, 0)).toBe(false); // 朝北的正門在背面，照樣看不到
+    expect(has(2, 0)).toBe(true); // 北向也以正面優先的局部投影露出正門
+    expect(has(3, 0)).toBe(true);
   });
 });
 

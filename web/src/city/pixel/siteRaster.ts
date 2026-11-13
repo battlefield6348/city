@@ -139,15 +139,17 @@ export interface Raster {
  * 所以高的東西再往正門的反方向挪 SKEW × 高度，露出正門那面。朝南不用；朝北的正門在背面，神社也一樣看不到。
  */
 export const SKEW = 0.6;
+export const depthOf = (dir: number) => dir === 2 ? -OBLIQUE : OBLIQUE;
 export const skewOf = (dir: number) => (dir === 1 ? SKEW : dir === 3 ? -SKEW : 0);
 
 /** 把 shape 照朝向 dir 畫成像素圖：z-buffer、打光、花紋、外框與前後交界描邊。 */
-export function raster(shape: Shape, dir: number): Raster {
-  const K = skewOf(dir); // 鏡頭方向 (K, 1, OBLIQUE)：畫面 x = x − K·y、畫面 z = z − OBLIQUE·y
+export function raster(shape: Shape, dir: number, frontView = true): Raster {
+  const B = frontView ? depthOf(dir) : OBLIQUE;
+  const K = frontView ? skewOf(dir) : 0; // 鏡頭方向 (K, 1, OBLIQUE)：畫面 x = x − K·y、畫面 z = z − OBLIQUE·y
   const faces = shape.faces.map((f) => ({ ...f, w: f.pts.map((p) => turn(p, dir)), wn: turn(f.n, dir) }));
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, front = -Infinity;
   for (const f of faces) for (const p of f.w) {
-    const sx = p[0] - K * p[1], sy = p[2] - OBLIQUE * p[1];
+    const sx = p[0] - K * p[1], sy = p[2] - B * p[1];
     minX = Math.min(minX, sx); maxX = Math.max(maxX, sx);
     minY = Math.min(minY, sy); maxY = Math.max(maxY, sy);
     front = Math.max(front, p[2]);
@@ -159,10 +161,10 @@ export function raster(shape: Shape, dir: number): Raster {
   const rgba = new Uint8ClampedArray(w * h * 4);
   faces.forEach((f, order) => {
     const n = f.wn;
-    const facing = K * n[0] + n[1] + OBLIQUE * n[2]; // 面向鏡頭（K, 1, OBLIQUE）的程度；K = 0 時東西向的牆剛好看不到
+    const facing = K * n[0] + n[1] + B * n[2]; // 面向鏡頭（K, 1, OBLIQUE）的程度；K = 0 時東西向的牆剛好看不到
     if (facing <= 1e-4) return;
     const c = dot(n, f.w[0]!);
-    const pts = f.w.map((p) => [(p[0] - K * p[1] - x0) * PX, (p[2] - OBLIQUE * p[1] - z0) * PX] as const);
+    const pts = f.w.map((p) => [(p[0] - K * p[1] - x0) * PX, (p[2] - B * p[1] - z0) * PX] as const);
     const bx0 = Math.max(0, Math.floor(Math.min(...pts.map((p) => p[0])))), bx1 = Math.min(w - 1, Math.ceil(Math.max(...pts.map((p) => p[0]))));
     const by0 = Math.max(0, Math.floor(Math.min(...pts.map((p) => p[1])))), by1 = Math.min(h - 1, Math.ceil(Math.max(...pts.map((p) => p[1]))));
     const shade = f.flat ? 1 : 0.55 + 0.5 * Math.max(0, dot(f.n, LIGHT));
@@ -185,7 +187,7 @@ export function raster(shape: Shape, dir: number): Raster {
       let col: RGB = f.rgb, k = shade;
       if (f.tex) {
         // 花紋吃建築座標：世界點轉回建築座標（turn 的反向 = 轉 4 − dir）
-        const local = turn([X + K * y, y, Y + OBLIQUE * y], (4 - dir) % 4);
+        const local = turn([X + K * y, y, Y + B * y], (4 - dir) % 4);
         const t = f.tex(local, f.n);
         if (typeof t === 'number') k *= t; else col = t;
       }

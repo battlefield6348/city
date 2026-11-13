@@ -191,13 +191,13 @@ function railTexture() {
   const w = Math.round(BED_W * PX);
   const h = RAIL_PERIOD * PX;
   const { c, g } = canvas(w, h);
-  g.fillStyle = '#8c877d';
+  g.fillStyle = '#b8bcc2'; // 沿用原 3D 軌道水泥道床的灰色，不額外改成棕色碎石
   g.fillRect(0, 0, w, h);
   // 碎石的點：固定的偽亂數，每次一樣
   let seed = 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let k = 0; k < w * h * 0.25; k++) {
-    g.fillStyle = rnd() < 0.5 ? '#77726a' : '#a39e93';
+    g.fillStyle = rnd() < 0.5 ? '#a0a6ad' : '#ced2d6';
     g.fillRect(Math.floor(rnd() * w), Math.floor(rnd() * h), 1, 1);
   }
   g.fillStyle = '#9a9ea3'; // 道床兩邊的水泥緣
@@ -205,7 +205,7 @@ function railTexture() {
   g.fillRect(w - 1, 0, 1, h);
   const mid = w / 2;
   const gauge = Math.round(0.28 * PX);
-  g.fillStyle = '#6b5440'; // 枕木：每 4 像素一根、2 像素寬
+  g.fillStyle = '#6b6f75'; // 枕木：每 4 像素一根、2 像素寬
   for (let y = 1; y < h; y += 4) g.fillRect(Math.round(mid - gauge - 2), y, gauge * 2 + 4, 2);
   for (const x of [Math.round(mid - gauge), Math.round(mid + gauge) - 1]) {
     g.fillStyle = '#4a5056';
