@@ -185,6 +185,7 @@
 | S127 | 市中心市政大樓（施工中） | IN_PROGRESS | S126 | 市中心留一塊市政廣場、路網繞著它；新古典市政大樓（柱廊、山牆、兩翼、圓頂）外圍施工圍籬與告示牌，目前進不去；之後接一間大家走得進去討論的小會議室 | 2655ed5.. |
 | S128 | 郊區軍事基地 | IN_PROGRESS | S126 | 機場那一邊外環外側一座圍牆、瞭望塔、衛兵把守的基地；坦克、飛彈車、軍用直升機、戰鬥機平常停在裡面、能開走，變身怪獸時從基地出動；闖入會被衛兵開槍並通緝，衛兵打得死；坦克打砲彈、砲塔跟著準心轉；細節見 `docs/designs/2026-11-12-city-military-base.md` | 4455532.. |
 | S129 | 召喚電腦控制的怪獸 | IN_PROGRESS | S126 | 秘技反過來（右右左左下下上上）叫出一隻電腦控制的怪獸，無差別隨機攻擊建築、行人、軍隊、玩家，5 分鐘或被打死消失；細節見 `docs/designs/2026-11-11-city-kaiju.md`「S129」 | |
+| S130 | 市政大樓冒險者公會 | IN_PROGRESS | S127 | 拆掉市政大樓施工圍籬，點大樓／走到門口按 E 開市政功能選單，第一項「冒險者公會」：把 forInterview 的 8-bit 公會大廳整套改寫進這個 repo（布告欄擬稿、座位、驗收台、寶庫、檔案室、會議桌、酒館），只顯示此刻也開著公會的人、按 S 坐椅子；細節見下方 S130 | bad720c.. |
 
 - 狀態只有 `TODO`、`IN_PROGRESS`、`BLOCKED`、`DONE`；同一時間最多一段 `IN_PROGRESS`
 - 下一段：由上往下第一個 `TODO`，而且它依賴的段落都已 `DONE`。有段落 `BLOCKED` 時先停下來問使用者，不自己跳去做別段
@@ -2074,3 +2075,18 @@ S122 提交範圍 `e6e634e..755a6d9`（中間夾著 S121 的 `fcc4244`、`cd7e47
 ### S129 召喚電腦控制的怪獸
 
 秘技反過來叫出一隻電腦控制的怪獸，召喚的人的分頁算、大家同步看到；細節見 `docs/designs/2026-11-11-city-kaiju.md`「S129」。
+
+### S130 市政大樓冒險者公會
+
+- 使用者要求（2026-11-13）：把 `forInterview/iini-pixel-office`（8-bit 冒險者公會原型）接進市政大樓，「不要維護兩個 repo」——程式整套改寫進本 repo，之後只維護這裡。需求全文是使用者給的 `forInterview/1113更新需求.md`（市政選單可擴充、只有在線的人、按 S 坐下、AI 擬稿、2D 點廣場也能開）。
+- 起點：gate 腳本 `~/.claude/scripts/check-claude-md.sh` 這台機器沒裝，起點直接記表上的 `bad720c`。
+- 我自己決定的做法（使用者沒指定）：
+  - 公會的在線位置走城市 WebSocket 的獨立一則 `{guild: …}`（同聊天 `{chat}`），後端不用改；關掉公會送 `{guild: null}`，斷線靠既有的 `left`
+  - 規則解析（日期、指派、類型）搬到前端純函式 `guild/draft.ts`（有測試）；後端只加 `POST /api/city/guild/draft` 當 LLM 代理（金鑰在 API 的環境變數 `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`），沒設定回 `{"llm": false}`，前端退回規則解析
+  - 原型的 vanilla JS 先照原樣搬成 `.ts`（`// @ts-nocheck`，shortcut：之後要改型別再補），DOM 改成掛在公會元件裡、`document` 查詢改成在容器內找
+- 小任務：
+  - **S130-1** 後端擬稿端點：`api/internal/guild/`（LLM 代理、system prompt 照原型）、`server.go` 掛上；驗證 `go test ./internal/guild/...`、curl；commit `feat: 公會擬稿的 LLM 代理端點（S130-1）`
+  - **S130-2** 市政大樓入口：拆圍籬與告示牌、擋人改成只擋大樓本體、俯瞰點大樓／2D 點廣場／走到門口按 E 發 `civic` 事件、`CivicMenu.vue` 選單（暫停城市）；驗證 `cityHall.test.ts`、瀏覽器截圖；commit `feat: 市政大樓開放與功能選單（S130-2）`
+  - **S130-3** 公會畫面：`web/src/guild/`（world、game、ui、store、art、sfx 改寫）、素材複製到 `web/public/guild/`、資料走 `api()`、拿掉標題畫面、Esc 回選單；驗證 `draft.test.ts`、瀏覽器操作各站點；commit `feat: 冒險者公會改寫進市政大樓（S130-3）`
+  - **S130-4** 在線的人與坐下：拿掉 `syncNpcs`，只畫在線的人（位置、面向、坐站同步），點人對話、S 坐下／起立、椅子一人；驗證兩個瀏覽器 context；commit `feat: 公會只顯示在線的人、按 S 坐下（S130-4）`
+  - **S130-5** 文件：`docs/api.md`、`docs/deploy.md`（LLM 環境變數）、各層 CLAUDE.md；commit `docs: 公會文件（S130-5）`

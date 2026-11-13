@@ -14,6 +14,7 @@ import (
 	"iini-city/api/internal/auth"
 	"iini-city/api/internal/comment"
 	"iini-city/api/internal/gossip"
+	"iini-city/api/internal/guild"
 	"iini-city/api/internal/issue"
 	"iini-city/api/internal/label"
 	"iini-city/api/internal/realtime"
@@ -26,6 +27,8 @@ import (
 type Config struct {
 	// AttachmentsDir 是附件存檔目錄，必須已存在
 	AttachmentsDir string
+	// LLM 是公會布告欄 AI 擬稿用的模型（S130）；沒設定時擬稿回 {"llm": false}，前端改用規則解析
+	LLM guild.LLM
 }
 
 // NewRouter 建立 API 路由。
@@ -65,6 +68,7 @@ func NewRouter(db *gorm.DB, cfg Config) *gin.Engine {
 	comment.Register(authed, db)
 	attachment.Register(authed, db, cfg.AttachmentsDir)
 	gossip.Register(authed, db, auth.RequireAdmin)
+	guild.Register(authed, cfg.LLM)
 	return r
 }
 

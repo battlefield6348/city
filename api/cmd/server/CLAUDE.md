@@ -14,3 +14,4 @@ API 伺服器的進入點（`main.go`）。
 ## 與上層的關係
 
 `api/Dockerfile` 編譯的就是這個套件（`go build ./cmd/server`）。
+- S130：讀 `LLM_BASE_URL`／`LLM_API_KEY`／`LLM_MODEL` 組 `guild.LLM` 放進 `server.Config.LLM`（`llmConfig`；預設 OpenAI、`gpt-4o-mini`）。

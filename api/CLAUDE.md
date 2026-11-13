@@ -4,7 +4,7 @@ Go 後端（gin + gorm + PostgreSQL），提供 IINI City 的 REST API。
 
 ## 關鍵檔案
 
-- 環境變數：`DATABASE_URL`（必填）、`PORT`、`ATTACHMENTS_DIR`（附件存檔目錄，compose 掛 `attachments` volume）
+- 環境變數：`DATABASE_URL`（必填）、`PORT`、`ATTACHMENTS_DIR`（附件存檔目錄，compose 掛 `attachments` volume）、`LLM_BASE_URL`／`LLM_API_KEY`／`LLM_MODEL`（S130 公會 AI 擬稿，見 `internal/guild/CLAUDE.md`；預設 OpenAI、`gpt-4o-mini`，沒金鑰就不啟用）
 - `cmd/import-jira/`：從 Jira 匯入（可重複執行，Jira 為準，只讀 Jira）
 - `cmd/admin/`：建立第一個 admin 的 CLI（密碼走 stdin）
 - `cmd/server/main.go`：進入點。讀環境變數 `DATABASE_URL`（必填）、`PORT`（預設 8080）、`ATTACHMENTS_DIR`（預設 `/data/attachments`），連 DB、跑 migration、啟動 gin
@@ -28,3 +28,5 @@ Go 後端（gin + gorm + PostgreSQL），提供 IINI City 的 REST API。
 由根目錄 `docker-compose.yml` 的 `api` 服務 build 與啟動，等 `postgres` healthy 後才起；`restart: unless-stopped`。開發用 compose 的 5432、8080 只綁 127.0.0.1。
 
 - 八卦 API 發文只需 body；資料庫不存作者與時間（`city_gossips` 只有 id、body），節流只在記憶體；姓名／帳號檢查與管理員刪除規則見 internal/gossip/CLAUDE.md。
+
+- S130：`internal/guild` 公會布告欄 AI 擬稿（`POST /api/city/guild/draft`，LLM 代理、不寫入），`server.Config.LLM` 由 `cmd/server` 照環境變數給。

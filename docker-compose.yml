@@ -24,6 +24,10 @@ services:
       DATABASE_URL: postgres://iini:iini@postgres:5432/${IINI_DB:-iini}?sslmode=disable
       PORT: "8080"
       ATTACHMENTS_DIR: /data/attachments
+      # 公會布告欄 AI 擬稿（S130，OpenAI 相容）；不設就用規則解析。金鑰寫在根目錄 .env，不進 repo
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
     ports:
       - "127.0.0.1:8080:8080"
     volumes:

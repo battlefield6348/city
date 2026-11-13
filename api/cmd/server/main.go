@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"iini-city/api/internal/db"
+	"iini-city/api/internal/guild"
 	"iini-city/api/internal/server"
 	"iini-city/api/migrations"
 )
@@ -34,7 +35,19 @@ func main() {
 		log.Fatalf("執行 migration 失敗: %v", err)
 	}
 
-	if err := server.NewRouter(conn, server.Config{AttachmentsDir: attachmentsDir}).Run(":" + port); err != nil {
+	if err := server.NewRouter(conn, server.Config{AttachmentsDir: attachmentsDir, LLM: llmConfig()}).Run(":" + port); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// llmConfig 讀公會 AI 擬稿的模型設定（S130，OpenAI 相容 API）；LLM_API_KEY 沒設而且不是本機模型就不啟用。
+func llmConfig() guild.LLM {
+	l := guild.LLM{BaseURL: os.Getenv("LLM_BASE_URL"), APIKey: os.Getenv("LLM_API_KEY"), Model: os.Getenv("LLM_MODEL")}
+	if l.BaseURL == "" {
+		l.BaseURL = "https://api.openai.com/v1"
+	}
+	if l.Model == "" {
+		l.Model = "gpt-4o-mini"
+	}
+	return l
 }
