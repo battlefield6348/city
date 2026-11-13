@@ -20,6 +20,7 @@ import { KR, paintSubRoad } from './subRoadModel';
 import { mountainGround, mountainPaved, mountainSurface } from './mountain';
 import { drawBeach, WATER_Y, type BeachView } from './beachModel';
 import { BlobShadows, type Blob } from './blobShadows';
+import { flowDir, flowField, navGrid, type NavGrid } from './navGrid';
 import { nearLounger, SAND_WIGGLE } from './beach';
 import { cafePath, nearSeat } from './cafe';
 import { drawCafe, drawCafePath } from './cafeModel';
@@ -84,7 +85,7 @@ import { VEND_CHANCE, VEND_COOLDOWN, VEND_HALF, vendBoxes, vendOut, vendSpots, t
 import type { Kill } from './kills';
 import { HELI_SEATS, PLANE_SEATS, SEND_EVERY, STILL, approach, motionOf, packNpcKaiju, parsePeer, predict, type NpcKaiju, type AvatarPose, type Motion, type PeerState, type PeerWire, type PingKind, pingSlot } from './peers';
 import { blessLeft } from './blessing';
-import { addBeach, inShallow, keepAshore, type Ground, groundUnder, type Hill, hillGrid, hillY, plantSpots, type Plaza, SITE_GROUND, slopeY, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_SIZE, suburbHeight, suburbsFor, tooSteep, type SiteKind, type Suburbs } from './suburbs';
+import { addBeach, inSea, inShallow, keepAshore, type Ground, groundUnder, type Hill, hillGrid, hillY, plantSpots, type Plaza, SITE_GROUND, slopeY, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_SIZE, suburbHeight, suburbsFor, tooSteep, type SiteKind, type Suburbs } from './suburbs';
 import { JIAO_LABELS, MAX_LAMPS } from './mazu';
 import { lightLamps, makeMazu, makeSansa, type MazuModel } from './sacredModel';
 import { MAX_CANDLES, nearestSeat, PEW_SEATS } from './church';
@@ -235,6 +236,10 @@ const HIGH_LAYER = 6;
 const STATIC_SHADOW_LAYER = 9;
 const SHADOW_NEAR = 50;
 const ARMY_CAR_R = 0.55; // 坦克、飛彈車擋路時當成多大的圓（同車的 CAR_RADIUS）
+const ARMY_NAV_CELL = 0.75; // 軍隊找路的格子大小
+const ARMY_NAV_R = 0.4; // 找路時方框加多少（比碰撞的 ARMY_CAR_R 小：軍營大門 3 寬，用碰撞的半徑會把門口格子全擋掉；實際照碰撞沿牆滑）
+const ARMY_REFLOW = 1500; // flow field 多久重算（毫秒）
+const ARMY_REFLOW_MOVE = 3; // 目標移動超過這麼多就重算
 const SHADOW_WIDE = 130;
 const SHADOW_EVERY = 10000; // 沒別的理由也每 10 秒重算一次（毫秒）
 const AIR_LAYER = 7; // 2D 最後畫的直升機、飛機（renderPixel） // 2D 畫在像素城市上面的高架、環狀線、飛機（renderPixel）
@@ -4439,18 +4444,47 @@ export class CityScene {
   // 坦克、飛彈車照開車的方框（建築、街道家具，加 ARMY_CAR_R）、士兵照走路的方框，沿牆滑（moveWithin）；剛出生卡在裡面就推出去（landingSpot）；
   // 海邊擋回海岸線（S132）。玩家開的（driver）照開車那套，不在這裡
   private armyLast = new Map<number, Point>();
-  private armyBoxes: { from: Box[]; grown: Box[] } | null = null;
-  private armyGround() {
+  private armyBoxes: { from: Box[]; grown: Box[]; nav: NavGrid } | null = null;
+  private armyFlow: { x: number; z: number; at: number; dist: Float32Array } | null = null;
+  // 找路（2026-11-13 使用者：軍隊要會找路，原本都卡在軍營裡）：導航格子照擋車的方框（不含軍營大門柵欄——柵欄只擋一般車），
+  // 從目標往外算一次 flow field（目標移動超過 ARMY_REFLOW_MOVE 或過 ARMY_REFLOW 毫秒才重算），往目標走的單位照它的方向走
+  private armyGround(target: Point) {
     const army = this.army;
     if (!army || !this.walkArea) return this.armyLast.clear();
-    if (this.armyBoxes?.from !== this.driveBoxes) this.armyBoxes = { from: this.driveBoxes, grown: grow(this.driveBoxes, { x: ARMY_CAR_R, z: ARMY_CAR_R }) };
+    if (this.armyBoxes?.from !== this.driveBoxes) {
+      const bar = this.suburbs?.base?.barrier;
+      const free = bar ? this.driveBoxes.filter((b) => Math.abs(b.minX - bar.minX) + Math.abs(b.maxX - bar.maxX) + Math.abs(b.minZ - bar.minZ) + Math.abs(b.maxZ - bar.maxZ) > 1e-6) : this.driveBoxes;
+      const s = this.suburbs;
+      this.armyBoxes = { from: this.driveBoxes, grown: grow(free, { x: ARMY_CAR_R, z: ARMY_CAR_R }), nav: navGrid(this.walkArea, grow(free, { x: ARMY_NAV_R, z: ARMY_NAV_R }), ARMY_NAV_CELL, s?.beach ? (p) => inSea(s, p) : undefined) };
+      this.armyFlow = null;
+    }
+    const now = performance.now();
+    const f = this.armyFlow;
+    if (!f || now - f.at > ARMY_REFLOW || Math.hypot(f.x - target.x, f.z - target.z) > ARMY_REFLOW_MOVE) this.armyFlow = { x: target.x, z: target.z, at: now, dist: flowField(this.armyBoxes.nav, target) };
+    const flow = this.armyFlow!;
     const seen = new Set<number>();
     for (const u of army.units) {
       if (u.kind === 'heli' || u.kind === 'jet' || u.driver !== null || u.dead !== null) continue;
       seen.add(u.id);
       const boxes = u.kind === 'soldier' ? this.walkBoxes : this.armyBoxes.grown;
       const prev = this.armyLast.get(u.id);
-      let p: Point = prev ? moveWithin(prev, u.x - prev.x, u.z - prev.z, boxes, this.walkArea) : landingSpot(u, boxes, this.walkArea);
+      let p: Point;
+      if (!prev) p = landingSpot(u, boxes, this.walkArea);
+      else {
+        let dx = u.x - prev.x;
+        let dz = u.z - prev.z;
+        const len = Math.hypot(dx, dz);
+        // 往目標走（不是在後退保持距離）就照 flow field 的方向，走的距離不變；照著走的方向轉車頭
+        if (len > 1e-4 && dx * (target.x - prev.x) + dz * (target.z - prev.z) > 0) {
+          const d = flowDir(this.armyBoxes.nav, flow.dist, prev);
+          if (d) {
+            dx = d.x * len;
+            dz = d.z * len;
+            u.heading = Math.atan2(d.x, d.z);
+          }
+        }
+        p = moveWithin(prev, dx, dz, boxes, this.walkArea);
+      }
       if (this.suburbs) p = keepAshore(this.suburbs, p, 0.6, false);
       u.x = p.x;
       u.z = p.z;
@@ -8366,7 +8400,7 @@ export class CityScene {
         this.beamFx(n, mouth, dir, len, n.to, dt, true);
       } else n.to = null;
       if (this.army && !this.kaiju) this.fireArmy(stepArmy(this.army, { x: n.x, z: n.z, height: KAIJU_HEIGHT }, dt), ground);
-      this.armyGround();
+      this.armyGround({ x: n.x, z: n.z });
     }
     // 跟收到別人的一樣每 SEND_EVERY 更新一次那位假怪獸（approach 平滑、motionOf 量走路速度）
     if ((n.sent -= dt) > 0) return;
@@ -8463,7 +8497,7 @@ export class CityScene {
     if (moving) this.trample(k, this.eye, dt, running);
     this.breathe(dt);
     if (this.army && !this.paused) this.fireArmy(stepArmy(this.army, { x: pos.x, z: pos.z, height: KAIJU_HEIGHT }, dt), ground);
-    this.armyGround();
+    this.armyGround({ x: pos.x, z: pos.z });
     if (!this.pixelOn) {
       const head = new THREE.Vector3(pos.x, ground + KAIJU_HEIGHT * KAIJU_CAM.look, pos.z);
       const flat = new THREE.Vector3(look.x, 0, look.z).normalize();
