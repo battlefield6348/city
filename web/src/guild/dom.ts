@@ -11,7 +11,7 @@ root.innerHTML = `
   <canvas id="game"></canvas>
   <div id="hud-top-left" class="hud-box">
     <div class="hud-player">
-      <canvas id="hud-avatar" width="38" height="38"></canvas>
+      <canvas id="hud-avatar" width="38" height="38" title="換頭像" role="button" aria-label="換頭像" data-testid="guild-avatar"></canvas>
       <div>
         <div id="hud-name" class="hud-name">載入中…</div>
         <div id="hud-sprint" class="hud-sprint">—</div>

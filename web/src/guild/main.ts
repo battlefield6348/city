@@ -71,6 +71,7 @@ function go(id) {
   if (!active || !state.me) return;
   if (ui.isOpen()) ui.closePanel();
   sfx.play('select');
+  if (id === 'avatar') return ui.openPanel('avatar'); // 不是站點，不用走過去
   game.touch(id, () => ui.openPanel(id));
 }
 
@@ -87,6 +88,7 @@ function bindHud() {
   bgmBtn.addEventListener('click', () => bgmBtn.classList.toggle('off', !sfx.toggleBgm()));
   $('#btn-help').addEventListener('click', () => ui.openPanel('help'));
   $('#btn-exit').addEventListener('click', () => exitHook());
+  $('#hud-avatar').addEventListener('click', () => go('avatar'));
 }
 
 // 公會開著時才收按鍵（掛在 window 的 capture，城市自己的按鍵處理在城市暫停時本來就不動）
@@ -146,8 +148,8 @@ async function boot() {
   // 在線的人（S130-4）：名字照伺服器補的帳號 id 查成員名單（不信對方送的），角色照他送的城市角色
   initPresence({
     mine: () => (state.me ? { ...game.myWire(), a: state.me.avatar ?? null } : null),
-    // 角色先照成員名單的（伺服器的資料），名單沒有才用他送的
-    upsert: (from, user, wire) => game.upsertPeer(from, user, personName(user), game.spriteOf({ id: user, avatar: state.peopleById.get(user)?.avatar ?? wire.a }), wire),
+    // 角色先照他送的（已照 AVATARS 驗過；換頭像後成員名單要重抓才會變，照名單的話別人看不到他換），沒送才照成員名單
+    upsert: (from, user, wire) => game.upsertPeer(from, user, personName(user), game.spriteOf({ id: user, avatar: wire.a ?? state.peopleById.get(user)?.avatar ?? null }), wire),
     remove: game.removePeer,
     noticed: game.answerNotice,
     myUserId: () => state.me?.id ?? null,

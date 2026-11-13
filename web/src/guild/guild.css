@@ -295,3 +295,9 @@
 #guild-root .guild-chat-line { align-self: flex-start; background: rgba(42, 24, 16, .82); padding: 3px 8px; font-size: 14px; line-height: 1.4; word-break: break-word; }
 #guild-root .guild-chat-line b { color: var(--gold); font-weight: normal; }
 #guild-root #guild-chat-input { pointer-events: auto; width: 100%; }
+
+/* 換頭像（S130） */
+#guild-root #hud-avatar { cursor: pointer; }
+#guild-root #hud-avatar:hover { box-shadow: 0 0 0 3px var(--gold); }
+#guild-root .avatar-pick { cursor: pointer; border: 0; font: inherit; }
+#guild-root .avatar-pick:hover, #guild-root .avatar-pick.sel { box-shadow: 0 0 0 3px var(--gold); }

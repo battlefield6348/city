@@ -9,6 +9,8 @@ import {
 import { paintFace, EMOTE } from './art';
 import * as sfx from './sfx';
 import * as game from './game';
+import { AVATARS, avatarOf } from '@/city/avatars';
+import { useAuthStore } from '@/stores/auth';
 import { cityUserIds } from './presence';
 
 const $ = (s, root = document) => root.querySelector(s);
@@ -802,6 +804,34 @@ BUILDERS.fame = () => {
   sfx.play('chest');
 };
 
+// 換頭像（S130，使用者要求）：12 個城市角色（avatars.ts）的像素頭像，點了用網站同一支 PUT /me/avatar 存（auth.setAvatar），
+// 城市的 3D 角色也跟著換（CityView 監聽 auth.user）；公會裡自己的角色與 HUD 頭像馬上換，別人照下一則在線狀態的 a 換
+BUILDERS.avatar = () => {
+  const cur = avatarOf(state.me);
+  panel.innerHTML = head('🪞 換頭像', '選一個角色：公會與城市都會換成它') + `<div class="fame-wall scroll"><div class="fame-grid">${AVATARS.map((a) => `
+      <button class="fame-card avatar-pick ${a === cur ? 'sel' : ''}" data-avatar="${a}" aria-pressed="${a === cur}">
+        <canvas width="38" height="38" data-face-of="${a}"></canvas>
+        <div class="fame-name">${a === cur ? '✔ 現在用的' : '　'}</div>
+      </button>`).join('')}</div></div>`;
+  $$('[data-face-of]', panel).forEach((c) => paintFace(c, game.spriteOf({ id: state.me.id, avatar: c.dataset.faceOf })));
+  $$('[data-avatar]', panel).forEach((b) => b.addEventListener('click', async () => {
+    const a = b.dataset.avatar;
+    if (a === avatarOf(state.me)) return closePanel();
+    try {
+      await useAuthStore().setAvatar(a);
+      state.me = { ...state.me, avatar: a };
+      game.setMySprite(game.spriteOf(state.me));
+      paintFace($('#hud-avatar'), game.player.sprite);
+      sfx.play('success');
+      toast('🪞 換好頭像了', 'ok');
+      closePanel();
+    } catch (e) {
+      sfx.play('error');
+      toast('換頭像失敗：' + e.message, 'err');
+    }
+  }));
+};
+
 /** 這個人現在的狀態文字（雕像的對話框用）。 */
 export function fameStatus(p) {
   const here = game.onlineUserIds(), city = cityUserIds();
@@ -839,6 +869,7 @@ BUILDERS.help = () => {
     <p>📚 <kbd>2</kbd> 公會檔案室：完整看板，拖曳卡片換狀態、編輯欄位、留言、加子任務。</p>
     <p>🗺 <kbd>3</kbd> 作戰會議桌：Sprint 點數進度、Epic 進度、每位夥伴的進度。</p>
     <p>🍺 <kbd>4</kbd> 酒館：匿名留言板。</p>
+    <p>🪞 點左上角自己的頭像可以換角色（城市裡的角色也會一起換）。</p>
     <p>💬 <kbd>Enter</kbd> 聊天（跟城市聊天同一個頻道，城市裡的人也看得到），Enter 送出、Esc 取消。</p>
     <p>🚪 離開：<kbd>Esc</kbd>、右上角🚪，或從大門沿小徑一直往下走出公會。</p>
     <p>🗿 <kbd>8</kbd> 勇者雕像園（從大廳北牆的後門出去）：每個待過公會的人都有一座自己角色的石像，在職的乾乾淨淨、已經離開的爬滿藤蔓；點雕像或站在前面按 <kbd>E</kbd> 看是誰，入口的石碑是完整名冊。</p>

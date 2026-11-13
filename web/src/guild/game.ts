@@ -149,6 +149,11 @@ export function resetSelf() {
   playerSeat = null;
 }
 
+/** 換頭像（ui.ts 的 BUILDERS.avatar）。 */
+export function setMySprite(sprite) {
+  if (player) player.sprite = sprite;
+}
+
 export function spriteFor(personId) {
   return actors.find((a) => a.personId === personId)?.sprite || spriteOf({ id: personId, avatar: null });
 }
