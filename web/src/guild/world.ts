@@ -576,4 +576,3 @@ export function findPath(sx, sy, ex, ey) {
   return null;
 }
 
-export const WANDER_SPOTS = [[9, 9], [16, 10], [27, 10], [12, 16], [8, 17], [29, 18], [22, 11], [17, 22], [26, 22], [35, 10]];

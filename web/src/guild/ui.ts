@@ -126,7 +126,7 @@ function carryIssue(issue, from, to, body, doneMsg) {
       if (body.status === 'done') { sfx.play('chest'); game.coinBurst('vault'); game.celebrate('vault', 'QUEST CLEAR!'); }
       else sfx.play('confirm');
       await refreshIssues().catch(() => {});
-      game.syncNpcs();
+      game.syncSelf();
       if (issue.assignee_id && issue.assignee_id !== state.me.id) game.npcEmote(issue.assignee_id, body.status === 'done' ? EMOTE.heart : EMOTE.exclaim);
     } catch (e) {
       sfx.play('error');
@@ -388,7 +388,7 @@ async function postDrafts() {
   sfx.play('success');
   toast(`📌 已張貼：${ok.map((d) => d.resultKey).join('、')}${bad ? `（${bad} 張失敗）` : ''}`, bad ? '' : 'ok');
   await refreshIssues().catch(() => {});
-  game.syncNpcs();
+  game.syncSelf();
   if (bad) { renderPinned(); return; }
   entries = [''];
   closePanel();
@@ -437,7 +437,7 @@ BUILDERS.review = () => {
       toast(`↩ ${iss.key} 退回進行中`);
       sfx.play('close');
       await refreshIssues();
-      game.syncNpcs();
+      game.syncSelf();
       openPanel('review');
     } catch (e) { toast('退回失敗：' + e.message, 'err'); sfx.play('error'); }
   }));
@@ -553,7 +553,7 @@ function renderKanban() {
         sfx.play(status === 'done' ? 'coin' : 'confirm');
         toast(`${key} → ${STATUS_LABEL[status]}`, status === 'done' ? 'gold' : 'ok');
         if (status === 'done') game.celebrate('vault', 'QUEST CLEAR!');
-        refreshIssues().then(() => game.syncNpcs()).catch(() => {});
+        refreshIssues().then(() => game.syncSelf()).catch(() => {});
         if (mgr.selected === key) openDetail(key);
       } catch (err) {
         iss.status = prev;
@@ -648,7 +648,7 @@ function renderDetail(iss, comments) {
       if (body.assignee_id && body.assignee_id !== state.me.id) game.notifyAssignee(body.assignee_id);
       await loadManage();
       openDetail(iss.key);
-      refreshIssues().then(() => game.syncNpcs()).catch(() => {});
+      refreshIssues().then(() => game.syncSelf()).catch(() => {});
     } catch (e) {
       sfx.play('error');
       toast('更新失敗：' + e.message, 'err');

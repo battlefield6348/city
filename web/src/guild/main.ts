@@ -115,7 +115,7 @@ async function refresh() {
   const before = state.issues;
   try {
     await refreshIssues();
-    game.syncNpcs();
+    game.syncSelf();
     diffNotify(before, state.issues);
   } catch { /* 下次再試 */ }
 }
@@ -150,7 +150,7 @@ async function boot() {
 async function reload() {
   await loadAll();
   game.resetSelf();
-  game.syncNpcs();
+  game.syncSelf();
   paintFace($('#hud-avatar'), game.player.sprite);
   updateHud();
 }

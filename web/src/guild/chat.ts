@@ -1,6 +1,6 @@
 // 公會裡的聊天（S130，使用者要求保留聊天）：跟城市聊天同一個頻道——城市 WebSocket 的 {chat: 文字}（不保存，伺服器只轉給在城市頁的人），
 // 公會裡講的城市裡的人看得到、城市裡講的公會裡也看得到；遊玩模式關閉時城市頁沒有聊天，公會裡照樣能聊。
-// Enter 開輸入框、Enter 送出、Esc 取消（攔在輸入框上，不會順便關掉公會）；說話的人頭上冒泡泡（在公會裡的真人、或城市裡那個人的 NPC）。
+// Enter 開輸入框、Enter 送出、Esc 取消（攔在輸入框上，不會順便關掉公會）；在公會裡的人說話頭上冒泡泡。
 import { CHAT_MAX, parseChat } from '@/city/peers';
 import { onCity, sendCity } from '@/realtime';
 
@@ -13,7 +13,7 @@ export interface ChatHooks {
   nameOf(user: number): string;
   myName(): string;
   /** 在說話的人頭上冒泡泡：from 是連線編號（null 是自己）。 */
-  bubble(from: number | null, user: number | null, text: string): void;
+  bubble(from: number | null, text: string): void;
   toast(msg: string): void;
 }
 
@@ -57,7 +57,7 @@ export function initChat(h: ChatHooks) {
     const text = parseChat(e.data);
     if (!text) return;
     add(h.nameOf(e.user), text);
-    h.bubble(e.from, e.user, text);
+    h.bubble(e.from, text);
   });
   input.addEventListener('keydown', (e) => {
     e.stopPropagation(); // 打字時的按鍵（含 Esc、數字、WASD）不給公會與城市
@@ -69,7 +69,7 @@ export function initChat(h: ChatHooks) {
         if (!sendCity({ chat: text })) h.toast('連線中斷，訊息沒送出去');
         else {
           add(h.myName(), text);
-          h.bubble(null, null, text);
+          h.bubble(null, text);
         }
       }
       closeInput();
