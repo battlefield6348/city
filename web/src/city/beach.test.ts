@@ -13,7 +13,7 @@ describe('沙灘的躺椅（S132）', () => {
     const d = (p: { x: number; z: number }) => p.x * out.x + p.z * out.z;
     it(`往海 ${JSON.stringify(out)}：躺椅成對、在沙灘上、面向海；救生員塔在兩端`, () => {
       expect(b.loungers.length).toBe(b.umbrellas.length * 2);
-      expect(b.loungers.length).toBeGreaterThan(4);
+      expect(b.umbrellas.length).toBe(2); // 兩組（使用者要少一點）
       for (const l of b.loungers) {
         expect(d(l) - shoreOf(b, l)).toBeCloseTo(-LOUNGE_FROM_SHORE, 0); // 跟著那裡的海岸線（一組兩張差一點點）
         expect(d(l)).toBeGreaterThan(b.sand);

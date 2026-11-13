@@ -1,7 +1,7 @@
 // 2D 城外的像素地面（S125 第 4 段延伸：郊區第 1 段「地面」）：郊區公路、聖地腹地、停車場、機場、賽道、高架底下的地面道路。
 // 整個世界很大，照城裡的解析度一張烤不完（上百 MB），切成 CHUNK × CHUNK 的區塊，只烤鏡頭附近的（PixelView 管）。
 // 這裡只描述要畫什麼（純資料），paintChunk 照描述畫一塊；建築、山、樹還是 3D（第 2、3 段才換）。
-import { shoreAt } from '../beach';
+import { sandAt, shoreAt } from '../beach';
 import type { Box, Point } from '../walk';
 import type { Highway } from '../highway';
 import { SITE_GROUND, type Suburbs } from '../suburbs';
@@ -227,7 +227,7 @@ export function worldGround(s: Suburbs | null, hw: Highway | null, lots: Box[] =
     // 海岸線照 shoreAt 彎（每 3 取一點）
     const us2 = Array.from({ length: Math.ceil((u1 - u0) / 3) + 1 }, (_, i) => Math.min(u1, u0 + i * 3));
     const coast = us2.map((u) => at(u, shoreAt(bc, u)));
-    fills.push({ poly: [at(u0, bc.sand), at(u1, bc.sand), ...coast.slice().reverse()], tile: GROUND_TILE.sand, art: 'sand' });
+    fills.push({ poly: [...us2.map((u) => at(u, sandAt(bc, u))), ...coast.slice().reverse()], tile: GROUND_TILE.sand, art: 'sand' });
     fills.push({ poly: [...coast, at(u1, bc.shore + 120), at(u0, bc.shore + 120)], tile: PLATFORM_TILE, art: 'water' });
   }
   for (const z of s?.plazas ?? []) {

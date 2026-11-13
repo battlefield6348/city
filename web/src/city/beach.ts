@@ -10,7 +10,7 @@ import type { Box, Point } from './walk';
 export interface Beach {
   side: Side;
   out: Point;
-  sand: number; // 沙灘內緣（草地到沙灘）
+  sand: number; // 沙灘內緣最靠陸地的位置（實際照 sandAt 往海那邊彎，草地延伸進來）
   shore: number; // 海岸線的平均位置（實際照 shoreAt 沿岸彎來彎去）
   loungers: Lounger[];
   umbrellas: Point[];
@@ -26,7 +26,7 @@ export interface Lounger {
 export const SHALLOW_W = 5; // 淺水區多寬：走得進去，再往外推回來
 export const LOUNGE_FROM_SHORE = 4.5; // 躺椅離海岸線多遠（浪最多漫上來 2.5，躺著看得到浪打上來）
 const GROUP_EVERY = 9; // 每組（兩張躺椅夾一支傘）沿岸間隔
-const MAX_GROUPS = 14;
+const MAX_GROUPS = 2; // 使用者：躺椅跟陽傘少一點，兩組就好
 const PAIR = 0.42; // 一組兩張躺椅離傘中心
 export const LOUNGER_HALF = { w: 0.13, back: 0.28, front: 0.42 }; // 躺椅半寬、屁股往後（椅背）、往前（腳）多長
 export const LOUNGE_REACH = 0.7; // 離躺椅這麼近按 E 躺下
@@ -39,6 +39,11 @@ export const beachLat = (b: Pick<Beach, 'out'>): Point => ({ x: -b.out.z, z: b.o
 // beachModel.ts 的著色器 SHORE_GLSL 是同一條式子，改一邊要改另一邊
 export const SHORE_WIGGLE = 4;
 export const shoreAt = (b: Pick<Beach, 'shore'>, u: number) => b.shore + SHORE_WIGGLE * (0.6 * Math.sin(u * 0.045 + 0.7) + 0.4 * Math.sin(u * 0.11 + 2.1));
+// 沙灘內緣（草地到沙灘）也是彎的（使用者：沙灘太筆直），頻率跟海岸線錯開，沙灘一段寬一段窄；只往海那邊彎（不碰到內側的東西）
+export const SAND_WIGGLE = 5;
+export const sandAt = (b: Pick<Beach, 'sand'>, u: number) => b.sand + SAND_WIGGLE * (0.5 + 0.5 * (0.55 * Math.sin(u * 0.06 + 1.9) + 0.45 * Math.sin(u * 0.023 + 0.4)));
+/** 點 p 那裡的沙灘內緣。 */
+export const sandOf = (b: Pick<Beach, 'sand' | 'out'>, p: Point) => sandAt(b, p.x * -b.out.z + p.z * b.out.x);
 /** 點 p 那裡的海岸線（沿 out 的距離）。 */
 export const shoreOf = (b: Pick<Beach, 'shore' | 'out'>, p: Point) => shoreAt(b, p.x * -b.out.z + p.z * b.out.x);
 /** 沿岸 u、往海 d 換成世界座標。 */

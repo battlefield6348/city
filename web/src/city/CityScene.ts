@@ -19,7 +19,7 @@ import { mountainVehicle } from './mountainVehicles';
 import { KR, paintSubRoad } from './subRoadModel';
 import { mountainGround, mountainPaved } from './mountain';
 import { drawBeach, WATER_Y, type BeachView } from './beachModel';
-import { nearLounger } from './beach';
+import { nearLounger, SAND_WIGGLE } from './beach';
 import { mountainLanding, mountainRoadDistance, leisureFor, canInteractLeisure, insideBox, leisureAt, leisureHeight, inSpringWater, springBlocked, SPRING, type LeisureLayout, type LeisureKind } from './leisure';
 import { LeisureModel } from './leisureModel';
 import { grenadeLaunch, grenadePower } from './grenadeCharge';
@@ -7325,7 +7325,8 @@ export class CityScene {
     const grassMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     // 沙灘那一邊（S132）沙灘內緣以外不鋪草，由 drawBeach 鋪沙與海
     const bc = s.beach;
-    const seaSide = bc && (bc.out.x > 0 ? { ...out, minX: bc.sand } : bc.out.x < 0 ? { ...out, maxX: -bc.sand } : bc.out.z > 0 ? { ...out, minZ: bc.sand } : { ...out, maxZ: -bc.sand });
+    const edge = bc && bc.sand + SAND_WIGGLE; // 草地鋪到沙灘內緣最靠海的地方，沙灘蓋在上面、內緣漸變成草地
+    const seaSide = bc && edge && (bc.out.x > 0 ? { ...out, minX: edge } : bc.out.x < 0 ? { ...out, maxX: -edge } : bc.out.z > 0 ? { ...out, minZ: edge } : { ...out, maxZ: -edge });
     for (const b of boxMinus(out, [...(this.cityArea ? [this.cityArea] : []), ...(this.rail?.cuts ?? []), ...(seaSide ? [seaSide] : [])])) {
       const w = b.maxX - b.minX;
       const d = b.maxZ - b.minZ;
@@ -7346,7 +7347,7 @@ export class CityScene {
       grass.receiveShadow = true;
       g.add(grass);
     }
-    if (bc) this.beachView = drawBeach(g, bc, a, night, (hex) => this.tone(hex, 'ground'));
+    if (bc) this.beachView = drawBeach(g, bc, a, night, (hex) => this.tone(hex, 'ground'), (x, z) => grassAt(x, z));
     // 園區地墊外緣的漸層帶（S125 邊緣柔化）：內圈是地墊色、外圈是那裡的草地色，外緣不規則
     const feather = (poly: Point[], inner: THREE.Color, y: number) => {
       const { inner: a, outer: o } = featherRing(poly, FEATHER, 1.5, 0.7);

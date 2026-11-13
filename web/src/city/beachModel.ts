@@ -2,7 +2,8 @@
 // 海水邊緣漫上沙灘再退回、退過的沙變深慢慢乾）。只用兩個網格，不做物理模擬。座標照 Beach 的 out（往海）與沿岸方向。
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { LOUNGER_HALF, SHALLOW_W, SHORE_WIGGLE, TOWER_HALF, type Beach } from './beach';
+import { LOUNGER_HALF, sandAt, SHALLOW_W, SHORE_WIGGLE, TOWER_HALF, type Beach } from './beach';
+import { valueNoise } from './outskirts';
 import { LIE_RECLINE } from './rites';
 import type { Box } from './walk';
 
@@ -47,6 +48,48 @@ function grid(b: Beach, us: number[], ds: number[], height: (d: number) => numbe
   return geo;
 }
 const steps = (a: number, b: number, step: number) => Array.from({ length: Math.ceil((b - a) / step) + 1 }, (_, i) => Math.min(b, a + i * step));
+
+const FRINGE = 2.5; // 沙灘內緣往陸地多鋪幾單位草地色，漸變進沙
+// 沙灘網格：每個沿岸位置一排頂點，從內緣外 FRINGE（草地色）、內緣、一路到淺水區外緣、海床；頂點色照雜訊、離內緣多遠混色
+function sandMesh(b: Beach, us: number[], flat: number, sand: THREE.Color, grassAt: (x: number, z: number) => THREE.Color) {
+  const { world } = beachFrame(b);
+  const pos: number[] = [];
+  const col: number[] = [];
+  const idx: number[] = [];
+  const dry = sand.clone().offsetHSL(0, -0.05, 0.06);
+  const damp = sand.clone().offsetHSL(0.01, 0.04, -0.07);
+  const c = new THREE.Color();
+  let rows = 0;
+  for (const u of us) {
+    const s0 = sandAt(b, u);
+    const ds = [s0 - FRINGE, s0 - FRINGE / 3, ...Array.from({ length: 6 }, (_, k) => s0 + ((flat - s0) * (k + 1)) / 6), ...steps(flat + 1, flat + SEABED_RUN, 1), flat + 60];
+    rows = ds.length;
+    for (const d of ds) {
+      const p = world(u, d);
+      const y = d <= flat ? -0.015 : -0.015 - SEABED * Math.min(1, (d - flat) / SEABED_RUN);
+      pos.push(p.x, y, p.z);
+      // 沙的深淺：大片的乾濕斑塊加細一點的顆粒感；越靠海越潮（深）
+      c.copy(dry).lerp(damp, Math.min(1, valueNoise(p.x, p.z, 9, 61) * 0.7 + Math.max(0, (d - (b.shore - 6)) / 8) * 0.5));
+      c.multiplyScalar(0.94 + 0.12 * valueNoise(p.x, p.z, 1.7, 62));
+      if (d < s0) c.lerp(grassAt(p.x, p.z), Math.min(1, (s0 - d) / FRINGE * 1.3 + valueNoise(p.x, p.z, 2.5, 63) * 0.3));
+      col.push(c.r, c.g, c.b);
+    }
+  }
+  for (let i = 0; i + 1 < us.length; i++)
+    for (let j = 0; j + 1 < rows; j++) {
+      const a = i * rows + j;
+      idx.push(a, a + rows, a + 1, a + 1, a + rows, a + rows + 1);
+    }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+  m.receiveShadow = true;
+  m.userData.beach = 'sand';
+  return m;
+}
 
 // 頂點、片段著色器共用：海岸線（同 beach.ts 的 shoreAt）、一波浪的相位、漫上沙灘的邊緣、浪峰在哪、海面高度
 const WAVE_GLSL = /* glsl */ `
@@ -182,19 +225,16 @@ export interface BeachView {
 }
 
 /** 畫沙灘與海，`area` 是地圖範圍（沙灘沿岸鋪滿它再多 200）；回傳每格更新浪的函式。 */
-export function drawBeach(g: THREE.Group, b: Beach, area: Box, night: boolean, tone: (hex: string) => string): BeachView {
+export function drawBeach(g: THREE.Group, b: Beach, area: Box, night: boolean, tone: (hex: string) => string, grassAt: (x: number, z: number) => THREE.Color): BeachView {
   const { lat } = beachFrame(b);
   const us = [area.minX, area.maxX].flatMap((x) => [area.minZ, area.maxZ].map((z) => x * lat.x + z * lat.z));
   const u0 = Math.min(...us) - 200;
   const u1 = Math.max(...us) + 200;
-  // 沙灘：沙灘內緣到最外面那段海岸線的淺水區外緣是平的（y −0.02，同草地），再往外斜到海床
+  // 沙灘：內緣照 sandAt 彎（草地延伸到 b.sand + SAND_WIGGLE，沙蓋在上面），內緣外 FRINGE 是草地顏色漸變成沙（不是一刀切）；
+  // 沙子本身照雜訊有深淺斑塊；到最外面那段海岸線的淺水區外緣都是平的（y −0.015，略高於草地 −0.02），再陡降到海床
   const sandColor = new THREE.Color(tone(night ? SAND_NIGHT : SAND_DAY));
-  const sandMat = new THREE.MeshLambertMaterial({ color: sandColor, side: THREE.DoubleSide });
   const flat = b.shore + SHORE_WIGGLE + SHALLOW_W;
-  const sand = new THREE.Mesh(grid(b, [u0, u1], [...steps(b.sand, flat, 5), ...steps(flat + 1, flat + SEABED_RUN, 1), flat + 60], (d) => (d <= flat ? -0.02 : -0.02 - SEABED * Math.min(1, (d - flat) / SEABED_RUN))), sandMat);
-  sand.receiveShadow = true;
-  sand.userData.beach = 'sand';
-  g.add(sand);
+  g.add(sandMesh(b, steps(u0, u1, 2), flat, sandColor, grassAt));
   const uniforms = THREE.UniformsUtils.merge([
     THREE.UniformsLib.fog,
     {

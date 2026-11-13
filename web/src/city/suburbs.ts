@@ -17,7 +17,7 @@ import { SANSA_INTERIOR } from './sansa';
 import { pyramidParts } from './pyramid';
 import { carTrack, motoTrack, TRACK_D, TRACK_W, type Track } from './raceTrack';
 import { BASE_D, BASE_W, baseAt, baseBoxes, onBase, type Base } from './base';
-import { beachBoxes, beachLat, beachProps, SHALLOW_W, SHORE_WIGGLE, shoreOf, type Beach } from './beach';
+import { beachBoxes, beachLat, beachProps, sandOf, SHALLOW_W, SHORE_WIGGLE, shoreOf, type Beach } from './beach';
 import { shrineParts } from './shrine';
 import { walkBounds, type Box, type Point } from './walk';
 
@@ -412,7 +412,7 @@ export function addBeach(s: Suburbs, avoid: Box[] = []): Beach {
 }
 
 /** 在沙灘上（不含淺水）。 */
-export const onSand = (s: Suburbs, p: Point) => !!s.beach && outDist(s.beach, p) >= s.beach.sand && outDist(s.beach, p) <= shoreOf(s.beach, p);
+export const onSand = (s: Suburbs, p: Point) => !!s.beach && outDist(s.beach, p) >= sandOf(s.beach, p) && outDist(s.beach, p) <= shoreOf(s.beach, p);
 /** 在海裡（含淺水）。 */
 export const inSea = (s: Suburbs, p: Point) => !!s.beach && outDist(s.beach, p) > shoreOf(s.beach, p);
 /** 在淺水區（走得進去的那段海）。 */
