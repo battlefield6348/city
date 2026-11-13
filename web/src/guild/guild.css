@@ -275,9 +275,7 @@
 #guild-root .guild-loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--ink); color: var(--muted); font-size: 20px; z-index: 50; }
 #guild-root .guild-loading.err { color: #ffb0a0; }
 
-/* 酒館的名人堂（S130） */
-#guild-root .tavern-tabs { display: flex; gap: 6px; padding: 8px 12px; background: var(--wood-2); border-bottom: 4px solid var(--ink); }
-#guild-root .tavern-tabs .px-btn.sel { background: var(--gold); color: var(--ink); }
+/* 名人堂（S130，獨立站點） */
 #guild-root .fame-wall { flex: 1; min-height: 0; padding: 16px; background: #6b412c; }
 #guild-root .fame-title { color: var(--gold); font-size: 18px; text-shadow: 2px 2px 0 var(--ink); margin-bottom: 12px; }
 #guild-root .fame-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px; }
@@ -286,3 +284,7 @@
 #guild-root .fame-card.former { background: #d9c9a6; }
 #guild-root .fame-card.former canvas { filter: grayscale(1) sepia(.35); }
 #guild-root .fame-name { font-size: 13px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 底部站點列有 8 顆（S130 加名人堂）：往左讓出右下角小地圖的寬度（176 + 兩邊 16），1280 寬時才不會壓到小地圖 */
+@media (min-width: 1101px) {
+  #guild-root #hud-bottom { left: calc(50% - 104px); }
+}

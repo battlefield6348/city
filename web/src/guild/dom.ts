@@ -33,6 +33,7 @@ root.innerHTML = `
     <button class="px-btn action" data-go="manage"><span class="key">2</span>📚 檔案室</button>
     <button class="px-btn action" data-go="sprint"><span class="key">3</span>🗺 會議桌</button>
     <button class="px-btn action" data-go="pantry"><span class="key">4</span>🍺 酒館</button>
+    <button class="px-btn action" data-go="fame" data-testid="guild-go-fame"><span class="key">8</span>🏅 名人堂</button>
   </div>
   <canvas id="minimap" class="hud-box"></canvas>
   <div id="toasts"></div>

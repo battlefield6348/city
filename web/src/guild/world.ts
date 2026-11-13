@@ -1,7 +1,7 @@
 // @ts-nocheck — shortcut: 原型 forInterview/iini-pixel-office 的 world.js 照原樣搬進來（S130），還沒補型別；要大改這個檔時再補
 // 公會大廳地圖：地板、牆面、家具（y 排序）、碰撞、尋路與互動點
 
-import { T, sheet, makeCanvas, drawItem, hashStr } from './art';
+import { T, sheet, makeCanvas, drawItem, hashStr, drawCharacter, spriteOf } from './art';
 
 export const COLS = 44;
 export const ROWS = 32;
@@ -118,6 +118,8 @@ export const INTERACTABLES = {
   manage: { name: '公會檔案室', spot: [34, 8], face: 'up', zone: [30, 7, 10, 3], rect: [30, 5, 10, 2], label: [34.5, 4.4] },
   sprint: { name: '作戰會議桌', spot: [32, 15], face: 'up', zone: [30, 15, 6, 2], rect: [31, 13, 3, 2], label: [32.5, 12.4] },
   pantry: { name: '酒館吧台', spot: [6, 15], face: 'up', zone: [4, 15, 5, 2], rect: [5, 13, 3, 2], label: [6.5, 12.4] },
+  // 名人堂（S130，使用者要求獨立的站點、放在冒險者大廳裡）：長桌區東側、作戰會議桌旁的畫像牆
+  fame: { name: '名人堂', spot: [28, 15], face: 'up', zone: [27, 15, 3, 1], rect: [27, 13, 4, 2], label: [29, 12.4] },
   vault: { name: '榮譽寶庫', spot: [34, 21], face: 'up', zone: [31, 21, 7, 2], rect: [32, 20, 5, 1], label: [34.5, 19.2] },
 };
 
@@ -352,6 +354,25 @@ function drawWindow(g, x, y0) {
 }
 
 // 布告欄框（便條由動態層畫）
+// 名人堂畫像牆（S130）：深色木框、紅絨布、金邊；畫像（大家的角色輪流）由 drawDynamic 畫
+const FAME_SLOTS = 3;
+function drawFameFrame(g) {
+  const [fx, fy, fw, fh] = INTERACTABLES.fame.rect;
+  const x = fx * T, y = fy * T, w = fw * T, h = fh * T;
+  const px = (c, a, b, ww, hh) => { g.fillStyle = c; g.fillRect(x + a, y + b, ww, hh); };
+  px('rgba(40,20,10,0.3)', 2, h - 2, w, 3); // 影子
+  px('#3e2219', 0, 0, w, h - 1);
+  px('#7a2a24', 2, 2, w - 4, h - 5);
+  px('#e0b050', 2, 2, w - 4, 1); px('#e0b050', 2, h - 4, w - 4, 1);
+  const sw = Math.floor((w - 8) / FAME_SLOTS);
+  for (let i = 0; i < FAME_SLOTS; i++) {
+    const sx = 4 + i * sw + 1;
+    px('#e0b050', sx, 5, sw - 2, h - 11);
+    px('#f2e2b8', sx + 1, 6, sw - 4, h - 13);
+  }
+  px('#e0b050', w / 2 - 3, h - 7, 6, 2); // 小名牌
+}
+
 function drawBoardFrame(g) {
   const [bx, by, bw] = INTERACTABLES.board.rect;
   const x = bx * T, y = by * T + 1, w = bw * T, h = 29;
@@ -379,6 +400,7 @@ export function buildStatic() {
     if (!inside && !outside) block(x, y);
   }
   for (const dx of DOOR) unblock(dx, BY1);
+  { const [fx, fy, fw, fh] = INTERACTABLES.fame.rect; block(fx, fy, fw, fh); } // 名人堂畫像牆擋路
   block(0, 0, COLS, 1);
   for (let y = 0; y < ROWS; y++) { block(0, y); block(COLS - 1, y); }
   block(0, ROWS - 1, COLS, 1);
@@ -388,6 +410,7 @@ export function buildStatic() {
   drawInterior(g);
   drawWalls(g);
   drawBoardFrame(g);
+  drawFameFrame(g);
   // 掛在牆上的裝飾
   region(g, 'house', 22, 20, 1, 2, 17, 4);
   region(g, 'house', 23, 20, 1, 2, 23, 4);
@@ -463,6 +486,18 @@ export function drawDynamic(ctx, t, data) {
   ctx.fillRect(32 * T + 4 + tw * 12, 20 * T + 3, 1, 1);
 
   drawItem(ctx, 'cup', 39 * T + 8, 20 * T + 6);
+
+  // 名人堂畫像：所有待過的人（含已離開）照名字排，每 3 秒換下一組
+  const people = [...(data.peopleById?.values() || [])].sort((a, b) => a.display_name.localeCompare(b.display_name, 'zh-Hant'));
+  if (people.length) {
+    const [fx, fy, fw] = INTERACTABLES.fame.rect;
+    const sw = Math.floor((fw * T - 8) / FAME_SLOTS);
+    const page = Math.floor(t / 3) % Math.ceil(people.length / FAME_SLOTS);
+    for (let i = 0; i < FAME_SLOTS; i++) {
+      const p = people[page * FAME_SLOTS + i];
+      if (p) drawCharacter(ctx, spriteOf(p), 'down', 0, fx * T + 4 + i * sw + sw / 2, fy * T + 24);
+    }
+  }
 }
 
 // 座位上有人在做事時，桌上放一張攤開的卷軸

@@ -81,7 +81,7 @@ function onKey(e) {
   }
   if (e.target.closest?.('input, textarea, select')) return;
   if (!state.me) return;
-  const map = { 1: 'board', 2: 'manage', 3: 'sprint', 4: 'pantry', 5: 'desk', 6: 'review', 7: 'vault' };
+  const map = { 1: 'board', 2: 'manage', 3: 'sprint', 4: 'pantry', 5: 'desk', 6: 'review', 7: 'vault', 8: 'fame' };
   if (map[e.key]) { go(map[e.key]); return; }
   if (ui.isOpen()) return;
   if (['e', 'E', ' ', 'Enter'].includes(e.key)) {
@@ -121,7 +121,7 @@ async function boot() {
   bindHud();
   await document.fonts.load('16px Cubic11').catch(() => {});
   await Promise.all([loadAll(), preload(CHARACTERS)]);
-  game.setHooks({ interact: (id) => game.touch(id, () => ui.openPanel(id)), talk: talkTo, notify, myConnection });
+  game.setHooks({ interact: (id) => game.touch(id, () => ui.openPanel(id)), talk: talkTo, notify, myConnection, leave: () => exitHook() });
   // 在線的人（S130-4）：名字照伺服器補的帳號 id 查成員名單（不信對方送的），角色照他送的城市角色
   initPresence({
     mine: () => (state.me ? { ...game.myWire(), a: state.me.avatar ?? null } : null),

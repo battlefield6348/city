@@ -2,8 +2,7 @@
 // 遊戲引擎：鏡頭、角色、NPC 行為、搬運卷軸、特效、輸入、繪製
 
 import './dom'; // 元素要先建好（見 dom.ts）
-import { avatarOf } from '@/city/avatars';
-import { T, drawCharacter, drawEmote, drawFx, drawCat, drawItem, sheet, EMOTE } from './art';
+import { T, drawCharacter, drawEmote, drawFx, drawCat, drawItem, sheet, EMOTE, spriteOf } from './art';
 import {
   W, H, COLS, ROWS, buildStatic, drawDynamic, drawTableItems, drawProp, sortedProps, findPath, walkable, nearestWalkable,
   INTERACTABLES, SEATS, WANDER_SPOTS, DOOR,
@@ -38,7 +37,7 @@ let cat = null;
 let dog = null;
 let mySeat = null;
 
-const hooks = { interact: () => {}, talk: () => {}, notify: null, myConnection: null };
+const hooks = { interact: () => {}, talk: () => {}, notify: null, myConnection: null, leave: null };
 export function setHooks(h) { Object.assign(hooks, h); }
 export function setPaused(v) { paused = v; if (v) keys.clear(); }
 
@@ -127,12 +126,7 @@ function npcLine(npc) {
   return null;
 }
 
-// 城市角色（avatars.ts 的 12 種）對到像素角色（S130）：自己選過的照選的，沒選過照帳號 id 輪流（avatarOf），同一人每次一樣
-const AVATAR_SPRITE = {
-  'male-a': 'Boy', 'male-b': 'Hunter', 'male-c': 'Knight', 'male-d': 'Monk', 'male-e': 'Samurai', 'male-f': 'Villager',
-  'female-a': 'Woman', 'female-b': 'Princess', 'female-c': 'Cavegirl', 'female-d': 'EggGirl', 'female-e': 'NinjaRed', 'female-f': 'Villager2',
-};
-export const spriteOf = (user) => AVATAR_SPRITE[avatarOf(user)];
+export { spriteOf }; // 在 art.ts（world.ts 的名人堂畫像也要用）
 
 // 公會裡的人（S130）：沒在線的成員是 NPC（照原型坐在座位上、偶爾走動、講手上的單），讓人覺得大家都在公會裡；
 // 那個人自己進公會（presence 收到他）就把他的 NPC 拿掉、換成真人，離開了再放回來（使用者 2026-11-13 要求）。
@@ -822,6 +816,7 @@ function render() {
   }
   drawPlaque(11 * T, 11.2 * T, '冒險者大廳', false);
   drawPlaque(23.5 * T, 23.6 * T, 'IINI 冒險者公會', false);
+  drawPlaque((DOOR[0] + 1) * T, (ROWS - 2.6) * T, '↓ 回市政大樓', false);
 
   for (const a of actors) {
     if (a.isPet || !a.name) continue;
@@ -904,6 +899,14 @@ function loop(ts) {
       if (a.isPet) updatePet(a, dt);
     }
     ambientChatter(dt); // 只有 NPC 會講（真人不替他說話）
+    // 沿門外小徑走到地圖底就離開公會（S130，使用者要求；同 Esc、🚪）。人先站回大門內側，下次進來不會又被送出去
+    if (!paused && toTile(player.x, player.y)[1] >= ROWS - 2) {
+      leaveSeat();
+      Object.assign(player, tileCenter(DOOR[0], 21), { path: [], onArrive: null, dir: 'up' });
+      keys.clear();
+      updateCamera(0, true);
+      hooks.leave?.();
+    }
     updateCamera(dt, false);
   }
 

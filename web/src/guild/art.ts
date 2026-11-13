@@ -1,6 +1,8 @@
 // @ts-nocheck — shortcut: 原型 forInterview/iini-pixel-office 的 art.js 照原樣搬進來（S130），還沒補型別；要大改這個檔時再補
 // 素材載入與角色繪製（Ninja Adventure 素材包，CC0）
 
+import { avatarOf } from '@/city/avatars';
+
 export const T = 16;
 const A = '/guild/assets'; // web/public/guild/assets（S130）
 
@@ -156,3 +158,10 @@ export function makeCanvas(w, h) {
   g.imageSmoothingEnabled = false;
   return [c, g];
 }
+
+// 城市角色（avatars.ts 的 12 種）對到像素角色（S130）：自己選過的照選的，沒選過照帳號 id 輪流（avatarOf），同一人每次一樣
+const AVATAR_SPRITE = {
+  'male-a': 'Boy', 'male-b': 'Hunter', 'male-c': 'Knight', 'male-d': 'Monk', 'male-e': 'Samurai', 'male-f': 'Villager',
+  'female-a': 'Woman', 'female-b': 'Princess', 'female-c': 'Cavegirl', 'female-d': 'EggGirl', 'female-e': 'NinjaRed', 'female-f': 'Villager2',
+};
+export const spriteOf = (user) => AVATAR_SPRITE[avatarOf(user)];

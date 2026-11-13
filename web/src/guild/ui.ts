@@ -752,13 +752,8 @@ BUILDERS.sprint = () => {
 // ---------------------------------------------------------------- 酒館（匿名留言）
 
 BUILDERS.pantry = async () => {
-  panel.innerHTML = head('🍺 酒館', '匿名留言板 · 名人堂') + `
-    <div class="tavern-tabs">
-      <button class="px-btn small sel" data-tab="gossip">🗣 八卦</button>
-      <button class="px-btn small" data-tab="fame" data-testid="guild-fame-tab">🏅 名人堂</button>
-    </div>
-    <div class="fame-wall scroll hidden" id="g-fame" data-testid="guild-fame"></div>
-    <div class="gossip-body" id="g-gossip">
+  panel.innerHTML = head('🍺 酒館', '匿名留言板 · 每人每分鐘一則 · 不能提到成員姓名') + `
+    <div class="gossip-body">
       <div class="gossip-list scroll" id="g-list">讀取中…</div>
       <div class="gossip-side">
         <div>點杯飲料，看看大家在聊什麼</div>
@@ -780,14 +775,6 @@ BUILDERS.pantry = async () => {
       if (list) list.textContent = '讀取失敗：' + e.message;
     }
   };
-  $$('[data-tab]', panel).forEach((b) => b.addEventListener('click', () => {
-    const fame = b.dataset.tab === 'fame';
-    $$('[data-tab]', panel).forEach((x) => x.classList.toggle('sel', x === b));
-    $('#g-gossip').classList.toggle('hidden', fame);
-    $('#g-fame').classList.toggle('hidden', !fame);
-    if (fame) renderFame();
-    sfx.play('blip');
-  }));
   $('#g-send').addEventListener('click', async () => {
     const body = $('#g-text').value.trim();
     if (!body) return;
@@ -805,9 +792,15 @@ BUILDERS.pantry = async () => {
   load();
 };
 
-// 名人堂（S130，使用者要求）：所有待過這個系統的人，含停用、已移除（離職、帳號關閉）的，看得到以前有哪些夥伴。
+// 名人堂（S130，使用者要求，獨立站點 fame：冒險者大廳東側的畫像牆）：所有待過這個系統的人，含停用、已移除（離職、帳號關閉）的，看得到以前有哪些夥伴。
 // 資料是 /people（本來就含停用與移除的帳號，舊單才顯示得出名字）；頭像照他的城市角色（spriteOf）。
 const FAME_TAG = { here: ['⚔ 在公會裡', '#3c6e34'], active: ['在職', '#5a6a8a'], inactive: ['已停用', '#8a6a4a'], removed: ['已離開', '#7a2a24'] };
+BUILDERS.fame = () => {
+  panel.innerHTML = head('🏅 名人堂', '所有待過公會的冒險者，包含已經離開的夥伴') + '<div class="fame-wall scroll" id="g-fame" data-testid="guild-fame"></div>';
+  renderFame();
+  sfx.play('chest');
+};
+
 function renderFame() {
   const box = $('#g-fame');
   const here = game.onlineUserIds();
@@ -836,6 +829,8 @@ BUILDERS.help = () => {
     <p>📚 <kbd>2</kbd> 公會檔案室：完整看板，拖曳卡片換狀態、編輯欄位、留言、加子任務。</p>
     <p>🗺 <kbd>3</kbd> 作戰會議桌：Sprint 點數進度、Epic 進度、每位夥伴的進度。</p>
     <p>🍺 <kbd>4</kbd> 酒館：匿名留言板。</p>
+    <p>🚪 離開：<kbd>Esc</kbd>、右上角🚪，或從大門沿小徑一直往下走出公會。</p>
+    <p>🏅 <kbd>8</kbd> 名人堂（冒險者大廳東側的畫像牆）：所有待過公會的冒險者，包含已經離開的夥伴。</p>
     <p>💬 公會裡的人都是此刻也開著公會的同事：點他可以聊聊、看他的任務、開委託給他。布告欄上的便條就是待辦委託。</p>
     <p>🪑 站在空椅子旁按 <kbd>S</kbd> 坐下，坐著再按 <kbd>S</kbd> 站起來（一張椅子只能坐一個人）。</p>
     <p>🔒 所有操作都是用你自己的帳號與權限；刪單等管理動作請到網站的工單頁操作。</p>
