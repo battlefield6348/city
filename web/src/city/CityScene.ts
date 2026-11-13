@@ -334,11 +334,12 @@ const DEATH_CAM_FROM = { r: 0.8, h: 0.4 };
 const DEATH_CAM_TO = { r: 2.6, h: 2 };
 const DEATH_CAM_SPIN = 0.35; // 弧度/秒
 const SYNC_STALE = 1; // 不是主機時，這麼久沒對上主機的車流就自己撞開車（使用者決定：單資料重抓、路網不同時照樣有手感）
-// 叫車（S131）：停在人旁邊多遠（左右、前後）、被推開超過多少就換下一個位置、上次那台離記下的位置多近才算還在原地
+// 叫車（S131）：停在人旁邊多遠（左右、前後）、被推開超過多少就換下一個位置
 const SUMMON_SIDE = 0.9;
 const SUMMON_AHEAD = 1.4;
 const SUMMON_SLACK = 0.5;
-const SUMMON_MATCH = 1;
+const SUMMON_MATCH = 3; // 不是主機時認主機停的那台：送出後到收到這段時間車可能滑了一點（跳車下車時更多）
+const SUMMON_LOST = 2; // 秒：不是主機時送出叫車後這麼久還沒看到那台，就當主機沒收
 const MAX_PARKED = 60; // 主機最多替別人停幾台車（不然一個分頁狂送停車就讓主機的車流卡住）
 // 甩尾（S30）：側滑超過 SKID_SLIP 才在兩個後輪畫輪胎痕；最多 SKID_MAX 段（舊的被覆寫），SKID_SECONDS 秒淡成路面色
 const SKID_SLIP = 1.5;
@@ -1229,7 +1230,7 @@ export interface CitySceneEvents {
   // 想變身但已經有人在變身（S126 使用者決定：同時只能一個人，不然太亂）
   kaijuBusy?: () => void;
   // 按 C 叫車（S131）：ok 叫到了、wait 冷卻中（還要幾秒）、blocked 這裡不能叫、full 身旁沒有空位
-  summon?: (r: 'ok' | 'wait' | 'blocked' | 'full', left?: number) => void;
+  summon?: (r: 'ok' | 'wait' | 'blocked' | 'full' | 'lost', left?: number) => void;
 }
 
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
@@ -1747,7 +1748,8 @@ export class CityScene {
   private driveBoxes: Box[] = []; // 建築與街道家具，沒加半徑（開車時照車頭方向加上車身外框）
   // 我的車（S131）：叫哪一款、上次叫出來（或開過後停下）的位置、上次叫的時間、現在開的是不是它
   private myVehicle = CAR_MODELS.indexOf(DEFAULT_VEHICLE);
-  private summoned: { x: number; z: number; v: number } | null = null;
+  // id 是那台車的編號；不是主機時要等主機停好、下一包車流才知道，先是 null（floor：主機給的編號一定不小於它）
+  private summoned: { id: number | null; x: number; z: number; v: number; floor: number; sentAt: number; announce: boolean } | null = null;
   private summonAt = -Infinity;
   private summonRide = false;
   // 正在開的車（已經離開車流，car.free 每格跟著 state 更新）；開車時 eye 跟著車走
@@ -3867,7 +3869,7 @@ export class CityScene {
   private takeCar(tr: Traffic, best: Car, p: { x: number; z: number; heading: number }) {
     // 從車流搶走的補一台同款的（路上車數不變）；搶停著的不補。每款車的 InstancedMesh 數量固定，所以車重畫
     // 不是主機時由主機移掉這台、補車
-    this.summonRide = this.isSummoned(tr, best);
+    this.summonRide = this.isSummoned(best);
     if (!this.trafficHost) this.trafficEvents.push({ k: 'take', i: best.id! });
     else if (!best.free && addCar(tr, best.variant)) this.redrawCars();
     best.free = { ...p };
@@ -4046,7 +4048,7 @@ export class CityScene {
     const body = handlingOf(v).body;
     const h = this.avatar?.root.rotation.y ?? 0;
     const fx = Math.sin(h), fz = Math.cos(h);
-    const old = this.summoned ? tr.cars.find((c) => this.isSummoned(tr, c)) : undefined;
+    const old = tr.cars.find((c) => this.isSummoned(c));
     const others = tr.cars.filter((c) => c !== old).map((c) => carPose(tr, c));
     // 右邊、左邊、前面、後面依序找空位，車頭朝人面對的方向
     for (const [side, ahead] of [[-1, 0], [1, 0], [0, 1], [0, -1]] as const) {
@@ -4056,24 +4058,45 @@ export class CityScene {
       if (Math.hypot(p.x - want.x, p.z - want.z) > SUMMON_SLACK) continue;
       if (others.some((o) => touchesCar(p, o, 2 * CAR_HALF_LEN))) continue;
       if (old) this.dropSummoned(tr, old);
-      if (this.trafficHost) {
-        tr.cars.push({ id: tr.nextId++, lane: 0, s: 0, turn: null, variant: v, free: { x: p.x, z: p.z, heading: h } });
-        this.redrawCars();
-      } else this.trafficEvents.push({ k: 'park', x: p.x, z: p.z, h, v });
-      this.summoned = { x: p.x, z: p.z, v };
       this.summonAt = now;
+      if (this.trafficHost) {
+        const id = tr.nextId++;
+        tr.cars.push({ id, lane: 0, s: 0, turn: null, variant: v, free: { x: p.x, z: p.z, heading: h } });
+        this.summoned = { id, x: p.x, z: p.z, v, floor: id, sentAt: now, announce: false };
+        this.redrawCars();
+        this.updateWalkBoxes();
+        return this.events.summon?.('ok');
+      }
+      // 不是主機：等主機停好（resolveSummon）才說叫到了；主機停車滿了不收的話 2 秒後提示、冷卻重設
+      this.trafficEvents.push({ k: 'park', x: p.x, z: p.z, h, v });
+      this.summoned = { id: null, x: p.x, z: p.z, v, floor: tr.nextId, sentAt: now, announce: true };
       this.updateWalkBoxes();
-      return this.events.summon?.('ok');
+      return;
     }
     this.events.summon?.('full');
   }
 
-  // 上次叫出來的車還停在原地（沒燒黑、沒人在開）
-  private isSummoned(tr: Traffic, c: Car) {
+  // 自己叫出來的那台（照編號認，被撞開滑走也算；別人開走後主機會換新編號，就不是了）、沒燒黑、沒人在開
+  private isSummoned(c: Car) {
     const s = this.summoned;
-    if (!s || !c.free || c.burnt || c.variant !== s.v || c === this.driving?.car) return false;
-    const p = carPose(tr, c);
-    return Math.hypot(p.x - s.x, p.z - s.z) < SUMMON_MATCH;
+    return !!s && s.id !== null && c.id === s.id && !!c.free && !c.burnt && c !== this.driving?.car;
+  }
+
+  // 不是主機（S131）：收到車流包時認出主機替自己停的那台——同款、編號不小於送出時的 nextId、在送出的位置附近
+  private resolveSummon(tr: Traffic) {
+    const s = this.summoned;
+    if (!s || s.id !== null) return;
+    const c = tr.cars.find((k) => k.free && !k.burnt && k.variant === s.v && k.id !== undefined && k.id >= s.floor && Math.hypot(k.free.x - s.x, k.free.z - s.z) < SUMMON_MATCH);
+    if (c) {
+      s.id = c.id!;
+      if (s.announce) this.events.summon?.('ok');
+    } else if (performance.now() / 1000 - s.sentAt > SUMMON_LOST) {
+      if (s.announce) {
+        this.summonAt = -Infinity;
+        this.events.summon?.('lost');
+      }
+      this.summoned = null;
+    }
   }
 
   private dropSummoned(tr: Traffic, c: Car) {
@@ -4088,7 +4111,12 @@ export class CityScene {
     const d = this.driving!;
     this.driving = null;
     // 開的是自己叫出來的車（S131）：停下的地方就是它的新位置，下次叫車照這裡收
-    if (this.summonRide) this.summoned = { x: d.state.x, z: d.state.z, v: d.car.variant };
+    // 主機：同一台車留在原地、編號不變；不是主機：主機會停一台新編號的，照叫車一樣等它
+    if (this.summonRide) {
+      const now = performance.now() / 1000;
+      const floor = this.traffic?.state.nextId ?? 0;
+      this.summoned = { id: this.trafficHost ? d.car.id ?? null : null, x: d.state.x, z: d.state.z, v: d.car.variant, floor, sentAt: now, announce: false };
+    }
     this.summonRide = false;
     this.cancelGrenade(); // 上下車都取消蓄力（上車在 toggleCar 的 stopAiming，S96）
     const fx = Math.sin(d.state.heading);
@@ -4509,6 +4537,7 @@ export class CityScene {
     if (cars.length !== tr.cars.length) changed = true;
     tr.cars = cars;
     if (changed) this.redrawCars();
+    this.resolveSummon(tr);
     this.updateWalkBoxes();
     this.syncedAt = performance.now() / 1000;
   }

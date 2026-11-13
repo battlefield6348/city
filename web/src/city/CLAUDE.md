@@ -256,6 +256,5 @@
 
 - `myVehicle.ts`（純函式，`myVehicle.test.ts`）：`MY_VEHICLES` 可選車款（名稱同場景的 `VEHICLES`，不含警車）、`parseMyVehicle`／`loadMyVehicle`／`saveMyVehicle`（localStorage `iini.city.vehicle`，不認得用 `DEFAULT_VEHICLE`）、`SUMMON_COOLDOWN` 10 秒
 - `CityGarageApp.vue`：手機「我的車」分頁（`CityPhone` 的 `garage` slot，沒給 slot 不顯示），emit `pick`
-- 場景：`setMyVehicle(名稱)`；C 走 `summonCar`：`canFight` 而且不在頂樓、載具、地下道、高架（`onDeck`）才叫，照角色朝向右、左、前、後找空位（`keep` 推回能開的地面、`landingSpot` 推出 `driveBoxes`、被推超過 `SUMMON_SLACK` 或碰到別台車就換下一個），車頭朝人面對的方向；主機直接放 `free` 車、不是主機送 `park`；`summoned` 記位置與車款，下次叫時 `isSummoned`（`SUMMON_MATCH` 內、同款、沒燒黑、沒人在開）那台 `dropSummoned`（不是主機送 `take`）；`takeCar` 記 `summonRide`，`getOut` 時把 `summoned` 移到停下的地方。發 `summon(ok|wait|blocked|full, 剩幾秒)` 事件
-- shortcut：沒擋別人正在開的車（不在 `tr.cars`）；不是主機時主機若因 `MAX_PARKED` 不收，畫面照樣說叫到了；滑行中下車的話記下的是下車那點，車滑走後就不會被收
-
+- 場景：`setMyVehicle(名稱)`；C 走 `summonCar`：`canFight` 而且不在頂樓、載具、地下道、高架（`onDeck`）才叫，照角色朝向右、左、前、後找空位（`keep` 推回能開的地面、`landingSpot` 推出 `driveBoxes`、被推超過 `SUMMON_SLACK` 或碰到別台車就換下一個），車頭朝人面對的方向；同時只留一台：`summoned` **照車的編號認**（review 抓到原本照位置＋車款認，跳車滑走的收不到、別人同款停在同一點會被收走）——主機直接放 `free` 車並記編號；不是主機送 `park`、記 `id: null` 與送出時的 `nextId`（`floor`），`applyTraffic` 結尾 `resolveSummon` 找同款、編號 ≥ `floor`、`SUMMON_MATCH` 內的那台記下編號才發 `summon('ok')`，`SUMMON_LOST` 2 秒沒出現（主機停車滿 `MAX_PARKED` 不收）發 `lost` 並重設冷卻；下次叫時 `isSummoned` 那台（同編號、沒燒黑、沒人在開）`dropSummoned`（不是主機送 `take`）；`takeCar` 記 `summonRide`，`getOut` 時主機沿用同一台的編號、不是主機照叫車一樣等主機停的新編號。事件 `summon(ok|wait|blocked|full|lost, 剩幾秒)`
+- shortcut：沒擋別人正在開的車（不在 `tr.cars`）；被別人開走後就不是你的車了（主機換了編號）；換車流主機的瞬間還在等回傳的那台可能認不到

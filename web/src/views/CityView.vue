@@ -353,6 +353,7 @@ onMounted(async () => {
       if (r === 'ok') message.success('你的車停在旁邊了');
       else if (r === 'wait') message.info(`剛叫過車，再等 ${left} 秒`);
       else if (r === 'full') message.warning('旁邊沒有空位停車，換個地方再叫');
+      else if (r === 'lost') message.warning('沒叫到車（城裡停的車太多了），可以馬上再叫一次');
       else message.warning('這裡叫不到車：要走在地面上，不在載具、頂樓、高架、地下道或聖地裡');
     }
   });
