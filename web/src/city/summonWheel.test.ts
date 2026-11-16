@@ -1,0 +1,18 @@
+import { describe, expect, it } from 'vitest';
+
+import { RANDOM_CARS, SUMMON_SLOTS, randomCar, summonAngle, summonSlot } from './summonWheel';
+
+describe('叫車輪盤（S144）', () => {
+  it('中間不選；往每一格的角度拖就選到那一格', () => {
+    expect(summonSlot(3, -4)).toBeNull();
+    SUMMON_SLOTS.forEach((s, i) => {
+      const a = summonAngle(i);
+      expect(summonSlot(Math.sin(a) * 100, -Math.cos(a) * 100)).toBe(s.kind);
+    });
+  });
+  it('隨機私家車只從一般車款挑，頭尾都挑得到', () => {
+    expect(randomCar(() => 0)).toBe(RANDOM_CARS[0]);
+    expect(randomCar(() => 0.9999)).toBe(RANDOM_CARS[RANDOM_CARS.length - 1]);
+    expect(randomCar(() => 1)).toBe(RANDOM_CARS[RANDOM_CARS.length - 1]);
+  });
+});

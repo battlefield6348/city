@@ -69,6 +69,15 @@ describe('撞山（S143）', () => {
     expect(crashed).toBe(true);
     expect(s.z).toBeLessThan(16);
   });
+  it('前方是建築（blocked 擋）時不當成山坡，交給 blocked 撞樓', () => {
+    const roof = (p: { z: number }) => (p.z > 3 ? 3 : 0);
+    const blocked = (p: { z: number }, y: number) => p.z > 2.7 && y < 3; // 同場景：擋的範圍（外加 0.6）比屋頂（外加 0.3）大
+    let s = { x: 0, y: 0, z: 0, heading: 0, pitch: 0, roll: 0, speed: 6 };
+    let r = stepPlane(s, { throttle: 0, turn: 0, climb: 0 }, 0.05, roof, blocked, box);
+    for (let i = 0; i < 40 && !r.crashed; i++) r = stepPlane((s = r.state), { throttle: 0, turn: 0, climb: 0 }, 0.05, roof, blocked, box);
+    expect(r.crashed).toBe(true);
+    expect(s.z).toBeGreaterThan(2.2); // 開到 blocked 那一格才墜（撞樓會倒）；沒修前在樓前 1 單位（約 1.7）就被當成山坡墜機
+  });
   it('平地上慢慢滑行經過人行道邊（高 0.05）不會墜機', () => {
     const curb = (p: { z: number }) => (p.z > 3 ? 0.05 : 0);
     let s = { x: 0, y: 0, z: 0, heading: 0, pitch: 0, roll: 0, speed: 2 };

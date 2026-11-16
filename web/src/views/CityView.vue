@@ -56,6 +56,7 @@ import { parseSnacks } from '@/city/snacks';
 import { parsePolice, parsePoliceHits, type PoliceHit } from '@/city/police';
 import { parseArmy, type ArmyWire } from '@/city/army';
 import { parseLockWarn, type LockWarn, type LockWire } from '@/city/lockOn';
+import { SUMMON_SLOTS, summonAngle, type SummonKind } from '@/city/summonWheel';
 import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, MAG, parseHits, parseTires, parseBooms, parseShots, type ShotWire, WHEEL_SLOTS, wheelAngle, type Gun, type Hit, type Weapon, isGun, WEAPON_LABELS } from '@/city/combat';
 import { myTasks } from '@/city/phone';
 import type { TrafficEvent, TrafficWire } from '@/city/trafficSync';
@@ -254,6 +255,8 @@ const reloading = ref(false);
 // 換槍選盤（S35-3）：開著時是滑鼠指到的那格（還沒指 null），關著是 undefined；狙擊鏡
 const wheel = ref<Weapon | null | undefined>(undefined);
 const pingWheel = ref<PingKind | null | undefined>(undefined); // 標記輪盤：undefined 是沒開
+const summonWheel = ref<SummonKind | null | undefined>(undefined); // 叫車輪盤（S144）：undefined 是沒開、null 是在中間（放開叫我的車）
+const SUMMON_ITEMS = SUMMON_SLOTS.map((s, i) => ({ ...s, style: { left: `${50 + 36 * Math.sin(summonAngle(i))}%`, top: `${50 - 36 * Math.cos(summonAngle(i))}%` } }));
 const scoped = ref(false);
 // 命中標記（S35 射擊回饋）：每次打中加一（換 key 重播），kill 是打倒
 const hitMark = ref({ n: 0, kill: false });
@@ -359,8 +362,12 @@ onMounted(async () => {
     wanted: (stars, evading) => (wanted.value = { stars, evading }),
     kaiju: (s) => (kaiju.value = s),
     kaijuBusy: () => message.warning('已經有人變身成怪獸了，同時只能一隻'),
+    summonWheel: (open, slot) => (summonWheel.value = open ? slot : undefined),
     summon: (r, left) => {
       if (r === 'ok') message.success('你的車停在旁邊了');
+      else if (r === 'ride') message.success('叫來了，已經坐上去');
+      else if (r === 'busy') message.warning('這台有人在用（別人在開、坐，或基地停的都被開走了），等一下再叫');
+      else if (r === 'none') message.warning('現在叫不到這台：已經被打爆還沒換新的、城市沒有機場，或有人變身怪獸時基地的車出動了');
       else if (r === 'wait') message.info(`剛叫過車，再等 ${left} 秒`);
       else if (r === 'full') message.warning('旁邊沒有空位停車，換個地方再叫');
       else if (r === 'lost') message.warning('沒叫到車（城裡停的車太多了），可以馬上再叫一次');
@@ -1087,8 +1094,8 @@ onBeforeUnmount(offChange);
             <n-button :theme-overrides="cityButtonTheme" size="small" @click="scene?.cancelChoose()">取消</n-button>
           </template>
           <template v-else>
-            <span v-if="view2d" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 滾輪 縮放 · F 上下車 · C 叫我的車 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 朝滑鼠攻擊 · 按住 Tab 換武器 · E 開滑鼠指的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡）</span>
-            <span v-else class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · C 叫我的車 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡） · Esc 放開滑鼠</span>
+            <span v-if="view2d" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 滾輪 縮放 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 朝滑鼠攻擊 · 按住 Tab 換武器 · E 開滑鼠指的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡）</span>
+            <span v-else class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡） · Esc 放開滑鼠</span>
             <n-button :theme-overrides="cityButtonTheme" size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
           <n-button :theme-overrides="cityButtonTheme" v-if="templeOpen" size="small" :aria-pressed="immersive" data-testid="city-immersive" @click="immersive = !immersive">{{ immersive ? '臨場模式：開' : '臨場模式' }}</n-button>
@@ -1137,6 +1144,16 @@ onBeforeUnmount(offChange);
           >
             <div class="wheel-name">{{ weaponName(it.w) }}</div>
             <div v-if="isGun(it.w)" class="wheel-ammo">{{ ammoText(it.w) }} 發</div>
+          </div>
+        </div>
+        <!-- 叫車輪盤（S144）：按住 C，滑鼠往哪格就叫哪台，放開才叫；在中間放開叫手機選的「我的車」 -->
+        <div v-if="summonWheel !== undefined" class="wheel" data-testid="city-summon-wheel">
+          <div v-for="it in SUMMON_ITEMS" :key="it.kind" class="wheel-slot" :style="it.style" :class="{ 'wheel-slot--on': summonWheel === it.kind }">
+            <div class="wheel-name">{{ it.label }}</div>
+            <div v-if="'note' in it" class="wheel-ammo">{{ it.note }}</div>
+          </div>
+          <div class="wheel-slot" style="left: 50%; top: 50%" :class="{ 'wheel-slot--on': summonWheel === null }">
+            <div class="wheel-ammo">放開：叫我的車</div>
           </div>
         </div>
         <!-- 標記輪盤：按住 Alt，滑鼠往左問號、往右前往這裡，放開才標 -->

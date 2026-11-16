@@ -82,7 +82,8 @@ export function stepPlane(
     if (!grounded && (sink > CRASH_SINK || Math.abs(roll) > CRASH_ROLL)) return { state: { ...s, ...next, y: below, speed: 0 }, crashed: true };
     // 往前撞進往上升的地面（山坡）：量機頭前方 1 單位，用固定距離不用這格移動量——慢慢滑行時一格只走幾公分，人行道邊也會被當成懸崖
     const ahead = { x: next.x + Math.sin(heading), z: next.z + Math.cos(heading) };
-    if (speed > 0.5 && floorAt(ahead, Math.max(y, below)) - below > CRASH_SLOPE) return { state: { ...s, ...next, y: below, speed: 0 }, crashed: true };
+    // 前方是建築（floorAt 含屋頂）不算：交給 blocked 撞樓，樓才會倒（S63）
+    if (speed > 0.5 && floorAt(ahead, Math.max(y, below)) - below > CRASH_SLOPE && !blocked(ahead, below)) return { state: { ...s, ...next, y: below, speed: 0 }, crashed: true };
     return { state: { ...next, y: below, heading, pitch: Math.max(0, pitch), roll: grounded ? roll : 0, speed }, crashed: false };
   }
   return { state: { ...next, y, heading, pitch, roll, speed }, crashed: false };

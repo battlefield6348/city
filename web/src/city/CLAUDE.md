@@ -363,6 +363,15 @@
 ## S143 八卦山的載具物理（設計文件 S143）
 
 - 飛機：`plane.ts` 的 `CRASH_SLOPE`（見上面 `plane.ts` 那條）；軍隊的戰鬥機、別人的飛機同一個 `stepPlane`
-- 彈道擋地形：`launch`（不是 ghost）在 `baseHit` 之後 `terrainStop`：沿路每 `TERRAIN_STEP` 0.5 量 `groundAt(p, p.y)`，鑽進地面的第一點當終點；追蹤彈（`flyLocked`）不經過它
+- 彈道擋地形：`launch`（不是 ghost）在 `baseHit` 之後 `terrainStop`：沿路每 `TERRAIN_STEP` 0.5 量 `groundAt(p, p.y)`，**先在地面上方過、之後**鑽進地面的第一點當終點（地下道下層 `groundAt` 回上面那層、貼坡開火的砲口在「地面」下，不能一出膛就炸）；追蹤彈（`flyLocked`）不經過它；`armyFire` 坦克飛彈車的砲口高照砲口那一點的地面
+- 飛機撞坡判斷：前方那點 `blocked`（建築）時不算，交給撞樓（`planeHit` → `collapse`）
 - 坦克、飛彈車：`drawArmy` 照 `ARMY_TILT`（前後 0.9、左右 0.45）四點地面高度設抬頭與側傾；士兵、飛行的不變；一般車（`placeCars`）照舊只有前後
 - 草坡爬坡：`drive.ts` 的 `DriveInput.offroad`、`Handling.climb`（沒給是 `OFFROAD_CLIMB` 0.7）：往坡上開（倒車往坡上也算）引擎出力乘 1 −（坡度 ÷ climb）²；`carStep` 照 `wheelGround`（不含 `paved`、石子路）給 `offroad`，所以自己開的車、警車、軍隊的車都吃；`TANK_DRIVE` 加速度 5、`climb` 1.2
+
+## S144 叫車輪盤（設計文件 S144）
+
+- `summonWheel.ts`（純函式，`summonWheel.test.ts`）：`SUMMON_SLOTS` 六格（`SummonKind`）、`summonSlot(dx, dy)`／`summonAngle`（同武器選盤）、`RANDOM_CARS`／`randomCar`
+- 場景：C 按下 `openSummonWheel`（`summonBlocked` 時直接發 `summon('blocked')`、不開），開著時 `look.enabled` 關、`onWheelMove` 累計、發 `summonWheel(open, slot)` 事件；C 放開 `closeSummonWheel(true)`：中間叫 `myVehicle`、跑車與私家車走 `summonCar(variant)`、其他 `summonSpecial`（直升機 `boardHeli`、飛機 `boardPlane`、坦克戰鬥機 `boardArmy` 借基地沒被開走的那格，位置都換成 `summonSpot` 找的身旁空位，結果 `ride`）；`stopAiming` 會收掉；三種輪盤互斥，`look.enabled` 只在三個都關了才打開。`summonSpot(body, skip)` 從 S131 的叫車抽出來，離人照車身半長半寬拉開（`SUMMON_BODY`）
+- 時速表：`speedometer()` 多算 `armyRide.drive`
+- CityView：輪盤 `.wheel`（同武器選盤樣式）、`summon` 多 `ride`／`busy`／`none` 的訊息；手機「我的車」照舊是中間放開叫的那台
+- shortcut：叫來的直升機、飛機直接坐上去，不能只叫來停著；戰鬥機叫在城裡街上不一定有空間起飛

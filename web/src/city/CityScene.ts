@@ -70,6 +70,7 @@ import { CAR_HALF_LEN, CAR_HALF_W, CAR_MODELS, CAR_RADIUS, carBox, carExtent, ca
 import { BIKE_RESPAWN, bikeSpots } from './bikes';
 import { roadTiles, type TileKind } from './roadTiles';
 import { DEFAULT_VEHICLE, SUMMON_COOLDOWN } from './myVehicle';
+import { randomCar, summonSlot, type SummonKind } from './summonWheel';
 import { blockers, clearDistance, grow, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, sidewalkSpot, walkBounds, type Box, type Point } from './walk';
 import { cushions, door, DOOR_RANGE, helipadBuilding, landing, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
 import { grounded, HELI_SPEED, LAND_GAP, stepHeli, type HeliState } from './heli';
@@ -376,6 +377,7 @@ const SYNC_STALE = 1; // 不是主機時，這麼久沒對上主機的車流就�
 const SUMMON_SIDE = 0.9;
 const SUMMON_AHEAD = 1.4;
 const SUMMON_SLACK = 0.5;
+const SUMMON_BODY = { heli: { len: 1.2, w: 1.2 }, plane: { len: 1.2, w: 1.5 }, tank: { len: 1, w: 0.45 }, jet: { len: 0.9, w: 0.8 } }; // 叫特殊載具（S144）找空位用的半長半寬：直升機看旋翼、飛機看翼展
 const SUMMON_MATCH = 3; // 不是主機時認主機停的那台：送出後到收到這段時間車可能滑了一點（跳車下車時更多）
 const SUMMON_LOST = 2; // 秒：不是主機時送出叫車後這麼久還沒看到那台，就當主機沒收
 const MAX_PARKED = 60; // 主機最多替別人停幾台車（不然一個分頁狂送停車就讓主機的車流卡住）
@@ -1285,7 +1287,8 @@ export interface CitySceneEvents {
   // 想變身但已經有人在變身（S126 使用者決定：同時只能一個人，不然太亂）
   kaijuBusy?: () => void;
   // 按 C 叫車（S131）：ok 叫到了、wait 冷卻中（還要幾秒）、blocked 這裡不能叫、full 身旁沒有空位
-  summon?: (r: 'ok' | 'wait' | 'blocked' | 'full' | 'lost', left?: number) => void;
+  summon?: (r: 'ok' | 'ride' | 'wait' | 'blocked' | 'full' | 'lost' | 'busy' | 'none', left?: number) => void;
+  summonWheel?: (open: boolean, slot: SummonKind | null) => void; // 叫車輪盤（S144）
 }
 
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
@@ -1934,6 +1937,7 @@ export class CityScene {
   private grenadeStarted: number | null = null;
   private scoped = false;
   private wheel: { dx: number; dy: number } | null = null;
+  private summonWheel: { dx: number; dy: number } | null = null; // 按住 C 的叫車輪盤（S144）
   private pingWheel: { dx: number; dy: number; at: { x: number; y: number; z: number } } | null = null;
   // 俯視 2D 像素模式（S125）：開著時每格改畫 pixel 的 scene，3D 照常模擬只是不畫；pointerAt 是游標在畫面上的位置（2D 的「準心」）
   private pixel: PixelView | null = null;
@@ -3450,9 +3454,10 @@ export class CityScene {
   /** 行走中人（開車時是車）的位置；俯瞰、選點、飛行中是 null。 */
   /** 時速表（S54）：自己開車、騎車時的時速（公里，取整數）與是不是在倒車；其他時候 null。 */
   speedometer(): { kmh: number; reverse: boolean } | null {
-    const d = this.driving ?? this.boating;
-    if (this.mode !== 'walk' || !d || this.flight) return null;
-    return { kmh: Math.round(Math.abs(d.state.speed) * METERS_PER_UNIT * 3.6), reverse: d.state.speed < -0.05 };
+    // 坦克、飛彈車也有（S144 使用者要求）；戰鬥機不算（同直升機、飛機沒有時速表）
+    const speed = (this.driving ?? this.boating)?.state.speed ?? this.armyRide?.drive?.speed;
+    if (this.mode !== 'walk' || speed === undefined || this.flight) return null;
+    return { kmh: Math.round(Math.abs(speed) * METERS_PER_UNIT * 3.6), reverse: speed < -0.05 };
   }
 
   player(): Point | null {
@@ -4223,26 +4228,111 @@ export class CityScene {
 
   // 叫自己的車（S131）：走在地面那層（不在載具、頂樓、高架、地下道、聖地、變身中）時，停一台在身旁；
   // 同時只留一台：上一台還停在叫出來（或你開過後停下）的地方就收掉。停車沿用下車的 park 事件、收車沿用 take
-  private summonCar() {
-    const tr = this.traffic?.state;
-    const area = this.walkArea;
-    const now = performance.now() / 1000;
-    if (!tr || !area || !this.canFight() || this.tower || this.aboard || this.walkUnder || this.onDeck(this.feet(), this.eye)) return this.events.summon?.('blocked');
-    const left = this.summonAt + SUMMON_COOLDOWN - now;
-    if (left > 0) return this.events.summon?.('wait', Math.ceil(left));
-    const v = this.myVehicle;
-    const body = handlingOf(v).body;
+  // 叫車輪盤（S144）：叫不到的地方不開，直接說為什麼；開著時鏡頭不轉、滑鼠移動是選格子（同武器選盤）
+  private openSummonWheel() {
+    if (this.summonWheel || this.wheel || this.pingWheel) return;
+    if (this.summonBlocked()) return this.events.summon?.('blocked');
+    this.cancelGrenade();
+    this.firing = false;
+    this.summonWheel = { dx: 0, dy: 0 };
+    this.look.enabled = false;
+    this.events.summonWheel?.(true, null);
+  }
+
+  // 放開 C：指到哪格叫那台；沒拖（在中間）照舊叫手機「我的車」選的那台（S131）
+  private closeSummonWheel(choose: boolean) {
+    const sw = this.summonWheel;
+    if (!sw) return;
+    this.summonWheel = null;
+    if (!this.wheel && !this.pingWheel) this.look.enabled = true;
+    this.events.summonWheel?.(false, null);
+    if (!choose) return;
+    const kind = summonSlot(sw.dx, sw.dy);
+    if (!kind) return this.summonCar(this.myVehicle);
+    if (kind === 'car' || kind === 'supercar') return this.summonCar(VEHICLES.indexOf(kind === 'car' ? randomCar() : 'supercar'));
+    this.summonSpecial(kind);
+  }
+
+  // 叫得到車的地方：走在地面那層（不在載具、頂樓、高架、地下道、聖地、變身中）
+  private summonBlocked() {
+    return !this.traffic?.state || !this.walkArea || !this.canFight() || !!this.tower || this.aboard || this.walkUnder || this.onDeck(this.feet(), this.eye);
+  }
+
+  // 身旁的空位：右邊、左邊、前面、後面依序找（離人照車身大小拉開），被推開太遠、碰到車流的車就換下一個；車頭朝人面對的方向
+  private summonSpot(body: { len: number; w: number }, skip?: Car): Point | null {
+    const tr = this.traffic!.state;
     const h = this.avatar?.root.rotation.y ?? 0;
     const fx = Math.sin(h), fz = Math.cos(h);
-    const old = tr.cars.find((c) => this.isSummoned(c));
-    const others = tr.cars.filter((c) => c !== old).map((c) => carPose(tr, c));
-    // 右邊、左邊、前面、後面依序找空位，車頭朝人面對的方向
+    const others = tr.cars.filter((c) => c !== skip).map((c) => carPose(tr, c));
+    const sideGap = SUMMON_SIDE - CAR_HALF_W + body.w;
+    const aheadGap = SUMMON_AHEAD - CAR_HALF_LEN + body.len;
     for (const [side, ahead] of [[-1, 0], [1, 0], [0, 1], [0, -1]] as const) {
-      const want = { x: this.eye.x + fz * side * SUMMON_SIDE + fx * ahead * SUMMON_AHEAD, z: this.eye.z - fx * side * SUMMON_SIDE + fz * ahead * SUMMON_AHEAD };
+      const want = { x: this.eye.x + fz * side * sideGap + fx * ahead * aheadGap, z: this.eye.z - fx * side * sideGap + fz * ahead * aheadGap };
       let p = this.keep(want, body.w, false, 0);
-      p = landingSpot(p, grow(this.driveBoxes, carExtent(h, body)), area);
+      p = landingSpot(p, grow(this.driveBoxes, carExtent(h, body)), this.walkArea!);
       if (Math.hypot(p.x - want.x, p.z - want.z) > SUMMON_SLACK) continue;
-      if (others.some((o) => touchesCar(p, o, 2 * CAR_HALF_LEN))) continue;
+      if (others.some((o) => touchesCar(p, o, body.len + CAR_HALF_LEN))) continue;
+      return p;
+    }
+    return null;
+  }
+
+  // 叫特殊載具（S144）：直升機、飛機、坦克、戰鬥機都只有固定那幾台，叫來放到身旁就直接坐上去——
+  // 直升機不是主機的話停著會被主機的位置（hl）拉回停機坪，所以不停著等你按 F；坦克、戰鬥機借基地停著的那台，下車照舊開回基地
+  private summonSpecial(kind: Exclude<SummonKind, 'car' | 'supercar'>) {
+    const now = performance.now() / 1000;
+    if (this.summonBlocked()) return this.events.summon?.('blocked');
+    const left = this.summonAt + SUMMON_COOLDOWN - now;
+    if (left > 0) return this.events.summon?.('wait', Math.ceil(left));
+    const h = this.avatar?.root.rotation.y ?? 0;
+    const at = (body: { len: number; w: number }) => {
+      const p = this.summonSpot(body);
+      if (p) this.summonAt = now;
+      else this.events.summon?.('full');
+      return p;
+    };
+    if (kind === 'heli') {
+      const hl = this.heli;
+      if (!hl || hl.wreck !== null) return this.events.summon?.('none');
+      if (this.peerPilot() || [...this.peers.values()].some((p) => p.state.mode === 'ride')) return this.events.summon?.('busy');
+      const p = at(SUMMON_BODY.heli);
+      if (!p) return;
+      hl.state = { x: p.x, y: this.groundAt(p, 0), z: p.z, heading: h, vx: 0, vz: 0, vy: 0, spin: 0, roll: 0 };
+      hl.parked = false;
+      this.boardHeli();
+    } else if (kind === 'plane') {
+      const pl = this.plane;
+      if (!pl || pl.wreck !== null) return this.events.summon?.('none');
+      if (this.peerPlane()) return this.events.summon?.('busy');
+      const p = at(SUMMON_BODY.plane);
+      if (!p) return;
+      pl.state = { x: p.x, y: this.groundAt(p, 0), z: p.z, heading: h, pitch: 0, roll: 0, speed: 0 };
+      pl.idle = 0;
+      this.boardPlane();
+    } else {
+      // 有人變身時基地的車變成出動的軍隊（S128），不能借
+      if (!this.suburbs?.base || this.anyKaiju()) return this.events.summon?.('none');
+      const i = this.baseSlots().findIndex((st, k) => st.kind === kind && !this.baseSlotTaken(k));
+      if (i < 0) return this.events.summon?.('busy');
+      const p = at(SUMMON_BODY[kind]);
+      if (!p) return;
+      this.boardArmy({ owner: BASE_OWNER, u: { id: BASE_RIDE + i, kind, x: p.x, y: 0, z: p.z, heading: h, dead: false, driver: null, parked: true } });
+    }
+    this.updateWalkBoxes();
+    this.events.summon?.('ride');
+  }
+
+  private summonCar(v: number) {
+    const tr = this.traffic?.state;
+    const now = performance.now() / 1000;
+    if (!tr || this.summonBlocked()) return this.events.summon?.('blocked');
+    const left = this.summonAt + SUMMON_COOLDOWN - now;
+    if (left > 0) return this.events.summon?.('wait', Math.ceil(left));
+    const body = handlingOf(v).body;
+    const h = this.avatar?.root.rotation.y ?? 0;
+    const old = tr.cars.find((c) => this.isSummoned(c));
+    const p = this.summonSpot(body, old);
+    if (p) {
       if (old) this.dropSummoned(tr, old);
       this.summonAt = now;
       if (this.trafficHost) {
@@ -7215,9 +7305,13 @@ export class CityScene {
   private terrainStop(from: THREE.Vector3, to: THREE.Vector3): THREE.Vector3 {
     const len = from.distanceTo(to);
     const p = new THREE.Vector3();
+    // 先要在地面上方過，之後鑽進地面才算：地下道下層（groundAt 回上面那層）、砲口貼著坡開火時起點本來就在「地面」下，不能一出膛就炸
+    let above = from.y >= this.groundAt(from, from.y) - 0.02;
     for (let d = TERRAIN_STEP; d < len; d += TERRAIN_STEP) {
       p.lerpVectors(from, to, d / len);
-      if (p.y < this.groundAt(p, p.y) - 0.02) return p;
+      const under = p.y < this.groundAt(p, p.y) - 0.02;
+      if (under && above) return p;
+      if (!under) above = true;
     }
     return to;
   }
@@ -9301,7 +9395,9 @@ export class CityScene {
     const aim = r.kind === 'tank' && r.turret != null ? r.turret : s.heading; // 坦克從砲塔指的方向出砲（S128）
     const f = { x: Math.sin(aim), z: Math.cos(aim) };
     const ahead = r.kind === 'jet' ? 2.6 : 1.4;
-    const from = new THREE.Vector3(s.x + f.x * ahead, s.y + (r.kind === 'tank' ? 0.55 : r.kind === 'missile' ? 0.8 : 0.1), s.z + f.z * ahead);
+    // 坦克、飛彈車的砲口高照砲口那一點的地面（S143 審查：照車身中間的話往上坡開火砲口在坡裡面，同電腦開的 fireArmy）
+    const muzzle = { x: s.x + f.x * ahead, z: s.z + f.z * ahead };
+    const from = new THREE.Vector3(muzzle.x, (r.plane ? s.y : this.groundAt(muzzle, 0)) + (r.kind === 'tank' ? 0.55 : r.kind === 'missile' ? 0.8 : 0.1), muzzle.z);
     const lock = r.kind === 'jet' ? this.lockShot() : undefined;
     // 戰鬥機鎖上了：飛彈順著機頭（含仰角）出去，飛一段再轉向目標（2026-11-12）；沒鎖照準心直線
     const pitch = r.plane?.pitch ?? 0;
@@ -10152,7 +10248,7 @@ export class CityScene {
       else this.thirdPerson = !this.thirdPerson;
     }
     else if (e.code === 'KeyF' && !this.flight) this.pressF();
-    else if (e.code === 'KeyC' && !e.repeat && !this.flight) this.summonCar(); // 叫自己的車（S131）
+    else if (e.code === 'KeyC' && !e.repeat && !this.flight) this.openSummonWheel(); // 按住 C 開叫車輪盤（S144；S131 原本按一下叫車）
     // 搭電梯（S36）：E 是 S35 的開單，使用者決定電梯改按 R；不在門口、頂樓的電梯口時 R 是換彈匣
     else if (e.code === 'KeyR' && !this.flight && this.inCar) this.startReload();
     else if (e.code === 'KeyR' && !this.flight && !this.driving && !this.inVehicle) {
@@ -10162,7 +10258,7 @@ export class CityScene {
     // 沒鎖游標時不攔 Tab：用鍵盤的人要能切到「回到俯瞰」等按鈕
     else if (e.code === 'Tab' && (this.look.isLocked || this.pixelOn)) { // 2D 不鎖游標，走路時 Tab 一律是換武器
       e.preventDefault();
-      if (!e.repeat && !this.wheel && !this.pingWheel && this.canShoot()) {
+      if (!e.repeat && !this.wheel && !this.pingWheel && !this.summonWheel && this.canShoot()) {
         this.cancelGrenade();
         this.wheel = { dx: 0, dy: 0 };
         this.look.enabled = false;
@@ -10218,6 +10314,7 @@ export class CityScene {
     }
     this.keys.delete(e.code);
     if (e.code === 'Tab') this.closeWheel(true);
+    if (e.code === 'KeyC') this.closeSummonWheel(true);
     if (e.code === 'AltLeft' || e.code === 'AltRight') {
       e.preventDefault();
       this.closePingWheel(true);
@@ -10228,7 +10325,7 @@ export class CityScene {
   private onDriveLook = (e: MouseEvent) => {
     // 開直升機也一樣（S35，使用者要求），上下看的範圍大一點
     const d = this.driving ?? (this.aboard ? this.heliLook : null);
-    if (!d || !this.look.isLocked || this.paused || this.wheel || this.pingWheel) return; // 選盤開著時滑鼠是選格子
+    if (!d || !this.look.isLocked || this.paused || this.wheel || this.pingWheel || this.summonWheel) return; // 選盤開著時滑鼠是選格子
     d.yaw -= e.movementX * 0.002;
     const [lo, hi] = this.riding ? RIDE_PITCH : this.aboard ? HELI_PITCH : CHASE_PITCH;
     d.pitch = THREE.MathUtils.clamp(d.pitch + e.movementY * 0.002, lo, hi);
@@ -10242,6 +10339,12 @@ export class CityScene {
       pw.dy += e.movementY;
       this.events.pingWheel?.(true, pingSlot(pw.dx, pw.dy));
     }
+    const sw = this.summonWheel;
+    if (sw) {
+      sw.dx += e.movementX;
+      sw.dy += e.movementY;
+      this.events.summonWheel?.(true, summonSlot(sw.dx, sw.dy));
+    }
     if (!this.wheel) return;
     this.wheel.dx += e.movementX;
     this.wheel.dy += e.movementY;
@@ -10253,7 +10356,7 @@ export class CityScene {
     if (!this.wheel) return;
     const slot = wheelSlot(this.wheel.dx, this.wheel.dy);
     this.wheel = null;
-    this.look.enabled = true;
+    if (!this.summonWheel && !this.pingWheel) this.look.enabled = true;
     this.events.wheel(false, null);
     if (choose && slot) this.equip(slot);
   }
@@ -10274,7 +10377,7 @@ export class CityScene {
     const pw = this.pingWheel;
     if (!pw) return;
     this.pingWheel = null;
-    if (!this.wheel) this.look.enabled = true;
+    if (!this.wheel && !this.summonWheel) this.look.enabled = true;
     this.events.pingWheel?.(false, null);
     const slot = pingSlot(pw.dx, pw.dy);
     if (choose && slot) this.events.ping?.(slot, pw.at);
@@ -10297,6 +10400,7 @@ export class CityScene {
     this.setScope(false);
     this.closeWheel(false);
     this.closePingWheel(false);
+    this.closeSummonWheel(false);
   }
 
   // 游標鎖被放開（Esc）：PointerLockControls 在選盤時關著、不會處理，這裡收掉
@@ -13020,7 +13124,7 @@ export class CityScene {
 
   // 走路鎖著游標、沒開選盤時，滑鼠鍵是攻擊與開鏡
   private aiming() {
-    return this.mode === 'walk' && (this.look.isLocked || this.pixelOn) && !this.wheel && !this.pingWheel; // 2D 不鎖游標也能打（S125 第 3 段）
+    return this.mode === 'walk' && (this.look.isLocked || this.pixelOn) && !this.wheel && !this.pingWheel && !this.summonWheel; // 2D 不鎖游標也能打（S125 第 3 段）
   }
 
   // 左鍵按下就出手（拳頭、開槍；步槍按著連發），右鍵按著開狙擊鏡（setScope 會檢查手上是不是狙擊槍）（S35）
