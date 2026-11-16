@@ -21,8 +21,10 @@ import { mountainGround, mountainPaved, mountainSurface } from './mountain';
 import { drawBeach, WATER_Y, type BeachView } from './beachModel';
 import { BlobShadows, type Blob } from './blobShadows';
 import { flowDir, flowField, navGrid, type NavGrid } from './navGrid';
-import { nearLounger, SAND_WIGGLE } from './beach';
-import { cafePath, nearSeat } from './cafe';
+import { beachLat, beachWorld, nearLounger, SAND_WIGGLE } from './beach';
+import { shellEvents, shellsAt } from './fireworks';
+import { FireworksView, shellBurst, type FireworksAt } from './fireworksModel';
+import { cafePath, insideCafe, nearSeat } from './cafe';
 import { drawCafe, drawCafePath } from './cafeModel';
 import { mountainLanding, mountainRoadDistance, leisureFor, canInteractLeisure, insideBox, leisureAt, leisureHeight, inSpringWater, springBlocked, SPRING, type LeisureLayout, type LeisureKind } from './leisure';
 import { LeisureModel } from './leisureModel';
@@ -534,6 +536,8 @@ interface View {
   fogFar: number;
 }
 const ORBIT_VIEW: View = { fov: 45, near: 0.5, far: 1000, fogNear: 180, fogFar: 460 };
+const FIREWORK_OFFSHORE = 60; // 煙火發射區離海岸線多遠（S137）
+const FIREWORK_GAP = 0.5; // 兩格之間超過這麼多遊戲分鐘就不發煙火聲
 const WALK_VIEW: View = { fov: 70, near: 0.05, far: 300, fogNear: 25, fogFar: 110 };
 const FLY_VIEW: View = { fov: 70, near: 0.1, far: 1000, fogNear: 150, fogFar: 450 }; // 開飛機（S40-3）：飛高了用走路的霧，地面整片淡成天空色
 // 行走的視角以水平 90° 為準換算垂直 fov（夾在 45°～70°）：寬畫面固定垂直 70° 時水平會到 120°，邊緣像魚眼一樣拉長
@@ -1225,6 +1229,7 @@ export interface CitySceneEvents {
   civic?: () => void; // 市政大樓：俯瞰點大樓、2D 點廣場、走到大門口按 E（S130），CityView 開市政功能選單
   springBoard?: () => void;
   beach: (near: boolean) => void; // 走到沙灘附近（S132，換成海浪環境音），離開給 false
+  firework: (kind: 'launch' | 'boom', dist: number) => void; // 海上煙火升空／炸開（S137），dist 是離自己多遠（CityView 照它延遲、調音量）
   sanctuary: (kind: SiteKind | null) => void; // 走進、開進哪座聖地的平台（S38-6，環境音、收起武器的提示用），離開給 null
   // 死了（開始死亡畫面，S33）給怎麼死的（S36 跳傘摔死另外一種說法）、復活給 null
   death: (cause: DeathCause | null) => void;
@@ -1754,6 +1759,9 @@ export class CityScene {
   private weather: Weather = NO_WEATHER;
   private weatherFx = new WeatherFx();
   private skyBodies = new SkyBodies();
+  private fireworks = new FireworksView(); // 海上煙火（S137）
+  private fwAt: FireworksAt | null = null; // 外海發射區（有海才有，placeSuburbs 算）
+  private fwMinute: number | null = null; // 上一格的遊戲分鐘（聲音事件照兩格之間跨過的算）
   private nextSeasonCheck = 0;
   private layout: CityLayout | null = null;
   private hemi = new THREE.HemisphereLight();
@@ -2085,7 +2093,7 @@ export class CityScene {
     s.far = 400;
     this.scene.add(sun, sun.target, this.blobs.mesh);
     this.scene.add(this.city);
-    this.scene.add(this.weatherFx.group, this.skyBodies.root);
+    this.scene.add(this.weatherFx.group, this.skyBodies.root, this.fireworks.points);
     // 先建好 instance 顏色：第一次畫之後才建的話，材質已經照「沒有 instance 顏色」編譯了
     this.skids.setColorAt(0, SKID_COLOR);
     this.skids.count = 0;
@@ -3083,6 +3091,37 @@ export class CityScene {
     return this.bakedSeason ? seasonColor(hex, kind, this.bakedSeason, variant) : hex;
   }
 
+  /**
+   * 海上煙火（S137）：只有遊玩模式的 3D（時間照遊戲時間走時）看得到；位置與時間全照遊戲日、分鐘算，大家一樣。
+   * 這格跟上一格之間升空、炸開的，照離自己多遠發 `firework` 事件（聲音照距離延遲）；只在走路模式、沒暫停時發。
+   * 只有在海邊（`nearBeach`，同海浪環境音的範圍）聽得到；咖啡廳裡、城裡其他地方只看得到、聽不到（2026-11-16 使用者決定）。
+   */
+  private updateFireworks() {
+    const at = this.timeMix > 0 && !this.pixelOn ? this.fwAt : null;
+    const day = this.gameDay();
+    const minute = this.clockMinute();
+    const shells = at ? shellsAt(day, minute) : [];
+    this.fireworks.update(shells, minute, at);
+    const prev = this.fwMinute;
+    this.fwMinute = minute;
+    // 隔太久（分頁在背景、畫面卡住）不補發：不然切回來時天上每一發都算剛升空，一次響一堆
+    if (!at || prev === null || minute - prev > FIREWORK_GAP || this.mode !== 'walk' || this.paused || this.covered || !this.nearBeach || insideCafe(this.leisure?.cafe, this.eye)) return;
+    const { launch, burst } = shellEvents(day, prev, minute, shells);
+    const dist = (x: number, y: number, z: number) => Math.hypot(x - this.eye.x, y - this.eye.y, z - this.eye.z);
+    // 升空的聲音從海面上的發射點來、炸開的從炸開處來
+    for (const sh of launch) {
+      const b = shellBurst(sh, at);
+      this.events.firework('launch', dist(b.x, at.y, b.z));
+    }
+    for (const sh of burst) {
+      const b = shellBurst(sh, at);
+      this.events.firework('boom', dist(b.x, b.y, b.z));
+    }
+  }
+  /** 遊戲日期的編號（天氣、煙火的種子）；`?time=` 固定時刻時固定成 0（不然每 24 真實分鐘跳一天、固定的畫面會突然變，展示與測試不可重現）。 */
+  private gameDay(): number {
+    return this.clockOverride !== null ? 0 : Math.floor(Date.now() / 1000 / MINUTES_PER_DAY);
+  }
   /** 現在是遊戲時間的第幾分鐘（網址 `?time=21:30` 可以固定，測試與展示用）。 */
   clockMinute(): number {
     return this.clockOverride ?? gameMinute(Date.now());
@@ -3134,8 +3173,8 @@ export class CityScene {
       // 季節與天氣（S85）：日照長短、太陽高度、天空色隨季節；下雨下雪時陰天（天灰、陽光弱）
       const w = this.seasonNow();
       const minute = this.clockMinute();
-      // 天氣由遊戲日期決定；`?time=` 固定時刻時日期也固定（不然每 24 真實分鐘跳一天、固定的畫面天氣會突然變，展示與測試不可重現）
-      this.weather = weatherAt(w, this.clockOverride !== null ? 0 : Math.floor(Date.now() / 1000 / MINUTES_PER_DAY), minute);
+      // 天氣由遊戲日期決定（gameDay）
+      this.weather = weatherAt(w, this.gameDay(), minute);
       const overcast = Math.max(this.weather.rain, this.weather.snow * 0.6);
       const a = (this.atm = atmosphereAt(key / 4, { ...seasonEnv(w), overcast }));
       this.atmColors.sky.set(a.sky);
@@ -7416,6 +7455,7 @@ export class CityScene {
     this.pyramid?.dispose();
     this.pyramid = null;
     this.beachView = null;
+    this.fwAt = null;
     if (!this.suburbGroup) return;
     // CSS2D 名牌的 DOM 不會跟著物件拿掉
     this.suburbGroup.traverse((o) => {
@@ -7469,6 +7509,12 @@ export class CityScene {
       g.add(grass);
     }
     if (bc) this.beachView = drawBeach(g, bc, a, night, (hex) => this.tone(hex, 'ground'), (x, z) => grassAt(x, z));
+    if (bc) {
+      // 煙火在外海、對著八卦山咖啡廳（沒有就對著城市中間）沿岸的位置，從咖啡廳、沙灘都看得到
+      const lat = beachLat(bc);
+      const from = this.leisure?.cafe.origin ?? { x: (s.city.minX + s.city.maxX) / 2, z: (s.city.minZ + s.city.maxZ) / 2 };
+      this.fwAt = { origin: beachWorld(bc, from.x * lat.x + from.z * lat.z, bc.shore + FIREWORK_OFFSHORE), lat, y: WATER_Y };
+    }
     // 園區地墊外緣的漸層帶（S125 邊緣柔化）：內圈是地墊色、外圈是那裡的草地色，外緣不規則
     const feather = (poly: Point[], inner: THREE.Color, y: number) => {
       const { inner: a, outer: o } = featherRing(poly, FEATHER, 1.5, 0.7);
@@ -10820,6 +10866,7 @@ export class CityScene {
     this.scene.remove(this.weatherFx.group);
     this.weatherFx.dispose();
     this.skyBodies.dispose();
+    this.fireworks.dispose();
     if (this.models) disposeModels(this.models);
     if (this.decorKit) disposeKit(this.decorKit);
     if (this.snackKit) disposeKit(this.snackKit);
@@ -13469,6 +13516,7 @@ export class CityScene {
     this.updateTreeDamage();
     this.weatherFx.update(dt, this.camera, this.weather, this.timeMix);
     this.skyBodies.update(this.camera, this.clockMinute(), seasonEnv(this.seasonNow()).daylight!, this.atm.night, Math.max(this.weather.rain, this.weather.snow * 0.6), this.timeMix);
+    this.updateFireworks();
     // 整個畫面被別的東西蓋住（S130 公會）：照常模擬（車流主機、多人同步），只是不畫
     if (this.covered) {
       // 不畫

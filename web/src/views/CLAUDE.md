@@ -143,3 +143,5 @@ S113：GuideView 的 journey／troubleshooting 新文章、部署導覽，以及
 - S131：`CityView.vue` 的「我的車」：`myVehicle`（`loadMyVehicle`）、`pickVehicle` 存 localStorage 並 `scene.setMyVehicle`；手機 `#garage` slot 放 `CityGarageApp`（只在 `PLAY`）；場景 `summon` 事件用 `message` 提示結果（`lost`：不是主機時主機沒停那台車，提示可以馬上再叫）；走路按鍵說明多「C 叫我的車」
 
 - S136 召回所有人：`CityView.vue` 的 `onSummon` 收到別人（管理員）召回就 `summonToGuild`（收起手機、地圖、聊天、市政選單、放開游標、打開公會）並提示；網址帶 `?guild=1`（別頁通知按「前往」）時城市載好就打開公會、把參數拿掉
+
+- S137：`CityView` 接場景的 `firework(kind, 距離)` 事件給 `sacredSound.ts` 的 `playFirework`（海上煙火的咻、碰，照距離延遲；只有在海邊才會收到事件），見 `city/CLAUDE.md` S137。

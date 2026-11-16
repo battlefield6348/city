@@ -1,11 +1,25 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { LOADING_TIPS } from '@/city/loadingTips';
-const tips = computed(() => LOADING_TIPS);
-const index = ref(Math.floor(Math.random() * tips.value.length));
-const tip = computed(() => tips.value[index.value % tips.value.length]!);
+import { LOADING_TIPS, tipOrder } from '@/city/loadingTips';
+const LAST_KEY = 'iini.city.tip'; // 上次載入第一則是哪一則（這台電腦），下次不從同一則開始
+function readLast(): number | null {
+  try {
+    const n = Number(localStorage.getItem(LAST_KEY));
+    return localStorage.getItem(LAST_KEY) !== null && Number.isInteger(n) ? n : null;
+  } catch {
+    return null;
+  }
+}
+const order = tipOrder(LOADING_TIPS.length, readLast()); // 每次載入洗牌：只隨機起點的話之後永遠同一個順序，看起來像固定的
+try {
+  localStorage.setItem(LAST_KEY, String(order[0]));
+} catch {
+  // 不能存（隱私模式）只是下次可能同一則開頭
+}
+const index = ref(0);
+const tip = computed(() => LOADING_TIPS[order[index.value]!]!);
 let timer: ReturnType<typeof setInterval> | undefined;
-function advance() { index.value = (index.value + 1) % tips.value.length; }
+function advance() { index.value = (index.value + 1) % order.length; }
 function restart() { clearInterval(timer); timer = setInterval(advance, 5000); }
 function next() { advance(); restart(); }
 onMounted(restart);

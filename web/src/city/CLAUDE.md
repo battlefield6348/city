@@ -300,3 +300,13 @@
 - 第 2 步 a（霧外不畫）：`fogCull()` 在 3D 每格 render 前：走路時城裡、郊區群組裡整個（世界包圍球）都在 `fog.far` 外面的網格暫時 `visible = false`，畫完在 `finally` 放回——霧在那裡已經完全是天空色，畫面不變（同鏡頭有無裁切截圖比對，只有會動的車和人不同）；不管 `frustumCulled` 關掉的（車、特效）與 `userData.beach`（海有自己較淡的霧）；俯瞰不做。實測城市中心走路：996 → 652 次繪製、82 萬 → 59 萬三角形、FPS 2.25 → 2.78
 - 第 4 步（遠的人物降低細節，使用者選先做這個、畫質設定先不做）：`animDt(owner, at, dt)` 骨架動畫照離鏡頭多遠降頻（`ANIM_NEAR` 20 內每格、`ANIM_MID_D` 60 內每 3 格、再遠每 6 格，把累積的秒數一次補上、動作速度不變；走路時霧外面不更新），別的玩家、聖地 NPC、軍隊士兵、警察、別人的警察、居民的 `mixer.update` 都走它；`fogCull` 也看場景裡其他東西（別的玩家、居民、警察、軍隊、直升機飛機），材質 `fog: false` 的（夜裡的燈、發光件）不藏。實測城市中心走路 FPS 2.7 → 3.06
 - 第 5 步（抗鋸齒，使用者決定全部關掉）：`WebGLRenderer({ antialias: false })`。MSAA 讓每個像素多畫幾次，軟體繪圖下是最大的一塊：城市中心走路 FPS 3.4 → 6.7（比前面幾步加起來還多）；代價是建築、桿子邊緣有鋸齒。沒加 FXAA 後製（使用者沒選）
+
+## S137 海上煙火（規格見 `docs/designs/2026-11-16-sea-extension.md` §4.2，設計文件 S137）
+
+- `fireworks.ts`（純函式，`fireworks.test.ts`）：`fireworkShows(遊戲日)`（20:00～23:30 平分成 1～3 段，每段一場 `SHOW_MIN`～`SHOW_MAX` 遊戲分鐘）、`shellsAt(遊戲日, 分鐘)`（此刻還在天上的，每 `GAP` 一個發射時機、`SKIP` 機率不放；`GAP − JITTER` 要大於 `LIFE / MAX_SHELLS`，同時才不會超過 6 發；每場在段尾前 `LIFE` 結束，跨場也不會超過）、`shellEvents(遊戲日, 上一格, 這一格)`（兩格之間跨過的升空、炸開；跨午夜回空的）、`MOTION`／`sparkOffset`（火花的解析解：阻力加重力，任何時刻直接算）、`sparkDirs`（seed 決定方向；環型是傾斜的圓）。全由遊戲日與分鐘決定：不用同步，`?time=` 固定時刻時遊戲日是 0（`CityScene.gameDay()`，天氣共用）
+- `fireworksModel.ts`：`FireworksView` 整片一個 `Points`（疊加混色，淡出寫在頂點色；`fog: false`、`frustumCulled = false`），`update(shells, 分鐘, at)`；`shellBurst(sh, at)` 炸開點（聲音的距離也用它）；點的貼圖整頁共用不釋放
+- 場景：`fwAt` 在 `placeSuburbs` 有沙灘時算（外海 `FIREWORK_OFFSHORE` 60，沿岸對著八卦山咖啡廳、沒有就城市中間；`dropSuburbs` 清掉）；`updateFireworks` 每格在 `skyBodies.update` 後：`timeMix > 0` 而且不是 2D 才畫；聲音事件 `firework(kind, 距離)` 只在走路、沒暫停、沒被公會蓋住（`covered`）、`nearBeach`、不在咖啡廳裡（`insideCafe`）時發（使用者決定：海邊才聽得到，咖啡廳裡聽不到）；兩格之間超過 `FIREWORK_GAP` 0.5 遊戲分鐘（分頁切回來）不補發
+- 音效：`sacredSound.ts` 的 `fwLaunch`／`fwBoom` 與 `playFirework(kind, 距離)`（照聲速延遲、越遠越小聲），CityView 接 `firework` 事件
+- shortcut：2D 像素模式沒畫；煙火不照亮海面與地面；聲音排進 setTimeout 後才離開海邊、暫停，最後一兩聲照樣會響
+
+- 載入提示（`loadingTips.ts`，`loadingTips.test.ts`）：`LOADING_TIPS` 文案、`tipOrder(數量, 上次第一則, random)` 洗牌並避開上次開頭；畫面在 `components/CityLoadingTips.vue`；新增提示前先核對入口真的接好（`docs/designs/2026-11-13-city-loading-tips.md`）

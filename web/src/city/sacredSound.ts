@@ -13,9 +13,11 @@ export type SacredSound =
   | 'bead' // 撥念珠：喀嗒
   | 'churchBell' // 教堂鐘：七個泛音加長殘響
   | 'shrineBell' // 神社的鈴（搖鈴）：一串高頻的叮鈴
-  | 'clap'; // 拍手
+  | 'clap' // 拍手
+  | 'fwLaunch' // 煙火升空（S137）：咻——往上滑的哨音加嘶嘶聲
+  | 'fwBoom'; // 煙火炸開（S137）：低沉的碰加一串劈哩啪啦
 
-export const SACRED_SOUNDS: readonly SacredSound[] = ['bell', 'chime', 'moktak', 'jiao', 'sticks', 'fire', 'bead', 'churchBell', 'shrineBell', 'clap'];
+export const SACRED_SOUNDS: readonly SacredSound[] = ['bell', 'chime', 'moktak', 'jiao', 'sticks', 'fire', 'bead', 'churchBell', 'shrineBell', 'clap', 'fwLaunch', 'fwBoom'];
 
 const MUTE_KEY = 'iini.city.muted';
 const MASTER = 0.5;
@@ -138,6 +140,13 @@ export function playSacred(name: SacredSound, opts: { gain?: number; duration?: 
   }, (end - b.ctx.currentTime + REVERB_SECONDS) * 1000);
 }
 
+const SOUND_SPEED = 91; // 聲速換成世界單位（343 公尺／秒 ÷ 每單位 3.75 公尺）
+/** 海上煙火（S137）：照距離延遲（先看到再聽到）、越遠越小聲。 */
+export function playFirework(kind: 'launch' | 'boom', dist: number) {
+  const gain = Math.min(1, Math.max(0.06, (kind === 'boom' ? 60 : 30) / Math.max(1, dist)));
+  setTimeout(() => playSacred(kind === 'boom' ? 'fwBoom' : 'fwLaunch', { gain }), (dist / SOUND_SPEED) * 1000);
+}
+
 // 每種聲音送多少到殘響
 const SEND: Record<SacredSound, number> = {
   bell: 0.5,
@@ -149,7 +158,9 @@ const SEND: Record<SacredSound, number> = {
   bead: 0.1,
   churchBell: 0.9,
   shrineBell: 0.35,
-  clap: 0.45
+  clap: 0.45,
+  fwLaunch: 0.2,
+  fwBoom: 0.6
 };
 
 // 一個正弦泛音：5 ms 起音、指數衰減 decay 秒；回傳結束時間
@@ -323,6 +334,36 @@ const SYNTH: Record<SacredSound, Synth> = {
     // 手掌拍一下：三個很靠近的爆音加一點尾巴
     [0, 0.008, 0.017].forEach((dt) => burst(b, out, t + dt, 1100, 1, 0.6, 0.03));
     return burst(b, out, t + 0.02, 1200, 0.8, 0.25, 0.12);
+  },
+  fwLaunch(b, out, t) {
+    // 咻：正弦哨音從 900 滑到 2400 Hz、越飛越小聲，底下一層高通嘶嘶聲
+    const o = b.ctx.createOscillator();
+    o.frequency.setValueAtTime(900, t);
+    o.frequency.exponentialRampToValueAtTime(2400, t + 1.3);
+    const g = b.ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.07, t + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
+    o.connect(g).connect(out);
+    o.start(t);
+    o.stop(t + 1.45);
+    return Math.max(t + 1.4, burst(b, out, t, 5000, 0.5, 0.08, 1.1, 0.05, 'highpass'));
+  },
+  fwBoom(b, out, t) {
+    // 碰：低通雜訊的爆音加一個往下掉的低頻悶響，之後一串高頻的劈啪
+    burst(b, out, t, 700, 0.6, 0.9, 1.1, 0.004, 'lowpass');
+    const o = b.ctx.createOscillator();
+    o.frequency.setValueAtTime(70, t);
+    o.frequency.exponentialRampToValueAtTime(32, t + 0.7);
+    const g = b.ctx.createGain();
+    g.gain.setValueAtTime(0.7, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+    o.connect(g).connect(out);
+    o.start(t);
+    o.stop(t + 0.95);
+    let end = t + 1.1;
+    for (let i = 0; i < 14; i++) end = Math.max(end, burst(b, out, t + rand(0.35, 1.6), rand(2500, 6000), 3, rand(0.05, 0.14), 0.04));
+    return end;
   }
 };
 
