@@ -11,6 +11,7 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 - `src/App.vue`：naive-ui 外框（頁首 + 內容區）；S89 在主題與訊息 provider 內掛載 `issues/CompletionPrompt.vue`，共用父工單完成前的子單確認視窗
 - `src/router/index.ts`：路由表，頁面一律 lazy import
 - `src/views/HomeView.vue`：首頁，打 `/healthz` 顯示 API 狀態
+- `src/city/`：城市玩法；S147 的一發彈藥限制只屬於軍艦砲塔，郵輪與快艇仍可在共用冷卻後持續開火
 - `public/`：原樣複製進 `dist` 根目錄的靜態檔（nginx 直接提供；`/models/`、`/sprites/` 快取一天，原地換掉同名模型時舊分頁最多晚一天拿到，要立刻生效就換檔名，見 `deploy/CLAUDE.md`）；目前只有 3D 城市的模型：建築與樹、花台 `public/models/city-kit-suburban/`、大樓與摩天樓 `public/models/city-kit-commercial/`、行走第三人稱的角色 `public/models/mini-characters/`（12 個角色與 `Previews/` 預覽圖）、補血零食 `public/models/food-kit/`（只放用到的 glb）、販賣機 `public/models/mini-arcade/`（只放 `vending-machine.glb`）、城裡街道的零件與路燈、紅綠燈、指示牌、施工路障 `public/models/city-kit-roads/`（S44，只放用到的 glb 與 `Textures/colormap.png`）（都是 Kenney，CC0，各附 `License.txt`）；2D 像素城市（S125）的素材 `public/sprites/kenney-rpg-urban/`（Kenney RPG Urban Pack，CC0，只放 `tilemap_packed.png` 與 `License.txt`，格號表在 `src/city/pixel/grid.ts`）；直升機、小飛機、摩托車、路上全部的汽車、全部武器 `public/models/poly-pizza/`（S41、S43、S45、S46；2026-11-03 換武器、拿掉客機；城市居民 S53 跟玩家共用 `mini-characters/`；Quaternius 的汽車是 CC0，其他Poly Pizza，**CC-BY 3.0 要標示作者**，作者與來源寫在同一層的 `License.txt`，換模型時要一起改），用法見 `src/city/CLAUDE.md`
 
 ## 慣例與約束

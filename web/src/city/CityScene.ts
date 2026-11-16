@@ -5711,10 +5711,11 @@ export class CityScene {
 
   private fireCannon() {
     // 軍艦（S147）：砲塔只存 1 發，沒彈要到船尾彈藥艙口裝填
-    if (this.warship && this.warshipAmmo() < 1) return this.flashWarshipHud('沒有砲彈 · 到船尾彈藥艙口按住 E 裝填（按 G 叫人裝填）');
+    const warshipGun = !!this.seaCombat?.active;
+    if (warshipGun && this.warshipAmmo() < 1) return this.flashWarshipHud('沒有砲彈 · 到船尾彈藥艙口按住 E 裝填（按 G 叫人裝填）');
     if (!this.seaCombat?.fire()) return;
     this.crime('seaAttack');
-    if (!this.warship) return;
+    if (!warshipGun) return;
     this.warshipReq = { ...this.warshipReq, fire: this.warshipReq.fire + 1 };
     this.ammoHold = { ammo: 0, until: performance.now() / 1000 + 2 };
   }

@@ -402,6 +402,6 @@
 
 - `warship.ts`（純函式，`warship.test.ts`）：`WarshipState`（船身中心姿態、血量、砲彈 0／1、停靠、掌舵的人、沉船倒數、訊號）、`stepWarship`（`stepBoat`＋停靠吸附＋沉船換新）、`applyRequest`／`pickHelm`（主機處理請求）、`seaDamage`／`damage`、`shipPose`／`centerPose`（船身中心 ↔ 模型原點）、`STATIONS`、線上格式 `packHost`／`parseHost`／`packRequest`／`parseRequest`
 - 場景 `updateWarship`（每格在 `updateTrains` 後）：主機 `hostWarship`（自己與 `warshipPeers` 的請求、海怪事件 `seaLife.recentEvents` 扣血、擋船是木碼頭與水泥碼頭，不含軍艦自己）、不是主機平滑跟上 `warshipRemote`；結果寫進 `port.ship`（**port.ship 會動**：`shipFloor` 不能再用軍港外框擋、舷梯照 `docked`）；甲板上的人照 `shipLocal`／`shipWorld` 帶著走；`portView.ship`／`gangway` 擺放與顯示；`seaCombat.follow` 每格擺回砲塔；訊號只給船上的人（`warshipSignal` 事件）；狀態列 `warshipHud`
-- 輸入：F 在舵位掌舵／離開（`atHelm` 算 `inVehicle`，主迴圈走 `steerWarship`）、E 在彈藥艙口按住（`loadKey`，`updateLoading`）、G 由 CityView 先問 `warshipSignalKey`；`fireCannon` 沒彈不開
+- 輸入：F 在舵位掌舵／離開（`atHelm` 算 `inVehicle`，主迴圈走 `steerWarship`）、E 在彈藥艙口按住（`loadKey`，`updateLoading`）、G 由 CityView 先問 `warshipSignalKey`；`fireCannon` 只有 `seaCombat.active`（正在操作軍艦砲塔）才檢查／消耗軍艦砲彈，郵輪與快艇不套用一發限制
 - 同步：`myState` 加 `wr`（主機多 `h`），CityView 收到交給 `setPeerWarship`；`removePeer` 清請求
 - `walkArea` 延伸到 `boatBounds`（站在開出去的軍艦上不被夾回來）
