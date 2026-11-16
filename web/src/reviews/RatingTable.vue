@@ -2,7 +2,7 @@
 // OEMI 各項目評分表（S148）：自評與依據一欄；S149 起可再帶主管評分一欄。
 // editable 指哪一邊能改（'self'／'manager'），其他欄唯讀；改動用 update:self／update:manager 回傳整份。
 import { NInput, NSelect } from 'naive-ui';
-import type { OemiGrade, RatingKey, Ratings } from '@/api/reviews';
+import type { OemiGrade, Rating, RatingKey, Ratings } from '@/api/reviews';
 import OemiTag from './OemiTag.vue';
 import { OEMI_GRADES, OEMI_META, RATING_ITEMS } from './review';
 
@@ -11,7 +11,14 @@ const emit = defineEmits<{ 'update:self': [Ratings]; 'update:manager': [Ratings]
 
 const options = [{ label: '未評', value: '' }, ...OEMI_GRADES.map(g => ({ label: `${g} ${OEMI_META[g].label}`, value: g }))];
 
-function update(side: 'self' | 'manager', key: RatingKey, field: 'grade' | 'evidence', value: string) {
+type Side = 'self' | 'manager';
+
+// manager 那一欄只在有 manager 時才畫，所以這裡不會拿到 null
+function cell(side: Side, key: RatingKey): Rating {
+  return (side === 'self' ? props.self : props.manager!)[key];
+}
+
+function update(side: Side, key: RatingKey, field: 'grade' | 'evidence', value: string) {
   const base = side === 'self' ? props.self : props.manager;
   if (!base) return;
   const next = { ...base, [key]: { ...base[key], [field]: value } } as Ratings;
@@ -33,7 +40,7 @@ function update(side: 'self' | 'manager', key: RatingKey, field: 'grade' | 'evid
             size="small"
             class="rating-grade"
             :options="options"
-            :value="(side === 'self' ? self : manager!)[item.key].grade"
+            :value="cell(side, item.key).grade"
             @update:value="(v: OemiGrade) => update(side, item.key, 'grade', v)"
           />
           <n-input
@@ -41,13 +48,13 @@ function update(side: 'self' | 'manager', key: RatingKey, field: 'grade' | 'evid
             type="textarea"
             :autosize="{ minRows: 1, maxRows: 6 }"
             placeholder="依據（具體事例）"
-            :value="(side === 'self' ? self : manager!)[item.key].evidence"
+            :value="cell(side, item.key).evidence"
             @update:value="(v: string) => update(side, item.key, 'evidence', v)"
           />
         </template>
         <template v-else>
-          <oemi-tag :grade="(side === 'self' ? self : manager!)[item.key].grade" />
-          <div class="rating-evidence">{{ (side === 'self' ? self : manager!)[item.key].evidence || '—' }}</div>
+          <oemi-tag :grade="cell(side, item.key).grade" />
+          <div class="rating-evidence">{{ cell(side, item.key).evidence || '—' }}</div>
         </template>
       </div>
     </template>

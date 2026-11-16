@@ -120,7 +120,7 @@ S113：GuideView 的 journey／troubleshooting 新文章、部署導覽，以及
 
 ### S148 我的績效
 
-- `ReviewView.vue`（`/reviews`，路由 `meta.writer`：檢視者導回首頁；導覽列「我的績效」只有 `auth.canEdit` 看得到，API 也擋）：成員寫年度自評（模板第 1 部分＋`RatingTable` 的 OEMI 自評與依據），只看得到自己的。右上年度選單（`yearOptions`：寫過的＋今年、明年）、「儲存草稿」「送出」（送出前先存；已送出時按鈕叫「儲存並重新送出」），唯讀時（`canEditSelf` 為 false）兩顆都不顯示、輸入框 `readonly`。存檔回 409（主管剛開始評核）就重新載入變唯讀。切年度時有沒存的修改（`dirty`，比對上次存檔的 JSON）先 `window.confirm`。`load()` 有遞增序號
+- `ReviewView.vue`（`/reviews`，路由 `meta.writer`：檢視者導回首頁；導覽列「我的績效」只有 `auth.canEdit` 看得到，API 也擋）：成員寫年度自評（模板第 1 部分＋`RatingTable` 的 OEMI 自評與依據），只看得到自己的。右上年度選單（`yearOptions`：寫過的＋今年、明年）、「儲存草稿」「送出」（送出前先存；已送出時按鈕叫「儲存並重新送出」），唯讀時（`canEditSelf` 為 false）兩顆都不顯示、輸入框 `readonly`。存檔回 409（主管剛開始評核）就重新載入變唯讀。切年度、離開頁面（`onBeforeRouteLeave`）時有沒存的修改（`dirty`，比對上次存檔的 JSON）先 `window.confirm`，關分頁靠 `beforeunload`。存檔中年度選單停用；`apply()` 遇到不是目前年度的回應就丟掉（存檔途中切年度時，不能把別年的內容套進表單、下次存進錯的年）。`load()` 有遞增序號
 
 ### S120 統計頁
 

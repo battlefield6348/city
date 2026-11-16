@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // 我的績效（S148）：成員寫年度自評（模板第 1 部分＋OEMI 自評與依據），只看得到自己的。
 // 能新增今年、明年；已寫過的在主管開始評核前都能改（不管哪一年）。規則在 reviews/review.ts，後端也擋。
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { onBeforeRouteLeave } from 'vue-router';
 import { NAlert, NButton, NCollapse, NCollapseItem, NInput, NSelect, NSpin, NTag, useMessage } from 'naive-ui';
 import PageHeading from '@/components/PageHeading.vue';
 import OemiGuide from '@/reviews/OemiGuide.vue';
@@ -30,10 +31,13 @@ const status = computed(() => review.value?.status ?? null);
 const editable = computed(() => canEditSelf(status.value, year.value, cur));
 const yearSelect = computed(() => yearOptions(years.value, cur).map(y => ({ label: `${y} 年度`, value: y })));
 
-function apply(r: MyReview | null) {
+// 回傳 false 代表這份回應是別的年度的（存檔途中切了年度），丟掉不套用，免得把別年的內容存進現在這年
+function apply(r: MyReview | null): boolean {
+  if (r && r.year !== year.value) return false;
   review.value = r;
   form.value = normalizeSelf(r?.self, year.value);
   savedJson.value = JSON.stringify(form.value);
+  return true;
 }
 
 let seq = 0;
@@ -62,12 +66,21 @@ function pickYear(y: number) {
 }
 watch(year, load);
 
+// 離開頁面或關分頁時，有沒存的修改先確認（自評是長文，直接消失很傷）
+const LEAVE_CONFIRM = '有還沒儲存的修改，確定要離開嗎？';
+onBeforeRouteLeave(() => !dirty.value || window.confirm(LEAVE_CONFIRM));
+function onBeforeUnload(e: BeforeUnloadEvent) {
+  if (dirty.value) e.preventDefault();
+}
+window.addEventListener('beforeunload', onBeforeUnload);
+onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload));
+
 async function save(): Promise<boolean> {
   saving.value = true;
   try {
-    apply(await saveMyReview(year.value, form.value));
-    if (!years.value.includes(year.value)) years.value = [...years.value, year.value];
-    return true;
+    const saved = await saveMyReview(year.value, form.value);
+    if (!years.value.includes(saved.year)) years.value = [...years.value, saved.year];
+    return apply(saved);
   } catch (e) {
     message.error((e as Error).message);
     // 409：主管剛好開始評核，重新載入變成唯讀
@@ -95,7 +108,7 @@ async function onSubmit() {
   }
 }
 
-const textFields: { key: Exclude<keyof ReviewSelf, 'ratings' | 'title' | 'period' | 'did_well' | 'could_improve'>; label: string }[] = [
+const textFields: { key: 'achievements' | 'difficulties'; label: string }[] = [
   { key: 'achievements', label: '這段期間最有成就感的 2～3 件事（盡量附上成果或數據）' },
   { key: 'difficulties', label: '遇到的困難或卡關的地方，需要什麼支援' }
 ];
@@ -110,7 +123,7 @@ const textFields: { key: Exclude<keyof ReviewSelf, 'ratings' | 'title' | 'period
       </template>
       <template v-else>這一年還沒寫</template>
       <template #actions>
-        <n-select class="review-year" :value="year" :options="yearSelect" data-testid="review-year" @update:value="pickYear" />
+        <n-select class="review-year" :value="year" :options="yearSelect" :disabled="saving" data-testid="review-year" @update:value="pickYear" />
         <template v-if="editable">
           <n-button :loading="saving" :disabled="loading" @click="onSave">儲存草稿</n-button>
           <n-button type="primary" :loading="saving" :disabled="loading" @click="onSubmit">{{ status === 'submitted' ? '儲存並重新送出' : '送出' }}</n-button>

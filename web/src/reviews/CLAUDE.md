@@ -11,7 +11,7 @@
   - `emptySelf`／`normalizeSelf`：補齊後端回來缺的欄位，評核期間空字串時補回該年度
 - `OemiTag.vue`：等級標籤（`grade` 空字串顯示「未評」）
 - `OemiGuide.vue`：等級定義表
-- `RatingTable.vue`：五個項目的評分表；`self` 一欄，給了 `manager` 多一欄主管評分（S149）；`editable` 指哪一欄能改（`'self'`／`'manager'`／null），改動用 `update:self`／`update:manager` 回傳整份；每格有 `data-testid="rating-<self|manager>-<項目>"`
+- `RatingTable.vue`：五個項目的評分表；`self` 一欄，給了 `manager` 多一欄主管評分（S149）；`editable` 指哪一欄能改（`'self'`／`'manager'`／null），改動用 `update:self`／`update:manager` 回傳整份（`cell(side, key)` 取某欄某項）；每格有 `data-testid="rating-<self|manager>-<項目>"`
 - `review.test.ts`：年份、能不能編輯、補齊欄位
 
 ## 慣例與約束
