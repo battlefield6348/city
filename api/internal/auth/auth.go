@@ -81,6 +81,11 @@ func Middleware(db *gorm.DB) gin.HandlerFunc {
 			abort(c, http.StatusInternalServerError, "驗證登入失敗")
 			return
 		}
+		// 績效評核 token（S152）只能用在 /api/reviews/admin：在這裡統一擋，之後新加的路由（含 GET /me）也不會漏
+		if apiToken != nil && apiToken.Reviews && !strings.HasPrefix(c.FullPath(), reviewAdminPath) {
+			abort(c, http.StatusForbidden, "績效評核 token 只能用在 /api/reviews/admin")
+			return
+		}
 		user.SetCurrent(c, u)
 		if apiToken != nil {
 			c.Set(apiTokenKey, apiToken)
@@ -137,6 +142,9 @@ func RequireAdmin(c *gin.Context) {
 	c.Next()
 }
 
+// reviewAdminPath 是績效評核 token 唯一能用的路徑前綴（server.go 掛 review.RegisterAdmin 的地方）。
+const reviewAdminPath = "/api/reviews/admin"
+
 // SessionOnly 擋下用 API token 的請求（任何 token 都 403）；給績效評核裡只能在網頁做的動作用（S152：改等級、狀態轉換）。
 func SessionOnly(c *gin.Context) { sessionOnly(c) }
 
@@ -183,11 +191,6 @@ func RequireWriter(c *gin.Context) {
 	}
 	if readOnlyToken(c) && !isRead {
 		abort(c, http.StatusForbidden, "這個 API token 是唯讀的")
-		return
-	}
-	// 績效評核 token（S152）只能用在 /api/reviews/admin，外流時碰不到工單等其他資料
-	if t := currentAPIToken(c); t != nil && t.Reviews {
-		abort(c, http.StatusForbidden, "績效評核 token 只能用在 /api/reviews/admin")
 		return
 	}
 	c.Next()

@@ -172,7 +172,8 @@ onMounted(load);
       <!-- S152：管理員才有。勾了只能用在績效評核，給 AI 讀評核、填主管準備與面談紀錄等文字；等級與開始／完成評核仍只能在網頁 -->
       <n-form-item v-if="auth.isAdmin" label="用途">
         <n-space vertical :size="4">
-          <n-checkbox v-model:checked="form.reviews" data-testid="token-reviews">績效評核專用</n-checkbox>
+          <!-- 勾了自動切成可讀寫：預設唯讀的話填不了評核，打 PATCH /notes 只會 403 -->
+          <n-checkbox :checked="form.reviews" data-testid="token-reviews" @update:checked="(v: boolean) => { form.reviews = v; if (v) form.read_only = false; }">績效評核專用</n-checkbox>
           <span class="muted hint">只能用在績效評核：讀評核內容與附件、填主管事前準備、面談紀錄、目標、主管意見。評分等級、開始與完成評核仍只能在網頁操作；這支 token 不能用在其他 API。</span>
         </n-space>
       </n-form-item>

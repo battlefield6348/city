@@ -18,6 +18,9 @@
   - 狀態轉換 `transition`（同一句 SQL 判斷原狀態；`saveManager` 和它共用 `respondUpdated`：沒改到列時這份還在就 409、不在就 404）：`start` submitted→reviewing（記 `reviewer_id`、`review_started_at`）、`return` reviewing→submitted（`rating = rating - 'items'`：清掉逐列主管評核，S150 使用者決定，退回後成員可能改了列的順序）、`complete` reviewing→done（記 `completed_at`）、`reopen` done→reviewing（清 `completed_at`、`member_confirmed_at`，`confirm.replied` 取消勾選）。**`start` 之外的轉換與存檔只有 `reviewer_id` 本人能做**（SQL 加 `reviewer_id = @me`；`respondUpdated` 的 `ownerState`：狀態對但人不對回 403、狀態不對回 409），其他管理員只能看；退回後任何管理員都能重新 `start`、主管改成重新開始的那位（使用者 2026-11-16 決定）
   - 主管評分 `rating` 也是 `Ratings`：`items` 照成員工作績效的順序一一對應（評核中成員改不了；退回時清掉，重新評核要重填），`evidence` 在這裡是「主管意見」
   - 欄位型別 `Prep`（回饋最多 20 筆，`kind` 只能 `good`／`improve`）、`Interview`、`Goals`（最多 20 筆）、`Confirm`（三個勾選）；文字一樣每欄最多 5000 字
+- S152 績效評核 token（使用者 2026-11-16，推翻 S148「績效不給 AI」）：`server.go` 的 `/reviews/admin` 改掛 `auth.RequireReviewAdmin`（網頁管理員或管理員建的績效評核 token）。token 能 GET 列表、整份、附件；**改等級的 `PUT /manager` 與 `start`／`return`／`complete`／`reopen` 掛 `auth.SessionOnly`**（評分人工打）
+  - `PATCH /:userId/:year/notes`（`saveNotes`）：網頁與 token 都能用，只改文字：`prep`、`interview`、`goals` 帶了就整塊換、`comments`（`Comments`，各鍵是指標，帶了才改）只寫 `Rating.Evidence`、等級保留（`mergeComments`）；`comments.items` 照成員有內容或等級的工作績效順序，不能比它多（trim 後算，跟前端 `filledItems` 一致）。條件同 `saveManager`（`reviewing` 而且 `reviewer_id` 是自己，403／409），在交易裡 `SELECT … FOR UPDATE` 判斷；交易內已回應錯誤時回 `errNotesRejected` 讓交易回滾
+  - `notes_test.go`：成員不能建績效 token、一般 token 403、績效 token 打其他 API 403、草稿與自己的 403、token 不能開始評核或 `PUT /manager`、評核前 409、唯讀與非主管 403、只改文字等級保留、沒帶的不動、完成後 409、主人降成成員後失效；`TestReviewsTokenOnlyReviewAdmin` 遍歷 `e.R.Routes()`，績效 token 打 `/api/reviews/admin` 以外每條要登入的路由都要 403
 - `attachments.go`（S151）：績效附件，`files{db, dir}`（`dir` 是 `ATTACHMENTS_DIR`，跟工單附件同目錄；`Register`／`RegisterAdmin` 的第三個參數）。表 `performance_review_attachments`（`review_id` 刪自評時 cascade、`section` 只能 `work`／`notes`）
   - 成員 `GET/POST /me/:year/attachments`、`GET/DELETE /me/:year/attachments/:id`：只查自己那份的 `review_id`；沒自評 404（前端第一次上傳前先存草稿）；每區最多 `maxFiles`（20）個
   - 管理員 `GET /:userId/:year/attachments`、`…/:id`：過 `target`（不能看自己），草稿 403；不能上傳、刪除（使用者 2026-11-16：權限照自評）
@@ -32,6 +35,7 @@
 - 成員能不能改的判斷寫在 `INSERT … ON CONFLICT … DO UPDATE … WHERE status IN ('draft','submitted')` 同一句 SQL，沒回傳列就是鎖住（409）；不要拆成先查再寫，否則會跟管理員按「開始評核」互相蓋掉
 - 附件同理：上傳是 `INSERT … SELECT … FROM performance_reviews WHERE status IN ('draft','submitted')`、刪除是 `DELETE … USING performance_reviews … status IN (…)`，同一句 SQL 判斷鎖住；上傳時檔案先寫進硬碟，沒寫進 DB（409 或出錯）就刪檔
 - 成員 API 只有 `/me`，沒有用 id 查別人的路徑；別人的資料一律走管理員 API（`admin.go`）
+- 新增 `/reviews/admin` 底下會改等級或狀態的路由要掛 `auth.SessionOnly`，不然績效評核 token 也打得到（S152）
 
 ## 與上層的關係
 

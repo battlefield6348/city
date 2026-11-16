@@ -6,9 +6,11 @@
 
 - `auth.go`
   - `Register(api, db)`：`POST /auth/login`（公開）；`POST /auth/logout`、`GET /me`、`PUT /me/password`、`PUT /me/avatar`、`PUT /me/color`、`GET/POST /tokens`、`DELETE /tokens/:id`（需登入；除了 `/me` 都掛 `sessionOnly`，用 API token 打回 403）
-  - `Middleware(db)`：讀 `Authorization: Bearer <token>`；`iini_` 開頭走 `authenticateAPIToken`（context 放 `apiTokenKey`），其他查 `sessions`（未過期，context 放 `sessionKey`）→ 查 `users`（必須 active），把登入者用 `user.SetCurrent` 放進 context；任一不符回 401
+  - `Middleware(db)`：讀 `Authorization: Bearer <token>`；`iini_` 開頭走 `authenticateAPIToken`（context 放 `apiTokenKey`），其他查 `sessions`（未過期，context 放 `sessionKey`）→ 查 `users`（必須 active），把登入者用 `user.SetCurrent` 放進 context；任一不符回 401。**績效評核 token（S152）在這裡統一擋**：`c.FullPath()` 不是 `reviewAdminPath`（`/api/reviews/admin`）開頭就 403——含 `GET /me` 這種沒掛 `RequireWriter` 的路由，新路由也不會漏（`review/notes_test.go` 的 `TestReviewsTokenOnlyReviewAdmin` 遍歷全部路由檢查）
   - `Authenticate(db, token)`：不走 HTTP 標頭時驗證 token（WebSocket 第一則訊息用），規則跟 `Middleware` 同一個 `authenticate`；token 無效回 `ErrInvalidToken`，資料庫出錯回其他錯誤（Middleware 對後者回 500，不當成 401）
   - `RequireAdmin`：非 admin 回 403，用 API token 一律 403「管理動作只能在網頁操作」；必須掛在 `Middleware` 之後
+  - `RequireReviewAdmin`（S152）：`/api/reviews/admin` 用。網頁登入走 `RequireAdmin`；API token 只有「績效評核 token」（`Reviews` 而且 `ownerAdmin`）能過，唯讀的只能 GET／HEAD，其他 token 403
+  - `SessionOnly`（S152）：匯出的 `sessionOnly`，績效評核裡只能在網頁做的動作（`PUT …/manager` 改等級、狀態轉換）掛它
   - `RequireMemberSession`（S148 績效）：檢視者、任何 API token（含可寫）都回 403，讀取也擋；必須掛在 `Middleware` 之後
   - `RequireWriter`：檢視者（`viewer`）或唯讀 API token 送 GET、HEAD 以外的請求回 403，必須掛在 `Middleware` 之後；登出、`PUT /me/password`、`/tokens` 掛在 `Register` 自己的群組，不受影響（檢視者也能建唯讀 token）
   - `RevokeSessions(tx, userID)`：刪掉該帳號所有 session 與 API token（token 一起撤銷是使用者決定），交給 `user.Register` 在重設密碼、停用帳號時用
@@ -17,7 +19,8 @@
 - `apitoken.go`：個人 API token（給成員的 AI 或服務用，對外說明在 `docs/api.md`）
   - 原文 `iini_` + 64 字元 hex，DB（`api_tokens`）只存 SHA-256 與開頭 11 字元（`prefix`，清單上給人認）；原文只在 `POST /tokens` 回一次
   - `authenticateAPIToken`：未過期（`expires_at` NULL＝不過期）+ 帳號 active；**管理員的 token 在這裡被降成 member**，所以 `RequireAdmin` 與 handler 裡各種 admin 判斷（刪別人留言、附件、`deleted=only`）都會擋（使用者決定：這些都算管理動作，只能在網頁做）；副作用是用 token 打 `/me` 看到的角色是 member；`last_used_at` 一分鐘內只寫一次，寫失敗只記 log、不擋請求；`currentAPIToken(c)` 取這次請求的 token（session 時是 nil）
-  - `createToken`：`name`（1～100 字）、`read_only`（必填）、`expires_in_days`（30 / 90 / 365，null＝不過期）；檢視者送 `read_only: false` 回 400
+  - `createToken`：`name`（1～100 字）、`read_only`（必填）、`reviews`（S152 績效評核 token，選填，只有管理員能送 true，否則 400）、`expires_in_days`（30 / 90 / 365，null＝不過期）；檢視者送 `read_only: false` 回 400
+  - `APIToken.ownerAdmin`（未匯出，gorm 不碰）：`authenticateAPIToken` 把管理員降成成員前記下；績效評核 token 的主人不再是管理員時 `RequireReviewAdmin` 就擋（`api_tokens.reviews` 由 `202611171300_add_api_token_reviews` 加）
   - `revokeToken`：只能刪自己的，別人的、id 不是數字都回 404
   - WebSocket（`Authenticate`）只認登入 session，不認 API token
 - `auth_test.go`：打真實路由（`server.NewRouter`，附件目錄用 `t.TempDir()`）+ 測試 DB `iini_test_auth`

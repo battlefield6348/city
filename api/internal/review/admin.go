@@ -107,7 +107,7 @@ func checkTexts(ts ...string) error {
 	return nil
 }
 
-// RegisterAdmin 掛上管理員評核 API；g 要先掛好 auth.Middleware 與 auth.RequireAdmin（API token 一律 403）。
+// RegisterAdmin 掛上管理員評核 API；g 要先掛好 auth.Middleware 與 auth.RequireReviewAdmin（網頁管理員，或管理員建的績效評核 token：能讀、能 PATCH /notes，其他寫入掛 auth.SessionOnly）。
 // dir 是附件存檔目錄；管理員只能看成員的附件（S151），不能上傳或刪除。
 func RegisterAdmin(g *gin.RouterGroup, db *gorm.DB, dir string) {
 	g.GET("", listAll(db))
@@ -465,7 +465,7 @@ func mergeComments(selfRaw, ratingRaw json.RawMessage, cm Comments) (Ratings, st
 	if cm.Items == nil {
 		return rating, ""
 	}
-	// 成員的工作績效（只算有內容或等級的，跟前端 filledItems 一致）：舊格式（S148 字串）解析失敗就當沒有列
+	// 成員的工作績效（只算有內容或等級的，跟前端 filledItems 一致）。S148 舊格式沒有 items，算 0 列（舊資料不轉換，設計文件決策 11）
 	var self struct {
 		Items []WorkItem `json:"items"`
 	}

@@ -2,6 +2,7 @@ package review_test
 
 import (
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -108,4 +109,22 @@ func TestReviewsToken(t *testing.T) {
 	// 主人被改成成員後，績效 token 失效
 	e.DB.Exec("UPDATE users SET role = 'member' WHERE id = ?", a.bossID)
 	a.expect(t, "GET", "/api/reviews/admin", tok, nil, http.StatusForbidden)
+}
+
+// 績效評核 token 打 /api/reviews/admin 以外的每一條要登入的路由都 403（之後新加的路由漏擋會在這裡失敗）。
+func TestReviewsTokenOnlyReviewAdmin(t *testing.T) {
+	a := setupAdmin(t)
+	tok, _ := newToken(t, a.e, a.boss, false, true)
+	// 不經過 auth.Middleware 的公開路由
+	public := map[string]bool{"POST /api/auth/login": true, "GET /healthz": true, "GET /api/ws": true}
+	param := regexp.MustCompile(`:[A-Za-z]+|\*[A-Za-z]+`)
+	for _, r := range a.e.R.Routes() {
+		if strings.HasPrefix(r.Path, "/api/reviews/admin") || public[r.Method+" "+r.Path] || !strings.HasPrefix(r.Path, "/api/") {
+			continue
+		}
+		p := param.ReplaceAllString(r.Path, "1")
+		if w := a.e.Do(r.Method, p, tok, map[string]any{}); w.Code != http.StatusForbidden {
+			t.Errorf("績效 token %s %s 應回 403，實際 %d", r.Method, p, w.Code)
+		}
+	}
 }
