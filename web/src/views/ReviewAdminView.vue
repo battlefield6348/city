@@ -14,7 +14,7 @@ import SelfNotes from '@/reviews/SelfNotes.vue';
 import GoalsTable from '@/reviews/GoalsTable.vue';
 import ConfirmChecks from '@/reviews/ConfirmChecks.vue';
 import { getAdminReview, listAdminReviews, reviewAction, saveManager, type AdminListItem, type AdminReview, type ManagerInput, type ReviewAction } from '@/api/reviews';
-import { INTERVIEW_STAGES, REVIEW_STATUS_META, adminActions, currentYear, managerForm, normalizeSelf, withoutBlankRows } from '@/reviews/review';
+import { INTERVIEW_STAGES, REVIEW_STATUS_META, adminActions, currentYear, filledItems, managerForm, normalizeSelf, withoutBlankRows } from '@/reviews/review';
 import { ApiError } from '@/api/client';
 import { useAuthStore } from '@/stores/auth';
 
@@ -92,7 +92,11 @@ const dirty = computed(() => !!form.value && JSON.stringify(form.value) !== save
 const isOwner = computed(() => !!detail.value && detail.value.reviewer_id === auth.user?.id);
 const editable = computed(() => detail.value?.status === 'reviewing' && isOwner.value);
 const actions = computed(() => adminActions(detail.value?.status ?? null).filter(a => a.action === 'start' || isOwner.value));
-const self = computed(() => normalizeSelf(detail.value?.self, detail.value?.year ?? year.value));
+// 唯讀顯示：不留表單那列空白（成員沒列工作績效時，主管也沒有空白列可評）
+const self = computed(() => {
+  const s = normalizeSelf(detail.value?.self, detail.value?.year ?? year.value);
+  return { ...s, items: filledItems(s.items) };
+});
 
 function apply(r: AdminReview) {
   detail.value = r;

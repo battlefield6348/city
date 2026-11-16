@@ -32,7 +32,7 @@ type Rating struct {
 }
 
 // Ratings 是 OEMI 評分（S150 改成條列）：核心職能三項固定、整體評分一項；
-// Items 只有主管評分用，照成員工作績效項目的順序一一對應（評核中成員不能改，順序不會變）。
+// Items 只有主管評分用，照成員工作績效項目的順序一一對應（評核中成員不能改；退回時後端會清掉 Items，成員改完重新開始評核要重填）。
 // 成員自評的工作績效等級放在 Self.Items 裡，成員的 Ratings.Items 不用。Evidence 在主管那邊是「主管意見」。
 type Ratings struct {
 	Items      []Rating `json:"items,omitempty"`

@@ -13,7 +13,7 @@ import GoalsTable from '@/reviews/GoalsTable.vue';
 import ConfirmChecks from '@/reviews/ConfirmChecks.vue';
 import { ApiError } from '@/api/client';
 import { confirmMyReview, getMyReview, listMyReviews, saveMyReview, submitMyReview, type MyReview, type ReviewSelf } from '@/api/reviews';
-import { REVIEW_STATUS_META, canEditSelf, currentYear, normalizeConfirm, normalizeGoals, normalizeRatings, normalizeSelf, withoutBlankSelf, yearOptions } from '@/reviews/review';
+import { REVIEW_STATUS_META, canEditSelf, currentYear, normalizeConfirm, normalizeGoals, filledItems, normalizeRatings, normalizeSelf, withoutBlankSelf, yearOptions } from '@/reviews/review';
 import { useAuthStore } from '@/stores/auth';
 
 const auth = useAuthStore();
@@ -169,7 +169,7 @@ async function onConfirm() {
         <section class="rv-section" data-testid="review-result">
           <h3>面談結果</h3>
           <p class="rv-hint">主管：{{ review.reviewer_name ?? '—' }}<template v-if="review.completed_at"> · 面談完成 {{ new Date(review.completed_at).toLocaleDateString('zh-TW') }}</template></p>
-          <score-sheet :self="form" :manager="normalizeRatings(review.rating, form.items.length)" />
+          <score-sheet :self="{ ...form, items: filledItems(form.items) }" :manager="normalizeRatings(review.rating, filledItems(form.items).length)" />
         </section>
         <section class="rv-section">
           <h3>下一階段目標與支援</h3>

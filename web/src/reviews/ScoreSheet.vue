@@ -4,8 +4,9 @@
 //   二、核心職能：固定三項；最後一列整體評分
 // 給了 manager 就多「主管評核」「主管意見」兩欄（主管意見就是 Rating.evidence）；
 // editable 指哪一邊能改（'self'／'manager'），改動用 update:self／update:manager 回傳整份。
+import { computed } from 'vue';
 import { NButton, NInput, NSelect } from 'naive-ui';
-import type { OemiGrade, Rating, Ratings, ReviewSelf, WorkItem } from '@/api/reviews';
+import type { OemiGrade, Rating, RatingKey, Ratings, ReviewSelf, WorkItem } from '@/api/reviews';
 import OemiTag from './OemiTag.vue';
 import { CORE_ITEMS, OEMI_GRADES, OEMI_META } from './review';
 
@@ -13,8 +14,12 @@ const props = defineProps<{ self: ReviewSelf; manager?: Ratings | null; editable
 const emit = defineEmits<{ 'update:self': [ReviewSelf]; 'update:manager': [Ratings] }>();
 
 const options = [{ label: '未評', value: '' }, ...OEMI_GRADES.map(g => ({ label: `${g} ${OEMI_META[g].label}`, value: g }))];
-type FixedKey = 'skill' | 'teamwork' | 'initiative' | 'overall';
-const fixedRows: { key: FixedKey; label: string }[] = [...CORE_ITEMS, { key: 'overall', label: '整體評分' }];
+const fixedRows: { key: RatingKey; label: string }[] = [...CORE_ITEMS, { key: 'overall', label: '整體評分' }];
+// 段落標題列橫跨整張表：自評三欄＋主管兩欄或成員編輯時的刪除欄
+const sectionSpan = computed(() => {
+  if (props.manager) return 5;
+  return props.editable === 'self' ? 4 : 3;
+});
 
 function setItem(i: number, patch: Partial<WorkItem>) {
   emit('update:self', { ...props.self, items: props.self.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) });
@@ -25,15 +30,15 @@ function addItem() {
 function removeItem(i: number) {
   emit('update:self', { ...props.self, items: props.self.items.filter((_, j) => j !== i) });
 }
-function setSelfFixed(key: FixedKey, grade: OemiGrade) {
+function setSelfFixed(key: RatingKey, grade: OemiGrade) {
   emit('update:self', { ...props.self, ratings: { ...props.self.ratings, [key]: { ...props.self.ratings[key], grade } } });
 }
 // 主管那邊：逐項（照工作績效的順序）或固定項
-function managerCell(key: FixedKey | number): Rating {
+function managerCell(key: RatingKey | number): Rating {
   const m = props.manager!;
   return typeof key === 'number' ? (m.items?.[key] ?? { grade: '', evidence: '' }) : m[key];
 }
-function setManager(key: FixedKey | number, patch: Partial<Rating>) {
+function setManager(key: RatingKey | number, patch: Partial<Rating>) {
   const m = props.manager!;
   if (typeof key === 'number') {
     const items = props.self.items.map((_, i) => ({ grade: '' as OemiGrade, evidence: '', ...(m.items?.[i] ?? {}) }));
@@ -57,7 +62,8 @@ function setManager(key: FixedKey | number, patch: Partial<Rating>) {
       </tr>
     </thead>
     <tbody>
-      <tr class="ss-section"><td :colspan="manager ? 5 : (editable === 'self' ? 4 : 3)">一、工作績效 <span class="ss-hint">（每項寫做了什麼、成果或數據）</span></td></tr>
+      <tr class="ss-section"><td :colspan="sectionSpan">一、工作績效 <span class="ss-hint">（每項寫做了什麼、成果或數據）</span></td></tr>
+      <tr v-if="!self.items.length" class="ss-empty"><td :colspan="sectionSpan">沒有列工作績效</td></tr>
       <tr v-for="(it, i) in self.items" :key="`i${i}`" :data-testid="`score-item-${i}`">
         <td class="ss-no">{{ i + 1 }}</td>
         <td>
@@ -83,7 +89,7 @@ function setManager(key: FixedKey | number, patch: Partial<Rating>) {
       <tr v-if="editable === 'self'" class="ss-add-row">
         <td :colspan="4"><n-button size="small" dashed data-testid="score-add-item" @click="addItem">＋ 新增項目</n-button></td>
       </tr>
-      <tr class="ss-section"><td :colspan="manager ? 5 : (editable === 'self' ? 4 : 3)">二、核心職能</td></tr>
+      <tr class="ss-section"><td :colspan="sectionSpan">二、核心職能</td></tr>
       <tr v-for="row in fixedRows" :key="row.key" :class="{ 'ss-overall': row.key === 'overall' }" :data-testid="`score-${row.key}`">
         <td class="ss-no" />
         <td>{{ row.label }}</td>
@@ -120,4 +126,5 @@ function setManager(key: FixedKey | number, patch: Partial<Rating>) {
 .ss-overall td { font-weight: 600; }
 .ss-text { white-space: pre-wrap; color: var(--iini-text-strong); }
 .ss-add-row td { border-style: dashed; }
+.ss-empty td { color: var(--iini-text-muted); }
 </style>

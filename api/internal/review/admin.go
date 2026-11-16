@@ -113,7 +113,8 @@ func RegisterAdmin(g *gin.RouterGroup, db *gorm.DB) {
 	// 狀態轉換：誰可以從哪個狀態到哪個狀態，見設計文件「狀態」
 	one.POST("/start", transition(db, "submitted", "reviewing", "reviewer_id = @me, review_started_at = now()", "成員送出自評後才能開始評核"))
 	// 開始評核之後只有那位主管能退回、完成、重開與填寫，其他管理員只能看（使用者 2026-11-16 決定）
-	one.POST("/return", transition(db, "reviewing", "submitted", "", "評核中才能退回"))
+	// 退回後成員可以增刪、調換工作績效，逐項主管評核是照順序對應的，會對到別列：一起清掉（使用者 2026-11-16 決定），核心職能、整體與第 2～5 部分保留
+	one.POST("/return", transition(db, "reviewing", "submitted", `rating = rating - 'items'`, "評核中才能退回"))
 	one.POST("/complete", transition(db, "reviewing", "done", "completed_at = now()", "評核中才能完成面談"))
 	// 重開會清掉成員的確認，連同「成員回覆確認內容無誤」那格一起取消勾選
 	one.POST("/reopen", transition(db, "done", "reviewing", `completed_at = NULL, member_confirmed_at = NULL, confirm = jsonb_set(confirm, '{replied}', 'false')`, "面談完成後才能重開"))

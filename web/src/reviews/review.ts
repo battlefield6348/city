@@ -102,9 +102,14 @@ export function normalizeSelf(self: Record<string, unknown> | Partial<ReviewSelf
   };
 }
 
+/** 有寫內容或選了等級的工作績效（唯讀顯示、主管評核用，不留表單那列空白）。 */
+export function filledItems(items: WorkItem[]): WorkItem[] {
+  return items.filter(it => it.content.trim() || it.grade);
+}
+
 /** 存檔前拿掉空白的工作績效（內容與等級都空）與空白條列，資料庫裡不留空列。 */
 export function withoutBlankSelf(s: ReviewSelf): ReviewSelf {
-  const out = { ...s, items: s.items.filter(it => it.content.trim() || it.grade) };
+  const out = { ...s, items: filledItems(s.items) };
   for (const n of NOTE_LISTS) out[n.key] = s[n.key].filter(x => x.trim());
   return out;
 }
@@ -145,7 +150,7 @@ export function managerForm(r: AdminReview): ManagerInput {
   const goals = normalizeGoals(r.goals);
   if (!goals.items.length) goals.items = [0, 1, 2].map(() => ({ ...EMPTY_GOAL }));
   // 逐項主管評分補到跟成員的工作績效一樣多列（成員評核中不能改，順序不會變）
-  const itemCount = normalizeSelf(r.self, r.year).items.length;
+  const itemCount = filledItems(normalizeSelf(r.self, r.year).items).length;
   return { prep, rating: normalizeRatings(r.rating, itemCount), interview, goals, confirm: normalizeConfirm(r.confirm) };
 }
 

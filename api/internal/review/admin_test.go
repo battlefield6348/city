@@ -145,7 +145,12 @@ func TestAdminFlow(t *testing.T) {
 	// 開始評核後成員不能改
 	a.expect(t, "PUT", path(a.year), a.ann, selfBody("O"), http.StatusConflict)
 	// 退回後成員可以再改
-	a.expect(t, "POST", ann+"/return", a.boss, nil, http.StatusOK)
+	// 先填逐項與整體的主管評核，再退回：逐項清掉、整體保留（S150，退回後成員可能改了列的順序）
+	a.expect(t, "PUT", ann+"/manager", a.boss, managerBody("KEEP"), http.StatusOK)
+	returned := a.expect(t, "POST", ann+"/return", a.boss, nil, http.StatusOK)
+	if strings.Contains(returned, "item-KEEP") || !strings.Contains(returned, "rating-KEEP") {
+		t.Fatalf("退回應清掉逐項主管評核、保留整體：%s", returned)
+	}
 	a.expect(t, "PUT", path(a.year), a.ann, selfBody("O"), http.StatusOK)
 	a.expect(t, "POST", ann+"/start", a.boss, nil, http.StatusOK)
 

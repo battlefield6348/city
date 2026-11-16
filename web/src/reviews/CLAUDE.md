@@ -8,7 +8,7 @@
   - `OEMI_META`／`OEMI_GRADES`：O 傑出、E 超出期望、M 符合期望、I 需改進（定義與例子照使用者 2026-11-16 給的表）；`CORE_ITEMS`：核心職能固定三項（S150，取代 S148 的五項 `RATING_ITEMS`）；`NOTE_LISTS`：四個不評分的條列；`REVIEW_STATUS_META`：四種狀態的名稱與標籤顏色
   - `currentYear()`：台灣時間的今年（跟後端 `review.CurrentYear` 一致）；`creatableYears`（今年、明年）、`yearOptions`（年度選單）
   - `canEditSelf(status, year, cur)`：還沒寫過只有今年、明年能新增；寫過的 `draft`／`submitted` 都能改、不管哪一年（使用者決定 B）。後端也擋，這裡只決定畫面唯讀
-  - `emptySelf`／`normalizeSelf`：補齊後端回來缺的欄位（條列至少一行空白、評核期間空字串時補回該年度），**相容 S148 舊格式**（`achievements` 等是字串時照換行拆成條列）；`withoutBlankSelf`：存檔前拿掉空白的工作績效與條列；`normalizeRatings(r, itemCount?)`：固定四項補齊，給了 `itemCount` 就把逐項主管評分補到一樣多列；`normalizeGoals`／`normalizeConfirm` 同理（S149）
+  - `emptySelf`／`normalizeSelf`：補齊後端回來缺的欄位（條列至少一行空白、評核期間空字串時補回該年度），**相容 S148 舊格式**（`achievements` 等是字串時照換行拆成條列）；`filledItems`：有內容或等級的工作績效（唯讀顯示與主管逐項評核用）；`withoutBlankSelf`：存檔前拿掉空白的工作績效與條列；`normalizeRatings(r, itemCount?)`：固定四項補齊，給了 `itemCount` 就把逐項主管評分補到一樣多列；`normalizeGoals`／`normalizeConfirm` 同理（S149）
   - S149：`INTERVIEW_STAGES`（面談紀錄六階段的名稱、時間、提示，照模板第 3 部分）、`CONFIRM_ITEMS`（第 5 部分三個勾選）、`managerForm(r)`（管理員表單：補齊主管欄位，逐項主管評分補到跟成員工作績效一樣多列，回饋沒填過時預設「做得好」兩列＋「需要改進」一列、目標預設三列，照模板）、`withoutBlankRows(m)`（存檔前拿掉整列空白的回饋與目標，成員才不會看到一排「—」）、`adminActions(status)`（各狀態能按的轉換，跟後端 `RegisterAdmin` 一致）
 - `OemiTag.vue`：等級標籤（`grade` 空字串顯示「未評」）
 - `OemiGuide.vue`：等級定義表
