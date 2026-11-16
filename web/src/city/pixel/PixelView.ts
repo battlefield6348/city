@@ -1,3 +1,5 @@
+import { portOf } from '../port';
+import { portScenery } from './portPixel';
 import { melonCanvas } from './crowdArt';
 import { PixelScars } from './scorchPixel';
 import { PixelKaiju } from './PixelKaiju';
@@ -111,7 +113,8 @@ export class PixelView {
   syncScenery(s: Suburbs | null, l: LeisureLayout | null) {
     if (s === this.sceneryOf && l === this.leisureOf) return;
     this.sceneryOf = s; this.leisureOf = l;
-    this.scenery.build([...(s?.base ? baseScenery(s.base) : []), ...(s ? campusScenery(s) : []), ...(s ? trackScenery(s) : []), ...(l ? leisureScenery(l) : [])], ['base', 'campus', 'tracks', 'leisure']);
+    const port = s ? portOf(s) : null; // 軍港與軍艦（S140）
+    this.scenery.build([...(s?.base ? baseScenery(s.base) : []), ...(s ? campusScenery(s) : []), ...(s ? trackScenery(s) : []), ...(l ? leisureScenery(l) : []), ...(port ? portScenery(port) : [])], ['base', 'campus', 'tracks', 'leisure', 'port']);
     this.suburbRoads.sync(s);
   }
   readonly shrine = new ShrinePixel(this.actors);

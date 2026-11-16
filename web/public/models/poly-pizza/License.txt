@@ -32,3 +32,4 @@
   - trex.glb：「T-Rex」by Quaternius — https://poly.pizza/m/UYtneO5FpF（CC0，不用標示作者；放大成 50 公尺的原創怪獸，背上另外加背鰭）
   - tank.glb：「Tank」by Poly by Google — https://poly.pizza/m/4t0RMXCl_Ud（CC-BY 3.0，使用者指定；原始模型斜放，載入時轉成砲管朝前）
   - fighter.glb：「Jet」by jeremy — https://poly.pizza/m/6fyLMORhgGK（CC-BY 3.0，使用者指定；戰鬥機）
+- battleship.glb：「low poly battleship」by angelo raffaele Catalano — https://poly.pizza/m/cqV6mUkn7Ow（S140，CC-BY 3.0，軍港前停泊的軍艦；載入時照材質合併、縮放到全長 48，原始檔未修改）

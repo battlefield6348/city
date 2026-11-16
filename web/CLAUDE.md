@@ -43,3 +43,5 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 - S132：`public/textures/waternormals.jpg` 是海面細紋的法線貼圖（three.js 範例原檔，MIT，作者寫在同層 `License.txt`），`src/city/beachModel.ts` 用。
 
 - S139：`public/models/watercraft-kit/` 是碼頭與船（Kenney Watercraft Kit，CC0，`License.txt` 照原檔；只放用到的 glb 與 `Textures/colormap.png`：`ship-ocean-liner` 郵輪、`boat-speed-a` 快艇、`ramp` 棧板、`buoy`／`buoy-flag` 浮標），`src/city/boatModel.ts` 用；之後的段落（軍港等）從同一包加 glb 放同一層。
+
+- S140：軍港與軍艦的模型：`public/models/watercraft-kit/`（Kenney Watercraft Kit，CC0：貨櫃、散貨、`ramp`，`Textures/colormap.png`、`License.txt` 原樣複製）、`public/models/pirate-kit/`（Kenney Pirate Kit，CC0：`tower-base`、`tower-watch`）、`nature-kit/` 多 `fence_simpleHigh`、`fence_gate`、`poly-pizza/battleship.glb`（「low poly battleship」by angelo raffaele Catalano，CC-BY 3.0，作者寫在同層 `License.txt`）

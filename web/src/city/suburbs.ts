@@ -17,6 +17,7 @@ import { SANSA_INTERIOR } from './sansa';
 import { pyramidParts } from './pyramid';
 import { carTrack, TRACK_D, TRACK_W, type Track } from './raceTrack';
 import { BASE_D, BASE_W, baseAt, baseBoxes, onBase, type Base } from './base';
+import { portBoxes, portOf } from './port';
 import { beachBoxes, beachLat, beachProps, beachY, sandOf, SHALLOW_W, SHORE_WIGGLE, shoreOf, type Beach } from './beach';
 import { shrineParts } from './shrine';
 import { walkBounds, type Box, type Point } from './walk';
@@ -699,7 +700,8 @@ export function siteBoxes(s: Suburbs, radius: number, use: 'walk' | 'drive' | 'c
     return [...[...own, ...(SITE_OUTSIDE[z.kind] ?? [])].map((b) => worldBox(z, b, radius)), ...props];
   }).concat(s.tracks.flatMap((t) => t.props.map((b) => ({ minX: b.minX - radius, maxX: b.maxX + radius, minZ: b.minZ - radius, maxZ: b.maxZ + radius })))) // 越野賽道彎道外側的土堤（S88）
     .concat(baseBoxes(s.base, radius, use)) // 軍事基地的圍牆、瞭望塔、建築（S128；開車多擋大門柵欄）
-    .concat(beachBoxes(s.beach, radius, use)); // 沙灘（S132）：救生員塔擋人擋車，躺椅與傘只擋車
+    .concat(beachBoxes(s.beach, radius, use)) // 沙灘（S132）：救生員塔擋人擋車，躺椅與傘只擋車
+    .concat(portBoxes(portOf(s), radius, use)); // 軍港（S140）：圍籬、哨塔、貨櫃擋人擋車，大門只擋車
 }
 
 /** 在公路或草地上（不在平台、也不在城市或高架那段起點）：這裡不能下車。 */

@@ -52,6 +52,8 @@ import { PuffCloud } from './puffs';
 import { beamHits, blastUnits, DRIVABLE, driveUnit, packArmy, parseArmy, spawnArmy, stepArmy, type Army, type ArmyWire, type UnitKind, type UnitView } from './army';
 import { baseSolids, GUARD_CEILING, GUARD_DAMAGE, GUARD_FIRE, GUARD_RANGE, inBase } from './base';
 import { drawBase } from './baseModel';
+import { keepAboard, portOf, shipFloor } from './port';
+import { drawPort, type PortView } from './portModel';
 import { addHole, clearHoles, holeCount, patchHoles } from './holes';
 import { disposeBeam, dropKaiju, kaijuTemplate, makeBeam, makeKaiju, placeBeam, setKaijuPose, type KaijuKit, type KaijuRig } from './kaijuModel';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
@@ -1702,6 +1704,7 @@ export class CityScene {
   private cityArea: Box | null = null; // 城市（含外圍道路）範圍；郊區、高架另外判斷
   private suburbGroup: THREE.Group | null = null;
   private beachView: BeachView | null = null; // 沙灘與海（S132），每格更新浪
+  private portView: PortView | null = null; // 軍港（S140），每格掃探照燈
   private npcs = new Map<SiteKind, { root: THREE.Object3D; mixer: THREE.AnimationMixer; bubble: HTMLElement; mood: HTMLElement; tag: CSS2DObject; broom: THREE.Object3D; x: number; z: number; heading: number; lastGreeting: number; turn: number }>();
   private mazu: MazuModel | null = null;
   private incense: number[] = []; // 自己插的每把香（三支）燒到幾秒（performance.now）；只有自己看得到
@@ -3013,8 +3016,9 @@ export class CityScene {
     const leisure = this.leisure!;
     const sb = leisure.bounds;
     const zb = suburbs.bounds; // addBeach 往海那邊延伸過（S132），八卦山的範圍沒含到
+    const pb = portOf(suburbs)?.box ?? zb; // 軍艦停在淺水區外（S140），甲板也要走得到
     const wa = this.walkArea;
-    this.walkArea = { minX: Math.min(wa.minX, sb.minX, zb.minX), maxX: Math.max(wa.maxX, sb.maxX, zb.maxX), minZ: Math.min(wa.minZ, sb.minZ, zb.minZ), maxZ: Math.max(wa.maxZ, sb.maxZ, zb.maxZ) };
+    this.walkArea = { minX: Math.min(wa.minX, sb.minX, zb.minX, pb.minX), maxX: Math.max(wa.maxX, sb.maxX, zb.maxX, pb.maxX), minZ: Math.min(wa.minZ, sb.minZ, zb.minZ, pb.minZ), maxZ: Math.max(wa.maxZ, sb.maxZ, zb.maxZ, pb.maxZ) };
     // 碼頭（S139）伸出淺水區外：走路範圍要包到碼頭盡頭，不然走到一半被 walkArea 夾住
     const tip = seaLayout(suburbs)?.pier.tip;
     if (tip) {
@@ -6732,6 +6736,9 @@ export class CityScene {
   // 能走、能開的地方（城市、高架與匝道、郊區平台；開車多郊區公路），出去了推回最近的一塊；m 是人或車的半寬
   private keep(p: Point, m: number, walking: boolean, y: number, prev?: Point): Point {
     const s = this.suburbs;
+    // 走在軍艦舷梯、甲板上（S140）：海上，不照 keepAshore 拉回岸邊；只能留在上面或從舷梯岸上那頭走下去
+    const aboard = walking && prev ? keepAboard(this.port, p, prev, m, y) : null;
+    if (aboard) return aboard;
     // 海（S132）：走路到淺水區外緣、開車到海岸線；站在碼頭上（S139）往深海那邊走出棧板邊時夾回棧板上
     if (s) p = walking && this.pier && prev && onPier(this.pier, prev) ? keepOnPier(this.pier, p, m, (q) => keepAshore(s, q, m, true)) : keepAshore(s, p, m, walking);
     const c = this.cityArea!;
@@ -7719,6 +7726,7 @@ export class CityScene {
     this.pyramid?.dispose();
     this.pyramid = null;
     this.beachView = null;
+    this.portView = null;
     this.fwAt = null;
     if (!this.suburbGroup) return;
     // CSS2D 名牌的 DOM 不會跟著物件拿掉
@@ -7853,6 +7861,9 @@ export class CityScene {
     const baseStart = g.children.length;
     if (s.base) for (const p of drawBase(g, s.base, night)) landmark(p.key, p.obj, 0);
     for (const o of g.children.slice(baseStart)) markScenery(o, 'base');
+    // 軍港（S140）：模型非同步載入，載好要重算一次陰影；探照燈登記進 nightFx
+    const port = this.port;
+    if (port) this.portView = drawPort(g, port, (fx) => { this.nightFx.push(fx); fx(this.nightShown); }, () => { this.shadowDirty = true; });
     for (const z of s.plazas) {
       const plaza = new THREE.Mesh(new THREE.BoxGeometry(PLAZA, 0.1, PLAZA), lambert(this.tone(night ? '#5f5a52' : '#d4cdbd', 'ground')));
       plaza.position.set(z.center.x, z.y - 0.04, z.center.z);
@@ -9582,7 +9593,7 @@ export class CityScene {
     const attacking = !isGun(this.weapon) || !this.canFight() ? since < PUNCH_SECONDS && 'punch' : since < SHOOT_SECONDS && 'shoot';
     this.myPose = this.tumble ? 'fall' : attacking || (this.jumpY ? 'jump' : !move ? 'idle' : running ? 'sprint' : 'walk');
     this.updateRite(move);
-    if (move && this.suburbs && inShallow(this.suburbs, this.eye) && !(this.pier && onPier(this.pier, this.eye))) this.splashFeet(dt, running ? WALK_SPEED * RUN_FACTOR : WALK_SPEED);
+    if (move && this.suburbs && inShallow(this.suburbs, this.eye) && !(this.pier && onPier(this.pier, this.eye)) && shipFloor(this.port, this.eye, this.feet()) === null) this.splashFeet(dt, running ? WALK_SPEED * RUN_FACTOR : WALK_SPEED);
     // 聖地面板開著時走離那座聖地就收起面板（面板不暫停，人可以走動）
     if (this.riteView && !this.autoWalk && !this.nearTemple()) this.events.templeAway();
     this.updateAvatar(move, dt);
@@ -9717,8 +9728,15 @@ export class CityScene {
     return (!!tr && carUnder(tr, c)) || inTrench(this.unders, p);
   }
 
+  // 軍港（S140；照沙灘快取，郊區換了自己跟著換）
+  private get port() {
+    return this.suburbs ? portOf(this.suburbs) : null;
+  }
+
   // y：腳下現在多高（S39 高架下有交流道道路，同一個位置有兩層，取不高過腳下的那層）；沒給是最高那層（從上面掉下來的東西）
   private groundAt(p: Point, y?: number) {
+    const ship = shipFloor(this.port, p, y); // 軍艦舷梯、甲板（S140）：腳下夠高才站上去，底下涉水的照水底
+    if (ship != null) return ship;
     const hw = this.deckAt(p, y);
     if (hw != null) return hw;
     const pier = this.pier && pierY(this.pier, p); // 碼頭棧板（S139）
@@ -13770,6 +13788,7 @@ export class CityScene {
     this.updateLots();
     this.updateMazu();
     if (this.beachView) this.beachView.update(Date.now() / 1000, this.nightness(), this.seaSunNow());
+    this.portView?.update(Date.now() / 1000);
     if (this.church) flickerCandles(this.church, performance.now() / 1000);
     if (this.doves.length) this.updateDoves();
     this.gondolaModel?.update(Date.now() / 1000);

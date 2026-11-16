@@ -195,7 +195,7 @@
 | S137 | 海上煙火（海邊延伸第 1 段） | IN_PROGRESS | S132 | 每個遊戲夜 20:00～23:30 外海放 1～3 場煙火（球、環、柳三種花型，天上同時最多 6 發），全照遊戲日與分鐘算、大家看到同一場；海邊聽得到「咻—碰」（照距離延遲、調音量），咖啡廳裡和其他地方只看得到；細節見 `docs/designs/2026-11-16-sea-extension.md` | d04feb8.. |
 | S138 | 海面日落（海邊延伸 §4.1） | IN_PROGRESS | S137 | 太陽、月亮整條軌跡轉向，日落落在海那一側（使用者 2026-11-16 決定 Q1）；海面加太陽高光，黃昏從咖啡廳、沙灘看得到往太陽方向的金色光帶；2D 也要有對應的樣子；細節見 `docs/designs/2026-11-16-sea-extension.md` | 起點待記 |
 | S139 | 碼頭與船（海邊延伸 §4.3） | IN_PROGRESS | S137 | 沙灘靠基地那端放碼頭（`seaLayout.ts`），郵輪、快艇照開車的操作，`boat.ts` 純函式；3D、2D 都畫 | 0a61631.. |
-| S140 | 軍港與航空母艦（海邊延伸 §4.5） | IN_PROGRESS | S137 | 沙灘靠基地那端圍一段軍港（`seaLayout.ts`），航母先找 CC0／CC-BY 現成模型、甲板走得上去；3D、2D 都畫 | 起點待記 |
+| S140 | 軍港與航空母艦（海邊延伸 §4.5） | IN_PROGRESS | S137 | 沙灘靠基地那端圍一段軍港（`seaLayout.ts`），航母先找 CC0／CC-BY 現成模型、甲板走得上去；3D、2D 都畫 | `0a61631..` |
 
 - 狀態只有 `TODO`、`IN_PROGRESS`、`BLOCKED`、`DONE`；同一時間最多一段 `IN_PROGRESS`
 - 下一段：由上往下第一個 `TODO`，而且它依賴的段落都已 `DONE`。有段落 `BLOCKED` 時先停下來問使用者，不自己跳去做別段
@@ -2180,5 +2180,7 @@ S122 提交範圍 `e6e634e..755a6d9`（中間夾著 S121 的 `fcc4244`、`cd7e47
 ### S140 軍港與航空母艦（海邊延伸 §4.5）
 
 - 使用者決定（2026-11-16）：軍港在沙灘靠軍事基地那一端（`seaLayout.ts`）；航母先再找 CC0／CC-BY 現成模型，真的找不到再問使用者（城市不要自己拼幾何）；2D 也要做
-- （實作中）
+- 模型搜尋結果（2026-11-16）：Poly Pizza 沒有航空母艦（搜 aircraft carrier／carrier／warship 只有戰艦、郵輪、貨櫃船）；Sketchfab 有十幾艘 CC 航母（例如「Gerald Ford Aircraft Carrier」by Uxxman 2.7k 面、「Aircraft Carrier - HMS Invincible LowPoly」by maurib98 2.2k 面），但授權是 CC-BY **4.0**（不在 D7 的 CC0／CC-BY 3.0 內）、下載要登入；Kenney Watercraft／Pirate、Quaternius 都沒有。**先用大型軍艦**：Poly Pizza「low poly battleship」by angelo raffaele Catalano（https://poly.pizza/m/cqV6mUkn7Ow ，CC-BY 3.0，1.0 MB、1.3 萬三角形，`web/public/models/poly-pizza/battleship.glb`）——是戰艦不是航母，甲板只有後甲板能走；要不要換成航母（接受 CC-BY 4.0 或另找）待使用者決定
+- 已做：`port.ts`（純函式，`port.test.ts`）軍港圍籬（大門靠外環那頭、只擋車）、四座哨塔、貨櫃場、軍艦停泊位置、舷梯與後甲板的走路高度與推回；`portModel.ts` 全用現成模型（Kenney Nature／Pirate／Watercraft Kit、Poly Pizza 戰艦），探照燈光束登記進 `nightFx`；場景 `groundAt`／`keep`／`walkArea` 接上；2D `pixel/portPixel.ts`。瀏覽器實測：走進大門、上舷梯、站上後甲板（被擋在甲板邊）、夜晚光束、2D 都看得到
+- 還沒做／待確認：航母模型（見上）；甲板上的戰機（Q4，之後）；探照燈光束在夜晚偏淡；2D 的軍港附近海面在截圖裡是沙色（沒查是不是像素地面還沒烤到）；怪獸、子彈不會被軍艦與圍籬擋
 
