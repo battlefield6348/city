@@ -4,7 +4,7 @@ import { SHALLOW_W, shoreOf } from './beach';
 import { highwayFor } from './highway';
 import { layoutCity } from './layout';
 import { leisureFor } from './leisure';
-import { BOARD_STEP, GANG_W, inPort, keepAboard, onDeck, portBoatBoxes, portBoxes, portOf, shipFloor, SHIP, shipWorld, WATER_Y } from './port';
+import { BOARD_STEP, GANG_W, inPort, keepAboard, onDeck, onQuay, portBoatBoxes, portBoxes, portOf, shipFloor, SHIP, shipWorld, WATER_Y } from './port';
 import { addBeach, suburbsFor } from './suburbs';
 import type { Box, Point } from './walk';
 
@@ -52,7 +52,16 @@ describe('軍港與軍艦（S140）', () => {
         const near = shipWorld(port.ship, port.ship.side * SHIP.beam, mz);
         expect(d(near)).toBeGreaterThan(shoreOf(b, near) + SHALLOW_W);
       }
-      expect(d(port.gangway.root)).toBeLessThan(shoreOf(b, port.gangway.root));
+      if (port.quay) {
+        // 水泥碼頭（S146）：舷梯從碼頭上出發；岸壁在淺水區外緣以外；船殼跟岸壁留 QUAY_GAP；倉庫、司令部、吊車都在碼頭上
+        expect(onQuay(port, port.gangway.root)).toBe(true);
+        expect(port.quay.d).toBeGreaterThanOrEqual(shoreOf(b, port.gangway.root) + SHALLOW_W - 1e-6);
+        expect(d(shipWorld(port.ship, port.ship.side * SHIP.beam, 0))).toBeGreaterThan(port.quay.d);
+        for (const q of port.buildings) expect(onQuay(port, q)).toBe(true);
+        for (const c of port.cranes) for (const l of c.legs) expect(onQuay(port, { x: (l.minX + l.maxX) / 2, z: (l.minZ + l.maxZ) / 2 })).toBe(true);
+        expect(port.buildings.some((q) => q.kind === 'hq')).toBe(true);
+        expect(port.cranes.length).toBe(2);
+      } else expect(d(port.gangway.root)).toBeLessThan(shoreOf(b, port.gangway.root));
       expect(onDeck(port, port.gangway.tip)).toBe(true);
       // 甲板在海面上
       expect(port.ship.deckY).toBeGreaterThan(WATER_Y + 0.5);

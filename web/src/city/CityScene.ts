@@ -56,7 +56,7 @@ import { PuffCloud } from './puffs';
 import { beamHits, blastUnits, DRIVABLE, driveUnit, packArmy, parseArmy, spawnArmy, stepArmy, type Army, type ArmyWire, type UnitKind, type UnitView } from './army';
 import { baseSolids, GUARD_CEILING, GUARD_DAMAGE, GUARD_FIRE, GUARD_RANGE, inBase } from './base';
 import { drawBase } from './baseModel';
-import { inPort, keepAboard, portBoatBoxes, portOf, shipFloor } from './port';
+import { inPort, keepAboard, onQuay, portBoatBoxes, portOf, quayFloor, shipFloor } from './port';
 import { drawPort, type PortView } from './portModel';
 import { addHole, clearHoles, holeCount, patchHoles } from './holes';
 import { disposeBeam, dropKaiju, kaijuTemplate, makeBeam, makeKaiju, placeBeam, setKaijuPose, type KaijuKit, type KaijuRig } from './kaijuModel';
@@ -6950,7 +6950,8 @@ export class CityScene {
     const aboard = walking && prev ? keepAboard(this.port, p, prev, m, y) : null;
     if (aboard) return aboard;
     // 海（S132）：走路到淺水區外緣、開車到海岸線；站在碼頭上（S139）往深海那邊走出棧板邊時夾回棧板上
-    if (s) p = walking && this.pier && prev && onPier(this.pier, prev) ? keepOnPier(this.pier, p, m, (q) => keepAshore(s, q, m, true)) : keepAshore(s, p, m, walking);
+    // 軍港水泥碼頭（S146）伸到淺水區外：站在碼頭上不拉回岸邊（走出岸壁才照常拉回淺水區外緣，那條線一定在碼頭上）
+    if (s && !onQuay(this.port, p)) p = walking && this.pier && prev && onPier(this.pier, prev) ? keepOnPier(this.pier, p, m, (q) => keepAshore(s, q, m, true)) : keepAshore(s, p, m, walking);
     const c = this.cityArea!;
     // 溫泉（S122）：池子走得進去，池緣與石頭那一圈只有入口通道過得去；被擋時沿軸滑（同 moveWithin）
     if (walking && prev && springBlocked(this.leisure, p, m)) {
@@ -9984,6 +9985,8 @@ export class CityScene {
     if (hw != null) return hw;
     const pier = this.pier && pierY(this.pier, p); // 碼頭棧板（S139）
     if (pier != null) return pier;
+    const quay = quayFloor(this.port, p); // 軍港水泥碼頭（S146）：蓋過底下的沙灘坡
+    if (quay != null) return quay;
     const stop = this.gondola?.stops.find(s => Math.hypot(s.x - p.x, s.z - p.z) < 2.8);
     if (stop) return stop.y + 0.12;
     const leisure = leisureHeight(this.leisure, p);

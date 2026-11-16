@@ -383,3 +383,12 @@
 - 怪獸、海軍會擋船（`colliders()`），也吃子彈、火箭、艦砲；叫車、地面怪獸落點用 `keepAshore` 擋在岸上
 - 素材：`public/models/sea-monsters/`（觸手 CC0、巨妖／蛇頸怪／軍艇 CC-BY 3.0）、`public/sounds/sea/monster-roar.webm`（CC0），作者見同層 `License.txt`
 - 驗證：單元測試只測封包驗證；多人同步、海軍追擊、觸手抓船都只在本機遊玩過，待雙人驗收
+
+## S146 軍事基地與軍港合併（設計文件 S146）
+
+- 位置：`suburbsFor` 機場那一邊山寺在中間、基地在靠海那格（`baseLat`，照 `OUT[CW[airSide]]`）、教堂另一格
+- 合併：`base.ts` 的 `openToSea(base, out)`（`addBeach` 結尾呼叫）拆掉最靠海那面牆；`port.ts` 的 `Port.merged`（`uB` 基地後牆、`bd` 基地朝海那面）、軍港沿岸範圍從基地前牆排起，`gate`／`barrier` 是 null（`portModel`、`pixel/portPixel` 照它不畫大門）；`inPort` 基地那段從 `bd` 算起；場景 `updateGuards` 闖進軍港也算
+- 碼頭：`Port.quay`（`d` 岸壁、`y` 碼頭面、`regions` 範圍方框）、`onQuay`、`quayFloor`（場景 `groundAt` 在棧板之後看它，`keep` 在碼頭上不跑 `keepAshore`）、`portGround` 在碼頭上回碼頭面；`portBoatBoxes` 含碼頭；軍艦靠岸壁（`QUAY_GAP`）、舷梯從碼頭 `GANG_RUN` 往下（`portModel` 的斜板照高低反過來擺）
+- 設施：`Port.cranes`（四腳方框擋人車）、`buildings`（`warehouse`／`hq`，`WAREHOUSE`／`HQ` 尺寸）、`flag`、`lamps`；`portBoxes` 含建築、吊車腳、路燈桿；`portModel` 的 `drawQuay` 畫碼頭面與岸壁、標線、繫纜樁、門形吊車（方塊拼，使用者同意）、旗杆、路燈燈頭（`lit` 夜色換色），倉庫司令部路燈走 `loadKit`（`city-kit-industrial`、`city-kit-roads/light-curved`）
+- 軍艦 `SHIP_LEN` 24（原本 48）
+- shortcut：2D 像素模式沒畫碼頭與新設施（照舊畫沙灘）；吊車不會動

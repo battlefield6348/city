@@ -7,14 +7,14 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 import { markScenery } from './pixel/scenerySprites';
-import { CONTAINER, GANG_W, portGround, SHIP, TOWER_BASE_H, TOWER_SCALE, type CargoKind, type Port } from './port';
+import { CONTAINER, CRANE, GANG_W, HQ, portGround, SHIP, TOWER_BASE_H, TOWER_SCALE, WAREHOUSE, WATER_Y, type CargoKind, type Port } from './port';
 
 interface Part {
   geo: THREE.BufferGeometry;
   map: THREE.Texture | null;
   color: THREE.Color;
 }
-type PortModel = 'fence' | 'gate' | 'towerBase' | 'tower' | 'ramp' | 'ship' | CargoKind;
+type PortModel = 'fence' | 'gate' | 'towerBase' | 'tower' | 'ramp' | 'ship' | 'warehouse' | 'hq' | 'lamp' | CargoKind;
 const BASE = import.meta.env.BASE_URL;
 const FILES: Record<PortModel, string> = {
   fence: 'nature-kit/fence_simpleHigh.glb',
@@ -27,7 +27,11 @@ const FILES: Record<PortModel, string> = {
   'container-c': 'watercraft-kit/cargo-container-c.glb',
   'pile-a': 'watercraft-kit/cargo-pile-a.glb',
   'pile-b': 'watercraft-kit/cargo-pile-b.glb',
-  ship: `poly-pizza/${SHIP.file}`
+  ship: `poly-pizza/${SHIP.file}`,
+  // S146 碼頭美化：倉庫、海軍司令部 Kenney City Kit Industrial（CC0）；碼頭路燈同城裡的 City Kit Roads
+  warehouse: 'city-kit-industrial/building-s.glb',
+  hq: 'city-kit-industrial/building-a.glb',
+  lamp: 'city-kit-roads/light-curved.glb'
 };
 const FENCE_SCALE = 1.6; // 圍籬一片原本 1.04 長、0.35 高 → 約 1.7 長、0.55 高（約 2 公尺）
 const CARGO_SCALE = CONTAINER.l / 2.76; // 貨櫃原本 2.76 長
@@ -152,9 +156,14 @@ export function drawPort(g: THREE.Group, port: Port, lit: (apply: (night: number
     return { pivot, aim: l.aim, phase: i * 1.7 };
   });
   let nightOn = 0;
+  const lampHead = new THREE.MeshBasicMaterial({ color: '#cfd3c8' }); // 碼頭路燈的燈頭：白天灰、夜裡亮黃（S146）
+  const dayHead = new THREE.Color('#cfd3c8');
+  const nightHead = new THREE.Color('#ffe9a8');
+  if (port.quay) drawQuay(g, port, lampHead);
   lit((n) => {
     const on = Math.min(1, Math.max(0, (n - 0.3) / 0.4)); // 同場景的 lampOn
     nightOn = on;
+    lampHead.color.copy(dayHead).lerp(nightHead, on);
     beamMat.opacity = BEAM_OPACITY * on;
     for (const l of lamps) l.pivot.visible = on > 0.01;
   });
@@ -232,13 +241,32 @@ function drawModels(g: THREE.Group, port: Port, k: Record<PortModel, Part[]>) {
     instanced(g, k[kind], fix, mats);
   }
 
-  // 舷梯：Watercraft Kit 的 ramp 是一塊往 +z 升高的斜板（一端貼地、一端高 1.14），拉長成岸上到船舷那段、高度照舷梯兩端
+  // 舷梯：Watercraft Kit 的 ramp 是一塊往 +z 升高的斜板（一端貼地、一端高 1.14），拉長成岸上到船舷那段、高度照舷梯兩端；
+  // 碼頭（S146）比甲板高：斜板反過來從船舷那頭往碼頭升上去
   const gw = port.gangway;
   const rb = bboxOf(k.ramp);
   const rampFix = new THREE.Matrix4().makeTranslation(-(rb.min.x + rb.max.x) / 2, -rb.min.y, -rb.min.z);
-  const rise = Math.max(0.05, port.ship.deckY - gw.y0);
-  const ramp = compose(gw.root.x, gw.y0 - 0.03, gw.root.z, new THREE.Euler(0, Math.atan2(gw.dir.x, gw.dir.z), 0), GANG_W / RAMP.w, rise / RAMP.top, gw.hull / RAMP.l);
-  instanced(g, k.ramp, rampFix, [ramp]);
+  const up = port.ship.deckY >= gw.y0;
+  const lowY = up ? gw.y0 : port.ship.deckY;
+  const rise = Math.max(0.05, Math.abs(port.ship.deckY - gw.y0));
+  const start = up ? gw.root : { x: gw.root.x + gw.dir.x * gw.hull, z: gw.root.z + gw.dir.z * gw.hull };
+  const ry = Math.atan2(up ? gw.dir.x : -gw.dir.x, up ? gw.dir.z : -gw.dir.z);
+  instanced(g, k.ramp, rampFix, [compose(start.x, lowY - 0.03, start.z, new THREE.Euler(0, ry, 0), GANG_W / RAMP.w, rise / RAMP.top, gw.hull / RAMP.l)]);
+
+  // 倉庫、海軍司令部（S146）：Kenney 模型長邊（x）沿岸、正面（+z）朝海，縮到 WAREHOUSE／HQ 的長
+  for (const [kind, size] of [['warehouse', WAREHOUSE], ['hq', HQ]] as const) {
+    const bb = bboxOf(k[kind]);
+    const fix = new THREE.Matrix4().makeTranslation(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+    const sc = size.l / (bb.max.x - bb.min.x);
+    instanced(g, k[kind], fix, port.buildings.filter((q) => q.kind === kind).map((q) => compose(q.x, Y(q), q.z, new THREE.Euler(0, q.heading, 0), sc)));
+  }
+  // 碼頭路燈：燈臂（模型 −z）朝陸地照碼頭面；燈頭另外疊一顆會亮的
+  if (port.lamps.length) {
+    const lb = bboxOf(k.lamp);
+    const fix = new THREE.Matrix4().makeTranslation(-(lb.min.x + lb.max.x) / 2, -lb.min.y, -lb.max.z);
+    const sc = LAMP_H / (lb.max.y - lb.min.y);
+    instanced(g, k.lamp, fix, port.lamps.map((l) => compose(l.x, Y(l), l.z, new THREE.Euler(0, l.heading, 0), sc)));
+  }
 
   // 軍艦：模型原始座標照 Ship 擺（原點、朝向、縮放），照顏色合併過的幾塊
   const s = port.ship;
@@ -253,4 +281,88 @@ function drawModels(g: THREE.Group, port: Port, k: Record<PortModel, Part[]>) {
     ship.add(m);
   }
   g.add(markScenery(ship, 'port'));
+}
+
+const LAMP_H = 2; // 碼頭路燈高（同城裡路燈）
+const LAMP_REACH = 0.62; // 燈頭離桿子多遠（燈臂長）
+const CONCRETE = '#a3a39b';
+const QUAY_BOTTOM = WATER_Y - 1.2; // 岸壁往下埋到海面下這麼深（看不到底）
+
+/**
+ * 水泥碼頭（S146，使用者要求美化軍港；地面、標線、繫纜樁、門形吊車是方塊拼——地面本來就是自己畫的，吊車找不到 CC0／CC-BY 模型、使用者同意拼）：
+ * 碼頭面與岸壁一整塊、岸壁邊黃色警戒線、碼頭中間一條車道線、繫纜樁、橘紅色門形吊車（四腳、橫樑、往海伸的吊臂、吊車座與駕駛室）、旗杆與海軍旗、路燈燈頭。
+ */
+function drawQuay(g: THREE.Group, port: Port, lampHead: THREE.MeshBasicMaterial) {
+  const q = port.quay!;
+  const b = port.sea.beach;
+  const lat = port.sea.lat;
+  const out = b.out;
+  const W = (u: number, d: number) => ({ x: lat.x * u + out.x * d, z: lat.z * u + out.z * d });
+  const add = (geo: THREE.BufferGeometry, color: string, x: number, y: number, z: number, ry = 0, shadow = true) => {
+    const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color }));
+    m.position.set(x, y, z);
+    m.rotation.y = ry;
+    m.castShadow = shadow;
+    m.receiveShadow = true;
+    g.add(markScenery(m, 'port'));
+    return m;
+  };
+  // 碼頭面與岸壁（一塊方塊，頂面 q.y、往下埋進海裡）
+  for (const r of q.regions) {
+    const h = q.y - QUAY_BOTTOM;
+    add(new THREE.BoxGeometry(r.maxX - r.minX, h, r.maxZ - r.minZ), CONCRETE, (r.minX + r.maxX) / 2, q.y - h / 2, (r.minZ + r.maxZ) / 2, 0, false);
+  }
+  // 標線：岸壁邊黃色警戒線、碼頭中間白色車道線（沿岸）
+  const line = (d: number, w: number, color: string) => {
+    const a = W(port.u0, d);
+    const c = W(port.u1, d);
+    const len = port.u1 - port.u0;
+    const geo = new THREE.BoxGeometry(Math.abs(lat.x) * len + Math.abs(out.x) * w, 0.01, Math.abs(lat.z) * len + Math.abs(out.z) * w);
+    add(geo, color, (a.x + c.x) / 2, q.y + 0.006, (a.z + c.z) / 2, 0, false);
+  };
+  line(q.d - 0.35, 0.12, '#e8c23a');
+  line(q.d - 4.2, 0.08, '#e9e7dc');
+  // 繫纜樁：岸壁邊每 3 一根
+  const bollard = new THREE.CylinderGeometry(0.09, 0.11, 0.18, 8);
+  for (let u = port.u0 + 1.5; u < port.u1 - 1; u += 3) {
+    const p = W(u, q.d - 0.18);
+    add(bollard, '#2f3236', p.x, q.y + 0.09, p.z);
+  }
+  // 門形吊車：四腳、上面兩根沿岸的橫樑與兩根垂直岸壁的大樑、往海伸出去的吊臂、吊車座、駕駛室
+  const ORANGE = '#c9502a';
+  for (const c of port.cranes) {
+    const crane = new THREE.Group();
+    crane.position.set(c.x, q.y, c.z);
+    crane.rotation.y = c.heading; // 局部 +z 朝海、x 沿岸
+    const part = (w: number, h: number, d: number, x: number, y: number, z: number, color = ORANGE) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      crane.add(m);
+    };
+    const L = CRANE.leg * 2;
+    const gx = CRANE.gauge / 2;
+    const sz = CRANE.span / 2;
+    for (const x of [-gx, gx]) for (const z of [-sz, sz]) part(L, CRANE.h, L, x, CRANE.h / 2, z);
+    for (const z of [-sz, sz]) part(CRANE.gauge + L, 0.3, 0.3, 0, CRANE.h, z); // 沿岸的橫樑
+    for (const x of [-gx, gx]) part(0.32, 0.36, CRANE.span + CRANE.boom + 1.2, x, CRANE.h + 0.33, (CRANE.boom - 1.2) / 2); // 大樑：往陸地多 0.6、往海伸出吊臂
+    part(CRANE.gauge + 0.3, 0.2, 0.2, 0, CRANE.h + 0.33, sz + CRANE.boom); // 吊臂末端的橫桿
+    part(1.1, 0.5, 1.1, 0, CRANE.h + 0.75, -sz - 0.2, '#d8d5cc'); // 機房
+    part(0.9, 0.35, 0.7, 0, CRANE.h + 0.08, sz + CRANE.boom * 0.55, '#e3b53a'); // 吊車座（掛在大樑下）
+    part(0.04, 1.6, 0.04, 0, CRANE.h - 0.8, sz + CRANE.boom * 0.55, '#2f3236'); // 吊索
+    g.add(markScenery(crane, 'port'));
+  }
+  // 旗杆與海軍旗（深藍底，不放國旗）
+  if (port.flag) {
+    add(new THREE.CylinderGeometry(0.04, 0.05, 3, 8), '#d9dde0', port.flag.x, q.y + 1.5, port.flag.z);
+    add(new THREE.BoxGeometry(0.9, 0.55, 0.02), '#1f3a6b', port.flag.x + lat.x * 0.47, q.y + 2.65, port.flag.z + lat.z * 0.47, Math.atan2(out.x, out.z));
+  }
+  // 路燈燈頭（燈臂末端，往陸地 LAMP_REACH）
+  const head = new THREE.SphereGeometry(0.08, 10, 8);
+  for (const l of port.lamps) {
+    const m = new THREE.Mesh(head, lampHead);
+    m.position.set(l.x - out.x * LAMP_REACH, q.y + LAMP_H - 0.08, l.z - out.z * LAMP_REACH);
+    g.add(markScenery(m, 'port'));
+  }
 }

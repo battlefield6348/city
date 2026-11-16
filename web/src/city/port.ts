@@ -3,6 +3,7 @@
 // 圍籬兩頭一路伸進淺水區外緣（不然從水裡繞得過去）、四角哨塔（夜裡探照燈）、靠岸那片放貨櫃；軍艦固定停在軍港前面的海上，
 // 從岸邊一條舷梯走上後甲板（甲板固定不動，照高度函式加範圍就好，不用 rail.ts 那套移動平台）。
 // 軍艦用現成模型（使用者原則：城市不要自己拼幾何）：Poly Pizza「low poly battleship」，下面 SHIP 的甲板範圍是照那個模型量的。
+// S146：有軍事基地時跟它合成一個基地（基地朝海那面牆拆掉、圍籬從基地角圍到海、沒有自己的大門），陸地整片鋪成水泥碼頭，岸邊有吊車、倉庫、海軍司令部。
 // 座標同 beach.ts：u 沿岸（beachLat）、d 往海（beach.out）；海的那一邊都跟軸平行，所以圍籬、貨櫃的方框照樣跟軸平行。
 import { beachWorld, sandAt, SEA_DROP, SHALLOW_W, shoreAt, slopeAt, type Beach } from './beach';
 import { seaLayout, type SeaLayout } from './seaLayout';
@@ -44,6 +45,13 @@ export const TOWER_TOP = 2.1; // 探照燈裝在多高（瞭望台的窗口；�
 // 海面高（同 beachModel.ts 的 WATER_Y；那邊會拉 Three.js，純函式這裡照同一條式子）
 export const WATER_Y = 0.06 - SEA_DROP;
 export const CONTAINER = { w: 0.9, l: 1.8, h: 0.72 } as const; // 貨櫃（Watercraft Kit 縮 0.65）
+// 水泥碼頭（S146 使用者要求美化、跟基地合併）：合併後基地朝海那面到岸壁整片是平的水泥地，岸壁在淺水區最外面那條線（沿岸取最遠的，直的）
+export const QUAY_Y = 0; // 碼頭面高（同陸地）
+export const QUAY_GAP = 0.5; // 岸壁到船殼最寬處
+export const GANG_RUN = 2.6; // 舷梯在碼頭上那段多長（碼頭比甲板高約 0.9，拉長才不會太陡）
+export const CRANE = { gauge: 2.6, span: 2.2, h: 3.4, boom: 5, leg: 0.22 } as const; // 港口門形吊車（方塊拼，S146 使用者同意：找不到 CC0／CC-BY 模型）：兩腳沿岸距、跨距（垂直岸壁）、橫樑高、吊臂往海伸多長、腳粗
+export const WAREHOUSE = { l: 4.6, w: 2, h: 1.8 } as const; // 倉庫（Kenney City Kit Industrial building-s 放大）：長（沿岸）、深、高
+export const HQ = { l: 4, w: 2.4, h: 3.2 } as const; // 海軍司令部（同包 building-a 放大）
 
 export type CargoKind = 'container-a' | 'container-b' | 'container-c' | 'pile-a' | 'pile-b';
 export interface Cargo {
@@ -71,6 +79,20 @@ export interface Gangway {
   hull: number; // 從 root 量到船舷多遠（之後是甲板，平的）
   y0: number; // 岸上那頭的地面高度
 }
+export type PortBuildingKind = 'warehouse' | 'hq';
+export interface PortBuilding {
+  kind: PortBuildingKind;
+  x: number;
+  z: number;
+  heading: number; // 正面朝向（朝海）
+  box: Box;
+}
+export interface Crane {
+  x: number; // 門形中心
+  z: number;
+  heading: number; // 吊臂往海的方向（0 朝 +z）
+  legs: Box[]; // 四隻腳
+}
 export interface Port {
   sea: SeaLayout;
   u0: number;
@@ -82,6 +104,11 @@ export interface Port {
   gate: { at: Point; along: Point; w: number } | null; // 大門中心、開口方向（沿圍籬）；跟基地合併（S146）時沒有，走基地的大門
   barrier: Box | null; // 大門那格：只擋車
   merged: { uB: number; bd: number } | null; // 跟軍事基地合併（S146）：基地後牆的 u、基地朝海那面的 d（u 在前牆到後牆之間時，軍港的陸地從 bd 起算）
+  quay: { d: number; y: number; regions: Box[] } | null; // 水泥碼頭（合併才有）：岸壁在哪個 d、碼頭面高、整塊的範圍（基地那段從基地朝海那面起、後面從軍港陸地邊起；畫地面、擋船用）
+  cranes: Crane[];
+  buildings: PortBuilding[]; // 倉庫、海軍司令部
+  flag: Point | null; // 司令部前的旗杆
+  lamps: { x: number; z: number; heading: number }[]; // 碼頭路燈（燈臂朝海）
   towers: { x: number; z: number; heading: number }[]; // 哨塔（heading 朝軍港裡面）
   lights: { x: number; z: number; y: number; aim: number }[]; // 探照燈（y 是燈的世界高度、aim 平常照的方向）
   cargo: Cargo[];
@@ -116,7 +143,7 @@ export function portFor(s: Suburbs): Port | null {
   let { u0, u1 } = sea.port;
   const W = (u: number, d: number) => beachWorld(b, u, d);
   const dIn = b.sand - FENCE_IN;
-  const dOut = (u: number) => shoreAt(b, u) + SHALLOW_W + FENCE_SEA;
+  let dOut = (u: number) => shoreAt(b, u) + SHALLOW_W + FENCE_SEA;
   const gateEnd: 'u0' | 'u1' = sea.toBase > 0 ? 'u0' : 'u1'; // 靠外環那頭（從沙灘走過來）
   const into = sea.toBase; // 從大門那頭往軍港裡面是 u 的哪個方向
   const t = FENCE_T / 2;
@@ -137,6 +164,15 @@ export function portFor(s: Suburbs): Port | null {
     [u0, u1] = into > 0 ? [uF, uE] : [uE, uF];
     merged = { uB, bd };
   }
+  // 碼頭岸壁：淺水區最外面那條（沿岸取最遠，岸壁是直的；海岸線彎進去的地方岸壁底下是水）
+  let quay: Port['quay'] = null;
+  if (merged) {
+    let far = -Infinity;
+    for (let u = u0; u <= u1; u += 1) far = Math.max(far, shoreAt(b, u) + SHALLOW_W);
+    quay = { d: far, y: QUAY_Y, regions: [] };
+    dOut = () => far + FENCE_SEA;
+  }
+  const qd = quay?.d ?? 0;
   const gu = gateEnd === 'u0' ? u0 : u1;
   const ge = gateEnd === 'u0' ? u1 : u0; // 遠的那頭
   const gd = (sandAt(b, gu) + shoreAt(b, gu)) / 2 - 2; // 大門在沙灘中間偏陸地（坡比較緩、離水遠）
@@ -164,18 +200,18 @@ export function portFor(s: Suburbs): Port | null {
   const landCorners = merged ? (Math.abs(merged.uB - ge) < 0.5 ? [] : [W(ge + sideIn(ge), dIn + inset)]) : [W(u0 + inset, dIn + inset), W(u1 - inset, dIn + inset)];
   const towerAt = [
     ...landCorners,
-    W(u0 + inset, shoreAt(b, u0 + inset) - 3),
-    W(u1 - inset, shoreAt(b, u1 - inset) - 3)
+    W(u0 + inset, quay ? qd - 2.5 : shoreAt(b, u0 + inset) - 3),
+    W(u1 - inset, quay ? qd - 2.5 : shoreAt(b, u1 - inset) - 3)
   ];
   const towers = towerAt.map((p) => ({ ...p, heading: Math.atan2(mid.x - p.x, mid.z - p.z) }));
-  const lights = towers.map((p) => ({ x: p.x, z: p.z, y: groundAt(b, p) + TOWER_TOP, aim: p.heading }));
+  const lights = towers.map((p) => ({ x: p.x, z: p.z, y: (quay ? quay.y : groundAt(b, p)) + TOWER_TOP, aim: p.heading }));
 
   // 軍艦：船身沿岸、船尾朝大門那頭；船殼最寬處離淺水區外緣 SHIP_CLEAR
   const k = SHIP_SCALE;
   const uc = (u0 + u1) / 2;
   let far = -Infinity;
   for (let u = uc - SHIP_LEN / 2; u <= uc + SHIP_LEN / 2; u += 1) far = Math.max(far, shoreAt(b, u));
-  const dc = far + SHALLOW_W + SHIP_CLEAR + SHIP.beam * k;
+  const dc = quay ? qd + QUAY_GAP + SHIP.beam * k : far + SHALLOW_W + SHIP_CLEAR + SHIP.beam * k; // 合併：靠在碼頭岸壁邊
   const stern = W(-into, 0); // 模型 +z 的世界方向（往大門那頭）
   const heading = Math.atan2(stern.x, stern.z);
   const zMid = (SHIP.zMin + SHIP.zMax) / 2;
@@ -190,10 +226,10 @@ export function portFor(s: Suburbs): Port | null {
   const tip = toWorld(side * (halfDeck(SHIP.gangZ) - GANG_ONTO), SHIP.gangZ);
   const hullPt = toWorld(side * SHIP.hull, SHIP.gangZ);
   const gu2 = tip.x * sea.lat.x + tip.z * sea.lat.z;
-  const root = W(gu2, shoreAt(b, gu2) - GANG_ROOT);
+  const root = quay ? W(gu2, qd - GANG_RUN) : W(gu2, shoreAt(b, gu2) - GANG_ROOT);
   const len = Math.hypot(tip.x - root.x, tip.z - root.z);
   const dir = { x: (tip.x - root.x) / len, z: (tip.z - root.z) / len };
-  const gangway: Gangway = { root, tip, dir, len, hull: (hullPt.x - root.x) * dir.x + (hullPt.z - root.z) * dir.z, y0: ground(b, gu2, shoreAt(b, gu2) - GANG_ROOT) };
+  const gangway: Gangway = { root, tip, dir, len, hull: (hullPt.x - root.x) * dir.x + (hullPt.z - root.z) * dir.z, y0: quay ? quay.y : ground(b, gu2, shoreAt(b, gu2) - GANG_ROOT) };
 
   // 貨櫃場：靠基地那半邊、岸邊比較平的那段，兩排（有幾格疊兩層、穿插兩堆散貨）；舷梯與大門那頭空著
   const cargo: Cargo[] = [];
@@ -204,10 +240,10 @@ export function portFor(s: Suburbs): Port | null {
   for (let a = first; a <= len2 - inset * 2 - 2; a += CONTAINER.l + 0.5, n++) {
     const u = gateEnd === 'u0' ? u0 + a : u1 - a;
     for (const [row, back] of [[0, 6], [1, 7.4]] as const) {
-      const d = shoreAt(b, u) - back;
+      const d = quay ? qd - back - 1 : shoreAt(b, u) - back; // 碼頭上：岸壁往內，吊車底下留通道
       const at = W(u, d);
-      const y = ground(b, u, d);
-      const pitch = Math.atan2(ground(b, u, d - 0.4) - ground(b, u, d + 0.4), 0.8);
+      const y = quay ? quay.y : ground(b, u, d);
+      const pitch = quay ? 0 : Math.atan2(ground(b, u, d - 0.4) - ground(b, u, d + 0.4), 0.8);
       const heading2 = Math.atan2(sea.lat.x, sea.lat.z);
       if ((n + row) % 5 === 3) {
         cargo.push({ kind: (n + row) % 2 ? 'pile-a' : 'pile-b', ...at, y, heading: heading2, pitch });
@@ -218,16 +254,54 @@ export function portFor(s: Suburbs): Port | null {
     }
   }
 
+  // 碼頭設施（合併才有）：貨櫃場那段岸壁邊兩台門形吊車、陸地那側一排倉庫、前牆那角海軍司令部與旗杆、岸壁邊一排路燈
+  const cranes: Crane[] = [];
+  const buildings: PortBuilding[] = [];
+  const lamps: Port['lamps'] = [];
+  let flag: Point | null = null;
+  if (quay) {
+    const toSea = Math.atan2(b.out.x, b.out.z);
+    const at = (a: number) => (gateEnd === 'u0' ? u0 + a : u1 - a); // 從前牆那頭量起
+    const dLandAt = (u: number) => (merged && (u - gu) * (merged.uB - gu) >= 0 && Math.abs(u - gu) <= Math.abs(merged.uB - gu) ? merged.bd : dIn);
+    for (const f of [0.62, 0.84]) {
+      const u = at(f * len2);
+      const c = W(u, qd - CRANE.span / 2 - 0.3);
+      const legs = [-1, 1].flatMap((i) => [-1, 1].map((j) => W(u + (i * CRANE.gauge) / 2, qd - 0.3 - (j > 0 ? 0 : CRANE.span))));
+      cranes.push({ ...c, heading: toSea, legs: legs.map((q) => boxOf([q], CRANE.leg)) });
+    }
+    // 倉庫：陸地那側、司令部後面排過去（離陸地邊 1，正面朝海）
+    const hqU = at(HQ.l / 2 + 2.5);
+    const hqD = dLandAt(hqU) + HQ.w / 2 + 1;
+    const hq = W(hqU, hqD);
+    buildings.push({ kind: 'hq', ...hq, heading: toSea, box: boxOf([W(hqU - HQ.l / 2, hqD - HQ.w / 2), W(hqU + HQ.l / 2, hqD + HQ.w / 2)]) });
+    flag = W(hqU, hqD + HQ.w / 2 + 1.2);
+    for (let a = HQ.l + 2.5 + 1.5 + WAREHOUSE.l / 2; a + WAREHOUSE.l / 2 < 0.55 * len2; a += WAREHOUSE.l + 1.2) {
+      const u = at(a);
+      const d = dLandAt(u) + WAREHOUSE.w / 2 + 1;
+      buildings.push({ kind: 'warehouse', ...W(u, d), heading: toSea, box: boxOf([W(u - WAREHOUSE.l / 2, d - WAREHOUSE.w / 2), W(u + WAREHOUSE.l / 2, d + WAREHOUSE.w / 2)]) });
+    }
+    for (let a = 2; a < len2 - 1; a += 6) {
+      const u = at(a);
+      if (Math.abs(u - gu2) < 2) continue; // 舷梯口不放
+      lamps.push({ ...W(u, qd - 0.6), heading: toSea });
+    }
+  }
+
+  if (quay && merged) {
+    const { uB, bd } = merged;
+    quay.regions = Math.abs(uB - ge) < 0.5 ? [boxOf([W(gu, bd), W(ge, qd)])] : [boxOf([W(gu, bd), W(uB, qd)]), boxOf([W(uB, dIn), W(ge, qd)])];
+  }
+
   const shipBox = boxOf([toWorld(-SHIP.beam, SHIP.zMin), toWorld(SHIP.beam, SHIP.zMin), toWorld(-SHIP.beam, SHIP.zMax), toWorld(SHIP.beam, SHIP.zMax)]);
   const dLand = merged ? Math.min(dIn, merged.bd) : dIn;
   const land = boxOf([W(u0, dLand), W(u1, dLand), W(u0, dOut(u0)), W(u1, dOut(u1))]);
   const box = { minX: Math.min(land.minX, shipBox.minX), maxX: Math.max(land.maxX, shipBox.maxX), minZ: Math.min(land.minZ, shipBox.minZ), maxZ: Math.max(land.maxZ, shipBox.maxZ) };
-  return { sea, u0, u1, dIn, gateEnd, fences, fenceLines, gate, barrier, merged, towers, lights, cargo, ship, gangway, box };
+  return { sea, u0, u1, dIn, gateEnd, fences, fenceLines, gate, barrier, merged, quay, cranes, buildings, flag, lamps, towers, lights, cargo, ship, gangway, box };
 }
 
 
 /** 軍港那裡的地面高度（沙灘坡、淺水區的底，陸地 0）：畫圍籬、哨塔用。 */
-export const portGround = (port: Port, p: Point) => groundAt(port.sea.beach, p);
+export const portGround = (port: Port, p: Point) => (onQuay(port, p) ? port.quay!.y : groundAt(port.sea.beach, p));
 
 const groundAt = (b: Beach, p: Point) => {
   const u = p.x * -b.out.z + p.z * b.out.x;
@@ -245,7 +319,8 @@ export function shipWorld(s: Ship, mx: number, mz: number): Point {
 export function portBoatBoxes(p: Port): Box[] {
   return [
     boxOf([shipWorld(p.ship, -SHIP.beam, SHIP.zMin), shipWorld(p.ship, SHIP.beam, SHIP.zMin), shipWorld(p.ship, -SHIP.beam, SHIP.zMax), shipWorld(p.ship, SHIP.beam, SHIP.zMax)]),
-    boxOf([p.gangway.root, p.gangway.tip], GANG_W / 2)
+    boxOf([p.gangway.root, p.gangway.tip], GANG_W / 2),
+    ...(p.quay?.regions ?? []) // 水泥碼頭（S146）：船開不進岸壁
   ];
 }
 /** 世界座標換回模型座標（未縮放）。 */
@@ -341,7 +416,8 @@ export function portBoxes(port: Port | null, radius: number, use: 'walk' | 'driv
     const hw = (c.kind.startsWith('pile') ? 1.4 : CONTAINER.w) / 2;
     cargo.push({ minX: c.x - (along ? hl : hw), maxX: c.x + (along ? hl : hw), minZ: c.z - (along ? hw : hl), maxZ: c.z + (along ? hw : hl) });
   }
-  return [...port.fences, ...towers, ...cargo, ...(use === 'drive' && port.barrier ? [port.barrier] : [])].map(grow);
+  const lampPoles = port.lamps.map((l) => ({ minX: l.x - 0.05, maxX: l.x + 0.05, minZ: l.z - 0.05, maxZ: l.z + 0.05 }));
+  return [...port.fences, ...towers, ...cargo, ...port.buildings.map((q) => q.box), ...port.cranes.flatMap((c) => c.legs), ...lampPoles, ...(use === 'drive' && port.barrier ? [port.barrier] : [])].map(grow);
 }
 
 /** 在軍港圍籬裡（陸地那塊，不含海上）；跟基地合併（S146）時基地後牆以前那段從基地朝海那面算起。 */
@@ -353,5 +429,22 @@ export function inPort(port: Port | null, p: Point): boolean {
   const m = port.merged;
   const front = port.gateEnd === 'u0' ? port.u0 : port.u1;
   const dLand = m && (u - front) * (m.uB - front) >= 0 && Math.abs(u - front) <= Math.abs(m.uB - front) ? m.bd : port.dIn;
-  return u > port.u0 && u < port.u1 && d > dLand && d < shoreAt(b, u) + SHALLOW_W;
+  return u > port.u0 && u < port.u1 && d > dLand && d < (port.quay ? port.quay.d : shoreAt(b, u) + SHALLOW_W);
 }
+
+/** 在水泥碼頭上（S146，合併才有）：軍港沿岸範圍裡、陸地邊（基地那段從基地朝海那面）到岸壁。 */
+export function onQuay(port: Port | null, p: Point): boolean {
+  const q = port?.quay;
+  if (!port || !q) return false;
+  const b = port.sea.beach;
+  const u = p.x * port.sea.lat.x + p.z * port.sea.lat.z;
+  const d = p.x * b.out.x + p.z * b.out.z;
+  if (u <= port.u0 || u >= port.u1 || d > q.d) return false;
+  const m = port.merged!;
+  const front = port.gateEnd === 'u0' ? port.u0 : port.u1;
+  const inBaseSpan = (u - front) * (m.uB - front) >= 0 && Math.abs(u - front) <= Math.abs(m.uB - front);
+  return d >= (inBaseSpan ? m.bd : port.dIn);
+}
+
+/** 碼頭面高度（不在碼頭上 null）：場景 groundAt 用，蓋過底下的沙灘坡與淺水。 */
+export const quayFloor = (port: Port | null, p: Point): number | null => (onQuay(port, p) ? port!.quay!.y : null);
