@@ -61,7 +61,7 @@ describe('碼頭（pier.ts）', () => {
       const { b, pier } = world(n);
       const [box] = pierBoxes(pier);
       const poses = pier.docks.map((d) => ({ x: d.x, z: d.z, heading: d.heading, body: BOATS[d.kind].body }));
-      expect(pier.docks.map((d) => d.kind).sort()).toEqual(['cruiser', 'speedboat']);
+      expect(pier.docks.map((d) => d.kind).sort()).toEqual(['cruiser', 'cruiser', 'speedboat', 'speedboat', 'speedboat']);
       for (const d of pier.docks) {
         const body = BOATS[d.kind].body;
         // 停的位置不會被 keepAfloat 推（已經在海上夠遠）
@@ -77,7 +77,8 @@ describe('碼頭（pier.ts）', () => {
         expect(Math.hypot(near.x - d.x, near.z - d.z)).toBeGreaterThan(body.w - 1e-6);
       }
       expect(Math.sign(pierLocal(pier, pier.docks[0]!).b)).not.toBe(Math.sign(pierLocal(pier, pier.docks[1]!).b));
-      expect(carsOverlap(poses[0]!, poses[1]!)).toBe(false);
+      for (let i = 0; i < poses.length; i++) for (let j = i + 1; j < poses.length; j++) expect(carsOverlap(poses[i]!, poses[j]!)).toBe(false);
+      expect(new Set(pier.docks.map(d => d.slot)).size).toBe(5);
       // 加油機的位置在棧板上
       expect(onPier(pier, pier.fuel)).toBe(true);
     });

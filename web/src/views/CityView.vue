@@ -41,7 +41,7 @@ import { staleIssues } from '@/city/sansa';
 import { addCandle, packCandles, parseCandles, type Candle } from '@/city/church';
 import { loadEmas } from '@/city/shrine';
 import { loadView, saveView } from '@/city/pixel/viewPref';
-import { disposeSound, isSoundMuted, playFirework, setBeachAmbient, setSacredAmbient, setSoundMuted, setSoundNight, unlockSound } from '@/city/sacredSound';
+import { disposeSound, isSoundMuted, playSeaCombat, playFirework, setBeachAmbient, setSacredAmbient, setSoundMuted, setSoundNight, unlockSound } from '@/city/sacredSound';
 import type { SiteKind } from '@/city/suburbs';
 import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, type CityMode, type DeathCause, type LapTimer, type TowerHint } from '@/city/CityScene';
 import CityRace from '@/city/CityRace.vue';
@@ -211,6 +211,8 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   drive: 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · H 閃大燈 · 左鍵 開槍 · Tab 換槍 · V 切換視角 · F 下車',
   heli: '按 F 上直升機',
   plane: '按 F 上飛機',
+  cannon: '按 F 操作艦砲',
+  gunnery: 'A／D 轉向 · W／S 仰角 · 左鍵／空白鍵 發射 · V 落點視角 · F 離開艦砲',
   boat: '按 F 上船',
   station: '環狀線車站 · 按 F 進站（直接到月台）',
   platform: '環狀線車站 · 等列車進站 · 按 F 出站（也可以走下樓梯）',
@@ -218,7 +220,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   board: '列車到站、車門開了 · 按 F 上車（也可以走進車廂）',
   'train-stop': '車門開了 · 按 F 在這站下車（也可以從車門走出去）',
   flying: 'W／S 油門 · A／D 轉彎 · 空白鍵 拉起（跑道上要夠快才飛得起來） · Shift 壓低 · 滑鼠 看四周 · F 下機（在空中是跳機）',
-  boating: 'W／S 油門（放開會滑很遠） · A／D 轉向（要有速度才轉得動） · 空白鍵 急轉 · 滑鼠 看四周 · 靠在碼頭邊按 F 下船',
+  boating: 'W／S 油門（放開會滑很遠） · A／D 轉向（要有速度才轉得動） · 空白鍵 急轉 · 滑鼠 看四周 · V 切換視角 · 按住 Z／X 蓄力左右舷砲，放開發射 · 靠碼頭按 F 下船',
   pilot: 'W／S 前進後退 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 滑鼠 瞄準 · 左鍵 發射火箭 · F 下機（在空中是跳機）',
   ride: '你是乘客 · 滑鼠 看四周 · F 下車（直升機、飛機在空中是跳機）',
   carride: '你是乘客 · 滑鼠 看四周 · 左鍵 開槍 · Tab 換槍 · V 切換視角 · F 下車',
@@ -327,6 +329,7 @@ onMounted(async () => {
     cleaning: (st) => (cleaning.value = st),
     lapTimer: (st) => (lapTimer.value = st),
     paperIn: () => { paperIn.value++; scene.value?.npcReact('mazu', 'paper'); },
+    seaSound: (kind) => playSeaCombat(kind),
     beach: (on) => setBeachAmbient(on),
     firework: (kind, dist) => playFirework(kind, dist),
     sanctuary: (k) => {
@@ -1232,7 +1235,7 @@ onBeforeUnmount(offChange);
           @stop="scene?.stopRite()"
           @close="templeOpen = null"
         />
-        <div v-if="cityMode === 'walk' && !locked && !view2d && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
+        <div v-if="cityMode === 'walk' && carHint !== 'gunnery' && !locked && !view2d && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
         <transition name="fade">
           <div v-if="carHint && !dead && !templeOpen && (!piloting || driveHintShown)" class="car-hint" data-testid="car-hint">
             {{ CAR_HINT_TEXT[carHint] }}

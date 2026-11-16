@@ -105,7 +105,7 @@ const compose = (x: number, y: number, z: number, e: THREE.Euler, sx: number, sy
   new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(e), new THREE.Vector3(sx, sy, sz));
 
 export interface PortView {
-  update(t: number): void;
+  update(t: number, alert?: boolean): void;
 }
 
 // 探照燈光束的貼圖：沿長邊從燈那頭亮到遠處淡掉（整頁共用一張）
@@ -145,13 +145,16 @@ export function drawPort(g: THREE.Group, port: Port, lit: (apply: (night: number
     const pivot = new THREE.Group();
     pivot.position.set(l.x, l.y, l.z);
     const beam = new THREE.Mesh(beamGeo, beamMat);
+    beam.userData.portLight = true;
     beam.rotation.x = BEAM_DIP;
     pivot.add(beam);
     g.add(markScenery(pivot, 'port'));
     return { pivot, aim: l.aim, phase: i * 1.7 };
   });
+  let nightOn = 0;
   lit((n) => {
     const on = Math.min(1, Math.max(0, (n - 0.3) / 0.4)); // 同場景的 lampOn
+    nightOn = on;
     beamMat.opacity = BEAM_OPACITY * on;
     for (const l of lamps) l.pivot.visible = on > 0.01;
   });
@@ -163,7 +166,10 @@ export function drawPort(g: THREE.Group, port: Port, lit: (apply: (night: number
   });
 
   return {
-    update(t: number) {
+    update(t: number, alert = false) {
+      beamMat.color.set(alert ? '#ff2638' : '#fff3c8');
+      beamMat.opacity = BEAM_OPACITY * (alert ? 1 : nightOn);
+      for (const l of lamps) l.pivot.visible = alert || nightOn > 0.01;
       for (const l of lamps) l.pivot.rotation.y = l.aim + Math.sin(t * 0.35 + l.phase) * BEAM_SWEEP;
     }
   };

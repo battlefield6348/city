@@ -555,3 +555,16 @@ export function disposeSound() {
 export function soundState() {
   return { ctx: bus?.ctx.state ?? null, ambient: ambient?.kind ?? null, voices, muted };
 }
+
+
+/** 海戰低頻砲聲與落水聲，共用靜音及音量匯流；不載入音檔。 */
+export function playSeaCombat(kind: 'cannon' | 'splash') {
+  if (!bus || muted) return;
+  const {ctx,fx,noise} = bus;
+  const t = ctx.currentTime, duration = kind === 'cannon' ? 0.9 : 1.1;
+  const source = ctx.createBufferSource(); source.buffer = noise;
+  const filter = ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = kind === 'cannon' ? 500 : 2200;
+  const gain = ctx.createGain(); gain.gain.setValueAtTime(0.001,t);gain.gain.exponentialRampToValueAtTime(kind === 'cannon' ? 0.65 : 0.3,t+0.02);gain.gain.exponentialRampToValueAtTime(0.001,t+duration);
+  source.connect(filter).connect(gain).connect(fx);source.start(t);source.stop(t+duration);
+  source.onended = () => {source.disconnect();filter.disconnect();gain.disconnect();};
+}

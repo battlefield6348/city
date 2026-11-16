@@ -15,6 +15,7 @@ export const DOCK_GAP = 0.15; // 停著的船離棧板邊多遠
 export const BOAT_REACH = 0.9; // 人離船身這麼近（而且站在碼頭上）按 F 上船；船身離棧板這麼近才能 F 下船
 
 export interface Dock {
+  slot: number; // 多人共用的獨立船號
   kind: BoatKind;
   x: number;
   z: number;
@@ -59,14 +60,20 @@ export function makePier(lay: SeaLayout, rootY: number): Pier {
   // side 跟 lat（沿岸、u 增加）同方向；軍港在 toBase 那邊
   const sideToBase = side.x * lay.lat.x + side.z * lay.lat.z > 0 ? lay.toBase : -lay.toBase;
   const pier: Pier = { root, tip, dir, side, heading, len, halfW, rootY, docks: [], fuel: { x: 0, z: 0 } };
-  const dock = (kind: BoatKind, sign: number, a: number): Dock => {
+  const dock = (slot: number, kind: BoatKind, sign: number, a: number): Dock => {
     const w = BOATS[kind].body.w;
     const p = pierWorld(pier, a, sign * (halfW + DOCK_GAP + w));
-    return { kind, ...p, heading };
+    return { slot, kind, ...p, heading };
   };
   // 郵輪船尾在 len − 9（海岸線外 5 以上，過了淺水區），船頭伸出碼頭外一點
   const cruiser = BOATS.cruiser.body.len;
-  pier.docks = [dock('cruiser', -sideToBase, len - 9 + cruiser), dock('speedboat', sideToBase, len - 2)];
+  pier.docks = [
+    dock(0, 'cruiser', -sideToBase, len - 9 + cruiser),
+    dock(1, 'speedboat', sideToBase, len - 2),
+    dock(2, 'cruiser', -sideToBase, len - 9 + cruiser - 12.5),
+    dock(3, 'speedboat', sideToBase, len - 9),
+    dock(4, 'speedboat', sideToBase, len - 16)
+  ];
   pier.fuel = pierWorld(pier, len - 0.8, sideToBase * (halfW - 0.4));
   return pier;
 }

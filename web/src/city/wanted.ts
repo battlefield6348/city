@@ -1,6 +1,6 @@
 // 通緝等級（S56，純函式）：犯罪加星、警察看不到你一陣子就消；死掉、回俯瞰由場景直接清掉（WANTED_NONE）。
 
-export type Crime = 'gunfire' | 'carjack' | 'resident' | 'player' | 'copHit' | 'police' | 'trespass';
+export type Crime = 'seaAttack' | 'navalCollision' | 'gunfire' | 'carjack' | 'resident' | 'player' | 'copHit' | 'police' | 'trespass';
 export const MAX_STARS = 3;
 // 警察看不到你多久就消星（照現在幾顆星）；看不到的這段時間星星閃
 export const EVADE_SECONDS = [0, 15, 25, 35];
@@ -20,6 +20,8 @@ export const WANTED_NONE: Wanted = { stars: 0, hidden: 0, spotted: false };
 export function commit(w: Wanted, crime: Crime): Wanted {
   const s = w.stars;
   const next = {
+    seaAttack: s + 1,
+    navalCollision: Math.max(2, s + 1),
     gunfire: Math.max(s, 1),
     carjack: Math.max(s, 1),
     resident: s + 1,

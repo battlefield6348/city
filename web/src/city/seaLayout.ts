@@ -9,7 +9,7 @@ export const PORT_GAP = 6; // 外環那段沿岸的盡頭（救生員塔在它�
 export const PORT_LEN = 50; // 軍港沿岸多長（圍籬兩端）
 export const PORT_MIN = 30; // 盡頭外面放不下這麼長就往內挪
 export const PIER_BACK = 3; // 碼頭在沿岸盡頭往內多少（救生員塔在 12，中間留通道）
-export const PIER_LEN = 14; // 碼頭從海岸線往海伸多長
+export const PIER_LEN = 34; // 碼頭從海岸線往海伸多長
 export const PIER_W = 2.4; // 碼頭寬
 
 export interface SeaLayout {

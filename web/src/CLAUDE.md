@@ -48,3 +48,5 @@
 - S130：`guild/` 市政大樓冒險者公會（8-bit 公會大廳，原型 forInterview 改寫進來），由 `views/CityView.vue` 動態載入，見 `guild/CLAUDE.md`。
 
 - 海邊延伸 S138～S140：城市同時呈現 3D／2D 海岸、碼頭與船、軍港與停泊戰艦；本輪修正像素海岸遮擋、船撞軍艦與倒船同步（細節見 city/CLAUDE.md）。
+
+- S142 城市海戰：後甲板艦砲與船上 Z/X 舷砲，海上攻擊與城市通緝共用星數；船隻泊位獨立同步。詳見 city/CLAUDE.md。

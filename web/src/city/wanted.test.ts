@@ -75,3 +75,12 @@ describe('shareStars', () => {
     expect(shareStars(WANTED_NONE, new Map([[7, 1]]), seen).stars).toBe(1);
   });
 });
+
+
+it('海上攻擊與城市共用星數，撞軍方船隻至少兩星並逐次增加', () => {
+  const atSea = commit(WANTED_NONE, 'seaAttack');
+  expect(atSea.stars).toBe(1);
+  expect(commit(atSea, 'navalCollision').stars).toBe(2);
+  expect(commit(commit(atSea, 'navalCollision'), 'seaAttack').stars).toBe(3);
+  expect(commit(WANTED_NONE, 'navalCollision').stars).toBe(2);
+});

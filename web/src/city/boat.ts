@@ -12,6 +12,8 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), h
 export type BoatKind = 'cruiser' | 'speedboat';
 /** 線上同步用索引（`PeerWire.v`）；新種類只往後加。 */
 export const BOAT_KINDS: BoatKind[] = ['cruiser', 'speedboat'];
+/** 每個泊位是獨立船隻；保留舊的 0 郵輪、1 快艇編號。 */
+export const BOAT_FLEET: BoatKind[] = ['cruiser', 'speedboat', 'cruiser', 'speedboat', 'speedboat'];
 
 /** 一種船怎麼開。 */
 export interface BoatHandling {
@@ -27,9 +29,9 @@ export interface BoatHandling {
 }
 
 // 郵輪：極速低、加速慢（到九成約 18 秒，放開油門滑約 20 單位）、轉彎半徑大（全速約 10 單位）、慣性大（側滑收得慢），比 air 還耐打
-export const CRUISER: BoatHandling = { body: { len: 5.3, w: 1.15 }, top: 3.2, accel: 0.4, brake: 0.8, reverse: 1, turnRate: 0.3, turnFull: 1.5, grip: 0.8, hp: VEHICLE_HP.air * 2 };
+export const CRUISER: BoatHandling = { body: { len: 5.3, w: 1.15 }, top: 5, accel: 0.9, brake: 1.5, reverse: 1.7, turnRate: 0.3, turnFull: 1.5, grip: 0.8, hp: VEHICLE_HP.air * 2 };
 // 快艇：極速約郵輪 2.8 倍（約時速 120 公里）、轉彎急、血量同車
-export const SPEEDBOAT: BoatHandling = { body: { len: 0.8, w: 0.42 }, top: 9, accel: 3, brake: 3, reverse: 2.5, turnRate: 1.5, turnFull: 2.5, grip: 3, hp: VEHICLE_HP.car };
+export const SPEEDBOAT: BoatHandling = { body: { len: 0.8, w: 0.42 }, top: 14, accel: 4.5, brake: 5, reverse: 3.5, turnRate: 1.5, turnFull: 2.5, grip: 3, hp: VEHICLE_HP.car };
 export const BOATS: Record<BoatKind, BoatHandling> = { cruiser: CRUISER, speedboat: SPEEDBOAT };
 
 export const COAST_DRAG = 0.04; // 放開油門時除了水阻，每秒再少這麼多（最後真的停得下來）

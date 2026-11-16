@@ -1,3 +1,5 @@
+import { SeaCombat } from './seaCombat';
+import { SHELL_BLAST, SHELL_ELEVATION, type ShellArc } from './shell';
 import { TreeDamage, applyTreeDamage, markTreeInstances } from './treeDamage';
 import { pixelSurfacePoint, rayTerrain } from './pixel/terrainAim';
 import type { PixelScar } from './pixel/scorchPixel';
@@ -52,7 +54,7 @@ import { PuffCloud } from './puffs';
 import { beamHits, blastUnits, DRIVABLE, driveUnit, packArmy, parseArmy, spawnArmy, stepArmy, type Army, type ArmyWire, type UnitKind, type UnitView } from './army';
 import { baseSolids, GUARD_CEILING, GUARD_DAMAGE, GUARD_FIRE, GUARD_RANGE, inBase } from './base';
 import { drawBase } from './baseModel';
-import { keepAboard, portBoatBoxes, portOf, shipFloor } from './port';
+import { inPort, keepAboard, portBoatBoxes, portOf, shipFloor } from './port';
 import { drawPort, type PortView } from './portModel';
 import { addHole, clearHoles, holeCount, patchHoles } from './holes';
 import { disposeBeam, dropKaiju, kaijuTemplate, makeBeam, makeKaiju, placeBeam, setKaijuPose, type KaijuKit, type KaijuRig } from './kaijuModel';
@@ -64,7 +66,7 @@ import { DOOR_DIR, FLOOR_HEIGHT, MODELS, STACKS, doorSide, pickModel, type Kit a
 import { lampPosts, LOT_PAD, ROAD, ROADSIDE, type Building, type CityLayout, type District, type SignalPost } from './layout';
 import { AVATARS, avatarModelUrl, type Avatar } from './avatars';
 import { addCar, carPose, carUnder, createTraffic, LANE_OFFSET, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
-import { CAR_HALF_LEN, CAR_HALF_W, CAR_MODELS, CAR_RADIUS, carBox, carExtent, drive, handlingOf, KILL_SPEED, knock, lean, MOTO, rammed, MOTO_VARIANT, AE86_VARIANT, NSR_VARIANT, isMotorcycle, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, touchesCar, type DriveInput, type DriveState, type Handling, type Pose, type Slide } from './drive';
+import { CAR_HALF_LEN, CAR_HALF_W, CAR_MODELS, CAR_RADIUS, carBox, carExtent, carsOverlap, drive, handlingOf, KILL_SPEED, knock, lean, MOTO, rammed, MOTO_VARIANT, AE86_VARIANT, NSR_VARIANT, isMotorcycle, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, touchesCar, type DriveInput, type DriveState, type Handling, type Pose, type Slide } from './drive';
 import { BIKE_RESPAWN, bikeSpots } from './bikes';
 import { roadTiles, type TileKind } from './roadTiles';
 import { DEFAULT_VEHICLE, SUMMON_COOLDOWN } from './myVehicle';
@@ -83,7 +85,7 @@ import { applyResidents, createResidents, knockDown, packResidents, relayoutResi
 import { makeSmallPlane, smallPlaneKit, stepGear, withGear, type SmallPlane } from './planeModel';
 import { PLANE_BODY, planeSweep, stepPlane, type PlaneInput, type PlaneState } from './plane';
 import { beachY } from './beach';
-import { BOARD_SPEED, BOAT_KINDS, BOAT_RESPAWN, BOAT_RETURN, boatBounds, BOATS, keepAfloat, stepBoat, toBoat, type BoatInput, type BoatKind, type BoatState } from './boat';
+import { BOARD_SPEED, BOAT_FLEET, BOAT_RESPAWN, BOAT_RETURN, boatBounds, BOATS, keepAfloat, stepBoat, toBoat, type BoatInput, type BoatKind, type BoatState } from './boat';
 import { BOAT_FILES, BOAT_URL, bobBuoys, drawPier, fitBoatKit, makeBoatView, placeBoatView, sternOf, Wake, type BoatKit, type BoatView } from './boatModel';
 import { BOAT_REACH, boatToPier, keepOnPier, landingOnPier, makePier, onPier, pierBoxes, pierY, SEA_Y, type Dock, type Pier } from './pier';
 import { seaLayout } from './seaLayout';
@@ -1247,6 +1249,7 @@ export interface CitySceneEvents {
   civic?: () => void; // 市政大樓：俯瞰點大樓、2D 點廣場、走到大門口按 E（S130），CityView 開市政功能選單
   springBoard?: () => void;
   beach: (near: boolean) => void; // 走到沙灘附近（S132，換成海浪環境音），離開給 false
+  seaSound?: (kind: 'cannon' | 'splash') => void;
   firework: (kind: 'launch' | 'boom', dist: number) => void; // 海上煙火升空／炸開（S137），dist 是離自己多遠（CityView 照它延遲、調音量）
   sanctuary: (kind: SiteKind | null) => void; // 走進、開進哪座聖地的平台（S38-6，環境音、收起武器的提示用），離開給 null
   // 死了（開始死亡畫面，S33）給怎麼死的（S36 跳傘摔死另外一種說法）、復活給 null
@@ -1285,7 +1288,7 @@ export interface CitySceneEvents {
 
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
-export type CarHint = 'civic' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | null;
+export type CarHint = 'cannon' | 'gunnery' | 'civic' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -2032,6 +2035,10 @@ export class CityScene {
   private pier: Pier | null = null;
   private pierView: { group: THREE.Group; buoys: THREE.Object3D[] } | null = null;
   private boatKit: BoatKit | null = null;
+  private seaCombat: SeaCombat | null = null;
+  private boatFirstPerson = false;
+  private broadside: { side: number; since: number } | null = null;
+  private navalHitAt = -Infinity;
   private boats: { kind: BoatKind; view: BoatView; state: BoatState; dock: Dock; wreck: number | null; idle: number }[] = [];
   private boating: CityScene['boats'][number] | null = null;
   private dockKey = '';
@@ -2397,7 +2404,7 @@ export class CityScene {
     const ps = this.flying && this.plane?.state;
     if (ps) return { m: 'plane', x: r2(ps.x), z: r2(ps.z), h: r2(ps.heading), j: r2(ps.y - this.groundAt(ps, ps.y)), pi: r2(ps.pitch), ro: r2(ps.roll), a, ws, l: this.highway ? r2(this.groundAt(ps, ps.y)) : undefined }; // 高架底下滑行時別人照 l 畫在底下那層
     const bt = this.boating;
-    if (bt) return { m: 'boat', x: r2(bt.state.x), z: r2(bt.state.z), h: r2(bt.state.heading), v: BOAT_KINDS.indexOf(bt.kind), s: r2(bt.state.speed), a, ws };
+    if (bt) return { m: 'boat', x: r2(bt.state.x), z: r2(bt.state.z), h: r2(bt.state.heading), v: bt.dock.slot, s: r2(bt.state.speed), a, ws };
     const ar = this.armyRide;
     if (ar) {
       // 開軍隊的車（S126）：別人照變身的人廣播的軍隊畫那台，自己當沒人開的乘客（不畫人、不畫名牌）；av 給變身的人
@@ -2480,7 +2487,7 @@ export class CityScene {
       dropModel(this.scene, p.plane.obj);
       p.plane = null;
     }
-    if (p.boat && (state.mode !== 'boat' || p.boat.kind !== BOAT_KINDS[state.variant])) {
+    if (p.boat && (state.mode !== 'boat' || p.boat.kind !== BOAT_FLEET[state.variant])) {
       dropModel(this.scene, p.boat.obj);
       p.boat = null;
     }
@@ -2508,7 +2515,7 @@ export class CityScene {
       // 開船（S139）：不畫人；船模型還沒載好時 boat 是 null，下一則再試
       this.dropPeerRig(p);
       this.dropPeerCar(p);
-      if (!p.boat && this.boatKit) this.scene.add((p.boat = makeBoatView(this.boatKit, BOAT_KINDS[state.variant]!, id)).obj);
+      if (!p.boat && this.boatKit) this.scene.add((p.boat = makeBoatView(this.boatKit, BOAT_FLEET[state.variant]!, id)).obj);
     } else if (state.mode === 'plane') {
       this.dropPeerRig(p);
       this.dropPeerCar(p);
@@ -3429,6 +3436,7 @@ export class CityScene {
   /** 詳細面板、手機開著時暫停行走：移動鍵、Q 都交給面板（方向鍵才能捲面板），按著的鍵當成放開，游標放開才點得到。 */
   setPaused(paused: boolean) {
     this.paused = paused;
+    if (paused) this.broadside = null;
     if (!paused) return;
     this.keys.clear();
     this.stopAiming();
@@ -3440,7 +3448,7 @@ export class CityScene {
   /** 行走中人（開車時是車）的位置；俯瞰、選點、飛行中是 null。 */
   /** 時速表（S54）：自己開車、騎車時的時速（公里，取整數）與是不是在倒車；其他時候 null。 */
   speedometer(): { kmh: number; reverse: boolean } | null {
-    const d = this.driving;
+    const d = this.driving ?? this.boating;
     if (this.mode !== 'walk' || !d || this.flight) return null;
     return { kmh: Math.round(Math.abs(d.state.speed) * METERS_PER_UNIT * 3.6), reverse: d.state.speed < -0.05 };
   }
@@ -3932,6 +3940,8 @@ export class CityScene {
    * 走進去的飛行還沒結束也可以按，直接從半路飛回去；重複按就從目前位置重新飛。
    */
   exitWalk() {
+    this.seaCombat?.stop();
+    this.broadside = null;
     this.leaveGondola();
     this.endKaiju();
     this.endNpc(); // 召喚的人回俯瞰，電腦怪獸收掉（shortcut）
@@ -4114,7 +4124,7 @@ export class CityScene {
       const cleaning = this.cleanHint();
       const rw = this.railWalk;
       const t = rw?.kind === 'train' ? trainsAt(this.activeRail!, this.railClock())[rw.k] : null;
-      hint = this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.boating ? 'boating' : this.nearBoat() ? 'boat' : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.nearCityHall() ? 'civic' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? (this.loungerHere()!.kind === 'lie' ? 'lounge' : 'cafe-seat') : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
+      hint = this.seaCombat?.active ? 'gunnery' : this.seaCombat?.near(this.eye, this.feet()) ? 'cannon' : this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.boating ? 'boating' : this.nearBoat() ? 'boat' : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.nearCityHall() ? 'civic' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? (this.loungerHere()!.kind === 'lie' ? 'lounge' : 'cafe-seat') : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
     }
     if (hint === this.carHint) return;
     this.carHint = hint;
@@ -5499,6 +5509,44 @@ export class CityScene {
 
   // 碼頭與船（S139）：照 seaLayout 放碼頭（沒有沙灘、不是遊玩模式就收掉）；模型載好才畫棧板、放船。
   // 碼頭搬了（城市變大變小）而且沒人在開才把船搬回停靠位置
+  private updateSeaCombat(dt: number) {
+    if (!PLAY) return;
+    if (!this.seaCombat && this.port) {
+      this.seaCombat = new SeaCombat(this.container, arc => this.seaShellHit(arc), kind => this.events.seaSound?.(kind), url => loadMeshes(new GLTFLoader(), url));
+      this.scene.add(this.seaCombat.root);
+    }
+    const combat = this.seaCombat;
+    if (!combat) return;
+    combat.sync(this.port);
+    if (this.mode !== 'walk' || this.dead !== null) combat.stop();
+    const [fw, st] = this.paused ? [0,0] : moveInput(this.keys);
+    combat.step(dt, Math.sign(fw), Math.sign(st), this.paused);
+    combat.warning(this.mode === 'walk' && inPort(this.port, this.eye), this.pixelOn, this.nightShown);
+  }
+
+  private fireCannon() {
+    if (this.seaCombat?.fire()) this.crime('seaAttack');
+  }
+
+  private fireBroadside(side: number, charge: number) {
+    const b = this.boating, combat = this.seaCombat;
+    if (!b || !combat) return;
+    const heading = b.state.heading + side * Math.PI / 2;
+    const from = {x:b.state.x+Math.sin(heading)*(BOATS[b.kind].body.w+0.3),y:SEA_Y+0.6,z:b.state.z+Math.cos(heading)*(BOATS[b.kind].body.w+0.3)};
+    if (combat.fire(from,heading,8+charge*30)) this.crime('seaAttack');
+  }
+
+  private seaShellHit(arc: ShellArc) {
+    const p = arc.to;
+    this.boom(p);
+    this.myBooms.push([p.x,p.y,p.z]);
+    // 只打海上的船，爆風不越過沙灘內緣傷到城市。
+    for (const b of this.boats) if (b.wreck === null && !this.peerBoat(b.dock.slot) && toBoat(p,b.state,BOATS[b.kind].body) < SHELL_BLAST) this.sinkBoat(b,{by:null,how:'rocket'});
+    for (const [id,peer] of this.peers) if (peer.boat && toBoat(p,peer.shown,BOATS[peer.boat.kind].body)<SHELL_BLAST) this.hits.push({to:id,w:'rocket'});
+    for (const [id,peer] of this.fighters()) if (peer.state.mode === 'walk' && this.suburbs && inSea(this.suburbs,peer.shown) && Math.hypot(peer.shown.x-p.x,peer.shown.z-p.z)<SHELL_BLAST) this.hits.push({to:id,w:'rocket'});
+    if (this.mode === 'walk' && this.suburbs && inSea(this.suburbs,this.eye) && Math.hypot(this.eye.x-p.x,this.eye.z-p.z)<SHELL_BLAST) this.takeHit(this.connId ?? -1,'rocket');
+  }
+
   private placePier() {
     if (this.pierView) dropModel(this.scene, this.pierView.group);
     this.pierView = null;
@@ -5516,7 +5564,7 @@ export class CityScene {
     const moved = key !== this.dockKey;
     this.dockKey = key;
     pier.docks.forEach((dock, i) => {
-      let b = this.boats.find((x) => x.kind === dock.kind);
+      let b = this.boats.find((x) => x.dock.slot === dock.slot);
       if (!b) {
         b = { kind: dock.kind, view: makeBoatView(this.boatKit!, dock.kind, i * 2.3), state: this.docked(dock), dock, wreck: null, idle: 0 };
         this.boats.push(b);
@@ -5541,8 +5589,8 @@ export class CityScene {
   }
 
   // 別人在開這一種船（每個人城裡各一艘，別人開走時自己那艘藏起來、不能上）
-  private peerBoat(kind: BoatKind): Peer | null {
-    for (const p of this.peers.values()) if (p.state.mode === 'boat' && BOAT_KINDS[p.state.variant] === kind) return p;
+  private peerBoat(slot: number): Peer | null {
+    for (const p of this.peers.values()) if (p.state.mode === 'boat' && p.state.variant === slot) return p;
     return null;
   }
 
@@ -5554,7 +5602,7 @@ export class CityScene {
     let best: CityScene['boats'][number] | null = null;
     let bestD = BOAT_REACH;
     for (const b of this.boats) {
-      if (b.wreck !== null || Math.abs(b.state.speed) > BOARD_SPEED || this.peerBoat(b.kind)) continue;
+      if (b.wreck !== null || Math.abs(b.state.speed) > BOARD_SPEED || this.peerBoat(b.dock.slot)) continue;
       const d = toBoat(this.eye, b.state, BOATS[b.kind].body);
       if (d < bestD) [best, bestD] = [b, d];
     }
@@ -5594,13 +5642,22 @@ export class CityScene {
     if (!beach || !area) return;
     const h = BOATS[b.kind];
     const others: Pose[] = [];
-    for (const o of this.boats) if (o !== b && o.wreck === null && !this.peerBoat(o.kind)) others.push({ ...o.state, body: BOATS[o.kind].body });
+    for (const o of this.boats) if (o !== b && o.wreck === null && !this.peerBoat(o.dock.slot)) others.push({ ...o.state, body: BOATS[o.kind].body });
     for (const p of this.peers.values()) if (p.boat) others.push({ ...p.shown, body: BOATS[p.boat.kind].body });
     const port = this.suburbs ? portOf(this.suburbs) : null;
-    const boxes = [...(this.pier ? pierBoxes(this.pier) : []), ...(port ? portBoatBoxes(port) : [])];
+    const military = port ? portBoatBoxes(port) : [];
+    const boxes = [...(this.pier ? pierBoxes(this.pier) : []), ...military];
     const env = { boxes, bounds: boatBounds(area, beach), others, afloat: (p: Point, heading: number, body: Body) => keepAfloat(beach, p, heading, body) };
     for (let left = dt; left > 1e-6; left -= BOAT_STEP) {
-      const r = stepBoat(b.state, input, Math.min(left, BOAT_STEP), h, env);
+      const step = Math.min(left, BOAT_STEP);
+      const before = b.state;
+      const r = stepBoat(before, input, step, h, env);
+      if (b === this.boating && r.impact > 0.6 && performance.now() / 1000 - this.navalHitAt > 2) {
+        const trial = { x: before.x + Math.sin(before.heading) * before.speed * step * 2, z: before.z + Math.cos(before.heading) * before.speed * step * 2, heading: before.heading, body: h.body };
+        if (military.some(box => carsOverlap(trial, { x: (box.minX+box.maxX)/2, z: (box.minZ+box.maxZ)/2, heading: 0, body: {w:(box.maxX-box.minX)/2,len:(box.maxZ-box.minZ)/2} }))) {
+          this.navalHitAt = performance.now()/1000; this.crime('navalCollision');
+        }
+      }
       b.state = { x: r.x, z: r.z, heading: r.heading, speed: r.speed, slip: r.slip };
       if (r.impact > 1 && b === this.boating) this.shake = Math.max(this.shake, Math.min(SHAKE * 2, r.impact * CRASH_SHAKE));
     }
@@ -5612,6 +5669,11 @@ export class CityScene {
     const [fw, st] = this.paused ? [0, 0] : moveInput(this.keys);
     this.moveBoat(b, { throttle: Math.sign(fw), steer: -Math.sign(st), sharp: !this.paused && this.keys.has('Space') }, dt);
     this.followHeli({ ...b.state, y: SEA_Y + 0.3 }, dt, BOAT_CAM[b.kind]);
+    if (this.boatFirstPerson) {
+      const s = b.state, yaw = s.heading + this.heliLook.yaw;
+      this.camera.position.set(s.x + Math.sin(s.heading)*BOATS[b.kind].body.len*0.55, SEA_Y + (b.kind === 'cruiser' ? BOAT_TOP.cruiser + 0.2 : 0.65), s.z + Math.cos(s.heading)*BOATS[b.kind].body.len*0.55);
+      this.camera.lookAt(s.x + Math.sin(yaw) * 20, this.camera.position.y - Math.sin(this.heliLook.pitch) * 20, s.z + Math.cos(yaw) * 20);
+    }
   }
 
   /** 船被打爆（S139）：爆炸、燒黑往下沉，BOAT_RESPAWN 秒後碼頭換一艘新的；自己在開就陣亡。 */
@@ -5641,7 +5703,7 @@ export class CityScene {
           [b.wreck, b.idle, b.state] = [null, 0, this.docked(b.dock)];
         }
       }
-      const other = b !== this.boating && this.peerBoat(b.kind);
+      const other = b !== this.boating && this.peerBoat(b.dock.slot);
       b.view.obj.visible = !other && (b.wreck === null || b.wreck > BOAT_RESPAWN - 8); // 沉下去 8 秒後藏起來
       if (other) continue;
       if (b !== this.boating && b.wreck === null) {
@@ -5659,7 +5721,7 @@ export class CityScene {
 
   // 別人不開船了：自己城裡那一種搬到他畫出來的最後位置，照他的速度滑一段
   private takeBoatFrom(p: Peer) {
-    const b = this.boats.find((x) => x.kind === BOAT_KINDS[p.state.variant]);
+    const b = this.boats.find((x) => x.dock.slot === p.state.variant);
     if (!b || b === this.boating || b.wreck !== null) return;
     b.state = { x: p.shown.x, z: p.shown.z, heading: p.shown.heading, speed: p.state.speed, slip: 0 };
     b.idle = 0;
@@ -5858,6 +5920,8 @@ export class CityScene {
 
   // F：開直升機時下機；直升機旁邊上機；其他照舊上下車（頂樓、空中不能上車）
   private pressF() {
+    if (this.seaCombat?.active) { this.seaCombat.stop(); return; }
+    if (this.seaCombat?.near(this.eye, this.feet()) && !this.inVehicle) { this.stopAiming(); this.seaCombat.toggle(); this.keys.clear(); return; }
     if (this.armyRide) return this.leaveArmy();
     if (this.gondolaWalk) return this.gondolaF(); // 車廂內優先處理纜車上下車
     const unit = this.nearArmyUnit();
@@ -6721,7 +6785,7 @@ export class CityScene {
 
   // 能開槍、換槍、換彈匣：能打的時候，或在汽車機車上（被打照舊只看 canFight：車上只怕打得爛車的武器）
   private canShoot() {
-    if (this.racing() || this.kaiju) return false; // 比賽中不能開槍（S88-4）；怪獸用吐息（S126）
+    if (this.seaCombat?.active || this.boating || this.racing() || this.kaiju) return false; // 比賽中不能開槍（S88-4）；怪獸用吐息（S126）
     return this.canFight() || (this.inCar && this.mode === 'walk' && !this.flight && !this.paused && this.dead === null && !this.inSanctuary());
   }
 
@@ -6840,7 +6904,7 @@ export class CityScene {
     if (!this.canShoot() || left <= 0 || this.reloading || now - this.attackAt < WEAPONS[gun].cooldown) return;
     this.attackAt = now;
     if (this.avatar?.pose === 'shoot') this.avatar.actions.shoot.reset().play();
-    this.crime('gunfire'); // 在街上開槍、丟手榴彈就被通緝（S56）
+    this.crime(this.suburbs && inSea(this.suburbs, this.eye) ? 'seaAttack' : 'gunfire'); // 在街上開槍、丟手榴彈就被通緝（S56）
     if (gun === 'grenade') {
       this.throwGrenade(power);
       return this.spend(gun, left);
@@ -6951,7 +7015,7 @@ export class CityScene {
     }
     // 船（S139）：自己城裡的（沒人開、沒沉、沒被別人開走）、別人在開的；船身照朝向的軸對齊外框，高 BOAT_TOP
     const boatHits: { kind: BoatKind; pose: Pose; wreck?: () => void }[] = [];
-    for (const b of this.boats) if (b.wreck === null && b !== this.boating && !this.peerBoat(b.kind)) boatHits.push({ kind: b.kind, pose: b.state, wreck: chew(b, BOATS[b.kind].hp, () => this.sinkBoat(b, { by: null, how: gun })) });
+    for (const b of this.boats) if (b.wreck === null && b !== this.boating && !this.peerBoat(b.dock.slot)) boatHits.push({ kind: b.kind, pose: b.state, wreck: chew(b, BOATS[b.kind].hp, () => this.sinkBoat(b, { by: null, how: gun })) });
     for (const [id, p] of this.peers) if (p.boat) boatHits.push({ kind: p.boat.kind, pose: p.shown, wreck: hitPeer(id, BOATS[p.boat.kind].hp) });
     for (const q of boatHits) {
       const e = carExtent(q.pose.heading, BOATS[q.kind].body);
@@ -7303,7 +7367,7 @@ export class CityScene {
     // 船（S139）：別人在開的打給他；自己城裡的（含自己在開的）直接沉
     const nearBoat = (pose: Pose, kind: BoatKind) => toBoat(at, pose, BOATS[kind].body) < BLAST_RADIUS && at.y < SEA_Y + BOAT_TOP[kind] + BLAST_RADIUS;
     for (const [id, p] of this.peers) if (p.boat && nearBoat(p.shown, p.boat.kind)) hit(id);
-    for (const b of this.boats) if (b.wreck === null && !this.peerBoat(b.kind) && nearBoat(b.state, b.kind)) this.sinkBoat(b, { by: null, how: w });
+    for (const b of this.boats) if (b.wreck === null && !this.peerBoat(b.dock.slot) && nearBoat(b.state, b.kind)) this.sinkBoat(b, { by: null, how: w });
     const ps = this.plane?.state; // 沒人開（或自己開）的小飛機（S40-3）：自己在開的話算自己炸到自己
     if (ps && !this.peerPlane() && hitsHeli(ps.x, ps.y, ps.z)) this.crashPlane({ by: null, how: w }); // 別人在開時自己這台藏著，不算
     if (police) return this.policeHitMe(at);
@@ -7554,7 +7618,7 @@ export class CityScene {
 
   // 手上的槍：換槍時換模型；第一人稱在鏡頭右下角、第三人稱在角色右手附近；開車、死掉、狙擊鏡開著時不畫
   private updateHeld() {
-    const gun = this.weapon === 'punch' || this.kaiju || this.mode !== 'walk' || this.driving || this.inVehicle || this.dead !== null || this.inSanctuary() || this.lying() ? null : this.weapon;
+    const gun = this.weapon === 'punch' || this.seaCombat?.active || this.kaiju || this.mode !== 'walk' || this.driving || this.inVehicle || this.dead !== null || this.inSanctuary() || this.lying() ? null : this.weapon;
     const h = (this.held = swapHeld(this.scene, this.held, gun));
     if (!h) return;
     h.obj.visible = !this.scoped && !this.flight;
@@ -10033,6 +10097,11 @@ export class CityScene {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (this.mode === 'choose' && e.code === 'Escape') this.cancelChoose();
     if (this.mode !== 'walk' || this.paused) return;
+    if (this.boating && (e.code === 'KeyZ' || e.code === 'KeyX')) {
+      if (!e.repeat && !this.broadside) this.broadside = {side:e.code==='KeyZ'?-1:1,since:performance.now()/1000};
+      e.preventDefault(); return;
+    }
+    if (this.seaCombat?.active && e.code === 'Space') { e.preventDefault(); if (!e.repeat) this.fireCannon(); return; }
     // 同步點的繞圈鏡頭（S36）：按任何鍵跳過（Q 照樣回俯瞰）
     if (this.sync && e.code !== 'KeyQ') {
       e.preventDefault();
@@ -10054,6 +10123,8 @@ export class CityScene {
     else if (this.dead !== null) return;
     // 飛行中不切：飛行目的地是起飛時照視角算好的，落地會跳一下
     else if (e.code === 'KeyV' && !this.flight) {
+      if (this.seaCombat?.active) { this.seaCombat.farView = !this.seaCombat.farView; return; }
+      if (this.boating) { this.boatFirstPerson = !this.boatFirstPerson; return; }
       if (this.driving) this.carFirstPerson = !this.carFirstPerson; // 開車時切追車／駕駛座，走路的視角不變
       else this.thirdPerson = !this.thirdPerson;
     }
@@ -10118,6 +10189,10 @@ export class CityScene {
   }
 
   private onKeyUp = (e: KeyboardEvent) => {
+    if (this.broadside && (e.code === 'KeyZ' || e.code === 'KeyX')) {
+      const shot = this.broadside; this.broadside = null;
+      if (this.boating && !this.paused) this.fireBroadside(shot.side, Math.min(1, (performance.now()/1000-shot.since)/1.5));
+    }
     this.keys.delete(e.code);
     if (e.code === 'Tab') this.closeWheel(true);
     if (e.code === 'AltLeft' || e.code === 'AltRight') {
@@ -10184,6 +10259,7 @@ export class CityScene {
 
   // 切到別的視窗時放開的鍵收不到 keyup，全部當成放開，不然會一直走
   private onBlur = () => {
+    this.broadside = null;
     this.keys.clear();
     this.stopAiming();
   };
@@ -10209,7 +10285,7 @@ export class CityScene {
 
   // 自己犯了罪
   private crime(c: Crime) {
-    if (this.mode !== 'walk' || this.anyKaiju()) return; // 變身怪獸不算犯罪（S126 使用者決定）
+    if (this.mode !== 'walk' || (this.anyKaiju() && c !== 'seaAttack' && c !== 'navalCollision')) return; // 變身怪獸不算犯罪（S126 使用者決定）
     this.wanted = commit(this.wanted, c);
     this.emitWanted();
   }
@@ -10222,7 +10298,7 @@ export class CityScene {
 
   private updateWanted(dt: number) {
     // 有人變身怪獸時通緝全部作廢（S126 使用者決定：警察都去打怪獸）
-    if (this.anyKaiju()) {
+    if (this.anyKaiju() && !(this.suburbs && inSea(this.suburbs, this.eye))) {
       if (this.wanted.stars) {
         this.wanted = WANTED_NONE;
         this.emitWanted();
@@ -10275,6 +10351,7 @@ export class CityScene {
   // 被追的人在哪（走路是眼睛、開車是車、在直升機飛機上是機身）；不在城裡或死了是 null
   private policeTarget(): (Point & { onFoot: boolean }) | null {
     if (this.mode !== 'walk' || this.flight || this.dead !== null) return null;
+    if (this.suburbs && inSea(this.suburbs, this.eye)) return null; // 陸上警力不出海；保留共用星數，上岸後接手
     // 聖地園區裡照常追（2026-11-04 使用者要求；S50 原本警察只開到園區門口等，追到一半卡在外面）
     if (this.driving) return { x: this.driving.state.x, z: this.driving.state.z, onFoot: false };
     if (this.aboard) return { x: this.eye.x, z: this.eye.z, onFoot: false };
@@ -11144,6 +11221,7 @@ export class CityScene {
   }
 
   dispose() {
+    this.seaCombat?.dispose();
     this.disposed = true;
     this.blobs.dispose();
     this.clearScars();
@@ -12847,6 +12925,7 @@ export class CityScene {
 
   // 聖地面板開著時滾輪拉近拉遠
   private onRiteWheel = (e: WheelEvent) => {
+    if (this.seaCombat?.active) { e.preventDefault(); this.seaCombat.elevation = THREE.MathUtils.clamp(this.seaCombat.elevation - Math.sign(e.deltaY)*2,SHELL_ELEVATION.min,SHELL_ELEVATION.max); return; }
     if (this.pixelOn) {
       // 2D：滾輪縮放（走路最少 1 倍）
       e.preventDefault();
@@ -12908,6 +12987,7 @@ export class CityScene {
     // 開直升機時左鍵發射火箭（S125 使用者要求）：3D 打準心、2D 打游標
     if (e.button === 0 && this.piloting && this.mode === 'walk' && !this.paused && (this.look.isLocked || this.pixelOn)) return this.heliFire();
     if (e.button === 0 && this.armyRide && this.mode === 'walk' && !this.paused && (this.look.isLocked || this.pixelOn)) return this.armyFire();
+    if (e.button === 0 && this.seaCombat?.active && !this.paused) { this.fireCannon(); return; }
     if (this.kaiju) { // 變身怪獸不用一般武器，左鍵按住噴光束（S126）
       if (e.button === 0 && !this.paused && (this.look.isLocked || this.pixelOn)) this.kaiju.held = true;
       return;
@@ -13264,7 +13344,7 @@ export class CityScene {
   private renderFx(cam: THREE.Camera) {
     // 光束吐息、路面焦坑（S126）也疊在像素城市上面（使用者回報 2D 光束被蓋在下面）
     const kaijuFx: THREE.Object3D[] = [...(this.kaiju ? [this.kaiju.beam] : []), ...[...this.peers.values()].flatMap((p) => (p.beam ? [p.beam] : [])), ...(this.scars ? [this.scars.pit, this.scars.rubble] : []), ...(this.debrisMesh ? [this.debrisMesh] : [])];
-    const fx = [...kaijuFx, ...this.tracers.map((t) => t.line), ...this.grenades.map((g) => g.obj), ...this.rockets.map((r) => r.obj), ...this.booms.map((b) => b.group), ...(this.puffs.size ? [this.puffs.mesh] : []), ...this.bursts.map((b) => b.pts), this.hemi, this.sun];
+    const fx = [...(this.seaCombat ? [this.seaCombat.root] : []), ...kaijuFx, ...this.tracers.map((t) => t.line), ...this.grenades.map((g) => g.obj), ...this.rockets.map((r) => r.obj), ...this.booms.map((b) => b.group), ...(this.puffs.size ? [this.puffs.mesh] : []), ...this.bursts.map((b) => b.pts), this.hemi, this.sun];
     if (fx.length === 2) return;
     for (const o of fx) o.traverse((c) => c.layers.enable(FX_LAYER));
     // renderPixel 已經拿掉霧與天空、關掉自動清除
@@ -13320,7 +13400,7 @@ export class CityScene {
     for (const [id,p] of this.peers) { add(`heli:${id}`,'heli',p.heli?.obj); add(`plane:${id}`,'plane',p.plane?.obj); }
     for (const [id,p] of this.peerPolice) add(`police-heli:${id}`,'heli',p.heli?.obj);
     // 碼頭與船（S139）：碼頭的群組原點在碼頭中間、高度照棧板
-    for (const b of this.boats) add(`boat:${b.kind}`, b.kind, b.view.obj, false, b.wreck !== null);
+    for (const b of this.boats) add(`boat:${b.dock.slot}`, b.kind, b.view.obj, false, b.wreck !== null);
     for (const [id,p] of this.peers) add(`boat:${id}`, p.boat?.kind ?? 'speedboat', p.boat?.obj);
     const pv = this.pierView?.group;
     if (pv && this.pier) list.push({ id: 'pier', kind: 'pier', source: pv, x: pv.position.x, z: pv.position.z, y: this.pixelHeight(pv.position, SEA_Y + 0.45), heading: pv.rotation.y });
@@ -13751,7 +13831,7 @@ export class CityScene {
     if (this.avatar) this.avatar.root.visible = false;
     this.canopy.visible = false;
     // 開飛機時換遠的霧（S40-3）；下機換回走路的。飛行（進出行走）中不管，那段由 enterWalk／exitWalk 自己套
-    const flyView = this.mode === 'walk' && (!!this.flying || !!this.gondolaWalk || (!!this.leisure && insideBox(this.leisure.mountain, this.eye)));
+    const flyView = this.mode === 'walk' && (!!this.flying || !!this.seaCombat?.active || !!this.gondolaWalk || (!!this.leisure && insideBox(this.leisure.mountain, this.eye)));
     if (flyView !== this.flyView && !this.flight) {
       this.flyView = flyView;
       if (this.mode === 'walk') this.applyView(flyView ? FLY_VIEW : WALK_VIEW);
@@ -13761,6 +13841,7 @@ export class CityScene {
     if (this.flight) this.updateFlight(now);
     else if (this.mode === 'walk' && this.kaiju) this.walkKaiju(dt);
     else if (this.mode === 'walk' && this.piloting) this.flyHeli(dt);
+    else if (this.mode === 'walk' && this.seaCombat?.active) { this.seaCombat.view(this.camera); }
     else if (this.mode === 'walk' && this.boating) this.driveBoat(dt);
     else if (this.mode === 'walk' && this.flying) {
       if (!this.paused) this.flyPlane(dt); // 看詳細面板、手機時停在半空（同直升機懸停），不然沒人操作一直飛、撞了人在看面板時陣亡（審查抓到）
@@ -13816,13 +13897,14 @@ export class CityScene {
     this.updateHeli(dt);
     this.updatePlane(dt);
     this.updateBoats(dt);
+    this.updateSeaCombat(dt);
     this.updateCollapses();
     this.updateGrenades(dt);
     this.updateVends();
     this.updateLots();
     this.updateMazu();
     if (this.beachView) this.beachView.update(Date.now() / 1000, this.nightness(), this.seaSunNow());
-    this.portView?.update(Date.now() / 1000);
+    this.portView?.update(Date.now() / 1000, this.mode === 'walk' && !!this.port && inPort(this.port, this.eye));
     if (this.church) flickerCandles(this.church, performance.now() / 1000);
     if (this.doves.length) this.updateDoves();
     this.gondolaModel?.update(Date.now() / 1000);
@@ -13852,7 +13934,7 @@ export class CityScene {
     if (this.covered) {
       // 不畫
     } else if (this.pixelOn && this.pixel) {
-      const follow = this.mode === 'walk' ? { x: this.eye.x, y: this.pixelHeight(this.eye, this.eye.y - EYE_HEIGHT), z: this.eye.z } : this.following ? (this.peers.get(this.following.id)?.shown ?? null) : null;
+      const follow = this.mode === 'walk' ? (this.seaCombat?.focus() ?? { x: this.eye.x, y: this.pixelHeight(this.eye, this.eye.y - EYE_HEIGHT), z: this.eye.z }) : this.following ? (this.peers.get(this.following.id)?.shown ?? null) : null;
       this.pixel.syncScenery(this.suburbs, this.leisure);
       this.pixel.syncTransit(this.railways, this.gondola);
       this.pixel.transit.frame(this.nightShown, follow);

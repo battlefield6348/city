@@ -47,3 +47,5 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 - S140：軍港與軍艦的模型：`public/models/watercraft-kit/`（Kenney Watercraft Kit，CC0：貨櫃、散貨、`ramp`，`Textures/colormap.png`、`License.txt` 原樣複製）、`public/models/pirate-kit/`（Kenney Pirate Kit，CC0：`tower-base`、`tower-watch`）、`nature-kit/` 多 `fence_simpleHigh`、`fence_gate`、`poly-pizza/battleship.glb`（「low poly battleship」by angelo raffaele Catalano，CC-BY 3.0，作者寫在同層 `License.txt`）
 
 - S138～S140 整合：2D 海岸使用像素地面取代 3D 沙灘與海床；航行範圍內都有像素海面。船舶碰撞與倒退同步見 `src/city/CLAUDE.md`。
+
+- S142 海戰第一版：新增 Kenney Pirate Kit CC0 `cannon.glb`，`shell.ts` 彈道與射程限制、`seaCombat.ts` 艦砲模型／HUD／水柱；聲音沿用 Web Audio 合成。
