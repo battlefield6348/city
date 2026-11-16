@@ -25,7 +25,7 @@ import (
 // maxFiles 是每一區最多幾個附件。
 const maxFiles = 20
 
-var fileSections = []string{"work", "notes"}
+var fileSections = []string{"work", "notes", "item"}
 
 // file 是 performance_review_attachments 的一列。
 type file struct {
@@ -154,7 +154,7 @@ func (f files) upload(c *gin.Context) {
 	}
 	section := c.PostForm("section")
 	if !slices.Contains(fileSections, section) {
-		abort(c, http.StatusBadRequest, "附件區只能是 work 或 notes")
+		abort(c, http.StatusBadRequest, "附件區只能是 work、notes 或 item")
 		return
 	}
 	reviewID, status, ok := f.mine(c)
@@ -170,7 +170,11 @@ func (f files) upload(c *gin.Context) {
 		abort(c, http.StatusInternalServerError, "上傳失敗")
 		return
 	}
-	if count >= maxFiles {
+	limit := int64(maxFiles)
+	if section == "item" {
+		limit = maxRows * maxFiles
+	}
+	if count >= limit {
 		abort(c, http.StatusBadRequest, "每一區最多 20 個附件")
 		return
 	}
@@ -188,6 +192,11 @@ func (f files) upload(c *gin.Context) {
 		return
 	}
 	// 鎖住的判斷寫在同一句 SQL：跟管理員按「開始評核」同時發生時不會在評核中多出附件
+	if section == "item" && !attachment.IsPreviewable(contentType) {
+		os.Remove(filepath.Join(f.dir, key))
+		abort(c, http.StatusBadRequest, "工作績效項目只能上傳圖片（PNG、JPEG、GIF、WebP）")
+		return
+	}
 	var saved []file
 	err = f.db.Raw(`INSERT INTO performance_review_attachments (review_id, section, filename, content_type, size, storage_key)
 SELECT id, ?, ?, ?, ?, ? FROM performance_reviews WHERE id = ? AND status IN ('draft', 'submitted')
@@ -243,4 +252,32 @@ RETURNING a.storage_key`, id, reviewID).Scan(&keys).Error
 		}
 	}
 	c.Status(http.StatusNoContent)
+}
+
+// cleanOrphanItems 刪掉這份自評裡已經不在任何工作績效項目 images 內的 item 附件（DB 與檔案一起刪）。
+func (f files) cleanOrphanItems(reviewID int64, items []WorkItem) {
+	keep := []int64{}
+	for _, it := range items {
+		keep = append(keep, it.Images...)
+	}
+	var keys []string
+	q := f.db.Model(&file{}).Where("review_id = ? AND section = 'item'", reviewID)
+	if len(keep) > 0 {
+		q = q.Where("id NOT IN ?", keep)
+	}
+	if err := q.Pluck("storage_key", &keys).Error; err != nil || len(keys) == 0 {
+		return
+	}
+	del := f.db.Where("review_id = ? AND section = 'item'", reviewID)
+	if len(keep) > 0 {
+		del = del.Where("id NOT IN ?", keep)
+	}
+	if err := del.Delete(&file{}).Error; err != nil {
+		return
+	}
+	for _, k := range keys {
+		if attachment.ValidKey(k) {
+			_ = os.Remove(filepath.Join(f.dir, k))
+		}
+	}
 }

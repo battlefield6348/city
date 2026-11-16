@@ -472,7 +472,7 @@ func mergeComments(selfRaw, ratingRaw json.RawMessage, cm Comments) (Ratings, st
 	_ = json.Unmarshal(selfRaw, &self)
 	filled := 0
 	for _, it := range self.Items {
-		if strings.TrimSpace(it.Content) != "" || it.Grade != "" {
+		if strings.TrimSpace(it.Content) != "" || it.Grade != "" || len(it.Images) > 0 {
 			filled++
 		}
 	}

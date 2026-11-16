@@ -102,6 +102,21 @@ async function onSave() {
   if (await save()) message.success('已儲存');
 }
 
+// 工作績效項目上傳、替換、刪除圖片後同步存回後端，不蓋掉畫面上還沒填完的空白列
+async function persistImages() {
+  if (!review.value) return;
+  try {
+    const saved = await saveMyReview(year.value, withoutBlankSelf(form.value));
+    if (saved.year === year.value) {
+      review.value = saved;
+      savedJson.value = JSON.stringify(form.value);
+    }
+  } catch (e) {
+    message.error((e as Error).message);
+    if (e instanceof ApiError && e.status === 409) await load();
+  }
+}
+
 async function onSubmit() {
   if (!(await save())) return;
   saving.value = true;
@@ -162,7 +177,7 @@ async function onConfirm() {
         <n-collapse class="review-guide" :default-expanded-names="['guide']">
           <n-collapse-item title="等級定義" name="guide"><oemi-guide /></n-collapse-item>
         </n-collapse>
-        <score-sheet v-model:self="form" :editable="editable ? 'self' : null" />
+        <score-sheet v-model:self="form" :base="filesBase" :editable="editable ? 'self' : null" :before-upload="save" @persist="persistImages" />
         <review-attachments :base="filesBase" section="work" :editable="editable" :before-upload="save" />
       </section>
 
@@ -175,7 +190,7 @@ async function onConfirm() {
         <section class="rv-section" data-testid="review-result">
           <h3>面談結果</h3>
           <p class="rv-hint">主管：{{ review.reviewer_name ?? '—' }}<template v-if="review.completed_at"> · 面談完成 {{ new Date(review.completed_at).toLocaleDateString('zh-TW') }}</template></p>
-          <score-sheet :self="{ ...form, items: filledItems(form.items) }" :manager="normalizeRatings(review.rating, filledItems(form.items).length)" />
+          <score-sheet :self="{ ...form, items: filledItems(form.items) }" :base="filesBase" :manager="normalizeRatings(review.rating, filledItems(form.items).length)" />
           <review-attachments :base="filesBase" section="work" />
         </section>
         <section class="rv-section">

@@ -67,8 +67,9 @@ func (r Ratings) validate() error {
 
 // WorkItem 是成員自己列的一項工作績效（考核內容寫做了什麼、成果或數據）與自評等級。
 type WorkItem struct {
-	Content string `json:"content"`
-	Grade   string `json:"grade"`
+	Content string  `json:"content"`
+	Grade   string  `json:"grade"`
+	Images  []int64 `json:"images,omitempty"`
 }
 
 // Self 是成員自評（S150 起條列：使用者 2026-11-16 要像考核表一樣一列一項、按 ＋ 新增）。
@@ -97,6 +98,14 @@ func (s Self) validate() error {
 		}
 		if err := checkText(it.Content); err != nil {
 			return err
+		}
+		if len(it.Images) > maxFiles {
+			return errors.New("每項工作績效最多 20 張圖片")
+		}
+		for _, id := range it.Images {
+			if id <= 0 {
+				return errors.New("圖片編號格式不對")
+			}
 		}
 	}
 	for _, list := range [][]string{s.Difficulties, s.DidWell, s.CouldImprove, s.Direction} {
@@ -167,7 +176,7 @@ func toMember(r row) memberView {
 func Register(g *gin.RouterGroup, db *gorm.DB, dir string) {
 	g.GET("/me", listMine(db))
 	g.GET("/me/:year", getMine(db))
-	g.PUT("/me/:year", saveMine(db))
+	g.PUT("/me/:year", saveMine(db, files{db: db, dir: dir}))
 	g.POST("/me/:year/submit", submitMine(db))
 	g.POST("/me/:year/confirm", confirmMine(db))
 	f := files{db: db, dir: dir}
@@ -242,7 +251,7 @@ func getMine(db *gorm.DB) gin.HandlerFunc {
 }
 
 // saveMine 新增或修改自評。新增只能今年、明年；已存在的不管哪一年，主管開始評核前都能改（使用者決定 B）。
-func saveMine(db *gorm.DB) gin.HandlerFunc {
+func saveMine(db *gorm.DB, f files) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		year, ok := parseYear(c)
 		if !ok {
@@ -285,6 +294,7 @@ RETURNING `+returningCols, uid, year, string(self)).Scan(&saved).Error
 			abort(c, http.StatusConflict, "主管已開始評核，自評不能再改")
 			return
 		}
+		f.cleanOrphanItems(saved[0].ID, req.Self.Items)
 		c.JSON(http.StatusOK, toMember(saved[0]))
 	}
 }

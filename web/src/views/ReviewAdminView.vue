@@ -237,7 +237,7 @@ function removeFeedback(i: number) {
               <h3>OEMI 評分</h3>
               <p class="rv-hint">每列對照成員自評填主管評核，主管意見寫具體事例。主管評核與意見在面談完成後成員看得到。</p>
               <n-collapse class="ra-guide"><n-collapse-item title="等級定義" name="guide"><oemi-guide /></n-collapse-item></n-collapse>
-              <score-sheet :self="self" v-model:manager="form.rating" :editable="editable ? 'manager' : null" />
+              <score-sheet :self="self" :base="filesBase" v-model:manager="form.rating" :editable="editable ? 'manager' : null" />
               <review-attachments :base="filesBase" section="work" />
             </section>
 

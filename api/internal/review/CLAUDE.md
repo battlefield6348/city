@@ -10,7 +10,7 @@
   - `POST /me/:year/submit`：`draft`／`submitted` → `submitted`（記 `submitted_at`），之後一樣能改
   - `POST /me/:year/confirm`（S149）：模板第 5 部分「成員回覆確認內容無誤」，只有 `done` 能按（否則 409），記 `member_confirmed_at`，同時把 `confirm.replied` 勾上（使用者 2026-11-16 決定）
   - 成員的回應：`prep`（主管準備）、`interview`（面談紀錄）永遠不給；`rating`、`goals`、`confirm`、`completed_at`、`member_confirmed_at`、`reviewer_name` 只在 `done` 時給（`toMember`，使用者 2026-11-16 決定）
-  - 自評格式（S150 考核表）：`items`（`WorkItem` 工作績效：`content` 考核內容＋`grade` 自評）、`ratings`（核心職能 `skill`／`teamwork`／`initiative`＋`overall`）、`difficulties`／`did_well`／`could_improve`／`direction` 是 `[]string` 條列；工作績效與每個條列最多 20 項（`maxRows`）。S148 舊資料是字串，後端只把 `self` 當 RawMessage 原樣回傳、不解析，相容交給前端 `normalizeSelf`
+  - 自評格式（S150 考核表）：`items`（`WorkItem` 工作績效：`content` 考核內容＋`grade` 自評＋`images` 附圖編號）、`ratings`（核心職能 `skill`／`teamwork`／`initiative`＋`overall`）、`difficulties`／`did_well`／`could_improve`／`direction` 是 `[]string` 條列；工作績效與每個條列最多 20 項（`maxRows`）。S148 舊資料是字串，後端只把 `self` 當 RawMessage 原樣回傳、不解析，相容交給前端 `normalizeSelf`
   - OEMI 評分只收 `O`、`E`、`M`、`I` 或空字串；每個文字欄位最多 `MaxText`（5000）字
 - `admin.go`（S149）：`RegisterAdmin(g, db, dir)` 掛在 `/api/reviews/admin`，`server.go` 外層掛 `auth.Middleware` + `auth.RequireAdmin`（API token 一律 403）
   - `GET ""?year=`：某年度（預設今年）大家的狀態 `{year, items}`；列成員與管理員，不含檢視者、已移除、自己，停用的只在那一年有寫過才列；`status` 是 null＝還沒寫；`self_overall`／`manager_overall` 是整體評分（草稿的 `self_overall` 一律空字串）
@@ -21,7 +21,7 @@
 - S152 績效評核 token（使用者 2026-11-16，推翻 S148「績效不給 AI」）：`server.go` 的 `/reviews/admin` 改掛 `auth.RequireReviewAdmin`（網頁管理員或管理員建的績效評核 token）。token 能 GET 列表、整份、附件；**改等級的 `PUT /manager` 與 `start`／`return`／`complete`／`reopen` 掛 `auth.SessionOnly`**（評分人工打）
   - `PATCH /:userId/:year/notes`（`saveNotes`）：網頁與 token 都能用，只改文字：`prep`、`interview`、`goals` 帶了就整塊換、`comments`（`Comments`，各鍵是指標，帶了才改）只寫 `Rating.Evidence`、等級保留（`mergeComments`）；`comments.items` 照成員有內容或等級的工作績效順序，不能比它多（trim 後算，跟前端 `filledItems` 一致）。條件同 `saveManager`（`reviewing` 而且 `reviewer_id` 是自己，403／409），在交易裡 `SELECT … FOR UPDATE` 判斷；交易內已回應錯誤時回 `errNotesRejected` 讓交易回滾
   - `notes_test.go`：成員不能建績效 token、一般 token 403、績效 token 打其他 API 403、草稿與自己的 403、token 不能開始評核或 `PUT /manager`、評核前 409、唯讀與非主管 403、只改文字等級保留、沒帶的不動、完成後 409、主人降成成員後失效；`TestReviewsTokenOnlyReviewAdmin` 遍歷 `e.R.Routes()`，績效 token 打 `/api/reviews/admin` 以外每條要登入的路由都要 403
-- `attachments.go`（S151）：績效附件，`files{db, dir}`（`dir` 是 `ATTACHMENTS_DIR`，跟工單附件同目錄；`Register`／`RegisterAdmin` 的第三個參數）。表 `performance_review_attachments`（`review_id` 刪自評時 cascade、`section` 只能 `work`／`notes`）
+- `attachments.go`（S151）：績效附件，`files{db, dir}`（`dir` 是 `ATTACHMENTS_DIR`，跟工單附件同目錄；`Register`／`RegisterAdmin` 的第三個參數）。表 `performance_review_attachments`（`review_id` 刪自評時 cascade、`section` 為 `work`／`notes`／`item`，其中 `item` 是工作績效各列附圖、限可預覽圖片，存自評時 `cleanOrphanItems` 會清掉已不在 `items[*].images` 的 `item` 附件）
   - 成員 `GET/POST /me/:year/attachments`、`GET/DELETE /me/:year/attachments/:id`：只查自己那份的 `review_id`；沒自評 404（前端第一次上傳前先存草稿）；每區最多 `maxFiles`（20）個
   - 管理員 `GET /:userId/:year/attachments`、`…/:id`：過 `target`（不能看自己），草稿 403；不能上傳、刪除（使用者 2026-11-16：權限照自評）
   - 上傳、下載標頭共用 `attachment.ReadUpload`／`Store`／`Serve`／`IsPreviewable`／`ValidKey`；附件 JSON 沒有 `url`，前端照 API 前綴自己組下載路徑

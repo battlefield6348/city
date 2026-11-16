@@ -29,6 +29,7 @@ var all = []*gormigrate.Migration{
 	createPerformanceReviews,
 	createPerformanceReviewAttachments,
 	addAPITokenReviews,
+	allowReviewItemAttachments,
 }
 
 // Run 套用尚未執行的 migration。

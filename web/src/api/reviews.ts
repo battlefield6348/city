@@ -9,7 +9,7 @@ export type RatingKey = 'skill' | 'teamwork' | 'initiative' | 'overall';
 /** items 只有主管評分用，跟成員的工作績效項目照順序一一對應；evidence 在主管那邊是「主管意見」。 */
 export type Ratings = Record<RatingKey, Rating> & { items?: Rating[] };
 /** 成員列的一項工作績效：考核內容寫做了什麼、成果或數據，後面自評。 */
-export interface WorkItem { content: string; grade: OemiGrade }
+export interface WorkItem { content: string; grade: OemiGrade; images?: number[] }
 /** 成員自評（S150 起條列）：工作績效每項自評、核心職能與整體自評在 ratings，其餘四項是不評分的條列。 */
 export interface ReviewSelf {
   title: string; period: string; items: WorkItem[];
@@ -60,7 +60,7 @@ export const reviewAction = (userId: number, year: number, action: ReviewAction)
 
 // S151 績效附件：「一、工作績效」（work）與「三、困難、自評與發展方向」（notes）各一區。
 // 成員在 draft／submitted 時能上傳、刪除；管理員只能看（草稿看不到）。下載要帶 token，走 apiBlob。
-export type AttachmentSection = 'work' | 'notes';
+export type AttachmentSection = 'work' | 'notes' | 'item';
 export interface ReviewAttachment {
   id: number; section: AttachmentSection; filename: string; content_type: string; size: number; created_at: string;
   /** png、jpeg、gif、webp：下載路徑加 ?inline=1 可在頁面上顯示 */

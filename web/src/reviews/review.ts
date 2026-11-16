@@ -87,7 +87,10 @@ function toList(v: unknown): string[] {
 export function normalizeSelf(self: Record<string, unknown> | Partial<ReviewSelf> | null | undefined, year: number): ReviewSelf {
   const raw = (self ?? {}) as Record<string, unknown>;
   const base = emptySelf(year);
-  let items = Array.isArray(raw.items) ? (raw.items as Partial<WorkItem>[]).map(it => ({ content: it.content ?? '', grade: it.grade ?? '' })) : [];
+  let items = Array.isArray(raw.items) ? (raw.items as Partial<WorkItem>[]).map(it => {
+    const images = Array.isArray(it.images) ? it.images.map(Number).filter(n => Number.isInteger(n) && n > 0) : [];
+    return images.length ? { content: it.content ?? '', grade: it.grade ?? '', images } : { content: it.content ?? '', grade: it.grade ?? '' };
+  }) : [];
   if (!items.length) items = toList(raw.achievements).map(content => ({ content, grade: '' as OemiGrade }));
   const lists = Object.fromEntries(NOTE_LISTS.map(n => {
     const l = toList(raw[n.key]);
@@ -104,7 +107,7 @@ export function normalizeSelf(self: Record<string, unknown> | Partial<ReviewSelf
 
 /** 有寫內容或選了等級的工作績效（唯讀顯示、主管評核用，不留表單那列空白）。 */
 export function filledItems(items: WorkItem[]): WorkItem[] {
-  return items.filter(it => it.content.trim() || it.grade);
+  return items.filter(it => it.content.trim() || it.grade || (it.images?.length ?? 0) > 0);
 }
 
 /** 存檔前拿掉空白的工作績效（內容與等級都空）與空白條列，資料庫裡不留空列。 */

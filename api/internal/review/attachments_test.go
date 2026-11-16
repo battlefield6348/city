@@ -108,4 +108,21 @@ func TestAttachments(t *testing.T) {
 	a.expect(t, "DELETE", one, a.ann, nil, http.StatusNoContent)
 	a.expect(t, "GET", one, a.ann, nil, http.StatusNotFound)
 	a.expect(t, "DELETE", one, a.ann, nil, http.StatusNotFound)
+
+	// 工作績效項目圖片（section=item）：只收圖片，刪項目存檔時一併清理孤兒圖片
+	if w := uploadFile(e, mine, a.ann, "item", "bad.txt", []byte("not-an-image")); w.Code != http.StatusBadRequest {
+		t.Fatalf("item 上傳非圖片應回 400，實際 %d", w.Code)
+	}
+	w = uploadFile(e, mine, a.ann, "item", "item.png", pngBytes)
+	var itemImg fileView
+	testutil.Decode(t, w, &itemImg)
+	if w.Code != http.StatusCreated || itemImg.Section != "item" || !itemImg.Previewable {
+		t.Fatalf("item 上傳圖片應回 201，實際 %d: %s", w.Code, w.Body)
+	}
+	itemPath := fmt.Sprintf("%s/%d", mine, itemImg.ID)
+	a.expect(t, "PUT", path(a.year), a.ann, map[string]any{"self": map[string]any{"items": []map[string]any{{"content": "成果", "grade": "E", "images": []int64{itemImg.ID}}}}}, http.StatusOK)
+	a.expect(t, "GET", itemPath, a.ann, nil, http.StatusOK)
+	// 刪掉該項目再存檔，圖片也跟著刪掉
+	a.expect(t, "PUT", path(a.year), a.ann, selfBody("M"), http.StatusOK)
+	a.expect(t, "GET", itemPath, a.ann, nil, http.StatusNotFound)
 }

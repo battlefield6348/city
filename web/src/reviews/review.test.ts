@@ -60,4 +60,9 @@ describe('補齊自評欄位', () => {
     expect(s.did_well).toEqual(['a']);
     expect(s.difficulties).toEqual([]);
   });
+
+  it('工作績效項目的圖片編號保留，只有圖片的項目也不當成空白列刪掉', () => {
+    const s = withoutBlankSelf(normalizeSelf({ items: [{ content: '', grade: '', images: [3, 5] }, { content: '', grade: '' }] } as never, 2026));
+    expect(s.items).toEqual([{ content: '', grade: '', images: [3, 5] }]);
+  });
 });
