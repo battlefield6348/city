@@ -236,7 +236,8 @@ export function stepTraffic(tr: Traffic, dt: number, t: number, obstacles: Obsta
   // next 的起點塞住（紅燈、路口有車這種會自己解開的不算）：等超過 REROUTE_SECONDS 改挑別條。
   // waiting 是車已經停在等的位置上，開過來的途中不計時
   // 路口轉哪條照車的編號、從哪條來、時段算（S141）：每台電腦算出一樣的，主機的車流不用頻繁校正（原本抽共用亂數，抽的順序各台不同、路口各轉各的）
-  const pick = (c: Car, skip?: number) => pickNext(tr, c.lane, avoid.lanes, skip, turnRoll(c.id ?? 0, c.lane, t));
+  // 改道時 skip 也進雜湊：不然同一時段 roll 固定，兩條塞住的路會來回挑、挑不到通的那條（審查抓到）
+  const pick = (c: Car, skip?: number) => pickNext(tr, c.lane, avoid.lanes, skip, turnRoll(c.id ?? 0, c.lane + (skip === undefined ? 0 : (skip + 1) * 65536), t));
   const jammed = (c: Car, i: number, waiting: boolean) => {
     if (free(c.next!, i)) return (c.waited = 0), false;
     if (!waiting) return true;

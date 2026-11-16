@@ -13717,7 +13717,7 @@ export class CityScene {
       if (v.kind === 'heli') heli(v.obj);
       else if (v.kind === 'jet') lifted(v.obj, 1.5, JET_LENGTH);
     }
-    for (const t of this.trains) for (const c of t) lifted(c.g, TRAIN_WALL * 2, TRAIN_CAR);
+    for (const t of [...this.trains, ...this.branchTrains]) for (const c of t) lifted(c.g, TRAIN_WALL * 2, TRAIN_CAR);
     for (let i = 0, c; (c = this.gondolaModel?.cabin(i)); i++) lifted(c, CABIN.halfW * 2, CABIN.halfL * 2);
     this.blobs.set(list, this.nightShown);
   }
