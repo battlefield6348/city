@@ -60,6 +60,7 @@ export interface NpcKaiju {
 
 // 線上格式：欄位縮短（每秒約 10 則 × 每個人）
 export interface PeerWire {
+  sm?: import('./seaEncounter').SeaPacket;
   rest?: RestPose;
   kj?: number; // 變身怪獸剩幾秒（S126，只有走路時送）
   kb?: [number, number, number]; // 噴光束時的終點
@@ -167,7 +168,7 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     pitch: d.m === 'plane' && finite(d.pi) ? Math.min(Math.max(d.pi, -MAX_TILT), MAX_TILT) : 0,
     roll: d.m === 'plane' && finite(d.ro) ? Math.min(Math.max(d.ro, -MAX_TILT), MAX_TILT) : 0,
     rite: d.m === 'walk' ? parseRite(d.rt) : null,
-    stars: d.m !== 'walk' && int(d.ws, 0, MAX_STARS) ? d.ws : 0
+    stars: int(d.ws, 0, MAX_STARS) ? d.ws : 0
   };
 }
 

@@ -568,3 +568,17 @@ export function playSeaCombat(kind: 'cannon' | 'splash') {
   source.connect(filter).connect(gain).connect(fx);source.start(t);source.stop(t+duration);
   source.onended = () => {source.disconnect();filter.disconnect();gain.disconnect();};
 }
+
+
+let monsterRoar:Promise<AudioBuffer>|null=null;
+/** 海怪預警由振盪器合成警報；浮出時用 CC0 吼叫，利維坦降音高。 */
+export function playSeaMonster(kind:'warning'|'roar',monster:'kraken'|'leviathan') {
+  const b=bus;if(!b||muted)return;
+  const {ctx,fx}=b;
+  if(kind==='warning'){
+    for(let i=0;i<6;i++){const t=ctx.currentTime+i*0.32,osc=ctx.createOscillator(),gain=ctx.createGain();osc.type='sine';osc.frequency.setValueAtTime(i%2?660:440,t);gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(0.12,t+0.03);gain.gain.linearRampToValueAtTime(0,t+0.27);osc.connect(gain).connect(fx);osc.start(t);osc.stop(t+0.3);osc.onended=()=>{osc.disconnect();gain.disconnect();};}
+    return;
+  }
+  monsterRoar??=fetch(import.meta.env.BASE_URL+'sounds/sea/monster-roar.webm').then(r=>{if(!r.ok)throw Error('海怪聲音載入失敗');return r.arrayBuffer();}).then(data=>ctx.decodeAudioData(data));
+  void monsterRoar.then(buffer=>{if(bus!==b||muted)return;const source=ctx.createBufferSource(),gain=ctx.createGain();source.buffer=buffer;source.playbackRate.value=monster==='leviathan'?0.72:0.9;gain.gain.value=0.45;source.connect(gain).connect(fx);source.start();source.onended=()=>{source.disconnect();gain.disconnect();};}).catch(()=>{monsterRoar=null;});
+}

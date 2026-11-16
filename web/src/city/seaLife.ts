@@ -1,0 +1,178 @@
+// 海軍／海怪場景層。車流主機掌管 NPC；各分頁只送召喚、命中請求並畫同一份快照。
+import * as THREE from 'three';
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import type { Beach } from './beach';
+import { BOATS, boatBounds, keepAfloat, stepBoat } from './boat';
+import { portBoatBoxes, type Port } from './port';
+import type { Pose } from './drive';
+import type { Box, Point } from './walk';
+import { SEA_Y } from './pier';
+import { damageSeaMonster, keepSea, limbAt, navyFor, parseSeaPacket, SEA_MONSTER_NAMES, seaAppearances, spawnSeaMonster, stepSeaMonster, type NavyBoat, type SeaEvent, type SeaHit, type SeaMonster, type SeaMonsterKind, type SeaPacket, type SeaTarget } from './seaEncounter';
+
+type ModelKind=SeaMonsterKind|'tentacle'|'navy'|'heli';
+type ModelView={root:THREE.Group;mixers:THREE.AnimationMixer[]};
+export class SeaLife {
+  readonly root=new THREE.Group();
+  private templates=new Map<ModelKind,GLTF>();
+  private monster:SeaMonster|null=null;
+  private navy:NavyBoat[]=[];
+  private events:SeaEvent[]=[];
+  private remote=new Map<number,SeaPacket>();
+  private seenRequest=new Map<number,number>();
+  private seenHit=new Map<number,number>();
+  private processed:[number,number,number][]=[];
+  private navyRespawn=new Map<number,number>();
+  private hits:SeaHit[]=[];
+  private requestData:[number,SeaMonsterKind]|undefined;
+  private sequence=0;
+  private eventSequence=0;
+  private naturalDay=-1;
+  private naturalSeen=new Set<number>();
+  private isHost=false;
+  private authority:number|null=null;
+  private owner=0;
+  private lastTick=performance.now();
+  private disposed=false;
+  private seenEvents=new Set<number>();
+  private model:ModelView|null=null;
+  private modelKind:SeaMonsterKind|null=null;
+  private tentacles:ModelView[]=[];
+  private navyViews=new Map<number,ModelView>();
+  private shotViews=new Map<number,THREE.Mesh>();
+  private pulseViews=new Map<number,THREE.Mesh>();
+  private shadow=new THREE.Mesh(new THREE.CircleGeometry(6,32).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:'#061d33',transparent:true,opacity:0.5,depthWrite:false,side:THREE.DoubleSide}));
+  private bubbles=new THREE.Group();
+  private bubbleGeo=new THREE.SphereGeometry(0.13,6,4);
+  private bubbleMat=new THREE.MeshBasicMaterial({color:'#b8ecfa',transparent:true,opacity:0.7,depthWrite:false});
+  private lastNotice='';
+  private hud=document.createElement('div');
+  constructor(container:HTMLElement,private action:(event:SeaEvent)=>void,private defeated:(name:string,killer:number|null)=>void,private sound:(kind:'cannon'|'splash')=>void,private notice:(kind:'warning'|'roar',monster:SeaMonsterKind)=>void){
+    this.shadow.position.y=SEA_Y+0.03;this.root.add(this.shadow,this.bubbles);this.shadow.visible=false;for(let i=0;i<8;i++)this.bubbles.add(new THREE.Mesh(this.bubbleGeo,this.bubbleMat));
+    this.hud.dataset.testid='sea-life-hud';this.hud.style.cssText='display:none;position:absolute;top:112px;left:50%;transform:translateX(-50%);z-index:3;pointer-events:none;color:white;background:#102536e8;border:1px solid #77bac5;border-radius:8px;padding:10px 20px;text-align:center;font-size:15px;white-space:pre-line';container.append(this.hud);
+    const loader=new GLTFLoader();
+    for(const kind of ['kraken','leviathan','tentacle','navy','heli'] as const){
+      const file=kind==='heli'?'models/poly-pizza/helicopter.glb':`models/sea-monsters/${kind}.glb`;
+      void loader.loadAsync(import.meta.env.BASE_URL+file).then(g=>{if(this.disposed){this.disposeTemplate(g);return;}this.templates.set(kind,g);}).catch(e=>console.error(`海上模型 ${kind} 載入失敗`,e));
+    }
+  }
+  get warning(){return this.monster?.phase==='warning';}
+  setAuthority(id:number|null){this.authority=id;}
+  receive(id:number,raw:unknown){const p=parseSeaPacket(raw);if(p)this.remote.set(id,p);}
+  forget(id:number){this.remote.delete(id);this.seenRequest.delete(id);this.seenHit.delete(id);}
+  request(kind?:SeaMonsterKind){this.requestData=[++this.sequence,kind??(this.requestData?.[1]==='kraken'?'leviathan':'kraken')];}
+  hit(p:Point,damage:number,radius:number){this.hits.push({...p,seq:++this.sequence,damage:Math.min(300,Math.max(0,damage)),radius:Math.min(6,Math.max(0,radius)),monster:this.monster?.id??null});this.hits=this.hits.slice(-8);}
+  colliders(){return this.navy.filter(n=>!n.air).map(n=>({...n,body:{len:1.8,w:0.65}}));}
+  wire():SeaPacket{return {v:1,request:this.requestData,hits:this.hits,host:this.isHost,...(this.isHost?{monster:this.monster,navy:this.navy,events:this.events,natural:{day:this.naturalDay,used:[...this.naturalSeen]},respawns:[...this.navyRespawn],processed:[...new Set([...this.seenRequest.keys(),...this.seenHit.keys()])].map(id=>[id,this.seenRequest.get(id)??-1,this.seenHit.get(id)??-1] as [number,number,number])}:{})};}
+  private event(kind:SeaEvent['kind'],p:Point,owner=-1,from:Point=p,delay=0,monster?:SeaMonsterKind){this.events.push({...p,id:Date.now()*100+(++this.eventSequence%100),kind,owner,fromX:from.x,fromZ:from.z,fromY:SEA_Y+((from as {air?:boolean}).air?9:1),at:Date.now()/1000+delay,monster});this.events=this.events.slice(-16);}
+  private process(owner:number,p:SeaPacket,b:Beach,anchor:Point){
+    if(p.request&&p.request[0]>(this.seenRequest.get(owner)??-1)){
+      this.seenRequest.set(owner,p.request[0]);this.monster=spawnSeaMonster(p.request[1],Date.now(),anchor,b);this.sound('splash');
+    }
+    const last=this.seenHit.get(owner)??-1;
+    for(const hit of p.hits.filter(h=>h.seq>last).sort((a,b)=>a.seq-b.seq)){
+      this.seenHit.set(owner,hit.seq);
+      if(this.monster){const old=this.monster;this.monster=damageSeaMonster(old,hit,owner);if(old.hp>0&&this.monster.hp===0)this.event('defeat',this.monster,owner,this.monster,0,this.monster.kind);}
+      this.navy=this.navy.filter(n=>{if(Math.abs((hit.y??SEA_Y)-(SEA_Y+(n.air?9:1)))<hit.radius+2.5&&Math.hypot(n.x-hit.x,n.z-hit.z)<hit.radius+2.5){n.hp=Math.max(0,n.hp-hit.damage);if(n.hp===0){this.event('wave',n,-1);this.navyRespawn.set(n.id,Date.now()/1000+20);return false;}}return true;});
+    }
+  }
+  tick(dt:number,host:boolean,owner:number,targets:SeaTarget[],b:Beach,area:Box,port:Port|null,day:number,minute:number,playing:boolean,pixel:boolean,piers:Box[],ships:Pose[]){
+    const nowTick=performance.now();dt=Math.min(1,Math.max(0,(nowTick-this.lastTick)/1000));this.lastTick=nowTick;
+    const remoteHost=this.authority===null?undefined:this.remote.get(this.authority);
+    if(!host&&remoteHost){this.monster=remoteHost.monster??null;this.navy=remoteHost.navy??[];this.events=remoteHost.events??[];this.processed=remoteHost.processed??[];this.navyRespawn=new Map(remoteHost.respawns??[]);if(remoteHost.natural){this.naturalDay=remoteHost.natural.day;this.naturalSeen=new Set(remoteHost.natural.used);}}
+    // 主機換人時沿用最近的同步狀態，不重新刷怪或回血。
+    if(host&&!this.isHost&&remoteHost){this.monster=remoteHost.monster??this.monster;this.navy=(remoteHost.navy??this.navy).map(n=>({...n}));}
+    if(host&&!this.isHost)for(const[id,q,h]of this.processed){this.seenRequest.set(id,q);this.seenHit.set(id,h);}
+    this.isHost=host;this.owner=owner;
+    if(host){
+      const local=targets.find(t=>t.id===owner);const anchor=local??targets.find(t=>t.atSea)??port?.ship??{x:0,z:0};
+      this.process(owner,{v:1,request:this.requestData,hits:this.hits},b,anchor);
+      for(const [id,p]of this.remote)this.process(id,p,b,targets.find(t=>t.id===id)??anchor);
+      if(day!==this.naturalDay){this.naturalDay=day;this.naturalSeen.clear();}
+      if(!this.monster&&targets.some(t=>t.atSea))for(const slot of seaAppearances(day))if(!this.naturalSeen.has(slot)&&minute>=slot&&minute<slot+15){this.naturalSeen.add(slot);this.monster=spawnSeaMonster(slot%2?'kraken':'leviathan',Date.now(),anchor,b);break;}
+      if(this.monster){const result=stepSeaMonster(this.monster,dt,targets,b);this.monster=result.monster;for(const e of result.actions)this.event(e.kind,e,e.owner,this.monster??e,e.kind==='shell'?1.5:0);}
+      for(let left=dt;left>0.00001;left-=0.05)this.stepNavy(Math.min(left,0.05),targets,b,area,port,piers,ships);
+      this.events=this.events.filter(e=>Date.now()/1000-e.at<5);
+      for(const[id,until]of this.navyRespawn)if(until<=Date.now()/1000)this.navyRespawn.delete(id);
+    }
+    this.consumeEvents();
+    this.render(dt,playing,pixel);
+  }
+  private stepNavy(dt:number,targets:SeaTarget[],b:Beach,area:Box,port:Port|null,piers:Box[],ships:Pose[]){
+    this.navy=this.navy.filter(n=>targets.some(t=>t.id===n.owner&&t.stars>0&&(n.air?t.stars>=3:n.id%10<navyFor(t.stars).boats)));
+    for(const t of targets.filter(t=>t.atSea&&t.stars>0)){
+      const force=navyFor(t.stars);const wanted=force.boats+force.heli;
+      for(let i=0;i<wanted;i++){
+        const id=t.id*10+i;
+        if(this.navy.some(n=>n.id===id)||(this.navyRespawn.get(id)??0)>Date.now()/1000)continue;
+        if(this.navy.length>=16)break;
+        const angle=i*Math.PI*2/3;const p=keepSea(b,{x:t.x+Math.sin(angle)*28,z:t.z+Math.cos(angle)*28},8);
+        this.navy.push({...p,id,owner:t.id,heading:Math.atan2(t.x-p.x,t.z-p.z),hp:i===3?250:400,air:i===3,cooldown:3+i});
+      }
+    }
+    for(const n of this.navy){
+      const t=targets.find(t=>t.id===n.owner);if(!t)continue;
+      const goal=keepSea(b,t,8),dx=goal.x-n.x,dz=goal.z-n.z,d=Math.hypot(dx,dz)||1,desired=Math.atan2(dx,dz),turn=Math.atan2(Math.sin(desired-n.heading),Math.cos(desired-n.heading));
+      if(n.air){const speed=Math.min(11*dt,Math.max(0,d-14));n.x+=dx/d*speed;n.z+=dz/d*speed;n.heading=desired;}
+      else{
+        const handling={...BOATS.speedboat,top:8,accel:3,body:{len:1.8,w:0.65}};
+        const others=[...ships,...this.navy.filter(o=>o!==n&&!o.air).map(o=>({...o,body:handling.body}))];
+        const state=stepBoat({...n,speed:d>15?6:1,slip:0},{throttle:d>15?1:0,steer:Math.max(-1,Math.min(1,turn*2))},dt,handling,{boxes:[...piers,...(port?portBoatBoxes(port):[])],bounds:boatBounds(area,b),others,afloat:(p,h,body)=>keepAfloat(b,p,h,body)});
+        Object.assign(n,{x:state.x,z:state.z,heading:state.heading});
+      }
+      // 玩家上岸後只在岸外等待；星數保留給陸警，不向陸地開砲。
+      n.cooldown-=dt;
+      if(t.atSea&&d<45&&n.cooldown<=0){n.cooldown=n.air?4:5;this.event('shell',t,t.id,n,1.6);}
+    }
+  }
+  private consumeEvents(){
+    const now=Date.now()/1000;
+    for(const e of this.events){if(e.at>now||this.seenEvents.has(e.id))continue;this.seenEvents.add(e.id);if(this.seenEvents.size>200)this.seenEvents.delete(this.seenEvents.values().next().value!);
+      if(e.kind!=='defeat'&&now-e.at>2)continue;
+      if(e.kind==='defeat')this.defeated(SEA_MONSTER_NAMES[e.monster??'kraken'],e.owner<0?null:e.owner);
+      else this.action(e);
+      if(e.kind==='shell'||e.kind==='wave'||e.kind==='sink')this.sound('splash');
+    }
+  }
+  ray(origin:{x:number;y:number;z:number},dir:{x:number;y:number;z:number},range:number):number|null{
+    const centers=[...this.navy.map(n=>({x:n.x,z:n.z,y:SEA_Y+(n.air?9:1),r:2})),...(this.monster&&this.monster.phase==='surface'?[{x:this.monster.x,z:this.monster.z,y:SEA_Y+2,r:5},...this.monster.limbs.flatMap((hp,i)=>hp>0?[{...limbAt(this.monster!,i),y:SEA_Y+2,r:2}]:[])]:[])];
+    let best=range;
+    for(const c of centers){const dx=c.x-origin.x,dy=c.y-origin.y,dz=c.z-origin.z,t=dx*dir.x+dy*dir.y+dz*dir.z;const q=dx*dx+dy*dy+dz*dz-t*t;if(t>0&&q<c.r*c.r)best=Math.min(best,Math.max(0,t-Math.sqrt(c.r*c.r-q)));}
+    return best<range?best:null;
+  }
+  private modelFor(kind:ModelKind,length:number):ModelView|null{
+    const template=this.templates.get(kind);if(!template)return null;
+    const object=clone(template.scene);object.updateMatrixWorld(true);
+    const root=new THREE.Group();root.add(object);
+    if(kind==='tentacle'){const box=new THREE.Box3().setFromObject(root),s=box.getSize(new THREE.Vector3());if(s.z>s.y)object.rotation.x-=Math.PI/2;}
+    root.updateMatrixWorld(true);const box=new THREE.Box3().setFromObject(root),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3());object.position.sub(center);root.scale.setScalar(length/Math.max(size.x,size.y,size.z));
+    const mixers:THREE.AnimationMixer[]=[];
+    if(template.animations.length){const mixer=new THREE.AnimationMixer(object);mixer.clipAction(template.animations.find(a=>a.name.includes('Idle'))??template.animations[0]!).play();mixers.push(mixer);}
+    this.root.add(root);return{root,mixers};
+  }
+  private dropModel(v:ModelView){v.root.removeFromParent();v.mixers.forEach(m=>m.stopAllAction());v.root.traverse(o=>{if(o instanceof THREE.SkinnedMesh)o.skeleton.dispose();});}
+  private render(dt:number,playing:boolean,pixel:boolean){
+    this.root.visible=playing;const m=this.monster;
+    const notice=m?`${m.id}:${m.phase}`:'';if(playing&&m&&notice!==this.lastNotice){if(m.phase==='warning')this.notice('warning',m.kind);if(m.phase==='surface')this.notice('roar',m.kind);}this.lastNotice=notice;
+    this.bubbles.visible=!!m&&m.phase==='warning';if(m)this.bubbles.children.forEach((o,i)=>{o.position.set(m.x+Math.sin(i*2.4)*4,SEA_Y+((m.age+i*0.31)%1)*0.9,m.z+Math.cos(i*2.4)*4);});
+    if(this.model&&(!m||m.kind!==this.modelKind)){this.dropModel(this.model);this.model=null;this.tentacles.forEach(v=>this.dropModel(v));this.tentacles=[];}
+    if(m&&!this.model){this.model=this.modelFor(m.kind,m.kind==='kraken'?16:20);this.modelKind=m.kind;}
+    if(m?.kind==='kraken'&&this.tentacles.length<8&&this.templates.has('tentacle')){while(this.tentacles.length<8){const v=this.modelFor('tentacle',7);if(v)this.tentacles.push(v);else break;}}
+    if(this.model&&m){this.model.root.position.set(m.x,SEA_Y+(m.phase==='dive'?-8:m.phase==='warning'?-6:m.phase==='dying'?1-(3-m.attack)*2:1),m.z);this.model.root.rotation.y=m.heading;this.model.root.visible=m.phase!=='warning'&&m.phase!=='dive';this.model.mixers.forEach(a=>a.update(dt));}
+    this.tentacles.forEach((v,i)=>{if(!m)return;const p=limbAt(m,i);v.root.position.set(p.x,SEA_Y+2+Math.sin(m.age*1.4+i)*0.5,p.z);v.root.rotation.y=m.heading+i*Math.PI/4;v.root.visible=m.phase==='surface'&&m.limbs[i]!>0;const pose=m.grabbed!==null?'Attack':'Idle';if(v.root.userData.pose!==pose){v.root.userData.pose=pose;const clip=this.templates.get('tentacle')?.animations.find(a=>a.name.includes(pose));if(clip)for(const mixer of v.mixers){mixer.stopAllAction();mixer.clipAction(clip).play();}}v.mixers.forEach(a=>a.update(dt));});
+    this.shadow.visible=!!m&&(m.phase==='warning'||m.phase==='dive');if(m){this.shadow.position.set(m.x,SEA_Y+0.05,m.z);this.shadow.scale.setScalar(1+0.1*Math.sin(m.age*3));}
+    this.hud.style.display=playing&&m?'block':'none';if(m)this.hud.textContent=m.phase==='warning'?`海面異常 · ${SEA_MONSTER_NAMES[m.kind]} 即將出現\n${Math.max(0,Math.ceil(10-m.age))} 秒 · 準備艦砲`:`${SEA_MONSTER_NAMES[m.kind]} · ${Math.ceil(m.hp)} / ${m.kind==='kraken'?1800:2400}${m.phase==='dive'?' · 潛水中，等待浮出':''}${m.kind==='kraken'?`\n觸手 ${m.limbs.filter(h=>h>0).length} / 8 · ${m.limbs.some(h=>h>0)?'先打斷觸手':'弱點已暴露'}`:''}${m.grabbed!==null?'\n觸手纏船！快打斷觸手':''}`;
+    const ids=new Set(this.navy.map(n=>n.id));for(const[id,v]of this.navyViews)if(!ids.has(id)){this.dropModel(v);this.navyViews.delete(id);}
+    for(const n of this.navy){let v=this.navyViews.get(n.id);if(!v){const made=this.modelFor(n.air?'heli':'navy',n.air?4:4.5);if(!made)continue;v=made;this.navyViews.set(n.id,v);}v.root.position.set(n.x,SEA_Y+(n.air?9:0.5),n.z);v.root.rotation.y=n.heading;}
+    const now=Date.now()/1000;const idsEvent=new Set<number>();
+    for(const e of this.events){if(e.kind!=='shell')continue;const t=(now-(e.at-1.6))/1.6;if(t<0||t>1)continue;idsEvent.add(e.id);let mesh=this.shotViews.get(e.id);if(!mesh){mesh=new THREE.Mesh(new THREE.SphereGeometry(0.14,6,4),new THREE.MeshBasicMaterial({color:'#ffb64c'}));this.root.add(mesh);this.shotViews.set(e.id,mesh);}mesh.position.set(e.fromX+(e.x-e.fromX)*t,(e.fromY??SEA_Y+1)*(1-t)+(SEA_Y+0.3)*t+Math.sin(t*Math.PI)*6,e.fromZ+(e.z-e.fromZ)*t);}
+    for(const[id,v]of this.shotViews)if(!idsEvent.has(id)){v.removeFromParent();v.geometry.dispose();(v.material as THREE.Material).dispose();this.shotViews.delete(id);}
+    const pulseIDs=new Set<number>();
+    for(const e of this.events){const t=now-e.at;if(t<0||t>1.8||e.kind==='defeat')continue;pulseIDs.add(e.id);let mesh=this.pulseViews.get(e.id);if(!mesh){mesh=new THREE.Mesh(new THREE.RingGeometry(0.8,1,32).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:e.kind==='grab'?'#e15a8f':'#c8f5ff',transparent:true,side:THREE.DoubleSide,depthTest:false,depthWrite:false}));this.root.add(mesh);this.pulseViews.set(e.id,mesh);}mesh.position.set(e.x,SEA_Y+0.12,e.z);mesh.scale.setScalar(1+t*5);(mesh.material as THREE.MeshBasicMaterial).opacity=1-t/1.8;}
+    for(const[id,v]of this.pulseViews)if(!pulseIDs.has(id)){v.removeFromParent();v.geometry.dispose();(v.material as THREE.Material).dispose();this.pulseViews.delete(id);}
+    // 2D 由同一份現成模型的正交俯視呈現，不重建一套幾何怪獸。
+    if(pixel)this.shadow.renderOrder=15;
+  }
+  private disposeTemplate(g:GLTF){const geo=new Set<THREE.BufferGeometry>(),mats=new Set<THREE.Material>(),maps=new Set<THREE.Texture>();g.scene.traverse(o=>{if(o instanceof THREE.Mesh){geo.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:[o.material]){mats.add(m);if(m.map)maps.add(m.map);}}});geo.forEach(g=>g.dispose());mats.forEach(m=>m.dispose());maps.forEach(t=>t.dispose());}
+  dispose(){this.disposed=true;this.hud.remove();this.root.removeFromParent();this.bubbleGeo.dispose();this.bubbleMat.dispose();if(this.model)this.dropModel(this.model);this.tentacles.forEach(v=>this.dropModel(v));this.navyViews.forEach(v=>this.dropModel(v));this.templates.forEach(g=>this.disposeTemplate(g));for(const m of [...this.shotViews.values(),...this.pulseViews.values(),this.shadow]){m.geometry.dispose();(m.material as THREE.Material).dispose();}}
+}

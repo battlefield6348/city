@@ -40,7 +40,7 @@ describe('parsePeer', () => {
     expect(parsePeer({ ...car, ws: 9 }, 5)?.stars).toBe(0);
     expect(parsePeer({ ...car, ws: 1.5 }, 5)?.stars).toBe(0);
     expect(parsePeer({ m: 'carride', x: 0, z: 0, h: 0, r: 3, q: 1, ws: 3 }, 5)?.stars).toBe(3);
-    expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, ws: 2 }, 5)?.stars).toBe(0);
+    expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, ws: 2 }, 5)?.stars).toBe(2);
   });
 
   it('別人送的是不可信資料：不認得的值退回預設、壞掉的位置整則不收', () => {

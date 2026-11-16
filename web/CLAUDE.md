@@ -49,3 +49,5 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 - S138～S140 整合：2D 海岸使用像素地面取代 3D 沙灘與海床；航行範圍內都有像素海面。船舶碰撞與倒退同步見 `src/city/CLAUDE.md`。
 
 - S142 海戰第一版：新增 Kenney Pirate Kit CC0 `cannon.glb`，`shell.ts` 彈道與射程限制、`seaCombat.ts` 艦砲模型／HUD／水柱；聲音沿用 Web Audio 合成。
+
+- S145：`public/models/sea-monsters/`（海怪與海軍模型，Quaternius CC0／Poly Pizza CC-BY 3.0）、`public/sounds/sea/`（Freesound CC0 吼聲），作者寫在同層 `License.txt`

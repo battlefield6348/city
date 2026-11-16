@@ -41,7 +41,7 @@ import { staleIssues } from '@/city/sansa';
 import { addCandle, packCandles, parseCandles, type Candle } from '@/city/church';
 import { loadEmas } from '@/city/shrine';
 import { loadView, saveView } from '@/city/pixel/viewPref';
-import { disposeSound, isSoundMuted, playSeaCombat, playFirework, setBeachAmbient, setSacredAmbient, setSoundMuted, setSoundNight, unlockSound } from '@/city/sacredSound';
+import { disposeSound, isSoundMuted, playSeaCombat, playSeaMonster, playFirework, setBeachAmbient, setSacredAmbient, setSoundMuted, setSoundNight, unlockSound } from '@/city/sacredSound';
 import type { SiteKind } from '@/city/suburbs';
 import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, type CityMode, type DeathCause, type LapTimer, type TowerHint } from '@/city/CityScene';
 import CityRace from '@/city/CityRace.vue';
@@ -332,6 +332,8 @@ onMounted(async () => {
     cleaning: (st) => (cleaning.value = st),
     lapTimer: (st) => (lapTimer.value = st),
     paperIn: () => { paperIn.value++; scene.value?.npcReact('mazu', 'paper'); },
+    seaAlert: (kind,monster) => playSeaMonster(kind,monster),
+    seaDefeated: (name,killer) => addKill({by:killer,how:'rocket'},name,false),
     seaSound: (kind) => playSeaCombat(kind),
     beach: (on) => setBeachAmbient(on),
     firework: (kind, dist) => playFirework(kind, dist),
@@ -852,6 +854,7 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   online.set(e.from, peer);
   scene.value?.setPeer(e.from, people.nameOf(e.user), s.avatar ?? avatarOf({ id: e.user, avatar: null }), s);
   // 追他的警察（S56-4）：沒帶 po 就收掉
+  scene.value?.setPeerSea(e.from, (e.data as {sm?:unknown}).sm);
   scene.value?.setPeerPolice(e.from, parsePolice((e.data as { po?: unknown }).po));
   scene.value?.setPeerArmy(e.from, parseArmy((e.data as { ar?: unknown }).ar)); // 別人變身怪獸時打他的軍隊（S126）
   scene.value?.armyDrive(e.from, (e.data as { av?: unknown }).av); // 自己變身時別人開走自己軍隊的車（S126）
@@ -859,7 +862,7 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   // 主機的車流照著校正；別人的搶車、撞車、停車由主機算（scene 裡都會再驗）。主機換了馬上告訴場景，不等下一次送
   const d = e.data as { t?: unknown; e?: unknown };
   const { host, me } = trafficHost();
-  scene.value?.setTrafficHost(me, !online.size, connectionId());
+  scene.value?.setTrafficHost(me, !online.size, connectionId(),host);
   if (!me && e.from === host && d.t) scene.value?.applyTraffic(d.t);
   // 藏槍點被誰撿走（S35-2）：主機帶 gp
   if (!me && e.from === host && scene.value) {
@@ -959,8 +962,8 @@ const presence = !PLAY ? undefined : setInterval(() => {
     return;
   }
   inGuild = false;
-  const { me: host } = trafficHost();
-  sc.setTrafficHost(host, !online.size, connectionId());
+  const { me: host,host:hostId } = trafficHost();
+  sc.setTrafficHost(host, !online.size, connectionId(),hostId);
   const state: ReturnType<typeof sc.myState> & {
     e?: TrafficEvent[];
     t?: TrafficWire;

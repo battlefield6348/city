@@ -375,3 +375,11 @@
 - 時速表：`speedometer()` 多算 `armyRide.drive`
 - CityView：輪盤 `.wheel`（同武器選盤樣式）、`summon` 多 `ride`／`busy`／`none` 的訊息；手機「我的車」照舊是中間放開叫的那台
 - shortcut：叫來的直升機、飛機直接坐上去，不能只叫來停著；戰鬥機叫在城裡街上不一定有空間起飛
+## S145 海上怪獸與海軍第一版（2026-11-16）
+
+- `seaEncounter.ts`（純規則：怪獸生成、觸手／本體血量、海軍數量 `navyFor(星數)`、封包驗證 `SeaPacket`）、`seaLife.ts`（場景層：載模型、畫、碰撞、射線）。**車流主機算所有海怪與海軍**，其他分頁只送召喚與命中請求、畫主機的快照；封包走 `myState().sm`，CityView 收到後 `setPeerSea`
+- 召喚：在沙灘附近（`nearBeach`）用反向秘技叫怪獸時改叫海怪，按住 Shift 是利維坦，否則北海巨妖；先預警 `SEA_WARNING` 秒（警報聲＋軍港白光轉紅）再浮出。北海巨妖要先打斷 8 條觸手才打得到本體
+- 海軍依星數出動（最多 3 艘、3 星加直升機），打死怪獸由 `seaDefeated` 記擊殺；海上星數改為走路時也送 `ws`（`parsePeer` 不再只收非走路的星數）
+- 怪獸、海軍會擋船（`colliders()`），也吃子彈、火箭、艦砲；叫車、地面怪獸落點用 `keepAshore` 擋在岸上
+- 素材：`public/models/sea-monsters/`（觸手 CC0、巨妖／蛇頸怪／軍艇 CC-BY 3.0）、`public/sounds/sea/monster-roar.webm`（CC0），作者見同層 `License.txt`
+- 驗證：單元測試只測封包驗證；多人同步、海軍追擊、觸手抓船都只在本機遊玩過，待雙人驗收

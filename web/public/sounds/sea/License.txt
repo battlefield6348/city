@@ -1,0 +1,6 @@
+Sea Creature Roar by Bikkit99 — CC0 1.0
+https://freesound.org/people/Bikkit99/sounds/837799/
+https://creativecommons.org/publicdomain/zero/1.0/
+
+monster-roar.webm: excerpt 1–4 seconds, mono 48 kHz, Opus 96 kbps, fade in/out.
+Converted with OfflineAudioContext + MediaRecorder (ffmpeg unavailable).

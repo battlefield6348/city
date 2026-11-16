@@ -1,3 +1,5 @@
+import { SeaLife } from './seaLife';
+import type { SeaEvent, SeaTarget } from './seaEncounter';
 import { SeaCombat } from './seaCombat';
 import { SHELL_BLAST, SHELL_ELEVATION, type ShellArc } from './shell';
 import { TreeDamage, applyTreeDamage, markTreeInstances } from './treeDamage';
@@ -1253,6 +1255,8 @@ export interface CitySceneEvents {
   civic?: () => void; // 市政大樓：俯瞰點大樓、2D 點廣場、走到大門口按 E（S130），CityView 開市政功能選單
   springBoard?: () => void;
   beach: (near: boolean) => void; // 走到沙灘附近（S132，換成海浪環境音），離開給 false
+  seaAlert?: (kind:'warning'|'roar',monster:'kraken'|'leviathan') => void;
+  seaDefeated?: (name:string,killer:number|null) => void;
   seaSound?: (kind: 'cannon' | 'splash') => void;
   firework: (kind: 'launch' | 'boom', dist: number) => void; // 海上煙火升空／炸開（S137），dist 是離自己多遠（CityView 照它延遲、調音量）
   sanctuary: (kind: SiteKind | null) => void; // 走進、開進哪座聖地的平台（S38-6，環境音、收起武器的提示用），離開給 null
@@ -2042,6 +2046,8 @@ export class CityScene {
   private pierView: { group: THREE.Group; buoys: THREE.Object3D[] } | null = null;
   private boatKit: BoatKit | null = null;
   private seaCombat: SeaCombat | null = null;
+  private seaLife: SeaLife | null = null;
+  private seaHostId:number|null=null;
   private boatFirstPerson = false;
   private broadside: { side: number; since: number } | null = null;
   private navalHitAt = -Infinity;
@@ -2394,6 +2400,7 @@ export class CityScene {
   /** 自己現在的狀態（S32 送給別人）：飛行中、選點、俯瞰都算 orbit；座標取到小數兩位，沒動時字串一樣、不用重送。 */
   myState(): PeerWire {
     const w = this.stateWire();
+    if (this.seaLife) w.sm = this.seaLife.wire();
     // 開軍隊的車墜毀（S126）：人已經不在車上了，最後一次的 av（炸了）附在下一則狀態送給變身的人
     if (this.armyCrash) [w.av, this.armyCrash] = [this.armyCrash, null];
     if (this.npc) w.nk = packNpcKaiju(this.npcWire());
@@ -2439,7 +2446,7 @@ export class CityScene {
     const rt = this.rite && !t ? packRite(this.rite) : undefined;
     const kz = this.kaiju;
     if (kz) return { m: 'walk', x: r2(this.eye.x), z: r2(this.eye.z), h: r2(kz.heading), j: 0, p: 'idle', a, l, kj: Math.ceil(kaijuLeft(kz.until, Date.now())), kh: Math.round(kz.hp), kb: kz.to ? [r2(kz.to.x), r2(kz.to.y), r2(kz.to.z)] : undefined };
-    return { m: 'walk', x: r2(this.eye.x), z: r2(this.eye.z), h: r2(h), j: r2(j), p: this.myPose, a, g, l, rt, rest: this.soaking() ? 'soak' as const : undefined };
+    return { m: 'walk', ws, x: r2(this.eye.x), z: r2(this.eye.z), h: r2(h), j: r2(j), p: this.myPose, a, g, l, rt, rest: this.soaking() ? 'soak' as const : undefined };
   }
 
   /** 別人的狀態（S32）：走路畫角色、開車畫車，頭上有名牌；不是走路、開車就移掉。 */
@@ -2632,6 +2639,7 @@ export class CityScene {
   }
 
   removePeer(id: number, npc = true) {
+    if(npc)this.seaLife?.forget(id);
     if (npc && id >= 0 && this.peers.has(npcKaijuId(id))) this.removePeer(npcKaijuId(id)); // 他召喚的電腦怪獸（S129）跟著收掉
     this.dropPeerPolice(id); // 他離開城市、回俯瞰：追他的警察也收掉（S56-4）
     this.peerArmies.delete(id); // 打他的軍隊（S126）
@@ -4863,7 +4871,9 @@ export class CityScene {
   }
 
   /** 車流主機（S32-3）：在城市頁的人裡連線編號最小的；自己一個人或還沒連上時也是。 */
-  setTrafficHost(host: boolean, alone: boolean, connId: number | null) {
+  setTrafficHost(host: boolean, alone: boolean, connId: number | null, hostId: number|null = null) {
+    this.seaHostId=hostId;
+    this.seaLife?.setAuthority(hostId);
     this.trafficHost = host;
     this.alone = alone;
     this.connId = connId;
@@ -5603,6 +5613,39 @@ export class CityScene {
 
   // 碼頭與船（S139）：照 seaLayout 放碼頭（沒有沙灘、不是遊玩模式就收掉）；模型載好才畫棧板、放船。
   // 碼頭搬了（城市變大變小）而且沒人在開才把船搬回停靠位置
+  setPeerSea(id:number,raw:unknown) { this.seaLife?.receive(id,raw); }
+
+  private updateSeaLife(dt:number) {
+    const b=this.suburbs?.beach,area=this.walkArea;
+    if(!PLAY||!b||!area)return;
+    if(!this.seaLife){
+      this.seaLife=new SeaLife(this.container,e=>this.seaAction(e),(name,killer)=>this.events.seaDefeated?.(name,killer),kind=>{if(this.nearBeach&&!this.covered)this.events.seaSound?.(kind);},(kind,monster)=>{if(this.nearBeach&&!this.covered)this.events.seaAlert?.(kind,monster);});
+      this.scene.add(this.seaLife.root);
+    }
+    this.seaLife.setAuthority(this.seaHostId);
+    const targets:SeaTarget[]=[];
+    if(this.mode==='walk'&&this.dead===null){const p=this.boating?.state??this.eye;targets.push({id:this.connId??0,x:p.x,z:p.z,stars:this.wanted.stars,atSea:inSea(this.suburbs!,p)&&this.feet()<=SEA_Y+6,boat:!!this.boating});}
+    for(const[id,p]of this.peers)if(id>=0&&p.state.mode!=='off'&&p.state.mode!=='orbit'&&p.state.pose!=='die')targets.push({id,x:p.shown.x,z:p.shown.z,stars:p.state.stars,atSea:inSea(this.suburbs!,p.shown)&&(p.state.level??this.groundAt(p.shown,0))+p.lift<=SEA_Y+6,boat:p.state.mode==='boat'});
+    const ships:Pose[] = this.boats.filter(b=>b.wreck===null&&!this.peerBoat(b.dock.slot)).map(b=>({...b.state,body:BOATS[b.kind].body}));
+    for(const p of this.peers.values())if(p.boat)ships.push({...p.shown,body:BOATS[p.boat.kind].body});
+    this.seaLife.tick(Math.min(dt,0.05),this.trafficHost,this.connId??0,targets,b,area,this.port,this.gameDay(),this.clockMinute(),this.mode==='walk',this.pixelOn,this.pier?pierBoxes(this.pier):[],ships);
+  }
+
+  private seaAction(e:SeaEvent) {
+    if(this.mode!=='walk'||this.dead!==null||!this.suburbs||!inSea(this.suburbs,this.eye)||this.feet()>SEA_Y+6)return;
+    const me=this.boating?.state??this.eye,d=Math.hypot(me.x-e.x,me.z-e.z);
+    const own=e.owner===(this.connId??0);
+    if(e.kind==='shell'&&own&&d<3.5)this.takeHit(-1,'rocket',true);
+    if(e.kind==='sink'&&own&&d<6&&this.boating)this.sinkBoat(this.boating,{by:null,how:'rocket'});
+    if(e.kind==='grab'&&own){this.shake=Math.max(this.shake,SHAKE);if(this.boating)this.boating.state.speed*=0.1;}
+    if(e.kind==='wave'&&d<14){
+      this.shake=Math.max(this.shake,SHAKE);
+      const b=this.boating;
+      if(b){const distance=Math.max(0.1,d),push=(14-d)*0.5;const p={x:b.state.x+(b.state.x-e.x)/distance*push,z:b.state.z+(b.state.z-e.z)/distance*push};Object.assign(b.state,keepAfloat(this.suburbs.beach!,p,b.state.heading,BOATS[b.kind].body));b.state.speed*=0.35;}
+      else if(d<7)this.takeHit(-1,'rifle',true);
+    }
+  }
+
   private updateSeaCombat(dt: number) {
     if (!PLAY) return;
     if (!this.seaCombat && this.port) {
@@ -5615,7 +5658,7 @@ export class CityScene {
     if (this.mode !== 'walk' || this.dead !== null) combat.stop();
     const [fw, st] = this.paused ? [0,0] : moveInput(this.keys);
     combat.step(dt, Math.sign(fw), Math.sign(st), this.paused);
-    combat.warning(this.mode === 'walk' && inPort(this.port, this.eye), this.pixelOn, this.nightShown);
+    combat.warning(this.mode === 'walk' && (inPort(this.port, this.eye) || !!this.seaLife?.warning), this.pixelOn, this.nightShown);
   }
 
   private fireCannon() {
@@ -5632,6 +5675,7 @@ export class CityScene {
 
   private seaShellHit(arc: ShellArc) {
     const p = arc.to;
+    this.seaLife?.hit(p,300,SHELL_BLAST);
     this.boom(p);
     this.myBooms.push([p.x,p.y,p.z]);
     // 只打海上的船，爆風不越過沙灘內緣傷到城市。
@@ -5738,6 +5782,8 @@ export class CityScene {
     const others: Pose[] = [];
     for (const o of this.boats) if (o !== b && o.wreck === null && !this.peerBoat(o.dock.slot)) others.push({ ...o.state, body: BOATS[o.kind].body });
     for (const p of this.peers.values()) if (p.boat) others.push({ ...p.shown, body: BOATS[p.boat.kind].body });
+    const navalStart=others.length;
+    others.push(...(this.seaLife?.colliders()??[]));
     const port = this.suburbs ? portOf(this.suburbs) : null;
     const military = port ? portBoatBoxes(port) : [];
     const boxes = [...(this.pier ? pierBoxes(this.pier) : []), ...military];
@@ -5748,7 +5794,7 @@ export class CityScene {
       const r = stepBoat(before, input, step, h, env);
       if (b === this.boating && r.impact > 0.6 && performance.now() / 1000 - this.navalHitAt > 2) {
         const trial = { x: before.x + Math.sin(before.heading) * before.speed * step * 2, z: before.z + Math.cos(before.heading) * before.speed * step * 2, heading: before.heading, body: h.body };
-        if (military.some(box => carsOverlap(trial, { x: (box.minX+box.maxX)/2, z: (box.minZ+box.maxZ)/2, heading: 0, body: {w:(box.maxX-box.minX)/2,len:(box.maxZ-box.minZ)/2} }))) {
+        if ((r.hit !== null && r.hit >= navalStart) || military.some(box => carsOverlap(trial, { x: (box.minX+box.maxX)/2, z: (box.minZ+box.maxZ)/2, heading: 0, body: {w:(box.maxX-box.minX)/2,len:(box.maxZ-box.minZ)/2} }))) {
           this.navalHitAt = performance.now()/1000; this.crime('navalCollision');
         }
       }
@@ -7129,6 +7175,8 @@ export class CityScene {
       if (d !== null && d < kaijuDist) [kaijuId, kaijuDist] = [id, d];
     }
     if (kaijuId !== null) consider(kaijuDist, 'metal');
+    const seaDist = this.seaLife?.ray(origin,dir,Math.min(range,wall)) ?? null;
+    consider(seaDist,'metal');
     consider(rayGround(origin, dir), 'ground', new THREE.Vector3(0, 1, 0));
     if (kaijuId !== null && gun !== 'rocket' && hit.dist === kaijuDist) {
       this.hitKaiju(kaijuId, gun);
@@ -7138,6 +7186,7 @@ export class CityScene {
     if (cid !== null && gun !== 'rocket' && hit.dist === copDist) this.hitCop(cid, WEAPONS[gun].damage);
     if (pcid !== null && gun !== 'rocket' && hit.dist === pcDist) this.hitPeerPolice(pcops[pcid]!.owner, 'cop', pcops[pcid]!.cop, gun);
     const end = origin.clone().addScaledVector(dir, hit.dist);
+    if (seaDist !== null && hit.dist === seaDist && gun !== 'rocket') this.seaLife?.hit(end,WEAPONS[gun].damage,0.3);
     if (gun === 'rocket') this.launch(this.muzzle(), end, false, false, false, this.lockShot()); // 鎖上天上的戰鬥機就追（2026-11-12）
     else {
       if (gun === 'minigun' && hit.wreck) hit.wreck();
@@ -7434,6 +7483,7 @@ export class CityScene {
   // 別人收到的打擊帶 cop（擊殺通知沒有兇手）；不炸警用直升機自己、不炸別人的警察（他的警察追他、跟這架無關）
   private explode(at: THREE.Vector3, w: 'rocket' | 'grenade' = 'rocket', police = false) {
     this.boom(at);
+    this.seaLife?.hit(at,WEAPONS[w].damage,BLAST_RADIUS);
     this.myBooms.push([Math.round(at.x * 100) / 100, Math.round(at.y * 100) / 100, Math.round(at.z * 100) / 100]);
     const hit = (to: number) => {
       this.hits.push(police ? { to, w, cop: 1 } : { to, w });
@@ -8773,6 +8823,7 @@ export class CityScene {
 
   // 秘技變身（S126）：走路、活著、不在載具、車站、纜車、頂樓、聖地面板時才行；模型還沒載好不理
   private startKaiju() {
+    if(this.suburbs&&inSea(this.suburbs,this.eye))return;
     const kit = this.kaijuKit;
     if (!kit || this.kaiju || this.mode !== 'walk' || this.flight || this.driving || this.inVehicle || this.railWalk || this.gondolaWalk || this.tower || this.dead !== null || this.riteView) return;
     if ([...this.peers.values()].some((p) => p.state.kaiju > 0)) return this.events.kaijuBusy?.(); // 同時只能一個人變身
@@ -8811,13 +8862,14 @@ export class CityScene {
 
   // 走路、活著時才叫得出來；城裡已經有怪獸（自己變的、別人變的、別人叫的）不行
   private summonKaiju() {
+    if (this.mode === 'walk' && this.dead === null && this.nearBeach && this.seaLife) { this.seaLife.request(this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 'leviathan' : 'kraken'); return; }
     if (!this.kaijuKit || this.npc || this.anyKaiju() || this.mode !== 'walk' || this.dead !== null || !this.walkArea) return;
     if ([...this.peers.values()].some((p) => p.state.kaiju > 0)) return this.events.kaijuBusy?.();
     const look = this.pixelOn ? new THREE.Vector3(0, 0, -1) : this.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
     const a = this.walkArea;
     // 在面前 45（約 170 公尺）出現、面向召喚的人
-    const x = THREE.MathUtils.clamp(this.eye.x + look.x * 45, a.minX, a.maxX);
-    const z = THREE.MathUtils.clamp(this.eye.z + look.z * 45, a.minZ, a.maxZ);
+    const raw = {x:THREE.MathUtils.clamp(this.eye.x + look.x * 45, a.minX, a.maxX),z:THREE.MathUtils.clamp(this.eye.z + look.z * 45, a.minZ, a.maxZ)};
+    const {x,z}=this.suburbs?keepAshore(this.suburbs,raw,3,false):raw;
     this.npc = {
       id: npcKaijuId(this.connId ?? 0), until: Date.now() + KAIJU_SECONDS * 1000, x, z, heading: Math.atan2(this.eye.x - x, this.eye.z - z),
       hp: KAIJU_HP, hurtAt: 0, dying: null, energy: 1, breath: false, drained: false, to: null, tick: 0, boom: 0, stomp: 0, foot: 1, prey: null, focus: 0, sent: 0,
@@ -8905,6 +8957,7 @@ export class CityScene {
         const step = Math.min(KAIJU_WALK * dt, dist - NPC_KAIJU_REACH);
         n.x = THREE.MathUtils.clamp(n.x + (dx / dist) * step, a.minX, a.maxX);
         n.z = THREE.MathUtils.clamp(n.z + (dz / dist) * step, a.minZ, a.maxZ);
+        if (this.suburbs) Object.assign(n, keepAshore(this.suburbs,n,3,false));
         this.trample(n, n, dt, false);
       }
       n.breath = near && !n.drained && n.energy >= BREATH_MIN;
@@ -9007,6 +9060,7 @@ export class CityScene {
       const step = (running ? KAIJU_RUN : KAIJU_WALK) * dt;
       pos.x = THREE.MathUtils.clamp(pos.x + m.x * step, a.minX, a.maxX);
       pos.z = THREE.MathUtils.clamp(pos.z + m.z * step, a.minZ, a.maxZ);
+      if (this.suburbs) { const shore = keepAshore(this.suburbs,pos,3,false); pos.x=shore.x;pos.z=shore.z; }
       const turn = Math.atan2(m.x, m.z) - k.heading;
       k.heading += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 4);
     }
@@ -11349,6 +11403,7 @@ export class CityScene {
 
   dispose() {
     this.seaCombat?.dispose();
+    this.seaLife?.dispose();
     this.disposed = true;
     this.blobs.dispose();
     this.clearScars();
@@ -13471,7 +13526,7 @@ export class CityScene {
   private renderFx(cam: THREE.Camera) {
     // 光束吐息、路面焦坑（S126）也疊在像素城市上面（使用者回報 2D 光束被蓋在下面）
     const kaijuFx: THREE.Object3D[] = [...(this.kaiju ? [this.kaiju.beam] : []), ...[...this.peers.values()].flatMap((p) => (p.beam ? [p.beam] : [])), ...(this.scars ? [this.scars.pit, this.scars.rubble] : []), ...(this.debrisMesh ? [this.debrisMesh] : [])];
-    const fx = [...(this.seaCombat ? [this.seaCombat.root] : []), ...kaijuFx, ...this.tracers.map((t) => t.line), ...this.grenades.map((g) => g.obj), ...this.rockets.map((r) => r.obj), ...this.booms.map((b) => b.group), ...(this.puffs.size ? [this.puffs.mesh] : []), ...this.bursts.map((b) => b.pts), this.hemi, this.sun];
+    const fx = [...(this.seaLife ? [this.seaLife.root] : []), ...(this.seaCombat ? [this.seaCombat.root] : []), ...kaijuFx, ...this.tracers.map((t) => t.line), ...this.grenades.map((g) => g.obj), ...this.rockets.map((r) => r.obj), ...this.booms.map((b) => b.group), ...(this.puffs.size ? [this.puffs.mesh] : []), ...this.bursts.map((b) => b.pts), this.hemi, this.sun];
     if (fx.length === 2) return;
     for (const o of fx) o.traverse((c) => c.layers.enable(FX_LAYER));
     // renderPixel 已經拿掉霧與天空、關掉自動清除
@@ -14025,13 +14080,14 @@ export class CityScene {
     this.updatePlane(dt);
     this.updateBoats(dt);
     this.updateSeaCombat(dt);
+    this.updateSeaLife(dt);
     this.updateCollapses();
     this.updateGrenades(dt);
     this.updateVends();
     this.updateLots();
     this.updateMazu();
     if (this.beachView) this.beachView.update(Date.now() / 1000, this.nightness(), this.seaSunNow());
-    this.portView?.update(Date.now() / 1000, this.mode === 'walk' && !!this.port && inPort(this.port, this.eye));
+    this.portView?.update(Date.now() / 1000, this.mode === 'walk' && !!this.port && (inPort(this.port, this.eye) || !!this.seaLife?.warning));
     if (this.church) flickerCandles(this.church, performance.now() / 1000);
     if (this.doves.length) this.updateDoves();
     this.gondolaModel?.update(Date.now() / 1000);
