@@ -400,3 +400,15 @@ describe('traffic', () => {
     }
   });
 });
+
+describe('路口選路每台電腦一致（S141）', () => {
+  it('turnRoll 照編號、車道、時段固定，0～1，同時段同值、換時段會變、分布不偏', async () => {
+    const { turnRoll, TURN_PERIOD } = await import('./traffic');
+    expect(turnRoll(5, 3, TURN_PERIOD * 5)).toBe(turnRoll(5, 3, TURN_PERIOD * 5.9)); // 同一個時段
+    const vals = Array.from({ length: 2000 }, (_, i) => turnRoll(i, i % 37, 1000));
+    for (const v of vals) expect(v >= 0 && v < 1).toBe(true);
+    expect(Math.abs(vals.reduce((a, b) => a + b, 0) / vals.length - 0.5)).toBeLessThan(0.03);
+    const changed = Array.from({ length: 200 }, (_, i) => turnRoll(i, 2, 0) !== turnRoll(i, 2, TURN_PERIOD)).filter(Boolean).length;
+    expect(changed).toBeGreaterThan(190);
+  });
+});

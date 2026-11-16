@@ -235,7 +235,8 @@ export function stepTraffic(tr: Traffic, dt: number, t: number, obstacles: Obsta
   };
   // next 的起點塞住（紅燈、路口有車這種會自己解開的不算）：等超過 REROUTE_SECONDS 改挑別條。
   // waiting 是車已經停在等的位置上，開過來的途中不計時
-  const pick = (c: Car, skip?: number) => pickNext(tr, c.lane, avoid.lanes, skip);
+  // 路口轉哪條照車的編號、從哪條來、時段算（S141）：每台電腦算出一樣的，主機的車流不用頻繁校正（原本抽共用亂數，抽的順序各台不同、路口各轉各的）
+  const pick = (c: Car, skip?: number) => pickNext(tr, c.lane, avoid.lanes, skip, turnRoll(c.id ?? 0, c.lane, t));
   const jammed = (c: Car, i: number, waiting: boolean) => {
     if (free(c.next!, i)) return (c.waited = 0), false;
     if (!waiting) return true;
@@ -351,7 +352,7 @@ function blockedArea(tr: Traffic, obstacles: Obstacle[]) {
   return { nodes, lanes };
 }
 
-function pickNext(tr: Traffic, from: number, blocked: Set<number>, skip?: number): number {
+function pickNext(tr: Traffic, from: number, blocked: Set<number>, skip: number | undefined, roll: number): number {
   const lane = tr.lanes[from]!;
   // 地下道（S35）：下沉方向的車只能從路口下面直行過去；路口地面的車不能轉進下沉的那兩段
   const outs = tr.out.get(lane.to) ?? [];
@@ -369,7 +370,16 @@ function pickNext(tr: Traffic, from: number, blocked: Set<number>, skip?: number
   const open = options.filter(ok);
   const back = legal.filter(ok);
   const pool = open.length ? open : back.length ? back : options.length ? options : all;
-  return pool[Math.floor(rand(tr) * pool.length)]!;
+  return pool[Math.floor(roll * pool.length)]!;
+}
+
+export const TURN_PERIOD = 20; // 路口選路的時段（秒）：同一台車同一條車道在同一個時段一定轉同一條，換時段才換路線
+/** 路口選路用的 0～1（S141）：照車的編號、從哪條車道、時段（系統時間，跟紅綠燈一樣大家一致）雜湊出來。 */
+export function turnRoll(id: number, lane: number, t: number): number {
+  let h = Math.imul(id + 0x9e3779b9, 0x85ebca6b) ^ Math.imul(lane + 1, 0xc2b2ae35) ^ Math.imul(Math.floor(t / TURN_PERIOD) + 7, 0x27d4eb2f);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
+  return ((h ^ (h >>> 15)) >>> 0) / 2 ** 32;
 }
 
 // 從這條車道的終點直行出去的那條（同方向）；沒有回 null
