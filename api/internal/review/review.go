@@ -91,21 +91,40 @@ type row struct {
 	Self        json.RawMessage
 	SubmittedAt *time.Time
 	UpdatedAt   time.Time
+	// 以下是面談完成後才給成員看的（S149）；成員的查詢不讀 prep、interview
+	Rating            json.RawMessage
+	Goals             json.RawMessage
+	Confirm           json.RawMessage
+	CompletedAt       *time.Time
+	MemberConfirmedAt *time.Time
+	ReviewerName      *string
 }
 
 func (row) TableName() string { return "performance_reviews" }
 
-// memberView 是成員看到的自己那份；不含任何主管欄位。
+// memberView 是成員看到的自己那份。主管準備（prep）、面談紀錄（interview）永遠不給；
+// 主管評分、目標、確認、主管是誰只在面談完成（done）後才給（使用者 2026-11-16 決定）。
 type memberView struct {
-	Year        int             `json:"year"`
-	Status      string          `json:"status"`
-	Self        json.RawMessage `json:"self"`
-	SubmittedAt *time.Time      `json:"submitted_at"`
-	UpdatedAt   time.Time       `json:"updated_at"`
+	Year              int             `json:"year"`
+	Status            string          `json:"status"`
+	Self              json.RawMessage `json:"self"`
+	SubmittedAt       *time.Time      `json:"submitted_at"`
+	UpdatedAt         time.Time       `json:"updated_at"`
+	Rating            json.RawMessage `json:"rating,omitempty"`
+	Goals             json.RawMessage `json:"goals,omitempty"`
+	Confirm           json.RawMessage `json:"confirm,omitempty"`
+	CompletedAt       *time.Time      `json:"completed_at,omitempty"`
+	MemberConfirmedAt *time.Time      `json:"member_confirmed_at,omitempty"`
+	ReviewerName      *string         `json:"reviewer_name,omitempty"`
 }
 
 func toMember(r row) memberView {
-	return memberView{Year: r.Year, Status: r.Status, Self: r.Self, SubmittedAt: r.SubmittedAt, UpdatedAt: r.UpdatedAt}
+	v := memberView{Year: r.Year, Status: r.Status, Self: r.Self, SubmittedAt: r.SubmittedAt, UpdatedAt: r.UpdatedAt}
+	if r.Status == "done" {
+		v.Rating, v.Goals, v.Confirm = r.Rating, r.Goals, r.Confirm
+		v.CompletedAt, v.MemberConfirmedAt, v.ReviewerName = r.CompletedAt, r.MemberConfirmedAt, r.ReviewerName
+	}
+	return v
 }
 
 // Register 掛上成員自己的績效 API；g 要先掛好 auth.Middleware 與 auth.RequireMemberSession。
@@ -114,6 +133,7 @@ func Register(g *gin.RouterGroup, db *gorm.DB) {
 	g.GET("/me/:year", getMine(db))
 	g.PUT("/me/:year", saveMine(db))
 	g.POST("/me/:year/submit", submitMine(db))
+	g.POST("/me/:year/confirm", confirmMine(db))
 }
 
 func abort(c *gin.Context, code int, msg string) {
@@ -129,13 +149,21 @@ func parseYear(c *gin.Context) (int, bool) {
 	return y, true
 }
 
-// selectCols 只取成員看得到的欄位，主管的欄位連讀都不讀。
-const selectCols = "id, user_id, year, status, self, submitted_at, updated_at"
+// memberCols 只取成員可能看得到的欄位；prep、interview 連讀都不讀。主管評分等要不要給由 toMember 看狀態決定。
+const memberCols = `r.id, r.user_id, r.year, r.status, r.self, r.submitted_at, r.updated_at,
+r.rating, r.goals, r.confirm, r.completed_at, r.member_confirmed_at, u.display_name AS reviewer_name`
+
+func memberQuery(db *gorm.DB) *gorm.DB {
+	return db.Table("performance_reviews r").Select(memberCols).Joins("LEFT JOIN users u ON u.id = r.reviewer_id")
+}
+
+// returningCols 是成員存自評時回傳的欄位：能存的一定是 draft／submitted，不會有主管的內容。
+const returningCols = "id, user_id, year, status, self, submitted_at, updated_at"
 
 func listMine(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var rows []row
-		if err := db.Select(selectCols).Where("user_id = ?", user.Current(c).ID).Order("year DESC").Find(&rows).Error; err != nil {
+		if err := memberQuery(db).Where("r.user_id = ?", user.Current(c).ID).Order("r.year DESC").Scan(&rows).Error; err != nil {
 			abort(c, http.StatusInternalServerError, "讀取失敗")
 			return
 		}
@@ -148,17 +176,16 @@ func listMine(db *gorm.DB) gin.HandlerFunc {
 }
 
 func findMine(db *gorm.DB, c *gin.Context, year int) (row, bool) {
-	var r row
-	err := db.Select(selectCols).Where("user_id = ? AND year = ?", user.Current(c).ID, year).Take(&r).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		abort(c, http.StatusNotFound, "這一年還沒有自評")
-		return r, false
-	}
-	if err != nil {
+	var rows []row
+	if err := memberQuery(db).Where("r.user_id = ? AND r.year = ?", user.Current(c).ID, year).Scan(&rows).Error; err != nil {
 		abort(c, http.StatusInternalServerError, "讀取失敗")
-		return r, false
+		return row{}, false
 	}
-	return r, true
+	if len(rows) == 0 {
+		abort(c, http.StatusNotFound, "這一年還沒有自評")
+		return row{}, false
+	}
+	return rows[0], true
 }
 
 func getMine(db *gorm.DB) gin.HandlerFunc {
@@ -208,7 +235,7 @@ func saveMine(db *gorm.DB) gin.HandlerFunc {
 		err := db.Raw(`INSERT INTO performance_reviews (user_id, year, self) VALUES (?, ?, ?)
 ON CONFLICT (user_id, year) DO UPDATE SET self = EXCLUDED.self, updated_at = now()
 WHERE performance_reviews.status IN ('draft', 'submitted')
-RETURNING `+selectCols, uid, year, string(self)).Scan(&saved).Error
+RETURNING `+returningCols, uid, year, string(self)).Scan(&saved).Error
 		if err != nil {
 			abort(c, http.StatusInternalServerError, "儲存失敗")
 			return
@@ -239,6 +266,32 @@ WHERE id = ? AND status IN ('draft', 'submitted')`, r.ID)
 		}
 		if res.RowsAffected == 0 {
 			abort(c, http.StatusConflict, "主管已開始評核，不用再送出")
+			return
+		}
+		if r, ok := findMine(db, c, year); ok {
+			c.JSON(http.StatusOK, toMember(r))
+		}
+	}
+}
+
+// confirmMine 是模板第 5 部分「成員回覆確認內容無誤」：只有面談完成（done）後能按，記時間。
+func confirmMine(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		year, ok := parseYear(c)
+		if !ok {
+			return
+		}
+		r, ok := findMine(db, c, year)
+		if !ok {
+			return
+		}
+		res := db.Exec(`UPDATE performance_reviews SET member_confirmed_at = now(), updated_at = now() WHERE id = ? AND status = 'done'`, r.ID)
+		if res.Error != nil {
+			abort(c, http.StatusInternalServerError, "確認失敗")
+			return
+		}
+		if res.RowsAffected == 0 {
+			abort(c, http.StatusConflict, "面談完成後才能確認")
 			return
 		}
 		if r, ok := findMine(db, c, year); ok {

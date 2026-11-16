@@ -62,6 +62,8 @@ func NewRouter(db *gorm.DB, cfg Config) *gin.Engine {
 	stats.Register(api.Group("/stats", auth.Middleware(db), auth.RequireAdmin), db)
 	// 績效（S148）：只限網頁登入的成員與管理員，檢視者、API token 一律擋
 	review.Register(api.Group("/reviews", auth.Middleware(db), auth.RequireMemberSession), db)
+	// 績效評核（S149）只給網頁登入的管理員；不能評自己由 review 自己擋
+	review.RegisterAdmin(api.Group("/reviews/admin", auth.Middleware(db), auth.RequireAdmin), db)
 
 	authed := api.Group("", auth.Middleware(db), auth.RequireWriter)
 	user.RegisterDirectory(authed, db)

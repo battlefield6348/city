@@ -1,0 +1,307 @@
+package review
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+
+	"iini-city/api/internal/user"
+)
+
+// Feedback 是主管事前準備的一筆具體回饋（模板第 2 部分）。
+type Feedback struct {
+	Kind    string `json:"kind"` // good 做得好／improve 需要改進
+	Example string `json:"example"`
+	Impact  string `json:"impact"`
+}
+
+// Prep 是主管事前準備，只有管理員看得到。
+type Prep struct {
+	Feedback    []Feedback `json:"feedback"`
+	Overall     string     `json:"overall"`      // 整體評價
+	CoreMessage string     `json:"core_message"` // 核心訊息
+	Opening     string     `json:"opening"`      // 不好談的回饋，第一句要怎麼說
+}
+
+// Interview 是面談紀錄（模板第 3 部分），只有管理員看得到。
+type Interview struct {
+	Date       string `json:"date"`
+	Opening    string `json:"opening"`
+	SelfReview string `json:"self_review"`
+	Feedback   string `json:"feedback"`
+	Gaps       string `json:"gaps"`
+	NextSteps  string `json:"next_steps"`
+	Closing    string `json:"closing"`
+	Questions  string `json:"questions"` // 成員提出的問題或意見
+}
+
+// Goal 是下一階段的一個目標（模板第 4 部分）。
+type Goal struct {
+	Goal    string `json:"goal"`
+	Measure string `json:"measure"` // 怎麼算達成
+	Due     string `json:"due"`
+	Support string `json:"support"`
+}
+
+// Goals 在面談完成後給成員看。
+type Goals struct {
+	Items    []Goal `json:"items"`
+	FollowUp string `json:"follow_up"` // 下次追蹤時間
+}
+
+// Confirm 是面談後確認的三個勾選項（模板第 5 部分）。
+type Confirm struct {
+	Sent     bool `json:"sent"`     // 24 小時內把重點和目標發給成員
+	Replied  bool `json:"replied"`  // 成員回覆確認內容無誤
+	Calendar bool `json:"calendar"` // 追蹤時間已放進行事曆
+}
+
+// 列表最多幾筆，擋掉亂送的大陣列。
+const maxRows = 20
+
+func (p Prep) validate() error {
+	if len(p.Feedback) > maxRows {
+		return errors.New("具體回饋最多 20 筆")
+	}
+	for _, f := range p.Feedback {
+		if f.Kind != "good" && f.Kind != "improve" {
+			return errors.New("回饋類型只能是做得好或需要改進")
+		}
+		if err := checkTexts(f.Example, f.Impact); err != nil {
+			return err
+		}
+	}
+	return checkTexts(p.Overall, p.CoreMessage, p.Opening)
+}
+
+func (i Interview) validate() error {
+	return checkTexts(i.Date, i.Opening, i.SelfReview, i.Feedback, i.Gaps, i.NextSteps, i.Closing, i.Questions)
+}
+
+func (g Goals) validate() error {
+	if len(g.Items) > maxRows {
+		return errors.New("目標最多 20 筆")
+	}
+	for _, x := range g.Items {
+		if err := checkTexts(x.Goal, x.Measure, x.Due, x.Support); err != nil {
+			return err
+		}
+	}
+	return checkTexts(g.FollowUp)
+}
+
+func checkTexts(ts ...string) error {
+	for _, t := range ts {
+		if err := checkText(t); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// RegisterAdmin 掛上管理員評核 API；g 要先掛好 auth.Middleware 與 auth.RequireAdmin（API token 一律 403）。
+func RegisterAdmin(g *gin.RouterGroup, db *gorm.DB) {
+	g.GET("", listAll(db))
+	one := g.Group("/:userId/:year", target)
+	one.GET("", getOne(db))
+	one.PUT("/manager", saveManager(db))
+	// 狀態轉換：誰可以從哪個狀態到哪個狀態，見設計文件「狀態」
+	one.POST("/start", transition(db, "submitted", "reviewing", "reviewer_id = @me, review_started_at = now()", "成員送出自評後才能開始評核"))
+	one.POST("/return", transition(db, "reviewing", "submitted", "", "評核中才能退回"))
+	one.POST("/complete", transition(db, "reviewing", "done", "completed_at = now()", "評核中才能完成面談"))
+	one.POST("/reopen", transition(db, "done", "reviewing", "completed_at = NULL, member_confirmed_at = NULL", "面談完成後才能重開"))
+}
+
+// target 解析網址上的成員與年度；不能評自己（管理員互評，自己那份由別的管理員評）。
+func target(c *gin.Context) {
+	uid, err := strconv.ParseInt(c.Param("userId"), 10, 64)
+	if err != nil || uid <= 0 {
+		abort(c, http.StatusBadRequest, "成員編號格式不對")
+		return
+	}
+	year, ok := parseYear(c)
+	if !ok {
+		return
+	}
+	if uid == user.Current(c).ID {
+		abort(c, http.StatusForbidden, "不能評核自己，請由其他管理員評核")
+		return
+	}
+	c.Set("reviewUser", uid)
+	c.Set("reviewYear", year)
+	c.Next()
+}
+
+func targetOf(c *gin.Context) (int64, int) {
+	return c.GetInt64("reviewUser"), c.GetInt("reviewYear")
+}
+
+// listItem 是管理員列表的一列；Status 是 null 代表這一年還沒寫。
+type listItem struct {
+	UserID            int64      `json:"user_id"`
+	Name              string     `json:"name"`
+	Role              string     `json:"role"`
+	Active            bool       `json:"active"`
+	Status            *string    `json:"status"`
+	SelfOverall       string     `json:"self_overall"`
+	ManagerOverall    string     `json:"manager_overall"`
+	ReviewerName      *string    `json:"reviewer_name"`
+	SubmittedAt       *time.Time `json:"submitted_at"`
+	CompletedAt       *time.Time `json:"completed_at"`
+	MemberConfirmedAt *time.Time `json:"member_confirmed_at"`
+}
+
+// listAll 列出某年度大家的狀態：成員與管理員（不含檢視者、已移除的、自己）；
+// 停用的帳號只在那一年有寫過時才列。依名字排。
+func listAll(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		year := CurrentYear()
+		if raw := c.Query("year"); raw != "" {
+			y, err := strconv.Atoi(raw)
+			if err != nil || y < 2000 || y > 2100 {
+				abort(c, http.StatusBadRequest, "年度格式不對")
+				return
+			}
+			year = y
+		}
+		items := []listItem{}
+		err := db.Raw(`SELECT u.id AS user_id, u.display_name AS name, u.role, u.active, r.status,
+  COALESCE(r.self->'ratings'->'overall'->>'grade', '') AS self_overall,
+  COALESCE(r.rating->'overall'->>'grade', '') AS manager_overall,
+  m.display_name AS reviewer_name, r.submitted_at, r.completed_at, r.member_confirmed_at
+FROM users u
+LEFT JOIN performance_reviews r ON r.user_id = u.id AND r.year = ?
+LEFT JOIN users m ON m.id = r.reviewer_id
+WHERE u.deleted_at IS NULL AND u.role IN ('admin', 'member') AND u.id <> ? AND (u.active OR r.id IS NOT NULL)
+ORDER BY u.display_name, u.id`, year, user.Current(c).ID).Scan(&items).Error
+		if err != nil {
+			abort(c, http.StatusInternalServerError, "讀取失敗")
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"year": year, "items": items})
+	}
+}
+
+// adminView 是管理員看到的整份。
+type adminView struct {
+	UserID            int64           `json:"user_id"`
+	Name              string          `json:"name"`
+	Year              int             `json:"year"`
+	Status            string          `json:"status"`
+	Self              json.RawMessage `json:"self"`
+	Prep              json.RawMessage `json:"prep"`
+	Rating            json.RawMessage `json:"rating"`
+	Interview         json.RawMessage `json:"interview"`
+	Goals             json.RawMessage `json:"goals"`
+	Confirm           json.RawMessage `json:"confirm"`
+	ReviewerName      *string         `json:"reviewer_name"`
+	SubmittedAt       *time.Time      `json:"submitted_at"`
+	ReviewStartedAt   *time.Time      `json:"review_started_at"`
+	CompletedAt       *time.Time      `json:"completed_at"`
+	MemberConfirmedAt *time.Time      `json:"member_confirmed_at"`
+	UpdatedAt         time.Time       `json:"updated_at"`
+}
+
+func findOne(db *gorm.DB, c *gin.Context) (adminView, bool) {
+	uid, year := targetOf(c)
+	var rows []adminView
+	err := db.Raw(`SELECT r.user_id, u.display_name AS name, r.year, r.status, r.self, r.prep, r.rating, r.interview, r.goals, r.confirm,
+  m.display_name AS reviewer_name, r.submitted_at, r.review_started_at, r.completed_at, r.member_confirmed_at, r.updated_at
+FROM performance_reviews r JOIN users u ON u.id = r.user_id LEFT JOIN users m ON m.id = r.reviewer_id
+WHERE r.user_id = ? AND r.year = ?`, uid, year).Scan(&rows).Error
+	if err != nil {
+		abort(c, http.StatusInternalServerError, "讀取失敗")
+		return adminView{}, false
+	}
+	if len(rows) == 0 {
+		abort(c, http.StatusNotFound, "這位成員這一年還沒寫自評")
+		return adminView{}, false
+	}
+	return rows[0], true
+}
+
+func getOne(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if v, ok := findOne(db, c); ok {
+			c.JSON(http.StatusOK, v)
+		}
+	}
+}
+
+// saveManager 存主管填的第 2～5 部分與主管評分；只有評核中（reviewing）能改，完成面談後要先重開。
+func saveManager(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var req struct {
+			Prep      Prep      `json:"prep"`
+			Rating    Ratings   `json:"rating"`
+			Interview Interview `json:"interview"`
+			Goals     Goals     `json:"goals"`
+			Confirm   Confirm   `json:"confirm"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			abort(c, http.StatusBadRequest, "資料格式不對")
+			return
+		}
+		for _, v := range []interface{ validate() error }{req.Prep, req.Rating, req.Interview, req.Goals} {
+			if err := v.validate(); err != nil {
+				abort(c, http.StatusBadRequest, err.Error())
+				return
+			}
+		}
+		if req.Prep.Feedback == nil {
+			req.Prep.Feedback = []Feedback{}
+		}
+		if req.Goals.Items == nil {
+			req.Goals.Items = []Goal{}
+		}
+		enc := func(v any) string { b, _ := json.Marshal(v); return string(b) }
+		uid, year := targetOf(c)
+		res := db.Exec(`UPDATE performance_reviews SET prep = ?, rating = ?, interview = ?, goals = ?, confirm = ?, updated_at = now()
+WHERE user_id = ? AND year = ? AND status = 'reviewing'`,
+			enc(req.Prep), enc(req.Rating), enc(req.Interview), enc(req.Goals), enc(req.Confirm), uid, year)
+		if res.Error != nil {
+			abort(c, http.StatusInternalServerError, "儲存失敗")
+			return
+		}
+		if res.RowsAffected == 0 {
+			if _, ok := findOne(db, c); ok {
+				abort(c, http.StatusConflict, "評核中才能填寫；面談已完成的要先重開")
+			}
+			return
+		}
+		if v, ok := findOne(db, c); ok {
+			c.JSON(http.StatusOK, v)
+		}
+	}
+}
+
+// transition 把狀態從 from 改成 to（同一句 SQL 判斷，跟成員存檔同時發生也不會互相蓋掉）；set 是要一起改的欄位，@me 是目前管理員。
+func transition(db *gorm.DB, from, to, set, conflict string) gin.HandlerFunc {
+	sql := `UPDATE performance_reviews SET status = @to, updated_at = now()`
+	if set != "" {
+		sql += `, ` + set
+	}
+	sql += ` WHERE user_id = @uid AND year = @year AND status = @from`
+	return func(c *gin.Context) {
+		uid, year := targetOf(c)
+		res := db.Exec(sql, map[string]any{"to": to, "from": from, "uid": uid, "year": year, "me": user.Current(c).ID})
+		if res.Error != nil {
+			abort(c, http.StatusInternalServerError, "更新失敗")
+			return
+		}
+		if res.RowsAffected == 0 {
+			if _, ok := findOne(db, c); ok {
+				abort(c, http.StatusConflict, conflict)
+			}
+			return
+		}
+		if v, ok := findOne(db, c); ok {
+			c.JSON(http.StatusOK, v)
+		}
+	}
+}

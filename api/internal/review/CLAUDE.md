@@ -8,14 +8,22 @@
   - `GET /me`：自己的歷年列表（新到舊）；`GET /me/:year`：沒寫過回 404
   - `PUT /me/:year`：`{"self": {...}}` 新增或修改。新增只能今年、明年（`CurrentYear()` 用台灣時間），否則 400；已存在的不論哪一年，`draft`／`submitted` 都能改，`reviewing`／`done` 回 409
   - `POST /me/:year/submit`：`draft`／`submitted` → `submitted`（記 `submitted_at`），之後一樣能改
+  - `POST /me/:year/confirm`（S149）：模板第 5 部分「成員回覆確認內容無誤」，只有 `done` 能按（否則 409），記 `member_confirmed_at`
+  - 成員的回應：`prep`（主管準備）、`interview`（面談紀錄）永遠不給；`rating`、`goals`、`confirm`、`completed_at`、`member_confirmed_at`、`reviewer_name` 只在 `done` 時給（`toMember`，使用者 2026-11-16 決定）
   - OEMI 評分只收 `O`、`E`、`M`、`I` 或空字串；每個文字欄位最多 `MaxText`（5000）字
+- `admin.go`（S149）：`RegisterAdmin(g, db)` 掛在 `/api/reviews/admin`，`server.go` 外層掛 `auth.Middleware` + `auth.RequireAdmin`（API token 一律 403）
+  - `GET ""?year=`：某年度（預設今年）大家的狀態 `{year, items}`；列成員與管理員，不含檢視者、已移除、自己，停用的只在那一年有寫過才列；`status` 是 null＝還沒寫；`self_overall`／`manager_overall` 是整體評分
+  - `/:userId/:year` 群組先過 `target`：**不能評自己**（403，連讀都不行，管理員之間互評）；`GET` 整份（含 prep、interview）、`PUT /manager` 存 `prep`／`rating`／`interview`／`goals`／`confirm`（只有 `reviewing` 能存，否則 409）
+  - 狀態轉換 `transition`（同一句 SQL 判斷原狀態，不符回 409、沒有這份回 404）：`start` submitted→reviewing（記 `reviewer_id`、`review_started_at`）、`return` reviewing→submitted、`complete` reviewing→done（記 `completed_at`）、`reopen` done→reviewing（清 `completed_at`、`member_confirmed_at`）
+  - 欄位型別 `Prep`（回饋最多 20 筆，`kind` 只能 `good`／`improve`）、`Interview`、`Goals`（最多 20 筆）、`Confirm`（三個勾選）；文字一樣每欄最多 5000 字
+- `admin_test.go`：只給管理員（成員 403、管理員 token 403、沒登入 401）、不能評自己、列表不含檢視者／已刪除／自己、狀態流程（沒送出不能開始、退回後成員可改、評核中才能存主管欄位、完成後不能存、重開清確認）、成員在完成前看不到主管內容、完成後看得到評分／目標／確認但永遠看不到 prep／interview、只有 done 能確認、兩位管理員互評
 - `review_test.go`（測試 DB `iini_test_review`）：權限（401、檢視者 403、可寫 API token 403）、年份範圍、送出後可改、評核中 409、往年未評核可改、OEMI 驗證、字數上限、回應不含主管欄位、只拿得到自己的
 
 ## 慣例與約束
 
-- **成員的查詢只 `Select(selectCols)`**：主管欄位（`prep`、`rating`、`interview`、`goals`、`confirm`）連讀都不讀，避免哪天 view 漏擋就外洩；要給成員看的主管欄位（S149，面談完成後）另外明列
+- **成員的查詢走 `memberQuery`（`memberCols`）**：`prep`、`interview` 連讀都不讀，避免哪天 view 漏擋就外洩；`rating`、`goals`、`confirm` 有讀，由 `toMember` 看是不是 `done` 決定給不給。存自評的 `RETURNING` 用 `returningCols`（能存的一定還沒評核）
 - 成員能不能改的判斷寫在 `INSERT … ON CONFLICT … DO UPDATE … WHERE status IN ('draft','submitted')` 同一句 SQL，沒回傳列就是鎖住（409）；不要拆成先查再寫，否則會跟管理員按「開始評核」互相蓋掉
-- 成員 API 只有 `/me`，沒有用 id 查別人的路徑；別人的資料一律走管理員 API（S149）
+- 成員 API 只有 `/me`，沒有用 id 查別人的路徑；別人的資料一律走管理員 API（`admin.go`）
 
 ## 與上層的關係
 
