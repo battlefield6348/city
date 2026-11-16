@@ -1028,6 +1028,8 @@ const TANK_LENGTH = 2.6; // 坦克全長含砲管（約 10 公尺）
 // 戰鬥機的起落架（模型是收輪的飛行姿態）：鼻輪與兩個主輪，機頭 +z、原點在機身中心
 const JET_GEAR = [[0, 0.5], [0.13, -0.12], [-0.13, -0.12]] as const;
 const jetObject = (kit: KitMesh[]) => withGear(partsObject(kit), JET_GEAR, 0.08, 0.03);
+const HELI_BLOB_LEN = 2.3; // 直升機圓影的長（模型全長，heliModel 的 HELI_LENGTH）
+const BLOB_MAX_LIFT = 60; // 離地超過這麼高，影子照這個高度偏（太陽低時才不會偏到幾百公尺外）
 const JET_LENGTH = 1.8; // 戰鬥機全長：旁邊小飛機（2.4）像大型私人飛機（Gulfstream 約 30 公尺），F-16 約 15 公尺；三角翼又寬又深色，看起來比數字大，4.5、3、2.2 使用者都覺得比私人飛機大
 const TANK_YAW = -Math.atan2(222, 163); // 模型（Poly by Google）整台斜放，砲管朝 (222, 163) 方向（量 glb 的砲管 Cylinder058 外框）；轉回朝 +z
 // 警用直升機（S56-3）：3 星才派，在你上空繞（半徑 COPTER_ORBIT、離地 COPTER_ALT），每 COPTER_FIRE 秒發一枚火箭（火箭筒的飛彈與爆炸）；被炸下來 COPTER_RESPAWN 秒後再派
@@ -1786,6 +1788,8 @@ export class CityScene {
   private sun = new THREE.DirectionalLight();
   private sunBase = SUN_REST.clone(); // 太陽方向（atmosphere 算的位置，原點為中心）；實際位置照陰影中心加上去（placeSun）
   private readonly blobs = new BlobShadows();
+  private readonly blobAt = new THREE.Vector3();
+  private readonly blobDir = new THREE.Vector3();
   private shadowAt = 0;
   private shadowFocus = new THREE.Vector3(Infinity, 0, 0);
   private shadowSun = new THREE.Vector3();
@@ -13687,6 +13691,34 @@ export class CityScene {
     for (const r of this.residents?.list ?? []) if (r.state !== 'down') person(r, this.groundAt(r, 0));
     for (const c of this.police.cops) if (c.state !== 'aboard' && c.state !== 'down') person(c, this.groundAt(c, 0));
     for (const n of this.npcs.values()) person(n, this.groundAt(n, 0));
+    // 離地的載具（直升機、飛機、列車、纜車）：照太陽方向投到下面的地面或屋頂，越高偏越遠（大陰影圖重算時它們被關掉投影）
+    const lifted = (o: THREE.Object3D | null | undefined, w: number, l: number) => {
+      if (!o) return;
+      for (let p: THREE.Object3D | null = o; p; p = p.parent) if (!p.visible) return;
+      const at = o.getWorldPosition(this.blobAt);
+      const floor = this.heliFloor({ x: at.x, z: at.z, y: at.y });
+      const h = Math.min(at.y - floor, BLOB_MAX_LIFT);
+      if (h < -0.1) return; // 地下（機場站的列車）
+      const s = this.sunBase;
+      const k = Math.max(h, 0) / Math.max(s.y, 1);
+      const x = at.x - s.x * k;
+      const z = at.z - s.z * k;
+      const dir = o.getWorldDirection(this.blobDir);
+      list.push({ x, y: this.heliFloor({ x, z, y: at.y }), z, heading: Math.atan2(dir.x, dir.z), w, l });
+    };
+    const heli = (o?: THREE.Object3D | null) => lifted(o, 0.9, HELI_BLOB_LEN);
+    const plane = (o?: THREE.Object3D | null) => lifted(o, 2.6, 2.3);
+    heli(this.heli?.obj);
+    plane(this.plane?.obj);
+    heli(this.copter?.model.obj);
+    for (const pp of this.peerPolice.values()) heli(pp.heli?.obj);
+    for (const p of this.peers.values()) { heli(p.heli?.obj); plane(p.plane?.obj); }
+    for (const v of this.armyViews.values()) {
+      if (v.kind === 'heli') heli(v.obj);
+      else if (v.kind === 'jet') lifted(v.obj, 1.5, JET_LENGTH);
+    }
+    for (const t of this.trains) for (const c of t) lifted(c.g, TRAIN_WALL * 2, TRAIN_CAR);
+    for (let i = 0, c; (c = this.gondolaModel?.cabin(i)); i++) lifted(c, CABIN.halfW * 2, CABIN.halfL * 2);
     this.blobs.set(list, this.nightShown);
   }
 
