@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BoatEnv } from './boat';
-import { applyRequest, centerPose, damage, DAMAGE, freshWarship, NO_REQUEST, packHost, packRequest, parseHost, parseRequest, pickHelm, RESPAWN_SECONDS, seaDamage, shipPose, stepWarship, WARSHIP_HP, type WarshipState } from './warship';
+import { applyRequest, centerPose, damage, DAMAGE, freshWarship, NO_REQUEST, packHost, packRequest, parseHost, parseRequest, pickHelm, RESPAWN_SECONDS, seaDamage, shipPose, stepWarship, WARSHIP, WARSHIP_HP, type WarshipState } from './warship';
 
 const dock = { x: 10, z: 20, heading: Math.PI / 2 };
 const env: BoatEnv = { boxes: [], bounds: { minX: -1e4, maxX: 1e4, minZ: -1e4, maxZ: 1e4 }, others: [], afloat: (p) => p };
@@ -53,8 +53,12 @@ describe('會開的軍艦（S147）', () => {
   });
   it('海怪打到扣血；歸零沉船、RESPAWN 秒後碼頭換新的', () => {
     let w = { ...freshWarship(dock), docked: false };
-    expect(seaDamage(w, { kind: 'shell', x: w.x + 1, z: w.z }, false)).toBe(DAMAGE.shell);
+    expect(seaDamage(w, { kind: 'shell', x: w.x + 1, z: w.z, monster: 'leviathan' }, false)).toBe(DAMAGE.shell);
+    expect(seaDamage(w, { kind: 'shell', x: w.x + 1, z: w.z }, false)).toBe(DAMAGE.navyShell); // 海軍的（沒帶 monster）減半
     expect(seaDamage(w, { kind: 'shell', x: w.x + 100, z: w.z }, false)).toBe(0);
+    // 落在船旁（側面外 3）不算：命中照船身長方形，不是船身半長當半徑的圓
+    const side = { x: w.x + Math.cos(w.heading) * (WARSHIP.body.w + 3), z: w.z - Math.sin(w.heading) * (WARSHIP.body.w + 3) };
+    expect(seaDamage(w, { kind: 'shell', ...side, monster: 'leviathan' }, false)).toBe(0);
     expect(seaDamage(w, { kind: 'grab', x: w.x, z: w.z }, false)).toBe(0); // 抓的不是船上的人
     w = damage(w, WARSHIP_HP);
     expect(w.sunk).toBe(RESPAWN_SECONDS);

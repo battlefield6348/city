@@ -3,21 +3,21 @@
 // 砲塔只存 1 發，開完要裝填才能再開，所以人越多越輕鬆（一人開船閃海怪、一人開砲、一人裝填）。
 // 開砲位按 G 發「需要裝填」、裝填位裝好自動（或按 G）發「已裝填」，船上的人都看得到。被海怪打會扣血，沉了 RESPAWN 秒後碼頭換一艘。
 // 多人：狀態由車流主機算（同 S145 海怪的 seaLife），其他人只送自己的請求（掌舵、油門方向、開火、裝填、訊號），收主機的狀態畫。
-import { stepBoat, type BoatEnv, type BoatHandling, type BoatState } from './boat';
+import { stepBoat, toBoat, type BoatEnv, type BoatHandling, type BoatState } from './boat';
 import { SHIP, SHIP_LEN, SHIP_SCALE, type Ship } from './port';
 import type { Point } from './walk';
 
 const K = SHIP_SCALE;
 // 軍艦：很重、起步慢、轉得慢（boat.ts 的郵輪 top 5、turnRate 0.3）
 export const WARSHIP: BoatHandling = { body: { len: SHIP_LEN / 2, w: SHIP.beam * K }, top: 3.6, accel: 0.32, brake: 0.45, reverse: 1.2, turnRate: 0.17, turnFull: 1.4, grip: 0.6, hp: 0 };
-export const WARSHIP_HP = 100;
+export const WARSHIP_HP = 300; // 使用者回報太容易沉（2026-11-16）：100 → 300，單獨對利維坦（每 6 秒一發 15）約 2 分鐘
 export const LOAD_SECONDS = 2; // 在彈藥艙口按住 E 多久裝好一發
 export const RESPAWN_SECONDS = 60; // 沉了多久後碼頭換一艘
 export const DOCK_SNAP = { dist: 1.5, speed: 0.35, heading: 0.2 }; // 夠靠近停靠位置、夠慢、方向對就吸回去停好（舷梯放下）
-// 被海怪打（seaLife 的事件，主機照離船身多遠扣）：砲擊、拍浪、觸手抓、把船拖下去
-export const DAMAGE = { shell: 15, wave: 5, grab: 10, sink: 30 } as const;
+// 被海怪打（seaLife 的事件，主機照離船身多遠扣）：砲擊、拍浪、觸手抓、把船拖下去；海軍的砲彈（事件沒帶 monster）減半，同 S145 海軍打人
+export const DAMAGE = { shell: 15, navyShell: 7, wave: 5, grab: 10, sink: 30 } as const;
 export const WAVE_REACH = 14; // 拍浪多近算（同 CityScene.seaAction）
-export const HIT_PAD = 1.5; // 砲擊、觸手落點離船身多近算打中
+export const HIT_PAD = 0.8; // 砲擊落點離船身（長方形）多近算打中（原本用船身半長當圓的半徑，船旁 10 單位也算中，海軍散開的砲彈幾乎全中）
 
 // 站位（模型座標，未縮放；後甲板 z 5.45～15.39）
 export const STATIONS = {
@@ -116,14 +116,13 @@ export function pickHelm(w: WarshipState, wanting: number[]): number | null {
 }
 
 /** 海怪的攻擊打到船（主機算；e 是 seaLife 的事件：kind、落點）：回傳扣幾點血。 */
-export function seaDamage(w: WarshipState, e: Point & { kind: string }, crewOwner: boolean): number {
+export function seaDamage(w: WarshipState, e: Point & { kind: string; monster?: string }, crewOwner: boolean): number {
   if (w.sunk !== null) return 0;
-  const d = Math.hypot(e.x - w.x, e.z - w.z);
-  const reach = WARSHIP.body.len + HIT_PAD; // 粗略用船身半長當半徑（細長，打到船頭船尾也算）
+  const d = toBoat(e, w, WARSHIP.body); // 到船身長方形的距離（在船身上是 0）
   if (e.kind === 'wave') return d < WAVE_REACH ? DAMAGE.wave : 0;
-  if (e.kind === 'shell') return d < reach ? DAMAGE.shell : 0;
-  if (e.kind === 'grab') return crewOwner && d < reach + 6 ? DAMAGE.grab : 0;
-  if (e.kind === 'sink') return crewOwner && d < reach + 6 ? DAMAGE.sink : 0;
+  if (e.kind === 'shell') return d < HIT_PAD ? (e.monster ? DAMAGE.shell : DAMAGE.navyShell) : 0;
+  if (e.kind === 'grab') return crewOwner && d < 6 ? DAMAGE.grab : 0;
+  if (e.kind === 'sink') return crewOwner && d < 6 ? DAMAGE.sink : 0;
   return 0;
 }
 

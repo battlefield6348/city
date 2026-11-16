@@ -405,3 +405,4 @@
 - 輸入：F 在舵位掌舵／離開（`atHelm` 算 `inVehicle`，主迴圈走 `steerWarship`）、E 在彈藥艙口按住（`loadKey`，`updateLoading`）、G 由 CityView 先問 `warshipSignalKey`；`fireCannon` 只有 `seaCombat.active`（正在操作軍艦砲塔）才檢查／消耗軍艦砲彈，郵輪與快艇不套用一發限制
 - 同步：`myState` 加 `wr`（主機多 `h`），CityView 收到交給 `setPeerWarship`；`removePeer` 清請求
 - `walkArea` 延伸到 `boatBounds`（站在開出去的軍艦上不被夾回來）
+- 耐打（2026-11-16 使用者調）：`WARSHIP_HP` 300、命中照船身長方形（`seaDamage` 用 `toBoat`）、海軍砲彈 `DAMAGE.navyShell` 減半；`fireCannon` 只有操作軍艦砲塔（`seaCombat.active` 而且不是開小船）才看砲彈、不算 `seaAttack`

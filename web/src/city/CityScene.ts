@@ -5710,12 +5710,12 @@ export class CityScene {
   }
 
   private fireCannon() {
-    // 軍艦（S147）：砲塔只存 1 發，沒彈要到船尾彈藥艙口裝填
-    const warshipGun = !!this.seaCombat?.active;
-    if (warshipGun && this.warshipAmmo() < 1) return this.flashWarshipHud('沒有砲彈 · 到船尾彈藥艙口按住 E 裝填（按 G 叫人裝填）');
+    // 軍艦砲塔（S147）：只存 1 發，沒彈要到船尾彈藥艙口裝填；小船的船砲（boating）不受影響
+    const turret = !!this.warship && !!this.seaCombat?.active && !this.boating;
+    if (turret && this.warshipAmmo() < 1) return this.flashWarshipHud('沒有砲彈 · 到船尾彈藥艙口按住 E 裝填（按 G 叫人裝填）');
     if (!this.seaCombat?.fire()) return;
-    this.crime('seaAttack');
-    if (!warshipGun) return;
+    // 軍艦是軍方的，開砲不算海上攻擊（2026-11-16 使用者決定，不然一開砲海軍就來打自己的軍艦）；小船照 S142 算
+    if (!turret) return this.crime('seaAttack');
     this.warshipReq = { ...this.warshipReq, fire: this.warshipReq.fire + 1 };
     this.ammoHold = { ammo: 0, until: performance.now() / 1000 + 2 };
   }
