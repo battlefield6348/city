@@ -13917,7 +13917,8 @@ export class CityScene {
   private tagStatic(root: THREE.Object3D | null) {
     if (!root) return;
     const visit = (o: THREE.Object3D) => {
-      if (o.userData.mover) return;
+      // 骨頭底下的網格跟著動畫動（Kenney 角色的頭、手是掛在骨頭上的一般網格，不是蒙皮）：郊區的 NPC、溫泉大姐、吃瓜群眾，影子會停在重算那一刻的姿勢
+      if (o.userData.mover || (o as THREE.Bone).isBone) return;
       const m = o as THREE.Mesh;
       if (m.isMesh && o.castShadow && !(o as THREE.SkinnedMesh).isSkinnedMesh && !((o as THREE.InstancedMesh).isInstancedMesh && !o.frustumCulled)) o.layers.enable(STATIC_SHADOW_LAYER);
       for (const c of o.children) visit(c);
