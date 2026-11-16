@@ -213,6 +213,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   heli: '按 F 上直升機',
   plane: '按 F 上飛機',
   cannon: '按 F 操作艦砲',
+  'sea-monster': 'W／S 前後 · A／D 轉向 · 滑鼠 看四周 · 左鍵 攻擊準心那裡（巨妖纏船／拍浪、利維坦噴水柱） · Q 回到俯瞰',
   gunnery: '滑鼠 瞄準（準心對到哪就打哪） · 左鍵／空白鍵 發射 · V 落點視角 · F 離開艦砲',
   boat: '按 F 上船',
   station: '環狀線車站 · 按 F 進站（直接到月台）',

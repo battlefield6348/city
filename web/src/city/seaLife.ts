@@ -6,10 +6,9 @@ import type { Beach } from './beach';
 import { BOATS, boatBounds, keepAfloat, stepBoat } from './boat';
 import { portBoatBoxes, type Port } from './port';
 import type { Pose } from './drive';
-import { navyScatter } from './seaEncounter';
 import type { Box, Point } from './walk';
 import { SEA_Y } from './pier';
-import { damageSeaMonster, keepSea, limbAt, navyFor, parseSeaPacket, SEA_MONSTER_NAMES, seaAppearances, spawnSeaMonster, stepSeaMonster, type NavyBoat, type SeaEvent, type SeaHit, type SeaMonster, type SeaMonsterKind, type SeaPacket, type SeaTarget } from './seaEncounter';
+import { damageSeaMonster, keepSea, limbAt, navyFor, navyScatter, parseSeaPacket, pilotAttack, spawnPilotMonster, type SeaPilotPose, SEA_MONSTER_NAMES, seaAppearances, spawnSeaMonster, stepSeaMonster, type NavyBoat, type SeaEvent, type SeaHit, type SeaMonster, type SeaMonsterKind, type SeaPacket, type SeaTarget } from './seaEncounter';
 
 type ModelKind=SeaMonsterKind|'tentacle'|'navy'|'heli';
 type ModelView={root:THREE.Group;mixers:THREE.AnimationMixer[]};
@@ -22,6 +21,12 @@ export class SeaLife {
   private remote=new Map<number,SeaPacket>();
   private seenRequest=new Map<number,number>();
   private seenHit=new Map<number,number>();
+  private seenPilot=new Map<number,number>();
+  private seenAttack=new Map<number,number>();
+  // 自己變海怪（S145）：pilotData 是變身請求，steerData 有值 = 正在操控（沒值主機就收掉那隻），attackData 是左鍵
+  private pilotData:[number,SeaMonsterKind]|undefined;
+  private steerData:SeaPilotPose|undefined;
+  private attackData:[number,number,number]|undefined;
   private processed:[number,number,number][]=[];
   private navyRespawn=new Map<number,number>();
   private hits:SeaHit[]=[];
@@ -61,12 +66,38 @@ export class SeaLife {
   setAuthority(id:number|null){this.authority=id;}
   receive(id:number,raw:unknown){const p=parseSeaPacket(raw);if(p)this.remote.set(id,p);}
   forget(id:number){this.remote.delete(id);this.seenRequest.delete(id);this.seenHit.delete(id);}
+  transform(kind:SeaMonsterKind,at:SeaPilotPose){this.pilotData=[++this.sequence,kind];this.steerData={...at};}
+  steer(p:SeaPilotPose){if(this.steerData)this.steerData={...p};}
+  attackAt(p:Point){this.attackData=[++this.sequence,p.x,p.z];}
+  release(){this.steerData=undefined;}
+  /** owner 正在操控的那隻（主機還沒處理變身請求時是 null）。 */
+  piloted(owner:number){return this.monster?.pilot===owner?this.monster:null;}
+  /** 有沒有人正在操控海怪（同時只能一個）。 */
+  get pilotBusy(){return this.monster?.pilot!=null;}
   request(kind?:SeaMonsterKind){this.requestData=[++this.sequence,kind??(this.requestData?.[1]==='kraken'?'leviathan':'kraken')];}
   hit(p:Point,damage:number,radius:number){this.hits.push({...p,seq:++this.sequence,damage:Math.min(300,Math.max(0,damage)),radius:Math.min(6,Math.max(0,radius)),monster:this.monster?.id??null});this.hits=this.hits.slice(-8);}
   colliders(){return this.navy.filter(n=>!n.air).map(n=>({...n,body:{len:1.8,w:0.65}}));}
-  wire():SeaPacket{return {v:1,request:this.requestData,hits:this.hits,host:this.isHost,...(this.isHost?{monster:this.monster,navy:this.navy,events:this.events,natural:{day:this.naturalDay,used:[...this.naturalSeen]},respawns:[...this.navyRespawn],processed:[...new Set([...this.seenRequest.keys(),...this.seenHit.keys()])].map(id=>[id,this.seenRequest.get(id)??-1,this.seenHit.get(id)??-1] as [number,number,number])}:{})};}
+  wire():SeaPacket{return {v:1,pilot:this.pilotData,steer:this.steerData,attack:this.attackData,request:this.requestData,hits:this.hits,host:this.isHost,...(this.isHost?{monster:this.monster,navy:this.navy,events:this.events,natural:{day:this.naturalDay,used:[...this.naturalSeen]},respawns:[...this.navyRespawn],processed:[...new Set([...this.seenRequest.keys(),...this.seenHit.keys()])].map(id=>[id,this.seenRequest.get(id)??-1,this.seenHit.get(id)??-1] as [number,number,number])}:{})};}
   private event(kind:SeaEvent['kind'],p:Point,owner=-1,from:Point=p,delay=0,monster?:SeaMonsterKind){this.events.push({...p,id:Date.now()*100+(++this.eventSequence%100),kind,owner,fromX:from.x,fromZ:from.z,fromY:SEA_Y+((from as {air?:boolean}).air?9:1),at:Date.now()/1000+delay,monster});this.events=this.events.slice(-16);}
-  private process(owner:number,p:SeaPacket,b:Beach,anchor:Point){
+  private process(owner:number,p:SeaPacket,b:Beach,anchor:Point,targets:SeaTarget[]){
+    // 自己變海怪：別人正在操控的時候不行；主機換人時同一個請求再收到一次，已經是他的就不重生
+    if(p.pilot&&p.steer&&p.pilot[0]>(this.seenPilot.get(owner)??-1)){
+      this.seenPilot.set(owner,p.pilot[0]);
+      if(this.monster?.pilot==null){this.monster=spawnPilotMonster(p.pilot[1],Date.now(),p.steer,b,owner);this.sound('splash');}
+    }
+    const m=this.monster;
+    if(m?.pilot===owner&&m.phase!=='dying'){
+      if(!p.steer){this.monster=null;}
+      else{
+        Object.assign(m,keepSea(b,p.steer,12),{heading:p.steer.heading});
+        if(p.attack&&p.attack[0]>(this.seenAttack.get(owner)??-1)){
+          this.seenAttack.set(owner,p.attack[0]);
+          const r=pilotAttack(m,{x:p.attack[1],z:p.attack[2]},targets);this.monster=r.monster;
+          for(const e of r.actions)this.event(e.kind,e,e.owner,this.monster,e.kind==='shell'?1.5:0,e.monster);
+        }
+      }
+    }
+    if(p.request&&p.request[0]>(this.seenRequest.get(owner)??-1)&&this.monster?.pilot!=null)this.seenRequest.set(owner,p.request[0]); // 有人變成海怪時不能另外叫
     if(p.request&&p.request[0]>(this.seenRequest.get(owner)??-1)){
       this.seenRequest.set(owner,p.request[0]);this.monster=spawnSeaMonster(p.request[1],Date.now(),anchor,b);this.sound('splash');
     }
@@ -78,6 +109,7 @@ export class SeaLife {
     }
   }
   tick(dt:number,host:boolean,owner:number,targets:SeaTarget[],b:Beach,area:Box,port:Port|null,day:number,minute:number,playing:boolean,pixel:boolean,piers:Box[],ships:Pose[]){
+    targets=targets.filter(t=>this.monster?.pilot==null||t.id!==this.monster.pilot); // 變成海怪的人不當目標（海軍、海怪都不打他本人）
     const nowTick=performance.now();dt=Math.min(1,Math.max(0,(nowTick-this.lastTick)/1000));this.lastTick=nowTick;
     const remoteHost=this.authority===null?undefined:this.remote.get(this.authority);
     if(!host&&remoteHost){this.monster=remoteHost.monster??null;this.navy=remoteHost.navy??[];this.events=remoteHost.events??[];this.processed=remoteHost.processed??[];this.navyRespawn=new Map(remoteHost.respawns??[]);if(remoteHost.natural){this.naturalDay=remoteHost.natural.day;this.naturalSeen=new Set(remoteHost.natural.used);}}
@@ -87,8 +119,10 @@ export class SeaLife {
     this.isHost=host;this.owner=owner;
     if(host){
       const local=targets.find(t=>t.id===owner);const anchor=local??targets.find(t=>t.atSea)??port?.ship??{x:0,z:0};
-      this.process(owner,{v:1,request:this.requestData,hits:this.hits},b,anchor);
-      for(const [id,p]of this.remote)this.process(id,p,b,targets.find(t=>t.id===id)??anchor);
+      this.process(owner,{v:1,pilot:this.pilotData,steer:this.steerData,attack:this.attackData,request:this.requestData,hits:this.hits},b,anchor,targets);
+      for(const [id,p]of this.remote)this.process(id,p,b,targets.find(t=>t.id===id)??anchor,targets);
+      // 操控的人斷線就收掉
+      if(this.monster?.pilot!=null&&this.monster.pilot!==owner&&!this.remote.has(this.monster.pilot))this.monster=null;
       if(day!==this.naturalDay){this.naturalDay=day;this.naturalSeen.clear();}
       if(!this.monster&&targets.some(t=>t.atSea))for(const slot of seaAppearances(day))if(!this.naturalSeen.has(slot)&&minute>=slot&&minute<slot+15){this.naturalSeen.add(slot);this.monster=spawnSeaMonster(slot%2?'kraken':'leviathan',Date.now(),anchor,b);break;}
       if(this.monster){const result=stepSeaMonster(this.monster,dt,targets,b);this.monster=result.monster;for(const e of result.actions)this.event(e.kind,e,e.owner,this.monster??e,e.kind==='shell'?1.5:0,this.monster?.kind);}
@@ -96,6 +130,8 @@ export class SeaLife {
       this.events=this.events.filter(e=>Date.now()/1000-e.at<5);
       for(const[id,until]of this.navyRespawn)if(until<=Date.now()/1000)this.navyRespawn.delete(id);
     }
+    // 自己操控的照本機的位置畫，不等主機轉一圈回來
+    if(this.monster?.pilot===owner&&this.steerData&&this.monster.phase!=='dying')Object.assign(this.monster,{x:this.steerData.x,z:this.steerData.z,heading:this.steerData.heading});
     this.consumeEvents();
     this.render(dt,playing,pixel);
   }
@@ -162,7 +198,7 @@ export class SeaLife {
     if(this.model&&m){this.model.root.position.set(m.x,SEA_Y+(m.phase==='dive'?-8:m.phase==='warning'?-6:m.phase==='dying'?1-(3-m.attack)*2:1),m.z);this.model.root.rotation.y=m.heading;this.model.root.visible=m.phase!=='warning'&&m.phase!=='dive';this.model.mixers.forEach(a=>a.update(dt));}
     this.tentacles.forEach((v,i)=>{if(!m)return;const p=limbAt(m,i);v.root.position.set(p.x,SEA_Y+2+Math.sin(m.age*1.4+i)*0.5,p.z);v.root.rotation.y=m.heading+i*Math.PI/4;v.root.visible=m.phase==='surface'&&m.limbs[i]!>0;const pose=m.grabbed!==null?'Attack':'Idle';if(v.root.userData.pose!==pose){v.root.userData.pose=pose;const clip=this.templates.get('tentacle')?.animations.find(a=>a.name.includes(pose));if(clip)for(const mixer of v.mixers){mixer.stopAllAction();mixer.clipAction(clip).play();}}v.mixers.forEach(a=>a.update(dt));});
     this.shadow.visible=!!m&&(m.phase==='warning'||m.phase==='dive');if(m){this.shadow.position.set(m.x,SEA_Y+0.05,m.z);this.shadow.scale.setScalar(1+0.1*Math.sin(m.age*3));}
-    this.hud.style.display=playing&&m?'block':'none';if(m)this.hud.textContent=m.phase==='warning'?`海面異常 · ${SEA_MONSTER_NAMES[m.kind]} 即將出現\n${Math.max(0,Math.ceil(10-m.age))} 秒 · 準備艦砲`:`${SEA_MONSTER_NAMES[m.kind]} · ${Math.ceil(m.hp)} / ${m.kind==='kraken'?1800:2400}${m.phase==='dive'?' · 潛水中，等待浮出':''}${m.kind==='kraken'?`\n觸手 ${m.limbs.filter(h=>h>0).length} / 8 · ${m.limbs.some(h=>h>0)?'先打斷觸手':'弱點已暴露'}`:''}${m.grabbed!==null?'\n觸手纏船！快打斷觸手':''}`;
+    this.hud.style.display=playing&&m?'block':'none';if(m)this.hud.textContent=m.phase==='warning'?`海面異常 · ${SEA_MONSTER_NAMES[m.kind]} 即將出現\n${Math.max(0,Math.ceil(10-m.age))} 秒 · 準備艦砲`:`${SEA_MONSTER_NAMES[m.kind]} · ${Math.ceil(m.hp)} / ${m.kind==='kraken'?1800:2400}${m.phase==='dive'?' · 潛水中，等待浮出':''}${m.kind==='kraken'?`\n觸手 ${m.limbs.filter(h=>h>0).length} / 8 · ${m.limbs.some(h=>h>0)?'先打斷觸手':'弱點已暴露'}`:''}${m.grabbed!==null?'\n觸手纏船！快打斷觸手':''}${m.pilot===this.owner?`\n你是${SEA_MONSTER_NAMES[m.kind]} · 剩 ${Math.max(0,Math.ceil(310-m.age))} 秒 · WASD 游 · 左鍵 ${m.kind==='kraken'?'纏船／拍浪':'噴水柱'}`:''}`;
     const ids=new Set(this.navy.map(n=>n.id));for(const[id,v]of this.navyViews)if(!ids.has(id)){this.dropModel(v);this.navyViews.delete(id);}
     for(const n of this.navy){let v=this.navyViews.get(n.id);if(!v){const made=this.modelFor(n.air?'heli':'navy',n.air?4:4.5);if(!made)continue;v=made;this.navyViews.set(n.id,v);}v.root.position.set(n.x,SEA_Y+(n.air?9:0.5),n.z);v.root.rotation.y=n.heading;}
     const now=Date.now()/1000;const idsEvent=new Set<number>();

@@ -1,6 +1,6 @@
 import {describe,it,expect} from 'vitest';
 import {type Beach,sandAt,shoreAt} from './beach';
-import {damageSeaMonster,keepSea,limbAt,NAVY_HIT,NAVY_SCATTER,navyFor,navyScatter,parseSeaPacket,seaAppearances,spawnSeaMonster,stepSeaMonster} from './seaEncounter';
+import {damageSeaMonster,keepSea,limbAt,NAVY_HIT,NAVY_SCATTER,navyFor,navyScatter,parseSeaPacket,pilotAttack,spawnPilotMonster,PILOT_REACH,seaAppearances,spawnSeaMonster,stepSeaMonster} from './seaEncounter';
 const beach={out:{x:0,z:1},sand:0,shore:12} as Beach;
 describe('海軍與海怪規則',()=>{
   it('海軍依共用星數配置，三星另有一架直升機',()=>{expect(navyFor(0)).toEqual({boats:0,heli:0});expect(navyFor(1)).toEqual({boats:1,heli:0});expect(navyFor(3)).toEqual({boats:3,heli:1});});
@@ -12,4 +12,7 @@ describe('海軍與海怪規則',()=>{
   it('利維坦浮出會產生大浪，海怪不追陸上目標',()=>{const l={...spawnSeaMonster('leviathan',2,{x:0,z:30},beach),phase:'dive' as const,age:18.9};const r=stepSeaMonster(l,0.2,[],beach);expect(r.monster?.phase).toBe('surface');expect(r.actions[0]?.kind).toBe('wave');expect(r.monster?.x).toBe(l.x);});
   it('同步接受真實時間戳，拒收壞血量、過量事件和不合法請求',()=>{const m=spawnSeaMonster('kraken',Date.now(),{x:0,z:30},beach);const p={v:1,host:true,monster:m,hits:[],navy:[],events:[],processed:[[1,2,3]]};expect(parseSeaPacket(p)?.monster?.id).toBe(m.id);expect(parseSeaPacket({...p,monster:{...m,hp:1e8}})).toBeNull();expect(parseSeaPacket({...p,request:[1,'godzilla']})).toBeNull();expect(parseSeaPacket({...p,hits:Array(9).fill({})})).toBeNull();});
   it('海軍砲彈落點在半徑內散開，站著不動約三成打中',()=>{let hit=0;let seed=1;const random=()=>((seed=seed*16807%2147483647)-1)/2147483646;for(let i=0;i<4000;i++){const p=navyScatter({x:5,z:5},random);const d=Math.hypot(p.x-5,p.z-5);expect(d).toBeLessThanOrEqual(NAVY_SCATTER+1e-9);if(d<NAVY_HIT)hit++;}expect(hit/4000).toBeGreaterThan(0.25);expect(hit/4000).toBeLessThan(0.45);});
+  it('自己變的海怪就地浮出、不預警、不自己追人',()=>{const m=spawnPilotMonster('kraken',5,{x:3,z:40},beach,9);expect(m.phase).toBe('surface');expect(m.pilot).toBe(9);const r=stepSeaMonster(m,1,[{id:1,x:3,z:60,atSea:true,boat:true,stars:0}],beach);expect(r.monster?.x).toBe(m.x);expect(r.monster?.z).toBe(m.z);expect(r.actions).toEqual([]);});
+  it('操控的人左鍵：巨妖纏住附近的船、利維坦對附近的人噴水柱，有冷卻、打不超過攻擊距離',()=>{const t={id:1,x:3,z:50,atSea:true,boat:true,stars:0};const k=spawnPilotMonster('kraken',5,{x:3,z:40},beach,9);const r=pilotAttack(k,{x:3,z:50},[t]);expect(r.actions).toEqual([{kind:'grab',owner:1,x:3,z:50}]);expect(pilotAttack(r.monster,{x:3,z:50},[t]).actions).toEqual([]);const l=spawnPilotMonster('leviathan',6,{x:3,z:40},beach,9);expect(pilotAttack(l,{x:3,z:50},[t]).actions[0]).toMatchObject({kind:'shell',owner:1});const far=pilotAttack(l,{x:3,z:400},[]).actions[0]!;expect(Math.hypot(far.x-l.x,far.z-l.z)).toBeCloseTo(PILOT_REACH.leviathan,5);});
+  it('同步驗證操控欄位',()=>{const ok={v:1,hits:[],pilot:[1,'kraken'],steer:{x:1,z:2,heading:0},attack:[2,1,2]};expect(parseSeaPacket(ok)?.steer).toEqual({x:1,z:2,heading:0});expect(parseSeaPacket({...ok,pilot:[1,'godzilla']})).toBeNull();expect(parseSeaPacket({...ok,steer:{x:1,z:2,heading:NaN}})).toBeNull();expect(parseSeaPacket({...ok,attack:[1.5,1,2]})).toBeNull();});
 });

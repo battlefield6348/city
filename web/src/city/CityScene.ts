@@ -1,5 +1,5 @@
 import { SeaLife } from './seaLife';
-import { NAVY_DAMAGE, NAVY_HIT, type SeaEvent, type SeaTarget } from './seaEncounter';
+import { NAVY_DAMAGE, NAVY_HIT, PILOT_SPEED, keepSea, type SeaEvent, type SeaMonsterKind, type SeaPilotPose, type SeaTarget } from './seaEncounter';
 import { SeaCombat } from './seaCombat';
 import { SHELL_BLAST, SHELL_SEA_Y, shellInWater, type ShellArc, type ShellPoint } from './shell';
 import { TreeDamage, applyTreeDamage, markTreeInstances } from './treeDamage';
@@ -1297,7 +1297,7 @@ export interface CitySceneEvents {
 
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
-export type CarHint = 'cannon' | 'gunnery' | 'civic' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | null;
+export type CarHint = 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -2049,6 +2049,8 @@ export class CityScene {
   private seaLife: SeaLife | null = null;
   private seaHostId:number|null=null;
   private navyDents=0; // 這艘船被海軍打中幾發（上船歸零）
+  // 自己變海怪（S145，海上按上上下下左左右右）：confirmed 是主機已經生出來；dying／killer 記最後看到的，收掉時決定陣亡還是回碼頭
+  private seaPilot:{kind:SeaMonsterKind;pose:SeaPilotPose;since:number;confirmed:boolean;dying:boolean;killer:number|null}|null=null;
   private boatFirstPerson = false;
   private navalHitAt = -Infinity;
   private boats: { kind: BoatKind; view: BoatView; state: BoatState; dock: Dock; wreck: number | null; idle: number }[] = [];
@@ -2409,7 +2411,7 @@ export class CityScene {
 
   private stateWire(): PeerWire {
     const a = this.avatarName ?? undefined;
-    if (this.mode !== 'walk' || this.flight) return { m: 'orbit', a };
+    if (this.mode !== 'walk' || this.flight || this.seaPilot) return { m: 'orbit', a }; // 變成海怪時人不畫（別人看到的是那隻海怪）
     const r2 = (n: number) => Math.round(n * 100) / 100;
     const ws = this.wanted.stars || undefined; // 載具上才送，同車的人當共犯（shareStars）
     const hs = this.piloting && this.heli?.state;
@@ -3955,6 +3957,7 @@ export class CityScene {
    */
   exitWalk() {
     this.seaCombat?.stop();
+    this.endSeaPilot(false);
     this.leaveGondola();
     this.endKaiju();
     this.endNpc(); // 召喚的人回俯瞰，電腦怪獸收掉（shortcut）
@@ -4137,7 +4140,7 @@ export class CityScene {
       const cleaning = this.cleanHint();
       const rw = this.railWalk;
       const t = rw?.kind === 'train' ? trainsAt(this.activeRail!, this.railClock())[rw.k] : null;
-      hint = this.seaCombat?.active ? 'gunnery' : this.seaCombat?.near(this.eye, this.feet()) ? 'cannon' : this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.boating ? 'boating' : this.nearBoat() ? 'boat' : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.nearCityHall() ? 'civic' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? (this.loungerHere()!.kind === 'lie' ? 'lounge' : 'cafe-seat') : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
+      hint = this.seaPilot ? 'sea-monster' : this.seaCombat?.active ? 'gunnery' : this.seaCombat?.near(this.eye, this.feet()) ? 'cannon' : this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.boating ? 'boating' : this.nearBoat() ? 'boat' : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.nearCityHall() ? 'civic' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? (this.loungerHere()!.kind === 'lie' ? 'lounge' : 'cafe-seat') : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
     }
     if (hint === this.carHint) return;
     this.carHint = hint;
@@ -5622,11 +5625,12 @@ export class CityScene {
     }
     this.seaLife.setAuthority(this.seaHostId);
     const targets:SeaTarget[]=[];
-    if(this.mode==='walk'&&this.dead===null){const p=this.boating?.state??this.eye;targets.push({id:this.connId??0,x:p.x,z:p.z,stars:this.wanted.stars,atSea:inSea(this.suburbs!,p)&&this.feet()<=SEA_Y+6,boat:!!this.boating});}
+    if(this.mode==='walk'&&this.dead===null&&!this.seaPilot){const p=this.boating?.state??this.eye;targets.push({id:this.connId??0,x:p.x,z:p.z,stars:this.wanted.stars,atSea:inSea(this.suburbs!,p)&&this.feet()<=SEA_Y+6,boat:!!this.boating});}
     for(const[id,p]of this.peers)if(id>=0&&p.state.mode!=='off'&&p.state.mode!=='orbit'&&p.state.pose!=='die')targets.push({id,x:p.shown.x,z:p.shown.z,stars:p.state.stars,atSea:inSea(this.suburbs!,p.shown)&&(p.state.level??this.groundAt(p.shown,0))+p.lift<=SEA_Y+6,boat:p.state.mode==='boat'});
     const ships:Pose[] = this.boats.filter(b=>b.wreck===null&&!this.peerBoat(b.dock.slot)).map(b=>({...b.state,body:BOATS[b.kind].body}));
     for(const p of this.peers.values())if(p.boat)ships.push({...p.shown,body:BOATS[p.boat.kind].body});
     this.seaLife.tick(Math.min(dt,0.05),this.trafficHost,this.connId??0,targets,b,area,this.port,this.gameDay(),this.clockMinute(),this.mode==='walk',this.pixelOn,this.pier?pierBoxes(this.pier):[],ships);
+    this.watchSeaPilot();
   }
 
   // 海軍砲彈打中（S145，2026-11-16 使用者覺得太快被打死）：火箭的一半，開船時兩發才沉，走路兩發倒地
@@ -5637,7 +5641,7 @@ export class CityScene {
   }
 
   private seaAction(e:SeaEvent) {
-    if(this.mode!=='walk'||this.dead!==null||!this.suburbs||!inSea(this.suburbs,this.eye)||this.feet()>SEA_Y+6)return;
+    if(this.seaPilot||this.mode!=='walk'||this.dead!==null||!this.suburbs||!inSea(this.suburbs,this.eye)||this.feet()>SEA_Y+6)return;
     const me=this.boating?.state??this.eye,d=Math.hypot(me.x-e.x,me.z-e.z);
     const own=e.owner===(this.connId??0);
     if(e.kind==='shell'&&own&&e.monster===undefined){if(d<NAVY_HIT)this.navyHit();}
@@ -5676,20 +5680,70 @@ export class CityScene {
   }
 
   // 海上的砲照準心瞄（同坦克，2026-11-16 使用者覺得 Z/X 蓄力、W/S 仰角太複雜）：3D 是畫面中間那條線打到海面的點，2D 是游標
+  // 準心對到的海面：3D 是畫面中間那條線打到海面的點，往上看（打不到海面）就當作看向很遠；2D 是游標
+  private seaCrosshair(): Point | null {
+    if (this.pixelOn) return this.pixelPoint();
+    const o = this.camera.position, dir = this.camera.getWorldDirection(new THREE.Vector3());
+    const t = dir.y < -1e-3 ? (SHELL_SEA_Y - o.y) / dir.y : 1000 / (Math.hypot(dir.x, dir.z) || 1);
+    return { x: o.x + dir.x * t, z: o.z + dir.z * t };
+  }
+
+  // 海上按上上下下左左右右：自己變成海怪（S145，Shift 是利維坦），在船上就丟下船；海怪同一時間只有一隻是人在操控
+  private startSeaPilot() {
+    const life = this.seaLife, b = this.suburbs?.beach;
+    if (!life || !b || this.seaPilot || this.mode !== 'walk' || this.dead !== null || this.seaCombat?.active) return;
+    if (life.pilotBusy) return this.events.kaijuBusy?.();
+    const at = this.boating?.state ?? this.eye;
+    const kind: SeaMonsterKind = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 'leviathan' : 'kraken';
+    this.stopAiming();
+    this.boating = null; // 船留在原地，沒人開會自己滑回碼頭（S139）
+    const pose = { ...keepSea(b, at, 12), heading: Math.atan2(b.out.x, b.out.z) };
+    this.seaPilot = { kind, pose, since: performance.now() / 1000, confirmed: false, dying: false, killer: null };
+    this.heliLook = { yaw: 0, pitch: 0.2 };
+    this.keys.clear();
+    life.transform(kind, pose);
+  }
+
+  // 操控自己變的海怪：W／S 前後、A／D 轉向（同開船），鏡頭在後上方、滑鼠繞著看
+  private driveSeaPilot(dt: number) {
+    const sp = this.seaPilot!, b = this.suburbs?.beach;
+    if (!b) return;
+    const [fw, st] = this.paused ? [0, 0] : moveInput(this.keys);
+    const p = sp.pose;
+    p.heading -= Math.sign(st) * 1.4 * dt;
+    const step = Math.sign(fw) * PILOT_SPEED[sp.kind] * dt;
+    Object.assign(p, keepSea(b, { x: p.x + Math.sin(p.heading) * step, z: p.z + Math.cos(p.heading) * step }, 12));
+    this.seaLife?.steer(p);
+    this.followHeli({ ...p, y: SEA_Y + 2 }, dt, { distance: sp.kind === 'kraken' ? 22 : 26, height: 9, floor: 0.4, ahead: 8, lookY: 2 });
+  }
+
+  // 變身結束：主機收掉（時間到、被打死、斷線）或自己回俯瞰。被打死就陣亡，其他回到碼頭
+  private endSeaPilot(fromHost: boolean) {
+    const sp = this.seaPilot;
+    if (!sp) return;
+    this.seaPilot = null;
+    this.seaLife?.release();
+    if (!fromHost || this.mode !== 'walk') return;
+    if (sp.dying) { this.eye.set(sp.pose.x, SEA_Y + EYE_HEIGHT, sp.pose.z); this.die('hit', { by: sp.killer, how: 'rocket' }); return; }
+    const root = this.pier?.root;
+    if (root) this.eye.set(root.x, this.groundAt(root) + EYE_HEIGHT, root.z);
+  }
+
+  private watchSeaPilot() {
+    const sp = this.seaPilot, life = this.seaLife;
+    if (!sp || !life) return;
+    const m = life.piloted(this.connId ?? 0);
+    if (m) { sp.confirmed = true; if (m.phase === 'dying') { sp.dying = true; sp.killer = m.killer; } return; }
+    // 主機還沒生出來先等；3 秒都沒有（別人搶先變了）就取消
+    if (sp.confirmed || performance.now() / 1000 - sp.since > 3) this.endSeaPilot(true);
+  }
+
   private seaAim(): { from: ShellPoint; to: Point; boat: boolean } | null {
     const combat = this.seaCombat;
     if (!combat || this.mode !== 'walk' || this.dead !== null || this.paused || combat.farView && combat.active) return null;
     const b = this.boating;
     if (!combat.active && !b) return null;
-    let to: Point | null;
-    if (this.pixelOn) to = this.pixelPoint();
-    else {
-      const o = this.camera.position, dir = this.camera.getWorldDirection(new THREE.Vector3());
-      const flat = Math.hypot(dir.x, dir.z) || 1;
-      // 往上看（打不到海面）就當作看向很遠：仰角會停在最遠的 45°
-      const t = dir.y < -1e-3 ? (SHELL_SEA_Y - o.y) / dir.y : 1000 / flat;
-      to = { x: o.x + dir.x * t, z: o.z + dir.z * t };
-    }
+    const to = this.seaCrosshair();
     if (!to) return null;
     if (combat.active) return { from: combat.origin(), to, boat: false };
     // 開船：從靠目標那側的船舷打
@@ -6955,7 +7009,7 @@ export class CityScene {
 
   // 能開槍、換槍、換彈匣：能打的時候，或在汽車機車上（被打照舊只看 canFight：車上只怕打得爛車的武器）
   private canShoot() {
-    if (this.seaCombat?.active || this.boating || this.racing() || this.kaiju) return false; // 比賽中不能開槍（S88-4）；怪獸用吐息（S126）
+    if (this.seaCombat?.active || this.boating || this.seaPilot || this.racing() || this.kaiju) return false; // 比賽中不能開槍（S88-4）；怪獸用吐息（S126）
     return this.canFight() || (this.inCar && this.mode === 'walk' && !this.flight && !this.paused && this.dead === null && !this.inSanctuary());
   }
 
@@ -7811,7 +7865,7 @@ export class CityScene {
 
   // 手上的槍：換槍時換模型；第一人稱在鏡頭右下角、第三人稱在角色右手附近；開車、死掉、狙擊鏡開著時不畫
   private updateHeld() {
-    const gun = this.weapon === 'punch' || this.seaCombat?.active || this.kaiju || this.mode !== 'walk' || this.driving || this.inVehicle || this.dead !== null || this.inSanctuary() || this.lying() ? null : this.weapon;
+    const gun = this.weapon === 'punch' || this.seaCombat?.active || this.seaPilot || this.kaiju || this.mode !== 'walk' || this.driving || this.inVehicle || this.dead !== null || this.inSanctuary() || this.lying() ? null : this.weapon;
     const h = (this.held = swapHeld(this.scene, this.held, gun));
     if (!h) return;
     h.obj.visible = !this.scoped && !this.flight;
@@ -8856,7 +8910,7 @@ export class CityScene {
 
   // 秘技變身（S126）：走路、活著、不在載具、車站、纜車、頂樓、聖地面板時才行；模型還沒載好不理
   private startKaiju() {
-    if(this.suburbs&&inSea(this.suburbs,this.eye))return;
+    if(this.suburbs&&(this.boating||inSea(this.suburbs,this.eye))){this.startSeaPilot();return;} // 海上變成海怪（S145）
     const kit = this.kaijuKit;
     if (!kit || this.kaiju || this.mode !== 'walk' || this.flight || this.driving || this.inVehicle || this.railWalk || this.gondolaWalk || this.tower || this.dead !== null || this.riteView) return;
     if ([...this.peers.values()].some((p) => p.state.kaiju > 0)) return this.events.kaijuBusy?.(); // 同時只能一個人變身
@@ -10316,7 +10370,7 @@ export class CityScene {
     // 反過來（右右左左下下上上）召喚一隻電腦控制的怪獸（S129）
     if (!e.repeat && KONAMI.includes(e.code) && konami(this.summonBuf, e.code, performance.now() / 1000, KONAMI_REVERSE)) this.summonKaiju();
     // 變身中只認移動、Shift、Q（不能上車、開單、換槍、跳）
-    if (this.kaiju && e.code !== 'KeyQ' && !MOVE_KEYS[e.code] && !e.code.startsWith('Shift')) {
+    if ((this.kaiju || this.seaPilot) && e.code !== 'KeyQ' && !MOVE_KEYS[e.code] && !e.code.startsWith('Shift')) {
       if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
       return;
     }
@@ -10405,10 +10459,10 @@ export class CityScene {
   // 開車時滑鼠繞著車看（PointerLockControls 轉的會被追車鏡頭的 lookAt 蓋掉）；靈敏度跟它一樣 0.002
   private onDriveLook = (e: MouseEvent) => {
     // 開直升機也一樣（S35，使用者要求），上下看的範圍大一點
-    const d = this.driving ?? (this.aboard || this.seaCombat?.active ? this.heliLook : null); // 艦砲（S145）也用 heliLook，yaw 是絕對方向
+    const d = this.driving ?? (this.aboard || this.seaCombat?.active || this.seaPilot ? this.heliLook : null); // 艦砲（S145）也用 heliLook，yaw 是絕對方向
     if (!d || !this.look.isLocked || this.paused || this.wheel || this.pingWheel || this.summonWheel) return; // 選盤開著時滑鼠是選格子
     d.yaw -= e.movementX * 0.002;
-    const [lo, hi] = this.riding ? RIDE_PITCH : this.aboard || this.seaCombat?.active ? HELI_PITCH : CHASE_PITCH;
+    const [lo, hi] = this.riding ? RIDE_PITCH : this.aboard || this.seaCombat?.active || this.seaPilot ? HELI_PITCH : CHASE_PITCH;
     d.pitch = THREE.MathUtils.clamp(d.pitch + e.movementY * 0.002, lo, hi);
   };
 
@@ -13194,6 +13248,7 @@ export class CityScene {
     // 開直升機時左鍵發射火箭（S125 使用者要求）：3D 打準心、2D 打游標
     if (e.button === 0 && this.piloting && this.mode === 'walk' && !this.paused && (this.look.isLocked || this.pixelOn)) return this.heliFire();
     if (e.button === 0 && this.armyRide && this.mode === 'walk' && !this.paused && (this.look.isLocked || this.pixelOn)) return this.armyFire();
+    if (e.button === 0 && this.seaPilot && this.mode === 'walk' && !this.paused && (this.look.isLocked || this.pixelOn)) { const p = this.seaCrosshair(); if (p) this.seaLife?.attackAt(p); return; }
     if (e.button === 0 && (this.seaCombat?.active || this.boating) && this.mode === 'walk' && !this.paused && (this.look.isLocked || this.pixelOn)) { this.fireCannon(); return; }
     if (this.kaiju) { // 變身怪獸不用一般武器，左鍵按住噴光束（S126）
       if (e.button === 0 && !this.paused && (this.look.isLocked || this.pixelOn)) this.kaiju.held = true;
@@ -14049,6 +14104,7 @@ export class CityScene {
     if (this.flight) this.updateFlight(now);
     else if (this.mode === 'walk' && this.kaiju) this.walkKaiju(dt);
     else if (this.mode === 'walk' && this.piloting) this.flyHeli(dt);
+    else if (this.mode === 'walk' && this.seaPilot) this.driveSeaPilot(dt);
     else if (this.mode === 'walk' && this.seaCombat?.active) { this.seaCombat.view(this.camera, this.heliLook.yaw, this.heliLook.pitch); }
     else if (this.mode === 'walk' && this.boating) this.driveBoat(dt);
     else if (this.mode === 'walk' && this.flying) {
