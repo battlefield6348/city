@@ -5739,7 +5739,7 @@ export class CityScene {
 
   private fireCannon() {
     // 軍艦砲塔（S147）：只存 1 發，沒彈要到船尾彈藥艙口裝填；小船的船砲（boating）不受影響
-    const turret = !!this.warship && !!this.seaCombat?.active && !this.boating;
+    const turret = !!this.warship && !!this.seaCombat?.active; // 操作軍艦砲塔（開小船時 seaCombat 不是 active，同 d1dad62）
     if (turret && this.warshipAmmo() < 1) return this.flashWarshipHud('砲膛沒彈 · 裝填手要從彈藥架取彈、到砲尾退彈殼再送彈（按 G 叫人裝填）');
     if (!this.seaCombat?.fire()) return;
     // 軍艦是軍方的，開砲不算海上攻擊（2026-11-16 使用者決定，不然一開砲海軍就來打自己的軍艦）；小船照 S142 算
