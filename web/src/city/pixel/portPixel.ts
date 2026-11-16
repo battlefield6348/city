@@ -1,22 +1,11 @@
 // 軍港與軍艦的像素描述（S140，2D 與 3D 一起做；照 worldScenery.ts 基地那套：共用 port.ts 的佈局，程式逐像素畫，不從 3D 模型截圖）。
 // 3D 那份標 markScenery(…, 'port')，這裡的圖好了 2D 底層就不畫 3D 那份。
-import { CONTAINER, GANG_W, gangY, halfDeck, portGround, SHIP, TOWER_TOP, WATER_Y, type Port } from '../port';
+import { CONTAINER, GANG_W, gangY, portGround, TOWER_TOP, type Port } from '../port';
 import type { SceneryPart } from './scenerySprites';
 import { planks, Shape, slabs } from './siteRaster';
 import { rotateShape } from './worldScenery';
 
 const CARGO_COLOR: Record<string, string> = { 'container-a': '#b5483a', 'container-b': '#3f6fa3', 'container-c': '#d29a3a', 'pile-a': '#8a6a48', 'pile-b': '#7a5c3e' };
-const HULL = '#7f868e';
-const DECK = '#b4a587';
-const SUPER = '#a3a9b0';
-
-/** 船殼半寬（模型座標）：船頭尖、中段最寬、後甲板照甲板外緣。 */
-function hullHalf(mz: number) {
-  if (mz < -17) return 3.5 * Math.max(0, (mz - SHIP.zMin) / (-17 - SHIP.zMin));
-  if (mz < SHIP.deckEdge[0][0]) return 3.5;
-  return halfDeck(mz);
-}
-
 export function portScenery(port: Port): SceneryPart[] {
   const out: SceneryPart[] = [];
   const put = (key: string, shape: Shape, at: { x: number; z: number }, y = 0, ground = false) => out.push({ key, shape, at, y, ground });
@@ -65,23 +54,6 @@ export function portScenery(port: Port): SceneryPart[] {
     const s = new Shape().box(-GANG_W / 2, GANG_W / 2, -0.08, 0, -0.52, 0.52, '#a57c52', planks(0.18));
     put(`port-gang-${t}`, rotateShape(s, Math.atan2(g.dir.x, g.dir.z)), at, gangY(port, t + 0.5));
   }
-  // 軍艦：模型座標縮放後照船殼切片疊方塊（灰船殼、木色甲板、艦橋、砲塔），整艘一張，原點同 3D 的模型原點
-  const sh = port.ship;
-  const k = sh.scale;
-  const deck = (SHIP.deckY - SHIP.waterline) * k;
-  const s = new Shape();
-  for (let mz = SHIP.zMin; mz < SHIP.zMax; mz += 1) {
-    const w = Math.max(hullHalf(mz), hullHalf(Math.min(SHIP.zMax, mz + 1))) * k;
-    if (w <= 0.05) continue;
-    s.box(-w, w, -0.2, deck - 0.05, mz * k, (mz + 1) * k, HULL);
-    s.box(-w + 0.05, w - 0.05, deck - 0.05, deck, mz * k, (mz + 1) * k, DECK, slabs(0.6), true);
-  }
-  const block = (x: number, z0: number, z1: number, y1: number, color: string) => s.box(-x * k, x * k, deck, (y1 - SHIP.waterline) * k, z0 * k, z1 * k, color);
-  block(2.76, -3.55, 5.3, 3.52, SUPER); // 後段艦橋
-  block(3.1, -16.5, -3.55, 4.6, SUPER); // 前段艦橋
-  block(1.6, -12, -6, 7.5, '#9198a0'); // 指揮塔
-  block(0.6, -10, -8, 10, '#5d646c'); // 桅杆
-  for (const z of [-14.6, -10.9, 3.3]) s.box(-1.1 * k, 1.1 * k, (z < 0 ? 4.6 : 3.52) * k - SHIP.waterline * k, ((z < 0 ? 4.6 : 3.52) + 0.6 - SHIP.waterline) * k, (z - 1.2) * k, (z + 1.2) * k, '#6f767e'); // 砲塔
-  put('port-ship', rotateShape(s, sh.heading), sh, WATER_Y);
+  // 軍艦（S147 起會開）不畫成像素：固定的像素圖跟不上，2D 照 3D 的軍艦畫（portModel 不標 'port'）
   return out;
 }

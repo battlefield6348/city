@@ -212,9 +212,12 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   drive: 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · H 閃大燈 · 左鍵 開槍 · Tab 換槍 · V 切換視角 · F 下車',
   heli: '按 F 上直升機',
   plane: '按 F 上飛機',
+  'warship-helm': '軍艦舵位 · 按 F 掌舵（離開舵位船會慢慢漂）',
+  'warship-steer': '掌舵中 · W／S 油門（很重，起步和停下都慢） · A／D 轉向 · 滑鼠 看四周 · 慢慢靠回碼頭停靠位置會自動停好 · F 離開舵位',
+  'warship-load': '彈藥艙口 · 按住 E 裝填一發砲彈（約 2 秒） · G 發「已裝填」',
   cannon: '按 F 操作艦砲',
   'sea-monster': 'W／S 前後 · A／D 轉向 · 滑鼠 看四周 · 左鍵 攻擊準心那裡（巨妖纏船／拍浪、利維坦噴水柱） · Q 回到俯瞰',
-  gunnery: '滑鼠 瞄準（準心對到哪就打哪） · 左鍵／空白鍵 發射 · V 落點視角 · F 離開艦砲',
+  gunnery: '滑鼠 瞄準（準心對到哪就打哪） · 左鍵／空白鍵 發射（砲塔只存 1 發） · G 叫人裝填 · V 落點視角 · F 離開艦砲',
   boat: '按 F 上船',
   station: '環狀線車站 · 按 F 進站（直接到月台）',
   platform: '環狀線車站 · 等列車進站 · 按 F 出站（也可以走下樓梯）',
@@ -366,6 +369,13 @@ onMounted(async () => {
     kaiju: (s) => (kaiju.value = s),
     kaijuBusy: () => message.warning('已經有人變身成怪獸了，同時只能一隻'),
     summonWheel: (open, slot) => (summonWheel.value = open ? slot : undefined),
+    warshipSignal: (kind, from) => {
+      // 軍艦（S147）：船上的人收到「需要裝填」「已裝填」：畫面中央提示、聊天列記一行
+      const who = from === (connectionId() ?? 0) ? '你' : nameOfConn(from);
+      const text = kind === 'need' ? '🔔 需要裝填！（到船尾彈藥艙口按住 E）' : '✅ 已裝填，可以開火';
+      message[kind === 'need' ? 'warning' : 'success'](`${who}：${text}`);
+      addChat(who, text);
+    },
     summon: (r, left) => {
       if (r === 'ok') message.success('你的車停在旁邊了');
       else if (r === 'ride') message.success('叫來了，已經坐上去');
@@ -743,6 +753,7 @@ function onPhoneKey(e: KeyboardEvent) {
     e.preventDefault();
     chatOpen.value = true;
   } else if (PLAY && !chatOpen.value && !openKey.value && (e.code === 'KeyG' || e.code === 'KeyB')) {
+    if (e.code === 'KeyG' && scene.value?.warshipSignalKey()) return; // 軍艦（S147）：艦砲位發「需要裝填」、彈藥艙口發「已裝填」
     sendPing(e.code === 'KeyG' ? 'q' : 'go');
   } else if (PLAY && !chatOpen.value && (e.code === 'KeyY' || e.code === 'KeyN') && race.key(e.code === 'KeyY')) {
     // 比賽（S88-4）：開車時滑鼠鎖著點不到按鈕，邀請按 Y 加入、N 略過；主持人報名中按 Y 開始
@@ -856,6 +867,7 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   scene.value?.setPeer(e.from, people.nameOf(e.user), s.avatar ?? avatarOf({ id: e.user, avatar: null }), s);
   // 追他的警察（S56-4）：沒帶 po 就收掉
   scene.value?.setPeerSea(e.from, (e.data as {sm?:unknown}).sm);
+  scene.value?.setPeerWarship(e.from, (e.data as { wr?: unknown }).wr);
   scene.value?.setPeerPolice(e.from, parsePolice((e.data as { po?: unknown }).po));
   scene.value?.setPeerArmy(e.from, parseArmy((e.data as { ar?: unknown }).ar)); // 別人變身怪獸時打他的軍隊（S126）
   scene.value?.armyDrive(e.from, (e.data as { av?: unknown }).av); // 自己變身時別人開走自己軍隊的車（S126）

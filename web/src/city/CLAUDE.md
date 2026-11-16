@@ -397,3 +397,11 @@
 - 砲的操作（2026-11-16 使用者覺得太複雜）：艦砲與船上都照準心瞄，`CityScene.seaAim()` 取畫面中間那條線打到海面的點（2D 是游標），`shell.aimAt` 在不含碰撞的海平面二分搜低弧仰角（避免越過山牆後落到準心後方），實際 `aimShell` 才照地形／屋頂提早爆炸；`SHELL_ELEVATION` −15°～45°，近的砲口往下壓、太遠停在 45°。艦砲鏡頭吃 `heliLook`（yaw 是絕對方向），V 落點視角保留上一格瞄準所以仍能發射。開船時從靠目標那側船舷打，落點圈與 HUD 開船時一直顯示
 - 海軍火力（同日使用者覺得太快被打死）：砲彈落點在目標周圍 `NAVY_SCATTER` 內亂數散開（站著不動約三成中），打中扣 `NAVY_DAMAGE`（火箭的一半）；開船兩發才沉（`navyDents`，上船歸零）。海怪的砲彈事件帶 `monster`，照舊火箭傷害
 - 自己變海怪（2026-11-16 使用者要求）：海上或船上按上上下下左左右右（Shift 利維坦）→ `startSeaPilot`，人下船、`myState` 送 `orbit` 不畫人；W/S/A/D 游（`PILOT_SPEED`）、左鍵打準心（`pilotAttack`：巨妖纏 6 內的船否則拍浪、利維坦噴水柱，`PILOT_REACH`、冷卻 3 秒）。封包 `pilot`／`steer`／`attack`，主機照 `steer` 擺位置；`steer` 沒了（Q 回俯瞰）或操控的人斷線就收掉。300 秒到回碼頭、被打死陣亡（`watchSeaPilot`）。同時只能一人變；變的人不當海怪、海軍目標
+
+## S147 會開的軍艦與分工（設計文件 S147）
+
+- `warship.ts`（純函式，`warship.test.ts`）：`WarshipState`（船身中心姿態、血量、砲彈 0／1、停靠、掌舵的人、沉船倒數、訊號）、`stepWarship`（`stepBoat`＋停靠吸附＋沉船換新）、`applyRequest`／`pickHelm`（主機處理請求）、`seaDamage`／`damage`、`shipPose`／`centerPose`（船身中心 ↔ 模型原點）、`STATIONS`、線上格式 `packHost`／`parseHost`／`packRequest`／`parseRequest`
+- 場景 `updateWarship`（每格在 `updateTrains` 後）：主機 `hostWarship`（自己與 `warshipPeers` 的請求、海怪事件 `seaLife.recentEvents` 扣血、擋船是木碼頭與水泥碼頭，不含軍艦自己）、不是主機平滑跟上 `warshipRemote`；結果寫進 `port.ship`（**port.ship 會動**：`shipFloor` 不能再用軍港外框擋、舷梯照 `docked`）；甲板上的人照 `shipLocal`／`shipWorld` 帶著走；`portView.ship`／`gangway` 擺放與顯示；`seaCombat.follow` 每格擺回砲塔；訊號只給船上的人（`warshipSignal` 事件）；狀態列 `warshipHud`
+- 輸入：F 在舵位掌舵／離開（`atHelm` 算 `inVehicle`，主迴圈走 `steerWarship`）、E 在彈藥艙口按住（`loadKey`，`updateLoading`）、G 由 CityView 先問 `warshipSignalKey`；`fireCannon` 沒彈不開
+- 同步：`myState` 加 `wr`（主機多 `h`），CityView 收到交給 `setPeerWarship`；`removePeer` 清請求
+- `walkArea` 延伸到 `boatBounds`（站在開出去的軍艦上不被夾回來）

@@ -56,7 +56,8 @@ import { PuffCloud } from './puffs';
 import { beamHits, blastUnits, DRIVABLE, driveUnit, packArmy, parseArmy, spawnArmy, stepArmy, type Army, type ArmyWire, type UnitKind, type UnitView } from './army';
 import { baseSolids, GUARD_CEILING, GUARD_DAMAGE, GUARD_FIRE, GUARD_RANGE, inBase } from './base';
 import { drawBase } from './baseModel';
-import { inPort, keepAboard, keepOnQuay, onQuay, portBoatBoxes, portOf, quayFloor, shipFloor } from './port';
+import { inPort, keepAboard, keepOnQuay, onDeck, onQuay, portBoatBoxes, portOf, quayFloor, shipFloor, shipLocal, shipWorld } from './port';
+import { applyRequest, damage as warshipDamage, freshWarship, LOAD_SECONDS, NO_REQUEST, packHost, packRequest, parseHost, parseRequest, pickHelm, seaDamage, shipPose, STATIONS, stepWarship, WARSHIP, WARSHIP_HP, type SignalKind, type WarshipRequest, type WarshipState } from './warship';
 import { drawPort, type PortView } from './portModel';
 import { addHole, clearHoles, holeCount, patchHoles } from './holes';
 import { disposeBeam, dropKaiju, kaijuTemplate, makeBeam, makeKaiju, placeBeam, setKaijuPose, type KaijuKit, type KaijuRig } from './kaijuModel';
@@ -482,6 +483,8 @@ const PLANE_BAIL_SPEED = 12; // 乘客從別人開的飛機跳機時帶的速度
 // 飛機的追機鏡頭比直升機遠、高、往前下方看（直升機那組太近、平視，飛高了只看到天空）
 const PLANE_CAM = { distance: 7, height: 2.5, floor: 0.3, ahead: 6, lookY: -0.5 };
 // 開船（S139）：郵輪大、鏡頭退得遠也高；快艇同車的追車感
+const WORLD_UP = new THREE.Vector3(0, 1, 0);
+const WARSHIP_CAM = { distance: 30, height: 12, floor: 0.4, ahead: 12, lookY: 2 }; // 掌舵軍艦（S147）：船長 24，鏡頭拉遠看得到整艘與前方
 const BOAT_CAM: Record<BoatKind, typeof HELI_CAM> = {
   cruiser: { distance: 13, height: 5.5, floor: 0.4, ahead: 6, lookY: 1.2 },
   speedboat: { distance: 3.4, height: 1.3, floor: 0.3, ahead: 2.5, lookY: 0.4 }
@@ -1257,6 +1260,7 @@ export interface CitySceneEvents {
   beach: (near: boolean) => void; // 走到沙灘附近（S132，換成海浪環境音），離開給 false
   seaAlert?: (kind:'warning'|'roar',monster:'kraken'|'leviathan') => void;
   seaDefeated?: (name:string,killer:number|null) => void;
+  warshipSignal?: (kind: SignalKind, from: number) => void; // 軍艦（S147）：船上的人收到「需要裝填」「已裝填」
   seaSound?: (kind: 'cannon' | 'splash') => void;
   firework: (kind: 'launch' | 'boom', dist: number) => void; // 海上煙火升空／炸開（S137），dist 是離自己多遠（CityView 照它延遲、調音量）
   sanctuary: (kind: SiteKind | null) => void; // 走進、開進哪座聖地的平台（S38-6，環境音、收起武器的提示用），離開給 null
@@ -1297,7 +1301,7 @@ export interface CitySceneEvents {
 
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
-export type CarHint = 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | null;
+export type CarHint = 'warship-helm' | 'warship-steer' | 'warship-load' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -2019,7 +2023,7 @@ export class CityScene {
   }
   /** 開飛的、當乘客：不能打、不畫手上的槍；環狀線車站、車廂裡照常能用武器（2026-11-04 使用者要求） */
   private get inVehicle() {
-    return this.piloting || !!this.riding || this.flying || !!this.armyRide || !!this.boating;
+    return this.piloting || !!this.riding || this.flying || !!this.armyRide || !!this.boating || this.atHelm;
   }
   /** 開車、騎車、坐別人的汽車機車：車上也能開槍（2026-11-05 使用者要求；直升機、飛機不行） */
   private get inCar() {
@@ -2047,6 +2051,20 @@ export class CityScene {
   private boatKit: BoatKit | null = null;
   private seaCombat: SeaCombat | null = null;
   private seaLife: SeaLife | null = null;
+  // 會開的軍艦（S147，見 warship.ts）：主機（trafficHost）算 warship、送 h；每個人送自己的請求 p
+  private warship: WarshipState | null = null;
+  private warshipReq: WarshipRequest = { ...NO_REQUEST };
+  private warshipPeers = new Map<number, { req: WarshipRequest; last: { fire: number; load: number; sig: number } }>();
+  private warshipSelfLast = { fire: 0, load: 0, sig: 0 };
+  private warshipRemote: WarshipState | null = null; // 不是主機：收到主機的
+  private atHelm = false;
+  private loadHold = 0; // 在彈藥艙口按住 E 幾秒了
+  private loadKey = false;
+  private ammoHold: { ammo: 0 | 1; until: number } | null = null; // 自己剛開火／裝填，主機還沒回傳前先照自己的
+  private signalSeen = 0;
+  private warshipEvents = new Set<number>(); // 主機已經扣過血的海怪事件
+  private warshipHud: HTMLDivElement | null = null;
+  private wasSunk = false;
   private seaHostId:number|null=null;
   private navyDents=0; // 這艘船被海軍打中幾發（上船歸零）
   // 自己變海怪（S145，海上按上上下下左左右右）：confirmed 是主機已經生出來；dying／killer 記最後看到的，收掉時決定陣亡還是回碼頭
@@ -2403,6 +2421,7 @@ export class CityScene {
   myState(): PeerWire {
     const w = this.stateWire();
     if (this.seaLife) w.sm = this.seaLife.wire();
+    if (this.warship) (w as PeerWire & { wr?: unknown }).wr = this.trafficHost ? { p: packRequest(this.warshipReq), h: packHost(this.warship) } : { p: packRequest(this.warshipReq) };
     // 開軍隊的車墜毀（S126）：人已經不在車上了，最後一次的 av（炸了）附在下一則狀態送給變身的人
     if (this.armyCrash) [w.av, this.armyCrash] = [this.armyCrash, null];
     if (this.npc) w.nk = packNpcKaiju(this.npcWire());
@@ -2641,6 +2660,7 @@ export class CityScene {
   }
 
   removePeer(id: number, npc = true) {
+    this.warshipPeers.delete(id);
     if(npc)this.seaLife?.forget(id);
     if (npc && id >= 0 && this.peers.has(npcKaijuId(id))) this.removePeer(npcKaijuId(id)); // 他召喚的電腦怪獸（S129）跟著收掉
     this.dropPeerPolice(id); // 他離開城市、回俯瞰：追他的警察也收掉（S56-4）
@@ -3052,6 +3072,8 @@ export class CityScene {
       const w = this.walkArea;
       this.walkArea = { minX: Math.min(w.minX, tip.x - 2), maxX: Math.max(w.maxX, tip.x + 2), minZ: Math.min(w.minZ, tip.z - 2), maxZ: Math.max(w.maxZ, tip.z + 2) };
     }
+    // 軍艦會開到外海（S147）：站在甲板上的人跟著出去，走路範圍要包到開船的範圍（海裡照 keepAshore 擋，走不出去）
+    if (suburbs.beach && portOf(suburbs)) this.walkArea = boatBounds(this.walkArea, suburbs.beach);
     this.propBoxes.push(...siteBoxes(suburbs, PLAYER_RADIUS));
     // 景觀咖啡廳（S133）的牆：擋人、擋車（鏡頭見 updateWalkBoxes 的 camBoxes）
     this.propBoxes.push(...grow(leisure.cafe.walls, { x: PLAYER_RADIUS, z: PLAYER_RADIUS }));
@@ -3464,7 +3486,7 @@ export class CityScene {
   /** 時速表（S54）：自己開車、騎車時的時速（公里，取整數）與是不是在倒車；其他時候 null。 */
   speedometer(): { kmh: number; reverse: boolean } | null {
     // 坦克、飛彈車也有（S144 使用者要求）；戰鬥機不算（同直升機、飛機沒有時速表）
-    const speed = (this.driving ?? this.boating)?.state.speed ?? this.armyRide?.drive?.speed;
+    const speed = (this.driving ?? this.boating)?.state.speed ?? this.armyRide?.drive?.speed ?? (this.atHelm ? this.warship?.speed : undefined);
     if (this.mode !== 'walk' || speed === undefined || this.flight) return null;
     return { kmh: Math.round(Math.abs(speed) * METERS_PER_UNIT * 3.6), reverse: speed < -0.05 };
   }
@@ -4140,7 +4162,7 @@ export class CityScene {
       const cleaning = this.cleanHint();
       const rw = this.railWalk;
       const t = rw?.kind === 'train' ? trainsAt(this.activeRail!, this.railClock())[rw.k] : null;
-      hint = this.seaPilot ? 'sea-monster' : this.seaCombat?.active ? 'gunnery' : this.seaCombat?.near(this.eye, this.feet()) ? 'cannon' : this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.boating ? 'boating' : this.nearBoat() ? 'boat' : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.nearCityHall() ? 'civic' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? (this.loungerHere()!.kind === 'lie' ? 'lounge' : 'cafe-seat') : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
+      hint = this.seaPilot ? 'sea-monster' : this.atHelm ? 'warship-steer' : this.seaCombat?.active ? 'gunnery' : this.seaCombat?.near(this.eye, this.feet()) ? 'cannon' : this.atWarshipStation('helm') ? 'warship-helm' : this.atWarshipStation('hatch') ? 'warship-load' : this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.boating ? 'boating' : this.nearBoat() ? 'boat' : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.nearCityHall() ? 'civic' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? (this.loungerHere()!.kind === 'lie' ? 'lounge' : 'cafe-seat') : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
     }
     if (hint === this.carHint) return;
     this.carHint = hint;
@@ -5615,6 +5637,18 @@ export class CityScene {
   // 碼頭與船（S139）：照 seaLayout 放碼頭（沒有沙灘、不是遊玩模式就收掉）；模型載好才畫棧板、放船。
   // 碼頭搬了（城市變大變小）而且沒人在開才把船搬回停靠位置
   setPeerSea(id:number,raw:unknown) { this.seaLife?.receive(id,raw); }
+  /** 別人的軍艦資料（S147）：p 是他的請求（主機處理）；h 是主機的狀態（只認目前的主機）。 */
+  setPeerWarship(id: number, raw: unknown) {
+    if (!raw || typeof raw !== 'object') return;
+    const r = raw as { p?: unknown; h?: unknown };
+    const req = parseRequest(r.p);
+    if (req) {
+      const cur = this.warshipPeers.get(id);
+      // 第一次收到：已經用過的流水號不算（不然晚進來的人一出現就開火、裝填一次）
+      this.warshipPeers.set(id, cur ? { ...cur, req } : { req, last: { fire: req.fire, load: req.load, sig: req.sig } });
+    }
+    if (r.h !== undefined && id === this.seaHostId && !this.trafficHost) this.warshipRemote = parseHost(r.h) ?? this.warshipRemote;
+  }
 
   private updateSeaLife(dt:number) {
     const b=this.suburbs?.beach,area=this.walkArea;
@@ -5676,7 +5710,193 @@ export class CityScene {
   }
 
   private fireCannon() {
-    if (this.seaCombat?.fire()) this.crime('seaAttack');
+    // 軍艦（S147）：砲塔只存 1 發，沒彈要到船尾彈藥艙口裝填
+    if (this.warship && this.warshipAmmo() < 1) return this.flashWarshipHud('沒有砲彈 · 到船尾彈藥艙口按住 E 裝填（按 G 叫人裝填）');
+    if (!this.seaCombat?.fire()) return;
+    this.crime('seaAttack');
+    if (!this.warship) return;
+    this.warshipReq = { ...this.warshipReq, fire: this.warshipReq.fire + 1 };
+    this.ammoHold = { ammo: 0, until: performance.now() / 1000 + 2 };
+  }
+
+  // ---- 會開的軍艦（S147，規則見 warship.ts） ----
+
+  /** 每格：主機算（不是主機照收到的平滑跟上）、照軍艦擺 port.ship（甲板、舷梯、碰撞都看它）、甲板上的人跟著船、船身與砲塔、沉船、訊號、狀態列。 */
+  private updateWarship(dt: number) {
+    const port = this.port;
+    const beach = this.suburbs?.beach;
+    if (!PLAY || !port || !beach || !this.walkArea) {
+      this.warship = null;
+      return;
+    }
+    const first = !this.warship;
+    if (!this.warship) this.warship = freshWarship(port.dock);
+    const now = performance.now() / 1000;
+    if (this.ammoHold && now > this.ammoHold.until) this.ammoHold = null;
+    // 站在甲板上、掌舵、操作艦砲：記下在船上的位置，船動完照它放回去（同列車車廂）
+    const riding = this.mode === 'walk' && this.dead === null && !this.flight && (this.atHelm || !!this.seaCombat?.active || (onDeck(port, this.eye) && Math.abs(this.feet() - port.ship.deckY) < 0.6));
+    const local = riding ? shipLocal(port.ship, this.eye) : null;
+    const h0 = port.ship.heading;
+    const [fw, st] = this.atHelm && !this.paused ? moveInput(this.keys) : [0, 0];
+    this.warshipReq = { ...this.warshipReq, helm: this.atHelm, throttle: Math.sign(fw), steer: -Math.sign(st) };
+    this.updateLoading(dt, now);
+    if (this.trafficHost) this.warship = this.hostWarship(dt, port, beach);
+    else if (this.warshipRemote) {
+      // 不是主機：平滑跟上主機送的位置（每秒十則）；差太多直接跳過去
+      const r = this.warshipRemote;
+      const cur = this.warship;
+      const k = Math.min(1, dt * 6);
+      const jump = Math.hypot(r.x - cur.x, r.z - cur.z) > 6;
+      const dh = Math.atan2(Math.sin(r.heading - cur.heading), Math.cos(r.heading - cur.heading));
+      this.warship = { ...r, x: jump ? r.x : cur.x + (r.x - cur.x) * k, z: jump ? r.z : cur.z + (r.z - cur.z) * k, heading: jump ? r.heading : cur.heading + dh * k };
+    }
+    const w = this.warship;
+    if (this.atHelm && w.helm !== null && w.helm !== (this.connId ?? 0)) {
+      this.atHelm = false;
+      this.flashWarshipHud('別人先掌舵了');
+    }
+    Object.assign(port.ship, shipPose(w), { docked: w.docked });
+    // 沉了：爆炸、船上的人落海（海裡照 keepAshore 拉回岸邊），60 秒後碼頭換一艘
+    if (w.sunk !== null && !this.wasSunk) {
+      this.boom(new THREE.Vector3(w.x, SEA_Y + 1, w.z));
+      if (riding) {
+        this.atHelm = false;
+        this.seaCombat?.stop();
+        this.eye.y = SEA_Y + EYE_HEIGHT;
+      }
+      if (riding || this.nearBeach) this.flashWarshipHud('軍艦沉了 · 60 秒後碼頭換一艘新的');
+    }
+    this.wasSunk = w.sunk !== null;
+    if (local && w.sunk === null) {
+      const p = shipWorld(port.ship, local.mx, local.mz);
+      this.eye.x = p.x;
+      this.eye.z = p.z;
+      const dh = port.ship.heading - h0;
+      if (dh && !this.atHelm && !this.seaCombat?.active) {
+        this.camera.rotateOnWorldAxis(WORLD_UP, dh);
+        if (this.avatar) this.avatar.root.rotation.y += dh;
+      }
+    }
+    if (this.atHelm) {
+      const p = shipWorld(port.ship, STATIONS.helm.x, STATIONS.helm.z);
+      this.eye.set(p.x, port.ship.deckY + EYE_HEIGHT, p.z);
+    }
+    // 船身、舷梯、砲塔
+    const v = this.portView;
+    if (v?.ship) {
+      const sinking = w.sunk === null ? 0 : Math.min(4, (60 - w.sunk) * 0.35);
+      v.ship.position.set(port.ship.x, port.ship.y - sinking, port.ship.z);
+      v.ship.rotation.y = port.ship.heading;
+      v.ship.visible = sinking < 4;
+    }
+    for (const g of v?.gangway ?? []) g.visible = w.docked;
+    this.seaCombat?.follow(port, w.sunk === null);
+    // 訊號：船上的人才看得到；剛進來不重播舊的
+    for (const sg of w.signals) {
+      if (sg.seq <= this.signalSeen) continue;
+      this.signalSeen = sg.seq;
+      if (!first && riding) this.events.warshipSignal?.(sg.kind, sg.from);
+    }
+    this.updateWarshipHud(riding, w, now);
+  }
+
+  /** 主機：處理大家的請求（掌舵、開火、裝填、訊號）、海怪打到扣血、照掌舵的人的油門方向開船。 */
+  private hostWarship(dt: number, port: NonNullable<CityScene['port']>, beach: NonNullable<Suburbs['beach']>): WarshipState {
+    let w = this.warship!;
+    const me = this.connId ?? 0;
+    const self = applyRequest(w, me, this.warshipReq, this.warshipSelfLast);
+    w = self.w;
+    this.warshipSelfLast = self.last;
+    for (const [id, pr] of this.warshipPeers) {
+      const r = applyRequest(w, id, pr.req, pr.last);
+      w = r.w;
+      pr.last = r.last;
+    }
+    const wanting = [...(this.atHelm ? [me] : []), ...[...this.warshipPeers].filter(([, p]) => p.req.helm).map(([id]) => id)];
+    w = { ...w, helm: pickHelm(w, wanting) };
+    const input = w.helm === me ? this.warshipReq : w.helm !== null ? (this.warshipPeers.get(w.helm)?.req ?? NO_REQUEST) : NO_REQUEST;
+    // 海怪的攻擊（seaLife 也是主機算的事件）：照落點離船多近扣血，同一則只扣一次
+    for (const e of this.seaLife?.recentEvents ?? []) {
+      if (this.warshipEvents.has(e.id)) continue;
+      this.warshipEvents.add(e.id);
+      w = warshipDamage(w, seaDamage(w, e, true));
+    }
+    if (this.warshipEvents.size > 400) this.warshipEvents.clear();
+    const others: Pose[] = [];
+    for (const o of this.boats) if (o.wreck === null && !this.peerBoat(o.dock.slot)) others.push({ ...o.state, body: BOATS[o.kind].body });
+    for (const p of this.peers.values()) if (p.boat) others.push({ ...p.shown, body: BOATS[p.boat.kind].body });
+    others.push(...(this.seaLife?.colliders() ?? []));
+    const env = { boxes: [...(this.pier ? pierBoxes(this.pier) : []), ...(port.quay?.regions ?? [])], bounds: boatBounds(this.walkArea!, beach), others, afloat: (p: Point, heading: number, body: Body) => keepAfloat(beach, p, heading, body) };
+    for (let left = dt; left > 1e-6; left -= BOAT_STEP) w = stepWarship(w, { throttle: input.throttle, steer: input.steer }, Math.min(left, BOAT_STEP), env, port.dock);
+    return w;
+  }
+
+  /** 掌舵：鏡頭在船後上方拉遠跟著（滑鼠繞著看，同開船）。 */
+  private steerWarship(dt: number) {
+    const w = this.warship;
+    if (!w) return;
+    this.followHeli({ x: w.x, y: SEA_Y + 2, z: w.z, heading: w.heading }, dt, WARSHIP_CAM);
+  }
+
+  /** 站在舵位／彈藥艙口旁（甲板上、走路中、沒在掌舵或操作艦砲）。 */
+  private atWarshipStation(kind: 'helm' | 'hatch') {
+    const port = this.port;
+    const w = this.warship;
+    if (!port || !w || w.sunk !== null || this.mode !== 'walk' || this.dead !== null || this.inVehicle || this.seaCombat?.active || this.flight) return false;
+    if (!onDeck(port, this.eye) || Math.abs(this.feet() - port.ship.deckY) > 0.6) return false;
+    const st = STATIONS[kind];
+    const p = shipWorld(port.ship, st.x, st.z);
+    return Math.hypot(p.x - this.eye.x, p.z - this.eye.z) < STATIONS.reach;
+  }
+
+  private warshipAmmo(): number {
+    return this.ammoHold?.ammo ?? this.warship?.ammo ?? 0;
+  }
+
+  /** 彈藥艙口按住 E：滿 LOAD_SECONDS 裝好一發，自動發「已裝填」。 */
+  private updateLoading(dt: number, now: number) {
+    if (this.loadKey && this.atWarshipStation('hatch') && this.warshipAmmo() < 1) {
+      this.loadHold += dt;
+      if (this.loadHold < LOAD_SECONDS) return;
+      this.loadHold = 0;
+      const q = this.warshipReq;
+      this.warshipReq = { ...q, load: q.load + 1, sig: q.sig + 1, sigKind: 'ready' };
+      this.ammoHold = { ammo: 1, until: now + 2 };
+    } else this.loadHold = 0;
+  }
+
+  /** G（CityView 先問這裡）：操作艦砲時發「需要裝填」、在彈藥艙口發「已裝填」；都不是回 false（照舊是標記問號）。 */
+  warshipSignalKey(): boolean {
+    if (!this.warship) return false;
+    const kind: SignalKind | null = this.seaCombat?.active ? 'need' : this.atWarshipStation('hatch') ? 'ready' : null;
+    if (!kind) return false;
+    this.warshipReq = { ...this.warshipReq, sig: this.warshipReq.sig + 1, sigKind: kind };
+    return true;
+  }
+
+  private warshipFlash: { text: string; until: number } | null = null;
+  private flashWarshipHud(text: string) {
+    this.warshipFlash = { text, until: performance.now() / 1000 + 3 };
+  }
+  /** 船上的人看得到的狀態列：血量、砲彈、裝填進度、剛發生的事。 */
+  private updateWarshipHud(show: boolean, w: WarshipState, now: number) {
+    if (!this.warshipHud) {
+      const d = document.createElement('div');
+      d.dataset.testid = 'warship-hud';
+      d.style.cssText = 'display:none;position:absolute;left:50%;bottom:120px;transform:translateX(-50%);padding:8px 16px;background:#101820e8;color:#fff;border:1px solid #ffffff40;border-radius:8px;pointer-events:none;z-index:3;font-size:14px;line-height:1.6;text-align:center;white-space:pre-line';
+      this.container.append(d);
+      this.warshipHud = d;
+    }
+    const flash = this.warshipFlash && now < this.warshipFlash.until ? this.warshipFlash.text : '';
+    const on = (show && w.sunk === null) || !!flash;
+    this.warshipHud.style.display = on ? 'block' : 'none';
+    if (!on) return;
+    const ammo = this.warshipAmmo();
+    const loading = this.loadHold > 0 ? ` · 裝填中 ${Math.round((this.loadHold / LOAD_SECONDS) * 100)}%` : '';
+    const lines = show && w.sunk === null ? [`軍艦 · 血量 ${Math.ceil(w.hp)}/${WARSHIP_HP} · 砲彈 ${ammo}/1${loading}${w.helm === null ? ' · 沒人掌舵' : ''}`] : [];
+    if (flash) lines.push(flash);
+    const text = lines.join('\n');
+    if (this.warshipHud.textContent !== text) this.warshipHud.textContent = text;
   }
 
   // 海上的砲照準心瞄（同坦克，2026-11-16 使用者覺得 Z/X 蓄力、W/S 仰角太複雜）：3D 是畫面中間那條線打到海面的點，2D 是游標
@@ -6146,6 +6366,9 @@ export class CityScene {
   private pressF() {
     if (this.seaCombat?.active) { this.seaCombat.stop(); return; }
     if (this.seaCombat?.near(this.eye, this.feet()) && !this.inVehicle) { this.stopAiming(); this.seaCombat.toggle(); this.heliLook = { yaw: this.seaCombat.heading, pitch: 0.15 }; this.keys.clear(); return; }
+    // 軍艦舵位（S147）：F 掌舵／離開舵位（離開就放掉油門，船慢慢漂）
+    if (this.atHelm) { this.atHelm = false; this.keys.clear(); return; }
+    if (this.atWarshipStation('helm')) { this.stopAiming(); this.atHelm = true; this.heliLook = { yaw: 0, pitch: 0 }; this.keys.clear(); return; }
     if (this.armyRide) return this.leaveArmy();
     if (this.gondolaWalk) return this.gondolaF(); // 車廂內優先處理纜車上下車
     const unit = this.nearArmyUnit();
@@ -10405,6 +10628,8 @@ export class CityScene {
         this.events.wheel(true, null);
       }
     }
+    // 軍艦彈藥艙口（S147）：按住 E 裝填（放開就重來）
+    else if (e.code === 'KeyE' && this.atWarshipStation('hatch')) { e.preventDefault(); this.loadKey = true; }
     // 準心對到的建築開單（S35 前是左鍵；開面板要用滑鼠，所以放開游標）
     else if (e.code === 'KeyE' && !e.repeat && this.openCivic()) e.preventDefault();
     else if (e.code === 'KeyE' && !e.repeat && this.interactLeisure()) e.preventDefault();
@@ -10448,6 +10673,7 @@ export class CityScene {
 
   private onKeyUp = (e: KeyboardEvent) => {
     this.keys.delete(e.code);
+    if (e.code === 'KeyE') this.loadKey = false;
     if (e.code === 'Tab') this.closeWheel(true);
     if (e.code === 'KeyC') this.closeSummonWheel(true);
     if (e.code === 'AltLeft' || e.code === 'AltRight') {
@@ -10521,6 +10747,7 @@ export class CityScene {
   // 切到別的視窗時放開的鍵收不到 keyup，全部當成放開，不然會一直走
   private onBlur = () => {
     this.keys.clear();
+    this.loadKey = false;
     this.stopAiming();
   };
 
@@ -11482,6 +11709,7 @@ export class CityScene {
   }
 
   dispose() {
+    this.warshipHud?.remove();
     this.seaCombat?.dispose();
     this.seaLife?.dispose();
     this.disposed = true;
@@ -14101,11 +14329,13 @@ export class CityScene {
     }
     if (this.cockpit) this.cockpit.root.visible = false; // driverView 才打開
     this.updateTrains(); // 列車先擺好，車廂裡的人照它算位置
+    this.updateWarship(dt); // 軍艦（S147）也先動，甲板上的人跟著
     if (this.flight) this.updateFlight(now);
     else if (this.mode === 'walk' && this.kaiju) this.walkKaiju(dt);
     else if (this.mode === 'walk' && this.piloting) this.flyHeli(dt);
     else if (this.mode === 'walk' && this.seaPilot) this.driveSeaPilot(dt);
     else if (this.mode === 'walk' && this.seaCombat?.active) { this.seaCombat.view(this.camera, this.heliLook.yaw, this.heliLook.pitch); }
+    else if (this.mode === 'walk' && this.atHelm) this.steerWarship(dt);
     else if (this.mode === 'walk' && this.boating) this.driveBoat(dt);
     else if (this.mode === 'walk' && this.flying) {
       if (!this.paused) this.flyPlane(dt); // 看詳細面板、手機時停在半空（同直升機懸停），不然沒人操作一直飛、撞了人在看面板時陣亡（審查抓到）

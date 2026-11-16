@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest';
+import type { BoatEnv } from './boat';
+import { applyRequest, centerPose, damage, DAMAGE, freshWarship, NO_REQUEST, packHost, packRequest, parseHost, parseRequest, pickHelm, RESPAWN_SECONDS, seaDamage, shipPose, stepWarship, WARSHIP_HP, type WarshipState } from './warship';
+
+const dock = { x: 10, z: 20, heading: Math.PI / 2 };
+const env: BoatEnv = { boxes: [], bounds: { minX: -1e4, maxX: 1e4, minZ: -1e4, maxZ: 1e4 }, others: [], afloat: (p) => p };
+const last0 = { fire: 0, load: 0, sig: 0 };
+
+describe('會開的軍艦（S147）', () => {
+  it('船身中心與模型原點互換一致', () => {
+    const c = centerPose(dock);
+    const s = shipPose(c);
+    expect(s.x).toBeCloseTo(dock.x);
+    expect(s.z).toBeCloseTo(dock.z);
+    expect(Math.cos(s.heading - dock.heading)).toBeCloseTo(1);
+  });
+  it('停在碼頭：沒推油門不動；有人掌舵推油門就離開碼頭；放掉油門回到停靠位置附近就吸回去停好', () => {
+    let w = freshWarship(dock);
+    expect(stepWarship(w, { throttle: 0, steer: 0 }, 1, env, dock).docked).toBe(true);
+    w = { ...w, helm: 1 };
+    for (let i = 0; i < 60; i++) w = stepWarship(w, { throttle: 1, steer: 0 }, 0.1, env, dock);
+    expect(w.docked).toBe(false);
+    expect(Math.hypot(w.x - centerPose(dock).x, w.z - centerPose(dock).z)).toBeGreaterThan(1);
+    // 拉回停靠位置、慢下來
+    const home = centerPose(dock);
+    w = stepWarship({ ...w, x: home.x + 0.5, z: home.z, heading: home.heading, speed: 0.1 }, { throttle: 0, steer: 0 }, 0.1, env, dock);
+    expect(w.docked).toBe(true);
+  });
+  it('沒人掌舵：放掉油門慢慢漂（速度變小）', () => {
+    let w: WarshipState = { ...freshWarship(dock), docked: false, speed: 3, helm: null };
+    const v0 = w.speed;
+    for (let i = 0; i < 20; i++) w = stepWarship(w, { throttle: 1, steer: 0 }, 0.1, env, dock);
+    expect(w.speed).toBeLessThan(v0);
+  });
+  it('砲塔只存 1 發：開火後空了、再開不算；裝填後有 1 發；同一個流水號只算一次', () => {
+    let w = freshWarship(dock);
+    expect(w.ammo).toBe(1);
+    let r = applyRequest(w, 2, { ...NO_REQUEST, fire: 1 }, last0);
+    expect(r.w.ammo).toBe(0);
+    r = applyRequest(r.w, 2, { ...NO_REQUEST, fire: 1 }, r.last);
+    expect(r.w.ammo).toBe(0);
+    r = applyRequest(r.w, 3, { ...NO_REQUEST, fire: 1, load: 1 }, r.last);
+    expect(r.w.ammo).toBe(1);
+    w = r.w;
+    r = applyRequest(w, 3, { ...NO_REQUEST, fire: 1, load: 1, sig: 4, sigKind: 'ready' }, r.last);
+    expect(r.w.signals[r.w.signals.length - 1]).toEqual({ seq: 1, kind: 'ready', from: 3 });
+  });
+  it('掌舵：原本的還要就留著，不然給編號最小的', () => {
+    const w = { ...freshWarship(dock), helm: 5 };
+    expect(pickHelm(w, [3, 5])).toBe(5);
+    expect(pickHelm(w, [3, 4])).toBe(3);
+    expect(pickHelm(w, [])).toBeNull();
+  });
+  it('海怪打到扣血；歸零沉船、RESPAWN 秒後碼頭換新的', () => {
+    let w = { ...freshWarship(dock), docked: false };
+    expect(seaDamage(w, { kind: 'shell', x: w.x + 1, z: w.z }, false)).toBe(DAMAGE.shell);
+    expect(seaDamage(w, { kind: 'shell', x: w.x + 100, z: w.z }, false)).toBe(0);
+    expect(seaDamage(w, { kind: 'grab', x: w.x, z: w.z }, false)).toBe(0); // 抓的不是船上的人
+    w = damage(w, WARSHIP_HP);
+    expect(w.sunk).toBe(RESPAWN_SECONDS);
+    expect(w.helm).toBeNull();
+    w = stepWarship(w, { throttle: 0, steer: 0 }, RESPAWN_SECONDS + 1, env, dock);
+    expect(w.sunk).toBeNull();
+    expect(w.hp).toBe(WARSHIP_HP);
+    expect(w.docked).toBe(true);
+  });
+  it('線上格式：打包拆開一樣；壞資料不收', () => {
+    const w = { ...freshWarship(dock), helm: 2, signals: [{ seq: 1, kind: 'need' as const, from: 2 }], sigSeq: 1 };
+    const back = parseHost(JSON.parse(JSON.stringify(packHost(w))))!;
+    expect(back.helm).toBe(2);
+    expect(back.signals).toEqual(w.signals);
+    expect(back.x).toBeCloseTo(w.x, 1);
+    expect(parseHost([1, 2, 3])).toBeNull();
+    expect(parseHost([...packHost(w).slice(0, 11), [[1, 9, 2]]])).toBeNull();
+    const q = { ...NO_REQUEST, helm: true, throttle: 1, steer: -1, fire: 3, sig: 2, sigKind: 'ready' as const };
+    expect(parseRequest(packRequest(q))).toEqual(q);
+    expect(parseRequest([1, 'x', 0, 0, 0, 0, 0])).toBeNull();
+  });
+});

@@ -1,0 +1,168 @@
+// 會開的軍艦（S147，使用者要求；純函式，不碰 Three.js）。
+// 使用者決定：一個人也能開也能打，但要自己跑位置——舵位開船（離開舵位放掉油門慢慢漂）、砲塔開火、船尾彈藥艙口按住 E 裝填；
+// 砲塔只存 1 發，開完要裝填才能再開，所以人越多越輕鬆（一人開船閃海怪、一人開砲、一人裝填）。
+// 開砲位按 G 發「需要裝填」、裝填位裝好自動（或按 G）發「已裝填」，船上的人都看得到。被海怪打會扣血，沉了 RESPAWN 秒後碼頭換一艘。
+// 多人：狀態由車流主機算（同 S145 海怪的 seaLife），其他人只送自己的請求（掌舵、油門方向、開火、裝填、訊號），收主機的狀態畫。
+import { stepBoat, type BoatEnv, type BoatHandling, type BoatState } from './boat';
+import { SHIP, SHIP_LEN, SHIP_SCALE, type Ship } from './port';
+import type { Point } from './walk';
+
+const K = SHIP_SCALE;
+// 軍艦：很重、起步慢、轉得慢（boat.ts 的郵輪 top 5、turnRate 0.3）
+export const WARSHIP: BoatHandling = { body: { len: SHIP_LEN / 2, w: SHIP.beam * K }, top: 3.6, accel: 0.32, brake: 0.45, reverse: 1.2, turnRate: 0.17, turnFull: 1.4, grip: 0.6, hp: 0 };
+export const WARSHIP_HP = 100;
+export const LOAD_SECONDS = 2; // 在彈藥艙口按住 E 多久裝好一發
+export const RESPAWN_SECONDS = 60; // 沉了多久後碼頭換一艘
+export const DOCK_SNAP = { dist: 1.5, speed: 0.35, heading: 0.2 }; // 夠靠近停靠位置、夠慢、方向對就吸回去停好（舷梯放下）
+// 被海怪打（seaLife 的事件，主機照離船身多遠扣）：砲擊、拍浪、觸手抓、把船拖下去
+export const DAMAGE = { shell: 15, wave: 5, grab: 10, sink: 30 } as const;
+export const WAVE_REACH = 14; // 拍浪多近算（同 CityScene.seaAction）
+export const HIT_PAD = 1.5; // 砲擊、觸手落點離船身多近算打中
+
+// 站位（模型座標，未縮放；後甲板 z 5.45～15.39）
+export const STATIONS = {
+  helm: { x: 1.7, z: 10.2 }, // 舵位：後甲板中段靠右舷
+  hatch: { x: 0, z: 13.6 }, // 彈藥艙口：船尾
+  reach: 1.1 // 離站位多近（世界單位）算站在那裡
+} as const;
+
+export type SignalKind = 'need' | 'ready';
+export interface Signal {
+  seq: number;
+  kind: SignalKind;
+  from: number; // 誰發的（連線編號）
+}
+export interface WarshipState extends BoatState {
+  hp: number;
+  ammo: 0 | 1;
+  docked: boolean;
+  helm: number | null; // 掌舵的連線編號
+  sunk: number | null; // 沉了還要幾秒換新的
+  signals: Signal[]; // 最近的訊號（主機每則一個流水號）
+  sigSeq: number;
+}
+/** 每個人送的：要不要掌舵、油門方向（掌舵時才有用）、開火／裝填／訊號各一個流水號（變了才算一次）。 */
+export interface WarshipRequest {
+  helm: boolean;
+  throttle: number;
+  steer: number;
+  fire: number;
+  load: number;
+  sig: number;
+  sigKind: SignalKind;
+}
+export const NO_REQUEST: WarshipRequest = { helm: false, throttle: 0, steer: 0, fire: 0, load: 0, sig: 0, sigKind: 'need' };
+
+/** 船身中心的姿態（BoatState，heading 是船頭）↔ 模型原點（Ship，heading 是模型 +z＝船尾）。 */
+const Z_MID = (SHIP.zMin + SHIP.zMax) / 2;
+export function shipPose(s: Pick<BoatState, 'x' | 'z' | 'heading'>): { x: number; z: number; heading: number } {
+  const heading = s.heading + Math.PI;
+  return { x: s.x - Math.sin(heading) * Z_MID * K, z: s.z - Math.cos(heading) * Z_MID * K, heading };
+}
+export function centerPose(ship: Pick<Ship, 'x' | 'z' | 'heading'>): { x: number; z: number; heading: number } {
+  return { x: ship.x + Math.sin(ship.heading) * Z_MID * K, z: ship.z + Math.cos(ship.heading) * Z_MID * K, heading: ship.heading - Math.PI };
+}
+
+/** 停在碼頭的新船（dock 是 port.ts 算的停靠位置）。 */
+export function freshWarship(dock: Pick<Ship, 'x' | 'z' | 'heading'>): WarshipState {
+  return { ...centerPose(dock), speed: 0, slip: 0, hp: WARSHIP_HP, ammo: 1, docked: true, helm: null, sunk: null, signals: [], sigSeq: 0 };
+}
+
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+
+/**
+ * 主機每格：沉了就倒數換新的；掌舵的人給油門方向（沒人掌舵放掉油門漂）；在碼頭時油門一推就離開，夠靠近停靠位置又夠慢就吸回去停好。
+ */
+export function stepWarship(w: WarshipState, input: { throttle: number; steer: number }, dt: number, env: BoatEnv, dock: Pick<Ship, 'x' | 'z' | 'heading'>): WarshipState {
+  if (w.sunk !== null) {
+    const left = w.sunk - dt;
+    return left > 0 ? { ...w, sunk: left, speed: 0, slip: 0 } : { ...freshWarship(dock), signals: w.signals, sigSeq: w.sigSeq };
+  }
+  const steering = w.helm !== null;
+  if (w.docked && (!steering || Math.abs(input.throttle) < 0.01)) return { ...w, speed: 0, slip: 0 };
+  const r = stepBoat(w, steering ? input : { throttle: 0, steer: 0 }, dt, WARSHIP, env);
+  const home = centerPose(dock);
+  const near = Math.hypot(r.x - home.x, r.z - home.z) < DOCK_SNAP.dist && Math.abs(r.speed) < DOCK_SNAP.speed && Math.abs(wrap(r.heading - home.heading)) < DOCK_SNAP.heading;
+  // 剛推油門離開碼頭那幾格還在吸附範圍裡：只有放掉油門才吸回去
+  if (near && Math.abs(input.throttle) < 0.01) return { ...w, ...home, speed: 0, slip: 0, docked: true };
+  return { ...w, x: r.x, z: r.z, heading: r.heading, speed: r.speed, slip: r.slip, docked: false };
+}
+
+/** 主機處理一個人的請求（last 是上次處理到的流水號，回傳新的）。now 給訊號排序用不到，流水號就夠。 */
+export function applyRequest(w: WarshipState, from: number, req: WarshipRequest, last: { fire: number; load: number; sig: number }): { w: WarshipState; last: { fire: number; load: number; sig: number } } {
+  let next = w;
+  const seen = { ...last };
+  if (w.sunk === null && req.fire !== last.fire) {
+    seen.fire = req.fire;
+    if (next.ammo > 0) next = { ...next, ammo: 0 };
+  }
+  if (w.sunk === null && req.load !== last.load) {
+    seen.load = req.load;
+    next = { ...next, ammo: 1 };
+  }
+  if (req.sig !== last.sig) {
+    seen.sig = req.sig;
+    const seq = next.sigSeq + 1;
+    next = { ...next, sigSeq: seq, signals: [...next.signals, { seq, kind: req.sigKind, from }].slice(-6) };
+  }
+  return { w: next, last: seen };
+}
+
+/** 掌舵的人：原本的還要就留著，不然給要的人裡面編號最小的（沉了沒人能掌舵）。 */
+export function pickHelm(w: WarshipState, wanting: number[]): number | null {
+  if (w.sunk !== null) return null;
+  if (w.helm !== null && wanting.includes(w.helm)) return w.helm;
+  return wanting.length ? Math.min(...wanting) : null;
+}
+
+/** 海怪的攻擊打到船（主機算；e 是 seaLife 的事件：kind、落點）：回傳扣幾點血。 */
+export function seaDamage(w: WarshipState, e: Point & { kind: string }, crewOwner: boolean): number {
+  if (w.sunk !== null) return 0;
+  const d = Math.hypot(e.x - w.x, e.z - w.z);
+  const reach = WARSHIP.body.len + HIT_PAD; // 粗略用船身半長當半徑（細長，打到船頭船尾也算）
+  if (e.kind === 'wave') return d < WAVE_REACH ? DAMAGE.wave : 0;
+  if (e.kind === 'shell') return d < reach ? DAMAGE.shell : 0;
+  if (e.kind === 'grab') return crewOwner && d < reach + 6 ? DAMAGE.grab : 0;
+  if (e.kind === 'sink') return crewOwner && d < reach + 6 ? DAMAGE.sink : 0;
+  return 0;
+}
+
+export function damage(w: WarshipState, n: number): WarshipState {
+  if (n <= 0 || w.sunk !== null) return w;
+  const hp = Math.max(0, w.hp - n);
+  return hp > 0 ? { ...w, hp } : { ...w, hp: 0, sunk: RESPAWN_SECONDS, speed: 0, slip: 0, helm: null, ammo: 0, docked: false };
+}
+
+// ---- 線上格式（別人送的不可信，壞掉整則不收） ----
+const r2 = (n: number) => Math.round(n * 100) / 100;
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const KINDS: SignalKind[] = ['need', 'ready'];
+
+export type HostWire = [number, number, number, number, number, number, number, number, number, number, number, [number, number, number][]];
+export function packHost(w: WarshipState): HostWire {
+  return [r2(w.x), r2(w.z), r2(w.heading), r2(w.speed), r2(w.slip), w.hp, w.ammo, w.docked ? 1 : 0, w.helm ?? -1, w.sunk === null ? -1 : r2(w.sunk), w.sigSeq, w.signals.map((s) => [s.seq, KINDS.indexOf(s.kind), s.from])];
+}
+export function parseHost(raw: unknown): WarshipState | null {
+  if (!Array.isArray(raw) || raw.length !== 12) return null;
+  const n = raw.slice(0, 11);
+  if (!n.every(finite) || n.slice(0, 5).some((v) => Math.abs(v as number) > 1e5)) return null;
+  const [x, z, heading, speed, slip, hp, ammo, docked, helm, sunk, sigSeq] = n as number[];
+  const sig = raw[11];
+  if (!Array.isArray(sig) || sig.length > 6) return null;
+  const signals: Signal[] = [];
+  for (const s of sig) {
+    if (!Array.isArray(s) || s.length !== 3 || !s.every(finite) || !KINDS[s[1] as number]) return null;
+    signals.push({ seq: s[0] as number, kind: KINDS[s[1] as number]!, from: s[2] as number });
+  }
+  return { x: x!, z: z!, heading: heading!, speed: speed!, slip: slip!, hp: Math.max(0, Math.min(WARSHIP_HP, hp!)), ammo: ammo! > 0 ? 1 : 0, docked: docked === 1, helm: helm! >= 0 ? helm! : null, sunk: sunk! >= 0 ? sunk! : null, signals, sigSeq: sigSeq! };
+}
+
+export type RequestWire = [number, number, number, number, number, number, number];
+export const packRequest = (q: WarshipRequest): RequestWire => [q.helm ? 1 : 0, r2(q.throttle), r2(q.steer), q.fire, q.load, q.sig, KINDS.indexOf(q.sigKind)];
+export function parseRequest(raw: unknown): WarshipRequest | null {
+  if (!Array.isArray(raw) || raw.length !== 7 || !raw.every(finite)) return null;
+  const [helm, throttle, steer, fire, load, sig, kind] = raw as number[];
+  if (!KINDS[kind!]) return null;
+  const c = (v: number) => Math.max(-1, Math.min(1, v));
+  return { helm: helm === 1, throttle: c(throttle!), steer: c(steer!), fire: fire!, load: load!, sig: sig!, sigKind: KINDS[kind!]! };
+}

@@ -112,6 +112,8 @@ const compose = (x: number, y: number, z: number, e: THREE.Euler, sx: number, sy
 
 export interface PortView {
   update(t: number, alert?: boolean): void;
+  ship: THREE.Object3D | null; // 軍艦（S147 會開：場景每格照 port.ship 擺；模型載好前 null）
+  gangway: THREE.Object3D[]; // 舷梯（只在停靠時顯示）
 }
 
 // 探照燈光束的貼圖：沿長邊從燈那頭亮到遠處淡掉（整頁共用一張）
@@ -170,13 +172,9 @@ export function drawPort(g: THREE.Group, port: Port, lit: (apply: (night: number
     for (const l of lamps) l.pivot.visible = on > 0.01;
   });
 
-  void loadKit().then((k) => {
-    if (!k || !g.parent) return; // 載完前郊區已經重建（舊群組已經釋放）
-    drawModels(g, port, k);
-    onReady();
-  });
-
-  return {
+  const view: PortView = {
+    ship: null,
+    gangway: [],
     update(t: number, alert = false) {
       beamMat.color.set(alert ? '#ff2638' : '#fff3c8');
       beamMat.opacity = BEAM_OPACITY * (alert ? 1 : nightOn);
@@ -184,9 +182,15 @@ export function drawPort(g: THREE.Group, port: Port, lit: (apply: (night: number
       for (const l of lamps) l.pivot.rotation.y = l.aim + Math.sin(t * 0.35 + l.phase) * BEAM_SWEEP;
     }
   };
+  void loadKit().then((k) => {
+    if (!k || !g.parent) return; // 載完前郊區已經重建（舊群組已經釋放）
+    Object.assign(view, drawModels(g, port, k));
+    onReady();
+  });
+  return view;
 }
 
-function drawModels(g: THREE.Group, port: Port, k: Record<PortModel, Part[]>) {
+function drawModels(g: THREE.Group, port: Port, k: Record<PortModel, Part[]>): Pick<PortView, 'ship' | 'gangway'> {
   const Y = (p: { x: number; z: number }) => portGround(port, p);
   // 圍籬：模型沿 x、偏在格子一邊，先移到中心；每段照長度平均分幾片、稍微拉長接起來
   const fb = bboxOf(k.fence);
@@ -253,7 +257,9 @@ function drawModels(g: THREE.Group, port: Port, k: Record<PortModel, Part[]>) {
   const rise = Math.max(0.05, Math.abs(port.ship.deckY - gw.y0));
   const start = up ? gw.root : { x: gw.root.x + gw.dir.x * gw.hull, z: gw.root.z + gw.dir.z * gw.hull };
   const ry = Math.atan2(up ? gw.dir.x : -gw.dir.x, up ? gw.dir.z : -gw.dir.z);
+  const before = g.children.length;
   instanced(g, k.ramp, rampFix, [compose(start.x, lowY - 0.03, start.z, new THREE.Euler(0, ry, 0), GANG_W / RAMP.w, rise / RAMP.top, gw.hull / RAMP.l)]);
+  const gangway = g.children.slice(before);
 
   // 倉庫、海軍司令部（S146）：Kenney 模型長邊（x）沿岸、正面（+z）朝海，縮到 WAREHOUSE／HQ 的長
   for (const [kind, size] of [['warehouse', WAREHOUSE], ['hq', HQ]] as const) {
@@ -282,7 +288,9 @@ function drawModels(g: THREE.Group, port: Port, k: Record<PortModel, Part[]>) {
     m.receiveShadow = true;
     ship.add(m);
   }
-  g.add(markScenery(ship, 'port'));
+  ship.userData.mover = true; // S147 會開：不進大陰影圖（S135），影子才不會停在原地；也不標 'port'，2D 照 3D 畫（像素軍艦是固定的）
+  g.add(ship);
+  return { ship, gangway };
 }
 
 const LAMP_H = 2; // 碼頭路燈高（同城裡路燈）

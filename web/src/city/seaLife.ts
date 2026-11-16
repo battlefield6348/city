@@ -77,6 +77,8 @@ export class SeaLife {
   request(kind?:SeaMonsterKind){this.requestData=[++this.sequence,kind??(this.requestData?.[1]==='kraken'?'leviathan':'kraken')];}
   hit(p:Point,damage:number,radius:number){this.hits.push({...p,seq:++this.sequence,damage:Math.min(300,Math.max(0,damage)),radius:Math.min(6,Math.max(0,radius)),monster:this.monster?.id??null});this.hits=this.hits.slice(-8);}
   colliders(){return this.navy.filter(n=>!n.air).map(n=>({...n,body:{len:1.8,w:0.65}}));}
+  /** 主機的海怪事件（S147 軍艦照落點扣血用；只有主機的這份是完整的）。 */
+  get recentEvents():readonly SeaEvent[]{return this.events;}
   wire():SeaPacket{return {v:1,pilot:this.pilotData,steer:this.steerData,attack:this.attackData,request:this.requestData,hits:this.hits,host:this.isHost,...(this.isHost?{monster:this.monster,navy:this.navy,events:this.events,natural:{day:this.naturalDay,used:[...this.naturalSeen]},respawns:[...this.navyRespawn],processed:[...new Set([...this.seenRequest.keys(),...this.seenHit.keys()])].map(id=>[id,this.seenRequest.get(id)??-1,this.seenHit.get(id)??-1] as [number,number,number])}:{})};}
   private event(kind:SeaEvent['kind'],p:Point,owner=-1,from:Point=p,delay=0,monster?:SeaMonsterKind){this.events.push({...p,id:Date.now()*100+(++this.eventSequence%100),kind,owner,fromX:from.x,fromZ:from.z,fromY:SEA_Y+((from as {air?:boolean}).air?9:1),at:Date.now()/1000+delay,monster});this.events=this.events.slice(-16);}
   private process(owner:number,p:SeaPacket,b:Beach,anchor:Point,targets:SeaTarget[]){

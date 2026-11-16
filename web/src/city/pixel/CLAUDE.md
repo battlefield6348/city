@@ -76,3 +76,5 @@
 - S140：`portPixel.ts` 的 `portScenery(port)` 畫軍港（圍籬、打開的大門、哨塔、貨櫃、舷梯）與整艘軍艦（照 `port.ts` 的 `SHIP` 切片疊方塊），`PixelView.syncScenery` 併進 `scenery`（key `port`，3D 那份標 `markScenery(…, 'port')`）
 
 - S138 海岸整合：`pixelGroundMeshes` 在像素城外地面可用時也隱藏 3D `userData.beach` 網格（沙灘斜坡、海床、海面），保留岸上道具。`coastOf` 海域涵蓋 `BOAT_RANGE` 加 200 單位鏡頭餘量，避免外海出現草地。
+
+- S147：軍艦會開，`portScenery` 不再畫像素軍艦，3D 軍艦不標 'port'、2D 照 3D 畫（像素舷梯照舊畫在碼頭，開走後還在）。

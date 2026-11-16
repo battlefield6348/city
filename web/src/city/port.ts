@@ -73,6 +73,7 @@ export interface Ship {
   scale: number;
   side: 1 | -1; // 靠岸那一舷是模型的 +x（1）還是 −x
   deckY: number; // 後甲板的世界高度
+  docked: boolean; // 停在碼頭（S147 軍艦會開：開走時舷梯收起、甲板跟著船走；warship.ts 每格改 x、z、heading）
 }
 export interface Gangway {
   root: Point; // 岸上那頭
@@ -116,6 +117,7 @@ export interface Port {
   lights: { x: number; z: number; y: number; aim: number }[]; // 探照燈（y 是燈的世界高度、aim 平常照的方向）
   cargo: Cargo[];
   ship: Ship;
+  dock: { x: number; z: number; heading: number }; // 停靠位置（S147）
   gangway: Gangway;
   box: Box; // 軍港陸地加軍艦的外框（走路範圍要包到這裡）
 }
@@ -222,7 +224,8 @@ export function portFor(s: Suburbs): Port | null {
   const origin = { x: center.x - stern.x * zMid * k, z: center.z - stern.z * zMid * k };
   const plusX = { x: Math.cos(heading), z: -Math.sin(heading) }; // 模型 +x 的世界方向
   const side: 1 | -1 = plusX.x * -b.out.x + plusX.z * -b.out.z > 0 ? 1 : -1;
-  const ship: Ship = { ...origin, y: WATER_Y - SHIP.waterline * k, heading, scale: k, side, deckY: WATER_Y + (SHIP.deckY - SHIP.waterline) * k };
+  const ship: Ship = { ...origin, y: WATER_Y - SHIP.waterline * k, heading, scale: k, side, deckY: WATER_Y + (SHIP.deckY - SHIP.waterline) * k, docked: true };
+  const dock = { x: ship.x, z: ship.z, heading: ship.heading }; // 停靠位置（ship 會跟著軍艦開走，這個不動）
 
   // 舷梯：從岸上（海岸線往陸地 GANG_ROOT）垂直海岸伸到甲板上
   const toWorld = (mx: number, mz: number) => shipWorld(ship, mx, mz);
@@ -299,7 +302,7 @@ export function portFor(s: Suburbs): Port | null {
   const dLand = merged ? Math.min(dIn, merged.bd) : dIn;
   const land = boxOf([W(u0, dLand), W(u1, dLand), W(u0, dOut(u0)), W(u1, dOut(u1))]);
   const box = { minX: Math.min(land.minX, shipBox.minX), maxX: Math.max(land.maxX, shipBox.maxX), minZ: Math.min(land.minZ, shipBox.minZ), maxZ: Math.max(land.maxZ, shipBox.maxZ) };
-  return { sea, u0, u1, dIn, gateEnd, fences, fenceLines, gate, barrier, merged, quay, cranes, buildings, flag, lamps, towers, lights, cargo, ship, gangway, box };
+  return { sea, u0, u1, dIn, gateEnd, fences, fenceLines, gate, barrier, merged, quay, cranes, buildings, flag, lamps, towers, lights, cargo, ship, dock, gangway, box };
 }
 
 
@@ -322,7 +325,7 @@ export function shipWorld(s: Ship, mx: number, mz: number): Point {
 export function portBoatBoxes(p: Port): Box[] {
   return [
     boxOf([shipWorld(p.ship, -SHIP.beam, SHIP.zMin), shipWorld(p.ship, SHIP.beam, SHIP.zMin), shipWorld(p.ship, -SHIP.beam, SHIP.zMax), shipWorld(p.ship, SHIP.beam, SHIP.zMax)]),
-    boxOf([p.gangway.root, p.gangway.tip], GANG_W / 2),
+    ...(p.ship.docked ? [boxOf([p.gangway.root, p.gangway.tip], GANG_W / 2)] : []), // 舷梯只在停靠時放下（S147）
     ...(p.quay?.regions ?? []) // 水泥碼頭（S146）：船開不進岸壁
   ];
 }
@@ -379,11 +382,13 @@ export function onGangway(port: Port, p: Point, m = 0): boolean {
  */
 export function shipFloor(port: Port | null, p: Point, y?: number): number | null {
   if (!port) return null;
-  const b = port.box; // 每格很多地方問（groundAt），先用外框擋掉
-  if (p.x < b.minX || p.x > b.maxX || p.z < b.minZ || p.z > b.maxZ) return null;
+  // 每格很多地方問（groundAt），先用軍艦附近擋掉（S147 起軍艦會開走，不能再用軍港外框）
+  const s = port.ship;
+  const near = Math.hypot(p.x - s.x, p.z - s.z) < (SHIP.zMax - SHIP.zMin) * s.scale;
+  if (!near) return null;
   let h: number | null = null;
   if (onDeck(port, p)) h = port.ship.deckY;
-  else if (onGangway(port, p)) h = gangY(port, gangLocal(port.gangway, p).t);
+  else if (s.docked && onGangway(port, p)) h = gangY(port, gangLocal(port.gangway, p).t);
   if (h === null) return null;
   return y === undefined || y >= h - BOARD_STEP ? h : null;
 }
@@ -394,7 +399,7 @@ export function shipFloor(port: Port | null, p: Point, y?: number): number | nul
  */
 export function keepAboard(port: Port | null, p: Point, prev: Point, m: number, y: number): Point | null {
   if (!port || shipFloor(port, prev, y) === null) return null;
-  const ok = (q: Point) => onDeck(port, q, m) || onGangway(port, q, m);
+  const ok = (q: Point) => onDeck(port, q, m) || (port.ship.docked && onGangway(port, q, m));
   if (ok(p)) return p;
   const { t, s } = gangLocal(port.gangway, p);
   if (t < 0 && Math.abs(s) <= GANG_W / 2) return null; // 走下舷梯

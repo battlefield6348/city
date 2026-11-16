@@ -80,6 +80,14 @@ export class SeaCombat {
     this.aimTurret();
   }
   // 操作位置：砲塔後面的甲板上（站在那附近按 F）
+  /** 軍艦會開（S147）：每格把砲塔擺回砲座上（瞄的方向是世界方向，船轉了照樣瞄著同一處）；沉了藏起來、不能操作。 */
+  follow(port: Port, afloat: boolean) {
+    const p = shipWorld(port.ship, SHIP_TURRET.pivot.x, SHIP_TURRET.pivot.z);
+    this.cannon.position.set(p.x, port.ship.y, p.z);
+    this.cannon.visible = afloat;
+    if (!afloat) this.active = false;
+    this.aimTurret();
+  }
   near(p: Point, feet: number) {
     if (!this.port || !onDeck(this.port, p) || Math.abs(feet - this.port.ship.deckY) >= 0.6) return false;
     const at = shipWorld(this.port.ship, 0, SHIP_TURRET.operator);
