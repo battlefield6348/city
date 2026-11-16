@@ -32,6 +32,7 @@ const MAX_ROLL = 0.6;
 const ATTITUDE = 2.5; // 機頭、機身往目標轉的快慢（每秒）
 export const CRASH_SINK = 5; // 碰地時往下超過這個速度就墜機：最慢速（MIN_AIR）按住 Shift 下來約 4.3 不會摔，全速衝下來約 12 會
 export const CRASH_ROLL = 0.4; // 碰地時機身斜過這個就墜機
+export const CRASH_SLOPE = 0.35; // 碰地時機頭前方 1 單位的地面往上升超過這個坡度（約 19°）就是撞進山坡、墜機（S143：原本平飛撞山只算下沉速度 0，被當成降落、貼著山坡滑上去）
 export const MAX_ALT = 55; // 離腳下（含屋頂）最高；多人在線的高度上限 150（peers.ts 的 MAX_JUMP）是離地面算的，飛在高樓上方時別人那邊會被夾低
 
 const toward = (cur: number, target: number, rate: number) => cur + (target - cur) * Math.min(1, rate);
@@ -79,6 +80,9 @@ export function stepPlane(
     // 從空中碰到地面：太猛就墜機，不然落地（機頭、機身放平）
     const sink = (s.y - y) / dt;
     if (!grounded && (sink > CRASH_SINK || Math.abs(roll) > CRASH_ROLL)) return { state: { ...s, ...next, y: below, speed: 0 }, crashed: true };
+    // 往前撞進往上升的地面（山坡）：量機頭前方 1 單位，用固定距離不用這格移動量——慢慢滑行時一格只走幾公分，人行道邊也會被當成懸崖
+    const ahead = { x: next.x + Math.sin(heading), z: next.z + Math.cos(heading) };
+    if (speed > 0.5 && floorAt(ahead, Math.max(y, below)) - below > CRASH_SLOPE) return { state: { ...s, ...next, y: below, speed: 0 }, crashed: true };
     return { state: { ...next, y: below, heading, pitch: Math.max(0, pitch), roll: grounded ? roll : 0, speed }, crashed: false };
   }
   return { state: { ...next, y, heading, pitch, roll, speed }, crashed: false };

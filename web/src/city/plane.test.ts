@@ -59,6 +59,27 @@ describe('可以開的小飛機（S40-3）', () => {
   });
 });
 
+describe('撞山（S143）', () => {
+  const box = { minX: -1000, maxX: 1000, minZ: -1000, maxZ: 1000 };
+  const hill = (p: { z: number }) => Math.max(0, (p.z - 10) * 0.8); // z 10 以後往上升 0.8
+  it('平飛撞進往上升的山坡就墜機，不會貼著坡滑上去', () => {
+    let s = { x: 0, y: 2, z: 0, heading: 0, pitch: 0, roll: 0, speed: 20 };
+    let crashed = false;
+    for (let i = 0; i < 200 && !crashed; i++) ({ state: s, crashed } = stepPlane(s, { throttle: 1, turn: 0, climb: 0 }, 0.05, hill, () => false, box));
+    expect(crashed).toBe(true);
+    expect(s.z).toBeLessThan(16);
+  });
+  it('平地上慢慢滑行經過人行道邊（高 0.05）不會墜機', () => {
+    const curb = (p: { z: number }) => (p.z > 3 ? 0.05 : 0);
+    let s = { x: 0, y: 0, z: 0, heading: 0, pitch: 0, roll: 0, speed: 2 };
+    for (let i = 0; i < 100; i++) {
+      const r = stepPlane(s, { throttle: 0, turn: 0, climb: 0 }, 0.05, curb, () => false, box);
+      expect(r.crashed).toBe(false);
+      s = r.state;
+    }
+  });
+});
+
 describe('planeSweep（S65 撞人）', () => {
   const me = { x: 0, z: 0 };
   it('一格從人前面跳到人後面（中間沒停在人身上）也算撞到，快的撞死', () => {

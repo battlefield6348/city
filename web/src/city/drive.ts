@@ -31,6 +31,7 @@ export interface Handling {
   cap?: number;
   turnRate: number;
   turnFull: number;
+  climb?: number; // 不在路上（草坡）最陡爬得上多少坡度（S143；沒給是 OFFROAD_CLIMB）
 }
 export const CAR: Handling = { body: CAR_BODY, top: MAX_SPEED, accel: ACCEL, turnRate: TURN_RATE, turnFull: TURN_FULL };
 // 摩托車（S43，使用者選「更靈活」）：約 2.2 公尺長、0.9 公尺寬，鑽得過汽車過不去的縫；起步快、轉彎小，極速跟汽車差不多
@@ -72,6 +73,7 @@ const GRIP = 10; // 側滑速度每秒最多收回幾成（沒拉手煞車；慢
 const RECOVER_PER_SPEED = 0.06;
 // 坡度（S125 使用者回報爬山越爬越快：原本速度只算水平、也沒有重力）：速度改成沿坡面，重力沿坡面那一份拉著車
 export const GRADE_G = 4; // 場景單位／秒²（同 airborne 的 CAR_GRAVITY）
+export const OFFROAD_CLIMB = 0.7; // 汽車、機車在草坡上最陡爬得上的坡度（約 35°，S143 使用者選「太陡爬不上」）
 const MAX_GRADE = 1.5; // 坡度（高 ÷ 水平）超過這個當成這麼陡（路緣、階梯那一格的跳動不要算成懸崖）
 const DRIFT_GRIP = 1.2; // 拉手煞車時側滑速度每秒收回幾成
 
@@ -95,6 +97,7 @@ export interface DriveInput {
   t?: number; // 現在幾秒（爆胎的方向盤亂晃用）
   air?: boolean; // 輪子離地（S50 飛起來）：油門、煞車、阻力都沒作用，往前的速度保持（2026-11-06 使用者回報空中減速太快）
   grade?: number; // 車頭方向的坡度（每水平 1 單位升多少，上坡正）；沒給是平地
+  offroad?: boolean; // 輪子在草坡上（S143）：坡越陡引擎出力越少，超過 Handling.climb 爬不上
 }
 
 const FLAT_TOP = [1, 0.55, 0.35, 0.2, 0.08]; // 爆了幾個輪胎剩幾成最高速（全爆約時速 15 公里；原本每個少兩成，使用者回報全爆也不夠慢）
@@ -216,14 +219,16 @@ export function drive(
   let speed = s.speed;
   // 上限：爆胎照 FLAT_TOP 的比例、警車有自己的極速，其他沒有
   const cap = Math.min(h.cap ?? Infinity, input.flats ? flat.top : Infinity);
+  // 草坡上往坡上開（S143）：引擎出力乘 1 − (坡度 ÷ 爬坡上限)²，到上限是 0、只剩重力把車拉下去；倒車往坡上一樣
+  const grade = input.air ? 0 : clamp(input.grade ?? 0, -MAX_GRADE, MAX_GRADE);
+  const traction = (up: number) => (input.offroad && up > 0 ? Math.max(0, 1 - (up / (h.climb ?? OFFROAD_CLIMB)) ** 2) : 1);
   if (input.air) speed = s.speed;
   else if (handbrake) speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - HANDBRAKE * dt);
-  else if (input.throttle > 0) speed = speed < 0 ? Math.min(0, speed + BRAKE * dt) : Math.min(cap, speed + accelAt(speed, h) * (flat.top / h.top) * dt);
-  else if (input.throttle < 0) speed = speed > 0 ? Math.max(0, speed - BRAKE * dt) : Math.max(-REVERSE_SPEED, speed - h.accel * dt);
+  else if (input.throttle > 0) speed = speed < 0 ? Math.min(0, speed + BRAKE * dt) : Math.min(cap, speed + accelAt(speed, h) * (flat.top / h.top) * traction(grade) * dt);
+  else if (input.throttle < 0) speed = speed > 0 ? Math.max(0, speed - BRAKE * dt) : Math.max(-REVERSE_SPEED, speed - h.accel * traction(-grade) * dt);
   else speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - DRAG * dt);
   if (speed > cap) speed = Math.max(cap, speed - BRAKE * dt); // 開很快時被打爆：慢慢掉到爆胎的最高速
   // 坡度：重力沿坡面那一份（上坡往後拉、下坡往前推）；停著沒踩油門、坡又不夠陡到贏過阻力時不動，不然會在坡上一直慢慢溜
-  const grade = input.air ? 0 : clamp(input.grade ?? 0, -MAX_GRADE, MAX_GRADE);
   const pull = (GRADE_G * grade) / Math.sqrt(1 + grade * grade);
   if (pull && (input.throttle || Math.abs(speed) > 0.3 || Math.abs(pull) > DRAG)) speed -= pull * dt;
   const level = 1 / Math.sqrt(1 + grade * grade); // 沿坡面走 1，水平只走這麼多

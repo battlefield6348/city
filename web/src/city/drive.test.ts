@@ -514,3 +514,21 @@ describe('drive 坡度（S125：爬山不會越爬越快）', () => {
     expect(run(0.3, 2, 0, 0).speed).toBe(0);
   });
 });
+
+describe('草坡爬坡上限（S143）', () => {
+  const box = { minX: -1e4, maxX: 1e4, minZ: -1e4, maxZ: 1e4 };
+  const climb = (grade: number, offroad: boolean, h = CAR) => {
+    let s = { x: 0, z: 0, heading: 0, speed: 0, slip: 0 };
+    for (let i = 0; i < 120; i++) s = drive(s, { throttle: 1, steer: 0, grade, offroad }, 1 / 60, [], box, [], h);
+    return s.speed;
+  };
+  it('草坡越陡爬得越慢，超過上限往下滑；路上同坡度照舊爬得上', () => {
+    expect(climb(0.2, true)).toBeGreaterThan(climb(0.5, true));
+    expect(climb(0.5, true)).toBeGreaterThan(0);
+    expect(climb(0.8, true)).toBeLessThan(0);
+    expect(climb(0.8, false)).toBeGreaterThan(1);
+  });
+  it('climb 大的（坦克）同一個坡爬得上', () => {
+    expect(climb(0.8, true, { ...CAR, accel: 5, climb: 1.2 })).toBeGreaterThan(0);
+  });
+});

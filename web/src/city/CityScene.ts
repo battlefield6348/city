@@ -207,7 +207,7 @@ const FEATHER = 12; // 園區地墊外緣漸層帶多寬（5 在 50 大的園區
 const HELI_ROCKET_COOLDOWN = 0.6; // 直升機火箭幾秒一發
 const HELI_ROCKET_RANGE = 160; // 準心對不到東西時打多遠
 // 玩家開軍隊的坦克、飛彈車、機場的戰鬥機（S126）：操控、開火間隔、鏡頭、機場停機位（停機坪局部座標，避開中間那台小飛機）
-const TANK_DRIVE: Handling = { ...handlingOf(0), body: { len: 1, w: 0.45 }, accel: 3, cap: 4.5 };
+const TANK_DRIVE: Handling = { ...handlingOf(0), body: { len: 1, w: 0.45 }, accel: 5, cap: 4.5, climb: 1.2 }; // 履帶草坡爬得比較陡（S143：加速度 3 → 5，不然約 32° 就爬不上）
 const MISSILE_DRIVE: Handling = { ...handlingOf(0), cap: 7 };
 const ARMY_FIRE: Record<'tank' | 'missile' | 'jet', number> = { tank: 1.2, missile: 2.5, jet: 0.8 };
 // 看的點接近鏡頭高度（準心＝畫面中央要指向前方遠處；往下看的話準心對到車前幾步的地面，砲彈全打在地上，實測抓到）
@@ -333,6 +333,7 @@ const GRENADE_GRAVITY = 6;
 const PUFF_GAP = 0.08; // 飛彈每飛多遠留一團煙（0.2 時一顆顆分開像珠子，截圖抓到）
 const PUFF_SECONDS = 1.5; // 煙多久散掉
 const ROCKET_SPEED = 15; // 火箭飛多快（單位/秒，約 56 公尺/秒；射程 80 要飛 5 秒多）
+const TERRAIN_STEP = 0.5; // 砲彈、火箭沿路量地形的間隔（S143）
 const SHELL_SPEED = 60; // 坦克砲彈（S128 使用者要求砲彈不是火箭）：快很多、不冒煙，畫面上是一道發亮的曳光
 const BLAST_COUNT = 80; // 爆炸噴幾顆火花
 const BOOM_SECONDS = 1.8; // 爆炸動畫多久（火球約 0.6 秒、黑煙到最後）
@@ -1026,6 +1027,7 @@ const COP_REMOVE = 10; // 倒地的警察多久後收掉
 const WRECK_REMOVE = 15; // 炸爛、沒人的警車多久後收掉
 const NAVY = new THREE.Color('#1d3461');
 const OLIVE = new THREE.Color('#4b5a2a'); // 軍綠（S126 軍隊）
+const ARMY_TILT = { len: 0.9, w: 0.45 }; // 坦克、飛彈車量地形傾斜的點離中心多遠（S143；履帶、輪子大約在這裡）
 const TANK_LENGTH = 2.6; // 坦克全長含砲管（約 10 公尺）
 // 戰鬥機的起落架（模型是收輪的飛行姿態）：鼻輪與兩個主輪，機頭 +z、原點在機身中心
 const JET_GEAR = [[0, 0.5], [0.13, -0.12], [-0.13, -0.12]] as const;
@@ -4361,7 +4363,9 @@ export class CityScene {
     const behind = this.groundAt({ x: before.x - fx * GRADE_PROBE, z: before.z - fz * GRADE_PROBE }, level);
     // 只有軍隊的車（帶 open）開得進基地：停著的載具只對它們擋，一般車、警車每小步不用多算（審查抓到）
     const solid = open ? [...boxes.filter((b) => b.minX !== open.minX || b.maxX !== open.maxX || b.minZ !== open.minZ || b.maxZ !== open.maxZ), ...this.baseParkedBoxes(0)] : boxes;
-    const { hit, impact, ...state } = drive(before, { ...input, grade: (ahead - behind) / (2 * GRADE_PROBE) }, dt, solid, this.walkArea!, poses, handling);
+    const ground = this.paved(before, level) ? null : this.wheelGround(before);
+    const offroad = !!ground && ground !== 'gravel'; // 草坡、森林、沙地算（S143）；石子路、柏油不算
+    const { hit, impact, ...state } = drive(before, { ...input, grade: (ahead - behind) / (2 * GRADE_PROBE), offroad }, dt, solid, this.walkArea!, poses, handling);
     // 高架（S35）、郊區公路（S38）：開出能開的地方就推回路面，車頭順著護欄轉、只扣掉撞進去的速度（scrape）
     if (this.highway || this.suburbs) Object.assign(state, scrape(state, this.keep(state, handling.body.w, false, level, before)));
     const cap = this.suburbs?.plazas.some((z) => pyramidSandAt(z, state)) ? 3 : this.suburbs && !this.paved(state, level) && GROUND_FX[this.wheelGround(state) ?? 'gravel'].speed;
@@ -7207,6 +7211,17 @@ export class CityScene {
   }
 
   // lock：鎖上的目標（lockOn.ts），飛彈照 MISSILE_SPEED 追著它轉、每秒最多轉 MISSILE_TURN，最遠 MISSILE_RANGE
+  // 彈道沿路每 TERRAIN_STEP 量一次腳下地面（groundAt 照彈的高度選層：高架底下飛過不會被橋面擋），鑽進地面的第一點就是落點
+  private terrainStop(from: THREE.Vector3, to: THREE.Vector3): THREE.Vector3 {
+    const len = from.distanceTo(to);
+    const p = new THREE.Vector3();
+    for (let d = TERRAIN_STEP; d < len; d += TERRAIN_STEP) {
+      p.lerpVectors(from, to, d / len);
+      if (p.y < this.groundAt(p, p.y) - 0.02) return p;
+    }
+    return to;
+  }
+
   private launch(from: THREE.Vector3, to: THREE.Vector3, ghost = false, police = false, shell = false, lock?: { key: string; air: boolean }) {
     // 路上碰到基地的圍牆、瞭望塔、建築就炸在那裡（S128；城裡的建築由各自的瞄準先截過）。別人的照他送的終點，不再截
     if (!ghost) {
@@ -7214,6 +7229,7 @@ export class CityScene {
       const dir = to.clone().sub(from).divideScalar(len || 1);
       const h = len > 0 ? this.baseHit(from, dir, len) : null;
       if (h) to = from.clone().addScaledVector(dir, h.dist);
+      to = this.terrainStop(from, to); // 八卦山、沙灘坡這種地形擋下來（S143：原本只看 y = 0，砲彈穿過整座山）
     }
     if (shell) {
       const obj = new THREE.Group();
@@ -9351,7 +9367,14 @@ export class CityScene {
       v.obj.position.y = g + u.y;
       v.obj.rotation.order = 'YXZ';
       if (key === mineKey && r?.plane) v.obj.rotation.set(-r.plane.pitch, r.plane.heading, -r.plane.roll);
-      else v.obj.rotation.set(0, u.heading, 0);
+      else if (u.kind === 'tank' || u.kind === 'missile') {
+        // 坦克、飛彈車貼著地形（S143：原本一律水平，上坡車頭插進山裡、車尾懸空）：車頭車尾、左右兩側各量一點，換成抬頭與側傾
+        const [fx, fz] = [Math.sin(u.heading), Math.cos(u.heading)];
+        const at = (a: number, b: number) => this.groundAt({ x: u.x + fx * a + fz * b, z: u.z + fz * a - fx * b }, 0); // b 往車左側（cos h, −sin h）
+        const pitch = Math.atan2(at(ARMY_TILT.len, 0) - at(-ARMY_TILT.len, 0), 2 * ARMY_TILT.len);
+        const roll = Math.atan2(at(0, ARMY_TILT.w) - at(0, -ARMY_TILT.w), 2 * ARMY_TILT.w);
+        v.obj.rotation.set(-pitch, u.heading, roll);
+      } else v.obj.rotation.set(0, u.heading, 0);
       // 砲塔（S128）：自己開的照準心方向轉，其他（電腦開的朝怪獸、停著的、別人開的）朝車頭。shortcut：別人看不到你轉砲塔（av 沒帶）
       if (v.turret) v.turret.rotation.y = key === mineKey && r?.turret != null ? r.turret - u.heading : 0;
       if (v.rotor && !still) v.rotor.rotation.y += ROTOR_SPEED * dt;
