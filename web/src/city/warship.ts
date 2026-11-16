@@ -10,6 +10,7 @@ import type { Point } from './walk';
 const K = SHIP_SCALE;
 // 軍艦：很重、起步慢、轉得慢（boat.ts 的郵輪 top 5、turnRate 0.3）
 export const WARSHIP: BoatHandling = { body: { len: SHIP_LEN / 2, w: SHIP.beam * K }, top: 3.6, accel: 0.32, brake: 0.45, reverse: 1.2, turnRate: 0.17, turnFull: 1.4, grip: 0.6, hp: 0 };
+export const WARSHIP_RANGE = 300; // 軍艦往外海能開多遠（從海岸線量；小船 BOAT_RANGE 150；2026-11-16 使用者要開放大一點、至少開到地圖邊界）
 export const WARSHIP_HP = 300; // 使用者回報太容易沉（2026-11-16）：100 → 300，單獨對利維坦（每 6 秒一發 15）約 2 分鐘
 export const LOAD_SECONDS = 2; // 在彈藥艙口按住 E 多久裝好一發
 export const RESPAWN_SECONDS = 60; // 沉了多久後碼頭換一艘

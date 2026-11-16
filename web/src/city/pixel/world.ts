@@ -2,7 +2,7 @@
 // 整個世界很大，照城裡的解析度一張烤不完（上百 MB），切成 CHUNK × CHUNK 的區塊，只烤鏡頭附近的（PixelView 管）。
 // 這裡只描述要畫什麼（純資料），paintChunk 照描述畫一塊；建築、山、樹還是 3D（第 2、3 段才換）。
 import { sandAt, shoreAt } from '../beach';
-import { BOAT_RANGE } from '../boat';
+import { WARSHIP_RANGE } from '../warship';
 import type { Box, Point } from '../walk';
 import type { Highway } from '../highway';
 import { SITE_GROUND, type Suburbs } from '../suburbs';
@@ -223,7 +223,7 @@ export function coastOf(s: Suburbs): { sand: Point[]; coast: Point[]; sea: Point
   const at = (u: number, d: number): Point => ({ x: lat.x * u + bc.out.x * d, z: lat.z * u + bc.out.z * d });
   const us2 = Array.from({ length: Math.ceil((u1 - u0) / 3) + 1 }, (_, i) => Math.min(u1, u0 + i * 3));
   const coast = us2.map((u) => at(u, shoreAt(bc, u)));
-  return { sand: us2.map((u) => at(u, sandAt(bc, u))), coast, sea: [...coast, at(u1, bc.shore + BOAT_RANGE + margin), at(u0, bc.shore + BOAT_RANGE + margin)] };
+  return { sand: us2.map((u) => at(u, sandAt(bc, u))), coast, sea: [...coast, at(u1, bc.shore + WARSHIP_RANGE + margin), at(u0, bc.shore + WARSHIP_RANGE + margin)] }; // 軍艦開得最遠（S147，比小船遠）
 }
 
 /**

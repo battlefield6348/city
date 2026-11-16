@@ -77,8 +77,8 @@ export function keepAfloat(b: Pick<Beach, 'shore' | 'out'>, p: Point, heading: n
 }
 
 /** 船能開的範圍：走路範圍沿 out 往海伸到海岸線外 BOAT_RANGE。 */
-export function boatBounds(area: Box, b: Pick<Beach, 'shore' | 'out'>): Box {
-  const far = b.shore + BOAT_RANGE;
+export function boatBounds(area: Box, b: Pick<Beach, 'shore' | 'out'>, range = BOAT_RANGE): Box {
+  const far = b.shore + range;
   const r = { ...area };
   if (b.out.x > 0) r.maxX = Math.max(r.maxX, far);
   else if (b.out.x < 0) r.minX = Math.min(r.minX, -far);

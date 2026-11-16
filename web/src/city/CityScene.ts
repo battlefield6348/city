@@ -1,7 +1,7 @@
 import { SeaLife } from './seaLife';
 import { NAVY_DAMAGE, NAVY_HIT, PILOT_SPEED, keepSea, type SeaEvent, type SeaMonsterKind, type SeaPilotPose, type SeaTarget } from './seaEncounter';
 import { SeaCombat } from './seaCombat';
-import { SHELL_BLAST, SHELL_SEA_Y, shellInWater, type ShellArc, type ShellPoint } from './shell';
+import { SHELL_BLAST, SHELL_GRAVITY, SHELL_SEA_Y, SHELL_SPEED as CANNON_SPEED, shellInWater, type ShellArc, type ShellPoint } from './shell';
 import { TreeDamage, applyTreeDamage, markTreeInstances } from './treeDamage';
 import { pixelSurfacePoint, rayTerrain } from './pixel/terrainAim';
 import type { PixelScar } from './pixel/scorchPixel';
@@ -57,7 +57,7 @@ import { beamHits, blastUnits, DRIVABLE, driveUnit, packArmy, parseArmy, spawnAr
 import { baseSolids, GUARD_CEILING, GUARD_DAMAGE, GUARD_FIRE, GUARD_RANGE, inBase } from './base';
 import { drawBase } from './baseModel';
 import { inPort, keepAboard, keepOnQuay, onDeck, onQuay, portBoatBoxes, portOf, quayFloor, SHIP, shipFloor, shipLocal, shipWorld } from './port';
-import { applyRequest, damage as warshipDamage, DOORS, DOOR_KINDS, freshWarship, LOAD_SECONDS, NO_REQUEST, packHost, packRequest, parseHost, parseRequest, pickHelm, seaDamage, shipPose, stepWarship, WARSHIP, WARSHIP_HP, type Act, type SignalKind, type WarshipRequest, type WarshipState } from './warship';
+import { applyRequest, damage as warshipDamage, DOORS, DOOR_KINDS, WARSHIP_RANGE, freshWarship, LOAD_SECONDS, NO_REQUEST, packHost, packRequest, parseHost, parseRequest, pickHelm, seaDamage, shipPose, stepWarship, WARSHIP, WARSHIP_HP, type Act, type SignalKind, type WarshipRequest, type WarshipState } from './warship';
 import { CARRY_SLOW, fromRoom, ROOM_DESIGN_H, ROOM_H, ROOM_SCALE, ROOM_Y, roomAt, ROOMS, roomWalk, spotAt, type Fixture, type RoomKind } from './warshipRooms';
 import { drawPort, type PortView } from './portModel';
 import { addHole, clearHoles, holeCount, patchHoles } from './holes';
@@ -485,6 +485,8 @@ const PLANE_BAIL_SPEED = 12; // 乘客從別人開的飛機跳機時帶的速度
 const PLANE_CAM = { distance: 7, height: 2.5, floor: 0.3, ahead: 6, lookY: -0.5 };
 // 開船（S139）：郵輪大、鏡頭退得遠也高；快艇同車的追車感
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
+const FAR_AIM_PER_PX = 0.06; // 艦砲落點視角：滑鼠移一像素落點動多少
+const SHELL_MAX_RANGE = CANNON_SPEED ** 2 / SHELL_GRAVITY - 2; // 艦砲最遠（45° 平地射程），落點拖不出去
 const DOOR_LABEL_RANGE = 25; // 軍艦入口光圈上的標籤多近才顯示（S147）
 // 砲塔室的 matcap（S147）：左上亮、邊緣暗的漸層，地圖底下沒有光也看得出立體（整頁一張；測試環境沒有 canvas 回 null）
 let roomMatcapTex: THREE.Texture | null = null;
@@ -5857,11 +5859,8 @@ export class CityScene {
     for (const o of this.boats) if (o.wreck === null && !this.peerBoat(o.dock.slot)) others.push({ ...o.state, body: BOATS[o.kind].body });
     for (const p of this.peers.values()) if (p.boat) others.push({ ...p.shown, body: BOATS[p.boat.kind].body });
     others.push(...(this.seaLife?.colliders() ?? []));
-    // 範圍：照船身中心夾，所以往內縮一個船身半長——整艘（含甲板）都留在走路範圍裡；不縮的話開到地圖邊緣，甲板後半段在走路範圍外，
-    // 人在那段一走就被夾回邊界、看起來被傳到城市邊緣（2026-11-16 使用者回報）
-    const bb = boatBounds(this.walkArea!, beach);
-    const pad = WARSHIP.body.len + 1;
-    const bounds = { minX: bb.minX + pad, maxX: bb.maxX - pad, minZ: bb.minZ + pad, maxZ: bb.maxZ - pad };
+    // 範圍：船身中心開到地圖邊界、往外海 WARSHIP_RANGE（使用者要至少開到地圖邊界）；甲板超出走路範圍的那段由 warshipArea 放行
+    const bounds = boatBounds(this.walkArea!, beach, WARSHIP_RANGE);
     const env = { boxes: [...(this.pier ? pierBoxes(this.pier) : []), ...(port.quay?.regions ?? [])], bounds, others, afloat: (p: Point, heading: number, body: Body) => keepAfloat(beach, p, heading, body) };
     for (let left = dt; left > 1e-6; left -= BOAT_STEP) w = stepWarship(w, { throttle: input.throttle, steer: input.steer }, Math.min(left, BOAT_STEP), env, port.dock);
     return w;
@@ -5927,6 +5926,7 @@ export class CityScene {
   }
 
   private peerShells = new Map<number, THREE.Mesh>();
+  private farAim: Point | null = null; // 艦砲落點視角裡滑鼠拖的落點（S147）
   /** 隊友在做什麼（S147）：名牌後面加動作；抱著砲彈的畫在他身上。 */
   private showCrewActs() {
     const label: Record<Act, (prog: number) => string> = {
@@ -6001,6 +6001,19 @@ export class CityScene {
       const p = r.mesh.getWorldPosition(new THREE.Vector3());
       r.label.visible = crewNear && Math.hypot(p.x - this.eye.x, p.z - this.eye.z) < DOOR_LABEL_RANGE;
     }
+  }
+
+  /**
+   * 站在軍艦甲板上時的走路範圍：軍艦能開的範圍再往外一個船身（船貼著地圖邊界時甲板會伸出走路範圍，
+   * 照走路範圍夾的話人被夾回邊界、看起來被傳到城市邊緣，2026-11-16 使用者回報）；不在甲板上 null（照走路範圍）。
+   */
+  private warshipArea(): Box | null {
+    const port = this.port;
+    const beach = this.suburbs?.beach;
+    if (!port || !beach || !this.walkArea || !this.warship || !onDeck(port, this.eye) || Math.abs(this.feet() - port.ship.deckY) > 0.6) return null;
+    const b = boatBounds(this.walkArea, beach, WARSHIP_RANGE);
+    const pad = WARSHIP.body.len + 1;
+    return { minX: b.minX - pad, maxX: b.maxX + pad, minZ: b.minZ - pad, maxZ: b.maxZ + pad };
   }
 
   /** 站在甲板上的入口旁（駕駛室門、砲塔艙口）。 */
@@ -6345,7 +6358,13 @@ export class CityScene {
 
   private seaAim(): { from: ShellPoint; to: Point; boat: boolean } | null {
     const combat = this.seaCombat;
-    if (!combat || this.mode !== 'walk' || this.dead !== null || this.paused || combat.farView && combat.active) return null;
+    if (!combat || this.mode !== 'walk' || this.dead !== null || this.paused) return null;
+    // 落點視角（V）：鏡頭從上面看著落點，畫面中間永遠對到同一點，改成滑鼠拖的落點（onDriveLook）；第一次照上一格瞄的地方
+    if (combat.farView && combat.active) {
+      this.farAim ??= combat.focus() ?? null;
+      return this.farAim ? { from: combat.origin(), to: this.farAim, boat: false } : null;
+    }
+    this.farAim = null;
     const b = this.boating;
     if (!combat.active && !b) return null;
     const to = this.seaCrosshair();
@@ -10491,7 +10510,7 @@ export class CityScene {
       const tr = this.traffic?.state;
       const deck = this.onDeck(feet, pos);
       const boxes = !deck ? (this.walkUnder ? this.walkBoxesUnder : this.walkBoxes) : (tr?.cars ?? []).filter((c) => c.free && c !== this.driving?.car && this.sameLevel(this.carLevelOf(c), feet)).map((c) => carBox(carPose(tr!, c), PLAYER_RADIUS));
-      let p = moveWithin({ x: pos.x, z: pos.z }, move.x * speed, move.z * speed, boxes, this.walkArea);
+      let p = moveWithin({ x: pos.x, z: pos.z }, move.x * speed, move.z * speed, boxes, this.warshipArea() ?? this.walkArea);
       // 車流的車擋人（停著的車已經在 walkBoxes 裡）
       if (tr && !deck) p = stopAtCars(pos, p, tr.cars.filter((c) => !c.free && carUnder(tr, c) === this.walkUnder).map((c) => carPose(tr, c)));
       // 別人的車和人也擋（S32）
@@ -11081,6 +11100,19 @@ export class CityScene {
     // 開直升機也一樣（S35，使用者要求），上下看的範圍大一點
     const d = this.driving ?? (this.aboard || this.seaCombat?.active || this.seaPilot ? this.heliLook : null); // 艦砲（S145）也用 heliLook，yaw 是絕對方向
     if (!d || !this.look.isLocked || this.paused || this.wheel || this.pingWheel || this.summonWheel) return; // 選盤開著時滑鼠是選格子
+    // 艦砲的落點視角（V）：滑鼠拖落點——左右往側邊、上下拉遠拉近（使用者回報從高空看落點時不能移動）
+    const c = this.seaCombat;
+    if (c?.active && c.farView && this.farAim) {
+      const h = c.heading;
+      const k = FAR_AIM_PER_PX;
+      const x = this.farAim.x - Math.cos(h) * e.movementX * k + Math.sin(h) * -e.movementY * k;
+      const z = this.farAim.z + Math.sin(h) * e.movementX * k + Math.cos(h) * -e.movementY * k;
+      const o = c.origin();
+      const dist = Math.hypot(x - o.x, z - o.z);
+      const max = SHELL_MAX_RANGE;
+      this.farAim = dist > max ? { x: o.x + ((x - o.x) / dist) * max, z: o.z + ((z - o.z) / dist) * max } : { x, z };
+      return;
+    }
     d.yaw -= e.movementX * 0.002;
     const [lo, hi] = this.riding ? RIDE_PITCH : this.aboard || this.seaCombat?.active || this.seaPilot ? HELI_PITCH : CHASE_PITCH;
     d.pitch = THREE.MathUtils.clamp(d.pitch + e.movementY * 0.002, lo, hi);
