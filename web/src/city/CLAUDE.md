@@ -407,6 +407,7 @@
 - `walkArea` 延伸到 `boatBounds`（站在開出去的軍艦上不被夾回來）
 - 第 2 版：甲板入口 `DOORS`（`helm` 艦橋的門按 F 直接掌舵，`steerWarship` 每格把人放回門口；`turret` 砲塔艙口）；砲塔室 `warshipRooms.ts`（`ROOMS.turret`：房間在 `ROOM_Y` −400 的固定世界位置、`solids` 擋路設備、`spots` 互動點、`roomWalk`、`spotAt`、`roomAt`）。場景 `interior`（`enterRoom`／`leaveRoom`、`walkRoom` 第一人稱、`roomUse` 取彈退彈殼、`updateLoading` 抱著砲彈在砲尾按住 E、`buildRooms` 畫房間與管線〔matcap 材質 `roomMatcap`〕、`carryMesh`）；`groundAt` 在房間高度回 `ROOM_Y`；`peers.ts` 的 `level` 收 `ROOM_Y`；別人在房間、自己不在時藏名牌；海怪目標把房間裡的人換成軍艦位置；`inVehicle` 含 `interior`（不能拿武器、不被車撞）
 - 砲塔室比例：`warshipRooms.ts` 的數字是設計尺寸，世界大小乘 `ROOM_SCALE`（`toRoom`／`fromRoom`／`roomWalk` 都照它換；`buildRooms` 每間一個群組套縮放，裡面照設計尺寸擺）；`walkRoom` 第三人稱（身後斜上方、碰牆沿視線拉近、太近藏自己）、房間裡人擋人；隊友動作 `WarshipRequest.act`／`prog`，`showCrewActs` 改名牌（`name.dataset.base` 記原本的名字）、`peerShells` 畫他抱著的砲彈
+- 入口光圈：`updateDoorRings`（`DOOR_KINDS`，掛在 `portView.ship` 底下、照模型座標擺、除掉群組縮放；換了一艘就重建；標籤 `DOOR_LABEL_RANGE` 內才顯示）
 - 軍艦範圍：`hostWarship` 的 `bounds` 往內縮 `WARSHIP.body.len + 1`（照船身中心夾，不縮的話甲板一半在走路範圍外、人被夾回邊界）
 - 重生：`enterWalk` 點在軍艦上走 `landOnWarship`；`updateDeath` 先 `warshipRespawn`（死前在船上〔`crewAt`〕、軍艦在海上）
 - 耐打（2026-11-16 使用者調）：`WARSHIP_HP` 300、命中照船身長方形（`seaDamage` 用 `toBoat`）、海軍砲彈 `DAMAGE.navyShell` 減半；`fireCannon` 只有操作軍艦砲塔（`seaCombat.active` 而且不是開小船）才看砲彈、不算 `seaAttack`

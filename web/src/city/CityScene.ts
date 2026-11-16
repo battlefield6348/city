@@ -56,8 +56,8 @@ import { PuffCloud } from './puffs';
 import { beamHits, blastUnits, DRIVABLE, driveUnit, packArmy, parseArmy, spawnArmy, stepArmy, type Army, type ArmyWire, type UnitKind, type UnitView } from './army';
 import { baseSolids, GUARD_CEILING, GUARD_DAMAGE, GUARD_FIRE, GUARD_RANGE, inBase } from './base';
 import { drawBase } from './baseModel';
-import { inPort, keepAboard, keepOnQuay, onDeck, onQuay, portBoatBoxes, portOf, quayFloor, shipFloor, shipLocal, shipWorld } from './port';
-import { applyRequest, damage as warshipDamage, DOORS, freshWarship, LOAD_SECONDS, NO_REQUEST, packHost, packRequest, parseHost, parseRequest, pickHelm, seaDamage, shipPose, stepWarship, WARSHIP, WARSHIP_HP, type Act, type SignalKind, type WarshipRequest, type WarshipState } from './warship';
+import { inPort, keepAboard, keepOnQuay, onDeck, onQuay, portBoatBoxes, portOf, quayFloor, SHIP, shipFloor, shipLocal, shipWorld } from './port';
+import { applyRequest, damage as warshipDamage, DOORS, DOOR_KINDS, freshWarship, LOAD_SECONDS, NO_REQUEST, packHost, packRequest, parseHost, parseRequest, pickHelm, seaDamage, shipPose, stepWarship, WARSHIP, WARSHIP_HP, type Act, type SignalKind, type WarshipRequest, type WarshipState } from './warship';
 import { CARRY_SLOW, fromRoom, ROOM_DESIGN_H, ROOM_H, ROOM_SCALE, ROOM_Y, roomAt, ROOMS, roomWalk, spotAt, type Fixture, type RoomKind } from './warshipRooms';
 import { drawPort, type PortView } from './portModel';
 import { addHole, clearHoles, holeCount, patchHoles } from './holes';
@@ -485,6 +485,7 @@ const PLANE_BAIL_SPEED = 12; // 乘客從別人開的飛機跳機時帶的速度
 const PLANE_CAM = { distance: 7, height: 2.5, floor: 0.3, ahead: 6, lookY: -0.5 };
 // 開船（S139）：郵輪大、鏡頭退得遠也高；快艇同車的追車感
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
+const DOOR_LABEL_RANGE = 25; // 軍艦入口光圈上的標籤多近才顯示（S147）
 // 砲塔室的 matcap（S147）：左上亮、邊緣暗的漸層，地圖底下沒有光也看得出立體（整頁一張；測試環境沒有 canvas 回 null）
 let roomMatcapTex: THREE.Texture | null = null;
 function roomMatcap() {
@@ -5818,6 +5819,7 @@ export class CityScene {
       v.ship.visible = sinking < 4;
     }
     for (const g of v?.gangway ?? []) g.visible = w.docked;
+    this.updateDoorRings(v?.ship ?? null, w, now);
     this.seaCombat?.follow(port, w.sunk === null);
     // 訊號：船上的人才看得到；剛進來不重播舊的
     for (const sg of w.signals) {
@@ -5958,6 +5960,47 @@ export class CityScene {
       shell.rotation.set(0, h, Math.PI / 2, 'YXZ');
     }
     for (const [id, m] of this.peerShells) if (!this.peers.has(id)) { this.scene.remove(m); this.peerShells.delete(id); }
+  }
+
+  private doorRings: { parent: THREE.Object3D; rings: { kind: 'helm' | 'turret'; mesh: THREE.Mesh; label: CSS2DObject }[] } | null = null;
+  /**
+   * 甲板上兩個入口的傳送點光圈（使用者選光圈，不做門）：掌舵藍、砲艙橘，掛在軍艦上跟著船；慢慢呼吸、站進去變亮；
+   * 上方小標籤只在附近（DOOR_LABEL_RANGE 內）顯示。光圈半徑就是按 F 的範圍（DOORS.reach）。
+   */
+  private updateDoorRings(ship: THREE.Object3D | null, w: WarshipState, now: number) {
+    if (!ship) return;
+    if (this.doorRings?.parent !== ship) {
+      // 第一次、或郊區重建換了一艘：照模型座標擺（軍艦群組有縮放，光圈照世界大小做再除回去）
+      const k = ship.scale.x;
+      const rings = DOOR_KINDS.map((kind) => {
+        const d = DOORS[kind];
+        const mesh = new THREE.Mesh(
+          new THREE.RingGeometry(DOORS.reach * 0.7, DOORS.reach, 40).rotateX(-Math.PI / 2),
+          new THREE.MeshBasicMaterial({ color: kind === 'helm' ? '#4fb6ff' : '#ff9a3c', transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })
+        );
+        mesh.position.set(d.x, SHIP.deckY + 0.03 / k, d.z);
+        mesh.scale.setScalar(1 / k);
+        mesh.renderOrder = 2;
+        const el = document.createElement('div');
+        el.className = 'city-peer-tag';
+        el.textContent = kind === 'helm' ? '⚓ 掌舵' : '💥 砲艙';
+        const label = new CSS2DObject(el);
+        label.position.set(0, 0.9, 0);
+        mesh.add(label);
+        ship.add(mesh);
+        return { kind, mesh, label };
+      });
+      this.doorRings = { parent: ship, rings };
+    }
+    const crewNear = this.mode === 'walk' && !this.interior && w.sunk === null;
+    for (const r of this.doorRings.rings) {
+      const on = this.atDoor(r.kind);
+      const mat = r.mesh.material as THREE.MeshBasicMaterial;
+      mat.opacity = on ? 1 : 0.6 + 0.25 * Math.sin(now * 3 + (r.kind === 'helm' ? 0 : 1.5));
+      r.mesh.visible = w.sunk === null;
+      const p = r.mesh.getWorldPosition(new THREE.Vector3());
+      r.label.visible = crewNear && Math.hypot(p.x - this.eye.x, p.z - this.eye.z) < DOOR_LABEL_RANGE;
+    }
   }
 
   /** 站在甲板上的入口旁（駕駛室門、砲塔艙口）。 */

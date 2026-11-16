@@ -19,13 +19,14 @@ export const DAMAGE = { shell: 15, navyShell: 7, wave: 5, grab: 10, sink: 30 } a
 export const WAVE_REACH = 14; // 拍浪多近算（同 CityScene.seaAction）
 export const HIT_PAD = 0.8; // 砲擊落點離船身（長方形）多近算打中（原本用船身半長當圓的半徑，船旁 10 單位也算中，海軍散開的砲彈幾乎全中）
 
-// 甲板上的入口（模型座標，未縮放）：後上層建築（艦橋那段，靠甲板那面在 z 5.3）的兩扇門，按 F 進房間（房間在地圖底下，見 warshipRooms.ts）
+// 甲板上的入口（模型座標，未縮放）：後上層建築（艦橋那段，靠甲板那面在 z 5.3）前的兩個傳送點光圈（使用者選光圈），按 F 掌舵／進砲艙（房間在地圖底下，見 warshipRooms.ts）
 // 2026-11-16 使用者：開船要在艦橋底下、開砲與裝填在一個砲塔空間（像《鐵巢重砲》），可以把人傳到地圖上看不到的地方
 export const DOORS = {
   helm: { x: -1.6, z: 5.75 }, // 艦橋的門（左舷）：按 F 直接掌舵（駕駛室使用者要拿掉）
   turret: { x: 1.6, z: 5.75 }, // 砲塔艙口（右舷）
   reach: 1 // 離入口多近（世界單位）按 F 進得去
 } as const;
+export const DOOR_KINDS = ['helm', 'turret'] as const;
 
 export type SignalKind = 'need' | 'ready';
 export interface Signal {
