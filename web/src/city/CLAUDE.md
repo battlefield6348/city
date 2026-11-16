@@ -394,6 +394,6 @@
 - 舷梯搭在岸壁邊（`GANG_ON_QUAY`）才往下到甲板；`keepOnQuay`（場景 `keep` 最先看，上一步在碼頭上就夾在岸壁內側）；碼頭設施不標 'port'（`instanced` 的 `mark`），2D 照 3D 畫
 - 艦砲（S142 的 `seaCombat.ts`／`shell.ts`，S146 改）：`aimShell(from, heading, elevation, floor)` 照拋物線找第一次碰到 `floor`（場景給：海上是海面、其他 `heliFloor` 含屋頂）的點，不再夾在沙灘內緣（使用者拿掉規格 D4）；`seaShellHit` 落在陸地走 `explode`、海上照舊打船；艦砲是軍艦模型的後主砲塔（`SHIP_TURRET`：外殼、砲管節點名稱、砲座圓心、耳軸、操作位置），`portModel` 畫船身時跳過，`seaCombat` 另外載軍艦模型只取這幾塊、轉正後當可轉的砲塔（`cannon` 轉向、`barrels` 抬仰角、`origin()` 是砲口）
 - shortcut：2D 像素模式沒畫碼頭與新設施（照舊畫沙灘）；吊車不會動
-- 砲的操作（2026-11-16 使用者覺得太複雜）：艦砲與船上都照準心瞄，`CityScene.seaAim()` 取畫面中間那條線打到海面的點（2D 是游標），`shell.aimAt` 二分搜低弧仰角讓落點落在那裡（`SHELL_ELEVATION` −15°～45°，近的砲口往下壓、太遠停在 45°）；艦砲鏡頭吃 `heliLook`（yaw 是絕對方向）。開船時從靠目標那側船舷打，落點圈與 HUD 開船時一直顯示
+- 砲的操作（2026-11-16 使用者覺得太複雜）：艦砲與船上都照準心瞄，`CityScene.seaAim()` 取畫面中間那條線打到海面的點（2D 是游標），`shell.aimAt` 在不含碰撞的海平面二分搜低弧仰角（避免越過山牆後落到準心後方），實際 `aimShell` 才照地形／屋頂提早爆炸；`SHELL_ELEVATION` −15°～45°，近的砲口往下壓、太遠停在 45°。艦砲鏡頭吃 `heliLook`（yaw 是絕對方向），V 落點視角保留上一格瞄準所以仍能發射。開船時從靠目標那側船舷打，落點圈與 HUD 開船時一直顯示
 - 海軍火力（同日使用者覺得太快被打死）：砲彈落點在目標周圍 `NAVY_SCATTER` 內亂數散開（站著不動約三成中），打中扣 `NAVY_DAMAGE`（火箭的一半）；開船兩發才沉（`navyDents`，上船歸零）。海怪的砲彈事件帶 `monster`，照舊火箭傷害
 - 自己變海怪（2026-11-16 使用者要求）：海上或船上按上上下下左左右右（Shift 利維坦）→ `startSeaPilot`，人下船、`myState` 送 `orbit` 不畫人；W/S/A/D 游（`PILOT_SPEED`）、左鍵打準心（`pilotAttack`：巨妖纏 6 內的船否則拍浪、利維坦噴水柱，`PILOT_REACH`、冷卻 3 秒）。封包 `pilot`／`steer`／`attack`，主機照 `steer` 擺位置；`steer` 沒了（Q 回俯瞰）或操控的人斷線就收掉。300 秒到回碼頭、被打死陣亡（`watchSeaPilot`）。同時只能一人變；變的人不當海怪、海軍目標

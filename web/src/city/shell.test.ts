@@ -25,10 +25,17 @@ describe('艦砲彈道（S146 起打得到陸地）', () => {
   it('準心對到海面哪裡，自動算的仰角就落在那裡；太遠停在最遠', () => {
     const from = { x: 0, y: 1, z: 40 };
     for (const t of [{ x: 0, z: 60 }, { x: 30, z: 90 }, { x: -50, z: 120 }]) {
-      const a = aimAt(from, t, floor), arc = aimShell(from, a.heading, a.elevation, floor);
+      const a = aimAt(from, t), arc = aimShell(from, a.heading, a.elevation, floor);
       expect(Math.hypot(arc.to.x - t.x, arc.to.z - t.z)).toBeLessThan(0.5);
     }
-    const far = aimAt(from, { x: 0, z: 2000 }, floor);
+    const far = aimAt(from, { x: 0, z: 2000 });
     expect(far.elevation).toBeCloseTo(45, 3);
+  });
+  it('準心後方有高牆時先打中牆，不會為了越牆落到目標後方', () => {
+    const from = { x: 0, y: 1, z: 40 }, target = { x: 0, z: -5 };
+    const wall = (p: Point) => p.z <= 0 && p.z >= -2 ? 5 : SHELL_SEA_Y;
+    const a = aimAt(from, target), arc = aimShell(from, a.heading, a.elevation, wall);
+    expect(arc.to.z).toBeGreaterThanOrEqual(-2.1);
+    expect(arc.to.z).toBeLessThanOrEqual(0.1);
   });
 });

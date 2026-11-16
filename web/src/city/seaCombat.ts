@@ -116,9 +116,10 @@ export class SeaCombat {
    */
   step(dt: number, aim: { from: ShellPoint; to: Point; boat: boolean } | null) {
     this.cooldown = Math.max(0, this.cooldown - dt);
-    this.from = aim && this.beach ? aim.from : null;
+    if (aim && this.beach) this.from = aim.from;
+    else if (!(this.active && this.farView)) this.from = null;
     if (aim && this.beach) {
-      ({ heading: this.heading, elevation: this.elevation } = aimAt(aim.from, aim.to, this.floor));
+      ({ heading: this.heading, elevation: this.elevation } = aimAt(aim.from, aim.to));
       if (this.active) this.aimTurret();
       const arc = aimShell(aim.from, this.heading, this.elevation, this.floor);
       this.arc = arc;

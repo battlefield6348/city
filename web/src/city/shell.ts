@@ -39,12 +39,13 @@ export function shellAt(arc: ShellArc, age: number): ShellPoint {
 }
 export const shellInWater = (b: Beach, p: Point) => p.x * b.out.x + p.z * b.out.z >= shoreOf(b, p);
 
-/** 準心對到 target：回朝向與仰角（低弧）。打不到那麼遠就用最遠的 45°。 */
-export function aimAt(from: ShellPoint, target: Point, floor: (p: Point, y: number) => number): { heading: number; elevation: number } {
+/** 準心對到 target：回朝向與仰角（低弧）。瞄準不看沿途碰撞，實際彈道才會被地形、屋頂提前擋下。 */
+export function aimAt(from: ShellPoint, target: Point): { heading: number; elevation: number } {
   const heading = Math.atan2(target.x - from.x, target.z - from.z);
   const want = Math.hypot(target.x - from.x, target.z - from.z);
+  const targetPlane = () => SHELL_SEA_Y;
   let lo: number = SHELL_ELEVATION.min, hi: number = SHELL_ELEVATION.max;
-  if (aimShell(from, heading, lo, floor).distance >= want) return { heading, elevation: lo };
-  for (let i = 0; i < 20; i++) { const mid = (lo + hi) / 2; if (aimShell(from, heading, mid, floor).distance < want) lo = mid; else hi = mid; }
+  if (aimShell(from, heading, lo, targetPlane).distance >= want) return { heading, elevation: lo };
+  for (let i = 0; i < 20; i++) { const mid = (lo + hi) / 2; if (aimShell(from, heading, mid, targetPlane).distance < want) lo = mid; else hi = mid; }
   return { heading, elevation: hi };
 }
