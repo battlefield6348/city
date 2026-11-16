@@ -67,7 +67,8 @@ function update(side: Side, key: RatingKey, field: 'grade' | 'evidence', value: 
 .rating-table > div { border-right: 1px solid var(--iini-border); border-bottom: 1px solid var(--iini-border); padding: 6px 8px; }
 .rating-head { background: var(--iini-sunken); font-weight: 600; }
 .rating-item.overall { font-weight: 600; }
-.rating-cell { display: flex; flex-direction: column; gap: 6px; }
+.rating-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.rating-cell > :deep(.n-input) { align-self: stretch; }
 .rating-grade { max-width: 160px; }
 .rating-evidence { white-space: pre-wrap; color: var(--iini-text-strong); }
 </style>

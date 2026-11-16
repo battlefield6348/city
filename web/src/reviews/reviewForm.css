@@ -1,0 +1,13 @@
+/* 績效表單共用樣式（S149）：成員頁、管理員頁的區塊、欄位、兩欄排版一致 */
+.rv-section { margin-bottom: 20px; }
+.rv-section h3 { margin: 0 0 8px; font-size: 16px; padding-bottom: 6px; border-bottom: 1px solid var(--iini-border); }
+.rv-hint { margin: 0 0 8px; font-size: 12px; color: var(--iini-text-muted); }
+.rv-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.rv-grid label, .rv-two label, .rv-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--iini-text-strong); }
+.rv-field { margin-bottom: 12px; }
+.rv-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+.rv-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 8px; }
+.rv-table th, .rv-table td { border: 1px solid var(--iini-border); padding: 6px 8px; text-align: left; vertical-align: top; }
+.rv-table th { background: var(--iini-sunken); font-weight: 600; }
+.rv-pre { white-space: pre-wrap; }
+@media (max-width: 720px) { .rv-grid, .rv-two { grid-template-columns: 1fr; } }

@@ -122,6 +122,9 @@ S113：GuideView 的 journey／troubleshooting 新文章、部署導覽，以及
 
 - `ReviewView.vue`（`/reviews`，路由 `meta.writer`：檢視者導回首頁；導覽列「我的績效」只有 `auth.canEdit` 看得到，API 也擋）：成員寫年度自評（模板第 1 部分＋`RatingTable` 的 OEMI 自評與依據），只看得到自己的。右上年度選單（`yearOptions`：寫過的＋今年、明年）、「儲存草稿」「送出」（送出前先存；已送出時按鈕叫「儲存並重新送出」），唯讀時（`canEditSelf` 為 false）兩顆都不顯示、輸入框 `readonly`。存檔回 409（主管剛開始評核）就重新載入變唯讀。切年度、離開頁面（`onBeforeRouteLeave`）時有沒存的修改（`dirty`，比對上次存檔的 JSON）先 `window.confirm`，關分頁靠 `beforeunload`。存檔中年度選單停用；`apply()` 遇到不是目前年度的回應就丟掉（存檔途中切年度時，不能把別年的內容套進表單、下次存進錯的年）。`load()` 有遞增序號
 
+- S149：`ReviewView` 改用 `reviews/SelfForm`；面談完成（`done`）時藏掉單獨的「OEMI 自評」，改顯示「面談結果」：`RatingTable` 自評與主管評分並排、`GoalsTable`／`ConfirmChecks` 唯讀、「確認內容無誤」按鈕（`confirmMyReview`，按過顯示確認時間）
+- `ReviewAdminView.vue`（`/reviews/admin`，路由 `meta.admin`，導覽列「績效評核」只有 `auth.isAdmin` 看得到，API 也擋）：年度選單（明年到四年前）＋ `n-data-table` 列大家的狀態（API 不列自己），點有寫自評的列開 `n-drawer`：唯讀的 `SelfForm`、`RatingTable`（主管那欄評核中可改）、第 2 部分主管準備（回饋列可增刪）、第 3 部分面談紀錄（`INTERVIEW_STAGES`）、`GoalsTable`、`ConfirmChecks`；第 2、3 部分標「只有管理員看得到」。只有 `reviewing` 能編輯；右上「儲存」與 `adminActions` 的轉換按鈕，轉換前 `window.confirm` 說明後果、評核中有沒存的內容先存。關抽屜、離開頁面有沒存的修改先確認；關抽屜時重抓列表
+
 ### S120 統計頁
 
 - `StatsView.vue`（`/stats`，路由 `meta.admin`，導覽列「統計」只有 `auth.isAdmin` 看得到）：用途是進度追蹤，畫面文字一律用「進度追蹤」「統計期間」的中性說法（使用者 2026-11-10 要求，避免壓迫感）。外觀照部署追蹤（使用者要求風格一致）：`PageHeading`（右邊「資料怎麼算」按鈕開 `n-modal`）→ `FilterBar`（統計期間 Sprint 多選，空＝全部含進行中，不存偏好；只在「成員進度」頁籤出現，專案完成度是目前狀態不受期間影響）→ 可收合的區塊標題（同 `deployment-group-heading`）＋ `WorkTable`。成員表用 `SortHeader` 排序（預設依名字，`stats/memberStats` 的 `sortMembers`），點名字開 `n-drawer` 看算進去的工單（`detailSeq` 防舊回應；換期間時重查）；頁籤（`ViewOptions` 的 radio，同部署追蹤）：「專案進度」（預設：專案完成度 `NProgress`；「每個 Sprint 完成多少」使用者看過後拿掉，Sprint 的進度改放 Backlog 區塊標題）、「成員進度」（成員表）——先看專案再看成員（使用者 2026-11-10）。工單總覽（狀態／類型／優先度張數）使用者覺得沒必要，已拿掉。「資料怎麼算」寫明資料限制，改後端算法要一起改。

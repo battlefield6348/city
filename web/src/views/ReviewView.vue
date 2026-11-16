@@ -3,13 +3,16 @@
 // 能新增今年、明年；已寫過的在主管開始評核前都能改（不管哪一年）。規則在 reviews/review.ts，後端也擋。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { onBeforeRouteLeave } from 'vue-router';
-import { NAlert, NButton, NCollapse, NCollapseItem, NInput, NSelect, NSpin, NTag, useMessage } from 'naive-ui';
+import { NAlert, NButton, NCollapse, NCollapseItem, NSelect, NSpin, NTag, useMessage } from 'naive-ui';
 import PageHeading from '@/components/PageHeading.vue';
 import OemiGuide from '@/reviews/OemiGuide.vue';
 import RatingTable from '@/reviews/RatingTable.vue';
+import SelfForm from '@/reviews/SelfForm.vue';
+import GoalsTable from '@/reviews/GoalsTable.vue';
+import ConfirmChecks from '@/reviews/ConfirmChecks.vue';
 import { ApiError } from '@/api/client';
-import { getMyReview, listMyReviews, saveMyReview, submitMyReview, type MyReview, type ReviewSelf } from '@/api/reviews';
-import { REVIEW_STATUS_META, canEditSelf, currentYear, normalizeSelf, yearOptions } from '@/reviews/review';
+import { confirmMyReview, getMyReview, listMyReviews, saveMyReview, submitMyReview, type MyReview, type ReviewSelf } from '@/api/reviews';
+import { REVIEW_STATUS_META, canEditSelf, currentYear, normalizeConfirm, normalizeGoals, normalizeRatings, normalizeSelf, yearOptions } from '@/reviews/review';
 import { useAuthStore } from '@/stores/auth';
 
 const auth = useAuthStore();
@@ -108,10 +111,18 @@ async function onSubmit() {
   }
 }
 
-const textFields: { key: 'achievements' | 'difficulties'; label: string }[] = [
-  { key: 'achievements', label: '這段期間最有成就感的 2～3 件事（盡量附上成果或數據）' },
-  { key: 'difficulties', label: '遇到的困難或卡關的地方，需要什麼支援' }
-];
+// 模板第 5 部分「成員回覆確認內容無誤」（S149），面談完成後才能按
+async function onConfirm() {
+  saving.value = true;
+  try {
+    apply(await confirmMyReview(year.value));
+    message.success('已確認');
+  } catch (e) {
+    message.error((e as Error).message);
+  } finally {
+    saving.value = false;
+  }
+}
 </script>
 
 <template>
@@ -138,56 +149,47 @@ const textFields: { key: 'achievements' | 'difficulties'; label: string }[] = [
       <n-alert v-else-if="!editable" type="default" :show-icon="false" class="review-note">往年沒有自評，不能補寫；只能新增今年和明年的。</n-alert>
       <n-alert v-else-if="status === 'submitted'" type="info" :show-icon="false" class="review-note">已送出。主管開始評核前，你都還能修改。</n-alert>
 
-      <section class="review-section">
-        <h3>基本資訊</h3>
-        <div class="review-grid">
-          <label>成員姓名<n-input :value="auth.user?.display_name ?? ''" readonly /></label>
-          <label>職稱／團隊<n-input v-model:value="form.title" :readonly="!editable" placeholder="例如：後端工程師／平台組" /></label>
-          <label>評核期間<n-input v-model:value="form.period" :readonly="!editable" /></label>
-        </div>
-      </section>
+      <self-form v-model:self="form" :name="auth.user?.display_name ?? ''" :readonly="!editable" />
 
-      <section class="review-section">
-        <h3>1. 成員事前準備</h3>
-        <p class="review-hint">條列即可，約 15～20 分鐘。</p>
-        <label v-for="f in textFields" :key="f.key" class="review-field">
-          {{ f.label }}
-          <n-input v-model:value="form[f.key]" type="textarea" :autosize="{ minRows: 3 }" :readonly="!editable" />
-        </label>
-        <div class="review-field">自評：哪裡做得好、哪裡可以更好</div>
-        <div class="review-two">
-          <label>做得好的地方<n-input v-model:value="form.did_well" type="textarea" :autosize="{ minRows: 3 }" :readonly="!editable" /></label>
-          <label>可以更好的地方<n-input v-model:value="form.could_improve" type="textarea" :autosize="{ minRows: 3 }" :readonly="!editable" /></label>
-        </div>
-        <label class="review-field">
-          接下來想發展的方向（技能、任務、職涯想法）
-          <n-input v-model:value="form.direction" type="textarea" :autosize="{ minRows: 3 }" :readonly="!editable" />
-        </label>
-      </section>
-
-      <section class="review-section">
+      <!-- 面談完成後下面的「面談結果」已並排自評與主管評分，這裡不再重複 -->
+      <section v-if="review?.status !== 'done'" class="rv-section">
         <h3>OEMI 自評</h3>
-        <p class="review-hint">成員先填自評，主管面談前填主管評分，面談時一起對照落差。每個評分都要寫依據。</p>
+        <p class="rv-hint">成員先填自評，主管面談前填主管評分，面談時一起對照落差。每個評分都要寫依據。</p>
         <n-collapse class="review-guide">
           <n-collapse-item title="等級定義" name="guide"><oemi-guide /></n-collapse-item>
         </n-collapse>
         <rating-table v-model:self="form.ratings" :editable="editable ? 'self' : null" />
       </section>
+
+      <!-- 面談完成後才看得到主管評分、目標、確認（S149；主管準備、面談紀錄不給成員） -->
+      <template v-if="review?.status === 'done'">
+        <section class="rv-section" data-testid="review-result">
+          <h3>面談結果</h3>
+          <p class="rv-hint">主管：{{ review.reviewer_name ?? '—' }}<template v-if="review.completed_at"> · 面談完成 {{ new Date(review.completed_at).toLocaleDateString('zh-TW') }}</template></p>
+          <rating-table :self="form.ratings" :manager="normalizeRatings(review.rating)" />
+        </section>
+        <section class="rv-section">
+          <h3>下一階段目標與支援</h3>
+          <goals-table :goals="normalizeGoals(review.goals)" readonly />
+        </section>
+        <section class="rv-section">
+          <h3>面談後確認</h3>
+          <confirm-checks :confirm="normalizeConfirm(review.confirm)" readonly />
+          <div class="review-confirm">
+            <span v-if="review.member_confirmed_at" data-testid="review-confirmed">你已在 {{ new Date(review.member_confirmed_at).toLocaleString('zh-TW') }} 確認內容無誤</span>
+            <n-button v-else type="primary" :loading="saving" data-testid="review-confirm-btn" @click="onConfirm">確認內容無誤</n-button>
+          </div>
+        </section>
+      </template>
     </n-spin>
   </div>
 </template>
 
+<style scoped src="@/reviews/reviewForm.css"></style>
 <style scoped>
 .review-page { display: flex; flex-direction: column; max-width: 960px; }
 .review-year { width: 130px; }
 .review-note { margin-bottom: 12px; }
-.review-section { margin-bottom: 20px; }
-.review-section h3 { margin: 0 0 8px; font-size: 16px; padding-bottom: 6px; border-bottom: 1px solid var(--iini-border); }
-.review-hint { margin: 0 0 8px; font-size: 12px; color: var(--iini-text-muted); }
-.review-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-.review-grid label, .review-two label, .review-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--iini-text-strong); }
-.review-field { margin-bottom: 12px; }
-.review-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
 .review-guide { margin-bottom: 12px; }
-@media (max-width: 720px) { .review-grid, .review-two { grid-template-columns: 1fr; } }
+.review-confirm { margin-top: 12px; font-size: 13px; color: var(--iini-text-muted); }
 </style>

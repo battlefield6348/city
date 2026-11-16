@@ -1,5 +1,5 @@
 // 績效（S148）的共用規則與 OEMI 定義：成員頁、管理員頁（S149）都從這裡拿，不各自寫一份。
-import type { OemiGrade, Ratings, RatingKey, ReviewSelf, ReviewStatus } from '@/api/reviews';
+import type { AdminReview, Confirm, Goals, Interview, ManagerInput, OemiGrade, Prep, ReviewAction, Ratings, RatingKey, ReviewSelf, ReviewStatus } from '@/api/reviews';
 
 /** OEMI 四個等級（使用者 2026-11-16 給的定義）；M 是正面評價。 */
 export const OEMI_META: Record<Exclude<OemiGrade, ''>, { label: string; definition: string; example: string; tag: 'success' | 'info' | 'default' | 'warning' }> = {
@@ -50,7 +50,7 @@ export function canEditSelf(status: ReviewStatus | null, year: number, cur: numb
   return status === 'draft' || status === 'submitted';
 }
 
-function emptyRatings(): Ratings {
+export function emptyRatings(): Ratings {
   const r = {} as Ratings;
   for (const item of RATING_ITEMS) r[item.key] = { grade: '', evidence: '' };
   return r;
@@ -64,8 +64,60 @@ export function emptySelf(year: number): ReviewSelf {
 export function normalizeSelf(self: Partial<ReviewSelf> | null | undefined, year: number): ReviewSelf {
   const base = emptySelf(year);
   const merged = { ...base, ...(self ?? {}) } as ReviewSelf;
-  merged.ratings = { ...base.ratings, ...(self?.ratings ?? {}) };
+  merged.ratings = normalizeRatings(self?.ratings);
   // 評核期間空著時給預設的該年度，免得畫面上一片空白
   if (!merged.period) merged.period = base.period;
   return merged;
+}
+
+export function normalizeRatings(r: Partial<Ratings> | null | undefined): Ratings {
+  return { ...emptyRatings(), ...(r ?? {}) };
+}
+
+/** 面談紀錄的六個階段（模板第 3 部分），key 對應 Interview 的欄位。 */
+export const INTERVIEW_STAGES: { key: Exclude<keyof Interview, 'date' | 'questions'>; label: string; time: string; hint: string }[] = [
+  { key: 'opening', label: '開場', time: '3 分鐘', hint: '說明今天的目的是回顧和規劃' },
+  { key: 'self_review', label: '成員自評', time: '10 分鐘', hint: '「為什麼這件事最有成就感？」「後來怎麼處理的？」' },
+  { key: 'feedback', label: '主管回饋', time: '10～15 分鐘', hint: '先講做得好的，再講需要改進的，都要有事例' },
+  { key: 'gaps', label: '對齊落差', time: '視需要', hint: '自評和主管看法哪裡不同？為什麼？' },
+  { key: 'next_steps', label: '下一步', time: '5～10 分鐘', hint: '一起訂目標（見第 4 部分）' },
+  { key: 'closing', label: '收尾', time: '2 分鐘', hint: '一句話總結，約下次追蹤時間' }
+];
+
+/** 面談後確認的三個勾選項（模板第 5 部分）。 */
+export const CONFIRM_ITEMS: { key: keyof Confirm; label: string }[] = [
+  { key: 'sent', label: '24 小時內把重點和目標用訊息或 email 發給成員' },
+  { key: 'replied', label: '成員回覆確認內容無誤' },
+  { key: 'calendar', label: '追蹤時間已放進行事曆' }
+];
+
+const EMPTY_GOAL = { goal: '', measure: '', due: '', support: '' };
+
+export function normalizeGoals(g: Partial<Goals> | null | undefined): Goals {
+  return { items: (g?.items ?? []).map(x => ({ ...EMPTY_GOAL, ...x })), follow_up: g?.follow_up ?? '' };
+}
+
+export function normalizeConfirm(c: Partial<Confirm> | null | undefined): Confirm {
+  return { sent: !!c?.sent, replied: !!c?.replied, calendar: !!c?.calendar };
+}
+
+/** 管理員表單：後端回來的主管欄位補齊；目標預設三列、回饋預設「做得好」兩列＋「需要改進」一列（照模板）。 */
+export function managerForm(r: AdminReview): ManagerInput {
+  const prep: Prep = { feedback: [], overall: '', core_message: '', opening: '', ...r.prep };
+  prep.feedback = (r.prep.feedback ?? []).map(f => ({ ...f }));
+  if (!prep.feedback.length) prep.feedback = [{ kind: 'good', example: '', impact: '' }, { kind: 'good', example: '', impact: '' }, { kind: 'improve', example: '', impact: '' }];
+  const interview: Interview = { date: '', opening: '', self_review: '', feedback: '', gaps: '', next_steps: '', closing: '', questions: '', ...r.interview };
+  const goals = normalizeGoals(r.goals);
+  if (!goals.items.length) goals.items = [0, 1, 2].map(() => ({ ...EMPTY_GOAL }));
+  return { prep, rating: normalizeRatings(r.rating), interview, goals, confirm: normalizeConfirm(r.confirm) };
+}
+
+/** 管理員在各狀態能按的狀態轉換（跟後端 RegisterAdmin 的 transition 一致）。 */
+export function adminActions(status: ReviewStatus | null): { action: ReviewAction; label: string }[] {
+  switch (status) {
+    case 'submitted': return [{ action: 'start', label: '開始評核' }];
+    case 'reviewing': return [{ action: 'return', label: '退回讓成員修改' }, { action: 'complete', label: '完成面談' }];
+    case 'done': return [{ action: 'reopen', label: '重開' }];
+    default: return [];
+  }
 }

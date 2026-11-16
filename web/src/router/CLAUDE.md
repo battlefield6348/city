@@ -4,7 +4,7 @@
 
 ## 關鍵檔案
 
-- `index.ts`：`/`（HomeView）、`/login`（LoginView，`meta.public`）、`/issues` 與 `/issues/:key`（都是 IssueListView，帶單號時打開詳細面板）、`/issues/:key/full`（IssueFullView，分享用的完整頁面）、`/city`、`/city/:key`（CityView，`meta.writer`：檢視者不能進；`meta.bleed`：S75 填滿頁首以下的視窗，`App.vue` 不加內距）、`/board`、`/board/:key`（BoardView）、`/backlog`、`/backlog/:key`（BacklogView）、`/members`（MembersView，`meta.admin`）、`/reviews`（ReviewView，S148 我的績效，`meta.writer`：檢視者導回首頁，API 也擋）、`/tokens`（TokensView，所有登入者）、`/api-docs`（ApiDocsView，所有登入者；路徑以 `/api` 開頭，dev proxy 要寫 `/api/` 才不會被轉走）；`beforeEach` 先 `auth.ensureUser()`，未登入導到 `login?redirect=<原路徑>`，非 admin 進 `meta.admin` 頁導回首頁，檢視者進 `meta.writer` 頁（城市）導回首頁或該單詳情，已登入進 `/login` 導回首頁
+- `index.ts`：`/`（HomeView）、`/login`（LoginView，`meta.public`）、`/issues` 與 `/issues/:key`（都是 IssueListView，帶單號時打開詳細面板）、`/issues/:key/full`（IssueFullView，分享用的完整頁面）、`/city`、`/city/:key`（CityView，`meta.writer`：檢視者不能進；`meta.bleed`：S75 填滿頁首以下的視窗，`App.vue` 不加內距）、`/board`、`/board/:key`（BoardView）、`/backlog`、`/backlog/:key`（BacklogView）、`/members`（MembersView，`meta.admin`）、`/reviews`（ReviewView，S148 我的績效，`meta.writer`：檢視者導回首頁，API 也擋）、`/reviews/admin`（ReviewAdminView，S149 績效評核，`meta.admin`）、`/tokens`（TokensView，所有登入者）、`/api-docs`（ApiDocsView，所有登入者；路徑以 `/api` 開頭，dev proxy 要寫 `/api/` 才不會被轉走）；`beforeEach` 先 `auth.ensureUser()`，未登入導到 `login?redirect=<原路徑>`，非 admin 進 `meta.admin` 頁導回首頁，檢視者進 `meta.writer` 頁（城市）導回首頁或該單詳情，已登入進 `/login` 導回首頁
 
 ## 慣例與約束
 
