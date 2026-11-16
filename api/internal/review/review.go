@@ -31,21 +31,32 @@ type Rating struct {
 	Evidence string `json:"evidence"`
 }
 
-// Ratings 是 OEMI 的五個項目。
+// Ratings 是 OEMI 評分（S150 改成條列）：核心職能三項固定、整體評分一項；
+// Items 只有主管評分用，照成員工作績效項目的順序一一對應（評核中成員不能改，順序不會變）。
+// 成員自評的工作績效等級放在 Self.Items 裡，成員的 Ratings.Items 不用。Evidence 在主管那邊是「主管意見」。
 type Ratings struct {
-	Results    Rating `json:"results"`    // 工作成果與目標達成
-	Skill      Rating `json:"skill"`      // 專業能力
-	Teamwork   Rating `json:"teamwork"`   // 溝通與團隊合作
-	Initiative Rating `json:"initiative"` // 主動性與問題解決
-	Overall    Rating `json:"overall"`    // 整體評分
+	Items      []Rating `json:"items,omitempty"`
+	Skill      Rating   `json:"skill"`      // 專業能力
+	Teamwork   Rating   `json:"teamwork"`   // 溝通與團隊合作
+	Initiative Rating   `json:"initiative"` // 主動性與問題解決
+	Overall    Rating   `json:"overall"`    // 整體評分
+}
+
+func checkGrade(g string) error {
+	switch g {
+	case "", "O", "E", "M", "I":
+		return nil
+	}
+	return errors.New("評分只能是 O、E、M、I")
 }
 
 func (r Ratings) validate() error {
-	for _, x := range []Rating{r.Results, r.Skill, r.Teamwork, r.Initiative, r.Overall} {
-		switch x.Grade {
-		case "", "O", "E", "M", "I":
-		default:
-			return errors.New("評分只能是 O、E、M、I")
+	if len(r.Items) > maxRows {
+		return errors.New("工作績效最多 20 項")
+	}
+	for _, x := range append([]Rating{r.Skill, r.Teamwork, r.Initiative, r.Overall}, r.Items...) {
+		if err := checkGrade(x.Grade); err != nil {
+			return err
 		}
 		if err := checkText(x.Evidence); err != nil {
 			return err
@@ -54,21 +65,45 @@ func (r Ratings) validate() error {
 	return nil
 }
 
-// Self 是成員自評（模板第 1 部分與基本資訊中成員填的欄位）。
+// WorkItem 是成員自己列的一項工作績效（考核內容寫做了什麼、成果或數據）與自評等級。
+type WorkItem struct {
+	Content string `json:"content"`
+	Grade   string `json:"grade"`
+}
+
+// Self 是成員自評（S150 起條列：使用者 2026-11-16 要像考核表一樣一列一項、按 ＋ 新增）。
+// Items 是工作績效（每項後面自評 OEMI）；Ratings 是核心職能與整體的自評；其餘四項是不評分的條列，每點一行。
 type Self struct {
-	Title        string  `json:"title"`        // 職稱／團隊
-	Period       string  `json:"period"`       // 評核期間
-	Achievements string  `json:"achievements"` // 最有成就感的 2～3 件事
-	Difficulties string  `json:"difficulties"` // 困難與需要的支援
-	DidWell      string  `json:"did_well"`     // 做得好的地方
-	CouldImprove string  `json:"could_improve"`
-	Direction    string  `json:"direction"` // 接下來想發展的方向
-	Ratings      Ratings `json:"ratings"`
+	Title        string     `json:"title"`  // 職稱／團隊
+	Period       string     `json:"period"` // 評核期間
+	Items        []WorkItem `json:"items"`
+	Difficulties []string   `json:"difficulties"` // 困難與需要的支援
+	DidWell      []string   `json:"did_well"`     // 做得好的地方
+	CouldImprove []string   `json:"could_improve"`
+	Direction    []string   `json:"direction"` // 接下來想發展的方向
+	Ratings      Ratings    `json:"ratings"`
 }
 
 func (s Self) validate() error {
-	for _, t := range []string{s.Title, s.Period, s.Achievements, s.Difficulties, s.DidWell, s.CouldImprove, s.Direction} {
-		if err := checkText(t); err != nil {
+	if err := checkTexts(s.Title, s.Period); err != nil {
+		return err
+	}
+	if len(s.Items) > maxRows {
+		return errors.New("工作績效最多 20 項")
+	}
+	for _, it := range s.Items {
+		if err := checkGrade(it.Grade); err != nil {
+			return err
+		}
+		if err := checkText(it.Content); err != nil {
+			return err
+		}
+	}
+	for _, list := range [][]string{s.Difficulties, s.DidWell, s.CouldImprove, s.Direction} {
+		if len(list) > maxRows {
+			return errors.New("每一項最多列 20 點")
+		}
+		if err := checkTexts(list...); err != nil {
 			return err
 		}
 	}

@@ -4,11 +4,16 @@ import { api } from './client';
 export type ReviewStatus = 'draft' | 'submitted' | 'reviewing' | 'done';
 export type OemiGrade = '' | 'O' | 'E' | 'M' | 'I';
 export interface Rating { grade: OemiGrade; evidence: string }
-export type RatingKey = 'results' | 'skill' | 'teamwork' | 'initiative' | 'overall';
-export type Ratings = Record<RatingKey, Rating>;
+/** 固定的評分項：核心職能三項＋整體評分（S150）。 */
+export type RatingKey = 'skill' | 'teamwork' | 'initiative' | 'overall';
+/** items 只有主管評分用，跟成員的工作績效項目照順序一一對應；evidence 在主管那邊是「主管意見」。 */
+export type Ratings = Record<RatingKey, Rating> & { items?: Rating[] };
+/** 成員列的一項工作績效：考核內容寫做了什麼、成果或數據，後面自評。 */
+export interface WorkItem { content: string; grade: OemiGrade }
+/** 成員自評（S150 起條列）：工作績效每項自評、核心職能與整體自評在 ratings，其餘四項是不評分的條列。 */
 export interface ReviewSelf {
-  title: string; period: string; achievements: string; difficulties: string;
-  did_well: string; could_improve: string; direction: string; ratings: Ratings;
+  title: string; period: string; items: WorkItem[];
+  difficulties: string[]; did_well: string[]; could_improve: string[]; direction: string[]; ratings: Ratings;
 }
 // S149 主管填的部分（欄位對應後端 admin.go）
 export interface Feedback { kind: 'good' | 'improve'; example: string; impact: string }

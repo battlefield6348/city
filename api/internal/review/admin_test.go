@@ -23,9 +23,12 @@ func managerBody(secret string) map[string]any {
 	return map[string]any{
 		"prep":      map[string]any{"overall": "prep-" + secret, "feedback": []map[string]any{{"kind": "good", "example": "x", "impact": "y"}}},
 		"interview": map[string]any{"date": "2027-01-10", "questions": "interview-" + secret},
-		"rating":    map[string]any{"overall": map[string]any{"grade": "E", "evidence": "rating-" + secret}},
-		"goals":     map[string]any{"items": []map[string]any{{"goal": "goal-" + secret, "measure": "m", "due": "Q1", "support": "s"}}, "follow_up": "3 月"},
-		"confirm":   map[string]any{"sent": true, "replied": false, "calendar": true},
+		"rating": map[string]any{
+			"overall": map[string]any{"grade": "E", "evidence": "rating-" + secret},
+			"items":   []map[string]any{{"grade": "M", "evidence": "item-" + secret}},
+		},
+		"goals":   map[string]any{"items": []map[string]any{{"goal": "goal-" + secret, "measure": "m", "due": "Q1", "support": "s"}}, "follow_up": "3 月"},
+		"confirm": map[string]any{"sent": true, "replied": false, "calendar": true},
 	}
 }
 
@@ -150,6 +153,13 @@ func TestAdminFlow(t *testing.T) {
 	bad := managerBody("s")
 	bad["rating"] = map[string]any{"overall": map[string]any{"grade": "X"}}
 	a.expect(t, "PUT", ann+"/manager", a.boss, bad, http.StatusBadRequest)
+	// 逐項主管評核也驗等級、最多 20 項（S150）
+	badItem := managerBody("s")
+	badItem["rating"] = map[string]any{"items": []map[string]any{{"grade": "Z"}}}
+	a.expect(t, "PUT", ann+"/manager", a.boss, badItem, http.StatusBadRequest)
+	tooMany := managerBody("s")
+	tooMany["rating"] = map[string]any{"items": make([]map[string]any, 21)}
+	a.expect(t, "PUT", ann+"/manager", a.boss, tooMany, http.StatusBadRequest)
 	a.expect(t, "PUT", ann+"/manager", a.boss, managerBody("SECRET"), http.StatusOK)
 	full := a.expect(t, "GET", ann, a.boss, nil, http.StatusOK)
 	for _, want := range []string{"prep-SECRET", "interview-SECRET", "rating-SECRET", "goal-SECRET", `"grade":"O"`} {
@@ -168,7 +178,7 @@ func TestAdminFlow(t *testing.T) {
 	a.expect(t, "POST", ann+"/complete", a.boss, nil, http.StatusOK)
 	a.expect(t, "PUT", ann+"/manager", a.boss, managerBody("s"), http.StatusConflict)
 	mine = a.expect(t, "GET", path(a.year), a.ann, nil, http.StatusOK)
-	for _, want := range []string{"rating-SECRET", "goal-SECRET", `"calendar":true`, `"reviewer_name":"boss"`} {
+	for _, want := range []string{"rating-SECRET", "item-SECRET", "goal-SECRET", `"calendar":true`, `"reviewer_name":"boss"`} {
 		if !strings.Contains(mine, want) {
 			t.Fatalf("面談完成後成員應看得到 %s：%s", want, mine)
 		}

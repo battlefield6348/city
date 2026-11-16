@@ -16,10 +16,8 @@ func path(year int) string { return fmt.Sprintf("/api/reviews/me/%d", year) }
 func selfBody(grade string) map[string]any {
 	return map[string]any{"self": map[string]any{
 		"title":        "後端工程師",
-		"achievements": "完成部署追蹤",
-		"ratings": map[string]any{
-			"results": map[string]any{"grade": grade, "evidence": "準時上線"},
-		},
+		"items":        []map[string]any{{"content": "完成部署追蹤，準時上線", "grade": grade}},
+		"difficulties": []string{"測試環境不穩"},
 	}}
 }
 
@@ -109,7 +107,7 @@ func TestEditAndLock(t *testing.T) {
 	}
 	var got memberView
 	testutil.Decode(t, e.Do("GET", path(year), ann, nil), &got)
-	if got.Status != "submitted" || !strings.Contains(fmt.Sprint(got.Self["ratings"]), "O") {
+	if got.Status != "submitted" || !strings.Contains(fmt.Sprint(got.Self["items"]), "grade:O") {
 		t.Fatalf("應維持已送出且存到新評分，實際 %+v", got)
 	}
 
@@ -145,9 +143,21 @@ func TestValidation(t *testing.T) {
 			t.Fatalf("評分 %q 應回 200，實際 %d: %s", g, w.Code, w.Body)
 		}
 	}
-	long := map[string]any{"self": map[string]any{"achievements": strings.Repeat("字", review.MaxText+1)}}
+	long := map[string]any{"self": map[string]any{"items": []map[string]any{{"content": strings.Repeat("字", review.MaxText+1)}}}}
 	if w := e.Do("PUT", path(year), ann, long); w.Code != http.StatusBadRequest {
 		t.Fatalf("超過字數應回 400，實際 %d", w.Code)
+	}
+	// 條列最多 20 項（S150）
+	many := make([]map[string]any, 21)
+	for i := range many {
+		many[i] = map[string]any{"content": "x"}
+	}
+	if w := e.Do("PUT", path(year), ann, map[string]any{"self": map[string]any{"items": many}}); w.Code != http.StatusBadRequest {
+		t.Fatalf("工作績效超過 20 項應回 400，實際 %d", w.Code)
+	}
+	tooMany := make([]string, 21)
+	if w := e.Do("PUT", path(year), ann, map[string]any{"self": map[string]any{"direction": tooMany}}); w.Code != http.StatusBadRequest {
+		t.Fatalf("條列超過 20 點應回 400，實際 %d", w.Code)
 	}
 }
 

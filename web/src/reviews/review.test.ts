@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canEditSelf, creatableYears, currentYear, normalizeSelf, yearOptions } from './review';
+import { canEditSelf, creatableYears, currentYear, normalizeSelf, withoutBlankSelf, yearOptions } from './review';
 
 describe('能新增的年份', () => {
   it('只有今年和明年', () => {
@@ -34,15 +34,30 @@ describe('能不能編輯', () => {
 });
 
 describe('補齊自評欄位', () => {
-  it('缺的欄位與評分項目補成空的', () => {
-    const s = normalizeSelf({ title: '後端', ratings: { overall: { grade: 'M', evidence: '準時' } } as never }, 2026);
+  it('缺的欄位補齊：條列至少一行空白、固定評分四項都有', () => {
+    const s = normalizeSelf({ title: '後端', ratings: { overall: { grade: 'M', evidence: '' } } as never }, 2026);
     expect(s.title).toBe('後端');
     expect(s.period).toBe('2026/01/01–2026/12/31');
-    expect(s.ratings.overall).toEqual({ grade: 'M', evidence: '準時' });
-    expect(s.ratings.results).toEqual({ grade: '', evidence: '' });
+    expect(s.items).toEqual([{ content: '', grade: '' }]);
+    expect(s.difficulties).toEqual(['']);
+    expect(s.ratings.overall.grade).toBe('M');
+    expect(s.ratings.skill).toEqual({ grade: '', evidence: '' });
   });
 
   it('評核期間空字串時補回該年度', () => {
     expect(normalizeSelf({ period: '' }, 2026).period).toBe('2026/01/01–2026/12/31');
+  });
+
+  it('S148 的舊格式（一大格文字）照換行拆成條列', () => {
+    const s = normalizeSelf({ achievements: '部署追蹤上線\n\n匯入 Jira', direction: '學 Go' }, 2026);
+    expect(s.items.map(i => i.content)).toEqual(['部署追蹤上線', '匯入 Jira']);
+    expect(s.direction).toEqual(['學 Go']);
+  });
+
+  it('存檔前拿掉空白列', () => {
+    const s = withoutBlankSelf(normalizeSelf({ items: [{ content: '', grade: '' }, { content: 'x', grade: 'E' }], did_well: ['', 'a'] } as never, 2026));
+    expect(s.items).toEqual([{ content: 'x', grade: 'E' }]);
+    expect(s.did_well).toEqual(['a']);
+    expect(s.difficulties).toEqual([]);
   });
 });

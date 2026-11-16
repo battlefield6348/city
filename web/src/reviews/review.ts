@@ -1,5 +1,5 @@
 // 績效（S148）的共用規則與 OEMI 定義：成員頁、管理員頁（S149）都從這裡拿，不各自寫一份。
-import type { AdminReview, Confirm, Goals, Interview, ManagerInput, OemiGrade, Prep, ReviewAction, Ratings, RatingKey, ReviewSelf, ReviewStatus } from '@/api/reviews';
+import type { AdminReview, Confirm, Goals, Interview, ManagerInput, OemiGrade, Prep, ReviewAction, Ratings, RatingKey, ReviewSelf, ReviewStatus, WorkItem } from '@/api/reviews';
 
 /** OEMI 四個等級（使用者 2026-11-16 給的定義）；M 是正面評價。 */
 export const OEMI_META: Record<Exclude<OemiGrade, ''>, { label: string; definition: string; example: string; tag: 'success' | 'info' | 'default' | 'warning' }> = {
@@ -10,13 +10,19 @@ export const OEMI_META: Record<Exclude<OemiGrade, ''>, { label: string; definiti
 };
 export const OEMI_GRADES = ['O', 'E', 'M', 'I'] as const;
 
-/** 五個評分項目，照模板順序；整體評分放最後。 */
-export const RATING_ITEMS: { key: RatingKey; label: string }[] = [
-  { key: 'results', label: '工作成果與目標達成' },
+/** 核心職能（固定三項，不能增刪；S150）。工作績效由成員自己列，整體評分另外一列。 */
+export const CORE_ITEMS: { key: Exclude<RatingKey, 'overall'>; label: string }[] = [
   { key: 'skill', label: '專業能力' },
   { key: 'teamwork', label: '溝通與團隊合作' },
-  { key: 'initiative', label: '主動性與問題解決' },
-  { key: 'overall', label: '整體評分' }
+  { key: 'initiative', label: '主動性與問題解決' }
+];
+
+/** 不評分的條列（S150：每點一行、按 ＋ 加一點），key 對應 ReviewSelf 的欄位。 */
+export const NOTE_LISTS: { key: 'difficulties' | 'did_well' | 'could_improve' | 'direction'; label: string }[] = [
+  { key: 'difficulties', label: '遇到的困難或卡關的地方，需要什麼支援' },
+  { key: 'did_well', label: '做得好的地方' },
+  { key: 'could_improve', label: '可以更好的地方' },
+  { key: 'direction', label: '接下來想發展的方向（技能、任務、職涯想法）' }
 ];
 
 export const REVIEW_STATUS_META: Record<ReviewStatus, { label: string; tag: 'default' | 'info' | 'warning' | 'success' }> = {
@@ -50,28 +56,57 @@ export function canEditSelf(status: ReviewStatus | null, year: number, cur: numb
   return status === 'draft' || status === 'submitted';
 }
 
-export function emptyRatings(): Ratings {
-  const r = {} as Ratings;
-  for (const item of RATING_ITEMS) r[item.key] = { grade: '', evidence: '' };
-  return r;
+const blankRating = () => ({ grade: '' as OemiGrade, evidence: '' });
+
+/** 評分補齊：固定四項一定有；itemCount 給了就把逐項主管評分補到跟工作績效一樣多列。 */
+export function normalizeRatings(r: Partial<Ratings> | null | undefined, itemCount?: number): Ratings {
+  const out: Ratings = { skill: blankRating(), teamwork: blankRating(), initiative: blankRating(), overall: blankRating() };
+  for (const k of ['skill', 'teamwork', 'initiative', 'overall'] as const) if (r?.[k]) out[k] = { ...blankRating(), ...r[k] };
+  if (itemCount !== undefined) out.items = Array.from({ length: itemCount }, (_, i) => ({ ...blankRating(), ...(r?.items?.[i] ?? {}) }));
+  return out;
 }
 
 export function emptySelf(year: number): ReviewSelf {
-  return { title: '', period: `${year}/01/01–${year}/12/31`, achievements: '', difficulties: '', did_well: '', could_improve: '', direction: '', ratings: emptyRatings() };
+  return {
+    title: '', period: `${year}/01/01–${year}/12/31`, items: [{ content: '', grade: '' }],
+    difficulties: [''], did_well: [''], could_improve: [''], direction: [''], ratings: normalizeRatings(null)
+  };
 }
 
-/** 後端回來的自評補齊缺的欄位（舊資料或部分欄位為空時），表單才不會讀到 undefined。 */
-export function normalizeSelf(self: Partial<ReviewSelf> | null | undefined, year: number): ReviewSelf {
+// S148 存的是一大格文字：舊資料照換行拆成條列，不讓已寫的內容消失
+function toList(v: unknown): string[] {
+  if (Array.isArray(v)) return v.map(String);
+  if (typeof v === 'string' && v.trim()) return v.split('\n').map(x => x.trim()).filter(Boolean);
+  return [];
+}
+
+/**
+ * 後端回來的自評補齊成表單用的樣子：條列至少一行空白可以填；評核期間空著時給預設的該年度。
+ * 相容 S148 的舊格式（achievements 等是字串、OEMI 有 results 一項）。
+ */
+export function normalizeSelf(self: Record<string, unknown> | Partial<ReviewSelf> | null | undefined, year: number): ReviewSelf {
+  const raw = (self ?? {}) as Record<string, unknown>;
   const base = emptySelf(year);
-  const merged = { ...base, ...(self ?? {}) } as ReviewSelf;
-  merged.ratings = normalizeRatings(self?.ratings);
-  // 評核期間空著時給預設的該年度，免得畫面上一片空白
-  if (!merged.period) merged.period = base.period;
-  return merged;
+  let items = Array.isArray(raw.items) ? (raw.items as Partial<WorkItem>[]).map(it => ({ content: it.content ?? '', grade: it.grade ?? '' })) : [];
+  if (!items.length) items = toList(raw.achievements).map(content => ({ content, grade: '' as OemiGrade }));
+  const lists = Object.fromEntries(NOTE_LISTS.map(n => {
+    const l = toList(raw[n.key]);
+    return [n.key, l.length ? l : ['']];
+  })) as Pick<ReviewSelf, 'difficulties' | 'did_well' | 'could_improve' | 'direction'>;
+  return {
+    title: typeof raw.title === 'string' ? raw.title : '',
+    period: typeof raw.period === 'string' && raw.period ? raw.period : base.period,
+    items: items.length ? items : base.items,
+    ...lists,
+    ratings: normalizeRatings(raw.ratings as Partial<Ratings> | undefined)
+  };
 }
 
-export function normalizeRatings(r: Partial<Ratings> | null | undefined): Ratings {
-  return { ...emptyRatings(), ...(r ?? {}) };
+/** 存檔前拿掉空白的工作績效（內容與等級都空）與空白條列，資料庫裡不留空列。 */
+export function withoutBlankSelf(s: ReviewSelf): ReviewSelf {
+  const out = { ...s, items: s.items.filter(it => it.content.trim() || it.grade) };
+  for (const n of NOTE_LISTS) out[n.key] = s[n.key].filter(x => x.trim());
+  return out;
 }
 
 /** 面談紀錄的六個階段（模板第 3 部分），key 對應 Interview 的欄位。 */
@@ -109,7 +144,9 @@ export function managerForm(r: AdminReview): ManagerInput {
   const interview: Interview = { date: '', opening: '', self_review: '', feedback: '', gaps: '', next_steps: '', closing: '', questions: '', ...r.interview };
   const goals = normalizeGoals(r.goals);
   if (!goals.items.length) goals.items = [0, 1, 2].map(() => ({ ...EMPTY_GOAL }));
-  return { prep, rating: normalizeRatings(r.rating), interview, goals, confirm: normalizeConfirm(r.confirm) };
+  // 逐項主管評分補到跟成員的工作績效一樣多列（成員評核中不能改，順序不會變）
+  const itemCount = normalizeSelf(r.self, r.year).items.length;
+  return { prep, rating: normalizeRatings(r.rating, itemCount), interview, goals, confirm: normalizeConfirm(r.confirm) };
 }
 
 /** 存檔前拿掉整列空白的回饋與目標（表單預設的空列不存進資料庫，成員才不會看到一排「—」）。 */

@@ -5,24 +5,25 @@
 ## 關鍵檔案
 
 - `review.ts`：單一事實來源
-  - `OEMI_META`／`OEMI_GRADES`：O 傑出、E 超出期望、M 符合期望、I 需改進（定義與例子照使用者 2026-11-16 給的表）；`RATING_ITEMS`：五個評分項目與順序；`REVIEW_STATUS_META`：四種狀態的名稱與標籤顏色
+  - `OEMI_META`／`OEMI_GRADES`：O 傑出、E 超出期望、M 符合期望、I 需改進（定義與例子照使用者 2026-11-16 給的表）；`CORE_ITEMS`：核心職能固定三項（S150，取代 S148 的五項 `RATING_ITEMS`）；`NOTE_LISTS`：四個不評分的條列；`REVIEW_STATUS_META`：四種狀態的名稱與標籤顏色
   - `currentYear()`：台灣時間的今年（跟後端 `review.CurrentYear` 一致）；`creatableYears`（今年、明年）、`yearOptions`（年度選單）
   - `canEditSelf(status, year, cur)`：還沒寫過只有今年、明年能新增；寫過的 `draft`／`submitted` 都能改、不管哪一年（使用者決定 B）。後端也擋，這裡只決定畫面唯讀
-  - `emptySelf`／`normalizeSelf`：補齊後端回來缺的欄位，評核期間空字串時補回該年度；`normalizeRatings`／`normalizeGoals`／`normalizeConfirm` 同理（S149）
-  - S149：`INTERVIEW_STAGES`（面談紀錄六階段的名稱、時間、提示，照模板第 3 部分）、`CONFIRM_ITEMS`（第 5 部分三個勾選）、`managerForm(r)`（管理員表單：補齊主管欄位，回饋沒填過時預設「做得好」兩列＋「需要改進」一列、目標預設三列，照模板）、`withoutBlankRows(m)`（存檔前拿掉整列空白的回饋與目標，成員才不會看到一排「—」）、`adminActions(status)`（各狀態能按的轉換，跟後端 `RegisterAdmin` 一致）
+  - `emptySelf`／`normalizeSelf`：補齊後端回來缺的欄位（條列至少一行空白、評核期間空字串時補回該年度），**相容 S148 舊格式**（`achievements` 等是字串時照換行拆成條列）；`withoutBlankSelf`：存檔前拿掉空白的工作績效與條列；`normalizeRatings(r, itemCount?)`：固定四項補齊，給了 `itemCount` 就把逐項主管評分補到一樣多列；`normalizeGoals`／`normalizeConfirm` 同理（S149）
+  - S149：`INTERVIEW_STAGES`（面談紀錄六階段的名稱、時間、提示，照模板第 3 部分）、`CONFIRM_ITEMS`（第 5 部分三個勾選）、`managerForm(r)`（管理員表單：補齊主管欄位，逐項主管評分補到跟成員工作績效一樣多列，回饋沒填過時預設「做得好」兩列＋「需要改進」一列、目標預設三列，照模板）、`withoutBlankRows(m)`（存檔前拿掉整列空白的回饋與目標，成員才不會看到一排「—」）、`adminActions(status)`（各狀態能按的轉換，跟後端 `RegisterAdmin` 一致）
 - `OemiTag.vue`：等級標籤（`grade` 空字串顯示「未評」）
 - `OemiGuide.vue`：等級定義表
-- `RatingTable.vue`：五個項目的評分表；`self` 一欄，給了 `manager` 多一欄主管評分（S149）；`editable` 指哪一欄能改（`'self'`／`'manager'`／null），改動用 `update:self`／`update:manager` 回傳整份（`cell(side, key)` 取某欄某項）；每格有 `data-testid="rating-<self|manager>-<項目>"`
-- `SelfForm.vue`（S149 從 `ReviewView` 抽出）：基本資訊＋模板第 1 部分；`v-model:self`、`name`、`readonly`（管理員頁唯讀）
+- `ScoreSheet.vue`（S150，取代 `RatingTable`）：考核表——一、工作績效（成員列的 `items`，每列考核內容＋自評，`editable === 'self'` 時可按「＋ 新增項目」、刪除，至少留一列）、二、核心職能（`CORE_ITEMS` 固定三列）＋整體評分；給了 `manager` 多「主管評核」「主管意見」兩欄（`editable === 'manager'` 時可改）；`update:self` 回整份 `ReviewSelf`、`update:manager` 回整份 `Ratings`（逐項主管評分 `items` 照工作績效順序）；`data-testid` 有 `score-item-<i>`、`score-<skill|teamwork|initiative|overall>`、`score-add-item`
+- `BulletList.vue`（S150）：不評分的條列，一點一行、「＋ 新增一點」、刪除（至少留一行）；唯讀時是項目符號清單
+- `SelfBasics.vue`／`SelfNotes.vue`（S150 取代 `SelfForm`）：基本資訊；「三、困難、自評與發展方向」四個 `BulletList`（`data-testid` `notes-<key>`）
 - `GoalsTable.vue`（S149）：第 4 部分目標表（可增刪列）與下次追蹤時間；`v-model:goals`、`readonly`
 - `ConfirmChecks.vue`（S149）：第 5 部分三個勾選；`v-model:confirm`、`readonly`
 - `reviewForm.css`：成員頁、管理員頁、上面元件共用的 `rv-*` 區塊與表格樣式，用 `<style scoped src>` 引入
-- `review.test.ts`：年份、能不能編輯、補齊欄位
+- `review.test.ts`：年份、能不能編輯、補齊欄位、S148 舊格式拆條列、存檔前拿掉空白列
 
 ## 慣例與約束
 
-- `architecture.test.ts` 有規則：`OEMI_META`／`OEMI_GRADES` 只能出現在本目錄的 `review.ts`、`OemiTag`、`OemiGuide`、`RatingTable`；頁面要畫等級一律用這些元件
-- 型別在 `api/reviews.ts`（`OemiGrade`、`Ratings`、`ReviewSelf`、`MyReview`）
+- `architecture.test.ts` 有規則：`OEMI_META`／`OEMI_GRADES` 只能出現在本目錄的 `review.ts`、`OemiTag`、`OemiGuide`、`ScoreSheet`；頁面要畫等級一律用這些元件
+- 型別在 `api/reviews.ts`（`OemiGrade`、`Ratings`、`WorkItem`、`ReviewSelf`、`MyReview`）
 
 ## 與上層的關係
 

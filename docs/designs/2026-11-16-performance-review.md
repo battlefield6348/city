@@ -19,6 +19,7 @@
 7. 成員還沒送出的草稿，管理員只看得到「草稿」狀態，內容與評分都不給看（S149 審查後決定）。
 8. 開始評核之後只有按「開始評核」的那位主管能填寫、退回、完成、重開，其他管理員只能看；退回後任何管理員（本人除外）都能重新開始，主管改成重新開始的那位（S149 審查後決定）。
 9. 成員按「確認內容無誤」時，自動勾上第 5 部分「成員回覆確認內容無誤」；重開時一起取消（S149 審查後決定）。
+10. S150 改成考核表（使用者 2026-11-16 看過畫面後要求，參考 Excel 考核表）：工作績效一項一列、每列後面 OEMI 自評，按「＋ 新增項目」加列；核心職能（專業能力、溝通與團隊合作、主動性與問題解決）固定三列，加整體評分；主管每列填主管評核與「主管意見」（取代原本每項的依據）；困難、做得好、可以更好、發展方向改成不評分的條列（每點一行、按 ＋ 加一點）。原本的「工作成果與目標達成」一項由工作績效各列取代。
 
 ## 假設（使用者 2026-11-16 批准）
 
@@ -74,6 +75,13 @@
   - 檔案：`web/src/views/ReviewAdminView.vue`、`web/src/api/reviews.ts`、`web/src/reviews/`、`web/src/views/ReviewView.vue`、`web/src/router/index.ts`、`web/src/App.vue`
   - 驗證：`npm test && npm run build`；playwright 兩位管理員互評、成員送出 → 管理員開始評核 → 成員不能改 → 完成面談 → 成員看到結果、按確認，截圖
   - commit：`feat: 新增績效評核頁，成員面談後看得到結果（S149-2）`
+
+### S150 考核表改版
+
+- **S150-1** 自評改成考核表：工作績效條列與逐列自評、核心職能固定三列、整體評分；主管逐列評核與主管意見；四個不評分的條列
+  - 檔案：`api/internal/review/review.go`（`Self.Items`、`WorkItem`、`Ratings.Items`、條列改 `[]string`、最多 20 項）與測試；`web/src/api/reviews.ts`；`web/src/reviews/`（`ScoreSheet.vue` 取代 `RatingTable.vue`、`BulletList.vue`、`SelfBasics.vue`／`SelfNotes.vue` 取代 `SelfForm.vue`、`review.ts` 的 `CORE_ITEMS`／`NOTE_LISTS`／`withoutBlankSelf`／舊格式相容）；兩個頁面；`architecture.test.ts`
+  - 驗證：`go test ./internal/review/`、`npm test && npm run build`、playwright 成員新增兩列與條列、送出後重新整理內容還在、空白列不存；管理員逐列評核與主管意見；面談完成後成員看得到
+  - commit：`feat: 績效自評改成考核表，工作績效條列、逐列自評與主管意見（S150-1）`
 
 ### 測試清單（使用者 2026-11-16 批准）
 

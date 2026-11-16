@@ -102,12 +102,12 @@ const RULES: Rule[] = [
   {
     name: 'OEMI 等級的名稱與顏色要用 <OemiTag>／reviews/review.ts（S148）',
     pattern: /\b(OEMI_META|OEMI_GRADES)\b/,
-    fix: '畫等級用 <OemiTag :grade="…" />、等級定義表用 <OemiGuide />、評分表用 <RatingTable>（都在 reviews/）',
+    fix: '畫等級用 <OemiTag :grade="…" />、等級定義表用 <OemiGuide />、考核表用 <ScoreSheet>（都在 reviews/）',
     allowedIn: {
       'reviews/review.ts': '單一事實來源',
       'reviews/OemiTag.vue': '共用元件本身',
       'reviews/OemiGuide.vue': '共用元件本身',
-      'reviews/RatingTable.vue': '共用元件本身（等級下拉選項）'
+      'reviews/ScoreSheet.vue': '共用元件本身（等級下拉選項）'
     },
     baseline: []
   },

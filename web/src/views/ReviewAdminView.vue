@@ -8,8 +8,9 @@ import { NAlert, NButton, NCollapse, NCollapseItem, NDataTable, NDrawer, NDrawer
 import PageHeading from '@/components/PageHeading.vue';
 import OemiTag from '@/reviews/OemiTag.vue';
 import OemiGuide from '@/reviews/OemiGuide.vue';
-import RatingTable from '@/reviews/RatingTable.vue';
-import SelfForm from '@/reviews/SelfForm.vue';
+import ScoreSheet from '@/reviews/ScoreSheet.vue';
+import SelfBasics from '@/reviews/SelfBasics.vue';
+import SelfNotes from '@/reviews/SelfNotes.vue';
 import GoalsTable from '@/reviews/GoalsTable.vue';
 import ConfirmChecks from '@/reviews/ConfirmChecks.vue';
 import { getAdminReview, listAdminReviews, reviewAction, saveManager, type AdminListItem, type AdminReview, type ManagerInput, type ReviewAction } from '@/api/reviews';
@@ -223,14 +224,16 @@ function removeFeedback(i: number) {
             <n-alert v-else-if="!isOwner" type="warning" :show-icon="false" class="ra-alert" data-testid="review-admin-readonly">由 {{ detail.reviewer_name ?? '其他管理員' }} 評核，只有這位主管能填寫、退回、完成或重開；你只能查看。</n-alert>
             <n-alert v-else-if="detail.status === 'done'" type="success" :show-icon="false" class="ra-alert">面談已完成，成員看得到主管評分、目標與確認。要修改請按「重開」。</n-alert>
 
-            <self-form :self="self" :name="detail.name" readonly />
+            <self-basics :self="self" :name="detail.name" readonly />
 
             <section class="rv-section">
               <h3>OEMI 評分</h3>
-              <p class="rv-hint">成員先填自評，主管面談前填主管評分，面談時一起對照落差。每個評分都要寫依據。主管評分在面談完成後成員看得到。</p>
+              <p class="rv-hint">每列對照成員自評填主管評核，主管意見寫具體事例。主管評核與意見在面談完成後成員看得到。</p>
               <n-collapse class="ra-guide"><n-collapse-item title="等級定義" name="guide"><oemi-guide /></n-collapse-item></n-collapse>
-              <rating-table :self="self.ratings" v-model:manager="form.rating" :editable="editable ? 'manager' : null" />
+              <score-sheet :self="self" v-model:manager="form.rating" :editable="editable ? 'manager' : null" />
             </section>
+
+            <self-notes :self="self" readonly />
 
             <section class="rv-section">
               <h3>2. 主管事前準備 <span class="ra-private">只有管理員看得到</span></h3>

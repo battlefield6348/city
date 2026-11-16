@@ -1,18 +1,19 @@
 <script setup lang="ts">
-// 我的績效（S148）：成員寫年度自評（模板第 1 部分＋OEMI 自評與依據），只看得到自己的。
+// 我的績效（S148）：成員寫年度自評，只看得到自己的。S150 起是考核表：工作績效一項一列自評、核心職能、整體，加不評分的條列。
 // 能新增今年、明年；已寫過的在主管開始評核前都能改（不管哪一年）。規則在 reviews/review.ts，後端也擋。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { onBeforeRouteLeave } from 'vue-router';
 import { NAlert, NButton, NCollapse, NCollapseItem, NSelect, NSpin, NTag, useMessage } from 'naive-ui';
 import PageHeading from '@/components/PageHeading.vue';
 import OemiGuide from '@/reviews/OemiGuide.vue';
-import RatingTable from '@/reviews/RatingTable.vue';
-import SelfForm from '@/reviews/SelfForm.vue';
+import ScoreSheet from '@/reviews/ScoreSheet.vue';
+import SelfBasics from '@/reviews/SelfBasics.vue';
+import SelfNotes from '@/reviews/SelfNotes.vue';
 import GoalsTable from '@/reviews/GoalsTable.vue';
 import ConfirmChecks from '@/reviews/ConfirmChecks.vue';
 import { ApiError } from '@/api/client';
 import { confirmMyReview, getMyReview, listMyReviews, saveMyReview, submitMyReview, type MyReview, type ReviewSelf } from '@/api/reviews';
-import { REVIEW_STATUS_META, canEditSelf, currentYear, normalizeConfirm, normalizeGoals, normalizeRatings, normalizeSelf, yearOptions } from '@/reviews/review';
+import { REVIEW_STATUS_META, canEditSelf, currentYear, normalizeConfirm, normalizeGoals, normalizeRatings, normalizeSelf, withoutBlankSelf, yearOptions } from '@/reviews/review';
 import { useAuthStore } from '@/stores/auth';
 
 const auth = useAuthStore();
@@ -81,7 +82,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload)
 async function save(): Promise<boolean> {
   saving.value = true;
   try {
-    const saved = await saveMyReview(year.value, form.value);
+    const saved = await saveMyReview(year.value, withoutBlankSelf(form.value));
     if (!years.value.includes(saved.year)) years.value = [...years.value, saved.year];
     return apply(saved);
   } catch (e) {
@@ -149,24 +150,26 @@ async function onConfirm() {
       <n-alert v-else-if="!editable" type="default" :show-icon="false" class="review-note">往年沒有自評，不能補寫；只能新增今年和明年的。</n-alert>
       <n-alert v-else-if="status === 'submitted'" type="info" :show-icon="false" class="review-note">已送出。主管開始評核前，你都還能修改。</n-alert>
 
-      <self-form v-model:self="form" :name="auth.user?.display_name ?? ''" :readonly="!editable" />
+      <self-basics v-model:self="form" :name="auth.user?.display_name ?? ''" :readonly="!editable" />
 
       <!-- 面談完成後下面的「面談結果」已並排自評與主管評分，這裡不再重複 -->
       <section v-if="review?.status !== 'done'" class="rv-section">
         <h3>OEMI 自評</h3>
-        <p class="rv-hint">成員先填自評，主管面談前填主管評分，面談時一起對照落差。每個評分都要寫依據。</p>
+        <p class="rv-hint">工作績效一項一列，寫做了什麼、成果或數據，後面選自評；按「＋ 新增項目」再加一列。主管面談前填主管評核，面談時一起對照落差。</p>
         <n-collapse class="review-guide">
           <n-collapse-item title="等級定義" name="guide"><oemi-guide /></n-collapse-item>
         </n-collapse>
-        <rating-table v-model:self="form.ratings" :editable="editable ? 'self' : null" />
+        <score-sheet v-model:self="form" :editable="editable ? 'self' : null" />
       </section>
+
+      <self-notes v-model:self="form" :readonly="!editable" />
 
       <!-- 面談完成後才看得到主管評分、目標、確認（S149；主管準備、面談紀錄不給成員） -->
       <template v-if="review?.status === 'done'">
         <section class="rv-section" data-testid="review-result">
           <h3>面談結果</h3>
           <p class="rv-hint">主管：{{ review.reviewer_name ?? '—' }}<template v-if="review.completed_at"> · 面談完成 {{ new Date(review.completed_at).toLocaleDateString('zh-TW') }}</template></p>
-          <rating-table :self="form.ratings" :manager="normalizeRatings(review.rating)" />
+          <score-sheet :self="form" :manager="normalizeRatings(review.rating, form.items.length)" />
         </section>
         <section class="rv-section">
           <h3>下一階段目標與支援</h3>
