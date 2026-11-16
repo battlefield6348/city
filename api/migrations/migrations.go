@@ -28,6 +28,7 @@ var all = []*gormigrate.Migration{
 	addIssueDeploymentCreatedAt,
 	createPerformanceReviews,
 	createPerformanceReviewAttachments,
+	addAPITokenReviews,
 }
 
 // Run 套用尚未執行的 migration。

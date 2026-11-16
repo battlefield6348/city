@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router';
 import {
   NAlert,
   NButton,
+  NCheckbox,
   NDataTable,
   NForm,
   NFormItem,
@@ -54,13 +55,13 @@ const lifetimeOptions = [
 ];
 
 const showForm = ref(false);
-const form = reactive({ name: '', read_only: true, days: 90 });
+const form = reactive({ name: '', read_only: true, reviews: false, days: 90 });
 const saving = ref(false);
 // 剛建立的原文，只顯示這一次
 const created = ref<string | null>(null);
 
 function openCreate() {
-  Object.assign(form, { name: '', read_only: true, days: 90 });
+  Object.assign(form, { name: '', read_only: true, reviews: false, days: 90 });
   created.value = null;
   showForm.value = true;
 }
@@ -72,6 +73,8 @@ async function save() {
       name: form.name,
       // 檢視者只能建唯讀的
       read_only: auth.canEdit ? form.read_only : true,
+      // 績效評核 token（S152）只有管理員能建，後端也擋
+      reviews: auth.isAdmin && form.reviews,
       expires_in_days: form.days === NEVER ? null : form.days
     });
     created.value = res.token;
@@ -106,7 +109,11 @@ const columns: DataTableColumns<ApiToken> = [
   {
     title: '權限',
     key: 'read_only',
-    render: (t) => h(NTag, { type: t.read_only ? 'default' : 'warning', size: 'small' }, () => (t.read_only ? '唯讀' : '可讀寫'))
+    render: (t) =>
+      h(NSpace, { size: 4 }, () => [
+        h(NTag, { type: t.read_only ? 'default' : 'warning', size: 'small' }, () => (t.read_only ? '唯讀' : '可讀寫')),
+        t.reviews ? h(NTag, { type: 'info', size: 'small' }, () => '績效評核') : null
+      ])
   },
   { title: '建立', key: 'created_at', render: (t) => fmt(t.created_at) },
   { title: '最後使用', key: 'last_used_at', render: (t) => fmt(t.last_used_at) },
@@ -162,6 +169,13 @@ onMounted(load);
           <n-radio-button :value="false">可讀寫</n-radio-button>
         </n-radio-group>
       </n-form-item>
+      <!-- S152：管理員才有。勾了只能用在績效評核，給 AI 讀評核、填主管準備與面談紀錄等文字；等級與開始／完成評核仍只能在網頁 -->
+      <n-form-item v-if="auth.isAdmin" label="用途">
+        <n-space vertical :size="4">
+          <n-checkbox v-model:checked="form.reviews" data-testid="token-reviews">績效評核專用</n-checkbox>
+          <span class="muted hint">只能用在績效評核：讀評核內容與附件、填主管事前準備、面談紀錄、目標、主管意見。評分等級、開始與完成評核仍只能在網頁操作；這支 token 不能用在其他 API。</span>
+        </n-space>
+      </n-form-item>
       <n-form-item label="效期">
         <n-select v-model:value="form.days" :options="lifetimeOptions" />
       </n-form-item>
@@ -174,5 +188,8 @@ onMounted(load);
 .muted {
   color: var(--iini-text-muted);
   margin: 0;
+}
+.hint {
+  font-size: 12px;
 }
 </style>

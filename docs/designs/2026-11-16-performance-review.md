@@ -22,6 +22,7 @@
 10. S150 改成考核表（使用者 2026-11-16 看過畫面後要求，參考 Excel 考核表）：工作績效一項一列、每列後面 OEMI 自評，按「＋ 新增項目」加列；核心職能（專業能力、溝通與團隊合作、主動性與問題解決）固定三列，加整體評分；主管每列填主管評核與「主管意見」（取代原本每項的依據）；困難、做得好、可以更好、發展方向改成不評分的條列（每點一行、按 ＋ 加一點）。原本的「工作成果與目標達成」一項由工作績效各列取代。
 11. 退回時清掉逐列的主管評核與意見（退回後成員可能增刪、調換工作績效，逐列評核照順序對應會對錯列）；核心職能、整體與第 2～5 部分保留。S148 舊格式資料不轉換（使用者 2026-11-16：還沒有人填）（S150 審查後決定）。
 12. S151 附件（使用者 2026-11-16）：「一、工作績效」與「三、困難、自評與發展方向」各一個附件區（不是逐列），可上傳圖片或檔案；權限照自評規則：本人與評核的管理員看得到（管理員看不到自己的、草稿送出前看不到），`draft`／`submitted` 時成員能上傳、刪除，主管開始評核後鎖住。我的績效的「等級定義」預設展開。
+13. S152 績效評核 token（使用者 2026-11-16，推翻 S148「績效不給 AI」）：管理員建 token 時可勾「績效評核」，只有管理員能勾；這種 token 只能用在 `/api/reviews/admin`（其他 API 一律 403，外流時影響範圍小），一般 token 照舊不能碰績效。能讀整份評核與附件（跟網頁上管理員看到的一樣）；能寫的只有文字：主管事前準備、面談紀錄、下一階段目標、主管意見，**評分等級一律人工在網頁打**；開始評核、退回、完成、重開也只能在網頁。寫入條件跟網頁一樣：評核中、token 的主人是開始評核的那位主管。
 
 ## 假設（使用者 2026-11-16 批准）
 
@@ -92,6 +93,14 @@
   - API：成員 `GET/POST /api/reviews/me/:year/attachments`（POST multipart `file`＋`section`＝`work`／`notes`）、`GET/DELETE /api/reviews/me/:year/attachments/:id`；管理員 `GET /api/reviews/admin/:userId/:year/attachments`、`GET …/attachments/:id`
   - 驗證：先寫測試（別人拿不到、管理員看不到自己與草稿、評核中鎖住、section 只收兩種），`go test ./internal/review/`；`npm test && npm run build`；playwright 成員上傳圖片與 PDF、重新整理還在、刪除；管理員看得到、不能刪
   - commit：`feat: 績效自評可上傳附件，等級定義預設展開（S151-1）`
+
+### S152 績效評核 API token
+
+- **S152-1** 績效評核 token 與文字欄位 API
+  - 檔案：`api/migrations/202611171300_add_api_token_reviews.go`、`api/internal/auth/`（`apitoken.go` 的 `reviews` 欄位與建立規則、`auth.go` 的 `RequireReviewAdmin`／`SessionOnly`、`RequireWriter` 擋績效 token、測試、`CLAUDE.md`）、`api/internal/review/`（`admin.go` 新增 `PATCH …/notes`，`PUT …/manager` 與狀態轉換改成只限網頁、測試、`CLAUDE.md`）、`api/internal/server/server.go`；`web/src/views/TokensView.vue`、`web/src/api/types.ts`；`docs/api.md`
+  - API：`PATCH /api/reviews/admin/:userId/:year/notes`，body 可帶 `prep`、`interview`、`goals`（整個物件換掉）、`comments`（主管意見：`items` 照工作績效順序、`skill`／`teamwork`／`initiative`／`overall`），沒帶的不動；等級保留原值
+  - 驗證：先寫測試（一般 token 403、成員不能建績效 token、績效 token 打其他 API 403、唯讀績效 token 不能寫、只能寫文字不能改等級、不是主管 403、狀態不對 409、不能用 token 開始評核或改等級），`go test ./internal/auth/ ./internal/review/`；curl 用 token 讀與寫；playwright 管理員建績效 token、成員看不到勾選
+  - commit：`feat: 新增績效評核 API token，AI 可填評核文字欄位（S152-1）`
 
 ### 測試清單（使用者 2026-11-16 批准）
 

@@ -27,15 +27,20 @@ const shownPrefixLen = len(APITokenPrefix) + 6
 var tokenLifetimes = []int{30, 90, 365}
 
 type APIToken struct {
-	ID         int64      `json:"id"`
-	UserID     int64      `json:"-"`
-	Name       string     `json:"name"`
-	TokenHash  string     `json:"-"`
-	Prefix     string     `json:"prefix"`
-	ReadOnly   bool       `json:"read_only"`
+	ID        int64  `json:"id"`
+	UserID    int64  `json:"-"`
+	Name      string `json:"name"`
+	TokenHash string `json:"-"`
+	Prefix    string `json:"prefix"`
+	ReadOnly  bool   `json:"read_only"`
+	// Reviews 是績效評核 token（S152）：只有管理員能建，只能用在 /api/reviews/admin，其他 API 一律 403
+	Reviews    bool       `json:"reviews"`
 	ExpiresAt  *time.Time `json:"expires_at"`
 	LastUsedAt *time.Time `json:"last_used_at"`
 	CreatedAt  time.Time  `json:"created_at"`
+	// ownerAdmin：token 的主人現在是不是管理員（authenticateAPIToken 把角色降成成員前記下來）；
+	// 績效評核 token 的主人被改成成員後就不能再用
+	ownerAdmin bool
 }
 
 // authenticateAPIToken 找出未過期的 API token 與啟用中的帳號，順便記下最後使用時間。
@@ -60,6 +65,7 @@ func authenticateAPIToken(db *gorm.DB, raw string) (*user.User, *APIToken, error
 		return nil, nil, ErrInvalidToken
 	}
 	if u.Role == user.RoleAdmin {
+		t.ownerAdmin = true
 		u.Role = user.RoleMember
 	}
 	// 一分鐘內只寫一次，AI 連續呼叫時不會每個請求都寫 DB；寫失敗不影響這次請求
@@ -108,6 +114,7 @@ func createToken(db *gorm.DB) gin.HandlerFunc {
 		var req struct {
 			Name          string `json:"name"`
 			ReadOnly      *bool  `json:"read_only"`
+			Reviews       bool   `json:"reviews"`
 			ExpiresInDays *int   `json:"expires_in_days"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
@@ -128,6 +135,11 @@ func createToken(db *gorm.DB) gin.HandlerFunc {
 			abort(c, http.StatusBadRequest, "檢視者只能建立唯讀 token")
 			return
 		}
+		// 建 token 只能網頁登入（sessionOnly），這裡的角色是真的
+		if req.Reviews && u.Role != user.RoleAdmin {
+			abort(c, http.StatusBadRequest, "只有管理員能建立績效評核 token")
+			return
+		}
 		var expiresAt *time.Time
 		if req.ExpiresInDays != nil {
 			if !slices.Contains(tokenLifetimes, *req.ExpiresInDays) {
@@ -143,7 +155,7 @@ func createToken(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 		raw := APITokenPrefix + secret
-		t := APIToken{UserID: u.ID, Name: name, TokenHash: hashToken(raw), Prefix: raw[:shownPrefixLen], ReadOnly: *req.ReadOnly, ExpiresAt: expiresAt}
+		t := APIToken{UserID: u.ID, Name: name, TokenHash: hashToken(raw), Prefix: raw[:shownPrefixLen], ReadOnly: *req.ReadOnly, Reviews: req.Reviews, ExpiresAt: expiresAt}
 		if err := db.Create(&t).Error; err != nil {
 			abort(c, http.StatusInternalServerError, "建立 token 失敗")
 			return

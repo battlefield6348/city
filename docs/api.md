@@ -117,7 +117,31 @@ S120 起。只有管理員在網頁登入後能看；API token（包括管理員
 
 ## 績效（只限網頁登入）
 
-S148 起。`/api/reviews/*` 只有網頁登入的成員與管理員能用；**API token（包括可寫、管理員的 token）一律回 403**，檢視者也回 403（讀取也擋）。績效是個人資料，不開放給 AI 或服務呼叫。S149 的管理員評核 `/api/reviews/admin/*` 同樣只限網頁登入的管理員（`auth.RequireAdmin`），而且不能評自己。
+S148 起。`/api/reviews/*` 只有網頁登入的成員與管理員能用；**一般 API token（包括可寫、管理員的 token）一律回 403**，檢視者也回 403（讀取也擋）。S149 的管理員評核 `/api/reviews/admin/*` 只限網頁登入的管理員，而且不能評自己。
+
+**例外：績效評核 token（S152）**。管理員在「API Token」頁建立時勾「績效評核專用」（`POST /api/tokens` 帶 `"reviews": true`，成員送會 400）。這種 token：
+
+- **只能用在 `/api/reviews/admin/*`**，打其他 API（工單、`/api/reviews/me` 等）一律 403
+- 能讀：`GET /api/reviews/admin?year=`（大家的狀態）、`GET /api/reviews/admin/:userId/:year`（整份：成員自評、主管準備、評分、面談紀錄、目標、確認）、`…/attachments`、`…/attachments/:id`；草稿 403、自己的那份 403
+- 能寫的只有文字：`PATCH /api/reviews/admin/:userId/:year/notes`（下表）；唯讀的績效 token 只能讀
+- **不能**改評分等級（`PUT …/manager` 403），也不能開始評核、退回、完成、重開（403）——這些由主管在網頁操作
+- 寫入條件跟網頁一樣：狀態是評核中（`reviewing`，否則 409），而且 token 的主人就是按「開始評核」的那位主管（否則 403）；token 主人不再是管理員時整支失效（403）
+
+`PATCH …/notes` 的 body（每一塊都可省略，**省略的不動**；帶了的整塊換掉，所以要改一部分請先 GET 再把整塊送回來）：
+
+| 欄位 | 內容 |
+| --- | --- |
+| `prep` | 主管事前準備 `{feedback:[{kind:"good"|"improve",example,impact}], overall, core_message, opening}`；`feedback` 最多 20 筆 |
+| `interview` | 面談紀錄 `{date, opening, self_review, feedback, gaps, next_steps, closing, questions}`（六個階段的筆記與成員提出的問題） |
+| `goals` | 下一階段目標 `{items:[{goal,measure,due,support}], follow_up}`；`items` 最多 20 筆（面談完成後成員看得到） |
+| `comments` | 主管意見（只改文字、等級保留）`{items:["第 1 項的意見", …], skill, teamwork, initiative, overall}`；`items` 照成員工作績效（`self.items` 有內容或等級的）的順序，不能比它多；每個鍵都可省略 |
+
+每個文字欄位最多 5000 字。成功回整份（同 `GET`）。主管在網頁上若開著同一份沒存的表單，之後按「儲存」會用畫面上的內容蓋掉 AI 填的，請先重開那份再改。
+
+```bash
+curl -X PATCH "$IINI_URL/api/reviews/admin/12/2026/notes" -H "Authorization: Bearer $IINI_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"interview":{"date":"2027-01-10","self_review":"成員提到部署追蹤…"},"comments":{"items":["準時上線，文件完整"]}}'
+```
 
 S151 附件：「一、工作績效」（`section=work`）與「三、困難、自評與發展方向」（`section=notes`）各一區，每區最多 20 個、單檔 20MB。
 

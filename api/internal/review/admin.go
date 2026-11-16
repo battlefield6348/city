@@ -3,13 +3,16 @@ package review
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	"iini-city/api/internal/auth"
 	"iini-city/api/internal/user"
 )
 
@@ -110,18 +113,20 @@ func RegisterAdmin(g *gin.RouterGroup, db *gorm.DB, dir string) {
 	g.GET("", listAll(db))
 	one := g.Group("/:userId/:year", target)
 	one.GET("", getOne(db))
-	one.PUT("/manager", saveManager(db))
+	// 績效評核 token（S152）只能讀、填文字（PATCH /notes）；改等級的整份存檔與狀態轉換只能在網頁（使用者 2026-11-16：評分人工打）
+	one.PUT("/manager", auth.SessionOnly, saveManager(db))
+	one.PATCH("/notes", saveNotes(db))
 	f := files{db: db, dir: dir}
 	one.GET("/attachments", f.listOthers)
 	one.GET("/attachments/:id", f.serveOthers)
 	// 狀態轉換：誰可以從哪個狀態到哪個狀態，見設計文件「狀態」
-	one.POST("/start", transition(db, "submitted", "reviewing", "reviewer_id = @me, review_started_at = now()", "成員送出自評後才能開始評核"))
+	one.POST("/start", auth.SessionOnly, transition(db, "submitted", "reviewing", "reviewer_id = @me, review_started_at = now()", "成員送出自評後才能開始評核"))
 	// 開始評核之後只有那位主管能退回、完成、重開與填寫，其他管理員只能看（使用者 2026-11-16 決定）
 	// 退回後成員可以增刪、調換工作績效，逐項主管評核是照順序對應的，會對到別列：一起清掉（使用者 2026-11-16 決定），核心職能、整體與第 2～5 部分保留
-	one.POST("/return", transition(db, "reviewing", "submitted", `rating = rating - 'items'`, "評核中才能退回"))
-	one.POST("/complete", transition(db, "reviewing", "done", "completed_at = now()", "評核中才能完成面談"))
+	one.POST("/return", auth.SessionOnly, transition(db, "reviewing", "submitted", `rating = rating - 'items'`, "評核中才能退回"))
+	one.POST("/complete", auth.SessionOnly, transition(db, "reviewing", "done", "completed_at = now()", "評核中才能完成面談"))
 	// 重開會清掉成員的確認，連同「成員回覆確認內容無誤」那格一起取消勾選
-	one.POST("/reopen", transition(db, "done", "reviewing", `completed_at = NULL, member_confirmed_at = NULL, confirm = jsonb_set(confirm, '{replied}', 'false')`, "面談完成後才能重開"))
+	one.POST("/reopen", auth.SessionOnly, transition(db, "done", "reviewing", `completed_at = NULL, member_confirmed_at = NULL, confirm = jsonb_set(confirm, '{replied}', 'false')`, "面談完成後才能重開"))
 }
 
 // target 解析網址上的成員與年度；不能評自己（管理員互評，自己那份由別的管理員評）。
@@ -323,4 +328,166 @@ func transition(db *gorm.DB, from, to, set, conflict string) gin.HandlerFunc {
 		res := db.Exec(sql, map[string]any{"to": to, "from": from, "uid": uid, "year": year, "me": user.Current(c).ID})
 		respondUpdated(db, c, res, "更新失敗", conflict, ownerState)
 	}
+}
+
+// Comments 是主管意見（Rating.Evidence）的文字；Items 照成員工作績效的順序。沒帶的欄位不動。
+type Comments struct {
+	Items      *[]string `json:"items"`
+	Skill      *string   `json:"skill"`
+	Teamwork   *string   `json:"teamwork"`
+	Initiative *string   `json:"initiative"`
+	Overall    *string   `json:"overall"`
+}
+
+// errNotesRejected 是 saveNotes 交易裡已經回應過錯誤，交易要回滾。
+var errNotesRejected = errors.New("rejected")
+
+// saveNotes 只改文字欄位（S152，給 AI 依面談紀錄填）：prep、interview、goals 整個物件換掉，comments 只換主管意見、等級保留。
+// 沒帶的欄位不動。條件跟 saveManager 一樣：評核中、而且是開始評核的那位主管（token 的主人）。
+func saveNotes(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var req struct {
+			Prep      *Prep      `json:"prep"`
+			Interview *Interview `json:"interview"`
+			Goals     *Goals     `json:"goals"`
+			Comments  *Comments  `json:"comments"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			abort(c, http.StatusBadRequest, "資料格式不對")
+			return
+		}
+		if req.Prep == nil && req.Interview == nil && req.Goals == nil && req.Comments == nil {
+			abort(c, http.StatusBadRequest, "沒有要更新的欄位（prep、interview、goals、comments）")
+			return
+		}
+		enc := func(v any) string { b, _ := json.Marshal(v); return string(b) }
+		set := map[string]any{"updated_at": gorm.Expr("now()")}
+		if p := req.Prep; p != nil {
+			if err := p.validate(); err != nil {
+				abort(c, http.StatusBadRequest, err.Error())
+				return
+			}
+			if p.Feedback == nil {
+				p.Feedback = []Feedback{}
+			}
+			set["prep"] = enc(p)
+		}
+		if i := req.Interview; i != nil {
+			if err := i.validate(); err != nil {
+				abort(c, http.StatusBadRequest, err.Error())
+				return
+			}
+			set["interview"] = enc(i)
+		}
+		if g := req.Goals; g != nil {
+			if err := g.validate(); err != nil {
+				abort(c, http.StatusBadRequest, err.Error())
+				return
+			}
+			if g.Items == nil {
+				g.Items = []Goal{}
+			}
+			set["goals"] = enc(g)
+		}
+		uid, year := targetOf(c)
+		me := user.Current(c).ID
+		err := db.Transaction(func(tx *gorm.DB) error {
+			var rows []struct {
+				Status     string
+				ReviewerID *int64
+				Self       json.RawMessage
+				Rating     json.RawMessage
+			}
+			if err := tx.Raw(`SELECT status, reviewer_id, self, rating FROM performance_reviews WHERE user_id = ? AND year = ? FOR UPDATE`, uid, year).Scan(&rows).Error; err != nil {
+				return err
+			}
+			if len(rows) == 0 {
+				abort(c, http.StatusNotFound, "這位成員這一年還沒寫自評")
+				return errNotesRejected
+			}
+			r := rows[0]
+			if r.Status != "reviewing" {
+				abort(c, http.StatusConflict, "評核中才能填寫；面談已完成的要先在網頁重開")
+				return errNotesRejected
+			}
+			if r.ReviewerID == nil || *r.ReviewerID != me {
+				abort(c, http.StatusForbidden, "只有開始評核的主管能修改，其他管理員只能查看")
+				return errNotesRejected
+			}
+			if req.Comments != nil {
+				rating, msg := mergeComments(r.Self, r.Rating, *req.Comments)
+				if msg != "" {
+					abort(c, http.StatusBadRequest, msg)
+					return errNotesRejected
+				}
+				set["rating"] = enc(rating)
+			}
+			return tx.Table("performance_reviews").Where("user_id = ? AND year = ?", uid, year).Updates(set).Error
+		})
+		if errors.Is(err, errNotesRejected) {
+			return
+		}
+		if err != nil {
+			abort(c, http.StatusInternalServerError, "儲存失敗")
+			return
+		}
+		if v, ok := findOne(db, c); ok {
+			c.JSON(http.StatusOK, v)
+		}
+	}
+}
+
+// mergeComments 把主管意見寫進現有的主管評分，等級不動；逐項意見不能比成員列的工作績效（有內容或等級的）多。
+// 回傳的 msg 不是空字串就是請求不對。
+func mergeComments(selfRaw, ratingRaw json.RawMessage, cm Comments) (Ratings, string) {
+	var rating Ratings
+	if len(ratingRaw) > 0 {
+		if err := json.Unmarshal(ratingRaw, &rating); err != nil {
+			return rating, "主管評分的資料格式不對"
+		}
+	}
+	for _, s := range []*string{cm.Skill, cm.Teamwork, cm.Initiative, cm.Overall} {
+		if s != nil {
+			if err := checkText(*s); err != nil {
+				return rating, err.Error()
+			}
+		}
+	}
+	setText := func(dst *Rating, s *string) {
+		if s != nil {
+			dst.Evidence = *s
+		}
+	}
+	setText(&rating.Skill, cm.Skill)
+	setText(&rating.Teamwork, cm.Teamwork)
+	setText(&rating.Initiative, cm.Initiative)
+	setText(&rating.Overall, cm.Overall)
+	if cm.Items == nil {
+		return rating, ""
+	}
+	// 成員的工作績效（只算有內容或等級的，跟前端 filledItems 一致）：舊格式（S148 字串）解析失敗就當沒有列
+	var self struct {
+		Items []WorkItem `json:"items"`
+	}
+	_ = json.Unmarshal(selfRaw, &self)
+	filled := 0
+	for _, it := range self.Items {
+		if strings.TrimSpace(it.Content) != "" || it.Grade != "" {
+			filled++
+		}
+	}
+	items := *cm.Items
+	if len(items) > filled {
+		return rating, fmt.Sprintf("主管意見有 %d 項，成員的工作績效只有 %d 項", len(items), filled)
+	}
+	if err := checkTexts(items...); err != nil {
+		return rating, err.Error()
+	}
+	for len(rating.Items) < len(items) {
+		rating.Items = append(rating.Items, Rating{})
+	}
+	for i, s := range items {
+		rating.Items[i].Evidence = s
+	}
+	return rating, ""
 }

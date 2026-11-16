@@ -21,6 +21,8 @@ export interface ApiToken {
   name: string;
   prefix: string;
   read_only: boolean;
+  /** 績效評核 token（S152）：只有管理員能建，只能用在 /api/reviews/admin */
+  reviews: boolean;
   expires_at: string | null;
   last_used_at: string | null;
   created_at: string;

@@ -137,6 +137,28 @@ func RequireAdmin(c *gin.Context) {
 	c.Next()
 }
 
+// SessionOnly 擋下用 API token 的請求（任何 token 都 403）；給績效評核裡只能在網頁做的動作用（S152：改等級、狀態轉換）。
+func SessionOnly(c *gin.Context) { sessionOnly(c) }
+
+// RequireReviewAdmin 給 /api/reviews/admin（S152）：網頁登入的管理員，或管理員建的績效評核 token 能過；
+// 其他 token 一律 403。唯讀的績效評核 token 只能讀。必須掛在 Middleware 之後。
+func RequireReviewAdmin(c *gin.Context) {
+	t := currentAPIToken(c)
+	if t == nil {
+		RequireAdmin(c)
+		return
+	}
+	if !t.Reviews || !t.ownerAdmin {
+		abort(c, http.StatusForbidden, "績效評核只能在網頁操作，或用管理員建立的績效評核 token")
+		return
+	}
+	if t.ReadOnly && c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+		abort(c, http.StatusForbidden, "這個 API token 是唯讀的")
+		return
+	}
+	c.Next()
+}
+
 // RequireMemberSession 只讓網頁登入的成員與管理員通過（S148 績效）：檢視者、任何 API token 都 403，讀取也擋。
 // 必須掛在 Middleware 之後。
 func RequireMemberSession(c *gin.Context) {
@@ -161,6 +183,11 @@ func RequireWriter(c *gin.Context) {
 	}
 	if readOnlyToken(c) && !isRead {
 		abort(c, http.StatusForbidden, "這個 API token 是唯讀的")
+		return
+	}
+	// 績效評核 token（S152）只能用在 /api/reviews/admin，外流時碰不到工單等其他資料
+	if t := currentAPIToken(c); t != nil && t.Reviews {
+		abort(c, http.StatusForbidden, "績效評核 token 只能用在 /api/reviews/admin")
 		return
 	}
 	c.Next()
