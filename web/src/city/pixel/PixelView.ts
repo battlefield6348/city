@@ -11,6 +11,7 @@ import type { Suburbs } from '../suburbs';
 import type { LeisureLayout } from '../leisure';
 import { mikoSheet } from './mikoSprite';
 import { ShrinePixel } from './ShrinePixel';
+import { SeaPixel } from './seaPixel';
 import { AirportPixel } from './airportPixel';
 import { SitePixel } from './SitePixel';
 import { npcSheet, NPC_PALETTES } from './npcSprite';
@@ -117,6 +118,7 @@ export class PixelView {
   readonly sites = new SitePixel(this.actors); // 媽祖廟、山寺、教堂、金字塔
   readonly highway = new HighwayPixel(); // 高架、匝道、軌道與橋墩（highway.scene，畫在地面與人車之間）
   readonly airport = new AirportPixel(this.actors, this.world); // 機場建物（actors）與地面標線（world）
+  readonly sea = new SeaPixel(this.world); // 海面日落（S138）：海上的色調與往太陽的閃光帶（world）
   // 鏡頭擺在很高的地方：飛機、直升機飛得高也還在鏡頭下面
   readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, CAM_HEIGHT * 2);
   zoom = 0.5;
@@ -542,6 +544,7 @@ export class PixelView {
     this.highway.dispose();
     this.shrine.dispose();
     this.airport.dispose();
+    this.sea.dispose();
     this.sites.dispose();
     this.scenery.dispose();
     this.transit.dispose();

@@ -1,5 +1,9 @@
 import * as THREE from 'three';
-import type { Daylight } from './atmosphere';
+import type { SkyDir } from './atmosphere';
+
+const SKY_RADIUS = 230; // 天體離鏡頭多遠（跟著鏡頭走，`fog: false`）
+const LOW_SUN = 20; // 仰角低於這個（度）太陽偏橘
+const GLOW_BAND = 30; // 離地平線這麼近（度）光暈開始變大
 
 /** 可見天體獨立於投影光源：太陽可以降到地平線，影子的光源仍保留安全仰角。 */
 export class SkyBodies {
@@ -29,26 +33,27 @@ export class SkyBodies {
     this.root.add(this.stars, this.glow, this.sun, this.moon);
     this.root.visible = false;
   }
-  update(camera: THREE.Camera, minute: number, daylight: Daylight, night: number, cloud: number, mix: number) {
+  /**
+   * `bodies` 是 `atmosphereAt().bodies`（S138：跟光源同一條方位、真的仰角，整條軌跡照海的方向轉過）；
+   * 原本這裡自己算一條東升西落的路線，跟投影子的光源左右、前後都相反。
+   */
+  update(camera: THREE.Camera, bodies: { sun: SkyDir; moon: SkyDir }, night: number, cloud: number, mix: number) {
     this.root.visible = mix > 0;
     if (!this.root.visible) return;
     this.root.position.copy(camera.position);
-    const dayLength = daylight.sunset - daylight.sunrise;
-    const day = (minute - daylight.sunrise) / dayLength;
-    const nocturnal = ((minute - daylight.sunset + 1440) % 1440) / (1440 - dayLength);
-    const place = (obj: THREE.Object3D, phase: number, peak: number) => {
-      const angle = phase * Math.PI;
-      obj.position.set(Math.cos(angle) * 230, Math.sin(angle) * 230 * Math.sin(THREE.MathUtils.degToRad(peak)), -Math.sin(angle) * 100);
-      obj.visible = phase >= -0.015 && phase <= 1.015;
+    const place = (obj: THREE.Object3D, d: SkyDir) => {
+      obj.position.set(d.x * SKY_RADIUS, d.y * SKY_RADIUS, d.z * SKY_RADIUS);
+      obj.visible = d.y > -0.03; // 沉到地平線下一點點才藏（落下去的那一刻看得到）
     };
-    place(this.sun, day, daylight.peak);
-    place(this.moon, nocturnal, 48);
-    this.sun.material.color.set(day < 0.12 || day > 0.88 ? '#ffb16b' : '#fff1b3');
+    place(this.sun, bodies.sun);
+    place(this.moon, bodies.moon);
+    const el = THREE.MathUtils.radToDeg(Math.asin(Math.max(-1, Math.min(1, bodies.sun.y))));
+    this.sun.material.color.set(el < LOW_SUN ? '#ffb16b' : '#fff1b3');
     this.sun.visible &&= cloud < 0.85;
     this.moon.visible &&= cloud < 0.85;
     this.glow.visible = this.sun.visible;
     this.glow.position.copy(this.sun.position);
-    const twilight = Math.max(0, 1 - Math.min(Math.abs(day), Math.abs(day - 1)) / 0.15);
+    const twilight = Math.max(0, 1 - Math.abs(el) / GLOW_BAND);
     this.glow.scale.setScalar(25 + twilight * 65);
     this.glow.material.opacity = mix * (1 - cloud) * (0.2 + twilight * 0.5);
     (this.stars.material as THREE.PointsMaterial).opacity = night * night * (1 - cloud) * mix;

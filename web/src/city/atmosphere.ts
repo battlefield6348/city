@@ -67,6 +67,8 @@ export interface Atmosphere {
   hemi: { sky: string; ground: string; intensity: number };
   /** 太陽（夜晚是月光）：顏色、強度、位置（離原點 SUN_DISTANCE，影子由它投） */
   sun: { color: string; intensity: number; x: number; y: number; z: number };
+  /** 看得到的太陽、月亮的方向（真的仰角，見 `skyBodiesAt`） */
+  bodies: { sun: SkyDir; moon: SkyDir };
 }
 
 // 白天的值跟 CityScene 的 DAY 調色盤一樣；夜晚是「白天顏色的建築」在月光下的樣子——遊戲時間模式不重建城市，
@@ -81,22 +83,69 @@ export const SUN_DISTANCE = 133;
 /** 太陽最低的仰角（度）：再低影子會拉到鏡頭範圍外、整片糊掉。 */
 export const MIN_ELEVATION = 22;
 
-function dirAt(azDeg: number, elDeg: number): { x: number; y: number; z: number } {
+/** 單位方向（`x`、`z` 是方位：方位 0° 朝 +z、90° 朝 +x；`y` 往上）。 */
+export interface SkyDir {
+  x: number;
+  y: number;
+  z: number;
+}
+
+function dirAt(azDeg: number, elDeg: number): SkyDir {
   const az = (azDeg * Math.PI) / 180;
   const el = (elDeg * Math.PI) / 180;
   return { x: Math.cos(el) * Math.sin(az), y: Math.sin(el), z: Math.cos(el) * Math.cos(az) };
 }
 
-function sunPosition(minute: number, night: number, d: Daylight): { x: number; y: number; z: number } {
+/** 沒轉時日落的方位（度）：日出 −80°、日落 +80°（日落在 +x 那邊）。 */
+export const SUNSET_AZIMUTH = 80;
+/** 看得到的月亮最高的仰角（度）。 */
+const MOON_PEAK = 48;
+
+/** 要讓日落落在 `toward`（水平方向，不必是單位向量）那邊，整條軌跡要轉幾度；沒給回 0（原本的方向）。 */
+export function sunYaw(toward?: { x: number; z: number } | null): number {
+  if (!toward || (toward.x === 0 && toward.z === 0)) return 0;
+  return (Math.atan2(toward.x, toward.z) * 180) / Math.PI - SUNSET_AZIMUTH;
+}
+
+// 一天裡太陽、月亮走到哪：t 白天 0（日出）～1（日落）、u 夜裡 0（日落）～1（日出）；
+// 超出那一段照樣往外數（t 夜裡 <0 或 >1；u 上午 >1、下午 <0），離地平線多遠由 arc 換成仰角
+function phases(minute: number, d: Daylight) {
   const m = ((minute % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
-  // 太陽：日出（東，方位 −80°）→ 日落（西，+80°），仰角 22°～`peak`；超出這段就停在地平線那頭
-  const t = Math.min(1, Math.max(0, (m - d.sunrise) / (d.sunset - d.sunrise)));
-  const sun = dirAt(-80 + 160 * t, MIN_ELEVATION + (d.peak - MIN_ELEVATION) * Math.sin(Math.PI * t));
-  // 月亮：從太陽落下的地方（+80°）接著走，經過北邊（180°）一路走到太陽升起的地方（−80° ＝ 280°），仰角 22°～45°；
-  // 日落、日出時月亮與太陽幾乎在同一個位置，所以兩者之間混合時光源不會橫掃過天空（影子不會甩動）
-  const nightLen = MINUTES_PER_DAY - (d.sunset - d.sunrise);
-  const u = m >= d.sunset ? (m - d.sunset) / nightLen : m < d.sunrise ? (m + MINUTES_PER_DAY - d.sunset) / nightLen : m < (d.sunrise + d.sunset) / 2 ? 1 : 0;
-  const moon = dirAt(80 + 200 * u, MIN_ELEVATION + 23 * Math.sin(Math.PI * u));
+  const dayLen = d.sunset - d.sunrise;
+  const nightLen = MINUTES_PER_DAY - dayLen;
+  const t = (m - d.sunrise) / dayLen;
+  const u = m >= d.sunset ? (m - d.sunset) / nightLen : m < d.sunrise ? (m + MINUTES_PER_DAY - d.sunset) / nightLen : t < 0.5 ? 1 + (m - d.sunrise) / nightLen : (m - d.sunset) / nightLen;
+  return { t, u };
+}
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
+// 0～1 是地平線上的弧（0 與 1 在地平線、0.5 最高）；超出往地平線下走，最低 −1
+const arc = (p: number) => (p >= 0 && p <= 1 ? Math.sin(Math.PI * p) : -Math.sin(Math.PI * Math.min(0.5, p < 0 ? -p : p - 1)));
+// 太陽方位：日出（−80°）→ 日落（+80°）；月亮從太陽落下的地方（+80°）接著走，經過背面（180°）到太陽升起的地方（−80° ＝ 280°）。
+// 日落、日出時月亮與太陽在同一個方位，所以兩者之間混合時光源不會橫掃過天空（影子不會甩動）
+const sunAz = (t: number, yaw: number) => -SUNSET_AZIMUTH + 2 * SUNSET_AZIMUTH * t + yaw;
+const moonAz = (u: number, yaw: number) => SUNSET_AZIMUTH + (360 - 2 * SUNSET_AZIMUTH) * u + yaw;
+
+/**
+ * 看得到的太陽、月亮（S138）：跟光源同一條方位，仰角是真的（日出日落在地平線上、夜裡太陽在地平線下），
+ * 給 `SkyBodies` 畫天體、海面算太陽反光用；投影子的光源另外有 `MIN_ELEVATION` 下限（`atmosphereAt().sun`）。
+ */
+export function skyBodiesAt(minute: number, d: Daylight = DEFAULT_DAYLIGHT, yaw = 0): { sun: SkyDir; moon: SkyDir } {
+  const { t, u } = phases(minute, d);
+  // 方位在地平線下也照同一條路多走一點，反光、天體在日出日落那一刻不會跳
+  const near = (p: number) => Math.min(1.2, Math.max(-0.2, p));
+  return {
+    sun: dirAt(sunAz(near(t), yaw), d.peak * arc(t)),
+    moon: dirAt(moonAz(near(u), yaw), MOON_PEAK * arc(u))
+  };
+}
+
+function sunPosition(minute: number, night: number, d: Daylight, yaw: number): SkyDir {
+  const p = phases(minute, d);
+  // 太陽：仰角 22°～`peak`；超出白天就停在地平線那頭。月亮：仰角 22°～45°；白天停在升起／落下的地方（上午日出那頭、下午日落那頭）
+  const t = clamp01(p.t);
+  const u = clamp01(p.u);
+  const sun = dirAt(sunAz(t, yaw), MIN_ELEVATION + (d.peak - MIN_ELEVATION) * Math.sin(Math.PI * t));
+  const moon = dirAt(moonAz(u, yaw), MIN_ELEVATION + 23 * Math.sin(Math.PI * u));
   const k = smooth(0.2, 0.9, night);
   const v = { x: lerp(sun.x, moon.x, k), y: lerp(sun.y, moon.y, k), z: lerp(sun.z, moon.z, k) };
   const len = Math.hypot(v.x, v.y, v.z);
@@ -111,6 +160,8 @@ export interface AtmosphereEnv {
   lightScale?: number;
   /** 陰天、下雨下雪：0 晴～1 烏雲密佈，天空偏灰、陽光變弱 */
   overcast?: number;
+  /** 日落落在哪個水平方向（S138：海那一邊，`suburbs.beach.out`）；太陽、月亮整條軌跡跟著轉。不給就是原本的（日落在 +x） */
+  sunsetToward?: { x: number; z: number } | null;
 }
 
 /** 某一分鐘的天色與光線。 */
@@ -119,6 +170,7 @@ export function atmosphereAt(minute: number, env: AtmosphereEnv = {}): Atmospher
   const scale = env.lightScale ?? 1;
   const overcast = Math.min(1, Math.max(0, env.overcast ?? 0));
   const night = nightAt(minute, daylight);
+  const yaw = sunYaw(env.sunsetToward);
   // 黃昏、黎明（夜色在 0 與 1 之間）天空與陽光偏橘，最橘在夜色 0.5
   const twilight = 4 * night * (1 - night);
   let sky = mixHex(mixHex(env.daySky ?? DAY_SKY, NIGHT_SKY, night), TWILIGHT_SKY, twilight * 0.45);
@@ -135,7 +187,8 @@ export function atmosphereAt(minute: number, env: AtmosphereEnv = {}): Atmospher
     sun: {
       color: mixHex(mixHex('#fff6e5', '#b4c8f0', night), TWILIGHT_SUN, twilight * 0.6),
       intensity: lerp(1.6 * scale * (1 - 0.45 * overcast), 0.65, night),
-      ...sunPosition(minute, night, daylight)
-    }
+      ...sunPosition(minute, night, daylight, yaw)
+    },
+    bodies: skyBodiesAt(minute, daylight, yaw)
   };
 }

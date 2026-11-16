@@ -70,3 +70,5 @@
 - 高速公路兩線道（2026-11-12）：`highwayPixel.ts` 的 `roadTexture` 橋面（`deck`）每個方向正中間一段虛線，寬度 ≥ 2 × `LANE` 的帶狀路面（`lane`，橫貫線）中間一段虛線；匝道照舊沒有
 
 - S132：`worldGround` 有沙灘時鋪沙灘帶（`GROUND_TILE.sand`、`art: 'sand'`）與海（`art: 'water'`，海岸線往外 120）；`GROUND_TILE` 多了 `sand`。
+
+- S138 海面日落：`seaPixel.ts`（`seaGlow` 純函式，`seaPixel.test.ts`）照 3D 同一個太陽（`atmosphereAt().bodies.sun`）算海面色調：黃昏、黎明（含剛落下的餘暉）疊暖橘、夜裡疊深藍、太陽在海那邊時一條往太陽的像素閃光帶（兩張圖每 0.45 秒換、疊加混色；日出在陸地那邊不畫）。`SeaPixel`（`PixelView.sea`，放在 `world`，`renderOrder` −0.9：城外地面上、機場標線下）：`sync(郊區)` 照 `world.ts` 的 `coastOf`（沙灘與海的多邊形，`worldGround` 也用它）建海那塊，`frame(太陽, 夜色, 畫面中心, timeMix, 秒)` 由 `CityScene` 每格在機場之後呼叫；閃光帶從畫面中心對到的海岸往太陽方向伸。俯瞰（`timeMix` 0）不畫

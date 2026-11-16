@@ -208,6 +208,23 @@ export function paintGround(g: CanvasRenderingContext2D, img: CanvasImageSource,
 }
 
 /**
+ * 2D 的沙灘與海（S132）：沙灘內緣、海岸線（照 shoreAt 彎，每 3 取一點）、海（海岸線往外 120），沿岸鋪過整個郊區範圍。
+ * 沒有沙灘回 null；`seaPixel.ts`（S138）的海面色調也照這塊海。
+ */
+export function coastOf(s: Suburbs): { sand: Point[]; coast: Point[]; sea: Point[] } | null {
+  const bc = s.beach;
+  if (!bc) return null;
+  const b = s.bounds;
+  const lat = { x: -bc.out.z, z: bc.out.x };
+  const us = [b.minX, b.maxX].flatMap((x) => [b.minZ, b.maxZ].map((z) => x * lat.x + z * lat.z));
+  const [u0, u1] = [Math.min(...us) - 60, Math.max(...us) + 60];
+  const at = (u: number, d: number): Point => ({ x: lat.x * u + bc.out.x * d, z: lat.z * u + bc.out.z * d });
+  const us2 = Array.from({ length: Math.ceil((u1 - u0) / 3) + 1 }, (_, i) => Math.min(u1, u0 + i * 3));
+  const coast = us2.map((u) => at(u, shoreAt(bc, u)));
+  return { sand: us2.map((u) => at(u, sandAt(bc, u))), coast, sea: [...coast, at(u1, bc.shore + 120), at(u0, bc.shore + 120)] };
+}
+
+/**
  * 照郊區、高架（含機場）組出要畫的東西。順序就是畫的順序：城市整片地面（base）→ 腹地 → 聖地平台 → 停車場（聖地、賽道、八卦山）→ 機場地面 → 路。
  * 高架只取貼地的帶狀路面（交流道、穿越道：整條高度都是 0），爬升的匝道、橋面還是 3D（畫在 HIGH_LAYER）。
  */
@@ -217,18 +234,10 @@ export function worldGround(s: Suburbs | null, hw: Highway | null, lots: Box[] =
   // 山寺在山頂（z.y > 0）：平台與停車場畫在山的像素地形上（terrainPixel.ts），平的地面不畫
   const flatPlazas = (s?.plazas ?? []).filter((z) => !z.y);
   // 沙灘與海（S132）：沙灘一條、海岸線往外是水（同媽祖廟水池的 water），沿岸鋪過整個郊區範圍
-  const bc = s?.beach;
-  if (bc && s) {
-    const b = s.bounds;
-    const lat = { x: -bc.out.z, z: bc.out.x };
-    const us = [b.minX, b.maxX].flatMap((x) => [b.minZ, b.maxZ].map((z) => x * lat.x + z * lat.z));
-    const [u0, u1] = [Math.min(...us) - 60, Math.max(...us) + 60];
-    const at = (u: number, d: number): Point => ({ x: lat.x * u + bc.out.x * d, z: lat.z * u + bc.out.z * d });
-    // 海岸線照 shoreAt 彎（每 3 取一點）
-    const us2 = Array.from({ length: Math.ceil((u1 - u0) / 3) + 1 }, (_, i) => Math.min(u1, u0 + i * 3));
-    const coast = us2.map((u) => at(u, shoreAt(bc, u)));
-    fills.push({ poly: [...us2.map((u) => at(u, sandAt(bc, u))), ...coast.slice().reverse()], tile: GROUND_TILE.sand, art: 'sand' });
-    fills.push({ poly: [...coast, at(u1, bc.shore + 120), at(u0, bc.shore + 120)], tile: PLATFORM_TILE, art: 'water' });
+  const coast = s ? coastOf(s) : null;
+  if (coast) {
+    fills.push({ poly: [...coast.sand, ...coast.coast.slice().reverse()], tile: GROUND_TILE.sand, art: 'sand' });
+    fills.push({ poly: coast.sea, tile: PLATFORM_TILE, art: 'water' });
   }
   for (const z of s?.plazas ?? []) {
     const g = SITE_GROUND[z.kind];

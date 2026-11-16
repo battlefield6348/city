@@ -18,7 +18,7 @@ import { boardAt, BOARD_POINT, CABIN, cabinAt, cabinStep, DOOR_PASS, fenceAt, fe
 import { mountainVehicle } from './mountainVehicles';
 import { KR, paintSubRoad } from './subRoadModel';
 import { mountainGround, mountainPaved, mountainSurface } from './mountain';
-import { drawBeach, WATER_Y, type BeachView } from './beachModel';
+import { drawBeach, WATER_Y, type BeachView, type SeaSun } from './beachModel';
 import { BlobShadows, type Blob } from './blobShadows';
 import { flowDir, flowField, navGrid, type NavGrid } from './navGrid';
 import { beachLat, beachWorld, nearLounger, SAND_WIGGLE } from './beach';
@@ -145,6 +145,7 @@ interface Palette {
 const TIME_FADE_SECONDS = 1.5;
 /** 太陽不跟遊戲時間時的位置（原本固定的位置）。 */
 const SUN_REST = new THREE.Vector3(-60, 110, 40);
+const SEA_SUN_REST = new THREE.Vector3(0.35, 0.8, 0.3).normalize(); // 俯瞰時海面反光照的方向（S132 原本寫死在著色器裡的）
 /** 路燈、機場燈在夜色多少時開始亮、多少時全亮（黃昏天還有光時不用亮得太早）。 */
 const lampOn = (n: number) => Math.min(1, Math.max(0, (n - 0.3) / 0.4));
 
@@ -3148,11 +3149,25 @@ export class CityScene {
 
   // 每格：照遊戲時間更新天空、霧、光線與會發光的東西。timeMix 在 0（照調色盤）與 1（照遊戲時間）之間漸變
   private atmKey = -1;
+  private atmSea: { x: number; z: number } | null = null; // 上次算天色時日落朝哪（沙灘的 out）
   private atm = atmosphereAt(0);
   private atmColors = { sky: new THREE.Color(), hemiSky: new THREE.Color(), hemiGround: new THREE.Color(), sun: new THREE.Color() };
   private baseOf: Palette | null = null;
   private baseColors = { sky: new THREE.Color(), hemiSky: new THREE.Color(), hemiGround: new THREE.Color(), sun: new THREE.Color() };
   private paintSky = new THREE.Color(); // 上次畫「被篩掉的建築」時用的天空色
+
+  // 海面反光照的太陽（S138）：遊玩模式照看得到的太陽（真的仰角、日落在海那邊），俯瞰照原本固定的方向；進出遊玩模式跟著 timeMix 漸變
+  private seaSun: SeaSun = { dir: new THREE.Vector3(), color: new THREE.Color(), on: 1 };
+  private seaSunNow(): SeaSun {
+    const mix = this.timeMix;
+    const b = this.atm.bodies.sun;
+    const s = this.seaSun;
+    s.dir.copy(SEA_SUN_REST).lerp(this.tmpSeaSun.set(b.x, b.y, b.z), mix).normalize();
+    s.color.setRGB(1, 0.95, 0.85).lerp(this.atmColors.sun, mix); // 俯瞰的顏色同原本著色器寫死的（baseColors 俯瞰時不會設）
+    s.on = 1 - 0.9 * mix * Math.max(this.weather.rain, this.weather.snow * 0.6);
+    return s;
+  }
+  private tmpSeaSun = new THREE.Vector3();
 
   private updateAtmosphere(dt: number) {
     const target = this.timeTarget;
@@ -3168,15 +3183,18 @@ export class CityScene {
     this.atmosphereLive = mix > 0;
     // 天色每 0.25 遊戲分鐘（0.25 秒）才重算一次，顏色先轉成 Color：每格都算會一直產生字串垃圾
     const key = Math.floor(this.clockMinute() * 4);
-    if (key !== this.atmKey) {
+    // 日落落在海那一邊（S138）：郊區（沙灘）換了也要重算，`?time=` 固定時刻時 key 不會變
+    const sea = this.suburbs?.beach?.out ?? null;
+    if (key !== this.atmKey || sea !== this.atmSea) {
       this.atmKey = key;
+      this.atmSea = sea;
       // 季節與天氣（S85）：日照長短、太陽高度、天空色隨季節；下雨下雪時陰天（天灰、陽光弱）
       const w = this.seasonNow();
       const minute = this.clockMinute();
       // 天氣由遊戲日期決定（gameDay）
       this.weather = weatherAt(w, this.gameDay(), minute);
       const overcast = Math.max(this.weather.rain, this.weather.snow * 0.6);
-      const a = (this.atm = atmosphereAt(key / 4, { ...seasonEnv(w), overcast }));
+      const a = (this.atm = atmosphereAt(key / 4, { ...seasonEnv(w), overcast, sunsetToward: sea }));
       this.atmColors.sky.set(a.sky);
       this.atmColors.hemiSky.set(a.hemi.sky);
       this.atmColors.hemiGround.set(a.hemi.ground);
@@ -13491,7 +13509,7 @@ export class CityScene {
     this.updateVends();
     this.updateLots();
     this.updateMazu();
-    this.beachView?.update(Date.now() / 1000, this.nightness());
+    if (this.beachView) this.beachView.update(Date.now() / 1000, this.nightness(), this.seaSunNow());
     if (this.church) flickerCandles(this.church, performance.now() / 1000);
     if (this.doves.length) this.updateDoves();
     this.gondolaModel?.update(Date.now() / 1000);
@@ -13515,7 +13533,7 @@ export class CityScene {
     this.updateTowerHint();
     this.updateTreeDamage();
     this.weatherFx.update(dt, this.camera, this.weather, this.timeMix);
-    this.skyBodies.update(this.camera, this.clockMinute(), seasonEnv(this.seasonNow()).daylight!, this.atm.night, Math.max(this.weather.rain, this.weather.snow * 0.6), this.timeMix);
+    this.skyBodies.update(this.camera, this.atm.bodies, this.atm.night, Math.max(this.weather.rain, this.weather.snow * 0.6), this.timeMix);
     this.updateFireworks();
     // 整個畫面被別的東西蓋住（S130 公會）：照常模擬（車流主機、多人同步），只是不畫
     if (this.covered) {
@@ -13535,6 +13553,8 @@ export class CityScene {
       this.pixel.shrine.frame(this.nightShown, this.mode === 'walk' ? this.eye : null);
       this.pixel.airport.sync(this.highway?.airport ?? null, this.rail?.opening ?? null);
       this.pixel.airport.frame(this.nightShown, follow);
+      this.pixel.sea.sync(this.suburbs);
+      this.pixel.sea.frame(this.atm.bodies.sun, this.nightShown, this.pixel.center, this.timeMix, Date.now() / 1000);
       this.pixel.sites.sync(this.suburbs?.plazas ?? null);
       this.pixel.sites.frame(this.nightShown, this.mode === 'walk' ? { x: this.eye.x, z: this.eye.z, y: this.pixelHeight(this.eye, this.eye.y - EYE_HEIGHT) } : null, { lamps: this.lampsLit, candles: this.candlesLit, fire: !!this.mazu?.fire.visible, incense: this.incense.length });
       const reveal = this.springReveal;

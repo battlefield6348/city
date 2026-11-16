@@ -154,6 +154,9 @@ const WATER_FRAG = /* glsl */ `
   ${WAVE_GLSL}
   uniform float uNight;
   uniform sampler2D uNormals;
+  uniform vec3 uSunDir; // 看得到的太陽（真的仰角，可以在地平線下；S138）
+  uniform vec3 uSunColor;
+  uniform float uSunOn; // 陰天、雨雪時變弱（0～1）
   // 水面細紋（同 three.js Ocean 範例 Water.js 的 getNoise）：同一張法線貼圖兩種尺度、往兩個方向捲動疊起來。
   // 範例有四層，另外兩層是幾公里大的紋路，這裡的海看不出來；沒有顯示卡（軟體繪圖）每個像素少取兩次貼圖
   vec3 ripples(vec2 uv) {
@@ -188,14 +191,16 @@ const WATER_FRAG = /* glsl */ `
     vec3 n = normalize(vec3(ng.x + rn.x, ng.y, ng.z + rn.z));
     vec3 v = normalize(cameraPosition - vWorld);
     vec3 l = normalize(vec3(0.35, 0.8, 0.3));
-    float day = 1.0 - uNight;
     vec3 shallow = vec3(0.22, 0.60, 0.58);
     vec3 deep = vec3(0.02, 0.16, 0.32);
     vec3 col = mix(shallow, deep, smoothstep(0.0, 18.0, d));
     col *= 0.55 + 0.6 * max(dot(n, l), 0.0);
     float fres = pow(1.0 - max(dot(n, v), 0.0), 3.0);
-    col = mix(col, vec3(0.72, 0.84, 0.95) * mix(1.0, 0.25, uNight), fres * 0.45);
-    col += vec3(1.0, 0.95, 0.85) * pow(max(dot(reflect(-l, n), v), 0.0), 100.0) * 1.6 * day; // 太陽反光（同 Water.js 的 shiny 100）
+    vec3 skyRef = vec3(0.72, 0.84, 0.95) * mix(1.0, 0.25, uNight);
+    #ifdef USE_FOG
+      skyRef = mix(skyRef, fogColor, 0.5); // 斜看反射的天空跟著天色（黃昏偏橘、夜裡暗）
+    #endif
+    col = mix(col, skyRef, fres * 0.45);
     // 浪花：浪峰頂上、碎在邊緣的白沫
     float front = frontAt(ph, edge);
     float foam = smoothstep(0.1, 0.24, vCrest) * (0.7 + 0.3 * sin(u * 0.9 + uTime * 1.3));
@@ -203,6 +208,19 @@ const WATER_FRAG = /* glsl */ `
     foam = max(foam, smoothstep(0.6, 0.0, d - edge) * 0.9);
     col = mix(col, vec3(0.95, 0.97, 0.98) * mix(1.0, 0.35, uNight), clamp(foam, 0.0, 1.0));
     col *= mix(1.0, 0.35, uNight);
+    // 太陽反光（S138）：照真的太陽方向，不套投影子光源的仰角下限——太陽貼近海平面時，水面細紋把反光拉成一條往太陽的光帶。
+    // 高掛時只有一點點高光（同 Water.js 的 shiny 100）；低的時候亮、偏橘金、多一層寬的暈；
+    // 太陽剛落下（地平線下 15° 內）天邊的餘暉照樣在海上留一條暖色的帶子，所以光帶照「地平線上那一點」算
+    vec3 sd = normalize(uSunDir);
+    float low = 1.0 - smoothstep(0.08, 0.5, sd.y); // 1 貼近地平線、0 高掛
+    float above = smoothstep(-0.03, 0.03, sd.y); // 太陽本身還在地平線上
+    float dusk = smoothstep(-0.26, -0.02, sd.y) * (1.0 - smoothstep(0.2, 0.45, sd.y)); // 黃昏、黎明（含剛落下的餘暉）
+    vec3 ls = normalize(vec3(sd.x, max(sd.y, 0.03), sd.z));
+    float c = max(dot(reflect(-ls, n), v), 0.0);
+    vec3 gold = mix(uSunColor, vec3(1.0, 0.55, 0.18), 0.45 + 0.45 * low);
+    float glint = pow(c, 100.0) * mix(0.5, 3.0, low) * above + pow(c, 260.0) * 3.0 * dusk; // 點點閃光
+    float sheen = pow(c, 10.0) * 0.9 * dusk; // 寬的暖色帶
+    col += gold * (glint + sheen) * uSunOn;
     float alpha = max(mix(0.55, 0.95, smoothstep(0.0, 6.0, d)), foam);
     gl_FragColor = vec4(col, alpha);
     #include <colorspace_fragment>
@@ -223,8 +241,15 @@ function waterNormals() {
   return normals;
 }
 
+/** 海面反光照的太陽（S138）：方向是單位向量、真的仰角；`on` 陰天雨雪時變小。 */
+export interface SeaSun {
+  dir: THREE.Vector3;
+  color: THREE.Color;
+  on: number;
+}
+
 export interface BeachView {
-  update(seconds: number, night: number): void;
+  update(seconds: number, night: number, sun: SeaSun): void;
 }
 
 /** 畫沙灘與海，`area` 是地圖範圍（沙灘沿岸鋪滿它再多 200）；回傳每格更新浪的函式。 */
@@ -247,7 +272,10 @@ export function drawBeach(g: THREE.Group, b: Beach, area: Box, night: boolean, t
       uShore: { value: b.shore },
       uPeriod: { value: WAVE_PERIOD },
       uReach: { value: WAVE_REACH },
-      uNormals: { value: waterNormals() }
+      uNormals: { value: waterNormals() },
+      uSunDir: { value: new THREE.Vector3(0.35, 0.8, 0.3).normalize() },
+      uSunColor: { value: new THREE.Color(1, 0.95, 0.85) },
+      uSunOn: { value: 1 }
     }
   ]);
   const waterMat = new THREE.ShaderMaterial({ uniforms, vertexShader: WATER_VERT, fragmentShader: WATER_FRAG, transparent: true, fog: true, depthWrite: false, side: THREE.DoubleSide });
@@ -277,9 +305,12 @@ export function drawBeach(g: THREE.Group, b: Beach, area: Box, night: boolean, t
   }
   drawProps(g, b, night);
   return {
-    update(seconds, n) {
+    update(seconds, n, sun) {
       uniforms.uTime!.value = seconds % 10000;
       uniforms.uNight!.value = n;
+      (uniforms.uSunDir!.value as THREE.Vector3).copy(sun.dir);
+      (uniforms.uSunColor!.value as THREE.Color).copy(sun.color);
+      uniforms.uSunOn!.value = sun.on;
     }
   };
 }
