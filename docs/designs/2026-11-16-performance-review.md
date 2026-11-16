@@ -1,0 +1,91 @@
+# 績效自評與評核（S148、S149）
+
+進度登記在主設計文件 `2026-10-06-iini-city-design.md` 的進度表（S148、S149 兩列），規則照那張表下方的規則。本文件放設計、小任務與測試清單。
+
+## 來源
+
+- 使用者 2026-11-16 口述：最近要做績效考核，成員要有地方寫今年度自評；成員看得到自己歷年的自評、看不到別人的；檢視者不用績效；管理員有介面看大家的自評、評核大家的分數。
+- 模板：「成員績效面談紀錄模板.docx」（成員填第 1 部分）、「績效面談紀錄模板.docx」（完整 1～5 部分）。內容整理在下方「欄位」。
+- OEMI 評分（使用者截圖）：O 傑出／E 超出期望／M 符合期望／I 需改進；M 是正面評價。五個項目（工作成果與目標達成、專業能力、溝通與團隊合作、主動性與問題解決、整體評分）各有自評、主管評分、依據（具體事例）。「成員先填自評，主管面談前填主管評分，面談時一起對照落差。每個評分都要寫依據。」
+
+## 決策（使用者 2026-11-16）
+
+1. 評分用 OEMI，見上。
+2. 主管事前準備（第 2 部分）只有管理員看得到；目標（第 4 部分）、面談後確認（第 5 部分）在面談完成後給成員看；主管評分也在面談完成後給成員看。
+3. 送出後，在主管開始評核前都還能改。
+4. 管理員也要寫自評；管理員之間可以互評（不能評自己）。
+5. 年度預設今年，只能新增今年和明年，不能新增往年（A）。
+6. 已存在的某年度自評，只要主管還沒開始評核就能改，不管現在是哪一年（B：面談常在隔年初）。
+
+## 假設（使用者 2026-11-16 批准）
+
+- 「主管評核前」＝管理員按「開始評核」之前。之後要讓成員再改，由管理員按「退回」。
+- 第 3 部分（面談紀錄）跟第 2 部分一樣只有管理員看得到。
+- 依據分成員一欄、主管一欄；主管的依據跟主管評分一起在面談完成後給成員看。
+- 基本資訊：姓名用帳號名稱；職稱／團隊由成員填；評核期間預設該年度（成員可改）；面談日期由管理員填；主管＝按「開始評核」的管理員。
+- 全部只能網頁登入使用，API token 一律 403（寫進 `docs/api.md`）。
+- 不在根目錄 CLAUDE.md 加「進度以…為準」：主表同時有十幾段 IN_PROGRESS，加了會讓別人的 session 照表停下；改在「目前開發」加一行。
+
+## 狀態
+
+| status | 誰造成 | 成員能改自評 | 成員看得到主管的內容 |
+|---|---|---|---|
+| `draft` | 成員第一次存 | 能 | 否 |
+| `submitted` | 成員按「送出」 | 能 | 否 |
+| `reviewing` | 管理員按「開始評核」（只有 `submitted` 能開始） | 否 | 否 |
+| `done` | 管理員按「完成面談」 | 否 | 目標、確認、主管評分與依據 |
+
+管理員可以「退回」（`reviewing` → `submitted`）、「重開」（`done` → `reviewing`，成員確認紀錄清掉）。成員在 `done` 時可以按「確認內容無誤」（記時間）。
+
+## 欄位
+
+- 自評 `self`：職稱／團隊、評核期間、最有成就感的事、困難與需要的支援、做得好的地方、可以更好的地方、接下來想發展的方向、五項 OEMI 自評與依據
+- 主管準備 `prep`（只有管理員）：具體回饋（類型 做得好／需要改進、事例、影響，多列）、整體評價、核心訊息、不好談的回饋第一句
+- 主管評分 `rating`：五項 OEMI 主管評分與依據（面談完成後成員看得到）
+- 面談紀錄 `interview`（只有管理員）：面談日期、六個階段的筆記、成員提出的問題或意見
+- 目標 `goals`（面談完成後成員看得到）：目標、怎麼算達成、期限、需要的支援（多列）、下次追蹤時間
+- 確認 `confirm`（面談完成後成員看得到）：三個勾選項；成員確認時間（成員按）、主管確認時間（完成面談時記）
+
+## 段落與小任務
+
+### S148 成員績效自評
+
+- **S148-1** 新增 `performance_reviews` 表與成員 API
+  - 檔案：`api/migrations/202611161200_create_performance_reviews.go`、`api/migrations/migrations.go`、`api/internal/review/`（`review.go`、`review_test.go`、`CLAUDE.md`）、`api/internal/server/server.go`、`api/internal/auth/`（匯出只限網頁登入的 middleware）
+  - API：`GET /api/reviews/me`（自己的歷年列表）、`GET /api/reviews/me/:year`、`PUT /api/reviews/me/:year`（新增或修改自評）、`POST /api/reviews/me/:year/submit`
+  - 驗證：先寫 `review_test.go`（測試清單 S148），`cd api && go test ./internal/review/...`；全套 `gofmt -l . && go vet ./... && go test ./...`；curl 打真實 API
+  - commit：`feat: 新增績效自評資料表與成員 API（S148-1）`
+- **S148-2** 新增「我的績效」頁
+  - 檔案：`web/src/api/reviews.ts`、`web/src/reviews/`（`review.ts` 純函式、`review.test.ts`、OEMI 共用元件、`CLAUDE.md`）、`web/src/views/ReviewView.vue`、`web/src/router/index.ts`、`web/src/App.vue`（導覽列，檢視者看不到）
+  - 驗證：`cd web && npm test && npm run build`；playwright 登入成員，填寫、存、送出、切年度看唯讀，截圖到 `.screenshots/`；檢視者看不到入口、直接開網址被導回首頁
+  - commit：`feat: 新增我的績效自評頁（S148-2）`
+
+### S149 管理員績效評核
+
+- **S149-1** 新增管理員評核 API 與成員確認
+  - 檔案：`api/internal/review/`（`admin.go`、測試、`CLAUDE.md`）、`api/internal/server/server.go`、`docs/api.md`
+  - API：`GET /api/reviews/admin?year=`（成員列表與狀態，不含檢視者、已刪除、自己）、`GET /api/reviews/admin/:userId/:year`、`PUT …/manager`（存 prep、rating、interview、goals、confirm）、`POST …/start`、`…/return`、`…/complete`、`…/reopen`；成員 `POST /api/reviews/me/:year/confirm`
+  - 驗證：先寫測試（測試清單 S149），`go test ./internal/review/...`；curl 打真實 API
+  - commit：`feat: 新增管理員績效評核 API（S149-1）`
+- **S149-2** 新增「績效評核」頁與成員看面談結果
+  - 檔案：`web/src/views/ReviewAdminView.vue`、`web/src/api/reviews.ts`、`web/src/reviews/`、`web/src/views/ReviewView.vue`、`web/src/router/index.ts`、`web/src/App.vue`
+  - 驗證：`npm test && npm run build`；playwright 兩位管理員互評、成員送出 → 管理員開始評核 → 成員不能改 → 完成面談 → 成員看到結果、按確認，截圖
+  - commit：`feat: 新增績效評核頁，成員面談後看得到結果（S149-2）`
+
+### 測試清單（使用者 2026-11-16 批准）
+
+S148 `api/internal/review/review_test.go`（測試 DB `iini_test_review`）：
+- 沒登入 401、檢視者 403、API token 403
+- 能新增今年、明年；去年、後年 400
+- 送出後仍可改；`reviewing` 之後改回 409；已存在的往年自評在主管開始評核前可以改
+- OEMI 只收 O/E/M/I 或空白
+- 成員的回應永遠不含主管欄位
+
+S149：
+- 一般成員打管理員 API 403；管理員評自己 403
+- 列表不含檢視者、已刪除、自己
+- 沒送出不能開始評核；退回後成員可以再改
+- 完成面談前成員看不到主管任何內容；完成後看得到目標、確認、主管評分與依據，看不到第 2、3 部分
+- 只有 `done` 能確認；兩位管理員可以互評
+
+前端 `web/src/reviews/review.test.ts`：可新增的年份、能不能編輯的判斷。
