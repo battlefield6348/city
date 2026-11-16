@@ -15,8 +15,10 @@ import ConfirmChecks from '@/reviews/ConfirmChecks.vue';
 import { getAdminReview, listAdminReviews, reviewAction, saveManager, type AdminListItem, type AdminReview, type ManagerInput, type ReviewAction } from '@/api/reviews';
 import { INTERVIEW_STAGES, REVIEW_STATUS_META, adminActions, currentYear, managerForm, normalizeSelf, withoutBlankRows } from '@/reviews/review';
 import { ApiError } from '@/api/client';
+import { useAuthStore } from '@/stores/auth';
 
 const message = useMessage();
+const auth = useAuthStore();
 const cur = currentYear();
 const year = ref(cur);
 const yearSelect = [cur + 1, cur, cur - 1, cur - 2, cur - 3].map(y => ({ label: `${y} 年度`, value: y }));
@@ -69,10 +71,12 @@ const columns: DataTableColumns<AdminListItem> = [
   { title: '送出', key: 'submitted_at', width: 110, render: r => fmtDate(r.submitted_at) },
   { title: '成員確認', key: 'member_confirmed_at', width: 110, render: r => fmtDate(r.member_confirmed_at) }
 ];
+// 還沒寫、草稿都打不開：送出前只顯示狀態（使用者 2026-11-16 決定，API 也擋）
+const canOpen = (r: AdminListItem) => r.status !== null && r.status !== 'draft';
 const rowProps = (r: AdminListItem) => ({
-  class: r.status ? 'ra-row' : 'ra-row ra-row--empty',
+  class: canOpen(r) ? 'ra-row' : 'ra-row ra-row--empty',
   'data-testid': `review-row-${r.user_id}`,
-  onClick: () => { if (r.status) void open(r.user_id); }
+  onClick: () => { if (canOpen(r)) void open(r.user_id); }
 });
 
 // 打開的那一份
@@ -83,7 +87,10 @@ const detailLoading = ref(false);
 const busy = ref(false);
 const drawerOpen = ref(false);
 const dirty = computed(() => !!form.value && JSON.stringify(form.value) !== savedJson.value);
-const editable = computed(() => detail.value?.status === 'reviewing');
+// 開始評核之後只有那位主管能填寫、退回、完成、重開，其他管理員只能看（使用者 2026-11-16 決定，API 也擋）
+const isOwner = computed(() => !!detail.value && detail.value.reviewer_id === auth.user?.id);
+const editable = computed(() => detail.value?.status === 'reviewing' && isOwner.value);
+const actions = computed(() => adminActions(detail.value?.status ?? null).filter(a => a.action === 'start' || isOwner.value));
 const self = computed(() => normalizeSelf(detail.value?.self, detail.value?.year ?? year.value));
 
 function apply(r: AdminReview) {
@@ -187,7 +194,7 @@ function removeFeedback(i: number) {
     </page-heading>
     <n-alert v-if="error" type="error" :show-icon="false">{{ error }}</n-alert>
     <n-data-table v-else :columns="columns" :data="items" :loading="loading" :row-props="rowProps" :row-key="(r: AdminListItem) => r.user_id" size="small" />
-    <p class="ra-muted ra-note">點有寫自評的人打開評核。自己的那份由其他管理員評核，不會出現在這裡。</p>
+    <p class="ra-muted ra-note">點已送出的人打開評核（草稿送出前看不到內容）。自己的那份由其他管理員評核，不會出現在這裡。</p>
 
     <n-drawer :show="drawerOpen" :width="1080" placement="right" :mask-closable="true" @update:show="(v: boolean) => { if (!v) closeDrawer(); }">
       <n-drawer-content :native-scrollbar="false" closable>
@@ -199,7 +206,7 @@ function removeFeedback(i: number) {
             <span class="ra-actions">
               <n-button v-if="editable" size="small" :loading="busy" :disabled="!dirty" data-testid="review-admin-save" @click="onSave">儲存</n-button>
               <n-button
-                v-for="a in adminActions(detail?.status ?? null)"
+                v-for="a in actions"
                 :key="a.action"
                 size="small"
                 :type="a.action === 'start' || a.action === 'complete' ? 'primary' : 'default'"
@@ -213,7 +220,7 @@ function removeFeedback(i: number) {
         <n-spin :show="detailLoading">
           <template v-if="detail && form">
             <n-alert v-if="detail.status === 'submitted'" type="info" :show-icon="false" class="ra-alert">按「開始評核」後才能填寫；開始後成員的自評會鎖住。</n-alert>
-            <n-alert v-else-if="detail.status === 'draft'" type="default" :show-icon="false" class="ra-alert">成員還沒送出，等送出後才能開始評核。</n-alert>
+            <n-alert v-else-if="!isOwner" type="warning" :show-icon="false" class="ra-alert" data-testid="review-admin-readonly">由 {{ detail.reviewer_name ?? '其他管理員' }} 評核，只有這位主管能填寫、退回、完成或重開；你只能查看。</n-alert>
             <n-alert v-else-if="detail.status === 'done'" type="success" :show-icon="false" class="ra-alert">面談已完成，成員看得到主管評分、目標與確認。要修改請按「重開」。</n-alert>
 
             <self-form :self="self" :name="detail.name" readonly />

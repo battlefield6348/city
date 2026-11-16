@@ -42,7 +42,7 @@ export interface AdminListItem {
 export interface AdminReview {
   user_id: number; name: string; year: number; status: ReviewStatus; self: Partial<ReviewSelf>;
   prep: Partial<Prep>; rating: Partial<Ratings>; interview: Partial<Interview>; goals: Partial<Goals>; confirm: Partial<Confirm>;
-  reviewer_name: string | null; submitted_at: string | null; review_started_at: string | null;
+  reviewer_id: number | null; reviewer_name: string | null; submitted_at: string | null; review_started_at: string | null;
   completed_at: string | null; member_confirmed_at: string | null; updated_at: string;
 }
 export interface ManagerInput { prep: Prep; rating: Ratings; interview: Interview; goals: Goals; confirm: Confirm }

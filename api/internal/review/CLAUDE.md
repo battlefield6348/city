@@ -8,15 +8,15 @@
   - `GET /me`：自己的歷年列表（新到舊）；`GET /me/:year`：沒寫過回 404
   - `PUT /me/:year`：`{"self": {...}}` 新增或修改。新增只能今年、明年（`CurrentYear()` 用台灣時間），否則 400；已存在的不論哪一年，`draft`／`submitted` 都能改，`reviewing`／`done` 回 409
   - `POST /me/:year/submit`：`draft`／`submitted` → `submitted`（記 `submitted_at`），之後一樣能改
-  - `POST /me/:year/confirm`（S149）：模板第 5 部分「成員回覆確認內容無誤」，只有 `done` 能按（否則 409），記 `member_confirmed_at`
+  - `POST /me/:year/confirm`（S149）：模板第 5 部分「成員回覆確認內容無誤」，只有 `done` 能按（否則 409），記 `member_confirmed_at`，同時把 `confirm.replied` 勾上（使用者 2026-11-16 決定）
   - 成員的回應：`prep`（主管準備）、`interview`（面談紀錄）永遠不給；`rating`、`goals`、`confirm`、`completed_at`、`member_confirmed_at`、`reviewer_name` 只在 `done` 時給（`toMember`，使用者 2026-11-16 決定）
   - OEMI 評分只收 `O`、`E`、`M`、`I` 或空字串；每個文字欄位最多 `MaxText`（5000）字
 - `admin.go`（S149）：`RegisterAdmin(g, db)` 掛在 `/api/reviews/admin`，`server.go` 外層掛 `auth.Middleware` + `auth.RequireAdmin`（API token 一律 403）
-  - `GET ""?year=`：某年度（預設今年）大家的狀態 `{year, items}`；列成員與管理員，不含檢視者、已移除、自己，停用的只在那一年有寫過才列；`status` 是 null＝還沒寫；`self_overall`／`manager_overall` 是整體評分
-  - `/:userId/:year` 群組先過 `target`：**不能評自己**（403，連讀都不行，管理員之間互評）；`GET` 整份（含 prep、interview）、`PUT /manager` 存 `prep`／`rating`／`interview`／`goals`／`confirm`（只有 `reviewing` 能存，否則 409）
-  - 狀態轉換 `transition`（同一句 SQL 判斷原狀態；`saveManager` 和它共用 `respondUpdated`：沒改到列時這份還在就 409、不在就 404）：`start` submitted→reviewing（記 `reviewer_id`、`review_started_at`）、`return` reviewing→submitted、`complete` reviewing→done（記 `completed_at`）、`reopen` done→reviewing（清 `completed_at`、`member_confirmed_at`）
+  - `GET ""?year=`：某年度（預設今年）大家的狀態 `{year, items}`；列成員與管理員，不含檢視者、已移除、自己，停用的只在那一年有寫過才列；`status` 是 null＝還沒寫；`self_overall`／`manager_overall` 是整體評分（草稿的 `self_overall` 一律空字串）
+  - `/:userId/:year` 群組先過 `target`：**不能評自己**（403，連讀都不行，管理員之間互評）；`GET` 整份（含 prep、interview、`reviewer_id`；**草稿回 403**，送出前只給看狀態，使用者 2026-11-16 決定）、`PUT /manager` 存 `prep`／`rating`／`interview`／`goals`／`confirm`（只有 `reviewing` 而且是開始評核的那位主管能存）
+  - 狀態轉換 `transition`（同一句 SQL 判斷原狀態；`saveManager` 和它共用 `respondUpdated`：沒改到列時這份還在就 409、不在就 404）：`start` submitted→reviewing（記 `reviewer_id`、`review_started_at`）、`return` reviewing→submitted、`complete` reviewing→done（記 `completed_at`）、`reopen` done→reviewing（清 `completed_at`、`member_confirmed_at`，`confirm.replied` 取消勾選）。**`start` 之外的轉換與存檔只有 `reviewer_id` 本人能做**（SQL 加 `reviewer_id = @me`；`respondUpdated` 的 `ownerState`：狀態對但人不對回 403、狀態不對回 409），其他管理員只能看；退回後任何管理員都能重新 `start`、主管換成他（使用者 2026-11-16 決定）
   - 欄位型別 `Prep`（回饋最多 20 筆，`kind` 只能 `good`／`improve`）、`Interview`、`Goals`（最多 20 筆）、`Confirm`（三個勾選）；文字一樣每欄最多 5000 字
-- `admin_test.go`：只給管理員（成員 403、管理員 token 403、沒登入 401）、不能評自己、列表不含檢視者／已刪除／自己、狀態流程（沒送出不能開始、退回後成員可改、評核中才能存主管欄位、完成後不能存、重開清確認）、成員在完成前看不到主管內容、完成後看得到評分／目標／確認但永遠看不到 prep／interview、只有 done 能確認、兩位管理員互評
+- `admin_test.go`：只給管理員（成員 403、管理員 token 403、沒登入 401）、不能評自己、列表不含檢視者／已刪除／自己、狀態流程（沒送出不能開始、退回後成員可改、評核中才能存主管欄位、完成後不能存、重開清確認）、成員在完成前看不到主管內容、完成後看得到評分／目標／確認但永遠看不到 prep／interview、只有 done 能確認（確認時 replied 自動勾上、主管其他勾選保留，重開時取消）、兩位管理員互評、草稿 403 且列表不給評分、`TestOnlyReviewerEdits`（非主管只能看：存檔／退回／完成／重開 403，狀態不對仍 409；退回後別人能重新開始）
 - `review_test.go`（測試 DB `iini_test_review`）：權限（401、檢視者 403、可寫 API token 403）、年份範圍、送出後可改、評核中 409、往年未評核可改、OEMI 驗證、字數上限、回應不含主管欄位、只拿得到自己的
 
 ## 慣例與約束

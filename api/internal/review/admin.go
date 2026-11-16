@@ -112,9 +112,11 @@ func RegisterAdmin(g *gin.RouterGroup, db *gorm.DB) {
 	one.PUT("/manager", saveManager(db))
 	// 狀態轉換：誰可以從哪個狀態到哪個狀態，見設計文件「狀態」
 	one.POST("/start", transition(db, "submitted", "reviewing", "reviewer_id = @me, review_started_at = now()", "成員送出自評後才能開始評核"))
+	// 開始評核之後只有那位主管能退回、完成、重開與填寫，其他管理員只能看（使用者 2026-11-16 決定）
 	one.POST("/return", transition(db, "reviewing", "submitted", "", "評核中才能退回"))
 	one.POST("/complete", transition(db, "reviewing", "done", "completed_at = now()", "評核中才能完成面談"))
-	one.POST("/reopen", transition(db, "done", "reviewing", "completed_at = NULL, member_confirmed_at = NULL", "面談完成後才能重開"))
+	// 重開會清掉成員的確認，連同「成員回覆確認內容無誤」那格一起取消勾選
+	one.POST("/reopen", transition(db, "done", "reviewing", `completed_at = NULL, member_confirmed_at = NULL, confirm = jsonb_set(confirm, '{replied}', 'false')`, "面談完成後才能重開"))
 }
 
 // target 解析網址上的成員與年度；不能評自己（管理員互評，自己那份由別的管理員評）。
@@ -171,7 +173,7 @@ func listAll(db *gorm.DB) gin.HandlerFunc {
 		}
 		items := []listItem{}
 		err := db.Raw(`SELECT u.id AS user_id, u.display_name AS name, u.role, u.active, r.status,
-  COALESCE(r.self->'ratings'->'overall'->>'grade', '') AS self_overall,
+  CASE WHEN r.status = 'draft' THEN '' ELSE COALESCE(r.self->'ratings'->'overall'->>'grade', '') END AS self_overall,
   COALESCE(r.rating->'overall'->>'grade', '') AS manager_overall,
   m.display_name AS reviewer_name, r.submitted_at, r.completed_at, r.member_confirmed_at
 FROM users u
@@ -199,6 +201,7 @@ type adminView struct {
 	Interview         json.RawMessage `json:"interview"`
 	Goals             json.RawMessage `json:"goals"`
 	Confirm           json.RawMessage `json:"confirm"`
+	ReviewerID        *int64          `json:"reviewer_id"`
 	ReviewerName      *string         `json:"reviewer_name"`
 	SubmittedAt       *time.Time      `json:"submitted_at"`
 	ReviewStartedAt   *time.Time      `json:"review_started_at"`
@@ -211,7 +214,7 @@ func findOne(db *gorm.DB, c *gin.Context) (adminView, bool) {
 	uid, year := targetOf(c)
 	var rows []adminView
 	err := db.Raw(`SELECT r.user_id, u.display_name AS name, r.year, r.status, r.self, r.prep, r.rating, r.interview, r.goals, r.confirm,
-  m.display_name AS reviewer_name, r.submitted_at, r.review_started_at, r.completed_at, r.member_confirmed_at, r.updated_at
+  r.reviewer_id, m.display_name AS reviewer_name, r.submitted_at, r.review_started_at, r.completed_at, r.member_confirmed_at, r.updated_at
 FROM performance_reviews r JOIN users u ON u.id = r.user_id LEFT JOIN users m ON m.id = r.reviewer_id
 WHERE r.user_id = ? AND r.year = ?`, uid, year).Scan(&rows).Error
 	if err != nil {
@@ -225,11 +228,18 @@ WHERE r.user_id = ? AND r.year = ?`, uid, year).Scan(&rows).Error
 	return rows[0], true
 }
 
+// getOne 回整份；成員還沒送出的草稿不給看（使用者 2026-11-16 決定：送出前只顯示「草稿」狀態）。
 func getOne(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if v, ok := findOne(db, c); ok {
-			c.JSON(http.StatusOK, v)
+		v, ok := findOne(db, c)
+		if !ok {
+			return
 		}
+		if v.Status == "draft" {
+			abort(c, http.StatusForbidden, "成員還沒送出自評，送出前看不到內容")
+			return
+		}
+		c.JSON(http.StatusOK, v)
 	}
 }
 
@@ -262,20 +272,25 @@ func saveManager(db *gorm.DB) gin.HandlerFunc {
 		enc := func(v any) string { b, _ := json.Marshal(v); return string(b) }
 		uid, year := targetOf(c)
 		res := db.Exec(`UPDATE performance_reviews SET prep = ?, rating = ?, interview = ?, goals = ?, confirm = ?, updated_at = now()
-WHERE user_id = ? AND year = ? AND status = 'reviewing'`,
-			enc(req.Prep), enc(req.Rating), enc(req.Interview), enc(req.Goals), enc(req.Confirm), uid, year)
-		respondUpdated(db, c, res, "儲存失敗", "評核中才能填寫；面談已完成的要先重開")
+WHERE user_id = ? AND year = ? AND status = 'reviewing' AND reviewer_id = ?`,
+			enc(req.Prep), enc(req.Rating), enc(req.Interview), enc(req.Goals), enc(req.Confirm), uid, year, user.Current(c).ID)
+		respondUpdated(db, c, res, "儲存失敗", "評核中才能填寫；面談已完成的要先重開", "reviewing")
 	}
 }
 
-// respondUpdated 回應附條件的 UPDATE：沒改到列時，這份存在就是狀態不符（409），不存在由 findOne 回 404；改到了回整份。
-func respondUpdated(db *gorm.DB, c *gin.Context, res *gorm.DB, failMsg, conflict string) {
+// respondUpdated 回應附條件的 UPDATE：沒改到列時，不存在由 findOne 回 404；ownerState 非空、狀態等於它、但不是開始評核的主管回 403；其他是狀態不符（409）；改到了回整份。
+func respondUpdated(db *gorm.DB, c *gin.Context, res *gorm.DB, failMsg, conflict, ownerState string) {
 	if res.Error != nil {
 		abort(c, http.StatusInternalServerError, failMsg)
 		return
 	}
 	if res.RowsAffected == 0 {
-		if _, ok := findOne(db, c); ok {
+		if v, ok := findOne(db, c); ok {
+			// 狀態對但不是開始評核的主管回 403；狀態不對回 409
+			if ownerState != "" && v.Status == ownerState && (v.ReviewerID == nil || *v.ReviewerID != user.Current(c).ID) {
+				abort(c, http.StatusForbidden, "只有開始評核的主管能修改，其他管理員只能查看")
+				return
+			}
 			abort(c, http.StatusConflict, conflict)
 		}
 		return
@@ -292,9 +307,15 @@ func transition(db *gorm.DB, from, to, set, conflict string) gin.HandlerFunc {
 		sql += `, ` + set
 	}
 	sql += ` WHERE user_id = @uid AND year = @year AND status = @from`
+	// 開始評核（from submitted）誰都能按；之後的轉換只有那位主管
+	ownerState := ""
+	if from != "submitted" {
+		ownerState = from
+		sql += ` AND reviewer_id = @me`
+	}
 	return func(c *gin.Context) {
 		uid, year := targetOf(c)
 		res := db.Exec(sql, map[string]any{"to": to, "from": from, "uid": uid, "year": year, "me": user.Current(c).ID})
-		respondUpdated(db, c, res, "更新失敗", conflict)
+		respondUpdated(db, c, res, "更新失敗", conflict, ownerState)
 	}
 }

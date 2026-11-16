@@ -285,7 +285,9 @@ func confirmMine(db *gorm.DB) gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		res := db.Exec(`UPDATE performance_reviews SET member_confirmed_at = now(), updated_at = now() WHERE id = ? AND status = 'done'`, r.ID)
+		// 連同主管那格「成員回覆確認內容無誤」一起勾上（使用者 2026-11-16 決定）
+		res := db.Exec(`UPDATE performance_reviews SET member_confirmed_at = now(), confirm = jsonb_set(confirm, '{replied}', 'true'), updated_at = now()
+WHERE id = ? AND status = 'done'`, r.ID)
 		if res.Error != nil {
 			abort(c, http.StatusInternalServerError, "確認失敗")
 			return

@@ -100,14 +100,20 @@ func TestAdminList(t *testing.T) {
 	if res.Year != a.year {
 		t.Fatalf("年度應是 %d，實際 %d", a.year, res.Year)
 	}
+	// boss2 只存了草稿：列表只顯示狀態，不給評分（使用者決定 1）
+	draft := selfBody("M")
+	draft["self"].(map[string]any)["ratings"] = map[string]any{"overall": map[string]any{"grade": "O", "evidence": "x"}}
+	a.e.Do("PUT", path(a.year), a.boss2, draft)
+	testutil.Decode(t, a.e.Do("GET", fmt.Sprintf("/api/reviews/admin?year=%d", a.year), a.boss, nil), &res)
+	list = res.Items
 	ids := map[int64]bool{}
 	for _, m := range list {
 		ids[m.UserID] = true
 		if m.UserID == a.annID && (m.Status == nil || *m.Status != "submitted" || m.SelfOverall != "M") {
 			t.Fatalf("ann 應是 submitted，實際 %+v", m)
 		}
-		if m.UserID == a.boss2ID && m.Status != nil {
-			t.Fatalf("boss2 還沒寫，status 應是 null，實際 %v", *m.Status)
+		if m.UserID == a.boss2ID && (m.Status == nil || *m.Status != "draft" || m.SelfOverall != "") {
+			t.Fatalf("boss2 是草稿，應只顯示狀態、不給評分，實際 %+v", m)
 		}
 	}
 	if !ids[a.annID] || !ids[a.boss2ID] || ids[a.bossID] || ids[a.viewerID] || ids[deleted] {
@@ -124,6 +130,10 @@ func TestAdminFlow(t *testing.T) {
 	a.expect(t, "POST", ann+"/start", a.boss, nil, http.StatusNotFound)
 	a.e.Do("PUT", path(a.year), a.ann, selfBody("M"))
 	a.expect(t, "POST", ann+"/start", a.boss, nil, http.StatusConflict)
+	// 草稿送出前管理員看不到內容（使用者決定 1）
+	if body := a.expect(t, "GET", ann, a.boss, nil, http.StatusForbidden); strings.Contains(body, "準時上線") {
+		t.Fatalf("草稿內容不應出現：%s", body)
+	}
 	// 還沒開始評核不能填主管欄位
 	a.e.Do("POST", path(a.year)+"/submit", a.ann, nil)
 	a.expect(t, "PUT", ann+"/manager", a.boss, managerBody("s"), http.StatusConflict)
@@ -173,12 +183,18 @@ func TestAdminFlow(t *testing.T) {
 		t.Fatalf("列表也不應有主管準備與面談紀錄：%s", list)
 	}
 	confirmed := a.expect(t, "POST", path(a.year)+"/confirm", a.ann, nil, http.StatusOK)
-	if !strings.Contains(confirmed, "member_confirmed_at") {
-		t.Fatalf("確認後應有時間：%s", confirmed)
+	if !strings.Contains(confirmed, "member_confirmed_at") || !strings.Contains(confirmed, `"replied":true`) {
+		t.Fatalf("確認後應有時間，並自動勾上「成員回覆確認內容無誤」：%s", confirmed)
+	}
+	// 主管原本勾的其他項目保留
+	if full := a.expect(t, "GET", ann, a.boss, nil, http.StatusOK); !strings.Contains(full, `"calendar":true`) || !strings.Contains(full, `"replied":true`) {
+		t.Fatalf("管理員那邊也應看到 replied 勾上、calendar 保留：%s", full)
 	}
 
-	// 重開：回到評核中、成員確認清掉，成員又看不到
-	a.expect(t, "POST", ann+"/reopen", a.boss, nil, http.StatusOK)
+	// 重開：回到評核中、成員確認清掉（replied 也取消），成員又看不到
+	if reopened := a.expect(t, "POST", ann+"/reopen", a.boss, nil, http.StatusOK); !strings.Contains(reopened, `"replied":false`) {
+		t.Fatalf("重開後 replied 應取消勾選：%s", reopened)
+	}
 	mine = a.expect(t, "GET", path(a.year), a.ann, nil, http.StatusOK)
 	if strings.Contains(mine, "SECRET") || strings.Contains(mine, "member_confirmed_at") {
 		t.Fatalf("重開後成員不應看到主管內容與確認：%s", mine)
@@ -199,4 +215,32 @@ func TestAdminsReviewEachOther(t *testing.T) {
 	a.expect(t, "POST", b2+"/complete", a.boss, nil, http.StatusOK)
 	// boss2 自己那份的主管準備，在自己的管理員頁也看不到（不能評自己）
 	a.expect(t, "GET", b2, a.boss2, nil, http.StatusForbidden)
+}
+
+// 開始評核之後只有那位主管能填寫、退回、完成、重開，其他管理員只能看（使用者決定 2）
+func TestOnlyReviewerEdits(t *testing.T) {
+	a := setupAdmin(t)
+	a.e.Do("PUT", path(a.year), a.ann, selfBody("M"))
+	a.e.Do("POST", path(a.year)+"/submit", a.ann, nil)
+	ann := adminPath(a.annID, a.year, "")
+	a.expect(t, "POST", ann+"/start", a.boss, nil, http.StatusOK)
+
+	a.expect(t, "GET", ann, a.boss2, nil, http.StatusOK)
+	a.expect(t, "PUT", ann+"/manager", a.boss2, managerBody("s"), http.StatusForbidden)
+	a.expect(t, "POST", ann+"/return", a.boss2, nil, http.StatusForbidden)
+	a.expect(t, "POST", ann+"/complete", a.boss2, nil, http.StatusForbidden)
+	// 狀態不對時照樣回 409，不是 403
+	a.expect(t, "POST", ann+"/reopen", a.boss2, nil, http.StatusConflict)
+
+	a.expect(t, "PUT", ann+"/manager", a.boss, managerBody("s"), http.StatusOK)
+	a.expect(t, "POST", ann+"/complete", a.boss, nil, http.StatusOK)
+	a.expect(t, "POST", ann+"/reopen", a.boss2, nil, http.StatusForbidden)
+	a.expect(t, "POST", ann+"/reopen", a.boss, nil, http.StatusOK)
+	// 退回後別的管理員可以重新開始評核，主管換成他
+	a.expect(t, "POST", ann+"/return", a.boss, nil, http.StatusOK)
+	if body := a.expect(t, "POST", ann+"/start", a.boss2, nil, http.StatusOK); !strings.Contains(body, `"reviewer_name":"boss2"`) {
+		t.Fatalf("重新開始後主管應是 boss2：%s", body)
+	}
+	a.expect(t, "PUT", ann+"/manager", a.boss2, managerBody("s"), http.StatusOK)
+	a.expect(t, "PUT", ann+"/manager", a.boss, managerBody("s"), http.StatusForbidden)
 }
