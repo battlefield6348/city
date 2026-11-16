@@ -21,6 +21,7 @@
 9. 成員按「確認內容無誤」時，自動勾上第 5 部分「成員回覆確認內容無誤」；重開時一起取消（S149 審查後決定）。
 10. S150 改成考核表（使用者 2026-11-16 看過畫面後要求，參考 Excel 考核表）：工作績效一項一列、每列後面 OEMI 自評，按「＋ 新增項目」加列；核心職能（專業能力、溝通與團隊合作、主動性與問題解決）固定三列，加整體評分；主管每列填主管評核與「主管意見」（取代原本每項的依據）；困難、做得好、可以更好、發展方向改成不評分的條列（每點一行、按 ＋ 加一點）。原本的「工作成果與目標達成」一項由工作績效各列取代。
 11. 退回時清掉逐列的主管評核與意見（退回後成員可能增刪、調換工作績效，逐列評核照順序對應會對錯列）；核心職能、整體與第 2～5 部分保留。S148 舊格式資料不轉換（使用者 2026-11-16：還沒有人填）（S150 審查後決定）。
+12. S151 附件（使用者 2026-11-16）：「一、工作績效」與「三、困難、自評與發展方向」各一個附件區（不是逐列），可上傳圖片或檔案；權限照自評規則：本人與評核的管理員看得到（管理員看不到自己的、草稿送出前看不到），`draft`／`submitted` 時成員能上傳、刪除，主管開始評核後鎖住。我的績效的「等級定義」預設展開。
 
 ## 假設（使用者 2026-11-16 批准）
 
@@ -83,6 +84,14 @@
   - 檔案：`api/internal/review/review.go`（`Self.Items`、`WorkItem`、`Ratings.Items`、條列改 `[]string`、最多 20 項）與測試；`web/src/api/reviews.ts`；`web/src/reviews/`（`ScoreSheet.vue` 取代 `RatingTable.vue`、`BulletList.vue`、`SelfBasics.vue`／`SelfNotes.vue` 取代 `SelfForm.vue`、`review.ts` 的 `CORE_ITEMS`／`NOTE_LISTS`／`withoutBlankSelf`／舊格式相容）；兩個頁面；`architecture.test.ts`
   - 驗證：`go test ./internal/review/`、`npm test && npm run build`、playwright 成員新增兩列與條列、送出後重新整理內容還在、空白列不存；管理員逐列評核與主管意見；面談完成後成員看得到
   - commit：`feat: 績效自評改成考核表，工作績效條列、逐列自評與主管意見（S150-1）`
+
+### S151 績效附件與等級定義展開
+
+- **S151-1** 績效附件與等級定義預設展開
+  - 檔案：`api/migrations/202611171200_create_performance_review_attachments.go`、`api/migrations/migrations.go`、`api/internal/attachment/attachment.go`（匯出上傳、下載共用的部分）、`api/internal/review/`（`attachments.go`、測試、`CLAUDE.md`）、`api/internal/server/server.go`；`web/src/api/reviews.ts`、`web/src/issues/attachments.ts`（下載、開 PDF 改吃路徑）、`web/src/reviews/ReviewAttachments.vue`、`SelfNotes.vue`、兩個頁面；`docs/api.md`
+  - API：成員 `GET/POST /api/reviews/me/:year/attachments`（POST multipart `file`＋`section`＝`work`／`notes`）、`GET/DELETE /api/reviews/me/:year/attachments/:id`；管理員 `GET /api/reviews/admin/:userId/:year/attachments`、`GET …/attachments/:id`
+  - 驗證：先寫測試（別人拿不到、管理員看不到自己與草稿、評核中鎖住、section 只收兩種），`go test ./internal/review/`；`npm test && npm run build`；playwright 成員上傳圖片與 PDF、重新整理還在、刪除；管理員看得到、不能刪
+  - commit：`feat: 績效自評可上傳附件，等級定義預設展開（S151-1）`
 
 ### 測試清單（使用者 2026-11-16 批准）
 

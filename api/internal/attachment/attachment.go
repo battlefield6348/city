@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"mime"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -51,9 +52,15 @@ type Attachment struct {
 
 func (a *Attachment) fill() *Attachment {
 	a.URL = "/api/attachments/" + strconv.FormatInt(a.ID, 10)
-	a.Previewable = slices.Contains(previewable, a.ContentType)
+	a.Previewable = IsPreviewable(a.ContentType)
 	return a
 }
+
+// IsPreviewable 回傳這個類型能不能在頁面上直接顯示（png、jpeg、gif、webp）。績效附件（S151）也用。
+func IsPreviewable(contentType string) bool { return slices.Contains(previewable, contentType) }
+
+// ValidKey 檢查 storage_key 是 newKey 產生的格式，讀檔前用，DB 被直接寫入時也不會讀到目錄外。
+func ValidKey(key string) bool { return storageKeyPattern.MatchString(key) }
 
 func abort(c *gin.Context, code int, msg string) {
 	c.AbortWithStatusJSON(code, gin.H{"error": msg})
@@ -123,8 +130,8 @@ func newKey() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// upload 收 multipart 的 file 欄位；超過 MaxSize 回 413。
-func (h *handler) upload(c *gin.Context) {
+// ReadUpload 讀 multipart 的 file 欄位；超過 MaxSize 回 413、沒有檔案回 400（已回應時 ok 是 false）。績效附件（S151）也用。
+func ReadUpload(c *gin.Context) (*multipart.FileHeader, bool) {
 	// 多留 1MB 給 multipart 的邊界與標頭
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, MaxSize+1<<20)
 	fh, err := c.FormFile("file")
@@ -132,12 +139,21 @@ func (h *handler) upload(c *gin.Context) {
 	switch {
 	case errors.As(err, &tooLarge):
 		abort(c, http.StatusRequestEntityTooLarge, "檔案太大，上限 20MB")
-		return
+		return nil, false
 	case err != nil:
 		abort(c, http.StatusBadRequest, "請選擇要上傳的檔案")
-		return
+		return nil, false
 	case fh.Size > MaxSize:
 		abort(c, http.StatusRequestEntityTooLarge, "檔案太大，上限 20MB")
+		return nil, false
+	}
+	return fh, true
+}
+
+// upload 收 multipart 的 file 欄位；超過 MaxSize 回 413。
+func (h *handler) upload(c *gin.Context) {
+	fh, ok := ReadUpload(c)
+	if !ok {
 		return
 	}
 	i, ok := h.findIssue(c)
@@ -226,7 +242,7 @@ func (h *handler) load(c *gin.Context) (*Attachment, bool) {
 		abort(c, http.StatusInternalServerError, "讀取附件失敗")
 		return nil, false
 	}
-	if !storageKeyPattern.MatchString(a.StorageKey) {
+	if !ValidKey(a.StorageKey) {
 		log.Printf("attachment: storage_key 格式不對 id=%d", a.ID)
 		abort(c, http.StatusNotFound, "附件檔案不存在")
 		return nil, false
@@ -240,23 +256,29 @@ func (h *handler) download(c *gin.Context) {
 	if !ok {
 		return
 	}
-	f, err := os.Open(filepath.Join(h.dir, a.StorageKey))
+	Serve(c, h.dir, a.StorageKey, a.Filename, a.ContentType, a.CreatedAt)
+}
+
+// Serve 送出 dir 底下的 key 檔案：一律以附件下載並禁止瀏覽器猜類型，只有可預覽的圖片加 ?inline=1 才 inline。
+// key 要先用 ValidKey 檢查過。績效附件（S151）也用。
+func Serve(c *gin.Context, dir, key, filename, contentType string, modtime time.Time) {
+	f, err := os.Open(filepath.Join(dir, key))
 	if err != nil {
-		log.Printf("attachment: 開檔失敗 %d: %v", a.ID, err)
+		log.Printf("attachment: 開檔失敗 %s: %v", key, err)
 		abort(c, http.StatusNotFound, "附件檔案不存在")
 		return
 	}
 	defer f.Close()
 
 	disposition := "attachment"
-	if c.Query("inline") == "1" && slices.Contains(previewable, a.ContentType) {
+	if c.Query("inline") == "1" && IsPreviewable(contentType) {
 		disposition = "inline"
 	}
-	c.Header("Content-Type", a.ContentType)
-	c.Header("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": a.Filename}))
+	c.Header("Content-Type", contentType)
+	c.Header("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": filename}))
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Header("Content-Security-Policy", "default-src 'none'; sandbox")
-	http.ServeContent(c.Writer, c.Request, "", a.CreatedAt, f)
+	http.ServeContent(c.Writer, c.Request, "", modtime, f)
 }
 
 // remove 上傳者或 admin 能刪；DB 與檔案都刪掉（使用者決定，不能救回）。

@@ -105,11 +105,15 @@ func checkTexts(ts ...string) error {
 }
 
 // RegisterAdmin 掛上管理員評核 API；g 要先掛好 auth.Middleware 與 auth.RequireAdmin（API token 一律 403）。
-func RegisterAdmin(g *gin.RouterGroup, db *gorm.DB) {
+// dir 是附件存檔目錄；管理員只能看成員的附件（S151），不能上傳或刪除。
+func RegisterAdmin(g *gin.RouterGroup, db *gorm.DB, dir string) {
 	g.GET("", listAll(db))
 	one := g.Group("/:userId/:year", target)
 	one.GET("", getOne(db))
 	one.PUT("/manager", saveManager(db))
+	f := files{db: db, dir: dir}
+	one.GET("/attachments", f.listOthers)
+	one.GET("/attachments/:id", f.serveOthers)
 	// 狀態轉換：誰可以從哪個狀態到哪個狀態，見設計文件「狀態」
 	one.POST("/start", transition(db, "submitted", "reviewing", "reviewer_id = @me, review_started_at = now()", "成員送出自評後才能開始評核"))
 	// 開始評核之後只有那位主管能退回、完成、重開與填寫，其他管理員只能看（使用者 2026-11-16 決定）

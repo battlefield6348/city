@@ -11,8 +11,9 @@ import SelfBasics from '@/reviews/SelfBasics.vue';
 import SelfNotes from '@/reviews/SelfNotes.vue';
 import GoalsTable from '@/reviews/GoalsTable.vue';
 import ConfirmChecks from '@/reviews/ConfirmChecks.vue';
+import ReviewAttachments from '@/reviews/ReviewAttachments.vue';
 import { ApiError } from '@/api/client';
-import { confirmMyReview, getMyReview, listMyReviews, saveMyReview, submitMyReview, type MyReview, type ReviewSelf } from '@/api/reviews';
+import { confirmMyReview, getMyReview, listMyReviews, myReviewBase, saveMyReview, submitMyReview, type MyReview, type ReviewSelf } from '@/api/reviews';
 import { REVIEW_STATUS_META, canEditSelf, currentYear, normalizeConfirm, normalizeGoals, filledItems, normalizeRatings, normalizeSelf, withoutBlankSelf, yearOptions } from '@/reviews/review';
 import { useAuthStore } from '@/stores/auth';
 
@@ -33,6 +34,8 @@ const error = ref('');
 const dirty = computed(() => JSON.stringify(form.value) !== savedJson.value);
 const status = computed(() => review.value?.status ?? null);
 const editable = computed(() => canEditSelf(status.value, year.value, cur));
+// 附件 API 前綴（S151）；這一年還沒存過是 null，第一次上傳時先存草稿（save）
+const filesBase = computed(() => (review.value ? myReviewBase(review.value.year) : null));
 const yearSelect = computed(() => yearOptions(years.value, cur).map(y => ({ label: `${y} 年度`, value: y })));
 
 // 回傳 false 代表這份回應是別的年度的（存檔途中切了年度），丟掉不套用，免得把別年的內容存進現在這年
@@ -156,13 +159,16 @@ async function onConfirm() {
       <section v-if="review?.status !== 'done'" class="rv-section">
         <h3>OEMI 自評</h3>
         <p class="rv-hint">工作績效一項一列，寫做了什麼、成果或數據，後面選自評；按「＋ 新增項目」再加一列。主管面談前填主管評核，面談時一起對照落差。</p>
-        <n-collapse class="review-guide">
+        <n-collapse class="review-guide" :default-expanded-names="['guide']">
           <n-collapse-item title="等級定義" name="guide"><oemi-guide /></n-collapse-item>
         </n-collapse>
         <score-sheet v-model:self="form" :editable="editable ? 'self' : null" />
+        <review-attachments :base="filesBase" section="work" :editable="editable" :before-upload="save" />
       </section>
 
-      <self-notes v-model:self="form" :readonly="!editable" />
+      <self-notes v-model:self="form" :readonly="!editable">
+        <review-attachments :base="filesBase" section="notes" :editable="editable" :before-upload="save" />
+      </self-notes>
 
       <!-- 面談完成後才看得到主管評分、目標、確認（S149；主管準備、面談紀錄不給成員） -->
       <template v-if="review?.status === 'done'">
@@ -170,6 +176,7 @@ async function onConfirm() {
           <h3>面談結果</h3>
           <p class="rv-hint">主管：{{ review.reviewer_name ?? '—' }}<template v-if="review.completed_at"> · 面談完成 {{ new Date(review.completed_at).toLocaleDateString('zh-TW') }}</template></p>
           <score-sheet :self="{ ...form, items: filledItems(form.items) }" :manager="normalizeRatings(review.rating, filledItems(form.items).length)" />
+          <review-attachments :base="filesBase" section="work" />
         </section>
         <section class="rv-section">
           <h3>下一階段目標與支援</h3>

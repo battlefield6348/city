@@ -163,12 +163,18 @@ func toMember(r row) memberView {
 }
 
 // Register 掛上成員自己的績效 API；g 要先掛好 auth.Middleware 與 auth.RequireMemberSession。
-func Register(g *gin.RouterGroup, db *gorm.DB) {
+// dir 是附件存檔目錄（跟工單附件同一個，S151）。
+func Register(g *gin.RouterGroup, db *gorm.DB, dir string) {
 	g.GET("/me", listMine(db))
 	g.GET("/me/:year", getMine(db))
 	g.PUT("/me/:year", saveMine(db))
 	g.POST("/me/:year/submit", submitMine(db))
 	g.POST("/me/:year/confirm", confirmMine(db))
+	f := files{db: db, dir: dir}
+	g.GET("/me/:year/attachments", f.listMine)
+	g.POST("/me/:year/attachments", f.upload)
+	g.GET("/me/:year/attachments/:id", f.serveMine)
+	g.DELETE("/me/:year/attachments/:id", f.remove)
 }
 
 func abort(c *gin.Context, code int, msg string) {

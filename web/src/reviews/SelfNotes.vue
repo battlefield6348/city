@@ -31,6 +31,8 @@ const [difficulties, didWell, couldImprove, direction] = NOTE_LISTS;
       {{ direction!.label }}
       <bullet-list :items="self.direction" :readonly="readonly" testid="notes-direction" @update:items="(v: string[]) => emit('update:self', { ...props.self, direction: v })" />
     </div>
+    <!-- 頁面放這一區的附件（S151） -->
+    <slot />
   </section>
 </template>
 

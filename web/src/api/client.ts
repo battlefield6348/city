@@ -27,10 +27,11 @@ async function request(path: string, init: RequestInit): Promise<Response> {
   return res;
 }
 
-// apiUpload 用 multipart 上傳單一檔案（欄位名 file），回傳後端 JSON。
-export async function apiUpload<T>(path: string, file: File): Promise<T> {
+// apiUpload 用 multipart 上傳單一檔案（欄位名 file），回傳後端 JSON；fields 是一起送的其他欄位（例如績效附件的 section）。
+export async function apiUpload<T>(path: string, file: File, fields: Record<string, string> = {}): Promise<T> {
   const body = new FormData();
   body.append('file', file);
+  for (const [k, v] of Object.entries(fields)) body.append(k, v);
   return (await request(path, { method: 'POST', body })).json() as Promise<T>;
 }
 

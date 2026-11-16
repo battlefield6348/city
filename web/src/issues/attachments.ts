@@ -35,8 +35,13 @@ export function attachmentMarkdown(a: Pick<Attachment, 'filename' | 'url' | 'pre
 }
 
 /** 用 blob 下載，瀏覽器才不會因為沒帶 token 拿到 401 */
-export async function downloadAttachment(id: number | string, filename: string) {
-  const url = URL.createObjectURL(await apiBlob(attachmentPath(id)));
+export function downloadAttachment(id: number | string, filename: string) {
+  return downloadFrom(attachmentPath(id), filename);
+}
+
+/** 同 downloadAttachment，但吃下載路徑（不帶 /api）；績效附件（S151）的路徑不是 /attachments/:id */
+export async function downloadFrom(path: string, filename: string) {
+  const url = URL.createObjectURL(await apiBlob(path));
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;
@@ -49,16 +54,21 @@ export async function downloadAttachment(id: number | string, filename: string) 
  * 抓成 blob 後把分頁導到 blob 網址。blob 的類型強制成 application/pdf，就算檔案其實是 HTML 也只會被當 PDF 開、不會執行。
  * 分頁被擋（`window.open` 回 null）就退回下載。
  */
-export async function openPdf(id: number | string, filename: string) {
+export function openPdf(id: number | string, filename: string) {
+  return openPdfFrom(attachmentPath(id), filename);
+}
+
+/** 同 openPdf，但吃下載路徑（不帶 /api，S151 績效附件用） */
+export async function openPdfFrom(path: string, filename: string) {
   const tab = window.open('', '_blank');
-  if (!tab) return downloadAttachment(id, filename);
+  if (!tab) return downloadFrom(path, filename);
   tab.opener = null;
   try {
-    const blob = await apiBlob(attachmentPath(id));
+    const blob = await apiBlob(path);
     // 只照連結文字判斷是不是 PDF（任何人都能手寫 [x.pdf](/api/attachments/7)）：實際不是 PDF 就關掉分頁改下載
     if (blob.type !== 'application/pdf') {
       tab.close();
-      return downloadAttachment(id, filename);
+      return downloadFrom(path, filename);
     }
     const url = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
     tab.location.href = url;

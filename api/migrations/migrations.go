@@ -27,6 +27,7 @@ var all = []*gormigrate.Migration{
 	dropCityGossipAuthor,
 	addIssueDeploymentCreatedAt,
 	createPerformanceReviews,
+	createPerformanceReviewAttachments,
 }
 
 // Run 套用尚未執行的 migration。

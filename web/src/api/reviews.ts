@@ -1,4 +1,4 @@
-import { api } from './client';
+import { api, apiUpload } from './client';
 
 // 對應後端 internal/review（S148 績效自評）。只能網頁登入用，檢視者與 API token 都 403。
 export type ReviewStatus = 'draft' | 'submitted' | 'reviewing' | 'done';
@@ -57,3 +57,21 @@ export const listAdminReviews = (year: number) => api<{ year: number; items: Adm
 export const getAdminReview = (userId: number, year: number) => api<AdminReview>('GET', `/reviews/admin/${userId}/${year}`);
 export const saveManager = (userId: number, year: number, body: ManagerInput) => api<AdminReview>('PUT', `/reviews/admin/${userId}/${year}/manager`, body);
 export const reviewAction = (userId: number, year: number, action: ReviewAction) => api<AdminReview>('POST', `/reviews/admin/${userId}/${year}/${action}`);
+
+// S151 績效附件：「一、工作績效」（work）與「三、困難、自評與發展方向」（notes）各一區。
+// 成員在 draft／submitted 時能上傳、刪除；管理員只能看（草稿看不到）。下載要帶 token，走 apiBlob。
+export type AttachmentSection = 'work' | 'notes';
+export interface ReviewAttachment {
+  id: number; section: AttachmentSection; filename: string; content_type: string; size: number; created_at: string;
+  /** png、jpeg、gif、webp：下載路徑加 ?inline=1 可在頁面上顯示 */
+  previewable: boolean;
+}
+/** 附件 API 的前綴（不帶 /api）：自己的是 /reviews/me/:year，管理員看別人的是 /reviews/admin/:userId/:year */
+export const myReviewBase = (year: number) => `/reviews/me/${year}`;
+export const adminReviewBase = (userId: number, year: number) => `/reviews/admin/${userId}/${year}`;
+export const listReviewAttachments = (base: string) => api<ReviewAttachment[]>('GET', `${base}/attachments`);
+export const reviewAttachmentPath = (base: string, id: number) => `${base}/attachments/${id}`;
+export function uploadReviewAttachment(base: string, section: AttachmentSection, file: File) {
+  return apiUpload<ReviewAttachment>(`${base}/attachments`, file, { section });
+}
+export const deleteReviewAttachment = (base: string, id: number) => api('DELETE', reviewAttachmentPath(base, id));

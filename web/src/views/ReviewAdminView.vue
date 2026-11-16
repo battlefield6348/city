@@ -11,9 +11,10 @@ import OemiGuide from '@/reviews/OemiGuide.vue';
 import ScoreSheet from '@/reviews/ScoreSheet.vue';
 import SelfBasics from '@/reviews/SelfBasics.vue';
 import SelfNotes from '@/reviews/SelfNotes.vue';
+import ReviewAttachments from '@/reviews/ReviewAttachments.vue';
 import GoalsTable from '@/reviews/GoalsTable.vue';
 import ConfirmChecks from '@/reviews/ConfirmChecks.vue';
-import { getAdminReview, listAdminReviews, reviewAction, saveManager, type AdminListItem, type AdminReview, type ManagerInput, type ReviewAction } from '@/api/reviews';
+import { adminReviewBase, getAdminReview, listAdminReviews, reviewAction, saveManager, type AdminListItem, type AdminReview, type ManagerInput, type ReviewAction } from '@/api/reviews';
 import { INTERVIEW_STAGES, REVIEW_STATUS_META, adminActions, currentYear, filledItems, managerForm, normalizeSelf, withoutBlankRows } from '@/reviews/review';
 import { ApiError } from '@/api/client';
 import { useAuthStore } from '@/stores/auth';
@@ -82,6 +83,8 @@ const rowProps = (r: AdminListItem) => ({
 
 // 打開的那一份
 const detail = ref<AdminReview | null>(null);
+// 成員附件（S151，只能看）；草稿打不開詳情，不會走到這裡
+const filesBase = computed(() => (detail.value ? adminReviewBase(detail.value.user_id, detail.value.year) : null));
 const form = ref<ManagerInput | null>(null);
 const savedJson = ref('');
 const detailLoading = ref(false);
@@ -235,9 +238,12 @@ function removeFeedback(i: number) {
               <p class="rv-hint">每列對照成員自評填主管評核，主管意見寫具體事例。主管評核與意見在面談完成後成員看得到。</p>
               <n-collapse class="ra-guide"><n-collapse-item title="等級定義" name="guide"><oemi-guide /></n-collapse-item></n-collapse>
               <score-sheet :self="self" v-model:manager="form.rating" :editable="editable ? 'manager' : null" />
+              <review-attachments :base="filesBase" section="work" />
             </section>
 
-            <self-notes :self="self" readonly />
+            <self-notes :self="self" readonly>
+              <review-attachments :base="filesBase" section="notes" />
+            </self-notes>
 
             <section class="rv-section">
               <h3>2. 主管事前準備 <span class="ra-private">只有管理員看得到</span></h3>
