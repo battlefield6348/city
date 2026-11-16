@@ -25,7 +25,7 @@ export const SHIP = {
   gangZ: 9.5, // 舷梯接在後甲板哪裡
   hull: 3.15 // 舷梯那裡的船殼半寬（舷牆外緣）
 } as const;
-export const SHIP_LEN = 48; // 遊戲裡多長（約 180 公尺；軍港沿岸 50）
+export const SHIP_LEN = 24; // 遊戲裡多長（約 90 公尺；S146 使用者要求從 48 縮一半：其他大型載具都縮小過，郵輪 10.6，48 時軍艦看起來是郵輪的四倍半）
 export const SHIP_SCALE = SHIP_LEN / (SHIP.zMax - SHIP.zMin);
 export const SHIP_CLEAR = 1.5; // 船殼最寬處到淺水區外緣（走路涉水碰不到船）
 export const GANG_W = 1.1; // 舷梯寬
@@ -76,11 +76,12 @@ export interface Port {
   u0: number;
   u1: number;
   dIn: number; // 陸地那面圍籬
-  gateEnd: 'u0' | 'u1'; // 大門在哪一頭（靠外環那頭）
+  gateEnd: 'u0' | 'u1'; // 大門在哪一頭（靠外環那頭；跟基地合併時是基地前牆那頭）
   fences: Box[]; // 圍籬（大門留開口），世界座標
   fenceLines: { a: Point; b: Point }[]; // 圍籬每一段的兩端（畫用，大門左右分開）
-  gate: { at: Point; along: Point; w: number }; // 大門中心、開口方向（沿圍籬）
-  barrier: Box; // 大門那格：只擋車
+  gate: { at: Point; along: Point; w: number } | null; // 大門中心、開口方向（沿圍籬）；跟基地合併（S146）時沒有，走基地的大門
+  barrier: Box | null; // 大門那格：只擋車
+  merged: { uB: number; bd: number } | null; // 跟軍事基地合併（S146）：基地後牆的 u、基地朝海那面的 d（u 在前牆到後牆之間時，軍港的陸地從 bd 起算）
   towers: { x: number; z: number; heading: number }[]; // 哨塔（heading 朝軍港裡面）
   lights: { x: number; z: number; y: number; aim: number }[]; // 探照燈（y 是燈的世界高度、aim 平常照的方向）
   cargo: Cargo[];
@@ -112,33 +113,57 @@ export function portFor(s: Suburbs): Port | null {
   const sea = seaLayout(s);
   if (!sea) return null;
   const b = sea.beach;
-  const { u0, u1 } = sea.port;
+  let { u0, u1 } = sea.port;
   const W = (u: number, d: number) => beachWorld(b, u, d);
   const dIn = b.sand - FENCE_IN;
   const dOut = (u: number) => shoreAt(b, u) + SHALLOW_W + FENCE_SEA;
   const gateEnd: 'u0' | 'u1' = sea.toBase > 0 ? 'u0' : 'u1'; // 靠外環那頭（從沙灘走過來）
   const into = sea.toBase; // 從大門那頭往軍港裡面是 u 的哪個方向
-  const gu = gateEnd === 'u0' ? u0 : u1;
-  const gd = (sandAt(b, gu) + shoreAt(b, gu)) / 2 - 2; // 大門在沙灘中間偏陸地（坡比較緩、離水遠）
   const t = FENCE_T / 2;
   const seg = (a: Point, c: Point) => ({ a, b: c });
-  const fenceLines = [
-    seg(W(u0, dIn), W(u1, dIn)),
-    ...[u0, u1].flatMap((u) =>
-      u === gu ? [seg(W(u, dIn), W(u, gd - GATE_W / 2)), seg(W(u, gd + GATE_W / 2), W(u, dOut(u)))] : [seg(W(u, dIn), W(u, dOut(u)))]
-    )
-  ];
+  // 跟軍事基地合併（S146 使用者要求一圈圍牆圍起來）：基地在沙灘旁邊那格、朝海那面的牆拆掉（addBeach），
+  // 軍港沿岸從基地前牆排起、到原本的盡頭或基地後牆（取遠的）；前牆那條線從基地角一路圍到海、後面照原本圍；沒有軍港自己的大門
+  const base = s.base;
+  const lat = sea.lat;
+  const uOf = (p: Point) => p.x * lat.x + p.z * lat.z;
+  const dOf = (p: Point) => p.x * b.out.x + p.z * b.out.z;
+  let merged: Port['merged'] = null;
+  if (base) {
+    const uF = uOf(base.door);
+    const us = base.area.map(uOf);
+    const uB = into > 0 ? Math.max(...us) : Math.min(...us);
+    const bd = Math.max(...base.area.map(dOf));
+    const uE = into > 0 ? Math.max(uB, u1) : Math.min(uB, u0);
+    [u0, u1] = into > 0 ? [uF, uE] : [uE, uF];
+    merged = { uB, bd };
+  }
+  const gu = gateEnd === 'u0' ? u0 : u1;
+  const ge = gateEnd === 'u0' ? u1 : u0; // 遠的那頭
+  const gd = (sandAt(b, gu) + shoreAt(b, gu)) / 2 - 2; // 大門在沙灘中間偏陸地（坡比較緩、離水遠）
+  const fenceLines = merged
+    ? (() => {
+        const { uB, bd } = merged;
+        const lines = [seg(W(gu, bd), W(gu, dOut(gu)))];
+        if (Math.abs(uB - ge) < 0.5) return [...lines, seg(W(ge, bd), W(ge, dOut(ge)))];
+        return [...lines, seg(W(uB, bd), W(uB, dIn)), seg(W(uB, dIn), W(ge, dIn)), seg(W(ge, dIn), W(ge, dOut(ge)))];
+      })()
+    : [
+        seg(W(u0, dIn), W(u1, dIn)),
+        ...[u0, u1].flatMap((u) =>
+          u === gu ? [seg(W(u, dIn), W(u, gd - GATE_W / 2)), seg(W(u, gd + GATE_W / 2), W(u, dOut(u)))] : [seg(W(u, dIn), W(u, dOut(u)))]
+        )
+      ];
   const fences = fenceLines.map((l) => boxOf([l.a, l.b], t));
-  const gateAt = W(gu, gd);
-  const along = W(0, 1); // 大門開口沿 d（往海）
-  const barrier = boxOf([W(gu, gd - GATE_W / 2), W(gu, gd + GATE_W / 2)], t);
+  const gate = merged ? null : { at: W(gu, gd), along: W(0, 1), w: GATE_W }; // 大門開口沿 d（往海）
+  const barrier = merged ? null : boxOf([W(gu, gd - GATE_W / 2), W(gu, gd + GATE_W / 2)], t);
 
-  // 四角哨塔：陸地那面兩角、靠海那頭兩角（在岸上，離海岸線 3）
+  // 哨塔：靠海那頭兩角（在岸上，離海岸線 3）；陸地那面的角——合併時前牆那角是基地自己的瞭望塔，只留遠的那角（基地後牆比軍港短才有）
   const inset = TOWER_HALF + 0.5;
   const mid = W((u0 + u1) / 2, (dIn + b.shore) / 2);
+  const sideIn = (u: number) => (u === u0 ? inset : -inset);
+  const landCorners = merged ? (Math.abs(merged.uB - ge) < 0.5 ? [] : [W(ge + sideIn(ge), dIn + inset)]) : [W(u0 + inset, dIn + inset), W(u1 - inset, dIn + inset)];
   const towerAt = [
-    W(u0 + inset, dIn + inset),
-    W(u1 - inset, dIn + inset),
+    ...landCorners,
     W(u0 + inset, shoreAt(b, u0 + inset) - 3),
     W(u1 - inset, shoreAt(b, u1 - inset) - 3)
   ];
@@ -194,9 +219,10 @@ export function portFor(s: Suburbs): Port | null {
   }
 
   const shipBox = boxOf([toWorld(-SHIP.beam, SHIP.zMin), toWorld(SHIP.beam, SHIP.zMin), toWorld(-SHIP.beam, SHIP.zMax), toWorld(SHIP.beam, SHIP.zMax)]);
-  const land = boxOf([W(u0, dIn), W(u1, dIn), W(u0, dOut(u0)), W(u1, dOut(u1))]);
+  const dLand = merged ? Math.min(dIn, merged.bd) : dIn;
+  const land = boxOf([W(u0, dLand), W(u1, dLand), W(u0, dOut(u0)), W(u1, dOut(u1))]);
   const box = { minX: Math.min(land.minX, shipBox.minX), maxX: Math.max(land.maxX, shipBox.maxX), minZ: Math.min(land.minZ, shipBox.minZ), maxZ: Math.max(land.maxZ, shipBox.maxZ) };
-  return { sea, u0, u1, dIn, gateEnd, fences, fenceLines, gate: { at: gateAt, along, w: GATE_W }, barrier, towers, lights, cargo, ship, gangway, box };
+  return { sea, u0, u1, dIn, gateEnd, fences, fenceLines, gate, barrier, merged, towers, lights, cargo, ship, gangway, box };
 }
 
 
@@ -315,14 +341,17 @@ export function portBoxes(port: Port | null, radius: number, use: 'walk' | 'driv
     const hw = (c.kind.startsWith('pile') ? 1.4 : CONTAINER.w) / 2;
     cargo.push({ minX: c.x - (along ? hl : hw), maxX: c.x + (along ? hl : hw), minZ: c.z - (along ? hw : hl), maxZ: c.z + (along ? hw : hl) });
   }
-  return [...port.fences, ...towers, ...cargo, ...(use === 'drive' ? [port.barrier] : [])].map(grow);
+  return [...port.fences, ...towers, ...cargo, ...(use === 'drive' && port.barrier ? [port.barrier] : [])].map(grow);
 }
 
-/** 在軍港圍籬裡（陸地那塊，不含海上）。 */
+/** 在軍港圍籬裡（陸地那塊，不含海上）；跟基地合併（S146）時基地後牆以前那段從基地朝海那面算起。 */
 export function inPort(port: Port | null, p: Point): boolean {
   if (!port) return false;
   const b = port.sea.beach;
   const u = p.x * port.sea.lat.x + p.z * port.sea.lat.z;
   const d = p.x * b.out.x + p.z * b.out.z;
-  return u > port.u0 && u < port.u1 && d > port.dIn && d < shoreAt(b, u) + SHALLOW_W;
+  const m = port.merged;
+  const front = port.gateEnd === 'u0' ? port.u0 : port.u1;
+  const dLand = m && (u - front) * (m.uB - front) >= 0 && Math.abs(u - front) <= Math.abs(m.uB - front) ? m.bd : port.dIn;
+  return u > port.u0 && u < port.u1 && d > dLand && d < shoreAt(b, u) + SHALLOW_W;
 }

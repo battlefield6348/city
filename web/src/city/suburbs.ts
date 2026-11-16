@@ -16,7 +16,7 @@ import { MAZU_INTERIOR } from './mazu';
 import { SANSA_INTERIOR } from './sansa';
 import { pyramidParts } from './pyramid';
 import { carTrack, TRACK_D, TRACK_W, type Track } from './raceTrack';
-import { BASE_D, BASE_W, baseAt, baseBoxes, onBase, type Base } from './base';
+import { BASE_D, BASE_W, baseAt, baseBoxes, onBase, openToSea, type Base } from './base';
 import { portBoxes, portOf } from './port';
 import { beachBoxes, beachLat, beachProps, beachY, sandOf, SHALLOW_W, SHORE_WIGGLE, shoreOf, type Beach } from './beach';
 import { shrineParts } from './shrine';
@@ -259,14 +259,20 @@ export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
     if (!exitAt) continue;
     road([flat(exitAt), flat(f.P(f.lat(exitAt), f.edge))]);
   }
+  let baseLat: number | null = null; // 軍事基地在機場那一邊的沿邊位置（S146）
   for (const [side, kinds] of sites) {
     const f = frame(side);
     const mid = (f.lo + f.hi) / 2;
     const len = f.hi - f.lo;
-    // 機場那一邊正中間留給軍事基地（S128），兩座排在它兩旁
-    const spread = Math.max(len / 4, CAMPUS_W / 2 + 2, side === airSide && hw?.airport ? BASE_W / 2 + TRACK_GAP + HILL_SKIRT + CAMPUS_W / 2 : 0); // 山寺的緩坡往外伸 HILL_SKIRT，不能蓋進基地
+    // 機場那一邊三格（S146 使用者要求基地跟山寺對調、基地跟軍港合併）：山寺在中間、軍事基地在靠海那格（沙灘在機場順時針那一邊）、教堂在另一格
+    const air = side === airSide && !!hw?.airport;
+    const spread = Math.max(len / 4, CAMPUS_W / 2 + 2, air ? BASE_W / 2 + TRACK_GAP + HILL_SKIRT + CAMPUS_W / 2 : 0); // 山寺的緩坡往外伸 HILL_SKIRT，不能蓋進基地
+    const sea = OUT[CW[airSide]];
+    const step = { x: f.P(mid + 1, f.edge).x - f.P(mid, f.edge).x, z: f.P(mid + 1, f.edge).z - f.P(mid, f.edge).z };
+    const toSea = air ? (step.x * sea.x + step.z * sea.z >= 0 ? 1 : -1) : 0;
+    if (air) baseLat = mid + toSea * spread;
     kinds.forEach((kind, k) => {
-      const l = kinds.length === 1 ? mid : mid + (k ? 1 : -1) * spread;
+      const l = kinds.length === 1 ? mid : air ? (kind === 'sansa' ? mid : mid - toSea * spread) : mid + (k ? 1 : -1) * spread;
       const front = f.edge + CAMPUS_GAP;
       const depth = kind === 'sansa' ? HILL_RUN + PLAZA + 8 : CAMPUS_D;
       const area = [f.P(l - CAMPUS_W / 2, front), f.P(l + CAMPUS_W / 2, front), f.P(l + CAMPUS_W / 2, front + depth), f.P(l - CAMPUS_W / 2, front + depth)];
@@ -352,11 +358,11 @@ export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
     roads.push(...t.roads);
     tracks.push(t.track);
   }
-  // 軍事基地（S128）：機場那一邊（原本沒有聖地）外環外側正中間；往外推到不碰其他園區與賽道（小城市時轉角的園區會伸過來）
+  // 軍事基地（S128）：機場那一邊外環外側（S146 起在靠海那格，原本正中間）；往外推到不碰其他園區與賽道（小城市時轉角的園區會伸過來）
   let milBase: Base | null = null;
   if (hw?.airport) {
     const f = frame(airSide);
-    const lc = (f.lo + f.hi) / 2;
+    const lc = baseLat ?? (f.lo + f.hi) / 2;
     const Q = (u: number, s: number) => f.P(lc + u, f.edge + s);
     const rect = (s0: number) => boxOf([Q(-BASE_W / 2, s0), Q(BASE_W / 2, s0 + BASE_D)]);
     const taken = [...plazas.map((z) => skirted(z)), ...tracks.map((t) => boxOf(t.area))];
@@ -409,6 +415,8 @@ export function addBeach(s: Suburbs, avoid: Box[] = []): Beach {
   else b.minZ = Math.min(b.minZ, -edge);
   s.zone = [{ x: b.minX, z: b.minZ }, { x: b.maxX, z: b.minZ }, { x: b.maxX, z: b.maxZ }, { x: b.minX, z: b.maxZ }];
   s.beach = beach;
+  // 軍事基地在沙灘旁邊那格（S146），跟軍港合成一個基地：朝海那面牆拆掉（軍港 port.ts 從那兩角圍到海）
+  if (s.base) openToSea(s.base, out);
   return beach;
 }
 

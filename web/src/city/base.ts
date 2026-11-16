@@ -115,6 +115,13 @@ export function baseAt(Q: Q, s0: number): Base {
   };
 }
 
+/** 跟軍港合併（S146）：拆掉最靠海（往 out 最遠）那面圍牆，軍港的圍籬從那兩個角接出去。 */
+export function openToSea(b: Base, out: Point) {
+  const far = (q: Box) => ((q.minX + q.maxX) / 2) * out.x + ((q.minZ + q.maxZ) / 2) * out.z;
+  const i = b.walls.reduce((best, q, k) => (far(q) > far(b.walls[best]!) ? k : best), 0);
+  b.walls.splice(i, 1);
+}
+
 const inside = (b: Box, p: Point, m = 0) => p.x >= b.minX - m && p.x <= b.maxX + m && p.z >= b.minZ - m && p.z <= b.maxZ + m;
 
 /** 在圍牆裡（闖入）。 */

@@ -42,7 +42,7 @@ describe('軍港與軍艦（S140）', () => {
       for (const box of portBoxes(port, 0, 'drive')) {
         expect(u({ x: (box.minX + box.maxX) / 2, z: (box.minZ + box.maxZ) / 2 })).toBeGreaterThan(port.u0 - 0.5);
         expect(u({ x: (box.minX + box.maxX) / 2, z: (box.minZ + box.maxZ) / 2 })).toBeLessThan(port.u1 + 0.5);
-        if (s.base) expect(overlap(box, s.base.box)).toBe(false);
+        if (s.base) expect(overlap(box, s.base.inner)).toBe(false); // S146 合併後圍籬從基地的角接出去，只是不進圍牆裡
       }
       for (const t of b.towers) expect(inPort(port, t)).toBe(false);
       // 碼頭（S139）不在軍港裡
@@ -56,9 +56,29 @@ describe('軍港與軍艦（S140）', () => {
       expect(onDeck(port, port.gangway.tip)).toBe(true);
       // 甲板在海面上
       expect(port.ship.deckY).toBeGreaterThan(WATER_Y + 0.5);
-      // 大門在圍籬上留了開口
-      expect(port.fences.some((f) => inside(f, port.gate.at))).toBe(false);
-      expect(inside(port.barrier, port.gate.at)).toBe(true);
+      // 跟軍事基地合併（S146）：沒有自己的大門；基地朝海那面牆拆掉；基地跟軍港中間那塊算軍港（闖入）、基地前門外面不算
+      if (!s.base) {
+        // 小城市沒有機場就沒有基地：軍港自己圍、有自己的大門
+        expect(port.merged).toBeNull();
+        expect(port.fences.some((f) => inside(f, port.gate!.at))).toBe(false);
+        expect(inside(port.barrier!, port.gate!.at)).toBe(true);
+        return;
+      }
+      const base = s.base;
+      expect(port.merged).not.toBeNull();
+      expect(port.gate).toBeNull();
+      expect(port.barrier).toBeNull();
+      expect(base.walls.length).toBe(4);
+      const bd = port.merged!.bd;
+      expect(base.walls.every((w) => Math.max(d({ x: w.minX, z: w.minZ }), d({ x: w.maxX, z: w.maxZ })) < bd - 0.5 || Math.min(d({ x: w.minX, z: w.minZ }), d({ x: w.maxX, z: w.maxZ })) < bd - 1)).toBe(true);
+      const midU = (u(base.door) + port.merged!.uB) / 2;
+      const lat = port.sea.lat;
+      const at = (uu: number, dd: number) => ({ x: lat.x * uu + b.out.x * dd, z: lat.z * uu + b.out.z * dd });
+      expect(inPort(port, at(midU, bd + 0.5))).toBe(true);
+      expect(inPort(port, at(midU, bd - 0.5))).toBe(false); // 那是基地裡面（基地自己判）
+      expect(inPort(port, base.gate)).toBe(false);
+      // 前牆那條線的圍籬從基地角一路到海：基地角上有圍籬
+      expect(port.fences.some((f) => inside({ minX: f.minX - 0.2, maxX: f.maxX + 0.2, minZ: f.minZ - 0.2, maxZ: f.maxZ + 0.2 }, at(u(base.door), bd + 0.1)))).toBe(true);
     });
   }
 

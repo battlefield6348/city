@@ -195,18 +195,21 @@ function drawModels(g: THREE.Group, port: Port, k: Record<PortModel, Part[]>) {
   instanced(g, k.fence, fenceFix, fences);
 
   // 大門：開口兩邊各一扇門（fence_gate），往軍港裡面打開（門軸在開口邊上）
+  const gate = port.gate; // 跟基地合併（S146）時沒有軍港自己的大門
+  if (gate) {
   const gb = bboxOf(k.gate);
   const gateFix = new THREE.Matrix4().makeTranslation(-gb.min.x, -gb.min.y, -(gb.min.z + gb.max.z) / 2);
-  const leaf = port.gate.w / 2;
+  const leaf = gate.w / 2;
   const gs = leaf / (gb.max.x - gb.min.x);
   const into = port.sea.toBase;
   const inward = { x: port.sea.lat.x * into, z: port.sea.lat.z * into };
   const leafRy = Math.atan2(-inward.z, inward.x);
   const leaves = [-1, 1].map((k2) => {
-    const p = { x: port.gate.at.x + port.gate.along.x * k2 * leaf, z: port.gate.at.z + port.gate.along.z * k2 * leaf };
+    const p = { x: gate.at.x + gate.along.x * k2 * leaf, z: gate.at.z + gate.along.z * k2 * leaf };
     return compose(p.x, Y(p), p.z, new THREE.Euler(0, leafRy, 0), gs, FENCE_SCALE, gs);
   });
   instanced(g, k.gate, gateFix, leaves);
+  }
 
   // 哨塔：塔座（tower-base）上面疊瞭望台（tower-watch）
   for (const [part, lift] of [['towerBase', 0], ['tower', TOWER_BASE_H * TOWER_SCALE]] as const) {

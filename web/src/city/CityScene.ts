@@ -10803,7 +10803,7 @@ export class CityScene {
     if (this.mode !== 'walk' || this.dead !== null || this.anyKaiju()) return;
     const me = { x: this.eye.x, z: this.eye.z };
     if (this.eye.y - EYE_HEIGHT - this.groundAt(me, 0) > GUARD_CEILING) return; // 高空飛過不算（開直升機、飛機時 eye 跟著機身）
-    const intruding = inBase(base, me);
+    const intruding = inBase(base, me) || (!!this.port?.merged && inPort(this.port, me)); // 跟軍港合併（S146）：闖進軍港也算
     if (!intruding && now > this.guardAlert) return;
     this.guardTarget = me;
     if (intruding) this.crime('trespass');

@@ -32,9 +32,10 @@ export function portScenery(port: Port): SceneryPart[] {
   });
   // 大門兩扇打開的門
   const into = { x: port.sea.lat.x * port.sea.toBase, z: port.sea.lat.z * port.sea.toBase };
-  [-1, 1].forEach((k) => {
-    const half = port.gate.w / 2;
-    const hinge = { x: port.gate.at.x + port.gate.along.x * k * half, z: port.gate.at.z + port.gate.along.z * k * half };
+  const gate = port.gate; // 跟基地合併（S146）時沒有軍港自己的大門
+  if (gate) [-1, 1].forEach((k) => {
+    const half = gate.w / 2;
+    const hinge = { x: gate.at.x + gate.along.x * k * half, z: gate.at.z + gate.along.z * k * half };
     const s = new Shape().box(0, half, 0.05, 0.5, -0.04, 0.04, '#6d735f', planks(0.2)).box(-0.08, 0.08, 0, 0.62, -0.08, 0.08, '#a9b0b5');
     put(`port-gate-${k}`, rotateShape(s, Math.atan2(-into.z, into.x)), hinge, portGround(port, hinge));
   });
