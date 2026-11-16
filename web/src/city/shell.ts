@@ -2,7 +2,7 @@
 // S146 使用者決定拿掉海邊延伸規格 D4（原本落點夾在沙灘內緣、打不進陸地，看起來像空氣牆）：陸地、碼頭、基地、城裡都打得到，撞到山、建築先炸。
 import { SEA_DROP, shoreOf, type Beach } from './beach';
 import type { Point } from './walk';
-export const SHELL_ELEVATION = {min:8,max:65} as const;
+export const SHELL_ELEVATION = {min:-15,max:45} as const; // 照準心自動算仰角：近的砲口往下壓，只用低弧那一段（45° 是最遠）
 export const SHELL_GRAVITY = 9.8;
 export const SHELL_SPEED = 34;
 export const SHELL_COOLDOWN = 3;
@@ -38,3 +38,13 @@ export function shellAt(arc: ShellArc, age: number): ShellPoint {
   return { x: arc.from.x + (arc.to.x - arc.from.x) * k, z: arc.from.z + (arc.to.z - arc.from.z) * k, y: arc.from.y + arc.vy * t - 0.5 * SHELL_GRAVITY * t * t };
 }
 export const shellInWater = (b: Beach, p: Point) => p.x * b.out.x + p.z * b.out.z >= shoreOf(b, p);
+
+/** 準心對到 target：回朝向與仰角（低弧）。打不到那麼遠就用最遠的 45°。 */
+export function aimAt(from: ShellPoint, target: Point, floor: (p: Point, y: number) => number): { heading: number; elevation: number } {
+  const heading = Math.atan2(target.x - from.x, target.z - from.z);
+  const want = Math.hypot(target.x - from.x, target.z - from.z);
+  let lo: number = SHELL_ELEVATION.min, hi: number = SHELL_ELEVATION.max;
+  if (aimShell(from, heading, lo, floor).distance >= want) return { heading, elevation: lo };
+  for (let i = 0; i < 20; i++) { const mid = (lo + hi) / 2; if (aimShell(from, heading, mid, floor).distance < want) lo = mid; else hi = mid; }
+  return { heading, elevation: hi };
+}

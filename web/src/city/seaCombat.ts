@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { partsObject, type ModelPart } from './kitModel';
 import { onDeck, SHIP, SHIP_TURRET, shipWorld, type Port } from './port';
-import { aimShell, shellAt, SHELL_COOLDOWN, SHELL_ELEVATION, SHELL_SEA_Y, type ShellArc, type ShellPoint } from './shell';
+import { aimAt, aimShell, shellAt, SHELL_COOLDOWN, SHELL_SEA_Y, type ShellArc, type ShellPoint } from './shell';
 import type { Beach } from './beach';
 import type { Point } from './walk';
 
@@ -12,6 +12,7 @@ export class SeaCombat {
   farView = false;
   heading = 0;
   elevation = 25;
+  private from: ShellPoint | null = null; // 這格瞄準的砲口（艦砲或船舷），fire 照它打
   cooldown = 0;
   private port: Port | null = null;
   private beach: Beach | null = null;
@@ -96,34 +97,40 @@ export class SeaCombat {
   toggle() { if (this.port) this.active = !this.active; }
   stop() { this.active = false; }
   origin(): ShellPoint { this.aimTurret(); const p = this.barrels.localToWorld(this.muzzle.clone()); return { x: p.x, y: p.y, z: p.z }; } // 砲口（模型還沒載好時是耳軸）
-  fire(from = this.origin(), heading = this.heading, elevation = this.elevation) {
-    if (!this.beach || this.cooldown > 0) return false;
-    const arc = aimShell(from, heading, elevation, this.floor);
+  /** 照 step 瞄好的方向打一發（艦砲或船上都一樣）；沒瞄、裝填中回 false。 */
+  fire() {
+    const from = this.from;
+    if (!this.beach || !from || this.cooldown > 0) return false;
+    const arc = aimShell(from, this.heading, this.elevation, this.floor);
     const mesh = new THREE.Mesh(this.shotGeo, this.shotMat);
-    mesh.position.copy(new THREE.Vector3(from.x, from.y, from.z));
+    mesh.position.set(from.x, from.y, from.z);
     this.root.add(mesh);
     this.shots.push({ arc, age: 0, mesh });
     this.cooldown = SHELL_COOLDOWN;
     this.sound('cannon');
     return true;
   }
-  step(dt: number, throttle: number, steer: number, paused: boolean) {
+  /**
+   * 每格：照準心對到的海面 aim.to 自動算朝向與仰角（同坦克，2026-11-16 使用者要求不再用鍵盤調仰角）。
+   * 站在艦砲（active）時 aim.from 是砲口；開船時是靠目標那側的船舷。沒在瞄（null）就收起落點圈。
+   */
+  step(dt: number, aim: { from: ShellPoint; to: Point; boat: boolean } | null) {
     this.cooldown = Math.max(0, this.cooldown - dt);
-    if (this.active && this.beach) {
-      if (!paused) {
-        this.heading -= steer * dt * 0.65;
-        this.elevation = THREE.MathUtils.clamp(this.elevation + throttle * dt * 15, SHELL_ELEVATION.min, SHELL_ELEVATION.max);
-      }
-      const arc = aimShell(this.origin(), this.heading, this.elevation, this.floor);
+    this.from = aim && this.beach ? aim.from : null;
+    if (aim && this.beach) {
+      ({ heading: this.heading, elevation: this.elevation } = aimAt(aim.from, aim.to, this.floor));
+      if (this.active) this.aimTurret();
+      const arc = aimShell(aim.from, this.heading, this.elevation, this.floor);
       this.arc = arc;
       const to = arc.to;
       this.marker.position.set(to.x, to.y + 0.06, to.z);
       const points = Array.from({length:40}, (_,i) => {const p = shellAt(arc, arc.seconds * i / 39); return new THREE.Vector3(p.x,p.y,p.z);});
       this.path.geometry.setFromPoints(points);
-      this.hud.textContent = `艦砲 · ${Math.round(this.arc.distance * 3.75)} 公尺 · 仰角 ${Math.round(this.elevation)}°\n${this.cooldown > 0 ? `裝填 ${this.cooldown.toFixed(1)} 秒` : '可以發射'}\nA／D 轉向 · W／S 仰角 · 左鍵／空白鍵 發射\nV 切換落點視角 · F 離開艦砲`;
+      const ready = this.cooldown > 0 ? `裝填 ${this.cooldown.toFixed(1)} 秒` : '可以發射';
+      this.hud.textContent = `${aim.boat ? '船砲' : '艦砲'} · ${Math.round(arc.distance * 3.75)} 公尺 · 仰角 ${Math.round(this.elevation)}°\n${ready}\n準心瞄準 · 左鍵 發射${aim.boat ? '' : '\nV 切換落點視角 · F 離開'}`;
     }
-    this.marker.visible = this.path.visible = this.active;
-    this.hud.style.display = this.active ? 'block' : 'none';
+    this.marker.visible = this.path.visible = !!this.from;
+    this.hud.style.display = this.from ? 'block' : 'none';
     for (let i = this.shots.length - 1; i >= 0; i--) {
       const shot = this.shots[i]!; shot.age += dt;
       const p = shellAt(shot.arc, shot.age); shot.mesh.position.set(p.x,p.y,p.z);
@@ -152,11 +159,12 @@ export class SeaCombat {
     this.root.add(group); this.splashes.push({ group, age:0 });
   }
   focus() { return this.active && this.farView ? this.arc?.to ?? null : null; }
-  view(camera: THREE.PerspectiveCamera) {
-    if (!this.arc) return;
-    const p = this.origin(), to = this.arc.to;
-    if (this.farView) { camera.position.set(to.x - Math.sin(this.heading)*12, to.y+38, to.z-Math.cos(this.heading)*12); camera.lookAt(to.x,to.y,to.z); }
-    else {camera.position.set(p.x-Math.sin(this.heading)*4,p.y+2.3,p.z-Math.cos(this.heading)*4);camera.lookAt(to.x,to.y,to.z);}
+  /** 艦砲鏡頭：砲後上方、照滑鼠 yaw／pitch 看（準心在畫面中間）；V 落點視角照舊從落點上方往下看。 */
+  view(camera: THREE.PerspectiveCamera, yaw: number, pitch: number) {
+    const p = this.origin(), to = this.arc?.to;
+    if (this.farView && to) { camera.position.set(to.x - Math.sin(this.heading)*12, to.y+38, to.z-Math.cos(this.heading)*12); camera.lookAt(to.x,to.y,to.z); return; }
+    camera.position.set(p.x - Math.sin(yaw) * 4, p.y + 2.3, p.z - Math.cos(yaw) * 4);
+    camera.lookAt(camera.position.x + Math.sin(yaw) * 20, camera.position.y - Math.sin(pitch) * 20, camera.position.z + Math.cos(yaw) * 20);
   }
   dispose() {
     this.disposed = true; this.hud.remove(); this.root.removeFromParent();

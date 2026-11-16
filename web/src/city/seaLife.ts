@@ -6,6 +6,7 @@ import type { Beach } from './beach';
 import { BOATS, boatBounds, keepAfloat, stepBoat } from './boat';
 import { portBoatBoxes, type Port } from './port';
 import type { Pose } from './drive';
+import { navyScatter } from './seaEncounter';
 import type { Box, Point } from './walk';
 import { SEA_Y } from './pier';
 import { damageSeaMonster, keepSea, limbAt, navyFor, parseSeaPacket, SEA_MONSTER_NAMES, seaAppearances, spawnSeaMonster, stepSeaMonster, type NavyBoat, type SeaEvent, type SeaHit, type SeaMonster, type SeaMonsterKind, type SeaPacket, type SeaTarget } from './seaEncounter';
@@ -90,7 +91,7 @@ export class SeaLife {
       for(const [id,p]of this.remote)this.process(id,p,b,targets.find(t=>t.id===id)??anchor);
       if(day!==this.naturalDay){this.naturalDay=day;this.naturalSeen.clear();}
       if(!this.monster&&targets.some(t=>t.atSea))for(const slot of seaAppearances(day))if(!this.naturalSeen.has(slot)&&minute>=slot&&minute<slot+15){this.naturalSeen.add(slot);this.monster=spawnSeaMonster(slot%2?'kraken':'leviathan',Date.now(),anchor,b);break;}
-      if(this.monster){const result=stepSeaMonster(this.monster,dt,targets,b);this.monster=result.monster;for(const e of result.actions)this.event(e.kind,e,e.owner,this.monster??e,e.kind==='shell'?1.5:0);}
+      if(this.monster){const result=stepSeaMonster(this.monster,dt,targets,b);this.monster=result.monster;for(const e of result.actions)this.event(e.kind,e,e.owner,this.monster??e,e.kind==='shell'?1.5:0,this.monster?.kind);}
       for(let left=dt;left>0.00001;left-=0.05)this.stepNavy(Math.min(left,0.05),targets,b,area,port,piers,ships);
       this.events=this.events.filter(e=>Date.now()/1000-e.at<5);
       for(const[id,until]of this.navyRespawn)if(until<=Date.now()/1000)this.navyRespawn.delete(id);
@@ -122,7 +123,7 @@ export class SeaLife {
       }
       // 玩家上岸後只在岸外等待；星數保留給陸警，不向陸地開砲。
       n.cooldown-=dt;
-      if(t.atSea&&d<45&&n.cooldown<=0){n.cooldown=n.air?4:5;this.event('shell',t,t.id,n,1.6);}
+      if(t.atSea&&d<45&&n.cooldown<=0){n.cooldown=n.air?4:5;this.event('shell',navyScatter(t),t.id,n,1.6);}
     }
   }
   private consumeEvents(){

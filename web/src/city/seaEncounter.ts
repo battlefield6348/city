@@ -6,6 +6,10 @@ export type SeaPhase = 'warning' | 'surface' | 'dive' | 'dying';
 export const SEA_MONSTER_HP = {kraken:1800,leviathan:2400};
 export const TENTACLE_HP = 150;
 export const SEA_WARNING = 10;
+export const NAVY_SCATTER = 6; // 海軍砲彈落點在目標周圍這個半徑內亂數散開（站著不動約三成打中，2026-11-16 使用者覺得太準）
+export const NAVY_HIT = 3.5; // 落點離自己多近算打中
+export const NAVY_DAMAGE = 50; // 打中扣的血（火箭的一半）；開船時兩發才沉
+export function navyScatter(p:Point,random=Math.random):Point{const a=random()*Math.PI*2,r=Math.sqrt(random())*NAVY_SCATTER;return {x:p.x+Math.sin(a)*r,z:p.z+Math.cos(a)*r};}
 export const navyFor = (stars:number) => ({boats:Math.max(0,Math.min(3,Math.floor(stars))),heli:stars>=3?1:0});
 export const SEA_MONSTER_NAMES = {kraken:'北海巨妖',leviathan:'利維坦'};
 export interface SeaMonster extends Point {

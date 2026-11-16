@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aimShell, shellAt, SHELL_SEA_Y } from './shell';
+import { aimAt, aimShell, shellAt, SHELL_SEA_Y } from './shell';
 import type { Point } from './walk';
 // 海在 z > 12（海面），往 −z 是陸地（高 0）
 const floor = (p: Point) => (p.z > 12 ? SHELL_SEA_Y : 0);
@@ -21,5 +21,14 @@ describe('艦砲彈道（S146 起打得到陸地）', () => {
     const arc = aimShell({ x: 0, y: 1, z: 35 }, Math.PI, 20, (p) => (p.z > 12 ? SHELL_SEA_Y : p.z > -10 ? 0 : 20));
     expect(arc.to.z).toBeGreaterThan(-10.5);
     expect(arc.to.z).toBeLessThan(-9.5);
+  });
+  it('準心對到海面哪裡，自動算的仰角就落在那裡；太遠停在最遠', () => {
+    const from = { x: 0, y: 1, z: 40 };
+    for (const t of [{ x: 0, z: 60 }, { x: 30, z: 90 }, { x: -50, z: 120 }]) {
+      const a = aimAt(from, t, floor), arc = aimShell(from, a.heading, a.elevation, floor);
+      expect(Math.hypot(arc.to.x - t.x, arc.to.z - t.z)).toBeLessThan(0.5);
+    }
+    const far = aimAt(from, { x: 0, z: 2000 }, floor);
+    expect(far.elevation).toBeCloseTo(45, 3);
   });
 });

@@ -1,6 +1,6 @@
 import {describe,it,expect} from 'vitest';
 import {type Beach,sandAt,shoreAt} from './beach';
-import {damageSeaMonster,keepSea,limbAt,navyFor,parseSeaPacket,seaAppearances,spawnSeaMonster,stepSeaMonster} from './seaEncounter';
+import {damageSeaMonster,keepSea,limbAt,NAVY_HIT,NAVY_SCATTER,navyFor,navyScatter,parseSeaPacket,seaAppearances,spawnSeaMonster,stepSeaMonster} from './seaEncounter';
 const beach={out:{x:0,z:1},sand:0,shore:12} as Beach;
 describe('海軍與海怪規則',()=>{
   it('海軍依共用星數配置，三星另有一架直升機',()=>{expect(navyFor(0)).toEqual({boats:0,heli:0});expect(navyFor(1)).toEqual({boats:1,heli:0});expect(navyFor(3)).toEqual({boats:3,heli:1});});
@@ -11,4 +11,5 @@ describe('海軍與海怪規則',()=>{
   it('打斷觸手可解除纏船，利維坦潛水免傷、浮出可傷',()=>{let m=spawnSeaMonster('kraken',1,{x:0,z:30},beach);m={...m,phase:'surface',grabbed:7,grabTime:3};expect(damageSeaMonster(m,{seq:1,...limbAt(m,0),damage:1,radius:1,monster:1},7).grabbed).toBe(7);expect(damageSeaMonster(m,{seq:1,...limbAt(m,0),damage:300,radius:1,monster:1},7).grabbed).toBe(null);const l={...spawnSeaMonster('leviathan',2,{x:0,z:30},beach),phase:'dive' as const};const hit={seq:2,x:l.x,z:l.z,damage:300,radius:5,monster:2};expect(damageSeaMonster(l,hit,7)).toBe(l);expect(damageSeaMonster({...l,phase:'surface'},hit,7).hp).toBe(l.hp-300);});
   it('利維坦浮出會產生大浪，海怪不追陸上目標',()=>{const l={...spawnSeaMonster('leviathan',2,{x:0,z:30},beach),phase:'dive' as const,age:18.9};const r=stepSeaMonster(l,0.2,[],beach);expect(r.monster?.phase).toBe('surface');expect(r.actions[0]?.kind).toBe('wave');expect(r.monster?.x).toBe(l.x);});
   it('同步接受真實時間戳，拒收壞血量、過量事件和不合法請求',()=>{const m=spawnSeaMonster('kraken',Date.now(),{x:0,z:30},beach);const p={v:1,host:true,monster:m,hits:[],navy:[],events:[],processed:[[1,2,3]]};expect(parseSeaPacket(p)?.monster?.id).toBe(m.id);expect(parseSeaPacket({...p,monster:{...m,hp:1e8}})).toBeNull();expect(parseSeaPacket({...p,request:[1,'godzilla']})).toBeNull();expect(parseSeaPacket({...p,hits:Array(9).fill({})})).toBeNull();});
+  it('海軍砲彈落點在半徑內散開，站著不動約三成打中',()=>{let hit=0;let seed=1;const random=()=>((seed=seed*16807%2147483647)-1)/2147483646;for(let i=0;i<4000;i++){const p=navyScatter({x:5,z:5},random);const d=Math.hypot(p.x-5,p.z-5);expect(d).toBeLessThanOrEqual(NAVY_SCATTER+1e-9);if(d<NAVY_HIT)hit++;}expect(hit/4000).toBeGreaterThan(0.25);expect(hit/4000).toBeLessThan(0.45);});
 });

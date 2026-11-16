@@ -1,7 +1,7 @@
 import { SeaLife } from './seaLife';
-import type { SeaEvent, SeaTarget } from './seaEncounter';
+import { NAVY_DAMAGE, NAVY_HIT, type SeaEvent, type SeaTarget } from './seaEncounter';
 import { SeaCombat } from './seaCombat';
-import { SHELL_BLAST, SHELL_ELEVATION, SHELL_SEA_Y, shellInWater, type ShellArc } from './shell';
+import { SHELL_BLAST, SHELL_SEA_Y, shellInWater, type ShellArc, type ShellPoint } from './shell';
 import { TreeDamage, applyTreeDamage, markTreeInstances } from './treeDamage';
 import { pixelSurfacePoint, rayTerrain } from './pixel/terrainAim';
 import type { PixelScar } from './pixel/scorchPixel';
@@ -2048,8 +2048,8 @@ export class CityScene {
   private seaCombat: SeaCombat | null = null;
   private seaLife: SeaLife | null = null;
   private seaHostId:number|null=null;
+  private navyDents=0; // 這艘船被海軍打中幾發（上船歸零）
   private boatFirstPerson = false;
-  private broadside: { side: number; since: number } | null = null;
   private navalHitAt = -Infinity;
   private boats: { kind: BoatKind; view: BoatView; state: BoatState; dock: Dock; wreck: number | null; idle: number }[] = [];
   private boating: CityScene['boats'][number] | null = null;
@@ -3450,7 +3450,6 @@ export class CityScene {
   /** 詳細面板、手機開著時暫停行走：移動鍵、Q 都交給面板（方向鍵才能捲面板），按著的鍵當成放開，游標放開才點得到。 */
   setPaused(paused: boolean) {
     this.paused = paused;
-    if (paused) this.broadside = null;
     if (!paused) return;
     this.keys.clear();
     this.stopAiming();
@@ -3956,7 +3955,6 @@ export class CityScene {
    */
   exitWalk() {
     this.seaCombat?.stop();
-    this.broadside = null;
     this.leaveGondola();
     this.endKaiju();
     this.endNpc(); // 召喚的人回俯瞰，電腦怪獸收掉（shortcut）
@@ -5631,11 +5629,19 @@ export class CityScene {
     this.seaLife.tick(Math.min(dt,0.05),this.trafficHost,this.connId??0,targets,b,area,this.port,this.gameDay(),this.clockMinute(),this.mode==='walk',this.pixelOn,this.pier?pierBoxes(this.pier):[],ships);
   }
 
+  // 海軍砲彈打中（S145，2026-11-16 使用者覺得太快被打死）：火箭的一半，開船時兩發才沉，走路兩發倒地
+  private navyHit() {
+    const b=this.boating;
+    if(b){if(++this.navyDents>=2)this.sinkBoat(b,null);else{this.shake=Math.max(this.shake,SHAKE*2);b.state.speed*=0.5;}return;}
+    this.takeHit(-1,'rocket',true,NAVY_DAMAGE);
+  }
+
   private seaAction(e:SeaEvent) {
     if(this.mode!=='walk'||this.dead!==null||!this.suburbs||!inSea(this.suburbs,this.eye)||this.feet()>SEA_Y+6)return;
     const me=this.boating?.state??this.eye,d=Math.hypot(me.x-e.x,me.z-e.z);
     const own=e.owner===(this.connId??0);
-    if(e.kind==='shell'&&own&&d<3.5)this.takeHit(-1,'rocket',true);
+    if(e.kind==='shell'&&own&&e.monster===undefined){if(d<NAVY_HIT)this.navyHit();}
+    else if(e.kind==='shell'&&own&&d<3.5)this.takeHit(-1,'rocket',true);
     if(e.kind==='sink'&&own&&d<6&&this.boating)this.sinkBoat(this.boating,{by:null,how:'rocket'});
     if(e.kind==='grab'&&own){this.shake=Math.max(this.shake,SHAKE);if(this.boating)this.boating.state.speed*=0.1;}
     if(e.kind==='wave'&&d<14){
@@ -5661,8 +5667,7 @@ export class CityScene {
     if (!combat) return;
     combat.sync(this.port);
     if (this.mode !== 'walk' || this.dead !== null) combat.stop();
-    const [fw, st] = this.paused ? [0,0] : moveInput(this.keys);
-    combat.step(dt, Math.sign(fw), Math.sign(st), this.paused);
+    combat.step(dt, this.seaAim());
     combat.warning(this.mode === 'walk' && (inPort(this.port, this.eye) || !!this.seaLife?.warning), this.pixelOn, this.nightShown);
   }
 
@@ -5670,12 +5675,26 @@ export class CityScene {
     if (this.seaCombat?.fire()) this.crime('seaAttack');
   }
 
-  private fireBroadside(side: number, charge: number) {
-    const b = this.boating, combat = this.seaCombat;
-    if (!b || !combat) return;
-    const heading = b.state.heading + side * Math.PI / 2;
-    const from = {x:b.state.x+Math.sin(heading)*(BOATS[b.kind].body.w+0.3),y:SEA_Y+0.6,z:b.state.z+Math.cos(heading)*(BOATS[b.kind].body.w+0.3)};
-    if (combat.fire(from,heading,8+charge*30)) this.crime('seaAttack');
+  // 海上的砲照準心瞄（同坦克，2026-11-16 使用者覺得 Z/X 蓄力、W/S 仰角太複雜）：3D 是畫面中間那條線打到海面的點，2D 是游標
+  private seaAim(): { from: ShellPoint; to: Point; boat: boolean } | null {
+    const combat = this.seaCombat;
+    if (!combat || this.mode !== 'walk' || this.dead !== null || this.paused || combat.farView && combat.active) return null;
+    const b = this.boating;
+    if (!combat.active && !b) return null;
+    let to: Point | null;
+    if (this.pixelOn) to = this.pixelPoint();
+    else {
+      const o = this.camera.position, dir = this.camera.getWorldDirection(new THREE.Vector3());
+      const flat = Math.hypot(dir.x, dir.z) || 1;
+      // 往上看（打不到海面）就當作看向很遠：仰角會停在最遠的 45°
+      const t = dir.y < -1e-3 ? (SHELL_SEA_Y - o.y) / dir.y : 1000 / flat;
+      to = { x: o.x + dir.x * t, z: o.z + dir.z * t };
+    }
+    if (!to) return null;
+    if (combat.active) return { from: combat.origin(), to, boat: false };
+    // 開船：從靠目標那側的船舷打
+    const s = b!.state, d = Math.hypot(to.x - s.x, to.z - s.z) || 1, r = BOATS[b!.kind].body.w + 0.3;
+    return { from: { x: s.x + (to.x - s.x) / d * r, y: SEA_Y + 0.6, z: s.z + (to.z - s.z) / d * r }, to, boat: true };
   }
 
   private seaShellHit(arc: ShellArc) {
@@ -5760,6 +5779,7 @@ export class CityScene {
   private boardBoat(b: CityScene['boats'][number]) {
     this.stopAiming();
     this.boating = b;
+    this.navyDents = 0;
     b.idle = 0;
     this.heliLook = { yaw: 0, pitch: 0 };
     this.keys.clear();
@@ -6071,7 +6091,7 @@ export class CityScene {
   // F：開直升機時下機；直升機旁邊上機；其他照舊上下車（頂樓、空中不能上車）
   private pressF() {
     if (this.seaCombat?.active) { this.seaCombat.stop(); return; }
-    if (this.seaCombat?.near(this.eye, this.feet()) && !this.inVehicle) { this.stopAiming(); this.seaCombat.toggle(); this.keys.clear(); return; }
+    if (this.seaCombat?.near(this.eye, this.feet()) && !this.inVehicle) { this.stopAiming(); this.seaCombat.toggle(); this.heliLook = { yaw: this.seaCombat.heading, pitch: 0.15 }; this.keys.clear(); return; }
     if (this.armyRide) return this.leaveArmy();
     if (this.gondolaWalk) return this.gondolaF(); // 車廂內優先處理纜車上下車
     const unit = this.nearArmyUnit();
@@ -8729,7 +8749,7 @@ export class CityScene {
   }
 
   /** 被 from 這條連線的人用 weapon 打中（CityView 驗過頻率）：扣血、往後退、畫面閃紅，血歸零就倒地（同被車撞死）。 */
-  takeHit(from: number, weapon: Weapon, cop = false) {
+  takeHit(from: number, weapon: Weapon, cop = false, damage?: number) {
     // 變身怪獸（S126）：只有玩家打得痛（NPC、警察的火箭不算），照 kaijuDamage 扣怪獸的血，打光就倒
     const kz = this.kaiju;
     if (kz) {
@@ -8751,7 +8771,7 @@ export class CityScene {
     if (this.driving) return breaksVehicles(weapon) ? this.dieInCar(kill) : undefined;
     if (this.riding) return breaksVehicles(weapon) ? this.dieRiding(kill) : undefined;
     if (!this.canFight() || !this.walkArea) return;
-    this.hp = hurt(this.hp, weapon);
+    this.hp = damage === undefined ? hurt(this.hp, weapon) : Math.max(0, this.hp - damage);
     this.hurtAt = performance.now() / 1000;
     this.events.hp(this.hp, true);
     if (!this.hp) return this.die('hit', kill);
@@ -10285,10 +10305,6 @@ export class CityScene {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (this.mode === 'choose' && e.code === 'Escape') this.cancelChoose();
     if (this.mode !== 'walk' || this.paused) return;
-    if (this.boating && (e.code === 'KeyZ' || e.code === 'KeyX')) {
-      if (!e.repeat && !this.broadside) this.broadside = {side:e.code==='KeyZ'?-1:1,since:performance.now()/1000};
-      e.preventDefault(); return;
-    }
     if (this.seaCombat?.active && e.code === 'Space') { e.preventDefault(); if (!e.repeat) this.fireCannon(); return; }
     // 同步點的繞圈鏡頭（S36）：按任何鍵跳過（Q 照樣回俯瞰）
     if (this.sync && e.code !== 'KeyQ') {
@@ -10377,10 +10393,6 @@ export class CityScene {
   }
 
   private onKeyUp = (e: KeyboardEvent) => {
-    if (this.broadside && (e.code === 'KeyZ' || e.code === 'KeyX')) {
-      const shot = this.broadside; this.broadside = null;
-      if (this.boating && !this.paused) this.fireBroadside(shot.side, Math.min(1, (performance.now()/1000-shot.since)/1.5));
-    }
     this.keys.delete(e.code);
     if (e.code === 'Tab') this.closeWheel(true);
     if (e.code === 'KeyC') this.closeSummonWheel(true);
@@ -10393,10 +10405,10 @@ export class CityScene {
   // 開車時滑鼠繞著車看（PointerLockControls 轉的會被追車鏡頭的 lookAt 蓋掉）；靈敏度跟它一樣 0.002
   private onDriveLook = (e: MouseEvent) => {
     // 開直升機也一樣（S35，使用者要求），上下看的範圍大一點
-    const d = this.driving ?? (this.aboard ? this.heliLook : null);
+    const d = this.driving ?? (this.aboard || this.seaCombat?.active ? this.heliLook : null); // 艦砲（S145）也用 heliLook，yaw 是絕對方向
     if (!d || !this.look.isLocked || this.paused || this.wheel || this.pingWheel || this.summonWheel) return; // 選盤開著時滑鼠是選格子
     d.yaw -= e.movementX * 0.002;
-    const [lo, hi] = this.riding ? RIDE_PITCH : this.aboard ? HELI_PITCH : CHASE_PITCH;
+    const [lo, hi] = this.riding ? RIDE_PITCH : this.aboard || this.seaCombat?.active ? HELI_PITCH : CHASE_PITCH;
     d.pitch = THREE.MathUtils.clamp(d.pitch + e.movementY * 0.002, lo, hi);
   };
 
@@ -10454,7 +10466,6 @@ export class CityScene {
 
   // 切到別的視窗時放開的鍵收不到 keyup，全部當成放開，不然會一直走
   private onBlur = () => {
-    this.broadside = null;
     this.keys.clear();
     this.stopAiming();
   };
@@ -13122,7 +13133,6 @@ export class CityScene {
 
   // 聖地面板開著時滾輪拉近拉遠
   private onRiteWheel = (e: WheelEvent) => {
-    if (this.seaCombat?.active) { e.preventDefault(); this.seaCombat.elevation = THREE.MathUtils.clamp(this.seaCombat.elevation - Math.sign(e.deltaY)*2,SHELL_ELEVATION.min,SHELL_ELEVATION.max); return; }
     if (this.pixelOn) {
       // 2D：滾輪縮放（走路最少 1 倍）
       e.preventDefault();
@@ -13184,7 +13194,7 @@ export class CityScene {
     // 開直升機時左鍵發射火箭（S125 使用者要求）：3D 打準心、2D 打游標
     if (e.button === 0 && this.piloting && this.mode === 'walk' && !this.paused && (this.look.isLocked || this.pixelOn)) return this.heliFire();
     if (e.button === 0 && this.armyRide && this.mode === 'walk' && !this.paused && (this.look.isLocked || this.pixelOn)) return this.armyFire();
-    if (e.button === 0 && this.seaCombat?.active && !this.paused) { this.fireCannon(); return; }
+    if (e.button === 0 && (this.seaCombat?.active || this.boating) && this.mode === 'walk' && !this.paused && (this.look.isLocked || this.pixelOn)) { this.fireCannon(); return; }
     if (this.kaiju) { // 變身怪獸不用一般武器，左鍵按住噴光束（S126）
       if (e.button === 0 && !this.paused && (this.look.isLocked || this.pixelOn)) this.kaiju.held = true;
       return;
@@ -14039,7 +14049,7 @@ export class CityScene {
     if (this.flight) this.updateFlight(now);
     else if (this.mode === 'walk' && this.kaiju) this.walkKaiju(dt);
     else if (this.mode === 'walk' && this.piloting) this.flyHeli(dt);
-    else if (this.mode === 'walk' && this.seaCombat?.active) { this.seaCombat.view(this.camera); }
+    else if (this.mode === 'walk' && this.seaCombat?.active) { this.seaCombat.view(this.camera, this.heliLook.yaw, this.heliLook.pitch); }
     else if (this.mode === 'walk' && this.boating) this.driveBoat(dt);
     else if (this.mode === 'walk' && this.flying) {
       if (!this.paused) this.flyPlane(dt); // 看詳細面板、手機時停在半空（同直升機懸停），不然沒人操作一直飛、撞了人在看面板時陣亡（審查抓到）
