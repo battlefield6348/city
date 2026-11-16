@@ -26,6 +26,9 @@ export const SHIP = {
   gangZ: 9.5, // 舷梯接在後甲板哪裡
   hull: 3.15 // 舷梯那裡的船殼半寬（舷牆外緣）
 } as const;
+// 後主砲塔（S146 使用者：現代軍艦配古董加農砲不協調 → 改用模型自己的砲塔當艦砲）：這幾塊從船身切出來會轉；
+// 砲座圓心（模型 x、z）是轉軸，砲管以耳軸（模型 y、z）抬仰角；模型原本砲塔朝船尾偏右舷，載入時照砲管位置量出來轉正
+export const SHIP_TURRET = { house: ['polySurface153'], barrels: ['polySurface149', 'polySurface150', 'polySurface151', 'polySurface152'], pivot: { x: 0, z: 3.27 }, trunnion: { y: 2.72, z: 4.05 }, operator: 7 } as const;
 export const SHIP_LEN = 24; // 遊戲裡多長（約 90 公尺；S146 使用者要求從 48 縮一半：其他大型載具都縮小過，郵輪 10.6，48 時軍艦看起來是郵輪的四倍半）
 export const SHIP_SCALE = SHIP_LEN / (SHIP.zMax - SHIP.zMin);
 export const SHIP_CLEAR = 1.5; // 船殼最寬處到淺水區外緣（走路涉水碰不到船）
@@ -48,7 +51,7 @@ export const CONTAINER = { w: 0.9, l: 1.8, h: 0.72 } as const; // 貨櫃（Water
 // 水泥碼頭（S146 使用者要求美化、跟基地合併）：合併後基地朝海那面到岸壁整片是平的水泥地，岸壁在淺水區最外面那條線（沿岸取最遠的，直的）
 export const QUAY_Y = 0; // 碼頭面高（同陸地）
 export const QUAY_GAP = 0.5; // 岸壁到船殼最寬處
-export const GANG_RUN = 2.6; // 舷梯在碼頭上那段多長（碼頭比甲板高約 0.9，拉長才不會太陡）
+const GANG_ON_QUAY = 0.15; // 舷梯岸上那頭搭在碼頭上多少（從岸壁才往下降到甲板；審查抓到原本從碼頭上 2.6 就開始降，那段比碼頭面低、人陷進水泥）
 export const CRANE = { gauge: 2.6, span: 2.2, h: 3.4, boom: 5, leg: 0.22 } as const; // 港口門形吊車（方塊拼，S146 使用者同意：找不到 CC0／CC-BY 模型）：兩腳沿岸距、跨距（垂直岸壁）、橫樑高、吊臂往海伸多長、腳粗
 export const WAREHOUSE = { l: 4.6, w: 2, h: 1.8 } as const; // 倉庫（Kenney City Kit Industrial building-s 放大）：長（沿岸）、深、高
 export const HQ = { l: 4, w: 2.4, h: 3.2 } as const; // 海軍司令部（同包 building-a 放大）
@@ -226,7 +229,7 @@ export function portFor(s: Suburbs): Port | null {
   const tip = toWorld(side * (halfDeck(SHIP.gangZ) - GANG_ONTO), SHIP.gangZ);
   const hullPt = toWorld(side * SHIP.hull, SHIP.gangZ);
   const gu2 = tip.x * sea.lat.x + tip.z * sea.lat.z;
-  const root = quay ? W(gu2, qd - GANG_RUN) : W(gu2, shoreAt(b, gu2) - GANG_ROOT);
+  const root = quay ? W(gu2, qd - GANG_ON_QUAY) : W(gu2, shoreAt(b, gu2) - GANG_ROOT);
   const len = Math.hypot(tip.x - root.x, tip.z - root.z);
   const dir = { x: (tip.x - root.x) / len, z: (tip.z - root.z) / len };
   const gangway: Gangway = { root, tip, dir, len, hull: (hullPt.x - root.x) * dir.x + (hullPt.z - root.z) * dir.z, y0: quay ? quay.y : ground(b, gu2, shoreAt(b, gu2) - GANG_ROOT) };
@@ -444,6 +447,16 @@ export function onQuay(port: Port | null, p: Point): boolean {
   const front = port.gateEnd === 'u0' ? port.u0 : port.u1;
   const inBaseSpan = (u - front) * (m.uB - front) >= 0 && Math.abs(u - front) <= Math.abs(m.uB - front);
   return d >= (inBaseSpan ? m.bd : port.dIn);
+}
+
+/** 站在碼頭上往岸壁外走（prev 在碼頭上）：夾回岸壁內側（扣掉半寬 m），同 pier.ts 的 keepOnPier；不然出了岸壁照淺水區外緣拉回，最多瞬移約 9。 */
+export function keepOnQuay(port: Port | null, p: Point, prev: Point, m: number): Point | null {
+  const q = port?.quay;
+  if (!port || !q || !onQuay(port, prev)) return null;
+  const b = port.sea.beach;
+  const d = p.x * b.out.x + p.z * b.out.z;
+  const lim = q.d - m;
+  return d <= lim ? p : { x: p.x - b.out.x * (d - lim), z: p.z - b.out.z * (d - lim) };
 }
 
 /** 碼頭面高度（不在碼頭上 null）：場景 groundAt 用，蓋過底下的沙灘坡與淺水。 */

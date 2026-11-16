@@ -391,4 +391,6 @@
 - 碼頭：`Port.quay`（`d` 岸壁、`y` 碼頭面、`regions` 範圍方框）、`onQuay`、`quayFloor`（場景 `groundAt` 在棧板之後看它，`keep` 在碼頭上不跑 `keepAshore`）、`portGround` 在碼頭上回碼頭面；`portBoatBoxes` 含碼頭；軍艦靠岸壁（`QUAY_GAP`）、舷梯從碼頭 `GANG_RUN` 往下（`portModel` 的斜板照高低反過來擺）
 - 設施：`Port.cranes`（四腳方框擋人車）、`buildings`（`warehouse`／`hq`，`WAREHOUSE`／`HQ` 尺寸）、`flag`、`lamps`；`portBoxes` 含建築、吊車腳、路燈桿；`portModel` 的 `drawQuay` 畫碼頭面與岸壁、標線、繫纜樁、門形吊車（方塊拼，使用者同意）、旗杆、路燈燈頭（`lit` 夜色換色），倉庫司令部路燈走 `loadKit`（`city-kit-industrial`、`city-kit-roads/light-curved`）
 - 軍艦 `SHIP_LEN` 24（原本 48）
+- 舷梯搭在岸壁邊（`GANG_ON_QUAY`）才往下到甲板；`keepOnQuay`（場景 `keep` 最先看，上一步在碼頭上就夾在岸壁內側）；碼頭設施不標 'port'（`instanced` 的 `mark`），2D 照 3D 畫
+- 艦砲（S142 的 `seaCombat.ts`／`shell.ts`，S146 改）：`aimShell(from, heading, elevation, floor)` 照拋物線找第一次碰到 `floor`（場景給：海上是海面、其他 `heliFloor` 含屋頂）的點，不再夾在沙灘內緣（使用者拿掉規格 D4）；`seaShellHit` 落在陸地走 `explode`、海上照舊打船；艦砲是軍艦模型的後主砲塔（`SHIP_TURRET`：外殼、砲管節點名稱、砲座圓心、耳軸、操作位置），`portModel` 畫船身時跳過，`seaCombat` 另外載軍艦模型只取這幾塊、轉正後當可轉的砲塔（`cannon` 轉向、`barrels` 抬仰角、`origin()` 是砲口）
 - shortcut：2D 像素模式沒畫碼頭與新設施（照舊畫沙灘）；吊車不會動

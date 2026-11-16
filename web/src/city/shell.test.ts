@@ -1,23 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import { aimShell, shellAt, SHELL_SEA_Y } from './shell';
-import { sandAt, type Beach } from './beach';
-const b = { out: { x: 0, z: 1 }, sand: 0, shore: 12 } as Beach;
-describe('艦砲彈道', () => {
+import type { Point } from './walk';
+// 海在 z > 12（海面），往 −z 是陸地（高 0）
+const floor = (p: Point) => (p.z > 12 ? SHELL_SEA_Y : 0);
+describe('艦砲彈道（S146 起打得到陸地）', () => {
   it('起點與落點正確，中途拋起，超時停在落點', () => {
-    const arc = aimShell({ x: 0, y: 1, z: 35 }, 0, 35, b);
+    const arc = aimShell({ x: 0, y: 1, z: 35 }, 0, 35, floor);
     expect(shellAt(arc, 0)).toEqual(arc.from);
-    expect(shellAt(arc, arc.seconds).y).toBeCloseTo(SHELL_SEA_Y);
+    expect(shellAt(arc, arc.seconds).y).toBeCloseTo(SHELL_SEA_Y, 2);
     expect(shellAt(arc, arc.seconds / 2).y).toBeGreaterThan(10);
-    expect(shellAt(arc, arc.seconds + 10).z).toBe(arc.to.z);
+    expect(shellAt(arc, arc.seconds + 10).z).toBeCloseTo(arc.to.z);
   });
-  it('朝陸地最大仰角也只到沙灘內緣，四種海岸方向一致', () => {
-    for (const out of [{x:0,z:1},{x:0,z:-1},{x:1,z:0},{x:-1,z:0}]) {
-      const beach = { ...b, out };
-      const arc = aimShell({ x: out.x * 35, z: out.z * 35, y: 1 }, Math.atan2(-out.x, -out.z), 65, beach);
-      expect(arc.clamped).toBe(true);
-      const u = -arc.to.x * out.z + arc.to.z * out.x;
-      expect(arc.to.x * out.x + arc.to.z * out.z).toBeGreaterThanOrEqual(sandAt(beach, u));
-      expect(shellAt(arc, arc.seconds).y).toBeCloseTo(arc.to.y);
-    }
+  it('朝陸地打：落在沙灘內緣以內的陸地上（不再被夾在沙灘）', () => {
+    const arc = aimShell({ x: 0, y: 1, z: 35 }, Math.PI, 20, floor);
+    expect(arc.to.z).toBeLessThan(0);
+    expect(arc.to.y).toBeCloseTo(0, 2);
+  });
+  it('彈道碰到山先炸在山上', () => {
+    // z −10 以後是高 20 的山壁：沒有山會落在 z 約 −41，有山就炸在山壁上
+    const arc = aimShell({ x: 0, y: 1, z: 35 }, Math.PI, 20, (p) => (p.z > 12 ? SHELL_SEA_Y : p.z > -10 ? 0 : 20));
+    expect(arc.to.z).toBeGreaterThan(-10.5);
+    expect(arc.to.z).toBeLessThan(-9.5);
   });
 });

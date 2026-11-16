@@ -1,7 +1,7 @@
 import { SeaLife } from './seaLife';
 import type { SeaEvent, SeaTarget } from './seaEncounter';
 import { SeaCombat } from './seaCombat';
-import { SHELL_BLAST, SHELL_ELEVATION, type ShellArc } from './shell';
+import { SHELL_BLAST, SHELL_ELEVATION, SHELL_SEA_Y, shellInWater, type ShellArc } from './shell';
 import { TreeDamage, applyTreeDamage, markTreeInstances } from './treeDamage';
 import { pixelSurfacePoint, rayTerrain } from './pixel/terrainAim';
 import type { PixelScar } from './pixel/scorchPixel';
@@ -56,7 +56,7 @@ import { PuffCloud } from './puffs';
 import { beamHits, blastUnits, DRIVABLE, driveUnit, packArmy, parseArmy, spawnArmy, stepArmy, type Army, type ArmyWire, type UnitKind, type UnitView } from './army';
 import { baseSolids, GUARD_CEILING, GUARD_DAMAGE, GUARD_FIRE, GUARD_RANGE, inBase } from './base';
 import { drawBase } from './baseModel';
-import { inPort, keepAboard, onQuay, portBoatBoxes, portOf, quayFloor, shipFloor } from './port';
+import { inPort, keepAboard, keepOnQuay, onQuay, portBoatBoxes, portOf, quayFloor, shipFloor } from './port';
 import { drawPort, type PortView } from './portModel';
 import { addHole, clearHoles, holeCount, patchHoles } from './holes';
 import { disposeBeam, dropKaiju, kaijuTemplate, makeBeam, makeKaiju, placeBeam, setKaijuPose, type KaijuKit, type KaijuRig } from './kaijuModel';
@@ -5649,7 +5649,12 @@ export class CityScene {
   private updateSeaCombat(dt: number) {
     if (!PLAY) return;
     if (!this.seaCombat && this.port) {
-      this.seaCombat = new SeaCombat(this.container, arc => this.seaShellHit(arc), kind => this.events.seaSound?.(kind), url => loadMeshes(new GLTFLoader(), url));
+      // 落點照地面、屋頂、海面（S146 起打得到陸地）：海上是海面，其他照 heliFloor（含屋頂，打到樓炸在樓上）
+      this.seaCombat = new SeaCombat(this.container, arc => this.seaShellHit(arc), kind => this.events.seaSound?.(kind), url => loadMeshes(new GLTFLoader(), url), (p, y) => {
+        const beach = this.suburbs?.beach;
+        const ground = this.heliFloor({ ...p, y });
+        return beach && shellInWater(beach, p) ? Math.max(ground, SHELL_SEA_Y) : ground;
+      });
       this.scene.add(this.seaCombat.root);
     }
     const combat = this.seaCombat;
@@ -5675,10 +5680,15 @@ export class CityScene {
 
   private seaShellHit(arc: ShellArc) {
     const p = arc.to;
-    this.seaLife?.hit(p,300,SHELL_BLAST);
+    this.seaLife?.hit(p,300,SHELL_BLAST); // 海怪（S145）：落點不管在哪都先算
+    // 落在陸地（S146 起打得到）：照一般爆炸，炸得到人、車、直升機飛機，算開火的人
+    if (!(this.suburbs?.beach && shellInWater(this.suburbs.beach, p))) {
+      this.explode(new THREE.Vector3(p.x, p.y, p.z), 'rocket');
+      return;
+    }
     this.boom(p);
     this.myBooms.push([p.x,p.y,p.z]);
-    // 只打海上的船，爆風不越過沙灘內緣傷到城市。
+    // 落在海上：打海上的船與泡在海裡的人
     for (const b of this.boats) if (b.wreck === null && !this.peerBoat(b.dock.slot) && toBoat(p,b.state,BOATS[b.kind].body) < SHELL_BLAST) this.sinkBoat(b,{by:null,how:'rocket'});
     for (const [id,peer] of this.peers) if (peer.boat && toBoat(p,peer.shown,BOATS[peer.boat.kind].body)<SHELL_BLAST) this.hits.push({to:id,w:'rocket'});
     for (const [id,peer] of this.fighters()) if (peer.state.mode === 'walk' && this.suburbs && inSea(this.suburbs,peer.shown) && Math.hypot(peer.shown.x-p.x,peer.shown.z-p.z)<SHELL_BLAST) this.hits.push({to:id,w:'rocket'});
@@ -6951,7 +6961,9 @@ export class CityScene {
     if (aboard) return aboard;
     // 海（S132）：走路到淺水區外緣、開車到海岸線；站在碼頭上（S139）往深海那邊走出棧板邊時夾回棧板上
     // 軍港水泥碼頭（S146）伸到淺水區外：站在碼頭上不拉回岸邊（走出岸壁才照常拉回淺水區外緣，那條線一定在碼頭上）
-    if (s && !onQuay(this.port, p)) p = walking && this.pier && prev && onPier(this.pier, prev) ? keepOnPier(this.pier, p, m, (q) => keepAshore(s, q, m, true)) : keepAshore(s, p, m, walking);
+    const quay = s && prev ? keepOnQuay(this.port, p, prev, m) : null;
+    if (quay) p = quay;
+    else if (s && !onQuay(this.port, p)) p = walking && this.pier && prev && onPier(this.pier, prev) ? keepOnPier(this.pier, p, m, (q) => keepAshore(s, q, m, true)) : keepAshore(s, p, m, walking);
     const c = this.cityArea!;
     // 溫泉（S122）：池子走得進去，池緣與石頭那一圈只有入口通道過得去；被擋時沿軸滑（同 moveWithin）
     if (walking && prev && springBlocked(this.leisure, p, m)) {

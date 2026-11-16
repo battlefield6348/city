@@ -7,7 +7,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 import { markScenery } from './pixel/scenerySprites';
-import { CONTAINER, CRANE, GANG_W, HQ, portGround, SHIP, TOWER_BASE_H, TOWER_SCALE, WAREHOUSE, WATER_Y, type CargoKind, type Port } from './port';
+import { CONTAINER, CRANE, GANG_W, HQ, portGround, SHIP, SHIP_TURRET, TOWER_BASE_H, TOWER_SCALE, WAREHOUSE, WATER_Y, type CargoKind, type Port } from './port';
 
 interface Part {
   geo: THREE.BufferGeometry;
@@ -49,8 +49,10 @@ function loadKit() {
         const gltf = await loader.loadAsync(`${BASE}models/${file}`);
         gltf.scene.updateMatrixWorld(true);
         const parts: Part[] = [];
+        const turret = new Set<string>([...SHIP_TURRET.house, ...SHIP_TURRET.barrels]); // 後主砲塔由艦砲（seaCombat.ts）自己畫、會轉
         gltf.scene.traverse((o) => {
           if (!(o instanceof THREE.Mesh)) return;
+          if (name === 'ship' && turret.has(o.name)) return;
           const mat = o.material as THREE.MeshStandardMaterial;
           const tint = name === 'fence' || name === 'gate' ? FENCE_TINT[mat.name] : undefined;
           parts.push({ geo: o.geometry.clone().applyMatrix4(o.matrixWorld), map: mat.map, color: tint ? new THREE.Color(tint) : mat.color.clone() });
@@ -85,7 +87,7 @@ function mergeByColor(parts: Part[]): Part[] {
 const material = (p: Part) => new THREE.MeshLambertMaterial({ map: p.map, color: p.color });
 
 /** 同一種模型擺很多個：每塊一組 InstancedMesh（幾何先套 fix 轉正對齊）。 */
-function instanced(g: THREE.Group, parts: Part[], fix: THREE.Matrix4, mats: THREE.Matrix4[], shadow = true) {
+function instanced(g: THREE.Group, parts: Part[], fix: THREE.Matrix4, mats: THREE.Matrix4[], shadow = true, mark = true) {
   if (!mats.length) return;
   for (const p of parts) {
     const m = new THREE.InstancedMesh(p.geo.clone().applyMatrix4(fix), material(p), mats.length);
@@ -93,7 +95,7 @@ function instanced(g: THREE.Group, parts: Part[], fix: THREE.Matrix4, mats: THRE
     m.computeBoundingSphere();
     m.castShadow = shadow;
     m.receiveShadow = true;
-    g.add(markScenery(m, 'port'));
+    g.add(mark ? markScenery(m, 'port') : m); // 標 'port' 的在 2D 換成像素圖；S146 碼頭設施沒有像素圖，不標、2D 照 3D 畫
   }
 }
 
@@ -258,14 +260,14 @@ function drawModels(g: THREE.Group, port: Port, k: Record<PortModel, Part[]>) {
     const bb = bboxOf(k[kind]);
     const fix = new THREE.Matrix4().makeTranslation(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
     const sc = size.l / (bb.max.x - bb.min.x);
-    instanced(g, k[kind], fix, port.buildings.filter((q) => q.kind === kind).map((q) => compose(q.x, Y(q), q.z, new THREE.Euler(0, q.heading, 0), sc)));
+    instanced(g, k[kind], fix, port.buildings.filter((q) => q.kind === kind).map((q) => compose(q.x, Y(q), q.z, new THREE.Euler(0, q.heading, 0), sc)), true, false);
   }
   // 碼頭路燈：燈臂（模型 −z）朝陸地照碼頭面；燈頭另外疊一顆會亮的
   if (port.lamps.length) {
     const lb = bboxOf(k.lamp);
     const fix = new THREE.Matrix4().makeTranslation(-(lb.min.x + lb.max.x) / 2, -lb.min.y, -lb.max.z);
     const sc = LAMP_H / (lb.max.y - lb.min.y);
-    instanced(g, k.lamp, fix, port.lamps.map((l) => compose(l.x, Y(l), l.z, new THREE.Euler(0, l.heading, 0), sc)));
+    instanced(g, k.lamp, fix, port.lamps.map((l) => compose(l.x, Y(l), l.z, new THREE.Euler(0, l.heading, 0), sc)), true, false);
   }
 
   // 軍艦：模型原始座標照 Ship 擺（原點、朝向、縮放），照顏色合併過的幾塊
@@ -304,7 +306,7 @@ function drawQuay(g: THREE.Group, port: Port, lampHead: THREE.MeshBasicMaterial)
     m.rotation.y = ry;
     m.castShadow = shadow;
     m.receiveShadow = true;
-    g.add(markScenery(m, 'port'));
+    g.add(m);
     return m;
   };
   // 碼頭面與岸壁（一塊方塊，頂面 q.y、往下埋進海裡）
@@ -351,7 +353,7 @@ function drawQuay(g: THREE.Group, port: Port, lampHead: THREE.MeshBasicMaterial)
     part(1.1, 0.5, 1.1, 0, CRANE.h + 0.75, -sz - 0.2, '#d8d5cc'); // 機房
     part(0.9, 0.35, 0.7, 0, CRANE.h + 0.08, sz + CRANE.boom * 0.55, '#e3b53a'); // 吊車座（掛在大樑下）
     part(0.04, 1.6, 0.04, 0, CRANE.h - 0.8, sz + CRANE.boom * 0.55, '#2f3236'); // 吊索
-    g.add(markScenery(crane, 'port'));
+    g.add(crane);
   }
   // 旗杆與海軍旗（深藍底，不放國旗）
   if (port.flag) {
@@ -363,6 +365,6 @@ function drawQuay(g: THREE.Group, port: Port, lampHead: THREE.MeshBasicMaterial)
   for (const l of port.lamps) {
     const m = new THREE.Mesh(head, lampHead);
     m.position.set(l.x - out.x * LAMP_REACH, q.y + LAMP_H - 0.08, l.z - out.z * LAMP_REACH);
-    g.add(markScenery(m, 'port'));
+    g.add(m);
   }
 }
