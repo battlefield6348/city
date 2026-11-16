@@ -44,6 +44,9 @@ async function load() {
   const request = ++seq;
   releaseThumbs();
   list.value = [];
+  // 換年度／換人時關掉預覽與刪除確認：縮圖已釋放，刪除也會拿新的 base 配舊 id
+  preview.value = null;
+  pendingDelete.value = null;
   const base = props.base;
   if (!base) return;
   try {

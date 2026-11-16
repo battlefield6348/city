@@ -125,6 +125,7 @@ S113：GuideView 的 journey／troubleshooting 新文章、部署導覽，以及
 - S150：兩頁改成考核表（唯讀時用 `filledItems` 拿掉空白的工作績效，成員沒列時顯示「沒有列工作績效」、主管也沒有空白列可評）——`SelfBasics` → `ScoreSheet`（成員可增刪工作績效列；管理員逐列填主管評核與主管意見）→ `SelfNotes`（四個條列）；成員存檔前 `withoutBlankSelf` 拿掉空白列
 - S149：`ReviewView` 改用 `reviews/SelfForm`（S150 拆成 `SelfBasics`／`SelfNotes`）；面談完成（`done`）時藏掉單獨的「OEMI 自評」，改顯示「面談結果」：`ScoreSheet`（S150 前是 `RatingTable`）自評與主管評分並排、`GoalsTable`／`ConfirmChecks` 唯讀、「確認內容無誤」按鈕（`confirmMyReview`，按過顯示確認時間）
 - `ReviewAdminView.vue`（`/reviews/admin`，路由 `meta.admin`，導覽列「績效評核」只有 `auth.isAdmin` 看得到，API 也擋）：年度選單（明年到四年前）＋ `n-data-table` 列大家的狀態（API 不列自己），點已送出的列開 `n-drawer`（`canOpen`：還沒寫、草稿都打不開，API 也對草稿回 403）：唯讀的 `SelfBasics`、`ScoreSheet`（主管評核與主管意見兩欄評核中可改）、`SelfNotes`、第 2 部分主管準備（回饋列可增刪）、第 3 部分面談紀錄（`INTERVIEW_STAGES`）、`GoalsTable`、`ConfirmChecks`；第 2、3 部分標「只有管理員看得到」。只有 `reviewing` 而且自己是開始評核的主管（`isOwner`：`reviewer_id` 等於自己）能編輯；不是那位主管時顯示「只能查看」提示（`review-admin-readonly`），轉換按鈕只剩「開始評核」；右上「儲存」與 `actions`（`adminActions` 過濾後）的轉換按鈕，轉換前 `window.confirm` 說明後果、評核中有沒存的內容先存，轉換回 409（別的管理員剛改了狀態）就重新載入抽屜。存檔前用 `withoutBlankRows` 拿掉整列空白的回饋與目標。關抽屜、離開頁面（`onBeforeRouteLeave`）、關分頁（`beforeunload`）有沒存的修改先確認；關抽屜同意放棄就清掉表單，並重抓列表
+- S151：`ReviewView` 的「等級定義」預設展開（`default-expanded-names`）；「一、工作績效」考核表下面與 `SelfNotes` 的 slot 各放一個 `ReviewAttachments`（`filesBase`：有自評才有前綴，`before-upload` 傳 `save`，還沒存過時第一次上傳先存草稿），面談完成後「面談結果」的考核表下面也放唯讀的工作績效附件；`ReviewAdminView` 兩區都放唯讀的 `ReviewAttachments`（`adminReviewBase`）
 
 ### S120 統計頁
 

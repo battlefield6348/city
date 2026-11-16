@@ -4,7 +4,7 @@
 
 ## 關鍵檔案
 
-- `attachment.go`：`Register(g, db, dir)` 掛 `GET/POST /issues/:key/attachments`（POST 收 multipart 的 `file` 欄位）、`GET/DELETE /attachments/:id`；`MaxSize` = 20MB；`Store(dir, src)`（產生 storage_key、先寫 `.tmp` 再 rename、內容判斷類型）與 `CleanFilename` 匯出給 Jira 匯入共用
+- `attachment.go`：`Register(g, db, dir)` 掛 `GET/POST /issues/:key/attachments`（POST 收 multipart 的 `file` 欄位）、`GET/DELETE /attachments/:id`；`MaxSize` = 20MB；`Store(dir, src)`（產生 storage_key、先寫 `.tmp` 再 rename、內容判斷類型）與 `CleanFilename` 匯出給 Jira 匯入共用；S151 再匯出 `ReadUpload(c)`（讀 multipart `file`、413／400）、`Serve(c, dir, key, filename, contentType, modtime)`（下載標頭）、`IsPreviewable`、`ValidKey` 給績效附件（`internal/review/attachments.go`）共用，改這些就是兩邊一起改
 - `attachment_test.go`：超過 20MB 回 413、未登入下載 401 且下載標頭正確（測試 DB `iini_test_attachment`，存檔目錄用 `t.TempDir()`）
 
 ## 慣例與約束

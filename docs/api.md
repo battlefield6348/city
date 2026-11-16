@@ -119,6 +119,16 @@ S120 起。只有管理員在網頁登入後能看；API token（包括管理員
 
 S148 起。`/api/reviews/*` 只有網頁登入的成員與管理員能用；**API token（包括可寫、管理員的 token）一律回 403**，檢視者也回 403（讀取也擋）。績效是個人資料，不開放給 AI 或服務呼叫。S149 的管理員評核 `/api/reviews/admin/*` 同樣只限網頁登入的管理員（`auth.RequireAdmin`），而且不能評自己。
 
+S151 附件：「一、工作績效」（`section=work`）與「三、困難、自評與發展方向」（`section=notes`）各一區，每區最多 20 個、單檔 20MB。
+
+| API | 說明 |
+| --- | --- |
+| `GET /api/reviews/me/:year/attachments` | 自己這一年的附件 `[{id,section,filename,content_type,size,created_at,previewable}]`；這一年還沒寫自評回 404 |
+| `POST /api/reviews/me/:year/attachments` | multipart `file`＋`section`（`work`／`notes`）；要先有這一年的自評（404），主管開始評核後 409 |
+| `GET /api/reviews/me/:year/attachments/:id` | 下載（一律 `attachment`；`previewable` 的圖片加 `?inline=1` 才 inline） |
+| `DELETE /api/reviews/me/:year/attachments/:id` | 刪除，成功 204；主管開始評核後 409 |
+| `GET /api/reviews/admin/:userId/:year/attachments`、`…/attachments/:id` | 管理員看與下載成員的附件；草稿 403、自己的 403；管理員不能上傳或刪除 |
+
 ## 城市八卦山
 
 需登入。留言對一般成員匿名；伺服器保留作者 ID 用於節流，不提供作者查詢 API。
