@@ -1,0 +1,24 @@
+# web/src/reviews/
+
+績效（S148 我的績效、S149 管理員評核）共用的規則與元件。設計、狀態規則見 `docs/designs/2026-11-16-performance-review.md`。
+
+## 關鍵檔案
+
+- `review.ts`：單一事實來源
+  - `OEMI_META`／`OEMI_GRADES`：O 傑出、E 超出期望、M 符合期望、I 需改進（定義與例子照使用者 2026-11-16 給的表）；`RATING_ITEMS`：五個評分項目與順序；`REVIEW_STATUS_META`：四種狀態的名稱與標籤顏色
+  - `currentYear()`：台灣時間的今年（跟後端 `review.CurrentYear` 一致）；`creatableYears`（今年、明年）、`yearOptions`（年度選單）
+  - `canEditSelf(status, year, cur)`：還沒寫過只有今年、明年能新增；寫過的 `draft`／`submitted` 都能改、不管哪一年（使用者決定 B）。後端也擋，這裡只決定畫面唯讀
+  - `emptySelf`／`normalizeSelf`：補齊後端回來缺的欄位，評核期間空字串時補回該年度
+- `OemiTag.vue`：等級標籤（`grade` 空字串顯示「未評」）
+- `OemiGuide.vue`：等級定義表
+- `RatingTable.vue`：五個項目的評分表；`self` 一欄，給了 `manager` 多一欄主管評分（S149）；`editable` 指哪一欄能改（`'self'`／`'manager'`／null），改動用 `update:self`／`update:manager` 回傳整份；每格有 `data-testid="rating-<self|manager>-<項目>"`
+- `review.test.ts`：年份、能不能編輯、補齊欄位
+
+## 慣例與約束
+
+- `architecture.test.ts` 有規則：`OEMI_META`／`OEMI_GRADES` 只能出現在本目錄的 `review.ts`、`OemiTag`、`OemiGuide`、`RatingTable`；頁面要畫等級一律用這些元件
+- 型別在 `api/reviews.ts`（`OemiGrade`、`Ratings`、`ReviewSelf`、`MyReview`）
+
+## 與上層的關係
+
+給 `views/ReviewView.vue`（S148）、之後的管理員評核頁（S149）用。

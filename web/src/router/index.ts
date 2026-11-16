@@ -34,6 +34,8 @@ const router = createRouter({
     { path: '/members', name: 'members', component: () => import('@/views/MembersView.vue'), meta: { admin: true } },
     // S120 統計頁（進度追蹤），只給管理員（API 也擋）
     { path: '/stats', name: 'stats', component: () => import('@/views/StatsView.vue'), meta: { admin: true } },
+    // S148 我的績效：檢視者沒有（meta.writer 導回首頁，API 也擋）
+    { path: '/reviews', name: 'reviews', component: () => import('@/views/ReviewView.vue'), meta: { writer: true } },
     { path: '/tokens', name: 'tokens', component: () => import('@/views/TokensView.vue') },
     { path: '/deployments', name: 'deployments', component: () => import('@/views/DeploymentsView.vue') },
     { path: '/guide', name: 'guide', component: () => import('@/views/GuideView.vue') },

@@ -87,6 +87,8 @@ watch(
               <router-link :to="{ name: 'deployments' }">部署追蹤</router-link>
               <!-- 統計（S120）只有管理員看得到，路由與 API 也擋 -->
               <router-link v-if="auth.isAdmin" :to="{ name: 'stats' }">統計</router-link>
+              <!-- 我的績效（S148）檢視者沒有，路由與 API 也擋 -->
+              <router-link v-if="auth.canEdit" :to="{ name: 'reviews' }">我的績效</router-link>
             </template>
           </nav>
           <div class="header-right">
