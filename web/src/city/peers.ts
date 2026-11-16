@@ -2,6 +2,7 @@ import type { RestPose } from './leisure';
 // 城市多人在線（S32）：自己的狀態怎麼送、別人的狀態怎麼收（純函式，不碰 Three.js）。
 // 別人的 data 是另一個分頁送的、伺服器不檢查（只補 from／user），所以這裡要當不可信資料驗過才用。
 
+import { ROOM_Y } from './warshipRooms';
 import { AVATARS, type Avatar } from './avatars';
 import { GUNS, type Gun, type HeldKind } from './combat';
 import { parseRite, type Rite, type RiteWire } from './rites';
@@ -163,7 +164,7 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     gun: GUNS.includes(d.g as Gun) || d.g === 'knife' ? (d.g as HeldKind) : null,
     ride: riding ? (d.r as number) : null,
     seat: riding ? (d.q as number) : 0,
-    level: finite(d.l) ? Math.min(Math.max(d.l, -MAX_DIP), MAX_JUMP) : null,
+    level: finite(d.l) ? (Math.abs(d.l - ROOM_Y) < 1 ? ROOM_Y : Math.min(Math.max(d.l, -MAX_DIP), MAX_JUMP)) : null, // 軍艦的房間在地圖底下（S147）照收
     lights: d.m === 'drive' && d.lt === 1,
     pitch: d.m === 'plane' && finite(d.pi) ? Math.min(Math.max(d.pi, -MAX_TILT), MAX_TILT) : 0,
     roll: d.m === 'plane' && finite(d.ro) ? Math.min(Math.max(d.ro, -MAX_TILT), MAX_TILT) : 0,

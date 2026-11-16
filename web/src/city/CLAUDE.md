@@ -405,4 +405,7 @@
 - 輸入：F 在舵位掌舵／離開（`atHelm` 算 `inVehicle`，主迴圈走 `steerWarship`）、E 在彈藥艙口按住（`loadKey`，`updateLoading`）、G 由 CityView 先問 `warshipSignalKey`；`fireCannon` 只有 `seaCombat.active`（正在操作軍艦砲塔）才檢查／消耗軍艦砲彈，郵輪與快艇不套用一發限制
 - 同步：`myState` 加 `wr`（主機多 `h`），CityView 收到交給 `setPeerWarship`；`removePeer` 清請求
 - `walkArea` 延伸到 `boatBounds`（站在開出去的軍艦上不被夾回來）
+- 第 2 版：甲板入口 `DOORS`（`helm` 艦橋的門按 F 直接掌舵，`steerWarship` 每格把人放回門口；`turret` 砲塔艙口）；砲塔室 `warshipRooms.ts`（`ROOMS.turret`：房間在 `ROOM_Y` −400 的固定世界位置、`solids` 擋路設備、`spots` 互動點、`roomWalk`、`spotAt`、`roomAt`）。場景 `interior`（`enterRoom`／`leaveRoom`、`walkRoom` 第一人稱、`roomUse` 取彈退彈殼、`updateLoading` 抱著砲彈在砲尾按住 E、`buildRooms` 畫房間與管線〔matcap 材質 `roomMatcap`〕、`carryMesh`）；`groundAt` 在房間高度回 `ROOM_Y`；`peers.ts` 的 `level` 收 `ROOM_Y`；別人在房間、自己不在時藏名牌；海怪目標把房間裡的人換成軍艦位置；`inVehicle` 含 `interior`（不能拿武器、不被車撞）
+- 軍艦範圍：`hostWarship` 的 `bounds` 往內縮 `WARSHIP.body.len + 1`（照船身中心夾，不縮的話甲板一半在走路範圍外、人被夾回邊界）
+- 重生：`enterWalk` 點在軍艦上走 `landOnWarship`；`updateDeath` 先 `warshipRespawn`（死前在船上〔`crewAt`〕、軍艦在海上）
 - 耐打（2026-11-16 使用者調）：`WARSHIP_HP` 300、命中照船身長方形（`seaDamage` 用 `toBoat`）、海軍砲彈 `DAMAGE.navyShell` 減半；`fireCannon` 只有操作軍艦砲塔（`seaCombat.active` 而且不是開小船）才看砲彈、不算 `seaAttack`

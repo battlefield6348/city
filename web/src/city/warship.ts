@@ -1,5 +1,5 @@
 // 會開的軍艦（S147，使用者要求；純函式，不碰 Three.js）。
-// 使用者決定：一個人也能開也能打，但要自己跑位置——舵位開船（離開舵位放掉油門慢慢漂）、砲塔開火、船尾彈藥艙口按住 E 裝填；
+// 使用者決定：一個人也能開也能打，但要自己跑位置——駕駛室舵輪開船（離開舵位放掉油門慢慢漂）、砲塔室瞄準鏡開火、砲塔室裡搬砲彈裝填（S147 第 2 版，見 warshipRooms.ts）；
 // 砲塔只存 1 發，開完要裝填才能再開，所以人越多越輕鬆（一人開船閃海怪、一人開砲、一人裝填）。
 // 開砲位按 G 發「需要裝填」、裝填位裝好自動（或按 G）發「已裝填」，船上的人都看得到。被海怪打會扣血，沉了 RESPAWN 秒後碼頭換一艘。
 // 多人：狀態由車流主機算（同 S145 海怪的 seaLife），其他人只送自己的請求（掌舵、油門方向、開火、裝填、訊號），收主機的狀態畫。
@@ -19,11 +19,12 @@ export const DAMAGE = { shell: 15, navyShell: 7, wave: 5, grab: 10, sink: 30 } a
 export const WAVE_REACH = 14; // 拍浪多近算（同 CityScene.seaAction）
 export const HIT_PAD = 0.8; // 砲擊落點離船身（長方形）多近算打中（原本用船身半長當圓的半徑，船旁 10 單位也算中，海軍散開的砲彈幾乎全中）
 
-// 站位（模型座標，未縮放；後甲板 z 5.45～15.39）
-export const STATIONS = {
-  helm: { x: 1.7, z: 10.2 }, // 舵位：後甲板中段靠右舷
-  hatch: { x: 0, z: 13.6 }, // 彈藥艙口：船尾
-  reach: 1.1 // 離站位多近（世界單位）算站在那裡
+// 甲板上的入口（模型座標，未縮放）：後上層建築（艦橋那段，靠甲板那面在 z 5.3）的兩扇門，按 F 進房間（房間在地圖底下，見 warshipRooms.ts）
+// 2026-11-16 使用者：開船要在艦橋底下、開砲與裝填在一個砲塔空間（像《鐵巢重砲》），可以把人傳到地圖上看不到的地方
+export const DOORS = {
+  helm: { x: -1.6, z: 5.75 }, // 艦橋的門（左舷）：按 F 直接掌舵（駕駛室使用者要拿掉）
+  turret: { x: 1.6, z: 5.75 }, // 砲塔艙口（右舷）
+  reach: 1 // 離入口多近（世界單位）按 F 進得去
 } as const;
 
 export type SignalKind = 'need' | 'ready';
@@ -34,7 +35,8 @@ export interface Signal {
 }
 export interface WarshipState extends BoatState {
   hp: number;
-  ammo: 0 | 1;
+  ammo: 0 | 1; // 砲膛裡有沒有砲彈
+  casing: boolean; // 開完砲砲尾留著彈殼，要先退掉才能再裝（S147 第 2 版）
   docked: boolean;
   helm: number | null; // 掌舵的連線編號
   sunk: number | null; // 沉了還要幾秒換新的
@@ -48,10 +50,12 @@ export interface WarshipRequest {
   steer: number;
   fire: number;
   load: number;
+  eject: number;
   sig: number;
   sigKind: SignalKind;
 }
-export const NO_REQUEST: WarshipRequest = { helm: false, throttle: 0, steer: 0, fire: 0, load: 0, sig: 0, sigKind: 'need' };
+export const NO_REQUEST: WarshipRequest = { helm: false, throttle: 0, steer: 0, fire: 0, load: 0, eject: 0, sig: 0, sigKind: 'need' };
+export type RequestSeen = { fire: number; load: number; eject: number; sig: number };
 
 /** 船身中心的姿態（BoatState，heading 是船頭）↔ 模型原點（Ship，heading 是模型 +z＝船尾）。 */
 const Z_MID = (SHIP.zMin + SHIP.zMax) / 2;
@@ -65,7 +69,7 @@ export function centerPose(ship: Pick<Ship, 'x' | 'z' | 'heading'>): { x: number
 
 /** 停在碼頭的新船（dock 是 port.ts 算的停靠位置）。 */
 export function freshWarship(dock: Pick<Ship, 'x' | 'z' | 'heading'>): WarshipState {
-  return { ...centerPose(dock), speed: 0, slip: 0, hp: WARSHIP_HP, ammo: 1, docked: true, helm: null, sunk: null, signals: [], sigSeq: 0 };
+  return { ...centerPose(dock), speed: 0, slip: 0, hp: WARSHIP_HP, ammo: 1, casing: false, docked: true, helm: null, sunk: null, signals: [], sigSeq: 0 };
 }
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -89,16 +93,22 @@ export function stepWarship(w: WarshipState, input: { throttle: number; steer: n
 }
 
 /** 主機處理一個人的請求（last 是上次處理到的流水號，回傳新的）。now 給訊號排序用不到，流水號就夠。 */
-export function applyRequest(w: WarshipState, from: number, req: WarshipRequest, last: { fire: number; load: number; sig: number }): { w: WarshipState; last: { fire: number; load: number; sig: number } } {
+export function applyRequest(w: WarshipState, from: number, req: WarshipRequest, last: RequestSeen): { w: WarshipState; last: RequestSeen } {
   let next = w;
   const seen = { ...last };
+  // 開火：砲膛裡有彈才算，打完砲尾留彈殼
   if (w.sunk === null && req.fire !== last.fire) {
     seen.fire = req.fire;
-    if (next.ammo > 0) next = { ...next, ammo: 0 };
+    if (next.ammo > 0) next = { ...next, ammo: 0, casing: true };
   }
+  if (w.sunk === null && req.eject !== last.eject) {
+    seen.eject = req.eject;
+    next = { ...next, casing: false };
+  }
+  // 送彈：砲尾有彈殼裝不進去（先退）
   if (w.sunk === null && req.load !== last.load) {
     seen.load = req.load;
-    next = { ...next, ammo: 1 };
+    if (!next.casing) next = { ...next, ammo: 1 };
   }
   if (req.sig !== last.sig) {
     seen.sig = req.sig;
@@ -129,7 +139,7 @@ export function seaDamage(w: WarshipState, e: Point & { kind: string; monster?: 
 export function damage(w: WarshipState, n: number): WarshipState {
   if (n <= 0 || w.sunk !== null) return w;
   const hp = Math.max(0, w.hp - n);
-  return hp > 0 ? { ...w, hp } : { ...w, hp: 0, sunk: RESPAWN_SECONDS, speed: 0, slip: 0, helm: null, ammo: 0, docked: false };
+  return hp > 0 ? { ...w, hp } : { ...w, hp: 0, sunk: RESPAWN_SECONDS, speed: 0, slip: 0, helm: null, ammo: 0, casing: false, docked: false };
 }
 
 // ---- 線上格式（別人送的不可信，壞掉整則不收） ----
@@ -137,12 +147,12 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const KINDS: SignalKind[] = ['need', 'ready'];
 
-export type HostWire = [number, number, number, number, number, number, number, number, number, number, number, [number, number, number][]];
+export type HostWire = [number, number, number, number, number, number, number, number, number, number, number, [number, number, number][], number];
 export function packHost(w: WarshipState): HostWire {
-  return [r2(w.x), r2(w.z), r2(w.heading), r2(w.speed), r2(w.slip), w.hp, w.ammo, w.docked ? 1 : 0, w.helm ?? -1, w.sunk === null ? -1 : r2(w.sunk), w.sigSeq, w.signals.map((s) => [s.seq, KINDS.indexOf(s.kind), s.from])];
+  return [r2(w.x), r2(w.z), r2(w.heading), r2(w.speed), r2(w.slip), w.hp, w.ammo, w.docked ? 1 : 0, w.helm ?? -1, w.sunk === null ? -1 : r2(w.sunk), w.sigSeq, w.signals.map((s) => [s.seq, KINDS.indexOf(s.kind), s.from]), w.casing ? 1 : 0];
 }
 export function parseHost(raw: unknown): WarshipState | null {
-  if (!Array.isArray(raw) || raw.length !== 12) return null;
+  if (!Array.isArray(raw) || raw.length !== 13 || !finite(raw[12])) return null;
   const n = raw.slice(0, 11);
   if (!n.every(finite) || n.slice(0, 5).some((v) => Math.abs(v as number) > 1e5)) return null;
   const [x, z, heading, speed, slip, hp, ammo, docked, helm, sunk, sigSeq] = n as number[];
@@ -153,15 +163,15 @@ export function parseHost(raw: unknown): WarshipState | null {
     if (!Array.isArray(s) || s.length !== 3 || !s.every(finite) || !KINDS[s[1] as number]) return null;
     signals.push({ seq: s[0] as number, kind: KINDS[s[1] as number]!, from: s[2] as number });
   }
-  return { x: x!, z: z!, heading: heading!, speed: speed!, slip: slip!, hp: Math.max(0, Math.min(WARSHIP_HP, hp!)), ammo: ammo! > 0 ? 1 : 0, docked: docked === 1, helm: helm! >= 0 ? helm! : null, sunk: sunk! >= 0 ? sunk! : null, signals, sigSeq: sigSeq! };
+  return { x: x!, z: z!, heading: heading!, speed: speed!, slip: slip!, hp: Math.max(0, Math.min(WARSHIP_HP, hp!)), ammo: ammo! > 0 ? 1 : 0, casing: raw[12] === 1, docked: docked === 1, helm: helm! >= 0 ? helm! : null, sunk: sunk! >= 0 ? sunk! : null, signals, sigSeq: sigSeq! };
 }
 
-export type RequestWire = [number, number, number, number, number, number, number];
-export const packRequest = (q: WarshipRequest): RequestWire => [q.helm ? 1 : 0, r2(q.throttle), r2(q.steer), q.fire, q.load, q.sig, KINDS.indexOf(q.sigKind)];
+export type RequestWire = [number, number, number, number, number, number, number, number];
+export const packRequest = (q: WarshipRequest): RequestWire => [q.helm ? 1 : 0, r2(q.throttle), r2(q.steer), q.fire, q.load, q.sig, KINDS.indexOf(q.sigKind), q.eject];
 export function parseRequest(raw: unknown): WarshipRequest | null {
-  if (!Array.isArray(raw) || raw.length !== 7 || !raw.every(finite)) return null;
-  const [helm, throttle, steer, fire, load, sig, kind] = raw as number[];
+  if (!Array.isArray(raw) || raw.length !== 8 || !raw.every(finite)) return null;
+  const [helm, throttle, steer, fire, load, sig, kind, eject] = raw as number[];
   if (!KINDS[kind!]) return null;
   const c = (v: number) => Math.max(-1, Math.min(1, v));
-  return { helm: helm === 1, throttle: c(throttle!), steer: c(steer!), fire: fire!, load: load!, sig: sig!, sigKind: KINDS[kind!]! };
+  return { helm: helm === 1, throttle: c(throttle!), steer: c(steer!), fire: fire!, load: load!, eject: eject!, sig: sig!, sigKind: KINDS[kind!]! };
 }

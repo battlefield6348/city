@@ -212,9 +212,15 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   drive: 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · H 閃大燈 · 左鍵 開槍 · Tab 換槍 · V 切換視角 · F 下車',
   heli: '按 F 上直升機',
   plane: '按 F 上飛機',
-  'warship-helm': '軍艦舵位 · 按 F 掌舵（離開舵位船會慢慢漂）',
-  'warship-steer': '掌舵中 · W／S 油門（很重，起步和停下都慢） · A／D 轉向 · 滑鼠 看四周 · 慢慢靠回碼頭停靠位置會自動停好 · F 離開舵位',
-  'warship-load': '彈藥艙口 · 按住 E 裝填一發砲彈（約 2 秒） · G 發「已裝填」',
+  'warship-helm': '艦橋的門 · 按 F 掌舵開船',
+  'warship-steer': '掌舵中 · W／S 油門（很重，起步和停下都慢） · A／D 轉向 · 滑鼠 看四周 · 慢慢靠回碼頭停靠位置會自動停好 · F 離開舵輪',
+  'warship-load': '砲塔艙口 · 按 F 進砲塔室（開砲、裝填）',
+  room: '軍艦艙內 · WASD 走動 · Shift 跑',
+  'room-exit': '出口 · 按 F 回甲板',
+  'room-sight': '瞄準鏡 · 按 F 坐下瞄準開砲（砲膛只放 1 發，按 G 叫人裝填）',
+  'room-rack': '彈藥架 · 按 E 拿一顆砲彈',
+  'room-breech': '砲尾 · 有彈殼先按 E 退掉 · 抱著砲彈按住 E 送彈（約 2 秒，送好自動發「已裝填」） · G 發「已裝填」',
+  'room-carry': '抱著砲彈（走比較慢） · 走到砲尾按住 E 送彈',
   cannon: '按 F 操作艦砲',
   'sea-monster': 'W／S 前後 · A／D 轉向 · 滑鼠 看四周 · 左鍵 攻擊準心那裡（巨妖纏船／拍浪、利維坦噴水柱） · Q 回到俯瞰',
   gunnery: '滑鼠 瞄準（準心對到哪就打哪） · 左鍵／空白鍵 發射（砲塔只存 1 發） · G 叫人裝填 · V 落點視角 · F 離開艦砲',
@@ -372,7 +378,7 @@ onMounted(async () => {
     warshipSignal: (kind, from) => {
       // 軍艦（S147）：船上的人收到「需要裝填」「已裝填」：畫面中央提示、聊天列記一行
       const who = from === (connectionId() ?? 0) ? '你' : nameOfConn(from);
-      const text = kind === 'need' ? '🔔 需要裝填！（到船尾彈藥艙口按住 E）' : '✅ 已裝填，可以開火';
+      const text = kind === 'need' ? '🔔 需要裝填！（砲塔室：彈藥架取彈 → 砲尾退彈殼、送彈）' : '✅ 已裝填，可以開火';
       message[kind === 'need' ? 'warning' : 'success'](`${who}：${text}`);
       addChat(who, text);
     },

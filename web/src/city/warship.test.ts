@@ -4,7 +4,7 @@ import { applyRequest, centerPose, damage, DAMAGE, freshWarship, NO_REQUEST, pac
 
 const dock = { x: 10, z: 20, heading: Math.PI / 2 };
 const env: BoatEnv = { boxes: [], bounds: { minX: -1e4, maxX: 1e4, minZ: -1e4, maxZ: 1e4 }, others: [], afloat: (p) => p };
-const last0 = { fire: 0, load: 0, sig: 0 };
+const last0 = { fire: 0, load: 0, eject: 0, sig: 0 };
 
 describe('會開的軍艦（S147）', () => {
   it('船身中心與模型原點互換一致', () => {
@@ -32,17 +32,22 @@ describe('會開的軍艦（S147）', () => {
     for (let i = 0; i < 20; i++) w = stepWarship(w, { throttle: 1, steer: 0 }, 0.1, env, dock);
     expect(w.speed).toBeLessThan(v0);
   });
-  it('砲塔只存 1 發：開火後空了、再開不算；裝填後有 1 發；同一個流水號只算一次', () => {
+  it('砲膛只放 1 發：開火後空了、留彈殼；有彈殼裝不進去，退了才裝得進；同一個流水號只算一次', () => {
     let w = freshWarship(dock);
     expect(w.ammo).toBe(1);
     let r = applyRequest(w, 2, { ...NO_REQUEST, fire: 1 }, last0);
     expect(r.w.ammo).toBe(0);
+    expect(r.w.casing).toBe(true);
     r = applyRequest(r.w, 2, { ...NO_REQUEST, fire: 1 }, r.last);
     expect(r.w.ammo).toBe(0);
     r = applyRequest(r.w, 3, { ...NO_REQUEST, fire: 1, load: 1 }, r.last);
+    expect(r.w.ammo).toBe(0); // 還有彈殼
+    r = applyRequest(r.w, 3, { ...NO_REQUEST, fire: 1, load: 1, eject: 1 }, r.last);
+    expect(r.w.casing).toBe(false);
+    r = applyRequest(r.w, 3, { ...NO_REQUEST, fire: 1, load: 2, eject: 1 }, r.last);
     expect(r.w.ammo).toBe(1);
     w = r.w;
-    r = applyRequest(w, 3, { ...NO_REQUEST, fire: 1, load: 1, sig: 4, sigKind: 'ready' }, r.last);
+    r = applyRequest(w, 3, { ...NO_REQUEST, fire: 1, load: 2, eject: 1, sig: 4, sigKind: 'ready' }, r.last);
     expect(r.w.signals[r.w.signals.length - 1]).toEqual({ seq: 1, kind: 'ready', from: 3 });
   });
   it('掌舵：原本的還要就留著，不然給編號最小的', () => {
@@ -75,9 +80,10 @@ describe('會開的軍艦（S147）', () => {
     expect(back.signals).toEqual(w.signals);
     expect(back.x).toBeCloseTo(w.x, 1);
     expect(parseHost([1, 2, 3])).toBeNull();
-    expect(parseHost([...packHost(w).slice(0, 11), [[1, 9, 2]]])).toBeNull();
-    const q = { ...NO_REQUEST, helm: true, throttle: 1, steer: -1, fire: 3, sig: 2, sigKind: 'ready' as const };
+    expect(parseHost([...packHost(w).slice(0, 11), [[1, 9, 2]], 0])).toBeNull();
+    expect(parseHost({ ...[] })).toBeNull();
+    const q = { ...NO_REQUEST, helm: true, throttle: 1, steer: -1, fire: 3, eject: 2, sig: 2, sigKind: 'ready' as const };
     expect(parseRequest(packRequest(q))).toEqual(q);
-    expect(parseRequest([1, 'x', 0, 0, 0, 0, 0])).toBeNull();
+    expect(parseRequest([1, 'x', 0, 0, 0, 0, 0, 0])).toBeNull();
   });
 });
