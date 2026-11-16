@@ -41,3 +41,5 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 - S130：`public/guild/` 是冒險者公會的素材（`assets/` Ninja Adventure Asset Pack，CC0；`fonts/` 俐方體 11 號，OFL），程式在 `src/guild/`。
 
 - S132：`public/textures/waternormals.jpg` 是海面細紋的法線貼圖（three.js 範例原檔，MIT，作者寫在同層 `License.txt`），`src/city/beachModel.ts` 用。
+
+- S139：`public/models/watercraft-kit/` 是碼頭與船（Kenney Watercraft Kit，CC0，`License.txt` 照原檔；只放用到的 glb 與 `Textures/colormap.png`：`ship-ocean-liner` 郵輪、`boat-speed-a` 快艇、`ramp` 棧板、`buoy`／`buoy-flag` 浮標），`src/city/boatModel.ts` 用；之後的段落（軍港等）從同一包加 glb 放同一層。

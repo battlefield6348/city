@@ -5,8 +5,11 @@ import { PX } from './grid';
 import { pixelTexture, sortOrder, tintNight, nightTone } from './PixelView';
 import { Shape, raster } from './siteRaster';
 import { rotateShape } from './worldScenery';
+import { PIER_LEN, PIER_W } from '../seaLayout';
+import { CRUISER, SPEEDBOAT } from '../boat';
 
-export type MoverKind = 'train'|'cabin'|'tank'|'missile'|'heli'|'jet'|'plane'|'soldier'|'ghost'|'host';
+export type MoverKind = 'train'|'cabin'|'tank'|'missile'|'heli'|'jet'|'plane'|'soldier'|'ghost'|'host'|'cruiser'|'speedboat'|'pier';
+const PIER_TOTAL = PIER_LEN + 2; // 碼頭從海岸線往陸地 2 開始（seaLayout 的 root）
 export interface PixelMover extends Point { id:string;kind:MoverKind;y:number;heading:number;open?:boolean;burnt?:boolean;air?:boolean;source?:THREE.Object3D;turret?:number }
 export function moverShape(kind:Exclude<MoverKind,'ghost'>,open=false,phase=0,turret=0):Shape{
   const s=new Shape(), green='#637a50',dark='#324c43',glass='#a6c9bd',cream='#e1dfbf';
@@ -40,6 +43,30 @@ export function moverShape(kind:Exclude<MoverKind,'ghost'>,open=false,phase=0,tu
     for(const side of [-1,1])b(side*0.53,0.02,0,0.22,0.35,len,'#3f4944');
     if(missile){b(0,0.6,-0.3,0.75,0.28,1.5,'#435e4c');for(const x of [-0.24,0.24])b(x,0.9,-0.35,0.18,0.18,1.7,'#b4b69a');}
     else { b(0,0.6,0,0.65,0.28,0.8,'#859263'); s.faces.push(...rotateShape(new Shape().box(-0.06,0.06,0.69,0.8,0.1,1.6,'#445c43'),turret).faces); }
+    return s;
+  }
+  // 碼頭與船（S139）：照 3D 的大小用方塊畫俯視圖（船頭朝 +z）；碼頭是木棧板一條條、兩側短柱
+  if(kind==='pier'){
+    const half=PIER_TOTAL/2,wood='#a7774b',seam='#7d5534',post='#4f3a2a';
+    b(0,0,0,PIER_W,0.1,PIER_TOTAL,wood);
+    for(let z=-half+0.5;z<half;z+=0.6)b(0,0.1,z,PIER_W,0.01,0.07,seam);
+    for(let z=-half+2.6;z<=half;z+=2.6)for(const side of [-1,1])b(side*(PIER_W/2-0.1),0,z,0.18,0.3,0.18,post);
+    return s;
+  }
+  if(kind==='speedboat'){
+    const {len,w}=SPEEDBOAT.body;
+    b(0,0,-0.15,w*2,0.28,len*2-0.3,'#ececea');s.frustum(-w*0.7,w*0.7,len-0.45,len,0,0.28,w*0.5,0.2,'#ececea');
+    b(0,0.02,0,w*2+0.04,0.12,len*2-0.5,'#c8483e');b(0,0.28,0.15,w*1.6,0.14,0.12,'#9fc6d6');
+    b(0,0.28,-0.35,w*1.4,0.1,0.4,'#4a4f57');b(0,0.12,-len+0.05,0.22,0.3,0.14,'#2f3237');
+    return s;
+  }
+  if(kind==='cruiser'){
+    const {len,w}=CRUISER.body;
+    b(0,0,-0.6,w*2,0.7,len*2-1.2,'#f0efe9');s.frustum(-w,w,len-1.2,len,0,0.7,w*0.8,0.9,'#f0efe9');
+    b(0,0,-0.4,w*2+0.04,0.3,len*2-1.6,'#2c3e6b');
+    b(0,0.7,-0.8,w*1.5,0.5,len*1.2,'#fbfaf5');b(0,1.2,-1.2,w*1.1,0.45,len*0.8,'#e6e4dc');
+    for(const z of [-1.6,0.2])b(0,1.65,z,0.5,0.7,0.6,'#c8483e');
+    b(0,1.2,len*0.45,w*1.2,0.3,0.6,'#9fc6d6');
     return s;
   }
   if(kind==='heli'){
@@ -86,7 +113,7 @@ export class PixelMovers{
       if(!mesh){mesh=new THREE.Mesh(look.geo,new THREE.MeshBasicMaterial({map:look.tex,transparent:true,alphaTest:0.1,depthTest:false,depthWrite:false}));this.objects.set(p.id,mesh);this.root.add(mesh);}
       mesh.geometry=look.geo;mesh.material.map=look.tex;
       mesh.position.set(p.x+look.image.x0+look.image.w/PX/2,p.y+0.05,p.z+look.image.z0+look.image.h/PX/2);
-      mesh.renderOrder=p.air?2_500_000:sortOrder(p.z+look.image.front);
+      mesh.renderOrder=p.air?2_500_000:p.kind==='pier'?5:sortOrder(p.z+look.image.front); // 碼頭是地面，永遠在人下面
       if(p.burnt)mesh.material.color.setHex(0x465047);else tintNight(mesh.material,nightTone(night));
     }
     for(const [id,mesh]of this.objects)if(!seen.has(id)){mesh.material.dispose();mesh.removeFromParent();this.objects.delete(id);}

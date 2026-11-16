@@ -7,6 +7,7 @@ import { GUNS, type Gun, type HeldKind } from './combat';
 import { parseRite, type Rite, type RiteWire } from './rites';
 import { MAX_STARS } from './wanted';
 import { KAIJU_HP, KAIJU_SECONDS } from './kaiju';
+import { BOAT_KINDS } from './boat';
 
 export const AVATAR_POSES = ['idle', 'walk', 'sprint', 'jump', 'die', 'punch', 'shoot', 'fall', 'chute', 'ride', 'pillion'] as const; // ride／pillion（S43）騎摩托車、坐後座，照模式畫、不在線上送
 export type AvatarPose = (typeof AVATAR_POSES)[number];
@@ -15,7 +16,8 @@ export type AvatarPose = (typeof AVATAR_POSES)[number];
 // heli：開直升機（S35，j 是離地高度）；ride：坐在直升機上（S35，r 是駕駛的連線編號、−1 是沒人在開，q 是座位 1～3）；
 // carride：坐在別人開的車上（S35，r 是駕駛、q 是座位）
 // plane：開小飛機（S40-3，j 是離地高度、pi／ro 是機頭仰角與機身傾斜）
-export type PeerMode = 'orbit' | 'walk' | 'drive' | 'heli' | 'ride' | 'carride' | 'plane' | 'planeride' | 'off';
+// boat：開船（S139，v 是 boat.ts 的 BOAT_KINDS 索引、s 是船速）
+export type PeerMode = 'orbit' | 'walk' | 'drive' | 'heli' | 'ride' | 'carride' | 'plane' | 'planeride' | 'boat' | 'off';
 export const HELI_SEATS = 3; // 直升機、汽車除了駕駛最多坐幾個人（使用者要求：加駕駛共四個）
 export const PLANE_SEATS = 10; // 小飛機除了駕駛最多坐幾個人（S64 使用者要求）
 
@@ -133,7 +135,7 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
   const base: PeerState = { mode: 'off', x: 0, z: 0, heading: 0, jump: 0, pose: 'idle', variant: 0, avatar: null, hidden: d.bg === 1, speed: 0, gun: null, ride: null, seat: 0, level: null, lights: false, pitch: 0, roll: 0, rite: null, stars: 0, kaiju: 0, breath: null, kaijuHp: 0, npc: null };
   if (d.m === 'off') return base;
   if (d.m === 'orbit') return { ...base, mode: 'orbit', avatar, npc: parseNpcKaiju(d.nk) };
-  if (d.m !== 'walk' && d.m !== 'drive' && d.m !== 'heli' && d.m !== 'ride' && d.m !== 'carride' && d.m !== 'plane' && d.m !== 'planeride') return null;
+  if (d.m !== 'walk' && d.m !== 'drive' && d.m !== 'heli' && d.m !== 'ride' && d.m !== 'carride' && d.m !== 'plane' && d.m !== 'planeride' && d.m !== 'boat') return null;
   if (!finite(d.x) || !finite(d.z) || !finite(d.h)) return null;
   const int = (n: unknown, lo: number, hi: number): n is number => typeof n === 'number' && Number.isInteger(n) && n >= lo && n <= hi;
   const riding = d.m === 'ride' || d.m === 'carride' || d.m === 'planeride';
@@ -153,7 +155,7 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     // 走路也可能是負的：環狀線機場地下站的月台、車廂（約 −1.35）
     jump: finite(d.j) ? Math.min(Math.max(d.j, d.m === 'drive' || d.m === 'walk' ? -MAX_DIP : 0), MAX_JUMP) : 0,
     pose: AVATAR_POSES.includes(d.p as AvatarPose) ? (d.p as AvatarPose) : 'idle',
-    variant: typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < variants ? v : 0,
+    variant: typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < (d.m === 'boat' ? BOAT_KINDS.length : variants) ? v : 0, // 開船時是船種
     avatar,
     hidden: base.hidden,
     speed: finite(d.s) && d.s >= 0 && d.s < MAX_SPEED ? d.s : 0,

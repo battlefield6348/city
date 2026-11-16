@@ -17,6 +17,11 @@ describe('parsePeer', () => {
     // 開車的車速（S33：別人用它判斷有沒有被撞死），壞掉或太誇張當 0
     expect(parsePeer({ m: 'drive', x: 3, z: 4, h: -1, s: 8.5 }, 7)).toMatchObject({ speed: 8.5 });
     expect(parsePeer({ m: 'drive', x: 3, z: 4, h: -1, s: 1e6 }, 7)).toMatchObject({ speed: 0 });
+    // 開船（S139）：v 是船種（0 郵輪、1 快艇），超出船種當 0；船速照收；沒有座位、仰角
+    expect(parsePeer({ m: 'boat', x: 3, z: 4, h: 1, v: 1, s: 7.5, ws: 2 }, 7)).toMatchObject({ mode: 'boat', variant: 1, speed: 7.5, stars: 2, ride: null, pitch: 0 });
+    expect(parsePeer({ m: 'boat', x: 3, z: 4, h: 1, v: 5 }, 7)).toMatchObject({ mode: 'boat', variant: 0 });
+    expect(parsePeer({ m: 'boat', x: 3, z: 4, h: 1, v: -1 }, 7)).toMatchObject({ variant: 0 });
+    expect(parsePeer({ m: 'boat', x: 'a', z: 4, h: 1 }, 7)).toBeNull();
     expect(parsePeer({ m: 'orbit', a: 'male-a' }, 7)).toMatchObject({ mode: 'orbit' });
     expect(parsePeer({ m: 'off' }, 7)).toMatchObject({ mode: 'off' });
     // 分頁在背景：照樣顯示，只是不當車流主機

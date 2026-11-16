@@ -130,7 +130,7 @@ export function touchesCar(p: Point, car: Pose, pad: number): boolean {
 }
 
 // 兩台車的車身（旋轉長方形）有沒有重疊：分離軸，四條邊的方向都投影不開才算重疊
-function carsOverlap(a: Pose, b: Pose): boolean {
+export function carsOverlap(a: Pose, b: Pose): boolean {
   const axes = [a.heading, b.heading].flatMap((h) => [{ x: Math.sin(h), z: Math.cos(h) }, { x: Math.cos(h), z: -Math.sin(h) }]);
   const half = (p: Pose, n: Point) => {
     const { len, w } = p.body ?? CAR_BODY;
@@ -160,7 +160,7 @@ function bodyHitsBox(p: Point, heading: number, body: Body, b: Box): boolean {
  * 轉向讓車身轉進方框（起點就碰到）時照舊推到最近那一面外，不然會一路穿牆。
  */
 // 回傳的 t 是碰到前走了幾成（沒碰到是 1）：撞擊力道照它換算回撞上去那一刻的速度
-function moveCar(p: Point, dx: number, dz: number, heading: number, body: Body | undefined, boxes: Box[], bounds: Box): Point & { t: number } {
+export function moveCar(p: Point, dx: number, dz: number, heading: number, body: Body | undefined, boxes: Box[], bounds: Box): Point & { t: number } {
   const b = body ?? CAR_BODY;
   const hit = (q: Point) => boxes.some((o) => bodyHitsBox(q, heading, b, o));
   const inBounds = (q: Point) => ({ x: clamp(q.x, bounds.minX + PLAYER_RADIUS, bounds.maxX - PLAYER_RADIUS), z: clamp(q.z, bounds.minZ + PLAYER_RADIUS, bounds.maxZ - PLAYER_RADIUS) });
@@ -397,7 +397,7 @@ export function stopAtPeople(from: Point, to: Point, people: Point[], reach: num
 }
 
 // 車從 from 開到 to 撞進哪一台（車身重疊而且還在靠近），沒有回 −1
-function hitCar(from: Point, to: Pose, cars: Pose[]): number {
+export function hitCar(from: Point, to: Pose, cars: Pose[]): number {
   return cars.findIndex((o) => carsOverlap(to, o) && dist(to, o) < dist(from, o));
 }
 

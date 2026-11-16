@@ -196,7 +196,7 @@ let driveHintTimer: ReturnType<typeof setTimeout> | undefined;
 // 開車、開直升機、坐直升機都是在載具上（藏血條與槍）；按鍵說明只在剛上去時顯示一陣子
 // 在汽車機車上（駕駛或乘客）：能開槍（2026-11-05），武器與準心照常顯示，準心往上移（CityScene 的 CAR_AIM）
 const inCar = computed(() => carHint.value === 'drive' || carHint.value === 'carride');
-const piloting = computed(() => inCar.value || carHint.value === 'army-drive' || carHint.value === 'army-fly' || carHint.value === 'pilot' || carHint.value === 'ride' || carHint.value === 'flying' || carHint.value === 'platform' || carHint.value === 'transfer' || carHint.value === 'board' || carHint.value === 'train-stop');
+const piloting = computed(() => inCar.value || carHint.value === 'army-drive' || carHint.value === 'army-fly' || carHint.value === 'pilot' || carHint.value === 'ride' || carHint.value === 'flying' || carHint.value === 'boating' || carHint.value === 'platform' || carHint.value === 'transfer' || carHint.value === 'board' || carHint.value === 'train-stop');
 const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   'army-drive': 'W／S 前進後退 · A／D 轉向 · 空白鍵 手煞車 · 滑鼠 瞄準 · 左鍵 開火 · F 下車',
   'army-fly': 'W／S 油門 · A／D 轉彎 · 空白鍵 拉起（要夠快才飛得起來） · Shift 壓低 · 滑鼠 瞄準 · 左鍵 發射飛彈 · F 下機（在空中是跳傘）',
@@ -211,12 +211,14 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   drive: 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · H 閃大燈 · 左鍵 開槍 · Tab 換槍 · V 切換視角 · F 下車',
   heli: '按 F 上直升機',
   plane: '按 F 上飛機',
+  boat: '按 F 上船',
   station: '環狀線車站 · 按 F 進站（直接到月台）',
   platform: '環狀線車站 · 等列車進站 · 按 F 出站（也可以走下樓梯）',
   transfer: '轉乘站 · 按 E 換到另一條線的月台 · 等列車進站 · 按 F 出站',
   board: '列車到站、車門開了 · 按 F 上車（也可以走進車廂）',
   'train-stop': '車門開了 · 按 F 在這站下車（也可以從車門走出去）',
   flying: 'W／S 油門 · A／D 轉彎 · 空白鍵 拉起（跑道上要夠快才飛得起來） · Shift 壓低 · 滑鼠 看四周 · F 下機（在空中是跳機）',
+  boating: 'W／S 油門（放開會滑很遠） · A／D 轉向（要有速度才轉得動） · 空白鍵 急轉 · 滑鼠 看四周 · 靠在碼頭邊按 F 下船',
   pilot: 'W／S 前進後退 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 滑鼠 瞄準 · 左鍵 發射火箭 · F 下機（在空中是跳機）',
   ride: '你是乘客 · 滑鼠 看四周 · F 下車（直升機、飛機在空中是跳機）',
   carride: '你是乘客 · 滑鼠 看四周 · 左鍵 開槍 · Tab 換槍 · V 切換視角 · F 下車',
@@ -231,7 +233,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   lying: '滑鼠 看四周 · 按 E 或移動就起身'
 };
 watch(carHint, (h, prev) => {
-  if ((h !== 'drive' && h !== 'carride' && h !== 'army-drive' && h !== 'army-fly' && h !== 'pilot' && h !== 'ride' && h !== 'flying' && h !== 'platform' && h !== 'transfer' && h !== 'board' && h !== 'train-stop') || prev === h) return;
+  if ((h !== 'drive' && h !== 'carride' && h !== 'army-drive' && h !== 'army-fly' && h !== 'pilot' && h !== 'ride' && h !== 'flying' && h !== 'boating' && h !== 'platform' && h !== 'transfer' && h !== 'board' && h !== 'train-stop') || prev === h) return;
   driveHintShown.value = true;
   clearTimeout(driveHintTimer);
   driveHintTimer = setTimeout(() => (driveHintShown.value = false), DRIVE_HINT_MS);
