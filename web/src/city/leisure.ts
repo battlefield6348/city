@@ -3,7 +3,7 @@ import type { SpringBoardSpot } from './springBoard';
 import type { Box, Point } from './walk';
 import type { Plaza } from './suburbs';
 import { cafeAt, cafeCarve, cafeFloor, type Cafe } from './cafe';
-import { carveMountain, mountainFor, mountainRoadDistance as roadDistance, mountainSurface, type Mountain, type MountainPoint, type MountainSuburbs, SUMMIT_Y, SUMMIT_R, ROAD_LIFT, mountainPaved } from './mountain';
+import { carveMountain, mountainFor, mountainRoadDistance as roadDistance, mountainSurface, type Mountain, type MountainPoint, type MountainSuburbs, SUMMIT_Y, ROAD_LIFT } from './mountain';
 
 export type { MountainPoint } from './mountain';
 export type LeisureKind = 'spring' | 'gossip';
@@ -168,22 +168,9 @@ export function leisureHeight(layout: LeisureLayout | null, p: Point): number | 
   return null;
 }
 
-/** 俯瞰選落點：先辨識獨立纜車站，再依山頂／山腳分區。 */
+/** 俯瞰選落點：點到纜車站落在站外月台，其他照點的地方。 */
 export function mountainLanding(layout: LeisureLayout | null, p: Point, stops: { x: number; z: number; exit: Point }[] = []): Point {
   if (!layout) return p;
   for (const st of stops) if (Math.hypot(p.x - st.x, p.z - st.z) <= 4.5) return st.exit;
-  if (!insideBox(layout.mountain, p)) return p;
-  const hill = layout.hill;
-  // 使用者指定：上半山統一到山頂平台；纜車站在前面先處理，保留站點出口。
-  if ((leisureHeight(layout, p) ?? 0) >= SUMMIT_Y / 2 || Math.hypot(p.x - hill.summit.x, p.z - hill.summit.z) <= SUMMIT_R) {
-    return { x: hill.summit.x - 2, z: hill.summit.z };
-  }
-  // 下半山點到道路／停車場留在當地，山坡移到最近的路面。
-  if (mountainPaved(hill, p)) return p;
-  let nearest: Point = hill.entry, best = Infinity;
-  for (const q of hill.road.pts) {
-    const d = Math.hypot(p.x - q.x, p.z - q.z);
-    if (d < best) { nearest = { x: q.x, z: q.z }; best = d; }
-  }
-  return nearest;
+  return p; // 2026-11-16 使用者要求：山上點哪就落哪（原本上半山一律送到山頂、山坡送到山路）；擋到東西由 landingSpot 推開
 }

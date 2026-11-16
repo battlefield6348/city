@@ -142,27 +142,19 @@ describe('郊區休閒與八卦山', () => {
 
 
 describe('八卦山分區落點', () => {
-  it('點山頂、山腳、兩座纜車站各有自己的安全落點', async () => {
+  it('點纜車站落在站外月台，其他地方點哪落哪', async () => {
     const { mountainLanding } = await import('./leisure');
     const { gondolaFor, fenceAt } = await import('./gondola');
     const l = leisureFor({ minX: -100, maxX: 100, minZ: -80, maxZ: 80 });
     const g = gondolaFor(l);
-    const summit = mountainLanding(l, l.hill.summit, g.stops);
-    expect(summit).toEqual({ x: l.hill.summit.x - 2, z: l.hill.summit.z });
-    expect(mountainLanding(l, l.parking, g.stops)).toEqual(l.parking);
     for (const st of g.stops) {
       expect(mountainLanding(l, st, g.stops)).toEqual(st.exit);
       expect(fenceAt(g, st.exit)).toBeNull();
     }
-    expect(mountainLanding(l, { x: 0, z: 0 }, g.stops)).toEqual({ x: 0, z: 0 });
+    // 2026-11-16 使用者要求：山頂、山路、山坡、山腳點哪就落哪
     const road = l.hill.road.pts.find(p => p.y > 3 && p.y < 6)!;
-    expect(mountainLanding(l, road, g.stops)).toEqual(road);
-    for (const p of l.hill.road.pts.filter(p => p.y >= SUMMIT_Y / 2 && g.stops.every(st => Math.hypot(st.x - p.x, st.z - p.z) > 4.5))) {
-      expect(mountainLanding(l, p, g.stops)).toEqual(summit);
-    }
-    const slope = { x: road.x + 4, z: road.z + 3 };
-    const landed = mountainLanding(l, slope, g.stops);
-    expect(Math.hypot(landed.x - slope.x, landed.z - slope.z)).toBeLessThan(8);
-
+    const far = (p: { x: number; z: number }) => g.stops.every(st => Math.hypot(st.x - p.x, st.z - p.z) > 4.5);
+    const spots = [l.hill.summit, l.parking, { x: 0, z: 0 }, road, { x: road.x + 4, z: road.z + 3 }, ...l.hill.road.pts.filter(p => p.y >= SUMMIT_Y / 2)];
+    for (const p of spots.filter(far)) expect(mountainLanding(l, p, g.stops)).toEqual(p);
   });
 });

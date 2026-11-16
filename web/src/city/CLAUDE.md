@@ -199,7 +199,7 @@
 - S125 八卦山開車開放（使用者要求）：草坡也能開，`keep` 不再把車推回山路（原本的 `keepOnMountain` 已刪），草地照郊區限速（`paved` 只認山路、停車場、山頂平台〔`mountainPaved`〕；山區在郊區範圍外，`groundUnder` 回 null，由 `wheelGround` 補成 `grass`——原本被當碎石不減速，使用者回報）；護欄、樹不擋車
 - S125 支線重做（使用者回報穿過交流道、媽祖廟、山坡）：`mountainBranch(ring, target, gondola, clear, free)`。轉乘站＝環狀線面向山的那站，支線軌道在它樓梯外側平行（`TRANSFER_GAP`），兩站 `Station.transfer` 分別是 `'stairs'`（環狀線，樓梯外側欄杆打開）與 `'platform'`（支線，不畫樓梯、平台、扶手、站名，雨棚只蓋自己月台）；過了月台才分岔。上下行相距 8，中段整組往旁邊挪到 `free`（場景給：郊區園區外框 +2、機場建物外）；柱子照 `clear`（同環狀線）；山腳站照 `branchStop`、月台朝纜車，折返在站後幾單位的平地。轉乘按 E（`CityScene.transferLine`，同 a、換到另一線月台），提示 `transfer`；也能直接走過去：`walkRail` 在轉乘站把另一站（`transferPartner`）的月台、樓梯也算可走（b 鏡射成 `TRANSFER_GAP − b`），走到只屬於另一站的地方就換站（使用者回報月台中間有空氣牆）。樓梯頂吊一塊指示牌（`addTransferSign`，環狀線那站畫）：面向上樓的人，左右照兩條軌道實際在哪側寫；要跟樓梯一樣窄（約 0.66），太寬兩端會被兩邊月台擋住
 - 纜車按 F 上下車（2026-11-12 使用者要求比照捷運，走進走出照樣可以）：月台上（`nearbyGondolaStop`）有車廂停著、門開著，F 走 `boardGondola` 站到車門裡（`gondola.ts` 的 `BOARD_POINT`）；車廂裡到站門開著，F 走 `gondolaF` 下到那站的 `exit`，行進中不理；`pressF` 排在捷運 `railF` 之後、上車之前，月台上沒有開門的車廂時 F 照常給上車
-- `leisure.ts` 的 `mountainLanding`：纜車站範圍優先落在站外月台，山頂周圍 35 內落在山頂安全點，其餘山區落在山腳入口；纜車站屋頂參與選點射線。
+- `leisure.ts` 的 `mountainLanding`：點到纜車站（4.5 內）落在站外月台，其他山區點哪落哪（2026-11-16 使用者要求；原本上半山一律送到山頂纜車站旁、山坡送到山路），擋到東西由 `landingSpot` 推開；纜車站屋頂參與選點射線。
 - `hill.summitSlots` 山頂兩格備用 AE86／NSR，與山腳分別計時補車，只有交通主機產生並同步；群眾站位避開車格。停車線取平台高度。
 - `gossipCrowd.ts` 切片放大到 0.135，往手掌前端移，果肉切面朝角色前方；仍使用 Food Kit 現成切片，沒有另拼模型。
 
@@ -209,7 +209,6 @@
 - `CityPhone` 每次掛載預設 home，SVG 圖示＋名稱進入任務／Sprint／圖例／八卦板／賽車／我的車，子頁可回首頁；只有提供 slot 才顯示八卦、賽車與我的車（S131 `garage`）。八卦未讀只顯示紅點，不放畫面上方通知。
 - 實體牌 `GOSSIP_BOARDS` 三座相鄰並排；`gossipBoardSpot` 同時提供渲染與互動位置。Park Info Board 縮到 0.8 高，作者 J-Toastie、CC-BY 3.0，署名在模型 License.txt。靠近牌 1 單位且位於平台高度才按 E 開板。
 - `GossipCrowd` 的中心改為牌旁，三個小討論圈避開正前方玩家通道；角色朝向附近群眾，保留吃瓜動作。
-- `mountainLanding` 上半山（高度 >= SUMMIT_Y/2）統一到平台安全點；纜車站先回該站出口，下半山找就近路面。
 - `gondolaFor` 檢查山路／連接路／郊區道路，支柱避開路寬再加 0.65；沿線前後移優先，必要時側移。`cableAt` 改依實際 pole.u 找分段，地面高依移動後位置重新取樣。
 - 自動測試通過，牌子外觀、群眾站位及完整遊玩／搭纜車路程待使用者人工驗收。
 
