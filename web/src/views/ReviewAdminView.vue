@@ -2,7 +2,7 @@
 // 績效評核（S149，只有管理員）：選年度看大家的狀態，打開某人看他的自評，填模板第 2～5 部分與 OEMI 主管評分。
 // 規則（設計文件「狀態」）：成員送出後才能「開始評核」，開始後成員的自評鎖住；評核中才能填寫；
 // 「完成面談」後成員看得到主管評分、目標、確認（主管準備、面談紀錄永遠只有管理員看得到）。不能評自己（列表也不列自己）。
-import { computed, h, onMounted, ref, watch } from 'vue';
+import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { onBeforeRouteLeave } from 'vue-router';
 import { NAlert, NButton, NCollapse, NCollapseItem, NDataTable, NDrawer, NDrawerContent, NInput, NSelect, NSpin, NTag, useMessage, type DataTableColumns } from 'naive-ui';
 import PageHeading from '@/components/PageHeading.vue';
@@ -13,7 +13,8 @@ import SelfForm from '@/reviews/SelfForm.vue';
 import GoalsTable from '@/reviews/GoalsTable.vue';
 import ConfirmChecks from '@/reviews/ConfirmChecks.vue';
 import { getAdminReview, listAdminReviews, reviewAction, saveManager, type AdminListItem, type AdminReview, type ManagerInput, type ReviewAction } from '@/api/reviews';
-import { INTERVIEW_STAGES, REVIEW_STATUS_META, adminActions, currentYear, managerForm, normalizeSelf } from '@/reviews/review';
+import { INTERVIEW_STAGES, REVIEW_STATUS_META, adminActions, currentYear, managerForm, normalizeSelf, withoutBlankRows } from '@/reviews/review';
+import { ApiError } from '@/api/client';
 
 const message = useMessage();
 const cur = currentYear();
@@ -114,16 +115,24 @@ function confirmDiscard() {
 function closeDrawer() {
   if (!confirmDiscard()) return;
   drawerOpen.value = false;
+  // 已經同意放棄：清掉表單，換頁時才不會再問一次
+  form.value = null;
   ++detailSeq;
   void load();
 }
 onBeforeRouteLeave(() => confirmDiscard());
+// 關分頁、重新整理時也提醒（面談紀錄是長文，跟我的績效一樣）
+function onBeforeUnload(e: BeforeUnloadEvent) {
+  if (dirty.value) e.preventDefault();
+}
+window.addEventListener('beforeunload', onBeforeUnload);
+onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload));
 
 async function save(): Promise<boolean> {
   if (!detail.value || !form.value) return false;
   busy.value = true;
   try {
-    apply(await saveManager(detail.value.user_id, detail.value.year, form.value));
+    apply(await saveManager(detail.value.user_id, detail.value.year, withoutBlankRows(form.value)));
     return true;
   } catch (e) {
     message.error((e as Error).message);
@@ -152,6 +161,8 @@ async function doAction(action: ReviewAction) {
     message.success('已更新');
   } catch (e) {
     message.error((e as Error).message);
+    // 409：別的管理員剛改了狀態，重新載入才看得到現在的狀態與按鈕
+    if (e instanceof ApiError && e.status === 409) await open(detail.value.user_id);
   } finally {
     busy.value = false;
   }

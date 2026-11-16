@@ -14,7 +14,7 @@
 - `admin.go`（S149）：`RegisterAdmin(g, db)` 掛在 `/api/reviews/admin`，`server.go` 外層掛 `auth.Middleware` + `auth.RequireAdmin`（API token 一律 403）
   - `GET ""?year=`：某年度（預設今年）大家的狀態 `{year, items}`；列成員與管理員，不含檢視者、已移除、自己，停用的只在那一年有寫過才列；`status` 是 null＝還沒寫；`self_overall`／`manager_overall` 是整體評分
   - `/:userId/:year` 群組先過 `target`：**不能評自己**（403，連讀都不行，管理員之間互評）；`GET` 整份（含 prep、interview）、`PUT /manager` 存 `prep`／`rating`／`interview`／`goals`／`confirm`（只有 `reviewing` 能存，否則 409）
-  - 狀態轉換 `transition`（同一句 SQL 判斷原狀態，不符回 409、沒有這份回 404）：`start` submitted→reviewing（記 `reviewer_id`、`review_started_at`）、`return` reviewing→submitted、`complete` reviewing→done（記 `completed_at`）、`reopen` done→reviewing（清 `completed_at`、`member_confirmed_at`）
+  - 狀態轉換 `transition`（同一句 SQL 判斷原狀態；`saveManager` 和它共用 `respondUpdated`：沒改到列時這份還在就 409、不在就 404）：`start` submitted→reviewing（記 `reviewer_id`、`review_started_at`）、`return` reviewing→submitted、`complete` reviewing→done（記 `completed_at`）、`reopen` done→reviewing（清 `completed_at`、`member_confirmed_at`）
   - 欄位型別 `Prep`（回饋最多 20 筆，`kind` 只能 `good`／`improve`）、`Interview`、`Goals`（最多 20 筆）、`Confirm`（三個勾選）；文字一樣每欄最多 5000 字
 - `admin_test.go`：只給管理員（成員 403、管理員 token 403、沒登入 401）、不能評自己、列表不含檢視者／已刪除／自己、狀態流程（沒送出不能開始、退回後成員可改、評核中才能存主管欄位、完成後不能存、重開清確認）、成員在完成前看不到主管內容、完成後看得到評分／目標／確認但永遠看不到 prep／interview、只有 done 能確認、兩位管理員互評
 - `review_test.go`（測試 DB `iini_test_review`）：權限（401、檢視者 403、可寫 API token 403）、年份範圍、送出後可改、評核中 409、往年未評核可改、OEMI 驗證、字數上限、回應不含主管欄位、只拿得到自己的

@@ -264,19 +264,24 @@ func saveManager(db *gorm.DB) gin.HandlerFunc {
 		res := db.Exec(`UPDATE performance_reviews SET prep = ?, rating = ?, interview = ?, goals = ?, confirm = ?, updated_at = now()
 WHERE user_id = ? AND year = ? AND status = 'reviewing'`,
 			enc(req.Prep), enc(req.Rating), enc(req.Interview), enc(req.Goals), enc(req.Confirm), uid, year)
-		if res.Error != nil {
-			abort(c, http.StatusInternalServerError, "儲存失敗")
-			return
+		respondUpdated(db, c, res, "儲存失敗", "評核中才能填寫；面談已完成的要先重開")
+	}
+}
+
+// respondUpdated 回應附條件的 UPDATE：沒改到列時，這份存在就是狀態不符（409），不存在由 findOne 回 404；改到了回整份。
+func respondUpdated(db *gorm.DB, c *gin.Context, res *gorm.DB, failMsg, conflict string) {
+	if res.Error != nil {
+		abort(c, http.StatusInternalServerError, failMsg)
+		return
+	}
+	if res.RowsAffected == 0 {
+		if _, ok := findOne(db, c); ok {
+			abort(c, http.StatusConflict, conflict)
 		}
-		if res.RowsAffected == 0 {
-			if _, ok := findOne(db, c); ok {
-				abort(c, http.StatusConflict, "評核中才能填寫；面談已完成的要先重開")
-			}
-			return
-		}
-		if v, ok := findOne(db, c); ok {
-			c.JSON(http.StatusOK, v)
-		}
+		return
+	}
+	if v, ok := findOne(db, c); ok {
+		c.JSON(http.StatusOK, v)
 	}
 }
 
@@ -290,18 +295,6 @@ func transition(db *gorm.DB, from, to, set, conflict string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		uid, year := targetOf(c)
 		res := db.Exec(sql, map[string]any{"to": to, "from": from, "uid": uid, "year": year, "me": user.Current(c).ID})
-		if res.Error != nil {
-			abort(c, http.StatusInternalServerError, "更新失敗")
-			return
-		}
-		if res.RowsAffected == 0 {
-			if _, ok := findOne(db, c); ok {
-				abort(c, http.StatusConflict, conflict)
-			}
-			return
-		}
-		if v, ok := findOne(db, c); ok {
-			c.JSON(http.StatusOK, v)
-		}
+		respondUpdated(db, c, res, "更新失敗", conflict)
 	}
 }

@@ -112,6 +112,15 @@ export function managerForm(r: AdminReview): ManagerInput {
   return { prep, rating: normalizeRatings(r.rating), interview, goals, confirm: normalizeConfirm(r.confirm) };
 }
 
+/** 存檔前拿掉整列空白的回饋與目標（表單預設的空列不存進資料庫，成員才不會看到一排「—」）。 */
+export function withoutBlankRows(m: ManagerInput): ManagerInput {
+  return {
+    ...m,
+    prep: { ...m.prep, feedback: m.prep.feedback.filter(f => f.example.trim() || f.impact.trim()) },
+    goals: { ...m.goals, items: m.goals.items.filter(g => Object.values(g).some(v => v.trim())) }
+  };
+}
+
 /** 管理員在各狀態能按的狀態轉換（跟後端 RegisterAdmin 的 transition 一致）。 */
 export function adminActions(status: ReviewStatus | null): { action: ReviewAction; label: string }[] {
   switch (status) {

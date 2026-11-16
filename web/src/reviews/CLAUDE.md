@@ -9,7 +9,7 @@
   - `currentYear()`：台灣時間的今年（跟後端 `review.CurrentYear` 一致）；`creatableYears`（今年、明年）、`yearOptions`（年度選單）
   - `canEditSelf(status, year, cur)`：還沒寫過只有今年、明年能新增；寫過的 `draft`／`submitted` 都能改、不管哪一年（使用者決定 B）。後端也擋，這裡只決定畫面唯讀
   - `emptySelf`／`normalizeSelf`：補齊後端回來缺的欄位，評核期間空字串時補回該年度；`normalizeRatings`／`normalizeGoals`／`normalizeConfirm` 同理（S149）
-  - S149：`INTERVIEW_STAGES`（面談紀錄六階段的名稱、時間、提示，照模板第 3 部分）、`CONFIRM_ITEMS`（第 5 部分三個勾選）、`managerForm(r)`（管理員表單：補齊主管欄位，回饋沒填過時預設「做得好」兩列＋「需要改進」一列、目標預設三列，照模板）、`adminActions(status)`（各狀態能按的轉換，跟後端 `RegisterAdmin` 一致）
+  - S149：`INTERVIEW_STAGES`（面談紀錄六階段的名稱、時間、提示，照模板第 3 部分）、`CONFIRM_ITEMS`（第 5 部分三個勾選）、`managerForm(r)`（管理員表單：補齊主管欄位，回饋沒填過時預設「做得好」兩列＋「需要改進」一列、目標預設三列，照模板）、`withoutBlankRows(m)`（存檔前拿掉整列空白的回饋與目標，成員才不會看到一排「—」）、`adminActions(status)`（各狀態能按的轉換，跟後端 `RegisterAdmin` 一致）
 - `OemiTag.vue`：等級標籤（`grade` 空字串顯示「未評」）
 - `OemiGuide.vue`：等級定義表
 - `RatingTable.vue`：五個項目的評分表；`self` 一欄，給了 `manager` 多一欄主管評分（S149）；`editable` 指哪一欄能改（`'self'`／`'manager'`／null），改動用 `update:self`／`update:manager` 回傳整份（`cell(side, key)` 取某欄某項）；每格有 `data-testid="rating-<self|manager>-<項目>"`
