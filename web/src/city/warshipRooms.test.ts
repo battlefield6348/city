@@ -18,7 +18,8 @@ describe('軍艦的房間（S147 第 2 版）', () => {
       expect(boxes.some((b) => inside(b, sp))).toBe(false);
       expect(spotAt(r, sp)).toBe('exit');
       expect(roomAt(sp)).toBe(r);
-      expect(toRoom(r, sp)).toEqual(r.spawn);
+      expect(toRoom(r, sp).x).toBeCloseTo(r.spawn.x);
+      expect(toRoom(r, sp).z).toBeCloseTo(r.spawn.z);
     });
   }
   it('房間外面不算', () => {

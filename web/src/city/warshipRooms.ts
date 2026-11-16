@@ -6,7 +6,10 @@ import type { Box, Point } from './walk';
 
 export const ROOM_Y = -400; // 房間地板高度（地圖底下）
 export const CARRY_SLOW = 0.5; // 抱著砲彈走多慢
-export const ROOM_H = 2.2; // 天花板高
+// 房間照設計尺寸描述（下面 ROOMS 的數字），整間乘 ROOM_SCALE 才是世界大小：遊戲裡 1 單位約 3.75 公尺、人眼高 0.43（2026-11-16 使用者回報人看起來很矮，原本照公尺做、天花板 8 公尺高）
+export const ROOM_SCALE = 0.5; // 0.4 時第三人稱鏡頭一拉就頂到牆（房間約 9 × 7.5 公尺、天花板約 4 公尺）
+export const ROOM_DESIGN_H = 2.2; // 天花板高（設計尺寸）
+export const ROOM_H = ROOM_DESIGN_H * ROOM_SCALE; // 世界：約 3.3 公尺
 export type RoomKind = 'turret';
 export type Fixture = 'exit' | 'sight' | 'rack' | 'breech';
 
@@ -42,10 +45,12 @@ export const ROOMS: Record<RoomKind, Room> = {
   }
 };
 
-export const SPOT_REACH = 0.6; // 離互動點多近算站在那裡
+export const SPOT_REACH = 0.6; // 離互動點多近算站在那裡（設計尺寸）
 
-export const toRoom = (r: Room, p: Point): Point => ({ x: p.x - r.center.x, z: p.z - r.center.z });
-export const fromRoom = (r: Room, p: Point): Point => ({ x: p.x + r.center.x, z: p.z + r.center.z });
+const S = ROOM_SCALE;
+/** 世界 ↔ 房間設計座標。 */
+export const toRoom = (r: Room, p: Point): Point => ({ x: (p.x - r.center.x) / S, z: (p.z - r.center.z) / S });
+export const fromRoom = (r: Room, p: Point): Point => ({ x: r.center.x + p.x * S, z: r.center.z + p.z * S });
 
 /** p（世界座標）在哪個房間裡（照房間範圍，不看高度）。 */
 export function roomAt(p: Point): Room | null {
@@ -71,7 +76,7 @@ export function spotAt(r: Room, p: Point): Fixture | null {
 /** 走路用（世界座標）：房間範圍（扣掉人的半徑）與擋路設備（加人的半徑）。 */
 export function roomWalk(r: Room, radius: number): { bounds: Box; boxes: Box[] } {
   const c = r.center;
-  const bounds = box(c.x - r.half.x + radius, c.x + r.half.x - radius, c.z - r.half.z + radius, c.z + r.half.z - radius);
-  const boxes = r.solids.map(({ box: b }) => box(b.minX + c.x - radius, b.maxX + c.x + radius, b.minZ + c.z - radius, b.maxZ + c.z + radius));
+  const bounds = box(c.x - r.half.x * S + radius, c.x + r.half.x * S - radius, c.z - r.half.z * S + radius, c.z + r.half.z * S - radius);
+  const boxes = r.solids.map(({ box: b }) => box(c.x + b.minX * S - radius, c.x + b.maxX * S + radius, c.z + b.minZ * S - radius, c.z + b.maxZ * S + radius));
   return { bounds, boxes };
 }

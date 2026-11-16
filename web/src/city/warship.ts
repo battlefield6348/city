@@ -53,8 +53,12 @@ export interface WarshipRequest {
   eject: number;
   sig: number;
   sigKind: SignalKind;
+  act: Act; // 正在做什麼（給隊友看：名牌、手上的砲彈）
+  prog: number; // 送彈進度 0～1
 }
-export const NO_REQUEST: WarshipRequest = { helm: false, throttle: 0, steer: 0, fire: 0, load: 0, eject: 0, sig: 0, sigKind: 'need' };
+export type Act = 'none' | 'carry' | 'load' | 'sight' | 'helm';
+const ACTS: Act[] = ['none', 'carry', 'load', 'sight', 'helm'];
+export const NO_REQUEST: WarshipRequest = { helm: false, throttle: 0, steer: 0, fire: 0, load: 0, eject: 0, sig: 0, sigKind: 'need', act: 'none', prog: 0 };
 export type RequestSeen = { fire: number; load: number; eject: number; sig: number };
 
 /** 船身中心的姿態（BoatState，heading 是船頭）↔ 模型原點（Ship，heading 是模型 +z＝船尾）。 */
@@ -166,12 +170,12 @@ export function parseHost(raw: unknown): WarshipState | null {
   return { x: x!, z: z!, heading: heading!, speed: speed!, slip: slip!, hp: Math.max(0, Math.min(WARSHIP_HP, hp!)), ammo: ammo! > 0 ? 1 : 0, casing: raw[12] === 1, docked: docked === 1, helm: helm! >= 0 ? helm! : null, sunk: sunk! >= 0 ? sunk! : null, signals, sigSeq: sigSeq! };
 }
 
-export type RequestWire = [number, number, number, number, number, number, number, number];
-export const packRequest = (q: WarshipRequest): RequestWire => [q.helm ? 1 : 0, r2(q.throttle), r2(q.steer), q.fire, q.load, q.sig, KINDS.indexOf(q.sigKind), q.eject];
+export type RequestWire = [number, number, number, number, number, number, number, number, number, number];
+export const packRequest = (q: WarshipRequest): RequestWire => [q.helm ? 1 : 0, r2(q.throttle), r2(q.steer), q.fire, q.load, q.sig, KINDS.indexOf(q.sigKind), q.eject, ACTS.indexOf(q.act), Math.round(q.prog * 100)];
 export function parseRequest(raw: unknown): WarshipRequest | null {
-  if (!Array.isArray(raw) || raw.length !== 8 || !raw.every(finite)) return null;
-  const [helm, throttle, steer, fire, load, sig, kind, eject] = raw as number[];
-  if (!KINDS[kind!]) return null;
+  if (!Array.isArray(raw) || raw.length !== 10 || !raw.every(finite)) return null;
+  const [helm, throttle, steer, fire, load, sig, kind, eject, act, prog] = raw as number[];
+  if (!KINDS[kind!] || !ACTS[act!]) return null;
   const c = (v: number) => Math.max(-1, Math.min(1, v));
-  return { helm: helm === 1, throttle: c(throttle!), steer: c(steer!), fire: fire!, load: load!, eject: eject!, sig: sig!, sigKind: KINDS[kind!]! };
+  return { helm: helm === 1, throttle: c(throttle!), steer: c(steer!), fire: fire!, load: load!, eject: eject!, sig: sig!, sigKind: KINDS[kind!]!, act: ACTS[act!]!, prog: Math.max(0, Math.min(1, prog! / 100)) };
 }

@@ -57,8 +57,8 @@ import { beamHits, blastUnits, DRIVABLE, driveUnit, packArmy, parseArmy, spawnAr
 import { baseSolids, GUARD_CEILING, GUARD_DAMAGE, GUARD_FIRE, GUARD_RANGE, inBase } from './base';
 import { drawBase } from './baseModel';
 import { inPort, keepAboard, keepOnQuay, onDeck, onQuay, portBoatBoxes, portOf, quayFloor, shipFloor, shipLocal, shipWorld } from './port';
-import { applyRequest, damage as warshipDamage, DOORS, freshWarship, LOAD_SECONDS, NO_REQUEST, packHost, packRequest, parseHost, parseRequest, pickHelm, seaDamage, shipPose, stepWarship, WARSHIP, WARSHIP_HP, type SignalKind, type WarshipRequest, type WarshipState } from './warship';
-import { CARRY_SLOW, fromRoom, ROOM_H, ROOM_Y, roomAt, ROOMS, roomWalk, spotAt, type Fixture, type RoomKind } from './warshipRooms';
+import { applyRequest, damage as warshipDamage, DOORS, freshWarship, LOAD_SECONDS, NO_REQUEST, packHost, packRequest, parseHost, parseRequest, pickHelm, seaDamage, shipPose, stepWarship, WARSHIP, WARSHIP_HP, type Act, type SignalKind, type WarshipRequest, type WarshipState } from './warship';
+import { CARRY_SLOW, fromRoom, ROOM_DESIGN_H, ROOM_H, ROOM_SCALE, ROOM_Y, roomAt, ROOMS, roomWalk, spotAt, type Fixture, type RoomKind } from './warshipRooms';
 import { drawPort, type PortView } from './portModel';
 import { addHole, clearHoles, holeCount, patchHoles } from './holes';
 import { disposeBeam, dropKaiju, kaijuTemplate, makeBeam, makeKaiju, placeBeam, setKaijuPose, type KaijuKit, type KaijuRig } from './kaijuModel';
@@ -5769,7 +5769,7 @@ export class CityScene {
     const local = riding ? shipLocal(port.ship, this.eye) : null;
     const h0 = port.ship.heading;
     const [fw, st] = this.atHelm && !this.paused ? moveInput(this.keys) : [0, 0];
-    this.warshipReq = { ...this.warshipReq, helm: this.atHelm, throttle: Math.sign(fw), steer: -Math.sign(st) };
+    this.warshipReq = { ...this.warshipReq, helm: this.atHelm, throttle: Math.sign(fw), steer: -Math.sign(st), act: this.myAct(), prog: this.loadHold / LOAD_SECONDS };
     this.updateLoading(dt, now);
     if (this.trafficHost) this.warship = this.hostWarship(dt, port, beach);
     else if (this.warshipRemote) {
@@ -5825,6 +5825,7 @@ export class CityScene {
       this.signalSeen = sg.seq;
       if (!first && crew) this.events.warshipSignal?.(sg.kind, sg.from);
     }
+    this.showCrewActs();
     this.updateWarshipHud(crew, w, now);
   }
 
@@ -5914,6 +5915,51 @@ export class CityScene {
     return true;
   }
 
+  /** 自己正在做什麼（送給隊友看）。 */
+  private myAct(): Act {
+    if (this.atHelm) return 'helm';
+    if (this.interior && this.seaCombat?.active) return 'sight';
+    if (this.loadHold > 0) return 'load';
+    if (this.interior?.carry) return 'carry';
+    return 'none';
+  }
+
+  private peerShells = new Map<number, THREE.Mesh>();
+  /** 隊友在做什麼（S147）：名牌後面加動作；抱著砲彈的畫在他身上。 */
+  private showCrewActs() {
+    const label: Record<Act, (prog: number) => string> = {
+      none: () => '',
+      carry: () => ' · 抱著砲彈',
+      load: (k) => ` · 送彈 ${Math.round(k * 100)}%`,
+      sight: () => ' · 瞄準中',
+      helm: () => ' · 掌舵'
+    };
+    for (const [id, p] of this.peers) {
+      const req = this.warshipPeers.get(id)?.req;
+      const base = (p.name.dataset.base ??= p.name.textContent ?? '');
+      const text = base + (req ? label[req.act](req.prog) : '');
+      if (p.name.textContent !== text) p.name.textContent = text;
+      let shell = this.peerShells.get(id);
+      const carrying = !!req && (req.act === 'carry' || req.act === 'load') && p.state.level === ROOM_Y && !!p.rig;
+      if (!carrying) {
+        if (shell) shell.visible = false;
+        continue;
+      }
+      if (!shell && this.carryMesh) {
+        shell = new THREE.Mesh(this.carryMesh.geometry, this.carryMesh.material);
+        this.scene.add(shell);
+        this.peerShells.set(id, shell);
+      }
+      if (!shell) continue;
+      const root = p.rig!.root;
+      const h = root.rotation.y;
+      shell.visible = true;
+      shell.position.set(root.position.x + Math.sin(h) * 0.07, root.position.y + EYE_HEIGHT - 0.17, root.position.z + Math.cos(h) * 0.07);
+      shell.rotation.set(0, h, Math.PI / 2, 'YXZ');
+    }
+    for (const [id, m] of this.peerShells) if (!this.peers.has(id)) { this.scene.remove(m); this.peerShells.delete(id); }
+  }
+
   /** 站在甲板上的入口旁（駕駛室門、砲塔艙口）。 */
   private atDoor(kind: 'helm' | 'turret') {
     const port = this.port;
@@ -5931,7 +5977,8 @@ export class CityScene {
     this.stopAiming();
     this.buildRooms();
     const r = ROOMS[kind];
-    const p = fromRoom(r, r.spawn);
+    // 進來的位置稍微錯開：同時進來的人不會疊在同一點（鏡頭在別人頭裡面）
+    const p = fromRoom(r, { x: r.spawn.x + (Math.random() - 0.5) * 0.5, z: r.spawn.z - Math.random() * 0.3 });
     this.interior = { room: kind, carry: false };
     this.jumpY = this.jumpV = 0;
     this.keys.clear();
@@ -6029,17 +6076,36 @@ export class CityScene {
     const dx = ((dir.x * fw - dir.z * st) / len) * speed * dt;
     const dz = ((dir.z * fw + dir.x * st) / len) * speed * dt;
     const { bounds, boxes } = roomWalk(r, PLAYER_RADIUS);
-    const p = moveWithin({ x: this.eye.x, z: this.eye.z }, dx, dz, boxes, bounds);
+    // 同一間房的隊友互相擋（不然穿過去時鏡頭插進對方頭裡）
+    const mates = [...this.peers.values()].filter((q) => q.state.level === ROOM_Y && q.state.mode === 'walk').map((q) => ({ x: q.shown.x, z: q.shown.z }));
+    const p = stopAtPeople({ x: this.eye.x, z: this.eye.z }, moveWithin({ x: this.eye.x, z: this.eye.z }, dx, dz, boxes, bounds), mates, 2 * PLAYER_RADIUS);
     this.eye.set(p.x, ROOM_Y + EYE_HEIGHT, p.z);
-    this.camera.position.copy(this.eye);
     this.myPose = fw || st ? (run ? 'sprint' : 'walk') : 'idle';
-    if (this.avatar) this.avatar.root.rotation.y = Math.atan2(dir.x, dir.z);
+    // 第三人稱（V，同外面）：鏡頭在身後、夾在房間裡不穿牆，看得到自己在做什麼
+    if (this.thirdPerson) {
+      // 身後斜上方；碰到牆就沿著這條線往人拉近（照比例縮，不是各軸各自夾，角色才一直在畫面中間）
+      const inset = 0.05;
+      const lo = { x: bounds.minX - PLAYER_RADIUS + inset, z: bounds.minZ - PLAYER_RADIUS + inset };
+      const hi = { x: bounds.maxX + PLAYER_RADIUS - inset, z: bounds.maxZ + PLAYER_RADIUS - inset };
+      let k = 1;
+      const bx = -dir.x * 0.9;
+      const bz = -dir.z * 0.9;
+      if (bx) k = Math.min(k, ((bx > 0 ? hi.x : lo.x) - this.eye.x) / bx);
+      if (bz) k = Math.min(k, ((bz > 0 ? hi.z : lo.z) - this.eye.z) / bz);
+      k = Math.max(0, k);
+      this.camera.position.set(this.eye.x + bx * k, Math.min(this.eye.y + 0.25 * k, ROOM_Y + ROOM_H - inset), this.eye.z + bz * k);
+    } else this.camera.position.copy(this.eye);
+    this.updateAvatar(fw || st ? { x: dx, z: dz } : null, dt);
+    // 背貼牆時鏡頭被擠到頭旁邊：不畫自己（不然整個畫面是自己的後腦勺）
+    if (this.avatar && Math.hypot(this.camera.position.x - this.eye.x, this.camera.position.z - this.eye.z) < 0.45) this.avatar.root.visible = false;
     const shell = this.carryMesh;
     if (shell) {
       shell.visible = it.carry;
       if (it.carry) {
-        shell.position.copy(this.eye).addScaledVector(dir, 0.35).add(new THREE.Vector3(0, -0.22, 0));
-        shell.rotation.set(0, Math.atan2(dir.x, dir.z), Math.PI / 2, 'YXZ');
+        const h = this.avatar?.root.rotation.y ?? Math.atan2(dir.x, dir.z);
+        // 抱在胸前（第三人稱看得到；第一人稱在視線下方）
+        shell.position.set(this.eye.x + Math.sin(h) * 0.07, this.eye.y - 0.17, this.eye.z + Math.cos(h) * 0.07);
+        shell.rotation.set(0, h, Math.PI / 2, 'YXZ');
       }
     }
   }
@@ -6047,7 +6113,7 @@ export class CityScene {
   /** 畫砲塔室（第一次進去才建；在地圖底下照不到光：用 matcap 材質做出受光的樣子，不另外加燈——加燈全部材質要重新編譯）。 */
   private buildRooms() {
     if (this.roomMeshes) return;
-    const g = new THREE.Group();
+    let g = new THREE.Group();
     const matcap = roomMatcap();
     const mats = new Map<string, THREE.Material>();
     const mat = (color: string) => mats.get(color) ?? (mats.set(color, matcap ? new THREE.MeshMatcapMaterial({ color, matcap }) : new THREE.MeshBasicMaterial({ color })), mats.get(color)!);
@@ -6070,13 +6136,22 @@ export class CityScene {
       m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(bx - ax, by - ay, bz - az).normalize());
       return m;
     };
+    const world = g;
     for (const r of Object.values(ROOMS)) {
-      const { x: cx, z: cz } = r.center;
+      // 每間一個群組：照設計尺寸擺（原點在房間地板中心），整組放到房間位置、乘 ROOM_SCALE
+      const room = new THREE.Group();
+      room.position.set(r.center.x, ROOM_Y, r.center.z);
+      room.scale.setScalar(ROOM_SCALE);
+      world.add(room);
+      g = room;
+      const ROOM_H = ROOM_DESIGN_H;
+      const cx = 0;
+      const cz = 0;
       const W = r.half.x * 2;
       const D = r.half.z * 2;
-      const Y = ROOM_Y;
-      const X = (x: number) => cx + x;
-      const Z = (z: number) => cz + z;
+      const Y = 0;
+      const X = (x: number) => x;
+      const Z = (z: number) => z;
       add(new THREE.BoxGeometry(W, 0.05, D), '#3a3f44', cx, Y - 0.025, cz); // 地板
       for (let i = -2; i <= 2; i++) add(new THREE.BoxGeometry(0.02, 0.01, D), '#2c3034', X(i), Y + 0.005, cz); // 地板鋼板接縫
       add(new THREE.BoxGeometry(W, 0.05, D), '#2a2e33', cx, Y + ROOM_H, cz); // 天花板
@@ -6133,9 +6208,9 @@ export class CityScene {
       add(new THREE.BoxGeometry(0.4, ROOM_H, 0.4), '#474d53', X(-2.25), Y + ROOM_H / 2, Z(-1.75));
       for (const y of [0.4, 1.0, 1.6]) add(new THREE.BoxGeometry(0.42, 0.04, 0.42), '#e2b62a', X(-2.25), Y + y, Z(-1.75));
     }
-    this.scene.add(g);
-    this.roomMeshes = g;
-    const shell = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.45, 8), mat('#c9a24a'));
+    this.scene.add(world);
+    this.roomMeshes = world;
+    const shell = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.19, 8), mat('#c9a24a')); // 世界大小：約 0.7 公尺長
     shell.visible = false;
     this.scene.add(shell);
     this.carryMesh = shell;
