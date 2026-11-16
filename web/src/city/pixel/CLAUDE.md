@@ -74,3 +74,5 @@
 - S138 海面日落：`seaPixel.ts`（`seaGlow` 純函式，`seaPixel.test.ts`）照 3D 同一個太陽（`atmosphereAt().bodies.sun`）算海面色調：黃昏、黎明（含剛落下的餘暉）疊暖橘、夜裡疊深藍、太陽在海那邊時一條往太陽的像素閃光帶（兩張圖每 0.45 秒換、疊加混色；日出在陸地那邊不畫）。`SeaPixel`（`PixelView.sea`，放在 `world`，`renderOrder` −0.9：城外地面上、機場標線下）：`sync(郊區)` 照 `world.ts` 的 `coastOf`（沙灘與海的多邊形，`worldGround` 也用它）建海那塊，`frame(太陽, 夜色, 畫面中心, timeMix, 秒)` 由 `CityScene` 每格在機場之後呼叫；閃光帶從畫面中心對到的海岸往太陽方向伸。俯瞰（`timeMix` 0）不畫
 
 - S140：`portPixel.ts` 的 `portScenery(port)` 畫軍港（圍籬、打開的大門、哨塔、貨櫃、舷梯）與整艘軍艦（照 `port.ts` 的 `SHIP` 切片疊方塊），`PixelView.syncScenery` 併進 `scenery`（key `port`，3D 那份標 `markScenery(…, 'port')`）
+
+- S138 海岸整合：`pixelGroundMeshes` 在像素城外地面可用時也隱藏 3D `userData.beach` 網格（沙灘斜坡、海床、海面），保留岸上道具。`coastOf` 海域涵蓋 `BOAT_RANGE` 加 200 單位鏡頭餘量，避免外海出現草地。

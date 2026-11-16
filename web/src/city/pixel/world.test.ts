@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { layoutCity } from '../layout';
 import { highwayFor } from '../highway';
-import { suburbsFor, SITE_GROUND } from '../suburbs';
+import { addBeach, suburbsFor, SITE_GROUND } from '../suburbs';
 import type { IssueSummary } from '@/api/issues';
-import { CHUNK, GROUND_TILE, PLATFORM_TILE, chunkHasContent, chunkRect, chunksIn, pondPolys, worldGround } from './world';
+import { CHUNK, GROUND_TILE, PLATFORM_TILE, chunkHasContent, chunkRect, chunksIn, coastOf, pondPolys, worldGround } from './world';
 import type { MazuRoadDecor } from '../roadMazu';
 import { TILE } from './grid';
 
@@ -99,4 +99,15 @@ describe('路寬收窄（山寺髮夾彎接直路）', () => {
     expect(stripWidthAt(h!, TAPER, len)).toBeCloseTo(2.8);
     expect(stripWidthAt(h!, len, len)).toBeCloseTo(2.8);
   });
+});
+
+
+it('像素海面包住船能開到的外海，留有鏡頭餘量', () => {
+  const layout = layoutCity(Array.from({ length: 300 }, (_, i) => issue(i + 1)));
+  const s = suburbsFor(layout, highwayFor(layout));
+  addBeach(s);
+  const b = s.beach!;
+  const coast = coastOf(s)!;
+  const far = Math.max(...coast.sea.map(p => p.x * b.out.x + p.z * b.out.z));
+  expect(far).toBeGreaterThan(b.shore + 150 + 100);
 });

@@ -158,7 +158,7 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     variant: typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < (d.m === 'boat' ? BOAT_KINDS.length : variants) ? v : 0, // 開船時是船種
     avatar,
     hidden: base.hidden,
-    speed: finite(d.s) && d.s >= 0 && d.s < MAX_SPEED ? d.s : 0,
+    speed: finite(d.s) && (d.m === 'boat' || d.s >= 0) && Math.abs(d.s) < MAX_SPEED ? d.s : 0,
     gun: GUNS.includes(d.g as Gun) || d.g === 'knife' ? (d.g as HeldKind) : null,
     ride: riding ? (d.r as number) : null,
     seat: riding ? (d.q as number) : 0,

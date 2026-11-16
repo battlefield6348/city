@@ -25,7 +25,8 @@ export function pixelGroundMeshes(root: THREE.Object3D | null, hill: boolean): T
   const out: THREE.Object3D[] = [];
   root?.traverse((o) => {
     const k = o.userData[PIXEL_GROUND] as GroundMark | undefined;
-    if (k === 'plaza' || (k === 'hill' && hill)) out.push(o);
+    // 沙灘斜坡與海床不是平面，flatGround 不會收；2D 已由 worldGround 與 SeaPixel 畫海岸，不能再蓋回 3D 那份。
+    if (k === 'plaza' || (k === 'hill' && hill) || o.userData.beach) out.push(o);
   });
   return out;
 }

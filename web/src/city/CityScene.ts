@@ -52,7 +52,7 @@ import { PuffCloud } from './puffs';
 import { beamHits, blastUnits, DRIVABLE, driveUnit, packArmy, parseArmy, spawnArmy, stepArmy, type Army, type ArmyWire, type UnitKind, type UnitView } from './army';
 import { baseSolids, GUARD_CEILING, GUARD_DAMAGE, GUARD_FIRE, GUARD_RANGE, inBase } from './base';
 import { drawBase } from './baseModel';
-import { keepAboard, portOf, shipFloor } from './port';
+import { keepAboard, portBoatBoxes, portOf, shipFloor } from './port';
 import { drawPort, type PortView } from './portModel';
 import { addHole, clearHoles, holeCount, patchHoles } from './holes';
 import { disposeBeam, dropKaiju, kaijuTemplate, makeBeam, makeKaiju, placeBeam, setKaijuPose, type KaijuKit, type KaijuRig } from './kaijuModel';
@@ -2393,7 +2393,7 @@ export class CityScene {
     const ps = this.flying && this.plane?.state;
     if (ps) return { m: 'plane', x: r2(ps.x), z: r2(ps.z), h: r2(ps.heading), j: r2(ps.y - this.groundAt(ps, ps.y)), pi: r2(ps.pitch), ro: r2(ps.roll), a, ws, l: this.highway ? r2(this.groundAt(ps, ps.y)) : undefined }; // 高架底下滑行時別人照 l 畫在底下那層
     const bt = this.boating;
-    if (bt) return { m: 'boat', x: r2(bt.state.x), z: r2(bt.state.z), h: r2(bt.state.heading), v: BOAT_KINDS.indexOf(bt.kind), s: r2(Math.abs(bt.state.speed)), a, ws };
+    if (bt) return { m: 'boat', x: r2(bt.state.x), z: r2(bt.state.z), h: r2(bt.state.heading), v: BOAT_KINDS.indexOf(bt.kind), s: r2(bt.state.speed), a, ws };
     const ar = this.armyRide;
     if (ar) {
       // 開軍隊的車（S126）：別人照變身的人廣播的軍隊畫那台，自己當沒人開的乘客（不畫人、不畫名牌）；av 給變身的人
@@ -5592,7 +5592,9 @@ export class CityScene {
     const others: Pose[] = [];
     for (const o of this.boats) if (o !== b && o.wreck === null && !this.peerBoat(o.kind)) others.push({ ...o.state, body: BOATS[o.kind].body });
     for (const p of this.peers.values()) if (p.boat) others.push({ ...p.shown, body: BOATS[p.boat.kind].body });
-    const env = { boxes: this.pier ? pierBoxes(this.pier) : [], bounds: boatBounds(area, beach), others, afloat: (p: Point, heading: number, body: Body) => keepAfloat(beach, p, heading, body) };
+    const port = this.suburbs ? portOf(this.suburbs) : null;
+    const boxes = [...(this.pier ? pierBoxes(this.pier) : []), ...(port ? portBoatBoxes(port) : [])];
+    const env = { boxes, bounds: boatBounds(area, beach), others, afloat: (p: Point, heading: number, body: Body) => keepAfloat(beach, p, heading, body) };
     for (let left = dt; left > 1e-6; left -= BOAT_STEP) {
       const r = stepBoat(b.state, input, Math.min(left, BOAT_STEP), h, env);
       b.state = { x: r.x, z: r.z, heading: r.heading, speed: r.speed, slip: r.slip };

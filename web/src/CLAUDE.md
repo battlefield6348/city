@@ -46,3 +46,5 @@
 - S127：城市中間插一塊市政廣場（`city/layout.ts` 的 `District.civic`），上面是施工圍籬圍起來的市政大樓；`views/CityView.vue` 的街區數不算它。細節見 `city/CLAUDE.md`。
 
 - S130：`guild/` 市政大樓冒險者公會（8-bit 公會大廳，原型 forInterview 改寫進來），由 `views/CityView.vue` 動態載入，見 `guild/CLAUDE.md`。
+
+- 海邊延伸 S138～S140：城市同時呈現 3D／2D 海岸、碼頭與船、軍港與停泊戰艦；本輪修正像素海岸遮擋、船撞軍艦與倒船同步（細節見 city/CLAUDE.md）。

@@ -19,6 +19,7 @@ describe('parsePeer', () => {
     expect(parsePeer({ m: 'drive', x: 3, z: 4, h: -1, s: 1e6 }, 7)).toMatchObject({ speed: 0 });
     // 開船（S139）：v 是船種（0 郵輪、1 快艇），超出船種當 0；船速照收；沒有座位、仰角
     expect(parsePeer({ m: 'boat', x: 3, z: 4, h: 1, v: 1, s: 7.5, ws: 2 }, 7)).toMatchObject({ mode: 'boat', variant: 1, speed: 7.5, stars: 2, ride: null, pitch: 0 });
+    expect(parsePeer({ m: 'boat', x: 3, z: 4, h: 1, v: 1, s: -2 }, 7)).toMatchObject({ mode: 'boat', speed: -2 });
     expect(parsePeer({ m: 'boat', x: 3, z: 4, h: 1, v: 5 }, 7)).toMatchObject({ mode: 'boat', variant: 0 });
     expect(parsePeer({ m: 'boat', x: 3, z: 4, h: 1, v: -1 }, 7)).toMatchObject({ variant: 0 });
     expect(parsePeer({ m: 'boat', x: 'a', z: 4, h: 1 }, 7)).toBeNull();

@@ -214,6 +214,14 @@ export function shipWorld(s: Ship, mx: number, mz: number): Point {
   const n = Math.sin(s.heading);
   return { x: s.x + (mx * c + mz * n) * s.scale, z: s.z + (-mx * n + mz * c) * s.scale };
 }
+
+/** 擋船的停泊軍艦與舷梯（佈局只用四個海岸方向，因此外框與世界軸平行）。 */
+export function portBoatBoxes(p: Port): Box[] {
+  return [
+    boxOf([shipWorld(p.ship, -SHIP.beam, SHIP.zMin), shipWorld(p.ship, SHIP.beam, SHIP.zMin), shipWorld(p.ship, -SHIP.beam, SHIP.zMax), shipWorld(p.ship, SHIP.beam, SHIP.zMax)]),
+    boxOf([p.gangway.root, p.gangway.tip], GANG_W / 2)
+  ];
+}
 /** 世界座標換回模型座標（未縮放）。 */
 export function shipLocal(s: Ship, p: Point): { mx: number; mz: number } {
   const dx = (p.x - s.x) / s.scale;

@@ -4,7 +4,7 @@ import { SHALLOW_W, shoreOf } from './beach';
 import { highwayFor } from './highway';
 import { layoutCity } from './layout';
 import { leisureFor } from './leisure';
-import { BOARD_STEP, GANG_W, inPort, keepAboard, onDeck, portBoxes, portOf, shipFloor, SHIP, shipWorld, WATER_Y } from './port';
+import { BOARD_STEP, GANG_W, inPort, keepAboard, onDeck, portBoatBoxes, portBoxes, portOf, shipFloor, SHIP, shipWorld, WATER_Y } from './port';
 import { addBeach, suburbsFor } from './suburbs';
 import type { Box, Point } from './walk';
 
@@ -29,6 +29,12 @@ describe('軍港與軍艦（S140）', () => {
       const port = portOf(s)!;
       expect(port).not.toBeNull();
       expect(portOf(s)).toBe(port); // 同一片沙灘只算一次
+      const collision = portBoatBoxes(port);
+      for (const mz of [SHIP.zMin + 0.01, 0, SHIP.zMax - 0.01]) {
+        expect(inside(collision[0]!, shipWorld(port.ship, 0, mz))).toBe(true);
+      }
+      expect(inside(collision[1]!, port.gangway.root)).toBe(true);
+      expect(inside(collision[1]!, port.gangway.tip)).toBe(true);
       const b = s.beach!;
       const d = (p: Point) => p.x * b.out.x + p.z * b.out.z;
       const u = (p: Point) => p.x * port.sea.lat.x + p.z * port.sea.lat.z;

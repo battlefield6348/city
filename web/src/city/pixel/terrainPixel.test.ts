@@ -1,9 +1,22 @@
 import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
 import { layoutCity } from '../layout';
 import { highwayFor } from '../highway';
 import { HILL, hillY, suburbsFor } from '../suburbs';
 import type { IssueSummary } from '@/api/issues';
-import { HILL_MIN, hillBand, hillGround, hillLight, hillRect, paintHillTerrain } from './terrainPixel';
+import { HILL_MIN, hillBand, hillGround, hillLight, hillRect, paintHillTerrain, pixelGroundMeshes } from './terrainPixel';
+
+it('像素海岸取代 3D 沙灘斜坡、海床與海面，保留岸上物件', () => {
+  const root = new THREE.Group();
+  const coast = ['sand', 'sea-near', 'sea'].map(kind => {
+    const mesh = new THREE.Object3D();
+    mesh.userData.beach = kind;
+    root.add(mesh);
+    return mesh;
+  });
+  root.add(new THREE.Object3D()); // 躺椅、碼頭等仍由各自的像素替代物處理
+  expect(pixelGroundMeshes(root, false)).toEqual(coast);
+});
 
 function issue(n: number): IssueSummary {
   return { key: `IINI-${n}`, type: 'story', status: 'todo', priority: 'medium', summary: '', parent_key: `E-${n % 12}`, assignee_id: null, reporter_id: null, labels: [], due_date: null, sprint_id: null, story_points: 3, created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z', deleted_at: null } as unknown as IssueSummary;
