@@ -21,6 +21,7 @@ Go 後端（gin + gorm + PostgreSQL），提供 IINI City 的 REST API。
 - 加依賴後用 `GOTOOLCHAIN=go1.26.10 go mod tidy`：`go get` 抓最新版時可能把 go.mod 的 `go` 拉到比 Dockerfile 映像新的版本（1.25 時實際發生過，x/crypto v0.57 需要 1.26），映像就 build 不過
 
 - S120：`internal/stats` 管理員統計 API（`/api/stats`，`RequireAdmin`），見該目錄 CLAUDE.md 與 `docs/api.md`。
+- S148：`internal/review` 績效自評 API（`/api/reviews`，`RequireMemberSession`），`202611161200_create_performance_reviews` 建 `performance_reviews`（每人每年一份，`UNIQUE (user_id, year)`），見該目錄 CLAUDE.md。
 - 工單查詢 S51：`GET /api/issues?assignee=12,34,none` 以 OR 篩多個負責人與未指派，與其他篩選仍為 AND，單值相容；見 `internal/issue/CLAUDE.md` 與 `docs/api.md`。
 
 ## 與上層的關係

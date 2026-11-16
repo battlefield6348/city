@@ -18,6 +18,7 @@ import (
 	"iini-city/api/internal/issue"
 	"iini-city/api/internal/label"
 	"iini-city/api/internal/realtime"
+	"iini-city/api/internal/review"
 	"iini-city/api/internal/sprint"
 	"iini-city/api/internal/stats"
 	"iini-city/api/internal/user"
@@ -59,6 +60,8 @@ func NewRouter(db *gorm.DB, cfg Config) *gin.Engine {
 	user.Register(api.Group("/users", auth.Middleware(db), auth.RequireAdmin), db, auth.RevokeSessions)
 	// 統計頁（S120）只給管理員：成員之間的數字不公開
 	stats.Register(api.Group("/stats", auth.Middleware(db), auth.RequireAdmin), db)
+	// 績效（S148）：只限網頁登入的成員與管理員，檢視者、API token 一律擋
+	review.Register(api.Group("/reviews", auth.Middleware(db), auth.RequireMemberSession), db)
 
 	authed := api.Group("", auth.Middleware(db), auth.RequireWriter)
 	user.RegisterDirectory(authed, db)

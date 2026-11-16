@@ -9,6 +9,7 @@
   - `Middleware(db)`：讀 `Authorization: Bearer <token>`；`iini_` 開頭走 `authenticateAPIToken`（context 放 `apiTokenKey`），其他查 `sessions`（未過期，context 放 `sessionKey`）→ 查 `users`（必須 active），把登入者用 `user.SetCurrent` 放進 context；任一不符回 401
   - `Authenticate(db, token)`：不走 HTTP 標頭時驗證 token（WebSocket 第一則訊息用），規則跟 `Middleware` 同一個 `authenticate`；token 無效回 `ErrInvalidToken`，資料庫出錯回其他錯誤（Middleware 對後者回 500，不當成 401）
   - `RequireAdmin`：非 admin 回 403，用 API token 一律 403「管理動作只能在網頁操作」；必須掛在 `Middleware` 之後
+  - `RequireMemberSession`（S148 績效）：檢視者、任何 API token（含可寫）都回 403，讀取也擋；必須掛在 `Middleware` 之後
   - `RequireWriter`：檢視者（`viewer`）或唯讀 API token 送 GET、HEAD 以外的請求回 403，必須掛在 `Middleware` 之後；登出、`PUT /me/password`、`/tokens` 掛在 `Register` 自己的群組，不受影響（檢視者也能建唯讀 token）
   - `RevokeSessions(tx, userID)`：刪掉該帳號所有 session 與 API token（token 一起撤銷是使用者決定），交給 `user.Register` 在重設密碼、停用帳號時用
   - `changeAvatar`（`PUT /me/avatar`，S24）：`{"avatar": "female-b"}` 選本人的城市角色，`null` 清回預設；不在 `user.Avatars` 的名稱、非字串、**沒送 `avatar` 欄位**（`{}`、欄位名打錯）都回 400「沒有這個角色」（用 `json.RawMessage` 分出「沒送」與「送 null」，不然打錯欄位名會靜默清掉）；跟改密碼一樣 `sessionOnly`（API token 回 403）、不掛 `RequireWriter`（個人設定，檢視者也能選）；存完從 DB 重讀本人再回（`updated_at` 才是新的）

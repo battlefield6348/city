@@ -137,6 +137,20 @@ func RequireAdmin(c *gin.Context) {
 	c.Next()
 }
 
+// RequireMemberSession 只讓網頁登入的成員與管理員通過（S148 績效）：檢視者、任何 API token 都 403，讀取也擋。
+// 必須掛在 Middleware 之後。
+func RequireMemberSession(c *gin.Context) {
+	if currentAPIToken(c) != nil {
+		abort(c, http.StatusForbidden, "這個功能只能在網頁操作，不能用 API token")
+		return
+	}
+	if user.Current(c).Role == user.RoleViewer {
+		abort(c, http.StatusForbidden, "檢視者沒有績效功能")
+		return
+	}
+	c.Next()
+}
+
 // RequireWriter 擋下檢視者與唯讀 API token 的寫入請求（GET、HEAD 以外）；必須掛在 Middleware 之後。
 // 登出、改自己的密碼、管理 API token 掛在 Register 自己的群組，不受影響。
 func RequireWriter(c *gin.Context) {
