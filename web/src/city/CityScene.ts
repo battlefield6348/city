@@ -32,7 +32,7 @@ import { mountainGround, mountainPaved, mountainSurface } from './mountain';
 import { drawBeach, WATER_Y, type BeachView, type SeaSun } from './beachModel';
 import { BlobShadows, type Blob } from './blobShadows';
 import { flowDir, flowField, navGrid, type NavGrid } from './navGrid';
-import { beachLat, beachWorld, nearLounger, SAND_WIGGLE } from './beach';
+import { beachLat, beachWorld, nearLounger } from './beach';
 import { shellEvents, shellsAt } from './fireworks';
 import { FireworksView, shellBurst, type FireworksAt } from './fireworksModel';
 import { cafePath, insideCafe, nearSeat } from './cafe';
@@ -9221,7 +9221,9 @@ export class CityScene {
     const grassMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     // 沙灘那一邊（S132）沙灘內緣以外不鋪草，由 drawBeach 鋪沙與海
     const bc = s.beach;
-    const edge = bc && bc.sand + SAND_WIGGLE; // 草地鋪到沙灘內緣最靠海的地方，沙灘蓋在上面、內緣漸變成草地
+    // 草地只鋪到沙灘內緣最靠陸地的地方（sandAt 的最小值）：鋪到最靠海的話，內緣彎進去那段的平草地蓋在已經下坡的沙上，人車照坡走就陷進草裡（2026-11-17 使用者截圖）；
+    // 那段由沙灘網格往陸地多伸出來、用草地色接上
+    const edge = bc && bc.sand;
     const seaSide = bc && edge && (bc.out.x > 0 ? { ...out, minX: edge } : bc.out.x < 0 ? { ...out, maxX: -edge } : bc.out.z > 0 ? { ...out, minZ: edge } : { ...out, maxZ: -edge });
     for (const b of boxMinus(out, [...(this.cityArea ? [this.cityArea] : []), ...(this.rail?.cuts ?? []), ...(seaSide ? [seaSide] : [])])) {
       const w = b.maxX - b.minX;

@@ -67,7 +67,8 @@ function sandMesh(b: Beach, us: number[], flat: number, sand: THREE.Color, grass
     const s0 = sandAt(b, u);
     const sh = shoreAt(b, u);
     // 坡（內緣到這裡的海岸線）切 10 段才貼得住 slopeAt 的曲線（走路的高度照它），再到淺水區外緣、海床
-    const ds = [s0 - FRINGE, s0 - FRINGE / 3, ...Array.from({ length: 10 }, (_, k) => s0 + ((sh - s0) * (k + 1)) / 10), flat, ...steps(flat + 1, flat + SEABED_RUN, 1), flat + 60];
+    const ds = [b.sand - FRINGE - 0.5, s0 - FRINGE, s0 - FRINGE / 3, // 第一排在每個沿岸位置都伸到草地邊（b.sand）外，接上平的草地
+      ...Array.from({ length: 10 }, (_, k) => s0 + ((sh - s0) * (k + 1)) / 10), flat, ...steps(flat + 1, flat + SEABED_RUN, 1), flat + 60];
     rows = ds.length;
     for (const d of ds) {
       const p = world(u, d);
@@ -260,7 +261,7 @@ export function drawBeach(g: THREE.Group, b: Beach, area: Box, night: boolean, t
   const us = [area.minX, area.maxX].flatMap((x) => [area.minZ, area.maxZ].map((z) => x * lat.x + z * lat.z));
   const u0 = Math.min(...us) - 200;
   const u1 = Math.max(...us) + 200;
-  // 沙灘：內緣照 sandAt 彎（草地延伸到 b.sand + SAND_WIGGLE，沙蓋在上面），內緣外 FRINGE 是草地顏色漸變成沙（不是一刀切）；
+  // 沙灘：內緣照 sandAt 彎（草地只鋪到 b.sand，這裡第一排伸到它外面接上），內緣外 FRINGE 是草地顏色漸變成沙（不是一刀切）；
   // 沙子本身照雜訊有深淺斑塊；到最外面那段海岸線的淺水區外緣都是平的（y −0.015，略高於草地 −0.02），再陡降到海床
   const sandColor = new THREE.Color(tone(night ? SAND_NIGHT : SAND_DAY));
   const flat = b.shore + SHORE_WIGGLE + SHALLOW_W;

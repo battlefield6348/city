@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { beachBoxes, beachProps, beachY, nearLounger, sandOf, SEA_DROP, SHORE_WIGGLE, shoreAt, shoreOf, slopeAt, type Beach } from './beach';
+import { beachBoxes, beachProps, beachY, nearLounger, sandAt, sandOf, SEA_DROP, SHORE_WIGGLE, shoreAt, shoreOf, slopeAt, type Beach } from './beach';
 
 const beachOf = (out: { x: number; z: number }): Beach => {
   const shore = 120;
@@ -64,6 +64,15 @@ describe('沙灘往海的坡（S132）', () => {
       expect(slopeAt(b, u, shoreAt(b, u))).toBeCloseTo(-SEA_DROP);
       const near = slopeAt(b, u, shoreAt(b, u) - 1)!;
       expect(near + SEA_DROP).toBeLessThan(0.05); // 浪漫上來的地方幾乎是平的（水面高 0.06 蓋得過去）
+    }
+  });
+});
+describe('草地與沙灘的銜接（2026-11-17）', () => {
+  it('沙灘內緣不會比草地邊（b.sand）還靠陸地：草地是平的，鋪過內緣就蓋在下坡的沙上', () => {
+    const b = { sand: 40, shore: 60 } as Beach;
+    for (let u = -500; u <= 500; u += 0.7) {
+      expect(sandAt(b, u)).toBeGreaterThanOrEqual(b.sand);
+      expect(slopeAt(b, u, b.sand - 0.01)).toBeNull();
     }
   });
 });
