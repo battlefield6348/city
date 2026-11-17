@@ -4,6 +4,7 @@
 
 ## 目前開發
 
+- S155 已完成：部署追蹤只列 In Review、Done（To Do／In Progress／Idea 不列也不能勾，舊紀錄保留），狀態篩選只剩這兩個；推翻 S153 的「所有狀態」；細節見部署設計文件 S155。
 - S154 已完成：部署追蹤工單總覽按住 Shift 點勾選框可連續勾選／取消一段；細節見 `web/src/deployments/CLAUDE.md`。
 - S153 已完成：部署追蹤改列所有狀態的父工單（補登舊單用），加狀態欄與狀態篩選、未完成也能勾環境，預設依「還差幾個環境沒記錄」多的排前面；細節見 `docs/designs/2026-11-09-deployment-tracking.md` S153、`web/src/deployments/CLAUDE.md`。
 - S152 已完成：管理員可建「績效評核專用」API token，AI 用它讀評核與附件、`PATCH /api/reviews/admin/:userId/:year/notes` 填主管準備、面談紀錄、目標、主管意見；評分等級與狀態轉換仍只能網頁；這種 token 只能用在 `/api/reviews/admin`（`auth.Middleware` 統一擋）；細節見 `docs/api.md`「績效」、`api/internal/review/CLAUDE.md`。

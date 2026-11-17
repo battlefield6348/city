@@ -63,7 +63,7 @@ function sortBy(field: string) {
 const query = ref('');
 const filters = reactive({ types: [] as IssueType[], statuses: [] as IssueStatus[], assignees: [] as (number | string)[], environments: [] as (number | string)[] });
 const typeOptions = (['story', 'task', 'bug', 'feature'] as IssueType[]).map(type => ({ label: TYPE_LABELS[type], value: type }));
-const statusOptions = (Object.keys(STATUS_LABELS) as IssueStatus[]).map(status => ({ label: STATUS_LABELS[status], value: status }));
+const statusOptions = (['in_review', 'done'] as IssueStatus[]).map(status => ({ label: STATUS_LABELS[status], value: status }));
 const hasFilters = computed(() => !!query.value || !!filters.types.length || !!filters.statuses.length || !!filters.assignees.length || !!filters.environments.length);
 function toggleAssignee(value: 'me' | 'none') {
   filters.assignees = filters.assignees.includes(value) ? filters.assignees.filter(id => id !== value) : [...filters.assignees, value];

@@ -68,8 +68,10 @@ func TestDeploymentTracking(t *testing.T) {
 	put := func(key string, ids []int64) *httptest.ResponseRecorder {
 		return e.Do("PUT", "/api/issues/"+key+"/deployments", token, map[string]any{"environment_ids": ids})
 	}
-	expect(put(todo.Key, []int64{testEnv.ID}), 200) // S153：未完成的也能補登
-	expect(put(todo.Key, []int64{}), 200)
+	expect(put(todo.Key, []int64{testEnv.ID}), 400) // S155：只有 In Review、Done 能記錄
+	review := create(t, e, token, map[string]any{"type": "bug", "summary": "審查中", "status": "in_review", "parent_key": epic.Key})
+	expect(put(review.Key, []int64{testEnv.ID}), 200)
+	expect(put(review.Key, []int64{}), 200)
 	expect(put(done.Key, []int64{otherEnv.ID}), 400)
 	expect(put(epic.Key, []int64{testEnv.ID}), 400)
 	expect(put(done.Key, nil), 400)
@@ -122,7 +124,7 @@ func TestDeploymentTracking(t *testing.T) {
 	for _, g := range groups {
 		if g.Key == epic.Key {
 			found = true
-			if len(g.Issues) != 2 || g.Issues[0].Key != done.Key || g.Issues[0].Type != "story" || g.Issues[1].Key != todo.Key || len(g.Environments) != 2 {
+			if len(g.Issues) != 2 || g.Issues[0].Key != done.Key || g.Issues[0].Type != "story" || g.Issues[1].Key != review.Key || len(g.Environments) != 2 {
 				t.Fatalf("wrong all-project group %+v", g)
 			}
 		}
@@ -132,7 +134,7 @@ func TestDeploymentTracking(t *testing.T) {
 	}
 	expect(e.Do("GET", "/api/issues/deployment-tracking", "", nil), 401)
 	got := tracking(epic.Key)
-	if len(got.Environments) != 2 || len(got.Issues) != 2 || got.Issues[0].Status != "done" || got.Issues[1].Status != "todo" {
+	if len(got.Environments) != 2 || len(got.Issues) != 2 || got.Issues[0].Status != "done" || got.Issues[1].Status != "in_review" {
 		t.Fatalf("wrong tracking %+v", got)
 	}
 	if got.Issues[0].Key != done.Key || got.Issues[0].Type != "story" || got.Issues[0].AssigneeID == nil || *got.Issues[0].AssigneeID != member {
@@ -157,10 +159,14 @@ func TestDeploymentTracking(t *testing.T) {
 	expect(e.Do("DELETE", fmt.Sprintf("/api/issues/%s/environments/%d", epic.Key, testEnv.ID), token, nil), 400)
 	expect(e.Do("PATCH", fmt.Sprintf("/api/issues/%s/environments/%d", other.Key, testEnv.ID), token, map[string]any{"name": "wrong"}), 404)
 	expect(e.Do("PATCH", "/api/issues/"+epic.Key, token, map[string]any{"type": "task"}), 400)
-	// Reopening keeps history and the issue stays listed with its new status (S153).
+	// Reopening keeps history but hides the issue until it is back in review (S155).
 	expect(e.Do("PATCH", "/api/issues/"+done.Key, token, map[string]any{"status": "todo"}), 200)
-	if got := tracking(epic.Key).Issues; len(got) != 2 || got[0].Status != "todo" || len(got[0].IDs) != 2 || len(getState(done.Key).IDs) != 2 {
-		t.Fatal("reopen must keep history and list the parent with its status")
+	if got := tracking(epic.Key).Issues; len(got) != 1 || got[0].Key != review.Key || len(getState(done.Key).IDs) != 2 {
+		t.Fatal("reopen must keep history and hide the parent")
+	}
+	expect(e.Do("PATCH", "/api/issues/"+done.Key, token, map[string]any{"status": "in_review"}), 200)
+	if got := tracking(epic.Key).Issues; len(got) != 2 || got[0].Status != "in_review" || len(got[0].IDs) != 2 {
+		t.Fatal("in review parent must be listed with its history")
 	}
 	expect(e.Do("PATCH", "/api/issues/"+done.Key, token, map[string]any{"status": "done"}), 200)
 	// Moving the parent to another project clears previous environment assignments for parent and children.

@@ -105,3 +105,9 @@ API 啟動先執行 migrations.Run，失敗不監聽。正式發布先更新 API
 
 - 使用者要一次勾很多張，問框選或 Shift。先做 Shift：點一張當起點，按住 Shift 點另一張，兩張之間（同專案、照目前篩選與排序，可跨頁）全部設成這次點的狀態（勾或取消）。換專案、取消勾選會清掉起點。框選沒做（表格裡有下拉與連結，拖曳框選容易誤觸，Shift 已涵蓋需求）。
 - 驗證：`pickRange.test.ts`；Chromium 在 `iini` 的 IINI-4 實測 Shift 勾一段、Shift 取消一段、沒有反白文字。
+
+## S155 只列 In Review、Done（2026-11-17）
+
+- 使用者討論後：部署追蹤只需要 In Review 之後的狀態，To Do、In Progress、Idea 是雜訊。範圍改成 In Review、Done（取代 S153 的「所有狀態」）。
+- 寫入跟著限制（單張 PUT、批次、詳情選單），跟列表一致；退回之前狀態的工單保留舊紀錄、先隱藏，回到 In Review 再出現。狀態欄、狀態篩選（只剩兩個選項）、S153 的預設排序與 S154 的 Shift 勾選都保留。
+- 驗證：後端測試改成 To Do 回 400、In Review 可寫並列出、退回後隱藏再回來；前端測試與 build。

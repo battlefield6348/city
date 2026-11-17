@@ -96,6 +96,6 @@ func TestDeploymentBatch(t *testing.T) {
 	if len(st.IDs) != 0 {
 		t.Fatalf("rolled back: %+v", st)
 	}
-	// S153：未完成的工單也能批次補登
-	batch(token, map[string]any{"keys": []string{todo.Key}, "add": []int64{test}}, 200)
+	// S155：To Do 不能記錄，整批不生效
+	batch(token, map[string]any{"keys": []string{a.Key, todo.Key}, "add": []int64{test}}, 400)
 }
