@@ -2,6 +2,7 @@
 import { computed, h, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { NButton, NCheckbox, NDrawer, NDrawerContent, NDropdown, NEmpty, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NSpin, NTooltip, useMessage, type SelectOption } from 'naive-ui';
+import { pickRange } from '@/deployments/pickRange';
 import { compareDeployments, defaultDeploymentOrder, validDeploymentSort } from '@/deployments/sort';
 import EpicFilterSelect from '@/issues/EpicFilterSelect.vue';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
@@ -188,15 +189,22 @@ const canPick = computed(() => auth.canEdit && mode.value === 'list');
 function epicOf(issue: DeployedIssue) { return selected.value ?? issue.epic_key ?? ''; }
 function pickedIn(epic: string) { return matches.value.filter(i => epicOf(i) === epic && picked.has(i.key)); }
 function togglePick(key: string, on: boolean) { if (on) picked.add(key); else picked.delete(key); }
+// 按住 Shift 點勾選框：上一次點的那張到這張之間（同專案、照目前篩選排序，可跨頁）全部設成這次的勾選狀態
+let anchor: string | null = null;
+function pickRow(row: DeployedIssue, on: boolean, e?: Event) {
+  const keys = (e as MouseEvent | undefined)?.shiftKey ? matches.value.filter(i => epicOf(i) === epicOf(row)).map(i => i.key) : [];
+  for (const key of keys.length ? pickRange(keys, anchor, row.key) : [row.key]) togglePick(key, on);
+  anchor = row.key;
+}
 function pageState(rows: DeployedIssue[]) {
   const n = rows.filter(r => picked.has(r.key)).length;
   return { checked: !!rows.length && n === rows.length, indeterminate: n > 0 && n < rows.length };
 }
 function pickPage(rows: DeployedIssue[], on: boolean) { for (const r of rows) togglePick(r.key, on); }
-function clearPicks(epic: string) { for (const r of data.value.issues) if (epicOf(r) === epic) picked.delete(r.key); }
+function clearPicks(epic: string) { anchor = null; for (const r of data.value.issues) if (epicOf(r) === epic) picked.delete(r.key); }
 // 資料重抓後，不在清單裡的勾選拿掉
 watch(() => data.value.issues, rows => { const keys = new Set(rows.map(r => r.key)); for (const k of [...picked]) if (!keys.has(k)) picked.delete(k); });
-watch(selected, () => picked.clear());
+watch(selected, () => { picked.clear(); anchor = null; });
 function batchOptions(environments: { id: number; name: string }[]) {
   return [
     { label: '加上環境', key: 'add', children: environments.map(e => ({ label: e.name, key: `add:${e.id}` })), disabled: !environments.length },
@@ -310,14 +318,14 @@ onBeforeUnmount(() => { disposed = true; seq++; projectSeq++; off(); });
           <div class="deployment-group-tools"><span class="deployment-muted">{{ section.total }} 張 · {{ section.environments.length }} 個部署環境<template v-if="section.total > pageSize"> · 共 {{ Math.ceil(section.total / pageSize) }} 頁</template></span><n-pagination v-if="section.total > pageSize && !collapsed.has(section.key)" :page="groupPage(section.key, section.total)" :page-count="Math.ceil(section.total / pageSize)" size="small" @update:page="value => groupPages[section.key] = value" /></div>
         </div>
       <div v-if="canPick && pickedIn(section.key).length && (selected || !collapsed.has(section.key))" class="deployment-batch" role="toolbar" :aria-label="`${section.key} 批次修改部署環境`" data-testid="deployment-batch">
-        <span>已勾選 {{ pickedIn(section.key).length }} 張</span>
+        <span>已勾選 {{ pickedIn(section.key).length }} 張</span><span class="deployment-muted">按住 Shift 點另一張可連續勾選</span>
         <n-dropdown trigger="click" :options="batchOptions(section.environments)" @select="(key: string) => runBatch(section.key, key)"><n-button size="small" type="primary" :disabled="saving.size > 0 || batching">批次改環境</n-button></n-dropdown>
         <n-button size="small" quaternary :disabled="batching" @click="clearPicks(section.key)">取消勾選</n-button>
       </div>
       <work-table v-show="selected || !collapsed.has(section.key)" :columns="columns" :rows="section.issues" :loading="loading" :min-width="scrollWidth" :empty="hasFilters ? '沒有符合的工單。' : '這個專案還沒有工單。'" data-testid="deployment-table">
         <template #header="{ column }"><n-checkbox v-if="column.key === 'pick'" v-bind="pageState(section.issues)" :disabled="batching || !section.issues.length" aria-label="勾選這一頁的工單" @update:checked="(on: boolean) => pickPage(section.issues, on)" /><sort-header v-else-if="['key', 'summary', 'type', 'status', 'assignee'].includes(column.key)" :label="column.title" :field="column.key" :active="prefs.field" :descending="prefs.descending" @sort="sortBy" /><span v-else>{{ column.title }}</span><a v-if="environmentURL(column.key)" :href="environmentURL(column.key)" :title="environmentURL(column.key)" target="_blank" rel="noopener noreferrer" class="deployment-environment-url"><span class="deployment-url-text">{{ environmentURL(column.key) }}</span><span aria-hidden="true">↗</span></a></template>
         <template #cell="{ column, row }">
-          <n-checkbox v-if="column.key === 'pick'" :checked="picked.has(row.key)" :disabled="batching" :aria-label="`勾選 ${row.key}`" @update:checked="(on: boolean) => togglePick(row.key, on)" />
+          <n-checkbox v-if="column.key === 'pick'" :checked="picked.has(row.key)" :disabled="batching" :aria-label="`勾選 ${row.key}`" @mousedown="(e: MouseEvent) => e.shiftKey && e.preventDefault()" @update:checked="(on: boolean, e?: Event) => pickRow(row, on, e)" />
           <router-link v-else-if="column.key === 'key'" :to="{ name: 'issue', params: { key: row.key } }" class="deployment-issue-key">{{ row.key }}</router-link>
           <issue-type-tag v-else-if="column.key === 'type'" :type="row.type" />
           <status-tag v-else-if="column.key === 'status'" :status="row.status" />
