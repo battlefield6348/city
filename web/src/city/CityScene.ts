@@ -5793,7 +5793,7 @@ export class CityScene {
       this.flashWarshipHud('別人先掌舵了');
     }
     Object.assign(port.ship, shipPose(w), { docked: w.docked });
-    // 沉了：爆炸、船上的人落海（海裡照 keepAshore 拉回岸邊），60 秒後碼頭換一艘
+    // 沉了：爆炸、船上的人（甲板、掌舵、砲塔室）全部陣亡（2026-11-17 使用者：原本落海還活著，砲艙裡的人半血沒事），60 秒後碼頭換一艘
     if (w.sunk !== null && !this.wasSunk) {
       this.boom(new THREE.Vector3(w.x, SEA_Y + 1, w.z));
       if (crew) {
@@ -5801,6 +5801,7 @@ export class CityScene {
         this.seaCombat?.stop();
         this.interior = null;
         this.eye.set(w.x, SEA_Y + EYE_HEIGHT, w.z);
+        if (this.dead === null) this.die('hit', { by: null, how: 'sunk' });
       }
       if (crew || this.nearBeach) this.flashWarshipHud('軍艦沉了 · 60 秒後碼頭換一艘新的');
     }
