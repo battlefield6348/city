@@ -2081,7 +2081,8 @@ export class CityScene {
   // 軍艦的房間（S147 第 2 版，見 warshipRooms.ts）：在駕駛室或砲塔室裡（地圖底下）；carry 抱著一顆砲彈
   private interior: { room: RoomKind; carry: boolean } | null = null;
   private roomMeshes: THREE.Group | null = null;
-  private carryMesh: THREE.Mesh | null = null;
+  private breech: { door: THREE.Group; rod: THREE.Mesh; pusher: THREE.Mesh; round: THREE.Object3D; casing: THREE.Object3D } | null = null; // 砲塔室砲尾會動的部分（房間設計座標）
+  private carryMesh: THREE.Object3D | null = null;
   private warshipRemote: WarshipState | null = null; // 不是主機：收到主機的
   private atHelm = false;
   private loadHold = 0; // 在彈藥艙口按住 E 幾秒了
@@ -5774,6 +5775,7 @@ export class CityScene {
     const [fw, st] = this.atHelm && !this.paused ? moveInput(this.keys) : [0, 0];
     this.warshipReq = { ...this.warshipReq, helm: this.atHelm, throttle: Math.sign(fw), steer: -Math.sign(st), act: this.myAct(), prog: this.loadHold / LOAD_SECONDS };
     this.updateLoading(dt, now);
+    this.animateBreech();
     if (this.trafficHost) this.warship = this.hostWarship(dt, port, beach);
     else if (this.warshipRemote) {
       // 不是主機：平滑跟上主機送的位置（每秒十則）；差太多直接跳過去
@@ -5925,14 +5927,14 @@ export class CityScene {
     return 'none';
   }
 
-  private peerShells = new Map<number, THREE.Mesh>();
+  private peerShells = new Map<number, THREE.Object3D>();
   private farAim: Point | null = null; // 艦砲落點視角裡滑鼠拖的落點（S147）
   /** 隊友在做什麼（S147）：名牌後面加動作；抱著砲彈的畫在他身上。 */
   private showCrewActs() {
     const label: Record<Act, (prog: number) => string> = {
       none: () => '',
       carry: () => ' · 抱著砲彈',
-      load: (k) => ` · 送彈 ${Math.round(k * 100)}%`,
+      load: () => ' · 送彈中',
       sight: () => ' · 瞄準中',
       helm: () => ' · 掌舵'
     };
@@ -5942,13 +5944,13 @@ export class CityScene {
       const text = base + (req ? label[req.act](req.prog) : '');
       if (p.name.textContent !== text) p.name.textContent = text;
       let shell = this.peerShells.get(id);
-      const carrying = !!req && (req.act === 'carry' || req.act === 'load') && p.state.level === ROOM_Y && !!p.rig;
+      const carrying = !!req && req.act === 'carry' && p.state.level === ROOM_Y && !!p.rig; // 送彈中的砲彈畫在托架上（animateBreech）
       if (!carrying) {
         if (shell) shell.visible = false;
         continue;
       }
       if (!shell && this.carryMesh) {
-        shell = new THREE.Mesh(this.carryMesh.geometry, this.carryMesh.material);
+        shell = this.carryMesh.clone(); // 幾何材質共用
         this.scene.add(shell);
         this.peerShells.set(id, shell);
       }
@@ -6094,6 +6096,33 @@ export class CityScene {
     return this.ammoHold?.ammo ?? this.warship?.ammo ?? 0;
   }
 
+  /**
+   * 砲尾動畫（照送彈進度，自己或隊友誰在送都一樣畫）：砲彈放上托架 → 推彈桿把砲彈推進砲膛 → 推彈桿退回、砲閂關上。
+   * 平常：砲膛有彈砲閂關著；空的或留著彈殼砲閂開著（有彈殼就看得到彈殼卡在砲膛口）。
+   */
+  private animateBreech() {
+    const b = this.breech;
+    if (!b || !this.roomMeshes) return;
+    let k = this.loadHold / LOAD_SECONDS;
+    for (const p of this.warshipPeers.values()) if (p.req.act === 'load') k = Math.max(k, p.req.prog);
+    const ease = (a: number, z: number) => { const t = Math.min(1, Math.max(0, (k - a) / (z - a))); return t * t * (3 - 2 * t); };
+    const loading = k > 0;
+    const open = loading ? 1 - ease(0.9, 1) : this.warshipAmmo() ? 0 : 1; // 推彈桿退完（0.88）才關，不會夾到
+    b.door.rotation.y = open * Math.PI * 0.55;
+    b.casing.visible = !loading && this.warshipCasing();
+    // 砲彈：先從上面放進托架（0～0.25），再推進砲膛（0.3～0.75），進去了就不畫
+    const TRAY = 1.43, IN = 2.05; // 托架上砲彈尾巴離推彈桿頭留一點縫
+    const sx = TRAY + (IN - TRAY) * ease(0.3, 0.75);
+    b.round.visible = loading && k < 0.75;
+    b.round.position.set(sx, 0.75 + 0.25 * (1 - ease(0, 0.25)), 0);
+    // 推彈桿：頂在砲彈尾巴推，推到砲膛口外（STOP）就停、砲彈自己滑進去；推完退回缸裡
+    const back = 1.2, STOP = 1.58;
+    const reach = k < 0.75 ? Math.min(STOP, Math.max(back, sx - 0.205)) : back + (STOP - back) * (1 - ease(0.75, 0.88));
+    b.pusher.position.x = reach;
+    b.rod.scale.y = Math.max(0.01, reach - back + 0.05);
+    b.rod.position.x = (reach + back - 0.05) / 2;
+  }
+
   /** 砲尾抱著砲彈按住 E：滿 LOAD_SECONDS 送進去，自動發「已裝填」。 */
   private updateLoading(dt: number, now: number) {
     const it = this.interior;
@@ -6156,8 +6185,8 @@ export class CityScene {
     if (this.avatar && Math.hypot(this.camera.position.x - this.eye.x, this.camera.position.z - this.eye.z) < 0.45) this.avatar.root.visible = false;
     const shell = this.carryMesh;
     if (shell) {
-      shell.visible = it.carry;
-      if (it.carry) {
+      shell.visible = it.carry && this.loadHold === 0; // 送彈中的砲彈畫在托架上（animateBreech）
+      if (shell.visible) {
         const h = this.avatar?.root.rotation.y ?? Math.atan2(dir.x, dir.z);
         // 抱在胸前（第三人稱看得到；第一人稱在視線下方）
         shell.position.set(this.eye.x + Math.sin(h) * 0.07, this.eye.y - 0.17, this.eye.z + Math.cos(h) * 0.07);
@@ -6192,6 +6221,23 @@ export class CityScene {
       m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(bx - ax, by - ay, bz - az).normalize());
       return m;
     };
+    // 艦砲彈（2026-11-17 使用者：要像砲彈）：沿 +y，底在 −0.19、引信尖在 +0.19（設計尺寸）；黃銅彈殼加底緣、銅彈帶、灰綠彈體、黃色識別環、尖拱彈頭、鋼引信
+    const lathe = (pts: [number, number][], color: string) => new THREE.Mesh(new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 14), mat(color));
+    const ROUND_CASE: [number, number][] = [[0, -0.19], [0.068, -0.19], [0.068, -0.178], [0.062, -0.174], [0.062, -0.03], [0.058, -0.015], [0, -0.015]];
+    const makeRound = (caseOnly = false) => {
+      const o = new THREE.Group();
+      o.add(lathe(ROUND_CASE, '#c9a24a'));
+      if (caseOnly) {
+        o.add(lathe([[0, -0.016], [0.05, -0.016]], '#3a2e18')); // 空彈殼口
+        return o;
+      }
+      o.add(lathe([[0, -0.015], [0.061, -0.015], [0.061, 0], [0, 0]], '#b5653a')); // 彈帶
+      o.add(lathe([[0, 0], [0.058, 0], [0.058, 0.06], [0, 0.06]], '#5d6650'));
+      o.add(lathe([[0, 0.035], [0.059, 0.035], [0.059, 0.048], [0, 0.048]], '#e2b62a'));
+      o.add(lathe([[0, 0.06], [0.058, 0.06], [0.055, 0.09], [0.046, 0.12], [0.032, 0.148], [0.016, 0.168], [0, 0.168]], '#5d6650')); // 尖拱
+      o.add(lathe([[0, 0.168], [0.016, 0.168], [0.008, 0.188], [0, 0.19]], '#aab0b6')); // 引信
+      return o;
+    };
     const world = g;
     for (const r of Object.values(ROOMS)) {
       // 每間一個群組：照設計尺寸擺（原點在房間地板中心），整組放到房間位置、乘 ROOM_SCALE
@@ -6220,7 +6266,7 @@ export class CityScene {
       glow(new THREE.BoxGeometry(0.5, 0.05, 0.5), '#ffe9a8', cx, Y + ROOM_H - 0.04, cz); // 頂燈
       glow(new THREE.SphereGeometry(0.06, 8, 6), '#ff3b2f', X(1.9), Y + 1.9, Z(-0.9)); // 砲尾上方紅色警示燈
       for (const sd of r.solids) {
-        if (sd.fixture === 'rack') continue; // 彈藥架只畫背板與層板（下面），整塊畫會把架上的砲彈包住看不到
+        if (sd.fixture === 'rack' || sd.fixture === 'breech') continue; // 彈藥架、砲尾另外畫（下面），整塊畫會把架上的砲彈、托架包住
         const b = sd.box;
         add(new THREE.BoxGeometry(b.maxX - b.minX, sd.h, b.maxZ - b.minZ), sd.color, X((b.minX + b.maxX) / 2), Y + sd.h / 2, Z((b.minZ + b.maxZ) / 2));
       }
@@ -6233,12 +6279,53 @@ export class CityScene {
       add(new THREE.BoxGeometry(0.05, 1.6, 2.4), '#5b5f52', X(-2.47), Y + 0.8, cz); // 背板
       for (const z of [-1.2, 1.2]) add(new THREE.BoxGeometry(0.36, 1.6, 0.04), '#5b5f52', X(-2.33), Y + 0.8, Z(z)); // 兩側立板
       for (const y of [0.2, 0.8, 1.4]) add(new THREE.BoxGeometry(0.36, 0.03, 2.4), '#6a6e62', X(-2.33), Y + y, cz);
-      for (let i = 0; i < 4; i++) for (let k = 0; k < 2; k++) add(new THREE.CylinderGeometry(0.08, 0.08, 0.5, 10), '#c9a24a', X(-2.3), Y + 0.45 + k * 0.6, Z(-0.9 + i * 0.6), Math.PI / 2);
-      // 砲尾：砲管從東牆穿出去、砲尾閂塊、搖把；地上一圈黃黑警戒線
+      for (let i = 0; i < 4; i++) for (let k = 0; k < 2; k++) {
+        const rd = makeRound(); // 躺在層板上、彈頭朝房間北邊
+        rd.position.set(X(-2.3), Y + 0.215 + 0.068 + k * 0.6, Z(-0.9 + i * 0.6));
+        rd.rotation.x = -Math.PI / 2;
+        g.add(rd);
+      }
+      // 砲尾（2026-11-17 使用者：不要方塊＋百分比，要真的砲架、砲彈放上去、裝填動畫送進砲膛）：
+      // 砲管從東牆穿出去、砲尾閂室（西面一個黑色砲膛口）、往外擺開的砲閂、前面的裝填托架與推彈桿；動畫見 animateBreech
       add(new THREE.CylinderGeometry(0.16, 0.2, 1.4, 14), '#2f3337', X(2.4), Y + 0.75, cz, 0, 0, Math.PI / 2);
-      add(new THREE.BoxGeometry(0.25, 0.5, 0.5), '#555b61', X(1.62), Y + 0.75, cz);
-      add(new THREE.TorusGeometry(0.14, 0.025, 6, 14), '#b8402a', X(1.58), Y + 0.95, Z(0.3), 0, Math.PI / 2);
-      for (let k = 0; k < 6; k++) add(new THREE.BoxGeometry(0.12, 0.012, 0.9), k % 2 ? '#1f1f1f' : '#e2b62a', X(1.15 - k * 0.12), Y + 0.006, cz);
+      add(new THREE.CylinderGeometry(0.31, 0.31, 0.36, 24), '#555b61', X(1.86), Y + 0.75, cz, 0, 0, Math.PI / 2); // 閂室（圓筒，2026-11-17 使用者：砲膛要是圓的）
+      for (const x of [1.72, 2.0]) add(new THREE.CylinderGeometry(0.325, 0.325, 0.04, 24), '#646b72', X(x), Y + 0.75, cz, 0, 0, Math.PI / 2); // 箍環
+      add(new THREE.CylinderGeometry(0.2, 0.2, 0.05, 16), '#6b7279', X(1.66), Y + 0.75, cz, 0, 0, Math.PI / 2); // 砲膛口外圈
+      add(new THREE.CylinderGeometry(0.075, 0.075, 0.06, 14), '#0b0c0d', X(1.65), Y + 0.75, cz, 0, 0, Math.PI / 2); // 砲膛口
+      add(new THREE.BoxGeometry(0.5, 0.3, 0.5), '#3d4247', X(1.86), Y + 0.15, cz); // 閂室底座
+      pipe(0.05, '#3d4247', X(1.86), Y + 0.3, cz, X(1.86), Y + 0.44, cz);
+      const door = new THREE.Group(); // 砲閂：鉸鏈在南邊，關上時貼住砲膛口，打開往西擺出來
+      door.position.set(X(1.6), Y + 0.75, Z(0.22));
+      g.add(door);
+      for (const [geo, c, x, y, z, rx, ry, rz] of [
+        [new THREE.CylinderGeometry(0.19, 0.19, 0.07, 20), '#646b72', 0, 0, -0.22, 0, 0, Math.PI / 2], // 圓形砲閂
+        [new THREE.BoxGeometry(0.04, 0.08, 0.06), '#3a3f44', 0, 0, -0.03, 0, 0, 0], // 鉸鏈臂
+        [new THREE.CylinderGeometry(0.035, 0.035, 0.4, 8), '#3a3f44', 0, 0, 0, 0, 0, 0], // 鉸鏈軸
+        [new THREE.BoxGeometry(0.05, 0.05, 0.16), '#b8402a', -0.06, 0.13, -0.27, 0, 0, 0] // 把手（在托架上方，關上時不碰托架）
+      ] as const) {
+        const m = new THREE.Mesh(geo, mat(c));
+        m.position.set(x, y, z);
+        m.rotation.set(rx, ry, rz);
+        door.add(m);
+      }
+      // 裝填托架：一根立柱撐著的槽，砲彈放上去剛好對準砲膛中心線（y 0.75）；兩側護欄內緣留過彈殼底緣
+      add(new THREE.BoxGeometry(0.36, 0.03, 0.17), '#7b8288', X(1.37), Y + 0.665, cz); // 槽底（頂面 0.68；尾端停在 1.55，關上的砲閂在 1.565 以後）
+      for (const s2 of [-1, 1]) add(new THREE.BoxGeometry(0.36, 0.05, 0.02), '#7b8288', X(1.37), Y + 0.705, Z(s2 * 0.085)); // 護欄
+      pipe(0.04, '#3d4247', X(1.4), Y, cz, X(1.4), Y + 0.65, cz);
+      add(new THREE.BoxGeometry(0.3, 0.04, 0.3), '#3d4247', X(1.4), Y + 0.02, cz);
+      // 推彈桿裝在托架北側（砲閂在南側擺開，兩邊不打架）：桿子沿托架伸縮，L 形推頭從護欄上方橫過來頂砲彈尾巴，只推到砲膛口外
+      add(new THREE.BoxGeometry(0.12, 0.1, 0.1), '#4f5a64', X(1.14), Y + 0.8, Z(-0.17)); // 推彈桿缸
+      const rod = add(new THREE.CylinderGeometry(0.02, 0.02, 1, 8), '#c8cdd2', X(1.2), Y + 0.8, Z(-0.17), 0, 0, Math.PI / 2);
+      const pusher = add(new THREE.BoxGeometry(0.03, 0.04, 0.2), '#e2b62a', X(1.2), Y + 0.765, Z(-0.1));
+      const round = makeRound(); // 送彈中的砲彈：彈頭朝砲膛（+y 轉成 +x）
+      round.rotation.z = -Math.PI / 2;
+      g.add(round);
+      const casing = makeRound(true); // 開完砲留在砲膛口的彈殼：底朝外
+      casing.position.set(X(1.62), Y + 0.75, cz);
+      casing.rotation.z = -Math.PI / 2;
+      g.add(casing);
+      this.breech = { door, rod, pusher, round, casing };
+      for (let k = 0; k < 6; k++) add(new THREE.BoxGeometry(0.12, 0.012, 0.9), k % 2 ? '#1f1f1f' : '#e2b62a', X(0.9 - k * 0.12), Y + 0.006, cz);
       // 瞄準鏡座：潛望鏡管、兩個握把、座椅
       pipe(0.06, '#2f3337', X(0.5), Y + 0.9, Z(-1.75), X(0.5), Y + ROOM_H, Z(-1.75));
       for (const dx of [-0.18, 0.18]) pipe(0.025, '#202326', X(0.5 + dx), Y + 1.2, Z(-1.68), X(0.5 + dx * 1.6), Y + 1.2, Z(-1.5));
@@ -6266,7 +6353,8 @@ export class CityScene {
     }
     this.scene.add(world);
     this.roomMeshes = world;
-    const shell = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.19, 8), mat('#c9a24a')); // 世界大小：約 0.7 公尺長
+    const shell = makeRound(); // 抱在手上的（世界大小：約 0.7 公尺長）
+    shell.scale.setScalar(ROOM_SCALE);
     shell.visible = false;
     this.scene.add(shell);
     this.carryMesh = shell;
@@ -6290,7 +6378,7 @@ export class CityScene {
     this.warshipHud.style.display = on ? 'block' : 'none';
     if (!on) return;
     const ammo = this.warshipAmmo();
-    const loading = this.loadHold > 0 ? ` · 送彈中 ${Math.round((this.loadHold / LOAD_SECONDS) * 100)}%` : '';
+    const loading = this.loadHold > 0 ? ' · 送彈中' : '';
     const lines = show && w.sunk === null ? [`軍艦 · 血量 ${Math.ceil(w.hp)}/${WARSHIP_HP} · 砲膛 ${ammo ? '有彈' : this.warshipCasing() ? '彈殼（要退）' : '空'}${this.interior?.carry ? ' · 抱著砲彈' : ''}${loading}${w.helm === null ? ' · 沒人掌舵' : ''}`] : [];
     if (flash) lines.push(flash);
     const text = lines.join('\n');

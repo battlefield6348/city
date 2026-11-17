@@ -412,3 +412,4 @@
 - 艦砲落點視角：`seaAim` 在 `farView` 時回 `farAim`（第一次取 `seaCombat.focus()`），`onDriveLook` 在落點視角改拖 `farAim`（夾在 `SHELL_MAX_RANGE`）
 - 重生：`enterWalk` 點在軍艦上走 `landOnWarship`；`updateDeath` 先 `warshipRespawn`（死前在船上〔`crewAt`〕、軍艦在海上）
 - 耐打（2026-11-16 使用者調）：`WARSHIP_HP` 300、命中照船身長方形（`seaDamage` 用 `toBoat`）、海軍砲彈 `DAMAGE.navyShell` 減半；`fireCannon` 只有操作軍艦砲塔（`seaCombat.active` 而且不是開小船）才看砲彈、不算 `seaAttack`
+- 砲尾與裝填動畫（2026-11-17 使用者：不要方塊加百分比、砲膛要圓的）：`buildRooms` 不畫 `breech` 那塊 solid，改畫圓筒閂室（`ROOMS.turret` 的 breech 方框 x 從 1.0 起，含前面的托架；站的點 0.65）、往南擺開的圓形砲閂、托架（尾端停在 1.55，關上的砲閂在 1.565 以後）、北側推彈桿（推頭只推到砲膛口外 `STOP` 1.58）；`makeRound` 是共用的艦砲彈（Lathe 拼，彈藥架、抱著的 `carryMesh`〔Group，隊友用 `clone()`〕、托架上的、空彈殼都用它）。`animateBreech` 每格照送彈進度（自己的 `loadHold` 或隊友 `act: 'load'` 的 `prog` 取大）擺：0～0.25 砲彈落上托架、0.3～0.75 推進砲膛、0.75～0.88 推彈桿退回、0.9～1 砲閂關上（順序錯開才不互相穿過）；平常有彈關、空的或有彈殼開。HUD、隊友名牌只寫「送彈中」，不顯示百分比；送彈中不畫抱著的砲彈

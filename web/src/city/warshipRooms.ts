@@ -32,12 +32,12 @@ export const ROOMS: Record<RoomKind, Room> = {
     half: { x: 2.5, z: 2 },
     solids: [
       { box: box(-2.5, -2.15, -1.2, 1.2), h: 1.6, color: '#5b5f52', fixture: 'rack' }, // 彈藥架
-      { box: box(1.7, 2.5, -0.55, 0.55), h: 1.1, color: '#3d4247', fixture: 'breech' }, // 砲尾
+      { box: box(1.0, 2.5, -0.4, 0.4), h: 1.1, color: '#3d4247', fixture: 'breech' }, // 砲尾＋前面的裝填托架（畫的時候另外畫，見 CityScene buildRooms）
       { box: box(0.2, 0.8, -2, -1.6), h: 0.9, color: '#4f5a64', fixture: 'sight' } // 瞄準鏡座
     ],
     spots: [
       { fixture: 'rack', at: { x: -1.75, z: 0 } },
-      { fixture: 'breech', at: { x: 1.3, z: 0 } },
+      { fixture: 'breech', at: { x: 0.65, z: 0 } },
       { fixture: 'sight', at: { x: 0.5, z: -1.2 } },
       { fixture: 'exit', at: { x: -2, z: 1.6 } }
     ],
