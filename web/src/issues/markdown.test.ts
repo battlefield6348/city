@@ -60,4 +60,10 @@ describe('renderMarkdown 附件圖片', () => {
     expect(html).not.toContain('/api/attachments/7');
     expect(renderMarkdown('[a](https://example.com/api/attachments/7)')).not.toContain('data-attachment-link');
   });
+  it('外部網址另開分頁，站內相對連結照常', () => {
+    expect(renderMarkdown('[a](https://example.com)')).toContain('target="_blank" rel="noopener noreferrer"');
+    expect(renderMarkdown('https://example.com')).toContain('target="_blank"');
+    expect(renderMarkdown('[a](/guide/start)')).not.toContain('target=');
+    expect(renderMarkdown('[a](/api/attachments/7)')).not.toContain('target=');
+  });
 });

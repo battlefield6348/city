@@ -56,6 +56,10 @@ md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
   if (id) {
     token.attrSet('href', `#attachment-${id}`);
     token.attrSet('data-attachment-link', id);
+  } else if (/^https?:\/\//i.test(String(token.attrGet('href') ?? ''))) {
+    // 外部網址另開分頁，原本的工單畫面留著對照；站內相對連結（指南文章互連）照常在同頁換
+    token.attrSet('target', '_blank');
+    token.attrSet('rel', 'noopener noreferrer');
   }
   return renderLinkOpen(tokens, idx, options, env, self);
 };
