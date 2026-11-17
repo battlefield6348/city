@@ -16,6 +16,7 @@ export class SeaCombat {
   cooldown = 0;
   private port: Port | null = null;
   private beach: Beach | null = null;
+  private turret = { h: 0, e: 25 }; // 砲塔畫出來的方向：自己操作時跟著 heading／elevation，別人操作時照他送的（remoteAim）
   private cannon = new THREE.Group(); // 砲塔：放在砲座圓心、照瞄準方向轉（世界座標、縮放同軍艦）
   private barrels = new THREE.Group(); // 砲管：掛在砲塔的耳軸上，照仰角抬
   private muzzle = new THREE.Vector3(); // 砲口（砲管群組的局部座標）
@@ -77,6 +78,7 @@ export class SeaCombat {
     this.cannon.position.set(p.x, port.ship.y, p.z); // 模型原點高度（砲塔零件保留模型的 y）
     this.cannon.scale.setScalar(port.ship.scale);
     this.heading = Math.atan2(port.sea.beach.out.x, port.sea.beach.out.z);
+    this.turret = { h: this.heading, e: this.elevation };
     this.aimTurret();
   }
   // 操作位置：砲塔後面的甲板上（站在那附近按 F）
@@ -94,13 +96,22 @@ export class SeaCombat {
     return Math.hypot(p.x - at.x, p.z - at.z) < 2;
   }
   private aimTurret() {
-    this.cannon.rotation.set(0, this.heading, 0);
-    this.barrels.rotation.set(-this.elevation * Math.PI / 180, 0, 0);
+    if (this.active) this.turret = { h: this.heading, e: this.elevation };
+    this.cannon.rotation.set(0, this.turret.h, 0);
+    this.barrels.rotation.set(-this.turret.e * Math.PI / 180, 0, 0);
     this.cannon.updateMatrixWorld(true);
   }
   warning(alert: boolean, pixel: boolean, night: number) {
     this.warningLights.visible = pixel && (alert || night > 0.3);
     this.warningMat.color.set(alert ? '#ff2638' : '#fff3c8');
+  }
+  /** 別人在砲塔瞄準鏡（act sight）：自己沒在操作時，砲塔平滑轉到他瞄的方向（每秒送十則，中間補）。 */
+  remoteAim(h: number, e: number, dt: number) {
+    if (this.active) return;
+    const k = 1 - Math.exp(-dt * 8);
+    const dh = Math.atan2(Math.sin(h - this.turret.h), Math.cos(h - this.turret.h));
+    this.turret = { h: this.turret.h + dh * k, e: this.turret.e + (e - this.turret.e) * k };
+    this.aimTurret();
   }
   toggle() { if (this.port) this.active = !this.active; }
   stop() { this.active = false; }

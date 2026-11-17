@@ -5821,7 +5821,7 @@ export class CityScene {
     const local = riding ? shipLocal(port.ship, this.eye) : null;
     const h0 = port.ship.heading;
     const [fw, st] = this.atHelm && !this.paused ? moveInput(this.keys) : [0, 0];
-    this.warshipReq = { ...this.warshipReq, helm: this.atHelm, throttle: Math.sign(fw), steer: -Math.sign(st), act: this.myAct(), prog: this.loadHold / LOAD_SECONDS };
+    this.warshipReq = { ...this.warshipReq, helm: this.atHelm, throttle: Math.sign(fw), steer: -Math.sign(st), act: this.myAct(), prog: this.loadHold / LOAD_SECONDS, aimH: this.seaCombat?.heading ?? 0, aimE: this.seaCombat?.elevation ?? 0 };
     this.updateLoading(dt, now);
     this.animateBreech();
     if (this.trafficHost) this.warship = this.hostWarship(dt, port, beach);
@@ -5877,6 +5877,8 @@ export class CityScene {
     for (const g of v?.gangway ?? []) g.visible = w.docked;
     this.updateDoorRings(v?.ship ?? null, w, now);
     this.seaCombat?.follow(port, w.sunk === null);
+    const gunner = [...this.warshipPeers.values()].find(p => p.req.act === 'sight')?.req;
+    if (gunner) this.seaCombat?.remoteAim(gunner.aimH, gunner.aimE, dt);
     // 訊號：船上的人才看得到；剛進來不重播舊的
     for (const sg of w.signals) {
       if (sg.seq <= this.signalSeen) continue;

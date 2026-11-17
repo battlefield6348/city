@@ -83,8 +83,11 @@ describe('會開的軍艦（S147）', () => {
     expect(parseHost([1, 2, 3])).toBeNull();
     expect(parseHost([...packHost(w).slice(0, 11), [[1, 9, 2]], 0])).toBeNull();
     expect(parseHost({ ...[] })).toBeNull();
-    const q = { ...NO_REQUEST, helm: true, throttle: 1, steer: -1, fire: 3, eject: 2, sig: 2, sigKind: 'ready' as const, act: 'load' as const, prog: 0.6 };
+    const q = { ...NO_REQUEST, helm: true, throttle: 1, steer: -1, fire: 3, eject: 2, sig: 2, sigKind: 'ready' as const, act: 'load' as const, prog: 0.6, aimH: -2.5, aimE: 32.5 };
     expect(parseRequest(packRequest(q))).toEqual(q);
+    // 舊版 11 欄（沒有瞄準）照收、瞄準當 0；長度不對的不收
+    expect(parseRequest(packRequest(q).slice(0, 11))).toEqual({ ...q, aimH: 0, aimE: 0 });
+    expect(parseRequest(packRequest(q).slice(0, 12))).toBeNull();
     expect(parseRequest([1, 'x', 0, 0, 0, 0, 0, 0, 0, 0])).toBeNull();
     expect(parseRequest([1, 0, 0, 0, 0, 0, 0, 0, 9, 0])).toBeNull(); // 動作不認得
   });
