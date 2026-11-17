@@ -2063,7 +2063,7 @@ export class CityScene {
   // 自己在開別人軍隊裡的那台（S126）：owner 是變身的人、id 是那台的編號；地面的照 drive 算、戰鬥機照 plane 算；
   // cool 是下次能開火的時間、since 是上車時間（等變身的人確認）；crashed 是墜毀時要送一次的最後狀態
   private armyRide: { owner: number; id: number; kind: 'tank' | 'missile' | 'jet'; drive?: DriveState; plane?: PlaneState; cool: number; since: number; gone: number; turret?: number } | null = null;
-  private peerBaseRides = new Map<number, { slot: number; x: number; lift: number; z: number; heading: number }>(); // 別人平常開走的基地載具（S128）
+  private peerBaseRides = new Map<number, { slot: number; x: number; lift: number; z: number; heading: number; turret: number }>(); // 別人平常開走的基地載具（S128）
   private armyCrash: number[] | null = null;
   private armyViews = new Map<string, { kind: UnitKind; obj: THREE.Object3D; rig?: CopRig; rotor?: THREE.Object3D; gear?: THREE.Object3D; turret?: THREE.Object3D; burnt: boolean; fallback: boolean }>();
   private tankKit: KitMesh[] | null = null;
@@ -2520,7 +2520,7 @@ export class CityScene {
       // 開軍隊的車（S126）：別人照變身的人廣播的軍隊畫那台，自己當沒人開的乘客（不畫人、不畫名牌）；av 給變身的人
       const s = ar.plane ?? { ...ar.drive!, y: this.groundAt(ar.drive!, 0) };
       const lift = s.y - this.groundAt(s, 0);
-      return { m: 'carride', x: r2(s.x), z: r2(s.z), h: r2(s.heading), j: r2(lift), a, r: -1, q: 1, av: [ar.id, r2(s.x), r2(lift), r2(s.z), r2(s.heading), 0] };
+      return { m: 'carride', x: r2(s.x), z: r2(s.z), h: r2(s.heading), j: r2(lift), a, r: -1, q: 1, av: [ar.id, r2(s.x), r2(lift), r2(s.z), r2(s.heading), 0, r2(ar.turret ?? s.heading)] };
     }
     const ride = this.riding;
     if (ride) {
@@ -10454,11 +10454,11 @@ export class CityScene {
     if (this.army && av !== undefined) driveUnit(this.army, from, av);
     // 平常開走基地的車（S128）：編號 BASE_RIDE 起；不是就收掉（下車、變身打仗時）
     const slots = this.baseSlots();
-    const ok = Array.isArray(av) && av.length === 6 && av.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 1e4);
+    const ok = Array.isArray(av) && (av.length === 6 || av.length === 7) && av.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 1e4);
     const slot = ok ? (av[0] as number) - BASE_RIDE : -1;
     if (ok && !(av as number[])[5] && Number.isInteger(slot) && DRIVABLE.includes(slots[slot]?.kind as UnitKind)) { // 墜毀的最後一則不畫（不然墜毀點留一架完好的）
-      const [, x, lift, z, heading] = av as number[];
-      this.peerBaseRides.set(from, { slot, x: x!, lift: Math.max(0, lift!), z: z!, heading: heading! });
+      const [, x, lift, z, heading, , turret = heading] = av as number[];
+      this.peerBaseRides.set(from, { slot, x: x!, lift: Math.max(0, lift!), z: z!, heading: heading!, turret: turret! });
     } else this.peerBaseRides.delete(from);
   }
 
@@ -10681,7 +10681,7 @@ export class CityScene {
 
   // 每格照自己的軍隊與別人的軍隊增減、擺好畫的東西（坦克、士兵、飛彈車、直升機、戰鬥機）
   private drawArmy(dt: number) {
-    const want = new Map<string, { kind: UnitKind; x: number; y: number; z: number; heading: number; dead: boolean; driver: number | null }>();
+    const want = new Map<string, { kind: UnitKind; x: number; y: number; z: number; heading: number; dead: boolean; driver: number | null; turret?: number }>();
     for (const u of this.army?.units ?? []) want.set(`-1:${u.id}`, { ...u, dead: u.dead !== null });
     for (const [owner, list] of this.peerArmies) {
       if (!this.armyHost(owner)) continue;
@@ -10698,7 +10698,7 @@ export class CityScene {
       }
       // 平常開走的（S128）：別人的照他送的 av、自己的照下面 mine
       const slots = this.baseSlots();
-      for (const [id, v] of this.peerBaseRides) if (this.peers.has(id) && slots[v.slot]) want.set(`pb:${id}`, { kind: slots[v.slot]!.kind, x: v.x, y: v.lift, z: v.z, heading: v.heading, dead: false, driver: id });
+      for (const [id, v] of this.peerBaseRides) if (this.peers.has(id) && slots[v.slot]) want.set(`pb:${id}`, { kind: slots[v.slot]!.kind, x: v.x, y: v.lift, z: v.z, heading: v.heading, dead: false, driver: id, turret: v.turret });
       const own = this.armyRide;
       if (own?.owner === BASE_OWNER) want.set(`${BASE_OWNER}:${own.id}`, { kind: own.kind, x: 0, y: 0, z: 0, heading: 0, dead: false, driver: this.connId });
       const t = this.guardTarget;
@@ -10743,8 +10743,12 @@ export class CityScene {
         const roll = Math.atan2(at(0, ARMY_TILT.w) - at(0, -ARMY_TILT.w), 2 * ARMY_TILT.w);
         v.obj.rotation.set(-pitch, u.heading, roll);
       } else v.obj.rotation.set(0, u.heading, 0);
-      // 砲塔（S128）：自己開的照準心方向轉，其他（電腦開的朝怪獸、停著的、別人開的）朝車頭。shortcut：別人看不到你轉砲塔（av 沒帶）
-      if (v.turret) v.turret.rotation.y = key === mineKey && r?.turret != null ? r.turret - u.heading : 0;
+      // 砲塔（S128）：自己開的照準心方向轉；別人開的照他 av 送的砲塔方向（2026-11-17 使用者：看得到別人砲塔轉），跟位置一樣平滑跟上；電腦開的、停著的朝車頭
+      if (v.turret) {
+        const want = key === mineKey && r?.turret != null ? r.turret - u.heading : u.driver !== null && u.turret != null ? u.turret - u.heading : 0; // 沒人開了（電腦接手）不留舊的砲塔方向
+        const cur = v.turret.rotation.y;
+        v.turret.rotation.y = cur + Math.atan2(Math.sin(want - cur), Math.cos(want - cur)) * k;
+      }
       if (v.rotor && !still) v.rotor.rotation.y += ROTOR_SPEED * dt;
       stepGear(v.gear, u.y, dt); // 戰鬥機離地就收輪
       if (u.dead && !v.burnt) {

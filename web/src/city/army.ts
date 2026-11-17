@@ -22,6 +22,7 @@ export interface Unit {
   parked: boolean; // 停在機場等人開的戰鬥機（不動、不開火、不算進要補的數量）
   home: number | null; // 從機場第幾個停機位來的（那架打爆了馬上在原位補一架）
   heard: number; // 開的人多久沒送位置了（秒）
+  turret?: number; // 玩家開的坦克砲塔指的世界方向（av 第 7 欄；2026-11-17 使用者：別人看得到砲塔轉），沒有就朝車頭
 }
 
 export const DRIVABLE: UnitKind[] = ['tank', 'missile', 'jet'];
@@ -98,8 +99,9 @@ function restock(army: Army, t: Target, rand: Rand) {
 
 /** 玩家開的那台（av：[編號, x, 離地高度, z, 朝向, 炸了 0/1]，不可信）：沒人開而且人在旁邊才搶得到，之後只認他。回傳有沒有收。 */
 export function driveUnit(army: Army, from: number, av: unknown): boolean {
-  if (!Array.isArray(av) || av.length !== 6 || !av.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 1e4)) return false;
-  const [id, x, y, z, heading, crashed] = av as [number, number, number, number, number, number];
+  // 舊版 6 欄沒有砲塔方向
+  if (!Array.isArray(av) || (av.length !== 6 && av.length !== 7) || !av.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 1e4)) return false;
+  const [id, x, y, z, heading, crashed, turret = heading] = av as [number, number, number, number, number, number, number?];
   const u = army.units.find((v) => v.id === id);
   if (!u || u.dead !== null || !DRIVABLE.includes(u.kind)) return false;
   if (u.driver === null) {
@@ -107,7 +109,7 @@ export function driveUnit(army: Army, from: number, av: unknown): boolean {
     u.driver = from;
     u.parked = false;
   } else if (u.driver !== from) return false;
-  Object.assign(u, { x, y: Math.max(0, y), z, heading, heard: 0 });
+  Object.assign(u, { x, y: Math.max(0, y), z, heading, turret, heard: 0 });
   if (crashed) u.dead = 0;
   return true;
 }
@@ -208,14 +210,14 @@ export function blastUnits(army: Army, at: { x: number; y: number; z: number }, 
   return hit;
 }
 
-// 線上格式 ar：[[編號, 種類索引, x, y, z, 朝向, 打爆了 0/1, 誰在開（-1 沒人）, 停在機場 0/1], …]
-export type ArmyWire = [number, number, number, number, number, number, 0 | 1, number, 0 | 1][];
+// 線上格式 ar：[[編號, 種類索引, x, y, z, 朝向, 打爆了 0/1, 誰在開（-1 沒人）, 停在機場 0/1, 砲塔方向], …]（舊版沒有砲塔方向，當朝車頭）
+export type ArmyWire = [number, number, number, number, number, number, 0 | 1, number, 0 | 1, number][];
 export const MAX_UNITS = 32;
-export type UnitView = { id: number; kind: UnitKind; x: number; y: number; z: number; heading: number; dead: boolean; driver: number | null; parked: boolean };
+export type UnitView = { id: number; kind: UnitKind; x: number; y: number; z: number; heading: number; dead: boolean; driver: number | null; parked: boolean; turret?: number };
 
 export function packArmy(army: Army): ArmyWire {
   const r2 = (n: number) => Math.round(n * 100) / 100;
-  return army.units.slice(0, MAX_UNITS).map((u) => [u.id, UNIT_KINDS.indexOf(u.kind), r2(u.x), r2(u.y), r2(u.z), r2(u.heading), u.dead === null ? 0 : 1, u.driver ?? -1, u.parked ? 1 : 0]);
+  return army.units.slice(0, MAX_UNITS).map((u) => [u.id, UNIT_KINDS.indexOf(u.kind), r2(u.x), r2(u.y), r2(u.z), r2(u.heading), u.dead === null ? 0 : 1, u.driver ?? -1, u.parked ? 1 : 0, r2(u.turret ?? u.heading)]);
 }
 
 /** 別人送的（不可信）：格式不對整包 null，最多 MAX_UNITS 個。 */
@@ -223,10 +225,10 @@ export function parseArmy(data: unknown): UnitView[] | null {
   if (!Array.isArray(data) || data.length > MAX_UNITS) return null;
   const out = [];
   for (const w of data) {
-    if (!Array.isArray(w) || w.length !== 9 || !w.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 2 ** 31)) return null;
+    if (!Array.isArray(w) || (w.length !== 9 && w.length !== 10) || !w.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 2 ** 31)) return null;
     const kind = UNIT_KINDS[w[1]];
-    if (!kind || !Number.isInteger(w[0]) || !Number.isInteger(w[7]) || w.slice(2, 6).some((n: number) => Math.abs(n) >= 1e4)) return null;
-    out.push({ id: w[0], kind, x: w[2], y: w[3], z: w[4], heading: w[5], dead: w[6] === 1, driver: w[7] >= 0 ? w[7] : null, parked: w[8] === 1 });
+    if (!kind || !Number.isInteger(w[0]) || !Number.isInteger(w[7]) || w.slice(2, 6).concat(w.length === 10 ? [w[9]] : []).some((n: number) => Math.abs(n) >= 1e4)) return null;
+    out.push({ id: w[0], kind, x: w[2], y: w[3], z: w[4], heading: w[5], dead: w[6] === 1, driver: w[7] >= 0 ? w[7] : null, parked: w[8] === 1, turret: w.length === 10 ? w[9] : w[5] });
   }
   return out;
 }

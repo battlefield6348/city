@@ -56,6 +56,12 @@ describe('軍隊', () => {
     expect(parseArmy([[1, 0, 0, 0, 0, 0, 0]])).toBeNull(); // 舊格式
     a.units[0]!.driver = 7;
     expect(parseArmy(packArmy(a))![0]!.driver).toBe(7);
+    // 砲塔方向（2026-11-17）：玩家開的照 av 第 7 欄、跟著 ar 傳出去；舊版 9 欄當朝車頭
+    const tank = a.units.find((x) => x.kind === 'tank')!;
+    tank.driver = null;
+    expect(driveUnit(a, 9, [tank.id, tank.x, 0, tank.z, 0.5, 0, 2])).toBe(true);
+    expect(parseArmy(packArmy(a))!.find((x) => x.id === tank.id)!.turret).toBe(2);
+    expect(parseArmy([packArmy(a)[0]!.slice(0, 9)])![0]!.turret).toBe(packArmy(a)[0]![5]);
     expect(parseArmy('no')).toBeNull();
   });
 
