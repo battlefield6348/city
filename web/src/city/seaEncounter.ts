@@ -16,9 +16,12 @@ export interface SeaMonster extends Point {
   id:number; kind:SeaMonsterKind; heading:number; hp:number; limbs:number[]; age:number; phase:SeaPhase; attack:number; grabbed:number|null; grabTime:number; killer:number|null;
   pilot?:number|null; // 玩家自己變的（S145，海上按上上下下左左右右）：誰在操控；電腦控制的沒有
 }
-export interface SeaTarget extends Point { id:number; stars:number; atSea:boolean; boat:boolean }
+export interface SeaTarget extends Point { id:number; stars:number; atSea:boolean; boat:boolean; y?:number } // y：腳底（載具底）的世界高度，陸上、空中的吐彈照它落
+// 海怪打得到海上以外的人（2026-11-17 使用者：路上、空中的也打，不只打船）：離海怪這麼近的陸上、空中玩家也是目標，只吐彈（拍浪、纏住照舊只對海上）
+export const MONSTER_REACH = 45;
+const inReach = (m: Point, t: SeaTarget) => t.atSea || Math.hypot(t.x - m.x, t.z - m.z) < MONSTER_REACH;
 export interface NavyBoat extends Point {id:number;owner:number;heading:number;hp:number;air:boolean;cooldown:number}
-export interface SeaEvent extends Point {id:number;kind:'shell'|'wave'|'grab'|'sink'|'defeat';owner:number;fromX:number;fromZ:number;fromY?:number;at:number;monster?:SeaMonsterKind;cut?:boolean;bat?:boolean} // cut：吐彈被防空攔下（不落地、不扣血）；bat：怪蝠撞上來（沒有飛行的弧線）
+export interface SeaEvent extends Point {id:number;kind:'shell'|'wave'|'grab'|'sink'|'defeat';owner:number;fromX:number;fromZ:number;fromY?:number;at:number;monster?:SeaMonsterKind;cut?:boolean;bat?:boolean;y?:number} // y：落點高度（陸上、空中的目標；沒有是海面）；cut：吐彈被防空攔下（不落地、不扣血）；bat：怪蝠撞上來（沒有飛行的弧線）
 export interface SeaHit extends Point {y?:number;seq:number;damage:number;radius:number;monster:number|null;cut?:number} // cut：攔下第幾號吐彈事件（這則不算傷害）
 export interface SeaPilotPose extends Point {heading:number}
 export interface SeaPacket {bats?:SeaBat[];v:1;pilot?:[number,SeaMonsterKind];steer?:SeaPilotPose;attack?:[number,number,number];request?:[number,SeaMonsterKind];hits:SeaHit[];monster?:SeaMonster|null;navy?:NavyBoat[];events?:SeaEvent[];host?:boolean;processed?:[number,number,number][];respawns?:[number,number][];natural?:{day:number;used:number[]}}
@@ -75,7 +78,7 @@ export function stepSeaMonster(m:SeaMonster,dt:number,targets:SeaTarget[],b:Beac
   if(n.age>310)return {monster:null,actions};
   if(n.age<SEA_WARNING)return {monster:n,actions};
   const sea=targets.filter(t=>t.atSea);
-  const target=sea.reduce<SeaTarget|null>((best,t)=>!best||Math.hypot(t.x-n.x,t.z-n.z)<Math.hypot(best.x-n.x,best.z-n.z)?t:best,null);
+  const target=targets.filter(t=>inReach(n,t)).reduce<SeaTarget|null>((best,t)=>!best||Math.hypot(t.x-n.x,t.z-n.z)<Math.hypot(best.x-n.x,best.z-n.z)?t:best,null);
   if(n.kind==='leviathan'){
     n.phase=(n.age-SEA_WARNING)%24<9?'dive':'surface';
     if(m.phase==='dive'&&n.phase==='surface')actions.push({kind:'wave',x:n.x,z:n.z,owner:-1});
@@ -103,7 +106,8 @@ export function stepSeaMonster(m:SeaMonster,dt:number,targets:SeaTarget[],b:Beac
     if(n.attack<=0&&n.phase==='surface'){
       n.attack=n.kind==='kraken'?8:6;
       if(n.kind==='kraken'&&n.limbs.some(h=>h>0)&&d<16&&target.boat){n.grabbed=target.id;n.grabTime=4;actions.push({kind:'grab',owner:target.id,x:target.x,z:target.z});}
-      else if(d<16)actions.push({kind:n.kind==='kraken'?'wave':'shell',owner:target.id,x:target.x,z:target.z});
+      else if(target.atSea&&d<16)actions.push({kind:n.kind==='kraken'?'wave':'shell',owner:target.id,x:target.x,z:target.z});
+      else if(!target.atSea&&d<MONSTER_REACH)actions.push({kind:'shell',owner:target.id,x:target.x,z:target.z,y:target.y});
     }
   }
   return {monster:n,actions};
@@ -122,7 +126,7 @@ export function shellAt(e: SeaEvent, now: number, seaY: number): { x: number; y:
   if (e.kind !== 'shell' || e.bat) return null;
   const fly = shellFly(e), t = (now - (e.at - fly)) / fly;
   if (t < 0 || t > 1) return null;
-  return { x: e.fromX + (e.x - e.fromX) * t, y: (e.fromY ?? seaY + 1) * (1 - t) + (seaY + 0.3) * t + Math.sin(t * Math.PI) * (e.monster ? 10 : 6), z: e.fromZ + (e.z - e.fromZ) * t };
+  return { x: e.fromX + (e.x - e.fromX) * t, y: (e.fromY ?? seaY + 1) * (1 - t) + ((e.y ?? seaY) + 0.3) * t + Math.sin(t * Math.PI) * (e.monster ? 10 : 6), z: e.fromZ + (e.z - e.fromZ) * t };
 }
 export const shellDelay = (monster?: SeaMonsterKind) => (monster ? MONSTER_SHELL_FLY : 1.5);
 
@@ -141,7 +145,7 @@ export function stepBats(bats: SeaBat[], m: SeaMonster | null, targets: SeaTarge
   if (!m || m.phase === 'dying') return { bats: [], impacts: [] };
   const impacts: (Point & { owner: number; from: Point & { y: number } })[] = [];
   const live: SeaBat[] = [];
-  const atSea = targets.filter((t) => t.atSea);
+  const atSea = targets.filter((t) => inReach(m, t));
   for (const b0 of bats) {
     const b = { ...b0 };
     let t = atSea.find((v) => v.id === b.target);
@@ -153,7 +157,7 @@ export function stepBats(bats: SeaBat[], m: SeaMonster | null, targets: SeaTarge
     let goal: { x: number; y: number; z: number };
     let speed = BAT_SPEED;
     if (t && b.circle <= 0) {
-      goal = { x: t.x, y: seaY + 1, z: t.z };
+      goal = { x: t.x, y: (t.y ?? seaY) + 1, z: t.z };
       speed = BAT_DIVE;
     } else {
       b.circle -= t ? dt : 0;
@@ -164,7 +168,7 @@ export function stepBats(bats: SeaBat[], m: SeaMonster | null, targets: SeaTarge
     const step = Math.min(d, speed * dt);
     b.x += (dx / d) * step; b.y += (dy / d) * step; b.z += (dz / d) * step;
     if (Math.hypot(dx, dz) > 0.01) b.heading = Math.atan2(dx, dz);
-    if (t && b.circle <= 0 && d - step < BAT_IMPACT) impacts.push({ x: t.x, z: t.z, owner: t.id, from: { x: b.x, y: b.y, z: b.z } });
+    if (t && b.circle <= 0 && d - step < BAT_IMPACT) impacts.push({ x: t.x, z: t.z, ...(t.atSea || t.y === undefined ? {} : { y: t.y }), owner: t.id, from: { x: b.x, y: b.y, z: b.z } });
     else live.push(b);
   }
   return { bats: live, impacts };
@@ -180,7 +184,7 @@ export function parseSeaPacket(raw:unknown):SeaPacket|null{
   if(p.steer&&(!point(p.steer)||!finite(p.steer.heading)))return null;
   if(p.attack&&(!Array.isArray(p.attack)||p.attack.length!==3||!p.attack.every(finite)||!Number.isInteger(p.attack[0])||Math.abs(p.attack[1])>10000||Math.abs(p.attack[2])>10000))return null;
   if(p.navy&&(!Array.isArray(p.navy)||p.navy.length>16||p.navy.some(n=>!point(n)||![n.id,n.owner,n.heading,n.hp,n.cooldown].every(finite)||n.hp<0||n.hp>400||typeof n.air!=='boolean')))return null;
-  if(p.events&&(!Array.isArray(p.events)||p.events.length>16||p.events.some(e=>!point(e)||![e.id,e.owner,e.fromX,e.fromZ,e.at].every(finite)||(e.fromY!==undefined&&!finite(e.fromY))||!['shell','wave','grab','sink','defeat'].includes(e.kind)||(e.monster!==undefined&&!['kraken','leviathan'].includes(e.monster))||(e.cut!==undefined&&typeof e.cut!=='boolean')||(e.bat!==undefined&&typeof e.bat!=='boolean'))))return null;
+  if(p.events&&(!Array.isArray(p.events)||p.events.length>16||p.events.some(e=>!point(e)||![e.id,e.owner,e.fromX,e.fromZ,e.at].every(finite)||(e.fromY!==undefined&&!finite(e.fromY))||!['shell','wave','grab','sink','defeat'].includes(e.kind)||(e.monster!==undefined&&!['kraken','leviathan'].includes(e.monster))||(e.cut!==undefined&&typeof e.cut!=='boolean')||(e.bat!==undefined&&typeof e.bat!=='boolean')||(e.y!==undefined&&!finite(e.y)))))return null;
   if(p.bats&&(!Array.isArray(p.bats)||p.bats.length>BAT_MAX*2||p.bats.some(b=>!point(b)||![b.id,b.y,b.hp,b.target,b.circle,b.heading].every(finite)||b.hp<0||b.hp>BAT_HP)))return null;
   if(p.processed&&(!Array.isArray(p.processed)||p.processed.length>128||p.processed.some(a=>!Array.isArray(a)||a.length!==3||!a.every(finite))))return null;
   if(p.respawns&&(!Array.isArray(p.respawns)||p.respawns.length>128||p.respawns.some(a=>!Array.isArray(a)||a.length!==2||!a.every(finite))))return null;
