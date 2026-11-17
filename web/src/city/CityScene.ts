@@ -6828,9 +6828,12 @@ export class CityScene {
     this.camera.position.lerp(want, Math.min(1, dt * CHASE_FOLLOW));
     // 滑鼠往上推（pitch 負）：鏡頭壓低之外，看的點也往上抬（2026-11-06 使用者要求乘客打得到頭上的直升機；子彈照準心）
     const up = Math.tan(Math.min(LOOK_UP_MAX, Math.max(0, -l.pitch) * 2)) * cam.ahead;
-    const down = cam.near === undefined ? 0 : Math.min(1, Math.max(0, l.pitch) / HELI_PITCH[1]); // 往下拉多少（0～1，坦克才有）
-    const ahead = cam.ahead * (1 - down * (1 - (cam.near ?? 1)));
-    this.camera.lookAt(s.x + f.x * ahead, s.y + cam.lookY * (1 - down) + up, s.z + f.z * ahead);
+    const down = Math.min(1, Math.max(0, l.pitch) / HELI_PITCH[1]); // 往下拉多少（0～1）
+    // 坦克（near）：看的點往車前地面拉近（瞄準用）；其他（飛機、直升機、船…）：看的點收回到載具身上，繞著它往下看，載具留在畫面中間
+    // （2026-11-17 使用者回報開飛機往下看時飛機跑出畫面：鏡頭升到後上方、看的點還在機頭前 6）
+    const ahead = cam.ahead * (1 - down * (1 - (cam.near ?? 0)));
+    const lookY = cam.near === undefined ? cam.lookY * (1 - down) + EYE_HEIGHT * down : cam.lookY * (1 - down);
+    this.camera.lookAt(s.x + f.x * ahead, s.y + lookY + up, s.z + f.z * ahead);
     this.updateSigns();
   }
 
@@ -14154,6 +14157,13 @@ export class CityScene {
       this.renderer.shadowMap.autoUpdate = false;
       const now = performance.now();
       const shadowDue = now - this.pixelShadowAt >= PIXEL_SHADOW_EVERY;
+      // 同 3D（S135）：這格會重算陰影圖（自己要算、或 placeSun 留下來的）就先讓會動的不投形體影子——
+      // 底層那次沒畫時，後面的高架、天上那幾次照樣會把 needsUpdate 用掉（2026-11-17 使用者回報 2D 的軍艦影子很複雜）；軍艦另外畫圓影
+      if (shadowDue || this.renderer.shadowMap.needsUpdate) {
+        this.tagStatic(this.city);
+        this.tagStatic(this.suburbGroup);
+        casters.push(...this.muteMovers());
+      }
       const area = px.groundArea; // 像素地面真的烤好了才省（素材圖還沒載完、載入失敗時照舊整個畫，不然整片黑或城裡破洞）
       // 畫面整個在像素地面裡就不畫底層（陰影要重算的那格照畫，不然高架上的影子一直停在進 2D 前那張）
       if (area && !shadowDue && this.pixelFillsView(cam, area)) {
@@ -14749,6 +14759,11 @@ export class CityScene {
     visit(root);
   }
 
+  private warshipBlob(list: Blob[]) {
+    const w = this.warship, ship = this.portView?.ship;
+    if (w && w.sunk === null && ship?.visible) list.push({ x: w.x, y: WATER_Y + SEA_BLOB_LIFT, z: w.z, heading: w.heading, w: WARSHIP.body.w * 2, l: WARSHIP.body.len * 2 });
+  }
+
   // 會動的車、人：腳下的貼地圓影（S135；不進大陰影圖）
   private updateBlobs() {
     const list: Blob[] = [];
@@ -14815,8 +14830,7 @@ export class CityScene {
     const boat = (o: THREE.Object3D | null | undefined, kind: BoatKind) => lifted(o, BOATS[kind].body.w * 2, BOATS[kind].body.len * 2);
     for (const b of this.boats) if (b.wreck === null) boat(b.view.obj, b.kind);
     for (const p of this.peers.values()) if (p.boat) boat(p.boat.obj, p.boat.kind);
-    const w = this.warship, ship = this.portView?.ship;
-    if (w && w.sunk === null && ship?.visible) list.push({ x: w.x, y: WATER_Y + SEA_BLOB_LIFT, z: w.z, heading: w.heading, w: WARSHIP.body.w * 2, l: WARSHIP.body.len * 2 });
+    this.warshipBlob(list);
     for (const n of this.seaLife?.navyRoots() ?? []) lifted(n.root, n.air ? 1.2 : 1.4, n.air ? 4 : 4.5);
     // 變身的怪獸（自己的、別人的、召喚的）
     const kaiju = (o?: THREE.Object3D | null) => lifted(o, KAIJU_BODY.halfW * 2, KAIJU_BODY.back + KAIJU_BODY.front);
@@ -14993,7 +15007,10 @@ export class CityScene {
       const swapped = [...(this.pixel.highway.ready ? hideSwapped(this.city) : []), ...replacements];
       for (const o of replacements) o.visible=false; // 有像素版的高架、軌道：3D 那份這格不畫，畫完一定放回
       try {
-        this.blobs.mesh.visible = false; // 2D 有自己的影子
+        // 2D 的車、人、船、天上的有自己的像素影子；軍艦在 2D 照 3D 畫，只給它圓影
+        const ship: Blob[] = [];
+        this.warshipBlob(ship);
+        this.blobs.set(ship, this.nightShown);
         this.placeSun();
         this.renderPixel(this.pixel);
       } finally {
@@ -15006,7 +15023,13 @@ export class CityScene {
       this.updateBlobs();
       const fogged = this.fogCull();
       // 重算大陰影圖的這格：會動的（沒標靜態那層的）暫時不投影子，不然它的影子留在重算那一刻的位置（使用者回報坦克、直升機的影子沒跟上）
-      const muted = refresh ? this.muteMovers() : [];
+      // 照 needsUpdate 判斷、不照 refresh：上一格中途拋例外（placeSun 之後、render 之前）時 needsUpdate 會留到這格，
+      // refresh 是 false 照樣重算，會動的就被畫進去（2026-11-17 使用者回報飛機、軍艦地上留著形體影子）
+      if (refresh || this.renderer.shadowMap.needsUpdate) {
+        this.tagStatic(this.city);
+        this.tagStatic(this.suburbGroup);
+      }
+      const muted = this.renderer.shadowMap.needsUpdate ? this.muteMovers() : [];
       try {
         this.renderer.render(this.scene, this.camera);
       } finally {
