@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { partsObject, type ModelPart } from './kitModel';
 import { onDeck, SHIP, SHIP_TURRET, shipWorld, type Port } from './port';
-import { aimAt, aimShell, shellAt, SHELL_COOLDOWN, SHELL_SEA_Y, type ShellArc, type ShellPoint } from './shell';
+import { aimAt, aimShell, shellAt, SHELL_COOLDOWN, SHELL_SEA_Y, SHELL_SPEED, WARSHIP_SHELL_SPEED, type ShellArc, type ShellPoint } from './shell';
 import type { Beach } from './beach';
 import type { Point } from './walk';
 
@@ -13,6 +13,7 @@ export class SeaCombat {
   heading = 0;
   elevation = 25;
   private from: ShellPoint | null = null; // 這格瞄準的砲口（艦砲或船舷），fire 照它打
+  private speed = WARSHIP_SHELL_SPEED; // 這格的初速：軍艦主砲射得遠，小船的船砲照舊
   cooldown = 0;
   private port: Port | null = null;
   private beach: Beach | null = null;
@@ -120,7 +121,7 @@ export class SeaCombat {
   fire() {
     const from = this.from;
     if (!this.beach || !from || this.cooldown > 0) return false;
-    const arc = aimShell(from, this.heading, this.elevation, this.floor);
+    const arc = aimShell(from, this.heading, this.elevation, this.floor, this.speed);
     const mesh = new THREE.Mesh(this.shotGeo, this.shotMat);
     mesh.position.set(from.x, from.y, from.z);
     this.root.add(mesh);
@@ -135,12 +136,12 @@ export class SeaCombat {
    */
   step(dt: number, aim: { from: ShellPoint; to: Point; boat: boolean } | null) {
     this.cooldown = Math.max(0, this.cooldown - dt);
-    if (aim && this.beach) this.from = aim.from;
+    if (aim && this.beach) { this.from = aim.from; this.speed = aim.boat ? SHELL_SPEED : WARSHIP_SHELL_SPEED; }
     else if (!(this.active && this.farView)) this.from = null;
     if (aim && this.beach) {
-      ({ heading: this.heading, elevation: this.elevation } = aimAt(aim.from, aim.to));
+      ({ heading: this.heading, elevation: this.elevation } = aimAt(aim.from, aim.to, this.speed));
       if (this.active) this.aimTurret();
-      const arc = aimShell(aim.from, this.heading, this.elevation, this.floor);
+      const arc = aimShell(aim.from, this.heading, this.elevation, this.floor, this.speed);
       this.arc = arc;
       const to = arc.to;
       this.marker.position.set(to.x, to.y + 0.06, to.z);

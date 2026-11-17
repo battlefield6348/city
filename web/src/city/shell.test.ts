@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aimAt, aimShell, shellAt, SHELL_SEA_Y } from './shell';
+import { aimAt, aimShell, shellAt, SHELL_SEA_Y, WARSHIP_SHELL_SPEED } from './shell';
 import type { Point } from './walk';
 // 海在 z > 12（海面），往 −z 是陸地（高 0）
 const floor = (p: Point) => (p.z > 12 ? SHELL_SEA_Y : 0);
@@ -37,5 +37,12 @@ describe('艦砲彈道（S146 起打得到陸地）', () => {
     const a = aimAt(from, target), arc = aimShell(from, a.heading, a.elevation, wall);
     expect(arc.to.z).toBeGreaterThanOrEqual(-2.1);
     expect(arc.to.z).toBeLessThanOrEqual(0.1);
+  });
+  it('軍艦主砲射得比小船遠很多，而且瞄得到遠處', () => {
+    const from = { x: 0, y: 2, z: 0 }, sea = () => SHELL_SEA_Y;
+    const boat = aimShell(from, 0, 45, sea).distance, ship = aimShell(from, 0, 45, sea, WARSHIP_SHELL_SPEED).distance;
+    expect(ship).toBeGreaterThan(boat * 3);
+    const aim = aimAt(from, { x: 0, z: 300 }, WARSHIP_SHELL_SPEED);
+    expect(aimShell(from, aim.heading, aim.elevation, sea, WARSHIP_SHELL_SPEED).distance).toBeCloseTo(300, 0);
   });
 });
