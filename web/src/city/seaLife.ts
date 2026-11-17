@@ -46,6 +46,8 @@ export class SeaLife {
   private tentacles:ModelView[]=[];
   private navyViews=new Map<number,ModelView>();
   /** 海軍的船與直升機（場景畫貼地圓影用，S135）。 */
+  /** 鎖定用：海軍船艦與直升機的位置（2026-11-17）。 */
+  navyTargets(){return this.navy.map(n=>({id:n.id,x:n.x,z:n.z,air:!!n.air}));}
   navyRoots(){return[...this.navy].flatMap(n=>{const v=this.navyViews.get(n.id);return v?[{root:v.root,air:!!n.air}]:[];});}
   private shotViews=new Map<number,THREE.Mesh>();
   private pulseViews=new Map<number,THREE.Mesh>();

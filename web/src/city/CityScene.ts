@@ -224,7 +224,7 @@ const JET_STANDS = [-14, -7, 7]; // 變身時機場停給玩家開的戰鬥機�
 const LANE_DASH = 1; // 高速公路分線虛線一段多長、每多遠一段（2026-11-12 主線改兩線道）
 const LANE_DASH_EVERY = 3;
 const STEP_SLACK = 0.5; // 帶狀路面約每 0.5 取一點：虛線那段要容許一個取樣間距，不然一段只剩半格
-const AIR_KEY = /^[abh]/; // 天上的鎖定目標編號（lockTargets(true)：軍隊戰鬥機、基地戰鬥機、警用直升機）
+const AIR_KEY = /^[abh]/; // 天上的鎖定目標編號（lockTargets(true)：軍隊戰鬥機、基地戰鬥機、警用直升機、海軍直升機 `hn`）
 const LOCK_NEAR_2D = 4; // 2D 鎖定：游標離目標畫出來的位置多近開始鎖（世界單位，約 15 公尺）；鎖著的放寬到 1.7 倍才放（2026-11-12）
 const ARMY_ENTER = 2.2; // 離那台多近能按 F（坦克、戰鬥機比車大）
 // 平常（沒人變身）開軍事基地停著的車（S128 使用者問「為什麼裡面的載具都不能開」）：armyRide 的 owner 是 BASE_OWNER，
@@ -6247,6 +6247,11 @@ export class CityScene {
       this.crime('police');
     }
     for (const [owner, p] of this.peerPolice) if (p.view.heli && !p.view.heli.wreck && inBlast(p.view.heli) && worn(`pp${owner}`)) this.hitPeerPolice(owner, 'heli', 0, 'rocket');
+    // 海軍直升機（2026-11-17）：每發照 AA_DMG 直接扣它自己的血（海軍由 seaLife 主機算，250 血約 17 發）
+    for (const n of this.seaLife?.navyTargets() ?? []) {
+      const c = { x: n.x, y: SEA_Y + 9, z: n.z };
+      if (n.air && Math.hypot(c.x - at.x, c.y - at.y, c.z - at.z) < AA_LETHAL) this.seaLife!.hit(c, AA_DMG, 0.3);
+    }
     for (const [id, p] of this.peers) {
       if ((p.state.mode !== 'heli' && p.state.mode !== 'ride' && p.state.mode !== 'plane' && p.state.mode !== 'planeride') || p.lift < AA_AIR) continue;
       if (!inBlast({ x: p.shown.x, y: this.groundAt(p.shown) + p.lift, z: p.shown.z })) continue;
@@ -14922,6 +14927,7 @@ export class CityScene {
       this.boats.forEach((b, i) => b.wreck === null && b !== this.boating && !this.peerBoat(b.dock.slot) && boat(`s${i}`, b.state, BOAT_TOP[b.kind]));
       for (const [id, p] of this.peers) if (p.boat) boat(`v${id}`, p.shown, BOAT_TOP[p.boat.kind]);
       if (this.warship && this.warship.sunk === null) boat('w', this.warship, WARSHIP_TOP * 0.6);
+      for (const n of this.seaLife?.navyTargets() ?? []) if (!n.air) boat(`n${n.id}`, n, 2); // 追擊的海軍船艦（S145）：炸到照 explode 的 seaLife.hit 扣血
       return list;
     }
     const list: AimTarget[] = [];
@@ -14943,6 +14949,7 @@ export class CityScene {
     };
     if (this.copter?.wreck === null) copter('h-1', this.copter);
     for (const [owner, pp] of this.peerPolice) if (pp.view.heli && !pp.view.heli.wreck) copter(`h${owner}`, pp.view.heli);
+    for (const n of this.seaLife?.navyTargets() ?? []) if (n.air) copter(`hn${n.id}`, { x: n.x, y: SEA_Y + 9 - HELI_TOP / 2, z: n.z }); // 海軍直升機（`h` 開頭：hitJet 不理，explode 的 seaLife.hit 扣血）
     return list;
   }
 
