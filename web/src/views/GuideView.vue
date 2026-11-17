@@ -9,30 +9,36 @@ import WorkExamples from '@/guide/WorkExamples.vue';
 import { WORK_AREAS, type WorkArea } from '@/guide/workExamples';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
 import { renderMarkdown } from '@/issues/markdown';
-import { articles } from '@/guide/articles';
+import { articleForRole, articlesForRole } from '@/guide/access';
+import { useAuthStore } from '@/stores/auth';
 import { searchArticles } from '@/guide/search';
 import { ISSUE_HELP, ISSUE_TYPE_ORDER, parentHelp, FEATURE_NOTE } from '@/guide/issueTypes';
 import { requestIntroduction, requestTutorial, type Tutorial } from '@/guide/tourState';
+const auth = useAuthStore();
+const role = computed(() => auth.user?.role ?? 'viewer');
+const visibleArticles = computed(() => articlesForRole(role.value));
 const route = useRoute();
 const router = useRouter();
 const query = ref('');
 const exampleArea = ref<WorkArea>('design');
 const exampleOptions = Object.entries(WORK_AREAS).map(([value, label]) => ({ value, label }));
 const category = ref<string | null>(null);
-const moreTutorials: { label: string; key: Tutorial }[] = [
+const moreTutorials = computed(() => [
   { label: '工單排序與拖曳', key: 'issues' },
   { label: 'Backlog 排序與拖曳', key: 'backlog' },
-  { label: '部署追蹤教學', key: 'deployment' }
-];
-function openTutorial(key: string) { requestTutorial(key as Tutorial); }
-const categories = [...new Set(articles.map(a => a.category))].map(label => ({ label, value: label }));
-const matches = computed(() => searchArticles(query.value, category.value ?? ''));
-const selected = computed(() => articles.find(a => a.id === (route.params.article ?? 'start')));
+  { label: '部署追蹤教學', key: 'deployment' },
+  ...visibleArticles.value.filter(a => ['reviews-self', 'reviews-admin', 'reviews-token', 'city-sea'].includes(a.id)).map(a => ({ label: a.title, key: `article:${a.id}` }))
+]);
+function openTutorial(key: string) { if (key.startsWith('article:')) void router.push(`/guide/${key.slice(8)}`); else requestTutorial(key as Tutorial); }
+const categories = computed(() => [...new Set(visibleArticles.value.map(a => a.category))].map(label => ({ label, value: label })));
+const matches = computed(() => searchArticles(query.value, category.value ?? '', role.value));
+const selected = computed(() => articleForRole(String(route.params.article ?? 'start'), role.value));
 const activeDemos = computed(() => articleDemo[selected.value?.id ?? ''] ?? []);
 const html = computed(() => renderMarkdown(selected.value?.body ?? ''));
 // 點目錄一律捲到文章開頭：點的是目前這篇時網址不變、watch 不會觸發，所以連結的 click 也要呼叫
 function showArticle() { void nextTick(() => document.querySelector('.guide-article')?.scrollIntoView({ block: 'start' })); }
 watch(() => route.params.article, showArticle);
+watch(role, () => { category.value = null; });
 </script>
 <template>
   <div class="guide-page">
@@ -82,6 +88,7 @@ watch(() => route.params.article, showArticle);
               <p class="guide-muted">{{ parentHelp(type) }}</p><p v-if="type === 'feature'" class="guide-muted">{{ FEATURE_NOTE }}</p>
             </section>
           </div>
+          <p v-if="selected.id === 'start' && auth.canEdit" class="guide-footer">也要填年度自評嗎？看 <router-link to="/guide/reviews-self">怎麼填我的績效？</router-link>。</p>
           <p class="guide-footer">隨時點右上角的書本圖示回來查詢，也可以重新開始教學。</p>
         </template>
         <n-empty v-else description="找不到這篇文章，請從目錄選一篇。" />

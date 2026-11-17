@@ -9,6 +9,8 @@ export const introductionSteps: TourStep[] = [
   { id: 'update', route: '/issues', target: '[data-tour="issues"]', title: '讓合作的人知道進度', text: '正式操作時，點開一張工單可改狀態與負責人、補描述及留言。現在先在下面試一次，不會改到真正的工作。', practice: 'update', roles: ['admin', 'member'] },
   { id: 'read-only', route: '/issues', target: '[data-tour="issues"]', title: '你可以看進度與討論', text: '你目前是檢視者，可以點開工單看描述、負責人、進度與留言。建立、修改及留言需要編輯權限，請找管理員協助。', roles: ['viewer'] },
   { id: 'deployment', route: '/deployments?view=list', target: '[data-tour="deployments"]', title: '完成後，再看部署紀錄', text: '工單總覽依專案整理各工單，還沒記錄部署的排前面。功能更新到測試站或正式站後，可記錄環境；設計稿或文件不需部署時，可以標示「不需部署」。完整操作可回工作指南，選「部署追蹤教學」。' },
+  { id: 'reviews-self', route: '/guide/reviews-self', target: '[data-tour="guide-article"]', title: '年度自評從我的績效開始', text: '先選年度，一項一列寫成果和自評，儲存草稿或送出；評核開始後會鎖住，面談完成再確認結果。', roles: ['admin', 'member'] },
+  { id: 'reviews-admin', route: '/guide/reviews-admin', target: '[data-tour="guide-article"]', title: '管理員的績效評核', text: '已送出的自評才會出現在評核清單；開始評核後由同一位評核者處理，完成面談後成員才會看到結果。這篇教學只有管理員看得到。', roles: ['admin'] },
   { id: 'return', route: '/guide', target: '[data-tour="guide-entry"]', title: '不必一次記住所有操作', text: '以後點右上角的書本圖示，就能回來查工作指南。你也可以按「開始新手導覽」再看一次。' }
 ];
 export const stepsForRole = (role: Role) => introductionSteps.filter(s => !s.roles || s.roles.includes(role));

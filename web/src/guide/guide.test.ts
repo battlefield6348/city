@@ -2,6 +2,7 @@ import { describe, expect, it, vi, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { WORK_AREAS, workExample, type WorkArea } from './workExamples';
 import { articles } from './articles';
+import { articlesForRole } from './access';
 import { searchArticles } from './search';
 import { ISSUE_HELP, ISSUE_TYPE_ORDER, parentHelp } from './issueTypes';
 import { TYPE_LABELS, STATUS_LABELS } from '@/api/issues';
@@ -47,7 +48,7 @@ describe('工作指南與開票提示', () => {
     expect(old.every(a => a.category === '參考')).toBe(true);
     expect(searchArticles('Sub-task').some(a => a.id === 'splitting')).toBe(true);
     expect(searchArticles('完全不存在的搜尋字串')).toEqual([]);
-    expect(searchArticles('')).toHaveLength(articles.length);
+    expect(searchArticles('')).toHaveLength(articlesForRole('viewer').length);
     expect(new Set(articles.map(a => a.id)).size).toBe(articles.length);
   });
 });

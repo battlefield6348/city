@@ -162,3 +162,7 @@ S113：GuideView 的 journey／troubleshooting 新文章、部署導覽，以及
 ## S156 游泳狀態
 
 CityView 接 `swim` 事件顯示圈耐久、破圈體力與歸零即溺水提示；狀態列在畫面下方，避開上方海怪預警。溺水死因顯示 DROWNED。
+
+## S157 GuideView 教學可見性
+
+GuideView 使用登入者角色呼叫 guide/access.ts 和 searchArticles。分類、目錄、更多教學只來自可閱讀文章；未授權文章直連顯示找不到文章，不渲染內文與示範。我的績效教學限可編輯者，管理員評核和專用 Token 教學限 admin。
