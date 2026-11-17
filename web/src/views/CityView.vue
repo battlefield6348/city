@@ -57,7 +57,7 @@ import { parsePolice, parsePoliceHits, type PoliceHit } from '@/city/police';
 import { parseArmy, type ArmyWire } from '@/city/army';
 import { parseLockWarn, type LockWarn, type LockWire } from '@/city/lockOn';
 import { SUMMON_SLOTS, summonAngle, type SummonKind } from '@/city/summonWheel';
-import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, MAG, parseHits, parseTires, parseBooms, parseShots, type ShotWire, WHEEL_SLOTS, wheelAngle, type Gun, type Hit, type Weapon, isGun, WEAPON_LABELS } from '@/city/combat';
+import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, MAG, parseAirBursts, parseHits, parseTires, parseBooms, parseShots, type ShotWire, WHEEL_SLOTS, wheelAngle, type Gun, type Hit, type Weapon, isGun, WEAPON_LABELS } from '@/city/combat';
 import { myTasks } from '@/city/phone';
 import type { TrafficEvent, TrafficWire } from '@/city/trafficSync';
 import type { Point } from '@/city/walk';
@@ -228,6 +228,9 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   'warship-load': '砲塔艙口 · 按 F 進砲塔室（開砲、裝填）',
   room: '軍艦艙內 · WASD 走動 · Shift 跑',
   'room-exit': '出口 · 按 F 回甲板',
+  'room-helm': '艙門（通艦橋） · 按 F 直接掌舵，離開舵輪會回到砲塔室',
+  'warship-aa': '防空砲位 · 按 F 操控兩舷八門防空砲',
+  'aa-gun': '防空砲手 · 滑鼠瞄天上 · 按住左鍵開火（空爆彈經過飛機附近自動炸，只打天上） · 轉不到的那一舷不打 · F 離開',
   'room-sight': '瞄準鏡 · 按 F 坐下瞄準開砲（砲膛只放 1 發，按 G 叫人裝填）',
   'room-rack': '彈藥架 · 按 E 拿一顆砲彈',
   'room-breech': '砲尾 · 有彈殼先按 E 退掉 · 抱著砲彈按住 E 送彈（約 2 秒，送好自動發「已裝填」） · G 發「已裝填」',
@@ -935,6 +938,7 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
     if (r.ok) scene.value?.takePoliceHit(e.from, h);
   }
   for (const b of parseBooms(e.data)) scene.value?.boom(b);
+  for (const b of parseAirBursts(e.data)) scene.value?.airBurst(b); // 別人防空砲的空爆（2026-11-17），只畫黑煙
   // 別人開飛機撞倒的樓（S63）：照樣倒，砸到自己算他的
   for (const k of parseCollapses(e.data, (key) => layout.value.buildings.some((b) => b.key === key) || !!scene.value?.hasLandmark(key))) scene.value?.collapse(k, e.from); // 城外地標（聖地、基地，S128）也收
   for (const s of parseShots(e.data)) scene.value?.ghostShot(s);
@@ -1001,6 +1005,7 @@ const presence = !PLAY ? undefined : setInterval(() => {
     lw?: LockWire;
     ph?: PoliceHit[];
     bm?: [number, number, number][];
+    ab?: [number, number, number][]; // 防空砲空爆（2026-11-17）
     cl?: string[];
     sh?: ShotWire[];
     hl?: [number, number, number, number, 0 | 1];
@@ -1038,6 +1043,8 @@ const presence = !PLAY ? undefined : setInterval(() => {
   if (pendingPoliceHits.length) state.ph = pendingPoliceHits.slice(0, MAX_HITS);
   pendingBooms.push(...sc.takeBooms());
   if (pendingBooms.length) state.bm = pendingBooms.slice(0, MAX_HITS);
+  const airBursts = sc.takeAirBursts();
+  if (airBursts.length) state.ab = airBursts; // 一定送（同 bm）；送不出去的這幾團別人就看不到，不補
   pendingCollapses.push(...sc.takeCollapses());
   if (pendingCollapses.length) state.cl = pendingCollapses.slice(0, MAX_COLLAPSES);
   pendingShots.push(...sc.takeShots());

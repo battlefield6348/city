@@ -59,6 +59,18 @@ export function wearDown(wear: Wear, key: unknown, hp: number, dmg: number, now:
 }
 
 /** 別人狀態裡的爆炸位置 `bm: [[x, y, z], …]`（S35 火箭，畫爆炸動畫用；不可信，最多 MAX_HITS 個、座標要是合理的數字）。 */
+/** 別人防空砲的空爆位置（狀態的 `ab`，2026-11-17）：只畫黑煙，傷害由開砲的人自己算；不可信，最多 `MAX_AIR_BURSTS` 個。 */
+export const MAX_AIR_BURSTS = 12;
+export function parseAirBursts(data: unknown): Vec3[] {
+  const list = (data as { ab?: unknown } | null)?.ab;
+  if (!Array.isArray(list)) return [];
+  const ok = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 10000;
+  return list
+    .slice(0, MAX_AIR_BURSTS)
+    .filter((b): b is [number, number, number] => Array.isArray(b) && b.length === 3 && b.every(ok))
+    .map(([x, y, z]) => ({ x, y, z }));
+}
+
 export function parseBooms(data: unknown): Vec3[] {
   const list = (data as { bm?: unknown } | null)?.bm;
   if (!Array.isArray(list)) return [];

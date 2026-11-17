@@ -11,7 +11,7 @@ export const ROOM_SCALE = 0.5; // 0.4 時第三人稱鏡頭一拉就頂到牆（
 export const ROOM_DESIGN_H = 2.2; // 天花板高（設計尺寸）
 export const ROOM_H = ROOM_DESIGN_H * ROOM_SCALE; // 世界：約 3.3 公尺
 export type RoomKind = 'turret';
-export type Fixture = 'exit' | 'sight' | 'rack' | 'breech';
+export type Fixture = 'exit' | 'sight' | 'rack' | 'breech' | 'helm';
 
 export interface Room {
   kind: RoomKind;
@@ -22,10 +22,13 @@ export interface Room {
   spawn: Point; // 從甲板進來站哪（房間座標，靠出口）
 }
 
+export const HELM_HATCH_X = 1.0; // 南牆艙門中心（設計尺寸；門寬 HELM_HATCH_W）
+export const HELM_HATCH_W = 0.8;
+
 const box = (x0: number, x1: number, z0: number, z1: number): Box => ({ minX: x0, maxX: x1, minZ: z0, maxZ: z1 });
 
 export const ROOMS: Record<RoomKind, Room> = {
-  // 砲塔室：西牆彈藥架、東牆砲尾（砲管往東穿出牆）、北邊瞄準鏡座位、西南角梯子
+  // 砲塔室：西牆彈藥架、東牆砲尾（砲管往東穿出牆）、北邊瞄準鏡座位、西南角梯子、南牆通艦橋的艙門（2026-11-17 使用者：不用回甲板就能去掌舵）
   turret: {
     kind: 'turret',
     center: { x: 0, z: 0 },
@@ -39,7 +42,8 @@ export const ROOMS: Record<RoomKind, Room> = {
       { fixture: 'rack', at: { x: -1.75, z: 0 } },
       { fixture: 'breech', at: { x: 0.65, z: 0 } },
       { fixture: 'sight', at: { x: 0.5, z: -1.2 } },
-      { fixture: 'exit', at: { x: -2, z: 1.6 } }
+      { fixture: 'exit', at: { x: -2, z: 1.6 } },
+      { fixture: 'helm', at: { x: HELM_HATCH_X, z: 1.55 } }
     ],
     spawn: { x: -1.6, z: 1.3 }
   }

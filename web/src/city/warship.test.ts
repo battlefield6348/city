@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { BoatEnv } from './boat';
-import { applyRequest, centerPose, damage, DAMAGE, freshWarship, NO_REQUEST, packHost, packRequest, parseHost, parseRequest, pickHelm, RESPAWN_SECONDS, seaDamage, shipPose, stepWarship, WARSHIP, WARSHIP_HP, type WarshipState } from './warship';
+import { MAX_DMG_STEP, applyRequest, centerPose, damage, DAMAGE, freshWarship, NO_REQUEST, packHost, packRequest, parseHost, parseRequest, pickHelm, RESPAWN_SECONDS, seaDamage, shipPose, stepWarship, WARSHIP, WARSHIP_HP, type WarshipState } from './warship';
 
 const dock = { x: 10, z: 20, heading: Math.PI / 2 };
 const env: BoatEnv = { boxes: [], bounds: { minX: -1e4, maxX: 1e4, minZ: -1e4, maxZ: 1e4 }, others: [], afloat: (p) => p };
-const last0 = { fire: 0, load: 0, eject: 0, sig: 0 };
+const last0 = { fire: 0, load: 0, eject: 0, sig: 0, dmg: 0 };
 
 describe('會開的軍艦（S147）', () => {
   it('船身中心與模型原點互換一致', () => {
@@ -86,5 +86,16 @@ describe('會開的軍艦（S147）', () => {
     expect(parseRequest(packRequest(q))).toEqual(q);
     expect(parseRequest([1, 'x', 0, 0, 0, 0, 0, 0, 0, 0])).toBeNull();
     expect(parseRequest([1, 0, 0, 0, 0, 0, 0, 0, 9, 0])).toBeNull(); // 動作不認得
+  });
+  it('玩家打軍艦：主機照累計值增加的量扣，一則有上限，舊版沒有 dmg 欄當 0（2026-11-17）', () => {
+    const w = freshWarship(dock);
+    const a = applyRequest(w, 1, { ...NO_REQUEST, dmg: 30 }, last0);
+    expect(a.w.hp).toBe(WARSHIP_HP - 30);
+    const b = applyRequest(a.w, 1, { ...NO_REQUEST, dmg: 30 }, a.last); // 同一個累計值不重扣
+    expect(b.w.hp).toBe(WARSHIP_HP - 30);
+    const c = applyRequest(b.w, 1, { ...NO_REQUEST, dmg: 1000 }, b.last);
+    expect(c.w.hp).toBe(WARSHIP_HP - 30 - MAX_DMG_STEP);
+    expect(parseRequest(packRequest({ ...NO_REQUEST, dmg: 12.4 }))?.dmg).toBe(12);
+    expect(parseRequest(packRequest(NO_REQUEST).slice(0, 10))?.dmg).toBe(0);
   });
 });

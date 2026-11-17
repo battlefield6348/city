@@ -7,7 +7,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 import { markScenery } from './pixel/scenerySprites';
-import { CONTAINER, CRANE, GANG_W, HQ, portGround, SHIP, SHIP_TURRET, TOWER_BASE_H, TOWER_SCALE, WAREHOUSE, WATER_Y, type CargoKind, type Port } from './port';
+import { CONTAINER, CRANE, GANG_W, HQ, portGround, SHIP, SHIP_AA, SHIP_TURRET, TOWER_BASE_H, TOWER_SCALE, WAREHOUSE, WATER_Y, type CargoKind, type Port } from './port';
 
 interface Part {
   geo: THREE.BufferGeometry;
@@ -40,6 +40,8 @@ const RAMP = { w: 2.73, l: 2.81, top: 1.137 }; // 斜板原本的寬、長、高
 const FENCE_TINT: Record<string, string> = { wood: '#7c826f', woodDark: '#5b6152' };
 
 let kit: Promise<Record<PortModel, Part[]> | null> | null = null;
+const aaParts = new Map<string, Part[]>(); // 防空砲那幾塊（照節點名稱；砲管、砲口一個節點有兩塊），drawModels 組成會轉的砲座
+const AA_NAMES = new Set<string>([...SHIP_AA.left.flatMap((m) => [m.house, m.barrel, m.tip]), ...SHIP_AA.right, ...SHIP_AA.drop]);
 function loadKit() {
   kit ??= (async () => {
     const loader = new GLTFLoader();
@@ -54,6 +56,13 @@ function loadKit() {
           if (!(o instanceof THREE.Mesh)) return;
           if (name === 'ship' && turret.has(o.name)) return;
           const mat = o.material as THREE.MeshStandardMaterial;
+          // 一個節點只有一塊時網格就叫節點名稱；有好幾塊時網格掛在叫節點名稱的群組底下
+          const aaName = name === 'ship' ? [o.name, o.parent?.name ?? ''].find((n) => AA_NAMES.has(n)) : undefined;
+          if (aaName) {
+            if (!(SHIP_AA.drop as readonly string[]).includes(aaName)) aaParts.set(aaName, [...(aaParts.get(aaName) ?? []), { geo: o.geometry.clone().applyMatrix4(o.matrixWorld), map: mat.map, color: mat.color.clone() }]);
+            o.geometry.dispose();
+            return;
+          }
           const tint = name === 'fence' || name === 'gate' ? FENCE_TINT[mat.name] : undefined;
           parts.push({ geo: o.geometry.clone().applyMatrix4(o.matrixWorld), map: mat.map, color: tint ? new THREE.Color(tint) : mat.color.clone() });
           o.geometry.dispose();
@@ -110,9 +119,19 @@ const bboxOf = (parts: Part[]) => {
 const compose = (x: number, y: number, z: number, e: THREE.Euler, sx: number, sy = sx, sz = sx) =>
   new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(e), new THREE.Vector3(sx, sy, sz));
 
+/** 一門防空砲（模型座標、掛在軍艦群組底下）：`mount` 繞 y 轉（0 是模型原本的方向 `rest`）、`pitch` 繞 x 抬（負的往上）、砲口在 pitch 的 (0, 0, len)。 */
+export interface AaMount {
+  mount: THREE.Group;
+  pitch: THREE.Group;
+  rest: number; // 模型原本砲管朝哪（模型座標的方位角，atan2(x, z)）
+  len: number; // 砲管根部到砲口
+  side: -1 | 1; // 左舷 −1、右舷 1（模型 x 的正負）
+}
+
 export interface PortView {
   update(t: number, alert?: boolean): void;
   ship: THREE.Object3D | null; // 軍艦（S147 會開：場景每格照 port.ship 擺；模型載好前 null）
+  aa: AaMount[]; // 舷側防空砲（模型載好前空的）
   gangway: THREE.Object3D[]; // 舷梯（只在停靠時顯示）
 }
 
@@ -175,6 +194,7 @@ export function drawPort(g: THREE.Group, port: Port, lit: (apply: (night: number
   const view: PortView = {
     ship: null,
     gangway: [],
+    aa: [],
     update(t: number, alert = false) {
       beamMat.color.set(alert ? '#ff2638' : '#fff3c8');
       beamMat.opacity = BEAM_OPACITY * (alert ? 1 : nightOn);
@@ -190,7 +210,69 @@ export function drawPort(g: THREE.Group, port: Port, lit: (apply: (night: number
   return view;
 }
 
-function drawModels(g: THREE.Group, port: Port, k: Record<PortModel, Part[]>): Pick<PortView, 'ship' | 'gangway'> {
+/**
+ * 防空砲（2026-11-17）：砲座繞自己的中心轉（mount）、砲管照模型原本的方向擺好再繞根部抬（holder → pitch），
+ * 右舷第 i 門的砲管、砲口是左舷第 i 門鏡射（模型右舷少三根砲管），鏡射的幾何正反面顛倒，材質雙面。
+ */
+function makeAaMounts(): AaMount[] {
+  const out: AaMount[] = [];
+  const box = (geos: THREE.BufferGeometry[]) => {
+    const b = new THREE.Box3();
+    for (const g of geos) { g.computeBoundingBox(); b.union(g.boundingBox!); }
+    return b;
+  };
+  const mesh = (geo: THREE.BufferGeometry, p: Part, side: THREE.Side = THREE.FrontSide) => {
+    const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: p.map, color: p.color, side }));
+    m.castShadow = true;
+    m.receiveShadow = true;
+    return m;
+  };
+  const mirror = new THREE.Matrix4().makeScale(-1, 1, 1);
+  SHIP_AA.left.forEach((names, i) => {
+    for (const side of [-1, 1] as const) {
+      const house = aaParts.get(side < 0 ? names.house : SHIP_AA.right[i]!);
+      const barrel = aaParts.get(names.barrel);
+      const tip = aaParts.get(names.tip);
+      if (!house || !barrel || !tip) continue;
+      const hGeos = house.map((p) => p.geo.clone());
+      const bGeos = barrel.map((p) => p.geo.clone());
+      const tGeos = tip.map((p) => p.geo.clone());
+      if (side > 0) for (const g of [...bGeos, ...tGeos]) g.applyMatrix4(mirror);
+      const hb = box(hGeos);
+      const hc = hb.getCenter(new THREE.Vector3());
+      const tc = box(tGeos).getCenter(new THREE.Vector3());
+      const dir = new THREE.Vector3(tc.x - hc.x, 0, tc.z - hc.z).normalize();
+      const rest = Math.atan2(dir.x, dir.z);
+      // 砲管沿 dir 的範圍：最近那頭是根部、砲口照砲口那塊
+      let near = Infinity;
+      for (const g of bGeos) {
+        const pos = g.getAttribute('position');
+        for (let k = 0; k < pos.count; k++) near = Math.min(near, (pos.getX(k) - hc.x) * dir.x + (pos.getZ(k) - hc.z) * dir.z);
+      }
+      const far = (tc.x - hc.x) * dir.x + (tc.z - hc.z) * dir.z;
+      const by = box(bGeos).getCenter(new THREE.Vector3()).y;
+      const pivot = new THREE.Vector3(hc.x, hb.min.y, hc.z);
+      const root = new THREE.Vector3(hc.x + dir.x * near, by, hc.z + dir.z * near);
+      const mount = new THREE.Group();
+      mount.position.copy(pivot);
+      hGeos.forEach((g, k) => mount.add(mesh(g.translate(-pivot.x, -pivot.y, -pivot.z), house[k]!)));
+      const holder = new THREE.Group();
+      holder.position.copy(root).sub(pivot);
+      holder.rotation.y = rest;
+      mount.add(holder);
+      const pitch = new THREE.Group();
+      holder.add(pitch);
+      const toLocal = new THREE.Matrix4().makeRotationY(-rest).multiply(new THREE.Matrix4().makeTranslation(-root.x, -root.y, -root.z));
+      const s2 = side > 0 ? THREE.DoubleSide : THREE.FrontSide;
+      bGeos.forEach((g, k) => pitch.add(mesh(g.applyMatrix4(toLocal), barrel[k]!, s2)));
+      tGeos.forEach((g, k) => pitch.add(mesh(g.applyMatrix4(toLocal), tip[k]!, s2)));
+      out.push({ mount, pitch, rest, len: far - near, side });
+    }
+  });
+  return out;
+}
+
+function drawModels(g: THREE.Group, port: Port, k: Record<PortModel, Part[]>): Pick<PortView, 'ship' | 'gangway' | 'aa'> {
   const Y = (p: { x: number; z: number }) => portGround(port, p);
   // 圍籬：模型沿 x、偏在格子一邊，先移到中心；每段照長度平均分幾片、稍微拉長接起來
   const fb = bboxOf(k.fence);
@@ -288,9 +370,11 @@ function drawModels(g: THREE.Group, port: Port, k: Record<PortModel, Part[]>): P
     m.receiveShadow = true;
     ship.add(m);
   }
+  const aa = makeAaMounts();
+  for (const m of aa) ship.add(m.mount);
   ship.userData.mover = true; // S147 會開：不進大陰影圖（S135），影子才不會停在原地；也不標 'port'，2D 照 3D 畫（像素軍艦是固定的）
   g.add(ship);
-  return { ship, gangway };
+  return { ship, gangway, aa };
 }
 
 const LAMP_H = 2; // 碼頭路燈高（同城裡路燈）

@@ -29,6 +29,14 @@ export const SHIP = {
 // 後主砲塔（S146 使用者：現代軍艦配古董加農砲不協調 → 改用模型自己的砲塔當艦砲）：這幾塊從船身切出來會轉；
 // 砲座圓心（模型 x、z）是轉軸，砲管以耳軸（模型 y、z）抬仰角；模型原本砲塔朝船尾偏右舷，載入時照砲管位置量出來轉正
 export const SHIP_TURRET = { house: ['polySurface153'], barrels: ['polySurface149', 'polySurface150', 'polySurface151', 'polySurface152'], pivot: { x: 0, z: 3.27 }, trunnion: { y: 2.72, z: 4.05 }, operator: 7 } as const;
+// 舷側八門防空砲（2026-11-17 使用者要防空砲手同時操控）：左舷四門照模型（砲座、砲管、砲口）；右舷模型只有一門有砲管，
+// 統一用同一列左舷的砲管、砲口鏡射過去（右舷原本的砲管、砲口丟掉），這幾塊從船身切出來會轉
+const L = (h: number, b: number, t: number) => ({ house: `polySurface${h}`, barrel: `polySurface${b}`, tip: `polySurface${t}` });
+export const SHIP_AA = {
+  left: [L(138, 136, 137), L(141, 139, 140), L(144, 142, 143), L(147, 145, 146)],
+  right: ['polySurface284', 'polySurface287', 'polySurface290', 'polySurface293'], // 第 i 門用 left[i] 的砲管鏡射
+  drop: ['polySurface302', 'polySurface303', 'polySurface304', 'polySurface305', 'polySurface306', 'polySurface307', 'polySurface308', 'polySurface309']
+} as const;
 export const SHIP_LEN = 24; // 遊戲裡多長（約 90 公尺；S146 使用者要求從 48 縮一半：其他大型載具都縮小過，郵輪 10.6，48 時軍艦看起來是郵輪的四倍半）
 export const SHIP_SCALE = SHIP_LEN / (SHIP.zMax - SHIP.zMin);
 export const SHIP_CLEAR = 1.5; // 船殼最寬處到淺水區外緣（走路涉水碰不到船）
