@@ -10,7 +10,7 @@ export interface ChatLine {
   at: number; // performance.now()
 }
 
-// bottom：離底多遠（右下角有時速表〔S54〕、操作提示〔2026-11-17〕時往上讓開），沒給是 12px
+// bottom：離底多遠（右下角有時速表〔S54〕時往上讓開），沒給是 12px
 const props = defineProps<{ lines: ChatLine[]; open: boolean; bottom?: number }>();
 const emit = defineEmits<{ send: [text: string]; close: [] }>();
 

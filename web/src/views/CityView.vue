@@ -193,17 +193,9 @@ const driveHintShown = ref(false);
 const wanted = ref({ stars: 0, evading: false }); // 通緝（S56）
 const kaiju = ref<{ left: number; hp: number; mine: boolean; name: string; energy: number; npc: boolean } | null>(null); // 城裡的怪獸（S126）：倒數、血條
 const speedoShown = ref(false); // 時速表（S54）在右下角時提示、聊天往上讓開
-const hintBase = computed(() => (speedoShown.value ? 178 : 12)); // 右下角操作提示離底多遠
-const hintStack = ref<HTMLElement | null>(null);
+const chatBottom = computed(() => (speedoShown.value ? 178 : 12)); // 右下角聊天離底多遠（時速表在時讓開）
 const sceneHints = ref<HTMLElement | null>(null); // 場景自己畫的提示（軍艦狀態列）放這裡，Vue 不管裡面
 watch([scene, sceneHints], ([s, el]) => s?.setHintHost(el), { immediate: true });
-const hintHeight = ref(0); // 提示疊多高（聊天接在上面）
-const hintObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(([e]) => (hintHeight.value = Math.round(e?.contentRect.height ?? 0)));
-watch(hintStack, (el, old) => {
-  if (old) hintObserver?.unobserve(old);
-  if (el) hintObserver?.observe(el);
-});
-onBeforeUnmount(() => hintObserver?.disconnect());
 let driveHintTimer: ReturnType<typeof setTimeout> | undefined;
 // 開車、開直升機、坐直升機都是在載具上（藏血條與槍）；按鍵說明只在剛上去時顯示一陣子
 // 在汽車機車上（駕駛或乘客）：能開槍（2026-11-05），武器與準心照常顯示，準心往上移（CityScene 的 CAR_AIM）
@@ -1292,8 +1284,8 @@ onBeforeUnmount(offChange);
           @stop="scene?.stopRite()"
           @close="templeOpen = null"
         />
-        <!-- 操作提示（2026-11-17 使用者：像 GTA5 那樣放右下角，不要在畫面中間擋遊戲）：往上疊，時速表在時讓開；聊天接在它上面 -->
-        <div ref="hintStack" class="hint-stack" :style="{ bottom: `${hintBase}px` }">
+        <!-- 操作提示（2026-11-17 使用者：不要在畫面中間擋遊戲；放右下會跟聊天混在一起，改放左下小地圖上方）：往上疊 -->
+        <div class="hint-stack">
           <div ref="sceneHints" class="scene-hints" />
           <div v-if="towerText && !dead" class="car-hint tower-hint" :class="{ 'tower-hint--alert': towerHint?.phase === 'fall' }" data-testid="tower-hint">
             {{ towerText }}
@@ -1340,7 +1332,7 @@ onBeforeUnmount(offChange);
         <city-minimap v-if="cityMode === 'walk' && !mapOpen" :scene="scene" :layout="layout" :base="mapBase" :tasks="mapTasks" :selected="selectedTask" />
 
         <city-speedometer v-if="PLAY" :scene="scene" @visible="(v: boolean) => (speedoShown = v)" />
-        <city-chat v-if="PLAY" :bottom="hintBase + hintHeight + (hintHeight ? 8 : 0)" :lines="chatLines" :open="chatOpen" @send="sendChat" @close="chatOpen = false" />
+        <city-chat v-if="PLAY" :bottom="chatBottom" :lines="chatLines" :open="chatOpen" @send="sendChat" @close="chatOpen = false" />
         <city-wanted v-if="PLAY" :stars="wanted.stars" :evading="wanted.evading" />
         <city-kill-feed v-if="PLAY" :lines="killLines" />
 
@@ -1682,14 +1674,15 @@ onBeforeUnmount(offChange);
 .crosshair--car {
   top: 30%;
 }
-/* 右下角操作提示（2026-11-17 使用者：像 GTA5，不在畫面中間）：由下往上疊，靠右；不擋點擊（walk-resume 點下去是標籤層收到、鎖定游標） */
+/* 左下小地圖（180px）上方的操作提示（2026-11-17 使用者：右下會跟聊天混在一起）：由下往上疊，靠左；不擋點擊（walk-resume 點下去是標籤層收到、鎖定游標） */
 .hint-stack {
   position: absolute;
   z-index: 2;
-  right: 12px;
+  left: 12px;
+  bottom: 200px;
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: 6px;
   max-width: min(380px, calc(100% - 24px));
   pointer-events: none;

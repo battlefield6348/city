@@ -6091,6 +6091,26 @@ export class CityScene {
     return rayBox({ x: o.x, y: origin.y - SEA_Y, z: o.z }, { x: d.x, y: dir.y, z: d.z }, { minX: -b.w, maxX: b.w, minZ: -b.len, maxZ: b.len }, WARSHIP_TOP)?.dist ?? null;
   }
 
+  /** 射線打到腳下多遠：陸地是 y = 0；落在海上（含淺水）改照海面 SEA_Y 算（2026-11-17：快艇比 y = 0 低，火箭、砲彈原本炸在半空、打不到船）。 */
+  private rayFloor(origin: THREE.Vector3, dir: THREE.Vector3): number | null {
+    const land = rayGround(origin, dir);
+    const s = this.suburbs;
+    if (!s?.beach || dir.y >= 0) return land !== null && land > 0 ? land : null;
+    const k = Math.hypot(dir.x, dir.y, dir.z);
+    const at = (d: number) => ({ x: origin.x + (dir.x / k) * d, z: origin.z + (dir.z / k) * d });
+    if (land !== null && land > 0 && !inSea(s, at(land)) && !inShallow(s, at(land))) return land;
+    const sea = ((SEA_Y - origin.y) / dir.y) * k;
+    return sea > 0 && (inSea(s, at(sea)) || inShallow(s, at(sea))) ? sea : land !== null && land > 0 ? land : null;
+  }
+
+  /** p 在船身裡（自己城裡沒沉的船、別人在開的船）：火箭、砲彈飛進去就在那裡炸（2026-11-17）。 */
+  private inBoat(p: { x: number; y: number; z: number }) {
+    if (p.y < SEA_Y - 0.5) return false;
+    for (const b of this.boats) if (b.wreck === null && !this.peerBoat(b.dock.slot) && b !== this.boating && p.y < SEA_Y + BOAT_TOP[b.kind] && toBoat(p, b.state, BOATS[b.kind].body) <= 0) return true;
+    for (const q of this.peers.values()) if (q.boat && p.y < SEA_Y + BOAT_TOP[q.boat.kind] && toBoat(p, q.shown, BOATS[q.boat.kind].body) <= 0) return true;
+    return false;
+  }
+
   // ---- 防空砲手（2026-11-17）：後甲板紫色光圈按 F；滑鼠看天上、按住左鍵八門舷側小砲一起打（另一舷轉不過來的不打）；
   // 空爆彈經過空中目標 AA_PROX 內就炸、沒經過就在 AA_RANGE 炸，留一團黑煙；只打天上（掉到地面、海面不炸、不傷人）----
 
@@ -6605,7 +6625,7 @@ export class CityScene {
   }
 
   private hintHost: HTMLElement | null = null;
-  /** CityView 右下角放場景自己畫的提示（軍艦狀態列）的地方；要在第一次顯示前給。 */
+  /** CityView 左下小地圖上方放場景自己畫的提示（軍艦狀態列）的地方；要在第一次顯示前給。 */
   setHintHost(el: HTMLElement | null) {
     this.hintHost = el;
   }
@@ -6618,9 +6638,9 @@ export class CityScene {
     if (!this.warshipHud) {
       const d = document.createElement('div');
       d.dataset.testid = 'warship-hud';
-      // 放在 CityView 右下角的提示區（setHintHost；2026-11-17 使用者：提示不要在畫面中間），沒有才退回下方中間
+      // 放在 CityView 左下小地圖上方的提示區（setHintHost；2026-11-17 使用者：提示不要在畫面中間），沒有才退回下方中間
       d.style.cssText = this.hintHost
-        ? 'display:none;padding:8px 14px;background:#101820e8;color:#fff;border:1px solid #ffffff40;border-radius:8px;pointer-events:none;font-size:14px;line-height:1.6;text-align:right;white-space:pre-line'
+        ? 'display:none;padding:8px 14px;background:#101820e8;color:#fff;border:1px solid #ffffff40;border-radius:8px;pointer-events:none;font-size:14px;line-height:1.6;text-align:left;white-space:pre-line'
         : 'display:none;position:absolute;left:50%;bottom:120px;transform:translateX(-50%);padding:8px 16px;background:#101820e8;color:#fff;border:1px solid #ffffff40;border-radius:8px;pointer-events:none;z-index:3;font-size:14px;line-height:1.6;text-align:center;white-space:pre-line';
       (this.hintHost ?? this.container).append(d);
       this.warshipHud = d;
@@ -8267,7 +8287,7 @@ export class CityScene {
     if (kaijuId !== null) consider(kaijuDist, 'metal');
     const seaDist = this.seaLife?.ray(origin,dir,Math.min(range,wall)) ?? null;
     consider(seaDist,'metal');
-    consider(rayGround(origin, dir), 'ground', new THREE.Vector3(0, 1, 0));
+    consider(this.rayFloor(origin, dir), 'ground', new THREE.Vector3(0, 1, 0));
     if (kaijuId !== null && gun !== 'rocket' && hit.dist === kaijuDist) {
       this.hitKaiju(kaijuId, gun);
       this.markHit(kaijuId);
@@ -8411,7 +8431,7 @@ export class CityScene {
       const wall = this.raycaster.intersectObjects(this.layers.filter((l) => l.pickable).map((l) => l.mesh), false)[0];
       this.raycaster.far = Infinity;
       const { origin, direction } = this.raycaster.ray;
-      const ground = rayGround(origin, direction);
+      const ground = this.rayFloor(origin, direction);
       let d = Math.min(wall?.distance ?? Infinity, ground ?? Infinity, HELI_ROCKET_RANGE);
       for (const p of this.peers.values()) if (p.kaiju) d = Math.min(d, rayKaiju(origin, direction, { ...p.shown, y: this.groundAt(p.shown, 0) }) ?? Infinity);
       to = origin.clone().addScaledVector(direction, d);
@@ -8528,9 +8548,9 @@ export class CityScene {
     r.t += step;
     p.addScaledVector(lk.dir, step);
     r.obj.lookAt(p.clone().add(lk.dir));
-    // 鎖怪獸的：碰到身體就炸（身體很大，瞄的是中段，等飛到中心點會先穿進身體裡）
+    // 鎖怪獸的：碰到身體就炸（身體很大，瞄的是中段，等飛到中心點會先穿進身體裡）；飛進船、軍艦的船身也炸
     const kz = lk.key.startsWith('z') ? this.peers.get(Number(lk.key.slice(1))) : undefined;
-    if (kz?.kaiju && kaijuDistance(p, { ...kz.shown, y: this.groundAt(kz.shown, 0) }) < 0.3) {
+    if ((kz?.kaiju && kaijuDistance(p, { ...kz.shown, y: this.groundAt(kz.shown, 0) }) < 0.3) || (!r.ghost && r.t > 1.5 && (this.inWarship(p) || this.inBoat(p)))) {
       const at = p.clone();
       dropModel(this.scene, r.obj);
       if (!r.ghost) this.explode(at);
@@ -8808,8 +8828,8 @@ export class CityScene {
       if (r.t < r.len) {
         if (!r.homing) r.obj.position.lerpVectors(r.from, r.to, r.t / r.len);
         // 飛行途中碰到警用直升機就在那裡爆炸：終點是開火時照準心算的、射線不算直升機，只看終點的話火箭從旁邊飛過去、在遠處落地才炸
-        // 飛進軍艦船身（2026-11-17）：在那裡炸（終點是照準心射線算的、不含軍艦）；剛出手的不算（甲板上開火）
-        if ((nearest && r.obj.position.distanceTo(nearest) < HELI_HIT + BLAST_RADIUS / 2) || (!r.police && !r.ghost && r.t > 1.5 && this.inWarship(r.obj.position))) {
+        // 飛進軍艦、船的船身（2026-11-17）：在那裡炸（終點是照準心射線算的、不一定含船）；剛出手的不算（甲板上開火）
+        if ((nearest && r.obj.position.distanceTo(nearest) < HELI_HIT + BLAST_RADIUS / 2) || (!r.police && !r.ghost && r.t > 1.5 && (this.inWarship(r.obj.position) || this.inBoat(r.obj.position)))) {
           const at = r.obj.position.clone();
           dropModel(this.scene, r.obj);
           this.explode(at);
@@ -14856,7 +14876,7 @@ export class CityScene {
 
   // 鎖定目標背後是哪個玩家（連線編號）：走路的人、開車的人、開基地戰鬥機的人、開軍隊戰鬥機的人；不是玩家（車流、居民、警察、電腦開的）是 null
   private lockOwner(key: string): number | null {
-    if (/^[pdbz]/.test(key)) {
+    if (/^[pdbzv]/.test(key)) {
       const id = Number(key.slice(1));
       return id >= 0 ? id : null; // 電腦怪獸（S129，負編號）沒有人收警告
     }
@@ -14894,6 +14914,14 @@ export class CityScene {
         const at = { x: p.shown.x, y: this.groundAt(p.shown, 0) + KAIJU_HEIGHT * 0.55, z: p.shown.z };
         list.push({ key: `z${id}`, at, kind: 'air', ground: this.pixelHeight(at, at.y) });
       }
+      // 船與軍艦（2026-11-17 使用者：戰鬥機要鎖得到）：自己城裡的船 `s第幾艘`、別人在開的 `v連線編號`、軍艦 `w`；瞄船身半高
+      const boat = (key: string, p: Point, top: number) => {
+        const at = { x: p.x, y: SEA_Y + top / 2, z: p.z };
+        list.push({ key, at, kind: 'car', ground: this.pixelHeight(at, SEA_Y) });
+      };
+      this.boats.forEach((b, i) => b.wreck === null && b !== this.boating && !this.peerBoat(b.dock.slot) && boat(`s${i}`, b.state, BOAT_TOP[b.kind]));
+      for (const [id, p] of this.peers) if (p.boat) boat(`v${id}`, p.shown, BOAT_TOP[p.boat.kind]);
+      if (this.warship && this.warship.sunk === null) boat('w', this.warship, WARSHIP_TOP * 0.6);
       return list;
     }
     const list: AimTarget[] = [];
