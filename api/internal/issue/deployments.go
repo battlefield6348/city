@@ -53,6 +53,7 @@ type deployedIssue struct {
 	Key            string     `json:"key"`
 	Summary        string     `json:"summary"`
 	Type           Type       `json:"type"`
+	Status         Status     `json:"status"`
 	AssigneeID     *int64     `json:"assignee_id"`
 	EnvironmentIDs []int64    `json:"environment_ids"`
 	DeployedAt     deployedAt `json:"deployed_at" gorm:"-"`
@@ -160,8 +161,8 @@ func putDeployments(db *gorm.DB) gin.HandlerFunc {
 			if err != nil {
 				return err
 			}
-			if !i.Type.StoryLevel() || i.Status != "done" {
-				return badRequest("只有已完成的 Story、Task、Bug、Feature 可以選擇部署環境（Sub-task 不另外選擇）")
+			if !i.Type.StoryLevel() {
+				return badRequest("只有 Story、Task、Bug、Feature 可以選擇部署環境（Sub-task 不另外選擇）")
 			}
 			epic, err := deploymentEpic(tx, i)
 			if err != nil {
@@ -375,7 +376,7 @@ func deploymentTracking(db *gorm.DB) gin.HandlerFunc {
 			if err := tx.Where("epic_id = ?", epic.ID).Order("id").Find(&envs).Error; err != nil {
 				return err
 			}
-			if err := tx.Table("issues i").Select("i.id, i.number, i.summary, i.type, i.assignee_id, i.deployment_not_required").Where("i.deleted_at IS NULL AND i.status = 'done' AND i.parent_id = ? AND i.type IN ?", epic.ID, []string{"story", "task", "bug", "feature"}).Order("i.number").Scan(&items).Error; err != nil {
+			if err := tx.Table("issues i").Select("i.id, i.number, i.summary, i.type, i.status, i.assignee_id, i.deployment_not_required").Where("i.deleted_at IS NULL AND i.parent_id = ? AND i.type IN ?", epic.ID, []string{"story", "task", "bug", "feature"}).Order("i.number").Scan(&items).Error; err != nil {
 				return err
 			}
 			ids := []int64{}
@@ -453,11 +454,11 @@ func allDeploymentTracking(db *gorm.DB) gin.HandlerFunc {
 				}
 			}
 			var items []deployedIssue
-			if err := tx.Table("issues i").Select("i.id, i.number, i.summary, i.type, i.assignee_id, i.deployment_not_required, i.parent_id").Joins("JOIN issues p ON p.id = i.parent_id AND p.type = 'epic' AND p.deleted_at IS NULL").Where("i.deleted_at IS NULL AND i.status = 'done' AND i.type IN ?", []string{"story", "task", "bug", "feature"}).Order("i.number").Scan(&items).Error; err != nil {
+			if err := tx.Table("issues i").Select("i.id, i.number, i.summary, i.type, i.status, i.assignee_id, i.deployment_not_required, i.parent_id").Joins("JOIN issues p ON p.id = i.parent_id AND p.type = 'epic' AND p.deleted_at IS NULL").Where("i.deleted_at IS NULL AND i.type IN ?", []string{"story", "task", "bug", "feature"}).Order("i.number").Scan(&items).Error; err != nil {
 				return err
 			}
 			var selections []IssueDeployment
-			if err := tx.Table("issue_deployments d").Select("d.issue_id, d.environment_id, d.created_at").Joins("JOIN issues i ON i.id = d.issue_id").Joins("JOIN deployment_environments e ON e.id = d.environment_id AND e.epic_id = i.parent_id").Where("i.deleted_at IS NULL AND i.status = 'done'").Order("d.environment_id").Scan(&selections).Error; err != nil {
+			if err := tx.Table("issue_deployments d").Select("d.issue_id, d.environment_id, d.created_at").Joins("JOIN issues i ON i.id = d.issue_id").Joins("JOIN deployment_environments e ON e.id = d.environment_id AND e.epic_id = i.parent_id").Where("i.deleted_at IS NULL").Order("d.environment_id").Scan(&selections).Error; err != nil {
 				return err
 			}
 			byIssue := map[int64][]int64{}
@@ -493,7 +494,7 @@ func allDeploymentTracking(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
-// batchDeployments 一次改同一個專案多張已完成父工單的部署環境（S121）：
+// batchDeployments 一次改同一個專案多張父工單（S153 起不限狀態）的部署環境（S121）：
 // add 加上、remove 拿掉（其他已選的保留）；not_required true 改成不需部署並清掉環境，false 只取消不需部署。
 func batchDeployments(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -558,8 +559,8 @@ func batchDeployments(db *gorm.DB) gin.HandlerFunc {
 					continue
 				}
 				seen[i.ID] = true
-				if !i.Type.StoryLevel() || i.Status != "done" {
-					return badRequest("%s 不是已完成的 Story、Task、Bug、Feature", key)
+				if !i.Type.StoryLevel() {
+					return badRequest("%s 不是 Story、Task、Bug、Feature", key)
 				}
 				e, err := deploymentEpic(tx, i)
 				if err != nil {

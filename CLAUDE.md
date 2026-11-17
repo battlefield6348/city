@@ -4,6 +4,7 @@
 
 ## 目前開發
 
+- S153 已完成：部署追蹤改列所有狀態的父工單（補登舊單用），加狀態欄與狀態篩選、未完成也能勾環境，預設依「還差幾個環境沒記錄」多的排前面；細節見 `docs/designs/2026-11-09-deployment-tracking.md` S153、`web/src/deployments/CLAUDE.md`。
 - S152 已完成：管理員可建「績效評核專用」API token，AI 用它讀評核與附件、`PATCH /api/reviews/admin/:userId/:year/notes` 填主管準備、面談紀錄、目標、主管意見；評分等級與狀態轉換仍只能網頁；這種 token 只能用在 `/api/reviews/admin`（`auth.Middleware` 統一擋）；細節見 `docs/api.md`「績效」、`api/internal/review/CLAUDE.md`。
 - S151 已完成：我的績效「等級定義」預設展開；「一、工作績效」與「三、困難、自評與發展方向」各一個附件區（圖片或檔案），本人與評核的管理員看得到、主管開始評核後鎖住；細節見 `docs/designs/2026-11-16-performance-review.md` S151、`api/internal/review/CLAUDE.md`。
 - S150 已完成：績效改成考核表（工作績效條列、逐列自評與主管意見，退回時清掉逐列主管評核）。S148～S149 已完成（成員「我的績效」自評、管理員「績效評核」）：績效自評（成員寫年度自評與 OEMI 自評）與管理員評核（主管準備、面談紀錄、目標、OEMI 主管評分、確認）；設計、狀態規則與小任務見 `docs/designs/2026-11-16-performance-review.md`，進度登記在主設計文件進度表。

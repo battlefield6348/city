@@ -85,7 +85,6 @@ func TestDeploymentBatch(t *testing.T) {
 	batch(token, map[string]any{"keys": []string{}, "add": []int64{test}}, 400)
 	batch(token, map[string]any{"keys": keys, "add": []int64{foreign}}, 400)
 	batch(token, map[string]any{"keys": []string{a.Key, elsewhere.Key}, "add": []int64{test}}, 400)
-	batch(token, map[string]any{"keys": []string{a.Key, todo.Key}, "add": []int64{test}}, 400)
 	batch(token, map[string]any{"keys": []string{a.Key, "IINI-99999"}, "add": []int64{test}}, 404)
 	batch(viewer, map[string]any{"keys": keys, "add": []int64{test}}, 403)
 	// 失敗的那批整個不生效
@@ -97,4 +96,6 @@ func TestDeploymentBatch(t *testing.T) {
 	if len(st.IDs) != 0 {
 		t.Fatalf("rolled back: %+v", st)
 	}
+	// S153：未完成的工單也能批次補登
+	batch(token, map[string]any{"keys": []string{todo.Key}, "add": []int64{test}}, 200)
 }

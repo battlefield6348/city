@@ -2,9 +2,10 @@
 import { computed, h, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { NButton, NCheckbox, NDrawer, NDrawerContent, NDropdown, NEmpty, NInput, NPagination, NRadioButton, NRadioGroup, NSelect, NSpin, NTooltip, useMessage, type SelectOption } from 'naive-ui';
-import { compareDeployments, validDeploymentSort } from '@/deployments/sort';
+import { compareDeployments, defaultDeploymentOrder, validDeploymentSort } from '@/deployments/sort';
 import EpicFilterSelect from '@/issues/EpicFilterSelect.vue';
 import IssueTypeTag from '@/issues/IssueTypeTag.vue';
+import StatusTag from '@/issues/StatusTag.vue';
 import PersonLabel from '@/issues/PersonLabel.vue';
 import { usePeopleStore } from '@/stores/people';
 import SortHeader from '@/components/SortHeader.vue';
@@ -15,7 +16,7 @@ import FilterBar from '@/components/FilterBar.vue';
 import ViewOptions from '@/components/ViewOptions.vue';
 import DeploymentEnvironments from '@/deployments/DeploymentEnvironments.vue';
 import { api } from '@/api/client';
-import { TYPE_LABELS, type IssueSummary, type IssueType } from '@/api/issues';
+import { STATUS_LABELS, TYPE_LABELS, type IssueStatus, type IssueSummary, type IssueType } from '@/api/issues';
 import { usePersonLabel } from '@/issues/usePersonLabel';
 import type { DeployedIssue, DeploymentState, DeploymentTracking, DeploymentGroup } from '@/api/deployments';
 import { useAuthStore } from '@/stores/auth';
@@ -59,13 +60,14 @@ function sortBy(field: string) {
   else { prefs.field = field; prefs.descending = false; }
 }
 const query = ref('');
-const filters = reactive({ types: [] as IssueType[], assignees: [] as (number | string)[], environments: [] as (number | string)[] });
+const filters = reactive({ types: [] as IssueType[], statuses: [] as IssueStatus[], assignees: [] as (number | string)[], environments: [] as (number | string)[] });
 const typeOptions = (['story', 'task', 'bug', 'feature'] as IssueType[]).map(type => ({ label: TYPE_LABELS[type], value: type }));
-const hasFilters = computed(() => !!query.value || !!filters.types.length || !!filters.assignees.length || !!filters.environments.length);
+const statusOptions = (Object.keys(STATUS_LABELS) as IssueStatus[]).map(status => ({ label: STATUS_LABELS[status], value: status }));
+const hasFilters = computed(() => !!query.value || !!filters.types.length || !!filters.statuses.length || !!filters.assignees.length || !!filters.environments.length);
 function toggleAssignee(value: 'me' | 'none') {
   filters.assignees = filters.assignees.includes(value) ? filters.assignees.filter(id => id !== value) : [...filters.assignees, value];
 }
-function clearFilters() { query.value = ''; filters.types = []; filters.assignees = []; filters.environments = []; }
+function clearFilters() { query.value = ''; filters.types = []; filters.statuses = []; filters.assignees = []; filters.environments = []; }
 
 const manage = ref(false);
 const loading = ref(false);
@@ -81,15 +83,19 @@ let seq = 0;
 let projectSeq = 0;
 let disposed = false;
 let pending = false;
+function environmentTotal(issue: DeployedIssue) {
+  return selected.value ? data.value.environments.length : allGroups.value.find(g => g.key === issue.epic_key)?.environments.length ?? 0;
+}
 const matches = computed(() => {
   const q = query.value.trim().toLocaleLowerCase();
   return data.value.issues.filter(i =>
     (!q || `${i.key} ${i.summary}`.toLocaleLowerCase().includes(q)) &&
     (!filters.types.length || filters.types.includes(i.type)) &&
+    (!filters.statuses.length || filters.statuses.includes(i.status)) &&
     (!filters.assignees.length || filters.assignees.some(value => value === 'me' ? i.assignee_id === auth.user?.id : value === (i.assignee_id ?? 'none'))) &&
     (!filters.environments.length || filters.environments.some(id => id === 'none' ? !i.not_required && !i.environment_ids.length : id === 'not-required' ? !!i.not_required : i.environment_ids.includes(Number(id))))
   ).sort((a, b) => {
-    if (!prefs.field) return 0;
+    if (!prefs.field) return defaultDeploymentOrder(a, b, environmentTotal);
     const result = compareDeployments(a, b, prefs.field, people.nameOf);
     return prefs.descending ? -result : result;
   });
@@ -149,7 +155,7 @@ watch(selected, key => {
   void router.replace({ query: { ...route.query, epic: key || undefined } });
   void load();
 });
-watch(() => [query.value, mode.value, prefs.field, prefs.descending, ...filters.types, ...filters.assignees, ...filters.environments], () => { page.value = 1; for (const key of Object.keys(groupPages)) groupPages[key] = 1; });
+watch(() => [query.value, mode.value, prefs.field, prefs.descending, ...filters.types, ...filters.statuses, ...filters.assignees, ...filters.environments], () => { page.value = 1; for (const key of Object.keys(groupPages)) groupPages[key] = 1; });
 onMounted(() => { void loadProjects(); void load(); void people.ensure().catch(e => message.error((e as Error).message)); });
 async function save(issue: DeployedIssue, ids: number[]) {
   if (!auth.canEdit || saving.has(issue.key) || batching.value) return;
@@ -188,7 +194,7 @@ function pageState(rows: DeployedIssue[]) {
 }
 function pickPage(rows: DeployedIssue[], on: boolean) { for (const r of rows) togglePick(r.key, on); }
 function clearPicks(epic: string) { for (const r of data.value.issues) if (epicOf(r) === epic) picked.delete(r.key); }
-// 資料重抓後，不在已完成清單裡的勾選拿掉
+// 資料重抓後，不在清單裡的勾選拿掉
 watch(() => data.value.issues, rows => { const keys = new Set(rows.map(r => r.key)); for (const k of [...picked]) if (!keys.has(k)) picked.delete(k); });
 watch(selected, () => picked.clear());
 function batchOptions(environments: { id: number; name: string }[]) {
@@ -232,12 +238,14 @@ const columns = computed<WorkColumn[]>(() => mode.value === 'list' ? [
   ...(canPick.value ? [{ key: 'pick', title: '勾選', width: '28px' }] : []),
   { key: 'key', title: '單號', width: '90px' },
   { key: 'type', title: '類型', width: '74px' },
+  { key: 'status', title: '狀態', width: 'var(--iini-col-status)' },
   { key: 'summary', title: '標題', width: 'minmax(240px, 1fr)' },
   { key: 'assignee', title: '負責人', width: '160px' },
   { key: 'environments', title: '部署環境', width: '480px' }
 ] : [
   { key: 'key', title: '單號', width: '90px', fixed: true },
   { key: 'type', title: '類型', width: '74px' },
+  { key: 'status', title: '狀態', width: 'var(--iini-col-status)' },
   { key: 'summary', title: '標題', width: '240px' },
   { key: 'assignee', title: '負責人', width: '160px' },
   ...data.value.environments.map(env => ({ key: String(env.id), title: env.name, width: 'minmax(160px, 1fr)', align: 'center' as const })),
@@ -258,7 +266,7 @@ const environmentOptions = computed(() => data.value.environments.map(e => ({ la
 // 環境對照表用加入時間取代勾勾；舊紀錄沒時間才顯示勾勾
 function deployedTime(issue: DeployedIssue, key: string) { const t = issue.deployed_at?.[Number(key)]; return t ? new Date(t).toLocaleString('zh-TW', { hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''; }
 function environmentURL(key: string) { return data.value.environments.find(e => String(e.id) === key)?.url; }
-const scrollWidth = computed(() => mode.value === 'list' ? 920 + (canPick.value ? 36 : 0) : 594 + Math.max(1, data.value.environments.length) * 180);
+const scrollWidth = computed(() => mode.value === 'list' ? 1028 + (canPick.value ? 36 : 0) : 702 + Math.max(1, data.value.environments.length) * 180);
 function environmentsChanged() { void loadProjects(); void load(); }
 const off = onDataChange(() => { void loadProjects(); void load(); }, ['issues']);
 onBeforeUnmount(() => { disposed = true; seq++; projectSeq++; off(); });
@@ -266,7 +274,7 @@ onBeforeUnmount(() => { disposed = true; seq++; projectSeq++; off(); });
 <template>
   <div class="deployment-page" data-tour="deployments">
     <page-heading title="部署追蹤">
-      <span v-if="!needsProject">共 {{ data.issues.length }} 張已完成工單<span v-if="!selected">，依專案分區</span></span><span v-else>先選擇專案，再查看環境對照表。</span>
+      <span v-if="!needsProject">共 {{ data.issues.length }} 張工單<span v-if="!selected">，依專案分區</span></span><span v-else>先選擇專案，再查看環境對照表。</span>
       <template #actions>
         <n-tooltip :disabled="!!selected" trigger="hover">
           <template #trigger><span tabindex="0" :aria-label="!selected ? '請先選擇專案，再管理部署環境' : undefined"><n-button type="primary" :disabled="!selected || saving.size > 0" @click="manage = true">{{ auth.canEdit ? '管理部署環境' : '查看部署環境' }}</n-button></span></template>
@@ -276,9 +284,10 @@ onBeforeUnmount(() => { disposed = true; seq++; projectSeq++; off(); });
     </page-heading>
     <filter-bar>
       <template #fields>
-        <n-input v-model:value="query" :disabled="needsProject" clearable placeholder="搜尋單號或標題" :input-props="{ 'aria-label': '搜尋已完成工單' }" class="filter-search" />
+        <n-input v-model:value="query" :disabled="needsProject" clearable placeholder="搜尋單號或標題" :input-props="{ 'aria-label': '搜尋部署追蹤工單' }" class="filter-search" />
         <epic-filter-select v-model:selected="selected" :epics="projects" single :render-label="renderProjectLabel" :loading="projectsLoading" :disabled="saving.size > 0 || batching" aria-label="部署追蹤專案" class="filter-select deployment-project" />
         <n-select v-model:value="filters.types" :options="typeOptions" :disabled="needsProject" class="filter-select" multiple clearable placeholder="類型（可多選）" aria-label="部署追蹤篩選類型" />
+        <n-select v-model:value="filters.statuses" :options="statusOptions" :disabled="needsProject" class="filter-select" multiple clearable placeholder="狀態（可多選）" aria-label="部署追蹤篩選狀態" />
         <n-select v-model:value="filters.assignees" :options="assigneeOptions" :render-label="renderPersonLabel" :render-tag="renderPersonTag" :disabled="needsProject" class="filter-select filter-select--wide" multiple clearable filterable placeholder="負責人（可多選）" aria-label="部署追蹤篩選負責人" />
         <n-select v-model:value="filters.environments" :options="[{ label: '尚未選擇', value: 'none' }, { label: '不需部署', value: 'not-required' }, ...environmentOptions]" :disabled="needsProject" class="filter-select filter-select--wide" multiple clearable placeholder="部署環境（可多選）" aria-label="部署追蹤篩選環境" />
       </template>
@@ -294,7 +303,7 @@ onBeforeUnmount(() => { disposed = true; seq++; projectSeq++; off(); });
       <div v-if="selected" class="deployment-table-tools"><span class="deployment-muted">{{ matches.length }} 張 · {{ data.environments.length }} 個部署環境<template v-if="pageCount > 1"> · 共 {{ pageCount }} 頁</template></span><n-pagination v-if="pageCount > 1" :page="Math.min(page, pageCount)" :page-count="pageCount" size="small" @update:page="value => page = value" /></div>
       <p v-if="error" role="alert">{{ error }} <n-button size="small" @click="load">重試</n-button></p>
       <n-spin v-else-if="loading && !sections.length" class="deployment-empty" aria-label="讀取部署紀錄中" />
-      <n-empty v-else-if="!sections.length" :description="hasFilters ? '沒有符合的已完成工單。' : '目前沒有已完成工單。'" class="deployment-empty" />
+      <n-empty v-else-if="!sections.length" :description="hasFilters ? '沒有符合的工單。' : '目前沒有工單。'" class="deployment-empty" />
       <template v-for="section in (error ? [] : sections)" :key="section.key">
         <div v-if="!selected" class="deployment-group-heading">
           <button type="button" :aria-expanded="!collapsed.has(section.key)" @click="toggleGroup(section.key)"><span aria-hidden="true">{{ collapsed.has(section.key) ? '▸' : '▾' }}</span> {{ section.summary }} <span class="deployment-issue-key">{{ section.key }}</span></button>
@@ -305,12 +314,13 @@ onBeforeUnmount(() => { disposed = true; seq++; projectSeq++; off(); });
         <n-dropdown trigger="click" :options="batchOptions(section.environments)" @select="(key: string) => runBatch(section.key, key)"><n-button size="small" type="primary" :disabled="saving.size > 0 || batching">批次改環境</n-button></n-dropdown>
         <n-button size="small" quaternary :disabled="batching" @click="clearPicks(section.key)">取消勾選</n-button>
       </div>
-      <work-table v-show="selected || !collapsed.has(section.key)" :columns="columns" :rows="section.issues" :loading="loading" :min-width="scrollWidth" :empty="hasFilters ? '沒有符合的已完成工單。' : '這個專案還沒有已完成工單。'" data-testid="deployment-table">
-        <template #header="{ column }"><n-checkbox v-if="column.key === 'pick'" v-bind="pageState(section.issues)" :disabled="batching || !section.issues.length" aria-label="勾選這一頁的工單" @update:checked="(on: boolean) => pickPage(section.issues, on)" /><sort-header v-else-if="['key', 'summary', 'type', 'assignee'].includes(column.key)" :label="column.title" :field="column.key" :active="prefs.field" :descending="prefs.descending" @sort="sortBy" /><span v-else>{{ column.title }}</span><a v-if="environmentURL(column.key)" :href="environmentURL(column.key)" :title="environmentURL(column.key)" target="_blank" rel="noopener noreferrer" class="deployment-environment-url"><span class="deployment-url-text">{{ environmentURL(column.key) }}</span><span aria-hidden="true">↗</span></a></template>
+      <work-table v-show="selected || !collapsed.has(section.key)" :columns="columns" :rows="section.issues" :loading="loading" :min-width="scrollWidth" :empty="hasFilters ? '沒有符合的工單。' : '這個專案還沒有工單。'" data-testid="deployment-table">
+        <template #header="{ column }"><n-checkbox v-if="column.key === 'pick'" v-bind="pageState(section.issues)" :disabled="batching || !section.issues.length" aria-label="勾選這一頁的工單" @update:checked="(on: boolean) => pickPage(section.issues, on)" /><sort-header v-else-if="['key', 'summary', 'type', 'status', 'assignee'].includes(column.key)" :label="column.title" :field="column.key" :active="prefs.field" :descending="prefs.descending" @sort="sortBy" /><span v-else>{{ column.title }}</span><a v-if="environmentURL(column.key)" :href="environmentURL(column.key)" :title="environmentURL(column.key)" target="_blank" rel="noopener noreferrer" class="deployment-environment-url"><span class="deployment-url-text">{{ environmentURL(column.key) }}</span><span aria-hidden="true">↗</span></a></template>
         <template #cell="{ column, row }">
           <n-checkbox v-if="column.key === 'pick'" :checked="picked.has(row.key)" :disabled="batching" :aria-label="`勾選 ${row.key}`" @update:checked="(on: boolean) => togglePick(row.key, on)" />
           <router-link v-else-if="column.key === 'key'" :to="{ name: 'issue', params: { key: row.key } }" class="deployment-issue-key">{{ row.key }}</router-link>
           <issue-type-tag v-else-if="column.key === 'type'" :type="row.type" />
+          <status-tag v-else-if="column.key === 'status'" :status="row.status" />
           <person-label v-else-if="column.key === 'assignee'" :person-id="row.assignee_id ?? null" />
           <router-link v-else-if="column.key === 'summary'" :to="{ name: 'issue', params: { key: row.key } }" class="deployment-issue-summary" :title="row.summary">{{ row.summary }}</router-link>
           <issue-multi-select-menu v-else-if="column.key === 'environments'" :value="row.environment_ids" allow-not-required :not-required="row.not_required" :options="optionsFor(row)" :times="row.deployed_at ?? {}" :saving="saving.has(row.key) || (batching && picked.has(row.key))" :editable="auth.canEdit && !batching" :label="`${row.key} 部署環境`" @change="(ids) => save(row, ids)" />

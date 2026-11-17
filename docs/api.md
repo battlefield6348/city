@@ -72,7 +72,7 @@ curl -s -X POST "$IINI_URL/api/issues" -H "Authorization: Bearer $IINI_TOKEN" -H
 
 改了的資料會即時出現在其他人的畫面上。
 
-## 部署環境與已完成功能追蹤
+## 部署環境與功能追蹤
 
 環境屬於 Epic（專案）；名稱必填（1～80 字，同專案不可重名），網址選填。網址省略協定時補 `https://`，僅接受 HTTP／HTTPS，不接受含帳密的網址。每個專案最多 100 個環境。
 
@@ -84,9 +84,9 @@ curl -s -X POST "$IINI_URL/api/issues" -H "Authorization: Bearer $IINI_TOKEN" -H
 | `DELETE /api/issues/:epic/environments/:id` | 刪除未使用環境；已有工單紀錄時回 400，避免破壞追蹤資料 |
 | `GET /api/issues/:key/deployments` | 讀取工單的 `{epic_key,environments,environment_ids,not_required}`；未歸專案時 `epic_key` 為 null |
 | `PUT /api/issues/:key/deployments` | 取代工單所選環境，body：`{"environment_ids":[1,2]}`；空陣列清除 |
-| `GET /api/issues/:epic/deployment-tracking` | 回傳 `{environments,issues}`，只列該專案下已完成的 Story／Task／Bug／Feature；每筆工單有 `key,summary,type,assignee_id,environment_ids,not_required` |
+| `GET /api/issues/:epic/deployment-tracking` | 回傳 `{environments,issues}`，列該專案下所有狀態的 Story／Task／Bug／Feature（S153 起不限已完成）；每筆工單有 `key,summary,type,status,assignee_id,environment_ids,not_required` |
 
-所有 GET 允許檢視者；寫入需有編輯權限，唯讀 API token 不可寫入。選環境只記錄部署結果，不執行部署。只有已完成的父工單可更新，Sub-task 不另外選擇、不列為獨立部署紀錄；環境 ID 必須屬於工單目前的專案。重新開啟工單會保留已選紀錄，但不列入已完成追蹤；將父工單改到別的專案時，會清除原專案的部署勾選。
+所有 GET 允許檢視者；寫入需有編輯權限，唯讀 API token 不可寫入。選環境只記錄部署結果，不執行部署。父工單不論狀態都可更新（S153 起，方便補登舊單），Sub-task 不另外選擇、不列為獨立部署紀錄；環境 ID 必須屬於工單目前的專案。重新開啟工單會保留已選紀錄並照新狀態繼續列出；將父工單改到別的專案時，會清除原專案的部署勾選。
 
 `GET /api/issues?type=epic` 的每筆 Epic 另帶 `deployment_environment_count`（含 0），供專案選單顯示已設定環境數量。
 
@@ -94,7 +94,7 @@ curl -s -X POST "$IINI_URL/api/issues" -H "Authorization: Bearer $IINI_TOKEN" -H
 
 部署紀錄補充：PUT deployments 可傳 `not_required: true` 搭配空 `environment_ids` 標示不需部署；不得同時指定環境。GET deployments 與 deployment-tracking 工單回傳 `not_required`。選取環境或送出 false 會取消不需部署。
 
-`GET /api/issues/deployment-tracking`：讀取所有未刪除 Epic 的部署總覽分區，回傳 `{key, summary, environments, issues}[]`；僅含各專案已完成的父工單，檢視者可讀，需登入。
+`GET /api/issues/deployment-tracking`：讀取所有未刪除 Epic 的部署總覽分區，回傳 `{key, summary, environments, issues}[]`；含各專案所有狀態的父工單（每筆帶 `status`），檢視者可讀，需登入。
 
 `POST /api/issues/deployments/batch`（S121）：一次改多張工單的部署紀錄，body：`{"keys":["IINI-2","IINI-7"],"add":[1],"remove":[2],"not_required":true|false}`。
 
