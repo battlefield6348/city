@@ -50,7 +50,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { BREATH_BOOM, BREATH_MIN, BREATH_RANGE, BREATH_TICK, stepEnergy, KAIJU_DEATH, KAIJU_HP, KAIJU_REGEN, KAIJU_REGEN_DELAY, kaijuDamage, kaijuDistance, rayKaiju, KAIJU_CAM, KAIJU_HEIGHT, KAIJU_RUN, KAIJU_SECONDS, KAIJU_WALK, KONAMI, KONAMI_REVERSE, kaijuLeft, konami, NPC_KAIJU_FOCUS, NPC_KAIJU_NAME, NPC_KAIJU_REACH, npcKaijuId, npcKaijuOwner, pickPrey } from './kaiju';
+import { BREATH_BOOM, KAIJU_BODY, BREATH_MIN, BREATH_RANGE, BREATH_TICK, stepEnergy, KAIJU_DEATH, KAIJU_HP, KAIJU_REGEN, KAIJU_REGEN_DELAY, kaijuDamage, kaijuDistance, rayKaiju, KAIJU_CAM, KAIJU_HEIGHT, KAIJU_RUN, KAIJU_SECONDS, KAIJU_WALK, KONAMI, KONAMI_REVERSE, kaijuLeft, konami, NPC_KAIJU_FOCUS, NPC_KAIJU_NAME, NPC_KAIJU_REACH, npcKaijuId, npcKaijuOwner, pickPrey } from './kaiju';
 import { fuse, isLocked, LOCK_RANGE, LOCK_SECONDS, MISSILE_BOOST, MISSILE_HIT, MISSILE_RANGE, MISSILE_SPEED, NO_LOCK, pickTarget, packLockWarn, steer, stepLock, type Lock, type LockWarn, type LockWire } from './lockOn';
 import { PuffCloud } from './puffs';
 import { beamHits, blastUnits, DRIVABLE, driveUnit, packArmy, parseArmy, spawnArmy, stepArmy, type Army, type ArmyWire, type UnitKind, type UnitView } from './army';
@@ -1061,6 +1061,7 @@ const TANK_LENGTH = 2.6; // 坦克全長含砲管（約 10 公尺）
 // 戰鬥機的起落架（模型是收輪的飛行姿態）：鼻輪與兩個主輪，機頭 +z、原點在機身中心
 const JET_GEAR = [[0, 0.5], [0.13, -0.12], [-0.13, -0.12]] as const;
 const jetObject = (kit: KitMesh[]) => withGear(partsObject(kit), JET_GEAR, 0.08, 0.03);
+const SEA_BLOB_LIFT = 0.15; // 海上的圓影抬多高（湧浪約 ±0.17，平均在 WATER_Y；太低整片被浪蓋住）
 const HELI_BLOB_LEN = 2.3; // 直升機圓影的長（模型全長，heliModel 的 HELI_LENGTH）
 const BLOB_MAX_LIFT = 60; // 離地超過這麼高，影子照這個高度偏（太陽低時才不會偏到幾百公尺外）
 const JET_LENGTH = 1.8; // 戰鬥機全長：旁邊小飛機（2.4）像大型私人飛機（Gulfstream 約 30 公尺），F-16 約 15 公尺；三角翼又寬又深色，看起來比數字大，4.5、3、2.2 使用者都覺得比私人飛機大
@@ -14777,19 +14778,25 @@ export class CityScene {
     for (const c of this.police.cops) if (c.state !== 'aboard' && c.state !== 'down') person(c, this.groundAt(c, 0));
     for (const n of this.npcs.values()) person(n, this.groundAt(n, 0));
     // 離地的載具（直升機、飛機、列車、纜車）：照太陽方向投到下面的地面或屋頂，越高偏越遠（大陰影圖重算時它們被關掉投影）
+    // 海上投在海面（地面是海床）；浪會起伏，抬到 SEA_BLOB_LIFT，浪峰蓋過一點就當影子落在浪上
+    const sub = this.suburbs;
+    const floorAt = (x: number, z: number, y: number) => {
+      const f = this.heliFloor({ x, z, y });
+      return sub?.beach && inSea(sub, { x, z }) ? Math.max(f, WATER_Y + SEA_BLOB_LIFT) : f;
+    };
     const lifted = (o: THREE.Object3D | null | undefined, w: number, l: number) => {
       if (!o) return;
       for (let p: THREE.Object3D | null = o; p; p = p.parent) if (!p.visible) return;
       const at = o.getWorldPosition(this.blobAt);
-      const floor = this.heliFloor({ x: at.x, z: at.z, y: at.y });
-      const h = Math.min(at.y - floor, BLOB_MAX_LIFT);
-      if (h < -0.1) return; // 地下（機場站的列車）
+      const sea = !!sub?.beach && inSea(sub, at);
+      if (!sea && at.y - this.heliFloor({ x: at.x, z: at.z, y: at.y }) < -0.1) return; // 地下（機場站的列車）；海上不看（船的原點在海面下、停在棧板旁地面會算成棧板）
+      const h = Math.min(at.y - floorAt(at.x, at.z, at.y), BLOB_MAX_LIFT);
       const s = this.sunBase;
       const k = Math.max(h, 0) / Math.max(s.y, 1);
       const x = at.x - s.x * k;
       const z = at.z - s.z * k;
       const dir = o.getWorldDirection(this.blobDir);
-      list.push({ x, y: this.heliFloor({ x, z, y: at.y }), z, heading: Math.atan2(dir.x, dir.z), w, l });
+      list.push({ x, y: floorAt(x, z, at.y), z, heading: Math.atan2(dir.x, dir.z), w, l });
     };
     const heli = (o?: THREE.Object3D | null) => lifted(o, 0.9, HELI_BLOB_LEN);
     const plane = (o?: THREE.Object3D | null) => lifted(o, 2.6, 2.3);
@@ -14804,6 +14811,17 @@ export class CityScene {
     }
     for (const t of [...this.trains, ...this.branchTrains]) for (const c of t) lifted(c.g, TRAIN_WALL * 2, TRAIN_CAR);
     for (let i = 0, c; (c = this.gondolaModel?.cabin(i)); i++) lifted(c, CABIN.halfW * 2, CABIN.halfL * 2);
+    // 船（2026-11-17 使用者：會動的全部改圓影）：自己城裡的、別人開的、軍艦、海軍；海怪 SeaLife 自己有海面影子
+    const boat = (o: THREE.Object3D | null | undefined, kind: BoatKind) => lifted(o, BOATS[kind].body.w * 2, BOATS[kind].body.len * 2);
+    for (const b of this.boats) if (b.wreck === null) boat(b.view.obj, b.kind);
+    for (const p of this.peers.values()) if (p.boat) boat(p.boat.obj, p.boat.kind);
+    const w = this.warship, ship = this.portView?.ship;
+    if (w && w.sunk === null && ship?.visible) list.push({ x: w.x, y: WATER_Y + SEA_BLOB_LIFT, z: w.z, heading: w.heading, w: WARSHIP.body.w * 2, l: WARSHIP.body.len * 2 });
+    for (const n of this.seaLife?.navyRoots() ?? []) lifted(n.root, n.air ? 1.2 : 1.4, n.air ? 4 : 4.5);
+    // 變身的怪獸（自己的、別人的、召喚的）
+    const kaiju = (o?: THREE.Object3D | null) => lifted(o, KAIJU_BODY.halfW * 2, KAIJU_BODY.back + KAIJU_BODY.front);
+    kaiju(this.kaiju?.rig.root);
+    for (const p of this.peers.values()) kaiju(p.kaiju?.root);
     this.blobs.set(list, this.nightShown);
   }
 

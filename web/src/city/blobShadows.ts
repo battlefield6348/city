@@ -35,7 +35,7 @@ export class BlobShadows {
     this.mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), this.mat, MAX);
     this.mesh.count = 0;
     this.mesh.frustumCulled = false; // 位置每格換，包圍球只算第一次
-    this.mesh.renderOrder = 1;
+    this.mesh.renderOrder = 2; // 海面（beachModel，半透明 renderOrder 1）之後畫，不然海上的船影被海蓋掉
   }
   /** 這格要畫的圓影；night 0～1（夜裡月光弱、影子淡）。 */
   set(list: Blob[], night: number) {

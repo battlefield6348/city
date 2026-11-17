@@ -45,6 +45,8 @@ export class SeaLife {
   private modelKind:SeaMonsterKind|null=null;
   private tentacles:ModelView[]=[];
   private navyViews=new Map<number,ModelView>();
+  /** 海軍的船與直升機（場景畫貼地圓影用，S135）。 */
+  navyRoots(){return[...this.navy].flatMap(n=>{const v=this.navyViews.get(n.id);return v?[{root:v.root,air:!!n.air}]:[];});}
   private shotViews=new Map<number,THREE.Mesh>();
   private pulseViews=new Map<number,THREE.Mesh>();
   private shadow=new THREE.Mesh(new THREE.CircleGeometry(6,32).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:'#061d33',transparent:true,opacity:0.5,depthWrite:false,side:THREE.DoubleSide}));
