@@ -192,7 +192,18 @@ const DRIVE_HINT_MS = 5000;
 const driveHintShown = ref(false);
 const wanted = ref({ stars: 0, evading: false }); // 通緝（S56）
 const kaiju = ref<{ left: number; hp: number; mine: boolean; name: string; energy: number; npc: boolean } | null>(null); // 城裡的怪獸（S126）：倒數、血條
-const speedoShown = ref(false); // 時速表（S54）在右下角時聊天往上讓開
+const speedoShown = ref(false); // 時速表（S54）在右下角時提示、聊天往上讓開
+const hintBase = computed(() => (speedoShown.value ? 178 : 12)); // 右下角操作提示離底多遠
+const hintStack = ref<HTMLElement | null>(null);
+const sceneHints = ref<HTMLElement | null>(null); // 場景自己畫的提示（軍艦狀態列）放這裡，Vue 不管裡面
+watch([scene, sceneHints], ([s, el]) => s?.setHintHost(el), { immediate: true });
+const hintHeight = ref(0); // 提示疊多高（聊天接在上面）
+const hintObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(([e]) => (hintHeight.value = Math.round(e?.contentRect.height ?? 0)));
+watch(hintStack, (el, old) => {
+  if (old) hintObserver?.unobserve(old);
+  if (el) hintObserver?.observe(el);
+});
+onBeforeUnmount(() => hintObserver?.disconnect());
 let driveHintTimer: ReturnType<typeof setTimeout> | undefined;
 // 開車、開直升機、坐直升機都是在載具上（藏血條與槍）；按鍵說明只在剛上去時顯示一陣子
 // 在汽車機車上（駕駛或乘客）：能開槍（2026-11-05），武器與準心照常顯示，準心往上移（CityScene 的 CAR_AIM）
@@ -1274,14 +1285,18 @@ onBeforeUnmount(offChange);
           @stop="scene?.stopRite()"
           @close="templeOpen = null"
         />
-        <div v-if="cityMode === 'walk' && carHint !== 'gunnery' && !locked && !view2d && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
-        <transition name="fade">
-          <div v-if="carHint && !dead && !templeOpen && (!piloting || driveHintShown)" class="car-hint" data-testid="car-hint">
-            {{ CAR_HINT_TEXT[carHint] }}
+        <!-- 操作提示（2026-11-17 使用者：像 GTA5 那樣放右下角，不要在畫面中間擋遊戲）：往上疊，時速表在時讓開；聊天接在它上面 -->
+        <div ref="hintStack" class="hint-stack" :style="{ bottom: `${hintBase}px` }">
+          <div ref="sceneHints" class="scene-hints" />
+          <div v-if="towerText && !dead" class="car-hint tower-hint" :class="{ 'tower-hint--alert': towerHint?.phase === 'fall' }" data-testid="tower-hint">
+            {{ towerText }}
           </div>
-        </transition>
-        <div v-if="towerText && !dead" class="car-hint tower-hint" :class="{ 'tower-hint--alert': towerHint?.phase === 'fall' }" data-testid="tower-hint">
-          {{ towerText }}
+          <transition name="fade">
+            <div v-if="carHint && !dead && !templeOpen && (!piloting || driveHintShown)" class="car-hint" data-testid="car-hint">
+              {{ CAR_HINT_TEXT[carHint] }}
+            </div>
+          </transition>
+          <div v-if="cityMode === 'walk' && carHint !== 'gunnery' && !locked && !view2d && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
         </div>
         <city-phone
           v-if="phoneOpen"
@@ -1318,7 +1333,7 @@ onBeforeUnmount(offChange);
         <city-minimap v-if="cityMode === 'walk' && !mapOpen" :scene="scene" :layout="layout" :base="mapBase" :tasks="mapTasks" :selected="selectedTask" />
 
         <city-speedometer v-if="PLAY" :scene="scene" @visible="(v: boolean) => (speedoShown = v)" />
-        <city-chat v-if="PLAY" :raised="speedoShown" :lines="chatLines" :open="chatOpen" @send="sendChat" @close="chatOpen = false" />
+        <city-chat v-if="PLAY" :bottom="hintBase + hintHeight + (hintHeight ? 8 : 0)" :lines="chatLines" :open="chatOpen" @send="sendChat" @close="chatOpen = false" />
         <city-wanted v-if="PLAY" :stars="wanted.stars" :evading="wanted.evading" />
         <city-kill-feed v-if="PLAY" :lines="killLines" />
 
@@ -1660,34 +1675,29 @@ onBeforeUnmount(offChange);
 .crosshair--car {
   top: 30%;
 }
-/* 疊在準心上方（準心右下是建築浮框），不擋點擊：點下去是標籤層收到、鎖定游標 */
-.walk-resume {
+/* 右下角操作提示（2026-11-17 使用者：像 GTA5，不在畫面中間）：由下往上疊，靠右；不擋點擊（walk-resume 點下去是標籤層收到、鎖定游標） */
+.hint-stack {
   position: absolute;
   z-index: 2;
-  top: calc(50% - 32px);
-  left: 50%;
-  transform: translate(-50%, -100%);
-  background: var(--iini-overlay);
-  color: var(--iini-text-strong);
-  border-radius: 8px;
-  padding: 10px 16px;
-  font-size: 14px;
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: min(380px, calc(100% - 24px));
   pointer-events: none;
 }
-/* 準心下方、避開準心右下的建築浮框（最高約 90px），不擋點擊 */
+.scene-hints {
+  display: contents;
+}
+.walk-resume,
 .car-hint {
-  position: absolute;
-  z-index: 2;
-  top: calc(50% + 120px);
-  left: 50%;
-  transform: translateX(-50%);
   background: var(--iini-overlay);
   color: var(--iini-text-strong);
   border-radius: 8px;
   padding: 8px 14px;
   font-size: 14px;
-  white-space: nowrap;
-  pointer-events: none;
+  line-height: 1.5;
 }
 .fade-leave-active {
   transition: opacity 0.8s;
@@ -1924,9 +1934,6 @@ onBeforeUnmount(offChange);
   text-align: right;
 }
 /* 跳傘提示放在上下車提示下面（兩個可能同時出現）；自由落體時變紅，提醒開傘 */
-.tower-hint {
-  top: calc(50% + 160px);
-}
 .tower-hint--alert {
   background: #c8312b;
   color: #fff;

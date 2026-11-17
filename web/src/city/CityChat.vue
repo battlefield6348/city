@@ -10,8 +10,8 @@ export interface ChatLine {
   at: number; // performance.now()
 }
 
-// raised：右下角有時速表（S54）時往上讓開
-const props = defineProps<{ lines: ChatLine[]; open: boolean; raised?: boolean }>();
+// bottom：離底多遠（右下角有時速表〔S54〕、操作提示〔2026-11-17〕時往上讓開），沒給是 12px
+const props = defineProps<{ lines: ChatLine[]; open: boolean; bottom?: number }>();
 const emit = defineEmits<{ send: [text: string]; close: [] }>();
 
 const SHOW_MS = 10000; // 沒在打字時一則顯示多久
@@ -53,7 +53,7 @@ function onKey(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="chat" :class="{ 'chat--open': open, 'chat--raised': raised }" data-testid="city-chat">
+  <div class="chat" :class="{ 'chat--open': open }" :style="bottom === undefined ? undefined : { bottom: `${bottom}px` }" data-testid="city-chat">
     <div ref="list" class="chat-lines" role="log" aria-live="polite" aria-label="聊天">
       <div v-for="l in lines" v-show="open || now - l.at < SHOW_MS" :key="l.id" class="chat-line">
         <span class="chat-name">{{ l.name }}</span>：{{ l.text }}
@@ -84,9 +84,6 @@ function onKey(e: KeyboardEvent) {
   width: min(340px, calc(100% - 24px));
   font-size: 13px;
   pointer-events: none;
-}
-.chat--raised {
-  bottom: 178px;
 }
 .chat--open {
   pointer-events: auto;

@@ -6361,6 +6361,11 @@ export class CityScene {
     this.carryMesh = shell;
   }
 
+  private hintHost: HTMLElement | null = null;
+  /** CityView 右下角放場景自己畫的提示（軍艦狀態列）的地方；要在第一次顯示前給。 */
+  setHintHost(el: HTMLElement | null) {
+    this.hintHost = el;
+  }
   private warshipFlash: { text: string; until: number } | null = null;
   private flashWarshipHud(text: string) {
     this.warshipFlash = { text, until: performance.now() / 1000 + 3 };
@@ -6370,8 +6375,11 @@ export class CityScene {
     if (!this.warshipHud) {
       const d = document.createElement('div');
       d.dataset.testid = 'warship-hud';
-      d.style.cssText = 'display:none;position:absolute;left:50%;bottom:120px;transform:translateX(-50%);padding:8px 16px;background:#101820e8;color:#fff;border:1px solid #ffffff40;border-radius:8px;pointer-events:none;z-index:3;font-size:14px;line-height:1.6;text-align:center;white-space:pre-line';
-      this.container.append(d);
+      // 放在 CityView 右下角的提示區（setHintHost；2026-11-17 使用者：提示不要在畫面中間），沒有才退回下方中間
+      d.style.cssText = this.hintHost
+        ? 'display:none;padding:8px 14px;background:#101820e8;color:#fff;border:1px solid #ffffff40;border-radius:8px;pointer-events:none;font-size:14px;line-height:1.6;text-align:right;white-space:pre-line'
+        : 'display:none;position:absolute;left:50%;bottom:120px;transform:translateX(-50%);padding:8px 16px;background:#101820e8;color:#fff;border:1px solid #ffffff40;border-radius:8px;pointer-events:none;z-index:3;font-size:14px;line-height:1.6;text-align:center;white-space:pre-line';
+      (this.hintHost ?? this.container).append(d);
       this.warshipHud = d;
     }
     const flash = this.warshipFlash && now < this.warshipFlash.until ? this.warshipFlash.text : '';

@@ -156,3 +156,5 @@ S113：GuideView 的 journey／troubleshooting 新文章、部署導覽，以及
 - S137：`CityView` 接場景的 `firework(kind, 距離)` 事件給 `sacredSound.ts` 的 `playFirework`（海上煙火的咻、碰，照距離延遲；只有在海邊才會收到事件），見 `city/CLAUDE.md` S137。
 
 - S142 CityView：艦砲／舷砲操作提示、海戰合成聲音；艦砲不需鎖游標，操作時不顯示「點一下繼續走」覆蓋提示。
+
+- 操作提示搬到右下角（2026-11-17 使用者：像 GTA5，不要在畫面中間擋遊戲）：`walk-resume`、`car-hint`、`tower-hint` 包在右下角的 `.hint-stack`（由下往上疊，`hintBase` 有時速表時 178、沒有 12），最上面的 `.scene-hints`（`display: contents`，Vue 不管裡面）交給 `scene.setHintHost`，場景把軍艦狀態列（`warship-hud`）放進去；`hintObserver` 量提示疊多高，`CityChat` 改吃 `bottom`（取代 S54 的 `raised`）接在提示上面。上面寫的「準心下方 120px」「準心上方」「上下車提示再下面 40px」是舊位置
