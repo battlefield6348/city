@@ -16,3 +16,27 @@ describe('海軍與海怪規則',()=>{
   it('操控的人左鍵：巨妖纏住附近的船、利維坦對附近的人噴水柱，有冷卻、打不超過攻擊距離',()=>{const t={id:1,x:3,z:50,atSea:true,boat:true,stars:0};const k=spawnPilotMonster('kraken',5,{x:3,z:40},beach,9);const r=pilotAttack(k,{x:3,z:50},[t]);expect(r.actions).toEqual([{kind:'grab',owner:1,x:3,z:50}]);expect(pilotAttack(r.monster,{x:3,z:50},[t]).actions).toEqual([]);const l=spawnPilotMonster('leviathan',6,{x:3,z:40},beach,9);expect(pilotAttack(l,{x:3,z:50},[t]).actions[0]).toMatchObject({kind:'shell',owner:1});const far=pilotAttack(l,{x:3,z:400},[]).actions[0]!;expect(Math.hypot(far.x-l.x,far.z-l.z)).toBeCloseTo(PILOT_REACH.leviathan,5);});
   it('同步驗證操控欄位',()=>{const ok={v:1,hits:[],pilot:[1,'kraken'],steer:{x:1,z:2,heading:0},attack:[2,1,2]};expect(parseSeaPacket(ok)?.steer).toEqual({x:1,z:2,heading:0});expect(parseSeaPacket({...ok,pilot:[1,'godzilla']})).toBeNull();expect(parseSeaPacket({...ok,steer:{x:1,z:2,heading:NaN}})).toBeNull();expect(parseSeaPacket({...ok,attack:[1.5,1,2]})).toBeNull();});
 });
+import {BAT_ALT,BAT_HP,MONSTER_SHELL_FLY,shellAt,stepBats,type SeaBat,type SeaEvent} from './seaEncounter';
+describe('防空參與（吐彈、怪蝠）',()=>{
+  const ev=(o:Partial<SeaEvent>):SeaEvent=>({id:1,kind:'shell',owner:1,x:20,z:0,fromX:0,fromZ:0,fromY:0,at:10,monster:'leviathan',...o});
+  it('海怪吐彈飛 MONSTER_SHELL_FLY 秒、中間最高；出手前與落地後沒有位置；怪蝠撞的沒有弧線',()=>{
+    const e=ev({});expect(shellAt(e,10-MONSTER_SHELL_FLY-0.01,0)).toBeNull();expect(shellAt(e,10.01,0)).toBeNull();
+    const mid=shellAt(e,10-MONSTER_SHELL_FLY/2,0)!;expect(mid.x).toBeCloseTo(10);expect(mid.y).toBeGreaterThan(9);
+    expect(shellAt(ev({bat:true}),9.9,0)).toBeNull();expect(shellAt(ev({kind:'wave'}),9,0)).toBeNull();
+  });
+  it('怪蝠先在目標上空繞，繞完俯衝撞上；海怪不在就散掉',()=>{
+    const m={...spawnSeaMonster('kraken',1,{x:0,z:30},beach),phase:'surface' as const};
+    const t=[{id:7,x:0,z:60,atSea:true,boat:true,stars:0}];
+    let bats:SeaBat[]=[{id:1,x:m.x,y:3,z:m.z,hp:BAT_HP,target:-1,circle:2,heading:0}];
+    let hits=0,top=0;
+    for(let i=0;i<200&&bats.length;i++){const r=stepBats(bats,m,t,0.05,0);bats=r.bats;hits+=r.impacts.length;if(bats[0])top=Math.max(top,bats[0].y);if(r.impacts[0])expect(r.impacts[0].owner).toBe(7);}
+    expect(hits).toBe(1);expect(top).toBeGreaterThan(BAT_ALT-1);
+    expect(stepBats([{id:2,x:0,y:9,z:0,hp:BAT_HP,target:-1,circle:5,heading:0}],null,t,0.05,0).bats).toEqual([]);
+  });
+  it('封包：怪蝠、cut 驗證',()=>{
+    const ok={v:1,hits:[{x:0,z:0,seq:1,damage:0,radius:0,monster:null,cut:5}],bats:[{id:1,x:0,y:9,z:0,hp:30,target:2,circle:1,heading:0}]};
+    expect(parseSeaPacket(ok)?.bats?.length).toBe(1);
+    expect(parseSeaPacket({...ok,bats:[{...ok.bats[0],hp:999}]})).toBeNull();
+    expect(parseSeaPacket({...ok,hits:[{...ok.hits[0],cut:'x'}]})).toBeNull();
+  });
+});

@@ -60,6 +60,7 @@ describe('會開的軍艦（S147）', () => {
     let w = { ...freshWarship(dock), docked: false };
     expect(seaDamage(w, { kind: 'shell', x: w.x + 1, z: w.z, monster: 'leviathan' }, false)).toBe(DAMAGE.shell);
     expect(seaDamage(w, { kind: 'shell', x: w.x + 1, z: w.z }, false)).toBe(DAMAGE.navyShell); // 海軍的（沒帶 monster）減半
+    expect(seaDamage(w, { kind: 'shell', x: w.x + 1, z: w.z, monster: 'kraken', bat: true }, false)).toBe(DAMAGE.bat); // 怪蝠撞上
     expect(seaDamage(w, { kind: 'shell', x: w.x + 100, z: w.z }, false)).toBe(0);
     // 落在船旁（側面外 3）不算：命中照船身長方形，不是船身半長當半徑的圓
     const side = { x: w.x + Math.cos(w.heading) * (WARSHIP.body.w + 3), z: w.z - Math.sin(w.heading) * (WARSHIP.body.w + 3) };

@@ -17,7 +17,7 @@ export const LOAD_SECONDS = 2; // 在彈藥艙口按住 E 多久裝好一發
 export const RESPAWN_SECONDS = 60; // 沉了多久後碼頭換一艘
 export const DOCK_SNAP = { dist: 1.5, speed: 0.35, heading: 0.2 }; // 夠靠近停靠位置、夠慢、方向對就吸回去停好（舷梯放下）
 // 被海怪打（seaLife 的事件，主機照離船身多遠扣）：砲擊、拍浪、觸手抓、把船拖下去；海軍的砲彈（事件沒帶 monster）減半，同 S145 海軍打人
-export const DAMAGE = { shell: 15, navyShell: 7, wave: 5, grab: 10, sink: 30 } as const;
+export const DAMAGE = { shell: 15, bat: 8, navyShell: 7, wave: 5, grab: 10, sink: 30 } as const; // bat：怪蝠撞上（2026-11-17，防空沒顧好時才不會沉太快）
 export const WAVE_REACH = 14; // 拍浪多近算（同 CityScene.seaAction）
 export const HIT_PAD = 0.8; // 砲擊落點離船身（長方形）多近算打中（原本用船身半長當圓的半徑，船旁 10 單位也算中，海軍散開的砲彈幾乎全中）
 
@@ -142,11 +142,11 @@ export function pickHelm(w: WarshipState, wanting: number[]): number | null {
 }
 
 /** 海怪的攻擊打到船（主機算；e 是 seaLife 的事件：kind、落點）：回傳扣幾點血。 */
-export function seaDamage(w: WarshipState, e: Point & { kind: string; monster?: string }, crewOwner: boolean): number {
+export function seaDamage(w: WarshipState, e: Point & { kind: string; monster?: string; bat?: boolean }, crewOwner: boolean): number {
   if (w.sunk !== null) return 0;
   const d = toBoat(e, w, WARSHIP.body); // 到船身長方形的距離（在船身上是 0）
   if (e.kind === 'wave') return d < WAVE_REACH ? DAMAGE.wave : 0;
-  if (e.kind === 'shell') return d < HIT_PAD ? (e.monster ? DAMAGE.shell : DAMAGE.navyShell) : 0;
+  if (e.kind === 'shell') return d < HIT_PAD ? (e.bat ? DAMAGE.bat : e.monster ? DAMAGE.shell : DAMAGE.navyShell) : 0;
   if (e.kind === 'grab') return crewOwner && d < 6 ? DAMAGE.grab : 0;
   if (e.kind === 'sink') return crewOwner && d < 6 ? DAMAGE.sink : 0;
   return 0;

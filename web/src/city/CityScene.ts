@@ -468,7 +468,7 @@ const AA_PROX = 1.2; // 近炸引信：貼這麼近經過才炸（其他照定�
 const AA_LETHAL = 2.5; // 炸點離目標這麼近才算打到（每發只扣 AA_DMG）
 const AA_DMG = 15; // 一發空爆打到扣多少（累積到 VEHICLE_HP.air 300 才打下來，約 20 發；停火 WEAR_RESET 秒歸零）
 const AA_TURN = 3; // 砲座每秒最多轉幾弧度
-const AA_ARC = 1.9; // 砲座能從原本方向往左右轉多少（另一舷打不到）
+const AA_ARC = 1.9; // 砲座能從那一舷的正側面往前後轉多少（同舷的船頭到船尾都打得到、越過中線一點，另一舷打不到）
 const AA_ELEV = 1.45; // 砲管最多抬多高
 const AA_LOCK = 0.1; // 準心多近（弧度，約 6 度）的空中目標會被八門砲一起瞄
 const AA_AIR = 1.5; // 離地這麼高以上才算空中目標
@@ -5903,9 +5903,11 @@ export class CityScene {
     w = { ...w, helm: pickHelm(w, wanting) };
     const input = w.helm === me ? this.warshipReq : w.helm !== null ? (this.warshipPeers.get(w.helm)?.req ?? NO_REQUEST) : NO_REQUEST;
     // 海怪的攻擊（seaLife 也是主機算的事件）：照落點離船多近扣血，同一則只扣一次
+    const nowSec = Date.now() / 1000;
     for (const e of this.seaLife?.recentEvents ?? []) {
-      if (this.warshipEvents.has(e.id)) continue;
+      if (this.warshipEvents.has(e.id) || e.at > nowSec) continue; // 落地才扣（2026-11-17：吐彈飛行途中可能被防空攔下）
       this.warshipEvents.add(e.id);
+      if (e.cut) continue;
       w = warshipDamage(w, seaDamage(w, e, true));
     }
     if (this.warshipEvents.size > 400) this.warshipEvents.clear();
@@ -6141,6 +6143,7 @@ export class CityScene {
   /** 空中目標（近炸、傷害用）：天上的戰鬥機、警用直升機（lockTargets）、別人開的直升機飛機與乘客、自己城裡沒人開在天上的直升機飛機。 */
   private aaTargets(): THREE.Vector3[] {
     const out = this.lockTargets(true).map((t) => new THREE.Vector3(t.at.x, t.at.y, t.at.z));
+    for (const p of [...(this.seaLife?.airShells() ?? []), ...(this.seaLife?.batTargets() ?? [])]) out.push(new THREE.Vector3(p.x, p.y, p.z)); // 海怪吐彈、怪蝠（2026-11-17）
     for (const p of this.peers.values()) {
       if (p.state.mode !== 'heli' && p.state.mode !== 'ride' && p.state.mode !== 'plane' && p.state.mode !== 'planeride') continue;
       if (p.lift < AA_AIR) continue;
@@ -6175,6 +6178,7 @@ export class CityScene {
         aimAt ??= this.camera.position.clone().addScaledVector(view, AA_RANGE);
       }
       if (this.aaCool.length !== mounts.length) this.aaCool = mounts.map((_, i) => (i * AA_RELOAD) / mounts.length);
+      const midX = mounts.reduce((a, m) => a + m.mount.position.x, 0) / mounts.length; // 船的中線（模型座標）
       const step = (cur: number, want: number) => cur + THREE.MathUtils.clamp(Math.atan2(Math.sin(want - cur), Math.cos(want - cur)), -AA_TURN * dt, AA_TURN * dt);
       mounts.forEach((m, i) => {
         this.aaCool[i] = Math.max(0, this.aaCool[i]! - dt);
@@ -6182,8 +6186,11 @@ export class CityScene {
         if (aimAt) {
           const at = m.mount.getWorldPosition(new THREE.Vector3());
           const dir = aimAt.clone().sub(at).applyQuaternion(inv).normalize(); // 軍艦模型座標
-          const rel = Math.atan2(Math.sin(Math.atan2(dir.x, dir.z) - m.rest), Math.cos(Math.atan2(dir.x, dir.z) - m.rest));
-          can = Math.abs(rel) < AA_ARC && dir.y > -0.05;
+          const want = Math.atan2(dir.x, dir.z);
+          const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+          const rel = wrap(want - m.rest);
+          // 能轉的範圍以那一舷的正側面（朝船外）為中心（2026-11-17 使用者回報吐彈、怪蝠都在打不到的地方：原本以模型砲管方向為中心，砲管朝船頭，兩舷都轉不到船尾那半邊）
+          can = Math.abs(wrap(want - (m.mount.position.x >= midX ? Math.PI / 2 : -Math.PI / 2))) < AA_ARC && dir.y > -0.05;
           if (can) {
             yaw = rel;
             elev = THREE.MathUtils.clamp(Math.atan2(dir.y, Math.hypot(dir.x, dir.z)), 0, AA_ELEV);
@@ -6258,6 +6265,9 @@ export class CityScene {
       this.crime('police');
     }
     for (const [owner, p] of this.peerPolice) if (p.view.heli && !p.view.heli.wreck && inBlast(p.view.heli) && worn(`pp${owner}`)) this.hitPeerPolice(owner, 'heli', 0, 'rocket');
+    // 海怪吐彈一發就攔下、怪蝠照 AA_DMG 扣（BAT_HP 30，兩發）（2026-11-17 使用者：海怪出來時防空也要有事做）
+    for (const sh of this.seaLife?.airShells() ?? []) if (Math.hypot(sh.x - at.x, sh.y - at.y, sh.z - at.z) < AA_LETHAL) this.seaLife!.intercept(sh.id);
+    for (const b of this.seaLife?.batTargets() ?? []) if (Math.hypot(b.x - at.x, b.y - at.y, b.z - at.z) < AA_LETHAL) this.seaLife!.hit(b, AA_DMG, 0.3);
     // 海軍直升機（2026-11-17）：每發照 AA_DMG 直接扣它自己的血（海軍由 seaLife 主機算，250 血約 17 發）
     for (const n of this.seaLife?.navyTargets() ?? []) {
       const c = { x: n.x, y: SEA_Y + 9, z: n.z };
