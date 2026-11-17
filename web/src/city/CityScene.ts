@@ -2099,6 +2099,7 @@ export class CityScene {
   // 會開的軍艦（S147，見 warship.ts）：主機（trafficHost）算 warship、送 h；每個人送自己的請求 p
   private warship: WarshipState | null = null;
   private warshipReq: WarshipRequest = { ...NO_REQUEST };
+  private aaAim = { aimH: 0, aimE: 0, aimD: 0 }; // 自己當防空砲手時這格的瞄準點（updateAA 算、放進軍艦請求）
   private warshipPeers = new Map<number, { req: WarshipRequest; last: RequestSeen }>();
   private warshipSelfLast = { fire: 0, load: 0, eject: 0, sig: 0, dmg: 0 };
   // 軍艦的房間（S147 第 2 版，見 warshipRooms.ts）：在駕駛室或砲塔室裡（地圖底下）；carry 抱著一顆砲彈
@@ -5821,7 +5822,7 @@ export class CityScene {
     const local = riding ? shipLocal(port.ship, this.eye) : null;
     const h0 = port.ship.heading;
     const [fw, st] = this.atHelm && !this.paused ? moveInput(this.keys) : [0, 0];
-    this.warshipReq = { ...this.warshipReq, helm: this.atHelm, throttle: Math.sign(fw), steer: -Math.sign(st), act: this.myAct(), prog: this.loadHold / LOAD_SECONDS, aimH: this.seaCombat?.heading ?? 0, aimE: this.seaCombat?.elevation ?? 0 };
+    this.warshipReq = { ...this.warshipReq, helm: this.atHelm, throttle: Math.sign(fw), steer: -Math.sign(st), act: this.myAct(), prog: this.loadHold / LOAD_SECONDS, ...(this.aaGun ? this.aaAim : { aimH: this.seaCombat?.heading ?? 0, aimE: this.seaCombat?.elevation ?? 0, aimD: 0 }) };
     this.updateLoading(dt, now);
     this.animateBreech();
     if (this.trafficHost) this.warship = this.hostWarship(dt, port, beach);
@@ -6178,6 +6179,16 @@ export class CityScene {
           if (ang < best) [best, aimAt] = [ang, t];
         }
         aimAt ??= this.camera.position.clone().addScaledVector(view, AA_RANGE);
+        // 送給別人（從軍艦模型原點看瞄準點的世界方向、仰角、距離），別人照它轉自己畫面上的砲座
+        const d = aimAt.clone().sub(ship.getWorldPosition(new THREE.Vector3()));
+        this.aaAim = { aimH: Math.atan2(d.x, d.z), aimE: THREE.MathUtils.radToDeg(Math.atan2(d.y, Math.hypot(d.x, d.z))), aimD: d.length() };
+      } else {
+        // 別人在當防空砲手：照他送的瞄準點轉（不開火；砲煙照舊靠 ab 空爆同步）
+        const g = [...this.warshipPeers.values()].find(p => p.req.act === 'aa')?.req;
+        if (g && g.aimD > 0) {
+          const e = THREE.MathUtils.degToRad(g.aimE);
+          aimAt = ship.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(Math.sin(g.aimH) * Math.cos(e), Math.sin(e), Math.cos(g.aimH) * Math.cos(e)).multiplyScalar(g.aimD));
+        }
       }
       if (this.aaCool.length !== mounts.length) this.aaCool = mounts.map((_, i) => (i * AA_RELOAD) / mounts.length);
       const midX = mounts.reduce((a, m) => a + m.mount.position.x, 0) / mounts.length; // 船的中線（模型座標）

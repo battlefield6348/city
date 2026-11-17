@@ -60,12 +60,13 @@ export interface WarshipRequest {
   act: Act; // 正在做什麼（給隊友看：名牌、手上的砲彈）
   prog: number; // 送彈進度 0～1
   dmg: number; // 累計打了軍艦多少血（2026-11-17 使用者：玩家武器、載具要打得到軍艦）；主機照增加的量扣
-  aimH: number; // 艦砲瞄的世界方向（弧度）與仰角（度）：act 是 sight 時別人照它轉砲塔（2026-11-17 使用者：大家都看得到砲塔轉去哪）
+  aimH: number; // 瞄的世界方向（弧度）與仰角（度）：act 是 sight 時是艦砲，別人照它轉砲塔；act 是 aa 時是從軍艦模型原點看瞄準點，別人照它轉防空砲座（2026-11-17 使用者：大家都看得到砲轉去哪）
   aimE: number;
+  aimD: number; // 防空：瞄準點離軍艦模型原點多遠（八門砲照同一點瞄，距離不同角度就不同）
 }
 export type Act = 'none' | 'carry' | 'load' | 'sight' | 'helm' | 'aa';
 const ACTS: Act[] = ['none', 'carry', 'load', 'sight', 'helm', 'aa']; // 線上照索引，只往後加
-export const NO_REQUEST: WarshipRequest = { helm: false, throttle: 0, steer: 0, fire: 0, load: 0, eject: 0, sig: 0, sigKind: 'need', act: 'none', prog: 0, dmg: 0, aimH: 0, aimE: 0 };
+export const NO_REQUEST: WarshipRequest = { helm: false, throttle: 0, steer: 0, fire: 0, load: 0, eject: 0, sig: 0, sigKind: 'need', act: 'none', prog: 0, dmg: 0, aimH: 0, aimE: 0, aimD: 0 };
 export type RequestSeen = { fire: number; load: number; eject: number; sig: number; dmg: number };
 export const MAX_DMG_STEP = 100; // 一則最多算多少傷害（別人送的不可信）
 
@@ -184,13 +185,13 @@ export function parseHost(raw: unknown): WarshipState | null {
   return { x: x!, z: z!, heading: heading!, speed: speed!, slip: slip!, hp: Math.max(0, Math.min(WARSHIP_HP, hp!)), ammo: ammo! > 0 ? 1 : 0, casing: raw[12] === 1, docked: docked === 1, helm: helm! >= 0 ? helm! : null, sunk: sunk! >= 0 ? sunk! : null, signals, sigSeq: sigSeq! };
 }
 
-export type RequestWire = [number, number, number, number, number, number, number, number, number, number, number, number, number];
-export const packRequest = (q: WarshipRequest): RequestWire => [q.helm ? 1 : 0, r2(q.throttle), r2(q.steer), q.fire, q.load, q.sig, KINDS.indexOf(q.sigKind), q.eject, ACTS.indexOf(q.act), Math.round(q.prog * 100), Math.round(q.dmg), r2(q.aimH), Math.round(q.aimE * 10) / 10];
+export type RequestWire = [number, number, number, number, number, number, number, number, number, number, number, number, number, number];
+export const packRequest = (q: WarshipRequest): RequestWire => [q.helm ? 1 : 0, r2(q.throttle), r2(q.steer), q.fire, q.load, q.sig, KINDS.indexOf(q.sigKind), q.eject, ACTS.indexOf(q.act), Math.round(q.prog * 100), Math.round(q.dmg), r2(q.aimH), Math.round(q.aimE * 10) / 10, Math.round(q.aimD)];
 export function parseRequest(raw: unknown): WarshipRequest | null {
-  // 舊版沒有第 11 欄 dmg、第 12～13 欄艦砲瞄準，當 0
-  if (!Array.isArray(raw) || ![10, 11, 13].includes(raw.length) || !raw.every(finite)) return null;
-  const [helm, throttle, steer, fire, load, sig, kind, eject, act, prog, dmg = 0, aimH = 0, aimE = 0] = raw as number[];
+  // 舊版沒有第 11 欄 dmg、第 12～13 欄艦砲瞄準、第 14 欄防空距離，當 0
+  if (!Array.isArray(raw) || ![10, 11, 13, 14].includes(raw.length) || !raw.every(finite)) return null;
+  const [helm, throttle, steer, fire, load, sig, kind, eject, act, prog, dmg = 0, aimH = 0, aimE = 0, aimD = 0] = raw as number[];
   if (!KINDS[kind!] || !ACTS[act!]) return null;
   const c = (v: number) => Math.max(-1, Math.min(1, v));
-  return { helm: helm === 1, throttle: c(throttle!), steer: c(steer!), fire: fire!, load: load!, eject: eject!, sig: sig!, sigKind: KINDS[kind!]!, act: ACTS[act!]!, prog: Math.max(0, Math.min(1, prog! / 100)), dmg: Math.max(0, dmg), aimH: wrap(aimH), aimE: Math.max(-10, Math.min(90, aimE)) };
+  return { helm: helm === 1, throttle: c(throttle!), steer: c(steer!), fire: fire!, load: load!, eject: eject!, sig: sig!, sigKind: KINDS[kind!]!, act: ACTS[act!]!, prog: Math.max(0, Math.min(1, prog! / 100)), dmg: Math.max(0, dmg), aimH: wrap(aimH), aimE: Math.max(-10, Math.min(90, aimE)), aimD: Math.max(0, Math.min(1000, aimD)) };
 }
