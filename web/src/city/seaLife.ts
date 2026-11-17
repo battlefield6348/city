@@ -93,6 +93,10 @@ export class SeaLife {
   /** 防空用（2026-11-17）：還在天上飛、沒被攔下的海怪吐彈。 */
   airShells(){const now=Date.now()/1000;return this.events.flatMap(e=>{if(!e.monster||e.cut||this.cutLocal.has(e.id))return[];const p=shellAt(e,now,SEA_Y);return p?[{id:e.id,...p}]:[];});}
   /** 防空用：天上的怪蝠。 */
+  /** 火箭、砲彈、飛彈飛進海怪（含觸手、怪蝠、海軍）的身體就在那裡炸（2026-11-17 使用者：戰鬥機、坦克的武器要打得到海怪）。 */
+  inBody(p:{x:number;y:number;z:number}){return this.bodies().some(c=>Math.hypot(c.x-p.x,c.y-p.y,c.z-p.z)<c.r);}
+  /** 浮出來的海怪身體中心（戰鬥機鎖定用），沒有回 null。 */
+  monsterTarget(){const m=this.monster;return m&&m.phase==='surface'?{x:m.x,y:SEA_Y+(m.kind==='leviathan'?7:2),z:m.z}:null;}
   batTargets(){return this.bats.map(b=>({id:b.id,x:b.x,y:b.y,z:b.z}));}
   /** 攔下第 id 號吐彈：先自己不畫、不扣，再請主機標 cut 給大家。 */
   intercept(id:number){const e=this.events.find(v=>v.id===id);if(!e||this.cutLocal.has(id))return;this.cutLocal.add(id);if(this.cutLocal.size>64)this.cutLocal.delete(this.cutLocal.values().next().value!);this.hits.push({x:e.x,z:e.z,seq:++this.sequence,damage:0,radius:0,monster:null,cut:id});this.hits=this.hits.slice(-8);}
@@ -210,8 +214,10 @@ export class SeaLife {
       if(e.kind==='shell'||e.kind==='wave'||e.kind==='sink')this.sound('splash');
     }
   }
+  // 打得到的身體（球）：怪蝠、海軍、浮出來的海怪身體與還在的觸手
+  private bodies(){return[...this.bats.map(b=>({x:b.x,z:b.z,y:b.y,r:0.8})),...this.navy.map(n=>({x:n.x,z:n.z,y:SEA_Y+(n.air?9:1),r:2})),...(this.monster&&this.monster.phase==='surface'?[{x:this.monster.x,z:this.monster.z,y:SEA_Y+(this.monster.kind==='leviathan'?7:2),r:this.monster.kind==='leviathan'?10:5},...this.monster.limbs.flatMap((hp,i)=>hp>0?[{...limbAt(this.monster!,i),y:SEA_Y+2,r:2}]:[])]:[])];}
   ray(origin:{x:number;y:number;z:number},dir:{x:number;y:number;z:number},range:number):number|null{
-    const centers=[...this.bats.map(b=>({x:b.x,z:b.z,y:b.y,r:0.8})),...this.navy.map(n=>({x:n.x,z:n.z,y:SEA_Y+(n.air?9:1),r:2})),...(this.monster&&this.monster.phase==='surface'?[{x:this.monster.x,z:this.monster.z,y:SEA_Y+(this.monster.kind==='leviathan'?7:2),r:this.monster.kind==='leviathan'?10:5},...this.monster.limbs.flatMap((hp,i)=>hp>0?[{...limbAt(this.monster!,i),y:SEA_Y+2,r:2}]:[])]:[])];
+    const centers=this.bodies();
     let best=range;
     for(const c of centers){const dx=c.x-origin.x,dy=c.y-origin.y,dz=c.z-origin.z,t=dx*dir.x+dy*dir.y+dz*dir.z;const q=dx*dx+dy*dy+dz*dz-t*t;if(t>0&&q<c.r*c.r)best=Math.min(best,Math.max(0,t-Math.sqrt(c.r*c.r-q)));}
     return best<range?best:null;

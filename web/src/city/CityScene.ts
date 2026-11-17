@@ -8655,7 +8655,7 @@ export class CityScene {
     r.obj.lookAt(p.clone().add(lk.dir));
     // 鎖怪獸的：碰到身體就炸（身體很大，瞄的是中段，等飛到中心點會先穿進身體裡）；飛進船、軍艦的船身也炸
     const kz = lk.key.startsWith('z') ? this.peers.get(Number(lk.key.slice(1))) : undefined;
-    if ((kz?.kaiju && kaijuDistance(p, { ...kz.shown, y: this.groundAt(kz.shown, 0) }) < 0.3) || (!r.ghost && r.t > 1.5 && (this.inWarship(p) || this.inBoat(p)))) {
+    if ((kz?.kaiju && kaijuDistance(p, { ...kz.shown, y: this.groundAt(kz.shown, 0) }) < 0.3) || (!r.ghost && r.t > 1.5 && (this.inWarship(p) || this.inBoat(p) || !!this.seaLife?.inBody(p)))) {
       const at = p.clone();
       dropModel(this.scene, r.obj);
       if (!r.ghost) this.explode(at);
@@ -8934,7 +8934,7 @@ export class CityScene {
         if (!r.homing) r.obj.position.lerpVectors(r.from, r.to, r.t / r.len);
         // 飛行途中碰到警用直升機就在那裡爆炸：終點是開火時照準心算的、射線不算直升機，只看終點的話火箭從旁邊飛過去、在遠處落地才炸
         // 飛進軍艦、船的船身（2026-11-17）：在那裡炸（終點是照準心射線算的、不一定含船）；剛出手的不算（甲板上開火）
-        if ((nearest && r.obj.position.distanceTo(nearest) < HELI_HIT + BLAST_RADIUS / 2) || (!r.police && !r.ghost && r.t > 1.5 && (this.inWarship(r.obj.position) || this.inBoat(r.obj.position)))) {
+        if ((nearest && r.obj.position.distanceTo(nearest) < HELI_HIT + BLAST_RADIUS / 2) || (!r.police && !r.ghost && r.t > 1.5 && (this.inWarship(r.obj.position) || this.inBoat(r.obj.position) || !!this.seaLife?.inBody(r.obj.position)))) {
           const at = r.obj.position.clone();
           dropModel(this.scene, r.obj);
           this.explode(at);
@@ -15114,6 +15114,9 @@ export class CityScene {
       for (const [id, p] of this.peers) if (p.boat) boat(`v${id}`, p.shown, BOAT_TOP[p.boat.kind]);
       if (this.warship && this.warship.sunk === null) boat('w', this.warship, WARSHIP_TOP * 0.6);
       for (const n of this.seaLife?.navyTargets() ?? []) if (!n.air) boat(`n${n.id}`, n, 2); // 追擊的海軍船艦（S145）：炸到照 explode 的 seaLife.hit 扣血
+      // 浮出來的海怪 `m`（2026-11-17 使用者：戰鬥機鎖得到海怪）：瞄身體中心，飛進身體就炸（inBody），explode 的 seaLife.hit 扣血
+      const mt = this.seaLife?.monsterTarget();
+      if (mt) list.push({ key: 'm', at: mt, kind: 'air', ground: this.pixelHeight(mt, SEA_Y) });
       return list;
     }
     const list: AimTarget[] = [];
@@ -15135,6 +15138,7 @@ export class CityScene {
     };
     if (this.copter?.wreck === null) copter('h-1', this.copter);
     for (const [owner, pp] of this.peerPolice) if (pp.view.heli && !pp.view.heli.wreck) copter(`h${owner}`, pp.view.heli);
+    for (const b of this.seaLife?.batTargets() ?? []) list.push({ key: `hb${b.id}`, at: { x: b.x, y: b.y, z: b.z }, kind: 'air', ground: this.pixelHeight(b, b.y) }); // 怪蝠（2026-11-17）：`h` 開頭 hitJet 不理，explode 的 seaLife.hit 扣血
     for (const n of this.seaLife?.navyTargets() ?? []) if (n.air) copter(`hn${n.id}`, { x: n.x, y: SEA_Y + 9 - HELI_TOP / 2, z: n.z }); // 海軍直升機（`h` 開頭：hitJet 不理，explode 的 seaLife.hit 扣血）
     return list;
   }
