@@ -16,7 +16,7 @@ describe('海軍與海怪規則',()=>{
   it('操控的人左鍵：巨妖纏住附近的船、利維坦對附近的人噴水柱，有冷卻、打不超過攻擊距離',()=>{const t={id:1,x:3,z:50,atSea:true,boat:true,stars:0};const k=spawnPilotMonster('kraken',5,{x:3,z:40},beach,9);const r=pilotAttack(k,{x:3,z:50},[t]);expect(r.actions).toEqual([{kind:'grab',owner:1,x:3,z:50}]);expect(pilotAttack(r.monster,{x:3,z:50},[t]).actions).toEqual([]);const l=spawnPilotMonster('leviathan',6,{x:3,z:40},beach,9);expect(pilotAttack(l,{x:3,z:50},[t]).actions[0]).toMatchObject({kind:'shell',owner:1});const far=pilotAttack(l,{x:3,z:400},[]).actions[0]!;expect(Math.hypot(far.x-l.x,far.z-l.z)).toBeCloseTo(PILOT_REACH.leviathan,5);});
   it('同步驗證操控欄位',()=>{const ok={v:1,hits:[],pilot:[1,'kraken'],steer:{x:1,z:2,heading:0},attack:[2,1,2]};expect(parseSeaPacket(ok)?.steer).toEqual({x:1,z:2,heading:0});expect(parseSeaPacket({...ok,pilot:[1,'godzilla']})).toBeNull();expect(parseSeaPacket({...ok,steer:{x:1,z:2,heading:NaN}})).toBeNull();expect(parseSeaPacket({...ok,attack:[1.5,1,2]})).toBeNull();});
 });
-import {BAT_ALT,BAT_HP,MONSTER_REACH,MONSTER_SHELL_FLY,shellAt,stepBats,type SeaBat,type SeaEvent} from './seaEncounter';
+import {BAT_ALT,BAT_HP,leadAim,MAX_LEAD,MONSTER_REACH,MONSTER_SHELL_FLY,shellAt,stepBats,type SeaBat,type SeaEvent} from './seaEncounter';
 describe('防空參與（吐彈、怪蝠）',()=>{
   const ev=(o:Partial<SeaEvent>):SeaEvent=>({id:1,kind:'shell',owner:1,x:20,z:0,fromX:0,fromZ:0,fromY:0,at:10,monster:'leviathan',...o});
   it('海怪吐彈飛 MONSTER_SHELL_FLY 秒、中間最高；出手前與落地後沒有位置；怪蝠撞的沒有弧線',()=>{
@@ -53,5 +53,28 @@ describe('海怪打陸上、空中的人（2026-11-17）',()=>{
     let bats:SeaBat[]=[{id:1,x:m.x,y:9,z:m.z,hp:BAT_HP,target:-1,circle:0,heading:0}],hit=null;
     for(let i=0;i<400&&!hit;i++){const r=stepBats(bats,m,[{id:3,x:m.x+20,z:m.z,atSea:false,boat:false,stars:0,y:15}],0.05,0);bats=r.bats;hit=r.impacts[0]??null;}
     expect(hit).toMatchObject({owner:3,y:15});
+  });
+});
+describe('吐彈瞄提前量（2026-11-17）',()=>{
+  it('照速度瞄飛到時的位置，太快的照 MAX_LEAD 截',()=>{
+    const t={id:1,x:0,z:0,y:20,atSea:false,boat:false,stars:0,vx:10,vy:-1,vz:0};
+    expect(leadAim(t)).toEqual({x:10*MONSTER_SHELL_FLY,z:0,y:20-MONSTER_SHELL_FLY});
+    const fast=leadAim({...t,vx:1000});
+    expect(Math.hypot(fast.x,fast.z)).toBeCloseTo(MAX_LEAD,5);
+    expect(leadAim({...t,vx:undefined,vy:undefined,vz:undefined})).toEqual({x:0,z:0,y:20});
+  });
+});
+describe('怪蝠自殺式追撞空中目標（2026-11-17）',()=>{
+  it('不繞圈直接追，追得上極速 30 的戰鬥機；海怪不對空中目標吐彈',()=>{
+    const m={...spawnSeaMonster('kraken',8,{x:0,z:30},beach),phase:'surface' as const,age:20,attack:0};
+    let bats:SeaBat[]=[{id:1,x:m.x,y:3,z:m.z,hp:BAT_HP,target:-1,circle:6,heading:0}],hit=null,x=m.x+10;
+    for(let i=0;i<200&&!hit;i++){x+=30*0.05;const r=stepBats(bats,m,[{id:5,x,z:m.z,y:25,air:true,atSea:false,boat:false,stars:0}],0.05,0);bats=r.bats;hit=r.impacts[0]??null;}
+    expect(hit).toMatchObject({owner:5,y:25});
+    expect(stepSeaMonster(m,0.1,[{id:5,x:m.x+20,z:m.z,y:25,air:true,atSea:false,boat:false,stars:0}],beach).actions).toEqual([]);
+  });
+  it('有空中目標時優先追它',()=>{
+    const m={...spawnSeaMonster('kraken',8,{x:0,z:30},beach),phase:'surface' as const};
+    const r=stepBats([{id:1,x:m.x,y:9,z:m.z,hp:BAT_HP,target:-1,circle:3,heading:0}],m,[{id:2,x:m.x+3,z:m.z,atSea:true,boat:true,stars:0},{id:6,x:m.x+30,z:m.z,y:20,air:true,atSea:false,boat:false,stars:0}],0.05,0);
+    expect(r.bats[0]?.target).toBe(6);
   });
 });

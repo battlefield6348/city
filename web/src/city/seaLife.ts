@@ -11,7 +11,7 @@ import { portBoatBoxes, type Port } from './port';
 import type { Pose } from './drive';
 import type { Box, Point } from './walk';
 import { SEA_Y } from './pier';
-import { BAT_EVERY, BAT_HP, BAT_MAX, damageSeaMonster, keepSea, shellAt, shellDelay, stepBats, type SeaBat, limbAt, navyFor, navyScatter, parseSeaPacket, pilotAttack, spawnPilotMonster, type SeaPilotPose, SEA_MONSTER_NAMES, seaAppearances, spawnSeaMonster, stepSeaMonster, type NavyBoat, type SeaEvent, type SeaHit, type SeaMonster, type SeaMonsterKind, type SeaPacket, type SeaTarget } from './seaEncounter';
+import { BAT_EVERY, BAT_EVERY_AIR, BAT_HP, BAT_MAX, damageSeaMonster, keepSea, MONSTER_REACH, shellAt, shellDelay, stepBats, type SeaBat, limbAt, navyFor, navyScatter, parseSeaPacket, pilotAttack, spawnPilotMonster, type SeaPilotPose, SEA_MONSTER_NAMES, seaAppearances, spawnSeaMonster, stepSeaMonster, type NavyBoat, type SeaEvent, type SeaHit, type SeaMonster, type SeaMonsterKind, type SeaPacket, type SeaTarget } from './seaEncounter';
 
 type ModelKind=SeaMonsterKind|'tentacle'|'navy'|'heli'|'bat';
 type ModelView={root:THREE.Group;mixers:THREE.AnimationMixer[]};
@@ -20,6 +20,7 @@ export class SeaLife {
   private sprites = new SeaSprites();
   private templates=new Map<ModelKind,GLTF>();
   private monster:SeaMonster|null=null;
+  private motion=new Map<number,{x:number;y:number;z:number;at:number;vx:number;vy:number;vz:number}>(); // 目標上一次的位置與速度（吐彈提前量）
   private navy:NavyBoat[]=[];
   private bats:SeaBat[]=[];
   private batTimer=0;
@@ -147,6 +148,16 @@ export class SeaLife {
   }
   tick(dt:number,host:boolean,owner:number,targets:SeaTarget[],b:Beach,area:Box,port:Port|null,day:number,minute:number,playing:boolean,pixel:boolean,piers:Box[],ships:Pose[],night=0){
     targets=targets.filter(t=>this.monster?.pilot==null||t.id!==this.monster.pilot); // 變成海怪的人不當目標（海軍、海怪都不打他本人）
+    // 每個目標的移動速度（吐彈瞄提前量用，2026-11-17）：照真實時間量（dt 被夾在 0.05，低 FPS 時照 dt 會量太快），平滑一下；瞬移、太久沒看到歸零
+    const now=performance.now()/1000;
+    targets=targets.map(t=>{
+      const y=t.y??SEA_Y,o=this.motion.get(t.id),gap=o?now-o.at:0;
+      let v={vx:0,vy:0,vz:0};
+      if(o&&gap>0.001&&gap<1&&Math.hypot(t.x-o.x,t.z-o.z)<60){const k=Math.min(1,gap*4);v={vx:o.vx+((t.x-o.x)/gap-o.vx)*k,vy:o.vy+((y-o.y)/gap-o.vy)*k,vz:o.vz+((t.z-o.z)/gap-o.vz)*k};}
+      else if(o&&gap<=0.001)v={vx:o.vx,vy:o.vy,vz:o.vz};
+      if(!o||gap>0.001)this.motion.set(t.id,{x:t.x,y,z:t.z,at:now,...v});
+      return {...t,...v};
+    });
     const nowTick=performance.now();dt=Math.min(1,Math.max(0,(nowTick-this.lastTick)/1000));this.lastTick=nowTick;
     const remoteHost=this.authority===null?undefined:this.remote.get(this.authority);
     if(!host&&remoteHost){this.bats=remoteHost.bats??[];this.monster=remoteHost.monster??null;this.navy=remoteHost.navy??[];this.events=remoteHost.events??[];this.processed=remoteHost.processed??[];this.navyRespawn=new Map(remoteHost.respawns??[]);if(remoteHost.natural){this.naturalDay=remoteHost.natural.day;this.naturalSeen=new Set(remoteHost.natural.used);}}
@@ -165,7 +176,7 @@ export class SeaLife {
       if(this.monster){const result=stepSeaMonster(this.monster,dt,targets,b);this.monster=result.monster;for(const e of result.actions)this.event(e.kind,e,e.owner,this.monster??e,e.kind==='shell'?shellDelay(this.monster?.kind):0,this.monster?.kind);}
       // 怪蝠：浮出水面時每 BAT_EVERY 秒放一隻；撞上就是一則沒有弧線的吐彈（落點扣血同海怪吐彈）
       const m=this.monster;
-      if(m?.phase==='surface'&&(this.batTimer-=dt)<=0&&this.bats.length<BAT_MAX){this.batTimer=BAT_EVERY;this.bats.push({id:++this.batSeq,x:m.x,y:SEA_Y+3,z:m.z,hp:BAT_HP,target:-1,circle:4+Math.random()*3,heading:0});}
+      if(m?.phase==='surface'&&(this.batTimer-=dt)<=0&&this.bats.length<BAT_MAX){this.batTimer=targets.some(t=>t.air&&Math.hypot(t.x-m.x,t.z-m.z)<MONSTER_REACH)?BAT_EVERY_AIR:BAT_EVERY;this.bats.push({id:++this.batSeq,x:m.x,y:SEA_Y+3,z:m.z,hp:BAT_HP,target:-1,circle:4+Math.random()*3,heading:0});}
       const flock=stepBats(this.bats,m,targets,dt,SEA_Y);this.bats=flock.bats;
       for(const h of flock.impacts){this.event('shell',h,h.owner,h.from,0,m?.kind);this.events[this.events.length-1]!.bat=true;}
       for(let left=dt;left>0.00001;left-=0.05)this.stepNavy(Math.min(left,0.05),targets,b,area,port,piers,ships);

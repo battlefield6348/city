@@ -16,10 +16,17 @@ export interface SeaMonster extends Point {
   id:number; kind:SeaMonsterKind; heading:number; hp:number; limbs:number[]; age:number; phase:SeaPhase; attack:number; grabbed:number|null; grabTime:number; killer:number|null;
   pilot?:number|null; // 玩家自己變的（S145，海上按上上下下左左右右）：誰在操控；電腦控制的沒有
 }
-export interface SeaTarget extends Point { id:number; stars:number; atSea:boolean; boat:boolean; y?:number } // y：腳底（載具底）的世界高度，陸上、空中的吐彈照它落
+export interface SeaTarget extends Point { id:number; stars:number; atSea:boolean; boat:boolean; y?:number; air?:boolean; vx?:number; vy?:number; vz?:number } // v：每秒移動（主機照前後位置量），吐彈照它瞄提前量 // y：腳底（載具底）的世界高度，陸上、空中的吐彈照它落
 // 海怪打得到海上以外的人（2026-11-17 使用者：路上、空中的也打，不只打船）：離海怪這麼近的陸上、空中玩家也是目標，只吐彈（拍浪、纏住照舊只對海上）
 export const MONSTER_REACH = 45;
 const inReach = (m: Point, t: SeaTarget) => t.atSea || Math.hypot(t.x - m.x, t.z - m.z) < MONSTER_REACH;
+export const MAX_LEAD = 90; // 提前量最多瞄多遠（量歪的速度不會把吐彈丟到天邊）
+/** 陸上、空中的目標：瞄吐彈飛到時它會在的地方（2026-11-17 使用者：戰鬥機、直升機飛得快，瞄現在的位置一定落空）。 */
+export function leadAim(t: SeaTarget): Point & { y?: number } {
+  const fly = MONSTER_SHELL_FLY, vx = t.vx ?? 0, vz = t.vz ?? 0;
+  const k = Math.min(1, MAX_LEAD / (Math.hypot(vx, vz) * fly || 1));
+  return { x: t.x + vx * fly * k, z: t.z + vz * fly * k, ...(t.y === undefined ? {} : { y: t.y + (t.vy ?? 0) * fly * k }) };
+}
 export interface NavyBoat extends Point {id:number;owner:number;heading:number;hp:number;air:boolean;cooldown:number}
 export interface SeaEvent extends Point {id:number;kind:'shell'|'wave'|'grab'|'sink'|'defeat';owner:number;fromX:number;fromZ:number;fromY?:number;at:number;monster?:SeaMonsterKind;cut?:boolean;bat?:boolean;y?:number} // y：落點高度（陸上、空中的目標；沒有是海面）；cut：吐彈被防空攔下（不落地、不扣血）；bat：怪蝠撞上來（沒有飛行的弧線）
 export interface SeaHit extends Point {y?:number;seq:number;damage:number;radius:number;monster:number|null;cut?:number} // cut：攔下第幾號吐彈事件（這則不算傷害）
@@ -78,7 +85,8 @@ export function stepSeaMonster(m:SeaMonster,dt:number,targets:SeaTarget[],b:Beac
   if(n.age>310)return {monster:null,actions};
   if(n.age<SEA_WARNING)return {monster:n,actions};
   const sea=targets.filter(t=>t.atSea);
-  const target=targets.filter(t=>inReach(n,t)).reduce<SeaTarget|null>((best,t)=>!best||Math.hypot(t.x-n.x,t.z-n.z)<Math.hypot(best.x-n.x,best.z-n.z)?t:best,null);
+  // 空中的交給怪蝠（自殺式追撞，2026-11-17 使用者）
+  const target=targets.filter(t=>inReach(n,t)&&!t.air).reduce<SeaTarget|null>((best,t)=>!best||Math.hypot(t.x-n.x,t.z-n.z)<Math.hypot(best.x-n.x,best.z-n.z)?t:best,null);
   if(n.kind==='leviathan'){
     n.phase=(n.age-SEA_WARNING)%24<9?'dive':'surface';
     if(m.phase==='dive'&&n.phase==='surface')actions.push({kind:'wave',x:n.x,z:n.z,owner:-1});
@@ -107,7 +115,7 @@ export function stepSeaMonster(m:SeaMonster,dt:number,targets:SeaTarget[],b:Beac
       n.attack=n.kind==='kraken'?8:6;
       if(n.kind==='kraken'&&n.limbs.some(h=>h>0)&&d<16&&target.boat){n.grabbed=target.id;n.grabTime=4;actions.push({kind:'grab',owner:target.id,x:target.x,z:target.z});}
       else if(target.atSea&&d<16)actions.push({kind:n.kind==='kraken'?'wave':'shell',owner:target.id,x:target.x,z:target.z});
-      else if(!target.atSea&&d<MONSTER_REACH)actions.push({kind:'shell',owner:target.id,x:target.x,z:target.z,y:target.y});
+      else if(!target.atSea&&d<MONSTER_REACH)actions.push({kind:'shell',owner:target.id,...leadAim(target)});
     }
   }
   return {monster:n,actions};
@@ -140,6 +148,11 @@ const BAT_RADIUS = 9;
 const BAT_SPEED = 9;
 const BAT_DIVE = 15;
 const BAT_IMPACT = 1.5;
+// 空中目標（飛機、直升機、戰鬥機）：怪蝠不繞圈，像自殺蟲直接追上去撞（2026-11-17 使用者：吐彈打不到飛得快的）；比戰鬥機極速 30 快才追得上
+export const BAT_CHASE = 36;
+const BAT_HIT_AIR = 3; // 追空中目標時多近算撞上（目標一直在動、主機看別人的位置又慢一點）
+export const BAT_EVERY_AIR = 3; // 範圍裡有空中目標時多快放一隻
+export const BAT_LEASH = 150; // 已經追上的空中目標咬住不放：離海怪這麼遠以內都繼續追（飛出 MONSTER_REACH 也一樣）
 /** 怪蝠飛一步（主機算）：回傳還在飛的與這步撞上的（owner 是被撞的人）。海怪不在或快死了全部散掉。 */
 export function stepBats(bats: SeaBat[], m: SeaMonster | null, targets: SeaTarget[], dt: number, seaY: number): { bats: SeaBat[]; impacts: (Point & { owner: number; from: Point & { y: number } })[] } {
   if (!m || m.phase === 'dying') return { bats: [], impacts: [] };
@@ -148,15 +161,23 @@ export function stepBats(bats: SeaBat[], m: SeaMonster | null, targets: SeaTarge
   const atSea = targets.filter((t) => inReach(m, t));
   for (const b0 of bats) {
     const b = { ...b0 };
-    let t = atSea.find((v) => v.id === b.target);
-    if (!t && atSea.length) {
-      t = atSea.reduce((a, v) => (Math.hypot(v.x - b.x, v.z - b.z) < Math.hypot(a.x - b.x, a.z - b.z) ? v : a));
+    let t = atSea.find((v) => v.id === b.target) ?? targets.find((v) => v.air && v.id === b.target && Math.hypot(v.x - m.x, v.z - m.z) < BAT_LEASH);
+    // 範圍裡有空中目標就優先追它（自殺式），沒有才挑最近的
+    const air = atSea.filter((v) => v.air);
+    if (air.length && !t?.air) t = undefined;
+    const pool = air.length ? air : atSea;
+    if (!t && pool.length) {
+      t = pool.reduce((a, v) => (Math.hypot(v.x - b.x, v.z - b.z) < Math.hypot(a.x - b.x, a.z - b.z) ? v : a));
       b.target = t.id;
     }
     const center = t ?? m;
     let goal: { x: number; y: number; z: number };
     let speed = BAT_SPEED;
-    if (t && b.circle <= 0) {
+    if (t?.air) {
+      b.circle = 0;
+      goal = { x: t.x, y: t.y ?? seaY, z: t.z };
+      speed = BAT_CHASE;
+    } else if (t && b.circle <= 0) {
       goal = { x: t.x, y: (t.y ?? seaY) + 1, z: t.z };
       speed = BAT_DIVE;
     } else {
@@ -168,7 +189,7 @@ export function stepBats(bats: SeaBat[], m: SeaMonster | null, targets: SeaTarge
     const step = Math.min(d, speed * dt);
     b.x += (dx / d) * step; b.y += (dy / d) * step; b.z += (dz / d) * step;
     if (Math.hypot(dx, dz) > 0.01) b.heading = Math.atan2(dx, dz);
-    if (t && b.circle <= 0 && d - step < BAT_IMPACT) impacts.push({ x: t.x, z: t.z, ...(t.atSea || t.y === undefined ? {} : { y: t.y }), owner: t.id, from: { x: b.x, y: b.y, z: b.z } });
+    if (t && b.circle <= 0 && d - step < (t.air ? BAT_HIT_AIR : BAT_IMPACT)) impacts.push({ x: t.x, z: t.z, ...(t.atSea || t.y === undefined ? {} : { y: t.y }), owner: t.id, from: { x: b.x, y: b.y, z: b.z } });
     else live.push(b);
   }
   return { bats: live, impacts };

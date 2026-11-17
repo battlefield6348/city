@@ -5765,8 +5765,8 @@ export class CityScene {
     }
     this.seaLife.setAuthority(this.seaHostId);
     const targets:SeaTarget[]=[];
-    if(this.mode==='walk'&&this.dead===null&&!this.seaPilot){const ws=this.interior&&this.warship;const p=ws?ws:this.boating?.state??this.eye;const atSea=inSea(this.suburbs!,p)&&this.feet()<=SEA_Y+6;const me=atSea?{x:p.x,z:p.z}:this.seaMe();targets.push({id:this.connId??0,x:me.x,z:me.z,y:atSea?undefined:this.seaMe().y,stars:this.wanted.stars,atSea,boat:!!this.boating});} // 在軍艦房間裡（地圖底下，S147）算在軍艦上
-    for(const[id,p]of this.peers)if(id>=0&&p.state.mode!=='off'&&p.state.mode!=='orbit'&&p.state.pose!=='die')targets.push({id,...(p.state.level===ROOM_Y&&this.warship?{x:this.warship.x,z:this.warship.z}:{x:p.shown.x,z:p.shown.z}),y:(p.state.level??this.groundAt(p.shown,0))+p.lift,stars:p.state.stars,atSea:inSea(this.suburbs!,p.shown)&&(p.state.level??this.groundAt(p.shown,0))+p.lift<=SEA_Y+6,boat:p.state.mode==='boat'});
+    if(this.mode==='walk'&&this.dead===null&&!this.seaPilot){const ws=this.interior&&this.warship;const p=ws?ws:this.boating?.state??this.eye;const atSea=inSea(this.suburbs!,p)&&this.feet()<=SEA_Y+6;const me=atSea?{x:p.x,z:p.z,y:SEA_Y}:this.seaMe();const air=!atSea&&(this.flying||this.piloting||!!this.armyRide?.plane)&&me.y-this.groundAt(me,0)>1;targets.push({id:this.connId??0,x:me.x,z:me.z,y:atSea?undefined:me.y,air,stars:this.wanted.stars,atSea,boat:!!this.boating});} // 在軍艦房間裡（地圖底下，S147）算在軍艦上
+    for(const[id,p]of this.peers)if(id>=0&&p.state.mode!=='off'&&p.state.mode!=='orbit'&&p.state.pose!=='die')targets.push({id,...(p.state.level===ROOM_Y&&this.warship?{x:this.warship.x,z:this.warship.z}:{x:p.shown.x,z:p.shown.z}),y:(p.state.level??this.groundAt(p.shown,0))+p.lift,air:(p.state.mode==='heli'||p.state.mode==='plane'||p.state.mode==='carride')&&p.lift>1,stars:p.state.stars,atSea:inSea(this.suburbs!,p.shown)&&(p.state.level??this.groundAt(p.shown,0))+p.lift<=SEA_Y+6,boat:p.state.mode==='boat'});
     const ships:Pose[] = this.boats.filter(b=>b.wreck===null&&!this.peerBoat(b.dock.slot)).map(b=>({...b.state,body:BOATS[b.kind].body}));
     for(const p of this.peers.values())if(p.boat)ships.push({...p.shown,body:BOATS[p.boat.kind].body});
     this.seaLife.tick(Math.min(dt,0.05),this.trafficHost,this.connId??0,targets,b,area,this.port,this.gameDay(),this.clockMinute(),this.mode==='walk',this.pixelOn,this.pier?pierBoxes(this.pier):[],ships,this.nightness());
@@ -5798,7 +5798,8 @@ export class CityScene {
     if(!inSea(this.suburbs,this.eye)||this.feet()>SEA_Y+6){
       // 陸上、空中（2026-11-17 使用者：海怪也打路上、空中的人）：只有海怪的吐彈與怪蝠打得到，落在身旁 3.5、上下 4 內才算（同海上）
       const me=this.seaMe();
-      if(e.kind==='shell'&&e.monster!==undefined&&e.owner===(this.connId??0)&&Math.hypot(me.x-e.x,me.z-e.z)<3.5&&Math.abs(me.y-(e.y??SEA_Y))<4)this.takeHit(-1,'rocket',true);
+      const r=this.flying||this.piloting||this.armyRide?.plane?6:3.5; // 飛機、直升機機身大、怪蝠追撞時主機看到的位置慢一點，範圍放寬
+      if(e.kind==='shell'&&e.monster!==undefined&&e.owner===(this.connId??0)&&Math.hypot(me.x-e.x,me.z-e.z)<r&&Math.abs(me.y-(e.y??SEA_Y))<r+0.5)this.takeHit(-1,'rocket',true);
       return;
     }
     const me=this.boating?.state??this.eye,d=Math.hypot(me.x-e.x,me.z-e.z);
