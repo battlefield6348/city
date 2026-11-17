@@ -4060,6 +4060,13 @@ export class CityScene {
     this.armyRide = null;
     this.riding = null;
     this.railWalk = null;
+    // 軍艦上的位置（S147，2026-11-17 使用者回報 Q 回俯瞰再進城又回到舵位、砲塔室）：掌舵、砲塔室、防空砲手一律退出
+    this.interior = null;
+    this.atHelm = false;
+    this.helmFromRoom = false;
+    this.aaGun = false;
+    this.aaFiring = false;
+    this.loadHold = 0;
     if (this.dead !== null) this.revive();
     this.stopAiming();
     this.tower = null;
