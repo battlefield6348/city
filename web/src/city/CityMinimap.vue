@@ -4,7 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
 import type { CityScene } from './CityScene';
 import type { CityLayout } from './layout';
-import { MAP_OUTSIDE, TASK, paintBase, peerDot, pulseRing, selfIcon, taskFrame, type MapBase } from './mapDraw';
+import { MAP_OUTSIDE, TASK, outerBase, paintBase, peerDot, pulseRing, selfIcon, taskFrame, type MapBase } from './mapDraw';
 import { MAP_RADIUS_DRIVE, MAP_RADIUS_WALK, toEdge, toMap } from './minimap';
 
 const props = defineProps<{
@@ -55,7 +55,7 @@ function frame(now: number) {
   ctx.clip();
   ctx.fillStyle = MAP_OUTSIDE;
   ctx.fillRect(0, 0, SIZE, SIZE);
-  paintBase(ctx, props.base, v, dpr, R, R);
+  paintBase(ctx, props.base, v, dpr, R, R, outerBase(props.scene?.mapWorld() ?? null));
 
   const arrows: { x: number; y: number; angle: number; on: boolean }[] = [];
   // 標記的那張在地圖像素上的位置（範圍外是邊緣箭頭的位置），最後畫擴散的圈

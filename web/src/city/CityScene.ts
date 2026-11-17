@@ -39,7 +39,8 @@ import { PixelView, type PixelCar, type PixelChar } from './pixel/PixelView';
 import { buildingAt, pixelY, shown } from './pixel/grid';
 import type { BakeArea } from './pixel/bake';
 import { coveredBy, fillsView } from './pixel/cover';
-import { worldGround } from './pixel/world';
+import { PLATFORM_TILE, worldGround } from './pixel/world';
+import type { MapWorld } from './mapDraw';
 import { featherRing, valueNoise } from './outskirts';
 import { aimPoint, lob, lockNear, targetAt, type AimTarget } from './pixel/aim';
 import { markPixelTree, PixelTrees, PLANT_ARGS, treeMeshes, treeSpots } from './pixel/treesPixel';
@@ -458,7 +459,7 @@ const NEEDLE_ARC = 2.2; // 指針從正上方往左右各轉多少（弧度）
 const LOOK_UP_MAX = 1.2; // 往上看時看的點最多抬到幾度（弧度，約 69 度；鏡頭在後下方，準心實際仰角約 70～80 度）
 // 防空砲手（2026-11-17 使用者：八門舷側小砲同時操控、只防空、二戰空爆彈留黑煙）
 const AA_PITCH = [-1.5, 0.25] as const; // 滑鼠上下看的範圍（負的往上）
-const AA_EYE_UP = 1.2; // 鏡頭在砲手站的地方往上多高
+const AA_CAM = { back: 14, up: 5, low: 1.5, minBack: 8 }; // 防空鏡頭（2026-11-17 使用者：原本在船尾砲手眼睛看不到全艦）：繞著軍艦中心（甲板上 up）往視線反方向退 back，往上看時鏡頭跟著往下、軍艦留在畫面下緣，最低到甲板上 low、水平至少退 minBack（往正上方看時不鑽進艦橋）
 const AA_SPEED = 55; // 砲彈速度
 const AA_RANGE = 90; // 沒經過飛機就在這麼遠空爆
 const AA_RELOAD = 0.3; // 每門砲多久打一發（八門錯開）
@@ -6121,16 +6122,19 @@ export class CityScene {
   // ---- 防空砲手（2026-11-17）：後甲板紫色光圈按 F；滑鼠看天上、按住左鍵八門舷側小砲一起打（另一舷轉不過來的不打）；
   // 空爆彈經過空中目標 AA_PROX 內就炸、沒經過就在 AA_RANGE 炸，留一團黑煙；只打天上（掉到地面、海面不炸、不傷人）----
 
-  /** 砲手的鏡頭：站在光圈上（跟著船），眼睛往上 AA_EYE_UP，照 heliLook 看（yaw 是絕對方位、pitch 負的往上）。 */
+  /** 砲手的鏡頭：人站在光圈上（跟著船），鏡頭繞著軍艦中心、照 heliLook 看（yaw 是絕對方位、pitch 負的往上），退到 AA_CAM 的位置。 */
   private aimAA() {
     const port = this.port;
-    if (!port) return;
+    const w = this.warship;
+    if (!port || !w) return;
     const d = shipWorld(port.ship, DOORS.aa.x, DOORS.aa.z);
     this.eye.set(d.x, port.ship.deckY + EYE_HEIGHT, d.z);
     const { yaw, pitch } = this.heliLook;
-    this.camera.position.set(d.x, port.ship.deckY + EYE_HEIGHT + AA_EYE_UP, d.z);
     const c = Math.cos(-pitch);
-    this.camera.lookAt(d.x + Math.sin(yaw) * c, this.camera.position.y + Math.sin(-pitch), d.z + Math.cos(yaw) * c);
+    const dir = new THREE.Vector3(Math.sin(yaw) * c, Math.sin(-pitch), Math.cos(yaw) * c);
+    const back = Math.max(AA_CAM.minBack, AA_CAM.back * c);
+    this.camera.position.set(w.x - Math.sin(yaw) * back, Math.max(port.ship.deckY + AA_CAM.low, port.ship.deckY + AA_CAM.up - AA_CAM.back * Math.sin(-pitch)), w.z - Math.cos(yaw) * back);
+    this.camera.lookAt(this.camera.position.clone().add(dir));
     this.updateSigns();
   }
 
@@ -14586,6 +14590,37 @@ export class CityScene {
       });
     }
     return (this.pixelFlat = list);
+  }
+
+  private mapWorldCache: { of: Suburbs; pier: Pier | null; world: MapWorld } | null = null;
+  /**
+   * 小地圖、全螢幕地圖的城外（2026-11-17 使用者：小地圖只有城市）：郊區地面與路（同 2D 的 worldGround）、海、環城高架、
+   * 架高的匝道與橫貫線、碼頭、航廈塔台、基地建築；郊區、碼頭沒換就回同一個物件（mapDraw 照它快取底圖）。沒有郊區（俯瞰模式）是 null。
+   */
+  mapWorld(): MapWorld | null {
+    const s = this.suburbs;
+    if (!s || !this.walkArea || !this.cityArea) return null;
+    const c = this.mapWorldCache;
+    if (c && c.of === s && c.pier === this.pier) return c.world;
+    const l = this.layout;
+    const base = l ? { minX: -(l.width + CITY_GROUND_PAD) / 2, maxX: (l.width + CITY_GROUND_PAD) / 2, minZ: -(l.depth + CITY_GROUND_PAD) / 2, maxZ: (l.depth + CITY_GROUND_PAD) / 2 } : null;
+    const hw = this.highway;
+    const decks = (hw?.ribbons ?? []).filter((r) => r.ys.some((y) => Math.abs(y) >= 0.02)).map((r) => ({ pts: r.pts, w: r.width }));
+    const pr = this.pier;
+    if (pr) decks.push({ pts: [pr.root, pr.tip], w: pr.halfW * 2 });
+    const world: MapWorld = {
+      area: this.walkArea,
+      ground: (() => {
+        const g = worldGround(s, hw, this.leisure ? [this.leisure.hill.lot] : [], base);
+        return s.base ? { ...g, fills: [...g.fills, { poly: s.base.area, tile: PLATFORM_TILE }] } : g; // 軍事基地的水泥地（2D 另外畫，worldGround 沒有）
+      })(),
+      ring: hw ? { hx: hw.hx, hz: hw.hz } : null,
+      decks,
+      blocks: [...(hw?.airport?.blocks ?? []).map((b) => b.box), ...(s.base?.buildings ?? []).map((b) => b.box)],
+      hole: this.cityArea,
+    };
+    this.mapWorldCache = { of: s, pier: pr, world };
+    return world;
   }
 
   // 城外像素地面：郊區重算過（新的一份）才換，篩選、換屋頂顏色不重烤；只在 2D 時算（切回 3D 時 setView2d 丟掉）。

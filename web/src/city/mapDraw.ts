@@ -2,6 +2,10 @@
 import { CRANE, FLAG, LOT_COLOR, SCAFFOLD, TYPE_COLORS } from './CityScene';
 import type { Building, CityLayout, Stage } from './layout';
 import { mapMatrix, type MapView } from './minimap';
+import { CORNER, DECK_WIDTH } from './highway';
+import type { Box, Point } from './walk';
+import { GROUND_TILE, PLATFORM_TILE, type WorldFill, type WorldGround } from './pixel/world';
+import { TILE } from './pixel/grid';
 
 export const MAP_OUTSIDE = '#1b1f24';
 const ROAD = '#383e45';
@@ -50,11 +54,101 @@ export function makeBase(layout: CityLayout, dimmed: Set<string>): MapBase {
   return { img, ox, oz, k };
 }
 
-/** 切到世界座標（地圖中心在 cx, cy）並貼上底圖；之後可以直接用世界座標畫。 */
-export function paintBase(ctx: CanvasRenderingContext2D, base: MapBase, v: MapView, dpr: number, cx: number, cy: number) {
+// ---- 城外（2026-11-17 使用者：小地圖只有城市，城外都沒畫）：郊區地面、路、高架、海，跟 2D 像素模式同一份 worldGround ----
+
+/** 場景給的城外資料（`CityScene.mapWorld()`；同一份城市不變就是同一個物件，底圖照它快取）。 */
+export interface MapWorld {
+  area: Box; // 畫多大（走路範圍加開船範圍）
+  ground: WorldGround;
+  ring: { hx: number; hz: number } | null; // 環城高架中心線（圓角矩形，城市中心為原點）
+  decks: { pts: Point[]; w: number }[]; // 架高的帶狀路面（匝道、橫貫線）與碼頭
+  blocks: Box[]; // 航廈、塔台、基地建築
+  hole: Box; // 城市（外圍道路外緣）：挖空，露出底下的城市底圖（它比城市多一圈路面色，會蓋住高架）
+}
+
+const GRASS = '#33503a';
+const SEA = '#1f4f78';
+const SAND = '#b8a06a';
+const CONCRETE = '#7d838b';
+const GRAVEL = '#857f70';
+const DECK = '#4c535c';
+const BLOCK = '#a4abb3';
+const STRIP_COLOR = { road: ROAD, race: '#45403c', runway: '#2c3036', path: '#9a8f78' } as const;
+const OUTER_SCALE = 3; // 城外每單位幾像素（城外大，解析度比城市低）
+
+function fillColor(f: WorldFill): string {
+  if (f.art === 'water') return SEA;
+  if (f.art === 'sand') return SAND;
+  if (f.art || f.surface || f.tile === PLATFORM_TILE) return CONCRETE;
+  if (f.tile === TILE.asphalt) return ROAD;
+  if (f.tile === GROUND_TILE.gravel) return GRAVEL; // 媽祖廟石子路
+  return GRASS;
+}
+
+const outerCache = new WeakMap<MapWorld, MapBase>();
+
+/** 城外底圖（低解析度一張，疊在城市底圖上面、城市那塊挖空）；同一份 MapWorld 只畫一次。 */
+export function outerBase(w: MapWorld | null): MapBase | null {
+  if (!w) return null;
+  const hit = outerCache.get(w);
+  if (hit) return hit;
+  const { area } = w;
+  const wd = area.maxX - area.minX;
+  const dp = area.maxZ - area.minZ;
+  const k = Math.min(OUTER_SCALE, BASE_MAX / Math.max(wd, dp, 1));
+  const img = document.createElement('canvas');
+  img.width = Math.ceil(wd * k);
+  img.height = Math.ceil(dp * k);
+  const ctx = img.getContext('2d')!;
+  ctx.setTransform(k, 0, 0, k, -area.minX * k, -area.minZ * k);
+  ctx.fillStyle = GRASS;
+  ctx.fillRect(area.minX, area.minZ, wd, dp);
+  const poly = (pts: Point[]) => {
+    ctx.beginPath();
+    pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.z) : ctx.moveTo(p.x, p.z)));
+    ctx.closePath();
+  };
+  for (const f of w.ground.fills) {
+    poly(f.poly);
+    ctx.fillStyle = fillColor(f);
+    ctx.fill();
+    if (f.tint) {
+      ctx.fillStyle = f.tint;
+      ctx.fill();
+    }
+  }
+  const line = (pts: Point[], width: number, color: string) => {
+    ctx.beginPath();
+    pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.z) : ctx.moveTo(p.x, p.z)));
+    ctx.lineWidth = width;
+    ctx.strokeStyle = color;
+    ctx.lineJoin = ctx.lineCap = 'round';
+    ctx.stroke();
+  };
+  for (const s of w.ground.strips) line(s.pts, s.w, STRIP_COLOR[s.kind]);
+  for (const b of w.blocks) {
+    ctx.fillStyle = BLOCK;
+    ctx.fillRect(b.minX, b.minZ, b.maxX - b.minX, b.maxZ - b.minZ);
+  }
+  if (w.ring) {
+    ctx.beginPath();
+    ctx.roundRect(-w.ring.hx, -w.ring.hz, w.ring.hx * 2, w.ring.hz * 2, CORNER);
+    ctx.lineWidth = DECK_WIDTH;
+    ctx.strokeStyle = DECK;
+    ctx.stroke();
+  }
+  for (const d of w.decks) line(d.pts, d.w, DECK);
+  ctx.clearRect(w.hole.minX, w.hole.minZ, w.hole.maxX - w.hole.minX, w.hole.maxZ - w.hole.minZ);
+  const out = { img, ox: area.minX, oz: area.minZ, k };
+  outerCache.set(w, out);
+  return out;
+}
+
+/** 切到世界座標（地圖中心在 cx, cy）並貼上底圖（有城外的再疊上去）；之後可以直接用世界座標畫。 */
+export function paintBase(ctx: CanvasRenderingContext2D, base: MapBase, v: MapView, dpr: number, cx: number, cy: number, outer: MapBase | null = null) {
   const [a, b, c, d, e, f] = mapMatrix(v);
   ctx.setTransform(dpr * a, dpr * b, dpr * c, dpr * d, dpr * (e + cx), dpr * (f + cy));
-  ctx.drawImage(base.img, base.ox, base.oz, base.img.width / base.k, base.img.height / base.k);
+  for (const m of outer ? [base, outer] : [base]) ctx.drawImage(m.img, m.ox, m.oz, m.img.width / m.k, m.img.height / m.k);
 }
 
 /** 我的任務的黃框（世界座標下畫）；標記的那張框粗一點。 */

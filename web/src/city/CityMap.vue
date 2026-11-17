@@ -7,7 +7,7 @@ import StatusTag from '@/issues/StatusTag.vue';
 import CityLegend from './CityLegend.vue';
 import type { CityScene } from './CityScene';
 import { ROAD, type CityLayout } from './layout';
-import { MAP_OUTSIDE, PEER, TASK, paintBase, peerDot, pulseRing, selfIcon, taskFrame, type MapBase } from './mapDraw';
+import { MAP_OUTSIDE, PEER, TASK, outerBase, paintBase, peerDot, pulseRing, selfIcon, taskFrame, type MapBase } from './mapDraw';
 import { buildingAt, fitView, fromMap, toMap } from './minimap';
 
 const props = defineProps<{
@@ -72,7 +72,7 @@ function frame(now: number) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = MAP_OUTSIDE;
   ctx.fillRect(0, 0, w, h);
-  paintBase(ctx, props.base, v, dpr, w / 2, h / 2);
+  paintBase(ctx, props.base, v, dpr, w / 2, h / 2, outerBase(props.scene?.mapWorld() ?? null));
   for (const key of props.tasks) {
     const b = byKey.value.get(key);
     if (b) taskFrame(ctx, b, key === props.selected, v.scale);
