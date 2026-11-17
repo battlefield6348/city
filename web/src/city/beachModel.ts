@@ -1,3 +1,5 @@
+import { SEA_SURFACE_Y, WAVE_PERIOD, WAVE_REACH } from './seaSurface';
+export { WAVE_PERIOD, WAVE_REACH } from './seaSurface';
 // 沙灘與海的樣子（S132）：沙灘一塊平面（過了海岸線往下斜成海床）、海一大片著色器平面（近岸淺綠到遠方深藍、浪花帶一波波往岸上推、
 // 海水邊緣漫上沙灘再退回、退過的沙變深慢慢乾）。只用兩個網格，不做物理模擬。座標照 Beach 的 out（往海）與沿岸方向。
 import * as THREE from 'three';
@@ -7,13 +9,13 @@ import { valueNoise } from './outskirts';
 import { LIE_RECLINE } from './rites';
 import type { Box } from './walk';
 
-export const WAVE_PERIOD = 7; // 一波浪幾秒
-export const WAVE_REACH = 2.5; // 浪最多漫上沙灘多遠（約 9 公尺）
+
+
 const SEA_FAR = 2500; // 海往外鋪多遠（遠處被霧蓋掉）
 const SEA_CHUNK = 40; // 近岸細網格沿海岸每段多長（S135）
 const SEABED = 1.5; // 淺水區外海床往下多深（要比湧浪最低的波谷深很多，不然波谷時沙子從海裡透出來，使用者截圖）
 const SEABED_RUN = 6; // 從淺水區外緣斜到最深要多遠
-export const WATER_Y = 0.06 - SEA_DROP; // 海面高（淺水區的底是 −SEA_DROP，水蓋過腳踝）
+export const WATER_Y = SEA_SURFACE_Y; // 海面高（淺水區的底是 −SEA_DROP，水蓋過腳踝）
 
 const SAND_DAY = '#e8d6a2';
 const SAND_NIGHT = '#6a6047';

@@ -1,3 +1,6 @@
+import { swimStrokeCanvas } from './swimArt';
+import { RING_BREAK_SECONDS } from '../swimming';
+import { swimRingCanvas } from '../swimRing';
 import { portOf } from '../port';
 import { portScenery } from './portPixel';
 import { melonCanvas } from './crowdArt';
@@ -42,7 +45,7 @@ const WORLD_IDLE = 120; // 幾格沒用到才可以丟
 const WORLD_ORDER = -1; // 城外地面在城市地面（0）底下
 
 /** 2D 要畫的一個人：自己是 −1。y 是畫的腳下高度（CityScene.pixelY：地形照實、高出的壓縮）；shade 是在高架底下。 */
-export interface PixelChar { id: number | string; x: number; y?: number; z: number; avatar: Avatar | null; char?: number; shade?: boolean; miko?: boolean; npc?: keyof typeof NPC_PALETTES; heading?: number; melon?: boolean; down?: boolean } // char：直接指定第幾個像素人物（警察）
+export interface PixelChar { id: number | string; x: number; y?: number; z: number; avatar: Avatar | null; char?: number; shade?: boolean; miko?: boolean; npc?: keyof typeof NPC_PALETTES; heading?: number; melon?: boolean; down?: boolean; swimming?: boolean; ringVisible?: boolean; ring?: number; breakAge?: number; struggling?: boolean } // char：直接指定第幾個像素人物（警察）
 
 /** 2D 要畫的一台車（第 2 段）：車流、自己開的、別人開的、警車。heading 同 3D（0 朝 +z）。 */
 export interface PixelCar { id: string; x: number; y?: number; z: number; heading: number; variant: number; kind: 'car' | 'moto' | 'police'; burnt?: boolean; shade?: boolean; occupied?: boolean }
@@ -52,7 +55,7 @@ export interface PixelCar { id: string; x: number; y?: number; z: number; headin
 const CAR_SIZE = { car: [0.75, 1.5], police: [0.75, 1.5], moto: [0.8, 1.6] } as const;
 const POLICE_BLINK = 4; // 警燈每秒換色幾次
 
-interface CharView { mesh: THREE.Mesh; ghost: THREE.Mesh; tex: THREE.Texture; face: Facing; last: { x: number; z: number }; walkT: number; prop?: THREE.Mesh }
+interface CharView { mesh: THREE.Mesh; ghost: THREE.Mesh; tex: THREE.Texture; face: Facing; last: { x: number; z: number }; walkT: number; prop?: THREE.Mesh; ring?: THREE.Mesh; stroke?: THREE.Mesh }
 type Slot = 'ground' | 'glow';
 
 /** 像素圖的貼圖（不糊、不做 mipmap、sRGB）；機場、聖地、山的像素圖也用。 */
@@ -480,12 +483,16 @@ export class PixelView {
     }
   }
 
-  private dropCar(v: { mesh: THREE.Mesh; ghost: THREE.Mesh; prop?: THREE.Mesh }) {
+  private dropCar(v: { mesh: THREE.Mesh; ghost: THREE.Mesh; prop?: THREE.Mesh; ring?: THREE.Mesh; stroke?: THREE.Mesh }) {
+    if (v.stroke) dropMesh(v.stroke);
+    if (v.ring) dropMesh(v.ring, true);
     if (v.prop) dropMesh(v.prop, true);
     dropMesh(v.ghost, true);
     dropMesh(v.mesh);
   }
 
+  private swimRingTextures = new Map<number, THREE.Texture>();
+  private swimStrokeTexture: THREE.Texture | null = null;
   private mikoAtlas: HTMLCanvasElement | null = null;
   private npcAtlas = new Map<string, HTMLCanvasElement>(); // 四座聖地 NPC 換過色的人物圖
 
@@ -517,6 +524,12 @@ export class PixelView {
         const u = (tile % SHEET.cols) * tw;
         v.tex.repeat.set(flip ? -tw : tw, SHEET.tile / sheet.height);
         v.tex.offset.set(flip ? u + tw : u, 1 - ((Math.floor(tile / SHEET.cols) + 1) * SHEET.tile) / sheet.height);
+      if (c.swimming) {
+        const full = v.tex.repeat.y;
+        v.tex.repeat.y *= 0.625;
+        v.tex.offset.y += full * 0.375;
+      }
+      v.mesh.scale.z = c.swimming ? 0.625 : 1;
       v.mesh.rotation.y = c.down ? Math.PI / 2 : 0;
       v.mesh.position.set(c.x, (c.y ?? 0) + 0.05, c.z - (c.down ? 0.1 : 0.5)); // 腳踩在人的位置：圖往北（畫面上方）挪半格；y 已經是畫的高度
       v.mesh.renderOrder = sortOrder(c.z);
@@ -532,6 +545,39 @@ export class PixelView {
         v.prop.renderOrder = v.mesh.renderOrder + 0.1;
         tintNight(v.prop.material as THREE.MeshBasicMaterial, tone);
       }
+      if (c.swimming && !v.stroke) {
+        v.stroke = flat(0, (this.swimStrokeTexture ??= pixelTexture(swimStrokeCanvas())).clone(), { alphaTest: 0.5 });
+        v.stroke.scale.set(1,1,1); this.actors.add(v.stroke);
+      }
+      if (v.stroke) {
+        v.stroke.visible = !!c.swimming;
+        const frame = Math.floor(performance.now() / (c.struggling ? 100 : moving ? 160 : 280)) % 4;
+        const direction = { down: 0, left: 1, up: 2, right: 3 }[v.face];
+        const map = (v.stroke.material as THREE.MeshBasicMaterial).map!;
+        map.repeat.set(0.25,0.25); map.offset.set(frame/4,1-(direction+1)/4);
+        v.stroke.position.set(c.x, (c.y ?? 0)+0.055, c.z-0.2);
+        v.stroke.renderOrder = v.mesh.renderOrder-0.1;
+        tintNight(v.stroke.material as THREE.MeshBasicMaterial,tone);
+      }
+      const showRing = !!(c.ringVisible ?? c.swimming);
+      const ringHits = c.ring ?? 3;
+      const ringAge = c.breakAge ?? RING_BREAK_SECONDS;
+      const ringArt = Math.max(1, ringHits);
+      if (showRing && !this.swimRingTextures.has(ringArt)) this.swimRingTextures.set(ringArt, pixelTexture(swimRingCanvas(ringArt)));
+      if (showRing && !v.ring) {
+        v.ring = flat(0, this.swimRingTextures.get(ringArt)!, { alphaTest: 0.5 });
+        v.ring.scale.set(0.7, 1, 0.42);
+        this.actors.add(v.ring);
+      }
+      if (v.ring) {
+        v.ring.visible = showRing && (ringHits > 0 || ringAge < RING_BREAK_SECONDS);
+        if (showRing) (v.ring.material as THREE.MeshBasicMaterial).map = this.swimRingTextures.get(ringArt)!;
+        const burst = ringHits > 0 ? 0 : Math.min(1,ringAge/RING_BREAK_SECONDS);
+        v.ring.scale.set(0.7+burst*0.2,1,0.42*(1-burst*0.9));
+        v.ring.position.set(c.x, (c.y ?? 0) + 0.06, c.z - 0.02);
+        v.ring.renderOrder = v.mesh.renderOrder - 0.05;
+        tintNight(v.ring.material as THREE.MeshBasicMaterial, tone);
+      }
       this.placeGhost(v.ghost, v.mesh, shown({ x: c.x, z: c.z - 0.4 }, c.y ?? 0), c.z); // 看身體中間那一點
     }
     for (const [id, v] of this.chars) {
@@ -544,6 +590,8 @@ export class PixelView {
   dispose() {
     this.bakeSeq++;
     this.melonTexture?.dispose();
+    for (const tex of this.swimRingTextures.values()) tex.dispose();
+    this.swimStrokeTexture?.dispose();
     this.highway.dispose();
     this.shrine.dispose();
     this.airport.dispose();

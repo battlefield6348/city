@@ -1,3 +1,4 @@
+import { SEA_SPRITE_SPANS } from './seaSprites';
 import { ghostArt } from './crowdArt';
 import * as THREE from 'three';
 import type { Point } from '../walk';
@@ -93,8 +94,19 @@ export class PixelMovers{
   readonly root=new THREE.Group();
   private looks=new Map<string,Look>();
   private objects=new Map<string,THREE.Mesh<THREE.PlaneGeometry,THREE.MeshBasicMaterial>>();
+  private boatSheets = new Map<string, THREE.Texture>();
+  private boatReady = new Set<string>();
+  private disposed = false;
   sources:THREE.Object3D[]=[];
-  constructor(scene:THREE.Scene){scene.add(this.root);}
+  constructor(scene:THREE.Scene){
+    scene.add(this.root);
+    const loader = new THREE.TextureLoader();
+    for (const kind of ['cruiser', 'speedboat'] as const) {
+      const tex = loader.load(`${import.meta.env.BASE_URL}sprites/sea/${kind}.png`, () => { if (!this.disposed) this.boatReady.add(kind); });
+      tex.magFilter = tex.minFilter = THREE.NearestFilter; tex.generateMipmaps = false; tex.colorSpace = THREE.SRGBColorSpace;
+      this.boatSheets.set(kind, tex);
+    }
+  }
   frame(list:PixelMover[],night:number){
     const seen=new Set<string>();this.sources=[];
     for(const p of list){
@@ -102,21 +114,31 @@ export class PixelMovers{
       const direction=((Math.round(p.heading/(Math.PI/8))%16)+16)%16;
       const phase=p.kind==='heli'||p.kind==='soldier'?Math.floor(performance.now()/250)%2:0;
       const turret=Math.round((p.turret??0)/(Math.PI/8));
-      const key=`${p.kind}:${direction}:${!!p.open}:${phase}:${turret}`;
+      const baked = this.boatReady.has(p.kind);
+      const key=`${baked ? "baked:" : ""}${p.kind}:${direction}:${!!p.open}:${phase}:${turret}`;
       let look=this.looks.get(key);
       if(!look){
+        if (baked && (p.kind === 'cruiser' || p.kind === 'speedboat')) {
+          const span = SEA_SPRITE_SPANS[p.kind];
+          const tex = this.boatSheets.get(p.kind)!.clone(); tex.needsUpdate = true;
+          tex.repeat.set(1/16, 1); tex.offset.set(direction/16, 0);
+          const image = { w: span*PX, h: span*PX, x0: -span/2, z0: -span/2, front: 0, rgba: new Uint8ClampedArray() };
+          look = { image, geo: new THREE.PlaneGeometry(span, span).rotateX(-Math.PI/2), tex };
+          this.looks.set(key, look);
+        } else {
         const image=p.kind==='ghost'?ghostArt():raster(rotateShape(moverShape(p.kind,p.open,phase,turret*Math.PI/8),direction*Math.PI/8),0,false);
         const c=document.createElement('canvas');c.width=image.w;c.height=image.h;c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(image.rgba),image.w,image.h),0,0);
         look={image,geo:new THREE.PlaneGeometry(image.w/PX,image.h/PX).rotateX(-Math.PI/2),tex:pixelTexture(c)};this.looks.set(key,look);
+        }
       }
       let mesh=this.objects.get(p.id);
       if(!mesh){mesh=new THREE.Mesh(look.geo,new THREE.MeshBasicMaterial({map:look.tex,transparent:true,alphaTest:0.1,depthTest:false,depthWrite:false}));this.objects.set(p.id,mesh);this.root.add(mesh);}
       mesh.geometry=look.geo;mesh.material.map=look.tex;
-      mesh.position.set(p.x+look.image.x0+look.image.w/PX/2,p.y+0.05,p.z+look.image.z0+look.image.h/PX/2);
+      mesh.position.set(p.x+look.image.x0+look.image.w/PX/2,p.y+0.05+(baked?(p.kind==='cruiser'?0.45:0.1):0),p.z+look.image.z0+look.image.h/PX/2);
       mesh.renderOrder=p.air?2_500_000:p.kind==='pier'?5:sortOrder(p.z+look.image.front); // 碼頭是地面，永遠在人下面
       if(p.burnt)mesh.material.color.setHex(0x465047);else tintNight(mesh.material,nightTone(night));
     }
     for(const [id,mesh]of this.objects)if(!seen.has(id)){mesh.material.dispose();mesh.removeFromParent();this.objects.delete(id);}
   }
-  dispose(){for(const m of this.objects.values())m.material.dispose();for(const l of this.looks.values()){l.geo.dispose();l.tex.dispose();}this.objects.clear();this.looks.clear();this.sources=[];this.root.removeFromParent();}
+  dispose(){this.disposed=true;for(const tex of this.boatSheets.values())tex.dispose();for(const m of this.objects.values())m.material.dispose();for(const l of this.looks.values()){l.geo.dispose();l.tex.dispose();}this.objects.clear();this.looks.clear();this.sources=[];this.root.removeFromParent();}
 }

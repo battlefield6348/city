@@ -427,3 +427,11 @@
 - Q 回俯瞰（`exitWalk`）也清掉軍艦上的位置（2026-11-17 使用者回報再進城又回到舵位）：`interior`、`atHelm`、`helmFromRoom`、`aaGun`、`aaFiring`、`loadHold`；在軍艦上新增「操作中」的狀態時要一起加進去（死掉的 `warshipRespawn`、沉船也各自清一份）
 - 小地圖、全螢幕地圖畫城外（2026-11-17 使用者：小地圖只有城市）：場景 `mapWorld()` 給 `MapWorld`（範圍是 `walkArea`、郊區地面與路照 2D 的 `worldGround` 再加軍事基地水泥地、環城高架圓角矩形、架高的帶狀路面與碼頭 `decks`、航廈塔台與基地建築 `blocks`、城市 `hole`；郊區與碼頭沒換就回同一個物件），`mapDraw.ts` 的 `outerBase` 照它畫一張每單位 `OUTER_SCALE` 3 像素的城外底圖（`WeakMap` 快取），城市那塊挖空、疊在城市底圖上面（城市底圖比城市多一圈路面色，墊在下面的話會蓋住環城高架），`paintBase` 多帶它。shortcut：八卦山、軍港貨櫃與圍籬、聖地建築沒畫（只有地面）；俯瞰模式沒有郊區所以沒有城外
 - 海怪時的防空（2026-11-17 使用者：只有通緝時防空才有事做；選「攔截吐彈」＋「飛行小怪」）：`seaEncounter.ts` 的 `shellAt(e, now, seaY)` 是吐彈弧線（畫面、防空共用；海怪的飛 `MONSTER_SHELL_FLY` 2.6 秒、弧高 10，海軍照舊 1.6 秒、6；`shellDelay` 給出手延遲），`SeaEvent.cut` 被攔下、`SeaHit.cut` 是攔截請求（傷害不算）。`SeaLife.intercept(id)` 先記 `cutLocal`（自己不畫不扣）再送 hit，主機 `process` 在落地前把那則標 `cut`，`consumeEvents`、畫面、軍艦扣血都略過；**軍艦扣血改成落地（`e.at` 到了）才扣**（原本主機一看到事件就扣，攔截來不及）。怪蝠 `SeaBat`（`public/models/sea-monsters/bat.glb`，Quaternius CC0，`Flying` 動畫）：主機在海怪浮出時每 `BAT_EVERY` 6 秒放一隻（最多 `BAT_MAX` 4），`stepBats` 在目標上空 `BAT_ALT` 繞 4～7 秒再俯衝，撞上變成一則 `bat: true` 的吐彈事件（沒有弧線、落點扣血：軍艦 `DAMAGE.bat` 8，船上的人照海怪吐彈），海怪不在或要死了全散；同步放主機封包 `bats`，畫面照它每格平滑跟上；`seaLife.ray` 含怪蝠（槍打得到）、`hit` 照三維距離扣 `BAT_HP` 30。場景：`aaTargets` 多了天上的吐彈與怪蝠（近炸），`airDamage` 在 `AA_LETHAL` 內一發攔下吐彈、怪蝠扣 `AA_DMG`（兩發）。shortcut：吐彈照真實時間飛，swiftshader 每秒 2～3 格時砲座轉不過來，實測攔截是直接在吐彈位置引爆驗的；怪蝠沒有死亡動畫（直接消失）、2D 沒畫、鎖定不到；吐彈與怪蝠落在甲板上的人旁邊照樣讓他陣亡（原本海怪吐彈就是這樣）
+
+## S156 冒險游泳與海邊效果
+
+- `swimming.ts`：圈擋三次海怪攻擊，破圈後 30 秒體力（加速兩倍消耗），歸零立即溺水，沒有掙扎倒數。淺水恢復體力，上岸、登船、復活補圈。
+- `seaSurface.ts` 對應海面 shader，`swimPose.ts` 疊加划水／踩水姿勢，`swimCollision.ts` 擋海怪本體和觸手；軍艦甲板、水泥碼頭不算游泳。
+- `BeachTrails` 最多 96 個短暫腳印／漣漪，水花和沙粒沿用粒子池；浪沖來加速洗掉腳印。
+- `seaModel.ts` 校正利維坦 Z-up；`pixel/seaSprites.ts`、`sprites/sea` 與 `tools/bake-sea-sprites.cjs` 提供 2D 方向圖，授權隨素材保存。
+- `shiftInput.ts` 左右 Shift 同等，支援通用 code 和漏收事件。`tools/verify-sea.cjs` 驗證移動、圈破、登船、直接溺水與海怪碰撞。

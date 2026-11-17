@@ -1,3 +1,10 @@
+import { updateShiftKeys } from './shiftInput';
+import { slideSeaBodies } from './swimCollision';
+import { BeachTrails } from './beachTrails';
+import { applySwimPose, clearSwimPose } from './swimPose';
+import { seaSurfaceAt, shoreIsWet } from './seaSurface';
+import { freshSwim, hitSwimRing, stepSwimming, swimSink, swimSpeed, SWIM_SECONDS, type SwimStatus } from './swimming';
+import { setSwimRing } from './swimRing';
 import { SeaLife } from './seaLife';
 import { NAVY_DAMAGE, NAVY_HIT, PILOT_SPEED, keepSea, type SeaEvent, type SeaMonsterKind, type SeaPilotPose, type SeaTarget } from './seaEncounter';
 import { SeaCombat } from './seaCombat';
@@ -94,7 +101,7 @@ import { PLANE_BODY, planeSweep, stepPlane, type PlaneInput, type PlaneState } f
 import { beachY } from './beach';
 import { BOARD_SPEED, BOAT_FLEET, BOAT_RESPAWN, BOAT_RETURN, boatBounds, BOATS, keepAfloat, stepBoat, toBoat, type BoatInput, type BoatKind, type BoatState } from './boat';
 import { BOAT_FILES, BOAT_URL, bobBuoys, drawPier, fitBoatKit, makeBoatView, placeBoatView, sternOf, Wake, type BoatKit, type BoatView } from './boatModel';
-import { BOAT_REACH, boatToPier, keepOnPier, landingOnPier, makePier, onPier, pierBoxes, pierY, SEA_Y, type Dock, type Pier } from './pier';
+import { BOAT_REACH, boatToPier, landingOnPier, makePier, onPier, pierBoxes, pierY, SEA_Y, type Dock, type Pier } from './pier';
 import { seaLayout } from './seaLayout';
 import type { Body } from './drive';
 import { COLLAPSE_FALL, collapseShape, crushDamage, HURT_REACH, RUBBLE, RUBBLE_SECONDS } from './collapse';
@@ -104,7 +111,7 @@ import { VEND_CHANCE, VEND_COOLDOWN, VEND_HALF, vendBoxes, vendOut, vendSpots, t
 import type { Kill } from './kills';
 import { HELI_SEATS, PLANE_SEATS, SEND_EVERY, STILL, approach, motionOf, packNpcKaiju, parsePeer, predict, type NpcKaiju, type AvatarPose, type Motion, type PeerState, type PeerWire, type PingKind, pingSlot } from './peers';
 import { blessLeft } from './blessing';
-import { addBeach, inSea, inShallow, keepAshore, type Ground, groundUnder, type Hill, hillGrid, hillY, plantSpots, type Plaza, SITE_GROUND, slopeY, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_SIZE, suburbHeight, suburbsFor, tooSteep, type SiteKind, type Suburbs } from './suburbs';
+import { addBeach, inSea, inShallow, onSand, keepAshore, type Ground, groundUnder, type Hill, hillGrid, hillY, plantSpots, type Plaza, SITE_GROUND, slopeY, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_SIZE, suburbHeight, suburbsFor, tooSteep, type SiteKind, type Suburbs } from './suburbs';
 import { JIAO_LABELS, MAX_LAMPS } from './mazu';
 import { lightLamps, makeMazu, makeSansa, type MazuModel } from './sacredModel';
 import { MAX_CANDLES, nearestSeat, PEW_SEATS } from './church';
@@ -1303,6 +1310,7 @@ export interface CitySceneEvents {
   civic?: () => void; // 市政大樓：俯瞰點大樓、2D 點廣場、走到大門口按 E（S130），CityView 開市政功能選單
   springBoard?: () => void;
   beach: (near: boolean) => void; // 走到沙灘附近（S132，換成海浪環境音），離開給 false
+  swim?: (status: SwimStatus | null) => void;
   seaAlert?: (kind:'warning'|'roar',monster:'kraken'|'leviathan') => void;
   seaDefeated?: (name:string,killer:number|null) => void;
   warshipSignal?: (kind: SignalKind, from: number) => void; // 軍艦（S147）：船上的人收到「需要裝填」「已裝填」
@@ -1348,7 +1356,7 @@ export interface CitySceneEvents {
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
 export type CarHint = 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
-export type DeathCause = 'hit' | 'fall';
+export type DeathCause = 'hit' | 'fall' | 'drown';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
 export type TowerHint = { phase: 'door' | 'up' | 'down' | 'roof' | 'fall' | 'chute'; floors: number } | null;
 
@@ -1910,6 +1918,12 @@ export class CityScene {
   private mudColor = new THREE.Color();
   private mudNext = 0;
   private mudOwed = 0;
+  private mudSize = new Float32Array(MUD_MAX).fill(1);
+  private beachTrails = new BeachTrails();
+  private beachStep = 0;
+  private beachFoot = 1;
+  private beachPrev: Point | null = null;
+  private swimRipple = 0;
   // 跳躍：離地高度與往上的速度（落地時兩個都是 0）
   private jumpY = 0;
   private jumpV = 0;
@@ -1949,6 +1963,8 @@ export class CityScene {
   // 攻擊（S35）：血量、上次受傷與出手的時間（performance.now 秒）、還沒送出去的打擊
   private hp = MAX_HP;
   private hurtAt = 0;
+  private swimState = freshSwim();
+  private swimHint = '';
   private wanted: Wanted = WANTED_NONE; // 通緝（S56）
   // 警察（S56-2，見 police.ts）：狀態、模板、畫出來的東西
   private police = { cruisers: [] as Cruiser[], cops: [] as Cop[], nextId: 1, respawn: 0, gone: new Map<number, number>(), goals: new Map<number, { p: Point; final: boolean; along?: Point; passed?: Point; t: number }>(), knocked: new Map<number, number>(), taken: new Map<number, number>() };
@@ -2234,7 +2250,7 @@ export class CityScene {
     for (let i = 0; i < MUD_MAX; i++) this.mud.setColorAt(i, this.mudColor.set('#5a3d22'));
     this.mud.count = 0;
     this.mud.frustumCulled = false;
-    this.scene.add(this.mud);
+    this.scene.add(this.mud, this.beachTrails.root);
     this.scene.add(this.canopy, this.leaves);
     this.scene.add(this.selfBubble);
     this.holes.count = HOLE_MAX;
@@ -2521,13 +2537,13 @@ export class CityScene {
     // 環狀線車站、車廂裡（2026-11-04 使用者回報別人在車站裡時名單是俯瞰、城裡看不到）：送離地面那層多高、層是地面
     // （高架站、高架上的車廂是正的，機場地下站是負的）
     const railGround = this.railWalk || this.gondolaWalk ? this.groundAt(this.eye, 0) : 0; // 纜車車廂裡（S122）也一樣
-    const j = this.railWalk || this.gondolaWalk ? this.eye.y - EYE_HEIGHT - railGround : t && t.phase !== 'up' ? this.eye.y - EYE_HEIGHT - this.groundAt(this.eye) : this.jumpY;
+    const j = this.swimmingAt(this.eye, this.feet()) ? this.eye.y - EYE_HEIGHT - this.groundAt(this.eye, this.feet()) : this.railWalk || this.gondolaWalk ? this.eye.y - EYE_HEIGHT - railGround : t && t.phase !== 'up' ? this.eye.y - EYE_HEIGHT - this.groundAt(this.eye) : this.jumpY;
     const g = this.weapon === 'punch' || this.inSanctuary() || this.lying() ? undefined : this.weapon;
     const l = this.highway ? r2(this.railWalk || this.gondolaWalk ? railGround : this.groundAt(this.eye, this.feet())) : undefined;
     const rt = this.rite && !t ? packRite(this.rite) : undefined;
     const kz = this.kaiju;
     if (kz) return { m: 'walk', x: r2(this.eye.x), z: r2(this.eye.z), h: r2(kz.heading), j: 0, p: 'idle', a, l, kj: Math.ceil(kaijuLeft(kz.until, Date.now())), kh: Math.round(kz.hp), kb: kz.to ? [r2(kz.to.x), r2(kz.to.y), r2(kz.to.z)] : undefined };
-    return { m: 'walk', ws, x: r2(this.eye.x), z: r2(this.eye.z), h: r2(h), j: r2(j), p: this.myPose, a, g, l, rt, rest: this.soaking() ? 'soak' as const : undefined };
+    return { m: 'walk', sw: this.swimmingAt(this.eye, this.feet()) ? [this.swimState.ring, this.swimState.breakAge, this.swimState.drowning] : undefined, ws, x: r2(this.eye.x), z: r2(this.eye.z), h: r2(h), j: r2(j), p: this.myPose, a, g, l, rt, rest: this.soaking() ? 'soak' as const : undefined };
   }
 
   /** 別人的狀態（S32）：走路畫角色、開車畫車，頭上有名牌；不是走路、開車就移掉。 */
@@ -2856,10 +2872,13 @@ export class CityScene {
       p.lift = Math.abs(gap) > PEER_LIFT_SNAP ? target.jump : p.lift + gap * Math.min(1, dt * 10);
       if (p.rig) {
         p.rig.root.position.set(x, ground + p.lift, z);
+        setSwimRing(p.rig.root, p.state.mode === 'walk' && p.state.pose !== 'die' && this.swimmingAt(p.shown, ground + p.lift), p.state.swim?.ring, p.state.swim?.breakAge);
         p.rig.root.rotation.set(0, heading, 0);
         // 騎摩托車、坐後座（S43）的動作照模式給：carride 的封包不帶動作，照 p.state.pose 會每格 idle／pillion 來回重設（審查抓到）
+        clearSwimPose(p.rig.root);
         setPose(p.rig, p.state.mode === 'drive' ? 'ride' : p.state.mode === 'carride' ? 'pillion' : p.state.pose);
         p.rig.mixer.update(this.animDt(p.rig, p.rig.root.position, dt));
+        if (p.state.mode === 'walk' && p.state.pose !== 'die' && this.floatingAt(p.shown, ground + p.lift)) applySwimPose(p.rig.root, Math.hypot(p.motion.x, p.motion.z) > 0.05, (p.state.swim?.drowning ?? 0) > 0, Date.now()/1000);
         poseRite(p.rig.root, p.state.rite, Date.now() / 1000);
         // 泡湯（S122）：畫在池底只露頭肩；位置本來就照池底高度，rest 確保對方送的層不對時也不會浮在水面上
         if (p.state.rest === 'soak') p.rig.root.position.y = Math.min(p.rig.root.position.y, SPRING.floor + Math.max(0, p.lift));
@@ -3134,6 +3153,7 @@ export class CityScene {
     const pb = portOf(suburbs)?.box ?? zb; // 軍艦停在淺水區外（S140），甲板也要走得到
     const wa = this.walkArea;
     this.walkArea = { minX: Math.min(wa.minX, sb.minX, zb.minX, pb.minX), maxX: Math.max(wa.maxX, sb.maxX, zb.maxX, pb.maxX), minZ: Math.min(wa.minZ, sb.minZ, zb.minZ, pb.minZ), maxZ: Math.max(wa.maxZ, sb.maxZ, zb.maxZ, pb.maxZ) };
+    if (suburbs.beach) this.walkArea = boatBounds(this.walkArea, suburbs.beach);
     // 碼頭（S139）伸出淺水區外：走路範圍要包到碼頭盡頭，不然走到一半被 walkArea 夾住
     const tip = seaLayout(suburbs)?.pier.tip;
     if (tip) {
@@ -4782,6 +4802,7 @@ export class CityScene {
         .addScaledVector(left, side * Math.random() * 1.2 - s.slip * 0.3)
         .setY((1.5 + Math.random() * 2.5) * fx.up);
       this.mudGravity[i] = fx.gravity;
+      this.mudSize[i] = 1;
       this.mud.setColorAt(i, this.mudColor.set(fx.colors[i % fx.colors.length]!));
       this.mud.instanceColor!.needsUpdate = true;
       this.mudAge[i] = 0;
@@ -4877,16 +4898,19 @@ export class CityScene {
   }
 
   // 走在淺水裡（S132）：腳邊往四周濺白色水花，用車輪濺泥巴同一組粒子
-  private splashFeet(dt: number, speed: number) {
+  private splashFeet(dt: number, speed: number, sand = false) {
     this.mudOwed += speed * 10 * dt;
     for (; this.mudOwed >= 1; this.mudOwed--) {
       const i = this.mudNext;
       this.mudNext = (i + 1) % MUD_MAX;
       const a = Math.random() * Math.PI * 2;
-      this.mudPos[i]!.set(this.eye.x + Math.cos(a) * 0.06, WATER_Y, this.eye.z + Math.sin(a) * 0.06); // 海面（沙灘往下斜，海面在 −SEA_DROP 附近）
-      this.mudVel[i]!.set(Math.cos(a) * (0.2 + Math.random() * 0.4), 0.8 + Math.random() * 1.2, Math.sin(a) * (0.2 + Math.random() * 0.4));
+      const surface = sand ? this.groundAt(this.eye, this.feet())+0.015 : this.suburbs?.beach ? seaSurfaceAt(this.suburbs.beach,this.eye,Date.now()/1000)+0.02 : WATER_Y;
+      const spread = sand ? 0.07 : 0.22;
+      this.mudPos[i]!.set(this.eye.x + Math.cos(a) * spread, surface, this.eye.z + Math.sin(a) * spread); // 海面（沙灘往下斜，海面在 −SEA_DROP 附近）
+      this.mudVel[i]!.set(Math.cos(a) * (0.15 + Math.random() * 0.25), 0.3 + Math.random() * (sand ? 0.35 : 0.6), Math.sin(a) * (0.15 + Math.random() * 0.25));
+      this.mudSize[i] = sand ? 0.2 : 0.35;
       this.mudGravity[i] = MUD_GRAVITY;
-      this.mud.setColorAt(i, this.mudColor.set(i % 3 ? '#f4fbff' : '#9fd9e6'));
+      this.mud.setColorAt(i, this.mudColor.set(sand ? i % 2 ? '#d9bc85' : '#bfa06d' : i % 3 ? '#f4fbff' : '#9fd9e6'));
       this.mud.instanceColor!.needsUpdate = true;
       this.mudAge[i] = 0;
       this.mud.count = Math.max(this.mud.count, i + 1);
@@ -4911,7 +4935,7 @@ export class CityScene {
           vel.set(0, 0, 0);
         }
       }
-      m.compose(p, q, age < MUD_LIFE ? one.setScalar(1 - (age / MUD_LIFE) ** 3) : one.setScalar(0));
+      m.compose(p, q, age < MUD_LIFE ? one.setScalar(this.mudSize[i]! * (1 - (age / MUD_LIFE) ** 3)) : one.setScalar(0));
       this.mud.setMatrixAt(i, m);
     }
     this.mud.instanceMatrix.needsUpdate = true;
@@ -5207,6 +5231,7 @@ export class CityScene {
 
   private die(cause: DeathCause, kill: Kill) {
     if (this.kaiju) return; // 變身怪獸無敵（S126）
+    if (this.avatar) { clearSwimPose(this.avatar.root); setSwimRing(this.avatar.root, false); }
     this.aaGun = false;
     this.aaFiring = false;
     this.events.kill(kill);
@@ -5744,7 +5769,11 @@ export class CityScene {
     for(const[id,p]of this.peers)if(id>=0&&p.state.mode!=='off'&&p.state.mode!=='orbit'&&p.state.pose!=='die')targets.push({id,...(p.state.level===ROOM_Y&&this.warship?{x:this.warship.x,z:this.warship.z}:{x:p.shown.x,z:p.shown.z}),stars:p.state.stars,atSea:inSea(this.suburbs!,p.shown)&&(p.state.level??this.groundAt(p.shown,0))+p.lift<=SEA_Y+6,boat:p.state.mode==='boat'});
     const ships:Pose[] = this.boats.filter(b=>b.wreck===null&&!this.peerBoat(b.dock.slot)).map(b=>({...b.state,body:BOATS[b.kind].body}));
     for(const p of this.peers.values())if(p.boat)ships.push({...p.shown,body:BOATS[p.boat.kind].body});
-    this.seaLife.tick(Math.min(dt,0.05),this.trafficHost,this.connId??0,targets,b,area,this.port,this.gameDay(),this.clockMinute(),this.mode==='walk',this.pixelOn,this.pier?pierBoxes(this.pier):[],ships);
+    this.seaLife.tick(Math.min(dt,0.05),this.trafficHost,this.connId??0,targets,b,area,this.port,this.gameDay(),this.clockMinute(),this.mode==='walk',this.pixelOn,this.pier?pierBoxes(this.pier):[],ships,this.nightness());
+    if (this.mode==='walk' && !this.inVehicle && !this.seaPilot && this.dead===null && this.swimmingAt(this.eye,this.feet())) {
+      const p=slideSeaBodies(this.eye,this.eye,this.seaLife.swimBodies(),PLAYER_RADIUS);
+      this.eye.x=p.x;this.eye.z=p.z;
+    }
     this.watchSeaPilot();
   }
 
@@ -5760,14 +5789,43 @@ export class CityScene {
     const me=this.boating?.state??this.eye,d=Math.hypot(me.x-e.x,me.z-e.z);
     const own=e.owner===(this.connId??0);
     if(e.kind==='shell'&&own&&e.monster===undefined){if(d<NAVY_HIT)this.navyHit();}
-    else if(e.kind==='shell'&&own&&d<3.5)this.takeHit(-1,'rocket',true);
+    else if(e.kind==='shell'&&own&&d<3.5)this.monsterSwimHit('rocket');
     if(e.kind==='sink'&&own&&d<6&&this.boating)this.sinkBoat(this.boating,{by:null,how:'rocket'});
     if(e.kind==='grab'&&own){this.shake=Math.max(this.shake,SHAKE);if(this.boating)this.boating.state.speed*=0.1;}
     if(e.kind==='wave'&&d<14){
       this.shake=Math.max(this.shake,SHAKE);
       const b=this.boating;
       if(b){const distance=Math.max(0.1,d),push=(14-d)*0.5;const p={x:b.state.x+(b.state.x-e.x)/distance*push,z:b.state.z+(b.state.z-e.z)/distance*push};Object.assign(b.state,keepAfloat(this.suburbs.beach!,p,b.state.heading,BOATS[b.kind].body));b.state.speed*=0.35;}
-      else if(d<7)this.takeHit(-1,'rifle',true);
+      else if(d<7)this.monsterSwimHit('rifle');
+    }
+  }
+
+  private monsterSwimHit(weapon: 'rifle' | 'rocket') {
+    if (this.paused) return;
+    if (this.swimmingAt(this.eye, this.feet()) && !this.inVehicle) {
+      if (this.swimState.ring > 0) {
+        this.swimState = hitSwimRing(this.swimState);
+        this.shake = Math.max(this.shake, SHAKE);
+        this.events.seaSound?.('splash');
+        return;
+      }
+      this.takeHit(-1, weapon, true, 25);
+      return;
+    }
+    this.takeHit(-1, weapon, true);
+  }
+
+  private updateSwimming(dt: number) {
+    const active = this.mode === 'walk' && this.dead === null && !this.inVehicle && !this.flight && !this.kaiju && !this.seaPilot && this.swimmingAt(this.eye, this.feet());
+    const deep = active && !!this.suburbs && !inShallow(this.suburbs, this.eye);
+    this.swimState = stepSwimming(this.swimState, this.paused ? 0 : dt, deep, !active, this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'));
+    const status: SwimStatus | null = active ? { ring: this.swimState.ring, stamina: Math.ceil(this.swimState.stamina / SWIM_SECONDS * 100), drowning: 0, deep } : null;
+    const hint = JSON.stringify(status);
+    if (hint !== this.swimHint) { this.swimHint = hint; this.events.swim?.(status); }
+    if (active && deep && this.swimState.ring === 0 && this.swimState.stamina <= 0) {
+      this.hp = 0;
+      this.events.hp(0, true);
+      this.die('drown', { by: null, how: 'drown' });
     }
   }
 
@@ -6839,11 +6897,11 @@ export class CityScene {
     return null;
   }
 
-  // 站在碼頭上（或旁邊一點）、BOAT_REACH 內有停著（夠慢）的船：最近那艘
+  // 碼頭或水中可登上附近沒人駕駛、夠慢的船。
   private nearBoat() {
     const pier = this.pier;
     if (!pier || this.boating || this.aboard || this.driving || this.dead !== null || this.flight || this.tower || this.kaiju) return null;
-    if (!onPier(pier, this.eye, -0.3)) return null;
+    if (!onPier(pier, this.eye, -0.3) && !this.swimmingAt(this.eye, this.feet())) return null;
     let best: CityScene['boats'][number] | null = null;
     let bestD = BOAT_REACH;
     for (const b of this.boats) {
@@ -6857,6 +6915,7 @@ export class CityScene {
   private boardBoat(b: CityScene['boats'][number]) {
     this.stopAiming();
     this.boating = b;
+    this.swimState = freshSwim();
     this.navyDents = 0;
     b.idle = 0;
     this.heliLook = { yaw: 0, pitch: 0 };
@@ -6865,18 +6924,22 @@ export class CityScene {
     if (this.hovered !== null) this.setHovered(null);
   }
 
-  // 船靠在碼頭邊（BOAT_REACH 內、夠慢）才下得了船，站到棧板上離船最近的那一點；force（碼頭不見了、重建）直接放到碼頭或岸上
+  // 靠碼頭正常下船；外海跳到船側並停船，方便游回來。force 用於重建。
   private leaveBoat(force = false) {
     const b = this.boating;
     const pier = this.pier;
     if (!b) return;
     const body = BOATS[b.kind].body;
     const close = !!pier && boatToPier(pier, { ...b.state, len: body.len, w: body.w }) < BOAT_REACH && Math.abs(b.state.speed) <= BOARD_SPEED;
-    if (!close && !force) return;
+
     this.boating = null;
     this.keys.clear();
     b.idle = 0;
-    const p = pier ? landingOnPier(pier, b.state, PLAYER_RADIUS) : this.suburbs ? keepAshore(this.suburbs, b.state, PLAYER_RADIUS, true) : b.state;
+    const side = body.w + PLAYER_RADIUS + 0.25;
+    const out = { x: b.state.x + Math.cos(b.state.heading) * side, z: b.state.z - Math.sin(b.state.heading) * side };
+    const p = (close || force) && pier ? landingOnPier(pier, b.state, PLAYER_RADIUS) : force && this.suburbs ? keepAshore(this.suburbs, b.state, PLAYER_RADIUS, true) : out;
+    if (!close && !force) b.state = { ...b.state, speed: 0, slip: 0 };
+    this.jumpY = this.jumpV = 0;
     this.eye.set(p.x, this.groundAt(p) + EYE_HEIGHT, p.z);
     this.avatar?.root.rotation.set(0, b.state.heading, 0);
   }
@@ -6957,7 +7020,9 @@ export class CityScene {
       if (b !== this.boating && b.wreck === null) {
         if (b.state.speed || b.state.slip) this.moveBoat(b, { throttle: 0, steer: 0 }, dt);
         const away = Math.hypot(b.state.x - b.dock.x, b.state.z - b.dock.z) > 1;
-        b.idle = away && Math.abs(b.state.speed) < 0.3 ? b.idle + dt : 0;
+        const swimmers = [ ...(this.mode === 'walk' && !this.inVehicle ? [this.eye] : []), ...[...this.peers.values()].filter(p => p.state.mode === 'walk').map(p => p.shown) ];
+        const nearby = swimmers.some(p => Math.hypot(p.x - b.state.x, p.z - b.state.z) < 12);
+        b.idle = away && !nearby && Math.abs(b.state.speed) < 0.3 ? b.idle + dt : 0;
         if (b.idle > BOAT_RETURN) [b.idle, b.state] = [0, this.docked(b.dock)];
       }
       placeBoatView(b.view, b.state, t, b.wreck === null ? 0 : Math.min(3, (BOAT_RESPAWN - b.wreck) * 0.6));
@@ -8055,6 +8120,7 @@ export class CityScene {
 
   private revive() {
     this.dead = null;
+    this.swimState = freshSwim();
     this.myPose = 'idle';
     this.hp = MAX_HP;
     this.events.death(null);
@@ -8093,11 +8159,11 @@ export class CityScene {
     // 走在軍艦舷梯、甲板上（S140）：海上，不照 keepAshore 拉回岸邊；只能留在上面或從舷梯岸上那頭走下去
     const aboard = walking && prev ? keepAboard(this.port, p, prev, m, y) : null;
     if (aboard) return aboard;
-    // 海（S132）：走路到淺水區外緣、開車到海岸線；站在碼頭上（S139）往深海那邊走出棧板邊時夾回棧板上
-    // 軍港水泥碼頭（S146）伸到淺水區外：站在碼頭上不拉回岸邊（走出岸壁才照常拉回淺水區外緣，那條線一定在碼頭上）
-    const quay = s && prev ? keepOnQuay(this.port, p, prev, m) : null;
-    if (quay) p = quay;
-    else if (s && !onQuay(this.port, p)) p = walking && this.pier && prev && onPier(this.pier, prev) ? keepOnPier(this.pier, p, m, (q) => keepAshore(s, q, m, true)) : keepAshore(s, p, m, walking);
+    if (walking && s && inSea(s,p) && y < SEA_Y+0.5) {
+      p=slideSeaBodies(prev??p,p,this.seaLife?.swimBodies()??[],m);
+    }
+    // 行人可入海游泳；車輛仍擋在海岸線。
+    if (s && !walking && !onQuay(this.port,p)) p = keepAshore(s, p, m, false);
     const c = this.cityArea!;
     // 溫泉（S122）：池子走得進去，池緣與石頭那一圈只有入口通道過得去；被擋時沿軸滑（同 moveWithin）
     if (walking && prev && springBlocked(this.leisure, p, m)) {
@@ -8107,7 +8173,7 @@ export class CityScene {
     if (this.leisure && prev && insideBox(this.leisure.mountain, prev) && !insideBox(this.leisure.mountain, p) && (leisureHeight(this.leisure, prev) ?? 0) > 0.5) return { x: prev.x, z: prev.z };
     // 八卦山的草坡也能開（S125 使用者要求開放，原本只走山路）：照郊區草地限速（paved 只認山路、停車場），護欄、樹不擋
     // 山寺的山壁、賽道土堤（S88）從側面上不去：不擋的話一步被墊上去，車被拋飛好幾十秒動不了（2026-11-05 使用者回報）
-    if (s && prev && tooSteep(s, p, y)) return { x: prev.x, z: prev.z };
+    if (s && prev && tooSteep(s, p, y) && !(walking && this.swimmingAt(prev, y) && inSea(s, p))) return { x: prev.x, z: prev.z };
     // 地面那層不限範圍（2026-11-03 使用者要求：開放、只要不超出地圖最大範圍，走路開車都一樣；範圍由 moveWithin／drive 的 walkArea 夾）。
     // 在高架、匝道上（腳下是架高的路面）照 keepOnRoad，不然會從橋面邊開出去；地面那層只擋上面太低、鑽不過去的匝道
     const hw = this.highway;
@@ -10934,7 +11000,7 @@ export class CityScene {
     } else if (this.autoWalk && this.walkArea) move = this.stepAutoWalk(dt);
     else if ((fw || st) && this.walkArea && !this.paused) {
       move = moveDir(look, fw, st);
-      const speed = WALK_SPEED * (running ? RUN_FACTOR : 1) * dt;
+      const speed = WALK_SPEED * (running ? RUN_FACTOR : 1) * (this.floatingAt(pos, this.feet()) ? swimSpeed(this.swimState) : 1) * dt;
       // 在高架上（S39）：底下的建築、路燈、車流都不擋，只有同一層停著的車
       const feet = this.feet();
       const tr = this.traffic?.state;
@@ -10963,7 +11029,9 @@ export class CityScene {
       this.jumpY = Math.max(0, this.jumpY + this.jumpV * dt);
       if (!this.jumpY) this.jumpV = 0;
     }
-    pos.y = base + (this.walkGround(pos, feet) + EYE_HEIGHT - base) * Math.min(1, dt * 12) + this.jumpY;
+    const floating = this.floatingAt(pos, feet);
+    const floor = this.walkGround(pos, feet);
+    pos.y = (floating ? floor + EYE_HEIGHT : base + (floor + EYE_HEIGHT - base) * Math.min(1, dt * 12)) + this.jumpY;
     // 狙擊鏡：從眼睛看出去（第三人稱也是）、視角拉窄；聖地面板開著時鏡頭在人物前側方（riteCamera）
     // 臨場模式只在靜下來時用第一人稱（祈禱、打坐、坐長椅、沒在做動作）；擲筊、燒金紙、拜、敲木魚這些看得到動作才有臨場感，
     // 照樣用第三人稱特寫（使用者回報有些動作在臨場模式反而沒有臨場感：第一人稱看不到人物和道具），做完再回第一人稱
@@ -10986,14 +11054,46 @@ export class CityScene {
     }
     const since = performance.now() / 1000 - this.attackAt;
     const attacking = !isGun(this.weapon) || !this.canFight() ? since < PUNCH_SECONDS && 'punch' : since < SHOOT_SECONDS && 'shoot';
-    this.myPose = this.tumble ? 'fall' : attacking || (this.jumpY ? 'jump' : !move ? 'idle' : running ? 'sprint' : 'walk');
+    this.myPose = floating && this.swimState.drowning > 0 ? 'chute' : this.tumble ? 'fall' : attacking || (this.jumpY ? 'jump' : !move ? 'idle' : running ? 'sprint' : 'walk');
     this.updateRite(move);
-    if (move && this.suburbs && inShallow(this.suburbs, this.eye) && !(this.pier && onPier(this.pier, this.eye)) && shipFloor(this.port, this.eye, this.feet()) === null) this.splashFeet(dt, running ? WALK_SPEED * RUN_FACTOR : WALK_SPEED);
+    if (floating && !this.paused) {
+      if (move) this.splashFeet(dt, running ? WALK_SPEED*RUN_FACTOR : WALK_SPEED);
+      this.swimRipple += dt;
+      if (this.swimRipple >= (move ? 0.35 : 1)) {
+        this.swimRipple = 0;
+        this.beachTrails.ripple(this.eye,seaSurfaceAt(this.suburbs!.beach!,this.eye,Date.now()/1000));
+      }
+    }
+    if (move && !floating && !this.paused && this.suburbs?.beach && this.feet() < WATER_Y+0.25 && !(this.pier && onPier(this.pier,this.eye)) && shipFloor(this.port,this.eye,this.feet()) === null && shoreIsWet(this.suburbs.beach,this.eye,this.groundAt(this.eye,this.feet()),Date.now()/1000)) {
+      this.splashFeet(dt, running ? WALK_SPEED : WALK_SPEED*0.6);
+      this.swimRipple += dt;
+      if (this.swimRipple>0.3) { this.swimRipple=0; this.beachTrails.ripple(this.eye,seaSurfaceAt(this.suburbs.beach,this.eye,Date.now()/1000)); }
+    }
+    this.sandSteps(move, running, dt);
     // 聖地面板開著時走離那座聖地就收起面板（面板不暫停，人可以走動）
     if (this.riteView && !this.autoWalk && !this.nearTemple()) this.events.templeAway();
     this.updateAvatar(move, dt);
     this.updateSigns();
     this.updateTarget();
+  }
+
+  private sandSteps(move: Point | null, running: boolean, dt: number) {
+    const p = this.eye, s = this.suburbs;
+    const previous = this.beachPrev;
+    this.beachPrev = { x:p.x,z:p.z };
+    if (!move || this.paused || !s?.beach || !onSand(s,p) || this.jumpY > 0 || this.pier && onPier(this.pier,p) || Math.abs(this.feet()-this.groundAt(p,this.feet()))>0.12) { this.beachStep=0; return; }
+    const distance = previous ? Math.hypot(p.x-previous.x,p.z-previous.z) : 0;
+    if (distance > 1) { this.beachStep=0; return; }
+    this.beachStep += distance;
+    if (running) this.splashFeet(dt, WALK_SPEED*0.4, true);
+    if (this.beachStep < (running?0.24:0.18)) return;
+    this.beachStep=0; this.beachFoot *= -1;
+    const heading = Math.atan2(move.x,move.z);
+    const at = { x:p.x+Math.cos(heading)*this.beachFoot*0.055, z:p.z-Math.sin(heading)*this.beachFoot*0.055 };
+    const ground = (q:Point) => this.groundAt(q,this.feet());
+    const dx = (ground({x:at.x+0.03,z:at.z})-ground({x:at.x-0.03,z:at.z}))/0.06;
+    const dz = (ground({x:at.x,z:at.z+0.03})-ground({x:at.x,z:at.z-0.03}))/0.06;
+    this.beachTrails.footprint(at,ground(at),heading,ground(at)<WATER_Y+0.2,new THREE.Vector3(-dx,1,-dz).normalize());
   }
 
   private updateSigns() {
@@ -11029,13 +11129,17 @@ export class CityScene {
     const cam = this.camera.position;
     a.root.visible = !this.firstPerson && (this.thirdPerson || !!this.rite || this.riteView) && Math.hypot(cam.x - this.eye.x, cam.z - this.eye.z) > AVATAR_HIDE_WITHIN;
     a.root.position.set(this.eye.x, this.eye.y - EYE_HEIGHT, this.eye.z);
-    a.root.rotation.z = 0; // 坐摩托車時跟著車傾斜過（S43），坐後座被炸死復活後不會一直斜著
+    setSwimRing(a.root, this.swimmingAt(this.eye, this.feet()) && this.dead === null, this.swimState.ring, this.swimState.breakAge);
+    a.root.rotation.z = this.swimState.drowning > 0 ? Math.sin(Date.now()/160)*0.1 : 0; // 坐摩托車時跟著車傾斜過（S43），坐後座被炸死復活後不會一直斜著
     if (move) {
       const turn = Math.atan2(move.x, move.z) - a.root.rotation.y;
       a.root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 12);
     }
-    setPose(a, this.myPose);
+    clearSwimPose(a.root);
+    setPose(a, this.floatingAt(this.eye, this.feet()) ? 'idle' : this.myPose);
     a.mixer.update(dt);
+    if (this.floatingAt(this.eye, this.feet())) applySwimPose(a.root, !!move, this.swimState.drowning > 0, Date.now()/1000);
+    setSwimRing(a.root, this.swimmingAt(this.eye, this.feet()) && this.dead === null, this.swimState.ring, this.swimState.breakAge);
     poseRite(a.root, this.rite, Date.now() / 1000, this.riteTap, !!this.campusHere()?.c?.tool);
   }
 
@@ -11080,7 +11184,17 @@ export class CityScene {
   // 自己腳下現在多高（眼高扣掉跳躍）：高架上下兩層時判斷在哪一層
   // 走路腳下的路面：地下道路口那格照在哪一層（groundAt 那格一律回地面）
   private walkGround(p: Point, y: number) {
+    if (this.floatingAt(p, y)) return seaSurfaceAt(this.suburbs!.beach!, p, Date.now()/1000) - 0.08 - swimSink(this.swimState);
     return this.walkUnder && inUnderNode(this.unders, p) ? -UNDER_DEPTH : this.groundAt(p, y);
+  }
+
+  private floatingAt(p: Point, y: number) {
+    return this.swimmingAt(p, y) && !!this.suburbs && !inShallow(this.suburbs, p);
+  }
+
+  private swimmingAt(p: Point, y: number) {
+    return !!this.suburbs && inSea(this.suburbs, p) && y < SEA_Y + 0.5
+      && !onQuay(this.port,p) && !(this.pier && onPier(this.pier, p)) && shipFloor(this.port, p, y) === null;
   }
 
   private feet() {
@@ -11425,6 +11539,7 @@ export class CityScene {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (this.mode === 'choose' && e.code === 'Escape') this.cancelChoose();
     if (this.mode !== 'walk' || this.paused) return;
+    updateShiftKeys(this.keys, e, true);
     if (this.seaCombat?.active && e.code === 'Space') { e.preventDefault(); if (!e.repeat) this.fireCannon(); return; }
     // 同步點的繞圈鏡頭（S36）：按任何鍵跳過（Q 照樣回俯瞰）
     if (this.sync && e.code !== 'KeyQ') {
@@ -11515,6 +11630,7 @@ export class CityScene {
   }
 
   private onKeyUp = (e: KeyboardEvent) => {
+    updateShiftKeys(this.keys, e, false);
     this.keys.delete(e.code);
     if (e.code === 'KeyE') this.loadKey = false;
     if (e.code === 'Tab') this.closeWheel(true);
@@ -12634,6 +12750,7 @@ export class CityScene {
     for (const r of this.rockets) dropModel(this.scene, r.obj);
     for (const g of this.grenades) dropModel(this.scene, g.obj);
     this.puffs.dispose();
+    this.beachTrails.dispose();
     this.holes.geometry.dispose();
     (this.holes.material as THREE.Material).dispose();
     this.holes.dispose();
@@ -14734,7 +14851,7 @@ export class CityScene {
   private renderFx(cam: THREE.Camera) {
     // 光束吐息、路面焦坑（S126）也疊在像素城市上面（使用者回報 2D 光束被蓋在下面）
     const kaijuFx: THREE.Object3D[] = [...(this.kaiju ? [this.kaiju.beam] : []), ...[...this.peers.values()].flatMap((p) => (p.beam ? [p.beam] : [])), ...(this.scars ? [this.scars.pit, this.scars.rubble] : []), ...(this.debrisMesh ? [this.debrisMesh] : [])];
-    const fx = [...(this.seaLife ? [this.seaLife.root] : []), ...(this.seaCombat ? [this.seaCombat.root] : []), ...kaijuFx, ...this.tracers.map((t) => t.line), ...this.grenades.map((g) => g.obj), ...this.rockets.map((r) => r.obj), ...this.booms.map((b) => b.group), ...(this.puffs.size ? [this.puffs.mesh] : []), ...this.bursts.map((b) => b.pts), this.hemi, this.sun];
+    const fx = [this.beachTrails.root, this.mud, ...(this.seaLife ? [this.seaLife.root] : []), ...(this.seaCombat ? [this.seaCombat.root] : []), ...kaijuFx, ...this.tracers.map((t) => t.line), ...this.grenades.map((g) => g.obj), ...this.rockets.map((r) => r.obj), ...this.booms.map((b) => b.group), ...(this.puffs.size ? [this.puffs.mesh] : []), ...this.bursts.map((b) => b.pts), this.hemi, this.sun];
     if (fx.length === 2) return;
     for (const o of fx) o.traverse((c) => c.layers.enable(FX_LAYER));
     // renderPixel 已經拿掉霧與天空、關掉自動清除
@@ -14814,8 +14931,8 @@ export class CityScene {
   private pixelChars(): PixelChar[] {
     const list: PixelChar[] = [];
     const at = (p: Point, y: number) => ({ x: p.x, y: this.pixelHeight(p, y), z: p.z, shade: this.underDeck(p, y) });
-    if (this.mode === 'walk' && !this.kaiju && this.dead === null && !this.flight && !this.inCar && !this.inVehicle) list.push({ id: -1, ...at(this.eye, this.eye.y - EYE_HEIGHT), avatar: this.avatarName });
-    for (const [id, p] of this.peers) if (p.state.mode === 'walk' && !p.kaiju) list.push({ id, ...at(p.shown, this.groundAt(p.shown, p.state.level ?? undefined) + p.lift), avatar: p.rigName });
+    if (this.mode === 'walk' && !this.kaiju && this.dead === null && !this.flight && !this.inCar && !this.inVehicle) list.push({ id: -1, ...at(this.eye, this.eye.y - EYE_HEIGHT), avatar: this.avatarName, ringVisible: this.swimmingAt(this.eye, this.feet()), ring: this.swimState.ring, breakAge: this.swimState.breakAge, struggling: this.swimState.drowning > 0, swimming: this.floatingAt(this.eye, this.feet()) });
+    for (const [id, p] of this.peers) if (p.state.mode === 'walk' && !p.kaiju) list.push({ id, ...at(p.shown, this.groundAt(p.shown, p.state.level ?? undefined) + p.lift), avatar: p.rigName, ringVisible: p.state.pose !== 'die' && this.swimmingAt(p.shown, this.groundAt(p.shown, p.state.level ?? undefined) + p.lift), ring: p.state.swim?.ring, breakAge: p.state.swim?.breakAge, struggling: (p.state.swim?.drowning ?? 0) > 0, swimming: p.state.pose !== 'die' && this.floatingAt(p.shown, this.groundAt(p.shown, p.state.level ?? undefined) + p.lift) });
     // 城市居民、下了車的警察（第 3 段：打得到的都要看得到；倒地的不畫）。編號加大，不跟連線編號撞
     for (const r of this.residents?.list ?? []) if (r.state !== 'down') list.push({ id: 1e6 + r.id, ...at(r, this.groundAt(r, 0)), avatar: AVATARS[r.model % AVATARS.length]! });
     const shrineNpc = this.npcs.get('shrine');
@@ -15259,6 +15376,7 @@ export class CityScene {
       if (this.mode === 'walk') this.applyView(flyView ? FLY_VIEW : WALK_VIEW);
     }
     if (this.cockpit) this.cockpit.root.visible = false; // driverView 才打開
+    this.updateSwimming(dt);
     this.updateTrains(); // 列車先擺好，車廂裡的人照它算位置
     this.updateWarship(dt); // 軍艦（S147）也先動，甲板上的人跟著
     if (this.flight) this.updateFlight(now);
@@ -15308,6 +15426,7 @@ export class CityScene {
     this.slideCars(world);
     this.fadeSkids(dt);
     this.updateMud(dt);
+    this.beachTrails.update(dt, p => this.suburbs?.beach ? seaSurfaceAt(this.suburbs.beach,p,Date.now()/1000) : WATER_Y, p => !!this.suburbs?.beach && shoreIsWet(this.suburbs.beach,p,this.groundAt(p),Date.now()/1000));
     this.updateLeaves(world);
     this.updateSnacks(dt);
     this.sweepPlanes();

@@ -158,3 +158,7 @@ S113：GuideView 的 journey／troubleshooting 新文章、部署導覽，以及
 - S142 CityView：艦砲／舷砲操作提示、海戰合成聲音；艦砲不需鎖游標，操作時不顯示「點一下繼續走」覆蓋提示。
 
 - 操作提示搬到左下小地圖上方（2026-11-17 使用者：不要在畫面中間擋遊戲；先放右下，但跟聊天混在一起不好讀，同天改左下）：`walk-resume`、`car-hint`、`tower-hint` 包在 `.hint-stack`（`left: 12px; bottom: 200px`＝小地圖 180px＋間距，由下往上疊、靠左），最上面的 `.scene-hints`（`display: contents`，Vue 不管裡面）交給 `scene.setHintHost`，場景把軍艦狀態列（`warship-hud`）放進去；`CityChat` 吃 `bottom`（取代 S54 的 `raised`），`chatBottom` 有時速表時 178、沒有 12。上面寫的「準心下方 120px」「準心上方」「上下車提示再下面 40px」是舊位置
+
+## S156 游泳狀態
+
+CityView 接 `swim` 事件顯示圈耐久、破圈體力與歸零即溺水提示；狀態列在畫面下方，避開上方海怪預警。溺水死因顯示 DROWNED。

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { SwimStatus } from '@/city/swimming';
 import CityLoadingTips from '@/components/CityLoadingTips.vue';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -187,6 +188,7 @@ const cityMode = ref<CityMode>('orbit');
 const locked = ref(false);
 // 靠近車可以按 F 上車、開車中的按鍵提示（場景有變才通知）
 const carHint = ref<CarHint>(null);
+const swimStatus = ref<SwimStatus | null>(null);
 // 開車的按鍵說明只在上車後顯示 DRIVE_HINT_MS，之後淡出（使用者回報擋住前方）；「按 F 上車」照舊
 const DRIVE_HINT_MS = 5000;
 const driveHintShown = ref(false);
@@ -237,7 +239,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   board: '列車到站、車門開了 · 按 F 上車（也可以走進車廂）',
   'train-stop': '車門開了 · 按 F 在這站下車（也可以從車門走出去）',
   flying: 'W／S 油門 · A／D 轉彎 · 空白鍵 拉起（跑道上要夠快才飛得起來） · Shift 壓低 · 滑鼠 看四周 · F 下機（在空中是跳機）',
-  boating: 'W／S 油門（放開會滑很遠） · A／D 轉向（要有速度才轉得動） · 空白鍵 急轉 · 滑鼠 看四周 · V 切換視角 · 準心瞄準、左鍵 開砲 · 靠碼頭按 F 下船',
+  boating: 'W／S 油門（放開會滑很遠） · A／D 轉向（要有速度才轉得動） · 空白鍵 急轉 · 滑鼠 看四周 · V 切換視角 · 準心瞄準、左鍵 開砲 · F 下船／跳船（海中游到船旁按 F 上船）',
   pilot: 'W／S 前進後退 · A／D 轉向 · 空白鍵 上升 · Shift 下降 · 滑鼠 瞄準 · 左鍵 發射火箭 · F 下機（在空中是跳機）',
   ride: '你是乘客 · 滑鼠 看四周 · F 下車（直升機、飛機在空中是跳機）',
   carride: '你是乘客 · 滑鼠 看四周 · 左鍵 開槍 · Tab 換槍 · V 切換視角 · F 下車',
@@ -357,6 +359,7 @@ onMounted(async () => {
       sanctuary.value = k;
       setSacredAmbient(k);
     },
+    swim: (status) => { swimStatus.value = status; },
     death: (c) => (deathCause.value = c),
     kill: onMyDeath,
     wheel: (open, slot) => (wheel.value = open ? slot : undefined),
@@ -1096,9 +1099,17 @@ onBeforeUnmount(offChange);
     <n-spin :show="loading && booted" class="stage-wrap">
       <div ref="host" class="stage" :class="{ 'stage--dead': dead, 'stage--elevator': riding, 'stage--immersive': immersive }" data-testid="city-stage">
         <!-- 朗讀區一直都在、只換文字：v-if 整塊插進來時大部分螢幕閱讀器不念 -->
-        <div class="sr-only" aria-live="assertive">{{ dead ? `${deathCause === 'fall' ? '你摔死了' : '你倒下了'}，4 秒後在旁邊的人行道復活` : '' }}</div>
+        <div class="sr-only" aria-live="assertive">{{ dead ? `${deathCause === 'drown' ? '你溺水了' : deathCause === 'fall' ? '你摔死了' : '你倒下了'}，4 秒後在旁邊的人行道復活` : '' }}</div>
+        <div v-if="swimStatus && !dead" class="swim-status" :class="{ 'swim-danger': swimStatus.ring === 0 }" data-testid="swim-status" role="status" aria-live="polite">
+          <strong v-if="swimStatus.ring > 0">游泳圈 {{ swimStatus.ring }}／3 · 隨浪漂浮</strong>
+          <strong v-else>游泳圈破了！{{ swimStatus.deep ? '游回淺水區或靠船按 F' : '淺水區安全 · 上岸補充游泳圈' }}</strong>
+          <template v-if="swimStatus.ring === 0">
+            <div class="swim-stamina" role="meter" aria-label="游泳體力" :aria-valuenow="swimStatus.stamina" aria-valuemin="0" aria-valuemax="100"><span :style="{ width: `${swimStatus.stamina}%` }" /></div>
+            <small>體力 {{ swimStatus.stamina }}% · 歸零即溺水 · 加速消耗較快</small>
+          </template>
+        </div>
         <div v-if="dead" class="wasted" data-testid="city-wasted" aria-hidden="true">
-          <div class="wasted-band"><span class="wasted-text">WASTED</span></div>
+          <div class="wasted-band"><span class="wasted-text">{{ deathCause === 'drown' ? 'DROWNED' : 'WASTED' }}</span></div>
         </div>
         <div v-if="riding" class="elevator" data-testid="city-elevator" aria-hidden="true">
           <div class="elevator-panel">
@@ -1403,6 +1414,11 @@ onBeforeUnmount(offChange);
 </template>
 
 <style scoped>
+.swim-status { position: absolute; bottom: 100px; left: 50%; transform: translateX(-50%); z-index: 4; width: max-content; max-width: calc(100% - 32px); padding: 8px 14px; border: 1px solid #8ed5e2; border-radius: 8px; background: #11384deb; color: #ecfaff; text-align: center; pointer-events: none; font-size: 13px; }
+.swim-danger { border-color: #ff9975; background: #512a22ed; }
+.swim-stamina { height: 5px; margin: 7px 0 3px; background: #ffffff30; border-radius: 3px; overflow: hidden; }
+.swim-stamina span { display: block; height: 100%; background: #f6b34d; }
+
 /* 變身怪獸倒數（S126）：HUD 固定深底白字，同擊殺通知 */
 /* 被鎖定警告（2026-11-12）：畫面上方中間（怪獸倒數下面），1 黃、2 紅、3 紅色閃；2、3 畫面四周泛紅。HUD 固定深底，不跟主題 */
 .lock-warn {

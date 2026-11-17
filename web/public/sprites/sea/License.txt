@@ -1,0 +1,28 @@
+Pixel sprite sheets derived from the project's licensed 3D assets.
+Changes: axis correction for Plesiomonster, normalization, waterline clipping,
+16 directions, animation sampling, hard alpha, color quantization.
+Generated with tools/bake-sea-sprites.cjs, 2026-11-17.
+
+leviathan.png: Plesiomonster by Hoai Nguyen — CC-BY 3.0
+https://poly.pizza/m/b_5BD7wdBol
+https://creativecommons.org/licenses/by/3.0/
+
+kraken.png: Giant Squid by S. Paul Michael — CC-BY 3.0
+https://poly.pizza/m/09Uxw60zbm_
+https://creativecommons.org/licenses/by/3.0/
+
+navy.png: Military Boat by Zsky — CC-BY 3.0
+https://poly.pizza/m/wouBxOe3CD
+https://creativecommons.org/licenses/by/3.0/
+
+tentacle.png: Tentacle by Quaternius — CC0 1.0
+https://poly.pizza/m/BR1vpIvvvv
+https://creativecommons.org/publicdomain/zero/1.0/
+
+cruiser.png, speedboat.png: Watercraft Kit by Kenney — CC0 1.0
+https://kenney.nl/assets/watercraft-kit
+https://creativecommons.org/publicdomain/zero/1.0/
+
+heli.png: Helicopter by jeremy — CC-BY 3.0
+https://poly.pizza/m/eb7b31pjGtQ
+https://creativecommons.org/licenses/by/3.0/
