@@ -308,6 +308,7 @@
 - 音效：`sacredSound.ts` 的 `fwLaunch`／`fwBoom` 與 `playFirework(kind, 距離)`（照聲速延遲、越遠越小聲），CityView 接 `firework` 事件
 - shortcut：2D 像素模式沒畫；煙火不照亮海面與地面；聲音排進 setTimeout 後才離開海邊、暫停，最後一兩聲照樣會響
 
+- 讀取畫面連動活動（`launchEvent.ts`，`launchEvent.test.ts`；2026-11-18 使用者：慶祝 GTA6 11/19 00:00 上線）：`launchPhase(now)` 11/19 00:00 前 `countdown`、之後 null（回原本的讀取畫面）；CityView 的 `.boot--neon` 是原創熱帶霓虹讀取畫面（夕陽漸層、條紋太陽、棕櫚剪影、鉻色霓虹字「IINI CITY」、正下方倒數到 GTA6 上線；活動期間讀取畫面至少停 `LAUNCH_BOOT_MS` 3 秒，讀完了也一樣）。只用名字當文字，不放對方 Logo、字體、宣傳圖
 - 載入提示（`loadingTips.ts`，`loadingTips.test.ts`）：`LOADING_TIPS` 文案、`tipOrder(數量, 上次第一則, random)` 洗牌並避開上次開頭；畫面在 `components/CityLoadingTips.vue`；新增提示前先核對入口真的接好（`docs/designs/2026-11-13-city-loading-tips.md`）
 
 ## 海邊延伸的位置分配（S138～S140 共用）

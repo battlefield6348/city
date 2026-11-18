@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { SwimStatus } from '@/city/swimming';
 import CityLoadingTips from '@/components/CityLoadingTips.vue';
+import { countdownText, LAUNCH_AT, launchPhase } from '@/city/launchEvent';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { NButton, NDrawer, NDrawerContent, NModal, NSelect, NSpin, useMessage, type GlobalThemeOverrides } from 'naive-ui';
@@ -101,8 +102,21 @@ const issuesReady = ref(false);
 const kits = ref({ done: 0, total: 0 });
 const booted = ref(false);
 const bootProgress = computed(() => (kits.value.done + (issuesReady.value ? 1 : 0)) / (kits.value.total + 1));
+// 讀取畫面的連動活動（見 city/launchEvent.ts）：讀取中每秒更新倒數，進城後停掉
+const bootNow = ref(Date.now());
+const bootClock = setInterval(() => { if (booted.value) clearInterval(bootClock); else bootNow.value = Date.now(); }, 1000);
+onBeforeUnmount(() => clearInterval(bootClock));
+const launch = computed(() => launchPhase(bootNow.value));
+// 活動期間讀取畫面至少停 LAUNCH_BOOT_MS（2026-11-18 使用者：讀完了也多看一下活動畫面）；平常讀完就收
+const LAUNCH_BOOT_MS = 3000;
+const bootStart = Date.now();
+let bootTimer: ReturnType<typeof setTimeout> | undefined;
+onBeforeUnmount(() => clearTimeout(bootTimer));
 watch([issuesReady, kits], () => {
-  if (issuesReady.value && kits.value.total > 0 && kits.value.done >= kits.value.total) booted.value = true;
+  if (!issuesReady.value || kits.value.total === 0 || kits.value.done < kits.value.total || bootTimer) return;
+  const wait = launch.value ? bootStart + LAUNCH_BOOT_MS - Date.now() : 0;
+  if (wait <= 0) booted.value = true;
+  else bootTimer = setTimeout(() => (booted.value = true), wait);
 });
 const host = ref<HTMLDivElement | null>(null);
 const scene = shallowRef<CityScene | null>(null);
@@ -1385,7 +1399,21 @@ onBeforeUnmount(offChange);
 
         <!-- 載入畫面（S75）：第一次進城市時工單與模型都還沒好，蓋住整個城市，不然會停在城市上空看方塊一個個換成模型 -->
         <transition name="boot">
-          <div v-if="!booted" class="boot" role="status" data-testid="city-loading">
+          <div v-if="!booted" class="boot" :class="{ 'boot--neon': launch }" role="status" data-testid="city-loading">
+            <template v-if="launch">
+              <div class="neon-sun" aria-hidden="true" />
+              <svg class="neon-palms" viewBox="0 0 400 120" preserveAspectRatio="none" aria-hidden="true">
+                <path d="M0 120 L0 104 Q60 96 120 106 T240 102 T400 100 L400 120 Z" />
+                <g v-for="x in [40, 330]" :key="x" :transform="`translate(${x} 0)`">
+                  <path d="M0 106 Q4 70 -2 34 L2 34 Q9 70 5 106 Z" />
+                  <path d="M0 34 Q-24 22 -40 36 Q-22 26 0 36 Z M0 34 Q22 18 42 30 Q20 24 0 36 Z M0 34 Q-12 10 -30 8 Q-12 16 0 36 Z M0 34 Q14 8 32 10 Q14 18 0 36 Z" />
+                </g>
+              </svg>
+              <div class="neon-title"><span>IINI</span><span>CITY</span></div>
+              <div class="neon-banner" data-testid="city-launch-banner">
+                <small>距離 GTA6 上線</small><b>{{ countdownText(LAUNCH_AT - bootNow) }}</b>
+              </div>
+            </template>
             <div class="boot-skyline" aria-hidden="true">
               <span v-for="i in 7" :key="i" :style="{ '--i': i }" />
             </div>
@@ -2024,7 +2052,105 @@ onBeforeUnmount(offChange);
 .boot-leave-to {
   opacity: 0;
 }
+/* 連動活動的熱帶霓虹讀取畫面（原創：夕陽漸層、條紋太陽、棕櫚剪影、霓虹描邊字），深淺色都一樣 */
+.boot--neon {
+  overflow: hidden;
+  background: linear-gradient(180deg, #1b0b3a 0%, #5a1a6e 38%, #e2477f 68%, #ff9a4d 100%);
+  color: #fff;
+}
+.boot--neon > * {
+  position: relative;
+}
+.neon-sun {
+  position: absolute;
+  bottom: 12%;
+  left: 50%;
+  width: min(360px, 70vw);
+  aspect-ratio: 1;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: repeating-linear-gradient(180deg, transparent 0 58%, #e2477f 58% 61%, transparent 61% 66%) , linear-gradient(180deg, #ffe066, #ff6b6b);
+  box-shadow: 0 0 60px #ff7aa8aa;
+  opacity: 0.85;
+}
+.neon-palms {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 34%;
+  fill: #14061f;
+}
+.neon-title {
+  order: -2;
+  display: flex;
+  gap: 0.35em;
+  font-size: clamp(44px, 10vw, 96px);
+  font-weight: 900;
+  font-style: italic;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  transform: skewX(-6deg);
+  animation: neon-flicker 3.2s infinite;
+}
+/* 字身是青到洋紅的鉻色漸層，外圈霓虹光暈（原創；不仿任何遊戲的 Logo 造型） */
+.neon-title span {
+  background: linear-gradient(180deg, #f2fdff 0%, #7cf3ff 42%, #1a1440 50%, #ff5bd6 58%, #ffd1f4 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-stroke: 1px #ffffffaa;
+  filter: drop-shadow(0 0 6px #ff4fd8) drop-shadow(0 0 18px #7b5cff);
+}
+.neon-banner {
+  order: -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 18px;
+  border: 2px solid #4ff3ff;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #e9fdff;
+  background: #1b0b3a99;
+  box-shadow: 0 0 10px #4ff3ff88, inset 0 0 10px #4ff3ff55;
+}
+.neon-banner small {
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.85;
+}
+.neon-banner b {
+  font-size: clamp(22px, 4vw, 30px);
+  font-variant-numeric: tabular-nums;
+  color: #ffe066;
+  text-shadow: 0 0 8px #ffb347;
+}
+.boot--neon .boot-skyline span,
+.boot--neon .boot-bar span {
+  background: #4ff3ff;
+  box-shadow: 0 0 8px #4ff3ff;
+}
+.boot--neon .boot-bar {
+  background: #1b0b3a88;
+}
+.boot--neon .boot-step,
+.boot--neon .boot-title {
+  color: #fff4fb;
+}
+@keyframes neon-flicker {
+  0%, 92%, 100% { opacity: 1; }
+  94% { opacity: 0.6; }
+  96% { opacity: 1; }
+  97% { opacity: 0.7; }
+}
 @media (prefers-reduced-motion: reduce) {
+  .neon-title {
+    animation: none;
+  }
   .boot-skyline span {
     animation: none;
     transform: scaleY(0.6);
