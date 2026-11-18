@@ -4,6 +4,7 @@
 
 ## 目前開發
 
+- S158 已完成：海邊自行車道（沙灘內緣、淺灰鋪面）、租車站腳踏車與滑板車（踩踏板、踢腳、H 車鈴、哪裡都能下車）、三座觀海平台與長椅（E 坐下看海）；細節見設計文件 S158、`web/src/city/CLAUDE.md`。
 - S155 已完成：部署追蹤只列 In Review、Done（To Do／In Progress／Idea 不列也不能勾，舊紀錄保留），狀態篩選只剩這兩個；推翻 S153 的「所有狀態」；細節見部署設計文件 S155。
 - S154 已完成：部署追蹤工單總覽按住 Shift 點勾選框可連續勾選／取消一段；細節見 `web/src/deployments/CLAUDE.md`。
 - S153 已完成：部署追蹤改列所有狀態的父工單（補登舊單用），加狀態欄與狀態篩選、未完成也能勾環境，預設依「還差幾個環境沒記錄」多的排前面；細節見 `docs/designs/2026-11-09-deployment-tracking.md` S153、`web/src/deployments/CLAUDE.md`。

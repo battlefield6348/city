@@ -441,3 +441,17 @@
 - `BeachTrails` 最多 96 個短暫腳印／漣漪，水花和沙粒沿用粒子池；浪沖來加速洗掉腳印。
 - `seaModel.ts` 校正利維坦 Z-up；`pixel/seaSprites.ts`、`sprites/sea` 與 `tools/bake-sea-sprites.cjs` 提供 2D 方向圖，授權隨素材保存。
 - `shiftInput.ts` 左右 Shift 同等，支援通用 code 和漏收事件。`tools/verify-sea.cjs` 驗證移動、圈破、登船、直接溺水與海怪碰撞。
+
+## S158 海邊自行車道、腳踏車與滑板車（設計文件 S158）
+
+- `bikeway.ts`（純函式，`bikeway.test.ts`）：`bikewayOf(seaLayout)` → `Bikeway`（沿岸 `u0`～`u1`、中心線 `pts`、租車站 `stations`〔看板位置與朝向、`STATION_SLOTS` 6 格，前 `STATION_BIKES` 4 格腳踏車〕、觀海平台 `decks`〔沿岸 `u`、`d0` 車道外緣到 `d1`、外框 `box`、兩張長椅 `benches` 面向海〕）；車道中心 `pathD(b, u)` = `sandAt` − `PATH_IN`，半寬 `PATH_HALF`；`onBikeway`、`deckOn`（平台面高 `DECK_Y`）、`deckBoxes`（擋車）、`nearBench`（`BENCH_REACH` 內、上面沒人）。`suburbs.ts` 的 `addBeach` 最後算進 `Suburbs.bikeway`，`groundUnder` 在車道上回 null（鋪面）
+- `bikewayModel.ts`：`drawBikewayPath`（`placeSuburbs` 在沙灘之後畫：淺灰鋪面帶子、白邊線、中間虛線，沿 out 偏移；使用者不要紅色）；`drawBikewayProps`（平台：`boatModel.ts` 的 `flatPlanks` 用碼頭 ramp 鋪平、`drawGuardRail` 三面護欄、長椅；租車站 `leisureModel.ts` 的 `loadInfoBoard` 看板），場景 `placeBikeProps` 在 `placePier` 裡畫（要等船的 ramp 與 `bikeKit`〔`loadRareKits` 載 `bench.glb` 與看板〕），群組在 scene、`dispose` 釋放；`fitBench`（`BENCH_YAW` 轉 180 度：原檔椅背在 +z）
+- `drive.ts`：`BICYCLE_VARIANT`（`MOTO_VARIANT` + 3）／`BICYCLE`（極速 `cap` 2.2）、`SCOOTER_VARIANT`（+ 4）／`SCOOTER`（`cap` 1.6）、`isBicycle`／`isScooter`／`isPedaled`；`isMotorcycle` 含這兩種（傾斜、騎士、一條輪胎痕、甩人都沿用），`handlingOf` 給各自的車身；`traffic.ts` 的 `carPose` 對人力車帶車身。場景 `VEHICLES` 多 `bicycle`、`scooter`（`BICYCLE_YAW`／`SCOOTER_YAW` 都是 π：原檔車頭朝 −z，使用者實測回報反了）
+- 車位：`bikes.spots` 是 `BikeSpot`（`v` 沒給是摩托車），`suburbBikeSpots` 收賽道停車場與租車站，`parkBike`／`bikeAt`／`refillBikes` 照 `v` 分種類補（人力車車位隔 0.5，佔位判斷用 0.3）
+- 騎：`carStep` 對 `BICYCLE`／`SCOOTER` 在非鋪面（`wheelGround` 有值）限 `BICYCLE_ROUGH`／`SCOOTER_ROUGH`；腳踏車 `seatAvatar(…'ride')` 後 `pedal.ts` 的 `pedal(root, speed, dt)`（腿骨照曲柄角度一上一下，從綁定姿勢算、不累積），滑板車 `seatAvatar(…'idle', …, SCOOTER_DECK)` 站在板上、`kick` 右腳往後踢（`kickAngle`：加速中才踢，接近極速滑行），第一人稱 `SCOOTER_SEAT`；別人的照他的 `speed` 一樣擺；`placeSeated` 多 `seatY`
+- 車鈴：人力車不畫大燈，H 發 `bell(0)`；別人的 `lt` 從無到有、是人力車、`BELL_RANGE` 內發 `bell(距離)`；CityView 接 `sacredSound.ts` 的 `playBikeBell`（`bikeBell` 合成）
+- 下車：`onSuburbRoad`（場景）人力車、或任何車在 `onBikeway` 上時不擋（郊區其他地方照舊不能下車）
+- 長椅：`rites.ts` 多 `bench`（`RITE_KINDS` 往後加；坐法同教堂長椅 seat 0.45、頭不低），`loungerHere` 躺椅、坐墊之後找 `nearBench`，提示沿用 `cafe-seat`，`lying` 含它；`groundAt` 在碼頭之後看 `deckOn`
+- 撞人（使用者決定）：`drive.ts` 的 `runOver(…, soft)` 人力車撞不死人、一律推開（`checkRunOver`、`residentCars`、`runOverCops` 照車款給 soft），不加通緝；`fast`（超過 `KILL_SPEED`）時騎士自己摔車：`pedalCrash` 看別的玩家、居民群眾、警察衛兵，`getOut(true, false)` 照車速摔出去，車記進 `fallen`（`FALLEN_LEAN` 躺在地上，只有自己看得到，有人騎走就扶起）
+- 人力車不載後座（`nearPeerCar` 座位 0；審查抓到滑板車的後座乘客浮在半空）；觀海平台在車道的 `DECK_AT` 幾成（1/6、1/3、3/4，夾在租車站之間）
+- shortcut：2D 沒畫（像素版把它們畫成摩托車）；手機「我的車」不能選；小地圖沒畫車道；騎士上半身沿用騎機車的動作；倒地的車別人看不到；船的模型沒載到時平台照樣擋車、站得上去但看不見
