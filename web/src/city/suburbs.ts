@@ -20,6 +20,8 @@ import { BASE_D, BASE_W, baseAt, baseBoxes, onBase, openToSea, type Base } from 
 import { portBoxes, portOf } from './port';
 import { beachBoxes, beachLat, beachProps, beachY, sandOf, SHALLOW_W, SHORE_WIGGLE, shoreOf, type Beach } from './beach';
 import { shrineParts } from './shrine';
+import { bikewayOf, onBikeway, type Bikeway } from './bikeway';
+import { seaLayout } from './seaLayout';
 import { walkBounds, type Box, type Point } from './walk';
 
 export type SiteKind = 'mazu' | 'sansa' | 'church' | 'shrine' | 'pyramid';
@@ -74,6 +76,7 @@ export interface Suburbs {
   tracks: Track[]; // 賽道（S88）：媽祖廟那一邊、媽祖廟旁
   base: Base | null; // 軍事基地（S128）：機場那一邊、外環外側；沒有機場（小城市）就沒有
   beach: Beach | null; // 沙灘與海（S132）：機場順時針那一邊；addBeach 在八卦山算好後才補上
+  bikeway: Bikeway | null; // 海邊自行車道（S158）：addBeach 一起算
 }
 
 const OUT: Record<Side, Point> = { n: { x: 0, z: -1 }, s: { x: 0, z: 1 }, e: { x: 1, z: 0 }, w: { x: -1, z: 0 } };
@@ -377,7 +380,7 @@ export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
   const zs = corners.map((p) => p.z);
   const bounds = { minX: Math.min(...xs) - ZONE_MARGIN, maxX: Math.max(...xs) + ZONE_MARGIN, minZ: Math.min(...zs) - ZONE_MARGIN, maxZ: Math.max(...zs) + ZONE_MARGIN };
   const zone = [{ x: bounds.minX, z: bounds.minZ }, { x: bounds.maxX, z: bounds.minZ }, { x: bounds.maxX, z: bounds.maxZ }, { x: bounds.minX, z: bounds.maxZ }];
-  return { roads, plazas, hill, zone, hw, city, airport, bounds, tracks, base: milBase, beach: null };
+  return { roads, plazas, hill, zone, hw, city, airport, bounds, tracks, base: milBase, beach: null, bikeway: null };
 }
 
 export const SAND_W = 18; // 沙灘多寬（約 67 公尺）
@@ -417,6 +420,7 @@ export function addBeach(s: Suburbs, avoid: Box[] = []): Beach {
   s.beach = beach;
   // 軍事基地在沙灘旁邊那格（S146），跟軍港合成一個基地：朝海那面牆拆掉（軍港 port.ts 從那兩角圍到海）
   if (s.base) openToSea(s.base, out);
+  s.bikeway = bikewayOf(seaLayout(s));
   return beach;
 }
 
@@ -754,6 +758,6 @@ export function plantSpots(s: Suburbs, z: Plaza, count: number, gap: number, see
 export function groundUnder(s: Suburbs, p: Point): Ground | 'field' | null {
   if (!inCountry(s, p) || onBase(s.base, p) || segmentsAt(s, p).some(([a, b, h]) => nearest(a, b, p).d <= h)) return null; // 基地（S128）是水泥地
   const z = s.plazas.find((q) => inPolygon(q.area, p));
-  if (!z) return onSand(s, p) ? 'sand' : 'field';
+  if (!z) return onBikeway(s.bikeway, s.beach, p) ? null : onSand(s, p) ? 'sand' : 'field'; // 自行車道（S158）是鋪面
   return inBox(p, z.box) ? null : SITE_GROUND[z.kind];
 }

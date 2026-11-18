@@ -15,9 +15,10 @@ export type SacredSound =
   | 'shrineBell' // 神社的鈴（搖鈴）：一串高頻的叮鈴
   | 'clap' // 拍手
   | 'fwLaunch' // 煙火升空（S137）：咻——往上滑的哨音加嘶嘶聲
-  | 'fwBoom'; // 煙火炸開（S137）：低沉的碰加一串劈哩啪啦
+  | 'fwBoom' // 煙火炸開（S137）：低沉的碰加一串劈哩啪啦
+  | 'bikeBell'; // 腳踏車鈴（S158）：叮鈴兩聲
 
-export const SACRED_SOUNDS: readonly SacredSound[] = ['bell', 'chime', 'moktak', 'jiao', 'sticks', 'fire', 'bead', 'churchBell', 'shrineBell', 'clap', 'fwLaunch', 'fwBoom'];
+export const SACRED_SOUNDS: readonly SacredSound[] = ['bell', 'chime', 'moktak', 'jiao', 'sticks', 'fire', 'bead', 'churchBell', 'shrineBell', 'clap', 'fwLaunch', 'fwBoom', 'bikeBell'];
 
 const MUTE_KEY = 'iini.city.muted';
 const MASTER = 0.5;
@@ -140,6 +141,11 @@ export function playSacred(name: SacredSound, opts: { gain?: number; duration?: 
   }, (end - b.ctx.currentTime + REVERB_SECONDS) * 1000);
 }
 
+/** 腳踏車鈴（S158）：自己的 dist 0；別人的越遠越小聲。 */
+export function playBikeBell(dist: number) {
+  playSacred('bikeBell', { gain: Math.min(1, Math.max(0.1, 4 / Math.max(4, dist))) });
+}
+
 const SOUND_SPEED = 91; // 聲速換成世界單位（343 公尺／秒 ÷ 每單位 3.75 公尺）
 /** 海上煙火（S137）：照距離延遲（先看到再聽到）、越遠越小聲。 */
 export function playFirework(kind: 'launch' | 'boom', dist: number) {
@@ -160,7 +166,8 @@ const SEND: Record<SacredSound, number> = {
   shrineBell: 0.35,
   clap: 0.45,
   fwLaunch: 0.2,
-  fwBoom: 0.6
+  fwBoom: 0.6,
+  bikeBell: 0.15
 };
 
 // 一個正弦泛音：5 ms 起音、指數衰減 decay 秒；回傳結束時間
@@ -328,6 +335,18 @@ const SYNTH: Record<SacredSound, Synth> = {
       ] as const)
         end = Math.max(end, partial(b, out, at, f * r, g, rand(0.25, 0.4)));
     }
+    return end;
+  },
+  bikeBell(b, out, t) {
+    // 腳踏車鈴：小鐘碗被彈兩下（叮鈴），每下一個主音加兩個不和諧泛音、短促衰減
+    let end = t;
+    for (const at of [t, t + 0.14])
+      for (const [r, g, d] of [
+        [1, 0.16, 0.6],
+        [2.76, 0.07, 0.35],
+        [5.4, 0.03, 0.2]
+      ] as const)
+        end = Math.max(end, partial(b, out, at, 3200 * r, g, d));
     return end;
   },
   clap(b, out, t) {

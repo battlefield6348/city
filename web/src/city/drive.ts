@@ -42,8 +42,19 @@ export const MOTO_VARIANT = CAR_MODELS.length; // 摩托車排在所有汽車後
 export const MOTO: Handling = { body: { len: 0.3, w: 0.12 }, top: 8.15, accel: 10, turnRate: 3.4, turnFull: 1.5 };
 export const AE86_VARIANT = MOTO_VARIANT + 1;
 export const NSR_VARIANT = MOTO_VARIANT + 2;
-export const isMotorcycle = (variant: number | null | undefined) => variant === MOTO_VARIANT || variant === NSR_VARIANT;
-export const handlingOf = (variant: number) => (isMotorcycle(variant) ? MOTO : CAR);
+// 腳踏車（S158，海邊自行車道）：公路車約 1.8 公尺長；踩起來極速約時速 30（cap，不像機動車一直加速）、起步慢、轉得急。
+// 兩輪的騎法（傾斜、騎士、後座、一條輪胎痕）跟摩托車一樣，所以 isMotorcycle 也算它；要分開看時用 isBicycle
+export const BICYCLE_VARIANT = MOTO_VARIANT + 3;
+export const BICYCLE: Handling = { body: { len: 0.24, w: 0.08 }, top: 2.2, accel: 1.6, cap: 2.2, turnRate: 3.4, turnFull: 0.8, climb: 0.35 };
+export const isBicycle = (variant: number | null | undefined) => variant === BICYCLE_VARIANT;
+// 滑板車（S158，使用者追加）：踢的、約 0.9 公尺長，極速約時速 22；站著騎（騎士照 isScooter 換站姿、一腳往後踢）
+export const SCOOTER_VARIANT = MOTO_VARIANT + 4;
+export const SCOOTER: Handling = { body: { len: 0.12, w: 0.06 }, top: 1.6, accel: 1.1, cap: 1.6, turnRate: 3.4, turnFull: 0.6, climb: 0.25 };
+export const isScooter = (variant: number | null | undefined) => variant === SCOOTER_VARIANT;
+/** 人力的（腳踏車、滑板車）：沒有大燈、H 是車鈴、離開鋪面踩不快。 */
+export const isPedaled = (variant: number | null | undefined) => isBicycle(variant) || isScooter(variant);
+export const isMotorcycle = (variant: number | null | undefined) => variant === MOTO_VARIANT || variant === NSR_VARIANT || isPedaled(variant);
+export const handlingOf = (variant: number) => (isBicycle(variant) ? BICYCLE : isScooter(variant) ? SCOOTER : isMotorcycle(variant) ? MOTO : CAR);
 const LEAN = 0.05; // 摩托車轉彎傾斜：每（弧度/秒 × 單位/秒）傾斜幾弧度
 export const MAX_LEAN = 0.6;
 
@@ -369,7 +380,8 @@ export function slide(
  * 超過 KILL_SPEED 撞死——是車撞人才算，自己跑去撞側面、車尾不會死（使用者回報）；其他碰到的把人推到車身側面外；
  * 沒碰到或車停著回 null。vel 是車實際移動的速度（被撞開滑行的車不一定朝車頭方向）。
  */
-export function runOver(p: Point, car: Pose, vel: Point): { kill: boolean; push?: Point } | null {
+/** soft（S158 腳踏車、滑板車，使用者決定）：撞不死人、一律推開，fast 表示撞上去的速度超過 KILL_SPEED（騎士自己會摔車）。 */
+export function runOver(p: Point, car: Pose, vel: Point, soft = false): { kill: boolean; push?: Point; fast?: boolean } | null {
   if (!vel.x && !vel.z) return null;
   const f = { x: Math.sin(car.heading), z: Math.cos(car.heading) };
   const l = { x: f.z, z: -f.x };
@@ -383,10 +395,10 @@ export function runOver(p: Point, car: Pose, vel: Point): { kill: boolean; push?
   if (Math.abs(a) >= ha || Math.abs(b) >= hb) return null;
   const dist = Math.hypot(dx, dz);
   const toward = dist > 1e-6 ? (vel.x * dx + vel.z * dz) / dist : Math.hypot(vel.x, vel.z);
-  if (toward > KILL_SPEED) return { kill: true };
+  if (toward > KILL_SPEED && !soft) return { kill: true };
   // 一律往車側推（使用者決定：慢的把人推開、人活下來；往前推的話會被車一路推著加速到撞死）
   const nb = (b < 0 ? -1 : 1) * (hb + 0.01);
-  return { kill: false, push: { x: car.x + f.x * a + l.x * nb, z: car.z + f.z * a + l.z * nb } };
+  return { kill: false, push: { x: car.x + f.x * a + l.x * nb, z: car.z + f.z * a + l.z * nb }, fast: toward > KILL_SPEED };
 }
 
 const dist = (q: Point, o: Point) => Math.hypot(q.x - o.x, q.z - o.z);

@@ -43,7 +43,7 @@ import { staleIssues } from '@/city/sansa';
 import { addCandle, packCandles, parseCandles, type Candle } from '@/city/church';
 import { loadEmas } from '@/city/shrine';
 import { loadView, saveView } from '@/city/pixel/viewPref';
-import { disposeSound, isSoundMuted, playSeaCombat, playSeaMonster, playFirework, setBeachAmbient, setSacredAmbient, setSoundMuted, setSoundNight, unlockSound } from '@/city/sacredSound';
+import { disposeSound, isSoundMuted, playBikeBell, playSeaCombat, playSeaMonster, playFirework, setBeachAmbient, setSacredAmbient, setSoundMuted, setSoundNight, unlockSound } from '@/city/sacredSound';
 import type { SiteKind } from '@/city/suburbs';
 import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, type CityMode, type DeathCause, type LapTimer, type TowerHint } from '@/city/CityScene';
 import CityRace from '@/city/CityRace.vue';
@@ -369,6 +369,7 @@ onMounted(async () => {
     seaSound: (kind) => playSeaCombat(kind),
     beach: (on) => setBeachAmbient(on),
     firework: (kind, dist) => playFirework(kind, dist),
+    bell: (dist) => playBikeBell(dist),
     sanctuary: (k) => {
       sanctuary.value = k;
       setSacredAmbient(k);

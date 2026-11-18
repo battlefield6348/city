@@ -56,6 +56,29 @@ export function sternOf(kind: BoatKind, s: { x: number; z: number; heading: numb
 }
 
 /**
+ * 平的棧板（S158 觀海平台用，同 drawPier 平的那段的做法）：ramp 每塊轉 RAMP_TILT 讓頂面變平，沿 +z 從 0 鋪到 len、寬 width、頂面高 topY。
+ * 模型是斜坡、沒有平的棧板（使用者原則：不自己拼幾何）。
+ */
+export function flatPlanks(ramp: ModelPart[], width: number, len: number, topY: number): THREE.Group {
+  const g = new THREE.Group();
+  const n = Math.max(1, Math.ceil(len / 2.6));
+  const segLen = len / n;
+  const s = segLen / RAMP_TOP;
+  const c = Math.cos(RAMP_TILT);
+  const sn = Math.sin(RAMP_TILT);
+  const top = (RAMP.lo * c + 1.4 * sn) * s;
+  const midZ = ((RAMP.lo * sn - 1.4 * c + RAMP.hi * sn + 1.4 * c) / 2) * s;
+  for (let i = 0; i < n; i++) {
+    const seg = partsObject(ramp);
+    seg.scale.set(width / RAMP.w, s, s);
+    seg.rotation.x = RAMP_TILT;
+    seg.position.set(0, topY - top, segLen * (i + 0.5) - midZ);
+    g.add(seg);
+  }
+  return g;
+}
+
+/**
  * 碼頭：一個群組，原點在碼頭中間、照碼頭方向轉（2D 用它的位置與朝向畫像素版），裡面是棧板與浮標。
  * 岸上那頭一塊照原樣當斜坡（從沙灘爬到 PIER_DECK_Y），其他每塊轉 RAMP_TILT 讓頂面變平、接成一條棧板。
  */

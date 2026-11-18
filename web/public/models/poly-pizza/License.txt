@@ -33,3 +33,7 @@
   - tank.glb：「Tank」by Poly by Google — https://poly.pizza/m/4t0RMXCl_Ud（CC-BY 3.0，使用者指定；原始模型斜放，載入時轉成砲管朝前）
   - fighter.glb：「Jet」by jeremy — https://poly.pizza/m/6fyLMORhgGK（CC-BY 3.0，使用者指定；戰鬥機）
 - battleship.glb：「low poly battleship」by angelo raffaele Catalano — https://poly.pizza/m/cqV6mUkn7Ow（S140，CC-BY 3.0，軍港前停泊的軍艦；載入時照材質合併、縮放到全長 48，原始檔未修改）
+- S158 海邊自行車道（原始檔未修改，載入後轉向、縮放）：
+  - bicycle.glb：「Bicycle」by jeremy — https://poly.pizza/m/axc03j3xKfz（CC-BY 3.0，租車站的公路車）
+  - scooter.glb：「Scooter」by jeremy — https://poly.pizza/m/aQ_Us04oiz1（CC-BY 3.0，租車站的滑板車）
+  - bench.glb：「Bench」by Quaternius — https://poly.pizza/m/jLxjFxFRpw（CC0，不用標示作者；觀海平台的長椅）

@@ -10,7 +10,7 @@ import type { SiteKind } from './suburbs';
 // sit 盤坐在地上（金字塔打坐）、pew 坐在長椅上合掌（教堂祈禱）、moktak 盤坐敲木魚、beads 盤坐撥念珠（山寺）：一直坐到起身（scene.stopRite）或移動
 // pray 站著合掌低頭祈禱、pewpray 坐在長椅上合掌祈禱（S38 使用者要祈禱跟坐長椅分開）；pew 是坐著、手放腿上
 // lie 躺在沙灘躺椅上看海（S132）：上半身往後仰 LIE_RECLINE、腿往前伸，一直躺到起身
-export const RITE_KINDS = ['bow', 'kneel', 'palms', 'incense', 'jiao', 'sit', 'pew', 'moktak', 'beads', 'pray', 'pewpray', 'paper', 'sweep', 'lie', 'cushion'] as const;
+export const RITE_KINDS = ['bow', 'kneel', 'palms', 'incense', 'jiao', 'sit', 'pew', 'moktak', 'beads', 'pray', 'pewpray', 'paper', 'sweep', 'lie', 'cushion', 'bench'] as const;
 // sweep 拿掃帚掃地（S50-7 打掃消通緝）：一直掃到這堆掃完或移動
 // paper 燒金紙：雙手捧一疊金紙舉到胸前、往前送進金爐口（PAPER_RELEASE 離手），再收回
 export type RiteKind = (typeof RITE_KINDS)[number];
@@ -102,6 +102,7 @@ export function riteSeconds(r: Pick<Rite, 'kind' | 'n'>): number {
     case 'sweep':
     case 'lie':
     case 'cushion':
+    case 'bench':
       return SIT_SECONDS;
   }
 }
@@ -160,6 +161,9 @@ export function ritePose(r: Pick<Rite, 'kind' | 'n'>, t: number): RitePose {
       const onPew = r.kind === 'pew' || r.kind === 'pewpray';
       return { ...REST, head: (r.kind === 'pray' || r.kind === 'pewpray' ? 0.35 : 0.2) * k, armX: arm * k, armIn: inward * k, sit: seated ? k : 0, seat: onPew ? 0.45 : SIT_SEAT, weight: 1 };
     }
+    case 'bench':
+      // 觀海平台的長椅（S158）：坐法同教堂長椅（椅面一樣高）、手放腿上，頭不低（看海）
+      return { ...REST, armX: -0.55 * nr(t / SIT_IN), armIn: 0.35 * nr(t / SIT_IN), sit: nr(t / SIT_IN), seat: 0.45, weight: 1 };
     case 'cushion':
       // 咖啡廳階梯座位的坐墊（S133）：坐在那一階邊上、腳伸出去、手放腿上，頭不低（看海）
       return { ...REST, armX: -0.55 * nr(t / SIT_IN), armIn: 0.35 * nr(t / SIT_IN), sit: nr(t / SIT_IN), seat: LIE_SEAT, weight: 1 };

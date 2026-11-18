@@ -20,7 +20,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 // Kenney Nature Kit（CC0，web/public/models/nature-kit/）：八卦山的松樹與岩石，整個分頁只載一次，每座山 clone 幾何
 type NatureModel = 'pine' | 'rock';
-interface NaturePart { geo: THREE.BufferGeometry; color: THREE.Color }
+export interface NaturePart { geo: THREE.BufferGeometry; color: THREE.Color }
 const NATURE_FILES: Record<NatureModel, string> = { pine: 'tree_pineDefaultA.glb', rock: 'rock_largeA.glb' };
 let natureKit: Promise<Record<NatureModel, NaturePart[]> | null> | null = null;
 function loadNature() {
@@ -45,7 +45,7 @@ function loadNature() {
 
 // Park Info Board by J-Toastie（CC-BY 3.0），以人物尺度縮到 0.8 高；快取模板，每座牌獨立複製。
 let infoBoard: Promise<NaturePart[] | null> | null = null;
-function loadInfoBoard() {
+export function loadInfoBoard() {
   infoBoard ??= new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/poly-pizza/park-info-board.glb`).then(gltf => {
     gltf.scene.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(gltf.scene), center = box.getCenter(new THREE.Vector3());

@@ -532,3 +532,16 @@ describe('草坡爬坡上限（S143）', () => {
     expect(climb(0.8, true, { ...CAR, accel: 5, climb: 1.2 })).toBeGreaterThan(0);
   });
 });
+
+describe('腳踏車、滑板車撞人（S158）', () => {
+  it('soft：再快也只推開，fast 標出撞得夠快（騎士摔車）', () => {
+    const car = { x: 0, z: 0, heading: 0, body: { len: 0.24, w: 0.08 } };
+    const hard = runOver({ x: 0, z: 0.3 }, car, { x: 0, z: 2.2 });
+    expect(hard?.kill).toBe(true);
+    const soft = runOver({ x: 0, z: 0.3 }, car, { x: 0, z: 2.2 }, true);
+    expect(soft?.kill).toBe(false);
+    expect(soft?.push).toBeDefined();
+    expect(soft?.fast).toBe(true);
+    expect(runOver({ x: 0, z: 0.3 }, car, { x: 0, z: 0.5 }, true)?.fast).toBe(false);
+  });
+});
