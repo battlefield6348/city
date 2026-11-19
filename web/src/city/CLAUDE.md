@@ -469,6 +469,7 @@
 - `costco.ts`（純函式，`costco.test.ts`）：`costcoAt(Q, s0)` 在郊區外環旁（媽祖廟另一側與賽道對稱位置）建立好市多園區（前方停車場 `lot`、挑高賣場 `inner`、外牆 `walls`、工業貨架 `racks`、中央 `ps5` 與 `gta6` 搶購棧板、收銀結帳台 `checkout`、熟食部 `foodSpot`）；`createCostcoState`／`stepCostco` 模擬棧板限量庫存補貨與 3 位搶購民眾 NPC（衝向棧板搶貨、抱去結帳、被搶後驚呼離開）；`costcoPromptAt`／`interactCostco` 支援棧板搶購、追上 NPC 按 E 直接搶走手上的商品、收銀結帳與吃熱狗補血；`checkZeroDollarExit` 偵測未結帳抱著商品衝出賣場大門（零元購），觸發防盜門紅藍閃光警報與 3 星警察通緝；`homeAt(districts)` 在市中心市政廣場東側前緣空地建立不佔用工單建築的「電玩小屋」，屋內沙發旁 `nearHomeConsole` 按 E 開啟電視。
 - `costcoModel.ts`：`makeCostcoView`、`makeHomeView`、`makeLootBox` 建構 3D 賣場、好市多紅藍招牌、工業貨架、限量棧板、防盜門警示燈、玩家與 NPC 手抱戰利品盒，以及市區電玩小屋的沙發、85 吋大電視與 PS5/PS6 主機。
 - `CityPs6Modal.vue`：電玩小屋按 E 打開的 PS6 / PS5 電視介面，顯示好市多戰利品取得狀態（已結帳／零元購），未集齊時提供任務引導與一鍵傳送至好市多門口（`goToCostco`）或預覽按鈕，集齊後以 Canvas 動態渲染《Grand Theft Auto VI：Vice & IINI City》三種視覺模式（罪惡城市日落巡航、邁阿密霓虹午夜、六星警匪追逐）。
+- 大地圖（`CityMap.vue`）的住家、好市多標記超出地圖範圍就夾到邊緣（`clampPin`，畫與點擊同一個位置；2026-11-19 使用者回報住家標籤被切掉一半）；電視媒體部署要跟著 `deploy/assets` 進 build（見 `deploy/CLAUDE.md`，原本漏了、部署後電視全黑）
 
 ## S162～S163 OFFICE 資訊業紓壓遊樂場：側門、室內、辦公椅（設計見 `docs/designs/2026-11-19-office-venue.md`）
 

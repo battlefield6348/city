@@ -31,7 +31,7 @@ IINI City 部署在公司內網給團隊共用的設定、步驟與日常操作�
 - **附件不在資料庫裡**，存在附件目錄。備份兩個都要備。
 - 資料表在 API 啟動時自動建立或升級（migration），不必手動跑 SQL。
 
-設定檔在 repo 的 `deploy/`：`docker-compose.yml`、`nginx.conf`、`web.Dockerfile`、`backup.sh`、`.env.example`。前端的 build context 是 repo 根目錄（網站上的 API 說明頁會在 build 時讀 `docs/api.md`），根目錄的 `.dockerignore` 限制只送 `web/` 與 `docs/api.md`，主機上要是完整的 repo。
+設定檔在 repo 的 `deploy/`：`docker-compose.yml`、`nginx.conf`、`web.Dockerfile`、`backup.sh`、`.env.example`。前端的 build context 是 repo 根目錄（網站上的 API 說明頁會在 build 時讀 `docs/api.md`），根目錄的 `.dockerignore` 限制只送 `web/`、`docs/api.md` 與 `deploy/assets/`（電視小屋的影片、GIF、圖片，build 時複製到網站的 `/tv-media/`；少了它部署後電視全黑），主機上要是完整的 repo。換了 `deploy/assets` 裡的檔案要 `docker compose up -d --build web` 才會進網站。
 
 ## 設定（`deploy/.env`）
 

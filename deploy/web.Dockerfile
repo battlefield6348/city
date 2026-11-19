@@ -6,6 +6,9 @@ COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
 COPY docs/api.md /src/docs/api.md
+# 電視小屋的媒體（S160）：vite.config.ts 的 tvMedia 在 build 結束時從 ../deploy/assets 複製到 dist/tv-media，
+# 沒有這個資料夾就靜靜略過（部署後電視全黑、/tv-media/ 被 try_files 回成首頁）
+COPY deploy/assets/ /src/deploy/assets/
 # 遊玩模式（S52）：deploy/.env 的 VITE_PLAY_MODE=on 才開，build 時寫死進前端，改了要重 build
 ARG VITE_PLAY_MODE
 RUN npm run build

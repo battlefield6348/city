@@ -46,6 +46,13 @@ const cardStyle = computed(() => {
   const top = y + 12 + CARD_H > size.value.h ? y - 12 - CARD_H : y + 12;
   return { left: `${left}px`, top: `${Math.max(top, 8)}px`, width: `${CARD_W}px` };
 });
+// 地點標記超出畫面就夾到邊緣（留標籤的寬高：寬 48、上方標籤約 28）
+function clampPin(m: { x: number; y: number }, w: number, h: number) {
+  const maxW = w / 2 - 48;
+  const maxH = h / 2 - 28;
+  return { x: Math.max(-maxW, Math.min(maxW, m.x)), y: Math.max(-maxH, Math.min(maxH, m.y)) };
+}
+
 function onClick(e: MouseEvent) {
   const rect = canvas.value!.getBoundingClientRect();
   const x = e.clientX - rect.left;
@@ -54,7 +61,7 @@ function onClick(e: MouseEvent) {
   const my = y - size.value.h / 2;
   const spots = props.scene?.specialSpots();
   if (spots?.home) {
-    const hm = toMap(spots.home, view.value);
+    const hm = clampPin(toMap(spots.home, view.value), size.value.w, size.value.h); // 同畫的位置：超出範圍夾到邊緣
     if (Math.hypot(mx - hm.x, my - (hm.y - 12)) < 36) {
       props.scene?.goToHome();
       emit('close');
@@ -114,7 +121,8 @@ function frame(now: number) {
   // 地圖上的住家用一般住宅色；好市多維持賣場標記
   const spots = props.scene?.specialSpots();
   if (spots?.home) {
-    const hm = toMap(spots.home, v);
+    // 住家在城市南邊外圍道路外側，常常超出地圖範圍（使用者回報標籤被切掉一半）：同好市多夾到邊緣
+    const hm = clampPin(toMap(spots.home, v), w, h);
     placePin(ctx, hm.x, hm.y, '住家', '#d6c3a1', '#78716c', '#1c1917');
   }
   if (spots?.costco) {

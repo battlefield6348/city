@@ -3,6 +3,8 @@
 *
 !web/
 !docs/api.md
+# 電視小屋的媒體（S160）：vite 的 tvMedia 在 build 時從 ../deploy/assets 複製到 dist/tv-media
+!deploy/assets/
 web/node_modules
 web/dist
 web/.env*
