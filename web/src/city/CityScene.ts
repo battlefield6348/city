@@ -7152,8 +7152,34 @@ export class CityScene {
     this.officeSign = null;
     this.officeAt = officeSite(layout);
     if (!this.officeAt) return;
-    this.officeSign = makeOfficeSign(this.officeAt, this.groundAt(officeDoorOutside(this.officeAt), 0));
+    // 門與招牌畫在真正的牆面上；按 E 的範圍、出來站的位置照舊用外框（人被占地方框擋在外框外，走不到凹進去的牆）
+    this.officeSign = makeOfficeSign({ ...this.officeAt, at: this.officeWall(this.officeAt) }, this.groundAt(officeDoorOutside(this.officeAt), 0));
     this.scene.add(this.officeSign);
+  }
+
+  // 側門貼在真正的牆面上（使用者截圖：商業大樓一樓有往外凸的遮雨棚與柱子，照模型外框算的話門浮在柱子那一圈）：
+  // 從門外往大樓中心打幾條水平射線（門高的一半、左右錯開，柱子只擋得到其中一條），取打到那棟建築最遠的那一點；打不到就照外框
+  private officeWall(site: OfficeSite): Point {
+    const b = this.layout?.buildings.find((x) => x.key === site.key);
+    const pickable = this.layers.filter((l) => l.pickable);
+    if (!b || !pickable.length) return site.at;
+    const side = { x: -site.out.z, z: site.out.x };
+    const dir = new THREE.Vector3(-site.out.x, 0, -site.out.z);
+    let best = -Infinity;
+    for (const k of [-0.12, 0, 0.12]) {
+      const from = new THREE.Vector3(site.at.x + site.out.x * 1.5 + side.x * k, PLATE_TOP + 0.25, site.at.z + site.out.z * 1.5 + side.z * k);
+      this.raycaster.set(from, dir);
+      this.raycaster.far = 1.5 + b.size;
+      const hit = this.raycaster.intersectObjects(pickable.map((l) => l.mesh), false).find((h) => {
+        const layer = pickable.find((l) => l.mesh === h.object);
+        return h.instanceId !== undefined && layer?.owners[h.instanceId]?.key === site.key;
+      });
+      if (hit) best = Math.max(best, hit.distance);
+    }
+    this.raycaster.far = Infinity;
+    if (best === -Infinity) return site.at;
+    const d = best - 1.5; // 外框那一點往大樓裡面多深
+    return { x: site.at.x - site.out.x * d, z: site.at.z - site.out.z * d };
   }
 
   // OFFICE 的房間：第一次進去才建（同砲塔室，matcap 材質：地圖底下照不到光）；家具載好後重建一次
