@@ -235,6 +235,15 @@
 | S159 | 車道散步的人與按鈴反應 | DONE | S158 | 車道上 3～8 個散步的人；按一下鈴前方的人閃開、連按三下轉身看、頭上冒驚嘆號（城裡居民轉頭）；車撞推開、腳踏車撞倒人（跌倒再起來、加通緝） | 0f52ab7..69d8f19 |
 | S160 | 好市多賣場搶購與市區電玩小屋 | IN_PROGRESS | S130、S134 | 郊區外環旁蓋好市多量販店（可走進去逛貨架、在中央棧板或從搶購民眾 NPC 手中搶 PS5 Pro 與《GTA 6》遊戲片、去收銀台結帳或未結帳衝出門觸發 3 星零元購通緝）；市中心市政廣場東側蓋電玩小屋（不佔工單建築，屋內沙發按 E 打開 PS6《GTA 6》動態電視畫面） | 4a13324.. |
 | S161 | 績效整體評分獨立、成員看得到整體評價與自己的問題 | DONE | S150、S152 | 整體評分從核心職能拉出獨立一區；面談完成後成員看得到整體評價與面談中自己提出的問題或意見（已完成的也開放，不改資料）；細節見 `docs/designs/2026-11-16-performance-review.md` S161 | 71f1193..d920e54 |
+| S162 | OFFICE 側門與室內空間 | IN_PROGRESS | S159 | 市區 5～9 層商業大樓側面掛 OFFICE 霓虹招牌的門，E 進入地圖底下的房間（通用化軍艦房間），牆地板霓虹、休息區沙發、中央舞台台子；見 `docs/designs/2026-11-19-office-venue.md` | 2de71bf.. |
+| S163 | OFFICE 辦公椅滑行 | IN_PROGRESS | S162 | 辦公椅新車款、室內車位、滑行甩尾碰撞回彈；見 `docs/designs/2026-11-19-office-venue.md` | 2de71bf.. |
+| S164 | OFFICE NPC 與舞台表演 | TODO | S163 | 六種職業 NPC 自主行為、物件占用、辦公椅舞台表演與觀眾、E 點播特別演出；見 `docs/designs/2026-11-19-office-venue.md` |  |
+| S165 | OFFICE 飲料吧與零食區 | TODO | S164 | 按 E 拿飲料（含酒精，只有拿杯與喝的動作）與零食；NPC 免費零食、超大保溫杯；見 `docs/designs/2026-11-19-office-venue.md` |  |
+| S166 | OFFICE 橡皮鴨 Debug 區 | TODO | S164 | 拿起放下、叫聲、搖晃、特殊鴨；見 `docs/designs/2026-11-19-office-venue.md` |  |
+| S167 | OFFICE 無限需求影印機 | TODO | S164 | 吐紙、紙球投籃、紙飛機、數量上限；Pivot 發射台；見 `docs/designs/2026-11-19-office-venue.md` |  |
+| S168 | OFFICE Bug 捕蟲場 | TODO | S164 | 四種 Bug、捕蟲網、展示箱；見 `docs/designs/2026-11-19-office-venue.md` |  |
+| S169 | OFFICE 機房理線區 | TODO | S164 | 接線材、燈號回饋；見 `docs/designs/2026-11-19-office-venue.md` |  |
+| S170 | OFFICE 無限會議室與連動事件 | TODO | S165、S166、S167、S168、S169 | 白板塗鴉、便利貼、輕家具、腦力激盪、遠端會議、全球時區、NPC 反應與連動；見 `docs/designs/2026-11-19-office-venue.md` |  |
 
 ## 段落與小任務
 
@@ -2323,3 +2332,9 @@ S122 提交範圍 `e6e634e..755a6d9`（中間夾著 S121 的 `fcc4244`、`cd7e47
   2. 在市區蓋一棟小巧、不佔用專案工單建築的家庭電玩小屋，把好市多搶到的 PS5 與《GTA 6》帶回家後，在客廳沙發按 E 打開 PS6 / PS5 觀看《GTA 6》畫面（有畫面即可，不用實作複雜操作）。
 - 實作：`web/src/city/costco.ts`、`costco.test.ts`、`costcoModel.ts`、`CityPs6Modal.vue`，接進 `suburbs.ts`、`CityScene.ts` 與 `CityView.vue`。
 - 指南影響：無需更新，原因與核對範圍——本次僅新增 3D 城市遊玩彩蛋（好市多與電玩小屋），未變更任何非城市功能、導覽或權限（`node tools/check-guide-impact.mjs --base 4a13324` 確認 `nonCityChanges: []`）。
+
+### S162～S170 OFFICE：資訊業紓壓遊樂場
+
+使用者 2026-11-19 給的規格書落到城市的設計、使用者決定（側門、地圖底下的房間、按 E 點播、不做代幣與 2D；追加新創與外商文化梗、含酒精的飲料吧但不做醉酒效果、不要桌球）與段落拆分見 [2026-11-19-office-venue.md](2026-11-19-office-venue.md)。
+
+- 2026-11-19 進度：S162（側門、室內、休息區、舞台、大地圖隱密標示）與 S163（辦公椅）功能已推上、實測進出與騎乘；使用者本機測試、審查與收尾未做，兩段維持 IN_PROGRESS。編號原本開成 S160～S168，rebase 時同事已用掉 S160（好市多）、S161（績效），整批改成 S162～S170。
