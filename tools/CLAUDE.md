@@ -13,7 +13,7 @@
 ## 慣例與約束
 
 - 腳本靠 dev server 的 `/node_modules/...`、`/src/...` 動態 import 模組，所以要先開 Vite
-- playwright 與 Chromium 路徑寫死在原作者機器（`/home/yuying/...`）；在這台跑要設 `PLAYWRIGHT_MODULE`、`CHROMIUM_PATH`（`verify-sea.cjs` 沒有環境變數，要改檔或另寫），repo 本身沒裝 playwright（見根目錄 CLAUDE.md 開發流程步驟 5）
+- playwright 與 Chromium 路徑寫死在原作者機器（`/home/yuying/...`）；在這台跑要設 `PLAYWRIGHT_MODULE`、`CHROMIUM_PATH`（`verify-sea.cjs` 只讀 `CITY_URL`，playwright 與 Chromium 路徑要改檔），repo 本身沒裝 playwright（見根目錄 CLAUDE.md 開發流程步驟 5）
 - 烤出來的 png 要跟 `web/public/` 一起 commit；換模型要重烤
 
 ## 與上層的關係
