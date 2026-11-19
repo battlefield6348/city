@@ -49,7 +49,6 @@ import {
   homeLevelBoxes,
   homeStepBlocked,
   interactCostco,
-  loadOwnedLoot,
   nearCostcoDoor,
   nearCostcoLift,
   nearHomeBed,
@@ -58,7 +57,6 @@ import {
   nearHomeDesk,
   nearHomeDoor,
   onHome,
-  saveOwnedLoot,
   stepCostco,
   type CostcoState,
   type Home,
@@ -1864,7 +1862,7 @@ export class CityScene {
   private costcoShoppers = new Map<number, { root: THREE.Group; mixer?: THREE.AnimationMixer; idleAct?: THREE.AnimationAction; walkAct?: THREE.AnimationAction; moving?: boolean; ps5: THREE.Object3D; gta6: THREE.Object3D }>();
   private costcoStaff: { root: THREE.Group; mixer?: THREE.AnimationMixer }[] = [];
   private lootBag: LootBag = { ps5: false, gta6: false, unpaid: false };
-  private ownedLoot: OwnedLoot = loadOwnedLoot();
+  private ownedLoot: OwnedLoot = { ps5: false, gta6: false, method: null };
   private playerLootMesh: { group: THREE.Group; ps5: THREE.Object3D; gta6: THREE.Object3D } | null = null;
   private leisureModel: LeisureModel | null = null;
   private gossipCount = 0;
@@ -4306,6 +4304,7 @@ export class CityScene {
 
   private enterWalk(point: Point) {
     if (!this.walkArea) return;
+    this.resetLoot(false); // 每次進城都要重新拿（S160）
     // 點在軍艦上（S147，使用者要求出海時能選擇重生在軍艦上）：落在後甲板
     const ship = this.warshipDeckSpot(point);
     if (ship) return this.landOnWarship(ship);
@@ -5474,6 +5473,7 @@ export class CityScene {
     this.dead = 0;
     this.tumble = null;
     this.clearWanted(); // 死掉就不通緝了（S56）
+    this.resetLoot(true); // 手上沒結帳的掉了，零元購來的也沒了（S160）
     this.rite = null;
     // 彈匣全部補滿、手上換回拳頭（S73 起七種武器一直都有、子彈無限；原本死掉槍全沒了要去武器店買）
     this.ammo = fullMags();
@@ -10078,7 +10078,6 @@ export class CityScene {
     if (!zero.triggered) return;
     this.lootBag = zero.bag;
     this.ownedLoot = zero.owned;
-    saveOwnedLoot(this.ownedLoot);
     this.homeView?.update(this.lootBag, this.ownedLoot);
     this.crime('police');
     this.crime('police');
@@ -10269,7 +10268,6 @@ export class CityScene {
           method: this.ownedLoot.method ?? 'zero-dollar'
         };
         this.lootBag = { ps5: false, gta6: false, unpaid: false };
-        saveOwnedLoot(this.ownedLoot);
         this.homeView?.update(this.lootBag, this.ownedLoot);
         this.events.loot?.(this.lootBag, this.ownedLoot);
       }
@@ -10291,7 +10289,6 @@ export class CityScene {
     if (!res.handled) return false;
     this.lootBag = res.bag;
     this.ownedLoot = res.owned;
-    saveOwnedLoot(this.ownedLoot);
     this.homeView?.update(this.lootBag, this.ownedLoot);
     if (res.heal) {
       this.hp = MAX_HP;
@@ -10300,6 +10297,14 @@ export class CityScene {
     this.flashWarshipHud(res.message);
     this.events.loot?.(this.lootBag, this.ownedLoot, res.message);
     return true;
+  }
+
+  /** 清空手上的 PS5／GTA6；zeroOnly 時已擁有的只清零元購來的。 */
+  private resetLoot(zeroOnly: boolean) {
+    this.lootBag = { ps5: false, gta6: false, unpaid: false };
+    if (!zeroOnly || this.ownedLoot.method === 'zero-dollar') this.ownedLoot = { ps5: false, gta6: false, method: null };
+    this.homeView?.update(this.lootBag, this.ownedLoot);
+    this.events.loot?.(this.lootBag, this.ownedLoot);
   }
 
   getLootState(): { bag: LootBag; owned: OwnedLoot } {

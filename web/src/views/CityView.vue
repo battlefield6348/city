@@ -34,7 +34,7 @@ import CityTemple from '@/city/CityTemple.vue';
 import CityCivic from '@/city/CityCivic.vue';
 import CityPs6Modal from '@/city/CityPs6Modal.vue';
 import CityWorkModal from '@/city/CityWorkModal.vue';
-import { loadOwnedLoot, type LootBag, type OwnedLoot } from '@/city/costco';
+import type { LootBag, OwnedLoot } from '@/city/costco';
 import CityGossip from '@/city/CityGossip.vue';
 import CityGossipReader from '@/city/CityGossipReader.vue';
 import { readStore, writeStore } from '@/issues/safeStorage';
@@ -551,7 +551,7 @@ const guildOpen = ref(false);
 const ps6Open = ref(false);
 const workOpen = ref(false);
 const lootBag = ref<LootBag>({ ps5: false, gta6: false, unpaid: false });
-const ownedLoot = ref<OwnedLoot>(loadOwnedLoot());
+const ownedLoot = ref<OwnedLoot>({ ps5: false, gta6: false, method: null });
 function openCivicFeature(id: 'guild') {
   civicOpen.value = false;
   if (id === 'guild') guildOpen.value = true;

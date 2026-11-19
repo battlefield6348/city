@@ -26,7 +26,6 @@ const ROAD_W = 2.6;
 export const MAX_STOCK = 2; // 每個棧板每批限量幾盒
 export const RESTOCK_SECONDS = 10; // 被搶光後幾秒店員補貨
 export const CARRY_LOOT_SLOW = 0.78; // 抱著未結帳的 PS5/GTA6 走路速度比例
-export const LOOT_STORAGE_KEY = 'iini.city.loot';
 
 export type LootKind = 'ps5' | 'gta6';
 
@@ -36,6 +35,7 @@ export interface LootBag {
   unpaid: boolean;
 }
 
+/** 這趟進城拿到的（只在記憶體；重新進城、零元購後死掉都清空）。 */
 export interface OwnedLoot {
   ps5: boolean;
   gta6: boolean;
@@ -1162,29 +1162,4 @@ export function nearHomeDesk(home: Home | null, p: Point, feetY = 0): boolean {
   if (!home || feetY <= HOME_STORY * 0.45) return false;
   if (nearHomeBed(home, p, feetY) || nearHomeChair(home, p, feetY)) return false;
   return Math.hypot(p.x - home.deskSpot.x, p.z - home.deskSpot.z) <= 0.95;
-}
-
-export function loadOwnedLoot(): OwnedLoot {
-  try {
-    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(LOOT_STORAGE_KEY) : null;
-    if (!raw) return { ps5: false, gta6: false, method: null };
-    const parsed = JSON.parse(raw) as Partial<OwnedLoot>;
-    return {
-      ps5: !!parsed.ps5,
-      gta6: !!parsed.gta6,
-      method: parsed.method === 'paid' || parsed.method === 'zero-dollar' ? parsed.method : null
-    };
-  } catch {
-    return { ps5: false, gta6: false, method: null };
-  }
-}
-
-export function saveOwnedLoot(owned: OwnedLoot): void {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(LOOT_STORAGE_KEY, JSON.stringify(owned));
-    }
-  } catch {
-    // ignore storage errors
-  }
 }
