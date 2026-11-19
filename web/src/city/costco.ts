@@ -146,6 +146,7 @@ export interface Home {
   bedSpot: Point;
   bedHeading: number;
   deskSpot: Point;
+  notebookSpot: Point; // 一樓餐桌上的筆記本（S171）
   chairSpot: Point;
   chairHeading: number;
   walls: Box[]; // 牆（北面正門留開口）
@@ -1053,6 +1054,7 @@ export function homeAt(districts: District[]): Home | null {
     bedSpot: { x: center.x + 1.15, z: center.z - 1.25 },
     bedHeading: 0,
     deskSpot: { x: center.x - 0.5, z: center.z - 1.55 }, // 電競桌中心（靠北牆）
+    notebookSpot: { x: center.x - 0.8, z: center.z - 1.15 }, // 跟 costcoModel 的餐桌同一點
     chairSpot: { x: center.x - 0.5, z: center.z - 1.05 }, // 離桌子中心要超過 nearHomeChair 的半徑，不然站桌前會被當成坐椅子
     chairHeading: Math.PI,
     walls,
@@ -1177,6 +1179,12 @@ export function costcoDoorSpot(c: Costco, side: DoorSide): Point {
 export function nearHomeConsole(home: Home | null, p: Point, feetY = 0): boolean {
   if (!home || feetY > HOME_STORY * 0.4) return false;
   return inBox(p, home.box, -0.4) && Math.hypot(p.x - home.sofaSpot.x, p.z - home.sofaSpot.z) <= 0.8;
+}
+
+/** 一樓餐桌旁，按 E 打開筆記本（S171）。 */
+export function nearHomeNotebook(home: Home | null, p: Point, feetY = 0): boolean {
+  if (!home || feetY > HOME_STORY * 0.4) return false;
+  return Math.hypot(p.x - home.notebookSpot.x, p.z - home.notebookSpot.z) <= 0.45;
 }
 
 /** 二樓床邊，按 E 平躺。 */

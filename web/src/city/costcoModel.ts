@@ -1189,6 +1189,9 @@ export function makeHomeView(home: Home): HomeView {
     root.add(bulb);
   };
   hangLight(-0.8, story - 0.07, -1.15); // 餐桌上方（夾層底下）
+  // 餐桌上的黑色筆記本（S171：按 E 留言；最後一頁是死亡筆記彩蛋）
+  addBox(0.09, 0.012, 0.12, '#111111', -0.8, 0.2, -1.15, false);
+  addBox(0.05, 0.002, 0.018, '#e7e5e4', -0.8, 0.212, -1.18, false);
   hangLight(1.15, H - 0.11, -1.2); // 二樓臥室
 
   const floorLamp = (x: number, z: number, y0: number) => {

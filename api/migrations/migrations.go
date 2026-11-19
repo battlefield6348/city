@@ -30,6 +30,7 @@ var all = []*gormigrate.Migration{
 	createPerformanceReviewAttachments,
 	addAPITokenReviews,
 	allowReviewItemAttachments,
+	createCityNotebook,
 }
 
 // Run 套用尚未執行的 migration。

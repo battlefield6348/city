@@ -18,6 +18,8 @@ import { colorOf } from '@/city/userColors';
 import CityChat, { type ChatLine } from '@/city/CityChat.vue';
 import CityKillFeed, { type KillLine } from '@/city/CityKillFeed.vue';
 import { packKill, parseKill, type Kill } from '@/city/kills';
+import { packDeathNote, parseDeathNote, REAP_DELAY } from '@/city/deathNote';
+import CityNotebook from '@/city/CityNotebook.vue';
 import { MAX_COLLAPSES, parseCollapses } from '@/city/collapse';
 import CityLegend from '@/city/CityLegend.vue';
 import CityMap from '@/city/CityMap.vue';
@@ -235,6 +237,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   'home-console': '沙發 · 按 E 坐下，坐下後按 I 看電視、按 P 開 PS5',
   'home-bed': '床 · 按 E 躺下',
   'home-desk': '書桌 · 按 E 打開電腦',
+  'home-notebook': '筆記本 · 按 E 翻開',
   'home-chair': '椅子 · 按 E 坐下',
   'costco-door': '好市多入口 · 按 E 進門或出門',
   'costco-lift': '電梯 · 按 E 搭乘',
@@ -377,6 +380,7 @@ onMounted(async () => {
     civic: () => { civicOpen.value = true; },
     ps6: () => { ps6Open.value = true; },
     work: () => { workOpen.value = true; },
+    notebook: () => { notebookOpen.value = true; },
     loot: (bag, owned) => {
       lootBag.value = bag;
       ownedLoot.value = owned;
@@ -552,6 +556,7 @@ const civicOpen = ref(false);
 const guildOpen = ref(false);
 const ps6Open = ref(false);
 const workOpen = ref(false);
+const notebookOpen = ref(false); // 住家餐桌的筆記本（S171）
 const lootBag = ref<LootBag>({ ps5: false, gta6: false, unpaid: false });
 const ownedLoot = ref<OwnedLoot>({ ps5: false, gta6: false, method: null });
 function openCivicFeature(id: 'guild') {
@@ -745,6 +750,28 @@ function addKill(k: Kill, victim: string, victimIsMe: boolean) {
   const line: KillLine = { id: ++killId, killer: k.by === null ? null : nameOfConn(k.by), victim, how: k.how, mine: victimIsMe || k.by === connectionId(), at: performance.now() };
   killLines.value = [...killLines.value.slice(1 - KILL_KEEP), line];
 }
+// 死亡筆記（S171）：寫的人送 { dn: 被寫的人 }，大家都看到死神現身；被寫的是自己就 REAP_DELAY 後倒下（兇手照連線編號，不信對方送的名字）
+let reaping = false;
+function onDeathNote(from: number, to: number) {
+  if (to !== connectionId()) return scene.value?.reap(to);
+  if (reaping) return;
+  reaping = true;
+  scene.value?.reap(null);
+  setTimeout(() => { reaping = false; scene.value?.dieByDeathNote(from); }, REAP_DELAY);
+}
+// 筆記本最後一頁的人選：在線的別人（同一個帳號開兩個分頁算兩個）
+const notebookPlayers = computed(() => {
+  void onlineVersion.value;
+  return [...online].flatMap(([id, p]) => {
+    const username = people.people.find((u) => u.id === p.user)?.username;
+    return username ? [{ id, username }] : [];
+  });
+});
+function writeDeathNote(conn: number) {
+  if (!sendCity(packDeathNote(conn))) return void message.error('連線中斷，名字沒有寫下去');
+  notebookOpen.value = false;
+  scene.value?.reap(conn);
+}
 function onMyDeath(k: Kill) {
   sendCity(packKill(k));
   addKill(k, auth.user?.display_name ?? '我', true);
@@ -769,7 +796,7 @@ function sendChat(text: string) {
   scene.value?.say(null, text);
 }
 // 聖地面板不暫停（使用者要參拜時也能走動）：WASD 照走，走離聖地面板自動收起（場景的 templeAway）
-watch([openKey, phoneOpen, mapOpen, chatOpen, gossipOpen, springBoardOpen, springScanning, springCloseup, civicOpen, guildOpen, ps6Open, workOpen], ([key, phone, map, chat, gossip, board, scanning, closeup, civic, guild, ps6, work]) => scene.value?.setPaused(!!key || phone || map || chat || gossip || board || scanning || closeup || civic || guild || ps6 || work));
+watch([openKey, phoneOpen, mapOpen, chatOpen, gossipOpen, springBoardOpen, springScanning, springCloseup, civicOpen, guildOpen, ps6Open, workOpen, notebookOpen], ([key, phone, map, chat, gossip, board, scanning, closeup, civic, guild, ps6, work, notebook]) => scene.value?.setPaused(!!key || phone || map || chat || gossip || board || scanning || closeup || civic || guild || ps6 || work || notebook));
 // 打開那一刻人站的位置（手機開著人不會動）
 const phoneFrom = ref<Point | null>(null);
 const phoneTasks = computed(() => myTasks(issues.value, auth.user?.id ?? null, phoneFrom.value, layout.value.buildings));
@@ -805,7 +832,7 @@ function setMap(open: boolean) {
 }
 function onPhoneKey(e: KeyboardEvent) {
   if (isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
-  if (civicOpen.value || guildOpen.value) return; // 選單（naive-ui 自己處理 Esc）與公會自己收按鍵
+  if (civicOpen.value || guildOpen.value || notebookOpen.value) return; // 選單（naive-ui 自己處理 Esc）與公會自己收按鍵
   if (ps6Open.value) { if (e.code === 'Escape') ps6Open.value = false; return; }
   if (workOpen.value) { if (e.code === 'Escape') workOpen.value = false; return; }
   // 跟隨中 Esc 停止（S49）；詳細面板開著時 Esc 先給面板
@@ -912,6 +939,8 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   // 公會的位置（S130，{guild}）是另外一則，由 guild/presence.ts 自己收
   if (e.data && typeof e.data === 'object' && 'guild' in e.data) return;
   // 聊天是另外一則，不是狀態（交給 parsePeer 會被當成壞資料把人移掉）
+  const dn = parseDeathNote(e.data);
+  if (dn !== null) return onDeathNote(e.from, dn);
   const kill = parseKill(e.data);
   if (kill) return addKill(kill, people.nameOf(e.user), false);
   const ping = parsePing(e.data);
@@ -1301,6 +1330,7 @@ onBeforeUnmount(offChange);
           @go-costco="ps6Open = false; scene?.goToCostco()"
         />
         <CityWorkModal :show="workOpen" @close="workOpen = false" />
+        <CityNotebook v-if="notebookOpen" :players="notebookPlayers" @close="notebookOpen = false" @write="writeDeathNote" />
         <CityGossip v-if="gossipOpen" @close="gossipOpen = false" @count="scene?.setGossipCount($event)" @read="markGossipRead" />
         <CitySansa
           v-if="templeOpen === 'sansa'"

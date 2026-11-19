@@ -162,6 +162,9 @@ S151 附件：「一、工作績效」（`section=work`）與「三、困難、�
 | `GET /api/city/gossip` | 回 `{items:[{id,body}],total,next_before}`，每頁 30 則，由新到舊；帶 `?before=<next_before>` 讀下一頁，0 表示無下一頁。無作者與時間欄位 |
 | `POST /api/city/gossip` | `{body:"聽說某位旅人……"}`，1～300 字、每人每分鐘一則（資料庫不存作者與時間，節流只記在伺服器記憶體）。阻擋已知成員姓名／帳號與聯絡資訊；不再要求 no_names 確認欄位。無法完整辨識所有陌生姓名；節流回 429。檢視者、唯讀 token 不可寫 |
 | `DELETE /api/city/gossip/:id` | 僅網頁登入的管理員可刪除，成功回 204；API token 不可刪除 |
+| `GET /api/city/notebook` | 城市住家筆記本（S171）：回最新 50 則 `[{id,author_id,author,body,drawing,created_at}]`，由新到舊；`drawing` 是手寫筆畫的 JSON 字串（沒畫是 null） |
+| `POST /api/city/notebook` | `{body:"...", drawing:[[x0,y0,x1,y1,…],…]}`：body 最多 300 字、drawing 座標 0～1000（最多 300 筆、6000 點），兩者至少一個；署名是自己；檢視者、唯讀 token 不可寫 |
+| `DELETE /api/city/notebook/:id` | 本人或管理員可刪，成功回 204；不是自己的回 404 |
 
 ## 市政大樓冒險者公會
 

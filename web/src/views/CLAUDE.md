@@ -170,3 +170,8 @@ GuideView 使用登入者角色呼叫 guide/access.ts 和 searchArticles。分�
 ## S160 好市多搶購與電玩小屋 PS6 電視畫面
 
 CityView 接 `ps6` 與 `loot` 事件，掛載 `CityPs6Modal`（開啟時暫停城市操作、支援 Esc 關閉與一鍵前往好市多 `scene.goToCostco()`），並透過場景的 `promptLabel` 事件（場景每格算 `costcoPromptLabel()`、有變才送；直接在模板呼叫的話坐下、換台時 carHint 沒變，畫面停在舊的「按 E 坐下」）顯示好市多棧板剩餘庫存、從搶購民眾手中搶奪、收銀台結帳及電玩小屋沙發互動提示。
+
+## S171 住家筆記本
+
+CityView 接場景 `notebook` 事件開 `CityNotebook`（`notebookOpen` 併進 `setPaused`，開著時 `onPhoneKey` 不理按鍵）；`notebookPlayers` 是 `online` 裡的別人照 `people` 找帳號。筆記本手寫出在線玩家的帳號（`write`）送 `sendCity(packDeathNote(連線編號))`（送不出去提示）、關面板、自己也 `scene.reap`；收到時 `parseDeathNote` 排在 `parseKill` 前面：不是自己就 `scene.reap(他)`，是自己就 `reap(null)`、`REAP_DELAY` 後 `dieByDeathNote(寫的人)`（`reaping` 擋重複）。
+

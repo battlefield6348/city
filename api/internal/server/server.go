@@ -17,6 +17,7 @@ import (
 	"iini-city/api/internal/guild"
 	"iini-city/api/internal/issue"
 	"iini-city/api/internal/label"
+	"iini-city/api/internal/notebook"
 	"iini-city/api/internal/realtime"
 	"iini-city/api/internal/review"
 	"iini-city/api/internal/sprint"
@@ -73,6 +74,7 @@ func NewRouter(db *gorm.DB, cfg Config) *gin.Engine {
 	comment.Register(authed, db)
 	attachment.Register(authed, db, cfg.AttachmentsDir)
 	gossip.Register(authed, db, auth.RequireAdmin)
+	notebook.Register(authed, db)
 	guild.Register(authed, cfg.LLM)
 	// 公會召回所有人（S136）只給管理員；發的是即時同步事件，不寫資料
 	guild.RegisterSummon(api.Group("", auth.Middleware(db), auth.RequireAdmin), hub.Publish)

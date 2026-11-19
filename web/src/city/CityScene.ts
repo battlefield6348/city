@@ -57,6 +57,7 @@ import {
   nearHomeChair,
   nearHomeConsole,
   nearHomeDesk,
+  nearHomeNotebook,
   nearHomeDoor,
   onHome,
   stepCostco,
@@ -156,6 +157,7 @@ import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT, highwayFor, highwayHeight, keepOnRo
 import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, TREE_SNACKS, VEND_SNACKS, eatSnack, packSnacks, type Snack, type SnackDrop } from './snacks';
 import { VEND_CHANCE, VEND_COOLDOWN, VEND_HALF, vendBoxes, vendOut, vendSpots, type VendSpot } from './vending';
 import type { Kill } from './kills';
+import { makeReaper, poseReaper, REAPER_SECONDS } from './shinigamiModel';
 import { HELI_SEATS, PLANE_SEATS, SEND_EVERY, STILL, approach, motionOf, packNpcKaiju, parsePeer, predict, type NpcKaiju, type AvatarPose, type Motion, type PeerState, type PeerWire, type PingKind, pingSlot } from './peers';
 import { blessLeft } from './blessing';
 import { addBeach, inSea, inShallow, onSand, keepAshore, type Ground, groundUnder, type Hill, hillGrid, hillY, plantSpots, type Plaza, SITE_GROUND, slopeY, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_SIZE, suburbHeight, suburbsFor, tooSteep, type SiteKind, type Suburbs } from './suburbs';
@@ -1424,13 +1426,14 @@ export interface CitySceneEvents {
   summonWheel?: (open: boolean, slot: SummonKind | null) => void; // 叫車輪盤（S144）
   ps6?: () => void; // 打開電玩小屋的 PS6 / PS5《GTA 6》電視畫面（S160）
   work?: () => void; // 二樓書桌電腦：快逃.jpg
+  notebook?: () => void; // 一樓餐桌的筆記本（S171）
   loot?: (bag: LootBag, owned: OwnedLoot, notice?: string) => void; // 好市多戰利品狀態變更（S160）
   promptLabel?: (label: string | null) => void; // 好市多／住家的動態提示文字變了（坐下、換台時 carHint 不變，畫面原本不會更新）
 }
 
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
-export type CarHint = 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-chair' | 'costco-door' | 'costco-lift' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'chair' | null;
+export type CarHint = 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-notebook' | 'home-chair' | 'costco-door' | 'costco-lift' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'chair' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall' | 'drown';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -2091,6 +2094,7 @@ export class CityScene {
   private tumble: { vx: number; vz: number; until?: number } | null = null; // 跳車後往前滾（S55），滾完才能走
   private attackAt = -Infinity;
   private hits: Hit[] = [];
+  private reapers: { g: THREE.Group; at: number }[] = []; // 死亡筆記的死神（S171）
   private connId: number | null = null;
   // 武器店（S35）：櫃台前的位置（按 E 的範圍從這裡算）、擋人的方框；每個人照佈局算出來一樣
   private highway: Highway | null = null; // 環城高架（S35）；城市太小時沒有
@@ -10155,6 +10159,7 @@ export class CityScene {
     if (nearHomeBed(this.home, this.eye, feet)) return 'home-bed';
     if (nearHomeChair(this.home, this.eye, feet)) return 'home-chair';
     if (nearHomeDesk(this.home, this.eye, feet)) return 'home-desk';
+    if (nearHomeNotebook(this.home, this.eye, feet)) return 'home-notebook';
     if (nearHomeConsole(this.home, this.eye, feet)) return 'home-console';
     const prompt = costcoPromptAt(this.suburbs?.costco ?? null, this.costcoState, this.lootBag, this.ownedLoot, this.eye);
     if (!prompt) return null;
@@ -10323,6 +10328,11 @@ export class CityScene {
     if (nearHomeBed(this.home, this.eye, feet)) return this.lieOnBed();
     if (nearHomeChair(this.home, this.eye, feet)) return this.sitOnChair();
     if (nearHomeDesk(this.home, this.eye, feet)) return this.openHomeComputer();
+    if (nearHomeNotebook(this.home, this.eye, feet)) {
+      this.look.unlock();
+      this.events.notebook?.();
+      return true;
+    }
     if (nearHomeConsole(this.home, this.eye, feet) && this.home) {
       const sitting = this.rite?.kind === 'pew' && !riteOver(this.rite, Date.now() / 1000);
       if (sitting) return false;
@@ -10909,6 +10919,49 @@ export class CityScene {
   }
 
   /** 這段時間打中的人（CityView 送出後清掉）。 */
+  /** 死亡筆記（S171）：死神現身。id 是被寫的人的連線編號、null 是自己：別人的出現在他背後，自己的出現在眼前（才看得到）。 */
+  reap(id: number | null) {
+    const peer = id === null ? null : this.peers.get(id);
+    if (id !== null && !peer) return;
+    const dir = this.camera.getWorldDirection(new THREE.Vector3());
+    const h = peer ? peer.shown.heading : Math.atan2(dir.x, dir.z);
+    const back = peer ? -0.3 : 0.8; // 正數是往面對的方向
+    const at = { x: (peer?.shown.x ?? this.eye.x) + Math.sin(h) * back, z: (peer?.shown.z ?? this.eye.z) + Math.cos(h) * back };
+    const g = makeReaper();
+    g.userData.y0 = peer ? this.groundAt(peer.shown) + peer.lift : this.feet();
+    g.position.set(at.x, g.userData.y0, at.z);
+    g.rotation.y = peer ? h : h + Math.PI; // 別人的跟他同方向、自己的轉過來面對你
+    this.scene.add(g);
+    this.reapers.push({ g, at: performance.now() / 1000 });
+  }
+
+  /** 死亡筆記（S171）：被 by 寫了名字，死神帶走。開什麼載具都一樣，變身怪獸照舊無敵（die 擋）。 */
+  dieByDeathNote(by: number) {
+    if (!this.walkArea || this.dead !== null) return;
+    const kill: Kill = { by, how: 'deathnote' };
+    if (this.flying) return this.crashPlane(kill);
+    if (this.boating) return this.sinkBoat(this.boating, kill);
+    if (this.piloting) return this.shootDownHeli(kill);
+    if (this.armyRide) return this.crashArmy(kill);
+    if (this.driving) return this.dieInCar(kill);
+    if (this.riding) return this.dieRiding(kill);
+    this.hp = 0;
+    this.events.hp(0, true);
+    this.die('hit', kill);
+  }
+
+  private updateReapers() {
+    if (!this.reapers.length) return;
+    const now = performance.now() / 1000;
+    this.reapers = this.reapers.filter((r) => {
+      const t = now - r.at;
+      if (t <= REAPER_SECONDS) return poseReaper(r.g, t), true;
+      this.scene.remove(r.g);
+      disposeObject(r.g);
+      return false;
+    });
+  }
+
   takeHits() {
     const h = this.hits;
     this.hits = [];
@@ -13820,6 +13873,7 @@ export class CityScene {
   }
 
   dispose() {
+    for (const r of this.reapers) disposeObject(r.g);
     for (const sh of this.aaShells) this.scene.remove(sh.mesh);
     this.aaShellGeo.dispose();
     this.aaShellMat.dispose();
@@ -16577,6 +16631,7 @@ export class CityScene {
     if (this.npc) this.stepNpc(dt);
     this.updateLock(dt);
     this.updateEffects(dt);
+    this.updateReapers();
     this.updateAA(dt);
     this.updatePeers(world);
     this.placeSelfBubble();
