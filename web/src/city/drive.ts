@@ -51,10 +51,14 @@ export const isBicycle = (variant: number | null | undefined) => variant === BIC
 export const SCOOTER_VARIANT = MOTO_VARIANT + 4;
 export const SCOOTER: Handling = { body: { len: 0.12, w: 0.06 }, top: 1.6, accel: 1.1, cap: 1.6, turnRate: 3.4, turnFull: 0.6, climb: 0.25 };
 export const isScooter = (variant: number | null | undefined) => variant === SCOOTER_VARIANT;
-/** 人力的（腳踏車、滑板車）：沒有大燈、H 是車鈴、離開鋪面踩不快。 */
-export const isPedaled = (variant: number | null | undefined) => isBicycle(variant) || isScooter(variant);
+// 辦公椅（S163，OFFICE 室內）：約 0.65 公尺寬、極速約時速 18；幾乎能原地轉（turnFull 很小）、抓地弱好甩；只在 OFFICE 房間裡騎（CityScene.driveChair）
+export const CHAIR_VARIANT = MOTO_VARIANT + 5;
+export const CHAIR: Handling = { body: { len: 0.09, w: 0.09 }, top: 1.3, accel: 2.2, cap: 1.3, turnRate: 4, turnFull: 0.05 };
+export const isChair = (variant: number | null | undefined) => variant === CHAIR_VARIANT;
+/** 人力的（腳踏車、滑板車、辦公椅）：沒有大燈、H 是車鈴、撞人只推開、哪裡都能下車。 */
+export const isPedaled = (variant: number | null | undefined) => isBicycle(variant) || isScooter(variant) || isChair(variant);
 export const isMotorcycle = (variant: number | null | undefined) => variant === MOTO_VARIANT || variant === NSR_VARIANT || isPedaled(variant);
-export const handlingOf = (variant: number) => (isBicycle(variant) ? BICYCLE : isScooter(variant) ? SCOOTER : isMotorcycle(variant) ? MOTO : CAR);
+export const handlingOf = (variant: number) => (isBicycle(variant) ? BICYCLE : isScooter(variant) ? SCOOTER : isChair(variant) ? CHAIR : isMotorcycle(variant) ? MOTO : CAR);
 const LEAN = 0.05; // 摩托車轉彎傾斜：每（弧度/秒 × 單位/秒）傾斜幾弧度
 export const MAX_LEAN = 0.6;
 

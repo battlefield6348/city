@@ -1,0 +1,14 @@
+OFFICE 資訊業紓壓遊樂場（S162）的家具，都從 Poly Pizza（https://poly.pizza）下載，授權都是 CC0（不用標示作者，這裡照樣記來源）。
+載入後轉正、照真實大小縮放（web/src/city/officeModel.ts 的 fitOfficeKit），原始檔未修改。
+
+- sofa.glb：「Couch Large」by Quaternius — https://poly.pizza/m/6MoOyPtetL
+- table.glb：「Table Round Small」by Quaternius — https://poly.pizza/m/57W671WvS2
+- rug.glb：「Round Rug」by Quaternius — https://poly.pizza/m/ZYBzMHnSbM
+- armchair.glb：「Lounge Design Chair」by Kenney — https://poly.pizza/m/3ioSlOSyU8
+- stool.glb：「Bar Stool」by Kenney — https://poly.pizza/m/2do92chR2k
+- plant.glb：「Potted Plant」by Kenney — https://poly.pizza/m/23Dx9CC95C
+- lamp.glb：「Lamp Round Floor」by Kenney — https://poly.pizza/m/8LiDIfXVLi
+- fridge.glb：「Kitchen Fridge」by Kenney — https://poly.pizza/m/36ODvl4CIy
+
+招牌的 LOGO（辦公椅＋霓虹光環）與 OFFICE 字樣是程式用 canvas 畫的原創圖案，不是外部素材。
+- chair.glb：「Desk Chair」by Kenney — https://poly.pizza/m/CKSz6PB1vO（S163 辦公椅，載入時轉 180 度讓椅面朝前）

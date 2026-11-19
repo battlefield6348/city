@@ -125,6 +125,21 @@ function frame(now: number) {
     const cy = Math.max(-maxH, Math.min(maxH, cm.y));
     placePin(ctx, cx, cy, '🛒 好市多', '#14532d', '#4ade80', '#ecfdf5');
   }
+  // OFFICE 側門（S162，使用者要隱密一點）：不寫字、不加圖示，只有一個小小的粉紅霓虹圈慢慢呼吸
+  if (spots?.office) {
+    const om = toMap(spots.office, v);
+    const breath = 0.55 + 0.25 * Math.sin(performance.now() / 600);
+    ctx.save();
+    ctx.globalAlpha = breath;
+    ctx.strokeStyle = '#ff5fd2';
+    ctx.shadowColor = '#ff5fd2';
+    ctx.shadowBlur = 6;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(om.x, om.y, 4, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
   const me = props.scene?.mapView();
   if (me) {
     const m = toMap(me, v);

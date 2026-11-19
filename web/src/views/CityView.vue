@@ -280,6 +280,10 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   'rite-mat': '按 E 跪拜三拜 · 移動就起身',
   lounge: '按 E 躺上躺椅看海',
   'cafe-seat': '按 E 坐下看海',
+  'office-door': 'OFFICE · 按 E 進去',
+  'office-exit': '出口 · 按 E 回到街上',
+  'office-seat': '按 E 坐下',
+  chair: 'W 前進 · S 後退 · A／D 轉向（停著也能原地轉）· 空白鍵 甩尾 · H 按鈴 · F 下來',
   lying: '滑鼠 看四周 · 按 E 或移動就起身'
 };
 watch(carHint, (h, prev) => {
@@ -391,6 +395,7 @@ onMounted(async () => {
     beach: (on) => setBeachAmbient(on),
     firework: (kind, dist) => playFirework(kind, dist),
     bell: (dist) => playBikeBell(dist),
+    office: (inside) => (inOffice.value = inside),
     sanctuary: (k) => {
       sanctuary.value = k;
       setSacredAmbient(k);
@@ -627,6 +632,7 @@ onMounted(() => { if (PLAY) { void refreshGossipCount(); gossipTimer = setInterv
 onBeforeUnmount(() => clearInterval(gossipTimer));
 // 參拜補血（S38-6）：站在哪座聖地的平台上（武器收起來）；面板開著時每秒問場景冷卻還剩幾秒
 const sanctuary = ref<SiteKind | null>(null);
+const inOffice = ref(false); // 在 OFFICE 裡（S162）：武器收起來
 const paperIn = ref(0); // 自己燒的金紙進爐幾次（S38）
 const jiaoLanded = ref(0);
 // 賽道計時（S88-3）：開車衝過終點線開始，右上角顯示圈數、這圈時間、檢查點、上一圈與最佳
@@ -1252,6 +1258,7 @@ onBeforeUnmount(offChange);
         </div>
         <div v-if="cityMode === 'walk' && !kaiju?.mine && !dead && (!piloting || inCar) && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
           <template v-if="sanctuary">聖地裡武器收起來了</template>
+          <template v-else-if="inOffice">OFFICE 裡武器收起來了</template>
           <template v-else>{{ WEAPON_LABELS[weapon] }}<template v-if="isGun(weapon)"> · {{ reloading ? '換彈匣中…' : ammoText(weapon) }}</template></template>
         </div>
         <div v-if="cityMode === 'walk' && locked && !dead && !sanctuary && (!piloting || inCar) && weapon === 'grenade' && !reloading && wheel === undefined" class="grenade-aim" :class="{ 'grenade-aim--car': inCar, 'grenade-aim--full': grenadeCharge !== null && grenadeCharge >= 1 }">
