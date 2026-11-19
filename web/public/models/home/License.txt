@@ -14,11 +14,17 @@
 - gaming-pc.glb：「Gaming Computer」by Alex Safayan — https://poly.pizza/m/5cN7W4ufoII（CC-BY 3.0，RGB 電競主機）
 
 2026-11-19 分房版新增（使用者已下載，原始 GLB 未修改）：
-- toilet.glb、bathtub.glb、sink.glb、bed-single.glb、dining-chair.glb：Quaternius，CC0。來源平台 https://poly.pizza ，作者素材頁 https://quaternius.com/packs/ultimatefurniture.html
-- shower.glb、mirror.glb：Kenney Furniture Kit，CC0。來源平台 https://poly.pizza ，原始素材包 https://kenney.nl/assets/furniture-kit
-以上新增檔案未附原下載項目的 Poly Pizza ID，保留已知作者與素材包來源，不臆造逐件網址。
+- toilet.glb：「Toilet」by Quaternius — https://poly.pizza/m/WAu50yGFVt（CC0）
+- bathtub.glb：「Bathtub」by Quaternius — https://poly.pizza/m/wrOzCX3k48（CC0）
+- sink.glb：「Bathroom Sink」by Quaternius — https://poly.pizza/m/OMCJDgMUui（CC0）
+- bed-single.glb：「Bed Single」by Quaternius — https://poly.pizza/m/ianC28eMOF（CC0）
+- dining-chair.glb：「Chair」by Quaternius — https://poly.pizza/m/iMNqRzPwwe（CC0）
+- shower.glb：「Shower Round」by Kenney — https://poly.pizza/m/eleYtAGZuA（CC0）
+- mirror.glb：「Bathroom Mirror」by Kenney — https://poly.pizza/m/REpBXIXfO7（CC0）
 
 2026-11-19 現代豪宅與獨立遊戲室新增：
 - modern-home.glb：「Luxury Beach House」by Grab3D — https://grab3d.com/models/buildings/luxury-beach-house/（CC0 1.0）；採 Light GLB，17,762 triangles、1K textures，原檔未修改。
 - garage.glb：「Garage」by Grab3D — https://grab3d.com/models/buildings/garage/（CC0 1.0），原始 GLB 未修改。
 - game-console.glb：「PS3 Slim」by mason — https://poly.pizza/m/7n7w9AvZSKP（CC-BY 3.0），原始 GLB 未修改。
+- arcade.glb：「Arcade Machine」by J-Toastie — https://poly.pizza/m/GLDkMhiynM（CC-BY 3.0，遊戲室街機，取代原本用方塊拼的賽車模擬器）
+- shelves.glb：「Shelves」by J-Toastie — https://poly.pizza/m/OD78iJOQoN（CC-BY 3.0，遊戲室靠牆層架）

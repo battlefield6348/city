@@ -864,7 +864,9 @@ const HOME_FILES: Record<string, { url: string; fit: HomeFit; yaw?: number }> = 
   mirror: { url: 'home/mirror.glb', fit: { len: 0.24 } },
   singleBed: { url: 'home/bed-single.glb', fit: { len: 0.58, alongZ: true } },
   diningChair: { url: 'home/dining-chair.glb', fit: { height: 0.25 } },
-  bookshelf: { url: 'home/bookshelf.glb', fit: { height: 0.53 } }
+  bookshelf: { url: 'home/bookshelf.glb', fit: { height: 0.53 } },
+  arcade: { url: 'home/arcade.glb', fit: { height: 0.48 }, yaw: -Math.PI / 2 }, // 約 1.8 公尺高的街機台（原本用鐵管、圓環拼的賽車模擬器，2026-11-19 使用者：素材不真實）
+  shelves: { url: 'home/shelves.glb', fit: { height: 0.5 } } // 遊戲室靠牆層架（原本是浮空的方塊層板）
 };
 let homeFurniture: Promise<Map<string, THREE.Object3D> | null> | null = null;
 /** 每件載一次、轉正（yaw）、照 fit 縮放、置中、底在 0；之後每個住家 clone。失敗回 null（沒有家具，只有房子）。 */
@@ -934,7 +936,8 @@ export function homeExteriorScale(size: { x: number; y: number; z: number }, wid
   return Math.min(width / Math.max(size.x, 1e-6), height / Math.max(size.y, 1e-6), depth / Math.max(size.z, 1e-6));
 }
 
-function fitHomeExterior(source: THREE.Object3D, width: number, height: number, depth: number): THREE.Group {
+/** stretch：三軸各自縮到剛好填滿（屋身用：等比縮的話模型只剩 4.9 寬、比房子 6.4 窄，屋內的牆與外面加的東西凸出模型外，2026-11-19 使用者截圖浮空的板子）。 */
+function fitHomeExterior(source: THREE.Object3D, width: number, height: number, depth: number, stretch = false): THREE.Group {
   const inner = source.clone();
   inner.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(inner);
@@ -943,7 +946,8 @@ function fitHomeExterior(source: THREE.Object3D, width: number, height: number, 
   inner.position.set(-center.x, -box.min.y, -center.z);
   const out = new THREE.Group();
   out.add(inner);
-  out.scale.setScalar(homeExteriorScale(size, width, height, depth));
+  if (stretch) out.scale.set(width / Math.max(size.x, 1e-6), height / Math.max(size.y, 1e-6), depth / Math.max(size.z, 1e-6));
+  else out.scale.setScalar(homeExteriorScale(size, width, height, depth));
   out.traverse((o) => {
     if (o instanceof THREE.Mesh) {
       o.castShadow = true;
@@ -1016,6 +1020,9 @@ function homeItems(home: Home, sofaX: number, sofaZ: number, bedX: number, bedZ:
     it('gamingDesk', deskX, deskZ, 0, 0), // L 型桌深約 0.49，背貼北牆
     it('gamingChair', chair.x, chair.z, Math.PI, 0),
     it('gamingPc', deskX + 0.38, deskZ - 0.08, 0, 0),
+    it('arcade', -1.85, -1.12, Math.PI / 2, 0), // 兩台街機面向房間（佔 costco.ts 的 gameSimulator 那格）
+    it('arcade', -1.85, -0.66, Math.PI / 2, 0),
+    it('shelves', -2.98, -0.85, 0, 0),
     // 二樓・西南：南牆書架（單人沙發椅、閱讀燈原本擺在樓梯上來的走道正中間，2026-11-19 使用者：路中間很奇怪，拿掉）
     it('bookshelf', -1.5, iz - 0.07, Math.PI, story)
   ];
@@ -1150,12 +1157,38 @@ export function makeHomeView(home: Home): HomeView {
   // 門前雨遮與暖色木格柵，外觀直接對應內部，避免模型殼遮住房間與車庫。
   yard.add(addBox(1.35, 0.07, 0.6, '#44484c', 0, 0.78, -D/2-0.15));
   for (const x of [-0.55, -0.48, -0.41]) yard.add(addBox(0.025, 0.7, 0.03, '#88694c', x, 0.04, -D/2-0.11));
+  // 正面大門（2026-11-19 使用者：大門看不出來）：外觀模型自己的門在東側，我們進門的位置（北面正中間、nearHomeDoor）那裡是牆，
+  // 所以照模型北面在 x = 0 實際的牆面（射線量）補一扇看得出來的大門：深色門框、木門、長把手、側邊玻璃、兩盞壁燈。門是建築面，用方塊
+  const addFrontDoor = (house: THREE.Object3D) => {
+    root.updateMatrixWorld(true);
+    const rc = new THREE.Raycaster(root.localToWorld(new THREE.Vector3(0, 0.3, -D / 2 - 3)), new THREE.Vector3(0, 0, 1), 0, 6);
+    const hit = rc.intersectObject(house, true)[0];
+    const face = hit ? root.worldToLocal(hit.point.clone()).z : -D / 2;
+    const door = new THREE.Group();
+    const part = (w: number, h: number, d: number, color: string, x: number, y: number, z: number, glow = false) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), glow ? new THREE.MeshBasicMaterial({ color }) : mat(color));
+      m.position.set(x, y + h / 2, z);
+      door.add(m);
+    };
+    const dw = doorW;
+    const dh = doorH;
+    part(dw + 0.08, dh + 0.05, 0.03, '#26282b', 0, 0, -0.005); // 門框
+    part(dw * 0.78, dh, 0.03, '#5a3d29', -dw * 0.11, 0, -0.02); // 木門扇
+    for (let i = 1; i < 6; i++) part(0.004, dh * 0.92, 0.006, '#463020', -dw * 0.11 - dw * 0.39 + (dw * 0.78 * i) / 6, dh * 0.04, -0.037); // 木紋直溝
+    part(0.012, dh * 0.45, 0.012, '#c9a96e', dw * 0.22, dh * 0.28, -0.045); // 長把手
+    part(dw * 0.17, dh * 0.92, 0.02, '#bfe3f2', dw * 0.38, dh * 0.04, -0.02, true); // 側邊玻璃（亮的，看得出是入口）
+    for (const sx of [-1, 1]) part(0.04, 0.07, 0.03, '#fff1c4', sx * (dw / 2 + 0.12), dh * 0.62, -0.02, true); // 壁燈
+    part(dw + 0.5, 0.012, 0.32, '#c9c5bd', 0, 0, -0.16); // 門前石階
+    door.position.set(0, 0, Math.min(face, -D / 2 + 0.05) - 0.005);
+    exterior.add(door);
+  };
   void loadHomeExterior().then((models) => {
     if (!models) return;
-    const house = fitHomeExterior(models.house, W, H, D);
+    const house = fitHomeExterior(models.house, W, H, D, true);
     const garageModel = fitHomeExterior(models.garage, gw, story + 0.34, gd);
     garageModel.position.set(gx, 0, gz);
     exterior.add(house, garageModel);
+    addFrontDoor(house);
     exteriorReady = true;
     applyInside();
   });
@@ -1183,11 +1216,6 @@ export function makeHomeView(home: Home): HomeView {
   }
   // 東南側內凹陽台：木紋鋪面、玻璃欄杆，與客廳的通道在北端。
   addBox(0.74, 0.016, 1.15, '#ad9271', W/2-0.48, 0.042, 0.93, false);
-  for (const x of [-1.85, 1.15, 2.55]) {
-    const pane = addBox(0.65, 0.36, 0.025, '#658696', x, story+0.25, -D/2-T/2-0.015, false);
-    yard.add(pane);
-  }
-  yard.add(addBox(W+0.06, 0.065, 0.035, '#8b8d8b', 0, story-0.03, -D/2-T/2-0.02));
   // 二樓地板同時是一樓天花板，樓梯開口留空。
   const ix0 = -W / 2 + T;
   const ix1 = W / 2 - T;
@@ -1323,12 +1351,12 @@ export function makeHomeView(home: Home): HomeView {
     doorPivot.rotation.y = -Math.max(0, Math.min(1, open)) * 1.35;
   };
 
-  // 西牆樓梯，北低南高，接到二樓。
+  // 西牆樓梯，南低北高：從客廳那側往北爬，上到二樓走廊（2026-11-19 使用者：原本北低南高，起點落在遊戲室裡）
   const steps = 16; // 每階約 21 公分（原本 8 階每階 56 公分）
   const stepW = stair.x1 - stair.x0;
   const stepD = (stair.z1 - stair.z0) / steps;
   for (let i = 0; i < steps; i++) {
-    const z = stair.z0 + stepD * (i + 0.5);
+    const z = stair.z1 - stepD * (i + 0.5);
     addBox(stepW, story / steps, stepD * 0.98, i % 2 ? '#6b4f3a' : '#7a5a42', (stair.x0 + stair.x1) / 2, (story / steps) * i, z); // 深色木階
   }
   // 樓梯外側玻璃欄杆：照坡度斜著跟上去（原本是一塊不透明的板子）
@@ -1336,12 +1364,16 @@ export function makeHomeView(home: Home): HomeView {
     const len = stair.z1 - stair.z0;
     const rail = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.25, Math.hypot(len, story)), new THREE.MeshLambertMaterial({ color: '#cfeef7', transparent: true, opacity: 0.35, depthWrite: false }));
     rail.position.set(stair.x1 + 0.01, story / 2 + 0.13, (stair.z0 + stair.z1) / 2);
-    rail.rotation.x = -Math.atan2(story, len);
+    rail.rotation.x = Math.atan2(story, len);
     root.add(rail);
     const bar = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, Math.hypot(len, story)), mat('#3f3f46'));
     bar.position.set(stair.x1 + 0.01, story / 2 + 0.26, (stair.z0 + stair.z1) / 2);
-    bar.rotation.x = -Math.atan2(story, len);
+    bar.rotation.x = Math.atan2(story, len);
     root.add(bar);
+    // 二樓樓梯口南緣的玻璃欄杆
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(stair.x1 - stair.x0, 0.25, 0.01), rail.material);
+    lip.position.set((stair.x0 + stair.x1) / 2, story + 0.13, stair.z1);
+    root.add(lip);
   }
 
   // 家具（2026-11-19 使用者：內部都是色塊、不現代）：開放式 Loft，全部改用模型（HOME_ITEMS，載好才放）；
@@ -1518,16 +1550,10 @@ export function makeHomeView(home: Home): HomeView {
     strip.position.set(x, y, z);
     root.add(strip);
   };
-  // 獨立遊戲室四周的 RGB 間接燈、收藏層架與原創遊戲片盒。
+  // 獨立遊戲室四周的 RGB 間接燈（層架、街機改用模型，在 homeItems）
   rgbStrip(1.55, 0.012, -1.6, story - 0.1, -2.22);
   rgbStrip(1.55, 0.012, -1.6, story - 0.1, -0.38);
   rgbStrip(0.012, 1.84, -2.38, story - 0.1, -1.3);
-  for (const y of [0.16, 0.34, 0.52]) addBox(0.48, 0.025, 0.16, '#3a2b24', -2.82, y, -0.85, false);
-  for (let i = 0; i < 8; i++) {
-    const gameCase = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.12, 0.08), new THREE.MeshLambertMaterial({ color: new THREE.Color().setHSL((i * 0.14) % 1, 0.62, 0.48), emissive: new THREE.Color().setHSL((i * 0.14) % 1, 0.4, 0.08) }));
-    gameCase.position.set(-3.02 + (i % 4) * 0.1, 0.19 + Math.floor(i / 4) * 0.18, -0.84);
-    root.add(gameCase);
-  }
   // 電競桌上的超寬曲面主螢幕（快逃.jpg 那台）、副螢幕、主機與桌緣 RGB 燈條。
   // 桌子模型載好才照它真正的桌面高度與前後緣擺（先寫死高度時螢幕、燈條浮在半空，使用者：電腦桌解體了）
   const monitorGeo = new THREE.PlaneGeometry(0.34, 0.13, 24, 1);
@@ -1542,44 +1568,6 @@ export function makeHomeView(home: Home): HomeView {
   gear.visible = false;
   gear.add(monitor);
   root.add(gear);
-  let gameRoomExtrasPlaced = false;
-  const placeGameRoomExtras = (kit: Map<string, THREE.Object3D>) => {
-    if (gameRoomExtrasPlaced) return;
-    gameRoomExtrasPlaced = true;
-    const sim = new THREE.Group();
-    sim.position.set(
-      (home.gameSimulator.minX + home.gameSimulator.maxX) / 2 - home.center.x,
-      0,
-      (home.gameSimulator.minZ + home.gameSimulator.maxZ) / 2 - home.center.z
-    );
-    const metal = new THREE.MeshLambertMaterial({ color: '#252a30', emissive: '#090b0d' });
-    const rail = (w: number, h: number, d: number, x: number, y: number, z: number) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), metal);
-      m.position.set(x, y + h / 2, z);
-      sim.add(m);
-    };
-    rail(0.38, 0.035, 0.035, 0, 0, 0);
-    rail(0.035, 0.035, 0.65, -0.17, 0, -0.08);
-    rail(0.035, 0.035, 0.65, 0.17, 0, -0.08);
-    rail(0.035, 0.3, 0.035, -0.16, 0.02, -0.35);
-    rail(0.035, 0.3, 0.035, 0.16, 0.02, -0.35);
-    rail(0.38, 0.035, 0.035, 0, 0.29, -0.35);
-    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.018, 8, 20), metal);
-    wheel.position.set(0, 0.38, -0.34);
-    sim.add(wheel);
-    const pedal = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.025, 0.16), metal);
-    pedal.position.set(0, 0.08, -0.48);
-    pedal.rotation.x = -0.35;
-    sim.add(pedal);
-    const seat = kit.get('gamingChair')?.clone();
-    if (seat) {
-      seat.scale.multiplyScalar(0.82);
-      seat.position.set(0, 0.03, 0.13);
-      seat.rotation.y = Math.PI;
-      sim.add(seat);
-    }
-    interior.add(sim);
-  };
   const placeDeskGear = (desk: THREE.Object3D, kit: Map<string, THREE.Object3D>) => {
     // 照桌子自己的外框算（不經過世界座標：上層群組有位移時換算會錯，螢幕跑到看不到的地方）；桌子朝向是 0
     const copy = desk.clone();
@@ -1615,7 +1603,6 @@ export function makeHomeView(home: Home): HomeView {
       console.rotation.y = Math.PI / 2;
       gear.add(console);
     }
-    placeGameRoomExtras(kit);
     gear.visible = true;
   };
   let pcPic: StillPic | null = null;

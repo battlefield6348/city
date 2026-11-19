@@ -1041,7 +1041,8 @@ export function homeAt(districts: District[]): Home | null {
     C(-2.05, -1.75, -2.2, -1.62), // 次臥單人床
     C(HOME_MEZZ.x - 0.03, HOME_MEZZ.x + 0.03, HOME_MEZZ.z, iz), // 夾層欄杆（西側那條的東緣）
     C(HOME_MEZZ.x, ix, HOME_MEZZ.z - 0.03, HOME_MEZZ.z + 0.03), // 夾層欄杆（北側那條的南緣）
-    { minX: center.x + stair.x1 - 0.02, maxX: center.x + stair.x1 + 0.06, minZ: center.z + stair.z0, maxZ: center.z + stair.z1 - 0.3 }
+    { minX: center.x + stair.x1 - 0.02, maxX: center.x + stair.x1 + 0.06, minZ: center.z + stair.z0 + 0.3, maxZ: center.z + stair.z1 }, // 樓梯東側欄杆（北端是樓梯頂、留開口）
+    { minX: center.x + stair.x0 - 0.05, maxX: center.x + stair.x1 + 0.06, minZ: center.z + stair.z1 - 0.03, maxZ: center.z + stair.z1 + 0.03 } // 樓梯口南緣欄杆（二樓平台別一腳踩進樓梯口）
   ];
 
 
@@ -1071,6 +1072,7 @@ export function homeAt(districts: District[]): Home | null {
   props.push(...partitions.filter(p => p.level === 0).map(p => p.box),
     C(-1.95, -1.45, -2.22, -1.72), // 遊戲室桌面，椅子與桌前留通道
     C(-0.7, -0.5, -2.18, -1.68), // 玄關鞋櫃
+    C(-3.11, -2.85, -1.08, -0.62), // 遊戲室西牆層架
     gameSimulator);
   upper.push(...partitions.filter(p => p.level > 0).map(p => p.box), ...renovationBarriers,
     C(-0.4, -0.18, -2.2, -1.85), // 共用浴室馬桶
@@ -1154,7 +1156,7 @@ function stairHeight(home: Home, p: Point): number | null {
   const z = p.z - home.center.z;
   const s = home.stair;
   if (x < s.x0 || x > s.x1 || z < s.z0 || z > s.z1) return null;
-  const t = (z - s.z0) / (s.z1 - s.z0 || 1);
+  const t = (s.z1 - z) / (s.z1 - s.z0 || 1); // 南低北高：從客廳那側往北爬（2026-11-19 使用者：原本起點落在遊戲室裡，上不了二樓）
   return Math.min(1, Math.max(0, t)) * HOME_STORY;
 }
 

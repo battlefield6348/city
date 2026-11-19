@@ -472,6 +472,7 @@
 - 住家外觀（2026-11-19 使用者：太陽春）：`costcoModel.ts` 的 `loadHomeShell` 載 Kenney City Kit Suburban 的 `HOME_SHELL`（`building-type-e`：門在正面正中間，對得上 `nearHomeDoor`；type-o 的門偏一側，使用者回報門口沒有提示），照小屋大小（每邊多 `HOME_SHELL_PAD`）縮放；`HomeView.setInside` 照鏡頭在不在小屋裡切換——屋外只畫 Kenney 模型、屋內只畫原本的外殼（`boxShell`：牆、方塊屋頂、窗、門；Kenney 的門廊往內凹，疊在一起時方塊牆會從凹處凸出來，使用者截圖），CityScene 每格在 `setDoor` 旁呼叫；模型是共用一份 clone 的，城市重建釋放幾何後 three 會在下次畫時重新上傳
 - 大地圖（`CityMap.vue`）的住家、好市多標記超出地圖範圍就夾到邊緣（`clampPin`，畫與點擊同一個位置；2026-11-19 使用者回報住家標籤被切掉一半）；電視媒體部署要跟著 `deploy/assets` 進 build（見 `deploy/CLAUDE.md`，原本漏了、部署後電視全黑）
 - 住家第一批收斂交付（2026-11-19）：使用者先驗收「獨立遊戲室」與「外觀＋車庫」，其餘房間暫緩並以二樓三道木作防塵封板、警示帶、工作燈與「裝潢中」牌遮住。屋外 `loadHomeExterior` 載 Grab3D CC0 `modern-home.glb` 豪宅與 `garage.glb` 車庫，等比縮在既有碰撞占地內，成功後取代程序外殼、進屋再切回可走室內；失敗仍保留原外殼。遊戲室保留原分房與椅子互動，新增 8 秒循環 RGB 牆燈／桌燈、超寬曲面螢幕、Poly Pizza 主機模型、原創遊戲片展示與以既有模型椅組成的賽車模擬器；模擬器位置與碰撞共用 `Home.gameSimulator`，不擋兩個門。`HomeView.updateTime` 由場景每格驅動燈色。模型來源與授權見 `public/models/home/License.txt`。二樓完整裝潢與自動車庫門留待後續。
+- 住家修正（2026-11-19 使用者：走不去二樓、大門看不出來、浮空的板子、素材不真實）：樓梯改成南低北高（`stairHeight`，從客廳那側往北爬、頂端在二樓走廊；樓梯口南緣在二樓加欄杆），原本北低南高時起點落在遊戲室裡、被模擬器擋住；外觀模型 `fitHomeExterior(…, stretch)` 三軸各自縮到填滿房子（等比縮只剩 4.9 寬，屋內的牆與外面加的窗格、飾條凸出模型外變成浮空的板子，那些窗格飾條已拿掉）；模型自己的門在東側，所以 `addFrontDoor` 用射線量出北面 x = 0 的牆面、補一扇木門加側邊玻璃與壁燈；遊戲室的模擬器（鐵管、圓環方向盤）與浮空層板換成街機 `arcade` 與層架 `shelves` 模型（`gameSimulator` 那格現在放兩台街機）
 
 ## S162～S163 OFFICE 資訊業紓壓遊樂場：側門、室內、辦公椅（設計見 `docs/designs/2026-11-19-office-venue.md`）
 
