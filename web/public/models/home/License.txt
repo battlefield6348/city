@@ -1,0 +1,14 @@
+住家（電玩小屋）室內的家具（2026-11-19 改成開放式 Loft），都從 Poly Pizza（https://poly.pizza）下載。CC0 不用標示作者、CC-BY 3.0 要標示（https://creativecommons.org/licenses/by/3.0/），這裡都照樣記來源。
+載入後轉正、照真實大小縮放（web/src/city/costcoModel.ts 的 loadHomeFurniture），原始檔未修改。單人沙發椅、落地燈、盆栽、地毯、冰箱、圓桌、高腳椅、電競椅（Kenney Desk Chair）共用 ../office/ 的模型。
+
+- lcouch.glb：「L Couch」by Quaternius — https://poly.pizza/m/1kwsjhpY84（CC0）
+- bed.glb：「Bed King」by Quaternius — https://poly.pizza/m/3kiLmRcb1o（CC0）
+- bookshelf.glb：「Shelf Large」by Quaternius — https://poly.pizza/m/3FmjkLClVE（CC0）
+- nightstand.glb：「Night Stand」by Quaternius — https://poly.pizza/m/08S1j15Jcx（CC0）
+- coffee-table.glb：「Table」by Kenney — https://poly.pizza/m/41R2HTYj1O（CC0）
+- wardrobe.glb：「Bookcase Closed Doors」by Kenney — https://poly.pizza/m/6Z0Z91EvJw（CC0，當衣櫃）
+- counter.glb：「Double Door Base Cabinet」by Zsky — https://poly.pizza/m/2FOj8MjUB6（CC-BY 3.0）
+- stove.glb：「Stove」by Poly by Google — https://poly.pizza/m/5150E1jfomD（CC-BY 3.0）
+- beanbag.glb：「Chair」by CMHT Oculus — https://poly.pizza/m/1MFMOaz3zqe（CC-BY 3.0，懶骨頭）
+- gaming-desk.glb：「Desk」by Julien Kleber — https://poly.pizza/m/5kPLN9W15qj（CC-BY 3.0，二樓電競桌）
+- gaming-pc.glb：「Gaming Computer」by Alex Safayan — https://poly.pizza/m/5cN7W4ufoII（CC-BY 3.0，RGB 電競主機）

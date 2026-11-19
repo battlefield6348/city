@@ -43,6 +43,7 @@ import {
   costcoLiftSpot,
   homeAt,
   HOME_STORY,
+  homeCeiling,
   homeBoxes,
   homeDoorSpot,
   homeFloorY,
@@ -8578,6 +8579,12 @@ export class CityScene {
     return (site?.kind === 'spring' ? site.entry : null) ?? plazaAt(this.suburbs, p)?.gate ?? null;
   }
 
+  // 在自己家（電玩小屋）裡：警察打不到（2026-11-19 使用者：住家裡不該被警察攻擊）
+  private inHome() {
+    const b = this.home?.box;
+    return !!b && this.eye.x > b.minX && this.eye.x < b.maxX && this.eye.z > b.minZ && this.eye.z < b.maxZ;
+  }
+
   private inSanctuary() {
     if (this.gondolaWalk) return false; // 纜車不是聖地，即使路線經過園區上空也照常攻擊
     return leisureAt(this.leisure, this.eye)?.kind === 'spring' || (!!this.suburbs && !!plazaAt(this.suburbs, this.eye));
@@ -9431,8 +9438,31 @@ export class CityScene {
   }
 
   // 手上的槍：換槍時換模型；第一人稱在鏡頭右下角、第三人稱在角色右手附近；開車、死掉、狙擊鏡開著時不畫
+  /** 坐在自家沙發或電競椅上（2026-11-19 使用者：坐沙發的視角要修正）：鏡頭固定在椅背後上方、看著電視或螢幕，不跟滑鼠轉。 */
+  private homeSeated(): 'sofa' | 'chair' | null {
+    const h = this.home;
+    if (!h || this.rite?.kind !== 'pew' || riteOver(this.rite, Date.now() / 1000)) return null;
+    if (h.sofaSeats.some((st) => Math.hypot(this.eye.x - st.x, this.eye.z - st.z) < 0.08)) return 'sofa';
+    if (Math.hypot(this.eye.x - h.chairSpot.x, this.eye.z - h.chairSpot.z) < 0.35) return 'chair';
+    return null;
+  }
+
+  private homeSeatCam(): boolean {
+    const where = this.homeSeated();
+    const h = this.home;
+    if (!where || !h) return false;
+    const target = where === 'sofa' ? { x: h.sofaSpot.x, y: 0.4, z: h.box.maxZ - 0.15 } : { x: h.deskSpot.x, y: HOME_STORY + 0.28, z: h.deskSpot.z - 0.1 };
+    const dx = target.x - this.eye.x;
+    const dz = target.z - this.eye.z;
+    const d = Math.hypot(dx, dz) || 1;
+    const back = where === 'sofa' ? 0.6 : 0.42;
+    this.camera.position.set(this.eye.x - (dx / d) * back, where === 'sofa' ? 0.62 : HOME_STORY + 0.55, this.eye.z - (dz / d) * back);
+    this.camera.lookAt(target.x, target.y, target.z);
+    return true;
+  }
+
   private updateHeld() {
-    const gun = this.weapon === 'punch' || this.seaCombat?.active || this.seaPilot || this.kaiju || this.mode !== 'walk' || this.driving || this.inVehicle || this.dead !== null || this.inSanctuary() || this.lying() || this.inOfficeRoom ? null : this.weapon; // OFFICE（S162）不拿武器
+    const gun = this.homeSeated() || this.weapon === 'punch' || this.seaCombat?.active || this.seaPilot || this.kaiju || this.mode !== 'walk' || this.driving || this.inVehicle || this.dead !== null || this.inSanctuary() || this.lying() || this.inOfficeRoom ? null : this.weapon; // OFFICE（S162）不拿武器
     const h = (this.held = swapHeld(this.scene, this.held, gun));
     if (!h) return;
     h.obj.visible = !this.scoped && !this.flight;
@@ -10141,12 +10171,13 @@ export class CityScene {
     const c = this.suburbs?.costco ?? null;
     const spot = kind === 'home' && this.home ? homeDoorSpot(this.home, side) : c ? costcoDoorSpot(c, side) : null;
     if (!spot) return false;
+    // 進住家（2026-11-19 使用者：要面向客廳、看得到全貌）：面向客廳中間偏電視那側
     const look = kind === 'home'
-      ? { x: spot.x, z: spot.z + (side === 'in' ? 1 : -1) }
+      ? side === 'in' && this.home ? { x: this.home.center.x + 0.5, z: this.home.center.z + 1.3 } : { x: spot.x, z: spot.z + (side === 'in' ? 1 : -1) }
       : { x: spot.x + (side === 'in' ? c!.out.x : -c!.out.x), z: spot.z + (side === 'in' ? c!.out.z : -c!.out.z) };
     this.eye.x = spot.x;
     this.eye.z = spot.z;
-    this.camera.lookAt(look.x, this.eye.y, look.z);
+    this.camera.lookAt(look.x, this.eye.y - (kind === 'home' && side === 'in' ? 0.35 : 0), look.z); // 進住家時視線稍微朝下，看得到地板上的家具
     if (this.avatar) this.avatar.root.rotation.y = Math.atan2(look.x - spot.x, look.z - spot.z);
     if (kind === 'home') {
       this.homeDoorUntil = performance.now() + 1100;
@@ -10277,9 +10308,13 @@ export class CityScene {
       this.stopAiming();
       this.keys.clear();
       // 真正坐到客廳紅沙發上（面向南牆 85 吋大電視，切第三人稱看得到自己坐在沙發上；WASD 或空白鍵可隨時起身）
-      this.eye.x = this.home.sofaSpot.x;
-      this.eye.z = this.home.sofaSpot.z;
-      this.faceRite(this.home.sofaHeading);
+      // 挑離自己最近、沒人坐的位子（2026-11-19 使用者：沙發要能更多人坐）；都有人就坐 sofaSpot
+      const taken = [...this.peers.values()].filter((p) => p.state.mode === 'walk').map((p) => p.shown);
+      const free = this.home.sofaSeats.filter((st) => !taken.some((q) => Math.hypot(q.x - st.x, q.z - st.z) < 0.08));
+      const seat = free.sort((a, b) => Math.hypot(a.x - this.eye.x, a.z - this.eye.z) - Math.hypot(b.x - this.eye.x, b.z - this.eye.z))[0] ?? { ...this.home.sofaSpot, heading: this.home.sofaHeading };
+      this.eye.x = seat.x;
+      this.eye.z = seat.z;
+      this.faceRite(seat.heading);
       this.thirdPerson = true;
       this.beginRite({ kind: 'pew', at: Date.now() / 1000, seed: newSeed(), n: 1, plant: false });
       this.look.unlock();
@@ -11979,6 +12014,8 @@ export class CityScene {
       // 躺椅上（S132）：第一人稱、眼睛照躺姿，滑鼠照常轉頭（PointerLockControls 只轉方向）
       this.firstPerson = true;
       this.lieEye(this.camera.position);
+    } else if (this.homeSeatCam()) {
+      this.firstPerson = false;
     } else {
       this.firstPerson = false;
       this.camera.position.copy(this.scoped ? this.eye : this.viewpoint(look));
@@ -12049,7 +12086,11 @@ export class CityScene {
     if (full > 1e-6) {
       const k = clearDistance(eye, want, boxes) / full;
       if (k < 1) want.lerpVectors(eye, want, k);
+      // 住家裡（2026-11-19 使用者：太近、看不到房間全貌）：被牆擋得越近抬得越高、從頭頂往下看，不超過那一層的天花板
+      if (k < 1 && this.inHome()) want.y += (1 - k) * 0.55;
     }
+    // 住家裡鏡頭不穿出天花板：夾層底下壓在夾層樓板下、挑高客廳與二樓壓在屋頂下（照鏡頭那一點算，原本照人在哪一層一律壓低，上樓梯時鏡頭卡在夾層底下）
+    if (this.home && this.inHome()) want.y = Math.min(want.y, homeCeiling(this.home, want, this.feet()));
     want.y = Math.max(want.y, this.walkGround(want, this.feet()) + 0.1);
     // 溫泉池上（S122）：鏡頭不沉到水面下（池底比水面低，只照地面的話會從水裡往上看）
     if (inSpringWater(this.leisure, want)) want.y = Math.max(want.y, SPRING.water + 0.08);
@@ -12079,7 +12120,7 @@ export class CityScene {
     poseRite(a.root, this.rite, Date.now() / 1000, this.riteTap, !!this.campusHere()?.c?.tool);
     // 坐墊頂在 y = 0.15。胯骨在 root 與 torso 之間，貼到坐墊上緣，不要懸空也不要埋進椅背。
     if (this.rite?.kind === 'pew' && this.home) {
-      const onSofa = Math.hypot(this.eye.x - this.home.sofaSpot.x, this.eye.z - this.home.sofaSpot.z) < 0.35;
+      const onSofa = this.home.sofaSeats.some((st) => Math.hypot(this.eye.x - st.x, this.eye.z - st.z) < 0.08);
       const onChair = Math.hypot(this.eye.x - this.home.chairSpot.x, this.eye.z - this.home.chairSpot.z) < 0.35;
       const bones = (a.root.userData as { rite?: { bones: { root: THREE.Object3D; torso: THREE.Object3D } | null } }).rite?.bones;
       if (bones && (onSofa || onChair)) {
@@ -13084,7 +13125,7 @@ export class CityScene {
   // 被警察（S56）、基地衛兵（S128）打中：扣到 0 就死
   private copHurt(damage = COP_DAMAGE, how: 'pistol' | 'rifle' = 'pistol') {
     // 開車、騎車、開直升機、飛機、當乘客時手槍打不到（同 takeHit；死在載具上不會復活，審查抓到）；看面板、手機時也不算（同 canFight）
-    if (this.kaiju || this.dead !== null || this.tower || this.inSanctuary() || this.flight || this.aboard || this.driving || this.paused) return;
+    if (this.kaiju || this.dead !== null || this.tower || this.inSanctuary() || this.flight || this.aboard || this.driving || this.paused || this.inHome()) return; // 住家裡（2026-11-19 使用者）打不到
     this.hp = Math.max(0, this.hp - damage);
     this.hurtAt = performance.now() / 1000;
     this.events.hp(this.hp, true);
@@ -13438,7 +13479,7 @@ export class CityScene {
 
   // 警察的火箭炸到自己：開車連車一起、走路照高度（在屋頂、高架上時炸在底下的打不到）；載具上、頂樓不算
   private policeHitMe(at: THREE.Vector3) {
-    if (this.dead !== null || this.mode !== 'walk' || this.inSanctuary() || this.paused) return;
+    if (this.dead !== null || this.mode !== 'walk' || this.inSanctuary() || this.paused || this.inHome()) return;
     const me = this.driving ? this.driving.state : this.eye;
     if (Math.hypot(me.x - at.x, me.z - at.z) >= BLAST_RADIUS || Math.abs(this.feet() - at.y) > BLAST_RADIUS) return; // 在屋頂、高架上時炸在底下的打不到
     const kill: Kill = { by: null, how: 'rocket' };

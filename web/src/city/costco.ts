@@ -139,6 +139,8 @@ export interface Home {
   door: Point; // 北側門口位置（面向外圍道路）
   sofaSpot: Point; // 客廳沙發坐墊中心（按 E 真正坐上去並面向南牆大電視）
   sofaHeading: number; // 坐在沙發上面對電視的方向（0 = 朝 +z 南牆電視）
+  /** 客廳能坐的位置（2026-11-19 使用者：沙發要能更多人坐）：L 型沙發四個位子加兩個懶骨頭，第一個是 sofaSpot；heading 是面向哪。 */
+  sofaSeats: { x: number; z: number; heading: number }[];
   /** 樓梯在房子本地座標（中心為原點，北是 -z）。低的一端在 z0，高的一端在 z1。 */
   stair: { x0: number; x1: number; z0: number; z1: number };
   bedSpot: Point;
@@ -963,13 +965,15 @@ export function checkZeroDollarExit(
 
 // —— 城市邊陲：我的住家 / 電玩小屋（Home） ——
 
-export const HOME_W = 5.6;
-export const HOME_D = 4.6;
-/** 一層樓的地板到上一層地板。人高約 0.47，樓層淨高夠走。 */
-export const HOME_STORY = 1.2;
+// 2026-11-19 使用者：比例跑掉——原本 5.6 × 4.6、一層 1.2（約 21 × 17 公尺、一層 4.5 公尺），角色站在裡面像小孩；
+// 先縮成 12.6 × 10.4 公尺、一層 2.7 公尺，使用者再說樓板太低、二樓太小，改成約 16.5 × 13.5 公尺的豪宅、一層 3.3 公尺
+export const HOME_W = 4.4;
+export const HOME_D = 3.6;
+/** 一層樓的地板到上一層地板（約 3.3 公尺）。人高約 0.47。 */
+export const HOME_STORY = 0.88;
 export const HOME_H = HOME_STORY * 2 + 0.1;
 const HOME_WALL = 0.18;
-export const HOME_DOOR_W = 1.3;
+export const HOME_DOOR_W = 0.8;
 /** 住家中心在外圍道路外側路面外緣再往南這麼遠，庭院才不會鋪到車道上。 */
 const HOME_SOUTH = 4;
 
@@ -1001,25 +1005,35 @@ export function homeAt(districts: District[]): Home | null {
   ];
 
   // 西牆邊的樓梯：北端貼地，南端接到二樓。本地座標，中心為原點。
-  const stair = { x0: -hw + 0.22, x1: -hw + 1.2, z0: -0.9, z1: 1.35 };
+  const stair = { x0: -hw + 0.13, x1: -hw + 0.6, z0: -0.45, z1: 0.95 };
+  // 2026-11-19 使用者：內部要開放、現代、照真人比例（角色高 0.47 ≈ 176 公分，1 單位 ≈ 3.75 公尺）。
+  // 開放式 Loft：一樓北側是門口、東北 L 型廚房與中島、西北餐桌；南半部客廳挑高兩層，沙發面向南牆電視。
+  // 二樓只有 L 型夾層（HOME_MEZZ：西側一條、北側一條，樓梯從西側上來），北側臥室與電競書房、西南閱讀角，夾層邊緣玻璃欄杆。
   const sofaX = 0.5;
-  const sofaZ = -0.15;
-
-  // 一樓：電視櫃、沙發椅背、茶几、立燈、盆栽。坐墊本身不擋。
+  const sofaZ = 0.5;
+  const C = (lx0: number, lx1: number, lz0: number, lz1: number): Box => ({ minX: center.x + lx0, maxX: center.x + lx1, minZ: center.z + lz0, maxZ: center.z + lz1 });
+  const ix = hw - t;
+  const iz = hd - t;
   const props: Box[] = [
-    { minX: center.x - 0.15, maxX: center.x + 1.7, minZ: z1 - 0.55, maxZ: z1 - 0.12 },
-    { minX: center.x + sofaX - 0.9, maxX: center.x + sofaX + 0.9, minZ: center.z + sofaZ - 0.32, maxZ: center.z + sofaZ - 0.12 },
-    { minX: center.x + sofaX - 0.5, maxX: center.x + sofaX + 0.5, minZ: center.z + 0.28, maxZ: center.z + 0.68 },
-    { minX: center.x + hw - 0.55, maxX: center.x + hw - 0.18, minZ: center.z + hd - 0.55, maxZ: center.z + hd - 0.18 },
-    { minX: center.x + hw - 0.55, maxX: center.x + hw - 0.18, minZ: center.z - hd + 0.28, maxZ: center.z - hd + 0.7 }
+    C(0.45, ix, -iz, -iz + 0.17), // 北牆流理台、爐台、冰箱
+    C(ix - 0.17, ix, -iz + 0.17, -0.75), // 東牆流理台
+    C(0.62, 1.48, -0.95, -0.78), // 中島
+    C(-0.8 - 0.18, -0.8 + 0.18, -1.15 - 0.18, -1.15 + 0.18), // 餐桌
+    C(sofaX - 0.3, sofaX + 0.3, iz - 0.17, iz), // 電視矮櫃
+    C(sofaX - 0.42, sofaX + 0.42, sofaZ - 0.35, sofaZ - 0.27), // 沙發椅背（坐墊不擋；模型椅背在中心往後 0.35）
+    C(sofaX - 0.19, sofaX + 0.19, 0.92, 1.1), // 茶几
+    C(ix - 0.18, ix, iz - 0.18, iz) // 盆栽
   ];
-  // 二樓：床、書桌、衣櫃、樓梯開口的欄杆（南端留進出）。
   const upper: Box[] = [
-    { minX: center.x + 0.2, maxX: center.x + 1.9, minZ: center.z - 1.2, maxZ: center.z - 0.35 },
-    { minX: center.x + 0.25, maxX: center.x + 1.45, minZ: center.z + 0.55, maxZ: center.z + 1.15 },
-    { minX: center.x + 0.66, maxX: center.x + 1.04, minZ: center.z + 1.5, maxZ: center.z + 1.64 },
-    { minX: center.x - 0.15, maxX: center.x + 0.7, minZ: center.z - hd + 0.22, maxZ: center.z - hd + 0.72 },
-    { minX: center.x + stair.x1 - 0.02, maxX: center.x + stair.x1 + 0.1, minZ: center.z + stair.z0, maxZ: center.z + stair.z1 - 0.5 }
+    C(0.85, 1.45, -iz, -0.95), // 雙人床
+    C(0.62, 0.8, -iz, -iz + 0.17), // 床頭櫃
+    C(1.5, 1.68, -iz, -iz + 0.17),
+    C(ix - 0.18, ix, -0.9, -0.5), // 衣櫃
+    C(-0.78, -0.22, -iz, -iz + 0.5), // 電競桌（L 型，深約 1.8 公尺）
+    C(-1.75, -1.25, iz - 0.16, iz), // 書架（南牆）
+    C(HOME_MEZZ.x - 0.03, HOME_MEZZ.x + 0.03, HOME_MEZZ.z, iz), // 夾層欄杆（西側那條的東緣）
+    C(HOME_MEZZ.x, ix, HOME_MEZZ.z - 0.03, HOME_MEZZ.z + 0.03), // 夾層欄杆（北側那條的南緣）
+    { minX: center.x + stair.x1 - 0.02, maxX: center.x + stair.x1 + 0.06, minZ: center.z + stair.z0, maxZ: center.z + stair.z1 - 0.3 }
   ];
 
   return {
@@ -1028,17 +1042,26 @@ export function homeAt(districts: District[]): Home | null {
     door: { x: center.x, z: z0 - 0.35 },
     sofaSpot: { x: center.x + sofaX, z: center.z + sofaZ },
     sofaHeading: 0,
+    sofaSeats: [
+      ...[0, -0.2, 0.2, -0.36].map((dx) => ({ x: center.x + sofaX + dx, z: center.z + sofaZ - 0.17, heading: 0 })), // 坐墊中間（L 型沙發的外框中心偏前在躺椅那段）
+      { x: center.x + sofaX - 0.68, z: center.z + 1.2, heading: 0.35 }, // 懶骨頭（斜斜面向電視）
+      { x: center.x + sofaX + 0.68, z: center.z + 1.2, heading: -0.35 }
+    ],
     stair,
-    bedSpot: { x: center.x + 1.05, z: center.z - 0.78 },
-    bedHeading: Math.PI / 2,
-    deskSpot: { x: center.x + 0.85, z: center.z + 0.85 },
-    chairSpot: { x: center.x + 0.85, z: center.z + 1.36 },
+    bedSpot: { x: center.x + 1.15, z: center.z - 1.25 },
+    bedHeading: 0,
+    deskSpot: { x: center.x - 0.5, z: center.z - 1.55 }, // 電競桌中心（靠北牆）
+    chairSpot: { x: center.x - 0.5, z: center.z - 1.05 }, // 離桌子中心要超過 nearHomeChair 的半徑，不然站桌前會被當成坐椅子
     chairHeading: Math.PI,
     walls,
     props,
     upper
   };
 }
+
+/** 二樓夾層的範圍（本地座標）：西側 x < HOME_MEZZ.x 那條、北側 z < HOME_MEZZ.z 那條；其他是挑高的客廳上空。 */
+export const HOME_MEZZ = { x: -1.1, z: -0.2 };
+const onMezz = (home: Home, p: Point) => p.x - home.center.x < HOME_MEZZ.x || p.z - home.center.z < HOME_MEZZ.z;
 
 /** 座標點是否在邊陲住家範圍內（含門前小庭院步道，可從外圍道路直接走進來）。 */
 export function onHome(home: Home | null, p: Point, m = 0): boolean {
@@ -1088,12 +1111,22 @@ function stairHeight(home: Home, p: Point): number | null {
 }
 
 /** 人在屋子裡時腳下的地板高度。樓梯是斜坡，其他地方依現在的高度留在一樓或二樓。 */
+/** 鏡頭在這一點最高能到多高：一樓站在夾層底下是夾層樓板下，其他（挑高客廳、二樓）是屋頂下。 */
+export function homeCeiling(home: Home, p: Point, feetY: number): number {
+  const x = p.x - home.center.x;
+  const z = p.z - home.center.z;
+  const s = home.stair;
+  const overStair = x >= s.x0 - 0.05 && x <= s.x1 + 0.05 && z >= s.z0 && z <= s.z1;
+  if (feetY < HOME_STORY * 0.45 && onMezz(home, p) && !overStair) return HOME_STORY - 0.08;
+  return HOME_H - 0.12;
+}
+
 export function homeFloorY(home: Home | null, p: Point, feetY?: number): number | null {
   if (!home || !inBox(p, home.box, 0.16)) return null;
   const ramp = stairHeight(home, p);
   if (ramp !== null) return ramp;
   if (feetY === undefined || feetY <= HOME_STORY * 0.45) return 0;
-  return HOME_STORY;
+  return onMezz(home, p) ? HOME_STORY : 0; // 挑高客廳上空沒有樓板（欄杆擋著，萬一越過就掉回一樓）
 }
 
 /** 從側面跨上樓梯高的那一段會直接彈上去，這種步伐擋下來，只能從低的一端走上去。 */
@@ -1113,14 +1146,14 @@ export function nearHomeDoor(home: Home | null, p: Point, feetY = 0): DoorSide |
   const x1 = home.center.x + HOME_DOOR_W / 2 + 0.3;
   if (p.x < x0 || p.x > x1) return null;
   if (p.z < z0 && p.z >= z0 - 1.2) return 'out';
-  if (p.z > z0 && p.z <= z0 + 0.72) return 'in';
+  if (p.z > z0 && p.z <= z0 + 0.6) return 'in';
   return null;
 }
 
 /** 按 E 後站的位置：進門在門內，出門在門前步道上，都不卡在門扇方框裡。 */
 export function homeDoorSpot(home: Home, side: DoorSide): Point {
   const z0 = home.box.minZ;
-  return { x: home.center.x, z: side === 'in' ? z0 + 0.58 : z0 - 0.95 };
+  return { x: home.center.x, z: side === 'in' ? z0 + 0.35 : z0 - 0.95 };
 }
 
 /** 站在好市多正門內側或外側，可以按 E 進門或出門。 */
@@ -1141,25 +1174,25 @@ export function costcoDoorSpot(c: Costco, side: DoorSide): Point {
 /** 玩家是否站在電玩小屋內（或沙發旁）可以按 E 坐上沙發並打開 PS5 / PS6 玩《GTA 6》。 */
 export function nearHomeConsole(home: Home | null, p: Point, feetY = 0): boolean {
   if (!home || feetY > HOME_STORY * 0.4) return false;
-  return inBox(p, home.box, -0.4) && Math.hypot(p.x - home.sofaSpot.x, p.z - home.sofaSpot.z) <= 1.9;
+  return inBox(p, home.box, -0.4) && Math.hypot(p.x - home.sofaSpot.x, p.z - home.sofaSpot.z) <= 0.8;
 }
 
 /** 二樓床邊，按 E 平躺。 */
 export function nearHomeBed(home: Home | null, p: Point, feetY = 0): boolean {
   if (!home || feetY <= HOME_STORY * 0.45) return false;
-  return Math.hypot(p.x - home.bedSpot.x, p.z - home.bedSpot.z) <= 1.15;
+  return Math.hypot(p.x - home.bedSpot.x, p.z - home.bedSpot.z) <= 0.6;
 }
 
 /** 二樓書桌前的椅子，按 E 坐下。 */
 export function nearHomeChair(home: Home | null, p: Point, feetY = 0): boolean {
   if (!home || feetY <= HOME_STORY * 0.45) return false;
   if (nearHomeBed(home, p, feetY)) return false;
-  return Math.hypot(p.x - home.chairSpot.x, p.z - home.chairSpot.z) <= 0.42;
+  return Math.hypot(p.x - home.chairSpot.x, p.z - home.chairSpot.z) <= 0.3;
 }
 
 /** 二樓書桌前，按 E 打開電腦。人站在椅子上時改成坐下。 */
 export function nearHomeDesk(home: Home | null, p: Point, feetY = 0): boolean {
   if (!home || feetY <= HOME_STORY * 0.45) return false;
   if (nearHomeBed(home, p, feetY) || nearHomeChair(home, p, feetY)) return false;
-  return Math.hypot(p.x - home.deskSpot.x, p.z - home.deskSpot.z) <= 0.95;
+  return Math.hypot(p.x - home.deskSpot.x, p.z - home.deskSpot.z) <= 0.5;
 }

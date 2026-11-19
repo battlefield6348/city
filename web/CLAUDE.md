@@ -58,3 +58,4 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 - S158：`public/models/poly-pizza/` 加 `bicycle.glb`、`scooter.glb`（jeremy，CC-BY 3.0）、`bench.glb`（Quaternius，CC0），作者寫在同層 `License.txt`；海邊自行車道用
 - S159：`public/models/poly-pizza/exclamation.glb`（Quaternius「Cube Exclamation」，CC0），頭上冒的驚嘆號只用其中一面，作者寫在同層 `License.txt`
 - S162～S163：`public/models/office/` 是 OFFICE 室內家具與辦公椅（Kenney、Quaternius，CC0；來源寫在同層 `License.txt`），`src/city/officeModel.ts` 用
+- S160 住家：`public/models/home/` 是住家室內家具（Poly Pizza，Quaternius／Kenney CC0 與 CC-BY 3.0，作者寫在同層 `License.txt`），另外共用 `office/` 的幾件，`src/city/costcoModel.ts` 的 `HOME_FILES` 用
