@@ -9,7 +9,7 @@
   - `PUT /me/:year`：`{"self": {...}}` 新增或修改。新增只能今年、明年（`CurrentYear()` 用台灣時間），否則 400；已存在的不論哪一年，`draft`／`submitted` 都能改，`reviewing`／`done` 回 409
   - `POST /me/:year/submit`：`draft`／`submitted` → `submitted`（記 `submitted_at`），之後一樣能改
   - `POST /me/:year/confirm`（S149）：模板第 5 部分「成員回覆確認內容無誤」，只有 `done` 能按（否則 409），記 `member_confirmed_at`，同時把 `confirm.replied` 勾上（使用者 2026-11-16 決定）
-  - 成員的回應：`prep`（主管準備）、`interview`（面談紀錄）不給；`rating`、`goals`、`confirm`、`completed_at`、`member_confirmed_at`、`reviewer_name` 只在 `done` 時給（`toMember`，使用者 2026-11-16 決定）。S160（使用者 2026-11-19）：`done` 時另給 `overall_comment`（`prep.overall` 整體評價）與 `member_questions`（`interview.questions` 成員提出的問題或意見），空字串省略；已完成的舊資料也直接開放
+  - 成員的回應：`prep`（主管準備）、`interview`（面談紀錄）不給；`rating`、`goals`、`confirm`、`completed_at`、`member_confirmed_at`、`reviewer_name` 只在 `done` 時給（`toMember`，使用者 2026-11-16 決定）。S161（使用者 2026-11-19）：`done` 時另給 `overall_comment`（`prep.overall` 整體評價）與 `member_questions`（`interview.questions` 成員提出的問題或意見），空字串省略；已完成的舊資料也直接開放
   - 自評格式（S150 考核表）：`items`（`WorkItem` 工作績效：`content` 考核內容＋`grade` 自評＋`images` 附圖編號）、`ratings`（核心職能 `skill`／`teamwork`／`initiative`＋`overall`）、`difficulties`／`did_well`／`could_improve`／`direction` 是 `[]string` 條列；工作績效與每個條列最多 20 項（`maxRows`）。S148 舊資料是字串，後端只把 `self` 當 RawMessage 原樣回傳、不解析，相容交給前端 `normalizeSelf`
   - OEMI 評分只收 `O`、`E`、`M`、`I` 或空字串；每個文字欄位最多 `MaxText`（5000）字
 - `admin.go`（S149）：`RegisterAdmin(g, db, dir)` 掛在 `/api/reviews/admin`，`server.go` 外層掛 `auth.Middleware` + `auth.RequireAdmin`（API token 一律 403）
@@ -26,12 +26,12 @@
   - 管理員 `GET /:userId/:year/attachments`、`…/:id`：過 `target`（不能看自己），草稿 403；不能上傳、刪除（使用者 2026-11-16：權限照自評）
   - 上傳、下載標頭共用 `attachment.ReadUpload`／`Store`／`Serve`／`IsPreviewable`／`ValidKey`；附件 JSON 沒有 `url`，前端照 API 前綴自己組下載路徑
 - `attachments_test.go`：沒自評 404、section 驗證、別人拿不到（列表、下載、刪除都 404）、管理員草稿 403／看自己 403／送出後看得到、評核中上傳刪除 409、退回後能刪
-- `admin_test.go`：只給管理員（成員 403、管理員 token 403、沒登入 401）、不能評自己、列表不含檢視者／已刪除／自己、狀態流程（沒送出不能開始、退回後成員可改、評核中才能存主管欄位、完成後不能存、重開清確認）、成員在完成前看不到主管內容、完成後看得到評分／目標／確認與整體評價、成員提出的問題（S160），但看不到 prep／interview 的其他欄位、只有 done 能確認（確認時 replied 自動勾上、主管其他勾選保留，重開時取消）、兩位管理員互評、草稿 403 且列表不給評分、`TestOnlyReviewerEdits`（非主管只能看：存檔／退回／完成／重開 403，狀態不對仍 409；退回後別人能重新開始）
+- `admin_test.go`：只給管理員（成員 403、管理員 token 403、沒登入 401）、不能評自己、列表不含檢視者／已刪除／自己、狀態流程（沒送出不能開始、退回後成員可改、評核中才能存主管欄位、完成後不能存、重開清確認）、成員在完成前看不到主管內容、完成後看得到評分／目標／確認與整體評價、成員提出的問題（S161），但看不到 prep／interview 的其他欄位、只有 done 能確認（確認時 replied 自動勾上、主管其他勾選保留，重開時取消）、兩位管理員互評、草稿 403 且列表不給評分、`TestOnlyReviewerEdits`（非主管只能看：存檔／退回／完成／重開 403，狀態不對仍 409；退回後別人能重新開始）
 - `review_test.go`（測試 DB `iini_test_review`）：權限（401、檢視者 403、可寫 API token 403）、年份範圍、送出後可改、評核中 409、往年未評核可改、OEMI 驗證、字數上限、回應不含主管欄位、只拿得到自己的
 
 ## 慣例與約束
 
-- **成員的查詢走 `memberQuery`（`memberCols`）**：`prep`、`interview` 只用 `->>` 讀 `overall`、`questions` 兩個鍵（S160，`COALESCE` 成空字串），其他鍵連讀都不讀，避免哪天 view 漏擋就外洩；要再開放別的鍵也照這樣逐鍵加，不要整塊讀；`rating`、`goals`、`confirm` 有讀，由 `toMember` 看是不是 `done` 決定給不給。存自評的 `RETURNING` 用 `returningCols`（能存的一定還沒評核）
+- **成員的查詢走 `memberQuery`（`memberCols`）**：`prep`、`interview` 只用 `->>` 讀 `overall`、`questions` 兩個鍵（S161，`COALESCE` 成空字串），其他鍵連讀都不讀，避免哪天 view 漏擋就外洩；要再開放別的鍵也照這樣逐鍵加，不要整塊讀；`rating`、`goals`、`confirm` 有讀，由 `toMember` 看是不是 `done` 決定給不給。存自評的 `RETURNING` 用 `returningCols`（能存的一定還沒評核）
 - 成員能不能改的判斷寫在 `INSERT … ON CONFLICT … DO UPDATE … WHERE status IN ('draft','submitted')` 同一句 SQL，沒回傳列就是鎖住（409）；不要拆成先查再寫，否則會跟管理員按「開始評核」互相蓋掉
 - 附件同理：上傳是 `INSERT … SELECT … FROM performance_reviews WHERE status IN ('draft','submitted')`、刪除是 `DELETE … USING performance_reviews … status IN (…)`，同一句 SQL 判斷鎖住；上傳時檔案先寫進硬碟，沒寫進 DB（409 或出錯）就刪檔
 - 成員 API 只有 `/me`，沒有用 id 查別人的路徑；別人的資料一律走管理員 API（`admin.go`）

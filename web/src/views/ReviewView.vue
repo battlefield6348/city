@@ -182,7 +182,7 @@ async function onConfirm() {
         <review-attachments :base="filesBase" section="work" :editable="editable" :before-upload="save" />
       </section>
 
-      <!-- 整體評分獨立一區（S160），一眼看得出是這次的整體評分 -->
+      <!-- 整體評分獨立一區（S161），一眼看得出是這次的整體評分 -->
       <section v-if="review?.status !== 'done'" class="rv-section">
         <h3>整體評分</h3>
         <overall-score v-model:self="form" :editable="editable ? 'self' : null" />
@@ -192,7 +192,7 @@ async function onConfirm() {
         <review-attachments :base="filesBase" section="notes" :editable="editable" :before-upload="save" />
       </self-notes>
 
-      <!-- 面談完成後才看得到主管評分、目標、確認（S149）；主管準備、面談紀錄只給整體評價與你提出的問題或意見（S160） -->
+      <!-- 面談完成後才看得到主管評分、目標、確認（S149）；主管準備、面談紀錄只給整體評價與你提出的問題或意見（S161） -->
       <template v-if="review?.status === 'done'">
         <section class="rv-section" data-testid="review-result">
           <h3>面談結果</h3>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 整體評分（S160，從 ScoreSheet 的核心職能拉出來）：使用者要讓這次面談的整體評分獨立一區、一眼看得出來。
+// 整體評分（S161，從 ScoreSheet 的核心職能拉出來）：使用者要讓這次面談的整體評分獨立一區、一眼看得出來。
 // 自評整體一欄；給了 manager 多主管整體評分與主管意見；給了 comment（主管準備的整體評價 prep.overall）就在下面顯示，
 // 面談完成後成員也看得到。editable 指哪一邊能改，改動用 update:self／update:manager／update:comment 回傳。
 import { NInput, NSelect } from 'naive-ui';

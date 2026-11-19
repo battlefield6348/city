@@ -108,7 +108,7 @@ const RULES: Rule[] = [
       'reviews/OemiTag.vue': '共用元件本身',
       'reviews/OemiGuide.vue': '共用元件本身',
       'reviews/ScoreSheet.vue': '共用元件本身（等級下拉選項）',
-      'reviews/OverallScore.vue': '共用元件本身（整體評分的等級下拉選項，S160）'
+      'reviews/OverallScore.vue': '共用元件本身（整體評分的等級下拉選項，S161）'
     },
     baseline: []
   },

@@ -2,7 +2,7 @@
 // OEMI 考核表（S150，取代 RatingTable）：使用者要像考核表一樣一列一項。
 //   一、工作績效：成員自己列考核內容（寫做了什麼、成果或數據），每列後面自評；成員編輯時可按 ＋ 新增、可刪除；
 //     每列可上傳多張圖片（縮圖點了放大、可單獨替換或移除，刪除該列時連圖片一起刪除）
-//   二、核心職能：固定三項（整體評分 S160 拉到 OverallScore 獨立一區）
+//   二、核心職能：固定三項（整體評分 S161 拉到 OverallScore 獨立一區）
 // 給了 manager 就多「主管評核」「主管意見」兩欄（主管意見就是 Rating.evidence）；
 // editable 指哪一邊能改（'self'／'manager'），改動用 update:self／update:manager 回傳整份。
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
