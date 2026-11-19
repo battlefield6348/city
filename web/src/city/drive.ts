@@ -380,8 +380,8 @@ export function slide(
  * 超過 KILL_SPEED 撞死——是車撞人才算，自己跑去撞側面、車尾不會死（使用者回報）；其他碰到的把人推到車身側面外；
  * 沒碰到或車停著回 null。vel 是車實際移動的速度（被撞開滑行的車不一定朝車頭方向）。
  */
-/** soft（S158 腳踏車、滑板車，使用者決定）：撞不死人、一律推開，fast 表示撞上去的速度超過 KILL_SPEED（騎士自己會摔車）。 */
-export function runOver(p: Point, car: Pose, vel: Point, soft = false): { kill: boolean; push?: Point; fast?: boolean } | null {
+/** soft（S158 腳踏車、滑板車，使用者決定）：撞不死人、一律推開；toward 是朝人撞過去的速度（場景照它決定騎士摔不摔車），fast 是有沒有超過 KILL_SPEED。 */
+export function runOver(p: Point, car: Pose, vel: Point, soft = false): { kill: boolean; push?: Point; fast?: boolean; toward?: number } | null {
   if (!vel.x && !vel.z) return null;
   const f = { x: Math.sin(car.heading), z: Math.cos(car.heading) };
   const l = { x: f.z, z: -f.x };
@@ -398,7 +398,7 @@ export function runOver(p: Point, car: Pose, vel: Point, soft = false): { kill: 
   if (toward > KILL_SPEED && !soft) return { kill: true };
   // 一律往車側推（使用者決定：慢的把人推開、人活下來；往前推的話會被車一路推著加速到撞死）
   const nb = (b < 0 ? -1 : 1) * (hb + 0.01);
-  return { kill: false, push: { x: car.x + f.x * a + l.x * nb, z: car.z + f.z * a + l.z * nb }, fast: toward > KILL_SPEED };
+  return { kill: false, push: { x: car.x + f.x * a + l.x * nb, z: car.z + f.z * a + l.z * nb }, fast: toward > KILL_SPEED, toward };
 }
 
 const dist = (q: Point, o: Point) => Math.hypot(q.x - o.x, q.z - o.z);

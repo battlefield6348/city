@@ -8,6 +8,9 @@ import { setSwimRing } from './swimRing';
 import { SeaLife } from './seaLife';
 import { DECK_Y, deckBoxes, deckOn, nearBench, onBikeway, STATION_BIKES } from './bikeway';
 import { kick, pedal } from './pedal';
+import { ExclaimMarks, exclaimGeometry } from './exclaim';
+import { StrollerView } from './strollerView';
+import { isStreak, LOOK_SECONDS, REACT_RANGE, STUN_SECONDS } from './strollers';
 import { drawBikewayPath, drawBikewayProps, fitBench, type BikewayKit } from './bikewayModel';
 import { NAVY_DAMAGE, NAVY_HIT, PILOT_SPEED, keepSea, type SeaEvent, type SeaMonsterKind, type SeaPilotPose, type SeaTarget } from './seaEncounter';
 import { SeaCombat } from './seaCombat';
@@ -291,6 +294,8 @@ const THIRD_DISTANCE = 1.6;
 const THIRD_SHOULDER = 0.3;
 // 自己的角色（Kenney Mini Characters，哪一個由 setAvatar 決定）縮到約 1.75 公尺高
 const AVATAR_HEIGHT = 0.47;
+const EXCLAIM_TOP = AVATAR_HEIGHT + 0.06; // 驚嘆號底部在腳底上多高（S159）
+const HEAD_TURN = 1.1; // 居民轉頭看按鈴的人最多轉多少（S159）
 // 開車（S25）：離車身中心這麼近按 F 上車；下車站在車的左側；追車鏡頭在車後上方
 const ENTER_RANGE = 1.1;
 const EXIT_SIDE = CAR_HALF_W + PLAYER_RADIUS + 0.1;
@@ -406,6 +411,8 @@ const SKID_COLOR = new THREE.Color('#1A1A1A');
 // 郊區草地（S38）：車速壓到 GRASS_SPEED（超過的每秒少 GRASS_DRAG），後輪濺泥巴（最多 MUD_MAX 顆，每顆活 MUD_LIFE 秒）
 const GRASS_SPEED = 5;
 const GRASS_DRAG = 12;
+const PEDAL_FALL = 0.8; // 騎腳踏車、滑板車朝人撞過去超過這個速度（約時速 11）就摔車（S159；原本照 KILL_SPEED 約時速 20，使用者撞了沒倒）
+const BELL_FLASH = 0.2; // 按一下鈴 lt 送多久（S159）
 const BELL_RANGE = 25; // 別人按腳踏車鈴，多遠內聽得到（S158）
 const SCOOTER_ROUGH = 0.6; // 滑板車輪子小，草地沙灘上更慢（約時速 8）
 const BICYCLE_ROUGH = 1.2; // 腳踏車離開鋪面（草地、沙灘）最快多少（約時速 16）
@@ -1997,7 +2004,7 @@ export class CityScene {
   private peerPolice = new Map<number, { view: PoliceView; cars: CruiserView[]; cops: CopRig[]; heli: HeliModel | null }>();
   private wantedShown = '';
   private crewSeen = new Map<number, number>(); // 上一格同車的人幾顆星（shareStars）
-  private tumble: { vx: number; vz: number } | null = null; // 跳車後往前滾（S55），滾完才能走
+  private tumble: { vx: number; vz: number; until?: number } | null = null; // 跳車後往前滾（S55），滾完才能走
   private attackAt = -Infinity;
   private hits: Hit[] = [];
   private connId: number | null = null;
@@ -2124,6 +2131,11 @@ export class CityScene {
   // boats 每個人城裡各一艘郵輪、一艘快艇停在碼頭（同小飛機：不同步，別人開走那一種時藏起自己那艘）；boating 是自己在開的那艘
   private pier: Pier | null = null;
   private pierView: { group: THREE.Group; buoys: THREE.Object3D[] } | null = null;
+  private strollers: StrollerView | null = null; // 自行車道上散步的人（S159）
+  private exclaim: ExclaimMarks | null = null; // 頭上的驚嘆號（S159）
+  private bellTimes = new Map<number, number[]>(); // 誰（自己 −1）最近幾下按鈴的時間（秒，performance.now）
+  private resStun = new Map<number, { at: number; x: number; z: number; heading: number }>(); // 被腳踏車、滑板車撞倒的居民（S159）：撞倒的時間（performance.now 秒）與倒下的位置，STUN_SECONDS 後站起來；只有撞的人看得到（主機不知道，躺著時不跟主機的位置走）
+  private resLook = new Map<number, { at: number; from: Point }>(); // 被連按鈴嚇到、轉頭看的居民
   private fallen = new Set<Car>(); // 摔倒在地上的腳踏車、滑板車（S158；只有自己看得到，有人騎走就扶起來）
   private bikeKit: Omit<BikewayKit, 'ramp'> | null = null; // 海邊自行車道（S158）的長椅、看板
   private bikeProps: THREE.Group | null = null; // 觀海平台、長椅、租車站看板（不在郊區群組，placePier 重畫）
@@ -2457,6 +2469,7 @@ export class CityScene {
         if (this.disposed) return all.forEach((g) => disposeObject(g.scene));
         this.resKit = all.map((g) => ({ scene: g.scene, clips: g.animations, scale: AVATAR_HEIGHT / new THREE.Box3().setFromObject(g.scene).getSize(new THREE.Vector3()).y }));
         this.placeNpcs();
+        this.placeStrollers();
         this.placeLeisurePeople();
       })
       .catch((err) => console.error('居民模型載入失敗，城裡沒有居民', err)));
@@ -2608,6 +2621,7 @@ export class CityScene {
     if (state.mode === 'drive' && state.lights && !p.state.lights && isPedaled(state.variant)) {
       const dist = Math.hypot(state.x - this.eye.x, state.z - this.eye.z);
       if (dist < BELL_RANGE) this.events.bell(dist);
+      this.ringBell(id, { x: state.x, z: state.z, heading: state.heading }); // 別人按鈴，他附近的人一樣閃開、轉頭（S159）
     }
     // 他不開直升機了（下機、跳機）：自己城裡那台搬到他最後的位置（在空中的話會掉下去）
     if (p.state.mode === 'heli' && state.mode !== 'heli') this.takeHeliFrom(p);
@@ -3026,6 +3040,17 @@ export class CityScene {
         this.placePier();
       })
       .catch((err) => console.error('長椅模型載入失敗，觀海平台沒有長椅', err)));
+    // 頭上的驚嘆號（S159）：失敗只是沒有驚嘆號，人照樣轉頭
+    void (loadMeshes(loader, `${POLY_URL}exclamation.glb`)
+      .then((parts) => {
+        const geo = exclaimGeometry(parts);
+        disposeParts(parts);
+        if (!geo) return;
+        if (this.disposed) return geo.dispose();
+        this.exclaim = new ExclaimMarks(geo);
+        this.scene.add(this.exclaim.root);
+      })
+      .catch((err) => console.error('驚嘆號模型載入失敗', err)));
     // 軍隊（S126）：坦克模型（轉正縮好）與士兵模板（軍綠制服、鋼盔）；失敗只是改畫方塊
     void (loadMeshes(loader, `${POLY_URL}tank.glb`)
       .then((meshes) => {
@@ -5289,6 +5314,13 @@ export class CityScene {
       if (!hit) continue;
       if (hit.kill) return this.die('hit', { by, how: 'car' });
       const q = landingSpot(hit.push!, this.walkBoxes, this.walkArea);
+      // 被腳踏車、滑板車撞得夠快（S159）：跌倒往推開的方向滾一下，STUN_SECONDS 後才能走（不扣血）
+      if (soft && (hit.toward ?? 0) > PEDAL_FALL) {
+        const dx = q.x - this.eye.x;
+        const dz = q.z - this.eye.z;
+        const len = Math.hypot(dx, dz) || 1;
+        this.tumble = { vx: (dx / len) * 0.6, vz: (dz / len) * 0.6, until: performance.now() / 1000 + STUN_SECONDS };
+      }
       this.eye.x = q.x;
       this.eye.z = q.z;
     }
@@ -9241,6 +9273,8 @@ export class CityScene {
 
   private dropSuburbs() {
     this.pixelFlat = null;
+    this.strollers?.dispose();
+    this.strollers = null;
     for (const npc of this.npcs.values()) {
       npc.mixer.stopAllAction();
       npc.root.parent?.remove(npc.root);
@@ -9483,6 +9517,7 @@ export class CityScene {
     this.suburbGroup = g;
     this.shadowDirty = true;
     this.placeNpcs();
+    this.placeStrollers();
     // 城市重建可能移動園區；保留打掃進度，但把髒東西重放在新廣場。
     for (const [kind] of this.cleanings) {
       const plaza = s.plazas.find((p) => p.kind === kind);
@@ -9495,6 +9530,15 @@ export class CityScene {
   private placeLeisurePeople() {
     // 大姐用 female-c（灰髮、Q 版短髮盤起）
     this.leisureModel?.attachPeople(this.resKit, this.melon, AVATARS.indexOf('female-e')); // 溫泉大姐：黑髮（2026-11-12 從 female-c 換）
+  }
+
+  // 自行車道上散步的人（S159）：角色模板與車道都有才放（兩個任一個先好都會呼叫）
+  private placeStrollers() {
+    const w = PLAY ? this.suburbs?.bikeway : null;
+    const b = this.suburbs?.beach;
+    if (this.strollers || !w || !b || !this.resKit) return;
+    this.strollers = new StrollerView(w, b, this.resKit);
+    this.scene.add(this.strollers.root);
   }
 
   private placeNpcs() {
@@ -11093,13 +11137,13 @@ export class CityScene {
       // 跳車往前滾（S55）：滾完才能自己走
       const tb = this.tumble;
       const sp = Math.hypot(tb.vx, tb.vz);
-      const k = Math.max(0, sp - TUMBLE_FRICTION * dt) / sp;
+      const k = sp > 0 ? Math.max(0, sp - TUMBLE_FRICTION * dt) / sp : 0; // 躺著（until）時速度會到 0
       tb.vx *= k;
       tb.vz *= k;
       const p = this.keep(moveWithin({ x: pos.x, z: pos.z }, tb.vx * dt, tb.vz * dt, this.walkBoxes, this.walkArea), PLAYER_RADIUS, true, this.feet(), pos);
       pos.x = p.x;
       pos.z = p.z;
-      if (sp * k < 0.05) this.tumble = null;
+      if (sp * k < 0.05 && !(tb.until && performance.now() / 1000 < tb.until)) this.tumble = null; // until：被腳踏車撞倒躺到這時候（S159）
     } else if (this.autoWalk && this.walkArea) move = this.stepAutoWalk(dt);
     else if ((fw || st) && this.walkArea && !this.paused) {
       move = moveDir(look, fw, st);
@@ -11718,8 +11762,12 @@ export class CityScene {
       else if ((!t || t.phase === 'roof') && !this.jumpY) this.jumpV = JUMP_SPEED; // 頂樓也是跳（跳著衝出邊緣才跳傘，見 walkRoof）
     } else if (e.code === 'KeyH' && this.driving) {
       this.keys.add(e.code); // 按住閃大燈，放開就熄（driveCar 照它擺）
-      if (!e.repeat) this.flashUntil = performance.now() / 1000 + FLASH_MIN;
-      if (!e.repeat && isPedaled(this.driving.car.variant)) this.events.bell(0); // 腳踏車（S158）：H 按鈴；別人照 lt 從無到有聽到
+      // 人力車的鈴（S159）：lt 只亮 BELL_FLASH，連按時別人才收得到一下一下的鈴（每 0.1 秒送一次）
+      if (!e.repeat) this.flashUntil = performance.now() / 1000 + (isPedaled(this.driving.car.variant) ? BELL_FLASH : FLASH_MIN);
+      if (!e.repeat && isPedaled(this.driving.car.variant)) {
+        this.events.bell(0);
+        this.ringBell(-1, { x: this.eye.x, z: this.eye.z, heading: this.driving.state.heading });
+      } // 腳踏車（S158）：H 按鈴；別人照 lt 從無到有聽到
     } else if (MOVE_KEYS[e.code] || e.code.startsWith('Shift')) {
       this.keys.add(e.code);
       e.preventDefault(); // 方向鍵不要捲動頁面
@@ -12269,12 +12317,24 @@ export class CityScene {
 
   // 騎腳踏車、滑板車撞到人（S158，使用者決定）：對方只被推開（各自那邊照 soft 推），撞上去夠快（KILL_SPEED）自己摔車、車倒在原地
   private pedalCrash(d: NonNullable<typeof this.driving>): boolean {
-    if (Math.abs(d.state.speed) <= KILL_SPEED) return false;
+    if (Math.abs(d.state.speed) <= PEDAL_FALL) return false;
     const pose = { ...d.state, body: handlingOf(d.car.variant).body };
     const vel = { x: Math.sin(d.state.heading) * d.state.speed, z: Math.cos(d.state.heading) * d.state.speed };
     const feet = this.feet();
-    const people = [...this.fighters().map(([, p]) => p.shown), ...this.residentTargets(), ...this.copTargets()].filter((p) => !('y' in p) || Math.abs((p as { y: number }).y - feet) < 0.5);
-    if (!people.some((p) => runOver(p, pose, vel, true)?.fast)) return false;
+    const hard = (p: Point) => (runOver(p, pose, vel, true)?.toward ?? 0) > PEDAL_FALL;
+    const level = (y: number) => Math.abs(y - feet) < 0.5;
+    // 被撞的人跌倒再站起來（S159 使用者決定，不受傷、不會死）：散步的人、居民在自己這邊畫跌倒；玩家由他自己那邊照 soft 撞擊跌倒（checkRunOver）；警察衛兵只推開
+    const strollers = (this.strollers?.positions() ?? []).flatMap((p, i) => (hard(p) ? [i] : []));
+    const residents = this.residentTargets().filter((p) => p.id >= 0 && level(p.y) && hard(p));
+    const others = [...this.fighters().map(([, p]) => p.shown), ...this.copTargets().filter((p) => level(p.y))].filter(hard);
+    if (!strollers.length && !residents.length && !others.length) return false;
+    const now = performance.now() / 1000;
+    for (const i of strollers) this.strollers!.knock(i);
+    for (const r of residents) {
+      const shown = this.resRigs.get(r.id)?.shown ?? r;
+      this.resStun.set(r.id, { at: now, x: shown.x, z: shown.z, heading: 'heading' in shown ? shown.heading : 0 });
+    }
+    this.crime('resident'); // 撞倒人會被通緝（使用者決定；同打倒居民 +1 星）
     this.fallen.add(d.car);
     this.getOut(true, false); // 照車速摔出去（跳車那套：時速 20 以上照比例扣血），車留在撞到的地方
     return true;
@@ -12774,10 +12834,15 @@ export class CityScene {
         this.resRigs.set(p.id, rig);
       }
       const s = rig.shown;
-      if (Math.hypot(p.x - s.x, p.z - s.z) > 2) Object.assign(s, { x: p.x, z: p.z });
+      const stun = this.resStun.get(p.id);
+      const stunned = stun !== undefined && performance.now() / 1000 - stun.at < STUN_SECONDS && p.state !== 'down';
+      if (stun && !stunned) this.resStun.delete(p.id);
+      // 被撞倒（S159）：躺在倒下的那一點（審查抓到原本照主機的位置繼續滑），站起來再照下面的 lerp／跳回主機的位置
+      if (stunned) Object.assign(s, { x: stun.x, z: stun.z, heading: stun.heading });
+      else if (Math.hypot(p.x - s.x, p.z - s.z) > 2) Object.assign(s, { x: p.x, z: p.z });
       else Object.assign(s, { x: s.x + (p.x - s.x) * k, z: s.z + (p.z - s.z) * k });
-      s.heading += Math.atan2(Math.sin(p.heading - s.heading), Math.cos(p.heading - s.heading)) * k;
-      const pose = RES_POSE[p.state];
+      if (!stunned) s.heading += Math.atan2(Math.sin(p.heading - s.heading), Math.cos(p.heading - s.heading)) * k;
+      const pose = stunned ? 'death' : RES_POSE[p.state]; // 跌倒用倒地的動作，站起來交叉淡回原本的動作
       if (pose !== rig.pose) {
         rig.actions[pose].reset().play().crossFadeFrom(rig.actions[rig.pose], 0.2, false);
         rig.pose = pose;
@@ -12785,8 +12850,64 @@ export class CityScene {
       rig.root.position.set(s.x, this.groundAt(s, 0), s.z); // 居民都在地面那層（高架底下的街道不會畫到橋面上）
       rig.root.rotation.y = s.heading;
       rig.mixer.update(this.animDt(rig, s, dt));
+      // 被連按鈴嚇到（S159）：頭轉向按鈴的人（最多 HEAD_TURN），身體照走
+      const look = this.resLook.get(p.id);
+      const head = look && rig.root.getObjectByName('head');
+      if (look && head) {
+        const rel = Math.atan2(look.from.x - s.x, look.from.z - s.z) - s.heading;
+        head.rotateY(Math.max(-HEAD_TURN, Math.min(HEAD_TURN, Math.atan2(Math.sin(rel), Math.cos(rel)))));
+      }
     }
     for (const id of [...this.resRigs.keys()]) if (!alive.has(id)) this.dropResRig(id);
+  }
+
+  // 自行車道散步的人與驚嘆號（S159）：每格照排程走、看按鈴的人；驚嘆號跟著頭
+  private updateStrollers(dt: number) {
+    const now = performance.now() / 1000;
+    // 散步的人的排程、反應都照 Date.now（每台電腦一樣）；驚嘆號、按鈴計數照 performance.now。兩個不能混用（混用時反應一記上去就被當成早就結束，使用者截圖：冒了驚嘆號卻沒轉頭）
+    const clock = Date.now() / 1000;
+    this.strollers?.update(clock, dt, (p) => this.groundAt(p, 0), (o, at, d) => this.animDt(o, at, d));
+    this.bumpStrollers();
+    for (const [id, l] of this.resLook) if (now - l.at > LOOK_SECONDS) this.resLook.delete(id);
+    this.exclaim?.update(now, this.camera, (key) => {
+      const n = Number(key.slice(2));
+      if (key[0] === 's') return this.strollers?.head(n, EXCLAIM_TOP) ?? null;
+      const rig = this.resRigs.get(n);
+      return rig && this.resLook.has(n) ? new THREE.Vector3(rig.shown.x, rig.root.position.y + EXCLAIM_TOP, rig.shown.z) : null;
+    });
+  }
+
+  // 車撞到散步的人（S159，使用者回報撞不開）：自己開的、別人開的車都只推開（runOver soft），推開的人停一下再走回車道
+  private bumpStrollers() {
+    const v = this.strollers;
+    if (!v) return;
+    const forward = (h: number, sp: number) => ({ x: Math.sin(h) * sp, z: Math.cos(h) * sp });
+    const cars: { pose: Pose; vel: Point }[] = [];
+    const d = this.driving;
+    if (d && Math.abs(d.state.speed) > 0.01) cars.push({ pose: { ...d.state, body: handlingOf(d.car.variant).body }, vel: forward(d.state.heading, d.state.speed) });
+    for (const p of this.peers.values()) if (p.state.mode === 'drive' && p.state.speed) cars.push({ pose: this.peerCarPose(p), vel: forward(p.shown.heading, p.state.speed) });
+    if (!cars.length) return;
+    v.positions().forEach((p, i) => {
+      for (const { pose, vel } of cars) {
+        const hit = runOver(p, pose, vel, true);
+        if (hit?.push) return v.bump(i, hit.push);
+      }
+    });
+  }
+
+  // 有人按腳踏車、滑板車的鈴（S159）：id 自己是 −1；BELL_WINDOW 內連按 BELL_STREAK 下，附近散步的人、居民轉頭看、頭上冒驚嘆號
+  private ringBell(id: number, from: Point & { heading: number }) {
+    const now = performance.now() / 1000;
+    const times = [...(this.bellTimes.get(id) ?? []).filter((t) => now - t < 5), now];
+    this.bellTimes.set(id, times);
+    this.strollers?.dodge(from); // 按一下：前方的人讓出車道（使用者回報按鈴不閃開）
+    if (!isStreak(times, now)) return;
+    for (const i of this.strollers?.startle(from) ?? []) this.exclaim?.pop(`s:${i}`, now);
+    for (const r of this.residents?.list ?? []) {
+      if (r.state === 'down' || Math.hypot(r.x - from.x, r.z - from.z) > REACT_RANGE) continue;
+      this.resLook.set(r.id, { at: now, from: { x: from.x, z: from.z } });
+      this.exclaim?.pop(`r:${r.id}`, now);
+    }
   }
 
   // 幾何、材質是模板共用的，只移出場景
@@ -12855,6 +12976,8 @@ export class CityScene {
     this.wake?.dispose();
     if (this.boatKit) Object.values(this.boatKit).forEach(disposeParts);
     if (this.bikeKit) disposeParts(this.bikeKit.bench); // 看板原件是 leisureModel 共用的快取，不放
+    this.strollers?.dispose();
+    this.exclaim?.dispose();
     if (this.bikeProps) dropModel(this.scene, this.bikeProps);
     cancelAnimationFrame(this.frame);
     window.removeEventListener('keydown', this.onKeyDown);
@@ -15419,6 +15542,7 @@ export class CityScene {
     for (const r of this.residents?.list ?? []) if (r.state !== 'down') person(r, this.groundAt(r, 0));
     for (const c of this.police.cops) if (c.state !== 'aboard' && c.state !== 'down') person(c, this.groundAt(c, 0));
     for (const n of this.npcs.values()) person(n, this.groundAt(n, 0));
+    for (const p of this.strollers?.positions() ?? []) person(p, this.groundAt(p, 0)); // 車道散步的人（S159）
     // 離地的載具（直升機、飛機、列車、纜車）：照太陽方向投到下面的地面或屋頂，越高偏越遠（大陰影圖重算時它們被關掉投影）
     // 海上投在海面（地面是海床）；浪會起伏，抬到 SEA_BLOB_LIFT，浪峰蓋過一點就當影子落在浪上
     const sub = this.suburbs;
@@ -15556,6 +15680,7 @@ export class CityScene {
     this.updateSnacks(dt);
     this.sweepPlanes();
     this.updateResidents(world);
+    this.updateStrollers(world);
     this.updateNpcs(world);
     this.updateCleaning(world);
     this.updateLapTimer();
