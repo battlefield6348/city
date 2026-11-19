@@ -55,3 +55,4 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 - S146：`public/models/city-kit-industrial/` 是軍港的倉庫與海軍司令部（Kenney City Kit Industrial 2.0，CC0，`License.txt` 照原檔；只放 `building-s`、`building-a` 與 `Textures/colormap.png`），`src/city/portModel.ts` 用。
 
 - S158：`public/models/poly-pizza/` 加 `bicycle.glb`、`scooter.glb`（jeremy，CC-BY 3.0）、`bench.glb`（Quaternius，CC0），作者寫在同層 `License.txt`；海邊自行車道用
+- S159：`public/models/poly-pizza/exclamation.glb`（Quaternius「Cube Exclamation」，CC0），頭上冒的驚嘆號只用其中一面，作者寫在同層 `License.txt`

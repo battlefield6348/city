@@ -455,3 +455,12 @@
 - 撞人（使用者決定）：`drive.ts` 的 `runOver(…, soft)` 人力車撞不死人、一律推開（`checkRunOver`、`residentCars`、`runOverCops` 照車款給 soft），不加通緝；`fast`（超過 `KILL_SPEED`）時騎士自己摔車：`pedalCrash` 看別的玩家、居民群眾、警察衛兵，`getOut(true, false)` 照車速摔出去，車記進 `fallen`（`FALLEN_LEAN` 躺在地上，只有自己看得到，有人騎走就扶起）
 - 人力車不載後座（`nearPeerCar` 座位 0；審查抓到滑板車的後座乘客浮在半空）；觀海平台在車道的 `DECK_AT` 幾成（1/6、1/3、3/4，夾在租車站之間）
 - shortcut：2D 沒畫（像素版把它們畫成摩托車）；手機「我的車」不能選；小地圖沒畫車道；騎士上半身沿用騎機車的動作；倒地的車別人看不到；船的模型沒載到時平台照樣擋車、站得上去但看不見
+
+## S159 車道散步的人與按鈴反應（設計文件 S159）
+
+- `strollers.ts`（純函式，`strollers.test.ts`）：`strollersFor(bikeway)` 照車道長度 3～8 人（固定種子：速度、起點、靠哪邊）；`strollerAt(spec, w, b, t)` t 是 **Date.now 秒**，沿車道兩端內 `END_GAP` 三角波來回、靠右走；`asideOf` 讓到車道外（`PATH_HALF` + 0.25）；`isStreak`（`BELL_WINDOW` 2 秒內 `BELL_STREAK` 3 下）、`shouldDodge`（按鈴的人前方 `DODGE_RANGE` 內）、`lookBlend(at, now, hold)`（停 hold 秒再 `BACK_SECONDS` 混回排程）；`DODGE_SECONDS`、`LOOK_SECONDS`、`BUMP_SECONDS`、`STUN_SECONDS`
+- `strollerView.ts`（`strollerView.test.ts` 用假角色模板跑）：`resKit` 複製骨架（共用模板，`dispose` 只放骨架）、walk／idle／die 三個動作；`update(now, …)` 記下 `clock`，`dodge`／`startle`／`bump`／`knock` 都照它記時間——**呼叫的人不給時間**（曾經傳 performance.now、排程是 Date.now，反應一記上去就結束，使用者截圖抓到）；`positions()` 給圓影、撞人用，`head(i, top)` 給驚嘆號
+- `exclaim.ts`：`exclaimGeometry` 從 Quaternius「Cube Exclamation」白色那塊切出 +x 那面、轉朝 +z、縮到 `EXCLAIM_H`；`ExclaimMarks.pop(key, now)`／`update(now, camera, headOf)`（performance.now；跳出、晃、`EXCLAIM_SECONDS` 縮掉、面向鏡頭），key 是 `s:散步者編號`／`r:居民編號`
+- 場景：`placeStrollers`（`resKit`、車道都有才放，跟 `placeNpcs` 同兩處呼叫；`dropSuburbs`、`dispose` 收）、`updateStrollers`（每格，`updateResidents` 後：排程照 `Date.now`、`bumpStrollers` 自己與別人開的車 `runOver(…, soft)` 推開、`resLook` 過期、驚嘆號）；`ringBell(id, from)`（自己 −1 在 H、別人在 `setPeer` 看 `lt` 從無到有）：每下 `dodge`，連按 `startle` 加 `REACT_RANGE` 內居民記 `resLook`（`drawResidents` 在 mixer 後把 `head` 骨頭轉向他，最多 `HEAD_TURN`）並冒驚嘆號；人力車按鈴 `lt` 只亮 `BELL_FLASH`
+- 撞倒（使用者決定：跌倒再起來、不會死、撞的人加通緝）：`pedalCrash` 照 `runOver` 的 `toward` > `PEDAL_FALL`（約時速 11）分出撞到的散步者（`knock`）、居民（`resStun`：記倒下的位置與朝向，`drawResidents` 躺著時固定在那一點、播 `death` `STUN_SECONDS` 再淡回並走回主機的位置；審查抓到原本躺著照主機的位置滑）、其他玩家與警察，有撞到就 `crime('resident')`、騎士摔車；被撞的玩家在 `checkRunOver`（soft 且夠快）`tumble` 帶 `until` 躺到時間到（`walk()` 的滾地速度 0 時不除以 0）
+- shortcut：散步的人、居民跌倒只有撞的人看得到；散步的人不擋路；2D 沒畫
