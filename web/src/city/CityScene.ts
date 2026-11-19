@@ -10148,7 +10148,10 @@ export class CityScene {
     this.eye.z = spot.z;
     this.camera.lookAt(look.x, this.eye.y, look.z);
     if (this.avatar) this.avatar.root.rotation.y = Math.atan2(look.x - spot.x, look.z - spot.z);
-    if (kind === 'home') this.homeDoorUntil = performance.now() + 1100;
+    if (kind === 'home') {
+      this.homeDoorUntil = performance.now() + 1100;
+      if (side === 'in') this.clearWanted(); // 逃回家就安全了（2026-11-19 使用者要求）
+    }
     else this.costcoDoorUntil = performance.now() + 1100;
     this.checkZeroDollarWalk(prev, spot);
     return true;
