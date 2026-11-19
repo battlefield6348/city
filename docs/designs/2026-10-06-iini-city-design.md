@@ -2333,6 +2333,7 @@ S122 提交範圍 `e6e634e..755a6d9`（中間夾著 S121 的 `fcc4244`、`cd7e47
   2. 在市區蓋一棟小巧、不佔用專案工單建築的家庭電玩小屋，把好市多搶到的 PS5 與《GTA 6》帶回家後，在客廳沙發按 E 打開 PS6 / PS5 觀看《GTA 6》畫面（有畫面即可，不用實作複雜操作）。
 - 實作：`web/src/city/costco.ts`、`costco.test.ts`、`costcoModel.ts`、`CityPs6Modal.vue`，接進 `suburbs.ts`、`CityScene.ts` 與 `CityView.vue`。
 - 指南影響：無需更新，原因與核對範圍——本次僅新增 3D 城市遊玩彩蛋（好市多與電玩小屋），未變更任何非城市功能、導覽或權限（`node tools/check-guide-impact.mjs --base 4a13324` 確認 `nonCityChanges: []`）。
+- 2026-11-19 住家收斂：為控制體驗與成本，使用者決定本批只完成（1）獨立遊戲室、（2）外觀＋車庫；採 Grab3D CC0 豪宅／車庫、Poly Pizza CC-BY 主機，遊戲室加入曲面螢幕、收藏、賽車模擬器與循環 RGB。二樓其他房間先用「裝潢中」木作封板呈現；完整二樓與自動車庫門暫緩。
 
 ### S162～S170 OFFICE：資訊業紓壓遊樂場
 

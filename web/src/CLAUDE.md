@@ -14,6 +14,7 @@
 - `reviews/`：績效（S148、S149）共用的 OEMI 定義、年度與能不能編輯的規則、`OemiTag`／`OemiGuide`／`ScoreSheet`／`OverallScore`（S161 整體評分獨立一區）／`BulletList`／`SelfBasics`／`SelfNotes`／`GoalsTable`／`ConfirmChecks`（S150 考核表），見該目錄 CLAUDE.md；`architecture.test.ts` 有一條規則擋 `OEMI_META`／`OEMI_GRADES` 出現在 `reviews/` 以外（`reviews/` 裡也只放行 `review.ts`、`OemiTag`、`OemiGuide`、`ScoreSheet`、`OverallScore`）
 - `api/`：呼叫後端；`stores/`：pinia；`router/`：路由與守衛；`views/`：頁面；`components/`：跨功能共用元件；`issues/`：單功能專用元件；`sprints/`：Sprint 功能專用元件；`city/`：3D 城市
 - S147 船砲：軍艦砲塔才有一發彈藥限制；郵輪、快艇只受共用 3 秒冷卻影響，不讀寫軍艦彈藥
+- S160 住家第一批驗收：先完成授權豪宅外殼與車庫模型、獨立遊戲室（曲面螢幕／主機／賽車模擬器／動態 RGB）；其餘二樓房間以「裝潢中」封板暫時關閉，細節見 `city/CLAUDE.md`
 
 - S89：`App.vue` 在主題與訊息 provider 內掛載共用 `CompletionPrompt`，詳情、列表、Backlog、看板改 Done 前可共用同一套確認視窗。`EditablePoints`／`EditableStatus`、個人工作量規則及頁面入口分別見 `issues/CLAUDE.md`、`sprints/CLAUDE.md`、`views/CLAUDE.md`；詳情主點數元件維持原本 ＋／－。
 

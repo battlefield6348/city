@@ -183,11 +183,16 @@ describe('好市多與電玩小屋（S160）', () => {
     expect(homeStepBlocked(home, stairMid, 0)).toBe(true);
     expect(nearHomeBed(home, home!.bedSpot, HOME_STORY)).toBe(true);
     expect(nearHomeBed(home, home!.bedSpot, 0)).toBe(false);
-    expect(nearHomeDesk(home, home!.deskSpot, HOME_STORY)).toBe(true);
-    expect(nearHomeChair(home, home!.chairSpot, HOME_STORY)).toBe(true);
-    expect(nearHomeChair(home, home!.chairSpot, 0)).toBe(false);
-    expect(nearHomeDesk(home, home!.chairSpot, HOME_STORY)).toBe(false);
+    expect(nearHomeDesk(home, home!.deskSpot, 0)).toBe(true);
+    expect(nearHomeChair(home, home!.chairSpot, 0)).toBe(true);
+    expect(nearHomeChair(home, home!.chairSpot, HOME_STORY)).toBe(false);
+    expect(nearHomeDesk(home, home!.chairSpot, 0)).toBe(false);
     expect(homeBoxes(home, PLAYER_RADIUS, 'walk').length).toBeGreaterThan(homeBoxes(home, 0, 'camera').length);
+    expect(home!.renovationBarriers).toHaveLength(3);
+    expect(home!.renovationBarriers.every((b) => b.minZ < home!.center.z && b.maxZ < home!.center.z)).toBe(true);
+    expect(home!.props).toContain(home!.gameSimulator);
+    expect(home!.gameSimulator.maxX).toBeLessThan(home!.center.x - 1.35);
+    expect(home!.gameSimulator.minZ).toBeGreaterThan(home!.center.z - 1.45);
   });
 
   it('顧客沿著走道移動，人的中心不會留在貨架或桌子裡面', () => {

@@ -9466,9 +9466,9 @@ export class CityScene {
       this.seatAimed = null;
       return false;
     }
-    const target = where === 'sofa' ? { x: h.sofaSpot.x, y: HOME_TV.y, z: h.box.maxZ - 0.135 } : { x: h.deskSpot.x, y: HOME_STORY + 0.28, z: h.deskSpot.z - 0.1 };
+    const target = where === 'sofa' ? { x: h.sofaSpot.x, y: HOME_TV.y, z: h.box.maxZ - 0.135 } : { x: h.deskSpot.x, y: 0.28, z: h.deskSpot.z - 0.1 };
     const first = where === 'sofa' && !this.thirdPerson;
-    const eyeY = first ? 0.36 : where === 'sofa' ? 0.82 : HOME_STORY + 0.55;
+    const eyeY = first ? 0.36 : where === 'sofa' ? 0.82 : 0.55;
     // 剛坐下時對準電視／螢幕一次，之後滑鼠照常轉頭（2026-11-19 使用者：坐在沙發也要能轉視角）
     if (this.seatAimed !== this.thirdPerson) {
       this.camera.position.set(this.eye.x, eyeY, this.eye.z);
@@ -10074,6 +10074,7 @@ export class CityScene {
     if (this.home) this.homeView?.setInside(this.camera.position.x > this.home.box.minX && this.camera.position.x < this.home.box.maxX && this.camera.position.z > this.home.box.minZ && this.camera.position.z < this.home.box.maxZ && this.camera.position.y < HOME_H + 0.3);
     this.homeView?.setTv(this.homeTvChannel, now / 1000, this.homePs5);
     this.homeView?.setComputer(this.homePcOn);
+    this.homeView?.updateTime(now / 1000);
     const c = this.suburbs?.costco;
     const st = this.costcoState;
     if (c && st) {
@@ -10275,7 +10276,7 @@ export class CityScene {
     return true;
   }
 
-  /** 二樓椅子按 E：坐下；已經坐著就打開電腦。 */
+  /** 一樓遊戲室椅子按 E：坐下；已經坐著就打開電腦。 */
   private sitOnChair(): boolean {
     if (!this.home) return false;
     const sitting = this.rite?.kind === 'pew' && !riteOver(this.rite, Date.now() / 1000);
@@ -10284,7 +10285,7 @@ export class CityScene {
     this.keys.clear();
     this.eye.x = this.home.chairSpot.x;
     this.eye.z = this.home.chairSpot.z;
-    this.eye.y = HOME_STORY + EYE_HEIGHT;
+    this.eye.y = EYE_HEIGHT;
     this.jumpY = this.jumpV = 0;
     this.faceRite(this.home.chairHeading);
     this.thirdPerson = true;
@@ -10292,7 +10293,7 @@ export class CityScene {
     return true;
   }
 
-  /** 二樓書桌按 E：打開電腦，畫面是快逃.jpg。 */
+  /** 一樓遊戲室書桌按 E：打開電腦，畫面是快逃.jpg。 */
   private openHomeComputer(): boolean {
     this.look.unlock();
     this.homePcOn = true;
@@ -12153,6 +12154,24 @@ export class CityScene {
     this.beachTrails.footprint(at,ground(at),heading,ground(at)<WATER_Y+0.2,new THREE.Vector3(-dx,1,-dz).normalize());
   }
 
+  private renderLabels(camera: THREE.Camera) {
+    const hidden: THREE.Object3D[] = [];
+    const home = this.mode === 'walk' && this.inHome() ? this.home : null;
+    if (home) {
+      const p = new THREE.Vector3();
+      this.scene.traverse(o => {
+        if (!(o instanceof CSS2DObject) || !o.visible) return;
+        o.getWorldPosition(p);
+        if (p.x <= home.box.minX || p.x >= home.box.maxX || p.z <= home.box.minZ || p.z >= home.box.maxZ || p.y < 0 || p.y > HOME_STORY * 2 + 0.1) {
+          o.visible = false;
+          hidden.push(o);
+        }
+      });
+    }
+    try { this.labels.render(this.scene, camera); }
+    finally { for (const o of hidden) o.visible = true; }
+  }
+
   private updateSigns() {
     for (const s of this.signs) {
       s.visible = Math.hypot(s.position.x - this.eye.x, s.position.z - this.eye.z) < SIGN_RANGE;
@@ -12216,7 +12235,7 @@ export class CityScene {
         bones.root.getWorldPosition(hip);
         bones.torso.getWorldPosition(chest);
         const seat = hip.y + Math.max(0, chest.y - hip.y) * 0.35;
-        a.root.position.y += (onChair ? HOME_STORY + 0.24 : 0.13) - seat;
+        a.root.position.y += (onChair ? 0.24 : 0.13) - seat;
       }
     }
     if (this.rite?.kind === 'bed' && this.home && Math.hypot(this.eye.x - this.home.bedSpot.x, this.eye.z - this.home.bedSpot.z) < 0.4) {
@@ -16743,7 +16762,7 @@ export class CityScene {
       } finally {
         showSwapped(swapped);
       }
-      this.labels.render(this.scene, this.pixel.camera); // 招牌、名字、泡泡、標記照樣用 CSS2D，換鏡頭投影
+      this.renderLabels(this.pixel.camera); // 招牌、名字、泡泡、標記照樣用 CSS2D，換鏡頭投影
     } else {
       this.blobs.mesh.visible = true;
       const refresh = this.placeSun();
@@ -16763,7 +16782,7 @@ export class CityScene {
         for (const o of fogged) o.visible = true;
         for (const o of muted) o.castShadow = true;
       }
-      this.labels.render(this.scene, this.camera);
+      this.renderLabels(this.camera);
     }
     this.emitKaijuHud();
     this.frames++;

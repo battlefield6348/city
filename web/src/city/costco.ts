@@ -149,6 +149,11 @@ export interface Home {
   notebookSpot: Point; // 一樓餐桌上的筆記本（S171）
   chairSpot: Point;
   chairHeading: number;
+  gameSimulator: Box; // 遊戲室賽車模擬器，畫面與碰撞共用
+  partitions: { box: Box; level: number }[]; // 分房牆，門口留空；畫面與碰撞共用
+  renovationBarriers: Box[]; // 暫緩裝潢的二樓房間門口封板
+  garage: Box; // 西側車庫，北面敞開可停車
+  garageWalls: Box[];
   walls: Box[]; // 牆（北面正門留開口）
   props: Box[]; // 一樓家具
   upper: Box[]; // 二樓家具（只在人站上二樓時才擋路）
@@ -968,8 +973,8 @@ export function checkZeroDollarExit(
 
 // 2026-11-19 使用者：比例跑掉——原本 5.6 × 4.6、一層 1.2（約 21 × 17 公尺、一層 4.5 公尺），角色站在裡面像小孩；
 // 先縮成 12.6 × 10.4 公尺、一層 2.7 公尺，使用者再說樓板太低、二樓太小，改成約 16.5 × 13.5 公尺的豪宅、一層 3.3 公尺
-export const HOME_W = 4.4;
-export const HOME_D = 3.6;
+export const HOME_W = 6.4;
+export const HOME_D = 4.8;
 /** 一層樓的地板到上一層地板（約 3.3 公尺）。人高約 0.47。 */
 export const HOME_STORY = 0.88;
 export const HOME_H = HOME_STORY * 2 + 0.1;
@@ -1012,7 +1017,7 @@ export function homeAt(districts: District[]): Home | null {
   // 2026-11-19 使用者：內部要開放、現代、照真人比例（角色高 0.47 ≈ 176 公分，1 單位 ≈ 3.75 公尺）。
   // 開放式 Loft：一樓北側是門口、東北 L 型廚房與中島、西北餐桌；南半部客廳挑高兩層，沙發面向南牆電視。
   // 二樓只有 L 型夾層（HOME_MEZZ：西側一條、北側一條，樓梯從西側上來），北側臥室與電競書房、西南閱讀角，夾層邊緣玻璃欄杆。
-  const sofaX = 0.5;
+  const sofaX = 0.65;
   const sofaZ = 0.5;
   const C = (lx0: number, lx1: number, lz0: number, lz1: number): Box => ({ minX: center.x + lx0, maxX: center.x + lx1, minZ: center.z + lz0, maxZ: center.z + lz1 });
   const ix = hw - t;
@@ -1021,23 +1026,61 @@ export function homeAt(districts: District[]): Home | null {
     C(0.45, ix, -iz, -iz + 0.17), // 北牆流理台、爐台、冰箱
     C(ix - 0.17, ix, -iz + 0.17, -0.75), // 東牆流理台
     C(0.62, 1.48, -0.95, -0.78), // 中島
-    C(-0.8 - 0.18, -0.8 + 0.18, -1.15 - 0.18, -1.15 + 0.18), // 餐桌
+    C(-0.36, 0.36, -1.22, -0.94), // 餐桌
     C(sofaX - 0.3, sofaX + 0.3, iz - 0.17, iz), // 電視矮櫃
     C(sofaX - 0.42, sofaX + 0.42, sofaZ - 0.35, sofaZ - 0.27), // 沙發椅背（坐墊不擋；模型椅背在中心往後 0.35）
     C(sofaX - 0.19, sofaX + 0.19, 0.92, 1.1), // 茶几
     C(ix - 0.18, ix, iz - 0.18, iz) // 盆栽
   ];
   const upper: Box[] = [
-    C(0.85, 1.45, -iz, -0.95), // 雙人床
+    C(0.85, 1.45, -2.2, -1.6), // 雙人床
     C(0.62, 0.8, -iz, -iz + 0.17), // 床頭櫃
     C(1.5, 1.68, -iz, -iz + 0.17),
     C(ix - 0.18, ix, -0.9, -0.5), // 衣櫃
-    C(-0.78, -0.22, -iz, -iz + 0.5), // 電競桌（L 型，深約 1.8 公尺）
-    C(-1.75, -1.25, iz - 0.16, iz), // 書架（南牆）
+
+    C(-2.05, -1.75, -2.2, -1.62), // 次臥單人床
     C(HOME_MEZZ.x - 0.03, HOME_MEZZ.x + 0.03, HOME_MEZZ.z, iz), // 夾層欄杆（西側那條的東緣）
     C(HOME_MEZZ.x, ix, HOME_MEZZ.z - 0.03, HOME_MEZZ.z + 0.03), // 夾層欄杆（北側那條的南緣）
     { minX: center.x + stair.x1 - 0.02, maxX: center.x + stair.x1 + 0.06, minZ: center.z + stair.z0, maxZ: center.z + stair.z1 - 0.3 }
   ];
+
+
+  // 門洞至少 0.4（約 1.5m），保留玩家半徑後仍能通行。二樓南側是連通樓梯的走廊。
+  const partitions = [
+    { box: C(-0.83, -0.77, -iz, -1.45), level: 0 },
+    { box: C(-0.83, -0.77, -1.0, -0.35), level: 0 },
+    { box: C(-2.4, -1.35, -0.38, -0.32), level: 0 },
+    { box: C(-0.95, -0.8, -0.38, -0.32), level: 0 },
+    { box: C(-0.53, -0.47, -iz, -0.7), level: HOME_STORY },
+    { box: C(0.47, 0.53, -iz, -0.7), level: HOME_STORY },
+    { box: C(-2.4, -1.35, -0.73, -0.67), level: HOME_STORY },
+    { box: C(-0.95, -0.5, -0.73, -0.67), level: HOME_STORY },
+    { box: C(-0.5, -0.22, -0.73, -0.67), level: HOME_STORY },
+    { box: C(0.22, 0.5, -0.73, -0.67), level: HOME_STORY },
+    { box: C(0.5, 0.8, -0.73, -0.67), level: HOME_STORY },
+    { box: C(1.25, ix, -0.73, -0.67), level: HOME_STORY },
+    { box: C(1.97, 2.03, -iz, -1.65), level: HOME_STORY },
+    { box: C(1.97, 2.03, -1.2, -0.7), level: HOME_STORY }
+  ];
+  const renovationBarriers = [
+    C(-1.35, -0.95, -0.73, -0.67), // 次臥
+    C(-0.22, 0.22, -0.73, -0.67), // 共用浴室
+    C(0.8, 1.25, -0.73, -0.67) // 主臥套房
+  ];
+  const gameSimulator = C(-2.05, -1.65, -1.4, -0.4);
+  props.push(...partitions.filter(p => p.level === 0).map(p => p.box),
+    C(-1.95, -1.45, -2.22, -1.72), // 遊戲室桌面，椅子與桌前留通道
+    C(-0.7, -0.5, -2.18, -1.68), // 玄關鞋櫃
+    gameSimulator);
+  upper.push(...partitions.filter(p => p.level > 0).map(p => p.box), ...renovationBarriers,
+    C(-0.4, -0.18, -2.2, -1.85), // 共用浴室馬桶
+    C(0.08, 0.4, -2.25, -1.9), // 共用浴室淋浴
+    C(-0.4, -0.15, -1.3, -1.08), // 洗手台
+    C(2.2, 2.85, -2.25, -1.9), // 套房浴缸
+    C(2.7, 2.95, -1.4, -1.12), // 套房馬桶
+    C(2.2, 2.45, -1.1, -0.88)); // 套房洗手台
+  const garage = C(-hw - 1.7, -hw - 0.15, -hd, 0.1);
+  const garageWalls = [C(-hw - 1.76, -hw - 1.7, -hd, 0.16), C(-hw - 1.7, -hw - 0.15, 0.1, 0.16)];
 
   return {
     center,
@@ -1051,12 +1094,13 @@ export function homeAt(districts: District[]): Home | null {
       { x: center.x + sofaX + 0.68, z: center.z + 1.2, heading: -0.35 }
     ],
     stair,
-    bedSpot: { x: center.x + 1.15, z: center.z - 1.25 },
+    bedSpot: { x: center.x + 1.15, z: center.z - 1.9 },
     bedHeading: 0,
-    deskSpot: { x: center.x - 0.5, z: center.z - 1.55 }, // 電競桌中心（靠北牆）
-    notebookSpot: { x: center.x - 0.8, z: center.z - 1.15 }, // 跟 costcoModel 的餐桌同一點
-    chairSpot: { x: center.x - 0.5, z: center.z - 1.05 }, // 離桌子中心要超過 nearHomeChair 的半徑，不然站桌前會被當成坐椅子
+    deskSpot: { x: center.x - 1.7, z: center.z - 1.97 }, // 電競桌中心（靠北牆）
+    notebookSpot: { x: center.x, z: center.z - 1.08 }, // 跟 costcoModel 的長餐桌中心同一點
+    chairSpot: { x: center.x - 1.7, z: center.z - 1.47 }, // 離桌子中心要超過 nearHomeChair 的半徑，不然站桌前會被當成坐椅子
     chairHeading: Math.PI,
+    gameSimulator, partitions, renovationBarriers, garage, garageWalls,
     walls,
     props,
     upper
@@ -1071,7 +1115,7 @@ const onMezz = (home: Home, p: Point) => p.x - home.center.x < HOME_MEZZ.x || p.
 export function onHome(home: Home | null, p: Point, m = 0): boolean {
   if (!home) return false;
   const yard: Box = {
-    minX: home.box.minX - 1.2,
+    minX: home.garage.minX - 0.3,
     maxX: home.box.maxX + 1.2,
     minZ: home.box.minZ - 2.3, // 接到路面外緣，車道中心不算庭院
     maxZ: home.box.maxZ + 0.8
@@ -1088,9 +1132,9 @@ export function homeBoxes(home: Home | null, radius: number, use: 'walk' | 'driv
     minZ: b.minZ - radius,
     maxZ: b.maxZ + radius
   });
-  if (use === 'drive') return [pad(home.box)];
-  if (use === 'camera') return home.walls.map(pad);
-  return [...home.walls, ...home.props].map(pad);
+  if (use === 'drive') return [pad(home.box), ...home.garageWalls.map(pad)];
+  if (use === 'camera') return [...home.walls, ...home.garageWalls].map(pad);
+  return [...home.walls, ...home.garageWalls, ...home.props].map(pad);
 }
 
 /** 這一層才擋路的家具。人在一樓不吃二樓的床，人在二樓不吃一樓的沙發。 */
@@ -1193,16 +1237,16 @@ export function nearHomeBed(home: Home | null, p: Point, feetY = 0): boolean {
   return Math.hypot(p.x - home.bedSpot.x, p.z - home.bedSpot.z) <= 0.6;
 }
 
-/** 二樓書桌前的椅子，按 E 坐下。 */
+/** 一樓遊戲室的椅子，按 E 坐下。 */
 export function nearHomeChair(home: Home | null, p: Point, feetY = 0): boolean {
-  if (!home || feetY <= HOME_STORY * 0.45) return false;
+  if (!home || feetY > HOME_STORY * 0.4) return false;
   if (nearHomeBed(home, p, feetY)) return false;
   return Math.hypot(p.x - home.chairSpot.x, p.z - home.chairSpot.z) <= 0.3;
 }
 
-/** 二樓書桌前，按 E 打開電腦。人站在椅子上時改成坐下。 */
+/** 一樓遊戲室書桌前，按 E 打開電腦。 */
 export function nearHomeDesk(home: Home | null, p: Point, feetY = 0): boolean {
-  if (!home || feetY <= HOME_STORY * 0.45) return false;
+  if (!home || feetY > HOME_STORY * 0.4) return false;
   if (nearHomeBed(home, p, feetY) || nearHomeChair(home, p, feetY)) return false;
   return Math.hypot(p.x - home.deskSpot.x, p.z - home.deskSpot.z) <= 0.5;
 }
