@@ -1425,6 +1425,7 @@ export interface CitySceneEvents {
   ps6?: () => void; // 打開電玩小屋的 PS6 / PS5《GTA 6》電視畫面（S160）
   work?: () => void; // 二樓書桌電腦：快逃.jpg
   loot?: (bag: LootBag, owned: OwnedLoot, notice?: string) => void; // 好市多戰利品狀態變更（S160）
+  promptLabel?: (label: string | null) => void; // 好市多／住家的動態提示文字變了（坐下、換台時 carHint 不變，畫面原本不會更新）
 }
 
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
@@ -9451,6 +9452,7 @@ export class CityScene {
   }
 
   private seatFov: number | null = null;
+  private lastPromptLabel: string | null = null;
   private seatAimed: boolean | null = null; // 對準過時是不是第三人稱（切 V 時重新對準一次）
   private homeSeatCam(): boolean {
     const where = this.homeSeated();
@@ -9481,8 +9483,10 @@ export class CityScene {
       this.seatFov = Math.min(walkFov(this.camera.aspect), (2 * Math.atan(halfH / dist) * 180) / Math.PI);
       return true;
     }
-    const back = where === 'sofa' ? 0.45 : 0.42;
-    this.camera.position.set(this.eye.x - dir.x * back, eyeY, this.eye.z - dir.z * back);
+    // 第三人稱：從右肩後方斜看（2026-11-19 使用者：正後方時頭擋在畫面正中間）
+    const back = where === 'sofa' ? 0.5 : 0.42;
+    const side = 0.3;
+    this.camera.position.set(this.eye.x - dir.x * back - dir.z * side, where === 'sofa' ? 0.78 : eyeY, this.eye.z - dir.z * back + dir.x * side);
     // 往後退到夾層底下時壓在樓板下（不然鏡頭卡進夾層樓板裡，整個畫面是樓板側面）
     this.camera.position.y = Math.min(this.camera.position.y, homeCeiling(h, this.camera.position, this.feet()));
     return true;
@@ -16630,6 +16634,11 @@ export class CityScene {
     // 車這格動完才算提示，跟按 F 時看到的車位置一致
     this.checkRunOver();
     this.updateCarHint();
+    const label = this.costcoPromptLabel();
+    if (label !== this.lastPromptLabel) {
+      this.lastPromptLabel = label;
+      this.events.promptLabel?.(label);
+    }
     this.updateTowerHint();
     this.updateTreeDamage();
     this.weatherFx.update(dt, this.camera, this.weather, this.timeMix);

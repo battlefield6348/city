@@ -980,10 +980,8 @@ function homeItems(home: Home, sofaX: number, sofaZ: number, bedX: number, bedZ:
     it('gamingDesk', deskX, -iz + 0.25, 0, story), // L 型桌深約 0.49，背貼北牆
     it('gamingChair', chair.x, chair.z, Math.PI, story),
     it('gamingPc', deskX + 0.38, -iz + 0.08, 0, story),
-    // 二樓・西南閱讀角：南牆書架、單人沙發椅、閱讀燈
-    it('bookshelf', -1.5, iz - 0.07, Math.PI, story),
-    it('armchair', -1.4, 1.2, Math.PI, story),
-    it('lamp', -1.25, 1.45, 0, story)
+    // 二樓・西南：南牆書架（單人沙發椅、閱讀燈原本擺在樓梯上來的走道正中間，2026-11-19 使用者：路中間很奇怪，拿掉）
+    it('bookshelf', -1.5, iz - 0.07, Math.PI, story)
   ];
 }
 

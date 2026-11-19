@@ -205,6 +205,7 @@ const cityMode = ref<CityMode>('orbit');
 const locked = ref(false);
 // 靠近車可以按 F 上車、開車中的按鍵提示（場景有變才通知）
 const carHint = ref<CarHint>(null);
+const promptLabel = ref<string | null>(null); // 好市多／住家的動態提示（場景每格算，有變才送）
 const swimStatus = ref<SwimStatus | null>(null);
 // 開車的按鍵說明只在上車後顯示 DRIVE_HINT_MS，之後淡出（使用者回報擋住前方）；「按 F 上車」照舊
 const DRIVE_HINT_MS = 5000;
@@ -370,6 +371,7 @@ onMounted(async () => {
       locked.value = l;
     },
     car: (h) => (carHint.value = h),
+    promptLabel: (label) => (promptLabel.value = label),
     springBoard: () => { springBoardOpen.value = true; },
     gossip: () => { gossipOpen.value = true; },
     civic: () => { civicOpen.value = true; },
@@ -1360,7 +1362,7 @@ onBeforeUnmount(offChange);
           </div>
           <transition name="fade">
             <div v-if="carHint && !dead && !templeOpen && (!piloting || driveHintShown)" class="car-hint" data-testid="car-hint">
-              {{ scene?.costcoPromptLabel() ?? CAR_HINT_TEXT[carHint] }}
+              {{ promptLabel ?? CAR_HINT_TEXT[carHint] }}
             </div>
           </transition>
           <div v-if="cityMode === 'walk' && carHint !== 'gunnery' && !locked && !view2d && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
