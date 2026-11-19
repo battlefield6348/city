@@ -135,19 +135,24 @@ type row struct {
 	Self        json.RawMessage
 	SubmittedAt *time.Time
 	UpdatedAt   time.Time
-	// 以下是面談完成後才給成員看的（S149）；成員的查詢不讀 prep、interview
+	// 以下是面談完成後才給成員看的（S149）；成員的查詢不讀整塊 prep、interview，
+	// 只讀其中的整體評價與成員提出的問題或意見（S160）
 	Rating            json.RawMessage
 	Goals             json.RawMessage
 	Confirm           json.RawMessage
 	CompletedAt       *time.Time
 	MemberConfirmedAt *time.Time
 	ReviewerName      *string
+	OverallComment    string // prep.overall 整體評價
+	MemberQuestions   string // interview.questions 成員提出的問題或意見
 }
 
 func (row) TableName() string { return "performance_reviews" }
 
-// memberView 是成員看到的自己那份。主管準備（prep）、面談紀錄（interview）永遠不給；
+// memberView 是成員看到的自己那份。主管準備（prep）、面談紀錄（interview）不給；
 // 主管評分、目標、確認、主管是誰只在面談完成（done）後才給（使用者 2026-11-16 決定）。
+// S160：面談完成後另外給整體評價（prep.overall）與成員提出的問題或意見（interview.questions），
+// 方便成員追蹤（使用者 2026-11-19 決定，已完成的舊資料也直接開放）。
 type memberView struct {
 	Year              int             `json:"year"`
 	Status            string          `json:"status"`
@@ -160,6 +165,8 @@ type memberView struct {
 	CompletedAt       *time.Time      `json:"completed_at,omitempty"`
 	MemberConfirmedAt *time.Time      `json:"member_confirmed_at,omitempty"`
 	ReviewerName      *string         `json:"reviewer_name,omitempty"`
+	OverallComment    string          `json:"overall_comment,omitempty"`
+	MemberQuestions   string          `json:"member_questions,omitempty"`
 }
 
 func toMember(r row) memberView {
@@ -167,6 +174,7 @@ func toMember(r row) memberView {
 	if r.Status == "done" {
 		v.Rating, v.Goals, v.Confirm = r.Rating, r.Goals, r.Confirm
 		v.CompletedAt, v.MemberConfirmedAt, v.ReviewerName = r.CompletedAt, r.MemberConfirmedAt, r.ReviewerName
+		v.OverallComment, v.MemberQuestions = r.OverallComment, r.MemberQuestions
 	}
 	return v
 }
@@ -199,9 +207,11 @@ func parseYear(c *gin.Context) (int, bool) {
 	return y, true
 }
 
-// memberCols 只取成員可能看得到的欄位；prep、interview 連讀都不讀。主管評分等要不要給由 toMember 看狀態決定。
+// memberCols 只取成員可能看得到的欄位；prep、interview 只讀整體評價與成員提出的問題或意見兩個鍵（S160），其他連讀都不讀。
+// 主管評分等要不要給由 toMember 看狀態決定。
 const memberCols = `r.id, r.user_id, r.year, r.status, r.self, r.submitted_at, r.updated_at,
-r.rating, r.goals, r.confirm, r.completed_at, r.member_confirmed_at, u.display_name AS reviewer_name`
+r.rating, r.goals, r.confirm, r.completed_at, r.member_confirmed_at, u.display_name AS reviewer_name,
+COALESCE(r.prep->>'overall', '') AS overall_comment, COALESCE(r.interview->>'questions', '') AS member_questions`
 
 func memberQuery(db *gorm.DB) *gorm.DB {
 	return db.Table("performance_reviews r").Select(memberCols).Joins("LEFT JOIN users u ON u.id = r.reviewer_id")

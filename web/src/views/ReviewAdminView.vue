@@ -9,6 +9,7 @@ import PageHeading from '@/components/PageHeading.vue';
 import OemiTag from '@/reviews/OemiTag.vue';
 import OemiGuide from '@/reviews/OemiGuide.vue';
 import ScoreSheet from '@/reviews/ScoreSheet.vue';
+import OverallScore from '@/reviews/OverallScore.vue';
 import SelfBasics from '@/reviews/SelfBasics.vue';
 import SelfNotes from '@/reviews/SelfNotes.vue';
 import ReviewAttachments from '@/reviews/ReviewAttachments.vue';
@@ -229,7 +230,7 @@ function removeFeedback(i: number) {
           <template v-if="detail && form">
             <n-alert v-if="detail.status === 'submitted'" type="info" :show-icon="false" class="ra-alert">按「開始評核」後才能填寫；開始後成員的自評會鎖住。</n-alert>
             <n-alert v-else-if="!isOwner" type="warning" :show-icon="false" class="ra-alert" data-testid="review-admin-readonly">由 {{ detail.reviewer_name ?? '其他管理員' }} 評核，只有這位主管能填寫、退回、完成或重開；你只能查看。</n-alert>
-            <n-alert v-else-if="detail.status === 'done'" type="success" :show-icon="false" class="ra-alert">面談已完成，成員看得到主管評分、目標與確認。要修改請按「重開」。</n-alert>
+            <n-alert v-else-if="detail.status === 'done'" type="success" :show-icon="false" class="ra-alert">面談已完成，成員看得到主管評分、整體評價、成員提出的問題或意見、目標與確認。要修改請按「重開」。</n-alert>
 
             <self-basics :self="self" :name="detail.name" readonly />
 
@@ -239,6 +240,12 @@ function removeFeedback(i: number) {
               <n-collapse class="ra-guide"><n-collapse-item title="等級定義" name="guide"><oemi-guide /></n-collapse-item></n-collapse>
               <score-sheet :self="self" :base="filesBase" v-model:manager="form.rating" :editable="editable ? 'manager' : null" />
               <review-attachments :base="filesBase" section="work" />
+            </section>
+
+            <section class="rv-section" data-testid="review-admin-overall">
+              <h3>整體評分 <span class="ra-private">面談完成後成員看得到</span></h3>
+              <p class="rv-hint">這次面談的整體評分；整體評價寫給成員看的總結。</p>
+              <overall-score :self="self" v-model:manager="form.rating" v-model:comment="form.prep.overall" :editable="editable ? 'manager' : null" />
             </section>
 
             <self-notes :self="self" readonly>
@@ -263,13 +270,12 @@ function removeFeedback(i: number) {
                 </tbody>
               </table>
               <n-button v-if="editable" size="small" class="ra-add" @click="addFeedback">新增回饋</n-button>
-              <label class="rv-field">整體評價<n-input v-model:value="form.prep.overall" type="textarea" :autosize="{ minRows: 2 }" :readonly="!editable" /></label>
               <label class="rv-field">核心訊息（面談結束時希望對方記住的一句話）<n-input v-model:value="form.prep.core_message" :readonly="!editable" /></label>
               <label class="rv-field">不好談的回饋，第一句要怎麼說<n-input v-model:value="form.prep.opening" :readonly="!editable" /></label>
             </section>
 
             <section class="rv-section">
-              <h3>3. 面談紀錄 <span class="ra-private">只有管理員看得到</span></h3>
+              <h3>3. 面談紀錄 <span class="ra-private">只有管理員看得到（成員提出的問題或意見除外）</span></h3>
               <p class="rv-hint">建議每人 30～45 分鐘，對方說話的時間佔一半以上。</p>
               <label class="rv-field ra-date">面談日期<n-input v-model:value="form.interview.date" placeholder="例如：2027/01/10" :readonly="!editable" /></label>
               <table class="rv-table" data-testid="review-interview">
@@ -283,7 +289,7 @@ function removeFeedback(i: number) {
                   </tr>
                 </tbody>
               </table>
-              <label class="rv-field">成員提出的問題或意見<n-input v-model:value="form.interview.questions" type="textarea" :autosize="{ minRows: 2 }" :readonly="!editable" /></label>
+              <label class="rv-field">成員提出的問題或意見（面談完成後成員看得到）<n-input v-model:value="form.interview.questions" type="textarea" :autosize="{ minRows: 2 }" :readonly="!editable" /></label>
             </section>
 
             <section class="rv-section">

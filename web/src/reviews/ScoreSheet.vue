@@ -2,7 +2,7 @@
 // OEMI 考核表（S150，取代 RatingTable）：使用者要像考核表一樣一列一項。
 //   一、工作績效：成員自己列考核內容（寫做了什麼、成果或數據），每列後面自評；成員編輯時可按 ＋ 新增、可刪除；
 //     每列可上傳多張圖片（縮圖點了放大、可單獨替換或移除，刪除該列時連圖片一起刪除）
-//   二、核心職能：固定三項；最後一列整體評分
+//   二、核心職能：固定三項（整體評分 S160 拉到 OverallScore 獨立一區）
 // 給了 manager 就多「主管評核」「主管意見」兩欄（主管意見就是 Rating.evidence）；
 // editable 指哪一邊能改（'self'／'manager'），改動用 update:self／update:manager 回傳整份。
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
@@ -33,7 +33,7 @@ const emit = defineEmits<{
 
 const message = useMessage();
 const options = [{ label: '未評', value: '' }, ...OEMI_GRADES.map(g => ({ label: `${g} ${OEMI_META[g].label}`, value: g }))];
-const fixedRows: { key: RatingKey; label: string }[] = [...CORE_ITEMS, { key: 'overall', label: '整體評分' }];
+const fixedRows: { key: RatingKey; label: string }[] = CORE_ITEMS;
 // 段落標題列橫跨整張表：自評三欄＋主管兩欄或成員編輯時的刪除欄
 const sectionSpan = computed(() => {
   if (props.manager) return 5;
@@ -357,7 +357,7 @@ function setManager(key: RatingKey | number, patch: Partial<Rating>) {
         <td :colspan="4"><n-button size="small" dashed data-testid="score-add-item" @click="addItem">＋ 新增項目</n-button></td>
       </tr>
       <tr class="ss-section"><td :colspan="sectionSpan">二、核心職能</td></tr>
-      <tr v-for="row in fixedRows" :key="row.key" :class="{ 'ss-overall': row.key === 'overall' }" :data-testid="`score-${row.key}`">
+      <tr v-for="row in fixedRows" :key="row.key" :data-testid="`score-${row.key}`">
         <td class="ss-no" />
         <td>{{ row.label }}</td>
         <td>
@@ -394,7 +394,6 @@ function setManager(key: RatingKey | number, patch: Partial<Rating>) {
 .ss-op { width: 56px; }
 .ss-section td { background: var(--iini-sunken); font-weight: 600; color: var(--iini-text-strong); }
 .ss-hint { font-weight: normal; font-size: 12px; color: var(--iini-text-muted); }
-.ss-overall td { font-weight: 600; }
 .ss-text { white-space: pre-wrap; color: var(--iini-text-strong); }
 .ss-add-row td { border-style: dashed; }
 .ss-empty td { color: var(--iini-text-muted); }

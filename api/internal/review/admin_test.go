@@ -21,8 +21,8 @@ func adminPath(uid int64, year int, action string) string {
 
 func managerBody(secret string) map[string]any {
 	return map[string]any{
-		"prep":      map[string]any{"overall": "prep-" + secret, "feedback": []map[string]any{{"kind": "good", "example": "x", "impact": "y"}}},
-		"interview": map[string]any{"date": "2027-01-10", "questions": "interview-" + secret},
+		"prep":      map[string]any{"overall": "overall-" + secret, "core_message": "prep-" + secret, "feedback": []map[string]any{{"kind": "good", "example": "x", "impact": "y"}}},
+		"interview": map[string]any{"date": "2027-01-10", "opening": "interview-" + secret, "questions": "questions-" + secret},
 		"rating": map[string]any{
 			"overall": map[string]any{"grade": "E", "evidence": "rating-" + secret},
 			"items":   []map[string]any{{"grade": "M", "evidence": "item-" + secret}},
@@ -183,7 +183,9 @@ func TestAdminFlow(t *testing.T) {
 	a.expect(t, "POST", ann+"/complete", a.boss, nil, http.StatusOK)
 	a.expect(t, "PUT", ann+"/manager", a.boss, managerBody("s"), http.StatusConflict)
 	mine = a.expect(t, "GET", path(a.year), a.ann, nil, http.StatusOK)
-	for _, want := range []string{"rating-SECRET", "item-SECRET", "goal-SECRET", `"calendar":true`, `"reviewer_name":"boss"`} {
+	// S160：整體評價與成員提出的問題或意見在完成後給成員看，主管準備、面談紀錄的其他欄位不給
+	for _, want := range []string{"rating-SECRET", "item-SECRET", "goal-SECRET", `"calendar":true`, `"reviewer_name":"boss"`,
+		`"overall_comment":"overall-SECRET"`, `"member_questions":"questions-SECRET"`} {
 		if !strings.Contains(mine, want) {
 			t.Fatalf("面談完成後成員應看得到 %s：%s", want, mine)
 		}

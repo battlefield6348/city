@@ -25,11 +25,16 @@ export interface Goal { goal: string; measure: string; due: string; support: str
 export interface Goals { items: Goal[]; follow_up: string }
 export interface Confirm { sent: boolean; replied: boolean; calendar: boolean }
 
-/** 成員看到的自己那份；rating 之後的欄位只在面談完成（done）後才有。主管準備、面談紀錄永遠不給成員。 */
+/**
+ * 成員看到的自己那份；rating 之後的欄位只在面談完成（done）後才有。主管準備、面談紀錄不給成員，
+ * 只有其中的整體評價（overall_comment = prep.overall）與成員提出的問題或意見（member_questions = interview.questions）
+ * 在完成後給（S160；空字串時不帶）。
+ */
 export interface MyReview {
   year: number; status: ReviewStatus; self: ReviewSelf; submitted_at: string | null; updated_at: string;
   rating?: Partial<Ratings>; goals?: Partial<Goals>; confirm?: Partial<Confirm>;
   completed_at?: string; member_confirmed_at?: string; reviewer_name?: string;
+  overall_comment?: string; member_questions?: string;
 }
 
 export const listMyReviews = () => api<MyReview[]>('GET', '/reviews/me');

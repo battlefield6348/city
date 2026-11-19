@@ -7,6 +7,7 @@ import { NAlert, NButton, NCollapse, NCollapseItem, NSelect, NSpin, NTag, useMes
 import PageHeading from '@/components/PageHeading.vue';
 import OemiGuide from '@/reviews/OemiGuide.vue';
 import ScoreSheet from '@/reviews/ScoreSheet.vue';
+import OverallScore from '@/reviews/OverallScore.vue';
 import SelfBasics from '@/reviews/SelfBasics.vue';
 import SelfNotes from '@/reviews/SelfNotes.vue';
 import GoalsTable from '@/reviews/GoalsTable.vue';
@@ -181,17 +182,32 @@ async function onConfirm() {
         <review-attachments :base="filesBase" section="work" :editable="editable" :before-upload="save" />
       </section>
 
+      <!-- 整體評分獨立一區（S160），一眼看得出是這次的整體評分 -->
+      <section v-if="review?.status !== 'done'" class="rv-section">
+        <h3>整體評分</h3>
+        <overall-score v-model:self="form" :editable="editable ? 'self' : null" />
+      </section>
+
       <self-notes v-model:self="form" :readonly="!editable">
         <review-attachments :base="filesBase" section="notes" :editable="editable" :before-upload="save" />
       </self-notes>
 
-      <!-- 面談完成後才看得到主管評分、目標、確認（S149；主管準備、面談紀錄不給成員） -->
+      <!-- 面談完成後才看得到主管評分、目標、確認（S149）；主管準備、面談紀錄只給整體評價與你提出的問題或意見（S160） -->
       <template v-if="review?.status === 'done'">
         <section class="rv-section" data-testid="review-result">
           <h3>面談結果</h3>
           <p class="rv-hint">主管：{{ review.reviewer_name ?? '—' }}<template v-if="review.completed_at"> · 面談完成 {{ new Date(review.completed_at).toLocaleDateString('zh-TW') }}</template></p>
           <score-sheet :self="{ ...form, items: filledItems(form.items) }" :base="filesBase" :manager="normalizeRatings(review.rating, filledItems(form.items).length)" />
           <review-attachments :base="filesBase" section="work" />
+        </section>
+        <section class="rv-section" data-testid="review-overall">
+          <h3>面談整體評分</h3>
+          <overall-score :self="form" :manager="normalizeRatings(review.rating)" :comment="review.overall_comment ?? ''" />
+        </section>
+        <section class="rv-section" data-testid="review-questions">
+          <h3>面談中提出的問題或意見</h3>
+          <p class="rv-hint">面談時你提出的問題或意見，主管記下來方便之後追蹤。</p>
+          <p class="rv-pre review-questions">{{ review.member_questions || '—' }}</p>
         </section>
         <section class="rv-section">
           <h3>下一階段目標與支援</h3>
@@ -216,5 +232,6 @@ async function onConfirm() {
 .review-year { width: 130px; }
 .review-note { margin-bottom: 12px; }
 .review-guide { margin-bottom: 12px; }
+.review-questions { margin: 0; font-size: 13px; color: var(--iini-text-strong); }
 .review-confirm { margin-top: 12px; font-size: 13px; color: var(--iini-text-muted); }
 </style>

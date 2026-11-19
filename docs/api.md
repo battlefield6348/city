@@ -131,8 +131,8 @@ S148 起。`/api/reviews/*` 只有網頁登入的成員與管理員能用；**�
 
 | 欄位 | 內容 |
 | --- | --- |
-| `prep` | 主管事前準備 `{feedback:[{kind:"good"|"improve",example,impact}], overall, core_message, opening}`；`feedback` 最多 20 筆 |
-| `interview` | 面談紀錄 `{date, opening, self_review, feedback, gaps, next_steps, closing, questions}`（六個階段的筆記與成員提出的問題） |
+| `prep` | 主管事前準備 `{feedback:[{kind:"good"|"improve",example,impact}], overall, core_message, opening}`；`feedback` 最多 20 筆；其中 `overall`（整體評價）面談完成後成員看得到，其他只有管理員看得到 |
+| `interview` | 面談紀錄 `{date, opening, self_review, feedback, gaps, next_steps, closing, questions}`（六個階段的筆記與成員提出的問題）；`questions` 面談完成後成員看得到，其他只有管理員看得到 |
 | `goals` | 下一階段目標 `{items:[{goal,measure,due,support}], follow_up}`；`items` 最多 20 筆（面談完成後成員看得到） |
 | `comments` | 主管意見（只改文字、等級保留）`{items:["第 1 項的意見", …], skill, teamwork, initiative, overall}`；`items` 照成員工作績效（`self.items` 有內容或等級的）的順序，不能比它多；每個鍵都可省略 |
 
