@@ -63,7 +63,8 @@ import {
   type CostcoState,
   type Home,
   type LootBag,
-  type OwnedLoot
+  type OwnedLoot,
+  HOME_H
 } from './costco';
 import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type HomeView } from './costcoModel';
 import { markShrine, shrineMeshes } from './pixel/ShrinePixel';
@@ -10004,6 +10005,8 @@ export class CityScene {
       this.homePcOn = false;
     }
     this.homeView?.setDoor(this.homeDoorT);
+    // 住家外觀（Kenney 住宅）：鏡頭在小屋裡畫原本的牆、在外面畫 Kenney 模型（第三人稱鏡頭可能在牆外，照鏡頭判斷）
+    if (this.home) this.homeView?.setInside(this.camera.position.x > this.home.box.minX && this.camera.position.x < this.home.box.maxX && this.camera.position.z > this.home.box.minZ && this.camera.position.z < this.home.box.maxZ && this.camera.position.y < HOME_H + 0.3);
     this.homeView?.setTv(this.homeTvChannel, now / 1000, this.homePs5);
     this.homeView?.setComputer(this.homePcOn);
     const c = this.suburbs?.costco;

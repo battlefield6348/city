@@ -4,6 +4,7 @@
 // - 熟食部飲料機高度：0.48（與人物 0.48 等高，同場景販賣機 VEND_HEIGHT = 0.48）
 // - 客廳沙發坐墊高度：0.11（約 42cm，坐下時自然舒適）
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 import {
   COSTCO_DOOR_W,
@@ -802,6 +803,8 @@ export interface HomeView {
   setTv: (channel: number, now: number, ps5?: boolean) => void;
   /** 書桌螢幕：打開才顯示快逃.jpg。 */
   setComputer: (on: boolean) => void;
+  /** 人在屋裡（畫原本的牆）或屋外（畫 Kenney 住宅外觀）；外觀模型還沒載好照舊畫原本的牆。 */
+  setInside: (inside: boolean) => void;
   update: (bag: LootBag, owned: OwnedLoot) => void;
 }
 
@@ -821,6 +824,36 @@ function screenCanvas(w: number, h: number): { tex: THREE.CanvasTexture; ctx: Ca
  * 兩層住家：一樓客廳，西邊樓梯上二樓臥室。北面木門面向外圍道路。
  * 電視沒開是黑的，打開輪播 deploy/assets 的影片。二樓床可以躺，書桌電腦打開顯示快逃.jpg。
  */
+// 住家外觀用哪一款 Kenney 住宅（兩層、長寬比接近小屋的 5.6 × 4.6；模型正面 −z 是門，同小屋的北面正門）
+const HOME_SHELL = 'building-type-e'; // 門在正面正中間（量過：type-o 的門偏一側，使用者回報走到門口沒有進門提示、走到花台才有）
+const HOME_SHELL_PAD = 0.32; // 模型比方塊外牆每邊大多少（外牆厚 0.18 置中，要整個包住）
+const HOME_EAVE = 0.72; // 模型牆頂大約在全高的幾成（其餘是斜屋頂），照它把牆頂對到小屋的 HOME_H
+let homeShell: Promise<THREE.Group | null> | null = null;
+/** 載一次就好（每次 makeHomeView 複製一份）；照小屋大小縮放、置中、底在 0。失敗回 null，照舊是方塊小屋。 */
+function loadHomeShell(): Promise<THREE.Group | null> {
+  homeShell ??= new GLTFLoader()
+    .loadAsync(`${import.meta.env.BASE_URL}models/city-kit-suburban/${HOME_SHELL}.glb`)
+    .then((gltf) => {
+      const g = new THREE.Group();
+      g.add(gltf.scene);
+      gltf.scene.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(gltf.scene);
+      const size = box.getSize(new THREE.Vector3());
+      const c = box.getCenter(new THREE.Vector3());
+      gltf.scene.position.set(-c.x, -box.min.y, -c.z);
+      g.scale.set((HOME_W + HOME_SHELL_PAD * 2) / size.x, (HOME_H + 0.08) / (size.y * HOME_EAVE), (HOME_D + HOME_SHELL_PAD * 2) / size.z);
+      g.traverse((o) => {
+        if (o instanceof THREE.Mesh) {
+          o.castShadow = true;
+          o.receiveShadow = true;
+        }
+      });
+      return g;
+    })
+    .catch((err) => (console.error('住家外觀模型載入失敗，照舊用方塊小屋', err), null));
+  return homeShell.then((g) => (g ? g.clone() : null));
+}
+
 export function makeHomeView(home: Home): HomeView {
   const root = new THREE.Group();
   root.position.set(home.center.x, 0, home.center.z);
@@ -869,15 +902,33 @@ export function makeHomeView(home: Home): HomeView {
   addBox(2.3, 0.05, 1.6, '#14532d', 0, 0, 0.1, false); // 森林綠客廳地毯
 
   // 3. 兩層外牆。北牆只在一樓留門，門以上是牆。
-  addBox(sideW, H, T, '#f4ede2', -(doorW / 2 + sideW / 2), 0, -D / 2);
-  addBox(sideW, H, T, '#f4ede2', doorW / 2 + sideW / 2, 0, -D / 2);
-  addBox(doorW, H - doorH, T, '#f4ede2', 0, doorH, -D / 2);
-  addBox(doorW + 0.12, 0.08, T + 0.02, '#78716c', 0, doorH - 0.02, -D / 2);
-  addBox(W, H, T, '#f4ede2', 0, 0, D / 2);
-  addBox(T, H, D, '#efe6d5', -W / 2, 0, 0);
-  addBox(T, H, D, '#efe6d5', W / 2, 0, 0);
-  addBox(W + 0.36, 0.1, D + 0.42, '#78716c', 0, H, 0);
-  addBox(W * 0.42, 0.16, D + 0.12, '#57534e', 0, H + 0.1, 0);
+  // 外殼（牆、屋頂、窗、門）記在 boxShell：外觀換成 Kenney 住宅後，人在屋外只畫 Kenney 模型、在屋裡只畫這些（setInside）
+  const boxShell: THREE.Object3D[] = [
+    addBox(sideW, H, T, '#f4ede2', -(doorW / 2 + sideW / 2), 0, -D / 2),
+    addBox(sideW, H, T, '#f4ede2', doorW / 2 + sideW / 2, 0, -D / 2),
+    addBox(doorW, H - doorH, T, '#f4ede2', 0, doorH, -D / 2),
+    addBox(doorW + 0.12, 0.08, T + 0.02, '#78716c', 0, doorH - 0.02, -D / 2),
+    addBox(W, H, T, '#f4ede2', 0, 0, D / 2),
+    addBox(T, H, D, '#efe6d5', -W / 2, 0, 0),
+    addBox(T, H, D, '#efe6d5', W / 2, 0, 0),
+    addBox(W + 0.36, 0.1, D + 0.42, '#78716c', 0, H, 0),
+    addBox(W * 0.42, 0.16, D + 0.12, '#57534e', 0, H + 0.1, 0)
+  ];
+  // 外觀換成 Kenney City Kit Suburban 的兩層住宅（2026-11-19 使用者：住家太陽春）：Kenney 的門廊往內凹，方塊外牆會從凹處凸出來
+  // （使用者截圖），所以不是疊在一起，而是照人在屋裡屋外換著畫；屋內照舊是原本的牆、樓梯、家具，進出門照舊按 E 傳送
+  let kenney: THREE.Object3D | null = null;
+  let inside = false;
+  const applyInside = () => {
+    if (!kenney) return;
+    kenney.visible = !inside;
+    for (const o of boxShell) o.visible = inside;
+  };
+  void loadHomeShell().then((shell) => {
+    if (!shell) return;
+    root.add(shell);
+    kenney = shell;
+    applyInside();
+  });
   // 二樓地板同時是一樓天花板，樓梯開口留空。
   const ix0 = -W / 2 + T;
   const ix1 = W / 2 - T;
@@ -917,12 +968,14 @@ export function makeHomeView(home: Home): HomeView {
   addBox(0.3, 0.2, 0.3, '#166534', potX, 0.18, potZ);
   addBox(0.2, 0.16, 0.2, '#22c55e', potX, 0.32, potZ);
   const win = '#bae6fd';
-  addBox(0.46, 0.36, 0.04, win, -(doorW / 2 + sideW / 2), 0.48, -D / 2 - 0.02, false);
-  addBox(0.46, 0.36, 0.04, win, doorW / 2 + sideW / 2, 0.48, -D / 2 - 0.02, false);
-  addBox(0.46, 0.32, 0.04, win, -(doorW / 2 + sideW / 2), story + 0.42, -D / 2 - 0.02, false);
-  addBox(0.46, 0.32, 0.04, win, doorW / 2 + sideW / 2, story + 0.42, -D / 2 - 0.02, false);
-  addBox(0.04, 0.36, 0.55, win, W / 2 + 0.01, 0.5, 0.2, false);
-  addBox(0.04, 0.32, 0.55, win, W / 2 + 0.01, story + 0.42, -0.4, false);
+  boxShell.push(
+    addBox(0.46, 0.36, 0.04, win, -(doorW / 2 + sideW / 2), 0.48, -D / 2 - 0.02, false),
+    addBox(0.46, 0.36, 0.04, win, doorW / 2 + sideW / 2, 0.48, -D / 2 - 0.02, false),
+    addBox(0.46, 0.32, 0.04, win, -(doorW / 2 + sideW / 2), story + 0.42, -D / 2 - 0.02, false),
+    addBox(0.46, 0.32, 0.04, win, doorW / 2 + sideW / 2, story + 0.42, -D / 2 - 0.02, false),
+    addBox(0.04, 0.36, 0.55, win, W / 2 + 0.01, 0.5, 0.2, false),
+    addBox(0.04, 0.32, 0.55, win, W / 2 + 0.01, story + 0.42, -0.4, false)
+  );
 
   const doorPivot = new THREE.Group();
   doorPivot.position.set(-doorW / 2, 0, -D / 2);
@@ -932,6 +985,7 @@ export function makeHomeView(home: Home): HomeView {
   knob.position.set(doorW - 0.18, doorH * 0.48, 0.05);
   doorPivot.add(leaf, knob);
   root.add(doorPivot);
+  boxShell.push(doorPivot);
   const setDoor = (open: number) => {
     doorPivot.rotation.y = -Math.max(0, Math.min(1, open)) * 1.35;
   };
@@ -1135,6 +1189,11 @@ export function makeHomeView(home: Home): HomeView {
     setDoor,
     setTv: paintTv,
     setComputer: paintPc,
+    setInside(v: boolean) {
+      if (v === inside) return;
+      inside = v;
+      applyInside();
+    },
     update(bag: LootBag, owned: OwnedLoot) {
       const hasPs5 = bag.ps5 || owned.ps5;
       const hasGta = bag.gta6 || owned.gta6;
