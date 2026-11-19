@@ -33,7 +33,6 @@ const emit = defineEmits<{
 
 const message = useMessage();
 const options = [{ label: '未評', value: '' }, ...OEMI_GRADES.map(g => ({ label: `${g} ${OEMI_META[g].label}`, value: g }))];
-const fixedRows: { key: RatingKey; label: string }[] = CORE_ITEMS;
 // 段落標題列橫跨整張表：自評三欄＋主管兩欄或成員編輯時的刪除欄
 const sectionSpan = computed(() => {
   if (props.manager) return 5;
@@ -357,7 +356,7 @@ function setManager(key: RatingKey | number, patch: Partial<Rating>) {
         <td :colspan="4"><n-button size="small" dashed data-testid="score-add-item" @click="addItem">＋ 新增項目</n-button></td>
       </tr>
       <tr class="ss-section"><td :colspan="sectionSpan">二、核心職能</td></tr>
-      <tr v-for="row in fixedRows" :key="row.key" :data-testid="`score-${row.key}`">
+      <tr v-for="row in CORE_ITEMS" :key="row.key" :data-testid="`score-${row.key}`">
         <td class="ss-no" />
         <td>{{ row.label }}</td>
         <td>

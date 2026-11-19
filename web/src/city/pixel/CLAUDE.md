@@ -78,3 +78,5 @@
 - S138 海岸整合：`pixelGroundMeshes` 在像素城外地面可用時也隱藏 3D `userData.beach` 網格（沙灘斜坡、海床、海面），保留岸上道具。`coastOf` 海域涵蓋 `BOAT_RANGE` 加 200 單位鏡頭餘量，避免外海出現草地。
 
 - S147：軍艦會開，`portScenery` 不再畫像素軍艦，3D 軍艦不標 'port'、2D 照 3D 畫（像素舷梯照舊畫在碼頭，開走後還在）。
+
+- S156（游泳與海邊）：`seaSprites.ts` 的 `SeaSprites` 讀 `public/sprites/sea/<kind>.png`（`tools/bake-sea-sprites.cjs` 烤的 16 方向圖，`SEA_SPRITE_SPANS` 定每種幾格寬，觸手、直升機有多格動畫），由 `city/seaLife.ts` 建來畫 2D 的海怪、海軍、直升機，圖還沒載完不畫；`moverPixel.ts` 的郵輪、快艇載好烤圖就改用它（look key 加 `baked:`），沒載好照舊用方塊拼；`swimArt.ts` 的 `swimStrokeCanvas()` 畫 4 方向 × 4 格划水動作（頭用角色自己的），`PixelView` 游泳時疊上去

@@ -49,7 +49,7 @@ function setManager(patch: Partial<Rating>) {
       <n-input v-if="editable === 'manager'" type="textarea" :autosize="{ minRows: 2, maxRows: 6 }" placeholder="整體評分的理由" :value="manager.overall.evidence" @update:value="(v: string) => setManager({ evidence: v })" />
       <span v-else class="ov-text">{{ manager.overall.evidence || '—' }}</span>
     </label>
-    <label v-if="comment !== undefined && comment !== null" class="ov-field" data-testid="score-overall-comment">
+    <label v-if="comment != null" class="ov-field" data-testid="score-overall-comment">
       <span class="ov-label">整體評價</span>
       <n-input v-if="editable === 'manager'" type="textarea" :autosize="{ minRows: 2, maxRows: 8 }" :value="comment" @update:value="(v: string) => emit('update:comment', v)" />
       <span v-else class="ov-text">{{ comment || '—' }}</span>
