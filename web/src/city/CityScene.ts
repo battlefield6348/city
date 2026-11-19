@@ -44,6 +44,7 @@ import {
   homeAt,
   HOME_STORY,
   homeCeiling,
+  HOME_TV,
   homeBoxes,
   homeDoorSpot,
   homeFloorY,
@@ -486,6 +487,8 @@ const NPC_PUSH = 0.06; // 每次推開多遠
 const NPC_LEASH = 1.2; // 最多被推離原位多遠
 const DOVE_SECONDS = 5; // 鴿子飛多久消失
 // 臨場模式時用第一人稱的動作：鏡頭跟著頭鞠躬、跪下（使用者要拜拜時第一人稱畫面跟著變化）；擲筊、燒金紙、木魚、念珠主角是道具，照樣第三人稱特寫
+const HOME_THIRD = 0.75; // 住家裡第三人稱鏡頭離人多遠
+const HOME_THIRD_UP = 0.06; // 再往上抬多少（2026-11-19 使用者：原本被牆擋住時一路抬到天花板，太高）
 const IMMERSIVE_RITES: RiteKind[] = ['pray', 'pewpray', 'sit', 'pew', 'bow', 'kneel', 'palms', 'incense'];
 const LIE_FACE = 0.1; // 躺椅上（S132）眼睛離椅背多遠（臉的厚度加一點）
 const HIP_H = 0.17; // 人的胯高（場景單位，約 64 公分）：鞠躬時頭繞著它往前彎
@@ -9447,17 +9450,41 @@ export class CityScene {
     return null;
   }
 
+  private seatFov: number | null = null;
+  private seatAimed: boolean | null = null; // 對準過時是不是第三人稱（切 V 時重新對準一次）
   private homeSeatCam(): boolean {
     const where = this.homeSeated();
     const h = this.home;
-    if (!where || !h) return false;
-    const target = where === 'sofa' ? { x: h.sofaSpot.x, y: 0.4, z: h.box.maxZ - 0.15 } : { x: h.deskSpot.x, y: HOME_STORY + 0.28, z: h.deskSpot.z - 0.1 };
-    const dx = target.x - this.eye.x;
-    const dz = target.z - this.eye.z;
-    const d = Math.hypot(dx, dz) || 1;
-    const back = where === 'sofa' ? 0.6 : 0.42;
-    this.camera.position.set(this.eye.x - (dx / d) * back, where === 'sofa' ? 0.62 : HOME_STORY + 0.55, this.eye.z - (dz / d) * back);
-    this.camera.lookAt(target.x, target.y, target.z);
+    this.seatFov = null;
+    if (!where || !h) {
+      this.seatAimed = null;
+      return false;
+    }
+    const target = where === 'sofa' ? { x: h.sofaSpot.x, y: HOME_TV.y, z: h.box.maxZ - 0.135 } : { x: h.deskSpot.x, y: HOME_STORY + 0.28, z: h.deskSpot.z - 0.1 };
+    const first = where === 'sofa' && !this.thirdPerson;
+    const eyeY = first ? 0.36 : where === 'sofa' ? 0.82 : HOME_STORY + 0.55;
+    // 剛坐下時對準電視／螢幕一次，之後滑鼠照常轉頭（2026-11-19 使用者：坐在沙發也要能轉視角）
+    if (this.seatAimed !== this.thirdPerson) {
+      this.camera.position.set(this.eye.x, eyeY, this.eye.z);
+      this.camera.lookAt(target.x, target.y, target.z);
+      this.seatAimed = this.thirdPerson;
+    }
+    const dir = this.camera.getWorldDirection(new THREE.Vector3());
+    dir.y = 0;
+    if (dir.lengthSq() < 1e-6) dir.set(0, 0, 1);
+    dir.normalize();
+    if (first) {
+      // 第一人稱坐沙發：視角收窄到電視約佔畫面寬的六成（使用者先要整個電視、收到剛好塞滿後又說視線範圍太小）
+      this.camera.position.set(this.eye.x, eyeY, this.eye.z);
+      const dist = Math.hypot(target.x - this.eye.x, target.z - this.eye.z, target.y - eyeY);
+      const halfH = Math.max(HOME_TV.h / 2, HOME_TV.w / 2 / this.camera.aspect) * 1.7;
+      this.seatFov = Math.min(walkFov(this.camera.aspect), (2 * Math.atan(halfH / dist) * 180) / Math.PI);
+      return true;
+    }
+    const back = where === 'sofa' ? 0.45 : 0.42;
+    this.camera.position.set(this.eye.x - dir.x * back, eyeY, this.eye.z - dir.z * back);
+    // 往後退到夾層底下時壓在樓板下（不然鏡頭卡進夾層樓板裡，整個畫面是樓板側面）
+    this.camera.position.y = Math.min(this.camera.position.y, homeCeiling(h, this.camera.position, this.feet()));
     return true;
   }
 
@@ -10316,8 +10343,7 @@ export class CityScene {
       this.eye.z = seat.z;
       this.faceRite(seat.heading);
       this.thirdPerson = true;
-      this.beginRite({ kind: 'pew', at: Date.now() / 1000, seed: newSeed(), n: 1, plant: false });
-      this.look.unlock();
+      this.beginRite({ kind: 'pew', at: Date.now() / 1000, seed: newSeed(), n: 1, plant: false }); // 不放開游標：坐著也能用滑鼠轉頭
       return true;
     }
     const c = this.suburbs?.costco;
@@ -12015,12 +12041,13 @@ export class CityScene {
       this.firstPerson = true;
       this.lieEye(this.camera.position);
     } else if (this.homeSeatCam()) {
-      this.firstPerson = false;
+      this.firstPerson = !this.thirdPerson;
     } else {
+      this.seatFov = null;
       this.firstPerson = false;
       this.camera.position.copy(this.scoped ? this.eye : this.viewpoint(look));
     }
-    const fov = this.scoped ? SCOPE_FOV : walkFov(this.camera.aspect);
+    const fov = this.scoped ? SCOPE_FOV : this.seatFov ?? walkFov(this.camera.aspect);
     if (this.camera.fov !== fov) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
@@ -12080,14 +12107,16 @@ export class CityScene {
   private viewpoint(dir: THREE.Vector3, boxes = this.camBoxes, distance = THIRD_DISTANCE) {
     const eye = this.eye;
     if (!this.thirdPerson && !this.rite) return eye.clone(); // 參拜（S38）時暫時第三人稱，看得到自己的動作
+    // 住家裡（2026-11-19 使用者：第三人稱視角會跑掉）：屋裡窄，照外面的距離會一直被牆拉到頭旁邊、角色消失；改近一點、從肩膀上方往下看
+    const homeIn = !!this.home && this.inHome();
+    if (homeIn) distance = Math.min(distance, HOME_THIRD);
     const right = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
-    const want = eye.clone().addScaledVector(dir, -distance).addScaledVector(right, THIRD_SHOULDER);
+    const want = eye.clone().addScaledVector(dir, -distance).addScaledVector(right, homeIn ? THIRD_SHOULDER * 0.5 : THIRD_SHOULDER);
+    if (homeIn) want.y += HOME_THIRD_UP;
     const full = Math.hypot(want.x - eye.x, want.z - eye.z);
     if (full > 1e-6) {
       const k = clearDistance(eye, want, boxes) / full;
       if (k < 1) want.lerpVectors(eye, want, k);
-      // 住家裡（2026-11-19 使用者：太近、看不到房間全貌）：被牆擋得越近抬得越高、從頭頂往下看，不超過那一層的天花板
-      if (k < 1 && this.inHome()) want.y += (1 - k) * 0.55;
     }
     // 住家裡鏡頭不穿出天花板：夾層底下壓在夾層樓板下、挑高客廳與二樓壓在屋頂下（照鏡頭那一點算，原本照人在哪一層一律壓低，上樓梯時鏡頭卡在夾層底下）
     if (this.home && this.inHome()) want.y = Math.min(want.y, homeCeiling(this.home, want, this.feet()));

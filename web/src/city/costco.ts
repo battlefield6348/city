@@ -974,6 +974,8 @@ export const HOME_STORY = 0.88;
 export const HOME_H = HOME_STORY * 2 + 0.1;
 const HOME_WALL = 0.18;
 export const HOME_DOOR_W = 0.8;
+/** 客廳電視螢幕（南牆中間、照沙發 x）：中心高 y、寬 w、高 h。畫面在 costcoModel.ts，坐沙發第一人稱的視角照它算。 */
+export const HOME_TV = { y: 0.475, w: 0.93, h: 0.52 };
 /** 住家中心在外圍道路外側路面外緣再往南這麼遠，庭院才不會鋪到車道上。 */
 const HOME_SOUTH = 4;
 

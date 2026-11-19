@@ -13,7 +13,7 @@ import {
   COSTCO_RAMP_LAND,
   COSTCO_WALL_H,
   HOME_D,
-  HOME_MEZZ,
+  HOME_MEZZ, HOME_TV,
   HOME_DOOR_W,
   HOME_H,
   HOME_STORY,
@@ -1170,7 +1170,7 @@ export function makeHomeView(home: Home): HomeView {
   // 電視主牆：白色大理石紋（參考照片），夾在兩扇落地窗中間、從地板到天花板
   {
     const tex = marbleTexture();
-    const wall = new THREE.Mesh(new THREE.PlaneGeometry(1.1, H - 0.12), new THREE.MeshLambertMaterial({ color: '#ffffff', map: tex, emissive: '#3a3a3a' }));
+    const wall = new THREE.Mesh(new THREE.PlaneGeometry(1.3, H - 0.12), new THREE.MeshLambertMaterial({ color: '#ffffff', map: tex, emissive: '#3a3a3a' }));
     wall.position.set(0.5, (H - 0.12) / 2, D / 2 - T / 2 - 0.012);
     wall.rotation.y = Math.PI;
     root.add(wall);
@@ -1284,11 +1284,11 @@ export function makeHomeView(home: Home): HomeView {
   });
 
   const tvX = sofaX;
-  addBox(0.72, 0.42, 0.02, '#0f172a', tvX, 0.2, D / 2 - T / 2 - 0.03); // 電視框（約 120 吋嵌在大理石主牆上，2026-11-19 使用者：電視不夠大；螢幕要播影片）
+  addBox(0.96, 0.55, 0.02, '#0f172a', tvX, 0.2, D / 2 - T / 2 - 0.03); // 電視框（約 3.6 公尺寬、160 吋嵌在大理石主牆上，2026-11-19 使用者兩次說電視不夠大；螢幕要播影片）
   const tvPaint = screenCanvas(480, 270);
   const tvMat = new THREE.MeshBasicMaterial({ color: '#07080c', map: tvPaint?.tex ?? null });
-  const tvScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.69, 0.39), tvMat);
-  tvScreen.position.set(tvX, 0.41, D / 2 - T / 2 - 0.042);
+  const tvScreen = new THREE.Mesh(new THREE.PlaneGeometry(HOME_TV.w, HOME_TV.h), tvMat);
+  tvScreen.position.set(tvX, HOME_TV.y, D / 2 - T / 2 - 0.042);
   tvScreen.rotation.y = Math.PI;
   root.add(tvScreen);
   const clips: Array<TvClip | null> = TV_FILES.map(() => null);
