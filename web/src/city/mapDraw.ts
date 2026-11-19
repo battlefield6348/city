@@ -1,5 +1,6 @@
 // 小地圖與全螢幕地圖（S34）共用的 canvas 畫法：街區、建築畫成一張底圖（重建、篩選變了才重畫），每格依 MapView 貼上再疊標記
 import { CRANE, FLAG, LOT_COLOR, SCAFFOLD, TYPE_COLORS } from './CityScene';
+import { homeAt } from './costco';
 import type { Building, CityLayout, Stage } from './layout';
 import { mapMatrix, type MapView } from './minimap';
 import { CORNER, DECK_WIDTH } from './highway';
@@ -50,6 +51,18 @@ export function makeBase(layout: CityLayout, dimmed: Set<string>): MapBase {
     ctx.globalAlpha = dimmed.has(b.key) ? 0.3 : 1;
     ctx.fillStyle = colorOf(b);
     ctx.fillRect(b.x - b.size / 2, b.z - b.size / 2, b.size, b.size);
+  }
+  ctx.globalAlpha = 1;
+  // 城市東南邊陲的住家底圖（一般住宅色，不是綠色招牌）
+  const home = homeAt(layout.districts);
+  if (home) {
+    const hw = home.box.maxX - home.box.minX;
+    const hd = home.box.maxZ - home.box.minZ;
+    ctx.fillStyle = '#d6c3a1';
+    ctx.fillRect(home.box.minX, home.box.minZ, hw, hd);
+    ctx.strokeStyle = '#78716c';
+    ctx.lineWidth = 0.25;
+    ctx.strokeRect(home.box.minX, home.box.minZ, hw, hd);
   }
   return { img, ox, oz, k };
 }
@@ -204,5 +217,43 @@ export function selfIcon(ctx: CanvasRenderingContext2D, x: number, y: number, an
     ctx.fill();
     ctx.stroke();
   }
+  ctx.restore();
+}
+
+/** 在全螢幕地圖或小地圖上畫出醒目的地點標記膠囊（例如「🏠 住家」、「🛒 好市多」）。 */
+export function placePin(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  label: string,
+  bg = '#1e1b4b',
+  border = '#fde047',
+  fg = '#ffffff'
+) {
+  ctx.save();
+  ctx.font = 'bold 12px "Segoe UI", "Microsoft JhengHei", sans-serif';
+  const padX = 7;
+  const h = 22;
+  const tw = ctx.measureText(label).width;
+  const w = tw + padX * 2;
+  ctx.beginPath();
+  ctx.roundRect(x - w / 2, y - h - 6, w, h, 6);
+  ctx.fillStyle = bg;
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = border;
+  ctx.stroke();
+  // 下方小三角指標與圓點
+  ctx.beginPath();
+  ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+  ctx.fillStyle = border;
+  ctx.fill();
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = fg;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, x, y - h / 2 - 5);
   ctx.restore();
 }

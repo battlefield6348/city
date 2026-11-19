@@ -32,6 +32,9 @@ import CitySansa from '@/city/CitySansa.vue';
 import CityShrine from '@/city/CityShrine.vue';
 import CityTemple from '@/city/CityTemple.vue';
 import CityCivic from '@/city/CityCivic.vue';
+import CityPs6Modal from '@/city/CityPs6Modal.vue';
+import CityWorkModal from '@/city/CityWorkModal.vue';
+import { loadOwnedLoot, type LootBag, type OwnedLoot } from '@/city/costco';
 import CityGossip from '@/city/CityGossip.vue';
 import CityGossipReader from '@/city/CityGossipReader.vue';
 import { readStore, writeStore } from '@/issues/safeStorage';
@@ -227,6 +230,18 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   'spring-board': '按 E 查看步道旁的告示牌',
   gossip: '山頂傳聞板 · 按 E 看傳聞／留紙條',
   civic: '市政大樓大門口 · 按 E 進去看看',
+  'home-door': '住家門口 · 按 E 進門或出門',
+  'home-console': '沙發 · 按 E 坐下，坐下後按 I 看電視、按 P 開 PS5',
+  'home-bed': '床 · 按 E 躺下',
+  'home-desk': '書桌 · 按 E 打開電腦',
+  'home-chair': '椅子 · 按 E 坐下',
+  'costco-door': '好市多入口 · 按 E 進門或出門',
+  'costco-lift': '電梯 · 按 E 搭乘',
+  'costco-ps5': '🛒 好市多棧板 · 按 E 搶購 PS5 Pro 主機',
+  'costco-gta6': '🛒 好市多棧板 · 按 E 搶購《GTA 6》首發遊戲片',
+  'costco-snatch': '⚡ 按 E 從搶購民眾手中搶走 PS5 /《GTA 6》！',
+  'costco-checkout': '💳 好市多收銀櫃台 · 按 E 結帳（或抱著商品直接衝出大門零元購！）',
+  'costco-hotdog': '🌭 好市多熟食部 · 按 E 吃 50 元熱狗汽水（補滿生命值）',
   enter: '按 F 上車',
   drive: 'W 油門 · S 煞車／倒車 · A／D 轉向（方向鍵也可以） · 空白鍵 手煞車 · H 閃大燈 · 左鍵 開槍 · Tab 換槍 · V 切換視角 · F 下車',
   heli: '按 F 上直升機',
@@ -354,6 +369,12 @@ onMounted(async () => {
     springBoard: () => { springBoardOpen.value = true; },
     gossip: () => { gossipOpen.value = true; },
     civic: () => { civicOpen.value = true; },
+    ps6: () => { ps6Open.value = true; },
+    work: () => { workOpen.value = true; },
+    loot: (bag, owned) => {
+      lootBag.value = bag;
+      ownedLoot.value = owned;
+    },
     temple: (k) => (templeOpen.value = k),
     jiaoLanded: () => {
       jiaoLanded.value++;
@@ -522,6 +543,10 @@ const gossipOpen = ref(false);
 // 市政大樓（S130）：功能選單與冒險者公會；兩個都關掉才恢復城市操作，鏡頭與人物都停在原地
 const civicOpen = ref(false);
 const guildOpen = ref(false);
+const ps6Open = ref(false);
+const workOpen = ref(false);
+const lootBag = ref<LootBag>({ ps5: false, gta6: false, unpaid: false });
+const ownedLoot = ref<OwnedLoot>(loadOwnedLoot());
 function openCivicFeature(id: 'guild') {
   civicOpen.value = false;
   if (id === 'guild') guildOpen.value = true;
@@ -736,7 +761,7 @@ function sendChat(text: string) {
   scene.value?.say(null, text);
 }
 // 聖地面板不暫停（使用者要參拜時也能走動）：WASD 照走，走離聖地面板自動收起（場景的 templeAway）
-watch([openKey, phoneOpen, mapOpen, chatOpen, gossipOpen, springBoardOpen, springScanning, springCloseup, civicOpen, guildOpen], ([key, phone, map, chat, gossip, board, scanning, closeup, civic, guild]) => scene.value?.setPaused(!!key || phone || map || chat || gossip || board || scanning || closeup || civic || guild));
+watch([openKey, phoneOpen, mapOpen, chatOpen, gossipOpen, springBoardOpen, springScanning, springCloseup, civicOpen, guildOpen, ps6Open, workOpen], ([key, phone, map, chat, gossip, board, scanning, closeup, civic, guild, ps6, work]) => scene.value?.setPaused(!!key || phone || map || chat || gossip || board || scanning || closeup || civic || guild || ps6 || work));
 // 打開那一刻人站的位置（手機開著人不會動）
 const phoneFrom = ref<Point | null>(null);
 const phoneTasks = computed(() => myTasks(issues.value, auth.user?.id ?? null, phoneFrom.value, layout.value.buildings));
@@ -773,6 +798,8 @@ function setMap(open: boolean) {
 function onPhoneKey(e: KeyboardEvent) {
   if (isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
   if (civicOpen.value || guildOpen.value) return; // 選單（naive-ui 自己處理 Esc）與公會自己收按鍵
+  if (ps6Open.value) { if (e.code === 'Escape') ps6Open.value = false; return; }
+  if (workOpen.value) { if (e.code === 'Escape') workOpen.value = false; return; }
   // 跟隨中 Esc 停止（S49）；詳細面板開著時 Esc 先給面板
   if (e.code === 'Escape' && followId.value !== null && !openKey.value) return scene.value?.follow(null);
   // Enter 開聊天（詳細面板開著、選落腳點時不行）；輸入框裡的 Enter 由 CityChat 自己處理，焦點在按鈕、連結上的 Enter 照常按下去
@@ -1257,6 +1284,14 @@ onBeforeUnmount(offChange);
         <CitySpringCloseup v-if="springCloseup" @close="springCloseup = false" />
         <CitySpringScan v-if="springScanning" :pixel="view2d" @arrive="springScanArrive" @done="springScanning = false" />
         <CityCivic v-if="civicOpen" @close="civicOpen = false" @open="openCivicFeature" />
+        <CityPs6Modal
+          :show="ps6Open"
+          :bag="lootBag"
+          :owned="ownedLoot"
+          @close="ps6Open = false"
+          @go-costco="ps6Open = false; scene?.goToCostco()"
+        />
+        <CityWorkModal :show="workOpen" @close="workOpen = false" />
         <CityGossip v-if="gossipOpen" @close="gossipOpen = false" @count="scene?.setGossipCount($event)" @read="markGossipRead" />
         <CitySansa
           v-if="templeOpen === 'sansa'"
@@ -1318,10 +1353,10 @@ onBeforeUnmount(offChange);
           </div>
           <transition name="fade">
             <div v-if="carHint && !dead && !templeOpen && (!piloting || driveHintShown)" class="car-hint" data-testid="car-hint">
-              {{ CAR_HINT_TEXT[carHint] }}
+              {{ scene?.costcoPromptLabel() ?? CAR_HINT_TEXT[carHint] }}
             </div>
           </transition>
-          <div v-if="cityMode === 'walk' && carHint !== 'gunnery' && !locked && !view2d && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
+          <div v-if="cityMode === 'walk' && carHint !== 'gunnery' && !locked && !view2d && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
         </div>
         <city-phone
           v-if="phoneOpen"

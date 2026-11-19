@@ -77,7 +77,6 @@
 
 - S79：Backlog 與看板**可以展開子任務**（`issues/useSubtasks`＋`sprints/subtaskExpand`，這兩頁仍只載入 Story 層級的單，子任務展開才用 `GET /issues?parent=<單號,單號…>` 取，暫存在 composable 裡，頁面 `load()` 成功後 `subs.clear()`，`subs.track(rows)` 把畫面上展開的單一次載入）。Backlog：每列最左邊固定留一欄展開鈕（有子任務才有，`data-testid="row-expand"`，沒有的放空位，各列欄位才對齊），展開的子任務接在列下面（`SubtaskRow` row 版，狀態、點數、負責人用跟上面列同一組欄寬變數上下對齊，點一下開子任務詳情）；看板：卡片上的「子任務 0/11」變成按鈕（`card-expand`），展開在卡片裡（card 版兩行）。點展開鈕一路輪替、不會卡在某一格：只列符合的（自動展開）→全部→收起→回到只列符合（沒有自動展開的單：收起⇄全部）；工具列的「展開子任務」開關（`expand-switch`，打開／關閉時清掉先前一張一張點的結果）整頁展開，**一個請求取回全部**。**負責人篩選靠子任務才命中的單自動展開、只列符合的子任務**：Backlog 在最後一列右邊（Sprint 欄，子任務用不到的空欄位）放純文字「符合 1／11」不多佔一行（不是按鈕），看板按鈕直接寫成「符合 1／11」；手動收起要贏過自動展開。工具列另有「子任務負責人也算」開關（`subtask-switch`，個人偏好 `assigneePrefs.includeSubtasks`，Backlog 與看板共用、依帳號記住、「清除篩選」不重設）：關掉就只比對單本身，也不會自動展開。展開的子任務不能拖、不能勾選（跟著父層）。
 
-
 - S91：onCity reset 時 dropPeer 清除所有名單及場景角色；突然遠端斷網仍以 5 秒無狀態逾時清理。
 
 - S96：CityView 接 CityScene.charge 更新手榴彈準心蓄力圓弧；null 隱藏，0～1 顯示比例，滿力短暫亮起，閒置時顯示長按提示；搭直升機、飛機、列車時跟武器標籤一樣用 `(!piloting || inCar)` 隱藏。
@@ -166,3 +165,7 @@ CityView 接 `swim` 事件顯示圈耐久、破圈體力與歸零即溺水提示
 ## S157 GuideView 教學可見性
 
 GuideView 使用登入者角色呼叫 guide/access.ts 和 searchArticles。分類、目錄、更多教學只來自可閱讀文章；未授權文章直連顯示找不到文章，不渲染內文與示範。我的績效教學限可編輯者，管理員評核和專用 Token 教學限 admin。
+
+## S160 好市多搶購與電玩小屋 PS6 電視畫面
+
+CityView 接 `ps6` 與 `loot` 事件，掛載 `CityPs6Modal`（開啟時暫停城市操作、支援 Esc 關閉與一鍵前往好市多 `scene.goToCostco()`），並透過 `scene.costcoPromptLabel()` 顯示好市多棧板剩餘庫存、從搶購民眾手中搶奪、收銀台結帳及電玩小屋沙發互動提示。

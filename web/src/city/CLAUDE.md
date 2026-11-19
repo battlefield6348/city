@@ -205,7 +205,7 @@
 
 ## S122 傳聞板與手機本輪整理
 
-- `CityGossip` 為山頂紙條面板，取消 no_names 確認勾選，僅山頂可發文；載入最新頁會 emit read(id)。`CityGossipReader` 為手機唯讀文章列表，沒有 POST 或輸入區，使用 --iini-* 變數跟隨手機深淺主題。
+- `CityGossip` 為山頂紙條面板，取消 no_names 確認勾選，僅山頂可發文；載入最新頁會 emit read(id)。`CityGossipReader` 為手機唯讀文章列表，沒有 POST 或輸入區，使用 --iini-\* 變數跟隨手機深淺主題。
 - `CityPhone` 每次掛載預設 home，SVG 圖示＋名稱進入任務／Sprint／圖例／八卦板／賽車／我的車，子頁可回首頁；只有提供 slot 才顯示八卦、賽車與我的車（S131 `garage`）。八卦未讀只顯示紅點，不放畫面上方通知。
 - 實體牌 `GOSSIP_BOARDS` 三座相鄰並排；`gossipBoardSpot` 同時提供渲染與互動位置。Park Info Board 縮到 0.8 高，作者 J-Toastie、CC-BY 3.0，署名在模型 License.txt。靠近牌 1 單位且位於平台高度才按 E 開板。
 - `GossipCrowd` 的中心改為牌旁，三個小討論圈避開正前方玩家通道；角色朝向附近群眾，保留吃瓜動作。
@@ -241,7 +241,6 @@
 - 鎖定與追蹤彈（2026-11-12 使用者回報武器都是直線、不好瞄準）：`lockOn.ts`（純函式，`lockOn.test.ts`）`pickTarget` 準心錐形 `LOCK_ANGLE`（約 15°）、`LOCK_RANGE` 內離準心最近的，正在鎖的在 `LOCK_HOLD`（約 25°）內就不放也不換（同日使用者：要準心一直瞄著太嚴苛，大概附近就好；2D 是 `pixel/aim.ts` 的 `lockNear`，游標 `LOCK_NEAR_2D` 內）、`stepLock` 對著同一個滿 `LOCK_SECONDS` 1.5 秒（使用者先說一秒太快改兩秒，之後再改 1.5 秒）才鎖上；距離有上限（使用者：不能無限距離鎖定）：戰鬥機 `LOCK_RANGE` 120、火箭筒照 `WEAPONS.rocket.range` 80，超出鎖不到、鎖著的也掉（`pickTarget`／`lockNear` 的 range）、`steer` 飛彈每秒最多轉 `MISSILE_TURN`、`MISSILE_SPEED` 40 比戰鬥機快、射程 `MISSILE_RANGE`。場景 `updateLock`（每格，`updateEffects` 前）：開戰鬥機（含基地的）地面、天上都鎖（使用者回報被警用直升機追時鎖不到），地面是 `lockTargets(false)`（炸爛的車 `AimTarget.wreck` 不算，使用者回報還鎖得到）＝`aimTargets` 的人車，每個帶 `key`：`p` 別人、`r` 居民群眾、`c` 警察衛兵、`t` 車流、`d` 別人開的車、`k` 警車），有怪獸時戰鬥機優先鎖怪獸（同日使用者要求；`lockTargets(false)` 多 `z連線編號`，瞄身體中段，`updateLock` 先只在怪獸裡挑、挑不到才挑全部，正在鎖別的也換過去；`flyLocked` 對怪獸照 `kaijuDistance` 碰到身體就炸；被鎖的怪獸也看得到警告），拿火箭筒（`canShoot`）只鎖天上（`lockTargets(true)`：軍隊的戰鬥機 `a連線編號:單位編號`、別人平常開走的基地戰鬥機 `b連線編號`〔離地 0.5 以下不算，自己開的不算〕、警用直升機 `h-1`〔自己的〕／`h連線編號`〔別人的〕；編號 `AIR_KEY` 開頭的是天上的，`lockShot` 照它決定 `lockAt` 找哪份）；3D 用畫面中央（戰鬥機）或 `aimRay`（火箭筒），2D 用游標 `targetAt`；鎖定框是 CSS2D `lockMark`（`.city-lock` 在 `CityView.vue` 不加 scoped 的區塊：鎖定中黃虛線從兩倍縮到目標上、鎖上紅框寫「鎖定」）。`armyFire`（戰鬥機）、`shoot('rocket')` 照 `lockShot()` 帶 `lock` 給 `launch`，`flyLocked` 先直直飛 `MISSILE_BOOST`（戰鬥機鎖上時順著機頭含仰角出去；同日使用者：要先從飛機往前飛出再轉彎）再照 `lockAt` 追，瞄目標等一下會到的地方（速度照真實時間量，dt 掉格時會量大），每格 `missileWall` 看這一步有沒有撞到建築、基地實體、`shotProps`（起點在方框裡的不算），撞到就炸在那裡（同日使用者：撞到實體要被擋下），近炸引信 `fuse`：這一步路上（撞牆之前）離目標最近那點在 `MISSILE_HIT` 內就炸在那點（只看終點的話一格飛好幾單位會擦身而過，瀏覽器實測追警用直升機漏掉），落地／飛完也 `explode`；沒鎖上照舊直線。炸到天上的戰鬥機：`explode` 對 `lockTargets(true)` 在範圍內的 `hitJet`（警用直升機 `h` 跳過，照 `explode` 原本擊落直升機那套）——有人開的 `hits` 打給開的人（他的 `takeHit` 在 `armyRide.plane` 時 `crashArmy`：爆炸、送墜毀的 av、陣亡；坦克飛彈車照舊打不動），電腦開的走 `ph` 的 `army`（`police.ts` 的 `HIT_KINDS`）給變身的人，`takePoliceHit` 照 `MISSILE_RANGE` 量距離後打爆（停機位的照 `restock` 補）。被鎖定警告（同日使用者要求，不要聲音）：`lockWire()` 給 CityView 放進狀態 `lw`（`lockOn.ts` 的 `packLockWarn`：[被鎖的連線編號, 1 鎖定中／2 已鎖定／3 飛彈在追]），`lockOwner` 把鎖定目標換成背後的玩家（`p`／`d`／`b` 直接是連線編號、`a` 照軍隊單位的 `driver`，車流居民警察電腦開的是 null 不送）；收的那邊 `parseLockWarn`，見 `views/CLAUDE.md`。shortcut：鎖定照遊戲時間算（swiftshader 每秒 2～3 格時實際要等好幾秒）；高架橋面只照 `groundAt` 擋；別人看到的是開火時的直線（`sh` 沒帶鎖定）
 - 城外地標給怪獸拆（2026-11-12 使用者要求「外部神社那些景點也要能被怪獸攻擊並破壞」）：`landmarks`（key → 群組、中心、半徑、外框、高）在 `placeSuburbs` 登記五座聖地（`site:種類`，群組是 `site`）與基地的瞭望塔、建築（`base:i`，`drawBase` 回傳各自的群組）；`collapse` 遇到地標只揚灰不砸人，`updateCollapses` 用同一個 `collapseShape` 把整組的 `matrix` 壓扁（`landmarkBase` 記原本的、`matrixAutoUpdate` 關掉，長回來放回）；`trample` 身體碰到、`breathe` 光束 `rayBox` 穿過外框就倒；同步走原本的 `cl`，`CityView` 用 `hasLandmark` 認。shortcut：倒了照樣擋人擋車、瞭望塔上的衛兵不會跟著掉下來、溫泉八卦山纜車市政大樓還拆不倒
 - 怪獸打壞橫貫線、匝道（S128 使用者回報打不壞）：帶狀路面是雙面、照取樣點拼的，三角形繞的方向看路線走向，法線可能朝下，`scarFace` 原本只認朝上的面整條略過；雙面材質朝下就翻過來再判斷
-
 
 ## S129 召喚電腦控制的怪獸（設計見 `docs/designs/2026-11-11-city-kaiju.md`「S129」）
 
@@ -376,6 +375,7 @@
 - 時速表：`speedometer()` 多算 `armyRide.drive`
 - CityView：輪盤 `.wheel`（同武器選盤樣式）、`summon` 多 `ride`／`busy`／`none` 的訊息；手機「我的車」照舊是中間放開叫的那台
 - shortcut：叫來的直升機、飛機直接坐上去，不能只叫來停著；戰鬥機叫在城裡街上不一定有空間起飛
+
 ## S145 海上怪獸與海軍第一版（2026-11-16）
 
 - `seaEncounter.ts`（純規則：怪獸生成、觸手／本體血量、海軍數量 `navyFor(星數)`、封包驗證 `SeaPacket`）、`seaLife.ts`（場景層：載模型、畫、碰撞、射線）。**車流主機算所有海怪與海軍**，其他分頁只送召喚與命中請求、畫主機的快照；封包走 `myState().sm`，CityView 收到後 `setPeerSea`
@@ -464,3 +464,8 @@
 - 場景：`placeStrollers`（`resKit`、車道都有才放，跟 `placeNpcs` 同兩處呼叫；`dropSuburbs`、`dispose` 收）、`updateStrollers`（每格，`updateResidents` 後：排程照 `Date.now`、`bumpStrollers` 自己與別人開的車 `runOver(…, soft)` 推開、`resLook` 過期、驚嘆號）；`ringBell(id, from)`（自己 −1 在 H、別人在 `setPeer` 看 `lt` 從無到有）：每下 `dodge`，連按 `startle` 加 `REACT_RANGE` 內居民記 `resLook`（`drawResidents` 在 mixer 後把 `head` 骨頭轉向他，最多 `HEAD_TURN`）並冒驚嘆號；人力車按鈴 `lt` 只亮 `BELL_FLASH`
 - 撞倒（使用者決定：跌倒再起來、不會死、撞的人加通緝）：`pedalCrash` 照 `runOver` 的 `toward` > `PEDAL_FALL`（約時速 11）分出撞到的散步者（`knock`）、居民（`resStun`：記倒下的位置與朝向，`drawResidents` 躺著時固定在那一點、播 `death` `STUN_SECONDS` 再淡回並走回主機的位置；審查抓到原本躺著照主機的位置滑）、其他玩家與警察，有撞到就 `crime('resident')`、騎士摔車；被撞的玩家在 `checkRunOver`（soft 且夠快）`tumble` 帶 `until` 躺到時間到（`walk()` 的滾地速度 0 時不除以 0）
 - shortcut：散步的人、居民跌倒只有撞的人看得到；散步的人不擋路；2D 沒畫
+## S160 好市多賣場搶購與市區電玩小屋（PS5／PS6 與《GTA 6》）
+
+- `costco.ts`（純函式，`costco.test.ts`）：`costcoAt(Q, s0)` 在郊區外環旁（媽祖廟另一側與賽道對稱位置）建立好市多園區（前方停車場 `lot`、挑高賣場 `inner`、外牆 `walls`、工業貨架 `racks`、中央 `ps5` 與 `gta6` 搶購棧板、收銀結帳台 `checkout`、熟食部 `foodSpot`）；`createCostcoState`／`stepCostco` 模擬棧板限量庫存補貨與 3 位搶購民眾 NPC（衝向棧板搶貨、抱去結帳、被搶後驚呼離開）；`costcoPromptAt`／`interactCostco` 支援棧板搶購、追上 NPC 按 E 直接搶走手上的商品、收銀結帳與吃熱狗補血；`checkZeroDollarExit` 偵測未結帳抱著商品衝出賣場大門（零元購），觸發防盜門紅藍閃光警報與 3 星警察通緝；`homeAt(districts)` 在市中心市政廣場東側前緣空地建立不佔用工單建築的「電玩小屋」，屋內沙發旁 `nearHomeConsole` 按 E 開啟電視。
+- `costcoModel.ts`：`makeCostcoView`、`makeHomeView`、`makeLootBox` 建構 3D 賣場、好市多紅藍招牌、工業貨架、限量棧板、防盜門警示燈、玩家與 NPC 手抱戰利品盒，以及市區電玩小屋的沙發、85 吋大電視與 PS5/PS6 主機。
+- `CityPs6Modal.vue`：電玩小屋按 E 打開的 PS6 / PS5 電視介面，顯示好市多戰利品取得狀態（已結帳／零元購），未集齊時提供任務引導與一鍵傳送至好市多門口（`goToCostco`）或預覽按鈕，集齊後以 Canvas 動態渲染《Grand Theft Auto VI：Vice & IINI City》三種視覺模式（罪惡城市日落巡航、邁阿密霓虹午夜、六星警匪追逐）。

@@ -7,7 +7,7 @@ import StatusTag from '@/issues/StatusTag.vue';
 import CityLegend from './CityLegend.vue';
 import type { CityScene } from './CityScene';
 import { ROAD, type CityLayout } from './layout';
-import { MAP_OUTSIDE, PEER, TASK, outerBase, paintBase, peerDot, pulseRing, selfIcon, taskFrame, type MapBase } from './mapDraw';
+import { MAP_OUTSIDE, PEER, TASK, outerBase, paintBase, peerDot, placePin, pulseRing, selfIcon, taskFrame, type MapBase } from './mapDraw';
 import { buildingAt, fitView, fromMap, toMap } from './minimap';
 
 const props = defineProps<{
@@ -50,7 +50,30 @@ function onClick(e: MouseEvent) {
   const rect = canvas.value!.getBoundingClientRect();
   const x = e.clientX - rect.left;
   const y = e.clientY - rect.top;
-  const p = fromMap({ x: x - size.value.w / 2, y: y - size.value.h / 2 }, view.value);
+  const mx = x - size.value.w / 2;
+  const my = y - size.value.h / 2;
+  const spots = props.scene?.specialSpots();
+  if (spots?.home) {
+    const hm = toMap(spots.home, view.value);
+    if (Math.hypot(mx - hm.x, my - (hm.y - 12)) < 36) {
+      props.scene?.goToHome();
+      emit('close');
+      return;
+    }
+  }
+  if (spots?.costco) {
+    const cm = toMap(spots.costco, view.value);
+    const maxW = size.value.w / 2 - 48;
+    const maxH = size.value.h / 2 - 28;
+    const cx = Math.max(-maxW, Math.min(maxW, cm.x));
+    const cy = Math.max(-maxH, Math.min(maxH, cm.y));
+    if (Math.hypot(mx - cx, my - (cy - 12)) < 36) {
+      props.scene?.goToCostco();
+      emit('close');
+      return;
+    }
+  }
+  const p = fromMap({ x: mx, y: my }, view.value);
   // 篩選掉的建築跟 3D 一樣點不到
   const b = buildingAt(p, props.layout.buildings.filter((bd) => !props.dimmed.has(bd.key)));
   picked.value = b ? { key: b.key, x, y } : null;
@@ -87,6 +110,20 @@ function frame(now: number) {
   for (const p of props.scene?.peerDots() ?? []) {
     const m = toMap(p, v);
     peerDot(ctx, m.x, m.y);
+  }
+  // 地圖上的住家用一般住宅色；好市多維持賣場標記
+  const spots = props.scene?.specialSpots();
+  if (spots?.home) {
+    const hm = toMap(spots.home, v);
+    placePin(ctx, hm.x, hm.y, '住家', '#d6c3a1', '#78716c', '#1c1917');
+  }
+  if (spots?.costco) {
+    const cm = toMap(spots.costco, v);
+    const maxW = w / 2 - 48;
+    const maxH = h / 2 - 28;
+    const cx = Math.max(-maxW, Math.min(maxW, cm.x));
+    const cy = Math.max(-maxH, Math.min(maxH, cm.y));
+    placePin(ctx, cx, cy, '🛒 好市多', '#14532d', '#4ade80', '#ecfdf5');
   }
   const me = props.scene?.mapView();
   if (me) {
@@ -137,8 +174,19 @@ onBeforeUnmount(() => {
         <n-button text size="small" @click="emit('close')">關閉（M）</n-button>
       </div>
       <div class="map-note">點建築可以開單、前往</div>
+      <div class="legend-title">特色地點（點擊直接前往）</div>
+      <div class="map-quick-spots">
+        <n-button size="small" type="primary" secondary block data-testid="map-go-home" @click="props.scene?.goToHome(); emit('close')">
+          前往住家（城市邊陲）
+        </n-button>
+        <n-button size="small" type="primary" secondary block data-testid="map-go-costco" @click="props.scene?.goToCostco(); emit('close')">
+          🛒 前往郊區好市多（Costco）
+        </n-button>
+      </div>
       <div class="legend-title">記號</div>
       <div class="legend-row"><span class="mark mark--me" />你</div>
+      <div class="legend-row"><span class="mark mark--home" />住家（東南邊陲路邊）</div>
+      <div class="legend-row"><span class="mark mark--costco" />🛒 好市多（外環道路旁）</div>
       <div class="legend-row"><span class="mark mark--task" />我的任務（標記的會閃）</div>
       <div class="legend-row"><span class="mark mark--peer" />在線的人</div>
       <city-legend />
@@ -227,6 +275,28 @@ onBeforeUnmount(() => {
   margin: 0 3px;
   border-radius: 50%;
   background: v-bind(PEER);
+}
+.mark--home {
+  width: 10px;
+  height: 10px;
+  margin: 0 2px;
+  border-radius: 3px;
+  background: #d6c3a1;
+  border: 2px solid #78716c;
+}
+.mark--costco {
+  width: 10px;
+  height: 10px;
+  margin: 0 2px;
+  border-radius: 3px;
+  background: #14532d;
+  border: 2px solid #4ade80;
+}
+.map-quick-spots {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 8px;
 }
 .card {
   position: absolute;

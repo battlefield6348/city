@@ -26,6 +26,44 @@ import { remoteCops } from './pixel/remoteCops';
 import { PixelMountain, mountainMeshes } from './pixel/mountainPixel';
 import { cityHallDoorAt, onCivicPlaza } from './cityHall';
 import { makeCityHall } from './cityHallModel';
+import {
+  CARRY_LOOT_SLOW,
+  COSTCO_WALL_H,
+  checkZeroDollarExit,
+  costcoDeckY,
+  costcoGroundBox,
+  costcoLandingY,
+  costcoPromptAt,
+  costcoRoofBoxes,
+  costcoStepBlocked,
+  createCostcoState,
+  costcoDoorSpot,
+  costcoLiftSpot,
+  homeAt,
+  HOME_STORY,
+  homeBoxes,
+  homeDoorSpot,
+  homeFloorY,
+  homeLevelBoxes,
+  homeStepBlocked,
+  interactCostco,
+  loadOwnedLoot,
+  nearCostcoDoor,
+  nearCostcoLift,
+  nearHomeBed,
+  nearHomeChair,
+  nearHomeConsole,
+  nearHomeDesk,
+  nearHomeDoor,
+  onHome,
+  saveOwnedLoot,
+  stepCostco,
+  type CostcoState,
+  type Home,
+  type LootBag,
+  type OwnedLoot
+} from './costco';
+import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type HomeView } from './costcoModel';
 import { markShrine, shrineMeshes } from './pixel/ShrinePixel';
 import { airportMeshes, markAirport } from './pixel/airportPixel';
 import { markSite, siteMeshes } from './pixel/SitePixel';
@@ -1364,11 +1402,14 @@ export interface CitySceneEvents {
   // 按 C 叫車（S131）：ok 叫到了、wait 冷卻中（還要幾秒）、blocked 這裡不能叫、full 身旁沒有空位
   summon?: (r: 'ok' | 'ride' | 'wait' | 'blocked' | 'full' | 'lost' | 'busy' | 'none', left?: number) => void;
   summonWheel?: (open: boolean, slot: SummonKind | null) => void; // 叫車輪盤（S144）
+  ps6?: () => void; // 打開電玩小屋的 PS6 / PS5《GTA 6》電視畫面（S160）
+  work?: () => void; // 二樓書桌電腦：快逃.jpg
+  loot?: (bag: LootBag, owned: OwnedLoot, notice?: string) => void; // 好市多戰利品狀態變更（S160）
 }
 
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
-export type CarHint = 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | null;
+export type CarHint = 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-chair' | 'costco-door' | 'costco-lift' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall' | 'drown';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -1785,6 +1826,24 @@ export class CityScene {
   private leisure: LeisureLayout | null = null;
   private covered = false;
   private hallObj: THREE.Object3D | null = null; // 市政大樓（S130：俯瞰點它開市政功能選單）
+  private home: Home | null = null; // 市區住家（S160）
+  private homeView: HomeView | null = null;
+  private homeDoorT = 0;
+  private costcoDoorT = 0;
+  private costcoLift: { x: number; z: number; y0: number; y1: number; t0: number; dur: number } | null = null;
+  private homeDoorUntil = 0;
+  private homeTvChannel = -1;
+  private homePs5 = false;
+  private homePcOn = false;
+  private homeUiPaused = false;
+  private costcoDoorUntil = 0;
+  private costcoView: CostcoView | null = null; // 郊區好市多（S160）
+  private costcoState: CostcoState | null = null;
+  private costcoShoppers = new Map<number, { root: THREE.Group; mixer?: THREE.AnimationMixer; idleAct?: THREE.AnimationAction; walkAct?: THREE.AnimationAction; moving?: boolean; ps5: THREE.Object3D; gta6: THREE.Object3D }>();
+  private costcoStaff: { root: THREE.Group; mixer?: THREE.AnimationMixer }[] = [];
+  private lootBag: LootBag = { ps5: false, gta6: false, unpaid: false };
+  private ownedLoot: OwnedLoot = loadOwnedLoot();
+  private playerLootMesh: { group: THREE.Group; ps5: THREE.Object3D; gta6: THREE.Object3D } | null = null;
   private leisureModel: LeisureModel | null = null;
   private gossipCount = 0;
   private gondola: Gondola | null = null;
@@ -2470,6 +2529,7 @@ export class CityScene {
         this.resKit = all.map((g) => ({ scene: g.scene, clips: g.animations, scale: AVATAR_HEIGHT / new THREE.Box3().setFromObject(g.scene).getSize(new THREE.Vector3()).y }));
         this.placeNpcs();
         this.placeStrollers();
+        this.placeCostcoShoppers();
         this.placeLeisurePeople();
       })
       .catch((err) => console.error('居民模型載入失敗，城裡沒有居民', err)));
@@ -3130,6 +3190,22 @@ export class CityScene {
       this.city.add(ground);
     }
     for (const d of layout.districts) this.addDistrict(d);
+    // 城市東南邊陲的住家（S160，不放在市政廣場內，一般住宅，按 E 進門）
+    this.home = homeAt(layout.districts);
+    if (this.home && PLAY) {
+      this.homeView = makeHomeView(this.home);
+      this.homeView.update(this.lootBag, this.ownedLoot);
+      this.city.add(this.homeView.root);
+      const homeSign = document.createElement('div');
+      homeSign.className = 'city-sign';
+      homeSign.textContent = '住家';
+      const homeLabel = new CSS2DObject(homeSign);
+      homeLabel.position.set(this.home.center.x, SIGN_Y, this.home.center.z);
+      this.city.add(homeLabel);
+      this.signs.push(homeLabel);
+    } else {
+      this.homeView = null;
+    }
     this.addStreets(layout);
     if (this.decorKit) this.addTrees(this.decorKit, layout);
     if (this.carKit) this.addCars(this.carKit, layout);
@@ -3166,9 +3242,9 @@ export class CityScene {
       const clear = (p: Point) => highwayHeight(hw, p) === null && !onBlock(p) && sub.roads.every((r) => roadDist(r.pts, p) > r.w / 2 + 0.4);
       this.rail = railFor(hw, clear);
       // 支線高架從上面過：郊區園區（廟、鳥居、樹）、機場建物不能有軌道（S125，使用者回報穿模）
-      const inArea = (p: Point) => sub.plazas.some((z) => {
-        const xs = z.area.map((q) => q.x);
-        const zs = z.area.map((q) => q.z);
+      const inArea = (p: Point) => [...sub.plazas.map((z) => z.area), ...(sub.costco ? [sub.costco.area] : [])].some((poly) => {
+        const xs = poly.map((q) => q.x);
+        const zs = poly.map((q) => q.z);
         return p.x > Math.min(...xs) - 2 && p.x < Math.max(...xs) + 2 && p.z > Math.min(...zs) - 2 && p.z < Math.max(...zs) + 2;
       });
       // 支線的柱子另外避開八卦山的山路、山腳停車場（它們不在 sub.roads 裡；使用者截圖看到柱子立在山路正中間）
@@ -3229,11 +3305,11 @@ export class CityScene {
     }
     // 軍艦會開到外海（S147）：站在甲板上的人跟著出去，走路範圍要包到開船的範圍（海裡照 keepAshore 擋，走不出去）
     if (suburbs.beach && portOf(suburbs)) this.walkArea = boatBounds(this.walkArea, suburbs.beach);
-    this.propBoxes.push(...siteBoxes(suburbs, PLAYER_RADIUS));
+    this.propBoxes.push(...siteBoxes(suburbs, PLAYER_RADIUS), ...homeBoxes(this.home, PLAYER_RADIUS, 'camera'));
     // 景觀咖啡廳（S133）的牆：擋人、擋車（鏡頭見 updateWalkBoxes 的 camBoxes）
     this.propBoxes.push(...grow(leisure.cafe.walls, { x: PLAYER_RADIUS, z: PLAYER_RADIUS }));
     this.driveBoxes.push(...leisure.cafe.walls);
-    this.driveBoxes.push(...siteBoxes(suburbs, 0, 'drive'));
+    this.driveBoxes.push(...siteBoxes(suburbs, 0, 'drive'), ...homeBoxes(this.home, 0, 'drive'));
     this.driveBoxes.push(...deckBoxes(suburbs.bikeway)); // 觀海平台（S158）擋車，人走得上去
     this.parkTrackBikes(suburbs);
     this.placeSuburbs();
@@ -4193,7 +4269,10 @@ export class CityScene {
     this.orbitPose = { position: this.camera.position.clone(), target: this.controls.target.clone() };
     this.controls.enabled = false;
     this.setMode('walk');
-    const eye = new THREE.Vector3(spot.x, this.groundAt(spot, 0) + EYE_HEIGHT, spot.z); // 落在地面那層（S39：點到橫貫線底下的街道不會站到橋面上、城裡又沒有出口）
+    // 點在好市多車頂或車道上就落在那一層。groundAt(spot, 0) 會當成還在一樓，人會穿進賣場。
+    const deck = costcoLandingY(this.suburbs?.costco ?? null, spot);
+    const floor = deck === null ? this.groundAt(spot, 0) : deck;
+    const eye = new THREE.Vector3(spot.x, floor + EYE_HEIGHT, spot.z); // 其他地方落在地面那層（S39：點到橫貫線底下的街道不會站到橋面上）
     // 面向城市中心；落在中心附近就面向北；落在郊區平台上就面向那座聖地（S38，使用者要求）
     const plaza = this.suburbs && plazaAt(this.suburbs, spot);
     const site = plaza ? siteCenter(plaza) : { x: 0, z: 0 };
@@ -4219,7 +4298,8 @@ export class CityScene {
     this.lastWheels = null;
     const pos = this.eye;
     const d = this.driving;
-    const p = landingSpot({ x: pos.x, z: pos.z }, d ? grow(this.driveBoxes, carExtent(d.state.heading)) : this.walkBoxes, this.walkArea);
+    const feet = pos.y - EYE_HEIGHT;
+    const p = landingSpot({ x: pos.x, z: pos.z }, d ? grow(this.driveBoxes, carExtent(d.state.heading)) : this.costcoMoveBoxes(this.walkBoxes, feet, 0), this.walkArea);
     pos.x = p.x;
     pos.z = p.z;
     if (d) d.state = { ...d.state, x: p.x, z: p.z };
@@ -4236,7 +4316,7 @@ export class CityScene {
     this.walkBoxes = [...this.buildingBoxes, ...this.propBoxes, ...parked, ...grow(this.underWalls.surface, r), ...this.baseParkedBoxes(PLAYER_RADIUS)];
     this.walkBoxesUnder = [...this.buildingBoxes, ...this.propBoxes, ...parked, ...grow(this.underWalls.under, r)];
     // 第三人稱鏡頭只被建築和停著的車拉近：路燈桿、樹幹這種細的東西也拉的話，走過去鏡頭會一直撞到背上（審查抓到）
-    this.camBoxes = [...this.buildingBoxes, ...parked, ...(this.suburbs ? siteBoxes(this.suburbs, PLAYER_RADIUS, 'camera') : []), ...this.railways.flatMap(r => r.towers), ...(this.leisure?.cafe.walls ?? [])];
+    this.camBoxes = [...this.buildingBoxes, ...parked, ...(this.suburbs ? siteBoxes(this.suburbs, PLAYER_RADIUS, 'camera') : []), ...homeBoxes(this.home, PLAYER_RADIUS, 'camera'), ...this.railways.flatMap(r => r.towers), ...(this.leisure?.cafe.walls ?? [])];
   }
 
   // F：開車時下車；走路時上最近的那台車（開著的、停著的都行），那台車離開車流
@@ -4329,7 +4409,7 @@ export class CityScene {
       const cleaning = this.cleanHint();
       const rw = this.railWalk;
       const t = rw?.kind === 'train' ? trainsAt(this.activeRail!, this.railClock())[rw.k] : null;
-      hint = this.seaPilot ? 'sea-monster' : this.atHelm ? 'warship-steer' : this.aaGun ? 'aa-gun' : this.seaCombat?.active ? 'gunnery' : !this.warship && this.seaCombat?.near(this.eye, this.feet()) ? 'cannon' : this.interior ? this.roomHint() : this.atDoor('helm') ? 'warship-helm' : this.atDoor('turret') ? 'warship-load' : this.atDoor('aa') ? 'warship-aa' : this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.boating ? 'boating' : this.nearBoat() ? 'boat' : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.nearCityHall() ? 'civic' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? (this.loungerHere()!.kind === 'lie' ? 'lounge' : 'cafe-seat') : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
+      hint = this.seaPilot ? 'sea-monster' : this.atHelm ? 'warship-steer' : this.aaGun ? 'aa-gun' : this.seaCombat?.active ? 'gunnery' : !this.warship && this.seaCombat?.near(this.eye, this.feet()) ? 'cannon' : this.interior ? this.roomHint() : this.atDoor('helm') ? 'warship-helm' : this.atDoor('turret') ? 'warship-load' : this.atDoor('aa') ? 'warship-aa' : this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.boating ? 'boating' : this.nearBoat() ? 'boat' : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : this.costcoOrHomeHint() ?? (this.nearCityHall() ? 'civic' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? (this.loungerHere()!.kind === 'lie' ? 'lounge' : 'cafe-seat') : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? 'drive' : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
     }
     if (hint === this.carHint) return;
     this.carHint = hint;
@@ -4622,10 +4702,12 @@ export class CityScene {
     // 車頭朝 (sin h, cos h)，左邊是 (cos h, −sin h)；在高架上下車的話推回同一層的路面（不然站到橋面外會掉下去），在郊區稜堡就留在稜堡裡
     const out = { x: d.state.x + Math.cos(h) * EXIT_SIDE, z: d.state.z - Math.sin(h) * EXIT_SIDE };
     this.walkUnder = d.under; // 在地下道裡下車就站在下層（2026-11-04 起人走得進去）
-    let p = this.walkArea ? landingSpot(out, d.under ? this.walkBoxesUnder : this.walkBoxes, this.walkArea) : out;
+    const exitBoxes = this.costcoMoveBoxes(d.under ? this.walkBoxesUnder : this.walkBoxes, level, PLAYER_RADIUS);
+    let p = this.walkArea ? landingSpot(out, exitBoxes, this.walkArea) : out;
     if (this.highway) p = this.keep(p, PLAYER_RADIUS, true, level);
     this.eye.x = p.x;
     this.eye.z = p.z;
+    if (costcoDeckY(this.suburbs?.costco ?? null, p, level) !== null) this.eye.y = this.groundAt(p, level) + EYE_HEIGHT;
     this.avatar?.root.rotation.set(0, h, 0);
     this.tumble = null;
     if (bail) this.bail(vel);
@@ -4656,7 +4738,8 @@ export class CityScene {
     // 地下道（S35）：上層擋洞口、下層擋路口下面兩側
     // 在高架、匝道上（腳下是架高的路面，同 keep 的 raised）底下的建築、路燈、橋墩都不擋（邊緣由 keepOnRoad 管；
     // 只看 onDeck 的話匝道爬到 DECK_LEVEL 前會被自己底下的橋墩擋住，2026-11-03 使用者回報交流道上不去）
-    const boxes = this.onDeck(level, before) || (level > RAISED && this.highway && highwayHeight(this.highway, before, level) != null) ? [] : this.unders.length ? [...this.driveBoxes, ...(under ? this.underWalls.under : this.underWalls.surface)] : this.driveBoxes;
+    const rawBoxes = this.onDeck(level, before) || (level > RAISED && this.highway && highwayHeight(this.highway, before, level) != null) ? [] : this.unders.length ? [...this.driveBoxes, ...(under ? this.underWalls.under : this.underWalls.surface)] : this.driveBoxes;
+    const boxes = this.costcoMoveBoxes(rawBoxes, level, 0);
     // 車頭方向的坡度（S125：爬山要變慢、下坡變快），照腳下這層的路面前後各量 GRADE_PROBE
     const fx = Math.sin(before.heading);
     const fz = Math.cos(before.heading);
@@ -8299,12 +8382,14 @@ export class CityScene {
     if (this.leisure && prev && insideBox(this.leisure.mountain, prev) && !insideBox(this.leisure.mountain, p) && (leisureHeight(this.leisure, prev) ?? 0) > 0.5) return { x: prev.x, z: prev.z };
     // 八卦山的草坡也能開（S125 使用者要求開放，原本只走山路）：照郊區草地限速（paved 只認山路、停車場），護欄、樹不擋
     // 山寺的山壁、賽道土堤（S88）從側面上不去：不擋的話一步被墊上去，車被拋飛好幾十秒動不了（2026-11-05 使用者回報）
+    if (s?.costco && prev && costcoStepBlocked(s.costco, p, y)) return { x: prev.x, z: prev.z };
     if (s && prev && tooSteep(s, p, y) && !(walking && this.swimmingAt(prev, y) && inSea(s, p))) return { x: prev.x, z: prev.z };
     // 地面那層不限範圍（2026-11-03 使用者要求：開放、只要不超出地圖最大範圍，走路開車都一樣；範圍由 moveWithin／drive 的 walkArea 夾）。
     // 在高架、匝道上（腳下是架高的路面）照 keepOnRoad，不然會從橋面邊開出去；地面那層只擋上面太低、鑽不過去的匝道
     const hw = this.highway;
     // 剛才在架高的路面上也算（只看新位置的話，從橋面、匝道沒有擋牆的邊開出去那一步腳下已經沒路面，會被放行掉到地面）
     const raised = !!hw && y > RAISED && (highwayHeight(hw, p, y) != null || (!!prev && highwayHeight(hw, prev, y) != null));
+    if (!raised && onHome(this.home, p, m)) return p;
     if (s && !raised && (!(hw && underLowDeck(hw, p, m)) || onSuburb(s, p, m, walking))) return p;
     const base = this.highway
       ? keepOnRoad(this.highway, p, m, y, prev)
@@ -8316,6 +8401,7 @@ export class CityScene {
 
   // 車輪底下的郊外地面：郊區照 groundUnder；八卦山在郊區範圍外（groundUnder 回 null，原本被當成碎石不減速，使用者回報），山路以外都是草地
   private wheelGround(p: Point): keyof typeof GROUND_FX | null {
+    if (costcoDeckY(this.suburbs?.costco ?? null, p, this.feet()) !== null) return null;
     const g = this.suburbs && groundUnder(this.suburbs, p);
     if (g) return g;
     if (!this.leisure || !insideBox(this.leisure.mountain, p) || mountainGround(this.leisure.hill, p) === null) return null;
@@ -8325,6 +8411,7 @@ export class CityScene {
   // 車輪壓在高架、匝道、交流道道路上（柏油，底下的草地不算；2026-11-03 使用者回報高架上被當草地限速）。
   // highwayHeight 在全都比腳高時回最低那層，所以要確定是腳下這層，不然高架底下的草地也被當成柏油
   private paved(p: Point, y: number) {
+    if (costcoDeckY(this.suburbs?.costco ?? null, p, y) !== null) return true;
     if (this.leisure && insideBox(this.leisure.mountain, p) && mountainPaved(this.leisure.hill, p)) return true;
     const h = this.highway && highwayHeight(this.highway, p, y);
     return h != null && h <= y + DECK_LEVEL / 2;
@@ -9305,6 +9392,9 @@ export class CityScene {
     this.pyramid = null;
     this.beachView = null;
     this.portView = null;
+    this.costcoView = null;
+    this.costcoShoppers.clear();
+    this.costcoStaff = [];
     this.fwAt = null;
     if (!this.suburbGroup) return;
     // CSS2D 名牌的 DOM 不會跟著物件拿掉
@@ -9442,6 +9532,13 @@ export class CityScene {
     const baseStart = g.children.length;
     if (s.base) for (const p of drawBase(g, s.base, night)) landmark(p.key, p.obj, 0);
     for (const o of g.children.slice(baseStart)) markScenery(o, 'base');
+    // 好市多大賣場（S160）：倉儲賣場、PS5 與《GTA 6》限量棧板、收銀結帳台與防盜感應門
+    if (s.costco) {
+      this.costcoState ??= createCostcoState(s.costco);
+      this.costcoView = makeCostcoView(s.costco);
+      g.add(this.costcoView.root);
+      landmark('costco', this.costcoView.root, 0);
+    }
     // 軍港（S140）：模型非同步載入，載好要重算一次陰影；探照燈登記進 nightFx
     const port = this.port;
     if (port) this.portView = drawPort(g, port, (fx) => { this.nightFx.push(fx); fx(this.nightShown); }, () => { this.shadowDirty = true; });
@@ -9518,6 +9615,7 @@ export class CityScene {
     this.shadowDirty = true;
     this.placeNpcs();
     this.placeStrollers();
+    this.placeCostcoShoppers();
     // 城市重建可能移動園區；保留打掃進度，但把髒東西重放在新廣場。
     for (const [kind] of this.cleanings) {
       const plaza = s.plazas.find((p) => p.kind === kind);
@@ -9578,6 +9676,449 @@ export class CityScene {
       this.placeNpc(npc);
       this.npcs.set(plaza.kind, npc);
     }
+  }
+
+  /** 在好市多賣場內放置 10 位逛街與排隊結帳民眾 NPC + 5 位站收銀櫃檯的收銀員 NPC + 1 位熟食部店員 NPC（S160，頭上不掛對話框）。 */
+  private placeCostcoShoppers() {
+    const costco = this.suburbs?.costco;
+    if (!this.suburbGroup || !costco || !this.costcoState) return;
+    // 若先前先用簡易方塊建立過、現在 resKit 載好了，就替換成 3D 骨架角色
+    if (this.costcoShoppers.size > 0) {
+      const hasMixer = [...this.costcoShoppers.values()].some((v) => !!v.mixer);
+      if (hasMixer || !this.resKit) return;
+      for (const v of this.costcoShoppers.values()) {
+        this.suburbGroup.remove(v.root);
+      }
+      for (const st of this.costcoStaff) {
+        this.suburbGroup.remove(st.root);
+      }
+      this.costcoShoppers.clear();
+      this.costcoStaff = [];
+    }
+
+    // 1. 當 resKit 角色載入完成後，用會呼吸待機的 3D 骨架角色取代收銀台與熟食部的內建靜態店員（未載入前由 makeCostcoView 的 builtInStaff 顯示）
+    if (this.resKit) {
+      for (const m of this.costcoView?.builtInStaff ?? []) m.visible = false;
+      const staffSpots = [...costco.checkout.cashiers, costco.foodStaff];
+      const staffAvatars = [1, 4, 9, 12, 15, 5];
+      staffSpots.forEach((sp, idx) => {
+        const root = new THREE.Group();
+        root.position.set(sp.x, 0, sp.z);
+        root.rotation.y = sp.heading;
+        const kit = this.resKit![staffAvatars[idx % staffAvatars.length]! % this.resKit!.length]!;
+        const model = cloneSkinned(kit.scene);
+        model.scale.setScalar(kit.scale);
+        root.add(model);
+        const mixer = new THREE.AnimationMixer(model);
+        const idleClip = THREE.AnimationClip.findByName(kit.clips, 'idle') ?? THREE.AnimationClip.findByName(kit.clips, 'walk');
+        if (idleClip) mixer.clipAction(idleClip).play();
+        // 好市多收銀員紅背心與名牌識別（配合人物 0.48 比例）
+        const vest = new THREE.Mesh(
+          new THREE.BoxGeometry(0.18, 0.15, 0.12),
+          new THREE.MeshLambertMaterial({ color: '#e31837' })
+        );
+        vest.position.set(0, 0.25, 0);
+        const badge = new THREE.Mesh(
+          new THREE.BoxGeometry(0.045, 0.028, 0.015),
+          new THREE.MeshBasicMaterial({ color: '#f8fafc' })
+        );
+        badge.position.set(0.045, 0.29, 0.062);
+        root.add(vest, badge);
+        this.suburbGroup!.add(root);
+        this.costcoStaff.push({ root, mixer });
+      });
+    }
+
+    // 2. 放置 10 位逛貨架與排隊結帳的顧客 NPC
+    const avatarIndices = [2, 6, 8, 11, 14, 3, 7, 10, 13, 0];
+    for (const [idx, s] of this.costcoState.shoppers.entries()) {
+      const root = new THREE.Group();
+      root.position.set(s.x, 0, s.z);
+      root.rotation.y = s.heading;
+      let mixer: THREE.AnimationMixer | undefined;
+      let idleAct: THREE.AnimationAction | undefined;
+      let walkAct: THREE.AnimationAction | undefined;
+      if (this.resKit) {
+        const kit = this.resKit[avatarIndices[idx % avatarIndices.length]! % this.resKit.length]!;
+        const model = cloneSkinned(kit.scene);
+        model.scale.setScalar(kit.scale);
+        root.add(model);
+        mixer = new THREE.AnimationMixer(model);
+        const walkClip = THREE.AnimationClip.findByName(kit.clips, 'walk') ?? THREE.AnimationClip.findByName(kit.clips, 'sprint');
+        const idleClip = THREE.AnimationClip.findByName(kit.clips, 'idle') ?? walkClip;
+        walkAct = walkClip ? mixer.clipAction(walkClip) : undefined;
+        idleAct = idleClip ? mixer.clipAction(idleClip) : undefined;
+        walkAct?.play();
+      } else {
+        const body = new THREE.Mesh(
+          new THREE.BoxGeometry(0.2, 0.46, 0.16),
+          new THREE.MeshLambertMaterial({ color: idx % 2 === 0 ? '#2563eb' : '#d97706' })
+        );
+        body.position.y = 0.23;
+        root.add(body);
+      }
+      const ps5 = makeLootBox('ps5');
+      ps5.scale.setScalar(0.8);
+      ps5.position.set(0, 0.26, 0.16);
+      ps5.visible = s.carrying === 'ps5';
+      const gta6 = makeLootBox('gta6');
+      gta6.scale.setScalar(0.8);
+      gta6.position.set(0, 0.26, 0.16);
+      gta6.visible = s.carrying === 'gta6';
+      root.add(ps5, gta6);
+
+      this.suburbGroup.add(root);
+      this.costcoShoppers.set(s.id, { root, mixer, idleAct, walkAct, moving: true, ps5, gta6 });
+    }
+  }
+
+  /** 每格更新好市多棧板庫存、收銀員與顧客 NPC、以及玩家手抱戰利品模型（S160）。 */
+  private updateCostco(dt: number) {
+    const now = performance.now();
+    const ease = (cur: number, until: number) => cur + ((now < until ? 1 : 0) - cur) * Math.min(1, dt * 7);
+    this.homeDoorT = ease(this.homeDoorT, this.homeDoorUntil);
+    this.costcoDoorT = ease(this.costcoDoorT, this.costcoDoorUntil);
+    if (this.paused) this.homeUiPaused = true;
+    else if (this.homeUiPaused) {
+      this.homeUiPaused = false;
+      this.homePcOn = false;
+    }
+    this.homeView?.setDoor(this.homeDoorT);
+    this.homeView?.setTv(this.homeTvChannel, now / 1000, this.homePs5);
+    this.homeView?.setComputer(this.homePcOn);
+    const c = this.suburbs?.costco;
+    const st = this.costcoState;
+    if (c && st) {
+      stepCostco(st, c, dt);
+      this.costcoView?.update(st, now / 1000, this.costcoDoorT);
+      const lift = this.costcoLift;
+      const liftY = lift
+        ? lift.y0 + (lift.y1 - lift.y0) * Math.min(1, (now - lift.t0) / lift.dur)
+        : this.feet() > COSTCO_WALL_H - 0.8 ? COSTCO_WALL_H : 0;
+      this.costcoView?.setLift(liftY);
+      for (const staff of this.costcoStaff) {
+        staff.mixer?.update(this.animDt(staff, staff.root.position, dt));
+      }
+      for (const s of st.shoppers) {
+        const view = this.costcoShoppers.get(s.id);
+        if (!view) continue;
+        const moved = Math.hypot(s.x - view.root.position.x, s.z - view.root.position.z) > 0.002;
+        view.root.position.set(s.x, 0, s.z);
+        view.root.rotation.y = s.heading;
+        view.ps5.visible = s.carrying === 'ps5';
+        view.gta6.visible = s.carrying === 'gta6';
+        if (view.idleAct && view.walkAct && moved !== view.moving) {
+          view.moving = moved;
+          if (moved) {
+            view.idleAct.stop();
+            view.walkAct.reset().play();
+          } else {
+            view.walkAct.stop();
+            view.idleAct.reset().play();
+          }
+        }
+        view.mixer?.update(dt);
+      }
+    }
+    this.updatePlayerLootMesh();
+  }
+
+  private updatePlayerLootMesh() {
+    const show = this.mode === 'walk' && !this.driving && !this.inVehicle && this.dead === null && this.lootBag.unpaid;
+    if (!show) {
+      if (this.playerLootMesh) this.playerLootMesh.group.visible = false;
+      return;
+    }
+    if (!this.playerLootMesh) {
+      const group = new THREE.Group();
+      const ps5 = makeLootBox('ps5');
+      ps5.scale.setScalar(0.75);
+      const gta6 = makeLootBox('gta6');
+      gta6.scale.setScalar(0.75);
+      gta6.position.set(0.18, 0.04, 0.04);
+      group.add(ps5, gta6);
+      this.scene.add(group);
+      this.playerLootMesh = { group, ps5, gta6 };
+    }
+    const m = this.playerLootMesh;
+    m.group.visible = true;
+    m.ps5.visible = this.lootBag.ps5;
+    m.gta6.visible = this.lootBag.gta6;
+    const look = this.camera.getWorldDirection(new THREE.Vector3());
+    const h = this.avatar?.root.rotation.y ?? Math.atan2(look.x, look.z);
+    m.group.position.set(this.eye.x + Math.sin(h) * 0.24, this.eye.y - 0.16, this.eye.z + Math.cos(h) * 0.24);
+    m.group.rotation.set(0, h, 0);
+  }
+
+  private checkZeroDollarWalk(prev: Point, curr: Point) {
+    const zero = checkZeroDollarExit(this.suburbs?.costco ?? null, this.costcoState, prev, curr, this.lootBag, this.ownedLoot);
+    if (!zero.triggered) return;
+    this.lootBag = zero.bag;
+    this.ownedLoot = zero.owned;
+    saveOwnedLoot(this.ownedLoot);
+    this.homeView?.update(this.lootBag, this.ownedLoot);
+    this.crime('police');
+    this.crime('police');
+    this.flashWarshipHud(zero.message);
+    this.events.loot?.(this.lootBag, this.ownedLoot, zero.message);
+  }
+
+  private costcoOrHomeHint(): CarHint {
+    if (this.driving || this.inVehicle || this.flight || this.tower || this.dead !== null) return null;
+    const feet = this.feet();
+    if (nearHomeDoor(this.home, this.eye, feet)) return 'home-door';
+    if (nearCostcoLift(this.suburbs?.costco ?? null, this.eye, feet)) return 'costco-lift';
+    if (nearCostcoDoor(this.suburbs?.costco ?? null, this.eye)) return 'costco-door';
+    if (nearHomeBed(this.home, this.eye, feet)) return 'home-bed';
+    if (nearHomeChair(this.home, this.eye, feet)) return 'home-chair';
+    if (nearHomeDesk(this.home, this.eye, feet)) return 'home-desk';
+    if (nearHomeConsole(this.home, this.eye, feet)) return 'home-console';
+    const prompt = costcoPromptAt(this.suburbs?.costco ?? null, this.costcoState, this.lootBag, this.ownedLoot, this.eye);
+    if (!prompt) return null;
+    if (prompt.kind === 'snatch') return 'costco-snatch';
+    if (prompt.kind === 'grab') return prompt.item === 'ps5' ? 'costco-ps5' : 'costco-gta6';
+    if (prompt.kind === 'checkout') return 'costco-checkout';
+    if (prompt.kind === 'hotdog') return 'costco-hotdog';
+    return null;
+  }
+
+  /** 取得好市多／電玩小屋目前的動態互動提示文字（S160）。 */
+  costcoPromptLabel(): string | null {
+    const feet = this.feet();
+    const homeSide = nearHomeDoor(this.home, this.eye, feet);
+    if (homeSide) return homeSide === 'out' ? '住家門口 · 按 E 進門' : '住家門口 · 按 E 出門';
+    const lift = nearCostcoLift(this.suburbs?.costco ?? null, this.eye, feet);
+    if (lift) return lift === 'down' ? '屋頂電梯 · 按 E 搭進賣場' : '賣場電梯 · 按 E 搭回屋頂';
+    const costcoSide = nearCostcoDoor(this.suburbs?.costco ?? null, this.eye);
+    if (costcoSide) return costcoSide === 'out' ? '好市多入口 · 按 E 進門' : '好市多入口 · 按 E 出門';
+    if (nearHomeBed(this.home, this.eye, feet)) {
+      const lying = this.rite?.kind === 'bed' && !riteOver(this.rite, Date.now() / 1000);
+      return lying ? '正躺在床上 · WASD 或 E 起身' : '床 · 按 E 躺下';
+    }
+    if (nearHomeChair(this.home, this.eye, feet)) {
+      const sitting = this.rite?.kind === 'pew' && !riteOver(this.rite, Date.now() / 1000);
+      return sitting ? '正坐在電腦前 · 按 E 打開電腦 · WASD 起身' : '椅子 · 按 E 坐下';
+    }
+    if (nearHomeDesk(this.home, this.eye, feet)) return '書桌 · 按 E 打開電腦';
+    if (nearHomeConsole(this.home, this.eye, feet)) {
+      const sitting = this.rite?.kind === 'pew' && !riteOver(this.rite, Date.now() / 1000);
+      if (sitting) {
+        if (this.homePs5) return 'PS5 · 遊戲畫面 · 按 P 關閉 · 按 I 看電視 · WASD 起身';
+        const now = this.homeTvChannel >= 0 ? homeTvLabel(this.homeTvChannel) : '';
+        return now ? `電視 · ${now} · 按 I 換台 · 按 P 開 PS5 · WASD 起身` : '正坐在沙發上 · 按 I 打開電視 · 按 P 開 PS5 · WASD 起身';
+      }
+      return '沙發 · 按 E 坐下';
+    }
+    const prompt = costcoPromptAt(this.suburbs?.costco ?? null, this.costcoState, this.lootBag, this.ownedLoot, this.eye);
+    return prompt?.label ?? null;
+  }
+
+  /** 關門的住家或好市多：按 E 傳送到門的另一側。離開好市多仍會檢查零元購。 */
+  private passDoor(kind: 'home' | 'costco', side: 'in' | 'out'): boolean {
+    const prev = { x: this.eye.x, z: this.eye.z };
+    const c = this.suburbs?.costco ?? null;
+    const spot = kind === 'home' && this.home ? homeDoorSpot(this.home, side) : c ? costcoDoorSpot(c, side) : null;
+    if (!spot) return false;
+    const look = kind === 'home'
+      ? { x: spot.x, z: spot.z + (side === 'in' ? 1 : -1) }
+      : { x: spot.x + (side === 'in' ? c!.out.x : -c!.out.x), z: spot.z + (side === 'in' ? c!.out.z : -c!.out.z) };
+    this.eye.x = spot.x;
+    this.eye.z = spot.z;
+    this.camera.lookAt(look.x, this.eye.y, look.z);
+    if (this.avatar) this.avatar.root.rotation.y = Math.atan2(look.x - spot.x, look.z - spot.z);
+    if (kind === 'home') this.homeDoorUntil = performance.now() + 1100;
+    else this.costcoDoorUntil = performance.now() + 1100;
+    this.checkZeroDollarWalk(prev, spot);
+    return true;
+  }
+
+  /** 坐在自家沙發上才操作客廳電視。要在按鍵當下叫 setTv，影片的 play() 才算使用者操作。 */
+  private atHomeSofa(): boolean {
+    if (!this.home || !nearHomeConsole(this.home, this.eye, this.feet())) return false;
+    return this.rite?.kind === 'pew' && !riteOver(this.rite, Date.now() / 1000);
+  }
+
+  private showHomeScreen() {
+    this.homeView?.setTv(this.homeTvChannel, performance.now() / 1000, this.homePs5);
+  }
+
+  /** 坐在自家沙發上按 I：電視直接開在客廳螢幕上，再按換台，換完關掉。正在看 PS5 時先回到電視。 */
+  private cycleHomeTv(): boolean {
+    if (!this.atHomeSofa()) return false;
+    if (this.homePs5) {
+      this.homePs5 = false;
+      if (this.homeTvChannel < 0) this.homeTvChannel = 0;
+    } else {
+      this.homeTvChannel = this.homeTvChannel < 0 ? 0 : this.homeTvChannel + 1;
+      if (this.homeTvChannel >= HOME_TV_COUNT) this.homeTvChannel = -1;
+    }
+    this.showHomeScreen();
+    return true;
+  }
+
+  /** 坐在自家沙發上按 P：打開 PS5，電視改顯示靜態遊戲畫面。再按一次關掉。 */
+  private toggleHomePs5(): boolean {
+    if (!this.atHomeSofa()) return false;
+    this.homePs5 = !this.homePs5;
+    this.showHomeScreen();
+    return true;
+  }
+
+  /** 二樓床上按 E：平躺；已經躺著就起身。 */
+  private lieOnBed(): boolean {
+    if (!this.home) return false;
+    if (this.rite?.kind === 'bed' && !riteOver(this.rite, Date.now() / 1000)) {
+      this.stopRite();
+      return true;
+    }
+    this.stopAiming();
+    this.keys.clear();
+    this.eye.x = this.home.bedSpot.x;
+    this.eye.z = this.home.bedSpot.z;
+    this.eye.y = HOME_STORY + EYE_HEIGHT;
+    this.jumpY = this.jumpV = 0;
+    this.faceRite(this.home.bedHeading);
+    this.thirdPerson = true;
+    this.beginRite({ kind: 'bed', at: Date.now() / 1000, seed: newSeed(), n: 1, plant: false });
+    return true;
+  }
+
+  /** 二樓椅子按 E：坐下；已經坐著就打開電腦。 */
+  private sitOnChair(): boolean {
+    if (!this.home) return false;
+    const sitting = this.rite?.kind === 'pew' && !riteOver(this.rite, Date.now() / 1000);
+    if (sitting) return this.openHomeComputer();
+    this.stopAiming();
+    this.keys.clear();
+    this.eye.x = this.home.chairSpot.x;
+    this.eye.z = this.home.chairSpot.z;
+    this.eye.y = HOME_STORY + EYE_HEIGHT;
+    this.jumpY = this.jumpV = 0;
+    this.faceRite(this.home.chairHeading);
+    this.thirdPerson = true;
+    this.beginRite({ kind: 'pew', at: Date.now() / 1000, seed: newSeed(), n: 1, plant: false });
+    return true;
+  }
+
+  /** 二樓書桌按 E：打開電腦，畫面是快逃.jpg。 */
+  private openHomeComputer(): boolean {
+    this.look.unlock();
+    this.homePcOn = true;
+    this.events.work?.();
+    return true;
+  }
+
+  /** 好市多電梯：人站進廂裡，約 1.6 秒升到屋頂或降到賣場。 */
+  private rideCostcoLift(dir: 'up' | 'down'): boolean {
+    const c = this.suburbs?.costco;
+    if (!c || this.costcoLift) return false;
+    const spot = costcoLiftSpot(c);
+    const y0 = dir === 'down' ? COSTCO_WALL_H : 0;
+    const y1 = dir === 'down' ? 0 : COSTCO_WALL_H;
+    this.jumpY = 0;
+    this.jumpV = 0;
+    this.eye.x = spot.x;
+    this.eye.z = spot.z;
+    this.eye.y = y0 + EYE_HEIGHT;
+    this.costcoLift = { x: spot.x, z: spot.z, y0, y1, t0: performance.now(), dur: 1600 };
+    return true;
+  }
+
+  private interactCostcoOrHome(): boolean {
+    if (this.paused || this.driving || this.inVehicle || this.flight || this.tower || this.dead !== null) return false;
+    const feet = this.feet();
+    const homeSide = nearHomeDoor(this.home, this.eye, feet);
+    if (homeSide) return this.passDoor('home', homeSide === 'out' ? 'in' : 'out');
+    const lift = nearCostcoLift(this.suburbs?.costco ?? null, this.eye, feet);
+    if (lift) return this.rideCostcoLift(lift === 'down' ? 'down' : 'up');
+    const costcoSide = nearCostcoDoor(this.suburbs?.costco ?? null, this.eye);
+    if (costcoSide) return this.passDoor('costco', costcoSide === 'out' ? 'in' : 'out');
+    if (nearHomeBed(this.home, this.eye, feet)) return this.lieOnBed();
+    if (nearHomeChair(this.home, this.eye, feet)) return this.sitOnChair();
+    if (nearHomeDesk(this.home, this.eye, feet)) return this.openHomeComputer();
+    if (nearHomeConsole(this.home, this.eye, feet) && this.home) {
+      const sitting = this.rite?.kind === 'pew' && !riteOver(this.rite, Date.now() / 1000);
+      if (sitting) return false;
+      if (this.lootBag.ps5 || this.lootBag.gta6) {
+        this.ownedLoot = {
+          ps5: this.ownedLoot.ps5 || this.lootBag.ps5,
+          gta6: this.ownedLoot.gta6 || this.lootBag.gta6,
+          method: this.ownedLoot.method ?? 'zero-dollar'
+        };
+        this.lootBag = { ps5: false, gta6: false, unpaid: false };
+        saveOwnedLoot(this.ownedLoot);
+        this.homeView?.update(this.lootBag, this.ownedLoot);
+        this.events.loot?.(this.lootBag, this.ownedLoot);
+      }
+      this.stopAiming();
+      this.keys.clear();
+      // 真正坐到客廳紅沙發上（面向南牆 85 吋大電視，切第三人稱看得到自己坐在沙發上；WASD 或空白鍵可隨時起身）
+      this.eye.x = this.home.sofaSpot.x;
+      this.eye.z = this.home.sofaSpot.z;
+      this.faceRite(this.home.sofaHeading);
+      this.thirdPerson = true;
+      this.beginRite({ kind: 'pew', at: Date.now() / 1000, seed: newSeed(), n: 1, plant: false });
+      this.look.unlock();
+      return true;
+    }
+    const c = this.suburbs?.costco;
+    const st = this.costcoState;
+    if (!c || !st) return false;
+    const res = interactCostco(c, st, this.lootBag, this.ownedLoot, this.eye);
+    if (!res.handled) return false;
+    this.lootBag = res.bag;
+    this.ownedLoot = res.owned;
+    saveOwnedLoot(this.ownedLoot);
+    this.homeView?.update(this.lootBag, this.ownedLoot);
+    if (res.heal) {
+      this.hp = MAX_HP;
+      this.events.hp(this.hp, false);
+    }
+    this.flashWarshipHud(res.message);
+    this.events.loot?.(this.lootBag, this.ownedLoot, res.message);
+    return true;
+  }
+
+  getLootState(): { bag: LootBag; owned: OwnedLoot } {
+    return { bag: { ...this.lootBag }, owned: { ...this.ownedLoot } };
+  }
+
+  /** 直接傳送到郊區好市多（Costco）賣場大門口（S160）。 */
+  goToCostco() {
+    const c = this.suburbs?.costco;
+    if (!c) return;
+    if (this.driving) this.getOut(false);
+    const spot = { x: c.door.x - c.out.x * 1.8, z: c.door.z - c.out.z * 1.8 };
+    if (this.mode !== 'walk') {
+      this.enterWalk(spot);
+    } else {
+      this.eye.set(spot.x, EYE_HEIGHT, spot.z);
+      this.camera.position.copy(this.eye);
+      this.camera.lookAt(c.door.x + c.out.x * 4, EYE_HEIGHT, c.door.z + c.out.z * 4);
+    }
+  }
+
+  /** 直接傳送到城市東南邊陲的我的住家（電玩小屋）門口（S160）。 */
+  goToHome() {
+    const h = this.home;
+    if (!h) return;
+    if (this.driving) this.getOut(false);
+    const spot = { x: h.door.x, z: h.door.z - 0.4 };
+    if (this.mode !== 'walk') {
+      this.enterWalk(spot);
+    } else {
+      this.eye.set(spot.x, EYE_HEIGHT, spot.z);
+      this.camera.position.copy(this.eye);
+      this.camera.lookAt(h.center.x, EYE_HEIGHT, h.center.z + 1);
+    }
+  }
+
+  /** 提供全螢幕地圖（M）與小地圖標示「我的住家（電玩小屋）」與「好市多（Costco）」座標（S160）。 */
+  specialSpots(): { home: Point | null; costco: Point | null } {
+    return {
+      home: this.home ? { ...this.home.center } : null,
+      costco: this.suburbs?.costco ? { ...this.suburbs.costco.center } : null
+    };
   }
 
   // 在聖地打掃（S50-7）：每座各自一份。被通緝時進園區照星數開（掃完消通緝），平常也有髒東西（使用者決定，掃完 NPC 開心道謝），
@@ -10020,7 +10561,8 @@ export class CityScene {
     // 聖地停車場平常停 LOT_PARKED 台、隨機車款；汽車賽道入口的停車場（S88）停滿、都是跑車（使用者：各放四台該賽道的車）
     const lots = [
       ...this.suburbs.plazas.map((z) => ({ kind: z.kind as string, slots: z.slots, lot: z.lot, parked: LOT_PARKED, variant: () => Math.floor(Math.random() * (MOTO_VARIANT + 1)) })),
-      ...this.suburbs.tracks.map((t) => ({ kind: 'track-car', slots: t.slots.slice(0, TRACK_CARS), lot: t.lot, parked: TRACK_CARS, variant: () => RACE_CARS[Math.floor(Math.random() * RACE_CARS.length)]! }))
+      ...this.suburbs.tracks.map((t) => ({ kind: 'track-car', slots: t.slots.slice(0, TRACK_CARS), lot: t.lot, parked: TRACK_CARS, variant: () => RACE_CARS[Math.floor(Math.random() * RACE_CARS.length)]! })),
+      ...(this.suburbs.costco ? [{ kind: 'costco', slots: this.suburbs.costco.slots, lot: this.suburbs.costco.lot, parked: LOT_PARKED, variant: () => Math.floor(Math.random() * (MOTO_VARIANT + 1)) }] : [])
     ];
     if (this.leisure) {
       // 山腳、山頂各備 AE86 與 NSR；每格獨立補車，沿用多人主機同步。
@@ -11132,6 +11674,11 @@ export class CityScene {
     // 自動走到點位走得快時用跑的動畫
     const running = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || (this.autoWalk?.speed ?? 0) > WALK_SPEED * 2.5;
     let move: Point | null = null;
+    const riding = this.costcoLift;
+    if (riding) {
+      pos.x = riding.x;
+      pos.z = riding.z;
+    } else {
     if (this.autoWalk && (fw || st) && !this.paused) this.flushWalk(); // 自己按方向鍵就不自動走了（排著的動作就地做）
     if (this.tumble && this.walkArea && !this.paused) {
       // 跳車往前滾（S55）：滾完才能自己走
@@ -11147,12 +11694,12 @@ export class CityScene {
     } else if (this.autoWalk && this.walkArea) move = this.stepAutoWalk(dt);
     else if ((fw || st) && this.walkArea && !this.paused) {
       move = moveDir(look, fw, st);
-      const speed = WALK_SPEED * (running ? RUN_FACTOR : 1) * (this.floatingAt(pos, this.feet()) ? swimSpeed(this.swimState) : 1) * dt;
+      const speed = WALK_SPEED * (running ? RUN_FACTOR : 1) * (this.floatingAt(pos, this.feet()) ? swimSpeed(this.swimState) : 1) * (this.lootBag.unpaid ? CARRY_LOOT_SLOW : 1) * dt;
       // 在高架上（S39）：底下的建築、路燈、車流都不擋，只有同一層停著的車
       const feet = this.feet();
       const tr = this.traffic?.state;
       const deck = this.onDeck(feet, pos);
-      const boxes = !deck ? (this.walkUnder ? this.walkBoxesUnder : this.walkBoxes) : (tr?.cars ?? []).filter((c) => c.free && c !== this.driving?.car && this.sameLevel(this.carLevelOf(c), feet)).map((c) => carBox(carPose(tr!, c), PLAYER_RADIUS));
+      const boxes = this.costcoMoveBoxes(!deck ? [...(this.walkUnder ? this.walkBoxesUnder : this.walkBoxes), ...homeLevelBoxes(this.home, feet, PLAYER_RADIUS)] : (tr?.cars ?? []).filter((c) => c.free && c !== this.driving?.car && this.sameLevel(this.carLevelOf(c), feet)).map((c) => carBox(carPose(tr!, c), PLAYER_RADIUS)), feet, PLAYER_RADIUS);
       let p = moveWithin({ x: pos.x, z: pos.z }, move.x * speed, move.z * speed, boxes, this.warshipArea() ?? this.walkArea);
       // 車流的車擋人（停著的車已經在 walkBoxes 裡）
       if (tr && !deck) p = stopAtCars(pos, p, tr.cars.filter((c) => !c.free && carUnder(tr, c) === this.walkUnder).map((c) => carPose(tr, c)));
@@ -11163,8 +11710,12 @@ export class CityScene {
       p = stopAtPeople(pos, p, host ? [...this.peerPoses('walk', feet), host] : this.peerPoses('walk', feet), 2 * PLAYER_RADIUS);
       // 高架（S35）、郊區平台（S38）：走出能走的地方就推回同一層的路面（郊區公路不能走）
       p = this.keep(p, PLAYER_RADIUS, true, feet, pos);
+      const prevPt = { x: pos.x, z: pos.z };
+      if (homeStepBlocked(this.home, p, feet)) p = prevPt;
       pos.x = p.x;
       pos.z = p.z;
+      this.checkZeroDollarWalk(prevPt, p);
+    }
     }
     if (inTrench(this.unders, pos)) this.walkUnder = true;
     else if (!inUnderNode(this.unders, pos)) this.walkUnder = false;
@@ -11179,6 +11730,12 @@ export class CityScene {
     const floating = this.floatingAt(pos, feet);
     const floor = this.walkGround(pos, feet);
     pos.y = (floating ? floor + EYE_HEIGHT : base + (floor + EYE_HEIGHT - base) * Math.min(1, dt * 12)) + this.jumpY;
+    if (riding) {
+      const k = Math.min(1, (performance.now() - riding.t0) / riding.dur);
+      const ease = k < 0.5 ? 2 * k * k : 1 - ((-2 * k + 2) ** 2) / 2;
+      pos.y = riding.y0 + (riding.y1 - riding.y0) * ease + EYE_HEIGHT;
+      if (k >= 1) this.costcoLift = null;
+    }
     // 狙擊鏡：從眼睛看出去（第三人稱也是）、視角拉窄；聖地面板開著時鏡頭在人物前側方（riteCamera）
     // 臨場模式只在靜下來時用第一人稱（祈禱、打坐、坐長椅、沒在做動作）；擲筊、燒金紙、拜、敲木魚這些看得到動作才有臨場感，
     // 照樣用第三人稱特寫（使用者回報有些動作在臨場模式反而沒有臨場感：第一人稱看不到人物和道具），做完再回第一人稱
@@ -11288,6 +11845,25 @@ export class CityScene {
     if (this.floatingAt(this.eye, this.feet())) applySwimPose(a.root, !!move, this.swimState.drowning > 0, Date.now()/1000);
     setSwimRing(a.root, this.swimmingAt(this.eye, this.feet()) && this.dead === null, this.swimState.ring, this.swimState.breakAge);
     poseRite(a.root, this.rite, Date.now() / 1000, this.riteTap, !!this.campusHere()?.c?.tool);
+    // 坐墊頂在 y = 0.15。胯骨在 root 與 torso 之間，貼到坐墊上緣，不要懸空也不要埋進椅背。
+    if (this.rite?.kind === 'pew' && this.home) {
+      const onSofa = Math.hypot(this.eye.x - this.home.sofaSpot.x, this.eye.z - this.home.sofaSpot.z) < 0.35;
+      const onChair = Math.hypot(this.eye.x - this.home.chairSpot.x, this.eye.z - this.home.chairSpot.z) < 0.35;
+      const bones = (a.root.userData as { rite?: { bones: { root: THREE.Object3D; torso: THREE.Object3D } | null } }).rite?.bones;
+      if (bones && (onSofa || onChair)) {
+        a.root.updateWorldMatrix(true, true);
+        const hip = new THREE.Vector3();
+        const chest = new THREE.Vector3();
+        bones.root.getWorldPosition(hip);
+        bones.torso.getWorldPosition(chest);
+        const seat = hip.y + Math.max(0, chest.y - hip.y) * 0.35;
+        a.root.position.y += (onChair ? HOME_STORY + 0.24 : 0.13) - seat;
+      }
+    }
+    if (this.rite?.kind === 'bed' && this.home && Math.hypot(this.eye.x - this.home.bedSpot.x, this.eye.z - this.home.bedSpot.z) < 0.4) {
+      a.root.position.y = HOME_STORY + 0.22;
+      a.root.rotation.z = 0;
+    }
   }
 
   // 準心（畫面中央）對準的建築：跟俯瞰的 hover 一樣變亮、給浮框，浮框放在準心旁
@@ -11389,8 +11965,19 @@ export class CityScene {
     return this.suburbs ? portOf(this.suburbs) : null;
   }
 
+  /** 開上好市多屋頂後，一樓的牆和貨架讓開，改由女兒牆擋住，車道缺口可以上下。 */
+  private costcoMoveBoxes(boxes: Box[], feet: number, radius: number): Box[] {
+    const c = this.suburbs?.costco;
+    if (!c || feet < COSTCO_WALL_H - 0.8) return boxes;
+    return [...boxes.filter((b) => !costcoGroundBox(c, b)), ...costcoRoofBoxes(c, radius)];
+  }
+
   // y：腳下現在多高（S39 高架下有交流道道路，同一個位置有兩層，取不高過腳下的那層）；沒給是最高那層（從上面掉下來的東西）
   private groundAt(p: Point, y?: number) {
+    const homeY = homeFloorY(this.home, p, y);
+    if (homeY !== null) return homeY;
+    const deck = costcoDeckY(this.suburbs?.costco ?? null, p, y);
+    if (deck !== null) return deck;
     if (y !== undefined && y < ROOM_Y + 20 && roomAt(p)) return ROOM_Y; // 軍艦的房間（地圖底下，S147）
     const ship = shipFloor(this.port, p, y); // 軍艦舷梯、甲板（S140）：腳下夠高才站上去，底下涉水的照水底
     if (ship != null) return ship;
@@ -11704,7 +12291,7 @@ export class CityScene {
       return;
     }
     // 按住不放時系統會連發 keydown：切換類的鍵只認第一下，不然 F 會上車下車一直切
-    if (e.repeat && ['KeyQ', 'KeyV', 'KeyF', 'KeyR'].includes(e.code)) return;
+    if (e.repeat && ['KeyQ', 'KeyV', 'KeyF', 'KeyR', 'KeyI', 'KeyP'].includes(e.code)) return;
     if (e.code === 'KeyQ') this.exitWalk();
     // 死掉期間只能 Q 回俯瞰
     else if (this.dead !== null) return;
@@ -11735,8 +12322,11 @@ export class CityScene {
       }
     }
     // 軍艦砲塔室（S147 第 2 版）：彈藥架 E 取彈；砲尾 E 退彈殼、抱著砲彈按住 E 送彈（放開就重來）
+    else if (e.code === 'KeyI' && this.cycleHomeTv()) e.preventDefault();
+    else if (e.code === 'KeyP' && this.toggleHomePs5()) e.preventDefault();
     else if (e.code === 'KeyE' && this.interior?.room === 'turret' && !this.seaCombat?.active) { e.preventDefault(); if (!e.repeat) this.roomUse(); this.loadKey = true; }
     // 準心對到的建築開單（S35 前是左鍵；開面板要用滑鼠，所以放開游標）
+    else if (e.code === 'KeyE' && !e.repeat && this.interactCostcoOrHome()) e.preventDefault();
     else if (e.code === 'KeyE' && !e.repeat && this.openCivic()) e.preventDefault();
     else if (e.code === 'KeyE' && !e.repeat && this.interactLeisure()) e.preventDefault();
     else if (e.code === 'KeyE' && !e.repeat && this.transferLine()) e.preventDefault();
@@ -14996,11 +15586,19 @@ export class CityScene {
       area: this.walkArea,
       ground: (() => {
         const g = worldGround(s, hw, this.leisure ? [this.leisure.hill.lot] : [], base);
-        return s.base ? { ...g, fills: [...g.fills, { poly: s.base.area, tile: PLATFORM_TILE }] } : g; // 軍事基地的水泥地（2D 另外畫，worldGround 沒有）
+        const extraFills = [
+          ...(s.base ? [{ poly: s.base.area, tile: PLATFORM_TILE }] : []),
+          ...(s.costco ? [{ poly: s.costco.area, tile: PLATFORM_TILE }] : [])
+        ];
+        return extraFills.length ? { ...g, fills: [...g.fills, ...extraFills] } : g; // 軍事基地與好市多的水泥地（2D 另外畫，worldGround 沒有）
       })(),
       ring: hw ? { hx: hw.hx, hz: hw.hz } : null,
       decks,
-      blocks: [...(hw?.airport?.blocks ?? []).map((b) => b.box), ...(s.base?.buildings ?? []).map((b) => b.box)],
+      blocks: [
+        ...(hw?.airport?.blocks ?? []).map((b) => b.box),
+        ...(s.base?.buildings ?? []).map((b) => b.box),
+        ...(s.costco ? [s.costco.inner] : [])
+      ],
       hole: this.cityArea,
     };
     this.mapWorldCache = { of: s, pier: pr, world };
@@ -15682,6 +16280,7 @@ export class CityScene {
     this.updateResidents(world);
     this.updateStrollers(world);
     this.updateNpcs(world);
+    this.updateCostco(world);
     this.updateCleaning(world);
     this.updateLapTimer();
     this.updateGateMark(performance.now());

@@ -4,7 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
 import type { CityScene } from './CityScene';
 import type { CityLayout } from './layout';
-import { MAP_OUTSIDE, TASK, outerBase, paintBase, peerDot, pulseRing, selfIcon, taskFrame, type MapBase } from './mapDraw';
+import { MAP_OUTSIDE, TASK, outerBase, paintBase, peerDot, placePin, pulseRing, selfIcon, taskFrame, type MapBase } from './mapDraw';
 import { MAP_RADIUS_DRIVE, MAP_RADIUS_WALK, toEdge, toMap } from './minimap';
 
 const props = defineProps<{
@@ -76,6 +76,15 @@ function frame(now: number) {
   for (const p of props.scene!.peerDots()) {
     const m = toMap(p, v);
     if (!toEdge(m, R - 3)) peerDot(ctx, m.x, m.y);
+  }
+  const spots = props.scene?.specialSpots();
+  if (spots?.home) {
+    const hm = toMap(spots.home, v);
+    if (!toEdge(hm, R - 10)) placePin(ctx, hm.x, hm.y, '🏠住家', '#14532d', '#4ade80', '#ecfdf5');
+  }
+  if (spots?.costco) {
+    const cm = toMap(spots.costco, v);
+    if (!toEdge(cm, R - 10)) placePin(ctx, cm.x, cm.y, '🛒好市多', '#14532d', '#4ade80', '#ecfdf5');
   }
   if (pulse) pulseRing(ctx, pulse.x, pulse.y, now);
   // 標記的畫在最上面

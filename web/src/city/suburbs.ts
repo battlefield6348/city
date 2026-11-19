@@ -17,6 +17,7 @@ import { SANSA_INTERIOR } from './sansa';
 import { pyramidParts } from './pyramid';
 import { carTrack, TRACK_D, TRACK_W, type Track } from './raceTrack';
 import { BASE_D, BASE_W, baseAt, baseBoxes, onBase, openToSea, type Base } from './base';
+import { COSTCO_D, COSTCO_W, costcoAt, costcoBoxes, onCostco, type Costco } from './costco';
 import { portBoxes, portOf } from './port';
 import { beachBoxes, beachLat, beachProps, beachY, sandOf, SHALLOW_W, SHORE_WIGGLE, shoreOf, type Beach } from './beach';
 import { shrineParts } from './shrine';
@@ -75,6 +76,7 @@ export interface Suburbs {
   airport: Box | null; // 同事的郊區機場（S40）整塊的範圍（含 AIRPORT_CLEAR）：不是草地、公路繞開
   tracks: Track[]; // 賽道（S88）：媽祖廟那一邊、媽祖廟旁
   base: Base | null; // 軍事基地（S128）：機場那一邊、外環外側；沒有機場（小城市）就沒有
+  costco: Costco | null; // 好市多大賣場（S160）：媽祖廟那一邊另一側、外環外側
   beach: Beach | null; // 沙灘與海（S132）：機場順時針那一邊；addBeach 在八卦山算好後才補上
   bikeway: Bikeway | null; // 海邊自行車道（S158）：addBeach 一起算
 }
@@ -374,13 +376,26 @@ export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
     milBase = baseAt(Q, s0);
     roads.push(milBase.road);
   }
-  // 郊區範圍：外環、所有園區、賽道與基地的外框再多 ZONE_MARGIN（整片草地可以開車）
-  const corners = [{ x: ring.minX, z: ring.minZ }, { x: ring.maxX, z: ring.maxZ }, ...plazas.flatMap((z) => z.area), ...tracks.flatMap((t) => t.area), ...(milBase?.area ?? [])];
+  // 好市多大賣場（S160）：媽祖廟那一邊與賽道對稱的另一側（外環旁，留出八卦山聯絡道空間）
+  let costco: Costco | null = null;
+  if (hw?.airport) {
+    const f = frame(OPP[airSide]);
+    const lc = (f.lo + f.hi) / 2 + (CAMPUS_W / 2 + TRACK_GAP + 6 + COSTCO_W / 2);
+    const Q = (u: number, s: number) => f.P(lc + u, f.edge + s);
+    const rect = (s0: number) => boxOf([Q(-COSTCO_W / 2, s0), Q(COSTCO_W / 2, s0 + COSTCO_D)]);
+    const taken = [...plazas.map((z) => skirted(z)), ...tracks.map((t) => boxOf(t.area)), ...(milBase ? [boxOf(milBase.area)] : [])];
+    let s0 = CAMPUS_GAP;
+    while (taken.some((b) => touches(b, rect(s0), TRACK_GAP))) s0 += 2;
+    costco = costcoAt(Q, s0);
+    roads.push(costco.road);
+  }
+  // 郊區範圍：外環、所有園區、賽道、基地與好市多的外框再多 ZONE_MARGIN（整片草地可以開車）
+  const corners = [{ x: ring.minX, z: ring.minZ }, { x: ring.maxX, z: ring.maxZ }, ...plazas.flatMap((z) => z.area), ...tracks.flatMap((t) => t.area), ...(milBase?.area ?? []), ...(costco?.area ?? [])];
   const xs = corners.map((p) => p.x);
   const zs = corners.map((p) => p.z);
   const bounds = { minX: Math.min(...xs) - ZONE_MARGIN, maxX: Math.max(...xs) + ZONE_MARGIN, minZ: Math.min(...zs) - ZONE_MARGIN, maxZ: Math.max(...zs) + ZONE_MARGIN };
   const zone = [{ x: bounds.minX, z: bounds.minZ }, { x: bounds.maxX, z: bounds.minZ }, { x: bounds.maxX, z: bounds.maxZ }, { x: bounds.minX, z: bounds.maxZ }];
-  return { roads, plazas, hill, zone, hw, city, airport, bounds, tracks, base: milBase, beach: null, bikeway: null };
+  return { roads, plazas, hill, zone, hw, city, airport, bounds, tracks, base: milBase, costco, beach: null, bikeway: null };
 }
 
 export const SAND_W = 18; // 沙灘多寬（約 67 公尺）
@@ -401,6 +416,7 @@ export function addBeach(s: Suburbs, avoid: Box[] = []): Beach {
     ...s.plazas.map(skirted),
     ...s.tracks.map((t) => boxOf(t.area)),
     ...(s.base ? [boxOf(s.base.area)] : []),
+    ...(s.costco ? [boxOf(s.costco.area)] : []),
     ...(s.airport ? [s.airport] : []),
     ...avoid
   ];
@@ -605,6 +621,7 @@ export function onSuburb(s: Suburbs, p: Point, m: number, walking: boolean): boo
   if (s.plazas.some((z) => inBox(p, z.box, m) || inArea(z, p, m))) return true;
   if (s.tracks.some((t) => inBox(p, t.lot, m))) return true; // 賽道入口的停車場（S88）可以下車走、換車
   if (onBase(s.base, p, m)) return true; // 軍事基地（S128）：門前廣場與圍牆裡都能走（圍牆、建築由方框擋）
+  if (onCostco(s.costco, p, m)) return true; // 好市多（S160）：停車場與賣場內部都能走
   return !walking && (segmentsAt(s, p).some(([a, b, h]) => nearest(a, b, p).d <= h - m) || grassOk(s, p, m));
 }
 
@@ -622,6 +639,8 @@ export function pushOntoSuburb(s: Suburbs, p: Point, m: number, walking: boolean
   });
   const bb = s.base?.box;
   if (bb) options.push({ x: Math.min(Math.max(p.x, bb.minX + m), bb.maxX - m), z: Math.min(Math.max(p.z, bb.minZ + m), bb.maxZ - m) });
+  const cb = s.costco?.box;
+  if (cb) options.push({ x: Math.min(Math.max(p.x, cb.minX + m), cb.maxX - m), z: Math.min(Math.max(p.z, cb.minZ + m), cb.maxZ - m) });
   if (!walking) {
     // 草地的邊：郊區邊往內
     const e = nearestEdge(s.zone, p);
@@ -712,13 +731,14 @@ export function siteBoxes(s: Suburbs, radius: number, use: 'walk' | 'drive' | 'c
     return [...[...own, ...(SITE_OUTSIDE[z.kind] ?? [])].map((b) => worldBox(z, b, radius)), ...props];
   }).concat(s.tracks.flatMap((t) => t.props.map((b) => ({ minX: b.minX - radius, maxX: b.maxX + radius, minZ: b.minZ - radius, maxZ: b.maxZ + radius })))) // 越野賽道彎道外側的土堤（S88）
     .concat(baseBoxes(s.base, radius, use)) // 軍事基地的圍牆、瞭望塔、建築（S128；開車多擋大門柵欄）
+    .concat(costcoBoxes(s.costco, radius, use)) // 好市多（S160）：走路擋外牆與貨架棧板、鏡頭只擋外牆、開車擋整棟賣場
     .concat(beachBoxes(s.beach, radius, use)) // 沙灘（S132）：救生員塔擋人擋車，躺椅與傘只擋車
     .concat(portBoxes(portOf(s), radius, use)); // 軍港（S140）：圍籬、哨塔、貨櫃擋人擋車，大門只擋車
 }
 
 /** 在公路或草地上（不在平台、也不在城市或高架那段起點）：這裡不能下車。 */
 export function onSuburbRoad(s: Suburbs, p: Point, city: Box): boolean {
-  if (plazaAt(s, p) || inBox(p, city) || s.tracks.some((t) => inBox(p, t.lot)) || onBase(s.base, p)) return false;
+  if (plazaAt(s, p) || inBox(p, city) || s.tracks.some((t) => inBox(p, t.lot)) || onBase(s.base, p) || onCostco(s.costco, p)) return false;
   return inCountry(s, p) || segmentsAt(s, p).some(([a, b, h]) => nearest(a, b, p).d <= h);
 }
 
@@ -756,7 +776,7 @@ export function plantSpots(s: Suburbs, z: Plaza, count: number, gap: number, see
  * 聖地腹地照 SITE_GROUND（平台方框——建築與停車場——與公路不算），郊區裡其他草地是 'field'；都不是回 null。
  */
 export function groundUnder(s: Suburbs, p: Point): Ground | 'field' | null {
-  if (!inCountry(s, p) || onBase(s.base, p) || segmentsAt(s, p).some(([a, b, h]) => nearest(a, b, p).d <= h)) return null; // 基地（S128）是水泥地
+  if (!inCountry(s, p) || onBase(s.base, p) || onCostco(s.costco, p) || segmentsAt(s, p).some(([a, b, h]) => nearest(a, b, p).d <= h)) return null; // 基地（S128）與好市多（S160）是水泥／柏油地
   const z = s.plazas.find((q) => inPolygon(q.area, p));
   if (!z) return onBikeway(s.bikeway, s.beach, p) ? null : onSand(s, p) ? 'sand' : 'field'; // 自行車道（S158）是鋪面
   return inBox(p, z.box) ? null : SITE_GROUND[z.kind];
