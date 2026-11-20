@@ -513,3 +513,9 @@
 - `setHomeTv` 保存共用 `tvState`，屋外不載入；`renderTv` 在 `inHomeNow` 且 3D 時按需建立 iframe。`releaseTv` 先切 about:blank，再移除 iframe、CSS3D DOM 與 Object3D，清本機 loaded/shown，不清共用狀態、不發暫停或關閉。
 - 回屋依 `tvPosition(tvState, Date.now())` 重建，播放中隨時鐘前進、暫停維持 pos。換片、切 2D、關電視、dispose 也會釋放；load callback 檢查目前 iframe 實例，避免舊回呼操作新影片。
 - 多人只同步影片編號與時間，每人自行向 YouTube 下載；隱藏／靜音不能代替卸載。兩分頁生命週期驗證已通過，真實串流效能與雙人遊玩待驗收。YouTube 150 是嵌入受限，不是多人效能故障。
+
+## S174 快逃 Windows 當機電腦
+
+- `CityWorkModal.vue`：以復古 Windows 桌面與 `快逃.jpg` 圖片視窗持續堆疊；150ms 一個、最多 36 個，show=false／unmount 清 timer、重開歸零，document.hidden 不增加。減少動態時固定八個視窗。
+- E／Esc 的 capture listener 忽略 repeat、輸入法組字及組合鍵，preventDefault + stopImmediatePropagation 避免同一個 E 穿透重開。保留離開按鈕；離開電腦仍坐在原座位，WASD 起身。
+- Chromium 九項驗證通過：堆疊、圖片、上限、E、重開、Esc、減少動態、手機版無溢出、離開按鈕。只改城市電腦介面，指南無需更新。
