@@ -13775,6 +13775,13 @@ export class CityScene {
     return new THREE.Vector3(s.x, s.y + 0.3, s.z);
   }
 
+  // 警方戰鬥機的樣子：軍隊戰鬥機、收起落架（一直在天上）
+  private makePoliceJetView() {
+    const v = this.makeArmyView('jet');
+    if (v.gear) v.gear.visible = false;
+    return v;
+  }
+
   private dropPoliceJets() {
     for (const p of this.policeJets) this.dropArmyView(p.view);
     this.policeJets = [];
@@ -13800,9 +13807,7 @@ export class CityScene {
     // 墜毀中的也佔一個名額（墜毀完才開始 JET_RESPAWN 倒數），不然打下一架馬上補
     const falling = this.policeJets.filter((p) => p.jet.wreck !== null).length;
     if (chase && alive.length + falling + this.jetWait.length < JET_COUNT - taken) {
-      const view = this.makeArmyView('jet');
-      if (view.gear) view.gear.visible = false; // 收起落架飛來
-      this.policeJets.push({ jet: spawnJet(this.nextJetId++, me, Math.random() * Math.PI * 2), view, boomed: false });
+      this.policeJets.push({ jet: spawnJet(this.nextJetId++, me, Math.random() * Math.PI * 2), view: this.makePoliceJetView(), boomed: false });
     }
     let seen = false;
     let lock: LockWarn = 0;
@@ -14128,9 +14133,7 @@ export class CityScene {
       for (const j of v.jets) {
         let o = p.jets.get(j.id);
         if (!o) {
-          const made = this.makeArmyView('jet');
-          if (made.gear) made.gear.visible = false;
-          o = made.obj;
+          o = this.makePoliceJetView().obj;
           o.position.set(j.x, j.y, j.z);
           p.jets.set(j.id, o);
         }
