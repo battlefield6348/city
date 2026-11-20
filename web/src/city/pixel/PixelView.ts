@@ -48,7 +48,8 @@ const WORLD_ORDER = -1; // 城外地面在城市地面（0）底下
 export interface PixelChar { id: number | string; x: number; y?: number; z: number; avatar: Avatar | null; char?: number; shade?: boolean; miko?: boolean; npc?: keyof typeof NPC_PALETTES; heading?: number; melon?: boolean; down?: boolean; swimming?: boolean; ringVisible?: boolean; ring?: number; breakAge?: number; struggling?: boolean } // char：直接指定第幾個像素人物（警察）
 
 /** 2D 要畫的一台車（第 2 段）：車流、自己開的、別人開的、警車。heading 同 3D（0 朝 +z）。 */
-export interface PixelCar { id: string; x: number; y?: number; z: number; heading: number; variant: number; kind: 'car' | 'moto' | 'police'; burnt?: boolean; shade?: boolean; occupied?: boolean }
+// rider／passenger：駕駛與後座的角色名稱（`AVATARS`），場景已經在傳；2D 還沒畫出來
+export interface PixelCar { id: string; x: number; y?: number; z: number; heading: number; variant: number; kind: 'car' | 'moto' | 'police'; burnt?: boolean; shade?: boolean; occupied?: boolean; rider?: string; passenger?: string }
 
 // 畫出來的大小（世界單位，寬 × 長）：比 3D 車身（0.6 × 1.2）大一點才看得清楚，一條車道（1.5）還放得下
 // shortcut: 0.75 倍不是整數倍，像素會有一點不均勻；要完全銳利就得畫 12×24 的專用車圖
