@@ -154,6 +154,7 @@ export interface Home {
   renovationBarriers: Box[]; // 暫緩裝潢的二樓房間門口封板
   garage: Box; // 西側車庫，北面敞開可停車
   garageWalls: Box[];
+  garageGate: Box; // 自動門：獨立於固定牆，動畫完全開啟後才解除碰撞
   walls: Box[]; // 牆（北面正門留開口）
   props: Box[]; // 一樓家具
   upper: Box[]; // 二樓家具（只在人站上二樓時才擋路）
@@ -1037,9 +1038,11 @@ export function homeAt(districts: District[]): Home | null {
     C(0.85, 1.45, -2.2, -1.6), // 雙人床
     C(0.62, 0.8, -iz, -iz + 0.17), // 床頭櫃
     C(1.5, 1.68, -iz, -iz + 0.17),
-    C(ix - 0.18, ix, -0.9, -0.5), // 衣櫃
-
-    C(-2.05, -1.75, -2.2, -1.62), // 次臥單人床
+    C(-2.65, -1.85, -2.23, -1.95), // 書房北牆書桌
+    C(-3.11, -2.91, -2.15, -1.0), // 書房西牆書櫃
+    C(-1.0, -0.7, -2.2, -1.9), // 閱讀椅
+    C(-0.4, 0.4, -2.27, -2.1), // 更衣室北牆衣櫃
+    C(-0.43, -0.26, -1.9, -1.02), // 更衣室西牆衣櫃
     C(HOME_MEZZ.x - 0.03, HOME_MEZZ.x + 0.03, HOME_MEZZ.z, iz), // 夾層欄杆（西側那條的東緣）
     C(HOME_MEZZ.x, ix, HOME_MEZZ.z - 0.03, HOME_MEZZ.z + 0.03), // 夾層欄杆（北側那條的南緣）
     { minX: center.x + stair.x1 - 0.02, maxX: center.x + stair.x1 + 0.06, minZ: center.z + stair.z0 + 0.3, maxZ: center.z + stair.z1 }, // 樓梯東側欄杆（北端是樓梯頂、留開口）
@@ -1056,21 +1059,17 @@ export function homeAt(districts: District[]): Home | null {
     { box: C(-2.43, -2.37, -0.53, -0.32), level: 0 },
     { box: C(-0.95, -0.8, -0.38, -0.32), level: 0 },
     { box: C(-0.53, -0.47, -iz, -0.7), level: HOME_STORY },
-    { box: C(0.47, 0.53, -iz, -0.7), level: HOME_STORY },
+    { box: C(0.47, 0.53, -iz, -1.7), level: HOME_STORY },
+    { box: C(0.47, 0.53, -1.15, -0.7), level: HOME_STORY },
     { box: C(-hw + t, -1.35, -0.73, -0.67), level: HOME_STORY }, // 二樓西北房間的南牆一路接到西牆：樓梯上來先到開放的走廊與起居角，不直接進房間（2026-11-20 使用者）
     { box: C(-0.95, -0.5, -0.73, -0.67), level: HOME_STORY },
-    { box: C(-0.5, -0.22, -0.73, -0.67), level: HOME_STORY },
-    { box: C(0.22, 0.5, -0.73, -0.67), level: HOME_STORY },
+    { box: C(-0.5, 0.5, -0.73, -0.67), level: HOME_STORY }, // 更衣室從主臥進，不向走廊開門
     { box: C(0.5, 0.8, -0.73, -0.67), level: HOME_STORY },
     { box: C(1.25, ix, -0.73, -0.67), level: HOME_STORY },
     { box: C(1.97, 2.03, -iz, -1.65), level: HOME_STORY },
     { box: C(1.97, 2.03, -1.2, -0.7), level: HOME_STORY }
   ];
-  const renovationBarriers = [
-    C(-1.35, -0.95, -0.73, -0.67), // 次臥
-    C(-0.22, 0.22, -0.73, -0.67), // 共用浴室
-    C(0.8, 1.25, -0.73, -0.67) // 主臥套房
-  ];
+  const renovationBarriers: Box[] = []; // S172 二樓開放
   const gameSimulator = C(-2.35, -1.75, -0.62, -0.38); // 兩台街機靠南牆、面向房間（2026-11-20 西牆改成遊戲片牆與車庫門）
   props.push(...partitions.filter(p => p.level === 0).map(p => p.box),
     C(-2.45, -1.75, -2.22, -1.72), // 遊戲室電競桌（靠北牆西段）與桌旁主機，椅子與桌前留通道
@@ -1082,12 +1081,10 @@ export function homeAt(districts: District[]): Home | null {
     gameSimulator);
   upper.push(...partitions.filter(p => p.level > 0).map(p => p.box), ...renovationBarriers,
     C(-3.11, -2.78, 1.3, 1.95), // 二樓樓梯口旁起居角的沙發（靠西牆）
-    C(-0.4, -0.18, -2.2, -1.85), // 共用浴室馬桶
-    C(0.08, 0.4, -2.25, -1.9), // 共用浴室淋浴
-    C(-0.4, -0.15, -1.3, -1.08), // 洗手台
-    C(2.2, 2.85, -2.25, -1.9), // 套房浴缸
-    C(2.7, 2.95, -1.4, -1.12), // 套房馬桶
-    C(2.2, 2.45, -1.1, -0.88)); // 套房洗手台
+    C(2.64, 2.96, -2.27, -1.62), // 主浴獨立浴缸，長向沿東牆
+    C(2.1, 2.42, -2.2, -1.88), // 主浴淋浴
+    C(2.74, 3.0, -1.5, -1.2), // 馬桶
+    C(2.15, 2.85, -1.07, -0.84)); // 雙洗手台
   // 車庫往南挪到讓模型自己的側門（模型 z 約 −0.7，縮放後在中心北邊 0.21）對準樓梯底下的車庫門（2026-11-20 使用者指定門開在樓梯下）
   // 車庫貼著西牆（沒有縫，2026-11-20 使用者：車庫像房子的一部分），模型側門（模型 z −2.375 × 縮放 0.3055 ≈ 中心北邊 0.725）對準車庫門
   // 車庫是主屋西翼（2026-11-20 使用者選外觀自蓋）：正面與主屋齊平、車庫門朝北跟大門並排，從樓梯下的門進屋
@@ -1095,7 +1092,8 @@ export function homeAt(districts: District[]): Home | null {
   const garageWalls = [
     C(-hw - 1.96, -hw - 1.9, -hd - t, 0.61), // 西牆
     C(-hw - 1.9, -hw - t, 0.55, 0.61), // 南牆
-    C(-hw - 1.96, -hw - t, -hd - t - 0.06, -hd - t) // 北面（車庫門，關著）
+    C(-hw - 1.96, -hw - 1.72, -hd - t - 0.06, -hd - t), // 北面門柱
+    C(-hw - 0.27, -hw - t, -hd - t - 0.06, -hd - t)
   ];
 
   return {
@@ -1117,6 +1115,7 @@ export function homeAt(districts: District[]): Home | null {
     chairSpot: { x: center.x - 2.2, z: center.z - 1.47 }, // 離桌子中心要超過 nearHomeChair 的半徑，不然站桌前會被當成坐椅子
     chairHeading: Math.PI,
     gameSimulator, partitions, renovationBarriers, garage, garageWalls,
+    garageGate: C(-hw - 1.72, -hw - 0.27, -hd - t - 0.06, -hd - t),
     walls,
     props,
     upper
@@ -1203,7 +1202,7 @@ export function homeBoxes(home: Home | null, radius: number, use: 'walk' | 'driv
     minZ: b.minZ - radius,
     maxZ: b.maxZ + radius
   });
-  if (use === 'drive') return [pad(home.box), ...home.garageWalls.map(pad)];
+  if (use === 'drive') return [pad(home.box), ...home.garageWalls.map(pad), ...home.props.filter(b => b.maxX < home.box.minX).map(pad)];
   if (use === 'camera') return [...home.walls, ...home.garageWalls].map(pad);
   return [...home.walls, ...home.garageWalls, ...home.props].map(pad);
 }

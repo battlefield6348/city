@@ -481,7 +481,7 @@
 - 廚房與餐廳（2026-11-20 使用者選全白＋大理石）：北牆加長流理台、Kenney 水槽、一整排白色上櫃（`upperCabinet`），爐台上方微波爐，檯面咖啡機、烤麵包機；中島鋪一整塊 `marbleTexture` 大理石檯面、兩端瀑布邊、上方三盞球形吊燈，北牆檯面也鋪大理石；高腳椅、餐椅換黑色、餐桌深色（`tint`），餐桌上方圓環吊燈。中島擋路方框加大到含瀑布邊
 - 後院與電競桌（2026-11-20）：泳池東邊木平台三張躺椅 `yardLounger`、遮陽傘 `yardParasol`（`yard`／`garage` 開頭的 `homeItems` 放進一直畫的 `exterior`），躺椅擋路方框在 `costco.ts`；中島與餐桌往東挪、讓出大門進來的動線（`notebookSpot` 跟著餐桌）；遊戲室電競桌轉 π 面向房間、刷黑，桌緣與桌腳加紫藍燈條（`rgbMaterial`，跟遊戲室燈條一起呼吸），電競椅面向桌子
 - 後院互動（2026-11-20 使用者：泳池進得去、跳進去有水花；躺椅能躺、自動戴墨鏡、多人同步；空躺椅偶爾有貓）：`costco.ts` 的 `HOME_DECK_Y` 木平台架高、`HOME_POOL` 泳池池底在地面（`homeYardY` 進 `groundAt`，池邊高度差 0.24 走得上下），`HOME_LOUNGERS`／`nearHomeLounger` 併進 `loungerHere`（躺法沿用沙灘躺椅的 `lie`，多人照 `rt` 同步）；`CityScene.poolSplash` 從水面上方掉進池裡噴一圈水花、池裡走有小水花（`splashFeet` 多了水面高與力道參數）；`riteModel.ts` 的 `poseRite` 在 `lie` 時把墨鏡（`sunglasses.glb`）掛在頭骨上（照頭部網格外框放在眼睛前，別人照同步的 `rt` 也看得到）；`homeCatLounger` 照時間（每 90 秒、四次一次沒貓）挑一張沒人躺的躺椅放貓（`HomeView.setCat`）
-- 客廳電視播 YouTube（2026-11-20 使用者：手機控制投影、真的放 YouTube 直播連結、多人一起看；進到住家的人都能控制）：`homeTv.ts`（純函式，`homeTv.test.ts`）`parseYouTube` 認各種網址、`HomeTvState`（影片、播放中、進度基準、操作時間 t）、`packTv`／`parseTv` 線上格式、`newerTv` 取比較新的；CityView 把狀態放進城市狀態 `tv`（知道的人都帶，晚進來的也收得到），收到比自己新的就 `setHomeTv`；場景用 `CSS3DRenderer` 把 YouTube 嵌入播放器（`enablejsapi`，postMessage 下 seek／play／pause／mute）疊在電視螢幕位置，只有鏡頭在屋裡時畫、出門靜音；`inHomeNow` 決定手機能不能按；手機 `CityTvApp.vue`（`CityPhone` 的 `tv` slot）貼連結、播放、暫停、關掉；一進住家跳「已連上住家 Wi-Fi」提示。shortcut：iframe 不會被 3D 物件擋住、作者禁止嵌入的影片播不了
+- 客廳電視播 YouTube（2026-11-20 使用者：手機控制投影、真的放 YouTube 直播連結、多人一起看；進到住家的人都能控制）：`homeTv.ts`（純函式，`homeTv.test.ts`）`parseYouTube` 認各種網址、`HomeTvState`（影片、播放中、進度基準、操作時間 t）、`packTv`／`parseTv` 線上格式、`newerTv` 取比較新的；CityView 把狀態放進城市狀態 `tv`（知道的人都帶，晚進來的也收得到），收到比自己新的就 `setHomeTv`；場景用 `CSS3DRenderer` 把 YouTube 嵌入播放器（`enablejsapi`，postMessage 下 seek／play／pause／mute）疊在電視螢幕位置，S173 起只有人在屋內且為 3D 才建立 iframe、離開卸載，回屋依共用進度重建；`inHomeNow` 決定手機能不能按；手機 `CityTvApp.vue`（`CityPhone` 的 `tv` slot）貼連結、播放、暫停、關掉；一進住家跳「已連上住家 Wi-Fi」提示。shortcut：iframe 不會被 3D 物件擋住、作者禁止嵌入的影片播不了
 
 ## S162～S163 OFFICE 資訊業紓壓遊樂場：側門、室內、辦公椅（設計見 `docs/designs/2026-11-19-office-venue.md`）
 
@@ -500,3 +500,16 @@
 - `shinigamiModel.ts`：`makeReaper`（方塊拼黑袍骷髏、翅膀、鐮刀，原創）、`poseReaper`（淡入、拍翅、最後往上飛走淡出，`REAPER_SECONDS`）；場景 `reap(id | null)`：別人的出現在他背後、自己的出現在鏡頭前面，`updateReapers` 每格（`updateEffects` 後）、`dispose` 釋放；`dieByDeathNote(by)` 照現在開的載具走各自的陣亡（同 `takeHit` 的分派），走路直接 `die('hit', { by, how: 'deathnote' })`；`kills.ts` 多 `deathnote`「被死神帶走」
 - shortcut：辨識門檻用模擬手寫量的（真人可能要調 `MATCH_LIMIT`）、要一個字母一個字母分開寫（畫面沒提示）；死神只畫在走路模式的 loop 裡（俯瞰的人看不到）
 
+
+## S172 住家二樓與自動車庫門
+
+- 二樓移除 `renovationBarriers`；西北次臥改書房（暖木桌與書櫃、閱讀椅、落地燈），中央原共用浴室改更衣室，封住走廊入口、東牆開 0.55 門洞連主臥；主浴維持東側，獨立浴缸轉沿東牆、淋浴在西北、雙台盆靠南。主臥高窗避開布面床頭板，床鋪 E 躺下沿用原互動。
+- `homeGarage.ts`：感應區照 `Home.garageGate`，自己與其他玩家、停門口的車都算；`stepGarage` 約一秒升降、離開兩秒後才關、有人靠近立即回升。`garageGateBoxes` 門開到 0.98 才放行，走路、駕駛、第三人稱鏡頭共用。`Home.garageWalls` 只留固定牆與門柱；展示車仍是模型且擋人車，不會變成可駕駛車輛。
+- `HomeView.setGarage` 把橫條門片往車庫內轉到天花板下；書房桌另用 `studyDesk`，避免誤接遊戲室 RGB 配件。二樓家具、地板、隔間與大理石建築面沿用既有模型與材質，不新增來源不明的資產。
+- `homeGarage.test.ts` 驗延時關門、中途反向、感應高度與車身範圍；以實際角色半徑走網格確認從樓梯平台到四個房間的連通性。
+
+## S173 客廳播放器資源管理
+
+- `setHomeTv` 保存共用 `tvState`，屋外不載入；`renderTv` 在 `inHomeNow` 且 3D 時按需建立 iframe。`releaseTv` 先切 about:blank，再移除 iframe、CSS3D DOM 與 Object3D，清本機 loaded/shown，不清共用狀態、不發暫停或關閉。
+- 回屋依 `tvPosition(tvState, Date.now())` 重建，播放中隨時鐘前進、暫停維持 pos。換片、切 2D、關電視、dispose 也會釋放；load callback 檢查目前 iframe 實例，避免舊回呼操作新影片。
+- 多人只同步影片編號與時間，每人自行向 YouTube 下載；隱藏／靜音不能代替卸載。兩分頁生命週期驗證已通過，真實串流效能與雙人遊玩待驗收。YouTube 150 是嵌入受限，不是多人效能故障。

@@ -17,6 +17,7 @@ import { drawBikewayPath, drawBikewayProps, fitBench, type BikewayKit } from './
 import { NAVY_DAMAGE, NAVY_HIT, PILOT_SPEED, keepSea, type SeaEvent, type SeaMonsterKind, type SeaPilotPose, type SeaTarget } from './seaEncounter';
 import { SeaCombat } from './seaCombat';
 import { SHELL_BLAST, SHELL_GRAVITY, SHELL_SEA_Y, WARSHIP_SHELL_SPEED as CANNON_SPEED, shellInWater, type ShellArc, type ShellPoint } from './shell';
+import { garageGateBoxes, nearGarageGate, stepGarage, type GarageState } from './homeGarage';
 import { TreeDamage, applyTreeDamage, markTreeInstances } from './treeDamage';
 import { pixelSurfacePoint, rayTerrain } from './pixel/terrainAim';
 import type { PixelScar } from './pixel/scorchPixel';
@@ -1865,6 +1866,7 @@ export class CityScene {
   private hallObj: THREE.Object3D | null = null; // 市政大樓（S130：俯瞰點它開市政功能選單）
   private home: Home | null = null; // 市區住家（S160）
   private homeView: HomeView | null = null;
+  private homeGarage: GarageState = { open: 0, hold: 0 };
   private homeDoorT = 0;
   private costcoDoorT = 0;
   private costcoLift: { x: number; z: number; y0: number; y1: number; t0: number; dur: number } | null = null;
@@ -3252,6 +3254,7 @@ export class CityScene {
     // 城市東南邊陲的住家（S160，不放在市政廣場內，一般住宅，按 E 進門）
     this.home = homeAt(layout.districts);
     if (this.home && PLAY) {
+      this.homeGarage = { open: 0, hold: 0 };
       this.homeView = makeHomeView(this.home);
       this.homeView.update(this.lootBag, this.ownedLoot);
       this.city.add(this.homeView.root);
@@ -10085,6 +10088,15 @@ export class CityScene {
     this.homeView?.setDoor(this.homeDoorT);
     // 住家外觀（Kenney 住宅）：鏡頭在小屋裡畫原本的牆、在外面畫 Kenney 模型（第三人稱鏡頭可能在牆外，照鏡頭判斷）
     if (this.home) {
+      const home = this.home;
+      let occupied = this.mode === 'walk' && this.dead === null && nearGarageGate(home, { x: this.eye.x, z: this.eye.z, y: this.feet(), radius: this.driving ? 0.8 : PLAYER_RADIUS });
+      if (!occupied) for (const p of this.peers.values()) {
+        if ((p.state.mode === 'walk' || p.state.mode === 'drive' || p.state.mode === 'carride') && nearGarageGate(home, { x: p.shown.x, z: p.shown.z, y: p.state.level ?? 0, radius: p.state.mode === 'drive' ? 0.8 : PLAYER_RADIUS })) { occupied = true; break; }
+      }
+      // 停在門洞的車也會擋住感應器，避免人下車後門穿過車身。
+      if (!occupied && this.traffic) occupied = this.traffic.state.cars.some(car => car.free && nearGarageGate(home, { ...car.free, y: this.carLevelOf(car), radius: 0.8 }));
+      this.homeGarage = stepGarage(this.homeGarage, occupied, dt);
+      this.homeView?.setGarage(this.homeGarage.open);
       const c = this.camera.position;
       const b = this.home.box;
       const g = this.home.garage;
@@ -12196,7 +12208,7 @@ export class CityScene {
   }
 
   // —— 客廳電視播 YouTube（2026-11-20 使用者：手機控制、多人一起看）——
-  // YouTube 嵌入播放器疊在電視螢幕上（CSS3DRenderer，iframe 照 3D 位置變形）；只有鏡頭在屋裡時畫、出門就靜音。
+  // YouTube 嵌入播放器疊在電視螢幕上（CSS3DRenderer，iframe 照 3D 位置變形）；只有人在屋內觀看時載入，出門卸載 iframe、回來照共用進度重建。
   // 狀態由 CityView 同步（homeTv.ts），這裡照狀態換片、播放暫停、對進度。shortcut：iframe 不會被 3D 物件擋住（只在屋裡畫）
   private tvLayer: CSS3DRenderer | null = null;
   private tvScene = new THREE.Scene();
@@ -12214,18 +12226,30 @@ export class CityScene {
   setHomeTv(s: HomeTvState) {
     const prev = this.tvState;
     this.tvState = s;
-    if (!s.id) {
-      this.tvObj?.removeFromParent();
-      this.tvObj = null;
-      this.tvFrame = null;
-      this.tvLoaded = null;
-      return;
+    if (!s.id || !this.inHomeNow() || this.pixelOn || s.id !== this.tvLoaded) {
+      this.releaseTv();
+      return; // 在 renderTv 依實際觀看位置建立，屋外只保留同步狀態。
     }
-    if (s.id !== this.tvLoaded || !this.tvFrame) return this.loadTv(s);
+    if (!this.tvFrame) return;
     if (s.playing !== prev.playing || s.base !== prev.base || s.pos !== prev.pos) {
       this.tvCommand('seekTo', [tvPosition(s, Date.now()), true]);
       this.tvCommand(s.playing ? 'playVideo' : 'pauseVideo', []);
     }
+  }
+
+  /** 真正移除 iframe 才會停止網路與解碼；只隱藏／靜音不會釋放播放器。 */
+  private releaseTv() {
+    if (this.tvFrame) {
+      this.tvFrame.src = 'about:blank';
+      this.tvFrame.remove();
+    }
+    this.tvObj?.element.remove();
+    this.tvObj?.removeFromParent();
+    this.tvObj = null;
+    this.tvFrame = null;
+    this.tvLoaded = null;
+    this.tvShown = false;
+    if (this.tvLayer) this.tvLayer.domElement.style.display = 'none';
   }
 
   private tvCommand(func: string, args: unknown[]) {
@@ -12244,7 +12268,7 @@ export class CityScene {
       this.container.insertBefore(el, this.labels.domElement);
       this.tvLayer.setSize(this.container.clientWidth, this.container.clientHeight);
     }
-    this.tvObj?.removeFromParent();
+    this.releaseTv();
     const PX = 960;
     const box = document.createElement('div');
     box.style.width = `${PX}px`;
@@ -12254,9 +12278,11 @@ export class CityScene {
     const frame = document.createElement('iframe');
     const start = Math.floor(tvPosition(s, Date.now()));
     frame.src = `https://www.youtube.com/embed/${s.id}?autoplay=${s.playing ? 1 : 0}&controls=0&rel=0&playsinline=1&enablejsapi=1&start=${start}`;
+    frame.referrerPolicy = 'strict-origin-when-cross-origin';
     frame.allow = 'autoplay; encrypted-media';
     frame.style.cssText = 'width:100%;height:100%;border:0;pointer-events:none';
     frame.addEventListener('load', () => {
+      if (this.tvFrame !== frame) return; // 舊 iframe 的延遲 load 不可操作新播放器
       // 播放器準備好後再對一次進度（載入要時間）；暫停的停在那一秒
       const now = this.tvState;
       this.tvCommand('seekTo', [tvPosition(now, Date.now()), true]);
@@ -12273,18 +12299,23 @@ export class CityScene {
     this.tvObj = obj;
     this.tvFrame = frame;
     this.tvLoaded = s.id;
-    this.tvShown = true;
+    this.tvShown = false;
   }
 
   private renderTv(camera: THREE.Camera) {
-    if (!this.tvLayer || !this.tvObj || !this.home) return;
+    if (!this.home || !this.tvState.id || !this.inHomeNow() || this.pixelOn) {
+      if (this.tvFrame) this.releaseTv();
+      return;
+    }
+    if (!this.tvFrame) this.loadTv(this.tvState);
+    if (!this.tvLayer || !this.tvObj) return;
     const c = camera.position;
     const b = this.home.box;
     const show = this.mode === 'walk' && !this.pixelOn && c.x > b.minX && c.x < b.maxX && c.z > b.minZ && c.z < b.maxZ && c.y < HOME_H;
     if (show !== this.tvShown) {
       this.tvShown = show;
       this.tvLayer.domElement.style.display = show ? '' : 'none';
-      this.tvCommand(show ? 'unMute' : 'mute', []); // 出門聽不到，回來接著聽（影片照樣在播，進度不會亂）
+      this.tvCommand(show ? 'unMute' : 'mute', []); // 第三人稱鏡頭暫時在牆外時隱藏；人離屋由上面卸載
     }
     if (show) this.tvLayer.render(this.tvScene, camera);
   }
@@ -12332,7 +12363,8 @@ export class CityScene {
     if (homeIn) want.y += HOME_THIRD_UP;
     const full = Math.hypot(want.x - eye.x, want.z - eye.z);
     if (full > 1e-6) {
-      const k = clearDistance(eye, want, boxes) / full;
+      const roomWalls = homeIn && this.home ? grow(this.home.partitions.filter(p => p.level === (this.feet() > HOME_STORY * 0.45 ? HOME_STORY : 0)).map(p => p.box), { x: PLAYER_RADIUS, z: PLAYER_RADIUS }) : [];
+      const k = clearDistance(eye, want, [...boxes, ...roomWalls, ...garageGateBoxes(this.home, this.homeGarage.open, PLAYER_RADIUS)]) / full;
       if (k < 1) want.lerpVectors(eye, want, k);
     }
     // 住家裡鏡頭不穿出天花板：夾層底下壓在夾層樓板下、挑高客廳與二樓壓在屋頂下（照鏡頭那一點算，原本照人在哪一層一律壓低，上樓梯時鏡頭卡在夾層底下）
@@ -12487,6 +12519,8 @@ export class CityScene {
 
   /** 開上好市多屋頂後，一樓的牆和貨架讓開，改由女兒牆擋住，車道缺口可以上下。 */
   private costcoMoveBoxes(boxes: Box[], feet: number, radius: number): Box[] {
+    const gate = garageGateBoxes(this.home, this.homeGarage.open, radius);
+    if (gate.length) boxes = [...boxes, ...gate];
     const c = this.suburbs?.costco;
     if (!c || feet < COSTCO_WALL_H - 0.8) return boxes;
     return [...boxes.filter((b) => !costcoGroundBox(c, b)), ...costcoRoofBoxes(c, radius)];
@@ -14141,6 +14175,9 @@ export class CityScene {
     this.controls.dispose();
     this.glowMap.dispose();
     this.headlightMat.dispose();
+    this.releaseTv();
+    this.tvLayer?.domElement.remove();
+    this.tvLayer = null;
     this.renderer.dispose();
     this.renderer.domElement.remove();
     el.remove();

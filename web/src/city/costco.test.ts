@@ -188,8 +188,7 @@ describe('好市多與電玩小屋（S160）', () => {
     expect(nearHomeChair(home, home!.chairSpot, HOME_STORY)).toBe(false);
     expect(nearHomeDesk(home, home!.chairSpot, 0)).toBe(false);
     expect(homeBoxes(home, PLAYER_RADIUS, 'walk').length).toBeGreaterThan(homeBoxes(home, 0, 'camera').length);
-    expect(home!.renovationBarriers).toHaveLength(3);
-    expect(home!.renovationBarriers.every((b) => b.minZ < home!.center.z && b.maxZ < home!.center.z)).toBe(true);
+    expect(home!.renovationBarriers).toHaveLength(0);
     expect(home!.props).toContain(home!.gameSimulator);
     expect(home!.gameSimulator.maxX).toBeLessThan(home!.center.x - 1.35);
     expect(home!.gameSimulator.minZ).toBeGreaterThan(home!.center.z - 1.45);

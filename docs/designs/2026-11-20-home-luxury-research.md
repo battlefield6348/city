@@ -81,3 +81,10 @@
 - [RISMedia：must-have luxury home features](https://www.rismedia.com/2025/02/07/must-have-luxury-home-features/)、[The Plan Collection：mudroom designs](https://www.theplancollection.com/blog/10-great-mudroom-designs-from-layouts-to-amenities)
 - [vocus：豪宅動線分流](https://vocus.cc/article/69ce2465fd8978000159995d)、[LINE TODAY 豪宅案例](https://today.line.me/tw/v2/article/0Mlj28D)、[uptogo：豪宅多大](https://uptogo.com.tw/居家/豪宅多大？/)
 - [Planner 5D：American vs European interior](https://planner5d.com/blog/comparing-american-vs-european-home-interior-design/)、[dormakaba：Europe vs Asia](https://blog.dormakaba.com/minimalism-and-maximalism-how-interior-design-styles-in-europe-and-asia-differ/)
+
+## 五、S172 落地範圍（2026-11-20）
+
+- 西北原次臥改暖木書房；二樓樓梯口保留開放起居角。
+- 中央共用浴室改更衣室，從主臥進入；主臥經東側門連主浴。主浴為白色大理石、銀色邊框、雙台盆、淋浴與獨立浴缸。
+- 二樓三道施工封板撤除；車庫門加入靠近感應、約一秒開啟、離開兩秒後關閉與防夾，展示車仍不可駕駛。
+- 本批為現有占地內的落地版本；spa、獨立家庭劇院、備餐間、屋頂露臺仍屬後續方向，未列為已完成。
