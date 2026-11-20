@@ -1225,7 +1225,7 @@ onBeforeUnmount(offChange);
           <div class="tip-key">{{ tip.b.key }} · {{ TYPE_LABELS[tip.b.type] }}</div>
           <div class="tip-summary">{{ tip.b.summary }}</div>
           <div class="tip-meta">
-            {{ STATUS_LABELS[tip.b.status] }} · Sub-task {{ tip.b.builtFloors }}/{{ tip.b.floors }} ·
+            {{ STATUS_LABELS[tip.b.status] }} · Sub-task {{ tipIssue?.children_done ?? 0 }}/{{ tipIssue?.children_total ?? 0 }} ·
             {{ pointsText(tipIssue?.story_points) }} ·
             {{ people.nameOf(tipIssue?.assignee_id ?? null) }}
           </div>

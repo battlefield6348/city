@@ -66,15 +66,16 @@ describe('layoutCity', () => {
     }
   });
 
-  it('樓層數 = Sub-task 數（沒有 Sub-task 算 1 層，To Do 是空地 0 層），蓋好的樓層 = Done 的 Sub-task 數', () => {
-    const { buildings } = layoutCity(sample());
-    const by = (key: string) => buildings.find((x) => x.key === key)!;
-    expect([by('IINI-4').floors, by('IINI-4').builtFloors]).toEqual([3, 3]);
-    expect([by('IINI-5').floors, by('IINI-5').builtFloors]).toEqual([4, 1]);
-    // 沒有子任務：To Do 只有地基（0 層，使用者決定）；其他狀態 1 層，Done 才算蓋好
-    expect([by('IINI-6').floors, by('IINI-6').builtFloors]).toEqual([0, 0]);
-    expect([by('IINI-8').floors, by('IINI-8').builtFloors]).toEqual([1, 0]);
-    expect([by('IINI-9').floors, by('IINI-9').builtFloors]).toEqual([1, 1]);
+  it('樓層數 = 點數（沒估點或 0 點算 1 層），蓋好的樓層只看狀態：Done 整棟、其他 0', () => {
+    n = 0;
+    const floorsOf = (points: number | null, status: IssueStatus) => {
+      const b = layoutCity([{ ...issue('story', status, null, 4, 2), story_points: points }]).buildings[0]!;
+      return [b.floors, b.builtFloors];
+    };
+    expect(floorsOf(5, 'done')).toEqual([5, 5]);
+    expect(floorsOf(13, 'in_progress')).toEqual([13, 0]);
+    expect(floorsOf(null, 'todo')).toEqual([1, 0]);
+    expect(floorsOf(0, 'done')).toEqual([1, 1]);
   });
 
   it('狀態對應外觀：To Do 空地、Idea 鷹架、In Progress 施工中、In Review 驗收中、Done 完工', () => {
@@ -88,26 +89,12 @@ describe('layoutCity', () => {
   });
 });
 
-describe('建築占地反映點數', () => {
-  const sizeOf = (points: number | null) => {
+describe('建築占地', () => {
+  it('每棟一樣大，跟點數無關，連地基都不超出格子', () => {
     n = 0;
-    const story = { ...issue('story', 'in_progress', null), story_points: points };
-    return layoutCity([story]).buildings[0]!.size;
-  };
-
-  it('點數越多占地越大', () => {
-    expect(sizeOf(1)).toBeLessThan(sizeOf(3));
-    expect(sizeOf(3)).toBeLessThan(sizeOf(8));
-    expect(sizeOf(0)).toBeGreaterThan(0);
-  });
-
-  it('沒填點數用預設大小', () => {
-    expect(sizeOf(null)).toBe(BUILDING_SIZE);
-  });
-
-  it('點數再大也有上限，連地基都不超出格子', () => {
-    expect(sizeOf(999)).toBe(sizeOf(100));
-    expect(sizeOf(999) + LOT_PAD).toBeLessThan(CELL);
+    const list = [1, 8, null, 40].map((points) => ({ ...issue('story', 'in_progress', null), story_points: points }));
+    expect(new Set(layoutCity(list).buildings.map((b) => b.size))).toEqual(new Set([BUILDING_SIZE]));
+    expect(BUILDING_SIZE + LOT_PAD).toBeLessThan(CELL);
   });
 });
 
