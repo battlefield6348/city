@@ -10,7 +10,6 @@
 - counter.glb：「Double Door Base Cabinet」by Zsky — https://poly.pizza/m/2FOj8MjUB6（CC-BY 3.0）
 - stove.glb：「Stove」by Poly by Google — https://poly.pizza/m/5150E1jfomD（CC-BY 3.0）
 - beanbag.glb：「Chair」by CMHT Oculus — https://poly.pizza/m/1MFMOaz3zqe（CC-BY 3.0，懶骨頭）
-- gaming-desk.glb：「Desk」by Julien Kleber — https://poly.pizza/m/5kPLN9W15qj（CC-BY 3.0，二樓電競桌）
 - gaming-pc.glb：「Gaming Computer」by Alex Safayan — https://poly.pizza/m/5cN7W4ufoII（CC-BY 3.0，RGB 電競主機）
 
 2026-11-19 分房版新增（使用者已下載，原始 GLB 未修改）：
@@ -23,8 +22,25 @@
 - mirror.glb：「Bathroom Mirror」by Kenney — https://poly.pizza/m/REpBXIXfO7（CC0）
 
 2026-11-19 現代豪宅與獨立遊戲室新增：
-- modern-home.glb：「Luxury Beach House」by Grab3D — https://grab3d.com/models/buildings/luxury-beach-house/（CC0 1.0）；採 Light GLB，17,762 triangles、1K textures，原檔未修改。
-- garage.glb：「Garage」by Grab3D — https://grab3d.com/models/buildings/garage/（CC0 1.0），原始 GLB 未修改。
 - game-console.glb：「PS3 Slim」by mason — https://poly.pizza/m/7n7w9AvZSKP（CC-BY 3.0），原始 GLB 未修改。
 - arcade.glb：「Arcade Machine」by J-Toastie — https://poly.pizza/m/GLDkMhiynM（CC-BY 3.0，遊戲室街機，取代原本用方塊拼的賽車模擬器）
-- shelves.glb：「Shelves」by J-Toastie — https://poly.pizza/m/OD78iJOQoN（CC-BY 3.0，遊戲室靠牆層架）
+- monitor.glb：「Computer Screen」by Kenney — https://poly.pizza/m/V5Qo141OcB（CC0，遊戲室雙螢幕）
+- keyboard.glb：「Computer Keyboard」by Kenney — https://poly.pizza/m/vsqTUPFSw6（CC0）
+- bookcase-open.glb：「Bookcase Open」by Kenney — https://poly.pizza/m/MTH8ZwnA27（CC0，遊戲室遊戲片牆）
+- switch.glb：「Nintendo Switch」by Jasmine Roberts — https://poly.pizza/m/600PeFCBopv（CC-BY 3.0）
+- gameboy.glb：「Game Boy」by Marcel Neumann — https://poly.pizza/m/954cN-jkNZd（CC-BY 3.0）
+- nes.glb：「NES」by Jason Toff — https://poly.pizza/m/bEUJNyZrdlp（CC-BY 3.0）
+- atari.glb：「Atari "Vader" VCS - Low Poly」by Andrew Kreckler — https://poly.pizza/m/fjKB62qw6yu（CC-BY 3.0）
+- controller.glb：「Low Poly Controller」by Ginsta — https://poly.pizza/m/fCyA3Ug79X（CC-BY 3.0；檔案內嵌一盞燈，載入時拿掉）
+- monitor.glb 另外放大當遊戲室大電視（gameTv）
+- desk.glb：「Desk」by Kenney — https://poly.pizza/m/6PbVkqPzEU（CC0，遊戲室電競桌，取代原本的 L 型桌 gaming-desk.glb）
+- kitchen-sink.glb：「Kitchen Sink」by Kenney — https://poly.pizza/m/nNGtcp9qK2（CC0）
+- kitchen-cabinet.glb：「Kitchen Cabinet」by Kenney — https://poly.pizza/m/jRPnkxtk8s（CC0，廚房上櫃）
+- toaster.glb：「Toaster」by Kenney — https://poly.pizza/m/wALulTo6gm（CC0）
+- coffee-machine.glb：「Coffee Machine」by J-Toastie — https://poly.pizza/m/EWVe4TaOiB（CC-BY 3.0）
+- microwave.glb：「Microwave」by Poly by Google — https://poly.pizza/m/0YYExMzwX0V（CC-BY 3.0）
+- fruit-bowl.glb：「Bowl of Fruit」by sirkitree — https://poly.pizza/m/2kBAnLbWgMJ（CC-BY 3.0）
+- lounger.glb：「Garden Lounger」by Dave Edwards — https://poly.pizza/m/c3XvEeP10a-（CC-BY 3.0，後院躺椅）
+- parasol.glb：「Parasol」by Zsky — https://poly.pizza/m/FLEbO2jluO（CC-BY 3.0，後院遮陽傘）
+- sunglasses.glb：「Sunglasses」by J-Toastie — https://poly.pizza/m/jfVp7cW8E5（CC-BY 3.0，躺躺椅時自動戴上）
+- cat.glb：「Cat」by Poly by Google — https://poly.pizza/m/6dM1J6f6pm9（CC-BY 3.0，偶爾躺在空躺椅上）

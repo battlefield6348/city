@@ -2,6 +2,7 @@
 // 手上的香、擲出去的筊都掛在角色底下（角色本地座標），角色釋放時一起釋放。自己和別人共用。
 // 聖地前的拜墊也在這裡畫（sacredModel 的建築本地座標）。
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 import { jiaoCups, sweepStroke, PAPER_FLY, PAPER_LAST, PAPER_RELEASE, PAPER_SHEETS, PAPER_STAGGER, RITE_SPOTS, riteOver, ritePose, type Rite } from './rites';
 import type { SiteKind } from './suburbs';
@@ -19,6 +20,7 @@ interface Bones {
 // 角色身上記的東西：骨頭、手上的香、兩片筊；on 是上一格有沒有覆寫過（停了要把 idle 沒在動的腿、身體高度放回去）
 interface RiteRig {
   bones: Bones | null;
+  shades?: THREE.Object3D | null; // 躺著時戴的墨鏡（2026-11-20 使用者：躺躺椅自動戴墨鏡，多人同步——別人照 rt 的 lie 自己畫）
   incense: THREE.Group | null;
   fish: THREE.Group | null; // 木魚與槌子（敲木魚）
   beads: THREE.Group | null; // 一串念珠（撥念珠）
@@ -39,6 +41,47 @@ const HAND = new THREE.Vector3(0, -0.1, 0.01); // 手掌在手臂骨頭本地的
 const euler = new THREE.Euler();
 const quat = new THREE.Quaternion();
 const vec = new THREE.Vector3();
+
+// 墨鏡模型（J-Toastie「Sunglasses」CC-BY 3.0，public/models/home/sunglasses.glb）：載一次，戴的時候 clone；寬照頭寬縮
+let shadesKit: THREE.Object3D | null = null;
+let shadesLoading = false;
+function loadShades() {
+  if (shadesKit || shadesLoading) return;
+  shadesLoading = true;
+  new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/home/sunglasses.glb`).then((g) => {
+    const o = g.scene;
+    o.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(o);
+    const size = box.getSize(new THREE.Vector3());
+    const c = box.getCenter(new THREE.Vector3());
+    o.position.set(-c.x, -c.y, -c.z);
+    const wrap = new THREE.Group();
+    wrap.add(o);
+    wrap.userData.width = Math.max(size.x, size.z);
+    wrap.userData.alongZ = size.z > size.x;
+    shadesKit = wrap;
+  }).catch(() => { shadesLoading = false; });
+}
+/** 在頭骨底下放墨鏡：照頭部網格在頭骨座標的外框，放在眼睛高度、臉的正前面。 */
+function wearShades(head: THREE.Object3D): THREE.Object3D | null {
+  if (!shadesKit) return null;
+  head.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(head.matrixWorld).invert();
+  const box = new THREE.Box3();
+  head.traverse((m) => {
+    if (m === head || !(m instanceof THREE.Mesh)) return;
+    m.geometry.computeBoundingBox();
+    box.union(m.geometry.boundingBox!.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld)));
+  });
+  if (box.isEmpty()) return null;
+  const size = box.getSize(new THREE.Vector3());
+  const g = shadesKit.clone();
+  if (g.userData.alongZ) g.rotation.y = Math.PI / 2;
+  g.scale.setScalar((size.x * 0.95) / g.userData.width);
+  g.position.set((box.min.x + box.max.x) / 2, box.min.y + size.y * 0.45, box.max.z + size.z * 0.02);
+  head.add(g);
+  return g;
+}
 
 function rigOf(root: THREE.Object3D): RiteRig {
   const d = root.userData as { rite?: RiteRig };
@@ -234,6 +277,14 @@ export function poseRite(root: THREE.Object3D, rite: Rite | null, now: number, t
   const rr = rigOf(root);
   const b = rr.bones;
   if (!b) return;
+  const lying = !!rite && rite.kind === 'lie' && !riteOver(rite, now);
+  if (lying && !rr.shades) {
+    loadShades();
+    rr.shades = wearShades(b.head);
+  } else if (!lying && rr.shades) {
+    rr.shades.removeFromParent();
+    rr.shades = null;
+  }
   if (!rite || riteOver(rite, now)) {
     // 領了打掃用具、還沒在掃（S50-7）：右手垂著拿掃帚，看得到手上有東西
     if (carry) {

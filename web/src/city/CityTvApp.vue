@@ -1,0 +1,65 @@
+<script setup lang="ts">
+// 手機的「電視」分頁（2026-11-20 使用者：用手機控制客廳電視投影、放 YouTube 連結、多人一起看）：
+// 只有人在住家裡才能操作（inHome）；貼連結播放、暫停／繼續、關掉。狀態由 CityView 交給場景並同步給大家
+import { ref } from 'vue';
+import { parseYouTube, type HomeTvState } from './homeTv';
+
+const props = defineProps<{ inHome: boolean; state: HomeTvState }>();
+const emit = defineEmits<{ play: [id: string]; pause: []; resume: []; stop: [] }>();
+
+const link = ref('');
+const error = ref('');
+
+function play() {
+  const id = parseYouTube(link.value);
+  if (!id) {
+    error.value = '看不懂這個連結，請貼 YouTube 影片或直播的網址';
+    return;
+  }
+  error.value = '';
+  emit('play', id);
+}
+</script>
+
+<template>
+  <div class="tv" data-testid="phone-tv">
+    <p class="tv-help">把 YouTube 影片或直播的網址貼上來，客廳電視就會播；屋裡的人看到同一支、同一個進度。</p>
+    <p v-if="!props.inHome" class="tv-warn" data-testid="tv-not-home">要在自己家裡才能控制電視。</p>
+    <form class="tv-form" @submit.prevent="play">
+      <input v-model="link" class="tv-input" type="url" placeholder="https://www.youtube.com/watch?v=…" :disabled="!props.inHome" aria-label="YouTube 連結" data-testid="tv-link" @keydown.stop />
+      <button type="submit" class="tv-btn primary" :disabled="!props.inHome || !link.trim()" data-testid="tv-play">播放</button>
+    </form>
+    <p v-if="error" class="tv-error" role="alert">{{ error }}</p>
+    <div v-if="props.state.id" class="tv-now">
+      <span class="tv-status">{{ props.state.playing ? '▶ 播放中' : '⏸ 已暫停' }}</span>
+      <div class="tv-actions">
+        <button v-if="props.state.playing" type="button" class="tv-btn" :disabled="!props.inHome" data-testid="tv-pause" @click="emit('pause')">暫停</button>
+        <button v-else type="button" class="tv-btn" :disabled="!props.inHome" data-testid="tv-resume" @click="emit('resume')">繼續</button>
+        <button type="button" class="tv-btn" :disabled="!props.inHome" data-testid="tv-stop" @click="emit('stop')">關掉</button>
+      </div>
+    </div>
+    <p class="tv-note">有些影片作者不允許嵌入播放，這種會播不出來。</p>
+  </div>
+</template>
+
+<style scoped>
+.tv-help, .tv-note { margin: 0 0 10px; font-size: 13px; color: var(--iini-text-muted); line-height: 1.5; }
+.tv-note { margin-top: 12px; font-size: 12px; }
+.tv-warn { margin: 0 0 10px; font-size: 13px; color: #d97706; }
+.tv-error { margin: 6px 0 0; font-size: 13px; color: #dc2626; }
+.tv-form { display: flex; gap: 6px; }
+.tv-input {
+  flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--iini-border); border-radius: 8px;
+  background: var(--iini-card); color: inherit; font: inherit; font-size: 13px;
+}
+.tv-btn {
+  padding: 8px 12px; border: 1px solid var(--iini-border); border-radius: 8px;
+  background: var(--iini-card); color: inherit; font: inherit; cursor: pointer;
+}
+.tv-btn.primary { border-color: var(--iini-accent); color: var(--iini-accent); font-weight: 600; }
+.tv-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.tv-btn:focus-visible, .tv-input:focus-visible { outline: 2px solid var(--iini-accent); outline-offset: 1px; }
+.tv-now { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; }
+.tv-status { font-size: 13px; }
+.tv-actions { display: flex; gap: 6px; }
+</style>

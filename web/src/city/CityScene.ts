@@ -44,6 +44,13 @@ import {
   homeAt,
   HOME_STORY,
   homeCeiling,
+  HOME_D,
+  homeYardY,
+  inHomePool,
+  nearHomeLounger,
+  homeCatLounger,
+  HOME_LOUNGERS,
+  HOME_WATER_Y,
   HOME_TV,
   homeBoxes,
   homeDoorSpot,
@@ -120,6 +127,8 @@ import { drawPort, type PortView } from './portModel';
 import { addHole, clearHoles, holeCount, patchHoles } from './holes';
 import { disposeBeam, dropKaiju, kaijuTemplate, makeBeam, makeKaiju, placeBeam, setKaijuPose, type KaijuKit, type KaijuRig } from './kaijuModel';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
+import { CSS3DObject, CSS3DRenderer } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
+import { tvPosition, TV_OFF, type HomeTvState } from './homeTv';
 
 import type { IssueStatus, IssueType } from '@/api/issues';
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
@@ -5135,16 +5144,16 @@ export class CityScene {
   }
 
   // 走在淺水裡（S132）：腳邊往四周濺白色水花，用車輪濺泥巴同一組粒子
-  private splashFeet(dt: number, speed: number, sand = false) {
+  private splashFeet(dt: number, speed: number, sand = false, surfaceY?: number, up = 1) {
     this.mudOwed += speed * 10 * dt;
     for (; this.mudOwed >= 1; this.mudOwed--) {
       const i = this.mudNext;
       this.mudNext = (i + 1) % MUD_MAX;
       const a = Math.random() * Math.PI * 2;
-      const surface = sand ? this.groundAt(this.eye, this.feet())+0.015 : this.suburbs?.beach ? seaSurfaceAt(this.suburbs.beach,this.eye,Date.now()/1000)+0.02 : WATER_Y;
+      const surface = surfaceY ?? (sand ? this.groundAt(this.eye, this.feet())+0.015 : this.suburbs?.beach ? seaSurfaceAt(this.suburbs.beach,this.eye,Date.now()/1000)+0.02 : WATER_Y);
       const spread = sand ? 0.07 : 0.22;
       this.mudPos[i]!.set(this.eye.x + Math.cos(a) * spread, surface, this.eye.z + Math.sin(a) * spread); // 海面（沙灘往下斜，海面在 −SEA_DROP 附近）
-      this.mudVel[i]!.set(Math.cos(a) * (0.15 + Math.random() * 0.25), 0.3 + Math.random() * (sand ? 0.35 : 0.6), Math.sin(a) * (0.15 + Math.random() * 0.25));
+      this.mudVel[i]!.set(Math.cos(a) * (0.15 + Math.random() * 0.25) * up, (0.3 + Math.random() * (sand ? 0.35 : 0.6)) * up, Math.sin(a) * (0.15 + Math.random() * 0.25) * up);
       this.mudSize[i] = sand ? 0.2 : 0.35;
       this.mudGravity[i] = MUD_GRAVITY;
       this.mud.setColorAt(i, this.mudColor.set(sand ? i % 2 ? '#d9bc85' : '#bfa06d' : i % 3 ? '#f4fbff' : '#9fd9e6'));
@@ -8132,7 +8141,7 @@ export class CityScene {
   private loungerHere() {
     if (this.mode !== 'walk' || this.kaiju || this.flight || this.sweeping || this.driving || this.inVehicle || this.tower || this.railWalk || this.dead !== null || this.lying()) return null;
     const others = [...this.peers.values()].filter((p) => p.state.mode === 'walk').map((p) => p.shown);
-    const l = nearLounger(this.suburbs?.beach ?? null, this.eye, others);
+    const l = nearLounger(this.suburbs?.beach ?? null, this.eye, others) ?? nearHomeLounger(this.home, this.eye, others); // 住家後院躺椅（2026-11-20）
     if (l) return { ...l, kind: 'lie' as const };
     const c = nearSeat(this.leisure?.cafe, this.eye, others);
     if (c) return { ...c, pitch: 0, kind: 'cushion' as const };
@@ -8589,8 +8598,12 @@ export class CityScene {
 
   // 在自己家（電玩小屋）裡：警察打不到（2026-11-19 使用者：住家裡不該被警察攻擊）
   private inHome() {
-    const b = this.home?.box;
-    return !!b && this.eye.x > b.minX && this.eye.x < b.maxX && this.eye.z > b.minZ && this.eye.z < b.maxZ;
+    const h = this.home;
+    if (!h) return false;
+    const b = h.box;
+    // 車庫（主屋西翼）也算屋裡：鏡頭壓在天花板下、屋內照畫（2026-11-20 使用者截圖：車庫裡鏡頭穿出屋頂、門外看得到草地）
+    const g = h.garage;
+    return (this.eye.x > b.minX && this.eye.x < b.maxX && this.eye.z > b.minZ && this.eye.z < b.maxZ) || (this.eye.x > g.minX && this.eye.x < g.maxX && this.eye.z > g.minZ && this.eye.z < g.maxZ);
   }
 
   private inSanctuary() {
@@ -10071,7 +10084,19 @@ export class CityScene {
     }
     this.homeView?.setDoor(this.homeDoorT);
     // 住家外觀（Kenney 住宅）：鏡頭在小屋裡畫原本的牆、在外面畫 Kenney 模型（第三人稱鏡頭可能在牆外，照鏡頭判斷）
-    if (this.home) this.homeView?.setInside(this.camera.position.x > this.home.box.minX && this.camera.position.x < this.home.box.maxX && this.camera.position.z > this.home.box.minZ && this.camera.position.z < this.home.box.maxZ && this.camera.position.y < HOME_H + 0.3);
+    if (this.home) {
+      const c = this.camera.position;
+      const b = this.home.box;
+      const g = this.home.garage;
+      const inBoxXZ = (q: { minX: number; maxX: number; minZ: number; maxZ: number }) => c.x > q.minX && c.x < q.maxX && c.z > q.minZ && c.z < q.maxZ;
+      // 人在屋裡（含車庫）就一定畫屋內，不只看鏡頭（第三人稱鏡頭被牆擠到外框外時，屋裡會整個變空、只剩草地，2026-11-20 使用者截圖）
+      this.homeView?.setInside(((inBoxXZ(b) || inBoxXZ(g)) && c.y < HOME_H + 0.3) || (this.mode === 'walk' && this.inHome() && this.feet() < HOME_H));
+      // 後院空躺椅上的貓（2026-11-20 使用者）：照時間挑一張，有人躺（自己或別人）就不放那張
+      const others: { x: number; z: number }[] = [...this.peers.values()].filter((q) => q.state.rite?.kind === 'lie').map((q) => q.shown);
+      if (this.lying()) others.push(this.eye);
+      const taken = HOME_LOUNGERS.map((l, i) => (others.some((o) => Math.hypot(o.x - this.home!.center.x - l.x, o.z - this.home!.center.z - l.z) < 0.2) ? i : -1)).filter((i) => i >= 0);
+      this.homeView?.setCat(homeCatLounger(Date.now(), taken));
+    }
     this.homeView?.setTv(this.homeTvChannel, now / 1000, this.homePs5);
     this.homeView?.setComputer(this.homePcOn);
     this.homeView?.updateTime(now / 1000);
@@ -12128,11 +12153,27 @@ export class CityScene {
       if (this.swimRipple>0.3) { this.swimRipple=0; this.beachTrails.ripple(this.eye,seaSurfaceAt(this.suburbs.beach,this.eye,Date.now()/1000)); }
     }
     this.sandSteps(move, running, dt);
+    this.poolSplash(move, running, dt);
     // 聖地面板開著時走離那座聖地就收起面板（面板不暫停，人可以走動）
     if (this.riteView && !this.autoWalk && !this.nearTemple()) this.events.templeAway();
     this.updateAvatar(move, dt);
     this.updateSigns();
     this.updateTarget();
+  }
+
+  // 住家泳池（2026-11-20 使用者：進得去、跳進去有水花）：從水面上方掉進池裡噴一大圈水花，在池裡走動有小水花
+  private poolFeetPrev = 0;
+  private poolSplash(move: Point | null, running: boolean, dt: number) {
+    const feet = this.feet();
+    const prev = this.poolFeetPrev;
+    this.poolFeetPrev = feet;
+    if (this.paused || !inHomePool(this.home, this.eye)) return;
+    if (prev > HOME_WATER_Y + 0.02 && feet <= HOME_WATER_Y) {
+      const big = Math.min(3, 1 + (prev - feet) * 6);
+      for (let i = 0; i < 6; i++) this.splashFeet(0.1, 12, false, HOME_WATER_Y, big);
+      return;
+    }
+    if (move && feet < HOME_WATER_Y) this.splashFeet(dt, running ? WALK_SPEED * 2 : WALK_SPEED, false, HOME_WATER_Y);
   }
 
   private sandSteps(move: Point | null, running: boolean, dt: number) {
@@ -12154,7 +12195,102 @@ export class CityScene {
     this.beachTrails.footprint(at,ground(at),heading,ground(at)<WATER_Y+0.2,new THREE.Vector3(-dx,1,-dz).normalize());
   }
 
+  // —— 客廳電視播 YouTube（2026-11-20 使用者：手機控制、多人一起看）——
+  // YouTube 嵌入播放器疊在電視螢幕上（CSS3DRenderer，iframe 照 3D 位置變形）；只有鏡頭在屋裡時畫、出門就靜音。
+  // 狀態由 CityView 同步（homeTv.ts），這裡照狀態換片、播放暫停、對進度。shortcut：iframe 不會被 3D 物件擋住（只在屋裡畫）
+  private tvLayer: CSS3DRenderer | null = null;
+  private tvScene = new THREE.Scene();
+  private tvObj: CSS3DObject | null = null;
+  private tvFrame: HTMLIFrameElement | null = null;
+  private tvState: HomeTvState = TV_OFF;
+  private tvLoaded: string | null = null;
+  private tvShown = false;
+
+  /** 人在住家（含車庫）裡、走路中：手機的電視分頁才能操作。 */
+  inHomeNow() {
+    return this.mode === 'walk' && this.inHome() && this.feet() < HOME_H;
+  }
+
+  setHomeTv(s: HomeTvState) {
+    const prev = this.tvState;
+    this.tvState = s;
+    if (!s.id) {
+      this.tvObj?.removeFromParent();
+      this.tvObj = null;
+      this.tvFrame = null;
+      this.tvLoaded = null;
+      return;
+    }
+    if (s.id !== this.tvLoaded || !this.tvFrame) return this.loadTv(s);
+    if (s.playing !== prev.playing || s.base !== prev.base || s.pos !== prev.pos) {
+      this.tvCommand('seekTo', [tvPosition(s, Date.now()), true]);
+      this.tvCommand(s.playing ? 'playVideo' : 'pauseVideo', []);
+    }
+  }
+
+  private tvCommand(func: string, args: unknown[]) {
+    this.tvFrame?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args }), '*');
+  }
+
+  private loadTv(s: HomeTvState) {
+    const home = this.home;
+    if (!home) return;
+    if (!this.tvLayer) {
+      this.tvLayer = new CSS3DRenderer();
+      const el = this.tvLayer.domElement;
+      el.style.position = 'absolute';
+      el.style.inset = '0';
+      el.style.pointerEvents = 'none';
+      this.container.insertBefore(el, this.labels.domElement);
+      this.tvLayer.setSize(this.container.clientWidth, this.container.clientHeight);
+    }
+    this.tvObj?.removeFromParent();
+    const PX = 960;
+    const box = document.createElement('div');
+    box.style.width = `${PX}px`;
+    box.style.height = `${(PX * HOME_TV.h) / HOME_TV.w}px`;
+    box.style.background = '#000';
+    box.style.pointerEvents = 'none';
+    const frame = document.createElement('iframe');
+    const start = Math.floor(tvPosition(s, Date.now()));
+    frame.src = `https://www.youtube.com/embed/${s.id}?autoplay=${s.playing ? 1 : 0}&controls=0&rel=0&playsinline=1&enablejsapi=1&start=${start}`;
+    frame.allow = 'autoplay; encrypted-media';
+    frame.style.cssText = 'width:100%;height:100%;border:0;pointer-events:none';
+    frame.addEventListener('load', () => {
+      // 播放器準備好後再對一次進度（載入要時間）；暫停的停在那一秒
+      const now = this.tvState;
+      this.tvCommand('seekTo', [tvPosition(now, Date.now()), true]);
+      this.tvCommand(now.playing ? 'playVideo' : 'pauseVideo', []);
+      if (!this.tvShown) this.tvCommand('mute', []);
+    });
+    box.appendChild(frame);
+    const obj = new CSS3DObject(box);
+    const sofaX = home.sofaSpot.x - home.center.x;
+    obj.position.set(home.center.x + sofaX, HOME_TV.y, home.center.z + HOME_D / 2 - 0.09 - 0.045);
+    obj.rotation.y = Math.PI;
+    obj.scale.setScalar(HOME_TV.w / PX);
+    this.tvScene.add(obj);
+    this.tvObj = obj;
+    this.tvFrame = frame;
+    this.tvLoaded = s.id;
+    this.tvShown = true;
+  }
+
+  private renderTv(camera: THREE.Camera) {
+    if (!this.tvLayer || !this.tvObj || !this.home) return;
+    const c = camera.position;
+    const b = this.home.box;
+    const show = this.mode === 'walk' && !this.pixelOn && c.x > b.minX && c.x < b.maxX && c.z > b.minZ && c.z < b.maxZ && c.y < HOME_H;
+    if (show !== this.tvShown) {
+      this.tvShown = show;
+      this.tvLayer.domElement.style.display = show ? '' : 'none';
+      this.tvCommand(show ? 'unMute' : 'mute', []); // 出門聽不到，回來接著聽（影片照樣在播，進度不會亂）
+    }
+    if (show) this.tvLayer.render(this.tvScene, camera);
+  }
+
   private renderLabels(camera: THREE.Camera) {
+    this.renderTv(camera);
     const hidden: THREE.Object3D[] = [];
     const home = this.mode === 'walk' && this.inHome() ? this.home : null;
     if (home) {
@@ -12172,9 +12308,14 @@ export class CityScene {
     finally { for (const o of hidden) o.visible = true; }
   }
 
+  private stationTags: CSS2DObject[] = [];
   private updateSigns() {
+    // 在住家（含車庫）裡：外面的路牌、站名不畫（CSS2D 標籤不會被牆擋，原本透進屋裡疊在牆上，2026-11-19 使用者截圖）
+    const h = this.home;
+    const indoors = !!h && this.eye.x > h.garage.minX && this.eye.x < h.box.maxX && this.eye.z > h.box.minZ && this.eye.z < h.box.maxZ && this.feet() < HOME_H;
+    for (const t of this.stationTags) t.visible = !indoors;
     for (const s of this.signs) {
-      s.visible = Math.hypot(s.position.x - this.eye.x, s.position.z - this.eye.z) < SIGN_RANGE;
+      s.visible = !indoors && Math.hypot(s.position.x - this.eye.x, s.position.z - this.eye.z) < SIGN_RANGE;
       s.position.y = WALK_SIGN_Y;
     }
   }
@@ -12355,6 +12496,8 @@ export class CityScene {
   private groundAt(p: Point, y?: number) {
     const homeY = homeFloorY(this.home, p, y);
     if (homeY !== null) return homeY;
+    const yardY = homeYardY(this.home, p); // 後院架高木平台、泳池池底（2026-11-20）
+    if (yardY !== null) return yardY;
     const deck = costcoDeckY(this.suburbs?.costco ?? null, p, y);
     if (deck !== null) return deck;
     if (y !== undefined && y < ROOM_Y + 20 && (roomAt(p) || inOffice(p))) return ROOM_Y; // 軍艦的房間（地圖底下，S147）、OFFICE（S162）
@@ -13892,6 +14035,7 @@ export class CityScene {
   }
 
   dispose() {
+    this.tvLayer?.domElement.remove();
     for (const r of this.reapers) disposeObject(r.g);
     for (const sh of this.aaShells) this.scene.remove(sh.mesh);
     this.aaShellGeo.dispose();
@@ -14485,6 +14629,8 @@ export class CityScene {
       const tag = new CSS2DObject(el);
       tag.position.set(st.entry.x, st.under ? 1.4 : RAIL_Y + 1.8, st.entry.z);
       this.addHigh(tag);
+      this.stationTags = this.stationTags.filter((t) => t.parent); // 重建城市時舊的已經被拿掉
+      this.stationTags.push(tag);
     }
     this.addDecor(new THREE.BoxGeometry(1, 1, 1), deckMat, steps, true);
     const cars = trainsAt(r, 0).map(() => Array.from({ length: TRAIN_CARS }, (_, c) => this.makeTrainCar(c === 0, c === TRAIN_CARS - 1, night)));
@@ -15782,6 +15928,7 @@ export class CityScene {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
     this.labels.setSize(w, h);
+    this.tvLayer?.setSize(w, h);
     this.pixel?.resize(w, h);
   }
 

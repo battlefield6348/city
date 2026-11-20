@@ -210,3 +210,23 @@ describe('好市多與電玩小屋（S160）', () => {
     }
   });
 });
+
+describe('住家後院（2026-11-20）', () => {
+  it('平台架高、泳池池底是地面；躺椅有人就不能躺；貓只在空躺椅上', async () => {
+    const { homeAt, homeYardY, inHomePool, nearHomeLounger, homeCatLounger, HOME_POOL, HOME_LOUNGERS, HOME_DECK_Y, HOME_POOL_FLOOR } = await import('./costco');
+    const home = homeAt([{ key: 'a', x: 0, z: 0, width: 30, depth: 30 } as never])!;
+    const c = home.center;
+    const pool = { x: c.x + (HOME_POOL.x0 + HOME_POOL.x1) / 2, z: c.z + (HOME_POOL.z0 + HOME_POOL.z1) / 2 };
+    expect(inHomePool(home, pool)).toBe(true);
+    expect(homeYardY(home, pool)).toBe(HOME_POOL_FLOOR);
+    const l = { x: c.x + HOME_LOUNGERS[0]!.x, z: c.z + HOME_LOUNGERS[0]!.z };
+    expect(homeYardY(home, l)).toBe(HOME_DECK_Y);
+    expect(nearHomeLounger(home, l)).not.toBeNull();
+    expect(nearHomeLounger(home, l, HOME_LOUNGERS.map((q) => ({ x: c.x + q.x, z: c.z + q.z })))).toBeNull();
+    for (let t = 0; t < 40; t++) {
+      const cat = homeCatLounger(t * 90000, [0, 1]);
+      expect(cat === null || cat === 2).toBe(true);
+    }
+    expect(homeCatLounger(0, [0, 1, 2])).toBeNull();
+  });
+});

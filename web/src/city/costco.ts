@@ -1008,7 +1008,8 @@ export function homeAt(districts: District[]): Home | null {
     { minX: center.x + HOME_DOOR_W / 2, maxX: x1, minZ: z0 - t, maxZ: z0 + t }, // 北牆右段
     { minX: center.x - HOME_DOOR_W / 2, maxX: center.x + HOME_DOOR_W / 2, minZ: z0 - t, maxZ: z0 + t }, // 北門（按 E 才傳送進出）
     { minX: x0, maxX: x1, minZ: z1 - t, maxZ: z1 + t }, // 南牆（電視牆）
-    { minX: x0 - t, maxX: x0 + t, minZ: z0, maxZ: z1 }, // 西牆
+    { minX: x0 - t, maxX: x0 + t, minZ: z0, maxZ: center.z + HOME_GARAGE_DOOR.z0 }, // 西牆（樓梯底下留車庫門）
+    { minX: x0 - t, maxX: x0 + t, minZ: center.z + HOME_GARAGE_DOOR.z1, maxZ: z1 },
     { minX: x1 - t, maxX: x1 + t, minZ: z0, maxZ: z1 } // 東牆
   ];
 
@@ -1025,8 +1026,8 @@ export function homeAt(districts: District[]): Home | null {
   const props: Box[] = [
     C(0.45, ix, -iz, -iz + 0.17), // 北牆流理台、爐台、冰箱
     C(ix - 0.17, ix, -iz + 0.17, -0.75), // 東牆流理台
-    C(0.62, 1.48, -0.95, -0.78), // 中島
-    C(-0.36, 0.36, -1.22, -0.94), // 餐桌
+    C(1.44, 2.46, -1.0, -0.72), // 中島（含大理石檯面與瀑布邊；2026-11-20 往東挪，讓出進門動線）
+    C(1.89, 2.61, -0.04, 0.24), // 餐桌（中島南邊）
     C(sofaX - 0.3, sofaX + 0.3, iz - 0.17, iz), // 電視矮櫃
     C(sofaX - 0.42, sofaX + 0.42, sofaZ - 0.35, sofaZ - 0.27), // 沙發椅背（坐墊不擋；模型椅背在中心往後 0.35）
     C(sofaX - 0.19, sofaX + 0.19, 0.92, 1.1), // 茶几
@@ -1051,10 +1052,12 @@ export function homeAt(districts: District[]): Home | null {
     { box: C(-0.83, -0.77, -iz, -1.45), level: 0 },
     { box: C(-0.83, -0.77, -1.0, -0.35), level: 0 },
     { box: C(-2.4, -1.35, -0.38, -0.32), level: 0 },
+    { box: C(-hw + t, -2.37, -0.53, -0.47), level: 0 }, // 遊戲室南牆西段：退到樓梯頂端北邊（樓梯改南低北高後，原本這段沒牆，從遊戲室看得到樓梯底面）
+    { box: C(-2.43, -2.37, -0.53, -0.32), level: 0 },
     { box: C(-0.95, -0.8, -0.38, -0.32), level: 0 },
     { box: C(-0.53, -0.47, -iz, -0.7), level: HOME_STORY },
     { box: C(0.47, 0.53, -iz, -0.7), level: HOME_STORY },
-    { box: C(-2.4, -1.35, -0.73, -0.67), level: HOME_STORY },
+    { box: C(-hw + t, -1.35, -0.73, -0.67), level: HOME_STORY }, // 二樓西北房間的南牆一路接到西牆：樓梯上來先到開放的走廊與起居角，不直接進房間（2026-11-20 使用者）
     { box: C(-0.95, -0.5, -0.73, -0.67), level: HOME_STORY },
     { box: C(-0.5, -0.22, -0.73, -0.67), level: HOME_STORY },
     { box: C(0.22, 0.5, -0.73, -0.67), level: HOME_STORY },
@@ -1068,21 +1071,32 @@ export function homeAt(districts: District[]): Home | null {
     C(-0.22, 0.22, -0.73, -0.67), // 共用浴室
     C(0.8, 1.25, -0.73, -0.67) // 主臥套房
   ];
-  const gameSimulator = C(-2.05, -1.65, -1.4, -0.4);
+  const gameSimulator = C(-2.35, -1.75, -0.62, -0.38); // 兩台街機靠南牆、面向房間（2026-11-20 西牆改成遊戲片牆與車庫門）
   props.push(...partitions.filter(p => p.level === 0).map(p => p.box),
-    C(-1.95, -1.45, -2.22, -1.72), // 遊戲室桌面，椅子與桌前留通道
+    C(-2.45, -1.75, -2.22, -1.72), // 遊戲室電競桌（靠北牆西段）與桌旁主機，椅子與桌前留通道
     C(-0.7, -0.5, -2.18, -1.68), // 玄關鞋櫃
-    C(-3.11, -2.85, -1.08, -0.62), // 遊戲室西牆層架
+    C(-3.11, -2.93, -1.6, -0.62), // 遊戲室西牆遊戲片牆（四座書櫃）
+    // 車庫裡擺著看的三台車（costcoModel 的 garageCar），東側留走道給樓梯下的門
+    C(-5.05, -4.45, -2.15, -0.95), C(-4.05, -3.45, -2.15, -0.95), C(-5.05, -4.45, -0.7, 0.5),
+    C(-0.98, -0.83, -2.2, -1.55), // 遊戲室東牆電視櫃（大電視與歷代主機）
     gameSimulator);
   upper.push(...partitions.filter(p => p.level > 0).map(p => p.box), ...renovationBarriers,
+    C(-3.11, -2.78, 1.3, 1.95), // 二樓樓梯口旁起居角的沙發（靠西牆）
     C(-0.4, -0.18, -2.2, -1.85), // 共用浴室馬桶
     C(0.08, 0.4, -2.25, -1.9), // 共用浴室淋浴
     C(-0.4, -0.15, -1.3, -1.08), // 洗手台
     C(2.2, 2.85, -2.25, -1.9), // 套房浴缸
     C(2.7, 2.95, -1.4, -1.12), // 套房馬桶
     C(2.2, 2.45, -1.1, -0.88)); // 套房洗手台
-  const garage = C(-hw - 1.7, -hw - 0.15, -hd, 0.1);
-  const garageWalls = [C(-hw - 1.76, -hw - 1.7, -hd, 0.16), C(-hw - 1.7, -hw - 0.15, 0.1, 0.16)];
+  // 車庫往南挪到讓模型自己的側門（模型 z 約 −0.7，縮放後在中心北邊 0.21）對準樓梯底下的車庫門（2026-11-20 使用者指定門開在樓梯下）
+  // 車庫貼著西牆（沒有縫，2026-11-20 使用者：車庫像房子的一部分），模型側門（模型 z −2.375 × 縮放 0.3055 ≈ 中心北邊 0.725）對準車庫門
+  // 車庫是主屋西翼（2026-11-20 使用者選外觀自蓋）：正面與主屋齊平、車庫門朝北跟大門並排，從樓梯下的門進屋
+  const garage = C(-hw - 1.9, -hw - t, -hd - t, 0.55);
+  const garageWalls = [
+    C(-hw - 1.96, -hw - 1.9, -hd - t, 0.61), // 西牆
+    C(-hw - 1.9, -hw - t, 0.55, 0.61), // 南牆
+    C(-hw - 1.96, -hw - t, -hd - t - 0.06, -hd - t) // 北面（車庫門，關著）
+  ];
 
   return {
     center,
@@ -1098,9 +1112,9 @@ export function homeAt(districts: District[]): Home | null {
     stair,
     bedSpot: { x: center.x + 1.15, z: center.z - 1.9 },
     bedHeading: 0,
-    deskSpot: { x: center.x - 1.7, z: center.z - 1.97 }, // 電競桌中心（靠北牆）
-    notebookSpot: { x: center.x, z: center.z - 1.08 }, // 跟 costcoModel 的長餐桌中心同一點
-    chairSpot: { x: center.x - 1.7, z: center.z - 1.47 }, // 離桌子中心要超過 nearHomeChair 的半徑，不然站桌前會被當成坐椅子
+    deskSpot: { x: center.x - 2.2, z: center.z - 1.97 }, // 電競桌中心（靠北牆西段，東邊留給電視角）
+    notebookSpot: { x: center.x + 2.25, z: center.z + 0.1 }, // 跟 costcoModel 的長餐桌中心同一點
+    chairSpot: { x: center.x - 2.2, z: center.z - 1.47 }, // 離桌子中心要超過 nearHomeChair 的半徑，不然站桌前會被當成坐椅子
     chairHeading: Math.PI,
     gameSimulator, partitions, renovationBarriers, garage, garageWalls,
     walls,
@@ -1108,6 +1122,61 @@ export function homeAt(districts: District[]): Home | null {
     upper
   };
 }
+
+/**
+ * 後院（2026-11-20 使用者：泳池進得去、跳進去有水花；躺椅能躺）：木平台架高 HOME_DECK_Y，泳池在平台裡、池底就是地面，
+ * 所以從平台走（或跳）進池裡往下 HOME_DECK_Y，池邊爬得上來。本地座標（房子中心為原點）。
+ */
+export const HOME_DECK_Y = 0.26;
+export const HOME_POOL_FLOOR = 0.02;
+export const HOME_WATER_Y = 0.22;
+const DECK = { x0: -HOME_W / 2, x1: HOME_W / 2, z0: HOME_D / 2 + 0.14, z1: HOME_D / 2 + 1.39 };
+export const HOME_POOL = { x0: -2.2, x1: 0.4, z0: HOME_D / 2 + 0.31, z1: HOME_D / 2 + 1.01 };
+/** 後院躺椅（本地座標）：頭朝房子、面向南；躺椅本身不擋人（躺得上去），只擋車。 */
+export const HOME_LOUNGERS = [1.0, 1.6, 2.2].map((x) => ({ x, z: HOME_D / 2 + 0.66 }));
+
+const localIn = (home: Home, p: Point, b: { x0: number; x1: number; z0: number; z1: number }) => {
+  const x = p.x - home.center.x;
+  const z = p.z - home.center.z;
+  return x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1;
+};
+/** 後院地面高：平台上 HOME_DECK_Y、泳池裡池底；其他回 null。 */
+export function homeYardY(home: Home | null, p: Point): number | null {
+  if (!home) return null;
+  if (localIn(home, p, HOME_POOL)) return HOME_POOL_FLOOR;
+  if (localIn(home, p, DECK)) return HOME_DECK_Y;
+  return null;
+}
+export function inHomePool(home: Home | null, p: Point): boolean {
+  return !!home && localIn(home, p, HOME_POOL);
+}
+/** 站在後院躺椅旁、上面沒人：回那張躺椅（世界座標、面向南）。 */
+export function nearHomeLounger(home: Home | null, p: Point, others: Point[] = []) {
+  if (!home) return null;
+  let best: { x: number; z: number; heading: number; pitch: number } | null = null;
+  let bd = 0.45;
+  for (const l of HOME_LOUNGERS) {
+    const w = { x: home.center.x + l.x, z: home.center.z + l.z };
+    const d = Math.hypot(w.x - p.x, w.z - p.z);
+    if (d >= bd || others.some((o) => Math.hypot(o.x - w.x, o.z - w.z) < 0.15)) continue;
+    best = { ...w, heading: 0, pitch: 0 };
+    bd = d;
+  }
+  return best;
+}
+/** 哪張空躺椅上有貓（照時間決定，每台電腦一樣；每 90 秒換一次，四次有一次沒貓）。taken 是有人躺的躺椅編號。 */
+export function homeCatLounger(nowMs: number, taken: number[]): number | null {
+  const slot = Math.floor(nowMs / 90000);
+  const h = (Math.imul(slot ^ 0x9e3779b9, 2654435761) >>> 0) % 16;
+  if (h % 4 === 3) return null;
+  const free = HOME_LOUNGERS.map((_, i) => i).filter((i) => !taken.includes(i));
+  return free.length ? free[h % free.length]! : null;
+}
+
+/** 遊戲室西牆通往車庫的門（本地 z 範圍，約 1.1 公尺寬；車庫模型自己的側門在 z ≈ −1.85，對齊它）。 */
+export const HOME_GARAGE_DOOR = { z0: -0.45, z1: 0.08 };
+/** 樓梯底下多高才算走得過去（人高約 0.47）。 */
+const STAIR_HEADROOM = 0.5;
 
 /** 二樓夾層的範圍（本地座標）：西側 x < HOME_MEZZ.x 那條、北側 z < HOME_MEZZ.z 那條；其他是挑高的客廳上空。 */
 export const HOME_MEZZ = { x: -1.1, z: -0.2 };
@@ -1163,6 +1232,7 @@ function stairHeight(home: Home, p: Point): number | null {
 /** 人在屋子裡時腳下的地板高度。樓梯是斜坡，其他地方依現在的高度留在一樓或二樓。 */
 /** 鏡頭在這一點最高能到多高：一樓站在夾層底下是夾層樓板下，其他（挑高客廳、二樓）是屋頂下。 */
 export function homeCeiling(home: Home, p: Point, feetY: number): number {
+  if (p.x < home.box.minX) return HOME_STORY - 0.04; // 西翼車庫只有一層
   const x = p.x - home.center.x;
   const z = p.z - home.center.z;
   const s = home.stair;
@@ -1174,7 +1244,8 @@ export function homeCeiling(home: Home, p: Point, feetY: number): number {
 export function homeFloorY(home: Home | null, p: Point, feetY?: number): number | null {
   if (!home || !inBox(p, home.box, 0.16)) return null;
   const ramp = stairHeight(home, p);
-  if (ramp !== null) return ramp;
+  // 樓梯高的那段底下走得過去（往車庫的門在那裡）：人在地上、樓梯面比頭還高就當成一樓地板
+  if (ramp !== null && !(feetY !== undefined && feetY < 0.1 && ramp > feetY + STAIR_HEADROOM)) return ramp;
   if (feetY === undefined || feetY <= HOME_STORY * 0.45) return 0;
   return onMezz(home, p) ? HOME_STORY : 0; // 挑高客廳上空沒有樓板（欄杆擋著，萬一越過就掉回一樓）
 }
@@ -1183,7 +1254,7 @@ export function homeFloorY(home: Home | null, p: Point, feetY?: number): number 
 export function homeStepBlocked(home: Home | null, p: Point, feetY: number): boolean {
   if (!home) return false;
   const ramp = stairHeight(home, p);
-  return ramp !== null && ramp > feetY + 0.32;
+  return ramp !== null && ramp > feetY + 0.32 && !(feetY < 0.1 && ramp > feetY + STAIR_HEADROOM);
 }
 
 export type DoorSide = 'in' | 'out';

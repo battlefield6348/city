@@ -54,6 +54,8 @@ import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, ty
 import CityRace from '@/city/CityRace.vue';
 import CityRaceApp from '@/city/CityRaceApp.vue';
 import CityGarageApp from '@/city/CityGarageApp.vue';
+import CityTvApp from '@/city/CityTvApp.vue';
+import { packTv, parseTv, tvPause, tvPlay, tvResume, tvStop, TV_OFF, type HomeTvState } from '@/city/homeTv';
 import { loadMyVehicle, saveMyVehicle, type MyVehicle } from '@/city/myVehicle';
 import type { TrackKind } from '@/city/raceTrack';
 import { useCityRace } from '@/city/useCityRace';
@@ -91,6 +93,18 @@ function pickVehicle(v: MyVehicle) {
   saveMyVehicle(v);
   scene.value?.setMyVehicle(v);
 }
+// 客廳電視播 YouTube（2026-11-20 使用者）：手機的「電視」分頁控制，只有人在住家裡才能按；狀態放進城市狀態 tv 廣播，取最新的
+const homeTv = ref<HomeTvState>(TV_OFF);
+const tvInHome = ref(false);
+function setTv(next: HomeTvState) {
+  if (!scene.value?.inHomeNow()) return message.warning('要在自己家裡才能控制電視');
+  homeTv.value = next;
+  scene.value.setHomeTv(next);
+}
+const tvPlayId = (id: string) => setTv(tvPlay(id, Date.now()));
+const tvPauseNow = () => setTv(tvPause(homeTv.value, Date.now()));
+const tvResumeNow = () => setTv(tvResume(homeTv.value, Date.now()));
+const tvStopNow = () => setTv(tvStop(Date.now()));
 // 場景可能是夜晚，但介面仍是淺色；按鈕要有自己的底色，不能透出夜空。
 const cityButtonTheme: NonNullable<GlobalThemeOverrides['Button']> = {
   color: 'var(--iini-overlay)',
@@ -961,6 +975,11 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   scene.value?.setPeer(e.from, people.nameOf(e.user), s.avatar ?? avatarOf({ id: e.user, avatar: null }), s);
   // 追他的警察（S56-4）：沒帶 po 就收掉
   scene.value?.setPeerSea(e.from, (e.data as {sm?:unknown}).sm);
+  const tv = parseTv((e.data as { tv?: unknown }).tv);
+  if (tv && tv.t > homeTv.value.t) {
+    homeTv.value = tv;
+    scene.value?.setHomeTv(tv);
+  }
   scene.value?.setPeerWarship(e.from, (e.data as { wr?: unknown }).wr);
   scene.value?.setPeerPolice(e.from, parsePolice((e.data as { po?: unknown }).po));
   scene.value?.setPeerArmy(e.from, parseArmy((e.data as { ar?: unknown }).ar)); // 別人變身怪獸時打他的軍隊（S126）
@@ -1097,6 +1116,11 @@ const presence = !PLAY ? undefined : setInterval(() => {
   } = sc.myState();
   const gc = sc.gossipSnapshot();
   if (gc.length) state.gc = gc;
+  const inHomeNow = sc.inHomeNow();
+  // 一進住家短暫提示（2026-11-20 使用者：進到住家的人都能控制電視，提示已連上 Wi-Fi）
+  if (inHomeNow && !tvInHome.value) message.info('📶 已連上住家 Wi-Fi，可以用手機（T）的「電視」控制客廳電視', { duration: 3000 });
+  tvInHome.value = inHomeNow;
+  if (homeTv.value.t) (state as { tv?: unknown }).tv = packTv(homeTv.value); // 知道電視狀態的人都帶著，晚進來的人收得到
   if (!trackKinds.value.length) trackKinds.value = sc.trackKinds();
   const rr = race.tick();
   if (rr.rc) state.rc = rr.rc;
@@ -1412,6 +1436,7 @@ onBeforeUnmount(offChange);
         >
           <template #gossip><CityGossipReader @count="scene?.setGossipCount($event)" @read="markGossipRead" /></template>
           <template v-if="PLAY" #garage><city-garage-app :selected="myVehicle" @pick="pickVehicle" /></template>
+          <template v-if="PLAY" #tv><city-tv-app :in-home="tvInHome" :state="homeTv" @play="tvPlayId" @pause="tvPauseNow" @resume="tvResumeNow" @stop="tvStopNow" /></template>
           <template v-if="PLAY" #race>
             <city-race-app :race="race" :kinds="trackKinds" :online="connectionId() !== null" />
           </template>
