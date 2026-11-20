@@ -1,6 +1,7 @@
 import { WEAPONS, type Weapon } from './combat';
 import { CAR, type DriveInput, type DriveState, type Handling, BRAKE } from './drive';
 import type { Point } from './walk';
+import { packJets, parseJets, type JetView, type JetWire, type PoliceJet } from './policeJets';
 
 // 警察（S56-2，純函式）：通緝時派警車追你，靠近了警察下車拿手槍追著打，你開車跑遠他們回車上再追。
 // 由被通緝的那個人自己的分頁跑（使用者決定），場景負責碰撞、畫面與打擊。
@@ -285,18 +286,20 @@ export interface PoliceView {
   cars: { id: number; x: number; z: number; heading: number; burnt: boolean }[]; // id：舊版沒送是 -1（打不到）
   cops: { id: number; x: number; z: number; heading: number; pose: CopPose }[];
   heli: { x: number; y: number; z: number; heading: number; wreck: boolean } | null;
+  jets: JetView[]; // S179 警方戰鬥機
 }
 export interface PoliceWire {
   c: [number, number, number, 0 | 1, number][];
   p: [number, number, number, number, number][];
   h?: [number, number, number, number, 0 | 1];
+  j?: JetWire[]; // S179，見 policeJets.ts
 }
 const MAX_WIRE_CARS = 6; // 3 台在追、3 台爛車還沒收
 const MAX_WIRE_COPS = 12;
 const MAX_COORD = 10000;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-export function packPolice(cars: Cruiser[], cops: Cop[], heli: { x: number; y: number; z: number; heading: number; wreck: number | null } | null): PoliceWire {
+export function packPolice(cars: Cruiser[], cops: Cop[], heli: { x: number; y: number; z: number; heading: number; wreck: number | null } | null, jets: PoliceJet[] = []): PoliceWire {
   // 超過上限就截（還在追的、站著的排前面）：爛車、倒地的人留一陣子才收，3 星打得兇時會超過，超過的話別人整包不收、警察全不見（審查抓到）
   const w: PoliceWire = {
     c: [...cars].sort((a, b) => Number(a.burnt) - Number(b.burnt)).slice(0, MAX_WIRE_CARS).map((c) => [r2(c.state.x), r2(c.state.z), r2(c.state.heading), c.burnt ? 1 : 0, c.id]),
@@ -307,23 +310,27 @@ export function packPolice(cars: Cruiser[], cops: Cop[], heli: { x: number; y: n
       .map((c) => [r2(c.x), r2(c.z), r2(c.heading), c.state === 'down' ? 2 : c.state === 'aim' ? 1 : 0, c.id])
   };
   if (heli) w.h = [r2(heli.x), r2(heli.y), r2(heli.z), r2(heli.heading), heli.wreck === null ? 0 : 1];
+  if (jets.length) w.j = packJets(jets);
   return w;
 }
 
 /** 別人送的 po（不可信）：數字都要是有限數、在範圍內，數量有上限；壞掉整包 null。 */
 export function parsePolice(data: unknown): PoliceView | null {
   if (!data || typeof data !== 'object') return null;
-  const d = data as { c?: unknown; p?: unknown; h?: unknown };
+  const d = data as { c?: unknown; p?: unknown; h?: unknown; j?: unknown };
   const ok = (a: unknown, len: number): a is number[] => Array.isArray(a) && a.length === len && a.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < MAX_COORD);
   if (!Array.isArray(d.c) || !Array.isArray(d.p) || d.c.length > MAX_WIRE_CARS || d.p.length > MAX_WIRE_COPS) return null;
   const row = (x: unknown) => ok(x, 4) || ok(x, 5); // 第 5 個是編號（2026-11-03 加，舊版沒有）
   if (!d.c.every(row) || !d.p.every(row)) return null;
   if (d.h !== undefined && !ok(d.h, 5)) return null;
+  const jets = parseJets(d.j);
+  if (!jets) return null;
   const h = d.h as number[] | undefined;
   return {
     cars: (d.c as number[][]).map(([x, z, heading, b, id]) => ({ id: id ?? -1, x: x!, z: z!, heading: heading!, burnt: b === 1 })),
     cops: (d.p as number[][]).map(([x, z, heading, p, id]) => ({ id: id ?? -1, x: x!, z: z!, heading: heading!, pose: COP_POSES[p === 2 ? 2 : p === 1 ? 1 : 0] })),
-    heli: h ? { x: h[0]!, y: h[1]!, z: h[2]!, heading: h[3]!, wreck: h[4] === 1 } : null
+    heli: h ? { x: h[0]!, y: h[1]!, z: h[2]!, heading: h[3]!, wreck: h[4] === 1 } : null,
+    jets
   };
 }
 
@@ -331,12 +338,12 @@ export function parsePolice(data: unknown): PoliceView | null {
 // w 是 'car' 時是開車撞倒
 export interface PoliceHit {
   to: number; // 警察的主人（連線編號）
-  k: 'cop' | 'car' | 'heli' | 'army';
-  i: number; // 警察、警車的編號（直升機只有一架，0）；army 是變身時軍隊的單位編號（2026-11-12 打下電腦開的戰鬥機，to 是變身的人）
+  k: 'cop' | 'car' | 'heli' | 'army' | 'jet';
+  i: number; // 警察、警車的編號（直升機只有一架，0）；army 是變身時軍隊的單位編號（2026-11-12 打下電腦開的戰鬥機，to 是變身的人）；jet 是警方戰鬥機的編號（S179）
   w: Weapon | 'car';
 }
 const MAX_POLICE_HITS = 8;
-const HIT_KINDS = ['cop', 'car', 'heli', 'army'] as const;
+const HIT_KINDS = ['cop', 'car', 'heli', 'army', 'jet'] as const;
 
 /** 別人送來的 ph（不可信）：只留打給 me 的、格式對的。 */
 export function parsePoliceHits(data: unknown, me: number): Omit<PoliceHit, 'to'>[] {

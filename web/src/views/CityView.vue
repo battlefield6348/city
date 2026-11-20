@@ -384,6 +384,7 @@ onMounted(async () => {
     loading: (done, total) => (kits.value = { done, total }),
     pick: (key) => key && router.push({ name: 'city-issue', params: { key } }),
     hover: (b, x, y) => (tip.value = b ? { b, x, y } : null),
+    policeLock: (lv) => setLockedBy(POLICE_LOCK_ID, lv), // S179 警方戰鬥機鎖你，跟別人鎖你同一套警告
     mode: (m, l) => {
       cityMode.value = m;
       locked.value = l;
@@ -1066,6 +1067,7 @@ let pendingShots: ShotWire[] = []; // 自己剛發射的火箭、丟出去的手
 const lastHits = new Map<string, HitBudget>();
 // 被鎖定警告（2026-11-12 使用者要求，不要聲音）：誰在鎖自己（連線編號 → 等級），照最高的顯示；他的下一則沒帶 lw、離開就解除
 const lockedBy = new Map<number, LockWarn>();
+const POLICE_LOCK_ID = -2; // 警方戰鬥機在 lockedBy 裡的編號（連線編號都不是負的）
 const lockWarn = ref<LockWarn>(0);
 const LOCK_WARN_TEXT: Record<Exclude<LockWarn, 0>, string> = { 1: '⚠ 有人正在鎖定你', 2: '⚠ 你被鎖定了', 3: '⚠ 飛彈來襲' };
 function setLockedBy(id: number, lv: LockWarn) {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { drive, type DriveState } from './drive';
 import { BOARD_RANGE, CORNER_RANGE, cornerRange, DISMOUNT, laneAim, lineClear, packPolice, parsePolice, parsePoliceHits, waypoint, chaseInput, copThink, cruisersFor, dismount, FIRE_EVERY, hitChance, REMOUNT, SHOOT_RANGE, spawnSpot, SPAWN_MAX, SPAWN_MIN, updateStuck, type Cop, type Cruiser } from './police';
+import { spawnJet } from './policeJets';
 
 const bounds = { minX: -200, maxX: 200, minZ: -200, maxZ: 200 };
 const cruiser = (s: Partial<DriveState> = {}): Cruiser => ({ id: 1, state: { x: 0, z: 0, heading: 0, speed: 0, slip: 0, ...s }, stuck: 0, reverse: 0, burnt: false });
@@ -198,5 +199,16 @@ describe('警車過路口前減速（2026-11-06 沒有極速後）', () => {
   it('越快越早開始煞，煞得到 CORNER_SPEED', () => {
     expect(cornerRange(3)).toBe(CORNER_RANGE);
     expect(cornerRange(15)).toBeGreaterThan(CORNER_RANGE + 6);
+  });
+});
+
+describe('警方戰鬥機的線上格式（S179）', () => {
+  it('戰鬥機打包進 po 的 j、拆開一樣；沒帶是空的、壞掉整包不收；打下戰鬥機的 ph 收得到', () => {
+    const jet = { ...spawnJet(4, { x: 0, y: 20, z: 0 }, 0), wreck: null };
+    const v = parsePolice(JSON.parse(JSON.stringify(packPolice([], [], null, [jet]))))!;
+    expect(v.jets.map((j) => [j.id, j.wreck])).toEqual([[4, false]]);
+    expect(parsePolice(packPolice([], [], null))!.jets).toEqual([]);
+    expect(parsePolice({ c: [], p: [], j: [[1, 2]] })).toBeNull();
+    expect(parsePoliceHits({ ph: [{ to: 5, k: 'jet', i: 4, w: 'rocket' }] }, 5)).toEqual([{ k: 'jet', i: 4, w: 'rocket' }]);
   });
 });

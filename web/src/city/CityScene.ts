@@ -157,6 +157,7 @@ import { RUNWAY_LENGTH, RUNWAY_U, RUNWAY_WIDTH, TAXI_U, type Airport } from './a
 import { PLAY } from '@/play';
 import { METERS_PER_UNIT } from './phone';
 import { commit, evading, shareStars, tickWanted, WANTED_NONE, MAX_STARS, type Crime, type Wanted } from './wanted';
+import { JET_COUNT, JET_RESPAWN, JET_SEE, leaveJet, spawnJet, stepJet, type PoliceJet } from './policeJets';
 import { cornerRange, GHOST_SECONDS, POLICE_CAR, JAM_SECONDS, laneAim, lineClear, PATROLS, waypoint, chaseInput, COP_HP, COP_RUN, copThink, CREW, cruisersFor, DISMOUNT, dismount, SLOW_DOWN, hitChance, RESPAWN_SECONDS as POLICE_RESPAWN, SEE_RANGE, spawnSpot, updateStuck, type Cop, type Cruiser, packPolice, type PoliceHit, type PoliceView, type PoliceWire } from './police';
 import { applyResidents, createResidents, knockDown, packResidents, relayoutResidents, RESIDENT_MODELS, scare, SCARE, stepResidents, type ResidentState, type ResidentWire, type Residents, type Threat } from './residents';
 import { makeSmallPlane, smallPlaneKit, stepGear, withGear, type SmallPlane } from './planeModel';
@@ -296,7 +297,7 @@ const JET_STANDS = [-14, -7, 7]; // 變身時機場停給玩家開的戰鬥機�
 const LANE_DASH = 1; // 高速公路分線虛線一段多長、每多遠一段（2026-11-12 主線改兩線道）
 const LANE_DASH_EVERY = 3;
 const STEP_SLACK = 0.5; // 帶狀路面約每 0.5 取一點：虛線那段要容許一個取樣間距，不然一段只剩半格
-const AIR_KEY = /^[abh]/; // 天上的鎖定目標編號（lockTargets(true)：軍隊戰鬥機、基地戰鬥機、警用直升機、海軍直升機 `hn`）
+const AIR_KEY = /^[abhj]/; // j 是警方戰鬥機（S179）； 天上的鎖定目標編號（lockTargets(true)：軍隊戰鬥機、基地戰鬥機、警用直升機、海軍直升機 `hn`）
 const LOCK_NEAR_2D = 4; // 2D 鎖定：游標離目標畫出來的位置多近開始鎖（世界單位，約 15 公尺）；鎖著的放寬到 1.7 倍才放（2026-11-12）
 const ARMY_ENTER = 2.2; // 離那台多近能按 F（坦克、戰鬥機比車大）
 // 平常（沒人變身）開軍事基地停著的車（S128 使用者問「為什麼裡面的載具都不能開」）：armyRide 的 owner 是 BASE_OWNER，
@@ -1383,6 +1384,8 @@ export interface CitySceneEvents {
   pick: (key: string | null) => void;
   // 滑過建築時給 tooltip 用的資料與容器內座標；離開建築給 null
   hover: (b: Building | null, x: number, y: number) => void;
+  // 警方戰鬥機鎖你（S179）：0 沒在鎖、1 鎖定中、2 鎖上了、3 飛彈在追；有變才發
+  policeLock?: (lv: LockWarn) => void;
   // 模式或游標鎖定變了（行走時 locked 為 false 代表要點一下畫面才能轉頭）
   mode: (mode: CityMode, locked: boolean) => void;
   // 上下車提示變了：enter 附近有車可以按 F 上車、drive 正在開車（按 F 下車）、null 都不是
@@ -2107,11 +2110,16 @@ export class CityScene {
   // 警用直升機（S56-3）：wreck 是被擊落後過了幾秒（null 是還在飛）
   private copter: { model: HeliModel; x: number; y: number; z: number; heading: number; fire: number; wreck: number | null; boomed: boolean } | null = null;
   private copterRespawn = 0;
+  // 警方戰鬥機（S179）：通緝 3 星而且在開戰鬥機時派，見 policeJets.ts 與 updatePoliceJets
+  private policeJets: { jet: PoliceJet; view: ReturnType<CityScene['makeArmyView']>; boomed: boolean }[] = [];
+  private jetWait: number[] = []; // 打下來的那幾架還要幾秒才補
+  private nextJetId = 0;
+  private jetLock: LockWarn = 0;
   // 別人的警察（S56-4）：連線編號 → 他送的 po 與畫出來的東西（只有畫面）
   private patrolRefill = PATROL_REFILL;
   private peerRunOver = new Map<string, number>(); // 撞倒別人的警察：上次送的時間
   private policeHits: PoliceHit[] = []; // 打到別人的警察（2026-11-03），CityView 送出後清掉
-  private peerPolice = new Map<number, { view: PoliceView; cars: CruiserView[]; cops: CopRig[]; heli: HeliModel | null }>();
+  private peerPolice = new Map<number, { view: PoliceView; cars: CruiserView[]; cops: CopRig[]; heli: HeliModel | null; jets: Map<number, THREE.Object3D> }>();
   private wantedShown = '';
   private crewSeen = new Map<number, number>(); // 上一格同車的人幾顆星（shareStars）
   private tumble: { vx: number; vz: number; until?: number } | null = null; // 跳車後往前滾（S55），滾完才能走
@@ -9133,7 +9141,7 @@ export class CityScene {
     if (hit !== null || wall !== null) {
       const at = p.clone().addScaledVector(lk.dir, hit ?? wall!);
       dropModel(this.scene, r.obj);
-      if (!r.ghost) this.explode(at);
+      if (!r.ghost) this.explode(at, 'rocket', r.police); // 警方戰鬥機的飛彈照警察的爆炸算（S179）
       return false;
     }
     r.t += step;
@@ -9152,7 +9160,7 @@ export class CityScene {
     if (r.t >= r.len || p.y <= this.groundAt(p, p.y)) {
       const at = p.clone();
       dropModel(this.scene, r.obj);
-      if (!r.ghost) this.explode(at);
+      if (!r.ghost) this.explode(at, 'rocket', r.police);
       return false;
     }
     const flicker = 0.7 + Math.random() * 0.6;
@@ -13760,6 +13768,94 @@ export class CityScene {
   }
 
   // 警用直升機（S56-3）：3 星才有，繞著你飛、發火箭；回傳看不看得到你
+  // 自己開的戰鬥機在天上時機身中心（S179：警方戰鬥機追它、飛彈鎖它）；沒在開、停在地上是 null
+  private myJetAt(): THREE.Vector3 | null {
+    const s = this.armyRide?.plane;
+    if (!s || this.dead !== null || this.mode !== 'walk' || s.y - this.groundAt(s, 0) < 0.5) return null;
+    return new THREE.Vector3(s.x, s.y + 0.3, s.z);
+  }
+
+  private dropPoliceJets() {
+    for (const p of this.policeJets) this.dropArmyView(p.view);
+    this.policeJets = [];
+    this.jetWait = [];
+  }
+
+  // 警方戰鬥機（S179，使用者要求）：通緝 3 星而且在天上開戰鬥機才追；全城共用 JET_COUNT 架（先被通緝的先拿，同警車、警用直升機）；
+  // 不追了（下機、落地、掉星、死掉）就飛走；打下來的墜毀、JET_RESPAWN 秒後補。回傳看不看得到你
+  private updatePoliceJets(dt: number): boolean {
+    if (this.mode !== 'walk') {
+      if (this.policeJets.length) this.dropPoliceJets();
+      this.setJetLock(0);
+      return false;
+    }
+    const me = this.myJetAt();
+    const chase = me !== null && !this.kaiju && this.wanted.stars >= 3;
+    const peers = [...this.peerPolice].map(([id, p]) => ({ id, n: p.view.jets.filter((j) => !j.wreck).length }));
+    const taken = peers.reduce((a, p) => a + p.n, 0);
+    const alive = this.policeJets.filter((p) => p.jet.wreck === null && !p.jet.leaving);
+    // 同時拿到超過的（連線延遲）：連線編號大的放掉最後一架
+    if (alive.length && alive.length + taken > JET_COUNT && peers.some((p) => p.n > 0 && this.connId !== null && p.id < this.connId)) alive[alive.length - 1]!.jet.leaving = true;
+    this.jetWait = this.jetWait.map((t) => t - dt).filter((t) => t > 0);
+    // 墜毀中的也佔一個名額（墜毀完才開始 JET_RESPAWN 倒數），不然打下一架馬上補
+    const falling = this.policeJets.filter((p) => p.jet.wreck !== null).length;
+    if (chase && alive.length + falling + this.jetWait.length < JET_COUNT - taken) {
+      const view = this.makeArmyView('jet');
+      if (view.gear) view.gear.visible = false; // 收起落架飛來
+      this.policeJets.push({ jet: spawnJet(this.nextJetId++, me, Math.random() * Math.PI * 2), view, boomed: false });
+    }
+    let seen = false;
+    let lock: LockWarn = 0;
+    for (const p of [...this.policeJets]) {
+      const j = p.jet;
+      if (j.wreck !== null) {
+        // 被打下來：打轉往下掉，落地爆炸燒黑，8 秒後收掉、開始補一架的倒數
+        j.wreck += dt;
+        j.heading += dt * 4;
+        const ground = this.groundAt(j, j.y);
+        j.y = Math.max(ground, j.y - dt * (4 + j.wreck * 8));
+        if (!p.boomed && (j.wreck < dt * 1.5 || j.y <= ground + 0.01)) {
+          p.boomed = true;
+          this.boom(new THREE.Vector3(j.x, j.y + 0.3, j.z));
+          this.myBooms.push([Math.round(j.x * 100) / 100, Math.round((j.y + 0.3) * 100) / 100, Math.round(j.z * 100) / 100]);
+          burn(p.view.obj);
+        }
+        if (j.wreck > 8) {
+          this.dropArmyView(p.view);
+          this.policeJets.splice(this.policeJets.indexOf(p), 1);
+          this.jetWait.push(JET_RESPAWN);
+          continue;
+        }
+      } else if (!chase || j.leaving) {
+        if (leaveJet(j, this.eye, dt)) {
+          this.dropArmyView(p.view);
+          this.policeJets.splice(this.policeJets.indexOf(p), 1);
+          continue;
+        }
+      } else {
+        const r = stepJet(j, me, this.heliFloor(j) + 3, dt); // 不低於腳下的地面、屋頂、山 3 以上
+        if (r.lock > lock) lock = r.lock;
+        if (Math.hypot(j.x - me.x, j.y - me.y, j.z - me.z) < JET_SEE) seen = true;
+        if (r.fire) {
+          const from = new THREE.Vector3(j.x + Math.sin(j.heading) * 1.2, j.y - 0.1, j.z + Math.cos(j.heading) * 1.2);
+          this.launch(from, me.clone(), false, true, false, { key: 'me', air: true });
+        }
+      }
+      const o = p.view.obj;
+      o.position.set(j.x, j.y, j.z);
+      o.rotation.set(0, j.heading, j.wreck !== null ? j.wreck * 3 : 0);
+    }
+    if (me && this.rockets.some((r) => !r.ghost && r.police && r.lock?.key === 'me')) lock = 3; // 死了、下機之後還在飛的不算
+    this.setJetLock(lock);
+    return seen;
+  }
+
+  private setJetLock(lv: LockWarn) {
+    if (lv === this.jetLock) return;
+    this.jetLock = lv;
+    this.events.policeLock?.(lv);
+  }
+
   private updateCopter(dt: number, target: Point & { onFoot: boolean }, stars: number): boolean {
     let c = this.copter;
     if (stars < 3) {
@@ -13889,6 +13985,10 @@ export class CityScene {
         u.dead = 0;
         this.boom(new THREE.Vector3(u.x, this.groundAt(u, 0) + u.y + 0.5, u.z));
       }
+    } else if (h.k === 'jet') {
+      // 別人打下追自己的警方戰鬥機（S179）：追蹤彈追得遠，距離照鎖定飛彈的射程算
+      const j = this.policeJets.find((p) => p.jet.id === h.i && p.jet.wreck === null)?.jet;
+      if (j && breaks && Math.hypot(j.x - by.x, j.z - by.z) <= MISSILE_RANGE + BLAST_RADIUS + 2) j.wreck = 0;
     } else {
       const cp = this.copter;
       if (cp && cp.wreck === null && h.w !== 'car' && breaks && close(cp)) cp.wreck = 0;
@@ -13909,6 +14009,12 @@ export class CityScene {
   // 警察的火箭炸到自己：開車連車一起、走路照高度（在屋頂、高架上時炸在底下的打不到）；載具上、頂樓不算
   private policeHitMe(at: THREE.Vector3) {
     if (this.dead !== null || this.mode !== 'walk' || this.inSanctuary() || this.paused || this.inHome()) return;
+    // 開戰鬥機（S179）：炸在機身附近就墜毀陣亡
+    const jet = this.myJetAt();
+    if (jet) {
+      if (jet.distanceTo(at) < BLAST_RADIUS + MISSILE_HIT) this.crashArmy({ by: null, how: 'rocket' });
+      return;
+    }
     const me = this.driving ? this.driving.state : this.eye;
     if (Math.hypot(me.x - at.x, me.z - at.z) >= BLAST_RADIUS || Math.abs(this.feet() - at.y) > BLAST_RADIUS) return; // 在屋頂、高架上時炸在底下的打不到
     const kill: Kill = { by: null, how: 'rocket' };
@@ -13922,8 +14028,8 @@ export class CityScene {
   /** 自己的警察（S56-4），CityView 放進狀態的 po；沒有警察回 null。 */
   policeSnapshot(): PoliceWire | null {
     const P = this.police;
-    if (!P.cruisers.length && !P.cops.length && !this.copter) return null;
-    return packPolice(P.cruisers, P.cops, this.copter);
+    if (!P.cruisers.length && !P.cops.length && !this.copter && !this.policeJets.length) return null;
+    return packPolice(P.cruisers, P.cops, this.copter, this.policeJets.map((p) => p.jet));
   }
 
   /** 別人的警察（S56-4，CityView 照他的 po 給；沒有是 null）：只畫出來。 */
@@ -13934,7 +14040,7 @@ export class CityScene {
       return;
     }
     if (cur) cur.view = view;
-    else this.peerPolice.set(id, { view, cars: [], cops: [], heli: null });
+    else this.peerPolice.set(id, { view, cars: [], cops: [], heli: null, jets: new Map() });
   }
 
   private dropPeerPolice(id: number) {
@@ -13947,6 +14053,7 @@ export class CityScene {
       r.root.traverse((o) => o instanceof THREE.SkinnedMesh && o.skeleton.dispose());
     }
     if (p.heli) dropModel(this.scene, p.heli.obj);
+    for (const o of p.jets.values()) dropModel(this.scene, o);
     this.peerPolice.delete(id);
   }
 
@@ -14012,6 +14119,26 @@ export class CityScene {
       if (v.heli && p.heli) {
         near(p.heli.obj, v.heli.x, v.heli.y, v.heli.z, v.heli.heading);
         if (!v.heli.wreck) p.heli.rotor.rotation.y += dt * 25;
+      }
+      // 警方戰鬥機（S179）：照編號增減，墜毀中的燒黑
+      for (const [jid, o] of p.jets) if (!v.jets.some((j) => j.id === jid)) {
+        dropModel(this.scene, o);
+        p.jets.delete(jid);
+      }
+      for (const j of v.jets) {
+        let o = p.jets.get(j.id);
+        if (!o) {
+          const made = this.makeArmyView('jet');
+          if (made.gear) made.gear.visible = false;
+          o = made.obj;
+          o.position.set(j.x, j.y, j.z);
+          p.jets.set(j.id, o);
+        }
+        if (j.wreck && !o.userData.burnt) {
+          burn(o);
+          o.userData.burnt = true;
+        }
+        near(o, j.x, j.y, j.z, j.heading);
       }
     }
   }
@@ -14217,6 +14344,7 @@ export class CityScene {
 
   dispose() {
     this.tvLayer?.domElement.remove();
+    this.dropPoliceJets();
     for (const r of this.reapers) disposeObject(r.g);
     for (const sh of this.aaShells) this.scene.remove(sh.mesh);
     this.aaShellGeo.dispose();
@@ -16395,6 +16523,8 @@ export class CityScene {
       if (p.plane) list.push(p.plane.obj);
     }
     for (const p of this.peerPolice.values()) if (p.heli) list.push(p.heli.obj);
+    for (const p of this.policeJets) list.push(p.view.obj); // 警方戰鬥機（S179）
+    for (const p of this.peerPolice.values()) list.push(...p.jets.values());
     // 變身的怪獸（S126）也畫在像素城市上面（50 公尺比大樓高）
     if (this.kaiju) list.push(this.kaiju.rig.root);
     for (const p of this.peers.values()) if (p.kaiju) list.push(p.kaiju.root);
@@ -16604,6 +16734,17 @@ export class CityScene {
   // 電腦開的送給變身的人（ph 的 army，他那邊打爆、停機位的照 restock 補）
   private hitJet(key: string, w: 'rocket' | 'grenade') {
     if (key.startsWith('h')) return; // 警用直升機：explode 自己會擊落
+    if (key.startsWith('j')) {
+      // 警方戰鬥機（S179）：`j-1:編號` 是追自己的、`j連線編號:編號` 是追別人的；打下來算攻擊警察
+      const [owner, id] = key.slice(1).split(':').map(Number) as [number, number];
+      if (owner >= 0) return void this.hitPeerPolice(owner, 'jet', id, w);
+      const j = this.policeJets.find((p) => p.jet.id === id)?.jet;
+      if (j && j.wreck === null) {
+        j.wreck = 0;
+        this.crime('police');
+      }
+      return;
+    }
     if (key.startsWith('b')) return void this.hits.push({ to: Number(key.slice(1)), w });
     const [owner, id] = key.slice(1).split(':').map(Number) as [number, number];
     const u = this.peerArmies.get(owner)?.find((v) => v.id === id);
@@ -16614,6 +16755,7 @@ export class CityScene {
 
   /** 鎖定的目標現在在哪（飛彈每格追它）；不見了是 null。 */
   private lockAt(key: string, air: boolean): THREE.Vector3 | null {
+    if (key === 'me') return this.myJetAt(); // 警方戰鬥機的飛彈追自己（S179）
     const t = this.lockTargets(air).find((v) => v.key === key);
     return t ? new THREE.Vector3(t.at.x, t.at.y, t.at.z) : null;
   }
@@ -16690,6 +16832,10 @@ export class CityScene {
       list.push({ key, at, kind: 'air', ground: this.pixelHeight(at, at.y) });
     };
     if (this.copter?.wreck === null) copter('h-1', this.copter);
+    // 警方戰鬥機（S179）：自己的 `j-1:編號`、別人的 `j連線編號:編號`
+    const pj = (key: string, j: { x: number; y: number; z: number }) => list.push({ key, at: { x: j.x, y: j.y + 0.5, z: j.z }, kind: 'air', ground: this.pixelHeight(j, j.y + 0.5) });
+    for (const p of this.policeJets) if (p.jet.wreck === null) pj(`j-1:${p.jet.id}`, p.jet);
+    for (const [owner, pp] of this.peerPolice) for (const j of pp.view.jets) if (!j.wreck) pj(`j${owner}:${j.id}`, j);
     for (const [owner, pp] of this.peerPolice) if (pp.view.heli && !pp.view.heli.wreck) copter(`h${owner}`, pp.view.heli);
     for (const b of this.seaLife?.batTargets() ?? []) list.push({ key: `hb${b.id}`, at: { x: b.x, y: b.y, z: b.z }, kind: 'air', ground: this.pixelHeight(b, b.y) }); // 怪蝠（2026-11-17）：`h` 開頭 hitJet 不理，explode 的 seaLife.hit 扣血
     for (const n of this.seaLife?.navyTargets() ?? []) if (n.air) copter(`hn${n.id}`, { x: n.x, y: SEA_Y + 9 - HELI_TOP / 2, z: n.z }); // 海軍直升機（`h` 開頭：hitJet 不理，explode 的 seaLife.hit 扣血）
@@ -17002,6 +17148,7 @@ export class CityScene {
     this.updateLapTimer();
     this.updateGateMark(performance.now());
     this.updatePolice(world);
+    if (this.updatePoliceJets(world)) this.policeSeen = true; // S179：戰鬥機看得到你也算（通緝不退）
     this.updateGuards(dt);
     this.drawPeerPolice(dt);
     this.drawArmy(dt);
