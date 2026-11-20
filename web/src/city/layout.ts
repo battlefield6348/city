@@ -32,7 +32,7 @@ export interface Building {
   // 建築中心點（世界座標，地面 y = 0）
   x: number;
   z: number;
-  // 總樓層 = 點數（1 點 1 層，沒估點或 0 點算 1 層；S178 使用者決定）
+  // 總樓層 = 點數（1 點 1 層、小數無條件進位、沒估點或 0 點算 1 層、不封頂；S178 使用者決定）；To Do 是空地 0 層
   // 蓋好的樓層只看狀態：Done 整棟蓋好，其他整棟是藍圖樓層
   floors: number;
   builtFloors: number;
@@ -107,8 +107,8 @@ export const CIVIC_NAME = '市政廣場';
 const CIVIC_COLS = 5;
 const CIVIC_ROWS = 4;
 
-/** 樓層數：1 點 1 層，沒估點或 0 點算 1 層（S178） */
-export const floorsOf = (points: number | null): number => Math.max(1, points ?? 1);
+/** 樓層數：1 點 1 層，小數（0.5、2.5）無條件進位，沒估點或 0 點算 1 層；不封頂（S178 使用者決定） */
+export const floorsOf = (points: number | null): number => Math.max(1, Math.ceil(points ?? 1));
 
 const BUILDING_TYPES: IssueType[] = ['story', 'task', 'bug', 'feature'];
 
@@ -210,7 +210,8 @@ export function layoutCity(issues: IssueSummary[]): CityLayout {
     d.list.forEach((i, idx) => {
       const col = idx % d.cols;
       const row = Math.floor(idx / d.cols);
-      const floors = floorsOf(i.story_points);
+      // To Do 只有空地（使用者決定），開工後才照點數長出樓層
+      const floors = i.status === 'todo' ? 0 : floorsOf(i.story_points);
       buildings.push({
         key: i.key,
         summary: i.summary,

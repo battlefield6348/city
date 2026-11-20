@@ -66,7 +66,7 @@ describe('layoutCity', () => {
     }
   });
 
-  it('樓層數 = 點數（沒估點或 0 點算 1 層），蓋好的樓層只看狀態：Done 整棟、其他 0', () => {
+  it('樓層數 = 點數（小數進位、沒估點或 0 點算 1 層、To Do 是空地 0 層），蓋好的樓層只看狀態：Done 整棟、其他 0', () => {
     n = 0;
     const floorsOf = (points: number | null, status: IssueStatus) => {
       const b = layoutCity([{ ...issue('story', status, null, 4, 2), story_points: points }]).buildings[0]!;
@@ -74,8 +74,11 @@ describe('layoutCity', () => {
     };
     expect(floorsOf(5, 'done')).toEqual([5, 5]);
     expect(floorsOf(13, 'in_progress')).toEqual([13, 0]);
-    expect(floorsOf(null, 'todo')).toEqual([1, 0]);
+    expect(floorsOf(null, 'idea')).toEqual([1, 0]);
     expect(floorsOf(0, 'done')).toEqual([1, 1]);
+    expect(floorsOf(2.5, 'in_review')).toEqual([3, 0]);
+    expect(floorsOf(0.5, 'done')).toEqual([1, 1]);
+    expect(floorsOf(8, 'todo')).toEqual([0, 0]);
   });
 
   it('狀態對應外觀：To Do 空地、Idea 鷹架、In Progress 施工中、In Review 驗收中、Done 完工', () => {

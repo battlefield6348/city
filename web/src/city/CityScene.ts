@@ -3403,7 +3403,7 @@ export class CityScene {
     if (!this.residents) this.residents = createResidents(layout, RES_SEED);
     else if (sig !== this.resSig) this.residents = relayoutResidents(this.residents, layout);
     this.resSig = sig;
-    // 停著的車被新建築占住（例如停在 To Do 空地、後來加了子任務）就推出去
+    // 停著的車被新建築占住（例如停在 To Do 空地、後來開工長出樓層）就推出去
     const area = this.walkArea;
     for (const c of this.traffic?.state.cars ?? []) {
       if (c.free && c !== this.driving?.car && !isChair(c.variant)) c.free = { ...landingSpot(c.free, grow(this.driveBoxes, carExtent(c.free.heading, handlingOf(c.variant).body)), area), heading: c.free.heading }; // 辦公椅在地圖底下的 OFFICE（S163），不在城市範圍裡，不能推
@@ -15545,7 +15545,7 @@ export class CityScene {
       );
     }
 
-    // 藍圖樓層（招牌）：還沒完成的子任務畫成半透明＋藍圖線，建築看起來正在往上長
+    // 藍圖樓層（招牌）：還沒 Done 的建築整棟（樓層數＝點數，S178）畫成半透明＋藍圖線
     const ghostItems = ghost.map(([b, f]) => ({ b, x: b.x, y: floorY(f), z: b.z, w: b.size }));
     const gp = this.palette.ghost;
     this.addLayer(

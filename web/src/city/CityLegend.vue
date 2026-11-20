@@ -21,7 +21,7 @@ const typeSwatches = (Object.keys(TYPE_COLORS) as (keyof typeof TYPE_COLORS)[]).
     {{ STAGE_LABELS[s.stage] }}
   </div>
   <div class="legend-note">藍圖樓層＝還沒 Done</div>
-  <div class="legend-note">高度＝點數（1 點 1 層，沒估點 1 層）</div>
+  <div class="legend-note">高度＝點數（1 點 1 層，沒估點 1 層；To Do 是空地）</div>
   <div class="legend-note">屋頂＝負責人的顏色（右上角選單「選擇顏色」）</div>
   <div class="legend-title">類型（沒指派的屋頂）</div>
   <div v-for="s in typeSwatches" :key="s.t" class="legend-row">

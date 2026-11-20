@@ -2,7 +2,7 @@
 
 把 Jira 專案 IINI（深耕計畫）搬進自建的專案管理工具，用 SimCity 風的 3D 方塊城市呈現進度，部署在公司內網給團隊共用。
 
-- Epic 是街區，Story / Task / Bug / Feature 是建築，點數是樓層數（1 點 1 層）；還沒 Done 的建築畫成半透明的「藍圖樓層」
+- Epic 是街區，Story / Task / Bug / Feature 是建築，點數是樓層數（1 點 1 層）；To Do 是空地，開工後還沒 Done 的建築畫成半透明的「藍圖樓層」
 - 狀態決定外觀：To Do 空地、Idea 鷹架、In Progress 施工中（起重機）、In Review 驗收中（旗子）、Done 完工
 
 ## 功能
