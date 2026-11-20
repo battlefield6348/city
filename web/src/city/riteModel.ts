@@ -27,6 +27,8 @@ interface RiteRig {
   paper: THREE.Group | null; // 一疊金紙（燒金紙）
   broom: THREE.Group | null; // 掃帚（打掃消通緝，S50-7）
   cups: THREE.Group[] | null;
+  homeDrink: THREE.Group | null;
+  homeDrinkKind: 'cola' | 'beer' | null;
   on: boolean;
 }
 
@@ -89,9 +91,39 @@ function rigOf(root: THREE.Object3D): RiteRig {
     const get = (n: string) => root.getObjectByName(n);
     const [r, torso, head, armL, armR, legL, legR] = ['root', 'torso', 'head', 'arm-left', 'arm-right', 'leg-left', 'leg-right'].map(get);
     const bones = r && torso && head && armL && armR && legL && legR ? { root: r, torso, head, armL, armR, legL, legR } : null;
-    d.rite = { bones, incense: null, fish: null, beads: null, paper: null, broom: null, cups: null, on: false };
+    d.rite = { bones, incense: null, fish: null, beads: null, paper: null, broom: null, cups: null, homeDrink: null, homeDrinkKind: null, on: false };
   }
   return d.rite;
+}
+
+/** 把住家冰箱拿出的飲料掛在角色右手骨骼上。 */
+export function setHomeDrink(root: THREE.Object3D, kind: 'cola' | 'beer' | null) {
+  const rr = rigOf(root);
+  if (!rr.bones) return;
+  if (!kind) {
+    if (rr.homeDrink) rr.homeDrink.visible = false;
+    rr.homeDrinkKind = null;
+    return;
+  }
+  if (!rr.homeDrink) {
+    const group = new THREE.Group();
+    const canMat = new THREE.MeshStandardMaterial({ color: '#dc2626', metalness: 0.38, roughness: 0.35 });
+    const can = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.048, 12), canMat);
+    group.add(can);
+    const label = new THREE.Mesh(new THREE.CylinderGeometry(0.0122, 0.0122, 0.022, 12, 1, true), new THREE.MeshBasicMaterial({ color: '#f8fafc' }));
+    group.add(label);
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.002, 12), new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.7, roughness: 0.22 }));
+    rim.position.y = 0.025;
+    group.add(rim);
+    group.position.set(0, -0.1, 0.01);
+    group.rotation.x = -0.18;
+    rr.bones.armR.add(group);
+    rr.homeDrink = group;
+  }
+  rr.homeDrink.visible = true;
+  rr.homeDrinkKind = kind;
+  const can = rr.homeDrink.children[0] as THREE.Mesh;
+  (can.material as THREE.MeshStandardMaterial).color.set(kind === 'beer' ? '#d6a636' : '#dc2626');
 }
 
 // 骨頭往目標角度靠 w；fromRest 是 idle 沒在動的骨頭（腿），從綁定姿勢（無旋轉）算，不然會累積

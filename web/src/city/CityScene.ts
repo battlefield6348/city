@@ -17,6 +17,7 @@ import { drawBikewayPath, drawBikewayProps, fitBench, type BikewayKit } from './
 import { NAVY_DAMAGE, NAVY_HIT, PILOT_SPEED, keepSea, type SeaEvent, type SeaMonsterKind, type SeaPilotPose, type SeaTarget } from './seaEncounter';
 import { SeaCombat } from './seaCombat';
 import { SHELL_BLAST, SHELL_GRAVITY, SHELL_SEA_Y, WARSHIP_SHELL_SPEED as CANNON_SPEED, shellInWater, type ShellArc, type ShellPoint } from './shell';
+import { NINJA_GRASS } from '@/pixelArt/ninjaAdventure';
 import { garageGateBoxes, nearGarageGate, stepGarage, type GarageState } from './homeGarage';
 import { TreeDamage, applyTreeDamage, markTreeInstances } from './treeDamage';
 import { pixelSurfacePoint, rayTerrain } from './pixel/terrainAim';
@@ -44,12 +45,14 @@ import {
   costcoLiftSpot,
   homeAt,
   HOME_STORY,
+  HOME_CHAIR_SEAT_Y,
   homeCeiling,
   HOME_D,
   homeYardY,
   inHomePool,
   nearHomeLounger,
   homeCatLounger,
+  homeCatPattern,
   HOME_LOUNGERS,
   HOME_WATER_Y,
   HOME_TV,
@@ -67,15 +70,17 @@ import {
   nearHomeDesk,
   nearHomeNotebook,
   nearHomeDoor,
+  nearHomeUse,
   onHome,
   stepCostco,
   type CostcoState,
   type Home,
+  type HomeUseId,
   type LootBag,
   type OwnedLoot,
   HOME_H
 } from './costco';
-import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type HomeView } from './costcoModel';
+import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type HomeView, type HomeUseState } from './costcoModel';
 import { markShrine, shrineMeshes } from './pixel/ShrinePixel';
 import { airportMeshes, markAirport } from './pixel/airportPixel';
 import { markSite, siteMeshes } from './pixel/SitePixel';
@@ -192,7 +197,7 @@ import { drawCampus } from './campusDecor';
 import { cleaningLine, cleaningMood, dirtSpots, finished, MOOD_EMOJI, pileNear, pilesLeft, progress, startCleaning, sweep, TOOL_REACH, type Cleaning, type Mood } from './cleaning';
 import { pyramidSandAt } from './roadPyramid';
 import { jiaoCups, jiaoOf, ritePose, JIAO_LANDED, JIAO_RELEASE, newSeed, PAPER_IN, PAPER_LAST, packRite, RITE_SPOTS, riteOver, SPOT_RANGE, spotWorld, type Rite, type RiteKind, type RiteSpot, type SpotId } from './rites';
-import { addRiteMats, makeBroom, poseRite } from './riteModel';
+import { addRiteMats, makeBroom, poseRite, setHomeDrink } from './riteModel';
 import { GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, MAG, MAX_HP, PICK_RANGE, PUNCH_RANGE, punchTarget, regen, hurt, RELOAD, shotTarget, WEAPONS, wheelSlot, type Gun, type Hit, type Weapon, isGun, isExplosive, breaksVehicles, wearDown, VEHICLE_HP, type Wear, type HeldKind, type Shot, type ShotWire } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
 import { MINUTES_PER_DAY, atmosphereAt, gameMinute, nightAt } from './atmosphere';
@@ -335,7 +340,7 @@ const ARMY_REFLOW_MOVE = 3; // 目標移動超過這麼多就重算
 const SHADOW_WIDE = 130;
 const SHADOW_EVERY = 10000; // 沒別的理由也每 10 秒重算一次（毫秒）
 const AIR_LAYER = 7; // 2D 最後畫的直升機、飛機（renderPixel） // 2D 畫在像素城市上面的高架、環狀線、飛機（renderPixel）
-const PIXEL_GRASS = new THREE.Color('#5fb38f'); // 2D 底層 3D 世界沒東西的地方
+const PIXEL_GRASS = new THREE.Color(NINJA_GRASS); // 2D 底層 3D 世界沒東西的地方
 const STATION_NEAR = 2.5; // 離車站樓梯口多近能按 F 進站
 const TARGET_RANGE = 30; // 準心對得到多遠的建築
 const SIGN_RANGE = 40; // 行走時只顯示這個距離內的街區路牌，不然滿畫面都是
@@ -1443,7 +1448,7 @@ export interface CitySceneEvents {
 
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
-export type CarHint = 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-notebook' | 'home-chair' | 'costco-door' | 'costco-lift' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'chair' | null;
+export type CarHint = 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-notebook' | 'home-chair' | 'home-use' | 'costco-door' | 'costco-lift' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'chair' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall' | 'drown';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -1867,6 +1872,13 @@ export class CityScene {
   private home: Home | null = null; // 市區住家（S160）
   private homeView: HomeView | null = null;
   private homeGarage: GarageState = { open: 0, hold: 0 };
+  private homePoolDoorOpen = false;
+  private homeUseState: HomeUseState = { kitchenTap: false, bathTap: false, shower: false, tub: false, toiletFlush: false, stove: false, food: null, toaster: 'off', fridgeOpen: false, fridgeStock: true, drink: null };
+  private homeBathSeat: 'tub' | 'toilet' | null = null;
+  private homeFlushUntil = 0;
+  private homeToastReadyAt = 0;
+  private homeCookedAt = 0;
+  private homeCookRemaining = 0;
   private homeDoorT = 0;
   private costcoDoorT = 0;
   private costcoLift: { x: number; z: number; y0: number; y1: number; t0: number; dur: number } | null = null;
@@ -3033,6 +3045,7 @@ export class CityScene {
         p.rig.mixer.update(this.animDt(p.rig, p.rig.root.position, dt));
         if (p.state.mode === 'walk' && p.state.pose !== 'die' && this.floatingAt(p.shown, ground + p.lift)) applySwimPose(p.rig.root, Math.hypot(p.motion.x, p.motion.z) > 0.05, (p.state.swim?.drowning ?? 0) > 0, Date.now()/1000);
         poseRite(p.rig.root, p.state.rite, Date.now() / 1000);
+        if (p.state.rite?.kind === 'pew') this.alignHomeSeat(p.rig.root, p.shown);
         // 泡湯（S122）：畫在池底只露頭肩；位置本來就照池底高度，rest 確保對方送的層不對時也不會浮在水面上
         if (p.state.rest === 'soak') p.rig.root.position.y = Math.min(p.rig.root.position.y, SPRING.floor + Math.max(0, p.lift));
         p.rig.root.visible = !helm;
@@ -3367,7 +3380,7 @@ export class CityScene {
     }
     // 軍艦會開到外海（S147）：站在甲板上的人跟著出去，走路範圍要包到開船的範圍（海裡照 keepAshore 擋，走不出去）
     if (suburbs.beach && portOf(suburbs)) this.walkArea = boatBounds(this.walkArea, suburbs.beach);
-    this.propBoxes.push(...siteBoxes(suburbs, PLAYER_RADIUS), ...homeBoxes(this.home, PLAYER_RADIUS, 'camera'));
+    this.propBoxes.push(...siteBoxes(suburbs, PLAYER_RADIUS), ...homeBoxes(this.home, PLAYER_RADIUS, 'camera', true));
     // 景觀咖啡廳（S133）的牆：擋人、擋車（鏡頭見 updateWalkBoxes 的 camBoxes）
     this.propBoxes.push(...grow(leisure.cafe.walls, { x: PLAYER_RADIUS, z: PLAYER_RADIUS }));
     this.driveBoxes.push(...leisure.cafe.walls);
@@ -4379,10 +4392,11 @@ export class CityScene {
     const heli = this.parkedHeliBox(PLAYER_RADIUS);
     if (heli) parked.push(heli);
     const r = { x: PLAYER_RADIUS, z: PLAYER_RADIUS };
-    this.walkBoxes = [...this.buildingBoxes, ...this.propBoxes, ...parked, ...grow(this.underWalls.surface, r), ...this.baseParkedBoxes(PLAYER_RADIUS)];
-    this.walkBoxesUnder = [...this.buildingBoxes, ...this.propBoxes, ...parked, ...grow(this.underWalls.under, r)];
+    const poolDoor = this.home && !this.homePoolDoorOpen ? grow([this.home.poolDoor], r) : [];
+    this.walkBoxes = [...this.buildingBoxes, ...this.propBoxes, ...poolDoor, ...parked, ...grow(this.underWalls.surface, r), ...this.baseParkedBoxes(PLAYER_RADIUS)];
+    this.walkBoxesUnder = [...this.buildingBoxes, ...this.propBoxes, ...poolDoor, ...parked, ...grow(this.underWalls.under, r)];
     // 第三人稱鏡頭只被建築和停著的車拉近：路燈桿、樹幹這種細的東西也拉的話，走過去鏡頭會一直撞到背上（審查抓到）
-    this.camBoxes = [...this.buildingBoxes, ...parked, ...(this.suburbs ? siteBoxes(this.suburbs, PLAYER_RADIUS, 'camera') : []), ...homeBoxes(this.home, PLAYER_RADIUS, 'camera'), ...this.railways.flatMap(r => r.towers), ...(this.leisure?.cafe.walls ?? [])];
+    this.camBoxes = [...this.buildingBoxes, ...parked, ...(this.suburbs ? siteBoxes(this.suburbs, PLAYER_RADIUS, 'camera') : []), ...homeBoxes(this.home, PLAYER_RADIUS, 'camera', true), ...poolDoor, ...this.railways.flatMap(r => r.towers), ...(this.leisure?.cafe.walls ?? [])];
   }
 
   // F：開車時下車；走路時上最近的那台車（開著的、停著的都行），那台車離開車流
@@ -8198,7 +8212,7 @@ export class CityScene {
     const over = riteOver(r, Date.now() / 1000);
     if (!move && !this.jumpY && !over) return;
     if (over && r.plant) this.offerIncense();
-    this.rite = null;
+    this.stopRite();
   }
 
   // E 在定點上：站到定點中間、面向建築，做那個定點的動作
@@ -8398,6 +8412,11 @@ export class CityScene {
   /** 結束正在做的動作（S38：打坐、坐長椅起身）。 */
   stopRite() {
     this.rite = null;
+    this.homeBathSeat = null;
+    if (this.homeUseState.tub) {
+      this.homeUseState = { ...this.homeUseState, tub: false };
+      this.homeView?.setHomeUse(this.homeUseState);
+    }
   }
 
   /** 教堂放鴿子（S38-3）：從人前方飛起、往面對的方向越飛越高，DOVE_SECONDS 後消失；只有自己看得到（煩惱不送出）。 */
@@ -9462,7 +9481,7 @@ export class CityScene {
   }
 
   // 手上的槍：換槍時換模型；第一人稱在鏡頭右下角、第三人稱在角色右手附近；開車、死掉、狙擊鏡開著時不畫
-  /** 坐在自家沙發或電競椅上（2026-11-19 使用者：坐沙發的視角要修正）：鏡頭固定在椅背後上方、看著電視或螢幕，不跟滑鼠轉。 */
+  /** 坐在自家沙發或電競椅上（2026-11-19 使用者：坐沙發的視角要修正）：預設朝電視或螢幕，滑鼠可轉頭、V 切換第一／第三人稱。 */
   private homeSeated(): 'sofa' | 'chair' | null {
     const h = this.home;
     if (!h || this.rite?.kind !== 'pew' || riteOver(this.rite, Date.now() / 1000)) return null;
@@ -9482,9 +9501,9 @@ export class CityScene {
       this.seatAimed = null;
       return false;
     }
-    const target = where === 'sofa' ? { x: h.sofaSpot.x, y: HOME_TV.y, z: h.box.maxZ - 0.135 } : { x: h.deskSpot.x, y: 0.28, z: h.deskSpot.z - 0.1 };
-    const first = where === 'sofa' && !this.thirdPerson;
-    const eyeY = first ? 0.36 : where === 'sofa' ? 0.82 : 0.55;
+    const target = where === 'sofa' ? { x: h.sofaSpot.x, y: HOME_TV.y, z: h.box.maxZ - 0.135 } : { x: h.deskSpot.x, y: 0.39, z: h.deskSpot.z - 0.1 };
+    const first = !this.thirdPerson;
+    const eyeY = first ? (where === 'sofa' ? 0.36 : 0.41) : where === 'sofa' ? 0.82 : 0.72;
     // 剛坐下時對準電視／螢幕一次，之後滑鼠照常轉頭（2026-11-19 使用者：坐在沙發也要能轉視角）
     if (this.seatAimed !== this.thirdPerson) {
       this.camera.position.set(this.eye.x, eyeY, this.eye.z);
@@ -9498,14 +9517,15 @@ export class CityScene {
     if (first) {
       // 第一人稱坐沙發：視角收窄到電視約佔畫面寬的六成（使用者先要整個電視、收到剛好塞滿後又說視線範圍太小）
       this.camera.position.set(this.eye.x, eyeY, this.eye.z);
+      if (where === 'chair') return true; // 電腦使用正常視角，不套用電視的收窄 FOV
       const dist = Math.hypot(target.x - this.eye.x, target.z - this.eye.z, target.y - eyeY);
       const halfH = Math.max(HOME_TV.h / 2, HOME_TV.w / 2 / this.camera.aspect) * 1.7;
       this.seatFov = Math.min(walkFov(this.camera.aspect), (2 * Math.atan(halfH / dist) * 180) / Math.PI);
       return true;
     }
     // 第三人稱：從右肩後方斜看（2026-11-19 使用者：正後方時頭擋在畫面正中間）
-    const back = where === 'sofa' ? 0.5 : 0.42;
-    const side = 0.3;
+    const back = where === 'sofa' ? 0.5 : 0.65;
+    const side = where === 'sofa' ? 0.3 : 0.5;
     this.camera.position.set(this.eye.x - dir.x * back - dir.z * side, where === 'sofa' ? 0.78 : eyeY, this.eye.z - dir.z * back + dir.x * side);
     // 往後退到夾層底下時壓在樓板下（不然鏡頭卡進夾層樓板裡，整個畫面是樓板側面）
     this.camera.position.y = Math.min(this.camera.position.y, homeCeiling(h, this.camera.position, this.feet()));
@@ -10107,10 +10127,25 @@ export class CityScene {
       const others: { x: number; z: number }[] = [...this.peers.values()].filter((q) => q.state.rite?.kind === 'lie').map((q) => q.shown);
       if (this.lying()) others.push(this.eye);
       const taken = HOME_LOUNGERS.map((l, i) => (others.some((o) => Math.hypot(o.x - this.home!.center.x - l.x, o.z - this.home!.center.z - l.z) < 0.2) ? i : -1)).filter((i) => i >= 0);
-      this.homeView?.setCat(homeCatLounger(Date.now(), taken));
+      const catAt = homeCatLounger(Date.now(), taken, others.length > 0);
+      this.homeView?.setCat(catAt, homeCatPattern(Date.now()));
     }
     this.homeView?.setTv(this.homeTvChannel, now / 1000, this.homePs5);
     this.homeView?.setComputer(this.homePcOn);
+    if (this.homeUseState.toaster === 'toasting' && now >= this.homeToastReadyAt) this.updateHomeUse({ toaster: 'ready' });
+    if (this.homeUseState.toiletFlush && now >= this.homeFlushUntil) this.updateHomeUse({ toiletFlush: false });
+    if (this.homeUseState.stove && this.homeUseState.food === 'raw' && this.homeCookedAt && now >= this.homeCookedAt) {
+      this.homeCookedAt += 5000;
+      this.homeCookRemaining = Math.max(0, this.homeCookedAt - now);
+      this.updateHomeUse({ food: 'cooked' });
+    }
+    if (this.homeUseState.stove && this.homeUseState.food === 'cooked' && this.homeCookedAt && now >= this.homeCookedAt) {
+      this.homeCookedAt = 0;
+      this.homeCookRemaining = 0;
+      this.updateHomeUse({ food: 'burnt' });
+    }
+    this.homeView?.setPoolDoor(this.homePoolDoorOpen);
+    this.homeView?.setHomeUse(this.homeUseState);
     this.homeView?.updateTime(now / 1000);
     const c = this.suburbs?.costco;
     const st = this.costcoState;
@@ -10194,6 +10229,7 @@ export class CityScene {
     if (nearHomeDoor(this.home, this.eye, feet)) return 'home-door';
     if (nearCostcoLift(this.suburbs?.costco ?? null, this.eye, feet)) return 'costco-lift';
     if (nearCostcoDoor(this.suburbs?.costco ?? null, this.eye)) return 'costco-door';
+    if (nearHomeUse(this.home, this.eye, feet)) return 'home-use';
     if (nearHomeBed(this.home, this.eye, feet)) return 'home-bed';
     if (nearHomeChair(this.home, this.eye, feet)) return 'home-chair';
     if (nearHomeDesk(this.home, this.eye, feet)) return 'home-desk';
@@ -10217,6 +10253,8 @@ export class CityScene {
     if (lift) return lift === 'down' ? '屋頂電梯 · 按 E 搭進賣場' : '賣場電梯 · 按 E 搭回屋頂';
     const costcoSide = nearCostcoDoor(this.suburbs?.costco ?? null, this.eye);
     if (costcoSide) return costcoSide === 'out' ? '好市多入口 · 按 E 進門' : '好市多入口 · 按 E 出門';
+    const homeUse = nearHomeUse(this.home, this.eye, feet);
+    if (homeUse) return this.homeUseLabel(homeUse);
     if (nearHomeBed(this.home, this.eye, feet)) {
       const lying = this.rite?.kind === 'bed' && !riteOver(this.rite, Date.now() / 1000);
       return lying ? '正躺在床上 · WASD 或 E 起身' : '床 · 按 E 躺下';
@@ -10325,7 +10363,8 @@ export class CityScene {
     this.eye.y = EYE_HEIGHT;
     this.jumpY = this.jumpV = 0;
     this.faceRite(this.home.chairHeading);
-    this.thirdPerson = true;
+    this.thirdPerson = false;
+    this.seatAimed = null;
     this.beginRite({ kind: 'pew', at: Date.now() / 1000, seed: newSeed(), n: 1, plant: false });
     return true;
   }
@@ -10354,6 +10393,91 @@ export class CityScene {
     return true;
   }
 
+  private homeUseLabel(id: HomeUseId): string {
+    const s = this.homeUseState;
+    switch (id) {
+      case 'kitchen-tap': return `廚房水龍頭 · 按 E ${s.kitchenTap ? '關水' : '開水'}`;
+      case 'bath-tap': return `浴室水龍頭 · 按 E ${s.bathTap ? '關水' : '開水'}`;
+      case 'shower': return `淋浴間 · 按 E ${s.shower ? '關水' : '開水'}${s.shower ? '' : '；南側可走入淋浴盤'}`;
+      case 'tub': return this.homeBathSeat === 'tub' ? '泡澡中 · 按 E 起身' : '浴缸 · 按 E 泡澡（有泡泡與小鴨）';
+      case 'toilet': return this.homeBathSeat === 'toilet' ? '馬桶 · 按 E 沖水 · WASD 起身' : '馬桶 · 按 E 坐下';
+      case 'stove': return `煎台 · 按 E ${s.stove ? '關火' : '開火'}${s.food === 'burnt' ? ' · 食物燒焦了' : s.food === 'cooked' ? ' · 食物已熟' : ''}`;
+      case 'toaster': return s.toaster === 'off' ? '吐司機 · 按 E 烤吐司' : s.toaster === 'toasting' ? '吐司烘烤中…' : '吐司好了 · 按 E 收取';
+      case 'fridge': return s.fridgeOpen ? `冰箱已開 · 按 E 拿${s.drink === 'cola' ? '啤酒' : '可樂'}` : '冰箱 · 按 E 開門';
+      case 'pool-door': return `落地窗 · 按 E ${this.homePoolDoorOpen ? '關閉' : '打開'}通往泳池`;
+    }
+  }
+
+  private updateHomeUse(next: Partial<HomeUseState>) {
+    this.homeUseState = { ...this.homeUseState, ...next };
+    this.homeView?.setHomeUse(this.homeUseState);
+  }
+
+  private sitAtHomeBath(kind: 'tub' | 'toilet') {
+    if (!this.home) return;
+    this.stopAiming();
+    this.keys.clear();
+    const local = kind === 'tub' ? { x: 2.85, z: -2.0, heading: Math.PI } : { x: 2.94, z: -1.43, heading: -Math.PI / 2 };
+    this.eye.x = this.home.center.x + local.x;
+    this.eye.z = this.home.center.z + local.z;
+    this.eye.y = HOME_STORY + EYE_HEIGHT;
+    this.jumpY = this.jumpV = 0;
+    this.faceRite(local.heading);
+    this.thirdPerson = true;
+    this.homeBathSeat = kind;
+    this.beginRite({ kind: 'sit', at: Date.now() / 1000, seed: newSeed(), n: 1, plant: false });
+  }
+
+  private interactHomeUse(id: HomeUseId): boolean {
+    const s = this.homeUseState;
+    switch (id) {
+      case 'pool-door':
+        this.homePoolDoorOpen = !this.homePoolDoorOpen;
+        this.homeView?.setPoolDoor(this.homePoolDoorOpen);
+        this.updateWalkBoxes();
+        return true;
+      case 'kitchen-tap': this.updateHomeUse({ kitchenTap: !s.kitchenTap }); return true;
+      case 'bath-tap': this.updateHomeUse({ bathTap: !s.bathTap }); return true;
+      case 'shower': this.updateHomeUse({ shower: !s.shower }); return true;
+      case 'tub':
+        if (this.homeBathSeat === 'tub') { this.stopRite(); return true; }
+        this.updateHomeUse({ tub: true });
+        this.sitAtHomeBath('tub');
+        return true;
+      case 'toilet':
+        if (this.homeBathSeat === 'toilet') {
+          this.updateHomeUse({ toiletFlush: true });
+          this.homeFlushUntil = performance.now() + 1300;
+        } else this.sitAtHomeBath('toilet');
+        return true;
+      case 'stove':
+        if (!s.food || s.food === 'burnt') {
+          this.homeCookedAt = performance.now() + 3500;
+          this.updateHomeUse({ food: 'raw', stove: true });
+        } else {
+          const stove = !s.stove;
+          if (stove) this.homeCookedAt = performance.now() + (this.homeCookRemaining || (s.food === 'raw' ? 3500 : 5000));
+          else {
+            this.homeCookRemaining = Math.max(0, this.homeCookedAt - performance.now());
+            this.homeCookedAt = 0;
+          }
+          this.updateHomeUse({ stove });
+        }
+        return true;
+      case 'toaster':
+        if (s.toaster === 'off') {
+          this.homeToastReadyAt = performance.now() + 1400;
+          this.updateHomeUse({ toaster: 'toasting' });
+        }
+        else if (s.toaster === 'ready') this.updateHomeUse({ toaster: 'off' });
+        return true;
+      case 'fridge':
+        if (!s.fridgeOpen) this.updateHomeUse({ fridgeOpen: true });
+        else this.updateHomeUse({ fridgeOpen: false, drink: s.drink === 'cola' ? 'beer' : 'cola' });
+        return true;
+    }
+  }
+
   private interactCostcoOrHome(): boolean {
     if (this.paused || this.driving || this.inVehicle || this.flight || this.tower || this.dead !== null) return false;
     const feet = this.feet();
@@ -10363,6 +10487,8 @@ export class CityScene {
     if (lift) return this.rideCostcoLift(lift === 'down' ? 'down' : 'up');
     const costcoSide = nearCostcoDoor(this.suburbs?.costco ?? null, this.eye);
     if (costcoSide) return this.passDoor('costco', costcoSide === 'out' ? 'in' : 'out');
+    const homeUse = nearHomeUse(this.home, this.eye, feet);
+    if (homeUse) return this.interactHomeUse(homeUse);
     if (nearHomeBed(this.home, this.eye, feet)) return this.lieOnBed();
     if (nearHomeChair(this.home, this.eye, feet)) return this.sitOnChair();
     if (nearHomeDesk(this.home, this.eye, feet)) return this.openHomeComputer();
@@ -12396,25 +12522,46 @@ export class CityScene {
     if (this.floatingAt(this.eye, this.feet())) applySwimPose(a.root, !!move, this.swimState.drowning > 0, Date.now()/1000);
     setSwimRing(a.root, this.swimmingAt(this.eye, this.feet()) && this.dead === null, this.swimState.ring, this.swimState.breakAge);
     poseRite(a.root, this.rite, Date.now() / 1000, this.riteTap, !!this.campusHere()?.c?.tool);
-    // 坐墊頂在 y = 0.15。胯骨在 root 與 torso 之間，貼到坐墊上緣，不要懸空也不要埋進椅背。
-    if (this.rite?.kind === 'pew' && this.home) {
-      const onSofa = this.home.sofaSeats.some((st) => Math.hypot(this.eye.x - st.x, this.eye.z - st.z) < 0.08);
-      const onChair = Math.hypot(this.eye.x - this.home.chairSpot.x, this.eye.z - this.home.chairSpot.z) < 0.35;
-      const bones = (a.root.userData as { rite?: { bones: { root: THREE.Object3D; torso: THREE.Object3D } | null } }).rite?.bones;
-      if (bones && (onSofa || onChair)) {
-        a.root.updateWorldMatrix(true, true);
-        const hip = new THREE.Vector3();
-        const chest = new THREE.Vector3();
-        bones.root.getWorldPosition(hip);
-        bones.torso.getWorldPosition(chest);
-        const seat = hip.y + Math.max(0, chest.y - hip.y) * 0.35;
-        a.root.position.y += (onChair ? 0.24 : 0.13) - seat;
-      }
-    }
+    setHomeDrink(a.root, this.homeUseState.drink);
+    if (this.rite?.kind === 'pew') this.alignHomeSeat(a.root, this.eye);
+    if (this.rite?.kind === 'sit' && this.homeBathSeat) this.alignHomeBathSeat(a.root);
     if (this.rite?.kind === 'bed' && this.home && Math.hypot(this.eye.x - this.home.bedSpot.x, this.eye.z - this.home.bedSpot.z) < 0.4) {
       a.root.position.y = HOME_STORY + 0.22;
       a.root.rotation.z = 0;
     }
+  }
+
+  /** 自己與其他玩家使用同一個坐墊高度，避免本機正常、別人看起來懸空。 */
+  private alignHomeSeat(root: THREE.Object3D, at: Point) {
+    const home = this.home;
+    if (!home || root.position.y > HOME_STORY * 0.45) return;
+    const chair = Math.hypot(at.x - home.chairSpot.x, at.z - home.chairSpot.z) < 0.35;
+    const sofa = home.sofaSeats.some(st => Math.hypot(at.x - st.x, at.z - st.z) < 0.08);
+    const bones = (root.userData as { rite?: { bones: { root: THREE.Object3D; torso: THREE.Object3D } | null } }).rite?.bones;
+    if (!bones || (!chair && !sofa)) return;
+    root.updateWorldMatrix(true, true);
+    const hip = new THREE.Vector3();
+    const chest = new THREE.Vector3();
+    bones.root.getWorldPosition(hip);
+    bones.torso.getWorldPosition(chest);
+    const seat = hip.y + Math.max(0, chest.y - hip.y) * 0.35;
+    root.position.y += (chair ? HOME_CHAIR_SEAT_Y : 0.13) - seat;
+  }
+
+  /** 浴缸與馬桶使用實際座面高度，讓坐姿不穿過器具。 */
+  private alignHomeBathSeat(root: THREE.Object3D) {
+    if (!this.home || !this.homeBathSeat) return;
+    const bones = (root.userData as { rite?: { bones: { root: THREE.Object3D; torso: THREE.Object3D } | null } }).rite?.bones;
+    if (!bones) return;
+    root.updateWorldMatrix(true, true);
+    const hip = new THREE.Vector3();
+    const chest = new THREE.Vector3();
+    bones.root.getWorldPosition(hip);
+    bones.torso.getWorldPosition(chest);
+    const bodySeat = hip.y + Math.max(0, chest.y - hip.y) * 0.35;
+    const fixtureSeat = HOME_STORY + (this.homeBathSeat === 'toilet' ? 0.18 : 0.13);
+    root.position.y += fixtureSeat - bodySeat;
+    root.rotation.z = 0;
   }
 
   // 準心（畫面中央）對準的建築：跟俯瞰的 hover 一樣變亮、給浮框，浮框放在準心旁
@@ -16763,12 +16910,12 @@ export class CityScene {
     if (tr) tr.cars.forEach((c, i) => {
       const p = carPose(tr, c);
       const y = c === this.driving?.car ? this.feet() : this.carLevelOf(c);
-      list.push({ id: `t${c.id ?? `i${i}`}`, ...at(p, y), heading: p.heading, variant: c.variant, kind: isMotorcycle(c.variant) ? 'moto' : 'car', occupied: c === this.driving?.car, burnt: c.burnt });
+      list.push({ id: `t${c.id ?? `i${i}`}`, ...at(p, y), heading: p.heading, variant: c.variant, kind: isMotorcycle(c.variant) ? 'moto' : 'car', occupied: c === this.driving?.car, rider: c === this.driving?.car ? this.avatarName ?? AVATARS[0] : undefined, passenger: c === this.driving?.car ? [...this.peers.values()].find(p => p.state.mode === 'carride' && p.state.ride === this.connId)?.rigName ?? undefined : undefined, burnt: c.burnt });
     });
     for (const [id, p] of this.peers) {
       if (p.state.mode !== 'drive') continue;
       const variant = p.car?.variant ?? p.state.variant;
-      list.push({ id: `d${id}`, ...at(p.shown, this.groundAt(p.shown, p.state.level ?? undefined)), heading: p.shown.heading, variant, kind: isMotorcycle(variant) ? 'moto' : 'car', occupied: true });
+      list.push({ id: `d${id}`, ...at(p.shown, this.groundAt(p.shown, p.state.level ?? undefined)), heading: p.shown.heading, variant, kind: isMotorcycle(variant) ? 'moto' : 'car', occupied: true, rider: p.rigName ?? AVATARS[0], passenger: this.riding?.kind === 'car' && this.riding.pilot === id ? this.avatarName ?? AVATARS[0] : [...this.peers.values()].find(q => q.state.mode === 'carride' && q.state.ride === id)?.rigName ?? undefined });
     }
     for (const c of this.police.cruisers) list.push({ id: `p${c.id}`, ...at(c.state, 0), heading: c.state.heading, variant: 0, kind: 'police', burnt: c.burnt });
     this.peerCruisers().forEach((c, i) => list.push({ id: `q${i}`, ...at(c, 0), heading: c.heading, variant: 0, kind: 'police' }));

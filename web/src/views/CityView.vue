@@ -253,6 +253,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   'home-desk': '書桌 · 按 E 打開電腦',
   'home-notebook': '筆記本 · 按 E 翻開',
   'home-chair': '椅子 · 按 E 坐下',
+  'home-use': '住家設備 · 按 E 操作',
   'costco-door': '好市多入口 · 按 E 進門或出門',
   'costco-lift': '電梯 · 按 E 搭乘',
   'costco-ps5': '🛒 好市多棧板 · 按 E 搶購 PS5 Pro 主機',

@@ -40,7 +40,7 @@
 - `CitySpeedometer.vue`：時速表（S54，使用者選右下角圓形表）：props `scene`，自己的 `requestAnimationFrame` 每格讀 `scene.speedometer()`（自己開車、騎車時 `{ kmh, reverse }`，其他時候 null；時速＝車速 × `METERS_PER_UNIT` × 3.6），指針與數字直接改 DOM（每格都變，放進響應式會一直重繪），只有顯示與否是 ref；表 0～`MAX` 140、`SWEEP` 240 度，倒車顯示 R；emit `visible` 讓 CityView 把聊天往上推（`CityChat` 的 `raised`）；HUD 固定深底白字，`data-testid` `city-speedo`、`city-speedo-value`
 - `CityChat.vue`：城市聊天（S35，使用者決定不保存）：props `lines`（`ChatLine`：編號、名字、文字、收到時間）、`open`、`bottom`（離底多遠，CityView 照右下角的時速表給，2026-11-17 起取代 `raised`），emit `send(text)`、`close`；右下角，沒在打字時每則顯示 `SHOW_MS` 10 秒就藏、不擋點擊，打字時全部顯示；輸入框 Enter 送出並關（注音選字中的 Enter 不算）、Esc 或失焦關掉不送；頭上的泡泡在場景：`CityScene.say(連線編號 | null, text)`（null 是自己）——別人的 `Peer.tag` 名牌裡放 `bubble`（`.city-bubble`，絕對定位在名牌上方）與 `name`，自己的是 `selfBubble`（0 大小的 `.city-bubble-anchor` 錨點，`placeSelfBubble` 每格放到角色頭上或車頂，只在第三人稱看得到角色或開車時顯示），`textContent` 不當 HTML，同一個人說新的就換掉、`BUBBLE_SECONDS` 6 秒後藏起來；俯瞰的人不在 `peers` 裡，沒有泡泡；樣式在 `CityView.vue` 不加 scoped 的區塊
 - 標記（S116，像 LOL 的 ping，不保存）：走路、開車時按住 Alt 開標記輪盤（`pingWheel`：按下那刻 `pingPoint` 記位置，對到天空不開；開著時鏡頭不轉、不開槍、Tab 不開武器選盤、世界不放慢；滑鼠累計往左問號、往右前往這裡〔`peers.ts` 的 `pingSlot`，20 像素內不選〕，放開才發 `ping` 事件，沒選就不標；Alt 的 keydown／keyup 都 `preventDefault`，不然瀏覽器會把焦點移到選單；`stopAiming` 會收掉），快捷鍵 G 問號、B 前往這裡（`CityView` 的 `sendPing`，自己 0.5 秒最多一次），標在準心對到的那一點——`CityScene.pingPoint()`：`aimRay` 最先碰到的建築、走路的人（`fighters`，標在頭上）或 y = 0 地面，`PING_RANGE` 150 外回 null；線上是另外一則 `{ ping: { k: 'q'|'go', x, y, z } }`（`peers.ts` 的 `parsePing`，種類不認得或座標壞掉不收）；`showPing(來源, 種類, 位置, 名字)` 用 CSS2D 畫 `PING_SECONDS` 4 秒，同一個來源（連線編號，自己 −1）再標就換掉，狂按也只有一個；聊天區記一行「誰：❓ 打了問號／📍 前往這裡」；樣式 `.city-ping` 在 `CityView.vue` 不加 scoped 的區塊（CSS2D 的定位寫在外層 transform，樣式放裡層）。shortcut：地面只算 y = 0，高架、郊區山坡上會標在路面底下；沒有音效（使用者選只要畫面）
-- 俯視 2D 像素模式（S125，給會 3D 暈的人）：`pixel/`（見該層 CLAUDE.md）。2D 的底層 3D 只在看得到城外時畫、被像素城市蓋住的不畫、陰影每 0.5 秒才重算（`renderPixel`，2026-11-12 效能，見 `pixel/CLAUDE.md`）。城外的地面（草地、郊區公路、聖地腹地、停車場、機場、賽道）也換成像素（`pixel/world.ts`，一塊一塊烤），底層 3D 不畫貼地的平面，建築、山、樹仍是 3D；`renderPixel` 暫時改的東西都在 `finally` 放回，切回 3D 不留痕跡。`CityScene.setView2d(on)` 切換，`pixelOn` 時每格畫 `pixel.scene`／`pixel.camera`（3D 照常模擬、CSS2D 標籤換像素鏡頭投影）；2D 分支涵蓋走路方向（W 固定往北）、準心改游標（`pixelPoint`／`pixelBuilding`，取代 `firstHit`）、俯瞰拖曳平移與滾輪縮放、點建築開單、標記（`pingPoint`）、進出城不飛鏡頭（`fly` 直接到終點）、`lockPointer` 不鎖游標。`CityView` 右上「畫面：2D／3D」按鈕，存 localStorage `iini.city.view`
+- 俯視 2D 像素模式（S125，給會 3D 暈的人）：`pixel/`（見該層 CLAUDE.md）。2D 的底層 3D 只在看得到城外時畫、被像素城市蓋住的不畫、陰影每 0.5 秒才重算（`renderPixel`，2026-11-12 效能，見 `pixel/CLAUDE.md`）。城外的地面（草地、郊區公路、聖地腹地、停車場、機場、賽道）也換成像素（`pixel/world.ts`，一塊一塊烤），底層 3D 不畫貼地的平面，建築、山、樹仍是 3D；`renderPixel` 暫時改的東西都在 `finally` 放回，切回 3D 不留痕跡。`CityScene.setView2d(on)` 切換，`pixelOn` 時每格畫 `pixel.scene`／`pixel.camera`（3D 照常模擬、CSS2D 標籤換像素鏡頭投影）；2D 分支涵蓋走路方向（W 固定往北）、準心改游標（`pixelPoint`／`pixelBuilding`，取代 `firstHit`）、俯瞰拖曳平移與滾輪縮放、點建築開單、標記（`pingPoint`）、進出城不飛鏡頭（`fly` 直接到終點）、`lockPointer` 不鎖游標。公會風格延伸後，地表、普通人物與植栽從 `src/pixelArt/ninjaAdventure.ts` 共用 Ninja 素材；摩托車四向合成、聖地固定北向投影與入口剖面規則見 `pixel/CLAUDE.md`。`CityView` 右上「畫面：2D／3D」按鈕，存 localStorage `iini.city.view`
 - 2D 郊外地面第 2 輪（S125，2026-11-12）：`placeSuburbs` 把平地聖地的 3D 平台方塊標 `markPixelGround(…, 'plaza')`、山寺的山／山路／山頂平台與停車場標 `'hill'`，`renderPixel` 的底層那次藏起來、換成 `pixel/terrainPixel.ts` 的像素地磚與 `PixelHill` 像素山（暫時 `scene.add`，`finally` 拿掉），郊外物件那次不投影子（`finally` 還原）；細節見 `pixel/CLAUDE.md`「郊外地面第 2 輪」
 - 環狀線一鍵進站、上下車（S125，使用者要求 2D 友善，3D 也能用）：地面在樓梯口 `STATION_NEAR` 內提示 `station`、按 F `enterPlatform` 直接站上月台；月台上車門開著提示 `board`、F 上車（`railF` 站到最近車門裡），沒車時 F 出站回樓梯口；車廂裡停站開門（`train-stop`）F 在這站下車。2D 時 `walkRail` 的前方也固定往北
 - `kills.ts`：擊殺通知（使用者要像 CS 那樣，純函式）：`Kill`（`by` 誰幹的連線編號，null 是沒有兇手：車流的車、摔死、墜機、自己的火箭手榴彈炸到自己；`how` 是 `KillHow`＝武器或 `car`／`fall`／`crash`／`collapse`〔S63 被倒下的樓壓死〕／`train`〔跳下軌道被列車撞〕）、`KILL_LABELS`、`packKill`（線上格式 `{ kill: { w, b? } }`，跟聊天一樣另外一則、不併進狀態）、`parseKill`（別人送的不可信：死法要是 `KILL_LABELS` 自己的鍵——不能用 `in`，`'toString'` 也算在物件上，測試抓到——連線編號要是非負整數）；`kills.test.ts`
@@ -514,8 +514,29 @@
 - 回屋依 `tvPosition(tvState, Date.now())` 重建，播放中隨時鐘前進、暫停維持 pos。換片、切 2D、關電視、dispose 也會釋放；load callback 檢查目前 iframe 實例，避免舊回呼操作新影片。
 - 多人只同步影片編號與時間，每人自行向 YouTube 下載；隱藏／靜音不能代替卸載。兩分頁生命週期驗證已通過，真實串流效能與雙人遊玩待驗收。YouTube 150 是嵌入受限，不是多人效能故障。
 
+- S172 座位驗收修正：電競椅預設第一人稱，V 可切肩後視角；`homeSeatCam` 的 first 判斷同時套沙發與電競椅，椅子正常 FOV、對準螢幕中央，第三人稱後退 0.65、側移 0.5、高 0.72，避免頭肩占滿畫面。
+
 ## S174 快逃 Windows 當機電腦
 
 - `CityWorkModal.vue`：以復古 Windows 桌面與 `快逃.jpg` 圖片視窗持續堆疊；150ms 一個、最多 36 個，show=false／unmount 清 timer、重開歸零，document.hidden 不增加。減少動態時固定八個視窗。
 - E／Esc 的 capture listener 忽略 repeat、輸入法組字及組合鍵，preventDefault + stopImmediatePropagation 避免同一個 E 穿透重開。保留離開按鈕；離開電腦仍坐在原座位，WASD 起身。
 - Chromium 九項驗證通過：堆疊、圖片、上限、E、重開、Esc、減少動態、手機版無溢出、離開按鈕。只改城市電腦介面，指南無需更新。
+
+
+## S175 主浴朝向與淋浴入口
+
+- 主浴兩個 `sink` 和 `mirror` 轉向浴室；`shower` 朝南側入口，`toilet` 套白色陶瓷 tint。
+- `makeHomeView` 的玻璃隔屏縮短，南側保留入口，淋浴盤放止滑白石與排水孔；`costco.ts` 移除淋浴本體碰撞，只留隔屏碰撞，避免淋浴區被自身碰撞封住。
+- `marbleTexture` 使用低對比弧形淺紋，避免牆地看似裂紋。指南影響：無需更新，城市住家空間與碰撞調整。待使用者遊玩確認。
+
+
+## S176 住家廚房、衛浴與泳池互動
+
+- `costco.ts` 的 `nearHomeUse` 提供一樓廚房、二樓主浴、南向泳池滑門的 E 互動點，CityScene 依提示切換狀態。設備狀態由場景本機保管。
+- `HomeView.setHomeUse` 更新水流、淋浴水滴、浴缸水面／泡泡／小鴨、沖水、爐火與煎食熟度、吐司烘烤及彈出、冰箱開口／內部層架與可樂／啤酒。飲料掛在角色右手骨骼；煎台關火會暫停計時。
+- 南向牆分段留門洞；落地窗兩片門扇向外推開時移除角色與鏡頭碰撞，關上恢復。懶骨頭朝向客廳且為深藍色。指南影響：無需更新，僅城市住家內部互動。
+
+## S177 二樓落地窗與通透感
+
+- 書房、主臥北牆各開一組二樓全高玻璃窗，主浴東牆開一組全高玻璃窗；牆體分段留窗洞，外側細黑框和玻璃與室內牆洞對齊。
+- 房間平面和家具尺寸先不變，先用大面玻璃增加室內視野與採光；指南影響：無需更新，僅城市住家建築表現。待使用者遊玩確認。

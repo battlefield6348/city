@@ -155,6 +155,7 @@ export interface Home {
   garage: Box; // 西側車庫，北面敞開可停車
   garageWalls: Box[];
   garageGate: Box; // 自動門：獨立於固定牆，動畫完全開啟後才解除碰撞
+  poolDoor: Box; // 南面落地窗滑門，打開時移除碰撞
   walls: Box[]; // 牆（北面正門留開口）
   props: Box[]; // 一樓家具
   upper: Box[]; // 二樓家具（只在人站上二樓時才擋路）
@@ -978,6 +979,7 @@ export const HOME_W = 6.4;
 export const HOME_D = 4.8;
 /** 一層樓的地板到上一層地板（約 3.3 公尺）。人高約 0.47。 */
 export const HOME_STORY = 0.88;
+export const HOME_CHAIR_SEAT_Y = 0.134; // Kenney Desk Chair 高 0.33 時實際坐墊上緣（原模型 y=0.2474／高0.6076）
 export const HOME_H = HOME_STORY * 2 + 0.1;
 const HOME_WALL = 0.18;
 export const HOME_DOOR_W = 0.8;
@@ -1008,7 +1010,10 @@ export function homeAt(districts: District[]): Home | null {
     { minX: x0, maxX: center.x - HOME_DOOR_W / 2, minZ: z0 - t, maxZ: z0 + t }, // 北牆左段
     { minX: center.x + HOME_DOOR_W / 2, maxX: x1, minZ: z0 - t, maxZ: z0 + t }, // 北牆右段
     { minX: center.x - HOME_DOOR_W / 2, maxX: center.x + HOME_DOOR_W / 2, minZ: z0 - t, maxZ: z0 + t }, // 北門（按 E 才傳送進出）
-    { minX: x0, maxX: x1, minZ: z1 - t, maxZ: z1 + t }, // 南牆（電視牆）
+    { minX: x0, maxX: center.x - 1.3, minZ: z1 - t, maxZ: z1 + t }, // 南牆左段；留落地窗出泳池
+    { minX: center.x - 0.3, maxX: center.x + 1.65, minZ: z1 - t, maxZ: z1 + t }, // 南牆中段
+    { minX: center.x + 1.65, maxX: center.x + 2.85, minZ: z1 - t, maxZ: z1 + t }, // 南牆右側固定落地窗，不可穿越
+    { minX: center.x + 2.85, maxX: x1, minZ: z1 - t, maxZ: z1 + t }, // 南牆右段
     { minX: x0 - t, maxX: x0 + t, minZ: z0, maxZ: center.z + HOME_GARAGE_DOOR.z0 }, // 西牆（樓梯底下留車庫門）
     { minX: x0 - t, maxX: x0 + t, minZ: center.z + HOME_GARAGE_DOOR.z1, maxZ: z1 },
     { minX: x1 - t, maxX: x1 + t, minZ: z0, maxZ: z1 } // 東牆
@@ -1038,9 +1043,9 @@ export function homeAt(districts: District[]): Home | null {
     C(0.85, 1.45, -2.2, -1.6), // 雙人床
     C(0.62, 0.8, -iz, -iz + 0.17), // 床頭櫃
     C(1.5, 1.68, -iz, -iz + 0.17),
-    C(-2.65, -1.85, -2.23, -1.95), // 書房北牆書桌
+    C(-2.1, -1.4, -1.64, -1.26), // 書房北牆書桌
     C(-3.11, -2.91, -2.15, -1.0), // 書房西牆書櫃
-    C(-1.0, -0.7, -2.2, -1.9), // 閱讀椅
+    C(-1.0, -0.7, -1.2, -0.9), // 閱讀椅
     C(-0.4, 0.4, -2.27, -2.1), // 更衣室北牆衣櫃
     C(-0.43, -0.26, -1.9, -1.02), // 更衣室西牆衣櫃
     C(HOME_MEZZ.x - 0.03, HOME_MEZZ.x + 0.03, HOME_MEZZ.z, iz), // 夾層欄杆（西側那條的東緣）
@@ -1072,7 +1077,7 @@ export function homeAt(districts: District[]): Home | null {
   const renovationBarriers: Box[] = []; // S172 二樓開放
   const gameSimulator = C(-2.35, -1.75, -0.62, -0.38); // 兩台街機靠南牆、面向房間（2026-11-20 西牆改成遊戲片牆與車庫門）
   props.push(...partitions.filter(p => p.level === 0).map(p => p.box),
-    C(-2.45, -1.75, -2.22, -1.72), // 遊戲室電競桌（靠北牆西段）與桌旁主機，椅子與桌前留通道
+    C(-2.62, -1.62, -2.23, -1.76), // 遊戲室電競桌（靠北牆西段）與桌旁主機，椅子與桌前留通道
     C(-0.7, -0.5, -2.18, -1.68), // 玄關鞋櫃
     C(-3.11, -2.93, -1.6, -0.62), // 遊戲室西牆遊戲片牆（四座書櫃）
     // 車庫裡擺著看的三台車（costcoModel 的 garageCar），東側留走道給樓梯下的門
@@ -1081,10 +1086,8 @@ export function homeAt(districts: District[]): Home | null {
     gameSimulator);
   upper.push(...partitions.filter(p => p.level > 0).map(p => p.box), ...renovationBarriers,
     C(-3.11, -2.78, 1.3, 1.95), // 二樓樓梯口旁起居角的沙發（靠西牆）
-    C(2.64, 2.96, -2.27, -1.62), // 主浴獨立浴缸，長向沿東牆
-    C(2.1, 2.42, -2.2, -1.88), // 主浴淋浴
-    C(2.74, 3.0, -1.5, -1.2), // 馬桶
-    C(2.15, 2.85, -1.07, -0.84)); // 雙洗手台
+    C(2.45, 2.47, -2.30, -2.14), // 淋浴玻璃短隔屏；南側保留足夠寬的入口
+    C(2.15, 2.85, -1.0, -0.76)); // 雙洗手台
   // 車庫往南挪到讓模型自己的側門（模型 z 約 −0.7，縮放後在中心北邊 0.21）對準樓梯底下的車庫門（2026-11-20 使用者指定門開在樓梯下）
   // 車庫貼著西牆（沒有縫，2026-11-20 使用者：車庫像房子的一部分），模型側門（模型 z −2.375 × 縮放 0.3055 ≈ 中心北邊 0.725）對準車庫門
   // 車庫是主屋西翼（2026-11-20 使用者選外觀自蓋）：正面與主屋齊平、車庫門朝北跟大門並排，從樓梯下的門進屋
@@ -1116,6 +1119,7 @@ export function homeAt(districts: District[]): Home | null {
     chairHeading: Math.PI,
     gameSimulator, partitions, renovationBarriers, garage, garageWalls,
     garageGate: C(-hw - 1.72, -hw - 0.27, -hd - t - 0.06, -hd - t),
+    poolDoor: C(-1.3, -0.3, hd - t, hd + t),
     walls,
     props,
     upper
@@ -1163,13 +1167,19 @@ export function nearHomeLounger(home: Home | null, p: Point, others: Point[] = [
   }
   return best;
 }
-/** 哪張空躺椅上有貓（照時間決定，每台電腦一樣；每 90 秒換一次，四次有一次沒貓）。taken 是有人躺的躺椅編號。 */
-export function homeCatLounger(nowMs: number, taken: number[]): number | null {
+/** 有人躺住家躺椅時，才挑一張空位放貓；結果跨用戶一致。 */
+export function homeCatLounger(nowMs: number, taken: number[], someoneLying = false): number | null {
+  if (!someoneLying) return null;
   const slot = Math.floor(nowMs / 90000);
-  const h = (Math.imul(slot ^ 0x9e3779b9, 2654435761) >>> 0) % 16;
-  if (h % 4 === 3) return null;
+  const h = Math.imul(slot ^ 0x9e3779b9, 2654435761) >>> 0;
   const free = HOME_LOUNGERS.map((_, i) => i).filter((i) => !taken.includes(i));
   return free.length ? free[h % free.length]! : null;
+}
+
+/** 同一個時間槽所有用戶看到相同但會變化的貓咪花色。 */
+export function homeCatPattern(nowMs: number): number {
+  const slot = Math.floor(nowMs / 90000);
+  return (Math.imul(slot ^ 0x85ebca6b, 2246822519) >>> 0) % 6;
 }
 
 /** 遊戲室西牆通往車庫的門（本地 z 範圍，約 1.1 公尺寬；車庫模型自己的側門在 z ≈ −1.85，對齊它）。 */
@@ -1193,8 +1203,29 @@ export function onHome(home: Home | null, p: Point, m = 0): boolean {
   return inBox(p, yard, m);
 }
 
+export type HomeUseId = 'kitchen-tap' | 'stove' | 'toaster' | 'fridge' | 'bath-tap' | 'tub' | 'toilet' | 'shower' | 'pool-door';
+
+/** 廚房、主浴與泳池落地門的 E 互動點；高度分層避免一樓提示穿到二樓。 */
+export function nearHomeUse(home: Home | null, p: Point, feetY = 0): HomeUseId | null {
+  if (!home) return null;
+  const x = p.x - home.center.x;
+  const z = p.z - home.center.z;
+  const fixtures: [HomeUseId, number, number, number, number][] = [
+    ['kitchen-tap', 1.32, -2.18, 0, 0.38],
+    ['stove', 1.08, -2.18, 0, 0.38],
+    ['toaster', 2.04, -2.18, 0, 0.38],
+    ['fridge', 2.72, -1.98, 0, 0.42], // 站在冰箱西側操作，門片朝另一側開
+    ['bath-tap', 2.65, -0.88, HOME_STORY, 0.38],
+    ['tub', 2.85, -2.0, HOME_STORY, 0.48],
+    ['toilet', 2.94, -1.43, HOME_STORY, 0.38],
+    ['shower', 2.26, -2.12, HOME_STORY, 0.38],
+    ['pool-door', -0.8, 2.2, 0, 0.52]
+  ];
+  return fixtures.find(([, fx, fz, fy, radius]) => Math.abs(feetY - fy) < 0.48 && Math.hypot(x - fx, z - fz) <= radius)?.[0] ?? null;
+}
+
 /** 電玩小屋擋人、擋車、擋鏡頭的方框。 */
-export function homeBoxes(home: Home | null, radius: number, use: 'walk' | 'drive' | 'camera' = 'walk'): Box[] {
+export function homeBoxes(home: Home | null, radius: number, use: 'walk' | 'drive' | 'camera' = 'walk', poolDoorOpen = false): Box[] {
   if (!home) return [];
   const pad = (b: Box): Box => ({
     minX: b.minX - radius,
@@ -1203,8 +1234,9 @@ export function homeBoxes(home: Home | null, radius: number, use: 'walk' | 'driv
     maxZ: b.maxZ + radius
   });
   if (use === 'drive') return [pad(home.box), ...home.garageWalls.map(pad), ...home.props.filter(b => b.maxX < home.box.minX).map(pad)];
-  if (use === 'camera') return [...home.walls, ...home.garageWalls].map(pad);
-  return [...home.walls, ...home.garageWalls, ...home.props].map(pad);
+  const poolDoor = poolDoorOpen ? [] : [home.poolDoor];
+  if (use === 'camera') return [...home.walls, ...home.garageWalls, ...poolDoor].map(pad);
+  return [...home.walls, ...home.garageWalls, ...home.props, ...poolDoor].map(pad);
 }
 
 /** 這一層才擋路的家具。人在一樓不吃二樓的床，人在二樓不吃一樓的沙發。 */

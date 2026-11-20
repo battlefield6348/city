@@ -856,11 +856,27 @@ export interface HomeView {
   setComputer: (on: boolean) => void;
   /** 人在屋裡（畫原本的牆）或屋外（畫 Kenney 住宅外觀）；外觀模型還沒載好照舊畫原本的牆。 */
   setInside: (inside: boolean) => void;
-  setCat: (lounger: number | null) => void;
+  setCat: (lounger: number | null, pattern: number) => void;
   setGarage: (open: number) => void;
+  setPoolDoor: (open: boolean) => void;
+  setHomeUse: (state: HomeUseState) => void;
   /** 遊戲室 RGB 燈光動畫。秒。 */
   updateTime: (now: number) => void;
   update: (bag: LootBag, owned: OwnedLoot) => void;
+}
+
+export interface HomeUseState {
+  kitchenTap: boolean;
+  bathTap: boolean;
+  shower: boolean;
+  tub: boolean;
+  toiletFlush: boolean;
+  stove: boolean;
+  food: 'raw' | 'cooked' | 'burnt' | null;
+  toaster: 'off' | 'toasting' | 'ready';
+  fridgeOpen: boolean;
+  fridgeStock: boolean;
+  drink: 'cola' | 'beer' | null;
 }
 
 /** 遊戲室 RGB 每八秒循環一圈。獨立成純函式，模型與測試共用。 */
@@ -893,7 +909,6 @@ const HOME_FILES: Record<string, { url: string; fit: HomeFit; yaw?: number }> = 
   tvBench: { url: 'home/coffee-table.glb', fit: { len: 0.6, height: 0.12 } }, // 電視下的低矮長櫃
   counter: { url: 'home/counter.glb', fit: { height: 0.24 } }, // 約 90 公分高
   stove: { url: 'home/stove.glb', fit: { height: 0.24 } },
-  fridge: { url: 'office/fridge.glb', fit: { height: 0.5 } },
   dining: { url: 'office/table.glb', fit: { len: 0.72, height: 0.2 } },
   stool: { url: 'office/stool.glb', fit: { height: 0.2 } },
   lowStool: { url: 'office/stool.glb', fit: { height: 0.13 } },
@@ -902,17 +917,17 @@ const HOME_FILES: Record<string, { url: string; fit: HomeFit; yaw?: number }> = 
   plant: { url: 'office/plant.glb', fit: { height: 0.36 } },
   lamp: { url: 'office/lamp.glb', fit: { height: 0.43 } },
   armchair: { url: 'office/armchair.glb', fit: { len: 0.24 } },
-  bed: { url: 'home/bed.glb', fit: { len: 0.58, alongZ: true } }, // 約 2.2 公尺長的雙人床
+  bed: { url: 'home/master-bed.glb', fit: { len: 0.66, height: 0.26, alongZ: true } }, // 約 2.2 公尺長的雙人床
   nightstand: { url: 'home/nightstand.glb', fit: { height: 0.15 } },
   wardrobe: { url: 'home/wardrobe.glb', fit: { height: 0.53 } },
-  studyDesk: { url: 'home/desk.glb', fit: { len: 0.7 } },
-  gamingDesk: { url: 'home/desk.glb', fit: { len: 0.5 } }, // Kenney 直桌（原本的 L 型桌側邊伸進房間，螢幕擺上去歪一邊，2026-11-20 使用者：桌椅角度）
+  studyDesk: { url: 'home/desk.glb', fit: { len: 0.7, height: 0.2 } },
+  gamingDesk: { url: 'home/desk.glb', fit: { len: 0.82, height: 0.22 } }, // Kenney 直桌（原本的 L 型桌側邊伸進房間，螢幕擺上去歪一邊，2026-11-20 使用者：桌椅角度）
   loungeSofa: { url: 'office/sofa.glb', fit: { len: 0.6 } },
   gamingPc: { url: 'home/gaming-pc.glb', fit: { height: 0.14 } },
   gameConsole: { url: 'home/game-console.glb', fit: { len: 0.11 } },
   gamingChair: { url: 'office/chair.glb', fit: { height: 0.33 }, yaw: Math.PI },
-  toilet: { url: 'home/toilet.glb', fit: { len: 0.25 } },
-  bathtub: { url: 'home/bathtub.glb', fit: { len: 0.65 } },
+  toilet: { url: 'home/toilet.glb', fit: { len: 0.2 } },
+  bathtub: { url: 'home/bathtub.glb', fit: { len: 0.5 } },
   sink: { url: 'home/sink.glb', fit: { len: 0.25, height: 0.23 } },
   shower: { url: 'home/shower.glb', fit: { len: 0.32, height: 0.58 } },
   mirror: { url: 'home/mirror.glb', fit: { len: 0.24 } },
@@ -929,10 +944,20 @@ const HOME_FILES: Record<string, { url: string; fit: HomeFit; yaw?: number }> = 
   coffeeMachine: { url: 'home/coffee-machine.glb', fit: { height: 0.09 } },
   toaster: { url: 'home/toaster.glb', fit: { len: 0.05 } },
   fruitBowl: { url: 'home/fruit-bowl.glb', fit: { len: 0.07 } },
+  mouse: { url: 'home/mouse.glb', fit: { len: 0.03 }, yaw: Math.PI },
+  studyShelf: { url: 'home/bookcase-open.glb', fit: { len: 0.38, height: 0.53 } },
+  bedRug: { url: 'office/rug.glb', fit: { len: 0.95 } },
   bookshelf: { url: 'home/bookshelf.glb', fit: { height: 0.53 } },
+  books: { url: 'home/books.glb', fit: { len: 0.13, height: 0.065 } },
+  tableLamp: { url: 'home/table-lamp.glb', fit: { height: 0.1 } },
+  mug: { url: 'home/mug.glb', fit: { height: 0.027 } },
+  smallPlant: { url: 'office/plant.glb', fit: { height: 0.075 } },
+  towelRack: { url: 'home/towel-rack.glb', fit: { len: 0.2 } },
+  toiletPaper: { url: 'home/toilet-paper.glb', fit: { len: 0.055 } },
+  bathVanity: { url: 'home/wardrobe.glb', fit: { len: 0.7, height: 0.16 } },
   arcade: { url: 'home/arcade.glb', fit: { height: 0.48 }, yaw: -Math.PI / 2 }, // 約 1.8 公尺高的街機台（原本用鐵管、圓環拼的賽車模擬器，2026-11-19 使用者：素材不真實）
-  monitor: { url: 'home/monitor.glb', fit: { len: 0.23 }, yaw: Math.PI }, // 約 34 吋（2026-11-20 使用者：螢幕還是太小） // 約 27 吋螢幕（原本用方塊當螢幕框，2026-11-19 使用者：電競室物品像色塊）
-  keyboard: { url: 'home/keyboard.glb', fit: { len: 0.12 } },
+  monitor: { url: 'home/monitor.glb', fit: { len: 0.29 }, yaw: Math.PI }, // 約 34 吋（2026-11-20 使用者：螢幕還是太小） // 約 27 吋螢幕（原本用方塊當螢幕框，2026-11-19 使用者：電競室物品像色塊）
+  keyboard: { url: 'home/keyboard.glb', fit: { len: 0.12 }, yaw: Math.PI },
   // 車庫擺著看的車（2026-11-20 使用者：超跑先擺著看）：沿用城裡的車模型，車頭朝車庫門（北）
   garageSupercar: { url: 'poly-pizza/supercar.glb', fit: { len: 1.2 }, yaw: Math.PI },
   garageSports: { url: 'poly-pizza/hatchback-sports.glb', fit: { len: 1.2 }, yaw: Math.PI },
@@ -1019,8 +1044,8 @@ function homeItems(home: Home, sofaX: number, sofaZ: number, bedX: number, bedZ:
     it('lcouch', sofaX, sofaZ, 0, 0, grey),
     it('coffee', sofaX, 1.0),
     it('tvBench', sofaX, iz - 0.085, Math.PI),
-    it('beanbag', sofaX - 0.68, 1.2, 0.35),
-    it('beanbag', sofaX + 0.68, 1.2, -0.35),
+    it('beanbag', sofaX - 0.68, 1.2, Math.PI + 0.35, 0, '#17365d'),
+    it('beanbag', sofaX + 0.68, 1.2, Math.PI - 0.35, 0, '#17365d'),
     it('lamp', sofaX - 0.6, sofaZ - 0.02),
     // 一樓・東北 L 型白色廚房：北牆流理台與爐台、角落冰箱、東牆流理台，前面中島加三張高腳椅
     it('counter', 0.6, -iz + 0.09, 0, 0, white),
@@ -1034,7 +1059,6 @@ function homeItems(home: Home, sofaX: number, sofaZ: number, bedX: number, bedZ:
     it('coffeeMachine', 0.6, -iz + 0.08, 0, 0.245),
     it('toaster', 2.04, -iz + 0.08, 0, 0.245),
     it('fruitBowl', 1.9, -0.86, 0, 0.262),
-    it('fridge', ix - 0.14, -iz + 0.12, 0, 0, white),
     it('counter', ix - 0.09, -1.15, -Math.PI / 2, 0, white),
     it('counter', ix - 0.09, -0.91, -Math.PI / 2, 0, white),
     it('counter', 1.59, -0.86, Math.PI, 0, white),
@@ -1057,31 +1081,35 @@ function homeItems(home: Home, sofaX: number, sofaZ: number, bedX: number, bedZ:
     it('plant', -0.95, iz - 0.1),
     it('plant', -0.5, -iz + 0.1),
     // S172：西北暖木書房，中央更衣室經主臥串接，東側主浴。
-    it('bed', bedX, bedZ, 0, story + 0.01, '#dedbd6'),
+    it('bed', bedX, bedZ, 0, story + 0.01),
+    it('bedRug', bedX, bedZ + 0.05, 0, story + 0.022),
     it('nightstand', bedX - 0.44, -iz + 0.08, 0, story, '#695343'),
     it('nightstand', bedX + 0.44, -iz + 0.08, 0, story, '#695343'),
-    it('studyDesk', -2.25, -2.09, Math.PI, story, '#987956'),
-    it('gamingChair', -2.25, -1.66, Math.PI, story, '#756958'),
-    ...[-1.95, -1.58, -1.21].map(z => it('bookshelf', -3.01, z, Math.PI / 2, story, '#8f775e')),
-    it('armchair', -0.86, -2.04, 0.4, story, '#c2b29b'),
-    it('lamp', -0.7, -2.22, 0, story),
-    it('plant', -0.75, -0.95, 0, story),
+    it('studyDesk', -1.75, -1.45, 0, story, '#594432'),
+    it('gamingChair', -1.75, -1.94, 0, story, '#44382e'),
+    ...[-1.95, -1.58, -1.21].map(z => it('studyShelf', -3.01, z, Math.PI / 2, story, '#49392b')),
+    it('armchair', -0.85, -1.05, -2.5, story, '#80644a'),
+    it('lamp', -0.7, -0.92, 0, story),
+    it('plant', -0.75, -2.13, 0, story),
     ...[-0.25, 0.12].map(x => it('wardrobe', x, -2.2, 0, story, '#9a8064')),
     ...[-1.65, -1.25].map(z => it('wardrobe', -0.36, z, Math.PI / 2, story, '#9a8064')),
     it('mirror', -0.45, -0.95, Math.PI / 2, story + 0.3),
-    it('bathtub', 2.8, -1.95, Math.PI / 2, story, '#f6f4ef'),
-    it('shower', 2.26, -2.04, 0, story),
-    it('toilet', 2.87, -1.35, -Math.PI / 2, story),
+    it('bathtub', 2.85, -2.0, Math.PI / 2, story, '#f6f4ef'),
+    it('toilet', 2.94, -1.43, -Math.PI / 2, story, '#f4f2ee'),
+    it('bathVanity', 2.475, -0.88, Math.PI, story + 0.05, '#8d735a'),
+    it('towelRack', 3.06, -1.05, -Math.PI / 2, story + 0.37),
+    it('toiletPaper', 3.04, -1.43, -Math.PI / 2, story + 0.22),
+    it('smallPlant', 2.92, -0.88, 0, story + 0.26),
     ...[2.3, 2.65].flatMap(x => [
-      it('sink', x, -0.96, Math.PI, story, '#f4f2ee'),
+      it('sink', x, -0.88, Math.PI, story + 0.09, '#f4f2ee'),
       it('mirror', x, -0.755, Math.PI, story + 0.34)
     ]),
     // 一樓・獨立遊戲室（2026-11-20 使用者：擺放不合理、要遊戲片牆與歷代主機、通往車庫的門）：
     // 北牆西段電競桌（雙螢幕在 placeDeskGear）、主機立在桌旁地上；西牆四座書櫃是遊戲片牆（片盒在 fillGameWall）、北端留車庫門；
     // 東牆電視櫃放大電視與歷代主機、前面懶骨頭；南牆兩台街機
     it('gamingDesk', deskX, deskZ, Math.PI, 0, '#16161a'), // 黑色電競桌（2026-11-20 使用者：方向反了、不夠電競），桌緣紫藍燈條在 placeDeskGear
-    it('gamingChair', chair.x, chair.z, Math.PI, 0), // 面向桌子（北）
-    it('gamingPc', deskX + 0.37, -2.12, 0, 0),
+    it('gamingChair', chair.x, chair.z, Math.PI, 0, '#252833'), // 面向桌子（北）
+    it('gamingPc', deskX + 0.5, -2.12, 0, 0),
     ...[-1.47, -1.24, -1.01, -0.78].map((z) => it('bookcaseOpen', -3.03, z, Math.PI / 2, 0)),
     it('tvBench', -0.92, -1.87, -Math.PI / 2, 0),
     it('gameTv', -0.93, -1.87, -Math.PI / 2, 0.12),
@@ -1091,8 +1119,8 @@ function homeItems(home: Home, sofaX: number, sofaZ: number, bedX: number, bedZ:
     it('atari', -0.92, -1.75, -Math.PI / 2, 0.12),
     it('controller', -0.95, -2.16, 0.4, 0.12),
     it('controller', -0.95, -1.6, -0.6, 0.12),
-    it('beanbag', -1.42, -2.0, -Math.PI / 2 + 0.3),
-    it('beanbag', -1.42, -1.7, -Math.PI / 2 - 0.3),
+    it('beanbag', -1.42, -2.0, -Math.PI / 2 + 0.3, 0, '#17365d'),
+    it('beanbag', -1.42, -1.7, -Math.PI / 2 - 0.3, 0, '#17365d'),
     it('arcade', -2.2, -0.5, Math.PI, 0),
     it('arcade', -1.9, -0.5, Math.PI, 0),
     // 二樓・西南：南牆書架（單人沙發椅、閱讀燈原本擺在樓梯上來的走道正中間，2026-11-19 使用者：路中間很奇怪，拿掉）
@@ -1127,20 +1155,13 @@ function marbleTexture(): THREE.CanvasTexture | null {
   if (!ctx) return null;
   ctx.fillStyle = '#f1f0ec';
   ctx.fillRect(0, 0, 256, 512);
-  let seed = 7;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 26; i++) {
-    ctx.strokeStyle = `rgba(110,110,118,${0.12 + rnd() * 0.35})`;
-    ctx.lineWidth = 0.6 + rnd() * 1.8;
+  // 緩和的弧形淺灰紋，避免舊式隨機折線看起來像裂痕。
+  for (const [y, bend, alpha, width] of [[92, 24, 0.16, 2.2], [248, -18, 0.12, 1.5], [405, 32, 0.1, 1.3]] as const) {
+    ctx.strokeStyle = `rgba(122,126,132,${alpha})`;
+    ctx.lineWidth = width;
     ctx.beginPath();
-    let x = rnd() * 256;
-    let y = rnd() * 512;
-    ctx.moveTo(x, y);
-    for (let k = 0; k < 9; k++) {
-      x += (rnd() - 0.35) * 60;
-      y += (rnd() - 0.5) * 70;
-      ctx.lineTo(x, y);
-    }
+    ctx.moveTo(-10, y);
+    ctx.bezierCurveTo(74, y + bend, 156, y - bend * 0.45, 268, y + bend * 0.25);
     ctx.stroke();
   }
   marbleTex = new THREE.CanvasTexture(c);
@@ -1199,8 +1220,22 @@ export function makeHomeView(home: Home): HomeView {
   // 3. 兩層外牆。北牆只在一樓留門，門以上是牆。
   // 外殼（牆、屋頂、窗、門）記在 boxShell：外觀換成 Kenney 住宅後，人在屋外只畫 Kenney 模型、在屋裡只畫這些（setInside）
   const boxShell: THREE.Object3D[] = [
-    addBox(sideW, H, T, '#f2f1ee', -(doorW / 2 + sideW / 2), 0, -D / 2),
-    addBox(sideW, H, T, '#f2f1ee', doorW / 2 + sideW / 2, 0, -D / 2),
+    // 北面二樓兩扇全高玻璃；一樓門洞上方保留橫樑。
+    addBox(sideW, story, T, '#f2f1ee', -(doorW / 2 + sideW / 2), 0, -D / 2),
+    addBox(sideW, story, T, '#f2f1ee', doorW / 2 + sideW / 2, 0, -D / 2),
+    ...([-2.12, 2.12] as const).flatMap((cx) => {
+      const winW = 1.24;
+      const wallL = cx < 0 ? -W / 2 : doorW / 2;
+      const wallR = cx < 0 ? -doorW / 2 : W / 2;
+      const winL = cx - winW / 2;
+      const winR = cx + winW / 2;
+      const leftW = winL - wallL;
+      const rightW = wallR - winR;
+      return [
+        addBox(leftW, HOME_H - story, T, '#f2f1ee', (wallL + winL) / 2, story, -D / 2),
+        addBox(rightW, HOME_H - story, T, '#f2f1ee', (winR + wallR) / 2, story, -D / 2)
+      ];
+    }),
     addBox(doorW, H - doorH, T, '#f2f1ee', 0, doorH, -D / 2),
     addBox(doorW + 0.12, 0.08, T + 0.02, '#78716c', 0, doorH - 0.02, -D / 2),
     addBox(W/2-1.3, H, T, '#f2f1ee', (-W/2-1.3)/2, 0, D / 2),
@@ -1210,7 +1245,9 @@ export function makeHomeView(home: Home): HomeView {
     addBox(T, H, HOME_GARAGE_DOOR.z0 + D / 2, '#ecebe7', -W / 2, 0, (-D / 2 + HOME_GARAGE_DOOR.z0) / 2),
     addBox(T, H, D / 2 - HOME_GARAGE_DOOR.z1, '#ecebe7', -W / 2, 0, (HOME_GARAGE_DOOR.z1 + D / 2) / 2),
     addBox(T, H - 0.5, HOME_GARAGE_DOOR.z1 - HOME_GARAGE_DOOR.z0, '#ecebe7', -W / 2, 0.5, (HOME_GARAGE_DOOR.z0 + HOME_GARAGE_DOOR.z1) / 2), // 車庫門在樓梯底下，門洞約 1.9 公尺高
-    addBox(T, H, D/2+0.2, '#ecebe7', W / 2, 0, (-D/2+0.2)/2),
+    addBox(T, story, D/2+0.2, '#ecebe7', W / 2, 0, (-D/2+0.2)/2),
+    addBox(T, HOME_H - story, 0.4, '#ecebe7', W / 2, story, -2.2),
+    addBox(T, HOME_H - story, 1.04, '#ecebe7', W / 2, story, -0.32),
     addBox(T, H, D/2-1.65, '#ecebe7', W / 2, 0, (D/2+1.65)/2),
     addBox(T, H-0.75, 1.45, '#ecebe7', W / 2, 0.75, 0.925),
     addBox(T, 0.04, 1.45, '#44484c', W / 2, 0.25, 0.925)
@@ -1234,10 +1271,12 @@ export function makeHomeView(home: Home): HomeView {
     return m;
   };
   const glassMat = new THREE.MeshLambertMaterial({ color: '#9fc4d6', transparent: true, opacity: 0.45, depthWrite: false });
+  let poolDoorLeaves: [THREE.Group, THREE.Group] | null = null;
   const pane = (w: number, h: number, x: number, y: number, z: number, along: 'x' | 'z') => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(along === 'x' ? w : 0.01, h, along === 'x' ? 0.01 : w), glassMat);
     m.position.set(x, y + h / 2, z);
     exterior.add(m);
+    return m;
   };
   const FRAME = '#1f2226';
   const oz = -D / 2 - T / 2; // 北面外牆面
@@ -1249,10 +1288,16 @@ export function makeHomeView(home: Home): HomeView {
   ext(W + T + 0.02, 0.06, 0.02, '#2b2e33', 0, story - 0.03, oz - 0.01);
   ext(W + T + 0.02, 0.06, 0.02, '#2b2e33', 0, story - 0.03, sz + 0.01);
   ext(0.02, 0.06, D + T, '#2b2e33', W / 2 + T / 2 + 0.01, story - 0.03, 0);
-  // 北面：二樓一整排黑框玻璃帶、一樓大門兩側長窗
-  for (const x of [-2.2, -1.1, 1.1, 2.2]) {
-    ext(0.72, 0.42, 0.015, FRAME, x, story + 0.15, oz - 0.008);
-    pane(0.66, 0.36, x, story + 0.18, oz - 0.018, 'x');
+  // 北面：書房與主臥各一組落地窗，內外雙層玻璃讓屋內也能看到庭院。
+  for (const x of [-2.12, 2.12]) {
+    const winW = 1.24;
+    pane(winW - 0.07, HOME_H - story - 0.06, x, story + 0.03, -D / 2, 'x');
+    const frameZ = oz - 0.01;
+    ext(0.035, HOME_H - story, 0.04, FRAME, x - winW / 2, story, frameZ);
+    ext(0.035, HOME_H - story, 0.04, FRAME, x + winW / 2, story, frameZ);
+    ext(winW, 0.035, 0.04, FRAME, x, story, frameZ);
+    ext(winW, 0.035, 0.04, FRAME, x, HOME_H - 0.035, frameZ);
+    ext(0.018, HOME_H - story, 0.04, FRAME, x, story, frameZ);
   }
   for (const x of [-1.25, 1.25, 2.4]) {
     ext(0.5, 0.48, 0.015, FRAME, x, 0.1, oz - 0.008);
@@ -1262,7 +1307,24 @@ export function makeHomeView(home: Home): HomeView {
   for (const [x0, x1] of [[-1.3, -0.3], [1.65, 2.85]] as const) {
     const w = x1 - x0;
     const cx = (x0 + x1) / 2;
-    pane(w, H - 0.02, cx, 0, D / 2, 'x');
+    if (x0 < 0) {
+      const leaf = (hingeX: number, side: -1 | 1) => {
+        const group = new THREE.Group();
+        group.position.set(hingeX, 0, D / 2);
+        const width = w / 2;
+        const glass = new THREE.Mesh(new THREE.BoxGeometry(width, H - 0.02, 0.012), glassMat);
+        glass.position.set(side * width / 2, H / 2, 0);
+        group.add(glass);
+        for (const dx of [0, side * width]) {
+          const stile = new THREE.Mesh(new THREE.BoxGeometry(0.018, H - 0.02, 0.026), mat(FRAME));
+          stile.position.set(dx, H / 2, 0);
+          group.add(stile);
+        }
+        exterior.add(group);
+        return group;
+      };
+      poolDoorLeaves = [leaf(x0, 1), leaf(x1, -1)];
+    } else pane(w, H - 0.02, cx, 0, D / 2, 'x');
     ext(0.025, H, 0.03, FRAME, x0, 0, D / 2);
     ext(0.025, H, 0.03, FRAME, x1, 0, D / 2);
     ext(0.025, H, 0.03, FRAME, cx, 0, D / 2);
@@ -1272,10 +1334,16 @@ export function makeHomeView(home: Home): HomeView {
   ext(W * 0.7, 0.05, 0.42, '#e9e7e2', 0.4, story - 0.05, sz + 0.21);
   pane(W * 0.7, 0.24, 0.4, story, sz + 0.41, 'x');
   ext(W * 0.7, 0.012, 0.015, FRAME, 0.4, story + 0.24, sz + 0.41);
-  // 東面：一樓凹陽台口裝玻璃、二樓一扇長窗
+  // 東面：浴室整片落地窗可透出室內，保留腰線與窄框。
   pane(1.45, 0.73, W / 2 + T / 2 + 0.005, 0, 0.925, 'z');
-  ext(0.015, 0.4, 0.9, FRAME, W / 2 + T / 2 + 0.008, story + 0.17, -1.0);
-  pane(0.84, 0.34, W / 2 + T / 2 + 0.018, story + 0.2, -1.0, 'z');
+  const eastX = W / 2 + T / 2 + 0.018;
+  const bathWinZ = -1.42;
+  pane(1.16, HOME_H - story - 0.06, eastX, story + 0.03, bathWinZ, 'z');
+  ext(0.04, HOME_H - story, 0.04, FRAME, W / 2 + T / 2 + 0.01, story, bathWinZ - 0.6);
+  ext(0.04, HOME_H - story, 0.04, FRAME, W / 2 + T / 2 + 0.01, story, bathWinZ + 0.6);
+  ext(0.04, 0.035, 1.2, FRAME, W / 2 + T / 2 + 0.01, story, bathWinZ);
+  ext(0.04, 0.035, 1.2, FRAME, W / 2 + T / 2 + 0.01, HOME_H - 0.035, bathWinZ);
+  ext(0.04, HOME_H - story, 0.018, FRAME, W / 2 + T / 2 + 0.01, story, bathWinZ);
   // 東北角一道木紋直條外牆（參考照片的木格柵，跟白牆對比）
   ext(0.012, H - 0.02, 1.1, '#8a6a4c', W / 2 + T / 2 + 0.006, 0, -1.85);
 
@@ -1401,10 +1469,192 @@ export function makeHomeView(home: Home): HomeView {
   marblePanel(1.5, 0.73, 3.102, story + 0.02, -1.5, -Math.PI / 2);
   marblePanel(1.05, 0.73, 2.57, story + 0.02, -0.742, Math.PI);
   // 雙台盆下方懸吊大理石檯面與銀色邊框。
-  addBox(0.72, 0.035, 0.23, '#e6e3de', 2.475, story + 0.225, -0.96, false);
+  addBox(0.72, 0.035, 0.23, '#e6e3de', 2.475, story + 0.225, -0.88, false);
   for (const x of [2.3, 2.65]) {
     addBox(0.25, 0.006, 0.014, '#c4cbd2', x, story + 0.64, -0.76, false);
     for (const dx of [-0.125, 0.125]) addBox(0.006, 0.25, 0.014, '#c4cbd2', x + dx, story + 0.39, -0.76, false);
+  }
+  // 書房深木護牆板與層板暖光，對照使用者提供的豪宅書房參考。
+  addBox(2.55, 0.24, 0.022, '#554332', -1.82, story + 0.025, -2.29, false);
+  for (let i = 0; i < 7; i++) addBox(0.008, 0.22, 0.008, '#8e7759', -2.98 + i * 0.35, story + 0.035, -2.275, false);
+  addBox(2.55, 0.018, 0.034, '#8e7759', -1.82, story + 0.265, -2.275, false);
+  addBox(2.55, 0.018, 0.034, '#8e7759', -1.82, story + 0.015, -2.275, false);
+  // S172 驗收細化：主浴石材地坪與細縫、懸吊木櫃、鏡前暖光、淋浴玻璃及銀色五金。
+  const bathFloor = new THREE.Mesh(new THREE.PlaneGeometry(1.05, 1.5), marble);
+  bathFloor.rotation.x = -Math.PI / 2;
+  bathFloor.position.set(2.57, story + 0.021, -1.5);
+  root.add(bathFloor);
+  for (let i = 1; i < 4; i++) addBox(0.003, 0.002, 1.5, '#c3bfb7', 2.045 + i * 0.2625, story + 0.022, -1.5, false);
+  for (let i = 1; i < 6; i++) addBox(1.05, 0.002, 0.003, '#c3bfb7', 2.57, story + 0.022, -2.25 + i * 0.25, false);
+  const bathGlow = new THREE.MeshBasicMaterial({ color: '#ffe9c5' });
+  for (const x of [2.3, 2.65]) {
+    const light = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.012, 0.018), bathGlow);
+    light.position.set(x, story + 0.66, -0.77);
+    root.add(light);
+  }
+  const showerPan = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.025, 0.36), new THREE.MeshLambertMaterial({ color: '#f4f2ee' }));
+  showerPan.position.set(2.27, story + 0.025, -2.11);
+  root.add(showerPan);
+  // 開放式淋浴位：背板與頂噴靠北牆，南側整面敞開，角色可直接走入。
+  addBox(0.3, 0.54, 0.025, '#b8c1c4', 2.27, story + 0.02, -2.285, false);
+  addBox(0.012, 0.36, 0.012, '#aeb8be', 2.27, story + 0.13, -2.25, false);
+  addBox(0.012, 0.012, 0.13, '#aeb8be', 2.27, story + 0.49, -2.185, false);
+  const showerHead = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.012, 16), new THREE.MeshStandardMaterial({ color: '#b7c1c7', metalness: 0.75, roughness: 0.25 }));
+  showerHead.position.set(2.27, story + 0.49, -2.12);
+  root.add(showerHead);
+  const showerKnob = new THREE.Mesh(new THREE.SphereGeometry(0.018, 10, 8), new THREE.MeshStandardMaterial({ color: '#c4a46b', metalness: 0.65, roughness: 0.3 }));
+  showerKnob.position.set(2.38, story + 0.27, -2.245);
+  root.add(showerKnob);
+  const showerLever = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.008, 0.008), showerKnob.material);
+  showerLever.position.set(2.38, story + 0.27, -2.23);
+  root.add(showerLever);
+  const drain = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.003, 16), new THREE.MeshStandardMaterial({ color: '#aeb8be', metalness: 0.65, roughness: 0.3 }));
+  drain.position.set(2.34, story + 0.039, -2.2);
+  root.add(drain);
+  const homeUseState: HomeUseState = { kitchenTap: false, bathTap: false, shower: false, tub: false, toiletFlush: false, stove: false, food: null, toaster: 'off', fridgeOpen: false, fridgeStock: true, drink: null };
+  const waterMaterial = new THREE.MeshBasicMaterial({ color: '#69d8f1', transparent: true, opacity: 0.72 });
+  const waterStreams: THREE.Mesh[] = [];
+  const faucet = (x: number, y: number, z: number, length: number) => {
+    addBox(0.012, 0.06, 0.012, '#aeb8be', x, y, z, false);
+    addBox(0.06, 0.012, 0.012, '#aeb8be', x, y + 0.05, z + 0.015, false);
+    const stream = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.006, length, 8), waterMaterial);
+    stream.position.set(x, y - length / 2 + 0.04, z + 0.015);
+    stream.visible = false;
+    root.add(stream);
+    waterStreams.push(stream);
+  };
+  faucet(1.32, 0.24, -2.16, 0.1);
+  for (const x of [2.3, 2.65]) faucet(x, story + 0.32, -0.86, 0.1);
+  const showerSprays: THREE.Mesh[] = [];
+  for (let i = 0; i < 5; i++) {
+    const drop = new THREE.Mesh(new THREE.SphereGeometry(0.009, 6, 5), waterMaterial);
+    drop.position.set(2.2 + (i % 3) * 0.055, story + 0.39 - Math.floor(i / 3) * 0.05, -2.09 + (i % 2) * 0.035);
+    drop.visible = false;
+    root.add(drop);
+    showerSprays.push(drop);
+  }
+  const tubWater = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.014, 0.43), new THREE.MeshLambertMaterial({ color: '#a9e6ee', transparent: true, opacity: 0.68, depthWrite: false }));
+  tubWater.position.set(2.85, story + 0.14, -2.0);
+  tubWater.visible = false;
+  root.add(tubWater);
+  const tubBubbles: THREE.Mesh[] = [];
+  for (let i = 0; i < 18; i++) {
+    const bubble = new THREE.Mesh(new THREE.SphereGeometry(0.009 + (i % 3) * 0.002, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8 }));
+    bubble.position.set(2.73 + (i % 4) * 0.075, story + 0.15 + (i % 2) * 0.018, -2.17 + Math.floor(i / 4) * 0.09);
+    bubble.visible = false;
+    root.add(bubble);
+    tubBubbles.push(bubble);
+  }
+  const duck = new THREE.Group();
+  const duckBody = new THREE.Mesh(new THREE.SphereGeometry(0.016, 12, 8), new THREE.MeshLambertMaterial({ color: '#ffd43b' }));
+  duckBody.scale.set(1.25, 0.78, 0.95);
+  const duckHead = new THREE.Mesh(new THREE.SphereGeometry(0.01, 10, 8), duckBody.material);
+  duckHead.position.set(0.018, 0.008, -0.004);
+  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.004, 0.012, 8), new THREE.MeshBasicMaterial({ color: '#f97316' }));
+  beak.rotation.z = -Math.PI / 2;
+  beak.position.set(0.033, 0.005, 0);
+  duck.add(duckBody, duckHead, beak);
+  duck.position.set(2.75, story + 0.16, -2.08);
+  duck.visible = false;
+  root.add(duck);
+  const flushWater = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.007, 6, 20), new THREE.MeshBasicMaterial({ color: '#9de8f1', transparent: true, opacity: 0.75 }));
+  flushWater.rotation.x = Math.PI / 2;
+  flushWater.position.set(2.94, story + 0.18, -1.43);
+  flushWater.visible = false;
+  root.add(flushWater);
+  const hobRings: THREE.Mesh[] = [];
+  const flames: THREE.Mesh[] = [];
+  for (const x of [1.03, 1.13]) for (const z of [-2.23, -2.13]) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.004, 6, 16), new THREE.MeshStandardMaterial({ color: '#34383e', metalness: 0.55, roughness: 0.35 }));
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(x, 0.245, z);
+    root.add(ring);
+    hobRings.push(ring);
+    const flameMat = new THREE.MeshBasicMaterial({ color: '#ff8a24', transparent: true, opacity: 0.8 });
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.055, 8), flameMat);
+    flame.position.set(x, 0.285, z);
+    flame.visible = false;
+    root.add(flame);
+    flames.push(flame);
+  }
+  const steakMat = new THREE.MeshLambertMaterial({ color: '#b94b3b' });
+  const steak = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.012, 0.045), steakMat);
+  steak.position.set(1.08, 0.26, -2.18);
+  steak.visible = false;
+  root.add(steak);
+  const toast = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.045, 0.006), new THREE.MeshLambertMaterial({ color: '#d9b47a' }));
+  toast.position.set(2.04, 0.25, -2.21); // 先插在吐司機槽內，完成後才彈出
+  toast.visible = false;
+  root.add(toast);
+  // 不再疊加縮小的外部冰箱模型，改以同尺寸櫃體、內膽、層架與飲料呈現可見的真實開口。
+  const fridgeMetal = new THREE.MeshStandardMaterial({ color: '#e7e8e8', roughness: 0.42, metalness: 0.12 });
+  for (const x of [2.76, 3.18]) {
+    const side = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.5, 0.2), fridgeMetal);
+    side.position.set(x, 0.25, -2.02);
+    root.add(side);
+  }
+  for (const y of [0.012, 0.488]) {
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.024, 0.2), fridgeMetal);
+    cap.position.set(2.97, y, -2.02);
+    root.add(cap);
+  }
+  const fridgeBack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.5, 0.012), fridgeMetal);
+  fridgeBack.position.set(2.97, 0.25, -2.12);
+  root.add(fridgeBack);
+  const fridgeDoor = new THREE.Group();
+  fridgeDoor.position.set(3.18, 0, -1.92);
+  root.add(fridgeDoor);
+  const fridgeCavity = new THREE.Mesh(new THREE.BoxGeometry(0.37, 0.45, 0.014), new THREE.MeshLambertMaterial({ color: '#252b30' }));
+  fridgeCavity.position.set(2.97, 0.25, -2.105);
+  root.add(fridgeCavity);
+  for (const y of [0.12, 0.25, 0.38]) addBox(0.35, 0.012, 0.16, '#aeb6bb', 2.97, y, -2.015, false);
+  const fridgePanel = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.48, 0.025), new THREE.MeshStandardMaterial({ color: '#e7e8e8', roughness: 0.32, metalness: 0.18 }));
+  fridgePanel.position.set(-0.21, 0.25, 0);
+  fridgeDoor.add(fridgePanel);
+  const fridgeHandle = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.14, 0.018), new THREE.MeshStandardMaterial({ color: '#92999e', metalness: 0.7, roughness: 0.28 }));
+  fridgeHandle.position.set(-0.39, 0.25, 0.016);
+  fridgeDoor.add(fridgeHandle);
+  const stockCans: THREE.Mesh[] = [];
+  for (let i = 0; i < 3; i++) {
+    const can = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.07, 12), new THREE.MeshStandardMaterial({ color: i === 0 ? '#dc2626' : i === 1 ? '#d6a636' : '#16a34a', metalness: 0.42, roughness: 0.35 }));
+    can.position.set(2.92 + (i % 2) * 0.085, 0.17 + Math.floor(i / 2) * 0.12, -1.985);
+    can.visible = false;
+    root.add(can);
+    stockCans.push(can);
+  }
+  const setHomeApplianceState = (next: HomeUseState) => {
+    Object.assign(homeUseState, next);
+    waterStreams[0]!.visible = next.kitchenTap;
+    waterStreams.slice(1).forEach((m) => { m.visible = next.bathTap; });
+    showerSprays.forEach((m) => { m.visible = next.shower; });
+    tubWater.visible = next.tub;
+    tubBubbles.forEach((m) => { m.visible = next.tub; });
+    duck.visible = next.tub;
+    flushWater.visible = next.toiletFlush;
+    hobRings.forEach((m) => (m.material as THREE.MeshStandardMaterial).color.set(next.stove ? '#ff9b37' : '#34383e'));
+    flames.forEach((m) => { m.visible = next.stove; });
+    steak.visible = next.food !== null;
+    steakMat.color.set(next.food === 'raw' ? '#b94b3b' : next.food === 'cooked' ? '#8b4b2e' : '#282321');
+    toast.visible = next.toaster !== 'off';
+    if (next.toaster === 'toasting') toast.material.color.set('#d9b47a');
+    if (next.toaster === 'off') toast.material.color.set('#d9b47a');
+    // 玩家站在冰箱南側；門以東側為軸向室內（+z）外推，不掃過角色。
+    fridgeDoor.rotation.y = next.fridgeOpen ? Math.PI / 2 : 0;
+    stockCans.forEach((m, i) => { m.visible = next.fridgeOpen && next.fridgeStock && i < 2; });
+  };
+  // 南側留 0.16 單位入口，人從更衣室進浴室後可直接踏入淋浴區。
+  const showerGlass = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.54, 0.16), new THREE.MeshLambertMaterial({ color: '#c9e9ec', transparent: true, opacity: 0.24, depthWrite: false }));
+  showerGlass.position.set(2.46, story + 0.29, -2.22);
+  root.add(showerGlass);
+  for (const z of [-2.30, -2.14]) addBox(0.012, 0.55, 0.012, '#b7c1c7', 2.46, story + 0.02, z, false);
+  addBox(0.012, 0.012, 0.17, '#b7c1c7', 2.46, story + 0.56, -2.22, false);
+  // 踢腳線與壁龕是建築面；小物使用授權模型。
+  addBox(1.05, 0.05, 0.025, '#c9c3b9', 2.57, story + 0.02, -2.285, false);
+  addBox(0.025, 0.05, 1.5, '#c9c3b9', 3.09, story + 0.02, -1.5, false);
+  for (const x of [2.3, 2.8]) {
+    const light = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.008, 16), bathGlow);
+    light.position.set(x, H - 0.105, -1.65);
+    root.add(light);
   }
   // 東南側內凹陽台：木紋鋪面、玻璃欄杆，與客廳的通道在北端。
   addBox(0.74, 0.016, 1.15, '#ad9271', W/2-0.48, 0.042, 0.93, false);
@@ -1611,11 +1861,44 @@ export function makeHomeView(home: Home): HomeView {
   addBox(0.04, 0.01, 0.025, '#f8fafc', sofaX + 0.06, 0.112, 1.0);
   // 遊戲片牆：書櫃載好後，從上往下打射線找出每一層板的高度，每層排一列遊戲盒（封面朝房間）；最上面那層擺掌機
   const gameShelves: THREE.Object3D[] = [];
+  const studyShelves: THREE.Object3D[] = [];
   // 偶爾躺在空躺椅上的貓（CityScene 每格照 homeCatLounger 給第幾張，null 是沒有）
   let cat: THREE.Object3D | null = null;
   let catAt: number | null = null;
+  let catPattern = -1;
+  const catBaseMaterials = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
+  const coatPalettes = [
+    ['#c8753e', '#f0dfc4', '#70442e'], // 橘白
+    ['#34363c', '#f2f0eb', '#575b62'], // 黑白
+    ['#bd6d3a', '#f4e9d7', '#363238'], // 三花
+    ['#747d88', '#d9dce0', '#4a5058'], // 灰白
+    ['#e6d3ae', '#fff4df', '#a9865d'], // 奶油色
+    ['#89664d', '#d8c1a7', '#493b33']  // 虎斑棕
+  ];
+  const colorCat = () => {
+    if (!cat) return;
+    const palette = coatPalettes[Math.abs(catPattern) % coatPalettes.length]!;
+    let mi = 0;
+    cat.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      if (!catBaseMaterials.has(o)) catBaseMaterials.set(o, o.material);
+      const source = catBaseMaterials.get(o)!;
+      const recolor = (material: THREE.Material) => {
+        const m = material.clone();
+        const c = (m as THREE.MeshStandardMaterial).color;
+        if (c) {
+          const luminance = c.r * 0.3 + c.g * 0.59 + c.b * 0.11;
+          c.set(luminance < 0.08 ? '#25252a' : luminance > 0.82 ? palette[1]! : mi++ % 3 === 1 ? palette[2]! : palette[0]!);
+          if ('vertexColors' in m) (m as THREE.MeshStandardMaterial).vertexColors = false;
+        }
+        return m;
+      };
+      o.material = Array.isArray(source) ? source.map(recolor) : recolor(source);
+    });
+  };
   const placeCat = () => {
     if (!cat) return;
+    colorCat();
     const l = catAt === null ? null : HOME_LOUNGERS[catAt];
     cat.visible = !!l;
     if (l) {
@@ -1668,6 +1951,7 @@ export function makeHomeView(home: Home): HomeView {
       const src = kit.get(it.file);
       if (!src) continue;
       const o = src.clone();
+      o.name = `home-${it.file}`;
       if (it.tint) {
         // 白色櫃體：每塊材質複製一份換顏色（不動共用的原件）；最深的那塊（檯面、把手）留深色
         o.traverse((m) => {
@@ -1691,14 +1975,16 @@ export function makeHomeView(home: Home): HomeView {
       if (it.file === 'studyDesk') {
         o.updateMatrixWorld(true);
         const top = new THREE.Box3().setFromObject(o).max.y - root.position.y;
-        for (const [key, z] of [['monitor', -2.17], ['keyboard', -1.99]] as const) {
+        for (const [key, x, z] of [['monitor', it.x, it.z + 0.07], ['keyboard', it.x, it.z - 0.08], ['mouse', it.x - 0.12, it.z - 0.08], ['tableLamp', it.x - 0.25, it.z + 0.06], ['mug', it.x + 0.17, it.z - 0.07], ['smallPlant', it.x + 0.27, it.z + 0.06], ['books', it.x + 0.24, it.z - 0.07]] as const) {
           const device = kit.get(key)?.clone();
           if (!device) continue;
-          device.position.set(it.x, top + 0.002, z);
+          device.position.set(x, top + 0.002, z);
+          device.rotation.y = Math.PI;
           interior.add(device);
         }
       }
       if (it.file === 'bookcaseOpen') gameShelves.push(o);
+      if (it.file === 'studyShelf' && it.x < -2.9 && it.z < -0.7) studyShelves.push(o);
       if (it.file === 'yardCat') {
         cat = o;
         o.visible = false;
@@ -1706,6 +1992,32 @@ export function makeHomeView(home: Home): HomeView {
       }
     }
     fillGameWall(kit);
+    root.updateMatrixWorld(true);
+    for (const shelf of studyShelves) for (const dz of [-0.09, 0.09]) {
+      // 完整分層書櫃，書籍依真正層板高度排列；法線轉到世界座標。
+      const ray = new THREE.Raycaster(root.localToWorld(new THREE.Vector3(shelf.position.x + 0.01, story + 0.6, shelf.position.z + dz)), new THREE.Vector3(0, -1, 0), 0, 0.65);
+      const levels: number[] = [];
+      for (const hit of ray.intersectObject(shelf, true)) {
+        const y = root.worldToLocal(hit.point.clone()).y;
+        const normal = hit.face?.normal.clone().transformDirection(hit.object.matrixWorld);
+        if (normal && normal.y > 0.5 && !levels.some(v => Math.abs(v - y) < 0.03)) levels.push(y);
+      }
+      levels.sort((a, b) => b - a);
+      for (const y of levels.slice(1)) {
+        const books = kit.get('books')?.clone();
+        if (!books) continue;
+        books.name = 'study-shelf-books';
+        books.scale.x *= 0.95;
+        books.position.set(shelf.position.x + 0.005, y + 0.002, shelf.position.z + dz);
+        books.rotation.y = Math.PI / 2;
+        interior.add(books);
+        if (dz < 0) {
+          const strip = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.004, 0.31), new THREE.MeshBasicMaterial({ color: '#f3cf91' }));
+          strip.position.set(shelf.position.x + 0.065, y - 0.006, shelf.position.z);
+          interior.add(strip);
+        }
+      }
+    }
   });
 
   const tvX = sofaX;
@@ -1916,19 +2228,21 @@ export function makeHomeView(home: Home): HomeView {
       const mb = new THREE.Box3().setFromObject(m);
       return { m, height: mb.max.y - mb.min.y };
     };
-    const left = screenFor(cx - 0.12, 0.15);
-    screenFor(cx + 0.12, -0.15);
+    const left = screenFor(cx - 0.155, 0.1);
+    screenFor(cx + 0.155, -0.1);
     if (left) {
       monitor.geometry.dispose();
-      monitor.geometry = new THREE.PlaneGeometry(0.2, 0.115);
-      monitor.position.set(cx - 0.12 + Math.sin(0.15) * 0.016, top + left.height * 0.6, back + 0.02 + Math.cos(0.15) * 0.016);
-      monitor.rotation.y = 0.15;
+      monitor.geometry = new THREE.PlaneGeometry(0.252, 0.145);
+      monitor.position.set(cx - 0.155 + Math.sin(0.1) * 0.016, top + left.height * 0.6, back + 0.02 + Math.cos(0.1) * 0.016);
+      monitor.rotation.y = 0.1;
     } else monitor.visible = false;
     const kb = kit.get('keyboard')?.clone();
     if (kb) {
       kb.position.set(cx - 0.02, top + 0.001, (box.min.z + box.max.z) / 2 + 0.06);
       gear.add(kb);
     }
+    const mouse = kit.get('mouse')?.clone();
+    if (mouse) { mouse.position.set(cx + 0.14, top + 0.001, (box.min.z + box.max.z) / 2 + 0.06); gear.add(mouse); }
     // 桌子前緣與桌腳的紫藍燈條（跟遊戲室燈條同一組顏色，一起呼吸）
     for (const [w, d, x, y, z] of [
       [box.max.x - box.min.x, 0.006, cx, top - 0.006, box.max.z + 0.002],
@@ -1981,6 +2295,13 @@ export function makeHomeView(home: Home): HomeView {
     setGarage(open: number) {
       garageDoor.rotation.x = -Math.PI / 2 * Math.max(0, Math.min(1, open));
     },
+    setPoolDoor(open: boolean) {
+      if (!poolDoorLeaves) return;
+      const amount = open ? Math.PI / 2 : 0;
+      poolDoorLeaves[0].rotation.y = -amount;
+      poolDoorLeaves[1].rotation.y = amount;
+    },
+    setHomeUse: setHomeApplianceState,
     setTv: paintTv,
     setComputer: paintPc,
     updateTime(now: number) {
@@ -1988,10 +2309,18 @@ export function makeHomeView(home: Home): HomeView {
       const k = (Math.sin(now * 0.7) + 1) / 2;
       const color = GAME_PURPLE.clone().lerp(GAME_BLUE, k);
       for (const m of rgbMats) m.color.copy(color);
+      waterStreams.forEach((m, i) => { m.scale.y = 0.8 + (Math.sin(now * 11 + i) + 1) * 0.12; });
+  showerSprays.forEach((m, i) => { m.position.y = story + 0.16 + (1 - ((now * 2.8 + i * 0.21) % 1)) * 0.25; });
+      tubBubbles.forEach((m, i) => { m.position.y = story + 0.15 + (Math.sin(now * 2 + i) + 1) * 0.015; });
+      duck.position.y = story + 0.16 + Math.sin(now * 1.7) * 0.008;
+      flushWater.rotation.z = now * 3;
+      toast.position.y = 0.25 + (homeUseState.toaster === 'ready' ? 0.055 : homeUseState.toaster === 'toasting' ? Math.max(0, Math.sin(now * 13)) * 0.012 : 0);
+      if (homeUseState.toaster === 'ready') toast.material.color.set('#b97839');
     },
-    setCat(i: number | null) {
-      if (i === catAt) return;
+    setCat(i: number | null, pattern: number) {
+      if (i === catAt && pattern === catPattern) return;
       catAt = i;
+      catPattern = pattern;
       placeCat();
     },
     setInside(v: boolean) {
