@@ -85,6 +85,21 @@ describe('ps5Rush', () => {
     expect(st.knocks.some((k) => k.to === 2)).toBe(true);
   });
 
+  it('退貨單把前面最近的人送回起跑區：NPC 直接搬回去，玩家排一個送回起點的撞倒', () => {
+    const st = createRush(5);
+    st.npcs.forEach((n, i) => Object.assign(n, { u: -6 + (i % 10) * 0.1, s: 2 }));
+    Object.assign(st.npcs[0]!, { u: 0, s: 20 });
+    st.holders.set(1, 'warp');
+    playerUse(st, 1, 0, 18, 0, 1);
+    stepRush(st, 10, 0.05, boxes, [{ id: 1, u: 0, s: 18, down: false }]);
+    expect(st.npcs[0]!.s).toBeLessThan(PEN.s1);
+    st.holders.set(1, 'warp');
+    playerUse(st, 1, 0, 18, 0, 1);
+    stepRush(st, 10.1, 0.05, boxes, [{ id: 1, u: 0, s: 18, down: false }, { id: 2, u: 0.3, s: 19, down: false }]);
+    const w = parseRush(JSON.parse(JSON.stringify(packRush(st))))!;
+    expect(applyRush(createRush(5), w, 2, 0).some((k) => k.t < 0)).toBe(true);
+  });
+
   it('線上格式打包拆開後一樣，壞資料整包不收', () => {
     const st = createRush(11);
     for (let i = 0; i < 30; i++) stepRush(st, i * 0.1, 0.1, boxes, []);

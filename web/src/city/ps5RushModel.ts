@@ -99,6 +99,9 @@ function itemMesh(kind: ItemKind, size = 1): THREE.Object3D {
     const m = lambert('#9ca3af');
     g.add(new THREE.Mesh(box(0.2, 0.1, 0.26, 0, 0.12, 0), m), new THREE.Mesh(box(0.02, 0.12, 0.02, 0, 0.12, -0.14), lambert('#dc2626')));
     for (const [x, z] of [[-0.08, -0.1], [0.08, -0.1], [-0.08, 0.1], [0.08, 0.1]] as const) g.add(new THREE.Mesh(box(0.03, 0.05, 0.03, x, 0.025, z), lambert('#111827')));
+  } else if (kind === 'warp') {
+    // 退貨單：一張白紙加紅色印章
+    g.add(new THREE.Mesh(box(0.15, 0.2, 0.01, 0, 0.1, 0), lambert('#f8fafc')), new THREE.Mesh(box(0.07, 0.07, 0.012, 0.02, 0.07, 0), lambert('#dc2626')));
   } else {
     const bun = new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 0.14, 4, 8), lambert('#e5b26b'));
     bun.rotation.z = Math.PI / 2;

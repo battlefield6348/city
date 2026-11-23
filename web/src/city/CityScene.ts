@@ -83,7 +83,7 @@ import {
   costcoLocal,
   type Costco
 } from './costco';
-import { BELL, BELL_DELAY, wallBoxes, applyRush, createRush, GOAL, GRAB_R, ITEM_LABELS, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, PEN, playerGrab, playerShove, playerUse, rankOf, RUSH_EVERY, RUSH_MAX, rushBoxes, rushClock, rushPhase, rushWorld, BOOST, START_S, LANE_HW, stepRush, type RushEvent, type RushPlayer, type RushPhase, type RushState } from './ps5Rush';
+import { BELL, BELL_DELAY, penSpot, wallBoxes, applyRush, createRush, GOAL, GRAB_R, ITEM_LABELS, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, PEN, playerGrab, playerShove, playerUse, rankOf, RUSH_EVERY, RUSH_MAX, rushBoxes, rushClock, rushPhase, rushWorld, BOOST, START_S, LANE_HW, stepRush, type RushEvent, type RushPlayer, type RushPhase, type RushState } from './ps5Rush';
 import { RushView } from './ps5RushModel';
 import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type HomeView, type HomeUseState } from './costcoModel';
 import { markShrine, shrineMeshes } from './pixel/ShrinePixel';
@@ -8762,6 +8762,7 @@ export class CityScene {
   // 換武器（選盤、1～4）：身上沒有的槍不理
   private equip(w: Weapon) {
     if (!this.canShoot()) return;
+    if (w !== 'punch' && this.rushFists()) return; // PS5 搶購賽（S180）：比賽中只能用拳頭
     if (w !== this.weapon) { this.cancelGrenade(); this.reloading = null; }
     this.weapon = w;
     if (w !== 'sniper') this.setScope(false);
@@ -10247,7 +10248,7 @@ export class CityScene {
 
   private nearRushBell() {
     const c = this.rushStore;
-    if (!c || !this.inRush()) return false;
+    if (!c || this.mode !== 'walk' || this.driving || this.inVehicle || this.dead !== null || this.tower) return false; // 鈴在門外，不用在賣場裡
     const l = costcoLocal(c, this.eye);
     return Math.hypot(l.u - BELL.u, l.s - BELL.s) < BELL.r;
   }
@@ -10307,14 +10308,15 @@ export class CityScene {
     // 開跑那一刻在賣場裡、卻不在起跑區的人帶回起跑區（不然從側邊走道先跑到前面）
     if (this.rushLastT < 0 && t >= 0 && t < 1 && inside) { // t < 1：分頁從背景切回來時不算
       const l = costcoLocal(c, this.eye);
-      if (l.s > PEN.s1 || l.u < PEN.u0 || l.u > PEN.u1) {
-        const w = rushWorld(c, PEN.u0 + Math.random() * (PEN.u1 - PEN.u0) * 0.4, PEN.s0 + 0.3 + Math.random() * 1.2);
-        this.eye.x = w.x;
-        this.eye.z = w.z;
-        this.tumble = null;
-      }
+      if (l.s > PEN.s1 || l.u < PEN.u0 || l.u > PEN.u1) this.rushToPen();
     }
     this.rushLastT = t;
+    if (this.rushFists() && this.weapon !== 'punch') { // 比賽中只能用拳頭（2026-11-23 使用者）
+      this.stopAiming();
+      this.reloading = null;
+      this.weapon = 'punch';
+      this.emitWeapon();
+    }
     if (!this.trafficHost) this.rushWasHost = false;
     if (phase === 'run' || phase === 'done') {
       if (this.trafficHost) {
@@ -10387,7 +10389,31 @@ export class CityScene {
   private rushKnock(vu: number, vs: number, down: number) {
     const c = this.rushStore;
     if (!c || this.dead !== null) return;
+    if (down < 0) { // 被退貨單送回起點
+      this.rushToPen();
+      this.flashWarshipHud('🧾 你被退貨單請回起點了！');
+      return;
+    }
     this.tumble = { vx: c.right.x * vu + c.out.x * vs, vz: c.right.z * vu + c.out.z * vs, until: performance.now() / 1000 + down };
+  }
+
+  /** 在賣場裡、集合或比賽中：只能用拳頭。 */
+  private rushFists(): boolean {
+    const st = this.rush;
+    if (!st || !this.inRush()) return false;
+    const ph = rushPhase(this.rushNow().t, st.wonAt);
+    return ph === 'call' || ph === 'run';
+  }
+
+  /** 瞬移到起跑區（開跑時不在起跑區、被退貨單送回來）。 */
+  private rushToPen() {
+    const c = this.rushStore;
+    if (!c) return;
+    const p = penSpot(Math.random);
+    const w = rushWorld(c, p.u, p.s);
+    this.eye.x = w.x;
+    this.eye.z = w.z;
+    this.tumble = null;
   }
 
   private rushAct(ev: RushEvent) {
