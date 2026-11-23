@@ -38,3 +38,11 @@ describe('住家電視 YouTube（2026-11-20）', () => {
     expect(newerTv(s, { ...TV_OFF, t: 1 })).toBe(s);
   });
 });
+
+describe('舞廳燈開關同步', () => {
+  it('打包拆開一樣，壞資料不收', async () => {
+    const { packDisco, parseDisco } = await import('./homeTv');
+    expect(parseDisco(packDisco({ mode: 'ballad', t: 1234 }))).toEqual({ mode: 'ballad', t: 1234 });
+    for (const bad of [null, [3, 1], [-1, 1], [1.5, 1], [1, 0], [1, 'x'], [1]]) expect(parseDisco(bad)).toBeNull();
+  });
+});

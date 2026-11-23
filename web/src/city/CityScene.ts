@@ -88,6 +88,7 @@ import { RushView } from './ps5RushModel';
 import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type DiscoMode, type HomeView, type HomeUseState } from './costcoModel';
 
 import type { BeatLevel } from './tabBeat';
+import type { DiscoState } from './homeTv';
 import { markShrine, shrineMeshes } from './pixel/ShrinePixel';
 import { airportMeshes, markAirport } from './pixel/airportPixel';
 import { markSite, siteMeshes } from './pixel/SitePixel';
@@ -1904,7 +1905,8 @@ export class CityScene {
   private hallObj: THREE.Object3D | null = null; // 市政大樓（S130：俯瞰點它開市政功能選單）
   private home: Home | null = null; // 市區住家（S160）
   private homeView: HomeView | null = null;
-  private homeDisco: DiscoMode = 'off'; // 客廳舞廳燈（2026-11-23 使用者），只在本機
+  private homeDisco: DiscoMode = 'off'; // 客廳舞廳燈（2026-11-23 使用者）；開關同步、燈光各自算
+  private homeDiscoAt = 0; // 切換的電腦時間，同步時取比較新的
   private homeBeat: (() => BeatLevel) | null = null;
   private homeGarage: GarageState = { open: 0, hold: 0 };
   private homePoolDoorOpen = false;
@@ -10881,8 +10883,7 @@ export class CityScene {
     const s = this.homeUseState;
     switch (id) {
       case 'disco':
-        this.homeDisco = DISCO_NEXT[this.homeDisco];
-        this.homeView?.setDisco(this.homeDisco);
+        this.setHomeDisco({ mode: DISCO_NEXT[this.homeDisco], t: Math.max(Date.now(), this.homeDiscoAt + 1) });
         return true;
       case 'pool-door':
         this.homePoolDoorOpen = !this.homePoolDoorOpen;
@@ -12804,6 +12805,18 @@ export class CityScene {
   inHomeNow() {
     if (this.mode !== 'walk') return false;
     return (this.inHome() && this.feet() < HOME_H) || homeYardY(this.home, this.eye) !== null; // 後院（2026-11-23 使用者：二樓、泳池也算住家）
+  }
+
+  /** 舞廳燈開關：自己切的、或別人送來比較新的（CityView 收狀態 dc）。 */
+  setHomeDisco(s: DiscoState) {
+    if (s.t <= this.homeDiscoAt) return;
+    this.homeDisco = s.mode;
+    this.homeDiscoAt = s.t;
+    this.homeView?.setDisco(s.mode);
+  }
+
+  discoState(): DiscoState {
+    return { mode: this.homeDisco, t: this.homeDiscoAt };
   }
 
   /** 舞廳燈跟著分享分頁音訊的節拍（CityView 的電視分頁開關）；null 回到固定節奏。 */

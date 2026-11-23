@@ -4,6 +4,7 @@
 // - 熟食部飲料機高度：0.48（與人物 0.48 等高，同場景販賣機 VEND_HEIGHT = 0.48）
 // - 客廳沙發坐墊高度：0.11（約 42cm，坐下時自然舒適）
 import type { BeatLevel } from './tabBeat';
+import type { DiscoState } from './homeTv';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
@@ -874,7 +875,7 @@ export interface HomeView {
   update: (bag: LootBag, owned: OwnedLoot) => void;
 }
 
-export type DiscoMode = 'off' | 'edm' | 'ballad';
+export type DiscoMode = DiscoState['mode']; // 開關的線上格式在 homeTv.ts
 
 export interface HomeUseState {
   kitchenTap: boolean;

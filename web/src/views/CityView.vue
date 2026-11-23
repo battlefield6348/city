@@ -58,7 +58,7 @@ import CityRaceApp from '@/city/CityRaceApp.vue';
 import CityGarageApp from '@/city/CityGarageApp.vue';
 import CityTvApp from '@/city/CityTvApp.vue';
 import { listenTab, type TabBeat } from '@/city/tabBeat';
-import { packTv, parseTv, tvPause, tvPlay, tvResume, tvStop, TV_OFF, type HomeTvState } from '@/city/homeTv';
+import { packDisco, packTv, parseDisco, parseTv, tvPause, tvPlay, tvResume, tvStop, TV_OFF, type HomeTvState } from '@/city/homeTv';
 import { loadMyVehicle, saveMyVehicle, type MyVehicle } from '@/city/myVehicle';
 import type { TrackKind } from '@/city/raceTrack';
 import { useCityRace } from '@/city/useCityRace';
@@ -1020,6 +1020,8 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   scene.value?.setPeer(e.from, people.nameOf(e.user), s.avatar ?? avatarOf({ id: e.user, avatar: null }), s);
   // 追他的警察（S56-4）：沒帶 po 就收掉
   scene.value?.setPeerSea(e.from, (e.data as {sm?:unknown}).sm);
+  const dc = parseDisco((e.data as { dc?: unknown }).dc);
+  if (dc) scene.value?.setHomeDisco(dc); // 舞廳燈開關：取比較新的，燈光各自算
   const tv = parseTv((e.data as { tv?: unknown }).tv);
   if (tv && tv.t > homeTv.value.t) {
     homeTv.value = tv;
@@ -1170,6 +1172,8 @@ const presence = !PLAY ? undefined : setInterval(() => {
   if (inHomeNow && !tvInHome.value) message.info('📶 已連上住家 Wi-Fi，可以用手機（T）的「電視」控制客廳電視', { duration: 3000 });
   tvInHome.value = inHomeNow;
   if (homeTv.value.t) (state as { tv?: unknown }).tv = packTv(homeTv.value); // 知道電視狀態的人都帶著，晚進來的人收得到
+  const disco = sc.discoState();
+  if (disco.t) (state as { dc?: unknown }).dc = packDisco(disco); // 舞廳燈開關同理
   if (!trackKinds.value.length) trackKinds.value = sc.trackKinds();
   const rr = race.tick();
   if (rr.rc) state.rc = rr.rc;

@@ -75,3 +75,20 @@ export function parseTv(data: unknown): HomeTvState | null {
 export function newerTv(mine: HomeTvState, theirs: HomeTvState | null): HomeTvState {
   return theirs && theirs.t > mine.t ? theirs : mine;
 }
+
+// 客廳舞廳燈的開關（2026-11-23 使用者：開關同步，燈光各自的電腦算）：誰切了大家都切，取時間比較新的
+export const DISCO_MODES = ['off', 'edm', 'ballad'] as const;
+export type DiscoWire = [number, number];
+export interface DiscoState {
+  mode: (typeof DISCO_MODES)[number];
+  t: number; // 切換的電腦時間（毫秒）；0 是沒人切過
+}
+export const packDisco = (s: DiscoState): DiscoWire => [DISCO_MODES.indexOf(s.mode), Math.round(s.t)];
+/** 別人送的不可信：格式不對回 null。 */
+export function parseDisco(data: unknown): DiscoState | null {
+  if (!Array.isArray(data) || data.length !== 2) return null;
+  const [m, t] = data as unknown[];
+  if (typeof m !== 'number' || !Number.isInteger(m) || m < 0 || m >= DISCO_MODES.length) return null;
+  if (typeof t !== 'number' || !Number.isFinite(t) || t <= 0) return null;
+  return { mode: DISCO_MODES[m]!, t };
+}
