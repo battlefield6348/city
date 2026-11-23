@@ -12784,10 +12784,12 @@ export class CityScene {
   private tvState: HomeTvState = TV_OFF;
   private tvLoaded: string | null = null;
   private tvShown = false;
+  private tvVolume = -1; // 上次送給播放器的音量；-1 = 靜音中
 
-  /** 人在住家（含車庫）裡、走路中：手機的電視分頁才能操作。 */
+  /** 人在住家（含車庫、二樓、後院平台與泳池）裡、走路中：電視聲音聽得到，手機的電視分頁才能操作。 */
   inHomeNow() {
-    return this.mode === 'walk' && this.inHome() && this.feet() < HOME_H;
+    if (this.mode !== 'walk') return false;
+    return (this.inHome() && this.feet() < HOME_H) || homeYardY(this.home, this.eye) !== null; // 後院（2026-11-23 使用者：二樓、泳池也算住家）
   }
 
   setHomeTv(s: HomeTvState) {
@@ -12816,6 +12818,7 @@ export class CityScene {
     this.tvFrame = null;
     this.tvLoaded = null;
     this.tvShown = false;
+    this.tvVolume = -1;
     if (this.tvLayer) this.tvLayer.domElement.style.display = 'none';
   }
 
@@ -12854,7 +12857,8 @@ export class CityScene {
       const now = this.tvState;
       this.tvCommand('seekTo', [tvPosition(now, Date.now()), true]);
       this.tvCommand(now.playing ? 'playVideo' : 'pauseVideo', []);
-      if (!this.tvShown) this.tvCommand('mute', []);
+      this.tvCommand('mute', []);
+      this.tvVolume = -1; // 下一幀 renderTv 依距離設音量並解除靜音
     });
     box.appendChild(frame);
     const obj = new CSS3DObject(box);
@@ -12867,6 +12871,7 @@ export class CityScene {
     this.tvFrame = frame;
     this.tvLoaded = s.id;
     this.tvShown = false;
+    this.tvVolume = -1;
   }
 
   private renderTv(camera: THREE.Camera) {
@@ -12881,8 +12886,14 @@ export class CityScene {
     const show = this.mode === 'walk' && !this.pixelOn && c.x > b.minX && c.x < b.maxX && c.z > b.minZ && c.z < b.maxZ && c.y < HOME_H;
     if (show !== this.tvShown) {
       this.tvShown = show;
-      this.tvLayer.domElement.style.display = show ? '' : 'none';
-      this.tvCommand(show ? 'unMute' : 'mute', []); // 第三人稱鏡頭暫時在牆外時隱藏；人離屋由上面卸載
+      this.tvLayer.domElement.style.display = show ? '' : 'none'; // 第三人稱鏡頭暫時在牆外時只藏畫面，聲音照距離；人離開住家由上面卸載
+    }
+    // 離電視越遠越小聲（2026-11-23 使用者）：1.2 內全音量，之後與距離成反比、最低 10
+    const vol = Math.round(100 * Math.min(1, Math.max(0.1, 1.2 / this.eye.distanceTo(this.tvObj.position))));
+    if (this.tvVolume < 0 || Math.abs(vol - this.tvVolume) >= 3) {
+      this.tvCommand('setVolume', [vol]);
+      if (this.tvVolume < 0) this.tvCommand('unMute', []);
+      this.tvVolume = vol;
     }
     if (show) this.tvLayer.render(this.tvScene, camera);
   }
