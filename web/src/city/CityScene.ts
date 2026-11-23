@@ -12933,8 +12933,8 @@ export class CityScene {
       this.tvShown = show;
       this.tvLayer.domElement.style.display = show ? '' : 'none'; // 第三人稱鏡頭暫時在牆外時只藏畫面，聲音照距離；人離開住家由上面卸載
     }
-    // 離電視越遠越小聲（2026-11-23 使用者）：1.2 內全音量，之後與距離成反比、最低 10
-    const vol = Math.round(100 * Math.min(1, Math.max(0.1, 1.2 / this.eye.distanceTo(this.tvObj.position))));
+    // 離電視越遠越小聲（2026-11-23 使用者）；同日使用者要再大聲：3 內全音量（整個客廳），之後與距離成反比、最低 35。YouTube 上限就是 100
+    const vol = Math.round(100 * Math.min(1, Math.max(0.35, 3 / this.eye.distanceTo(this.tvObj.position))));
     if (this.tvVolume < 0 || Math.abs(vol - this.tvVolume) >= 3) {
       this.tvCommand('setVolume', [vol]);
       if (this.tvVolume < 0) this.tvCommand('unMute', []);

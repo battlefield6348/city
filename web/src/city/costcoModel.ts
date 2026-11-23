@@ -1784,7 +1784,7 @@ export function makeHomeView(home: Home): HomeView {
   addBox(0.004, 0.27, 0.004, '#3f3f46', BALL.x, H - 0.36 + 0.08, BALL.z, false);
   // 2026-11-23 使用者：不夠閃、要浮誇——光點加多加大、EDM 每拍整間換色＋白閃、雷射光束掃來掃去、屋內光線跟著染色
   const DOTS = 140;
-  const LASERS = 12;
+  const LASERS = 26; // 前 12 道從彩球、後 14 道從二樓欄杆的燈頭（每顆兩道交叉）
   const NEON = ['#ff2bd6', '#00e5ff', '#39ff14', '#ffe600', '#ff5a1f', '#7c4dff'];
   const WARM = ['#ffb4c8', '#ffd9a8', '#c8b4ff', '#ff8fb1'];
   const Y_AXIS = new THREE.Vector3(0, 1, 0);
@@ -1792,7 +1792,57 @@ export function makeHomeView(home: Home): HomeView {
   const glowMat = () => new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide });
   const dots = new THREE.InstancedMesh(new THREE.CircleGeometry(0.055, 14), glowMat(), DOTS);
   const lasers = new THREE.InstancedMesh(new THREE.BoxGeometry(0.008, 0.008, 1).translate(0, 0, 0.5), glowMat(), LASERS);
-  for (const m of [dots, lasers]) {
+  // 搖頭燈（2026-11-23 使用者：要像圓錐體那樣大片的燈光）：天花板六顆，每顆往下打一道半透明光錐、地上一圈光
+  // 光錐頂點亮、往底部漸暗（頂點色乘 instance 色，疊加混色時黑就是透明）；圓錐沿 +z，長度與開口一起照 scale.z 放大
+  // 同日使用者：不要只有頭頂的光球，四周也要燈、架在二樓——夾層欄杆（HOME_MEZZ 西側、北側那兩條）上再架七顆，往客廳裡打
+  const RAIL_Y = story + 0.3;
+  const HEADS: { at: THREE.Vector3; aim: THREE.Vector3 }[] = [
+    ...[-0.6, 0.9, 2.4].flatMap((x) => [0.35, 1.9].map((z) => ({ at: new THREE.Vector3(x, H - 0.13, z), aim: new THREE.Vector3(0, -1, 0) }))),
+    ...[0.4, 1.2, 2.0].map((z) => ({ at: new THREE.Vector3(HOME_MEZZ.x + 0.04, RAIL_Y, z), aim: new THREE.Vector3(1, -0.5, 0) })),
+    ...[0.0, 1.0, 2.0, 2.9].map((x) => ({ at: new THREE.Vector3(x, RAIL_Y, HOME_MEZZ.z + 0.04), aim: new THREE.Vector3(0, -0.5, 1) }))
+  ];
+  const coneGeo = new THREE.ConeGeometry(0.26, 1, 28, 6, true).translate(0, -0.5, 0).rotateX(-Math.PI / 2);
+  {
+    const pos = coneGeo.getAttribute('position');
+    const shade = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) shade.fill(0.9 * (1 - pos.getZ(i)) ** 1.6 + 0.05, i * 3, i * 3 + 3);
+    coneGeo.setAttribute('color', new THREE.BufferAttribute(shade, 3));
+  }
+  const coneMat = glowMat();
+  coneMat.vertexColors = true;
+  const cones = new THREE.InstancedMesh(coneGeo, coneMat, HEADS.length);
+  const poolGeo = new THREE.CircleGeometry(1, 28);
+  {
+    const pos = poolGeo.getAttribute('position');
+    const shade = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) shade.fill(1 - Math.hypot(pos.getX(i), pos.getY(i)) ** 2, i * 3, i * 3 + 3);
+    poolGeo.setAttribute('color', new THREE.BufferAttribute(shade, 3));
+  }
+  const poolMat = glowMat();
+  poolMat.vertexColors = true;
+  const pools = new THREE.InstancedMesh(poolGeo, poolMat, HEADS.length);
+  for (const { at } of HEADS) addBox(0.07, 0.05, 0.07, '#1c1c22', at.x, at.y - (at.y > H - 0.3 ? 0.01 : 0.05), at.z, false); // 燈頭（欄杆上的坐在欄杆頂）
+  // 霓虹燈條（參考使用者給的夜店照片：牆邊與欄杆一圈發光線）：客廳地板沿東、南牆，二樓欄杆底與扶手；開燈才亮
+  const neonMat = new THREE.MeshBasicMaterial({ color: '#000000', fog: false, toneMapped: false });
+  const neon = new THREE.Group();
+  neon.visible = false;
+  const strip = (w: number, d: number, x: number, y: number, z: number) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.012, d), neonMat);
+    m.position.set(x, y, z);
+    neon.add(m);
+  };
+  const rx0 = HOME_MEZZ.x;
+  const rz0 = HOME_MEZZ.z;
+  const rx1 = W / 2 - T - 0.01;
+  const rz1 = D / 2 - T - 0.01;
+  strip(0.012, rz1 - rz0, rx1, 0.012, (rz0 + rz1) / 2); // 東牆地腳
+  strip(rx1 - rx0, 0.012, (rx0 + rx1) / 2, 0.012, rz1); // 南牆地腳
+  for (const y of [story - 0.02, RAIL_Y - 0.08]) {
+    strip(0.012, rz1 - rz0, rx0 + 0.02, y, (rz0 + rz1) / 2); // 西側欄杆
+    strip(rx1 - rx0, 0.012, (rx0 + rx1) / 2, y, rz0 + 0.02); // 北側欄杆
+  }
+  interior.add(neon);
+  for (const m of [dots, lasers, cones, pools]) {
     m.frustumCulled = false;
     m.visible = false;
     for (let i = 0; i < m.count; i++) m.setColorAt(i, new THREE.Color(0, 0, 0));
@@ -1807,10 +1857,10 @@ export function makeHomeView(home: Home): HomeView {
   });
   const ROOM = { x0: HOME_MEZZ.x, x1: W / 2 - T, y0: 0.005, y1: H - 0.1, z0: HOME_MEZZ.z, z1: D / 2 - T };
   /** 從彩球沿 d 射出去碰到客廳盒子的距離與哪一面（0/1 是 x 的低高、2/3 是 y、4/5 是 z）。 */
-  const hitRoom = (d: THREE.Vector3) => {
+  const hitRoom = (d: THREE.Vector3, o: THREE.Vector3 = BALL) => {
     let t = Infinity;
     let face = -1;
-    const axes = [[d.x, BALL.x, ROOM.x0, ROOM.x1, 0], [d.y, BALL.y, ROOM.y0, ROOM.y1, 1], [d.z, BALL.z, ROOM.z0, ROOM.z1, 2]] as const;
+    const axes = [[d.x, o.x, ROOM.x0, ROOM.x1, 0], [d.y, o.y, ROOM.y0, ROOM.y1, 1], [d.z, o.z, ROOM.z0, ROOM.z1, 2]] as const;
     for (const [v, o, lo, hi, k] of axes) {
       if (Math.abs(v) < 1e-6) continue;
       const tt = ((v > 0 ? hi : lo) - o) / v;
@@ -1868,13 +1918,17 @@ export function makeHomeView(home: Home): HomeView {
     tintAmt = lit * (edm ? (flash > 0 ? 1 : 0.25 + 0.35 * pulse) : 0.3 + 0.15 * pulse); // 夜店：底光很暗、只淡淡染色，靠雷射與光點撐場
     // 屋內自發光的白牆跟著變暗（全場光線由場景照 light() 調）
     const keep = 1 - darkness() * 0.85;
-    cove.color.set('#ffe8b8').multiplyScalar(1 - (disco === 'off' ? 0 : rolled) * 0.92); // 天花板燈條、圓環吊燈也關暗（夜店不開照明）
+    // 天花板燈條、圓環吊燈：關燈時暖白；開了變霓虹（EDM 粉、青每拍交替，抒情粉紫），窗簾放下過程中漸變
+    const neonCol = disco === 'edm' ? (beatNo % 2 ? '#ff2bd6' : '#00e5ff') : '#ff8fb1';
+    cove.color.set('#ffe8b8').lerp(col.set(disco === 'off' ? '#000000' : neonCol), disco === 'off' ? rolled * 0.92 : rolled);
+    neonMat.color.set(neonCol).multiplyScalar(disco === 'off' ? 0 : rolled * (edm ? 0.6 + 0.6 * pulse : 0.7));
+    neon.visible = rolled > 0.01 && disco !== 'off';
     for (const m of mats.values()) {
       let base = baseEmissive.get(m);
       if (!base) baseEmissive.set(m, (base = m.emissive.clone()));
       m.emissive.copy(base).multiplyScalar(keep);
     }
-    dots.visible = lasers.visible = lit > 0;
+    dots.visible = lasers.visible = cones.visible = pools.visible = lit > 0;
     if (!dots.visible) return;
     for (let i = 0; i < DOTS; i++) {
       dir.copy(dirs[i]!).applyAxisAngle(X_AXIS, wobble).applyAxisAngle(Y_AXIS, spin);
@@ -1890,22 +1944,72 @@ export function makeHomeView(home: Home): HomeView {
       col.set(edm ? scheme[(i + beatNo) % scheme.length]! : scheme[i % scheme.length]!);
       dots.setColorAt(i, col.multiplyScalar(lit * pulse * on));
     }
-    // 雷射：EDM 十二道扇形掃射、每拍換色；抒情只開四道慢慢晃
-    const beams = edm ? LASERS : 4;
+    // 雷射：彩球 12 道扇形掃射；EDM 另外二樓欄杆每顆燈頭兩道往客廳交叉掃（參考照片的紅雷射），每 8 拍換一個單色；抒情只開彩球四道慢慢晃
+    const ballBeams = edm ? 12 : 4;
+    const laserCol = ['#ff1a1a', '#ff1a1a', '#39ff14', '#00e5ff'][Math.floor(beatNo / 8) % 4]!;
     for (let i = 0; i < LASERS; i++) {
-      const a = (i / beams) * Math.PI * 2 + (edm ? now * 1.9 : now * 0.3);
-      const down = edm ? 0.25 + 0.35 * Math.sin(now * 2.3 + i) : 0.45 + 0.1 * Math.sin(now * 0.5 + i);
-      dir.set(Math.cos(a), -down, Math.sin(a)).normalize();
-      const { t } = hitRoom(dir);
-      tmp.position.copy(BALL);
-      tmp.lookAt(BALL.x + dir.x, BALL.y + dir.y, BALL.z + dir.z);
-      tmp.scale.set(1, 1, i < beams ? t : 0);
+      let from = BALL;
+      let show = false;
+      if (i < 12) {
+        show = i < ballBeams;
+        const a = (i / ballBeams) * Math.PI * 2 + (edm ? now * 1.9 : now * 0.3);
+        const down = edm ? 0.25 + 0.35 * Math.sin(now * 2.3 + i) : 0.45 + 0.1 * Math.sin(now * 0.5 + i);
+        dir.set(Math.cos(a), -down, Math.sin(a)).normalize();
+      } else {
+        const head = HEADS[6 + ((i - 12) >> 1)]!;
+        from = head.at;
+        show = edm;
+        const side = (i - 12) % 2 ? 1 : -1;
+        dir.set(head.aim.x, 0, head.aim.z).applyAxisAngle(Y_AXIS, side * (0.3 + 0.55 * Math.sin(now * 2.6 + i)));
+        dir.y = -0.15 - 0.5 * (0.5 + 0.5 * Math.sin(now * 1.9 + i * 0.7));
+        dir.normalize();
+      }
+      const { t } = hitRoom(dir, from);
+      tmp.position.copy(from);
+      tmp.lookAt(from.x + dir.x, from.y + dir.y, from.z + dir.z);
+      tmp.scale.set(1, 1, show ? t : 0);
       tmp.updateMatrix();
       lasers.setMatrixAt(i, tmp.matrix);
-      col.set(edm ? scheme[(i + beatNo * 2) % scheme.length]! : scheme[i % scheme.length]!);
+      col.set(!edm ? scheme[i % scheme.length]! : i < 12 ? scheme[(i + beatNo * 2) % scheme.length]! : laserCol);
       lasers.setColorAt(i, col.multiplyScalar(lit * (edm ? 0.6 + 0.8 * pulse : 0.5 * pulse)));
     }
-    for (const m of [dots, lasers]) {
+    // 搖頭燈：EDM 六顆快速畫圈、每拍換色、打拍子時開口最亮；抒情三顆慢慢晃、暖色
+    HEADS.forEach(({ at: h, aim }, i) => {
+      const on = edm || i % 2 === 0;
+      const sway = edm ? now * 2.1 + i * 1.3 : now * 0.35 + i * 2;
+      if (aim.y === -1) {
+        // 天花板的：往下打、畫圈
+        const tilt = edm ? 0.35 + 0.3 * Math.sin(now * 1.3 + i) : 0.25 + 0.12 * Math.sin(now * 0.5 + i);
+        dir.set(Math.sin(sway) * tilt, -1, Math.cos(sway) * tilt * (i % 2 ? -1 : 1)).normalize();
+      } else {
+        // 欄杆上的：朝客廳左右掃、上下點頭（偶爾掃上天花板）
+        const yaw = Math.sin(sway) * (edm ? 0.9 : 0.5);
+        const pitch = edm ? -0.15 - 0.75 * (0.5 + 0.5 * Math.sin(now * 1.7 + i * 0.9)) : -0.45 + 0.15 * Math.sin(now * 0.4 + i);
+        dir.set(aim.x, 0, aim.z).applyAxisAngle(Y_AXIS, yaw);
+        dir.y = Math.tan(-pitch) * -1;
+        dir.normalize();
+      }
+      const { t, face } = hitRoom(dir, h);
+      tmp.position.copy(h);
+      tmp.lookAt(h.x + dir.x, h.y + dir.y, h.z + dir.z);
+      const narrow = aim.y === -1 ? 0.7 : 0.4; // 參考照片的光束細長；欄杆的離得近更要窄，不然疊成一片白
+      tmp.scale.set(on ? t * narrow : 0, on ? t * narrow : 0, on ? t : 0);
+      tmp.updateMatrix();
+      cones.setMatrixAt(i, tmp.matrix);
+      // 地上（或牆上）那一圈光，大小照光錐到那裡的開口
+      tmp.position.copy(h).addScaledVector(dir, t - 0.006);
+      tmp.rotation.set(face === 2 || face === 3 ? -Math.PI / 2 : 0, face === 0 || face === 1 ? Math.PI / 2 : 0, 0);
+      tmp.scale.setScalar(on ? 0.26 * t * narrow * 1.15 : 0);
+      tmp.updateMatrix();
+      pools.setMatrixAt(i, tmp.matrix);
+      // EDM 每隔 4 拍有 4 拍分成紅藍兩邊（參考照片那排 PAR 燈），其他時候每拍換色
+      const split = edm && Math.floor(beatNo / 4) % 2 === 1;
+      col.set(split ? (h.x + h.z < 1.6 ? '#ff1a3c' : '#1a5cff') : edm ? scheme[(i + beatNo) % scheme.length]! : scheme[i % scheme.length]!);
+      const k = lit * (edm ? 0.06 + 0.14 * pulse + (flash > 0 ? 0.1 : 0) : 0.05 + 0.04 * pulse); // 光錐要看得穿，不然一道道實心柱子
+      cones.setColorAt(i, col.clone().multiplyScalar(k));
+      pools.setColorAt(i, col.multiplyScalar(k * 2.2));
+    });
+    for (const m of [dots, lasers, cones, pools]) {
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     }
