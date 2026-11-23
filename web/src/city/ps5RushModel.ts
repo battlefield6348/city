@@ -7,13 +7,14 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { Costco } from './costco';
 import { makeLootBox } from './costcoModel';
-import { BELL, GOAL, ITEM_KINDS, ITEM_SPOTS, LANE_HW, MAX_OILS, MAX_SHOTS, PENDULUM_LEN, PENDULUM_R, PENDULUM_TOP, PENDULUMS, pendulumAt, START_S, SWEEPER, sweeperAngle, type ItemKind, type RushPhase, type RushState } from './ps5Rush';
+import { BELL, GOAL, HURDLE_Y, HURDLES, ITEM_KINDS, wallBoxes, ITEM_SPOTS, LANE_HW, MAX_OILS, MAX_SHOTS, PENDULUM_LEN, PENDULUM_R, PENDULUM_TOP, PENDULUMS, pendulumAt, START_S, SWEEPER, sweeperAngle, type ItemKind, type RushPhase, type RushState } from './ps5Rush';
 
 const SHIRTS = ['#e11d48', '#2563eb', '#16a34a', '#f59e0b', '#7c3aed', '#0891b2', '#f97316', '#475569', '#db2777', '#65a30d'];
 const CROWD_AVATARS = 8; // 用幾種角色（每種 RUN_FRAMES + 2 組 InstancedMesh，draw call 跟著乘）
 const RUN_FRAMES = 6; // 跑步動作烘幾格
-const IDLE = RUN_FRAMES; // 姿勢索引：0～5 跑步、6 待機、7 倒地
+const IDLE = RUN_FRAMES; // 姿勢索引：0～5 跑步、6 待機、7 倒地、8 出拳
 const DOWN = RUN_FRAMES + 1;
+const PUNCH = RUN_FRAMES + 2;
 
 /** 角色模板（同城裡居民的 resKit）。 */
 export interface CrowdKit {
@@ -161,7 +162,7 @@ export class RushView {
     if (kits?.length) {
       const n = Math.min(CROWD_AVATARS, kits.length);
       const per = Math.ceil(count / n);
-      const poses = [...Array.from({ length: RUN_FRAMES }, (_, f) => ({ clip: 'sprint', at: f / RUN_FRAMES })), { clip: 'idle', at: 0 }, { clip: 'die', at: 1 }];
+      const poses = [...Array.from({ length: RUN_FRAMES }, (_, f) => ({ clip: 'sprint', at: f / RUN_FRAMES })), { clip: 'idle', at: 0 }, { clip: 'die', at: 1 }, { clip: 'attack-melee-right', at: 0.45 }];
       for (let a = 0; a < n; a++) {
         const b = bakePoses(kits[Math.floor((a * kits.length) / n)]!, poses);
         this.runDur = b.runDur;
@@ -238,6 +239,29 @@ export class RushView {
     this.prize.position.set(GOAL.u, 0, GOAL.s + 0.4);
     this.prize.add(stand, rim, ps5, this.glow);
     this.root.add(this.prize);
+    // 紙箱牆：一格一個紙箱疊兩層（InstancedMesh，深淺不一）
+    const cell = 0.5;
+    const spots: [number, number, number][] = [];
+    for (const b of wallBoxes()) {
+      const n = Math.max(1, Math.round((b.maxX - b.minX) / cell));
+      const w = (b.maxX - b.minX) / n;
+      for (let k = 0; k < n; k++) for (let lv = 0; lv < 2; lv++) spots.push([b.minX + (k + 0.5) * w, lv, (b.minZ + b.maxZ) / 2]);
+    }
+    const boxes = new THREE.InstancedMesh(new THREE.BoxGeometry(cell * 0.96, 0.34, 0.48), lambert('#ffffff'), spots.length);
+    const tint = new THREE.Color();
+    spots.forEach(([u, lv, s0], k) => {
+      this.m.makeRotationY(((k * 37) % 7) * 0.02 - 0.06);
+      this.m.setPosition(u, 0.17 + lv * 0.34, s0);
+      boxes.setMatrixAt(k, this.m);
+      boxes.setColorAt(k, tint.set(k % 3 ? '#c8a272' : '#b88a55'));
+    });
+    boxes.castShadow = false;
+    this.root.add(boxes);
+    // 跨欄：兩端立柱、黃黑相間的低橫桿
+    for (const h of HURDLES) {
+      for (let k = 0; k < 10; k++) this.root.add(new THREE.Mesh(box((LANE_HW * 2) / 10, 0.04, 0.04, -LANE_HW + ((k + 0.5) * LANE_HW * 2) / 10, HURDLE_Y, h), lambert(k % 2 ? '#111827' : '#facc15')));
+      for (const u of [-LANE_HW, 0, LANE_HW]) this.root.add(new THREE.Mesh(box(0.04, HURDLE_Y, 0.04, u, HURDLE_Y / 2, h), lambert('#374151')));
+    }
     // 起跑線：封鎖帶與開賣布條（集合時才有）
     const n = 14;
     for (let i = 0; i < n; i++) this.tape.add(new THREE.Mesh(box((LANE_HW * 2) / n, 0.05, 0.02, -LANE_HW + ((i + 0.5) * LANE_HW * 2) / n, 0.22, START_S), lambert(i % 2 ? '#ffffff' : '#dc2626')));
@@ -289,15 +313,15 @@ export class RushView {
       const running = phase === 'run' && n.st !== 1;
       const set = this.crowd[i % this.crowd.length]!;
       let mesh: THREE.InstancedMesh;
-      let pitch = n.st === 2 ? 0.35 : 0; // 推人往前撲
-      let y = 0;
+      let pitch = n.st === 2 && !this.baked ? 0.35 : 0; // 方塊人出拳往前撲
+      let y = n.st === 3 ? 0.16 : 0; // 跳跨欄
       if (this.baked) {
         // 每個人跑步的步伐錯開
-        mesh = set[n.st === 1 ? DOWN : running ? Math.floor((wall / this.runDur + i * 0.37) * RUN_FRAMES) % RUN_FRAMES : IDLE]!;
+        mesh = set[n.st === 1 ? DOWN : n.st === 2 ? PUNCH : running ? Math.floor((wall / this.runDur + i * 0.37) * RUN_FRAMES) % RUN_FRAMES : IDLE]!;
       } else {
         mesh = set[0]!;
         pitch = n.st === 1 ? Math.PI / 2 - 0.1 : running ? 0.22 : pitch;
-        y = n.st === 1 ? 0.06 : running ? Math.abs(Math.sin(wall * 11 + i)) * 0.035 : 0;
+        y = n.st === 1 ? 0.06 : running ? y + Math.abs(Math.sin(wall * 11 + i)) * 0.035 : y;
       }
       this.e.set(pitch, s.h, 0);
       this.q.setFromEuler(this.e);

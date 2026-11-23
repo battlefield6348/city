@@ -83,7 +83,7 @@ import {
   costcoLocal,
   type Costco
 } from './costco';
-import { BELL, BELL_DELAY, applyRush, createRush, GOAL, GRAB_R, ITEM_LABELS, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, PEN, playerGrab, playerShove, playerUse, rankOf, RUSH_EVERY, RUSH_MAX, rushBoxes, rushClock, rushPhase, rushWorld, BOOST, START_S, LANE_HW, stepRush, type RushEvent, type RushPlayer, type RushPhase, type RushState } from './ps5Rush';
+import { BELL, BELL_DELAY, wallBoxes, applyRush, createRush, GOAL, GRAB_R, ITEM_LABELS, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, PEN, playerGrab, playerShove, playerUse, rankOf, RUSH_EVERY, RUSH_MAX, rushBoxes, rushClock, rushPhase, rushWorld, BOOST, START_S, LANE_HW, stepRush, type RushEvent, type RushPlayer, type RushPhase, type RushState } from './ps5Rush';
 import { RushView } from './ps5RushModel';
 import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type HomeView, type HomeUseState } from './costcoModel';
 import { markShrine, shrineMeshes } from './pixel/ShrinePixel';
@@ -10461,13 +10461,19 @@ export class CityScene {
     return boost * Math.max(0.35, 1 - 0.18 * n);
   }
 
-  /** 集合時起跑線的封鎖帶擋人。 */
-  private rushTape(radius: number): Box | null {
+  /** 比賽期間擋人的：紙箱牆（集合、比賽、結果），集合時再加起跑線封鎖帶。 */
+  private rushBlockers(radius: number): Box[] {
     const c = this.rushStore;
-    if (!c || !this.rush || this.rushNow().t >= 0) return null;
-    const a = rushWorld(c, -LANE_HW, START_S - 0.03);
-    const b = rushWorld(c, LANE_HW, START_S + 0.03);
-    return { minX: Math.min(a.x, b.x) - radius, maxX: Math.max(a.x, b.x) + radius, minZ: Math.min(a.z, b.z) - radius, maxZ: Math.max(a.z, b.z) + radius };
+    if (!c || !this.rush) return [];
+    const { t } = this.rushNow();
+    if (rushPhase(t, this.rush.wonAt) === 'idle') return [];
+    const local = [...wallBoxes()];
+    if (t < 0) local.push({ minX: -LANE_HW, maxX: LANE_HW, minZ: START_S - 0.03, maxZ: START_S + 0.03 });
+    return local.map((l) => {
+      const a = rushWorld(c, l.minX, l.minZ);
+      const b = rushWorld(c, l.maxX, l.maxZ);
+      return { minX: Math.min(a.x, b.x) - radius, maxX: Math.max(a.x, b.x) + radius, minZ: Math.min(a.z, b.z) - radius, maxZ: Math.max(a.z, b.z) + radius };
+    });
   }
 
   /** 主機要廣播的比賽狀態（開跑後才送；集合時大家照場次自己建，一樣）。 */
@@ -12991,8 +12997,8 @@ export class CityScene {
   private costcoMoveBoxes(boxes: Box[], feet: number, radius: number): Box[] {
     const gate = garageGateBoxes(this.home, this.homeGarage.open, radius);
     if (gate.length) boxes = [...boxes, ...gate];
-    const tape = this.rushTape(radius);
-    if (tape) boxes = [...boxes, tape];
+    const rb = this.rushBlockers(radius);
+    if (rb.length) boxes = [...boxes, ...rb];
     const c = this.suburbs?.costco;
     if (!c || feet < COSTCO_WALL_H - 0.8) return boxes;
     return [...boxes.filter((b) => !costcoGroundBox(c, b)), ...costcoRoofBoxes(c, radius)];

@@ -40,14 +40,33 @@ export const PENDULUMS = [9.8, 14.8, 19.6, 24.6].flatMap((s, i) => [
 ]);
 // 旋轉掃桿：PS5 展示台前面一根低低的長桿繞圈，跳得過去
 export const SWEEPER = { u: 0, s: 28.9, len: 3.4, y: 0.2, speed: 1.5 };
+// 紙箱牆（2026-11-23 使用者：路線太直、沒什麼路障）：五道左右交錯，跑起來是 S 形；segs 是牆、gaps 是過得去的缺口（扣掉促銷棧板）
+export const WALL_D = 0.5;
+export const WALLS: { s: number; past: number; segs: [number, number][]; gaps: [number, number][] }[] = [
+  { s: 5.9, past: 6.5, segs: [[-1.6, LANE_HW]], gaps: [[-LANE_HW, -1.6]] },
+  { s: 12.2, past: 13.7, segs: [[-LANE_HW, -4.4], [4.4, LANE_HW]], gaps: [[-4.4, -3.85], [-1.55, 1.55], [3.85, 4.4]] },
+  { s: 17.1, past: 18.3, segs: [[-LANE_HW, 1.0]], gaps: [[1.0, 1.6], [3.8, LANE_HW]] },
+  { s: 22.1, past: 23.3, segs: [[-1.0, LANE_HW]], gaps: [[-LANE_HW, -3.8], [-1.6, -1.0]] },
+  { s: 27.1, past: 28.3, segs: [[-LANE_HW, -4.4], [4.4, LANE_HW]], gaps: [[-4.4, -3.8], [-1.6, 1.6], [3.8, 4.4]] }
+];
+/** 紙箱牆的方框（賣場局部座標，沒加半徑）。 */
+export function wallBoxes(): Box[] {
+  return WALLS.flatMap((w) => w.segs.map(([a, b]) => ({ minX: a, maxX: b, minZ: w.s - WALL_D / 2, maxZ: w.s + WALL_D / 2 })));
+}
+// 跨欄：整條走道一根低橫桿，要跳過去，不跳會絆倒
+export const HURDLES = [14.0, 24.0];
+export const HURDLE_Y = 0.12;
+const HOP_CHANCE = 0.55; // NPC 跳得過的機率
 
 export type ItemKind = 'tp' | 'oil' | 'cart' | 'dog';
 export const ITEM_KINDS: ItemKind[] = ['tp', 'oil', 'cart', 'dog']; // 線上用索引，只往後加
 export const ITEM_LABELS: Record<ItemKind, string> = { tp: '衛生紙砲彈', oil: '整桶沙拉油', cart: '暴衝購物車', dog: '50 元熱狗' };
-export const ITEM_SPOTS = [6.1, 9.8, 14.8, 19.6, 24.6].flatMap((s) => [
+export const ITEM_SPOTS = [7.4, 9.8, 14.8, 19.6, 24.6].flatMap((s) => [
   { u: -5.6, s },
   { u: 5.6, s }
 ]);
+const FIGHT_R = 1.0; // NPC 看到這麼近的人就撲過去打
+const HIT_R = 0.38; // 伸手打得到
 const ITEM_RESPAWN = 6;
 const PICK_R = 0.45;
 const SHOT = { tp: { speed: 9, ttl: 1.4, r: 0.3 }, cart: { speed: 5, ttl: 3, r: 0.45 } };
@@ -60,7 +79,7 @@ export interface Runner {
   vu: number; // 倒地時滑的速度
   vs: number;
   h: number; // 面向（0 朝 +s）
-  st: 0 | 1 | 2; // 0 跑、1 倒地、2 推人
+  st: 0 | 1 | 2 | 3; // 0 跑、1 倒地、2 出拳、3 跳（跨欄）
   timer: number;
   speed: number;
   lane: number;
@@ -71,6 +90,10 @@ export interface Runner {
   stuck: number;
   side: number; // 卡住時往旁邊閃的剩餘秒數（正負是方向）
   slip: number;
+  aggro: number; // 多愛打人（0～1）
+  chase: number; // 正在撲向誰：NPC 編號，玩家是 -(連線編號+1)，沒有是 null 用 NaN
+  chaseT: number;
+  hurdle: number; // 上一個決定過要不要跳的跨欄
 }
 export interface Shot {
   kind: 0 | 1; // 0 衛生紙、1 購物車
@@ -127,6 +150,7 @@ export function rushBoxes(c: Costco): Box[] {
     const box = { minX: Math.min(a.u, z.u) - RUNNER_R, maxX: Math.max(a.u, z.u) + RUNNER_R, minZ: Math.min(a.s, z.s) - RUNNER_R, maxZ: Math.max(a.s, z.s) + RUNNER_R };
     if (box.maxX > BOUNDS.minX && box.minX < BOUNDS.maxX && box.maxZ > BOUNDS.minZ && box.minZ < BOUNDS.maxZ) out.push(box);
   }
+  for (const b of wallBoxes()) out.push({ minX: b.minX - RUNNER_R, maxX: b.maxX + RUNNER_R, minZ: b.minZ - RUNNER_R, maxZ: b.maxZ + RUNNER_R });
   return out;
 }
 /** 賣場局部座標換世界座標（同 costco.ts 的 W）。 */
@@ -162,7 +186,7 @@ export function createRush(id: number): RushState {
       const s = PEN.s1 - 0.15 - row * 0.3 + (rand() - 0.5) * 0.08;
       if (s < PEN.s0) continue;
       if (u > CHECKOUT.u0 && s < CHECKOUT.s1) continue;
-      npcs.push({ u, s, vu: 0, vs: 0, h: 0, st: 0, timer: 0, speed: NPC_SPEED + rand() * NPC_SPEED_VAR, lane: (rand() - 0.5) * 2 * (LANE_HW - 1), shoveCd: 1 + rand() * 4, item: null, itemT: 0, boost: 0, stuck: 0, side: 0, slip: 0 });
+      npcs.push({ u, s, vu: 0, vs: 0, h: 0, st: 0, timer: 0, speed: NPC_SPEED + rand() * NPC_SPEED_VAR, lane: (rand() - 0.5) * 2 * (LANE_HW - 1), shoveCd: 1 + rand() * 2, item: null, itemT: 0, boost: 0, stuck: 0, side: 0, slip: 0, aggro: 0.4 + rand() * 0.6, chase: NaN, chaseT: 0, hurdle: -1 });
     }
     if (row > 40) break;
   }
@@ -188,6 +212,7 @@ export function obstacleHit(t: number, u: number, s: number, lift = 0, pend = pe
     if (Math.abs(du) > PENDULUM_R + RUNNER_R) continue;
     return { vu: (du >= 0 ? 1 : -1) * 2.6, vs: (s >= p.s ? 1 : -1) * 0.6 }; // 往錘子另一邊打飛
   }
+  if (lift < 0.06) for (const h of HURDLES) if (Math.abs(s - h) < 0.1) return { vu: 0, vs: 1 }; // 絆倒往前撲
   if (lift < 0.1) {
     const a = sweeperAngle(t);
     const du = u - SWEEPER.u;
@@ -304,12 +329,22 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
       if (n.timer <= 0) n.st = 0;
       return;
     }
-    if (n.st === 2) {
+    if (n.st === 2 || n.st === 3) {
       n.timer -= dt;
       if (n.timer <= 0) n.st = 0;
     }
-    // 擺錘、掃桿
-    const hit = obstacleHit(t, n.u, n.s, 0, pend);
+    // 跨欄：走到前面決定跳不跳（跳的話這段時間絆不到）
+    HURDLES.forEach((h, k) => {
+      if (n.hurdle !== k && n.st === 0 && h - n.s > 0 && h - n.s < 0.35) {
+        n.hurdle = k;
+        if (rand() < HOP_CHANCE) {
+          n.st = 3;
+          n.timer = 0.45;
+        }
+      }
+    });
+    // 擺錘、掃桿、跨欄
+    const hit = obstacleHit(t, n.u, n.s, n.st === 3 ? 0.2 : 0, pend);
     if (hit) {
       knockNpc(n, hit.vu, hit.vs, 1.6);
       return;
@@ -324,12 +359,13 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
       }
     }
     n.slip = Math.max(0, n.slip - dt);
-    // 往 PS5 跑：越接近越往中間收
-    const prog = Math.min(1, Math.max(0, (n.s - START_S) / (GOAL.s - START_S)));
-    const tu = GOAL.u + n.lane * (1 - prog) * (1 - prog);
-    let du = tu - n.u;
-    let ds = Math.max(GOAL.s - n.s, 0.01) + (prog < 0.95 ? 2 : 0);
-    const dl = Math.hypot(du, ds);
+    // 往下一道紙箱牆的缺口跑（過完牆往 PS5）；正在撲人就往那個人
+    const foe = chaseTarget(st, n, players);
+    if (!foe) n.chase = NaN;
+    const aim = foe ?? waypoint(n);
+    let du = aim.u - n.u;
+    let ds = aim.s - n.s;
+    const dl = Math.hypot(du, ds) || 1;
     du /= dl;
     ds /= dl;
     // 跟旁邊的人分開
@@ -353,7 +389,7 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
       ds = 0.45;
       n.side -= Math.sign(n.side) * Math.min(Math.abs(n.side), dt);
     }
-    const speed = n.speed * (n.boost > 0 ? BOOST.factor : 1) * (n.st === 2 ? 0.5 : 1);
+    const speed = n.speed * (n.boost > 0 ? BOOST.factor : 1) * (n.st === 2 ? 0.5 : foe ? 1.15 : 1);
     n.boost = Math.max(0, n.boost - dt);
     const want = { x: n.u + du * speed * dt + pu * 0.5, z: n.s + ds * speed * dt + ps * 0.5 };
     const got = moveWithin({ x: n.u, z: n.s }, want.x - n.u, want.z - n.s, boxes, BOUNDS);
@@ -366,38 +402,43 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
     }
     n.u = got.x;
     n.s = got.z;
-    // 撿道具、用道具
+    // 撿道具、用道具：衛生紙、購物車瞄前面的人丟，沙拉油等後面有人追才倒，熱狗馬上吃
     if (!n.item) {
       const kind = takeSpot(n.u, n.s);
       if (kind) {
         n.item = kind;
-        n.itemT = 0.3 + rand() * 1.5;
+        n.itemT = kind === 'dog' ? 0.2 : 3 + rand() * 2;
       }
-    } else if ((n.itemT -= dt) <= 0) {
-      useItem(st, -(i + 1), n.item, n.u, n.s, Math.sin(n.h), Math.cos(n.h));
-      n.item = null;
+    } else {
+      n.itemT -= dt;
+      const ahead = n.item === 'tp' || n.item === 'cart' ? nearestRunner(st, n, players, 7, 1) : null;
+      const behind = n.item === 'oil' ? nearestRunner(st, n, players, 2.5, -1) : null;
+      if (ahead || behind || n.itemT <= 0) {
+        const d = ahead ? { u: ahead.u - n.u, s: ahead.s - n.s } : { u: Math.sin(n.h), s: Math.cos(n.h) };
+        useItem(st, -(i + 1), n.item, n.u, n.s, d.u, d.s);
+        n.item = null;
+      }
     }
-    // 推人：前面伸手可及的人
+    // 打人：看到附近的人就撲過去，打得到就出拳打倒
     n.shoveCd -= dt;
-    if (n.shoveCd <= 0) {
-      n.shoveCd = 1.5 + rand() * 3.5;
-      if (rand() < 0.6) {
-        const fu = Math.sin(n.h);
-        const fs = Math.cos(n.h);
-        let best = -1;
-        near(n.u, n.s, 0.34, (j) => {
-          if (j === i || best >= 0) return;
-          const m = st.npcs[j]!;
-          if (m.st !== 1 && (m.u - n.u) * fu + (m.s - n.s) * fs > 0) best = j;
-        });
-        const p = best >= 0 ? null : players.find((q) => !q.down && Math.hypot(q.u - n.u, q.s - n.s) < 0.34 && (q.u - n.u) * fu + (q.s - n.s) * fs > 0);
-        if (best >= 0) knockNpc(st.npcs[best]!, fu * 1.2, fs * 1.2, 1);
-        else if (p) knockPlayer(st, p.id, fu * 1.2, fs * 1.2, 1, t);
-        if (best >= 0 || p) {
-          n.st = 2;
-          n.timer = 0.35;
-        }
+    n.chaseT -= dt;
+    if (n.shoveCd <= 0 && n.st === 0) {
+      n.shoveCd = 0.5 + rand();
+      const near1 = nearestRunner(st, n, players, FIGHT_R, 0);
+      if (near1 && rand() < n.aggro) {
+        n.chase = near1.id;
+        n.chaseT = 1.2;
       }
+    }
+    if (foe && Math.hypot(foe.u - n.u, foe.s - n.s) < HIT_R && n.st === 0) {
+      const ku = ((foe.u - n.u) / (Math.hypot(foe.u - n.u, foe.s - n.s) || 1)) * 1.3;
+      const ks = ((foe.s - n.s) / (Math.hypot(foe.u - n.u, foe.s - n.s) || 1)) * 1.3;
+      if (n.chase >= 0) knockNpc(st.npcs[n.chase]!, ku, ks, 1.1);
+      else knockPlayer(st, -n.chase - 1, ku, ks, 1.1, t);
+      n.st = 2;
+      n.timer = 0.4;
+      n.chase = NaN;
+      n.shoveCd = 0.8 + rand();
     }
     if (st.winner === null && Math.hypot(n.u - GOAL.u, n.s - GOAL.s) < GRAB_R) {
       st.winner = -(i + 1);
@@ -440,6 +481,59 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
     st.slipAt.set(p.id, t);
     knockPlayer(st, p.id, 0, 1.3, 1, t);
   }
+}
+
+/** 下一道還沒過的紙箱牆：離自己最近的缺口裡、照自己習慣的那條線（lane）跑；牆都過了就往 PS5。 */
+function waypoint(n: Runner): { u: number; s: number } {
+  for (const w of WALLS) {
+    if (n.s >= w.past - 0.3) continue;
+    let best: [number, number] = w.gaps[0]!;
+    let bd = Infinity;
+    for (const g of w.gaps) {
+      const d = n.u < g[0] ? g[0] - n.u : n.u > g[1] ? n.u - g[1] : 0;
+      if (d < bd) {
+        bd = d;
+        best = g;
+      }
+    }
+    const lo = best[0] + RUNNER_R + 0.05;
+    const hi = best[1] - RUNNER_R - 0.05;
+    const u = lo < hi ? Math.min(hi, Math.max(lo, n.lane)) : (best[0] + best[1]) / 2;
+    return { u, s: n.s < w.s ? w.s : w.past };
+  }
+  return GOAL;
+}
+
+/** 最近的人（NPC 或玩家）：dir 1 只看前面、-1 只看後面、0 都看。id 是 NPC 編號，玩家是 -(連線編號+1)。 */
+function nearestRunner(st: RushState, n: Runner, players: RushPlayer[], r: number, dir: number): { id: number; u: number; s: number } | null {
+  const fu = Math.sin(n.h);
+  const fs = Math.cos(n.h);
+  let best: { id: number; u: number; s: number } | null = null;
+  let bd = r;
+  const consider = (id: number, u: number, s: number) => {
+    const du = u - n.u;
+    const ds = s - n.s;
+    const d = Math.hypot(du, ds);
+    if (d >= bd || d < 1e-6) return;
+    if (dir && (du * fu + ds * fs) / d * dir < 0.5) return; // 前方（或後方）約 60 度內
+    bd = d;
+    best = { id, u, s };
+  };
+  st.npcs.forEach((m, j) => {
+    if (m !== n && m.st !== 1) consider(j, m.u, m.s);
+  });
+  for (const p of players) if (!p.down) consider(-(p.id + 1), p.u, p.s);
+  return best;
+}
+
+/** 正在撲的那個人現在在哪（倒了、跑遠了、撲太久就算了）。 */
+function chaseTarget(st: RushState, n: Runner, players: RushPlayer[]): { u: number; s: number } | null {
+  if (Number.isNaN(n.chase) || n.chaseT <= 0) return null;
+  const m = n.chase >= 0 ? st.npcs[n.chase] : null;
+  const p = n.chase < 0 ? players.find((q) => q.id === -n.chase - 1) : null;
+  const at = m && m.st !== 1 ? m : p && !p.down ? p : null;
+  if (!at || Math.hypot(at.u - n.u, at.s - n.s) > FIGHT_R * 1.5) return null;
+  return at;
 }
 
 function slideDown(n: Runner, dt: number, boxes: Box[]) {
@@ -545,7 +639,7 @@ export function applyRush(st: RushState, w: RushWire, me: number, seen: number):
     r.s = w.n[j * 4 + 1]! / 10;
     r.h = (w.n[j * 4 + 2]! / HEAD_STEPS) * Math.PI * 2;
     const s = w.n[j * 4 + 3]!;
-    r.st = s === 1 ? 1 : s === 2 ? 2 : 0;
+    r.st = s === 1 ? 1 : s === 2 ? 2 : s === 3 ? 3 : 0;
     if (r.st !== 0 && r.timer <= 0) r.timer = 1; // 換成自己當主機時倒地的人不會立刻站起來
   }
   st.spots = w.it.map((v) => (v < 0 ? null : ITEM_KINDS[v]!));
