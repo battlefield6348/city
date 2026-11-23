@@ -17,7 +17,7 @@ export const LANE_HW = 7.5; // 中央走道半寬（兩側是第 3、4 縱列貨
 export const PEN = { u0: -7.2, u1: 7.2, s0: 0.7, s1: 4.75 }; // 起跑區
 export const GOAL = { u: 0, s: 31.2 }; // PS5 展示台（後牆冷藏長廊前）
 export const GRAB_R = 0.8;
-export const BELL = { u: 5, s: -1, r: 0.6 }; // 開賣鈴：正門外右手邊（2026-11-23 使用者：原本在收銀台前很難發現；避開門口按 E 進門的範圍 |u| ≤ 3.9），按了 BELL_DELAY 秒後開搶
+export const BELL = { u: 0, s: 2.2, r: 0.6 }; // 開賣鈴：一進正門的正中間（2026-11-23 使用者），離門內按 E 出門的範圍（s ≤ 1.45）有一段；按了 BELL_DELAY 秒後開搶
 export const BELL_DELAY = 20;
 const BOUNDS: Box = { minX: -LANE_HW, maxX: LANE_HW, minZ: 0.5, maxZ: 32.3 };
 const CHECKOUT = { u0: 3.3, s1: 3.6 }; // 起跑區右後方是收銀台，不放人
@@ -187,6 +187,7 @@ export function createRush(id: number): RushState {
       const s = PEN.s1 - 0.15 - row * 0.3 + (rand() - 0.5) * 0.08;
       if (s < PEN.s0) continue;
       if (u > CHECKOUT.u0 && s < CHECKOUT.s1) continue;
+      if (Math.hypot(u - BELL.u, s - BELL.s) < 0.4) continue; // 不站在開賣鈴上
       npcs.push({ u, s, vu: 0, vs: 0, h: 0, st: 0, timer: 0, speed: NPC_SPEED + rand() * NPC_SPEED_VAR, lane: (rand() - 0.5) * 2 * (LANE_HW - 1), shoveCd: 1 + rand() * 2, item: null, itemT: 0, boost: 0, stuck: 0, side: 0, slip: 0, aggro: 0.4 + rand() * 0.6, chase: NaN, chaseT: 0 });
     }
     if (row > 40) break;

@@ -10248,7 +10248,7 @@ export class CityScene {
 
   private nearRushBell() {
     const c = this.rushStore;
-    if (!c || this.mode !== 'walk' || this.driving || this.inVehicle || this.dead !== null || this.tower) return false; // 鈴在門外，不用在賣場裡
+    if (!c || !this.inRush()) return false;
     const l = costcoLocal(c, this.eye);
     return Math.hypot(l.u - BELL.u, l.s - BELL.s) < BELL.r;
   }

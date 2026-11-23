@@ -141,7 +141,8 @@ export class RushView {
   private runDur = 0.6;
   readonly baked: boolean;
   private race = new THREE.Group();
-  private bellCap = new THREE.Mesh(new THREE.SphereGeometry(0.09, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), lambert('#dc2626'));
+  private bellCap = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), lambert('#dc2626'));
+  private bellRing = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.6, 32), new THREE.MeshBasicMaterial({ color: '#facc15', transparent: true, side: THREE.DoubleSide }));
   private shown: { u: number; s: number; h: number }[] = [];
   private pendulums: THREE.Group[] = [];
   private sweeper = new THREE.Group();
@@ -274,22 +275,31 @@ export class RushView {
     // 比賽的東西都收進 race（沒在比時藏起來），開賣鈴一直在
     this.race.add(...this.root.children);
     this.root.add(this.race);
+    // 開賣鈴（2026-11-23 使用者：找不到）：腰高的台子＋大紅鈕、上面一塊大看板，地上一圈會閃的光圈
     const bell = new THREE.Group();
     bell.position.set(BELL.u, 0, BELL.s);
-    bell.add(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.32, 10).translate(0, 0.16, 0), lambert('#374151')));
-    this.bellCap.position.y = 0.34;
+    bell.add(new THREE.Mesh(box(0.3, 0.4, 0.3, 0, 0.2, 0), lambert('#1f2937')));
+    this.bellCap.position.y = 0.4;
     bell.add(this.bellCap);
-    const tag = banner('開賣鈴', 0.5, 0.14);
-    tag.position.set(0, 0.5, 0);
-    tag.rotation.y = Math.PI; // 面向正門進來的人
-    bell.add(tag);
+    bell.add(new THREE.Mesh(box(0.04, 1.3, 0.04, 0.18, 0.65, 0), lambert('#374151')));
+    for (const ry of [Math.PI, 0]) {
+      const sign = banner('🔔 按 E 開賣 PS5', 1.2, 0.36);
+      sign.position.set(0.18, 1.4, ry ? -0.03 : 0.03);
+      sign.rotation.y = ry; // 兩面：剛進門、起跑區裡都看得到
+      bell.add(sign);
+    }
+    this.bellRing.rotation.x = -Math.PI / 2;
+    this.bellRing.position.y = 0.02;
+    bell.add(this.bellRing);
     this.root.add(bell);
   }
 
   /** 每格：照狀態擺；NPC 畫出來的位置平滑跟上（非主機每 0.1 秒才收到一包）。 */
   update(st: RushState, phase: RushPhase, t: number, dt: number, wall: number) {
     this.race.visible = phase !== 'idle';
-    (this.bellCap.material as THREE.MeshLambertMaterial).emissive.set(phase === 'idle' ? (Math.sin(wall * 4) > 0 ? '#7f1d1d' : '#000000') : '#000000'); // 沒在比時閃，提示按得了
+    const blink = phase === 'idle' && Math.sin(wall * 4) > 0; // 沒在比時閃，提示按得了
+    (this.bellCap.material as THREE.MeshLambertMaterial).emissive.set(blink ? '#7f1d1d' : '#000000');
+    (this.bellRing.material as THREE.MeshBasicMaterial).opacity = phase === 'idle' ? (blink ? 0.9 : 0.35) : 0.15;
     if (!this.race.visible) return;
     this.tape.visible = phase === 'call';
     this.glow.visible = st.winner === null;
