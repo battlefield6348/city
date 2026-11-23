@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { Costco } from './costco';
 import { makeLootBox } from './costcoModel';
-import { BELL, GOAL, HURDLE_Y, HURDLES, ITEM_KINDS, wallBoxes, ITEM_SPOTS, LANE_HW, MAX_OILS, MAX_SHOTS, PENDULUM_LEN, PENDULUM_R, PENDULUM_TOP, PENDULUMS, pendulumAt, START_S, SWEEPER, sweeperAngle, type ItemKind, type RushPhase, type RushState } from './ps5Rush';
+import { BELL, GOAL, ITEM_KINDS, wallBoxes, ITEM_SPOTS, LANE_HW, MAX_OILS, MAX_SHOTS, PENDULUM_LEN, PENDULUM_R, PENDULUM_TOP, PENDULUMS, pendulumAt, START_S, SWEEPER, sweeperAngle, type ItemKind, type RushPhase, type RushState } from './ps5Rush';
 
 const SHIRTS = ['#e11d48', '#2563eb', '#16a34a', '#f59e0b', '#7c3aed', '#0891b2', '#f97316', '#475569', '#db2777', '#65a30d'];
 const CROWD_AVATARS = 8; // 用幾種角色（每種 RUN_FRAMES + 2 組 InstancedMesh，draw call 跟著乘）
@@ -206,7 +206,7 @@ export class RushView {
     }
     // 旋轉掃桿：中間柱子、紅黃相間的長桿
     this.sweeper.position.set(SWEEPER.u, 0, SWEEPER.s);
-    this.sweeper.add(new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.4, 12).translate(0, 0.2, 0), lambert('#1f2937')));
+    this.sweeper.add(new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.5, 12).translate(0, 0.25, 0), lambert('#1f2937')));
     const seg = SWEEPER.len / 8;
     for (let i = 0; i < 8; i++) this.sweeper.add(new THREE.Mesh(box(0.08, 0.08, seg, 0, SWEEPER.y, seg * (i + 0.5)), lambert(i % 2 ? '#facc15' : '#dc2626')));
     this.root.add(this.sweeper);
@@ -257,11 +257,6 @@ export class RushView {
     });
     boxes.castShadow = false;
     this.root.add(boxes);
-    // 跨欄：兩端立柱、黃黑相間的低橫桿
-    for (const h of HURDLES) {
-      for (let k = 0; k < 10; k++) this.root.add(new THREE.Mesh(box((LANE_HW * 2) / 10, 0.04, 0.04, -LANE_HW + ((k + 0.5) * LANE_HW * 2) / 10, HURDLE_Y, h), lambert(k % 2 ? '#111827' : '#facc15')));
-      for (const u of [-LANE_HW, 0, LANE_HW]) this.root.add(new THREE.Mesh(box(0.04, HURDLE_Y, 0.04, u, HURDLE_Y / 2, h), lambert('#374151')));
-    }
     // 起跑線：封鎖帶與開賣布條（集合時才有）
     const n = 14;
     for (let i = 0; i < n; i++) this.tape.add(new THREE.Mesh(box((LANE_HW * 2) / n, 0.05, 0.02, -LANE_HW + ((i + 0.5) * LANE_HW * 2) / n, 0.22, START_S), lambert(i % 2 ? '#ffffff' : '#dc2626')));
@@ -314,7 +309,7 @@ export class RushView {
       const set = this.crowd[i % this.crowd.length]!;
       let mesh: THREE.InstancedMesh;
       let pitch = n.st === 2 && !this.baked ? 0.35 : 0; // 方塊人出拳往前撲
-      let y = n.st === 3 ? 0.16 : 0; // 跳跨欄
+      let y = 0;
       if (this.baked) {
         // 每個人跑步的步伐錯開
         mesh = set[n.st === 1 ? DOWN : n.st === 2 ? PUNCH : running ? Math.floor((wall / this.runDur + i * 0.37) * RUN_FRAMES) % RUN_FRAMES : IDLE]!;

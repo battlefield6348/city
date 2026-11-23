@@ -48,7 +48,7 @@ describe('ps5Rush', () => {
     expect(Math.hypot(w.u - GOAL.u, w.s - GOAL.s)).toBeLessThan(1);
   });
 
-  it('擺錘擺到底會把人打飛，跳得過掃桿', () => {
+  it('擺錘擺到底會把人打飛，掃桿轉過來會打到', () => {
     const p = pendulumAt(0);
     expect(p).toHaveLength(8);
     // 找一個錘子在最低點附近的時間
@@ -58,8 +58,8 @@ describe('ps5Rush', () => {
     expect(obstacleHit(t, b.u + 0.05, b.s)).not.toBeNull();
     expect(obstacleHit(t, b.u + 1.5, b.s)).toBeNull();
     const a = 0; // 掃桿朝 +s
-    expect(obstacleHit(a / SWEEPER.speed, SWEEPER.u, SWEEPER.s + 1.5, 0)).not.toBeNull();
-    expect(obstacleHit(a / SWEEPER.speed, SWEEPER.u, SWEEPER.s + 1.5, 0.3)).toBeNull();
+    expect(obstacleHit(a / SWEEPER.speed, SWEEPER.u, SWEEPER.s + 1.5)).not.toBeNull();
+    expect(obstacleHit(a / SWEEPER.speed, SWEEPER.u + 1.5, SWEEPER.s)).toBeNull(); // 桿子轉到別處就過得去
   });
 
   it('玩家用道具要真的拿著；搶 PS5 要在展示台旁、只有第一個算', () => {

@@ -18,7 +18,7 @@ const mmss = (n: number) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, 
   <div class="rush" role="status" aria-live="polite" data-testid="city-rush">
     <template v-if="info.phase === 'call'">
       <div class="rush-title">📣 PS5 限量 1 台 · {{ info.left }} 秒後開賣</div>
-      <div class="rush-sub">到起跑線後面集合 · 開跑後衝到最裡面搶 · 左鍵用撿到的道具 · 小心擺錘和掃桿（跳得過）</div>
+      <div class="rush-sub">到起跑線後面集合 · 開跑後衝到最裡面搶 · 左鍵用撿到的道具 · 小心擺錘、旋轉桿和紙箱牆</div>
     </template>
     <template v-else-if="info.phase === 'run'">
       <div class="rush-title">🏃 搶購中 · 第 {{ info.rank }} / {{ info.total }} 名 · 離 PS5 {{ info.dist }} 公尺</div>

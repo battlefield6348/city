@@ -10342,7 +10342,7 @@ export class CityScene {
       if (inside && phase === 'run' && !this.paused) {
         const l = costcoLocal(c, this.eye);
         if (!this.tumble) {
-          const hit = obstacleHit(t, l.u, l.s, this.jumpY);
+          const hit = obstacleHit(t, l.u, l.s);
           if (hit) this.rushKnock(hit.vu, hit.vs, 1.6);
         }
         if (st.winner === null && Math.hypot(l.u - GOAL.u, l.s - GOAL.s) < GRAB_R && performance.now() - this.rushGrabSent > 500) {

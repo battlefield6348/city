@@ -38,8 +38,8 @@ export const PENDULUMS = [9.8, 14.8, 19.6, 24.6].flatMap((s, i) => [
   { u: -3.75, s, phase: i * 0.9 },
   { u: 3.75, s, phase: i * 0.9 + Math.PI }
 ]);
-// 旋轉掃桿：PS5 展示台前面一根低低的長桿繞圈，跳得過去
-export const SWEEPER = { u: 0, s: 28.9, len: 3.4, y: 0.2, speed: 1.5 };
+// 旋轉掃桿：PS5 展示台前面一根腰部高的長桿繞圈，只能抓時機閃（2026-11-23 使用者：不要要跳的障礙，Shift 加空白鍵會觸發快捷鍵）
+export const SWEEPER = { u: 0, s: 28.9, len: 3.4, y: 0.3, speed: 1.5 };
 // 紙箱牆（2026-11-23 使用者：路線太直、沒什麼路障）：五道左右交錯，跑起來是 S 形；segs 是牆、gaps 是過得去的缺口（扣掉促銷棧板）
 export const WALL_D = 0.5;
 export const WALLS: { s: number; past: number; segs: [number, number][]; gaps: [number, number][] }[] = [
@@ -53,10 +53,6 @@ export const WALLS: { s: number; past: number; segs: [number, number][]; gaps: [
 export function wallBoxes(): Box[] {
   return WALLS.flatMap((w) => w.segs.map(([a, b]) => ({ minX: a, maxX: b, minZ: w.s - WALL_D / 2, maxZ: w.s + WALL_D / 2 })));
 }
-// 跨欄：整條走道一根低橫桿，要跳過去，不跳會絆倒
-export const HURDLES = [14.0, 24.0];
-export const HURDLE_Y = 0.12;
-const HOP_CHANCE = 0.55; // NPC 跳得過的機率
 
 export type ItemKind = 'tp' | 'oil' | 'cart' | 'dog';
 export const ITEM_KINDS: ItemKind[] = ['tp', 'oil', 'cart', 'dog']; // 線上用索引，只往後加
@@ -79,7 +75,7 @@ export interface Runner {
   vu: number; // 倒地時滑的速度
   vs: number;
   h: number; // 面向（0 朝 +s）
-  st: 0 | 1 | 2 | 3; // 0 跑、1 倒地、2 出拳、3 跳（跨欄）
+  st: 0 | 1 | 2; // 0 跑、1 倒地、2 出拳
   timer: number;
   speed: number;
   lane: number;
@@ -93,7 +89,6 @@ export interface Runner {
   aggro: number; // 多愛打人（0～1）
   chase: number; // 正在撲向誰：NPC 編號，玩家是 -(連線編號+1)，沒有是 null 用 NaN
   chaseT: number;
-  hurdle: number; // 上一個決定過要不要跳的跨欄
 }
 export interface Shot {
   kind: 0 | 1; // 0 衛生紙、1 購物車
@@ -186,7 +181,7 @@ export function createRush(id: number): RushState {
       const s = PEN.s1 - 0.15 - row * 0.3 + (rand() - 0.5) * 0.08;
       if (s < PEN.s0) continue;
       if (u > CHECKOUT.u0 && s < CHECKOUT.s1) continue;
-      npcs.push({ u, s, vu: 0, vs: 0, h: 0, st: 0, timer: 0, speed: NPC_SPEED + rand() * NPC_SPEED_VAR, lane: (rand() - 0.5) * 2 * (LANE_HW - 1), shoveCd: 1 + rand() * 2, item: null, itemT: 0, boost: 0, stuck: 0, side: 0, slip: 0, aggro: 0.4 + rand() * 0.6, chase: NaN, chaseT: 0, hurdle: -1 });
+      npcs.push({ u, s, vu: 0, vs: 0, h: 0, st: 0, timer: 0, speed: NPC_SPEED + rand() * NPC_SPEED_VAR, lane: (rand() - 0.5) * 2 * (LANE_HW - 1), shoveCd: 1 + rand() * 2, item: null, itemT: 0, boost: 0, stuck: 0, side: 0, slip: 0, aggro: 0.4 + rand() * 0.6, chase: NaN, chaseT: 0 });
     }
     if (row > 40) break;
   }
@@ -204,16 +199,15 @@ export function sweeperAngle(t: number) {
   return t * SWEEPER.speed;
 }
 
-/** 站在 (u, s)、離地 lift 的人有沒有被擺錘或掃桿打到；打到回把人打飛的速度。 */
-export function obstacleHit(t: number, u: number, s: number, lift = 0, pend = pendulumAt(t)): { vu: number; vs: number } | null {
+/** 站在 (u, s) 的人有沒有被擺錘或掃桿打到；打到回把人打飛的速度。跳不過（比賽不用跳）。 */
+export function obstacleHit(t: number, u: number, s: number, pend = pendulumAt(t)): { vu: number; vs: number } | null {
   for (const p of pend) {
-    if (Math.abs(p.s - s) > PENDULUM_R + RUNNER_R || p.y - PENDULUM_R > 0.45 + lift) continue;
+    if (Math.abs(p.s - s) > PENDULUM_R + RUNNER_R || p.y - PENDULUM_R > 0.45) continue;
     const du = u - p.u;
     if (Math.abs(du) > PENDULUM_R + RUNNER_R) continue;
     return { vu: (du >= 0 ? 1 : -1) * 2.6, vs: (s >= p.s ? 1 : -1) * 0.6 }; // 往錘子另一邊打飛
   }
-  if (lift < 0.06) for (const h of HURDLES) if (Math.abs(s - h) < 0.1) return { vu: 0, vs: 1 }; // 絆倒往前撲
-  if (lift < 0.1) {
+  {
     const a = sweeperAngle(t);
     const du = u - SWEEPER.u;
     const ds = s - SWEEPER.s;
@@ -329,22 +323,12 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
       if (n.timer <= 0) n.st = 0;
       return;
     }
-    if (n.st === 2 || n.st === 3) {
+    if (n.st === 2) {
       n.timer -= dt;
       if (n.timer <= 0) n.st = 0;
     }
-    // 跨欄：走到前面決定跳不跳（跳的話這段時間絆不到）
-    HURDLES.forEach((h, k) => {
-      if (n.hurdle !== k && n.st === 0 && h - n.s > 0 && h - n.s < 0.35) {
-        n.hurdle = k;
-        if (rand() < HOP_CHANCE) {
-          n.st = 3;
-          n.timer = 0.45;
-        }
-      }
-    });
-    // 擺錘、掃桿、跨欄
-    const hit = obstacleHit(t, n.u, n.s, n.st === 3 ? 0.2 : 0, pend);
+    // 擺錘、掃桿
+    const hit = obstacleHit(t, n.u, n.s, pend);
     if (hit) {
       knockNpc(n, hit.vu, hit.vs, 1.6);
       return;
@@ -639,7 +623,7 @@ export function applyRush(st: RushState, w: RushWire, me: number, seen: number):
     r.s = w.n[j * 4 + 1]! / 10;
     r.h = (w.n[j * 4 + 2]! / HEAD_STEPS) * Math.PI * 2;
     const s = w.n[j * 4 + 3]!;
-    r.st = s === 1 ? 1 : s === 2 ? 2 : s === 3 ? 3 : 0;
+    r.st = s === 1 ? 1 : s === 2 ? 2 : 0;
     if (r.st !== 0 && r.timer <= 0) r.timer = 1; // 換成自己當主機時倒地的人不會立刻站起來
   }
   st.spots = w.it.map((v) => (v < 0 ? null : ITEM_KINDS[v]!));
