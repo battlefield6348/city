@@ -27,6 +27,7 @@ import CityMinimap from '@/city/CityMinimap.vue';
 import CitySpeedometer from '@/city/CitySpeedometer.vue';
 import CityWanted from '@/city/CityWanted.vue';
 import CityRush from '@/city/CityRush.vue';
+import type { KnockCause } from '@/city/ps5Rush';
 import { makeBase } from '@/city/mapDraw';
 import CityPhone from '@/city/CityPhone.vue';
 import CityChurch from '@/city/CityChurch.vue';
@@ -223,6 +224,7 @@ const locked = ref(false);
 // 靠近車可以按 F 上車、開車中的按鍵提示（場景有變才通知）
 const carHint = ref<CarHint>(null);
 const rushHud = shallowRef<RushHud | null>(null); // PS5 開賣搶購賽（S180），只在賣場裡
+const rushHit = shallowRef<{ cause: KnockCause; n: number } | null>(null); // 被打回起點的特效（換 n 重播）
 const promptLabel = ref<string | null>(null); // 好市多／住家的動態提示（場景每格算，有變才送）
 const swimStatus = ref<SwimStatus | null>(null);
 // 開車的按鍵說明只在上車後顯示 DRIVE_HINT_MS，之後淡出（使用者回報擋住前方）；「按 F 上車」照舊
@@ -395,6 +397,7 @@ onMounted(async () => {
     car: (h) => (carHint.value = h),
     promptLabel: (label) => (promptLabel.value = label),
     rush: (info) => (rushHud.value = info),
+    rushHit: (cause) => (rushHit.value = { cause, n: (rushHit.value?.n ?? 0) + 1 }),
     rushBell: (at) => { if (!sendCity({ rushStart: at })) message.warning('連線中斷，只有你這邊會開賣'); }, // 開賣鈴（S180）：大家一起改時間
     springBoard: () => { springBoardOpen.value = true; },
     gossip: () => { gossipOpen.value = true; },
@@ -1283,7 +1286,7 @@ onBeforeUnmount(offChange);
         <!-- 2D（S125）用游標當準心，不畫畫面中央的準心 -->
         <div v-if="cityMode === 'walk' && !dead && !view2d" class="crosshair" :class="{ 'crosshair--car': inCar }" data-testid="crosshair" />
         <!-- 血量（S35）：走路時下方中間；被打時整個畫面邊緣閃紅 -->
-        <city-rush v-if="PLAY && cityMode === 'walk' && rushHud && !dead" :info="rushHud" :name-of="nameOfConn" />
+        <city-rush v-if="PLAY && cityMode === 'walk' && rushHud && !dead" :info="rushHud" :hit="rushHit" :name-of="nameOfConn" />
         <city-race v-if="PLAY && cityMode === 'walk'" :race="race" :kinds="trackKinds" :me="connectionId()" :name-of="nameOfConn" />
         <div v-if="lapTimer && cityMode === 'walk' && !dead" class="lap-timer" data-testid="city-lap-timer">
           <div class="lap-title">{{ lapTimer.kind === 'car' ? '汽車賽道' : '越野賽道' }} · 第 {{ lapTimer.lap }} 圈</div>

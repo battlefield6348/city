@@ -97,7 +97,7 @@ describe('ps5Rush', () => {
     playerUse(st, 1, 0, 18, 0, 1);
     stepRush(st, 10.1, 0.05, boxes, [{ id: 1, u: 0, s: 18, down: false }, { id: 2, u: 0.3, s: 19, down: false }]);
     const w = parseRush(JSON.parse(JSON.stringify(packRush(st))))!;
-    expect(applyRush(createRush(5), w, 2, 0).some((k) => k.t < 0)).toBe(true);
+    expect(applyRush(createRush(5), w, 2, 0).map((k) => k.c)).toContain('warp'); // 原因跟著傳過去
   });
 
   it('店長廣播把第一名（離 PS5 最近、不是自己）送回起跑區', () => {
@@ -134,9 +134,9 @@ describe('ps5Rush', () => {
 
   it('只收打給自己、沒看過的撞倒', () => {
     const st = createRush(1);
-    st.knocks.push({ n: 1, to: 4, vu: 1, vs: 0, t: 1, at: 0 }, { n: 2, to: 5, vu: 1, vs: 0, t: 1, at: 0 }, { n: 3, to: 4, vu: 0, vs: 1, t: 1, at: 0 });
+    st.knocks.push({ n: 1, to: 4, vu: 1, vs: 0, c: 'tp', at: 0 }, { n: 2, to: 5, vu: 1, vs: 0, c: 'tp', at: 0 }, { n: 3, to: 4, vu: 0, vs: 1, c: 'oil', at: 0 });
     const w = parseRush(packRush(st))!;
-    expect(applyRush(createRush(1), w, 4, 1).map((k) => k.n)).toEqual([3]);
+    expect(applyRush(createRush(1), w, 4, 1).map((k) => [k.n, k.c])).toEqual([[3, 'oil']]);
   });
 
   it('事件：場次不對不收、編號超出範圍不收', () => {

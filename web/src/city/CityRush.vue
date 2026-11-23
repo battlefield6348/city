@@ -2,8 +2,22 @@
 // PS5 開賣搶購賽（S180）的畫面：只有在賣場裡的人看得到。集合時倒數、比賽中名次與道具、結束時冠軍與自己的名次。
 import { computed } from 'vue';
 import type { RushHud } from './CityScene';
+import type { KnockCause } from './ps5Rush';
 
-const props = defineProps<{ info: RushHud; nameOf: (conn: number) => string }>();
+const props = defineProps<{ info: RushHud; hit: { cause: KnockCause; n: number } | null; nameOf: (conn: number) => string }>();
+
+// 被打回起點的特效：每種原因一個圖示、一句話、一個顏色（畫面中央跳出來、四周閃那個顏色）
+const HIT_FX: Record<KnockCause, { icon: string; text: string; color: string }> = {
+  punch: { icon: '👊', text: '被揍飛了！', color: '#f97316' },
+  tp: { icon: '🧻', text: '被衛生紙砲彈打中！', color: '#e2e8f0' },
+  cart: { icon: '🛒', text: '被暴衝購物車撞飛！', color: '#94a3b8' },
+  oil: { icon: '🛢️', text: '踩到沙拉油滑倒！', color: '#facc15' },
+  pendulum: { icon: '🪀', text: '被擺錘甩飛！', color: '#60a5fa' },
+  sweeper: { icon: '🌀', text: '被旋轉桿掃到！', color: '#f87171' },
+  warp: { icon: '🧾', text: '被退貨單請回起點！', color: '#a3e635' },
+  call: { icon: '📢', text: '你是第一名，被店長廣播叫回去！', color: '#e879f9' }
+};
+const fx = computed(() => (props.hit ? HIT_FX[props.hit.cause] : null));
 
 const winnerName = computed(() => {
   const w = props.info.winner;
@@ -15,6 +29,13 @@ const mmss = (n: number) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, 
 </script>
 
 <template>
+  <div v-if="hit && fx" :key="hit.n" class="rush-hit" :style="{ '--hit': fx.color }" data-testid="city-rush-hit" aria-hidden="true">
+    <div class="rush-hit-card">
+      <div class="rush-hit-icon">{{ fx.icon }}</div>
+      <div class="rush-hit-text">{{ fx.text }}</div>
+      <div class="rush-hit-sub">傳回起點</div>
+    </div>
+  </div>
   <div class="rush" role="status" aria-live="polite" data-testid="city-rush">
     <template v-if="info.phase === 'call'">
       <div class="rush-title">📣 PS5 限量 1 台 · {{ info.left }} 秒後開賣</div>
@@ -37,6 +58,67 @@ const mmss = (n: number) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, 
 </template>
 
 <style scoped>
+/* 被打回起點：四周閃顏色、中間卡片彈出來，2.2 秒淡掉（換 key 重播） */
+.rush-hit {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 4;
+  box-shadow: inset 0 0 120px 30px var(--hit);
+  animation: rush-hit-fade 2.2s ease-out forwards;
+}
+.rush-hit-card {
+  padding: 14px 28px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 2px solid var(--hit);
+  color: #fff;
+  text-align: center;
+  animation: rush-hit-pop 0.35s ease-out;
+}
+.rush-hit-icon {
+  font-size: 56px;
+  line-height: 1.1;
+}
+.rush-hit-text {
+  font-size: 22px;
+  font-weight: 700;
+}
+.rush-hit-sub {
+  font-size: 13px;
+  opacity: 0.85;
+}
+@keyframes rush-hit-fade {
+  0%,
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes rush-hit-pop {
+  from {
+    transform: scale(0.4);
+  }
+  70% {
+    transform: scale(1.15);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rush-hit-card {
+    animation: none;
+  }
+  .rush-hit {
+    animation: rush-hit-fade 2.2s steps(1, end) forwards;
+  }
+}
 /* HUD 固定深底白字（同通緝、擊殺通知） */
 .rush {
   position: absolute;

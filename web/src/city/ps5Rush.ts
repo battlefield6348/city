@@ -113,13 +113,16 @@ export interface Oil {
   ttl: number;
   owner: number;
 }
+/** 傳回起點的原因（線上用索引，只往後加）。 */
+export type KnockCause = 'punch' | 'tp' | 'cart' | 'oil' | 'pendulum' | 'sweeper' | 'warp' | 'call';
+export const KNOCK_CAUSES: KnockCause[] = ['punch', 'tp', 'cart', 'oil', 'pendulum', 'sweeper', 'warp', 'call'];
 /** 主機算出要撞倒哪個玩家（玩家的身體由他自己的分頁動）：n 遞增，收的人只做沒看過的。 */
 export interface Knock {
   n: number;
   to: number;
   vu: number;
   vs: number;
-  t: number; // 躺幾秒；負的是被退貨單送回起點
+  c: KnockCause; // 被什麼打中（被打中的人畫面上照它跳特效）
   at: number; // 比賽時間，太舊的不送
 }
 export interface RushState {
@@ -210,12 +213,12 @@ export function sweeperAngle(t: number) {
 }
 
 /** 站在 (u, s) 的人有沒有被擺錘或掃桿打到；打到回把人打飛的速度。跳不過（比賽不用跳）。 */
-export function obstacleHit(t: number, u: number, s: number, pend = pendulumAt(t)): { vu: number; vs: number } | null {
+export function obstacleHit(t: number, u: number, s: number, pend = pendulumAt(t)): { vu: number; vs: number; c: KnockCause } | null {
   for (const p of pend) {
     if (Math.abs(p.s - s) > PENDULUM_R + RUNNER_R || p.y - PENDULUM_R > 0.45) continue;
     const du = u - p.u;
     if (Math.abs(du) > PENDULUM_R + RUNNER_R) continue;
-    return { vu: (du >= 0 ? 1 : -1) * 2.6, vs: (s >= p.s ? 1 : -1) * 0.6 }; // 往錘子另一邊打飛
+    return { vu: (du >= 0 ? 1 : -1) * 2.6, vs: (s >= p.s ? 1 : -1) * 0.6, c: 'pendulum' }; // 往錘子另一邊打飛
   }
   {
     const a = sweeperAngle(t);
@@ -226,7 +229,7 @@ export function obstacleHit(t: number, u: number, s: number, pend = pendulumAt(t
     if (along > 0 && along < SWEEPER.len && Math.abs(across) < RUNNER_R + 0.08) {
       const k = along * SWEEPER.speed * 0.6 + 0.8; // 越外圈越快
       const sgn = across >= 0 ? 1 : -1;
-      return { vu: Math.cos(a) * k * sgn, vs: -Math.sin(a) * k * sgn };
+      return { vu: Math.cos(a) * k * sgn, vs: -Math.sin(a) * k * sgn, c: 'sweeper' };
     }
   }
   return null;
@@ -240,8 +243,8 @@ function knockNpc(n: Runner, vu: number, vs: number, t: number) {
   n.side = 0;
 }
 // 2026-11-23 使用者：被擊倒、被道具打中、被擺錘甩到的人全部傳回起點——撞倒一律是 t −1（送回起點），參數留著給畫面方向用
-function knockPlayer(st: RushState, to: number, vu: number, vs: number, _down: number, at: number) {
-  st.knocks.push({ n: ++st.knockSeq, to, vu, vs, t: -1, at });
+function knockPlayer(st: RushState, to: number, vu: number, vs: number, at: number, c: KnockCause) {
+  st.knocks.push({ n: ++st.knockSeq, to, vu, vs, c, at });
 }
 
 /** 用道具（主機算）：owner 是 NPC 的 -(編號+1) 或玩家連線編號，(du, ds) 是面向。玩家的熱狗加速由用的人自己算。 */
@@ -428,7 +431,7 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
       const ku = ((foe.u - n.u) / (Math.hypot(foe.u - n.u, foe.s - n.s) || 1)) * 1.3;
       const ks = ((foe.s - n.s) / (Math.hypot(foe.u - n.u, foe.s - n.s) || 1)) * 1.3;
       if (n.chase >= 0) knockNpc(st.npcs[n.chase]!, ku, ks, 1.1);
-      else knockPlayer(st, -n.chase - 1, ku, ks, 1.1, t);
+      else knockPlayer(st, -n.chase - 1, ku, ks, t, 'punch');
       n.st = 2;
       n.timer = 0.4;
       n.chase = NaN;
@@ -469,7 +472,7 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
     if (hit.npc >= 0) {
       const m = st.npcs[hit.npc]!;
       Object.assign(m, penSpot(rand), { st: 0, vu: 0, vs: 0, chase: NaN, side: 0, stuck: 0 });
-    } else knockPlayer(st, hit.player, 0, 0, -1, t);
+    } else knockPlayer(st, hit.player, 0, 0, t, w.leader ? 'call' : 'warp');
   }
 
   // 飛出去的衛生紙、購物車
@@ -494,7 +497,7 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
     });
     for (const p of players) {
       if (spent || p.down || p.id === sh.owner || Math.hypot(p.u - sh.u, p.s - sh.s) > r) continue;
-      knockPlayer(st, p.id, ku, ks, 1.5, t);
+      knockPlayer(st, p.id, ku, ks, t, sh.kind === 0 ? 'tp' : 'cart');
       if (sh.kind === 0) spent = true;
     }
     return !spent;
@@ -505,7 +508,7 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
     const o = st.oils.find((q) => q.owner !== p.id && Math.hypot(q.u - p.u, q.s - p.s) < OIL.r);
     if (!o) continue;
     st.slipAt.set(p.id, t);
-    knockPlayer(st, p.id, 0, 1.3, 1, t);
+    knockPlayer(st, p.id, 0, 1.3, t, 'oil');
   }
 }
 
@@ -592,7 +595,7 @@ export interface RushWire {
   h: number[]; // 玩家手上的道具：[連線編號, 道具索引] 攤平
   p: number[]; // 飛出去的：[種類, u, s, vu, vs] 攤平
   o: number[]; // 油漬：[u, s] 攤平
-  k: number[]; // 撞倒玩家：[序號, 連線編號, vu, vs, 秒] 攤平
+  k: number[]; // 傳回起點的玩家：[序號, 連線編號, vu, vs, 原因索引] 攤平
   w?: number; // 誰搶到
   wt?: number; // 搶到時的比賽時間 × 10
 }
@@ -609,7 +612,7 @@ export function packRush(st: RushState): RushWire {
     h: [...st.holders].flatMap(([c, k]) => [c, ITEM_KINDS.indexOf(k)]),
     p: st.shots.flatMap((s) => [s.kind, q(s.u), q(s.s), q(s.vu), q(s.vs)]),
     o: st.oils.flatMap((o) => [q(o.u), q(o.s)]),
-    k: st.knocks.flatMap((k) => [k.n, k.to, q(k.vu), q(k.vs), q(k.t)])
+    k: st.knocks.flatMap((k) => [k.n, k.to, q(k.vu), q(k.vs), KNOCK_CAUSES.indexOf(k.c)])
   };
   if (st.winner !== null) {
     w.w = st.winner;
@@ -679,7 +682,7 @@ export function applyRush(st: RushState, w: RushWire, me: number, seen: number):
   for (let j = 0; j < w.k.length; j += 5) {
     const n = w.k[j]!;
     st.knockSeq = Math.max(st.knockSeq, n);
-    if (w.k[j + 1] === me && n > seen) out.push({ n, to: me, vu: clampKnock(w.k[j + 2]! / 10), vs: clampKnock(w.k[j + 3]! / 10), t: Math.max(-1, Math.min(3, w.k[j + 4]! / 10)), at: 0 });
+    if (w.k[j + 1] === me && n > seen) out.push({ n, to: me, vu: clampKnock(w.k[j + 2]! / 10), vs: clampKnock(w.k[j + 3]! / 10), c: KNOCK_CAUSES[w.k[j + 4]!] ?? 'punch', at: 0 });
   }
   return out;
 }

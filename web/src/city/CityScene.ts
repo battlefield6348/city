@@ -83,7 +83,7 @@ import {
   costcoLocal,
   type Costco
 } from './costco';
-import { BELL, BELL_DELAY, penSpot, wallBoxes, applyRush, createRush, GOAL, GRAB_R, ITEM_LABELS, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, PEN, playerGrab, playerShove, playerUse, rankOf, RUSH_EVERY, RUSH_MAX, rushBoxes, rushClock, rushPhase, rushWorld, BOOST, START_S, LANE_HW, stepRush, type RushEvent, type RushPlayer, type RushPhase, type RushState } from './ps5Rush';
+import { BELL, BELL_DELAY, penSpot, wallBoxes, applyRush, createRush, GOAL, GRAB_R, ITEM_LABELS, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, PEN, playerGrab, playerShove, playerUse, rankOf, RUSH_EVERY, RUSH_MAX, rushBoxes, rushClock, rushPhase, rushWorld, BOOST, START_S, LANE_HW, stepRush, type KnockCause, type RushEvent, type RushPlayer, type RushPhase, type RushState } from './ps5Rush';
 import { RushView } from './ps5RushModel';
 import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type HomeView, type HomeUseState } from './costcoModel';
 import { markShrine, shrineMeshes } from './pixel/ShrinePixel';
@@ -1453,6 +1453,7 @@ export interface CitySceneEvents {
   loot?: (bag: LootBag, owned: OwnedLoot, notice?: string) => void; // 好市多戰利品狀態變更（S160）
   promptLabel?: (label: string | null) => void; // 好市多／住家的動態提示文字變了（坐下、換台時 carHint 不變，畫面原本不會更新）
   rush?: (info: RushHud | null) => void;
+  rushHit?: (cause: KnockCause) => void; // 被打回起點了：是被什麼打的（S180）
   rushBell?: (at: number) => void; // 自己按了開賣鈴：電腦時間 at 開搶，CityView 送給大家 // PS5 開賣搶購賽（S180）：只給在賣場裡的人，沒事是 null
 }
 
@@ -10338,14 +10339,14 @@ export class CityScene {
         this.rushSimT = at;
         for (const k of st.knocks) if (k.to === me && k.n > this.rushKnockSeen) {
           this.rushKnockSeen = k.n;
-          if (inside) this.rushKnock(k.vu, k.vs, k.t);
+          if (inside) this.rushKnock(k.c);
         }
       }
       if (inside && phase === 'run' && !this.paused) {
         const l = costcoLocal(c, this.eye);
         if (!this.tumble) {
           const hit = obstacleHit(t, l.u, l.s);
-          if (hit) this.rushKnock(hit.vu, hit.vs, -1); // 被擺錘、旋轉桿打到也傳回起點
+          if (hit) this.rushKnock(hit.c); // 被擺錘、旋轉桿打到也傳回起點
         }
         if (st.winner === null && Math.hypot(l.u - GOAL.u, l.s - GOAL.s) < GRAB_R && performance.now() - this.rushGrabSent > 500) {
           this.rushGrabSent = performance.now();
@@ -10385,16 +10386,11 @@ export class CityScene {
     this.events.rush?.(info);
   }
 
-  /** 被撞倒：照賣場局部座標的速度往外滑、躺 down 秒（沿用跳車的 tumble）。 */
-  private rushKnock(vu: number, vs: number, down: number) {
-    const c = this.rushStore;
-    if (!c || this.dead !== null) return;
-    if (down < 0) { // 被退貨單送回起點
-      this.rushToPen();
-      this.flashWarshipHud('💥 被打中了，傳回起點！');
-      return;
-    }
-    this.tumble = { vx: c.right.x * vu + c.out.x * vs, vz: c.right.z * vu + c.out.z * vs, until: performance.now() / 1000 + down };
+  /** 被打中（擊倒、道具、擺錘旋轉桿）：一律傳回起點（2026-11-23 使用者），發 rushHit 讓畫面跳是被什麼打的。 */
+  private rushKnock(cause: KnockCause) {
+    if (!this.rushStore || this.dead !== null) return;
+    this.rushToPen();
+    this.events.rushHit?.(cause); // 畫面跳是被什麼打回來的
   }
 
   /** 在賣場裡、集合或比賽中：只能用拳頭。 */
@@ -10526,7 +10522,7 @@ export class CityScene {
     if (!w || w.i !== this.rush.id) return;
     for (const k of applyRush(this.rush, w, this.rushMe, this.rushKnockSeen)) {
       this.rushKnockSeen = Math.max(this.rushKnockSeen, k.n);
-      if (this.inRush()) this.rushKnock(k.vu, k.vs, k.t);
+      if (this.inRush()) this.rushKnock(k.c);
     }
   }
 
