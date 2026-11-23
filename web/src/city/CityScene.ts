@@ -17757,13 +17757,23 @@ export class CityScene {
       const muted = this.renderer.shadowMap.needsUpdate ? this.muteMovers() : [];
       // 舞廳燈開著、人在屋裡：全場光線暫時調暗（屋外照常；畫完放回，updateAtmosphere 才不會越乘越暗）
       const dark = this.homeView?.darkness() ?? 0;
+      const tint = this.homeView?.tint() ?? null;
       const lights = [this.hemi.intensity, this.sun.intensity] as const;
+      const colors = [this.hemi.color.clone(), this.hemi.groundColor.clone(), this.sun.color.clone()] as const;
       this.hemi.intensity *= 1 - dark;
       this.sun.intensity *= 1 - dark;
+      if (tint) {
+        // 舞廳燈的顏色：暗下來的屋裡整片染上去（EDM 每拍換色、打拍白閃），還要補一點亮度才看得出顏色
+        this.hemi.intensity += tint.amount * 0.5;
+        for (const c of [this.hemi.color, this.hemi.groundColor, this.sun.color]) c.lerp(tint.color, Math.min(1, tint.amount * 1.2));
+      }
       try {
         this.renderer.render(this.scene, this.camera);
       } finally {
         [this.hemi.intensity, this.sun.intensity] = lights;
+        this.hemi.color.copy(colors[0]);
+        this.hemi.groundColor.copy(colors[1]);
+        this.sun.color.copy(colors[2]);
         for (const o of fogged) o.visible = true;
         for (const o of muted) o.castShadow = true;
       }

@@ -865,6 +865,8 @@ export interface HomeView {
   setDisco: (mode: DiscoMode) => void;
   /** 屋內暗了幾成（0～1，人不在屋裡是 0）；場景照它調暗全場光線。 */
   darkness: () => number;
+  /** 屋內光線要染成什麼顏色、染幾成（舞廳燈開著、人在屋裡才有）。 */
+  tint: () => { color: THREE.Color; amount: number } | null;
   /** 跟著音樂的節拍（tabBeat.ts）；null 回到固定節奏。 */
   setBeat: (read: (() => BeatLevel) | null) => void;
   /** 遊戲室 RGB 燈光動畫。秒。 */
@@ -1780,15 +1782,23 @@ export function makeHomeView(home: Home): HomeView {
   ball.position.copy(BALL);
   root.add(ball);
   addBox(0.004, 0.27, 0.004, '#3f3f46', BALL.x, H - 0.36 + 0.08, BALL.z, false);
-  const DOTS = 56;
+  // 2026-11-23 使用者：不夠閃、要浮誇——光點加多加大、EDM 每拍整間換色＋白閃、雷射光束掃來掃去、屋內光線跟著染色
+  const DOTS = 140;
+  const LASERS = 12;
+  const NEON = ['#ff2bd6', '#00e5ff', '#39ff14', '#ffe600', '#ff5a1f', '#7c4dff'];
+  const WARM = ['#ffb4c8', '#ffd9a8', '#c8b4ff', '#ff8fb1'];
   const Y_AXIS = new THREE.Vector3(0, 1, 0);
-  const dotMat = new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide });
-  const dots = new THREE.InstancedMesh(new THREE.CircleGeometry(0.04, 12), dotMat, DOTS);
-  dots.frustumCulled = false;
-  dots.visible = false;
-  for (let i = 0; i < DOTS; i++) dots.setColorAt(i, new THREE.Color(0, 0, 0));
-  interior.add(dots);
-  // 光點的方向固定（費氏球面），彩球轉時整組繞 y 轉；落點是從球心射出去碰到客廳盒子的哪一面
+  const X_AXIS = new THREE.Vector3(1, 0, 0);
+  const glowMat = () => new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide });
+  const dots = new THREE.InstancedMesh(new THREE.CircleGeometry(0.055, 14), glowMat(), DOTS);
+  const lasers = new THREE.InstancedMesh(new THREE.BoxGeometry(0.008, 0.008, 1).translate(0, 0, 0.5), glowMat(), LASERS);
+  for (const m of [dots, lasers]) {
+    m.frustumCulled = false;
+    m.visible = false;
+    for (let i = 0; i < m.count; i++) m.setColorAt(i, new THREE.Color(0, 0, 0));
+    interior.add(m);
+  }
+  // 光點的方向固定（費氏球面），彩球轉時整組繞 y 轉（EDM 再前後搖）；落點是從球心射出去碰到客廳盒子的哪一面
   const dirs = Array.from({ length: DOTS }, (_, i) => {
     const y = 1 - (2 * (i + 0.5)) / DOTS;
     const r = Math.sqrt(1 - y * y);
@@ -1796,6 +1806,18 @@ export function makeHomeView(home: Home): HomeView {
     return new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r);
   });
   const ROOM = { x0: HOME_MEZZ.x, x1: W / 2 - T, y0: 0.005, y1: H - 0.1, z0: HOME_MEZZ.z, z1: D / 2 - T };
+  /** 從彩球沿 d 射出去碰到客廳盒子的距離與哪一面（0/1 是 x 的低高、2/3 是 y、4/5 是 z）。 */
+  const hitRoom = (d: THREE.Vector3) => {
+    let t = Infinity;
+    let face = -1;
+    const axes = [[d.x, BALL.x, ROOM.x0, ROOM.x1, 0], [d.y, BALL.y, ROOM.y0, ROOM.y1, 1], [d.z, BALL.z, ROOM.z0, ROOM.z1, 2]] as const;
+    for (const [v, o, lo, hi, k] of axes) {
+      if (Math.abs(v) < 1e-6) continue;
+      const tt = ((v > 0 ? hi : lo) - o) / v;
+      if (tt < t) { t = tt; face = k * 2 + (v > 0 ? 1 : 0); }
+    }
+    return { t, face };
+  };
   // 開關在客廳東牆、落地窗南邊（站的位置在 costco.ts 的 nearHomeUse 'disco'）
   addBox(0.012, 0.07, 0.05, '#f7f7f5', W / 2 - T - 0.006, 0.3, 1.95, false);
   const discoKnob = addBox(0.014, 0.025, 0.018, '#71717a', W / 2 - T - 0.014, 0.322, 1.95, false);
@@ -1804,6 +1826,10 @@ export function makeHomeView(home: Home): HomeView {
   let rolled = 0; // 捲簾放下幾成
   let lastNow = 0;
   let spin = 0;
+  let beatNo = 0; // 第幾拍（EDM 每拍換一組顏色）
+  let flash = 0; // 白閃剩幾成
+  const tint = new THREE.Color(); // 屋內光線染成什麼顏色
+  let tintAmt = 0;
   const baseEmissive = new Map<THREE.MeshLambertMaterial, THREE.Color>();
   const tmp = new THREE.Object3D();
   const col = new THREE.Color();
@@ -1818,59 +1844,74 @@ export function makeHomeView(home: Home): HomeView {
       b.mesh.visible = rolled > 0.001;
       b.mesh.scale.y = Math.max(0.001, rolled * b.h);
     }
-    // 屋內自發光的白牆跟著變暗（全場光線由場景照 darkness() 調）
+    const edm = disco === 'edm';
+    const lit = disco === 'off' ? 0 : Math.max(0, rolled - 0.3) / 0.7; // 窗簾放到一半才開始亮
+    // 拍子：有分享分頁音訊照真的節拍，沒有就 EDM 128 BPM、抒情 70 BPM
+    const heard = beatOf && lit > 0 ? beatOf() : null;
+    const bpm = edm ? 128 : 70;
+    const nowBeat = heard ? beatNo + (heard.pulse > 0.95 && flash < 0.5 ? 1 : 0) : Math.floor((now * bpm) / 60);
+    const hit = nowBeat !== beatNo;
+    beatNo = nowBeat;
+    const phase = heard ? 1 - heard.pulse : ((now * bpm) / 60) % 1; // 這拍過了多少
+    if (hit && edm) flash = 1;
+    flash = Math.max(0, flash - dt / 0.09); // 白閃約 0.09 秒
+    const pulse = edm ? 0.3 + 0.7 * (1 - phase) ** 3 : heard ? 0.4 + 0.6 * Math.min(1, heard.energy * 2.5) : 0.55 + 0.45 * Math.sin(now * 1.3);
+    // EDM：快轉加前後搖、每拍多甩一下；抒情：慢轉
+    spin += dt * (edm ? 2.4 : 0.35) + (hit && edm ? 0.5 : 0);
+    const wobble = edm ? Math.sin(now * 1.7) * 0.35 : Math.sin(now * 0.4) * 0.1;
+    ball.rotation.set(wobble, spin, 0);
+    const scheme = edm ? NEON : WARM;
+    const main = scheme[beatNo % scheme.length]!;
+    ballMat.emissive.set(edm ? main : '#ff9ec0').multiplyScalar(lit * (0.35 + 0.65 * pulse) * (edm ? 1 : 0.6));
+    // 屋內光線：EDM 每拍換一個霓虹色，打拍時白閃；抒情粉紫慢慢呼吸
+    tint.set(edm && flash > 0 ? '#ffffff' : main);
+    tintAmt = lit * (edm ? (flash > 0 ? 1 : 0.25 + 0.35 * pulse) : 0.3 + 0.15 * pulse); // 夜店：底光很暗、只淡淡染色，靠雷射與光點撐場
+    // 屋內自發光的白牆跟著變暗（全場光線由場景照 light() 調）
     const keep = 1 - darkness() * 0.85;
+    cove.color.set('#ffe8b8').multiplyScalar(1 - (disco === 'off' ? 0 : rolled) * 0.92); // 天花板燈條、圓環吊燈也關暗（夜店不開照明）
     for (const m of mats.values()) {
       let base = baseEmissive.get(m);
       if (!base) baseEmissive.set(m, (base = m.emissive.clone()));
       m.emissive.copy(base).multiplyScalar(keep);
     }
-    const edm = disco === 'edm';
-    const lit = disco === 'off' ? 0 : Math.max(0, rolled - 0.3) / 0.7; // 窗簾放到一半才開始亮
-    // EDM：快轉、彩虹色、跟 128 BPM 的拍子閃；抒情：慢轉、暖粉紫、慢慢呼吸
-    spin += dt * (edm ? 1.7 : 0.25);
-    ball.rotation.y = spin;
-    // 有分享分頁音訊就跟著真的節拍：EDM 打拍子閃、抒情照音量呼吸；沒有就照固定節奏
-    const heard = beatOf && lit > 0 ? beatOf() : null;
-    const beat = heard ? 0 : (now * 128) / 60;
-    const pulse = heard
-      ? edm ? 0.25 + 0.75 * heard.pulse : 0.35 + 0.65 * Math.min(1, heard.energy * 2.5)
-      : edm ? 0.35 + 0.65 * (1 - (beat % 1)) ** 2 : 0.6 + 0.4 * Math.sin(now * 0.8);
-    if (heard && edm && heard.pulse > 0.9) spin += 0.35; // 打到拍子彩球多轉一下，光點跟著跳
-    ballMat.emissive.setHSL(edm ? (now * 0.3) % 1 : 0.88, edm ? 1 : 0.5, 0.25 * lit * pulse);
-    dots.visible = lit > 0;
+    dots.visible = lasers.visible = lit > 0;
     if (!dots.visible) return;
     for (let i = 0; i < DOTS; i++) {
-      dir.copy(dirs[i]!).applyAxisAngle(Y_AXIS, spin);
-      // 射線碰盒子哪一面（從盒子裡往外，取最近的出口）
-      let t = Infinity;
-      let face = -1;
-      const axes = [
-        [dir.x, BALL.x, ROOM.x0, ROOM.x1, 0],
-        [dir.y, BALL.y, ROOM.y0, ROOM.y1, 1],
-        [dir.z, BALL.z, ROOM.z0, ROOM.z1, 2]
-      ] as const;
-      for (const [d, o, lo, hi, k] of axes) {
-        if (Math.abs(d) < 1e-6) continue;
-        const tt = ((d > 0 ? hi : lo) - o) / d;
-        if (tt < t) { t = tt; face = k * 2 + (d > 0 ? 1 : 0); }
-      }
-      // 往西、往北是開放的（夾層欄杆外），那邊不投光點
-      const open = face === 0 || face === 4;
+      dir.copy(dirs[i]!).applyAxisAngle(X_AXIS, wobble).applyAxisAngle(Y_AXIS, spin);
+      const { t, face } = hitRoom(dir);
+      const open = face === 0 || face === 4; // 往西、往北是開放的（夾層欄杆外），那邊不投光點
       tmp.position.copy(BALL).addScaledVector(dir, t - 0.004);
       tmp.rotation.set(face === 2 || face === 3 ? -Math.PI / 2 : 0, face === 0 || face === 1 ? Math.PI / 2 : 0, 0);
-      tmp.scale.setScalar(open ? 0 : 0.7 + t * 0.18);
+      tmp.scale.setScalar(open ? 0 : (0.7 + t * 0.2) * (edm ? 0.8 + 0.5 * pulse : 1));
       tmp.updateMatrix();
       dots.setMatrixAt(i, tmp.matrix);
-      const flick = !edm ? 1 : heard ? ((i + Math.floor(spin * 4)) % 3 === 0 ? 1 : 0.35) : (i + Math.floor(beat * 2)) % 3 === 0 ? 1 : 0.35;
-      if (edm) col.setHSL((i / DOTS + now * 0.25) % 1, 1, 0.55);
-      else col.set(['#ffb4c8', '#ffd9a8', '#c8b4ff'][i % 3]!);
-      dots.setColorAt(i, col.multiplyScalar(lit * pulse * flick));
+      // EDM：每拍換一組顏色、三分之一的點輪流全亮全滅（頻閃）；抒情：暖色慢慢閃爍
+      const on = edm ? ((i + beatNo) % 3 === 0 ? 1.8 : (i + beatNo) % 3 === 1 ? 0.9 : 0.05) : 0.7 + 0.5 * Math.sin(now * 2.2 + i);
+      col.set(edm ? scheme[(i + beatNo) % scheme.length]! : scheme[i % scheme.length]!);
+      dots.setColorAt(i, col.multiplyScalar(lit * pulse * on));
     }
-    dots.instanceMatrix.needsUpdate = true;
-    if (dots.instanceColor) dots.instanceColor.needsUpdate = true;
+    // 雷射：EDM 十二道扇形掃射、每拍換色；抒情只開四道慢慢晃
+    const beams = edm ? LASERS : 4;
+    for (let i = 0; i < LASERS; i++) {
+      const a = (i / beams) * Math.PI * 2 + (edm ? now * 1.9 : now * 0.3);
+      const down = edm ? 0.25 + 0.35 * Math.sin(now * 2.3 + i) : 0.45 + 0.1 * Math.sin(now * 0.5 + i);
+      dir.set(Math.cos(a), -down, Math.sin(a)).normalize();
+      const { t } = hitRoom(dir);
+      tmp.position.copy(BALL);
+      tmp.lookAt(BALL.x + dir.x, BALL.y + dir.y, BALL.z + dir.z);
+      tmp.scale.set(1, 1, i < beams ? t : 0);
+      tmp.updateMatrix();
+      lasers.setMatrixAt(i, tmp.matrix);
+      col.set(edm ? scheme[(i + beatNo * 2) % scheme.length]! : scheme[i % scheme.length]!);
+      lasers.setColorAt(i, col.multiplyScalar(lit * (edm ? 0.6 + 0.8 * pulse : 0.5 * pulse)));
+    }
+    for (const m of [dots, lasers]) {
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
   };
-  const darkness = () => (inside ? rolled * (disco === 'edm' ? 0.9 : 0.8) : 0);
+  // 打拍白閃時一下子亮回來
+  const darkness = () => (inside ? rolled * (disco === 'edm' ? 0.96 : 0.88) * (1 - flash * 0.8) : 0);
   // 電視主牆：白色大理石紋（參考照片），夾在兩扇落地窗中間、從地板到天花板
   {
     const tex = marbleTexture();
@@ -2441,6 +2482,7 @@ export function makeHomeView(home: Home): HomeView {
       discoKnob.material = mat(mode === 'off' ? '#71717a' : mode === 'edm' ? '#22d3ee' : '#f9a8d4');
     },
     darkness,
+    tint: () => (inside && tintAmt > 0 ? { color: tint, amount: tintAmt } : null),
     setBeat(read: (() => BeatLevel) | null) {
       beatOf = read;
     },
