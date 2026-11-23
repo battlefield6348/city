@@ -3,6 +3,7 @@
 // 座標全用賣場局部座標（u 左右、s 從正門往深處，同 costcoLocal），場景負責換成世界座標。
 // 同步：車流主機跑 stepRush、廣播 packRush；其他人 applyRush 照抄，玩家的動作（用道具、搶、推人）送事件給主機。
 import { costcoLocal, type Costco } from './costco';
+import { seeded } from './rites';
 import { moveWithin, type Box, type Point } from './walk';
 
 export const RUSH_EVERY = 600; // 每 10 分鐘一場（照電腦時間，大家算出來一樣，不用同步）
@@ -131,17 +132,6 @@ export function rushWorld(c: Costco, u: number, s: number): Point {
   return { x: c.door.x + c.right.x * u + c.out.x * s, z: c.door.z + c.right.z * u + c.out.z * s };
 }
 
-export function mulberry(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 /** 現在是哪一場、開跑後幾秒（負的是還在集合）。offset 讓開發時可以把場次往前挪。 */
 export function rushClock(now: number, offset = 0): { id: number; t: number } {
   const k = now - offset;
@@ -160,7 +150,7 @@ export function rushPhase(t: number, wonAt: number | null): RushPhase {
 
 /** 一場的起始狀態：只看場次編號，大家建出來一樣（集合時不用同步）。 */
 export function createRush(id: number): RushState {
-  const rand = mulberry(id);
+  const rand = seeded(id);
   const npcs: Runner[] = [];
   const cols = 44;
   const gap = (PEN.u1 - PEN.u0) / (cols - 1);
@@ -189,8 +179,8 @@ export function sweeperAngle(t: number) {
 }
 
 /** 站在 (u, s)、離地 lift 的人有沒有被擺錘或掃桿打到；打到回把人打飛的速度。 */
-export function obstacleHit(t: number, u: number, s: number, lift = 0): { vu: number; vs: number } | null {
-  for (const p of pendulumAt(t)) {
+export function obstacleHit(t: number, u: number, s: number, lift = 0, pend = pendulumAt(t)): { vu: number; vs: number } | null {
+  for (const p of pend) {
     if (Math.abs(p.s - s) > PENDULUM_R + RUNNER_R || p.y - PENDULUM_R > 0.45 + lift) continue;
     const du = u - p.u;
     if (Math.abs(du) > PENDULUM_R + RUNNER_R) continue;
@@ -222,7 +212,7 @@ function knockPlayer(st: RushState, to: number, vu: number, vs: number, down: nu
   st.knocks.push({ n: ++st.knockSeq, to, vu, vs, t: down, at });
 }
 
-/** 用道具（主機算）：owner 是 NPC 的 -(編號+1) 或玩家連線編號，(du, ds) 是面向。熱狗只回 true（加速由用的人自己算）。 */
+/** 用道具（主機算）：owner 是 NPC 的 -(編號+1) 或玩家連線編號，(du, ds) 是面向。玩家的熱狗加速由用的人自己算。 */
 export function useItem(st: RushState, owner: number, kind: ItemKind, u: number, s: number, du: number, ds: number) {
   const len = Math.hypot(du, ds) || 1;
   const fu = du / len;
@@ -265,6 +255,7 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
     return;
   }
   const rand = st.rand;
+  const pend = pendulumAt(t);
   // 格子：找附近的人
   const cell = 0.5;
   const grid = new Map<number, number[]>();
@@ -316,7 +307,7 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
       if (n.timer <= 0) n.st = 0;
     }
     // 擺錘、掃桿
-    const hit = obstacleHit(t, n.u, n.s, 0);
+    const hit = obstacleHit(t, n.u, n.s, 0, pend);
     if (hit) {
       knockNpc(n, hit.vu, hit.vs, 1.6);
       return;
@@ -342,9 +333,7 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
     // 跟旁邊的人分開
     let pu = 0;
     let ps = 0;
-    near(n.u, n.s, SEPARATE, (j) => {
-      if (j === i) return;
-      const m = st.npcs[j]!;
+    const apart = (m: { u: number; s: number }) => {
       const ou = n.u - m.u;
       const os = n.s - m.s;
       const d = Math.hypot(ou, os);
@@ -352,16 +341,11 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
         pu += (ou / d) * (SEPARATE - d);
         ps += (os / d) * (SEPARATE - d);
       }
+    };
+    near(n.u, n.s, SEPARATE, (j) => {
+      if (j !== i) apart(st.npcs[j]!);
     });
-    for (const p of players) {
-      const ou = n.u - p.u;
-      const os = n.s - p.s;
-      const d = Math.hypot(ou, os);
-      if (d > 0 && d < SEPARATE) {
-        pu += (ou / d) * (SEPARATE - d);
-        ps += (os / d) * (SEPARATE - d);
-      }
-    }
+    for (const p of players) apart(p);
     if (n.side) {
       du = Math.sign(n.side) * 0.9;
       ds = 0.45;
@@ -404,17 +388,12 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
           const m = st.npcs[j]!;
           if (m.st !== 1 && (m.u - n.u) * fu + (m.s - n.s) * fs > 0) best = j;
         });
-        if (best >= 0) {
-          knockNpc(st.npcs[best]!, fu * 1.2, fs * 1.2, 1);
+        const p = best >= 0 ? null : players.find((q) => !q.down && Math.hypot(q.u - n.u, q.s - n.s) < 0.34 && (q.u - n.u) * fu + (q.s - n.s) * fs > 0);
+        if (best >= 0) knockNpc(st.npcs[best]!, fu * 1.2, fs * 1.2, 1);
+        else if (p) knockPlayer(st, p.id, fu * 1.2, fs * 1.2, 1, t);
+        if (best >= 0 || p) {
           n.st = 2;
           n.timer = 0.35;
-        } else {
-          const p = players.find((q) => !q.down && Math.hypot(q.u - n.u, q.s - n.s) < 0.34 && (q.u - n.u) * fu + (q.s - n.s) * fs > 0);
-          if (p) {
-            knockPlayer(st, p.id, fu * 1.2, fs * 1.2, 1, t);
-            n.st = 2;
-            n.timer = 0.35;
-          }
         }
       }
     }
@@ -522,8 +501,8 @@ export function packRush(st: RushState): RushWire {
   return w;
 }
 
-const MAX_SHOTS = 40;
-const MAX_OILS = 40;
+export const MAX_SHOTS = 40;
+export const MAX_OILS = 40;
 const MAX_KNOCKS = 40;
 const ints = (a: unknown, step: number, max: number, lim = 10000): number[] | null => {
   if (!Array.isArray(a) || a.length % step !== 0 || a.length > step * max) return null;
@@ -555,6 +534,8 @@ export function parseRush(data: unknown): RushWire | null {
 }
 
 /** 不是主機：照主機的整份換掉（NPC 位置直接改，畫的時候場景自己平滑）。回傳沒做過、打給 me 的撞倒。 */
+const clampKnock = (v: number) => Math.max(-5, Math.min(5, v)); // 主機送來的不可信：太快會一格滑穿牆
+
 export function applyRush(st: RushState, w: RushWire, me: number, seen: number): Knock[] {
   for (let j = 0; j < st.npcs.length; j++) {
     const r = st.npcs[j]!;
@@ -563,8 +544,10 @@ export function applyRush(st: RushState, w: RushWire, me: number, seen: number):
     r.h = (w.n[j * 4 + 2]! / HEAD_STEPS) * Math.PI * 2;
     const s = w.n[j * 4 + 3]!;
     r.st = s === 1 ? 1 : s === 2 ? 2 : 0;
+    if (r.st !== 0 && r.timer <= 0) r.timer = 1; // 換成自己當主機時倒地的人不會立刻站起來
   }
   st.spots = w.it.map((v) => (v < 0 ? null : ITEM_KINDS[v]!));
+  st.spots.forEach((k, j) => (st.spotWait[j] = k ? 0 : Math.max(st.spotWait[j]!, ITEM_RESPAWN / 2))); // 接手時空的點不會全部同時補
   st.holders = new Map();
   for (let j = 0; j < w.h.length; j += 2) st.holders.set(w.h[j]!, ITEM_KINDS[w.h[j + 1]!]!);
   st.shots = [];
@@ -579,7 +562,7 @@ export function applyRush(st: RushState, w: RushWire, me: number, seen: number):
   for (let j = 0; j < w.k.length; j += 5) {
     const n = w.k[j]!;
     st.knockSeq = Math.max(st.knockSeq, n);
-    if (w.k[j + 1] === me && n > seen) out.push({ n, to: me, vu: w.k[j + 2]! / 10, vs: w.k[j + 3]! / 10, t: Math.min(3, w.k[j + 4]! / 10), at: 0 });
+    if (w.k[j + 1] === me && n > seen) out.push({ n, to: me, vu: clampKnock(w.k[j + 2]! / 10), vs: clampKnock(w.k[j + 3]! / 10), t: Math.min(3, w.k[j + 4]! / 10), at: 0 });
   }
   return out;
 }

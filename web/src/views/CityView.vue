@@ -965,6 +965,12 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   if (kill) return addKill(kill, people.nameOf(e.user), false);
   const ping = parsePing(e.data);
   if (ping) return showPing(e.from, people.nameOf(e.user), ping);
+  // PS5 搶購賽主機的整份（S180）：另外一則，不是狀態
+  if (e.data && typeof e.data === 'object' && 'rush' in e.data) {
+    const th = trafficHost();
+    if (!th.me && e.from === th.host) scene.value?.applyRush((e.data as { rush: unknown }).rush);
+    return;
+  }
   const chat = parseChat(e.data);
   if (chat) {
     addChat(people.nameOf(e.user), chat);
@@ -1010,7 +1016,6 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
     if (cd) candles.value = cd;
     // 直升機（S35）：主機帶 hl（場景裡驗）
     scene.value.applyHeli((e.data as { hl?: unknown }).hl);
-    scene.value.applyRush((e.data as { ru?: unknown }).ru);
   }
   if (me) scene.value?.applyRushEvents(e.from, (e.data as { rv?: unknown }).rv); // 別人用道具、搶 PS5（主機算）
   scene.value?.applyGossipCrowd((e.data as { gc?: unknown }).gc);
@@ -1059,6 +1064,7 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   }
 });
 let lastSent = '';
+let rushTick = false;
 let inGuild = false; // 已經告訴大家自己進公會了（送過 off）
 let sentAt = 0;
 let budgetAt = 0;
@@ -1110,7 +1116,6 @@ const presence = !PLAY ? undefined : setInterval(() => {
     ab?: [number, number, number][]; // 防空砲空爆（2026-11-17）
     cl?: string[];
     sh?: ShotWire[];
-    ru?: unknown; // PS5 搶購賽主機的整份（S180）
     rv?: unknown; // 自己的搶購賽事件（用道具、搶、推人）
     hl?: [number, number, number, number, 0 | 1];
     sn?: ReturnType<typeof sc.snackState>;
@@ -1181,8 +1186,12 @@ const presence = !PLAY ? undefined : setInterval(() => {
     // 直升機（S35）：同時只有一台，主機帶它停在哪、是不是殘骸，晚進城的人才對得上
     const hl = sc.heliSync();
     if (hl) state.hl = hl;
-    const ru = sc.rushSnapshot(); // PS5 搶購賽（S180）：比賽中主機帶整份
-    if (ru) state.ru = ru;
+  }
+  // PS5 搶購賽（S180）：主機另外一則、每 0.2 秒送整份（約 4 KB；跟車流擠同一則可能超過後端 32 KB 上限）
+  rushTick = !rushTick;
+  if (host && online.size && rushTick) {
+    const rush = sc.rushSnapshot();
+    if (rush) sendCity({ rush });
   }
   // 有打中人時一定送（兩拳的內容可能一模一樣，照「沒變就不送」會晚一秒才到）
   if (!traffic && !state.hit && !state.ph && !state.bm && !state.cl && !state.sh && !state.rv && state.lp === undefined && state.cp === undefined && json === lastSent && now - sentAt < IDLE_EVERY * 1000) return;

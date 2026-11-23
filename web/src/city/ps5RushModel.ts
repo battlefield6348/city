@@ -5,12 +5,10 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Costco } from './costco';
 import { makeLootBox } from './costcoModel';
-import { GOAL, ITEM_KINDS, ITEM_SPOTS, LANE_HW, PENDULUM_LEN, PENDULUM_R, PENDULUM_TOP, PENDULUMS, pendulumAt, START_S, SWEEPER, sweeperAngle, type ItemKind, type RushPhase, type RushState } from './ps5Rush';
+import { GOAL, ITEM_KINDS, ITEM_SPOTS, LANE_HW, MAX_OILS, MAX_SHOTS, PENDULUM_LEN, PENDULUM_R, PENDULUM_TOP, PENDULUMS, pendulumAt, START_S, SWEEPER, sweeperAngle, type ItemKind, type RushPhase, type RushState } from './ps5Rush';
 
 const SHIRTS = ['#e11d48', '#2563eb', '#16a34a', '#f59e0b', '#7c3aed', '#0891b2', '#f97316', '#475569', '#db2777', '#65a30d'];
 const SKIN = '#f1c6a0';
-const MAX_SHOTS = 40;
-const MAX_OILS = 40;
 
 const lambert = (color: string) => new THREE.MeshLambertMaterial({ color });
 function box(w: number, h: number, d: number, x: number, y: number, z: number) {
@@ -172,7 +170,7 @@ export class RushView {
     this.root.add(this.tape);
   }
 
-  /** 每格：照狀態擺。lift 讓非主機的人位置平滑跟上。 */
+  /** 每格：照狀態擺；NPC 畫出來的位置平滑跟上（非主機每 0.1 秒才收到一包）。 */
   update(st: RushState, phase: RushPhase, t: number, dt: number, wall: number) {
     this.root.visible = phase !== 'idle';
     if (!this.root.visible) return;

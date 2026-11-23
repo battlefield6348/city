@@ -177,4 +177,4 @@ CityView 接場景 `notebook` 事件開 `CityNotebook`（`notebookOpen` 併進 `
 
 ## S180 PS5 開賣搶購賽
 
-CityView 接場景 `rush` 事件（`rushHud`）掛 `CityRush`（走路、沒死時）；主機的狀態跟車流一起帶 `ru`（`scene.rushSnapshot()`），不是主機收到主機的交給 `scene.applyRush`；自己的事件 `scene.takeRushEvents()` 放 `rv`（有就一定送），主機收到交給 `scene.applyRushEvents`。開發時網址 `?rush=秒` 呼叫 `scene.setRushTest`。
+CityView 接場景 `rush` 事件（`rushHud`）掛 `CityRush`（走路、沒死時）；主機每 0.2 秒另外送一則 `{ rush: scene.rushSnapshot() }`（不跟狀態合併，避免超過 32 KB），收到時在 `parseChat`／`parsePeer` 前攔下、是主機送的才交給 `scene.applyRush`；自己的事件 `scene.takeRushEvents()` 放 `rv`（有就一定送），主機收到交給 `scene.applyRushEvents`。開發時網址 `?rush=秒` 呼叫 `scene.setRushTest`。

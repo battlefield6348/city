@@ -83,7 +83,7 @@ import {
   costcoLocal,
   type Costco
 } from './costco';
-import { applyRush, createRush, GOAL, GRAB_R, ITEM_LABELS, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, PEN, playerGrab, playerShove, playerUse, rankOf, RUSH_EVERY, RUSH_MAX, rushBoxes, rushClock, rushPhase, rushWorld, BOOST, START_S, LANE_HW, stepRush, type RushEvent, type RushPhase, type RushState } from './ps5Rush';
+import { applyRush, createRush, GOAL, GRAB_R, ITEM_LABELS, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, PEN, playerGrab, playerShove, playerUse, rankOf, RUSH_EVERY, RUSH_MAX, rushBoxes, rushClock, rushPhase, rushWorld, BOOST, START_S, LANE_HW, stepRush, type RushEvent, type RushPlayer, type RushPhase, type RushState } from './ps5Rush';
 import { RushView } from './ps5RushModel';
 import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type HomeView, type HomeUseState } from './costcoModel';
 import { markShrine, shrineMeshes } from './pixel/ShrinePixel';
@@ -2160,6 +2160,8 @@ export class CityScene {
   private rushLastT = -Infinity;
   private rushSimT = 0; // 主機模擬到比賽時間幾秒
   private rushFinal: { rank: number; total: number } | null = null;
+  private rushWasHost = false;
+  private rushLive = false; // 主機：賣場裡有人在比
   private rushHudKey = '';
   // 武器店（S35）：櫃台前的位置（按 E 的範圍從這裡算）、擋人的方框；每個人照佈局算出來一樣
   private highway: Highway | null = null; // 環城高架（S35）；城市太小時沒有
@@ -10235,7 +10237,7 @@ export class CityScene {
   /** 開發用（?rush=秒）：下一場在幾秒後開跑。 */
   setRushTest(seconds: number) {
     const now = Date.now() / 1000;
-    this.rushOffset = (((now + seconds) % RUSH_EVERY) + RUSH_EVERY) % RUSH_EVERY;
+    this.rushOffset = Math.round((((now + seconds) % RUSH_EVERY) + RUSH_EVERY) % RUSH_EVERY); // 整數：場次編號要是整數，parseRush 才收
   }
 
   private rushNow() {
@@ -10270,14 +10272,15 @@ export class CityScene {
     }
     const st = this.rush;
     const phase = rushPhase(t, st.wonAt);
-    if (phase !== 'idle' && !this.rushView) {
+    const near = this.mode === 'walk' && inCostcoBuilding(c, this.eye, -8); // 只有在賣場附近（外擴 8）才畫（全城到處畫 600 個 instance 太浪費）
+    if (phase !== 'idle' && near && !this.rushView) {
       this.rushView = new RushView(c, st.npcs.length);
       this.scene.add(this.rushView.root);
     }
     const inside = this.inRush();
     const me = this.rushMe;
     // 開跑那一刻在賣場裡、卻不在起跑區的人帶回起跑區（不然從側邊走道先跑到前面）
-    if (this.rushLastT < 0 && t >= 0 && inside) {
+    if (this.rushLastT < 0 && t >= 0 && t < 1 && inside) { // t < 1：分頁從背景切回來時不算
       const l = costcoLocal(c, this.eye);
       if (l.s > PEN.s1 || l.u < PEN.u0 || l.u > PEN.u1) {
         const w = rushWorld(c, PEN.u0 + Math.random() * (PEN.u1 - PEN.u0) * 0.4, PEN.s0 + 0.3 + Math.random() * 1.2);
@@ -10287,11 +10290,17 @@ export class CityScene {
       }
     }
     this.rushLastT = t;
+    if (!this.trafficHost) this.rushWasHost = false;
     if (phase === 'run' || phase === 'done') {
       if (this.trafficHost) {
-        const players: { id: number; u: number; s: number; down: boolean }[] = [];
+        const players: RushPlayer[] = [];
         if (inside) players.push({ id: me, ...costcoLocal(c, this.eye), down: !!this.tumble });
-        for (const [cid, p] of this.peers) if (p.state.mode === 'walk' && inCostcoBuilding(c, p.shown)) players.push({ id: cid, ...costcoLocal(c, p.shown), down: p.state.pose === 'fall' || p.state.pose === 'die' });
+        for (const [cid, p] of this.rushPeers(c)) players.push({ id: cid, ...costcoLocal(c, p.shown), down: p.state.pose === 'fall' || p.state.pose === 'die' });
+        if (!this.rushWasHost) st.knockSeq += 1000; // 剛接手主機：序號往前跳，別人才不會把新的撞倒當成看過
+        this.rushWasHost = true;
+        this.rushLive = players.length > 0;
+        // 賣場裡沒人就不跑、不送（比賽只算賣場裡的人；NPC 停在原地等人進來）
+        if (!this.rushLive) this.rushSimT = t;
         // 照真實時間分小步跑（主機卡的時候 dt 被夾在 0.1，NPC 會變慢動作、跟每個人照電腦時間算的擺錘對不上）
         let at = Math.max(this.rushSimT, Math.max(0, t - 0.5));
         while (t - at > 1e-3) {
@@ -10317,9 +10326,9 @@ export class CityScene {
         }
       }
     }
-    this.rushView?.update(st, phase, t, dt, performance.now() / 1000);
+    this.rushView?.update(st, near ? phase : 'idle', t, dt, performance.now() / 1000);
     if (!inside || phase === 'idle') return this.emitRush(null);
-    const others = [...this.peers.values()].filter((p) => p.state.mode === 'walk' && inCostcoBuilding(c, p.shown)).map((p) => costcoLocal(c, p.shown));
+    const others = this.rushPeers(c).filter(([cid]) => cid !== st.winner).map(([, p]) => costcoLocal(c, p.shown)); // 搶到的人另外算第一
     const l = costcoLocal(c, this.eye);
     // 有人搶到後名次停在那一刻（之後走動不再變）
     const r = phase === 'call' ? null : (this.rushFinal ?? rankOf(st, l, others, st.winner === me));
@@ -10335,6 +10344,11 @@ export class CityScene {
       me,
       dist: Math.round(Math.hypot(l.u - GOAL.u, l.s - GOAL.s) * METERS_PER_UNIT)
     });
+  }
+
+  /** 在賣場一樓裡走路的別人（站在屋頂停車場、變身怪獸的不算）。 */
+  private rushPeers(c: Costco) {
+    return [...this.peers].filter(([cid, p]) => cid >= 0 && p.state.mode === 'walk' && !p.kaiju && (p.state.level ?? 0) < COSTCO_WALL_H - 0.8 && inCostcoBuilding(c, p.shown));
   }
 
   private emitRush(info: RushHud | null) {
@@ -10436,7 +10450,7 @@ export class CityScene {
     const st = this.rush;
     if (!st || !this.trafficHost) return null;
     const { t } = this.rushNow();
-    if (t < 0 || rushPhase(t, st.wonAt) === 'idle') return null;
+    if (t < 0 || !this.rushLive || rushPhase(t, st.wonAt) === 'idle') return null;
     return packRush(st);
   }
 
