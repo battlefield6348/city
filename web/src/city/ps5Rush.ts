@@ -10,13 +10,15 @@ export const RUSH_EVERY = 600; // 每 10 分鐘一場（照電腦時間，大家
 export const RUSH_CALL = 60; // 開賣前廣播、集合
 export const RUSH_MAX = 120; // 開跑後最多跑多久，沒人搶到就流標
 export const RUSH_DONE = 12; // 結果停多久
-export const RUSH_NPCS = 300;
+export const RUSH_NPCS = 50; // 使用者 2026-11-23：300 太多，50 個就好
 
 export const START_S = 5; // 起跑線（門內橫向走道後面）
 export const LANE_HW = 7.5; // 中央走道半寬（兩側是第 3、4 縱列貨架）
 export const PEN = { u0: -7.2, u1: 7.2, s0: 0.7, s1: 4.75 }; // 起跑區
 export const GOAL = { u: 0, s: 31.2 }; // PS5 展示台（後牆冷藏長廊前）
 export const GRAB_R = 0.8;
+export const BELL = { u: 4.3, s: 0.8, r: 0.6 }; // 開賣鈴：正門內側右手邊（收銀台前），按了 BELL_DELAY 秒後開搶
+export const BELL_DELAY = 20;
 const BOUNDS: Box = { minX: -LANE_HW, maxX: LANE_HW, minZ: 0.5, maxZ: 32.3 };
 const CHECKOUT = { u0: 3.3, s1: 3.6 }; // 起跑區右後方是收銀台，不放人
 
@@ -152,7 +154,7 @@ export function rushPhase(t: number, wonAt: number | null): RushPhase {
 export function createRush(id: number): RushState {
   const rand = seeded(id);
   const npcs: Runner[] = [];
-  const cols = 44;
+  const cols = 13; // 起跑區一排幾個（50 人約四排）
   const gap = (PEN.u1 - PEN.u0) / (cols - 1);
   for (let row = 0; npcs.length < RUSH_NPCS; row++) {
     for (let c = 0; c < cols && npcs.length < RUSH_NPCS; c++) {

@@ -258,6 +258,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   'home-use': '住家設備 · 按 E 操作',
   'costco-door': '好市多入口 · 按 E 進門或出門',
   'costco-lift': '電梯 · 按 E 搭乘',
+  'rush-bell': '開賣鈴 · 按 E 開搶 PS5',
   'costco-ps5': '🛒 好市多棧板 · 按 E 搶購 PS5 Pro 主機',
   'costco-gta6': '🛒 好市多棧板 · 按 E 搶購《GTA 6》首發遊戲片',
   'costco-snatch': '⚡ 按 E 從搶購民眾手中搶走 PS5 /《GTA 6》！',
@@ -394,6 +395,7 @@ onMounted(async () => {
     car: (h) => (carHint.value = h),
     promptLabel: (label) => (promptLabel.value = label),
     rush: (info) => (rushHud.value = info),
+    rushBell: (at) => { if (!sendCity({ rushStart: at })) message.warning('連線中斷，只有你這邊會開賣'); }, // 開賣鈴（S180）：大家一起改時間
     springBoard: () => { springBoardOpen.value = true; },
     gossip: () => { gossipOpen.value = true; },
     civic: () => { civicOpen.value = true; },
@@ -965,6 +967,12 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   if (kill) return addKill(kill, people.nameOf(e.user), false);
   const ping = parsePing(e.data);
   if (ping) return showPing(e.from, people.nameOf(e.user), ping);
+  // 別人按了開賣鈴（S180）：不可信，只收接下來兩分鐘內的時間
+  if (e.data && typeof e.data === 'object' && 'rushStart' in e.data) {
+    const at = (e.data as { rushStart: unknown }).rushStart;
+    if (typeof at === 'number' && Number.isFinite(at) && Math.abs(at - Date.now() / 1000) < 120) scene.value?.setRushAt(at);
+    return;
+  }
   // PS5 搶購賽主機的整份（S180）：另外一則，不是狀態
   if (e.data && typeof e.data === 'object' && 'rush' in e.data) {
     const th = trafficHost();

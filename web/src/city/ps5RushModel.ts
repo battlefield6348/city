@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { Costco } from './costco';
 import { makeLootBox } from './costcoModel';
-import { GOAL, ITEM_KINDS, ITEM_SPOTS, LANE_HW, MAX_OILS, MAX_SHOTS, PENDULUM_LEN, PENDULUM_R, PENDULUM_TOP, PENDULUMS, pendulumAt, START_S, SWEEPER, sweeperAngle, type ItemKind, type RushPhase, type RushState } from './ps5Rush';
+import { BELL, GOAL, ITEM_KINDS, ITEM_SPOTS, LANE_HW, MAX_OILS, MAX_SHOTS, PENDULUM_LEN, PENDULUM_R, PENDULUM_TOP, PENDULUMS, pendulumAt, START_S, SWEEPER, sweeperAngle, type ItemKind, type RushPhase, type RushState } from './ps5Rush';
 
 const SHIRTS = ['#e11d48', '#2563eb', '#16a34a', '#f59e0b', '#7c3aed', '#0891b2', '#f97316', '#475569', '#db2777', '#65a30d'];
 const CROWD_AVATARS = 8; // 用幾種角色（每種 RUN_FRAMES + 2 組 InstancedMesh，draw call 跟著乘）
@@ -136,6 +136,8 @@ export class RushView {
   private crowd: THREE.InstancedMesh[][] = []; // [角色][姿勢]；方塊人只有一組
   private runDur = 0.6;
   readonly baked: boolean;
+  private race = new THREE.Group();
+  private bellCap = new THREE.Mesh(new THREE.SphereGeometry(0.09, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), lambert('#dc2626'));
   private shown: { u: number; s: number; h: number }[] = [];
   private pendulums: THREE.Group[] = [];
   private sweeper = new THREE.Group();
@@ -155,7 +157,6 @@ export class RushView {
   constructor(c: Costco, count: number, kits: CrowdKit[] | null) {
     this.root.position.set(c.door.x, 0, c.door.z);
     this.root.rotation.y = Math.atan2(c.out.x, c.out.z);
-    this.root.visible = false;
     this.baked = !!kits?.length;
     if (kits?.length) {
       const n = Math.min(CROWD_AVATARS, kits.length);
@@ -248,12 +249,26 @@ export class RushView {
     back.position.copy(sign.position);
     this.root.add(sign, back);
     this.root.add(this.tape);
+    // 比賽的東西都收進 race（沒在比時藏起來），開賣鈴一直在
+    this.race.add(...this.root.children);
+    this.root.add(this.race);
+    const bell = new THREE.Group();
+    bell.position.set(BELL.u, 0, BELL.s);
+    bell.add(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.32, 10).translate(0, 0.16, 0), lambert('#374151')));
+    this.bellCap.position.y = 0.34;
+    bell.add(this.bellCap);
+    const tag = banner('開賣鈴', 0.5, 0.14);
+    tag.position.set(0, 0.5, 0);
+    tag.rotation.y = Math.PI; // 面向正門進來的人
+    bell.add(tag);
+    this.root.add(bell);
   }
 
   /** 每格：照狀態擺；NPC 畫出來的位置平滑跟上（非主機每 0.1 秒才收到一包）。 */
   update(st: RushState, phase: RushPhase, t: number, dt: number, wall: number) {
-    this.root.visible = phase !== 'idle';
-    if (!this.root.visible) return;
+    this.race.visible = phase !== 'idle';
+    (this.bellCap.material as THREE.MeshLambertMaterial).emissive.set(phase === 'idle' ? (Math.sin(wall * 4) > 0 ? '#7f1d1d' : '#000000') : '#000000'); // 沒在比時閃，提示按得了
+    if (!this.race.visible) return;
     this.tape.visible = phase === 'call';
     this.glow.visible = st.winner === null;
     this.ps5Box.visible = st.winner === null; // 搶走了展示台上就空了

@@ -83,7 +83,7 @@ import {
   costcoLocal,
   type Costco
 } from './costco';
-import { applyRush, createRush, GOAL, GRAB_R, ITEM_LABELS, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, PEN, playerGrab, playerShove, playerUse, rankOf, RUSH_EVERY, RUSH_MAX, rushBoxes, rushClock, rushPhase, rushWorld, BOOST, START_S, LANE_HW, stepRush, type RushEvent, type RushPlayer, type RushPhase, type RushState } from './ps5Rush';
+import { BELL, BELL_DELAY, applyRush, createRush, GOAL, GRAB_R, ITEM_LABELS, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, PEN, playerGrab, playerShove, playerUse, rankOf, RUSH_EVERY, RUSH_MAX, rushBoxes, rushClock, rushPhase, rushWorld, BOOST, START_S, LANE_HW, stepRush, type RushEvent, type RushPlayer, type RushPhase, type RushState } from './ps5Rush';
 import { RushView } from './ps5RushModel';
 import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type HomeView, type HomeUseState } from './costcoModel';
 import { markShrine, shrineMeshes } from './pixel/ShrinePixel';
@@ -1452,7 +1452,8 @@ export interface CitySceneEvents {
   notebook?: () => void; // 一樓餐桌的筆記本（S171）
   loot?: (bag: LootBag, owned: OwnedLoot, notice?: string) => void; // 好市多戰利品狀態變更（S160）
   promptLabel?: (label: string | null) => void; // 好市多／住家的動態提示文字變了（坐下、換台時 carHint 不變，畫面原本不會更新）
-  rush?: (info: RushHud | null) => void; // PS5 開賣搶購賽（S180）：只給在賣場裡的人，沒事是 null
+  rush?: (info: RushHud | null) => void;
+  rushBell?: (at: number) => void; // 自己按了開賣鈴：電腦時間 at 開搶，CityView 送給大家 // PS5 開賣搶購賽（S180）：只給在賣場裡的人，沒事是 null
 }
 
 const RUSH_SOLO = 999999; // 還沒連上（自己一個人）時自己在比賽裡的編號：不能是負的（負的是 NPC）
@@ -1471,7 +1472,7 @@ export interface RushHud {
 
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
-export type CarHint = 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-notebook' | 'home-chair' | 'home-use' | 'costco-door' | 'costco-lift' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'chair' | null;
+export type CarHint = 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-notebook' | 'home-chair' | 'home-use' | 'costco-door' | 'costco-lift' | 'rush-bell' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'chair' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall' | 'drown';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -10236,8 +10237,28 @@ export class CityScene {
 
   /** 開發用（?rush=秒）：下一場在幾秒後開跑。 */
   setRushTest(seconds: number) {
-    const now = Date.now() / 1000;
-    this.rushOffset = Math.round((((now + seconds) % RUSH_EVERY) + RUSH_EVERY) % RUSH_EVERY); // 整數：場次編號要是整數，parseRush 才收
+    this.setRushAt(Date.now() / 1000 + seconds);
+  }
+
+  /** 下一場改在電腦時間 at（秒）開跑，之後照樣每 RUSH_EVERY 一場（開賣鈴：按的人送給大家）。 */
+  setRushAt(at: number) {
+    this.rushOffset = Math.round(((at % RUSH_EVERY) + RUSH_EVERY) % RUSH_EVERY); // 整數：場次編號要是整數，parseRush 才收
+  }
+
+  private nearRushBell() {
+    const c = this.rushStore;
+    if (!c || !this.inRush()) return false;
+    const l = costcoLocal(c, this.eye);
+    return Math.hypot(l.u - BELL.u, l.s - BELL.s) < BELL.r;
+  }
+
+  /** 按開賣鈴：沒在比的時候，BELL_DELAY 秒後開搶，發 rushBell 給 CityView 送給大家。 */
+  private ringRushBell(): boolean {
+    if (!this.rush || rushPhase(this.rushNow().t, this.rush.wonAt) !== 'idle') return true;
+    const at = Math.round(Date.now() / 1000 + BELL_DELAY);
+    this.setRushAt(at);
+    this.events.rushBell?.(at);
+    return true;
   }
 
   private rushNow() {
@@ -10277,7 +10298,7 @@ export class CityScene {
       this.rushView.dispose();
       this.rushView = null;
     }
-    if (phase !== 'idle' && near && !this.rushView) {
+    if (near && !this.rushView) {
       this.rushView = new RushView(c, st.npcs.length, this.resKit);
       this.scene.add(this.rushView.root);
     }
@@ -10527,6 +10548,7 @@ export class CityScene {
     const feet = this.feet();
     if (nearHomeDoor(this.home, this.eye, feet)) return 'home-door';
     if (nearCostcoLift(this.suburbs?.costco ?? null, this.eye, feet)) return 'costco-lift';
+    if (this.nearRushBell()) return 'rush-bell';
     if (nearCostcoDoor(this.suburbs?.costco ?? null, this.eye)) return 'costco-door';
     if (nearHomeUse(this.home, this.eye, feet)) return 'home-use';
     if (nearHomeBed(this.home, this.eye, feet)) return 'home-bed';
@@ -10552,6 +10574,7 @@ export class CityScene {
     if (lift) return lift === 'down' ? '屋頂電梯 · 按 E 搭進賣場' : '賣場電梯 · 按 E 搭回屋頂';
     const costcoSide = nearCostcoDoor(this.suburbs?.costco ?? null, this.eye);
     if (costcoSide) return costcoSide === 'out' ? '好市多入口 · 按 E 進門' : '好市多入口 · 按 E 出門';
+    if (this.nearRushBell()) return this.rush && rushPhase(this.rushNow().t, this.rush.wonAt) !== 'idle' ? '開賣鈴 · 搶購進行中' : `開賣鈴 · 按 E ${BELL_DELAY} 秒後開搶 PS5`;
     const homeUse = nearHomeUse(this.home, this.eye, feet);
     if (homeUse) return this.homeUseLabel(homeUse);
     if (nearHomeBed(this.home, this.eye, feet)) {
@@ -10786,6 +10809,7 @@ export class CityScene {
     if (lift) return this.rideCostcoLift(lift === 'down' ? 'down' : 'up');
     const costcoSide = nearCostcoDoor(this.suburbs?.costco ?? null, this.eye);
     if (costcoSide) return this.passDoor('costco', costcoSide === 'out' ? 'in' : 'out');
+    if (this.nearRushBell()) return this.ringRushBell();
     const homeUse = nearHomeUse(this.home, this.eye, feet);
     if (homeUse) return this.interactHomeUse(homeUse);
     if (nearHomeBed(this.home, this.eye, feet)) return this.lieOnBed();
