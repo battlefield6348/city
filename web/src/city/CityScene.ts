@@ -10345,7 +10345,7 @@ export class CityScene {
         const l = costcoLocal(c, this.eye);
         if (!this.tumble) {
           const hit = obstacleHit(t, l.u, l.s);
-          if (hit) this.rushKnock(hit.vu, hit.vs, 1.6);
+          if (hit) this.rushKnock(hit.vu, hit.vs, -1); // 被擺錘、旋轉桿打到也傳回起點
         }
         if (st.winner === null && Math.hypot(l.u - GOAL.u, l.s - GOAL.s) < GRAB_R && performance.now() - this.rushGrabSent > 500) {
           this.rushGrabSent = performance.now();
@@ -10391,7 +10391,7 @@ export class CityScene {
     if (!c || this.dead !== null) return;
     if (down < 0) { // 被退貨單送回起點
       this.rushToPen();
-      this.flashWarshipHud('🧾 你被退貨單請回起點了！');
+      this.flashWarshipHud('💥 被打中了，傳回起點！');
       return;
     }
     this.tumble = { vx: c.right.x * vu + c.out.x * vs, vz: c.right.z * vu + c.out.z * vs, until: performance.now() / 1000 + down };

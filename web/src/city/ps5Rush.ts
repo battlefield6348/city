@@ -26,7 +26,6 @@ export const RUNNER_R = 0.12;
 const NPC_SPEED = 0.8; // NPC 跑速下限；最快 1.4，比玩家衝刺 1.48 慢一點：閃過障礙、用好道具才搶得到
 const NPC_SPEED_VAR = 0.6;
 const SEPARATE = 0.26; // 兩個人中心至少隔這麼遠
-const DOWN_FRICTION = 3;
 
 // 擺錘（巨型衛生紙捆）：兩排貨架之間的四道空隙，每道左右各一座、相位相反，中間留 3 寬的縫讓人擠
 export const PENDULUM_TOP = 3.1;
@@ -236,8 +235,9 @@ function knockNpc(n: Runner, vu: number, vs: number, t: number) {
   n.vs = vs;
   n.side = 0;
 }
-function knockPlayer(st: RushState, to: number, vu: number, vs: number, down: number, at: number) {
-  st.knocks.push({ n: ++st.knockSeq, to, vu, vs, t: down, at });
+// 2026-11-23 使用者：被擊倒、被道具打中、被擺錘甩到的人全部傳回起點——撞倒一律是 t −1（送回起點），參數留著給畫面方向用
+function knockPlayer(st: RushState, to: number, vu: number, vs: number, _down: number, at: number) {
+  st.knocks.push({ n: ++st.knockSeq, to, vu, vs, t: -1, at });
 }
 
 /** 用道具（主機算）：owner 是 NPC 的 -(編號+1) 或玩家連線編號，(du, ds) 是面向。玩家的熱狗加速由用的人自己算。 */
@@ -280,7 +280,6 @@ export function playerShove(st: RushState, npc: number, du: number, ds: number) 
 export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], players: RushPlayer[]) {
   st.knocks = st.knocks.filter((k) => t - k.at < 1.5);
   if (t < 0 || st.winner !== null || t >= RUSH_MAX) {
-    for (const n of st.npcs) if (n.st !== 0 && t >= 0) slideDown(n, dt, boxes);
     return;
   }
   const rand = st.rand;
@@ -326,9 +325,8 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
 
   st.npcs.forEach((n, i) => {
     if (n.st === 1) {
-      slideDown(n, dt, boxes);
-      n.timer -= dt;
-      if (n.timer <= 0) n.st = 0;
+      // 被打倒（這一步或上一步、玩家推的）：傳回起跑區
+      Object.assign(n, penSpot(rand), { st: 0, vu: 0, vs: 0, chase: NaN, side: 0, stuck: 0, timer: 0 });
       return;
     }
     if (n.st === 2) {
@@ -564,16 +562,6 @@ function chaseTarget(st: RushState, n: Runner, players: RushPlayer[]): { u: numb
   return at;
 }
 
-function slideDown(n: Runner, dt: number, boxes: Box[]) {
-  const sp = Math.hypot(n.vu, n.vs);
-  if (sp < 0.01) return;
-  const k = Math.max(0, sp - DOWN_FRICTION * dt) / sp;
-  const got = moveWithin({ x: n.u, z: n.s }, n.vu * dt, n.vs * dt, boxes, BOUNDS);
-  n.u = got.x;
-  n.s = got.z;
-  n.vu *= k;
-  n.vs *= k;
-}
 
 /** 名次：照離 PS5 多遠排（搶到的人第一）。me 是自己的位置。 */
 export function rankOf(st: RushState, me: { u: number; s: number }, others: { u: number; s: number }[], meWon: boolean): { rank: number; total: number } {

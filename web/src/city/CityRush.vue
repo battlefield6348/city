@@ -24,7 +24,7 @@ const mmss = (n: number) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, 
       <div class="rush-title">🏃 搶購中 · 第 {{ info.rank }} / {{ info.total }} 名 · 離 PS5 {{ info.dist }} 公尺</div>
       <div class="rush-sub">
         <span v-if="info.item" class="rush-item">手上：{{ info.item }}（左鍵用）</span>
-        <span v-else>撿地上發光的道具 · 出拳推開擋路的人</span>
+        <span v-else>撿地上發光的道具 · 打中的人會被傳回起點</span>
         · 剩 {{ mmss(info.left) }}
       </div>
     </template>
