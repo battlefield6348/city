@@ -100,6 +100,18 @@ describe('ps5Rush', () => {
     expect(applyRush(createRush(5), w, 2, 0).some((k) => k.t < 0)).toBe(true);
   });
 
+  it('店長廣播把第一名（離 PS5 最近、不是自己）送回起跑區', () => {
+    const st = createRush(6);
+    st.npcs.forEach((n, i) => Object.assign(n, { u: -6 + (i % 10) * 0.1, s: 2 }));
+    Object.assign(st.npcs[3]!, { u: 0, s: 29 }); // 第一名
+    Object.assign(st.npcs[4]!, { u: 0, s: 20 }); // 用的人前面最近的（退貨單會打他，店長廣播不會）
+    st.holders.set(1, 'call');
+    playerUse(st, 1, 0, 18, 0, 1);
+    stepRush(st, 10, 0.05, boxes, [{ id: 1, u: 0, s: 18, down: false }]);
+    expect(st.npcs[3]!.s).toBeLessThan(PEN.s1);
+    expect(st.npcs[4]!.s).toBeGreaterThan(19);
+  });
+
   it('線上格式打包拆開後一樣，壞資料整包不收', () => {
     const st = createRush(11);
     for (let i = 0; i < 30; i++) stepRush(st, i * 0.1, 0.1, boxes, []);
