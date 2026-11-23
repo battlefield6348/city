@@ -78,8 +78,13 @@ import {
   type HomeUseId,
   type LootBag,
   type OwnedLoot,
-  HOME_H
+  HOME_H,
+  inCostcoBuilding,
+  costcoLocal,
+  type Costco
 } from './costco';
+import { applyRush, createRush, GOAL, GRAB_R, ITEM_LABELS, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, PEN, playerGrab, playerShove, playerUse, rankOf, RUSH_EVERY, RUSH_MAX, rushBoxes, rushClock, rushPhase, rushWorld, BOOST, START_S, LANE_HW, stepRush, type RushEvent, type RushPhase, type RushState } from './ps5Rush';
+import { RushView } from './ps5RushModel';
 import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type HomeView, type HomeUseState } from './costcoModel';
 import { markShrine, shrineMeshes } from './pixel/ShrinePixel';
 import { airportMeshes, markAirport } from './pixel/airportPixel';
@@ -1447,6 +1452,21 @@ export interface CitySceneEvents {
   notebook?: () => void; // 一樓餐桌的筆記本（S171）
   loot?: (bag: LootBag, owned: OwnedLoot, notice?: string) => void; // 好市多戰利品狀態變更（S160）
   promptLabel?: (label: string | null) => void; // 好市多／住家的動態提示文字變了（坐下、換台時 carHint 不變，畫面原本不會更新）
+  rush?: (info: RushHud | null) => void; // PS5 開賣搶購賽（S180）：只給在賣場裡的人，沒事是 null
+}
+
+const RUSH_SOLO = 999999; // 還沒連上（自己一個人）時自己在比賽裡的編號：不能是負的（負的是 NPC）
+
+/** PS5 搶購賽的畫面資訊（S180）：winner 是連線編號、NPC 是負的，me 是自己的編號。 */
+export interface RushHud {
+  phase: RushPhase;
+  left: number; // 集合：還有幾秒開跑；比賽中：還剩幾秒流標
+  item: string | null;
+  rank: number | null;
+  total: number;
+  winner: number | null;
+  me: number;
+  dist: number;
 }
 
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
@@ -2127,6 +2147,20 @@ export class CityScene {
   private hits: Hit[] = [];
   private reapers: { g: THREE.Group; at: number }[] = []; // 死亡筆記的死神（S171）
   private connId: number | null = null;
+  // PS5 開賣搶購賽（S180，見 ps5Rush.ts）
+  private rush: RushState | null = null;
+  private rushView: RushView | null = null;
+  private rushStore: Costco | null = null; // 這份 view／方框是照哪個賣場建的（郊區重建會換）
+  private rushLocalBoxes: Box[] = [];
+  private rushOffset = 0; // 開發時把場次往前挪（?rush=秒）
+  private rushEvents: RushEvent[] = [];
+  private rushKnockSeen = 0;
+  private rushBoostUntil = 0;
+  private rushGrabSent = 0;
+  private rushLastT = -Infinity;
+  private rushSimT = 0; // 主機模擬到比賽時間幾秒
+  private rushFinal: { rank: number; total: number } | null = null;
+  private rushHudKey = '';
   // 武器店（S35）：櫃台前的位置（按 E 的範圍從這裡算）、擋人的方框；每個人照佈局算出來一樣
   private highway: Highway | null = null; // 環城高架（S35）；城市太小時沒有
   // 車行地下道（S35）：路口與方向、開車時上層／下層要多擋的牆
@@ -8709,6 +8743,7 @@ export class CityScene {
   // 左鍵：拿拳頭出拳、拿槍開槍
   private attack() {
     if (this.lying()) return; // 躺椅上（S132）不出手；照樣打得到你，起身才能還手
+    if (this.rushAttack()) return; // PS5 搶購賽（S180）：手上有道具就用道具
     if (this.inCar) {
       if (isGun(this.weapon)) this.shoot(this.weapon); // 車上只能開槍，拳頭小刀不理
       return;
@@ -10190,6 +10225,244 @@ export class CityScene {
       }
     }
     this.updatePlayerLootMesh();
+  }
+
+  // ---- PS5 開賣搶購賽（S180，規則見 ps5Rush.ts）：車流主機跑 NPC 與道具，自己的身體自己算（擺錘、掃桿、搶 PS5），撞倒照主機排的 knocks ----
+  private get rushMe() {
+    return this.connId ?? RUSH_SOLO;
+  }
+
+  /** 開發用（?rush=秒）：下一場在幾秒後開跑。 */
+  setRushTest(seconds: number) {
+    const now = Date.now() / 1000;
+    this.rushOffset = (((now + seconds) % RUSH_EVERY) + RUSH_EVERY) % RUSH_EVERY;
+  }
+
+  private rushNow() {
+    return rushClock(Date.now() / 1000, this.rushOffset);
+  }
+
+  /** 自己在賣場一樓裡走路（比賽只算賣場裡的人）。 */
+  private inRush(): boolean {
+    const c = this.rushStore;
+    return !!c && this.mode === 'walk' && !this.driving && !this.inVehicle && this.dead === null && !this.tower && inCostcoBuilding(c, this.eye) && this.feet() < COSTCO_WALL_H - 0.8;
+  }
+
+  private updateRush(dt: number) {
+    const c = PLAY ? (this.suburbs?.costco ?? null) : null;
+    if (c !== this.rushStore) {
+      this.rushView?.dispose();
+      this.rushView = null;
+      this.rushStore = c;
+      this.rushLocalBoxes = c ? rushBoxes(c) : [];
+    }
+    if (!c) {
+      this.rush = null;
+      return this.emitRush(null);
+    }
+    const { id, t } = this.rushNow();
+    if (this.rush?.id !== id) {
+      this.rush = createRush(id);
+      this.rushKnockSeen = 0;
+      this.rushLastT = t;
+      this.rushSimT = 0;
+      this.rushFinal = null;
+    }
+    const st = this.rush;
+    const phase = rushPhase(t, st.wonAt);
+    if (phase !== 'idle' && !this.rushView) {
+      this.rushView = new RushView(c, st.npcs.length);
+      this.scene.add(this.rushView.root);
+    }
+    const inside = this.inRush();
+    const me = this.rushMe;
+    // 開跑那一刻在賣場裡、卻不在起跑區的人帶回起跑區（不然從側邊走道先跑到前面）
+    if (this.rushLastT < 0 && t >= 0 && inside) {
+      const l = costcoLocal(c, this.eye);
+      if (l.s > PEN.s1 || l.u < PEN.u0 || l.u > PEN.u1) {
+        const w = rushWorld(c, PEN.u0 + Math.random() * (PEN.u1 - PEN.u0) * 0.4, PEN.s0 + 0.3 + Math.random() * 1.2);
+        this.eye.x = w.x;
+        this.eye.z = w.z;
+        this.tumble = null;
+      }
+    }
+    this.rushLastT = t;
+    if (phase === 'run' || phase === 'done') {
+      if (this.trafficHost) {
+        const players: { id: number; u: number; s: number; down: boolean }[] = [];
+        if (inside) players.push({ id: me, ...costcoLocal(c, this.eye), down: !!this.tumble });
+        for (const [cid, p] of this.peers) if (p.state.mode === 'walk' && inCostcoBuilding(c, p.shown)) players.push({ id: cid, ...costcoLocal(c, p.shown), down: p.state.pose === 'fall' || p.state.pose === 'die' });
+        // 照真實時間分小步跑（主機卡的時候 dt 被夾在 0.1，NPC 會變慢動作、跟每個人照電腦時間算的擺錘對不上）
+        let at = Math.max(this.rushSimT, Math.max(0, t - 0.5));
+        while (t - at > 1e-3) {
+          const h = Math.min(0.1, t - at);
+          stepRush(st, at, h, this.rushLocalBoxes, players);
+          at += h;
+        }
+        this.rushSimT = at;
+        for (const k of st.knocks) if (k.to === me && k.n > this.rushKnockSeen) {
+          this.rushKnockSeen = k.n;
+          if (inside) this.rushKnock(k.vu, k.vs, k.t);
+        }
+      }
+      if (inside && phase === 'run' && !this.paused) {
+        const l = costcoLocal(c, this.eye);
+        if (!this.tumble) {
+          const hit = obstacleHit(t, l.u, l.s, this.jumpY);
+          if (hit) this.rushKnock(hit.vu, hit.vs, 1.6);
+        }
+        if (st.winner === null && Math.hypot(l.u - GOAL.u, l.s - GOAL.s) < GRAB_R && performance.now() - this.rushGrabSent > 500) {
+          this.rushGrabSent = performance.now();
+          this.rushAct({ k: 'grab', ...l });
+        }
+      }
+    }
+    this.rushView?.update(st, phase, t, dt, performance.now() / 1000);
+    if (!inside || phase === 'idle') return this.emitRush(null);
+    const others = [...this.peers.values()].filter((p) => p.state.mode === 'walk' && inCostcoBuilding(c, p.shown)).map((p) => costcoLocal(c, p.shown));
+    const l = costcoLocal(c, this.eye);
+    // 有人搶到後名次停在那一刻（之後走動不再變）
+    const r = phase === 'call' ? null : (this.rushFinal ?? rankOf(st, l, others, st.winner === me));
+    if (st.winner !== null && !this.rushFinal) this.rushFinal = r;
+    const item = st.holders.get(me);
+    this.emitRush({
+      phase,
+      left: Math.max(0, Math.ceil(phase === 'call' ? -t : RUSH_MAX - t)),
+      item: item ? ITEM_LABELS[item] : null,
+      rank: r?.rank ?? null,
+      total: r?.total ?? st.npcs.length + others.length + 1,
+      winner: st.winner,
+      me,
+      dist: Math.round(Math.hypot(l.u - GOAL.u, l.s - GOAL.s) * METERS_PER_UNIT)
+    });
+  }
+
+  private emitRush(info: RushHud | null) {
+    const key = info ? JSON.stringify(info) : '';
+    if (key === this.rushHudKey) return;
+    this.rushHudKey = key;
+    this.events.rush?.(info);
+  }
+
+  /** 被撞倒：照賣場局部座標的速度往外滑、躺 down 秒（沿用跳車的 tumble）。 */
+  private rushKnock(vu: number, vs: number, down: number) {
+    const c = this.rushStore;
+    if (!c || this.dead !== null) return;
+    this.tumble = { vx: c.right.x * vu + c.out.x * vs, vz: c.right.z * vu + c.out.z * vs, until: performance.now() / 1000 + down };
+  }
+
+  private rushAct(ev: RushEvent) {
+    if (this.trafficHost) this.applyRushEvent(this.rushMe, ev);
+    else this.rushEvents.push(ev);
+  }
+
+  private applyRushEvent(from: number, ev: RushEvent) {
+    const st = this.rush;
+    const c = this.rushStore;
+    if (!st || !c) return;
+    const { t } = this.rushNow();
+    if (rushPhase(t, st.wonAt) !== 'run') return;
+    if (ev.k === 'use') playerUse(st, from, ev.u, ev.s, ev.du, ev.ds);
+    else if (ev.k === 'grab') playerGrab(st, from, ev.u, ev.s, t);
+    else {
+      const at = from === this.rushMe ? this.eye : this.peers.get(from)?.shown;
+      const n = st.npcs[ev.npc];
+      if (!at || !n) return;
+      const l = costcoLocal(c, at);
+      if (Math.hypot(l.u - n.u, l.s - n.s) < 1.2) playerShove(st, ev.npc, ev.du, ev.ds); // 網路延遲多給一點
+    }
+  }
+
+  /** 比賽中左鍵：手上有道具就用掉（回 true，不出手）；沒有的話順便推倒面前的 NPC（照常出拳）。 */
+  private rushAttack(): boolean {
+    const st = this.rush;
+    const c = this.rushStore;
+    if (!st || !c || !this.inRush() || this.tumble || rushPhase(this.rushNow().t, st.wonAt) !== 'run') return false;
+    const look = this.camera.getWorldDirection(new THREE.Vector3());
+    const h = this.pixelOn ? (this.avatar?.root.rotation.y ?? 0) : Math.atan2(look.x, look.z);
+    const dx = Math.sin(h);
+    const dz = Math.cos(h);
+    const du = dx * c.right.x + dz * c.right.z;
+    const ds = dx * c.out.x + dz * c.out.z;
+    const l = costcoLocal(c, this.eye);
+    const item = st.holders.get(this.rushMe);
+    if (item) {
+      this.attackAt = performance.now() / 1000;
+      if (item === 'dog') this.rushBoostUntil = performance.now() / 1000 + BOOST.seconds;
+      this.rushAct({ k: 'use', u: l.u, s: l.s, du, ds });
+      st.holders.delete(this.rushMe); // 不是主機的話先藏起來，主機下一包會確認
+      return true;
+    }
+    let best = -1;
+    let bd = 0.6;
+    st.npcs.forEach((n, i) => {
+      if (n.st === 1) return;
+      const ou = n.u - l.u;
+      const os = n.s - l.s;
+      const d = Math.hypot(ou, os);
+      if (d < bd && ou * du + os * ds > 0) {
+        bd = d;
+        best = i;
+      }
+    });
+    if (best >= 0) this.rushAct({ k: 'shove', npc: best, du, ds });
+    return false;
+  }
+
+  /** 走路速度倍率：擠在 NPC 堆裡會被拖慢、吃了熱狗加速。 */
+  private rushSlow(): number {
+    const st = this.rush;
+    const c = this.rushStore;
+    if (!st || !c || !this.inRush()) return 1;
+    const boost = performance.now() / 1000 < this.rushBoostUntil ? BOOST.factor : 1;
+    if (rushPhase(this.rushNow().t, st.wonAt) !== 'run') return boost;
+    const l = costcoLocal(c, this.eye);
+    let n = 0;
+    for (const r of st.npcs) if (r.st !== 1 && Math.abs(r.u - l.u) < 0.32 && Math.abs(r.s - l.s) < 0.32) n++;
+    return boost * Math.max(0.35, 1 - 0.18 * n);
+  }
+
+  /** 集合時起跑線的封鎖帶擋人。 */
+  private rushTape(radius: number): Box | null {
+    const c = this.rushStore;
+    if (!c || !this.rush || this.rushNow().t >= 0) return null;
+    const a = rushWorld(c, -LANE_HW, START_S - 0.03);
+    const b = rushWorld(c, LANE_HW, START_S + 0.03);
+    return { minX: Math.min(a.x, b.x) - radius, maxX: Math.max(a.x, b.x) + radius, minZ: Math.min(a.z, b.z) - radius, maxZ: Math.max(a.z, b.z) + radius };
+  }
+
+  /** 主機要廣播的比賽狀態（開跑後才送；集合時大家照場次自己建，一樣）。 */
+  rushSnapshot() {
+    const st = this.rush;
+    if (!st || !this.trafficHost) return null;
+    const { t } = this.rushNow();
+    if (t < 0 || rushPhase(t, st.wonAt) === 'idle') return null;
+    return packRush(st);
+  }
+
+  /** 不是主機時累積的用道具、搶 PS5、推 NPC，交給 CityView 送出。 */
+  takeRushEvents() {
+    if (!this.rush || !this.rushEvents.length) return null;
+    const w = packRushEvents(this.rush.id, this.rushEvents);
+    this.rushEvents = [];
+    return w;
+  }
+
+  /** 不是主機：照主機的比賽狀態整份換掉，打給自己的撞倒照做。 */
+  applyRush(data: unknown) {
+    if (this.trafficHost || !this.rush || data === undefined) return;
+    const w = parseRush(data);
+    if (!w || w.i !== this.rush.id) return;
+    for (const k of applyRush(this.rush, w, this.rushMe, this.rushKnockSeen)) {
+      this.rushKnockSeen = Math.max(this.rushKnockSeen, k.n);
+      if (this.inRush()) this.rushKnock(k.vu, k.vs, k.t);
+    }
+  }
+
+  /** 主機收別人的比賽事件。 */
+  applyRushEvents(from: number, data: unknown) {
+    if (!this.trafficHost || !this.rush || data === undefined) return;
+    for (const ev of parseRushEvents(data, this.rush.id)) this.applyRushEvent(from, ev);
   }
 
   private updatePlayerLootMesh() {
@@ -12216,7 +12489,7 @@ export class CityScene {
     } else if (this.autoWalk && this.walkArea) move = this.stepAutoWalk(dt);
     else if ((fw || st) && this.walkArea && !this.paused) {
       move = moveDir(look, fw, st);
-      const speed = WALK_SPEED * (running ? RUN_FACTOR : 1) * (this.floatingAt(pos, this.feet()) ? swimSpeed(this.swimState) : 1) * (this.lootBag.unpaid ? CARRY_LOOT_SLOW : 1) * dt;
+      const speed = WALK_SPEED * (running ? RUN_FACTOR : 1) * (this.floatingAt(pos, this.feet()) ? swimSpeed(this.swimState) : 1) * (this.lootBag.unpaid ? CARRY_LOOT_SLOW : 1) * this.rushSlow() * dt;
       // 在高架上（S39）：底下的建築、路燈、車流都不擋，只有同一層停著的車
       const feet = this.feet();
       const tr = this.traffic?.state;
@@ -12676,6 +12949,8 @@ export class CityScene {
   private costcoMoveBoxes(boxes: Box[], feet: number, radius: number): Box[] {
     const gate = garageGateBoxes(this.home, this.homeGarage.open, radius);
     if (gate.length) boxes = [...boxes, ...gate];
+    const tape = this.rushTape(radius);
+    if (tape) boxes = [...boxes, tape];
     const c = this.suburbs?.costco;
     if (!c || feet < COSTCO_WALL_H - 0.8) return boxes;
     return [...boxes.filter((b) => !costcoGroundBox(c, b)), ...costcoRoofBoxes(c, radius)];
@@ -14351,6 +14626,7 @@ export class CityScene {
   }
 
   dispose() {
+    this.rushView?.dispose();
     this.tvLayer?.domElement.remove();
     this.dropPoliceJets();
     for (const r of this.reapers) disposeObject(r.g);
@@ -17152,6 +17428,7 @@ export class CityScene {
     this.updateStrollers(world);
     this.updateNpcs(world);
     this.updateCostco(world);
+    this.updateRush(dt);
     this.updateCleaning(world);
     this.updateLapTimer();
     this.updateGateMark(performance.now());

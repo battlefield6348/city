@@ -26,6 +26,7 @@ import CityMap from '@/city/CityMap.vue';
 import CityMinimap from '@/city/CityMinimap.vue';
 import CitySpeedometer from '@/city/CitySpeedometer.vue';
 import CityWanted from '@/city/CityWanted.vue';
+import CityRush from '@/city/CityRush.vue';
 import { makeBase } from '@/city/mapDraw';
 import CityPhone from '@/city/CityPhone.vue';
 import CityChurch from '@/city/CityChurch.vue';
@@ -50,7 +51,7 @@ import { loadEmas } from '@/city/shrine';
 import { loadView, saveView } from '@/city/pixel/viewPref';
 import { disposeSound, isSoundMuted, playBikeBell, playSeaCombat, playSeaMonster, playFirework, setBeachAmbient, setSacredAmbient, setSoundMuted, setSoundNight, unlockSound } from '@/city/sacredSound';
 import type { SiteKind } from '@/city/suburbs';
-import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, type CityMode, type DeathCause, type LapTimer, type TowerHint } from '@/city/CityScene';
+import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, type CityMode, type DeathCause, type LapTimer, type RushHud, type TowerHint } from '@/city/CityScene';
 import CityRace from '@/city/CityRace.vue';
 import CityRaceApp from '@/city/CityRaceApp.vue';
 import CityGarageApp from '@/city/CityGarageApp.vue';
@@ -221,6 +222,7 @@ const cityMode = ref<CityMode>('orbit');
 const locked = ref(false);
 // 靠近車可以按 F 上車、開車中的按鍵提示（場景有變才通知）
 const carHint = ref<CarHint>(null);
+const rushHud = shallowRef<RushHud | null>(null); // PS5 開賣搶購賽（S180），只在賣場裡
 const promptLabel = ref<string | null>(null); // 好市多／住家的動態提示（場景每格算，有變才送）
 const swimStatus = ref<SwimStatus | null>(null);
 // 開車的按鍵說明只在上車後顯示 DRIVE_HINT_MS，之後淡出（使用者回報擋住前方）；「按 F 上車」照舊
@@ -391,6 +393,7 @@ onMounted(async () => {
     },
     car: (h) => (carHint.value = h),
     promptLabel: (label) => (promptLabel.value = label),
+    rush: (info) => (rushHud.value = info),
     springBoard: () => { springBoardOpen.value = true; },
     gossip: () => { gossipOpen.value = true; },
     civic: () => { civicOpen.value = true; },
@@ -473,6 +476,7 @@ onMounted(async () => {
   if (import.meta.env.DEV) {
     scene.value.setClockOverride(typeof route.query.time === 'string' ? parseClock(route.query.time) : null);
     scene.value.setSeasonOverride(typeof route.query.season === 'string' ? parseSeason(route.query.season) : null);
+    if (typeof route.query.rush === 'string') scene.value.setRushTest(Number(route.query.rush) || 20); // ?rush=秒：下一場 PS5 搶購賽幾秒後開跑
   }
   scene.value.setPaused(!!openKey.value);
   if (myAvatar.value) scene.value.setAvatar(myAvatar.value);
@@ -1006,7 +1010,9 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
     if (cd) candles.value = cd;
     // 直升機（S35）：主機帶 hl（場景裡驗）
     scene.value.applyHeli((e.data as { hl?: unknown }).hl);
+    scene.value.applyRush((e.data as { ru?: unknown }).ru);
   }
+  if (me) scene.value?.applyRushEvents(e.from, (e.data as { rv?: unknown }).rv); // 別人用道具、搶 PS5（主機算）
   scene.value?.applyGossipCrowd((e.data as { gc?: unknown }).gc);
   // 打給自己的（S35）：傷害照武器由場景算；同一人同一種武器比冷卻快太多的不算
   const now = performance.now() / 1000;
@@ -1104,6 +1110,8 @@ const presence = !PLAY ? undefined : setInterval(() => {
     ab?: [number, number, number][]; // 防空砲空爆（2026-11-17）
     cl?: string[];
     sh?: ShotWire[];
+    ru?: unknown; // PS5 搶購賽主機的整份（S180）
+    rv?: unknown; // 自己的搶購賽事件（用道具、搶、推人）
     hl?: [number, number, number, number, 0 | 1];
     sn?: ReturnType<typeof sc.snackState>;
     rs?: ReturnType<typeof sc.residentSnapshot>;
@@ -1148,6 +1156,8 @@ const presence = !PLAY ? undefined : setInterval(() => {
   if (airBursts.length) state.ab = airBursts; // 一定送（同 bm）；送不出去的這幾團別人就看不到，不補
   pendingCollapses.push(...sc.takeCollapses());
   if (pendingCollapses.length) state.cl = pendingCollapses.slice(0, MAX_COLLAPSES);
+  const rv = sc.takeRushEvents();
+  if (rv) state.rv = rv; // 一定送（同 ab）：送不出去的這幾個事件就算了
   pendingShots.push(...sc.takeShots());
   if (pendingShots.length) state.sh = pendingShots.slice(0, MAX_HITS);
   if (pendingLamp !== null) state.lp = pendingLamp;
@@ -1171,9 +1181,11 @@ const presence = !PLAY ? undefined : setInterval(() => {
     // 直升機（S35）：同時只有一台，主機帶它停在哪、是不是殘骸，晚進城的人才對得上
     const hl = sc.heliSync();
     if (hl) state.hl = hl;
+    const ru = sc.rushSnapshot(); // PS5 搶購賽（S180）：比賽中主機帶整份
+    if (ru) state.ru = ru;
   }
   // 有打中人時一定送（兩拳的內容可能一模一樣，照「沒變就不送」會晚一秒才到）
-  if (!traffic && !state.hit && !state.ph && !state.bm && !state.cl && !state.sh && state.lp === undefined && state.cp === undefined && json === lastSent && now - sentAt < IDLE_EVERY * 1000) return;
+  if (!traffic && !state.hit && !state.ph && !state.bm && !state.cl && !state.sh && !state.rv && state.lp === undefined && state.cp === undefined && json === lastSent && now - sentAt < IDLE_EVERY * 1000) return;
   if (!sendCity(traffic ? { ...state, t: traffic } : state)) return;
   pending = pending.slice(MAX_EVENTS);
   pendingHits = pendingHits.slice(MAX_HITS);
@@ -1254,6 +1266,7 @@ onBeforeUnmount(offChange);
         <!-- 2D（S125）用游標當準心，不畫畫面中央的準心 -->
         <div v-if="cityMode === 'walk' && !dead && !view2d" class="crosshair" :class="{ 'crosshair--car': inCar }" data-testid="crosshair" />
         <!-- 血量（S35）：走路時下方中間；被打時整個畫面邊緣閃紅 -->
+        <city-rush v-if="PLAY && cityMode === 'walk' && rushHud && !dead" :info="rushHud" :name-of="nameOfConn" />
         <city-race v-if="PLAY && cityMode === 'walk'" :race="race" :kinds="trackKinds" :me="connectionId()" :name-of="nameOfConn" />
         <div v-if="lapTimer && cityMode === 'walk' && !dead" class="lap-timer" data-testid="city-lap-timer">
           <div class="lap-title">{{ lapTimer.kind === 'car' ? '汽車賽道' : '越野賽道' }} · 第 {{ lapTimer.lap }} 圈</div>

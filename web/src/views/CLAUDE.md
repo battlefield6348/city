@@ -175,3 +175,6 @@ CityView 接 `ps6` 與 `loot` 事件，掛載 `CityPs6Modal`（開啟時暫停�
 
 CityView 接場景 `notebook` 事件開 `CityNotebook`（`notebookOpen` 併進 `setPaused`，開著時 `onPhoneKey` 不理按鍵）；`notebookPlayers` 是 `online` 裡的別人照 `people` 找帳號。筆記本手寫出在線玩家的帳號（`write`）送 `sendCity(packDeathNote(連線編號))`（送不出去提示）、關面板、自己也 `scene.reap`；收到時 `parseDeathNote` 排在 `parseKill` 前面：不是自己就 `scene.reap(他)`，是自己就 `reap(null)`、`REAP_DELAY` 後 `dieByDeathNote(寫的人)`（`reaping` 擋重複）。
 
+## S180 PS5 開賣搶購賽
+
+CityView 接場景 `rush` 事件（`rushHud`）掛 `CityRush`（走路、沒死時）；主機的狀態跟車流一起帶 `ru`（`scene.rushSnapshot()`），不是主機收到主機的交給 `scene.applyRush`；自己的事件 `scene.takeRushEvents()` 放 `rv`（有就一定送），主機收到交給 `scene.applyRushEvents`。開發時網址 `?rush=秒` 呼叫 `scene.setRushTest`。

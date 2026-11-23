@@ -550,3 +550,11 @@
 - 警告：`policeLock(lv)` 事件（有變才發；飛彈在追只在還開著戰鬥機時算 3），CityView 用 `setLockedBy(POLICE_LOCK_ID −2, lv)` 跟別人鎖你同一套
 - 打下來：`lockTargets(true)` 加 `j-1:編號`（自己的）、`j連線編號:編號`（別人的），`AIR_KEY` 多 `j`；`hitJet` 自己的直接 `wreck = 0` 加 `crime('police')`，別人的 `hitPeerPolice(owner, 'jet', 編號)`，主人 `takePoliceHit` 照 `MISSILE_RANGE` 量距離後擊落；別人的戰鬥機 `drawPeerPolice` 照編號增減（`peerPolice.jets`），墜毀的燒黑
 - shortcut：警方戰鬥機不撞建築只靠 floor（腳下 `heliFloor` + 3）壓高度；別人看到的飛彈是直線（`sh` 沒帶鎖定）；沒畫圓影
+
+## S180 好市多 PS5 開賣搶購賽（設計見設計文件 S180）
+
+- `ps5Rush.ts`（純函式，`ps5Rush.test.ts`）：座標全是賣場局部座標（u 左右、s 往深處，同 `costcoLocal`；`rushWorld` 換回世界、`rushBoxes` 把走道上的貨架棧板換成局部方框）。排程 `rushClock(電腦時間, offset)`（每 `RUSH_EVERY` 600 秒一場、場次編號＝開跑時間，前 `RUSH_CALL` 60 秒集合）、`rushPhase`（call／run／done／idle；搶到後 `RUSH_DONE` 秒、沒人搶到 `RUSH_MAX` 流標）；`createRush(場次)` 只看場次編號建 300 個 NPC 在起跑區 `PEN`（大家一樣，集合時不用同步）；`stepRush`（主機）：NPC 往 `GOAL` 跑、照格子找鄰居分開、推人（`shoveCd`）、撿道具點 `ITEM_SPOTS` 的道具並用掉、被擺錘掃桿油漬飛出去的東西打倒；玩家撿道具也由主機照位置判定（`holders`），要撞倒玩家就排 `knocks`（`n` 遞增）；擺錘 `pendulumAt`、掃桿 `sweeperAngle`、`obstacleHit(t, u, s, 離地)` 照比賽時間算（自己的身體自己判定，跳起來過得了掃桿）；`playerUse`／`playerGrab`／`playerShove` 是主機收玩家事件；`rankOf` 照離 PS5 距離排；線上 `packRush`／`parseRush`（`ru`，NPC 一人 4 個整數，壞資料整包不收）、`applyRush`（回打給自己、沒看過的撞倒）、`packRushEvents`／`parseRushEvents`（`rv`，場次不對不收）
+- `ps5RushModel.ts`：`RushView`，根群組放在正門、轉成賣場方向（子物件直接用 u、s 當 x、z）；NPC 兩組 InstancedMesh（身體衣服色、頭）照狀態擺（跑步上下晃、倒地平躺、推人前傾），非主機照收到的平滑跟上；擺錘、掃桿、道具點（四種小模型）、飛出去的衛生紙購物車與油漬（不夠才加，用 visible 開關）、PS5 展示台光柱（搶走就空了）、起跑線封鎖帶與開賣布條（canvas 貼圖，`userData.disposeMap`）；不在 city／郊區群組，`dispose` 自己收
+- 場景：`updateRush`（每格在 `updateCostco` 後，用真實 dt）：郊區換了賣場就重建 view 與方框；換場次 `createRush`；開跑那一刻在賣場裡、不在起跑區的人瞬移回起跑區；主機照真實時間切 0.1 秒小步跑 `stepRush`（`rushSimT`；卡的時候不會慢動作），玩家清單是自己與賣場裡走路的別人；自己在賣場裡（`inRush`）時判定擺錘掃桿（`rushKnock` 沿用 `tumble`）、走到 PS5 旁送 `grab`；發 `rush` 事件（`RushHud`，只給賣場裡的人，名次有人搶到後凍結 `rushFinal`）。集合時封鎖帶進 `costcoMoveBoxes`（`rushTape`）；走路速度乘 `rushSlow`（人堆拖慢、熱狗加速）；`attack` 先走 `rushAttack`（有道具用道具回 true；沒有就推面前的 NPC、照常出拳）；主機的事件直接套用、不是主機進 `rushEvents`；`rushSnapshot`／`takeRushEvents`／`applyRush`／`applyRushEvents` 給 CityView；開發 `setRushTest(秒)`
+- `CityRush.vue`：上方中間的 HUD（集合倒數、名次與道具、冠軍）；NPC 冠軍叫「搶購阿姨 #編號」
+- shortcut：2D 像素模式沒畫；拿手榴彈時左鍵走蓄力，用不了道具；`rv` 送不出去就丟；玩家撿道具、被撞倒照主機看到的位置（有網路延遲）
