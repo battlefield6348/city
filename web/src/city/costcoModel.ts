@@ -1791,7 +1791,11 @@ export function makeHomeView(home: Home): HomeView {
   const WARM = ['#ffb4c8', '#ffd9a8', '#c8b4ff', '#ff8fb1'];
   const Y_AXIS = new THREE.Vector3(0, 1, 0);
   const X_AXIS = new THREE.Vector3(1, 0, 0);
-  const glowMat = () => new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide });
+  // 疊加發光、但不動畫布的透明度：電視那塊畫布是挖空的（CityScene 的 tvHole），光束掃過時要疊在電視上，不能把洞補起來變成一塊黑
+  const glowMat = () => new THREE.MeshBasicMaterial({
+    transparent: true, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor,
+    blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide
+  });
   const dots = new THREE.InstancedMesh(new THREE.CircleGeometry(0.055, 14), glowMat(), DOTS);
   const lasers = new THREE.InstancedMesh(new THREE.BoxGeometry(0.008, 0.008, 1).translate(0, 0, 0.5), glowMat(), LASERS);
   // 搖頭燈（2026-11-23 使用者：要像圓錐體那樣大片的燈光）：天花板四顆，每顆往下打一道半透明光錐、地上一圈光

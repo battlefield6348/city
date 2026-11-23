@@ -2419,7 +2419,10 @@ export class CityScene {
     private events: CitySceneEvents
   ) {
     // 不開抗鋸齒（S135-5，使用者決定）：MSAA 每個像素畫四次，軟體繪圖量到 FPS 3.4 → 6.7，邊緣的鋸齒換得起
-    this.renderer = new THREE.WebGLRenderer({ antialias: false });
+    // alpha：客廳電視的 YouTube 疊層放在畫布後面，靠 tvHole 在畫布上挖洞露出來，牆和家具才擋得住它（2026-11-23 使用者截圖電視穿牆）；清除時一樣是不透明
+    this.renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true });
+    this.renderer.setClearAlpha(1);
+    this.renderer.domElement.style.position = 'relative'; // 定位元素才照 DOM 順序疊在電視疊層上面
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     // 正式版不逐個檢查著色器編譯錯誤：這個檢查每個材質第一次用時都要同步等編譯完成（getShaderInfoLog），載入時有幾十種材質，量到約佔載入的三成；
     // 關掉後瀏覽器可以平行編譯。開發時留著（寫錯著色器才看得到錯誤）
@@ -12797,6 +12800,16 @@ export class CityScene {
   // 狀態由 CityView 同步（homeTv.ts），這裡照狀態換片、播放暫停、對進度。shortcut：iframe 不會被 3D 物件擋住（只在屋裡畫）
   private tvLayer: CSS3DRenderer | null = null;
   private tvScene = new THREE.Scene();
+  /** 電視螢幕位置的透明板：照深度測試畫、把畫布那裡寫成全透明，後面的 YouTube 疊層才露出來；前面有牆就畫不到，自然被擋住。 */
+  private tvHole = (() => {
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(HOME_TV.w, HOME_TV.h),
+      new THREE.MeshBasicMaterial({ color: 0x000000, opacity: 0, transparent: true, blending: THREE.NoBlending, fog: false, toneMapped: false, side: THREE.DoubleSide })
+    );
+    m.visible = false;
+    m.userData.mover = true; // 不投影子
+    return m;
+  })();
   private tvObj: CSS3DObject | null = null;
   private tvFrame: HTMLIFrameElement | null = null;
   private tvState: HomeTvState = TV_OFF;
@@ -12855,6 +12868,8 @@ export class CityScene {
     this.tvLoaded = null;
     this.tvShown = false;
     this.tvVolume = -1;
+    this.tvHole.removeFromParent();
+    this.tvHole.visible = false;
     if (this.tvLayer) this.tvLayer.domElement.style.display = 'none';
   }
 
@@ -12871,7 +12886,7 @@ export class CityScene {
       el.style.position = 'absolute';
       el.style.inset = '0';
       el.style.pointerEvents = 'none';
-      this.container.insertBefore(el, this.labels.domElement);
+      this.container.insertBefore(el, this.renderer.domElement); // 在畫布後面，從 tvHole 挖的洞看出去
       this.tvLayer.setSize(this.container.clientWidth, this.container.clientHeight);
     }
     this.releaseTv();
@@ -12903,36 +12918,15 @@ export class CityScene {
     obj.rotation.y = Math.PI;
     obj.scale.setScalar(HOME_TV.w / PX);
     this.tvScene.add(obj);
+    this.tvHole.position.copy(obj.position);
+    this.tvHole.rotation.copy(obj.rotation);
+    this.tvHole.visible = false;
+    this.scene.add(this.tvHole);
     this.tvObj = obj;
     this.tvFrame = frame;
     this.tvLoaded = s.id;
     this.tvShown = false;
     this.tvVolume = -1;
-  }
-
-  /** CSS3D 疊層不會被牆擋（2026-11-23 使用者截圖：在別的房間看得到電視穿牆）：從鏡頭往螢幕中心與四角打射線，全被不透明的住家模型擋住就不畫。 */
-  private tvInSight(c: THREE.Vector3) {
-    if (!this.homeView || !this.tvObj) return false;
-    const o = this.tvObj.position;
-    const to = new THREE.Vector3();
-    for (const [dx, dy] of [[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
-      to.set(o.x + dx * HOME_TV.w * 0.42, o.y + dy * HOME_TV.h * 0.42, o.z).sub(c);
-      const d = to.length();
-      this.raycaster.set(c, to.normalize());
-      this.raycaster.far = d - 0.03; // 電視本體在疊層後面，打到它不算擋
-      const blocked = this.raycaster.intersectObject(this.homeView.root, true).some(({ object }) => {
-        const m = (object as THREE.Mesh).material as THREE.Material | undefined;
-        if (!m || (!Array.isArray(m) && m.transparent)) return false; // 玻璃窗看得穿
-        for (let p: THREE.Object3D | null = object; p; p = p.parent) if (!p.visible) return false;
-        return true;
-      });
-      if (!blocked) {
-        this.raycaster.far = Infinity;
-        return true;
-      }
-    }
-    this.raycaster.far = Infinity;
-    return false;
   }
 
   private renderTv(camera: THREE.Camera) {
@@ -12944,11 +12938,14 @@ export class CityScene {
     if (!this.tvLayer || !this.tvObj) return;
     const c = camera.position;
     const b = this.home.box;
-    const show = this.mode === 'walk' && !this.pixelOn && c.x > b.minX && c.x < b.maxX && c.z > b.minZ && c.z < b.maxZ && c.y < HOME_H && this.tvInSight(c);
-    if (show !== this.tvShown) {
-      this.tvShown = show;
-      this.tvLayer.domElement.style.display = show ? '' : 'none'; // 第三人稱鏡頭暫時在牆外時只藏畫面，聲音照距離；人離開住家由上面卸載
+    const show = this.mode === 'walk' && !this.pixelOn && c.x > b.minX && c.x < b.maxX && c.z > b.minZ && c.z < b.maxZ && c.y < HOME_H;
+    // 這格畫布已經照 tvHole 原本的狀態畫好：洞還在的這格疊層不能藏（不然露出頁面底色閃一下），下一格洞收掉了才藏
+    const layerOn = show || this.tvHole.visible;
+    if (layerOn !== this.tvShown) {
+      this.tvShown = layerOn;
+      this.tvLayer.domElement.style.display = layerOn ? '' : 'none'; // 第三人稱鏡頭暫時在牆外時只藏畫面，聲音照距離；人離開住家由上面卸載
     }
+    this.tvHole.visible = show;
     // 離電視越遠越小聲（2026-11-23 使用者）；同日使用者要再大聲：3 內全音量（整個客廳），之後與距離成反比、最低 35。YouTube 上限就是 100
     const vol = Math.round(100 * Math.min(1, Math.max(0.35, 3 / this.eye.distanceTo(this.tvObj.position))));
     if (this.tvVolume < 0 || Math.abs(vol - this.tvVolume) >= 3) {
@@ -12956,7 +12953,7 @@ export class CityScene {
       if (this.tvVolume < 0) this.tvCommand('unMute', []);
       this.tvVolume = vol;
     }
-    if (show) this.tvLayer.render(this.tvScene, camera);
+    if (layerOn) this.tvLayer.render(this.tvScene, camera);
   }
 
   private renderLabels(camera: THREE.Camera) {
