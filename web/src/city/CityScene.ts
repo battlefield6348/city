@@ -12874,6 +12874,31 @@ export class CityScene {
     this.tvVolume = -1;
   }
 
+  /** CSS3D 疊層不會被牆擋（2026-11-23 使用者截圖：在別的房間看得到電視穿牆）：從鏡頭往螢幕中心與四角打射線，全被不透明的住家模型擋住就不畫。 */
+  private tvInSight(c: THREE.Vector3) {
+    if (!this.homeView || !this.tvObj) return false;
+    const o = this.tvObj.position;
+    const to = new THREE.Vector3();
+    for (const [dx, dy] of [[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+      to.set(o.x + dx * HOME_TV.w * 0.42, o.y + dy * HOME_TV.h * 0.42, o.z).sub(c);
+      const d = to.length();
+      this.raycaster.set(c, to.normalize());
+      this.raycaster.far = d - 0.03; // 電視本體在疊層後面，打到它不算擋
+      const blocked = this.raycaster.intersectObject(this.homeView.root, true).some(({ object }) => {
+        const m = (object as THREE.Mesh).material as THREE.Material | undefined;
+        if (!m || (!Array.isArray(m) && m.transparent)) return false; // 玻璃窗看得穿
+        for (let p: THREE.Object3D | null = object; p; p = p.parent) if (!p.visible) return false;
+        return true;
+      });
+      if (!blocked) {
+        this.raycaster.far = Infinity;
+        return true;
+      }
+    }
+    this.raycaster.far = Infinity;
+    return false;
+  }
+
   private renderTv(camera: THREE.Camera) {
     if (!this.home || !this.tvState.id || !this.inHomeNow() || this.pixelOn) {
       if (this.tvFrame) this.releaseTv();
@@ -12883,7 +12908,7 @@ export class CityScene {
     if (!this.tvLayer || !this.tvObj) return;
     const c = camera.position;
     const b = this.home.box;
-    const show = this.mode === 'walk' && !this.pixelOn && c.x > b.minX && c.x < b.maxX && c.z > b.minZ && c.z < b.maxZ && c.y < HOME_H;
+    const show = this.mode === 'walk' && !this.pixelOn && c.x > b.minX && c.x < b.maxX && c.z > b.minZ && c.z < b.maxZ && c.y < HOME_H && this.tvInSight(c);
     if (show !== this.tvShown) {
       this.tvShown = show;
       this.tvLayer.domElement.style.display = show ? '' : 'none'; // 第三人稱鏡頭暫時在牆外時只藏畫面，聲音照距離；人離開住家由上面卸載
