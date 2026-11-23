@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { LOCK_SECONDS } from './lockOn';
-import { JET_FIRE_EVERY, JET_GONE, JET_SPAWN, leaveJet, packJets, parseJets, spawnJet, stepJet, type PoliceJet } from './policeJets';
+import { JET_FIRE_EVERY, JET_GONE, JET_HIT_CHANCE, JET_MISS_BY, JET_SEE, JET_SPAWN, leaveJet, missOffset, packJets, parseJets, spawnJet, stepJet, type PoliceJet } from './policeJets';
 
 const target = { x: 0, y: 20, z: 0 };
 
@@ -69,11 +69,36 @@ describe('policeJets', () => {
   it('線上格式打包拆開一樣；壞資料整份不收、沒帶是空的', () => {
     const j = { ...spawnJet(3, target, 1), wreck: 2 };
     const [v] = parseJets(packJets([j]))!;
-    expect(v).toEqual({ id: 3, x: Math.round(j.x * 100) / 100, y: Math.round(j.y * 100) / 100, z: Math.round(j.z * 100) / 100, heading: Math.round(j.heading * 100) / 100, wreck: true });
+    expect(v).toEqual({ id: 3, x: Math.round(j.x * 100) / 100, y: Math.round(j.y * 100) / 100, z: Math.round(j.z * 100) / 100, heading: Math.round(j.heading * 100) / 100, wreck: true, leaving: false });
     expect(parseJets(undefined)).toEqual([]);
     expect(parseJets([[1, 2, 3]])).toBeNull();
     expect(parseJets([[1.5, 0, 0, 0, 0, 0]])).toBeNull();
     expect(parseJets([[1, NaN, 0, 0, 0, 0]])).toBeNull();
     expect(parseJets(Array(5).fill([1, 0, 0, 0, 0, 0]))).toBeNull();
+  });
+
+  it('飛走中的有標記；超過上限時在追的、墜毀的排前面，飛走中的最後截', () => {
+    const mk = (id: number, o: Partial<PoliceJet>) => ({ ...spawnJet(id, target, 0), ...o });
+    const list = [mk(1, { leaving: true }), mk(2, { leaving: true }), mk(3, { leaving: true }), mk(4, {}), mk(5, { wreck: 1 })];
+    const v = parseJets(packJets(list))!;
+    expect(v.map((j) => j.id)).toEqual([4, 5, 1, 2]);
+    expect(v.map((j) => j.leaving)).toEqual([false, false, true, true]);
+  });
+
+  it('看得到的距離比生出來的近（一出現不會就看得到你）', () => {
+    expect(JET_SEE).toBeLessThan(JET_SPAWN);
+  });
+
+  it('飛彈約兩成照舊追你，其他偏 JET_MISS_BY 追旁邊（炸不到）', () => {
+    expect(missOffset(() => JET_HIT_CHANCE - 0.01)).toBeNull();
+    for (const r of [JET_HIT_CHANCE, 0.5, 0.99]) {
+      const o = missOffset(() => r)!;
+      expect(Math.hypot(o.x, o.y, o.z)).toBeCloseTo(JET_MISS_BY);
+    }
+    let hits = 0;
+    let seed = 1;
+    const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 5000; i++) if (!missOffset(rand)) hits++;
+    expect(hits / 5000).toBeCloseTo(JET_HIT_CHANCE, 1);
   });
 });

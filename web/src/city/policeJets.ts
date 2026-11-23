@@ -11,7 +11,19 @@ const JET_SPEED = 32; // 比玩家戰鬥機最快的 30 快一點，追得上
 const JET_YAW = 1.4; // 每秒最多轉幾弧度（全速轉一圈約 4.5 秒）
 const JET_CLIMB = 12; // 每秒最多升降多少
 const OVERSHOOT = 30; // 飛過頭、背對你時，離你這麼遠以內先直飛，飛遠了再轉回來（不然貼著你原地打轉）
-export const JET_SEE = 160; // 這麼近算看得到你（通緝不退）
+export const JET_HIT_CHANCE = 0.2; // 每枚飛彈真的追你的機率（使用者：太容易死，約兩成就好）
+export const JET_MISS_BY = 6; // 打偏的改追你旁邊這麼遠的一點：看得到在追、在旁邊炸開，但炸不到（擊墜距離約 2）
+
+/** 開火時決定這枚打不打得中：中了回 null（照舊追你），偏了回要加在你位置上的偏移（長 JET_MISS_BY，方向隨機）。 */
+export function missOffset(rand: () => number): Point3 | null {
+  if (rand() < JET_HIT_CHANCE) return null;
+  const a = rand() * Math.PI * 2;
+  const y = rand() * 1.2 - 0.6; // 偏上偏下一點，大多是左右前後
+  const h = Math.sqrt(1 - y * y);
+  return { x: Math.sin(a) * h * JET_MISS_BY, y: y * JET_MISS_BY, z: Math.cos(a) * h * JET_MISS_BY };
+}
+
+export const JET_SEE = 100; // 這麼近算看得到你（通緝不退）；要比 JET_SPAWN 近，不然一生出來就看得到、通緝不會退（審查抓到）
 
 export interface PoliceJet {
   id: number;
@@ -75,9 +87,9 @@ export function leaveJet(j: PoliceJet, from: Point3, dt: number): boolean {
   return Math.hypot(j.x - from.x, j.z - from.z) > JET_GONE;
 }
 
-// ---- 線上格式（放進警察狀態 po 的 j）：[編號, x, y, z, 朝向, 墜毀中 1／0] ----
+// ---- 線上格式（放進警察狀態 po 的 j）：[編號, x, y, z, 朝向, 0 在追／1 墜毀中／2 飛走中] ----
 
-export type JetWire = [number, number, number, number, number, 0 | 1];
+export type JetWire = [number, number, number, number, number, 0 | 1 | 2];
 export interface JetView {
   id: number;
   x: number;
@@ -85,13 +97,20 @@ export interface JetView {
   z: number;
   heading: number;
   wreck: boolean;
+  leaving: boolean; // 飛走中：別人不算進全城的名額
 }
 const MAX_WIRE_JETS = 4; // 2 架在追、2 架墜毀中
 const MAX_COORD = 10000;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
+const jetState = (j: PoliceJet): 0 | 1 | 2 => (j.wreck !== null ? 1 : j.leaving ? 2 : 0);
+
+/** 超過上限時在追的排前面、飛走中的最後截（審查抓到：照生出來的順序截會把真正在打的截掉） */
 export function packJets(jets: PoliceJet[]): JetWire[] {
-  return jets.slice(0, MAX_WIRE_JETS).map((j) => [j.id, r2(j.x), r2(j.y), r2(j.z), r2(j.heading), j.wreck === null ? 0 : 1]);
+  return [...jets]
+    .sort((a, b) => (jetState(a) === 2 ? 1 : 0) - (jetState(b) === 2 ? 1 : 0) || jetState(a) - jetState(b))
+    .slice(0, MAX_WIRE_JETS)
+    .map((j) => [j.id, r2(j.x), r2(j.y), r2(j.z), r2(j.heading), jetState(j)]);
 }
 
 /** 別人送的 j（不可信）：不是陣列、超過上限、任何一筆壞掉都整份不收（回 null）；沒帶是空陣列。 */
@@ -103,7 +122,7 @@ export function parseJets(data: unknown): JetView[] | null {
     if (!Array.isArray(row) || row.length !== 6 || !row.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < MAX_COORD)) return null;
     const [id, x, y, z, heading, w] = row as number[];
     if (!Number.isInteger(id)) return null;
-    out.push({ id: id!, x: x!, y: y!, z: z!, heading: heading!, wreck: w === 1 });
+    out.push({ id: id!, x: x!, y: y!, z: z!, heading: heading!, wreck: w === 1, leaving: w === 2 });
   }
   return out;
 }

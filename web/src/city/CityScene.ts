@@ -157,7 +157,7 @@ import { RUNWAY_LENGTH, RUNWAY_U, RUNWAY_WIDTH, TAXI_U, type Airport } from './a
 import { PLAY } from '@/play';
 import { METERS_PER_UNIT } from './phone';
 import { commit, evading, shareStars, tickWanted, WANTED_NONE, MAX_STARS, type Crime, type Wanted } from './wanted';
-import { JET_COUNT, JET_RESPAWN, JET_SEE, leaveJet, spawnJet, stepJet, type PoliceJet } from './policeJets';
+import { JET_COUNT, JET_RESPAWN, JET_SEE, leaveJet, missOffset, spawnJet, stepJet, type PoliceJet } from './policeJets';
 import { cornerRange, GHOST_SECONDS, POLICE_CAR, JAM_SECONDS, laneAim, lineClear, PATROLS, waypoint, chaseInput, COP_HP, COP_RUN, copThink, CREW, cruisersFor, DISMOUNT, dismount, SLOW_DOWN, hitChance, RESPAWN_SECONDS as POLICE_RESPAWN, SEE_RANGE, spawnSpot, updateStuck, type Cop, type Cruiser, packPolice, type PoliceHit, type PoliceView, type PoliceWire } from './police';
 import { applyResidents, createResidents, knockDown, packResidents, relayoutResidents, RESIDENT_MODELS, scare, SCARE, stepResidents, type ResidentState, type ResidentWire, type Residents, type Threat } from './residents';
 import { makeSmallPlane, smallPlaneKit, stepGear, withGear, type SmallPlane } from './planeModel';
@@ -2311,7 +2311,7 @@ export class CityScene {
   // ghost：別人的（S35，照他送的彈道畫一份，飛到不爆炸、不算傷害；爆炸照他送的 bm 畫）
   private grenades: { obj: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; fuse: number; ghost: boolean }[] = [];
   private myShots: ShotWire[] = []; // 自己剛發射的火箭、丟出去的手榴彈，交給 CityView 送給別人畫
-  private rockets: { obj: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t: number; len: number; puffAt: number; ghost: boolean; police?: boolean; homing?: boolean; shell?: boolean; lock?: { key: string; air: boolean; dir: THREE.Vector3; prev?: { at: THREE.Vector3; t: number } } }[] = [];
+  private rockets: { obj: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t: number; len: number; puffAt: number; ghost: boolean; police?: boolean; homing?: boolean; shell?: boolean; lock?: { key: string; air: boolean; miss?: THREE.Vector3; dir: THREE.Vector3; prev?: { at: THREE.Vector3; t: number } } }[] = [];
   private lock: Lock = NO_LOCK; // 準心對著誰、對了多久（lockOn.ts）
   private lockMark: CSS2DObject | null = null; // 鎖定框（第一次要畫才建）
   private puffs = new PuffCloud(); // 煙團全部共用一個 InstancedMesh（2026-11-12 效能，見 puffs.ts）
@@ -9075,7 +9075,7 @@ export class CityScene {
     return to;
   }
 
-  private launch(from: THREE.Vector3, to: THREE.Vector3, ghost = false, police = false, shell = false, lock?: { key: string; air: boolean }) {
+  private launch(from: THREE.Vector3, to: THREE.Vector3, ghost = false, police = false, shell = false, lock?: { key: string; air: boolean; miss?: THREE.Vector3 }) {
     // 路上碰到基地的圍牆、瞭望塔、建築就炸在那裡（S128；城裡的建築由各自的瞄準先截過）。別人的照他送的終點，不再截
     if (!ghost) {
       const len = from.distanceTo(to);
@@ -9124,7 +9124,7 @@ export class CityScene {
   private flyLocked(r: (typeof this.rockets)[number], dt: number): boolean {
     const lk = r.lock!;
     const p = r.obj.position;
-    const target = this.lockAt(lk.key, lk.air);
+    const target = this.lockAt(lk.key, lk.air)?.add(lk.miss ?? new THREE.Vector3()) ?? null; // 打偏的（S179）追目標旁邊那一點
     const now = performance.now();
     if (target && r.t >= MISSILE_BOOST) {
       // 瞄目標等一下會到的地方（速度照真實時間量——別人、軍隊的位置照真實時間動，dt 在掉格時被夾住會把速度量大好幾倍；
@@ -13364,6 +13364,7 @@ export class CityScene {
     const stars = this.kaiju ? MAX_STARS : this.wanted.stars; // 變身怪獸（S126）：全部警力（警車、警察、直升機）都來打你
     if (!stars || !target || !this.walkArea) {
       if (this.police.cruisers.length || this.police.cops.length) this.clearPolice();
+      this.policeSeen = false; // 不然警方戰鬥機（S179）設過一次 true 就一直留著、通緝不退（審查抓到：飛到海上時）
       return;
     }
     const P = this.police;
@@ -13782,23 +13783,23 @@ export class CityScene {
     return v;
   }
 
-  private dropPoliceJets() {
+  private dropPoliceJets(resetWait = true) {
     for (const p of this.policeJets) this.dropArmyView(p.view);
     this.policeJets = [];
-    this.jetWait = [];
+    if (resetWait) this.jetWait = [];
   }
 
   // 警方戰鬥機（S179，使用者要求）：通緝 3 星而且在天上開戰鬥機才追；全城共用 JET_COUNT 架（先被通緝的先拿，同警車、警用直升機）；
   // 不追了（下機、落地、掉星、死掉）就飛走；打下來的墜毀、JET_RESPAWN 秒後補。回傳看不看得到你
   private updatePoliceJets(dt: number): boolean {
     if (this.mode !== 'walk') {
-      if (this.policeJets.length) this.dropPoliceJets();
+      if (this.policeJets.length) this.dropPoliceJets(false); // 補機倒數留著，切回來不會馬上補（審查抓到）
       this.setJetLock(0);
       return false;
     }
     const me = this.myJetAt();
     const chase = me !== null && !this.kaiju && this.wanted.stars >= 3;
-    const peers = [...this.peerPolice].map(([id, p]) => ({ id, n: p.view.jets.filter((j) => !j.wreck).length }));
+    const peers = [...this.peerPolice].map(([id, p]) => ({ id, n: p.view.jets.filter((j) => !j.wreck && !j.leaving).length }));
     const taken = peers.reduce((a, p) => a + p.n, 0);
     const alive = this.policeJets.filter((p) => p.jet.wreck === null && !p.jet.leaving);
     // 同時拿到超過的（連線延遲）：連線編號大的放掉最後一架
@@ -13807,7 +13808,10 @@ export class CityScene {
     // 墜毀中的也佔一個名額（墜毀完才開始 JET_RESPAWN 倒數），不然打下一架馬上補
     const falling = this.policeJets.filter((p) => p.jet.wreck !== null).length;
     if (chase && alive.length + falling + this.jetWait.length < JET_COUNT - taken) {
-      this.policeJets.push({ jet: spawnJet(this.nextJetId++, me, Math.random() * Math.PI * 2), view: this.makePoliceJetView(), boomed: false });
+      const jet = spawnJet(this.nextJetId, me, Math.random() * Math.PI * 2);
+      this.nextJetId = (this.nextJetId + 1) % 1000; // 線上格式擋 10000 以上的數字（審查抓到：玩很久會整包 po 被丟掉）
+      jet.y = Math.max(jet.y, this.heliFloor(jet) + 3); // 別生在山裡、大樓裡
+      this.policeJets.push({ jet, view: this.makePoliceJetView(), boomed: false });
     }
     let seen = false;
     let lock: LockWarn = 0;
@@ -13843,7 +13847,8 @@ export class CityScene {
         if (Math.hypot(j.x - me.x, j.y - me.y, j.z - me.z) < JET_SEE) seen = true;
         if (r.fire) {
           const from = new THREE.Vector3(j.x + Math.sin(j.heading) * 1.2, j.y - 0.1, j.z + Math.cos(j.heading) * 1.2);
-          this.launch(from, me.clone(), false, true, false, { key: 'me', air: true });
+          const off = missOffset(Math.random);
+          this.launch(from, me.clone(), false, true, false, { key: 'me', air: true, miss: off ? new THREE.Vector3(off.x, off.y, off.z) : undefined });
         }
       }
       const o = p.view.obj;
