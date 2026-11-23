@@ -45,8 +45,12 @@ export interface TabBeat {
   stop: () => void;
 }
 
+/** 這個網址能不能分享分頁：瀏覽器只在 https 或 localhost 提供 navigator.mediaDevices（正式站內網 http 沒有，2026-11-23 使用者回報 Cannot read properties of undefined）。 */
+export const canListenTab = (): boolean => typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getDisplayMedia === 'function';
+
 /** 請使用者分享這個分頁（含音訊）；拒絕或沒勾分享音訊會丟錯。`onEnd` 在使用者從瀏覽器停止分享時呼叫。 */
 export async function listenTab(onEnd: () => void): Promise<TabBeat> {
+  if (!canListenTab()) throw new Error('這個網址不能分享分頁音訊（瀏覽器只在 https 網址提供），燈光照固定節奏');
   const stream = await navigator.mediaDevices.getDisplayMedia({
     video: true, // Chrome 一定要帶畫面；拿到就關掉
     audio: true,

@@ -3,6 +3,9 @@
 // 只有人在住家裡才能操作（inHome）；貼連結播放、暫停／繼續、關掉。狀態由 CityView 交給場景並同步給大家
 import { ref } from 'vue';
 import { parseYouTube, type HomeTvState } from './homeTv';
+import { canListenTab } from './tabBeat';
+
+const beatSupported = canListenTab();
 
 const props = defineProps<{ inHome: boolean; state: HomeTvState; beatOn: boolean }>();
 const emit = defineEmits<{ play: [id: string]; pause: []; resume: []; stop: []; beat: [] }>();
@@ -39,10 +42,11 @@ function play() {
       </div>
     </div>
     <div class="tv-beat">
-      <button type="button" class="tv-btn" :class="{ primary: props.beatOn }" :aria-pressed="props.beatOn" data-testid="tv-beat" @click="emit('beat')">
+      <button type="button" class="tv-btn" :class="{ primary: props.beatOn }" :aria-pressed="props.beatOn" :disabled="!beatSupported" data-testid="tv-beat" @click="emit('beat')">
         {{ props.beatOn ? '🎵 燈光跟著音樂中（按一下停止）' : '🎵 舞廳燈跟著音樂' }}
       </button>
-      <p class="tv-note">瀏覽器會問要分享哪裡：選「這個分頁」並勾選分享分頁音訊。只在你的電腦分析節拍，不會傳出去；客廳牆上的開關要先打開舞廳燈。</p>
+      <p v-if="!beatSupported" class="tv-warn" data-testid="tv-beat-unsupported">這個網址是 http，瀏覽器不允許分享分頁音訊（要 https 才行），舞廳燈會照固定節奏閃。</p>
+      <p v-else class="tv-note">瀏覽器會問要分享哪裡：選「這個分頁」並勾選分享分頁音訊。只在你的電腦分析節拍，不會傳出去；客廳牆上的開關要先打開舞廳燈。</p>
     </div>
     <p class="tv-note">有些影片作者不允許嵌入播放，這種會播不出來。</p>
   </div>

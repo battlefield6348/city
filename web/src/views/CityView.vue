@@ -57,7 +57,7 @@ import CityRace from '@/city/CityRace.vue';
 import CityRaceApp from '@/city/CityRaceApp.vue';
 import CityGarageApp from '@/city/CityGarageApp.vue';
 import CityTvApp from '@/city/CityTvApp.vue';
-import { listenTab, type TabBeat } from '@/city/tabBeat';
+import { canListenTab, listenTab, type TabBeat } from '@/city/tabBeat';
 import { packDisco, packTv, parseDisco, parseTv, tvPause, tvPlay, tvResume, tvStop, TV_OFF, type HomeTvState } from '@/city/homeTv';
 import { loadMyVehicle, saveMyVehicle, type MyVehicle } from '@/city/myVehicle';
 import type { TrackKind } from '@/city/raceTrack';
@@ -486,7 +486,7 @@ onMounted(async () => {
     },
     disco: (mode) => {
       // 使用者回報沒跟著音樂閃：預設是固定節奏，要跟著音樂得在手機開、分享分頁音訊
-      if (mode !== 'off' && !beatOn.value) message.info('🎵 想讓燈光跟著音樂閃？打開手機（T）的「電視」分頁按「舞廳燈跟著音樂」，分享這個分頁的音訊', { duration: 5000 });
+      if (mode !== 'off' && !beatOn.value && canListenTab()) message.info('🎵 想讓燈光跟著音樂閃？打開手機（T）的「電視」分頁按「舞廳燈跟著音樂」，分享這個分頁的音訊', { duration: 5000 });
     },
     summon: (r, left) => {
       if (r === 'ok') message.success('你的車停在旁邊了');
