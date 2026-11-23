@@ -9,28 +9,32 @@ export interface BeatLevel {
 }
 
 export interface BeatState {
-  avg: number; // 低音的移動平均
+  avg: number; // 低音能量的移動平均
   last: number; // 上一拍的時間（秒）
   at: number; // 上一次更新的時間（秒）
+  peak: number; // 音量的慢速峰值（音量照它正規化）
   energy: number;
 }
 
-export const newBeat = (): BeatState => ({ avg: 0, last: -Infinity, at: 0, energy: 0 });
+export const newBeat = (): BeatState => ({ avg: 0, last: -Infinity, at: 0, peak: 0, energy: 0 });
 
-const BEAT_RATIO = 1.35; // 低音比平常大這麼多倍才算一拍
-const BEAT_MIN = 0.3; // 太小聲不算
+// 2026-11-23 使用者回報沒跟著閃：原本拿 getByteFrequencyData（分貝刻度）比「大 1.35 倍」，分貝刻度下幾乎不會成立。
+// 改成低音濾波後的線性能量（RMS 平方）跟最近一秒的平均比
+const BEAT_RATIO = 1.5; // 低音能量比平常大這麼多倍才算一拍
+const BEAT_MIN = 2e-4; // 太小聲（RMS 約 0.014 以下）不算
 const BEAT_GAP = 0.22; // 兩拍至少隔這麼久（約 270 BPM 以下）
 
-/** 一格：bass、loud 是 0～1 的低音與整體音量；回傳新的狀態（純函式）。 */
-export function stepBeat(s: BeatState, bass: number, loud: number, now: number): BeatState {
+/** 一格：bass 是低音濾波後的能量（RMS²）、rms 是整體音量；回傳新的狀態（純函式）。 */
+export function stepBeat(s: BeatState, bass: number, rms: number, now: number): BeatState {
   const dt = Math.min(0.2, Math.max(0, now - s.at));
   const beat = bass > BEAT_MIN && bass > s.avg * BEAT_RATIO && now - s.last > BEAT_GAP;
-  const k = 1 - Math.exp(-dt / 0.8);
+  const peak = Math.max(rms, s.peak * Math.exp(-dt / 4), 1e-4);
   return {
-    avg: s.avg + (bass - s.avg) * k,
+    avg: s.avg + (bass - s.avg) * (1 - Math.exp(-dt / 1)),
     last: beat ? now : s.last,
     at: now,
-    energy: s.energy + (loud - s.energy) * (1 - Math.exp(-dt / 0.3))
+    peak,
+    energy: s.energy + (rms / peak - s.energy) * (1 - Math.exp(-dt / 0.2))
   };
 }
 
@@ -56,12 +60,22 @@ export async function listenTab(onEnd: () => void): Promise<TabBeat> {
     throw new Error('沒有分享到聲音：請在分享視窗勾選「同時分享分頁音訊」');
   }
   const ctx = new AudioContext();
-  const analyser = ctx.createAnalyser();
-  analyser.fftSize = 1024;
-  analyser.smoothingTimeConstant = 0.5;
-  ctx.createMediaStreamSource(stream).connect(analyser); // 不接到喇叭，不然聲音放兩次
-  const bins = new Uint8Array(analyser.frequencyBinCount);
-  const bassTo = Math.max(1, Math.round(150 / (ctx.sampleRate / analyser.fftSize))); // 150 Hz 以下算低音
+  const src = ctx.createMediaStreamSource(stream); // 不接到喇叭，不然聲音放兩次
+  const low = ctx.createBiquadFilter();
+  low.type = 'lowpass';
+  low.frequency.value = 150; // 大鼓、貝斯
+  const bassAn = ctx.createAnalyser();
+  const fullAn = ctx.createAnalyser();
+  bassAn.fftSize = fullAn.fftSize = 1024;
+  src.connect(low).connect(bassAn);
+  src.connect(fullAn);
+  const buf = new Float32Array(1024);
+  const meanSquare = (an: AnalyserNode) => {
+    an.getFloatTimeDomainData(buf);
+    let sum = 0;
+    for (const v of buf) sum += v * v;
+    return sum / buf.length;
+  };
   let state = newBeat();
   let ended = false;
   const stop = () => {
@@ -77,12 +91,7 @@ export async function listenTab(onEnd: () => void): Promise<TabBeat> {
   return {
     read() {
       const now = performance.now() / 1000;
-      analyser.getByteFrequencyData(bins);
-      let bass = 0;
-      for (let i = 1; i <= bassTo; i++) bass += bins[i]!;
-      let all = 0;
-      for (const v of bins) all += v;
-      state = stepBeat(state, bass / bassTo / 255, all / bins.length / 255, now);
+      state = stepBeat(state, meanSquare(bassAn), Math.sqrt(meanSquare(fullAn)), now);
       return levelOf(state, now);
     },
     stop
