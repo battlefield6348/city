@@ -10197,8 +10197,12 @@ export class CityScene {
     this.homeView?.updateTime(now / 1000);
     const c = this.suburbs?.costco;
     const st = this.costcoState;
+    // PS5 搶購賽期間（S180，2026-11-23 使用者）：一般顧客、店員都藏起來、顧客不走動，不干擾比賽
+    const racing = this.rushActive();
+    for (const staff of this.costcoStaff) staff.root.visible = !racing;
+    for (const v of this.costcoShoppers.values()) v.root.visible = !racing;
     if (c && st) {
-      stepCostco(st, c, dt);
+      if (!racing) stepCostco(st, c, dt);
       this.costcoView?.update(st, now / 1000, this.costcoDoorT);
       const lift = this.costcoLift;
       const liftY = lift
@@ -10393,6 +10397,11 @@ export class CityScene {
     this.events.rushHit?.(cause); // 畫面跳是被什麼打回來的
   }
 
+  /** 這一場在集合、比賽或結果中（不論自己在不在賣場）。 */
+  private rushActive(): boolean {
+    return !!this.rush && rushPhase(this.rushNow().t, this.rush.wonAt) !== 'idle';
+  }
+
   /** 在賣場裡、集合或比賽中：只能用拳頭。 */
   private rushFists(): boolean {
     const st = this.rush;
@@ -10584,7 +10593,7 @@ export class CityScene {
     if (nearHomeDesk(this.home, this.eye, feet)) return 'home-desk';
     if (nearHomeNotebook(this.home, this.eye, feet)) return 'home-notebook';
     if (nearHomeConsole(this.home, this.eye, feet)) return 'home-console';
-    const prompt = costcoPromptAt(this.suburbs?.costco ?? null, this.costcoState, this.lootBag, this.ownedLoot, this.eye);
+    const prompt = this.rushActive() ? null : costcoPromptAt(this.suburbs?.costco ?? null, this.costcoState, this.lootBag, this.ownedLoot, this.eye); // 比賽期間不搶顧客、不結帳（S180）
     if (!prompt) return null;
     if (prompt.kind === 'snatch') return 'costco-snatch';
     if (prompt.kind === 'grab') return prompt.item === 'ps5' ? 'costco-ps5' : 'costco-gta6';
@@ -10623,7 +10632,7 @@ export class CityScene {
       }
       return '沙發 · 按 E 坐下';
     }
-    const prompt = costcoPromptAt(this.suburbs?.costco ?? null, this.costcoState, this.lootBag, this.ownedLoot, this.eye);
+    const prompt = this.rushActive() ? null : costcoPromptAt(this.suburbs?.costco ?? null, this.costcoState, this.lootBag, this.ownedLoot, this.eye); // 比賽期間不搶顧客、不結帳（S180）
     return prompt?.label ?? null;
   }
 
@@ -10877,7 +10886,7 @@ export class CityScene {
     }
     const c = this.suburbs?.costco;
     const st = this.costcoState;
-    if (!c || !st) return false;
+    if (!c || !st || this.rushActive()) return false;
     const res = interactCostco(c, st, this.lootBag, this.ownedLoot, this.eye);
     if (!res.handled) return false;
     this.lootBag = res.bag;
