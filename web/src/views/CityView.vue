@@ -57,6 +57,7 @@ import CityRace from '@/city/CityRace.vue';
 import CityRaceApp from '@/city/CityRaceApp.vue';
 import CityGarageApp from '@/city/CityGarageApp.vue';
 import CityTvApp from '@/city/CityTvApp.vue';
+import { listenTab, type TabBeat } from '@/city/tabBeat';
 import { packTv, parseTv, tvPause, tvPlay, tvResume, tvStop, TV_OFF, type HomeTvState } from '@/city/homeTv';
 import { loadMyVehicle, saveMyVehicle, type MyVehicle } from '@/city/myVehicle';
 import type { TrackKind } from '@/city/raceTrack';
@@ -107,6 +108,27 @@ const tvPlayId = (id: string) => setTv(tvPlay(id, Date.now()));
 const tvPauseNow = () => setTv(tvPause(homeTv.value, Date.now()));
 const tvResumeNow = () => setTv(tvResume(homeTv.value, Date.now()));
 const tvStopNow = () => setTv(tvStop(Date.now()));
+// 舞廳燈跟著音樂（2026-11-23 使用者）：分享這個分頁的音訊、本機分析節拍，不送出去
+let tabBeat: TabBeat | null = null;
+const beatOn = ref(false);
+function stopBeat() {
+  tabBeat?.stop();
+  tabBeat = null;
+  beatOn.value = false;
+  scene.value?.setHomeBeat(null);
+}
+async function toggleBeat() {
+  if (tabBeat) return stopBeat();
+  try {
+    const b = await listenTab(stopBeat);
+    tabBeat = b;
+    beatOn.value = true;
+    scene.value?.setHomeBeat(b.read);
+  } catch (e) {
+    message.warning(e instanceof Error && e.name !== 'NotAllowedError' ? e.message : '沒有分享分頁音訊，燈光照固定節奏');
+  }
+}
+onBeforeUnmount(stopBeat);
 // 場景可能是夜晚，但介面仍是淺色；按鈕要有自己的底色，不能透出夜空。
 const cityButtonTheme: NonNullable<GlobalThemeOverrides['Button']> = {
   color: 'var(--iini-overlay)',
@@ -1472,7 +1494,7 @@ onBeforeUnmount(offChange);
         >
           <template #gossip><CityGossipReader @count="scene?.setGossipCount($event)" @read="markGossipRead" /></template>
           <template v-if="PLAY" #garage><city-garage-app :selected="myVehicle" @pick="pickVehicle" /></template>
-          <template v-if="PLAY" #tv><city-tv-app :in-home="tvInHome" :state="homeTv" @play="tvPlayId" @pause="tvPauseNow" @resume="tvResumeNow" @stop="tvStopNow" /></template>
+          <template v-if="PLAY" #tv><city-tv-app :in-home="tvInHome" :state="homeTv" :beat-on="beatOn" @beat="toggleBeat" @play="tvPlayId" @pause="tvPauseNow" @resume="tvResumeNow" @stop="tvStopNow" /></template>
           <template v-if="PLAY" #race>
             <city-race-app :race="race" :kinds="trackKinds" :online="connectionId() !== null" />
           </template>

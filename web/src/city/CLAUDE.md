@@ -307,6 +307,7 @@
 - 音效：`sacredSound.ts` 的 `fwLaunch`／`fwBoom` 與 `playFirework(kind, 距離)`（照聲速延遲、越遠越小聲），CityView 接 `firework` 事件
 - shortcut：2D 像素模式沒畫；煙火不照亮海面與地面；聲音排進 setTimeout 後才離開海邊、暫停，最後一兩聲照樣會響
 
+- 客廳舞廳燈（2026-11-23 使用者）：客廳東牆開關（`costco.ts` 的 `nearHomeUse` 'disco'），E 依序切 關 → EDM → 抒情（`CityScene.homeDisco`，只在本機）；`costcoModel.ts` 的 `setDisco`：所有對外窗的捲簾約 4 秒捲下（照真實時間）、天花板彩球、56 個光點從球心照固定方向射到客廳盒子（`HOME_MEZZ` 往西、往北是開放的不投）並跟著轉（不用真的光源，加光源所有材質要重新編譯），屋內自發光的白牆跟著暗；`darkness()` 人在屋裡時給場景，3D 主畫面 render 前把 `hemi`／`sun` 乘 `1 − darkness`、畫完放回（不能直接改，`updateAtmosphere` 不是每格重寫，會越乘越暗）。EDM 快轉、彩虹色、128 BPM 閃；抒情慢轉、暖粉紫呼吸。跟著音樂：`tabBeat.ts`（`tabBeat.test.ts`）YouTube 是跨網域 iframe 拿不到聲音，手機電視分頁的按鈕用 `getDisplayMedia` 請使用者分享這個分頁的音訊（不接喇叭），`stepBeat` 照 150 Hz 以下的低音比移動平均大 1.35 倍算一拍，`setBeat` 讓 EDM 打拍閃、抒情照音量呼吸；使用者從瀏覽器停止分享就回固定節奏。shortcut：2D 沒畫；別人看不到你的燈；只在客廳那一塊投光點
 - 讀取畫面連動活動（`launchEvent.ts`，`launchEvent.test.ts`；2026-11-18 使用者：慶祝 GTA6 11/19 00:00 上線）：`launchPhase(now)` 11/19 00:00 前 `countdown`、之後 null（回原本的讀取畫面）；CityView 的 `.boot--neon` 是原創熱帶霓虹讀取畫面（夕陽漸層、條紋太陽、棕櫚剪影、鉻色霓虹字「IINI CITY」、正下方倒數到 GTA6 上線；活動期間讀取畫面至少停 `LAUNCH_BOOT_MS` 3 秒，讀完了也一樣）。只用名字當文字，不放對方 Logo、字體、宣傳圖
 - 載入提示（`loadingTips.ts`，`loadingTips.test.ts`）：`LOADING_TIPS` 文案、`tipOrder(數量, 上次第一則, random)` 洗牌並避開上次開頭；畫面在 `components/CityLoadingTips.vue`；新增提示前先核對入口真的接好（`docs/designs/2026-11-13-city-loading-tips.md`）
 

@@ -1203,7 +1203,7 @@ export function onHome(home: Home | null, p: Point, m = 0): boolean {
   return inBox(p, yard, m);
 }
 
-export type HomeUseId = 'kitchen-tap' | 'stove' | 'toaster' | 'fridge' | 'bath-tap' | 'tub' | 'toilet' | 'shower' | 'pool-door';
+export type HomeUseId = 'kitchen-tap' | 'stove' | 'toaster' | 'fridge' | 'bath-tap' | 'tub' | 'toilet' | 'shower' | 'pool-door' | 'disco';
 
 /** 廚房、主浴與泳池落地門的 E 互動點；高度分層避免一樓提示穿到二樓。 */
 export function nearHomeUse(home: Home | null, p: Point, feetY = 0): HomeUseId | null {
@@ -1219,7 +1219,8 @@ export function nearHomeUse(home: Home | null, p: Point, feetY = 0): HomeUseId |
     ['tub', 2.85, -2.0, HOME_STORY, 0.48],
     ['toilet', 2.94, -1.43, HOME_STORY, 0.38],
     ['shower', 2.26, -2.12, HOME_STORY, 0.38],
-    ['pool-door', -0.8, 2.2, 0, 0.52]
+    ['pool-door', -0.8, 2.2, 0, 0.52],
+    ['disco', 2.85, 1.95, 0, 0.4] // 客廳東牆舞廳燈開關（costcoModel 畫在牆上）
   ];
   return fixtures.find(([, fx, fz, fy, radius]) => Math.abs(feetY - fy) < 0.48 && Math.hypot(x - fx, z - fz) <= radius)?.[0] ?? null;
 }

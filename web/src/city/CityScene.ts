@@ -85,7 +85,9 @@ import {
 } from './costco';
 import { BELL, BELL_DELAY, HOLD_TO_WIN, holderAt, playerHitHolder, playerZap, penSpot, wallBoxes, applyRush, createRush, GOAL, GRAB_R, ITEM_LABELS, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, PEN, playerGrab, playerShove, playerUse, rankOf, RUSH_EVERY, RUSH_MAX, rushBoxes, rushClock, rushPhase, rushWorld, BOOST, START_S, LANE_HW, stepRush, type KnockCause, type RushEvent, type RushPlayer, type RushPhase, type RushState } from './ps5Rush';
 import { RushView } from './ps5RushModel';
-import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type HomeView, type HomeUseState } from './costcoModel';
+import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type DiscoMode, type HomeView, type HomeUseState } from './costcoModel';
+
+import type { BeatLevel } from './tabBeat';
 import { markShrine, shrineMeshes } from './pixel/ShrinePixel';
 import { airportMeshes, markAirport } from './pixel/airportPixel';
 import { markSite, siteMeshes } from './pixel/SitePixel';
@@ -235,6 +237,9 @@ interface Palette {
   // 街道家具：人行道緣（街區外圈）、路面標線、燈桿、路燈燈頭；glow 是路燈照在地上的光暈（白天 0 不畫）
   street: { curb: string; marking: string; pole: string; lamp: string; glow: number };
 }
+// 客廳舞廳燈（2026-11-23 使用者）：牆上開關依序切換
+const DISCO_NEXT: Record<DiscoMode, DiscoMode> = { off: 'edm', edm: 'ballad', ballad: 'off' };
+const DISCO_LABEL: Record<DiscoMode, string> = { off: '關', edm: 'EDM', ballad: '抒情' };
 /** 進出遊玩模式時，光線在「照調色盤」與「照遊戲時間」之間漸變的秒數。 */
 const TIME_FADE_SECONDS = 1.5;
 /** 太陽不跟遊戲時間時的位置（原本固定的位置）。 */
@@ -1899,6 +1904,8 @@ export class CityScene {
   private hallObj: THREE.Object3D | null = null; // 市政大樓（S130：俯瞰點它開市政功能選單）
   private home: Home | null = null; // 市區住家（S160）
   private homeView: HomeView | null = null;
+  private homeDisco: DiscoMode = 'off'; // 客廳舞廳燈（2026-11-23 使用者），只在本機
+  private homeBeat: (() => BeatLevel) | null = null;
   private homeGarage: GarageState = { open: 0, hold: 0 };
   private homePoolDoorOpen = false;
   private homeUseState: HomeUseState = { kitchenTap: false, bathTap: false, shower: false, tub: false, toiletFlush: false, stove: false, food: null, toaster: 'off', fridgeOpen: false, fridgeStock: true, drink: null };
@@ -3320,6 +3327,8 @@ export class CityScene {
       this.homeGarage = { open: 0, hold: 0 };
       this.homeView = makeHomeView(this.home);
       this.homeView.update(this.lootBag, this.ownedLoot);
+      this.homeView.setDisco(this.homeDisco);
+      this.homeView.setBeat(this.homeBeat);
       this.city.add(this.homeView.root);
       const homeSign = document.createElement('div');
       homeSign.className = 'city-sign';
@@ -10844,6 +10853,7 @@ export class CityScene {
       case 'toaster': return s.toaster === 'off' ? '吐司機 · 按 E 烤吐司' : s.toaster === 'toasting' ? '吐司烘烤中…' : '吐司好了 · 按 E 收取';
       case 'fridge': return s.fridgeOpen ? `冰箱已開 · 按 E 拿${s.drink === 'cola' ? '啤酒' : '可樂'}` : '冰箱 · 按 E 開門';
       case 'pool-door': return `落地窗 · 按 E ${this.homePoolDoorOpen ? '關閉' : '打開'}通往泳池`;
+      case 'disco': return `舞廳燈（目前${DISCO_LABEL[this.homeDisco]}）· 按 E 切到${DISCO_LABEL[DISCO_NEXT[this.homeDisco]]}`;
     }
   }
 
@@ -10870,6 +10880,10 @@ export class CityScene {
   private interactHomeUse(id: HomeUseId): boolean {
     const s = this.homeUseState;
     switch (id) {
+      case 'disco':
+        this.homeDisco = DISCO_NEXT[this.homeDisco];
+        this.homeView?.setDisco(this.homeDisco);
+        return true;
       case 'pool-door':
         this.homePoolDoorOpen = !this.homePoolDoorOpen;
         this.homeView?.setPoolDoor(this.homePoolDoorOpen);
@@ -12790,6 +12804,12 @@ export class CityScene {
   inHomeNow() {
     if (this.mode !== 'walk') return false;
     return (this.inHome() && this.feet() < HOME_H) || homeYardY(this.home, this.eye) !== null; // 後院（2026-11-23 使用者：二樓、泳池也算住家）
+  }
+
+  /** 舞廳燈跟著分享分頁音訊的節拍（CityView 的電視分頁開關）；null 回到固定節奏。 */
+  setHomeBeat(read: (() => BeatLevel) | null) {
+    this.homeBeat = read;
+    this.homeView?.setBeat(read);
   }
 
   setHomeTv(s: HomeTvState) {
@@ -17735,9 +17755,15 @@ export class CityScene {
         this.tagStatic(this.suburbGroup);
       }
       const muted = this.renderer.shadowMap.needsUpdate ? this.muteMovers() : [];
+      // 舞廳燈開著、人在屋裡：全場光線暫時調暗（屋外照常；畫完放回，updateAtmosphere 才不會越乘越暗）
+      const dark = this.homeView?.darkness() ?? 0;
+      const lights = [this.hemi.intensity, this.sun.intensity] as const;
+      this.hemi.intensity *= 1 - dark;
+      this.sun.intensity *= 1 - dark;
       try {
         this.renderer.render(this.scene, this.camera);
       } finally {
+        [this.hemi.intensity, this.sun.intensity] = lights;
         for (const o of fogged) o.visible = true;
         for (const o of muted) o.castShadow = true;
       }

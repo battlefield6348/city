@@ -4,8 +4,8 @@
 import { ref } from 'vue';
 import { parseYouTube, type HomeTvState } from './homeTv';
 
-const props = defineProps<{ inHome: boolean; state: HomeTvState }>();
-const emit = defineEmits<{ play: [id: string]; pause: []; resume: []; stop: [] }>();
+const props = defineProps<{ inHome: boolean; state: HomeTvState; beatOn: boolean }>();
+const emit = defineEmits<{ play: [id: string]; pause: []; resume: []; stop: []; beat: [] }>();
 
 const link = ref('');
 const error = ref('');
@@ -38,6 +38,12 @@ function play() {
         <button type="button" class="tv-btn" :disabled="!props.inHome" data-testid="tv-stop" @click="emit('stop')">關掉</button>
       </div>
     </div>
+    <div class="tv-beat">
+      <button type="button" class="tv-btn" :class="{ primary: props.beatOn }" :aria-pressed="props.beatOn" data-testid="tv-beat" @click="emit('beat')">
+        {{ props.beatOn ? '🎵 燈光跟著音樂中（按一下停止）' : '🎵 舞廳燈跟著音樂' }}
+      </button>
+      <p class="tv-note">瀏覽器會問要分享哪裡：選「這個分頁」並勾選分享分頁音訊。只在你的電腦分析節拍，不會傳出去；客廳牆上的開關要先打開舞廳燈。</p>
+    </div>
     <p class="tv-note">有些影片作者不允許嵌入播放，這種會播不出來。</p>
   </div>
 </template>
@@ -62,4 +68,6 @@ function play() {
 .tv-now { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; }
 .tv-status { font-size: 13px; }
 .tv-actions { display: flex; gap: 6px; }
+.tv-beat { margin-top: 12px; }
+.tv-beat .tv-btn { width: 100%; }
 </style>

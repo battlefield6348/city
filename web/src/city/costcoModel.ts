@@ -3,6 +3,7 @@
 // - 收銀櫃台高度：0.22（約 82cm，剛好在人物腰部，收銀員上半身完整露出）
 // - 熟食部飲料機高度：0.48（與人物 0.48 等高，同場景販賣機 VEND_HEIGHT = 0.48）
 // - 客廳沙發坐墊高度：0.11（約 42cm，坐下時自然舒適）
+import type { BeatLevel } from './tabBeat';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
@@ -860,10 +861,18 @@ export interface HomeView {
   setGarage: (open: number) => void;
   setPoolDoor: (open: boolean) => void;
   setHomeUse: (state: HomeUseState) => void;
+  /** 客廳舞廳燈（2026-11-23 使用者）：開了窗簾慢慢捲下、屋內變暗、天花板彩球轉。 */
+  setDisco: (mode: DiscoMode) => void;
+  /** 屋內暗了幾成（0～1，人不在屋裡是 0）；場景照它調暗全場光線。 */
+  darkness: () => number;
+  /** 跟著音樂的節拍（tabBeat.ts）；null 回到固定節奏。 */
+  setBeat: (read: (() => BeatLevel) | null) => void;
   /** 遊戲室 RGB 燈光動畫。秒。 */
   updateTime: (now: number) => void;
   update: (bag: LootBag, owned: OwnedLoot) => void;
 }
+
+export type DiscoMode = 'off' | 'edm' | 'ballad';
 
 export interface HomeUseState {
   kitchenTap: boolean;
@@ -1737,6 +1746,131 @@ export function makeHomeView(home: Home): HomeView {
   // 落地窗旁從天花板垂下的淺灰窗簾（參考照片）
   for (const cx of [-1.32, -0.28, 1.63, 2.87]) addBox(0.1, H - 0.14, 0.03, '#b9b4ab', cx, 0.04, D / 2 - T / 2 - 0.05, false);
   addBox(0.03, H - 0.14, 0.1, '#b9b4ab', W / 2 - T / 2 - 0.05, 0.04, -0.05, false);
+  // 舞廳燈的捲簾（2026-11-23 使用者：開關打開後所有窗戶窗簾慢慢捲下來）：[中心, 寬, 頂, 高, 沿哪個軸]，貼在窗內側；頂端捲筒一直在
+  const blinds: { mesh: THREE.Mesh; h: number }[] = [];
+  {
+    const sIn = D / 2 - T / 2 - 0.02;
+    const nIn = -D / 2 + T / 2 + 0.02;
+    const eIn = W / 2 - T / 2 - 0.02;
+    const up = HOME_H - story - 0.06;
+    const fabric = new THREE.MeshLambertMaterial({ color: '#4a4540', side: THREE.DoubleSide });
+    const list: [number, number, number, number, number, 'x' | 'z'][] = [
+      [-0.8, sIn, 1.0, H - 0.02, H - 0.04, 'x'],
+      [2.25, sIn, 1.2, H - 0.02, H - 0.04, 'x'],
+      [-2.12, nIn, 1.24, HOME_H - 0.03, up, 'x'],
+      [2.12, nIn, 1.24, HOME_H - 0.03, up, 'x'],
+      ...([-1.25, 1.25, 2.4] as const).map((x): [number, number, number, number, number, 'x'] => [x, nIn, 0.5, 0.58, 0.48, 'x']),
+      [eIn, 0.925, 1.45, 0.73, 0.73, 'z'],
+      [eIn, -1.42, 1.16, HOME_H - 0.03, up, 'z']
+    ];
+    for (const [x, z, w, top, h, axis] of list) {
+      const geo = new THREE.BoxGeometry(axis === 'x' ? w : 0.012, 1, axis === 'x' ? 0.012 : w).translate(0, -0.5, 0);
+      const mesh = new THREE.Mesh(geo, fabric);
+      mesh.position.set(x, top - 0.03, z);
+      mesh.visible = false;
+      root.add(mesh);
+      blinds.push({ mesh, h: h - 0.03 });
+      addBox(axis === 'x' ? w + 0.04 : 0.04, 0.03, axis === 'x' ? 0.04 : w + 0.04, '#d6d3cc', mesh.position.x, top - 0.03, mesh.position.z, false);
+    }
+  }
+  // 客廳挑高處的舞廳彩球（加平面鏡片的多面球）與投在牆、地、天花板上的光點；光點不用真的光源（加光源所有材質要重新編譯）
+  const ballMat = new THREE.MeshLambertMaterial({ color: '#c9ced6', flatShading: true, emissive: 0x000000 });
+  const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(0.085, 2), ballMat);
+  const BALL = new THREE.Vector3(0.65, H - 0.36, 1.35);
+  ball.position.copy(BALL);
+  root.add(ball);
+  addBox(0.004, 0.27, 0.004, '#3f3f46', BALL.x, H - 0.36 + 0.08, BALL.z, false);
+  const DOTS = 56;
+  const Y_AXIS = new THREE.Vector3(0, 1, 0);
+  const dotMat = new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide });
+  const dots = new THREE.InstancedMesh(new THREE.CircleGeometry(0.04, 12), dotMat, DOTS);
+  dots.frustumCulled = false;
+  dots.visible = false;
+  for (let i = 0; i < DOTS; i++) dots.setColorAt(i, new THREE.Color(0, 0, 0));
+  interior.add(dots);
+  // 光點的方向固定（費氏球面），彩球轉時整組繞 y 轉；落點是從球心射出去碰到客廳盒子的哪一面
+  const dirs = Array.from({ length: DOTS }, (_, i) => {
+    const y = 1 - (2 * (i + 0.5)) / DOTS;
+    const r = Math.sqrt(1 - y * y);
+    const a = i * 2.399963;
+    return new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r);
+  });
+  const ROOM = { x0: HOME_MEZZ.x, x1: W / 2 - T, y0: 0.005, y1: H - 0.1, z0: HOME_MEZZ.z, z1: D / 2 - T };
+  // 開關在客廳東牆、落地窗南邊（站的位置在 costco.ts 的 nearHomeUse 'disco'）
+  addBox(0.012, 0.07, 0.05, '#f7f7f5', W / 2 - T - 0.006, 0.3, 1.95, false);
+  const discoKnob = addBox(0.014, 0.025, 0.018, '#71717a', W / 2 - T - 0.014, 0.322, 1.95, false);
+  let disco: DiscoMode = 'off';
+  let beatOf: (() => BeatLevel) | null = null;
+  let rolled = 0; // 捲簾放下幾成
+  let lastNow = 0;
+  let spin = 0;
+  const baseEmissive = new Map<THREE.MeshLambertMaterial, THREE.Color>();
+  const tmp = new THREE.Object3D();
+  const col = new THREE.Color();
+  const dir = new THREE.Vector3();
+  const updateDisco = (now: number) => {
+    const dt = Math.min(0.5, Math.max(0, now - lastNow)); // 照真實時間，畫面卡的電腦一樣約 4 秒捲完
+    lastNow = now;
+    const target = disco === 'off' ? 0 : 1;
+    if (rolled === target && disco === 'off') return;
+    rolled = target > rolled ? Math.min(1, rolled + dt / 4) : Math.max(0, rolled - dt / 4); // 約 4 秒捲完
+    for (const b of blinds) {
+      b.mesh.visible = rolled > 0.001;
+      b.mesh.scale.y = Math.max(0.001, rolled * b.h);
+    }
+    // 屋內自發光的白牆跟著變暗（全場光線由場景照 darkness() 調）
+    const keep = 1 - darkness() * 0.85;
+    for (const m of mats.values()) {
+      let base = baseEmissive.get(m);
+      if (!base) baseEmissive.set(m, (base = m.emissive.clone()));
+      m.emissive.copy(base).multiplyScalar(keep);
+    }
+    const edm = disco === 'edm';
+    const lit = disco === 'off' ? 0 : Math.max(0, rolled - 0.3) / 0.7; // 窗簾放到一半才開始亮
+    // EDM：快轉、彩虹色、跟 128 BPM 的拍子閃；抒情：慢轉、暖粉紫、慢慢呼吸
+    spin += dt * (edm ? 1.7 : 0.25);
+    ball.rotation.y = spin;
+    // 有分享分頁音訊就跟著真的節拍：EDM 打拍子閃、抒情照音量呼吸；沒有就照固定節奏
+    const heard = beatOf && lit > 0 ? beatOf() : null;
+    const beat = heard ? 0 : (now * 128) / 60;
+    const pulse = heard
+      ? edm ? 0.25 + 0.75 * heard.pulse : 0.35 + 0.65 * Math.min(1, heard.energy * 2.5)
+      : edm ? 0.35 + 0.65 * (1 - (beat % 1)) ** 2 : 0.6 + 0.4 * Math.sin(now * 0.8);
+    if (heard && edm && heard.pulse > 0.9) spin += 0.35; // 打到拍子彩球多轉一下，光點跟著跳
+    ballMat.emissive.setHSL(edm ? (now * 0.3) % 1 : 0.88, edm ? 1 : 0.5, 0.25 * lit * pulse);
+    dots.visible = lit > 0;
+    if (!dots.visible) return;
+    for (let i = 0; i < DOTS; i++) {
+      dir.copy(dirs[i]!).applyAxisAngle(Y_AXIS, spin);
+      // 射線碰盒子哪一面（從盒子裡往外，取最近的出口）
+      let t = Infinity;
+      let face = -1;
+      const axes = [
+        [dir.x, BALL.x, ROOM.x0, ROOM.x1, 0],
+        [dir.y, BALL.y, ROOM.y0, ROOM.y1, 1],
+        [dir.z, BALL.z, ROOM.z0, ROOM.z1, 2]
+      ] as const;
+      for (const [d, o, lo, hi, k] of axes) {
+        if (Math.abs(d) < 1e-6) continue;
+        const tt = ((d > 0 ? hi : lo) - o) / d;
+        if (tt < t) { t = tt; face = k * 2 + (d > 0 ? 1 : 0); }
+      }
+      // 往西、往北是開放的（夾層欄杆外），那邊不投光點
+      const open = face === 0 || face === 4;
+      tmp.position.copy(BALL).addScaledVector(dir, t - 0.004);
+      tmp.rotation.set(face === 2 || face === 3 ? -Math.PI / 2 : 0, face === 0 || face === 1 ? Math.PI / 2 : 0, 0);
+      tmp.scale.setScalar(open ? 0 : 0.7 + t * 0.18);
+      tmp.updateMatrix();
+      dots.setMatrixAt(i, tmp.matrix);
+      const flick = !edm ? 1 : heard ? ((i + Math.floor(spin * 4)) % 3 === 0 ? 1 : 0.35) : (i + Math.floor(beat * 2)) % 3 === 0 ? 1 : 0.35;
+      if (edm) col.setHSL((i / DOTS + now * 0.25) % 1, 1, 0.55);
+      else col.set(['#ffb4c8', '#ffd9a8', '#c8b4ff'][i % 3]!);
+      dots.setColorAt(i, col.multiplyScalar(lit * pulse * flick));
+    }
+    dots.instanceMatrix.needsUpdate = true;
+    if (dots.instanceColor) dots.instanceColor.needsUpdate = true;
+  };
+  const darkness = () => (inside ? rolled * (disco === 'edm' ? 0.9 : 0.8) : 0);
   // 電視主牆：白色大理石紋（參考照片），夾在兩扇落地窗中間、從地板到天花板
   {
     const tex = marbleTexture();
@@ -2302,9 +2436,18 @@ export function makeHomeView(home: Home): HomeView {
       poolDoorLeaves[1].rotation.y = amount;
     },
     setHomeUse: setHomeApplianceState,
+    setDisco(mode: DiscoMode) {
+      disco = mode;
+      discoKnob.material = mat(mode === 'off' ? '#71717a' : mode === 'edm' ? '#22d3ee' : '#f9a8d4');
+    },
+    darkness,
+    setBeat(read: (() => BeatLevel) | null) {
+      beatOf = read;
+    },
     setTv: paintTv,
     setComputer: paintPc,
     updateTime(now: number) {
+      updateDisco(now);
       // 遊戲室燈條在紫與藍之間慢慢呼吸（2026-11-20 使用者選深灰底＋紫藍燈）
       const k = (Math.sin(now * 0.7) + 1) / 2;
       const color = GAME_PURPLE.clone().lerp(GAME_BLUE, k);
