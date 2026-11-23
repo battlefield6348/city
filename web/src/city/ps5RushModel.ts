@@ -1,14 +1,77 @@
-// PS5 開賣搶購賽的樣子（S180）：幾百個 NPC 用兩組 InstancedMesh（身體、頭），擺錘（巨型衛生紙捆）、旋轉掃桿、
+// PS5 開賣搶購賽的樣子（S180）：幾百個 NPC 用城裡居民同一套 Kenney 角色，跑步、待機、倒地預先烘成靜態姿勢、
+// 每個（角色 × 姿勢）一組 InstancedMesh（300 個骨架動畫太吃效能；角色還沒載好時先用方塊人），擺錘（巨型衛生紙捆）、旋轉掃桿、
 // 道具、飛出去的衛生紙與購物車、油漬、PS5 展示台、起跑線封鎖帶與開賣布條。整組放在一個跟賣場同方向的群組裡，
 // 子物件直接用賣場局部座標（x = u、z = s），所以照 ps5Rush.ts 的數字擺就好。
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { Costco } from './costco';
 import { makeLootBox } from './costcoModel';
 import { GOAL, ITEM_KINDS, ITEM_SPOTS, LANE_HW, MAX_OILS, MAX_SHOTS, PENDULUM_LEN, PENDULUM_R, PENDULUM_TOP, PENDULUMS, pendulumAt, START_S, SWEEPER, sweeperAngle, type ItemKind, type RushPhase, type RushState } from './ps5Rush';
 
 const SHIRTS = ['#e11d48', '#2563eb', '#16a34a', '#f59e0b', '#7c3aed', '#0891b2', '#f97316', '#475569', '#db2777', '#65a30d'];
-const SKIN = '#f1c6a0';
+const CROWD_AVATARS = 8; // 用幾種角色（每種 RUN_FRAMES + 2 組 InstancedMesh，draw call 跟著乘）
+const RUN_FRAMES = 6; // 跑步動作烘幾格
+const IDLE = RUN_FRAMES; // 姿勢索引：0～5 跑步、6 待機、7 倒地
+const DOWN = RUN_FRAMES + 1;
+
+/** 角色模板（同城裡居民的 resKit）。 */
+export interface CrowdKit {
+  scene: THREE.Object3D;
+  clips: THREE.AnimationClip[];
+  scale: number;
+}
+
+/** 把骨架角色在某個動作的某一刻烘成一塊靜態幾何（蒙皮照骨頭算好、掛在骨頭上的頭手照世界矩陣），腳底在原點、正面 +z。 */
+function bakePoses(kit: CrowdKit, poses: { clip: string; at: number }[]): { geos: THREE.BufferGeometry[]; map: THREE.Texture | null; runDur: number } {
+  const root = cloneSkinned(kit.scene);
+  root.position.set(0, 0, 0);
+  root.rotation.set(0, 0, 0);
+  root.scale.setScalar(kit.scale);
+  const mixer = new THREE.AnimationMixer(root);
+  let map: THREE.Texture | null = null;
+  const run = THREE.AnimationClip.findByName(kit.clips, 'sprint');
+  const v = new THREE.Vector3();
+  const geos = poses.map(({ clip, at }) => {
+    mixer.stopAllAction();
+    const c = THREE.AnimationClip.findByName(kit.clips, clip);
+    if (c) {
+      mixer.clipAction(c).reset().play();
+      mixer.setTime(Math.min(at * c.duration, c.duration - 1e-3)); // at 是動作的幾成
+    }
+    root.updateMatrixWorld(true);
+    const parts: THREE.BufferGeometry[] = [];
+    root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const mat = [mesh.material].flat()[0] as THREE.MeshStandardMaterial | undefined;
+      map ??= mat?.map ?? null;
+      // 蒙皮要照原本的頂點編號算（skinIndex 對得上），算完再攤平成非索引（各部位才合得起來）
+      const src = mesh.geometry;
+      const pos = src.getAttribute('position');
+      const arr = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i);
+        if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) (mesh as THREE.SkinnedMesh).applyBoneTransform(i, v);
+        v.applyMatrix4(mesh.matrixWorld).toArray(arr, i * 3);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+      const uv = src.getAttribute('uv');
+      g.setAttribute('uv', uv ? uv.clone() : new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2));
+      if (src.index) g.setIndex(src.index.clone());
+      const flat = g.index ? g.toNonIndexed() : g;
+      if (flat !== g) g.dispose();
+      flat.computeVertexNormals();
+      parts.push(flat);
+    });
+    const merged = mergeGeometries(parts) ?? new THREE.BufferGeometry();
+    parts.forEach((p) => p.dispose());
+    return merged;
+  });
+  mixer.stopAllAction();
+  return { geos, map, runDur: run?.duration ?? 0.6 };
+}
 
 const lambert = (color: string) => new THREE.MeshLambertMaterial({ color });
 function box(w: number, h: number, d: number, x: number, y: number, z: number) {
@@ -63,15 +126,16 @@ function banner(text: string, w: number, h: number): THREE.Mesh {
   }
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide }));
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map }));
   mesh.userData.disposeMap = map;
   return mesh;
 }
 
 export class RushView {
   readonly root = new THREE.Group();
-  private bodies: THREE.InstancedMesh;
-  private heads: THREE.InstancedMesh;
+  private crowd: THREE.InstancedMesh[][] = []; // [角色][姿勢]；方塊人只有一組
+  private runDur = 0.6;
+  readonly baked: boolean;
   private shown: { u: number; s: number; h: number }[] = [];
   private pendulums: THREE.Group[] = [];
   private sweeper = new THREE.Group();
@@ -88,19 +152,33 @@ export class RushView {
   private v = new THREE.Vector3();
   private one = new THREE.Vector3(1, 1, 1);
 
-  constructor(c: Costco, count: number) {
+  constructor(c: Costco, count: number, kits: CrowdKit[] | null) {
     this.root.position.set(c.door.x, 0, c.door.z);
     this.root.rotation.y = Math.atan2(c.out.x, c.out.z);
     this.root.visible = false;
-    // 人：身體（衣服色每個不同）＋頭
-    const body = mergeGeometries([new THREE.CylinderGeometry(0.075, 0.07, 0.22, 8).translate(0, 0.25, 0), box(0.12, 0.14, 0.07, 0, 0.07, 0)])!;
-    this.bodies = new THREE.InstancedMesh(body, lambert('#ffffff'), count);
-    this.heads = new THREE.InstancedMesh(new THREE.SphereGeometry(0.065, 10, 8).translate(0, 0.42, 0), lambert(SKIN), count);
-    const col = new THREE.Color();
-    for (let i = 0; i < count; i++) this.bodies.setColorAt(i, col.set(SHIRTS[i % SHIRTS.length]!));
-    for (const m of [this.bodies, this.heads]) {
+    this.baked = !!kits?.length;
+    if (kits?.length) {
+      const n = Math.min(CROWD_AVATARS, kits.length);
+      const per = Math.ceil(count / n);
+      const poses = [...Array.from({ length: RUN_FRAMES }, (_, f) => ({ clip: 'sprint', at: f / RUN_FRAMES })), { clip: 'idle', at: 0 }, { clip: 'die', at: 1 }];
+      for (let a = 0; a < n; a++) {
+        const b = bakePoses(kits[Math.floor((a * kits.length) / n)]!, poses);
+        this.runDur = b.runDur;
+        const mat = new THREE.MeshLambertMaterial({ map: b.map }); // 色票是角色模板的，不在這裡釋放
+        this.crowd.push(b.geos.map((g) => new THREE.InstancedMesh(g, mat, per)));
+      }
+    } else {
+      // 角色還沒載好：方塊人（衣服色每個不同）
+      const body = mergeGeometries([new THREE.CylinderGeometry(0.075, 0.07, 0.22, 8).translate(0, 0.25, 0), box(0.12, 0.14, 0.07, 0, 0.07, 0), new THREE.SphereGeometry(0.065, 10, 8).translate(0, 0.42, 0)])!;
+      const m = new THREE.InstancedMesh(body, lambert('#ffffff'), count);
+      const col = new THREE.Color();
+      for (let i = 0; i < count; i++) m.setColorAt(i, col.set(SHIRTS[i % SHIRTS.length]!));
+      this.crowd.push([m]);
+    }
+    for (const m of this.crowd.flat()) {
       m.frustumCulled = false;
       m.castShadow = false;
+      m.count = 0;
       this.root.add(m);
     }
     // 擺錘：天花板一根橫樑、繩子、巨型衛生紙捆
@@ -166,7 +244,9 @@ export class RushView {
     const sign = banner('PS5 限量 1 台 · 開賣衝刺', 6, 0.7);
     sign.position.set(0, 2.3, START_S);
     sign.rotation.y = Math.PI; // 面向起跑區裡的人
-    this.root.add(sign);
+    const back = new THREE.Mesh(sign.geometry, sign.material); // 背面另一面（雙面材質從背後看字是反的）
+    back.position.copy(sign.position);
+    this.root.add(sign, back);
     this.root.add(this.tape);
   }
 
@@ -182,6 +262,7 @@ export class RushView {
     this.sweeper.rotation.y = sweeperAngle(pt);
     // 人
     const k = Math.min(1, dt * 12);
+    for (const m of this.crowd.flat()) m.count = 0;
     st.npcs.forEach((n, i) => {
       let s = this.shown[i];
       if (!s || Math.hypot(s.u - n.u, s.s - n.s) > 2) s = this.shown[i] = { u: n.u, s: n.s, h: n.h };
@@ -191,18 +272,25 @@ export class RushView {
         s.h += Math.atan2(Math.sin(n.h - s.h), Math.cos(n.h - s.h)) * k;
       }
       const running = phase === 'run' && n.st !== 1;
-      const bob = running ? Math.abs(Math.sin(wall * 11 + i)) * 0.035 : 0;
-      const pitch = n.st === 1 ? Math.PI / 2 - 0.1 : n.st === 2 ? 0.45 : running ? 0.22 : 0;
+      const set = this.crowd[i % this.crowd.length]!;
+      let mesh: THREE.InstancedMesh;
+      let pitch = n.st === 2 ? 0.35 : 0; // 推人往前撲
+      let y = 0;
+      if (this.baked) {
+        // 每個人跑步的步伐錯開
+        mesh = set[n.st === 1 ? DOWN : running ? Math.floor((wall / this.runDur + i * 0.37) * RUN_FRAMES) % RUN_FRAMES : IDLE]!;
+      } else {
+        mesh = set[0]!;
+        pitch = n.st === 1 ? Math.PI / 2 - 0.1 : running ? 0.22 : pitch;
+        y = n.st === 1 ? 0.06 : running ? Math.abs(Math.sin(wall * 11 + i)) * 0.035 : 0;
+      }
       this.e.set(pitch, s.h, 0);
       this.q.setFromEuler(this.e);
-      this.v.set(s.u, (n.st === 1 ? 0.06 : 0) + bob, s.s);
+      this.v.set(s.u, y, s.s);
       this.m.compose(this.v, this.q, this.one);
-      this.bodies.setMatrixAt(i, this.m);
-      this.heads.setMatrixAt(i, this.m);
+      mesh.setMatrixAt(mesh.count++, this.m);
     });
-    this.bodies.count = this.heads.count = st.npcs.length;
-    this.bodies.instanceMatrix.needsUpdate = true;
-    this.heads.instanceMatrix.needsUpdate = true;
+    for (const m of this.crowd.flat()) m.instanceMatrix.needsUpdate = true;
     // 道具點
     this.spots.forEach((set, i) => {
       for (const kk of ITEM_KINDS) {

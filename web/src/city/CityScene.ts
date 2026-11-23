@@ -10273,8 +10273,12 @@ export class CityScene {
     const st = this.rush;
     const phase = rushPhase(t, st.wonAt);
     const near = this.mode === 'walk' && inCostcoBuilding(c, this.eye, -8); // 只有在賣場附近（外擴 8）才畫（全城到處畫 600 個 instance 太浪費）
+    if (this.rushView && !this.rushView.baked && this.resKit) { // 角色載好了：方塊人換成真的角色
+      this.rushView.dispose();
+      this.rushView = null;
+    }
     if (phase !== 'idle' && near && !this.rushView) {
-      this.rushView = new RushView(c, st.npcs.length);
+      this.rushView = new RushView(c, st.npcs.length, this.resKit);
       this.scene.add(this.rushView.root);
     }
     const inside = this.inRush();
