@@ -8,7 +8,13 @@ import { moveWithin, type Box, type Point } from './walk';
 
 export const RUSH_EVERY = 600; // 每 10 分鐘一場（照電腦時間，大家算出來一樣，不用同步）
 export const RUSH_CALL = 60; // 開賣前廣播、集合
-export const RUSH_MAX = 120; // 開跑後最多跑多久，沒人搶到就流標
+export const RUSH_MAX = 300; // 開跑後最多多久：沒人搶到流標；生存模式時間到就算當時拿著的人
+// 生存模式（2026-11-23 使用者）：第一個搶到 PS5 的人變成持有者，拿步槍、手榴彈、火箭筒，撐滿 HOLD_TO_WIN 秒才算贏；
+// 持有者有血，被打死時打死他的人接手（重新計時），被打死的回起點
+export const HOLD_TO_WIN = 60;
+export const HOLDER_HP = 10;
+const HOLDER_SHIELD = 2; // 剛接手幾秒打不動（不然一群人圍著馬上又換手）
+const HOLDER_DMG: Record<string, number> = { punch: 1, tp: 2, cart: 3, oil: 1, pendulum: 1, sweeper: 1, warp: 3, call: 3 };
 export const RUSH_DONE = 12; // 結果停多久
 export const RUSH_NPCS = 50; // 使用者 2026-11-23：300 太多，50 個就好
 
@@ -95,6 +101,9 @@ export interface Runner {
   side: number; // 卡住時往旁邊閃的剩餘秒數（正負是方向）
   slip: number;
   aggro: number; // 多愛打人（0～1）
+  wu: number; // 拿著 PS5 逃跑時想去的點
+  ws: number;
+  wt: number;
   chase: number; // 正在撲向誰：NPC 編號，玩家是 -(連線編號+1)，沒有是 null 用 NaN
   chaseT: number;
 }
@@ -114,8 +123,8 @@ export interface Oil {
   owner: number;
 }
 /** 傳回起點的原因（線上用索引，只往後加）。 */
-export type KnockCause = 'punch' | 'tp' | 'cart' | 'oil' | 'pendulum' | 'sweeper' | 'warp' | 'call';
-export const KNOCK_CAUSES: KnockCause[] = ['punch', 'tp', 'cart', 'oil', 'pendulum', 'sweeper', 'warp', 'call'];
+export type KnockCause = 'punch' | 'tp' | 'cart' | 'oil' | 'pendulum' | 'sweeper' | 'warp' | 'call' | 'rifle' | 'grenade' | 'rocket';
+export const KNOCK_CAUSES: KnockCause[] = ['punch', 'tp', 'cart', 'oil', 'pendulum', 'sweeper', 'warp', 'call', 'rifle', 'grenade', 'rocket'];
 /** 主機算出要撞倒哪個玩家（玩家的身體由他自己的分頁動）：n 遞增，收的人只做沒看過的。 */
 export interface Knock {
   n: number;
@@ -140,6 +149,11 @@ export interface RushState {
   warps: { owner: number; u: number; s: number; du: number; ds: number; leader?: boolean }[]; // 用了退貨單、還沒挑對象的（下一步 stepRush 才有玩家位置）
   winner: number | null; // 連線編號，NPC 是 -(編號+1)
   wonAt: number | null; // 比賽時間
+  holder: number | null; // 生存模式：拿著 PS5 的人（同 winner 的編法），null 是還在展示台上
+  holderHp: number;
+  holdT: number; // 這個人拿了幾秒
+  shieldUntil: number; // 比賽時間，之前打不動
+  holderGone: number; // 拿著的玩家不在賣場裡幾秒了（離線、跑出去）
 }
 export interface RushPlayer {
   id: number;
@@ -194,11 +208,11 @@ export function createRush(id: number): RushState {
       if (s < PEN.s0) continue;
       if (u > CHECKOUT.u0 && s < CHECKOUT.s1) continue;
       if (Math.hypot(u - BELL.u, s - BELL.s) < 0.4) continue; // 不站在開賣鈴上
-      npcs.push({ u, s, vu: 0, vs: 0, h: 0, st: 0, timer: 0, speed: NPC_SPEED + rand() * NPC_SPEED_VAR, lane: (rand() - 0.5) * 2 * (LANE_HW - 1), shoveCd: 1 + rand() * 2, item: null, itemT: 0, boost: 0, stuck: 0, side: 0, slip: 0, aggro: 0.4 + rand() * 0.6, chase: NaN, chaseT: 0 });
+      npcs.push({ u, s, vu: 0, vs: 0, h: 0, st: 0, timer: 0, speed: NPC_SPEED + rand() * NPC_SPEED_VAR, lane: (rand() - 0.5) * 2 * (LANE_HW - 1), shoveCd: 1 + rand() * 2, item: null, itemT: 0, boost: 0, stuck: 0, side: 0, slip: 0, aggro: 0.4 + rand() * 0.6, chase: NaN, chaseT: 0, wu: 0, ws: 15, wt: 0 });
     }
     if (row > 40) break;
   }
-  return { id, rand, npcs, spots: ITEM_SPOTS.map(() => rollItem(rand)), spotWait: ITEM_SPOTS.map(() => 0), holders: new Map(), shots: [], oils: [], knocks: [], knockSeq: 0, slipAt: new Map(), winner: null, wonAt: null, warps: [] };
+  return { id, rand, npcs, spots: ITEM_SPOTS.map(() => rollItem(rand)), spotWait: ITEM_SPOTS.map(() => 0), holders: new Map(), shots: [], oils: [], knocks: [], knockSeq: 0, slipAt: new Map(), winner: null, wonAt: null, warps: [], holder: null, holderHp: HOLDER_HP, holdT: 0, shieldUntil: 0, holderGone: 0 };
 }
 
 /** 比賽時間 t 時每座擺錘的擺角與錘子（衛生紙捆）位置。 */
@@ -269,26 +283,88 @@ export function playerUse(st: RushState, conn: number, u: number, s: number, du:
   return kind;
 }
 export function playerGrab(st: RushState, conn: number, u: number, s: number, t: number): boolean {
-  if (st.winner !== null || t < 0 || t >= RUSH_MAX) return false;
+  if (st.winner !== null || st.holder !== null || t < 0 || t >= RUSH_MAX) return false;
   if (Math.hypot(u - GOAL.u, s - GOAL.s) > GRAB_R + 0.5) return false; // 網路延遲多給一點
-  st.winner = conn;
-  st.wonAt = t;
+  takeHold(st, conn, t);
   return true;
 }
-/** 玩家推 NPC（出拳打到）：照打的方向撞倒。 */
-export function playerShove(st: RushState, npc: number, du: number, ds: number) {
+/** 玩家推 NPC（出拳打到）：撞倒（傳回起點）；打的是持有者就扣血。 */
+export function playerShove(st: RushState, npc: number, du: number, ds: number, conn: number, t: number) {
   const n = st.npcs[npc];
   if (!n || n.st === 1) return;
+  if (hitHolder(st, -(npc + 1), conn, 'punch', t)) return;
   const len = Math.hypot(du, ds) || 1;
   knockNpc(n, (du / len) * 1.4, (ds / len) * 1.4, 1.2);
+}
+/** 玩家出拳打到拿著 PS5 的另一個玩家（主機收）。 */
+export function playerHitHolder(st: RushState, conn: number, t: number) {
+  if (st.holder !== null && st.holder >= 0 && st.holder !== conn) hitHolder(st, st.holder, conn, 'punch', t);
+}
+/** 持有者用步槍、手榴彈、火箭筒打到 NPC（主機收；只有持有者送的才算）。 */
+export function playerZap(st: RushState, conn: number, npc: number) {
+  const n = st.npcs[npc];
+  if (st.holder !== conn || !n || n.st === 1) return;
+  knockNpc(n, 0, 0, 1);
+}
+
+/** 拿到 PS5（第一個搶到、或打死持有者接手）：滿血、重新計時、短暫打不動。 */
+function takeHold(st: RushState, who: number, t: number) {
+  st.holder = who;
+  st.holderHp = HOLDER_HP;
+  st.holdT = 0;
+  st.shieldUntil = t + HOLDER_SHIELD;
+  st.holderGone = 0;
+}
+
+/** 打到的是持有者就扣血（回 true，不傳回起點）；血打光時打死他的人接手、他回起點。障礙（attacker null）打不死。 */
+function hitHolder(st: RushState, target: number, attacker: number | null, cause: KnockCause, t: number): boolean {
+  if (st.holder === null || target !== st.holder) return false;
+  if (t < st.shieldUntil || attacker === target) return true;
+  st.holderHp -= HOLDER_DMG[cause] ?? 1;
+  if (st.holderHp > 0) return true;
+  if (attacker === null) {
+    st.holderHp = 1;
+    return true;
+  }
+  const old = st.holder;
+  if (old < 0) knockNpc(st.npcs[-old - 1]!, 0, 0, 1);
+  else knockPlayer(st, old, 0, 0, t, cause);
+  takeHold(st, attacker, t);
+  return true;
+}
+
+/** 生存模式時持有者在哪。 */
+export function holderAt(st: RushState, players: { id: number; u: number; s: number }[]): { u: number; s: number } | null {
+  const h = st.holder;
+  if (h === null) return null;
+  if (h < 0) return st.npcs[-h - 1] ?? null;
+  return players.find((p) => p.id === h) ?? null;
 }
 
 /** 主機跑一格。t 是比賽時間（開跑後幾秒），players 是在賣場裡的玩家（主機看到的位置）。 */
 export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], players: RushPlayer[]) {
   st.knocks = st.knocks.filter((k) => t - k.at < 1.5);
+  if (t >= RUSH_MAX && st.winner === null && st.holder !== null) {
+    st.winner = st.holder; // 時間到：當時拿著的人
+    st.wonAt = t;
+  }
   if (t < 0 || st.winner !== null || t >= RUSH_MAX) {
     return;
   }
+  // 生存模式：撐滿就贏；拿著的玩家不在賣場裡太久，PS5 回展示台
+  if (st.holder !== null) {
+    st.holdT += dt;
+    if (st.holder >= 0 && !players.some((p) => p.id === st.holder)) {
+      st.holderGone += dt;
+      if (st.holderGone > 2) st.holder = null;
+    } else st.holderGone = 0;
+    if (st.holder !== null && st.holdT >= HOLD_TO_WIN) {
+      st.winner = st.holder;
+      st.wonAt = t;
+      return;
+    }
+  }
+  const hold = holderAt(st, players);
   const rand = st.rand;
   const pend = pendulumAt(t);
   // 格子：找附近的人
@@ -342,7 +418,7 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
     }
     // 擺錘、掃桿
     const hit = obstacleHit(t, n.u, n.s, pend);
-    if (hit) {
+    if (hit && !hitHolder(st, -(i + 1), null, hit.c, t)) {
       knockNpc(n, hit.vu, hit.vs, 1.6);
       return;
     }
@@ -350,8 +426,9 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
     for (const o of st.oils) {
       if (n.slip > 0 || o.owner === -(i + 1)) continue;
       if (Math.hypot(o.u - n.u, o.s - n.s) < OIL.r) {
-        knockNpc(n, Math.sin(n.h) * 1.3, Math.cos(n.h) * 1.3, 1);
         n.slip = 2;
+        if (hitHolder(st, -(i + 1), o.owner, 'oil', t)) break;
+        knockNpc(n, Math.sin(n.h) * 1.3, Math.cos(n.h) * 1.3, 1);
         return;
       }
     }
@@ -359,7 +436,8 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
     // 往下一道紙箱牆的缺口跑（過完牆往 PS5）；正在撲人就往那個人
     const foe = chaseTarget(st, n, players);
     if (!foe) n.chase = NaN;
-    const aim = foe ?? waypoint(n);
+    const mine = st.holder === -(i + 1);
+    const aim = mine ? flee(st, n, players, rand, dt) : (foe ?? (hold ? waypointTo(n, hold) : waypoint(n))); // 生存模式：拿著的逃、其他人追他
     let du = aim.u - n.u;
     let ds = aim.s - n.s;
     const dl = Math.hypot(du, ds) || 1;
@@ -430,17 +508,23 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
     if (foe && Math.hypot(foe.u - n.u, foe.s - n.s) < HIT_R && n.st === 0) {
       const ku = ((foe.u - n.u) / (Math.hypot(foe.u - n.u, foe.s - n.s) || 1)) * 1.3;
       const ks = ((foe.s - n.s) / (Math.hypot(foe.u - n.u, foe.s - n.s) || 1)) * 1.3;
-      if (n.chase >= 0) knockNpc(st.npcs[n.chase]!, ku, ks, 1.1);
-      else knockPlayer(st, -n.chase - 1, ku, ks, t, 'punch');
+      const target = n.chase >= 0 ? -(n.chase + 1) : -n.chase - 1;
+      if (!hitHolder(st, target, -(i + 1), 'punch', t)) {
+        if (n.chase >= 0) knockNpc(st.npcs[n.chase]!, ku, ks, 1.1);
+        else knockPlayer(st, -n.chase - 1, ku, ks, t, 'punch');
+      }
       n.st = 2;
       n.timer = 0.4;
       n.chase = NaN;
       n.shoveCd = 0.8 + rand();
     }
-    if (st.winner === null && Math.hypot(n.u - GOAL.u, n.s - GOAL.s) < GRAB_R) {
-      st.winner = -(i + 1);
-      st.wonAt = t;
+    // 追到持有者旁邊就打（不靠隨機的撲人）
+    if (hold && !mine && n.st === 0 && Math.hypot(hold.u - n.u, hold.s - n.s) < HIT_R) {
+      hitHolder(st, st.holder!, -(i + 1), 'punch', t);
+      n.st = 2;
+      n.timer = 0.4;
     }
+    if (st.holder === null && Math.hypot(n.u - GOAL.u, n.s - GOAL.s) < GRAB_R) takeHold(st, -(i + 1), t);
   });
 
   // 退貨單：前方最近的人（沒有就最前面那個）送回起跑區；店長廣播：第一名（離 PS5 最近、不含自己）送回去
@@ -467,12 +551,14 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
       if (w.owner !== -(j + 1)) consider(j, -1, m.u, m.s);
     });
     for (const p of players) if (p.id !== w.owner) consider(-1, p.id, p.u, p.s);
-    const hit = (w.leader ? lead : (best ?? lead)) as { npc: number; player: number } | null;
+    let hit = (w.leader ? lead : (best ?? lead)) as { npc: number; player: number } | null;
+    // 生存模式的店長廣播：第一名就是拿著 PS5 的人
+    if (w.leader && st.holder !== null && st.holder !== w.owner) hit = st.holder < 0 ? { npc: -st.holder - 1, player: -1 } : { npc: -1, player: st.holder };
     if (!hit) continue;
-    if (hit.npc >= 0) {
-      const m = st.npcs[hit.npc]!;
-      Object.assign(m, penSpot(rand), { st: 0, vu: 0, vs: 0, chase: NaN, side: 0, stuck: 0 });
-    } else knockPlayer(st, hit.player, 0, 0, t, w.leader ? 'call' : 'warp');
+    const cause = w.leader ? 'call' : 'warp';
+    if (hitHolder(st, hit.npc >= 0 ? -(hit.npc + 1) : hit.player, w.owner, cause, t)) continue;
+    if (hit.npc >= 0) Object.assign(st.npcs[hit.npc]!, penSpot(rand), { st: 0, vu: 0, vs: 0, chase: NaN, side: 0, stuck: 0, timer: 0 }); // 當場搬回起跑區
+    else knockPlayer(st, hit.player, 0, 0, t, cause);
   }
 
   // 飛出去的衛生紙、購物車
@@ -492,12 +578,12 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
       if (spent || sh.owner === -(j + 1)) return;
       const m = st.npcs[j]!;
       if (m.st === 1 || Math.hypot(m.u - sh.u, m.s - sh.s) > r) return;
-      knockNpc(m, ku, ks, 1.5);
+      if (!hitHolder(st, -(j + 1), sh.owner, sh.kind === 0 ? 'tp' : 'cart', t)) knockNpc(m, ku, ks, 1.5);
       if (sh.kind === 0) spent = true;
     });
     for (const p of players) {
       if (spent || p.down || p.id === sh.owner || Math.hypot(p.u - sh.u, p.s - sh.s) > r) continue;
-      knockPlayer(st, p.id, ku, ks, t, sh.kind === 0 ? 'tp' : 'cart');
+      if (!hitHolder(st, p.id, sh.owner, sh.kind === 0 ? 'tp' : 'cart', t)) knockPlayer(st, p.id, ku, ks, t, sh.kind === 0 ? 'tp' : 'cart');
       if (sh.kind === 0) spent = true;
     }
     return !spent;
@@ -508,7 +594,7 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
     const o = st.oils.find((q) => q.owner !== p.id && Math.hypot(q.u - p.u, q.s - p.s) < OIL.r);
     if (!o) continue;
     st.slipAt.set(p.id, t);
-    knockPlayer(st, p.id, 0, 1.3, t, 'oil');
+    if (!hitHolder(st, p.id, o.owner, 'oil', t)) knockPlayer(st, p.id, 0, 1.3, t, 'oil');
   }
 }
 
@@ -536,6 +622,52 @@ function waypoint(n: Runner): { u: number; s: number } {
     return { u, s: n.s < w.s ? w.s : w.past };
   }
   return GOAL;
+}
+
+/** 往 target 跑：中間隔著紙箱牆就先去那道牆離自己最近的缺口（前後兩個方向都行）。 */
+function waypointTo(n: Runner, target: { u: number; s: number }): { u: number; s: number } {
+  const dir = Math.sign(target.s - n.s);
+  const walls = WALLS.filter((w) => (dir > 0 ? w.s > n.s + 0.1 && w.s < target.s : w.s < n.s - 0.1 && w.s > target.s)).sort((a, b) => Math.abs(a.s - n.s) - Math.abs(b.s - n.s));
+  const w = walls[0];
+  if (!w) return target;
+  let best = w.gaps[0]!;
+  let bd = Infinity;
+  for (const g of w.gaps) {
+    const d = n.u < g[0] ? g[0] - n.u : n.u > g[1] ? n.u - g[1] : 0;
+    if (d < bd) {
+      bd = d;
+      best = g;
+    }
+  }
+  const lo = best[0] + RUNNER_R + 0.05;
+  const hi = best[1] - RUNNER_R - 0.05;
+  const u = lo < hi ? Math.min(hi, Math.max(lo, target.u)) : (best[0] + best[1]) / 2;
+  return { u, s: w.s + dir * 0.6 };
+}
+
+/** 拿著 PS5 的 NPC：附近有人就往反方向跑，沒有就去隨便挑的一點（每幾秒換）。 */
+function flee(st: RushState, n: Runner, players: RushPlayer[], rand: () => number, dt: number): { u: number; s: number } {
+  let au = 0;
+  let as = 0;
+  const away = (u: number, s: number) => {
+    const du = n.u - u;
+    const ds = n.s - s;
+    const d = Math.hypot(du, ds);
+    if (d > 0 && d < 3) {
+      au += (du / d) * (3 - d);
+      as += (ds / d) * (3 - d);
+    }
+  };
+  for (const m of st.npcs) if (m !== n && m.st !== 1) away(m.u, m.s);
+  for (const p of players) if (!p.down) away(p.u, p.s);
+  if (Math.hypot(au, as) > 0.5) return { u: n.u + au, s: n.s + as };
+  n.wt -= dt;
+  if (n.wt <= 0 || Math.hypot(n.wu - n.u, n.ws - n.s) < 0.5) {
+    n.wu = (rand() - 0.5) * 2 * (LANE_HW - 0.5);
+    n.ws = 6 + rand() * 24;
+    n.wt = 3 + rand() * 3;
+  }
+  return waypointTo(n, { u: n.wu, s: n.ws });
 }
 
 /** 最近的人（NPC 或玩家）：dir 1 只看前面、-1 只看後面、0 都看。id 是 NPC 編號，玩家是 -(連線編號+1)。 */
@@ -598,6 +730,7 @@ export interface RushWire {
   k: number[]; // 傳回起點的玩家：[序號, 連線編號, vu, vs, 原因索引] 攤平
   w?: number; // 誰搶到
   wt?: number; // 搶到時的比賽時間 × 10
+  hd?: [number, number, number]; // 生存模式：[持有者, 血, 拿了幾秒 × 10]
 }
 const q = (n: number) => Math.round(n * 10);
 const HEAD_STEPS = 16;
@@ -618,6 +751,7 @@ export function packRush(st: RushState): RushWire {
     w.w = st.winner;
     w.wt = q(st.wonAt ?? 0);
   }
+  if (st.holder !== null) w.hd = [st.holder, st.holderHp, q(st.holdT)];
   return w;
 }
 
@@ -650,6 +784,11 @@ export function parseRush(data: unknown): RushWire | null {
     w.w = d.w;
     w.wt = d.wt;
   }
+  if (d.hd !== undefined) {
+    const hd = ints(d.hd, 3, 1, 1e9);
+    if (!hd || hd[0]! < -RUSH_NPCS || hd[1]! < 0 || hd[1]! > HOLDER_HP || hd[2]! < 0 || hd[2]! > HOLD_TO_WIN * 10 + 10) return null;
+    w.hd = [hd[0]!, hd[1]!, hd[2]!];
+  }
   return w;
 }
 
@@ -678,6 +817,11 @@ export function applyRush(st: RushState, w: RushWire, me: number, seen: number):
     st.winner = w.w;
     st.wonAt = (w.wt ?? 0) / 10;
   }
+  if (w.hd) {
+    if (st.holder !== w.hd[0]) st.shieldUntil = 0; // 換手：接手主機時照收到的
+    [st.holder, st.holderHp] = [w.hd[0], w.hd[1]];
+    st.holdT = w.hd[2] / 10;
+  } else st.holder = null;
   const out: Knock[] = [];
   for (let j = 0; j < w.k.length; j += 5) {
     const n = w.k[j]!;
@@ -687,13 +831,13 @@ export function applyRush(st: RushState, w: RushWire, me: number, seen: number):
   return out;
 }
 
-// ---- 玩家送給主機的事件 rv：{ i: 場次, e: [[0 用道具, u, s, du, ds] | [1 搶, u, s] | [2 推 NPC, 編號, du, ds]] }（數字乘 10）----
+// ---- 玩家送給主機的事件 rv：{ i: 場次, e: [[0 用道具, u, s, du, ds] | [1 搶, u, s] | [2 推 NPC, 編號, du, ds] | [3 持有者開槍打到 NPC, 編號] | [4 打到持有的玩家]] }（數字乘 10）----
 
-export type RushEvent = { k: 'use'; u: number; s: number; du: number; ds: number } | { k: 'grab'; u: number; s: number } | { k: 'shove'; npc: number; du: number; ds: number };
+export type RushEvent = { k: 'use'; u: number; s: number; du: number; ds: number } | { k: 'grab'; u: number; s: number } | { k: 'shove'; npc: number; du: number; ds: number } | { k: 'zap'; npc: number } | { k: 'hitHolder' };
 export function packRushEvents(id: number, evs: RushEvent[]) {
   return {
     i: id,
-    e: evs.map((e) => (e.k === 'use' ? [0, q(e.u), q(e.s), q(e.du), q(e.ds)] : e.k === 'grab' ? [1, q(e.u), q(e.s)] : [2, e.npc, q(e.du), q(e.ds)]))
+    e: evs.map((e) => (e.k === 'use' ? [0, q(e.u), q(e.s), q(e.du), q(e.ds)] : e.k === 'grab' ? [1, q(e.u), q(e.s)] : e.k === 'shove' ? [2, e.npc, q(e.du), q(e.ds)] : e.k === 'zap' ? [3, e.npc] : [4]))
   };
 }
 export function parseRushEvents(data: unknown, id: number): RushEvent[] {
@@ -701,12 +845,14 @@ export function parseRushEvents(data: unknown, id: number): RushEvent[] {
   const d = data as { i?: unknown; e?: unknown };
   if (d.i !== id || !Array.isArray(d.e)) return [];
   const out: RushEvent[] = [];
-  for (const e of d.e.slice(0, 8)) {
+  for (const e of d.e.slice(0, 16)) { // 步槍連發：一則最多 16 個
     if (!Array.isArray(e) || !e.every((v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 10000)) continue;
     const [k, a, b, c, f] = e as number[];
     if (k === 0 && e.length === 5) out.push({ k: 'use', u: a! / 10, s: b! / 10, du: c! / 10, ds: f! / 10 });
     else if (k === 1 && e.length === 3) out.push({ k: 'grab', u: a! / 10, s: b! / 10 });
     else if (k === 2 && e.length === 4 && Number.isInteger(a) && a! >= 0 && a! < RUSH_NPCS) out.push({ k: 'shove', npc: a!, du: b! / 10, ds: c! / 10 });
+    else if (k === 3 && e.length === 2 && Number.isInteger(a) && a! >= 0 && a! < RUSH_NPCS) out.push({ k: 'zap', npc: a! });
+    else if (k === 4 && e.length === 1) out.push({ k: 'hitHolder' });
   }
   return out;
 }

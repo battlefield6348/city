@@ -15,8 +15,16 @@ const HIT_FX: Record<KnockCause, { icon: string; text: string; color: string }> 
   pendulum: { icon: '🪀', text: '被擺錘甩飛！', color: '#60a5fa' },
   sweeper: { icon: '🌀', text: '被旋轉桿掃到！', color: '#f87171' },
   warp: { icon: '🧾', text: '被退貨單請回起點！', color: '#a3e635' },
-  call: { icon: '📢', text: '你是第一名，被店長廣播叫回去！', color: '#e879f9' }
+  call: { icon: '📢', text: '你是第一名，被店長廣播叫回去！', color: '#e879f9' },
+  rifle: { icon: '🔫', text: '被拿著 PS5 的人掃射！', color: '#ef4444' },
+  grenade: { icon: '💣', text: '被拿著 PS5 的人炸飛！', color: '#f97316' },
+  rocket: { icon: '🚀', text: '被拿著 PS5 的人用火箭轟飛！', color: '#dc2626' }
 };
+const holderName = computed(() => {
+  const h = props.info.holder;
+  if (h === null) return null;
+  return h < 0 ? `搶購阿姨 #${-h}` : props.nameOf(h);
+});
 const fx = computed(() => (props.hit ? HIT_FX[props.hit.cause] : null));
 
 const winnerName = computed(() => {
@@ -40,6 +48,17 @@ const mmss = (n: number) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, 
     <template v-if="info.phase === 'call'">
       <div class="rush-title">📣 PS5 限量 1 台 · {{ info.left }} 秒後開賣</div>
       <div class="rush-sub">到起跑線後面集合 · 開跑後衝到最裡面搶 · 左鍵用撿到的道具 · 小心擺錘、旋轉桿和紙箱牆</div>
+    </template>
+    <template v-else-if="info.phase === 'run' && info.holder === info.me">
+      <div class="rush-title">🎮 你拿著 PS5！再撐 {{ info.holdLeft }} 秒 · 血 {{ info.holderHp }}／10</div>
+      <div class="rush-sub"><span class="rush-item">步槍、手榴彈、火箭筒（Tab 換）</span> · 打中的人傳回起點 · 不能離開賣場</div>
+    </template>
+    <template v-else-if="info.phase === 'run' && info.holder !== null">
+      <div class="rush-title">⚔️ {{ holderName }} 拿著 PS5 · {{ info.holdLeft }} 秒後他就贏了 · 血 {{ info.holderHp }}／10</div>
+      <div class="rush-sub">
+        圍毆他、丟道具扣他的血，打死他就換你拿
+        <span v-if="info.item" class="rush-item"> · 手上：{{ info.item }}（左鍵用）</span>
+      </div>
     </template>
     <template v-else-if="info.phase === 'run'">
       <div class="rush-title">🏃 搶購中 · 第 {{ info.rank }} / {{ info.total }} 名 · 離 PS5 {{ info.dist }} 公尺</div>

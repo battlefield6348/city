@@ -159,6 +159,8 @@ export class RushView {
   private prize = new THREE.Group();
   private glow: THREE.Mesh;
   private ps5Box: THREE.Object3D;
+  private holdMark = new THREE.Group();
+  private holdBox = makeLootBox('ps5');
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private e = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -249,6 +251,11 @@ export class RushView {
     this.prize.position.set(GOAL.u, 0, GOAL.s + 0.4);
     this.prize.add(stand, rim, ps5, this.glow);
     this.root.add(this.prize);
+    this.holdBox.scale.setScalar(1.3);
+    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 2.5, 16, 1, true).translate(0, 1.25, 0), new THREE.MeshBasicMaterial({ color: '#fde047', transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }));
+    this.holdMark.add(this.holdBox, pillar);
+    this.holdMark.visible = false;
+    this.root.add(this.holdMark);
     // 紙箱牆：一格一個紙箱疊兩層（InstancedMesh，深淺不一）
     const cell = 0.5;
     const spots: [number, number, number][] = [];
@@ -301,7 +308,7 @@ export class RushView {
   }
 
   /** 每格：照狀態擺；NPC 畫出來的位置平滑跟上（非主機每 0.1 秒才收到一包）。 */
-  update(st: RushState, phase: RushPhase, t: number, dt: number, wall: number) {
+  update(st: RushState, phase: RushPhase, t: number, dt: number, wall: number, holder: { u: number; s: number } | null = null) {
     this.race.visible = phase !== 'idle';
     const blink = phase === 'idle' && Math.sin(wall * 4) > 0; // 沒在比時閃，提示按得了
     (this.bellCap.material as THREE.MeshLambertMaterial).emissive.set(blink ? '#7f1d1d' : '#000000');
@@ -309,7 +316,14 @@ export class RushView {
     if (!this.race.visible) return;
     this.tape.visible = phase === 'call';
     this.glow.visible = st.winner === null;
-    this.ps5Box.visible = st.winner === null; // 搶走了展示台上就空了
+    this.ps5Box.visible = st.winner === null && st.holder === null; // 搶走了展示台上就空了
+    // 生存模式：PS5 浮在拿著的人頭上、腳下一圈光柱，大家都看得到要打誰
+    this.holdMark.visible = !!holder && phase === 'run';
+    if (holder) {
+      this.holdMark.position.set(holder.u, 0, holder.s);
+      this.holdBox.position.y = 0.72 + Math.sin(wall * 3) * 0.04;
+      this.holdBox.rotation.y = wall * 1.5;
+    }
     const pt = Math.max(t, 0);
     pendulumAt(pt).forEach((p, i) => (this.pendulums[i]!.rotation.z = p.a));
     this.sweeper.rotation.y = sweeperAngle(pt);

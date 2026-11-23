@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { costcoAt } from './costco';
-import { applyRush, createRush, rushBoxes, GOAL, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, pendulumAt, PEN, playerGrab, playerUse, rankOf, RUSH_CALL, RUSH_EVERY, RUSH_MAX, RUSH_NPCS, rushClock, rushPhase, stepRush, SWEEPER } from './ps5Rush';
+import { HOLD_TO_WIN, HOLDER_HP, playerHitHolder, playerZap, applyRush, createRush, rushBoxes, GOAL, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, pendulumAt, PEN, playerGrab, playerUse, rankOf, RUSH_CALL, RUSH_EVERY, RUSH_MAX, RUSH_NPCS, rushClock, rushPhase, stepRush, SWEEPER } from './ps5Rush';
 
 const store = costcoAt((u, s) => ({ x: u, z: s }), 10);
 const boxes = rushBoxes(store);
@@ -30,22 +30,57 @@ describe('ps5Rush', () => {
     }
   });
 
-  it('跑起來會有 NPC 搶到 PS5，過程中沒有人卡進貨架或變成 NaN', () => {
+  it('跑起來會有 NPC 搶到 PS5 變成持有者，之後生存模式分出勝負；過程中沒有人卡進貨架或變成 NaN', () => {
     const st = createRush(42);
     let t = 0;
-    while (st.winner === null && t < RUSH_MAX) {
+    let grabbed: number | null = null;
+    while (st.winner === null && t < RUSH_MAX + 1) {
       stepRush(st, t, 0.1, boxes, []);
+      if (grabbed === null && st.holder !== null) {
+        grabbed = t;
+        const h = st.npcs[-st.holder - 1]!;
+        expect(Math.hypot(h.u - GOAL.u, h.s - GOAL.s)).toBeLessThan(1);
+      }
       t += 0.1;
     }
+    expect(grabbed).not.toBeNull();
+    expect(grabbed!).toBeGreaterThan(15); // 擺錘、人擠人：不會一下子就到
     expect(st.winner).not.toBeNull();
     expect(st.winner!).toBeLessThan(0);
-    expect(t).toBeGreaterThan(15); // 擺錘、人擠人：不會一下子就到
     for (const n of st.npcs) {
       expect(Number.isFinite(n.u) && Number.isFinite(n.s)).toBe(true);
       expect(boxes.some((b) => n.u > b.minX + 0.01 && n.u < b.maxX - 0.01 && n.s > b.minZ + 0.01 && n.s < b.maxZ - 0.01)).toBe(false);
     }
-    const w = st.npcs[-st.winner! - 1]!;
-    expect(Math.hypot(w.u - GOAL.u, w.s - GOAL.s)).toBeLessThan(1);
+  });
+
+  it('生存模式：持有者被打死換打死他的人拿，撐滿 60 秒才贏', () => {
+    const st = createRush(8);
+    st.npcs.forEach((n, i) => Object.assign(n, { u: -6 + (i % 10) * 0.1, s: 1.5 + Math.floor(i / 10) * 0.3, aggro: 0, speed: 0 })); // NPC 不動，才撐得滿
+    expect(playerGrab(st, 7, GOAL.u, GOAL.s, 30)).toBe(true);
+    expect(st.holder).toBe(7);
+    expect(st.winner).toBeNull();
+    // 剛接手打不動
+    playerHitHolder(st, 9, 30.5);
+    expect(st.holderHp).toBe(HOLDER_HP);
+    for (let k = 0; k < HOLDER_HP - 1; k++) playerHitHolder(st, 9, 33 + k * 0.1);
+    expect(st.holder).toBe(7);
+    playerHitHolder(st, 9, 35);
+    expect(st.holder).toBe(9); // 打死他的人接手
+    expect(st.knocks.some((k) => k.to === 7)).toBe(true); // 原本的回起點
+    // 只有持有者開槍打 NPC 才算
+    playerZap(st, 7, 3);
+    expect(st.npcs[3]!.st).toBe(0);
+    playerZap(st, 9, 3);
+    expect(st.npcs[3]!.st).toBe(1);
+    let t = 35;
+    while (st.winner === null && t < 35 + HOLD_TO_WIN + 1) {
+      stepRush(st, t, 0.1, boxes, [{ id: 9, u: 0, s: 31, down: false }]);
+      t += 0.1;
+    }
+    expect(st.winner).toBe(9);
+    expect(t - 35).toBeGreaterThan(HOLD_TO_WIN - 0.5);
+    const w = parseRush(JSON.parse(JSON.stringify(packRush(st))))!;
+    expect(w.w).toBe(9);
   });
 
   it('擺錘擺到底會把人打飛，掃桿轉過來會打到', () => {
@@ -73,7 +108,11 @@ describe('ps5Rush', () => {
     expect(playerGrab(st, 5, GOAL.u, GOAL.s - 0.5, -1)).toBe(false);
     expect(playerGrab(st, 5, GOAL.u, GOAL.s - 0.5, 30)).toBe(true);
     expect(playerGrab(st, 6, GOAL.u, GOAL.s, 30.1)).toBe(false);
-    expect(st.winner).toBe(5);
+    expect(st.holder).toBe(5); // 搶到先變持有者（生存模式），撐滿才贏
+    const w = parseRush(JSON.parse(JSON.stringify(packRush(st))))!;
+    const copy = createRush(7);
+    applyRush(copy, w, 1, 0);
+    expect([copy.holder, copy.holderHp]).toEqual([5, HOLDER_HP]);
   });
 
   it('衛生紙打倒玩家時排一個撞倒事件給他', () => {
@@ -140,8 +179,8 @@ describe('ps5Rush', () => {
   });
 
   it('事件：場次不對不收、編號超出範圍不收', () => {
-    const p = packRushEvents(600, [{ k: 'use', u: 1, s: 2, du: 0, ds: 1 }, { k: 'grab', u: 0, s: 31 }, { k: 'shove', npc: 3, du: 1, ds: 0 }]);
-    expect(parseRushEvents(p, 600)).toHaveLength(3);
+    const p = packRushEvents(600, [{ k: 'use', u: 1, s: 2, du: 0, ds: 1 }, { k: 'grab', u: 0, s: 31 }, { k: 'shove', npc: 3, du: 1, ds: 0 }, { k: 'zap', npc: 4 }, { k: 'hitHolder' }]);
+    expect(parseRushEvents(p, 600).map((e) => e.k)).toEqual(['use', 'grab', 'shove', 'zap', 'hitHolder']);
     expect(parseRushEvents(p, 1200)).toHaveLength(0);
     expect(parseRushEvents({ i: 600, e: [[2, RUSH_NPCS, 1, 0]] }, 600)).toHaveLength(0);
   });

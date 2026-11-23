@@ -83,7 +83,7 @@ import {
   costcoLocal,
   type Costco
 } from './costco';
-import { BELL, BELL_DELAY, penSpot, wallBoxes, applyRush, createRush, GOAL, GRAB_R, ITEM_LABELS, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, PEN, playerGrab, playerShove, playerUse, rankOf, RUSH_EVERY, RUSH_MAX, rushBoxes, rushClock, rushPhase, rushWorld, BOOST, START_S, LANE_HW, stepRush, type KnockCause, type RushEvent, type RushPlayer, type RushPhase, type RushState } from './ps5Rush';
+import { BELL, BELL_DELAY, HOLD_TO_WIN, holderAt, playerHitHolder, playerZap, penSpot, wallBoxes, applyRush, createRush, GOAL, GRAB_R, ITEM_LABELS, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, PEN, playerGrab, playerShove, playerUse, rankOf, RUSH_EVERY, RUSH_MAX, rushBoxes, rushClock, rushPhase, rushWorld, BOOST, START_S, LANE_HW, stepRush, type KnockCause, type RushEvent, type RushPlayer, type RushPhase, type RushState } from './ps5Rush';
 import { RushView } from './ps5RushModel';
 import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type HomeView, type HomeUseState } from './costcoModel';
 import { markShrine, shrineMeshes } from './pixel/ShrinePixel';
@@ -1467,6 +1467,9 @@ export interface RushHud {
   rank: number | null;
   total: number;
   winner: number | null;
+  holder: number | null; // 生存模式：拿著 PS5 的人（同 winner 的編法）
+  holderHp: number;
+  holdLeft: number; // 再撐幾秒就贏
   me: number;
   dist: number;
 }
@@ -2162,6 +2165,7 @@ export class CityScene {
   private rushLastT = -Infinity;
   private rushSimT = 0; // 主機模擬到比賽時間幾秒
   private rushFinal: { rank: number; total: number } | null = null;
+  private rushWasHolding = false;
   private rushWasHost = false;
   private rushLive = false; // 主機：賣場裡有人在比
   private rushHudKey = '';
@@ -8763,7 +8767,7 @@ export class CityScene {
   // 換武器（選盤、1～4）：身上沒有的槍不理
   private equip(w: Weapon) {
     if (!this.canShoot()) return;
-    if (w !== 'punch' && this.rushFists()) return; // PS5 搶購賽（S180）：比賽中只能用拳頭
+    if (this.rushFists() && !this.rushWeaponOk(w)) return; // PS5 搶購賽（S180）：比賽中只能用拳頭，拿著 PS5 的人多了步槍、手榴彈、火箭筒
     if (w !== this.weapon) { this.cancelGrenade(); this.reloading = null; }
     this.weapon = w;
     if (w !== 'sniper') this.setScope(false);
@@ -8791,7 +8795,7 @@ export class CityScene {
     if (!this.canShoot() || left <= 0 || this.reloading || now - this.attackAt < WEAPONS[gun].cooldown) return;
     this.attackAt = now;
     if (this.avatar?.pose === 'shoot') this.avatar.actions.shoot.reset().play();
-    this.crime(this.suburbs && inSea(this.suburbs, this.eye) ? 'seaAttack' : 'gunfire'); // 在街上開槍、丟手榴彈就被通緝（S56）
+    if (!this.rushHolding()) this.crime(this.suburbs && inSea(this.suburbs, this.eye) ? 'seaAttack' : 'gunfire'); // 在街上開槍、丟手榴彈就被通緝（S56）；PS5 搶購賽拿著 PS5 開槍不算（S180）
     if (gun === 'grenade') {
       this.throwGrenade(power);
       return this.spend(gun, left);
@@ -8806,6 +8810,7 @@ export class CityScene {
     this.raycaster.far = Infinity;
     const baseHit = this.baseHit(origin, dir, range); // 基地的圍牆、瞭望塔、建築（S128）也擋子彈
     const wall = Math.min(wallHit?.distance ?? Infinity, baseHit?.dist ?? Infinity);
+    if (gun === 'rifle') this.rushZapRay(origin, dir, Math.min(range, wall)); // PS5 搶購賽（S180）生存模式：打 NPC
     // car：打到的是哪台車（車流的 Car 或別人開的車的連線編號），看是不是打在輪胎上
     type Target = { car: Car } | { peer: number };
     // wreck：火神機砲打到這台載具時做的事（S74：累積傷害，夠了才打爆；其他槍不用）
@@ -9233,6 +9238,7 @@ export class CityScene {
   // 別人收到的打擊帶 cop（擊殺通知沒有兇手）；不炸警用直升機自己、不炸別人的警察（他的警察追他、跟這架無關）
   private explode(at: THREE.Vector3, w: 'rocket' | 'grenade' = 'rocket', police = false) {
     this.boom(at);
+    if (!police) this.rushZapBlast(at); // PS5 搶購賽（S180）生存模式：炸 NPC
     if (!police && this.inWarship(at, BLAST_RADIUS)) this.hurtWarship(SHIP_BLAST[w]); // 炸到軍艦（2026-11-17）
     this.seaLife?.hit(at,WEAPONS[w].damage,BLAST_RADIUS);
     this.myBooms.push([Math.round(at.x * 100) / 100, Math.round(at.y * 100) / 100, Math.round(at.z * 100) / 100]);
@@ -10316,7 +10322,18 @@ export class CityScene {
       if (l.s > PEN.s1 || l.u < PEN.u0 || l.u > PEN.u1) this.rushToPen();
     }
     this.rushLastT = t;
-    if (this.rushFists() && this.weapon !== 'punch') { // 比賽中只能用拳頭（2026-11-23 使用者）
+    const holding = this.rushHolding();
+    if (holding !== this.rushWasHolding) { // 剛拿到 PS5：換步槍（生存模式）
+      this.rushWasHolding = holding;
+      if (holding) {
+        this.stopAiming();
+        this.reloading = null;
+        this.ammo.rifle = MAG.rifle;
+        this.weapon = 'rifle';
+        this.emitWeapon();
+      }
+    }
+    if (this.rushFists() && !this.rushWeaponOk(this.weapon)) { // 比賽中只能用拳頭（2026-11-23 使用者）
       this.stopAiming();
       this.reloading = null;
       this.weapon = 'punch';
@@ -10348,17 +10365,18 @@ export class CityScene {
       }
       if (inside && phase === 'run' && !this.paused) {
         const l = costcoLocal(c, this.eye);
-        if (!this.tumble) {
+        if (!this.tumble && st.holder !== me) { // 拿著 PS5 的人不會被擺錘旋轉桿傳回去（扣血由主機算 NPC 的；自己的這種就算了）
           const hit = obstacleHit(t, l.u, l.s);
           if (hit) this.rushKnock(hit.c); // 被擺錘、旋轉桿打到也傳回起點
         }
-        if (st.winner === null && Math.hypot(l.u - GOAL.u, l.s - GOAL.s) < GRAB_R && performance.now() - this.rushGrabSent > 500) {
+        if (st.winner === null && st.holder === null && Math.hypot(l.u - GOAL.u, l.s - GOAL.s) < GRAB_R && performance.now() - this.rushGrabSent > 500) {
           this.rushGrabSent = performance.now();
           this.rushAct({ k: 'grab', ...l });
         }
       }
     }
-    this.rushView?.update(st, near ? phase : 'idle', t, dt, performance.now() / 1000);
+    const holdPlayers = [...(inside ? [{ id: me, ...costcoLocal(c, this.eye) }] : []), ...[...this.peers].map(([id, p]) => ({ id, ...costcoLocal(c, p.shown) }))];
+    this.rushView?.update(st, near ? phase : 'idle', t, dt, performance.now() / 1000, holderAt(st, holdPlayers));
     if (!inside || phase === 'idle') return this.emitRush(null);
     const others = this.rushPeers(c).filter(([cid]) => cid !== st.winner).map(([, p]) => costcoLocal(c, p.shown)); // 搶到的人另外算第一
     const l = costcoLocal(c, this.eye);
@@ -10373,6 +10391,9 @@ export class CityScene {
       rank: r?.rank ?? null,
       total: r?.total ?? st.npcs.length + others.length + 1,
       winner: st.winner,
+      holder: st.holder,
+      holderHp: st.holderHp,
+      holdLeft: Math.max(0, Math.ceil(HOLD_TO_WIN - st.holdT)),
       me,
       dist: Math.round(Math.hypot(l.u - GOAL.u, l.s - GOAL.s) * METERS_PER_UNIT)
     });
@@ -10395,6 +10416,46 @@ export class CityScene {
     if (!this.rushStore || this.dead !== null) return;
     this.rushToPen();
     this.events.rushHit?.(cause); // 畫面跳是被什麼打回來的
+  }
+
+  /** 自己拿著 PS5（生存模式）。 */
+  private rushHolding(): boolean {
+    const st = this.rush;
+    return !!st && st.holder === this.rushMe && this.inRush() && rushPhase(this.rushNow().t, st.wonAt) === 'run';
+  }
+
+  private rushWeaponOk(w: Weapon): boolean {
+    return w === 'punch' || (this.rushHolding() && (w === 'rifle' || w === 'grenade' || w === 'rocket'));
+  }
+
+  /** 拿著 PS5 的人開步槍：沿準心最先打到的 NPC 送給主機（傳回起點）。 */
+  private rushZapRay(origin: THREE.Vector3, dir: THREE.Vector3, range: number) {
+    const st = this.rush;
+    const c = this.rushStore;
+    if (!st || !c || !this.rushHolding()) return;
+    const people = st.npcs.map((n, id) => ({ id, ...rushWorld(c, n.u, n.s), y: 0 })).filter((p) => st.npcs[p.id]!.st !== 1);
+    const id = shotTarget(origin, dir, people, range, range);
+    if (id !== null) this.rushAct({ k: 'zap', npc: id });
+  }
+
+  /** 拿著 PS5 的人的手榴彈、火箭炸到的 NPC。 */
+  private rushZapBlast(at: THREE.Vector3) {
+    const st = this.rush;
+    const c = this.rushStore;
+    if (!st || !c || !this.rushHolding()) return;
+    st.npcs.forEach((n, id) => {
+      const w = rushWorld(c, n.u, n.s);
+      if (n.st !== 1 && Math.hypot(w.x - at.x, w.z - at.z) < BLAST_RADIUS) this.rushAct({ k: 'zap', npc: id });
+    });
+  }
+
+  /** 被拿著 PS5 的人用步槍、手榴彈、火箭打到：不扣血，傳回起點（回 true 表示處理掉了）。 */
+  private rushGunHit(from: number, w: Weapon): boolean {
+    const st = this.rush;
+    if (!st || !this.inRush() || st.holder !== from || from === this.rushMe || rushPhase(this.rushNow().t, st.wonAt) !== 'run') return false;
+    if (w !== 'rifle' && w !== 'grenade' && w !== 'rocket') return false;
+    this.rushKnock(w);
+    return true;
   }
 
   /** 這一場在集合、比賽或結果中（不論自己在不在賣場）。 */
@@ -10434,12 +10495,18 @@ export class CityScene {
     if (rushPhase(t, st.wonAt) !== 'run') return;
     if (ev.k === 'use') playerUse(st, from, ev.u, ev.s, ev.du, ev.ds);
     else if (ev.k === 'grab') playerGrab(st, from, ev.u, ev.s, t);
+    else if (ev.k === 'zap') playerZap(st, from, ev.npc);
     else {
       const at = from === this.rushMe ? this.eye : this.peers.get(from)?.shown;
-      const n = st.npcs[ev.npc];
-      if (!at || !n) return;
+      if (!at) return;
       const l = costcoLocal(c, at);
-      if (Math.hypot(l.u - n.u, l.s - n.s) < 1.2) playerShove(st, ev.npc, ev.du, ev.ds); // 網路延遲多給一點
+      if (ev.k === 'hitHolder') {
+        const h = st.holder === null ? null : st.holder === this.rushMe ? this.eye : this.peers.get(st.holder)?.shown;
+        if (h && Math.hypot(...((p) => [p.u - l.u, p.s - l.s])(costcoLocal(c, h))) < 1.2) playerHitHolder(st, from, t); // 網路延遲多給一點
+        return;
+      }
+      const n = st.npcs[ev.npc];
+      if (n && Math.hypot(l.u - n.u, l.s - n.s) < 1.2) playerShove(st, ev.npc, ev.du, ev.ds, from, t); // 網路延遲多給一點
     }
   }
 
@@ -10476,6 +10543,15 @@ export class CityScene {
       }
     });
     if (best >= 0) this.rushAct({ k: 'shove', npc: best, du, ds });
+    // 生存模式：拿著 PS5 的是別的玩家，打得到就扣他的血（主機算）
+    const who = st.holder;
+    const hp = who !== null && who >= 0 && who !== this.rushMe ? this.peers.get(who)?.shown : null;
+    if (hp) {
+      const hl = costcoLocal(c, hp);
+      const ou = hl.u - l.u;
+      const os = hl.s - l.s;
+      if (Math.hypot(ou, os) < 0.6 && ou * du + os * ds > 0) this.rushAct({ k: 'hitHolder' });
+    }
     return false;
   }
 
@@ -10638,6 +10714,10 @@ export class CityScene {
 
   /** 關門的住家或好市多：按 E 傳送到門的另一側。離開好市多仍會檢查零元購。 */
   private passDoor(kind: 'home' | 'costco', side: 'in' | 'out'): boolean {
+    if (kind === 'costco' && this.rushHolding()) { // 拿著 PS5 不能跑出賣場（S180）
+      this.flashWarshipHud('拿著 PS5 不能離開賣場，撐滿 60 秒吧！');
+      return true;
+    }
     const prev = { x: this.eye.x, z: this.eye.z };
     const c = this.suburbs?.costco ?? null;
     const spot = kind === 'home' && this.home ? homeDoorSpot(this.home, side) : c ? costcoDoorSpot(c, side) : null;
@@ -11494,6 +11574,7 @@ export class CityScene {
 
   /** 被 from 這條連線的人用 weapon 打中（CityView 驗過頻率）：扣血、往後退、畫面閃紅，血歸零就倒地（同被車撞死）。 */
   takeHit(from: number, weapon: Weapon, cop = false, damage?: number) {
+    if (!cop && this.rushGunHit(from, weapon)) return; // PS5 搶購賽（S180）：拿著 PS5 的人打中你就傳回起點
     // 變身怪獸（S126）：只有玩家打得痛（NPC、警察的火箭不算），照 kaijuDamage 扣怪獸的血，打光就倒
     const kz = this.kaiju;
     if (kz) {
