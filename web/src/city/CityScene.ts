@@ -3707,10 +3707,14 @@ export class CityScene {
     }
   }
   /** 遊戲日期的編號（天氣、煙火的種子）；`?time=` 固定時刻時固定成 0（不然每 24 真實分鐘跳一天、固定的畫面會突然變，展示與測試不可重現）。 */
-  private gameDay(): number {
+  gameDay(): number {
     return this.clockOverride !== null ? 0 : Math.floor(Date.now() / 1000 / MINUTES_PER_DAY);
   }
   /** 現在是遊戲時間的第幾分鐘（網址 `?time=21:30` 可以固定，測試與展示用）。 */
+  peachWeather(): 'rain' | 'snow' | 'clear' {
+    return this.weather.snow > 0.12 ? 'snow' : this.weather.rain > 0.12 ? 'rain' : 'clear';
+  }
+
   clockMinute(): number {
     return this.clockOverride ?? gameMinute(Date.now());
   }

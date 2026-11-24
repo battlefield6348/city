@@ -2,7 +2,7 @@
 import type { SwimStatus } from '@/city/swimming';
 import CityLoadingTips from '@/components/CityLoadingTips.vue';
 import { countdownText, LAUNCH_AT, launchPhase } from '@/city/launchEvent';
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, defineAsyncComponent, reactive, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { NButton, NDrawer, NDrawerContent, NModal, NSelect, NSpin, useMessage, type GlobalThemeOverrides } from 'naive-ui';
 
@@ -29,6 +29,7 @@ import CityWanted from '@/city/CityWanted.vue';
 import CityRush from '@/city/CityRush.vue';
 import type { KnockCause } from '@/city/ps5Rush';
 import { makeBase } from '@/city/mapDraw';
+import { createPeachSession } from '@/city/peach/state';
 import CityPhone from '@/city/CityPhone.vue';
 import CityChurch from '@/city/CityChurch.vue';
 import CityPyramid from '@/city/CityPyramid.vue';
@@ -528,9 +529,20 @@ watch(
 // 遊玩模式的城市照遊戲時間與四季（S84、S85，現實 1 秒＝遊戲 1 分鐘）：畫面上不顯示時間與季節（2026-11-04 使用者要求拿掉時鐘與季節鈕）。
 // 聖地的夜晚環境音跟著夜色（過半算夜晚），俯瞰照深淺色
 const nightNow = ref(false);
+const MomentApp = defineAsyncComponent(() => import('@/city/peach/MomentApp.vue'));
+const MatchApp = defineAsyncComponent(() => import('@/city/peach/MatchApp.vue'));
+const peachWeather = ref<'rain' | 'snow' | 'clear'>('clear');
+const peachSession = reactive(createPeachSession());
+const peachMinute = ref(0);
+const peachDay = ref(0);
+const peachConnected = ref(false);
 function tickClock() {
   const s = scene.value;
   if (!s || !s.timeDriven) return;
+  peachMinute.value = s.clockMinute();
+  peachWeather.value = s.peachWeather();
+  peachDay.value = s.gameDay();
+  peachConnected.value = connectionId() !== null;
   // 夜色過半算夜晚，加一點遲滯（0.45／0.55）：黃昏夜色在 0.5 附近時環境音不會一直開開關關
   const n = s.clockNight(); // 遊戲時間此刻的夜色（畫面上的夜色在進遊玩模式的 1.5 秒漸變裡還沒到）
   nightNow.value = n > 0.55 ? true : n < 0.45 ? false : nightNow.value;
@@ -877,6 +889,7 @@ function setPhone(open: boolean) {
   if (open) {
     phoneFrom.value = scene.value?.player() ?? null;
     mapOpen.value = false;
+    tickClock();
   }
   phoneOpen.value = open;
 }
@@ -1496,8 +1509,14 @@ onBeforeUnmount(offChange);
         </div>
         <city-phone
           v-if="phoneOpen"
+          :minute="peachMinute"
+          :game-day="peachDay"
+          :connected="peachConnected"
+          :account="auth.user?.id ?? null"
+          :session="peachSession"
           :tasks="phoneTasks"
           :gossip-unread="gossipUnread"
+          :race-invite="race.invite.value?.w.i"
           :sprint="activeSprint"
           :my-points="myPoints"
           :can-edit="auth.canEdit"
@@ -1510,6 +1529,12 @@ onBeforeUnmount(offChange);
           <template #gossip><CityGossipReader @count="scene?.setGossipCount($event)" @read="markGossipRead" /></template>
           <template v-if="PLAY" #garage><city-garage-app :selected="myVehicle" @pick="pickVehicle" /></template>
           <template v-if="PLAY" #tv><city-tv-app :in-home="tvInHome" :state="homeTv" :beat-on="beatOn" @beat="toggleBeat" @play="tvPlayId" @pause="tvPauseNow" @resume="tvResumeNow" @stop="tvStopNow" /></template>
+          <template v-if="PLAY && auth.canEdit" #moment>
+            <MomentApp :account="auth.user?.id ?? null" :minute="peachMinute" :weather="peachWeather" />
+          </template>
+          <template v-if="PLAY && auth.canEdit" #match>
+            <MatchApp :account="auth.user?.id ?? null" />
+          </template>
           <template v-if="PLAY" #kitchen>
             <city-kitchen-app :kitchen="kitchen" :me="connectionId()" :peers="kitchenPeers" :name-of="nameOfConn" />
           </template>

@@ -1,0 +1,198 @@
+{
+  "profiles": [
+    {
+      "id": "shower",
+      "name": "洗澡研究員",
+      "handle": "@bath_studies",
+      "bio": "喜歡乾淨的生活，偶爾會突然消失。",
+      "interests": [
+        "溫泉",
+        "散步",
+        "收集肥皂"
+      ],
+      "color": "#788ab2",
+      "start": "hello",
+      "nodes": {
+        "hello": {
+          "say": "剛剛在想泡澡要不要帶一本書。你今天想聊什麼？",
+          "choices": [
+            {
+              "text": "今天跟你聊天很開心。",
+              "next": "bath"
+            },
+            {
+              "text": "有推薦的泡澡時間嗎？",
+              "next": "tip"
+            }
+          ]
+        },
+        "bath": {
+          "say": "我也是！我先去洗澡，晚點聊。",
+          "choices": [
+            {
+              "text": "下次打開對話",
+              "next": "later"
+            }
+          ]
+        },
+        "later": {
+          "jump": "劇情時間・30 天後",
+          "say": "對方似乎仍然在洗澡。",
+          "choices": []
+        },
+        "tip": {
+          "say": "水變涼之前。手機放遠一點，就有空好好發呆。",
+          "choices": []
+        }
+      }
+    },
+    {
+      "id": "literal",
+      "name": "理性浪漫派",
+      "handle": "@literal_heart",
+      "bio": "相信許多生活小事有解決方案。",
+      "interests": [
+        "料理",
+        "天氣",
+        "收納"
+      ],
+      "color": "#ac6577",
+      "start": "hello",
+      "nodes": {
+        "hello": {
+          "say": "我剛做完晚餐。你那邊還好嗎？",
+          "choices": [
+            {
+              "text": "今天好冷，我手好冰。",
+              "next": "cold"
+            },
+            {
+              "text": "你有沒有想我？",
+              "next": "think"
+            }
+          ]
+        },
+        "cold": {
+          "say": "建議戴手套。我多帶了一雙，可以借你。",
+          "choices": []
+        },
+        "think": {
+          "say": "剛剛沒有，我在吃飯。",
+          "choices": [
+            {
+              "text": "那現在呢？",
+              "next": "now"
+            }
+          ]
+        },
+        "now": {
+          "say": "現在有，因為你問了。",
+          "choices": []
+        }
+      }
+    },
+    {
+      "id": "busy",
+      "name": "行程管理大師",
+      "handle": "@next_time",
+      "bio": "下次約，日期再看看。",
+      "interests": [
+        "咖啡",
+        "海邊",
+        "整理行事曆"
+      ],
+      "color": "#5e8a7e",
+      "start": "hello",
+      "nodes": {
+        "hello": {
+          "say": "嗨，這週的行事曆終於排完了。",
+          "choices": [
+            {
+              "text": "星期六一起喝咖啡？",
+              "next": "coffee"
+            },
+            {
+              "text": "明天一起去海邊？",
+              "next": "beach"
+            }
+          ]
+        },
+        "coffee": {
+          "say": "星期六不行，改天好了。",
+          "choices": [
+            {
+              "text": "翻到下一頁行事曆",
+              "next": "again"
+            }
+          ]
+        },
+        "again": {
+          "jump": "劇情時間・三個月後",
+          "say": "改天一起喝咖啡？",
+          "choices": []
+        },
+        "beach": {
+          "say": "明天比較忙耶，下次好了！",
+          "moment": "難得有空，自己來海邊放鬆一下。",
+          "choices": []
+        }
+      }
+    }
+  ],
+  "posts": [
+    {
+      "id": "first-shower",
+      "npc": "shower",
+      "body": "今天試著把泡澡時間記進行事曆。行事曆只好跟著我一起失去時間感。",
+      "window": "any",
+      "reply": {
+        "npc": "busy",
+        "body": "我有預留三十分鐘。剛好是開始放空所需的時間。"
+      }
+    },
+    {
+      "id": "first-literal",
+      "npc": "literal",
+      "body": "冰箱剩一顆蛋。翻了食譜，決定吃一顆蛋。",
+      "window": "any",
+      "reply": {
+        "npc": "shower",
+        "body": "記得留時間洗盤子。我有相當多的時間。"
+      }
+    },
+    {
+      "id": "first-busy",
+      "npc": "busy",
+      "body": "今天把「改天」正式排進行事曆。現在可以開始找日期了。",
+      "window": "any",
+      "reply": {
+        "npc": "literal",
+        "body": "我幫你把日期欄留白。"
+      }
+    },
+    {
+      "id": "lunch-literal",
+      "npc": "literal",
+      "body": "午餐時間到。先吃飯，再處理我到底想吃什麼這個問題。",
+      "window": "lunch"
+    },
+    {
+      "id": "morning-busy",
+      "npc": "busy",
+      "body": "早安。今天第一個行程是留一格空白，讓自己慢慢醒來。",
+      "window": "morning"
+    },
+    {
+      "id": "rain-shower",
+      "npc": "shower",
+      "body": "雨聲比我的泡澡計時器可靠。至少它響起來，我會知道窗戶還開著。",
+      "window": "any"
+    },
+    {
+      "id": "snow-literal",
+      "npc": "literal",
+      "body": "下雪時帶兩雙手套比較實際。一雙戴著，一雙常常找不到。",
+      "window": "any"
+    }
+  ]
+}
