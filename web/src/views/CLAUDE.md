@@ -39,6 +39,7 @@
 - 建立／開始／結束 Sprint 只看 `auth.isAdmin`（成員也看不到；2026-10-29 使用者決定，成員常誤按）；「建立 Sprint」用一般按鈕、不用 `type="primary"`（UIUX 反映綠色太顯眼容易誤按）；Backlog 的「新增單」跟單清單一樣用 `type="primary"`
 - `<script setup lang="ts">`；檔名 `XxxView.vue`
 - 樣式裡的顏色用 `--iini-*` 變數，不寫死（深色模式，變數表見 `src/CLAUDE.md`）；看板固定的欄位標題列用 `--iini-page`，要跟頁面底色一樣
+- City 的 `load()`（2026-11-24 效能）：重抓後佈局 `JSON.stringify` 跟上次交給場景的（`builtLayout`）一樣、又不是 `fitCamera` 就不呼叫 `setLayout`——改描述、留言、Sprint、成員這類變更不影響城市外觀，原本每次同步都整城重建（清掉重畫全城與郊區），所有在城裡的人一起卡一下；篩選（`setDimmed`）照常、屋頂顏色走 `setOwnerColors`。`onUpdated` 自己重建時也記下 `builtLayout`
 - 即時同步：Board、Backlog、City 訂閱 `issues`、`sprints`、`users`，IssueList 訂閱 `issues`、`users`；收到別人的變更就重抓（City 是 `load(false)` 鏡頭不動；Board、Backlog 是 `load(true)`＝quiet：不顯示載入遮罩，Backlog 也不重建 Sprint 名稱與目標的輸入框，正在打的字才不會不見），`onBeforeUnmount` 取消訂閱
 - 所有頁面的 `load()` 都有遞增序號；自己改了資料（Board 拖卡片、Backlog 移單、面板 `onUpdated`）時把序號往前推，讓進行中、可能讀到舊資料的重抓作廢
 - 子元件 emit 的事件要接 `load` 時寫 `() => load()`，不要直接 `@created="load"`（事件參數會被當成 `quiet`）

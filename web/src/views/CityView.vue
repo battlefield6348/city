@@ -224,6 +224,7 @@ const shown = computed(() => layout.value.buildings.length - dimmed.value.size);
 
 // 只採用最後一次 load 的結果；晚到的舊回應不能蓋掉 onUpdated 剛改好的外觀
 let loadSeq = 0;
+let builtLayout = ''; // 上次交給場景的佈局（JSON），一樣就不重建
 async function load(fitCamera: boolean) {
   const seq = ++loadSeq;
   loading.value = true;
@@ -233,7 +234,11 @@ async function load(fitCamera: boolean) {
     if (seq !== loadSeq) return;
     issues.value = list;
     sprints.value = sp;
-    scene.value?.setLayout(layout.value, fitCamera);
+    // 即時同步每次都重抓全部工單；改描述、留言、Sprint、成員這類不影響城市外觀的變更，佈局算出來一模一樣，
+    // 不用整城重建（重建要清掉重畫全城與郊區，每次都會卡一下、所有在城裡的人一起卡）。篩選、屋頂顏色各有自己的更新
+    const json = JSON.stringify(layout.value);
+    if (fitCamera || json !== builtLayout) scene.value?.setLayout(layout.value, fitCamera);
+    builtLayout = json;
     scene.value?.setDimmed(dimmed.value);
   } catch (e) {
     if (seq === loadSeq) message.error((e as Error).message);
@@ -648,6 +653,7 @@ function onUpdated(updated: IssueDetail) {
   const old = issues.value[idx]!;
   // 詳細資料不帶子項目數，保留清單上的
   issues.value[idx] = { ...old, ...updated, children_total: old.children_total, children_done: old.children_done };
+  builtLayout = JSON.stringify(layout.value);
   scene.value?.setLayout(layout.value, false);
   scene.value?.setDimmed(dimmed.value);
 }
