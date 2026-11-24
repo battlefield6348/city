@@ -509,14 +509,14 @@ func at(p *KitchenPlayer, station string) bool {
 
 // Positions use the same local units as the city home's interaction rings (S186: web/src/city/homeCooking.ts COOKING_STATIONS, v2.18 anchors via kx/kz).
 var cityStations = map[string][2]float64{
-	"supply": {3.286, -1.854}, "prep": {2.314, -0.919}, "pan": {3.461, -1.144},
-	"staging": {2.026, -0.919}, "plate": {2.555, -0.919}, "table": {1.67, .1},
-	"return": {2.472, -1.854}, "sink": {2.248, -1.854},
+	"supply": {3.286, -1.854}, "prep": {1.920, -0.570}, "pan": {3.349, -0.882},
+	"staging": {1.559, -0.570}, "plate": {2.220, -0.570}, "table": {1.67, .1},
+	"return": {2.117, -1.739}, "sink": {1.836, -1.739},
 }
 
 // cityFoodBins: the city home's eight ingredient bins (front standing points), same as web/src/city/homeKitchenLayout.ts KITCHEN_BINS.
 var cityFoodBins = map[string][2]float64{
-	"tomato": {2.728, -1.742}, "lettuce": {2.910, -1.742}, "mushroom": {3.091, -1.742}, "onion": {3.273, -1.742}, "egg": {3.454, -1.742}, "patty": {3.636, -1.742}, "bun": {1.714, -1.742}, "cheese": {1.898, -1.742},
+	"tomato": {2.438, -1.598}, "lettuce": {2.665, -1.598}, "mushroom": {2.892, -1.598}, "onion": {3.119, -1.598}, "egg": {3.346, -1.598}, "patty": {3.573, -1.598}, "bun": {1.168, -1.598}, "cheese": {1.399, -1.598},
 }
 
 func (r *KitchenRoom) at(p *KitchenPlayer, station string) bool {

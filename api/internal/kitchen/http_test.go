@@ -47,7 +47,7 @@ func TestCityRoomMembershipAndReady(t *testing.T) {
 	do("POST", path, 11, `{"action":"room_start_casual","request":"not-ready"}`, 409)
 	do("POST", path, 12, `{"action":"room_ready","kind":"true","request":"ready"}`, 200)
 	do("POST", path, 11, `{"action":"room_start_casual","request":"start"}`, 200)
-	do("POST", path, 12, `{"action":"move","x":2.910,"z":-1.742}`, 200)
+	do("POST", path, 12, `{"action":"move","x":2.665,"z":-1.598}`, 200)
 	do("POST", path, 12, `{"action":"take","kind":"lettuce","request":"take"}`, 200)
 	do("POST", path, 12, `{"action":"take","kind":"lettuce","request":"take"}`, 200)
 	do("GET", path, 12, "", 200)

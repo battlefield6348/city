@@ -981,7 +981,7 @@ export const HOME_D = 4.8;
 /** S186：房子往東加寬（中心與西半部不動，東牆往東推），一樓廚房放得下 Kitchen v2.18。 */
 export const HOME_EAST = 0.8;
 /** S186：一樓北牆廚房窗（本地 x 範圍、窗台與窗頂高），水槽放在窗前。 */
-export const HOME_KITCHEN_WINDOW = { x0: 1.7, x1: 3.1, y0: 0.3, y1: 0.74 };
+export const HOME_KITCHEN_WINDOW = { x0: 1.19, x1: 2.59, y0: 0.3, y1: 0.74 }; // 原版後窗 x −3～1.2 換算（水槽在窗前）
 /** 一層樓的地板到上一層地板（約 3.3 公尺）。人高約 0.47。 */
 export const HOME_STORY = 0.88;
 export const HOME_CHAIR_SEAT_Y = 0.134; // Kenney Desk Chair 高 0.33 時實際坐墊上緣（原模型 y=0.2474／高0.6076）

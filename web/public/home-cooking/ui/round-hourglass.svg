@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 88" role="img" aria-label="沙漏">
+  <!-- IINI Kitchen v2.10 original game UI icon; no external assets -->
+  <path d="M11 5H53" stroke="#6D5745" stroke-width="8" stroke-linecap="round"/>
+  <path d="M11 83H53" stroke="#6D5745" stroke-width="8" stroke-linecap="round"/>
+  <path d="M16 11h32v10c0 13-12 16-16 23 4 7 16 10 16 23v10H16V67c0-13 12-16 16-23-4-7-16-10-16-23z" fill="#EAF4F5" stroke="#A9C4C8" stroke-width="4"/>
+  <path d="M22 21h20c0 12-6 14-10 18-4-4-10-6-10-18Z" fill="#E4C18B"/>
+  <path d="M32 47v11" stroke="#E9BC71" stroke-width="3" stroke-linecap="round"/>
+  <path d="M21 72c3-9 9-9 11-12 2 3 8 3 11 12Z" fill="#E5BB6B"/>
+  <path d="M20 16v12M20 61v11" stroke="#FFFFFF" stroke-opacity=".65" stroke-width="3" stroke-linecap="round"/>
+</svg>

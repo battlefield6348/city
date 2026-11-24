@@ -173,7 +173,10 @@ export class CookingGame {
     if(this.order.assembly&&!this.assembled&&this.plate.length===this.order.needs.length)return Math.min(100,this.assemblyProgress*100/1.0);
     return 0;
   }
-  private say(ok:boolean,message:string):Result {this.lastMessage=message;return {ok,message};}
+  lastServedDish:DishId|null=null; // 剛出餐的那道（S186：餐桌上顯示；出餐後訂單格會換成新單）
+  lastOk=true; // HUD 提示的顏色（S186）
+  messageSerial=0; // 每次 say 加一，HUD 照它跳提示（同一句話再說一次也會跳）
+  private say(ok:boolean,message:string):Result {this.lastMessage=message;this.lastOk=ok;this.messageSerial++;return {ok,message};}
   /** 切換訂單不會破壞砧板、鍋子或半成品；已開始組盤則不可中途換菜。 */
   choose(id:DishId):Result {
     const blocked=this.notPlaying();if(blocked)return blocked;
@@ -367,6 +370,7 @@ export class CookingGame {
     if(!this.ready)return this.say(false,'餐點尚未完成');
     const served=this.order;
     const streakBonus=this.mode==='challenge'?Math.round(served.points*Math.min(this.streak,3)*.10):0;
+    this.lastServedDish=served.id;
     this.lastBonus=streakBonus;this.score+=served.points+streakBonus;this.completed++;this.streak++;this.bestStreak=Math.max(this.bestStreak,this.streak);
     this.returningPlates.push(this.returnDelaySeconds);
     this.plate=[];this.plateHeld=false;this.plateInUse=false;this.assembled=false;this.assemblyProgress=0;

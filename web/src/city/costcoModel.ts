@@ -1,6 +1,6 @@
-import { ISLAND_PREP_X, ISLAND_PREP_Z, ISLAND_STAGING_X, ISLAND_STAGING_Z, STAGING_SLOT_DX, ISLAND_PLATES_X, ISLAND_PLATES_Z, KITCHEN_PAN, KITCHEN_HOBS, KITCHEN_SINK, KITCHEN_RETURN, KITCHEN_TOASTER, KITCHEN_FRIDGE, KITCHEN_BINS } from './homeKitchenLayout';
+import { KH, KS, ISLAND_PREP_X, ISLAND_PREP_Z, ISLAND_STAGING_X, ISLAND_STAGING_Z, STAGING_SLOT_DX, ISLAND_PLATES_X, ISLAND_PLATES_Z, KITCHEN_PAN, KITCHEN_HOBS, KITCHEN_SINK, KITCHEN_RETURN, KITCHEN_TOASTER, KITCHEN_FRIDGE, KITCHEN_BINS } from './homeKitchenLayout';
 import { buildKitchenStage } from './homeKitchenStage';
-import { dishes } from './homeCookingRules';
+import { dishes, ingredients } from './homeCookingRules';
 import { COOKING_START, COOKING_STATIONS, type HomeCooking } from './homeCooking';
 import type { Point } from './walk';
 // 好市多（Costco）超大型旗艦倉儲賣場（52×36）與城市邊陲我的住家（電玩小屋）的 3D 模型（S160，Three.js）
@@ -865,6 +865,10 @@ export interface HomeView {
   setComputer: (on: boolean) => void;
   /** 人在屋裡（畫原本的牆）或屋外（畫 Kenney 住宅外觀）；外觀模型還沒載好照舊畫原本的牆。 */
   setInside: (inside: boolean) => void;
+  /** 料理鏡頭剖切（S186）：只在自己畫面藏掉二樓以上（樓板、天花板、屋頂、二樓家具），關掉時照原本的顯示放回。 */
+  setCutaway: (on: boolean) => void;
+  /** 暫放兩格的點擊範圍（v2.18 stagingHitAreas），料理鏡頭左鍵點選用。 */
+  kitchenSlotHits: THREE.Mesh[];
   setCat: (lounger: number | null, pattern: number) => void;
   setGarage: (open: number) => void;
   setPoolDoor: (open: boolean) => void;
@@ -1269,7 +1273,7 @@ export function makeHomeView(home: Home): HomeView {
 
   const cookingRingGeometry = new THREE.RingGeometry(0.16, 0.185, 32);
   // 光圈只給料理中的人（2026-11-24 使用者）；八個食材籃各一個小光圈
-  const cookingRings = [{ ...COOKING_START, id: 'start' }, ...COOKING_STATIONS, ...KITCHEN_BINS.map(b => ({ id: 'supply', ...b.front }))].map(station => {
+  const cookingRings = [{ ...COOKING_START, id: 'start' }, ...COOKING_STATIONS, ...KITCHEN_BINS.map(b => ({ id: 'supply', name: b.kind as string, ...b.front }))].map(station => {
     const ring = new THREE.Mesh(cookingRingGeometry, new THREE.MeshBasicMaterial({
       color: '#36d888', transparent: true, opacity: 0.24, depthWrite: false
     }));
@@ -1278,8 +1282,16 @@ export function makeHomeView(home: Home): HomeView {
     ring.visible = false;
     ring.userData.base = station.id === 'supply' ? 0.45 : 1;
     ring.scale.setScalar(ring.userData.base);
+    ring.renderOrder = 3;
     interior.add(ring);
-    return { station, ring };
+    // v2.18 光圈底下的淡光暈（buildInteractionRings 的 glow）
+    const glow = new THREE.Mesh(new THREE.CircleGeometry(0.155 * ring.userData.base, 40), new THREE.MeshBasicMaterial({ color: '#86d9a6', transparent: true, opacity: 0, depthWrite: false }));
+    glow.rotation.x = -Math.PI / 2;
+    glow.position.set(station.x, 0.044, station.z);
+    glow.renderOrder = 2;
+    glow.visible = false;
+    interior.add(glow);
+    return { station, ring, glow };
   });
   // v2.18 砧板、刀具與有鍋底和把手的煎鍋。
   const knife = new THREE.Group();
@@ -1305,13 +1317,6 @@ export function makeHomeView(home: Home): HomeView {
     stovePan.add(puff);
     return puff;
   });
-  const returnTray = addBox(0.2, 0.016, 0.135, '#c8aa7c', KITCHEN_RETURN.x, 0.232, KITCHEN_RETURN.z, false);
-  const returnedPlates = Array.from({ length: 3 }, (_, i) => {
-    const plate = new THREE.Group();
-    plate.position.set(KITCHEN_RETURN.x, 0.25 + i * 0.011, KITCHEN_RETURN.z);
-    interior.add(plate);
-    return plate;
-  });
   const cookingPositions = [
     [ISLAND_PREP_X, ISLAND_PREP_Z],
     [KITCHEN_PAN.x, KITCHEN_PAN.z],
@@ -1319,10 +1324,28 @@ export function makeHomeView(home: Home): HomeView {
     [ISLAND_STAGING_X + STAGING_SLOT_DX, ISLAND_STAGING_Z],
     ...ISLAND_PLATES_X.map(x => [x, ISLAND_PLATES_Z] as const)
   ];
+  // 空盤照 v2.18 makePlateMesh：白色圓盤（Kenney plate-dinner 本身盛著菜，不能當空盤）
+  const plateGeometry = new THREE.CylinderGeometry(0.235 * KH, 0.235 * KH, 0.035 * KS, 28);
+  const plateMaterial = new THREE.MeshLambertMaterial({ color: '#fffaf4' });
+  const plateDisc = () => {
+    const m = new THREE.Mesh(plateGeometry, plateMaterial);
+    m.position.y = 0.035 * KS / 2;
+    m.castShadow = m.receiveShadow = true;
+    return m;
+  };
   const cookingFoodModels = new Map<string, THREE.Object3D>();
+  {
+    // 手上的髒盤（key 沿用 'plate-dinner'，CityScene／useHomeCookingRoom 照這個名字拿）：原版圓盤染成用過的顏色
+    const dirty = new THREE.Group();
+    const disc = new THREE.Mesh(plateGeometry, new THREE.MeshLambertMaterial({ color: '#d8cfbd' }));
+    disc.position.y = 0.035 * KS / 2;
+    dirty.add(disc);
+    cookingFoodModels.set('plate-dinner', dirty);
+  }
   const dinnerPlates = ISLAND_PLATES_X.map(x => {
     const plate = new THREE.Group();
     plate.position.set(x, 0.253, ISLAND_PLATES_Z);
+    plate.add(plateDisc());
     plate.visible = false;
     interior.add(plate);
     return plate;
@@ -1340,12 +1363,153 @@ export function makeHomeView(home: Home): HomeView {
     interior.add(slot);
     return slot;
   });
+  // v2.18 工作站進度條（buildStationProgress／updateStationProgress 照搬）：切菜、煎煮（快焦變橘、焦了變紅、熟了打勾）、組裝、洗碗
+  const progressBars = new Map<'prep' | 'stove' | 'sink' | 'plate', { sprite: THREE.Sprite; texture: THREE.CanvasTexture; ctx: CanvasRenderingContext2D; last: string }>();
+  for (const kind of ['prep', 'stove', 'sink', 'plate'] as const) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 400;
+    canvas.height = 96;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) continue;
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false }));
+    sprite.scale.set(0.94 * KH, 0.225 * KH, 1);
+    sprite.renderOrder = 35;
+    sprite.visible = false;
+    interior.add(sprite);
+    progressBars.set(kind, { sprite, texture, ctx, last: '' });
+  }
+  const updateCookingProgress = (cooking: HomeCooking) => {
+    const g = cooking.game;
+    const pan = g.pan;
+    const cookedAt = pan ? ingredients[pan.kind].seconds : 1;
+    const burnSoon = !!pan && pan.stage === 'cooked' && g.frying >= cookedAt + g.burnGraceSeconds * 0.72;
+    const on = cooking.active && g.phase === 'playing';
+    const cfg = {
+      prep: { show: on && g.prep?.stage === 'raw', ratio: Math.min(1, g.chopping / 1.6), state: 'work', at: [ISLAND_PREP_X, 0.42, ISLAND_PREP_Z] },
+      stove: { show: on && !!pan, ratio: pan?.stage === 'cooked' || pan?.stage === 'burnt' ? 1 : Math.min(1, g.frying / cookedAt), state: pan?.stage === 'burnt' ? 'burnt' : burnSoon ? 'danger' : pan?.stage === 'cooked' ? 'ready' : 'work', at: [KITCHEN_PAN.x, 0.42, KITCHEN_PAN.z] },
+      sink: { show: on && g.washing, ratio: Math.min(1, g.washingProgress / g.washSeconds), state: 'work', at: [KITCHEN_SINK.x, 0.42, KITCHEN_SINK.z] },
+      plate: { show: on && g.order.assembly && g.ingredientsReady && !g.assembled, ratio: Math.min(1, g.assemblyProgress), state: 'work', at: [ISLAND_PLATES_X[g.selectedOrderSlot] ?? ISLAND_PLATES_X[0], 0.4, ISLAND_PLATES_Z] }
+    } as const;
+    for (const [kind, bar] of progressBars) {
+      const c = cfg[kind];
+      bar.sprite.visible = !!c.show;
+      if (!c.show) continue;
+      bar.sprite.position.set(c.at[0], c.at[1], c.at[2]);
+      const ratio = Math.max(0, Math.min(1, c.ratio));
+      const key = `${c.state}:${Math.round(ratio * 70)}`;
+      if (key === bar.last) continue;
+      bar.last = key;
+      const ctx = bar.ctx;
+      const round = (x: number, y: number, w: number, h: number, r: number) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); };
+      ctx.clearRect(0, 0, 400, 96);
+      ctx.fillStyle = 'rgba(28,42,39,.87)'; round(10, 18, 380, 60, 24); ctx.fill();
+      ctx.fillStyle = '#f8f6e7'; round(19, 28, 362, 40, 18); ctx.fill();
+      ctx.fillStyle = '#53635c'; round(24, 33, 352, 30, 14); ctx.fill();
+      const accent = c.state === 'burnt' ? '#e36555' : c.state === 'danger' ? '#ed8d4b' : c.state === 'ready' ? '#66d88d' : '#80d9a5';
+      if (ratio > 0) { ctx.fillStyle = accent; round(27, 36, Math.max(7, 346 * ratio), 24, 11); ctx.fill(); }
+      if (c.state === 'ready' || c.state === 'burnt' || c.state === 'danger') {
+        ctx.fillStyle = '#213b32'; ctx.beginPath(); ctx.arc(351, 48, 19, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 29px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(c.state === 'ready' ? '✓' : '!', 351, 47);
+      }
+      bar.texture.needsUpdate = true;
+    }
+  };
+  // v2.18 引導箭頭（buildGuideArrow 照搬）：教學指的工作站上方一支黃色箭頭，上下浮動、慢慢轉；食材步驟指缺的那一籃
+  const guideArrow = new THREE.Group();
+  {
+    const yellow = new THREE.MeshBasicMaterial({ color: '#ffc34c', depthTest: false, transparent: true, opacity: 0.97 });
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.4, 5), yellow);
+    cone.rotation.z = Math.PI;
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.32, 8), yellow);
+    stem.position.y = 0.33;
+    const top = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), yellow);
+    top.position.y = 0.54;
+    for (const m of [cone, stem, top]) { m.renderOrder = 20; guideArrow.add(m); }
+    guideArrow.scale.set(KH * 1.8, KS * 1.8, KH * 1.8); // 城市鏡頭比原版遠，照原版比例只有約 10 公分看不清楚
+    guideArrow.visible = false;
+    interior.add(guideArrow);
+  }
+  // v2.18 出餐（showServedPlate）：完成一單時餐桌上出現白盤加那道菜，回收時間（returnDelaySeconds）到了收走、變成回收區的髒盤
+  const served = new THREE.Group();
+  served.visible = false;
+  {
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.33 * KH, 0.33 * KH, 0.04 * KS, 32), plateMaterial);
+    plate.position.y = 0.02 * KS;
+    served.add(plate);
+  }
+  const servedDish = new THREE.Group();
+  servedDish.position.y = 0.03 * KS;
+  served.add(servedDish);
+  served.position.set(home.notebookSpot.x - home.center.x - 0.22, 0.2, home.notebookSpot.z - home.center.z); // 長餐桌左段，避開筆記本
+  interior.add(served);
+  let servedCount = -1;
+  let servedUntil = 0;
+  // v2.18 盤子實體（refreshFoodVisuals 的 dishVisual、buildWashCelebration 照搬，原版座標、跟家具同一個縮放）：
+  // 水槽左邊乾淨盤架（最多 5 個）、右邊回收托盤加髒盤疊、水槽裡待洗的盤、洗碗中的泡泡、洗完一個盤子浮起來的慶祝
+  const dishVisual = new THREE.Group();
+  dishVisual.position.set(kitchenStage.root.position.x, 0, kitchenStage.root.position.z);
+  dishVisual.scale.copy(kitchenStage.root.scale);
+  interior.add(dishVisual);
+  let dishKey = '';
+  const dishMat = (c: string) => new THREE.MeshLambertMaterial({ color: c });
+  const refreshDishes = (cooking: HomeCooking) => {
+    const g = cooking.game;
+    const key = cooking.active ? `${g.cleanPlates}:${g.dirtyPlates}:${g.sinkPlates}:${g.washing}` : '';
+    if (key === dishKey) return;
+    dishKey = key;
+    for (const o of [...dishVisual.children]) { dishVisual.remove(o); (o as THREE.Mesh).geometry?.dispose(); }
+    if (!cooking.active) return;
+    const add = (m: THREE.Mesh, x: number, y: number, z: number) => { m.position.set(x, y, z); dishVisual.add(m); return m; };
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.035, 0.28), dishMat('#b78f62')), -1.53, 0.98, -3.49);
+    for (let i = 0; i < Math.min(g.cleanPlates, 5); i++) add(new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.022, 24), dishMat('#fafaf2')), -1.53, 1.015 + i * 0.027, -3.49);
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.045, 0.36), dishMat('#94704f')), -0.18, 0.99, -3.49);
+    add(new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.025, 8, 28), dishMat('#b77b59')), -0.18, 1.025, -3.49).rotation.x = Math.PI / 2;
+    const stain = (r: number, c: string, x: number, y: number, z: number) => {
+      const m = add(new THREE.Mesh(new THREE.CircleGeometry(r, 14), new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide })), x, y, z);
+      m.rotation.x = -Math.PI / 2;
+    };
+    for (let i = 0; i < Math.min(g.dirtyPlates, 5); i++) {
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.023, 28), dishMat('#c9ac87')), -0.18, 1.043 + i * 0.029, -3.49);
+      stain(0.058, '#ab7957', -0.17, 1.056 + i * 0.029, -3.48);
+    }
+    for (let i = 0; i < Math.min(g.sinkPlates, 4); i++) {
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.108, 0.108, 0.018, 24), dishMat('#ddd7c4')), -0.85, 0.948 + i * 0.023, -3.54);
+      stain(0.043, '#ab8066', -0.84, 0.96 + i * 0.023, -3.54);
+    }
+    if (g.washing) for (let i = 0; i < 7; i++) {
+      add(new THREE.Mesh(new THREE.SphereGeometry(0.035 + (i % 3) * 0.012, 8, 6), new THREE.MeshLambertMaterial({ color: '#deffff', transparent: true, opacity: 0.7 })), -0.95 + (i % 3) * 0.11, 1.04 + (i % 2) * 0.08, -3.48 + Math.floor(i / 3) * 0.07);
+    }
+  };
+  const washCelebration = new THREE.Group();
+  {
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.034, 28), dishMat('#fffdf2'));
+    plate.rotation.x = 0.27;
+    washCelebration.add(plate);
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4;
+      const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), new THREE.MeshBasicMaterial({ color: i % 2 ? '#ffe3a0' : '#a6f4d7' }));
+      star.position.set(Math.cos(a) * 0.35, Math.sin(a) * 0.25, Math.sin(a) * 0.15);
+      washCelebration.add(star);
+    }
+    washCelebration.position.set(-0.85, 1.48, -3.46);
+    washCelebration.visible = false;
+  }
+  const washGroup = new THREE.Group(); // 慶祝跟盤子同一個縮放，但不能被 refreshDishes 清掉
+  washGroup.position.copy(dishVisual.position);
+  washGroup.scale.copy(dishVisual.scale);
+  washGroup.add(washCelebration);
+  interior.add(washGroup);
+  let washUntil = 0;
+  let washSerial = -1;
   const tossedFood = new THREE.Group();
   const droppedFood = new THREE.Group();
   tossedFood.visible = droppedFood.visible = false;
   interior.add(tossedFood, droppedFood);
-  const putFoodModel = (group: THREE.Group, item: { kind: string; stage: string }) => {
-    const model = cookingFoodModels.get(`${item.kind}_${item.stage === 'burnt' ? 'cooked' : item.stage}`);
+  const putFoodModel = (group: THREE.Group, item: { kind: string; stage: string }, finished = false) => {
+    const model = cookingFoodModels.get(finished ? item.kind : `${item.kind}_${item.stage === 'burnt' ? 'cooked' : item.stage}`);
     if (group.userData.model === model) return;
     group.clear();
     if (model) group.add(model.clone());
@@ -1359,20 +1523,19 @@ export function makeHomeView(home: Home): HomeView {
     const models = [
       'egg_cooked', 'egg_raw', 'lettuce_chopped', 'lettuce_raw', 'mushroom_chopped', 'mushroom_cooked',
       'mushroom_raw', 'onion_chopped', 'onion_cooked', 'onion_raw', 'patty_cooked', 'patty_raw',
-      'tomato_chopped', 'tomato_raw', 'bun_raw', 'cheese_raw', 'plate-dinner', ...dishes.map(dish => dish.finalModel)
+      'tomato_chopped', 'tomato_raw', 'bun_raw', 'cheese_raw', ...dishes.map(dish => dish.finalModel)
     ];
     for (const id of models) {
       void loader.loadAsync(`${import.meta.env.BASE_URL}models/home-cooking/${id}.glb`).then(({ scene }) => {
         const box = new THREE.Box3().setFromObject(scene);
         const size = box.getSize(new THREE.Vector3());
         const center = box.getCenter(new THREE.Vector3());
-        const scale = (id === 'plate-dinner' ? 0.158 : 0.11) / Math.max(size.x, size.z, 0.001);
+        const scale = 0.11 / Math.max(size.x, size.z, 0.001);
         const model = new THREE.Group();
         scene.scale.multiplyScalar(scale);
         scene.position.addScaledVector(new THREE.Vector3(-center.x, -box.min.y, -center.z), scale);
         model.add(scene);
         cookingFoodModels.set(id, model);
-        if (id === 'plate-dinner') for (const plate of [...dinnerPlates, ...returnedPlates]) plate.add(model.clone());
       }).catch(() => { /* 保留原本的色彩提示。 */ });
     }
   };
@@ -1646,6 +1809,7 @@ export function makeHomeView(home: Home): HomeView {
   const drain = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.003, 16), new THREE.MeshStandardMaterial({ color: '#aeb8be', metalness: 0.65, roughness: 0.3 }));
   drain.position.set(2.34, story + 0.039, -2.2);
   root.add(drain);
+  let cutaway: THREE.Object3D[] | null = null; // 料理鏡頭藏起來的二樓以上物件
   const homeUseState: HomeUseState = { kitchenTap: false, bathTap: false, shower: false, tub: false, toiletFlush: false, stove: false, food: null, toaster: 'off', fridgeOpen: false, fridgeStock: true, drink: null };
   const waterMaterial = new THREE.MeshBasicMaterial({ color: '#69d8f1', transparent: true, opacity: 0.72 });
   const waterStreams: THREE.Mesh[] = [];
@@ -2700,13 +2864,13 @@ export function makeHomeView(home: Home): HomeView {
       const model = id ? cookingFoodModels.get(id) : undefined;
       if (!model && !grip) return;
       if (!grip) {
-        const arm = avatar.getObjectByName('arm-right');
-        if (!arm) return;
+        // 捧在胸前（S186：原本掛右手側邊，斜俯視鏡頭從上面看會被肩膀擋住、看起來手上沒東西）；照根節點縮放換回世界大小
         grip = new THREE.Group();
         grip.name = 'home-cooking-grip';
-        grip.position.set(0, -0.11, 0.025);
-        grip.scale.setScalar(0.68);
-        arm.add(grip);
+        const sc = avatar.scale.x || 1;
+        grip.position.set(0, 0.27 / sc, 0.11 / sc);
+        grip.scale.setScalar(1.15 / sc);
+        avatar.add(grip);
       }
       if (grip.userData.model !== model) {
         grip.clear();
@@ -2717,16 +2881,35 @@ export function makeHomeView(home: Home): HomeView {
     updateCooking(p, cooking, now) {
       const nearby = p && p.x > 0.65 && p.z < 0.45;
       const focus = p && cooking.station(p);
-      for (const { station, ring } of cookingRings) {
+      // v2.18 updateInteractionFocus：工作站光圈 3 公尺內才淡淡出現，對準的綠色呼吸、教學指的黃色；
+      // 食材籃平常不畫光圈，只有站在前面那一籃（綠、放大）和教學要拿的那一籃（黃）
+      const missingKind = cooking.game.order.needs.find(n => !cooking.game.plate.some(it => it.kind === n.kind && it.stage === n.stage))?.kind;
+      for (const { station, ring, glow } of cookingRings) {
         const start = station.id === 'start';
-        ring.visible = !!nearby && cooking.active;
-        if (!ring.visible) continue;
-        const selected = start ? cooking.atStart(p!) : !!focus && focus.x === station.x && focus.z === station.z;
-        ring.material.color.set(selected ? '#36d888' : '#739d8c');
-        ring.material.opacity = selected ? 0.86 : 0.28;
-        ring.scale.setScalar(ring.userData.base * (selected ? 1 + 0.055 * Math.sin(now * 5) : 1));
+        const bin = station.id === 'supply';
+        const selected = !!p && (start ? cooking.atStart(p) : !!focus && focus.x === station.x && focus.z === station.z);
+        const guided = !start && !selected && cooking.guide === station.id && (!bin || missingKind === ('name' in station ? station.name : ''));
+        const discoverable = !bin && !!p && Math.hypot(p.x - station.x, p.z - station.z) < 3 * KH;
+        const shown = !!nearby && cooking.active && (bin ? selected || guided : selected || guided || discoverable);
+        ring.visible = glow.visible = shown;
+        if (!shown) continue;
+        ring.material.color.set(selected ? (bin ? '#30db85' : '#36d888') : guided ? '#ffbf47' : '#739d8c');
+        ring.material.opacity = selected ? (bin ? 0.92 : 0.86) : guided ? 0.76 : 0.22;
+        ring.scale.setScalar(ring.userData.base * (selected ? (bin ? 1.16 : 1 + 0.055 * Math.sin(now * 5)) : 1));
+        glow.material.opacity = selected ? 0.16 : guided ? 0.15 : 0.035;
       }
-      returnedPlates.forEach((plate, i) => { plate.visible = cooking.active && cooking.game.dirtyPlates > i; });
+      // 選中的訂單那個盤位 ghost 圈變深金（v2.18）；暫放兩格：選中綠、有東西灰綠、空的淡（updateStagingSlotRings）
+      kitchenStage.plateGhosts.forEach((ring, slot) => {
+        const on = slot === cooking.game.selectedOrderSlot;
+        (ring.material as THREE.MeshBasicMaterial).color.set(on ? '#bc8738' : '#a7895b');
+        (ring.material as THREE.MeshBasicMaterial).opacity = on ? 0.85 : 0.28;
+      });
+      kitchenStage.slotRings.forEach((ring, i) => {
+        const on = i === cooking.stagingSlot;
+        const full = !!cooking.game.staging[i];
+        (ring.material as THREE.MeshBasicMaterial).color.set(on ? '#66b58c' : full ? '#c9d7c6' : '#edf0e1');
+        (ring.material as THREE.MeshBasicMaterial).opacity = on ? 0.95 : full ? 0.42 : 0.65;
+      });
       steam.forEach((puff, i) => {
         const phase = (now + i / steam.length) % 1;
         puff.position.set(Math.sin(i * 2.4 + phase) * 0.03, 0.035 + phase * 0.15, Math.cos(i * 2.4) * 0.028);
@@ -2736,22 +2919,60 @@ export function makeHomeView(home: Home): HomeView {
       knife.position.y = cutting ? 0.29 + Math.abs(Math.sin(now * 19)) * 0.055 : 0.278;
       knife.rotation.z = cutting ? Math.sin(now * 19) * 0.16 : Math.PI / 2;
       if (cooking.active) loadCookingFood();
-      // 籃裡的食材與名牌只給料理中的人；沒在料理的人看到的是空籃子
-      kitchenStage.binLabels.forEach(label => { label.visible = cooking.active; });
+      updateCookingProgress(cooking);
+      refreshDishes(cooking);
+      {
+        const g = cooking.game;
+        if (washSerial >= 0 && g.messageSerial !== washSerial && g.lastOk && g.lastMessage.includes('洗乾淨了')) washUntil = now + 1;
+        washSerial = g.messageSerial;
+        const left = washUntil - now;
+        washCelebration.visible = cooking.active && left > 0;
+        if (washCelebration.visible) {
+          washCelebration.position.y = 1.48 + (0.95 - left) * 0.2;
+          washCelebration.rotation.y += 0.035;
+          washCelebration.scale.setScalar(0.86 + 0.12 * Math.sin(now * 11));
+        }
+      }
+      {
+        const g = cooking.game;
+        if (servedCount >= 0 && g.completed > servedCount && cooking.active) {
+          const id = g.lastServedDish ?? g.activeOrders[g.selectedOrderSlot];
+          putFoodModel(servedDish, { kind: dishes.find(d => d.id === id)?.finalModel ?? '', stage: '' }, true);
+          servedUntil = now + g.returnDelaySeconds;
+        }
+        servedCount = g.completed;
+        served.visible = cooking.active && now < servedUntil;
+      }
+      {
+        const g = cooking.game;
+        const missing = g.order.needs.find(n => !g.plate.some(it => it.kind === n.kind && it.stage === n.stage))?.kind;
+        const bin = cooking.guide === 'supply' ? KITCHEN_BINS.find(b => b.kind === missing) : undefined;
+        const at = bin ?? (cooking.guide ? COOKING_STATIONS.find(st => st.id === cooking.guide) : undefined);
+        guideArrow.visible = cooking.active && !!at;
+        if (at) {
+          guideArrow.position.set(at.x, 2.12 * KS + Math.sin(now * 4) * 0.16 * KS, at.z);
+          guideArrow.rotation.y = now * 0.6;
+        }
+      }
+      // 食材架、籃裡食材只給料理中的人；沒在料理的人看到空廚房
+      kitchenStage.binShelf.visible = cooking.active;
       binFood.forEach((slot, i) => {
         slot.visible = cooking.active;
         if (cooking.active) putFoodModel(slot, { kind: KITCHEN_BINS[i]!.kind, stage: 'raw' });
       });
       const g = cooking.game;
       const toss = cooking.toss;
-      const t = toss ? (Date.now() - toss.at) / 650 : -1;
+      // v2.18 投擲飛行：0.42 秒、從手（0.9 公尺）飛到目標高度（地上 0.13、其他是檯面上），弧高 0.78 公尺，邊飛邊轉
+      const t = toss ? (Date.now() - toss.at) / 420 : -1;
       tossedFood.visible = cooking.active && !!toss && t >= 0 && t < 1;
       if (toss && tossedFood.visible) {
+        const endY = (cooking.ground && g.groundItem ? 0.13 : 1.1) * KS;
         tossedFood.position.set(
           THREE.MathUtils.lerp(toss.from.x, toss.to.x, t),
-          0.24 + Math.sin(Math.PI * t) * 0.21,
+          THREE.MathUtils.lerp(0.9 * KS, endY, t) + Math.sin(Math.PI * t) * 0.78 * KS,
           THREE.MathUtils.lerp(toss.from.z, toss.to.z, t)
         );
+        tossedFood.rotation.y = t * 0.42 * 9;
         putFoodModel(tossedFood, toss.item);
       }
       droppedFood.visible = cooking.active && !!cooking.ground && !!g.groundItem;
@@ -2806,6 +3027,28 @@ export function makeHomeView(home: Home): HomeView {
       catAt = i;
       catPattern = pattern;
       placeCat();
+    },
+    kitchenSlotHits: kitchenStage.slotHits,
+    setCutaway(on: boolean) {
+      if (on === !!cutaway) return;
+      if (on) {
+        root.updateMatrixWorld(true);
+        const base = root.getWorldPosition(new THREE.Vector3()).y;
+        const box = new THREE.Box3();
+        cutaway = [];
+        root.traverse(o => {
+          if (!(o instanceof THREE.Mesh) || !o.visible) return;
+          box.setFromObject(o);
+          // 二樓以上：頂碰到二樓地板、底不低於地板 0.2（樓板有厚度，底比地板低；夾層邊條、天花燈條底約 0.77 也藏；一樓上櫃、抽油煙機底約 0.5 不藏，整面高牆底在 0 不藏）
+          if (box.min.y - base > HOME_STORY - 0.12 || (box.max.y - base > HOME_STORY - 0.01 && box.min.y - base > HOME_STORY - 0.2)) {
+            o.visible = false;
+            cutaway!.push(o);
+          }
+        });
+      } else {
+        for (const o of cutaway!) o.visible = true;
+        cutaway = null;
+      }
     },
     setInside(v: boolean) {
       if (v === inside) return;

@@ -8,7 +8,10 @@ const props = defineProps<{
   me: number | null;
   peers: number[];
   nameOf: (id: number) => string;
+  /** 單人料理中（S186）：手機上也有結束、離開的按鈕。 */
+  soloActive?: boolean;
 }>();
+const emit = defineEmits<{ end: []; leave: [] }>();
 const mode = ref<RoundMode>('casual');
 const minutes = ref(4);
 const room = props.kitchen.room;
@@ -37,6 +40,11 @@ const ready = computed(() => room.value?.state.players.find(member => member.id 
       <p v-if="room.state.phase === 'finished'">{{ room.state.score }} 分 · {{ room.state.completed }} 單 · 逾時 {{ room.state.failed }} 單 · 最佳連續 {{ room.state.bestStreak }} 單</p>
       <button v-if="isHost && room.state.phase === 'playing' && room.state.mode === 'casual'" @click="kitchen.finish()">收工結算</button>
       <button @click="kitchen.leave()">離開房間</button>
+    </template>
+    <template v-else-if="soloActive">
+      <p>單人料理中</p>
+      <button @click="emit('end')">結束這局（看結算）</button>
+      <button @click="emit('leave')">離開料理</button>
     </template>
     <template v-else>
       <button v-if="invitation" @click="kitchen.join()">接受 {{ nameOf(invitation.host) }} 的邀請</button>

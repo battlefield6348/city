@@ -1,5 +1,6 @@
 import { KitchenAudio } from './homeCookingAudio';
-import { HomeCooking } from './homeCooking';
+import { HomeCooking, throwTarget } from './homeCooking';
+import { ingredients } from './homeCookingRules';
 import { updateShiftKeys } from './shiftInput';
 import { slideSeaBodies } from './swimCollision';
 import { BeachTrails } from './beachTrails';
@@ -381,6 +382,11 @@ const EXIT_REACH = 3; // 你在城外時，警車開到出城那點這麼近就�
 const CLEAR_PAD = 0.45; // 警車直線開過去要留多寬（車身半寬 0.3 加一點） // 在高架底下時鏡頭離橋面底多遠（橋面厚 0.15）
 const CHASE_LOOK_AHEAD = 2;
 const MOTO_CHASE = 0.7; // 騎摩托車時鏡頭距離、高度乘多少（S43：車又矮又小，照汽車的距離整台縮在畫面底下被提示擋住）
+// 料理鏡頭（S186，規格 §3）：v2.18 那種斜俯視、可轉可縮；看的中心是廚房中間往人那邊偏一點，從西南方看過去（島台、水槽、冰箱、東牆爐區的正面都朝這邊）
+// 2026-11-24 使用者：走到餐桌出餐不好操作——中心往南移、跟人跟得多一點，走去餐桌時畫面跟著過去
+const COOK_CAM = { center: { x: 2.2, y: 0.18, z: -1.45 }, follow: 0.5, az: -0.45, el: 1.0, dist: 4.0, azMin: -1.35, azMax: 0.75, elMin: 0.62, elMax: 1.3, distMin: 2.6, distMax: 6.2, fade: 0.6, drag: 0.006 };
+const HOME_BED_TOP = 0.165;
+const KITCHEN_USES = new Set(['kitchen-tap', 'stove', 'toaster', 'fridge']);
 const FOLLOW_NEAR = { back: 2.4, up: 1.1 }; // 跟隨走路、開車的人時鏡頭在他身後多遠、多高（S49）
 const FOLLOW_FAR = { back: 5, up: 2 }; // 跟隨開直升機、飛機（含搭直升機）的人
 const FOLLOW_SPEED = 4; // 鏡頭每秒靠過去幾成
@@ -1458,6 +1464,8 @@ export interface CitySceneEvents {
   // 按 C 叫車（S131）：ok 叫到了、wait 冷卻中（還要幾秒）、blocked 這裡不能叫、full 身旁沒有空位
   // 自己按牆上開關切了舞廳燈（2026-11-23）：CityView 沒開「跟著音樂」時提示去手機開
   disco?: (mode: DiscoMode) => void;
+  // 料理鏡頭開關（S186）：CityView 料理中不顯示「點一下繼續走」
+  cookCam?: (on: boolean) => void;
   // 客廳電視的歌單自己換到下一首（S184）：CityView 收下並同步給大家，大家同一首同一個進度
   tv?: (s: HomeTvState) => void;
   clubTv?: (s: HomeTvState) => void;
@@ -1920,8 +1928,80 @@ export class CityScene {
   private home: Home | null = null; // 市區住家（S160）
   private homeView: HomeView | null = null;
   readonly homeCooking = new HomeCooking();
+  private cookCam = { t: 0, az: COOK_CAM.az, el: COOK_CAM.el, dist: COOK_CAM.dist, drag: false, pos: new THREE.Vector3(), quat: new THREE.Quaternion(), on: false };
+  /** 自己在料理中、走路、在住家一樓：用料理鏡頭。 */
+  private cookingView() {
+    return this.mode === 'walk' && this.homeCooking.active && !this.driving && !this.tower && this.dead === null && !this.pixelOn && this.inHomeNow();
+  }
+  /** v2.18 handleStagingPointer：站在暫放區時，用料理鏡頭與畫面座標打暫放兩格的點擊範圍，點到哪格選哪格。 */
+  private clickStagingSlot(e: PointerEvent) {
+    const p = this.homeCookingPosition();
+    const hits = this.homeView?.kitchenSlotHits;
+    if (!p || !hits || this.homeCooking.station(p)?.id !== 'staging') return;
+    const rect = this.labels.domElement.getBoundingClientRect();
+    const v = new THREE.Vector2(((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1, -(((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1));
+    this.raycaster.setFromCamera(v, this.camera);
+    const hit = this.raycaster.intersectObjects(hits, false)[0];
+    if (hit) this.homeCooking.stagingSlot = hits.indexOf(hit.object as THREE.Mesh);
+  }
+  /** 料理 HUD 的「恢復預設鏡頭」。 */
+  resetCookCam() {
+    Object.assign(this.cookCam, { az: COOK_CAM.az, el: COOK_CAM.el, dist: COOK_CAM.dist });
+  }
+  /** 料理 HUD 點訂單票：照按那個鍵（多人時一樣送到房間）。 */
+  pressCookingKey(code: string) {
+    this.homeCookingKey(new KeyboardEvent('keydown', { code }));
+  }
+  /** 料理鏡頭的水平前方（WASD 照鏡頭轉，規格 §3.3）；不在料理鏡頭回 null。 */
+  private cookLook() {
+    if (this.cookCam.t <= 0) return null;
+    return new THREE.Vector3(-Math.sin(this.cookCam.az), 0, -Math.cos(this.cookCam.az));
+  }
+  /** 走路算完鏡頭之後：記下走路的鏡頭，料理中照 t 漸變到斜俯視（開始、結束都平順，結束回到原本的視角）。 */
+  private applyCookCam(dt: number) {
+    const c = this.cookCam;
+    const want = this.cookingView();
+    if (want !== c.on) {
+      c.on = want;
+      if (want) {
+        c.az = COOK_CAM.az; c.el = COOK_CAM.el; c.dist = COOK_CAM.dist;
+        if (this.look.isLocked) document.exitPointerLock();
+      } else c.drag = false;
+      this.homeView?.setCutaway(want);
+      this.events.cookCam?.(want);
+    }
+    c.t = Math.min(1, Math.max(0, c.t + (want ? dt : -dt) / COOK_CAM.fade));
+    c.pos.copy(this.camera.position);
+    c.quat.copy(this.camera.quaternion);
+    if (c.t <= 0 || !this.home) return;
+    const h = this.home.center;
+    const k = COOK_CAM;
+    const target = new THREE.Vector3(h.x + k.center.x, k.center.y, h.z + k.center.z);
+    target.x += (this.eye.x - target.x) * k.follow;
+    target.z += (this.eye.z - target.z) * k.follow;
+    const cam = target.clone().add(new THREE.Vector3(Math.sin(c.az) * Math.cos(c.el), Math.sin(c.el), Math.cos(c.az) * Math.cos(c.el)).multiplyScalar(c.dist));
+    // 鏡頭看 −z：用 Matrix4.lookAt（Object3D.lookAt 是讓 +z 對著目標，鏡頭會看天空）
+    const look = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(cam, target, this.camera.up));
+    const e = c.t * c.t * (3 - 2 * c.t);
+    this.camera.position.lerpVectors(c.pos, cam, e);
+    this.camera.quaternion.slerpQuaternions(c.quat, look, e);
+    if (this.avatar && c.t > 0.2) this.avatar.root.visible = true;
+  }
+  /** 料理鏡頭覆蓋過的那幾格，下一格先把走路的鏡頭放回去，走路照原本的方式算。 */
+  private restoreWalkCam() {
+    if (this.cookCam.t <= 0) return;
+    this.camera.position.copy(this.cookCam.pos);
+    this.camera.quaternion.copy(this.cookCam.quat);
+  }
+  /** 住家 E 互動點；料理中（自己在這一局）廚房的水龍頭、爐子、吐司機、冰箱不能用，E 只給料理（2026-11-24 使用者）。 */
+  private homeUseAt(feet: number) {
+    const use = nearHomeUse(this.home, this.eye, feet);
+    return this.homeCooking.active && use && KITCHEN_USES.has(use) ? null : use;
+  }
   private cookingAudio = new KitchenAudio();
-  private cookingAudioMessage = '';
+  private cookingAudioSerial = -1;
+  private cookingChopStep = 0;
+  private cookingPanAlert = '';
   cookingRemote: ((code: string, dt: number) => void) | null = null;
   cookingRoom = false;
   cookingPeerCarry = new Map<number, string>();
@@ -1941,7 +2021,7 @@ export class CityScene {
     return this.homeCookingPosition();
   }
 
-  private homeCookingPosition() {
+  homeCookingPosition() {
     if (!this.home || this.mode !== 'walk' || this.paused || this.covered || this.pixelOn ||
         this.driving || this.inVehicle || this.flight || this.dead !== null || !this.inHome() ||
         Math.abs(this.feet()) > 0.18) return null;
@@ -1957,29 +2037,22 @@ export class CityScene {
     const station = cooking.station(p)?.id;
     const ground = cooking.ground;
     if (this.cookingRoom && cooking.active && cooking.atStart(p) && e.code === 'KeyE') return true;
+    // 料理中 Q 只做丟棄、清焦食（v2.18）；沒東西可丟也吃掉，不會掉到「Q 回到俯瞰」把人帶出住家（2026-11-24 使用者怕誤觸）
+    if (cooking.active && e.code === 'KeyQ' && !g.hand && !(station === 'stove' && g.pan?.stage === 'burnt')) return true;
     if (this.cookingRemote && cooking.active && /^(Key[EFQ]|Digit[123])$/.test(e.code) &&
         (e.code !== 'KeyE' || station || ground) && (e.code !== 'KeyQ' || g.hand || station === 'stove') &&
         (e.code !== 'KeyF' || g.hand)) {
       if (!e.repeat) this.cookingRemote(e.code, 0);
       return true;
     }
-    if (!this.cookingRoom && cooking.atStart(p) && (e.code === 'KeyE' || (e.code === 'KeyR' && !cooking.active))) {
-      if (!e.repeat) {
-        if (cooking.active) g.endRound();
-        else {
-          g.startRound(e.code === 'KeyR' ? 'challenge' : 'casual');
-          cooking.ground = null;
-          cooking.toss = null;
-        }
-        cooking.active = !cooking.active;
-      }
-      return true;
-    }
+    // S186：起點不再直接開局（規格：開局前不誤觸，從手機「廚房」開）；離開用 Esc 或料理 HUD 的按鈕
     if (!cooking.active) return false;
     if (e.code === 'KeyE' && station) {
       if (!e.repeat) cooking.use(station);
     } else if (e.code === 'Space' && (station === 'prep' || station === 'plate' || station === 'sink')) {
       this.keys.add(e.code);
+    } else if ((e.code === 'Digit4' || e.code === 'Digit5') && station === 'staging') {
+      if (!e.repeat) cooking.stagingSlot = e.code === 'Digit4' ? 0 : 1; // v2.18：4 左格、5 右格
     } else if (e.code === 'KeyR' && station === 'staging') {
       if (!e.repeat) cooking.stagingSlot = 1 - cooking.stagingSlot;
     } else if (e.code === 'KeyQ' && (g.hand || (station === 'stove' && g.pan?.stage === 'burnt'))) {
@@ -1989,15 +2062,17 @@ export class CityScene {
       }
     } else if (e.code === 'KeyF' && g.hand) {
       if (!e.repeat) {
+        // v2.18 throwHeld：照角色面向輕度輔助瞄準（煎鍋、選中盤位、暫放區），沒對到就掉在前方地上；目標接不下也掉地上
         const item = g.hand;
-        const target = cooking.station(p);
-        const to = target && (station === 'plate' || station === 'stove' || station === 'staging')
-          ? { x: target.x, z: target.z + (station === 'stove' ? -0.35 : 0.36) }
-          : { x: p.x, z: Math.max(-2.08, p.z - 0.18) };
-        const result = station === 'plate' ? g.throwPlate() : station === 'stove' ? g.throwPan() :
-          station === 'staging' ? g.throwStaging() : g.throwGround();
+        const ry = this.avatar?.root.rotation.y ?? 0;
+        let { kind, to } = throwTarget(cooking, p, { x: Math.sin(ry), z: Math.cos(ry) });
+        let result = kind === 'pan' ? g.throwPan() : kind === 'plate' ? g.throwPlate() : kind === 'staging' ? g.throwStaging() : g.throwGround();
+        if (!result.ok && kind !== 'ground') {
+          result = g.throwGround();
+          kind = 'ground';
+        }
         if (result.ok) {
-          if (g.groundItem && station !== 'plate' && station !== 'stove' && station !== 'staging') cooking.ground = to;
+          if (kind === 'ground' && g.groundItem) cooking.ground = to;
           cooking.toss = { item, from: p, to, at: Date.now() };
         }
       }
@@ -2608,6 +2683,7 @@ export class CityScene {
     el.addEventListener('pointercancel', this.onPointerCancel);
     el.addEventListener('pointerleave', this.onLeave);
     el.addEventListener('wheel', this.onRiteWheel, { passive: false });
+    el.addEventListener('contextmenu', this.onContextMenu);
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
     this.resize();
@@ -9781,6 +9857,7 @@ export class CityScene {
   }
 
   private updateHeld() {
+    if (this.cookCam.t > 0) { if (this.held) this.held.obj.visible = false; return; } // 料理鏡頭不拿槍（S186）
     const gun = this.homeSeated() || this.weapon === 'punch' || this.seaCombat?.active || this.seaPilot || this.kaiju || this.mode !== 'walk' || this.driving || this.inVehicle || this.dead !== null || this.inSanctuary() || this.lying() || this.inOfficeRoom ? null : this.weapon; // OFFICE（S162）不拿武器
     const h = (this.held = swapHeld(this.scene, this.held, gun));
     if (!h) return;
@@ -10405,17 +10482,38 @@ export class CityScene {
         else cooking.hold(station.id, dt);
       }
     }
+    cooking.facing = this.avatar?.root.rotation.y ?? null; // v2.18 stationFocus：工作站照距離加面向挑
     const game = cooking.game;
     const audible = !!cookingPosition && cooking.active && game.phase === 'playing';
     this.cookingAudio.setCookingActive(audible && !!game.pan && game.pan.stage !== 'burnt');
     this.cookingAudio.setWashingActive(audible && game.washing && this.keys.has('Space') && cooking.station(cookingPosition!)?.id === 'sink');
-    if (audible && game.lastMessage !== this.cookingAudioMessage) {
-      this.cookingAudioMessage = game.lastMessage;
-      if (game.lastMessage.includes('出餐成功')) this.cookingAudio.play('order-complete');
-      else if (game.lastMessage.includes('燒焦')) this.cookingAudio.play('burnt');
-      else if (game.lastMessage.includes('洗乾淨了')) this.cookingAudio.play('wash-complete');
-      else if (game.lastMessage.startsWith('已拿到')) this.cookingAudio.play('pickup');
+    // v2.18 feedback 照搬：每則新訊息（messageSerial）依內容出聲——失敗 error、放入水槽 wash、洗好 wash-complete、接住 catch、
+    // 出餐 order-complete、組裝完成 assemble、加入餐盤 plate-clink、切好 complete、熟了 cooked、拿 pickup、其他 place（投擲、落地不出聲）
+    if (audible && game.messageSerial !== this.cookingAudioSerial) {
+      this.cookingAudioSerial = game.messageSerial;
+      const m = game.lastMessage;
+      if (!game.lastOk) this.cookingAudio.play('error');
+      else if (m.includes('髒盤已放入水槽')) this.cookingAudio.play('wash', 0.12);
+      else if (m.includes('洗乾淨了')) this.cookingAudio.play('wash-complete');
+      else if (m.includes('接住')) this.cookingAudio.play('catch');
+      else if (!m.includes('投擲') && !m.includes('投進') && !m.includes('落地')) {
+        const sound = m.includes('出餐') || m.includes('上桌') ? 'order-complete' : m.includes('完成！按 E 端起') ? 'assemble' : m.includes('加入餐盤') ? 'plate-clink'
+          : m.includes('切好') ? 'complete' : m.includes('熟了') ? 'cooked' : m.includes('拿') || m.includes('取得') ? 'pickup' : 'place';
+        this.cookingAudio.play(sound, sound === 'plate-clink' ? 0.14 : sound === 'cooked' ? -0.45 : 0);
+      }
     }
+    // 切菜每 1/4 進度一聲刀（v2.18 chop）；煎鍋快熟、快焦警告、焦了（lastPanAlert）
+    const chopStep = Math.floor(game.chopping * 4);
+    if (audible && chopStep > this.cookingChopStep) this.cookingAudio.play('chop', -0.1);
+    this.cookingChopStep = chopStep;
+    const pan = game.pan;
+    const panAlert = !pan ? '' : pan.stage === 'burnt' ? 'burnt' : pan.stage === 'cooked' && game.frying >= ingredients[pan.kind].seconds + game.burnGraceSeconds * 0.72 ? 'burn-soon'
+      : pan.stage === 'cooked' ? 'ready' : game.frying >= ingredients[pan.kind].seconds * 0.8 ? 'soon' : '';
+    if (audible && panAlert !== this.cookingPanAlert) {
+      if (panAlert === 'soon' || panAlert === 'burn-soon') this.cookingAudio.play('warning');
+      if (panAlert === 'burnt') this.cookingAudio.play('burnt');
+    }
+    this.cookingPanAlert = panAlert;
     this.homeView?.updateCooking(cookingPosition, cooking, now / 1000);
     this.homeView?.setPoolDoor(this.homePoolDoorOpen);
     this.homeView?.setHomeUse(cooking.active ? {
@@ -10882,14 +10980,14 @@ export class CityScene {
 
   private costcoOrHomeHint(): CarHint {
     const p = this.homeCookingPosition();
-    if (p && (this.homeCooking.active || this.homeCooking.atStart(p))) return 'home-use';
+    if (p && !this.homeCooking.active && this.homeCooking.atStart(p)) return 'home-use'; // 料理中提示都在料理 HUD（S186）
     if (this.driving || this.inVehicle || this.flight || this.tower || this.dead !== null) return null;
     const feet = this.feet();
     if (nearHomeDoor(this.home, this.eye, feet)) return 'home-door';
     if (nearCostcoLift(this.suburbs?.costco ?? null, this.eye, feet)) return 'costco-lift';
     if (this.nearRushBell()) return 'rush-bell';
     if (nearCostcoDoor(this.suburbs?.costco ?? null, this.eye)) return 'costco-door';
-    if (nearHomeUse(this.home, this.eye, feet)) return 'home-use';
+    if (this.homeUseAt(feet)) return 'home-use';
     if (nearHomeBed(this.home, this.eye, feet)) return 'home-bed';
     if (nearHomeChair(this.home, this.eye, feet)) return 'home-chair';
     if (nearHomeDesk(this.home, this.eye, feet)) return 'home-desk';
@@ -10917,7 +11015,7 @@ export class CityScene {
     const costcoSide = nearCostcoDoor(this.suburbs?.costco ?? null, this.eye);
     if (costcoSide) return costcoSide === 'out' ? '好市多入口 · 按 E 進門' : '好市多入口 · 按 E 出門';
     if (this.nearRushBell()) return this.rush && rushPhase(this.rushNow().t, this.rush.wonAt) !== 'idle' ? '開賣鈴 · 搶購進行中' : `開賣鈴 · 按 E ${BELL_DELAY} 秒後開搶 PS5`;
-    const homeUse = nearHomeUse(this.home, this.eye, feet);
+    const homeUse = this.homeUseAt(feet);
     if (homeUse) return this.homeUseLabel(homeUse);
     if (nearHomeBed(this.home, this.eye, feet)) {
       const lying = this.rite?.kind === 'bed' && !riteOver(this.rite, Date.now() / 1000);
@@ -11161,7 +11259,7 @@ export class CityScene {
     const costcoSide = nearCostcoDoor(this.suburbs?.costco ?? null, this.eye);
     if (costcoSide) return this.passDoor('costco', costcoSide === 'out' ? 'in' : 'out');
     if (this.nearRushBell()) return this.ringRushBell();
-    const homeUse = nearHomeUse(this.home, this.eye, feet);
+    const homeUse = this.homeUseAt(feet);
     if (homeUse) return this.interactHomeUse(homeUse);
     if (nearHomeBed(this.home, this.eye, feet)) return this.lieOnBed();
     if (nearHomeChair(this.home, this.eye, feet)) return this.sitOnChair();
@@ -12875,7 +12973,7 @@ export class CityScene {
     const [fw, st] = this.stagger(moveInput(this.keys));
     const pos = this.eye;
     // 2D 的「前方」固定是畫面上方（北），W 往上、D 往右
-    const look = this.pixelOn ? new THREE.Vector3(0, 0, -1) : this.camera.getWorldDirection(new THREE.Vector3());
+    const look = this.pixelOn ? new THREE.Vector3(0, 0, -1) : this.cookLook() ?? this.camera.getWorldDirection(new THREE.Vector3());
     // 自動走到點位走得快時用跑的動畫
     const running = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || (this.autoWalk?.speed ?? 0) > WALK_SPEED * 2.5;
     let move: Point | null = null;
@@ -13285,7 +13383,8 @@ export class CityScene {
     }
     this.tvHole.visible = show;
     // 離電視越遠越小聲（2026-11-23 使用者）；同日使用者要再大聲：3 內全音量（整個客廳），之後與距離成反比、最低 35。YouTube 上限就是 100
-    const vol = where === 'club' ? 100 : Math.round(100 * Math.min(1, Math.max(0.35, 3 / this.eye.distanceTo(this.tvObj.position)))); // 夜店整間都全音量
+    const full = where === 'club' ? 100 : Math.round(100 * Math.min(1, Math.max(0.35, 3 / this.eye.distanceTo(this.tvObj.position)))); // 夜店整間都全音量
+    const vol = this.homeCooking.active && where !== 'club' ? Math.min(full, 30) : full; // S186：自己料理中電視降到 30，才聽得到料理音效（只影響自己）
     if (this.tvVolume < 0 || Math.abs(vol - this.tvVolume) >= 3) {
       this.tvCommand('setVolume', [vol]);
       if (this.tvVolume < 0) this.tvCommand('unMute', []);
@@ -13385,7 +13484,7 @@ export class CityScene {
     if (this.rite?.kind === 'pew') this.alignHomeSeat(a.root, this.eye);
     if (this.rite?.kind === 'sit' && this.homeBathSeat) this.alignHomeBathSeat(a.root);
     if (this.rite?.kind === 'bed' && this.home && Math.hypot(this.eye.x - this.home.bedSpot.x, this.eye.z - this.home.bedSpot.z) < 0.4) {
-      a.root.position.y = HOME_STORY + 0.165; // 床墊頂面（bed.glb 縮到高 0.26 時實測；原本 0.22 是照沒進 repo 的 master-bed 調的，躺上去懸空）
+      a.root.position.y = HOME_STORY + HOME_BED_TOP; // 床墊頂面（master-bed.glb 縮到高 0.26 時實測約 0.17；原本 0.22 躺上去懸空）
       a.root.rotation.z = 0;
     }
   }
@@ -13937,7 +14036,7 @@ export class CityScene {
   // 自己 requestPointerLock 才接得到 promise：Esc 後一秒內再鎖 Chrome 會拒絕，沒接住會變成 Uncaught (in promise)；
   // 被拒時「點一下繼續走」維持顯示，再點一次就好
   private lockPointer() {
-    if (this.pixelOn) return; // 2D 不鎖游標
+    if (this.pixelOn || this.cookCam.on) return; // 2D、料理鏡頭不鎖游標
     const req = this.labels.domElement.requestPointerLock() as unknown as Promise<void> | undefined;
     req?.catch(() => {});
   }
@@ -15302,6 +15401,7 @@ export class CityScene {
     el.removeEventListener('pointermove', this.onMove);
     el.removeEventListener('pointerdown', this.onDown);
     el.removeEventListener('wheel', this.onRiteWheel);
+    el.removeEventListener('contextmenu', this.onContextMenu);
     el.removeEventListener('pointerup', this.onUp);
     el.removeEventListener('pointercancel', this.onPointerCancel);
     el.removeEventListener('pointerleave', this.onLeave);
@@ -16944,7 +17044,16 @@ export class CityScene {
   }
 
   // 聖地面板開著時滾輪拉近拉遠
+  private onContextMenu = (e: MouseEvent) => {
+    if (this.cookCam.on) e.preventDefault(); // 料理鏡頭右鍵拖曳轉，不跳選單
+  };
+
   private onRiteWheel = (e: WheelEvent) => {
+    if (this.cookCam.on && !this.paused) {
+      e.preventDefault();
+      this.cookCam.dist = Math.min(COOK_CAM.distMax, Math.max(COOK_CAM.distMin, this.cookCam.dist * (e.deltaY > 0 ? 1.1 : 1 / 1.1)));
+      return;
+    }
     if (this.pixelOn) {
       // 2D：滾輪縮放（走路最少 1 倍）
       e.preventDefault();
@@ -16957,6 +17066,12 @@ export class CityScene {
   };
 
   private onMove = (e: PointerEvent) => {
+    if (this.cookCam.drag) {
+      const c = this.cookCam;
+      c.az = Math.min(COOK_CAM.azMax, Math.max(COOK_CAM.azMin, c.az - e.movementX * COOK_CAM.drag));
+      c.el = Math.min(COOK_CAM.elMax, Math.max(COOK_CAM.elMin, c.el + e.movementY * COOK_CAM.drag));
+      return;
+    }
     if (this.riteDrag) {
       this.riteYaw -= e.movementX * RITE_DRAG;
       if (this.immersive) this.ritePitch = Math.min(0.9, Math.max(-0.9, this.ritePitch - e.movementY * RITE_DRAG));
@@ -16996,6 +17111,11 @@ export class CityScene {
   };
 
   private onDown = (e: PointerEvent) => {
+    if (this.cookCam.on && !this.paused) {
+      if (e.button === 2) this.cookCam.drag = true; // 料理鏡頭：右鍵拖曳轉
+      if (e.button === 0) this.clickStagingSlot(e); // v2.18：站在暫放區時左鍵點 3D 格位選格
+      return; // 不鎖游標、不開槍（左鍵之後給暫放格點選）
+    }
     // 聖地面板開著時：拖曳畫面繞著人物轉鏡頭（使用者要打坐、禱告時鏡頭能自由移動）
     if (this.riteView) {
       this.riteDrag = true;
@@ -17057,6 +17177,7 @@ export class CityScene {
 
   // 只有左鍵算點擊（右鍵是平移）；拖曳旋轉後放開也不算
   private onUp = (e: PointerEvent) => {
+    if (e.button === 2) this.cookCam.drag = false;
     if (this.kaiju && e.button === 0) this.kaiju.held = false;
     if (e.button === 0) this.aaFiring = false;
     if (this.riteDrag) {
@@ -17986,7 +18107,9 @@ export class CityScene {
     else if (this.mode === 'walk' && this.tower) this.updateTower(dt, now);
     else if (this.mode === 'walk') {
       const before = { x: this.eye.x, z: this.eye.z };
+      this.restoreWalkCam();
       this.walk(dt);
+      this.applyCookCam(dt);
       this.enterStation();
       this.gondolaGate(before);
     } else if (this.following) this.updateFollow(dt);

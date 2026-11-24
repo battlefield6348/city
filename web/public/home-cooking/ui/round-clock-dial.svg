@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 116 116" width="116" height="116">
+  <!-- Original, project-created vector art; CC0. Dynamic pointer and progress are rendered by Vue. -->
+  <defs>
+    <radialGradient id="dial"><stop stop-color="#fffdf3"/><stop offset=".82" stop-color="#f6eccf"/><stop offset="1" stop-color="#e6d4a9"/></radialGradient>
+    <linearGradient id="rim" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#f8d892"/><stop offset=".53" stop-color="#c39a5a"/><stop offset="1" stop-color="#927049"/></linearGradient>
+  </defs>
+  <circle cx="58" cy="58" r="55" fill="url(#rim)" stroke="#76553b" stroke-width="3"/>
+  <circle cx="58" cy="58" r="50" fill="#b58f60"/>
+  <circle cx="58" cy="58" r="47" fill="url(#dial)" stroke="#fff4cf" stroke-width="2"/>
+  <g stroke="#927c5e" stroke-width="2.8" stroke-linecap="round">
+    <path d="M58 16V20 M58 96V100 M16 58H20 M96 58H100"/>
+    <path d="M28.3 28.3l3 3 M84.7 84.7l3 3 M87.7 28.3l-3 3 M31.3 84.7l-3 3"/>
+  </g>
+  <circle cx="58" cy="58" r="38" fill="none" stroke="#e4d9bf" stroke-width="1.25" stroke-dasharray="1.2 7.2"/>
+  <circle cx="58" cy="58" r="9" fill="#eee0bd" opacity=".42"/>
+</svg>

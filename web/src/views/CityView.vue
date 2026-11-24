@@ -60,6 +60,8 @@ import { useHomeCookingRoom } from '@/city/useHomeCookingRoom';
 import CityRaceApp from '@/city/CityRaceApp.vue';
 import CityGarageApp from '@/city/CityGarageApp.vue';
 import CityTvApp from '@/city/CityTvApp.vue';
+import CityCookingHud from '@/city/CityCookingHud.vue';
+import { cookingHud, type CookingHudData } from '@/city/homeCooking';
 import { canListenTab, listenTab, type TabBeat } from '@/city/tabBeat';
 import { BLACKOUT_AT, STAGGER_FROM, SWAY_FROM } from '@/city/drink';
 import { packDisco, packScreen, packTv, parseDisco, parseScreen, parseTv, tvPause, tvPlay, tvResume, tvStop, TV_OFF, type HomeTvState, type TvSource } from '@/city/homeTv';
@@ -262,6 +264,7 @@ const tipStyle = computed(() => {
 // 第一人稱行走：orbit 俯瞰、choose 等著點地面、walk 行走；locked 是游標鎖住（滑鼠在轉頭）
 const cityMode = ref<CityMode>('orbit');
 const locked = ref(false);
+const cookView = ref(false); // 料理鏡頭（S186）：不鎖游標，不顯示「點一下繼續走」
 // 靠近車可以按 F 上車、開車中的按鍵提示（場景有變才通知）
 const carHint = ref<CarHint>(null);
 const rushHud = shallowRef<RushHud | null>(null); // PS5 開賣搶購賽（S180），只在賣場裡
@@ -521,6 +524,10 @@ onMounted(async () => {
     },
     tv: (s) => (homeTv.value = s), // 歌單自己換到下一首（S184）：場景已經套用，這裡記下來放進城市狀態同步出去
     clubTv: (s) => (clubTv.value = s), // 夜店歌單自己換下一首（S185），同上
+    cookCam: (on) => {
+      cookView.value = on;
+      if (on) setPhone(false); // 開始料理自動收起手機（槍由場景收）
+    },
     disco: (mode) => {
       // 使用者回報沒跟著音樂閃：預設是固定節奏，要跟著音樂得在手機開、分享分頁音訊
       if (mode !== 'off' && !beatOn.value && canListenTab()) message.info('🎵 想讓燈光跟著音樂閃？打開手機（T）的「電視」分頁按「舞廳燈跟著音樂」，分享這個分頁的音訊', { duration: 5000 });
@@ -735,6 +742,88 @@ async function refreshGossipCount() {
   catch { /* 不阻擋城市載入，留言面板有獨立錯誤與重試 */ }
 }
 onMounted(() => { if (PLAY) { void refreshGossipCount(); gossipTimer = setInterval(refreshGossipCount, 15000); } });
+// 料理 HUD（S186）：自己料理中每 0.2 秒更新；這局結束後結算留 10 秒
+const cookHud = ref<CookingHudData | null>(null);
+let cookFinishedAt = 0;
+// 料理新手教學（S186，照 v2.18）：每個帳號第一次料理自動開始，完成第一張訂單才算看過（2026-11-24 使用者：每個人至少看過一次）；
+// 可以略過（略過也記成看過）、HUD 的「重新觀看新手引導」再開
+const cookTutorialKey = () => `iini.kitchen.tutorial.${auth.user?.id ?? 0}`;
+const cookTutorialDone = () => { try { return localStorage.getItem(cookTutorialKey()) === '1'; } catch { return false; } };
+const cookTutorial = ref(false);
+// 洗碗引導（v2.18 WASH_TUTORIAL）：主教學完成後，第一次出現髒盤時教收盤洗碗；洗乾淨一個才算看過
+const washTutorialKey = () => `iini.kitchen.washTutorial.${auth.user?.id ?? 0}`;
+const washTutorialSeen = () => { try { return localStorage.getItem(washTutorialKey()) === '1'; } catch { return true; } };
+const markWashSeen = () => { try { localStorage.setItem(washTutorialKey(), '1'); } catch { /* 略過 */ } };
+let cookTutorialStart = 0;
+let cookWasActive = false;
+function finishCookTutorial() {
+  if (!cookTutorial.value) markWashSeen(); // 洗碗引導時按 × 是略過洗碗引導
+  cookTutorial.value = false;
+  try { localStorage.setItem(cookTutorialKey(), '1'); } catch { /* 沒有 localStorage 就這次不再顯示 */ }
+}
+function replayCookTutorial() {
+  cookTutorial.value = true;
+  cookTutorialStart = scene.value?.homeCooking.game.completed ?? 0;
+}
+const cookTimer = PLAY ? setInterval(() => {
+  const c = scene.value?.homeCooking;
+  if (!c || !scene.value?.inHomeNow()) { cookHud.value = null; return; }
+  const finished = c.game.phase === 'finished';
+  if (!finished) cookFinishedAt = 0;
+  else if (!cookFinishedAt) cookFinishedAt = Date.now();
+  if (c.active && !cookWasActive && !cookTutorialDone()) replayCookTutorial(); // 第一次料理自動開始教學
+  cookWasActive = c.active;
+  if (cookTutorial.value && c.game.completed > cookTutorialStart) finishCookTutorial();
+  if (c.game.lastOk && c.game.lastMessage.includes('洗乾淨了')) markWashSeen();
+  cookHud.value = c.active || (finished && Date.now() - cookFinishedAt < 10000) ? cookingHud(c, scene.value.homeCookingPosition(), cookTutorial.value, !cookTutorial.value && !washTutorialSeen()) : null;
+  c.guide = cookHud.value?.plateNotice?.station ?? cookHud.value?.tutorial?.station ?? null; // v2.18：缺盤優先指路
+}, 200) : undefined;
+onBeforeUnmount(() => clearInterval(cookTimer));
+/** 料理 HUD 的訂單票、暫放格（滑鼠點）：照按 1～3、4／5 的效果。 */
+function pickCookOrder(i: number) {
+  scene.value?.pressCookingKey(`Digit${i + 1}`);
+}
+function pickCookSlot(slot: number) {
+  const c = scene.value?.homeCooking;
+  if (c) c.stagingSlot = slot;
+}
+/** 結算：再玩一局打開手機的廚房 App（準備室），返回城市關掉結算。 */
+function cookAgain() {
+  cookFinishedAt = 1;
+  peachSession.locked = false;
+  peachSession.tab = 'kitchen';
+  setPhone(true);
+}
+function closeCookResult() {
+  cookFinishedAt = 1;
+  cookHud.value = null;
+}
+/** 料理 HUD／手機的「結束這局」：多人照伺服器只有房主、悠閒模式能結算；單人直接結算（看得到結果）。 */
+function endCooking() {
+  const c = scene.value?.homeCooking;
+  if (!c?.active) return;
+  if (kitchen.room.value) void kitchen.finish();
+  else {
+    c.game.endRound();
+    c.active = false;
+  }
+}
+/** 料理 HUD／手機的「離開料理」：多人離開房間，單人結束並關掉結算（2026-11-24 使用者：用按鈕、不用 Esc，怕誤觸）。 */
+function leaveCooking() {
+  const c = scene.value?.homeCooking;
+  if (!c?.active) return;
+  if (kitchen.room.value) kitchen.leave();
+  else {
+    c.game.endRound();
+    c.active = false;
+    closeCookResult();
+  }
+}
+/** 能不能按「結束這局」：單人可以；多人只有房主、悠閒模式（伺服器 round_end 的條件）。 */
+const cookCanEnd = computed(() => {
+  const r = kitchen.room.value;
+  return !r || (r.state.hostId === r.player && r.state.mode === 'casual');
+});
 onBeforeUnmount(() => clearInterval(gossipTimer));
 // 參拜補血（S38-6）：站在哪座聖地的平台上（武器收起來）；面板開著時每秒問場景冷卻還剩幾秒
 const sanctuary = ref<SiteKind | null>(null);
@@ -1429,9 +1518,10 @@ onBeforeUnmount(offChange);
             <n-button :theme-overrides="cityButtonTheme" size="small" @click="scene?.cancelChoose()">取消</n-button>
           </template>
           <template v-else>
-            <span v-if="view2d" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 滾輪 縮放 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 朝滑鼠攻擊 · 按住 Tab 換武器 · E 開滑鼠指的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡）</span>
+            <template v-if="cookView" /><!-- 料理中按鍵說明在料理 HUD 右側，頂端這條會被訂單票蓋住 -->
+            <span v-else-if="view2d" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 滾輪 縮放 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 朝滑鼠攻擊 · 按住 Tab 換武器 · E 開滑鼠指的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡）</span>
             <span v-else class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡） · Esc 放開滑鼠</span>
-            <n-button :theme-overrides="cityButtonTheme" size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
+            <n-button v-if="!cookView" :theme-overrides="cityButtonTheme" size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
           <n-button :theme-overrides="cityButtonTheme" v-if="templeOpen" size="small" :aria-pressed="immersive" data-testid="city-immersive" @click="immersive = !immersive">{{ immersive ? '臨場模式：開' : '臨場模式' }}</n-button>
           <n-button :theme-overrides="cityButtonTheme" size="small" :aria-pressed="view2d" data-testid="city-view" @click="toggleView">{{ view2d ? '畫面：2D' : '畫面：3D' }}</n-button>
@@ -1439,8 +1529,9 @@ onBeforeUnmount(offChange);
           <n-button :theme-overrides="cityButtonTheme" v-if="PLAY" size="small" :aria-pressed="soundMuted" data-testid="city-sound" @click="toggleSound">{{ soundMuted ? '聲音：關' : '聲音：開' }}</n-button>
         </div>
         <!-- 2D（S125）用游標當準心，不畫畫面中央的準心 -->
-        <div v-if="cityMode === 'walk' && !dead && !view2d" class="crosshair" :class="{ 'crosshair--car': inCar }" data-testid="crosshair" />
+        <div v-if="cityMode === 'walk' && !dead && !view2d && !cookView" class="crosshair" :class="{ 'crosshair--car': inCar }" data-testid="crosshair" />
         <!-- 血量（S35）：走路時下方中間；被打時整個畫面邊緣閃紅 -->
+        <city-cooking-hud v-if="cookHud" :hud="cookHud" :can-end="cookCanEnd" @end="endCooking" @leave="leaveCooking" @pick-order="pickCookOrder" @pick-slot="pickCookSlot" @again="cookAgain" @close="closeCookResult" @reset-camera="scene?.resetCookCam()" @skip-tutorial="finishCookTutorial" @replay-tutorial="replayCookTutorial" />
         <city-rush v-if="PLAY && cityMode === 'walk' && rushHud && !dead" :info="rushHud" :hit="rushHit" :name-of="nameOfConn" />
         <city-race v-if="PLAY && cityMode === 'walk'" :race="race" :kinds="trackKinds" :me="connectionId()" :name-of="nameOfConn" />
         <div v-if="lapTimer && cityMode === 'walk' && !dead" class="lap-timer" data-testid="city-lap-timer">
@@ -1502,7 +1593,7 @@ onBeforeUnmount(offChange);
             <div class="wheel-name">📍 前往這裡</div>
           </div>
         </div>
-        <div v-if="cityMode === 'walk' && !kaiju?.mine && !dead && (!piloting || inCar) && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
+        <div v-if="cityMode === 'walk' && !kaiju?.mine && !dead && !cookView && (!piloting || inCar) && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
           <template v-if="sanctuary">聖地裡武器收起來了</template>
           <template v-else-if="inOffice">OFFICE 裡武器收起來了</template>
           <template v-else>{{ WEAPON_LABELS[weapon] }}<template v-if="isGun(weapon)"> · {{ reloading ? '換彈匣中…' : ammoText(weapon) }}</template></template>
@@ -1610,7 +1701,7 @@ onBeforeUnmount(offChange);
               {{ promptLabel ?? CAR_HINT_TEXT[carHint] }}
             </div>
           </transition>
-          <div v-if="cityMode === 'walk' && carHint !== 'gunnery' && !locked && !view2d && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
+          <div v-if="cityMode === 'walk' && carHint !== 'gunnery' && !locked && !cookView && !view2d && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
         </div>
         <city-phone
           v-if="phoneOpen"
@@ -1642,7 +1733,7 @@ onBeforeUnmount(offChange);
             <MatchApp :account="auth.user?.id ?? null" />
           </template>
           <template v-if="PLAY" #kitchen>
-            <city-kitchen-app :kitchen="kitchen" :me="connectionId()" :peers="kitchenPeers" :name-of="nameOfConn" />
+            <city-kitchen-app :kitchen="kitchen" :me="connectionId()" :peers="kitchenPeers" :name-of="nameOfConn" :solo-active="!!cookHud && !cookHud.finished && !kitchen.room.value" @end="endCooking" @leave="leaveCooking" />
           </template>
           <template v-if="PLAY" #race>
             <city-race-app :race="race" :kinds="trackKinds" :online="connectionId() !== null" />
@@ -1661,7 +1752,7 @@ onBeforeUnmount(offChange);
           @select="selectTask"
           @close="setMap(false)"
         />
-        <city-minimap v-if="cityMode === 'walk' && !mapOpen" :scene="scene" :layout="layout" :base="mapBase" :tasks="mapTasks" :selected="selectedTask" />
+        <city-minimap v-if="cityMode === 'walk' && !mapOpen && !cookView" :scene="scene" :layout="layout" :base="mapBase" :tasks="mapTasks" :selected="selectedTask" />
 
         <city-speedometer v-if="PLAY" :scene="scene" @visible="(v: boolean) => (speedoShown = v)" />
         <city-chat v-if="PLAY" :bottom="chatBottom" :lines="chatLines" :open="chatOpen" @send="sendChat" @close="chatOpen = false" />

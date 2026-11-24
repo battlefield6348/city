@@ -42,3 +42,14 @@ it('S186 八個食材籃前站得到人，站哪一籃就拿哪一種', async ()
     cooking.game.discard();
   }
 });
+
+it('S186 投擲照面向瞄準（v2.18 throwHeld）：面向煎鍋丟進鍋、面向沒目標的方向掉在前方地上', async () => {
+  const { throwTarget } = await import('./homeCooking');
+  const { KITCHEN_PAN, KITCHEN_STOVE_SPOT } = await import('./homeKitchenLayout');
+  const c = new HomeCooking();
+  const p = { x: KITCHEN_STOVE_SPOT.x - 0.4, z: KITCHEN_STOVE_SPOT.z };
+  const toPan = { x: KITCHEN_PAN.x - p.x, z: KITCHEN_PAN.z - p.z };
+  const len = Math.hypot(toPan.x, toPan.z);
+  expect(throwTarget(c, p, { x: toPan.x / len, z: toPan.z / len }).kind).toBe('pan');
+  expect(throwTarget(c, p, { x: 0, z: 1 }).kind).toBe('ground'); // 面向南邊餐桌那側沒有投擲目標
+});

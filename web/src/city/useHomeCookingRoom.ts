@@ -14,6 +14,12 @@ type Snapshot = {
 };
 type RoomResponse = { id: string; player: string; state: Snapshot; toss?: CityScene['homeCooking']['toss'] };
 const PATH = '/city/kitchen';
+/** 多人動作成功時的訊息（字眼對到 CityScene 音效與 HUD 的判斷：拿→pickup、加入餐盤→plate-clink、切好→complete、洗乾淨了→慶祝）。 */
+const ACTION_TEXT: Record<string, string> = {
+  take: '已拿到食材', prep: '已放上砧板', pan: '已放入鍋子，開始煎', staging: '暫放區已取放', plate: '已加入餐盤', pickup_plate: '已拿起料理',
+  serve: '出餐成功！', collect: '已拿到髒盤', sink: '髒盤已放入水槽，長按 Space', pickup: '已拿回地上的食材', discard: '已丟棄手上食材', clear: '已清除焦食',
+  chop_finish: '切好了！', wash_finish: '洗乾淨了！乾淨餐盤 +1', assemble_finish: '完成！按 E 端起'
+};
 const SAVED_ROOM = 'iini-home-cooking-room';
 const food = ['tomato', 'lettuce', 'onion', 'egg', 'mushroom', 'patty', 'bun', 'cheese'];
 
@@ -90,6 +96,16 @@ export function useHomeCookingRoom(scene: Ref<CityScene | null>, notify: (text: 
     if (status) g.lastMessage = status;
   }
 
+  /** 多人時伺服器不回訊息行：照動作給一句短訊息，走跟單人一樣的音效與 HUD 提示（S186）。料理中才寫，回傳有沒有寫。 */
+  function say(text: string | undefined, ok: boolean) {
+    const c = scene.value?.homeCooking;
+    if (!text || !c?.active) return false;
+    c.game.lastMessage = text;
+    c.game.lastOk = ok;
+    c.game.messageSerial++;
+    return true;
+  }
+
   async function post(action: string, kind = '', target = '', position?: { x: number; z: number }) {
     const current = room.value;
     if (!current || busy) return false;
@@ -101,11 +117,12 @@ export function useHomeCookingRoom(scene: Ref<CityScene | null>, notify: (text: 
       if (next && room.value?.id === current.id) {
         status = '';
         apply(next);
+        say(ACTION_TEXT[action], true);
       }
       return true;
     } catch (e) {
       status = e instanceof Error ? e.message : '料理操作失敗';
-      notify(status);
+      if (!say(status, false)) notify(status); // 料理中由料理 HUD 顯示（附建議）、出錯音；不在料理中照舊跳通知
       return false;
     } finally { busy = false; }
   }

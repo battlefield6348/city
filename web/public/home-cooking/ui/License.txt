@@ -1,0 +1,4 @@
+IINI Kitchen v2.18 UI（S186 搬進城市住家料理 HUD）
+- food-icons/*.png：由 Kenney Food Kit（CC0，https://kenney.nl）GLB 與其衍生模型渲染的縮圖。
+- round-clock-dial.svg、round-hourglass.svg、hud/plate-*.svg：IINI Kitchen 專案原創向量圖，允許隨專案再散布。
+來源紀錄見 IINI_Kitchen_Sandbox_v2_18 的 SOURCES_AND_LICENSES.md、OFFICIAL_ASSETS.md。

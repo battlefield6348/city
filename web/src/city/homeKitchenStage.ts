@@ -4,7 +4,7 @@
 // 不搬：地板、牆、窗（城市自己的）、餐桌椅（出餐沿用城市長餐桌）、冰箱（costcoModel 另做可開門的）、爐圈（S176 開火變色）、刀與煎鍋（料理動畫）。
 // 家具一直顯示（規格：不能綁料理狀態）。
 import * as THREE from 'three';
-import { FOOD_BIN_COLORS, FOOD_BIN_ORDER, FOOD_BIN_X, FOOD_BIN_Z, KITCHEN_OX, KITCHEN_OZ, KS, STOVE_DX, STOVE_DZ } from './homeKitchenLayout';
+import { FOOD_BIN_COLORS, FOOD_BIN_ORDER, FOOD_BIN_X, FOOD_BIN_Z, KH, KITCHEN_OX, KITCHEN_OZ, KS, STOVE_DX, STOVE_DZ } from './homeKitchenLayout';
 import { ingredients } from './homeCookingRules';
 
 export interface KitchenStage {
@@ -16,6 +16,8 @@ export interface KitchenStage {
   plateGhosts: THREE.Mesh[];
   /** 八個食材籃的名牌（只給料理中的人看）。 */
   binLabels: THREE.Sprite[];
+  /** 食材架與籃子：只在料理中出現（2026-11-24 使用者），平常是空廚房。 */
+  binShelf: THREE.Group;
 }
 
 const PLATE_SLOTS = [{ x: 0.1, z: -0.35 }, { x: 0.95, z: -0.35 }, { x: 1.8, z: -0.35 }] as const;
@@ -26,7 +28,7 @@ const STOOLS = [{ x: -2.75, z: -0.65 }, { x: -2.75, z: 0.14 }] as const;
 export function buildKitchenStage(): KitchenStage {
   const root = new THREE.Group();
   root.position.set(KITCHEN_OX, 0, KITCHEN_OZ);
-  root.scale.setScalar(KS);
+  root.scale.set(KH, KS, KH); // 水平 KH、高度 KS（工作站間距放寬，檯面高度不變）
   const mats = new Map<string, THREE.Material>();
   const mat = (c: string) => {
     let m = mats.get(c);
@@ -163,16 +165,19 @@ export function buildKitchenStage(): KitchenStage {
     at(root, leaf, -5.01 + i * 0.08, 0.77, 2.87);
   }
   cyl(root, 0.22, 0.32, '#eee3d4', -4.84, 0.18, 2.87);
-  // v2.18 食材架：六籃一排加麵包起司架，籃子、台座、色帶是家具一直顯示；籃裡的食材與名牌只給料理中的人（costcoModel）
+  // v2.18 食材架：六籃一排加麵包起司架，整組只在料理中出現（binShelf；籃裡的食材由 costcoModel 放）
+  const binShelf = new THREE.Group();
+  binShelf.visible = false;
+  root.add(binShelf);
   const shelf = (w: number, x: number, legs: number[]) => {
-    box(root, w, 0.07, 0.58, '#b98b5f', x, 0.852, FOOD_BIN_Z);
-    for (const lx of legs) box(root, 0.1, 0.75, 0.5, '#99734e', lx, 0.44, FOOD_BIN_Z);
+    box(binShelf, w, 0.07, 0.58, '#b98b5f', x, 0.852, FOOD_BIN_Z);
+    for (const lx of legs) box(binShelf, 0.1, 0.75, 0.5, '#99734e', lx, 0.44, FOOD_BIN_Z);
   };
   shelf(4.18, 2.84, [0.83, 4.86]);
   shelf(1.4, -2.7, [-3.33, -2.04]);
-  box(root, 0.045, 0.36, 0.4, '#987552', 3.53, 1.04, FOOD_BIN_Z - 0.11);
+  box(binShelf, 0.045, 0.36, 0.4, '#987552', 3.53, 1.04, FOOD_BIN_Z - 0.11);
   const binLabels = FOOD_BIN_ORDER.map((kind, i) => {
-    const basket = at(root, new THREE.Group(), FOOD_BIN_X[i]!, 0.965, FOOD_BIN_Z);
+    const basket = at(binShelf, new THREE.Group(), FOOD_BIN_X[i]!, 0.965, FOOD_BIN_Z);
     box(basket, 0.57, 0.055, 0.52, '#ead5ad', 0, -0.105, 0);
     box(basket, 0.52, 0.095, 0.46, '#af8053', 0, -0.055, 0);
     for (const side of [-1, 1]) {
@@ -204,8 +209,7 @@ export function buildKitchenStage(): KitchenStage {
     texture.colorSpace = THREE.SRGBColorSpace;
     const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true }));
     label.scale.set(0.55, 0.175, 1);
-    label.visible = false;
     return at(basket, label, 0, 0.035, 0.292) as THREE.Sprite;
   });
-  return { root, slotRings, slotHits, plateGhosts, binLabels };
+  return { root, slotRings, slotHits, plateGhosts, binLabels, binShelf };
 }
