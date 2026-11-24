@@ -2664,9 +2664,14 @@ export function makeHomeView(home: Home): HomeView {
     const bitmap = clip.frames[Math.min(frame, clip.frames.length - 1)]!;
     drawCover(ctx, bitmap, bitmap.width, bitmap.height, w, h);
   };
+  // 場景每格都呼叫：關著（全黑）、PS5 靜態畫面沒變時不重畫，不然每格重新上傳一張 480×270（約 0.5 MB）；播影片照樣每格畫
+  let tvStill = '';
   const paintTv = (channel: number, now: number, ps5 = false) => {
     const ctx = tvPaint?.ctx;
     if (!ctx || !tvPaint) return;
+    const still = ps5 ? `ps5:${ps5Pic?.ready ?? false}:${ps5Pic?.failed ?? false}` : channel < 0 || channel >= TV_FILES.length ? 'off' : '';
+    if (still && still === tvStill) return;
+    tvStill = still;
     const w = 480;
     const h = 270;
     const clipIndex = ps5 ? -1 : channel;
@@ -2826,9 +2831,14 @@ export function makeHomeView(home: Home): HomeView {
     gear.visible = true;
   };
   let pcPic: StillPic | null = null;
+  let pcShown = '';
+  // 場景每格都呼叫：畫面（開關、圖片載好沒）沒變就不重畫，不然每格重新上傳一張 640×400（約 1 MB）
   const paintPc = (on: boolean) => {
     const ctx = pc?.ctx;
     if (!ctx || !pc) return;
+    const shown = on ? `on:${pcPic?.ready ?? false}:${pcPic?.failed ?? false}` : 'off';
+    if (shown === pcShown) return;
+    pcShown = shown;
     if (!on) {
       ctx.fillStyle = '#0b0d12';
       ctx.fillRect(0, 0, 640, 400);

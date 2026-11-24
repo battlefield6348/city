@@ -345,6 +345,7 @@ const HIGH_LAYER = 6;
 const STATIC_SHADOW_LAYER = 9;
 const SHADOW_NEAR = 50;
 const ARMY_CAR_R = 0.75; // 坦克、飛彈車撞牆時方框加多少（車頭車尾比一般車長，0.55 的話車頭插進牆裡）
+const CAR_CULL_PAD = 4; // placeCars 判斷車看不看得到時，車身外多留這麼多（用的是上一格的鏡頭）
 const FOG_CULL_EVERY = 100; // fogCull 名單最久沿用幾毫秒
 const FOG_CULL_MOVE = 3; // 鏡頭動超過這麼多就重算（霧 110 全白，差 3 的地方約九成六是霧色）
 const ANIM_NEAR = 20; // 骨架動畫每格更新的距離（S135-4）
@@ -2239,6 +2240,8 @@ export class CityScene {
   private shadowR = 0;
   private shadowDirty = true; // 城市、郊區重建了
   private readonly cullSphere = new THREE.Sphere();
+  private readonly carFrustum = new THREE.Frustum();
+  private readonly carProj = new THREE.Matrix4();
   private fogCache: { at: number; far: number; cam: THREE.Vector3; list: THREE.Object3D[] } | null = null; // fogCull 上次算的名單
   private readonly animLod = new WeakMap<object, { acc: number; n: number }>();
   private hovered: string | null = null;
@@ -16841,9 +16844,23 @@ export class CityScene {
     const scale = new THREE.Vector3(CAR_SCALE, CAR_SCALE, CAR_SCALE);
     // 爆胎的那個角往下沉（模型的 +x 是車的左邊、+z 是車頭）
     const bit = (f: number, b: number) => (f & b ? 1 : 0);
+    // 看不到的車不寫進 instance（count 縮小就不畫）：車的 InstancedMesh 關掉了視錐剔除（車會動），原本全城每台車每格都畫，
+    // 在屋裡、背對馬路時也是（住家裡窗外的三角形大半是車）。用上一格的鏡頭、多留 CAR_CULL_PAD，轉頭時邊緣才不會閃；走路時霧外的也不畫
+    const cull = !this.pixelOn;
+    if (cull) this.carFrustum.setFromProjectionMatrix(this.carProj.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
+    const fog = this.scene.fog;
+    const far = this.mode === 'walk' && fog instanceof THREE.Fog ? fog.far + CAR_CULL_PAD : Infinity;
+    const cam = this.camera.position;
+    const sphere = this.cullSphere;
     for (const { meshes, cars, lift } of this.carGroups) {
-      cars.forEach((c, i) => {
+      let i = 0;
+      cars.forEach((c) => {
         const p = carPose(tr, c);
+        if (cull) {
+          sphere.center.set(p.x, 0, p.z); // 高度不準沒關係：路面在 −0.9（地下道）～2.6（橫貫線），都在半徑 CAR_CULL_PAD 內
+          sphere.radius = CAR_CULL_PAD;
+          if (Math.hypot(p.x - cam.x, p.z - cam.z) > far || !this.carFrustum.intersectsSphere(sphere)) return;
+        }
         // 四個角各沉 FLAT_SINK：中心沉平均值，前後、左右的高低差換成角度（軸距 2 × REAR_AXLE、輪距 2 × REAR_TRACK）
         const f = c.flats ?? 0;
         const [fl, fr, rl, rr] = [bit(f, 1), bit(f, 2), bit(f, 4), bit(f, 8)].map((b) => b * FLAT_SINK) as [number, number, number, number];
@@ -16865,8 +16882,10 @@ export class CityScene {
           mesh.setMatrixAt(i, m);
           mesh.setColorAt(i, c.burnt ? BURNT : WHITE);
         }
+        i++;
       });
       for (const mesh of meshes) {
+        mesh.count = i;
         mesh.instanceMatrix.needsUpdate = true;
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       }
