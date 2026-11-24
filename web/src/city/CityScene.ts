@@ -13,7 +13,7 @@ import { kick, pedal } from './pedal';
 import { ExclaimMarks, exclaimGeometry } from './exclaim';
 import { StrollerView } from './strollerView';
 import { atClubSwitch, atOfficeDoor, atOfficeExit, CLUB_SCREEN, fromOffice, inOffice, nearOfficeSeat, OFFICE, OFFICE_H, officeDoorOutside, officeSite, officeWalk, type OfficeSite } from './office';
-import { buildOfficeRoom, fitOfficeKit, makeClubBuilding, makeOfficeSign, OFFICE_FILES, OFFICE_URL, type OfficeKit } from './officeModel';
+import { buildOfficeRoom, fitOfficeKit, makeClubBuilding, makeOfficeSign, OFFICE_FILES, OFFICE_URL, updateOfficeRoom, type OfficeKit } from './officeModel';
 import { isStreak, LOOK_SECONDS, REACT_RANGE, STUN_SECONDS } from './strollers';
 import { drawBikewayPath, drawBikewayProps, fitBench, type BikewayKit } from './bikewayModel';
 import { NAVY_DAMAGE, NAVY_HIT, PILOT_SPEED, keepSea, type SeaEvent, type SeaMonsterKind, type SeaPilotPose, type SeaTarget } from './seaEncounter';
@@ -30,7 +30,7 @@ import type { PixelMover } from './pixel/moverPixel';
 import { markScenery, sceneryMeshes } from './pixel/scenerySprites';
 import { remoteCops } from './pixel/remoteCops';
 import { PixelMountain, mountainMeshes } from './pixel/mountainPixel';
-import { cityHallDoorAt, onCivicPlaza } from './cityHall';
+import { CLUB, CLUB_SLOTS, CLUB_LOTS, cityHallDoorAt, onCivicPlaza } from './cityHall';
 import { makeCityHall } from './cityHallModel';
 import {
   CARRY_LOOT_SLOW,
@@ -2405,6 +2405,7 @@ export class CityScene {
   private pier: Pier | null = null;
   private pierView: { group: THREE.Group; buoys: THREE.Object3D[] } | null = null;
   // OFFICE 資訊業紓壓遊樂場（S162）：側門在哪一棟、招牌、地圖底下的房間、家具模型、自己在不在裡面
+  private clubObj: THREE.Group | null = null; // 市政大樓後方的夜店外觀（S184）
   private officeAt: OfficeSite | null = null;
   private officeSign: THREE.Group | null = null;
   private officeRoom: THREE.Group | null = null;
@@ -11601,6 +11602,21 @@ export class CityScene {
     }
   }
 
+  // 夜店兩旁的停車場（S184）：廣場局部座標換世界，跟聖地停車場一樣由 updateLots 停車、補車
+  private clubLots() {
+    const civic = this.layout?.districts.find((d) => d.civic);
+    if (!civic) return [];
+    const cx = civic.x + civic.width / 2;
+    const cz = civic.z + civic.depth / 2;
+    return CLUB_LOTS.map((l, i) => ({
+      kind: `club-${i}`,
+      slots: CLUB_SLOTS.filter((p) => p.x > l.minX && p.x < l.maxX).map((p) => ({ x: cx + p.x, z: cz + p.z, heading: p.heading })),
+      lot: { minX: cx + l.minX, maxX: cx + l.maxX, minZ: cz + l.minZ, maxZ: cz + l.maxZ },
+      parked: LOT_PARKED,
+      variant: () => Math.floor(Math.random() * (MOTO_VARIANT + 1))
+    }));
+  }
+
   // 主機：郊區停車場第一次見到時停 LOT_PARKED 台（其他格留給開車來的人）；整個停車場空了、附近 LOT_NEAR 內沒人，過 LOT_REFILL 秒補一台（才回得了城）
   private updateLots() {
     const tr = this.traffic?.state;
@@ -11614,7 +11630,8 @@ export class CityScene {
     const lots = [
       ...this.suburbs.plazas.map((z) => ({ kind: z.kind as string, slots: z.slots, lot: z.lot, parked: LOT_PARKED, variant: () => Math.floor(Math.random() * (MOTO_VARIANT + 1)) })),
       ...this.suburbs.tracks.map((t) => ({ kind: 'track-car', slots: t.slots.slice(0, TRACK_CARS), lot: t.lot, parked: TRACK_CARS, variant: () => RACE_CARS[Math.floor(Math.random() * RACE_CARS.length)]! })),
-      ...(this.suburbs.costco ? [{ kind: 'costco', slots: this.suburbs.costco.slots, lot: this.suburbs.costco.lot, parked: LOT_PARKED, variant: () => Math.floor(Math.random() * (MOTO_VARIANT + 1)) }] : [])
+      ...(this.suburbs.costco ? [{ kind: 'costco', slots: this.suburbs.costco.slots, lot: this.suburbs.costco.lot, parked: LOT_PARKED, variant: () => Math.floor(Math.random() * (MOTO_VARIANT + 1)) }] : []),
+      ...this.clubLots()
     ];
     if (this.leisure) {
       // 山腳、山頂各備 AE86 與 NSR；每格獨立補車，沿用多人主機同步。
@@ -15233,9 +15250,12 @@ export class CityScene {
       hall.position.set(d.x + d.width / 2, PLATE_TOP, d.z + d.depth / 2);
       this.city.add(hall);
       this.hallObj = hall;
-      const club = makeClubBuilding(); // 大樓後方的夜店（S184），擋人在 cityHall.ts 的 cityHallBodies
+      // 大樓後方的夜店（S184）：用城裡同一包商業大樓模型（色票的點綴格是白的），擋人在 cityHall.ts 的 cityHallBodies
+      const parts = this.models?.meshes[CLUB.model];
+      const club = makeClubBuilding(parts ? parts.map((m) => ({ ...m, map: this.models!.accents.commercial })) : null, MODELS[CLUB.model]!);
       club.position.copy(hall.position);
       this.city.add(club);
+      this.clubObj = club;
     }
     // 路牌：街區北緣中間，名稱加棟數
     const sign = document.createElement('div');
@@ -16764,6 +16784,7 @@ export class CityScene {
 
   private clearCity() {
     this.hallObj = null;
+    this.clubObj = null;
     this.pixelCovered = null;
     this.pixelFlat = null;
     this.nightFx = []; // 發光件的登記跟著城市重建（舊的材質已經釋放）
@@ -17928,6 +17949,8 @@ export class CityScene {
     this.updateVends();
     this.updateLots();
     this.updateMazu();
+    (this.clubObj?.userData.update as ((t: number) => void) | undefined)?.(performance.now() / 1000); // 夜店門口雨棚的跑馬燈
+    if (this.officeRoom && this.inOfficeRoom) updateOfficeRoom(this.officeRoom, performance.now() / 1000); // 夜店舞廳燈常駐（S184）
     if (this.beachView) this.beachView.update(Date.now() / 1000, this.nightness(), this.seaSunNow());
     this.portView?.update(Date.now() / 1000, this.mode === 'walk' && !!this.port && (inPort(this.port, this.eye) || !!this.seaLife?.warning));
     if (this.church) flickerCandles(this.church, performance.now() / 1000);

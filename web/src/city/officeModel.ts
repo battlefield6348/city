@@ -2,8 +2,9 @@
 // web/public/models/office/），以及城裡那棟大樓側面的門與 OFFICE 招牌（canvas 畫的原創 LOGO：辦公椅＋霓虹光環）。
 // 房間在地圖底下照不到光：家具與牆用呼叫的人給的材質（場景給 matcap，同軍艦砲塔室），霓虹用不受光的材質。
 import * as THREE from 'three';
-import { mergeStatic, type ModelPart } from './kitModel';
-import { CLUB } from './cityHall';
+import { mergeStatic, partsObject, type ModelPart } from './kitModel';
+import { CLUB, CLUB_LOTS, CLUB_SLOTS } from './cityHall';
+import { makeClubDisco } from './clubDisco';
 import { CLUB_SCREEN, CLUB_SWITCH, FURNISH_SIZE, OFFICE, OFFICE_H, type Furnish, type OfficeSite } from './office';
 import { ROOM_SCALE, ROOM_Y } from './warshipRooms';
 
@@ -16,6 +17,7 @@ const FURNISH_YAW: Record<Furnish, number> = { sofa: 0, armchair: 0, stool: 0, t
 const NEON_PINK = '#ff5fd2';
 const NEON_CYAN = '#4ff0ff';
 const NEON_VIOLET = '#9b7bff';
+const CLUB_TINT = new THREE.Color('#9a86c8'); // 夜店外牆染色（乘在模型色票上）
 
 /** 載好的原件轉正：正面朝 +z、水平置中、底在 0，照 FURNISH_SIZE 縮到設計尺寸（len 是水平最長邊、height 是高）。 */
 export function fitOfficeKit(kit: OfficeKit): OfficeKit {
@@ -61,9 +63,10 @@ export function buildOfficeRoom(kit: OfficeKit | null, mat: Mat): THREE.Group {
     return m;
   };
   // 房間殼：一個從裡面看的方盒（牆與天花板），地板另外鋪木頭色
-  const shell = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), mat('#2b2140'));
+  // 方盒底面往下多 0.1，不然跟木地板頂面同在 y 0、兩層搶著畫（2026-11-24 使用者：地板怪怪的像疊了兩層）
+  const shell = new THREE.Mesh(new THREE.BoxGeometry(W, H + 0.1, D), mat('#2b2140'));
   (shell.material as THREE.Material).side = THREE.BackSide;
-  shell.position.y = H / 2;
+  shell.position.y = H / 2 - 0.05;
   world.add(shell);
   solid(new THREE.BoxGeometry(W, 0.04, D), '#6b4a3a', 0, -0.02, 0); // 木地板
   // 牆腳一圈深色踢腳板、牆上兩條霓虹燈條（粉紅在上、青色在下，像俱樂部的間接照明）
@@ -112,33 +115,124 @@ export function buildOfficeRoom(kit: OfficeKit | null, mat: Mat): THREE.Group {
         world.add(m);
       }
   mergeStatic(world);
+  // 舞廳燈（S184）：常駐開著，場景每格照真實時間呼叫 updateOfficeRoom；合併靜態件之後才加（彩球會轉）
+  const disco = makeClubDisco();
+  world.add(disco.group);
+  world.userData.disco = disco.update;
   return world;
 }
 
-/** 夜店本體（S184）：市政廣場北側一棟矮的黑色方樓，屋簷與牆角一圈霓虹；原點放廣場中心的地面（街區面）。門與招牌另外由 makeOfficeSign 畫。 */
-export function makeClubBuilding(): THREE.Group {
+/** 每格讓房間裡的舞廳燈動起來（now：秒，真實時間）。 */
+export function updateOfficeRoom(room: THREE.Object3D, now: number) {
+  (room.userData.disco as ((t: number) => void) | undefined)?.(now);
+}
+
+/**
+ * 夜店本體與兩旁停車場（S184；同日使用者：方塊融不進市景，改用現成模型）：Kenney Commercial `CLUB.model`，
+ * 照 cityHall.ts 的 CLUB 縮放（模型正面 −z 朝北、原點在底面中心）；`parts` 是場景載好的模型（貼圖已換成點綴色白色的色票），
+ * 還沒載好或載入失敗時畫同大小的灰色方塊。原點放廣場中心的街區面；門與招牌另外由 makeOfficeSign 畫。
+ */
+export function makeClubBuilding(parts: ModelPart[] | null, model: { halfX: number; height: number }): THREE.Group {
   const g = new THREE.Group();
-  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => {
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(x, y, z);
-    g.add(m);
-    return m;
-  };
-  const wall = new THREE.MeshLambertMaterial({ color: '#1d1828' });
-  const body = add(new THREE.BoxGeometry(CLUB.w, CLUB.h, CLUB.d), wall, 0, CLUB.h / 2, CLUB.z);
-  body.castShadow = body.receiveShadow = true;
-  add(new THREE.BoxGeometry(CLUB.w + 0.12, 0.08, CLUB.d + 0.12), new THREE.MeshLambertMaterial({ color: '#0e0b15' }), 0, CLUB.h + 0.04, CLUB.z);
+  let body: THREE.Object3D;
+  if (parts) {
+    body = partsObject(parts, (c) => c.clone().multiply(CLUB_TINT)); // 整棟染深紫（夜店；點綴格本來是白的，也跟著變紫）
+    const s = CLUB.w / (2 * model.halfX);
+    body.scale.set(s, CLUB.h / model.height, s);
+  } else body = new THREE.Mesh(new THREE.BoxGeometry(CLUB.w, CLUB.h, CLUB.d).translate(0, CLUB.h / 2, 0), new THREE.MeshLambertMaterial({ color: '#c8c4bc' }));
+  body.position.z = CLUB.z;
+  body.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) o.castShadow = o.receiveShadow = true;
+  });
+  g.add(body);
+  // 華麗外觀（同日使用者：弄得華麗點）：屋頂四邊與四個轉角的霓虹框、正面腰帶、門口燈泡跑馬燈雨棚、紅地毯加紅龍柱（同日使用者：外面不要探照燈）
   const glow = (color: string) => new THREE.MeshBasicMaterial({ color, toneMapped: false });
-  // 屋簷下一圈粉紅、牆腳一圈青色（同室內的霓虹燈條）
-  for (const [y, color] of [[CLUB.h - 0.06, NEON_PINK], [0.08, NEON_CYAN]] as const) {
-    const m = glow(color);
-    add(new THREE.BoxGeometry(CLUB.w + 0.02, 0.03, 0.02), m, 0, y, CLUB.z - CLUB.d / 2 - 0.01);
-    add(new THREE.BoxGeometry(CLUB.w + 0.02, 0.03, 0.02), m, 0, y, CLUB.z + CLUB.d / 2 + 0.01);
-    add(new THREE.BoxGeometry(0.02, 0.03, CLUB.d + 0.02), m, -CLUB.w / 2 - 0.01, y, CLUB.z);
-    add(new THREE.BoxGeometry(0.02, 0.03, CLUB.d + 0.02), m, CLUB.w / 2 + 0.01, y, CLUB.z);
+  const bar = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+    mesh.position.set(x, y, z);
+    g.add(mesh);
+    return mesh;
+  };
+  // 霓虹要貼在模型真正的牆面上（外框含一樓遮雨棚，照外框畫的話浮在牆外）：從外面往模型打水平射線量牆面
+  g.updateMatrixWorld(true);
+  const ray = new THREE.Raycaster();
+  const wallAt = (from: THREE.Vector3, dir: THREE.Vector3, fallback: number) => {
+    ray.set(from, dir);
+    const hit = ray.intersectObject(body, true)[0];
+    return hit ? hit.distance : fallback;
+  };
+  const far = CLUB.z - CLUB.d / 2 - 2;
+  const frontZ = (y: number) => far + wallAt(new THREE.Vector3(0.3, y, far), new THREE.Vector3(0, 0, 1), 2) - 0.02; // 北牆面（避開正中的門）
+  const sideX = (y: number, z: number) => CLUB.w / 2 + 2 - wallAt(new THREE.Vector3(CLUB.w / 2 + 2, y, z), new THREE.Vector3(-1, 0, 0), 2) + 0.02; // 東牆面
+  const n = CLUB.z - CLUB.d / 2 - 0.03; // 一樓門口（外框正面，招牌與門也照這裡）
+  const fz = frontZ(CLUB.h * 0.6);
+  const fx = sideX(CLUB.h * 0.6, CLUB.z);
+  // 屋簷高度：模型總高含屋頂機房，從上往下打在正面右角量女兒牆頂
+  const roofY = CLUB.h + 1 - wallAt(new THREE.Vector3(fx - 0.15, CLUB.h + 1, fz + 0.05), new THREE.Vector3(0, -1, 0), 1 + CLUB.h * 0.07);
+  const pink = glow(NEON_PINK);
+  const cyan = glow(NEON_CYAN);
+  // 女兒牆頂一圈粉紅（壓在牆頂上，正面與兩側到後牆）
+  const backZ = CLUB.z + CLUB.d / 2 - 0.05;
+  bar(fx * 2, 0.035, 0.035, pink, 0, roofY + 0.02, fz + 0.03);
+  for (const x of [-fx, fx]) bar(0.035, 0.035, backZ - fz, pink, x - Math.sign(x) * 0.03, roofY + 0.02, (fz + backZ) / 2);
+  // 一樓店面招牌帶（正面最凸的那條）底下一條青色
+  const bandY = CLUB.h * 0.3;
+  bar(CLUB.w * 0.96, 0.025, 0.02, cyan, 0, bandY, frontZ(bandY) - 0.01);
+  // 門口雨棚：深色板子，前緣與兩側一圈燈泡（每顆輪流亮，update 裡跑馬燈）
+  const CAN = { w: 1.4, d: 0.3, y: 0.56 }; // 淺一點、低一點，不擋門上的 OFFICE 招牌
+  bar(CAN.w, 0.05, CAN.d, new THREE.MeshLambertMaterial({ color: '#2a1838' }), 0, CAN.y, n - CAN.d / 2);
+  bar(CAN.w + 0.02, 0.02, 0.02, glow('#ffd56b'), 0, CAN.y - 0.035, n - CAN.d);
+  const bulbAt: THREE.Vector3[] = [];
+  for (let i = 0; i <= 14; i++) bulbAt.push(new THREE.Vector3(-CAN.w / 2 + (CAN.w * i) / 14, CAN.y - 0.05, n - CAN.d));
+  for (const sx of [-1, 1]) for (let i = 1; i <= 4; i++) bulbAt.push(new THREE.Vector3((sx * CAN.w) / 2, CAN.y - 0.05, n - (CAN.d * i) / 5));
+  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.022, 8, 6), new THREE.MeshBasicMaterial({ toneMapped: false }), bulbAt.length);
+  const tmp = new THREE.Object3D();
+  bulbAt.forEach((p, i) => {
+    tmp.position.copy(p);
+    tmp.updateMatrix();
+    bulbs.setMatrixAt(i, tmp.matrix);
+    bulbs.setColorAt(i, new THREE.Color('#ffd56b'));
+  });
+  g.add(bulbs);
+  // 紅地毯從門口鋪到廣場邊，兩旁金色柱子拉紅絨繩
+  const carpetEnd = -7.3; // 廣場北緣往內一點（廣場半深 7.5）
+  const cl = n - carpetEnd;
+  bar(0.7, 0.012, cl, new THREE.MeshLambertMaterial({ color: '#b3122e' }), 0, 0.006, n - cl / 2);
+  const gold = new THREE.MeshLambertMaterial({ color: '#d9a62e', emissive: '#3a2a08' });
+  const rope = new THREE.MeshLambertMaterial({ color: '#7a0f24' });
+  for (const sx of [-1, 1]) {
+    const x = sx * 0.45;
+    const posts = [n - 0.15, n - cl / 2, carpetEnd + 0.1];
+    for (const z of posts) {
+      bar(0.035, 0.25, 0.035, gold, x, 0.125, z);
+      bar(0.06, 0.03, 0.06, gold, x, 0.26, z);
+    }
+    for (let i = 0; i < posts.length - 1; i++) bar(0.02, 0.02, posts[i]! - posts[i + 1]!, rope, x, 0.2, (posts[i]! + posts[i + 1]!) / 2);
   }
-  // 牆角四根紫色霓虹柱
-  for (const x of [-1, 1]) for (const z of [-1, 1]) add(new THREE.BoxGeometry(0.03, CLUB.h, 0.03), glow(NEON_VIOLET), x * (CLUB.w / 2 + 0.01), CLUB.h / 2, CLUB.z + z * (CLUB.d / 2 + 0.01));
+  const bulbCol = new THREE.Color();
+  g.userData.update = (now: number) => {
+    const step = Math.floor(now * 8);
+    for (let i = 0; i < bulbAt.length; i++) bulbs.setColorAt(i, bulbCol.set((i + step) % 3 === 0 ? '#fff4c2' : '#7a5418'));
+    if (bulbs.instanceColor) bulbs.instanceColor.needsUpdate = true;
+  };
+  // 停車場：柏油加白色格線（同郊區停車場的畫法）
+  const asphalt = new THREE.MeshLambertMaterial({ color: '#666b80' });
+  const line = new THREE.MeshLambertMaterial({ color: '#e8e4da' });
+  for (const l of CLUB_LOTS) {
+    const w = l.maxX - l.minX;
+    const d = l.maxZ - l.minZ;
+    const lot = new THREE.Mesh(new THREE.BoxGeometry(w, 0.02, d), asphalt);
+    lot.position.set((l.minX + l.maxX) / 2, 0.01, (l.minZ + l.maxZ) / 2);
+    lot.receiveShadow = true;
+    g.add(lot);
+    const slots = CLUB_SLOTS.filter((p) => p.x > l.minX && p.x < l.maxX);
+    const sw = w / slots.length;
+    for (let i = 0; i <= slots.length; i++) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.01, d * 0.8), line);
+      m.position.set(l.minX + i * sw, 0.025, lot.position.z + d * 0.1); // 北邊（進出那頭）留開
+      g.add(m);
+    }
+  }
   return g;
 }
 
