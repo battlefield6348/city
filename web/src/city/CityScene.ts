@@ -2077,6 +2077,7 @@ export class CityScene {
   private blessedAt: Partial<Record<SiteKind, number>> = {}; // 每座聖地上次參拜補血的電腦時間（S38-6）
   private sanctuaryKind: SiteKind | null = null;
   private nearBeach = false;
+  private wasInHome = false; // 剛走進住家才收一次武器（2026-11-24 使用者），屋裡再拿出來不會一直被收
   private vends: VendSpot[] = [];
   private vendProps: THREE.Object3D[] = [];
   private vendCool = new Map<number, number>(); // 主機：第幾台冷卻到電腦時間幾秒
@@ -7468,7 +7469,7 @@ export class CityScene {
   }
 
   private enterOffice() {
-    this.stopAiming();
+    this.holster();
     this.buildOffice();
     const p = fromOffice({ x: OFFICE.spawn.x + (Math.random() - 0.5) * 0.6, z: OFFICE.spawn.z - Math.random() * 0.3 }); // 同時進來的人錯開
     this.inOfficeRoom = true;
@@ -8763,6 +8764,9 @@ export class CityScene {
     const bc = this.suburbs?.beach;
     const near = this.mode === 'walk' && !!bc && this.eye.x * bc.out.x + this.eye.z * bc.out.z > bc.sand - 15; // 沙灘內緣再往陸地 15 就聽得到海浪
     if (near !== this.nearBeach) this.events.beach((this.nearBeach = near));
+    const home = this.mode === 'walk' && this.inHome() && this.feet() < HOME_H;
+    if (home && !this.wasInHome) this.holster();
+    this.wasInHome = home;
     const kind = this.mode === 'walk' && this.suburbs ? (plazaAt(this.suburbs, this.eye)?.kind ?? null) : null;
     if (kind === this.sanctuaryKind) return;
     this.sanctuaryKind = kind;
@@ -8952,6 +8956,15 @@ export class CityScene {
     if (w !== this.weapon) { this.cancelGrenade(); this.reloading = null; }
     this.weapon = w;
     if (w !== 'sniper') this.setScope(false);
+    this.emitWeapon();
+  }
+
+  /** 進住家、OFFICE 預設收起武器（換回拳頭，2026-11-24 使用者）；之後要用再自己換。 */
+  private holster() {
+    this.stopAiming();
+    if (this.weapon === 'punch') return;
+    this.reloading = null;
+    this.weapon = 'punch';
     this.emitWeapon();
   }
 
