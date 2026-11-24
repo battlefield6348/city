@@ -74,8 +74,9 @@ export class WeatherFx {
   private wetness = 0;
   private snowCover = 0;
   private deposits = new THREE.Group();
+  // 積水是比柏油深、帶一點反光的濕地（2026-11-24 使用者回報原本淺藍灰、硬邊的圓滿地都是，看起來像一片片燈光）；邊緣用 dot 淡出
   private puddles = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 14),
-    new THREE.MeshStandardMaterial({ color: '#5a7f96', transparent: true, opacity: 0, depthWrite: false, roughness: 0.18 }), 169);
+    new THREE.MeshStandardMaterial({ color: '#1c252d', transparent: true, opacity: 0, depthWrite: false, roughness: 0.18 }), 169);
   private snowBanks = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 18),
     new THREE.MeshStandardMaterial({ color: '#edf5fa', transparent: true, opacity: 0, depthWrite: false, roughness: 0.95 }), 169);
   private depositTransform = new THREE.Object3D();
@@ -88,7 +89,7 @@ export class WeatherFx {
     this.snowCover = THREE.MathUtils.clamp(this.snowCover + dt * (weather.snow > 0.05 ? weather.snow / 55 : -1 / (weather.rain > 0.05 ? 40 : 150)), 0, 1);
     this.deposits.visible = !!outdoorGround && mix > 0 && (this.wetness > 0.01 || this.snowCover > 0.01);
     if (!this.deposits.visible || !outdoorGround) return;
-    this.puddles.material.opacity = 0.64 * this.wetness * mix * (1 - this.snowCover);
+    this.puddles.material.opacity = 0.5 * this.wetness * mix * (1 - this.snowCover);
     this.snowBanks.material.opacity = 0.94 * this.snowCover * mix;
     const gx = Math.floor(camera.position.x / 1.65);
     const gz = Math.floor(camera.position.z / 1.65);
@@ -165,6 +166,7 @@ export class WeatherFx {
       this.group.add(o);
     }
     for (const mesh of [this.puddles, this.snowBanks]) {
+      mesh.material.alphaMap = this.dot; // 邊緣漸層淡出（dot 在 dispose 統一放）
       mesh.count = 0;
       mesh.frustumCulled = false;
       this.deposits.add(mesh);
