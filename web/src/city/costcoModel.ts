@@ -1,3 +1,7 @@
+import { KITCHEN_ISLAND, ISLAND_PREP_X, ISLAND_STAGING_X, ISLAND_PLATES_X } from './homeKitchenLayout';
+import { dishes } from './homeCookingRules';
+import { COOKING_START, COOKING_STATIONS, type HomeCooking } from './homeCooking';
+import type { Point } from './walk';
 // 好市多（Costco）超大型旗艦倉儲賣場（52×36）與城市邊陲我的住家（電玩小屋）的 3D 模型（S160，Three.js）
 // 比例基準：場景 1 單位 ≈ 3.75 公尺，人物高 AVATAR_HEIGHT = 0.48（約 180cm）、人眼高 EYE_HEIGHT = 0.43：
 // - 收銀櫃台高度：0.22（約 82cm，剛好在人物腰部，收銀員上半身完整露出）
@@ -862,6 +866,8 @@ export interface HomeView {
   setGarage: (open: number) => void;
   setPoolDoor: (open: boolean) => void;
   setHomeUse: (state: HomeUseState) => void;
+  setCookingCarry: (avatar: THREE.Object3D, model: string | null) => void;
+  updateCooking: (p: Point | null, cooking: HomeCooking, now: number) => void;
   /** 客廳舞廳燈（2026-11-23 使用者）：開了窗簾慢慢捲下、屋內變暗、天花板彩球轉。 */
   setDisco: (mode: DiscoMode) => void;
   /** 屋內暗了幾成（0～1，人不在屋裡是 0）；場景照它調暗全場光線。 */
@@ -1070,16 +1076,8 @@ function homeItems(home: Home, sofaX: number, sofaZ: number, bedX: number, bedZ:
     it('microwave', 1.08, -iz + 0.07, 0, 0.44),
     it('coffeeMachine', 0.6, -iz + 0.08, 0, 0.245),
     it('toaster', 2.04, -iz + 0.08, 0, 0.245),
-    it('fruitBowl', 1.9, -0.86, 0, 0.262),
     it('counter', ix - 0.09, -1.15, -Math.PI / 2, 0, white),
     it('counter', ix - 0.09, -0.91, -Math.PI / 2, 0, white),
-    it('counter', 1.59, -0.86, Math.PI, 0, white),
-    it('counter', 1.83, -0.86, Math.PI, 0, white),
-    it('counter', 2.07, -0.86, Math.PI, 0, white),
-    it('counter', 2.31, -0.86, Math.PI, 0, white),
-    it('stool', 1.70, -0.6, Math.PI, 0, '#1d1d20'),
-    it('stool', 1.95, -0.6, Math.PI, 0, '#1d1d20'),
-    it('stool', 2.20, -0.6, Math.PI, 0, '#1d1d20'),
     // 長餐桌，六張有椅背的餐椅。
     // 深色長餐桌配黑色餐椅（參考使用者給的紐約頂樓公寓：深色大理石長桌）
     // 2026-11-20 使用者：餐桌、中島擋住一進門的動線，往東挪；餐桌放到中島南邊
@@ -1265,6 +1263,124 @@ export function makeHomeView(home: Home): HomeView {
     addBox(T, 0.04, 1.45, '#44484c', W / 2, 0.25, 0.925)
   ];
   const interior = new THREE.Group();
+  // v2.18 Shaker 中島組件，依住宅高度調整。正面門板在南側，操作面在北側。
+  const island = KITCHEN_ISLAND;
+  const iw = island.maxX - island.minX;
+  const islandZ = (island.minZ + island.maxZ) / 2;
+  const islandX = (island.minX + island.maxX) / 2;
+  const depth = island.maxZ - island.minZ;
+  addBox(iw - 0.05, 0.19, depth - 0.05, '#f5efe5', islandX, 0.04, islandZ);
+  addBox(iw, 0.03, depth, '#fffaf0', islandX, 0.23, islandZ);
+  for (let panel = 0; panel < 6; panel++) {
+    const x = island.minX + (panel + 0.5) * iw / 6;
+    addBox(iw / 6 - 0.032, 0.151, 0.008, '#e2d7c7', x, 0.057, island.maxZ - 0.019, false);
+    addBox(iw / 6 - 0.057, 0.124, 0.01, '#f5efe5', x, 0.071, island.maxZ - 0.014, false);
+    addBox(0.009, 0.046, 0.018, '#b38a43', x + 0.068, 0.12, island.maxZ - 0.004, false);
+  }
+
+  const cookingRingGeometry = new THREE.RingGeometry(0.16, 0.185, 32);
+  const cookingRings = [{ ...COOKING_START, id: 'start' }, ...COOKING_STATIONS].map(station => {
+    const ring = new THREE.Mesh(cookingRingGeometry, new THREE.MeshBasicMaterial({
+      color: '#36d888', transparent: true, opacity: 0.24, depthWrite: false
+    }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(station.x, 0.046, station.z);
+    ring.visible = false;
+    interior.add(ring);
+    return { station, ring };
+  });
+  // v2.18 砧板、刀具與有鍋底和把手的煎鍋。
+  const choppingBoard = addBox(0.24, 0.015, 0.18, '#c59a69', ISLAND_PREP_X, 0.26, islandZ, false);
+  const stagingBoard = addBox(0.34, 0.012, 0.18, '#c8aa7c', ISLAND_STAGING_X, 0.26, islandZ, false);
+  const knife = new THREE.Group();
+  const knifeBlade = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.025, 0.005), mat('#c5c9cc'));
+  const knifeHandle = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.014, 0.012), mat('#333033'));
+  knifeHandle.position.x = 0.06;
+  knife.add(knifeBlade, knifeHandle);
+  knife.position.set(ISLAND_PREP_X + 0.07, 0.29, islandZ);
+  interior.add(knife);
+  const stovePan = new THREE.Group();
+  const panShell = new THREE.Mesh(new THREE.CylinderGeometry(0.076, 0.062, 0.025, 24, 1, true), mat('#55595d'));
+  panShell.material = new THREE.MeshLambertMaterial({ color: '#55595d', side: THREE.DoubleSide });
+  const panBase = new THREE.Mesh(new THREE.CylinderGeometry(0.071, 0.062, 0.01, 24), mat('#282f34'));
+  panBase.position.y = -0.009;
+  const panHandle = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.016, 0.11), mat('#49494a'));
+  panHandle.position.z = 0.117;
+  stovePan.add(panShell, panBase, panHandle);
+  stovePan.position.set(1.08, 0.256, -2.18);
+  interior.add(stovePan);
+  const steam = Array.from({ length: 5 }, (_, i) => {
+    const puff = new THREE.Mesh(new THREE.SphereGeometry(0.012 + 0.002 * i, 8, 6),
+      new THREE.MeshBasicMaterial({ color: '#edf0e8', transparent: true, opacity: 0, depthWrite: false }));
+    stovePan.add(puff);
+    return puff;
+  });
+  const returnTray = addBox(0.2, 0.016, 0.135, '#c8aa7c', 1.75, 0.246, -2.2, false);
+  const returnedPlates = Array.from({ length: 3 }, (_, i) => {
+    const plate = new THREE.Group();
+    plate.position.set(1.75, 0.264 + i * 0.011, -2.2);
+    interior.add(plate);
+    return plate;
+  });
+  const cookingPositions = [
+    [ISLAND_PREP_X, islandZ],
+    [1.08, -2.18],
+    [ISLAND_STAGING_X - 0.084, islandZ],
+    [ISLAND_STAGING_X + 0.084, islandZ],
+    ...ISLAND_PLATES_X.map(x => [x, islandZ] as const)
+  ];
+  const cookingFoodModels = new Map<string, THREE.Object3D>();
+  const dinnerPlates = ISLAND_PLATES_X.map(x => {
+    const plate = new THREE.Group();
+    plate.position.set(x, 0.261, islandZ);
+    plate.visible = false;
+    interior.add(plate);
+    return plate;
+  });
+  const cookingFoodSlots = cookingPositions.map(([x, z]) => {
+    const slot = new THREE.Group();
+    slot.position.set(x!, 0.284, z!);
+    interior.add(slot);
+    return slot;
+  });
+  const tossedFood = new THREE.Group();
+  const droppedFood = new THREE.Group();
+  tossedFood.visible = droppedFood.visible = false;
+  interior.add(tossedFood, droppedFood);
+  const putFoodModel = (group: THREE.Group, item: { kind: string; stage: string }) => {
+    const model = cookingFoodModels.get(`${item.kind}_${item.stage === 'burnt' ? 'cooked' : item.stage}`);
+    if (group.userData.model === model) return;
+    group.clear();
+    if (model) group.add(model.clone());
+    group.userData.model = model;
+  };
+  let cookingFoodRequested = false;
+  const loadCookingFood = () => {
+    if (cookingFoodRequested) return;
+    cookingFoodRequested = true;
+    const loader = new GLTFLoader();
+    const models = [
+      'egg_cooked', 'egg_raw', 'lettuce_chopped', 'lettuce_raw', 'mushroom_chopped', 'mushroom_cooked',
+      'mushroom_raw', 'onion_chopped', 'onion_cooked', 'onion_raw', 'patty_cooked', 'patty_raw',
+      'tomato_chopped', 'tomato_raw', 'bun_raw', 'cheese_raw', 'plate-dinner', ...dishes.map(dish => dish.finalModel)
+    ];
+    for (const id of models) {
+      void loader.loadAsync(`${import.meta.env.BASE_URL}models/home-cooking/${id}.glb`).then(({ scene }) => {
+        const box = new THREE.Box3().setFromObject(scene);
+        const size = box.getSize(new THREE.Vector3());
+        const center = box.getCenter(new THREE.Vector3());
+        const scale = (id === 'plate-dinner' ? 0.158 : 0.11) / Math.max(size.x, size.z, 0.001);
+        const model = new THREE.Group();
+        scene.scale.multiplyScalar(scale);
+        scene.position.addScaledVector(new THREE.Vector3(-center.x, -box.min.y, -center.z), scale);
+        model.add(scene);
+        cookingFoodModels.set(id, model);
+        if (id === 'plate-dinner') for (const plate of [...dinnerPlates, ...returnedPlates]) plate.add(model.clone());
+      }).catch(() => { /* 保留原本的色彩提示。 */ });
+    }
+  };
+
+
   // 外觀（2026-11-20 使用者選 A：外觀改成自己蓋的牆體、跟屋內完全對齊）：原本套的 Luxury Beach House 模型裡真正的房子只有北半邊
   // （約 13.5 × 8.6 公尺），屋內照整個模型外框做，房間有一半蓋在泳池木平台上，南牆落地窗跑到泳池邊。現在外牆就是 boxShell 那些牆，
   // 外面再加德國／加州現代風的細節：白色方塊、黑框落地玻璃、平屋頂深色飾邊、二樓露臺玻璃欄杆、西翼車庫、南邊泳池。都是建築面
@@ -2573,6 +2689,82 @@ export function makeHomeView(home: Home): HomeView {
       poolDoorLeaves[1].rotation.y = amount;
     },
     setHomeUse: setHomeApplianceState,
+    setCookingCarry(avatar, id) {
+      let grip = avatar.getObjectByName('home-cooking-grip');
+      const model = id ? cookingFoodModels.get(id) : undefined;
+      if (!model && !grip) return;
+      if (!grip) {
+        const arm = avatar.getObjectByName('arm-right');
+        if (!arm) return;
+        grip = new THREE.Group();
+        grip.name = 'home-cooking-grip';
+        grip.position.set(0, -0.11, 0.025);
+        grip.scale.setScalar(0.68);
+        arm.add(grip);
+      }
+      if (grip.userData.model !== model) {
+        grip.clear();
+        if (model) grip.add(model.clone());
+        grip.userData.model = model;
+      }
+    },
+    updateCooking(p, cooking, now) {
+      const nearby = p && p.x > 0.65 && p.z < 0.45;
+      const focus = p && cooking.station(p)?.id;
+      for (const { station, ring } of cookingRings) {
+        const start = station.id === 'start';
+        ring.visible = !!nearby && (start || cooking.active);
+        if (!ring.visible) continue;
+        const selected = start ? cooking.atStart(p!) : station.id === focus;
+        ring.material.color.set(selected ? '#36d888' : '#739d8c');
+        ring.material.opacity = selected ? 0.86 : 0.28;
+        ring.scale.setScalar(selected ? 1 + 0.055 * Math.sin(now * 5) : 1);
+      }
+      choppingBoard.visible = stagingBoard.visible = knife.visible = stovePan.visible = returnTray.visible = cooking.active;
+      returnedPlates.forEach((plate, i) => { plate.visible = cooking.active && cooking.game.dirtyPlates > i; });
+      steam.forEach((puff, i) => {
+        const phase = (now + i / steam.length) % 1;
+        puff.position.set(Math.sin(i * 2.4 + phase) * 0.03, 0.035 + phase * 0.15, Math.cos(i * 2.4) * 0.028);
+        puff.material.opacity = cooking.game.pan ? 0.28 * (1 - phase) : 0;
+      });
+      const cutting = cooking.game.chopping > 0 && cooking.game.prep?.stage === 'raw';
+      knife.position.y = cutting ? 0.29 + Math.abs(Math.sin(now * 19)) * 0.055 : 0.278;
+      knife.rotation.z = cutting ? Math.sin(now * 19) * 0.16 : Math.PI / 2;
+      if (cooking.active) loadCookingFood();
+      const g = cooking.game;
+      const toss = cooking.toss;
+      const t = toss ? (Date.now() - toss.at) / 650 : -1;
+      tossedFood.visible = cooking.active && !!toss && t >= 0 && t < 1;
+      if (toss && tossedFood.visible) {
+        tossedFood.position.set(
+          THREE.MathUtils.lerp(toss.from.x, toss.to.x, t),
+          0.24 + Math.sin(Math.PI * t) * 0.21,
+          THREE.MathUtils.lerp(toss.from.z, toss.to.z, t)
+        );
+        putFoodModel(tossedFood, toss.item);
+      }
+      droppedFood.visible = cooking.active && !!cooking.ground && !!g.groundItem;
+      if (cooking.ground && g.groundItem) {
+        droppedFood.position.set(cooking.ground.x, 0.05, cooking.ground.z);
+        putFoodModel(droppedFood, g.groundItem);
+      }
+      const items = [g.prep, g.pan, ...g.staging, ...g.plateStates.map(plate => plate.items[plate.items.length - 1])];
+      cookingFoodSlots.forEach((slot, i) => {
+        const item = items[i];
+        const plate = g.plateStates[i - 4];
+        const plateModel = dinnerPlates[i - 4];
+        if (plateModel) plateModel.visible = cooking.active && !plate?.held;
+        const dish = plate?.assembled ? dishes.find(d => d.id === g.activeOrders[i - 4]) : null;
+        const key = dish?.finalModel ?? (item && `${item.kind}_${item.stage === 'burnt' ? 'cooked' : item.stage}`);
+        const model = key && cookingFoodModels.get(key);
+        if (slot.userData.model !== model) {
+          slot.clear();
+          if (model) slot.add(model.clone());
+          slot.userData.model = model;
+        }
+        slot.visible = cooking.active && !plate?.held;
+      });
+    },
     setDisco(mode: DiscoMode) {
       disco = mode;
       discoKnob.material = mat(mode === 'off' ? '#71717a' : mode === 'edm' ? '#22d3ee' : '#f9a8d4');

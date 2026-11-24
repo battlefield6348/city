@@ -1,3 +1,5 @@
+import { KitchenAudio } from './homeCookingAudio';
+import { HomeCooking } from './homeCooking';
 import { updateShiftKeys } from './shiftInput';
 import { slideSeaBodies } from './swimCollision';
 import { BeachTrails } from './beachTrails';
@@ -1508,6 +1510,8 @@ interface Decor {
 }
 
 // 別人（S32）：state 是收到的、shown 是畫出來的（每格往 state 靠近）；rigName 是要的角色（載入中 rig 還是 null）
+const COOKING_ARM_AXIS = new THREE.Vector3(1, 0, 0);
+
 interface Peer {
   state: PeerState;
   shown: { x: number; z: number; heading: number };
@@ -1907,6 +1911,99 @@ export class CityScene {
   private hallObj: THREE.Object3D | null = null; // 市政大樓（S130：俯瞰點它開市政功能選單）
   private home: Home | null = null; // 市區住家（S160）
   private homeView: HomeView | null = null;
+  readonly homeCooking = new HomeCooking();
+  private cookingAudio = new KitchenAudio();
+  private cookingAudioMessage = '';
+  cookingRemote: ((code: string, dt: number) => void) | null = null;
+  cookingRoom = false;
+  cookingPeerCarry = new Map<number, string>();
+  cookingPeerAction = new Map<number, 'chop' | 'wash' | 'assemble'>();
+  private cookingArmMotion = new THREE.Quaternion();
+
+  private poseCookingArm(avatar: THREE.Object3D, action?: 'chop' | 'wash' | 'assemble') {
+    if (!action) return;
+    const arm = avatar.getObjectByName('arm-right');
+    if (!arm) return;
+    const now = performance.now() / 1000;
+    const swing = Math.sin(now * (action === 'chop' ? 19 : 11));
+    this.cookingArmMotion.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, action === 'wash' ? 0.22 * swing : 0);
+    arm.quaternion.setFromAxisAngle(COOKING_ARM_AXIS, -0.72 - swing * 0.26).multiply(this.cookingArmMotion);
+  }
+  cookingLocalPosition() {
+    return this.homeCookingPosition();
+  }
+
+  private homeCookingPosition() {
+    if (!this.home || this.mode !== 'walk' || this.paused || this.covered || this.pixelOn ||
+        this.driving || this.inVehicle || this.flight || this.dead !== null || !this.inHome() ||
+        Math.abs(this.feet()) > 0.18) return null;
+    const p = { x: this.eye.x - this.home.center.x, z: this.eye.z - this.home.center.z };
+    return p.x > 0.65 && p.z < 0.45 ? p : null;
+  }
+
+  private homeCookingKey(e: KeyboardEvent) {
+    const p = this.homeCookingPosition();
+    if (!p) return false;
+    const cooking = this.homeCooking;
+    const g = cooking.game;
+    const station = cooking.station(p)?.id;
+    const ground = cooking.ground;
+    if (this.cookingRoom && cooking.active && cooking.atStart(p) && e.code === 'KeyE') return true;
+    if (this.cookingRemote && cooking.active && /^(Key[EFQ]|Digit[123])$/.test(e.code) &&
+        (e.code !== 'KeyE' || station || ground) && (e.code !== 'KeyQ' || g.hand || station === 'stove') &&
+        (e.code !== 'KeyF' || g.hand)) {
+      if (!e.repeat) this.cookingRemote(e.code, 0);
+      return true;
+    }
+    if (!this.cookingRoom && cooking.atStart(p) && (e.code === 'KeyE' || (e.code === 'KeyR' && !cooking.active))) {
+      if (!e.repeat) {
+        if (cooking.active) g.endRound();
+        else {
+          g.startRound(e.code === 'KeyR' ? 'challenge' : 'casual');
+          cooking.ground = null;
+          cooking.toss = null;
+        }
+        cooking.active = !cooking.active;
+      }
+      return true;
+    }
+    if (!cooking.active) return false;
+    if (e.code === 'KeyE' && station) {
+      if (!e.repeat) cooking.use(station);
+    } else if (e.code === 'Space' && (station === 'prep' || station === 'plate' || station === 'sink')) {
+      this.keys.add(e.code);
+    } else if (e.code === 'KeyR' && (station === 'supply' || station === 'staging')) {
+      if (!e.repeat) {
+        if (station === 'supply') cooking.nextIngredient();
+        else cooking.stagingSlot = 1 - cooking.stagingSlot;
+      }
+    } else if (e.code === 'KeyQ' && (g.hand || (station === 'stove' && g.pan?.stage === 'burnt'))) {
+      if (!e.repeat) {
+        if (g.hand) g.discard();
+        else g.clearBurnt();
+      }
+    } else if (e.code === 'KeyF' && g.hand) {
+      if (!e.repeat) {
+        const item = g.hand;
+        const target = cooking.station(p);
+        const to = target && (station === 'plate' || station === 'stove' || station === 'staging')
+          ? { x: target.x, z: target.z + (station === 'stove' ? -0.35 : 0.36) }
+          : { x: p.x, z: Math.max(-2.08, p.z - 0.18) };
+        const result = station === 'plate' ? g.throwPlate() : station === 'stove' ? g.throwPan() :
+          station === 'staging' ? g.throwStaging() : g.throwGround();
+        if (result.ok) {
+          if (g.groundItem && station !== 'plate' && station !== 'stove' && station !== 'staging') cooking.ground = to;
+          cooking.toss = { item, from: p, to, at: Date.now() };
+        }
+      }
+    } else if (e.code === 'KeyE' && ground && Math.hypot(p.x - ground.x, p.z - ground.z) < 0.26) {
+      if (!e.repeat && g.retrieveGround().ok) cooking.ground = null;
+    } else if (/^Digit[123]$/.test(e.code)) {
+      if (!e.repeat) g.choose(g.activeOrders[Number(e.code.slice(-1)) - 1]!);
+    } else return false;
+    return true;
+  }
+
   private homeDisco: DiscoMode = 'off'; // 客廳舞廳燈（2026-11-23 使用者）；開關同步、燈光各自算
   private homeDiscoAt = 0; // 切換的電腦時間，同步時取比較新的
   private homeBeat: (() => BeatLevel) | null = null;
@@ -3109,6 +3206,8 @@ export class CityScene {
         p.rig.mixer.update(this.animDt(p.rig, p.rig.root.position, dt));
         if (p.state.mode === 'walk' && p.state.pose !== 'die' && this.floatingAt(p.shown, ground + p.lift)) applySwimPose(p.rig.root, Math.hypot(p.motion.x, p.motion.z) > 0.05, (p.state.swim?.drowning ?? 0) > 0, Date.now()/1000);
         poseRite(p.rig.root, p.state.rite, Date.now() / 1000);
+        this.poseCookingArm(p.rig.root, this.cookingPeerAction.get(id));
+        this.homeView?.setCookingCarry(p.rig.root, this.cookingPeerCarry.get(id) ?? null);
         if (p.state.rite?.kind === 'pew') this.alignHomeSeat(p.rig.root, p.shown);
         // 泡湯（S122）：畫在池底只露頭肩；位置本來就照池底高度，rest 確保對方送的層不對時也不會浮在水面上
         if (p.state.rest === 'soak') p.rig.root.position.y = Math.min(p.rig.root.position.y, SPRING.floor + Math.max(0, p.lift));
@@ -10214,8 +10313,38 @@ export class CityScene {
       this.homeCookRemaining = 0;
       this.updateHomeUse({ food: 'burnt' });
     }
+    const cookingPosition = this.homeCookingPosition();
+    const cooking = this.homeCooking;
+    if (cooking.active) {
+      if (!this.cookingRemote) {
+        cooking.game.tick(dt);
+        if (cooking.game.phase === 'finished') cooking.active = false;
+      }
+      const station = cookingPosition && cooking.station(cookingPosition);
+      if (station && this.keys.has('Space')) {
+        if (this.cookingRemote) this.cookingRemote('Space', dt);
+        else cooking.hold(station.id, dt);
+      }
+    }
+    const game = cooking.game;
+    const audible = !!cookingPosition && cooking.active && game.phase === 'playing';
+    this.cookingAudio.setCookingActive(audible && !!game.pan && game.pan.stage !== 'burnt');
+    this.cookingAudio.setWashingActive(audible && game.washing && this.keys.has('Space') && cooking.station(cookingPosition!)?.id === 'sink');
+    if (audible && game.lastMessage !== this.cookingAudioMessage) {
+      this.cookingAudioMessage = game.lastMessage;
+      if (game.lastMessage.includes('出餐成功')) this.cookingAudio.play('order-complete');
+      else if (game.lastMessage.includes('燒焦')) this.cookingAudio.play('burnt');
+      else if (game.lastMessage.includes('洗乾淨了')) this.cookingAudio.play('wash-complete');
+      else if (game.lastMessage.startsWith('已拿到')) this.cookingAudio.play('pickup');
+    }
+    this.homeView?.updateCooking(cookingPosition, cooking, now / 1000);
     this.homeView?.setPoolDoor(this.homePoolDoorOpen);
-    this.homeView?.setHomeUse(this.homeUseState);
+    this.homeView?.setHomeUse(cooking.active ? {
+      ...this.homeUseState,
+      kitchenTap: this.homeUseState.kitchenTap || game.washing,
+      stove: !!game.pan && game.pan.stage !== 'burnt',
+      food: null
+    } : this.homeUseState);
     this.homeView?.updateTime(now / 1000);
     const c = this.suburbs?.costco;
     const st = this.costcoState;
@@ -10673,6 +10802,8 @@ export class CityScene {
   }
 
   private costcoOrHomeHint(): CarHint {
+    const p = this.homeCookingPosition();
+    if (p && (this.homeCooking.active || this.homeCooking.atStart(p))) return 'home-use';
     if (this.driving || this.inVehicle || this.flight || this.tower || this.dead !== null) return null;
     const feet = this.feet();
     if (nearHomeDoor(this.home, this.eye, feet)) return 'home-door';
@@ -10696,6 +10827,9 @@ export class CityScene {
 
   /** 取得好市多／電玩小屋目前的動態互動提示文字（S160）。 */
   costcoPromptLabel(): string | null {
+    const cookingPosition = this.homeCookingPosition();
+    const cookingLabel = cookingPosition && this.homeCooking.label(cookingPosition);
+    if (cookingLabel) return cookingLabel;
     const feet = this.feet();
     const homeSide = nearHomeDoor(this.home, this.eye, feet);
     if (homeSide) return homeSide === 'out' ? '住家門口 · 按 E 進門' : '住家門口 · 按 E 出門';
@@ -13032,7 +13166,18 @@ export class CityScene {
     if (this.floatingAt(this.eye, this.feet())) applySwimPose(a.root, !!move, this.swimState.drowning > 0, Date.now()/1000);
     setSwimRing(a.root, this.swimmingAt(this.eye, this.feet()) && this.dead === null, this.swimState.ring, this.swimState.breakAge);
     poseRite(a.root, this.rite, Date.now() / 1000, this.riteTap, !!this.campusHere()?.c?.tool);
-    setHomeDrink(a.root, this.homeUseState.drink);
+    const cooking = this.homeCooking.game;
+    if (this.homeCooking.active && this.keys.has('Space')) {
+      const position = this.homeCookingPosition();
+      const station = position && this.homeCooking.station(position)?.id;
+      this.poseCookingArm(a.root, station === 'prep' && cooking.prep ? 'chop' :
+        station === 'sink' && cooking.washing ? 'wash' : station === 'plate' && cooking.ingredientsReady ? 'assemble' : undefined);
+    }
+    const cookingModel = !this.homeCooking.active ? null : cooking.hand
+      ? `${cooking.hand.kind}_${cooking.hand.stage === 'burnt' ? 'cooked' : cooking.hand.stage}`
+      : cooking.plateHeld ? cooking.order.finalModel : cooking.dirtyPlateHeld ? 'plate-dinner' : null;
+    this.homeView?.setCookingCarry(a.root, cookingModel);
+    setHomeDrink(a.root, cookingModel ? null : this.homeUseState.drink);
     if (this.rite?.kind === 'pew') this.alignHomeSeat(a.root, this.eye);
     if (this.rite?.kind === 'sit' && this.homeBathSeat) this.alignHomeBathSeat(a.root);
     if (this.rite?.kind === 'bed' && this.home && Math.hypot(this.eye.x - this.home.bedSpot.x, this.eye.z - this.home.bedSpot.z) < 0.4) {
@@ -13489,6 +13634,11 @@ export class CityScene {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (this.mode === 'choose' && e.code === 'Escape') this.cancelChoose();
     if (this.mode !== 'walk' || this.paused) return;
+    if (this.homeCookingKey(e)) {
+      e.preventDefault();
+      if (!e.repeat && e.code === 'KeyF') this.cookingAudio.play('throw');
+      return;
+    }
     updateShiftKeys(this.keys, e, true);
     if (this.seaCombat?.active && e.code === 'Space') { e.preventDefault(); if (!e.repeat) this.fireCannon(); return; }
     // 同步點的繞圈鏡頭（S36）：按任何鍵跳過（Q 照樣回俯瞰）
@@ -14855,6 +15005,7 @@ export class CityScene {
   }
 
   dispose() {
+    this.cookingAudio.dispose();
     this.rushView?.dispose();
     this.tvLayer?.domElement.remove();
     this.dropPoliceJets();

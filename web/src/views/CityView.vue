@@ -54,6 +54,8 @@ import { disposeSound, isSoundMuted, playBikeBell, playSeaCombat, playSeaMonster
 import type { SiteKind } from '@/city/suburbs';
 import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, type CityMode, type DeathCause, type LapTimer, type RushHud, type TowerHint } from '@/city/CityScene';
 import CityRace from '@/city/CityRace.vue';
+import CityKitchenApp from '@/city/CityKitchenApp.vue';
+import { useHomeCookingRoom } from '@/city/useHomeCookingRoom';
 import CityRaceApp from '@/city/CityRaceApp.vue';
 import CityGarageApp from '@/city/CityGarageApp.vue';
 import CityTvApp from '@/city/CityTvApp.vue';
@@ -163,6 +165,7 @@ watch([issuesReady, kits], () => {
 });
 const host = ref<HTMLDivElement | null>(null);
 const scene = shallowRef<CityScene | null>(null);
+const kitchen = useHomeCookingRoom(scene, text => message.info(text), conn => online.get(conn)?.user, () => online.keys());
 // 多人競賽（S88-4）：手機的「賽車」App 發起、邀請、倒數、名次；狀態與同步在 city/useCityRace
 const trackKinds = ref<TrackKind[]>([]);
 const race = useCityRace({ scene, me: () => connectionId(), tracks: () => trackKinds.value.length, notify: (t) => message.info(t) });
@@ -956,6 +959,7 @@ interface OnlinePeer {
 const online = new Map<number, OnlinePeer>();
 // 有人進出、換模式才加一，名單才重算（seen 每則都會變，放進響應式的話每秒重排幾十次）
 const onlineVersion = ref(0);
+const kitchenPeers = computed(() => { void onlineVersion.value; return [...online.keys()]; });
 const MODE_LABELS: Partial<Record<PeerMode, string>> = { orbit: '俯瞰', walk: '走路', drive: '開車', heli: '直升機', ride: '搭直升機', carride: '搭車', plane: '開飛機', planeride: '搭飛機' };
 const roster = computed(() => {
   void onlineVersion.value;
@@ -963,6 +967,7 @@ const roster = computed(() => {
   return [...online].map(([id, p]) => ({ id, name: people.nameOf(p.user), mode: MODE_LABELS[p.mode], canFollow: p.mode !== 'orbit' })).sort((a, b) => a.name.localeCompare(b.name));
 });
 function dropPeer(id: number) {
+  kitchen.drop(id);
   race.drop(id);
   setLockedBy(id, 0);
   if (online.delete(id)) onlineVersion.value++;
@@ -983,10 +988,12 @@ const EVENTS_PER_SECOND = 5; // 主機每秒最多處理每個人幾個車流事
 // 遊玩模式關閉（S52）：不收也不送城市同步，即時同步只剩單的變更通知
 const offCity = !PLAY ? () => {} : onCity((e) => {
   if (e.type === 'reset') {
+    kitchen.leave(false);
     for (const id of online.keys()) dropPeer(id);
     return;
   }
   if (e.type === 'left') return dropPeer(e.from);
+  if (kitchen.receive(e.from, e.data)) return;
   // 公會的位置（S130，{guild}）是另外一則，由 guild/presence.ts 自己收
   if (e.data && typeof e.data === 'object' && 'guild' in e.data) return;
   // 聊天是另外一則，不是狀態（交給 parsePeer 會被當成壞資料把人移掉）
@@ -1503,6 +1510,9 @@ onBeforeUnmount(offChange);
           <template #gossip><CityGossipReader @count="scene?.setGossipCount($event)" @read="markGossipRead" /></template>
           <template v-if="PLAY" #garage><city-garage-app :selected="myVehicle" @pick="pickVehicle" /></template>
           <template v-if="PLAY" #tv><city-tv-app :in-home="tvInHome" :state="homeTv" :beat-on="beatOn" @beat="toggleBeat" @play="tvPlayId" @pause="tvPauseNow" @resume="tvResumeNow" @stop="tvStopNow" /></template>
+          <template v-if="PLAY" #kitchen>
+            <city-kitchen-app :kitchen="kitchen" :me="connectionId()" :peers="kitchenPeers" :name-of="nameOfConn" />
+          </template>
           <template v-if="PLAY" #race>
             <city-race-app :race="race" :kinds="trackKinds" :online="connectionId() !== null" />
           </template>
