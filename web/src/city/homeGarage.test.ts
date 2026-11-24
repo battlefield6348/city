@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { homeAt, homeLevelBoxes, HOME_STORY } from './costco';
+import { homeAt, homeLevelBoxes, HOME_STORY, HOME_EAST } from './costco';
 import { garageGateBoxes, nearGarageGate, stepGarage } from './homeGarage';
 import { PLAYER_RADIUS, type Box } from './walk';
 
@@ -47,12 +47,12 @@ describe('S172 二樓通行', () => {
       const key = `${ix},${iz}`;
       if (reached.has(key)) continue;
       const x = ix / 100, z = iz / 100;
-      if (x < -2.8 || x > 2.95 || z < -2.2 || z > -0.4) continue;
+      if (x < -2.8 || x > 2.95 + HOME_EAST || z < -2.2 || z > -0.4) continue;
       if (boxes.some(b => covers(b, home.center.x + x, home.center.z + z))) continue;
       reached.add(key);
       for (const [dx, dz] of [[5, 0], [-5, 0], [0, 5], [0, -5]]) queue.push([ix + dx!, iz + dz!]);
     }
-    for (const [x, z] of [[-1.5, -1.4], [1.05, -1.25], [0.1, -1.45], [2.35, -1.45]]) {
+    for (const [x, z] of [[-1.5, -1.4], [1.05, -1.25], [0.1, -1.45], [2.35 + HOME_EAST, -1.45]]) {
       expect(reached.has(`${Math.round(x! * 100)},${Math.round(z! * 100)}`), `房間落點 ${x},${z} 可達`).toBe(true);
     }
   });

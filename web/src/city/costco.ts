@@ -1,4 +1,4 @@
-import { KITCHEN_ISLAND } from './homeKitchenLayout';
+import { KITCHEN_BOXES, KITCHEN_FRIDGE, KITCHEN_SINK, KITCHEN_STOVE_SPOT, KITCHEN_TOASTER } from './homeKitchenLayout';
 // 好市多（Costco）超大型旗艦賣場與市區邊陲我的住家（電玩小屋）（S160，純函式，不碰 Three.js）：
 // 1. 好市多位於郊區外環道路旁（媽祖廟那一側的對稱空地），擴大為 52×36 超大型挑高倉儲賣場（原本兩倍大以上），內含 6 大縱向走道、30 座工業重型層架與服飾中島桌、8 座促銷副棧板、後牆 36 公尺寬生鮮冷藏與烤雞長廊、左前方熟食部（含店員 NPC 與跟人物同高的 0.48 飲料機）、右前方 5 道收銀台（每道皆有站櫃檯的收銀員 NPC，櫃檯高度 0.22 符合人物腰高）、中央 ps5主機 與《GTA 6》限量棧板，以及 10 位逛街／排隊結帳的顧客 NPC。
 // 2. 絕大多數顧客 NPC 會逛貨架並乖乖到 1~5 號收銀台排隊結帳後才離開，僅極少數偶爾會不結帳偷跑（零元購）。
@@ -978,6 +978,10 @@ export function checkZeroDollarExit(
 // 先縮成 12.6 × 10.4 公尺、一層 2.7 公尺，使用者再說樓板太低、二樓太小，改成約 16.5 × 13.5 公尺的豪宅、一層 3.3 公尺
 export const HOME_W = 6.4;
 export const HOME_D = 4.8;
+/** S186：房子往東加寬（中心與西半部不動，東牆往東推），一樓廚房放得下 Kitchen v2.18。 */
+export const HOME_EAST = 0.8;
+/** S186：一樓北牆廚房窗（本地 x 範圍、窗台與窗頂高），水槽放在窗前。 */
+export const HOME_KITCHEN_WINDOW = { x0: 1.7, x1: 3.1, y0: 0.3, y1: 0.74 };
 /** 一層樓的地板到上一層地板（約 3.3 公尺）。人高約 0.47。 */
 export const HOME_STORY = 0.88;
 export const HOME_CHAIR_SEAT_Y = 0.134; // Kenney Desk Chair 高 0.33 時實際坐墊上緣（原模型 y=0.2474／高0.6076）
@@ -1003,7 +1007,7 @@ export function homeAt(districts: District[]): Home | null {
   const hd = HOME_D / 2;
   const t = HOME_WALL / 2;
   const x0 = center.x - hw;
-  const x1 = center.x + hw;
+  const x1 = center.x + hw + HOME_EAST;
   const z0 = center.z - hd; // 北牆（正門朝 -z 面向外圍道路，留 HOME_DOOR_W 開口）
   const z1 = center.z + hd; // 南牆（背牆，掛 85 吋大電視與 ps5主機）
 
@@ -1028,12 +1032,10 @@ export function homeAt(districts: District[]): Home | null {
   const sofaX = 0.65;
   const sofaZ = 0.5;
   const C = (lx0: number, lx1: number, lz0: number, lz1: number): Box => ({ minX: center.x + lx0, maxX: center.x + lx1, minZ: center.z + lz0, maxZ: center.z + lz1 });
-  const ix = hw - t;
+  const ix = hw + HOME_EAST - t;
   const iz = hd - t;
   const props: Box[] = [
-    C(0.45, ix, -iz, -iz + 0.17), // 北牆流理台、爐台、冰箱
-    C(ix - 0.17, ix, -iz + 0.17, -0.75), // 東牆流理台
-    C(KITCHEN_ISLAND.minX, KITCHEN_ISLAND.maxX, KITCHEN_ISLAND.minZ, KITCHEN_ISLAND.maxZ), // 中島（含大理石檯面與瀑布邊；2026-11-20 往東挪，讓出進門動線）
+    ...KITCHEN_BOXES.map(b => C(b.minX, b.maxX, b.minZ, b.maxZ)), // S186 v2.18 原版廚房：後牆櫃、冰箱、左側爐區、中島、高腳椅
     C(1.89, 2.61, -0.04, 0.24), // 餐桌（中島南邊）
     C(sofaX - 0.3, sofaX + 0.3, iz - 0.17, iz), // 電視矮櫃
     C(sofaX - 0.42, sofaX + 0.42, sofaZ - 0.35, sofaZ - 0.27), // 沙發椅背（坐墊不擋；模型椅背在中心往後 0.35）
@@ -1072,8 +1074,8 @@ export function homeAt(districts: District[]): Home | null {
     { box: C(-0.5, 0.5, -0.73, -0.67), level: HOME_STORY }, // 更衣室從主臥進，不向走廊開門
     { box: C(0.5, 0.8, -0.73, -0.67), level: HOME_STORY },
     { box: C(1.25, ix, -0.73, -0.67), level: HOME_STORY },
-    { box: C(1.97, 2.03, -iz, -1.65), level: HOME_STORY },
-    { box: C(1.97, 2.03, -1.2, -0.7), level: HOME_STORY }
+    { box: C(1.97 + HOME_EAST, 2.03 + HOME_EAST, -iz, -1.65), level: HOME_STORY }, // 主浴西牆（S186 跟東牆一起往東，主臥變寬）
+    { box: C(1.97 + HOME_EAST, 2.03 + HOME_EAST, -1.2, -0.7), level: HOME_STORY }
   ];
   const renovationBarriers: Box[] = []; // S172 二樓開放
   const gameSimulator = C(-2.35, -1.75, -0.62, -0.38); // 兩台街機靠南牆、面向房間（2026-11-20 西牆改成遊戲片牆與車庫門）
@@ -1087,8 +1089,8 @@ export function homeAt(districts: District[]): Home | null {
     gameSimulator);
   upper.push(...partitions.filter(p => p.level > 0).map(p => p.box), ...renovationBarriers,
     C(-3.11, -2.78, 1.3, 1.95), // 二樓樓梯口旁起居角的沙發（靠西牆）
-    C(2.45, 2.47, -2.30, -2.14), // 淋浴玻璃短隔屏；南側保留足夠寬的入口
-    C(2.15, 2.85, -1.0, -0.76)); // 雙洗手台
+    C(2.45 + HOME_EAST, 2.47 + HOME_EAST, -2.30, -2.14), // 淋浴玻璃短隔屏；南側保留足夠寬的入口
+    C(2.15 + HOME_EAST, 2.85 + HOME_EAST, -1.0, -0.76)); // 雙洗手台
   // 車庫往南挪到讓模型自己的側門（模型 z 約 −0.7，縮放後在中心北邊 0.21）對準樓梯底下的車庫門（2026-11-20 使用者指定門開在樓梯下）
   // 車庫貼著西牆（沒有縫，2026-11-20 使用者：車庫像房子的一部分），模型側門（模型 z −2.375 × 縮放 0.3055 ≈ 中心北邊 0.725）對準車庫門
   // 車庫是主屋西翼（2026-11-20 使用者選外觀自蓋）：正面與主屋齊平、車庫門朝北跟大門並排，從樓梯下的門進屋
@@ -1134,7 +1136,7 @@ export function homeAt(districts: District[]): Home | null {
 export const HOME_DECK_Y = 0.26;
 export const HOME_POOL_FLOOR = 0.02;
 export const HOME_WATER_Y = 0.22;
-const DECK = { x0: -HOME_W / 2, x1: HOME_W / 2, z0: HOME_D / 2 + 0.14, z1: HOME_D / 2 + 1.39 };
+const DECK = { x0: -HOME_W / 2, x1: HOME_W / 2 + HOME_EAST, z0: HOME_D / 2 + 0.14, z1: HOME_D / 2 + 1.39 };
 export const HOME_POOL = { x0: -2.2, x1: 0.4, z0: HOME_D / 2 + 0.31, z1: HOME_D / 2 + 1.01 };
 /** 後院躺椅（本地座標）：頭朝房子、面向南；躺椅本身不擋人（躺得上去），只擋車。 */
 export const HOME_LOUNGERS = [1.0, 1.6, 2.2].map((x) => ({ x, z: HOME_D / 2 + 0.66 }));
@@ -1212,16 +1214,16 @@ export function nearHomeUse(home: Home | null, p: Point, feetY = 0): HomeUseId |
   const x = p.x - home.center.x;
   const z = p.z - home.center.z;
   const fixtures: [HomeUseId, number, number, number, number][] = [
-    ['kitchen-tap', 1.32, -2.18, 0, 0.38],
-    ['stove', 1.08, -2.18, 0, 0.38],
-    ['toaster', 2.04, -2.18, 0, 0.38],
-    ['fridge', 2.72, -1.98, 0, 0.42], // 站在冰箱西側操作，門片朝另一側開
-    ['bath-tap', 2.65, -0.88, HOME_STORY, 0.38],
-    ['tub', 2.85, -2.0, HOME_STORY, 0.48],
-    ['toilet', 2.94, -1.43, HOME_STORY, 0.38],
-    ['shower', 2.26, -2.12, HOME_STORY, 0.38],
+    ['kitchen-tap', KITCHEN_SINK.x, KITCHEN_SINK.z + 0.27, 0, 0.3], // S186 站在原版水槽前
+    ['stove', KITCHEN_STOVE_SPOT.x, KITCHEN_STOVE_SPOT.z, 0, 0.3], // 站在東牆爐區西側
+    ['toaster', KITCHEN_TOASTER.x, KITCHEN_TOASTER.z + 0.27, 0, 0.3],
+    ['fridge', KITCHEN_FRIDGE.x - 0.12, KITCHEN_FRIDGE.z + 0.36, 0, 0.3], // 站在冰箱西南側，門以東側為軸往室內推
+    ['bath-tap', 2.65 + HOME_EAST, -0.88, HOME_STORY, 0.38],
+    ['tub', 2.85 + HOME_EAST, -2.0, HOME_STORY, 0.48],
+    ['toilet', 2.94 + HOME_EAST, -1.43, HOME_STORY, 0.38],
+    ['shower', 2.26 + HOME_EAST, -2.12, HOME_STORY, 0.38],
     ['pool-door', -0.8, 2.2, 0, 0.52],
-    ['disco', 2.85, 1.95, 0, 0.4] // 客廳東牆舞廳燈開關（costcoModel 畫在牆上）
+    ['disco', 2.85 + HOME_EAST, 1.95, 0, 0.4] // 客廳東牆舞廳燈開關（costcoModel 畫在牆上）
   ];
   return fixtures.find(([, fx, fz, fy, radius]) => Math.abs(feetY - fy) < 0.48 && Math.hypot(x - fx, z - fz) <= radius)?.[0] ?? null;
 }

@@ -577,3 +577,10 @@
 
 - `homeCookingRules.ts` 來自廚房 Sandbox v2.18 的料理規則。 `homeCooking.ts` 把取材、砧板、煎鍋、暫放、裝盤、出餐、回收與水槽對到住家的站位。 `CityScene` 接城市鍵盤輸入與單人回合，`costcoModel.ts` 畫地面光圈與食材。
 - 中島西側按 E 開悠閒回合，按 R 開四分鐘挑戰。城市手機可建合作房間、邀請和準備，城市 Go API 以登入帳號同步共用料理進度。工作檯會顯示食材和成品模型。指南影響：無需更新，本次只影響城市住家。
+
+## S186 住家往東加寬、北牆廚房窗（設計見 `docs/designs/2026-11-24-home-kitchen-v218.md`）
+
+- `costco.ts` 的 `HOME_EAST` 0.8：房子中心與西半部不動，東牆往東推（`homeAt` 的 `x1`、`ix`，後院 `DECK.x1`）；`costcoModel.ts` 住家建構裡 `R = W / 2 + E` 是東牆中線、整片寬的方塊寬 `W + E`、中心 `E / 2`。二樓主浴整間跟東牆走（隔間、碰撞、互動點 `nearHomeUse`、家具清單都 `+ HOME_EAST`；幾何段落用 `bathFrom` 之後新增、x > 1.9 的物件整批平移），主臥變寬；舞廳燈開關跟東牆走
+- `HOME_KITCHEN_WINDOW`：一樓北牆廚房窗（本地 x 1.7～3.1、窗台 0.3～0.74），`boxShell` 牆拆四塊、外觀有玻璃與窗框；水槽之後放窗前
+- 原版廚房常駐（S186）：`homeKitchenLayout.ts` 的 `KS` 0.267、`kx`／`kz` 把 v2.18 原版座標換成住家本地座標（原版後牆內面對齊北牆內面、冰箱右緣貼東牆），中島、砧板、暫放兩格（`STAGING_SLOT_DX`）、盤位、煎鍋、爐圈、水槽、回收、吐司機、冰箱位置與擋人方框 `KITCHEN_BOXES` 都由它算；`homeKitchenStage.ts` 的 `buildKitchenStage()` 照搬 `buildStage()` 的程序幾何（原版數字、整組縮 KS），家具一直顯示，`slotRings`／`slotHits`／`plateGhosts` 留給 P2 點格與高亮；不搬地板牆窗、餐桌椅（出餐沿用長餐桌）、冰箱（costcoModel 另做可開門的原版造型）、爐圈與刀鍋（料理動畫）。舊 Kenney 廚具、S181 簡化中島、舊大理石中島拿掉，吊燈移到新中島上方；`homeCooking.ts` 站位與 Go `room.go` 的 `cityStations` 同一組數字（改一邊要改另一邊）
+- 爐區在東牆（S186 使用者要求）：`homeKitchenStage.ts` 的 `stove` 群組轉 180 度、平移 `STOVE_DX`／`STOVE_DZ`，`homeKitchenLayout.ts` 的 `sx`／`sz` 換算煎鍋、爐圈、站位 `KITCHEN_STOVE_SPOT`、擋人方框。八個實體食材籃 `KITCHEN_BINS`（站位 `front`、`FOOD_BIN_REACH`）：`HomeCooking.station()` 站在哪一籃前就回 `supply` 並設好那一種（取消 R 輪選），Go `cityFoodBins` 同一組數字；籃子與架子一直顯示，籃裡食材、名牌（`binLabels`）與所有料理光圈只給料理中的人

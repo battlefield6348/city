@@ -507,11 +507,16 @@ func at(p *KitchenPlayer, station string) bool {
 	return sqDistance(p, x, z) <= dist
 }
 
-// Positions use the same local units as the city home's north-side interaction rings.
+// Positions use the same local units as the city home's interaction rings (S186: web/src/city/homeCooking.ts COOKING_STATIONS, v2.18 anchors via kx/kz).
 var cityStations = map[string][2]float64{
-	"supply": {2.68, -1.73}, "prep": {1.52, -1.24}, "pan": {1.08, -1.83},
-	"staging": {1.16, -1.24}, "plate": {2.08, -1.24}, "table": {1.67, .1},
-	"return": {1.75, -1.83}, "sink": {1.36, -1.83},
+	"supply": {3.286, -1.854}, "prep": {2.314, -0.919}, "pan": {3.461, -1.144},
+	"staging": {2.026, -0.919}, "plate": {2.555, -0.919}, "table": {1.67, .1},
+	"return": {2.472, -1.854}, "sink": {2.248, -1.854},
+}
+
+// cityFoodBins: the city home's eight ingredient bins (front standing points), same as web/src/city/homeKitchenLayout.ts KITCHEN_BINS.
+var cityFoodBins = map[string][2]float64{
+	"tomato": {2.728, -1.742}, "lettuce": {2.910, -1.742}, "mushroom": {3.091, -1.742}, "onion": {3.273, -1.742}, "egg": {3.454, -1.742}, "patty": {3.636, -1.742}, "bun": {1.714, -1.742}, "cheese": {1.898, -1.742},
 }
 
 func (r *KitchenRoom) at(p *KitchenPlayer, station string) bool {
@@ -738,7 +743,10 @@ func (r *KitchenRoom) Apply(id, req, action, kind, target string, x, z, yaw floa
 		if !ok {
 			return "", errors.New("找不到食材")
 		}
-		if (r.cityLayout && !r.at(p, "supply")) || (!r.cityLayout && sqDistance(p, location[0], location[1]) > 1.06) {
+		if r.cityLayout {
+			location = cityFoodBins[kind]
+		}
+		if (r.cityLayout && sqDistance(p, location[0], location[1]) > .09) || (!r.cityLayout && sqDistance(p, location[0], location[1]) > 1.06) {
 			return "", errors.New("請走近這一籃食材")
 		}
 		p.Hand = &Item{kind, "raw"}

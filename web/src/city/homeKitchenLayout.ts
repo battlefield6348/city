@@ -1,5 +1,66 @@
-// 住家本地座標。中島沿 X 延長，北邊保留從爐台到料理檯面的走道。
-export const KITCHEN_ISLAND = { minX: 0.91, maxX: 2.52, minZ: -1.02, maxZ: -0.66 };
-export const ISLAND_PREP_X = 1.52;
-export const ISLAND_STAGING_X = 1.16;
-export const ISLAND_PLATES_X = [1.84, 2.08, 2.32] as const;
+// 住家本地座標（房子中心為原點）。S186：廚房照搬 Kitchen v2.18（原版 1 單位 ≈ 1 公尺），
+// 用 KS 縮到城市比例（檯面 0.9 公尺 → 0.24），原版後牆內面對齊北牆內面、冰箱右緣貼東牆（HOME_EAST 加寬後）。
+export const KS = 0.267;
+export const KITCHEN_OX = 2.528;
+export const KITCHEN_OZ = -1.181;
+/** 原版座標 → 住家本地座標。 */
+export const kx = (x: number) => KITCHEN_OX + KS * x;
+export const kz = (z: number) => KITCHEN_OZ + KS * z;
+
+/**
+ * 爐區（2026-11-24 使用者：整個搬到東面牆邊）：原版左側那組繞 y 轉 180 度再平移 (STOVE_DX, STOVE_DZ)（原版單位），
+ * 檯面背貼東牆內面、北端讓出冰箱門往 +z 打開的空間。sx／sz 把原版爐區座標換成住家本地座標。
+ */
+export const STOVE_DX = -0.084;
+export const STOVE_DZ = -1.14; // 北端停在肉排籃前方站位之南，冰箱門也打得開
+export const sx = (x: number) => kx(-x + STOVE_DX);
+export const sz = (z: number) => kz(-z + STOVE_DZ);
+
+/**
+ * v2.18 八個實體食材籃（ingredientBins.ts）：架子在後牆櫃前 z −3.0，玩家站在籃子正前方取材。
+ * 原版站位 z −2.52，城市角色半徑大，往前到 −2.1 才不會被架子擋住。改這裡要一起改 Go room.go 的 cityFoodBins。
+ */
+export const FOOD_BIN_ORDER = ['tomato', 'lettuce', 'mushroom', 'onion', 'egg', 'patty', 'bun', 'cheese'] as const;
+export const FOOD_BIN_X = [0.75, 1.43, 2.11, 2.79, 3.47, 4.15, -3.05, -2.36] as const;
+export const FOOD_BIN_Z = -3.0;
+export const FOOD_BIN_COLORS = { tomato: '#ab5148', lettuce: '#538c53', mushroom: '#88684c', onion: '#8a6b9c', egg: '#a88239', patty: '#9c5749', bun: '#bc9254', cheese: '#e3b83f' } as const;
+export const KITCHEN_BINS = FOOD_BIN_ORDER.map((kind, i) => ({ kind, x: kx(FOOD_BIN_X[i]!), z: kz(FOOD_BIN_Z), front: { x: kx(FOOD_BIN_X[i]!), z: kz(-2.1) } }));
+/** 籃子前方多近算站在那一籃前（相鄰兩籃中心差 0.18）。 */
+export const FOOD_BIN_REACH = 0.1;
+
+type Box = { minX: number; maxX: number; minZ: number; maxZ: number };
+const kbox = (x0: number, x1: number, z0: number, z1: number): Box => ({ minX: kx(x0), maxX: kx(x1), minZ: kz(z0), maxZ: kz(z1) });
+
+/** 原版延長中島（module(-.08,-.35,4.34,1.33) 加 4.42 × 1.43 檯面）。 */
+export const KITCHEN_ISLAND = kbox(-2.29, 2.13, -1.065, 0.365);
+/** 砧板、暫放板中心與三個餐盤（原版 counter 在 (-.8, -.35)，暫放板再偏 (-1.10, -.12)，餐盤 PLATE_SLOTS）。 */
+export const ISLAND_PREP_X = kx(-0.8);
+export const ISLAND_PREP_Z = kz(-0.35);
+export const ISLAND_STAGING_X = kx(-1.9);
+export const ISLAND_STAGING_Z = kz(-0.47);
+/** 暫放兩格離暫放板中心的距離（原版 ±.19）。 */
+export const STAGING_SLOT_DX = KS * 0.19;
+export const ISLAND_PLATES_X = [kx(0.1), kx(0.95), kx(1.8)] as const;
+export const ISLAND_PLATES_Z = kz(-0.35);
+/** 煎鍋、水槽龍頭、回收托盤、吐司機、冰箱（原版位置換算）。 */
+export const KITCHEN_PAN = { x: sx(-4.53), z: sz(-1.32) };
+export const KITCHEN_HOBS = [-4.95, -4.5].flatMap(x => [-1.77, -1.3].map(z => ({ x: sx(x), z: sz(z) })));
+/** 站在爐區西側操作（原版 panOwner + (.95, 0, .04)）。 */
+export const KITCHEN_STOVE_SPOT = { x: sx(-3.58), z: sz(-1.28) };
+export const KITCHEN_SINK = { x: kx(-0.85), z: kz(-3.55) };
+export const KITCHEN_RETURN = { x: kx(-0.21), z: kz(-3.55) };
+export const KITCHEN_TOASTER = { x: kx(3.6), z: kz(-3.55) };
+export const KITCHEN_FRIDGE = { x: kx(4.58), z: kz(-3.65), w: KS * 1.04, h: KS * 2.12, d: KS * 0.91 };
+/** 高腳椅在中島西端（v2.18 ISLAND_LEFT_STOOLS）。 */
+export const KITCHEN_STOOLS = [{ x: kx(-2.75), z: kz(-0.65) }, { x: kx(-2.75), z: kz(0.14) }] as const;
+
+/** 擋人擋車的方框（本地座標）：後牆整排櫃、冰箱、東牆爐區、中島、高腳椅。 */
+export const KITCHEN_BOXES: Box[] = [
+  kbox(-4.7, 4.13, -4.23, -3.18),
+  kbox(4.06, 5.1, -4.23, -3.13),
+  { minX: sx(-4.2), maxX: sx(-5.26), minZ: sz(0.355), maxZ: sz(-2.85) },
+  kbox(0.7, 4.93, -3.29, -2.71), // 食材架（六籃）
+  kbox(-3.4, -2.0, -3.29, -2.71), // 麵包起司架
+  KITCHEN_ISLAND,
+  ...KITCHEN_STOOLS.map(s => ({ minX: s.x - 0.06, maxX: s.x + 0.06, minZ: s.z - 0.055, maxZ: s.z + 0.055 }))
+];

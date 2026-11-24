@@ -1980,11 +1980,8 @@ export class CityScene {
       if (!e.repeat) cooking.use(station);
     } else if (e.code === 'Space' && (station === 'prep' || station === 'plate' || station === 'sink')) {
       this.keys.add(e.code);
-    } else if (e.code === 'KeyR' && (station === 'supply' || station === 'staging')) {
-      if (!e.repeat) {
-        if (station === 'supply') cooking.nextIngredient();
-        else cooking.stagingSlot = 1 - cooking.stagingSlot;
-      }
+    } else if (e.code === 'KeyR' && station === 'staging') {
+      if (!e.repeat) cooking.stagingSlot = 1 - cooking.stagingSlot;
     } else if (e.code === 'KeyQ' && (g.hand || (station === 'stove' && g.pan?.stage === 'burnt'))) {
       if (!e.repeat) {
         if (g.hand) g.discard();
