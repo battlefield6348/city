@@ -3,7 +3,7 @@
 // 貨櫃與散貨、舷梯的斜板 Kenney Watercraft Kit（`cargo-*`、`ramp`），都是 CC0；軍艦 Poly Pizza「low poly battleship」（CC-BY 3.0，作者見 poly-pizza/License.txt）。
 // 探照燈的光束是特效（半透明錐、疊加混色），不是設施。模型整頁只載一次，每座軍港 clone 幾何、建自己的材質（dropSuburbs 的 dropModel 一起釋放）。
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { gltfLoader } from './gltfLoader';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 import { markScenery } from './pixel/scenerySprites';
@@ -44,7 +44,7 @@ const aaParts = new Map<string, Part[]>(); // 防空砲那幾塊（照節點名�
 const AA_NAMES = new Set<string>([...SHIP_AA.left.flatMap((m) => [m.house, m.barrel, m.tip]), ...SHIP_AA.right, ...SHIP_AA.drop]);
 function loadKit() {
   kit ??= (async () => {
-    const loader = new GLTFLoader();
+    const loader = gltfLoader();
     const out = {} as Record<PortModel, Part[]>;
     await Promise.all(
       (Object.entries(FILES) as [PortModel, string][]).map(async ([name, file]) => {

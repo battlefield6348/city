@@ -11,7 +11,7 @@ import type { Point } from './walk';
 import type { BeatLevel } from './tabBeat';
 import type { DiscoState } from './homeTv';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { gltfLoader } from './gltfLoader';
 
 import {
   COSTCO_DOOR_W,
@@ -999,7 +999,7 @@ let homeFurniture: Promise<Map<string, THREE.Object3D> | null> | null = null;
 /** 每件載一次、轉正（yaw）、照 fit 縮放、置中、底在 0；之後每個住家 clone。失敗回 null（沒有家具，只有房子）。 */
 function loadHomeFurniture(): Promise<Map<string, THREE.Object3D> | null> {
   homeFurniture ??= (async () => {
-    const loader = new GLTFLoader();
+    const loader = gltfLoader();
     const out = new Map<string, THREE.Object3D>();
     await Promise.all(
       Object.entries(HOME_FILES).map(async ([key, f]) => {
@@ -1519,7 +1519,7 @@ export function makeHomeView(home: Home): HomeView {
   const loadCookingFood = () => {
     if (cookingFoodRequested) return;
     cookingFoodRequested = true;
-    const loader = new GLTFLoader();
+    const loader = gltfLoader();
     const models = [
       'egg_cooked', 'egg_raw', 'lettuce_chopped', 'lettuce_raw', 'mushroom_chopped', 'mushroom_cooked',
       'mushroom_raw', 'onion_chopped', 'onion_cooked', 'onion_raw', 'patty_cooked', 'patty_raw',

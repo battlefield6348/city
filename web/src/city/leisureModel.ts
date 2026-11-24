@@ -17,6 +17,7 @@ import { SPRING, GOSSIP_BOARDS, gossipBoardSpot, leisureHeight, mountainRoadDist
 import { mountainGrid, mountainGround, mountainMesh, ROAD_LIFT, SUMMIT_R, SUMMIT_Y } from './mountain';
 import { KR, paintSubRoad } from './subRoadModel';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { gltfLoader } from './gltfLoader';
 
 // Kenney Nature Kit（CC0，web/public/models/nature-kit/）：八卦山的松樹與岩石，整個分頁只載一次，每座山 clone 幾何
 type NatureModel = 'pine' | 'rock';
@@ -25,7 +26,7 @@ const NATURE_FILES: Record<NatureModel, string> = { pine: 'tree_pineDefaultA.glb
 let natureKit: Promise<Record<NatureModel, NaturePart[]> | null> | null = null;
 function loadNature() {
   natureKit ??= (async () => {
-    const loader = new GLTFLoader();
+    const loader = gltfLoader();
     const out = {} as Record<NatureModel, NaturePart[]>;
     for (const [kind, file] of Object.entries(NATURE_FILES) as [NatureModel, string][]) {
       const gltf = await loader.loadAsync(`${import.meta.env.BASE_URL}models/nature-kit/${file}`);

@@ -3,7 +3,8 @@ import { SeaSprites, type SeaSpritePose } from './pixel/seaSprites';
 import { fitSeaModel } from './seaModel';
 // 海軍／海怪場景層。車流主機掌管 NPC；各分頁只送召喚、命中請求並畫同一份快照。
 import * as THREE from 'three';
-import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { gltfLoader } from './gltfLoader';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { Beach } from './beach';
 import { BOATS, boatBounds, keepAfloat, stepBoat } from './boat';
@@ -71,7 +72,7 @@ export class SeaLife {
     this.root.add(this.sprites.root);
     this.shadow.position.y=SEA_Y+0.03;this.root.add(this.shadow,this.bubbles);this.shadow.visible=false;for(let i=0;i<8;i++)this.bubbles.add(new THREE.Mesh(this.bubbleGeo,this.bubbleMat));
     this.hud.dataset.testid='sea-life-hud';this.hud.style.cssText='display:none;position:absolute;top:112px;left:50%;transform:translateX(-50%);z-index:3;pointer-events:none;color:white;background:#102536e8;border:1px solid #77bac5;border-radius:8px;padding:10px 20px;text-align:center;font-size:15px;white-space:pre-line';container.append(this.hud);
-    const loader=new GLTFLoader();
+    const loader=gltfLoader();
     for(const kind of ['kraken','leviathan','tentacle','navy','heli','bat'] as const){
       const file=kind==='heli'?'models/poly-pizza/helicopter.glb':`models/sea-monsters/${kind}.glb`;
       void loader.loadAsync(import.meta.env.BASE_URL+file).then(g=>{if(this.disposed){this.disposeTemplate(g);return;}this.templates.set(kind,g);}).catch(e=>console.error(`海上模型 ${kind} 載入失敗`,e));

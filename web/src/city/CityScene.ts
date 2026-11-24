@@ -129,6 +129,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { gltfLoader } from './gltfLoader';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { BREATH_BOOM, KAIJU_BODY, BREATH_MIN, BREATH_RANGE, BREATH_TICK, stepEnergy, KAIJU_DEATH, KAIJU_HP, KAIJU_REGEN, KAIJU_REGEN_DELAY, kaijuDamage, kaijuDistance, rayKaiju, KAIJU_CAM, KAIJU_HEIGHT, KAIJU_RUN, KAIJU_SECONDS, KAIJU_WALK, KONAMI, KONAMI_REVERSE, kaijuLeft, konami, NPC_KAIJU_FOCUS, NPC_KAIJU_NAME, NPC_KAIJU_REACH, npcKaijuId, npcKaijuOwner, pickPrey } from './kaiju';
 import { fuse, isLocked, LOCK_RANGE, LOCK_SECONDS, MISSILE_BOOST, MISSILE_HIT, MISSILE_RANGE, MISSILE_SPEED, NO_LOCK, pickTarget, packLockWarn, steer, stepLock, type Lock, type LockWarn, type LockWire } from './lockOn';
@@ -2734,10 +2735,12 @@ export class CityScene {
 
   // 載入建築模型與街景裝飾，各自完成後用目前的佈局重建；兩組分開載入，裝飾失敗不會讓建築退回方塊
   private loadKits() {
-    const loader = new GLTFLoader();
+    // 共用外部貼圖（gltfLoader.ts）；建築另外一個 loader：它的色票用完就 close，不能跟街景樹共用同一張
+    const loader = gltfLoader();
     const names = Object.keys(MODELS);
+    const buildingLoader = new GLTFLoader();
     const kinds = Object.keys(DECOR_MODELS) as DecorKind[];
-    this.track(Promise.all(names.map((n) => loadMeshes(loader, `${KIT_URLS[MODELS[n]!.kit]}${n}.glb`)))
+    this.track(Promise.all(names.map((n) => loadMeshes(buildingLoader, `${KIT_URLS[MODELS[n]!.kit]}${n}.glb`)))
       .then((loaded) => {
         const meshes = Object.fromEntries(names.map((n, i) => [n, loaded[i]!]));
         // 每個 kit 拿第一個模型的色票（同一包共用同一張）把點綴色格換成白色（保留明暗），顏色交給 shader 逐棟乘
