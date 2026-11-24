@@ -275,12 +275,12 @@ export function drawBeach(g: THREE.Group, b: Beach, area: Box, night: boolean, t
       uShore: { value: b.shore },
       uPeriod: { value: WAVE_PERIOD },
       uReach: { value: WAVE_REACH },
-      uNormals: { value: waterNormals() },
       uSunDir: { value: new THREE.Vector3(0.35, 0.8, 0.3).normalize() },
       uSunColor: { value: new THREE.Color(1, 0.95, 0.85) },
       uSunOn: { value: 1 }
     }
   ]);
+  uniforms.uNormals = { value: waterNormals() }; // merge 會複製貼圖：每次重建多一張 1024² 留在 GPU 上，共用的那張放在 merge 外面
   const waterMat = new THREE.ShaderMaterial({ uniforms, vertexShader: WATER_VERT, fragmentShader: WATER_FRAG, transparent: true, fog: true, depthWrite: false, side: THREE.DoubleSide });
   // 海：近岸（浪漫上來的地方到外海 90，起伏要細）每 0.5～2 一格，再往外到遠方是粗的一大塊（平的，霧蓋掉）
   const near0 = b.shore - SHORE_WIGGLE - WAVE_REACH - 0.5;

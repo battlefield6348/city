@@ -949,10 +949,32 @@ function dropOfficeObject(scene: THREE.Scene, obj: THREE.Object3D) {
 function dropModel(scene: THREE.Scene, obj: THREE.Object3D) {
   scene.remove(obj);
   obj.traverse((m) => {
+    if (m instanceof THREE.Sprite) return releaseCanvasMaps(m.material);
     if (!(m instanceof THREE.Mesh || m instanceof THREE.Line || m instanceof THREE.Points)) return;
+    if (m instanceof THREE.SkinnedMesh) m.skeleton.dispose();
     m.geometry.dispose();
-    (m.material as THREE.Material).dispose();
+    releaseCanvasMaps(m.material);
   });
+}
+
+// 釋放材質，連同畫在 canvas 上的貼圖（招牌、名牌：每次重建各畫一張，不放的話 GPU 上一直累積）。
+// 模型的貼圖（ImageBitmap）多半是共用的原件，不放；共用的 canvas 貼圖（光暈）放了也沒關係，下次用到 three 會重新上傳
+// 材質晚 STALE_MS 才 dispose：three 在最後一個用某個 shader 程式的材質放掉時就刪掉程式，整城重建時馬上放的話
+// 新城市的材質要全部重新編譯（每次重建約 30 個，即時同步一更新就卡一下）；等新的畫過、接手同一個程式再放
+const STALE_MS = 3000;
+let staleMaterials: { mt: THREE.Material; at: number }[] = [];
+function releaseCanvasMaps(material: THREE.Material | THREE.Material[]) {
+  const at = performance.now();
+  for (const mt of [material].flat()) {
+    for (const v of Object.values(mt)) if (v instanceof THREE.Texture && v.image instanceof HTMLCanvasElement) v.dispose();
+    staleMaterials.push({ mt, at });
+  }
+}
+function flushStaleMaterials(now = Infinity) {
+  if (!staleMaterials.length || now - staleMaterials[0]!.at < STALE_MS) return;
+  const keep = staleMaterials.filter((s) => now - s.at < STALE_MS);
+  for (const s of staleMaterials) if (now - s.at >= STALE_MS) s.mt.dispose();
+  staleMaterials = keep;
 }
 
 // 手上的槍（自己與別人共用）：換了才換模型，沒拿槍回 null
@@ -15426,6 +15448,7 @@ export class CityScene {
     this.releaseTv();
     this.tvLayer?.domElement.remove();
     this.tvLayer = null;
+    flushStaleMaterials();
     this.renderer.dispose();
     this.renderer.domElement.remove();
     el.remove();
@@ -16987,13 +17010,13 @@ export class CityScene {
     this.city.traverse((o) => {
       // InstancedMesh 的 instanceMatrix / instanceColor buffer 要靠它自己的 dispose 才會釋放
       if (o instanceof THREE.InstancedMesh) o.dispose();
+      if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose();
+      if (o instanceof THREE.Sprite) releaseCanvasMaps(o.material);
       if (o instanceof THREE.Mesh) {
         o.geometry.dispose();
-        (Array.isArray(o.material) ? o.material : [o.material]).forEach((mt) => {
-          // 自己畫的貼圖（機場招牌）：material.dispose 不會連貼圖一起放；其他貼圖多半是模型共用的，不能放
-          if (o.userData.disposeMap && 'map' in mt) (mt.map as THREE.Texture | null)?.dispose();
-          mt.dispose();
-        });
+        // 自己畫的貼圖（機場招牌）：material.dispose 不會連貼圖一起放
+        if (o.userData.disposeMap) for (const mt of [o.material].flat()) if ('map' in mt) (mt.map as THREE.Texture | null)?.dispose();
+        releaseCanvasMaps(o.material);
       }
       if (o instanceof CSS2DObject) o.element.remove();
     });
@@ -18306,6 +18329,7 @@ export class CityScene {
       }
       this.renderLabels(this.camera);
     }
+    flushStaleMaterials(now);
     this.emitKaijuHud();
     this.frames++;
     if (now - this.fpsSince >= 1000) {
