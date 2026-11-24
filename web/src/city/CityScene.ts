@@ -391,6 +391,7 @@ const MOTO_CHASE = 0.7; // 騎摩托車時鏡頭距離、高度乘多少（S43�
 const COOK_CAM = { center: { x: 2.2, y: 0.18, z: -1.45 }, follow: 0.5, az: -0.45, el: 1.0, dist: 4.0, azMin: -1.35, azMax: 0.75, elMin: 0.62, elMax: 1.3, distMin: 2.6, distMax: 6.2, fade: 0.6, drag: 0.006 };
 const HOME_BED_TOP = 0.136; // 躺姿身體最低點比根節點高約 0.03：床墊頂 0.169 − 0.03，身體才貼著床墊（2026-11-24 實測）
 const KITCHEN_USES = new Set(['kitchen-tap', 'stove', 'toaster', 'fridge']);
+const FOLLOW_INSIDE = { back: 1.3, up: 0.55 }; // 跟隨的人在住家、夜店裡：鏡頭貼近一點，比較不會被隔間擋住
 const FOLLOW_NEAR = { back: 2.4, up: 1.1 }; // 跟隨走路、開車的人時鏡頭在他身後多遠、多高（S49）
 const FOLLOW_FAR = { back: 5, up: 2 }; // 跟隨開直升機、飛機（含搭直升機）的人
 const FOLLOW_SPEED = 4; // 鏡頭每秒靠過去幾成
@@ -2240,6 +2241,7 @@ export class CityScene {
   private shadowR = 0;
   private shadowDirty = true; // 城市、郊區重建了
   private readonly cullSphere = new THREE.Sphere();
+  private followInside: 'home' | 'club' | null = null; // 跟隨鏡頭上一格在哪個室內（進出時直接跳，不穿牆）
   private readonly carFrustum = new THREE.Frustum();
   private readonly carProj = new THREE.Matrix4();
   private fogCache: { at: number; far: number; cam: THREE.Vector3; list: THREE.Object3D[] } | null = null; // fogCull 上次算的名單
@@ -3045,7 +3047,7 @@ export class CityScene {
       dropModel(this.scene, p.boat.obj);
       p.boat = null;
     }
-    p.tag.visible = state.mode !== 'ride' && state.mode !== 'carride' && state.mode !== 'planeride' && !(state.level === ROOM_Y && !this.interior && !this.inOfficeRoom); // 乘客坐在裡面，不畫人也不畫名牌；在軍艦房間裡（地圖底下）的只有房間裡的人看得到
+    p.tag.visible = state.mode !== 'ride' && state.mode !== 'carride' && state.mode !== 'planeride' && !(state.level === ROOM_Y && !this.interior && !this.inOfficeRoom && this.followSpot() !== 'club'); // 乘客坐在裡面，不畫人也不畫名牌；在軍艦房間裡（地圖底下）的只有房間裡的人看得到
     // 變身怪獸（S126）：畫怪獸、不畫人
     if (state.kaiju > 0 && state.mode === 'walk' && this.kaijuKit) {
       if (!p.kaiju) this.scene.add((p.kaiju = makeKaiju(this.kaijuKit)).root);
@@ -4020,6 +4022,7 @@ export class CityScene {
    * shortcut：只能看他身後，不能繞著看；看到的不是他畫面上的視角（狀態沒送他的鏡頭方向）
    */
   follow(id: number | null) {
+    this.followInside = null;
     if (id === null) {
       const f = this.following;
       if (!f) return;
@@ -4046,13 +4049,43 @@ export class CityScene {
     const m = p.state.mode;
     const far = m === 'heli' || m === 'plane' || m === 'ride' || m === 'planeride';
     const y = (m === 'drive' || m === 'carride' ? 0 : this.groundAt(p.shown, p.state.level ?? undefined)) + p.lift;
-    const back = far ? FOLLOW_FAR.back : FOLLOW_NEAR.back;
-    const up = far ? FOLLOW_FAR.up : FOLLOW_NEAR.up;
+    // 他在住家或夜店裡（2026-11-24 使用者：跟隨時要看得到裡面的燈光、聽得到音樂）：鏡頭貼近、夾在屋裡，
+    // 屋內（setInside 照鏡頭位置）、舞廳燈、電視都照鏡頭在屋裡算；夜店在地圖底下，高度照他送的層
+    const spot = this.followSpot();
+    const inside = spot ? FOLLOW_INSIDE : far ? FOLLOW_FAR : FOLLOW_NEAR;
+    const py = spot === 'club' ? ROOM_Y + p.lift : y;
     const f = { x: Math.sin(heading), z: Math.cos(heading) };
-    const want = new THREE.Vector3(x - f.x * back, y + up, z - f.z * back);
-    this.camera.position.lerp(want, Math.min(1, dt * FOLLOW_SPEED));
-    this.camera.lookAt(x + f.x * 2, y + 0.3, z + f.z * 2);
+    const want = new THREE.Vector3(x - f.x * inside.back, py + inside.up, z - f.z * inside.back);
+    const clamp = (b: { minX: number; maxX: number; minZ: number; maxZ: number }, top: number) => {
+      want.x = Math.min(b.maxX, Math.max(b.minX, want.x));
+      want.z = Math.min(b.maxZ, Math.max(b.minZ, want.z));
+      want.y = Math.min(top, want.y);
+    };
+    if (spot === 'club') {
+      const { bounds } = officeWalk(0.15);
+      clamp(bounds, ROOM_Y + OFFICE_H - 0.15);
+      if (!this.officeRoom) this.buildOffice(); // 自己沒進去過的話房間還沒蓋
+    } else if (spot === 'home' && this.home && (insideBox(this.home.box, p.shown) || insideBox(this.home.garage, p.shown))) {
+      const b = this.home.box, g = this.home.garage;
+      clamp(insideBox(g, p.shown) ? { minX: g.minX + 0.2, maxX: g.maxX - 0.2, minZ: g.minZ + 0.2, maxZ: g.maxZ - 0.2 } : { minX: b.minX + 0.25, maxX: b.maxX - 0.25, minZ: b.minZ + 0.25, maxZ: b.maxZ - 0.25 }, homeCeiling(this.home, want, py) - 0.1);
+    }
+    // 進出屋子時直接跳過去：慢慢靠過去的話中間會穿過牆
+    if (spot !== this.followInside) this.camera.position.copy(want);
+    else this.camera.position.lerp(want, Math.min(1, dt * FOLLOW_SPEED));
+    this.followInside = spot;
+    this.camera.lookAt(x + f.x * 2, py + 0.3, z + f.z * 2);
     this.updateSigns();
+  }
+
+  /** 跟隨的人在住家（含車庫、後院）或夜店裡：俯瞰跟隨時照他那邊畫屋內、放那邊的電視（自己不在裡面也一樣）。 */
+  private followSpot(): 'home' | 'club' | null {
+    if (!this.following || this.mode !== 'orbit') return null;
+    const p = this.peers.get(this.following.id);
+    if (!p || p.state.mode !== 'walk') return null;
+    if (p.state.level === ROOM_Y) return inOffice(p.shown) ? 'club' : null;
+    const h = this.home;
+    if (!h) return null;
+    return insideBox(h.box, p.shown) || insideBox(h.garage, p.shown) || homeYardY(h, p.shown) !== null ? 'home' : null;
   }
 
   chooseLanding() {
@@ -13261,6 +13294,7 @@ export class CityScene {
   /** 人在哪一台旁邊：住家（含後院）、夜店房間；2D 不播。 */
   private tvSpot(): 'home' | 'club' | null {
     if (this.pixelOn) return null;
+    if (this.following) return this.followSpot(); // 跟隨時聽他那邊的
     if (this.home && this.inHomeNow()) return 'home';
     return this.inClubNow() ? 'club' : null;
   }
@@ -13414,7 +13448,7 @@ export class CityScene {
     }
     this.tvHole.visible = show;
     // 離電視越遠越小聲（2026-11-23 使用者）；同日使用者要再大聲：3 內全音量（整個客廳），之後與距離成反比、最低 35。YouTube 上限就是 100
-    const full = where === 'club' ? 100 : Math.round(100 * Math.min(1, Math.max(0.35, 3 / this.eye.distanceTo(this.tvObj.position)))); // 夜店整間都全音量
+    const full = where === 'club' ? 100 : Math.round(100 * Math.min(1, Math.max(0.35, 3 / (this.following ? c : this.eye).distanceTo(this.tvObj.position)))); // 夜店整間都全音量
     const vol = this.homeCooking.active && where !== 'club' ? Math.min(full, 30) : full; // S186：自己料理中電視降到 30，才聽得到料理音效（只影響自己）
     if (this.tvVolume < 0 || Math.abs(vol - this.tvVolume) >= 3) {
       this.tvCommand('setVolume', [vol]);
@@ -13427,7 +13461,7 @@ export class CityScene {
   private renderLabels(camera: THREE.Camera) {
     this.renderTv(camera);
     const hidden: THREE.Object3D[] = [];
-    const home = this.mode === 'walk' && this.inHome() ? this.home : null;
+    const home = (this.mode === 'walk' && this.inHome()) || this.followSpot() === 'home' ? this.home : null; // 跟隨住家裡的人也一樣：屋外的招牌不穿牆
     if (home) {
       const p = new THREE.Vector3();
       this.scene.traverse(o => {
@@ -18225,7 +18259,7 @@ export class CityScene {
     this.updateMazu();
     (this.clubObj?.userData.update as ((t: number) => void) | undefined)?.(performance.now() / 1000); // 夜店門口雨棚的跑馬燈
     this.updateBlackout(performance.now() / 1000);
-    if (this.officeRoom && this.inOfficeRoom) updateOfficeRoom(this.officeRoom, performance.now() / 1000); // 夜店舞廳燈常駐（S185）
+    if (this.officeRoom && (this.inOfficeRoom || this.followSpot() === 'club')) updateOfficeRoom(this.officeRoom, performance.now() / 1000); // 夜店舞廳燈常駐（S185）
     if (this.beachView) this.beachView.update(Date.now() / 1000, this.nightness(), this.seaSunNow());
     this.portView?.update(Date.now() / 1000, this.mode === 'walk' && !!this.port && (inPort(this.port, this.eye) || !!this.seaLife?.warning));
     if (this.church) flickerCandles(this.church, performance.now() / 1000);
