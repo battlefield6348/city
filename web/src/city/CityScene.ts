@@ -86,7 +86,7 @@ import {
   costcoLocal,
   type Costco
 } from './costco';
-import { BELL, BELL_DELAY, HOLD_TO_WIN, holderAt, playerHitHolder, playerZap, penSpot, wallBoxes, applyRush, createRush, GOAL, GRAB_R, ITEM_LABELS, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, PEN, playerGrab, playerShove, playerUse, rankOf, RUSH_EVERY, RUSH_MAX, rushBoxes, rushClock, rushPhase, rushWorld, BOOST, START_S, LANE_HW, stepRush, type KnockCause, type RushEvent, type RushPlayer, type RushPhase, type RushState } from './ps5Rush';
+import { allied, phaseSpeed, BELL, BELL_DELAY, HOLD_TO_WIN, holderAt, playerHitHolder, playerZap, penSpot, wallBoxes, applyRush, createRush, GOAL, GRAB_R, ITEM_LABELS, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, PEN, playerGrab, playerShove, playerUse, rankOf, RUSH_EVERY, RUSH_MAX, rushBoxes, rushClock, rushPhase, rushWorld, BOOST, START_S, LANE_HW, stepRush, type KnockCause, type RushEvent, type RushPlayer, type RushPhase, type RushState } from './ps5Rush';
 import { RushView } from './ps5RushModel';
 import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type DiscoMode, type HomeView, type HomeUseState } from './costcoModel';
 
@@ -10844,6 +10844,12 @@ export class CityScene {
     return true;
   }
 
+  /** 搶購賽第二階段（有人拿著 PS5）、在賣場裡：from 跟自己都不是持有者就是盟友（2026-11-24 使用者）。 */
+  private rushAlly(from: number): boolean {
+    const st = this.rush;
+    return !!st && this.inRush() && rushPhase(this.rushNow().t, st.wonAt) === 'run' && allied(st, from, this.rushMe);
+  }
+
   /** 這一場在集合、比賽或結果中（不論自己在不在賣場）。 */
   private rushActive(): boolean {
     return !!this.rush && rushPhase(this.rushNow().t, this.rush.wonAt) !== 'idle';
@@ -10948,10 +10954,11 @@ export class CityScene {
     if (!st || !c || !this.inRush()) return 1;
     const boost = performance.now() / 1000 < this.rushBoostUntil ? BOOST.factor : 1;
     if (rushPhase(this.rushNow().t, st.wonAt) !== 'run') return boost;
+    const phase = phaseSpeed(st, this.rushMe); // 第二階段：拿著 PS5 −10%、其他人 +10%
     const l = costcoLocal(c, this.eye);
     let n = 0;
     for (const r of st.npcs) if (r.st !== 1 && Math.abs(r.u - l.u) < 0.32 && Math.abs(r.s - l.s) < 0.32) n++;
-    return boost * Math.max(0.35, 1 - 0.18 * n);
+    return boost * phase * Math.max(0.35, 1 - 0.18 * n);
   }
 
   /** 比賽期間擋人的：紙箱牆（集合、比賽、結果），集合時再加起跑線封鎖帶。 */
@@ -11987,6 +11994,7 @@ export class CityScene {
   /** 被 from 這條連線的人用 weapon 打中（CityView 驗過頻率）：扣血、往後退、畫面閃紅，血歸零就倒地（同被車撞死）。 */
   takeHit(from: number, weapon: Weapon, cop = false, damage?: number) {
     if (!cop && this.rushGunHit(from, weapon)) return; // PS5 搶購賽（S180）：拿著 PS5 的人打中你就傳回起點
+    if (!cop && this.rushAlly(from)) return; // 第二階段：除了持有者以外都是盟友，盟友打不到你
     // 變身怪獸（S126）：只有玩家打得痛（NPC、警察的火箭不算），照 kaijuDamage 扣怪獸的血，打光就倒
     const kz = this.kaiju;
     if (kz) {

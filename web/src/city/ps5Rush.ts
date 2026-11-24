@@ -82,6 +82,13 @@ const PICK_R = 0.45;
 const SHOT = { tp: { speed: 9, ttl: 1.4, r: 0.3 }, cart: { speed: 5, ttl: 3, r: 0.45 } };
 const OIL = { r: 0.85, ttl: 12, back: 0.7 };
 export const BOOST = { seconds: 3, factor: 1.6 };
+// 第二階段（有人拿著 PS5，2026-11-24 使用者）：持有者移動速度 −10%、其他人 +10%，其他人全部是盟友、互相打不到
+export const HOLDER_SPEED = 0.9;
+export const CHASER_SPEED = 1.1;
+/** 這一刻的移動速度倍率（編號同 winner：玩家是連線編號、NPC 是 -(編號+1)）。 */
+export const phaseSpeed = (st: RushState, who: number) => (st.holder === null ? 1 : who === st.holder ? HOLDER_SPEED : CHASER_SPEED);
+/** a 打 b 算不算打盟友（第二階段、兩個都不是持有者）：盟友的攻擊無效。障礙（a 是 null）、自己不算。 */
+export const allied = (st: RushState, a: number | null, b: number) => st.holder !== null && a !== null && a !== b && a !== st.holder && b !== st.holder;
 
 export interface Runner {
   u: number;
@@ -291,7 +298,7 @@ export function playerGrab(st: RushState, conn: number, u: number, s: number, t:
 /** 玩家推 NPC（出拳打到）：撞倒（傳回起點）；打的是持有者就扣血。 */
 export function playerShove(st: RushState, npc: number, du: number, ds: number, conn: number, t: number) {
   const n = st.npcs[npc];
-  if (!n || n.st === 1) return;
+  if (!n || n.st === 1 || allied(st, conn, -(npc + 1))) return;
   if (hitHolder(st, -(npc + 1), conn, 'punch', t)) return;
   const len = Math.hypot(du, ds) || 1;
   knockNpc(n, (du / len) * 1.4, (ds / len) * 1.4, 1.2);
@@ -424,7 +431,7 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
     }
     // 油漬
     for (const o of st.oils) {
-      if (n.slip > 0 || o.owner === -(i + 1)) continue;
+      if (n.slip > 0 || o.owner === -(i + 1) || allied(st, o.owner, -(i + 1))) continue;
       if (Math.hypot(o.u - n.u, o.s - n.s) < OIL.r) {
         n.slip = 2;
         if (hitHolder(st, -(i + 1), o.owner, 'oil', t)) break;
@@ -464,7 +471,7 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
       ds = 0.45;
       n.side -= Math.sign(n.side) * Math.min(Math.abs(n.side), dt);
     }
-    const speed = n.speed * (n.boost > 0 ? BOOST.factor : 1) * (n.st === 2 ? 0.5 : foe ? 1.15 : 1);
+    const speed = n.speed * (n.boost > 0 ? BOOST.factor : 1) * (n.st === 2 ? 0.5 : foe ? 1.15 : 1) * phaseSpeed(st, -(i + 1));
     n.boost = Math.max(0, n.boost - dt);
     const want = { x: n.u + du * speed * dt + pu * 0.5, z: n.s + ds * speed * dt + ps * 0.5 };
     const got = moveWithin({ x: n.u, z: n.s }, want.x - n.u, want.z - n.s, boxes, BOUNDS);
@@ -500,7 +507,7 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
     if (n.shoveCd <= 0 && n.st === 0) {
       n.shoveCd = 0.5 + rand();
       const near1 = nearestRunner(st, n, players, FIGHT_R, 0);
-      if (near1 && rand() < n.aggro) {
+      if (near1 && rand() < n.aggro && !allied(st, -(i + 1), near1.id >= 0 ? -(near1.id + 1) : -near1.id - 1)) {
         n.chase = near1.id;
         n.chaseT = 1.2;
       }
@@ -509,7 +516,7 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
       const ku = ((foe.u - n.u) / (Math.hypot(foe.u - n.u, foe.s - n.s) || 1)) * 1.3;
       const ks = ((foe.s - n.s) / (Math.hypot(foe.u - n.u, foe.s - n.s) || 1)) * 1.3;
       const target = n.chase >= 0 ? -(n.chase + 1) : -n.chase - 1;
-      if (!hitHolder(st, target, -(i + 1), 'punch', t)) {
+      if (!allied(st, -(i + 1), target) && !hitHolder(st, target, -(i + 1), 'punch', t)) {
         if (n.chase >= 0) knockNpc(st.npcs[n.chase]!, ku, ks, 1.1);
         else knockPlayer(st, -n.chase - 1, ku, ks, t, 'punch');
       }
@@ -534,6 +541,7 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
     let lead: { npc: number; player: number } | null = null;
     let ls = w.leader ? -Infinity : w.s;
     const consider = (npc: number, player: number, u: number, s: number) => {
+      if (allied(st, w.owner, npc >= 0 ? -(npc + 1) : player)) return; // 盟友送不回去
       const du = u - w.u;
       const ds = s - w.s;
       const d = Math.hypot(du, ds);
@@ -575,14 +583,14 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
     const ks = (sh.vs / sp) * 1.6;
     let spent = false;
     near(sh.u, sh.s, r, (j) => {
-      if (spent || sh.owner === -(j + 1)) return;
+      if (spent || sh.owner === -(j + 1) || allied(st, sh.owner, -(j + 1))) return; // 盟友：穿過去
       const m = st.npcs[j]!;
       if (m.st === 1 || Math.hypot(m.u - sh.u, m.s - sh.s) > r) return;
       if (!hitHolder(st, -(j + 1), sh.owner, sh.kind === 0 ? 'tp' : 'cart', t)) knockNpc(m, ku, ks, 1.5);
       if (sh.kind === 0) spent = true;
     });
     for (const p of players) {
-      if (spent || p.down || p.id === sh.owner || Math.hypot(p.u - sh.u, p.s - sh.s) > r) continue;
+      if (spent || p.down || p.id === sh.owner || allied(st, sh.owner, p.id) || Math.hypot(p.u - sh.u, p.s - sh.s) > r) continue;
       if (!hitHolder(st, p.id, sh.owner, sh.kind === 0 ? 'tp' : 'cart', t)) knockPlayer(st, p.id, ku, ks, t, sh.kind === 0 ? 'tp' : 'cart');
       if (sh.kind === 0) spent = true;
     }
@@ -591,7 +599,7 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
   st.oils = st.oils.filter((o) => (o.ttl -= dt) > 0);
   for (const p of players) {
     if (p.down || t - (st.slipAt.get(p.id) ?? -9) < 2) continue;
-    const o = st.oils.find((q) => q.owner !== p.id && Math.hypot(q.u - p.u, q.s - p.s) < OIL.r);
+    const o = st.oils.find((q) => q.owner !== p.id && !allied(st, q.owner, p.id) && Math.hypot(q.u - p.u, q.s - p.s) < OIL.r);
     if (!o) continue;
     st.slipAt.set(p.id, t);
     if (!hitHolder(st, p.id, o.owner, 'oil', t)) knockPlayer(st, p.id, 0, 1.3, t, 'oil');

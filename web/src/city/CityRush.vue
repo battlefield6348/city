@@ -51,12 +51,12 @@ const mmss = (n: number) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, 
     </template>
     <template v-else-if="info.phase === 'run' && info.holder === info.me">
       <div class="rush-title">🎮 你拿著 PS5！再撐 {{ info.holdLeft }} 秒 · 血 {{ info.holderHp }}／10</div>
-      <div class="rush-sub"><span class="rush-item">步槍、手榴彈、火箭筒（Tab 換）</span> · 打中的人傳回起點 · 不能離開賣場</div>
+      <div class="rush-sub"><span class="rush-item">步槍、手榴彈、火箭筒（Tab 換）</span> · 打中的人傳回起點 · 你慢一成 · 不能離開賣場</div>
     </template>
     <template v-else-if="info.phase === 'run' && info.holder !== null">
       <div class="rush-title">⚔️ {{ holderName }} 拿著 PS5 · {{ info.holdLeft }} 秒後他就贏了 · 血 {{ info.holderHp }}／10</div>
       <div class="rush-sub">
-        圍毆他、丟道具扣他的血，打死他就換你拿
+        其他人都是盟友（互相打不到、速度快一成）· 圍毆他、丟道具扣他的血，打死他就換你拿
         <span v-if="info.item" class="rush-item"> · 手上：{{ info.item }}（左鍵用）</span>
       </div>
     </template>

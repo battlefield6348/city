@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { costcoAt } from './costco';
-import { HOLD_TO_WIN, HOLDER_HP, playerHitHolder, playerZap, applyRush, createRush, rushBoxes, GOAL, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, pendulumAt, PEN, playerGrab, playerUse, rankOf, RUSH_CALL, RUSH_EVERY, RUSH_MAX, RUSH_NPCS, rushClock, rushPhase, stepRush, SWEEPER } from './ps5Rush';
+import { allied, CHASER_SPEED, HOLDER_SPEED, phaseSpeed, playerShove, HOLD_TO_WIN, HOLDER_HP, playerHitHolder, playerZap, applyRush, createRush, rushBoxes, GOAL, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, pendulumAt, PEN, playerGrab, playerUse, rankOf, RUSH_CALL, RUSH_EVERY, RUSH_MAX, RUSH_NPCS, rushClock, rushPhase, stepRush, SWEEPER } from './ps5Rush';
 
 const store = costcoAt((u, s) => ({ x: u, z: s }), 10);
 const boxes = rushBoxes(store);
@@ -81,6 +81,39 @@ describe('ps5Rush', () => {
     expect(t - 35).toBeGreaterThan(HOLD_TO_WIN - 0.5);
     const w = parseRush(JSON.parse(JSON.stringify(packRush(st))))!;
     expect(w.w).toBe(9);
+  });
+
+  it('第二階段：持有者慢一成、其他人快一成；其他人互為盟友，衛生紙、退貨單、推人都打不到盟友，打持有者照樣算', () => {
+    const st = createRush(11);
+    st.npcs.forEach((n) => Object.assign(n, { s: 1, aggro: 0, speed: 0 })); // 移開、不動
+    expect(phaseSpeed(st, 1)).toBe(1); // 第一階段不變
+    expect(playerGrab(st, 7, GOAL.u, GOAL.s, 30)).toBe(true);
+    expect(phaseSpeed(st, 7)).toBe(HOLDER_SPEED);
+    expect(phaseSpeed(st, 1)).toBe(CHASER_SPEED);
+    expect(phaseSpeed(st, -3)).toBe(CHASER_SPEED);
+    expect(allied(st, 1, 2)).toBe(true);
+    expect(allied(st, 1, -3)).toBe(true);
+    expect(allied(st, 1, 7)).toBe(false); // 打持有者不算打盟友
+    expect(allied(st, 7, 1)).toBe(false);
+    expect(allied(st, null, 1)).toBe(false); // 擺錘、掃桿照樣打
+    // 衛生紙穿過盟友玩家
+    st.holders.set(1, 'tp');
+    playerUse(st, 1, 0, 15, 0, 1);
+    for (let i = 0; i < 5; i++) stepRush(st, 40 + i * 0.05, 0.05, boxes, [{ id: 2, u: 0, s: 16, down: false }, { id: 7, u: 0, s: 31, down: false }]);
+    expect(st.knocks.some((k) => k.to === 2)).toBe(false);
+    // 推盟友 NPC 推不倒
+    Object.assign(st.npcs[0]!, { u: 0, s: 20 });
+    playerShove(st, 0, 0, 1, 1, 41);
+    expect(st.npcs[0]!.st).toBe(0);
+    // 退貨單不會送盟友回起點
+    st.holders.set(1, 'warp');
+    playerUse(st, 1, 0, 18, 0, 1);
+    stepRush(st, 41.1, 0.05, boxes, [{ id: 1, u: 0, s: 18, down: false }, { id: 7, u: 0, s: 31, down: false }]);
+    expect(st.npcs[0]!.s).toBeGreaterThan(PEN.s1);
+    // 打持有者照樣扣血
+    const hp = st.holderHp;
+    playerHitHolder(st, 1, 45);
+    expect(st.holderHp).toBe(hp - 1);
   });
 
   it('擺錘擺到底會把人打飛，掃桿轉過來會打到', () => {
