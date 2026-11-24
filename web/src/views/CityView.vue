@@ -61,7 +61,7 @@ import CityRaceApp from '@/city/CityRaceApp.vue';
 import CityGarageApp from '@/city/CityGarageApp.vue';
 import CityTvApp from '@/city/CityTvApp.vue';
 import { canListenTab, listenTab, type TabBeat } from '@/city/tabBeat';
-import { packDisco, packTv, parseDisco, parseTv, tvPause, tvPlay, tvResume, tvStop, TV_OFF, type HomeTvState } from '@/city/homeTv';
+import { packDisco, packTv, parseDisco, parseTv, tvPause, tvPlay, tvResume, tvStop, TV_OFF, type HomeTvState, type TvSource } from '@/city/homeTv';
 import { loadMyVehicle, saveMyVehicle, type MyVehicle } from '@/city/myVehicle';
 import type { TrackKind } from '@/city/raceTrack';
 import { useCityRace } from '@/city/useCityRace';
@@ -107,7 +107,7 @@ function setTv(next: HomeTvState) {
   homeTv.value = next;
   scene.value.setHomeTv(next);
 }
-const tvPlayId = (id: string) => setTv(tvPlay(id, Date.now()));
+const tvPlaySrc = (src: TvSource) => setTv(tvPlay(src, Date.now()));
 const tvPauseNow = () => setTv(tvPause(homeTv.value, Date.now()));
 const tvResumeNow = () => setTv(tvResume(homeTv.value, Date.now()));
 const tvStopNow = () => setTv(tvStop(Date.now()));
@@ -488,6 +488,7 @@ onMounted(async () => {
       message[kind === 'need' ? 'warning' : 'success'](`${who}：${text}`);
       addChat(who, text);
     },
+    tv: (s) => (homeTv.value = s), // 歌單自己換到下一首（S184）：場景已經套用，這裡記下來放進城市狀態同步出去
     disco: (mode) => {
       // 使用者回報沒跟著音樂閃：預設是固定節奏，要跟著音樂得在手機開、分享分頁音訊
       if (mode !== 'off' && !beatOn.value && canListenTab()) message.info('🎵 想讓燈光跟著音樂閃？打開手機（T）的「電視」分頁按「舞廳燈跟著音樂」，分享這個分頁的音訊', { duration: 5000 });
@@ -1528,7 +1529,7 @@ onBeforeUnmount(offChange);
         >
           <template #gossip><CityGossipReader @count="scene?.setGossipCount($event)" @read="markGossipRead" /></template>
           <template v-if="PLAY" #garage><city-garage-app :selected="myVehicle" @pick="pickVehicle" /></template>
-          <template v-if="PLAY" #tv><city-tv-app :in-home="tvInHome" :state="homeTv" :beat-on="beatOn" @beat="toggleBeat" @play="tvPlayId" @pause="tvPauseNow" @resume="tvResumeNow" @stop="tvStopNow" /></template>
+          <template v-if="PLAY" #tv><city-tv-app :in-home="tvInHome" :state="homeTv" :beat-on="beatOn" @beat="toggleBeat" @play="tvPlaySrc" @pause="tvPauseNow" @resume="tvResumeNow" @stop="tvStopNow" /></template>
           <template v-if="PLAY && auth.canEdit" #moment>
             <MomentApp :account="auth.user?.id ?? null" :minute="peachMinute" :weather="peachWeather" />
           </template>

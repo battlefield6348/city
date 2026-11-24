@@ -144,7 +144,7 @@ import { addHole, clearHoles, holeCount, patchHoles } from './holes';
 import { disposeBeam, dropKaiju, kaijuTemplate, makeBeam, makeKaiju, placeBeam, setKaijuPose, type KaijuKit, type KaijuRig } from './kaijuModel';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { CSS3DObject, CSS3DRenderer } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
-import { tvPosition, TV_OFF, type HomeTvState } from './homeTv';
+import { tvAdvance, tvKey, tvOn, tvPosition, TV_OFF, type HomeTvState } from './homeTv';
 
 import type { IssueStatus, IssueType } from '@/api/issues';
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
@@ -1455,6 +1455,8 @@ export interface CitySceneEvents {
   // 按 C 叫車（S131）：ok 叫到了、wait 冷卻中（還要幾秒）、blocked 這裡不能叫、full 身旁沒有空位
   // 自己按牆上開關切了舞廳燈（2026-11-23）：CityView 沒開「跟著音樂」時提示去手機開
   disco?: (mode: DiscoMode) => void;
+  // 客廳電視的歌單自己換到下一首（S184）：CityView 收下並同步給大家，大家同一首同一個進度
+  tv?: (s: HomeTvState) => void;
   summon?: (r: 'ok' | 'ride' | 'wait' | 'blocked' | 'full' | 'lost' | 'busy' | 'none', left?: number) => void;
   summonWheel?: (open: boolean, slot: SummonKind | null) => void; // 叫車輪盤（S144）
   ps6?: () => void; // 打開電玩小屋的 PS6 / PS5《GTA 6》電視畫面（S160）
@@ -12954,6 +12956,22 @@ export class CityScene {
   private tvLoaded: string | null = null;
   private tvShown = false;
   private tvVolume = -1; // 上次送給播放器的音量；-1 = 靜音中
+  private tvPlayerIdx = -1; // 播放器回報目前在歌單第幾首（S184）；-1 = 還沒回報或不是歌單
+  /** 播放器的 infoDelivery（要先送 listening 才會回報）：歌單換到下一首時發 tv 事件同步給大家（S184）。 */
+  private onTvMessage = (e: MessageEvent) => {
+    if (!this.tvFrame || e.source !== this.tvFrame.contentWindow || typeof e.data !== 'string') return;
+    let d: { event?: string; info?: { playlistIndex?: unknown; currentTime?: unknown } | null };
+    try { d = JSON.parse(e.data); } catch { return; }
+    const idx = d.event === 'infoDelivery' ? d.info?.playlistIndex : undefined;
+    if (typeof idx !== 'number') return;
+    this.tvPlayerIdx = idx;
+    const sec = typeof d.info?.currentTime === 'number' ? d.info.currentTime : 0;
+    const next = tvAdvance(this.tvState, idx, sec, Date.now());
+    if (next) {
+      this.tvState = next;
+      this.events.tv?.(next);
+    }
+  };
 
   /** 人在住家（含車庫、二樓、後院平台與泳池）裡、走路中：電視聲音聽得到，手機的電視分頁才能操作。 */
   inHomeNow() {
@@ -12982,11 +13000,19 @@ export class CityScene {
   setHomeTv(s: HomeTvState) {
     const prev = this.tvState;
     this.tvState = s;
-    if (!s.id || !this.inHomeNow() || this.pixelOn || s.id !== this.tvLoaded) {
+    if (!tvOn(s) || !this.inHomeNow() || this.pixelOn || tvKey(s) !== this.tvLoaded) {
       this.releaseTv();
       return; // 在 renderTv 依實際觀看位置建立，屋外只保留同步狀態。
     }
     if (!this.tvFrame) return;
+    // 歌單換了一首、自己的播放器不在那首（別人先換、或慢半拍）：照共用進度載那一首；已經在那首就只對進度
+    if (s.list && s.idx >= 0 && s.idx !== prev.idx && s.idx !== this.tvPlayerIdx) {
+      this.tvSeekList(s);
+      return;
+    }
+    // 自己的播放器也剛換到同一首（屋裡每台都會回報，取到別台的 base 只差回報延遲）：不 seek，不然每換一首都卡一下
+    const sameTrack = s.list && s.idx >= 0 && s.idx === this.tvPlayerIdx && s.playing && prev.playing && Math.abs(s.base - prev.base) < 1500;
+    if (sameTrack) return;
     if (s.playing !== prev.playing || s.base !== prev.base || s.pos !== prev.pos) {
       this.tvCommand('seekTo', [tvPosition(s, Date.now()), true]);
       this.tvCommand(s.playing ? 'playVideo' : 'pauseVideo', []);
@@ -13004,6 +13030,7 @@ export class CityScene {
     this.tvObj = null;
     this.tvFrame = null;
     this.tvLoaded = null;
+    this.tvPlayerIdx = -1;
     this.tvShown = false;
     this.tvVolume = -1;
     this.tvHole.removeFromParent();
@@ -13013,6 +13040,12 @@ export class CityScene {
 
   private tvCommand(func: string, args: unknown[]) {
     this.tvFrame?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args }), '*');
+  }
+
+  /** 歌單跳到共用狀態的那一首、那一秒；暫停的只載不播。不用 playVideoAt：它會沿用上次的起始秒數（S184 實測）。 */
+  private tvSeekList(s: HomeTvState) {
+    const arg = { list: s.list, listType: 'playlist', index: s.idx, startSeconds: tvPosition(s, Date.now()) };
+    this.tvCommand(s.playing ? 'loadPlaylist' : 'cuePlaylist', [arg]);
   }
 
   private loadTv(s: HomeTvState) {
@@ -13026,6 +13059,7 @@ export class CityScene {
       el.style.pointerEvents = 'none';
       this.container.insertBefore(el, this.renderer.domElement); // 在畫布後面，從 tvHole 挖的洞看出去
       this.tvLayer.setSize(this.container.clientWidth, this.container.clientHeight);
+      window.addEventListener('message', this.onTvMessage);
     }
     this.releaseTv();
     const PX = 960;
@@ -13036,7 +13070,9 @@ export class CityScene {
     box.style.pointerEvents = 'none';
     const frame = document.createElement('iframe');
     const start = Math.floor(tvPosition(s, Date.now()));
-    frame.src = `https://www.youtube.com/embed/${s.id}?autoplay=${s.playing ? 1 : 0}&controls=0&rel=0&playsinline=1&enablejsapi=1&start=${start}`;
+    // 歌單（S184）：沒指定影片用 videoseries；從某支開始（idx −1）就嵌那支帶 list，播放器自己知道是第幾首
+    const list = s.list ? `list=${s.list}&` : '';
+    frame.src = `https://www.youtube.com/embed/${s.id ?? 'videoseries'}?${list}autoplay=${s.playing ? 1 : 0}&controls=0&rel=0&playsinline=1&enablejsapi=1&start=${start}`;
     frame.referrerPolicy = 'strict-origin-when-cross-origin';
     frame.allow = 'autoplay; encrypted-media';
     frame.style.cssText = 'width:100%;height:100%;border:0;pointer-events:none';
@@ -13044,8 +13080,12 @@ export class CityScene {
       if (this.tvFrame !== frame) return; // 舊 iframe 的延遲 load 不可操作新播放器
       // 播放器準備好後再對一次進度（載入要時間）；暫停的停在那一秒
       const now = this.tvState;
-      this.tvCommand('seekTo', [tvPosition(now, Date.now()), true]);
-      this.tvCommand(now.playing ? 'playVideo' : 'pauseVideo', []);
+      frame.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*'); // 要播放器回報歌單第幾首
+      if (now.list && now.idx >= 0) this.tvSeekList(now);
+      else {
+        this.tvCommand('seekTo', [tvPosition(now, Date.now()), true]);
+        this.tvCommand(now.playing ? 'playVideo' : 'pauseVideo', []);
+      }
       this.tvCommand('mute', []);
       this.tvVolume = -1; // 下一幀 renderTv 依距離設音量並解除靜音
     });
@@ -13062,13 +13102,13 @@ export class CityScene {
     this.scene.add(this.tvHole);
     this.tvObj = obj;
     this.tvFrame = frame;
-    this.tvLoaded = s.id;
+    this.tvLoaded = tvKey(s);
     this.tvShown = false;
     this.tvVolume = -1;
   }
 
   private renderTv(camera: THREE.Camera) {
-    if (!this.home || !this.tvState.id || !this.inHomeNow() || this.pixelOn) {
+    if (!this.home || !tvOn(this.tvState) || !this.inHomeNow() || this.pixelOn) {
       if (this.tvFrame) this.releaseTv();
       return;
     }
@@ -15012,6 +15052,7 @@ export class CityScene {
     this.cookingAudio.dispose();
     this.rushView?.dispose();
     this.tvLayer?.domElement.remove();
+    window.removeEventListener('message', this.onTvMessage);
     this.dropPoliceJets();
     for (const r of this.reapers) disposeObject(r.g);
     for (const sh of this.aaShells) this.scene.remove(sh.mesh);
