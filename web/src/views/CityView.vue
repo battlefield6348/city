@@ -738,33 +738,60 @@ onMounted(() => { if (PLAY) { void refreshGossipCount(); gossipTimer = setInterv
 onBeforeUnmount(() => clearInterval(gossipTimer));
 // 參拜補血（S38-6）：站在哪座聖地的平台上（武器收起來）；面板開著時每秒問場景冷卻還剩幾秒
 const sanctuary = ref<SiteKind | null>(null);
-// 子母畫面（S185，2026-11-24 使用者）：把遊戲畫布錄成影像串流塞進隱藏的 <video>，再開瀏覽器的子母畫面。
-// 正式站是 http，能把整個網頁搬進小視窗的 Document Picture-in-Picture 只有 https／localhost 才有，所以用影片的：
-// 小視窗只能看不能操作；分頁切到背景時瀏覽器會停掉遊戲迴圈，小視窗停在最後一格
+// 子母畫面（S185，2026-11-24 使用者）：開瀏覽器的子母畫面（影片的那種，只能看不能操作）。
+// 大螢幕、電視上的 YouTube 是別的網站的 iframe，瀏覽器不准讀它的像素，只錄遊戲畫布的話那塊是黑的（同日使用者：要看得到大螢幕）：
+// 有分享分頁（https／localhost 才有）就錄整個分頁——看到的就是頁面上的樣子（YouTube、名牌、小地圖都在）；
+// 正式站是 http 沒有，退回只錄遊戲畫布（只有 3D 畫面，大螢幕是黑的），分頁切到背景時遊戲迴圈停、小視窗停在最後一格
 const pipSupported = typeof document !== 'undefined' && document.pictureInPictureEnabled;
 const pipOn = ref(false);
+let pipPending: MediaStream | null = null; // 分享了分頁、但子母畫面被擋（對話框想太久，點按鈕的效力過了）：等下一次按就直接用
+async function pipSource(): Promise<MediaStream | null> {
+  if (pipPending?.active) return pipPending;
+  if (navigator.mediaDevices?.getDisplayMedia) {
+    try {
+      // preferCurrentTab：Chrome 直接問「分享這個分頁」，不用從清單挑
+      return await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: false, preferCurrentTab: true, selfBrowserSurface: 'include' } as DisplayMediaStreamOptions);
+    } catch {
+      return null; // 使用者按了取消
+    }
+  }
+  message.info('這個網址（http）不能錄整個分頁，子母畫面只有 3D 畫面，大螢幕的影片看不到；網站改成 https 才行', { duration: 5000 });
+  return scene.value?.pipStream() ?? null;
+}
 async function togglePip() {
   if (document.pictureInPictureElement) return void document.exitPictureInPicture();
   if (!scene.value) return;
+  const stream = await pipSource();
+  if (!stream) return;
   const v = document.createElement('video');
   v.muted = true;
   v.playsInline = true;
   v.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none';
   document.body.appendChild(v);
-  const stream = scene.value.pipStream();
   const close = () => {
     stream.getTracks().forEach((t) => t.stop());
     v.remove();
     pipOn.value = false;
+    if (document.pictureInPictureElement === v) void document.exitPictureInPicture();
   };
   v.addEventListener('leavepictureinpicture', close);
+  stream.getVideoTracks()[0]?.addEventListener('ended', close); // 從瀏覽器的「停止分享」關掉
   v.srcObject = stream;
   try {
     await v.play();
     await v.requestPictureInPicture();
+    pipPending = null;
     pipOn.value = true;
-  } catch {
-    close();
+  } catch (e) {
+    v.removeEventListener('leavepictureinpicture', close);
+    v.remove();
+    if ((e as DOMException).name === 'NotAllowedError' && stream.getVideoTracks()[0]?.readyState === 'live') {
+      pipPending = stream; // 分享留著，再按一次就好
+      message.info('已經分享這個分頁了，再按一次「子母畫面」就會打開', { duration: 4000 });
+      return;
+    }
+    stream.getTracks().forEach((t) => t.stop());
+    pipPending = null;
     message.warning('這個瀏覽器開不了子母畫面');
   }
 }

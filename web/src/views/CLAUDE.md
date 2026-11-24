@@ -181,5 +181,4 @@ CityView 接場景 `rush` 事件（`rushHud`）掛 `CityRush`（走路、沒死�
 
 ## S185 子母畫面
 
-右上工具列「子母畫面」（`city-pip`，瀏覽器 `document.pictureInPictureEnabled` 才顯示）：`scene.pipStream()`（遊戲畫布 `captureStream(30)`）塞進隱藏的 `<video>` 再 `requestPictureInPicture`，再按或關小視窗收掉串流、拿掉 video，離開頁面也收。正式站是 http，能把整頁搬進小視窗的 Document Picture-in-Picture 只有 https／localhost 有（區網 IP 實測 `documentPictureInPicture` 不存在），所以用影片的：只能看不能操作、只有 3D 畫面（名牌、HUD、電視的 YouTube 不在裡面）、分頁切到背景時遊戲迴圈停、小視窗停在最後一格。Chrome 媒體面板的子母畫面按鈕抓的是電視／銀幕的 YouTube，不是遊戲。
-
+右上工具列「子母畫面」（`city-pip`，瀏覽器 `document.pictureInPictureEnabled` 才顯示），影片的子母畫面（只能看不能操作），按了先決定錄什麼（`pipSource`）：有 `getDisplayMedia`（https／localhost）就錄整個分頁（`preferCurrentTab`，Chrome 直接問分享這個分頁）——大螢幕、電視的 YouTube 是別的網站的 iframe，瀏覽器不准讀它的像素，只錄畫布那塊是黑的（2026-11-24 使用者截圖：沒顯示大螢幕）；沒有（正式站 http）退回 `scene.pipStream()` 只錄遊戲畫布並提示。錄好塞進隱藏的 `<video>` 再 `requestPictureInPicture`；分享對話框想太久、點按鈕的效力過了會被擋（`NotAllowedError`），分享留在 `pipPending`、提示再按一次。再按、關小視窗、瀏覽器的「停止分享」都收掉，離開頁面也收。能把整頁搬進小視窗還能操作的 Document Picture-in-Picture 一樣只有 https／localhost 有，沒做。Chrome 媒體面板的子母畫面按鈕抓的是電視／銀幕的 YouTube，不是遊戲。
