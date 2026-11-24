@@ -12,7 +12,7 @@ export const OFFICE_DOOR_REACH = 0.45; // 站在門前多近按 E 進去
 export const OFFICE_DOOR_OUT = 0.3; // 出來時站在門外多遠
 export const OFFICE_H = 5; // 天花板高（設計尺寸；世界 2.5）：S184 從 3.2 拉高，背面牆掛得下超大銀幕
 /** 超大銀幕（S184）：北牆（舞台背面）正中，16:9；y 是中心高（設計尺寸，房間座標）。 */
-export const CLUB_SCREEN = { w: 7.2, h: 4.05, y: 2.75, z: -6 + 0.06 };
+export const CLUB_SCREEN = { w: 7.2, h: 4.05, y: 2.75, z: -6 + 0.1 }; // z 在邊框（北牆往外 0.08）前面，挖洞才不會被邊框擋住
 /** 銀幕開關：北牆、銀幕右邊（站的位置）。 */
 export const CLUB_SWITCH = { x: 4.8, z: -5.5 };
 const SWITCH_REACH = 0.6;

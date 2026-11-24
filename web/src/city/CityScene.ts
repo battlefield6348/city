@@ -7386,7 +7386,7 @@ export class CityScene {
     if (this.mode !== 'walk' || this.driving || this.inVehicle || this.dead !== null || this.flight || this.tower) return false;
     if (this.inOfficeRoom) {
       if (atClubSwitch(this.eye)) {
-        this.setClubScreen({ on: !this.clubScreen.on, t: Date.now() }); // 銀幕開關（S184）：CityView 每次送狀態帶 cs
+        this.toggleClubScreen(); // 銀幕開關（S184）：CityView 每次送狀態帶 cs
         return true;
       }
       if (!atOfficeExit(this.eye) || this.lying()) return false;
@@ -13009,6 +13009,11 @@ export class CityScene {
     if (s.t <= this.clubScreen.t) return;
     this.clubScreen = s;
     this.events.clubScreen?.(s.on);
+  }
+
+  /** 自己切開關：時間至少比現在的新 1，別人電腦時鐘快的時候才不會被當成舊的丟掉。 */
+  toggleClubScreen() {
+    this.setClubScreen({ on: !this.clubScreen.on, t: Math.max(Date.now(), this.clubScreen.t + 1) });
   }
 
   clubScreenState(): ScreenState {

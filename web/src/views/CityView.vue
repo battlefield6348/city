@@ -114,6 +114,7 @@ const tvStopNow = () => setTv(tvStop(Date.now()));
 // 夜店點歌（S184，2026-11-24 使用者：跟住家一樣）：人在夜店裡手機才有「夜店點歌」，狀態放進城市狀態 ck 廣播；銀幕開關 cs
 const clubTv = ref<HomeTvState>(TV_OFF);
 const clubScreenOn = ref(true);
+let clubTipShown = false; // 進夜店的手機提示只跳一次
 function setClub(next: HomeTvState) {
   if (!scene.value?.inClubNow()) return message.warning('要在夜店裡才能點歌');
   clubTv.value = next;
@@ -123,7 +124,7 @@ const clubPlaySrc = (src: TvSource) => setClub(tvPlay(src, Date.now()));
 const clubPauseNow = () => setClub(tvPause(clubTv.value, Date.now()));
 const clubResumeNow = () => setClub(tvResume(clubTv.value, Date.now()));
 const clubStopNow = () => setClub(tvStop(Date.now()));
-const toggleClubScreen = () => scene.value?.setClubScreen({ on: !clubScreenOn.value, t: Date.now() });
+const toggleClubScreen = () => scene.value?.toggleClubScreen();
 // 舞廳燈跟著音樂（2026-11-23 使用者）：分享這個分頁的音訊、本機分析節拍，不送出去
 let tabBeat: TabBeat | null = null;
 const beatOn = ref(false);
@@ -467,7 +468,10 @@ onMounted(async () => {
     bell: (dist) => playBikeBell(dist),
     office: (inside) => {
       inOffice.value = inside;
-      if (inside) message.info('🎤 手機（T）多了「夜店點歌」，點的歌會播在舞台後面的超大銀幕', { duration: 3000 });
+      if (inside && !clubTipShown) {
+        clubTipShown = true;
+        message.info('🎤 手機（T）多了「夜店點歌」，點的歌會播在舞台後面的超大銀幕', { duration: 3000 });
+      }
     },
     clubScreen: (on) => (clubScreenOn.value = on),
     sanctuary: (k) => {
