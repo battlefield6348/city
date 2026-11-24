@@ -386,7 +386,7 @@ const MOTO_CHASE = 0.7; // 騎摩托車時鏡頭距離、高度乘多少（S43�
 // 料理鏡頭（S186，規格 §3）：v2.18 那種斜俯視、可轉可縮；看的中心是廚房中間往人那邊偏一點，從西南方看過去（島台、水槽、冰箱、東牆爐區的正面都朝這邊）
 // 2026-11-24 使用者：走到餐桌出餐不好操作——中心往南移、跟人跟得多一點，走去餐桌時畫面跟著過去
 const COOK_CAM = { center: { x: 2.2, y: 0.18, z: -1.45 }, follow: 0.5, az: -0.45, el: 1.0, dist: 4.0, azMin: -1.35, azMax: 0.75, elMin: 0.62, elMax: 1.3, distMin: 2.6, distMax: 6.2, fade: 0.6, drag: 0.006 };
-const HOME_BED_TOP = 0.165;
+const HOME_BED_TOP = 0.136; // 躺姿身體最低點比根節點高約 0.03：床墊頂 0.169 − 0.03，身體才貼著床墊（2026-11-24 實測）
 const KITCHEN_USES = new Set(['kitchen-tap', 'stove', 'toaster', 'fridge']);
 const FOLLOW_NEAR = { back: 2.4, up: 1.1 }; // 跟隨走路、開車的人時鏡頭在他身後多遠、多高（S49）
 const FOLLOW_FAR = { back: 5, up: 2 }; // 跟隨開直升機、飛機（含搭直升機）的人
