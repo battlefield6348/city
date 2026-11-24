@@ -7387,6 +7387,11 @@ export class CityScene {
     this.scene.add(this.officeRoom);
   }
 
+  /** 子母畫面（S185，2026-11-24 使用者）：遊戲畫布的影像串流。只有 3D 畫面——名牌、HUD、電視的 YouTube 是網頁元素，不在裡面。 */
+  pipStream(fps = 30): MediaStream {
+    return this.renderer.domElement.captureStream(fps);
+  }
+
   /** 喝醉走路不穩（S185）：方向鍵照醉的程度忽左忽右偏。 */
   private stagger(input: [number, number]): [number, number] {
     const now = performance.now() / 1000;

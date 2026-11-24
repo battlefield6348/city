@@ -178,3 +178,8 @@ CityView 接場景 `notebook` 事件開 `CityNotebook`（`notebookOpen` 併進 `
 ## S180 PS5 開賣搶購賽
 
 CityView 接場景 `rush` 事件（`rushHud`）掛 `CityRush`（走路、沒死時）；主機每 0.2 秒另外送一則 `{ rush: scene.rushSnapshot() }`（不跟狀態合併，避免超過 32 KB），收到時在 `parseChat`／`parsePeer` 前攔下、是主機送的才交給 `scene.applyRush`；自己的事件 `scene.takeRushEvents()` 放 `rv`（有就一定送），主機收到交給 `scene.applyRushEvents`。開發時網址 `?rush=秒` 呼叫 `scene.setRushTest`。開賣鈴：場景發 `rushBell(at)` 就 `sendCity({ rushStart: at })`（送不出去提示只有自己這邊開賣），收到別人的在 `parsePeer` 前攔下、只收兩分鐘內的時間交給 `scene.setRushAt`；`CAR_HINT_TEXT` 多 `rush-bell`。場景 `rushHit(cause)` 設 `rushHit`（`{ cause, n }`，n 遞增重播動畫）給 `CityRush` 的 `hit`。
+
+## S185 子母畫面
+
+右上工具列「子母畫面」（`city-pip`，瀏覽器 `document.pictureInPictureEnabled` 才顯示）：`scene.pipStream()`（遊戲畫布 `captureStream(30)`）塞進隱藏的 `<video>` 再 `requestPictureInPicture`，再按或關小視窗收掉串流、拿掉 video，離開頁面也收。正式站是 http，能把整頁搬進小視窗的 Document Picture-in-Picture 只有 https／localhost 有（區網 IP 實測 `documentPictureInPicture` 不存在），所以用影片的：只能看不能操作、只有 3D 畫面（名牌、HUD、電視的 YouTube 不在裡面）、分頁切到背景時遊戲迴圈停、小視窗停在最後一格。Chrome 媒體面板的子母畫面按鈕抓的是電視／銀幕的 YouTube，不是遊戲。
+

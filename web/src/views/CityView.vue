@@ -738,6 +738,39 @@ onMounted(() => { if (PLAY) { void refreshGossipCount(); gossipTimer = setInterv
 onBeforeUnmount(() => clearInterval(gossipTimer));
 // 參拜補血（S38-6）：站在哪座聖地的平台上（武器收起來）；面板開著時每秒問場景冷卻還剩幾秒
 const sanctuary = ref<SiteKind | null>(null);
+// 子母畫面（S185，2026-11-24 使用者）：把遊戲畫布錄成影像串流塞進隱藏的 <video>，再開瀏覽器的子母畫面。
+// 正式站是 http，能把整個網頁搬進小視窗的 Document Picture-in-Picture 只有 https／localhost 才有，所以用影片的：
+// 小視窗只能看不能操作；分頁切到背景時瀏覽器會停掉遊戲迴圈，小視窗停在最後一格
+const pipSupported = typeof document !== 'undefined' && document.pictureInPictureEnabled;
+const pipOn = ref(false);
+async function togglePip() {
+  if (document.pictureInPictureElement) return void document.exitPictureInPicture();
+  if (!scene.value) return;
+  const v = document.createElement('video');
+  v.muted = true;
+  v.playsInline = true;
+  v.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none';
+  document.body.appendChild(v);
+  const stream = scene.value.pipStream();
+  const close = () => {
+    stream.getTracks().forEach((t) => t.stop());
+    v.remove();
+    pipOn.value = false;
+  };
+  v.addEventListener('leavepictureinpicture', close);
+  v.srcObject = stream;
+  try {
+    await v.play();
+    await v.requestPictureInPicture();
+    pipOn.value = true;
+  } catch {
+    close();
+    message.warning('這個瀏覽器開不了子母畫面');
+  }
+}
+onBeforeUnmount(() => {
+  if (pipOn.value) void document.exitPictureInPicture(); // 離開城市頁：小視窗的遊戲畫面已經停了，一起收掉
+});
 const blackout = ref(false); // 喝到斷片（S185）：整個畫面漸黑
 const inOffice = ref(false); // 在 OFFICE 裡（S162）：武器收起來
 const paperIn = ref(0); // 自己燒的金紙進爐幾次（S38）
@@ -1375,6 +1408,7 @@ onBeforeUnmount(offChange);
           </template>
           <n-button :theme-overrides="cityButtonTheme" v-if="templeOpen" size="small" :aria-pressed="immersive" data-testid="city-immersive" @click="immersive = !immersive">{{ immersive ? '臨場模式：開' : '臨場模式' }}</n-button>
           <n-button :theme-overrides="cityButtonTheme" size="small" :aria-pressed="view2d" data-testid="city-view" @click="toggleView">{{ view2d ? '畫面：2D' : '畫面：3D' }}</n-button>
+          <n-button :theme-overrides="cityButtonTheme" v-if="pipSupported" size="small" :aria-pressed="pipOn" data-testid="city-pip" @click="togglePip">{{ pipOn ? '子母畫面：開' : '子母畫面' }}</n-button>
           <n-button :theme-overrides="cityButtonTheme" v-if="PLAY" size="small" :aria-pressed="soundMuted" data-testid="city-sound" @click="toggleSound">{{ soundMuted ? '聲音：關' : '聲音：開' }}</n-button>
         </div>
         <!-- 2D（S125）用游標當準心，不畫畫面中央的準心 -->
