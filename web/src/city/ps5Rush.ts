@@ -87,6 +87,8 @@ export const HOLDER_SPEED = 0.9;
 export const CHASER_SPEED = 1.1;
 /** 這一刻的移動速度倍率（編號同 winner：玩家是連線編號、NPC 是 -(編號+1)）。 */
 export const phaseSpeed = (st: RushState, who: number) => (st.holder === null ? 1 : who === st.holder ? HOLDER_SPEED : CHASER_SPEED);
+/** 擺錘：第二階段（有人拿著 PS5）整組拿掉（2026-11-24 使用者）；主機算 NPC、玩家算自己、畫面都照它。 */
+export const stagePendulums = (st: RushState, t: number) => (st.holder === null ? pendulumAt(t) : []);
 /** a 打 b 算不算打盟友（第二階段、兩個都不是持有者）：盟友的攻擊無效。障礙（a 是 null）、自己不算。 */
 export const allied = (st: RushState, a: number | null, b: number) => st.holder !== null && a !== null && a !== b && a !== st.holder && b !== st.holder;
 
@@ -316,6 +318,14 @@ export function playerZap(st: RushState, conn: number, npc: number) {
 
 /** 拿到 PS5（第一個搶到、或打死持有者接手）：滿血、重新計時、短暫打不動。 */
 function takeHold(st: RushState, who: number, t: number) {
+  // 進入第二階段：道具全部收掉（地上的、手上的、飛出去的、油漬，2026-11-24 使用者），第二階段不補；PS5 回展示台後照常補
+  st.spots = st.spots.map(() => null);
+  st.spotWait = st.spotWait.map(() => ITEM_RESPAWN);
+  st.holders.clear();
+  for (const n of st.npcs) n.item = null;
+  st.shots = [];
+  st.oils = [];
+  st.warps = [];
   st.holder = who;
   st.holderHp = HOLDER_HP;
   st.holdT = 0;
@@ -373,7 +383,7 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
   }
   const hold = holderAt(st, players);
   const rand = st.rand;
-  const pend = pendulumAt(t);
+  const pend = stagePendulums(st, t);
   // 格子：找附近的人
   const cell = 0.5;
   const grid = new Map<number, number[]>();
@@ -392,7 +402,7 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
 
   // 道具補貨
   st.spotWait.forEach((w, i) => {
-    if (st.spots[i] !== null) return;
+    if (st.spots[i] !== null || st.holder !== null) return; // 第二階段不補道具
     st.spotWait[i] = w - dt;
     if (st.spotWait[i]! <= 0) st.spots[i] = rollItem(rand);
   });

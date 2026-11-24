@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { costcoAt } from './costco';
-import { allied, CHASER_SPEED, HOLDER_SPEED, phaseSpeed, playerShove, HOLD_TO_WIN, HOLDER_HP, playerHitHolder, playerZap, applyRush, createRush, rushBoxes, GOAL, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, pendulumAt, PEN, playerGrab, playerUse, rankOf, RUSH_CALL, RUSH_EVERY, RUSH_MAX, RUSH_NPCS, rushClock, rushPhase, stepRush, SWEEPER } from './ps5Rush';
+import { stagePendulums, PENDULUMS, allied, CHASER_SPEED, HOLDER_SPEED, phaseSpeed, playerShove, HOLD_TO_WIN, HOLDER_HP, playerHitHolder, playerZap, applyRush, createRush, rushBoxes, GOAL, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, pendulumAt, PEN, playerGrab, playerUse, rankOf, RUSH_CALL, RUSH_EVERY, RUSH_MAX, RUSH_NPCS, rushClock, rushPhase, stepRush, SWEEPER } from './ps5Rush';
 
 const store = costcoAt((u, s) => ({ x: u, z: s }), 10);
 const boxes = rushBoxes(store);
@@ -114,6 +114,27 @@ describe('ps5Rush', () => {
     const hp = st.holderHp;
     playerHitHolder(st, 1, 45);
     expect(st.holderHp).toBe(hp - 1);
+  });
+
+  it('進入第二階段：道具全部收掉、不再補，擺錘拿掉（掃桿照舊）', () => {
+    const st = createRush(12);
+    st.npcs.forEach((n) => Object.assign(n, { s: 1, aggro: 0, speed: 0 }));
+    st.holders.set(1, 'tp');
+    st.npcs[0]!.item = 'oil';
+    playerUse(st, 1, 0, 15, 0, 1); // 一發衛生紙還在飛
+    st.holders.set(1, 'cart');
+    expect(st.spots.some((k) => k !== null)).toBe(true);
+    expect(stagePendulums(st, 10)).toHaveLength(PENDULUMS.length);
+    expect(playerGrab(st, 7, GOAL.u, GOAL.s, 30)).toBe(true);
+    expect(st.spots.every((k) => k === null)).toBe(true);
+    expect(st.holders.size).toBe(0);
+    expect(st.npcs[0]!.item).toBeNull();
+    expect(st.shots).toHaveLength(0);
+    for (let i = 0; i < 200; i++) stepRush(st, 30 + i * 0.1, 0.1, boxes, [{ id: 7, u: 0, s: 31, down: false }]);
+    expect(st.spots.every((k) => k === null)).toBe(true); // 第二階段不補
+    expect(stagePendulums(st, 40)).toHaveLength(0);
+    const p = PENDULUMS[0]!;
+    expect(obstacleHit(40, p.u, p.s, stagePendulums(st, 40))?.c).not.toBe('pendulum');
   });
 
   it('擺錘擺到底會把人打飛，掃桿轉過來會打到', () => {

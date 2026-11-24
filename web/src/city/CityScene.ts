@@ -86,7 +86,7 @@ import {
   costcoLocal,
   type Costco
 } from './costco';
-import { allied, phaseSpeed, BELL, BELL_DELAY, HOLD_TO_WIN, holderAt, playerHitHolder, playerZap, penSpot, wallBoxes, applyRush, createRush, GOAL, GRAB_R, ITEM_LABELS, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, PEN, playerGrab, playerShove, playerUse, rankOf, RUSH_EVERY, RUSH_MAX, rushBoxes, rushClock, rushPhase, rushWorld, BOOST, START_S, LANE_HW, stepRush, type KnockCause, type RushEvent, type RushPlayer, type RushPhase, type RushState } from './ps5Rush';
+import { allied, phaseSpeed, stagePendulums, BELL, BELL_DELAY, HOLD_TO_WIN, holderAt, playerHitHolder, playerZap, penSpot, wallBoxes, applyRush, createRush, GOAL, GRAB_R, ITEM_LABELS, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, PEN, playerGrab, playerShove, playerUse, rankOf, RUSH_EVERY, RUSH_MAX, rushBoxes, rushClock, rushPhase, rushWorld, BOOST, START_S, LANE_HW, stepRush, type KnockCause, type RushEvent, type RushPlayer, type RushPhase, type RushState } from './ps5Rush';
 import { RushView } from './ps5RushModel';
 import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type DiscoMode, type HomeView, type HomeUseState } from './costcoModel';
 
@@ -10752,7 +10752,7 @@ export class CityScene {
       if (inside && phase === 'run' && !this.paused) {
         const l = costcoLocal(c, this.eye);
         if (!this.tumble && st.holder !== me) { // 拿著 PS5 的人不會被擺錘旋轉桿傳回去（扣血由主機算 NPC 的；自己的這種就算了）
-          const hit = obstacleHit(t, l.u, l.s);
+          const hit = obstacleHit(t, l.u, l.s, stagePendulums(st, t)); // 第二階段沒有擺錘
           if (hit) this.rushKnock(hit.c); // 被擺錘、旋轉桿打到也傳回起點
         }
         if (st.winner === null && st.holder === null && Math.hypot(l.u - GOAL.u, l.s - GOAL.s) < GRAB_R && performance.now() - this.rushGrabSent > 500) {

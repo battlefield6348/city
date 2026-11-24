@@ -326,6 +326,7 @@ export class RushView {
     }
     const pt = Math.max(t, 0);
     pendulumAt(pt).forEach((p, i) => (this.pendulums[i]!.rotation.z = p.a));
+    for (const g of this.pendulums) g.visible = st.holder === null; // 第二階段擺錘拿掉（stagePendulums）
     this.sweeper.rotation.y = sweeperAngle(pt);
     // 人
     const k = Math.min(1, dt * 12);
