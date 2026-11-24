@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 
+import type { Box, Point } from './walk';
 import type { Weather } from './season';
 
 // 雨雪（S85）在跟著鏡頭的方盒中循環；落葉（S93）只從實際樹冠生成，保存世界座標落向地面。
@@ -54,6 +55,13 @@ function leafTexture() {
 
 export interface LeafSource { x: number; z: number; ground: number; height: number; radius: number }
 
+export type WeatherShelter = { box: Box; roof: number };
+
+function sheltered(x: number, y: number, z: number, shelters: readonly WeatherShelter[], margin = 0) {
+  return shelters.some(({ box, roof }) => y < roof && x > box.minX - margin && x < box.maxX + margin &&
+    z > box.minZ - margin && z < box.maxZ + margin);
+}
+
 export class WeatherFx {
   private trees: LeafSource[] = [];
   private falling = Array.from({ length: LEAF_COUNT }, () => ({ active: false, x: 0, y: 0, z: 0, ground: 0, age: 0, cycle: 0 }));
@@ -63,6 +71,58 @@ export class WeatherFx {
   }
   readonly group = new THREE.Group();
   private t = 0;
+  private wetness = 0;
+  private snowCover = 0;
+  private deposits = new THREE.Group();
+  private puddles = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 14),
+    new THREE.MeshStandardMaterial({ color: '#5a7f96', transparent: true, opacity: 0, depthWrite: false, roughness: 0.18 }), 169);
+  private snowBanks = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 18),
+    new THREE.MeshStandardMaterial({ color: '#edf5fa', transparent: true, opacity: 0, depthWrite: false, roughness: 0.95 }), 169);
+  private depositTransform = new THREE.Object3D();
+  private depositCell = '';
+  private depositRefresh = 0;
+
+  private updateDeposits(dt: number, camera: THREE.Camera, weather: Weather, mix: number,
+    shelters: readonly WeatherShelter[], outdoorGround?: (p: Point) => number | null) {
+    this.wetness = THREE.MathUtils.clamp(this.wetness + dt * (weather.rain > 0.05 ? weather.rain / 28 : -1 / 75), 0, 1);
+    this.snowCover = THREE.MathUtils.clamp(this.snowCover + dt * (weather.snow > 0.05 ? weather.snow / 55 : -1 / (weather.rain > 0.05 ? 40 : 150)), 0, 1);
+    this.deposits.visible = !!outdoorGround && mix > 0 && (this.wetness > 0.01 || this.snowCover > 0.01);
+    if (!this.deposits.visible || !outdoorGround) return;
+    this.puddles.material.opacity = 0.64 * this.wetness * mix * (1 - this.snowCover);
+    this.snowBanks.material.opacity = 0.94 * this.snowCover * mix;
+    const gx = Math.floor(camera.position.x / 1.65);
+    const gz = Math.floor(camera.position.z / 1.65);
+    const cell = `${gx}:${gz}`;
+    this.depositRefresh -= dt;
+    if (cell === this.depositCell && this.depositRefresh > 0) return;
+    this.depositCell = cell;
+    this.depositRefresh = 0.75;
+    let wet = 0;
+    let white = 0;
+    const transform = this.depositTransform;
+    for (let i = gx - 6; i <= gx + 6; i++) for (let j = gz - 6; j <= gz + 6; j++) {
+      const rnd = lcg(Math.imul(i, 73856093) ^ Math.imul(j, 19349663));
+      const p = { x: (i + 0.2 + rnd() * 0.6) * 1.65, z: (j + 0.2 + rnd() * 0.6) * 1.65 };
+      if (sheltered(p.x, -Infinity, p.z, shelters, 0.92)) continue;
+      const y = outdoorGround(p);
+      if (y === null) continue;
+      const edge = outdoorGround({ x: p.x + 0.55, z: p.z + 0.55 });
+      if (edge === null || Math.abs(edge - y) > 0.09) continue;
+      transform.rotation.set(-Math.PI / 2, 0, rnd() * Math.PI);
+      transform.position.set(p.x, y + 0.027, p.z);
+      transform.scale.set(0.38 + rnd() * 0.45, 0.23 + rnd() * 0.22, 1);
+      transform.updateMatrix();
+      if (rnd() > 0.28) this.puddles.setMatrixAt(wet++, transform.matrix);
+      transform.position.y += 0.009;
+      transform.scale.multiplyScalar(1.28);
+      transform.updateMatrix();
+      this.snowBanks.setMatrixAt(white++, transform.matrix);
+    }
+    this.puddles.count = wet;
+    this.snowBanks.count = white;
+    this.puddles.instanceMatrix.needsUpdate = true;
+    this.snowBanks.instanceMatrix.needsUpdate = true;
+  }
   private dot = softDot();
   private leafMap = leafTexture();
 
@@ -104,49 +164,66 @@ export class WeatherFx {
       o.visible = false;
       this.group.add(o);
     }
+    for (const mesh of [this.puddles, this.snowBanks]) {
+      mesh.count = 0;
+      mesh.frustumCulled = false;
+      this.deposits.add(mesh);
+    }
+    this.group.add(this.deposits);
     this.group.visible = false;
   }
 
   /** 每格：整組跟著鏡頭，照強度更新要畫的粒子。`mix` 是進出遊玩模式的漸變（0 就整組藏起來）。 */
-  update(dt: number, camera: THREE.Camera, weather: Weather, mix: number) {
+  update(dt: number, camera: THREE.Camera, weather: Weather, mix: number,
+    shelters: readonly WeatherShelter[] = [], outdoorGround?: (p: Point) => number | null) {
+    this.updateDeposits(dt, camera, weather, mix, shelters, outdoorGround);
     const rain = weather.rain * mix;
     const snow = weather.snow * mix;
     const leaves = weather.leaves * mix;
-    const any = rain > 0.01 || snow > 0.01 || leaves > 0.01;
+    const any = rain > 0.01 || snow > 0.01 || leaves > 0.01 || this.deposits.visible;
     this.group.visible = any;
     if (!any) return;
     this.t += dt;
     // 方盒底在腳下附近：鏡頭高度（約眼高）往下 2、往上到 H − 2
     this.group.position.set(camera.position.x, camera.position.y - 2, camera.position.z);
 
+    this.deposits.position.copy(this.group.position).negate();
+    const covered = (x: number, y: number, z: number) => sheltered(
+      x + this.group.position.x, y + this.group.position.y, z + this.group.position.z, shelters, 0.09);
+
     this.snow.visible = snow > 0.01;
     if (this.snow.visible) {
       const n = Math.floor(SNOW_COUNT * Math.min(1, snow));
       const p = this.snow.geometry.getAttribute('position') as THREE.BufferAttribute;
+      let drawn = 0;
       for (let i = 0; i < n; i++) {
         const o = i * 4;
         const y = (((this.snowSeed[o + 2]! - this.t * SNOW_SPEED) % H) + H) % H;
         const sway = Math.sin(this.t * 0.8 + this.snowSeed[o + 3]!) * 0.5;
-        p.setXYZ(i, this.snowSeed[o]! + sway, y, this.snowSeed[o + 1]! + Math.cos(this.t * 0.6 + this.snowSeed[o + 3]!) * 0.4);
+        const x = this.snowSeed[o]! + sway;
+        const z = this.snowSeed[o + 1]! + Math.cos(this.t * 0.6 + this.snowSeed[o + 3]!) * 0.4;
+        if (!covered(x, y, z)) p.setXYZ(drawn++, x, y, z);
       }
       p.needsUpdate = true;
-      this.snow.geometry.setDrawRange(0, n);
+      this.snow.geometry.setDrawRange(0, drawn);
     }
 
     this.rain.visible = rain > 0.01;
     if (this.rain.visible) {
       const n = Math.floor(RAIN_COUNT * Math.min(1, rain));
       const p = this.rain.geometry.getAttribute('position') as THREE.BufferAttribute;
+      let drawn = 0;
       for (let i = 0; i < n; i++) {
         const o = i * 3;
         const y = (((this.rainSeed[o + 2]! - this.t * RAIN_SPEED) % H) + H) % H;
         const x = this.rainSeed[o]!;
         const z = this.rainSeed[o + 1]!;
-        p.setXYZ(i * 2, x, y, z);
-        p.setXYZ(i * 2 + 1, x - 0.06, y + RAIN_LEN, z); // 雨絲微斜
+        if (covered(x, y, z)) continue;
+        p.setXYZ(drawn++, x, y, z);
+        p.setXYZ(drawn++, x - 0.06, y + RAIN_LEN, z); // 雨絲微斜
       }
       p.needsUpdate = true;
-      this.rain.geometry.setDrawRange(0, n * 2);
+      this.rain.geometry.setDrawRange(0, drawn);
       (this.rain.material as THREE.LineBasicMaterial).opacity = 0.25 + 0.3 * Math.min(1, rain);
     }
 
@@ -200,6 +277,11 @@ export class WeatherFx {
     for (const o of [this.snow, this.rain, this.leaves]) {
       o.geometry.dispose();
       (o.material as THREE.Material).dispose();
+    }
+    for (const mesh of [this.puddles, this.snowBanks]) {
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+      mesh.dispose();
     }
     this.leaves.dispose();
     this.dot.dispose();

@@ -17858,7 +17858,17 @@ export class CityScene {
     }
     this.updateTowerHint();
     this.updateTreeDamage();
-    this.weatherFx.update(dt, this.camera, this.weather, this.timeMix);
+    const weatherShelter = this.home ? [
+      { box: this.home.box, roof: HOME_H + 0.14 },
+      { box: this.home.garage, roof: HOME_STORY + 0.16 }
+    ] : [];
+    const store = this.suburbs?.costco;
+    if (store) weatherShelter.push({ box: store.inner, roof: COSTCO_WALL_H });
+    this.weatherFx.update(dt, this.camera, this.weather, this.timeMix, weatherShelter,
+      this.pixelOn ? undefined : (point) => {
+        if (this.swimmingAt(point, 0) || inHomePool(this.home, point)) return null;
+        return this.groundAt(point, 0);
+      });
     this.skyBodies.update(this.camera, this.atm.bodies, this.atm.night, Math.max(this.weather.rain, this.weather.snow * 0.6), this.timeMix);
     this.updateFireworks();
     // 整個畫面被別的東西蓋住（S130 公會）：照常模擬（車流主機、多人同步），只是不畫
