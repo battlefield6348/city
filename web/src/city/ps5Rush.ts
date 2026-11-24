@@ -2,7 +2,8 @@
 // 開跑後幾百個 NPC 跟玩家一起沿中央走道衝向賣場最深處唯一一台 PS5；路上撿道具阻止別人，擺錘、旋轉掃桿擋路。
 // 座標全用賣場局部座標（u 左右、s 從正門往深處，同 costcoLocal），場景負責換成世界座標。
 // 同步：車流主機跑 stepRush、廣播 packRush；其他人 applyRush 照抄，玩家的動作（用道具、搶、推人）送事件給主機。
-import { costcoLocal, type Costco } from './costco';
+import { costcoLocal, WAREHOUSE_D, WAREHOUSE_HW, type Costco } from './costco';
+import { flowDir, flowField, navGrid, type NavGrid } from './navGrid';
 import { seeded } from './rites';
 import { moveWithin, type Box, type Point } from './walk';
 
@@ -26,6 +27,9 @@ export const GRAB_R = 0.8;
 export const BELL = { u: 0, s: 2.2, r: 0.6 }; // 開賣鈴：一進正門的正中間（2026-11-23 使用者），離門內按 E 出門的範圍（s ≤ 1.45）有一段；按了 BELL_DELAY 秒後開搶
 export const BELL_DELAY = 20;
 const BOUNDS: Box = { minX: -LANE_HW, maxX: LANE_HW, minZ: 0.5, maxZ: 32.3 };
+// 第二階段追持有者時 NPC 能走整個賣場（2026-11-24 使用者截圖：持有者躲進兩側貨架走道，NPC 被擋在中央走道邊上全部卡住）
+const STORE: Box = { minX: -WAREHOUSE_HW + 0.4, maxX: WAREHOUSE_HW - 0.4, minZ: 0.5, maxZ: WAREHOUSE_D - 0.4 };
+const NAV_CELL = 0.3;
 const CHECKOUT = { u0: 3.3, s1: 3.6 }; // 起跑區右後方是收銀台，不放人
 
 export const RUNNER_R = 0.12;
@@ -163,6 +167,7 @@ export interface RushState {
   holdT: number; // 這個人拿了幾秒
   shieldUntil: number; // 比賽時間，之前打不動
   holderGone: number; // 拿著的玩家不在賣場裡幾秒了（離線、跑出去）
+  nav?: { at: { u: number; s: number }; t: number; dist: Float32Array }; // 主機：往持有者的找路（不同步）
 }
 export interface RushPlayer {
   id: number;
@@ -174,11 +179,11 @@ export interface RushPlayer {
 /** 走道上擋人的東西（貨架、促銷棧板、搶購棧板）換成賣場局部座標的方框，加上人的半徑。 */
 export function rushBoxes(c: Costco): Box[] {
   const out: Box[] = [];
-  for (const b of [...c.racks.map((r) => r.box), c.pallets.ps5.box, c.pallets.gta6.box]) {
+  // 整個賣場的貨架、收銀台都算（第二階段 NPC 會進兩側走道）；第一階段 NPC 照樣夾在中央走道 BOUNDS 裡
+  for (const b of [...c.racks.map((r) => r.box), c.pallets.ps5.box, c.pallets.gta6.box, c.checkout.box]) {
     const a = costcoLocal(c, { x: b.minX, z: b.minZ });
     const z = costcoLocal(c, { x: b.maxX, z: b.maxZ });
-    const box = { minX: Math.min(a.u, z.u) - RUNNER_R, maxX: Math.max(a.u, z.u) + RUNNER_R, minZ: Math.min(a.s, z.s) - RUNNER_R, maxZ: Math.max(a.s, z.s) + RUNNER_R };
-    if (box.maxX > BOUNDS.minX && box.minX < BOUNDS.maxX && box.maxZ > BOUNDS.minZ && box.minZ < BOUNDS.maxZ) out.push(box);
+    out.push({ minX: Math.min(a.u, z.u) - RUNNER_R, maxX: Math.max(a.u, z.u) + RUNNER_R, minZ: Math.min(a.s, z.s) - RUNNER_R, maxZ: Math.max(a.s, z.s) + RUNNER_R });
   }
   for (const b of wallBoxes()) out.push({ minX: b.minX - RUNNER_R, maxX: b.maxX + RUNNER_R, minZ: b.minZ - RUNNER_R, maxZ: b.maxZ + RUNNER_R });
   return out;
@@ -382,6 +387,12 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
     }
   }
   const hold = holderAt(st, players);
+  const area = st.holder !== null ? STORE : BOUNDS;
+  // 往持有者的找路：從他往外擴散算每格離他幾步，大家共用；他動了一格以上或過了一秒才重算
+  const paths = hold ? navOf(boxes) : null;
+  if (hold && paths && (!st.nav || t - st.nav.t > 1 || Math.hypot(st.nav.at.u - hold.u, st.nav.at.s - hold.s) > NAV_CELL * 2)) {
+    st.nav = { at: { u: hold.u, s: hold.s }, t, dist: flowField(paths, { x: hold.u, z: hold.s }) };
+  }
   const rand = st.rand;
   const pend = stagePendulums(st, t);
   // 格子：找附近的人
@@ -454,7 +465,7 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
     const foe = chaseTarget(st, n, players);
     if (!foe) n.chase = NaN;
     const mine = st.holder === -(i + 1);
-    const aim = mine ? flee(st, n, players, rand, dt) : (foe ?? (hold ? waypointTo(n, hold) : waypoint(n))); // 生存模式：拿著的逃、其他人追他
+    const aim = mine ? flee(st, n, players, rand, dt) : (foe ?? (hold ? chaseHolder(st, n, hold, paths) : waypoint(n))); // 生存模式：拿著的逃、其他人追他（照找路繞過貨架）
     let du = aim.u - n.u;
     let ds = aim.s - n.s;
     const dl = Math.hypot(du, ds) || 1;
@@ -484,7 +495,7 @@ export function stepRush(st: RushState, t: number, dt: number, boxes: Box[], pla
     const speed = n.speed * (n.boost > 0 ? BOOST.factor : 1) * (n.st === 2 ? 0.5 : foe ? 1.15 : 1) * phaseSpeed(st, -(i + 1));
     n.boost = Math.max(0, n.boost - dt);
     const want = { x: n.u + du * speed * dt + pu * 0.5, z: n.s + ds * speed * dt + ps * 0.5 };
-    const got = moveWithin({ x: n.u, z: n.s }, want.x - n.u, want.z - n.s, boxes, BOUNDS);
+    const got = moveWithin({ x: n.u, z: n.s }, want.x - n.u, want.z - n.s, boxes, area);
     const moved = Math.hypot(got.x - n.u, got.z - n.s);
     if (moved > 0.0005) n.h = Math.atan2(got.x - n.u, got.z - n.s);
     n.stuck = moved < speed * dt * 0.25 ? n.stuck + dt : 0;
@@ -643,6 +654,19 @@ function waypoint(n: Runner): { u: number; s: number } {
 }
 
 /** 往 target 跑：中間隔著紙箱牆就先去那道牆離自己最近的缺口（前後兩個方向都行）。 */
+const navs = new WeakMap<Box[], NavGrid>();
+function navOf(boxes: Box[]): NavGrid {
+  let g = navs.get(boxes);
+  if (!g) navs.set(boxes, (g = navGrid(STORE, boxes, NAV_CELL)));
+  return g;
+}
+/** 追持有者：照找路往步數少的那格走（繞過貨架、紙箱牆），很近或找不到路就直接衝過去。 */
+function chaseHolder(st: RushState, n: Runner, hold: { u: number; s: number }, grid: NavGrid | null): { u: number; s: number } {
+  if (!grid || !st.nav || Math.hypot(hold.u - n.u, hold.s - n.s) < 1) return hold;
+  const d = flowDir(grid, st.nav.dist, { x: n.u, z: n.s });
+  return d ? { u: n.u + d.x, s: n.s + d.z } : hold;
+}
+
 function waypointTo(n: Runner, target: { u: number; s: number }): { u: number; s: number } {
   const dir = Math.sign(target.s - n.s);
   const walls = WALLS.filter((w) => (dir > 0 ? w.s > n.s + 0.1 && w.s < target.s : w.s < n.s - 0.1 && w.s > target.s)).sort((a, b) => Math.abs(a.s - n.s) - Math.abs(b.s - n.s));

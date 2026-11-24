@@ -137,6 +137,23 @@ describe('ps5Rush', () => {
     expect(obstacleHit(40, p.u, p.s, stagePendulums(st, 40))?.c).not.toBe('pendulum');
   });
 
+  it('第二階段持有者躲進兩側貨架走道，NPC 會繞過貨架追進去（2026-11-24 使用者截圖：全部卡在中央走道邊上）', () => {
+    const inBox = (u: number, s: number) => boxes.some((b) => u > b.minX && u < b.maxX && s > b.minZ && s < b.maxZ);
+    // 中央走道外（|u| > LANE_HW）、兩側走道裡一個空的位置
+    let spot: { u: number; s: number } | null = null;
+    for (let u = -12; u >= -22 && !spot; u -= 0.5) for (let s = 12; s <= 26 && !spot; s += 0.5) if (!inBox(u, s) && !inBox(u - 0.5, s) && !inBox(u + 0.5, s)) spot = { u, s };
+    expect(spot).not.toBeNull();
+    const st = createRush(13);
+    expect(playerGrab(st, 7, GOAL.u, GOAL.s, 30)).toBe(true);
+    let closest = Infinity;
+    for (let t = 30; t < 70 && st.winner === null; t += 0.1) {
+      stepRush(st, t, 0.1, boxes, [{ id: 7, ...spot!, down: false }]);
+      if (st.holder !== 7) break; // 被打死換人也算追到
+      for (const n of st.npcs) closest = Math.min(closest, Math.hypot(n.u - spot!.u, n.s - spot!.s));
+    }
+    expect(st.holder !== 7 || closest < 0.6).toBe(true);
+  });
+
   it('擺錘擺到底會把人打飛，掃桿轉過來會打到', () => {
     const p = pendulumAt(0);
     expect(p).toHaveLength(8);
