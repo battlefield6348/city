@@ -13077,11 +13077,11 @@ export class CityScene {
     const c = camera.position;
     const b = this.home.box;
     const show = this.mode === 'walk' && !this.pixelOn && c.x > b.minX && c.x < b.maxX && c.z > b.minZ && c.z < b.maxZ && c.y < HOME_H;
-    // 這格畫布已經照 tvHole 原本的狀態畫好：洞還在的這格疊層不能藏（不然露出頁面底色閃一下），下一格洞收掉了才藏
-    const layerOn = show || this.tvHole.visible;
-    if (layerOn !== this.tvShown) {
-      this.tvShown = layerOn;
-      this.tvLayer.domElement.style.display = layerOn ? '' : 'none'; // 第三人稱鏡頭暫時在牆外時只藏畫面，聲音照距離；人離開住家由上面卸載
+    // 疊層在畫布後面，看不看得到只靠 tvHole 挖不挖洞；疊層本身一直顯示——2026-11-23 使用者回報走出落地窗到平台聲音就不見：
+    // 原本鏡頭出了主屋就把疊層設成 display:none，Chrome 會讓藏起來的嵌入影片停掉或靜音（無頭測試量不到，播放器回報照播）
+    if (!this.tvShown) {
+      this.tvShown = true;
+      this.tvLayer.domElement.style.display = '';
     }
     this.tvHole.visible = show;
     // 離電視越遠越小聲（2026-11-23 使用者）；同日使用者要再大聲：3 內全音量（整個客廳），之後與距離成反比、最低 35。YouTube 上限就是 100
@@ -13091,7 +13091,7 @@ export class CityScene {
       if (this.tvVolume < 0) this.tvCommand('unMute', []);
       this.tvVolume = vol;
     }
-    if (layerOn) this.tvLayer.render(this.tvScene, camera);
+    this.tvLayer.render(this.tvScene, camera);
   }
 
   private renderLabels(camera: THREE.Camera) {
