@@ -91,7 +91,7 @@ describe('舞廳燈開關同步', () => {
   });
 });
 
-describe('夜店銀幕開關同步（S184）', () => {
+describe('夜店銀幕開關同步（S185）', () => {
   it('打包拆開一樣，壞資料不收', async () => {
     const { packScreen, parseScreen } = await import('./homeTv');
     expect(parseScreen(packScreen({ on: false, t: 99 }))).toEqual({ on: false, t: 99 });

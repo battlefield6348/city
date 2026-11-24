@@ -97,7 +97,7 @@ export function buildOfficeRoom(kit: OfficeKit | null, mat: Mat): THREE.Group {
   exit.position.set(OFFICE.door.x, 1.48, dz - 0.02);
   exit.rotation.y = Math.PI;
   world.add(exit);
-  // 超大銀幕（S184）：舞台背面北牆，深色邊框加黑色螢幕面；播放時場景在螢幕面前挖洞露出 YouTube（同客廳電視），關掉就是這塊黑幕
+  // 超大銀幕（S185）：舞台背面北牆，深色邊框加黑色螢幕面；播放時場景在螢幕面前挖洞露出 YouTube（同客廳電視），關掉就是這塊黑幕
   const sc = CLUB_SCREEN;
   solid(new THREE.BoxGeometry(sc.w + 0.3, sc.h + 0.3, 0.08), '#0b0912', 0, sc.y, -D / 2 + 0.04);
   neon(new THREE.BoxGeometry(sc.w + 0.34, 0.03, 0.02), NEON_VIOLET, 0, sc.y - sc.h / 2 - 0.17, -D / 2 + 0.085);
@@ -115,7 +115,7 @@ export function buildOfficeRoom(kit: OfficeKit | null, mat: Mat): THREE.Group {
         world.add(m);
       }
   mergeStatic(world);
-  // 舞廳燈（S184）：常駐開著，場景每格照真實時間呼叫 updateOfficeRoom；合併靜態件之後才加（彩球會轉）
+  // 舞廳燈（S185）：常駐開著，場景每格照真實時間呼叫 updateOfficeRoom；合併靜態件之後才加（彩球會轉）
   const disco = makeClubDisco();
   world.add(disco.group);
   world.userData.disco = disco.update;
@@ -128,7 +128,7 @@ export function updateOfficeRoom(room: THREE.Object3D, now: number) {
 }
 
 /**
- * 夜店本體與兩旁停車場（S184；同日使用者：方塊融不進市景，改用現成模型）：Kenney Commercial `CLUB.model`，
+ * 夜店本體與兩旁停車場（S185；同日使用者：方塊融不進市景，改用現成模型）：Kenney Commercial `CLUB.model`，
  * 照 cityHall.ts 的 CLUB 縮放（模型正面 −z 朝北、原點在底面中心）；`parts` 是場景載好的模型（貼圖已換成點綴色白色的色票），
  * 還沒載好或載入失敗時畫同大小的灰色方塊。原點放廣場中心的街區面；門與招牌另外由 makeOfficeSign 畫。
  */

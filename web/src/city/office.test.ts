@@ -26,7 +26,7 @@ function cities(count: number): CityLayout[] {
 }
 const inBox = (p: { x: number; z: number }, b: Box) => p.x > b.minX && p.x < b.maxX && p.z > b.minZ && p.z < b.maxZ;
 
-describe('夜店的門（S184：市政大樓後方獨立一棟）', () => {
+describe('夜店的門（S185：市政大樓後方獨立一棟）', () => {
   const layouts = cities(30);
   it('在市政廣場裡、大樓後方（北側），門外站得了人（不在建築、路燈、樹、花台裡），門前按得到', () => {
     for (const layout of layouts) {
@@ -51,7 +51,7 @@ describe('夜店的門（S184：市政大樓後方獨立一棟）', () => {
   });
 });
 
-describe('超大銀幕與開關（S184）', () => {
+describe('超大銀幕與開關（S185）', () => {
   it('銀幕貼著北牆、在房間裡、不碰天花板與地板；開關前按得到、出生點按不到', () => {
     expect(CLUB_SCREEN.z).toBeGreaterThan(-OFFICE.half.z);
     expect(CLUB_SCREEN.w / 2).toBeLessThan(OFFICE.half.x);

@@ -134,7 +134,7 @@ export function parseDisco(data: unknown): DiscoState | null {
   return { mode: DISCO_MODES[m]!, t };
 }
 
-// 夜店超大銀幕的開關（S184，2026-11-24 使用者：銀幕太大要能關；關掉只停畫面、歌照放）：同舞廳燈，取時間比較新的
+// 夜店超大銀幕的開關（S185，2026-11-24 使用者：銀幕太大要能關；關掉只停畫面、歌照放）：同舞廳燈，取時間比較新的
 export interface ScreenState {
   on: boolean;
   t: number; // 切換的電腦時間（毫秒）；0 是沒人切過（預設開著）

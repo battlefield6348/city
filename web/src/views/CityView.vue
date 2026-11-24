@@ -111,7 +111,7 @@ const tvPlaySrc = (src: TvSource) => setTv(tvPlay(src, Date.now()));
 const tvPauseNow = () => setTv(tvPause(homeTv.value, Date.now()));
 const tvResumeNow = () => setTv(tvResume(homeTv.value, Date.now()));
 const tvStopNow = () => setTv(tvStop(Date.now()));
-// 夜店點歌（S184，2026-11-24 使用者：跟住家一樣）：人在夜店裡手機才有「夜店點歌」，狀態放進城市狀態 ck 廣播；銀幕開關 cs
+// 夜店點歌（S185，2026-11-24 使用者：跟住家一樣）：人在夜店裡手機才有「夜店點歌」，狀態放進城市狀態 ck 廣播；銀幕開關 cs
 const clubTv = ref<HomeTvState>(TV_OFF);
 const clubScreenOn = ref(true);
 let clubTipShown = false; // 進夜店的手機提示只跳一次
@@ -1229,7 +1229,7 @@ const presence = !PLAY ? undefined : setInterval(() => {
   if (homeTv.value.t) (state as { tv?: unknown }).tv = packTv(homeTv.value); // 知道電視狀態的人都帶著，晚進來的人收得到
   const disco = sc.discoState();
   if (disco.t) (state as { dc?: unknown }).dc = packDisco(disco); // 舞廳燈開關同理
-  if (clubTv.value.t) (state as { ck?: unknown }).ck = packTv(clubTv.value); // 夜店點歌、銀幕開關同理（S184）
+  if (clubTv.value.t) (state as { ck?: unknown }).ck = packTv(clubTv.value); // 夜店點歌、銀幕開關同理（S185）
   const screen = sc.clubScreenState();
   if (screen.t) (state as { cs?: unknown }).cs = packScreen(screen);
   if (!trackKinds.value.length) trackKinds.value = sc.trackKinds();

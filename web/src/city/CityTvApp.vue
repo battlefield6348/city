@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 手機的「電視」分頁（2026-11-20 使用者：用手機控制客廳電視投影、放 YouTube 連結、多人一起看）：
 // 只有人在住家裡才能操作（inHome）；貼連結播放、暫停／繼續、關掉。狀態由 CityView 交給場景並同步給大家。
-// 夜店點歌（S184，club）共用這個畫面：人在夜店裡才能點、多一個銀幕開關，沒有舞廳燈那段
+// 夜店點歌（S185，club）共用這個畫面：人在夜店裡才能點、多一個銀幕開關，沒有舞廳燈那段
 import { ref } from 'vue';
 import { parseYouTube, tvOn, type HomeTvState, type TvSource } from './homeTv';
 import { canListenTab } from './tabBeat';

@@ -1421,7 +1421,7 @@ export interface CitySceneEvents {
   firework: (kind: 'launch' | 'boom', dist: number) => void;
   bell: (dist: number) => void; // 腳踏車按鈴（S158）：自己按的 dist 是 0，別人按的是離自己多遠 // 海上煙火升空／炸開（S137），dist 是離自己多遠（CityView 照它延遲、調音量）
   office?: (inside: boolean) => void; // 進出 OFFICE（S162）：HUD 收起武器
-  clubScreen?: (on: boolean) => void; // 夜店銀幕開關變了（S184）：手機的點歌分頁跟著顯示
+  clubScreen?: (on: boolean) => void; // 夜店銀幕開關變了（S185）：手機的點歌分頁跟著顯示
   sanctuary: (kind: SiteKind | null) => void; // 走進、開進哪座聖地的平台（S38-6，環境音、收起武器的提示用），離開給 null
   // 死了（開始死亡畫面，S33）給怎麼死的（S36 跳傘摔死另外一種說法）、復活給 null
   death: (cause: DeathCause | null) => void;
@@ -2405,7 +2405,7 @@ export class CityScene {
   private pier: Pier | null = null;
   private pierView: { group: THREE.Group; buoys: THREE.Object3D[] } | null = null;
   // OFFICE 資訊業紓壓遊樂場（S162）：側門在哪一棟、招牌、地圖底下的房間、家具模型、自己在不在裡面
-  private clubObj: THREE.Group | null = null; // 市政大樓後方的夜店外觀（S184）
+  private clubObj: THREE.Group | null = null; // 市政大樓後方的夜店外觀（S185）
   private officeAt: OfficeSite | null = null;
   private officeSign: THREE.Group | null = null;
   private officeRoom: THREE.Group | null = null;
@@ -7356,7 +7356,7 @@ export class CityScene {
     this.scene.add(this.bikeProps);
   }
 
-  // 夜店的門與 OFFICE 招牌（S162；S184 起在市政大樓後方那棟的北牆，建築本體跟市政大樓一起畫）；不在城市群組，自己收
+  // 夜店的門與 OFFICE 招牌（S162；S185 起在市政大樓後方那棟的北牆，建築本體跟市政大樓一起畫）；不在城市群組，自己收
   private placeOffice(layout: CityLayout) {
     if (this.officeSign) dropOfficeObject(this.scene, this.officeSign);
     this.officeSign = null;
@@ -7387,7 +7387,7 @@ export class CityScene {
     if (this.mode !== 'walk' || this.driving || this.inVehicle || this.dead !== null || this.flight || this.tower) return false;
     if (this.inOfficeRoom) {
       if (atClubSwitch(this.eye)) {
-        this.toggleClubScreen(); // 銀幕開關（S184）：CityView 每次送狀態帶 cs
+        this.toggleClubScreen(); // 銀幕開關（S185）：CityView 每次送狀態帶 cs
         return true;
       }
       if (!atOfficeExit(this.eye) || this.lying()) return false;
@@ -11602,7 +11602,7 @@ export class CityScene {
     }
   }
 
-  // 夜店兩旁的停車場（S184）：廣場局部座標換世界，跟聖地停車場一樣由 updateLots 停車、補車
+  // 夜店兩旁的停車場（S185）：廣場局部座標換世界，跟聖地停車場一樣由 updateLots 停車、補車
   private clubLots() {
     const civic = this.layout?.districts.find((d) => d.civic);
     if (!civic) return [];
@@ -12950,7 +12950,7 @@ export class CityScene {
   private tvObj: CSS3DObject | null = null;
   private tvFrame: HTMLIFrameElement | null = null;
   private tvState: HomeTvState = TV_OFF;
-  // 夜店超大銀幕（S184，2026-11-24 使用者：跟住家一樣手機點歌）：同一個播放器，人在哪裡就播哪一台的狀態
+  // 夜店超大銀幕（S185，2026-11-24 使用者：跟住家一樣手機點歌）：同一個播放器，人在哪裡就播哪一台的狀態
   private clubTv: HomeTvState = TV_OFF;
   private clubScreen: ScreenState = SCREEN_DEFAULT;
   private tvWhere: 'home' | 'club' | null = null; // 播放器現在載的是哪一台
@@ -13009,7 +13009,7 @@ export class CityScene {
     this.applyTv('home', prev, s);
   }
 
-  /** 夜店點歌（S184）：狀態由 CityView 同步，同客廳電視。 */
+  /** 夜店點歌（S185）：狀態由 CityView 同步，同客廳電視。 */
   setClubTv(s: HomeTvState) {
     const prev = this.clubTv;
     this.clubTv = s;
@@ -15250,7 +15250,7 @@ export class CityScene {
       hall.position.set(d.x + d.width / 2, PLATE_TOP, d.z + d.depth / 2);
       this.city.add(hall);
       this.hallObj = hall;
-      // 大樓後方的夜店（S184）：用城裡同一包商業大樓模型（色票的點綴格是白的），擋人在 cityHall.ts 的 cityHallBodies
+      // 大樓後方的夜店（S185）：用城裡同一包商業大樓模型（色票的點綴格是白的），擋人在 cityHall.ts 的 cityHallBodies
       const parts = this.models?.meshes[CLUB.model];
       const club = makeClubBuilding(parts ? parts.map((m) => ({ ...m, map: this.models!.accents.commercial })) : null, MODELS[CLUB.model]!);
       club.position.copy(hall.position);
@@ -17950,7 +17950,7 @@ export class CityScene {
     this.updateLots();
     this.updateMazu();
     (this.clubObj?.userData.update as ((t: number) => void) | undefined)?.(performance.now() / 1000); // 夜店門口雨棚的跑馬燈
-    if (this.officeRoom && this.inOfficeRoom) updateOfficeRoom(this.officeRoom, performance.now() / 1000); // 夜店舞廳燈常駐（S184）
+    if (this.officeRoom && this.inOfficeRoom) updateOfficeRoom(this.officeRoom, performance.now() / 1000); // 夜店舞廳燈常駐（S185）
     if (this.beachView) this.beachView.update(Date.now() / 1000, this.nightness(), this.seaSunNow());
     this.portView?.update(Date.now() / 1000, this.mode === 'walk' && !!this.port && (inPort(this.port, this.eye) || !!this.seaLife?.warning));
     if (this.church) flickerCandles(this.church, performance.now() / 1000);

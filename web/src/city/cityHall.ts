@@ -30,7 +30,7 @@ const FRONT = -H.back + H.mainD / 2; // 主樓正面（大門）的 z
 const STEPS_END = FRONT + H.porticoD + 0.3 + 5 * 0.22; // 大台階最前緣（同 cityHallModel 的五階）
 const DOOR_REACH = 2; // 台階前多遠內算站在大門口
 
-// 夜店（S184，2026-11-24 使用者：OFFICE 搬到市政大樓後方、自己一棟；同日使用者：方塊融不進市景，改用現成模型）：
+// 夜店（S185，2026-11-24 使用者：OFFICE 搬到市政大樓後方、自己一棟；同日使用者：方塊融不進市景，改用現成模型）：
 // Kenney Commercial building-k（寬矮店面，正面 −z 剛好朝北、背對大樓），水平等比縮到寬 w、高照三層樓（同 pickModel 的縮法）
 const CLUB_MODEL = MODELS['building-k']!;
 const CLUB_W = 4.4;
@@ -38,7 +38,7 @@ const CLUB_D = (CLUB_W * CLUB_MODEL.halfZ) / CLUB_MODEL.halfX;
 const HALL_BACK = -H.back - H.mainD / 2 - 0.3; // 大樓本體北緣
 export const CLUB = { model: 'building-k', w: CLUB_W, d: CLUB_D, h: 3 * FLOOR_HEIGHT, z: HALL_BACK - 0.75 - CLUB_D / 2 }; // 跟大樓之間留一條走道
 
-// 夜店兩旁的停車場（S184 同日使用者要停車位）：北緣到大樓北緣之間，各一排 6 格、車頭朝北邊的路
+// 夜店兩旁的停車場（S185 同日使用者要停車位）：北緣到大樓北緣之間，各一排 6 格、車頭朝北邊的路
 const LOT_X0 = CLUB_W / 2 + 0.5;
 const LOT_X1 = 8.4; // 廣場半寬 9，留一點人行道
 const SLOT_W = (LOT_X1 - LOT_X0) / 6;

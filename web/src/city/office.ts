@@ -1,5 +1,5 @@
 // OFFICE 資訊業紓壓遊樂場（S162，純函式；設計見 docs/designs/2026-11-19-office-venue.md）：
-// S184 起是市政大樓後方獨立一棟夜店，門上掛 OFFICE 招牌，按 E 傳送到地圖底下的房間；舞台背面牆有超大銀幕（手機點歌）。
+// S185 起是市政大樓後方獨立一棟夜店，門上掛 OFFICE 招牌，按 E 傳送到地圖底下的房間；舞台背面牆有超大銀幕（手機點歌）。
 // 房間照軍艦砲塔室的做法（warshipRooms.ts：ROOM_Y、設計尺寸 × ROOM_SCALE），放在離砲塔室很遠的位置。
 // 房間座標：原點是地板中心，x 往東、z 往南；門在南牆，中央舞台在中間偏北。
 import { CLUB } from './cityHall';
@@ -10,8 +10,8 @@ import type { Box, Point } from './walk';
 
 export const OFFICE_DOOR_REACH = 0.45; // 站在門前多近按 E 進去
 export const OFFICE_DOOR_OUT = 0.3; // 出來時站在門外多遠
-export const OFFICE_H = 5; // 天花板高（設計尺寸；世界 2.5）：S184 從 3.2 拉高，背面牆掛得下超大銀幕
-/** 超大銀幕（S184）：北牆（舞台背面）正中，16:9；y 是中心高（設計尺寸，房間座標）。 */
+export const OFFICE_H = 5; // 天花板高（設計尺寸；世界 2.5）：S185 從 3.2 拉高，背面牆掛得下超大銀幕
+/** 超大銀幕（S185）：北牆（舞台背面）正中，16:9；y 是中心高（設計尺寸，房間座標）。 */
 export const CLUB_SCREEN = { w: 7.2, h: 4.05, y: 2.75, z: -6 + 0.1 }; // z 在邊框（北牆往外 0.08）前面，挖洞才不會被邊框擋住
 /** 銀幕開關：北牆、銀幕右邊（站的位置）。 */
 export const CLUB_SWITCH = { x: 4.8, z: -5.5 };
@@ -147,7 +147,7 @@ export interface OfficeSite {
 }
 
 /**
- * 夜店的門（S184，2026-11-24 使用者：OFFICE 搬到市政大樓後方、獨立一棟；原本挑一棟 5～9 層商業大樓開側門）：
+ * 夜店的門（S185，2026-11-24 使用者：OFFICE 搬到市政大樓後方、獨立一棟；原本挑一棟 5～9 層商業大樓開側門）：
  * 市政廣場北側那棟（cityHall.ts 的 CLUB）北牆正中。沒有市政廣場回 null。
  */
 export function officeSite(layout: CityLayout): OfficeSite | null {
