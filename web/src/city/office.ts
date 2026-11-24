@@ -42,6 +42,9 @@ const face = (from: Point, to: Point) => Math.atan2(to.x - from.x, to.z - from.z
 const sofas: Point[] = [{ x: -5, z: 2.6 }, { x: -3, z: 3.9 }];
 const armchairs: Point[] = [{ x: -6.4, z: 0.4 }, { x: 4.6, z: -4 }, { x: -4.6, z: -4 }];
 const BAR_TABLE = { x: 5.4, z: 3.4 };
+/** 吧檯（S185，2026-11-24 使用者：吧檯裡有 Bartender 可以點酒）：東牆前一條長檯，Bartender 站檯後面朝西；站在檯前 BAR_REACH 內按 E 點酒。 */
+export const BAR = { x0: 6.2, x1: 6.8, z0: -1.8, z1: 1.8, h: 0.55, tender: { x: 7.4, z: 0, heading: -Math.PI / 2 } };
+const BAR_REACH = 0.7;
 const stools: Point[] = [0, 1, 2].map((i) => ({ x: BAR_TABLE.x + Math.sin(i * 2.1 + 0.6) * 0.45, z: BAR_TABLE.z + Math.cos(i * 2.1 + 0.6) * 0.45 }));
 export const FURNISH_SIZE: Record<Furnish, { len?: number; height?: number }> = {
   sofa: { len: 1.12 }, // 約 2.1 公尺長
@@ -65,7 +68,8 @@ export const OFFICE: OfficeRoom = {
     ...sofas.map((p) => ({ box: box(p.x - 0.5, p.x + 0.5, p.z - 0.5, p.z + 0.5), h: 0.45 })),
     ...armchairs.map((p) => ({ box: box(p.x - 0.25, p.x + 0.25, p.z - 0.25, p.z + 0.25), h: 0.45 })),
     { box: box(BAR_TABLE.x - 0.22, BAR_TABLE.x + 0.22, BAR_TABLE.z - 0.22, BAR_TABLE.z + 0.22), h: 0.4 },
-    { box: box(7.1, 7.9, 4.9, 5.9), h: 1 } // 飲料冰箱
+    { box: box(7.1, 7.9, 4.9, 5.9), h: 1 }, // 飲料冰箱
+    { box: box(BAR.x0, 8, BAR.z0, BAR.z1), h: BAR.h } // 吧檯連檯後（Bartender 那條走道不給客人進去）
   ],
   furniture: [
     { kind: 'rug', at: { x: -4.1, z: 2.6 }, heading: 0 },
@@ -107,6 +111,12 @@ export function officeWalk(radius: number): { bounds: Box; boxes: Box[] } {
   const boxes = OFFICE.solids.map(({ box: b }) => box(c.x + b.minX * S - radius, c.x + b.maxX * S + radius, c.z + b.minZ * S - radius, c.z + b.maxZ * S + radius));
   return { bounds, boxes };
 }
+
+/** 站在吧檯前（世界座標）：檯子西邊 BAR_REACH 內、檯子南北範圍裡。 */
+export const atBar = (p: Point) => {
+  const q = toOffice(p);
+  return q.x < BAR.x0 && q.x > BAR.x0 - BAR_REACH && q.z > BAR.z0 && q.z < BAR.z1;
+};
 
 /** 站在出口（門）旁。 */
 export const atOfficeExit = (p: Point) => {

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { mergeStatic, partsObject, type ModelPart } from './kitModel';
 import { CLUB, CLUB_LOTS, CLUB_SLOTS } from './cityHall';
 import { makeClubDisco } from './clubDisco';
-import { CLUB_SCREEN, CLUB_SWITCH, FURNISH_SIZE, OFFICE, OFFICE_H, type Furnish, type OfficeSite } from './office';
+import { BAR, CLUB_SCREEN, CLUB_SWITCH, FURNISH_SIZE, OFFICE, OFFICE_H, type Furnish, type OfficeSite } from './office';
 import { ROOM_SCALE, ROOM_Y } from './warshipRooms';
 
 export const OFFICE_URL = `${import.meta.env.BASE_URL}models/office/`;
@@ -105,6 +105,28 @@ export function buildOfficeRoom(kit: OfficeKit | null, mat: Mat): THREE.Group {
   // 開關：北牆、銀幕右邊，牆上一塊面板加按鍵（站的位置在 office.ts 的 CLUB_SWITCH）
   solid(new THREE.BoxGeometry(0.28, 0.4, 0.04), '#d8d4e4', CLUB_SWITCH.x, 1.25, -D / 2 + 0.02);
   neon(new THREE.BoxGeometry(0.1, 0.16, 0.03), NEON_CYAN, CLUB_SWITCH.x, 1.25, -D / 2 + 0.05);
+  // 吧檯（S185）：深色木檯身、亮面檯面、檯前一條霓虹；檯後東牆三層酒架擺各色酒瓶（瓶子發光一點，地圖底下照不到光）
+  {
+    const w = BAR.x1 - BAR.x0;
+    const d = BAR.z1 - BAR.z0;
+    const cz = (BAR.z0 + BAR.z1) / 2;
+    solid(new THREE.BoxGeometry(w, BAR.h - 0.05, d), '#3b2418', (BAR.x0 + BAR.x1) / 2, (BAR.h - 0.05) / 2, cz);
+    solid(new THREE.BoxGeometry(w + 0.12, 0.05, d + 0.12), '#1b1b22', (BAR.x0 + BAR.x1) / 2, BAR.h - 0.025, cz);
+    neon(new THREE.BoxGeometry(0.02, 0.03, d), NEON_PINK, BAR.x0 - 0.01, BAR.h - 0.08, cz);
+    neon(new THREE.BoxGeometry(0.02, 0.02, d), NEON_CYAN, BAR.x0 - 0.01, 0.06, cz);
+    const shelfX = W / 2 - 0.12;
+    const colors = ['#c0392b', '#e5b33b', '#3fbf6f', '#5dade2', '#f5f5f5', '#a569bd', '#e67e22'];
+    for (const [k, y] of [0.75, 1.1, 1.45].entries()) {
+      solid(new THREE.BoxGeometry(0.22, 0.03, d), '#2a1a12', shelfX, y, cz);
+      neon(new THREE.BoxGeometry(0.02, 0.015, d), NEON_VIOLET, shelfX - 0.11, y - 0.02, cz);
+      for (let i = 0; i < 10; i++) {
+        const bottle = neon(new THREE.CylinderGeometry(0.035, 0.04, 0.22, 8), colors[(i + k * 3) % colors.length]!, shelfX, y + 0.125, BAR.z0 + 0.15 + (i * (d - 0.3)) / 9, 0.85);
+        bottle.material.depthWrite = true;
+      }
+    }
+    // 檯上幾個杯子
+    for (const z of [-1.1, -0.2, 0.9]) neon(new THREE.CylinderGeometry(0.04, 0.03, 0.09, 8), '#d6f4ff', (BAR.x0 + BAR.x1) / 2, BAR.h + 0.045, z, 0.6);
+  }
   // 家具
   if (kit)
     for (const f of OFFICE.furniture)

@@ -12,7 +12,7 @@ import { DECK_Y, deckBoxes, deckOn, nearBench, onBikeway, STATION_BIKES } from '
 import { kick, pedal } from './pedal';
 import { ExclaimMarks, exclaimGeometry } from './exclaim';
 import { StrollerView } from './strollerView';
-import { atClubSwitch, atOfficeDoor, atOfficeExit, CLUB_SCREEN, fromOffice, inOffice, nearOfficeSeat, OFFICE, OFFICE_H, officeDoorOutside, officeSite, officeWalk, type OfficeSite } from './office';
+import { atBar, BAR, atClubSwitch, atOfficeDoor, atOfficeExit, CLUB_SCREEN, fromOffice, inOffice, nearOfficeSeat, OFFICE, OFFICE_H, officeDoorOutside, officeSite, officeWalk, type OfficeSite } from './office';
 import { buildOfficeRoom, fitOfficeKit, makeClubBuilding, makeOfficeSign, OFFICE_FILES, OFFICE_URL, updateOfficeRoom, type OfficeKit } from './officeModel';
 import { isStreak, LOOK_SECONDS, REACT_RANGE, STUN_SECONDS } from './strollers';
 import { drawBikewayPath, drawBikewayProps, fitBench, type BikewayKit } from './bikewayModel';
@@ -144,6 +144,7 @@ import { addHole, clearHoles, holeCount, patchHoles } from './holes';
 import { disposeBeam, dropKaiju, kaijuTemplate, makeBeam, makeKaiju, placeBeam, setKaijuPose, type KaijuKit, type KaijuRig } from './kaijuModel';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { CSS3DObject, CSS3DRenderer } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
+import { addDrink, blackedOut, BLACKOUT_SECONDS, drunkAt, DRINKS, SOBER, stagger, swayAngles, swayOf, type Drunk } from './drink';
 import { SCREEN_DEFAULT, tvAdvance, tvKey, tvOn, tvPosition, TV_OFF, type HomeTvState, type ScreenState } from './homeTv';
 
 import type { IssueStatus, IssueType } from '@/api/issues';
@@ -1458,7 +1459,9 @@ export interface CitySceneEvents {
   disco?: (mode: DiscoMode) => void;
   // 客廳電視的歌單自己換到下一首（S184）：CityView 收下並同步給大家，大家同一首同一個進度
   tv?: (s: HomeTvState) => void;
-  clubTv?: (s: HomeTvState) => void; // 夜店的歌單自己換到下一首（S185），同上
+  clubTv?: (s: HomeTvState) => void;
+  drink?: (n: number, name: string) => void; // 吧檯點了一杯（S185）：第幾杯（醉的程度取整）、什麼酒
+  blackout?: (on: boolean) => void; // 喝到斷片（S185）：CityView 畫面漸黑，送回家床上時收掉 // 夜店的歌單自己換到下一首（S185），同上
   summon?: (r: 'ok' | 'ride' | 'wait' | 'blocked' | 'full' | 'lost' | 'busy' | 'none', left?: number) => void;
   summonWheel?: (open: boolean, slot: SummonKind | null) => void; // 叫車輪盤（S144）
   ps6?: () => void; // 打開電玩小屋的 PS6 / PS5《GTA 6》電視畫面（S160）
@@ -1490,7 +1493,7 @@ export interface RushHud {
 
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
-export type CarHint = 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-notebook' | 'home-chair' | 'home-use' | 'costco-door' | 'costco-lift' | 'rush-bell' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'office-screen' | 'chair' | null;
+export type CarHint = 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-notebook' | 'home-chair' | 'home-use' | 'costco-door' | 'costco-lift' | 'rush-bell' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'office-screen' | 'office-bar' | 'chair' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall' | 'drown';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -2405,6 +2408,9 @@ export class CityScene {
   private pier: Pier | null = null;
   private pierView: { group: THREE.Group; buoys: THREE.Object3D[] } | null = null;
   // OFFICE 資訊業紓壓遊樂場（S162）：側門在哪一棟、招牌、地圖底下的房間、家具模型、自己在不在裡面
+  private drunk: Drunk = SOBER; // 夜店吧檯喝了多少（S185，見 drink.ts）
+  private blackoutAt: number | null = null; // 斷片倒地的時間（秒），送回家床上就清掉
+  private bartender: { root: THREE.Object3D; mixer: THREE.AnimationMixer; idle: THREE.AnimationAction; pour: THREE.AnimationAction } | null = null;
   private clubObj: THREE.Group | null = null; // 市政大樓後方的夜店外觀（S185）
   private officeAt: OfficeSite | null = null;
   private officeSign: THREE.Group | null = null;
@@ -4664,7 +4670,7 @@ export class CityScene {
       const cleaning = this.cleanHint();
       const rw = this.railWalk;
       const t = rw?.kind === 'train' ? trainsAt(this.activeRail!, this.railClock())[rw.k] : null;
-      hint = this.seaPilot ? 'sea-monster' : this.atHelm ? 'warship-steer' : this.aaGun ? 'aa-gun' : this.seaCombat?.active ? 'gunnery' : !this.warship && this.seaCombat?.near(this.eye, this.feet()) ? 'cannon' : this.interior ? this.roomHint() : this.atDoor('helm') ? 'warship-helm' : this.atDoor('turret') ? 'warship-load' : this.atDoor('aa') ? 'warship-aa' : this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.boating ? 'boating' : this.nearBoat() ? 'boat' : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.inOfficeRoom && !this.driving && atOfficeExit(this.eye) && !this.lying() ? 'office-exit' : this.inOfficeRoom && !this.driving && atClubSwitch(this.eye) ? 'office-screen' : !this.inOfficeRoom && atOfficeDoor(this.officeAt, this.eye) ? 'office-door' : null) ?? this.costcoOrHomeHint() ?? (this.nearCityHall() ? 'civic' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? (this.loungerHere()!.kind === 'lie' ? 'lounge' : this.inOfficeRoom ? 'office-seat' : 'cafe-seat') : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? (isChair(this.driving.car.variant) ? 'chair' : 'drive') : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
+      hint = this.seaPilot ? 'sea-monster' : this.atHelm ? 'warship-steer' : this.aaGun ? 'aa-gun' : this.seaCombat?.active ? 'gunnery' : !this.warship && this.seaCombat?.near(this.eye, this.feet()) ? 'cannon' : this.interior ? this.roomHint() : this.atDoor('helm') ? 'warship-helm' : this.atDoor('turret') ? 'warship-load' : this.atDoor('aa') ? 'warship-aa' : this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.boating ? 'boating' : this.nearBoat() ? 'boat' : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.inOfficeRoom && !this.driving && atOfficeExit(this.eye) && !this.lying() ? 'office-exit' : this.inOfficeRoom && !this.driving && atClubSwitch(this.eye) ? 'office-screen' : this.inOfficeRoom && !this.driving && atBar(this.eye) && this.blackoutAt === null ? 'office-bar' : !this.inOfficeRoom && atOfficeDoor(this.officeAt, this.eye) ? 'office-door' : null) ?? this.costcoOrHomeHint() ?? (this.nearCityHall() ? 'civic' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? (this.loungerHere()!.kind === 'lie' ? 'lounge' : this.inOfficeRoom ? 'office-seat' : 'cafe-seat') : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? (isChair(this.driving.car.variant) ? 'chair' : 'drive') : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
     }
     if (hint === this.carHint) return;
     this.carHint = hint;
@@ -6974,7 +6980,7 @@ export class CityScene {
 
   /** 地圖底下的房間裡走一步（軍艦砲塔室、OFFICE 共用）：照視線走、擋牆與設備、房間裡人擋人、第三人稱鏡頭夾在房間裡；回傳水平視線方向。 */
   private roomStep(bounds: Box, boxes: Box[], ceil: number, slow: number, dt: number): THREE.Vector3 {
-    const [fw, st] = this.paused ? [0, 0] : moveInput(this.keys);
+    const [fw, st] = this.paused ? [0, 0] : this.stagger(moveInput(this.keys));
     const dir = this.camera.getWorldDirection(new THREE.Vector3());
     dir.y = 0;
     if (dir.lengthSq() < 1e-6) dir.set(0, 0, -1);
@@ -7382,10 +7388,68 @@ export class CityScene {
     this.scene.add(this.officeRoom);
   }
 
+  /** 喝醉走路不穩（S185）：方向鍵照醉的程度忽左忽右偏。 */
+  private stagger(input: [number, number]): [number, number] {
+    const now = performance.now() / 1000;
+    return stagger(input, drunkAt(this.drunk, now), now);
+  }
+
+  /** 吧檯的 Bartender（S185）：居民同一套角色，第一次在房間裡看到時建（角色模型晚載好也補得上）；點酒時倒酒動作一次。 */
+  private ensureBartender() {
+    if (this.bartender || !this.resKit) return;
+    const kit = this.resKit[4]!;
+    const root = cloneSkinned(kit.scene);
+    root.scale.setScalar(kit.scale);
+    const at = fromOffice(BAR.tender);
+    root.position.set(at.x, ROOM_Y, at.z);
+    root.rotation.y = BAR.tender.heading;
+    const mixer = new THREE.AnimationMixer(root);
+    const idle = mixer.clipAction(THREE.AnimationClip.findByName(kit.clips, 'idle')!);
+    const pour = mixer.clipAction(THREE.AnimationClip.findByName(kit.clips, 'interact-right')!);
+    pour.setLoop(THREE.LoopOnce, 1);
+    mixer.addEventListener('finished', () => idle.reset().fadeIn(0.2).play());
+    idle.play();
+    this.scene.add(root);
+    this.bartender = { root, mixer, idle, pour };
+  }
+
+  /** 吧檯點一杯（S185）：喝到 BLACKOUT_AT 杯就斷片。 */
+  private orderDrink(): boolean {
+    if (this.blackoutAt !== null || this.lying()) return false;
+    const now = performance.now() / 1000;
+    this.drunk = addDrink(this.drunk, now);
+    const n = Math.round(drunkAt(this.drunk, now));
+    if (this.bartender) {
+      this.bartender.idle.fadeOut(0.2);
+      this.bartender.pour.reset().fadeIn(0.2).play();
+    }
+    this.events.drink?.(n, DRINKS[(n - 1 + DRINKS.length) % DRINKS.length]!);
+    if (blackedOut(drunkAt(this.drunk, now))) {
+      this.blackoutAt = now;
+      this.stopAiming();
+      this.keys.clear();
+      this.events.blackout?.(true);
+    }
+    return true;
+  }
+
+  /** 斷片倒地 BLACKOUT_SECONDS 秒後：酒醒、離開夜店、躺回住家二樓床上（沒有住家就站到夜店門外）。 */
+  private updateBlackout(now: number) {
+    if (this.blackoutAt === null || now - this.blackoutAt < BLACKOUT_SECONDS) return;
+    this.blackoutAt = null;
+    this.drunk = SOBER;
+    if (this.home) {
+      this.leaveOffice(true);
+      this.lieOnBed();
+    } else this.leaveOffice();
+    this.events.blackout?.(false);
+  }
+
   /** E：側門前進 OFFICE、房間出口出來（S162）。有做事回 true。 */
   private officeDoorE(): boolean {
     if (this.mode !== 'walk' || this.driving || this.inVehicle || this.dead !== null || this.flight || this.tower) return false;
     if (this.inOfficeRoom) {
+      if (atBar(this.eye)) return this.orderDrink();
       if (atClubSwitch(this.eye)) {
         this.toggleClubScreen(); // 銀幕開關（S185）：CityView 每次送狀態帶 cs
         return true;
@@ -7477,6 +7541,17 @@ export class CityScene {
 
   // OFFICE 裡走路（S162）：同砲塔室（roomStep）；坐在沙發上照躺椅那套第一人稱，動了就起身
   private walkOffice(dt: number) {
+    this.ensureBartender();
+    this.bartender?.mixer.update(dt);
+    if (this.blackoutAt !== null) {
+      // 斷片：倒在原地，鏡頭跟著慢慢往地上倒
+      const k = Math.min(1, (performance.now() / 1000 - this.blackoutAt) / 1.2);
+      this.myPose = 'die';
+      this.thirdPerson = false;
+      this.camera.position.set(this.eye.x, this.eye.y - k * (EYE_HEIGHT - 0.08), this.eye.z);
+      this.updateAvatar(null, dt);
+      return;
+    }
     if (this.lying()) {
       const [fw, st] = this.paused ? [0, 0] : moveInput(this.keys);
       if (fw || st) this.rite = null;
@@ -12780,7 +12855,7 @@ export class CityScene {
   }
 
   private walk(dt: number) {
-    const [fw, st] = moveInput(this.keys);
+    const [fw, st] = this.stagger(moveInput(this.keys));
     const pos = this.eye;
     // 2D 的「前方」固定是畫面上方（北），W 往上、D 往右
     const look = this.pixelOn ? new THREE.Vector3(0, 0, -1) : this.camera.getWorldDirection(new THREE.Vector3());
@@ -17950,6 +18025,7 @@ export class CityScene {
     this.updateLots();
     this.updateMazu();
     (this.clubObj?.userData.update as ((t: number) => void) | undefined)?.(performance.now() / 1000); // 夜店門口雨棚的跑馬燈
+    this.updateBlackout(performance.now() / 1000);
     if (this.officeRoom && this.inOfficeRoom) updateOfficeRoom(this.officeRoom, performance.now() / 1000); // 夜店舞廳燈常駐（S185）
     if (this.beachView) this.beachView.update(Date.now() / 1000, this.nightness(), this.seaSunNow());
     this.portView?.update(Date.now() / 1000, this.mode === 'walk' && !!this.port && (inPort(this.port, this.eye) || !!this.seaLife?.warning));
@@ -18063,9 +18139,18 @@ export class CityScene {
         this.hemi.intensity += tint.amount * 0.5;
         for (const c of [this.hemi.color, this.hemi.groundColor, this.sun.color]) c.lerp(tint.color, Math.min(1, tint.amount * 1.2));
       }
+      // 喝醉畫面晃（S185）：這格暫時把鏡頭繞視線轉一點、點點頭，畫完放回（不然滑鼠轉頭的角度會被越轉越歪）
+      const sway = this.mode === 'walk' ? swayOf(drunkAt(this.drunk, now / 1000)) : 0;
+      const camQ = sway ? this.camera.quaternion.clone() : null;
+      if (sway) {
+        const a = swayAngles(sway, now / 1000);
+        this.camera.rotateZ(a.roll);
+        this.camera.rotateX(a.pitch);
+      }
       try {
         this.renderer.render(this.scene, this.camera);
       } finally {
+        if (camQ) this.camera.quaternion.copy(camQ);
         [this.hemi.intensity, this.sun.intensity] = lights;
         this.hemi.color.copy(colors[0]);
         this.hemi.groundColor.copy(colors[1]);

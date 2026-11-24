@@ -61,6 +61,7 @@ import CityRaceApp from '@/city/CityRaceApp.vue';
 import CityGarageApp from '@/city/CityGarageApp.vue';
 import CityTvApp from '@/city/CityTvApp.vue';
 import { canListenTab, listenTab, type TabBeat } from '@/city/tabBeat';
+import { BLACKOUT_AT, STAGGER_FROM, SWAY_FROM } from '@/city/drink';
 import { packDisco, packScreen, packTv, parseDisco, parseScreen, parseTv, tvPause, tvPlay, tvResume, tvStop, TV_OFF, type HomeTvState, type TvSource } from '@/city/homeTv';
 import { loadMyVehicle, saveMyVehicle, type MyVehicle } from '@/city/myVehicle';
 import type { TrackKind } from '@/city/raceTrack';
@@ -348,6 +349,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   'office-exit': '出口 · 按 E 回到街上',
   'office-seat': '按 E 坐下',
   'office-screen': '超大銀幕開關 · 按 E 切換',
+  'office-bar': '吧檯 · 按 E 跟 Bartender 點一杯',
   chair: 'W 前進 · S 後退 · A／D 轉向（停著也能原地轉）· 空白鍵 甩尾 · H 按鈴 · F 下來',
   lying: '滑鼠 看四周 · 按 E 或移動就起身'
 };
@@ -474,6 +476,13 @@ onMounted(async () => {
       }
     },
     clubScreen: (on) => (clubScreenOn.value = on),
+    // 吧檯點酒（S185）：喝越多提示越醉；斷片時畫面漸黑，醒來躺在住家床上
+    drink: (n, name) =>
+      message.info(`${name} · 第 ${n} 杯${n >= BLACKOUT_AT ? '……' : n >= STAGGER_FROM ? '，腳步開始不穩了' : n >= SWAY_FROM ? '，有點茫了' : ''}`, { duration: 2500 }),
+    blackout: (on) => {
+      blackout.value = on;
+      if (!on) message.info('😵 你斷片了……醒來已經躺在家裡的床上', { duration: 4000 });
+    },
     sanctuary: (k) => {
       sanctuary.value = k;
       setSacredAmbient(k);
@@ -729,6 +738,7 @@ onMounted(() => { if (PLAY) { void refreshGossipCount(); gossipTimer = setInterv
 onBeforeUnmount(() => clearInterval(gossipTimer));
 // 參拜補血（S38-6）：站在哪座聖地的平台上（武器收起來）；面板開著時每秒問場景冷卻還剩幾秒
 const sanctuary = ref<SiteKind | null>(null);
+const blackout = ref(false); // 喝到斷片（S185）：整個畫面漸黑
 const inOffice = ref(false); // 在 OFFICE 裡（S162）：武器收起來
 const paperIn = ref(0); // 自己燒的金紙進爐幾次（S38）
 const jiaoLanded = ref(0);
@@ -1633,6 +1643,8 @@ onBeforeUnmount(offChange);
           <city-legend />
         </aside>
 
+        <transition name="blackout"><div v-if="blackout" class="blackout" aria-hidden="true" /></transition>
+
         <!-- 載入畫面（S75）：第一次進城市時工單與模型都還沒好，蓋住整個城市，不然會停在城市上空看方塊一個個換成模型 -->
         <transition name="boot">
           <div v-if="!booted" class="boot" :class="{ 'boot--neon': launch }" role="status" data-testid="city-loading">
@@ -1936,6 +1948,23 @@ onBeforeUnmount(offChange);
   font-size: 12px;
 }
 /* 準心：畫面正中央的十字，白線加深色描邊，亮暗背景都看得到 */
+.blackout {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  background: #000;
+  pointer-events: none;
+}
+.blackout-enter-active {
+  transition: opacity 2.4s ease-in;
+}
+.blackout-leave-active {
+  transition: opacity 1.2s ease-out;
+}
+.blackout-enter-from,
+.blackout-leave-to {
+  opacity: 0;
+}
 .crosshair {
   position: absolute;
   z-index: 2;
