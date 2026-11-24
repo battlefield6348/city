@@ -1956,7 +1956,7 @@ export class CityScene {
   private cookCam = { t: 0, az: COOK_CAM.az, el: COOK_CAM.el, dist: COOK_CAM.dist, drag: false, pos: new THREE.Vector3(), quat: new THREE.Quaternion(), on: false };
   /** 自己在料理中、走路、在住家一樓：用料理鏡頭。 */
   private cookingView() {
-    return this.mode === 'walk' && this.homeCooking.active && !this.driving && !this.tower && this.dead === null && !this.pixelOn && this.inHomeNow();
+    return this.mode === 'walk' && (this.homeCooking.active || this.homeCooking.showResult) && !this.driving && !this.tower && this.dead === null && !this.pixelOn && this.inHomeNow();
   }
   /** v2.18 handleStagingPointer：站在暫放區時，用料理鏡頭與畫面座標打暫放兩格的點擊範圍，點到哪格選哪格。 */
   private clickStagingSlot(e: PointerEvent) {

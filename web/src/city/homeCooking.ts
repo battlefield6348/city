@@ -26,6 +26,8 @@ export class HomeCooking {
   stagingSlot = 0;
   /** 新手教學正在指的工作站（光圈變黃）；CityView 每 0.2 秒設。 */
   guide: KitchenStation | null = null;
+  /** 這局結束、正在看結算（S186：結算一直停著、維持料理鏡頭，按「返回城市」或「再玩」才離開；原本 10 秒就收、鏡頭馬上切回）。 */
+  showResult = false;
   /** 角色面向（v2.18 stationFocus 用）；CityScene 每格設，沒設就只看距離。 */
   facing: number | null = null;
   private focusLocked: KitchenStation | null = null;

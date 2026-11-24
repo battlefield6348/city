@@ -99,6 +99,11 @@ export class CookingGame {
     return this.say(true,mode==='challenge'?'合作挑戰開始！':'已開始悠閒料理');
   }
   /** 悠閒模式可自行收工並查看成果。 */
+  /** 單人按「結束這局」（S186）：悠閒、挑戰都直接進結算（挑戰原本只能等時間到）。 */
+  finishNow():Result {
+    if(this.phase!=='playing')return this.say(false,'這局已經結束');
+    this.phase='finished';return this.say(true,this.mode==='challenge'?'提早收工！':'本次悠閒料理完成！');
+  }
   endRound():Result {
     if(this.mode!=='casual'||this.phase!=='playing')return this.say(false,'目前無法結束悠閒料理');
     this.phase='finished';return this.say(true,'本次悠閒料理完成！');

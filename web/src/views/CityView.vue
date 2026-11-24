@@ -744,7 +744,6 @@ async function refreshGossipCount() {
 onMounted(() => { if (PLAY) { void refreshGossipCount(); gossipTimer = setInterval(refreshGossipCount, 15000); } });
 // 料理 HUD（S186）：自己料理中每 0.2 秒更新；這局結束後結算留 10 秒
 const cookHud = ref<CookingHudData | null>(null);
-let cookFinishedAt = 0;
 // 料理新手教學（S186，照 v2.18）：每個帳號第一次料理自動開始，完成第一張訂單才算看過（2026-11-24 使用者：每個人至少看過一次）；
 // 可以略過（略過也記成看過）、HUD 的「重新觀看新手引導」再開
 const cookTutorialKey = () => `iini.kitchen.tutorial.${auth.user?.id ?? 0}`;
@@ -767,15 +766,19 @@ function replayCookTutorial() {
 }
 const cookTimer = PLAY ? setInterval(() => {
   const c = scene.value?.homeCooking;
-  if (!c || !scene.value?.inHomeNow()) { cookHud.value = null; return; }
+  if (!c || !scene.value?.inHomeNow()) {
+    if (c) c.showResult = false; // 走出住家就不再停在結算
+    cookHud.value = null;
+    return;
+  }
   const finished = c.game.phase === 'finished';
-  if (!finished) cookFinishedAt = 0;
-  else if (!cookFinishedAt) cookFinishedAt = Date.now();
   if (c.active && !cookWasActive && !cookTutorialDone()) replayCookTutorial(); // 第一次料理自動開始教學
+  if (cookWasActive && !c.active && finished) c.showResult = true; // 這局結束（自己按結束、挑戰時間到）：停在結算
+  if (c.active) c.showResult = false;
   cookWasActive = c.active;
   if (cookTutorial.value && c.game.completed > cookTutorialStart) finishCookTutorial();
   if (c.game.lastOk && c.game.lastMessage.includes('洗乾淨了')) markWashSeen();
-  cookHud.value = c.active || (finished && Date.now() - cookFinishedAt < 10000) ? cookingHud(c, scene.value.homeCookingPosition(), cookTutorial.value, !cookTutorial.value && !washTutorialSeen()) : null;
+  cookHud.value = c.active || c.showResult ? cookingHud(c, scene.value.homeCookingPosition(), cookTutorial.value, !cookTutorial.value && !washTutorialSeen()) : null;
   c.guide = cookHud.value?.plateNotice?.station ?? cookHud.value?.tutorial?.station ?? null; // v2.18：缺盤優先指路
 }, 200) : undefined;
 onBeforeUnmount(() => clearInterval(cookTimer));
@@ -789,13 +792,13 @@ function pickCookSlot(slot: number) {
 }
 /** 結算：再玩一局打開手機的廚房 App（準備室），返回城市關掉結算。 */
 function cookAgain() {
-  cookFinishedAt = 1;
+  if (scene.value) scene.value.homeCooking.showResult = false;
   peachSession.locked = false;
   peachSession.tab = 'kitchen';
   setPhone(true);
 }
 function closeCookResult() {
-  cookFinishedAt = 1;
+  if (scene.value) scene.value.homeCooking.showResult = false;
   cookHud.value = null;
 }
 /** 料理 HUD／手機的「結束這局」：多人照伺服器只有房主、悠閒模式能結算；單人直接結算（看得到結果）。 */
@@ -804,7 +807,7 @@ function endCooking() {
   if (!c?.active) return;
   if (kitchen.room.value) void kitchen.finish();
   else {
-    c.game.endRound();
+    c.game.finishNow(); // 挑戰也能提早結算（endRound 只收悠閒模式，原本按了被拒、人又被設成不在料理，直接跳出）
     c.active = false;
     kitchen.releaseSolo();
   }
@@ -817,6 +820,7 @@ function leaveCooking() {
   else {
     c.game.endRound();
     c.active = false;
+    cookWasActive = false; // 離開不看結算
     kitchen.releaseSolo();
     closeCookResult();
   }

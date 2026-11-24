@@ -87,7 +87,7 @@ watch(() => [props.hud.failed, props.hud.completed] as const, ([failed, done], o
     <div v-if="hud.finished" class="round-results" role="dialog" aria-modal="true" aria-label="挑戰結算" data-testid="cook-result">
       <div class="round-results-card">
         <span class="results-kicker">IINI KITCHEN · {{ hud.mode === 'challenge' ? 'CHALLENGE' : 'CASUAL' }}</span>
-        <h2>{{ hud.mode === 'challenge' ? '⏰ 時間到！' : '☕ 收工啦！' }}</h2>
+        <h2>{{ hud.mode === 'challenge' ? (hud.remaining > 0 ? '🏁 提早收工！' : '⏰ 時間到！') : '☕ 收工啦！' }}</h2>
         <p>這一局的合作成果</p>
         <div class="results-score">★ {{ hud.score }}</div>
         <div class="results-stats"><span>✓ 完成 <b>{{ hud.completed }}</b> 單</span><span v-if="hud.mode === 'challenge'">⌛ 逾時 <b>{{ hud.failed }}</b> 單</span><span>★ 最佳連續 <b>{{ hud.bestStreak }}</b> 單</span></div>
