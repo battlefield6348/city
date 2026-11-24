@@ -180,8 +180,16 @@ function bodyHitsBox(p: Point, heading: number, body: Body, b: Box): boolean {
 // 回傳的 t 是碰到前走了幾成（沒碰到是 1）：撞擊力道照它換算回撞上去那一刻的速度
 export function moveCar(p: Point, dx: number, dz: number, heading: number, body: Body | undefined, boxes: Box[], bounds: Box): Point & { t: number } {
   const b = body ?? CAR_BODY;
-  const hit = (q: Point) => boxes.some((o) => bodyHitsBox(q, heading, b, o));
   const inBounds = (q: Point) => ({ x: clamp(q.x, bounds.minX + PLAYER_RADIUS, bounds.maxX - PLAYER_RADIUS), z: clamp(q.z, bounds.minZ + PLAYER_RADIUS, bounds.maxZ - PLAYER_RADIUS) });
+  // 這一步車身中心只會在起點、終點（夾進邊界前後）圍起來的範圍裡；離那範圍超過車身半長＋半寬的方框怎樣都碰不到，先濾掉
+  // （下面二分逼近、沿牆滑要比好幾十次，原本每次都跟全城的方框比：開車每格約 2.3 ms）
+  const to = { x: p.x + dx, z: p.z + dz };
+  const xs = [p.x, to.x, inBounds(p).x, inBounds(to).x];
+  const zs = [p.z, to.z, inBounds(p).z, inBounds(to).z];
+  const e = b.len + b.w + 0.01;
+  const minX = Math.min(...xs) - e, maxX = Math.max(...xs) + e, minZ = Math.min(...zs) - e, maxZ = Math.max(...zs) + e;
+  const near = boxes.filter((o) => o.maxX > minX && o.minX < maxX && o.maxZ > minZ && o.minZ < maxZ);
+  const hit = (q: Point) => near.some((o) => bodyHitsBox(q, heading, b, o));
   if (hit(p)) {
     const grown = grow(boxes, carExtent(heading, body));
     return { ...landingSpot(moveWithin(p, dx, dz, grown, bounds), grown, bounds), t: -1 }; // t −1：被推出來的，不算撞擊（drive 不換算、不彈）
