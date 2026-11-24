@@ -345,6 +345,8 @@ const HIGH_LAYER = 6;
 const STATIC_SHADOW_LAYER = 9;
 const SHADOW_NEAR = 50;
 const ARMY_CAR_R = 0.75; // 坦克、飛彈車撞牆時方框加多少（車頭車尾比一般車長，0.55 的話車頭插進牆裡）
+const FOG_CULL_EVERY = 100; // fogCull 名單最久沿用幾毫秒
+const FOG_CULL_MOVE = 3; // 鏡頭動超過這麼多就重算（霧 110 全白，差 3 的地方約九成六是霧色）
 const ANIM_NEAR = 20; // 骨架動畫每格更新的距離（S135-4）
 const ANIM_MID_D = 60; // 這以內每 ANIM_MID 格更新一次，再遠每 ANIM_FAR 格
 const ANIM_MID = 3;
@@ -2237,6 +2239,7 @@ export class CityScene {
   private shadowR = 0;
   private shadowDirty = true; // 城市、郊區重建了
   private readonly cullSphere = new THREE.Sphere();
+  private fogCache: { at: number; far: number; cam: THREE.Vector3; list: THREE.Object3D[] } | null = null; // fogCull 上次算的名單
   private readonly animLod = new WeakMap<object, { acc: number; n: number }>();
   private hovered: string | null = null;
   private frame = 0;
@@ -17931,6 +17934,15 @@ export class CityScene {
     if (!(fog instanceof THREE.Fog) || this.mode !== 'walk') return [];
     const far = fog.far;
     const cam = this.camera.position;
+    // 名單不用每格重算（走一遍場景每格約 2.5 ms）：鏡頭動超過 FOG_CULL_MOVE、過了 FOG_CULL_EVERY 毫秒、或霧變了才重算；
+    // 其他格沿用，只藏當下還看得見的（畫完照樣放回）。剛進霧裡的最多晚一點才出現，那裡是霧的盡頭、幾乎全是天空色
+    const now = performance.now();
+    const fc = this.fogCache;
+    if (fc && now - fc.at < FOG_CULL_EVERY && fc.far === far && fc.cam.distanceTo(cam) < FOG_CULL_MOVE) {
+      const hidden: THREE.Object3D[] = [];
+      for (const o of fc.list) if (o.visible) { o.visible = false; hidden.push(o); }
+      return hidden;
+    }
     const hidden: THREE.Object3D[] = [];
     const sphere = this.cullSphere;
     const visit = (o: THREE.Object3D) => {
@@ -17956,6 +17968,7 @@ export class CityScene {
     if (this.suburbGroup) visit(this.suburbGroup);
     // 場景裡其他會動的（別的玩家、居民、警察、軍隊、直升機飛機、NPC）也照霧裁（S135-4）；城裡、郊區已經看過，天空、天氣、圓影這些視錐剔除關掉的不會被藏
     for (const c of this.scene.children) if (c !== this.city && c !== this.suburbGroup) visit(c);
+    this.fogCache = { at: now, far, cam: cam.clone(), list: hidden.slice() };
     return hidden;
   }
 
