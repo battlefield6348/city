@@ -6,6 +6,8 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 
 - `vite.config.ts`：dev server 跑在 5173；`/api/`（結尾要有斜線，跟 nginx 一樣，不然 `/api-docs` 這種前端頁面也會被轉給 API；含 `ws: true`，即時同步的 `/api/ws` 也走這裡）、`/healthz` 代理到 `VITE_API_ORIGIN`（預設 `http://localhost:8080`）；`server.fs.allow` 多放行 `../docs`（`ApiDocsView` 讀 repo 根目錄的 `docs/api.md`）；改了 vite.config 要重開 dev server
   - S160 `tvMedia` 外掛（城市電玩小屋電視用）：dev／preview 在 `/tv-media/<檔名>` 直接送 repo 根目錄 `deploy/assets` 裡的檔案（支援 Range，只收單一檔名、擋 `..` 與子目錄），`build` 結束時整個複製到 `dist/tv-media`
+  - 正式 build 設 `esbuild.minifyIdentifiers: false`（2026-11-24 部署 build 失敗）：esbuild 把變數改名成 `of`，產生 `of/2`，Vite 7.3 內建的舊版 es-module-lexer 當成正規表示式、報 `Parse error @:行:列`（acorn、Rollup、新版 lexer 都解析得過，只有它不行）；改名照整個 chunk 分配，任何改動都可能撞上，所以整個關掉（CityView gzip 多約 86 KB）。Vite 內建 lexer 升到 2.x 再拿掉
+  - **驗 build 要開遊玩模式**：`VITE_PLAY_MODE=on npm run build`（部署就是開著的）；沒開時城市玩法大多被 tree-shake 掉，上面那種錯根本不會出現。最保險是照部署跑 `docker build -f deploy/web.Dockerfile --build-arg VITE_PLAY_MODE=on .`
 - `index.html`：`<head>` 裡有一段 inline script，JS 載入前就照 localStorage `iini.theme` 與系統深淺色設好 `<html data-theme>`，深色時先塗 `#101014` 底，重新整理不會閃白；判斷規則要跟 `src/stores/theme.ts` 一致，改一邊要改另一邊
 - `env.d.ts`：Vite 型別與 `VITE_PLAY_MODE`（S52 遊玩模式，`src/play.ts` 讀）；開發時寫在 `web/.env.local`（已 gitignore），改了要重開 dev server
 - `src/main.ts`：掛 pinia 與 router

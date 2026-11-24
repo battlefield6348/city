@@ -82,6 +82,11 @@ export default defineConfig(({ mode }) => {
   const apiTarget = env.VITE_API_ORIGIN || 'http://localhost:8080';
   return {
     plugins: [vue(), tvMedia()],
+    // 正式 build 不縮短變數名稱（2026-11-24 部署 build 失敗）：esbuild 會把變數改名成 `of` 這種名字，
+    // 產生 `of/2`，Vite 7.3 內建的舊版 es-module-lexer 把它當成 for…of 後面的正規表示式，大括號算錯、
+    // 整個 build 停在「Parse error」。改名是照整個 chunk 的變數數量分配的，任何改動都可能再撞上，只能整個關掉。
+    // 代價：CityView 大約多 13%（gzip 後約 86 KB）。Vite 內建的 lexer 升到 2.x 以後可以拿掉。
+    esbuild: { minifyIdentifiers: false },
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url))
