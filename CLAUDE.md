@@ -4,7 +4,7 @@
 
 ## 目前開發
 
-- S184 進行中（待使用者遊玩驗收）：客廳電視能播整套 YouTube 歌單（`playlist?list=`、`watch?v=…&list=…&index=N`），屋裡的人同一首同一個進度，歌單自己換下一首時同步給大家；細節見設計文件 S184、`web/src/city/CLAUDE.md`。
+- S184 已完成：客廳電視能播整套 YouTube 歌單（`playlist?list=`、`watch?v=…&list=…&index=N`），屋裡的人同一首同一個進度，歌單自己換下一首時同步給大家；細節見設計文件 S184、`web/src/city/CLAUDE.md`。
 
 - S181 進行中。住家廚房接入 v2.18 料理流程，中島西側開單人局，手機廚房 App 開合作房，詳見主設計文件 S181。
 
