@@ -345,6 +345,7 @@ const HIGH_LAYER = 6;
 const STATIC_SHADOW_LAYER = 9;
 const SHADOW_NEAR = 50;
 const ARMY_CAR_R = 0.75; // 坦克、飛彈車撞牆時方框加多少（車頭車尾比一般車長，0.55 的話車頭插進牆裡）
+const MODEL_CHUNK = 20; // addModels 建築模型依位置分組的區塊邊長
 const CAR_CULL_PAD = 4; // placeCars 判斷車看不看得到時，車身外多留這麼多（用的是上一格的鏡頭）
 const FOG_CULL_EVERY = 100; // fogCull 名單最久沿用幾毫秒
 const FOG_CULL_MOVE = 3; // 鏡頭動超過這麼多就重算（霧 110 全白，差 3 的地方約九成六是霧色）
@@ -16961,12 +16962,22 @@ export class CityScene {
     for (const [model, items] of groups) {
       const kit = MODELS[model.split('#')[0]!]!.kit;
       const map = set.accents[kit];
-      const accent = { cells: ACCENT_CELLS[kit], flipY: map.flipY, colors: items.map((it) => this.roofColor(it.b)) };
-      for (const km of set.meshes[model]!) {
-        this.addLayer(km.geo.clone(), new THREE.MeshLambertMaterial({ map, color: km.color }), items.map((it) => ({ ...it, color: white })), {
-          pickable: true,
-          dimInShader: true,
-          accent
+      // 依位置切區塊（2026-11-24 效能）：同一款模型全城一組的話，只要一棟在畫面裡整組都畫（402 棟的城走路時建築佔七八成三角形）；
+      // 每塊各一組，視錐剔除、霧外不畫才能整塊略過。點選、篩選、倒塌都照每組自己的 instance，分組不影響
+      const chunks = new Map<number, typeof items>();
+      for (const it of items) {
+        const k = Math.floor(it.x / MODEL_CHUNK) * 1000 + Math.floor(it.z / MODEL_CHUNK);
+        (chunks.get(k) ?? chunks.set(k, []).get(k)!).push(it);
+      }
+      const mats = set.meshes[model]!.map((km) => new THREE.MeshLambertMaterial({ map, color: km.color })); // 同一款各塊共用材質（同一個著色器程式）
+      for (const part of chunks.values()) {
+        const accent = { cells: ACCENT_CELLS[kit], flipY: map.flipY, colors: part.map((it) => this.roofColor(it.b)) };
+        set.meshes[model]!.forEach((km, i) => {
+          this.addLayer(km.geo.clone(), mats[i]!, part.map((it) => ({ ...it, color: white })), {
+            pickable: true,
+            dimInShader: true,
+            accent
+          });
         });
       }
     }
