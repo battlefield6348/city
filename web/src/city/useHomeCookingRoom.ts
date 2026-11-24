@@ -178,9 +178,28 @@ export function useHomeCookingRoom(scene: Ref<CityScene | null>, notify: (text: 
     }
   }
 
-  function solo(mode: RoundMode, mins: number) {
+  // S186 住家廚房同時只開一局（比照賽車）：單人也先跟伺服器佔住廚房（遊戲照舊在前端跑），定時心跳；結束或離開就放掉
+  let soloRoom: string | null = null;
+  let soloBeat = 0;
+  /** 廚房被誰佔著（手機顯示「使用中」、停用開局按鈕）；null 是還沒問到。 */
+  const kitchenBusy = ref<{ busy: boolean; host?: string; solo?: boolean; phase?: string } | null>(null);
+  let busyAt = 0;
+  function releaseSolo() {
+    if (!soloRoom) return;
+    void api('POST', `${PATH}/${soloRoom}`, { action: 'leave' }).catch(() => {});
+    soloRoom = null;
+  }
+
+  async function solo(mode: RoundMode, mins: number) {
     const c = scene.value?.homeCooking;
-    if (!c || room.value) return;
+    if (!c || room.value || pending) return;
+    pending = true;
+    try {
+      soloRoom = (await api<{ id: string }>('POST', PATH, { solo: true })).id;
+    } catch (e) {
+      notify(e instanceof Error ? e.message : '住家廚房使用中');
+      return;
+    } finally { pending = false; }
     c.game.startRound(mode, mins * 60);
     c.active = true;
     c.ground = null;
@@ -246,6 +265,16 @@ export function useHomeCookingRoom(scene: Ref<CityScene | null>, notify: (text: 
   const timer = window.setInterval(async () => {
     const current = room.value;
     if (busy || pending) return;
+    const c = scene.value?.homeCooking;
+    if (soloRoom && (!c?.active || c.game.phase === 'finished')) releaseSolo();
+    if (soloRoom && performance.now() - soloBeat > 5000) {
+      soloBeat = performance.now();
+      void api('GET', `${PATH}/${soloRoom}`).catch(() => {});
+    }
+    if (!current && performance.now() - busyAt > 3000) {
+      busyAt = performance.now();
+      void api<{ busy: boolean; host?: string; solo?: boolean; phase?: string }>('GET', PATH).then(v => { kitchenBusy.value = v; }).catch(() => {});
+    }
     if (!current) {
       const saved = sessionStorage.getItem(SAVED_ROOM);
       if (!saved || !scene.value || connectionId() === null) return;
@@ -266,8 +295,10 @@ export function useHomeCookingRoom(scene: Ref<CityScene | null>, notify: (text: 
     pending = true;
     try {
       const p = scene.value?.cookingLocalPosition();
-      const next = current.state.phase === 'playing'
-        ? await api<RoomResponse>('POST', `${PATH}/${current.id}`, { action: 'move', x: p?.x ?? 0, z: p?.z ?? 3 })
+      // 不在廚房（伺服器 cityKitchen 範圍）就只拿快照、不送位置（原本送 (0, 3) 會把自己在伺服器上的位置跳到客廳）
+      const inKitchen = !!p && p.x > 0.3 && p.x < 4 && p.z > -2.4 && p.z < 0.7;
+      const next = current.state.phase === 'playing' && inKitchen
+        ? await api<RoomResponse>('POST', `${PATH}/${current.id}`, { action: 'move', x: p.x, z: p.z })
         : await api<RoomResponse>('GET', `${PATH}/${current.id}`);
       if (!busy && room.value?.id === current.id) apply(next);
     } catch { /* 下次輪詢繼續。伺服器保留暫時離線的成員。 */ }
@@ -279,5 +310,6 @@ export function useHomeCookingRoom(scene: Ref<CityScene | null>, notify: (text: 
   const finish = () => post('round_end');
   const drop = (id: number) => { if (invitation.value?.host === id) invitation.value = null; };
   onScopeDispose(() => { window.clearInterval(timer); leave(false); });
-  return { room, invitation, solo, create, invite, join, ready, start, finish, leave, receive, drop, accountOf };
+  onScopeDispose(releaseSolo);
+  return { room, invitation, kitchenBusy, solo, releaseSolo, create, invite, join, ready, start, finish, leave, receive, drop, accountOf };
 }

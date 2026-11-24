@@ -104,6 +104,7 @@ type KitchenPlayer struct {
 	PlateHeld     bool    `json:"plateHeld"`
 	SelectedOrder int     `json:"selectedOrder"`
 	Ready         bool    `json:"ready"`
+	movedAt       time.Time
 }
 
 // 三個訂單各自持有一份餐盤與組裝進度，切換目標不會覆蓋其他人的料理。
@@ -514,6 +515,12 @@ var cityStations = map[string][2]float64{
 	"return": {2.117, -1.739}, "sink": {1.836, -1.739},
 }
 
+// cityKitchen：住家廚房範圍（本地座標 minX, maxX, minZ, maxZ），跟 web/src/city/homeKitchenLayout.ts 的廚房與餐桌一帶一致。
+var cityKitchen = [4]float64{0.3, 4.0, -2.4, 0.7}
+
+// 城市走路 0.37、跑 ×4（web/src/city/CityScene.ts 的 WALK_SPEED、RUN_FACTOR）；伺服器放寬到 2 單位／秒，再加輪詢延遲的餘裕
+const cityMoveSpeed, cityMoveSlack = 2.0, 0.35
+
 // cityFoodBins: the city home's eight ingredient bins (front standing points), same as web/src/city/homeKitchenLayout.ts KITCHEN_BINS.
 var cityFoodBins = map[string][2]float64{
 	"tomato": {2.438, -1.598}, "lettuce": {2.665, -1.598}, "mushroom": {2.892, -1.598}, "onion": {3.119, -1.598}, "egg": {3.346, -1.598}, "patty": {3.573, -1.598}, "bun": {1.168, -1.598}, "cheese": {1.399, -1.598},
@@ -601,9 +608,25 @@ func (r *KitchenRoom) Apply(id, req, action, kind, target string, x, z, yaw floa
 		if math.IsNaN(x) || math.IsNaN(z) || math.IsInf(x, 0) || math.IsInf(z, 0) {
 			return "", errors.New("位置無效")
 		}
-		// 只用於獨立 Sandbox：部署正式 IINI City 須由城市碰撞系統與權威伺服器驗證。
-		p.X = math.Max(-4.4, math.Min(4.4, x))
-		p.Z = math.Max(-3.2, math.Min(3.4, z))
+		if r.cityLayout {
+			// S186：城市住家廚房——位置要在廚房範圍內（住家本地座標），移動速度不超過跑步再加一點延遲餘裕，超過就只往那邊走到上限
+			if x < cityKitchen[0] || x > cityKitchen[1] || z < cityKitchen[2] || z > cityKitchen[3] {
+				return "", errors.New("不在住家廚房裡")
+			}
+			if !p.movedAt.IsZero() {
+				limit := cityMoveSpeed*now.Sub(p.movedAt).Seconds() + cityMoveSlack
+				if d := math.Hypot(x-p.X, z-p.Z); d > limit {
+					x = p.X + (x-p.X)*limit/d
+					z = p.Z + (z-p.Z)*limit/d
+				}
+			}
+			p.movedAt = now
+			p.X, p.Z = x, z
+		} else {
+			// 獨立 Sandbox 的範圍
+			p.X = math.Max(-4.4, math.Min(4.4, x))
+			p.Z = math.Max(-3.2, math.Min(3.4, z))
+		}
 		p.Yaw = yaw
 		r.version++
 		return "位置已更新", nil

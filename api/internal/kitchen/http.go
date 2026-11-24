@@ -30,6 +30,8 @@ type cityRoom struct {
 	game    *KitchenRoom
 	invites map[string]bool
 	touched map[string]time.Time
+	// solo：單人料理只在伺服器佔住廚房（遊戲在前端跑），只收心跳與離開
+	solo bool
 }
 
 type roomService struct {
@@ -38,6 +40,9 @@ type roomService struct {
 }
 
 const reconnectWindow = 2 * time.Minute
+
+// S186：住家廚房同時只開一局（比照賽車）。準備室、單人佔用沒人在輪詢超過 lobbyWindow 就移除那個人，房間空了就刪掉
+const lobbyWindow = 30 * time.Second
 
 func Register(routes *gin.RouterGroup) {
 	routes.Use(func(c *gin.Context) {
@@ -49,14 +54,19 @@ func Register(routes *gin.RouterGroup) {
 	})
 	s := &roomService{rooms: make(map[string]*cityRoom)}
 	routes.POST("", s.create)
+	routes.GET("", s.status)
 	routes.GET("/:room", s.handle)
 	routes.POST("/:room", s.handle)
 }
 
 func (s *roomService) prune(now time.Time) {
 	for code, room := range s.rooms {
+		window := reconnectWindow
+		if room.solo || room.game.phase == "lobby" {
+			window = lobbyWindow
+		}
 		for id, seen := range room.touched {
-			if now.Sub(seen) > reconnectWindow {
+			if now.Sub(seen) > window {
 				room.game.leave(id)
 				delete(room.touched, id)
 			}
@@ -67,19 +77,64 @@ func (s *roomService) prune(now time.Time) {
 	}
 }
 
+// busyText：廚房被誰佔著（給手機顯示與 409 訊息）
+func (s *roomService) busy(except string) (gin.H, bool) {
+	for _, room := range s.rooms {
+		if _, mine := room.touched[except]; mine {
+			continue
+		}
+		host := room.game.players[room.game.hostID]
+		name := ""
+		if host != nil {
+			name = host.Name
+		}
+		return gin.H{"busy": true, "host": name, "solo": room.solo, "phase": room.game.phase}, true
+	}
+	return gin.H{"busy": false}, false
+}
+
+// status：住家廚房現在有沒有人在用（手機每幾秒問一次）
+func (s *roomService) status(c *gin.Context) {
+	id := strconv.FormatInt(user.Current(c).ID, 10)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.prune(time.Now())
+	info, _ := s.busy(id)
+	c.JSON(http.StatusOK, info)
+}
+
 func (s *roomService) create(c *gin.Context) {
 	now := time.Now()
 	u := user.Current(c)
 	id := strconv.FormatInt(u.ID, 10)
+	var body struct {
+		Solo bool `json:"solo"`
+	}
+	if c.Request.ContentLength > 0 {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 256)
+		_ = c.ShouldBindJSON(&body)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.prune(now)
 	for code, room := range s.rooms {
 		if _, exists := room.touched[id]; exists {
+			if room.solo != body.Solo {
+				c.JSON(http.StatusConflict, gin.H{"error": "你已經在料理中"})
+				return
+			}
 			room.touched[id] = now
 			c.JSON(http.StatusOK, gin.H{"id": code, "player": id, "state": room.game.Snapshot(now)})
 			return
 		}
+	}
+	if info, busy := s.busy(id); busy {
+		who := "有人"
+		if name, _ := info["host"].(string); name != "" {
+			who = name
+		}
+		c.JSON(http.StatusConflict, gin.H{"error": "住家廚房使用中：" + who + " 正在料理"})
+		return
 	}
 	var secret [16]byte
 	if _, err := rand.Read(secret[:]); err != nil {
@@ -91,7 +146,7 @@ func (s *roomService) create(c *gin.Context) {
 	game.cityLayout = true
 	game.join(id, u.Username)
 	_, _ = game.Apply(id, "create", "room_lobby", "", "", 0, 0, 0, now)
-	s.rooms[code] = &cityRoom{game: game, invites: make(map[string]bool), touched: map[string]time.Time{id: now}}
+	s.rooms[code] = &cityRoom{game: game, invites: make(map[string]bool), touched: map[string]time.Time{id: now}, solo: body.Solo}
 	c.JSON(http.StatusCreated, gin.H{"id": code, "player": id, "state": game.Snapshot(now)})
 }
 
@@ -131,6 +186,10 @@ func (s *roomService) handle(c *gin.Context) {
 	_, member := room.touched[id]
 	if !member && !(a.Action == "join" && room.invites[id] && game.phase == "lobby") {
 		c.Status(http.StatusNotFound)
+		return
+	}
+	if room.solo && a.Action != "" && a.Action != "leave" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "單人料理只能心跳或離開"})
 		return
 	}
 	switch a.Action {

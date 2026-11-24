@@ -806,6 +806,7 @@ function endCooking() {
   else {
     c.game.endRound();
     c.active = false;
+    kitchen.releaseSolo();
   }
 }
 /** 料理 HUD／手機的「離開料理」：多人離開房間，單人結束並關掉結算（2026-11-24 使用者：用按鈕、不用 Esc，怕誤觸）。 */
@@ -816,9 +817,12 @@ function leaveCooking() {
   else {
     c.game.endRound();
     c.active = false;
+    kitchen.releaseSolo();
     closeCookResult();
   }
 }
+// 多人房間進入開局時收起手機（S186：比照單人開局；人在屋裡會接著切料理鏡頭）
+watch(() => kitchen.room.value?.state.phase, (phase, old) => { if (phase === 'playing' && old !== 'playing') setPhone(false); });
 /** 能不能按「結束這局」：單人可以；多人只有房主、悠閒模式（伺服器 round_end 的條件）。 */
 const cookCanEnd = computed(() => {
   const r = kitchen.room.value;
