@@ -12,8 +12,8 @@ import { DECK_Y, deckBoxes, deckOn, nearBench, onBikeway, STATION_BIKES } from '
 import { kick, pedal } from './pedal';
 import { ExclaimMarks, exclaimGeometry } from './exclaim';
 import { StrollerView } from './strollerView';
-import { atOfficeDoor, atOfficeExit, fromOffice, inOffice, nearOfficeSeat, OFFICE, OFFICE_H, officeDoorOutside, officeSite, officeWalk, type OfficeSite } from './office';
-import { buildOfficeRoom, fitOfficeKit, makeOfficeSign, OFFICE_FILES, OFFICE_URL, type OfficeKit } from './officeModel';
+import { atClubSwitch, atOfficeDoor, atOfficeExit, CLUB_SCREEN, fromOffice, inOffice, nearOfficeSeat, OFFICE, OFFICE_H, officeDoorOutside, officeSite, officeWalk, type OfficeSite } from './office';
+import { buildOfficeRoom, fitOfficeKit, makeClubBuilding, makeOfficeSign, OFFICE_FILES, OFFICE_URL, type OfficeKit } from './officeModel';
 import { isStreak, LOOK_SECONDS, REACT_RANGE, STUN_SECONDS } from './strollers';
 import { drawBikewayPath, drawBikewayProps, fitBench, type BikewayKit } from './bikewayModel';
 import { NAVY_DAMAGE, NAVY_HIT, PILOT_SPEED, keepSea, type SeaEvent, type SeaMonsterKind, type SeaPilotPose, type SeaTarget } from './seaEncounter';
@@ -144,7 +144,7 @@ import { addHole, clearHoles, holeCount, patchHoles } from './holes';
 import { disposeBeam, dropKaiju, kaijuTemplate, makeBeam, makeKaiju, placeBeam, setKaijuPose, type KaijuKit, type KaijuRig } from './kaijuModel';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { CSS3DObject, CSS3DRenderer } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
-import { tvAdvance, tvKey, tvOn, tvPosition, TV_OFF, type HomeTvState } from './homeTv';
+import { SCREEN_DEFAULT, tvAdvance, tvKey, tvOn, tvPosition, TV_OFF, type HomeTvState, type ScreenState } from './homeTv';
 
 import type { IssueStatus, IssueType } from '@/api/issues';
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
@@ -1421,6 +1421,7 @@ export interface CitySceneEvents {
   firework: (kind: 'launch' | 'boom', dist: number) => void;
   bell: (dist: number) => void; // 腳踏車按鈴（S158）：自己按的 dist 是 0，別人按的是離自己多遠 // 海上煙火升空／炸開（S137），dist 是離自己多遠（CityView 照它延遲、調音量）
   office?: (inside: boolean) => void; // 進出 OFFICE（S162）：HUD 收起武器
+  clubScreen?: (on: boolean) => void; // 夜店銀幕開關變了（S184）：手機的點歌分頁跟著顯示
   sanctuary: (kind: SiteKind | null) => void; // 走進、開進哪座聖地的平台（S38-6，環境音、收起武器的提示用），離開給 null
   // 死了（開始死亡畫面，S33）給怎麼死的（S36 跳傘摔死另外一種說法）、復活給 null
   death: (cause: DeathCause | null) => void;
@@ -1457,6 +1458,7 @@ export interface CitySceneEvents {
   disco?: (mode: DiscoMode) => void;
   // 客廳電視的歌單自己換到下一首（S184）：CityView 收下並同步給大家，大家同一首同一個進度
   tv?: (s: HomeTvState) => void;
+  clubTv?: (s: HomeTvState) => void; // 夜店的歌單自己換到下一首（S185），同上
   summon?: (r: 'ok' | 'ride' | 'wait' | 'blocked' | 'full' | 'lost' | 'busy' | 'none', left?: number) => void;
   summonWheel?: (open: boolean, slot: SummonKind | null) => void; // 叫車輪盤（S144）
   ps6?: () => void; // 打開電玩小屋的 PS6 / PS5《GTA 6》電視畫面（S160）
@@ -1488,7 +1490,7 @@ export interface RushHud {
 
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
-export type CarHint = 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-notebook' | 'home-chair' | 'home-use' | 'costco-door' | 'costco-lift' | 'rush-bell' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'chair' | null;
+export type CarHint = 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-notebook' | 'home-chair' | 'home-use' | 'costco-door' | 'costco-lift' | 'rush-bell' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'office-screen' | 'chair' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall' | 'drown';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -4661,7 +4663,7 @@ export class CityScene {
       const cleaning = this.cleanHint();
       const rw = this.railWalk;
       const t = rw?.kind === 'train' ? trainsAt(this.activeRail!, this.railClock())[rw.k] : null;
-      hint = this.seaPilot ? 'sea-monster' : this.atHelm ? 'warship-steer' : this.aaGun ? 'aa-gun' : this.seaCombat?.active ? 'gunnery' : !this.warship && this.seaCombat?.near(this.eye, this.feet()) ? 'cannon' : this.interior ? this.roomHint() : this.atDoor('helm') ? 'warship-helm' : this.atDoor('turret') ? 'warship-load' : this.atDoor('aa') ? 'warship-aa' : this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.boating ? 'boating' : this.nearBoat() ? 'boat' : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.inOfficeRoom && !this.driving && atOfficeExit(this.eye) && !this.lying() ? 'office-exit' : !this.inOfficeRoom && atOfficeDoor(this.officeAt, this.eye) ? 'office-door' : null) ?? this.costcoOrHomeHint() ?? (this.nearCityHall() ? 'civic' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? (this.loungerHere()!.kind === 'lie' ? 'lounge' : this.inOfficeRoom ? 'office-seat' : 'cafe-seat') : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? (isChair(this.driving.car.variant) ? 'chair' : 'drive') : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
+      hint = this.seaPilot ? 'sea-monster' : this.atHelm ? 'warship-steer' : this.aaGun ? 'aa-gun' : this.seaCombat?.active ? 'gunnery' : !this.warship && this.seaCombat?.near(this.eye, this.feet()) ? 'cannon' : this.interior ? this.roomHint() : this.atDoor('helm') ? 'warship-helm' : this.atDoor('turret') ? 'warship-load' : this.atDoor('aa') ? 'warship-aa' : this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.boating ? 'boating' : this.nearBoat() ? 'boat' : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.inOfficeRoom && !this.driving && atOfficeExit(this.eye) && !this.lying() ? 'office-exit' : this.inOfficeRoom && !this.driving && atClubSwitch(this.eye) ? 'office-screen' : !this.inOfficeRoom && atOfficeDoor(this.officeAt, this.eye) ? 'office-door' : null) ?? this.costcoOrHomeHint() ?? (this.nearCityHall() ? 'civic' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? (this.loungerHere()!.kind === 'lie' ? 'lounge' : this.inOfficeRoom ? 'office-seat' : 'cafe-seat') : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? (isChair(this.driving.car.variant) ? 'chair' : 'drive') : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
     }
     if (hint === this.carHint) return;
     this.carHint = hint;
@@ -7353,40 +7355,14 @@ export class CityScene {
     this.scene.add(this.bikeProps);
   }
 
-  // OFFICE 側門與招牌（S162）：照佈局挑那棟（工單變了可能換一棟）；不在城市群組，自己收
+  // 夜店的門與 OFFICE 招牌（S162；S184 起在市政大樓後方那棟的北牆，建築本體跟市政大樓一起畫）；不在城市群組，自己收
   private placeOffice(layout: CityLayout) {
     if (this.officeSign) dropOfficeObject(this.scene, this.officeSign);
     this.officeSign = null;
     this.officeAt = officeSite(layout);
     if (!this.officeAt) return;
-    // 門與招牌畫在真正的牆面上；按 E 的範圍、出來站的位置照舊用外框（人被占地方框擋在外框外，走不到凹進去的牆）
-    this.officeSign = makeOfficeSign({ ...this.officeAt, at: this.officeWall(this.officeAt) }, this.groundAt(officeDoorOutside(this.officeAt), 0));
+    this.officeSign = makeOfficeSign(this.officeAt, this.groundAt(officeDoorOutside(this.officeAt), 0));
     this.scene.add(this.officeSign);
-  }
-
-  // 側門貼在真正的牆面上（使用者截圖：商業大樓一樓有往外凸的遮雨棚與柱子，照模型外框算的話門浮在柱子那一圈）：
-  // 從門外往大樓中心打幾條水平射線（門高的一半、左右錯開，柱子只擋得到其中一條），取打到那棟建築最遠的那一點；打不到就照外框
-  private officeWall(site: OfficeSite): Point {
-    const b = this.layout?.buildings.find((x) => x.key === site.key);
-    const pickable = this.layers.filter((l) => l.pickable);
-    if (!b || !pickable.length) return site.at;
-    const side = { x: -site.out.z, z: site.out.x };
-    const dir = new THREE.Vector3(-site.out.x, 0, -site.out.z);
-    let best = -Infinity;
-    for (const k of [-0.12, 0, 0.12]) {
-      const from = new THREE.Vector3(site.at.x + site.out.x * 1.5 + side.x * k, PLATE_TOP + 0.25, site.at.z + site.out.z * 1.5 + side.z * k);
-      this.raycaster.set(from, dir);
-      this.raycaster.far = 1.5 + b.size;
-      const hit = this.raycaster.intersectObjects(pickable.map((l) => l.mesh), false).find((h) => {
-        const layer = pickable.find((l) => l.mesh === h.object);
-        return h.instanceId !== undefined && layer?.owners[h.instanceId]?.key === site.key;
-      });
-      if (hit) best = Math.max(best, hit.distance);
-    }
-    this.raycaster.far = Infinity;
-    if (best === -Infinity) return site.at;
-    const d = best - 1.5; // 外框那一點往大樓裡面多深
-    return { x: site.at.x - site.out.x * d, z: site.at.z - site.out.z * d };
   }
 
   // OFFICE 的房間：第一次進去才建（同砲塔室，matcap 材質：地圖底下照不到光）；家具載好後重建一次
@@ -7409,6 +7385,10 @@ export class CityScene {
   private officeDoorE(): boolean {
     if (this.mode !== 'walk' || this.driving || this.inVehicle || this.dead !== null || this.flight || this.tower) return false;
     if (this.inOfficeRoom) {
+      if (atClubSwitch(this.eye)) {
+        this.setClubScreen({ on: !this.clubScreen.on, t: Date.now() }); // 銀幕開關（S184）：CityView 每次送狀態帶 cs
+        return true;
+      }
       if (!atOfficeExit(this.eye) || this.lying()) return false;
       this.leaveOffice();
       return true;
@@ -12943,7 +12923,7 @@ export class CityScene {
   /** 電視螢幕位置的透明板：照深度測試畫、把畫布那裡寫成全透明，後面的 YouTube 疊層才露出來；前面有牆就畫不到，自然被擋住。 */
   private tvHole = (() => {
     const m = new THREE.Mesh(
-      new THREE.PlaneGeometry(HOME_TV.w, HOME_TV.h),
+      new THREE.PlaneGeometry(1, 1), // 照螢幕大小 scale（客廳電視、夜店銀幕共用）
       new THREE.MeshBasicMaterial({ color: 0x000000, opacity: 0, transparent: true, blending: THREE.NoBlending, fog: false, toneMapped: false, side: THREE.DoubleSide })
     );
     m.visible = false;
@@ -12953,6 +12933,10 @@ export class CityScene {
   private tvObj: CSS3DObject | null = null;
   private tvFrame: HTMLIFrameElement | null = null;
   private tvState: HomeTvState = TV_OFF;
+  // 夜店超大銀幕（S184，2026-11-24 使用者：跟住家一樣手機點歌）：同一個播放器，人在哪裡就播哪一台的狀態
+  private clubTv: HomeTvState = TV_OFF;
+  private clubScreen: ScreenState = SCREEN_DEFAULT;
+  private tvWhere: 'home' | 'club' | null = null; // 播放器現在載的是哪一台
   private tvLoaded: string | null = null;
   private tvShown = false;
   private tvVolume = -1; // 上次送給播放器的音量；-1 = 靜音中
@@ -12966,8 +12950,13 @@ export class CityScene {
     if (typeof idx !== 'number') return;
     this.tvPlayerIdx = idx;
     const sec = typeof d.info?.currentTime === 'number' ? d.info.currentTime : 0;
-    const next = tvAdvance(this.tvState, idx, sec, Date.now());
-    if (next) {
+    const where = this.tvWhere;
+    const next = where && tvAdvance(this.tvOf(where), idx, sec, Date.now());
+    if (!next) return;
+    if (where === 'club') {
+      this.clubTv = next;
+      this.events.clubTv?.(next); // 夜店的歌單換首（S185）
+    } else {
       this.tvState = next;
       this.events.tv?.(next);
     }
@@ -13000,9 +12989,48 @@ export class CityScene {
   setHomeTv(s: HomeTvState) {
     const prev = this.tvState;
     this.tvState = s;
-    if (!tvOn(s) || !this.inHomeNow() || this.pixelOn || tvKey(s) !== this.tvLoaded) {
+    this.applyTv('home', prev, s);
+  }
+
+  /** 夜店點歌（S184）：狀態由 CityView 同步，同客廳電視。 */
+  setClubTv(s: HomeTvState) {
+    const prev = this.clubTv;
+    this.clubTv = s;
+    this.applyTv('club', prev, s);
+  }
+
+  /** 人在夜店房間裡、走路中：手機的夜店點歌才能操作。 */
+  inClubNow() {
+    return this.mode === 'walk' && this.inOfficeRoom;
+  }
+
+  /** 銀幕開關：自己切的、或別人送來比較新的（CityView 收狀態 cs）。關掉只是不挖洞（看到黑幕），歌照放。 */
+  setClubScreen(s: ScreenState) {
+    if (s.t <= this.clubScreen.t) return;
+    this.clubScreen = s;
+    this.events.clubScreen?.(s.on);
+  }
+
+  clubScreenState(): ScreenState {
+    return this.clubScreen;
+  }
+
+  /** 人在哪一台旁邊：住家（含後院）、夜店房間；2D 不播。 */
+  private tvSpot(): 'home' | 'club' | null {
+    if (this.pixelOn) return null;
+    if (this.home && this.inHomeNow()) return 'home';
+    return this.inClubNow() ? 'club' : null;
+  }
+
+  private tvOf(where: 'home' | 'club') {
+    return where === 'home' ? this.tvState : this.clubTv;
+  }
+
+  private applyTv(where: 'home' | 'club', prev: HomeTvState, s: HomeTvState) {
+    if (this.tvWhere !== where) return; // 沒在看這台：renderTv 依實際觀看位置建立，只保留同步狀態
+    if (!tvOn(s) || tvKey(s) !== this.tvLoaded) {
       this.releaseTv();
-      return; // 在 renderTv 依實際觀看位置建立，屋外只保留同步狀態。
+      return;
     }
     if (!this.tvFrame) return;
     // 歌單換了一首、自己的播放器不在那首（別人先換、或慢半拍）：照共用進度載那一首；已經在那首就只對進度
@@ -13031,6 +13059,7 @@ export class CityScene {
     this.tvFrame = null;
     this.tvLoaded = null;
     this.tvPlayerIdx = -1;
+    this.tvWhere = null;
     this.tvShown = false;
     this.tvVolume = -1;
     this.tvHole.removeFromParent();
@@ -13048,9 +13077,9 @@ export class CityScene {
     this.tvCommand(s.playing ? 'loadPlaylist' : 'cuePlaylist', [arg]);
   }
 
-  private loadTv(s: HomeTvState) {
+  private loadTv(s: HomeTvState, where: 'home' | 'club') {
     const home = this.home;
-    if (!home) return;
+    if (where === 'home' && !home) return;
     if (!this.tvLayer) {
       this.tvLayer = new CSS3DRenderer();
       const el = this.tvLayer.domElement;
@@ -13062,10 +13091,23 @@ export class CityScene {
       window.addEventListener('message', this.onTvMessage);
     }
     this.releaseTv();
+    // 螢幕在哪、多大：客廳電視在沙發對面牆上（朝 −z）；夜店銀幕在房間北牆（朝 +z，房間座標 × ROOM_SCALE）
+    const at = new THREE.Vector3();
+    let rotY = Math.PI;
+    let sw = HOME_TV.w;
+    let sh = HOME_TV.h;
+    if (where === 'home') at.set(home!.sofaSpot.x, HOME_TV.y, home!.center.z + HOME_D / 2 - 0.09 - 0.045);
+    else {
+      const p = fromOffice({ x: 0, z: CLUB_SCREEN.z });
+      at.set(p.x, ROOM_Y + CLUB_SCREEN.y * ROOM_SCALE, p.z);
+      rotY = 0;
+      sw = CLUB_SCREEN.w * ROOM_SCALE;
+      sh = CLUB_SCREEN.h * ROOM_SCALE;
+    }
     const PX = 960;
     const box = document.createElement('div');
     box.style.width = `${PX}px`;
-    box.style.height = `${(PX * HOME_TV.h) / HOME_TV.w}px`;
+    box.style.height = `${(PX * sh) / sw}px`;
     box.style.background = '#000';
     box.style.pointerEvents = 'none';
     const frame = document.createElement('iframe');
@@ -13079,7 +13121,7 @@ export class CityScene {
     frame.addEventListener('load', () => {
       if (this.tvFrame !== frame) return; // 舊 iframe 的延遲 load 不可操作新播放器
       // 播放器準備好後再對一次進度（載入要時間）；暫停的停在那一秒
-      const now = this.tvState;
+      const now = this.tvOf(where);
       frame.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*'); // 要播放器回報歌單第幾首
       if (now.list && now.idx >= 0) this.tvSeekList(now);
       else {
@@ -13091,32 +13133,36 @@ export class CityScene {
     });
     box.appendChild(frame);
     const obj = new CSS3DObject(box);
-    const sofaX = home.sofaSpot.x - home.center.x;
-    obj.position.set(home.center.x + sofaX, HOME_TV.y, home.center.z + HOME_D / 2 - 0.09 - 0.045);
-    obj.rotation.y = Math.PI;
-    obj.scale.setScalar(HOME_TV.w / PX);
+    obj.position.copy(at);
+    obj.rotation.y = rotY;
+    obj.scale.setScalar(sw / PX);
     this.tvScene.add(obj);
     this.tvHole.position.copy(obj.position);
     this.tvHole.rotation.copy(obj.rotation);
+    this.tvHole.scale.set(sw, sh, 1);
     this.tvHole.visible = false;
     this.scene.add(this.tvHole);
     this.tvObj = obj;
     this.tvFrame = frame;
     this.tvLoaded = tvKey(s);
+    this.tvWhere = where;
     this.tvShown = false;
     this.tvVolume = -1;
   }
 
   private renderTv(camera: THREE.Camera) {
-    if (!this.home || !tvOn(this.tvState) || !this.inHomeNow() || this.pixelOn) {
+    const where = this.tvSpot();
+    const s = where ? this.tvOf(where) : null;
+    if (!where || !s || !tvOn(s)) {
       if (this.tvFrame) this.releaseTv();
       return;
     }
-    if (!this.tvFrame) this.loadTv(this.tvState);
+    if (!this.tvFrame || this.tvWhere !== where) this.loadTv(s, where);
     if (!this.tvLayer || !this.tvObj) return;
     const c = camera.position;
-    const b = this.home.box;
-    const show = this.mode === 'walk' && !this.pixelOn && c.x > b.minX && c.x < b.maxX && c.z > b.minZ && c.z < b.maxZ && c.y < HOME_H;
+    const b = this.home?.box;
+    // 夜店：人在房間裡就看得到（牆、家具照深度擋），銀幕關掉不挖洞
+    const show = where === 'club' ? this.clubScreen.on : !!b && c.x > b.minX && c.x < b.maxX && c.z > b.minZ && c.z < b.maxZ && c.y < HOME_H;
     // 疊層在畫布後面，看不看得到只靠 tvHole 挖不挖洞；疊層本身一直顯示——2026-11-23 使用者回報走出落地窗到平台聲音就不見：
     // 原本鏡頭出了主屋就把疊層設成 display:none，Chrome 會讓藏起來的嵌入影片停掉或靜音（無頭測試量不到，播放器回報照播）
     if (!this.tvShown) {
@@ -13125,7 +13171,7 @@ export class CityScene {
     }
     this.tvHole.visible = show;
     // 離電視越遠越小聲（2026-11-23 使用者）；同日使用者要再大聲：3 內全音量（整個客廳），之後與距離成反比、最低 35。YouTube 上限就是 100
-    const vol = Math.round(100 * Math.min(1, Math.max(0.35, 3 / this.eye.distanceTo(this.tvObj.position))));
+    const vol = where === 'club' ? 100 : Math.round(100 * Math.min(1, Math.max(0.35, 3 / this.eye.distanceTo(this.tvObj.position)))); // 夜店整間都全音量
     if (this.tvVolume < 0 || Math.abs(vol - this.tvVolume) >= 3) {
       this.tvCommand('setVolume', [vol]);
       if (this.tvVolume < 0) this.tvCommand('unMute', []);
@@ -15182,6 +15228,9 @@ export class CityScene {
       hall.position.set(d.x + d.width / 2, PLATE_TOP, d.z + d.depth / 2);
       this.city.add(hall);
       this.hallObj = hall;
+      const club = makeClubBuilding(); // 大樓後方的夜店（S184），擋人在 cityHall.ts 的 cityHallBodies
+      club.position.copy(hall.position);
+      this.city.add(club);
     }
     // 路牌：街區北緣中間，名稱加棟數
     const sign = document.createElement('div');

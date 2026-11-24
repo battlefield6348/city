@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { IssueSummary } from '@/api/issues';
 import { layoutCity, type CityLayout } from './layout';
-import { doorSide, DOOR_DIR } from './model';
-import { atOfficeDoor, fromOffice, inOffice, nearOfficeSeat, OFFICE, OFFICE_FLOORS, officeDoorOutside, officeSite, officeWalk, toOffice } from './office';
-import { helipadBuilding } from './parachute';
-import { blockers, propBlockers, walkBounds, type Box } from './walk';
+import { CLUB } from './cityHall';
+import { atClubSwitch, atOfficeDoor, CLUB_SCREEN, CLUB_SWITCH, fromOffice, inOffice, nearOfficeSeat, OFFICE, OFFICE_H, officeDoorOutside, officeSite, officeWalk, toOffice } from './office';
+import { blockers, propBlockers, type Box } from './walk';
 
 let n = 0;
 function story(parent: string, floors: number): IssueSummary {
@@ -12,7 +11,7 @@ function story(parent: string, floors: number): IssueSummary {
   return { key: `IINI-${n}`, type: 'story', status: 'done', priority: 'medium', summary: `單 ${n}`, parent_key: parent, assignee_id: null, reporter_id: null, labels: [], due_date: null, sprint_id: null, story_points: 5, children_total: floors, children_done: floors, created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z', deleted_at: null };
 }
 
-// 固定種子的亂數城市：樓層 0～16 都有（有 5～9 層的、也有只有更高的）
+// 固定種子的亂數城市
 function cities(count: number): CityLayout[] {
   let seed = 11;
   const rand = (max: number) => ((seed = (seed * 1103515245 + 12345) % 2147483648), seed % max);
@@ -27,43 +26,41 @@ function cities(count: number): CityLayout[] {
 }
 const inBox = (p: { x: number; z: number }, b: Box) => p.x > b.minX && p.x < b.maxX && p.z > b.minZ && p.z < b.maxZ;
 
-describe('OFFICE 側門（S162）', () => {
+describe('夜店的門（S184：市政大樓後方獨立一棟）', () => {
   const layouts = cities(30);
-  it('挑 5～9 層的商業大樓、不是停機坪那棟；側門不是正門也不是正門對面', () => {
-    let picked = 0;
+  it('在市政廣場裡、大樓後方（北側），門外站得了人（不在建築、路燈、樹、花台裡），門前按得到', () => {
     for (const layout of layouts) {
-      const site = officeSite(layout);
-      if (!site) continue;
-      picked++;
-      const b = layout.buildings.find((x) => x.key === site.key)!;
-      expect(b.key).not.toBe(helipadBuilding(layout)?.key);
-      const hasFit = layout.buildings.some((x) => x.builtFloors >= OFFICE_FLOORS[0] && x.builtFloors <= OFFICE_FLOORS[1] && x.key !== helipadBuilding(layout)?.key);
-      if (hasFit) expect(b.builtFloors).toBeLessThanOrEqual(OFFICE_FLOORS[1]);
-      const d = layout.districts.find((x) => x.key === b.districtKey)!;
-      const front = DOOR_DIR[doorSide(b, d)];
-      expect(Math.abs(site.out.x * front.x + site.out.z * front.z)).toBe(0); // 垂直：側面
-    }
-    expect(picked).toBeGreaterThan(20);
-  });
-
-  it('側門外站得了人（不在建築、路燈、樹、花台裡，在城市範圍內），門前按得到、正門前按不到', () => {
-    for (const layout of layouts) {
-      const site = officeSite(layout);
-      if (!site) continue;
+      const site = officeSite(layout)!;
+      const civic = layout.districts.find((d) => d.civic)!;
+      expect(site.at.z).toBeLessThan(civic.z + civic.depth / 2); // 北半邊
       const out = officeDoorOutside(site);
+      expect(inBox(out, { minX: civic.x, maxX: civic.x + civic.width, minZ: civic.z, maxZ: civic.z + civic.depth })).toBe(true);
       for (const k of [...blockers(layout), ...propBlockers(layout)]) expect(inBox(out, k)).toBe(false);
-      const wb = walkBounds(layout);
-      expect(inBox(out, wb)).toBe(true);
       expect(atOfficeDoor(site, out)).toBe(true);
-      const b = layout.buildings.find((x) => x.key === site.key)!;
-      const d = layout.districts.find((x) => x.key === b.districtKey)!;
-      const f = DOOR_DIR[doorSide(b, d)];
-      expect(atOfficeDoor(site, { x: b.x + f.x * (b.size / 2 + 0.2), z: b.z + f.z * (b.size / 2 + 0.2) })).toBe(false);
+      expect(atOfficeDoor(site, { x: site.at.x, z: site.at.z + 1 })).toBe(false); // 建築裡面（大樓那側）不算
     }
   });
+  it('夜店擋人，跟市政大樓之間留得下一條路', () => {
+    const layout = layouts[0]!;
+    const site = officeSite(layout)!;
+    const boxes = blockers(layout);
+    expect(boxes.some((b) => inBox({ x: site.at.x, z: site.at.z + 0.5 }, b))).toBe(true);
+    const civic = layout.districts.find((d) => d.civic)!;
+    const gap = { x: civic.x + civic.width / 2, z: civic.z + civic.depth / 2 + CLUB.z + CLUB.d / 2 + 0.3 };
+    expect(boxes.some((b) => inBox(gap, b))).toBe(false);
+  });
+});
 
-  it('同一座城每次挑同一棟', () => {
-    expect(officeSite(layouts[0]!)).toEqual(officeSite(layouts[0]!));
+describe('超大銀幕與開關（S184）', () => {
+  it('銀幕貼著北牆、在房間裡、不碰天花板與地板；開關前按得到、出生點按不到', () => {
+    expect(CLUB_SCREEN.z).toBeGreaterThan(-OFFICE.half.z);
+    expect(CLUB_SCREEN.w / 2).toBeLessThan(OFFICE.half.x);
+    expect(CLUB_SCREEN.y + CLUB_SCREEN.h / 2).toBeLessThan(OFFICE_H);
+    expect(CLUB_SCREEN.y - CLUB_SCREEN.h / 2).toBeGreaterThan(0.3); // 舞台台面上方
+    expect(atClubSwitch(fromOffice(CLUB_SWITCH))).toBe(true);
+    expect(atClubSwitch(fromOffice(OFFICE.spawn))).toBe(false);
+    const { boxes } = officeWalk(0.1);
+    for (const b of boxes) expect(inBox(fromOffice(CLUB_SWITCH), b)).toBe(false);
   });
 });
 

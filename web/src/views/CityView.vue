@@ -61,7 +61,7 @@ import CityRaceApp from '@/city/CityRaceApp.vue';
 import CityGarageApp from '@/city/CityGarageApp.vue';
 import CityTvApp from '@/city/CityTvApp.vue';
 import { canListenTab, listenTab, type TabBeat } from '@/city/tabBeat';
-import { packDisco, packTv, parseDisco, parseTv, tvPause, tvPlay, tvResume, tvStop, TV_OFF, type HomeTvState, type TvSource } from '@/city/homeTv';
+import { packDisco, packScreen, packTv, parseDisco, parseScreen, parseTv, tvPause, tvPlay, tvResume, tvStop, TV_OFF, type HomeTvState, type TvSource } from '@/city/homeTv';
 import { loadMyVehicle, saveMyVehicle, type MyVehicle } from '@/city/myVehicle';
 import type { TrackKind } from '@/city/raceTrack';
 import { useCityRace } from '@/city/useCityRace';
@@ -111,6 +111,19 @@ const tvPlaySrc = (src: TvSource) => setTv(tvPlay(src, Date.now()));
 const tvPauseNow = () => setTv(tvPause(homeTv.value, Date.now()));
 const tvResumeNow = () => setTv(tvResume(homeTv.value, Date.now()));
 const tvStopNow = () => setTv(tvStop(Date.now()));
+// 夜店點歌（S184，2026-11-24 使用者：跟住家一樣）：人在夜店裡手機才有「夜店點歌」，狀態放進城市狀態 ck 廣播；銀幕開關 cs
+const clubTv = ref<HomeTvState>(TV_OFF);
+const clubScreenOn = ref(true);
+function setClub(next: HomeTvState) {
+  if (!scene.value?.inClubNow()) return message.warning('要在夜店裡才能點歌');
+  clubTv.value = next;
+  scene.value.setClubTv(next);
+}
+const clubPlaySrc = (src: TvSource) => setClub(tvPlay(src, Date.now()));
+const clubPauseNow = () => setClub(tvPause(clubTv.value, Date.now()));
+const clubResumeNow = () => setClub(tvResume(clubTv.value, Date.now()));
+const clubStopNow = () => setClub(tvStop(Date.now()));
+const toggleClubScreen = () => scene.value?.setClubScreen({ on: !clubScreenOn.value, t: Date.now() });
 // 舞廳燈跟著音樂（2026-11-23 使用者）：分享這個分頁的音訊、本機分析節拍，不送出去
 let tabBeat: TabBeat | null = null;
 const beatOn = ref(false);
@@ -330,9 +343,10 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   'rite-mat': '按 E 跪拜三拜 · 移動就起身',
   lounge: '按 E 躺上躺椅看海',
   'cafe-seat': '按 E 坐下看海',
-  'office-door': 'OFFICE · 按 E 進去',
+  'office-door': '夜店 OFFICE · 按 E 進去',
   'office-exit': '出口 · 按 E 回到街上',
   'office-seat': '按 E 坐下',
+  'office-screen': '超大銀幕開關 · 按 E 切換',
   chair: 'W 前進 · S 後退 · A／D 轉向（停著也能原地轉）· 空白鍵 甩尾 · H 按鈴 · F 下來',
   lying: '滑鼠 看四周 · 按 E 或移動就起身'
 };
@@ -451,7 +465,11 @@ onMounted(async () => {
     beach: (on) => setBeachAmbient(on),
     firework: (kind, dist) => playFirework(kind, dist),
     bell: (dist) => playBikeBell(dist),
-    office: (inside) => (inOffice.value = inside),
+    office: (inside) => {
+      inOffice.value = inside;
+      if (inside) message.info('🎤 手機（T）多了「夜店點歌」，點的歌會播在舞台後面的超大銀幕', { duration: 3000 });
+    },
+    clubScreen: (on) => (clubScreenOn.value = on),
     sanctuary: (k) => {
       sanctuary.value = k;
       setSacredAmbient(k);
@@ -489,6 +507,7 @@ onMounted(async () => {
       addChat(who, text);
     },
     tv: (s) => (homeTv.value = s), // 歌單自己換到下一首（S184）：場景已經套用，這裡記下來放進城市狀態同步出去
+    clubTv: (s) => (clubTv.value = s), // 夜店歌單自己換下一首（S185），同上
     disco: (mode) => {
       // 使用者回報沒跟著音樂閃：預設是固定節奏，要跟著音樂得在手機開、分享分頁音訊
       if (mode !== 'off' && !beatOn.value && canListenTab()) message.info('🎵 想讓燈光跟著音樂閃？打開手機（T）的「電視」分頁按「舞廳燈跟著音樂」，分享這個分頁的音訊', { duration: 5000 });
@@ -1052,6 +1071,13 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
     homeTv.value = tv;
     scene.value?.setHomeTv(tv);
   }
+  const ck = parseTv((e.data as { ck?: unknown }).ck);
+  if (ck && ck.t > clubTv.value.t) {
+    clubTv.value = ck;
+    scene.value?.setClubTv(ck);
+  }
+  const cs = parseScreen((e.data as { cs?: unknown }).cs);
+  if (cs) scene.value?.setClubScreen(cs);
   scene.value?.setPeerWarship(e.from, (e.data as { wr?: unknown }).wr);
   scene.value?.setPeerPolice(e.from, parsePolice((e.data as { po?: unknown }).po));
   scene.value?.setPeerArmy(e.from, parseArmy((e.data as { ar?: unknown }).ar)); // 別人變身怪獸時打他的軍隊（S126）
@@ -1199,6 +1225,9 @@ const presence = !PLAY ? undefined : setInterval(() => {
   if (homeTv.value.t) (state as { tv?: unknown }).tv = packTv(homeTv.value); // 知道電視狀態的人都帶著，晚進來的人收得到
   const disco = sc.discoState();
   if (disco.t) (state as { dc?: unknown }).dc = packDisco(disco); // 舞廳燈開關同理
+  if (clubTv.value.t) (state as { ck?: unknown }).ck = packTv(clubTv.value); // 夜店點歌、銀幕開關同理（S184）
+  const screen = sc.clubScreenState();
+  if (screen.t) (state as { cs?: unknown }).cs = packScreen(screen);
   if (!trackKinds.value.length) trackKinds.value = sc.trackKinds();
   const rr = race.tick();
   if (rr.rc) state.rc = rr.rc;
@@ -1529,6 +1558,7 @@ onBeforeUnmount(offChange);
         >
           <template #gossip><CityGossipReader @count="scene?.setGossipCount($event)" @read="markGossipRead" /></template>
           <template v-if="PLAY" #garage><city-garage-app :selected="myVehicle" @pick="pickVehicle" /></template>
+          <template v-if="PLAY && inOffice" #club><city-tv-app club :in-home="inOffice" :state="clubTv" :screen-on="clubScreenOn" @screen="toggleClubScreen" @play="clubPlaySrc" @pause="clubPauseNow" @resume="clubResumeNow" @stop="clubStopNow" /></template>
           <template v-if="PLAY" #tv><city-tv-app :in-home="tvInHome" :state="homeTv" :beat-on="beatOn" @beat="toggleBeat" @play="tvPlaySrc" @pause="tvPauseNow" @resume="tvResumeNow" @stop="tvStopNow" /></template>
           <template v-if="PLAY && auth.canEdit" #moment>
             <MomentApp :account="auth.user?.id ?? null" :minute="peachMinute" :weather="peachWeather" />

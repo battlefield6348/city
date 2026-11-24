@@ -294,6 +294,7 @@ const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 10
     <div v-else-if="tab === 'match'" class="phone-body"><slot name="match" /></div>
 
     <div v-else-if="tab === 'kitchen'" class="phone-body"><slot name="kitchen" /></div>
+    <div v-else-if="tab === 'club'" class="phone-body"><slot name="club" /></div>
 
     <div v-else-if="tab === 'race'" class="phone-body">
       <slot name="race" />

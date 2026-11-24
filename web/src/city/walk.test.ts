@@ -149,8 +149,8 @@ describe('路燈、紅綠燈、樹、花台也擋（S33）', () => {
     const spots = decorSpots(real);
     expect(spots.length).toBeGreaterThan(0);
     for (const s of spots) expect(boxes.some((b) => s.x > b.minX && s.x < b.maxX && s.z > b.minZ && s.z < b.maxZ)).toBe(true);
-    // 建築方框照舊只有建築，加上市政大樓本體（S130 起主樓兩翼一塊、柱廊台階一塊）
-    expect(blockers(real).length).toBe(real.buildings.filter((b) => b.floors > 0).length + 2);
+    // 建築方框照舊只有建築，加上市政大樓本體（S130 起主樓兩翼一塊、柱廊台階一塊；S184 加後方的夜店一塊）
+    expect(blockers(real).length).toBe(real.buildings.filter((b) => b.floors > 0).length + 3);
   });
 });
 

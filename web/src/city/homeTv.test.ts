@@ -90,3 +90,11 @@ describe('舞廳燈開關同步', () => {
     for (const bad of [null, [3, 1], [-1, 1], [1.5, 1], [1, 0], [1, 'x'], [1]]) expect(parseDisco(bad)).toBeNull();
   });
 });
+
+describe('夜店銀幕開關同步（S184）', () => {
+  it('打包拆開一樣，壞資料不收', async () => {
+    const { packScreen, parseScreen } = await import('./homeTv');
+    expect(parseScreen(packScreen({ on: false, t: 99 }))).toEqual({ on: false, t: 99 });
+    for (const bad of [null, [2, 1], [1, 0], [1, 'x'], [1], [true, 5]]) expect(parseScreen(bad)).toBeNull();
+  });
+});

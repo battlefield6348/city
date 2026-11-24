@@ -3,7 +3,8 @@
 // 房間在地圖底下照不到光：家具與牆用呼叫的人給的材質（場景給 matcap，同軍艦砲塔室），霓虹用不受光的材質。
 import * as THREE from 'three';
 import { mergeStatic, type ModelPart } from './kitModel';
-import { FURNISH_SIZE, OFFICE, OFFICE_H, type Furnish, type OfficeSite } from './office';
+import { CLUB } from './cityHall';
+import { CLUB_SCREEN, CLUB_SWITCH, FURNISH_SIZE, OFFICE, OFFICE_H, type Furnish, type OfficeSite } from './office';
 import { ROOM_SCALE, ROOM_Y } from './warshipRooms';
 
 export const OFFICE_URL = `${import.meta.env.BASE_URL}models/office/`;
@@ -93,6 +94,14 @@ export function buildOfficeRoom(kit: OfficeKit | null, mat: Mat): THREE.Group {
   exit.position.set(OFFICE.door.x, 1.48, dz - 0.02);
   exit.rotation.y = Math.PI;
   world.add(exit);
+  // 超大銀幕（S184）：舞台背面北牆，深色邊框加黑色螢幕面；播放時場景在螢幕面前挖洞露出 YouTube（同客廳電視），關掉就是這塊黑幕
+  const sc = CLUB_SCREEN;
+  solid(new THREE.BoxGeometry(sc.w + 0.3, sc.h + 0.3, 0.08), '#0b0912', 0, sc.y, -D / 2 + 0.04);
+  neon(new THREE.BoxGeometry(sc.w + 0.34, 0.03, 0.02), NEON_VIOLET, 0, sc.y - sc.h / 2 - 0.17, -D / 2 + 0.085);
+  neon(new THREE.PlaneGeometry(sc.w, sc.h), '#05040a', 0, sc.y, sc.z - 0.01);
+  // 開關：北牆、銀幕右邊，牆上一塊面板加按鍵（站的位置在 office.ts 的 CLUB_SWITCH）
+  solid(new THREE.BoxGeometry(0.28, 0.4, 0.04), '#d8d4e4', CLUB_SWITCH.x, 1.25, -D / 2 + 0.02);
+  neon(new THREE.BoxGeometry(0.1, 0.16, 0.03), NEON_CYAN, CLUB_SWITCH.x, 1.25, -D / 2 + 0.05);
   // 家具
   if (kit)
     for (const f of OFFICE.furniture)
@@ -106,7 +115,34 @@ export function buildOfficeRoom(kit: OfficeKit | null, mat: Mat): THREE.Group {
   return world;
 }
 
-/** 側門與 OFFICE 招牌（世界座標）：門貼在那棟的側牆上，招牌在門上方。 */
+/** 夜店本體（S184）：市政廣場北側一棟矮的黑色方樓，屋簷與牆角一圈霓虹；原點放廣場中心的地面（街區面）。門與招牌另外由 makeOfficeSign 畫。 */
+export function makeClubBuilding(): THREE.Group {
+  const g = new THREE.Group();
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    g.add(m);
+    return m;
+  };
+  const wall = new THREE.MeshLambertMaterial({ color: '#1d1828' });
+  const body = add(new THREE.BoxGeometry(CLUB.w, CLUB.h, CLUB.d), wall, 0, CLUB.h / 2, CLUB.z);
+  body.castShadow = body.receiveShadow = true;
+  add(new THREE.BoxGeometry(CLUB.w + 0.12, 0.08, CLUB.d + 0.12), new THREE.MeshLambertMaterial({ color: '#0e0b15' }), 0, CLUB.h + 0.04, CLUB.z);
+  const glow = (color: string) => new THREE.MeshBasicMaterial({ color, toneMapped: false });
+  // 屋簷下一圈粉紅、牆腳一圈青色（同室內的霓虹燈條）
+  for (const [y, color] of [[CLUB.h - 0.06, NEON_PINK], [0.08, NEON_CYAN]] as const) {
+    const m = glow(color);
+    add(new THREE.BoxGeometry(CLUB.w + 0.02, 0.03, 0.02), m, 0, y, CLUB.z - CLUB.d / 2 - 0.01);
+    add(new THREE.BoxGeometry(CLUB.w + 0.02, 0.03, 0.02), m, 0, y, CLUB.z + CLUB.d / 2 + 0.01);
+    add(new THREE.BoxGeometry(0.02, 0.03, CLUB.d + 0.02), m, -CLUB.w / 2 - 0.01, y, CLUB.z);
+    add(new THREE.BoxGeometry(0.02, 0.03, CLUB.d + 0.02), m, CLUB.w / 2 + 0.01, y, CLUB.z);
+  }
+  // 牆角四根紫色霓虹柱
+  for (const x of [-1, 1]) for (const z of [-1, 1]) add(new THREE.BoxGeometry(0.03, CLUB.h, 0.03), glow(NEON_VIOLET), x * (CLUB.w / 2 + 0.01), CLUB.h / 2, CLUB.z + z * (CLUB.d / 2 + 0.01));
+  return g;
+}
+
+/** 門與 OFFICE 招牌（世界座標）：門貼在夜店北牆上，招牌在門上方。 */
 export function makeOfficeSign(site: OfficeSite, floorY: number): THREE.Group {
   const g = new THREE.Group();
   g.position.set(site.at.x + site.out.x * 0.012, floorY, site.at.z + site.out.z * 0.012);

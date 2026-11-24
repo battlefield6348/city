@@ -29,13 +29,18 @@ const FRONT = -H.back + H.mainD / 2; // 主樓正面（大門）的 z
 const STEPS_END = FRONT + H.porticoD + 0.3 + 5 * 0.22; // 大台階最前緣（同 cityHallModel 的五階）
 const DOOR_REACH = 2; // 台階前多遠內算站在大門口
 
-/** 大樓本體占地（廣場局部座標，不加半徑）：主樓加兩翼與基座、柱廊加大台階。 */
+// 夜店（S184，2026-11-24 使用者：OFFICE 搬到市政大樓後方、自己一棟）：廣場北側留白裡一棟矮樓，門朝北（背對大樓）
+export const CLUB = { w: 5, d: 1.8, h: 1.5, z: -5.7 };
+const CLUB_BODY: Box = { minX: -CLUB.w / 2, maxX: CLUB.w / 2, minZ: CLUB.z - CLUB.d / 2, maxZ: CLUB.z + CLUB.d / 2 };
+
+/** 大樓本體占地（廣場局部座標，不加半徑）：主樓加兩翼與基座、柱廊加大台階，加上後方的夜店。 */
 export function cityHallBodies(): Box[] {
   const fullW = H.mainW + H.wingW * 2 + 0.6;
   const porticoW = H.mainW + 0.6;
   return [
     { minX: -fullW / 2, maxX: fullW / 2, minZ: -H.back - H.mainD / 2 - 0.3, maxZ: FRONT },
-    { minX: -porticoW / 2, maxX: porticoW / 2, minZ: FRONT, maxZ: STEPS_END }
+    { minX: -porticoW / 2, maxX: porticoW / 2, minZ: FRONT, maxZ: STEPS_END },
+    CLUB_BODY
   ];
 }
 
