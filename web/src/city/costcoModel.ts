@@ -938,7 +938,7 @@ const HOME_FILES: Record<string, { url: string; fit: HomeFit; yaw?: number }> = 
   plant: { url: 'office/plant.glb', fit: { height: 0.36 } },
   lamp: { url: 'office/lamp.glb', fit: { height: 0.43 } },
   armchair: { url: 'office/armchair.glb', fit: { len: 0.24 } },
-  bed: { url: 'home/master-bed.glb', fit: { len: 0.66, height: 0.26, alongZ: true } }, // 約 2.2 公尺長的雙人床
+  bed: { url: 'home/master-bed.glb', fit: { len: 0.66, height: 0.26, alongZ: true } }, // 約 2.2 公尺長的雙人床（CreativeTrio Bed；檔案原本留在本機 stash 沒進 repo，2026-11-24 補進）
   nightstand: { url: 'home/nightstand.glb', fit: { height: 0.15 } },
   wardrobe: { url: 'home/wardrobe.glb', fit: { height: 0.53 } },
   studyDesk: { url: 'home/desk.glb', fit: { len: 0.7, height: 0.2 } },

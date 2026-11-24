@@ -13385,7 +13385,7 @@ export class CityScene {
     if (this.rite?.kind === 'pew') this.alignHomeSeat(a.root, this.eye);
     if (this.rite?.kind === 'sit' && this.homeBathSeat) this.alignHomeBathSeat(a.root);
     if (this.rite?.kind === 'bed' && this.home && Math.hypot(this.eye.x - this.home.bedSpot.x, this.eye.z - this.home.bedSpot.z) < 0.4) {
-      a.root.position.y = HOME_STORY + 0.22;
+      a.root.position.y = HOME_STORY + 0.165; // 床墊頂面（bed.glb 縮到高 0.26 時實測；原本 0.22 是照沒進 repo 的 master-bed 調的，躺上去懸空）
       a.root.rotation.z = 0;
     }
   }

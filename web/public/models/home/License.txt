@@ -44,3 +44,13 @@
 - parasol.glb：「Parasol」by Zsky — https://poly.pizza/m/FLEbO2jluO（CC-BY 3.0，後院遮陽傘）
 - sunglasses.glb：「Sunglasses」by J-Toastie — https://poly.pizza/m/jfVp7cW8E5（CC-BY 3.0，躺躺椅時自動戴上）
 - cat.glb：「Cat」by Poly by Google — https://poly.pizza/m/6dM1J6f6pm9（CC-BY 3.0，偶爾躺在空躺椅上）
+
+2026-11-20 S172 書房／主浴驗收細化（原始 GLB 未修改，均 CC0）：
+- books.glb：「Books」by Kenney — https://poly.pizza/m/M2cJ5sVUgJ
+- table-lamp.glb：「Lamp Round Table」by Kenney — https://poly.pizza/m/auXnXwXD7S
+- mug.glb：「Mug」by Kenney — https://poly.pizza/m/fis2ugeLbn
+- towel-rack.glb：「Towel Rack」by Quaternius — https://poly.pizza/m/8R9fXwL11r
+- toilet-paper.glb：「Bathroom Toilet Paper」by Quaternius — https://poly.pizza/m/pZojeda7ye
+
+- master-bed.glb：「Bed」by CreativeTrio — https://poly.pizza/m/rXo5Rkl5LC（CC0，完整床組）
+- mouse.glb：「Computer Mouse」by CreativeTrio — https://poly.pizza/m/V2Ebx3pvo4（CC0）
