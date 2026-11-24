@@ -144,6 +144,7 @@ import { addHole, clearHoles, holeCount, patchHoles } from './holes';
 import { disposeBeam, dropKaiju, kaijuTemplate, makeBeam, makeKaiju, placeBeam, setKaijuPose, type KaijuKit, type KaijuRig } from './kaijuModel';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { CSS3DObject, CSS3DRenderer } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
+import { DrunkFx } from './drunkFx';
 import { addDrink, blackedOut, BLACKOUT_SECONDS, drunkAt, DRINKS, SOBER, stagger, swayAngles, swayOf, type Drunk } from './drink';
 import { SCREEN_DEFAULT, tvAdvance, tvKey, tvOn, tvPosition, TV_OFF, type HomeTvState, type ScreenState } from './homeTv';
 
@@ -2409,6 +2410,7 @@ export class CityScene {
   private pierView: { group: THREE.Group; buoys: THREE.Object3D[] } | null = null;
   // OFFICE 資訊業紓壓遊樂場（S162）：側門在哪一棟、招牌、地圖底下的房間、家具模型、自己在不在裡面
   private drunk: Drunk = SOBER; // 夜店吧檯喝了多少（S185，見 drink.ts）
+  private drunkFx: DrunkFx | null = null; // 第一次喝醉才建
   private blackoutAt: number | null = null; // 斷片倒地的時間（秒），送回家床上就清掉
   private bartender: { root: THREE.Object3D; mixer: THREE.AnimationMixer; idle: THREE.AnimationAction; pour: THREE.AnimationAction } | null = null;
   private clubObj: THREE.Group | null = null; // 市政大樓後方的夜店外觀（S185）
@@ -15192,6 +15194,7 @@ export class CityScene {
   }
 
   dispose() {
+    this.drunkFx?.dispose();
     this.cookingAudio.dispose();
     this.rushView?.dispose();
     this.tvLayer?.domElement.remove();
@@ -18148,7 +18151,9 @@ export class CityScene {
         this.camera.rotateX(a.pitch);
       }
       try {
-        this.renderer.render(this.scene, this.camera);
+        // 醉了：畫面扭曲、重影、模糊（drunkFx.ts，像 GTA 喝醉）；沒醉照常直接畫
+        if (sway) (this.drunkFx ??= new DrunkFx()).render(this.renderer, this.scene, this.camera, sway, now / 1000);
+        else this.renderer.render(this.scene, this.camera);
       } finally {
         if (camQ) this.camera.quaternion.copy(camQ);
         [this.hemi.intensity, this.sun.intensity] = lights;
