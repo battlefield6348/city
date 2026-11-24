@@ -431,16 +431,54 @@ function nearestOn(r: Ribbon, p: Point) {
   return best;
 }
 
+// 帶狀路面的路段格子索引：每段外擴半寬加 GRID_PAD 碰到的格子記下段號（照段號由小到大）
+const GRID_CELL = 4;
+const GRID_PAD = 0.1; // 查詢的 m 最小是 −SEAM（0.05）；更小的退回逐段掃
+const gridKey = (x: number, z: number) => Math.floor(x / GRID_CELL) * 100003 + Math.floor(z / GRID_CELL);
+const grids = new WeakMap<Ribbon, Map<number, number[]>>();
+function segmentGrid(r: Ribbon): Map<number, number[]> {
+  let g = grids.get(r);
+  if (g) return g;
+  g = new Map();
+  const e = r.width / 2 + GRID_PAD;
+  for (let i = 0; i + 1 < r.pts.length; i++) {
+    const a = r.pts[i]!, b = r.pts[i + 1]!;
+    for (let cx = Math.floor((Math.min(a.x, b.x) - e) / GRID_CELL); cx <= Math.floor((Math.max(a.x, b.x) + e) / GRID_CELL); cx++)
+      for (let cz = Math.floor((Math.min(a.z, b.z) - e) / GRID_CELL); cz <= Math.floor((Math.max(a.z, b.z) + e) / GRID_CELL); cz++) {
+        const k = cx * 100003 + cz;
+        const list = g.get(k);
+        if (list) list.push(i);
+        else g.set(k, [i]);
+      }
+  }
+  grids.set(r, g);
+  return g;
+}
+
 // 這一點在帶狀路面上（離中心線半寬 − m 內、不在頭尾的延長線上）的路面高度：照最近的那段；一條可能從自己底下穿過
 // （系統交流道的環道尾巴從入口下面過），所以離最近那段很遠（取樣點差超過 4 個）、而且投影落在段中間的也算——
 // 只看最近那段的話，入口旁邊會被當成在底下那層，車被推過分隔島（瀏覽器實測抓到）
-function ribbonHeights(r: Ribbon, p: Point, m: number): number[] {
+// 只看格子裡的路段（segmentGrid）：結果跟逐段掃一樣——離中心線超過半寬的路段本來就不算，
+// 最近那段在半寬內就一定在格子裡、略過的前後 4 段也一樣；在半寬外的話兩種都回空的。
+// 原本每次查詢逐段掃兩遍，橫貫線外框蓋住整座城，城裡每個人、車、影子每格都掃（走路時每格約 3.6 ms）
+export function ribbonHeights(r: Ribbon, p: Point, m: number): number[] {
   const hs: number[] = [];
   const last = r.pts.length - 2;
   const half = r.width / 2 - m;
-  const n = nearestOn(r, p);
+  const segs = m < -GRID_PAD ? null : segmentGrid(r).get(gridKey(p.x, p.z));
+  if (m >= -GRID_PAD && !segs) return hs;
+  let n = { i: -10, f: 0, d: Infinity };
+  for (const i of segs ?? r.pts.slice(1).keys()) {
+    const a = r.pts[i]!;
+    const b = r.pts[i + 1]!;
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const f = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+    const d = Math.hypot(p.x - (a.x + dx * f), p.z - (a.z + dz * f)); // 同 nearestOn 的算法（浮點順序一樣，邊界上才不會差）
+    if (d < n.d) n = { i, f, d };
+  }
   if (n.d <= half && !(n.i === 0 && n.f === 0) && !(n.i === last && n.f === 1)) hs.push(r.ys[n.i]! + (r.ys[n.i + 1]! - r.ys[n.i]!) * n.f);
-  for (let i = 0; i <= last; i++) {
+  for (const i of segs ?? r.pts.slice(1).keys()) {
     if (Math.abs(i - n.i) <= 4) continue;
     const a = r.pts[i]!;
     const b = r.pts[i + 1]!;

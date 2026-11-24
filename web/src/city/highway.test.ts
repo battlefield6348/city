@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { IssueSummary } from '@/api/issues';
 import { lampPosts, layoutCity, ROAD, type CityLayout } from './layout';
-import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT as H, highwayFor, highwayHeight, keepOnRoad, MEDIAN, RAMP_WIDTH, ribbonNormal, ringOffset, TRUNK_HEIGHT, type Highway } from './highway';
+import { CORNER, DECK_WIDTH, HIGHWAY_HEIGHT as H, highwayFor, highwayHeight, keepOnRoad, MEDIAN, RAMP_WIDTH, ribbonHeights, ribbonNormal, ringOffset, TRUNK_HEIGHT, type Highway } from './highway';
 
 // walkBounds 只看寬深（再加外圍道路）；沒有路，不蓋橫貫線
 const city = (width: number, depth: number) => ({ width, depth, roads: [], districts: [], intersections: [] }) as unknown as CityLayout;
@@ -294,3 +294,45 @@ describe('highwayFor（環城高架，S35）', () => {
   });
 });
 
+// ribbonHeights 用格子索引只看附近路段（2026-11-24 效能）：結果要跟原本逐段掃兩遍一模一樣
+describe('ribbonHeights 格子索引', () => {
+  type R = Highway['ribbons'][number];
+  const brute = (r: R, p: { x: number; z: number }, m: number) => {
+    const hs: number[] = [];
+    const last = r.pts.length - 2;
+    const half = r.width / 2 - m;
+    let n = { i: 0, f: 0, d: Infinity };
+    for (let i = 0; i + 1 < r.pts.length; i++) {
+      const a = r.pts[i]!, b = r.pts[i + 1]!, dx = b.x - a.x, dz = b.z - a.z;
+      const f = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+      const d = Math.hypot(p.x - (a.x + dx * f), p.z - (a.z + dz * f));
+      if (d < n.d) n = { i, f, d };
+    }
+    if (n.d <= half && !(n.i === 0 && n.f === 0) && !(n.i === last && n.f === 1)) hs.push(r.ys[n.i]! + (r.ys[n.i + 1]! - r.ys[n.i]!) * n.f);
+    for (let i = 0; i <= last; i++) {
+      if (Math.abs(i - n.i) <= 4) continue;
+      const a = r.pts[i]!, b = r.pts[i + 1]!, dx = b.x - a.x, dz = b.z - a.z;
+      const f = ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1);
+      if (f < 0 || f > 1 || (i === 0 && f === 0) || (i === last && f === 1) || Math.hypot(p.x - a.x - dx * f, p.z - a.z - dz * f) > half) continue;
+      const h = r.ys[i]! + (r.ys[i + 1]! - r.ys[i]!) * f;
+      if (!hs.some((q) => Math.abs(q - h) < 0.3)) hs.push(h);
+    }
+    return hs;
+  };
+  it('3 座亂數城市、每條帶狀路面外框裡每 0.53 一點、四種 m：跟逐段掃一樣', () => {
+    let hits = 0;
+    for (const lay of cities(3)) {
+      const hw = highwayFor(lay);
+      if (!hw) continue;
+      for (const r of hw.ribbons)
+        for (let x = r.box.minX; x <= r.box.maxX; x += 0.53)
+          for (let z = r.box.minZ; z <= r.box.maxZ; z += 0.53)
+            for (const m of [-0.05, 0, 0.12, 0.3]) {
+              const want = brute(r, { x, z }, m);
+              expect(ribbonHeights(r, { x, z }, m)).toEqual(want);
+              hits += want.length;
+            }
+    }
+    expect(hits).toBeGreaterThan(1000);
+  });
+});

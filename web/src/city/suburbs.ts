@@ -566,8 +566,33 @@ function roadSegs(s: Suburbs) {
   return c;
 }
 const segments = (s: Suburbs) => roadSegs(s).flatMap((r) => r.segs);
-/** 外框含 p 的那幾條路的段落：量「在不在路上」用（在外框外面一定離那條路超過路寬一半）。 */
-const segmentsAt = (s: Suburbs, p: Point) => roadSegs(s).flatMap((r) => (inRoadBox(r.box, p.x, p.z) ? r.segs : []));
+/**
+ * p 附近的段落（照路、段的順序）：量「在不在路上」用，離 p 在路寬一半內的段落一定在裡面（呼叫的都再量 d ≤ 路寬一半）。
+ * 用格子索引：原本取外框含 p 的整條路，外環、賽道的外框蓋住一大片，每格每個查詢都掃上千段（2026-11-24 量到開車每格約 4 ms）
+ */
+const SEG_CELL = 4;
+const segGrids = new WeakMap<Suburbs, { roads: unknown; grid: Map<number, Seg[]> }>();
+function segmentsAt(s: Suburbs, p: Point): Seg[] {
+  const roads = roadSegs(s);
+  let c = segGrids.get(s);
+  if (!c || c.roads !== roads) {
+    const grid = new Map<number, Seg[]>();
+    for (const r of roads)
+      for (const sg of r.segs) {
+        const [a, b, h] = sg;
+        const e = h + 0.01;
+        for (let cx = Math.floor((Math.min(a.x, b.x) - e) / SEG_CELL); cx <= Math.floor((Math.max(a.x, b.x) + e) / SEG_CELL); cx++)
+          for (let cz = Math.floor((Math.min(a.z, b.z) - e) / SEG_CELL); cz <= Math.floor((Math.max(a.z, b.z) + e) / SEG_CELL); cz++) {
+            const k = cx * 100003 + cz;
+            const list = grid.get(k);
+            if (list) list.push(sg);
+            else grid.set(k, [sg]);
+          }
+      }
+    segGrids.set(s, (c = { roads, grid }));
+  }
+  return c.grid.get(Math.floor(p.x / SEG_CELL) * 100003 + Math.floor(p.z / SEG_CELL)) ?? [];
+}
 
 const RAMP_WALL_Y = 0.3; // 高架匝道離地超過這個高度那段有擋牆：草地上的車開不上去
 export const UNDER_CLEAR = 0.9; // 高架路面高過這個，車從底下鑽得過去（橋面 1.2）
