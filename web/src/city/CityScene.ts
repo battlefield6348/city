@@ -1608,6 +1608,10 @@ interface KitMesh {
 }
 // 建築模型（依模型名稱）與換好點綴色的色票（依 kit、類型）
 // accents：每包一張色票，點綴色格換成保留明暗的白色，實際顏色由 shader 乘上每棟的 instanceAccent（S35 起照負責人上色）
+const REBUILD_CLEAR = 7.5; // 擺盪重蓋時周圍多遠的建築不畫（比鏡頭距離多一點）
+const REBUILD_CAM_DIST = 5.5; // 鏡頭離那棟中心多遠（側面）
+const REBUILD_CAM_UP = 0.6; // 鏡頭比看的點高多少（接近平視）
+
 type ModelSet = { meshes: Record<string, KitMesh[]>; accents: Record<ModelKit, THREE.CanvasTexture> };
 
 // 一棟的模型零件與各自往上移多少（原始模型座標，乘 sy 才是世界）：疊樓是下段照原位、標準層一層一層往上接、上段整段往上移
@@ -1966,10 +1970,10 @@ export class CityScene {
   // 起重機、旗子：一棟一組，篩選掉時直接隱藏
   private props: THREE.Object3D[] = [];
   private rebuilds = new Map<string, Rebuild>(); // 擺盪重蓋（S189）伺服器的全部紀錄
-  private rebuildHide: string | null = null; // 正在重蓋的那棟：城裡不畫，由遊戲自己畫
+  private rebuildHide = new Set<string>(); // 擺盪重蓋（S189）時不畫的：那棟（由遊戲自己畫）與旁邊擋鏡頭的（2026-11-25 使用者：旁邊清空、從側面看）
   private sliceCache = new Map<string, { f: number; geo: THREE.BufferGeometry; km: KitMesh }[]>(); // 樓層切片（S189）：同一款擺法同樣層數切一次，用的人各自 clone
   // 擺盪重蓋進行中（S189）：每層一組（還沒用到的藏著）、吊鉤、鏡頭要去的位置
-  private rebuildPlay: { b: Building; g: RebuildGame; root: THREE.Group; floors: THREE.Group[]; hook: THREE.Group; cam: THREE.Vector3; snap: boolean; back: THREE.Quaternion } | null = null;
+  private rebuildPlay: { b: Building; g: RebuildGame; root: THREE.Group; floors: THREE.Group[]; hook: THREE.Group; cam: THREE.Vector3; snap: boolean; back: THREE.Quaternion; near: number } | null = null;
   private celebrations: { view: FireworksView; at: FireworksAt; shells: Shell[]; until: number }[] = []; // 完美重蓋的煙火（S189）
   // 紅綠燈的燈：每座三顆（紅、黃、綠），axis 是它管哪個方向的車；phase 變了才重新上色
   private signals: { mesh: THREE.InstancedMesh; lights: { axis: 'ew' | 'ns'; color: SignalColor }[] } | null = null;
@@ -3646,7 +3650,7 @@ export class CityScene {
     this.addStreets(layout);
     if (this.decorKit) this.addTrees(this.decorKit, layout);
     if (this.carKit) this.addCars(this.carKit, layout);
-    this.addBuildings(layout.buildings, layout.districts);
+    this.addBuildings(this.rebuildHide.size ? layout.buildings.filter((b) => !this.rebuildHide.has(b.key)) : layout.buildings, layout.districts);
     this.paint();
 
     this.buildingBoxes = blockers(layout);
@@ -17558,7 +17562,6 @@ export class CityScene {
       const p = pickModel(b, door);
       if (!p) continue;
       // 擺盪重蓋過的（S189）、正在重蓋的另外畫
-      if (this.rebuildHide === b.key) continue;
       const rb = this.activeRebuild(b);
       if (rb) {
         this.addRebuilt(set, b, p, door, rb);
@@ -17596,7 +17599,7 @@ export class CityScene {
     }
 
     // 影子由看不見的方塊代投（一棟一個、高到蓋好的樓層）：模型三角形多，再畫一輪影子太貴；重蓋過的每層一個、跟著錯開
-    const built = list.filter((b) => b.builtFloors > 0 && !rebuilt.has(b) && this.rebuildHide !== b.key);
+    const built = list.filter((b) => b.builtFloors > 0 && !rebuilt.has(b));
     // 走 addLayer（不能點）而不是 addDecor：倒塌（S63）照 layers 壓扁，影子才跟著倒
     this.addLayer(
       new THREE.BoxGeometry(1, 1, 1),
@@ -17619,8 +17622,8 @@ export class CityScene {
     const before = sig(this.rebuilds);
     this.rebuilds = map;
     // 剛蓋完（遊戲結束、那棟還藏著）：跟新紀錄一起重建一次
-    const unhide = this.rebuildHide !== null && !this.rebuildPlay;
-    if (unhide) this.rebuildHide = null;
+    const unhide = this.rebuildHide.size > 0 && !this.rebuildPlay;
+    if (unhide) this.rebuildHide.clear();
     if (this.layout && (unhide || sig(map) !== before)) this.setLayout(this.layout, false);
   }
 
@@ -17652,17 +17655,18 @@ export class CityScene {
     this.stopAiming();
     this.keys.clear();
     this.look.unlock();
-    this.rebuildHide = b.key;
-    this.setLayout(this.layout, false); // 先把原本那棟拿掉，挑鏡頭時才不會被它自己擋住
-    // 鏡頭從門那面斜前方開始繞一圈找看得到整棟的方向（旁邊的高架、大樓會擋），距離照樓高；擺盪方向是鏡頭的右手邊（畫面上左右擺）
+    // 那棟與周圍 REBUILD_CLEAR 內的建築（含藍圖樓層、起重機）都先不畫，蓋完或放棄再畫回來
+    for (const o of this.layout.buildings) if (Math.hypot(o.x - b.x, o.z - b.z) <= REBUILD_CLEAR) this.rebuildHide.add(o.key);
+    this.setLayout(this.layout, false);
+    // 鏡頭從側面近距離平視（使用者要求）：先試門的兩側、再正面背面，射線打 city 群組沒擋到的那個方向（高架、樹還在）；擺盪方向是鏡頭的右手邊
     const dir = DOOR_DIR[door];
-    const dist = Math.max(7, b.floors * FLOOR_HEIGHT * 1.3);
-    const base = Math.atan2(dir.x, dir.z) + 0.5;
-    const mid = new THREE.Vector3(b.x, PLATE_TOP + (b.floors * FLOOR_HEIGHT) / 2, b.z);
-    let yaw = base;
-    for (let i = 0; i < 8; i++) {
-      const a = base + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (Math.PI / 4);
-      const cam = new THREE.Vector3(b.x + Math.sin(a) * dist, mid.y + 2.5, b.z + Math.cos(a) * dist);
+    const dist = REBUILD_CAM_DIST;
+    const doorYaw = Math.atan2(dir.x, dir.z);
+    const mid = new THREE.Vector3(b.x, PLATE_TOP + FLOOR_HEIGHT * 1.5, b.z);
+    let yaw = doorYaw + Math.PI / 2;
+    for (const turn of [0.5, -0.5, 0, 1, 0.25, -0.25, 0.75, -0.75]) {
+      const a = doorYaw + turn * Math.PI;
+      const cam = new THREE.Vector3(b.x + Math.sin(a) * dist, mid.y + REBUILD_CAM_UP, b.z + Math.cos(a) * dist);
       this.raycaster.set(mid, cam.clone().sub(mid).normalize());
       this.raycaster.far = cam.distanceTo(mid);
       const hit = this.raycaster.intersectObject(this.city, true).length > 0;
@@ -17670,7 +17674,10 @@ export class CityScene {
       if (!hit) { yaw = a; break; }
     }
     const view = { x: -Math.sin(yaw), z: -Math.cos(yaw) };
-    this.rebuildPlay = { b, g: startGame(b.floors, [-view.z, view.x]), root, floors, hook, cam: new THREE.Vector3(b.x + Math.sin(yaw) * dist, 0, b.z + Math.cos(yaw) * dist), snap: true, back: this.camera.quaternion.clone() };
+    this.rebuildPlay = { b, g: startGame(b.floors, [-view.z, view.x]), root, floors, hook, cam: new THREE.Vector3(b.x + Math.sin(yaw) * dist, 0, b.z + Math.cos(yaw) * dist), snap: true, back: this.camera.quaternion.clone(), near: this.camera.near };
+    // 鏡頭跟大樓之間的樹、路燈不能一棵棵藏（整排一個 InstancedMesh），近裁切面推到大樓前面一點，中間的都不畫
+    this.camera.near = REBUILD_CAM_DIST - b.size * 0.75 - 0.6;
+    this.camera.updateProjectionMatrix();
     this.events.rebuild?.({ floor: 0, total: b.floors, flash: null });
     return true;
   }
@@ -17704,9 +17711,9 @@ export class CityScene {
     // 吊鉤跟著擺盪中的那層，放開後留在原地
     r.hook.visible = g.phase !== 'fall';
     if (g.phase === 'swing') r.hook.position.set(g.at[0] * b.size + b.x, PLATE_TOP + (n + 1 + HANG) * FLOOR_HEIGHT, g.at[1] * b.size + b.z);
-    // 鏡頭跟著蓋到的高度往上（剛開始那格直接跳過去）
-    const lookY = PLATE_TOP + (n + 1) * FLOOR_HEIGHT;
-    r.cam.y = lookY + 2.5;
+    // 鏡頭跟著蓋到的高度往上（剛開始那格直接跳過去）：畫面中間是剛放好那層頂到吊著那層底之間，下面看得到兩層、上面看得到吊著的
+    const lookY = PLATE_TOP + (n + 0.8) * FLOOR_HEIGHT;
+    r.cam.y = lookY + REBUILD_CAM_UP;
     if (r.snap) this.camera.position.copy(r.cam);
     else this.camera.position.lerp(r.cam, 1 - Math.exp(-4 * dt));
     r.snap = false;
@@ -17719,6 +17726,8 @@ export class CityScene {
     if (!r) return;
     this.rebuildPlay = null;
     this.camera.quaternion.copy(r.back); // 回到按 K 之前看的方向（位置由下一格 walk 放回人身上）
+    this.camera.near = r.near;
+    this.camera.updateProjectionMatrix();
     this.scene.remove(r.root);
     const mats = new Set<THREE.Material>();
     r.root.traverse((o) => {
@@ -17728,7 +17737,7 @@ export class CityScene {
     });
     mats.forEach((m) => m.dispose());
     if (redraw) {
-      this.rebuildHide = null;
+      this.rebuildHide.clear();
       if (this.layout) this.setLayout(this.layout, false);
     }
     this.events.rebuild?.(null);

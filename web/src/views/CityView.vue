@@ -1639,7 +1639,7 @@ onBeforeUnmount(offChange);
           <span>{{ !cleaning.tool ? '先找 NPC 領打掃用具' : cleaning.sweeping ? '打掃中…' : `${cleaning.wanted ? '打掃消通緝' : '幫忙打掃'}：還剩 ${cleaning.left} 堆` }}</span>
           <span class="clean-bar"><span :style="{ width: `${cleaning.progress * 100}%` }" /></span>
         </div>
-        <div v-if="cityMode === 'walk' && !dead && !piloting" class="hp" role="meter" aria-label="血量" :aria-valuenow="Math.round(hp)" aria-valuemin="0" :aria-valuemax="MAX_HP" data-testid="city-hp">
+        <div v-if="cityMode === 'walk' && !dead && !piloting && !rebuildHud" class="hp" role="meter" aria-label="血量" :aria-valuenow="Math.round(hp)" aria-valuemin="0" :aria-valuemax="MAX_HP" data-testid="city-hp">
           <div class="hp-bar" :class="{ 'hp-bar--low': hp <= 40 }" :style="{ width: `${(hp / MAX_HP) * 100}%` }" />
         </div>
         <div v-if="hurtFlash" :key="hurtFlash" class="hurt-flash" />
