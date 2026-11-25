@@ -1609,10 +1609,11 @@ interface KitMesh {
 }
 // 建築模型（依模型名稱）與換好點綴色的色票（依 kit、類型）
 // accents：每包一張色票，點綴色格換成保留明暗的白色，實際顏色由 shader 乘上每棟的 instanceAccent（S35 起照負責人上色）
-// 擺盪重蓋的每層實心內芯（2026-11-25 使用者：歪了之後中間是空的、看得穿）：模型是空心的殼，照樓層切開後上下都開口，
-// 錯開的地方看進去是空的。每層塞一塊比牆內縮的方塊當樓板；大小取最窄那層的外框（含遮雨棚、招牌的那層外框會比牆大，塞進去會凸出牆外），最上層有屋頂、不算
+// 擺盪重蓋的每層樓板（2026-11-25 使用者：歪了之後中間是空的、看得穿）：模型是空心的殼，照樓層切開後上下都開口，
+// 錯開的地方看進去是空的。每層上下各一片薄樓板蓋住切口（第一版整層實心方塊，摩天樓的玻璃凹在牆裡，方塊擋在玻璃前面、窗戶全黑，使用者截圖）；大小取最窄那層的外框（含遮雨棚、招牌的那層外框會比牆大，塞進去會凸出牆外），最上層有屋頂、不算
 const CORE_INSET = 0.94;
 const CORE_COLOR = '#5d636e';
+const SLAB = 0.04; // 樓板厚
 // 只有牆整層高都有的樓層才塞（模型屋頂上的水塔、機房那幾層不塞，不然屋頂上多出一塊黑方塊），回每層一個（沒有是 null）
 function floorCores(slices: { f: number; geo: THREE.BufferGeometry }[], floors: number): ({ x: number; z: number; w: number; d: number } | null)[] {
   const boxes = Array.from({ length: floors }, () => new THREE.Box3());
@@ -1639,6 +1640,11 @@ function floorCores(slices: { f: number; geo: THREE.BufferGeometry }[], floors: 
     return x1 > x0 && z1 > z0 ? { x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0 } : null;
   });
 }
+
+// 第 f 層的樓板高度（離街區面）：只在切口（層與層之間）放，往層裡縮半片厚；最下層的底貼著地基、最上層的頂有屋頂，都不用
+// （同日使用者截圖：只有一層的民房，頂上那片從斜屋頂穿出來整棟蓋住）
+// 上下那層也要有牆才放：上面只是屋頂小機房的話，這層的頂就是屋頂，樓板會凸出屋頂邊
+const slabYs = (f: number, cores: unknown[]) => [...(cores[f - 1] ? [f * FLOOR_HEIGHT + SLAB / 2] : []), ...(cores[f + 1] ? [(f + 1) * FLOOR_HEIGHT - SLAB / 2] : [])];
 
 const REBUILD_CLEAR = 7.5; // 擺盪重蓋時周圍多遠的建築不畫（比鏡頭距離多一點）
 const REBUILD_CAM_DIST = 5.5; // 鏡頭離那棟中心多遠（側面）
@@ -2006,7 +2012,7 @@ export class CityScene {
   private rebuildHide = new Set<string>(); // 擺盪重蓋（S189）時不畫的：那棟（由遊戲自己畫）與旁邊擋鏡頭的（2026-11-25 使用者：旁邊清空、從側面看）
   private sliceCache = new Map<string, { f: number; geo: THREE.BufferGeometry; km: KitMesh }[]>(); // 樓層切片（S189）：同一款擺法同樣層數切一次，用的人各自 clone
   // 擺盪重蓋進行中（S189）：每層一組（還沒用到的藏著）、吊鉤、鏡頭要去的位置
-  private rebuildPlay: { b: Building; g: RebuildGame; root: THREE.Group; floors: THREE.Group[]; hook: THREE.Group; cam: THREE.Vector3; snap: boolean; back: THREE.Quaternion; near: number } | null = null;
+  private rebuildPlay: { b: Building; g: RebuildGame; root: THREE.Group; floors: THREE.Group[]; hook: THREE.Group; cam: THREE.Vector3; snap: boolean; back: THREE.Quaternion; hidden: { mesh: THREE.InstancedMesh; i: number; m: THREE.Matrix4 }[] } | null = null;
   private celebrations: { view: FireworksView; at: FireworksAt; shells: Shell[]; until: number }[] = []; // 完美重蓋的煙火（S189）
   // 紅綠燈的燈：每座三顆（紅、黃、綠），axis 是它管哪個方向的車；phase 變了才重新上色
   private signals: { mesh: THREE.InstancedMesh; lights: { axis: 'ew' | 'ns'; color: SignalColor }[] } | null = null;
@@ -17691,7 +17697,7 @@ export class CityScene {
     const cores = floorCores(slices, b.floors);
     for (const { f, geo, mat } of slices) floors[f]!.add(new THREE.Mesh(geo.translate(0, -f * FLOOR_HEIGHT, 0), mat));
     const coreMat = new THREE.MeshLambertMaterial({ color: CORE_COLOR });
-    cores.forEach((c, f) => c && floors[f]!.add(new THREE.Mesh(new THREE.BoxGeometry(c.w, FLOOR_HEIGHT, c.d).translate(c.x, FLOOR_HEIGHT / 2, c.z), coreMat)));
+    cores.forEach((c, f) => c && slabYs(f, cores).forEach((y) => floors[f]!.add(new THREE.Mesh(new THREE.BoxGeometry(c.w, SLAB, c.d).translate(c.x, y - f * FLOOR_HEIGHT, c.z), coreMat))));
     for (const g of floors) {
       g.visible = false;
       root.add(g);
@@ -17705,13 +17711,13 @@ export class CityScene {
     // 那棟與周圍 REBUILD_CLEAR 內的建築（含藍圖樓層、起重機）都先不畫，蓋完或放棄再畫回來
     for (const o of this.layout.buildings) if (Math.hypot(o.x - b.x, o.z - b.z) <= REBUILD_CLEAR) this.rebuildHide.add(o.key);
     this.setLayout(this.layout, false);
-    // 鏡頭從側面近距離平視（使用者要求）：先試門的兩側、再正面背面，射線打 city 群組沒擋到的那個方向（高架、樹還在）；擺盪方向是鏡頭的右手邊
+    // 鏡頭近距離平視、從門的正面看（2026-11-25 使用者：應該從門的正面玩）：被擋才依序試斜前方、兩側、背面，射線打 city 群組沒擋到的那個方向（高架、樹還在）；擺盪方向是鏡頭的右手邊
     const dir = DOOR_DIR[door];
     const dist = REBUILD_CAM_DIST;
     const doorYaw = Math.atan2(dir.x, dir.z);
     const mid = new THREE.Vector3(b.x, PLATE_TOP + FLOOR_HEIGHT * 1.5, b.z);
-    let yaw = doorYaw + Math.PI / 2;
-    for (const turn of [0.5, -0.5, 0, 1, 0.25, -0.25, 0.75, -0.75]) {
+    let yaw = doorYaw;
+    for (const turn of [0, 0.15, -0.15, 0.3, -0.3, 0.5, -0.5, 1]) {
       const a = doorYaw + turn * Math.PI;
       const cam = new THREE.Vector3(b.x + Math.sin(a) * dist, mid.y + REBUILD_CAM_UP, b.z + Math.cos(a) * dist);
       this.raycaster.set(mid, cam.clone().sub(mid).normalize());
@@ -17721,12 +17727,39 @@ export class CityScene {
       if (!hit) { yaw = a; break; }
     }
     const view = { x: -Math.sin(yaw), z: -Math.cos(yaw) };
-    this.rebuildPlay = { b, g: startGame(b.floors, [-view.z, view.x]), root, floors, hook, cam: new THREE.Vector3(b.x + Math.sin(yaw) * dist, 0, b.z + Math.cos(yaw) * dist), snap: true, back: this.camera.quaternion.clone(), near: this.camera.near };
-    // 鏡頭跟大樓之間的樹、路燈不能一棵棵藏（整排一個 InstancedMesh），近裁切面推到大樓前面一點，中間的都不畫
-    this.camera.near = REBUILD_CAM_DIST - b.size * 0.75 - 0.6;
-    this.camera.updateProjectionMatrix();
+    this.rebuildPlay = { b, g: startGame(b.floors, [-view.z, view.x]), root, floors, hook, cam: new THREE.Vector3(b.x + Math.sin(yaw) * dist, 0, b.z + Math.cos(yaw) * dist), snap: true, back: this.camera.quaternion.clone(), hidden: this.hideCorridor(b, yaw) };
     this.events.rebuild?.({ floor: 0, total: b.floors, flash: null });
     return true;
+  }
+
+  // 鏡頭到大樓之間的樹、路燈、花台（街景是整排一個 InstancedMesh，不在 layers）：那幾個 instance 先縮成 0，結束還原。
+  // 平的（路面零件、標線）不藏；2026-11-25 原本用近裁切面切，連鏡頭前的地面一起切掉、畫面下面一條天空色
+  private hideCorridor(b: Building, yaw: number) {
+    const dx = Math.sin(yaw);
+    const dz = Math.cos(yaw);
+    const len = REBUILD_CAM_DIST + 0.5;
+    const hidden: { mesh: THREE.InstancedMesh; i: number; m: THREE.Matrix4 }[] = [];
+    const layerMeshes = new Set(this.layers.map((l) => l.mesh));
+    const m = new THREE.Matrix4();
+    const p = new THREE.Vector3();
+    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (const o of this.city.children) {
+      if (!(o instanceof THREE.InstancedMesh) || layerMeshes.has(o)) continue;
+      o.geometry.computeBoundingBox();
+      if (o.geometry.boundingBox!.max.y - o.geometry.boundingBox!.min.y < 0.3) continue;
+      for (let i = 0; i < o.count; i++) {
+        o.getMatrixAt(i, m);
+        p.setFromMatrixPosition(m);
+        const t = (p.x - b.x) * dx + (p.z - b.z) * dz; // 沿鏡頭方向離大樓多遠
+        const side = Math.abs((p.x - b.x) * dz - (p.z - b.z) * dx);
+        if (t > b.size / 2 && t < len && side < b.size / 2 + 1.2) {
+          hidden.push({ mesh: o, i, m: m.clone() });
+          o.setMatrixAt(i, zero);
+          o.instanceMatrix.needsUpdate = true;
+        }
+      }
+    }
+    return hidden;
   }
 
   private stepRebuild(dt: number) {
@@ -17773,8 +17806,7 @@ export class CityScene {
     if (!r) return;
     this.rebuildPlay = null;
     this.camera.quaternion.copy(r.back); // 回到按 K 之前看的方向（位置由下一格 walk 放回人身上）
-    this.camera.near = r.near;
-    this.camera.updateProjectionMatrix();
+    for (const h of r.hidden) if (h.mesh.parent) { h.mesh.setMatrixAt(h.i, h.m); h.mesh.instanceMatrix.needsUpdate = true; } // 城重建過的話是新的 mesh，舊的不用還
     this.scene.remove(r.root);
     const mats = new Set<THREE.Material>();
     r.root.traverse((o) => {
@@ -17870,10 +17902,11 @@ export class CityScene {
     const white = new THREE.Color('#ffffff');
     let top = 0;
     const slices = this.floorSlices(set, p, cum.length);
-    // 每層一塊內芯，整棟一個 InstancedMesh
-    const cores = floorCores(slices, cum.length).flatMap((c, f) => (c ? [{
-      b, x: b.x + cum[f]![0] * b.size + c.x, y: PLATE_TOP + (f + 0.5) * FLOOR_HEIGHT, z: b.z + cum[f]![1] * b.size + c.z, sx: c.w, sy: FLOOR_HEIGHT, sz: c.d, color: new THREE.Color(CORE_COLOR)
-    }] : []));
+    // 每層上下各一片樓板（最下層的底不用），整棟一個 InstancedMesh
+    const walls = floorCores(slices, cum.length);
+    const cores = walls.flatMap((c, f) => (c ? slabYs(f, walls).map((y) => ({
+      b, x: b.x + cum[f]![0] * b.size + c.x, y: PLATE_TOP + y, z: b.z + cum[f]![1] * b.size + c.z, sx: c.w, sy: SLAB, sz: c.d, color: new THREE.Color(CORE_COLOR)
+    })) : []));
     if (cores.length) this.addLayer(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: CORE_COLOR }), cores, { pickable: true });
     for (const { f, geo, mat } of slices) {
       if (f === cum.length - 1) top = Math.max(top, geo.boundingBox!.max.y);
@@ -17888,6 +17921,7 @@ export class CityScene {
     if (!isGrand(r.offsets)) return;
     const [tx, tz] = cum[cum.length - 1]!;
     const spire = makeSpire(b.size);
+    spire.scale.setScalar(Math.min(1, Math.max(0.3, top / 5))); // 尖塔跟著樓高縮：一層的民房上頂一座 2.7 高的塔太誇張
     this.addProp(spire, b, PLATE_TOP + top);
     spire.position.x += tx * b.size;
     spire.position.z += tz * b.size;
