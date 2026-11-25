@@ -362,6 +362,10 @@ const ARMY_REFLOW = 1500; // flow field 多久重算（毫秒）
 const ARMY_REFLOW_MOVE = 3; // 目標移動超過這麼多就重算
 const SHADOW_WIDE = 130;
 const SHADOW_EVERY = 10000; // 沒別的理由也每 10 秒重算一次（毫秒）
+// 開飛的（直升機、飛機、戰鬥機，駕駛或乘客）離地這麼高（鏡頭到地面）起大陰影淡出、到 HIGH_SHADOW_OFF 全關而且不再重算陰影圖（2026-11-25 使用者：影子很耗效能，飛高了不用畫）。
+// 不切 castShadow：那會讓所有材質的著色器重編，一跨過高度就卡一下；只把 shadow.intensity 調到 0、停止重算（飛得快時每 0.4 秒就要整城重畫一次陰影圖）
+const HIGH_SHADOW_FROM = 15;
+const HIGH_SHADOW_OFF = 25;
 const AIR_LAYER = 7; // 2D 最後畫的直升機、飛機（renderPixel） // 2D 畫在像素城市上面的高架、環狀線、飛機（renderPixel）
 const PIXEL_GRASS = new THREE.Color(NINJA_GRASS); // 2D 底層 3D 世界沒東西的地方
 const STATION_NEAR = 2.5; // 離車站樓梯口多近能按 F 進站
@@ -2626,7 +2630,7 @@ export class CityScene {
     // （取捨：關掉後著色器編譯失敗不會有 console 錯誤，只看到東西消失或變黑；要查就暫時改成 true）
     this.renderer.debug.checkShaderErrors = import.meta.env.DEV;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap; // three 0.18x 已拿掉 PCFSoft，原本會警告後自動換成這個
     container.appendChild(this.renderer.domElement);
 
     // 路牌是疊在 canvas 上的 HTML；滑鼠事件也掛在這層（它蓋在 canvas 上面）
@@ -17930,6 +17934,9 @@ export class CityScene {
    * 原本每格把整座城的陰影重畫一次，佔每格繪製量的一半以上（實測 2205 次裡約 1250 次）。
    */
   private placeSun(): boolean {
+    const shade = 1 - THREE.MathUtils.smoothstep(this.flightLift(), HIGH_SHADOW_FROM, HIGH_SHADOW_OFF);
+    this.sun.shadow.intensity = shade;
+    if (shade === 0) return false; // 飛高了：陰影圖停在原地不重算，降下來離開原本範圍就會照常重算
     const near = this.mode === 'walk';
     const R = near ? SHADOW_NEAR : SHADOW_WIDE;
     const fx = near ? this.eye.x : 0;
@@ -17965,12 +17972,20 @@ export class CityScene {
     return true;
   }
 
+  /** 開飛的（駕駛或乘客）時鏡頭離下面地面多高；不在天上的載具回 0。 */
+  private flightLift(): number {
+    if (this.mode !== 'walk' || !(this.piloting || this.flying || this.armyRide?.plane || this.riding?.kind === 'heli' || this.riding?.kind === 'plane')) return 0;
+    const c = this.camera.position;
+    return c.y - this.groundAt(c);
+  }
+
   // 會投影子、但沒標靜態那層的（車、人、軍隊、直升機飛機…）暫時關掉投影子，回傳要還原的。
   // three.js 的陰影圖照「畫面相機」的圖層挑物件（WebGLShadowMap 的 renderObject），不看陰影相機的圖層，只能這樣排除
   private muteMovers(): THREE.Object3D[] {
     const out: THREE.Object3D[] = [];
     this.scene.traverse((o) => {
-      if (o.castShadow && !o.layers.isEnabled(STATIC_SHADOW_LAYER)) {
+      // 光源（太陽）不能關：關了陰影圖那格沒有光源、three 不畫也不清 needsUpdate，大陰影整個消失、每格都跑這裡（2026-11-17～11-25 就是這樣）
+      if (o.castShadow && !(o as THREE.Light).isLight && !o.layers.isEnabled(STATIC_SHADOW_LAYER)) {
         o.castShadow = false;
         out.push(o);
       }
