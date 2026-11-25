@@ -53,3 +53,71 @@ it('S186 投擲照面向瞄準（v2.18 throwHeld）：面向煎鍋丟進鍋、�
   expect(throwTarget(c, p, { x: toPan.x / len, z: toPan.z / len }).kind).toBe('pan');
   expect(throwTarget(c, p, { x: 0, z: 1 }).kind).toBe('ground'); // 面向南邊餐桌那側沒有投擲目標
 });
+
+
+it('食材籃感應加大，重疊區選最近的籃子', async () => {
+  const { KITCHEN_BINS, FOOD_BIN_REACH } = await import('./homeKitchenLayout');
+  const { ingredients } = await import('./homeCookingRules');
+  const c = new HomeCooking();
+  for (const bin of KITCHEN_BINS) {
+    expect(c.station({ x: bin.front.x, z: bin.front.z + FOOD_BIN_REACH - 0.01 })?.name).toBe(ingredients[bin.kind].name);
+  }
+  const a = KITCHEN_BINS[0]!, b = KITCHEN_BINS[1]!;
+  c.station({ x: a.front.x * 0.4 + b.front.x * 0.6, z: a.front.z });
+  c.use('supply');
+  expect(c.game.hand?.kind).toBe(b.kind);
+});
+
+it('工作站旁落地食材可優先撿回，再次投擲', async () => {
+  const { groundNear, cookingHud } = await import('./homeCooking');
+  const c = new HomeCooking();
+  c.active = true;
+  const p = { ...COOKING_STATIONS[0] };
+  c.game.take('tomato');
+  expect(c.game.throwGround().ok).toBe(true);
+  c.ground = p;
+  expect(groundNear(c, p)).toBe(true);
+  expect(cookingHud(c, p).action).toEqual({ key: 'E', label: '撿起食材' });
+  expect(c.game.retrieveGround().ok).toBe(true);
+  c.ground = null;
+  expect(c.game.throwGround().ok).toBe(true);
+  c.game.plateHeld = true;
+  c.ground = p;
+  expect(groundNear(c, p)).toBe(false);
+});
+
+
+it('可連續投擲十份食材，按距離撿取任一份後繼續投擲', async () => {
+  const { groundIndexNear } = await import('./homeCooking');
+  const c = new HomeCooking();
+  for (let i = 0; i < 10; i++) {
+    c.game.take(i % 2 ? 'lettuce' : 'tomato');
+    expect(c.game.throwGround().ok).toBe(true);
+    Object.assign(c.game.groundItems[i]!, { x: i, z: 0 });
+  }
+  c.game.take('egg');
+  expect(c.game.throwGround().ok).toBe(false);
+  expect(c.game.hand?.kind).toBe('egg');
+  c.game.discard();
+  const index = groundIndexNear(c, { x: 7.05, z: 0 });
+  expect(index).toBe(7);
+  expect(c.game.retrieveGround(index).ok).toBe(true);
+  expect(c.game.hand?.kind).toBe('lettuce');
+  expect(c.game.groundItems).toHaveLength(9);
+  expect(c.game.throwGround().ok).toBe(true);
+  c.game.startRound('casual');
+  expect(c.game.groundItems).toHaveLength(0);
+});
+
+
+it('站在圈心到籃子之間、貼近籃緣仍可取材，鄰籃選擇不變', async () => {
+  const { KITCHEN_BINS } = await import('./homeKitchenLayout');
+  const { ingredients } = await import('./homeCookingRules');
+  const c = new HomeCooking();
+  for (const bin of KITCHEN_BINS) {
+    for (const dz of [0, -0.12, -0.2, -0.29]) {
+      expect(c.station({ x: bin.front.x, z: bin.front.z + dz })?.name).toBe(ingredients[bin.kind].name);
+    }
+    expect(c.station({ x: bin.front.x, z: bin.front.z - 0.4 })?.id).not.toBe('supply');
+  }
+});

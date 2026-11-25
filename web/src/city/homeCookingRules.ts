@@ -129,7 +129,9 @@ export class CookingGame {
   private notPlaying():Result|null { return this.phase==='finished'?this.say(false,'本局已結束，請選擇再玩一局'):this.phase==='lobby'?this.say(false,'等待房主開始回合'):null; }
   hand:Slot|null=null;
   partnerHand:Slot|null=null; // 單人投擲練習夥伴
-  groundItem:Slot|null=null;
+  groundItems:(Slot & { x?:number; z?:number })[]=[];
+  get groundItem():Slot|null { return this.groundItems[0]??null; }
+  set groundItem(item:Slot|null) { this.groundItems=item?[item]:[]; }
   prep:Slot|null=null;
   pan:Slot|null=null;
   /** 兩個固定暫放格；取走左格不會使右格的模型移動。 */
@@ -333,13 +335,13 @@ export class CookingGame {
   }
   throwGround():Result {
     if(!this.hand)return this.say(false,'先拿食材');
-    if(this.groundItem)return this.say(false,'地上已有食材，請先撿起');
-    this.groundItem=this.hand;this.hand=null;return this.say(true,'食材落地，可按 E 撿起');
+    if(this.groundItems.length>=10)return this.say(false,'地上食材太多，請先撿起');
+    this.groundItems.push(this.hand);this.hand=null;return this.say(true,'食材落地，可按 E 撿起');
   }
-  retrieveGround():Result {
-    if(!this.groundItem)return this.say(false,'沒有落地食材');
+  retrieveGround(index=0):Result {
+    if(!this.groundItems[index])return this.say(false,'沒有落地食材');
     if(this.hand||this.plateHeld||this.dirtyPlateHeld)return this.say(false,'先空出雙手');
-    this.hand=this.groundItem;this.groundItem=null;return this.say(true,'已撿回食材');
+    this.hand=this.groundItems.splice(index,1)[0]!;return this.say(true,'已撿回食材');
   }
   sinkAction():Result {
     const blocked=this.notPlaying();if(blocked)return blocked;

@@ -27,8 +27,8 @@ export const FOOD_BIN_X = [0.75, 1.43, 2.11, 2.79, 3.47, 4.15, -3.05, -2.36] as 
 export const FOOD_BIN_Z = -3.0;
 export const FOOD_BIN_COLORS = { tomato: '#ab5148', lettuce: '#538c53', mushroom: '#88684c', onion: '#8a6b9c', egg: '#a88239', patty: '#9c5749', bun: '#bc9254', cheese: '#e3b83f' } as const;
 export const KITCHEN_BINS = FOOD_BIN_ORDER.map((kind, i) => ({ kind, x: kx(FOOD_BIN_X[i]!), z: kz(FOOD_BIN_Z), front: { x: kx(FOOD_BIN_X[i]!), z: kz(-2.1) } }));
-/** 籃子前方多近算站在那一籃前（相鄰兩籃中心差 0.18）。 */
-export const FOOD_BIN_REACH = 0.1;
+/** 籃子前方感應半徑；相鄰兩籃中心差約 0.23，重疊時取最近一籃。 */
+export const FOOD_BIN_REACH = 0.18;
 
 type Box = { minX: number; maxX: number; minZ: number; maxZ: number };
 const kbox = (x0: number, x1: number, z0: number, z1: number): Box => ({ minX: kx(x0), maxX: kx(x1), minZ: kz(z0), maxZ: kz(z1) });

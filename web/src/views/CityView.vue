@@ -818,18 +818,14 @@ function endCooking() {
     kitchen.releaseSolo();
   }
 }
-/** 料理 HUD／手機的「離開料理」：多人離開房間，單人結束並關掉結算（2026-11-24 使用者：用按鈕、不用 Esc，怕誤觸）。 */
+/** 料理 HUD／手機的「離開料理」：多人離開房間、單人放掉廚房，都先停在結算（2026-11-24 使用者：用按鈕不用 Esc 怕誤觸；右上角也要先結算，按「返回城市」才走）。 */
 function leaveCooking() {
   const c = scene.value?.homeCooking;
   if (!c?.active) return;
   if (kitchen.room.value) kitchen.leave();
-  else {
-    c.game.endRound();
-    c.active = false;
-    cookWasActive = false; // 離開不看結算
-    kitchen.releaseSolo();
-    closeCookResult();
-  }
+  else kitchen.releaseSolo();
+  c.game.finishNow(); // 多人離開後 game 留著最後同步的成績，照它結算
+  c.active = false;
 }
 // 多人房間進入開局時收起手機（S186：比照單人開局；人在屋裡會接著切料理鏡頭）
 watch(() => kitchen.room.value?.state.phase, (phase, old) => { if (phase === 'playing' && old !== 'playing') setPhone(false); });

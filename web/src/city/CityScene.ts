@@ -1,5 +1,5 @@
 import { KitchenAudio } from './homeCookingAudio';
-import { HomeCooking, throwTarget } from './homeCooking';
+import { HomeCooking, groundIndexNear, groundNear, throwTarget } from './homeCooking';
 import { ingredients } from './homeCookingRules';
 import { updateShiftKeys } from './shiftInput';
 import { slideSeaBodies } from './swimCollision';
@@ -396,7 +396,7 @@ const CHASE_LOOK_AHEAD = 2;
 const MOTO_CHASE = 0.7; // 騎摩托車時鏡頭距離、高度乘多少（S43：車又矮又小，照汽車的距離整台縮在畫面底下被提示擋住）
 // 料理鏡頭（S186，規格 §3）：v2.18 那種斜俯視、可轉可縮；看的中心是廚房中間往人那邊偏一點，從西南方看過去（島台、水槽、冰箱、東牆爐區的正面都朝這邊）
 // 2026-11-24 使用者：走到餐桌出餐不好操作——中心往南移、跟人跟得多一點，走去餐桌時畫面跟著過去
-const COOK_CAM = { center: { x: 2.2, y: 0.18, z: -1.45 }, follow: 0.5, az: -0.45, el: 1.0, dist: 4.0, azMin: -1.35, azMax: 0.75, elMin: 0.62, elMax: 1.3, distMin: 2.6, distMax: 6.2, fade: 0.6, drag: 0.006 };
+const COOK_CAM = { center: { x: 2.2, y: 0.18, z: -1.45 }, follow: 0.5, az: -0.45, el: 1.0, dist: 3.0, azMin: -1.35, azMax: 0.75, elMin: 0.62, elMax: 1.3, distMin: 2.6, distMax: 6.2, fade: 0.6, drag: 0.006 };
 const HOME_BED_TOP = 0.136; // 躺姿身體最低點比根節點高約 0.03：床墊頂 0.169 − 0.03，身體才貼著床墊（2026-11-24 實測）
 const KITCHEN_USES = new Set(['kitchen-tap', 'stove', 'toaster', 'fridge']);
 const FOLLOW_INSIDE = { back: 1.3, up: 0.55 }; // 跟隨的人在住家、夜店裡：鏡頭貼近一點，比較不會被隔間擋住
@@ -1999,6 +1999,15 @@ export class CityScene {
     if (this.cookCam.t <= 0) return null;
     return new THREE.Vector3(-Math.sin(this.cookCam.az), 0, -Math.cos(this.cookCam.az));
   }
+  /** 只在本機料理／結算的 render 期間補光，render 的 finally 會還原城市光源。 */
+  private applyCookingLighting() {
+    if (!this.cookingView()) return;
+    this.hemi.intensity = Math.max(2.0, this.hemi.intensity);
+    this.hemi.color.set('#fff9ef');
+    this.hemi.groundColor.set('#c8c4b8');
+    this.sun.intensity = Math.max(0.6, this.sun.intensity);
+    this.sun.color.set('#fff6e8');
+  }
   /** 走路算完鏡頭之後：記下走路的鏡頭，料理中照 t 漸變到斜俯視（開始、結束都平順，結束回到原本的視角）。 */
   private applyCookCam(dt: number) {
     const c = this.cookCam;
@@ -2010,6 +2019,7 @@ export class CityScene {
         if (this.look.isLocked) document.exitPointerLock();
       } else c.drag = false;
       this.homeView?.setCutaway(want);
+      this.homeView?.setDisco(want ? 'off' : this.homeDisco); // 料理中自己畫面不開舞廳燈（同上），開關照常同步，結束換回目前模式
       this.events.cookCam?.(want);
     }
     c.t = Math.min(1, Math.max(0, c.t + (want ? dt : -dt) / COOK_CAM.fade));
@@ -2046,6 +2056,7 @@ export class CityScene {
   private cookingPanAlert = '';
   cookingRemote: ((code: string, dt: number) => void) | null = null;
   cookingRoom = false;
+  cookingParticipants = new Set<number>();
   cookingPeerCarry = new Map<number, string>();
   cookingPeerAction = new Map<number, 'chop' | 'wash' | 'assemble'>();
   private cookingArmMotion = new THREE.Quaternion();
@@ -2089,7 +2100,9 @@ export class CityScene {
     }
     // S186：起點不再直接開局（規格：開局前不誤觸，從手機「廚房」開）；離開用 Esc 或料理 HUD 的按鈕
     if (!cooking.active) return false;
-    if (e.code === 'KeyE' && station) {
+    if (e.code === 'KeyE' && groundNear(cooking, p)) {
+      if (!e.repeat) g.retrieveGround(groundIndexNear(cooking, p)); // 落地食材優先於工作站（不然撿不起來、之後丟不出去）
+    } else if (e.code === 'KeyE' && station) {
       if (!e.repeat) cooking.use(station);
     } else if (e.code === 'Space' && (station === 'prep' || station === 'plate' || station === 'sink')) {
       this.keys.add(e.code);
@@ -2114,12 +2127,10 @@ export class CityScene {
           kind = 'ground';
         }
         if (result.ok) {
-          if (kind === 'ground' && g.groundItem) cooking.ground = to;
+          if (kind === 'ground') Object.assign(g.groundItems[g.groundItems.length - 1]!, to);
           cooking.toss = { item, from: p, to, at: Date.now() };
         }
       }
-    } else if (e.code === 'KeyE' && ground && Math.hypot(p.x - ground.x, p.z - ground.z) < 0.26) {
-      if (!e.repeat && g.retrieveGround().ok) cooking.ground = null;
     } else if (/^Digit[123]$/.test(e.code)) {
       if (!e.repeat) g.choose(g.activeOrders[Number(e.code.slice(-1)) - 1]!);
     } else return false;
@@ -3453,8 +3464,8 @@ export class CityScene {
   // 倒在地上的人（die）不算：不擋你、不擋車流，跟他自己那邊一致
   // 在頂樓、空中的人（S36，離地超過 PEER_AIRBORNE）也不算
   // level 給了就只算同一層的（S39：走路照他送的 l、開車照他送的路面高度）
-  private peerPoses(mode: 'walk' | 'drive', level?: number): Pose[] {
-    return [...this.peers.values()]
+  private peerPoses(mode: 'walk' | 'drive', level?: number, cookingOnly = false): Pose[] {
+    return [...this.peers].filter(([id]) => !cookingOnly || this.cookingParticipants.has(id)).map(([, peer]) => peer)
       .filter((p) => p.state.mode === mode && p.state.pose !== 'die' && Math.abs(p.state.jump) < PEER_AIRBORNE) // 地下站月台上的（負的）也不算
       .filter((p) => level === undefined || this.sameLevel(mode === 'drive' ? p.lift : (p.state.level ?? 0), level))
       .map((p) => (mode === 'drive' ? this.peerCarPose(p) : p.shown));
@@ -13641,7 +13652,7 @@ export class CityScene {
       p = stopAtCars(pos, p, this.peerPoses('drive', feet));
       if (!deck) p = stopAtCars(pos, p, [...this.police.cruisers.map((c) => c.state), ...this.peerCruisers()]); // 警車擋人（S56；別人的也擋，2026-11-03）
       const host = this.leisureModel?.hostSpot();
-      p = stopAtPeople(pos, p, host ? [...this.peerPoses('walk', feet), host] : this.peerPoses('walk', feet), 2 * PLAYER_RADIUS);
+      p = stopAtPeople(pos, p, host ? [...this.peerPoses('walk', feet, this.cookingView()), host] : this.peerPoses('walk', feet, this.cookingView()), 2 * PLAYER_RADIUS);
       // 高架（S35）、郊區平台（S38）：走出能走的地方就推回同一層的路面（郊區公路不能走）
       p = this.keep(p, PLAYER_RADIUS, true, feet, pos);
       const prevPt = { x: pos.x, z: pos.z };
@@ -13811,7 +13822,7 @@ export class CityScene {
     if (s.t <= this.homeDiscoAt) return;
     this.homeDisco = s.mode;
     this.homeDiscoAt = s.t;
-    this.homeView?.setDisco(s.mode);
+    if (!this.cookCam.on) this.homeView?.setDisco(s.mode);
   }
 
   discoState(): DiscoState {
@@ -14016,7 +14027,7 @@ export class CityScene {
     this.tvHole.visible = show;
     // 離電視越遠越小聲（2026-11-23 使用者）；同日使用者要再大聲：3 內全音量（整個客廳），之後與距離成反比、最低 35。YouTube 上限就是 100
     const full = where === 'club' ? 100 : Math.round(100 * Math.min(1, Math.max(0.35, 3 / (this.following ? c : this.eye).distanceTo(this.tvObj.position)))); // 夜店整間都全音量
-    const vol = this.homeCooking.active && where !== 'club' ? Math.min(full, 30) : full; // S186：自己料理中電視降到 30，才聽得到料理音效（只影響自己）
+    const vol = (this.homeCooking.active || this.homeCooking.showResult) && where !== 'club' ? 0 : full; // S186：自己料理中（含結算）聽不到客廳電視（2026-11-24 使用者：料理模式直接忽略客廳燈光跟音樂），只影響自己，結束就恢復
     if (this.tvVolume < 0 || Math.abs(vol - this.tvVolume) >= 3) {
       this.tvCommand('setVolume', [vol]);
       if (this.tvVolume < 0) this.tvCommand('unMute', []);
@@ -18958,8 +18969,9 @@ export class CityScene {
       }
       const muted = this.renderer.shadowMap.needsUpdate ? this.muteMovers() : [];
       // 舞廳燈開著、人在屋裡：全場光線暫時調暗（屋外照常；畫完放回，updateAtmosphere 才不會越乘越暗）
-      const dark = this.homeView?.darkness() ?? 0;
-      const tint = this.homeView?.tint() ?? null;
+      const cooking = this.cookingView();
+      const dark = cooking ? 0 : this.homeView?.darkness() ?? 0;
+      const tint = cooking ? null : this.homeView?.tint() ?? null;
       const lights = [this.hemi.intensity, this.sun.intensity] as const;
       const colors = [this.hemi.color.clone(), this.hemi.groundColor.clone(), this.sun.color.clone()] as const;
       this.hemi.intensity *= 1 - dark;
@@ -18969,6 +18981,7 @@ export class CityScene {
         this.hemi.intensity += tint.amount * 0.5;
         for (const c of [this.hemi.color, this.hemi.groundColor, this.sun.color]) c.lerp(tint.color, Math.min(1, tint.amount * 1.2));
       }
+      this.applyCookingLighting();
       // 喝醉畫面晃（S185）：這格暫時把鏡頭繞視線轉一點、點點頭，畫完放回（不然滑鼠轉頭的角度會被越轉越歪）
       const sway = this.mode === 'walk' ? swayOf(drunkAt(this.drunk, now / 1000)) : 0;
       const camQ = sway ? this.camera.quaternion.clone() : null;

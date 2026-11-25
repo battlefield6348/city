@@ -1,5 +1,6 @@
 import { onScopeDispose, ref, type Ref } from 'vue';
 import { api } from '@/api/client';
+import { groundNear } from './homeCooking';
 import { connectionId, sendCity } from '@/realtime';
 import type { CityScene } from './CityScene';
 import { dishes, type DishId, type RoundMode, type Slot } from './homeCookingRules';
@@ -20,6 +21,10 @@ const ACTION_TEXT: Record<string, string> = {
   serve: '出餐成功！', collect: '已拿到髒盤', sink: '髒盤已放入水槽，長按 Space', pickup: '已拿回地上的食材', discard: '已丟棄手上食材', clear: '已清除焦食',
   chop_finish: '切好了！', wash_finish: '洗乾淨了！乾淨餐盤 +1', assemble_finish: '完成！按 E 端起'
 };
+/** 料理操作的請求 id（伺服器擋重送用）。crypto.randomUUID 只有 https 或 localhost 才有，正式站是內網 http，沒有它整個料理操作會丟錯（同 realtime.ts 的 clientId）。 */
+const requestId = () => typeof crypto.randomUUID === 'function'
+  ? crypto.randomUUID()
+  : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
 const SAVED_ROOM = 'iini-home-cooking-room';
 const food = ['tomato', 'lettuce', 'onion', 'egg', 'mushroom', 'patty', 'bun', 'cheese'];
 
@@ -46,11 +51,13 @@ export function useHomeCookingRoom(scene: Ref<CityScene | null>, notify: (text: 
     const g = c.game;
     s.cookingRoom = true;
     s.cookingRemote = input;
+    s.cookingParticipants.clear();
     s.cookingPeerCarry.clear();
     s.cookingPeerAction.clear();
     if (state.phase === 'playing') for (const conn of connections()) {
       const p = state.players.find(p => p.id === String(accountOf(conn)));
       if (!p) continue;
+      s.cookingParticipants.add(conn);
       if (state.choppingPlayer === p.id) s.cookingPeerAction.set(conn, 'chop');
       else if (state.washingPlayer === p.id) s.cookingPeerAction.set(conn, 'wash');
       else if (state.plates.some(plate => plate.assemblingPlayer === p.id)) s.cookingPeerAction.set(conn, 'assemble');
@@ -90,9 +97,8 @@ export function useHomeCookingRoom(scene: Ref<CityScene | null>, notify: (text: 
     g.washing = !!state.washStarted;
     g.washingProgress = Math.max(0, Math.min(1.8, (Date.now() - state.washStarted) / 1000));
     g.chopping = state.chopStarted ? Math.min(1.6, (Date.now() - state.chopStarted) / 1000) : 0;
-    c.ground = state.ground[0] ?? null;
     c.toss = next.toss ?? null;
-    g.groundItem = state.ground[0] ?? null;
+    g.groundItems = state.ground.map(item => ({ ...item }));
     if (status) g.lastMessage = status;
   }
 
@@ -112,7 +118,7 @@ export function useHomeCookingRoom(scene: Ref<CityScene | null>, notify: (text: 
     busy = true;
     try {
       const next = await api<RoomResponse>('POST', `${PATH}/${current.id}`, {
-        action, kind, target, request: crypto.randomUUID(), ...(position && { ...position, positioned: true })
+        action, kind, target, request: requestId(), ...(position && { ...position, positioned: true })
       });
       if (next && room.value?.id === current.id) {
         status = '';
@@ -166,7 +172,8 @@ export function useHomeCookingRoom(scene: Ref<CityScene | null>, notify: (text: 
           Math.hypot(player.x - p.x, player.z - p.z) < 0.65)?.id;
       void post(target ? 'throw' : 'drop', '', target ?? '', p);
     } else if (code === 'KeyE') {
-      if (station === 'supply') void post('take', food[c.ingredientIndex], '', p);
+      if (groundNear(c, p)) void post('pickup', '', '', p); // 落地食材優先於工作站
+      else if (station === 'supply') void post('take', food[c.ingredientIndex], '', p);
       else if (station === 'prep') void post('prep', '', '', p);
       else if (station === 'stove') void post('pan', '', '', p);
       else if (station === 'staging') void post('staging', '', String(c.stagingSlot), p);
@@ -255,6 +262,7 @@ export function useHomeCookingRoom(scene: Ref<CityScene | null>, notify: (text: 
     if (s?.cookingRoom) {
       s.cookingRoom = false;
       s.cookingRemote = null;
+      s.cookingParticipants.clear();
       s.cookingPeerCarry.clear();
       s.cookingPeerAction.clear();
       s.homeCooking.active = false;

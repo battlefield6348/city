@@ -20,7 +20,15 @@ const food = Object.keys(ingredients) as Ingredient[];
 export class HomeCooking {
   readonly game = new CookingGame();
   active = false;
-  ground: Point | null = null;
+  get ground(): Point | null {
+    const item = this.game.groundItems[0];
+    return item?.x !== undefined && item.z !== undefined ? { x: item.x, z: item.z } : null;
+  }
+  set ground(p: Point | null) {
+    const item = this.game.groundItems[0];
+    if (!p) this.game.groundItems = [];
+    else if (item) Object.assign(item, p);
+  }
   toss: { item: Slot; from: Point; to: Point; at: number } | null = null;
   ingredientIndex = 0;
   stagingSlot = 0;
@@ -33,12 +41,16 @@ export class HomeCooking {
   private focusLocked: KitchenStation | null = null;
 
   station(p: Point) {
-    let distance = 0.22;
-    for (const bin of KITCHEN_BINS) {
-      if (Math.hypot(bin.front.x - p.x, bin.front.z - p.z) <= FOOD_BIN_REACH) {
-        this.ingredientIndex = food.indexOf(bin.kind);
-        return { id: 'supply' as const, name: ingredients[bin.kind].name, ...bin.front };
-      }
+    const bin = KITCHEN_BINS.map(bin => {
+      // 從圈心到籃前是一段可操作區，貼近籃子不會穿過感應圈後失焦。
+      const z = Math.max(bin.front.z - 0.12, Math.min(bin.front.z, p.z));
+      return { bin, distance: Math.hypot(bin.front.x - p.x, z - p.z) };
+    })
+      .filter(candidate => candidate.distance <= FOOD_BIN_REACH)
+      .sort((a, b) => a.distance - b.distance)[0]?.bin;
+    if (bin) {
+      this.ingredientIndex = food.indexOf(bin.kind);
+      return { id: 'supply' as const, name: ingredients[bin.kind].name, ...bin.front };
     }
     // v2.18 selectStationFocus：範圍內照「距離／範圍 + 面向偏離 × 0.66」挑分數最低的；剛才對準的那站分數差 0.16 內照舊（兩站很近時不會跳來跳去）
     const range = 0.22;
@@ -175,7 +187,7 @@ export function cookingHud(c: HomeCooking, p: Point | null, tutorial = false, wa
         urgent: !!remaining && remaining <= 15
       };
     }),
-    action: g.phase === 'playing' ? stationAction(c, station?.id, station?.name) : null,
+    action: g.phase === 'playing' ? (p && groundNear(c, p) ? { key: 'E', label: '撿起食材' } : stationAction(c, station?.id, station?.name)) : null,
     atStaging: station?.id === 'staging',
     staging: [slotName(g.staging[0]), slotName(g.staging[1])],
     stagingSlot: c.stagingSlot,
@@ -191,6 +203,23 @@ export function cookingHud(c: HomeCooking, p: Point | null, tutorial = false, wa
     lastBonus: g.lastBonus,
     advice: errorAdvice(g.lastMessage, () => tutorialHint(g).title)
   };
+}
+
+/** 撿落地食材的距離（v2.18 0.26）。 */
+export const GROUND_REACH = 0.26;
+/** 兩手空著時找感應範圍內最近的落地食材；E 優先撿取，不給工作站。 */
+export function groundIndexNear(c: HomeCooking, p: Point) {
+  if (c.game.hand || c.game.plateHeld || c.game.dirtyPlateHeld) return -1;
+  let best = -1, distance = GROUND_REACH;
+  c.game.groundItems.forEach((item, i) => {
+    if (item.x === undefined || item.z === undefined) return;
+    const d = Math.hypot(p.x - item.x, p.z - item.z);
+    if (d < distance) { best = i; distance = d; }
+  });
+  return best;
+}
+export function groundNear(c: HomeCooking, p: Point) {
+  return groundIndexNear(c, p) >= 0;
 }
 
 /** v2.18 contextAction：站在工作站前只顯示一個動作；不在站前沒有提示。 */

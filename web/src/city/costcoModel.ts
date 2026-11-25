@@ -1505,9 +1505,10 @@ export function makeHomeView(home: Home): HomeView {
   let washUntil = 0;
   let washSerial = -1;
   const tossedFood = new THREE.Group();
-  const droppedFood = new THREE.Group();
-  tossedFood.visible = droppedFood.visible = false;
-  interior.add(tossedFood, droppedFood);
+  const droppedFood = Array.from({ length: 10 }, () => new THREE.Group());
+  tossedFood.visible = false;
+  droppedFood.forEach(slot => { slot.visible = false; interior.add(slot); });
+  interior.add(tossedFood);
   const putFoodModel = (group: THREE.Group, item: { kind: string; stage: string }, finished = false) => {
     const model = cookingFoodModels.get(finished ? item.kind : `${item.kind}_${item.stage === 'burnt' ? 'cooked' : item.stage}`);
     if (group.userData.model === model) return;
@@ -2976,7 +2977,7 @@ export function makeHomeView(home: Home): HomeView {
       const t = toss ? (Date.now() - toss.at) / 420 : -1;
       tossedFood.visible = cooking.active && !!toss && t >= 0 && t < 1;
       if (toss && tossedFood.visible) {
-        const endY = (cooking.ground && g.groundItem ? 0.13 : 1.1) * KS;
+        const endY = (g.groundItems.some(item => item.x === toss.to.x && item.z === toss.to.z) ? 0.13 : 1.1) * KS;
         tossedFood.position.set(
           THREE.MathUtils.lerp(toss.from.x, toss.to.x, t),
           THREE.MathUtils.lerp(0.9 * KS, endY, t) + Math.sin(Math.PI * t) * 0.78 * KS,
@@ -2985,11 +2986,14 @@ export function makeHomeView(home: Home): HomeView {
         tossedFood.rotation.y = t * 0.42 * 9;
         putFoodModel(tossedFood, toss.item);
       }
-      droppedFood.visible = cooking.active && !!cooking.ground && !!g.groundItem;
-      if (cooking.ground && g.groundItem) {
-        droppedFood.position.set(cooking.ground.x, 0.05, cooking.ground.z);
-        putFoodModel(droppedFood, g.groundItem);
-      }
+      droppedFood.forEach((slot, i) => {
+        const item = g.groundItems[i];
+        slot.visible = cooking.active && item?.x !== undefined && item.z !== undefined;
+        if (slot.visible && item) {
+          slot.position.set(item.x!, 0.05, item.z!);
+          putFoodModel(slot, item);
+        }
+      });
       const items = [g.prep, g.pan, ...g.staging, ...g.plateStates.map(plate => plate.items[plate.items.length - 1])];
       cookingFoodSlots.forEach((slot, i) => {
         const item = items[i];

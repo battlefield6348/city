@@ -189,27 +189,30 @@ export function buildKitchenStage(): KitchenStage {
     cyl(basket, 0.21, 0.027, kind === 'egg' ? '#435d54' : kind === 'patty' ? '#dfc0ad' : '#e5d7bc', 0, 0.014, 0);
     const canvas = document.createElement('canvas');
     canvas.width = 512;
-    canvas.height = 160;
+    canvas.height = 208;
     const ctx = canvas.getContext('2d');
     if (ctx) {
-      ctx.fillStyle = FOOD_BIN_COLORS[kind];
+      // 深底淺字，食材顏色只作側邊識別，避免亮色籃牌文字對比不足。
+      ctx.fillStyle = '#17252b';
       ctx.beginPath();
-      ctx.roundRect(5, 5, 502, 150, 20);
+      ctx.roundRect(6, 6, 500, 196, 24);
       ctx.fill();
-      ctx.lineWidth = 9;
-      ctx.strokeStyle = '#fff9e7';
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = '#fff3d6';
       ctx.stroke();
+      ctx.fillStyle = FOOD_BIN_COLORS[kind];
+      ctx.fillRect(22, 35, 16, 138);
       ctx.fillStyle = '#fffaf0';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = 'bold 105px "PingFang TC", "Microsoft JhengHei", sans-serif';
-      ctx.fillText(ingredients[kind].name, 256, 85);
+      ctx.font = '900 124px "PingFang TC", "Microsoft JhengHei", sans-serif';
+      ctx.fillText(ingredients[kind].name, 270, 110, 424);
     }
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
-    const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true }));
-    label.scale.set(0.55, 0.175, 1);
-    return at(basket, label, 0, 0.035, 0.292) as THREE.Sprite;
+    const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false }));
+    label.scale.set(0.64, 0.26, 1);
+    return at(basket, label, 0, 0.12, 0.36) as THREE.Sprite;
   });
   return { root, slotRings, slotHits, plateGhosts, binLabels, binShelf };
 }
