@@ -370,6 +370,9 @@ func resourceOf(path string) string {
 		return "issues"
 	case strings.HasPrefix(path, "/api/sprints"):
 		return "sprints"
+	case strings.HasPrefix(path, "/api/city/rebuilds"):
+		// 大樓擺盪重蓋（S189）：別人蓋完，城市裡那棟跟著變歪
+		return "rebuilds"
 	case strings.HasPrefix(path, "/api/labels"):
 		// 標籤顏色（S59）：別人改了顏色，列表與詳情的標籤要跟著變
 		return "labels"

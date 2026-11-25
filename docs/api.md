@@ -165,6 +165,8 @@ S151 附件：「一、工作績效」（`section=work`）與「三、困難、�
 | `GET /api/city/notebook` | 城市住家筆記本（S171）：回最新 50 則 `[{id,author_id,author,body,drawing,created_at}]`，由新到舊；`drawing` 是手寫筆畫的 JSON 字串（沒畫是 null） |
 | `POST /api/city/notebook` | `{body:"...", drawing:[[x0,y0,x1,y1,…],…]}`：body 最多 300 字、drawing 座標 0～1000（最多 300 筆、6000 點），兩者至少一個；署名是自己；檢視者、唯讀 token 不可寫 |
 | `DELETE /api/city/notebook/:id` | 本人或管理員可刪，成功回 204；不是自己的回 404 |
+| `GET /api/city/rebuilds` | 城市大樓擺盪重蓋（S189）：回全部 `[{key,offsets,builder,updated_at}]`；`offsets` 是每層相對下一層的 `[dx,dz]`（占地寬的比例），`builder` 是最後蓋的人 |
+| `PUT /api/city/rebuilds/:key` | `{offsets:[[dx,dz],…]}`：單要是 Done、層數等於點數（1 點 1 層、小數進位、沒估點 1 層）、每層錯開 ≤ 0.30、累積 ≤ 0.50；同一棟後蓋的蓋掉前一版；檢視者、唯讀 token 不可寫 |
 
 ## 市政大樓冒險者公會
 
