@@ -627,3 +627,7 @@
 - S186 食材名牌加大為 0.64 × 0.26（廚房原版單位），粗體淺字深底加食材色條，往籃前移避免被籃框擋住。
 
 - S186 料理補光與通行（2026-11-25）：`applyCookingLighting` 在本機料理／結算的 render 期間使用中性暖白半球光（最低 2.0）及主光（最低 0.6），略過舞廳暗化／染色，既有 finally 還原城市光源；不改日夜時間。食材感應從圈心往籃子延伸 0.12，形成膠囊範圍（半徑仍 0.18、最遠不超過後端距圈心 0.3），貼近籃子仍可取材。`cookingParticipants` 依料理快照的帳號對應連線維護；料理視角下行走碰撞只保留隊友，非參與玩家仍顯示但不擋參與者，廚具／牆壁照常碰撞。
+
+## S189 大樓擺盪重蓋（設計見設計文件 S189、計畫 `docs/designs/2026-11-25-building-rebuild-plan.md`）
+
+- `rebuild.ts`（純函式，`rebuild.test.ts`）：錯開量是占地寬的比例 `[dx, dz]`；`SNAP` 0.05 內吸附、`MAX_STEP` 0.30 單層、`MAX_LEAN` 0.50 累積（跟後端 `api/internal/rebuild` 同一組）；`swingAt(層, 秒)` 擺盪、`land(下面, 落點)` 回位置或 null（重丟）、`floorScore`／`perfection`／`isGrand`（≥ `GRAND` 0.95 華麗版）、`cumulative`／`relative` 互換、`parseRebuilds` 驗伺服器資料
