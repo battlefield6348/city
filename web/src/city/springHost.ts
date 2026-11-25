@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { releaseCanvasMaps } from './staleMaterials';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { dressNpc } from './npcModel';
 import type { Point } from './walk';
@@ -72,7 +73,7 @@ export class SpringHost {
       if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose();
       if (o.name.startsWith('head-mesh')) return; // 頭的幾何、材質與居民模板共用
       o.geometry.dispose();
-      (o.material as THREE.Material).dispose();
+      releaseCanvasMaps(o.material);
     });
   }
 }

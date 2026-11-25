@@ -17,6 +17,14 @@ const RAIN_LEN = 0.55;
 const RAIN_SPEED = 14;
 const SNOW_SPEED = 1.1;
 const LEAF_SPEED = 0.3; // 輕緩飄落：2.5 高的樹冠約 8 秒落地
+// 積雪、積水由近到遠三圈（2026-11-25 使用者：只畫身邊一個方塊很突兀，遠的要用便宜的方式看個大概）：
+// 近的格子小、一塊一塊細；越外面格子越大、一塊蓋一大片、塊數不變多，也比較久才重算；最外圈往外漸小消失
+const DEPOSIT_RINGS = [
+  { cell: 1.65, reach: 6, refresh: 0.75 }, // 約 ±10
+  { cell: 4.5, reach: 7, refresh: 3 }, // 約 ±32
+  { cell: 12, reach: 7, refresh: 6 } // 約 ±84，走路的霧 110 以內
+];
+const DEPOSIT_MAX = DEPOSIT_RINGS.reduce((n, r) => n + (2 * r.reach + 1) ** 2, 0);
 const LEAF_COLORS = ['#e0842a', '#c8452a', '#e6b83a', '#b8602a'];
 
 // 固定種子：同一組粒子（不隨機到每次不同，測試與截圖才穩定）
@@ -76,12 +84,12 @@ export class WeatherFx {
   private deposits = new THREE.Group();
   // 積水是比柏油深、帶一點反光的濕地（2026-11-24 使用者回報原本淺藍灰、硬邊的圓滿地都是，看起來像一片片燈光）；邊緣用 dot 淡出
   private puddles = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 14),
-    new THREE.MeshStandardMaterial({ color: '#1c252d', transparent: true, opacity: 0, depthWrite: false, roughness: 0.18 }), 169);
+    new THREE.MeshStandardMaterial({ color: '#1c252d', transparent: true, opacity: 0, depthWrite: false, roughness: 0.18 }), DEPOSIT_MAX);
   private snowBanks = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 18),
-    new THREE.MeshStandardMaterial({ color: '#edf5fa', transparent: true, opacity: 0, depthWrite: false, roughness: 0.95 }), 169);
+    new THREE.MeshStandardMaterial({ color: '#edf5fa', transparent: true, opacity: 0, depthWrite: false, roughness: 0.95 }), DEPOSIT_MAX);
   private depositTransform = new THREE.Object3D();
-  private depositCell = '';
-  private depositRefresh = 0;
+  // 每圈各自快取算好的矩陣（puddle、snow），只有那圈的格子換了或到了重算時間才重算
+  private rings = DEPOSIT_RINGS.map(() => ({ cell: '', refresh: 0, wet: [] as THREE.Matrix4[], white: [] as THREE.Matrix4[] }));
 
   private updateDeposits(dt: number, camera: THREE.Camera, weather: Weather, mix: number,
     shelters: readonly WeatherShelter[], outdoorGround?: (p: Point) => number | null) {
@@ -91,33 +99,54 @@ export class WeatherFx {
     if (!this.deposits.visible || !outdoorGround) return;
     this.puddles.material.opacity = 0.5 * this.wetness * mix * (1 - this.snowCover);
     this.snowBanks.material.opacity = 0.94 * this.snowCover * mix;
-    const gx = Math.floor(camera.position.x / 1.65);
-    const gz = Math.floor(camera.position.z / 1.65);
-    const cell = `${gx}:${gz}`;
-    this.depositRefresh -= dt;
-    if (cell === this.depositCell && this.depositRefresh > 0) return;
-    this.depositCell = cell;
-    this.depositRefresh = 0.75;
+    let changed = false;
+    DEPOSIT_RINGS.forEach((ring, k) => {
+      const cache = this.rings[k]!;
+      const gx = Math.floor(camera.position.x / ring.cell);
+      const gz = Math.floor(camera.position.z / ring.cell);
+      const cell = `${gx}:${gz}`;
+      cache.refresh -= dt;
+      if (cell === cache.cell && cache.refresh > 0) return;
+      cache.cell = cell;
+      cache.refresh = ring.refresh;
+      cache.wet = [];
+      cache.white = [];
+      changed = true;
+      const inner = k > 0 ? DEPOSIT_RINGS[k - 1]!.cell * (DEPOSIT_RINGS[k - 1]!.reach + 0.5) : 0; // 裡面那圈蓋住的範圍
+      const outer = ring.cell * ring.reach;
+      const size = ring.cell / DEPOSIT_RINGS[0]!.cell; // 格子大幾倍，一塊就畫大幾倍
+      const transform = this.depositTransform;
+      for (let i = gx - ring.reach; i <= gx + ring.reach; i++) for (let j = gz - ring.reach; j <= gz + ring.reach; j++) {
+        const rnd = lcg(Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ Math.imul(k, 83492791));
+        const p = { x: (i + 0.2 + rnd() * 0.6) * ring.cell, z: (j + 0.2 + rnd() * 0.6) * ring.cell };
+        const dx = Math.abs(p.x - camera.position.x), dz = Math.abs(p.z - camera.position.z);
+        if (Math.max(dx, dz) < inner) continue;
+        // 最外圈越靠邊越小、到邊上消失，不留一條方框邊（再外面交給霧）
+        const taper = k === DEPOSIT_RINGS.length - 1 ? 1 - THREE.MathUtils.smoothstep(Math.hypot(dx, dz), outer * 0.6, outer) : 1;
+        if (taper <= 0.05) continue;
+        if (sheltered(p.x, -Infinity, p.z, shelters, 0.92 * size)) continue;
+        const y = outdoorGround(p);
+        if (y === null) continue;
+        const reach = 0.55 * size; // 大塊的要整片都平才放（不然插進坡裡或浮在路緣上）
+        const edge = outdoorGround({ x: p.x + reach, z: p.z + reach });
+        if (edge === null || Math.abs(edge - y) > 0.09) continue;
+        transform.rotation.set(-Math.PI / 2, 0, rnd() * Math.PI);
+        transform.position.set(p.x, y + 0.027, p.z);
+        transform.scale.set((0.38 + rnd() * 0.45) * size * taper, (0.23 + rnd() * 0.22) * size * taper, 1);
+        transform.updateMatrix();
+        if (rnd() > 0.28) cache.wet.push(transform.matrix.clone());
+        transform.position.y += 0.009;
+        transform.scale.multiplyScalar(1.28);
+        transform.updateMatrix();
+        cache.white.push(transform.matrix.clone());
+      }
+    });
+    if (!changed) return;
     let wet = 0;
     let white = 0;
-    const transform = this.depositTransform;
-    for (let i = gx - 6; i <= gx + 6; i++) for (let j = gz - 6; j <= gz + 6; j++) {
-      const rnd = lcg(Math.imul(i, 73856093) ^ Math.imul(j, 19349663));
-      const p = { x: (i + 0.2 + rnd() * 0.6) * 1.65, z: (j + 0.2 + rnd() * 0.6) * 1.65 };
-      if (sheltered(p.x, -Infinity, p.z, shelters, 0.92)) continue;
-      const y = outdoorGround(p);
-      if (y === null) continue;
-      const edge = outdoorGround({ x: p.x + 0.55, z: p.z + 0.55 });
-      if (edge === null || Math.abs(edge - y) > 0.09) continue;
-      transform.rotation.set(-Math.PI / 2, 0, rnd() * Math.PI);
-      transform.position.set(p.x, y + 0.027, p.z);
-      transform.scale.set(0.38 + rnd() * 0.45, 0.23 + rnd() * 0.22, 1);
-      transform.updateMatrix();
-      if (rnd() > 0.28) this.puddles.setMatrixAt(wet++, transform.matrix);
-      transform.position.y += 0.009;
-      transform.scale.multiplyScalar(1.28);
-      transform.updateMatrix();
-      this.snowBanks.setMatrixAt(white++, transform.matrix);
+    for (const r of this.rings) {
+      for (const m of r.wet) if (wet < DEPOSIT_MAX) this.puddles.setMatrixAt(wet++, m);
+      for (const m of r.white) if (white < DEPOSIT_MAX) this.snowBanks.setMatrixAt(white++, m);
     }
     this.puddles.count = wet;
     this.snowBanks.count = white;

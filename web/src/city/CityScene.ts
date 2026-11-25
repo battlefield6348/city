@@ -126,6 +126,7 @@ import { markPixelTree, PixelTrees, PLANT_ARGS, treeMeshes, treeSpots } from './
 import { markPixelGround, PixelHill, pixelGroundMeshes, shadowCasters } from './pixel/terrainPixel';
 import { bambooGeometry } from './vegetation';
 import * as THREE from 'three';
+import { releaseCanvasMaps, flushStaleMaterials } from './staleMaterials';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -960,26 +961,6 @@ function dropModel(scene: THREE.Scene, obj: THREE.Object3D) {
     m.geometry.dispose();
     releaseCanvasMaps(m.material);
   });
-}
-
-// 釋放材質，連同畫在 canvas 上的貼圖（招牌、名牌：每次重建各畫一張，不放的話 GPU 上一直累積）。
-// 模型的貼圖（ImageBitmap）多半是共用的原件，不放；共用的 canvas 貼圖（光暈）放了也沒關係，下次用到 three 會重新上傳
-// 材質晚 STALE_MS 才 dispose：three 在最後一個用某個 shader 程式的材質放掉時就刪掉程式，整城重建時馬上放的話
-// 新城市的材質要全部重新編譯（每次重建約 30 個，即時同步一更新就卡一下）；等新的畫過、接手同一個程式再放
-const STALE_MS = 3000;
-let staleMaterials: { mt: THREE.Material; at: number }[] = [];
-function releaseCanvasMaps(material: THREE.Material | THREE.Material[]) {
-  const at = performance.now();
-  for (const mt of [material].flat()) {
-    for (const v of Object.values(mt)) if (v instanceof THREE.Texture && v.image instanceof HTMLCanvasElement) v.dispose();
-    staleMaterials.push({ mt, at });
-  }
-}
-function flushStaleMaterials(now = Infinity) {
-  if (!staleMaterials.length || now - staleMaterials[0]!.at < STALE_MS) return;
-  const keep = staleMaterials.filter((s) => now - s.at < STALE_MS);
-  for (const s of staleMaterials) if (now - s.at >= STALE_MS) s.mt.dispose();
-  staleMaterials = keep;
 }
 
 // 手上的槍（自己與別人共用）：換了才換模型，沒拿槍回 null
@@ -2218,10 +2199,11 @@ export class CityScene {
   private dimSky = new THREE.Color(); // 有貼圖的建築被篩掉時往這個顏色混；所有材質共用同一個，天色變時原地更新
   private nightFx: ((night: number) => void)[] = [];
   private tmpA = new THREE.Color();
-  // 四季（S85）：遊玩模式才有。建築以外的底色（草地、樹葉、地面）建立時就烤進這一季的顏色，`bakedSeason` 是烤進去的那一季
-  // （null＝俯瞰，不烤、維持原本的顏色）；天色、日照、天氣不用重建，跟遊戲時間一起每 0.25 遊戲分鐘重算
+  // 四季（S85）：建築以外的底色（草地、樹葉、地面）建立時就烤進這一季的顏色，`bakedSeason` 是烤進去的那一季
+  // （null＝遊玩模式關閉，不烤）。2026-11-25 起遊玩模式的俯瞰也烤（使用者選）：原本俯瞰不烤，進出走路都要整城重建換顏色、卡好幾秒；
+  // 天色、日照、天氣不用重建，跟遊戲時間一起每 0.25 遊戲分鐘重算
   private seasonOverride: Season | null = null;
-  private bakedSeason: SeasonWeights | null = null;
+  private bakedSeason: SeasonWeights | null = PLAY ? onlySeason(dominantSeason(seasonWeights(new Date()))) : null;
   private weather: Weather = NO_WEATHER;
   private weatherFx = new WeatherFx();
   private skyBodies = new SkyBodies();
@@ -3786,9 +3768,9 @@ export class CityScene {
     if (this.syncSeasonBake() && this.layout) this.setLayout(this.layout, false);
   }
 
-  /** 烤進底色的季節要不要換（遊玩模式才烤；換的是「哪一季」，兩季交界的漸變只影響天色與天氣）。回傳有沒有換，重建由呼叫端決定。 */
+  /** 烤進底色的季節要不要換（遊玩模式才烤，俯瞰也烤；換的是「哪一季」，兩季交界的漸變只影響天色與天氣）。回傳有沒有換，重建由呼叫端決定。 */
   private syncSeasonBake(): boolean {
-    const want = this.timeTarget === 1 ? this.season() : null;
+    const want = PLAY ? this.season() : null;
     const have = this.bakedSeason ? dominantSeason(this.bakedSeason) : null;
     if (want === have) return false;
     this.bakedSeason = want ? onlySeason(want) : null;
@@ -10082,7 +10064,7 @@ export class CityScene {
         if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose();
         if (o.name.startsWith('head-mesh')) return; // 頭的幾何、材質與居民模板共用
         o.geometry.dispose();
-        (o.material as THREE.Material).dispose();
+        releaseCanvasMaps(o.material);
       });
       clearTimeout(this.bubbleTimers.get(npc.bubble));
       this.bubbleTimers.delete(npc.bubble);

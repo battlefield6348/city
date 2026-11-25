@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { releaseCanvasMaps } from './staleMaterials';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { GossipLife, GOSSIP_CROWD_MAX } from './gossipLife';
 import { gossipPopulation } from './leisure';
@@ -167,12 +168,12 @@ export class GossipCrowd {
     }
     this.people = [];
     this.slice?.geo.dispose();
-    this.slice?.mat.dispose();
+    if (this.slice) releaseCanvasMaps(this.slice.mat);
     this.slice = null;
     for (const g of this.ghosts) g.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       o.geometry.dispose();
-      (o.material as THREE.Material).dispose();
+      releaseCanvasMaps(o.material);
     });
     this.ghosts = [];
   }

@@ -19,18 +19,26 @@ const HIP = 0.176; // 胯高（模型單位，同 riteModel 的 LEG）
 const SHOE = 0.05; // 這以下是鞋子
 const SKIN_NEAR = 45; // 跟臉的膚色差這麼多以內算膚色（手）
 
+// 同一張圖只讀一次：getImageData 要從 GPU 讀回，軟體繪圖下一張約 0.5 秒，原本每次重建城市（進出走路）每個 NPC 都讀，卡 5 秒（2026-11-25 量到）
+const pixelCache = new WeakMap<object, { data: Uint8ClampedArray; w: number; h: number }>();
+
 function pixels(tex: THREE.Texture) {
   const image = tex.image as CanvasImageSource & { width: number; height: number };
-  const canvas = document.createElement('canvas');
-  canvas.width = image.width;
-  canvas.height = image.height;
-  const ctx = canvas.getContext('2d')!;
-  ctx.drawImage(image, 0, 0);
-  const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  let px = pixelCache.get(image);
+  if (!px) {
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(image, 0, 0);
+    px = { data: ctx.getImageData(0, 0, canvas.width, canvas.height).data, w: canvas.width, h: canvas.height };
+    pixelCache.set(image, px);
+  }
+  const { data, w, h } = px;
   return (u: number, v: number): [number, number, number] => {
-    const x = Math.min(canvas.width - 1, Math.max(0, Math.floor(u * canvas.width)));
-    const y = Math.min(canvas.height - 1, Math.max(0, Math.floor((tex.flipY ? 1 - v : v) * canvas.height)));
-    const i = (y * canvas.width + x) * 4;
+    const x = Math.min(w - 1, Math.max(0, Math.floor(u * w)));
+    const y = Math.min(h - 1, Math.max(0, Math.floor((tex.flipY ? 1 - v : v) * h)));
+    const i = (y * w + x) * 4;
     return [data[i]!, data[i + 1]!, data[i + 2]!];
   };
 }
