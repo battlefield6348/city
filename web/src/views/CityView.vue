@@ -1284,11 +1284,11 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   scene.value?.applyGossipCrowd((e.data as { gc?: unknown }).gc);
   // 打給自己的（S35）：傷害照武器由場景算；同一人同一種武器比冷卻快太多的不算
   const now = performance.now() / 1000;
-  for (const { w, cop } of parseHits(e.data, connectionId() ?? -1)) {
+  for (const { w, cop, how } of parseHits(e.data, connectionId() ?? -1)) {
     const key = `${e.from}:${cop ? 'cop' : w}`;
     const r = allowHit(lastHits.get(key), now, w);
     lastHits.set(key, r.budget);
-    if (r.ok) scene.value?.takeHit(e.from, w, cop);
+    if (r.ok) scene.value?.takeHit(e.from, w, cop, undefined, how);
   }
   // 打自己召喚的電腦怪獸（S129）：打擊的對象是牠的編號；一樣擋太快的
   const me0 = connectionId();

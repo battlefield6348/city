@@ -22,9 +22,15 @@ export const isGun = (w: Weapon): w is Gun => w !== 'punch' && w !== 'knife';
 export const isExplosive = (w: Weapon) => w === 'rocket' || w === 'grenade';
 /** 打得爛載具的（S74）：爆炸物，加上火神機砲（子彈先在開槍的人那邊累積，夠了才打爆，見 `wearDown`）。 */
 export const breaksVehicles = (w: Weapon) => isExplosive(w) || w === 'minigun';
+// 爆炸是什麼炸的（擊殺通知用；2026-11-25 使用者：所有爆炸、怪獸殺人都顯示火箭筒）：傷害照 w（火箭）算，死法照這個寫
+export const BLAST_CAUSES = ['beam', 'titan', 'shell', 'missile', 'blast'] as const;
+export type BlastCause = (typeof BLAST_CAUSES)[number];
+const isBlastCause = (k: unknown): k is BlastCause => typeof k === 'string' && (BLAST_CAUSES as readonly string[]).includes(k);
+
 export interface Hit {
   to: number; // 打中誰（連線編號）
   w: Weapon;
+  k?: BlastCause; // 爆炸的死法（沒有就是武器本身）
   t?: number; // 打的是他開的車的輪胎（S35 爆胎，位元同 carTire）；不扣血
   cop?: 1; // 是追他的警用直升機的飛彈（S73）：收到的人照樣受傷，擊殺通知沒有兇手
 }
@@ -136,13 +142,13 @@ export function punchTarget(me: Point, facing: Point, others: (Point & { id: num
 }
 
 /** 別人狀態裡打給自己（連線編號 me）的打擊，只留認得的武器、最多 MAX_HITS 個。 */
-export function parseHits(data: unknown, me: number): { w: Weapon; cop: boolean }[] {
+export function parseHits(data: unknown, me: number): { w: Weapon; cop: boolean; how?: BlastCause }[] {
   const hits = (data as { hit?: unknown } | null)?.hit;
   if (!Array.isArray(hits)) return [];
-  const out: { w: Weapon; cop: boolean }[] = [];
+  const out: { w: Weapon; cop: boolean; how?: BlastCause }[] = [];
   for (const h of hits.slice(0, MAX_HITS)) {
-    const { to, w, t, cop } = (h ?? {}) as { to?: unknown; w?: unknown; t?: unknown; cop?: unknown };
-    if (to === me && isWeapon(w) && t === undefined) out.push({ w, cop: cop === 1 && isExplosive(w) }); // 警察只有火箭
+    const { to, w, t, cop, k } = (h ?? {}) as { to?: unknown; w?: unknown; t?: unknown; cop?: unknown; k?: unknown };
+    if (to === me && isWeapon(w) && t === undefined) out.push({ w, cop: cop === 1 && isExplosive(w), ...(isExplosive(w) && isBlastCause(k) ? { how: k } : {}) }); // 警察只有火箭
   }
   return out;
 }

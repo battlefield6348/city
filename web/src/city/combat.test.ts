@@ -241,3 +241,19 @@ describe('wearDown', () => {
     expect(wear.get('b')!.dmg).toBe(WEAPONS.minigun.damage);
   });
 });
+
+describe('爆炸的死法（2026-11-25）', () => {
+  it('爆炸武器帶認得的 k 才收，其他武器或亂寫的不收', async () => {
+    const { parseHits } = await import('./combat');
+    expect(parseHits({ hit: [{ to: 1, w: 'rocket', k: 'beam' }] }, 1)).toEqual([{ w: 'rocket', cop: false, how: 'beam' }]);
+    expect(parseHits({ hit: [{ to: 1, w: 'rocket', k: 'toString' }] }, 1)).toEqual([{ w: 'rocket', cop: false }]);
+    expect(parseHits({ hit: [{ to: 1, w: 'pistol', k: 'titan' }] }, 1)).toEqual([{ w: 'pistol', cop: false }]);
+  });
+  it('擊殺通知認得新的死法', async () => {
+    const { parseKill, KILL_LABELS } = await import('./kills');
+    for (const how of ['beam', 'titan', 'shell', 'missile', 'blast', 'nape'] as const) {
+      expect(parseKill({ kill: { w: how, b: 2 } })).toEqual({ by: 2, how });
+      expect(KILL_LABELS[how]).not.toBe(KILL_LABELS.rocket);
+    }
+  });
+});
