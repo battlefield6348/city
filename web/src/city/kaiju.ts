@@ -89,10 +89,10 @@ export const TITAN_WALK = 2; // 巨人走、跑每秒幾單位（2026-11-25 使�
 export const TITAN_RUN = 4.5;
 export const TITAN_ARRIVAL_R = 22; // 變身爆炸半徑（約 80 公尺）
 export const VENT_CHARGE = 2; // 蒸氣爆發蓄滿幾秒
-export const VENT_MIN_R = 7; // 蓄力最少、最多時的爆炸半徑
-export const VENT_MAX_R = 16;
+export const VENT_MIN_R = 10; // 蓄力最少、最多時的爆炸半徑（2026-11-25 使用者要大一點：原本 7～16）
+export const VENT_MAX_R = 28; // 比變身爆炸（TITAN_ARRIVAL_R 22）還大一點
 export const VENT_MIN = 0.2; // 蓄力不到這麼多放開不算
-export const VENT_COOLDOWN = 3; // 爆發後幾秒才能再蓄力
+export const VENT_COOLDOWN = 12; // 爆發後幾秒才能再蓄力（2026-11-25 使用者：原本 3 秒一直放，拿鉤索的人靠不近）
 export const VENT_SHOW = 1.2; // 爆發後冒蒸氣幾秒（這段時間 kb 帶爆發中心，別人照它畫蒸氣）
 /** 蓄力 charge（0～1）放開時的爆炸半徑 */
 export const ventRadius = (charge: number) => VENT_MIN_R + (VENT_MAX_R - VENT_MIN_R) * Math.min(Math.max(charge, 0), 1);

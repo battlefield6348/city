@@ -1500,7 +1500,7 @@ export interface CitySceneEvents {
   wanted: (stars: number, evading: boolean) => void;
   // 變身怪獸（S126）：剩幾秒（每秒一次），變回人給 null
   // 城裡的怪獸（自己或別人變的，S126）：剩幾秒、血量、是不是自己、誰；沒有怪獸給 null（有變才發）
-  kaiju?: (s: { left: number; hp: number; mine: boolean; name: string; energy: number; npc: boolean; titan: boolean } | null) => void;
+  kaiju?: (s: { left: number; hp: number; mine: boolean; name: string; energy: number; npc: boolean; titan: boolean; cool: number } | null) => void;
   // 想變身但已經有人在變身（S126 使用者決定：同時只能一個人，不然太亂）
   kaijuBusy?: () => void;
   // 按 C 叫車（S131）：ok 叫到了、wait 冷卻中（還要幾秒）、blocked 這裡不能叫、full 身旁沒有空位
@@ -12192,10 +12192,10 @@ export class CityScene {
   // 怪獸血條與倒數（S126）：自己變的優先，不然是別人變的那隻；整數有變才發
   private emitKaijuHud() {
     const k = this.kaiju;
-    let s: { left: number; hp: number; mine: boolean; name: string; energy: number; npc: boolean; titan: boolean } | null = null;
-    if (k) s = { left: kaijuLeft(k.until, Date.now()), hp: k.hp, mine: true, name: '', energy: k.energy, npc: false, titan: k.titan };
-    else for (const [id, p] of this.peers) if (p.kaiju && p.state.kaiju > 0) s = { left: p.state.kaiju, hp: p.state.kaijuHp, mine: false, name: p.name.textContent ?? '', energy: 0, npc: npcKaijuOwner(id) !== null, titan: p.state.titan };
-    const key = s ? `${Math.ceil(s.left)}|${Math.round(s.hp)}|${s.mine}|${s.name}|${Math.round(s.energy * 50)}|${s.npc}|${s.titan}` : '';
+    let s: { left: number; hp: number; mine: boolean; name: string; energy: number; npc: boolean; titan: boolean; cool: number } | null = null;
+    if (k) s = { left: kaijuLeft(k.until, Date.now()), hp: k.hp, mine: true, name: '', energy: k.energy, npc: false, titan: k.titan, cool: k.titan ? Math.ceil(k.vent) : 0 }; // cool：蒸氣爆發還要冷卻幾秒（S188）
+    else for (const [id, p] of this.peers) if (p.kaiju && p.state.kaiju > 0) s = { left: p.state.kaiju, hp: p.state.kaijuHp, mine: false, name: p.name.textContent ?? '', energy: 0, npc: npcKaijuOwner(id) !== null, titan: p.state.titan, cool: 0 };
+    const key = s ? `${Math.ceil(s.left)}|${Math.round(s.hp)}|${s.mine}|${s.name}|${Math.round(s.energy * 50)}|${s.npc}|${s.titan}|${s.cool}` : '';
     if (key === this.kaijuHudSent) return;
     this.kaijuHudSent = key;
     this.events.kaiju?.(s);
