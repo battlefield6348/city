@@ -14824,7 +14824,7 @@ export class CityScene {
     // 艦砲的落點視角（V）：滑鼠拖落點——左右往側邊、上下拉遠拉近（使用者回報從高空看落點時不能移動）
     const c = this.seaCombat;
     if (c?.active && c.farView && this.farAim) {
-      const h = c.heading;
+      const h = c.farYaw ?? c.heading; // 跟鏡頭同一個固定朝向，拖的方向才不會跟著轉
       const k = FAR_AIM_PER_PX;
       const x = this.farAim.x - Math.cos(h) * e.movementX * k + Math.sin(h) * -e.movementY * k;
       const z = this.farAim.z + Math.sin(h) * e.movementX * k + Math.cos(h) * -e.movementY * k;
@@ -19212,7 +19212,7 @@ export class CityScene {
     else if (this.mode === 'walk' && this.kaiju) this.walkKaiju(dt);
     else if (this.mode === 'walk' && this.piloting) this.flyHeli(dt);
     else if (this.mode === 'walk' && this.seaPilot) this.driveSeaPilot(dt);
-    else if (this.mode === 'walk' && this.seaCombat?.active) { this.seaCombat.view(this.camera, this.heliLook.yaw, this.heliLook.pitch); }
+    else if (this.mode === 'walk' && this.seaCombat?.active) { this.seaCombat.view(this.camera, this.heliLook.yaw, this.heliLook.pitch, this.farAim); }
     else if (this.mode === 'walk' && this.atHelm) this.steerWarship(dt);
     else if (this.mode === 'walk' && this.aaGun) this.aimAA();
     else if (this.mode === 'walk' && this.interior) this.walkRoom(dt);

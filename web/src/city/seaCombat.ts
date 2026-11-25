@@ -10,6 +10,7 @@ export class SeaCombat {
   readonly root = new THREE.Group();
   active = false;
   farView = false;
+  farYaw: number | null = null; // 落點視角的鏡頭朝向：按 V 那一刻的砲口朝向，之後固定（滑鼠拖的方向也照它）
   heading = 0;
   elevation = 25;
   private from: ShellPoint | null = null; // 這格瞄準的砲口（艦砲或船舷），fire 照它打
@@ -180,10 +181,20 @@ export class SeaCombat {
     this.root.add(group); this.splashes.push({ group, age:0 });
   }
   focus() { return this.active && this.farView ? this.arc?.to ?? null : null; }
-  /** 艦砲鏡頭：砲後上方、照滑鼠 yaw／pitch 看（準心在畫面中間）；V 落點視角照舊從落點上方往下看。 */
-  view(camera: THREE.PerspectiveCamera, yaw: number, pitch: number) {
-    const p = this.origin(), to = this.arc?.to;
-    if (this.farView && to) { camera.position.set(to.x - Math.sin(this.heading)*12, to.y+38, to.z-Math.cos(this.heading)*12); camera.lookAt(to.x,to.y,to.z); return; }
+  /**
+   * 艦砲鏡頭：砲後上方、照滑鼠 yaw／pitch 看（準心在畫面中間）；V 落點視角從 far（滑鼠拖的目標）上方往下看。
+   * 落點視角跟著目標、不跟著算出來的落點，朝向固定在按 V 那一刻（2026-11-25 使用者回報一直跳來跳去：原本跟著落點 arc.to
+   * ——彈道擦到建築、陸地、船身或超出射程時落點跟目標差很多、會突然跳；朝向又跟著砲口朝向轉，拖目標時鏡頭和拖的方向一起轉）
+   */
+  view(camera: THREE.PerspectiveCamera, yaw: number, pitch: number, far: Point | null = null) {
+    const p = this.origin();
+    if (!this.farView) this.farYaw = null;
+    else if (far) {
+      const h = (this.farYaw ??= this.heading);
+      camera.position.set(far.x - Math.sin(h) * 12, SHELL_SEA_Y + 38, far.z - Math.cos(h) * 12);
+      camera.lookAt(far.x, SHELL_SEA_Y, far.z);
+      return;
+    }
     camera.position.set(p.x - Math.sin(yaw) * 4, p.y + 2.3, p.z - Math.cos(yaw) * 4);
     camera.lookAt(camera.position.x + Math.sin(yaw) * 20, camera.position.y - Math.sin(pitch) * 20, camera.position.z + Math.cos(yaw) * 20);
   }
