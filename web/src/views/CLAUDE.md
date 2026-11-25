@@ -184,3 +184,7 @@ CityView 接場景 `rush` 事件（`rushHud`）掛 `CityRush`（走路、沒死�
 ## S185 子母畫面
 
 右上工具列「子母畫面」（`city-pip`，瀏覽器 `document.pictureInPictureEnabled` 才顯示），影片的子母畫面（只能看不能操作），按了先決定錄什麼（`pipSource`）：有 `getDisplayMedia`（https／localhost）就錄整個分頁（`preferCurrentTab`，Chrome 直接問分享這個分頁）——大螢幕、電視的 YouTube 是別的網站的 iframe，瀏覽器不准讀它的像素，只錄畫布那塊是黑的（2026-11-24 使用者截圖：沒顯示大螢幕）；沒有（正式站 http）退回 `scene.pipStream()` 只錄遊戲畫布並提示。錄好塞進隱藏的 `<video>` 再 `requestPictureInPicture`；分享對話框想太久、點按鈕的效力過了會被擋（`NotAllowedError`），分享留在 `pipPending`、提示再按一次。再按、關小視窗、瀏覽器的「停止分享」都收掉，離開頁面也收。能把整頁搬進小視窗還能操作的 Document Picture-in-Picture 一樣只有 https／localhost 有，沒做。Chrome 媒體面板的子母畫面按鈕抓的是電視／銀幕的 YouTube，不是遊戲。
+
+## S189 大樓擺盪重蓋
+
+CityView 載入時 `loadRebuilds`（`GET /api/city/rebuilds`，`parseRebuilds`；讀不到照原本的大樓畫）、`onDataChange(loadRebuilds, ['rebuilds'])` 收別人蓋完的，`rebuilds` 交給 `scene.setRebuilds`；`rebuildsSeen` 記看過的最新更新時間，重抓時有別人 30 秒內剛蓋完美（`isGrand`）的就 `scene.celebrate`（第一次載入不放）。場景 `rebuild` 事件設 `rebuildHud`：上方中間 `.rebuild-hud`（`data-testid=city-rebuild`）顯示第幾層與操作，`flash` 跳「完美！」／「太歪了，重丟」0.9 秒；遊戲中藏準心、武器標籤、浮框、「點一下繼續走」，`onPhoneKey` 不理按鍵（T、M、Enter 都不開）。`rebuilt` 先把自己蓋的放進 `rebuilds`（場景等這份才把那棟畫回來）、完美的放煙火並提示，再 `PUT`，失敗提示並重抓。走路時準心對到 Done 的大樓，浮框多「按 K 擺盪重蓋這棟」（`city-rebuild-hint`）；華麗版的那棟多「🏅 完美重蓋 by 名字」。
