@@ -4696,8 +4696,9 @@ export class CityScene {
       this.dropSnackAt(q);
       return;
     }
-    // 落在地上：推出擋人的方框（只有藍圖樓層的建築、路燈、樹幹、停著的車都不在空中擋人的方框裡）
-    const q = roof ? p : landingSpot(p, this.walkBoxes, this.walkArea!);
+    // 落在地上：推出擋人的方框（只有藍圖樓層的建築、路燈、樹幹、停著的車都不在空中擋人的方框裡）；
+    // 落在高架路面上不推（2026-11-25 使用者回報從空中掉到高架上卡住：街上的橋墩、底下的建築方框會把人推出橋面外、高度卻還在橋面）
+    const q = roof || this.onDeck(floor, p) ? p : landingSpot(p, this.walkBoxes, this.walkArea!);
     this.eye.set(q.x, floor + EYE_HEIGHT, q.z);
     if (land === 'dead') this.die('fall', { by: null, how: 'fall' });
     else if (roof) this.standOnRoof(roof, p);
@@ -12640,10 +12641,12 @@ export class CityScene {
       }
     }
     const solids = this.odmSolids();
+    let gasOn = false; // 這格有沒有在噴氣、收繩（噴的瓦斯多一點）
     const perched = !o.anchor && o.vel.lengthSq() < 1e-6 && (feet - floor < 0.05 || this.odmBlocked(solids, pos.x, feet - 0.05, pos.z));
     if (perched && this.keys.has('Space')) o.vel.set(look.x * 4, 6, look.z * 4); // 屋頂上空白鍵跳下去
     if (!this.paused && !(perched && !o.vel.lengthSq())) {
       const gas = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? look : null;
+      gasOn = !!gas || (!!o.anchor && this.keys.has('Space'));
       // 往後頸那條（左鍵射的）：沿繩子直直拉過去，不擺盪（2026-11-25 使用者：瞄到就直接拉過去，不要再被盪走）
       const zip = o.slash && o.anchor ? o.vel.copy(o.anchor).sub(pos).normalize().multiplyScalar(ZIP_SPEED) : null;
       const r = zip
@@ -12672,14 +12675,16 @@ export class CityScene {
         o.vel.y = Math.max(0, o.vel.y);
         if (!o.anchor) {
           o.vel.set(0, 0, 0);
-          if (ground - this.groundAt(pos, 0) < 0.5) {
+          // 落地：回到一般走路；落在高架路面上也是（2026-11-25 使用者回報掉到高架上卡住：原本當成屋頂停著，只能射釘或跳下去）
+          if (ground - this.groundAt(pos, 0) < 0.5 || this.onDeck(ground, pos)) {
             pos.y = ground + EYE_HEIGHT;
-            this.dropOdm(); // 落地：回到一般走路
+            this.dropOdm();
           }
         }
       }
       if (this.odm) pos.y = y + EYE_HEIGHT;
     }
+    this.odmGasJets(dt, !!gasOn);
     // 繩子：從腰拉到釘點，有粗細、發亮
     const fx = this.odmView();
     const anchor = this.odm?.anchor ?? null;
@@ -12704,6 +12709,30 @@ export class CityScene {
     this.myPose = performance.now() / 1000 - this.attackAt < PUNCH_SECONDS ? 'punch' : this.odm ? 'fall' : 'idle';
     this.updateAvatar(v && Math.hypot(v.x, v.z) > 0.5 ? { x: v.x, z: v.z } : null, dt);
     this.updateSigns();
+  }
+
+  // 立體機動裝置噴瓦斯（2026-11-25 使用者：飛的時候後方要像進擊的巨人那樣噴瓦斯前進）：腰後兩管往飛行反方向噴白氣，
+  // Shift 噴氣、空白鍵收繩時噴得多又大；停在屋頂上不噴。shortcut：只有自己看得到（別人那邊沒同步）
+  private odmGasT = 0;
+  private odmGasJets(dt: number, boost: boolean) {
+    const o = this.odm;
+    if (!o || this.paused) return;
+    const speed = o.vel.length();
+    if (speed < 1.5 && !boost) return;
+    this.odmGasT -= dt;
+    if (this.odmGasT > 0) return;
+    this.odmGasT = boost ? 0.02 : 0.05;
+    const back = speed > 0.1 ? o.vel.clone().normalize().negate() : this.camera.getWorldDirection(new THREE.Vector3()).negate();
+    const side = new THREE.Vector3(-back.z, 0, back.x).normalize();
+    const waist = this.eye.clone().setY(this.eye.y - EYE_HEIGHT * 0.45);
+    for (const s of [-1, 1]) {
+      const at = waist.clone().addScaledVector(back, 0.2).addScaledVector(side, s * 0.07);
+      // 每團往後拉開一點，連起來像一道噴流
+      for (let k = 0; k < (boost ? 3 : 2); k++) {
+        const p = at.clone().addScaledVector(back, k * 0.12 + Math.random() * 0.06);
+        this.addPuff(p, (boost ? 0.06 : 0.04) + k * 0.02, boost ? 0.9 : 0.6, '#f4f2ee');
+      }
+    }
   }
 
   // 蒸氣爆發（S188，巨人的左鍵）：按住蓄力（energy 0→1，VENT_CHARGE 秒蓄滿、全身發紅冒煙），放開照蓄力的半徑在腳下 titanBlast；
@@ -12770,6 +12799,9 @@ export class CityScene {
     const ap = this.highway?.airport;
     const stands = ap ? JET_STANDS.map((v) => ({ ...ap.world(ap.u0 + 13, v), heading: ap.stand.heading })) : [];
     this.army = spawnArmy({ x, z, height: KAIJU_HEIGHT }, Math.random, stands, this.suburbs?.base?.stands ?? []); // 軍隊照樣出動打牠
+    // 電腦巨人登場的爆炸也要破壞（2026-11-25 使用者）：同自己變身的 titanBlast，照電腦巨人的規則不傷玩家；
+    // 落雷火球由 updatePeers 看到牠剛出現時畫（召喚的人自己也是），倒樓照 cl 送給別人
+    if (titan) this.titanBlast(new THREE.Vector3(x, this.groundAt({ x, z }, 0), z), TITAN_ARRIVAL_R, true);
   }
 
   private endNpc() {
