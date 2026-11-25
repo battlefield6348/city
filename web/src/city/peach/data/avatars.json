@@ -1,0 +1,425 @@
+{
+  "version": "1.0.0",
+  "avatars": [
+    {
+      "id": "avatar_01",
+      "file": "avatars/01_orange_cat.webp",
+      "category": "animal",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_02",
+      "file": "avatars/02_gray_cat.webp",
+      "category": "animal",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_03",
+      "file": "avatars/03_tuxedo_cat.webp",
+      "category": "animal",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_04",
+      "file": "avatars/04_shiba.webp",
+      "category": "animal",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_05",
+      "file": "avatars/05_golden_retriever.webp",
+      "category": "animal",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_06",
+      "file": "avatars/06_corgi.webp",
+      "category": "animal",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_07",
+      "file": "avatars/07_maltese.webp",
+      "category": "animal",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_08",
+      "file": "avatars/08_hamster.webp",
+      "category": "animal",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_09",
+      "file": "avatars/09_rabbit.webp",
+      "category": "animal",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_10",
+      "file": "avatars/10_cockatiel.webp",
+      "category": "animal",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_11",
+      "file": "avatars/11_duck.webp",
+      "category": "animal",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_12",
+      "file": "avatars/12_hedgehog.webp",
+      "category": "animal",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_13",
+      "file": "avatars/13_otter.webp",
+      "category": "animal",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_14",
+      "file": "avatars/14_penguin.webp",
+      "category": "animal",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_15",
+      "file": "avatars/15_red_panda.webp",
+      "category": "animal",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_16",
+      "file": "avatars/16_coastal_road.webp",
+      "category": "scenery",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_17",
+      "file": "avatars/17_sunset.webp",
+      "category": "scenery",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_18",
+      "file": "avatars/18_city_skyline.webp",
+      "category": "scenery",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_19",
+      "file": "avatars/19_mountains.webp",
+      "category": "scenery",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_20",
+      "file": "avatars/20_cherry_blossom.webp",
+      "category": "scenery",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_21",
+      "file": "avatars/21_beach.webp",
+      "category": "scenery",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_22",
+      "file": "avatars/22_coastal_train.webp",
+      "category": "scenery",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_23",
+      "file": "avatars/23_rice_field.webp",
+      "category": "scenery",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_24",
+      "file": "avatars/24_lantern_street.webp",
+      "category": "scenery",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_25",
+      "file": "avatars/25_old_stairs.webp",
+      "category": "scenery",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_26",
+      "file": "avatars/26_lavender.webp",
+      "category": "scenery",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_27",
+      "file": "avatars/27_milky_way.webp",
+      "category": "scenery",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_28",
+      "file": "avatars/28_ramen.webp",
+      "category": "food",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_29",
+      "file": "avatars/29_strawberry_cake.webp",
+      "category": "food",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_30",
+      "file": "avatars/30_pizza.webp",
+      "category": "food",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_31",
+      "file": "avatars/31_burger.webp",
+      "category": "food",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_32",
+      "file": "avatars/32_fries.webp",
+      "category": "food",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_33",
+      "file": "avatars/33_bubble_tea.webp",
+      "category": "food",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_34",
+      "file": "avatars/34_latte.webp",
+      "category": "food",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_35",
+      "file": "avatars/35_iced_coffee.webp",
+      "category": "food",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_36",
+      "file": "avatars/36_mango_ice.webp",
+      "category": "food",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_37",
+      "file": "avatars/37_beanie.webp",
+      "category": "game_style",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_38",
+      "file": "avatars/38_pilot.webp",
+      "category": "game_style",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_39",
+      "file": "avatars/39_headphones.webp",
+      "category": "game_style",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_40",
+      "file": "avatars/40_explorer.webp",
+      "category": "game_style",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_41",
+      "file": "avatars/41_cap.webp",
+      "category": "game_style",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_42",
+      "file": "avatars/42_beret.webp",
+      "category": "game_style",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_43",
+      "file": "avatars/43_raincoat.webp",
+      "category": "game_style",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_44",
+      "file": "avatars/44_camera_character.webp",
+      "category": "game_style",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_45",
+      "file": "avatars/45_cat_hood.webp",
+      "category": "game_style",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_46",
+      "file": "avatars/46_goose_doodle.webp",
+      "category": "cartoon",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_47",
+      "file": "avatars/47_surprised_cat.webp",
+      "category": "cartoon",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_48",
+      "file": "avatars/48_cool_shiba.webp",
+      "category": "cartoon",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_49",
+      "file": "avatars/49_bubble_tea_penguin.webp",
+      "category": "cartoon",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_50",
+      "file": "avatars/50_frog.webp",
+      "category": "cartoon",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_51",
+      "file": "avatars/51_polar_bear.webp",
+      "category": "cartoon",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_52",
+      "file": "avatars/52_box_cat.webp",
+      "category": "cartoon",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_53",
+      "file": "avatars/53_sleeping_otter.webp",
+      "category": "cartoon",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_54",
+      "file": "avatars/54_shark.webp",
+      "category": "cartoon",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_55",
+      "file": "avatars/55_cactus.webp",
+      "category": "lifestyle",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_56",
+      "file": "avatars/56_monstera.webp",
+      "category": "lifestyle",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_57",
+      "file": "avatars/57_daisies.webp",
+      "category": "lifestyle",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_58",
+      "file": "avatars/58_record_player.webp",
+      "category": "lifestyle",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_59",
+      "file": "avatars/59_camera.webp",
+      "category": "lifestyle",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    },
+    {
+      "id": "avatar_60",
+      "file": "avatars/60_moon.webp",
+      "category": "lifestyle",
+      "source": "AI-generated",
+      "license_status": "generated_output_not_verified_CC0"
+    }
+  ]
+}

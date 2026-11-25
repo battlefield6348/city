@@ -1,0 +1,930 @@
+{
+  "version": "1.0-preview",
+  "assets": [
+    {
+      "path": "icons/messages.png",
+      "source": "a_clean_polished_ios_style_app_icon_redesign_pres.png",
+      "native_crop_px": [
+        360,
+        347
+      ],
+      "size_px": [
+        512,
+        512
+      ],
+      "tags": [
+        "messages"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "icons/match.png",
+      "source": "a_clean_polished_ios_style_app_icon_redesign_pres.png",
+      "native_crop_px": [
+        362,
+        347
+      ],
+      "size_px": [
+        512,
+        512
+      ],
+      "tags": [
+        "match"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "icons/moment.png",
+      "source": "a_clean_polished_ios_style_app_icon_redesign_pres.png",
+      "native_crop_px": [
+        366,
+        347
+      ],
+      "size_px": [
+        512,
+        512
+      ],
+      "tags": [
+        "moment"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "match/photos/harbor_coffee.webp",
+      "source": "a_colorful_4x6_4_columns_6_rows_of_24_collage.png",
+      "native_crop_px": [
+        310,
+        205
+      ],
+      "size_px": [
+        600,
+        400
+      ],
+      "tags": [
+        "harbor_coffee",
+        "illustrative_scene"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "match/photos/burger_lunch.webp",
+      "source": "a_colorful_4x6_4_columns_6_rows_of_24_collage.png",
+      "native_crop_px": [
+        309,
+        205
+      ],
+      "size_px": [
+        600,
+        400
+      ],
+      "tags": [
+        "burger_lunch",
+        "illustrative_scene"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "match/photos/hiking.webp",
+      "source": "a_colorful_4x6_4_columns_6_rows_of_24_collage.png",
+      "native_crop_px": [
+        309,
+        205
+      ],
+      "size_px": [
+        600,
+        400
+      ],
+      "tags": [
+        "hiking",
+        "illustrative_scene"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "match/photos/gaming.webp",
+      "source": "a_colorful_4x6_4_columns_6_rows_of_24_collage.png",
+      "native_crop_px": [
+        310,
+        205
+      ],
+      "size_px": [
+        600,
+        400
+      ],
+      "tags": [
+        "gaming",
+        "illustrative_scene"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "match/photos/gym.webp",
+      "source": "a_colorful_4x6_4_columns_6_rows_of_24_collage.png",
+      "native_crop_px": [
+        310,
+        205
+      ],
+      "size_px": [
+        600,
+        400
+      ],
+      "tags": [
+        "gym",
+        "illustrative_scene"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "match/photos/dog_cuddle.webp",
+      "source": "a_colorful_4x6_4_columns_6_rows_of_24_collage.png",
+      "native_crop_px": [
+        309,
+        205
+      ],
+      "size_px": [
+        600,
+        400
+      ],
+      "tags": [
+        "dog_cuddle",
+        "illustrative_scene"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "match/photos/camping.webp",
+      "source": "a_colorful_4x6_4_columns_6_rows_of_24_collage.png",
+      "native_crop_px": [
+        309,
+        205
+      ],
+      "size_px": [
+        600,
+        400
+      ],
+      "tags": [
+        "camping",
+        "illustrative_scene"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "match/photos/street_selfie.webp",
+      "source": "a_colorful_4x6_4_columns_6_rows_of_24_collage.png",
+      "native_crop_px": [
+        310,
+        205
+      ],
+      "size_px": [
+        600,
+        400
+      ],
+      "tags": [
+        "street_selfie",
+        "illustrative_scene"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "match/photos/ramen.webp",
+      "source": "a_colorful_4x6_4_columns_6_rows_of_24_collage.png",
+      "native_crop_px": [
+        310,
+        205
+      ],
+      "size_px": [
+        600,
+        400
+      ],
+      "tags": [
+        "ramen",
+        "illustrative_scene"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "match/photos/temple_trip.webp",
+      "source": "a_colorful_4x6_4_columns_6_rows_of_24_collage.png",
+      "native_crop_px": [
+        309,
+        205
+      ],
+      "size_px": [
+        600,
+        400
+      ],
+      "tags": [
+        "temple_trip",
+        "illustrative_scene"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "match/photos/reading.webp",
+      "source": "a_colorful_4x6_4_columns_6_rows_of_24_collage.png",
+      "native_crop_px": [
+        309,
+        205
+      ],
+      "size_px": [
+        600,
+        400
+      ],
+      "tags": [
+        "reading",
+        "illustrative_scene"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "match/photos/beach.webp",
+      "source": "a_colorful_4x6_4_columns_6_rows_of_24_collage.png",
+      "native_crop_px": [
+        310,
+        205
+      ],
+      "size_px": [
+        600,
+        400
+      ],
+      "tags": [
+        "beach",
+        "illustrative_scene"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "moment/photos/rainy_window.webp",
+      "source": "a_colorful_4x6_4_columns_6_rows_of_24_collage.png",
+      "native_crop_px": [
+        310,
+        205
+      ],
+      "size_px": [
+        600,
+        400
+      ],
+      "tags": [
+        "rainy_window",
+        "illustrative_scene"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "moment/photos/city_bus.webp",
+      "source": "a_colorful_4x6_4_columns_6_rows_of_24_collage.png",
+      "native_crop_px": [
+        309,
+        205
+      ],
+      "size_px": [
+        600,
+        400
+      ],
+      "tags": [
+        "city_bus",
+        "illustrative_scene"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "moment/photos/office_desk.webp",
+      "source": "a_colorful_4x6_4_columns_6_rows_of_24_collage.png",
+      "native_crop_px": [
+        309,
+        205
+      ],
+      "size_px": [
+        600,
+        400
+      ],
+      "tags": [
+        "office_desk",
+        "illustrative_scene"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "moment/photos/supermarket.webp",
+      "source": "a_colorful_4x6_4_columns_6_rows_of_24_collage.png",
+      "native_crop_px": [
+        310,
+        205
+      ],
+      "size_px": [
+        600,
+        400
+      ],
+      "tags": [
+        "supermarket",
+        "illustrative_scene"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "moment/photos/hot_spring.webp",
+      "source": "a_colorful_4x6_4_columns_6_rows_of_24_collage.png",
+      "native_crop_px": [
+        310,
+        205
+      ],
+      "size_px": [
+        600,
+        400
+      ],
+      "tags": [
+        "hot_spring",
+        "illustrative_scene"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "moment/photos/ferris_wheel.webp",
+      "source": "a_colorful_4x6_4_columns_6_rows_of_24_collage.png",
+      "native_crop_px": [
+        309,
+        205
+      ],
+      "size_px": [
+        600,
+        400
+      ],
+      "tags": [
+        "ferris_wheel",
+        "illustrative_scene"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "moment/photos/concert.webp",
+      "source": "a_colorful_4x6_4_columns_6_rows_of_24_collage.png",
+      "native_crop_px": [
+        309,
+        205
+      ],
+      "size_px": [
+        600,
+        400
+      ],
+      "tags": [
+        "concert",
+        "illustrative_scene"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "moment/photos/sleeping_cat.webp",
+      "source": "a_colorful_4x6_4_columns_6_rows_of_24_collage.png",
+      "native_crop_px": [
+        310,
+        205
+      ],
+      "size_px": [
+        600,
+        400
+      ],
+      "tags": [
+        "sleeping_cat",
+        "illustrative_scene"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "moment/photos/night_market.webp",
+      "source": "a_colorful_4x6_4_columns_6_rows_of_24_collage.png",
+      "native_crop_px": [
+        310,
+        205
+      ],
+      "size_px": [
+        600,
+        400
+      ],
+      "tags": [
+        "night_market",
+        "illustrative_scene"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "moment/photos/sunset.webp",
+      "source": "a_colorful_4x6_4_columns_6_rows_of_24_collage.png",
+      "native_crop_px": [
+        309,
+        205
+      ],
+      "size_px": [
+        600,
+        400
+      ],
+      "tags": [
+        "sunset",
+        "illustrative_scene"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "moment/photos/home_office.webp",
+      "source": "a_colorful_4x6_4_columns_6_rows_of_24_collage.png",
+      "native_crop_px": [
+        309,
+        205
+      ],
+      "size_px": [
+        600,
+        400
+      ],
+      "tags": [
+        "home_office",
+        "illustrative_scene"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "moment/photos/mountains.webp",
+      "source": "a_colorful_4x6_4_columns_6_rows_of_24_collage.png",
+      "native_crop_px": [
+        310,
+        205
+      ],
+      "size_px": [
+        600,
+        400
+      ],
+      "tags": [
+        "mountains",
+        "illustrative_scene"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "messages/greeting-cards/01.webp",
+      "source": "a_clean_app_ui_concept_mockup_in_a_single_image_l.png",
+      "native_crop_px": [
+        136,
+        140
+      ],
+      "size_px": [
+        384,
+        384
+      ],
+      "tags": [
+        "早安",
+        "morning"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "messages/greeting-cards/02.webp",
+      "source": "a_clean_app_ui_concept_mockup_in_a_single_image_l.png",
+      "native_crop_px": [
+        134,
+        140
+      ],
+      "size_px": [
+        384,
+        384
+      ],
+      "tags": [
+        "午安",
+        "afternoon"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "messages/greeting-cards/03.webp",
+      "source": "a_clean_app_ui_concept_mockup_in_a_single_image_l.png",
+      "native_crop_px": [
+        134,
+        140
+      ],
+      "size_px": [
+        384,
+        384
+      ],
+      "tags": [
+        "晚安",
+        "evening"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "messages/greeting-cards/04.webp",
+      "source": "a_clean_app_ui_concept_mockup_in_a_single_image_l.png",
+      "native_crop_px": [
+        134,
+        140
+      ],
+      "size_px": [
+        384,
+        384
+      ],
+      "tags": [
+        "祝你平安健康",
+        "general"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "messages/greeting-cards/05.webp",
+      "source": "a_clean_app_ui_concept_mockup_in_a_single_image_l.png",
+      "native_crop_px": [
+        136,
+        138
+      ],
+      "size_px": [
+        384,
+        384
+      ],
+      "tags": [
+        "早安 生活愉快",
+        "general"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "messages/greeting-cards/06.webp",
+      "source": "a_clean_app_ui_concept_mockup_in_a_single_image_l.png",
+      "native_crop_px": [
+        134,
+        138
+      ],
+      "size_px": [
+        384,
+        384
+      ],
+      "tags": [
+        "萬事順心",
+        "general"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "messages/greeting-cards/07.webp",
+      "source": "a_clean_app_ui_concept_mockup_in_a_single_image_l.png",
+      "native_crop_px": [
+        134,
+        138
+      ],
+      "size_px": [
+        384,
+        384
+      ],
+      "tags": [
+        "健康是最大的財富",
+        "general"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "messages/greeting-cards/08.webp",
+      "source": "a_clean_app_ui_concept_mockup_in_a_single_image_l.png",
+      "native_crop_px": [
+        134,
+        138
+      ],
+      "size_px": [
+        384,
+        384
+      ],
+      "tags": [
+        "注意休息",
+        "general"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "messages/greeting-cards/09.webp",
+      "source": "a_clean_app_ui_concept_mockup_in_a_single_image_l.png",
+      "native_crop_px": [
+        136,
+        119
+      ],
+      "size_px": [
+        384,
+        384
+      ],
+      "tags": [
+        "喝茶 聊聊天",
+        "general"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "messages/greeting-cards/10.webp",
+      "source": "a_clean_app_ui_concept_mockup_in_a_single_image_l.png",
+      "native_crop_px": [
+        134,
+        119
+      ],
+      "size_px": [
+        384,
+        384
+      ],
+      "tags": [
+        "出門在外 注意安全",
+        "general"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "messages/greeting-cards/11.webp",
+      "source": "a_clean_app_ui_concept_mockup_in_a_single_image_l.png",
+      "native_crop_px": [
+        134,
+        119
+      ],
+      "size_px": [
+        384,
+        384
+      ],
+      "tags": [
+        "花開富貴",
+        "general"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "messages/greeting-cards/12.webp",
+      "source": "a_clean_app_ui_concept_mockup_in_a_single_image_l.png",
+      "native_crop_px": [
+        134,
+        119
+      ],
+      "size_px": [
+        384,
+        384
+      ],
+      "tags": [
+        "大吉大利",
+        "general"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "messages/greeting-cards/13.webp",
+      "source": "a_clean_app_ui_concept_mockup_in_a_single_image_l.png",
+      "native_crop_px": [
+        136,
+        124
+      ],
+      "size_px": [
+        384,
+        384
+      ],
+      "tags": [
+        "招財進寶",
+        "general"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "messages/greeting-cards/14.webp",
+      "source": "a_clean_app_ui_concept_mockup_in_a_single_image_l.png",
+      "native_crop_px": [
+        134,
+        124
+      ],
+      "size_px": [
+        384,
+        384
+      ],
+      "tags": [
+        "順心如意",
+        "general"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "messages/greeting-cards/15.webp",
+      "source": "a_clean_app_ui_concept_mockup_in_a_single_image_l.png",
+      "native_crop_px": [
+        134,
+        124
+      ],
+      "size_px": [
+        384,
+        384
+      ],
+      "tags": [
+        "事事順利",
+        "general"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "messages/greeting-cards/16.webp",
+      "source": "a_clean_app_ui_concept_mockup_in_a_single_image_l.png",
+      "native_crop_px": [
+        134,
+        124
+      ],
+      "size_px": [
+        384,
+        384
+      ],
+      "tags": [
+        "一切都會越來越好",
+        "general"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "messages/greeting-cards/17.webp",
+      "source": "a_clean_app_ui_concept_mockup_in_a_single_image_l.png",
+      "native_crop_px": [
+        136,
+        138
+      ],
+      "size_px": [
+        384,
+        384
+      ],
+      "tags": [
+        "加油 你可以的！",
+        "general"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "messages/greeting-cards/18.webp",
+      "source": "a_clean_app_ui_concept_mockup_in_a_single_image_l.png",
+      "native_crop_px": [
+        134,
+        138
+      ],
+      "size_px": [
+        384,
+        384
+      ],
+      "tags": [
+        "保重身體",
+        "general"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "messages/greeting-cards/19.webp",
+      "source": "a_clean_app_ui_concept_mockup_in_a_single_image_l.png",
+      "native_crop_px": [
+        134,
+        138
+      ],
+      "size_px": [
+        384,
+        384
+      ],
+      "tags": [
+        "心想事成",
+        "general"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "messages/greeting-cards/20.webp",
+      "source": "a_clean_app_ui_concept_mockup_in_a_single_image_l.png",
+      "native_crop_px": [
+        134,
+        138
+      ],
+      "size_px": [
+        384,
+        384
+      ],
+      "tags": [
+        "天天開心",
+        "general"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "messages/greeting-cards/21.webp",
+      "source": "a_clean_app_ui_concept_mockup_in_a_single_image_l.png",
+      "native_crop_px": [
+        136,
+        131
+      ],
+      "size_px": [
+        384,
+        384
+      ],
+      "tags": [
+        "身體健康",
+        "general"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "messages/greeting-cards/22.webp",
+      "source": "a_clean_app_ui_concept_mockup_in_a_single_image_l.png",
+      "native_crop_px": [
+        134,
+        131
+      ],
+      "size_px": [
+        384,
+        384
+      ],
+      "tags": [
+        "幸福滿滿",
+        "general"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "messages/greeting-cards/23.webp",
+      "source": "a_clean_app_ui_concept_mockup_in_a_single_image_l.png",
+      "native_crop_px": [
+        134,
+        131
+      ],
+      "size_px": [
+        384,
+        384
+      ],
+      "tags": [
+        "平安順遂",
+        "general"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    },
+    {
+      "path": "messages/greeting-cards/24.webp",
+      "source": "a_clean_app_ui_concept_mockup_in_a_single_image_l.png",
+      "native_crop_px": [
+        134,
+        131
+      ],
+      "size_px": [
+        384,
+        384
+      ],
+      "tags": [
+        "一切順利",
+        "general"
+      ],
+      "origin": "AI-generated artwork",
+      "license_status": "not_declared_CC0"
+    }
+  ],
+  "existing_avatars": {
+    "index": "messages/avatars.json",
+    "count": 60
+  },
+  "limitations": [
+    "圖片為生成圖裁切及放大，非原生輸出尺寸",
+    "不是實際 IINI City 截圖",
+    "長輩圖文字及裁切需人工確認",
+    "未宣稱 CC0；Threads 語錄權利待確認"
+  ]
+}

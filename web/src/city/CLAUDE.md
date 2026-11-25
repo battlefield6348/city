@@ -640,3 +640,10 @@
 - 藍圖樓層不擋子彈飛彈（同日使用者）：`Layer.ghost`（`addBuildings` 的藍圖層 `ghost: true`），`solidMeshes()` 是點得到的扣掉藍圖；`shoot` 的牆、直升機與軍隊火箭的瞄準與路徑（`rocketTarget` 那兩處）、`missileWall` 用它。標記、怪獸光束、點建築照舊含藍圖。shortcut：手榴彈、警察視線、走路開車仍照方框擋藍圖大樓
 - 管理員重置（同日使用者：指定某棟）：準心對到重蓋過的大樓按 L 發 `resetRebuild(key)`（放開游標），CityView 只給管理員、`window.confirm` 後 `DELETE`；浮框多「管理員：按 L 重置成原本的樣子」
 - 五層以下不能重蓋（同日使用者：不然探照燈太多）：`rebuild.ts` 的 `MIN_FLOORS` 6，`startRebuild` 不理、浮框不提示 K、`usable` 不認（五層以下的舊紀錄照原本的樣子畫，資料留著）；後端 `minFloors` 也擋
+
+## S183 三款手機 App 整合（2026-11-25）
+
+- `CityPhone` 沿用既有手機、Dock、鎖定、返回與多工；新增 Messages 註冊與 slot，三款 Icon 直接使用素材 PNG。只有三款 App 覆寫藍灰／暖中性色／紫色重點，不更換整套手機。
+- Messages、Match、Moment 的資料與狀態在 `peach/`；格式、遊戲排程、虛構改編與發布限制見 `peach/CLAUDE.md`。聊天日期依遊戲日差顯示今天／昨天，不能把世界時鐘的 epoch 日數顯示給玩家。
+- 這輪原始素材與對話補寫正在使用者檢視，未標為完成驗收。家人朋友語錄、來源授權、Trends 25～30／32 修圖、31 文案衝突仍待處理，完整清單在主設計文件 S183。
+- 指南影響：無需更新；只修改城市內手機，核對 articles、tours、operationDemos、practiceSession、GuideView，沒有三款 App 教學、共用入口或權限變更。

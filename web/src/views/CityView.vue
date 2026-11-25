@@ -656,6 +656,7 @@ watch(
 // 聖地的夜晚環境音跟著夜色（過半算夜晚），俯瞰照深淺色
 const nightNow = ref(false);
 const MomentApp = defineAsyncComponent(() => import('@/city/peach/MomentApp.vue'));
+const MessagesApp = defineAsyncComponent(() => import('@/city/peach/MessagesApp.vue'));
 const MatchApp = defineAsyncComponent(() => import('@/city/peach/MatchApp.vue'));
 const peachWeather = ref<'rain' | 'snow' | 'clear'>('clear');
 const peachSession = reactive(createPeachSession());
@@ -1828,8 +1829,11 @@ onBeforeUnmount(offChange);
           <template v-if="PLAY" #garage><city-garage-app :selected="myVehicle" @pick="pickVehicle" /></template>
           <template v-if="PLAY && inOffice" #club><city-tv-app club :in-home="inOffice" :state="clubTv" :screen-on="clubScreenOn" @screen="toggleClubScreen" @play="clubPlaySrc" @pause="clubPauseNow" @resume="clubResumeNow" @stop="clubStopNow" /></template>
           <template v-if="PLAY" #tv><city-tv-app :in-home="tvInHome" :state="homeTv" :beat-on="beatOn" @beat="toggleBeat" @play="tvPlaySrc" @pause="tvPauseNow" @resume="tvResumeNow" @stop="tvStopNow" /></template>
+          <template v-if="PLAY && auth.canEdit" #messages>
+            <MessagesApp :account="auth.user?.id ?? null" :minute="peachMinute" :game-day="peachDay" />
+          </template>
           <template v-if="PLAY && auth.canEdit" #moment>
-            <MomentApp :account="auth.user?.id ?? null" :minute="peachMinute" :weather="peachWeather" />
+            <MomentApp :account="auth.user?.id ?? null" :minute="peachMinute" :weather="peachWeather" :game-day="peachDay" />
           </template>
           <template v-if="PLAY && auth.canEdit" #match>
             <MatchApp :account="auth.user?.id ?? null" />

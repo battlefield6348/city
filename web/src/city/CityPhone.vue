@@ -41,7 +41,7 @@ const editing = ref(false);
 const taskQuery = ref('');
 const legendQuery = ref('');
 const apps = peachApps;
-const asset = (id: string) => `${import.meta.env.BASE_URL}peach/${id}.svg`;
+const asset = (id: string) => ['messages', 'match', 'moment'].includes(id) ? `${import.meta.env.BASE_URL}peach/assets/base/icons/${id}.png` : `${import.meta.env.BASE_URL}peach/${id}.svg`;
 const available = computed(() => apps.filter(a => ['settings', 'tasks', 'sprint', 'legend'].includes(a.id) || !!slots[a.id]));
 const dock = computed(() => session.dock.flatMap(id => available.value.find(a => a.id === id) ?? []));
 const desktop = computed(() => available.value.filter(app => !dock.value.some(a => a.id === app.id)));
@@ -159,7 +159,7 @@ const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 10
 
 <template>
   <div ref="root" class="phone peach-device" role="dialog" aria-label="Peach Phone" data-testid="city-phone"
-    :data-theme="preferences.theme" :data-finish="preferences.finish" :data-position="preferences.position"
+    :data-theme="preferences.theme" :data-app="tab" :data-finish="preferences.finish" :data-position="preferences.position"
     :data-size="preferences.size" :data-icons="preferences.icons" :data-motion="preferences.motion"
     :class="{ 'peach-wallpaper': (tab === 'home' || session.locked) && !overlay, 'peach-mist': (session.locked ? preferences.lockWallpaper : preferences.wallpaper) === 'mist' }"
     :style="{ '--peach-wallpaper': `url(${asset('harbor')})` }" @pointerup="gestureEnd" @pointercancel="start = null">
@@ -290,6 +290,7 @@ const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 10
     <div v-else-if="tab === 'garage'" class="phone-body"><slot name="garage" /></div>
     <div v-else-if="tab === 'tv'" class="phone-body"><slot name="tv" /></div>
 
+    <div v-else-if="tab === 'messages'" class="phone-body"><slot name="messages" /></div>
     <div v-else-if="tab === 'moment'" class="phone-body"><slot name="moment" /></div>
     <div v-else-if="tab === 'match'" class="phone-body"><slot name="match" /></div>
 
@@ -516,4 +517,12 @@ const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 10
   .peach-brand{ padding-bottom:4px; }
   .app-icon{ width:min(40px,100%); }
 }
+</style>
+
+<style scoped>
+.peach-device:is([data-app="messages"],[data-app="match"],[data-app="moment"]){--ink:#182333;--secondary:#657182;--surface:#fcfcfd;--panel:#f0f2f5;--rule:#dce1e8;--accent:#1579e8}
+.peach-device[data-app="match"]{--surface:#fffdf9;--panel:#f4f0e9;--accent:#b65b2a}
+.peach-device[data-app="moment"]{--accent:#65559b}
+.peach-device[data-theme="dark"]:is([data-app="messages"],[data-app="match"],[data-app="moment"]){--ink:#edf2f7;--secondary:#a9b5c4;--surface:#171d26;--panel:#242d39;--rule:#394555;--accent:#81b5fa}
+.peach-device :is(img[src$="messages.png"],img[src$="match.png"],img[src$="moment.png"]){filter:none}
 </style>

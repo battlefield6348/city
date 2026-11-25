@@ -67,3 +67,5 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 - S173 客廳影片按觀看位置載入：屋外只同步狀態、進屋建立 YouTube、離開或切 2D 卸載，回屋對齊共用進度；兩分頁生命週期驗證通過，真實串流與雙人遊玩待驗收。
 
 - S174 快逃電腦已實作：經典 Windows 重複視窗效果，最多 36 窗，E／Esc 離開；瀏覽器九項操作驗證與建置通過，待使用者遊玩確認。見主設計文件 S174 與城市交接文件。
+
+- S183 三款 App 的 151 張原始素材在 `public/peach/assets/`（base／trends），圖檔與使用者 ZIP 逐位元核對。不是 Kenney CC0，也不是遊戲截圖；授權及發布限制在 `docs/peachos-assets/` 與 `src/city/peach/data/` 保留。未核准內容僅開發模式顯示。

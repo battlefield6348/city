@@ -1,8 +1,8 @@
-export type PeachApp = 'tasks' | 'sprint' | 'legend' | 'gossip' | 'tv' | 'garage' | 'race' | 'kitchen' | 'club' | 'settings' | 'moment' | 'match';
+export type PeachApp = 'tasks' | 'sprint' | 'legend' | 'gossip' | 'tv' | 'garage' | 'race' | 'kitchen' | 'club' | 'settings' | 'moment' | 'match' | 'messages';
 export const peachApps: readonly { id: PeachApp; name: string }[] = [
   { id: 'tasks', name: '任務' }, { id: 'sprint', name: 'Sprint' }, { id: 'legend', name: '圖例' },
   { id: 'gossip', name: '八卦板' }, { id: 'tv', name: '電視' }, { id: 'garage', name: '我的車' },
-  { id: 'race', name: '賽車' }, { id: 'kitchen', name: '廚房' }, { id: 'club', name: '夜店點歌' }, { id: 'settings', name: '設定' }, { id: 'moment', name: 'Moment' }, { id: 'match', name: 'Match' }
+  { id: 'race', name: '賽車' }, { id: 'kitchen', name: '廚房' }, { id: 'club', name: '夜店點歌' }, { id: 'settings', name: '設定' }, { id: 'messages', name: 'Messages' }, { id: 'moment', name: 'Moment' }, { id: 'match', name: 'Match' }
 ];
 
 export const defaults = {

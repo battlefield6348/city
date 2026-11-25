@@ -1,0 +1,928 @@
+{
+  "schema_version": 1,
+  "origin": "fictional_contextual_adaptation_not_source_submission",
+  "release_enabled": false,
+  "policy": "使用者要求補成已結束對話。僅前後文為新寫虛構內容；原語錄取 relationships.json game_text，不修改或拼接不同來源。家人朋友不在本批。 使用者追加要求每位伴侶有過去甜蜜互動，history 為新寫虛構聊天，不能視為原來源投稿。",
+  "episodes": {
+    "MATCH-001": {
+      "opening": "晚上吃什麼？我訂位。",
+      "player_closing": "那就吃你上次說好吃的那間。",
+      "npc_closing": "七點，我不能太晚。"
+    },
+    "MATCH-002": {
+      "opening": "電影票我想訂今天晚上，你下班直接過來？",
+      "player_closing": "好，不出門了。想吃什麼我叫給你。",
+      "npc_closing": "不用，我要睡了。"
+    },
+    "MATCH-004": {
+      "opening": "我把你送給我的酒配茶喝好喝欸！",
+      "player_closing": "我就知道你會這樣回😂 下次調給你喝。",
+      "npc_closing": null
+    },
+    "MATCH-005": {
+      "opening": "今天上課的老師又跟我發牢騷，討厭！",
+      "player_closing": "等你不忙再講。我先吃點東西。",
+      "npc_closing": null
+    },
+    "MATCH-006": {
+      "opening": "今天好忙都沒時間吃飯，好餓啊啊。",
+      "player_closing": "你吃了沒？我多點一份？",
+      "npc_closing": "不用，我吃過了。"
+    },
+    "MATCH-007": {
+      "opening": "昨天在店裡等到打烊，手機也聯絡不到你，我當然會生氣。",
+      "player_closing": "好，不講這個了。你吃飯沒？",
+      "npc_closing": "吃了。"
+    },
+    "MATCH-008": {
+      "opening": "昨天把跟朋友的飯局推掉去等你，結果你沒來，我會失落啊。",
+      "player_closing": "沒事，等你有空再說。我先忙一下。",
+      "npc_closing": null
+    },
+    "MATCH-009": {
+      "opening": "我只是問你明天幾點有空。",
+      "player_closing": "好，不催你。今天先好好休息。",
+      "npc_closing": "嗯。"
+    },
+    "MATCH-010": {
+      "opening": "有一堆事想講，又怕你忙。",
+      "player_closing": "有你這句就夠了。我晚點找你。",
+      "npc_closing": "你忙完再說。"
+    },
+    "MATCH-011": {
+      "opening": "今天連開三個會，已經不想再講公事了。",
+      "player_closing": "沒怎麼，就是想聽你聲音。",
+      "npc_closing": "我現在不方便。"
+    },
+    "MATCH-013": {
+      "opening": "照片傳了，你看一下。",
+      "player_closing": "路人啊，不然我要自拍喔😂",
+      "npc_closing": "喔。"
+    },
+    "MATCH-014": {
+      "opening": "剛在那邊遇到以前同事，聊了一下。",
+      "player_closing": "真的就剛好碰到。下次帶你來，你一定喜歡這邊。",
+      "npc_closing": "你每次都說下次。"
+    },
+    "MATCH-015": {
+      "opening": "這家義大利麵好吃欸。",
+      "player_closing": "同事啦。下次帶你吃，點你愛的白醬。",
+      "npc_closing": "先不用，你吃吧。"
+    },
+    "MATCH-016": {
+      "opening": "現在方便講一下電話嗎？",
+      "player_closing": "好，你忙。我只是想聽一下聲音。",
+      "npc_closing": null
+    },
+    "MATCH-017": {
+      "opening": "今天幾點方便找你？",
+      "player_closing": "好，那我不吵你。忙完記得吃東西。",
+      "npc_closing": null
+    },
+    "MATCH-019": {
+      "opening": "我跟你討論週末哪天見面，你一直跟我說想喝飲料。",
+      "player_closing": "好啦，幫你點了。等下記得拿。",
+      "npc_closing": "幾點到？"
+    },
+    "MATCH-020": {
+      "opening": "抱歉，剛剛手機沒電，現在才看到。",
+      "player_closing": "我知道你等很久。明天我去找你，當面講。",
+      "npc_closing": "不要又跟我說臨時有事。"
+    },
+    "MATCH-021": {
+      "opening": "下次搭纜車上山，我坐你旁邊，這樣還會怕嗎？",
+      "player_closing": "好，那先約好，下次不准到站口又反悔喔。",
+      "npc_closing": "你不要又臨時說沒空就好。"
+    },
+    "MATCH-022": {
+      "opening": "我今天開會一直走神，腦袋裡都是你。",
+      "player_closing": "好啦先不講了，你晚上吃飯沒？",
+      "npc_closing": "吃了。"
+    },
+    "MATCH-023": {
+      "opening": "我遲到是我不對，但你也不用直接走吧。",
+      "player_closing": "好，先不吵。晚點買吃的過去。",
+      "npc_closing": "我今天不想見面。"
+    },
+    "MATCH-024": {
+      "opening": "剛剛回訊息太慢，是我不對。",
+      "player_closing": "有，我在想。先讓我忙完這一陣。",
+      "npc_closing": "嗯。"
+    },
+    "MATCH-027": {
+      "opening": "我還在店裡，你到附近再跟我說。",
+      "player_closing": "來了，你站裡面等，不要淋雨。",
+      "npc_closing": null
+    },
+    "MATCH-028": {
+      "opening": "剛剛突然不回，我以為你生氣了。",
+      "player_closing": "好，是我一直問。飲料幫你點好了，等下拿。",
+      "npc_closing": "不要每次都用吃的帶過。"
+    },
+    "MATCH-029": {
+      "opening": "剛剛不是不理你，真的在忙。",
+      "player_closing": "沒有啦。看到你訊息就好了，等下找你。",
+      "npc_closing": "不用，我要睡了。"
+    },
+    "MATCH-030": {
+      "opening": "剛忙完才想起今天是情人節。對不起。",
+      "player_closing": "不是不在乎，是我真的漏了。明天留給你，你想去哪我陪你。",
+      "npc_closing": "我現在不想聽這個。"
+    },
+    "MATCH-031": {
+      "opening": "早，怎麼一醒來就不理我。",
+      "player_closing": "夢裡也不行是吧😂 好，我買早餐賠罪。",
+      "npc_closing": "我要加起司。"
+    },
+    "MATCH-032": {
+      "opening": "你先道歉，昨天夢裡你為什麼跟別人吃飯？",
+      "player_closing": "好啦，早餐吃什麼？",
+      "npc_closing": "跟昨天一樣。"
+    }
+  },
+  "persona": "玩家是腳踏多條船、會哄人的時間管理大師；NPC 依原語錄人設回應，不保證被說服或和好。",
+  "history": [
+    {
+      "id": "HISTORY-01-1",
+      "contact_id": "relationship-esther_960723",
+      "days_before": 2,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "你睡了嗎？"
+        },
+        {
+          "speaker": "npc",
+          "text": "還沒，等你說到家。"
+        },
+        {
+          "speaker": "player",
+          "text": "到了，剛進門。"
+        },
+        {
+          "speaker": "npc",
+          "text": "好，去洗澡，別又睡沙發。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-01-2",
+      "contact_id": "relationship-esther_960723",
+      "days_before": 1,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "這間你應該會喜歡，甜點不會太甜。"
+        },
+        {
+          "speaker": "npc",
+          "text": "你還記得我不愛太甜喔。"
+        },
+        {
+          "speaker": "player",
+          "text": "不然上次那半塊蛋糕誰幫你吃的。"
+        },
+        {
+          "speaker": "npc",
+          "text": "好啦，下次換我請。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-02-1",
+      "contact_id": "relationship-mushishi8059",
+      "days_before": 2,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "到家了。"
+        },
+        {
+          "speaker": "npc",
+          "text": "嗯。"
+        },
+        {
+          "speaker": "player",
+          "text": "你是不是等到快睡著。"
+        },
+        {
+          "speaker": "npc",
+          "text": "有點。看到你到了就睡。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-02-2",
+      "contact_id": "relationship-mushishi8059",
+      "days_before": 1,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "下雨，出門記得拿傘。"
+        },
+        {
+          "speaker": "npc",
+          "text": "有帶。"
+        },
+        {
+          "speaker": "player",
+          "text": "哪一把？"
+        },
+        {
+          "speaker": "npc",
+          "text": "你上次留在這的那把。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-03-1",
+      "contact_id": "relationship-huichiiiiiii",
+      "days_before": 2,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "今天好累，不太想講話。"
+        },
+        {
+          "speaker": "npc",
+          "text": "那不用講，我陪你掛著。"
+        },
+        {
+          "speaker": "player",
+          "text": "這樣很無聊欸。"
+        },
+        {
+          "speaker": "npc",
+          "text": "我也在弄自己的事，沒差。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-03-2",
+      "contact_id": "relationship-huichiiiiiii",
+      "days_before": 1,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "吃飯了沒？"
+        },
+        {
+          "speaker": "npc",
+          "text": "還沒，想說等你。"
+        },
+        {
+          "speaker": "player",
+          "text": "我還要半小時。"
+        },
+        {
+          "speaker": "npc",
+          "text": "那我先買，回來差不多。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-04-1",
+      "contact_id": "relationship-0520_.pei",
+      "days_before": 2,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "我會不會太常找你？"
+        },
+        {
+          "speaker": "npc",
+          "text": "不會啊，我忙的時候本來就回比較慢。"
+        },
+        {
+          "speaker": "player",
+          "text": "那就好。"
+        },
+        {
+          "speaker": "npc",
+          "text": "你先去吃飯，不用一直看手機。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-04-2",
+      "contact_id": "relationship-0520_.pei",
+      "days_before": 1,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "今天提早忙完。"
+        },
+        {
+          "speaker": "npc",
+          "text": "那要不要過來？"
+        },
+        {
+          "speaker": "player",
+          "text": "你不是要休息。"
+        },
+        {
+          "speaker": "npc",
+          "text": "可以一起休息啊。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-05-1",
+      "contact_id": "relationship-12__aust__15",
+      "days_before": 2,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "今天被唸了一整天，有點煩。"
+        },
+        {
+          "speaker": "npc",
+          "text": "嗯，你先講，我有在聽。"
+        },
+        {
+          "speaker": "player",
+          "text": "你不用幫我想辦法啦。"
+        },
+        {
+          "speaker": "npc",
+          "text": "知道，今天先站你這邊。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-05-2",
+      "contact_id": "relationship-12__aust__15",
+      "days_before": 1,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "剛剛講一堆，會不會很吵。"
+        },
+        {
+          "speaker": "npc",
+          "text": "還好，我喜歡聽你講。"
+        },
+        {
+          "speaker": "player",
+          "text": "真的喔。"
+        },
+        {
+          "speaker": "npc",
+          "text": "真的，不然我早就去洗碗了。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-06-1",
+      "contact_id": "relationship-hozurea",
+      "days_before": 2,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "買了你上次說想吃的。"
+        },
+        {
+          "speaker": "npc",
+          "text": "你真的有記喔。"
+        },
+        {
+          "speaker": "player",
+          "text": "講了三次，想忘也難。"
+        },
+        {
+          "speaker": "npc",
+          "text": "好啦，等我下樓。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-06-2",
+      "contact_id": "relationship-hozurea",
+      "days_before": 1,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "我今天可以早點走。"
+        },
+        {
+          "speaker": "npc",
+          "text": "那一起吃飯？"
+        },
+        {
+          "speaker": "player",
+          "text": "你想吃什麼。"
+        },
+        {
+          "speaker": "npc",
+          "text": "你在就隨便吃都行。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-07-1",
+      "contact_id": "relationship-pangwhei",
+      "days_before": 2,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "回來了，先跟你報個平安。"
+        },
+        {
+          "speaker": "npc",
+          "text": "照片呢？"
+        },
+        {
+          "speaker": "player",
+          "text": "等我洗完澡整理一下。"
+        },
+        {
+          "speaker": "npc",
+          "text": "好，我等著看。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-07-2",
+      "contact_id": "relationship-pangwhei",
+      "days_before": 1,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "看到這個就想到你。"
+        },
+        {
+          "speaker": "npc",
+          "text": "為什麼，是那隻很兇的貓嗎。"
+        },
+        {
+          "speaker": "player",
+          "text": "不是，是旁邊那杯你愛喝的。"
+        },
+        {
+          "speaker": "npc",
+          "text": "嚇死，我剛想說你膽子很大。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-08-1",
+      "contact_id": "relationship-haha4dabao",
+      "days_before": 2,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "剛好經過你喜歡的那間店。"
+        },
+        {
+          "speaker": "npc",
+          "text": "不要跟我說只有經過。"
+        },
+        {
+          "speaker": "player",
+          "text": "有買啦。"
+        },
+        {
+          "speaker": "npc",
+          "text": "那你現在就不是路過，你是來找我。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-08-2",
+      "contact_id": "relationship-haha4dabao",
+      "days_before": 1,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "我繞了一點路買早餐。"
+        },
+        {
+          "speaker": "npc",
+          "text": "幹嘛繞，你不是快遲到。"
+        },
+        {
+          "speaker": "player",
+          "text": "你昨天說想吃那家的蛋餅。"
+        },
+        {
+          "speaker": "npc",
+          "text": "下次不要這麼趕，路上小心。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-09-1",
+      "contact_id": "relationship-yx.1153",
+      "days_before": 2,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "晚餐要吃那間義大利麵嗎？"
+        },
+        {
+          "speaker": "npc",
+          "text": "你不是昨天才吃麵。"
+        },
+        {
+          "speaker": "player",
+          "text": "但你還沒吃到。"
+        },
+        {
+          "speaker": "npc",
+          "text": "那走吧，我要點不一樣的。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-09-2",
+      "contact_id": "relationship-yx.1153",
+      "days_before": 1,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "剛剛看到兩人套餐。"
+        },
+        {
+          "speaker": "npc",
+          "text": "你又在找吃的。"
+        },
+        {
+          "speaker": "player",
+          "text": "這次先問你，不然又說我自己去。"
+        },
+        {
+          "speaker": "npc",
+          "text": "這次算你有記得。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-10-1",
+      "contact_id": "relationship-kellysu50340",
+      "days_before": 2,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "今天忙完了嗎？"
+        },
+        {
+          "speaker": "npc",
+          "text": "還在收尾。"
+        },
+        {
+          "speaker": "player",
+          "text": "我買了吃的，放著等你？"
+        },
+        {
+          "speaker": "npc",
+          "text": "不用等，我回去再吃。留一點就好。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-10-2",
+      "contact_id": "relationship-kellysu50340",
+      "days_before": 1,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "你今天只睡四個小時吧。"
+        },
+        {
+          "speaker": "npc",
+          "text": "你怎麼知道。"
+        },
+        {
+          "speaker": "player",
+          "text": "你早上回訊息的時間太早了。"
+        },
+        {
+          "speaker": "npc",
+          "text": "被發現。今晚會早點睡。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-11-1",
+      "contact_id": "relationship-neuropathy32",
+      "days_before": 2,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "你每次都嘴我，結果還是會來接我。"
+        },
+        {
+          "speaker": "npc",
+          "text": "不然讓你在外面吹風喔。"
+        },
+        {
+          "speaker": "player",
+          "text": "那我下樓了。"
+        },
+        {
+          "speaker": "npc",
+          "text": "快點，飲料冰塊要沒了。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-11-2",
+      "contact_id": "relationship-neuropathy32",
+      "days_before": 1,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "今天有想我嗎。"
+        },
+        {
+          "speaker": "npc",
+          "text": "剛剛沒有，現在被你問到有。"
+        },
+        {
+          "speaker": "player",
+          "text": "這樣也算。"
+        },
+        {
+          "speaker": "npc",
+          "text": "你很好打發欸。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-12-1",
+      "contact_id": "relationship-wtrolisu2140",
+      "days_before": 2,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "那天你說的那句，我有記住。"
+        },
+        {
+          "speaker": "npc",
+          "text": "哪句？我亂講很多欸。"
+        },
+        {
+          "speaker": "player",
+          "text": "說下次不用一個人過。"
+        },
+        {
+          "speaker": "npc",
+          "text": "有記得就好，時間先留著。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-12-2",
+      "contact_id": "relationship-wtrolisu2140",
+      "days_before": 1,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "今天沒有特別的事，只是想找你。"
+        },
+        {
+          "speaker": "npc",
+          "text": "這樣也可以啊。"
+        },
+        {
+          "speaker": "player",
+          "text": "你在忙嗎。"
+        },
+        {
+          "speaker": "npc",
+          "text": "沒有，等一下本來要看劇。你先講。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-13-1",
+      "contact_id": "relationship-amanda131413149",
+      "days_before": 2,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "搭纜車你會怕嗎？"
+        },
+        {
+          "speaker": "npc",
+          "text": "一點點，不過可以試。"
+        },
+        {
+          "speaker": "player",
+          "text": "我坐你旁邊，怕就抓我。"
+        },
+        {
+          "speaker": "npc",
+          "text": "那你手不要亂動。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-13-2",
+      "contact_id": "relationship-amanda131413149",
+      "days_before": 1,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "我又看到一個想跟你去的地方。"
+        },
+        {
+          "speaker": "npc",
+          "text": "你的清單是不是越來越長。"
+        },
+        {
+          "speaker": "player",
+          "text": "因為哪裡都想跟你去啊。"
+        },
+        {
+          "speaker": "npc",
+          "text": "先把第一個去完啦。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-14-1",
+      "contact_id": "relationship-winner700118",
+      "days_before": 2,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "我剛剛是不是講太快，你都沒接話。"
+        },
+        {
+          "speaker": "npc",
+          "text": "沒有，在笑。"
+        },
+        {
+          "speaker": "player",
+          "text": "笑什麼。"
+        },
+        {
+          "speaker": "npc",
+          "text": "你講到喜歡的東西就停不下來。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-14-2",
+      "contact_id": "relationship-winner700118",
+      "days_before": 1,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "今天謝謝你等我。"
+        },
+        {
+          "speaker": "npc",
+          "text": "又沒等多久。"
+        },
+        {
+          "speaker": "player",
+          "text": "你那杯飲料都喝完了。"
+        },
+        {
+          "speaker": "npc",
+          "text": "那下次換你請我一杯。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-15-1",
+      "contact_id": "relationship-moonphantom",
+      "days_before": 2,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "你剛剛是不是笑了。"
+        },
+        {
+          "speaker": "npc",
+          "text": "沒有。"
+        },
+        {
+          "speaker": "player",
+          "text": "嘴角明明有上去。"
+        },
+        {
+          "speaker": "npc",
+          "text": "你專心看路啦。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-15-2",
+      "contact_id": "relationship-moonphantom",
+      "days_before": 1,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "幫你買了熱的，今天不要再喝冰的。"
+        },
+        {
+          "speaker": "npc",
+          "text": "你很煩欸。"
+        },
+        {
+          "speaker": "player",
+          "text": "不喝我喝喔。"
+        },
+        {
+          "speaker": "npc",
+          "text": "欸，放那裡，我等一下喝。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-16-1",
+      "contact_id": "relationship-mei_ilha",
+      "days_before": 2,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "那天你說不用準備，但我還是有買。"
+        },
+        {
+          "speaker": "npc",
+          "text": "其實你有來就好了。"
+        },
+        {
+          "speaker": "player",
+          "text": "現在不能退了，你先收。"
+        },
+        {
+          "speaker": "npc",
+          "text": "好啦，謝謝。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-16-2",
+      "contact_id": "relationship-mei_ilha",
+      "days_before": 1,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "今天有比較開心嗎？"
+        },
+        {
+          "speaker": "npc",
+          "text": "有一點。"
+        },
+        {
+          "speaker": "player",
+          "text": "那一點是因為我嗎。"
+        },
+        {
+          "speaker": "npc",
+          "text": "還有那碗麵。不要全拿走。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-17-1",
+      "contact_id": "relationship-secondfloorcafe",
+      "days_before": 2,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "我剛剛夢到你。"
+        },
+        {
+          "speaker": "npc",
+          "text": "這次有沒有做壞事。"
+        },
+        {
+          "speaker": "player",
+          "text": "沒有，一起排隊買吃的。"
+        },
+        {
+          "speaker": "npc",
+          "text": "那還可以。"
+        }
+      ]
+    },
+    {
+      "id": "HISTORY-17-2",
+      "contact_id": "relationship-secondfloorcafe",
+      "days_before": 1,
+      "lines": [
+        {
+          "speaker": "player",
+          "text": "早餐幫你多加了起司。"
+        },
+        {
+          "speaker": "npc",
+          "text": "你竟然有記得。"
+        },
+        {
+          "speaker": "player",
+          "text": "記性沒那麼差好嗎。"
+        },
+        {
+          "speaker": "npc",
+          "text": "那明天也記得。"
+        }
+      ]
+    }
+  ]
+}

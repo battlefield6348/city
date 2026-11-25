@@ -1,0 +1,1921 @@
+{
+  "version": "3.0",
+  "locale": "zh-TW",
+  "count": 40,
+  "rules": {
+    "game_time_only": true,
+    "no_generated_replies": false,
+    "do_not_impersonate_public_figures": true,
+    "production_requires_rights_review": true,
+    "poll_options_are_design_examples": true,
+    "fictional_seed_comments_allowed": true,
+    "never_label_simulation_as_real_submission": true
+  },
+  "posts": [
+    {
+      "id": "TREND-001",
+      "title": "AI 工具熱潮",
+      "category": "科技",
+      "reference_year": 2025,
+      "image": "images/01_ai_chat.webp",
+      "source_url": "https://blog.google/intl/zh-tw/products/explore-get-answers/2025-year-in-search/",
+      "source_type": "public_trend_reference",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        310,
+        205
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "original_post_text": null,
+      "caption_status": "user_approved_example",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "現在遇到問題第一個想到的不是同事，是 ChatGPT。",
+      "text_origin": "approved_example_not_verified_original",
+      "source_verification": "legacy_reference_not_rechecked",
+      "post_type": "image_post",
+      "tags": [
+        "科技",
+        "AI 工具熱潮"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "現在遇到問題第一個想到的不是同事，是 ChatGPT。",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      }
+    },
+    {
+      "id": "TREND-002",
+      "title": "綠色乖乖／工程師文化",
+      "category": "職場",
+      "reference_year": 2026,
+      "image": "images/02_green_snack.webp",
+      "source_url": "https://dailyview.tw/popular/life",
+      "source_type": "public_trend_reference",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        309,
+        205
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "original_post_text": null,
+      "caption_status": "user_approved_example",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "有些事情科學無法解釋，但乖乖可以。",
+      "text_origin": "approved_example_not_verified_original",
+      "source_verification": "legacy_reference_not_rechecked",
+      "post_type": "image_post",
+      "tags": [
+        "職場",
+        "綠色乖乖／工程師文化"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "有些事情科學無法解釋，但乖乖可以。",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      }
+    },
+    {
+      "id": "TREND-003",
+      "title": "演唱會搶票",
+      "category": "娛樂",
+      "reference_year": 2024,
+      "image": "images/03_ticket.webp",
+      "source_url": "https://blog.google/intl/zh-tw/products/explore-get-answers/2024-year-in-search-tw/",
+      "source_type": "public_trend_reference",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        309,
+        205
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "original_post_text": null,
+      "caption_status": "user_approved_example",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "搶票的時候才知道自己的網路有多慢。",
+      "text_origin": "approved_example_not_verified_original",
+      "source_verification": "legacy_reference_not_rechecked",
+      "post_type": "image_post",
+      "tags": [
+        "娛樂",
+        "演唱會搶票"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "搶票的時候才知道自己的網路有多慢。",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      }
+    },
+    {
+      "id": "TREND-004",
+      "title": "演唱會現場",
+      "category": "娛樂",
+      "reference_year": 2024,
+      "image": "images/04_concert.webp",
+      "source_url": "https://blog.google/intl/zh-tw/products/explore-get-answers/2024-year-in-search-tw/",
+      "source_type": "public_trend_reference",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        310,
+        205
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "original_post_text": null,
+      "caption_status": "user_approved_example",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "平常運費60元嫌貴，演唱會門票6000元直接刷。",
+      "text_origin": "approved_example_not_verified_original",
+      "source_verification": "legacy_reference_not_rechecked",
+      "post_type": "image_post",
+      "tags": [
+        "娛樂",
+        "演唱會現場"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "平常運費60元嫌貴，演唱會門票6000元直接刷。",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      }
+    },
+    {
+      "id": "TREND-005",
+      "title": "科目三",
+      "category": "跟風挑戰",
+      "reference_year": 2023,
+      "image": "images/05_dance.webp",
+      "source_url": "https://dailyview.tw/daily/3934",
+      "source_type": "public_trend_reference",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        310,
+        205
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "original_post_text": null,
+      "caption_status": "user_approved_example",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "到底是誰先開始跳這個的。",
+      "text_origin": "approved_example_not_verified_original",
+      "source_verification": "legacy_reference_not_rechecked",
+      "post_type": "meme",
+      "tags": [
+        "跟風挑戰",
+        "科目三"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "到底是誰先開始跳這個的。",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      }
+    },
+    {
+      "id": "TREND-006",
+      "title": "Slickback 滑步",
+      "category": "跟風挑戰",
+      "reference_year": 2023,
+      "image": "images/06_slickback.webp",
+      "source_url": "https://dailyview.tw/daily/3934",
+      "source_type": "public_trend_reference",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        309,
+        205
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "original_post_text": null,
+      "caption_status": "user_approved_example",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "別人是滑步，我是差點滑倒。",
+      "text_origin": "approved_example_not_verified_original",
+      "source_verification": "legacy_reference_not_rechecked",
+      "post_type": "meme",
+      "tags": [
+        "跟風挑戰",
+        "Slickback 滑步"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "別人是滑步，我是差點滑倒。",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      }
+    },
+    {
+      "id": "TREND-007",
+      "title": "山道猴話題（安全騎乘意象）",
+      "category": "迷因",
+      "reference_year": 2023,
+      "image": "images/07_scooter.webp",
+      "source_url": "https://dailyview.tw/daily/3934",
+      "source_type": "public_trend_reference",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        309,
+        205
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "original_post_text": null,
+      "caption_status": "user_approved_example",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "有沒有人也是騎車沒有目的地，單純想出去晃晃？",
+      "text_origin": "approved_example_not_verified_original",
+      "source_verification": "legacy_reference_not_rechecked",
+      "post_type": "image_post",
+      "tags": [
+        "迷因",
+        "山道猴話題（安全騎乘意象）"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "有沒有人也是騎車沒有目的地，單純想出去晃晃？",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      }
+    },
+    {
+      "id": "TREND-008",
+      "title": "建議手臂加強",
+      "category": "迷因",
+      "reference_year": 2025,
+      "image": "images/08_gym.webp",
+      "source_url": "https://dailyview.tw/daily/5202",
+      "source_type": "public_trend_reference",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        310,
+        205
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "original_post_text": null,
+      "caption_status": "user_approved_example",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "建議手臂加強。",
+      "text_origin": "approved_example_not_verified_original",
+      "source_verification": "legacy_reference_not_rechecked",
+      "post_type": "meme",
+      "tags": [
+        "迷因",
+        "建議手臂加強"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "建議手臂加強。",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      }
+    },
+    {
+      "id": "TREND-009",
+      "title": "真冰涼",
+      "category": "美食迷因",
+      "reference_year": 2025,
+      "image": "images/09_iced.webp",
+      "source_url": "https://dailyview.tw/daily/5202",
+      "source_type": "public_trend_reference",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        310,
+        205
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "original_post_text": null,
+      "caption_status": "user_approved_example",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "每天叫自己不要再花錢買咖啡，然後每天買。",
+      "text_origin": "approved_example_not_verified_original",
+      "source_verification": "legacy_reference_not_rechecked",
+      "post_type": "image_post",
+      "tags": [
+        "美食迷因",
+        "真冰涼"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "每天叫自己不要再花錢買咖啡，然後每天買。",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      }
+    },
+    {
+      "id": "TREND-010",
+      "title": "薄荷巧克力",
+      "category": "美食迷因",
+      "reference_year": 2025,
+      "image": "images/10_mint.webp",
+      "source_url": "https://dailyview.tw/daily/5202",
+      "source_type": "public_trend_reference",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        309,
+        205
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "original_post_text": null,
+      "caption_status": "user_approved_example",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "薄荷巧克力到底是冰淇淋還是牙膏？",
+      "text_origin": "approved_example_not_verified_original",
+      "source_verification": "legacy_reference_not_rechecked",
+      "post_type": "poll",
+      "tags": [
+        "美食迷因",
+        "薄荷巧克力"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "薄荷巧克力到底是冰淇淋還是牙膏？",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": [
+        "冰淇淋",
+        "牙膏"
+      ],
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      }
+    },
+    {
+      "id": "TREND-011",
+      "title": "手搖飲神秘點法",
+      "category": "美食",
+      "reference_year": 2026,
+      "image": "images/11_bubble_tea.webp",
+      "source_url": "https://dailyview.tw/popular/life",
+      "source_type": "public_trend_reference",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        309,
+        205
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "original_post_text": null,
+      "caption_status": "user_approved_example",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "手搖飲是台灣人的精神支柱。",
+      "text_origin": "approved_example_not_verified_original",
+      "source_verification": "legacy_reference_not_rechecked",
+      "post_type": "image_post",
+      "tags": [
+        "美食",
+        "手搖飲神秘點法"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "手搖飲是台灣人的精神支柱。",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      }
+    },
+    {
+      "id": "TREND-012",
+      "title": "義大利麵／美食討論",
+      "category": "美食",
+      "reference_year": 2025,
+      "image": "images/12_pasta.webp",
+      "source_url": null,
+      "source_type": "generic_supporting_image",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        310,
+        205
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "original_post_text": null,
+      "caption_status": "user_approved_example",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "義大利麵到底可不可以用筷子吃？",
+      "text_origin": "approved_example_not_verified_original",
+      "source_verification": "legacy_reference_not_rechecked",
+      "post_type": "poll",
+      "tags": [
+        "美食",
+        "義大利麵／美食討論"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "義大利麵到底可不可以用筷子吃？",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": [
+        "可以",
+        "不可以"
+      ],
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      }
+    },
+    {
+      "id": "TREND-013",
+      "title": "日本旅遊",
+      "category": "旅遊",
+      "reference_year": 2024,
+      "image": "images/13_japan.webp",
+      "source_url": "https://blog.google/intl/zh-tw/products/explore-get-answers/2024-year-in-search-tw/",
+      "source_type": "public_trend_reference",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        310,
+        205
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "original_post_text": null,
+      "caption_status": "user_approved_example",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "去日本前：我要省錢。到日本後：才幾百塊台幣。",
+      "text_origin": "approved_example_not_verified_original",
+      "source_verification": "legacy_reference_not_rechecked",
+      "post_type": "image_post",
+      "tags": [
+        "旅遊",
+        "日本旅遊"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "去日本前：我要省錢。到日本後：才幾百塊台幣。",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      }
+    },
+    {
+      "id": "TREND-014",
+      "title": "出國與上班的反差",
+      "category": "旅遊",
+      "reference_year": null,
+      "image": "images/14_travel_vs_work.webp",
+      "source_url": null,
+      "source_type": "user_approved_example",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        1536,
+        1024
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "original_post_text": null,
+      "caption_status": "user_approved_example",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "出國可以早上四點起床，上班八點起床像要我的命。",
+      "text_origin": "assistant_written_user_approved",
+      "source_verification": "not_verified_as_public_post",
+      "post_type": "image_post",
+      "tags": [
+        "旅遊",
+        "職場",
+        "生活共感"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "出國可以早上四點起床，上班八點起床像要我的命。",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      }
+    },
+    {
+      "id": "TREND-015",
+      "title": "海外旅行",
+      "category": "旅遊",
+      "reference_year": 2024,
+      "image": "images/15_airport.webp",
+      "source_url": "https://blog.google/intl/zh-tw/products/explore-get-answers/2024-year-in-search-tw/",
+      "source_type": "public_trend_reference",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        309,
+        205
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "original_post_text": null,
+      "caption_status": "user_approved_example",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "人還在台灣，下一趟機票已經在看了。",
+      "text_origin": "approved_example_not_verified_original",
+      "source_verification": "legacy_reference_not_rechecked",
+      "post_type": "image_post",
+      "tags": [
+        "旅遊",
+        "海外旅行"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "人還在台灣，下一趟機票已經在看了。",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      }
+    },
+    {
+      "id": "TREND-016",
+      "title": "來都來了／排隊",
+      "category": "迷因",
+      "reference_year": 2025,
+      "image": "images/16_queue.webp",
+      "source_url": "https://dailyview.tw/daily/5202",
+      "source_type": "public_trend_reference",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        310,
+        205
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "original_post_text": null,
+      "caption_status": "user_approved_example",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "台灣人看到排隊就會想知道前面在賣什麼。",
+      "text_origin": "approved_example_not_verified_original",
+      "source_verification": "legacy_reference_not_rechecked",
+      "post_type": "image_post",
+      "tags": [
+        "迷因",
+        "來都來了／排隊"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "台灣人看到排隊就會想知道前面在賣什麼。",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      }
+    },
+    {
+      "id": "TREND-017",
+      "title": "公仔收藏",
+      "category": "收藏",
+      "reference_year": null,
+      "image": "images/17_toys.webp",
+      "source_url": null,
+      "source_type": "generic_supporting_image",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        310,
+        205
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "original_post_text": null,
+      "caption_status": "user_approved_example",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "小時候沒有錢買玩具，長大有錢了才發現根本停不下來。",
+      "text_origin": "approved_example_not_verified_original",
+      "source_verification": "legacy_reference_not_rechecked",
+      "post_type": "image_post",
+      "tags": [
+        "收藏",
+        "公仔收藏"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "小時候沒有錢買玩具，長大有錢了才發現根本停不下來。",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      }
+    },
+    {
+      "id": "TREND-018",
+      "title": "盲盒開箱",
+      "category": "收藏",
+      "reference_year": null,
+      "image": "images/18_blindbox.webp",
+      "source_url": null,
+      "source_type": "generic_supporting_image",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        309,
+        205
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "original_post_text": null,
+      "caption_status": "user_approved_example",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "買盲盒最可怕的不是沒抽到想要的，是抽到之後還想買。",
+      "text_origin": "approved_example_not_verified_original",
+      "source_verification": "legacy_reference_not_rechecked",
+      "post_type": "image_post",
+      "tags": [
+        "收藏",
+        "盲盒開箱"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "買盲盒最可怕的不是沒抽到想要的，是抽到之後還想買。",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      }
+    },
+    {
+      "id": "TREND-019",
+      "title": "原創植物吉祥物／收藏",
+      "category": "收藏",
+      "reference_year": null,
+      "image": "images/19_plant_mascot.webp",
+      "source_url": null,
+      "source_type": "generic_supporting_image",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        309,
+        205
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "original_post_text": null,
+      "caption_status": "user_approved_example",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "不知道有什麼用，但它很可愛。",
+      "text_origin": "approved_example_not_verified_original",
+      "source_verification": "legacy_reference_not_rechecked",
+      "post_type": "meme",
+      "tags": [
+        "收藏",
+        "原創植物吉祥物／收藏"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "不知道有什麼用，但它很可愛。",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      }
+    },
+    {
+      "id": "TREND-020",
+      "title": "吃湯包報備",
+      "category": "社群",
+      "reference_year": 2026,
+      "image": "images/20_dumplings.webp",
+      "source_url": "https://dailyview.tw/popular/life",
+      "source_type": "public_trend_reference",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        310,
+        205
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "original_post_text": null,
+      "caption_status": "user_approved_example",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "因為沒有另一半，所以來跟大家報備一下，我要吃湯包了。",
+      "text_origin": "approved_example_not_verified_original",
+      "source_verification": "legacy_reference_not_rechecked",
+      "post_type": "image_post",
+      "tags": [
+        "社群",
+        "吃湯包報備"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "因為沒有另一半，所以來跟大家報備一下，我要吃湯包了。",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      }
+    },
+    {
+      "id": "TREND-021",
+      "title": "颱風／停班停課討論",
+      "category": "生活",
+      "reference_year": 2024,
+      "image": "images/21_rain.webp",
+      "source_url": "https://blog.google/intl/zh-tw/products/explore-get-answers/2024-year-in-search-tw/",
+      "source_type": "public_trend_reference",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        310,
+        205
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "original_post_text": null,
+      "caption_status": "user_approved_example",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "上班的時候下雨，下班的時候還在下雨。",
+      "text_origin": "approved_example_not_verified_original",
+      "source_verification": "legacy_reference_not_rechecked",
+      "post_type": "image_post",
+      "tags": [
+        "生活",
+        "颱風／停班停課討論"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "上班的時候下雨，下班的時候還在下雨。",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      }
+    },
+    {
+      "id": "TREND-022",
+      "title": "超商宵夜",
+      "category": "生活",
+      "reference_year": null,
+      "image": "images/22_store.webp",
+      "source_url": null,
+      "source_type": "generic_supporting_image",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        309,
+        205
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "original_post_text": null,
+      "caption_status": "user_approved_example",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "台灣人不知道要吃什麼的時候，最後都會走進便利商店。",
+      "text_origin": "approved_example_not_verified_original",
+      "source_verification": "legacy_reference_not_rechecked",
+      "post_type": "image_post",
+      "tags": [
+        "生活",
+        "超商宵夜"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "台灣人不知道要吃什麼的時候，最後都會走進便利商店。",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      }
+    },
+    {
+      "id": "TREND-023",
+      "title": "深夜牛肉麵",
+      "category": "美食",
+      "reference_year": 2026,
+      "image": "images/23_noodles.webp",
+      "source_url": "https://dailyview.tw/popular/topic/meme",
+      "source_type": "public_trend_reference",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        309,
+        205
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "original_post_text": null,
+      "caption_status": "user_approved_example",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "每次都說下次要點別的，結果還是點一樣的。",
+      "text_origin": "approved_example_not_verified_original",
+      "source_verification": "legacy_reference_not_rechecked",
+      "post_type": "image_post",
+      "tags": [
+        "美食",
+        "深夜牛肉麵"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "每次都說下次要點別的，結果還是點一樣的。",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      }
+    },
+    {
+      "id": "TREND-024",
+      "title": "社群跟風與互動",
+      "category": "社群",
+      "reference_year": null,
+      "image": "images/24_social.webp",
+      "source_url": null,
+      "source_type": "generic_supporting_image",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        310,
+        205
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "original_post_text": null,
+      "caption_status": "user_approved_example",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "有時候發文不是想表達什麼，只是想知道有沒有人跟我一樣。",
+      "text_origin": "approved_example_not_verified_original",
+      "source_verification": "legacy_reference_not_rechecked",
+      "post_type": "meme",
+      "tags": [
+        "社群",
+        "社群跟風與互動"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "有時候發文不是想表達什麼，只是想知道有沒有人跟我一樣。",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      }
+    },
+    {
+      "id": "TREND-025",
+      "title": "黃仁勳",
+      "category": "人物迷因",
+      "reference_year": 2026,
+      "image": "images/25_huang.webp",
+      "game_text": "賣掉正2，當天救回老黃",
+      "original_post_text": null,
+      "caption_status": "candidate",
+      "text_origin": "previously_reported_social_quote_unverified_here",
+      "source_url": null,
+      "source_verification": "not_rechecked",
+      "image_origin": "AI-generated fictional caricature",
+      "original_crop_size": [
+        625,
+        416
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "image_variant": "legacy_selected_v1_pending_recomposition",
+      "post_type": "trend",
+      "tags": [
+        "人物迷因",
+        "黃仁勳"
+      ],
+      "is_trending": true,
+      "enabled_in_preview": true,
+      "caption": "賣掉正2，當天救回老黃",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      },
+      "image_review_note": "沿用先前已選定第一版；後續討論的新版構圖尚無對應成品，未假裝已重製。"
+    },
+    {
+      "id": "TREND-026",
+      "title": "張忠謀",
+      "category": "人物迷因",
+      "reference_year": 2026,
+      "image": "images/26_chang.webp",
+      "game_text": "護國神山",
+      "original_post_text": null,
+      "caption_status": "provisional",
+      "text_origin": "common_meme",
+      "source_url": null,
+      "source_verification": "not_rechecked",
+      "image_origin": "AI-generated fictional caricature",
+      "original_crop_size": [
+        625,
+        416
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "image_variant": "legacy_selected_v1_pending_recomposition",
+      "post_type": "meme",
+      "tags": [
+        "人物迷因",
+        "張忠謀"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "護國神山",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      },
+      "image_review_note": "沿用先前已選定第一版；後續討論的新版構圖尚無對應成品，未假裝已重製。"
+    },
+    {
+      "id": "TREND-027",
+      "title": "川普",
+      "category": "人物迷因",
+      "reference_year": 2026,
+      "image": "images/27_trump.webp",
+      "game_text": "川投顧又來了，不膩喔",
+      "original_post_text": null,
+      "caption_status": "candidate",
+      "text_origin": "previously_reported_social_quote_unverified_here",
+      "source_url": "https://www.ptt.cc/bbs/Stock/M.1795498973.A.F31.html",
+      "source_verification": "not_rechecked",
+      "image_origin": "AI-generated fictional caricature",
+      "original_crop_size": [
+        625,
+        416
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "image_variant": "legacy_selected_v1_pending_recomposition",
+      "post_type": "trend",
+      "tags": [
+        "人物迷因",
+        "川普"
+      ],
+      "is_trending": true,
+      "enabled_in_preview": true,
+      "caption": "川投顧又來了，不膩喔",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      },
+      "image_review_note": "沿用先前已選定第一版；後續討論的新版構圖尚無對應成品，未假裝已重製。"
+    },
+    {
+      "id": "TREND-028",
+      "title": "郭哲榮（哲哲）",
+      "category": "人物迷因",
+      "reference_year": 2026,
+      "image": "images/28_guo.webp",
+      "game_text": "沒錢了我還是充滿自信",
+      "original_post_text": null,
+      "caption_status": "user_approved_meme_candidate",
+      "text_origin": "previously_collected_meme_unverified_original",
+      "source_url": null,
+      "source_verification": "original_not_rechecked",
+      "image_origin": "AI-generated fictional caricature",
+      "original_crop_size": [
+        625,
+        416
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "image_variant": "legacy_selected_v1_pending_recomposition",
+      "post_type": "trend",
+      "tags": [
+        "人物迷因",
+        "郭哲榮（哲哲）"
+      ],
+      "is_trending": true,
+      "enabled_in_preview": true,
+      "caption": "沒錢了我還是充滿自信",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      },
+      "image_review_note": "沿用先前已選定第一版；後續討論的新版構圖尚無對應成品，未假裝已重製。 現有圖片仍有雞排與珍奶，與新版構圖不完全一致。"
+    },
+    {
+      "id": "TREND-029",
+      "title": "巴逆逆",
+      "category": "人物迷因",
+      "reference_year": 2026,
+      "image": "images/29_banini.webp",
+      "game_text": "護國神8zz",
+      "original_post_text": null,
+      "caption_status": "candidate",
+      "text_origin": "previously_reported_social_quote_unverified_here",
+      "source_url": null,
+      "source_verification": "not_rechecked",
+      "image_origin": "AI-generated fictional caricature",
+      "original_crop_size": [
+        625,
+        416
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "image_variant": "legacy_selected_v1_pending_recomposition",
+      "post_type": "trend",
+      "tags": [
+        "人物迷因",
+        "巴逆逆"
+      ],
+      "is_trending": true,
+      "enabled_in_preview": true,
+      "caption": "護國神8zz",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      },
+      "image_review_note": "沿用先前已選定第一版；後續討論的新版構圖尚無對應成品，未假裝已重製。 尚非已確認的 2D 反指標漫畫。"
+    },
+    {
+      "id": "TREND-030",
+      "title": "統神",
+      "category": "人物迷因",
+      "reference_year": 2026,
+      "image": "images/30_hotpot.webp",
+      "game_text": "豆腐鴨血冰水",
+      "original_post_text": null,
+      "caption_status": "candidate",
+      "text_origin": "common_meme",
+      "source_url": null,
+      "source_verification": "not_rechecked",
+      "image_origin": "AI-generated fictional caricature",
+      "original_crop_size": [
+        625,
+        416
+      ],
+      "display_size": [
+        600,
+        400
+      ],
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "image_variant": "legacy_selected_v1_pending_recomposition",
+      "post_type": "meme",
+      "tags": [
+        "人物迷因",
+        "統神"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "豆腐鴨血冰水",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      },
+      "image_review_note": "沿用先前已選定第一版；後續討論的新版構圖尚無對應成品，未假裝已重製。"
+    },
+    {
+      "id": "TREND-031",
+      "title": "豬哥亮參選市長",
+      "category": "人物迷因",
+      "reference_year": 2024,
+      "image": "images/31_mayor.webp",
+      "game_text": "【IINI City 虛構選舉彩蛋】\n台灣要發達，必選謝新達",
+      "original_post_text": null,
+      "caption_status": "candidate",
+      "text_origin": "documented_election_meme",
+      "source_url": "https://dailyview.tw/popular/detail/25038",
+      "source_verification": "media_reference_verified_original_not_verified",
+      "image_origin": "AI-generated realistic fictional billboard",
+      "original_crop_size": [
+        1536,
+        1024
+      ],
+      "display_size": [
+        1200,
+        800
+      ],
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "image_variant": "approved_realistic_billboard",
+      "post_type": "meme",
+      "tags": [
+        "人物迷因",
+        "豬哥亮",
+        "虛構市長選舉"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "fictional_context": "遊戲內虛構選舉迷因，非真實參選或政治宣傳；不可脫離虛構標示展示。",
+      "caption": "【IINI City 虛構選舉彩蛋】\n台灣要發達，必選謝新達",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      }
+    },
+    {
+      "id": "TREND-032",
+      "title": "爬坡快走",
+      "category": "運動",
+      "reference_year": 2026,
+      "image": "images/32_incline_walk.webp",
+      "source_url": null,
+      "source_type": "design_example",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        1448,
+        1086
+      ],
+      "display_size": [
+        1200,
+        900
+      ],
+      "original_post_text": null,
+      "caption_status": "approved_direction_draft",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "第一次試爬坡快走\n本來想說走路而已應該還好\n結果下來的時候只想找地方坐著😅",
+      "text_origin": "fictional_simulation_not_real_submission",
+      "source_verification": "not_verified_as_real_post",
+      "post_type": "image_post",
+      "tags": [
+        "運動",
+        "爬坡快走"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "第一次試爬坡快走\n本來想說走路而已應該還好\n結果下來的時候只想找地方坐著😅",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      },
+      "image_variant": "selected_single_image",
+      "seed_comments": [
+        {
+          "text": "看起來真的跟走路是兩回事",
+          "author_type": "fictional_city_resident",
+          "text_origin": "fictional_simulation"
+        },
+        {
+          "text": "我第一次也是一直看時間",
+          "author_type": "fictional_city_resident",
+          "text_origin": "fictional_simulation"
+        },
+        {
+          "text": "慢慢來比較能持續",
+          "author_type": "fictional_city_resident",
+          "text_origin": "fictional_simulation"
+        }
+      ],
+      "image_review_note": "跑步機畫面顯示的時間、即時速度與累計距離未能核對，僅供預覽；正式使用前修正或替換。"
+    },
+    {
+      "id": "TREND-033",
+      "title": "高蛋白飲食",
+      "category": "飲食",
+      "reference_year": 2026,
+      "image": "images/33_high_protein.webp",
+      "source_url": null,
+      "source_type": "design_example",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        1448,
+        1086
+      ],
+      "display_size": [
+        1200,
+        900
+      ],
+      "original_post_text": null,
+      "caption_status": "user_approved_example",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "自從開始減脂之後\n\n逛超商都在看蛋白質\n買飲料都在看糖\n吃飯前還要先拍照記錄\n\n以前覺得雞胸肉好貴\n現在覺得蛋白質有20克才賣59元好便宜\n\n到底是什麼時候變成這樣的🙂",
+      "text_origin": "fictional_simulation_not_real_submission",
+      "source_verification": "not_verified_as_real_post",
+      "post_type": "image_post",
+      "tags": [
+        "飲食",
+        "高蛋白飲食"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "自從開始減脂之後\n\n逛超商都在看蛋白質\n買飲料都在看糖\n吃飯前還要先拍照記錄\n\n以前覺得雞胸肉好貴\n現在覺得蛋白質有20克才賣59元好便宜\n\n到底是什麼時候變成這樣的🙂",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      },
+      "image_variant": "selected_single_image",
+      "seed_comments": [
+        {
+          "text": "以前買東西看單價 現在看每克蛋白質多少錢",
+          "author_type": "fictional_city_resident",
+          "text_origin": "fictional_simulation"
+        },
+        {
+          "text": "現在看到茶葉蛋特價會興奮",
+          "author_type": "fictional_city_resident",
+          "text_origin": "fictional_simulation"
+        },
+        {
+          "text": "我連健身房都還沒去 乳清已經買三包了",
+          "author_type": "fictional_city_resident",
+          "text_origin": "fictional_simulation"
+        }
+      ],
+      "image_review_note": "營養標示為虛構圖片內容，不作真實營養建議。"
+    },
+    {
+      "id": "TREND-034",
+      "title": "外食健康餐",
+      "category": "飲食",
+      "reference_year": 2026,
+      "image": "images/34_healthy_lunch.webp",
+      "source_url": null,
+      "source_type": "design_example",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        1448,
+        1086
+      ],
+      "display_size": [
+        1200,
+        900
+      ],
+      "original_post_text": null,
+      "caption_status": "approved_direction_draft",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "今天中午又是健康餐\n其實現在的健康便當菜色蠻多的\n但隔壁同事的雞排真的好香",
+      "text_origin": "fictional_simulation_not_real_submission",
+      "source_verification": "not_verified_as_real_post",
+      "post_type": "image_post",
+      "tags": [
+        "飲食",
+        "外食健康餐"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "今天中午又是健康餐\n其實現在的健康便當菜色蠻多的\n但隔壁同事的雞排真的好香",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      },
+      "image_variant": "selected_single_image",
+      "seed_comments": [
+        {
+          "text": "每天中午最難的選擇",
+          "author_type": "fictional_city_resident",
+          "text_origin": "fictional_simulation"
+        },
+        {
+          "text": "我比較在意菜好不好吃",
+          "author_type": "fictional_city_resident",
+          "text_origin": "fictional_simulation"
+        },
+        {
+          "text": "有飯有菜有肉就很滿足了",
+          "author_type": "fictional_city_resident",
+          "text_origin": "fictional_simulation"
+        }
+      ]
+    },
+    {
+      "id": "TREND-035",
+      "title": "每日步數",
+      "category": "運動",
+      "reference_year": 2026,
+      "image": "images/35_steps.webp",
+      "source_url": null,
+      "source_type": "design_example",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        1448,
+        1086
+      ],
+      "display_size": [
+        1200,
+        900
+      ],
+      "original_post_text": null,
+      "caption_status": "approved_direction_draft",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "為了湊滿一萬步\n晚上在客廳繞圈圈\n終於達標了😂",
+      "text_origin": "fictional_simulation_not_real_submission",
+      "source_verification": "not_verified_as_real_post",
+      "post_type": "image_post",
+      "tags": [
+        "運動",
+        "每日步數"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "為了湊滿一萬步\n晚上在客廳繞圈圈\n終於達標了😂",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      },
+      "image_variant": "selected_single_image",
+      "seed_comments": [
+        {
+          "text": "我也會在家走來走去",
+          "author_type": "fictional_city_resident",
+          "text_origin": "fictional_simulation"
+        },
+        {
+          "text": "差幾步的時候最想繼續走",
+          "author_type": "fictional_city_resident",
+          "text_origin": "fictional_simulation"
+        },
+        {
+          "text": "手錶比我還關心我",
+          "author_type": "fictional_city_resident",
+          "text_origin": "fictional_simulation"
+        }
+      ],
+      "image_review_note": "手錶數值為模擬紀錄，不作運動建議。"
+    },
+    {
+      "id": "TREND-036",
+      "title": "皮拉提斯",
+      "category": "運動",
+      "reference_year": 2026,
+      "image": "images/36_pilates.webp",
+      "source_url": null,
+      "source_type": "design_example",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        1448,
+        1086
+      ],
+      "display_size": [
+        1200,
+        900
+      ],
+      "original_post_text": null,
+      "caption_status": "approved_direction_draft",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "第一次去上器械皮拉提斯\n看別人做的時候覺得好優雅\n輪到自己才知道原來可以抖成這樣",
+      "text_origin": "fictional_simulation_not_real_submission",
+      "source_verification": "not_verified_as_real_post",
+      "post_type": "image_post",
+      "tags": [
+        "運動",
+        "皮拉提斯"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "第一次去上器械皮拉提斯\n看別人做的時候覺得好優雅\n輪到自己才知道原來可以抖成這樣",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      },
+      "image_variant": "selected_single_image",
+      "seed_comments": [
+        {
+          "text": "看起來很安靜但真的很累",
+          "author_type": "fictional_city_resident",
+          "text_origin": "fictional_simulation"
+        },
+        {
+          "text": "隔天才知道練到哪裡",
+          "author_type": "fictional_city_resident",
+          "text_origin": "fictional_simulation"
+        },
+        {
+          "text": "每次上完都想好好休息",
+          "author_type": "fictional_city_resident",
+          "text_origin": "fictional_simulation"
+        }
+      ]
+    },
+    {
+      "id": "TREND-037",
+      "title": "自製減脂餐",
+      "category": "飲食",
+      "reference_year": 2026,
+      "image": "images/37_home_meal.webp",
+      "source_url": null,
+      "source_type": "design_example",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        1448,
+        1086
+      ],
+      "display_size": [
+        1200,
+        900
+      ],
+      "original_post_text": null,
+      "caption_status": "user_approved_example",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "自從開始自己做減脂餐\n\n冰箱永遠都有雞胸肉、雞蛋、花椰菜\n氣炸鍋使用頻率比微波爐還高\n\n每天都在研究怎麼把雞胸肉做得不像雞胸肉🙂",
+      "text_origin": "fictional_simulation_not_real_submission",
+      "source_verification": "not_verified_as_real_post",
+      "post_type": "image_post",
+      "tags": [
+        "飲食",
+        "自製減脂餐"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "自從開始自己做減脂餐\n\n冰箱永遠都有雞胸肉、雞蛋、花椰菜\n氣炸鍋使用頻率比微波爐還高\n\n每天都在研究怎麼把雞胸肉做得不像雞胸肉🙂",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      },
+      "image_variant": "selected_single_image",
+      "seed_comments": [
+        {
+          "text": "減脂之後廚藝進步最多的是水煮蛋",
+          "author_type": "fictional_city_resident",
+          "text_origin": "fictional_simulation"
+        },
+        {
+          "text": "收藏從未停止，行動從未開始",
+          "author_type": "fictional_city_resident",
+          "text_origin": "previously_collected_meme_unverified_original"
+        },
+        {
+          "text": "備餐兩小時 吃飯十分鐘 洗碗半小時",
+          "author_type": "fictional_city_resident",
+          "text_origin": "fictional_simulation"
+        }
+      ]
+    },
+    {
+      "id": "TREND-038",
+      "title": "健身後的痠痛",
+      "category": "運動",
+      "reference_year": 2026,
+      "image": "images/38_leg_day.webp",
+      "source_url": null,
+      "source_type": "design_example",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        1199,
+        1312
+      ],
+      "display_size": [
+        1097,
+        1200
+      ],
+      "original_post_text": null,
+      "caption_status": "approved_direction_draft",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "昨天練腿\n今天樓梯是我的敵人\n\n以前都不知道從椅子站起來也需要勇氣",
+      "text_origin": "fictional_simulation_not_real_submission",
+      "source_verification": "not_verified_as_real_post",
+      "post_type": "image_post",
+      "tags": [
+        "運動",
+        "健身後的痠痛"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "昨天練腿\n今天樓梯是我的敵人\n\n以前都不知道從椅子站起來也需要勇氣",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      },
+      "image_variant": "selected_single_image",
+      "seed_comments": [
+        {
+          "text": "今天最想念電梯",
+          "author_type": "fictional_city_resident",
+          "text_origin": "fictional_simulation"
+        },
+        {
+          "text": "昨天的我到底在想什麼",
+          "author_type": "fictional_city_resident",
+          "text_origin": "fictional_simulation"
+        },
+        {
+          "text": "記得好好休息",
+          "author_type": "fictional_city_resident",
+          "text_origin": "fictional_simulation"
+        }
+      ]
+    },
+    {
+      "id": "TREND-039",
+      "title": "手搖飲甜度",
+      "category": "飲食",
+      "reference_year": 2026,
+      "image": "images/39_tea_sweetness.webp",
+      "source_url": null,
+      "source_type": "design_example",
+      "image_origin": "AI-generated illustration",
+      "original_crop_size": [
+        1086,
+        1448
+      ],
+      "display_size": [
+        900,
+        1200
+      ],
+      "original_post_text": null,
+      "caption_status": "user_approved_example",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "好奇大家是從幾歲開始喝無糖的\n\n以前喝微糖覺得跟水一樣\n現在喝半糖覺得老闆是不是糖加錯了",
+      "text_origin": "fictional_simulation_not_real_submission",
+      "source_verification": "not_verified_as_real_post",
+      "post_type": "poll",
+      "tags": [
+        "飲食",
+        "手搖飲甜度"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "好奇大家是從幾歲開始喝無糖的\n\n以前喝微糖覺得跟水一樣\n現在喝半糖覺得老闆是不是糖加錯了",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": [
+        "無糖",
+        "微糖",
+        "半糖",
+        "少糖／全糖"
+      ],
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      },
+      "image_variant": "selected_single_image",
+      "seed_comments": [
+        {
+          "text": "無糖派報到",
+          "author_type": "fictional_city_resident",
+          "text_origin": "fictional_simulation"
+        },
+        {
+          "text": "奶茶我還是習慣微糖",
+          "author_type": "fictional_city_resident",
+          "text_origin": "fictional_simulation"
+        },
+        {
+          "text": "每一家微糖喝起來都不一樣",
+          "author_type": "fictional_city_resident",
+          "text_origin": "fictional_simulation"
+        }
+      ]
+    },
+    {
+      "id": "TREND-040",
+      "title": "早睡失敗",
+      "category": "生活",
+      "reference_year": 2026,
+      "image": "images/40_alarms.webp",
+      "source_url": null,
+      "source_type": "design_example",
+      "image_origin": "AI-generated mock alarm screenshot",
+      "original_crop_size": [
+        1536,
+        1024
+      ],
+      "display_size": [
+        712,
+        1024
+      ],
+      "original_post_text": null,
+      "caption_status": "user_approved_example",
+      "license_status": "not_certified_cc0",
+      "trigger": "game_time_only",
+      "enabled_in_production": false,
+      "game_text": "有沒有人也是\n\n白天累得要死\n下班只想睡覺\n真的到了睡覺時間又捨不得睡",
+      "text_origin": "fictional_simulation_not_real_submission",
+      "source_verification": "not_verified_as_real_post",
+      "post_type": "image_post",
+      "tags": [
+        "生活",
+        "早睡失敗"
+      ],
+      "is_trending": false,
+      "enabled_in_preview": true,
+      "caption": "有沒有人也是\n\n白天累得要死\n下班只想睡覺\n真的到了睡覺時間又捨不得睡",
+      "author_type": "fictional_city_resident",
+      "publish_trigger": "game_time_only",
+      "poll_options": null,
+      "engagement": {
+        "likes": 0,
+        "comments": 0,
+        "reposts": 0,
+        "votes": 0
+      },
+      "image_variant": "approved_right_panel_crop",
+      "seed_comments": [
+        {
+          "text": "每天都說今天要早睡",
+          "author_type": "fictional_city_resident",
+          "text_origin": "fictional_simulation"
+        },
+        {
+          "text": "鬧鐘越設越多",
+          "author_type": "fictional_city_resident",
+          "text_origin": "fictional_simulation"
+        },
+        {
+          "text": "晚上才覺得時間是自己的",
+          "author_type": "fictional_city_resident",
+          "text_origin": "fictional_simulation"
+        }
+      ]
+    }
+  ]
+}

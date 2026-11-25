@@ -1,0 +1,153 @@
+{
+  "schema_version": 1,
+  "origin": "confirmed_ui_reference_excerpt_with_fictional_context",
+  "release_enabled": false,
+  "episodes": [
+    {
+      "id": "FRIEND-001",
+      "contact_id": "family-2",
+      "quote": "幹不揪！！！",
+      "opening": "昨晚那間串燒還不錯欸。",
+      "player_closing": "臨時被拉去的啦，下次直接叫你。",
+      "npc_closing": "你最好是。",
+      "source": "peachos_assets_v1/references/a_clean_app_ui_concept_mockup_in_a_single_image_l.png",
+      "source_note": "損友的幹不揪見於使用者提供的 UI 參考，且本輪再次由使用者指出確認。其他前後文為使用者授權補寫的虛構對話，非真實投稿。"
+    },
+    {
+      "id": "GROUP-AFTERWORK-001",
+      "contact_id": "friends-afterwork",
+      "quote": "我負責喊加油",
+      "opening": "",
+      "player_closing": "",
+      "npc_closing": null,
+      "source": "authored_fictional_group_chat",
+      "source_note": "使用者要求增加輕鬆幹話群組；本段為原創虛構聊天，不是真實投稿。",
+      "lines": [
+        {
+          "speaker": "npc",
+          "name": "阿哲",
+          "text": "下班有人要去跑步嗎"
+        },
+        {
+          "speaker": "player",
+          "name": "你",
+          "text": "我負責喊加油"
+        },
+        {
+          "speaker": "npc",
+          "name": "小青",
+          "text": "我負責幫你們顧雞排"
+        },
+        {
+          "speaker": "npc",
+          "name": "阿哲",
+          "text": "我負責不要出現"
+        },
+        {
+          "speaker": "npc",
+          "name": "小青",
+          "text": "很好 三個人都很有參與感"
+        }
+      ]
+    },
+    {
+      "id": "GROUP-DINNER-001",
+      "contact_id": "friends-dinner",
+      "quote": "都可以",
+      "opening": "",
+      "player_closing": "",
+      "npc_closing": null,
+      "source": "authored_fictional_group_chat",
+      "source_note": "使用者要求增加輕鬆幹話群組；本段為原創虛構聊天，不是真實投稿。",
+      "lines": [
+        {
+          "speaker": "npc",
+          "name": "小青",
+          "text": "晚餐吃什麼"
+        },
+        {
+          "speaker": "player",
+          "name": "你",
+          "text": "都可以"
+        },
+        {
+          "speaker": "npc",
+          "name": "阿哲",
+          "text": "火鍋？"
+        },
+        {
+          "speaker": "player",
+          "name": "你",
+          "text": "昨天吃過"
+        },
+        {
+          "speaker": "npc",
+          "name": "小青",
+          "text": "麵？"
+        },
+        {
+          "speaker": "player",
+          "name": "你",
+          "text": "中午吃了"
+        },
+        {
+          "speaker": "npc",
+          "name": "阿哲",
+          "text": "你不是都可以 你是都不可以"
+        },
+        {
+          "speaker": "player",
+          "name": "你",
+          "text": "好啦 火鍋"
+        }
+      ]
+    },
+    {
+      "id": "GROUP-FAMILY-001",
+      "contact_id": "family-3",
+      "quote": "不是說只買一點",
+      "opening": "",
+      "player_closing": "",
+      "npc_closing": null,
+      "source": "authored_fictional_group_chat",
+      "source_note": "使用者要求增加輕鬆幹話群組；本段為原創虛構聊天，不是真實投稿。",
+      "lines": [
+        {
+          "speaker": "npc",
+          "name": "媽",
+          "text": "今天菜又買太多 晚上回來吃飯"
+        },
+        {
+          "speaker": "player",
+          "name": "你",
+          "text": "不是說只買一點"
+        },
+        {
+          "speaker": "npc",
+          "name": "爸",
+          "text": "她的一點跟我們的一點不太一樣"
+        },
+        {
+          "speaker": "npc",
+          "name": "媽",
+          "text": "你不要說話 那包零食是你拿的"
+        },
+        {
+          "speaker": "npc",
+          "name": "爸",
+          "text": "好 我去洗米"
+        }
+      ]
+    }
+  ],
+  "contacts": [
+    {
+      "id": "friends-afterwork",
+      "name": "下班生存會"
+    },
+    {
+      "id": "friends-dinner",
+      "name": "今晚吃什麼"
+    }
+  ]
+}

@@ -1,0 +1,1748 @@
+{
+  "schema_version": 1,
+  "release_enabled": false,
+  "origin": "authored_fictional_match_branches_not_public_submissions",
+  "profiles": {
+    "shower": {
+      "start": "match-hello",
+      "nodes": {
+        "match-hello": {
+          "say": "剛買到一杯很酸的咖啡，正在假裝自己喝得懂。",
+          "alternatives": [
+            "剛買到一杯很酸的咖啡，正在假裝自己喝得懂。",
+            "我今天走了三家店，最後還是去原本那家。",
+            "你也是看到咖啡店就會點進來的人嗎？"
+          ],
+          "choices": [
+            {
+              "text": "那杯還喝得下去嗎？",
+              "next": "match-topic-a"
+            },
+            {
+              "text": "有哪家店可以坐久一點？",
+              "next": "match-topic-b"
+            }
+          ]
+        },
+        "match-topic-a": {
+          "say": "喝得下去，就是每一口都在懷疑人生。",
+          "alternatives": [
+            "喝得下去，就是每一口都在懷疑人生。",
+            "已經喝完了。花錢買的，不能輸。"
+          ],
+          "choices": [
+            {
+              "text": "下次還敢點同一款？",
+              "next": "match-close-a"
+            },
+            {
+              "text": "你先忙，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-close-a": {
+          "say": "我可能會忘記，然後再買一次。",
+          "alternatives": [
+            "我可能會忘記，然後再買一次。",
+            "不會，下次直接拿鐵。"
+          ],
+          "choices": [
+            {
+              "text": "有哪家店可以坐久一點？",
+              "next": "match-topic-b"
+            },
+            {
+              "text": "那我先去忙了，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-topic-b": {
+          "say": "有一間靠窗的，但插座只有老闆知道在哪。",
+          "alternatives": [
+            "有一間靠窗的，但插座只有老闆知道在哪。",
+            "我常去的那間可以。先說，甜點很容易失手多點。"
+          ],
+          "choices": [
+            {
+              "text": "可以帶我去嗎？",
+              "next": "match-close-b"
+            },
+            {
+              "text": "你先忙，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-close-b": {
+          "say": "可以啊。先約時間，不要又聊到店倒了還沒去。",
+          "alternatives": [
+            "可以啊。先約時間，不要又聊到店倒了還沒去。",
+            "可以，你平常哪天比較不用加班？"
+          ],
+          "choices": [
+            {
+              "text": "那杯還喝得下去嗎？",
+              "next": "match-topic-a"
+            },
+            {
+              "text": "那我先去忙了，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-later": {
+          "say": "好，晚點聊。",
+          "alternatives": [
+            "好，晚點聊。",
+            "嗯，你先忙。",
+            "好，我也先去弄一下。"
+          ],
+          "choices": [
+            {
+              "text": "過幾天再找對方聊聊。",
+              "next": "match-next"
+            }
+          ]
+        },
+        "match-next": {
+          "say": "我剛剛看到你會點的那種咖啡。先說，這次我沒有喝到懷疑人生。",
+          "jump": "幾天後的聊天",
+          "choices": [
+            {
+              "text": "你已經知道我會點什麼了？",
+              "next": "match-next-a"
+            },
+            {
+              "text": "那你有順便想到我嗎？",
+              "next": "match-next-b"
+            }
+          ]
+        },
+        "match-next-a": {
+          "say": "差不多。反正不是那種需要邊喝邊做筆記的。",
+          "choices": [
+            {
+              "text": "下次你點，我負責喝。",
+              "next": "match-end-a"
+            }
+          ]
+        },
+        "match-next-b": {
+          "say": "有，想到你上次嘴我的樣子。記得很清楚。",
+          "choices": [
+            {
+              "text": "只記得我嘴你，這樣不行吧。",
+              "next": "match-end-b"
+            }
+          ]
+        },
+        "match-end-a": {
+          "say": "好，但不好喝你要自己喝完，不可以又推給我。",
+          "choices": []
+        },
+        "match-end-b": {
+          "say": "不然你下次表現好一點，我換個印象。",
+          "choices": []
+        }
+      }
+    },
+    "literal": {
+      "start": "match-hello",
+      "nodes": {
+        "match-hello": {
+          "say": "剛練完腿。現在最不想看到的東西是樓梯。",
+          "alternatives": [
+            "剛練完腿。現在最不想看到的東西是樓梯。",
+            "我正在想晚餐。剛剛練的好像已經不算數了。",
+            "如果我回得慢，可能只是手還在抖。"
+          ],
+          "choices": [
+            {
+              "text": "今天練很重？",
+              "next": "match-topic-a"
+            },
+            {
+              "text": "練完都吃什麼？",
+              "next": "match-topic-b"
+            }
+          ]
+        },
+        "match-topic-a": {
+          "say": "沒有，比我預計的輕，但身體不同意。",
+          "alternatives": [
+            "沒有，比我預計的輕，但身體不同意。",
+            "教練說再一組，我信了。"
+          ],
+          "choices": [
+            {
+              "text": "那明天怎麼辦？",
+              "next": "match-close-a"
+            },
+            {
+              "text": "你先忙，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-close-a": {
+          "say": "搭電梯。尊重科技。",
+          "alternatives": [
+            "搭電梯。尊重科技。",
+            "明天的事留給明天的我。"
+          ],
+          "choices": [
+            {
+              "text": "練完都吃什麼？",
+              "next": "match-topic-b"
+            },
+            {
+              "text": "那我先去忙了，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-topic-b": {
+          "say": "原本想吃雞胸，回家路上經過拉麵店。",
+          "alternatives": [
+            "原本想吃雞胸，回家路上經過拉麵店。",
+            "有飯有肉就好。我沒有每天在算。"
+          ],
+          "choices": [
+            {
+              "text": "最後吃了拉麵？",
+              "next": "match-close-b"
+            },
+            {
+              "text": "你先忙，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-close-b": {
+          "say": "正在等加麵。你不要問得那麼準。",
+          "alternatives": [
+            "正在等加麵。你不要問得那麼準。",
+            "對，還點了煎餃。明天再檢討。"
+          ],
+          "choices": [
+            {
+              "text": "今天練很重？",
+              "next": "match-topic-a"
+            },
+            {
+              "text": "那我先去忙了，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-later": {
+          "say": "好，晚點聊。",
+          "alternatives": [
+            "好，晚點聊。",
+            "嗯，你先忙。",
+            "好，我也先去弄一下。"
+          ],
+          "choices": [
+            {
+              "text": "過幾天再找對方聊聊。",
+              "next": "match-next"
+            }
+          ]
+        },
+        "match-next": {
+          "say": "我今天走樓梯完全沒事。昨天真的只是暖身。",
+          "jump": "幾天後的聊天",
+          "choices": [
+            {
+              "text": "那下次我跟你練。",
+              "next": "match-next-a"
+            },
+            {
+              "text": "所以現在可以約吃飯了？",
+              "next": "match-next-b"
+            }
+          ]
+        },
+        "match-next-a": {
+          "say": "可以。先說你喊不行的時候，我只會當你在說還有一組。",
+          "choices": [
+            {
+              "text": "你這樣很像在報復。",
+              "next": "match-end-a"
+            }
+          ]
+        },
+        "match-next-b": {
+          "say": "這個可以。比約練腿好約很多。",
+          "choices": [
+            {
+              "text": "那不要又偷偷先去吃。",
+              "next": "match-end-b"
+            }
+          ]
+        },
+        "match-end-a": {
+          "say": "沒有，我會幫你按電梯。這算照顧。",
+          "choices": []
+        },
+        "match-end-b": {
+          "say": "你先挑店。我不先吃，但你不能遲到太久。",
+          "choices": []
+        }
+      }
+    },
+    "busy": {
+      "start": "match-hello",
+      "nodes": {
+        "match-hello": {
+          "say": "剛剛那場打完才看到訊息。輸了，不想談細節。",
+          "alternatives": [
+            "剛剛那場打完才看到訊息。輸了，不想談細節。",
+            "我先說，我打遊戲跟聊天都不是很厲害。",
+            "今天難得沒有人找我加班，正在想要不要出門。"
+          ],
+          "choices": [
+            {
+              "text": "所以現在心情不好？",
+              "next": "match-topic-a"
+            },
+            {
+              "text": "不打遊戲的時候都去哪？",
+              "next": "match-topic-b"
+            }
+          ]
+        },
+        "match-topic-a": {
+          "say": "還好，隊友比我需要冷靜。",
+          "alternatives": [
+            "還好，隊友比我需要冷靜。",
+            "沒有，我已經把鍋分完了。"
+          ],
+          "choices": [
+            {
+              "text": "那鍋有你的嗎？",
+              "next": "match-close-a"
+            },
+            {
+              "text": "你先忙，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-close-a": {
+          "say": "有啦。我大概拿最大的那個。",
+          "alternatives": [
+            "有啦。我大概拿最大的那個。",
+            "你怎麼一開始就拆穿我。"
+          ],
+          "choices": [
+            {
+              "text": "不打遊戲的時候都去哪？",
+              "next": "match-topic-b"
+            },
+            {
+              "text": "那我先去忙了，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-topic-b": {
+          "say": "海邊。沒有要幹嘛，就去坐一下。",
+          "alternatives": [
+            "海邊。沒有要幹嘛，就去坐一下。",
+            "朋友有約就露營，沒約我就繼續打。"
+          ],
+          "choices": [
+            {
+              "text": "找一天一起去海邊？",
+              "next": "match-close-b"
+            },
+            {
+              "text": "你先忙，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-close-b": {
+          "say": "可以，但不要叫我五點起床看日出。",
+          "alternatives": [
+            "可以，但不要叫我五點起床看日出。",
+            "先挑一天吧，不然我們會講半年。"
+          ],
+          "choices": [
+            {
+              "text": "所以現在心情不好？",
+              "next": "match-topic-a"
+            },
+            {
+              "text": "那我先去忙了，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-later": {
+          "say": "好，晚點聊。",
+          "alternatives": [
+            "好，晚點聊。",
+            "嗯，你先忙。",
+            "好，我也先去弄一下。"
+          ],
+          "choices": [
+            {
+              "text": "過幾天再找對方聊聊。",
+              "next": "match-next"
+            }
+          ]
+        },
+        "match-next": {
+          "say": "我把你上次說的海邊加進行事曆了。先不要感動，只寫了地點。",
+          "jump": "幾天後的聊天",
+          "choices": [
+            {
+              "text": "那時間也一起填啊。",
+              "next": "match-next-a"
+            },
+            {
+              "text": "我以為你會先揪我打遊戲。",
+              "next": "match-next-b"
+            }
+          ]
+        },
+        "match-next-a": {
+          "say": "你真的很會抓重點。好，給我兩天我來選。",
+          "choices": [
+            {
+              "text": "你要是又說下次，我會截圖。",
+              "next": "match-end-a"
+            }
+          ]
+        },
+        "match-next-b": {
+          "say": "那個我倒是現在就能。你想看我輸還是一起輸？",
+          "choices": [
+            {
+              "text": "一起輸比較有參與感。",
+              "next": "match-end-b"
+            }
+          ]
+        },
+        "match-end-a": {
+          "say": "不用截，我這次有寫。你不要臨時不去就好。",
+          "choices": []
+        },
+        "match-end-b": {
+          "say": "成交。不過我等一下要認真玩，不一定一直回話。",
+          "choices": []
+        }
+      }
+    },
+    "reader": {
+      "start": "match-hello",
+      "nodes": {
+        "match-hello": {
+          "say": "剛看完兩頁，發現前面看過。又要重來。",
+          "alternatives": [
+            "剛看完兩頁，發現前面看過。又要重來。",
+            "我本來在看書，現在在滑手機。",
+            "你也會買了書但一直沒拆嗎？"
+          ],
+          "choices": [
+            {
+              "text": "所以你到底看到哪？",
+              "next": "match-topic-a"
+            },
+            {
+              "text": "有推薦的書嗎？",
+              "next": "match-topic-b"
+            }
+          ]
+        },
+        "match-topic-a": {
+          "say": "還在前言。作者比我想像中有話要說。",
+          "alternatives": [
+            "還在前言。作者比我想像中有話要說。",
+            "看到昨天以為自己記得的地方。"
+          ],
+          "choices": [
+            {
+              "text": "是不是想睡了？",
+              "next": "match-close-a"
+            },
+            {
+              "text": "你先忙，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-close-a": {
+          "say": "有點。我已經用同一頁當睡前讀物三天了。",
+          "alternatives": [
+            "有點。我已經用同一頁當睡前讀物三天了。",
+            "還沒，但這本書很努力。"
+          ],
+          "choices": [
+            {
+              "text": "有推薦的書嗎？",
+              "next": "match-topic-b"
+            },
+            {
+              "text": "那我先去忙了，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-topic-b": {
+          "say": "先說你平常看什麼，不然我怕推薦一本你拿去墊桌腳。",
+          "alternatives": [
+            "先說你平常看什麼，不然我怕推薦一本你拿去墊桌腳。",
+            "有，但你要輕鬆的還是看完更累的？"
+          ],
+          "choices": [
+            {
+              "text": "輕鬆一點的好了。",
+              "next": "match-close-b"
+            },
+            {
+              "text": "你先忙，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-close-b": {
+          "say": "那我找一本章節短的給你，通勤看很剛好。",
+          "alternatives": [
+            "那我找一本章節短的給你，通勤看很剛好。",
+            "好，這種我也比較看得完。"
+          ],
+          "choices": [
+            {
+              "text": "所以你到底看到哪？",
+              "next": "match-topic-a"
+            },
+            {
+              "text": "那我先去忙了，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-later": {
+          "say": "好，晚點聊。",
+          "alternatives": [
+            "好，晚點聊。",
+            "嗯，你先忙。",
+            "好，我也先去弄一下。"
+          ],
+          "choices": [
+            {
+              "text": "過幾天再找對方聊聊。",
+              "next": "match-next"
+            }
+          ]
+        },
+        "match-next": {
+          "say": "那本我終於看完了。你可以不用再提醒我了。",
+          "jump": "幾天後的聊天",
+          "choices": [
+            {
+              "text": "所以現在可以借我？",
+              "next": "match-next-a"
+            },
+            {
+              "text": "看完有想到我嗎？",
+              "next": "match-next-b"
+            }
+          ]
+        },
+        "match-next-a": {
+          "say": "可以，但我有在旁邊亂寫字。你看到不要笑太大聲。",
+          "choices": [
+            {
+              "text": "那我就專門看你寫的。",
+              "next": "match-end-a"
+            }
+          ]
+        },
+        "match-next-b": {
+          "say": "有，一段特別愛抬槓的地方。",
+          "choices": [
+            {
+              "text": "這算你的稱讚方式？",
+              "next": "match-end-b"
+            }
+          ]
+        },
+        "match-end-a": {
+          "say": "這樣我突然不想借了。你很危險。",
+          "choices": []
+        },
+        "match-end-b": {
+          "say": "目前算，你先收下。",
+          "choices": []
+        }
+      }
+    },
+    "foodie": {
+      "start": "match-hello",
+      "nodes": {
+        "match-hello": {
+          "say": "剛吃飽，看到別人點的又餓了。",
+          "alternatives": [
+            "剛吃飽，看到別人點的又餓了。",
+            "你會把漢堡裡的酸黃瓜挑出來嗎？這題很重要。",
+            "我覺得餐廳菜單不應該放那麼多照片。很危險。"
+          ],
+          "choices": [
+            {
+              "text": "酸黃瓜可以給你。",
+              "next": "match-topic-a"
+            },
+            {
+              "text": "你最近吃到最好吃的是什麼？",
+              "next": "match-topic-b"
+            }
+          ]
+        },
+        "match-topic-a": {
+          "say": "好，你目前沒有扣分。",
+          "alternatives": [
+            "好，你目前沒有扣分。",
+            "成交。但薯條不能自動算你的。"
+          ],
+          "choices": [
+            {
+              "text": "薯條不是一起吃嗎？",
+              "next": "match-close-a"
+            },
+            {
+              "text": "你先忙，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-close-a": {
+          "say": "先說清楚，你說不吃又一直拿的話不行。",
+          "alternatives": [
+            "先說清楚，你說不吃又一直拿的話不行。",
+            "可以，但要點大份。小份很容易吵架。"
+          ],
+          "choices": [
+            {
+              "text": "你最近吃到最好吃的是什麼？",
+              "next": "match-topic-b"
+            },
+            {
+              "text": "那我先去忙了，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-topic-b": {
+          "say": "一間很小的漢堡店。座位很擠，但我願意再擠。",
+          "alternatives": [
+            "一間很小的漢堡店。座位很擠，但我願意再擠。",
+            "昨天吃的那個。名字我忘了，位置我記得。"
+          ],
+          "choices": [
+            {
+              "text": "哪天一起去？",
+              "next": "match-close-b"
+            },
+            {
+              "text": "你先忙，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-close-b": {
+          "say": "可以，你先挑時間，我看那家有沒有開。",
+          "alternatives": [
+            "可以，你先挑時間，我看那家有沒有開。",
+            "好啊，不過先說我不分漢堡。"
+          ],
+          "choices": [
+            {
+              "text": "酸黃瓜可以給你。",
+              "next": "match-topic-a"
+            },
+            {
+              "text": "那我先去忙了，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-later": {
+          "say": "好，晚點聊。",
+          "alternatives": [
+            "好，晚點聊。",
+            "嗯，你先忙。",
+            "好，我也先去弄一下。"
+          ],
+          "choices": [
+            {
+              "text": "過幾天再找對方聊聊。",
+              "next": "match-next"
+            }
+          ]
+        },
+        "match-next": {
+          "say": "我找到那家漢堡店了。這次有把名字拍下來，證據完整。",
+          "jump": "幾天後的聊天",
+          "choices": [
+            {
+              "text": "很好，什麼時候帶我吃？",
+              "next": "match-next-a"
+            },
+            {
+              "text": "你是不是只想有人幫你分運費？",
+              "next": "match-next-b"
+            }
+          ]
+        },
+        "match-next-a": {
+          "say": "看你什麼時候敢空著肚子來。",
+          "choices": [
+            {
+              "text": "我怕你點太少。",
+              "next": "match-end-a"
+            }
+          ]
+        },
+        "match-next-b": {
+          "say": "被發現了，但我還願意分你一根薯條。",
+          "choices": [
+            {
+              "text": "一根很沒誠意欸。",
+              "next": "match-end-b"
+            }
+          ]
+        },
+        "match-end-a": {
+          "say": "你開始懂我了。那薯條先點大的。",
+          "choices": []
+        },
+        "match-end-b": {
+          "say": "好，兩根。這已經是破例。",
+          "choices": []
+        }
+      }
+    },
+    "coast": {
+      "start": "match-hello",
+      "nodes": {
+        "match-hello": {
+          "say": "海邊的風把我的瀏海吹成另一個人了。",
+          "alternatives": [
+            "海邊的風把我的瀏海吹成另一個人了。",
+            "今天難得沒下雨，我就出門了。然後曬傷。",
+            "我現在很需要一杯冰的。"
+          ],
+          "choices": [
+            {
+              "text": "防曬沒擦？",
+              "next": "match-topic-a"
+            },
+            {
+              "text": "海邊人多嗎？",
+              "next": "match-topic-b"
+            }
+          ]
+        },
+        "match-topic-a": {
+          "say": "擦了。然後玩到忘記補，這不能怪防曬。",
+          "alternatives": [
+            "擦了。然後玩到忘記補，這不能怪防曬。",
+            "臉有，脖子忘了。現在很有層次。"
+          ],
+          "choices": [
+            {
+              "text": "今晚應該會很痛。",
+              "next": "match-close-a"
+            },
+            {
+              "text": "你先忙，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-close-a": {
+          "say": "謝謝你幫未來的我預告。",
+          "alternatives": [
+            "謝謝你幫未來的我預告。",
+            "我已經在冰敷了，今天先不逞強。"
+          ],
+          "choices": [
+            {
+              "text": "海邊人多嗎？",
+              "next": "match-topic-b"
+            },
+            {
+              "text": "那我先去忙了，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-topic-b": {
+          "say": "離停車場近的地方很多，走遠一點就還好。",
+          "alternatives": [
+            "離停車場近的地方很多，走遠一點就還好。",
+            "很多。照片看起來沒人是因為我等很久。"
+          ],
+          "choices": [
+            {
+              "text": "下次想找沒人的地方。",
+              "next": "match-close-b"
+            },
+            {
+              "text": "你先忙，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-close-b": {
+          "say": "可以，但別叫我推薦那種車開不到又很遠的。",
+          "alternatives": [
+            "可以，但別叫我推薦那種車開不到又很遠的。",
+            "我也想。先去平日好了，別人都在上班。"
+          ],
+          "choices": [
+            {
+              "text": "防曬沒擦？",
+              "next": "match-topic-a"
+            },
+            {
+              "text": "那我先去忙了，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-later": {
+          "say": "好，晚點聊。",
+          "alternatives": [
+            "好，晚點聊。",
+            "嗯，你先忙。",
+            "好，我也先去弄一下。"
+          ],
+          "choices": [
+            {
+              "text": "過幾天再找對方聊聊。",
+              "next": "match-next"
+            }
+          ]
+        },
+        "match-next": {
+          "say": "我剛發現，上次說要帶你去的地方，照片裡每一張都是我。",
+          "jump": "幾天後的聊天",
+          "choices": [
+            {
+              "text": "所以是看海還是看你？",
+              "next": "match-next-a"
+            },
+            {
+              "text": "你是不是根本不想帶我去。",
+              "next": "match-next-b"
+            }
+          ]
+        },
+        "match-next-a": {
+          "say": "看海。看我不用跑那麼遠。",
+          "choices": [
+            {
+              "text": "那看你要去哪？",
+              "next": "match-end-a"
+            }
+          ]
+        },
+        "match-next-b": {
+          "say": "沒有，我只是怕你看到太陽就說要回家。",
+          "choices": [
+            {
+              "text": "我可以撐到吃完冰。",
+              "next": "match-end-b"
+            }
+          ]
+        },
+        "match-end-a": {
+          "say": "你很會接欸。先約得到時間再說。",
+          "choices": []
+        },
+        "match-end-b": {
+          "say": "好，那先從這個目標開始。",
+          "choices": []
+        }
+      }
+    },
+    "dogwalker": {
+      "start": "match-hello",
+      "nodes": {
+        "match-hello": {
+          "say": "剛遛完狗。說是遛牠，其實比較像被牠遛。",
+          "alternatives": [
+            "剛遛完狗。說是遛牠，其實比較像被牠遛。",
+            "你對一個人的相簿全是狗這件事，接受度多高？",
+            "今天的散步配額已經超標了。牠不同意回家。"
+          ],
+          "choices": [
+            {
+              "text": "牠今天走多久？",
+              "next": "match-topic-a"
+            },
+            {
+              "text": "可以看看牠嗎？",
+              "next": "match-topic-b"
+            }
+          ]
+        },
+        "match-topic-a": {
+          "say": "走不久，聞很久。同一棵樹有很多新聞。",
+          "alternatives": [
+            "走不久，聞很久。同一棵樹有很多新聞。",
+            "一個小時。中間有四十分鐘在原地。"
+          ],
+          "choices": [
+            {
+              "text": "感覺比人還忙。",
+              "next": "match-close-a"
+            },
+            {
+              "text": "你先忙，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-close-a": {
+          "say": "對，而且牠不用上班。這點我一直想不通。",
+          "alternatives": [
+            "對，而且牠不用上班。這點我一直想不通。",
+            "我只能在旁邊等，沒有議價空間。"
+          ],
+          "choices": [
+            {
+              "text": "可以看看牠嗎？",
+              "next": "match-topic-b"
+            },
+            {
+              "text": "那我先去忙了，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-topic-b": {
+          "say": "照片可以，現場要看牠當天心情。",
+          "alternatives": [
+            "照片可以，現場要看牠當天心情。",
+            "可以，但你要先接受十張裡面有八張很糊。"
+          ],
+          "choices": [
+            {
+              "text": "糊的也可以。",
+              "next": "match-close-b"
+            },
+            {
+              "text": "你先忙，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-close-b": {
+          "say": "好，你這句我截圖了。等一下不要嫌太多。",
+          "alternatives": [
+            "好，你這句我截圖了。等一下不要嫌太多。",
+            "那我傳幾張，真的很多。"
+          ],
+          "choices": [
+            {
+              "text": "牠今天走多久？",
+              "next": "match-topic-a"
+            },
+            {
+              "text": "那我先去忙了，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-later": {
+          "say": "好，晚點聊。",
+          "alternatives": [
+            "好，晚點聊。",
+            "嗯，你先忙。",
+            "好，我也先去弄一下。"
+          ],
+          "choices": [
+            {
+              "text": "過幾天再找對方聊聊。",
+              "next": "match-next"
+            }
+          ]
+        },
+        "match-next": {
+          "say": "牠今天真的有乖乖走路。沒有坐在路口裝不認識我。",
+          "jump": "幾天後的聊天",
+          "choices": [
+            {
+              "text": "你終於取得牠的尊重了？",
+              "next": "match-next-a"
+            },
+            {
+              "text": "那下次我陪你遛。",
+              "next": "match-next-b"
+            }
+          ]
+        },
+        "match-next-a": {
+          "say": "沒有，因為我手上有零食。很現實。",
+          "choices": [
+            {
+              "text": "那我也帶一包？",
+              "next": "match-end-a"
+            }
+          ]
+        },
+        "match-next-b": {
+          "say": "可以，但你不要走五分鐘就開始找椅子。",
+          "choices": [
+            {
+              "text": "我會撐到牠先喊累。",
+              "next": "match-end-b"
+            }
+          ]
+        },
+        "match-end-a": {
+          "say": "你先別，牠會直接認你不認我。",
+          "choices": []
+        },
+        "match-end-b": {
+          "say": "牠不會喊累，只會突然趴下。跟你可能很合。",
+          "choices": []
+        }
+      }
+    },
+    "camera": {
+      "start": "match-hello",
+      "nodes": {
+        "match-hello": {
+          "say": "今天又拍了一個我不認識的巷子。",
+          "alternatives": [
+            "今天又拍了一個我不認識的巷子。",
+            "你走路會一直停下來拍照嗎？我會。",
+            "剛剛為了拍一個招牌，錯過一班車。"
+          ],
+          "choices": [
+            {
+              "text": "那個招牌很特別？",
+              "next": "match-topic-a"
+            },
+            {
+              "text": "都去哪裡拍？",
+              "next": "match-topic-b"
+            }
+          ]
+        },
+        "match-topic-a": {
+          "say": "拍完放大才發現，根本看不清楚。",
+          "alternatives": [
+            "拍完放大才發現，根本看不清楚。",
+            "字歪一邊，很有個性。也可能是快掉下來。"
+          ],
+          "choices": [
+            {
+              "text": "那下次還會拍嗎？",
+              "next": "match-close-a"
+            },
+            {
+              "text": "你先忙，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-close-a": {
+          "say": "會。我這個教訓學得很慢。",
+          "alternatives": [
+            "會。我這個教訓學得很慢。",
+            "會，但會先看一下車到哪了。"
+          ],
+          "choices": [
+            {
+              "text": "都去哪裡拍？",
+              "next": "match-topic-b"
+            },
+            {
+              "text": "那我先去忙了，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-topic-b": {
+          "say": "老街比較多。有時候巷口早餐店也很好拍。",
+          "alternatives": [
+            "老街比較多。有時候巷口早餐店也很好拍。",
+            "沒有特別找點，走到哪拍到哪。"
+          ],
+          "choices": [
+            {
+              "text": "我可以一起走嗎？",
+              "next": "match-close-b"
+            },
+            {
+              "text": "你先忙，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-close-b": {
+          "say": "可以，但先說我走得真的很慢。",
+          "alternatives": [
+            "可以，但先說我走得真的很慢。",
+            "好啊。你不要走到一半才說想趕行程。"
+          ],
+          "choices": [
+            {
+              "text": "那個招牌很特別？",
+              "next": "match-topic-a"
+            },
+            {
+              "text": "那我先去忙了，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-later": {
+          "say": "好，晚點聊。",
+          "alternatives": [
+            "好，晚點聊。",
+            "嗯，你先忙。",
+            "好，我也先去弄一下。"
+          ],
+          "choices": [
+            {
+              "text": "過幾天再找對方聊聊。",
+              "next": "match-next"
+            }
+          ]
+        },
+        "match-next": {
+          "say": "我剛剛刪照片，發現那個招牌拍了二十幾張。",
+          "jump": "幾天後的聊天",
+          "choices": [
+            {
+              "text": "選出來了嗎？",
+              "next": "match-next-a"
+            },
+            {
+              "text": "下次我幫你看哪張好。",
+              "next": "match-next-b"
+            }
+          ]
+        },
+        "match-next-a": {
+          "say": "選了。最後選第一張。這個過程完全沒有意義。",
+          "choices": [
+            {
+              "text": "至少可以說你有努力過。",
+              "next": "match-end-a"
+            }
+          ]
+        },
+        "match-next-b": {
+          "say": "可以，但不要每一張都說差不多。",
+          "choices": [
+            {
+              "text": "那你要接受我真的刪掉十九張。",
+              "next": "match-end-b"
+            }
+          ]
+        },
+        "match-end-a": {
+          "say": "謝謝，你講得比我朋友善良一點。",
+          "choices": []
+        },
+        "match-end-b": {
+          "say": "你這樣比我手機還狠。我考慮一下。",
+          "choices": []
+        }
+      }
+    },
+    "nightowl": {
+      "start": "match-hello",
+      "nodes": {
+        "match-hello": {
+          "say": "你這個時間也還沒睡？",
+          "alternatives": [
+            "你這個時間也還沒睡？",
+            "我剛下班，正在找還開著的店。",
+            "先說，我不是故意都挑半夜回。"
+          ],
+          "choices": [
+            {
+              "text": "你剛下班？",
+              "next": "match-topic-a"
+            },
+            {
+              "text": "休假會把作息調回來嗎？",
+              "next": "match-topic-b"
+            }
+          ]
+        },
+        "match-topic-a": {
+          "say": "對，我現在才有吃晚餐的感覺。",
+          "alternatives": [
+            "對，我現在才有吃晚餐的感覺。",
+            "嗯，正在把腦袋切回自己的。"
+          ],
+          "choices": [
+            {
+              "text": "那今天吃什麼？",
+              "next": "match-close-a"
+            },
+            {
+              "text": "你先忙，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-close-a": {
+          "say": "應該又是便利商店。選擇障礙也跟著下班了。",
+          "alternatives": [
+            "應該又是便利商店。選擇障礙也跟著下班了。",
+            "有一間麵店還開著，我想趕一下。"
+          ],
+          "choices": [
+            {
+              "text": "休假會把作息調回來嗎？",
+              "next": "match-topic-b"
+            },
+            {
+              "text": "那我先去忙了，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-topic-b": {
+          "say": "會試。通常第二天就放棄。",
+          "alternatives": [
+            "會試。通常第二天就放棄。",
+            "不太會，調來調去更累。"
+          ],
+          "choices": [
+            {
+              "text": "這樣要怎麼約你？",
+              "next": "match-close-b"
+            },
+            {
+              "text": "你先忙，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-close-b": {
+          "say": "直接問哪天休，比問星期幾有用。",
+          "alternatives": [
+            "直接問哪天休，比問星期幾有用。",
+            "你給我幾天，我查一下班表。"
+          ],
+          "choices": [
+            {
+              "text": "你剛下班？",
+              "next": "match-topic-a"
+            },
+            {
+              "text": "那我先去忙了，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-later": {
+          "say": "好，晚點聊。",
+          "alternatives": [
+            "好，晚點聊。",
+            "嗯，你先忙。",
+            "好，我也先去弄一下。"
+          ],
+          "choices": [
+            {
+              "text": "過幾天再找對方聊聊。",
+              "next": "match-next"
+            }
+          ]
+        },
+        "match-next": {
+          "say": "班表出來了。我有一個難得跟正常人差不多的晚上。",
+          "jump": "幾天後的聊天",
+          "choices": [
+            {
+              "text": "那你現在是在約我嗎？",
+              "next": "match-next-a"
+            },
+            {
+              "text": "正常人晚上都睡了欸。",
+              "next": "match-next-b"
+            }
+          ]
+        },
+        "match-next-a": {
+          "say": "對，不然我幹嘛特地來報告。",
+          "choices": [
+            {
+              "text": "好，我那天留著。",
+              "next": "match-end-a"
+            }
+          ]
+        },
+        "match-next-b": {
+          "say": "好，那我找另一個不正常的人。",
+          "choices": [
+            {
+              "text": "沒有啦，我可以。",
+              "next": "match-end-b"
+            }
+          ]
+        },
+        "match-end-a": {
+          "say": "先講幾點，不要留著留著又排進別的事。",
+          "choices": []
+        },
+        "match-end-b": {
+          "say": "那就不要一開始先把話講死。",
+          "choices": []
+        }
+      }
+    },
+    "plants": {
+      "start": "match-hello",
+      "nodes": {
+        "match-hello": {
+          "say": "我的薄荷又不太對勁。不是第一次了。",
+          "alternatives": [
+            "我的薄荷又不太對勁。不是第一次了。",
+            "今天忍住沒有買新的植物，算有進步。",
+            "你有養過植物嗎？我需要一點信心。"
+          ],
+          "choices": [
+            {
+              "text": "薄荷不是很好養？",
+              "next": "match-topic-a"
+            },
+            {
+              "text": "今天差點買什麼？",
+              "next": "match-topic-b"
+            }
+          ]
+        },
+        "match-topic-a": {
+          "say": "大家都這樣說，所以我更挫折了。",
+          "alternatives": [
+            "大家都這樣說，所以我更挫折了。",
+            "這句話我買的時候也聽過。"
+          ],
+          "choices": [
+            {
+              "text": "是不是水澆太多？",
+              "next": "match-close-a"
+            },
+            {
+              "text": "你先忙，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-close-a": {
+          "say": "有可能。我每次都覺得牠看起來很渴。",
+          "alternatives": [
+            "有可能。我每次都覺得牠看起來很渴。",
+            "我已經開始忍住不要碰牠了。"
+          ],
+          "choices": [
+            {
+              "text": "今天差點買什麼？",
+              "next": "match-topic-b"
+            },
+            {
+              "text": "那我先去忙了，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-topic-b": {
+          "say": "一盆我不認識的。只是因為葉子很好看。",
+          "alternatives": [
+            "一盆我不認識的。只是因為葉子很好看。",
+            "小小一盆，店員說會長很大。我陽台已經在抗議。"
+          ],
+          "choices": [
+            {
+              "text": "還好你沒買。",
+              "next": "match-close-b"
+            },
+            {
+              "text": "你先忙，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-close-b": {
+          "say": "對，但我把店名記下來了。危機沒有解除。",
+          "alternatives": [
+            "對，但我把店名記下來了。危機沒有解除。",
+            "目前是這樣。下次路過就不知道了。"
+          ],
+          "choices": [
+            {
+              "text": "薄荷不是很好養？",
+              "next": "match-topic-a"
+            },
+            {
+              "text": "那我先去忙了，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-later": {
+          "say": "好，晚點聊。",
+          "alternatives": [
+            "好，晚點聊。",
+            "嗯，你先忙。",
+            "好，我也先去弄一下。"
+          ],
+          "choices": [
+            {
+              "text": "過幾天再找對方聊聊。",
+              "next": "match-next"
+            }
+          ]
+        },
+        "match-next": {
+          "say": "薄荷有新葉子了。我現在不太敢動牠。",
+          "jump": "幾天後的聊天",
+          "choices": [
+            {
+              "text": "所以可以慶祝了？",
+              "next": "match-next-a"
+            },
+            {
+              "text": "下一步是不是又要買一盆。",
+              "next": "match-next-b"
+            }
+          ]
+        },
+        "match-next-a": {
+          "say": "先不要，牠聽到可能又開始演。",
+          "choices": [
+            {
+              "text": "那我們偷偷吃個飯慶祝。",
+              "next": "match-end-a"
+            }
+          ]
+        },
+        "match-next-b": {
+          "say": "我就知道你會這樣講。其實我剛好有看到。",
+          "choices": [
+            {
+              "text": "我就知道。這次我幫你踩煞車。",
+              "next": "match-end-b"
+            }
+          ]
+        },
+        "match-end-a": {
+          "say": "可以，這個不要讓牠知道。",
+          "choices": []
+        },
+        "match-end-b": {
+          "say": "可以，但不要最後變成你買。",
+          "choices": []
+        }
+      }
+    },
+    "commuter": {
+      "start": "match-hello",
+      "nodes": {
+        "match-hello": {
+          "say": "今天又聽同一首歌一路到公司。",
+          "alternatives": [
+            "今天又聽同一首歌一路到公司。",
+            "通勤的時間有時候比上班還像自己的時間。",
+            "我剛剛坐過站了，不要問我在想什麼。"
+          ],
+          "choices": [
+            {
+              "text": "所以你在想什麼？",
+              "next": "match-topic-a"
+            },
+            {
+              "text": "最近有好聽的歌？",
+              "next": "match-topic-b"
+            }
+          ]
+        },
+        "match-topic-a": {
+          "say": "就知道你會問。其實只是發呆。",
+          "alternatives": [
+            "就知道你會問。其實只是發呆。",
+            "在想等等要吃什麼，沒什麼深度。"
+          ],
+          "choices": [
+            {
+              "text": "現在要坐回去？",
+              "next": "match-close-a"
+            },
+            {
+              "text": "你先忙，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-close-a": {
+          "say": "對，多聽兩首。反正都過了。",
+          "alternatives": [
+            "對，多聽兩首。反正都過了。",
+            "嗯，正在對面月台等車。"
+          ],
+          "choices": [
+            {
+              "text": "最近有好聽的歌？",
+              "next": "match-topic-b"
+            },
+            {
+              "text": "那我先去忙了，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-topic-b": {
+          "say": "有，但我一推薦就會突然覺得很害羞。",
+          "alternatives": [
+            "有，但我一推薦就會突然覺得很害羞。",
+            "有，你平常聽有唱的還是純音樂？"
+          ],
+          "choices": [
+            {
+              "text": "傳一首給我就好。",
+              "next": "match-close-b"
+            },
+            {
+              "text": "你先忙，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-close-b": {
+          "say": "好。先說不好聽可以直接講，不要勉強收藏。",
+          "alternatives": [
+            "好。先說不好聽可以直接講，不要勉強收藏。",
+            "可以，等我一下，我找那首。"
+          ],
+          "choices": [
+            {
+              "text": "所以你在想什麼？",
+              "next": "match-topic-a"
+            },
+            {
+              "text": "那我先去忙了，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-later": {
+          "say": "好，晚點聊。",
+          "alternatives": [
+            "好，晚點聊。",
+            "嗯，你先忙。",
+            "好，我也先去弄一下。"
+          ],
+          "choices": [
+            {
+              "text": "過幾天再找對方聊聊。",
+              "next": "match-next"
+            }
+          ]
+        },
+        "match-next": {
+          "say": "今天有記得下車。先跟你報告一下進步。",
+          "jump": "幾天後的聊天",
+          "choices": [
+            {
+              "text": "很棒，要頒獎給你嗎？",
+              "next": "match-next-a"
+            },
+            {
+              "text": "是不是因為沒跟我聊天才沒坐過站。",
+              "next": "match-next-b"
+            }
+          ]
+        },
+        "match-next-a": {
+          "say": "要，晚餐。獎品自己挑可以嗎？",
+          "choices": [
+            {
+              "text": "可以，得獎人先傳三間店。",
+              "next": "match-end-a"
+            }
+          ]
+        },
+        "match-next-b": {
+          "say": "你不要把每件事都算到自己身上。",
+          "choices": [
+            {
+              "text": "所以你其實有在看。",
+              "next": "match-end-b"
+            }
+          ]
+        },
+        "match-end-a": {
+          "say": "好，這個獎要做功課才領得到。",
+          "choices": []
+        },
+        "match-end-b": {
+          "say": "有看到。先不讓你得意太久。",
+          "choices": []
+        }
+      }
+    },
+    "latecoffee": {
+      "start": "match-hello",
+      "nodes": {
+        "match-hello": {
+          "say": "剛剛只是想買杯咖啡，結果多帶了一個杯子回家。",
+          "alternatives": [
+            "剛剛只是想買杯咖啡，結果多帶了一個杯子回家。",
+            "今天已經第二杯了，還是很想睡。",
+            "你會為了坐久一點，點一杯其實不太想喝的東西嗎？"
+          ],
+          "choices": [
+            {
+              "text": "那個杯子很漂亮？",
+              "next": "match-topic-a"
+            },
+            {
+              "text": "第二杯還沒醒？",
+              "next": "match-topic-b"
+            }
+          ]
+        },
+        "match-topic-a": {
+          "say": "很普通，但當下覺得家裡就是缺這個。",
+          "alternatives": [
+            "很普通，但當下覺得家裡就是缺這個。",
+            "漂亮。跟家裡那三個有點像，但不一樣。"
+          ],
+          "choices": [
+            {
+              "text": "這個理由我也用過。",
+              "next": "match-close-a"
+            },
+            {
+              "text": "你先忙，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-close-a": {
+          "say": "懂了，下次可以一起互相勸敗。",
+          "alternatives": [
+            "懂了，下次可以一起互相勸敗。",
+            "好，那我不用解釋太多了。"
+          ],
+          "choices": [
+            {
+              "text": "第二杯還沒醒？",
+              "next": "match-topic-b"
+            },
+            {
+              "text": "那我先去忙了，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-topic-b": {
+          "say": "醒是醒了，只是不想工作。咖啡救不了這個。",
+          "alternatives": [
+            "醒是醒了，只是不想工作。咖啡救不了這個。",
+            "嗯。我現在比較像心跳很快地想睡。"
+          ],
+          "choices": [
+            {
+              "text": "先喝點水吧。",
+              "next": "match-close-b"
+            },
+            {
+              "text": "你先忙，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-close-b": {
+          "say": "有，我旁邊有一杯。咖啡旁邊那杯。",
+          "alternatives": [
+            "有，我旁邊有一杯。咖啡旁邊那杯。",
+            "好，這句比加油實用。"
+          ],
+          "choices": [
+            {
+              "text": "那個杯子很漂亮？",
+              "next": "match-topic-a"
+            },
+            {
+              "text": "那我先去忙了，晚點聊。",
+              "next": "match-later"
+            }
+          ]
+        },
+        "match-later": {
+          "say": "好，晚點聊。",
+          "alternatives": [
+            "好，晚點聊。",
+            "嗯，你先忙。",
+            "好，我也先去弄一下。"
+          ],
+          "choices": [
+            {
+              "text": "過幾天再找對方聊聊。",
+              "next": "match-next"
+            }
+          ]
+        },
+        "match-next": {
+          "say": "那個杯子今天用到了。跟你說一下，不是買來放著的。",
+          "jump": "幾天後的聊天",
+          "choices": [
+            {
+              "text": "裝第三杯咖啡？",
+              "next": "match-next-a"
+            },
+            {
+              "text": "所以現在可以約你喝咖啡嗎？",
+              "next": "match-next-b"
+            }
+          ]
+        },
+        "match-next-a": {
+          "say": "水。你看，我有在改進。",
+          "choices": [
+            {
+              "text": "好，那我收回昨天那個表情。",
+              "next": "match-end-a"
+            }
+          ]
+        },
+        "match-next-b": {
+          "say": "可以，但不准再經過賣杯子的地方。",
+          "choices": [
+            {
+              "text": "你自己不要亂看櫥窗。",
+              "next": "match-end-b"
+            }
+          ]
+        },
+        "match-end-a": {
+          "say": "不用收，昨天確實該那個表情。",
+          "choices": []
+        },
+        "match-end-b": {
+          "say": "好，我看你。這樣可以了吧。",
+          "choices": []
+        }
+      }
+    }
+  },
+  "notes": "每個話題與分支只能走一次；第二段依角色延續前文，各自收尾，不回跳舊話題。這些都是本次授權撰寫的虛構劇情，不表示已實作城市實體見面。"
+}

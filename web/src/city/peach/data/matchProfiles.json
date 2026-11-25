@@ -1,0 +1,331 @@
+{
+  "schema_version": 1,
+  "release_enabled": false,
+  "origin": "fictional_city_profiles",
+  "notes": "shower 的座右銘、理想約會與認識狀態沿用已確認 UI 參考文字；其他文字為本次 Match 整合的虛構角色草稿，待使用者確認。沒有性別欄位；既有 profile ID 與配對進度不變。 使用者要求增加人數與對話變化後擴充為 12 人；照片按外觀分組，沒有照片者用固定頭像，不借用其他人的照片。",
+  "profiles": {
+    "shower": {
+      "name": "台北 P0-03",
+      "age": 27,
+      "intro": "咖啡可以慢慢喝，話也是。假日通常在找下一間想去的店。",
+      "interests": [
+        "產品設計",
+        "咖啡",
+        "旅遊",
+        "貓奴"
+      ],
+      "questions": [
+        {
+          "question": "我的人生座右銘",
+          "answer": "日子過得去就好，偶爾也要過得有點浪漫。"
+        },
+        {
+          "question": "理想的約會",
+          "answer": "吃好吃的、散步、看夜景"
+        },
+        {
+          "question": "目前的狀態",
+          "answer": "隨緣、不排斥認真認識"
+        }
+      ],
+      "photos": [
+        "harbor_coffee",
+        "hiking",
+        "camping",
+        "street_selfie",
+        "ramen"
+      ]
+    },
+    "literal": {
+      "name": "台中 P1-02",
+      "age": null,
+      "intro": "會記得你不吃什麼。想吃哪間直接傳給我，比說隨便好處理。",
+      "interests": [
+        "料理",
+        "健身",
+        "拉麵",
+        "狗派"
+      ],
+      "questions": [
+        {
+          "question": "別人對我的第一印象",
+          "answer": "好像不太會聊天。熟了以後會發現，只是有些話我真的接不到。"
+        },
+        {
+          "question": "理想的約會",
+          "answer": "找一間不用排太久的店，吃完看要不要再走走。"
+        },
+        {
+          "question": "我會在意的小事",
+          "answer": "有事可以改時間，但不要讓我到了才知道。"
+        }
+      ],
+      "photos": [
+        "gym"
+      ]
+    },
+    "busy": {
+      "name": "台南 P2-01",
+      "age": null,
+      "intro": "有空會出門，沒空就打遊戲。帳篷買了，正在等大家的時間對得上。",
+      "interests": [
+        "露營",
+        "遊戲",
+        "海邊",
+        "散步"
+      ],
+      "questions": [
+        {
+          "question": "最近想做的事",
+          "answer": "去海邊待一個下午，不用一直趕下一個地方。"
+        },
+        {
+          "question": "理想的約會",
+          "answer": "先約得出來再說。地點我可以找，時間一起喬。"
+        },
+        {
+          "question": "目前的狀態",
+          "answer": "先聊聊看。訊息可能慢回，不用一直等。"
+        }
+      ],
+      "photos": [
+        "gaming"
+      ]
+    },
+    "reader": {
+      "name": "新竹 P1-01",
+      "age": null,
+      "intro": "看書很慢，買書很快。訊息看到會回，不用猜我是不是在欲擒故縱。",
+      "interests": [
+        "閱讀",
+        "咖啡",
+        "書店"
+      ],
+      "photos": [
+        "reading"
+      ],
+      "questions": [
+        {
+          "question": "一個人也會去的地方",
+          "answer": "書店。說只逛一下，通常會待到店員準備關門。"
+        },
+        {
+          "question": "理想的約會",
+          "answer": "各看各的書也沒關係，看到好笑的再叫對方。"
+        },
+        {
+          "question": "不太擅長的事",
+          "answer": "一開始就要講很多自己的事。慢慢來比較聊得下去。"
+        }
+      ]
+    },
+    "foodie": {
+      "name": "高雄 P0-02",
+      "age": null,
+      "intro": "菜單很厚也沒用，我通常還是點同一份。",
+      "interests": [
+        "漢堡",
+        "甜點",
+        "找店"
+      ],
+      "photos": [
+        "burger_lunch"
+      ],
+      "questions": [
+        {
+          "question": "約會時最難的決定",
+          "answer": "要不要再點一份薯條。通常會點。"
+        },
+        {
+          "question": "我會先問你的事",
+          "answer": "香菜吃不吃，辣可以到哪。"
+        },
+        {
+          "question": "目前的狀態",
+          "answer": "想找能一起吃飯的人，先吃飯再說。"
+        }
+      ]
+    },
+    "coast": {
+      "name": "台東 P2-02",
+      "age": null,
+      "intro": "放假想出門，上班日只想趕快回家。海邊的照片都是曬黑換來的。",
+      "interests": [
+        "海邊",
+        "公路",
+        "音樂"
+      ],
+      "photos": [
+        "beach"
+      ],
+      "questions": [
+        {
+          "question": "最近的小煩惱",
+          "answer": "防曬擦了，但忘記補。"
+        },
+        {
+          "question": "理想的週末",
+          "answer": "不用趕車，睡醒再決定去哪。"
+        },
+        {
+          "question": "我的雷點",
+          "answer": "約好了又放鳥。你忙可以早點說。"
+        }
+      ]
+    },
+    "dogwalker": {
+      "name": "台北 P1-04",
+      "age": null,
+      "intro": "每天都有出門散步，因為家裡那位不接受今天很累這個理由。",
+      "interests": [
+        "狗派",
+        "散步",
+        "公園"
+      ],
+      "photos": [
+        "dog_cuddle"
+      ],
+      "questions": [
+        {
+          "question": "照片裡最搶戲的是",
+          "answer": "狗。相簿十張有九張都是牠。"
+        },
+        {
+          "question": "理想的約會",
+          "answer": "先一起遛狗，牠不想走了我們就找地方坐。"
+        },
+        {
+          "question": "目前的狀態",
+          "answer": "可以慢慢認識，別一開始就叫我帶狗給你看。"
+        }
+      ]
+    },
+    "camera": {
+      "name": "台南 P3-01",
+      "age": null,
+      "intro": "走路常常突然停下來拍照。先說，不是拍得特別好，只是什麼都想拍。",
+      "interests": [
+        "攝影",
+        "老街",
+        "散步"
+      ],
+      "photos": [
+        "temple_trip"
+      ],
+      "questions": [
+        {
+          "question": "我最常說的一句話",
+          "answer": "等一下，這邊光很好。"
+        },
+        {
+          "question": "理想的約會",
+          "answer": "沒有固定路線，邊走邊找吃的。"
+        },
+        {
+          "question": "相簿裡最多的是",
+          "answer": "路邊的貓跟奇怪的招牌。"
+        }
+      ]
+    },
+    "nightowl": {
+      "name": "新北 P2-03",
+      "age": null,
+      "intro": "回訊息的時間看起來很怪，因為我真的在輪班。",
+      "interests": [
+        "宵夜",
+        "電影",
+        "夜景"
+      ],
+      "photos": [],
+      "questions": [
+        {
+          "question": "最難約的時段",
+          "answer": "正常人的週末。我的週末常常在星期二。"
+        },
+        {
+          "question": "理想的約會",
+          "answer": "找間還沒關的店，吃完再看要不要散步。"
+        },
+        {
+          "question": "我會在意的小事",
+          "answer": "不要一直叫我早點睡，我剛起床。"
+        }
+      ]
+    },
+    "plants": {
+      "name": "桃園 P1-03",
+      "age": null,
+      "intro": "陽台快放不下了。最近學會的事是，有時候少澆一點比較好。",
+      "interests": [
+        "植物",
+        "料理",
+        "市集"
+      ],
+      "photos": [],
+      "questions": [
+        {
+          "question": "最近在忙什麼",
+          "answer": "跟一盆快死掉的薄荷拉扯。"
+        },
+        {
+          "question": "理想的約會",
+          "answer": "逛市集，買一點本來沒打算買的東西。"
+        },
+        {
+          "question": "不想再被問的問題",
+          "answer": "對，植物有名字。但不會每一盆都介紹。"
+        }
+      ]
+    },
+    "commuter": {
+      "name": "台中 P2-04",
+      "age": null,
+      "intro": "工作日的休閒是戴耳機坐車。週末才會把耳機拿下來。",
+      "interests": [
+        "音樂",
+        "通勤",
+        "電影"
+      ],
+      "photos": [],
+      "questions": [
+        {
+          "question": "最近循環的歌",
+          "answer": "同一首聽到開始討厭它，就換下一首。"
+        },
+        {
+          "question": "理想的約會",
+          "answer": "先吃晚餐，不要排到連聊天都要看時間。"
+        },
+        {
+          "question": "目前的狀態",
+          "answer": "想認識人，但不想一直面試一樣自我介紹。"
+        }
+      ]
+    },
+    "latecoffee": {
+      "name": "嘉義 P4-01",
+      "age": null,
+      "intro": "喝咖啡不一定是為了醒，有時候只是想坐著。",
+      "interests": [
+        "咖啡",
+        "手作",
+        "慢跑"
+      ],
+      "photos": [],
+      "questions": [
+        {
+          "question": "最近買了什麼",
+          "answer": "本來只想買咖啡，最後多買了一個杯子。"
+        },
+        {
+          "question": "理想的約會",
+          "answer": "能坐久一點的地方。不用每十分鐘換一個行程。"
+        },
+        {
+          "question": "我回訊息的習慣",
+          "answer": "忙完一起回。不是故意晾著，但也不會隨時盯手機。"
+        }
+      ]
+    }
+  }
+}
