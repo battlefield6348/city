@@ -98,6 +98,9 @@ export interface PeerWire {
 export const SEND_EVERY = 0.1; // 走路、開車時多久送一次（秒）
 export const IDLE_EVERY = 1; // 狀態沒變時多久送一次，讓別人知道還在
 export const STALE_AFTER = 5; // 多久沒收到就當離開了（斷線沒發 left、分頁睡著）
+// 對方最後一則是分頁在背景（bg: 1）時等比較久：Chrome 把背景分頁的計時器節流到約每分鐘一次，照 5 秒算的話他每分鐘冒出來一次、
+// 5 秒後又被移掉，名單一直跳出沒在玩的人（2026-11-25 使用者回報）
+export const HIDDEN_STALE_AFTER = 90;
 export const TELEPORT = 5; // 一次差這麼遠就直接跳過去（剛出現、「前往」、重新落地）
 const MAX_COORD = 10000;
 const MAX_DIP = 2; // 開車時路面最低（地下道約 −0.9）

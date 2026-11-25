@@ -69,7 +69,7 @@ import { loadMyVehicle, saveMyVehicle, type MyVehicle } from '@/city/myVehicle';
 import type { TrackKind } from '@/city/raceTrack';
 import { useCityRace } from '@/city/useCityRace';
 import { layoutCity, type Building } from '@/city/layout';
-import { IDLE_EVERY, parseChat, parsePeer, parsePing, type Ping, type PingKind, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
+import { HIDDEN_STALE_AFTER, IDLE_EVERY, parseChat, parsePeer, parsePing, type Ping, type PingKind, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
 import { parseSnacks } from '@/city/snacks';
 import { parsePolice, parsePoliceHits, type PoliceHit } from '@/city/police';
 import { parseArmy, type ArmyWire } from '@/city/army';
@@ -1352,7 +1352,7 @@ function setLockedBy(id: number, lv: LockWarn) {
 }
 const presence = !PLAY ? undefined : setInterval(() => {
   const now = performance.now();
-  for (const [id, p] of online) if (now - p.seen > STALE_AFTER * 1000) dropPeer(id);
+  for (const [id, p] of online) if (now - p.seen > (p.hidden ? HIDDEN_STALE_AFTER : STALE_AFTER) * 1000) dropPeer(id);
   if (now - budgetAt >= 1000) {
     budgetAt = now;
     for (const p of online.values()) p.events = 0;
