@@ -631,3 +631,5 @@
 ## S189 大樓擺盪重蓋（設計見設計文件 S189、計畫 `docs/designs/2026-11-25-building-rebuild-plan.md`）
 
 - `rebuild.ts`（純函式，`rebuild.test.ts`）：錯開量是占地寬的比例 `[dx, dz]`；`SNAP` 0.05 內吸附、`MAX_STEP` 0.30 單層、`MAX_LEAN` 0.50 累積（跟後端 `api/internal/rebuild` 同一組）；`swingAt(層, 秒)` 擺盪、`land(下面, 落點)` 回位置或 null（重丟）、`floorScore`／`perfection`／`isGrand`（≥ `GRAND` 0.95 華麗版）、`cumulative`／`relative` 互換、`parseRebuilds` 驗伺服器資料
+- 畫歪房子：`CityScene.setRebuilds(map)`（CityView 給 `GET /api/city/rebuilds` 的結果；這座城用得上的〔`stage === 'done'`、層數等於 `floors`〕簽章變了才重建）；`addModels` 遇到有效重蓋的那棟不進整棟模型的分組，改 `addRebuilt`：`floorSlices` 把模型零件（`modelParts`：整棟或疊樓的 `#lo`／`#band`／`#hi`）換到棟中心原點、世界單位後照 `FLOOR_HEIGHT` 用 `kitModel.ts` 的 `sliceY` 一層一層切（最下層、最上層不設邊），每層一個 `addLayer`（照累積錯開量平移；點選、篩選、倒塌照舊），影子代投方塊每層一個；`rebuildHide` 那棟（正在重蓋）整棟不畫
+- 華麗版（`isGrand`，使用者挑的樣子）：`rebuildModel.ts` 的 `makeSpire` 金色尖塔、`makeSearchlights` 兩道疊加光柱（`nightFx` 夜色 > 0.3 才亮並左右掃；**亮不亮改 `beams`、不改外層 `obj`**——外層是 `addProp` 掛的，篩選的 `paint` 會改它的 `visible`，第一版白天也亮）、`makeCarpet` 門口紅毯、`makePlaque(名字)` 「完美重蓋 by …」立牌（canvas，`userData.disposeMap`）；都走 `addProp`。shortcut：碰撞、屋頂高度照原本直筒外框（歪出去的部分走得穿）；2D 像素模式照原本的樓

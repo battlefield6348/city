@@ -155,7 +155,9 @@ import { SCREEN_DEFAULT, tvAdvance, tvKey, tvOn, tvPosition, TV_OFF, type HomeTv
 
 import type { IssueStatus, IssueType } from '@/api/issues';
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
-import { DOOR_DIR, FLOOR_HEIGHT, MODELS, STACKS, doorSide, pickModel, type Kit as ModelKit, type Side } from './model';
+import { DOOR_DIR, FLOOR_HEIGHT, MODELS, STACKS, doorSide, pickModel, type Kit as ModelKit, type ModelPlacement, type Side } from './model';
+import { cumulative, isGrand, type Offset, type Rebuild } from './rebuild';
+import { makeCarpet, makePlaque, makeSearchlights, makeSpire } from './rebuildModel';
 import { lampPosts, LOT_PAD, ROAD, ROADSIDE, type Building, type CityLayout, type District, type SignalPost } from './layout';
 import { AVATARS, avatarModelUrl, type Avatar } from './avatars';
 import { addCar, carPose, carUnder, createTraffic, LANE_OFFSET, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
@@ -1603,6 +1605,13 @@ interface KitMesh {
 // 建築模型（依模型名稱）與換好點綴色的色票（依 kit、類型）
 // accents：每包一張色票，點綴色格換成保留明暗的白色，實際顏色由 shader 乘上每棟的 instanceAccent（S35 起照負責人上色）
 type ModelSet = { meshes: Record<string, KitMesh[]>; accents: Record<ModelKit, THREE.CanvasTexture> };
+
+// 一棟的模型零件與各自往上移多少（原始模型座標，乘 sy 才是世界）：疊樓是下段照原位、標準層一層一層往上接、上段整段往上移
+function modelParts(p: ModelPlacement): [string, number][] {
+  const stack = STACKS[p.model];
+  if (!p.extra || !stack) return [[p.model, 0]];
+  return [[`${p.model}#lo`, 0], ...Array.from({ length: p.extra }, (_, i) => [`${p.model}#band`, (i + 1) * stack.period] as [string, number]), [`${p.model}#hi`, p.extra * stack.period]];
+}
 type DecorKit = Record<DecorKind, KitMesh[]>;
 type SnackKit = Record<Snack, KitMesh[]>;
 
@@ -1952,6 +1961,8 @@ export class CityScene {
   private layers: Layer[] = [];
   // 起重機、旗子：一棟一組，篩選掉時直接隱藏
   private props: THREE.Object3D[] = [];
+  private rebuilds = new Map<string, Rebuild>(); // 擺盪重蓋（S189）伺服器的全部紀錄
+  private rebuildHide: string | null = null; // 正在重蓋的那棟：城裡不畫，由遊戲自己畫
   // 紅綠燈的燈：每座三顆（紅、黃、綠），axis 是它管哪個方向的車；phase 變了才重新上色
   private signals: { mesh: THREE.InstancedMesh; lights: { axis: 'ew' | 'ns'; color: SignalColor }[] } | null = null;
   private signalPhase = '';
@@ -17513,22 +17524,24 @@ export class CityScene {
     const byKey = new Map(districts.map((d) => [d.key, d]));
     // 同一款模型一組（S35 前還要再分類型，因為類型色換在色票上）；屋頂顏色逐棟給（roofColor）
     const groups = new Map<string, ({ b: Building } & Omit<Decor, 'color'>)[]>();
+    const rebuilt: Building[] = [];
     for (const b of list) {
       const d = byKey.get(b.districtKey);
-      const p = pickModel(b, d ? doorSide(b, d) : 's');
+      const door = d ? doorSide(b, d) : 's';
+      const p = pickModel(b, door);
       if (!p) continue;
-      const put = (model: string, dy: number) => {
+      // 擺盪重蓋過的（S189）、正在重蓋的另外畫
+      if (this.rebuildHide === b.key) continue;
+      const rb = this.activeRebuild(b);
+      if (rb) {
+        this.addRebuilt(set, b, p, door, rb);
+        rebuilt.push(b);
+        continue;
+      }
+      for (const [model, dy] of modelParts(p)) {
         const items = groups.get(model) ?? [];
         items.push({ b, x: b.x, y: PLATE_TOP + dy * p.sy, z: b.z, ry: p.rotY, sx: p.sx, sy: p.sy, sz: p.sz });
         groups.set(model, items);
-      };
-      const stack = STACKS[p.model];
-      if (!p.extra || !stack) put(p.model, 0);
-      else {
-        // 疊樓：下段照原位，標準層一層一層往上接，上段整段往上移
-        put(`${p.model}#lo`, 0);
-        for (let i = 1; i <= p.extra; i++) put(`${p.model}#band`, i * stack.period);
-        put(`${p.model}#hi`, p.extra * stack.period);
       }
     }
     const white = new THREE.Color('#ffffff');
@@ -17555,8 +17568,8 @@ export class CityScene {
       }
     }
 
-    // 影子由看不見的方塊代投（一棟一個、高到蓋好的樓層）：模型三角形多，再畫一輪影子太貴
-    const built = list.filter((b) => b.builtFloors > 0);
+    // 影子由看不見的方塊代投（一棟一個、高到蓋好的樓層）：模型三角形多，再畫一輪影子太貴；重蓋過的每層一個、跟著錯開
+    const built = list.filter((b) => b.builtFloors > 0 && !rebuilt.includes(b) && this.rebuildHide !== b.key);
     // 走 addLayer（不能點）而不是 addDecor：倒塌（S63）照 layers 壓扁，影子才跟著倒
     this.addLayer(
       new THREE.BoxGeometry(1, 1, 1),
@@ -17564,9 +17577,103 @@ export class CityScene {
       built.map((b) => {
         const h = b.builtFloors * FLOOR_HEIGHT;
         return { b, x: b.x, y: PLATE_TOP + h / 2, z: b.z, sx: b.size, sy: h, sz: b.size, color: white };
-      }),
+      }).concat(rebuilt.flatMap((b) => cumulative(this.rebuilds.get(b.key)!.offsets).map(([cx, cz], f) => ({
+        b, x: b.x + cx * b.size, y: PLATE_TOP + (f + 0.5) * FLOOR_HEIGHT, z: b.z + cz * b.size, sx: b.size, sy: FLOOR_HEIGHT, sz: b.size, color: white
+      })))),
       { shadow: true }
     );
+  }
+
+  /**
+   * 擺盪重蓋（S189）：CityView 給伺服器的全部紀錄。這座城裡用得上的（Done、層數對得上）變了才用同一份佈局重建。
+   */
+  setRebuilds(map: Map<string, Rebuild>) {
+    const sig = (m: Map<string, Rebuild>) => (this.layout?.buildings ?? []).map((b) => { const r = m.get(b.key); return r && this.usable(b, r) ? `${b.key}:${r.builder}:${r.offsets.join(';')}` : ''; }).join('|');
+    const before = sig(this.rebuilds);
+    this.rebuilds = map;
+    if (this.layout && sig(map) !== before) this.setLayout(this.layout, false);
+  }
+
+  private usable = (b: Building, r: Rebuild) => b.stage === 'done' && r.offsets.length === b.floors;
+
+  // 這棟要照重蓋的樣子畫：每層離地基中心的位置；沒有或對不上是 null
+  private activeRebuild(b: Building): Offset[] | null {
+    const r = this.rebuilds.get(b.key);
+    return r && this.usable(b, r) ? cumulative(r.offsets) : null;
+  }
+
+  // 一棟的模型照樓層切片（S189）：每個零件換到「棟中心為原點、離街區面高度、世界單位」，再照每層的高度切；回 [層, 幾何, 零件] 給畫的人
+  private floorSlices(set: ModelSet, p: ModelPlacement, floors: number): { f: number; geo: THREE.BufferGeometry; km: KitMesh }[] {
+    const out: { f: number; geo: THREE.BufferGeometry; km: KitMesh }[] = [];
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, p.rotY, 0, 'YXZ'));
+    for (const [model, dy] of modelParts(p)) {
+      const m = new THREE.Matrix4().compose(new THREE.Vector3(0, dy * p.sy, 0), q, new THREE.Vector3(p.sx, p.sy, p.sz));
+      for (const km of set.meshes[model]!) {
+        const whole = km.geo.clone().applyMatrix4(m);
+        for (let f = 0; f < floors; f++) {
+          // 最下層、最上層不設邊（屋頂突出物、地面以下的不切掉）
+          const geo = sliceY(whole, f === 0 ? -Infinity : f * FLOOR_HEIGHT, f === floors - 1 ? Infinity : (f + 1) * FLOOR_HEIGHT);
+          if (geo.getAttribute('position').count) out.push({ f, geo, km });
+          else geo.dispose();
+        }
+        whole.dispose();
+      }
+    }
+    return out;
+  }
+
+  // 重蓋過的大樓（S189）：每層一組、照累積錯開量平移，點選、篩選、倒塌都照 layers；完美度到華麗版加尖塔、探照燈、紅毯、立牌
+  private addRebuilt(set: ModelSet, b: Building, p: ModelPlacement, door: Side, cum: Offset[]) {
+    const kit = MODELS[p.model]!.kit;
+    const map = set.accents[kit];
+    const white = new THREE.Color('#ffffff');
+    const mats = new Map<KitMesh, THREE.MeshLambertMaterial>();
+    let top = 0;
+    for (const { f, geo, km } of this.floorSlices(set, p, cum.length)) {
+      const mat = mats.get(km) ?? mats.set(km, new THREE.MeshLambertMaterial({ map, color: km.color })).get(km)!;
+      if (f === cum.length - 1) { geo.computeBoundingBox(); top = Math.max(top, geo.boundingBox!.max.y); }
+      const [cx, cz] = cum[f]!;
+      this.addLayer(geo, mat, [{ b, x: b.x + cx * b.size, y: PLATE_TOP, z: b.z + cz * b.size, color: white }], {
+        pickable: true,
+        dimInShader: true,
+        accent: { cells: ACCENT_CELLS[kit], flipY: map.flipY, colors: [this.roofColor(b)] }
+      });
+    }
+    const r = this.rebuilds.get(b.key)!;
+    if (!isGrand(r.offsets)) return;
+    const [tx, tz] = cum[cum.length - 1]!;
+    const spire = makeSpire(b.size);
+    this.addProp(spire, b, PLATE_TOP + top);
+    spire.position.x += tx * b.size;
+    spire.position.z += tz * b.size;
+    const lights = makeSearchlights();
+    lights.obj.traverse((o) => (o.userData.mover = true));
+    this.addProp(lights.obj, b, PLATE_TOP + top + 0.3);
+    lights.obj.position.x += tx * b.size;
+    lights.obj.position.z += tz * b.size;
+    lights.obj.traverse((o) => (o.castShadow = false));
+    const shine = (night: number) => {
+      lights.beams.visible = night > 0.3;
+      if (lights.beams.visible) lights.sweep(Date.now() / 1000);
+    };
+    shine(this.nightness());
+    this.nightFx.push(shine);
+    // 門口：紅毯與立牌（朝門外）
+    const dir = DOOR_DIR[door];
+    const ry = Math.atan2(dir.x, dir.z);
+    const edge = b.size / 2;
+    const carpet = new THREE.Group();
+    carpet.add(makeCarpet());
+    carpet.rotation.y = ry;
+    this.addProp(carpet, b, PLATE_TOP);
+    carpet.position.x += dir.x * edge + cum[0]![0] * b.size;
+    carpet.position.z += dir.z * edge + cum[0]![1] * b.size;
+    const plaque = makePlaque(r.builder);
+    plaque.rotation.y = ry;
+    this.addProp(plaque, b, PLATE_TOP);
+    const side = { x: -dir.z, z: dir.x }; // 紅毯旁邊
+    plaque.position.x += dir.x * (edge + 0.5) + side.x * 0.55;
+    plaque.position.z += dir.z * (edge + 0.5) + side.z * 0.55;
   }
 
   private addLayer(

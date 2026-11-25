@@ -69,6 +69,7 @@ import { loadMyVehicle, saveMyVehicle, type MyVehicle } from '@/city/myVehicle';
 import type { TrackKind } from '@/city/raceTrack';
 import { useCityRace } from '@/city/useCityRace';
 import { layoutCity, type Building } from '@/city/layout';
+import { isGrand, parseRebuilds, type Rebuild } from '@/city/rebuild';
 import { HIDDEN_STALE_AFTER, IDLE_EVERY, parseChat, parsePeer, parsePing, type Ping, type PingKind, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
 import { parseSnacks } from '@/city/snacks';
 import { parsePolice, parsePoliceHits, type PoliceHit } from '@/city/police';
@@ -249,6 +250,17 @@ async function load(fitCamera: boolean) {
 }
 
 watch(dimmed, (d) => scene.value?.setDimmed(d));
+
+// 大樓擺盪重蓋（S189）：全城共用的紀錄，別人蓋完即時同步重抓
+const rebuilds = shallowRef(new Map<string, Rebuild>());
+async function loadRebuilds() {
+  try {
+    rebuilds.value = parseRebuilds(await api<unknown>('GET', '/city/rebuilds'));
+  } catch {
+    // 讀不到就照原本的大樓畫，不擋進城
+  }
+}
+watch(rebuilds, (m) => scene.value?.setRebuilds(m));
 // 每個人的顏色（S35）：屋頂照負責人上色，成員名單（含別人改顏色時的即時同步）變了就交給場景
 const ownerColors = computed(() => new Map(people.people.map((p) => [p.id, colorOf(p)])));
 watch(ownerColors, (c) => scene.value?.setOwnerColors(c));
@@ -561,6 +573,8 @@ onMounted(async () => {
   scene.value.setPaused(!!openKey.value);
   if (myAvatar.value) scene.value.setAvatar(myAvatar.value);
   scene.value.setOwnerColors(ownerColors.value);
+  scene.value.setRebuilds(rebuilds.value);
+  void loadRebuilds();
   if (view2d.value) scene.value.setView2d(true);
   scene.value.setEma(loadEmas(auth.user?.id ?? null).length);
   await load(true);
@@ -1481,6 +1495,8 @@ onBeforeUnmount(() => {
 
 // 即時同步：別人改了相關資料就重抓（300ms 內的多個通知合併成一次）
 const offChange = onDataChange(() => load(false), ['issues', 'sprints', 'users']);
+const offRebuilds = onDataChange(loadRebuilds, ['rebuilds']);
+onBeforeUnmount(offRebuilds);
 onBeforeUnmount(offChange);
 </script>
 
