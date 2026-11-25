@@ -6,6 +6,7 @@ export const SNAP = 0.05; // 這以內吸附對齊、算「完美！」
 export const MAX_STEP = 0.3;
 export const MAX_LEAN = 0.5;
 export const GRAND = 0.95; // 完美度到這裡是華麗版
+export const MIN_FLOORS = 6; // 五層以下不能重蓋（2026-11-25 使用者：不然探照燈太多）；跟後端 minFloors 同一個數
 
 export type Offset = [number, number];
 export interface Rebuild {

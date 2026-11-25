@@ -20,6 +20,7 @@ const (
 	maxLean   = 0.50
 	tolerance = 1e-6
 	maxFloors = 1000 // 點數上限 999
+	minFloors = 6    // 五層以下不能重蓋（使用者：不然探照燈太多）
 )
 
 type Offset [2]float64
@@ -120,6 +121,10 @@ func Register(g *gin.RouterGroup, db *gorm.DB, requireAdmin gin.HandlerFunc) {
 		floors := floorsOf(i.StoryPoints)
 		if floors > maxFloors {
 			fail(c, 400, "樓層太多")
+			return
+		}
+		if floors < minFloors {
+			fail(c, 400, "六層以上的大樓才能重蓋")
 			return
 		}
 		if err := validOffsets(req.Offsets, floors); err != nil {

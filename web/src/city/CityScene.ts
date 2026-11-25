@@ -156,7 +156,7 @@ import { SCREEN_DEFAULT, tvAdvance, tvKey, tvOn, tvPosition, TV_OFF, type HomeTv
 import type { IssueStatus, IssueType } from '@/api/issues';
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
 import { DOOR_DIR, FLOOR_HEIGHT, MODELS, STACKS, doorSide, pickModel, type Kit as ModelKit, type ModelPlacement, type Side } from './model';
-import { cumulative, isGrand, relative, type Offset, type Rebuild } from './rebuild';
+import { cumulative, isGrand, MIN_FLOORS, relative, type Offset, type Rebuild } from './rebuild';
 import { HANG, release, startGame, stepGame, type RebuildGame } from './rebuildGame';
 import { makeCarpet, makeHook, makePlaque, makeSearchlights, makeSpire } from './rebuildModel';
 import { lampPosts, LOT_PAD, ROAD, ROADSIDE, type Building, type CityLayout, type District, type SignalPost } from './layout';
@@ -17676,7 +17676,7 @@ export class CityScene {
     if (this.layout && (unhide || sig(map) !== before)) this.setLayout(this.layout, false);
   }
 
-  private usable = (b: Building, r: Rebuild) => b.stage === 'done' && r.offsets.length === b.floors;
+  private usable = (b: Building, r: Rebuild) => b.stage === 'done' && b.floors >= MIN_FLOORS && r.offsets.length === b.floors; // 五層以下的舊紀錄照原本的畫
 
   /**
    * 擺盪重蓋（S189）：準心對到 Done 的大樓按 K。那棟藏起來、鏡頭拉到門那面斜前方，一層一層吊著擺、空白鍵或左鍵放下；
@@ -17684,7 +17684,7 @@ export class CityScene {
    */
   private startRebuild(): boolean {
     const b = this.hovered && this.layout?.buildings.find((x) => x.key === this.hovered);
-    if (!b || b.stage !== 'done' || !this.models || !this.layout || this.pixelOn || this.driving || this.inVehicle || this.aboard || this.tower || this.kaiju || this.odm || this.seaPilot || this.seaCombat?.active || this.boating || this.interior || this.inOfficeRoom || this.cookCam.on || !this.canFight()) return false;
+    if (!b || b.stage !== 'done' || b.floors < MIN_FLOORS || !this.models || !this.layout || this.pixelOn || this.driving || this.inVehicle || this.aboard || this.tower || this.kaiju || this.odm || this.seaPilot || this.seaCombat?.active || this.boating || this.interior || this.inOfficeRoom || this.cookCam.on || !this.canFight()) return false;
     const d = this.layout.districts.find((x) => x.key === b.districtKey);
     const door = d ? doorSide(b, d) : 's';
     const p = pickModel(b, door);

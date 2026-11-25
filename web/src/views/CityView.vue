@@ -69,7 +69,7 @@ import { loadMyVehicle, saveMyVehicle, type MyVehicle } from '@/city/myVehicle';
 import type { TrackKind } from '@/city/raceTrack';
 import { useCityRace } from '@/city/useCityRace';
 import { layoutCity, type Building } from '@/city/layout';
-import { isGrand, parseRebuilds, type Offset, type Rebuild } from '@/city/rebuild';
+import { isGrand, MIN_FLOORS, parseRebuilds, type Offset, type Rebuild } from '@/city/rebuild';
 import { FLASH_SECONDS } from '@/city/rebuildGame';
 import { HIDDEN_STALE_AFTER, IDLE_EVERY, parseChat, parsePeer, parsePing, type Ping, type PingKind, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
 import { parseSnacks } from '@/city/snacks';
@@ -330,7 +330,7 @@ const tip = ref<{ b: Building; x: number; y: number } | null>(null);
 const tipIssue = computed(() => (tip.value ? byKey.value.get(tip.value.b.key) : undefined));
 const tipRebuild = computed(() => {
   const r = tip.value && rebuilds.value.get(tip.value.b.key);
-  return r && tip.value!.b.stage === 'done' && r.offsets.length === tip.value!.b.floors && isGrand(r.offsets) ? r : null;
+  return r && tip.value!.b.stage === 'done' && tip.value!.b.floors >= MIN_FLOORS && r.offsets.length === tip.value!.b.floors && isGrand(r.offsets) ? r : null;
 });
 const TIP_W = 300;
 const TIP_H = 90;
@@ -1602,7 +1602,7 @@ onBeforeUnmount(offChange);
           </div>
           <div v-if="tipRebuild" class="tip-rebuild">🏅 完美重蓋 by {{ tipRebuild.builder }}</div>
           <div v-if="PLAY && auth.isAdmin && cityMode === 'walk' && !view2d && rebuilds.has(tip.b.key)" class="tip-rebuild" data-testid="city-rebuild-reset">管理員：按 L 重置成原本的樣子</div>
-          <div v-if="PLAY && cityMode === 'walk' && !view2d && !piloting && !inCar && tip.b.stage === 'done'" class="tip-rebuild" data-testid="city-rebuild-hint">按 K 擺盪重蓋這棟</div>
+          <div v-if="PLAY && cityMode === 'walk' && !view2d && !piloting && !inCar && tip.b.stage === 'done' && tip.b.floors >= MIN_FLOORS" class="tip-rebuild" data-testid="city-rebuild-hint">按 K 擺盪重蓋這棟</div>
         </div>
         <div v-if="rebuildHud" class="rebuild-hud" data-testid="city-rebuild" role="status">
           <strong>擺盪重蓋 · 第 {{ rebuildHud.floor + 1 }}／{{ rebuildHud.total }} 層</strong>

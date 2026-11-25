@@ -27,12 +27,14 @@ func TestRebuildValidatesAndOverwrites(t *testing.T) {
 		testutil.Decode(t, w, &got)
 		return got.Key
 	}
-	done := create("done", 1.5) // 2 層
+	done := create("done", 6.5) // 7 層
 	wip := create("in_progress", 2)
 	put := func(token, key string, offsets [][2]float64) int {
 		return e.Do("PUT", "/api/city/rebuilds/"+key, token, map[string]any{"offsets": offsets}).Code
 	}
-	ok := [][2]float64{{0, 0}, {0.2, 0}}
+	ok := [][2]float64{{0, 0}, {0.2, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}}
+	flat := [][2]float64{{0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}}
+	small := create("done", 5)
 	cases := []struct {
 		name  string
 		token string
@@ -42,10 +44,11 @@ func TestRebuildValidatesAndOverwrites(t *testing.T) {
 	}{
 		{"檢視者", viewer, done, ok, 403},
 		{"沒做完", light, wip, [][2]float64{{0, 0}, {0, 0}}, 400},
+		{"五層以下", light, small, [][2]float64{{0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}}, 400},
 		{"找不到", light, "IINI-99999", ok, 404},
 		{"層數不對", light, done, [][2]float64{{0, 0}}, 400},
-		{"單層太歪", light, done, [][2]float64{{0.31, 0}, {0, 0}}, 400},
-		{"累積太歪", light, done, [][2]float64{{0.3, 0}, {0.25, 0}}, 400},
+		{"單層太歪", light, done, [][2]float64{{0.31, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}}, 400},
+		{"累積太歪", light, done, [][2]float64{{0.3, 0}, {0.25, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}}, 400},
 		{"合法", light, done, ok, 200},
 	}
 	for _, c := range cases {
@@ -57,7 +60,7 @@ func TestRebuildValidatesAndOverwrites(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"builder":"light"`) || !strings.Contains(w.Body.String(), `"key":"`+done+`"`) {
 		t.Fatalf("列表 %d: %s", w.Code, w.Body)
 	}
-	if put(ryuk, done, [][2]float64{{0, 0}, {0, 0}}) != 200 {
+	if put(ryuk, done, flat) != 200 {
 		t.Fatal("別人再蓋應該蓋掉")
 	}
 	w = e.Do("GET", "/api/city/rebuilds", light, nil)
@@ -65,8 +68,8 @@ func TestRebuildValidatesAndOverwrites(t *testing.T) {
 		t.Fatalf("蓋掉後 %s", w.Body)
 	}
 	// 重置：只有管理員、只刪指定那棟
-	other := create("done", 1)
-	if put(light, other, [][2]float64{{0.1, 0}}) != 200 {
+	other := create("done", 6)
+	if put(light, other, flat[:6]) != 200 {
 		t.Fatal("另一棟")
 	}
 	admin := e.Login("admin", "admin-pass")
