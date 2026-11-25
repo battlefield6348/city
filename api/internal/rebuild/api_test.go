@@ -10,6 +10,7 @@ import (
 
 func TestRebuildValidatesAndOverwrites(t *testing.T) {
 	e := testutil.NewEnv(t, "rebuild")
+	e.SeedUser("admin", "admin-pass", user.RoleAdmin)
 	e.SeedUser("light", "member-pass", user.RoleMember)
 	e.SeedUser("ryuk", "member-pass", user.RoleMember)
 	e.SeedUser("viewer", "viewer-pass", user.RoleViewer)
@@ -62,5 +63,24 @@ func TestRebuildValidatesAndOverwrites(t *testing.T) {
 	w = e.Do("GET", "/api/city/rebuilds", light, nil)
 	if !strings.Contains(w.Body.String(), `"builder":"ryuk"`) || strings.Count(w.Body.String(), `"key"`) != 1 {
 		t.Fatalf("蓋掉後 %s", w.Body)
+	}
+	// 重置：只有管理員、只刪指定那棟
+	other := create("done", 1)
+	if put(light, other, [][2]float64{{0.1, 0}}) != 200 {
+		t.Fatal("另一棟")
+	}
+	admin := e.Login("admin", "admin-pass")
+	if w := e.Do("DELETE", "/api/city/rebuilds/"+done, light, nil); w.Code != 403 {
+		t.Fatalf("成員重置 %d", w.Code)
+	}
+	if w := e.Do("DELETE", "/api/city/rebuilds/"+done, admin, nil); w.Code != 204 {
+		t.Fatalf("管理員重置 %d: %s", w.Code, w.Body)
+	}
+	if w := e.Do("DELETE", "/api/city/rebuilds/"+done, admin, nil); w.Code != 404 {
+		t.Fatalf("重置兩次 %d", w.Code)
+	}
+	w = e.Do("GET", "/api/city/rebuilds", light, nil)
+	if strings.Contains(w.Body.String(), `"key":"`+done+`"`) || !strings.Contains(w.Body.String(), `"key":"`+other+`"`) {
+		t.Fatalf("只該刪那棟 %s", w.Body)
 	}
 }

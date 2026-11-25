@@ -167,6 +167,7 @@ S151 附件：「一、工作績效」（`section=work`）與「三、困難、�
 | `DELETE /api/city/notebook/:id` | 本人或管理員可刪，成功回 204；不是自己的回 404 |
 | `GET /api/city/rebuilds` | 城市大樓擺盪重蓋（S189）：回全部 `[{key,offsets,builder,updated_at}]`；`offsets` 是每層相對下一層的 `[dx,dz]`（占地寬的比例），`builder` 是最後蓋的人 |
 | `PUT /api/city/rebuilds/:key` | `{offsets:[[dx,dz],…]}`：單要是 Done、層數等於點數（1 點 1 層、小數進位、沒估點 1 層）、每層錯開 ≤ 0.30、累積 ≤ 0.50；同一棟後蓋的蓋掉前一版；檢視者、唯讀 token 不可寫 |
+| `DELETE /api/city/rebuilds/:key` | 管理員把指定那棟重置回原本的樣子，成功 204；那棟沒重蓋過 404 |
 
 ## 市政大樓冒險者公會
 

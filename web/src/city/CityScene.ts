@@ -1523,6 +1523,7 @@ export interface CitySceneEvents {
   notebook?: () => void; // 一樓餐桌的筆記本（S171）
   rebuild?: (hud: RebuildHud | null) => void; // 擺盪重蓋（S189）進行中：第幾層、剛剛完美或太歪；null 是結束
   rebuilt?: (key: string, offsets: Offset[]) => void; // 擺盪重蓋蓋完：每層相對下一層的錯開量
+  resetRebuild?: (key: string) => void; // 準心對到重蓋過的大樓按 L（管理員重置，CityView 判斷權限與確認）
   loot?: (bag: LootBag, owned: OwnedLoot, notice?: string) => void; // 好市多戰利品狀態變更（S160）
   promptLabel?: (label: string | null) => void; // 好市多／住家的動態提示文字變了（坐下、換台時 carHint 不變，畫面原本不會更新）
   rush?: (info: RushHud | null) => void;
@@ -1608,6 +1609,37 @@ interface KitMesh {
 }
 // 建築模型（依模型名稱）與換好點綴色的色票（依 kit、類型）
 // accents：每包一張色票，點綴色格換成保留明暗的白色，實際顏色由 shader 乘上每棟的 instanceAccent（S35 起照負責人上色）
+// 擺盪重蓋的每層實心內芯（2026-11-25 使用者：歪了之後中間是空的、看得穿）：模型是空心的殼，照樓層切開後上下都開口，
+// 錯開的地方看進去是空的。每層塞一塊比牆內縮的方塊當樓板；大小取最窄那層的外框（含遮雨棚、招牌的那層外框會比牆大，塞進去會凸出牆外），最上層有屋頂、不算
+const CORE_INSET = 0.94;
+const CORE_COLOR = '#5d636e';
+// 只有牆整層高都有的樓層才塞（模型屋頂上的水塔、機房那幾層不塞，不然屋頂上多出一塊黑方塊），回每層一個（沒有是 null）
+function floorCores(slices: { f: number; geo: THREE.BufferGeometry }[], floors: number): ({ x: number; z: number; w: number; d: number } | null)[] {
+  const boxes = Array.from({ length: floors }, () => new THREE.Box3());
+  for (const { f, geo } of slices) {
+    geo.computeBoundingBox();
+    boxes[f]!.union(geo.boundingBox!);
+  }
+  const area = (bx: THREE.Box3) => (bx.max.x - bx.min.x) * (bx.max.z - bx.min.z);
+  // 整層高都有東西、而且外框不比最大那層小太多的才算有牆（屋頂上的細長天線、水塔也會整層高）；最上層也要塞，不然從下面看得到屋頂板的底面（黑的）
+  const full = boxes.map((bx, f) => !bx.isEmpty() && bx.min.y <= f * FLOOR_HEIGHT + 0.05 && bx.max.y >= (f + 1) * FLOOR_HEIGHT - 0.05);
+  const biggest = Math.max(0, ...boxes.filter((_, f) => full[f]).map(area));
+  const walled = boxes.map((bx, f) => full[f]! && area(bx) >= biggest * 0.6);
+  const best = boxes.filter((_, f) => walled[f]).reduce<THREE.Box3 | null>((m, bx) => (!m || area(bx) < area(m) ? bx : m), null);
+  if (!best) return boxes.map(() => null);
+  const cx = (best.min.x + best.max.x) / 2;
+  const cz = (best.min.z + best.max.z) / 2;
+  const hw = ((best.max.x - best.min.x) * CORE_INSET) / 2;
+  const hd = ((best.max.z - best.min.z) * CORE_INSET) / 2;
+  return boxes.map((bx, f) => {
+    if (!walled[f]) return null;
+    // 再夾進這層自己的外框裡
+    const x0 = Math.max(cx - hw, bx.min.x), x1 = Math.min(cx + hw, bx.max.x);
+    const z0 = Math.max(cz - hd, bx.min.z), z1 = Math.min(cz + hd, bx.max.z);
+    return x1 > x0 && z1 > z0 ? { x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0 } : null;
+  });
+}
+
 const REBUILD_CLEAR = 7.5; // 擺盪重蓋時周圍多遠的建築不畫（比鏡頭距離多一點）
 const REBUILD_CAM_DIST = 5.5; // 鏡頭離那棟中心多遠（側面）
 const REBUILD_CAM_UP = 0.6; // 鏡頭比看的點高多少（接近平視）
@@ -1915,6 +1947,7 @@ interface Layer {
   owners: Building[];
   base: THREE.Color[];
   pickable: boolean;
+  ghost: boolean; // 藍圖樓層：點得到、但子彈飛彈穿得過（2026-11-25 使用者：藍藍的不該擋子彈跟飛彈）
   // 有貼圖的建築模型：instance 色是乘在貼圖上的，怎麼混都混不成天空色，篩選改由 shader 在貼圖之後混（dimInShader）
   dim?: THREE.InstancedBufferAttribute;
 }
@@ -9228,7 +9261,7 @@ export class CityScene {
     // 最先打到什麼：建築（three 的射線，順便拿到那一面的方向留彈孔）、人、車、細東西、地面
     this.raycaster.set(origin, dir);
     this.raycaster.far = range;
-    const wallHit = this.raycaster.intersectObjects(this.layers.filter((l) => l.pickable).map((l) => l.mesh), false)[0];
+    const wallHit = this.raycaster.intersectObjects(this.solidMeshes(), false)[0];
     this.raycaster.far = Infinity;
     const baseHit = this.baseHit(origin, dir, range); // 基地的圍牆、瞭望塔、建築（S128）也擋子彈
     const wall = Math.min(wallHit?.distance ?? Infinity, baseHit?.dist ?? Infinity);
@@ -9494,7 +9527,7 @@ export class CityScene {
     } else {
       this.raycaster.setFromCamera(SCREEN_CENTER, this.camera);
       this.raycaster.far = HELI_ROCKET_RANGE;
-      const wall = this.raycaster.intersectObjects(this.layers.filter((l) => l.pickable).map((l) => l.mesh), false)[0];
+      const wall = this.raycaster.intersectObjects(this.solidMeshes(), false)[0];
       this.raycaster.far = Infinity;
       const { origin, direction } = this.raycaster.ray;
       const ground = this.rayFloor(origin, direction);
@@ -9508,7 +9541,7 @@ export class CityScene {
     if (len > 1e-6) {
       this.raycaster.set(from, dir.divideScalar(len));
       this.raycaster.far = len;
-      const block = this.raycaster.intersectObjects(this.layers.filter((l) => l.pickable).map((l) => l.mesh), false)[0];
+      const block = this.raycaster.intersectObjects(this.solidMeshes(), false)[0];
       this.raycaster.far = Infinity;
       if (block) to = block.point.clone();
     }
@@ -9637,10 +9670,15 @@ export class CityScene {
   }
 
   // 從 from 往 dir（單位向量）far 以內最先撞到的實體（建築、基地圍牆瞭望塔、路燈樹木花台）的距離；沒有是 null
+  // 擋子彈、飛彈的建築：點得到的那些扣掉藍圖樓層
+  private solidMeshes() {
+    return this.layers.filter((l) => l.pickable && !l.ghost).map((l) => l.mesh);
+  }
+
   private missileWall(from: THREE.Vector3, dir: THREE.Vector3, far: number): number | null {
     this.raycaster.set(from, dir);
     this.raycaster.far = far;
-    let d = this.raycaster.intersectObjects(this.layers.filter((l) => l.pickable).map((l) => l.mesh), false)[0]?.distance ?? Infinity;
+    let d = this.raycaster.intersectObjects(this.solidMeshes(), false)[0]?.distance ?? Infinity;
     this.raycaster.far = Infinity;
     d = Math.min(d, this.baseHit(from, dir, far)?.dist ?? Infinity);
     for (const s of this.shotProps) {
@@ -14617,6 +14655,11 @@ export class CityScene {
       e.preventDefault();
       return;
     }
+    if (e.code === 'KeyL' && !e.repeat && this.hovered && this.rebuilds.has(this.hovered) && this.events.resetRebuild) {
+      this.look.unlock(); // 要點確認視窗
+      this.events.resetRebuild(this.hovered);
+      return;
+    }
     if (this.homeCookingKey(e)) {
       e.preventDefault();
       if (!e.repeat && e.code === 'KeyF') this.cookingAudio.play('throw');
@@ -17346,7 +17389,7 @@ export class CityScene {
       floorGeo,
       new THREE.MeshBasicMaterial({ transparent: true, opacity: gp.opacity, depthWrite: false }),
       ghostItems.map((g) => ({ ...g, color: typeColor(g.b.type).lerp(new THREE.Color(gp.tint), gp.mix) })),
-      { pickable: true }
+      { pickable: true, ghost: true }
     );
     this.addLayer(
       floorGeo,
@@ -17644,7 +17687,11 @@ export class CityScene {
     const floors = Array.from({ length: b.floors }, () => new THREE.Group());
     // shortcut：遊戲中的樓層屋頂是白的（負責人顏色要 instance 屬性），蓋完照城裡的畫法才上色
     // 每層的幾何移到自己的底面當原點：翻下去時以那層底面為軸，不是以地面為軸甩出去
-    for (const { f, geo, mat } of this.floorSlices(this.models, p, b.floors)) floors[f]!.add(new THREE.Mesh(geo.translate(0, -f * FLOOR_HEIGHT, 0), mat));
+    const slices = this.floorSlices(this.models, p, b.floors);
+    const cores = floorCores(slices, b.floors);
+    for (const { f, geo, mat } of slices) floors[f]!.add(new THREE.Mesh(geo.translate(0, -f * FLOOR_HEIGHT, 0), mat));
+    const coreMat = new THREE.MeshLambertMaterial({ color: CORE_COLOR });
+    cores.forEach((c, f) => c && floors[f]!.add(new THREE.Mesh(new THREE.BoxGeometry(c.w, FLOOR_HEIGHT, c.d).translate(c.x, FLOOR_HEIGHT / 2, c.z), coreMat)));
     for (const g of floors) {
       g.visible = false;
       root.add(g);
@@ -17822,8 +17869,14 @@ export class CityScene {
     const map = set.accents[kit];
     const white = new THREE.Color('#ffffff');
     let top = 0;
-    for (const { f, geo, mat } of this.floorSlices(set, p, cum.length)) {
-      if (f === cum.length - 1) { geo.computeBoundingBox(); top = Math.max(top, geo.boundingBox!.max.y); }
+    const slices = this.floorSlices(set, p, cum.length);
+    // 每層一塊內芯，整棟一個 InstancedMesh
+    const cores = floorCores(slices, cum.length).flatMap((c, f) => (c ? [{
+      b, x: b.x + cum[f]![0] * b.size + c.x, y: PLATE_TOP + (f + 0.5) * FLOOR_HEIGHT, z: b.z + cum[f]![1] * b.size + c.z, sx: c.w, sy: FLOOR_HEIGHT, sz: c.d, color: new THREE.Color(CORE_COLOR)
+    }] : []));
+    if (cores.length) this.addLayer(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: CORE_COLOR }), cores, { pickable: true });
+    for (const { f, geo, mat } of slices) {
+      if (f === cum.length - 1) top = Math.max(top, geo.boundingBox!.max.y);
       const [cx, cz] = cum[f]!;
       this.addLayer(geo, mat, [{ b, x: b.x + cx * b.size, y: PLATE_TOP, z: b.z + cz * b.size, color: white }], {
         pickable: true,
@@ -17875,7 +17928,7 @@ export class CityScene {
     items: ({ b: Building; color: THREE.Color; w?: number; h?: number } & Omit<Decor, 'color'>)[],
     // dimInShader：有貼圖的材質，篩選改在 shader 裡變淡（見 dimInShader）
     // accent：建築模型的點綴色格逐棟換色（S35 照負責人），colors 跟 items 一一對應
-    opts: { pickable?: boolean; shadow?: boolean; dimInShader?: boolean; accent?: { cells: [number, number][]; flipY: boolean; colors: THREE.Color[] } }
+    opts: { pickable?: boolean; ghost?: boolean; shadow?: boolean; dimInShader?: boolean; accent?: { cells: [number, number][]; flipY: boolean; colors: THREE.Color[] } }
   ) {
     let dim: THREE.InstancedBufferAttribute | undefined;
     if (opts.dimInShader && items.length) {
@@ -17892,7 +17945,7 @@ export class CityScene {
       !!opts.shadow
     );
     if (!mesh) return;
-    this.layers.push({ mesh, owners: items.map((it) => it.b), base: items.map((it) => it.color.clone()), pickable: !!opts.pickable, dim });
+    this.layers.push({ mesh, owners: items.map((it) => it.b), base: items.map((it) => it.color.clone()), pickable: !!opts.pickable, ghost: !!opts.ghost, dim });
   }
 
   private addProp(obj: THREE.Object3D, b: Building, top: number) {

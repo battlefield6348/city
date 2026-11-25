@@ -283,6 +283,20 @@ function onRebuild(hud: RebuildHud | null) {
   clearTimeout(rebuildFlashTimer);
   rebuildFlashTimer = setTimeout(() => (rebuildFlash.value = null), FLASH_SECONDS * 1000);
 }
+// 管理員重置指定那棟（2026-11-25 使用者）：準心對到重蓋過的按 L
+async function resetRebuild(key: string) {
+  if (!auth.isAdmin || !rebuilds.value.has(key)) return;
+  if (!window.confirm(`把 ${key} 重置回原本的樣子？蓋的人的紀錄會刪掉。`)) return;
+  try {
+    await api('DELETE', `/city/rebuilds/${key}`);
+    const next = new Map(rebuilds.value);
+    next.delete(key);
+    rebuilds.value = next;
+    message.success(`${key} 已重置`);
+  } catch (e) {
+    message.error((e as Error).message);
+  }
+}
 async function onRebuilt(key: string, offsets: Offset[]) {
   // 先照自己蓋的畫（場景等這份紀錄才把那棟畫回來）；成功換成伺服器回的，失敗還原
   const mine: Rebuild = { key, offsets, builder: auth.user?.display_name ?? '', updatedAt: Date.now() };
@@ -520,6 +534,7 @@ onMounted(async () => {
     notebook: () => { notebookOpen.value = true; },
     rebuild: onRebuild,
     rebuilt: (key, offsets) => void onRebuilt(key, offsets),
+    resetRebuild: (key) => void resetRebuild(key),
     loot: (bag, owned) => {
       lootBag.value = bag;
       ownedLoot.value = owned;
@@ -1586,6 +1601,7 @@ onBeforeUnmount(offChange);
             {{ people.nameOf(tipIssue?.assignee_id ?? null) }}
           </div>
           <div v-if="tipRebuild" class="tip-rebuild">🏅 完美重蓋 by {{ tipRebuild.builder }}</div>
+          <div v-if="PLAY && auth.isAdmin && cityMode === 'walk' && !view2d && rebuilds.has(tip.b.key)" class="tip-rebuild" data-testid="city-rebuild-reset">管理員：按 L 重置成原本的樣子</div>
           <div v-if="PLAY && cityMode === 'walk' && !view2d && !piloting && !inCar && tip.b.stage === 'done'" class="tip-rebuild" data-testid="city-rebuild-hint">按 K 擺盪重蓋這棟</div>
         </div>
         <div v-if="rebuildHud" class="rebuild-hud" data-testid="city-rebuild" role="status">

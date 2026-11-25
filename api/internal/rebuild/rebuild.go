@@ -79,7 +79,7 @@ func rows(db *gorm.DB) *gorm.DB {
 	return db.Table("city_rebuilds r").Select("r.issue_number, r.offsets::text AS offsets, u.display_name AS builder, r.updated_at").Joins("JOIN users u ON u.id = r.builder_id")
 }
 
-func Register(g *gin.RouterGroup, db *gorm.DB) {
+func Register(g *gin.RouterGroup, db *gorm.DB, requireAdmin gin.HandlerFunc) {
 	g.GET("/city/rebuilds", func(c *gin.Context) {
 		var list []row
 		if err := rows(db).Scan(&list).Error; err != nil {
@@ -142,5 +142,27 @@ func Register(g *gin.RouterGroup, db *gorm.DB) {
 		}
 		it, _ := r.item()
 		c.JSON(200, it)
+	})
+	// 管理員把指定那棟重置回原本的樣子（2026-11-25 使用者：要能指定某棟，不是一次全部）
+	g.DELETE("/city/rebuilds/:issue", requireAdmin, func(c *gin.Context) {
+		i, err := issue.FindActive(db, c.Param("issue"))
+		if errors.Is(err, issue.ErrNotFound) {
+			fail(c, 404, "找不到這張單")
+			return
+		}
+		if err != nil {
+			fail(c, 500, "讀取工單失敗")
+			return
+		}
+		res := db.Exec("DELETE FROM city_rebuilds WHERE issue_number = ?", i.Number)
+		if res.Error != nil {
+			fail(c, 500, "重置失敗")
+			return
+		}
+		if res.RowsAffected == 0 {
+			fail(c, 404, "這棟沒有重蓋過")
+			return
+		}
+		c.Status(204)
 	})
 }

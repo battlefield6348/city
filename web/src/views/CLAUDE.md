@@ -188,3 +188,5 @@ CityView 接場景 `rush` 事件（`rushHud`）掛 `CityRush`（走路、沒死�
 ## S189 大樓擺盪重蓋
 
 CityView 載入時 `loadRebuilds`（`GET /api/city/rebuilds`，`parseRebuilds`；讀不到照原本的大樓畫）、`onDataChange(loadRebuilds, ['rebuilds'])` 收別人蓋完的，`rebuilds` 交給 `scene.setRebuilds`；`rebuildsSeen` 記看過的最新更新時間，重抓時有別人 30 秒內剛蓋完美（`isGrand`）的就 `scene.celebrate`（第一次載入不放）。場景 `rebuild` 事件設 `rebuildHud`：上方中間 `.rebuild-hud`（`data-testid=city-rebuild`）顯示第幾層與操作，`flash` 跳「完美！」／「太歪了，重丟」0.9 秒；遊戲中藏準心、武器標籤、浮框、「點一下繼續走」，`onPhoneKey` 不理按鍵（T、M、Enter 都不開）。`rebuilt` 先把自己蓋的放進 `rebuilds`（場景等這份才把那棟畫回來）、完美的放煙火並提示，再 `PUT`，失敗提示並重抓。走路時準心對到 Done 的大樓，浮框多「按 K 擺盪重蓋這棟」（`city-rebuild-hint`）；華麗版的那棟多「🏅 完美重蓋 by 名字」。
+
+管理員重置（S189 後續）：場景 `resetRebuild` 事件 → `resetRebuild(key)`：`auth.isAdmin` 而且有紀錄才問 `window.confirm`，`DELETE /api/city/rebuilds/:key` 成功就從 `rebuilds` 拿掉（場景重建回原樣）；浮框 `city-rebuild-reset` 只給管理員。
