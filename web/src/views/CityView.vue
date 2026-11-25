@@ -53,7 +53,7 @@ import { loadEmas } from '@/city/shrine';
 import { loadView, saveView } from '@/city/pixel/viewPref';
 import { disposeSound, isSoundMuted, playBikeBell, playSeaCombat, playSeaMonster, playFirework, setBeachAmbient, setSacredAmbient, setSoundMuted, setSoundNight, unlockSound } from '@/city/sacredSound';
 import type { SiteKind } from '@/city/suburbs';
-import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, type CityMode, type DeathCause, type LapTimer, type RushHud, type TowerHint } from '@/city/CityScene';
+import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, type CityMode, type DeathCause, type LapTimer, type RebuildHud, type RushHud, type TowerHint } from '@/city/CityScene';
 import CityRace from '@/city/CityRace.vue';
 import CityKitchenApp from '@/city/CityKitchenApp.vue';
 import { useHomeCookingRoom } from '@/city/useHomeCookingRoom';
@@ -69,7 +69,7 @@ import { loadMyVehicle, saveMyVehicle, type MyVehicle } from '@/city/myVehicle';
 import type { TrackKind } from '@/city/raceTrack';
 import { useCityRace } from '@/city/useCityRace';
 import { layoutCity, type Building } from '@/city/layout';
-import { isGrand, parseRebuilds, type Rebuild } from '@/city/rebuild';
+import { isGrand, parseRebuilds, type Offset, type Rebuild } from '@/city/rebuild';
 import { HIDDEN_STALE_AFTER, IDLE_EVERY, parseChat, parsePeer, parsePing, type Ping, type PingKind, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
 import { parseSnacks } from '@/city/snacks';
 import { parsePolice, parsePoliceHits, type PoliceHit } from '@/city/police';
@@ -253,14 +253,44 @@ watch(dimmed, (d) => scene.value?.setDimmed(d));
 
 // 大樓擺盪重蓋（S189）：全城共用的紀錄，別人蓋完即時同步重抓
 const rebuilds = shallowRef(new Map<string, Rebuild>());
+let rebuildsSeen = 0; // 看過的最新一筆更新時間：別人剛蓋完美的才放煙火，第一次載入不放
 async function loadRebuilds() {
+  let next: Map<string, Rebuild>;
   try {
-    rebuilds.value = parseRebuilds(await api<unknown>('GET', '/city/rebuilds'));
+    next = parseRebuilds(await api<unknown>('GET', '/city/rebuilds'));
   } catch {
-    // 讀不到就照原本的大樓畫，不擋進城
+    return; // 讀不到就照原本的大樓畫，不擋進城
   }
+  const fresh = [...next.values()].filter((r) => rebuildsSeen && r.updatedAt > rebuildsSeen && Date.now() - r.updatedAt < 30_000 && isGrand(r.offsets));
+  rebuildsSeen = Math.max(rebuildsSeen, Date.now(), ...[...next.values()].map((r) => r.updatedAt));
+  rebuilds.value = next;
+  for (const r of fresh) scene.value?.celebrate(r.key);
 }
 watch(rebuilds, (m) => scene.value?.setRebuilds(m));
+const rebuildHud = ref<RebuildHud | null>(null);
+const rebuildFlash = ref<{ text: string; n: number } | null>(null);
+let rebuildFlashTimer: ReturnType<typeof setTimeout> | undefined;
+function onRebuild(hud: RebuildHud | null) {
+  rebuildHud.value = hud;
+  if (!hud?.flash) return;
+  rebuildFlash.value = { text: hud.flash === 'perfect' ? '完美！' : '太歪了，重丟', n: (rebuildFlash.value?.n ?? 0) + 1 };
+  clearTimeout(rebuildFlashTimer);
+  rebuildFlashTimer = setTimeout(() => (rebuildFlash.value = null), 900);
+}
+async function onRebuilt(key: string, offsets: Offset[]) {
+  // 先照自己蓋的畫（場景等這份紀錄才把那棟畫回來），存檔失敗再重抓伺服器的
+  rebuilds.value = new Map(rebuilds.value).set(key, { key, offsets, builder: auth.user?.display_name ?? '', updatedAt: Date.now() });
+  if (isGrand(offsets)) {
+    scene.value?.celebrate(key);
+    message.success('完美重蓋！這棟升級了');
+  }
+  try {
+    await api('PUT', `/city/rebuilds/${key}`, { offsets });
+  } catch (e) {
+    message.error((e as Error).message);
+    void loadRebuilds();
+  }
+}
 // 每個人的顏色（S35）：屋頂照負責人上色，成員名單（含別人改顏色時的即時同步）變了就交給場景
 const ownerColors = computed(() => new Map(people.people.map((p) => [p.id, colorOf(p)])));
 watch(ownerColors, (c) => scene.value?.setOwnerColors(c));
@@ -268,6 +298,10 @@ watch(ownerColors, (c) => scene.value?.setOwnerColors(c));
 // 滑過建築的提示
 const tip = ref<{ b: Building; x: number; y: number } | null>(null);
 const tipIssue = computed(() => (tip.value ? byKey.value.get(tip.value.b.key) : undefined));
+const tipRebuild = computed(() => {
+  const r = tip.value && rebuilds.value.get(tip.value.b.key);
+  return r && tip.value!.b.stage === 'done' && r.offsets.length === tip.value!.b.floors && isGrand(r.offsets) ? r : null;
+});
 const TIP_W = 300;
 const TIP_H = 90;
 const tipStyle = computed(() => {
@@ -468,6 +502,8 @@ onMounted(async () => {
     ps6: () => { ps6Open.value = true; },
     work: () => { workOpen.value = true; },
     notebook: () => { notebookOpen.value = true; },
+    rebuild: onRebuild,
+    rebuilt: (key, offsets) => void onRebuilt(key, offsets),
     loot: (bag, owned) => {
       lootBag.value = bag;
       ownedLoot.value = owned;
@@ -1107,6 +1143,7 @@ function setMap(open: boolean) {
 function onPhoneKey(e: KeyboardEvent) {
   if (isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
   if (civicOpen.value || guildOpen.value || notebookOpen.value) return; // 選單（naive-ui 自己處理 Esc）與公會自己收按鍵
+  if (rebuildHud.value) return; // 擺盪重蓋中（S189）按鍵都給場景
   if (ps6Open.value) { if (e.code === 'Escape') ps6Open.value = false; return; }
   if (workOpen.value) { if (e.code === 'Escape') workOpen.value = false; return; }
   // 跟隨中 Esc 停止（S49）；詳細面板開著時 Esc 先給面板
@@ -1524,7 +1561,7 @@ onBeforeUnmount(offChange);
             <span class="elevator-floor">{{ elevatorFloor }}F</span>
           </div>
         </div>
-        <div v-if="tip" class="tip" :style="tipStyle">
+        <div v-if="tip && !rebuildHud" class="tip" :style="tipStyle">
           <div class="tip-key">{{ tip.b.key }} · {{ TYPE_LABELS[tip.b.type] }}</div>
           <div class="tip-summary">{{ tip.b.summary }}</div>
           <div class="tip-meta">
@@ -1532,6 +1569,13 @@ onBeforeUnmount(offChange);
             {{ pointsText(tipIssue?.story_points) }} ·
             {{ people.nameOf(tipIssue?.assignee_id ?? null) }}
           </div>
+          <div v-if="tipRebuild" class="tip-rebuild">🏅 完美重蓋 by {{ tipRebuild.builder }}</div>
+          <div v-if="PLAY && cityMode === 'walk' && tip.b.stage === 'done'" class="tip-rebuild" data-testid="city-rebuild-hint">按 K 擺盪重蓋這棟</div>
+        </div>
+        <div v-if="rebuildHud" class="rebuild-hud" data-testid="city-rebuild" role="status">
+          <strong>擺盪重蓋 · 第 {{ rebuildHud.floor + 1 }}／{{ rebuildHud.total }} 層</strong>
+          <span>空白鍵或左鍵放下 · Esc 放棄</span>
+          <span v-if="rebuildFlash" :key="rebuildFlash.n" class="rebuild-flash" :class="{ 'rebuild-flash--miss': rebuildFlash.text !== '完美！' }">{{ rebuildFlash.text }}</span>
         </div>
 
         <div class="walk-bar">
@@ -1555,7 +1599,7 @@ onBeforeUnmount(offChange);
           <n-button :theme-overrides="cityButtonTheme" v-if="PLAY" size="small" :aria-pressed="soundMuted" data-testid="city-sound" @click="toggleSound">{{ soundMuted ? '聲音：關' : '聲音：開' }}</n-button>
         </div>
         <!-- 2D（S125）用游標當準心，不畫畫面中央的準心 -->
-        <div v-if="cityMode === 'walk' && !dead && !view2d && !cookView" class="crosshair" :class="{ 'crosshair--car': inCar }" data-testid="crosshair" />
+        <div v-if="cityMode === 'walk' && !rebuildHud && !dead && !view2d && !cookView" class="crosshair" :class="{ 'crosshair--car': inCar }" data-testid="crosshair" />
         <!-- 血量（S35）：走路時下方中間；被打時整個畫面邊緣閃紅 -->
         <city-cooking-hud v-if="cookHud" :hud="cookHud" :can-end="cookCanEnd" @end="endCooking" @leave="leaveCooking" @pick-order="pickCookOrder" @pick-slot="pickCookSlot" @again="cookAgain" @close="closeCookResult" @reset-camera="scene?.resetCookCam()" @skip-tutorial="finishCookTutorial" @replay-tutorial="replayCookTutorial" />
         <city-rush v-if="PLAY && cityMode === 'walk' && rushHud && !dead" :info="rushHud" :hit="rushHit" :name-of="nameOfConn" />
@@ -1619,7 +1663,7 @@ onBeforeUnmount(offChange);
             <div class="wheel-name">📍 前往這裡</div>
           </div>
         </div>
-        <div v-if="cityMode === 'walk' && !kaiju?.mine && !dead && !cookView && (!piloting || inCar) && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
+        <div v-if="cityMode === 'walk' && !rebuildHud && !kaiju?.mine && !dead && !cookView && (!piloting || inCar) && weapon !== 'punch'" class="weapon-label" data-testid="city-weapon">
           <template v-if="sanctuary">聖地裡武器收起來了</template>
           <template v-else-if="inOffice">OFFICE 裡武器收起來了</template>
           <template v-else>{{ WEAPON_LABELS[weapon] }}<template v-if="isGun(weapon)"> · {{ reloading ? '換彈匣中…' : ammoText(weapon) }}</template></template>
@@ -1727,7 +1771,7 @@ onBeforeUnmount(offChange);
               {{ promptLabel ?? CAR_HINT_TEXT[carHint] }}
             </div>
           </transition>
-          <div v-if="cityMode === 'walk' && carHint !== 'gunnery' && !locked && !cookView && !view2d && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
+          <div v-if="cityMode === 'walk' && !rebuildHud && carHint !== 'gunnery' && !locked && !cookView && !view2d && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
         </div>
         <city-phone
           v-if="phoneOpen"
@@ -2142,6 +2186,43 @@ onBeforeUnmount(offChange);
 .blackout-enter-from,
 .blackout-leave-to {
   opacity: 0;
+}
+.rebuild-hud {
+  position: absolute;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  pointer-events: none;
+  z-index: 2;
+}
+.rebuild-flash {
+  font-size: 28px;
+  font-weight: 700;
+  color: #ffd34d;
+  animation: rebuild-pop 0.9s ease-out;
+}
+.rebuild-flash--miss {
+  color: #ff6b6b;
+}
+@keyframes rebuild-pop {
+  from { transform: scale(1.6); opacity: 0; }
+  20% { transform: scale(1); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rebuild-flash { animation: none; }
+}
+.tip-rebuild {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--iini-accent);
 }
 .crosshair {
   position: absolute;

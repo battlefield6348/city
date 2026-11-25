@@ -105,7 +105,7 @@ import { drawBeach, WATER_Y, type BeachView, type SeaSun } from './beachModel';
 import { BlobShadows, type Blob } from './blobShadows';
 import { flowDir, flowField, navGrid, type NavGrid } from './navGrid';
 import { beachLat, beachWorld, nearLounger } from './beach';
-import { shellEvents, shellsAt } from './fireworks';
+import { LIFE as FIREWORK_LIFE, PATTERNS, shellEvents, shellsAt, type Shell } from './fireworks';
 import { FireworksView, shellBurst, type FireworksAt } from './fireworksModel';
 import { cafePath, insideCafe, nearSeat } from './cafe';
 import { drawCafe, drawCafePath } from './cafeModel';
@@ -156,8 +156,9 @@ import { SCREEN_DEFAULT, tvAdvance, tvKey, tvOn, tvPosition, TV_OFF, type HomeTv
 import type { IssueStatus, IssueType } from '@/api/issues';
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
 import { DOOR_DIR, FLOOR_HEIGHT, MODELS, STACKS, doorSide, pickModel, type Kit as ModelKit, type ModelPlacement, type Side } from './model';
-import { cumulative, isGrand, type Offset, type Rebuild } from './rebuild';
-import { makeCarpet, makePlaque, makeSearchlights, makeSpire } from './rebuildModel';
+import { cumulative, isGrand, relative, type Offset, type Rebuild } from './rebuild';
+import { HANG, release, startGame, stepGame, type RebuildGame } from './rebuildGame';
+import { makeCarpet, makeHook, makePlaque, makeSearchlights, makeSpire } from './rebuildModel';
 import { lampPosts, LOT_PAD, ROAD, ROADSIDE, type Building, type CityLayout, type District, type SignalPost } from './layout';
 import { AVATARS, avatarModelUrl, type Avatar } from './avatars';
 import { addCar, carPose, carUnder, createTraffic, LANE_OFFSET, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
@@ -1520,6 +1521,8 @@ export interface CitySceneEvents {
   ps6?: () => void; // 打開電玩小屋的 PS6 / PS5《GTA 6》電視畫面（S160）
   work?: () => void; // 二樓書桌電腦：快逃.jpg
   notebook?: () => void; // 一樓餐桌的筆記本（S171）
+  rebuild?: (hud: RebuildHud | null) => void; // 擺盪重蓋（S189）進行中：第幾層、剛剛完美或太歪；null 是結束
+  rebuilt?: (key: string, offsets: Offset[]) => void; // 擺盪重蓋蓋完：每層相對下一層的錯開量
   loot?: (bag: LootBag, owned: OwnedLoot, notice?: string) => void; // 好市多戰利品狀態變更（S160）
   promptLabel?: (label: string | null) => void; // 好市多／住家的動態提示文字變了（坐下、換台時 carHint 不變，畫面原本不會更新）
   rush?: (info: RushHud | null) => void;
@@ -1546,6 +1549,7 @@ export interface RushHud {
 
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
+export interface RebuildHud { floor: number; total: number; flash: 'perfect' | 'miss' | null }
 export type CarHint = 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-notebook' | 'home-chair' | 'home-use' | 'costco-door' | 'costco-lift' | 'rush-bell' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'office-screen' | 'office-bar' | 'chair' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall' | 'drown';
@@ -1963,6 +1967,9 @@ export class CityScene {
   private props: THREE.Object3D[] = [];
   private rebuilds = new Map<string, Rebuild>(); // 擺盪重蓋（S189）伺服器的全部紀錄
   private rebuildHide: string | null = null; // 正在重蓋的那棟：城裡不畫，由遊戲自己畫
+  // 擺盪重蓋進行中（S189）：每層一組（還沒用到的藏著）、吊鉤、鏡頭要去的位置
+  private rebuildPlay: { b: Building; g: RebuildGame; root: THREE.Group; floors: THREE.Group[]; hook: THREE.Group; cam: THREE.Vector3; snap: boolean; back: THREE.Quaternion } | null = null;
+  private celebrations: { view: FireworksView; at: FireworksAt; shells: Shell[]; until: number }[] = []; // 完美重蓋的煙火（S189）
   // 紅綠燈的燈：每座三顆（紅、黃、綠），axis 是它管哪個方向的車；phase 變了才重新上色
   private signals: { mesh: THREE.InstancedMesh; lights: { axis: 'ew' | 'ns'; color: SignalColor }[] } | null = null;
   private signalPhase = '';
@@ -4676,6 +4683,7 @@ export class CityScene {
    * 走進去的飛行還沒結束也可以按，直接從半路飛回去；重複按就從目前位置重新飛。
    */
   exitWalk() {
+    this.endRebuild(false);
     this.seaCombat?.stop();
     this.endSeaPilot(false);
     this.leaveGondola();
@@ -5892,6 +5900,7 @@ export class CityScene {
 
   private die(cause: DeathCause, kill: Kill) {
     if (this.kaiju) return; // 變身怪獸無敵（S126）
+    this.endRebuild(false);
     if (this.avatar) { clearSwimPose(this.avatar.root); setSwimRing(this.avatar.root, false); }
     this.aaGun = false;
     this.aaFiring = false;
@@ -10003,7 +10012,7 @@ export class CityScene {
 
   private updateHeld() {
     if (this.cookCam.t > 0) { if (this.held) this.held.obj.visible = false; return; } // 料理鏡頭不拿槍（S186）
-    const gun = this.homeSeated() || this.weapon === 'punch' || this.seaCombat?.active || this.seaPilot || this.kaiju || this.mode !== 'walk' || this.driving || this.inVehicle || this.dead !== null || this.inSanctuary() || this.lying() || this.inOfficeRoom ? null : this.weapon; // OFFICE（S162）不拿武器
+    const gun = this.homeSeated() || this.weapon === 'punch' || this.seaCombat?.active || this.seaPilot || this.kaiju || this.mode !== 'walk' || this.driving || this.inVehicle || this.dead !== null || this.inSanctuary() || this.lying() || this.inOfficeRoom || this.rebuildPlay ? null : this.weapon; // OFFICE（S162）不拿武器
     const h = (this.held = swapHeld(this.scene, this.held, gun));
     const fx = this.odmFx;
     if (fx) for (const b of fx.blades) b.visible = false;
@@ -14591,6 +14600,17 @@ export class CityScene {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (this.mode === 'choose' && e.code === 'Escape') this.cancelChoose();
     if (this.mode !== 'walk' || this.paused) return;
+    // 擺盪重蓋（S189）：空白鍵鬆鉤、Esc 放棄，其他鍵不理
+    if (this.rebuildPlay) {
+      if (e.code === 'Space' || e.code === 'Escape') e.preventDefault();
+      if (e.code === 'Escape') this.endRebuild(false);
+      else if (e.code === 'Space' && !e.repeat) release(this.rebuildPlay.g);
+      return;
+    }
+    if (e.code === 'KeyK' && !e.repeat && this.startRebuild()) {
+      e.preventDefault();
+      return;
+    }
     if (this.homeCookingKey(e)) {
       e.preventDefault();
       if (!e.repeat && e.code === 'KeyF') this.cookingAudio.play('throw');
@@ -15992,6 +16012,9 @@ export class CityScene {
     this.weatherFx.dispose();
     this.skyBodies.dispose();
     this.fireworks.dispose();
+    this.endRebuild(false);
+    for (const c of this.celebrations) c.view.dispose();
+    this.celebrations = [];
     if (this.models) disposeModels(this.models);
     if (this.decorKit) disposeKit(this.decorKit);
     if (this.snackKit) disposeKit(this.snackKit);
@@ -17591,10 +17614,159 @@ export class CityScene {
     const sig = (m: Map<string, Rebuild>) => (this.layout?.buildings ?? []).map((b) => { const r = m.get(b.key); return r && this.usable(b, r) ? `${b.key}:${r.builder}:${r.offsets.join(';')}` : ''; }).join('|');
     const before = sig(this.rebuilds);
     this.rebuilds = map;
-    if (this.layout && sig(map) !== before) this.setLayout(this.layout, false);
+    // 剛蓋完（遊戲結束、那棟還藏著）：跟新紀錄一起重建一次
+    const unhide = this.rebuildHide !== null && !this.rebuildPlay;
+    if (unhide) this.rebuildHide = null;
+    if (this.layout && (unhide || sig(map) !== before)) this.setLayout(this.layout, false);
   }
 
   private usable = (b: Building, r: Rebuild) => b.stage === 'done' && r.offsets.length === b.floors;
+
+  /**
+   * 擺盪重蓋（S189）：準心對到 Done 的大樓按 K。那棟藏起來、鏡頭拉到門那面斜前方，一層一層吊著擺、空白鍵或左鍵放下；
+   * 只在 3D 走路、沒在載具、沒變身時；模型還沒載好不行。
+   */
+  private startRebuild(): boolean {
+    const b = this.hovered && this.layout?.buildings.find((x) => x.key === this.hovered);
+    if (!b || b.stage !== 'done' || !this.models || !this.layout || this.pixelOn || this.driving || this.inVehicle || this.aboard || this.tower || this.kaiju || this.odm || !this.canFight()) return false;
+    const d = this.layout.districts.find((x) => x.key === b.districtKey);
+    const door = d ? doorSide(b, d) : 's';
+    const p = pickModel(b, door);
+    if (!p) return false;
+    const kit = MODELS[p.model]!.kit;
+    const root = new THREE.Group();
+    const floors = Array.from({ length: b.floors }, () => new THREE.Group());
+    const mats = new Map<KitMesh, THREE.MeshLambertMaterial>();
+    // shortcut：遊戲中的樓層屋頂是白的（負責人顏色要 instance 屬性），蓋完照城裡的畫法才上色
+    for (const { f, geo, km } of this.floorSlices(this.models, p, b.floors)) {
+      const mat = mats.get(km) ?? mats.set(km, new THREE.MeshLambertMaterial({ map: this.models.accents[kit], color: km.color })).get(km)!;
+      floors[f]!.add(new THREE.Mesh(geo, mat));
+    }
+    for (const g of floors) {
+      g.visible = false;
+      root.add(g);
+    }
+    const hook = makeHook(8);
+    root.add(hook);
+    this.scene.add(root);
+    this.stopAiming();
+    this.keys.clear();
+    this.look.unlock();
+    this.rebuildHide = b.key;
+    this.setLayout(this.layout, false); // 先把原本那棟拿掉，挑鏡頭時才不會被它自己擋住
+    // 鏡頭從門那面斜前方開始繞一圈找看得到整棟的方向（旁邊的高架、大樓會擋），距離照樓高；擺盪方向是鏡頭的右手邊（畫面上左右擺）
+    const dir = DOOR_DIR[door];
+    const dist = Math.max(7, b.floors * FLOOR_HEIGHT * 1.3);
+    const base = Math.atan2(dir.x, dir.z) + 0.5;
+    const mid = new THREE.Vector3(b.x, PLATE_TOP + (b.floors * FLOOR_HEIGHT) / 2, b.z);
+    let yaw = base;
+    for (let i = 0; i < 8; i++) {
+      const a = base + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (Math.PI / 4);
+      const cam = new THREE.Vector3(b.x + Math.sin(a) * dist, mid.y + 2.5, b.z + Math.cos(a) * dist);
+      this.raycaster.set(mid, cam.clone().sub(mid).normalize());
+      this.raycaster.far = cam.distanceTo(mid);
+      const hit = this.raycaster.intersectObject(this.city, true).length > 0;
+      this.raycaster.far = Infinity;
+      if (!hit) { yaw = a; break; }
+    }
+    const view = { x: -Math.sin(yaw), z: -Math.cos(yaw) };
+    this.rebuildPlay = { b, g: startGame(b.floors, [-view.z, view.x]), root, floors, hook, cam: new THREE.Vector3(b.x + Math.sin(yaw) * dist, 0, b.z + Math.cos(yaw) * dist), snap: true, back: this.camera.quaternion.clone() };
+    this.events.rebuild?.({ floor: 0, total: b.floors, flash: null });
+    return true;
+  }
+
+  private stepRebuild(dt: number) {
+    const r = this.rebuildPlay!;
+    const { b, g } = r;
+    const ev = this.paused ? null : stepGame(g, dt);
+    if (ev === 'done') {
+      this.events.rebuilt?.(b.key, relative(g.placed));
+      this.endRebuild(true);
+      return;
+    }
+    if (ev) this.events.rebuild?.({ floor: g.placed.length, total: g.total, flash: ev === 'perfect' ? 'perfect' : ev === 'miss' ? 'miss' : null });
+    const n = g.placed.length;
+    r.floors.forEach((grp, f) => {
+      grp.visible = f <= n;
+      if (f < n) {
+        grp.position.set(g.placed[f]![0] * b.size + b.x, PLATE_TOP, g.placed[f]![1] * b.size + b.z);
+        grp.rotation.set(0, 0, 0);
+      } else if (f === n) {
+        grp.position.set(g.at[0] * b.size + b.x, PLATE_TOP + g.lift * FLOOR_HEIGHT, g.at[1] * b.size + b.z);
+        // 翻下去：往錯開那邊倒（照離下面那層的方向）
+        const below = g.placed[n - 1] ?? [0, 0];
+        const ox = g.at[0] - below[0];
+        const oz = g.at[1] - below[1];
+        const ol = Math.hypot(ox, oz) || 1;
+        grp.rotation.set((oz / ol) * g.tilt, 0, (-ox / ol) * g.tilt);
+      }
+    });
+    // 吊鉤跟著擺盪中的那層，放開後留在原地
+    r.hook.visible = g.phase !== 'fall';
+    if (g.phase === 'swing') r.hook.position.set(g.at[0] * b.size + b.x, PLATE_TOP + (n + 1 + HANG) * FLOOR_HEIGHT, g.at[1] * b.size + b.z);
+    // 鏡頭跟著蓋到的高度往上（剛開始那格直接跳過去）
+    const lookY = PLATE_TOP + (n + 1) * FLOOR_HEIGHT;
+    r.cam.y = lookY + 2.5;
+    if (r.snap) this.camera.position.copy(r.cam);
+    else this.camera.position.lerp(r.cam, 1 - Math.exp(-4 * dt));
+    r.snap = false;
+    this.camera.lookAt(b.x, lookY, b.z);
+  }
+
+  // 結束重蓋：蓋完（done）那棟先藏著，等 CityView 交回新紀錄（setRebuilds）時一起重建；放棄就馬上照原本的畫回來
+  private endRebuild(done: boolean) {
+    const r = this.rebuildPlay;
+    if (!r) return;
+    this.rebuildPlay = null;
+    this.camera.quaternion.copy(r.back); // 回到按 K 之前看的方向（位置由下一格 walk 放回人身上）
+    this.scene.remove(r.root);
+    const mats = new Set<THREE.Material>();
+    r.root.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      o.geometry.dispose();
+      for (const m of [o.material].flat()) mats.add(m);
+    });
+    mats.forEach((m) => m.dispose());
+    if (!done) {
+      this.rebuildHide = null;
+      if (this.layout) this.setLayout(this.layout, false);
+    }
+    this.events.rebuild?.(null);
+  }
+
+  /** 完美重蓋（S189）：在那棟樓頂放一場煙火（約 8 秒）；CityView 在自己或別人剛蓋完美時呼叫 */
+  celebrate(key: string) {
+    const b = this.layout?.buildings.find((x) => x.key === key);
+    if (!b || this.pixelOn) return;
+    const now = performance.now() / 1000;
+    const view = new FireworksView();
+    this.scene.add(view.points);
+    const shells: Shell[] = Array.from({ length: 10 }, (_, i) => ({
+      at: now + i * 0.7,
+      pattern: PATTERNS[i % PATTERNS.length]!,
+      lat: Math.random() * 2 - 1,
+      height: Math.random(),
+      hue: Math.random(),
+      seed: Math.floor(Math.random() * 1e9)
+    }));
+    // FireworksView 照海上煙火做的：炸開在 y + 32～55、沿 lat 兩邊 45；這裡縮到樓頂上方、兩邊約 7
+    const at: FireworksAt = { origin: { x: b.x, z: b.z }, lat: { x: 0.15, z: 0.1 }, y: PLATE_TOP + b.floors * FLOOR_HEIGHT - 28 };
+    this.celebrations.push({ view, at, shells, until: now + 10 * 0.7 + FIREWORK_LIFE });
+  }
+
+  private updateCelebrations() {
+    if (!this.celebrations.length) return;
+    const now = performance.now() / 1000;
+    this.celebrations = this.celebrations.filter((c) => {
+      if (now < c.until) {
+        c.view.update(c.shells.filter((sh) => now >= sh.at && now < sh.at + FIREWORK_LIFE), now, c.at);
+        return true;
+      }
+      this.scene.remove(c.view.points);
+      c.view.dispose();
+      return false;
+    });
+  }
 
   // 這棟要照重蓋的樣子畫：每層離地基中心的位置；沒有或對不上是 null
   private activeRebuild(b: Building): Offset[] | null {
@@ -17892,6 +18064,10 @@ export class CityScene {
   };
 
   private onDown = (e: PointerEvent) => {
+    if (this.rebuildPlay) { // 擺盪重蓋（S189）：左鍵鬆鉤
+      if (e.button === 0 && !this.paused) release(this.rebuildPlay.g);
+      return;
+    }
     if (this.cookCam.on && !this.paused) {
       if (e.button === 2) this.cookCam.drag = true; // 料理鏡頭：右鍵拖曳轉
       if (e.button === 0) this.clickStagingSlot(e); // v2.18：站在暫放區時左鍵點 3D 格位選格
@@ -17961,6 +18137,7 @@ export class CityScene {
 
   // 只有左鍵算點擊（右鍵是平移）；拖曳旋轉後放開也不算
   private onUp = (e: PointerEvent) => {
+    if (this.rebuildPlay) return; // 重蓋中點畫面不鎖游標
     if (e.button === 2) this.cookCam.drag = false;
     if (this.kaiju && e.button === 0) this.kaiju.held = false;
     if (e.button === 0) this.aaFiring = false;
@@ -18892,6 +19069,7 @@ export class CityScene {
     this.updateWarship(dt); // 軍艦（S147）也先動，甲板上的人跟著
     this.updateOdmGear();
     if (this.flight) this.updateFlight(now);
+    else if (this.mode === 'walk' && this.rebuildPlay) this.stepRebuild(dt);
     else if (this.mode === 'walk' && this.kaiju) this.walkKaiju(dt);
     else if (this.mode === 'walk' && this.piloting) this.flyHeli(dt);
     else if (this.mode === 'walk' && this.seaPilot) this.driveSeaPilot(dt);
@@ -19017,6 +19195,7 @@ export class CityScene {
       });
     this.skyBodies.update(this.camera, this.atm.bodies, this.atm.night, Math.max(this.weather.rain, this.weather.snow * 0.6), this.timeMix);
     this.updateFireworks();
+    this.updateCelebrations();
     // 整個畫面被別的東西蓋住（S130 公會）：照常模擬（車流主機、多人同步），只是不畫
     if (this.covered) {
       // 不畫
