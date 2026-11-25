@@ -473,7 +473,8 @@ const NAPE_HOOK = 20; // 離後頸多近才射得到（約 75 公尺）
 const NAPE_BACK = Math.PI / 3; // 要在巨人背後左右各 60 度內
 const NPC_PLAYER_CHANCE = 0.15; // 電腦怪獸挑目標時把玩家列進去的機率（S188）
 const NPC_TITAN_REACH = 5; // 電腦巨人走到離目標多近開始爆發
-const NPC_VENT_R = 9; // 電腦巨人蒸氣爆發的半徑
+const NPC_VENT_R = 12; // 電腦巨人蒸氣爆發的半徑
+const NPC_VENT_RANGE = 12; // 離目標這麼近就爆發（跟半徑一樣，炸得到目標）
 const NPC_VENT_EVERY = 7; // 幾秒爆發一次
 const TITAN_GROW = 1.5; // 巨人變身後幾秒長到原大（S188）
 const SHAKE = 0.035; // 爆炸在旁邊時鏡頭震多大（弧度，越遠越小）
@@ -12779,7 +12780,7 @@ export class CityScene {
         // 電腦巨人（S188）：走到目標旁就蒸氣爆發（拆樓、炸居民與軍隊，不傷玩家），冷卻 NPC_VENT_EVERY；爆發後 VENT_SHOW 秒 to 帶中心，大家照它畫
         n.vent -= dt;
         if (n.to && n.vent < NPC_VENT_EVERY - VENT_SHOW) n.to = null;
-        if (near && n.vent <= 0) {
+        if (aim && dist < NPC_VENT_RANGE && n.vent <= 0) { // 走近就放（只等走到 reach 的話，身體先把目標樓踩倒、換下一個，永遠放不出來）
           const at = new THREE.Vector3(n.x, ground, n.z);
           this.titanBlast(at, NPC_VENT_R, true);
           n.to = at;
