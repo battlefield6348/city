@@ -4,7 +4,7 @@
 // shortcut: 只是畫面，車、人、列車照樣走得過破洞（碰撞、路面高度沒改）；要掉下去再改 highwayHeight／stationFloor
 import * as THREE from 'three';
 
-export const MAX_HOLES = 32;
+export const MAX_HOLES = 64; // 巨人一次爆炸用兩個（S188），32 個幾次就把變身的大洞蓋掉
 const HOLE_FLOOR = 0.3; // 離地這麼高以下不挖（地面、路面）
 const HOLE_DEPTH = 3; // 破洞往上下各挖多高
 

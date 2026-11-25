@@ -117,3 +117,20 @@ describe('召喚電腦怪獸（S129）', () => {
     expect(pickPrey([[], []], { x: 0, z: 0 }, Math.random)).toBeNull();
   });
 });
+
+import { VENT_MAX_R, VENT_MIN_R, ventRadius } from './kaiju';
+import { parsePeer } from './peers';
+
+describe('巨人（S188）', () => {
+  it('蒸氣爆發半徑照蓄力、夾在上下限', () => {
+    expect(ventRadius(0)).toBe(VENT_MIN_R);
+    expect(ventRadius(1)).toBe(VENT_MAX_R);
+    expect(ventRadius(5)).toBe(VENT_MAX_R);
+    expect(ventRadius(0.5)).toBeCloseTo((VENT_MIN_R + VENT_MAX_R) / 2);
+  });
+  it('kt: 1 才是巨人，只有走路時收', () => {
+    expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, kj: 100, kt: 1 }, 8)!.titan).toBe(true);
+    expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, kj: 100, kt: 'yes' }, 8)!.titan).toBe(false);
+    expect(parsePeer({ m: 'drive', x: 0, z: 0, h: 0, kt: 1 }, 8)!.titan).toBe(false);
+  });
+});

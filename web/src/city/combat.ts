@@ -103,8 +103,8 @@ export function parseShots(data: unknown): Shot[] {
 }
 
 /** 爆炸波及的人：離爆炸點水平 BLAST_RADIUS 內。 */
-export function blastTargets(at: Point, people: (Point & { id: number })[]): number[] {
-  return people.filter((p) => Math.hypot(p.x - at.x, p.z - at.z) < BLAST_RADIUS).map((p) => p.id);
+export function blastTargets(at: Point, people: (Point & { id: number })[], r = BLAST_RADIUS): number[] {
+  return people.filter((p) => Math.hypot(p.x - at.x, p.z - at.z) < r).map((p) => p.id);
 }
 
 const isWeapon = (w: unknown): w is Weapon => typeof w === 'string' && Object.prototype.hasOwnProperty.call(WEAPONS, w);

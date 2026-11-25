@@ -2,7 +2,7 @@
 // 刻意不做成哥吉拉（東寶的角色）：顏色、背鰭、吐息都是自己的設計（熔岩橘，不是藍光）
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { KAIJU_HEIGHT } from './kaiju';
+import { KAIJU_HEIGHT, KAIJU_RUN, KAIJU_WALK } from './kaiju';
 
 export interface KaijuKit {
   scene: THREE.Object3D; // 已經縮放、轉正（頭朝 +z）、腳底在 y = 0、掛好背鰭的模板
@@ -17,7 +17,8 @@ export interface KaijuRig {
   actions: Record<KaijuPose, THREE.AnimationAction>;
   pose: KaijuPose;
   head: THREE.Object3D; // 吐息從這裡出去
-  glow: THREE.MeshLambertMaterial; // 背鰭（吐息時變亮）
+  glow: THREE.MeshLambertMaterial; // 背鰭（吐息時變亮）；巨人是全身的肌肉材質（蓄力時發紅）
+  titan?: boolean; // 巨人（S188，titanModel.ts）
 }
 
 // 原本的材質名 → 新顏色：深橄欖綠身體、沙色肚子、黑色爪、紅眼
@@ -84,7 +85,42 @@ export function kaijuTemplate(gltf: { scene: THREE.Object3D; animations: THREE.A
     spike.castShadow = true;
     bone.add(spike);
   }
+  const clip = (n: string) => gltf.animations.find((c) => c.name.endsWith(n));
+  const feet = ['FrontFootL', 'FrontFootR', 'BackFootL', 'BackFootR']; // three 載入時會拿掉節點名稱裡的點
+  const walk = clip('TRex_Walk');
+  const run = clip('TRex_Run');
+  wrap.userData.stride = { walk: walk ? strideSpeed(wrap, walk, feet) : 0, run: run ? strideSpeed(wrap, run, feet) : 0 };
   return { scene: wrap, clips: gltf.animations };
+}
+
+/**
+ * 原速播放這段走、跑動作時一秒走幾單位（S188，2026-11-25 使用者：步伐跟移動對不起來）：實際播一遍，量腳掌在身體座標裡
+ * 前後移動的範圍（著地那段腳往後退多少，身體就往前走多少），一個循環約走兩倍。量完把骨頭放回原樣。
+ */
+export function strideSpeed(root: THREE.Object3D, clip: THREE.AnimationClip, feet: string[]): number {
+  const saved: [THREE.Object3D, THREE.Vector3, THREE.Quaternion, THREE.Vector3][] = [];
+  root.traverse((o) => saved.push([o, o.position.clone(), o.quaternion.clone(), o.scale.clone()]));
+  const mixer = new THREE.AnimationMixer(root);
+  mixer.clipAction(clip).play();
+  const nodes = feet.map((n) => root.getObjectByName(n)).filter((n): n is THREE.Object3D => !!n);
+  const lo = nodes.map(() => Infinity);
+  const hi = nodes.map(() => -Infinity);
+  const v = new THREE.Vector3();
+  for (let i = 0; i <= 48; i++) {
+    mixer.setTime((clip.duration * i) / 48);
+    root.updateMatrixWorld(true);
+    nodes.forEach((n, k) => {
+      const z = root.worldToLocal(n.getWorldPosition(v)).z;
+      lo[k] = Math.min(lo[k]!, z);
+      hi[k] = Math.max(hi[k]!, z);
+    });
+  }
+  mixer.stopAllAction();
+  mixer.uncacheRoot(root);
+  for (const [o, p, q, s] of saved) o.position.copy(p), o.quaternion.copy(q), o.scale.copy(s);
+  root.updateMatrixWorld(true);
+  const range = Math.max(0, ...nodes.map((_, k) => hi[k]! - lo[k]!));
+  return (2 * range) / clip.duration;
 }
 
 /** 複製一隻（自己變身、別人變身各一隻）；幾何材質跟模板共用，只複製骨架。 */
@@ -102,6 +138,10 @@ export function makeKaiju(kit: KaijuKit): KaijuRig {
     a.setLoop(THREE.LoopOnce, 1);
     a.clampWhenFinished = true;
   }
+  // 動畫速度照移動速度，腳才不會在地上滑（量不到就照原速）
+  const stride = kit.scene.userData.stride as { walk: number; run: number } | undefined;
+  if (stride?.walk) actions.walk.timeScale = KAIJU_WALK / stride.walk;
+  if (stride?.run) actions.run.timeScale = KAIJU_RUN / stride.run;
   actions.idle.play();
   return { root, mixer, actions, pose: 'idle', head: root.getObjectByName('Head') ?? root, glow };
 }

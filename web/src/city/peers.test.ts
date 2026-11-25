@@ -5,7 +5,7 @@ import { approach, CHAT_MAX, motionOf, parseChat, parsePing, pingSlot, packNpcKa
 describe('parsePeer', () => {
   it('走路、開車、俯瞰的狀態照收', () => {
     expect(parsePeer({ m: 'walk', x: 1.5, z: -2, h: 0.3, j: 0.2, p: 'sprint', a: 'female-b' }, 7)).toEqual({
-      mode: 'walk', x: 1.5, z: -2, heading: 0.3, jump: 0.2, pose: 'sprint', variant: 0, avatar: 'female-b', hidden: false, speed: 0, gun: null, ride: null, seat: 0, level: null, lights: false, pitch: 0, roll: 0, rite: null, stars: 0, kaiju: 0, breath: null, kaijuHp: 0, npc: null
+      mode: 'walk', x: 1.5, z: -2, heading: 0.3, jump: 0.2, pose: 'sprint', variant: 0, avatar: 'female-b', hidden: false, speed: 0, gun: null, ride: null, seat: 0, level: null, lights: false, pitch: 0, roll: 0, rite: null, stars: 0, kaiju: 0, breath: null, kaijuHp: 0, titan: false, npc: null
     });
     // 開小飛機（S40-3）：仰角、傾斜夾住，只算飛機的
     expect(parsePeer({ m: 'plane', x: 0, z: 0, h: 0, j: 20, pi: 0.3, ro: -9 }, 7)).toMatchObject({ mode: 'plane', jump: 20, pitch: 0.3, roll: -1.2 });

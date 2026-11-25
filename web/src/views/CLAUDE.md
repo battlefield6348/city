@@ -146,6 +146,7 @@ S113：GuideView 的 journey／troubleshooting 新文章、部署導覽，以及
 - S128：`CityView` 收別人的倒塌 `cl` 時，除了城裡建築的單號也認城外地標（`scene.hasLandmark`：聖地 `site:種類`、基地 `base:i`），怪獸拆的聖地與基地建築大家一起倒。
 
 - S129：`kaiju` 事件多 `npc`，電腦控制的怪獸標題寫「失控怪獸出現了！」；收別人的打擊時另外 `parseHits(data, npcKaijuId(自己))`（打自己召喚的怪獸，`連線編號:nk:武器` 一樣照 `allowHit` 擋）交給 `scene.hitNpcKaiju`
+- S188：`kaiju` 事件多 `titan`（變的是巨人）：標題「巨人模式」／「誰 變成巨人了！」、能量條是蒸氣蓄力、說明改「左鍵按住蓄力、放開蒸氣爆發」
 
 - S130：`CityView` 接場景的 `civic` 事件開 `city/CityCivic.vue`（市政大樓功能選單，`civicOpen`），選了冒險者公會設 `guildOpen`：第一次動態 import `@/guild/main` 再 `open({ exit: closeGuild })`（公會裡 Esc 回選單），關掉 `close()`；`civicOpen`、`guildOpen` 併進 `setPaused`，公會開著再 `scene.setCovered(true)`（照常模擬、不畫）；兩者開著時 `onPhoneKey` 不理按鍵；`CAR_HINT_TEXT` 多 `civic`（大門口按 E）。
 - S130：公會開著時（`guildOpen`）送狀態的 `presence` 迴圈只送一次 `{m: 'off'}`（`inGuild` 記著）就不再送 3D 狀態——使用者要求進公會的人不該還出現在城市裡；別人照既有的 `off` 把他從場景與在線名單拿掉，關掉公會照常送、他從市政大樓門口回來。公會裡的位置與聊天是另外的 `{guild}`、`{chat}`

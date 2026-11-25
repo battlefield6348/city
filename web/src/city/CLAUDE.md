@@ -250,6 +250,17 @@
 - 召喚的人也開得到自己那批軍隊的車（2026-11-13 使用者回報機場的戰鬥機開不了）：`nearArmyUnit` 多列自己的 `army`（`parseArmy(packArmy(...))`，owner 是自己的連線編號），`rideArmy` 開自己的直接 `driveUnit(this.army, …)`、不用送，`crashArmy` 也直接記墜毀
 - shortcut：召喚的人回俯瞰或離開城市怪獸就消失；警察不去打牠；牠直線走、穿過建築（踩倒）
 
+## S188 變身秘技有機率變成人形巨人（設計見設計文件 S188）
+
+- `kaiju.ts`：`TITAN_CHANCE` 0.1（使用者決定）、`TITAN_ARRIVAL_R` 變身爆炸半徑、蒸氣爆發 `VENT_CHARGE`／`VENT_MIN`／`VENT_COOLDOWN`／`VENT_SHOW`、`ventRadius(蓄力)`（`VENT_MIN_R`～`VENT_MAX_R`）、鏡頭 `TITAN_CAM`（直立、肩膀寬，比怪獸遠、高）
+- `titanModel.ts`：`titanTemplate` 把市民 `male-a`（`avatarModelUrl`，`loadRareKits` 那段跟 T-Rex 一起載，另開一個 GLTFLoader）頭縮 `HEAD_SCALE`、放大到 `KAIJU_HEIGHT`、換肌肉材質（`onBeforeCompile` 照蒙皮前的模型座標 `vObj` 畫纖維、肌腱帶、腹肌格，不用貼圖；**外型刻意不照任何作品的角色**）；`makeTitan` 回傳跟怪獸同一個 `KaijuRig`（`titan: true`，`glow` 是每隻自己的肌肉材質、蓄力時發紅；動作：吼叫＝`holding-both`、跑＝`sprint`、倒地＝`die`）；落雷 `makeBolt`／`stepBolt`／`disposeBolt`（鋸齒細柱加落點白光，不加光源——加光源全場重編）
+- 場景：`startKaiju` 抽 `TITAN_CHANCE`（`titanKit` 還沒載好一律怪獸），`kaiju.titan`；變身時 `titanArrival`（落雷進 `bolts`、`updateEffects` 更新，一圈 `boom`、`titanSteam`，`rig.root.userData.born` 讓 `titanGrow` 在 `TITAN_GROW` 秒內從 0.1 長到原大）＋ `titanBlast(中心, 半徑)`（範圍內建築、`landmarks` 往外倒走 `collapse(…, true)`、`explode(…, r)` 帶半徑炸人車警察船直升機、`blastUnits` 炸軍隊）；`walkKaiju` 巨人走 `ventTitan`（取代 `breathe`：`held` 蓄 `energy`，放開且 ≥ `VENT_MIN` 就在腳下 `titanBlast(ventRadius)`、`show` 秒內 `to` 帶爆發中心）；`explode`／`blastPolice`／`combat.ts` 的 `blastTargets` 多了半徑參數（預設 `BLAST_RADIUS`）
+- 同步：`myState` 多送 `kt: 1`（`peers.ts` 的 `PeerState.titan`），`updatePeers` 照它建 `makeTitan`、種類換了就換一隻，剛變（剩超過 `KAIJU_SECONDS − 3` 秒）時自己 `titanArrival`；巨人的 `kb` 是爆發中心：冒蒸氣、不畫光束，`pixelKaiju`／`updateTreeDamage` 不當光束；HUD 事件多 `titan`
+- 破壞力（2026-11-25 使用者：爆炸要對周圍的房子跟人物造成破壞）：`collapse`、`titanBlast`、`trample` 原本只倒蓋好的樓（`builtFloors > 0`），測試庫大多是藍圖樓層、炸了幾乎沒倒；改成有樓層（`floors > 0`）就倒，怪獸的吐息、踩踏也一樣。實測變身範圍內 24 棟全倒、13 個居民倒地、37 台車燒黑；火球 `boom(at, r)` 帶半徑（大的放慢、`life` 拉長）
+- 爆炸範圍內全部毀掉（2026-11-25 使用者：以自己為中心、範圍內全部破壞，不是部分；住家、市政大樓不要整棟倒）：工單大樓 `collapse` 推倒，其他離地的東西（高架、鐵路、市政大樓、夜店、住家、樹、路燈；`city` 群組裡的）由 `blastGround` 用兩個跟爆炸一樣大的破洞（`addHole`，y 在地面上 3.3、9.3，挖到離地約 12；`holes.ts` 的 `MAX_HOLES` 從 32 加到 64）整片挖掉、地面一個 `addScar(…, r)` 整片燒黑、40 塊碎塊；`patchCityHoles` 從 `breakDeck` 抽出來。變身中 `crushSelf` 不扣血（原本巨人爆炸推倒身邊的樓把人形的血扣光，變回人就死），`endKaiju` 血是 0 時補滿。shortcut：郊區群組（山、聖地以外的郊外物件）不挖（破洞照絕對高度，會把山挖穿）；破洞只是畫面，人車照樣走得上去
+- 步伐對上移動（2026-11-25 使用者：動作跟行走對不起來，恐龍也是）：巨人 `titanModel.ts` 的走、跑動作把轉動往原姿勢收 `STRIDE_DAMP`，照腿長 × sin(擺幅) 算原速一秒走多遠（`userData.stride`）；恐龍 `kaijuModel.ts` 的 `strideSpeed` 實際播一遍量腳掌前後範圍（骨頭名 three 載入時拿掉點：`FrontFootL`…），量到走 11、跑 25（原本原速播放，腳滑 3～4 倍）；`makeKaiju`／`makeTitan` 把 `timeScale` 設成「移動速度 ÷ 這個」。外型改比例（2026-11-25 使用者：不像肌肉人）：模型動畫每格寫骨頭縮放，模板拿掉 `.scale` 軌後 `BONE_SCALE` 才留得住（長腿、寬胸、小頭，光頭 `male-b`），肌肉材質照模型座標分區畫；巨人 `TITAN_WALK`／`TITAN_RUN` 2／4.5、轉身與踩踏也慢；火球 `boom(at, r)`
+- shortcut：被打的判定沿用怪獸方盒 `KAIJU_BODY`；2D 畫的仍是怪獸像素圖；別人看不到蓄力；晚進城的人看不到落雷
+
 ## S131 叫自己的車（設計見設計文件 S131）
 
 - `myVehicle.ts`（純函式，`myVehicle.test.ts`）：`MY_VEHICLES` 可選車款（名稱同場景的 `VEHICLES`，不含警車）、`parseMyVehicle`／`loadMyVehicle`／`saveMyVehicle`（localStorage `iini.city.vehicle`，不認得用 `DEFAULT_VEHICLE`）、`SUMMON_COOLDOWN` 10 秒

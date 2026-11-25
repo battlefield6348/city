@@ -81,6 +81,20 @@ export function stepEnergy(e: number, firing: boolean, dt: number): number {
 export const BREATH_RANGE = 90; // 光束最遠打多遠
 export const BREATH_TICK = 0.12; // 每隔幾秒沿光束算一次拆樓
 export const BREATH_BOOM = 0.35; // 終點每隔幾秒炸一次（人車照火箭算）
+// 巨人（S188）：秘技變身時有這個機率變成人形巨人（使用者決定 10%）；變身落雷、以變身點為中心大爆炸；左鍵按住蓄力、放開蒸氣爆發
+export const TITAN_CHANCE = 0.1;
+export const TITAN_WALK = 2; // 巨人走、跑每秒幾單位（2026-11-25 使用者：巨物移動要慢，怪獸是 3／7；步伐動畫照它算，titanModel.ts）
+export const TITAN_RUN = 4.5;
+export const TITAN_ARRIVAL_R = 22; // 變身爆炸半徑（約 80 公尺）
+export const VENT_CHARGE = 2; // 蒸氣爆發蓄滿幾秒
+export const VENT_MIN_R = 7; // 蓄力最少、最多時的爆炸半徑
+export const VENT_MAX_R = 16;
+export const VENT_MIN = 0.2; // 蓄力不到這麼多放開不算
+export const VENT_COOLDOWN = 3; // 爆發後幾秒才能再蓄力
+export const VENT_SHOW = 1.2; // 爆發後冒蒸氣幾秒（這段時間 kb 帶爆發中心，別人照它畫蒸氣）
+/** 蓄力 charge（0～1）放開時的爆炸半徑 */
+export const ventRadius = (charge: number) => VENT_MIN_R + (VENT_MAX_R - VENT_MIN_R) * Math.min(Math.max(charge, 0), 1);
+export const TITAN_CAM = { back: 34, up: 9, look: 1.05 }; // 巨人是直立的、肩膀寬，鏡頭再遠再高，從頭上看出去（S188）
 export const KAIJU_CAM = { back: 26, up: 5, look: 0.75 }; // 第三人稱鏡頭：往後、往上多少，看著身高的幾成
 
 export interface KonamiBuffer {

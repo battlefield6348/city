@@ -280,7 +280,7 @@ const swimStatus = ref<SwimStatus | null>(null);
 const DRIVE_HINT_MS = 5000;
 const driveHintShown = ref(false);
 const wanted = ref({ stars: 0, evading: false }); // 通緝（S56）
-const kaiju = ref<{ left: number; hp: number; mine: boolean; name: string; energy: number; npc: boolean } | null>(null); // 城裡的怪獸（S126）：倒數、血條
+const kaiju = ref<{ left: number; hp: number; mine: boolean; name: string; energy: number; npc: boolean; titan: boolean } | null>(null); // 城裡的怪獸（S126）：倒數、血條
 const speedoShown = ref(false); // 時速表（S54）在右下角時提示、聊天往上讓開
 const chatBottom = computed(() => (speedoShown.value ? 178 : 12)); // 右下角聊天離底多遠（時速表在時讓開）
 const sceneHints = ref<HTMLElement | null>(null); // 場景自己畫的提示（軍艦狀態列）放這裡，Vue 不管裡面
@@ -1558,10 +1558,10 @@ onBeforeUnmount(offChange);
         <div v-if="lockWarn && cityMode === 'walk' && !dead" :class="['lock-warn', `lock-warn--${lockWarn}`]" role="alert" data-testid="city-lock-warn">{{ LOCK_WARN_TEXT[lockWarn] }}</div>
         <div v-if="lockWarn >= 2 && cityMode === 'walk' && !dead" class="lock-edge" aria-hidden="true" />
         <div v-if="kaiju && cityMode === 'walk'" class="kaiju-timer" role="timer" aria-label="怪獸剩下時間與血量" data-testid="city-kaiju">
-          <div class="kaiju-title">{{ kaiju.mine ? '怪獸模式' : kaiju.npc ? '失控怪獸出現了！' : `${kaiju.name} 變成怪獸了！` }} · {{ kaijuClock(kaiju.left) }}</div>
+          <div class="kaiju-title">{{ kaiju.mine ? (kaiju.titan ? '巨人模式' : '怪獸模式') : kaiju.npc ? '失控怪獸出現了！' : `${kaiju.name} 變成${kaiju.titan ? '巨人' : '怪獸'}了！` }} · {{ kaijuClock(kaiju.left) }}</div>
           <div class="kaiju-hp" role="meter" aria-label="怪獸血量" :aria-valuenow="Math.round(kaiju.hp)" aria-valuemin="0" :aria-valuemax="KAIJU_HP"><span :style="{ width: `${(kaiju.hp / KAIJU_HP) * 100}%` }" /></div>
-          <div v-if="kaiju.mine" class="kaiju-hp kaiju-energy" role="meter" aria-label="吐息能量" :aria-valuenow="Math.round(kaiju.energy * 100)" aria-valuemin="0" aria-valuemax="100"><span :style="{ width: `${kaiju.energy * 100}%` }" /></div>
-          <div>{{ kaiju.mine ? 'WASD 走 · Shift 跑 · 左鍵按住 吐息（最多 5 秒，放開充能）' : '用槍、火箭筒、手榴彈打牠（爆炸最痛）' }}</div>
+          <div v-if="kaiju.mine" class="kaiju-hp kaiju-energy" role="meter" :aria-label="kaiju.titan ? '蒸氣蓄力' : '吐息能量'" :aria-valuenow="Math.round(kaiju.energy * 100)" aria-valuemin="0" aria-valuemax="100"><span :style="{ width: `${kaiju.energy * 100}%` }" /></div>
+          <div>{{ kaiju.mine ? (kaiju.titan ? 'WASD 走 · Shift 跑 · 左鍵按住蓄力、放開蒸氣爆發' : 'WASD 走 · Shift 跑 · 左鍵按住 吐息（最多 5 秒，放開充能）') : '用槍、火箭筒、手榴彈打牠（爆炸最痛）' }}</div>
         </div>
         <div v-if="cleaning && cityMode === 'walk' && !dead" class="clean" role="progressbar" aria-label="打掃進度" :aria-valuenow="Math.round(cleaning.progress * 100)" aria-valuemin="0" aria-valuemax="100" data-testid="city-clean">
           <span>{{ !cleaning.tool ? '先找 NPC 領打掃用具' : cleaning.sweeping ? '打掃中…' : `${cleaning.wanted ? '打掃消通緝' : '幫忙打掃'}：還剩 ${cleaning.left} 堆` }}</span>
