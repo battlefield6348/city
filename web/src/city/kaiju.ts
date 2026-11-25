@@ -81,8 +81,10 @@ export function stepEnergy(e: number, firing: boolean, dt: number): number {
 export const BREATH_RANGE = 90; // 光束最遠打多遠
 export const BREATH_TICK = 0.12; // 每隔幾秒沿光束算一次拆樓
 export const BREATH_BOOM = 0.35; // 終點每隔幾秒炸一次（人車照火箭算）
-// 巨人（S188）：秘技變身時有這個機率變成人形巨人（使用者決定 10%）；變身落雷、以變身點為中心大爆炸；左鍵按住蓄力、放開蒸氣爆發
-export const TITAN_CHANCE = 0.1;
+// 巨人（S188）：上上下下上上下下變身成人形巨人（2026-11-25 使用者：原本是變身秘技 10% 機率，改成自己一串；怪獸維持原本的秘技），
+// 反過來（下下上上下下上上）叫出電腦巨人；變身落雷、以變身點為中心大爆炸；左鍵按住蓄力、放開蒸氣爆發
+export const TITAN_CODE = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown'];
+export const TITAN_CODE_REVERSE = [...TITAN_CODE].reverse();
 export const TITAN_WALK = 2; // 巨人走、跑每秒幾單位（2026-11-25 使用者：巨物移動要慢，怪獸是 3／7；步伐動畫照它算，titanModel.ts）
 export const TITAN_RUN = 4.5;
 export const TITAN_ARRIVAL_R = 22; // 變身爆炸半徑（約 80 公尺）

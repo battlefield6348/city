@@ -60,6 +60,7 @@ export interface NpcKaiju {
   left: number; // 剩幾秒
   hp: number;
   breath: { x: number; y: number; z: number } | null; // 噴光束時打到哪
+  titan?: boolean; // 電腦叫出來的是巨人（S188；線上多一欄 1）
 }
 
 // 線上格式：欄位縮短（每秒約 10 則 × 每個人）
@@ -221,15 +222,18 @@ export function approach(cur: Pose, target: Pose, dt: number): Pose {
 
 /** 別人召喚的電腦怪獸（S129，nk）：不可信，數字壞掉、超出範圍就當沒有。 */
 export function parseNpcKaiju(nk: unknown): NpcKaiju | null {
-  if (!Array.isArray(nk) || (nk.length !== 5 && nk.length !== 8) || !nk.every(finite)) return null;
-  const [x, z, h, left, hp, bx, by, bz] = nk as number[];
+  if (!Array.isArray(nk) || ![5, 6, 8, 9].includes(nk.length) || !nk.every(finite)) return null;
+  const titan = nk.length === 6 || nk.length === 9; // 最後多一欄是巨人（S188）
+  if (titan && nk[nk.length - 1] !== 1) return null;
+  const [x, z, h, left, hp, bx, by, bz] = (titan ? nk.slice(0, -1) : nk) as number[];
   if (left! <= 0) return null; // finite 已經擋掉超出 MAX_COORD 的
   const breath = bx === undefined ? null : { x: bx, y: by!, z: bz! };
-  return { x: x!, z: z!, heading: h!, left: Math.min(left!, KAIJU_SECONDS), hp: Math.min(Math.max(hp!, 0), KAIJU_HP), breath };
+  return { x: x!, z: z!, heading: h!, left: Math.min(left!, KAIJU_SECONDS), hp: Math.min(Math.max(hp!, 0), KAIJU_HP), breath, ...(titan ? { titan } : {}) };
 }
 
 export function packNpcKaiju(k: NpcKaiju): number[] {
   const r2 = (n: number) => Math.round(n * 100) / 100;
   const out = [r2(k.x), r2(k.z), r2(k.heading), Math.ceil(k.left), Math.round(k.hp)];
-  return k.breath ? [...out, r2(k.breath.x), r2(k.breath.y), r2(k.breath.z)] : out;
+  const all = k.breath ? [...out, r2(k.breath.x), r2(k.breath.y), r2(k.breath.z)] : out;
+  return k.titan ? [...all, 1] : all;
 }

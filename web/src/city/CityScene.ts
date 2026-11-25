@@ -132,8 +132,9 @@ import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockCont
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { gltfLoader } from './gltfLoader';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { BREATH_BOOM, KAIJU_BODY, BREATH_MIN, BREATH_RANGE, BREATH_TICK, stepEnergy, KAIJU_DEATH, KAIJU_HP, KAIJU_REGEN, KAIJU_REGEN_DELAY, kaijuDamage, kaijuDistance, rayKaiju, KAIJU_CAM, KAIJU_HEIGHT, KAIJU_RUN, KAIJU_SECONDS, KAIJU_WALK, KONAMI, KONAMI_REVERSE, kaijuLeft, konami, NPC_KAIJU_FOCUS, NPC_KAIJU_NAME, NPC_KAIJU_REACH, npcKaijuId, npcKaijuOwner, pickPrey, TITAN_ARRIVAL_R, TITAN_CAM, TITAN_CHANCE, TITAN_RUN, TITAN_WALK, VENT_CHARGE, VENT_COOLDOWN, VENT_MIN, VENT_SHOW, ventRadius } from './kaiju';
+import { BREATH_BOOM, KAIJU_BODY, BREATH_MIN, BREATH_RANGE, BREATH_TICK, stepEnergy, KAIJU_DEATH, KAIJU_HP, KAIJU_REGEN, KAIJU_REGEN_DELAY, kaijuDamage, kaijuDistance, rayKaiju, KAIJU_CAM, KAIJU_HEIGHT, KAIJU_RUN, KAIJU_SECONDS, KAIJU_WALK, KONAMI, KONAMI_REVERSE, kaijuLeft, konami, NPC_KAIJU_FOCUS, NPC_KAIJU_NAME, NPC_KAIJU_REACH, npcKaijuId, npcKaijuOwner, pickPrey, TITAN_ARRIVAL_R, TITAN_CAM, TITAN_CODE, TITAN_CODE_REVERSE, TITAN_RUN, TITAN_WALK, VENT_CHARGE, VENT_COOLDOWN, VENT_MIN, VENT_SHOW, ventRadius } from './kaiju';
 import { disposeBolt, makeBolt, makeTitan, stepBolt, titanTemplate } from './titanModel';
+import { HOOK_YANK, NAPE_REACH, ODM_RANGE, stepOdm } from './odm';
 import { fuse, isLocked, LOCK_RANGE, LOCK_SECONDS, MISSILE_BOOST, MISSILE_HIT, MISSILE_RANGE, MISSILE_SPEED, NO_LOCK, pickTarget, packLockWarn, steer, stepLock, type Lock, type LockWarn, type LockWire } from './lockOn';
 import { PuffCloud } from './puffs';
 import { beamHits, blastUnits, DRIVABLE, driveUnit, packArmy, parseArmy, spawnArmy, stepArmy, type Army, type ArmyWire, type UnitKind, type UnitView } from './army';
@@ -465,6 +466,15 @@ const MOTO_THROW_KMH = 35;
 const LAND_SHAKE_MIN = 0.6; // 落地往下速度超過這個才震鏡頭（S50）
 const LAND_SHAKE = 0.012; // 落地每單位／秒震多大
 const CRASH_SHAKE = 0.006; // 撞擊每單位/秒震多大（弧度）
+const NAPE_AIM = 0.12; // 準心離後頸紅點幾弧度內，左鍵就往後頸射繩（S188）
+const ZIP_SPEED = 18; // 左鍵射後頸那條繩子把人直直拉過去的速度
+const TITAN_BODY_R = 2.2; // 鉤索飛行時巨人身體擋人的圓柱半徑（後頸在中心後 1.2，NAPE_REACH 3 砍得到）
+const NAPE_HOOK = 20; // 離後頸多近才射得到（約 75 公尺）
+const NAPE_BACK = Math.PI / 3; // 要在巨人背後左右各 60 度內
+const NPC_PLAYER_CHANCE = 0.15; // 電腦怪獸挑目標時把玩家列進去的機率（S188）
+const NPC_TITAN_REACH = 5; // 電腦巨人走到離目標多近開始爆發
+const NPC_VENT_R = 9; // 電腦巨人蒸氣爆發的半徑
+const NPC_VENT_EVERY = 7; // 幾秒爆發一次
 const TITAN_GROW = 1.5; // 巨人變身後幾秒長到原大（S188）
 const SHAKE = 0.035; // 爆炸在旁邊時鏡頭震多大（弧度，越遠越小）
 const SHAKE_RANGE = 5; // 多遠以內會震
@@ -931,6 +941,22 @@ function faceNormal(h: THREE.Intersection): THREE.Vector3 | undefined {
 }
 
 // 把槍放在角色右手附近、槍管朝角色前方（角色正面是 +z，槍管是 +x）
+// 鉤索的刀（S188，使用者：雙刀、像美工刀）：深色握把加一片長刀片，刀片上斜斜的分段刻痕；沿 +x（同槍管）
+function makeBlade(): THREE.Group {
+  const g = new THREE.Group();
+  const box = (w: number, h: number, d: number, x: number, color: string, y = 0) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
+    m.position.set(x, y, 0);
+    g.add(m);
+    return m;
+  };
+  box(0.06, 0.022, 0.018, 0, '#2c2f33'); // 握把
+  box(0.012, 0.03, 0.022, 0.033, '#55595e'); // 護手
+  box(0.2, 0.024, 0.003, 0.14, '#d7dbe0'); // 刀片
+  for (let i = 0; i < 6; i++) box(0.002, 0.026, 0.0035, 0.06 + i * 0.03, '#7d838a').rotation.set(0, 0, 0.5); // 分段刻痕
+  return g;
+}
+
 function placeHeld(obj: THREE.Object3D, root: THREE.Object3D) {
   obj.position.copy(HELD_OFFSET).applyAxisAngle(UP, root.rotation.y).add(root.position);
   obj.rotation.set(0, root.rotation.y - Math.PI / 2, 0);
@@ -2439,17 +2465,25 @@ export class CityScene {
   // 秘技變身怪獸（S126）：模板、自己變身中的那隻（until 是 Date.now 毫秒）、秘技輸入到第幾個鍵
   private kaijuKit: KaijuKit | null = null;
   private titanKit: KaijuKit | null = null; // 巨人（S188）：市民模型放大
+  // 鉤索裝置（S188）：城裡有別人變成巨人時，武器換成刀、右鍵射釘擺盪（odm.ts）；odm 不是 null 就是在空中（或站在屋頂上等下一次射釘）
+  // slash：繩子釘在那隻巨人的後頸上、拉到砍得到就砍（連線編號、還剩幾秒；2026-11-25 使用者：對後頸按攻擊是射新的線收縮拉過去）
+  private odm: { vel: THREE.Vector3; anchor: THREE.Vector3 | null; rope: number; on: { id: number; off: THREE.Vector3 } | null; slash: { id: number; left: number } | null } | null = null;
+  private odmPrevWeapon: Weapon | null = null; // 換成刀之前拿的武器，巨人不見了換回來
+  private odmFx: { rope: THREE.Mesh; tip: THREE.Mesh; aim: THREE.Mesh; napes: THREE.Mesh[]; blades: THREE.Group[]; aimAt: number } | null = null; // 繩子、釘點、落點提示、後頸標記、雙刀
   // breath：左鍵按著噴光束（tick／boom 是下次拆樓、爆炸的倒數，to 是這格光束終點，送給別人畫）
   // hp／hurtAt：血量與上次被打（S126，只有玩家打得痛）；dying：被打死後倒地幾秒了，killer 是誰打死的
   private kaiju: { until: number; rig: KaijuRig; heading: number; breath: boolean; beam: THREE.Group; tick: number; boom: number; to: THREE.Vector3 | null; hp: number; hurtAt: number; dying: number | null; killer: number | null; energy: number; held: boolean; drained: boolean; stomp: number; foot: number; titan: boolean; vent: number; show: number } | null = null; // titan：巨人（S188；energy 是蒸氣蓄力，vent 是冷卻，show 是爆發後冒蒸氣還剩幾秒）
   private kaijuHudSent = '';
   private konamiBuf = { n: 0, at: 0 };
   private summonBuf = { n: 0, at: 0 }; // 反過來那串（S129 召喚電腦怪獸）
+  private titanBuf = { n: 0, at: 0 }; // 巨人的秘技與反過來那串（S188）
+  private titanSummonBuf = { n: 0, at: 0 };
   // 自己召喚的電腦怪獸（S129）：自己的分頁算，狀態送 nk；畫面、射擊、鎖定照「編號 id 的在線怪獸」走（peers 裡一位假的）
   private npc: {
     id: number; until: number; x: number; z: number; heading: number; hp: number; hurtAt: number; dying: number | null;
     energy: number; breath: boolean; drained: boolean; to: THREE.Vector3 | null; tick: number; boom: number; stomp: number; foot: number;
     prey: { x: number; z: number; at: () => THREE.Vector3 | null } | null; focus: number; sent: number;
+    titan: boolean; vent: number; // 叫出來的是巨人（S188，下下上上下下上上）：不噴光束，走過去踩、蒸氣爆發（vent 冷卻），只有刀砍後頸打得倒
   } | null = null;
   // 軍隊（S126）：自己變身時打自己的（army，自己算）、別人變身時打他的（peerArmies，照他送的畫）；畫的東西照 `擁有者:編號` 記
   private army: Army | null = null;
@@ -2968,7 +3002,7 @@ export class CityScene {
     // 環狀線車站、車廂裡（2026-11-04 使用者回報別人在車站裡時名單是俯瞰、城裡看不到）：送離地面那層多高、層是地面
     // （高架站、高架上的車廂是正的，機場地下站是負的）
     const railGround = this.railWalk || this.gondolaWalk ? this.groundAt(this.eye, 0) : 0; // 纜車車廂裡（S122）也一樣
-    const j = this.swimmingAt(this.eye, this.feet()) ? this.eye.y - EYE_HEIGHT - this.groundAt(this.eye, this.feet()) : this.railWalk || this.gondolaWalk ? this.eye.y - EYE_HEIGHT - railGround : t && t.phase !== 'up' ? this.eye.y - EYE_HEIGHT - this.groundAt(this.eye) : this.jumpY;
+    const j = this.odm ? this.feet() - this.groundAt(this.eye, this.feet()) : this.swimmingAt(this.eye, this.feet()) ? this.eye.y - EYE_HEIGHT - this.groundAt(this.eye, this.feet()) : this.railWalk || this.gondolaWalk ? this.eye.y - EYE_HEIGHT - railGround : t && t.phase !== 'up' ? this.eye.y - EYE_HEIGHT - this.groundAt(this.eye) : this.jumpY;
     const g = this.weapon === 'punch' || this.inSanctuary() || this.lying() || this.inOfficeRoom ? undefined : this.weapon;
     const l = this.highway ? r2(this.railWalk || this.gondolaWalk ? railGround : this.groundAt(this.eye, this.feet())) : undefined;
     const rt = this.rite && !t ? packRite(this.rite) : undefined;
@@ -4623,6 +4657,8 @@ export class CityScene {
     this.endSeaPilot(false);
     this.leaveGondola();
     this.endKaiju();
+    this.dropOdm();
+    this.dropOdmView();
     this.endNpc(); // 召喚的人回俯瞰，電腦怪獸收掉（shortcut）
     if (this.mode !== 'walk' || !this.orbitPose) return;
     const pose = this.orbitPose;
@@ -5837,6 +5873,7 @@ export class CityScene {
     this.aaGun = false;
     this.aaFiring = false;
     this.events.kill(kill);
+    this.dropOdm();
     this.dead = 0;
     this.tumble = null;
     this.clearWanted(); // 死掉就不通緝了（S56）
@@ -8081,6 +8118,7 @@ export class CityScene {
 
   // F：開直升機時下機；直升機旁邊上機；其他照舊上下車（頂樓、空中不能上車）
   private pressF() {
+    if (this.odm) return; // 盪在空中不能上車（S188）
     if (this.seaCombat?.active) { this.seaCombat.stop(); return; }
     if (!this.warship && this.seaCombat?.near(this.eye, this.feet()) && !this.inVehicle) { this.stopAiming(); this.seaCombat.toggle(); this.heliLook = { yaw: this.seaCombat.heading, pitch: 0.15 }; this.keys.clear(); return; }
     // 軍艦舵位（S147）：F 掌舵／離開舵位（離開就放掉油門，船慢慢漂）
@@ -9103,7 +9141,7 @@ export class CityScene {
 
   // 換武器（選盤、1～4）：身上沒有的槍不理
   private equip(w: Weapon) {
-    if (!this.canShoot()) return;
+    if (!this.canShoot() || this.odmGear()) return; // 有巨人時只有刀（S188）
     if (this.rushFists() && !this.rushWeaponOk(w)) return; // PS5 搶購賽（S180）：比賽中只能用拳頭，拿著 PS5 的人多了步槍、手榴彈、火箭筒
     if (w !== this.weapon) { this.cancelGrenade(); this.reloading = null; }
     this.weapon = w;
@@ -9943,8 +9981,11 @@ export class CityScene {
     if (this.cookCam.t > 0) { if (this.held) this.held.obj.visible = false; return; } // 料理鏡頭不拿槍（S186）
     const gun = this.homeSeated() || this.weapon === 'punch' || this.seaCombat?.active || this.seaPilot || this.kaiju || this.mode !== 'walk' || this.driving || this.inVehicle || this.dead !== null || this.inSanctuary() || this.lying() || this.inOfficeRoom ? null : this.weapon; // OFFICE（S162）不拿武器
     const h = (this.held = swapHeld(this.scene, this.held, gun));
+    const fx = this.odmFx;
+    if (fx) for (const b of fx.blades) b.visible = false;
     if (!h) return;
     h.obj.visible = !this.scoped && !this.flight;
+    if (fx && gun === 'knife' && this.odmGear()) return this.placeBlades(h.obj, fx.blades); // 鉤索時是雙刀（S188）
     if (!this.thirdPerson) {
       h.obj.position.copy(VIEW_OFFSET).applyQuaternion(this.camera.quaternion).add(this.camera.position);
       h.obj.quaternion.copy(this.camera.quaternion).multiply(BARREL_FORWARD);
@@ -9955,6 +9996,29 @@ export class CityScene {
     }
     this.animateReload(h);
     this.animateStab(h);
+  }
+
+  // 雙刀（S188，使用者：像美工刀那樣）：兩手各一把，第一人稱貼在鏡頭左右下角、第三人稱在角色兩側；揮刀時兩把往前上揮
+  private placeBlades(knife: THREE.Object3D, blades: THREE.Group[]) {
+    knife.visible = false;
+    const t = (performance.now() / 1000 - this.attackAt) / STAB_SECONDS;
+    const swing = t >= 0 && t < 1 ? Math.sin(Math.PI * t) : 0;
+    blades.forEach((b, i) => {
+      const side = i ? -1 : 1;
+      b.visible = true;
+      if (!this.thirdPerson) {
+        b.position.copy(new THREE.Vector3(VIEW_OFFSET.x * side * 1.4, VIEW_OFFSET.y, VIEW_OFFSET.z)).applyQuaternion(this.camera.quaternion).add(this.camera.position);
+        b.quaternion.copy(this.camera.quaternion).multiply(BARREL_FORWARD);
+        b.rotateY(side * 0.25);
+        b.scale.setScalar(VIEW_SCALE);
+      } else if (this.avatar) {
+        const r = this.avatar.root;
+        b.position.copy(new THREE.Vector3(HELD_OFFSET.x * side, HELD_OFFSET.y, HELD_OFFSET.z)).applyAxisAngle(UP, r.rotation.y).add(r.position);
+        b.rotation.set(0, r.rotation.y - Math.PI / 2, 0);
+        b.scale.setScalar(1);
+      }
+      b.rotateZ(0.45 - swing * 1.3); // 平常刀尖往上翹（2026-11-25 使用者：往下怪怪的），揮刀往前下劈
+    });
   }
 
   // 小刀刺擊（S35，使用者問有沒有攻擊動畫）：出手後 STAB_SECONDS 內往前刺出去再收回、刀尖往下壓一點；
@@ -9996,6 +10060,15 @@ export class CityScene {
     const look = this.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
     const others = this.fighters().map(([id, p]) => ({ id, ...p.shown }));
     this.resThreats.push({ x: this.eye.x, z: this.eye.z, r: SCARE.melee }); // 打人嚇到旁邊的居民（S53）
+    // 巨人的後頸（S188）：刀砍得到就一刀斃命（巨人那邊照距離再驗一次）
+    for (const [id, p] of this.peers) {
+      if (w !== 'knife' || !p.kaiju?.titan || p.state.kaijuHp <= 0 || this.napeOf(p.kaiju).distanceTo(this.eye) > NAPE_REACH) continue;
+      this.hitKaiju(id, w); // 自己叫的電腦巨人直接扣
+      this.markHit(id);
+      for (let i = 0; i < 12; i++) this.addPuff(this.napeOf(p.kaiju).add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5)), 0.15, 1.5, '#f2efea');
+      return;
+    }
+    if (w === 'knife' && this.hookNape()) return; // 對著後頸但太遠：射繩拉過去（S188）
     const to = punchTarget(this.eye, { x: look.x, z: look.z }, others, WEAPONS[w].range);
     if (to !== null) {
       this.hits.push({ to, w });
@@ -12018,6 +12091,15 @@ export class CityScene {
     const kz = this.kaiju;
     if (kz) {
       if (cop || kz.dying !== null) return;
+      if (kz.titan) {
+        // 巨人（S188）：只有刀砍在後頸才算，一刀就倒；打的人照他畫出來的位置量（網路延遲多留一點）
+        const p = this.peers.get(from);
+        if (weapon !== 'knife' || !p) return;
+        const at = new THREE.Vector3(p.shown.x, this.groundAt(p.shown, p.state.level ?? undefined) + p.lift + EYE_HEIGHT, p.shown.z);
+        if (this.napeOf(kz.rig).distanceTo(at) > NAPE_REACH + 3) return;
+        [kz.hp, kz.dying, kz.killer] = [0, 0, from];
+        return;
+      }
       kz.hp = Math.max(0, kz.hp - kaijuDamage(weapon, WEAPONS[weapon].damage));
       kz.hurtAt = performance.now() / 1000;
       if (!kz.hp) [kz.dying, kz.killer] = [0, from];
@@ -12119,15 +12201,15 @@ export class CityScene {
   }
 
   // 秘技變身（S126）：走路、活著、不在載具、車站、纜車、頂樓、聖地面板時才行；模型還沒載好不理
-  private startKaiju() {
-    if(this.suburbs&&(this.boating||inSea(this.suburbs,this.eye))){this.startSeaPilot();return;} // 海上變成海怪（S145）
+  private startKaiju(titan = false) {
+    if(!titan&&this.suburbs&&(this.boating||inSea(this.suburbs,this.eye))){this.startSeaPilot();return;} // 海上變成海怪（S145；巨人的秘技不算）
     const kit = this.kaijuKit;
     if (!kit || this.kaiju || this.mode !== 'walk' || this.flight || this.driving || this.inVehicle || this.railWalk || this.gondolaWalk || this.tower || this.dead !== null || this.riteView) return;
     if ([...this.peers.values()].some((p) => p.state.kaiju > 0)) return this.events.kaijuBusy?.(); // 同時只能一個人變身
     this.stopAiming();
     this.tumble = null;
     this.jumpY = this.jumpV = 0;
-    const titan = !!this.titanKit && Math.random() < TITAN_CHANCE; // 巨人（S188）
+    if (titan && !this.titanKit) return; // 巨人模型還沒載好
     const rig = titan ? makeTitan(this.titanKit!) : makeKaiju(kit);
     const look = this.camera.getWorldDirection(new THREE.Vector3());
     const heading = this.pixelOn ? Math.PI : Math.atan2(look.x, look.z);
@@ -12190,14 +12272,17 @@ export class CityScene {
 
   // 以 at 為中心、半徑 r 的大爆炸（S188：變身、蒸氣爆發）：範圍內的建築與城外地標往外倒，人車照爆炸算（explode 帶半徑；
   // 自己是巨人不會被炸），軍隊炸爛；同步：倒樓走 cl、中心的火球走 bm
-  private titanBlast(at: THREE.Vector3, r: number) {
+  private titanBlast(at: THREE.Vector3, r: number, npc = false) {
     const away = (x: number, z: number) => Math.atan2(x - at.x, z - at.z);
     for (const b of this.layout?.buildings ?? []) {
       if (b.floors <= 0 || this.collapses.has(b.key)) continue;
       if (Math.hypot(b.x - at.x, b.z - at.z) < r + b.size / 2) this.collapse(b.key, null, true, away(b.x, b.z));
     }
     for (const [key, lm] of this.landmarks) if (!this.collapses.has(key) && Math.hypot(lm.x - at.x, lm.z - at.z) < r + lm.r) this.collapse(key, null, true, away(lm.x, lm.z));
-    this.explode(at.clone().setY(at.y + 0.5), 'rocket', false, r);
+    if (npc) { // 電腦巨人：不算誰的、不傷玩家（使用者要拿鉤索去砍牠），居民照倒
+      this.boom(at.clone().setY(at.y + 0.5));
+      for (const id of blastTargets(at, this.residentTargets(), r)) this.hitResident(id, false);
+    } else this.explode(at.clone().setY(at.y + 0.5), 'rocket', false, r);
     this.blastGround(at, r);
     if (this.army) for (const u of blastUnits(this.army, { x: at.x, y: 0, z: at.z }, r)) this.boom(new THREE.Vector3(u.x, this.groundAt(u, 0) + u.y + 0.5, u.z));
     this.shake = Math.max(this.shake, SHAKE);
@@ -12218,6 +12303,324 @@ export class CityScene {
       const v = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)).multiplyScalar(2 + Math.random() * 4).setY(2 + Math.random() * 4);
       this.debris.push({ p, v, s: 0.3 + Math.random() * 0.5, spin: new THREE.Euler(Math.random() * 3, Math.random() * 3, 0), rest: false });
     }
+  }
+
+  // ── 鉤索裝置（S188，使用者：有人變巨人時大家的武器變成鉤索、砍後頸一刀斃命）──
+  // 有沒有：自己不是巨人、城裡有活著的別人變的巨人、走路、不在載具裡、不是 2D
+  private odmGear() {
+    return !this.kaiju && !this.pixelOn && this.mode === 'walk' && !this.inVehicle && !this.driving && this.dead === null && this.liveTitans().length > 0;
+  }
+
+  private liveTitans() {
+    return [...this.peers].filter(([, p]) => p.kaiju?.titan && p.state.kaijuHp > 0) as [number, Peer & { kaiju: KaijuRig }][];
+  }
+
+  // 巨人後頸：頭骨頭（脖子底）往後、往上一點
+  private napeOf(rig: KaijuRig) {
+    rig.root.updateMatrixWorld(true);
+    const h = rig.root.rotation.y;
+    const s = rig.root.scale.x;
+    return rig.head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(-Math.sin(h) * 1.2 * s, 0.6 * s, -Math.cos(h) * 1.2 * s));
+  }
+
+  // 繩子、釘點、落點提示、後頸標記、雙刀：第一次用到才建（不受霧、畫在最上層，遠處也看得清楚）
+  private odmView() {
+    if (this.odmFx) return this.odmFx;
+    const glow = (color: string, opacity = 1) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, fog: false });
+    const ropeGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true);
+    ropeGeo.translate(0, 0.5, 0);
+    ropeGeo.rotateX(Math.PI / 2); // 沿 +z 長，lookAt 對準釘點
+    const steel = new THREE.MeshLambertMaterial({ color: '#3d4147' }); // 鋼索：深灰、一般受光（2026-11-25 使用者：太粗、像光）
+    const rope = new THREE.Mesh(ropeGeo, steel);
+    const ball = new THREE.SphereGeometry(1, 12, 8);
+    const tip = new THREE.Mesh(ball, steel);
+    const aim = new THREE.Mesh(ball, glow('#5cff7a', 0.85));
+    for (const m of [rope, tip, aim]) {
+      m.frustumCulled = false;
+      if (m === aim) m.renderOrder = 5;
+      m.visible = false;
+      this.scene.add(m);
+    }
+    this.odmFx = { rope, tip, aim, napes: [], blades: [makeBlade(), makeBlade()], aimAt: 0 };
+    for (const b of this.odmFx.blades) this.scene.add(b);
+    return this.odmFx;
+  }
+
+  private dropOdmView() {
+    const fx = this.odmFx;
+    if (!fx) return;
+    for (const o of [fx.rope, fx.tip, fx.aim, ...fx.napes, ...fx.blades]) dropModel(this.scene, o);
+    this.odmFx = null;
+  }
+
+  // 每格：有巨人時手上換成刀，巨人不見了換回原本的；畫落點提示、後頸標記
+  private updateOdmGear() {
+    const on = this.odmGear();
+    if (on && this.weapon !== 'knife') {
+      this.stopAiming();
+      this.odmPrevWeapon = this.weapon;
+      this.reloading = null;
+      this.weapon = 'knife';
+      this.emitWeapon();
+    } else if (!on && this.odmPrevWeapon !== null) {
+      if (this.weapon === 'knife') this.weapon = this.odmPrevWeapon;
+      this.odmPrevWeapon = null;
+      this.emitWeapon();
+    }
+    if (!on && !this.odm) {
+      if (this.odmFx) this.dropOdmView();
+      return;
+    }
+    const fx = this.odmView();
+    // 後頸：每隻活著的巨人一顆會跳的紅點
+    const titans = this.liveTitans();
+    while (fx.napes.length < titans.length) {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshBasicMaterial({ color: '#ff3b2f', transparent: true, opacity: 0.85, depthWrite: false, fog: false }));
+      m.frustumCulled = false;
+      m.renderOrder = 5;
+      this.scene.add(m);
+      fx.napes.push(m);
+    }
+    const pulse = 0.7 + Math.sin(performance.now() / 150) * 0.2;
+    fx.napes.forEach((m, i) => {
+      const t = titans[i];
+      m.visible = !!t;
+      if (t) m.position.copy(this.napeOf(t[1].kaiju));
+      m.scale.setScalar(pulse);
+    });
+    // 落點提示：準心射線每 0.1 秒算一次，綠＝射得到、紅＝太遠
+    const now = performance.now();
+    if (now - fx.aimAt > 100) {
+      fx.aimAt = now;
+      const t = on && this.look.isLocked && !this.paused ? this.hookTarget(ODM_RANGE * 2) : null;
+      fx.aim.visible = !!t;
+      if (t) {
+        fx.aim.position.copy(t.at);
+        (fx.aim.material as THREE.MeshBasicMaterial).color.set(t.at.distanceTo(this.eye) <= ODM_RANGE ? '#5cff7a' : '#ff5a4a');
+      }
+    }
+    if (fx.aim.visible) fx.aim.scale.setScalar(Math.max(0.15, fx.aim.position.distanceTo(this.camera.position) * 0.008)); // 遠近看起來一樣大
+  }
+
+  // 準心射線打到哪：建築、高架、地面（city、郊區群組）與巨人身上，最近的那個
+  private hookTarget(range: number): { at: THREE.Vector3; on: { id: number; off: THREE.Vector3 } | null } | null {
+    this.raycaster.setFromCamera(SCREEN_CENTER, this.camera);
+    const { origin, direction } = this.raycaster.ray;
+    this.raycaster.far = range + THIRD_DISTANCE;
+    const hit = this.raycaster.intersectObjects(this.suburbGroup ? [this.city, this.suburbGroup] : [this.city], true).find((h) => h.object.visible && !(h.object instanceof THREE.Sprite));
+    this.raycaster.far = Infinity;
+    let best: { at: THREE.Vector3; on: { id: number; off: THREE.Vector3 } | null } | null = hit ? { at: hit.point, on: null } : null;
+    let near = hit?.distance ?? Infinity;
+    for (const [id, p] of this.liveTitans()) {
+      const d = rayKaiju(origin, direction, { ...p.shown, y: this.groundAt(p.shown, 0) });
+      if (d === null || d >= near) continue;
+      near = d;
+      const at = origin.clone().addScaledVector(direction, d);
+      best = { at, on: { id, off: p.kaiju.root.worldToLocal(at.clone()) } };
+    }
+    return best;
+  }
+
+  private startOdm() {
+    this.odm ??= { vel: new THREE.Vector3(0, 0, 0), anchor: null, rope: 0, on: null, slash: null };
+    this.jumpY = this.jumpV = 0;
+    return this.odm;
+  }
+
+  // 右鍵射釘：射中就以那點為圓心，當下的距離是繩長；站在地上（或屋頂）射的話先往釘點拉一下，直接盪起來
+  private fireHook() {
+    if (!this.odmGear() || this.tower || !this.look.isLocked) return;
+    const t = this.hookTarget(ODM_RANGE);
+    if (!t || t.at.distanceTo(this.eye) > ODM_RANGE) return;
+    const grounded = !this.odm || this.odm.vel.lengthSq() < 0.01;
+    const o = this.startOdm();
+    o.anchor = t.at;
+    o.on = t.on;
+    o.slash = null;
+    o.rope = t.at.distanceTo(this.eye);
+    if (grounded) o.vel.copy(t.at).sub(this.eye).normalize().multiplyScalar(HOOK_YANK);
+  }
+
+  // 放開右鍵：繩子收掉，照當下的速度（切線）飛出去
+  private releaseHook() {
+    if (!this.odm || this.odm.slash) return; // 往後頸拉的那條是左鍵射的，放開右鍵不影響
+    this.odm.anchor = null;
+    this.odm.on = null;
+  }
+
+  // 空中擋人的立體方塊：每棟建築照總樓層高（藍圖樓層也擋；倒塌中照瓦礫高）、市政大樓、夜店、住家（外框記起來）、城外地標
+  private odmStatic = new WeakMap<THREE.Object3D, { box: Box; bottom: number; top: number }>();
+  private odmSolids() {
+    const r = PLAYER_RADIUS;
+    const out: { box: Box; bottom: number; top: number }[] = [];
+    for (const b of this.layout?.buildings ?? []) {
+      if (b.floors <= 0) continue;
+      const g = this.groundAt(b, 0) + PLATE_TOP;
+      const top = this.collapses.has(b.key) ? this.roofTop(b) : g + b.floors * FLOOR_HEIGHT;
+      const h = b.size / 2 + r;
+      out.push({ box: { minX: b.x - h, maxX: b.x + h, minZ: b.z - h, maxZ: b.z + h }, bottom: -Infinity, top });
+    }
+    for (const o of [this.hallObj, this.clubObj, this.homeView?.root]) {
+      if (!o) continue;
+      let s = this.odmStatic.get(o);
+      if (!s) {
+        const bb = new THREE.Box3().setFromObject(o);
+        this.odmStatic.set(o, (s = { box: { minX: bb.min.x - r, maxX: bb.max.x + r, minZ: bb.min.z - r, maxZ: bb.max.z + r }, bottom: -Infinity, top: bb.max.y }));
+      }
+      out.push(s);
+    }
+    for (const [key, lm] of this.landmarks) if (!this.collapses.has(key)) out.push({ box: grow([lm.box], { x: r, z: r })[0]!, bottom: -Infinity, top: lm.y + lm.top });
+    return out;
+  }
+
+  // 腳在 (x, y, z) 時身體（腳到頭 EYE_HEIGHT）碰不碰到；起點本來就在裡面的不算（被推進去、剛重建，免得卡死）
+  private odmBlocked(solids: { box: Box; bottom: number; top: number }[], x: number, y: number, z: number) {
+    const e = this.eye;
+    const feet = e.y - EYE_HEIGHT;
+    const inside = (s: { box: Box; bottom: number; top: number }, px: number, py: number, pz: number) =>
+      px > s.box.minX && px < s.box.maxX && pz > s.box.minZ && pz < s.box.maxZ && py < s.top && py + EYE_HEIGHT > s.bottom;
+    return solids.some((s) => inside(s, x, y, z) && !inside(s, e.x, feet, e.z));
+  }
+
+  // 巨人身體當一根直立圓柱（TITAN_BODY_R，到身高八成）：碰到就推到圓柱外、往內的速度消掉
+  private pushOffTitans(pos: THREE.Vector3, vel: THREE.Vector3, feet: number) {
+    for (const [, p] of this.liveTitans()) {
+      const c = p.kaiju.root.position;
+      if (feet > c.y + KAIJU_HEIGHT * 0.8) continue;
+      const dx = pos.x - c.x;
+      const dz = pos.z - c.z;
+      const d = Math.hypot(dx, dz);
+      if (d >= TITAN_BODY_R || d < 1e-6) continue;
+      pos.x = c.x + (dx / d) * TITAN_BODY_R;
+      pos.z = c.z + (dz / d) * TITAN_BODY_R;
+      const inward = (vel.x * dx + vel.z * dz) / d;
+      if (inward < 0) {
+        vel.x -= (dx / d) * inward;
+        vel.z -= (dz / d) * inward;
+      }
+    }
+  }
+
+  // 左鍵對著後頸：往後頸射一條新的繩子，快速收繩拉過去，到了自動砍（flyOdm）。
+  // 是盪過去之後的最後一擊（2026-11-25 使用者：在地上就能瞄準後頸拉過去殺掉太怪）：要已經在空中、離後頸 NAPE_HOOK 內、
+  // 在巨人背後 NAPE_BACK 內、準心對準 NAPE_AIM 內
+  private hookNape(): boolean {
+    if (!this.odmGear() || !this.look.isLocked || !this.odm || this.odm.vel.lengthSq() < 0.01) return false;
+    const look = this.camera.getWorldDirection(new THREE.Vector3());
+    for (const [id, p] of this.liveTitans()) {
+      const nape = this.napeOf(p.kaiju);
+      const h = p.kaiju.root.rotation.y;
+      const back = new THREE.Vector3(-Math.sin(h), 0, -Math.cos(h));
+      const fromNape = this.eye.clone().sub(nape).setY(0);
+      if (nape.distanceTo(this.eye) > NAPE_HOOK || back.angleTo(fromNape) > NAPE_BACK || look.angleTo(nape.clone().sub(this.camera.position)) > NAPE_AIM) continue;
+      const o = this.startOdm();
+      o.anchor = nape;
+      o.on = { id, off: p.kaiju.root.worldToLocal(nape.clone()) };
+      o.rope = nape.distanceTo(this.eye);
+      o.slash = { id, left: 5 };
+      return true;
+    }
+    return false;
+  }
+
+  private dropOdm() {
+    this.odm = null;
+    if (this.odmFx) this.odmFx.rope.visible = this.odmFx.tip.visible = false;
+  }
+
+  // 空中：stepOdm（右鍵往釘點拉、Shift 往視線噴氣）；水平撞比自己高的建築就停那個方向，
+  // 落到地面結束（落到屋頂停著，等下一次射釘或空白鍵跳下）
+  private flyOdm(dt: number) {
+    const o = this.odm!;
+    if (o.on) {
+      const p = this.peers.get(o.on.id);
+      if (p?.kaiju?.titan) o.anchor = p.kaiju.root.localToWorld(o.on.off.clone()); // 釘在巨人身上：跟著他動
+      else [o.anchor, o.on] = [null, null];
+    }
+    const look = this.camera.getWorldDirection(new THREE.Vector3());
+    const [fw, st] = moveInput(this.keys);
+    const steer = (fw || st) && !this.paused ? moveDir(look, fw, st) : null;
+    const pos = this.eye;
+    const feet = pos.y - EYE_HEIGHT;
+    const floor = this.heliFloor({ x: pos.x, z: pos.z, y: feet });
+    if (o.slash) {
+      const t = this.peers.get(o.slash.id)?.kaiju;
+      if (!t || !o.anchor || (o.slash.left -= dt) <= 0) o.slash = null;
+      else if (this.napeOf(t).distanceTo(pos) <= NAPE_REACH) {
+        // 拉到了：砍下去、繩子放開、往後彈開
+        this.hitKaiju(o.slash.id, 'knife');
+        this.markHit(o.slash.id);
+        this.attackAt = performance.now() / 1000;
+        for (let i = 0; i < 16; i++) this.addPuff(this.napeOf(t).add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5)), 0.15, 1.5, '#f2efea');
+        o.vel.copy(this.napeOf(t).sub(pos).normalize()).multiplyScalar(-3).setY(4);
+        [o.anchor, o.on, o.slash] = [null, null, null];
+      }
+    }
+    const solids = this.odmSolids();
+    const perched = !o.anchor && o.vel.lengthSq() < 1e-6 && (feet - floor < 0.05 || this.odmBlocked(solids, pos.x, feet - 0.05, pos.z));
+    if (perched && this.keys.has('Space')) o.vel.set(look.x * 4, 6, look.z * 4); // 屋頂上空白鍵跳下去
+    if (!this.paused && !(perched && !o.vel.lengthSq())) {
+      const gas = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? look : null;
+      // 往後頸那條（左鍵射的）：沿繩子直直拉過去，不擺盪（2026-11-25 使用者：瞄到就直接拉過去，不要再被盪走）
+      const zip = o.slash && o.anchor ? o.vel.copy(o.anchor).sub(pos).normalize().multiplyScalar(ZIP_SPEED) : null;
+      const r = zip
+        ? { pos: { x: pos.x + zip.x * dt, y: feet + zip.y * dt, z: pos.z + zip.z * dt }, vel: zip, rope: o.rope }
+        : stepOdm({ x: pos.x, y: feet, z: pos.z }, o.vel, o.anchor && { x: o.anchor.x, y: o.anchor.y - EYE_HEIGHT, z: o.anchor.z }, o.rope, { steer, reel: !!o.anchor && (this.keys.has('Space') || !!o.slash), gas }, dt);
+      o.rope = r.rope;
+      o.vel.set(r.vel.x, r.vel.y, r.vel.z);
+      // 立體碰撞（2026-11-25 使用者：會穿過巨人與所有建築）：x、z、y 分開試，擋住的那個方向不動、速度歸零＝沿表面滑；
+      // 從上面落到頂上就停在頂上（y 被擋、往下的速度歸零）
+      const a = this.walkArea!;
+      const nx = THREE.MathUtils.clamp(r.pos.x, a.minX, a.maxX);
+      const nz = THREE.MathUtils.clamp(r.pos.z, a.minZ, a.maxZ);
+      if (!this.odmBlocked(solids, nx, feet, pos.z)) pos.x = nx;
+      else o.vel.x = 0;
+      if (!this.odmBlocked(solids, pos.x, feet, nz)) pos.z = nz;
+      else o.vel.z = 0;
+      let y = r.pos.y;
+      if (this.odmBlocked(solids, pos.x, y, pos.z)) {
+        y = feet;
+        o.vel.y = 0;
+      }
+      this.pushOffTitans(pos, o.vel, y);
+      const ground = this.heliFloor({ x: pos.x, z: pos.z, y: feet });
+      if (y <= ground) {
+        y = ground;
+        o.vel.y = Math.max(0, o.vel.y);
+        if (!o.anchor) {
+          o.vel.set(0, 0, 0);
+          if (ground - this.groundAt(pos, 0) < 0.5) {
+            pos.y = ground + EYE_HEIGHT;
+            this.dropOdm(); // 落地：回到一般走路
+          }
+        }
+      }
+      if (this.odm) pos.y = y + EYE_HEIGHT;
+    }
+    // 繩子：從腰拉到釘點，有粗細、發亮
+    const fx = this.odmView();
+    const anchor = this.odm?.anchor ?? null;
+    fx.rope.visible = fx.tip.visible = !!anchor;
+    if (anchor) {
+      const from = pos.clone().setY(pos.y - EYE_HEIGHT * 0.5);
+      fx.rope.position.copy(from);
+      fx.rope.lookAt(anchor);
+      const w = Math.max(0.022, from.distanceTo(this.camera.position) * 0.0012); // 約 8 公分，離鏡頭遠才稍微粗一點免得看不見
+      fx.rope.scale.set(w, w, from.distanceTo(anchor));
+      fx.tip.position.copy(anchor);
+      fx.tip.scale.setScalar(0.12);
+    }
+    this.firstPerson = false;
+    this.camera.position.copy(this.viewpoint(look, this.airBoxes(this.feet())));
+    const fov = walkFov(this.camera.aspect) * 1.1; // 空中視角寬一點
+    if (this.camera.fov !== fov) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
+    const v = this.odm?.vel;
+    this.myPose = performance.now() / 1000 - this.attackAt < PUNCH_SECONDS ? 'punch' : this.odm ? 'fall' : 'idle';
+    this.updateAvatar(v && Math.hypot(v.x, v.z) > 0.5 ? { x: v.x, z: v.z } : null, dt);
+    this.updateSigns();
   }
 
   // 蒸氣爆發（S188，巨人的左鍵）：按住蓄力（energy 0→1，VENT_CHARGE 秒蓄滿、全身發紅冒煙），放開照蓄力的半徑在腳下 titanBlast；
@@ -12267,9 +12670,9 @@ export class CityScene {
   // 畫面、射擊、爆炸、鎖定、拆樓的 hold、血條都照「別人變的怪獸」那套走；打牠的打擊照這個編號送給召喚的人（CityView → hitNpcKaiju）
 
   // 走路、活著時才叫得出來；城裡已經有怪獸（自己變的、別人變的、別人叫的）不行
-  private summonKaiju() {
-    if (this.mode === 'walk' && this.dead === null && this.nearBeach && this.seaLife) { this.seaLife.request(this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 'leviathan' : 'kraken'); return; }
-    if (!this.kaijuKit || this.npc || this.anyKaiju() || this.mode !== 'walk' || this.dead !== null || !this.walkArea) return;
+  private summonKaiju(titan = false) {
+    if (!titan && this.mode === 'walk' && this.dead === null && this.nearBeach && this.seaLife) { this.seaLife.request(this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 'leviathan' : 'kraken'); return; }
+    if (!this.kaijuKit || (titan && !this.titanKit) || this.npc || this.anyKaiju() || this.mode !== 'walk' || this.dead !== null || !this.walkArea) return;
     if ([...this.peers.values()].some((p) => p.state.kaiju > 0)) return this.events.kaijuBusy?.();
     const look = this.pixelOn ? new THREE.Vector3(0, 0, -1) : this.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
     const a = this.walkArea;
@@ -12279,6 +12682,7 @@ export class CityScene {
     this.npc = {
       id: npcKaijuId(this.connId ?? 0), until: Date.now() + KAIJU_SECONDS * 1000, x, z, heading: Math.atan2(this.eye.x - x, this.eye.z - z),
       hp: KAIJU_HP, hurtAt: 0, dying: null, energy: 1, breath: false, drained: false, to: null, tick: 0, boom: 0, stomp: 0, foot: 1, prey: null, focus: 0, sent: 0,
+      titan, vent: NPC_VENT_EVERY,
     };
     const ap = this.highway?.airport;
     const stands = ap ? JET_STANDS.map((v) => ({ ...ap.world(ap.u0 + 13, v), heading: ap.stand.heading })) : [];
@@ -12295,13 +12699,13 @@ export class CityScene {
 
   private npcWire(): NpcKaiju {
     const n = this.npc!;
-    return { x: n.x, z: n.z, heading: n.heading, left: kaijuLeft(n.until, Date.now()), hp: n.hp, breath: n.to };
+    return { x: n.x, z: n.z, heading: n.heading, left: kaijuLeft(n.until, Date.now()), hp: n.hp, breath: n.to, titan: n.titan };
   }
 
   // 收到的（或自己算的）電腦怪獸換成一位假的在線怪獸的狀態：照別人變身時送的格式組好再走一次 parsePeer
   private npcPeerState(k: NpcKaiju): PeerState | null {
     const b = k.breath;
-    return parsePeer({ m: 'walk', x: k.x, z: k.z, h: k.heading, kj: Math.max(k.left, 0.01), kh: k.hp, kb: b ? [b.x, b.y, b.z] : undefined }, CAR_VARIANTS);
+    return parsePeer({ m: 'walk', x: k.x, z: k.z, h: k.heading, kj: Math.max(k.left, 0.01), kh: k.hp, kb: b ? [b.x, b.y, b.z] : undefined, kt: k.titan ? 1 : undefined }, CAR_VARIANTS);
   }
 
   // 打到電腦怪獸（自己叫的直接扣、別人叫的送給他；S129）
@@ -12314,6 +12718,10 @@ export class CityScene {
   hitNpcKaiju(w: Weapon, cop = false) {
     const n = this.npc;
     if (!n || cop || n.dying !== null) return;
+    if (n.titan) { // 巨人（S188）：只有刀（砍後頸，距離由砍的人那邊量）一刀就倒，其他打不痛
+      if (w === 'knife') [n.hp, n.dying] = [0, 0];
+      return;
+    }
     n.hp = Math.max(0, n.hp - kaijuDamage(w, WEAPONS[w].damage));
     n.hurtAt = performance.now() / 1000;
     if (!n.hp) n.dying = 0;
@@ -12353,20 +12761,32 @@ export class CityScene {
       const dx = aim ? aim.x - n.x : 0;
       const dz = aim ? aim.z - n.z : 0;
       const dist = Math.hypot(dx, dz);
-      const near = !!aim && dist < NPC_KAIJU_REACH;
+      const reach = n.titan ? NPC_TITAN_REACH : NPC_KAIJU_REACH; // 巨人不噴，要走到旁邊踩、爆發
+      const near = !!aim && dist < reach;
       if (aim) {
         const turn = Math.atan2(dx, dz) - n.heading;
         n.heading += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 3);
       }
       if (aim && !near && this.walkArea) {
         const a = this.walkArea;
-        const step = Math.min(KAIJU_WALK * dt, dist - NPC_KAIJU_REACH);
+        const step = Math.min((n.titan ? TITAN_WALK : KAIJU_WALK) * dt, dist - reach);
         n.x = THREE.MathUtils.clamp(n.x + (dx / dist) * step, a.minX, a.maxX);
         n.z = THREE.MathUtils.clamp(n.z + (dz / dist) * step, a.minZ, a.maxZ);
         if (this.suburbs) Object.assign(n, keepAshore(this.suburbs,n,3,false));
         this.trample(n, n, dt, false);
       }
-      n.breath = near && !n.drained && n.energy >= BREATH_MIN;
+      if (n.titan) {
+        // 電腦巨人（S188）：走到目標旁就蒸氣爆發（拆樓、炸居民與軍隊，不傷玩家），冷卻 NPC_VENT_EVERY；爆發後 VENT_SHOW 秒 to 帶中心，大家照它畫
+        n.vent -= dt;
+        if (n.to && n.vent < NPC_VENT_EVERY - VENT_SHOW) n.to = null;
+        if (near && n.vent <= 0) {
+          const at = new THREE.Vector3(n.x, ground, n.z);
+          this.titanBlast(at, NPC_VENT_R, true);
+          n.to = at;
+          n.vent = NPC_VENT_EVERY;
+        }
+      }
+      n.breath = !n.titan && near && !n.drained && n.energy >= BREATH_MIN; // 巨人不噴
       n.energy = stepEnergy(n.energy, n.breath, dt);
       if (n.breath && n.energy <= 0) [n.breath, n.drained] = [false, true];
       if (n.drained && n.energy >= 1) n.drained = false;
@@ -12383,7 +12803,7 @@ export class CityScene {
         const len = Math.min(rayGround(mouth, dir) ?? Infinity, BREATH_RANGE);
         n.to = mouth.clone().addScaledVector(dir, len);
         this.beamFx(n, mouth, dir, len, n.to, dt, true);
-      } else n.to = null;
+      } else if (!n.titan) n.to = null;
       if (this.army && !this.kaiju) this.fireArmy(stepArmy(this.army, { x: n.x, z: n.z, height: KAIJU_HEIGHT }, dt), ground);
       this.armyGround({ x: n.x, z: n.z });
     }
@@ -12399,7 +12819,7 @@ export class CityScene {
     type Prey = { x: number; z: number; at: () => THREE.Vector3 | null };
     const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
     const blocks: Prey[] = (this.layout?.buildings ?? [])
-      .filter((b) => b.builtFloors > 0 && !this.collapses.has(b.key))
+      .filter((b) => b.floors > 0 && !this.collapses.has(b.key)) // 藍圖樓層也算（S188 起踩得倒；原本只算蓋好的，測試庫幾乎沒有，常挑到玩家）
       .map((b) => ({ x: b.x, z: b.z, at: () => (this.collapses.has(b.key) ? null : v(b.x, this.groundAt(b, 0) + 1, b.z)) }));
     for (const [key, lm] of this.landmarks) if (!this.collapses.has(key)) blocks.push({ x: lm.x, z: lm.z, at: () => (this.collapses.has(key) ? null : v(lm.x, lm.y + 1, lm.z)) });
     const walkers: Prey[] = this.residentTargets().map((r) => ({
@@ -12425,7 +12845,8 @@ export class CityScene {
     }));
     const meOk = () => this.mode === 'walk' && this.dead === null && !this.aboard;
     if (meOk()) players.push({ x: this.eye.x, z: this.eye.z, at: () => (meOk() ? v(this.eye.x, this.feet() + 0.3, this.eye.z) : null) });
-    return pickPrey<Prey>([blocks, walkers, units, players], from, Math.random);
+    // 玩家只有 NPC_PLAYER_CHANCE 的機率被挑（2026-11-25 使用者：不能以我為優先，不然一直面對我）
+    return pickPrey<Prey>(Math.random() < NPC_PLAYER_CHANCE ? [blocks, walkers, units, players] : [blocks, walkers, units], from, Math.random);
   }
 
   // 變身中：WASD 走（3D 照視線、2D 往北），Shift 跑；不被建築、人車擋（50 公尺），範圍照走路；鏡頭在背後高處
@@ -14162,6 +14583,8 @@ export class CityScene {
     if (!e.repeat && KONAMI.includes(e.code) && konami(this.konamiBuf, e.code, performance.now() / 1000)) this.startKaiju();
     // 反過來（右右左左下下上上）召喚一隻電腦控制的怪獸（S129）
     if (!e.repeat && KONAMI.includes(e.code) && konami(this.summonBuf, e.code, performance.now() / 1000, KONAMI_REVERSE)) this.summonKaiju();
+    if (!e.repeat && KONAMI.includes(e.code) && konami(this.titanBuf, e.code, performance.now() / 1000, TITAN_CODE)) this.startKaiju(true);
+    if (!e.repeat && KONAMI.includes(e.code) && konami(this.titanSummonBuf, e.code, performance.now() / 1000, TITAN_CODE_REVERSE)) this.summonKaiju(true);
     // 變身中只認移動、Shift、Q（不能上車、開單、換槍、跳）
     if ((this.kaiju || this.seaPilot) && e.code !== 'KeyQ' && !MOVE_KEYS[e.code] && !e.code.startsWith('Shift')) {
       if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
@@ -17397,6 +17820,9 @@ export class CityScene {
           if (this.aiming()) this.shoot('grenade', power);
         }
       } else if (down) this.attack();
+    } else if (button === 2 && this.odmGear()) {
+      if (down) this.fireHook();
+      else this.releaseHook();
     } else if (button === 2 && !this.pixelOn) this.setScope(down); // 2D 沒有狙擊鏡（俯視看不出拉近）
   }
 
@@ -18344,6 +18770,7 @@ export class CityScene {
     this.updateSwimming(dt);
     this.updateTrains(); // 列車先擺好，車廂裡的人照它算位置
     this.updateWarship(dt); // 軍艦（S147）也先動，甲板上的人跟著
+    this.updateOdmGear();
     if (this.flight) this.updateFlight(now);
     else if (this.mode === 'walk' && this.kaiju) this.walkKaiju(dt);
     else if (this.mode === 'walk' && this.piloting) this.flyHeli(dt);
@@ -18364,6 +18791,7 @@ export class CityScene {
     else if (this.mode === 'walk' && this.driving) this.driveCar(dt);
     else if (this.mode === 'walk' && this.dead !== null) this.updateDeath(dt);
     else if (this.mode === 'walk' && this.tower) this.updateTower(dt, now);
+    else if (this.mode === 'walk' && this.odm) this.flyOdm(dt);
     else if (this.mode === 'walk') {
       const before = { x: this.eye.x, z: this.eye.z };
       this.restoreWalkCam();

@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest';
+import { ODM_MAX_SPEED, stepOdm } from './odm';
+
+type V = { x: number; y: number; z: number };
+const run = (pos: V, vel: V, anchor: V | null, steps: number, ground = -Infinity, dt = 1 / 60) => {
+  let s = { pos, vel, rope: anchor ? Math.hypot(pos.x - anchor.x, pos.y - anchor.y, pos.z - anchor.z) : 0 };
+  const path = [s];
+  for (let i = 0; i < steps; i++) {
+    s = stepOdm(s.pos, s.vel, anchor, s.rope, { steer: null, reel: false }, dt);
+    if (s.pos.y < ground) s.pos.y = ground;
+    path.push(s);
+  }
+  return path;
+};
+const dist = (a: V, b: V) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+
+describe('鉤索（S188）', () => {
+  it('站在地上、釘點在高處：按著右鍵會往釘點飛起來，最後停在旁邊', () => {
+    const anchor = { x: 10, y: 30, z: 0 };
+    const path = run({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, anchor, 400, 0);
+    expect(path[60]!.pos.y).toBeGreaterThan(3);
+    expect(dist(path[path.length - 1]!.pos, anchor)).toBeLessThan(4);
+  });
+
+  it('原本的速度保留：側向有速度時飛的是弧線，不是直線', () => {
+    const anchor = { x: 0, y: 20, z: 30 };
+    const path = run({ x: 0, y: 10, z: 0 }, { x: 15, y: 0, z: 0 }, anchor, 30);
+    expect(Math.max(...path.map((s) => s.pos.x))).toBeGreaterThan(3);
+  });
+
+  it('繩子只收不放，人不會比繩長遠', () => {
+    const anchor = { x: 0, y: 20, z: 0 };
+    const path = run({ x: -10, y: 20, z: 0 }, { x: -20, y: 0, z: 0 }, anchor, 100);
+    for (let i = 1; i < path.length; i++) {
+      expect(path[i]!.rope).toBeLessThanOrEqual(path[i - 1]!.rope + 1e-9);
+      expect(dist(path[i]!.pos, anchor)).toBeLessThanOrEqual(path[i]!.rope + 1e-6);
+    }
+  });
+
+  it('放開後保留速度沿切線飛出', () => {
+    const anchor = { x: 0, y: 20, z: 0 };
+    const path = run({ x: -10, y: 20, z: 0 }, { x: 0, y: 0, z: 0 }, anchor, 20);
+    const at = path[path.length - 1]!;
+    const free = stepOdm(at.pos, at.vel, null, 0, { steer: null, reel: false }, 1 / 60);
+    expect(free.vel.x).toBeCloseTo(at.vel.x, 5);
+    expect(Math.hypot(free.vel.x, free.vel.y)).toBeGreaterThan(3);
+  });
+
+  it('空白鍵拉得更快，速度有上限，Shift 往視線噴氣', () => {
+    const anchor = { x: 0, y: 30, z: 0 };
+    const slow = stepOdm({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, anchor, 30, { steer: null, reel: false }, 0.1);
+    const fast = stepOdm({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, anchor, 30, { steer: null, reel: true }, 0.1);
+    expect(fast.vel.y).toBeGreaterThan(slow.vel.y);
+    const f = stepOdm({ x: 0, y: 0, z: 0 }, { x: 500, y: 0, z: 0 }, null, 0, { steer: null, reel: false }, 0.1);
+    expect(Math.hypot(f.vel.x, f.vel.y, f.vel.z)).toBeLessThanOrEqual(ODM_MAX_SPEED + 1e-9);
+    const g = stepOdm({ x: 0, y: 10, z: 0 }, { x: 0, y: 0, z: 0 }, null, 0, { steer: null, reel: false, gas: { x: 1, y: 0, z: 0 } }, 0.1);
+    expect(g.vel.x).toBeGreaterThan(0.5);
+  });
+});

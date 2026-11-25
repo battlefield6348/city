@@ -1,4 +1,4 @@
-// 變身巨人（S188，Three.js）：秘技變身時有 TITAN_CHANCE 的機率變成人形巨人，不是怪獸。
+// 變身巨人（S188，Three.js）：秘技上上下下上上下下變成人形巨人（反過來叫出電腦巨人），不是怪獸。
 // 模型是市民（Kenney Mini Characters 光頭的 male-b）放大到 KAIJU_HEIGHT，材質換成解剖肌肉模型那種外觀（使用者給的參考圖）。
 // 外型刻意不照任何作品的角色做
 import * as THREE from 'three';

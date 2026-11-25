@@ -134,3 +134,18 @@ describe('巨人（S188）', () => {
     expect(parsePeer({ m: 'drive', x: 0, z: 0, h: 0, kt: 1 }, 8)!.titan).toBe(false);
   });
 });
+
+import { KONAMI as K2, TITAN_CODE, TITAN_CODE_REVERSE } from './kaiju';
+
+describe('巨人秘技（S188）', () => {
+  const type = (seq: string[], codes: string[]) => {
+    const buf = { n: 0, at: 0 };
+    return codes.map((c, i) => konami(buf, c, i * 0.1, seq)).some(Boolean);
+  };
+  it('上上下下上上下下變巨人，跟恐龍的秘技互不觸發', () => {
+    expect(type(TITAN_CODE, TITAN_CODE)).toBe(true);
+    expect(type(K2, TITAN_CODE)).toBe(false);
+    expect(type(TITAN_CODE, K2)).toBe(false);
+    expect(type(TITAN_CODE_REVERSE, ['ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp'])).toBe(true);
+  });
+});

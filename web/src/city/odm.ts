@@ -1,0 +1,65 @@
+// 鉤索裝置（S188，純函式）：城裡有人變成巨人時，其他走路的人武器換成鉤索加刀。
+// 右鍵射釘，按著就往釘點飛過去（2026-11-25 使用者：改成往錨點前進），原本的速度保留，所以飛的是弧線；
+// 繩子只會變短不會變長（拉直時照單擺約束），放開右鍵就沿當下的速度（切線）飛出去；
+// 空中受重力；左鍵在巨人後頸 NAPE_REACH 內砍一刀就倒（其他攻擊打巨人沒用）。
+type V3 = { x: number; y: number; z: number };
+
+export const ODM_RANGE = 30; // 釘槍射多遠（約 110 公尺；2026-11-25 使用者：70 太遠，可以拉到超遠的地方）
+export const ODM_GRAVITY = 9.8;
+export const ODM_PULL = 13; // 右鍵按著往釘點拉的加速度（比重力大，站在地上也飛得起來）
+export const ODM_PULL_FAST = 22; // 按住空白鍵拉得更快
+export const ODM_MIN_ROPE = 2; // 拉到這麼近就停在釘點旁
+export const ODM_STEER = 5; // 空中 WASD 微調的加速度
+export const ODM_MAX_SPEED = 20; // 2026-11-25 使用者：太快難操控，40 → 20，拉力、噴氣一起放慢
+export const NAPE_REACH = 3; // 離巨人後頸多近砍得到
+export const ODM_GAS = 8; // 空中按 Shift 往視線方向噴氣的加速度
+export const HOOK_YANK = 7; // 在地上射釘，先往釘點拉一下（直接進入擺盪）
+
+/**
+ * 空中走一步：重力、WASD 微調、噴氣、往釘點拉，再照繩子拉直的約束（不能比繩長遠：位置拉回球面、往外的速度消掉；繩長跟著縮到目前距離）。
+ * 回傳新的位置、速度與繩長（anchor 是 null 時就是自由飛行）。
+ */
+export function stepOdm(pos: V3, vel: V3, anchor: V3 | null, rope: number, input: { steer: { x: number; z: number } | null; reel: boolean; gas?: V3 | null }, dt: number) {
+  const v = { x: vel.x, y: vel.y - ODM_GRAVITY * dt, z: vel.z };
+  if (anchor) {
+    const d = { x: anchor.x - pos.x, y: anchor.y - pos.y, z: anchor.z - pos.z };
+    const len = Math.hypot(d.x, d.y, d.z);
+    if (len > ODM_MIN_ROPE) {
+      const a = (input.reel ? ODM_PULL_FAST : ODM_PULL) * dt / len;
+      v.x += d.x * a;
+      v.y += d.y * a + ODM_GRAVITY * dt * 0.5; // 拉著時重力只算一半，比較好飛
+      v.z += d.z * a;
+    } else {
+      v.x *= 0.8; v.y = 0; v.z *= 0.8; // 到了：掛在釘點旁
+    }
+  }
+  if (input.steer) {
+    v.x += input.steer.x * ODM_STEER * dt;
+    v.z += input.steer.z * ODM_STEER * dt;
+  }
+  if (input.gas) {
+    v.x += input.gas.x * ODM_GAS * dt;
+    v.y += input.gas.y * ODM_GAS * dt;
+    v.z += input.gas.z * ODM_GAS * dt;
+  }
+  const sp = Math.hypot(v.x, v.y, v.z);
+  if (sp > ODM_MAX_SPEED) for (const k of ['x', 'y', 'z'] as const) v[k] *= ODM_MAX_SPEED / sp;
+  const p = { x: pos.x + v.x * dt, y: pos.y + v.y * dt, z: pos.z + v.z * dt };
+  if (!anchor) return { pos: p, vel: v, rope };
+  const d = { x: p.x - anchor.x, y: p.y - anchor.y, z: p.z - anchor.z };
+  const len = Math.hypot(d.x, d.y, d.z);
+  rope = Math.max(ODM_MIN_ROPE, Math.min(rope, len)); // 繩子只收不放
+  if (len > rope && len > 1e-6) {
+    const n = { x: d.x / len, y: d.y / len, z: d.z / len };
+    p.x = anchor.x + n.x * rope;
+    p.y = anchor.y + n.y * rope;
+    p.z = anchor.z + n.z * rope;
+    const out = v.x * n.x + v.y * n.y + v.z * n.z;
+    if (out > 0) {
+      v.x -= n.x * out;
+      v.y -= n.y * out;
+      v.z -= n.z * out;
+    }
+  }
+  return { pos: p, vel: v, rope };
+}
