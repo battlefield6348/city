@@ -70,6 +70,7 @@ import type { TrackKind } from '@/city/raceTrack';
 import { useCityRace } from '@/city/useCityRace';
 import { layoutCity, type Building } from '@/city/layout';
 import { isGrand, parseRebuilds, type Offset, type Rebuild } from '@/city/rebuild';
+import { FLASH_SECONDS } from '@/city/rebuildGame';
 import { HIDDEN_STALE_AFTER, IDLE_EVERY, parseChat, parsePeer, parsePing, type Ping, type PingKind, SEND_EVERY, STALE_AFTER, type PeerMode } from '@/city/peers';
 import { parseSnacks } from '@/city/snacks';
 import { parsePolice, parsePoliceHits, type PoliceHit } from '@/city/police';
@@ -254,13 +255,18 @@ watch(dimmed, (d) => scene.value?.setDimmed(d));
 // 大樓擺盪重蓋（S189）：全城共用的紀錄，別人蓋完即時同步重抓
 const rebuilds = shallowRef(new Map<string, Rebuild>());
 let rebuildsSeen = 0; // 看過的最新一筆更新時間：別人剛蓋完美的才放煙火，第一次載入不放
+const rebuildsSaving = new Map<string, Rebuild>(); // 自己剛蓋完、PUT 還沒回來的：重抓時蓋在伺服器的舊資料上
+let rebuildsSeq = 0;
 async function loadRebuilds() {
+  const seq = ++rebuildsSeq;
   let next: Map<string, Rebuild>;
   try {
     next = parseRebuilds(await api<unknown>('GET', '/city/rebuilds'));
   } catch {
     return; // 讀不到就照原本的大樓畫，不擋進城
   }
+  if (seq !== rebuildsSeq) return; // 只採用最後一次
+  for (const [k, r] of rebuildsSaving) next.set(k, r);
   const fresh = [...next.values()].filter((r) => rebuildsSeen && r.updatedAt > rebuildsSeen && Date.now() - r.updatedAt < 30_000 && isGrand(r.offsets));
   rebuildsSeen = Math.max(rebuildsSeen, Date.now(), ...[...next.values()].map((r) => r.updatedAt));
   rebuilds.value = next;
@@ -275,20 +281,30 @@ function onRebuild(hud: RebuildHud | null) {
   if (!hud?.flash) return;
   rebuildFlash.value = { text: hud.flash === 'perfect' ? '完美！' : '太歪了，重丟', n: (rebuildFlash.value?.n ?? 0) + 1 };
   clearTimeout(rebuildFlashTimer);
-  rebuildFlashTimer = setTimeout(() => (rebuildFlash.value = null), 900);
+  rebuildFlashTimer = setTimeout(() => (rebuildFlash.value = null), FLASH_SECONDS * 1000);
 }
 async function onRebuilt(key: string, offsets: Offset[]) {
-  // 先照自己蓋的畫（場景等這份紀錄才把那棟畫回來），存檔失敗再重抓伺服器的
-  rebuilds.value = new Map(rebuilds.value).set(key, { key, offsets, builder: auth.user?.display_name ?? '', updatedAt: Date.now() });
+  // 先照自己蓋的畫（場景等這份紀錄才把那棟畫回來）；成功換成伺服器回的，失敗還原
+  const mine: Rebuild = { key, offsets, builder: auth.user?.display_name ?? '', updatedAt: Date.now() };
+  const prev = rebuilds.value.get(key);
+  rebuildsSaving.set(key, mine);
+  rebuilds.value = new Map(rebuilds.value).set(key, mine);
   if (isGrand(offsets)) {
     scene.value?.celebrate(key);
     message.success('完美重蓋！這棟升級了');
   }
   try {
-    await api('PUT', `/city/rebuilds/${key}`, { offsets });
+    const saved = parseRebuilds([await api<unknown>('PUT', `/city/rebuilds/${key}`, { offsets })]).get(key) ?? mine;
+    rebuildsSeen = Math.max(rebuildsSeen, saved.updatedAt); // 自己蓋的之後重抓不再放一次煙火
+    rebuilds.value = new Map(rebuilds.value).set(key, saved);
   } catch (e) {
     message.error((e as Error).message);
-    void loadRebuilds();
+    const back = new Map(rebuilds.value);
+    if (prev) back.set(key, prev);
+    else back.delete(key);
+    rebuilds.value = back;
+  } finally {
+    rebuildsSaving.delete(key);
   }
 }
 // 每個人的顏色（S35）：屋頂照負責人上色，成員名單（含別人改顏色時的即時同步）變了就交給場景
@@ -1570,7 +1586,7 @@ onBeforeUnmount(offChange);
             {{ people.nameOf(tipIssue?.assignee_id ?? null) }}
           </div>
           <div v-if="tipRebuild" class="tip-rebuild">🏅 完美重蓋 by {{ tipRebuild.builder }}</div>
-          <div v-if="PLAY && cityMode === 'walk' && tip.b.stage === 'done'" class="tip-rebuild" data-testid="city-rebuild-hint">按 K 擺盪重蓋這棟</div>
+          <div v-if="PLAY && cityMode === 'walk' && !view2d && !piloting && !inCar && tip.b.stage === 'done'" class="tip-rebuild" data-testid="city-rebuild-hint">按 K 擺盪重蓋這棟</div>
         </div>
         <div v-if="rebuildHud" class="rebuild-hud" data-testid="city-rebuild" role="status">
           <strong>擺盪重蓋 · 第 {{ rebuildHud.floor + 1 }}／{{ rebuildHud.total }} 層</strong>

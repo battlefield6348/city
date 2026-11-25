@@ -1967,6 +1967,7 @@ export class CityScene {
   private props: THREE.Object3D[] = [];
   private rebuilds = new Map<string, Rebuild>(); // 擺盪重蓋（S189）伺服器的全部紀錄
   private rebuildHide: string | null = null; // 正在重蓋的那棟：城裡不畫，由遊戲自己畫
+  private sliceCache = new Map<string, { f: number; geo: THREE.BufferGeometry; km: KitMesh }[]>(); // 樓層切片（S189）：同一款擺法同樣層數切一次，用的人各自 clone
   // 擺盪重蓋進行中（S189）：每層一組（還沒用到的藏著）、吊鉤、鏡頭要去的位置
   private rebuildPlay: { b: Building; g: RebuildGame; root: THREE.Group; floors: THREE.Group[]; hook: THREE.Group; cam: THREE.Vector3; snap: boolean; back: THREE.Quaternion } | null = null;
   private celebrations: { view: FireworksView; at: FireworksAt; shells: Shell[]; until: number }[] = []; // 完美重蓋的煙火（S189）
@@ -4056,6 +4057,7 @@ export class CityScene {
   /** 切 2D／3D（S125）：人和車留在原地，只換鏡頭、畫法、輸入。 */
   setView2d(on: boolean) {
     if (on === this.pixelOn) return;
+    if (on) this.endRebuild(true); // 擺盪重蓋（S189）只有 3D
     this.pixelOn = on;
     this.springReveal = null;
     if (!on && this.pixel) {
@@ -4683,7 +4685,7 @@ export class CityScene {
    * 走進去的飛行還沒結束也可以按，直接從半路飛回去；重複按就從目前位置重新飛。
    */
   exitWalk() {
-    this.endRebuild(false);
+    this.endRebuild(true);
     this.seaCombat?.stop();
     this.endSeaPilot(false);
     this.leaveGondola();
@@ -5900,7 +5902,7 @@ export class CityScene {
 
   private die(cause: DeathCause, kill: Kill) {
     if (this.kaiju) return; // 變身怪獸無敵（S126）
-    this.endRebuild(false);
+    this.endRebuild(true);
     if (this.avatar) { clearSwimPose(this.avatar.root); setSwimRing(this.avatar.root, false); }
     this.aaGun = false;
     this.aaFiring = false;
@@ -14603,7 +14605,7 @@ export class CityScene {
     // 擺盪重蓋（S189）：空白鍵鬆鉤、Esc 放棄，其他鍵不理
     if (this.rebuildPlay) {
       if (e.code === 'Space' || e.code === 'Escape') e.preventDefault();
-      if (e.code === 'Escape') this.endRebuild(false);
+      if (e.code === 'Escape') this.endRebuild(true);
       else if (e.code === 'Space' && !e.repeat) release(this.rebuildPlay.g);
       return;
     }
@@ -16012,8 +16014,10 @@ export class CityScene {
     this.weatherFx.dispose();
     this.skyBodies.dispose();
     this.fireworks.dispose();
-    this.endRebuild(false);
+    this.endRebuild(false); // 拆城不重建
     for (const c of this.celebrations) c.view.dispose();
+    for (const parts of this.sliceCache.values()) for (const p of parts) p.geo.dispose();
+    this.sliceCache.clear();
     this.celebrations = [];
     if (this.models) disposeModels(this.models);
     if (this.decorKit) disposeKit(this.decorKit);
@@ -17547,7 +17551,7 @@ export class CityScene {
     const byKey = new Map(districts.map((d) => [d.key, d]));
     // 同一款模型一組（S35 前還要再分類型，因為類型色換在色票上）；屋頂顏色逐棟給（roofColor）
     const groups = new Map<string, ({ b: Building } & Omit<Decor, 'color'>)[]>();
-    const rebuilt: Building[] = [];
+    const rebuilt = new Map<Building, Offset[]>(); // 重蓋過的：每層離地基中心的位置
     for (const b of list) {
       const d = byKey.get(b.districtKey);
       const door = d ? doorSide(b, d) : 's';
@@ -17558,7 +17562,7 @@ export class CityScene {
       const rb = this.activeRebuild(b);
       if (rb) {
         this.addRebuilt(set, b, p, door, rb);
-        rebuilt.push(b);
+        rebuilt.set(b, rb);
         continue;
       }
       for (const [model, dy] of modelParts(p)) {
@@ -17592,7 +17596,7 @@ export class CityScene {
     }
 
     // 影子由看不見的方塊代投（一棟一個、高到蓋好的樓層）：模型三角形多，再畫一輪影子太貴；重蓋過的每層一個、跟著錯開
-    const built = list.filter((b) => b.builtFloors > 0 && !rebuilt.includes(b) && this.rebuildHide !== b.key);
+    const built = list.filter((b) => b.builtFloors > 0 && !rebuilt.has(b) && this.rebuildHide !== b.key);
     // 走 addLayer（不能點）而不是 addDecor：倒塌（S63）照 layers 壓扁，影子才跟著倒
     this.addLayer(
       new THREE.BoxGeometry(1, 1, 1),
@@ -17600,7 +17604,7 @@ export class CityScene {
       built.map((b) => {
         const h = b.builtFloors * FLOOR_HEIGHT;
         return { b, x: b.x, y: PLATE_TOP + h / 2, z: b.z, sx: b.size, sy: h, sz: b.size, color: white };
-      }).concat(rebuilt.flatMap((b) => cumulative(this.rebuilds.get(b.key)!.offsets).map(([cx, cz], f) => ({
+      }).concat([...rebuilt].flatMap(([b, cum]) => cum.map(([cx, cz], f) => ({
         b, x: b.x + cx * b.size, y: PLATE_TOP + (f + 0.5) * FLOOR_HEIGHT, z: b.z + cz * b.size, sx: b.size, sy: FLOOR_HEIGHT, sz: b.size, color: white
       })))),
       { shadow: true }
@@ -17628,20 +17632,16 @@ export class CityScene {
    */
   private startRebuild(): boolean {
     const b = this.hovered && this.layout?.buildings.find((x) => x.key === this.hovered);
-    if (!b || b.stage !== 'done' || !this.models || !this.layout || this.pixelOn || this.driving || this.inVehicle || this.aboard || this.tower || this.kaiju || this.odm || !this.canFight()) return false;
+    if (!b || b.stage !== 'done' || !this.models || !this.layout || this.pixelOn || this.driving || this.inVehicle || this.aboard || this.tower || this.kaiju || this.odm || this.seaPilot || this.seaCombat?.active || this.boating || this.interior || this.inOfficeRoom || this.cookCam.on || !this.canFight()) return false;
     const d = this.layout.districts.find((x) => x.key === b.districtKey);
     const door = d ? doorSide(b, d) : 's';
     const p = pickModel(b, door);
     if (!p) return false;
-    const kit = MODELS[p.model]!.kit;
     const root = new THREE.Group();
     const floors = Array.from({ length: b.floors }, () => new THREE.Group());
-    const mats = new Map<KitMesh, THREE.MeshLambertMaterial>();
     // shortcut：遊戲中的樓層屋頂是白的（負責人顏色要 instance 屬性），蓋完照城裡的畫法才上色
-    for (const { f, geo, km } of this.floorSlices(this.models, p, b.floors)) {
-      const mat = mats.get(km) ?? mats.set(km, new THREE.MeshLambertMaterial({ map: this.models.accents[kit], color: km.color })).get(km)!;
-      floors[f]!.add(new THREE.Mesh(geo, mat));
-    }
+    // 每層的幾何移到自己的底面當原點：翻下去時以那層底面為軸，不是以地面為軸甩出去
+    for (const { f, geo, mat } of this.floorSlices(this.models, p, b.floors)) floors[f]!.add(new THREE.Mesh(geo.translate(0, -f * FLOOR_HEIGHT, 0), mat));
     for (const g of floors) {
       g.visible = false;
       root.add(g);
@@ -17681,18 +17681,18 @@ export class CityScene {
     const ev = this.paused ? null : stepGame(g, dt);
     if (ev === 'done') {
       this.events.rebuilt?.(b.key, relative(g.placed));
-      this.endRebuild(true);
+      this.endRebuild(false);
       return;
     }
-    if (ev) this.events.rebuild?.({ floor: g.placed.length, total: g.total, flash: ev === 'perfect' ? 'perfect' : ev === 'miss' ? 'miss' : null });
+    if (ev) this.events.rebuild?.({ floor: g.placed.length, total: g.total, flash: ev === 'placed' ? null : ev });
     const n = g.placed.length;
     r.floors.forEach((grp, f) => {
       grp.visible = f <= n;
       if (f < n) {
-        grp.position.set(g.placed[f]![0] * b.size + b.x, PLATE_TOP, g.placed[f]![1] * b.size + b.z);
+        grp.position.set(g.placed[f]![0] * b.size + b.x, PLATE_TOP + f * FLOOR_HEIGHT, g.placed[f]![1] * b.size + b.z);
         grp.rotation.set(0, 0, 0);
       } else if (f === n) {
-        grp.position.set(g.at[0] * b.size + b.x, PLATE_TOP + g.lift * FLOOR_HEIGHT, g.at[1] * b.size + b.z);
+        grp.position.set(g.at[0] * b.size + b.x, PLATE_TOP + (f + g.lift) * FLOOR_HEIGHT, g.at[1] * b.size + b.z);
         // 翻下去：往錯開那邊倒（照離下面那層的方向）
         const below = g.placed[n - 1] ?? [0, 0];
         const ox = g.at[0] - below[0];
@@ -17713,8 +17713,8 @@ export class CityScene {
     this.camera.lookAt(b.x, lookY, b.z);
   }
 
-  // 結束重蓋：蓋完（done）那棟先藏著，等 CityView 交回新紀錄（setRebuilds）時一起重建；放棄就馬上照原本的畫回來
-  private endRebuild(done: boolean) {
+  // 結束重蓋：redraw 是放棄、馬上照原本的畫回來；蓋完（false）那棟先藏著，等 CityView 交回新紀錄（setRebuilds）時一起重建
+  private endRebuild(redraw: boolean) {
     const r = this.rebuildPlay;
     if (!r) return;
     this.rebuildPlay = null;
@@ -17727,7 +17727,7 @@ export class CityScene {
       for (const m of [o.material].flat()) mats.add(m);
     });
     mats.forEach((m) => m.dispose());
-    if (!done) {
+    if (redraw) {
       this.rebuildHide = null;
       if (this.layout) this.setLayout(this.layout, false);
     }
@@ -17749,8 +17749,8 @@ export class CityScene {
       hue: Math.random(),
       seed: Math.floor(Math.random() * 1e9)
     }));
-    // FireworksView 照海上煙火做的：炸開在 y + 32～55、沿 lat 兩邊 45；這裡縮到樓頂上方、兩邊約 7
-    const at: FireworksAt = { origin: { x: b.x, z: b.z }, lat: { x: 0.15, z: 0.1 }, y: PLATE_TOP + b.floors * FLOOR_HEIGHT - 28 };
+    // FireworksView 照海上煙火做的：從 y 升空、炸開在 y + 32～55、沿 lat 兩邊 45；這裡從地面升空、兩邊縮到約 7
+    const at: FireworksAt = { origin: { x: b.x, z: b.z }, lat: { x: 0.15, z: 0.1 }, y: PLATE_TOP };
     this.celebrations.push({ view, at, shells, until: now + 10 * 0.7 + FIREWORK_LIFE });
   }
 
@@ -17774,24 +17774,37 @@ export class CityScene {
     return r && this.usable(b, r) ? cumulative(r.offsets) : null;
   }
 
-  // 一棟的模型照樓層切片（S189）：每個零件換到「棟中心為原點、離街區面高度、世界單位」，再照每層的高度切；回 [層, 幾何, 零件] 給畫的人
-  private floorSlices(set: ModelSet, p: ModelPlacement, floors: number): { f: number; geo: THREE.BufferGeometry; km: KitMesh }[] {
-    const out: { f: number; geo: THREE.BufferGeometry; km: KitMesh }[] = [];
-    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, p.rotY, 0, 'YXZ'));
-    for (const [model, dy] of modelParts(p)) {
-      const m = new THREE.Matrix4().compose(new THREE.Vector3(0, dy * p.sy, 0), q, new THREE.Vector3(p.sx, p.sy, p.sz));
-      for (const km of set.meshes[model]!) {
-        const whole = km.geo.clone().applyMatrix4(m);
-        for (let f = 0; f < floors; f++) {
-          // 最下層、最上層不設邊（屋頂突出物、地面以下的不切掉）
-          const geo = sliceY(whole, f === 0 ? -Infinity : f * FLOOR_HEIGHT, f === floors - 1 ? Infinity : (f + 1) * FLOOR_HEIGHT);
-          if (geo.getAttribute('position').count) out.push({ f, geo, km });
-          else geo.dispose();
+  // 一棟的模型照樓層切片（S189）：每個零件換到「棟中心為原點、離街區面高度、世界單位」，再照每層的高度切；回 [層, 幾何, 材質（同零件共用一份）] 給畫的人
+  // 切好的幾何在 sliceCache（整頁共用，換城不清：同擺法同層數結果一樣），回傳的是 clone，呼叫的人負責釋放；材質每次新建（同零件共用一份）
+  private floorSlices(set: ModelSet, p: ModelPlacement, floors: number): { f: number; geo: THREE.BufferGeometry; mat: THREE.MeshLambertMaterial }[] {
+    const id = `${p.model}|${p.extra}|${p.rotY}|${p.sx}|${p.sy}|${p.sz}|${floors}`;
+    let parts = this.sliceCache.get(id);
+    if (!parts) {
+      parts = [];
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, p.rotY, 0, 'YXZ'));
+      for (const [model, dy] of modelParts(p)) {
+        const m = new THREE.Matrix4().compose(new THREE.Vector3(0, dy * p.sy, 0), q, new THREE.Vector3(p.sx, p.sy, p.sz));
+        for (const km of set.meshes[model]!) {
+          const whole = km.geo.clone().applyMatrix4(m);
+          whole.computeBoundingBox();
+          const { min, max } = whole.boundingBox!;
+          for (let f = 0; f < floors; f++) {
+            // 最下層、最上層不設邊（屋頂突出物、地面以下的不切掉）；零件碰不到的樓層不切
+            const lo = f === 0 ? -Infinity : f * FLOOR_HEIGHT;
+            const hi = f === floors - 1 ? Infinity : (f + 1) * FLOOR_HEIGHT;
+            if (max.y < lo || min.y > hi) continue;
+            const geo = sliceY(whole, lo, hi);
+            if (geo.getAttribute('position').count) parts.push({ f, geo, km });
+            else geo.dispose();
+          }
+          whole.dispose();
         }
-        whole.dispose();
       }
+      this.sliceCache.set(id, parts);
     }
-    return out;
+    const map = set.accents[MODELS[p.model]!.kit];
+    const mats = new Map<KitMesh, THREE.MeshLambertMaterial>();
+    return parts.map(({ f, geo, km }) => ({ f, geo: geo.clone(), mat: mats.get(km) ?? mats.set(km, new THREE.MeshLambertMaterial({ map, color: km.color })).get(km)! }));
   }
 
   // 重蓋過的大樓（S189）：每層一組、照累積錯開量平移，點選、篩選、倒塌都照 layers；完美度到華麗版加尖塔、探照燈、紅毯、立牌
@@ -17799,10 +17812,8 @@ export class CityScene {
     const kit = MODELS[p.model]!.kit;
     const map = set.accents[kit];
     const white = new THREE.Color('#ffffff');
-    const mats = new Map<KitMesh, THREE.MeshLambertMaterial>();
     let top = 0;
-    for (const { f, geo, km } of this.floorSlices(set, p, cum.length)) {
-      const mat = mats.get(km) ?? mats.set(km, new THREE.MeshLambertMaterial({ map, color: km.color })).get(km)!;
+    for (const { f, geo, mat } of this.floorSlices(set, p, cum.length)) {
       if (f === cum.length - 1) { geo.computeBoundingBox(); top = Math.max(top, geo.boundingBox!.max.y); }
       const [cx, cz] = cum[f]!;
       this.addLayer(geo, mat, [{ b, x: b.x + cx * b.size, y: PLATE_TOP, z: b.z + cz * b.size, color: white }], {

@@ -74,24 +74,28 @@ func fail(c *gin.Context, status int, text string) {
 	c.AbortWithStatusJSON(status, gin.H{"error": text})
 }
 
-const selectSQL = "r.issue_number, r.offsets::text AS offsets, u.display_name AS builder, r.updated_at"
+// rows 是列表與存檔後回傳共用的查詢：紀錄加上蓋的人的名字
+func rows(db *gorm.DB) *gorm.DB {
+	return db.Table("city_rebuilds r").Select("r.issue_number, r.offsets::text AS offsets, u.display_name AS builder, r.updated_at").Joins("JOIN users u ON u.id = r.builder_id")
+}
 
 func Register(g *gin.RouterGroup, db *gorm.DB) {
 	g.GET("/city/rebuilds", func(c *gin.Context) {
-		var rows []row
-		if err := db.Table("city_rebuilds r").Select(selectSQL).Joins("JOIN users u ON u.id = r.builder_id").Scan(&rows).Error; err != nil {
+		var list []row
+		if err := rows(db).Scan(&list).Error; err != nil {
 			fail(c, 500, "讀取重蓋紀錄失敗")
 			return
 		}
-		out := make([]item, 0, len(rows))
-		for _, r := range rows {
+		out := make([]item, 0, len(list))
+		for _, r := range list {
 			if it, err := r.item(); err == nil {
 				out = append(out, it)
 			}
 		}
 		c.JSON(200, out)
 	})
-	g.PUT("/city/rebuilds/:key", func(c *gin.Context) {
+	// 路由參數不叫 :key：即時同步會把 :key 當單號帶進事件，工單詳情就會誤以為那張單被改了
+	g.PUT("/city/rebuilds/:issue", func(c *gin.Context) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
 		var req struct {
 			Offsets []Offset `json:"offsets"`
@@ -100,7 +104,7 @@ func Register(g *gin.RouterGroup, db *gorm.DB) {
 			fail(c, 400, "錯開量格式錯誤")
 			return
 		}
-		i, err := issue.FindActive(db, c.Param("key"))
+		i, err := issue.FindActive(db, c.Param("issue"))
 		if errors.Is(err, issue.ErrNotFound) {
 			fail(c, 404, "找不到這張單")
 			return
@@ -132,7 +136,7 @@ func Register(g *gin.RouterGroup, db *gorm.DB) {
 			return
 		}
 		var r row
-		if err := db.Table("city_rebuilds r").Select(selectSQL).Joins("JOIN users u ON u.id = r.builder_id").Where("r.issue_number = ?", i.Number).Scan(&r).Error; err != nil {
+		if err := rows(db).Where("r.issue_number = ?", i.Number).Scan(&r).Error; err != nil {
 			fail(c, 500, "存檔失敗")
 			return
 		}

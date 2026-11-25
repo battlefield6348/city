@@ -30,5 +30,6 @@ Go 後端（gin + gorm + PostgreSQL），提供 IINI City 的 REST API。
 
 - 八卦 API 發文只需 body；資料庫不存作者與時間（`city_gossips` 只有 id、body），節流只在記憶體；姓名／帳號檢查與管理員刪除規則見 internal/gossip/CLAUDE.md。
 - 住家筆記本（S171）`/api/city/notebook`：署名留言、最新 50 則、本人或管理員刪，見 internal/notebook/CLAUDE.md。
+- 大樓擺盪重蓋（S189）`/api/city/rebuilds`：GET 全部、PUT 一棟（Done、層數、錯開上限），migration `202611251200_create_city_rebuilds`，見 internal/rebuild/CLAUDE.md。
 
 - S130：`internal/guild` 公會布告欄 AI 擬稿（`POST /api/city/guild/draft`，LLM 代理、不寫入），`server.Config.LLM` 由 `cmd/server` 照環境變數給。

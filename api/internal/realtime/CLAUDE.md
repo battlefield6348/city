@@ -22,6 +22,7 @@
 - token 用第一則訊息送，不放網址（網址會進 nginx access log）；不檢查 Origin，因為身分靠 token 不靠 cookie（開發時 vite proxy 會改 Host，檢查 Origin 反而會擋掉自己）
 - `Origin` 來自請求標頭 `X-Client-Id`（前端每個分頁一個），前端用來忽略自己造成的通知
 - 新增會改資料的路由時，確認 `resourceOf` 認得它的路徑；不認得就不會通知
+- `/api/city/rebuilds`（S189 城市大樓重蓋）算成資源 `rebuilds`；路由參數刻意不叫 `:key`，事件就不帶單號（帶了的話工單詳情會把它當成那張單被改了）。**不是工單的資料，路由別用 `:key` 當參數名**
 - Hub 在記憶體裡，只適用單一 API 程序；要開多台 API 時得改成經 Redis / PostgreSQL LISTEN 之類轉發
 - 前面有 nginx 時，`/api/ws` 要設 `proxy_http_version 1.1`、`Upgrade` / `Connection` 標頭，`proxy_read_timeout` 要大於 `pingEvery`（建議 120s）
 - 測試跑 `go test -race ./internal/realtime/...` 檢查併發
