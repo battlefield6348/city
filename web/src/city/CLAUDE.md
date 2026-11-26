@@ -12,6 +12,8 @@
 
 - S197 鉤索兵與玩家換裝：怪獸是巨人時不派軍隊與警力；`scouts.ts`（純函式，沿用 `odm.ts` 的 `stepOdm`）一隊 6 個 NPC 從玩家身邊冒出、在巨人身上與附近建築之間用鉤索來回盪，不攻擊；`titanBlast`／`ventFx` 炸得死（`blastScoutsAt`），死了 8 秒補。樣子是 `dressNpc` 的 `scout` 加 `scoutModel.ts` 的披風、徽章、繩子；玩家（巨人本人除外）有巨人時 `wearOutfit(root, 'scout')` 換裝、巨人沒了換回（`updateUniforms`）。只是畫面、不同步、2D 不畫。 披風照使用者照片改成鐘形斗篷、不戴帽兜，背後徽章貼使用者給的圖（`public/textures/scout/emblem.png`）。砍倒巨人的獎勵：`hitKaiju` 用刀砍巨人記 `slayWatch`，`SLAY_WATCH_MS` 內看到牠血量歸零發 `titanSlain`（CityView 存 `POST /me/titan-slain`）；選了調查兵團（`avatars.ts` 的 `SCOUT`，模型 `SCOUT_BASE`）的人 `setScoutUniform` 一直穿制服，狀態送 `sc: 1`（`PeerState.scout`）讓別人也畫成穿制服；選盤多一格立體機動裝置（`wheelSlots`／`WheelPick`，選了 `odmChosen`，`odmGear()` 沒巨人也成立，挑別的 `leaveOdmChoice`）。 叫馬：C 輪盤多「🐎 馬」（`summonSlots`），車款最後一個 `horse`（`HORSE_VARIANT`，carKit 沒有它，`horseModel.ts` 骨架照速度換動作、`updateHorses` 畫自己車流裡的與別人騎的）；騎馬也能射鉤索（`odmGear` 放行騎馬、`fireHook` 先下馬），自己叫的馬沒人騎、人離開 `HORSE_GONE` 外收掉。
 
+- S200 住家主浴：`CityScene.BATH`（進去位置、起身位置、特寫鏡頭）、`sitAtHomeBath`／`leaveHomeBath`／`applyBathCam`，`rites.ts` 多 `shower`；主浴細節與水都要加 `HOME_EAST`（S186 整間往東推過），浴缸長邊是東西向。
+
 - S196 積雪與雨天濕地：`weatherSurface.ts`（`patchWeather`／`patchWeatherTree` 給室外材質加著色器、`setWeatherSurface` 共用 uniform），雪量濕度在 `weatherFx.ground()`；場景 `updateWeatherSurface` 每秒補城市與郊區群組的材質、每格送遮蔽範圍。新的室外物件放進這兩個群組就自動有；不要積雪的網格標 `userData.noWeather`。
 
 - S195 夜店門口保鏢與 18+ 年齡確認：`bouncer.ts`（純函式：站位、推人時間軸 `pushAt`、台詞、`pickBouncer`、線上 `ob`）、`bouncerModel.ts`（`BouncerView` 兩名保鏢）、`CityAgeGate.vue`（復古確認視窗）；場景 `officeGate`／`answerAgeGate`／`updateShove`／`updateBouncers`，`setAgeGate` 由 CityView 照 `/me` 給；角色多 `knock`／`getup` 動作（`reversedClip`）；保鏢站位進 `walkBoxes`。待遊玩驗收，雙人同步未驗。

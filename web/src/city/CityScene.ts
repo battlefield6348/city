@@ -2199,6 +2199,10 @@ export class CityScene {
   }
   /** 料理鏡頭覆蓋過的那幾格，下一格先把走路的鏡頭放回去，走路照原本的方式算。 */
   private restoreWalkCam() {
+    if (this.bathCam.t > 0) {
+      this.camera.position.copy(this.bathCam.pos);
+      this.camera.quaternion.copy(this.bathCam.quat);
+    }
     if (this.cookCam.t <= 0) return;
     this.camera.position.copy(this.cookCam.pos);
     this.camera.quaternion.copy(this.cookCam.quat);
@@ -2301,7 +2305,9 @@ export class CityScene {
   private homeGarage: GarageState = { open: 0, hold: 0 };
   private homePoolDoorOpen = false;
   private homeUseState: HomeUseState = { kitchenTap: false, bathTap: false, shower: false, tub: false, toiletFlush: false, stove: false, food: null, toaster: 'off', fridgeOpen: false, fridgeStock: true, drink: null };
-  private homeBathSeat: 'tub' | 'toilet' | null = null;
+  private homeBathSeat: 'tub' | 'toilet' | 'shower' | null = null;
+  // 浴室特寫鏡頭（S200）：泡澡、坐馬桶、淋浴時從浴室裡斜前方拍自己；restoreWalkCam 下一格放回走路的鏡頭
+  private bathCam = { t: 0, pos: new THREE.Vector3(), quat: new THREE.Quaternion() };
   private homeFlushUntil = 0;
   private homeToastReadyAt = 0;
   private homeCookedAt = 0;
@@ -9584,9 +9590,11 @@ export class CityScene {
   /** 結束正在做的動作（S38：打坐、坐長椅起身）。 */
   stopRite() {
     this.rite = null;
+    const seat = this.homeBathSeat;
     this.homeBathSeat = null;
-    if (this.homeUseState.tub) {
-      this.homeUseState = { ...this.homeUseState, tub: false };
+    if (seat) this.leaveHomeBath(seat);
+    if (this.homeUseState.tub || (seat === 'shower' && this.homeUseState.shower)) {
+      this.homeUseState = { ...this.homeUseState, tub: false, shower: seat === 'shower' ? false : this.homeUseState.shower };
       this.homeView?.setHomeUse(this.homeUseState);
     }
   }
@@ -12181,9 +12189,9 @@ export class CityScene {
     switch (id) {
       case 'kitchen-tap': return `廚房水龍頭 · 按 E ${s.kitchenTap ? '關水' : '開水'}`;
       case 'bath-tap': return `浴室水龍頭 · 按 E ${s.bathTap ? '關水' : '開水'}`;
-      case 'shower': return `淋浴間 · 按 E ${s.shower ? '關水' : '開水'}${s.shower ? '' : '；南側可走入淋浴盤'}`;
-      case 'tub': return this.homeBathSeat === 'tub' ? '泡澡中 · 按 E 起身' : '浴缸 · 按 E 泡澡（有泡泡與小鴨）';
-      case 'toilet': return this.homeBathSeat === 'toilet' ? '馬桶 · 按 E 沖水 · WASD 起身' : '馬桶 · 按 E 坐下';
+      case 'shower': return this.homeBathSeat === 'shower' ? '淋浴中 · 按 E 關水出來' : `淋浴間 · 按 E 進去淋浴${s.shower ? '' : '（會開水）'}`;
+      case 'tub': return this.homeBathSeat === 'tub' ? '泡澡中 · 按 E 起身' : '浴缸 · 按 E 躺進去泡澡（有泡泡與小鴨）';
+      case 'toilet': return this.homeBathSeat === 'toilet' ? '馬桶 · 按 E 起身沖水' : '馬桶 · 按 E 坐下';
       case 'stove': return `煎台 · 按 E ${s.stove ? '關火' : '開火'}${s.food === 'burnt' ? ' · 食物燒焦了' : s.food === 'cooked' ? ' · 食物已熟' : ''}`;
       case 'toaster': return s.toaster === 'off' ? '吐司機 · 按 E 烤吐司' : s.toaster === 'toasting' ? '吐司烘烤中…' : '吐司好了 · 按 E 收取';
       case 'fridge': return s.fridgeOpen ? `冰箱已開 · 按 E 拿${s.drink === 'cola' ? '啤酒' : '可樂'}` : '冰箱 · 按 E 開門';
@@ -12197,19 +12205,56 @@ export class CityScene {
     this.homeView?.setHomeUse(this.homeUseState);
   }
 
-  private sitAtHomeBath(kind: 'tub' | 'toilet') {
+  // 主浴設備的位置（住家座標）：hip 是人進去的位置與朝向、out 是起身後站到浴室地上哪裡、cam 是特寫鏡頭的位置與看哪裡（S200）。
+  // S186 整間主浴往東推了 HOME_EAST，S200 前這裡沒加，人坐在浴缸西邊 0.8 的空地上
+  private static readonly BATH = {
+    // 浴缸模型實際外框：x 2.6～3.1（長邊東西向）、z −2.1～−1.9、缸緣高 0.16；坐在西半邊、腳朝東伸；馬桶外框 x 2.84～3.04（水箱在東）、z −1.5～−1.36、高 0.225
+    tub: { hip: { x: 2.76, z: -2.0, heading: Math.PI / 2 }, out: { x: 2.7, z: -1.7 }, cam: { x: 2.55, y: 0.62, z: -1.15 }, look: { x: 2.85, y: 0.14, z: -2.0 }, kind: 'sit' as const }, // 角色比浴缸寬，躺著頭肩整個在缸外（使用者截圖），改坐在缸裡泡、水淹到胸口
+    toilet: { hip: { x: 3.06, z: -1.43, heading: -Math.PI / 2 }, out: { x: 2.6, z: -1.62 }, cam: { x: 2.2, y: 0.62, z: -1.9 }, look: { x: 2.9, y: 0.18, z: -1.4 }, kind: 'sit' as const },
+    shower: { hip: { x: 2.27, z: -2.09, heading: 0 }, out: { x: 2.27, z: -1.7 }, cam: { x: 2.75, y: 0.6, z: -1.05 }, look: { x: 2.27, y: 0.24, z: -2.05 }, kind: 'shower' as const },
+  };
+
+  private sitAtHomeBath(kind: 'tub' | 'toilet' | 'shower') {
     if (!this.home) return;
     this.stopAiming();
     this.keys.clear();
-    const local = kind === 'tub' ? { x: 2.85, z: -2.0, heading: Math.PI } : { x: 2.94, z: -1.43, heading: -Math.PI / 2 };
-    this.eye.x = this.home.center.x + local.x;
-    this.eye.z = this.home.center.z + local.z;
+    const b = CityScene.BATH[kind];
+    this.eye.x = this.home.center.x + b.hip.x + HOME_EAST;
+    this.eye.z = this.home.center.z + b.hip.z;
     this.eye.y = HOME_STORY + EYE_HEIGHT;
     this.jumpY = this.jumpV = 0;
-    this.faceRite(local.heading);
+    this.faceRite(b.hip.heading);
     this.thirdPerson = true;
     this.homeBathSeat = kind;
-    this.beginRite({ kind: 'sit', at: Date.now() / 1000, seed: newSeed(), n: 1, plant: false });
+    this.beginRite({ kind: b.kind, at: Date.now() / 1000, seed: newSeed(), n: 1, plant: false });
+  }
+
+  /** 起身：從浴缸、馬桶、淋浴間走出來站到浴室地上（不然卡在設備的方框裡）。 */
+  private leaveHomeBath(kind: 'tub' | 'toilet' | 'shower') {
+    if (!this.home) return;
+    const o = CityScene.BATH[kind].out;
+    this.eye.x = this.home.center.x + o.x + HOME_EAST;
+    this.eye.z = this.home.center.z + o.z;
+    this.eye.y = HOME_STORY + EYE_HEIGHT;
+  }
+
+  /** 浴室特寫鏡頭（S200）：在浴室裡斜前方看著自己，進出時 0.4 秒漸變；走路照舊算，畫面前才蓋過去。 */
+  private applyBathCam(dt: number) {
+    const c = this.bathCam;
+    const seat = this.homeBathSeat;
+    c.t = Math.min(1, Math.max(0, c.t + (seat ? dt : -dt) / 0.4));
+    c.pos.copy(this.camera.position);
+    c.quat.copy(this.camera.quaternion);
+    if (c.t <= 0 || !this.home || !seat) return;
+    const b = CityScene.BATH[seat];
+    const h = this.home.center;
+    const cam = new THREE.Vector3(h.x + b.cam.x + HOME_EAST, HOME_STORY + b.cam.y, h.z + b.cam.z);
+    const target = new THREE.Vector3(h.x + b.look.x + HOME_EAST, HOME_STORY + b.look.y, h.z + b.look.z);
+    const look = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(cam, target, this.camera.up));
+    const e = c.t * c.t * (3 - 2 * c.t);
+    this.camera.position.lerpVectors(c.pos, cam, e);
+    this.camera.quaternion.slerpQuaternions(c.quat, look, e);
+    if (this.avatar && c.t > 0.2) this.avatar.root.visible = true;
   }
 
   private interactHomeUse(id: HomeUseId): boolean {
@@ -12231,16 +12276,22 @@ export class CityScene {
         return true;
       case 'kitchen-tap': this.updateHomeUse({ kitchenTap: !s.kitchenTap }); return true;
       case 'bath-tap': this.updateHomeUse({ bathTap: !s.bathTap }); return true;
-      case 'shower': this.updateHomeUse({ shower: !s.shower }); return true;
+      case 'shower':
+        if (this.homeBathSeat === 'shower') { this.stopRite(); return true; }
+        this.updateHomeUse({ shower: true });
+        this.sitAtHomeBath('shower');
+        return true;
       case 'tub':
         if (this.homeBathSeat === 'tub') { this.stopRite(); return true; }
         this.updateHomeUse({ tub: true });
         this.sitAtHomeBath('tub');
         return true;
       case 'toilet':
+        // 坐著時人把碗口整個擋住、看不到沖水（使用者回報不能沖水）：按 E 起身並沖水，站起來看得到漩渦
         if (this.homeBathSeat === 'toilet') {
+          this.stopRite();
           this.updateHomeUse({ toiletFlush: true });
-          this.homeFlushUntil = performance.now() + 1300;
+          this.homeFlushUntil = performance.now() + 2200;
         } else this.sitAtHomeBath('toilet');
         return true;
       case 'stove':
@@ -15365,7 +15416,7 @@ export class CityScene {
     this.homeView?.setCookingCarry(a.root, cookingModel);
     setHomeDrink(a.root, cookingModel ? null : this.homeUseState.drink);
     if (this.rite?.kind === 'pew') this.alignHomeSeat(a.root, this.eye);
-    if (this.rite?.kind === 'sit' && this.homeBathSeat) this.alignHomeBathSeat(a.root);
+    if (this.rite?.kind === 'sit' && (this.homeBathSeat === 'tub' || this.homeBathSeat === 'toilet')) this.alignHomeBathSeat(a.root);
     if (this.rite?.kind === 'bed' && this.home && Math.hypot(this.eye.x - this.home.bedSpot.x, this.eye.z - this.home.bedSpot.z) < 0.4) {
       a.root.position.y = HOME_STORY + HOME_BED_TOP; // 床墊頂面（master-bed.glb 縮到高 0.26 時實測約 0.17；原本 0.22 躺上去懸空）
       a.root.rotation.z = 0;
@@ -15400,7 +15451,7 @@ export class CityScene {
     bones.root.getWorldPosition(hip);
     bones.torso.getWorldPosition(chest);
     const bodySeat = hip.y + Math.max(0, chest.y - hip.y) * 0.35;
-    const fixtureSeat = HOME_STORY + (this.homeBathSeat === 'toilet' ? 0.18 : 0.13);
+    const fixtureSeat = HOME_STORY + (this.homeBathSeat === 'toilet' ? 0.09 : 0.03); // 馬桶座（坐姿的身體比胯骨往前下，照截圖對齊）；浴缸坐在缸底、水面 0.12 淹到胸口
     root.position.y += fixtureSeat - bodySeat;
     root.rotation.z = 0;
   }
@@ -20423,6 +20474,7 @@ export class CityScene {
       this.restoreWalkCam();
       this.walk(dt);
       this.applyCookCam(dt);
+      this.applyBathCam(dt);
       this.enterStation();
       this.gondolaGate(before);
     } else if (this.following) this.updateFollow(dt);

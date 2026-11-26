@@ -1839,12 +1839,13 @@ export function makeHomeView(home: Home): HomeView {
     panel.rotation.y = yaw;
     root.add(panel);
   };
-  marblePanel(1.05, 0.73, 2.57, story + 0.02, -2.298);
-  marblePanel(1.5, 0.73, 3.102, story + 0.02, -1.5, -Math.PI / 2);
-  marblePanel(1.05, 0.73, 2.57, story + 0.02, -0.742, Math.PI);
+  // S200：整間主浴（含西牆）S186 跟著東牆往東推了 HOME_EAST，這段的牆面、地坪、淋浴、水流、浴缸水面、小鴨原本沒跟著移，人與水都偏到西邊 0.8
+  marblePanel(1.05, 0.73, 2.57 + HOME_EAST, story + 0.02, -2.298);
+  marblePanel(1.5, 0.73, 3.102 + HOME_EAST, story + 0.02, -1.5, -Math.PI / 2);
+  marblePanel(1.05, 0.73, 2.57 + HOME_EAST, story + 0.02, -0.742, Math.PI);
   // 雙台盆下方懸吊大理石檯面與銀色邊框。
-  addBox(0.72, 0.035, 0.23, '#e6e3de', 2.475, story + 0.225, -0.88, false);
-  for (const x of [2.3, 2.65]) {
+  addBox(0.72, 0.035, 0.23, '#e6e3de', 2.475 + HOME_EAST, story + 0.225, -0.88, false);
+  for (const x of [2.3 + HOME_EAST, 2.65 + HOME_EAST]) {
     addBox(0.25, 0.006, 0.014, '#c4cbd2', x, story + 0.64, -0.76, false);
     for (const dx of [-0.125, 0.125]) addBox(0.006, 0.25, 0.014, '#c4cbd2', x + dx, story + 0.39, -0.76, false);
   }
@@ -1856,44 +1857,44 @@ export function makeHomeView(home: Home): HomeView {
   // S172 驗收細化：主浴石材地坪與細縫、懸吊木櫃、鏡前暖光、淋浴玻璃及銀色五金。
   const bathFloor = new THREE.Mesh(new THREE.PlaneGeometry(1.05, 1.5), marble);
   bathFloor.rotation.x = -Math.PI / 2;
-  bathFloor.position.set(2.57, story + 0.021, -1.5);
+  bathFloor.position.set(2.57 + HOME_EAST, story + 0.021, -1.5);
   root.add(bathFloor);
-  for (let i = 1; i < 4; i++) addBox(0.003, 0.002, 1.5, '#c3bfb7', 2.045 + i * 0.2625, story + 0.022, -1.5, false);
-  for (let i = 1; i < 6; i++) addBox(1.05, 0.002, 0.003, '#c3bfb7', 2.57, story + 0.022, -2.25 + i * 0.25, false);
+  for (let i = 1; i < 4; i++) addBox(0.003, 0.002, 1.5, '#c3bfb7', 2.045 + HOME_EAST + i * 0.2625, story + 0.022, -1.5, false);
+  for (let i = 1; i < 6; i++) addBox(1.05, 0.002, 0.003, '#c3bfb7', 2.57 + HOME_EAST, story + 0.022, -2.25 + i * 0.25, false);
   const bathGlow = new THREE.MeshBasicMaterial({ color: '#ffe9c5' });
-  for (const x of [2.3, 2.65]) {
+  for (const x of [2.3 + HOME_EAST, 2.65 + HOME_EAST]) {
     const light = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.012, 0.018), bathGlow);
     light.position.set(x, story + 0.66, -0.77);
     root.add(light);
   }
   const showerPan = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.025, 0.36), new THREE.MeshLambertMaterial({ color: '#f4f2ee' }));
-  showerPan.position.set(2.27, story + 0.025, -2.11);
+  showerPan.position.set(2.27 + HOME_EAST, story + 0.025, -2.11);
   root.add(showerPan);
   // 開放式淋浴位：背板與頂噴靠北牆，南側整面敞開，角色可直接走入。
-  addBox(0.3, 0.54, 0.025, '#b8c1c4', 2.27, story + 0.02, -2.285, false);
-  addBox(0.012, 0.36, 0.012, '#aeb8be', 2.27, story + 0.13, -2.25, false);
-  addBox(0.012, 0.012, 0.13, '#aeb8be', 2.27, story + 0.49, -2.185, false);
+  addBox(0.3, 0.54, 0.025, '#b8c1c4', 2.27 + HOME_EAST, story + 0.02, -2.285, false);
+  addBox(0.012, 0.36, 0.012, '#aeb8be', 2.27 + HOME_EAST, story + 0.13, -2.25, false);
+  addBox(0.012, 0.012, 0.13, '#aeb8be', 2.27 + HOME_EAST, story + 0.49, -2.185, false);
   const showerHead = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.012, 16), new THREE.MeshStandardMaterial({ color: '#b7c1c7', metalness: 0.75, roughness: 0.25 }));
-  showerHead.position.set(2.27, story + 0.49, -2.12);
+  showerHead.position.set(2.27 + HOME_EAST, story + 0.49, -2.12);
   root.add(showerHead);
   const showerKnob = new THREE.Mesh(new THREE.SphereGeometry(0.018, 10, 8), new THREE.MeshStandardMaterial({ color: '#c4a46b', metalness: 0.65, roughness: 0.3 }));
-  showerKnob.position.set(2.38, story + 0.27, -2.245);
+  showerKnob.position.set(2.38 + HOME_EAST, story + 0.27, -2.245);
   root.add(showerKnob);
   const showerLever = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.008, 0.008), showerKnob.material);
-  showerLever.position.set(2.38, story + 0.27, -2.23);
+  showerLever.position.set(2.38 + HOME_EAST, story + 0.27, -2.23);
   root.add(showerLever);
   const drain = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.003, 16), new THREE.MeshStandardMaterial({ color: '#aeb8be', metalness: 0.65, roughness: 0.3 }));
-  drain.position.set(2.34, story + 0.039, -2.2);
+  drain.position.set(2.34 + HOME_EAST, story + 0.039, -2.2);
   root.add(drain);
   let cutaway: THREE.Object3D[] | null = null; // 料理鏡頭藏起來的二樓以上物件
   const homeUseState: HomeUseState = { kitchenTap: false, bathTap: false, shower: false, tub: false, toiletFlush: false, stove: false, food: null, toaster: 'off', fridgeOpen: false, fridgeStock: true, drink: null };
-  const waterMaterial = new THREE.MeshBasicMaterial({ color: '#69d8f1', transparent: true, opacity: 0.72 });
+  const waterMaterial = new THREE.MeshStandardMaterial({ color: '#bfe9f5', transparent: true, opacity: 0.5, roughness: 0.05, metalness: 0.1, depthWrite: false }); // S200：原本實心亮藍，改淡透明
   const waterStreams: THREE.Mesh[] = [];
+  // 洗手台水流（S200 使用者截圖：另外拼的灰色龍頭浮在檯面上、水沒從洗手台出來）：拿掉自己拼的龍頭，水從洗手台模型的龍頭出水口落進盆裡
+  // （sink 模型外框 x ±0.125、z −0.95～−0.81、頂 0.32；龍頭在靠牆那側，出水口約離中心往牆 0.03）
   const faucet = (x: number, y: number, z: number, length: number) => {
-    addBox(0.012, 0.06, 0.012, '#aeb8be', x, y, z, false);
-    addBox(0.06, 0.012, 0.012, '#aeb8be', x, y + 0.05, z + 0.015, false);
     const stream = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.006, length, 8), waterMaterial);
-    stream.position.set(x, y - length / 2 + 0.04, z + 0.015);
+    stream.position.set(x, y - length / 2, z);
     stream.visible = false;
     root.add(stream);
     waterStreams.push(stream);
@@ -1906,23 +1907,54 @@ export function makeHomeView(home: Home): HomeView {
     root.add(stream);
     waterStreams.push(stream);
   }
-  for (const x of [2.3, 2.65]) faucet(x, story + 0.32, -0.86, 0.1);
-  const showerSprays: THREE.Mesh[] = [];
-  for (let i = 0; i < 5; i++) {
-    const drop = new THREE.Mesh(new THREE.SphereGeometry(0.009, 6, 5), waterMaterial);
-    drop.position.set(2.2 + (i % 3) * 0.055, story + 0.39 - Math.floor(i / 3) * 0.05, -2.09 + (i % 2) * 0.035);
-    drop.visible = false;
-    root.add(drop);
-    showerSprays.push(drop);
-  }
-  const tubWater = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.014, 0.43), new THREE.MeshLambertMaterial({ color: '#a9e6ee', transparent: true, opacity: 0.68, depthWrite: false }));
-  tubWater.position.set(2.85, story + 0.14, -2.0);
+  for (const x of [2.3 + HOME_EAST, 2.65 + HOME_EAST]) faucet(x, story + 0.29, -0.85, 0.08);
+  // 淋浴（S200 使用者：水看起來假）：原本 5 顆藍色圓球上下跳，改成從蓮蓬頭往下撒開的細水絲（LineSegments，每條各自循環往下落）
+  // 加淋浴盤上散開的水花；水絲淡藍半透明疊加，不像實心的藍珠子
+  const SHOWER = { x: 2.27 + HOME_EAST, z: -2.12, top: story + 0.48, floor: story + 0.04, count: 70 };
+  const sprayGeo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(SHOWER.count * 6), 3));
+  const spray = new THREE.LineSegments(sprayGeo, new THREE.LineBasicMaterial({ color: '#d6f2fb', transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
+  spray.frustumCulled = false;
+  spray.visible = false;
+  root.add(spray);
+  const spraySeed = Array.from({ length: SHOWER.count }, (_, i) => ({ a: (i * 2.399) % (Math.PI * 2), r: 0.012 + (((i * 7) % 10) / 10) * 0.03, phase: (i * 0.618) % 1, speed: 0.85 + ((i * 13) % 7) / 20 }));
+  const splashGeo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(24 * 3), 3));
+  const splash = new THREE.Points(splashGeo, new THREE.PointsMaterial({ color: '#e8f8ff', size: 0.012, transparent: true, opacity: 0.7, depthWrite: false }));
+  splash.frustumCulled = false;
+  splash.visible = false;
+  root.add(splash);
+  const showerSprays: THREE.Object3D[] = [spray, splash];
+  const stepShower = (now: number) => {
+    if (!spray.visible) return;
+    const p = sprayGeo.getAttribute('position') as THREE.BufferAttribute;
+    const span = SHOWER.top - SHOWER.floor;
+    spraySeed.forEach((d, i) => {
+      const k = (now * 1.6 * d.speed + d.phase) % 1; // 0 在蓮蓬頭、1 落到盤上
+      const spread = d.r * (1 + k * 2.2); // 越往下散越開
+      const x = SHOWER.x + Math.cos(d.a) * spread;
+      const z = SHOWER.z + Math.sin(d.a) * spread;
+      const y = SHOWER.top - k * span;
+      p.setXYZ(i * 2, x, y, z);
+      p.setXYZ(i * 2 + 1, x, Math.max(SHOWER.floor, y - 0.035), z);
+    });
+    p.needsUpdate = true;
+    const q = splashGeo.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < 24; i++) {
+      const k = (now * 2.2 + i * 0.137) % 1;
+      const a = i * 2.6;
+      const r = 0.03 + k * 0.07;
+      q.setXYZ(i, SHOWER.x + Math.cos(a) * r, SHOWER.floor + Math.sin(k * Math.PI) * 0.025, SHOWER.z + Math.sin(a) * r);
+    }
+    q.needsUpdate = true;
+  };
+  // 浴缸水面（S200）：原本不透明的淡藍方塊，改成會反光的半透明水（低粗糙度、映出燈光）
+  const tubWater = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.012, 0.16), new THREE.MeshStandardMaterial({ color: '#7cc3d6', transparent: true, opacity: 0.55, roughness: 0.06, metalness: 0.2, depthWrite: false }));
+  tubWater.position.set(2.85 + HOME_EAST, story + 0.12, -2.0); // 浴缸長邊東西向（模型外框 0.5 × 0.2）
   tubWater.visible = false;
   root.add(tubWater);
   const tubBubbles: THREE.Mesh[] = [];
   for (let i = 0; i < 18; i++) {
     const bubble = new THREE.Mesh(new THREE.SphereGeometry(0.009 + (i % 3) * 0.002, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8 }));
-    bubble.position.set(2.73 + (i % 4) * 0.075, story + 0.15 + (i % 2) * 0.018, -2.17 + Math.floor(i / 4) * 0.09);
+    bubble.position.set(2.66 + HOME_EAST + (i % 6) * 0.07, story + 0.13 + (i % 2) * 0.012, -2.05 + Math.floor(i / 6) * 0.045);
     bubble.visible = false;
     root.add(bubble);
     tubBubbles.push(bubble);
@@ -1936,12 +1968,37 @@ export function makeHomeView(home: Home): HomeView {
   beak.rotation.z = -Math.PI / 2;
   beak.position.set(0.033, 0.005, 0);
   duck.add(duckBody, duckHead, beak);
-  duck.position.set(2.75, story + 0.16, -2.08);
+  duck.position.set(2.98 + HOME_EAST, story + 0.14, -1.97);
   duck.visible = false;
   root.add(duck);
-  const flushWater = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.007, 6, 20), new THREE.MeshBasicMaterial({ color: '#9de8f1', transparent: true, opacity: 0.75 }));
-  flushWater.rotation.x = Math.PI / 2;
-  flushWater.position.set(2.94, story + 0.18, -1.43);
+  // 沖水（S200）：原本一圈浮在碗上的藍色甜甜圈，改成碗裡一片轉著往下的漩渦水面（canvas 畫的螺旋淡藍紋路）
+  const swirl = (() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d')!;
+    const grad = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+    grad.addColorStop(0, 'rgba(70,140,170,0.95)');
+    grad.addColorStop(1, 'rgba(190,235,245,0.55)');
+    g.fillStyle = grad;
+    g.beginPath();
+    g.arc(32, 32, 31, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = 'rgba(255,255,255,0.75)';
+    g.lineWidth = 2.5;
+    for (let arm = 0; arm < 3; arm++) {
+      g.beginPath();
+      for (let t = 0; t < 1; t += 0.02) {
+        const a = arm * ((Math.PI * 2) / 3) + t * 5;
+        const r = 4 + t * 26;
+        g.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r);
+      }
+      g.stroke();
+    }
+    return new THREE.CanvasTexture(c);
+  })();
+  const flushWater = new THREE.Mesh(new THREE.CircleGeometry(0.05, 24), new THREE.MeshBasicMaterial({ map: swirl, transparent: true, depthWrite: false }));
+  flushWater.rotation.x = -Math.PI / 2;
+  flushWater.position.set(2.94 + HOME_EAST, story + 0.17, -1.43);
   flushWater.visible = false;
   root.add(flushWater);
   const hobRings: THREE.Mesh[] = [];
@@ -2032,7 +2089,7 @@ export function makeHomeView(home: Home): HomeView {
   };
   // 南側留 0.16 單位入口，人從更衣室進浴室後可直接踏入淋浴區。
   const showerGlass = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.54, 0.16), new THREE.MeshLambertMaterial({ color: '#c9e9ec', transparent: true, opacity: 0.24, depthWrite: false }));
-  showerGlass.position.set(2.46, story + 0.29, -2.22);
+  showerGlass.position.set(2.46 + HOME_EAST, story + 0.29, -2.22);
   root.add(showerGlass);
   for (const z of [-2.30, -2.14]) addBox(0.012, 0.55, 0.012, '#b7c1c7', 2.46, story + 0.02, z, false);
   addBox(0.012, 0.012, 0.17, '#b7c1c7', 2.46, story + 0.56, -2.22, false);
@@ -3196,10 +3253,10 @@ export function makeHomeView(home: Home): HomeView {
       const color = GAME_PURPLE.clone().lerp(GAME_BLUE, k);
       for (const m of rgbMats) m.color.copy(color);
       waterStreams.forEach((m, i) => { m.scale.y = 0.8 + (Math.sin(now * 11 + i) + 1) * 0.12; });
-  showerSprays.forEach((m, i) => { m.position.y = story + 0.16 + (1 - ((now * 2.8 + i * 0.21) % 1)) * 0.25; });
-      tubBubbles.forEach((m, i) => { m.position.y = story + 0.15 + (Math.sin(now * 2 + i) + 1) * 0.015; });
-      duck.position.y = story + 0.16 + Math.sin(now * 1.7) * 0.008;
-      flushWater.rotation.z = now * 3;
+      stepShower(now);
+      tubBubbles.forEach((m, i) => { m.position.y = story + 0.13 + (Math.sin(now * 2 + i) + 1) * 0.008; });
+      duck.position.y = story + 0.14 + Math.sin(now * 1.7) * 0.005;
+      flushWater.rotation.z = -now * 6; // 碗裡的漩渦轉著往下
       toast.position.y = 0.25 + (homeUseState.toaster === 'ready' ? 0.055 : homeUseState.toaster === 'toasting' ? Math.max(0, Math.sin(now * 13)) * 0.012 : 0);
       if (homeUseState.toaster === 'ready') toast.material.color.set('#b97839');
     },
