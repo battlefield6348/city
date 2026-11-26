@@ -1,9 +1,11 @@
 import * as THREE from 'three';
+import { scoutCloak } from './scoutModel';
 import type { SiteKind } from './suburbs';
 
 // 'spring'（S122）：溫泉大姐泡在池裡只露頭肩；2026-11-12 起上身照臉的膚色（露肩），頭上包白毛巾（`towelWrap`）
 // 'bouncer'／'bouncer-ear'（S195）：夜店門口保鏢的黑西裝、白襯衫、黑領帶、墨鏡；-ear 多一副耳麥
-export type NpcOutfit = SiteKind | 'spring' | 'bouncer' | 'bouncer-ear';
+// 'scout'（S197）：巨人身邊的鉤索兵，棕色短外套、白褲、胸前皮帶，背上綠披風（scoutModel.ts）
+export type NpcOutfit = SiteKind | 'spring' | 'bouncer' | 'bouncer-ear' | 'scout';
 const CLOTHES: Record<NpcOutfit, { shirt: string; pants: string }> = {
   mazu: { shirt: '#193b70', pants: '#171a20' },
   sansa: { shirt: '#777b7a', pants: '#777b7a' },
@@ -12,7 +14,8 @@ const CLOTHES: Record<NpcOutfit, { shirt: string; pants: string }> = {
   pyramid: { shirt: '#e8dcc0', pants: '#e8dcc0' },
   spring: { shirt: '#f1eadb', pants: '#f1eadb' },
   bouncer: { shirt: '#17181c', pants: '#121316' },
-  'bouncer-ear': { shirt: '#17181c', pants: '#121316' }
+  'bouncer-ear': { shirt: '#17181c', pants: '#121316' },
+  scout: { shirt: '#6e4b2d', pants: '#ece6d6' }
 };
 
 // 服裝（S50 合併後第二次重寫，使用者截圖：衣服一條條橫紋、臉也被染色）：改色票的話，色票上相鄰的顏色很接近、換色會漏到臉，
@@ -217,6 +220,9 @@ export function dressNpc(root: THREE.Object3D, kind: NpcOutfit) {
     box(torso, '#f3f2ee', [0.085, 0.15, 0.012], [0, 0.085, 0.171]); // 西裝外套中間露出的白襯衫
     box(torso, '#0b0c0f', [0.026, 0.13, 0.014], [0, 0.075, 0.18]); // 黑領帶
     if (h) bouncerGear(root, head, h, kind === 'bouncer-ear');
+  } else if (kind === 'scout') {
+    for (const x of [-0.06, 0.06]) box(torso, '#2b2017', [0.022, 0.26, 0.012], [x, 0.05, 0.172]); // 胸前兩條皮帶
+    scoutCloak(torso);
   } else if (kind === 'pyramid') {
     // male-f 的頭頂在 head 節點局部 y 約 0.33；原本 y 0.15 的頭巾埋在頭髮裡。
     box(head, '#235287', [0.47, 0.09, 0.37], [0, 0.34, 0]);
@@ -224,4 +230,31 @@ export function dressNpc(root: THREE.Object3D, kind: NpcOutfit) {
     for (const x of [-0.22, 0.22]) box(head, '#235287', [0.06, 0.28, 0.16], [x, 0.15, 0.04]);
     box(torso, '#d7b55e', [0.31, 0.055, 0.13], [0, 0.13, 0.095]);
   }
+}
+
+/**
+ * 暫時換裝（S197：有巨人時玩家換成鉤索兵的衣服）：照 dressNpc 換，回傳換回原樣的函式——
+ * 身體放回原本的幾何與材質（換裝做的複本釋放掉）、加上去的配件（皮帶、披風）拿掉並釋放（徽章貼圖整頁共用，不放）。
+ */
+export function wearOutfit(root: THREE.Object3D, kind: NpcOutfit) {
+  const before = new Map<THREE.Mesh, [THREE.BufferGeometry, THREE.Material | THREE.Material[]]>();
+  const had = new Set<THREE.Object3D>();
+  root.traverse((o) => {
+    had.add(o);
+    if (o instanceof THREE.Mesh) before.set(o, [o.geometry, o.material]);
+  });
+  dressNpc(root, kind);
+  const added: THREE.Object3D[] = [];
+  root.traverse((o) => { if (!had.has(o)) added.push(o); });
+  const free = (m: THREE.Material | THREE.Material[]) => [m].flat().forEach((x) => x.dispose());
+  return () => {
+    for (const o of added) {
+      o.parent?.remove(o);
+      if (o instanceof THREE.Mesh) { o.geometry.dispose(); free(o.material); }
+    }
+    for (const [m, [geo, mat]] of before) {
+      if (m.geometry !== geo) { m.geometry.dispose(); m.geometry = geo; }
+      if (m.material !== mat) { free(m.material); m.material = mat; }
+    }
+  };
 }

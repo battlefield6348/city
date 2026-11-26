@@ -151,7 +151,9 @@ import { gltfLoader } from './gltfLoader';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { BREATH_BOOM, KAIJU_BODY, BREATH_MIN, BREATH_RANGE, BREATH_TICK, stepEnergy, KAIJU_DEATH, KAIJU_HP, KAIJU_REGEN, KAIJU_REGEN_DELAY, kaijuDamage, kaijuDistance, rayKaiju, KAIJU_CAM, KAIJU_HEIGHT, KAIJU_RUN, KAIJU_SECONDS, KAIJU_WALK, KONAMI, KONAMI_REVERSE, kaijuLeft, konami, NPC_KAIJU_FOCUS, NPC_KAIJU_NAME, NPC_KAIJU_REACH, npcKaijuId, npcKaijuOwner, pickPrey, TITAN_ARRIVAL_R, TITAN_CAM, TITAN_CODE, TITAN_CODE_REVERSE, TITAN_RUN, TITAN_WALK, VENT_CHARGE, VENT_COOLDOWN, VENT_MIN, VENT_SHOW, ventRadius } from './kaiju';
 import { disposeBolt, makeBolt, makeTitan, stepBolt, titanTemplate } from './titanModel';
-import { HOOK_YANK, NAPE_REACH, ODM_RANGE, stepOdm } from './odm';
+import { HOOK_YANK, NAPE_REACH, ODM_MAX_SPEED, ODM_RANGE, stepOdm } from './odm';
+import { SCOUT_AREA, SCOUT_COUNT, SCOUT_DEAD_KEEP, SCOUT_RESPAWN, blastScouts, hookPoint, spawnScout, spawnScouts, stepScout, type Scout, type TitanFrame } from './scouts';
+import { aimRope, scoutRope } from './scoutModel';
 import { fuse, isLocked, LOCK_RANGE, LOCK_SECONDS, MISSILE_BOOST, MISSILE_HIT, MISSILE_RANGE, MISSILE_SPEED, NO_LOCK, pickTarget, packLockWarn, steer, stepLock, type Lock, type LockWarn, type LockWire } from './lockOn';
 import { PuffCloud } from './puffs';
 import { beamHits, blastUnits, DRIVABLE, driveUnit, packArmy, parseArmy, spawnArmy, stepArmy, type Army, type ArmyWire, type UnitKind, type UnitView } from './army';
@@ -227,7 +229,7 @@ import { CAR_GAP as TRAIN_GAP, CAR_LEN as TRAIN_CAR, CARS as TRAIN_CARS, doorsOp
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SACRED_SPOTS, spotPath } from './sacredSpots';
 import { npcGreeting, npcPlacement, npcReaction, type NpcEvent } from './npcs';
-import { dressNpc } from './npcModel';
+import { dressNpc, wearOutfit } from './npcModel';
 import { makeShrine, type ShrineModel } from './shrineModel';
 import { makePyramid, type PyramidModel } from './pyramidModel';
 import { stepAir, type Air } from './airborne';
@@ -1241,6 +1243,8 @@ type ResClip = 'walk' | 'run' | 'idle' | 'death';
 const RES_CLIPS: Record<ResClip, string> = { walk: 'walk', run: 'sprint', idle: 'idle', death: 'die' };
 const RES_POSE: Record<ResidentState, ResClip> = { walk: 'walk', back: 'walk', idle: 'idle', flee: 'run', down: 'death' };
 type ResKit = { scene: THREE.Object3D; clips: THREE.AnimationClip[]; scale: number }[];
+// 鉤索兵（S197）畫出來的樣子：角色、死掉的動作、繩子、下一次噴瓦斯的倒數
+type ScoutView = { root: THREE.Object3D; mixer: THREE.AnimationMixer; die: THREE.AnimationAction; rope: THREE.Mesh; gas: number; dead: boolean };
 interface ResRig {
   root: THREE.Object3D;
   mixer: THREE.AnimationMixer;
@@ -12922,7 +12926,8 @@ export class CityScene {
     const ap = this.highway?.airport;
     const stands = ap ? JET_STANDS.map((v) => ({ ...ap.world(ap.u0 + 13, v), heading: ap.stand.heading })) : [];
     // 軍隊從軍事基地出動（S128）；機場停三架戰鬥機給別人開（S126；使用者 2026-11-12 要留在機場、打爆馬上補）
-    this.army = spawnArmy({ x: this.eye.x, z: this.eye.z, height: KAIJU_HEIGHT }, Math.random, stands, base?.stands ?? []);
+    // 巨人（S197，使用者 2026-11-26）：不派軍隊與現代載具，改由身邊冒出來的鉤索兵（updateScouts）在牠四周飛
+    this.army = titan ? null : spawnArmy({ x: this.eye.x, z: this.eye.z, height: KAIJU_HEIGHT }, Math.random, stands, base?.stands ?? []);
     setKaijuPose(rig, 'roar');
     if (this.hovered !== null) this.setHovered(null);
     if (titan) {
@@ -12969,6 +12974,154 @@ export class CityScene {
     else if (!this.titanHeard.size && titanThemePlaying()) fadeOutTitanTheme();
   }
 
+  // ── 鉤索兵（S197，使用者 2026-11-26）：城裡有巨人時，從玩家身邊冒出一隊穿披風的 NPC，用鉤索在巨人身上與四周建築之間來回盪；
+  // 不攻擊巨人，巨人的爆炸（變身、蒸氣爆發，自己的與別人的）炸得死，死了一陣子從玩家身邊補。只是畫面，每台電腦各自算。
+  // shortcut：不同步（大家看到的位置不一樣）、穿得過建築、打不到也不擋人車、2D 不畫
+  private squads = new Map<string, { scouts: Scout[]; views: Map<number, ScoutView>; spots: { x: number; y: number; z: number }[]; spotsIn: number }>();
+  private nextScout = 1;
+
+  private titanFrames(): [string, TitanFrame][] {
+    const frame = (rig: KaijuRig): TitanFrame => {
+      const s = rig.root.scale.x, p = rig.root.position;
+      return { x: p.x, y: p.y, z: p.z, height: KAIJU_HEIGHT * s, radius: TITAN_BODY_R * s };
+    };
+    const out: [string, TitanFrame][] = this.liveTitans().map(([id, p]) => [String(id), frame(p.kaiju)]);
+    const k = this.kaiju;
+    if (k?.titan && k.hp > 0 && k.dying === null) out.push([`me:${k.until}`, frame(k.rig)]);
+    return out;
+  }
+
+  private updateScouts(dt: number) {
+    const titans = PLAY && this.resKit && this.mode === 'walk' && !this.pixelOn ? this.titanFrames() : [];
+    this.updateUniforms(titans.length > 0);
+    const live = new Set(titans.map(([key]) => key));
+    for (const key of [...this.squads.keys()]) if (!live.has(key)) this.dropSquad(key);
+    for (const [key, t] of titans) {
+      // 從玩家身邊冒出來；自己就是巨人時從牠腳邊旁一段距離
+      const from = this.kaiju ? { x: t.x + 18, y: t.y, z: t.z } : { x: this.eye.x, y: this.feet(), z: this.eye.z };
+      let sq = this.squads.get(key);
+      if (!sq) {
+        sq = { scouts: spawnScouts(from, t, SCOUT_COUNT, this.nextScout, Math.random), views: new Map(), spots: [], spotsIn: 0 };
+        this.nextScout += SCOUT_COUNT;
+        this.squads.set(key, sq);
+      }
+      if ((sq.spotsIn -= dt) <= 0) { sq.spots = this.scoutSpots(t); sq.spotsIn = 1; }
+      for (let i = 0; i < sq.scouts.length; i++) {
+        let s = sq.scouts[i]!;
+        if (s.dead !== null && s.dead > SCOUT_RESPAWN) {
+          const old = sq.views.get(s.id);
+          if (old) { this.dropScoutView(old); sq.views.delete(s.id); }
+          s = sq.scouts[i] = spawnScout(from, t, this.nextScout++, Math.random);
+        }
+        if (!this.paused) stepScout(s, t, sq.spots, this.groundAt(s.pos, s.pos.y) + AVATAR_HEIGHT * 0.5, dt, Math.random);
+        let v = sq.views.get(s.id);
+        if (!v) {
+          const made = this.makeScoutView(s.id);
+          if (!made) continue;
+          sq.views.set(s.id, (v = made));
+        }
+        this.placeScout(s, t, v, dt);
+      }
+    }
+  }
+
+  // 附近建築朝巨人那面、四分之三高的點（倒了的不算）
+  private scoutSpots(t: TitanFrame) {
+    const out: { x: number; y: number; z: number }[] = [];
+    for (const b of this.layout?.buildings ?? []) {
+      if (b.floors <= 0 || this.collapses.has(b.key)) continue;
+      const dx = t.x - b.x, dz = t.z - b.z, d = Math.hypot(dx, dz);
+      if (d > SCOUT_AREA || d < 1e-6) continue;
+      const k = (b.size / 2 + 0.3) / d;
+      out.push({ x: b.x + dx * k, y: this.groundAt(b) + b.floors * FLOOR_HEIGHT * 0.75, z: b.z + dz * k });
+    }
+    return out;
+  }
+
+  // 居民同一套 Kenney 角色換成鉤索兵的衣服（dressNpc 'scout'）；飛的時候播 fall、死了播 die 一次
+  private makeScoutView(id: number): ScoutView | null {
+    const kit = this.resKit?.[id % this.resKit.length];
+    if (!kit) return null;
+    const root = cloneSkinned(kit.scene);
+    root.scale.setScalar(kit.scale);
+    root.rotation.order = 'YXZ';
+    dressNpc(root, 'scout');
+    const mixer = new THREE.AnimationMixer(root);
+    const clip = (name: string) => mixer.clipAction(THREE.AnimationClip.findByName(kit.clips, name)!);
+    clip('fall').play();
+    const die = clip('die');
+    die.setLoop(THREE.LoopOnce, 1);
+    die.clampWhenFinished = true;
+    const rope = scoutRope();
+    this.scene.add(root, rope);
+    return { root, mixer, die, rope, gas: Math.random() * 0.1, dead: false };
+  }
+
+  private placeScout(s: Scout, t: TitanFrame, v: ScoutView, dt: number) {
+    v.root.position.set(s.pos.x, s.pos.y - AVATAR_HEIGHT * 0.5, s.pos.z);
+    const flat = Math.hypot(s.vel.x, s.vel.z);
+    if (s.dead === null) {
+      if (flat > 0.3) v.root.rotation.y = Math.atan2(s.vel.x, s.vel.z);
+      v.root.rotation.x = Math.min(1, Math.hypot(flat, s.vel.y) / ODM_MAX_SPEED) * 0.9; // 飛越快身體越往前趴
+    } else if (!v.dead) {
+      v.dead = true;
+      v.root.rotation.x = 0;
+      v.mixer.stopAllAction();
+      v.die.play();
+    }
+    v.root.visible = s.dead === null || s.dead < SCOUT_DEAD_KEEP;
+    v.mixer.update(dt);
+    const at = s.dead === null ? hookPoint(s, t) : null;
+    v.rope.visible = !!at;
+    if (at) aimRope(v.rope, new THREE.Vector3(s.pos.x, s.pos.y, s.pos.z), new THREE.Vector3(at.x, at.y, at.z));
+    // 腰後噴瓦斯（同玩家的 odmGasJets，量少一點）
+    if (s.dead === null && flat > 3 && (v.gas -= dt) <= 0) {
+      v.gas = 0.12;
+      this.addPuff(new THREE.Vector3(s.pos.x - s.vel.x * 0.03, s.pos.y, s.pos.z - s.vel.z * 0.03), 0.05, 0.6, '#f4f2ee');
+    }
+  }
+
+  private blastScoutsAt(at: { x: number; y: number; z: number }, r: number) {
+    for (const sq of this.squads.values()) blastScouts(sq.scouts, at, r);
+  }
+
+  private dropScoutView(v: ScoutView) {
+    v.mixer.stopAllAction();
+    this.scene.remove(v.root, v.rope);
+    v.root.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose();
+      if (o.name.startsWith('head-mesh')) return; // 頭的幾何、材質與居民模板共用（同郊區 NPC）
+      o.geometry.dispose();
+      releaseCanvasMaps(o.material);
+    });
+  }
+
+  private dropSquad(key: string) {
+    const sq = this.squads.get(key);
+    if (!sq) return;
+    for (const v of sq.views.values()) this.dropScoutView(v);
+    this.squads.delete(key);
+  }
+
+  private clearScouts() {
+    for (const key of [...this.squads.keys()]) this.dropSquad(key);
+    this.updateUniforms(false);
+  }
+
+  // 玩家也換上鉤索兵的衣服（S197，使用者 2026-11-26）：城裡有巨人時，自己與別人走路的角色（巨人本人除外）換裝，巨人都不見了換回來。
+  // 每台電腦照自己看到的巨人換，不用另外同步。shortcut：換裝中角色被換掉（換角色、對方離開）時，原本那份身體幾何沒釋放，等回收
+  private uniforms = new Map<THREE.Object3D, () => void>();
+  private updateUniforms(on: boolean) {
+    const want = new Set<THREE.Object3D>();
+    if (on) {
+      if (!this.kaiju && this.avatar) want.add(this.avatar.root);
+      for (const p of this.peers.values()) if (!p.kaiju && p.rig) want.add(p.rig.root);
+    }
+    for (const [root, undo] of this.uniforms) if (!want.has(root)) { undo(); this.uniforms.delete(root); }
+    for (const root of want) if (!this.uniforms.has(root)) this.uniforms.set(root, wearOutfit(root, 'scout'));
+  }
+
   // 巨人長大：變身後 TITAN_GROW 秒從 0.1 長到原大（先快後慢）
   private titanGrow(rig: KaijuRig) {
     const born = rig.root.userData.born as number | undefined;
@@ -12980,6 +13133,7 @@ export class CityScene {
 
   // 蒸氣爆發的樣子（自己與別人共用）：照半徑的大火球加一圈蒸氣
   private ventFx(at: THREE.Vector3, r: number) {
+    this.blastScoutsAt(at, r); // 別人的巨人爆發：自己這邊的鉤索兵也炸得到（S197）
     this.boom(at.clone().setY(at.y + 1), r);
     this.titanSteam(at, 30, r);
   }
@@ -13007,6 +13161,7 @@ export class CityScene {
       for (const id of blastTargets(at, this.residentTargets(), r)) this.hitResident(id, false);
     } else this.explode(at.clone().setY(at.y + 0.5), 'rocket', false, r, 'titan');
     this.blastGround(at, r);
+    this.blastScoutsAt(at, r);
     if (this.army) for (const u of blastUnits(this.army, { x: at.x, y: 0, z: at.z }, r)) this.boom(new THREE.Vector3(u.x, this.groundAt(u, 0) + u.y + 0.5, u.z));
     this.shake = Math.max(this.shake, SHAKE);
   }
@@ -13437,7 +13592,7 @@ export class CityScene {
     };
     const ap = this.highway?.airport;
     const stands = ap ? JET_STANDS.map((v) => ({ ...ap.world(ap.u0 + 13, v), heading: ap.stand.heading })) : [];
-    this.army = spawnArmy({ x, z, height: KAIJU_HEIGHT }, Math.random, stands, this.suburbs?.base?.stands ?? []); // 軍隊照樣出動打牠
+    this.army = titan ? null : spawnArmy({ x, z, height: KAIJU_HEIGHT }, Math.random, stands, this.suburbs?.base?.stands ?? []); // 軍隊照樣出動打牠（巨人不派，S197）
     // 電腦巨人登場的爆炸也要破壞（2026-11-25 使用者）：同自己變身的 titanBlast，照電腦巨人的規則不傷玩家；
     // 落雷火球由 updatePeers 看到牠剛出現時畫（召喚的人自己也是），倒樓照 cl 送給別人
     if (titan) this.titanBlast(new THREE.Vector3(x, this.groundAt({ x, z }, 0), z), TITAN_ARRIVAL_R, true);
@@ -15739,7 +15894,7 @@ export class CityScene {
 
   private updatePolice(dt: number) {
     const target = this.policeTarget();
-    const stars = this.kaiju ? MAX_STARS : this.wanted.stars; // 變身怪獸（S126）：全部警力（警車、警察、直升機）都來打你
+    const stars = this.kaiju && !this.kaiju.titan ? MAX_STARS : this.wanted.stars; // 變身怪獸（S126）：全部警力（警車、警察、直升機）都來打你；巨人不派（S197）
     if (!stars || !target || !this.walkArea) {
       if (this.police.cruisers.length || this.police.cops.length) this.clearPolice();
       this.policeSeen = false; // 不然警方戰鬥機（S179）設過一次 true 就一直留著、通緝不退（審查抓到：飛到海上時）
@@ -16730,6 +16885,7 @@ export class CityScene {
 
   dispose() {
     stopTitanTheme();
+    this.clearScouts();
     this.dropBouncers();
     this.clearHopCars();
     this.drunkFx?.dispose();
@@ -19957,6 +20113,7 @@ export class CityScene {
     this.updateDebris(dt);
     this.updateWanted(dt);
     this.updateTitanTheme();
+    this.updateScouts(dt);
     this.updateHeli(dt);
     this.updatePlane(dt);
     this.updateBoats(dt);
