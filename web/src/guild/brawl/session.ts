@@ -11,7 +11,7 @@ import {
   ARENA, DAMAGE, DEPTH, KNOCK, SEG, STAR_DAMAGE, THROW_DAMAGE, VIEW_W, GRAB_REACH, aroundBox, frontBox, inBox, knock, lineBox, makeFighter, viewX,
   spawnEnemies, stepEnemies, stepFighter, stepShots, type Enemy, type Fighter, type Input, type Shot,
 } from './sim';
-import { ENEMY_KINDS, FOOD, PROP_KINDS, packWorld, parseLobby, parseMsg, type Lobby, type Msg, type PlayerWire, type WorldWire } from './wire';
+import { ENEMY_KINDS, FOOD, PROP_KINDS, SAY_MAX, packWorld, parseLobby, parseMsg, type Lobby, type Msg, type PlayerWire, type WorldWire } from './wire';
 
 const SEND_EVERY = 0.1;
 const LOBBY_EVERY = 1;
@@ -20,6 +20,7 @@ const REVIVE_REACH = 22;
 const FOOD_HEAL = 0.25;
 const FOOD_CHANCE = 0.3;
 const BUBBLE_SECONDS = 2.2;
+const SAY_SECONDS = 4; // 打字說的話泡泡停久一點
 // 暖身區（開房等待時能活動，使用者要求）：所有道具擺好，被拿走、打破就原地補回。[種類, x, y]；卷軸與食物誰都能撿
 const WARMUP_PROPS: [number, number, number][] = [[0, 70, 14], [0, 100, 50], [1, 140, 20], [1, 160, 44], [2, 190, 14], [2, 210, 50]];
 const WARMUP_DROPS: [number, number, number][] = [...SPECIALS.map((_, i): [number, number, number] => [i, 240 + i * 16, 24]), [FOOD, 260, 48], [FOOD, 290, 48]];
@@ -159,6 +160,7 @@ function receive(from: number, user: number, m: Msg) {
     p.p = m.p;
   }
   if (m.w && from === s.host && !isHost()) applyWorld(m.w);
+  if (m.say) p.bubble = { text: m.say, until: s.time + SAY_SECONDS };
   if (m.ff) for (const [to, dmg] of m.ff) if (to === s.me) hurtMe(dmg, p.p?.x ?? s.f.x, true);
   if (m.rv === s.me && s.f.life === 'down') {
     s.f.life = 'up';
@@ -307,6 +309,14 @@ function reset(me: number) {
   enemyHp.clear();
   emptySince.clear();
   out = {};
+}
+
+/** 打字說話（Enter）：自己頭上冒泡泡，送給同房的人。 */
+export function say(text: string) {
+  const t = text.trim().slice(0, SAY_MAX);
+  if (!t || !s.room) return;
+  s.bubble = { text: t, until: s.time + SAY_SECONDS };
+  out.say = t;
 }
 
 export function choose(u: Upgrade) {

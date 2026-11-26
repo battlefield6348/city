@@ -42,9 +42,11 @@ export interface Msg {
   ff?: [to: number, dmg: number][];
   rv?: number; pick?: number;
   take?: number[]; grab?: number[]; brk?: number[]; // 這 100 毫秒內撿走的掉落、拿起的道具、打破的木桶
+  say?: string; // 地下城裡打字說的話（同房的人頭上冒泡泡）
   toss?: [special: number, x: number, y: number]; // 撿新卷軸時拋出的舊卷軸（SPECIALS 第幾個、落點），主機放成誰都能撿的掉落
 }
 
+export const SAY_MAX = 30; // 泡泡一行放得下（8px 字、畫面寬 320）
 const LIMIT = { e: 60, sh: 30, pr: 40, d: 40, hit: 20, kc: MAX_PLAYERS, hits: 40, ids: 20, ff: 10, pj: 6, members: MAX_PLAYERS };
 const num = (v: unknown, lo = -1e7, hi = 1e7): v is number => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
 const int = (v: unknown, lo = 0, hi = 1e9): v is number => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
@@ -125,6 +127,7 @@ export function parseMsg(data: unknown): Msg | undefined {
     for (const k of ['rv', 'pick'] as const) {
       if (m[k] !== undefined) { need(int(m[k])); out[k] = m[k] as number; }
     }
+    if (m.say !== undefined) { need(typeof m.say === 'string' && m.say.length >= 1 && m.say.length <= SAY_MAX); out.say = (m.say as string).replace(/[\u0000-\u001f]/g, ''); }
     if (m.toss !== undefined) { need(Array.isArray(m.toss) && m.toss.length === 3 && int(m.toss[0], 0, SPECIALS.length - 1) && num(m.toss[1]) && num(m.toss[2], 0, DEPTH)); out.toss = m.toss as Msg['toss']; }
     for (const k of ['take', 'grab', 'brk'] as const) {
       if (m[k] === undefined) continue;

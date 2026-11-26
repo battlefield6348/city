@@ -34,6 +34,12 @@ describe('brawl wire', () => {
     expect(parseMsg({ toss: [1, 300, 999] })).toBeUndefined();
   });
 
+  it('打字說話：字串、長度有上限', () => {
+    expect(parseMsg({ say: '衝啊' })?.say).toBe('衝啊');
+    expect(parseMsg({ say: 'x'.repeat(31) })).toBeUndefined();
+    expect(parseMsg({ say: 5 })).toBeUndefined();
+  });
+
   it('壞資料整則丟掉', () => {
     expect(parseMsg({ p: { ...player, a: 'fly' } })).toBeUndefined();
     expect(parseMsg({ p: { ...player, x: NaN } })).toBeUndefined();

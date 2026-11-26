@@ -8,6 +8,7 @@ import { useAuthStore } from '@/stores/auth';
 import * as sfx from '../sfx';
 import { UPGRADE_LABEL, MAX_PLAYERS, isBoss, type Upgrade } from './rules';
 import { VIEW_H, VIEW_W, type Input } from './sim';
+import { SAY_MAX } from './wire';
 import * as ses from './session';
 import { draw } from './view';
 
@@ -17,13 +18,18 @@ el.style.cssText = 'position:absolute;inset:0;z-index:60;display:none;background
 el.innerHTML = `
   <canvas width="${VIEW_W}" height="${VIEW_H}" style="image-rendering:pixelated;display:block"></canvas>
   <div data-panel class="hud-box" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);min-width:320px;max-width:90vw;padding:16px;display:none;text-align:center;line-height:1.8"></div>
+  <input data-say class="hud-box" placeholder="說點什麼，Enter 送出、Esc 取消" style="position:absolute;left:50%;bottom:34px;transform:translateX(-50%);width:min(360px,90vw);padding:6px 10px;display:none;font:inherit;color:#fff8e0">
   <div data-hint style="position:absolute;left:0;right:0;bottom:8px;text-align:center;color:#d8c8b0;font-size:13px;pointer-events:none">
-    方向鍵移動　Z 攻擊／撿起丟出　A 飛鏢　X 跳　連按兩下左右跑步（按反方向停）　C 絕招（S 換招）　按住 E 救人　Esc 離開
+    方向鍵移動　Z 攻擊／撿起丟出　A 飛鏢　X 跳　連按兩下左右跑步（按反方向停）　C 絕招（S 換招）　Enter 打字　按住 E 救人　Esc 離開
   </div>`;
 root.appendChild(el);
 const canvas = el.querySelector('canvas')!;
 const ctx = canvas.getContext('2d')!;
 const panel = el.querySelector<HTMLDivElement>('[data-panel]')!;
+const sayBox = el.querySelector<HTMLInputElement>('[data-say]')!;
+sayBox.maxLength = SAY_MAX;
+const typing = () => sayBox.style.display !== 'none';
+function closeSay() { sayBox.value = ''; sayBox.style.display = 'none'; sayBox.blur(); }
 
 let active = false;
 let raf = 0;
@@ -69,6 +75,7 @@ export function open(hooks: { exit(): void }) {
 
 export function close() {
   if (!active) return;
+  closeSay();
   active = false;
   ses.leave();
   cancelAnimationFrame(raf);
@@ -186,11 +193,24 @@ function click(b: HTMLButtonElement) {
 
 function onKey(e: KeyboardEvent) {
   if (!active) return;
+  if (e.target === sayBox) { // 打字中：Enter 送出、Esc 取消，按鍵不給公會（公會的 Enter 也是聊天）
+    e.stopImmediatePropagation();
+    if (e.type !== 'keydown' || e.isComposing) return;
+    if (e.key === 'Enter') { ses.say(sayBox.value); closeSay(); e.preventDefault(); }
+    else if (e.key === 'Escape') { closeSay(); e.preventDefault(); }
+    return;
+  }
   if ((e.target as HTMLElement | null)?.closest?.('input, textarea, select')) return;
   e.stopImmediatePropagation();
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (e.type === 'keyup') { held.delete(k); return; }
   e.preventDefault();
+  if (k === 'Enter' && ses.s.screen === 'play' && ses.s.room && !typing()) {
+    held.clear();
+    sayBox.style.display = 'block';
+    sayBox.focus();
+    return;
+  }
   if (k === 'Escape') {
     if (ses.s.screen === 'play' && !ses.s.over && ses.s.world?.ph !== 'wait' && !window.confirm('離開地下城？這局不會存紀錄')) return;
     close();
