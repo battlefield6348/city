@@ -210,7 +210,7 @@ const http: Lesson = {
     {
       title: '憑證：證明「我就是這個網域」',
       kind: 'concept',
-      text: ['TLS 握手時，伺服器先拿出 **憑證**。瀏覽器檢查三件事：還沒過期、上面寫的網域涵蓋你連的網域、一路往上簽得到系統內建信任的 **根憑證**。', '看 curl 的輸出：憑證的 `subject` 寫 `efaipd-test.com`，但 `subjectAltName` 那行說它是 **萬用字元憑證** `*.efaipd-test.com`，涵蓋所有一層子網域，所以連 `htsprout-ehsm.efaipd-test.com` 也算數。這一串叫 **憑證鏈**：網站憑證由中繼 CA（這裡是 Amazon）簽、中繼 CA 由根 CA 簽；伺服器要把網站憑證加中繼憑證一起送出來。'],
+      text: ['憑證像網站的 **身分證**。連線時伺服器先拿出來，瀏覽器檢查三件事：**還沒過期**、**上面的網域跟你連的對得上**、**是可信的單位發的**。', '看 curl 的輸出：`subjectAltName` 那行寫 `*.efaipd-test.com`，`*` 代表「所有子網域都算」，所以 `htsprout-ehsm.efaipd-test.com` 對得上。發證單位是 Amazon；而 Amazon 又是由電腦裡內建信任的 **根憑證** 擔保的，這一串就叫 **憑證鏈**。'],
       scene: { blocks: [blk('c1', 0, 0, { label: '網站', name: '網站憑證', tone: 'hatch' }), blk('c2', 2, 0, { label: '中繼', name: '中繼 CA', tone: 'plain' }), blk('c3', 4, 0, { label: '根', name: '根 CA（內建在系統）', tone: 'dark' })], links: [lnk('c2', 'c1'), lnk('c3', 'c2')], tags: [tag('c1', '*.efaipd-test.com 涵蓋它'), tag('c3', '瀏覽器信任它', { tone: 'plain' })] },
       hl: [10, 11, 12, 13, 14, 15],
       stats: [['檢查', '日期・網域・簽章鏈'], ['這張是誰簽的', 'Amazon']],
@@ -218,7 +218,7 @@ const http: Lesson = {
     {
       title: '憑證出錯會看到什麼',
       kind: 'tip',
-      text: ['**過期**：Chrome 顯示 `NET::ERR_CERT_DATE_INVALID`，curl 顯示 `certificate has expired`。**網域不符**（憑證的名字與萬用字元都涵蓋不到）：`ERR_CERT_COMMON_NAME_INVALID`。**少了中繼憑證**：curl 顯示 `unable to get local issuer certificate`（有些瀏覽器自己補得回來，所以「瀏覽器可以、curl 不行」常是這個）。', '這些都是 **TLS 那一段** 的問題，跟後端程式無關，要找管憑證的人（在我們的架構是反向代理那邊）。'],
+      text: ['**過期**：Chrome 顯示 `NET::ERR_CERT_DATE_INVALID`，curl 顯示 `certificate has expired`。**網域對不上**：`ERR_CERT_COMMON_NAME_INVALID`。**憑證鏈不完整**：curl 顯示 `unable to get local issuer certificate`。', '不用背錯誤碼，記得一件事：看到 `CERT`、`certificate` 字樣，就是 **憑證** 的問題，跟後端程式無關，要找管憑證的人（在我們的架構是反向代理那邊）。'],
       scene: { blocks: [blk('c1', 0, 0, { label: '網站', name: '過期 → ERR_CERT_DATE_INVALID', tone: 'accent' }), blk('c2', 2, 0, { label: '中繼', name: '沒送 → unable to get local issuer', tone: 'ghost' }), blk('c3', 4, 0, { label: '根', name: '根 CA（內建在系統）', tone: 'dark' })], links: [lnk('c2', 'c1', { dashed: true }), lnk('c3', 'c2', { dashed: true })], tags: [tag('c1', '看到期日：expire date')] },
       hl: [12, 13, 15],
       stats: [['過期', 'DATE_INVALID'], ['網域不符', 'COMMON_NAME_INVALID']],
@@ -226,7 +226,7 @@ const http: Lesson = {
     {
       title: '憑證卸載：443 在代理就結束',
       kind: 'concept',
-      text: ['在院內架構裡，**醫院的反向代理** 在 443 接 HTTPS、用它的憑證解密，再用 **HTTP 轉到 VM 的 80**。這叫 **憑證卸載**（TLS termination）：加解密的工作和憑證都放在代理，VM 不用管憑證。', '所以憑證過期要換的是 **代理上的憑證**；VM 收到的是 http，要知道使用者原本用的是 https，通常看代理加的標頭（例如 `X-Forwarded-Proto`）。'],
+      text: ['在院內架構裡，**醫院的反向代理** 在 443 接 HTTPS、用它的憑證解密，再用 **HTTP 轉到 VM 的 80**。這叫 **憑證卸載**（TLS termination）：加解密的工作和憑證都放在代理，VM 不用管憑證。', '所以憑證過期要換的是 **代理上的憑證**，不是 VM。'],
       scene: { zones: [HOSPITAL], blocks: [pc(), dns(), proxy({ tone: 'accent' }), vm(), pkt(2, 0, 'TLS'), blk('pkt2', 6, 0, { small: true, tone: 'plain', z: 1.2, label: 'HTTP' })], links: [lnk('pc', 'proxy', { flow: true }), lnk('proxy', 'vm', { flow: true }), lnk('pc', 'dns', { dashed: true })], tags: [tag('proxy', '憑證在這、在這解密', { up: 1.6 }), tag('pkt2', '內部走 80', { tone: 'plain' })] },
       hl: [7, 8],
       stats: [['外面', 'HTTPS :443'], ['裡面', 'HTTP :80']],
@@ -262,6 +262,355 @@ const http: Lesson = {
       scene: { zones: [HOSPITAL], blocks: [pc({ label: 'F12', tone: 'dark', name: 'DevTools Network' }), dns(), proxy(), vm(), pkt(6, 0, 'api')], links: [lnk('pc', 'proxy', { flow: true }), lnk('proxy', 'vm', { flow: true }), lnk('pc', 'dns', { dashed: true })], tags: [tag('pc', '篩選 api-admin', { tone: 'plain' }), tag('pkt', '<origin>/api-admin/…')] },
       hl: [23],
       stats: [['看', 'Request URL'], ['再看', 'Status Code・Remote Address']],
+    },
+  ],
+};
+
+// ---------------------------------------------------------------- 分享 02 負載平衡
+// 內容照使用者 2026-11-26 貼的分享 02 工單（Summary／Description／驗收條件，「完成一場分享」是實體活動不做）；對象是初級工程師（使用者同日要求），進階名詞只點到。
+// 智管家的事實取自 employee-health-smart-manager：admin-api 公開路由 /v1/ping、JWT 用 config 的 jwt.secret_key（HMAC）簽、Redis 放 API key 等共用資料、
+// 正式環境容器埠 62003、匯入檔掛在本機 health-imports／employee-imports、排程是另一個 scheduler 容器。
+// 實作的 lb.conf 與日誌照 2026-11-26 在本機用 docker compose 實跑的結果（兩台後端用 nginx 假扮回 /v1/ping）：沒有 zone 時每個 worker 各自從第一台輪，短測會全打到同一台；
+// 停掉一台時，第一個打到它的請求等 proxy_connect_timeout 後自動改送另一台（日誌一行出現兩個位址）
+
+const lbPc = (more: Partial<Block> = {}) => blk('pc', 0, 0, { label: 'PC', tone: 'plain', name: '使用者', ...more });
+const lbNg = (more: Partial<Block> = {}) => blk('lb', 3, 0, { label: 'LB', tone: 'hatch', name: 'Nginx（負載平衡）', ...more });
+const api1 = (more: Partial<Block> = {}) => blk('a1', 6, -1.5, { label: 'API', tone: 'plain', name: 'admin-api ①', ...more });
+const api2 = (more: Partial<Block> = {}) => blk('a2', 6, 1.5, { label: 'API', tone: 'plain', name: 'admin-api ②', ...more });
+const redis = (more: Partial<Block> = {}) => blk('rd', 9, 0, { label: 'Redis', tone: 'dark', name: 'Redis＋DB（共用）', ...more });
+const lbAll = () => [lbPc(), lbNg(), api1(), api2()];
+const lbLinks = (more: Partial<Link> = {}) => [lnk('pc', 'lb', more), lnk('lb', 'a1', more), lnk('lb', 'a2', more)];
+/** 請求小方塊：疊在某台 API 上方，n 是第幾個（往上疊）。 */
+const reqAt = (id: string, at: 'a1' | 'a2', n: number, label: string) => blk(id, 6, at === 'a1' ? -1.5 : 1.5, { small: true, tone: 'accent', z: 1.2 + n * 0.5, label, from: 'lb' });
+const COMPOSE: Zone = { id: 'z-compose', x: 2.3, y: -2.3, w: 7.4, d: 4.6, label: 'docker compose（你的電腦）' };
+
+const loadBalance: Lesson = {
+  id: 'load-balance',
+  no: 2,
+  side: '後端',
+  title: '負載平衡：概念、常見部署情境與搭配 Nginx',
+  summary: '請求怎麼分給好幾台、壞一台怎麼辦，用智管家 admin-api 示範「如果要加機器」會怎麼做，最後在自己電腦用 Nginx 跑一次',
+  codeTitle: 'docker-compose.yml、lb.conf 與終端機',
+  code: [
+    '# docker-compose.yml（實作用，再加上 repo 原本的 postgres、redis）',
+    'services:',
+    '  api1:',
+    '    image: <admin-api 的 image>',
+    '    volumes: ["./config.toml:/app/manifest/config/config.toml"]',
+    '  api2:',
+    '    image: <admin-api 的 image>',
+    '    volumes: ["./config.toml:/app/manifest/config/config.toml"]',
+    '  lb:',
+    '    image: nginx:stable-alpine',
+    '    ports: ["8080:80"]',
+    '    volumes: ["./lb.conf:/etc/nginx/conf.d/default.conf"]',
+    '',
+    '# lb.conf',
+    'log_format lb \'"$request" -> $upstream_addr $status\';',
+    'upstream admin_api {',
+    '    zone admin_api 64k;   # 讓 Nginx 的每個 worker 共用輪流順序',
+    '    server api1:62003;',
+    '    server api2:62003;',
+    '    # least_conn;  或  ip_hash;  換分配方式',
+    '}',
+    'server {',
+    '    listen 80;',
+    '    access_log /var/log/nginx/access.log lb;',
+    '    location / {',
+    '        proxy_pass http://admin_api;',
+    '        proxy_connect_timeout 2s;   # 連不上 2 秒就換一台（預設 60 秒）',
+    '    }',
+    '}',
+    '',
+    '$ for i in 1 2 3 4; do curl -s localhost:8080/v1/ping; done',
+    '$ docker compose logs lb',
+    '"GET /v1/ping HTTP/1.1" -> 172.19.0.2:62003 200',
+    '"GET /v1/ping HTTP/1.1" -> 172.19.0.3:62003 200',
+    '"GET /v1/ping HTTP/1.1" -> 172.19.0.2:62003 200',
+    '"GET /v1/ping HTTP/1.1" -> 172.19.0.3:62003 200',
+    '$ docker compose stop api2',
+    '"GET /v1/ping HTTP/1.1" -> 172.19.0.3:62003, 172.19.0.2:62003 200',
+    '"GET /v1/ping HTTP/1.1" -> 172.19.0.2:62003 200',
+  ],
+  statsTitle: '這一段',
+  steps: [
+    {
+      title: '智管家現在長這樣',
+      kind: 'concept',
+      text: ['現在 **管理網站** 和 **行動後端** 各只有一台 VM，前面是醫院的反向代理。每一種服務都只有一台，**沒有負載平衡**。', '這一課用智管家當例子：「如果有一天一台不夠用，要怎麼加機器」。'],
+      scene: { zones: [HOSPITAL], blocks: [lbPc({ name: '你的電腦' }), proxy({ x: 3 }), blk('web', 6, -1.5, { label: 'VM', tone: 'plain', name: '管理網站（一台）' }), blk('app', 6, 1.5, { label: 'VM', tone: 'plain', name: '行動後端（一台）' })], links: [lnk('pc', 'proxy'), lnk('proxy', 'web'), lnk('proxy', 'app')] },
+      stats: [['管理網站', '1 台'], ['行動後端', '1 台']],
+    },
+    {
+      title: '負載平衡在做什麼',
+      kind: 'concept',
+      text: ['想像銀行只開一個櫃台，人多就大排長龍、櫃台員請假就整間停擺。多開一個櫃台，再請一位 **叫號員** 把客人分過去，就是 **負載平衡**（Load Balancer，簡稱 LB）。', '兩個好處：**人多時分攤**、**一台壞了另一台頂上**。「加機器」這種擴充方式叫 **水平擴充**。'],
+      scene: { blocks: lbAll(), links: lbLinks({ flow: true }), tags: [tag('lb', '叫號員：決定給哪一台')] },
+      stats: [['好處 1', '分攤流量'], ['好處 2', '壞一台還能用']],
+    },
+    {
+      title: 'L4 和 L7：看多少再分',
+      kind: 'concept',
+      text: ['**L4** 只看「從哪個 IP 來、要去哪個埠」就分出去，不拆開內容，所以很快，但沒辦法照網址分。', '**L7** 會看懂 HTTP：網址路徑、標頭、Cookie 都看得到，可以做到「`/api-admin` 給後端、其他給前端」。我們等一下用的 Nginx `proxy_pass` 就是 L7。'],
+      scene: { blocks: [...lbAll(), blk('l4', 3, -1.8, { small: true, tone: 'plain', z: 0.6, label: 'L4', name: '只看 IP＋埠' }), blk('l7', 3, 1.8, { small: true, tone: 'accent', z: 0.6, label: 'L7', name: '看得懂網址、標頭' })], links: lbLinks() },
+      stats: [['L4', '快、不看內容'], ['L7', '能照網址分']],
+    },
+    {
+      title: '分配方式 1：輪流（round-robin）',
+      kind: 'concept',
+      text: ['最簡單的分法：第 1 個請求給 ①、第 2 個給 ②、第 3 個又回到 ①……輪流來。Nginx 沒特別設定就是這個。', '適合 **每個請求花的時間差不多** 的服務，例如一般的查詢 API。'],
+      scene: { blocks: [...lbAll(), reqAt('q1', 'a1', 0, '1'), reqAt('q2', 'a2', 0, '2'), reqAt('q3', 'a1', 1, '3'), reqAt('q4', 'a2', 1, '4')], links: lbLinks({ flow: true }) },
+      hl: [16, 17, 18, 19],
+      stats: [['① 拿到', '1、3'], ['② 拿到', '2、4']],
+    },
+    {
+      title: '分配方式 2、3：least_conn、ip_hash',
+      kind: 'concept',
+      text: ['**least_conn**：給 **手上最少工作** 的那台。適合有的請求很久（例如匯入大 Excel）、有的很快的服務。', '**ip_hash**：**同一個 IP 永遠給同一台**。只有在伺服器把使用者資料記在自己身上時才需要它；缺點是分得不平均。'],
+      scene: { blocks: [...lbAll(), reqAt('q1', 'a1', 0, '…'), reqAt('q3', 'a1', 1, '…'), reqAt('q5', 'a2', 0, '新')], links: lbLinks(), tags: [tag('a1', '忙：處理中 2 個', { tone: 'plain', up: 2 }), tag('a2', '閒 → 新的給它', { up: 1.6 })] },
+      hl: [20],
+      stats: [['least_conn', '給最閒的'], ['ip_hash', '同 IP 同一台']],
+    },
+    {
+      title: '健康檢查：壞掉的先別派',
+      kind: 'concept',
+      text: ['LB 要知道哪台壞了，才不會把客人分給請假的櫃台。這叫 **健康檢查**。', '兩種做法：**主動**——定時去打一個網址（例如 admin-api 的 `/v1/ping`，回 `pong` 就是活著）；**被動**——真的分過去發現連不上，就先暫停派給它。免費版 Nginx 是被動的；雲端 LB、K8s 都有主動的。'],
+      scene: { blocks: [lbPc(), lbNg(), api1(), api2({ tone: 'ghost', name: 'admin-api ②（沒回應）' })], links: [lnk('pc', 'lb', { flow: true }), lnk('lb', 'a1', { flow: true }), lnk('lb', 'a2', { dashed: true })], tags: [tag('a1', '/v1/ping → pong', { tone: 'plain' }), tag('a2', '先不派給它')] },
+      stats: [['主動', '定時打 /v1/ping'], ['被動', '連不上就暫停']],
+    },
+    {
+      title: '為什麼 admin-api 可以直接加一台',
+      kind: 'concept',
+      text: ['如果伺服器把「誰登入了」記在 **自己的記憶體**，請求換到另一台就變成沒登入，只好用 **sticky**（黏著：同一個人固定給同一台）。', 'admin-api 不是這樣：登入後發一張 **JWT**，之後每個請求自己帶著它，**哪一台都驗得了**；其他要共用的資料放在 **Redis 和資料庫**，兩台連同一組。這種不記在自己身上的服務叫 **無狀態**，加機器只要多開一台就好。'],
+      scene: { blocks: [...lbAll(), redis(), blk('jwt', 1.5, 0, { small: true, tone: 'accent', z: 0.8, label: 'JWT', from: 'pc' })], links: [...lbLinks({ flow: true }), lnk('a1', 'rd'), lnk('a2', 'rd')], tags: [tag('jwt', '每個請求都帶著'), tag('rd', '兩台共用', { tone: 'plain' })] },
+      stats: [['登入狀態', '在 JWT 裡'], ['共用資料', 'Redis・DB']],
+    },
+    {
+      title: '加機器前要先確認的事',
+      kind: 'tip',
+      text: ['① 兩台的 `jwt.secret_key` **必須一樣**，不然 ① 發的 JWT，② 驗不過。② 匯入的檔案存在 **各自的** `health-imports`、`employee-imports` 資料夾，另一台看不到，要確認不會被別台讀到，或改放共用的地方。', '③ 排程是另一個 `scheduler` 容器，**不要跟著開兩份**，不然同一件事會做兩次。'],
+      scene: { blocks: [...lbAll(), blk('f1', 7.4, -1.5, { small: true, tone: 'plain', label: '檔', name: '自己的匯入資料夾' }), blk('f2', 7.4, 1.5, { small: true, tone: 'plain', label: '檔', name: '自己的匯入資料夾' }), blk('sch', 9, 0, { label: '排程', tone: 'dark', name: 'scheduler 只開一個' })], links: lbLinks(), tags: [tag('a1', 'secret_key 一樣'), tag('a2', 'secret_key 一樣')] },
+      stats: [['secret_key', '兩台相同'], ['scheduler', '只開一個']],
+    },
+    {
+      title: '常見的三種 LB',
+      kind: 'concept',
+      text: ['**雲端 LB**（例如 AWS ALB）：雲端幫你管、會自己做健康檢查，按幾下就能加機器。**Nginx 當 LB**：自己的機器就能做，設定一個 `upstream` 就好，等一下的實作就是這種。', '**K8s Service**：程式跑在 Kubernetes 裡時，Service 會自動把請求分給同一種的所有容器，壞掉的自動拿掉。'],
+      scene: { blocks: [blk('alb', 0, 0, { label: 'ALB', tone: 'plain', name: '雲端 LB' }), blk('ngx', 3, 0, { label: 'NG', tone: 'hatch', name: 'Nginx upstream' }), blk('k8s', 6, 0, { label: 'K8s', tone: 'dark', name: 'K8s Service' })], tags: [tag('alb', '雲端代管'), tag('ngx', '自己架、今天的實作'), tag('k8s', '容器平台內建', { tone: 'plain' })] },
+      hl: [16, 17, 18, 19, 20, 21],
+      stats: [['雲端', 'AWS ALB'], ['自己架', 'Nginx'], ['容器平台', 'K8s Service']],
+    },
+    {
+      title: '實作：兩台 admin-api＋一台 Nginx',
+      kind: 'step',
+      text: ['用左邊的 `docker-compose.yml` 起兩個 admin-api（`api1`、`api2`）和一個 Nginx；`upstream admin_api` 列出兩台，`proxy_pass` 指向它。`config.toml` 的 `[server] address` 改成 `:62003`，DB、Redis 位址寫 compose 的服務名稱（容器裡寫 `127.0.0.1` 連不到）。', '記得加 `zone` 那行：Nginx 有好幾個 worker，每個各自輪流的話，連打幾下可能全進同一台（我們實測就是這樣）。'],
+      scene: { zones: [COMPOSE], blocks: [lbPc({ label: 'curl', tone: 'dark', name: '你的終端機' }), lbNg({ name: 'lb :8080' }), api1({ name: 'api1 :62003' }), api2({ name: 'api2 :62003' }), redis()], links: [...lbLinks(), lnk('a1', 'rd'), lnk('a2', 'rd')] },
+      hl: [2, 3, 6, 9, 11, 16, 17, 18, 19, 26],
+      stats: [['admin-api', '2 台'], ['入口', 'localhost:8080']],
+    },
+    {
+      title: '實作：連打幾次，看日誌輪流',
+      kind: 'step',
+      text: ['`for i in 1 2 3 4; do curl -s localhost:8080/v1/ping; done` 連打四次，再 `docker compose logs lb` 看 Nginx 的日誌。', '`->` 後面是 **這個請求被分到哪一台**：`.2` 和 `.3` 交替出現，就是輪流在分。'],
+      scene: { zones: [COMPOSE], blocks: [lbPc({ label: 'curl', tone: 'dark', name: '你的終端機' }), lbNg({ name: 'lb :8080' }), api1({ name: 'api1 :62003' }), api2({ name: 'api2 :62003' }), redis(), reqAt('q1', 'a1', 0, '1'), reqAt('q2', 'a2', 0, '2'), reqAt('q3', 'a1', 1, '3'), reqAt('q4', 'a2', 1, '4')], links: [...lbLinks({ flow: true }), lnk('a1', 'rd'), lnk('a2', 'rd')], tags: [tag('lb', '-> .2 / .3 交替', { up: 1.4 })] },
+      hl: [15, 31, 32, 33, 34, 35, 36],
+      stats: [['① 172.19.0.2', '2 次'], ['② 172.19.0.3', '2 次']],
+    },
+    {
+      title: '實作：停掉一台還能用',
+      kind: 'step',
+      text: ['`docker compose stop api2` 停掉一台，再連打。第一個分到 ② 的請求連不上，Nginx 等 `proxy_connect_timeout`（2 秒）後 **自動改送 ①**，所以使用者還是拿到 200；日誌那行會出現兩個位址。', '之後一段時間（預設 10 秒）Nginx 都不派給 ②，全給 ①。沒設 timeout 的話，第一個請求會卡 60 秒，所以這行要記得加。'],
+      scene: { zones: [COMPOSE], blocks: [lbPc({ label: 'curl', tone: 'dark', name: '你的終端機' }), lbNg({ name: 'lb :8080' }), api1({ name: 'api1 :62003' }), api2({ name: 'api2（停了）', tone: 'ghost' }), redis(), reqAt('q1', 'a1', 0, '1'), reqAt('q3', 'a1', 1, '2'), reqAt('q5', 'a1', 2, '3')], links: [lnk('pc', 'lb', { flow: true }), lnk('lb', 'a1', { flow: true }), lnk('lb', 'a2', { dashed: true }), lnk('a1', 'rd')], tags: [tag('a2', '連不上 → 改送 ①')] },
+      hl: [27, 37, 38, 39],
+      stats: [['存活', '1 台'], ['使用者看到', '200']],
+    },
+  ],
+};
+
+// ---------------------------------------------------------------- 分享 03 Nginx
+// 內容照使用者 2026-11-26 貼的分享 03 工單；nginx.conf 照抄 web-admin repo 的 nginx.conf（Dockerfile 把它放到 /etc/nginx/conf.d/default.conf、dist 放到 /usr/share/nginx/html）。
+// 對象是初級工程師。前端路由用 web-admin 真的有的 /employee；admin-api 本機埠看 config.toml（範例檔 :8888、正式容器 62003），所以實作寫 <admin-api 的位址>。
+// 404／413／502、nginx -t、自簽憑證 curl 的輸出照 2026-11-26 在本機 nginx:stable-alpine 實跑的結果。
+// 實測：502 是「主機在、埠沒人聽」（connection refused）；整個容器停掉會等 60 秒逾時變 504，所以教材用「admin-api 沒開」示範 502
+
+const browser = (more: Partial<Block> = {}) => blk('br', 0, 0, { label: '瀏覽器', tone: 'plain', name: '你的瀏覽器', ...more });
+const ngx = (more: Partial<Block> = {}) => blk('ng', 3, 0, { label: 'NG', tone: 'hatch', name: 'Nginx :80', ...more });
+const fIndex = (more: Partial<Block> = {}) => blk('idx', 6, -2.2, { small: true, label: 'html', tone: 'plain', name: 'index.html', ...more });
+const fAssets = (more: Partial<Block> = {}) => blk('ast', 6, 0, { small: true, label: 'js', tone: 'plain', name: 'assets/', ...more });
+const f50x = (more: Partial<Block> = {}) => blk('e50', 6, 2.2, { small: true, label: '50x', tone: 'plain', name: '50x.html', ...more });
+const adminApi = (more: Partial<Block> = {}) => blk('api', 9, 2.6, { label: 'API', tone: 'dark', name: 'admin-api', ...more });
+const WEB: Zone = { id: 'z-web', x: 2.3, y: -2.9, w: 4.5, d: 5.8, label: 'web-admin 容器' };
+const ngBase = () => [browser(), ngx(), fIndex(), fAssets(), f50x()];
+const req = (x: number, y: number, label: string, more: Partial<Block> = {}) => blk('req', x, y, { small: true, tone: 'accent', z: 1.2, label, from: 'br', ...more });
+
+const nginx: Lesson = {
+  id: 'nginx',
+  no: 3,
+  side: '前端',
+  title: 'Nginx：反向代理、路由轉發、HTTPS 設定與 Load Balance 整合',
+  summary: '逐行看懂 web-admin 的 nginx.conf（重新整理 404、上傳 413、502 怎麼來的），再自己加上 /api-admin 轉發和 HTTPS',
+  codeTitle: 'web-admin/nginx.conf 與終端機',
+  code: [
+    '# web-admin/nginx.conf（放進容器的 /etc/nginx/conf.d/default.conf）',
+    'server {',
+    '    listen       80;',
+    '    listen  [::]:80;',
+    '',
+    '    client_max_body_size 1g;',
+    '    location / {',
+    '        root /usr/share/nginx/html;',
+    '        index index.html;',
+    '        try_files $uri $uri/ /index.html;',
+    '    }',
+    '',
+    '    error_page   500 502 503 504  /50x.html;',
+    '    location = /50x.html {',
+    '        root   /usr/share/nginx/html;',
+    '    }',
+    '',
+    '    location /assets/ {',
+    '        alias /usr/share/nginx/html/assets/;',
+    '    }',
+    '',
+    '    # ---- 以下是實作自己加的 ----',
+    '    location /api-admin/ {',
+    '        proxy_set_header Host $host;',
+    '        proxy_set_header X-Real-IP $remote_addr;',
+    '        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;',
+    '        proxy_pass http://<admin-api 的位址>/;',
+    '    }',
+    '',
+    '    listen 443 ssl;',
+    '    ssl_certificate     /etc/nginx/certs/lab.crt;',
+    '    ssl_certificate_key /etc/nginx/certs/lab.key;',
+    '}',
+    '',
+    '$ openssl req -x509 -nodes -newkey rsa:2048 -days 30 \\',
+    '    -keyout lab.key -out lab.crt -subj "/CN=localhost"',
+    '$ curl -k https://localhost/api-admin/v1/ping',
+    '',
+    '$ docker compose exec web nginx -t',
+    'nginx: the configuration file /etc/nginx/nginx.conf syntax is ok',
+    'nginx: configuration file /etc/nginx/nginx.conf test is successful',
+    '',
+    '$ docker compose logs web     # error log 也在這裡',
+    'open() "/usr/share/nginx/html/employee" failed (2: No such file or directory)',
+    'client intended to send too large body: 2000000 bytes',
+    'connect() failed (111: Connection refused) while connecting to upstream',
+  ],
+  statsTitle: '這一段',
+  steps: [
+    {
+      title: 'web-admin 裡的 Nginx 在做什麼',
+      kind: 'concept',
+      text: ['web-admin 是 Vue 寫的，`npm run build` 之後只剩一包 **靜態檔**（`index.html`、`assets/` 裡的 js、css）。Dockerfile 把這包放進 Nginx 容器，Nginx 的工作就是 **把檔案送給瀏覽器**。', '它怎麼送，全寫在 `nginx.conf` 裡。接下來一行一行看。'],
+      scene: { zones: [WEB], blocks: ngBase(), links: [lnk('br', 'ng'), lnk('ng', 'idx'), lnk('ng', 'ast'), lnk('ng', 'e50', { dashed: true })] },
+      hl: [1],
+      stats: [['Nginx 送的', '靜態檔'], ['設定檔', 'nginx.conf']],
+    },
+    {
+      title: 'server 和 listen：開哪個門',
+      kind: 'step',
+      text: ['`server { … }` 是一個網站的設定。`listen 80` 是 **在 80 埠等人來**（http 的預設埠）。', '`listen [::]:80` 是同一件事，給 IPv6 用。兩行一起寫，IPv4、IPv6 進來都接得到。'],
+      scene: { zones: [WEB], blocks: [...ngBase(), req(1.5, 0, ':80')], links: [lnk('br', 'ng', { flow: true }), lnk('ng', 'idx'), lnk('ng', 'ast'), lnk('ng', 'e50', { dashed: true })], tags: [tag('ng', '在 80 埠等')] },
+      hl: [2, 3, 4],
+      stats: [['IPv4', 'listen 80'], ['IPv6', 'listen [::]:80']],
+    },
+    {
+      title: 'location / 、root、index：去哪找檔案',
+      kind: 'step',
+      text: ['`location /` 是「網址以 `/` 開頭的都照這裡處理」，等於所有請求。`root` 說 **檔案放在哪個資料夾**：要 `/logo.png` 就去拿 `/usr/share/nginx/html/logo.png`。', '`index index.html`：網址只到資料夾（例如 `/`）時，給那個資料夾的 `index.html`。'],
+      scene: { zones: [WEB], blocks: [...ngBase(), req(6, -2.2, '/', { z: 0.9 })], links: [lnk('br', 'ng'), lnk('ng', 'idx', { flow: true }), lnk('ng', 'ast'), lnk('ng', 'e50', { dashed: true })], tags: [tag('idx', '/ → index.html')] },
+      hl: [7, 8, 9],
+      stats: [['root', '/usr/share/nginx/html'], ['index', 'index.html']],
+    },
+    {
+      title: 'try_files：前端路由不會 404',
+      kind: 'concept',
+      text: ['Vue 的頁面（例如 `/employee`）是 **前端自己切換的**，伺服器上根本沒有 `employee` 這個檔案。在網站裡點來點去沒事，但在 `/employee` 按 **重新整理**，瀏覽器就會真的去跟 Nginx 要這個檔。', '`try_files $uri $uri/ /index.html`：先找同名的檔案、再找同名資料夾，**都沒有就給 index.html**。Vue 載入後看網址是 `/employee`，自己把員工頁畫出來。'],
+      scene: { zones: [WEB], blocks: [...ngBase(), req(6, -2.2, '/emp', { z: 0.9 })], links: [lnk('br', 'ng', { flow: true }), lnk('ng', 'idx', { flow: true }), lnk('ng', 'ast'), lnk('ng', 'e50', { dashed: true })], tags: [tag('ng', '沒這個檔 → 給 index.html', { up: 1.4 })] },
+      hl: [10],
+      stats: [['/employee', '不是真的檔案'], ['try_files', '給 index.html']],
+    },
+    {
+      title: '拿掉 try_files 會怎樣',
+      kind: 'tip',
+      text: ['把那行刪掉，首頁還是正常，但在 `/employee` 按重新整理會看到 **404 Not Found**。Nginx 的 error log 寫得很清楚：找不到 `/usr/share/nginx/html/employee` 這個檔。', '所以「**點進去好好的、一重新整理就 404**」，第一個先懷疑 `try_files`。'],
+      scene: { zones: [WEB], blocks: [...ngBase(), req(3, 0, '404', { z: 1.2 })], links: [lnk('br', 'ng', { flow: true }), lnk('ng', 'idx', { dashed: true }), lnk('ng', 'ast'), lnk('ng', 'e50', { dashed: true })], tags: [tag('ng', '找不到 employee 這個檔', { up: 1.6 })] },
+      hl: [10, 44],
+      stats: [['首頁 /', 200], ['重新整理 /employee', 404]],
+    },
+    {
+      title: 'client_max_body_size：上傳多大',
+      kind: 'concept',
+      text: ['Nginx **預設只收 1MB** 的請求內容。健檢、員工 Excel 匯入的檔案常常更大，超過就直接回 **413 Request Entity Too Large**，請求根本沒到後端，所以後端的 log 什麼都沒有。', '`client_max_body_size 1g` 把上限放寬到 1GB。注意：一路上 **每一層 Nginx／代理都有自己的上限**，最小的那層說了算；遇到 413，每一層都要檢查。'],
+      scene: { zones: [WEB], blocks: [...ngBase(), adminApi(), req(3, 0, 'xlsx', { z: 1.2 })], links: [lnk('br', 'ng', { flow: true }), lnk('ng', 'api', { dashed: true })], tags: [tag('ng', '超過上限 → 413', { up: 1.6 }), tag('api', '沒收到', { tone: 'plain' })] },
+      hl: [6, 45],
+      stats: [['預設上限', '1MB'], ['web-admin', '1g']],
+    },
+    {
+      title: 'error_page：出錯時給好看的頁',
+      kind: 'step',
+      text: ['`error_page 500 502 503 504 /50x.html`：遇到這幾種 **伺服器端錯誤**，不給 Nginx 預設的醜頁面，改給 `/50x.html`。', '下面的 `location = /50x.html` 說這個檔在哪。`=` 是 **完全等於** 才算，只比對這一個網址。'],
+      scene: { zones: [WEB], blocks: [...ngBase(), req(6, 2.2, '502', { z: 0.9 })], links: [lnk('br', 'ng'), lnk('ng', 'idx'), lnk('ng', 'ast'), lnk('ng', 'e50', { flow: true })], tags: [tag('e50', '5xx 都給這頁')] },
+      hl: [13, 14, 15, 16],
+      stats: [['處理', '500・502・503・504'], ['給', '50x.html']],
+    },
+    {
+      title: 'location /assets/ 與 alias',
+      kind: 'step',
+      text: ['`/assets/` 開頭的請求（js、css、圖片）走這段。`alias` 是 **把網址的 `/assets/` 換成這個資料夾**。', '它跟 `root` 很像：`root` 是把整個網址 **接在後面**，`alias` 是把 location 那段 **換掉**。這裡兩種寫法結果一樣，看到了知道意思就好。'],
+      scene: { zones: [WEB], blocks: [...ngBase(), req(6, 0, 'js', { z: 0.9 })], links: [lnk('br', 'ng'), lnk('ng', 'idx'), lnk('ng', 'ast', { flow: true }), lnk('ng', 'e50', { dashed: true })], tags: [tag('ast', '/assets/ → 這個資料夾')] },
+      hl: [18, 19, 20],
+      stats: [['root', '網址接在後面'], ['alias', '換掉 location 那段']],
+    },
+    {
+      title: '實作：轉發 /api-admin 到後端',
+      kind: 'step',
+      text: ['加一段 `location /api-admin/`，用 `proxy_pass` 把請求 **轉給 admin-api**，這就是 **反向代理**：瀏覽器只認識 Nginx，Nginx 再幫它去問後端。', '位址怎麼寫：admin-api 也在同一個 docker compose 裡就寫服務名稱（例如 `api:62003`）；直接在電腦上 `go run` 的話，埠號看 `config.toml` 的 `address`（範例檔是 `:8888`）。'],
+      scene: { zones: [WEB], blocks: [...ngBase(), adminApi(), req(6, 1.3, 'api', { z: 1.2 })], links: [lnk('br', 'ng', { flow: true }), lnk('ng', 'api', { flow: true }), lnk('ng', 'idx'), lnk('ng', 'ast')], tags: [tag('api', '/api-admin/ 轉來這', { tone: 'plain' })] },
+      hl: [23, 27, 28],
+      stats: [['/api-admin/…', '給 admin-api'], ['其他', '給靜態檔']],
+    },
+    {
+      title: 'proxy_pass 結尾的斜線',
+      kind: 'tip',
+      text: ['`proxy_pass http://…/` **結尾有 `/`**，Nginx 會把網址前面的 `/api-admin/` **換成 `/`** 再送過去。所以瀏覽器打 `/api-admin/v1/ping`，admin-api 收到的是 `/v1/ping`，剛好對上它的路由。', '結尾少了那個 `/`，後端會收到完整的 `/api-admin/v1/ping`，找不到路由回 404。正式環境的設定也是這樣寫。'],
+      scene: url([{ text: 'http://localhost' }, { text: '/api-admin', label: '被拿掉', note: 'proxy_pass 結尾有 /', ghost: true }, { text: '/v1/ping', label: 'admin-api 收到', note: '對上後端路由', focus: true }], 'split', '瀏覽器打的網址 → 後端收到的只有後半段'),
+      hl: [27],
+      stats: [['瀏覽器打', '/api-admin/v1/ping'], ['後端收到', '/v1/ping']],
+    },
+    {
+      title: '實作：proxy_set_header 帶上原本的資訊',
+      kind: 'step',
+      text: ['經過 Nginx 轉手後，在後端眼裡 **連進來的是 Nginx**，不是使用者。這三行把原本的資訊寫在標頭裡交給後端：', '`Host` 使用者打的網域；`X-Real-IP` 使用者真正的 IP；`X-Forwarded-For` 一路經過的 IP 清單。沒設的話，後端的稽核紀錄、限流看到的 IP 全都是 Nginx。'],
+      scene: { zones: [WEB], blocks: [...ngBase(), adminApi(), req(6, 1.3, 'IP', { z: 1.2 })], links: [lnk('br', 'ng', { flow: true }), lnk('ng', 'api', { flow: true }), lnk('ng', 'idx'), lnk('ng', 'ast')], tags: [tag('req', '附上真正的 IP'), tag('api', '知道是誰打來的', { tone: 'plain' })] },
+      hl: [24, 25, 26],
+      stats: [['Host', '使用者打的網域'], ['X-Real-IP', '使用者的 IP']],
+    },
+    {
+      title: '實作：自簽憑證開 HTTPS',
+      kind: 'step',
+      text: ['用 `openssl` 做一張 **自簽憑證**（自己簽給自己，練習用），加上 `listen 443 ssl` 和兩行憑證路徑，Nginx 就能接 HTTPS。因為不是正式 CA 簽的，curl 要加 `-k` 才肯連（不加會看到 `self-signed certificate`）。', '正式環境 **不在這裡做**：醫院的反向代理在 443 接 HTTPS、拿掉加密，再用 http 轉進來（第 01 課的 **憑證卸載**），所以 web-admin 的設定只有 80。'],
+      scene: { zones: [WEB], blocks: [browser({ label: 'curl', tone: 'dark', name: 'curl -k' }), ngx({ name: 'Nginx :443', tone: 'accent' }), fIndex(), fAssets(), f50x(), req(1.5, 0, 'TLS')], links: [lnk('br', 'ng', { flow: true }), lnk('ng', 'idx'), lnk('ng', 'ast')], tags: [tag('ng', '自簽憑證（練習用）', { up: 1.6 })] },
+      hl: [30, 31, 32, 35, 36, 37],
+      stats: [['本機練習', '自簽＋curl -k'], ['正式環境', '醫院代理做']],
+    },
+    {
+      title: '實作：改完先 nginx -t',
+      kind: 'step',
+      text: ['改完設定 **先跑 `nginx -t`**：只檢查、不套用。看到 `syntax is ok`、`test is successful` 才重啟（`docker compose restart web`）。', '寫錯（例如少了分號）它會告訴你 **哪個檔第幾行**，例如 `unexpected "}" in …default.conf:1`。不檢查就重啟，Nginx 起不來，整個網站都掛掉。'],
+      scene: { zones: [WEB], blocks: [browser({ label: '終端', tone: 'dark', name: '你的終端機' }), ngx(), fIndex(), fAssets(), f50x()], links: [lnk('br', 'ng', { dashed: true })], tags: [tag('ng', 'syntax is ok ✓', { tone: 'plain' })] },
+      hl: [39, 40, 41],
+      stats: [['nginx -t', '只檢查'], ['過了', '才重啟']],
+    },
+    {
+      title: '實作：看 log 找出 502',
+      kind: 'tip',
+      text: ['把 admin-api 關掉再打 `/api-admin/v1/ping`，會拿到 **502**（`error_page` 讓你看到的是 50x.html）。`docker compose logs web` 看 error log：`connect() failed (111: Connection refused) while connecting to upstream`，意思是 **Nginx 連後端被拒絕**——後端沒開、或埠號寫錯。', '如果是後端整台沒回應、等太久，則會是 **504**（`upstream timed out`）。總之看到 `upstream` 就是 **Nginx 到後端那段** 的問題，去查後端，不是改前端。'],
+      scene: { zones: [WEB], blocks: [...ngBase(), adminApi({ tone: 'ghost', name: 'admin-api（沒開）' }), req(6, 2.2, '502', { z: 0.9 })], links: [lnk('br', 'ng', { flow: true }), lnk('ng', 'api', { dashed: true }), lnk('ng', 'e50', { flow: true })], tags: [tag('api', 'Connection refused')] },
+      hl: [43, 46],
+      stats: [['502', '後端拒絕連線'], ['504', '等後端逾時']],
     },
   ],
 };
@@ -368,8 +717,8 @@ const soon = (id: string, no: number, side: Side, title: string): Lesson => ({ i
 export const COURSE: Chapter[] = [
   { id: 'entry', title: '網路與入口', lessons: [
     http,
-    soon('load-balance', 2, '後端', '負載平衡：概念、常見部署情境與搭配 Nginx'),
-    soon('nginx', 3, '前端', 'Nginx：反向代理、路由轉發、HTTPS 設定與 Load Balance 整合'),
+    loadBalance,
+    nginx,
   ] },
   { id: 'runtime', title: '容器與資料', lessons: [
     soon('docker', 4, '後端+前端', '應用程式容器：Docker 基礎、建置 image 與容器部署'),
