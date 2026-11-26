@@ -9,6 +9,7 @@ import { daysLeftLabel, type Sprint } from '@/api/sprints';
 import CityLegend from './CityLegend.vue';
 import type { PhoneTask } from './phone';
 import { peachBackKey, type BackHandler } from './peach/navigation';
+import type { AgeGate } from './bouncer';
 import { createPeachSession, defaults, peachApps, peachTime, readPreferences, type PeachApp, type PeachSession } from './peach/state';
 
 const props = defineProps<{
@@ -28,8 +29,10 @@ const props = defineProps<{
   connected: boolean;
   account: number | null;
   session: PeachSession;
+  // 夜店年齡確認（S195，遊玩模式才給）：設定 → 隱私權與安全性；沒給不顯示
+  ageGate?: AgeGate;
 }>();
-const emit = defineEmits<{ open: [key: string]; travel: [key: string]; select: [key: string]; close: [] }>();
+const emit = defineEmits<{ open: [key: string]; travel: [key: string]; select: [key: string]; close: []; ageGate: [value: AgeGate] }>();
 
 const slots = useSlots();
 const stateKey = computed(() => `iini.peach.1.city.${props.account ?? 'guest'}`);
@@ -238,6 +241,17 @@ const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 10
         <label>八卦通知 <input v-model="preferences.gossipAlerts" type="checkbox"></label>
         <button type="button" @click="resetPhone">重設桌面與偏好</button>
         <p>偏好儲存在此裝置的目前帳號。</p>
+        <template v-if="ageGate">
+          <h4 class="peach-section">隱私權與安全性</h4>
+          <label>年齡確認
+            <select :value="ageGate" data-testid="phone-age-gate" @change="emit('ageGate', ($event.target as HTMLSelectElement).value as AgeGate)">
+              <option value="adult">已滿 18 歲</option>
+              <option value="minor">未滿 18 歲</option>
+              <option value="unknown">尚未確認</option>
+            </select>
+          </label>
+          <p>修改後將於下次進入相關場所時生效。</p>
+        </template>
       </div>
     <div v-else-if="tab === 'tasks'" class="phone-body">
       <p v-if="!canEdit" class="muted">檢視者不會被指派工單，這裡沒有任務。可以用「工單」頁或篩選負責人看大家的進度。</p>
@@ -462,6 +476,7 @@ const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 10
 .peach-wallpaper { color: #fff6f5; background: #514360 var(--peach-wallpaper) center / cover no-repeat; }
 .peach-wallpaper.peach-mist { background: radial-gradient(ellipse at 68% 70%, #dba192, transparent 65%), linear-gradient(150deg, #443652, #926b85 63%, #563c5c); }
 .peach-status, .peach-nav, .peach-brand, .peach-system-head, .peach-system label { display:flex; align-items:center; justify-content:space-between; gap: 10px; }
+.peach-system .peach-section { margin: 14px 0 2px; font-size: 12px; color: var(--muted, #888); font-weight: 600; }
 .peach-status { min-height: 42px; padding: 4px 13px 0; position: relative; touch-action: none; }
 .peach-status button, .peach-nav button, .peach-brand button, .peach-system button, .peach-lock button {
   color: inherit; font: inherit; cursor: pointer; border: 0; background: transparent; min-height: 36px; padding: 5px 8px; border-radius: 11px;

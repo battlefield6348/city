@@ -277,3 +277,36 @@ func TestColor(t *testing.T) {
 		t.Fatalf("API token 改顏色應回 403，實際 %d: %s", w.Code, w.Body)
 	}
 }
+
+// 夜店年齡確認（S195）：預設 null；只收 adult／minor／null；/me 帶回來；只接受登入 session
+func TestAgeGate(t *testing.T) {
+	e := setup(t)
+	e.seedUser("alice", "correct-horse", user.RoleMember, true)
+	token := e.login("alice", "correct-horse")
+
+	if w := e.do("GET", "/api/me", token, nil); strings.Contains(w.Body.String(), `"age_gate"`) {
+		t.Fatalf("新帳號應是尚未確認（不帶欄位）: %s", w.Body)
+	}
+	for _, v := range []string{"adult", "minor"} {
+		if w := e.do("PUT", "/api/me/age-gate", token, map[string]any{"age_gate": v}); w.Code != http.StatusOK {
+			t.Fatalf("設 %s 應回 200，實際 %d: %s", v, w.Code, w.Body)
+		}
+		if w := e.do("GET", "/api/me", token, nil); !strings.Contains(w.Body.String(), `"age_gate":"`+v+`"`) {
+			t.Fatalf("/me 應帶回 %s: %s", v, w.Body)
+		}
+	}
+	for _, bad := range []any{"unknown", "", "ADULT", 18} {
+		if w := e.do("PUT", "/api/me/age-gate", token, map[string]any{"age_gate": bad}); w.Code != http.StatusBadRequest {
+			t.Fatalf("%v 應回 400，實際 %d: %s", bad, w.Code, w.Body)
+		}
+	}
+	if w := e.do("PUT", "/api/me/age-gate", token, map[string]any{}); w.Code != http.StatusBadRequest {
+		t.Fatalf("沒送欄位應回 400，實際 %d", w.Code)
+	}
+	if w := e.do("PUT", "/api/me/age-gate", token, map[string]any{"age_gate": nil}); w.Code != http.StatusOK {
+		t.Fatalf("送 null 應回 200，實際 %d: %s", w.Code, w.Body)
+	}
+	if w := e.do("GET", "/api/me", token, nil); strings.Contains(w.Body.String(), `"age_gate"`) {
+		t.Fatalf("送 null 應回到尚未確認: %s", w.Body)
+	}
+}

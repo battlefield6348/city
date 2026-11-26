@@ -33,6 +33,7 @@ var all = []*gormigrate.Migration{
 	createCityNotebook,
 	createCityRebuilds,
 	createBrawlRecords,
+	addUserAgeGate,
 }
 
 // Run 套用尚未執行的 migration。

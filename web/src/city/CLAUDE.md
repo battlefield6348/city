@@ -1,5 +1,7 @@
 # web/src/city/
 
+- S195 夜店門口保鏢與 18+ 年齡確認：`bouncer.ts`（純函式：站位、推人時間軸 `pushAt`、台詞、`pickBouncer`、線上 `ob`）、`bouncerModel.ts`（`BouncerView` 兩名保鏢）、`CityAgeGate.vue`（復古確認視窗）；場景 `officeGate`／`answerAgeGate`／`updateShove`／`updateBouncers`，`setAgeGate` 由 CityView 照 `/me` 給；角色多 `knock`／`getup` 動作（`reversedClip`）；保鏢站位進 `walkBoxes`。待遊玩驗收，雙人同步未驗。
+
 - S194：CityHelp.vue／help.ts承接海邊船隻說明，城市右上角入口；工作指南不再放城市探索。
 
 - S191 乘客／天氣續修：事故後4秒坐地緩神，可移動接手；雪水表面改不規則細節、遠處尺寸上限與路緣分布，橋下不直接累積。保留待原速驗收。

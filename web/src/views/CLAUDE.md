@@ -206,3 +206,5 @@ CityView 載入時 `loadRebuilds`（`GET /api/city/rebuilds`，`parseRebuilds`�
 - S183（2026-11-25）：CityView 在 `PLAY && auth.canEdit` 下提供 Messages、Match、Moment 三個手機 slot。Messages／Moment 接 `peachDay`、`peachMinute`；既有廚房、電視、夜店點歌及其他 slot 保留。Hop 尚未整合。
 
 - S193：`CityView` 收場景的 `lab` 事件（市郊實驗室門口按 E）開 `lab/LabCourse.vue` 疊層 `.city-lab`（`labOpen` 併進暫停的 watch、`onPhoneKey` 先收 Esc，← → 由 LabCourse 自己聽；`labAt` 記看到哪一課哪一步）；提示文字 `lab`
+
+- S195：CityView 掛 `CityAgeGate`（開著時暫停城市）、`answerAgeGate`／`pickAgeGate` 存 `auth.setAgeGate`，場景事件 `ageGate`／`bouncer`；手機 `CityPhone` 的 `age-gate` prop 只在遊玩模式給。

@@ -2,14 +2,17 @@ import * as THREE from 'three';
 import type { SiteKind } from './suburbs';
 
 // 'spring'（S122）：溫泉大姐泡在池裡只露頭肩；2026-11-12 起上身照臉的膚色（露肩），頭上包白毛巾（`towelWrap`）
-export type NpcOutfit = SiteKind | 'spring';
+// 'bouncer'／'bouncer-ear'（S195）：夜店門口保鏢的黑西裝、白襯衫、黑領帶、墨鏡；-ear 多一副耳麥
+export type NpcOutfit = SiteKind | 'spring' | 'bouncer' | 'bouncer-ear';
 const CLOTHES: Record<NpcOutfit, { shirt: string; pants: string }> = {
   mazu: { shirt: '#193b70', pants: '#171a20' },
   sansa: { shirt: '#777b7a', pants: '#777b7a' },
   church: { shirt: '#181a20', pants: '#181a20' },
   shrine: { shirt: '#f4f1e9', pants: '#bb2730' },
   pyramid: { shirt: '#e8dcc0', pants: '#e8dcc0' },
-  spring: { shirt: '#f1eadb', pants: '#f1eadb' }
+  spring: { shirt: '#f1eadb', pants: '#f1eadb' },
+  bouncer: { shirt: '#17181c', pants: '#121316' },
+  'bouncer-ear': { shirt: '#17181c', pants: '#121316' }
 };
 
 // 服裝（S50 合併後第二次重寫，使用者截圖：衣服一條條橫紋、臉也被染色）：改色票的話，色票上相鄰的顏色很接近、換色會漏到臉，
@@ -116,6 +119,38 @@ function towelWrap(root: THREE.Object3D, head: THREE.Object3D, headMesh: THREE.M
   }
 }
 
+// 保鏢的墨鏡與耳麥（S195）：跟毛巾一樣照頭的外框換到 head 節點座標按比例擺（頭模型各自有位移縮放）。
+// 同 S50 聖地 NPC 的唐裝盤扣、十字架，是掛在角色身上的小配件，不是另外拼一個人
+function bouncerGear(root: THREE.Object3D, head: THREE.Object3D, headMesh: THREE.Mesh, ear: boolean) {
+  root.updateMatrixWorld(true);
+  const world = new THREE.Box3().setFromObject(headMesh);
+  const b = new THREE.Box3().setFromPoints([world.min, world.max].map((v) => head.worldToLocal(v.clone())));
+  const size = b.getSize(new THREE.Vector3());
+  const c = b.getCenter(new THREE.Vector3());
+  const black = new THREE.MeshLambertMaterial({ color: '#08090b' });
+  const eyeY = b.min.y + size.y * 0.42;
+  const front = b.max.z + size.z * 0.01;
+  for (const s of [-1, 1]) {
+    const lens = new THREE.Mesh(new THREE.BoxGeometry(size.x * 0.27, size.y * 0.13, size.z * 0.04), black);
+    lens.position.set(c.x + s * size.x * 0.18, eyeY, front);
+    head.add(lens);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(size.x * 0.02, size.y * 0.03, size.z * 0.55), black);
+    arm.position.set(c.x + s * size.x * 0.505, eyeY + size.y * 0.03, front - size.z * 0.27);
+    head.add(arm);
+  }
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(size.x * 0.12, size.y * 0.025, size.z * 0.03), black);
+  bridge.position.set(c.x, eyeY + size.y * 0.03, front);
+  head.add(bridge);
+  if (!ear) return;
+  // 耳麥：右耳一顆、往下一條透明捲線（深灰細線代替）
+  const bud = new THREE.Mesh(new THREE.BoxGeometry(size.x * 0.06, size.y * 0.08, size.z * 0.08), new THREE.MeshLambertMaterial({ color: '#2b2d33' }));
+  bud.position.set(c.x - size.x * 0.52, eyeY - size.y * 0.08, c.z);
+  head.add(bud);
+  const wire = new THREE.Mesh(new THREE.BoxGeometry(size.x * 0.012, size.y * 0.32, size.z * 0.012), new THREE.MeshLambertMaterial({ color: '#c9ced6' }));
+  wire.position.set(c.x - size.x * 0.52, eyeY - size.y * 0.3, c.z - size.z * 0.05);
+  head.add(wire);
+}
+
 /** 複製後的 Kenney 骨架專用；材質與貼圖單獨複製，不改居民模板。 */
 export function dressNpc(root: THREE.Object3D, kind: NpcOutfit) {
   let body: THREE.Mesh | null = null;
@@ -178,6 +213,10 @@ export function dressNpc(root: THREE.Object3D, kind: NpcOutfit) {
     for (let i = 0; i < 3; i++) box(hand, '#ebc65a', [0.055, 0.025, 0.025], [(i - 1) * 0.035, -0.25, 0.07]);
   } else if (kind === 'spring') {
     if (h) towelWrap(root, head, h);
+  } else if (kind === 'bouncer' || kind === 'bouncer-ear') {
+    box(torso, '#f3f2ee', [0.085, 0.15, 0.012], [0, 0.085, 0.171]); // 西裝外套中間露出的白襯衫
+    box(torso, '#0b0c0f', [0.026, 0.13, 0.014], [0, 0.075, 0.18]); // 黑領帶
+    if (h) bouncerGear(root, head, h, kind === 'bouncer-ear');
   } else if (kind === 'pyramid') {
     // male-f 的頭頂在 head 節點局部 y 約 0.33；原本 y 0.15 的頭巾埋在頭髮裡。
     box(head, '#235287', [0.47, 0.09, 0.37], [0, 0.34, 0]);

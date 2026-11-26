@@ -53,6 +53,9 @@ func list(db *gorm.DB) gin.HandlerFunc {
 			abort(c, http.StatusInternalServerError, "讀取帳號失敗")
 			return
 		}
+		for i := range users {
+			users[i].AgeGate = nil // 年齡確認（S195）是本人的彩蛋設定，不給別人看
+		}
 		c.JSON(http.StatusOK, users)
 	}
 }

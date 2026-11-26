@@ -11,6 +11,8 @@ export interface User {
   avatar: string | null;
   // 自己的顏色（#rrggbb，S35）：城市裡指派給他的工單屋頂用這個顏色；null＝沒選過，畫面依 id 從色盤輪流（@/city/userColors 的 colorOf）
   color: string | null;
+  // 城市夜店門口的年齡確認（S195 彩蛋，不是真的年齡驗證）：adult／minor；沒帶＝尚未確認。只有 /me 會帶
+  age_gate?: 'adult' | 'minor';
   created_at: string;
   updated_at: string;
 }

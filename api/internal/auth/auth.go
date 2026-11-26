@@ -204,7 +204,7 @@ func RevokeSessions(tx *gorm.DB, userID int64) error {
 	return tx.Where("user_id = ?", userID).Delete(&APIToken{}).Error
 }
 
-// Register 掛上 /auth/login（不需登入）與 /auth/logout、/me、/me/password、/me/avatar、/me/color、/tokens（需登入）。
+// Register 掛上 /auth/login（不需登入）與 /auth/logout、/me、/me/password、/me/avatar、/me/color、/me/age-gate、/tokens（需登入）。
 // 除了 /me，都只接受登入 session，不接受 API token。
 func Register(api *gin.RouterGroup, db *gorm.DB) {
 	api.POST("/auth/login", login(db))
@@ -215,6 +215,7 @@ func Register(api *gin.RouterGroup, db *gorm.DB) {
 	authed.PUT("/me/password", sessionOnly, changePassword(db))
 	authed.PUT("/me/avatar", sessionOnly, changeAvatar(db))
 	authed.PUT("/me/color", sessionOnly, changeColor(db))
+	authed.PUT("/me/age-gate", sessionOnly, changeAgeGate(db))
 
 	// 檢視者也能建 token（只能唯讀），所以不掛 RequireWriter
 	tokens := authed.Group("/tokens", sessionOnly)
@@ -367,5 +368,30 @@ func changePassword(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 		c.Status(http.StatusNoContent)
+	}
+}
+
+// changeAgeGate 城市夜店門口的年齡確認（S195 彩蛋）：age_gate 是 adult／minor，送 null 回到尚未確認。
+// 只是遊戲彩蛋，不收生日或證件；是個人設定，檢視者也能改（檢視者進不了城市，只是不擋）。
+func changeAgeGate(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		// 欄位要明確送：沒送（或欄位名打錯）回 400，不當成清除
+		var req struct {
+			AgeGate json.RawMessage `json:"age_gate"`
+		}
+		var v *string
+		if err := c.ShouldBindJSON(&req); err != nil || len(req.AgeGate) == 0 || json.Unmarshal(req.AgeGate, &v) != nil ||
+			(v != nil && *v != user.AgeAdult && *v != user.AgeMinor) {
+			abort(c, http.StatusBadRequest, "年齡確認只能是 adult、minor 或 null")
+			return
+		}
+		id := user.Current(c).ID
+		var u user.User
+		if err := db.Model(&user.User{}).Where("id = ?", id).Update("age_gate", v).Error; err != nil ||
+			db.First(&u, id).Error != nil {
+			abort(c, http.StatusInternalServerError, "儲存失敗")
+			return
+		}
+		c.JSON(http.StatusOK, u)
 	}
 }

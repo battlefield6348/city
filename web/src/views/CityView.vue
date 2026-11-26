@@ -31,6 +31,8 @@ import type { KnockCause } from '@/city/ps5Rush';
 import { makeBase } from '@/city/mapDraw';
 import { createPeachSession } from '@/city/peach/state';
 import CityPhone from '@/city/CityPhone.vue';
+import CityAgeGate from '@/city/CityAgeGate.vue';
+import { ageGateWire, parseAgeGate, type AgeGate } from '@/city/bouncer';
 import CityHelp from '@/city/CityHelp.vue';
 import CityChurch from '@/city/CityChurch.vue';
 import CityPyramid from '@/city/CityPyramid.vue';
@@ -571,6 +573,13 @@ onMounted(async () => {
       }
     },
     clubScreen: (on) => (clubScreenOn.value = on),
+    // 夜店門口（S195）：第一次要進門跳 18+ 確認；保鏢都在推別人時先擋著
+    ageGate: () => (ageGateOpen.value = true),
+    bouncer: (what) => {
+      if (what === 'busy') message.info('🕶️ 保鏢正在處理別人，等一下再進去', { duration: 2500 });
+      // 被推倒爬起來：告訴玩家手機哪裡可以改（不然只會一直被推）
+      if (what === 'up') message.info('📱 手機（T）→ 設定 → 隱私權與安全性，可以改年齡確認', { duration: 5000 });
+    },
     // 吧檯點酒（S185）：喝越多提示越醉；斷片時畫面漸黑，醒來躺在住家床上
     drink: (n, name) =>
       message.info(`${name} · 第 ${n} 杯${n >= BLACKOUT_AT ? '……' : n >= STAGGER_FROM ? '，腳步開始不穩了' : n >= SWAY_FROM ? '，有點茫了' : ''}`, { duration: 2500 }),
@@ -999,6 +1008,32 @@ onBeforeUnmount(() => {
 });
 const blackout = ref(false); // 喝到斷片（S185）：整個畫面漸黑
 const inOffice = ref(false); // 在 OFFICE 裡（S162）：武器收起來
+// 夜店年齡確認（S195 彩蛋）：設定存在帳號上（/me 的 age_gate），換裝置、重新登入都在；這裡只是畫面
+const ageGateOpen = ref(false);
+const ageGate = computed<AgeGate>(() => parseAgeGate(auth.user?.age_gate));
+watch([ageGate, scene], ([g, sc]) => sc?.setAgeGate(g), { immediate: true });
+async function saveAgeGate(g: AgeGate): Promise<boolean> {
+  try {
+    await auth.setAgeGate(ageGateWire(g));
+    return true;
+  } catch {
+    return false;
+  }
+}
+// 門口視窗的回答：先讓場景接著做（進門或被推），再存；存失敗場景退回原設定，下次進門會再問
+async function answerAgeGate(g: 'adult' | 'minor' | null) {
+  ageGateOpen.value = false;
+  scene.value?.answerAgeGate(g);
+  if (!g) return;
+  if (!(await saveAgeGate(g))) {
+    scene.value?.setAgeGate(ageGate.value);
+    message.warning('年齡確認沒存成功，下次進門會再問一次', { duration: 3000 });
+  }
+}
+// 手機設定改年齡確認：只影響下一次進門，不推人、不把人移出夜店
+async function pickAgeGate(g: AgeGate) {
+  if (!(await saveAgeGate(g))) message.error('年齡確認沒存成功，請稍後再試');
+}
 const paperIn = ref(0); // 自己燒的金紙進爐幾次（S38）
 const jiaoLanded = ref(0);
 // 賽道計時（S88-3）：開車衝過終點線開始，右上角顯示圈數、這圈時間、檢查點、上一圈與最佳
@@ -1155,7 +1190,7 @@ function sendChat(text: string) {
   scene.value?.say(null, text);
 }
 // 聖地面板不暫停（使用者要參拜時也能走動）：WASD 照走，走離聖地面板自動收起（場景的 templeAway）
-watch([cityHelpOpen, openKey, phoneOpen, mapOpen, chatOpen, gossipOpen, springBoardOpen, springScanning, springCloseup, civicOpen, guildOpen, ps6Open, workOpen, notebookOpen, labOpen], ([help, key, phone, map, chat, gossip, board, scanning, closeup, civic, guild, ps6, work, notebook, lab]) => scene.value?.setPaused(help || !!key || phone || map || chat || gossip || board || scanning || closeup || civic || guild || ps6 || work || notebook || lab));
+watch([cityHelpOpen, openKey, phoneOpen, mapOpen, chatOpen, gossipOpen, springBoardOpen, springScanning, springCloseup, civicOpen, guildOpen, ps6Open, workOpen, notebookOpen, labOpen, ageGateOpen], ([help, key, phone, map, chat, gossip, board, scanning, closeup, civic, guild, ps6, work, notebook, lab, age]) => scene.value?.setPaused(help || !!key || phone || map || chat || gossip || board || scanning || closeup || civic || guild || ps6 || work || notebook || lab || age));
 // 打開那一刻人站的位置（手機開著人不會動）
 const phoneFrom = ref<Point | null>(null);
 const phoneTasks = computed(() => myTasks(issues.value, auth.user?.id ?? null, phoneFrom.value, layout.value.buildings));
@@ -1779,6 +1814,7 @@ onBeforeUnmount(offChange);
         <CitySpringCloseup v-if="springCloseup" @close="springCloseup = false" />
         <CitySpringScan v-if="springScanning" :pixel="view2d" @arrive="springScanArrive" @done="springScanning = false" />
         <CityCivic v-if="civicOpen" @close="civicOpen = false" @open="openCivicFeature" />
+        <CityAgeGate v-if="ageGateOpen" @answer="answerAgeGate" />
         <div v-if="labOpen" class="city-lab" role="dialog" aria-label="實驗室課程" data-testid="city-lab">
           <button type="button" class="city-lab-close" aria-label="離開實驗室" @click="labOpen = false">✕ 離開實驗室（Esc）</button>
           <LabCourse :lesson-id="labAt.lesson" :step="labAt.step" @go="(lesson, step) => (labAt = { lesson, step })" />
@@ -1875,6 +1911,8 @@ onBeforeUnmount(offChange);
           :my-points="myPoints"
           :can-edit="auth.canEdit"
           :selected="selectedTask"
+          :age-gate="PLAY ? ageGate : undefined"
+          @age-gate="pickAgeGate"
           @open="overlayOpenIssue"
           @travel="overlayTravel"
           @select="selectTask"

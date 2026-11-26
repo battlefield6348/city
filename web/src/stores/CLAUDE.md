@@ -19,3 +19,5 @@ pinia store（setup 寫法）。
 
 - `labelColors.ts`：`useLabelColorsStore`（S59），`colors`（名稱→色票 id，只有設過的）、`ensure()`（同個頁面生命週期只載一次，失敗會重設才能重試）、`refresh()`、`set(name, color|null)`（伺服器回成功才更新畫面，null＝回到預設灰色）、`colorOf(label)`（照 `resolveLabelColor`：待確認回 null 用 warning 加粗，設過的用設的，否則預設灰色）；`rename(from, to)`（S60，POST `/labels/rename`，成功後 `refresh()` 重抓顏色——顏色怎麼搬是後端的規則，前端不複製一份（快取過期會算錯，而且自己的 realtime 通知被 origin 擋掉、沒東西修正）；回改到幾張單，失敗丟後端訊息）；`onDataChange(refresh, ['labels'])` 別人改了顏色或改名就重抓
 - `sprints.ts`：`useSprintsStore`（S77），`list`（`/api/sprints`，後端順序是進行中、未開始、已結束）、`loaded`（成功載入過才是 true）、`ensure()`、`refresh()`；給詳情的 Sprint 欄位與新增單的 Sprint 下拉用，同個頁面生命週期只載一次，用請求序號只採用最後一次的結果（重抓時舊的回應晚到不能蓋掉新的）；別人改了（realtime `sprints`）或自己建立、開始、結束、改名、改日期（`BacklogView`、`StartSprintModal`、`CompleteSprintModal` 成功後直接呼叫 `sprintStore.refresh()`，因為自己造成的通知會被 origin 擋掉；**不用 `notifyLocalChange`**，那會讓 Backlog、看板自己的 `onDataChange` 又重抓一次整頁）就重抓。Backlog、看板、城市頁各自跟著單一起載入 Sprint，沒有用這個 store
+
+- S195：`setAgeGate(adult | minor | null)` 打 `PUT /me/age-gate` 並更新 `user`。

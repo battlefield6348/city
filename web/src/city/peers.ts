@@ -1,3 +1,4 @@
+import { parseShove, type ShoveWire } from './bouncer';
 import { parseSwimDisplay, type SwimDisplay } from './swimming';
 import type { RestPose } from './leisure';
 // 城市多人在線（S32）：自己的狀態怎麼送、別人的狀態怎麼收（純函式，不碰 Three.js）。
@@ -11,7 +12,8 @@ import { MAX_STARS } from './wanted';
 import { KAIJU_HP, KAIJU_SECONDS } from './kaiju';
 import { BOAT_FLEET } from './boat';
 
-export const AVATAR_POSES = ['idle', 'walk', 'sprint', 'jump', 'die', 'punch', 'shoot', 'fall', 'chute', 'ride', 'pillion'] as const; // ride／pillion（S43）騎摩托車、坐後座，照模式畫、不在線上送
+// ride／pillion（S43）騎摩托車、坐後座，照模式畫、不在線上送；knock／getup（S195）被夜店保鏢推倒跌坐、自己爬起來（不是倒地死掉，別人不當成死人）
+export const AVATAR_POSES = ['idle', 'walk', 'sprint', 'jump', 'die', 'punch', 'shoot', 'fall', 'chute', 'ride', 'pillion', 'knock', 'getup'] as const;
 export type AvatarPose = (typeof AVATAR_POSES)[number];
 
 // off：離開城市頁（別人馬上移掉，不用等逾時）；orbit 只進在線名單，不畫在城裡
@@ -48,6 +50,7 @@ export interface PeerState {
   kaiju: number; // 變身怪獸剩幾秒（S126，kj；0 是沒在變身）
   breath: { x: number; y: number; z: number } | null; // 變身怪獸噴光束時打到哪（kb）
   kaijuHp: number; // 變身怪獸剩多少血（kh）
+  shove: { side: number; age: number } | null; // 正在被夜店保鏢推（S195，ob；哪個保鏢、推了幾秒），別人照它播保鏢動作
   titan: boolean; // 變身的是巨人不是怪獸（S188，kt: 1；kb 是蒸氣爆發的中心）
   npc: NpcKaiju | null; // 他召喚的電腦怪獸（S129，nk；不論他自己在做什麼）
 }
@@ -93,6 +96,7 @@ export interface PeerWire {
   q?: number; // 座位
   rt?: RiteWire; // 參拜動作（S38）：[動作, 開始的電腦時間（毫秒）, 種子, 拜幾拜]，只在走路時送
   ws?: number; // 通緝幾顆星：開車、開飛的、當乘客時才送（同車的人當共犯跟著通緝）
+  ob?: ShoveWire; // 被夜店保鏢推（S195）：[哪個保鏢, 推了幾毫秒]，只在走路時送
 }
 
 export const SEND_EVERY = 0.1; // 走路、開車時多久送一次（秒）
@@ -143,7 +147,7 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
   if (typeof data !== 'object' || data === null) return null;
   const d = data as Record<string, unknown>;
   const avatar = AVATARS.includes(d.a as Avatar) ? (d.a as Avatar) : null;
-  const base: PeerState = { mode: 'off', x: 0, z: 0, heading: 0, jump: 0, pose: 'idle', variant: 0, avatar: null, hidden: d.bg === 1, speed: 0, gun: null, ride: null, seat: 0, level: null, lights: false, pitch: 0, roll: 0, rite: null, stars: 0, kaiju: 0, breath: null, kaijuHp: 0, titan: false, npc: null };
+  const base: PeerState = { mode: 'off', x: 0, z: 0, heading: 0, jump: 0, pose: 'idle', variant: 0, avatar: null, hidden: d.bg === 1, speed: 0, gun: null, ride: null, seat: 0, level: null, lights: false, pitch: 0, roll: 0, rite: null, stars: 0, kaiju: 0, breath: null, kaijuHp: 0, titan: false, npc: null, shove: null };
   if (d.m === 'off') return base;
   if (d.m === 'orbit') return { ...base, mode: 'orbit', avatar, npc: parseNpcKaiju(d.nk) };
   if (d.m !== 'walk' && d.m !== 'drive' && d.m !== 'heli' && d.m !== 'ride' && d.m !== 'carride' && d.m !== 'plane' && d.m !== 'planeride' && d.m !== 'boat') return null;
@@ -180,6 +184,7 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     pitch: d.m === 'plane' && finite(d.pi) ? Math.min(Math.max(d.pi, -MAX_TILT), MAX_TILT) : 0,
     roll: d.m === 'plane' && finite(d.ro) ? Math.min(Math.max(d.ro, -MAX_TILT), MAX_TILT) : 0,
     rite: d.m === 'walk' ? parseRite(d.rt) : null,
+    shove: d.m === 'walk' ? parseShove(d.ob) : null,
     stars: int(d.ws, 0, MAX_STARS) ? d.ws : 0
   };
 }

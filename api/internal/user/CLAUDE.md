@@ -25,3 +25,5 @@
 由 `internal/server` 掛在 `/api/users`，前面先掛 `auth.Middleware` 與 `auth.RequireAdmin`。
 
 - S130：`GET /people` 多帶 `avatar`（城市角色，null＝沒選過），冒險者公會畫不在線的人的 NPC、名人堂頭像用。
+
+- S195：`User.AgeGate`（`age_gate,omitempty`，`AgeAdult`／`AgeMinor`，nil＝尚未確認），夜店年齡確認彩蛋；`GET ""` 成員清單清掉這欄。

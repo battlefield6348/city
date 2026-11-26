@@ -24,6 +24,8 @@ import { DECK_Y, deckBoxes, deckOn, nearBench, onBikeway, STATION_BIKES } from '
 import { kick, pedal } from './pedal';
 import { ExclaimMarks, exclaimGeometry } from './exclaim';
 import { StrollerView } from './strollerView';
+import { bouncerLine, bouncerPosts, packShove, pickBouncer, PUSH_BACK, PUSH_REARM, PUSH_SECONDS, pushAt, type AgeGate } from './bouncer';
+import { BouncerView } from './bouncerModel';
 import { atBar, BAR, atClubSwitch, atOfficeDoor, atOfficeExit, CLUB_SCREEN, fromOffice, inOffice, nearOfficeSeat, OFFICE, OFFICE_H, officeDoorOutside, officeSite, officeWalk, type OfficeSite } from './office';
 import { buildOfficeRoom, fitOfficeKit, makeClubBuilding, makeOfficeSign, OFFICE_FILES, OFFICE_URL, updateOfficeRoom, type OfficeKit } from './officeModel';
 import { isStreak, LOOK_SECONDS, REACT_RANGE, STUN_SECONDS } from './strollers';
@@ -1035,6 +1037,21 @@ interface Rig {
   pose: AvatarPose;
 }
 
+// 倒著播的動作（S195 爬起來＝倒地倒著播）：每條軌道的時間反過來、關鍵影格照新時間重排
+function reversedClip(clip: THREE.AnimationClip): THREE.AnimationClip {
+  const tracks = clip.tracks.map((t) => {
+    const r = t.clone();
+    const n = t.times.length;
+    const size = t.values.length / n;
+    for (let i = 0; i < n; i++) {
+      r.times[i] = clip.duration - t.times[n - 1 - i]!;
+      for (let k = 0; k < size; k++) r.values[i * size + k] = t.values[(n - 1 - i) * size + k]!;
+    }
+    return r;
+  });
+  return new THREE.AnimationClip(`${clip.name}-reversed`, clip.duration, tracks);
+}
+
 // 載入一個角色：縮到 AVATAR_HEIGHT、投影子、先站著
 async function loadRig(name: Avatar): Promise<Rig> {
   const gltf = await new GLTFLoader().loadAsync(avatarModelUrl(name));
@@ -1047,10 +1064,13 @@ async function loadRig(name: Avatar): Promise<Rig> {
   const actions = {
     idle: action('idle'), walk: action('walk'), sprint: action('sprint'), jump: action('jump'), die: action('die'),
     punch: action('attack-melee-right'), shoot: action('holding-right-shoot'), fall: action('fall'), chute: action('holding-both'),
-    ride: action('drive'), pillion: action('sit') // 摩托車（S43）：模型內建開車、坐著的動作
+    ride: action('drive'), pillion: action('sit'), // 摩托車（S43）：模型內建開車、坐著的動作
+    // 被夜店保鏢推倒（S195）：跌坐用倒地那段另一份（同一個 clip 的 action 會共用、跟死掉搶），爬起來是倒地倒著播
+    knock: mixer.clipAction(THREE.AnimationClip.findByName(gltf.animations, 'die')!.clone()),
+    getup: mixer.clipAction(reversedClip(THREE.AnimationClip.findByName(gltf.animations, 'die')!))
   };
   // 跳躍動畫（0.5 秒）跟滯空時間差不多、倒地（S33）：都播一次停在最後一格
-  for (const once of [actions.jump, actions.die, actions.punch, actions.shoot]) {
+  for (const once of [actions.jump, actions.die, actions.punch, actions.shoot, actions.knock, actions.getup]) {
     once.setLoop(THREE.LoopOnce, 1);
     once.clampWhenFinished = true;
   }
@@ -1493,6 +1513,8 @@ export interface CitySceneEvents {
   firework: (kind: 'launch' | 'boom', dist: number) => void;
   bell: (dist: number) => void; // 腳踏車按鈴（S158）：自己按的 dist 是 0，別人按的是離自己多遠 // 海上煙火升空／炸開（S137），dist 是離自己多遠（CityView 照它延遲、調音量）
   office?: (inside: boolean) => void; // 進出 OFFICE（S162）：HUD 收起武器
+  ageGate?: () => void; // 第一次要進夜店（S195）：CityView 跳 18+ 年齡確認視窗，回答交給 answerAgeGate
+  bouncer?: (what: 'busy' | 'shoved' | 'up') => void; // 保鏢（S195）：都在忙先擋著／被推倒了／爬起來了
   clubScreen?: (on: boolean) => void; // 夜店銀幕開關變了（S185）：手機的點歌分頁跟著顯示
   sanctuary: (kind: SiteKind | null) => void; // 走進、開進哪座聖地的平台（S38-6，環境音、收起武器的提示用），離開給 null
   // 死了（開始死亡畫面，S33）給怎麼死的（S36 跳傘摔死另外一種說法）、復活給 null
@@ -2662,6 +2684,12 @@ export class CityScene {
   private bartender: { root: THREE.Object3D; mixer: THREE.AnimationMixer; idle: THREE.AnimationAction; pour: THREE.AnimationAction } | null = null;
   private clubObj: THREE.Group | null = null; // 市政大樓後方的夜店外觀（S185）
   private officeAt: OfficeSite | null = null;
+  // 夜店門口的保鏢與年齡確認（S195）：保鏢模型、自己的年齡設定（CityView 照帳號給）、正在被推的那段（start 是秒、from 是被推前站的位置）
+  private bouncers: BouncerView[] = [];
+  private ageGate: AgeGate = 'unknown';
+  private shove: { start: number; side: number; from: Point; dir: Point } | null = null;
+  private shoveRearm = 0; // 爬起來後這時間（秒）以前、或還沒離開門口，不會再被擋（不會無限推倒）
+  private shoveArmed = true;
   private officeSign: THREE.Group | null = null;
   private officeRoom: THREE.Group | null = null;
   private officeKit: OfficeKit | null = null;
@@ -3132,7 +3160,7 @@ export class CityScene {
     const rt = this.rite && !t ? packRite(this.rite) : undefined;
     const kz = this.kaiju;
     if (kz) return { m: 'walk', x: r2(this.eye.x), z: r2(this.eye.z), h: r2(kz.heading), j: 0, p: 'idle', a, l, kj: Math.ceil(kaijuLeft(kz.until, Date.now())), kh: Math.round(kz.hp), kb: kz.to ? [r2(kz.to.x), r2(kz.to.y), r2(kz.to.z)] : undefined, kt: kz.titan ? 1 : undefined };
-    return { m: 'walk', sw: this.swimmingAt(this.eye, this.feet()) ? [this.swimState.ring, this.swimState.breakAge, this.swimState.drowning] : undefined, ws, x: r2(this.eye.x), z: r2(this.eye.z), h: r2(h), j: r2(j), p: this.myPose, a, g, l, rt, rest: this.soaking() ? 'soak' as const : undefined };
+    return { m: 'walk', sw: this.swimmingAt(this.eye, this.feet()) ? [this.swimState.ring, this.swimState.breakAge, this.swimState.drowning] : undefined, ws, x: r2(this.eye.x), z: r2(this.eye.z), h: r2(h), j: r2(j), p: this.myPose, a, g, l, rt, rest: this.soaking() ? 'soak' as const : undefined, ob: this.shove ? packShove(this.shove.side, (performance.now() / 1000 - this.shove.start) * 1000) : undefined };
   }
 
   /** 別人的狀態（S32）：走路畫角色、開車畫車，頭上有名牌；不是走路、開車就移掉。 */
@@ -4313,6 +4341,7 @@ export class CityScene {
   /** 移到那棟的門口外面、面向建築；開車中先下車。不在行走中或找不到那棟時回 false。 */
   travelTo(key: string): boolean {
     if(this.hopRiding)return false;
+    this.shove = null; // 被保鏢推到一半（S195）
     this.leaveOffice(true); // OFFICE（S162）
     const layout = this.layout;
     const b = layout?.buildings.find((x) => x.key === key);
@@ -4793,6 +4822,7 @@ export class CityScene {
     this.dropOdm();
     this.dropOdmView();
     this.endNpc(); // 召喚的人回俯瞰，電腦怪獸收掉（shortcut）
+    this.shove = null; // 被保鏢推到一半回俯瞰（S195）
     if (this.mode !== 'walk' || !this.orbitPose) return;
     const pose = this.orbitPose;
     if (this.driving) this.getOut();
@@ -4894,7 +4924,7 @@ export class CityScene {
     if (heli) parked.push(heli);
     const r = { x: PLAYER_RADIUS, z: PLAYER_RADIUS };
     const poolDoor = this.home && !this.homePoolDoorOpen ? grow([this.home.poolDoor], r) : [];
-    this.walkBoxes = [...this.buildingBoxes, ...this.propBoxes, ...poolDoor, ...parked, ...grow(this.underWalls.surface, r), ...this.baseParkedBoxes(PLAYER_RADIUS)];
+    this.walkBoxes = [...this.buildingBoxes, ...this.propBoxes, ...poolDoor, ...parked, ...grow(this.underWalls.surface, r), ...this.baseParkedBoxes(PLAYER_RADIUS), ...this.bouncerBoxes(PLAYER_RADIUS)];
     this.walkBoxesUnder = [...this.buildingBoxes, ...this.propBoxes, ...poolDoor, ...parked, ...grow(this.underWalls.under, r)];
     // 第三人稱鏡頭只被建築和停著的車拉近：路燈桿、樹幹這種細的東西也拉的話，走過去鏡頭會一直撞到背上（審查抓到）
     this.camBoxes = [...this.buildingBoxes, ...parked, ...(this.suburbs ? siteBoxes(this.suburbs, PLAYER_RADIUS, 'camera') : []), ...homeBoxes(this.home, PLAYER_RADIUS, 'camera', true), ...poolDoor, ...this.railways.flatMap(r => r.towers), ...(this.leisure?.cafe.walls ?? [])];
@@ -6379,6 +6409,7 @@ export class CityScene {
 
   private die(cause: DeathCause, kill: Kill) {
     if (this.kaiju) return; // 變身怪獸無敵（S126）
+    this.shove = null; // 被保鏢推到一半死掉（S195）：照死掉那套
     this.endRebuild(true);
     if (this.avatar) { clearSwimPose(this.avatar.root); setSwimRing(this.avatar.root, false); }
     this.aaGun = false;
@@ -8066,7 +8097,10 @@ export class CityScene {
   private placeOffice(layout: CityLayout) {
     if (this.officeSign) dropOfficeObject(this.scene, this.officeSign);
     this.officeSign = null;
+    const prevSite = this.officeAt;
     this.officeAt = officeSite(layout);
+    const same = prevSite && this.officeAt && prevSite.at.x === this.officeAt.at.x && prevSite.at.z === this.officeAt.at.z;
+    if (!same) this.dropBouncers();
     if (!this.officeAt) return;
     this.officeSign = makeOfficeSign(this.officeAt, this.groundAt(officeDoorOutside(this.officeAt), 0));
     this.scene.add(this.officeSign);
@@ -8164,8 +8198,130 @@ export class CityScene {
       return true;
     }
     if (!atOfficeDoor(this.officeAt, this.eye)) return false;
-    this.enterOffice();
+    return this.officeGate();
+  }
+
+  // ===== 夜店門口的保鏢與年齡確認（S195） =====
+
+  /** CityView 照帳號給（/me 的 age_gate、手機設定改了也給）；只影響下一次要進門。 */
+  setAgeGate(g: AgeGate) {
+    this.ageGate = g;
+  }
+
+  /** 門口按 E：已滿 18 直接進；未滿 18 被推出去；還沒確認問一次（CityView 跳視窗）。剛被推過、還沒離開門口就先擋著。 */
+  private officeGate(): boolean {
+    if (this.shove) return true;
+    if (!this.shoveArmed || performance.now() / 1000 < this.shoveRearm) return true;
+    if (this.ageGate === 'adult') this.enterOffice();
+    else if (this.ageGate === 'minor') this.startShove();
+    else {
+      this.keys.clear();
+      this.stopAiming();
+      this.events.ageGate?.();
+    }
     return true;
+  }
+
+  /** 年齡確認的回答（CityView）：adult 直接接著進門（不用再按 E），minor 被保鏢推倒，null（關掉視窗）什麼都不做。人已經離開門口就不做。 */
+  answerAgeGate(g: 'adult' | 'minor' | null) {
+    if (!g) return;
+    this.ageGate = g;
+    if (this.mode !== 'walk' || this.inOfficeRoom || this.shove || this.dead !== null || this.driving || this.inVehicle || !atOfficeDoor(this.officeAt, this.eye)) return;
+    if (g === 'adult') this.enterOffice();
+    else this.startShove();
+  }
+
+  private bouncersBusy(): Set<number> {
+    const busy = new Set<number>();
+    for (const peer of this.peers.values()) if (peer.state.shove) busy.add(peer.state.shove.side);
+    return busy;
+  }
+
+  private startShove() {
+    const site = this.officeAt;
+    if (!site) return;
+    const side = pickBouncer(bouncerPosts(site), this.eye, this.bouncersBusy());
+    if (side === null) {
+      this.events.bouncer?.('busy'); // 兩個保鏢都在推別人：先擋著，等一下再按
+      return;
+    }
+    this.stopAiming();
+    this.keys.clear();
+    this.jumpY = this.jumpV = 0;
+    const now = performance.now() / 1000;
+    this.shove = { start: now, side, from: { x: this.eye.x, z: this.eye.z }, dir: { x: site.out.x, z: site.out.z } };
+    this.bouncers[side]?.say(bouncerLine(Math.random() * 1000), now);
+    this.events.bouncer?.('shoved');
+  }
+
+  /** 被推的那段取代 walk()：照時間軸往後退（照牆與東西擋）、踉蹌、跌坐、爬起來；鏡頭從門外斜前方拍保鏢與自己。 */
+  private updateShove(dt: number) {
+    const sh = this.shove!;
+    const now = performance.now() / 1000;
+    const age = now - sh.start;
+    const st = pushAt(age);
+    const want = { x: sh.from.x + sh.dir.x * PUSH_BACK * st.back, z: sh.from.z + sh.dir.z * PUSH_BACK * st.back };
+    const p = this.keep(moveWithin({ x: this.eye.x, z: this.eye.z }, want.x - this.eye.x, want.z - this.eye.z, this.walkBoxes, this.walkArea!), PLAYER_RADIUS, true, this.feet(), this.eye);
+    const ground = this.groundAt(p, 0);
+    this.eye.set(p.x, ground + EYE_HEIGHT, p.z);
+    this.myPose = st.pose;
+    // 臉朝門（被推的人背對外面往後倒）
+    if (this.avatar) this.avatar.root.rotation.y = Math.atan2(-sh.dir.x, -sh.dir.z);
+    const post = this.officeAt ? bouncerPosts(this.officeAt)[sh.side] : null;
+    const side = post ? { x: post.x - sh.from.x, z: post.z - sh.from.z } : { x: 0, z: 0 };
+    const mid = { x: (p.x + (post?.x ?? p.x)) / 2, z: (p.z + (post?.z ?? p.z)) / 2 };
+    // 門外 2.6、往保鏢那側偏 1：看得到保鏢的手與往後倒的人；不低於地面
+    const cam = { x: mid.x + sh.dir.x * 2.6 + side.x * 1.2, z: mid.z + sh.dir.z * 2.6 + side.z * 1.2 };
+    this.camera.position.set(cam.x, ground + 1.15, cam.z);
+    this.camera.lookAt(mid.x, ground + 0.45, mid.z);
+    this.updateAvatar(null, dt);
+    if (age >= PUSH_SECONDS) {
+      this.shove = null;
+      this.myPose = 'idle';
+      this.shoveRearm = now + PUSH_REARM;
+      this.shoveArmed = false;
+      // 鏡頭回到人身上、面向門
+      this.camera.position.copy(this.eye);
+      this.camera.lookAt(this.eye.x - sh.dir.x, this.eye.y, this.eye.z - sh.dir.z);
+      this.events.bouncer?.('up');
+    }
+  }
+
+  /** 每格：第一次有門口與角色模型就建兩個保鏢；照自己與別人的「被推」播動作；離開門口才重新上膛。 */
+  private updateBouncers(dt: number) {
+    const site = this.officeAt;
+    if (!site || !PLAY) return;
+    if (!this.bouncers.length) {
+      if (!this.resKit) return;
+      const kits = [this.resKit[AVATARS.indexOf('male-b')], this.resKit[AVATARS.indexOf('male-d')]];
+      if (!kits[0] || !kits[1]) return;
+      this.bouncers = bouncerPosts(site).map((post, i) => new BouncerView(kits[i]!, post, i as 0 | 1));
+      for (const b of this.bouncers) this.scene.add(b.root);
+      this.updateWalkBoxes();
+    }
+    if (!this.shoveArmed && !atOfficeDoor(this.officeAt, this.eye)) this.shoveArmed = true;
+    const now = performance.now() / 1000;
+    const y = this.groundAt(officeDoorOutside(site), 0);
+    const pushes = new Map<number, { age: number; at: Point }>();
+    if (this.shove) pushes.set(this.shove.side, { age: now - this.shove.start, at: this.shove.from });
+    for (const peer of this.peers.values()) {
+      const s = peer.state.shove;
+      if (s && !pushes.has(s.side)) pushes.set(s.side, { age: s.age + (now - peer.at), at: peer.shown });
+    }
+    const me = this.mode === 'walk' && !this.inOfficeRoom ? { x: this.eye.x, z: this.eye.z } : null;
+    for (const b of this.bouncers) b.update(now, dt, y, me, pushes.get(b.side) ?? null);
+  }
+
+  /** 保鏢站的地方擋人（S195）：兩個小方框，門口中間留給人進出。 */
+  private bouncerBoxes(radius: number): Box[] {
+    if (!this.officeAt || !PLAY) return [];
+    const half = 0.14 + radius;
+    return bouncerPosts(this.officeAt).map((p) => ({ minX: p.x - half, maxX: p.x + half, minZ: p.z - half, maxZ: p.z + half }));
+  }
+
+  private dropBouncers() {
+    for (const b of this.bouncers) b.dispose();
+    this.bouncers = [];
   }
 
   private enterOffice() {
@@ -14665,7 +14821,7 @@ export class CityScene {
     const a = this.avatar;
     if (!a) return;
     const cam = this.camera.position;
-    a.root.visible = !this.firstPerson && (this.thirdPerson || !!this.rite || this.riteView) && Math.hypot(cam.x - this.eye.x, cam.z - this.eye.z) > AVATAR_HIDE_WITHIN;
+    a.root.visible = !this.firstPerson && (this.thirdPerson || !!this.rite || this.riteView || !!this.shove) && Math.hypot(cam.x - this.eye.x, cam.z - this.eye.z) > AVATAR_HIDE_WITHIN;
     a.root.position.set(this.eye.x, this.eye.y - EYE_HEIGHT, this.eye.z);
     setSwimRing(a.root, this.swimmingAt(this.eye, this.feet()) && this.dead === null, this.swimState.ring, this.swimState.breakAge);
     a.root.rotation.z = this.swimState.drowning > 0 ? Math.sin(Date.now()/160)*0.1 : 0; // 坐摩托車時跟著車傾斜過（S43），坐後座被炸死復活後不會一直斜著
@@ -16556,6 +16712,7 @@ export class CityScene {
 
   dispose() {
     stopTitanTheme();
+    this.dropBouncers();
     this.clearHopCars();
     this.drunkFx?.dispose();
     this.cookingAudio.dispose();
@@ -19707,6 +19864,7 @@ export class CityScene {
     this.stepHop(dt);
     if(this.mode==='walk'&&this.hopRiding)this.rideHop(dt);
     else if (this.flight) this.updateFlight(now);
+    else if (this.mode === 'walk' && this.shove) this.updateShove(dt); // 被夜店保鏢推倒（S195）：不吃按鍵
     else if (this.mode === 'walk' && this.rebuildPlay) this.stepRebuild(dt);
     else if (this.mode === 'walk' && this.kaiju) this.walkKaiju(dt);
     else if (this.mode === 'walk' && this.piloting) this.flyHeli(dt);
@@ -19753,6 +19911,7 @@ export class CityScene {
     this.updateReapers();
     this.updateAA(dt);
     this.updatePeers(world);
+    this.updateBouncers(dt);
     this.seatHopPeers(world);
     this.placeSelfBubble();
     this.updateHp(dt);

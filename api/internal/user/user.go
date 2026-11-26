@@ -70,9 +70,17 @@ type User struct {
 	Avatar *string `json:"avatar"`
 	// 自己的顏色（#rrggbb 小寫，S35）：城市裡指派給他的工單屋頂用這個顏色；nil＝沒選過，前端依 id 從色盤輪流給一個
 	Color *string `json:"color"`
+	// 城市夜店門口的年齡確認（S195 彩蛋，不是真的年齡驗證）：AgeAdult／AgeMinor；nil＝尚未確認（不輸出欄位）。只有本人 /me 看得到，成員管理清單清掉
+	AgeGate *string `json:"age_gate,omitempty"`
 	// 移除時間；移除的帳號不出現在成員管理，但單、留言仍指向它（不用 gorm.DeletedAt，查詢要自己過濾）
 	DeletedAt *time.Time `json:"-"`
 }
+
+// 年齡確認（S195）的兩個值；沒確認是 nil。
+const (
+	AgeAdult = "adult"
+	AgeMinor = "minor"
+)
 
 // Avatars 是可選的城市角色（Kenney Mini Characters，前端 web/public/models/mini-characters/ 放了同一批）
 var Avatars = []string{"male-a", "male-b", "male-c", "male-d", "male-e", "male-f",

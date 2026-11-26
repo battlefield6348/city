@@ -39,3 +39,5 @@
 ## 與上層的關係
 
 由 `internal/server` 掛在 `/api` 下；依賴 `internal/user` 的模型與密碼函式（反向不依賴，避免循環 import）。
+
+- S195：`PUT /me/age-gate`（`changeAgeGate`，sessionOnly）：`age_gate` 只收 `adult`／`minor`／null，沒送欄位 400。

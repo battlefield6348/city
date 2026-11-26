@@ -34,3 +34,5 @@ Go 後端（gin + gorm + PostgreSQL），提供 IINI City 的 REST API。
 - 大樓擺盪重蓋（S189）`/api/city/rebuilds`：GET 全部、PUT 一棟（Done、層數、錯開上限），migration `202611251200_create_city_rebuilds`，見 internal/rebuild/CLAUDE.md。
 
 - S130：`internal/guild` 公會布告欄 AI 擬稿（`POST /api/city/guild/draft`，LLM 代理、不寫入），`server.Config.LLM` 由 `cmd/server` 照環境變數給。
+
+- S195：migration `202611261800_add_user_age_gate` 加 `users.age_gate`（CHECK adult／minor），`PUT /api/me/age-gate`，見 internal/auth、internal/user 的 CLAUDE.md。

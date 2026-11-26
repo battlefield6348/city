@@ -73,5 +73,10 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = await api<User>('PUT', '/me/color', { color });
   }
 
-  return { token, user, isAdmin, canEdit, clear, login, logout, ensureUser, setAvatar, setColor };
+  // 夜店年齡確認（S195）：null 回到尚未確認
+  async function setAgeGate(ageGate: 'adult' | 'minor' | null) {
+    user.value = await api<User>('PUT', '/me/age-gate', { age_gate: ageGate });
+  }
+
+  return { token, user, isAdmin, canEdit, clear, login, logout, ensureUser, setAvatar, setColor, setAgeGate };
 });
