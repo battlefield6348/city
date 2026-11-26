@@ -4,6 +4,7 @@ import type { IssueSummary } from '@/api/issues';
 import { layoutCity } from './layout';
 import { addCar, carPose, createTraffic, stepTraffic } from './traffic';
 import { packTraffic, parseTrafficEvent, unpackTraffic } from './trafficSync';
+import { ROOM_Y } from './warshipRooms';
 
 function city() {
   const list: IssueSummary[] = [];
@@ -40,6 +41,20 @@ describe('車的編號', () => {
 });
 
 describe('packTraffic／unpackTraffic', () => {
+  it('停在地圖底下房間（OFFICE 辦公椅，ROOM_Y）的車照樣收，不會整包丟掉（2026-11-26 線上不是主機的人叫不出車）', () => {
+    const layout = city();
+    const host = createTraffic(layout, 1, VARIANTS);
+    const chair = host.cars[0]!;
+    chair.free = { x: 5, z: 1, heading: 0 };
+    chair.level = ROOM_Y;
+    const wire = JSON.parse(JSON.stringify(packTraffic(host, roads(layout), null, new Map(), new Map())));
+    const got = unpackTraffic(wire, createTraffic(layout, 99, VARIANTS), roads(layout), VARIANTS);
+    expect(got).not.toBeNull();
+    expect(got!.cars.find((c) => c.car.id === chair.id)!.car.level).toBe(ROOM_Y);
+    expect(parseTrafficEvent({ k: 'park', x: 1, z: 2, h: 0, v: 0, y: ROOM_Y }, VARIANTS)).toMatchObject({ y: ROOM_Y });
+    wire.c[0].fl = -50; // 其他離譜的高度照樣不收
+    expect(unpackTraffic(wire, createTraffic(layout, 99, VARIANTS), roads(layout), VARIANTS)).toBeNull();
+  });
   it('打包再拆開，另一個分頁跑出一樣的車流（含轉彎中、停著、滑行中、倒數中的車）', () => {
     const layout = city();
     const host = createTraffic(layout, 1, VARIANTS);

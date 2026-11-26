@@ -1,6 +1,7 @@
 // 車流同步（S32-3，純函式，不碰 Three.js）：主機把整個車流打包廣播，其他分頁拆開照著校正；其他分頁的搶車、撞車、停車送事件給主機算。
 // 別人送的資料伺服器不檢查（只補 from／user），車道編號超出範圍會讓 stepTraffic 拋例外、整座城停住，所以每個欄位都要驗。
 
+import { ROOM_Y } from './warshipRooms';
 import type { Slide } from './drive';
 import type { Car, Traffic } from './traffic';
 import { SNACK_KINDS } from './snacks';
@@ -87,6 +88,9 @@ export function packTraffic(tr: Traffic, roads: string, skip: Car | null, slides
 }
 
 const MAX_LEVEL = 10; // 停車那層的高度上限（橫貫線 2.6）
+// 停在地圖底下房間（OFFICE 的辦公椅，S163）那層也算：原本只收 ±MAX_LEVEL，ROOM_Y −400 的辦公椅讓整包被丟掉，
+// 不是主機的人從頭到尾對不上車流、叫車都叫不出來（2026-11-26 使用者回報線上叫不出馬時查到）
+const levelOk = (v: unknown): v is number => num(v, MAX_LEVEL) || v === ROOM_Y;
 const num = (n: unknown, max = MAX_COORD): n is number => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < max;
 const int = (n: unknown, min: number, max: number): n is number => Number.isInteger(n) && (n as number) >= min && (n as number) < max;
 const nums = (a: unknown, len: number): a is number[] => Array.isArray(a) && a.length === len && a.every((n) => num(n));
@@ -147,7 +151,7 @@ export function unpackTraffic(
     }
     if (w.b === 1) car.burnt = true;
     if (w.fl !== undefined) {
-      if (!num(w.fl, MAX_LEVEL)) return null;
+      if (!levelOk(w.fl)) return null;
       car.level = w.fl;
     }
     const synced: SyncedCar = { car };
@@ -175,7 +179,7 @@ export function parseTrafficEvent(data: unknown, variants: number): TrafficEvent
     return { k: e.k, i: e.i, vx: e.vx, vz: e.vz, spin: e.spin };
   }
   if (e.k === 'park' && num(e.x) && num(e.z) && num(e.h) && int(e.v, 0, variants)) {
-    return { k: 'park', x: e.x, z: e.z, h: e.h, v: e.v, ...(int(e.ft, 1, 16) ? { ft: e.ft } : {}), ...(e.b === 1 ? { b: 1 as const } : {}), ...(num(e.y, MAX_LEVEL) ? { y: e.y } : {}), ...(num(e.vx, MAX_SPEED) && num(e.vz, MAX_SPEED) ? { vx: e.vx, vz: e.vz } : {}) };
+    return { k: 'park', x: e.x, z: e.z, h: e.h, v: e.v, ...(int(e.ft, 1, 16) ? { ft: e.ft } : {}), ...(e.b === 1 ? { b: 1 as const } : {}), ...(levelOk(e.y) ? { y: e.y } : {}), ...(num(e.vx, MAX_SPEED) && num(e.vz, MAX_SPEED) ? { vx: e.vx, vz: e.vz } : {}) };
   }
   if (e.k === 'tire' && int(e.i, 1, 2 ** 31) && int(e.t, 1, 16)) return { k: 'tire', i: e.i, t: e.t };
   if (e.k === 'snack' && num(e.x) && num(e.z) && int(e.s, 0, SNACK_KINDS.length)) return { k: 'snack', x: e.x, z: e.z, s: e.s };
