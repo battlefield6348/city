@@ -4,9 +4,9 @@
 
 ## 關鍵檔案
 
-- `brawl.go`：`Register(authed, db)`，掛在 `RequireWriter` 的群組（檢視者送成績 403）
+- `brawl.go`：`Register(authed, db, auth.SessionOnly)`，掛在 `RequireWriter` 的群組（檢視者送成績 403）；POST 只限網頁登入（使用者 2026-11-26 決定：API token 送成績 403）
   - `GET /api/city/brawl/records` → `{top, mine}`：前 10 名（只列在職、沒刪的人；段數 → 擊倒多 → 先達成的排前面），`mine` 是自己那列或 null
-  - `POST /api/city/brawl/records` `{stage, kills, max_combo}` → `{best}`：`(stage, kills)` 比原紀錄大才整列蓋掉（連擊跟著那一局，不單獨取最大）
+  - `POST /api/city/brawl/records` `{stage, kills, max_combo}` → `{best}`：`(stage, kills)` 比原紀錄大才換段數與擊倒；最高連擊一律取歷來最高（使用者 2026-11-26 決定，不跟著最佳那局）
   - 範圍檢查：段數 1～10000、擊倒 0～段數×60、連擊 0～10000，三個欄位都要有
 - 表 `brawl_records`（migration `202611261200_create_brawl_records`）：`user_id` 主鍵
 

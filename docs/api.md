@@ -178,6 +178,6 @@ S151 附件：「一、工作績效」（`section=work`）與「三、困難、�
 | `POST /api/city/guild/draft` | 布告欄的 AI 擬稿：`{text:"請 ryan 修登入頁，週五前，3 點", context:"## 可指派成員…"}`（`text` 最多 4000 字，`context` 是給模型參考的成員、Epic、Sprint、工單清單，最多 30000 字）。**只擬稿、不寫入**：回 `{llm:true, model, reply, actions:[…], notes:[…]}`，`actions` 是模型給的 `create`／`update`／`comment` 草稿（未驗證，要自己檢查欄位再用工單 API 建立）。伺服器沒設定 LLM 時回 `{llm:false}`；模型失敗回 502；每人一口氣最多 5 次、之後每 3 秒補一次，太快回 429 |
 | `POST /api/city/guild/summon` | 召回所有在線的人到冒險者公會（S136）：**只有管理員、只能在網頁上用**（API token 一律 403）。不寫資料，只發一則即時同步事件；同一個管理員 10 秒內再呼叫回 429，成功回 204 |
 | `GET /api/city/brawl/records` | 公會地下城紀錄（S190）：回 `{top:[{user,name,avatar,stage,kills,max_combo,updated_at}], mine}`，`top` 是前 10 名（段數多 → 擊倒多 → 先達成的排前面，只列在職的人），`mine` 是自己那筆或 null |
-| `POST /api/city/brawl/records` | `{stage, kills, max_combo}` 送一局成績：段數 1～10000、擊倒 0～段數×60、連擊 0～10000；段數＋擊倒比原紀錄好才整筆蓋掉，回 `{best:true/false}` |
+| `POST /api/city/brawl/records` | `{stage, kills, max_combo}` 送一局成績：段數 1～10000、擊倒 0～段數×60、連擊 0～10000；段數＋擊倒比原紀錄好才換（`best:true`），最高連擊另外取歷來最高；**只限網頁登入**（API token 回 403） |
 
 八卦山數量與留言面板透過輪詢更新（約 15 秒），不透過城市聊天封包發送作者資訊。

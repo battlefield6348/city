@@ -38,7 +38,8 @@ func list(db *gorm.DB) *gorm.DB {
 		Joins("JOIN users u ON u.id = b.user_id")
 }
 
-func Register(g *gin.RouterGroup, db *gorm.DB) {
+// sessionOnly：送成績只限網頁登入（使用者 2026-11-26 決定：API token 回 403，少一個刷榜的捷徑）。
+func Register(g *gin.RouterGroup, db *gorm.DB, sessionOnly gin.HandlerFunc) {
 	g.GET("/city/brawl/records", func(c *gin.Context) {
 		top := []entry{}
 		if err := list(db).Where("u.active AND u.deleted_at IS NULL").
@@ -57,7 +58,7 @@ func Register(g *gin.RouterGroup, db *gorm.DB) {
 		}
 		c.JSON(200, gin.H{"top": top, "mine": me})
 	})
-	g.POST("/city/brawl/records", func(c *gin.Context) {
+	g.POST("/city/brawl/records", sessionOnly, func(c *gin.Context) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4<<10)
 		var req struct {
 			Stage    *int `json:"stage"`
@@ -73,13 +74,21 @@ func Register(g *gin.RouterGroup, db *gorm.DB) {
 			fail(c, 400, "成績不合理")
 			return
 		}
+		me := user.Current(c).ID
+		// 段數＋擊倒比原紀錄好才換；最高連擊另外取歷來最高（使用者 2026-11-26 決定，不跟著最佳那局）
 		res := db.Exec(`INSERT INTO brawl_records (user_id, stage, kills, max_combo, updated_at) VALUES (?, ?, ?, ?, now())
-  ON CONFLICT (user_id) DO UPDATE SET stage = EXCLUDED.stage, kills = EXCLUDED.kills, max_combo = EXCLUDED.max_combo, updated_at = now()
-  WHERE (EXCLUDED.stage, EXCLUDED.kills) > (brawl_records.stage, brawl_records.kills)`, user.Current(c).ID, s, k, m)
+  ON CONFLICT (user_id) DO UPDATE SET stage = EXCLUDED.stage, kills = EXCLUDED.kills,
+    max_combo = GREATEST(brawl_records.max_combo, EXCLUDED.max_combo), updated_at = now()
+  WHERE (EXCLUDED.stage, EXCLUDED.kills) > (brawl_records.stage, brawl_records.kills)`, me, s, k, m)
 		if res.Error != nil {
 			fail(c, 500, "存檔失敗")
 			return
 		}
-		c.JSON(200, gin.H{"best": res.RowsAffected > 0})
+		best := res.RowsAffected > 0
+		if !best && db.Exec("UPDATE brawl_records SET max_combo = ? WHERE user_id = ? AND max_combo < ?", m, me, m).Error != nil {
+			fail(c, 500, "存檔失敗")
+			return
+		}
+		c.JSON(200, gin.H{"best": best})
 	})
 }
