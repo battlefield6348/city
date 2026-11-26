@@ -18,6 +18,7 @@ import { pyramidParts } from './pyramid';
 import { carTrack, TRACK_D, TRACK_W, type Track } from './raceTrack';
 import { BASE_D, BASE_W, baseAt, baseBoxes, onBase, openToSea, type Base } from './base';
 import { COSTCO_D, COSTCO_W, costcoAt, costcoBoxes, onCostco, type Costco } from './costco';
+import { LAB_D, LAB_W, labAt, labBoxes, onLab, type Lab } from './lab';
 import { portBoxes, portOf } from './port';
 import { beachBoxes, beachLat, beachProps, beachY, sandOf, SHALLOW_W, SHORE_WIGGLE, shoreOf, type Beach } from './beach';
 import { shrineParts } from './shrine';
@@ -77,6 +78,7 @@ export interface Suburbs {
   tracks: Track[]; // 賽道（S88）：媽祖廟那一邊、媽祖廟旁
   base: Base | null; // 軍事基地（S128）：機場那一邊、外環外側；沒有機場（小城市）就沒有
   costco: Costco | null; // 好市多大賣場（S160）：媽祖廟那一邊另一側、外環外側
+  lab: Lab | null; // 高級實驗室（S193）：逆時針那一邊正中間、外環外側；門口按 E 開實驗室課程
   beach: Beach | null; // 沙灘與海（S132）：機場順時針那一邊；addBeach 在八卦山算好後才補上
   bikeway: Bikeway | null; // 海邊自行車道（S158）：addBeach 一起算
 }
@@ -389,13 +391,25 @@ export function suburbsFor(layout: CityLayout, hw: Highway | null): Suburbs {
     costco = costcoAt(Q, s0);
     roads.push(costco.road);
   }
-  // 郊區範圍：外環、所有園區、賽道、基地與好市多的外框再多 ZONE_MARGIN（整片草地可以開車）
-  const corners = [{ x: ring.minX, z: ring.minZ }, { x: ring.maxX, z: ring.maxZ }, ...plazas.flatMap((z) => z.area), ...tracks.flatMap((t) => t.area), ...(milBase?.area ?? []), ...(costco?.area ?? [])];
+  // 高級實驗室（S193）：逆時針那一邊兩座園區中間（外環外側）；城市小、放不下就往外推到不碰其他東西
+  let lab: Lab | null = null;
+  {
+    const f = frame(CW[OPP[airSide]]);
+    const Q = (u: number, s: number) => f.P((f.lo + f.hi) / 2 + u, f.edge + s);
+    const rect = (s0: number) => boxOf([Q(-LAB_W / 2, s0), Q(LAB_W / 2, s0 + LAB_D)]);
+    const taken = [...plazas.map((z) => skirted(z)), ...tracks.map((t) => boxOf(t.area)), ...(milBase ? [boxOf(milBase.area)] : []), ...(costco ? [boxOf(costco.area)] : [])];
+    let s0 = CAMPUS_GAP;
+    while (taken.some((b) => touches(b, rect(s0), TRACK_GAP))) s0 += 2;
+    lab = labAt(Q, s0);
+    roads.push(lab.road);
+  }
+  // 郊區範圍：外環、所有園區、賽道、基地、好市多與實驗室的外框再多 ZONE_MARGIN（整片草地可以開車）
+  const corners = [{ x: ring.minX, z: ring.minZ }, { x: ring.maxX, z: ring.maxZ }, ...plazas.flatMap((z) => z.area), ...tracks.flatMap((t) => t.area), ...(milBase?.area ?? []), ...(costco?.area ?? []), ...lab.area];
   const xs = corners.map((p) => p.x);
   const zs = corners.map((p) => p.z);
   const bounds = { minX: Math.min(...xs) - ZONE_MARGIN, maxX: Math.max(...xs) + ZONE_MARGIN, minZ: Math.min(...zs) - ZONE_MARGIN, maxZ: Math.max(...zs) + ZONE_MARGIN };
   const zone = [{ x: bounds.minX, z: bounds.minZ }, { x: bounds.maxX, z: bounds.minZ }, { x: bounds.maxX, z: bounds.maxZ }, { x: bounds.minX, z: bounds.maxZ }];
-  return { roads, plazas, hill, zone, hw, city, airport, bounds, tracks, base: milBase, costco, beach: null, bikeway: null };
+  return { roads, plazas, hill, zone, hw, city, airport, bounds, tracks, base: milBase, costco, lab, beach: null, bikeway: null };
 }
 
 export const SAND_W = 18; // 沙灘多寬（約 67 公尺）
@@ -757,13 +771,14 @@ export function siteBoxes(s: Suburbs, radius: number, use: 'walk' | 'drive' | 'c
   }).concat(s.tracks.flatMap((t) => t.props.map((b) => ({ minX: b.minX - radius, maxX: b.maxX + radius, minZ: b.minZ - radius, maxZ: b.maxZ + radius })))) // 越野賽道彎道外側的土堤（S88）
     .concat(baseBoxes(s.base, radius, use)) // 軍事基地的圍牆、瞭望塔、建築（S128；開車多擋大門柵欄）
     .concat(costcoBoxes(s.costco, radius, use)) // 好市多（S160）：走路擋外牆與貨架棧板、鏡頭只擋外牆、開車擋整棟賣場
+    .concat(labBoxes(s.lab ?? null, radius)) // 高級實驗室（S193）：主建築整棟（進不去，門口按 E）
     .concat(beachBoxes(s.beach, radius, use)) // 沙灘（S132）：救生員塔擋人擋車，躺椅與傘只擋車
     .concat(portBoxes(portOf(s), radius, use)); // 軍港（S140）：圍籬、哨塔、貨櫃擋人擋車，大門只擋車
 }
 
 /** 在公路或草地上（不在平台、也不在城市或高架那段起點）：這裡不能下車。 */
 export function onSuburbRoad(s: Suburbs, p: Point, city: Box): boolean {
-  if (plazaAt(s, p) || inBox(p, city) || s.tracks.some((t) => inBox(p, t.lot)) || onBase(s.base, p) || onCostco(s.costco, p)) return false;
+  if (plazaAt(s, p) || inBox(p, city) || s.tracks.some((t) => inBox(p, t.lot)) || onBase(s.base, p) || onCostco(s.costco, p) || onLab(s.lab ?? null, p)) return false;
   return inCountry(s, p) || segmentsAt(s, p).some(([a, b, h]) => nearest(a, b, p).d <= h);
 }
 

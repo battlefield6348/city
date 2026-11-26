@@ -83,6 +83,19 @@ describe('郊區腹地的植物', () => {
         if (sb.airport) expect(overlap(t.area, [{ x: sb.airport.minX, z: sb.airport.minZ }, { x: sb.airport.maxX, z: sb.airport.maxZ }]), `${n} 棟：賽道壓到機場`).toBe(false);
         for (const p of t.area) expect(p.x >= sb.bounds.minX && p.x <= sb.bounds.maxX && p.z >= sb.bounds.minZ && p.z <= sb.bounds.maxZ, `${n} 棟：賽道超出郊區`).toBe(true);
       }
+      // 高級實驗室（S193）：有、不壓到別的東西、在郊區裡，接外環的路不穿過園區
+      const lab = sb.lab!;
+      expect(lab, `${n} 棟`).toBeTruthy();
+      const boxPts = (b: { minX: number; maxX: number; minZ: number; maxZ: number }) => [{ x: b.minX, z: b.minZ }, { x: b.maxX, z: b.maxZ }];
+      for (const [name, other] of [['高架或城市', boxPts(inner)], ...sb.plazas.map((z) => [z.kind, z.area] as const), ...sb.tracks.map((t) => ['賽道', t.area] as const), ['基地', sb.base?.area ?? []], ['好市多', sb.costco?.area ?? []], ['機場', sb.airport ? boxPts(sb.airport) : []]] as const) {
+        if (other.length) expect(overlap(lab.area, [...other]), `${n} 棟：實驗室壓到${name}`).toBe(false);
+      }
+      for (const p of lab.area) expect(p.x >= sb.bounds.minX && p.x <= sb.bounds.maxX && p.z >= sb.bounds.minZ && p.z <= sb.bounds.maxZ, `${n} 棟：實驗室超出郊區`).toBe(true);
+      const [r0, r1] = lab.road.pts;
+      for (let k = 0; k <= 20; k++) {
+        const q = { x: r0!.x + (r1!.x - r0!.x) * k / 20, z: r0!.z + (r1!.z - r0!.z) * k / 20 };
+        sb.plazas.forEach((z) => expect(inPolygon(z.area, q), `${n} 棟：實驗室的路穿過 ${z.kind}`).toBe(false));
+      }
     }
   });
 

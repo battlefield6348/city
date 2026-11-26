@@ -197,3 +197,5 @@ CityView 載入時 `loadRebuilds`（`GET /api/city/rebuilds`，`parseRebuilds`�
 管理員重置（S189 後續）：場景 `resetRebuild` 事件 → `resetRebuild(key)`：`auth.isAdmin` 而且有紀錄才問 `window.confirm`，`DELETE /api/city/rebuilds/:key` 成功就從 `rebuilds` 拿掉（場景重建回原樣）；浮框 `city-rebuild-reset` 只給管理員。
 
 - S183（2026-11-25）：CityView 在 `PLAY && auth.canEdit` 下提供 Messages、Match、Moment 三個手機 slot。Messages／Moment 接 `peachDay`、`peachMinute`；既有廚房、電視、夜店點歌及其他 slot 保留。Hop 尚未整合。
+
+- S193：`CityView` 收場景的 `lab` 事件（市郊實驗室門口按 E）開 `lab/LabCourse.vue` 疊層 `.city-lab`（`labOpen` 併進暫停的 watch、`onPhoneKey` 先收 Esc，← → 由 LabCourse 自己聽；`labAt` 記看到哪一課哪一步）；提示文字 `lab`

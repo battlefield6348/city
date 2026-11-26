@@ -656,3 +656,10 @@
 ## S192 住家客廳電視旁高級劇院音響組
 
 - `costcoModel.ts`：`makeHomeView` 在 160 吋客廳電視兩側（`tvX ± 0.59`）擺放鋼琴黑＋胡桃木飾板＋香檳金三單體落地塔型喇叭與頂部藍光狀態燈條，電視正下方加全景聲 Soundbar，右側地板（`tvX + 0.76`）擺放重低音 Subwoofer（純外觀，不影響既有碰撞與電視互動）。
+
+## S193 市郊高級實驗室（設計見設計文件 S193）
+
+- `lab.ts`（純函式，`suburbs.test.ts` 驗位置）：`labAt(Q, s0)` 一塊 `LAB_W` × `LAB_D` 的地（前面廣場、接外環的路 `road`、後面主建築 `hall` 照 `LAB_HALL`）、門口 `door`、`rotY`（模型 +z 朝外環）；`labBoxes`（擋人擋車擋鏡頭都只有主建築，進不去）、`onLab`、`atLabDoor`（`LAB_DOOR_REACH`）。`suburbsFor` 放在逆時針那一邊（`CW[OPP[airSide]]`，神社、金字塔兩座園區中間）外環外側，碰到其他東西就往外推（同好市多）；`Suburbs.lab`，`siteBoxes` 併進 `labBoxes`，`onSuburbRoad` 不算（可以下車），郊區範圍含它
+- `labModel.ts`：`makeLab()` 方塊拼白色主樓、玻璃帷幕與鰭片、屋簷青色燈條、屋頂退縮樓層、天文台圓頂、碟形天線、太陽能板、玻璃雨棚、canvas 招牌「IINI LAB」（材質 dispose 時放貼圖）、前廣場花台與燈柱；`night(n)` 登記進 `nightFx`（玻璃夜裡透光）；`placeSuburbs` 放在好市多後面並登記 `landmarks`（怪獸拆得倒）
+- 場景：`nearLab`（走路、地面、不在載具頂樓）提示 `lab`，E 走 `openLab`（排在市政大樓後面）發 `lab` 事件；`CityView` 開 `lab/LabCourse.vue` 疊層（`labOpen`，暫停城市、Esc 關、看到哪一步記在 `labAt`）
+- shortcut：沒有室內；2D 像素模式只有 3D 底層照常畫（郊區地面是像素，建築本身沒有像素圖）
