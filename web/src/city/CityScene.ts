@@ -5540,6 +5540,11 @@ export class CityScene {
     // 摩托車看近一點；看的點壓低 CHASE_LOOK_DOWN（S47：車變矮後看眼睛高度，整台車擠在畫面底下被提示擋住）
     const look = pos.clone().addScaledVector(dir, CHASE_LOOK_AHEAD * chase * chase);
     look.y -= CHASE_LOOK_DOWN;
+    if (isHorse(d.car.variant)) {
+      // 騎馬往上看（S197）：鏡頭不鑽進地裡，看的點照仰角往上抬（同直升機的 followHeli），準心才對得到屋頂、天上的釘點
+      this.camera.position.y = Math.max(this.camera.position.y, pos.y - EYE_HEIGHT + 0.15);
+      look.y += Math.tan(Math.min(LOOK_UP_MAX, Math.max(0, -d.pitch) * 2)) * CHASE_LOOK_AHEAD * chase * chase * 2.5; // 2.5：拉到頂準心仰角約 6、7 成直角
+    }
     this.camera.lookAt(look);
     this.updateSigns();
   }
@@ -15851,7 +15856,9 @@ export class CityScene {
       return;
     }
     d.yaw -= e.movementX * 0.002;
-    const [lo, hi] = this.aaGun ? AA_PITCH : this.riding ? RIDE_PITCH : this.aboard || this.seaCombat?.active || this.seaPilot ? HELI_PITCH : CHASE_PITCH;
+    // 騎馬（S197，使用者：第三人稱被鎖死往下看、沒辦法往上射鉤索）：上下範圍同當乘客（往上看到快正上方）
+    const horse = this.driving && isHorse(this.driving.car.variant);
+    const [lo, hi] = this.aaGun ? AA_PITCH : this.riding || horse ? RIDE_PITCH : this.aboard || this.seaCombat?.active || this.seaPilot ? HELI_PITCH : CHASE_PITCH;
     d.pitch = THREE.MathUtils.clamp(d.pitch + e.movementY * 0.002, lo, hi);
   };
 
