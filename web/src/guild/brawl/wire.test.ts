@@ -28,6 +28,12 @@ describe('brawl wire', () => {
     expect(parseMsg({ w: { ...world, s: -1 } })).toBeUndefined();
   });
 
+  it('拋出的舊卷軸：種類、落點要合理', () => {
+    expect(parseMsg({ toss: [1, 300, 20] })?.toss).toEqual([1, 300, 20]);
+    expect(parseMsg({ toss: [9, 300, 20] })).toBeUndefined();
+    expect(parseMsg({ toss: [1, 300, 999] })).toBeUndefined();
+  });
+
   it('壞資料整則丟掉', () => {
     expect(parseMsg({ p: { ...player, a: 'fly' } })).toBeUndefined();
     expect(parseMsg({ p: { ...player, x: NaN } })).toBeUndefined();

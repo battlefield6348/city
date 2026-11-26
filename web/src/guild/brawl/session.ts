@@ -176,6 +176,7 @@ function receive(from: number, user: number, m: Msg) {
   if (m.take) h.drops = h.drops.filter((d) => !m.take!.includes(d[0]));
   if (m.grab) h.props = h.props.filter((pr) => !m.grab!.includes(pr[0]));
   for (const id of m.brk ?? []) breakBarrel(h, id);
+  if (m.toss) addToss(h, m.toss);
   if (m.pick !== undefined && s.world && m.pick === s.world.s) h.picked.add(from);
 }
 
@@ -350,6 +351,13 @@ function damageEnemy(h: HostState, id: number, dmg: number, k: number, from: num
     const sp = rollDrop(e.kind === 'boss' ? 'boss' : 'minion', h.rand);
     if (sp) h.drops.push([h.nextId++, SPECIALS.indexOf(sp), e.x + (h.rand() - 0.5) * 16, e.y, c]);
   }
+}
+
+const TOSS_BACK = 22; // 拋到身後多遠（撿的範圍是 10，不會馬上又撿回來）
+/** 拋出的舊卷軸變成誰都能撿的掉落；掉落太多先丟最舊的（暖身區一直換會越堆越多，線上最多 40 個）。 */
+function addToss(h: HostState, [k, x, y]: [number, number, number]) {
+  if (h.drops.length >= 36) h.drops.shift();
+  h.drops.push([h.nextId++, k, x, y, -1]);
 }
 
 function breakBarrel(h: HostState, id: number) {
@@ -565,7 +573,15 @@ function stepMe(inp: Input, revive: boolean, dt: number) {
     for (const d of w.d) {
       if ((d[4] !== s.me && d[4] !== -1) || Math.abs(d[2] - f.x) > 10 || Math.abs(d[3] - f.y) > 8) continue;
       if (d[1] === FOOD) f.hp = Math.min(s.stats.maxHp, f.hp + Math.round(s.stats.maxHp * FOOD_HEAL));
-      else f.special = SPECIALS[d[1]] ?? null;
+      else {
+        if (f.special) { // 手上已經有卷軸：舊的往身後拋出去
+          const toss: [number, number, number] = [SPECIALS.indexOf(f.special), Math.min(hi - 8, Math.max(lo + 8, f.x - f.face * TOSS_BACK)), f.y];
+          s.fx.push({ kind: 'break', x: toss[1], y: toss[2], t: 0, face: f.face, range: SHOT_KIND.star });
+          if (isHost()) addToss(s.hostState!, toss);
+          else out.toss = toss;
+        }
+        f.special = SPECIALS[d[1]] ?? null;
+      }
       w.d = w.d.filter((x) => x !== d);
       if (isHost()) s.hostState!.drops = s.hostState!.drops.filter((x) => x[0] !== d[0]);
       else { out.take = [...(out.take ?? []), d[0]]; gone.add(d[0]); }

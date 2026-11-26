@@ -2,7 +2,7 @@
 // 兩種管道：城市廣播的 {brawlLobby}（房主每秒一則，公會裡的人看得到有哪些房）、同房的 sendBrawl（伺服器只轉同房）。
 import { AVATARS } from '@/city/avatars';
 import { MAX_PLAYERS, SPECIALS, type EnemyKind, type Life, type Special } from './rules';
-import { ACTS, type Act } from './sim';
+import { ACTS, DEPTH, type Act } from './sim';
 
 export const ENEMY_KINDS: readonly EnemyKind[] = ['grunt', 'thrower', 'brute', 'boss'];
 export const PROP_KINDS = ['barrel', 'crate', 'rock'] as const;
@@ -42,6 +42,7 @@ export interface Msg {
   ff?: [to: number, dmg: number][];
   rv?: number; pick?: number;
   take?: number[]; grab?: number[]; brk?: number[]; // 這 100 毫秒內撿走的掉落、拿起的道具、打破的木桶
+  toss?: [special: number, x: number, y: number]; // 撿新卷軸時拋出的舊卷軸（SPECIALS 第幾個、落點），主機放成誰都能撿的掉落
 }
 
 const LIMIT = { e: 60, sh: 30, pr: 40, d: 40, hit: 20, kc: MAX_PLAYERS, hits: 40, ids: 20, ff: 10, pj: 6, members: MAX_PLAYERS };
@@ -124,6 +125,7 @@ export function parseMsg(data: unknown): Msg | undefined {
     for (const k of ['rv', 'pick'] as const) {
       if (m[k] !== undefined) { need(int(m[k])); out[k] = m[k] as number; }
     }
+    if (m.toss !== undefined) { need(Array.isArray(m.toss) && m.toss.length === 3 && int(m.toss[0], 0, SPECIALS.length - 1) && num(m.toss[1]) && num(m.toss[2], 0, DEPTH)); out.toss = m.toss as Msg['toss']; }
     for (const k of ['take', 'grab', 'brk'] as const) {
       if (m[k] === undefined) continue;
       need(Array.isArray(m[k]) && (m[k] as unknown[]).length <= LIMIT.ids && (m[k] as unknown[]).every((x) => int(x)));
