@@ -16,9 +16,10 @@ export type SacredSound =
   | 'clap' // 拍手
   | 'fwLaunch' // 煙火升空（S137）：咻——往上滑的哨音加嘶嘶聲
   | 'fwBoom' // 煙火炸開（S137）：低沉的碰加一串劈哩啪啦
-  | 'bikeBell'; // 腳踏車鈴（S158）：叮鈴兩聲
+  | 'bikeBell' // 腳踏車鈴（S158）：叮鈴兩聲
+  | 'flush'; // 馬桶沖水（S200）：嘩——的水聲由大到小、尾巴咕嚕
 
-export const SACRED_SOUNDS: readonly SacredSound[] = ['bell', 'chime', 'moktak', 'jiao', 'sticks', 'fire', 'bead', 'churchBell', 'shrineBell', 'clap', 'fwLaunch', 'fwBoom', 'bikeBell'];
+export const SACRED_SOUNDS: readonly SacredSound[] = ['bell', 'chime', 'moktak', 'jiao', 'sticks', 'fire', 'bead', 'churchBell', 'shrineBell', 'clap', 'fwLaunch', 'fwBoom', 'bikeBell', 'flush'];
 
 const MUTE_KEY = 'iini.city.muted';
 const MASTER = 0.5;
@@ -202,7 +203,8 @@ const SEND: Record<SacredSound, number> = {
   clap: 0.45,
   fwLaunch: 0.2,
   fwBoom: 0.6,
-  bikeBell: 0.15
+  bikeBell: 0.15,
+  flush: 0.2
 };
 
 // 一個正弦泛音：5 ms 起音、指數衰減 decay 秒；回傳結束時間
@@ -371,6 +373,26 @@ const SYNTH: Record<SacredSound, Synth> = {
         end = Math.max(end, partial(b, out, at, f * r, g, rand(0.25, 0.4)));
     }
     return end;
+  },
+  flush(b, out, t) {
+    // 沖水：帶通雜訊（水聲）0.15 秒衝上去、慢慢收，中心頻率從 900 往 400 滑（越沖越低沉），總長約 2.2 秒
+    const s = b.ctx.createBufferSource();
+    s.buffer = b.noise;
+    s.loop = true;
+    const bp = b.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 0.8;
+    bp.frequency.setValueAtTime(900, t);
+    bp.frequency.exponentialRampToValueAtTime(400, t + 2);
+    const g = b.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.9, t + 0.15);
+    g.gain.exponentialRampToValueAtTime(0.25, t + 1.4);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 2.2);
+    s.connect(bp).connect(g).connect(out);
+    s.start(t);
+    s.stop(t + 2.3);
+    return t + 2.3;
   },
   bikeBell(b, out, t) {
     // 腳踏車鈴：小鐘碗被彈兩下（叮鈴），每下一個主音加兩個不和諧泛音、短促衰減

@@ -554,6 +554,7 @@ onMounted(async () => {
     },
     car: (h) => (carHint.value = h),
     hopNotice: (text)=>{hopNotice.value=text;if(text)message.info(`Hop · ${text}`,{duration:5000});},
+    homeToast: (text) => message.info(text, { duration: 2500 }),
     hopCrash: ()=>{hurtByCrash.value=true;openHopIncident();},
     promptLabel: (label) => (promptLabel.value = label),
     rush: (info) => (rushHud.value = info),

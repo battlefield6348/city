@@ -10,7 +10,7 @@ import type { SiteKind } from './suburbs';
 // sit 盤坐在地上（金字塔打坐）、pew 坐在長椅上合掌（教堂祈禱）、moktak 盤坐敲木魚、beads 盤坐撥念珠（山寺）：一直坐到起身（scene.stopRite）或移動
 // pray 站著合掌低頭祈禱、pewpray 坐在長椅上合掌祈禱（S38 使用者要祈禱跟坐長椅分開）；pew 是坐著、手放腿上
 // lie 躺在沙灘躺椅上看海（S132）：上半身往後仰 LIE_RECLINE、腿往前伸，一直躺到起身
-export const RITE_KINDS = ['bow', 'kneel', 'palms', 'incense', 'jiao', 'sit', 'pew', 'moktak', 'beads', 'pray', 'pewpray', 'paper', 'sweep', 'lie', 'cushion', 'bed', 'bench'] as const;
+export const RITE_KINDS = ['bow', 'kneel', 'palms', 'incense', 'jiao', 'sit', 'pew', 'moktak', 'beads', 'pray', 'pewpray', 'paper', 'sweep', 'lie', 'cushion', 'bed', 'bench', 'shower'] as const;
 // sweep 拿掃帚掃地（S50-7 打掃消通緝）：一直掃到這堆掃完或移動
 // paper 燒金紙：雙手捧一疊金紙舉到胸前、往前送進金爐口（PAPER_RELEASE 離手），再收回
 export type RiteKind = (typeof RITE_KINDS)[number];
@@ -104,6 +104,7 @@ export function riteSeconds(r: Pick<Rite, 'kind' | 'n'>): number {
     case 'cushion':
     case 'bed':
     case 'bench':
+    case 'shower':
       return SIT_SECONDS;
   }
 }
@@ -172,6 +173,13 @@ export function ritePose(r: Pick<Rite, 'kind' | 'n'>, t: number): RitePose {
       // 躺椅（S132）：坐上去再往後仰到椅背（beachModel 的 BACK_TILT 同角度），手放身體兩側，頭抬一點看海
       const k = nr(t / SIT_IN);
       return { ...REST, torso: -LIE_RECLINE * k, head: 0.55 * k, armX: -0.2 * k, sit: k, seat: LIE_SEAT, weight: 1 };
+    }
+    case 'shower': {
+      // 住家淋浴（S200）：站在蓮蓬頭下、雙手舉到頭上搓洗頭髮，頭微仰讓水沖下來，手前後搓
+      const k = nr(t / 0.5);
+      const rub = Math.sin(t * 7) * 0.22;
+      // Kenney 角色的手臂不轉時是往兩側平舉、繞 x 只會自己扭：往上舉要靠 armIn 往負的轉（−π/2 直直往上，再多是往頭頂內收）
+      return { ...REST, head: -0.2 * k, armX: 0, armIn: (-2.2 + rub) * k, weight: 1 };
     }
     case 'bed': {
       // 住家的床：上半身放平、腿伸直，貼在床墊上

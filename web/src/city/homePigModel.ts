@@ -97,7 +97,7 @@ export function makeHomePigView(): HomePigView {
 
     const say = pig.state === 'wantout' || pig.state === 'mud' || pig.state === 'yard' || pig.state === 'washed' || (pig.state === 'sunbathe' && !pig.moving) ? pig.bubble : ''; // 想出門、打滾、等洗與洗澡中、洗完
     if (bubbleEl.textContent !== say) bubbleEl.textContent = say;
-    bubbleEl.hidden = !say;
+    bubbleEl.hidden = !say || !pig.showBubble;
     const targetTint = isAngry ? TINT_ANGRY : mudTint.copy(TINT_NORMAL).lerp(TINT_MUD, pig.mud * 0.85);
     foam.count = Math.round(FOAM_COUNT * pig.foam);
     for (let i = 0; i < foam.count; i++) {

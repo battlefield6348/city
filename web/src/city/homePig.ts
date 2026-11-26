@@ -31,6 +31,8 @@ export interface HomePig {
   lift: number;
   /** 陽光照進屋（2026-11-27）：場景給地上最大那塊光斑的中心，晚上、陰天、沒光斑是 null。 */
   sunSpot: Point | null;
+  /** 頭上泡泡要不要畫（場景給：人在一樓或後院才畫；泡泡是網頁元素，不會被樓板擋住，在二樓也看得到）。 */
+  showBubble: boolean;
 }
 
 // S202 出門的路與後院泥巴池（住家本地座標）：走客廳南面通往泳池的折疊門出去，
@@ -198,7 +200,8 @@ export function createHomePig(home: Home): HomePig {
     soaped: false,
     route: [],
     lift: 0,
-    sunSpot: null
+    sunSpot: null,
+    showBubble: true
   };
 }
 
