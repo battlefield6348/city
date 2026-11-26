@@ -5855,7 +5855,6 @@ export class CityScene {
         return ahead>ROAD/2+.4&&ahead<ROAD/2+1.1&&Math.abs(dx*fz-dz*fx)<ROAD/2&&signalColor(Math.abs(fx)>.7?'ew':'ns',Date.now()/1000)!=='green';
       });
     }});
-    this.weatherFx.setDepositRoads(graph.roads);
     this.hopQuoteCache=null;
     this.hopPending=null;
     this.hopLastRide=interrupted&&hopActive(interrupted.phase)?{...interrupted,phase:'FAILED',reason:'城市道路已更新，原行程已結束，請重新叫車。'}:null;
@@ -19833,13 +19832,7 @@ export class CityScene {
     ] : [];
     const store = this.suburbs?.costco;
     if (store) weatherShelter.push({ box: store.inner, roof: COSTCO_WALL_H });
-    this.weatherFx.update(dt, this.camera, this.weather, this.timeMix, weatherShelter,
-      this.pixelOn ? undefined : (point) => {
-        if (this.swimmingAt(point, 0) || inHomePool(this.home, point)) return null;
-        const ground=this.groundAt(point,0),deck=this.highway?highwayHeight(this.highway,point):null;
-        if(deck!==null&&deck>ground+.4)return null; // 橋下遮雨，不直接累積雪與水。
-        return ground;
-      });
+    this.weatherFx.update(dt, this.camera, this.weather, this.timeMix, weatherShelter);
     this.skyBodies.update(this.camera, this.atm.bodies, this.atm.night, Math.max(this.weather.rain, this.weather.snow * 0.6), this.timeMix);
     this.updateFireworks();
     this.updateCelebrations();
