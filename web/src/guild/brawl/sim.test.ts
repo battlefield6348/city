@@ -134,4 +134,14 @@ describe('brawl sim', () => {
     expect(viewX(SEG + 10, SEG, SEG + 640)).toBe(SEG);
     expect(viewX(SEG + 630, SEG, SEG + 640)).toBe(SEG + 640 - VIEW_W);
   });
+  it('絕招分支：拿著卷軸按 S 換招，放的時候帶著選的招；沒卷軸按 S 沒反應', () => {
+    const f = makeFighter(100, 30);
+    stepFighter(f, { ...none, swap: true }, 1, 1 / 60, 0, 999);
+    expect(f.variant).toBe(0);
+    f.special = 'thunder';
+    stepFighter(f, { ...none, swap: true }, 1, 1 / 60, 0, 999);
+    expect(f.variant).toBe(1);
+    const ev = stepFighter(f, { ...none, special: true }, 1, 1 / 60, 0, 999);
+    expect(ev).toMatchObject({ cast: 'thunder', variant: 1 });
+  });
 });

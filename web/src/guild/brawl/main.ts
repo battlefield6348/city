@@ -18,7 +18,7 @@ el.innerHTML = `
   <canvas width="${VIEW_W}" height="${VIEW_H}" style="image-rendering:pixelated;display:block"></canvas>
   <div data-panel class="hud-box" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);min-width:320px;max-width:90vw;padding:16px;display:none;text-align:center;line-height:1.8"></div>
   <div data-hint style="position:absolute;left:0;right:0;bottom:8px;text-align:center;color:#d8c8b0;font-size:13px;pointer-events:none">
-    方向鍵移動　Z 攻擊／撿起丟出　A 飛鏢　X 跳　連按兩下左右跑步（按反方向停）　C 絕招　按住 E 救人　Esc 離開
+    方向鍵移動　Z 攻擊／撿起丟出　A 飛鏢　X 跳　連按兩下左右跑步（按反方向停）　C 絕招（S 換招）　按住 E 救人　Esc 離開
   </div>`;
 root.appendChild(el);
 const canvas = el.querySelector('canvas')!;
@@ -81,7 +81,7 @@ function input(): Input {
   const inp: Input = {
     dx: (held.has('ArrowRight') ? 1 : 0) - (held.has('ArrowLeft') ? 1 : 0),
     dy: (held.has('ArrowDown') ? 1 : 0) - (held.has('ArrowUp') ? 1 : 0),
-    atk: pressed.has('z'), jump: pressed.has('x'), special: pressed.has('c'), shoot: pressed.has('a'), run, tap,
+    atk: pressed.has('z'), jump: pressed.has('x'), special: pressed.has('c'), shoot: pressed.has('a'), swap: pressed.has('s'), run, tap,
   };
   pressed.clear();
   run = false;

@@ -42,6 +42,10 @@ describe('brawl rules', () => {
   it('絕招強化：護盾加持續時間、其他加範圍與傷害', () => {
     expect(specialPower('fire', 1).damage).toBe(60);
     expect(specialPower('shield', 0.5).seconds).toBe(6);
+    // 分支：雷閃傷害比落雷大、落雷範圍比雷閃的衝刺距離廣；治癒補血
+    expect(specialPower('thunder', 0, 0).damage).toBeGreaterThan(specialPower('thunder', 0, 1).damage * 2);
+    expect(specialPower('thunder', 0, 1).range).toBeGreaterThan(specialPower('thunder', 0, 0).range);
+    expect(specialPower('shield', 0, 1).heal).toBeGreaterThan(0);
   });
 
   it('倒地第三次變幽靈、沒人站著就結算', () => {

@@ -4,11 +4,11 @@
 import { connectionId, onBrawl, onCity, sendBrawl, sendCity, setBrawlRoom } from '@/realtime';
 import {
   BASE, CHATTER, CHATTER_GAP, DOWN_SECONDS, MAX_PLAYERS, PICK_SECONDS, RESPAWN_HP, REVIVE_HP, REVIVE_SECONDS, SPECIALS,
-  applyUpgrade, hit, isBoss, pickChatter, rng, rollDrop, rollUpgrades, specialPower, stageSpawns, wiped, zeroHp,
-  type Life, type Special, type Stats, type Upgrade,
+  VARIANT_SHAPE, applyUpgrade, hit, isBoss, pickChatter, rng, rollDrop, rollUpgrades, specialPower, stageSpawns, wiped, zeroHp,
+  type Life, type Special, type Stats, type Upgrade, type Variant,
 } from './rules';
 import {
-  ARENA, DAMAGE, DEPTH, KNOCK, SEG, STAR_DAMAGE, THROW_DAMAGE, VIEW_W, GRAB_REACH, aroundBox, frontBox, inBox, knock, makeFighter, viewX,
+  ARENA, DAMAGE, DEPTH, KNOCK, SEG, STAR_DAMAGE, THROW_DAMAGE, VIEW_W, GRAB_REACH, aroundBox, frontBox, inBox, knock, lineBox, makeFighter, viewX,
   spawnEnemies, stepEnemies, stepFighter, stepShots, type Enemy, type Fighter, type Input, type Shot,
 } from './sim';
 import { ENEMY_KINDS, FOOD, PROP_KINDS, packWorld, parseLobby, parseMsg, type Lobby, type Msg, type PlayerWire, type WorldWire } from './wire';
@@ -28,7 +28,8 @@ export const SHOT_KIND = { crate: 1, rock: 2, star: 3 } as const;
 
 export interface Peer { conn: number; user: number; p: PlayerWire | null; at: number; bubble: { text: string; until: number } | null }
 /** 特效：pts 是雷電打到的位置（畫面上的敵人）。 */
-export interface Fx { kind: Special | 'hit' | 'break' | 'num'; x: number; y: number; t: number; face: 1 | -1; range: number; pts?: [number, number][]; color?: string; h?: number }
+/** v：絕招第幾招；衝刺類 x 是起點、range 是衝多遠。num 的 range 是扣多少（負的是補血）。 */
+export interface Fx { kind: Special | 'hit' | 'break' | 'num'; x: number; y: number; t: number; face: 1 | -1; range: number; v?: Variant; pts?: [number, number][]; color?: string; h?: number }
 const NUM_SECONDS = 0.9;
 /** 頭上飄扣血數字（使用者要求）：range 是扣多少，h 是頭頂離地多高。 */
 function dmgNum(x: number, y: number, amount: number, color: string, h = 28) {
@@ -145,8 +146,12 @@ function receive(from: number, user: number, m: Msg) {
     else if (inRoom && s.open && s.screen === 'lobby') warmup();
   }
   if (m.p) {
-    const sp = m.p.k === undefined ? undefined : SPECIALS[m.p.k];
-    if (sp) castFx(sp, m.p.x, m.p.y, m.p.f, specialPower(sp, 0).range); // 隊友放的絕招：照基本範圍畫
+    const sp = m.p.k === undefined ? undefined : SPECIALS[m.p.k % SPECIALS.length];
+    if (sp) { // 隊友放的絕招：照基本範圍畫；衝刺的話他送來的位置已經是停止點
+      const v: Variant = m.p.k! >= SPECIALS.length ? 1 : 0;
+      const r = specialPower(sp, 0, v).range;
+      castFx(sp, v, VARIANT_SHAPE[sp][v] === 'dash' ? m.p.x - m.p.f * r : m.p.x, m.p.x, m.p.y, m.p.f, r);
+    }
     if (p.p && p.p.l === 'up' && m.p.hp < p.p.hp) dmgNum(m.p.x, m.p.y, p.p.hp - m.p.hp, '#ffb060');
     if (m.p.c !== undefined && m.p.c !== p.p?.c) p.bubble = { text: CHATTER[m.p.c % CHATTER.length]!, until: s.time + BUBBLE_SECONDS };
     p.p = m.p;
@@ -465,6 +470,7 @@ function stepMe(inp: Input, revive: boolean, dt: number) {
     f.downT -= dt;
     if (f.downT <= 0) { f.life = 'ghost'; hooks.sfx('close'); }
   }
+  if (inp.swap && f.special) hooks.sfx('select');
   const ev = stepFighter(f, inp, s.stats.speed, dt, minX, maxX);
   s.view = viewX(f.x, lo, hi);
   const atk = s.stats.atk;
@@ -482,15 +488,20 @@ function stepMe(inp: Input, revive: boolean, dt: number) {
     hooks.sfx('blip');
   }
   if (ev.cast) {
-    const pw = specialPower(ev.cast, s.stats.special);
-    castFx(ev.cast, f.x, f.y, f.face, pw.range);
-    pendingCast = SPECIALS.indexOf(ev.cast);
+    const v = ev.variant ?? 0, shape = VARIANT_SHAPE[ev.cast][v];
+    const pw = specialPower(ev.cast, s.stats.special, v);
+    const from = f.x;
+    if (shape === 'dash') f.x = Math.min(maxX, Math.max(minX, f.x + f.face * pw.range)); // 一閃到停止點
+    castFx(ev.cast, v, from, f.x, f.y, f.face, pw.range);
+    pendingCast = SPECIALS.indexOf(ev.cast) + v * SPECIALS.length;
     hooks.sfx('magic');
-    if (ev.cast === 'shield') f.shieldT = pw.seconds;
-    else {
-      const box = ev.cast === 'fire' ? frontBox(f, pw.range, 12)
-        : ev.cast === 'thunder' ? { x0: s.view, x1: s.view + VIEW_W, y0: -99, y1: 999, z0: -999, z1: 999 }
-        : aroundBox(f, pw.range);
+    if (shape === 'guard') f.shieldT = pw.seconds;
+    else if (shape === 'heal') {
+      const add = Math.min(s.stats.maxHp - f.hp, Math.round(s.stats.maxHp * pw.heal));
+      f.hp += add;
+      if (add > 0) s.fx.push({ kind: 'num', x: f.x, y: f.y, t: 0, face: 1, range: -add, color: '#7ee08a', h: 28 });
+    } else {
+      const box = shape === 'line' ? frontBox(f, pw.range, 12) : shape === 'dash' ? lineBox(from, f.x, f.y) : aroundBox(f, pw.range);
       strike(box, pw.damage, (ev.cast === 'whirl' ? 30 : 12) * f.face);
     }
   }
@@ -540,10 +551,13 @@ function stepMe(inp: Input, revive: boolean, dt: number) {
   }
 }
 
-function castFx(kind: Special, x: number, y: number, face: 1 | -1, range: number) {
+/** from：施放的位置（衝刺的起點）；x：現在的位置（衝刺的停止點）。 */
+function castFx(kind: Special, v: Variant, from: number, x: number, y: number, face: 1 | -1, range: number) {
   const w = s.world;
-  const pts = kind === 'thunder' && w ? w.e.filter((e) => e[5] > 0 && e[2] >= s.view && e[2] <= s.view + VIEW_W).map((e) => [e[2], e[3]] as [number, number]) : undefined;
-  s.fx.push({ kind, x, y, t: 0, face, range: Number.isFinite(range) ? range : VIEW_W, pts });
+  if (VARIANT_SHAPE[kind][v] === 'dash') { s.fx.push({ kind, v, x: from, y, t: 0, face, range: Math.abs(x - from) }); return; }
+  const box = aroundBox({ x, y, z: 0, face }, range);
+  const pts = kind === 'thunder' && w ? w.e.filter((e) => e[5] > 0 && inBox(box, { x: e[2], y: e[3], z: 0 })).map((e) => [e[2], e[3]] as [number, number]) : undefined; // 落雷打到的位置
+  s.fx.push({ kind, v, x, y, t: 0, face, range, pts });
 }
 
 function breakIt(id: number) {

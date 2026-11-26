@@ -1,6 +1,6 @@
 // 公會地下城（S190）的物理與判定（純函式）：玩家移動與出招、敵人 AI、投射物、攻擊框、鏡頭。
 // 座標：x 往右（像素、無限）、y 是地面深度 0～DEPTH（往下是靠近鏡頭）、z 是離地高度。
-import { GHOST_SPEED, type EnemyKind, type Life, type Special, type Spawn } from './rules';
+import { GHOST_SPEED, type EnemyKind, type Life, type Special, type Spawn, type Variant } from './rules';
 
 export const VIEW_W = 320;
 export const VIEW_H = 180;
@@ -30,7 +30,7 @@ export const STAR_COOLDOWN = 0.5;
 
 export interface Body { x: number; y: number; z: number; face: 1 | -1 }
 /** tap：這格剛按下的左右（1／-1，0 沒按）；run：那一下是連按第二下。按下放開可能落在同一格，所以不能只看 dx。 */
-export interface Input { dx: number; dy: number; atk: boolean; jump: boolean; run: boolean; tap: number; shoot: boolean; special: boolean }
+export interface Input { dx: number; dy: number; atk: boolean; jump: boolean; run: boolean; tap: number; shoot: boolean; special: boolean; swap?: boolean }
 export type Held = 'crate' | 'rock' | null;
 export interface Fighter extends Body {
   vz: number;
@@ -46,18 +46,19 @@ export interface Fighter extends Body {
   downT: number;
   held: Held;
   special: Special | null;
+  variant: Variant; // 絕招選哪一招（S 切換；換卷軸也記著）
   shieldT: number;
   shootCd: number;
 }
 
 export function makeFighter(x: number, y: number): Fighter {
-  return { x, y, z: 0, vz: 0, face: 1, hp: 100, act: 'idle', actT: 0, hitDone: false, combo: 0, comboT: 9, run: 0, downs: 0, life: 'up', downT: 0, held: null, special: null, shieldT: 0, shootCd: 0 };
+  return { x, y, z: 0, vz: 0, face: 1, hp: 100, act: 'idle', actT: 0, hitDone: false, combo: 0, comboT: 9, run: 0, downs: 0, life: 'up', downT: 0, held: null, special: null, variant: 0, shieldT: 0, shootCd: 0 };
 }
 
 export const attacking = (a: Act) => a === 'atk1' || a === 'atk2' || a === 'atk3' || a === 'jatk' || a === 'throw' || a === 'cast';
 
 /** 這一格發生的事：出手判定（melee）、丟出東西、放絕招。 */
-export interface FighterEvents { melee?: Act; thrown?: Exclude<Held, null> | 'star'; cast?: Special }
+export interface FighterEvents { melee?: Act; thrown?: Exclude<Held, null> | 'star'; cast?: Special; variant?: Variant }
 
 /** 走一格：bounds 是可以走的 x 範圍（鏡頭左右緣）。speed 是升級後的移速倍率。 */
 export function stepFighter(f: Fighter, inp: Input, speed: number, dt: number, minX: number, maxX: number): FighterEvents {
@@ -71,6 +72,7 @@ export function stepFighter(f: Fighter, inp: Input, speed: number, dt: number, m
     return ev;
   }
   const ghost = f.life === 'ghost';
+  if (inp.swap && f.special) f.variant = f.variant ? 0 : 1;
   if (f.act === 'hurt') {
     f.actT += dt;
     if (f.actT >= HURT_SECONDS) f.act = 'idle';
@@ -91,6 +93,7 @@ export function stepFighter(f: Fighter, inp: Input, speed: number, dt: number, m
   if (!ghost && !busy) {
     if (inp.special && f.special) {
       ev.cast = f.special;
+      ev.variant = f.variant;
       f.special = null;
       start(f, 'cast');
     } else if (inp.atk) {
@@ -150,6 +153,8 @@ export function frontBox(b: Body, reach = REACH, depth = 8): Box {
 export function aroundBox(b: Body, r: number): Box {
   return { x0: b.x - r, x1: b.x + r, y0: b.y - r * 0.4, y1: b.y + r * 0.4, z0: -Infinity, z1: Infinity };
 }
+/** 衝刺打的那一排：從 x0 到 x1（不分前後）、上下 depth。 */
+export const lineBox = (x0: number, x1: number, y: number, depth = 12): Box => ({ x0: Math.min(x0, x1), x1: Math.max(x0, x1), y0: y - depth, y1: y + depth, z0: -Infinity, z1: Infinity });
 export const inBox = (box: Box, b: Pick<Body, 'x' | 'y' | 'z'>) =>
   b.x >= box.x0 && b.x <= box.x1 && b.y >= box.y0 && b.y <= box.y1 && b.z >= box.z0 && b.z <= box.z1;
 

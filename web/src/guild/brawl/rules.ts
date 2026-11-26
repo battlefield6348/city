@@ -10,6 +10,16 @@ export const STEP: Record<Upgrade, number> = { hp: 0.2, atk: 0.15, speed: 0.1, s
 export const CAP = { speed: 1.5, special: 1 };
 export const UPGRADE_LABEL: Record<Upgrade, string> = { hp: '❤️ 體力', atk: '⚔️ 攻擊力', speed: '👟 移動速度', special: '✨ 絕招強化' };
 export const SPECIAL_LABEL: Record<Special, string> = { fire: '🔥 火焰', thunder: '⚡ 雷電', whirl: '🌪️ 旋風', shield: '🛡️ 護盾' };
+/** 絕招分支（使用者要求）：拿著卷軸按 S 切換。0／1 各是什麼招。 */
+export type Variant = 0 | 1;
+export const VARIANT_LABEL: Record<Special, [string, string]> = {
+  fire: ['火焰噴射', '爆炎'], thunder: ['雷閃', '落雷'], whirl: ['旋風', '旋風衝刺'], shield: ['護盾', '治癒'],
+};
+/** 招式的打法：line 往前一長條、around 身邊一圈、dash 人衝到停止點並打中間一排、guard 護盾、heal 補血。 */
+export const VARIANT_SHAPE: Record<Special, [Shape, Shape]> = {
+  fire: ['line', 'around'], thunder: ['dash', 'around'], whirl: ['around', 'dash'], shield: ['guard', 'heal'],
+};
+export type Shape = 'line' | 'around' | 'dash' | 'guard' | 'heal';
 
 export const FRIENDLY = 0.3;
 export const DROP = { minion: 0.1, barrel: 0.15, boss: 1 } as const;
@@ -58,14 +68,19 @@ export function hit(base: number, atk: number, friendly: boolean): number {
   return Math.max(1, Math.round(base * atk * (friendly ? FRIENDLY : 1)));
 }
 
-/** 絕招威力：range 像素、damage 每次、seconds 持續（護盾的強化加在 seconds）。 */
-export function specialPower(k: Special, bonus: number): { range: number; damage: number; seconds: number } {
+/** 絕招威力：range 像素（dash 是衝多遠）、damage 每次、seconds 持續（護盾的強化加在 seconds）、heal 補最大血量的幾成。 */
+export function specialPower(k: Special, bonus: number, v: Variant = 0): { range: number; damage: number; seconds: number; heal: number } {
   const m = 1 + bonus;
-  switch (k) {
-    case 'fire': return { range: 140 * m, damage: 30 * m, seconds: 0.6 };
-    case 'thunder': return { range: Infinity, damage: 25 * m, seconds: 0.5 };
-    case 'whirl': return { range: 48 * m, damage: 20 * m, seconds: 1 };
-    case 'shield': return { range: 24, damage: 10, seconds: 4 * m };
+  const p = (range: number, damage: number, seconds = 0.5, heal = 0) => ({ range, damage, seconds, heal });
+  switch (`${k}${v}`) {
+    case 'fire0': return p(140 * m, 30 * m, 0.6);
+    case 'fire1': return p(56 * m, 45 * m); // 爆炎：範圍小、傷害高
+    case 'thunder0': return p(130 * m, 60 * m); // 雷閃：衝過去，中間一排巨量傷害
+    case 'thunder1': return p(150 * m, 25 * m); // 落雷：傷害一般、範圍廣
+    case 'whirl0': return p(48 * m, 20 * m, 1);
+    case 'whirl1': return p(110 * m, 18 * m, 0.6); // 旋風衝刺
+    case 'shield0': return p(24, 10, 4 * m);
+    default: return p(24, 0, 0.5, 0.35 * m); // 治癒
   }
 }
 

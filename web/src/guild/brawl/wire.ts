@@ -21,7 +21,7 @@ export interface PlayerWire {
   c?: number; // 剛被隊友打到冒的碎嘴（CHATTER 第幾句），只帶一次
   rv?: number; // 救人進度 0～1（大家看得到圈圈）
   sh?: 1; // 護盾生效中
-  k?: number; // 剛放的絕招（SPECIALS 第幾個），只帶一次，隊友照它畫特效
+  k?: number; // 剛放的絕招（SPECIALS 第幾個＋第二招再加 SPECIALS.length），只帶一次，隊友照它畫特效
   pj?: [number, number, number, number][]; // 自己丟出去還在飛的東西 [x, y, z, 1 箱子／2 罐子／3 飛鏢，往左飛是負的]（只畫）
 }
 export interface RoomWire { members: number[]; open: boolean }
@@ -81,7 +81,7 @@ function parsePlayer(v: unknown): PlayerWire {
   if (p.c !== undefined) { need(int(p.c, 0, 99)); out.c = p.c as number; }
   if (p.rv !== undefined) { need(num(p.rv, 0, 1)); out.rv = p.rv as number; }
   if (p.sh === 1) out.sh = 1;
-  if (p.k !== undefined) { need(int(p.k, 0, SPECIALS.length - 1)); out.k = p.k as number; }
+  if (p.k !== undefined) { need(int(p.k, 0, SPECIALS.length * 2 - 1)); out.k = p.k as number; }
   if (p.pj !== undefined) out.pj = tuples(p.pj, LIMIT.pj, 4, (t) => num(t[0]) && num(t[1]) && num(t[2]) && int(Math.abs(t[3] as number), 1, 3)) as [number, number, number, number][];
   return out;
 }

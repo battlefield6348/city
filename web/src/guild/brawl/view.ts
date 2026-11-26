@@ -3,7 +3,7 @@
 import { image } from '../art';
 import { ninjaCharacterURL, NINJA_AVATARS } from '@/pixelArt/ninjaAdventure';
 import { avatarOf } from '@/city/avatars';
-import { SPECIALS, SPECIAL_LABEL, isBoss, type Special } from './rules';
+import { SPECIALS, SPECIAL_LABEL, VARIANT_LABEL, isBoss, type Special } from './rules';
 import { VIEW_H, VIEW_W, attacking, type Act } from './sim';
 import { ENEMY_KINDS, FOOD, type PlayerWire } from './wire';
 import { SHOT_KIND, myKills, s, teammates, type Fx } from './session';
@@ -227,7 +227,7 @@ function drawFx(ctx: CanvasRenderingContext2D, fx: Fx) {
     case 'num': // 扣血數字：往上飄、最後淡掉
       ctx.save();
       ctx.globalAlpha = Math.min(1, (0.9 - t) * 4);
-      text(ctx, `-${fx.range}`, x, ground - (fx.h ?? 28) - t * 24, fx.color);
+      text(ctx, fx.range < 0 ? `+${-fx.range}` : `-${fx.range}`, x, ground - (fx.h ?? 28) - t * 24, fx.color);
       ctx.restore();
       break;
     case 'hit':
@@ -246,12 +246,27 @@ function drawFx(ctx: CanvasRenderingContext2D, fx: Fx) {
       break;
     }
     case 'fire': {
+      if (fx.v) { // 爆炎：身邊一圈火團往外竄
+        for (let k = 0; k < 8; k++) {
+          const a = (k * Math.PI) / 4, r = fx.range * Math.min(1, t * 5);
+          flame(ctx, x + Math.cos(a) * r, ground + Math.sin(a) * r * 0.4, t - (k % 2) * 0.04, k);
+        }
+        break;
+      }
       const n = Math.max(3, Math.floor(fx.range / 16));
       for (let k = 0; k < n; k++) flame(ctx, x + fx.face * (14 + k * 16), ground - (k % 2) * 3, t - k * 0.03, k);
       break;
     }
     case 'thunder': {
       const f = Math.floor(t * 12);
+      if (!fx.v) { // 雷閃：起點到停止點一道鋸齒電光，沿路冒光點
+        if (f < 6 && f !== 3) for (let i = 0; i * 4 < fx.range; i++) {
+          const jy = ((i * 7 + f * 3) % 5) - 2;
+          block(ctx, x + fx.face * i * 4, ground - 10 + jy, 4, 2, i % 3 ? '#fff6c0' : '#ffe040');
+        }
+        for (let i = 0; i <= fx.range; i += 32) strip(ctx, FX_SHEET.magic, t - 0.05, x + fx.face * i, ground - 10);
+        break;
+      }
       if (f < 2) { ctx.save(); ctx.globalAlpha = f ? 0.15 : 0.3; block(ctx, 0, 0, VIEW_W, VIEW_H, '#fff6c0'); ctx.restore(); }
       for (const [i, [px, py]] of (fx.pts ?? []).entries()) {
         if (f < 5 && f !== 2) bolt(ctx, sx(px), sy(py) - 8, i * 13 + f); // 第 3 格熄一下，像閃電在閃
@@ -260,6 +275,13 @@ function drawFx(ctx: CanvasRenderingContext2D, fx: Fx) {
       break;
     }
     case 'whirl': {
+      if (fx.v) { // 旋風衝刺：沿路一串塵圈與樹葉
+        for (let i = 0; i <= fx.range; i += 24) {
+          strip(ctx, FX_SHEET.dust, t, x + fx.face * i, ground - 4, 1);
+          strip(ctx, FX_SHEET.leaf, t, x + fx.face * i, ground - 12 - (i % 3) * 4, 1, true, Math.floor(t * 10) + i);
+        }
+        break;
+      }
       strip(ctx, FX_SHEET.dust, t, x, ground - 4, Math.max(1, Math.round((fx.range * 2) / 30)));
       const r = fx.range * Math.min(1, t * 4);
       for (let i = 0; i < 6; i++) {
@@ -269,6 +291,7 @@ function drawFx(ctx: CanvasRenderingContext2D, fx: Fx) {
       break;
     }
     case 'shield':
+      if (fx.v) { strip(ctx, FX_SHEET.magic, t, x, ground - 14, 1.5); break; } // 治癒
       strip(ctx, FX_SHEET.circle, t, x, ground - 8, 1.2);
       break;
   }
@@ -368,7 +391,7 @@ function hud(ctx: CanvasRenderingContext2D) {
   // 右上：段數、擊倒、連擊
   text(ctx, w.ph === 'wait' ? '暖身區（道具無限補充）' : `第 ${w.s} 段${isBoss(w.s) ? ' 👑BOSS' : ''}`, VIEW_W - 4, 12, '#ffe680', 'right');
   text(ctx, `擊倒 ${myKills()}  連擊 ${s.combo}`, VIEW_W - 4, 23, '#fff', 'right');
-  if (s.f.special) text(ctx, `C：${SPECIAL_LABEL[s.f.special]}`, VIEW_W - 4, 34, '#9fe0ff', 'right');
+  if (s.f.special) text(ctx, `C：${SPECIAL_LABEL[s.f.special].split(' ')[0]} ${VARIANT_LABEL[s.f.special][s.f.variant]}（S 換招）`, VIEW_W - 4, 34, '#9fe0ff', 'right');
   const boss = w.e.find((e) => ENEMY_KINDS[e[1]] === 'boss');
   if (boss) { text(ctx, 'BOSS', VIEW_W / 2, VIEW_H - 12, '#ff8080'); bar(ctx, VIEW_W / 2 - 60, VIEW_H - 8, 120, boss[5] / boss[6], '#e04848'); }
   if (w.ph === 'go' && Math.floor(s.time * 2) % 2) text(ctx, 'GO →', VIEW_W - 30, GROUND - 14, '#ffe680');
