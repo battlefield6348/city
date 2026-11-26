@@ -2671,3 +2671,7 @@ S122 提交範圍 `e6e634e..755a6d9`（中間夾著 S121 的 `fcc4244`、`cd7e47
 
 **範圍外（第二版）**
 - 不同場景素材、角色專屬特效顏色、破全公司紀錄的全公會通知與雕像皇冠、中途加入
+
+實作計畫：`docs/designs/2026-11-26-guild-brawl-plan.md`
+- 驗證（2026-11-26）：後端 `go test ./internal/brawl/`（檢視者 403、範圍檢查、只在變好時更新、排行與自己）、`go test -race ./internal/realtime/`（`TestBrawlRoomRelay`：只轉同房、離房收不到、同房斷線收得到 left）；前端 `src/guild/brawl/` 21 項；swiftshader 兩個帳號雙人實測：房間清單 → 加入 → 開始、隊友打到扣 3 點（10 的 30%）兩邊都看到碎嘴、打完第 1 段跳三選一、全員選完進第 2 段、倒地被按住 E 救起、全倒結算兩人各 POST 一次、紀錄碑排行正確；沒有四人實測與換主機實測
+- 新手指南反查（`check-guide-impact --base 4992c25`）：無需更新——非城市的改動是給地下城用的 `/api/city/brawl/records`、即時同步多一種「同房轉送」訊息與 `realtime.ts` 的三支函式，工單流程、權限、頁面都沒變；核對 `guide/articles.ts`、`tours.ts`、`operationDemos.ts`，沒有提到即時同步或公會的地方

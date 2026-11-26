@@ -1,0 +1,19 @@
+# web/src/guild/brawl/
+
+公會地下城橫向闖關（S190）：大廳樓梯（`world.ts` 站點 `dungeon`）按 E 進來，開房或加入（最多 4 人），2D 帶狀捲軸往右一段一段打下去。規格見主設計文件 S190。
+
+## 關鍵檔案
+
+- `rules.ts`（`rules.test.ts`，純函式）：數值與規則。升級三選一（`rollUpgrades`、`applyUpgrade`：Boss 段加倍、移速與絕招強化有 `CAP`）、掉落（`rollDrop`：小兵 10%、木桶 15%、Boss 必掉）、傷害（`hit`：友軍 `FRIENDLY` 30%、最少 1）、絕招（`specialPower`：強化加範圍與傷害，護盾加持續時間）、倒地（`zeroHp`：同一段第三次直接幽靈；`wiped`：沒人站著就結算）、每段敵人（`stageSpawns`：照段數與人數）、碎嘴 `CHATTER`、固定種子亂數 `rng`
+- `sim.ts`（`sim.test.ts`，純函式）：座標 x 往右、y 地面深度 0～`DEPTH`、z 離地高度；第 n 段戰場從 `n*SEG` 起寬一個畫面。`stepFighter`（走、跳、三段連擊 `COMBO_WINDOW`、衝刺、丟、放絕招；回傳這格的出手事件，判定只在 `HIT_AT` 那格一次）、`frontBox`／`aroundBox`／`inBox`、`stepEnemies`（近戰走向最近站著的人、前搖 `windT` 後判定；遠程保持距離丟石頭；只理 `life: 'up'`）、`stepShots`、`cameraX`（戰鬥中固定、GO 跟著隊伍中間但不甩掉最左的人、不往回）
+- `wire.ts`（`wire.test.ts`）：線上格式，**別人送的不可信**：數字要有限、陣列有上限、枚舉不認得整則丟（`parseMsg`），角色不認得換 null。兩條管道：城市廣播的 `{brawlLobby}`（房主每秒一則，樓梯前的房間清單）、同房的 `sendBrawl`（伺服器只轉同房，見 `api/internal/realtime`）
+- `session.ts`：一局的狀態 `s` 與流程。房號＝開房的人當時的連線編號；房主電腦當主機（算敵人、投射物、掉落、段數流程 fight → pick → go，`WorldWire` 每 100 毫秒廣播）；主機斷線或 5 秒沒消息，剩下的人裡連線編號最小的接手（`migrate`，從最後一份世界 `hostFromWorld` 接著跑）。每個人算自己的角色：打中敵人送 `hits` 給主機扣、打中隊友送 `ff` 給對方自己扣（冒碎嘴，`CHATTER_GAP` 秒一句）；被敵人打到由主機放在 `WorldWire.hit`。掉落是各自的：主機替每個站著的人各擲一次，卷軸只有那個人看得到撿得到（食物 owner −1 誰都能吃）。倒地 15 秒內隊友按住 E 2 秒救起（`rv`），新的一段開始時幽靈與倒地的人回一半血重生、倒地次數歸零。結算時各自送 `POST /city/brawl/records`
+- `view.ts`：320×180 畫布繪製（CSS 整數倍放大）：地牢牆與火把、公會同一組石磚、角色只用 Ninja Adventure 的左右兩欄（列 0～3 走、4 出手、5 跳）、敵人用現有角色（`ENEMY_SPRITE`，Boss 放大 2 倍）、道具與掉落、特效、HUD；每 5 段 `filter` 換色調
+- `main.ts`：進出點 `open({ exit })`／`close()`／`isOpen()`。`#brawl-root` 掛在 `#guild-root` 裡（沿用公會字型、按鈕），開著時按鍵在 window capture 階段全部吃掉（公會收不到）；房間、升級、結算是 HTML 面板（`renderPanel` 只在內容變了才重畫）；開發時 `window.__brawl` 給 playwright
+
+## 慣例與約束
+
+- 公會那邊：`guild/main.ts` 的 `station('dungeon')` 先 `game.setPaused(true)` 再 `open`，`exit` 時恢復；公會 `close` 時先關地下城；紀錄碑是 `ui.ts` 的 `BUILDERS.records`
+- `CityView.vue` 收城市訊息時跳過 `brawlLobby`（不是城市狀態）
+- shortcut：成績、打中判定都由前端送，防不了改封包；箱子、食物兩個人同時撿可能都拿到；自己丟出去的東西別人只看得到位置（`pj`），判定在丟的人那邊
+- 測試：`npx vitest run src/guild/brawl/`；雙人實測用兩個 `browser.newContext()`，各自 `page.keyboard.press('9')` 走到樓梯
