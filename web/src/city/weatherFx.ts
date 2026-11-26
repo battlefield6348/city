@@ -4,7 +4,7 @@ import type { Box } from './walk';
 import type { Weather } from './season';
 
 // 雨雪（S85）在跟著鏡頭的方盒中循環；落葉（S93）只從實際樹冠生成，保存世界座標落向地面。
-// 地上的積水、積雪（S182）2026-11-26 使用者不滿意效果、要求拿掉，連同 depositTexture.ts 一起刪了。
+// 地上的積水、積雪（S182）2026-11-26 使用者不滿意效果、要求拿掉，連同 depositTexture.ts 一起刪了；S196 改由 weatherSurface.ts 在材質著色器裡畫，這裡只算雪量濕度（`ground()`）。
 // 強度（0～1）決定畫幾顆（`setDrawRange`）與雨的透明度；整組在 `scene` 裡（不在 city 群組，重建城市不動它）。
 
 /** 方盒的大小（世界單位，1 單位約 3.75 公尺）：鏡頭在正中間，水平 ±`W/2`、高 `H`。 */
@@ -72,6 +72,11 @@ export class WeatherFx {
   }
   readonly group = new THREE.Group();
   private t = 0;
+  // 地上積雪、濕度（S196，給 weatherSurface 的著色器）：下雪慢慢積、停了慢慢融；下雨幾十秒濕透、停了慢慢乾
+  /** 目前地上的雪量、濕度（0～1）。 */
+  ground() {
+    return { snow: this.snowCover, wet: this.wetness };
+  }
   private wetness = 0;
   private snowCover = 0;
   private dot = softDot();
@@ -120,6 +125,8 @@ export class WeatherFx {
 
   /** 每格：整組跟著鏡頭，照強度更新要畫的粒子。`mix` 是進出遊玩模式的漸變（0 就整組藏起來）。 */
   update(dt: number, camera: THREE.Camera, weather: Weather, mix: number, shelters: readonly WeatherShelter[] = []) {
+    this.wetness = THREE.MathUtils.clamp(this.wetness + dt * (weather.rain > 0.05 ? weather.rain / 28 : -1 / 75), 0, 1);
+    this.snowCover = THREE.MathUtils.clamp(this.snowCover + dt * (weather.snow > 0.05 ? weather.snow / 55 : -1 / (weather.rain > 0.05 ? 40 : 150)), 0, 1);
     const rain = weather.rain * mix;
     const snow = weather.snow * mix;
     const leaves = weather.leaves * mix;

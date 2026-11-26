@@ -1,5 +1,7 @@
 # web/src/city/
 
+- S196 積雪與雨天濕地：`weatherSurface.ts`（`patchWeather`／`patchWeatherTree` 給室外材質加著色器、`setWeatherSurface` 共用 uniform），雪量濕度在 `weatherFx.ground()`；場景 `updateWeatherSurface` 每秒補城市與郊區群組的材質、每格送遮蔽範圍。新的室外物件放進這兩個群組就自動有；不要積雪的網格標 `userData.noWeather`。
+
 - S195 夜店門口保鏢與 18+ 年齡確認：`bouncer.ts`（純函式：站位、推人時間軸 `pushAt`、台詞、`pickBouncer`、線上 `ob`）、`bouncerModel.ts`（`BouncerView` 兩名保鏢）、`CityAgeGate.vue`（復古確認視窗）；場景 `officeGate`／`answerAgeGate`／`updateShove`／`updateBouncers`，`setAgeGate` 由 CityView 照 `/me` 給；角色多 `knock`／`getup` 動作（`reversedClip`）；保鏢站位進 `walkBoxes`。待遊玩驗收，雙人同步未驗。
 
 - S194：CityHelp.vue／help.ts承接海邊船隻說明，城市右上角入口；工作指南不再放城市探索。

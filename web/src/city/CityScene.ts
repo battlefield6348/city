@@ -26,6 +26,7 @@ import { ExclaimMarks, exclaimGeometry } from './exclaim';
 import { StrollerView } from './strollerView';
 import { bouncerLine, bouncerPosts, packShove, pickBouncer, PUSH_BACK, PUSH_REARM, PUSH_SECONDS, pushAt, type AgeGate } from './bouncer';
 import { BouncerView } from './bouncerModel';
+import { patchWeatherTree, setWeatherSurface, MAX_SHELTERS } from './weatherSurface';
 import { atBar, BAR, atClubSwitch, atOfficeDoor, atOfficeExit, CLUB_SCREEN, fromOffice, inOffice, nearOfficeSeat, OFFICE, OFFICE_H, officeDoorOutside, officeSite, officeWalk, type OfficeSite } from './office';
 import { buildOfficeRoom, fitOfficeKit, makeClubBuilding, makeOfficeSign, OFFICE_FILES, OFFICE_URL, updateOfficeRoom, type OfficeKit } from './officeModel';
 import { isStreak, LOOK_SECONDS, REACT_RANGE, STUN_SECONDS } from './strollers';
@@ -8202,6 +8203,23 @@ export class CityScene {
   }
 
   // ===== 夜店門口的保鏢與年齡確認（S195） =====
+
+  // 地上積雪與濕地（S196，見 weatherSurface.ts）：城市與郊區群組的材質每秒補一次（新建的物件、換的車款也補到）；
+  // 遮蔽＝住家、車庫、好市多（照 weatherShelter，屋頂下 0.15 以下）與城外地標（聖地、基地建築等，外框裡高度 6 成以下：室內地板不積）
+  private weatherPatchAt = 0;
+  private updateWeatherSurface(dt: number, shelters: ReadonlyArray<{ box: Box; roof: number }>) {
+    this.weatherPatchAt -= dt;
+    if (this.weatherPatchAt <= 0) {
+      this.weatherPatchAt = 1;
+      patchWeatherTree(this.city);
+      if (this.suburbGroup) patchWeatherTree(this.suburbGroup);
+    }
+    const g = this.weatherFx.ground();
+    const k = this.pixelOn ? 0 : this.timeMix;
+    const list = shelters.map((s) => ({ box: s.box, cut: s.roof - 0.15 }));
+    for (const l of this.landmarks.values()) if (list.length < MAX_SHELTERS) list.push({ box: l.box, cut: l.y + l.top * 0.6 });
+    setWeatherSurface(g.snow * k, g.wet * k, this.dimSky, list);
+  }
 
   /** CityView 照帳號給（/me 的 age_gate、手機設定改了也給）；只影響下一次要進門。 */
   setAgeGate(g: AgeGate) {
@@ -19992,6 +20010,7 @@ export class CityScene {
     const store = this.suburbs?.costco;
     if (store) weatherShelter.push({ box: store.inner, roof: COSTCO_WALL_H });
     this.weatherFx.update(dt, this.camera, this.weather, this.timeMix, weatherShelter);
+    this.updateWeatherSurface(dt, weatherShelter);
     this.skyBodies.update(this.camera, this.atm.bodies, this.atm.night, Math.max(this.weather.rain, this.weather.snow * 0.6), this.timeMix);
     this.updateFireworks();
     this.updateCelebrations();
