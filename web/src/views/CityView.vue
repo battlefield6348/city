@@ -451,6 +451,7 @@ onBeforeUnmount(() => clearTimeout(driveHintTimer));
 // 血量（S35）：被打時 hurtFlash 加一，閃紅的元素換 key 重播動畫
 const hp = ref(MAX_HP);
 const hurtFlash = ref(0);
+const hurtByCrash=ref(false);
 // 吃到補血零食（S36-6）：一次補 5 以上（回血每次只補一點）畫面邊緣閃綠
 const healFlash = ref(0);
 // 手上的武器與身上每種槍的子彈（S35）
@@ -527,7 +528,7 @@ onMounted(async () => {
     },
     car: (h) => (carHint.value = h),
     hopNotice: (text)=>{hopNotice.value=text;if(text)message.info(`Hop · ${text}`,{duration:5000});},
-    hopCrash: ()=>openHopIncident(),
+    hopCrash: ()=>{hurtByCrash.value=true;openHopIncident();},
     promptLabel: (label) => (promptLabel.value = label),
     rush: (info) => (rushHud.value = info),
     rushHit: (cause) => (rushHit.value = { cause, n: (rushHit.value?.n ?? 0) + 1 }),
@@ -598,7 +599,7 @@ onMounted(async () => {
     hp: (h, hurt) => {
       if (h - hp.value >= 5) healFlash.value++;
       hp.value = h;
-      if (hurt) hurtFlash.value++;
+      if (hurt) {hurtByCrash.value=false;hurtFlash.value++;}
     },
     tower: (h) => (towerHint.value = h),
     follow: (id) => (followId.value = id),
@@ -1706,7 +1707,7 @@ onBeforeUnmount(offChange);
         <div v-if="cityMode === 'walk' && !dead && !piloting && !rebuildHud" class="hp" role="meter" aria-label="血量" :aria-valuenow="Math.round(hp)" aria-valuemin="0" :aria-valuemax="MAX_HP" data-testid="city-hp">
           <div class="hp-bar" :class="{ 'hp-bar--low': hp <= 40 }" :style="{ width: `${(hp / MAX_HP) * 100}%` }" />
         </div>
-        <div v-if="hurtFlash" :key="hurtFlash" class="hurt-flash" />
+        <div v-if="hurtFlash" :key="hurtFlash" class="hurt-flash" :class="{ 'hurt-flash--crash': hurtByCrash }" aria-hidden="true" data-testid="city-hurt" />
         <div v-if="hitMark.n && cityMode === 'walk'" :key="hitMark.n" class="hit-mark" :class="{ 'hit-mark--kill': hitMark.kill }" data-testid="city-hit" />
         <div v-if="healFlash" :key="`heal-${healFlash}`" class="heal-flash" />
         <!-- 狙擊鏡（S35-3）：圓形視野外面塗黑、中間十字 -->
@@ -2493,6 +2494,11 @@ onBeforeUnmount(offChange);
   pointer-events: none;
   box-shadow: inset 0 0 120px 20px rgba(220, 30, 30, 0.75);
   animation: hurt 0.45s ease-out forwards;
+}
+.hurt-flash--crash {
+  z-index: 6; /* 手機在4，事故紅邊需覆蓋整個城市畫面且不擋操作。 */
+  box-shadow: inset 0 0 120px 25px rgba(220, 30, 30, 0.85);
+  animation-duration: 5s;
 }
 @keyframes hurt {
   to {

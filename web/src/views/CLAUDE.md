@@ -1,5 +1,7 @@
 # web/src/views/
 
+- S191事故紅邊：hurtByCrash由hp重置、hopCrash設定，事故紅邊圖層6／5秒，手機4下方；pointer-events:none，減少動態保留單段停留。
+
 - S194：城市玩法視窗由CityView開關並納入暫停，GuideView更多教學移除city-sea，說明內容改city/help.ts。
 
 - S191 事故：Scene hopCrash事件自動開／解鎖手機並切Hop，使用CityPhone公開openApp清除覆蓋層；一般hopNotice不觸發。
