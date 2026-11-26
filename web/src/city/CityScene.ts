@@ -97,6 +97,7 @@ import {
 import { allied, phaseSpeed, stagePendulums, BELL, BELL_DELAY, HOLD_TO_WIN, holderAt, playerHitHolder, playerZap, penSpot, wallBoxes, applyRush, createRush, GOAL, GRAB_R, ITEM_LABELS, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, PEN, playerGrab, playerShove, playerUse, rankOf, RUSH_EVERY, RUSH_MAX, rushBoxes, rushClock, rushPhase, rushWorld, BOOST, START_S, LANE_HW, stepRush, type KnockCause, type RushEvent, type RushPlayer, type RushPhase, type RushState } from './ps5Rush';
 import { RushView } from './ps5RushModel';
 import { atLabDoor } from './lab';
+import { fadeOutTitanTheme, playTitanTheme, stopTitanTheme, titanThemePlaying } from './sacredSound';
 import { makeLab } from './labModel';
 import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type DiscoMode, type HomeView, type HomeUseState } from './costcoModel';
 
@@ -214,6 +215,7 @@ import { flickerCandles, lightCandles, makeChurch, type ChurchModel } from './ch
 import { GATES, gatesOf, startLap, stepLap, type Gate, type Lap } from './race';
 import { TRACK_ROAD_W, type TrackKind } from './raceTrack';
 const TRACK_CARS = 2; // 賽道入口停車場（S134）：前兩格停跑車（updateLots 補），後兩格是機車停車點（bikes）
+const TITAN_GONE_MS = 1500; // 巨人變身的音樂（S188）：別人的巨人一時沒收到狀態多久才算消失（毫秒）
 import { inPolygon, roadDist, siteToWorld, underLowDeck } from './suburbs';
 import { CAR_GAP as TRAIN_GAP, CAR_LEN as TRAIN_CAR, CARS as TRAIN_CARS, doorsOpen, FLOOR, PLAT_IN, PLAT_OUT, PLATFORM_LEN, mountainBranch, railFor, railPose, RAIL_Y, type Rail, STAIR_OUT, type Station, stationFloor, TRAIN_LEN as TRAIN_LEN_ALL, trainOver, trainsAt, TRANSFER_GAP, UNDER_Y } from './rail';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -4745,6 +4747,7 @@ export class CityScene {
    * 走進去的飛行還沒結束也可以按，直接從半路飛回去；重複按就從目前位置重新飛。
    */
   exitWalk() {
+    stopTitanTheme();
     if(this.hopRiding){this.events.hopNotice?.('Hop 乘車中，請抵達後按 E 下車。');return;}
     this.endRebuild(true);
     this.seaCombat?.stop();
@@ -12591,6 +12594,27 @@ export class CityScene {
     rig.root.userData.born = performance.now();
   }
 
+  // 巨人變身的音樂（使用者 2026-11-26）：只給在城裡走動的人。城裡出現一個還沒播過的活巨人（自己變身、別人變身、電腦巨人）就從頭播；
+  // 巨人都消失或被打倒（倒地動畫中也算）就淡出 TITAN_FADE 秒再停；自己離開城市（回俯瞰）直接停。
+  // 不綁在 titanArrival：那裡只在別人剛變身 3 秒內收到才觸發，畫面卡一點就漏掉。
+  // 別人的巨人一時沒收到狀態（網路抖、分頁卡）等 TITAN_GONE_MS 才算消失，不然會淡出又當成新的巨人從頭播（實測抓到）；被打倒馬上算
+  private titanHeard = new Map<string, number>(); // 巨人 → 最後一次看到它活著（performance.now）
+  private updateTitanTheme() {
+    const now = performance.now(), k = this.kaiju;
+    const seen = new Map<string, boolean>(); // 這格看到的巨人 → 活著
+    for (const [id, p] of this.peers) if (p.state.kaiju > 0 && p.state.titan) seen.set(String(id), p.state.kaijuHp > 0);
+    if (k?.titan) seen.set(`me:${k.until}`, k.dying === null && k.hp > 0);
+    const fresh: string[] = [];
+    for (const [key, alive] of seen) {
+      if (!alive) this.titanHeard.delete(key);
+      else { if (!this.titanHeard.has(key)) fresh.push(key); this.titanHeard.set(key, now); }
+    }
+    for (const [key, at] of this.titanHeard) if (!seen.has(key) && now - at > TITAN_GONE_MS) this.titanHeard.delete(key);
+    if (this.mode !== 'walk') return stopTitanTheme();
+    if (fresh.length) playTitanTheme();
+    else if (!this.titanHeard.size && titanThemePlaying()) fadeOutTitanTheme();
+  }
+
   // 巨人長大：變身後 TITAN_GROW 秒從 0.1 長到原大（先快後慢）
   private titanGrow(rig: KaijuRig) {
     const born = rig.root.userData.born as number | undefined;
@@ -16348,6 +16372,7 @@ export class CityScene {
   }
 
   dispose() {
+    stopTitanTheme();
     this.clearHopCars();
     this.drunkFx?.dispose();
     this.cookingAudio.dispose();
@@ -19563,6 +19588,7 @@ export class CityScene {
     this.drawArmy(dt);
     this.updateDebris(dt);
     this.updateWanted(dt);
+    this.updateTitanTheme();
     this.updateHeli(dt);
     this.updatePlane(dt);
     this.updateBoats(dt);

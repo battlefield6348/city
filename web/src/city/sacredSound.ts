@@ -106,6 +106,41 @@ export function setSoundMuted(m: boolean) {
   }
   if (bus) bus.master.gain.setTargetAtTime(m ? 0 : MASTER, bus.ctx.currentTime, 0.08);
   refreshAmbient();
+  if (m) stopTitanTheme();
+}
+
+// 巨人變身的音樂（S188，使用者 2026-11-26 提供的音檔）：城裡有人變成巨人時，在城裡走動的人播一次；
+// 已經在播就不重來（淡出中又有人變身就從頭再播）；巨人都消失或被打倒時淡出 TITAN_FADE 秒再停，離開城市直接停
+// （場景判斷，見 CityScene 的 titanArrival／updateTitanTheme）
+const TITAN_VOLUME = 0.6;
+export const TITAN_FADE = 3; // 秒（使用者 2026-11-26）
+let titanTheme: HTMLAudioElement | null = null;
+let titanFade: ReturnType<typeof setInterval> | null = null;
+const cancelFade = () => { if (titanFade) clearInterval(titanFade); titanFade = null; };
+export function playTitanTheme() {
+  if (muted) return;
+  titanTheme ??= new Audio(import.meta.env.BASE_URL + 'sounds/titan/theme.mp3');
+  if (!titanTheme.paused && !titanFade) return;
+  cancelFade();
+  titanTheme.currentTime = 0;
+  titanTheme.volume = TITAN_VOLUME;
+  void titanTheme.play().catch(() => {}); // 瀏覽器擋自動播放（還沒點過畫面）就算了
+}
+/** 在播而且還沒開始淡出。 */
+export const titanThemePlaying = () => !!titanTheme && !titanTheme.paused && !titanFade;
+export function fadeOutTitanTheme() {
+  const el = titanTheme;
+  if (!el || el.paused || titanFade) return;
+  const from = el.volume, start = performance.now();
+  titanFade = setInterval(() => {
+    const k = Math.min(1, (performance.now() - start) / (TITAN_FADE * 1000));
+    el.volume = from * (1 - k);
+    if (k >= 1) stopTitanTheme();
+  }, 50);
+}
+export function stopTitanTheme() {
+  cancelFade();
+  if (titanTheme && !titanTheme.paused) titanTheme.pause();
 }
 
 /** 夜晚（深色模式）沒有鳥叫。 */
@@ -561,6 +596,7 @@ function startAmbient(b: Bus, kind: AmbientKind) {
 
 /** 離開城市頁面：停掉環境音、關掉 AudioContext。 */
 export function disposeSound() {
+  stopTitanTheme();
   wantAmbient = null;
   wantBeach = false;
   ambient?.stop();
