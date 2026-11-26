@@ -36,3 +36,4 @@ Go 後端（gin + gorm + PostgreSQL），提供 IINI City 的 REST API。
 - S130：`internal/guild` 公會布告欄 AI 擬稿（`POST /api/city/guild/draft`，LLM 代理、不寫入），`server.Config.LLM` 由 `cmd/server` 照環境變數給。
 
 - S195：migration `202611261800_add_user_age_gate` 加 `users.age_gate`（CHECK adult／minor），`PUT /api/me/age-gate`，見 internal/auth、internal/user 的 CLAUDE.md。
+- S197：migration `202611261900_add_user_titan_slayer` 加 `users.titan_slayer`（預設 false），`POST /api/me/titan-slain`、`PUT /api/me/avatar` 收 `scout`，見 internal/auth、internal/user 的 CLAUDE.md。

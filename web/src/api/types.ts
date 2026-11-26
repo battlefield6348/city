@@ -13,6 +13,8 @@ export interface User {
   color: string | null;
   // 城市夜店門口的年齡確認（S195 彩蛋，不是真的年齡驗證）：adult／minor；沒帶＝尚未確認。只有 /me 會帶
   age_gate?: 'adult' | 'minor';
+  // 城市裡砍倒過巨人（S197）：true 才能選調查兵團角色（avatar "scout"）
+  titan_slayer?: boolean;
   created_at: string;
   updated_at: string;
 }

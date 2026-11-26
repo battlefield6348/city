@@ -78,5 +78,10 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = await api<User>('PUT', '/me/age-gate', { age_gate: ageGate });
   }
 
-  return { token, user, isAdmin, canEdit, clear, login, logout, ensureUser, setAvatar, setColor, setAgeGate };
+  // 城市裡砍倒巨人（S197）：記下來，角色多一個調查兵團可以選
+  async function titanSlain() {
+    user.value = await api<User>('POST', '/me/titan-slain');
+  }
+
+  return { token, user, isAdmin, canEdit, clear, login, logout, ensureUser, setAvatar, setColor, setAgeGate, titanSlain };
 });

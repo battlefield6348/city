@@ -41,3 +41,4 @@
 由 `internal/server` 掛在 `/api` 下；依賴 `internal/user` 的模型與密碼函式（反向不依賴，避免循環 import）。
 
 - S195：`PUT /me/age-gate`（`changeAgeGate`，sessionOnly）：`age_gate` 只收 `adult`／`minor`／null，沒送欄位 400。
+- S197：`POST /me/titan-slain`（`titanSlain`，sessionOnly）：城市裡砍倒巨人的獎勵，設 `titan_slayer`（城市戰鬥在各自電腦算，後端無法驗，同其他城市玩法信任登入的人）；`changeAvatar` 多收 `user.ScoutAvatar`（"scout"），沒 `TitanSlayer` 回 403。檢視者白名單（`viewer_test.go`）多這條。

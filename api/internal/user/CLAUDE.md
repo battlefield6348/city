@@ -27,3 +27,4 @@
 - S130：`GET /people` 多帶 `avatar`（城市角色，null＝沒選過），冒險者公會畫不在線的人的 NPC、名人堂頭像用。
 
 - S195：`User.AgeGate`（`age_gate,omitempty`，`AgeAdult`／`AgeMinor`，nil＝尚未確認），夜店年齡確認彩蛋；`GET ""` 成員清單清掉這欄。
+- S197：`User.TitanSlayer`（`titan_slayer`，砍倒過巨人）、`ScoutAvatar` 常數（調查兵團角色，不在 `Avatars` 裡、`ValidAvatar` 不認，由 `changeAvatar` 另外照 `TitanSlayer` 放行）。

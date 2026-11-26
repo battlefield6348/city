@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 import { NButton, NModal, useMessage } from 'naive-ui';
 
-import { AVATARS, avatarOf, avatarPreviewUrl, type Avatar } from '@/city/avatars';
+import { AVATARS, SCOUT, SCOUT_BASE, avatarOf, avatarPreviewUrl, isScout } from '@/city/avatars';
 import { useAuthStore } from '@/stores/auth';
 
 const show = defineModel<boolean>('show', { required: true });
@@ -11,10 +11,11 @@ const message = useMessage();
 const saving = ref(false);
 
 // 目前用的角色（沒選過時是依 id 輪流到的那個）
-const current = computed(() => (auth.user ? avatarOf(auth.user) : null));
+const current = computed(() => (!auth.user ? null : isScout(auth.user) ? SCOUT : avatarOf(auth.user)));
+const slayer = computed(() => !!auth.user?.titan_slayer); // 砍倒過巨人才解鎖調查兵團（S197）
 
 // 點了就存；null 是恢復預設
-async function choose(avatar: Avatar | null) {
+async function choose(avatar: string | null) {
   saving.value = true;
   try {
     await auth.setAvatar(avatar);
@@ -46,6 +47,21 @@ async function choose(avatar: Avatar | null) {
         <img :src="avatarPreviewUrl(a)" :alt="a" width="64" height="64" />
       </button>
     </div>
+    <button
+      type="button"
+      class="avatar-option avatar-scout"
+      :class="{ 'avatar-option--on': current === SCOUT }"
+      :aria-pressed="current === SCOUT"
+      :disabled="saving || !slayer"
+      data-testid="avatar-scout"
+      @click="choose(SCOUT)"
+    >
+      <img :src="avatarPreviewUrl(SCOUT_BASE)" alt="" width="48" height="48" />
+      <span>
+        <strong>調查兵團</strong>
+        <small>{{ slayer ? '砍倒過巨人的獎勵：一直穿著披風' : '🔒 在城市裡砍倒一隻巨人後解鎖' }}</small>
+      </span>
+    </button>
     <n-button v-if="auth.user?.avatar" size="small" quaternary :disabled="saving" @click="choose(null)">
       恢復預設（依帳號分配）
     </n-button>
@@ -77,6 +93,30 @@ async function choose(avatar: Avatar | null) {
 }
 .avatar-option--on {
   border-color: var(--iini-accent);
+}
+.avatar-scout {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin-bottom: 8px;
+  text-align: left;
+  color: inherit;
+}
+.avatar-scout img {
+  width: 48px !important;
+  flex: none;
+}
+.avatar-scout span {
+  display: flex;
+  flex-direction: column;
+}
+.avatar-scout small {
+  color: var(--iini-text-muted);
+}
+.avatar-scout:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 .avatar-option img {
   display: block;

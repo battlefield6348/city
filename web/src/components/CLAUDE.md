@@ -23,3 +23,4 @@
 - `SummonPrompt.vue`（S136）：管理員在冒險者公會召回所有人時，不在城市頁的人跳一則通知（naive-ui `message`，15 秒、可關）加「前往」按鈕（`router.push({ name: 'city', query: { guild: '1' } })`，CityView 載好就打開公會）；在城市頁、檢視者、自己召回的不跳；`App.vue` 掛在 `n-message-provider` 裡面（同 `CompletionPrompt`）
 
 - `CityLoadingTips.vue`（城市 loading 的探索提示，`CityView` 在遊玩模式的載入畫面用）：文案在 `city/loadingTips.ts` 的 `LOADING_TIPS`；每次載入照 `tipOrder` 洗牌、避開上次開頭（localStorage `iini.city.tip`，讀寫包 try/catch），5 秒輪播、「下一則」手動切換後重新計時。文案原則見 `docs/designs/2026-11-13-city-loading-tips.md`
+- S197：`AvatarModal` 多一格「調查兵團」（`data-testid="avatar-scout"`，送 `scout`），`auth.user.titan_slayer` 是 false 時鎖住並寫怎麼解鎖。

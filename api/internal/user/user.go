@@ -72,6 +72,8 @@ type User struct {
 	Color *string `json:"color"`
 	// 城市夜店門口的年齡確認（S195 彩蛋，不是真的年齡驗證）：AgeAdult／AgeMinor；nil＝尚未確認（不輸出欄位）。只有本人 /me 看得到，成員管理清單清掉
 	AgeGate *string `json:"age_gate,omitempty"`
+	// 城市裡砍倒過巨人（S197 獎勵）：true 才能選調查兵團角色 ScoutAvatar
+	TitanSlayer bool `json:"titan_slayer"`
 	// 移除時間；移除的帳號不出現在成員管理，但單、留言仍指向它（不用 gorm.DeletedAt，查詢要自己過濾）
 	DeletedAt *time.Time `json:"-"`
 }
@@ -98,6 +100,9 @@ func NormalizeColor(s string) (string, bool) {
 	}
 	return strings.ToLower(s), true
 }
+
+// ScoutAvatar 是砍倒過巨人才能選的調查兵團角色（S197），不在 Avatars 裡（前端用一般角色加制服畫）。
+const ScoutAvatar = "scout"
 
 // ValidAvatar 檢查是不是 Avatars 裡的名稱。
 func ValidAvatar(name string) bool {

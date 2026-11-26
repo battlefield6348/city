@@ -36,6 +36,7 @@ export interface PeerState {
   pose: AvatarPose;
   variant: number; // 開哪款車
   avatar: Avatar | null; // null：用帳號 id 輪流的那個
+  scout?: boolean; // 一直穿調查兵團衣服（S197，選了調查兵團角色的人送 sc: 1）
   hidden: boolean; // 分頁在背景：照樣顯示（使用者決定），但不當車流主機（背景分頁不畫也不跑車流）
   speed: number; // 開車的車速（S33：別人用它判斷有沒有被撞死）
   gun: HeldKind | null; // 手上拿的槍或小刀（S35：畫在他手上）
@@ -85,6 +86,7 @@ export interface PeerWire {
   p?: AvatarPose;
   v?: number;
   a?: Avatar;
+  sc?: 1; // 一直穿調查兵團衣服（S197）
   bg?: 1; // 分頁在背景
   s?: number; // 開車的車速（絕對值）
   g?: HeldKind; // 手上拿的槍或小刀
@@ -174,6 +176,7 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     pose: AVATAR_POSES.includes(d.p as AvatarPose) ? (d.p as AvatarPose) : 'idle',
     variant: typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < (d.m === 'boat' ? BOAT_FLEET.length : variants) ? v : 0, // 開船時是泊位船號
     avatar,
+    ...(d.sc === 1 ? { scout: true } : {}),
     hidden: base.hidden,
     speed: finite(d.s) && (d.m === 'boat' || d.s >= 0) && Math.abs(d.s) < MAX_SPEED ? d.s : 0,
     gun: GUNS.includes(d.g as Gun) || d.g === 'knife' ? (d.g as HeldKind) : null,

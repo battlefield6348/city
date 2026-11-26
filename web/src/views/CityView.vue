@@ -9,7 +9,7 @@ import { NButton, NDrawer, NDrawerContent, NModal, NSelect, NSpin, useMessage, t
 import { api } from '@/api/client';
 import { STATUS_LABELS, TYPE_LABELS, type IssueDetail, type IssueSummary } from '@/api/issues';
 import { SPRINT_TYPES, type Sprint } from '@/api/sprints';
-import { avatarOf } from '@/city/avatars';
+import { avatarOf, isScout } from '@/city/avatars';
 import { parseClock } from '@/city/atmosphere';
 import { parseSeason } from '@/city/season';
 import { KAIJU_HP, kaijuClock, npcKaijuId } from '@/city/kaiju';
@@ -513,6 +513,8 @@ const towerText = computed(() => {
 // watch 整個 user：每次存檔都換新物件，再選一次同一個也會呼叫（上次載入失敗時才會重試；成功過的同名不重載）
 // 遊玩模式關閉（S52）時不走進城市，角色模型不載
 const myAvatar = computed(() => (PLAY && auth.user ? avatarOf(auth.user) : null));
+// 選了調查兵團（S197 獎勵）：一直穿制服與披風
+watch([() => isScout(auth.user), scene], ([on, sc]) => sc?.setScoutUniform(on), { immediate: true });
 watch(
   () => auth.user,
   () => myAvatar.value && scene.value?.setAvatar(myAvatar.value)
@@ -615,6 +617,14 @@ onMounted(async () => {
     wanted: (stars, evading) => (wanted.value = { stars, evading }),
     kaiju: (s) => (kaiju.value = s),
     kaijuBusy: () => message.warning('已經有人變身成怪獸了，同時只能一隻'),
+    // 砍倒巨人的獎勵（S197）：第一次砍倒才存、提示去換角色
+    titanSlain: () => {
+      if (!auth.user || auth.user.titan_slayer) return;
+      auth.titanSlain().then(
+        () => message.success('砍倒巨人！解鎖了「調查兵團」角色，到右上角選單「選擇角色」換上', { duration: 8000 }),
+        () => message.error('砍倒巨人的紀錄沒存成功')
+      );
+    },
     summonWheel: (open, slot) => (summonWheel.value = open ? slot : undefined),
     warshipSignal: (kind, from) => {
       // 軍艦（S147）：船上的人收到「需要裝填」「已裝填」：畫面中央提示、聊天列記一行

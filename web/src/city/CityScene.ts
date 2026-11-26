@@ -491,6 +491,7 @@ const LAND_SHAKE = 0.012; // 落地每單位／秒震多大
 const CRASH_SHAKE = 0.006; // 撞擊每單位/秒震多大（弧度）
 const NAPE_AIM = 0.12; // 準心離後頸紅點幾弧度內，左鍵就往後頸射繩（S188）
 const ZIP_SPEED = 18; // 左鍵射後頸那條繩子把人直直拉過去的速度
+const SLAY_WATCH_MS = 3000; // 砍了巨人後頸之後多久內看到牠倒下才算自己砍倒的（S197）
 const TITAN_BODY_R = 2.2; // 鉤索飛行時巨人身體擋人的圓柱半徑（後頸在中心後 1.2，NAPE_REACH 3 砍得到）
 const NAPE_HOOK = 20; // 離後頸多近才射得到（約 75 公尺）
 const NAPE_BACK = Math.PI / 3; // 要在巨人背後左右各 60 度內
@@ -1552,6 +1553,7 @@ export interface CitySceneEvents {
   kaiju?: (s: { left: number; hp: number; mine: boolean; name: string; energy: number; npc: boolean; titan: boolean; cool: number } | null) => void;
   // 想變身但已經有人在變身（S126 使用者決定：同時只能一個人，不然太亂）
   kaijuBusy?: () => void;
+  titanSlain?: () => void; // 自己砍倒了一隻巨人（S197 獎勵：解鎖調查兵團角色）
   // 按 C 叫車（S131）：ok 叫到了、wait 冷卻中（還要幾秒）、blocked 這裡不能叫、full 身旁沒有空位
   // 自己按牆上開關切了舞廳燈（2026-11-23）：CityView 沒開「跟著音樂」時提示去手機開
   disco?: (mode: DiscoMode) => void;
@@ -3124,6 +3126,7 @@ export class CityScene {
     // 開軍隊的車墜毀（S126）：人已經不在車上了，最後一次的 av（炸了）附在下一則狀態送給變身的人
     if (this.armyCrash) [w.av, this.armyCrash] = [this.armyCrash, null];
     if (this.npc) w.nk = packNpcKaiju(this.npcWire());
+    if (this.scoutUniform) w.sc = 1; // 選了調查兵團角色：別人也畫成一直穿制服（S197）
     return w;
   }
 
@@ -12994,6 +12997,10 @@ export class CityScene {
   }
 
   private updateScouts(dt: number) {
+    // 砍倒巨人的獎勵（S197）：自己砍了巨人後頸，SLAY_WATCH_MS 內看到牠血量歸零才算（巨人那邊照距離再驗，被駁回就不算）
+    const sw = this.slayWatch;
+    if (sw && (this.peers.get(sw.id)?.state.kaijuHp ?? 1) <= 0) { this.slayWatch = null; this.events.titanSlain?.(); }
+    else if (sw && performance.now() > sw.until) this.slayWatch = null;
     const titans = PLAY && this.resKit && this.mode === 'walk' && !this.pixelOn ? this.titanFrames() : [];
     this.updateUniforms(titans.length > 0);
     const live = new Set(titans.map(([key]) => key));
@@ -13114,13 +13121,15 @@ export class CityScene {
 
   // 玩家也換上鉤索兵的衣服（S197，使用者 2026-11-26）：城裡有巨人時，自己與別人走路的角色（巨人本人除外）換裝，巨人都不見了換回來。
   // 每台電腦照自己看到的巨人換，不用另外同步。角色被丟掉前（dropAvatar／dropPeerRig）先換回來，原本的身體才跟著釋放（審查抓到：不然每上下車漏一份）
+  // 選了調查兵團角色（S197 獎勵）的人不管有沒有巨人都一直穿：自己照 setScoutUniform、別人照狀態的 sc
   private uniforms = new Map<THREE.Object3D, () => void>();
-  private updateUniforms(on: boolean) {
+  private scoutUniform = false;
+  private slayWatch: { id: number; until: number } | null = null;
+  setScoutUniform(on: boolean) { this.scoutUniform = on; }
+  private updateUniforms(titans: boolean) {
     const want = new Set<THREE.Object3D>();
-    if (on) {
-      if (!this.kaiju && this.avatar) want.add(this.avatar.root);
-      for (const p of this.peers.values()) if (!p.kaiju && p.rig) want.add(p.rig.root);
-    }
+    if (!this.kaiju && this.avatar && (titans || this.scoutUniform)) want.add(this.avatar.root);
+    for (const p of this.peers.values()) if (!p.kaiju && p.rig && (titans || p.state.scout)) want.add(p.rig.root);
     for (const [root, undo] of this.uniforms) if (!want.has(root)) { undo(); this.uniforms.delete(root); }
     for (const root of want) if (!this.uniforms.has(root)) this.uniforms.set(root, wearOutfit(root, 'scout'));
   }
@@ -13627,6 +13636,7 @@ export class CityScene {
 
   // 打到電腦怪獸（自己叫的直接扣、別人叫的送給他；S129）
   private hitKaiju(id: number, w: Weapon) {
+    if (w === 'knife' && this.peers.get(id)?.kaiju?.titan) this.slayWatch = { id, until: performance.now() + SLAY_WATCH_MS }; // 等牠真的倒下才算（S197 獎勵）
     if (id === this.npc?.id) this.hitNpcKaiju(w);
     else this.hits.push({ to: id, w });
   }

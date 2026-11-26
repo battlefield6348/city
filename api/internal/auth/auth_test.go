@@ -310,3 +310,26 @@ func TestAgeGate(t *testing.T) {
 		t.Fatalf("送 null 應回到尚未確認: %s", w.Body)
 	}
 }
+
+// 砍倒巨人的獎勵（S197）：沒砍過不能選 scout（403）；POST /me/titan-slain 之後可以選，/me 帶 titan_slayer
+func TestTitanSlayerAvatar(t *testing.T) {
+	e := setup(t)
+	e.seedUser("alice", "correct-horse", user.RoleMember, true)
+	token := e.login("alice", "correct-horse")
+
+	if w := e.do("PUT", "/api/me/avatar", token, map[string]any{"avatar": "scout"}); w.Code != http.StatusForbidden {
+		t.Fatalf("沒砍過巨人選 scout 應回 403，實際 %d: %s", w.Code, w.Body)
+	}
+	if w := e.do("GET", "/api/me", token, nil); !strings.Contains(w.Body.String(), `"titan_slayer":false`) {
+		t.Fatalf("新帳號應是 titan_slayer false: %s", w.Body)
+	}
+	if w := e.do("POST", "/api/me/titan-slain", token, nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"titan_slayer":true`) {
+		t.Fatalf("記下砍倒巨人應回 200 並帶 true，實際 %d: %s", w.Code, w.Body)
+	}
+	if w := e.do("PUT", "/api/me/avatar", token, map[string]any{"avatar": "scout"}); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"avatar":"scout"`) {
+		t.Fatalf("砍過巨人選 scout 應回 200，實際 %d: %s", w.Code, w.Body)
+	}
+	if w := e.do("PUT", "/api/me/avatar", token, map[string]any{"avatar": "titan"}); w.Code != http.StatusBadRequest {
+		t.Fatalf("不認得的角色照樣 400，實際 %d", w.Code)
+	}
+}

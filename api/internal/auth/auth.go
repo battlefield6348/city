@@ -216,6 +216,7 @@ func Register(api *gin.RouterGroup, db *gorm.DB) {
 	authed.PUT("/me/avatar", sessionOnly, changeAvatar(db))
 	authed.PUT("/me/color", sessionOnly, changeColor(db))
 	authed.PUT("/me/age-gate", sessionOnly, changeAgeGate(db))
+	authed.POST("/me/titan-slain", sessionOnly, titanSlain(db))
 
 	// 檢視者也能建 token（只能唯讀），所以不掛 RequireWriter
 	tokens := authed.Group("/tokens", sessionOnly)
@@ -285,8 +286,12 @@ func changeAvatar(db *gorm.DB) gin.HandlerFunc {
 		}
 		var avatar *string
 		if err := c.ShouldBindJSON(&req); err != nil || len(req.Avatar) == 0 ||
-			json.Unmarshal(req.Avatar, &avatar) != nil || (avatar != nil && !user.ValidAvatar(*avatar)) {
+			json.Unmarshal(req.Avatar, &avatar) != nil || (avatar != nil && !user.ValidAvatar(*avatar) && *avatar != user.ScoutAvatar) {
 			abort(c, http.StatusBadRequest, "沒有這個角色")
+			return
+		}
+		if avatar != nil && *avatar == user.ScoutAvatar && !user.Current(c).TitanSlayer {
+			abort(c, http.StatusForbidden, "要先在城市裡砍倒一隻巨人才能選調查兵團")
 			return
 		}
 		id := user.Current(c).ID
@@ -368,6 +373,21 @@ func changePassword(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 		c.Status(http.StatusNoContent)
+	}
+}
+
+// titanSlain 城市裡砍倒巨人的獎勵（S197）：記下來，之後角色多一個調查兵團可以選。
+// 城市的戰鬥是各自電腦算的，後端沒辦法驗真的砍倒了（同其他城市玩法，信任登入的人）；重複送沒差。
+func titanSlain(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id := user.Current(c).ID
+		var u user.User
+		if err := db.Model(&user.User{}).Where("id = ?", id).Update("titan_slayer", true).Error; err != nil ||
+			db.First(&u, id).Error != nil {
+			abort(c, http.StatusInternalServerError, "儲存失敗")
+			return
+		}
+		c.JSON(http.StatusOK, u)
 	}
 }
 
