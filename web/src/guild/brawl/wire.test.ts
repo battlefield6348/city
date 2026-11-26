@@ -10,7 +10,7 @@ const world: WorldWire = {
 
 describe('brawl wire', () => {
   it('合法的來回', () => {
-    const msg: Msg = { p: { ...player }, w: packWorld(world), hits: [[1, 10, 6]], ff: [[4, 3]], take: 5, pick: 3, room: { members: [3, 4], open: false } };
+    const msg: Msg = { p: { ...player }, w: packWorld(world), hits: [[1, 10, 6]], ff: [[4, 3]], take: [5], pick: 3, room: { members: [3, 4], open: false } };
     const got = parseMsg(JSON.parse(JSON.stringify(msg)));
     expect(got?.p?.a).toBe('atk2');
     expect(got?.w?.e[0]![2]).toBe(900.1);
@@ -29,16 +29,18 @@ describe('brawl wire', () => {
     expect(parseMsg({ p: { ...player, l: 'zombie' } })).toBeUndefined();
     expect(parseMsg({ w: { ...world, ph: 'boss' } })).toBeUndefined();
     expect(parseMsg({ w: { ...world, e: [[1, 9, 0, 0, 0, 1, 1, 1, 0]] } })).toBeUndefined();
-    expect(parseMsg({ hits: Array.from({ length: 31 }, () => [1, 1, 1]) })).toBeUndefined();
+    expect(parseMsg({ hits: Array.from({ length: 41 }, () => [1, 1, 1]) })).toBeUndefined();
     expect(parseMsg({ room: { members: [1, 2, 3, 4, 5], open: true } })).toBeUndefined();
-    expect(parseMsg({ take: -1 })).toBeUndefined();
+    expect(parseMsg({ take: [-1] })).toBeUndefined();
+    expect(parseMsg({ take: 5 })).toBeUndefined();
     expect(parseMsg('x')).toBeUndefined();
   });
 
   it('房間清單', () => {
-    expect(parseLobby({ brawlLobby: { host: 3, open: true, n: 2 } })).toEqual({ host: 3, open: true, n: 2 });
+    expect(parseLobby({ brawlLobby: { room: 2, host: 3, open: true, n: 2 } })).toEqual({ room: 2, host: 3, open: true, n: 2 });
+    expect(parseLobby({ brawlLobby: { host: 3, open: true, n: 2 } })).toBeUndefined();
     expect(parseLobby({ brawlLobby: null })).toBeNull();
-    expect(parseLobby({ brawlLobby: { host: 3, open: true, n: 9 } })).toBeUndefined();
+    expect(parseLobby({ brawlLobby: { room: 3, host: 3, open: true, n: 9 } })).toBeUndefined();
     expect(parseLobby({ guild: {} })).toBeUndefined();
   });
 

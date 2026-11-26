@@ -3,16 +3,16 @@
 import { image } from '../art';
 import { ninjaCharacterURL, NINJA_AVATARS } from '@/pixelArt/ninjaAdventure';
 import { avatarOf } from '@/city/avatars';
-import { DOWN_SECONDS, SPECIAL_LABEL, isBoss, type Special } from './rules';
-import { DEPTH, VIEW_H, VIEW_W, type Act } from './sim';
+import { SPECIALS, SPECIAL_LABEL, isBoss, type Special } from './rules';
+import { VIEW_H, VIEW_W, attacking, type Act } from './sim';
 import { ENEMY_KINDS, FOOD, type PlayerWire } from './wire';
-import { s, teammates } from './session';
+import { myKills, s, teammates, type Fx } from './session';
+import { personName } from '../store';
 
 const A = '/guild/assets';
 const GROUND = 104; // 地面帶最上緣（y = 0 的螢幕位置）
 const ENEMY_SPRITE = { grunt: 'NinjaGray', thrower: 'Villager3', brute: 'GladiatorBlue', boss: 'RedGladiator' } as const;
 const SCROLL: Record<Special, string> = { fire: 'ScrollFire', thunder: 'ScrollThunder', whirl: 'ScrollPlant', shield: 'ScrollIce' };
-const SPECIAL_COLOR: Record<Special, string> = { fire: '#ff7a2a', thunder: '#ffe14a', whirl: '#7ee08a', shield: '#7ac8ff' };
 const STONE = [[1, 13], [1, 14], [6, 14], [6, 13]] as const;
 const TINTS = ['none', 'hue-rotate(160deg) saturate(0.8)', 'hue-rotate(260deg)', 'hue-rotate(60deg) brightness(0.85)', 'grayscale(0.6) brightness(0.8)'];
 
@@ -21,7 +21,7 @@ const sx = (x: number) => Math.round(x - (s.world?.cam ?? 0));
 const sy = (y: number, z = 0) => Math.round(GROUND + y - z);
 
 function row(a: Act, t: number): number {
-  if (a === 'atk1' || a === 'atk2' || a === 'atk3' || a === 'jatk' || a === 'throw' || a === 'cast') return 4;
+  if (attacking(a)) return 4;
   if (a === 'jump') return 5;
   if (a === 'walk') return Math.floor(t * 8) % 4;
   return 0;
@@ -63,8 +63,11 @@ function text(ctx: CanvasRenderingContext2D, str: string, x: number, y: number, 
   ctx.font = '8px Cubic11, monospace';
   ctx.textAlign = align;
   ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = '#000';
-  for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) ctx.fillText(str, x + dx, y + dy);
+  // 畫布是實際解析度（main.ts 的 scale），描邊用細線，字才清楚
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 0.8;
+  ctx.strokeStyle = '#000';
+  ctx.strokeText(str, x, y);
   ctx.fillStyle = color;
   ctx.fillText(str, x, y);
 }
@@ -123,6 +126,94 @@ function background(ctx: CanvasRenderingContext2D) {
 
 interface Drawable { y: number; draw(): void }
 
+// ---------------------------------------------------------------- 特效（素材包的像素特效圖＋對齊像素格的方塊，逐格換畫面，不用平滑的形狀）
+
+const FX_SHEET = {
+  spark: { path: 'FX/Particle/Spark.png', fw: 10, fh: 8, frames: 7, fps: 14 },
+  leaf: { path: 'FX/Particle/Leaf.png', fw: 12, fh: 7, frames: 6, fps: 10 },
+  dust: { path: 'FX/Smoke/SmokeCircular/SpriteSheet.png', fw: 30, fh: 14, frames: 8, fps: 13 },
+  smoke: { path: 'FX/Smoke/Smoke/SpriteSheet.png', fw: 32, fh: 32, frames: 6, fps: 12 },
+  magic: { path: 'FX/Magic/Spark/SpriteSheet.png', fw: 32, fh: 32, frames: 5, fps: 12 },
+  circle: { path: 'FX/Magic/Circle/SpriteSheetSpark.png', fw: 32, fh: 32, frames: 6, fps: 12 },
+} as const;
+type Sheet = (typeof FX_SHEET)[keyof typeof FX_SHEET];
+
+/** 橫向條帶的特效圖，中心在 (x, y)；播完回 false（loop 時一直循環）。 */
+function strip(ctx: CanvasRenderingContext2D, sh: Sheet, t: number, x: number, y: number, scale = 1, loop = false, frame?: number): boolean {
+  let f = frame ?? Math.floor(t * sh.fps);
+  if (loop || frame !== undefined) f %= sh.frames;
+  else if (f >= sh.frames) return false;
+  const im = img(sh.path);
+  if (!im) return true;
+  const w = sh.fw * scale, h = sh.fh * scale;
+  ctx.drawImage(im, f * sh.fw, 0, sh.fw, sh.fh, Math.round(x - w / 2), Math.round(y - h / 2), Math.round(w), Math.round(h));
+  return true;
+}
+
+const block = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, c: string) => {
+  ctx.fillStyle = c;
+  ctx.fillRect(Math.round(x), Math.round(y), w, h);
+};
+
+// 一團像素火焰：0～3 格越燒越高、會晃，之後變煙
+function flame(ctx: CanvasRenderingContext2D, x: number, y: number, age: number, k: number) {
+  const f = Math.floor(age * 12);
+  if (f < 0) return;
+  if (f >= 4) { strip(ctx, FX_SHEET.smoke, age - 4 / 12, x, y - 8, 0.5); return; }
+  const u = 2; // 每個「像素」2×2，跟角色的像素一樣大
+  const h = [2, 4, 5, 3][f]!, wob = (f + k) % 2 ? u : 0;
+  block(ctx, x - 3 * u, y - u, 6 * u, u, '#a8261c');
+  block(ctx, x - 2 * u + wob, y - (1 + h) * u, 4 * u, h * u, '#e8501c');
+  block(ctx, x - u - wob, y - (2 + h) * u, 2 * u, (h - 1) * u, '#ff9a2a');
+  block(ctx, x - wob, y - (3 + h) * u, u, Math.max(1, h - 2) * u, '#ffe14a');
+}
+
+// 一道像素閃電：從畫面上緣用 2×2 方塊鋸齒往下打到 (x, y)
+function bolt(ctx: CanvasRenderingContext2D, x: number, y: number, seed: number) {
+  let cx = x;
+  for (let yy = 36; yy < y; yy += 4) {
+    cx += ((Math.floor(seed + yy) * 7919) % 5) - 2;
+    cx = Math.max(x - 8, Math.min(x + 8, cx));
+    block(ctx, cx - 1, yy, 3, 4, '#ffe14a');
+    block(ctx, cx, yy, 1, 4, '#ffffff');
+  }
+}
+
+function drawFx(ctx: CanvasRenderingContext2D, fx: Fx) {
+  const x = sx(fx.x), ground = sy(fx.y), t = fx.t;
+  switch (fx.kind) {
+    case 'hit':
+      strip(ctx, FX_SHEET.spark, t, x, ground - 10, 1.5);
+      break;
+    case 'fire': {
+      const n = Math.max(3, Math.floor(fx.range / 16));
+      for (let k = 0; k < n; k++) flame(ctx, x + fx.face * (14 + k * 16), ground - (k % 2) * 3, t - k * 0.03, k);
+      break;
+    }
+    case 'thunder': {
+      const f = Math.floor(t * 12);
+      if (f < 2) { ctx.save(); ctx.globalAlpha = f ? 0.15 : 0.3; block(ctx, 0, 0, VIEW_W, VIEW_H, '#fff6c0'); ctx.restore(); }
+      for (const [i, [px, py]] of (fx.pts ?? []).entries()) {
+        if (f < 5 && f !== 2) bolt(ctx, sx(px), sy(py) - 8, i * 13 + f); // 第 3 格熄一下，像閃電在閃
+        strip(ctx, FX_SHEET.magic, t - 0.05, sx(px), sy(py) - 10);
+      }
+      break;
+    }
+    case 'whirl': {
+      strip(ctx, FX_SHEET.dust, t, x, ground - 4, Math.max(1, Math.round((fx.range * 2) / 30)));
+      const r = fx.range * Math.min(1, t * 4);
+      for (let i = 0; i < 6; i++) {
+        const a = t * 14 + (i * Math.PI) / 3;
+        strip(ctx, FX_SHEET.leaf, t, x + Math.cos(a) * r, ground - 8 + Math.sin(a) * r * 0.35, 1, true, Math.floor(t * 10) + i);
+      }
+      break;
+    }
+    case 'shield':
+      strip(ctx, FX_SHEET.circle, t, x, ground - 8, 1.2);
+      break;
+  }
+}
+
 export function draw(ctx: CanvasRenderingContext2D) {
   ctx.imageSmoothingEnabled = false;
   background(ctx);
@@ -145,7 +236,7 @@ export function draw(ctx: CanvasRenderingContext2D) {
     if (owner !== s.me && owner !== -1) continue; // 別人的卷軸看不到
     list.push({ y, draw: () => {
       const bob = Math.sin(t * 5) * 1.5;
-      const im = k === FOOD ? img('Items/Food/Onigiri.png') : img(`Items/Scroll/${SCROLL[(['fire', 'thunder', 'whirl', 'shield'] as const)[k]!]}.png`);
+      const im = k === FOOD ? img('Items/Food/Onigiri.png') : img(`Items/Scroll/${SCROLL[SPECIALS[k]!]}.png`);
       if (im) ctx.drawImage(im, sx(x) - im.width / 2, sy(y) - im.height - 2 + bob);
     } });
   }
@@ -169,16 +260,10 @@ export function draw(ctx: CanvasRenderingContext2D) {
         const [sheet, cx, cy] = p.held === 1 ? [house, 19, 15] : [element, 2, 9];
         if (sheet) ctx.drawImage(sheet, cx * 16, cy * 16, 16, 16, sx(p.x) - 8, sy(p.y, z) - 28, 16, 16);
       }
-      if (p.sh) {
-        ctx.strokeStyle = 'rgba(122,200,255,0.8)';
-        ctx.beginPath();
-        ctx.arc(sx(p.x), sy(p.y, z) - 8, 11, 0, Math.PI * 2);
-        ctx.stroke();
-      }
+      if (p.sh) strip(ctx, FX_SHEET.circle, t, sx(p.x), sy(p.y, z) - 8, 1, true);
       text(ctx, name, sx(p.x), sy(p.y, z) - 20, mine ? '#ffe680' : '#fff');
       if (p.l === 'down') {
-        const left = mine ? s.f.downT : DOWN_SECONDS;
-        text(ctx, mine ? `倒地 ${Math.ceil(left)}` : '倒地！按住 E 救', sx(p.x), sy(p.y) - 26, '#ff8080');
+        text(ctx, mine ? `倒地 ${Math.ceil(s.f.downT)}` : '倒地！按住 E 救', sx(p.x), sy(p.y) - 26, '#ff8080');
       }
       if (p.rv) bar(ctx, sx(p.x) - 10, sy(p.y, z) + 4, 20, p.rv, '#7ee08a');
       for (const [px, py, pz] of p.pj ?? []) { ctx.fillStyle = '#b07a4a'; ctx.fillRect(sx(px) - 3, sy(py, pz) - 3, 6, 6); }
@@ -189,49 +274,23 @@ export function draw(ctx: CanvasRenderingContext2D) {
     if (c === s.me) continue;
     const peer = s.peers.get(c);
     if (!peer?.p) continue;
-    drawPlayer(peer.p, peer.user, nameOf(peer.user), false, peer.bubble && peer.bubble.until > t ? peer.bubble.text : null);
+    drawPlayer(peer.p, peer.user, personName(peer.user), false, peer.bubble && peer.bubble.until > t ? peer.bubble.text : null);
   }
   const f = s.f;
   drawPlayer({ x: f.x, y: f.y, z: f.z, f: f.face, a: f.act, hp: f.hp, mh: s.stats.maxHp, l: f.life, av: s.avatar, sp: null, sh: f.shieldT > 0 ? 1 : undefined, held: f.held === 'crate' ? 1 : f.held === 'rock' ? 2 : 0, rv: s.reviveT ? s.reviveT / 2 : undefined, pj: s.myShots.map((x) => [x.x, x.y, x.z]) },
     s.myUser, '我', true, s.bubble && s.bubble.until > t ? s.bubble.text : null);
   list.sort((a, b) => a.y - b.y);
   for (const d of list) d.draw();
-  // 特效
-  for (const fx of s.fx) {
-    const a = 1 - fx.t / 0.6;
-    ctx.save();
-    ctx.globalAlpha = Math.max(0, a);
-    if (fx.kind === 'hit') { text(ctx, '✦', sx(fx.x), sy(fx.y) - 10 - fx.t * 20, '#fff4a0'); }
-    else if (fx.kind === 'fire') {
-      ctx.fillStyle = SPECIAL_COLOR.fire;
-      const x0 = fx.face > 0 ? sx(fx.x) : sx(fx.x) - fx.range;
-      ctx.fillRect(x0, sy(fx.y) - 14, fx.range * Math.min(1, fx.t * 4), 8);
-    } else if (fx.kind === 'thunder') {
-      ctx.fillStyle = 'rgba(255,240,120,0.35)';
-      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-      ctx.strokeStyle = SPECIAL_COLOR.thunder;
-      for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.moveTo(30 + i * 64, 0); ctx.lineTo(20 + i * 64, 60); ctx.lineTo(40 + i * 64, 70); ctx.lineTo(25 + i * 64, GROUND + DEPTH); ctx.stroke(); }
-    } else if (fx.kind === 'whirl') {
-      ctx.strokeStyle = SPECIAL_COLOR.whirl;
-      ctx.beginPath();
-      ctx.ellipse(sx(fx.x), sy(fx.y) - 6, fx.range * fx.t * 1.6, fx.range * 0.4 * fx.t * 1.6, fx.t * 10, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
+  for (const fx of s.fx) drawFx(ctx, fx);
   hud(ctx);
 }
-
-let names: (user: number) => string = (u) => `#${u}`;
-export function setNames(fn: (user: number) => string) { names = fn; }
-const nameOf = (u: number) => names(u);
 
 function hud(ctx: CanvasRenderingContext2D) {
   const w = s.world!;
   // 左上：每個人的血與絕招
   const rows = [{ name: '我', hp: s.f.hp, mh: s.stats.maxHp, sp: s.f.special, l: s.f.life }, ...s.members.filter((c) => c !== s.me).map((c) => {
     const p = s.peers.get(c);
-    return { name: p ? nameOf(p.user) : '…', hp: p?.p?.hp ?? 0, mh: p?.p?.mh ?? 100, sp: p?.p?.sp ?? null, l: p?.p?.l ?? 'up' };
+    return { name: p ? personName(p.user) : '…', hp: p?.p?.hp ?? 0, mh: p?.p?.mh ?? 100, sp: p?.p?.sp ?? null, l: p?.p?.l ?? 'up' };
   })];
   rows.forEach((r, i) => {
     const y = 6 + i * 12;
@@ -240,9 +299,8 @@ function hud(ctx: CanvasRenderingContext2D) {
     if (r.sp) { const im = img(`Items/Scroll/${SCROLL[r.sp]}.png`); if (im) ctx.drawImage(im, 98, y - 3, 10, 10); }
   });
   // 右上：段數、擊倒、連擊
-  const kills = w.kc.find(([c]) => c === s.me)?.[1] ?? 0;
   text(ctx, `第 ${w.s} 段${isBoss(w.s) ? ' 👑BOSS' : ''}`, VIEW_W - 4, 12, '#ffe680', 'right');
-  text(ctx, `擊倒 ${kills}  連擊 ${s.combo}`, VIEW_W - 4, 23, '#fff', 'right');
+  text(ctx, `擊倒 ${myKills()}  連擊 ${s.combo}`, VIEW_W - 4, 23, '#fff', 'right');
   if (s.f.special) text(ctx, `C：${SPECIAL_LABEL[s.f.special]}`, VIEW_W - 4, 34, '#9fe0ff', 'right');
   const boss = w.e.find((e) => ENEMY_KINDS[e[1]] === 'boss');
   if (boss) { text(ctx, 'BOSS', VIEW_W / 2, VIEW_H - 12, '#ff8080'); bar(ctx, VIEW_W / 2 - 60, VIEW_H - 8, 120, boss[5] / boss[6], '#e04848'); }

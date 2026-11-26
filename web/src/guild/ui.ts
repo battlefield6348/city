@@ -866,7 +866,7 @@ BUILDERS.records = async () => {
   try {
     const { top, mine } = await api.get('/city/brawl/records');
     const row = (r, i) => `<div class="fame-title" style="text-align:left">${i == null ? '我' : `#${i + 1}`}　${esc(r.name)}　第 ${r.stage} 段　擊倒 ${r.kills}　最高連擊 ${r.max_combo}</div>`;
-    box.innerHTML = (top.length ? top.map((r, i) => row(r, i)).join('') : '<p>還沒有人闖過地下城。樓梯就在旁邊！</p>')
+    box.innerHTML = (top.length ? top.map(row).join('') : '<p>還沒有人闖過地下城。樓梯就在旁邊！</p>')
       + `<hr style="opacity:.3;margin:8px 0">${mine ? row(mine, null) : '<p>你還沒有紀錄</p>'}`;
   } catch (e) {
     box.textContent = `讀不到紀錄：${e.message}`;

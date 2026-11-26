@@ -2,13 +2,14 @@
 // 畫面掛在 #guild-root 裡（沿用公會的字型與按鈕樣式），自己一張畫布、自己一個迴圈；按鍵在開著時全部吃掉，公會收不到。
 import { root } from '../dom';
 import { personName } from '../store';
+import { esc } from '../ui';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/stores/auth';
 import * as sfx from '../sfx';
-import { UPGRADE_LABEL, MAX_PLAYERS, type Upgrade } from './rules';
+import { UPGRADE_LABEL, MAX_PLAYERS, isBoss, type Upgrade } from './rules';
 import { VIEW_H, VIEW_W, type Input } from './sim';
 import * as ses from './session';
-import { draw, setNames } from './view';
+import { draw } from './view';
 
 const el = document.createElement('div');
 el.id = 'brawl-root';
@@ -36,8 +37,13 @@ let panelKey = '';
 
 export const isOpen = () => active;
 
+// 畫布用螢幕實際解析度（不是 320×180 再放大）：像素圖關掉平滑照樣方方正正，文字才不會被放大成糊糊的方塊
+let scale = 1;
 function fit() {
   const k = Math.max(1, Math.floor(Math.min(innerWidth / VIEW_W, (innerHeight - 40) / VIEW_H)));
+  scale = k * (window.devicePixelRatio || 1);
+  canvas.width = Math.round(VIEW_W * scale);
+  canvas.height = Math.round(VIEW_H * scale);
   canvas.style.width = `${VIEW_W * k}px`;
   canvas.style.height = `${VIEW_H * k}px`;
 }
@@ -51,7 +57,6 @@ export function open(hooks: { exit(): void }) {
   const me = useAuthStore().user;
   ses.s.myUser = me?.id ?? 0;
   ses.s.avatar = me?.avatar ?? null;
-  setNames((u) => personName(u));
   ses.setHooks({ onOver: report, sfx: (n) => sfx.play(n) });
   el.style.display = 'flex';
   fit();
@@ -87,6 +92,7 @@ function loop(now: number) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   ses.step(ses.s.screen === 'play' && !ses.s.pick ? input() : (pressed.clear(), { dx: 0, dy: 0, atk: false, jump: false, dash: false, special: false }), held.has('e'), dt);
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
   if (ses.s.screen === 'play') draw(ctx);
   else { ctx.fillStyle = '#120c10'; ctx.fillRect(0, 0, VIEW_W, VIEW_H); }
   renderPanel();
@@ -108,39 +114,33 @@ async function report(stage: number, kills: number, maxCombo: number) {
   }
 }
 
-function esc(t: string) {
-  const d = document.createElement('div');
-  d.textContent = t;
-  return d.innerHTML;
-}
-
 function renderPanel() {
   const s = ses.s;
   let key: string;
   let html = '';
   if (s.screen === 'lobby') {
     const rooms = ses.lobbyList();
-    key = `lobby|${s.room}|${s.members.join(',')}|${rooms.map((r) => `${r.conn}:${r.n}`).join(',')}|${s.notice}`;
+    key = `lobby|${s.room}|${s.members.join(',')}|${rooms.map((r) => `${r.room}:${r.host}:${r.n}`).join(',')}|${s.notice}`;
     if (key !== panelKey) {
       if (!s.room) {
         html = `<h3>⚔️ 地下城</h3>${s.notice ? `<p style="color:#ff9a7a">${esc(s.notice)}</p>` : ''}
           <p>最多 ${MAX_PLAYERS} 人一起闖；一個人也能直接開打。</p>
           <div style="margin:8px 0">${rooms.length ? rooms.map((r) => `<div>${esc(personName(r.user))} 的房（${r.n}/${MAX_PLAYERS}）
-            <button class="px-btn" data-join="${r.conn}" ${r.n >= MAX_PLAYERS ? 'disabled' : ''}>加入</button></div>`).join('') : '<p style="opacity:.7">目前沒有等待中的房</p>'}</div>
+            <button class="px-btn" data-join="${r.room}:${r.host}" ${r.n >= MAX_PLAYERS ? 'disabled' : ''}>加入</button></div>`).join('') : '<p style="opacity:.7">目前沒有等待中的房</p>'}</div>
           <button class="px-btn action" data-act="create">🚪 開新房</button> <button class="px-btn" data-act="exit">離開</button>`;
       } else {
         const names = s.members.map((c) => (c === s.me ? '我' : esc(personName(s.peers.get(c)?.user ?? 0))));
         const waiting = !s.members.includes(s.me);
-        html = `<h3>⚔️ ${ses.amHost() ? '我的房' : '等待開局'}</h3>
+        html = `<h3>⚔️ ${ses.isHost() ? '我的房' : '等待開局'}</h3>
           <p>${waiting ? '加入中…' : `隊伍（${s.members.length}/${MAX_PLAYERS}）：${names.join('、')}`}</p>
-          ${ses.amHost() ? '<button class="px-btn action" data-act="start">▶ 開始</button> ' : '<p style="opacity:.7">等房主按開始</p>'}
+          ${ses.isHost() ? '<button class="px-btn action" data-act="start">▶ 開始</button> ' : '<p style="opacity:.7">等房主按開始</p>'}
           <button class="px-btn" data-act="leave">離開房間</button>`;
       }
     }
   } else if (s.pick) {
     key = `pick|${s.world?.s}|${s.pick.join(',')}`;
     if (key !== panelKey) {
-      html = `<h3>第 ${s.world?.s} 段過關！選一個升級${s.world && s.world.s % 5 === 0 ? '（Boss 段，效果加倍）' : ''}</h3>
+      html = `<h3>第 ${s.world?.s} 段過關！選一個升級${s.world && isBoss(s.world.s) ? '（Boss 段，效果加倍）' : ''}</h3>
         <div style="display:flex;gap:8px;justify-content:center;margin-top:8px">${s.pick.map((u, i) => `<button class="px-btn action" data-pick="${u}"><span class="key">${i + 1}</span>${UPGRADE_LABEL[u]}</button>`).join('')}</div>`;
     }
   } else if (s.over && result) {
@@ -163,7 +163,11 @@ function renderPanel() {
 function click(b: HTMLButtonElement) {
   sfx.play('select');
   const s = ses.s;
-  if (b.dataset.join) { if (!ses.joinRoom(Number(b.dataset.join))) s.notice = '連線中，稍後再試'; return; }
+  if (b.dataset.join) {
+    const [room, host] = b.dataset.join.split(':').map(Number);
+    if (!ses.joinRoom(room!, host!)) s.notice = '連線中，稍後再試';
+    return;
+  }
   if (b.dataset.pick) { ses.choose(b.dataset.pick as Upgrade); return; }
   switch (b.dataset.act) {
     case 'create': if (!ses.createRoom()) s.notice = '連線中，稍後再試'; break;

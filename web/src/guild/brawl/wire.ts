@@ -6,14 +6,14 @@ import { ACTS, type Act } from './sim';
 
 export const ENEMY_KINDS: readonly EnemyKind[] = ['grunt', 'thrower', 'brute', 'boss'];
 export const PROP_KINDS = ['barrel', 'crate', 'rock'] as const;
-export type PropKind = (typeof PROP_KINDS)[number];
 /** 掉落：絕招卷軸 0～3（照 SPECIALS），4 是回血的食物。 */
 export const FOOD = 4;
 export const LIVES: readonly Life[] = ['up', 'down', 'ghost'];
 export const PHASES = ['fight', 'pick', 'go', 'over'] as const;
 export type Phase = (typeof PHASES)[number];
 
-export interface Lobby { host: number; open: boolean; n: number }
+/** room：伺服器上的房號（開房的人當時的連線編號；換主機後跟 host 不同）。 */
+export interface Lobby { room: number; host: number; open: boolean; n: number }
 
 export interface PlayerWire {
   x: number; y: number; z: number; f: 1 | -1; a: Act; hp: number; mh: number; l: Life;
@@ -21,6 +21,7 @@ export interface PlayerWire {
   c?: number; // 剛被隊友打到冒的碎嘴（CHATTER 第幾句），只帶一次
   rv?: number; // 救人進度 0～1（大家看得到圈圈）
   sh?: 1; // 護盾生效中
+  k?: number; // 剛放的絕招（SPECIALS 第幾個），只帶一次，隊友照它畫特效
   pj?: [number, number, number][]; // 自己丟出去還在飛的東西（只畫）
 }
 export interface RoomWire { members: number[]; open: boolean }
@@ -38,10 +39,11 @@ export interface Msg {
   room?: RoomWire; p?: PlayerWire; w?: WorldWire;
   hits?: [enemy: number, dmg: number, knock: number][];
   ff?: [to: number, dmg: number][];
-  rv?: number; take?: number; grab?: number; brk?: number; pick?: number;
+  rv?: number; pick?: number;
+  take?: number[]; grab?: number[]; brk?: number[]; // 這 100 毫秒內撿走的掉落、拿起的道具、打破的木桶
 }
 
-const LIMIT = { e: 60, sh: 30, pr: 40, d: 40, hit: 20, kc: MAX_PLAYERS, hits: 30, ff: 10, pj: 6, members: MAX_PLAYERS };
+const LIMIT = { e: 60, sh: 30, pr: 40, d: 40, hit: 20, kc: MAX_PLAYERS, hits: 40, ids: 20, ff: 10, pj: 6, members: MAX_PLAYERS };
 const num = (v: unknown, lo = -1e7, hi = 1e7): v is number => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
 const int = (v: unknown, lo = 0, hi = 1e9): v is number => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
 const r1 = (v: number) => Math.round(v * 10) / 10;
@@ -59,9 +61,9 @@ export function parseLobby(data: unknown): Lobby | null | undefined {
   const l = (data as { brawlLobby: unknown }).brawlLobby;
   if (l === null) return null;
   if (!l || typeof l !== 'object') return undefined;
-  const { host, open, n } = l as Record<string, unknown>;
-  if (!int(host, 1) || typeof open !== 'boolean' || !int(n, 1, MAX_PLAYERS)) return undefined;
-  return { host, open, n };
+  const { room, host, open, n } = l as Record<string, unknown>;
+  if (!int(room, 1) || !int(host, 1) || typeof open !== 'boolean' || !int(n, 1, MAX_PLAYERS)) return undefined;
+  return { room, host, open, n };
 }
 
 function parsePlayer(v: unknown): PlayerWire {
@@ -79,6 +81,7 @@ function parsePlayer(v: unknown): PlayerWire {
   if (p.c !== undefined) { need(int(p.c, 0, 99)); out.c = p.c as number; }
   if (p.rv !== undefined) { need(num(p.rv, 0, 1)); out.rv = p.rv as number; }
   if (p.sh === 1) out.sh = 1;
+  if (p.k !== undefined) { need(int(p.k, 0, SPECIALS.length - 1)); out.k = p.k as number; }
   if (p.pj !== undefined) out.pj = tuples(p.pj, LIMIT.pj, 3, (t) => t.every((x) => num(x))) as [number, number, number][];
   return out;
 }
@@ -116,8 +119,13 @@ export function parseMsg(data: unknown): Msg | undefined {
     if (m.w !== undefined) out.w = parseWorld(m.w);
     if (m.hits !== undefined) out.hits = tuples(m.hits, LIMIT.hits, 3, (t) => int(t[0]) && num(t[1], 0, 10000) && num(t[2], -200, 200)) as Msg['hits'];
     if (m.ff !== undefined) out.ff = tuples(m.ff, LIMIT.ff, 2, (t) => int(t[0], 1) && num(t[1], 0, 10000)) as Msg['ff'];
-    for (const k of ['rv', 'take', 'grab', 'brk', 'pick'] as const) {
+    for (const k of ['rv', 'pick'] as const) {
       if (m[k] !== undefined) { need(int(m[k])); out[k] = m[k] as number; }
+    }
+    for (const k of ['take', 'grab', 'brk'] as const) {
+      if (m[k] === undefined) continue;
+      need(Array.isArray(m[k]) && (m[k] as unknown[]).length <= LIMIT.ids && (m[k] as unknown[]).every((x) => int(x)));
+      out[k] = m[k] as number[];
     }
     return out;
   } catch (e) {
@@ -135,5 +143,6 @@ export function packWorld(w: WorldWire): WorldWire {
     pr: w.pr.slice(0, LIMIT.pr).map(([id, k, x, y]) => [id, k, r1(x), r1(y)]),
     d: w.d.slice(0, LIMIT.d).map(([id, k, x, y, o]) => [id, k, r1(x), r1(y), o]),
     hit: w.hit.slice(0, LIMIT.hit),
+    kc: w.kc.slice(0, LIMIT.kc),
   };
 }

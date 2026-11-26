@@ -48,7 +48,7 @@ export function makeFighter(x: number, y: number): Fighter {
   return { x, y, z: 0, vz: 0, face: 1, hp: 100, act: 'idle', actT: 0, hitDone: false, combo: 0, comboT: 9, dashT: 0, downs: 0, life: 'up', downT: 0, held: null, special: null, shieldT: 0 };
 }
 
-const attacking = (a: Act) => a === 'atk1' || a === 'atk2' || a === 'atk3' || a === 'jatk' || a === 'throw' || a === 'cast';
+export const attacking = (a: Act) => a === 'atk1' || a === 'atk2' || a === 'atk3' || a === 'jatk' || a === 'throw' || a === 'cast';
 
 /** 這一格發生的事：出手判定（melee）、丟出東西、放絕招。 */
 export interface FighterEvents { melee?: Act; thrown?: Exclude<Held, null>; cast?: Special }
@@ -101,7 +101,7 @@ export function stepFighter(f: Fighter, inp: Input, speed: number, dt: number, m
     if (inp.dash && f.dashT <= 0) f.dashT = DASH_SECONDS;
   }
   // 移動：出手中（地面）不能走；跳躍攻擊照樣飄
-  const canMove = ghost || !(f.act === 'hurt' || f.act === 'atk1' || f.act === 'atk2' || f.act === 'atk3' || f.act === 'throw' || f.act === 'cast');
+  const canMove = ghost || !(f.act === 'hurt' || (attacking(f.act) && f.act !== 'jatk'));
   f.dashT = Math.max(0, f.dashT - dt);
   if (canMove) {
     const k = WALK * speed * (ghost ? GHOST_SPEED : 1) * (f.dashT > 0 ? 2.5 : 1);

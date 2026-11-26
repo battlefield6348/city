@@ -22,15 +22,15 @@ const FOOD_CHANCE = 0.3;
 const BUBBLE_SECONDS = 2.2;
 
 export interface Peer { conn: number; user: number; p: PlayerWire | null; at: number; bubble: { text: string; until: number } | null }
-export interface Fx { kind: Special | 'hit' | 'smoke'; x: number; y: number; t: number; face: 1 | -1; range: number }
+/** 特效：pts 是雷電打到的位置（畫面上的敵人）。 */
+export interface Fx { kind: Special | 'hit'; x: number; y: number; t: number; face: 1 | -1; range: number; pts?: [number, number][] }
 interface HostState {
   enemies: Enemy[]; shots: Shot[]; props: WorldWire['pr']; drops: WorldWire['d']; nextId: number;
   rand: () => number; kills: Map<number, number>; lastHitter: Map<number, number>; picked: Set<number>; hits: WorldWire['hit'];
 }
 
-export type Screen = 'lobby' | 'play';
 export const s = {
-  screen: 'lobby' as Screen,
+  screen: 'lobby' as 'lobby' | 'play',
   me: 0, // 自己的連線編號
   myUser: 0,
   room: 0,
@@ -68,14 +68,22 @@ let out: Msg = {};
 let sendT = 0;
 let lobbyT = 0;
 let joinT = 0;
+let pendingChatter: number | null = null; // 剛被隊友打到抽的碎嘴，下一則 PlayerWire 帶一次
+let pendingCast: number | null = null; // 剛放的絕招（SPECIALS 第幾個），下一則帶一次給隊友畫特效
 let hooks: { onOver(stage: number, kills: number, maxCombo: number): void; sfx(name: string): void } = { onOver: () => {}, sfx: () => {} };
 
 export function setHooks(h: typeof hooks) { hooks = h; }
 
-const isHost = () => s.room !== 0 && s.host === s.me;
-export const amHost = isHost;
+export const isHost = () => s.room !== 0 && s.host === s.me;
 export const myKills = () => s.world?.kc.find(([c]) => c === s.me)?.[1] ?? 0;
-export const lives = (): Life[] => s.members.map((c) => (c === s.me ? s.f.life : s.peers.get(c)?.p?.l ?? 'up'));
+// 隊友 STALE 秒沒消息（分頁切到背景）當作不在場，不然他最後送的 'up' 會讓這局永遠不結算
+export const lives = (): Life[] => s.members.map((c) => {
+  if (c === s.me) return s.f.life;
+  const p = s.peers.get(c);
+  return p && s.time - p.at > STALE ? 'ghost' : p?.p?.l ?? 'up';
+});
+// 非主機自己撿走、打掉的 id：主機的快照還沒反映前先藏起來，不然下一格又撿一次
+const gone = new Set<number>();
 
 // ---------------------------------------------------------------- 收
 
@@ -108,16 +116,23 @@ function peer(conn: number, user: number): Peer {
 
 function receive(from: number, user: number, m: Msg) {
   const p = peer(from, user);
+  if (m.room && from !== s.host) {
+    // 有別人在當主機：我是主機但名單裡沒有我（分頁在背景太久被換掉）→ 退出；我的主機已經不在他的名單裡 → 跟新主機
+    if (isHost() && !m.room.members.includes(s.me)) return leave('你離開太久，這局已經換人主持');
+    if (!isHost() && !m.room.members.includes(s.host)) s.host = from;
+  }
   if (m.room && from === s.host) {
     s.members = m.room.members;
     s.open = m.room.open;
-    if (!s.members.includes(s.me) && s.time - s.joinedAt > 3) return leave('房間已滿或已經開打');
-    if (!s.open && s.screen === 'lobby') startPlay();
+    const inRoom = s.members.includes(s.me);
+    if (!inRoom && s.time - s.joinedAt > 3) return leave('房間已滿或已經開打');
+    if (inRoom && !s.open && s.screen === 'lobby') startPlay();
   }
   if (m.p) {
-    const firstC = m.p.c !== undefined && m.p.c !== p.p?.c;
+    const sp = m.p.k === undefined ? undefined : SPECIALS[m.p.k];
+    if (sp) castFx(sp, m.p.x, m.p.y, m.p.f, specialPower(sp, 0).range); // 隊友放的絕招：照基本範圍畫
+    if (m.p.c !== undefined && m.p.c !== p.p?.c) p.bubble = { text: CHATTER[m.p.c % CHATTER.length]!, until: s.time + BUBBLE_SECONDS };
     p.p = m.p;
-    if (firstC && m.p.c !== undefined) p.bubble = { text: CHATTER[m.p.c % CHATTER.length]!, until: s.time + BUBBLE_SECONDS };
   }
   if (m.w && from === s.host && !isHost()) applyWorld(m.w);
   if (m.ff) for (const [to, dmg] of m.ff) if (to === s.me) hurtMe(dmg, p.p?.x ?? s.f.x, true);
@@ -126,16 +141,16 @@ function receive(from: number, user: number, m: Msg) {
     s.f.hp = Math.round(s.stats.maxHp * REVIVE_HP);
     hooks.sfx('magic');
   }
+  if (m.lv) return memberLeft(from);
   if (!isHost()) return;
-  // 以下是主機收的
+  // 以下是主機收的；只收成員送的（被換掉的舊主機、重連前的舊連線不算）
   const h = s.hostState;
   if (m.j && s.open && !s.members.includes(from) && s.members.length < MAX_PLAYERS) s.members = [...s.members, from];
-  if (m.lv) memberLeft(from);
-  if (!h) return;
+  if (!h || !s.members.includes(from)) return;
   if (m.hits) for (const [id, dmg, k] of m.hits) damageEnemy(h, id, dmg, k, from);
-  if (m.take !== undefined) h.drops = h.drops.filter((d) => d[0] !== m.take);
-  if (m.grab !== undefined) h.props = h.props.filter((pr) => pr[0] !== m.grab);
-  if (m.brk !== undefined) breakBarrel(h, m.brk);
+  if (m.take) h.drops = h.drops.filter((d) => !m.take!.includes(d[0]));
+  if (m.grab) h.props = h.props.filter((pr) => !m.grab!.includes(pr[0]));
+  for (const id of m.brk ?? []) breakBarrel(h, id);
   if (m.pick !== undefined && s.world && m.pick === s.world.s) h.picked.add(from);
 }
 
@@ -161,7 +176,7 @@ function hostFromWorld(w: WorldWire): HostState {
       const sp = stageSpawns(w.s, s.members.length, () => 0).find((x) => x.kind === kind);
       return { id, kind, x, y, z, hp, maxHp, face: face >= 0 ? 1 : -1, dmg: sp?.dmg ?? 10, speed: sp?.speed ?? 35, cd: 1, hurtT: 0, windT: 0 };
     }),
-    shots: w.sh.map(([x, y, z]) => ({ x, y, z, vx: 0, dmg: 0, kind: 'rock', owner: -1 })),
+    shots: [], // 在飛的石頭沒有速度與傷害資料，換手時直接清掉
     props: w.pr, drops: w.d, nextId: 1 + Math.max(0, ...w.e.map((e) => e[0]), ...w.pr.map((p) => p[0]), ...w.d.map((d) => d[0])),
     rand: rng(w.seed + w.s * 7919), kills: new Map(w.kc), lastHitter: new Map(), picked: new Set(), hits: [],
   };
@@ -171,7 +186,7 @@ function hostFromWorld(w: WorldWire): HostState {
 
 export function lobbyList() {
   for (const [k, l] of s.lobbies) if (s.time - l.at > STALE) s.lobbies.delete(k);
-  return [...s.lobbies.entries()].map(([conn, l]) => ({ conn, ...l }));
+  return [...s.lobbies.values()];
 }
 
 export function createRoom(): boolean {
@@ -186,15 +201,15 @@ export function createRoom(): boolean {
   return true;
 }
 
-export function joinRoom(host: number): boolean {
+export function joinRoom(room: number, host: number): boolean {
   const me = connectionId();
   if (!me) return false;
   reset(me);
-  s.room = host;
+  s.room = room;
   s.host = host;
   s.members = [host];
   s.joinedAt = s.time;
-  setBrawlRoom(host);
+  setBrawlRoom(room);
   return true;
 }
 
@@ -232,6 +247,7 @@ function reset(me: number) {
     f: makeFighter(40, DEPTH / 2), stats: { ...BASE },
   });
   s.peers.clear();
+  gone.clear();
   out = {};
 }
 
@@ -257,8 +273,7 @@ function nextStage(h: HostState, w: WorldWire) {
   h.enemies = spawnEnemies(stageSpawns(w.s, s.members.length, h.rand), w.cam, h.nextId, h.rand);
   h.nextId += h.enemies.length;
   h.props = [];
-  const kinds = [0, 0, 1, 2]; // 兩個木桶、一個箱子、一個罐子
-  for (const k of kinds) h.props.push([h.nextId++, k, w.cam + 40 + h.rand() * (VIEW_W - 80), h.rand() * DEPTH]);
+  for (const k of [0, 0, 1, 2]) h.props.push([h.nextId++, k, w.cam + 40 + h.rand() * (VIEW_W - 80), h.rand() * DEPTH]); // 兩個木桶、一個箱子、一個罐子
   h.drops = h.drops.filter((d) => d[2] >= w.cam);
 }
 
@@ -336,15 +351,14 @@ function stepHost(dt: number) {
 function applyWorld(w: WorldWire) {
   if (!isHost()) {
     for (const [to, dmg, fx] of w.hit) if (to === s.me) hurtMe(dmg, fx, false);
+    for (const id of gone) if (!w.d.some((d) => d[0] === id) && !w.pr.some((p) => p[0] === id)) gone.delete(id);
+    if (gone.size) { w.d = w.d.filter((d) => !gone.has(d[0])); w.pr = w.pr.filter((p) => !gone.has(p[0])); }
   }
   s.world = w;
   if (w.s !== s.stage) onNewStage(w);
   if (w.ph === 'pick' && s.pickedStage !== w.s && !s.pick) s.pick = rollUpgrades(s.stats, Math.random);
   if (w.ph !== 'pick') s.pick = null;
-  if (w.ph === 'over' && !s.over) {
-    s.over = true;
-    s.pick = null;
-  }
+  if (w.ph === 'over') s.over = true;
 }
 
 function onNewStage(w: WorldWire) {
@@ -380,7 +394,6 @@ function hurtMe(dmg: number, fromX: number, friendly: boolean) {
   if (f.life === 'down') f.downT = DOWN_SECONDS;
   hooks.sfx('error');
 }
-let pendingChatter: number | null = null;
 
 /** 自己的一格：輸入、出招判定、撿東西、救人。revive：這格有沒有按住 E。 */
 function stepMe(inp: Input, revive: boolean, dt: number) {
@@ -395,7 +408,7 @@ function stepMe(inp: Input, revive: boolean, dt: number) {
       f.held = PROP_KINDS[pr[1]] === 'crate' ? 'crate' : 'rock';
       w.pr = w.pr.filter((p) => p !== pr);
       if (isHost()) s.hostState!.props = s.hostState!.props.filter((p) => p[0] !== pr[0]);
-      else out.grab = pr[0];
+      else { out.grab = [...(out.grab ?? []), pr[0]]; gone.add(pr[0]); }
       hooks.sfx('pickup');
       inp = { ...inp, atk: false };
     }
@@ -417,7 +430,8 @@ function stepMe(inp: Input, revive: boolean, dt: number) {
   if (ev.thrown) s.myShots.push({ x: f.x + f.face * 8, y: f.y, z: 10, vx: f.face * 220, dmg: THROW_DAMAGE, kind: ev.thrown, owner: s.me });
   if (ev.cast) {
     const pw = specialPower(ev.cast, s.stats.special);
-    s.fx.push({ kind: ev.cast, x: f.x, y: f.y, t: 0, face: f.face, range: Number.isFinite(pw.range) ? pw.range : VIEW_W });
+    castFx(ev.cast, f.x, f.y, f.face, pw.range);
+    pendingCast = SPECIALS.indexOf(ev.cast);
     hooks.sfx('magic');
     if (ev.cast === 'shield') f.shieldT = pw.seconds;
     else {
@@ -444,7 +458,7 @@ function stepMe(inp: Input, revive: boolean, dt: number) {
       if (e) s.fx.push({ kind: 'hit', x: e[2], y: e[3], t: 0, face: 1, range: 0 });
     }
     if (isHost()) for (const [id, dmg, k] of hits) damageEnemy(s.hostState!, id, dmg, k, s.me);
-    else out.hits = [...(out.hits ?? []), ...hits];
+    else out.hits = [...(out.hits ?? []), ...hits].slice(0, 40); // 線上格式上限 40，超過的這下就不算
   }
   if (ff.length) out.ff = [...(out.ff ?? []), ...ff];
   s.comboT += dt;
@@ -456,7 +470,7 @@ function stepMe(inp: Input, revive: boolean, dt: number) {
       else f.special = SPECIALS[d[1]] ?? null;
       w.d = w.d.filter((x) => x !== d);
       if (isHost()) s.hostState!.drops = s.hostState!.drops.filter((x) => x[0] !== d[0]);
-      else out.take = d[0];
+      else { out.take = [...(out.take ?? []), d[0]]; gone.add(d[0]); }
       hooks.sfx('coin');
       break;
     }
@@ -472,9 +486,15 @@ function stepMe(inp: Input, revive: boolean, dt: number) {
   }
 }
 
+function castFx(kind: Special, x: number, y: number, face: 1 | -1, range: number) {
+  const w = s.world;
+  const pts = kind === 'thunder' && w ? w.e.filter((e) => e[5] > 0 && e[2] >= w.cam && e[2] <= w.cam + VIEW_W).map((e) => [e[2], e[3]] as [number, number]) : undefined;
+  s.fx.push({ kind, x, y, t: 0, face, range: Number.isFinite(range) ? range : VIEW_W, pts });
+}
+
 function breakIt(id: number) {
   if (isHost()) breakBarrel(s.hostState!, id);
-  else out.brk = id;
+  else { out.brk = [...(out.brk ?? []), id]; gone.add(id); }
 }
 
 /** 同房、此刻站著（或指定狀態）的隊友。 */
@@ -489,6 +509,7 @@ function myWire(): PlayerWire {
     hp: Math.round(f.hp), mh: s.stats.maxHp, l: f.life, av: s.avatar, sp: f.special, held: f.held === 'crate' ? 1 : f.held === 'rock' ? 2 : 0,
   };
   if (pendingChatter !== null) { p.c = pendingChatter; pendingChatter = null; }
+  if (pendingCast !== null) { p.k = pendingCast; pendingCast = null; }
   if (f.shieldT > 0) p.sh = 1;
   if (s.reviveT > 0) p.rv = Math.min(1, s.reviveT / REVIVE_SECONDS);
   if (s.myShots.length) p.pj = s.myShots.slice(0, 6).map((x) => [Math.round(x.x), Math.round(x.y), Math.round(x.z)]);
@@ -500,6 +521,9 @@ function myWire(): PlayerWire {
 export function step(inp: Input, revive: boolean, dt: number) {
   s.time += dt;
   if (!s.room) return;
+  // 斷線重連後連線編號換了：伺服器上的房間與別人的名單都對不上，這局直接結束
+  const conn = connectionId();
+  if (conn && conn !== s.me) return leave('連線中斷，這局結束了');
   if (s.screen === 'play') {
     if (!s.over) stepMe(inp, revive, dt);
     if (isHost()) stepHost(dt);
@@ -516,7 +540,7 @@ export function step(inp: Input, revive: boolean, dt: number) {
   joinT += dt;
   if (isHost() && s.open && lobbyT >= LOBBY_EVERY) {
     lobbyT = 0;
-    sendCity({ brawlLobby: { host: s.me, open: true, n: s.members.length } });
+    sendCity({ brawlLobby: { room: s.room, host: s.me, open: true, n: s.members.length } });
   }
   if (!isHost() && s.screen === 'lobby' && !s.members.includes(s.me) && joinT >= 0.5) {
     joinT = 0;
