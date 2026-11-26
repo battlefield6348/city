@@ -680,3 +680,17 @@
 - `labModel.ts`：`makeLab()` 方塊拼白色主樓、玻璃帷幕與鰭片、屋簷青色燈條、屋頂退縮樓層、天文台圓頂、碟形天線、太陽能板、玻璃雨棚、canvas 招牌「IINI LAB」（材質 dispose 時放貼圖）、前廣場花台與燈柱；`night(n)` 登記進 `nightFx`（玻璃夜裡透光）；`placeSuburbs` 放在好市多後面並登記 `landmarks`（怪獸拆得倒）
 - 場景：`nearLab`（走路、地面、不在載具頂樓）提示 `lab`，E 走 `openLab`（排在市政大樓後面）發 `lab` 事件；`CityView` 開 `lab/LabCourse.vue` 疊層（`labOpen`，暫停城市、Esc 關、看到哪一步記在 `labAt`）
 - shortcut：沒有室內；2D 像素模式只有 3D 底層照常畫（郊區地面是像素，建築本身沒有像素圖）
+
+## S198 住家二樓書房椅子坐下、3D 螢幕直播 YouTube 與獨立底部工作列
+
+- `costco.ts`：`Home` 新增 `studyDeskSpot`（`-1.75, -1.45`）、`studyChairSpot`（`-1.75, -1.94`）、`studyChairHeading`（`0` 朝 `+z` 看向螢幕），以及 `nearHomeStudyChair`、`nearHomeStudyDesk`（限二樓 `feetY >= HOME_STORY * 0.5`）。
+- `costcoModel.ts`：二樓書桌放置 16:9 寬螢幕顯示器外框（`0.34 × 0.20`）與黑底顯示面。
+- `CityScene.ts`：`homeSeated()`／`homeSeatCam()` 支援 `'study-chair'`；`tvWhere`／`tvSpot()`／`loadTv()` 擴充 `'study'`，在二樓且書房電腦播放時透過既有 `CSS3DRenderer` + `tvHole` 直接把 YouTube 投影在 3D 電腦螢幕上（不跳出彈窗），並補齊 YouTube 嵌入 `origin` 與初始 `mute=1` 提升一樓與二樓播放穩定度。
+- `CityStudyDock.vue`（由 `CityView.vue` 在按 E 操作書房電腦時掛載）：底部細長半透明控制列（不遮擋中央 3D 螢幕），支援貼任意 YouTube 連結播放、暫停／繼續／關掉、快速頻道與本機收藏清單（`iini.city.tv.bookmarks`）；`CityTvApp.vue` 職責完全分離，僅控制一樓客廳電視與夜店銀幕。
+
+## S199 住家一樓寵物豬「Zark」
+
+- `costco.ts` / `costcoModel.ts`：`Home` 新增 `pigBowlSpot`（`-2.78, 1.75` 一樓西牆邊飼料盆／水碗）與 `pigTvSpot`（`1.78, 1.45` 客廳電視旁專屬小圓墊）；`HomeView.syncPig(pig)` 驅動 3D 小豬模型。
+- `homePig.ts` / `homePig.test.ts`：純狀態機（`wander`／`eat`／`sleep`／`play`／`watch_tv`／`happy`／`angry`），限一樓開放區巡航；玩家坐上客廳沙發時會小跑到電視旁小圓墊趴下陪看；`petHomePig()` 在 12 秒內互動達 4 次觸發 `angry` 氣噗噗跑開。
+- `homePigModel.ts`：載入 Poly by Google `public/models/home/pig.glb`（CC-BY 3.0）粉紅小豬遊戲模型，保留原始彩繪貼圖、頭上不掛名牌，搭配搖擺散步／低頭吃飯／趴下睡覺／開心蹦跳／生氣泛紅跺腳動畫。
+- `CityScene.ts` / `CityView.vue`：每格步進並同步 Zark，一樓靠近提示 `摸摸 Zark · 按 E 互動`，按 `E` 觸發互動反應與 Web Audio 哼哼／生氣低吼音效。

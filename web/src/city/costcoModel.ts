@@ -2,6 +2,8 @@ import { KH, KS, ISLAND_PREP_X, ISLAND_PREP_Z, ISLAND_STAGING_X, ISLAND_STAGING_
 import { buildKitchenStage } from './homeKitchenStage';
 import { dishes, ingredients } from './homeCookingRules';
 import { COOKING_START, COOKING_STATIONS, type HomeCooking } from './homeCooking';
+import type { HomePig } from './homePig';
+import { makeHomePigView } from './homePigModel';
 import type { Point } from './walk';
 // 好市多（Costco）超大型旗艦倉儲賣場（52×36）與城市邊陲我的住家（電玩小屋）的 3D 模型（S160，Three.js）
 // 比例基準：場景 1 單位 ≈ 3.75 公尺，人物高 AVATAR_HEIGHT = 0.48（約 180cm）、人眼高 EYE_HEIGHT = 0.43：
@@ -885,6 +887,8 @@ export interface HomeView {
   setBeat: (read: (() => BeatLevel) | null) => void;
   /** 遊戲室 RGB 燈光動畫。秒。 */
   updateTime: (now: number) => void;
+  /** S194：同步一樓寵物豬 Zark 的位置與動作。 */
+  syncPig: (pig: HomePig) => void;
   update: (bag: LootBag, owned: OwnedLoot) => void;
 }
 
@@ -1551,6 +1555,43 @@ export function makeHomeView(home: Home): HomeView {
   const applyInside = () => {
     interior.visible = inside;
   };
+  // S194：寵物豬 Zark 的一樓飼料盆／水碗、電視旁專屬小圓墊與粉紅小豬 3D 模型
+  {
+    const bx = home.pigBowlSpot.x - home.center.x;
+    const bz = home.pigBowlSpot.z - home.center.z;
+    const matPad = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.008, 0.44), mat('#cbd5e1'));
+    matPad.position.set(bx - 0.14, 0.044, bz);
+    matPad.receiveShadow = true;
+    interior.add(matPad);
+    // 粉紅飼料盆 + 飼料顆粒
+    const foodBowl = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.078, 0.036, 16), mat('#f472b6'));
+    foodBowl.position.set(bx - 0.14, 0.062, bz - 0.1);
+    foodBowl.castShadow = true;
+    const kibble = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.012, 14), mat('#78350f'));
+    kibble.position.set(bx - 0.14, 0.076, bz - 0.1);
+    interior.add(foodBowl, kibble);
+    // 水藍色水碗 + 清水面
+    const waterBowl = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.078, 0.036, 16), mat('#38bdf8'));
+    waterBowl.position.set(bx - 0.14, 0.062, bz + 0.1);
+    waterBowl.castShadow = true;
+    const waterSurface = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.008, 14), new THREE.MeshBasicMaterial({ color: '#bae6fd' }));
+    waterSurface.position.set(bx - 0.14, 0.075, bz + 0.1);
+    interior.add(waterBowl, waterSurface);
+
+    // 客廳電視旁專屬小圓墊（有人看電視時 Zark 會來這裡躺著陪看）
+    const tx = home.pigTvSpot.x - home.center.x;
+    const tz = home.pigTvSpot.z - home.center.z;
+    const cushionBase = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.21, 0.032, 20), mat('#fbcfe8'));
+    cushionBase.position.set(tx, 0.056, tz);
+    cushionBase.receiveShadow = true;
+    const cushionRim = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.028, 10, 24), mat('#f9a8d4'));
+    cushionRim.rotation.x = Math.PI / 2;
+    cushionRim.position.set(tx, 0.074, tz);
+    cushionRim.castShadow = true;
+    interior.add(cushionBase, cushionRim);
+  }
+  const pigView = makeHomePigView();
+  interior.add(pigView.root);
   const ext = (w: number, h: number, d: number, color: string, x: number, y: number, z: number, glow = false) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), glow ? new THREE.MeshBasicMaterial({ color }) : mat(color));
     m.position.set(x, y + h / 2, z);
@@ -2533,7 +2574,21 @@ export function makeHomeView(home: Home): HomeView {
       if (it.file === 'studyDesk') {
         o.updateMatrixWorld(true);
         const top = new THREE.Box3().setFromObject(o).max.y - root.position.y;
-        for (const [key, x, z] of [['monitor', it.x, it.z + 0.07], ['keyboard', it.x, it.z - 0.08], ['mouse', it.x - 0.12, it.z - 0.08], ['tableLamp', it.x - 0.25, it.z + 0.06], ['mug', it.x + 0.17, it.z - 0.07], ['smallPlant', it.x + 0.27, it.z + 0.06], ['books', it.x + 0.24, it.z - 0.07]] as const) {
+        // S193：二樓書房寬螢幕顯示器外框（YouTube 影片透過 CSS3DRenderer 直接投影在螢幕上，不跳出視窗）
+        const bezel = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 0.016), mat('#0f172a'));
+        bezel.position.set(it.x, HOME_STORY + 0.35, it.z + 0.068);
+        interior.add(bezel);
+        const screenBack = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.18), new THREE.MeshBasicMaterial({ color: '#07080c' }));
+        screenBack.position.set(it.x, HOME_STORY + 0.35, it.z + 0.059);
+        screenBack.rotation.y = Math.PI;
+        interior.add(screenBack);
+        const standNeck = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.06, 0.02), mat('#1e293b'));
+        standNeck.position.set(it.x, top + 0.03, it.z + 0.072);
+        interior.add(standNeck);
+        const standFoot = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.008, 0.07), mat('#1e293b'));
+        standFoot.position.set(it.x, top + 0.004, it.z + 0.065);
+        interior.add(standFoot);
+        for (const [key, x, z] of [['keyboard', it.x, it.z - 0.08], ['mouse', it.x - 0.12, it.z - 0.08], ['tableLamp', it.x - 0.25, it.z + 0.06], ['mug', it.x + 0.17, it.z - 0.07], ['smallPlant', it.x + 0.27, it.z + 0.06], ['books', it.x + 0.24, it.z - 0.07]] as const) {
           const device = kit.get(key)?.clone();
           if (!device) continue;
           device.position.set(x, top + 0.002, z);
@@ -3141,6 +3196,7 @@ export function makeHomeView(home: Home): HomeView {
       inside = v;
       applyInside();
     },
+    syncPig: pigView.sync,
     update(bag: LootBag, owned: OwnedLoot) {
       const hasPs5 = bag.ps5 || owned.ps5;
       const hasGta = bag.gta6 || owned.gta6;

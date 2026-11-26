@@ -85,6 +85,8 @@ import {
   nearHomeChair,
   nearHomeConsole,
   nearHomeDesk,
+  nearHomeStudyChair,
+  nearHomeStudyDesk,
   nearHomeNotebook,
   nearHomeDoor,
   nearHomeUse,
@@ -106,6 +108,7 @@ import { atLabDoor } from './lab';
 import { fadeOutTitanTheme, playTitanTheme, stopTitanTheme, titanThemePlaying } from './sacredSound';
 import { makeLab } from './labModel';
 import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type DiscoMode, type HomeView, type HomeUseState } from './costcoModel';
+import { createHomePig, nearHomePig, petHomePig, stepHomePig, type HomePig } from './homePig';
 
 import type { BeatLevel } from './tabBeat';
 import type { DiscoState } from './homeTv';
@@ -1567,7 +1570,9 @@ export interface CitySceneEvents {
   summon?: (r: 'ok' | 'ride' | 'wait' | 'blocked' | 'full' | 'lost' | 'busy' | 'none', left?: number) => void;
   summonWheel?: (open: boolean, slot: SummonKind | null) => void; // 叫車輪盤（S144）
   ps6?: () => void; // 打開電玩小屋的 PS6 / PS5《GTA 6》電視畫面（S160）
-  work?: () => void; // 二樓書桌電腦：快逃.jpg
+  work?: () => void; // 一樓遊戲室電腦：快逃.jpg
+  studyPc?: () => void; // 二樓書房電腦底部控制列（S193）
+  pigReact?: (reaction: 'happy' | 'angry', message: string) => void; // 住家一樓寵物豬 Zark 互動反應（S194）
   notebook?: () => void; // 一樓餐桌的筆記本（S171）
   rebuild?: (hud: RebuildHud | null) => void; // 擺盪重蓋（S189）進行中：第幾層、剛剛完美或太歪；null 是結束
   rebuilt?: (key: string, offsets: Offset[]) => void; // 擺盪重蓋蓋完：每層相對下一層的錯開量
@@ -1599,7 +1604,7 @@ export interface RushHud {
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
 export interface RebuildHud { floor: number; total: number; flash: 'perfect' | 'miss' | null }
-export type CarHint = 'hop' | 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'lab' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-notebook' | 'home-chair' | 'home-use' | 'costco-door' | 'costco-lift' | 'rush-bell' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'office-screen' | 'office-bar' | 'chair' | null;
+export type CarHint = 'hop' | 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'lab' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-notebook' | 'home-chair' | 'home-study-chair' | 'home-study-desk' | 'home-pig' | 'home-use' | 'costco-door' | 'costco-lift' | 'rush-bell' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'office-screen' | 'office-bar' | 'chair' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall' | 'drown';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -2104,6 +2109,7 @@ export class CityScene {
   private hallObj: THREE.Object3D | null = null; // 市政大樓（S130：俯瞰點它開市政功能選單）
   private home: Home | null = null; // 市區住家（S160）
   private homeView: HomeView | null = null;
+  private homePig: HomePig | null = null; // 一樓寵物豬 Zark（S194）
   readonly homeCooking = new HomeCooking();
   private cookCam = { t: 0, az: COOK_CAM.az, el: COOK_CAM.el, dist: COOK_CAM.dist, drag: false, pos: new THREE.Vector3(), quat: new THREE.Quaternion(), on: false };
   /** 自己在料理中、走路、在住家一樓：用料理鏡頭。 */
@@ -3760,6 +3766,8 @@ export class CityScene {
     if (this.home && PLAY) {
       this.homeGarage = { open: 0, hold: 0 };
       this.homeView = makeHomeView(this.home);
+      this.homePig = createHomePig(this.home);
+      this.homeView.syncPig(this.homePig);
       this.homeView.update(this.lootBag, this.ownedLoot);
       this.homeView.setDisco(this.homeDisco);
       this.homeView.setBeat(this.homeBeat);
@@ -3773,6 +3781,7 @@ export class CityScene {
       this.signs.push(homeLabel);
     } else {
       this.homeView = null;
+      this.homePig = null;
     }
     this.addStreets(layout);
     if (this.decorKit) this.addTrees(this.decorKit, layout);
@@ -10627,9 +10636,10 @@ export class CityScene {
 
   // 手上的槍：換槍時換模型；第一人稱在鏡頭右下角、第三人稱在角色右手附近；開車、死掉、狙擊鏡開著時不畫
   /** 坐在自家沙發或電競椅上（2026-11-19 使用者：坐沙發的視角要修正）：預設朝電視或螢幕，滑鼠可轉頭、V 切換第一／第三人稱。 */
-  private homeSeated(): 'sofa' | 'chair' | null {
+  private homeSeated(): 'sofa' | 'chair' | 'study-chair' | null {
     const h = this.home;
     if (!h || this.rite?.kind !== 'pew' || riteOver(this.rite, Date.now() / 1000)) return null;
+    if (this.feet() >= HOME_STORY * 0.5 && Math.hypot(this.eye.x - h.studyChairSpot.x, this.eye.z - h.studyChairSpot.z) < 0.35) return 'study-chair';
     if (h.sofaSeats.some((st) => Math.hypot(this.eye.x - st.x, this.eye.z - st.z) < 0.08)) return 'sofa';
     if (Math.hypot(this.eye.x - h.chairSpot.x, this.eye.z - h.chairSpot.z) < 0.35) return 'chair';
     return null;
@@ -10646,9 +10656,15 @@ export class CityScene {
       this.seatAimed = null;
       return false;
     }
-    const target = where === 'sofa' ? { x: h.sofaSpot.x, y: HOME_TV.y, z: h.box.maxZ - 0.135 } : { x: h.deskSpot.x, y: 0.39, z: h.deskSpot.z - 0.1 };
+    const target = where === 'sofa'
+      ? { x: h.sofaSpot.x, y: HOME_TV.y, z: h.box.maxZ - 0.135 }
+      : where === 'study-chair'
+        ? { x: h.studyDeskSpot.x, y: HOME_STORY + 0.35, z: h.studyDeskSpot.z + 0.056 }
+        : { x: h.deskSpot.x, y: 0.39, z: h.deskSpot.z - 0.1 };
     const first = !this.thirdPerson;
-    const eyeY = first ? (where === 'sofa' ? 0.36 : 0.41) : where === 'sofa' ? 0.82 : 0.72;
+    const eyeY = where === 'study-chair'
+      ? HOME_STORY + (first ? 0.38 : 0.68)
+      : first ? (where === 'sofa' ? 0.36 : 0.41) : where === 'sofa' ? 0.82 : 0.72;
     // 剛坐下時對準電視／螢幕一次，之後滑鼠照常轉頭（2026-11-19 使用者：坐在沙發也要能轉視角）
     if (this.seatAimed !== this.thirdPerson) {
       this.camera.position.set(this.eye.x, eyeY, this.eye.z);
@@ -10662,7 +10678,7 @@ export class CityScene {
     if (first) {
       // 第一人稱坐沙發：視角收窄到電視約佔畫面寬的六成（使用者先要整個電視、收到剛好塞滿後又說視線範圍太小）
       this.camera.position.set(this.eye.x, eyeY, this.eye.z);
-      if (where === 'chair') return true; // 電腦使用正常視角，不套用電視的收窄 FOV
+      if (where === 'chair' || where === 'study-chair') return true; // 電腦使用正常視角，不套用電視的收窄 FOV
       const dist = Math.hypot(target.x - this.eye.x, target.z - this.eye.z, target.y - eyeY);
       const halfH = Math.max(HOME_TV.h / 2, HOME_TV.w / 2 / this.camera.aspect) * 1.7;
       this.seatFov = Math.min(walkFov(this.camera.aspect), (2 * Math.atan(halfH / dist) * 180) / Math.PI);
@@ -11389,6 +11405,11 @@ export class CityScene {
       food: null
     } : this.homeUseState);
     this.homeView?.updateTime(now / 1000);
+    if (this.home && this.homePig && this.homeView) {
+      const tvWatching = this.homeSeated() === 'sofa';
+      stepHomePig(this.homePig, dt, { tvWatching });
+      this.homeView.syncPig(this.homePig);
+    }
     const c = this.suburbs?.costco;
     const st = this.costcoState;
     // PS5 搶購賽期間（S180，2026-11-23 使用者）：一般顧客、店員都藏起來、顧客不走動，不干擾比賽
@@ -11864,6 +11885,9 @@ export class CityScene {
     if (nearHomeBed(this.home, this.eye, feet)) return 'home-bed';
     if (nearHomeChair(this.home, this.eye, feet)) return 'home-chair';
     if (nearHomeDesk(this.home, this.eye, feet)) return 'home-desk';
+    if (nearHomeStudyChair(this.home, this.eye, feet)) return 'home-study-chair';
+    if (nearHomeStudyDesk(this.home, this.eye, feet)) return 'home-study-desk';
+    if (nearHomePig(this.home, this.homePig, this.eye, feet)) return 'home-pig';
     if (nearHomeNotebook(this.home, this.eye, feet)) return 'home-notebook';
     if (nearHomeConsole(this.home, this.eye, feet)) return 'home-console';
     const prompt = this.rushActive() ? null : costcoPromptAt(this.suburbs?.costco ?? null, this.costcoState, this.lootBag, this.ownedLoot, this.eye); // 比賽期間不搶顧客、不結帳（S180）
@@ -11899,6 +11923,13 @@ export class CityScene {
       return sitting ? '正坐在電腦前 · 按 E 打開電腦 · WASD 起身' : '椅子 · 按 E 坐下';
     }
     if (nearHomeDesk(this.home, this.eye, feet)) return '書桌 · 按 E 打開電腦';
+    if (nearHomeStudyChair(this.home, this.eye, feet)) {
+      return this.homeSeated() === 'study-chair' ? '書房電腦 · 按 E 操作電腦（WASD 起身）' : '書房椅子 · 按 E 坐下';
+    }
+    if (nearHomeStudyDesk(this.home, this.eye, feet)) return '書房電腦 · 按 E 操作電腦';
+    if (nearHomePig(this.home, this.homePig, this.eye, feet)) {
+      return this.homePig?.state === 'angry' ? 'Zark 正在生氣 💢 · 過一下再按 E 哄哄他' : '摸摸 Zark · 按 E 互動';
+    }
     if (nearHomeConsole(this.home, this.eye, feet)) {
       const sitting = this.rite?.kind === 'pew' && !riteOver(this.rite, Date.now() / 1000);
       if (sitting) {
@@ -12014,6 +12045,58 @@ export class CityScene {
     this.homePcOn = true;
     this.events.work?.();
     return true;
+  }
+
+  /** 二樓書房椅子按 E 坐下；坐下後再按 E 打開底部電腦控制列（S193）。 */
+  private sitOnStudyChair(): boolean {
+    if (!this.home) return false;
+    if (this.homeSeated() === 'study-chair') return this.openStudyComputer();
+    this.stopAiming();
+    this.keys.clear();
+    this.eye.x = this.home.studyChairSpot.x;
+    this.eye.z = this.home.studyChairSpot.z;
+    this.eye.y = HOME_STORY + EYE_HEIGHT;
+    this.jumpY = this.jumpV = 0;
+    this.faceRite(this.home.studyChairHeading);
+    this.thirdPerson = false;
+    this.seatAimed = null;
+    this.beginRite({ kind: 'pew', at: Date.now() / 1000, seed: newSeed(), n: 1, plant: false });
+    return true;
+  }
+
+  /** 二樓書房電腦按 E：打開底部控制列（不遮擋 3D 電腦螢幕，S193）。 */
+  private openStudyComputer(): boolean {
+    this.look.unlock();
+    this.events.studyPc?.();
+    return true;
+  }
+
+  /** S194：Zark 互動音效（開心哼哼／生氣低吼，純 Web Audio 合成）。 */
+  private playPigOink(angry: boolean) {
+    try {
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const now = ctx.currentTime;
+      const bursts = angry ? [0, 0.14, 0.28] : [0, 0.15];
+      for (const offset of bursts) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = angry ? 'sawtooth' : 'triangle';
+        osc.frequency.setValueAtTime(angry ? 190 : 340, now + offset);
+        osc.frequency.exponentialRampToValueAtTime(angry ? 110 : 520, now + offset + 0.08);
+        gain.gain.setValueAtTime(0.001, now + offset);
+        gain.gain.exponentialRampToValueAtTime(angry ? 0.11 : 0.08, now + offset + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.11);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + offset);
+        osc.stop(now + offset + 0.12);
+      }
+      setTimeout(() => { void ctx.close().catch(() => {}); }, 600);
+    } catch {
+      /* ignore audio errors */
+    }
   }
 
   /** 好市多電梯：人站進廂裡，約 1.6 秒升到屋頂或降到賣場。 */
@@ -12137,6 +12220,14 @@ export class CityScene {
     if (nearHomeBed(this.home, this.eye, feet)) return this.lieOnBed();
     if (nearHomeChair(this.home, this.eye, feet)) return this.sitOnChair();
     if (nearHomeDesk(this.home, this.eye, feet)) return this.openHomeComputer();
+    if (nearHomeStudyChair(this.home, this.eye, feet)) return this.sitOnStudyChair();
+    if (nearHomeStudyDesk(this.home, this.eye, feet)) return this.openStudyComputer();
+    if (nearHomePig(this.home, this.homePig, this.eye, feet) && this.home && this.homePig) {
+      const res = petHomePig(this.homePig, { x: this.eye.x - this.home.center.x, z: this.eye.z - this.home.center.z });
+      this.playPigOink(res.reaction === 'angry');
+      this.events.pigReact?.(res.reaction, res.message);
+      return true;
+    }
     if (nearHomeNotebook(this.home, this.eye, feet)) {
       this.look.unlock();
       this.events.notebook?.();
@@ -14698,8 +14789,9 @@ export class CityScene {
   private tvState: HomeTvState = TV_OFF;
   // 夜店超大銀幕（S185，2026-11-24 使用者：跟住家一樣手機點歌）：同一個播放器，人在哪裡就播哪一台的狀態
   private clubTv: HomeTvState = TV_OFF;
+  private studyTv: HomeTvState = TV_OFF;
   private clubScreen: ScreenState = SCREEN_DEFAULT;
-  private tvWhere: 'home' | 'club' | null = null; // 播放器現在載的是哪一台
+  private tvWhere: 'home' | 'club' | 'study' | null = null; // 播放器現在載的是哪一台
   private tvLoaded: string | null = null;
   private tvShown = false;
   private tvVolume = -1; // 上次送給播放器的音量；-1 = 靜音中
@@ -14719,6 +14811,8 @@ export class CityScene {
     if (where === 'club') {
       this.clubTv = next;
       this.events.clubTv?.(next); // 夜店的歌單換首（S185）
+    } else if (where === 'study') {
+      this.studyTv = next;
     } else {
       this.tvState = next;
       this.events.tv?.(next);
@@ -14762,6 +14856,17 @@ export class CityScene {
     this.applyTv('club', prev, s);
   }
 
+  /** 二樓書房電腦螢幕播放 YouTube（S193）：直接投影在 3D 書桌螢幕上，不跳出視窗。 */
+  setStudyTv(s: HomeTvState) {
+    const prev = this.studyTv;
+    this.studyTv = s;
+    this.applyTv('study', prev, s);
+  }
+
+  inHomeUpperNow() {
+    return this.inHomeNow() && this.feet() >= HOME_STORY * 0.5;
+  }
+
   /** 人在夜店房間裡、走路中：手機的夜店點歌才能操作。 */
   inClubNow() {
     return this.mode === 'walk' && this.inOfficeRoom;
@@ -14783,19 +14888,22 @@ export class CityScene {
     return this.clubScreen;
   }
 
-  /** 人在哪一台旁邊：住家（含後院）、夜店房間；2D 不播。 */
-  private tvSpot(): 'home' | 'club' | null {
+  /** 人在哪一台旁邊：住家二樓書房電腦（有開時優先）、住家客廳（含後院）、夜店房間；2D 不播。 */
+  private tvSpot(): 'home' | 'club' | 'study' | null {
     if (this.pixelOn) return null;
     if (this.following) return this.followSpot(); // 跟隨時聽他那邊的
-    if (this.home && this.inHomeNow()) return 'home';
+    if (this.home && this.inHomeNow()) {
+      if (this.feet() >= HOME_STORY * 0.5 && tvOn(this.studyTv)) return 'study';
+      return 'home';
+    }
     return this.inClubNow() ? 'club' : null;
   }
 
-  private tvOf(where: 'home' | 'club') {
-    return where === 'home' ? this.tvState : this.clubTv;
+  private tvOf(where: 'home' | 'club' | 'study') {
+    return where === 'home' ? this.tvState : where === 'study' ? this.studyTv : this.clubTv;
   }
 
-  private applyTv(where: 'home' | 'club', prev: HomeTvState, s: HomeTvState) {
+  private applyTv(where: 'home' | 'club' | 'study', prev: HomeTvState, s: HomeTvState) {
     if (this.tvWhere !== where) return; // 沒在看這台：renderTv 依實際觀看位置建立，只保留同步狀態
     if (!tvOn(s) || tvKey(s) !== this.tvLoaded) {
       this.releaseTv();
@@ -14846,9 +14954,9 @@ export class CityScene {
     this.tvCommand(s.playing ? 'loadPlaylist' : 'cuePlaylist', [arg]);
   }
 
-  private loadTv(s: HomeTvState, where: 'home' | 'club') {
+  private loadTv(s: HomeTvState, where: 'home' | 'club' | 'study') {
     const home = this.home;
-    if (where === 'home' && !home) return;
+    if ((where === 'home' || where === 'study') && !home) return;
     if (!this.tvLayer) {
       this.tvLayer = new CSS3DRenderer();
       const el = this.tvLayer.domElement;
@@ -14866,7 +14974,12 @@ export class CityScene {
     let sw = HOME_TV.w;
     let sh = HOME_TV.h;
     if (where === 'home') at.set(home!.sofaSpot.x, HOME_TV.y, home!.center.z + HOME_D / 2 - 0.09 - 0.045);
-    else {
+    else if (where === 'study') {
+      at.set(home!.studyDeskSpot.x, HOME_STORY + 0.35, home!.studyDeskSpot.z + 0.056);
+      rotY = Math.PI;
+      sw = 0.32;
+      sh = 0.18;
+    } else {
       const p = fromOffice({ x: 0, z: CLUB_SCREEN.z });
       at.set(p.x, ROOM_Y + CLUB_SCREEN.y * ROOM_SCALE, p.z);
       rotY = 0;
@@ -14883,9 +14996,12 @@ export class CityScene {
     const start = Math.floor(tvPosition(s, Date.now()));
     // 歌單（S184）：沒指定影片用 videoseries；從某支開始（idx −1）就嵌那支帶 list，播放器自己知道是第幾首
     const list = s.list ? `list=${s.list}&` : '';
-    frame.src = `https://www.youtube.com/embed/${s.id ?? 'videoseries'}?${list}autoplay=${s.playing ? 1 : 0}&controls=0&rel=0&playsinline=1&enablejsapi=1&start=${start}`;
+    const originParam = typeof window !== 'undefined' && /^https?:/.test(window.location.origin)
+      ? `&origin=${encodeURIComponent(window.location.origin)}&widget_referrer=${encodeURIComponent(window.location.href)}`
+      : '';
+    frame.src = `https://www.youtube.com/embed/${s.id ?? 'videoseries'}?${list}autoplay=${s.playing ? 1 : 0}&mute=1&controls=0&rel=0&playsinline=1&enablejsapi=1&start=${start}${originParam}`;
     frame.referrerPolicy = 'strict-origin-when-cross-origin';
-    frame.allow = 'autoplay; encrypted-media';
+    frame.allow = 'autoplay; encrypted-media; picture-in-picture';
     frame.style.cssText = 'width:100%;height:100%;border:0;pointer-events:none';
     frame.addEventListener('load', () => {
       if (this.tvFrame !== frame) return; // 舊 iframe 的延遲 load 不可操作新播放器

@@ -64,6 +64,7 @@ import { useHomeCookingRoom } from '@/city/useHomeCookingRoom';
 import CityRaceApp from '@/city/CityRaceApp.vue';
 import CityGarageApp from '@/city/CityGarageApp.vue';
 import CityTvApp from '@/city/CityTvApp.vue';
+import CityStudyDock from '@/city/CityStudyDock.vue';
 import CityCookingHud from '@/city/CityCookingHud.vue';
 import { cookingHud, type CookingHudData } from '@/city/homeCooking';
 import { canListenTab, listenTab, type TabBeat } from '@/city/tabBeat';
@@ -120,6 +121,16 @@ const tvPlaySrc = (src: TvSource) => setTv(tvPlay(src, Date.now()));
 const tvPauseNow = () => setTv(tvPause(homeTv.value, Date.now()));
 const tvResumeNow = () => setTv(tvResume(homeTv.value, Date.now()));
 const tvStopNow = () => setTv(tvStop(Date.now()));
+const studyTv = ref<HomeTvState>(TV_OFF);
+const studyDockOpen = ref(false);
+function setStudyTv(next: HomeTvState) {
+  studyTv.value = next;
+  scene.value?.setStudyTv(next);
+}
+const studyPlaySrc = (src: TvSource) => setStudyTv(tvPlay(src, Date.now()));
+const studyPauseNow = () => setStudyTv(tvPause(studyTv.value, Date.now()));
+const studyResumeNow = () => setStudyTv(tvResume(studyTv.value, Date.now()));
+const studyStopNow = () => setStudyTv(tvStop(Date.now()));
 // 夜店點歌（S185，2026-11-24 使用者：跟住家一樣）：人在夜店裡手機才有「夜店點歌」，狀態放進城市狀態 ck 廣播；銀幕開關 cs
 const clubTv = ref<HomeTvState>(TV_OFF);
 const clubScreenOn = ref(true);
@@ -388,6 +399,9 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   'home-desk': '書桌 · 按 E 打開電腦',
   'home-notebook': '筆記本 · 按 E 翻開',
   'home-chair': '椅子 · 按 E 坐下',
+  'home-study-chair': '書房椅子 · 按 E 坐下',
+  'home-study-desk': '書房電腦 · 按 E 操作電腦',
+  'home-pig': '摸摸 Zark · 按 E 互動',
   'home-use': '住家設備 · 按 E 操作',
   'costco-door': '好市多入口 · 按 E 進門或出門',
   'costco-lift': '電梯 · 按 E 搭乘',
@@ -543,6 +557,11 @@ onMounted(async () => {
     lab: () => { labOpen.value = true; },
     ps6: () => { ps6Open.value = true; },
     work: () => { workOpen.value = true; },
+    studyPc: () => { studyDockOpen.value = true; },
+    pigReact: (reaction, msg) => {
+      if (reaction === 'angry') message.warning(msg, { duration: 3200 });
+      else message.success(msg, { duration: 2600 });
+    },
     notebook: () => { notebookOpen.value = true; },
     rebuild: onRebuild,
     rebuilt: (key, offsets) => void onRebuilt(key, offsets),
@@ -1200,7 +1219,7 @@ function sendChat(text: string) {
   scene.value?.say(null, text);
 }
 // 聖地面板不暫停（使用者要參拜時也能走動）：WASD 照走，走離聖地面板自動收起（場景的 templeAway）
-watch([cityHelpOpen, openKey, phoneOpen, mapOpen, chatOpen, gossipOpen, springBoardOpen, springScanning, springCloseup, civicOpen, guildOpen, ps6Open, workOpen, notebookOpen, labOpen, ageGateOpen], ([help, key, phone, map, chat, gossip, board, scanning, closeup, civic, guild, ps6, work, notebook, lab, age]) => scene.value?.setPaused(help || !!key || phone || map || chat || gossip || board || scanning || closeup || civic || guild || ps6 || work || notebook || lab || age));
+watch([cityHelpOpen, openKey, phoneOpen, mapOpen, chatOpen, gossipOpen, springBoardOpen, springScanning, springCloseup, civicOpen, guildOpen, ps6Open, workOpen, studyDockOpen, notebookOpen, labOpen, ageGateOpen], ([help, key, phone, map, chat, gossip, board, scanning, closeup, civic, guild, ps6, work, studyDock, notebook, lab, age]) => scene.value?.setPaused(help || !!key || phone || map || chat || gossip || board || scanning || closeup || civic || guild || ps6 || work || studyDock || notebook || lab || age));
 // 打開那一刻人站的位置（手機開著人不會動）
 const phoneFrom = ref<Point | null>(null);
 const phoneTasks = computed(() => myTasks(issues.value, auth.user?.id ?? null, phoneFrom.value, layout.value.buildings));
@@ -1246,6 +1265,7 @@ function onPhoneKey(e: KeyboardEvent) {
   if (labOpen.value) { if (e.code === 'Escape') labOpen.value = false; return; } // 實驗室課程（S193）：← → 由 LabCourse 自己收
   if (ps6Open.value) { if (e.code === 'Escape') ps6Open.value = false; return; }
   if (workOpen.value) { if (e.code === 'Escape') workOpen.value = false; return; }
+  if (studyDockOpen.value) { if (e.code === 'Escape') studyDockOpen.value = false; return; }
   // 跟隨中 Esc 停止（S49）；詳細面板開著時 Esc 先給面板
   if (e.code === 'Escape' && followId.value !== null && !openKey.value) return scene.value?.follow(null);
   // Enter 開聊天（詳細面板開著、選落腳點時不行）；輸入框裡的 Enter 由 CityChat 自己處理，焦點在按鈕、連結上的 Enter 照常按下去
@@ -1281,6 +1301,7 @@ function closeOverlays() {
   springScanning.value = false;
   springCloseup.value = false;
   gossipOpen.value = false;
+  studyDockOpen.value = false;
   setPhone(false);
   setMap(false);
   templeOpen.value = null;
@@ -1837,6 +1858,15 @@ onBeforeUnmount(offChange);
           @go-costco="ps6Open = false; scene?.goToCostco()"
         />
         <CityWorkModal :show="workOpen" @close="workOpen = false" />
+        <CityStudyDock
+          v-if="studyDockOpen"
+          :state="studyTv"
+          @play="studyPlaySrc"
+          @pause="studyPauseNow"
+          @resume="studyResumeNow"
+          @stop="studyStopNow"
+          @close="studyDockOpen = false"
+        />
         <CityNotebook v-if="notebookOpen" :players="notebookPlayers" @close="notebookOpen = false" @write="writeDeathNote" />
         <CityGossip v-if="gossipOpen" @close="gossipOpen = false" @count="scene?.setGossipCount($event)" @read="markGossipRead" />
         <CitySansa
@@ -1903,7 +1933,7 @@ onBeforeUnmount(offChange);
               {{ promptLabel ?? CAR_HINT_TEXT[carHint] }}
             </div>
           </transition>
-          <div v-if="cityMode === 'walk' && !rebuildHud && carHint !== 'gunnery' && !locked && !cookView && !view2d && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
+          <div v-if="cityMode === 'walk' && !rebuildHud && carHint !== 'gunnery' && !locked && !cookView && !view2d && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !studyDockOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
         </div>
         <city-phone
           ref="phoneRef"

@@ -150,6 +150,11 @@ export interface Home {
   notebookSpot: Point; // 一樓餐桌上的筆記本（S171）
   chairSpot: Point;
   chairHeading: number;
+  studyDeskSpot: Point; // 二樓西北書房書桌（S193）
+  studyChairSpot: Point; // 二樓西北書房椅子（S193）
+  studyChairHeading: number;
+  pigBowlSpot: Point; // 一樓寵物豬 Zark 飼料盆與水碗（S194）
+  pigTvSpot: Point; // 一樓客廳電視旁 Zark 專屬小墊子（S194）
   gameSimulator: Box; // 遊戲室賽車模擬器，畫面與碰撞共用
   partitions: { box: Box; level: number }[]; // 分房牆，門口留空；畫面與碰撞共用
   renovationBarriers: Box[]; // 暫緩裝潢的二樓房間門口封板
@@ -1120,6 +1125,11 @@ export function homeAt(districts: District[]): Home | null {
     notebookSpot: { x: center.x + 2.25, z: center.z + 0.1 }, // 跟 costcoModel 的長餐桌中心同一點
     chairSpot: { x: center.x - 2.2, z: center.z - 1.47 }, // 離桌子中心要超過 nearHomeChair 的半徑，不然站桌前會被當成坐椅子
     chairHeading: Math.PI,
+    studyDeskSpot: { x: center.x - 1.75, z: center.z - 1.45 }, // S193：二樓西北書房書桌與螢幕
+    studyChairSpot: { x: center.x - 1.75, z: center.z - 1.94 }, // 二樓書房椅子（面朝 +z 看向電腦螢幕）
+    studyChairHeading: 0,
+    pigBowlSpot: { x: center.x - 2.78, z: center.z + 1.75 }, // S194：一樓西牆南側邊緣的 Zark 飼料盆與水碗
+    pigTvSpot: { x: center.x + 1.78, z: center.z + 1.45 }, // S194：一樓電視旁 Zark 專屬小圓墊（面向 160 吋電視）
     gameSimulator, partitions, renovationBarriers, garage, garageWalls,
     garageGate: C(-hw - 1.72, -hw - 0.27, -hd - t - 0.06, -hd - t),
     poolDoor: C(-1.3, -0.3, hd - t, hd + t),
@@ -1357,4 +1367,17 @@ export function nearHomeDesk(home: Home | null, p: Point, feetY = 0): boolean {
   if (!home || feetY > HOME_STORY * 0.4) return false;
   if (nearHomeBed(home, p, feetY) || nearHomeChair(home, p, feetY)) return false;
   return Math.hypot(p.x - home.deskSpot.x, p.z - home.deskSpot.z) <= 0.5;
+}
+
+/** 二樓書房椅子，按 E 坐下（坐下後再按 E 打開二樓書房電腦，S193）。 */
+export function nearHomeStudyChair(home: Home | null, p: Point, feetY = 0): boolean {
+  if (!home || feetY < HOME_STORY * 0.5) return false;
+  return Math.hypot(p.x - home.studyChairSpot.x, p.z - home.studyChairSpot.z) <= 0.36;
+}
+
+/** 二樓書房書桌前，按 E 打開二樓書房電腦（S193）。 */
+export function nearHomeStudyDesk(home: Home | null, p: Point, feetY = 0): boolean {
+  if (!home || feetY < HOME_STORY * 0.5) return false;
+  if (nearHomeStudyChair(home, p, feetY)) return false;
+  return Math.hypot(p.x - home.studyDeskSpot.x, p.z - home.studyDeskSpot.z) <= 0.52;
 }

@@ -54,3 +54,6 @@
 
 - master-bed.glb：「Bed」by CreativeTrio — https://poly.pizza/m/rXo5Rkl5LC（CC0，完整床組）
 - mouse.glb：「Computer Mouse」by CreativeTrio — https://poly.pizza/m/V2Ebx3pvo4（CC0）
+
+2026-11-26 住家一樓寵物豬（S198）：
+- pig.glb：「Pig」by Poly by Google — https://poly.pizza/m/6XC3XssJIU_（CC-BY 3.0），原始 GLB 未修改。

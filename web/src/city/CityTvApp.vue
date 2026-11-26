@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 手機的「電視」分頁（2026-11-20 使用者：用手機控制客廳電視投影、放 YouTube 連結、多人一起看）：
 // 只有人在住家裡才能操作（inHome）；貼連結播放、暫停／繼續、關掉。狀態由 CityView 交給場景並同步給大家。
-// 夜店點歌（S185，club）共用這個畫面：人在夜店裡才能點、多一個銀幕開關，沒有舞廳燈那段
+// 夜店點歌（S185，club）共用這個畫面。二樓書房電腦（S193）由書桌底部工作列獨立控制，不走手機遙控。
 import { ref } from 'vue';
 import { parseYouTube, tvOn, type HomeTvState, type TvSource } from './homeTv';
 import { canListenTab } from './tabBeat';
@@ -28,10 +28,10 @@ function play() {
 <template>
   <div class="tv" :data-testid="props.club ? 'phone-club' : 'phone-tv'">
     <p v-if="props.club" class="tv-help">把 YouTube 歌曲、直播或整套歌單的網址貼上來，舞台後面的超大銀幕就會播；夜店裡的人聽到同一首、同一個進度，歌單會一首接一首放。</p>
-    <p v-else class="tv-help">把 YouTube 影片、直播或整套歌單的網址貼上來，客廳電視就會播；屋裡的人看到同一支、同一個進度，歌單會一首接一首放。</p>
-    <p v-if="!props.inHome" class="tv-warn" data-testid="tv-not-home">{{ props.club ? '要在夜店裡才能點歌。' : '要在自己家裡才能控制電視。' }}</p>
+    <p v-else class="tv-help">把 YouTube 影片、直播或整套歌單的網址貼上來，一樓客廳電視就會播；屋裡的人看到同一支、同一個進度，歌單會一首接一首放。</p>
+    <p v-if="!props.inHome" class="tv-warn" data-testid="tv-not-home">{{ props.club ? '要在夜店裡才能點歌。' : '要在自己家裡才能控制客廳電視。' }}</p>
     <form class="tv-form" @submit.prevent="play">
-      <input v-model="link" class="tv-input" type="url" placeholder="https://www.youtube.com/watch?v=…" :disabled="!props.inHome" aria-label="YouTube 連結" data-testid="tv-link" @keydown.stop />
+      <input v-model="link" class="tv-input" type="text" placeholder="https://www.youtube.com/watch?v=…" :disabled="!props.inHome" aria-label="YouTube 連結" data-testid="tv-link" @keydown.stop />
       <button type="submit" class="tv-btn primary" :disabled="!props.inHome || !link.trim()" data-testid="tv-play">播放</button>
     </form>
     <p v-if="error" class="tv-error" role="alert">{{ error }}</p>
@@ -72,7 +72,7 @@ function play() {
 }
 .tv-btn {
   padding: 8px 12px; border: 1px solid var(--iini-border); border-radius: 8px;
-  background: var(--iini-card); color: inherit; font: inherit; cursor: pointer;
+  background: var(--iini-card); color: inherit; font: inherit; cursor: pointer; white-space: nowrap;
 }
 .tv-btn.primary { border-color: var(--iini-accent); color: var(--iini-accent); font-weight: 600; }
 .tv-btn:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -80,6 +80,6 @@ function play() {
 .tv-now { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; }
 .tv-status { font-size: 13px; }
 .tv-actions { display: flex; gap: 6px; }
-.tv-beat { margin-top: 12px; }
+.tv-beat { margin-top: 14px; }
 .tv-beat .tv-btn { width: 100%; }
 </style>
