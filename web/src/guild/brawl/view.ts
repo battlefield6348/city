@@ -224,6 +224,12 @@ function pebble(ctx: CanvasRenderingContext2D, x: number, y: number, z: number, 
 function drawFx(ctx: CanvasRenderingContext2D, fx: Fx) {
   const x = sx(fx.x), ground = sy(fx.y), t = fx.t;
   switch (fx.kind) {
+    case 'num': // 扣血數字：往上飄、最後淡掉
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, (0.9 - t) * 4);
+      text(ctx, `-${fx.range}`, x, ground - (fx.h ?? 28) - t * 24, fx.color);
+      ctx.restore();
+      break;
     case 'hit':
       strip(ctx, FX_SHEET.spark, t, x, ground - 10, 1.5);
       break;

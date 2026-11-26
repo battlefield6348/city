@@ -28,7 +28,14 @@ export const SHOT_KIND = { crate: 1, rock: 2, star: 3 } as const;
 
 export interface Peer { conn: number; user: number; p: PlayerWire | null; at: number; bubble: { text: string; until: number } | null }
 /** 特效：pts 是雷電打到的位置（畫面上的敵人）。 */
-export interface Fx { kind: Special | 'hit' | 'break'; x: number; y: number; t: number; face: 1 | -1; range: number; pts?: [number, number][] }
+export interface Fx { kind: Special | 'hit' | 'break' | 'num'; x: number; y: number; t: number; face: 1 | -1; range: number; pts?: [number, number][]; color?: string; h?: number }
+const NUM_SECONDS = 0.9;
+/** 頭上飄扣血數字（使用者要求）：range 是扣多少，h 是頭頂離地多高。 */
+function dmgNum(x: number, y: number, amount: number, color: string, h = 28) {
+  if (amount > 0) s.fx.push({ kind: 'num', x, y, t: 0, face: 1, range: Math.round(amount), color, h });
+}
+// 敵人上一份血量：每份世界跟它比，掉了就冒數字（誰打的都看得到，主機、非主機一樣）
+const enemyHp = new Map<number, [hp: number, x: number, y: number, h: number]>();
 interface HostState {
   enemies: Enemy[]; shots: Shot[]; props: WorldWire['pr']; drops: WorldWire['d']; nextId: number;
   rand: () => number; kills: Map<number, number>; lastHitter: Map<number, number>; picked: Set<number>; hits: WorldWire['hit'];
@@ -140,6 +147,7 @@ function receive(from: number, user: number, m: Msg) {
   if (m.p) {
     const sp = m.p.k === undefined ? undefined : SPECIALS[m.p.k];
     if (sp) castFx(sp, m.p.x, m.p.y, m.p.f, specialPower(sp, 0).range); // 隊友放的絕招：照基本範圍畫
+    if (p.p && p.p.l === 'up' && m.p.hp < p.p.hp) dmgNum(m.p.x, m.p.y, p.p.hp - m.p.hp, '#ffb060');
     if (m.p.c !== undefined && m.p.c !== p.p?.c) p.bubble = { text: CHATTER[m.p.c % CHATTER.length]!, until: s.time + BUBBLE_SECONDS };
     p.p = m.p;
   }
@@ -275,6 +283,7 @@ function reset(me: number) {
   });
   s.peers.clear();
   gone.clear();
+  enemyHp.clear();
   out = {};
 }
 
@@ -382,6 +391,14 @@ function applyWorld(w: WorldWire) {
     for (const id of gone) if (!w.d.some((d) => d[0] === id) && !w.pr.some((p) => p[0] === id)) gone.delete(id);
     if (gone.size) { w.d = w.d.filter((d) => !gone.has(d[0])); w.pr = w.pr.filter((p) => !gone.has(p[0])); }
   }
+  // 主機的 w 跟 s.world 是同一份，所以上一份的位置也要自己記
+  for (const [id, [was, x, y, h]] of enemyHp) {
+    const now = w.e.find((e) => e[0] === id);
+    const hp = now ? Math.max(0, now[5]) : 0; // 不在了＝這下打死
+    if (hp < was) dmgNum(now?.[2] ?? x, now?.[3] ?? y, was - hp, '#ffffff', h);
+  }
+  enemyHp.clear();
+  for (const e of w.e) if (e[5] > 0) enemyHp.set(e[0], [e[5], e[2], e[3], ENEMY_KINDS[e[1]] === 'boss' ? 52 : 28]);
   s.world = w;
   if (w.s !== s.stage) onNewStage(w);
   if (w.ph === 'pick' && s.pickedStage !== w.s && !s.pick) s.pick = rollUpgrades(s.stats, Math.random);
@@ -404,6 +421,7 @@ function onNewStage(w: WorldWire) {
 function hurtMe(dmg: number, fromX: number, friendly: boolean) {
   const f = s.f;
   if (f.life !== 'up' || f.shieldT > 0) return;
+  dmgNum(f.x, f.y, Math.min(dmg, f.hp), '#ff5050');
   f.hp -= dmg;
   knock(f, fromX, friendly ? 4 : 10);
   s.combo = 0;
@@ -563,7 +581,7 @@ export function step(inp: Input, revive: boolean, dt: number) {
   if (s.screen === 'play') {
     if (!s.over) stepMe(inp, revive, dt);
     if (isHost()) stepHost(dt);
-    s.fx = s.fx.filter((x) => (x.t += dt) < 0.6);
+    s.fx = s.fx.filter((x) => (x.t += dt) < (x.kind === 'num' ? NUM_SECONDS : 0.6));
     if (s.over && !s.reported && s.world) {
       s.reported = true;
       hooks.onOver(Math.max(1, s.world.s), myKills(), s.maxCombo);
