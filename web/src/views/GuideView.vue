@@ -27,7 +27,7 @@ const moreTutorials = computed(() => [
   { label: '工單排序與拖曳', key: 'issues' },
   { label: 'Backlog 排序與拖曳', key: 'backlog' },
   { label: '部署追蹤教學', key: 'deployment' },
-  ...visibleArticles.value.filter(a => ['reviews-self', 'reviews-admin', 'reviews-token', 'city-sea'].includes(a.id)).map(a => ({ label: a.title, key: `article:${a.id}` }))
+  ...visibleArticles.value.filter(a => ['reviews-self', 'reviews-admin', 'reviews-token'].includes(a.id)).map(a => ({ label: a.title, key: `article:${a.id}` }))
 ]);
 function openTutorial(key: string) { if (key.startsWith('article:')) void router.push(`/guide/${key.slice(8)}`); else requestTutorial(key as Tutorial); }
 const categories = computed(() => [...new Set(visibleArticles.value.map(a => a.category))].map(label => ({ label, value: label })));

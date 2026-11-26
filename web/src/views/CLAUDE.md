@@ -1,5 +1,7 @@
 # web/src/views/
 
+- S194：城市玩法視窗由CityView開關並納入暫停，GuideView更多教學移除city-sea，說明內容改city/help.ts。
+
 - S191 事故：Scene hopCrash事件自動開／解鎖手機並切Hop，使用CityPhone公開openApp清除覆蓋層；一般hopNotice不觸發。
 
 - S191 後續待遊玩驗收：普通 taxi／尊爵 SUV／阿伯 AE86；轉彎與速度修正、手機開著亦可 E 上下車。阿伯雨雪增加事故風險，事故扣血強制下車、車輛低速離場，7 秒暈車。細節與未完成驗證見主設計文件 S191 後續。

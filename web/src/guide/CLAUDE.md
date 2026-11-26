@@ -1,5 +1,7 @@
 # 工作指南與導覽（S110）
 
+- S194：工作指南僅放工作操作；city-sea已移到城市內CityHelp，目錄／分類／搜尋／更多教學與舊直連不提供城市玩法。
+
 > S115 起畫面用詞：Epic（原大型工作）、Sub-task（原子任務）、類型（原票種）、驗收條件（原完成條件）、工單（原單）。下面較早段落仍用舊叫法，意思相同。
 
 - 所有文字使用繁體中文，先說用途再給短例子；讓第一次用工作管理工具的人也看得懂。團隊用大型工作區分專案，不用職務決定票種。
@@ -74,7 +76,7 @@
 ## S157 績效教學與角色可見性
 
 - `GuideArticle.roles` 可選，未設維持全角色共用。`access.ts` 的 `articlesForRole`／`articleForRole`／`canReadArticle` 是權限唯一入口；GuideView 的分類、目錄、搜尋、更多教學和直連選文都依目前角色過濾。角色改變會清掉分類。
-- `reviews-self`、`city-sea` 限 admin／member；`reviews-admin`、`reviews-token` 限 admin。新手導覽的績效步驟也有 roles。檢視者仍能閱讀原有工作指南。
+- `reviews-self` 限 admin／member；`reviews-admin`、`reviews-token` 限 admin。新手導覽的績效步驟也有 roles。檢視者仍能閱讀原有工作指南。
 - 自評、評核與 Token 內容核對 S148～S152 現行程式；部署教學保留最新 S154 Shift 連續勾選、S155 只列 In Review／Done。
 - 本段補文字文章和導覽，沒有新增自評的可播放操作示範或錄影，對外不要稱作已有教學影片。
 - 非城市功能開發前後必做指南影響檢查，見根目錄 AGENTS.md 與 `tools/check-guide-impact.mjs`。改規則時同步檢查文章、導覽、operationDemos、practiceSession 與角色直連。

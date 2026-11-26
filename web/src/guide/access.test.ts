@@ -22,12 +22,20 @@ describe('role-restricted teaching', () => {
     expect(searchArticles('開始評核','','admin').some(a=>a.id==='reviews-admin')).toBe(true);
     expect(stepsForRole('admin').some(s=>s.id==='reviews-admin')).toBe(true);
   });
-  it('keeps member self-review and city instructions out of viewer accounts', () => {
-    for (const id of ['reviews-self','city-sea']) {
+  it('keeps member self-review out of viewer accounts', () => {
+    for (const id of ['reviews-self']) {
       expect(articleForRole(id,'viewer')).toBeUndefined();
       expect(articleForRole(id,'member')).toBeDefined();
       expect(articleForRole(id,'admin')).toBeDefined();
     }
     expect(articleForRole('start','viewer')).toBeDefined();
   });
+  it('keeps city gameplay out of work-guide categories, search and old direct links for every role',()=>{
+    for(const role of ['admin','member','viewer'] as const){
+      expect(articleForRole('city-sea',role)).toBeUndefined();
+      expect(articlesForRole(role).some(a=>a.category==='城市探索')).toBe(false);
+      expect(searchArticles('游泳','',role)).toHaveLength(0);
+    }
+  });
+
 });

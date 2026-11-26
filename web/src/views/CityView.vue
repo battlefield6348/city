@@ -31,6 +31,7 @@ import type { KnockCause } from '@/city/ps5Rush';
 import { makeBase } from '@/city/mapDraw';
 import { createPeachSession } from '@/city/peach/state';
 import CityPhone from '@/city/CityPhone.vue';
+import CityHelp from '@/city/CityHelp.vue';
 import CityChurch from '@/city/CityChurch.vue';
 import CityPyramid from '@/city/CityPyramid.vue';
 import CitySansa from '@/city/CitySansa.vue';
@@ -751,6 +752,7 @@ function onUpdated(updated: IssueDetail) {
   scene.value?.setDimmed(dimmed.value);
 }
 // 遊戲內手機（S31）：走路、開車時按 T 開關；暫停時場景不處理按鍵，所以 T 由這裡聽
+const cityHelpOpen=ref(false);
 const phoneOpen = ref(false);
 const phoneRef=ref<InstanceType<typeof CityPhone>|null>(null);
 // 武器店（S35）：場景在櫃台前按 E 時打開；開著時跟手機一樣暫停
@@ -793,7 +795,7 @@ onBeforeUnmount(() => {
 // 管理員在公會按「召回所有人」（S136）：在城市頁的人直接進公會（收起手機、地圖、聊天、市政選單，放開游標）；
 // 從別頁的通知按「前往」進來的帶 ?guild=1，城市載好就開。自己召回的不理
 function summonToGuild() {
-  phoneOpen.value = mapOpen.value = chatOpen.value = civicOpen.value = labOpen.value = false;
+  cityHelpOpen.value = phoneOpen.value = mapOpen.value = chatOpen.value = civicOpen.value = labOpen.value = false;
   if (document.pointerLockElement) document.exitPointerLock();
   guildOpen.value = true;
 }
@@ -1152,7 +1154,7 @@ function sendChat(text: string) {
   scene.value?.say(null, text);
 }
 // 聖地面板不暫停（使用者要參拜時也能走動）：WASD 照走，走離聖地面板自動收起（場景的 templeAway）
-watch([openKey, phoneOpen, mapOpen, chatOpen, gossipOpen, springBoardOpen, springScanning, springCloseup, civicOpen, guildOpen, ps6Open, workOpen, notebookOpen, labOpen], ([key, phone, map, chat, gossip, board, scanning, closeup, civic, guild, ps6, work, notebook, lab]) => scene.value?.setPaused(!!key || phone || map || chat || gossip || board || scanning || closeup || civic || guild || ps6 || work || notebook || lab));
+watch([cityHelpOpen, openKey, phoneOpen, mapOpen, chatOpen, gossipOpen, springBoardOpen, springScanning, springCloseup, civicOpen, guildOpen, ps6Open, workOpen, notebookOpen, labOpen], ([help, key, phone, map, chat, gossip, board, scanning, closeup, civic, guild, ps6, work, notebook, lab]) => scene.value?.setPaused(help || !!key || phone || map || chat || gossip || board || scanning || closeup || civic || guild || ps6 || work || notebook || lab));
 // 打開那一刻人站的位置（手機開著人不會動）
 const phoneFrom = ref<Point | null>(null);
 const phoneTasks = computed(() => myTasks(issues.value, auth.user?.id ?? null, phoneFrom.value, layout.value.buildings));
@@ -1673,7 +1675,9 @@ onBeforeUnmount(offChange);
           <n-button :theme-overrides="cityButtonTheme" size="small" :aria-pressed="view2d" data-testid="city-view" @click="toggleView">{{ view2d ? '畫面：2D' : '畫面：3D' }}</n-button>
           <n-button :theme-overrides="cityButtonTheme" v-if="pipSupported" size="small" :aria-pressed="pipOn" data-testid="city-pip" @click="togglePip">{{ pipOn ? '子母畫面：開' : '子母畫面' }}</n-button>
           <n-button :theme-overrides="cityButtonTheme" v-if="PLAY" size="small" :aria-pressed="soundMuted" data-testid="city-sound" @click="toggleSound">{{ soundMuted ? '聲音：關' : '聲音：開' }}</n-button>
+          <n-button v-if="PLAY" :theme-overrides="cityButtonTheme" size="small" @click="cityHelpOpen=true">城市玩法</n-button>
         </div>
+        <city-help v-if="PLAY" v-model:show="cityHelpOpen" />
         <!-- 2D（S125）用游標當準心，不畫畫面中央的準心 -->
         <div v-if="cityMode === 'walk' && !rebuildHud && !dead && !view2d && !cookView" class="crosshair" :class="{ 'crosshair--car': inCar }" data-testid="crosshair" />
         <!-- 血量（S35）：走路時下方中間；被打時整個畫面邊緣閃紅 -->
