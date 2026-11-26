@@ -242,7 +242,7 @@ import { cleaningLine, cleaningMood, dirtSpots, finished, MOOD_EMOJI, pileNear, 
 import { pyramidSandAt } from './roadPyramid';
 import { jiaoCups, jiaoOf, ritePose, JIAO_LANDED, JIAO_RELEASE, newSeed, PAPER_IN, PAPER_LAST, packRite, RITE_SPOTS, riteOver, SPOT_RANGE, spotWorld, type Rite, type RiteKind, type RiteSpot, type SpotId } from './rites';
 import { addRiteMats, makeBroom, poseRite, setHomeDrink } from './riteModel';
-import { type BlastCause, GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, MAG, MAX_HP, PICK_RANGE, PUNCH_RANGE, punchTarget, regen, hurt, RELOAD, shotTarget, WEAPONS, wheelSlot, type Gun, type Hit, type Weapon, isGun, isExplosive, breaksVehicles, wearDown, VEHICLE_HP, type Wear, type HeldKind, type Shot, type ShotWire } from './combat';
+import { type BlastCause, GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, MAG, MAX_HP, PICK_RANGE, PUNCH_RANGE, punchTarget, regen, hurt, RELOAD, shotTarget, WEAPONS, wheelSlot, wheelSlots, type WheelPick, type Gun, type Hit, type Weapon, isGun, isExplosive, breaksVehicles, wearDown, VEHICLE_HP, type Wear, type HeldKind, type Shot, type ShotWire } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
 import { MINUTES_PER_DAY, atmosphereAt, gameMinute, nightAt } from './atmosphere';
 import { NO_WEATHER, dominantSeason, onlySeason, seasonColor, seasonEnv, seasonWeights, weatherAt, type ColorKind, type Season, type SeasonWeights, type Weather } from './season';
@@ -1537,7 +1537,7 @@ export interface CitySceneEvents {
   // 手上的武器或子彈變了（S35）：ammo 是每種槍彈匣裡剩幾發（S73 起備彈無限）、reloading 是正在換彈匣
   weapon: (weapon: Weapon, ammo: Partial<Record<Gun, number>>, reloading: boolean) => void;
   // 換槍選盤（S35-3）：按住 Tab 開著時 open，slot 是滑鼠指到的那格
-  wheel: (open: boolean, slot: Weapon | null) => void;
+  wheel: (open: boolean, slot: WheelPick | null) => void;
   // 標記輪盤（按住 Alt）：開著時 open，slot 是滑鼠指到的那格；放開選了一格就發 ping（位置是按下 Alt 那刻準心對到的）
   pingWheel?: (open: boolean, slot: PingKind | null) => void;
   ping?: (kind: PingKind, at: { x: number; y: number; z: number }) => void;
@@ -13216,7 +13216,10 @@ export class CityScene {
   private uniforms = new Map<THREE.Object3D, () => void>();
   private scoutUniform = false;
   private slayWatch: { id: number; until: number } | null = null;
-  setScoutUniform(on: boolean) { this.scoutUniform = on; }
+  setScoutUniform(on: boolean) {
+    this.scoutUniform = on;
+    if (!on && this.odmChosen) this.leaveOdmChoice(); // 換掉調查兵團角色：立體機動裝置跟著拿掉
+  }
   private updateUniforms(titans: boolean) {
     const want = new Set<THREE.Object3D>();
     if (!this.kaiju && this.avatar && (titans || this.scoutUniform)) want.add(this.avatar.root);
@@ -13293,8 +13296,22 @@ export class CityScene {
 
   // ── 鉤索裝置（S188，使用者：有人變巨人時大家的武器變成鉤索、砍後頸一刀斃命）──
   // 有沒有：自己不是巨人、城裡有活著的別人變的巨人、走路、不在載具裡、不是 2D
+  // S197：調查兵團角色在選盤挑了立體機動裝置（odmChosen）時，沒有巨人也有
   private odmGear() {
-    return !this.kaiju && !this.pixelOn && this.mode === 'walk' && !this.inVehicle && !this.driving && this.dead === null && this.liveTitans().length > 0;
+    return !this.kaiju && !this.pixelOn && this.mode === 'walk' && !this.inVehicle && !this.driving && this.dead === null && (this.liveTitans().length > 0 || (this.scoutUniform && this.odmChosen));
+  }
+
+  // 從立體機動裝置換回一般武器（選盤挑了別的、換掉調查兵團角色）：繩子收掉、手上先放回原本的武器；有巨人時照樣只有刀
+  private odmChosen = false;
+  private leaveOdmChoice() {
+    this.odmChosen = false;
+    if (this.liveTitans().length > 0) return;
+    if (this.odm) this.releaseHook();
+    if (this.odmPrevWeapon !== null) {
+      if (this.weapon === 'knife') this.weapon = this.odmPrevWeapon;
+      this.odmPrevWeapon = null;
+      this.emitWeapon();
+    }
   }
 
   private liveTitans() {
@@ -15803,17 +15820,20 @@ export class CityScene {
     if (!this.wheel) return;
     this.wheel.dx += e.movementX;
     this.wheel.dy += e.movementY;
-    this.events.wheel(true, wheelSlot(this.wheel.dx, this.wheel.dy));
+    this.events.wheel(true, wheelSlot(this.wheel.dx, this.wheel.dy, wheelSlots(this.scoutUniform)));
   };
 
   // 關選盤：choose 為 true 時換成指到的那格
   private closeWheel(choose: boolean) {
     if (!this.wheel) return;
-    const slot = wheelSlot(this.wheel.dx, this.wheel.dy);
+    const slot = wheelSlot(this.wheel.dx, this.wheel.dy, wheelSlots(this.scoutUniform));
     this.wheel = null;
     if (!this.summonWheel && !this.pingWheel) this.look.enabled = true;
     this.events.wheel(false, null);
-    if (choose && slot) this.equip(slot);
+    if (!choose || !slot) return;
+    if (slot === 'odm') { if (this.canShoot()) this.odmChosen = true; return; } // 調查兵團（S197）：updateOdmGear 換成刀、記住原本的武器
+    if (this.odmChosen) this.leaveOdmChoice();
+    this.equip(slot);
   }
 
   // 標記輪盤：準心對到天空、太遠（pingPoint 是 null）就不開；開著時鏡頭不轉、不開槍，世界不放慢

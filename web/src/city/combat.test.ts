@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { IssueSummary } from '@/api/issues';
-import { MAX_HP, PICK_RANGE, rayBox, rayCar, rayGround, PUNCH_RANGE, WEAPONS, allowHit, hurt, parseHits, punchTarget, regen, reloadPose, carTire, parseTires, shotTarget, wheelSlot, blastTargets, parseBooms, parseShots, isGun, isExplosive, breaksVehicles, MAG, wearDown, VEHICLE_HP, WEAR_RESET, type Wear } from './combat';
+import { MAX_HP, PICK_RANGE, rayBox, rayCar, rayGround, PUNCH_RANGE, WEAPONS, allowHit, hurt, parseHits, punchTarget, regen, reloadPose, carTire, parseTires, shotTarget, wheelSlot, wheelSlots, blastTargets, parseBooms, parseShots, isGun, isExplosive, breaksVehicles, MAG, wearDown, VEHICLE_HP, WEAR_RESET, type Wear } from './combat';
 import { layoutCity } from './layout';
 import { DOOR_DIR, doorSide } from './model';
 import { blockers, propBlockers } from './walk';
@@ -255,5 +255,14 @@ describe('爆炸的死法（2026-11-25）', () => {
       expect(parseKill({ kill: { w: how, b: 2 } })).toEqual({ by: 2, how });
       expect(KILL_LABELS[how]).not.toBe(KILL_LABELS.rocket);
     }
+  });
+  it('wheelSlots：調查兵團角色（S197）多一格立體機動裝置排在最後，九格時正上方偏左那格就是它', () => {
+    expect(wheelSlots(false)).toHaveLength(8);
+    const nine = wheelSlots(true);
+    expect(nine).toHaveLength(9);
+    expect(nine[8]).toBe('odm');
+    const a = (8 / 9) * 2 * Math.PI;
+    expect(wheelSlot(50 * Math.sin(a), -50 * Math.cos(a), nine)).toBe('odm');
+    expect(wheelSlot(0, -50, nine)).toBe('punch');
   });
 });

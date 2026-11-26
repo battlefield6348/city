@@ -82,7 +82,7 @@ import { parsePolice, parsePoliceHits, type PoliceHit } from '@/city/police';
 import { parseArmy, type ArmyWire } from '@/city/army';
 import { parseLockWarn, type LockWarn, type LockWire } from '@/city/lockOn';
 import { SUMMON_SLOTS, summonAngle, type SummonKind } from '@/city/summonWheel';
-import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, MAG, parseAirBursts, parseHits, parseTires, parseBooms, parseShots, type ShotWire, WHEEL_SLOTS, wheelAngle, type Gun, type Hit, type Weapon, isGun, WEAPON_LABELS } from '@/city/combat';
+import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, MAG, parseAirBursts, parseHits, parseTires, parseBooms, parseShots, type ShotWire, wheelSlots, wheelAngle, ODM_LABEL, type WheelPick, type Gun, type Hit, type Weapon, isGun, WEAPON_LABELS } from '@/city/combat';
 import { myTasks } from '@/city/phone';
 import type { TrafficEvent, TrafficWire } from '@/city/trafficSync';
 import type { Point } from '@/city/walk';
@@ -476,7 +476,7 @@ const grenadeCharge = ref<number | null>(null);
 const ammo = ref<Partial<Record<Gun, number>>>({});
 const reloading = ref(false);
 // 換槍選盤（S35-3）：開著時是滑鼠指到的那格（還沒指 null），關著是 undefined；狙擊鏡
-const wheel = ref<Weapon | null | undefined>(undefined);
+const wheel = ref<WheelPick | null | undefined>(undefined);
 const pingWheel = ref<PingKind | null | undefined>(undefined); // 標記輪盤：undefined 是沒開
 const summonWheel = ref<SummonKind | null | undefined>(undefined); // 叫車輪盤（S144）：undefined 是沒開、null 是在中間（放開叫我的車）
 const SUMMON_ITEMS = SUMMON_SLOTS.map((s, i) => ({ ...s, style: { left: `${50 + 36 * Math.sin(summonAngle(i))}%`, top: `${50 - 36 * Math.cos(summonAngle(i))}%` } }));
@@ -486,8 +486,12 @@ const hitMark = ref({ n: 0, kill: false });
 // 選盤四格：上拳頭、右手槍、下步槍、左狙擊槍（跟 wheelSlot 一樣）
 // 每格照角度排一圈（跟 wheelSlot 的判斷一樣），離中心 34%
 // S35 起七格：盤放大、格子縮小，相鄰兩格才不會疊在一起
-const WHEEL_ITEMS = WHEEL_SLOTS.map((w, i) => ({ w, style: { left: `${50 + 36 * Math.sin(wheelAngle(i))}%`, top: `${50 - 36 * Math.cos(wheelAngle(i))}%` } }));
-const weaponName = (w: Weapon) => WEAPON_LABELS[w];
+// 調查兵團角色（S197）多一格立體機動裝置，格數變了角度跟著重排（場景的 wheelSlot 用同一份 wheelSlots）
+const WHEEL_ITEMS = computed(() => {
+  const slots = wheelSlots(isScout(auth.user));
+  return slots.map((w, i) => ({ w, style: { left: `${50 + 36 * Math.sin(wheelAngle(i, slots.length))}%`, top: `${50 - 36 * Math.cos(wheelAngle(i, slots.length))}%` } }));
+});
+const weaponName = (w: WheelPick) => (w === 'odm' ? ODM_LABEL : WEAPON_LABELS[w]);
 // 彈匣 / 備彈（S73 起備彈無限）；火神機砲沒有彈匣（S74）只顯示 ∞
 const ammoText = (g: Gun) => (MAG[g] === Infinity ? '∞' : `${ammo.value[g] ?? 0} / ∞`);
 // 死亡畫面（S33）：畫面轉灰、浮出大字，約 4 秒後場景復活時收掉；被車撞、被打倒或跳傘摔死（S36）
@@ -1788,7 +1792,8 @@ onBeforeUnmount(offChange);
             :class="{ 'wheel-slot--on': wheel === it.w }"
           >
             <div class="wheel-name">{{ weaponName(it.w) }}</div>
-            <div v-if="isGun(it.w)" class="wheel-ammo">{{ ammoText(it.w) }} 發</div>
+            <div v-if="it.w !== 'odm' && isGun(it.w)" class="wheel-ammo">{{ ammoText(it.w) }} 發</div>
+            <div v-else-if="it.w === 'odm'" class="wheel-ammo">右鍵射繩・左鍵雙刀</div>
           </div>
         </div>
         <!-- 叫車輪盤（S144）：按住 C，滑鼠往哪格就叫哪台，放開才叫；在中間放開叫手機選的「我的車」 -->

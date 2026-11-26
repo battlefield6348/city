@@ -236,15 +236,21 @@ export function shotTarget(
 const WHEEL_DEAD = 20; // 選盤：滑鼠離中心這麼近（像素）不選
 export const WHEEL_SLOTS: Weapon[] = ['punch', 'knife', 'pistol', 'rifle', 'minigun', 'sniper', 'rocket', 'grenade']; // 從正上方順時針平均排一圈
 
-/** 第 i 格在選盤上的角度（弧度，0 正上方、順時針為正）。 */
-export const wheelAngle = (i: number) => (i * 2 * Math.PI) / WHEEL_SLOTS.length;
+/** 選盤上的一格：武器，或立體機動裝置（S197：調查兵團角色才有，選了就是鉤索加雙刀）。 */
+export type WheelPick = Weapon | 'odm';
+export const ODM_LABEL = '立體機動裝置';
+/** 這次選盤有哪幾格：調查兵團角色多一格立體機動裝置（排在最後）。 */
+export const wheelSlots = (odm: boolean): WheelPick[] => (odm ? [...WHEEL_SLOTS, 'odm'] : WHEEL_SLOTS);
+
+/** 第 i 格在選盤上的角度（弧度，0 正上方、順時針為正），n 是總格數。 */
+export const wheelAngle = (i: number, n = WHEEL_SLOTS.length) => (i * 2 * Math.PI) / n;
 
 /** 換槍選盤（S35-3）：打開後滑鼠累計移動（dx 往右、dy 往下為正）指向哪一格。 */
-export function wheelSlot(dx: number, dy: number): Weapon | null {
+export function wheelSlot(dx: number, dy: number, slots: WheelPick[] = WHEEL_SLOTS): WheelPick | null {
   if (Math.hypot(dx, dy) < WHEEL_DEAD) return null;
-  const n = WHEEL_SLOTS.length;
+  const n = slots.length;
   const k = Math.round(Math.atan2(dx, -dy) / ((2 * Math.PI) / n));
-  return WHEEL_SLOTS[(k + n) % n]!;
+  return slots[(k + n) % n]!;
 }
 
 type Vec3 = { x: number; y: number; z: number };
