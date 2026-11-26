@@ -17,7 +17,7 @@
 - 換頭像（S130，使用者要求）：點 HUD 左上角自己的頭像（`#hud-avatar`，`main.ts` 的 `go('avatar')`，不是站點、不用走過去）開 `ui.ts` 的 `BUILDERS.avatar`：12 個城市角色（`city/avatars.ts` 的 `AVATARS`）的像素頭像，點了走網站同一支 `useAuthStore().setAvatar`（`PUT /me/avatar`；CityView 監聽 `auth.user`，城市的 3D 角色也跟著換），再換 `state.me`、`game.setMySprite`、HUD 頭像；別人照下一則在線狀態的 `a` 換（`main.ts` 的 `upsert` 先用對方送的 `a`、沒有才用成員名單——名單要重抓才會變）。網站的「選擇角色」只在遊玩模式開著時有，公會裡一直都能換；自己的雕像、勇者名冊的頭像同時換（`avatarChanged`）
 - `world.ts`（地圖、家具、碰撞、尋路、站點 `INTERACTABLES`、`SEATS`）、`ui.ts`（各站點視窗、布告欄、檔案室看板與詳情、會議桌、酒館〔既有八卦 API〕、對話框）、`art.ts`（素材 `/guild/assets`）、`sfx.ts`（Web Audio 合成音效與背景音樂，開關存 `iini.guild.sfx`／`iini.guild.bgm`、`silence()`）：原型照搬，改了素材路徑、說明文字、Markdown 連結只認 http(s)（站內 `/api/` 附件要帶 token，只顯示文字）
 
-- 地下城（S190）：雕像園石板小徑最北端（樹籬前）往下的樓梯（使用者：不要放公會裡；站點 `dungeon`，一格大小〔使用者：兩格太大〕，`world.ts` 的 `drawStairs` 一起畫旁邊的紀錄碑 `records`，兩個都擋路；座標照花園大小，`layoutStatues` 算好 `GY` 後才填進 `INTERACTABLES`）、底部列「⚔️ 地下城」、數字鍵 9；`main.ts` 的 `station` 把 `dungeon` 交給 `brawl/main.ts`（公會 `setPaused`），其他站點照舊開視窗；`ui.ts` 的 `BUILDERS.records` 是排行（`GET /city/brawl/records`）。遊戲本身見 `brawl/CLAUDE.md`
+- 地下城（S190）：雕像園石板小徑最北端（樹籬前）往下的樓梯（使用者：不要放公會裡；站點 `dungeon`，一格大小〔使用者：兩格太大〕，`world.ts` 的 `drawStairs` 一起畫旁邊的紀錄碑 `records`；紀錄碑擋路、樓梯不擋——走上樓梯那格就進地下城〔使用者：不要用點的〕，`game.ts` 的 `loop` 先把人放回樓梯前的 `spot` 再 `hooks.interact`，回來時不會又被送進去；座標照花園大小，`layoutStatues` 算好 `GY` 後才填進 `INTERACTABLES`）、底部列「⚔️ 地下城」、數字鍵 9；`main.ts` 的 `station` 把 `dungeon` 交給 `brawl/main.ts`（公會 `setPaused`），其他站點照舊開視窗；`ui.ts` 的 `BUILDERS.records` 是排行（`GET /city/brawl/records`）。遊戲本身見 `brawl/CLAUDE.md`
 
 ## 慣例與約束
 

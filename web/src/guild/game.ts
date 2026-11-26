@@ -833,6 +833,14 @@ function loop(ts) {
       updateCamera(0, true);
       hooks.leave?.();
     }
+    // 走上地下城樓梯就進去（使用者要求，不用點）。人先站回樓梯前，回來時不會又被送進去
+    const [sx, sy] = INTERACTABLES.dungeon.rect;
+    const [ptx, pty] = toTile(player.x, player.y);
+    if (!paused && ptx === sx && pty === sy) {
+      Object.assign(player, tileCenter(...INTERACTABLES.dungeon.spot), { path: [], onArrive: null, dir: 'up' });
+      keys.clear();
+      hooks.interact('dungeon');
+    }
     updateCamera(dt, false);
   }
 

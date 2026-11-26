@@ -398,7 +398,7 @@ export function buildStatic(people = []) {
   for (const dx of DOOR) unblock(dx, BY1);
   for (let y = BY0; y < FY0; y++) for (const dx of BACK_DOOR) unblock(dx, y);
   { const [fx, fy, fw, fh] = INTERACTABLES.fame.rect; block(fx, fy, fw, fh); } // 石碑擋路
-  for (const id of ['dungeon', 'records']) { const [x, y, w, h] = INTERACTABLES[id].rect; block(x, y, w, h); } // 樓梯洞口、紀錄碑擋路
+  { const [x, y, w, h] = INTERACTABLES.records.rect; block(x, y, w, h); } // 紀錄碑擋路；樓梯不擋，走上去就進地下城（game.ts）
   for (const st of STATUES) block(st.x, st.y); // 台座擋路
   block(0, -GY, COLS, 1);
   for (let y = -GY; y < ROWS; y++) { block(0, y); block(COLS - 1, y); }
