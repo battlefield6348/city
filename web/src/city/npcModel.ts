@@ -222,7 +222,7 @@ export function dressNpc(root: THREE.Object3D, kind: NpcOutfit) {
     if (h) bouncerGear(root, head, h, kind === 'bouncer-ear');
   } else if (kind === 'scout') {
     for (const x of [-0.06, 0.06]) box(torso, '#2b2017', [0.022, 0.26, 0.012], [x, 0.05, 0.172]); // 胸前兩條皮帶
-    scoutCloak(torso);
+    scoutCloak(torso, head);
   } else if (kind === 'pyramid') {
     // male-f 的頭頂在 head 節點局部 y 約 0.33；原本 y 0.15 的頭巾埋在頭髮裡。
     box(head, '#235287', [0.47, 0.09, 0.37], [0, 0.34, 0]);

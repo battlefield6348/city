@@ -3110,6 +3110,7 @@ export class CityScene {
     if (!this.avatar) return;
     this.avatar.mixer.stopAllAction();
     this.scene.remove(this.avatar.root);
+    this.takeOffUniform(this.avatar.root);
     disposeObject(this.avatar.root);
     this.avatar = null;
   }
@@ -3421,6 +3422,7 @@ export class CityScene {
     if (p.rig) {
       p.rig.mixer.stopAllAction();
       this.scene.remove(p.rig.root);
+      this.takeOffUniform(p.rig.root);
       disposeObject(p.rig.root);
     }
     p.rig = null;
@@ -13093,6 +13095,7 @@ export class CityScene {
       if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose();
       if (o.name.startsWith('head-mesh')) return; // 頭的幾何、材質與居民模板共用（同郊區 NPC）
       o.geometry.dispose();
+      if (o.userData.sharedMap) return void (o.material as THREE.Material).dispose(); // 徽章貼圖整頁共用，只放材質
       releaseCanvasMaps(o.material);
     });
   }
@@ -13110,7 +13113,7 @@ export class CityScene {
   }
 
   // 玩家也換上鉤索兵的衣服（S197，使用者 2026-11-26）：城裡有巨人時，自己與別人走路的角色（巨人本人除外）換裝，巨人都不見了換回來。
-  // 每台電腦照自己看到的巨人換，不用另外同步。shortcut：換裝中角色被換掉（換角色、對方離開）時，原本那份身體幾何沒釋放，等回收
+  // 每台電腦照自己看到的巨人換，不用另外同步。角色被丟掉前（dropAvatar／dropPeerRig）先換回來，原本的身體才跟著釋放（審查抓到：不然每上下車漏一份）
   private uniforms = new Map<THREE.Object3D, () => void>();
   private updateUniforms(on: boolean) {
     const want = new Set<THREE.Object3D>();
@@ -13120,6 +13123,11 @@ export class CityScene {
     }
     for (const [root, undo] of this.uniforms) if (!want.has(root)) { undo(); this.uniforms.delete(root); }
     for (const root of want) if (!this.uniforms.has(root)) this.uniforms.set(root, wearOutfit(root, 'scout'));
+  }
+
+  private takeOffUniform(root: THREE.Object3D) {
+    this.uniforms.get(root)?.();
+    this.uniforms.delete(root);
   }
 
   // 巨人長大：變身後 TITAN_GROW 秒從 0.1 長到原大（先快後慢）
@@ -15894,7 +15902,7 @@ export class CityScene {
 
   private updatePolice(dt: number) {
     const target = this.policeTarget();
-    const stars = this.kaiju && !this.kaiju.titan ? MAX_STARS : this.wanted.stars; // 變身怪獸（S126）：全部警力（警車、警察、直升機）都來打你；巨人不派（S197）
+    const stars = this.kaiju ? (this.kaiju.titan ? 0 : MAX_STARS) : this.wanted.stars; // 變身怪獸（S126）：全部警力（警車、警察、直升機）都來打你；巨人一個都不派（S197，變身前的星數也不追）
     if (!stars || !target || !this.walkArea) {
       if (this.police.cruisers.length || this.police.cops.length) this.clearPolice();
       this.policeSeen = false; // 不然警方戰鬥機（S179）設過一次 true 就一直留著、通緝不退（審查抓到：飛到海上時）
