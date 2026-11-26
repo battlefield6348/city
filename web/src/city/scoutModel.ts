@@ -1,63 +1,17 @@
 import * as THREE from 'three';
 
-// 鉤索兵（S197）的披風：綠色連帽披風掛在背上，背後一個雙翼盾徽（使用者 2026-11-26 給調查兵團披風的參考照片；
-// 徽章是自己畫的雙翼盾形，不照官方徽章描）。座標是 Kenney 角色 torso 骨頭的局部單位（+z 是正面，胸口約 z 0.17，同 npcModel 的 box）
+// 鉤索兵（S197）的披風：綠色鐘形斗篷掛在背上，背後貼使用者給的徽章圖（2026-11-26：先試過自己畫，使用者要直接用他給的圖）。座標是 Kenney 角色 torso 骨頭的局部單位（+z 是正面，胸口約 z 0.17，同 npcModel 的 box）
 const CLOAK = '#2f5537';
-let emblemTex: THREE.CanvasTexture | null = null;
+let emblemTex: THREE.Texture | null = null;
 
-// 盾徽（2026-11-26 使用者給照片與放大圖：盾左米色右灰、中間一條線，藍白兩片翅膀往右上、羽毛一排排幾乎水平、藍的在後偏左）：照構圖自己畫，不是官方圖檔
-function drawEmblem(g: CanvasRenderingContext2D, S: number) {
-  g.save(); g.scale(S / 256, S / 256);
-  const shield = () => {
-    g.beginPath();
-    g.moveTo(52, 22); g.lineTo(204, 22); g.lineTo(204, 150);
-    g.quadraticCurveTo(204, 205, 128, 236); g.quadraticCurveTo(52, 205, 52, 150);
-    g.closePath();
-  };
-  // 盾：左深右淺兩色、中間一條直線
-  shield(); g.fillStyle = '#d8cfbf'; g.fill();
-  g.save(); shield(); g.clip();
-  g.fillStyle = '#c9c8c4'; g.fillRect(128, 0, 128, 256);
-  g.fillStyle = '#b9ae9b'; g.fillRect(126, 0, 4, 256);
-  // 一片翅膀：翼骨從左下斜到右上，羽毛一排排幾乎水平往右（微微往上）、尖頭，上面幾排比較長；8 排
-  const wing = (x0: number, y0: number, fill: string, edge: string) => {
-    const n = 8, ang = -0.32;
-    const dx = Math.cos(ang), dy = Math.sin(ang);
-    const sx = 0.5, sy = -1; // 翼骨方向（往右上，偏直）
-    for (let i = 0; i < n; i++) {
-      const t = i / (n - 1);
-      const bx = x0 + sx * 160 * t, by = y0 + sy * 160 * t;
-      const len = 58 + Math.sin(t * Math.PI * 0.85) * 30, w = 10.5;
-      const tx = bx + dx * len, ty = by + dy * len;
-      const nx = -dy * w, ny = dx * w;
-      g.beginPath();
-      g.moveTo(bx - nx, by - ny);
-      g.lineTo(tx - nx * 0.4, ty - ny * 0.4);
-      g.lineTo(tx + dx * 10, ty + dy * 10); // 尖頭
-      g.lineTo(tx + nx * 0.6, ty + ny * 0.6);
-      g.lineTo(bx + nx, by + ny);
-      g.closePath();
-      g.fillStyle = fill; g.fill(); g.lineWidth = 3; g.strokeStyle = edge; g.stroke();
-    }
-    g.beginPath(); g.moveTo(x0 - sx * 40, y0 + 40); g.lineTo(x0 + sx * 176, y0 - 176);
-    g.lineWidth = 8; g.strokeStyle = edge; g.stroke();
-    g.lineWidth = 3.5; g.strokeStyle = fill; g.stroke();
-  };
-  wing(46, 206, '#2b4f8e', '#152440');
-  wing(104, 214, '#f6f5f0', '#41464f');
-  g.restore();
-  shield(); g.lineWidth = 7; g.strokeStyle = '#f4f1ea'; g.stroke();
-  g.lineWidth = 2.5; g.strokeStyle = '#6d6455'; g.stroke();
-  g.restore();
-}
-
+// 背上的徽章：使用者 2026-11-26 給的圖（「不要畫，直接貼在披風上」），去掉白底存成 public/textures/scout/emblem.png（456×512，來源見同層 License.txt）；整頁共用一張、不釋放
+const EMBLEM_URL = `${import.meta.env.BASE_URL}textures/scout/emblem.png`;
+const EMBLEM_ASPECT = 456 / 512;
 function emblem() {
-  if (emblemTex) return emblemTex;
-  const c = document.createElement('canvas');
-  c.width = c.height = 256;
-  drawEmblem(c.getContext('2d')!, 256);
-  emblemTex = new THREE.CanvasTexture(c);
-  emblemTex.colorSpace = THREE.SRGBColorSpace;
+  if (!emblemTex) {
+    emblemTex = new THREE.TextureLoader().load(EMBLEM_URL);
+    emblemTex.colorSpace = THREE.SRGBColorSpace;
+  }
   return emblemTex;
 }
 
@@ -68,7 +22,9 @@ export function scoutCloak(torso: THREE.Object3D) {
   // CylinderGeometry 的角度：z = r·cos θ，背後（−z）在 θ = π；包住 π ± 1.8
   const cape = new THREE.Mesh(new THREE.CylinderGeometry(top, bottom, height, 18, 1, true, Math.PI - 1.8, 3.6), cloth);
   cape.position.set(0, -0.03, -0.02);
-  const badge = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.24), new THREE.MeshLambertMaterial({ map: emblem(), transparent: true, alphaTest: 0.5 }));
+  // 自己微微發光（emissiveMap 同一張）：夜裡不會暗到看不出圖案
+  const tex = emblem();
+  const badge = new THREE.Mesh(new THREE.PlaneGeometry(0.25 * EMBLEM_ASPECT, 0.25), new THREE.MeshLambertMaterial({ map: tex, emissiveMap: tex, emissive: '#ffffff', emissiveIntensity: 0.3, transparent: true, alphaTest: 0.5 }));
   const mid = (top + bottom) / 2 + 0.006;
   badge.position.set(0, 0.03, -mid);
   badge.rotation.set(Math.atan2(bottom - top, height), Math.PI, 0); // 朝背後、順著披風往外斜

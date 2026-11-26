@@ -73,3 +73,4 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 
 - S183 三款 App 的 151 張原始素材在 `public/peach/assets/`（base／trends），圖檔與使用者 ZIP 逐位元核對。不是 Kenney CC0，也不是遊戲截圖；授權及發布限制在 `docs/peachos-assets/` 與 `src/city/peach/data/` 保留。未核准內容僅開發模式顯示。
 - S188：`public/sounds/titan/theme.mp3` 巨人變身時城裡的人播放的音樂（使用者 2026-11-26 提供），來源與授權未記錄，見同層 `License.txt`
+- S197：`public/textures/scout/emblem.png` 鉤索兵披風背後的徽章（使用者 2026-11-26 提供的圖，去白底裁切），來源與授權沒記錄，見同層 `License.txt`；`src/city/scoutModel.ts` 用
