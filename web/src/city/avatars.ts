@@ -11,7 +11,7 @@ const isAvatar = (name: string | null): name is Avatar => AVATARS.includes(name 
 
 // 調查兵團（S197，城市裡砍倒過巨人才能選，後端擋）：存成 avatar "scout"，模型用 SCOUT_BASE 再一直穿鉤索兵的衣服與披風
 export const SCOUT = 'scout';
-export const SCOUT_BASE: Avatar = 'male-a';
+export const SCOUT_BASE: Avatar = 'female-e'; // 2026-11-26 使用者挑的（原本 male-a，使用者說不要用那個角色搭披風）
 export const isScout = (user: { avatar: string | null } | null | undefined) => user?.avatar === SCOUT;
 
 /** 這個人的角色（模型）：選過就用選的，沒選過依帳號 id 輪流（使用者決定：沒選的人彼此也不一樣）；調查兵團用 SCOUT_BASE。 */
