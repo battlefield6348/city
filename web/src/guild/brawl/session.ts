@@ -8,7 +8,7 @@ import {
   type Life, type Special, type Stats, type Upgrade,
 } from './rules';
 import {
-  DAMAGE, DEPTH, KNOCK, SEG, STAR_DAMAGE, THROW_DAMAGE, VIEW_W, GRAB_REACH, aroundBox, cameraX, frontBox, inBox, knock, makeFighter,
+  ARENA, DAMAGE, DEPTH, KNOCK, SEG, STAR_DAMAGE, THROW_DAMAGE, VIEW_W, GRAB_REACH, aroundBox, frontBox, inBox, knock, makeFighter, viewX,
   spawnEnemies, stepEnemies, stepFighter, stepShots, type Enemy, type Fighter, type Input, type Shot,
 } from './sim';
 import { ENEMY_KINDS, FOOD, PROP_KINDS, packWorld, parseLobby, parseMsg, type Lobby, type Msg, type PlayerWire, type WorldWire } from './wire';
@@ -49,6 +49,7 @@ export const s = {
   stats: { ...BASE } as Stats,
   avatar: null as string | null,
   world: null as WorldWire | null,
+  view: 0, // 我的鏡頭左緣（各自跟著自己）
   hostState: null as HostState | null,
   stage: 0,
   pick: null as Upgrade[] | null,
@@ -89,6 +90,8 @@ export const lives = (): Life[] => s.members.map((c) => {
 });
 // 非主機自己撿走、打掉的 id：主機的快照還沒反映前先藏起來，不然下一格又撿一次
 const gone = new Set<number>();
+/** 這時候能走的範圍：戰鬥、選升級在這段戰場裡；GO 可以一路走到下一段戰場的盡頭。 */
+const bounds = (w: WorldWire): [number, number] => [w.cam, w.ph === 'go' ? (w.s + 1) * SEG + ARENA : w.cam + ARENA];
 
 // ---------------------------------------------------------------- 收
 
@@ -144,6 +147,7 @@ function receive(from: number, user: number, m: Msg) {
   if (m.ff) for (const [to, dmg] of m.ff) if (to === s.me) hurtMe(dmg, p.p?.x ?? s.f.x, true);
   if (m.rv === s.me && s.f.life === 'down') {
     s.f.life = 'up';
+    s.f.act = 'idle'; // 不然救起來還是倒地的動作、躺著移動
     s.f.hp = Math.round(s.stats.maxHp * REVIVE_HP);
     hooks.sfx('magic');
   }
@@ -266,7 +270,7 @@ export function leave(notice = '') {
 function reset(me: number) {
   Object.assign(s, {
     screen: 'lobby', me, room: 0, host: 0, members: [], open: true, world: null, hostState: null, stage: 0, pick: null, pickedStage: 0,
-    combo: 0, comboT: 0, maxCombo: 0, reviveT: 0, reviveTarget: 0, bubble: null, myShots: [], fx: [], over: false, reported: false, notice: '',
+    view: 0, combo: 0, comboT: 0, maxCombo: 0, reviveT: 0, reviveTarget: 0, bubble: null, myShots: [], fx: [], over: false, reported: false, notice: '',
     f: makeFighter(40, DEPTH / 2), stats: { ...BASE },
   });
   s.peers.clear();
@@ -296,7 +300,7 @@ function nextStage(h: HostState, w: WorldWire) {
   h.enemies = spawnEnemies(stageSpawns(w.s, s.members.length, h.rand), w.cam, h.nextId, h.rand);
   h.nextId += h.enemies.length;
   h.props = [];
-  for (const k of [0, 0, 1, 2]) h.props.push([h.nextId++, k, w.cam + 40 + h.rand() * (VIEW_W - 80), h.rand() * DEPTH]); // 兩個木桶、一個箱子、一個罐子
+  for (const k of [0, 0, 1, 2]) h.props.push([h.nextId++, k, w.cam + 40 + h.rand() * (ARENA - 80), h.rand() * DEPTH]); // 兩個木桶、一個箱子、一個罐子
   h.drops = h.drops.filter((d) => d[2] >= w.cam);
 }
 
@@ -337,7 +341,7 @@ function stepHost(dt: number) {
     const p = c === s.me ? { x: s.f.x, y: s.f.y, z: s.f.z, l: s.f.life } : s.peers.get(c)?.p;
     return { id: c, x: p?.x ?? 0, y: p?.y ?? 0, z: p?.z ?? 0, life: (p?.l ?? 'ghost') as Life };
   });
-  const minX = w.cam, maxX = w.cam + VIEW_W;
+  const [minX, maxX] = bounds(w);
   if (w.ph === 'wait') refill(h);
   else if (w.ph === 'fight') {
     for (const hit of stepEnemies(h.enemies, targets, h.shots, dt, minX, maxX)) {
@@ -355,7 +359,6 @@ function stepHost(dt: number) {
     if (w.t === 0 || s.members.every((c) => h.picked.has(c))) w.ph = 'go';
   } else if (w.ph === 'go') {
     const up = targets.filter((t) => t.life !== 'ghost' && t.life !== 'down');
-    w.cam = cameraX(w.cam, w.s, false, up.map((t) => t.x));
     const next = (w.s + 1) * SEG;
     if (up.length && up.reduce((a, t) => a + t.x, 0) / up.length >= next + 60) nextStage(h, w);
   }
@@ -426,7 +429,8 @@ function stepMe(inp: Input, revive: boolean, dt: number) {
   const w = s.world;
   if (!w) return;
   const f = s.f;
-  const minX = w.cam + 8, maxX = w.cam + VIEW_W - 8;
+  const [lo, hi] = bounds(w);
+  const minX = lo + 8, maxX = hi - 8;
   // 撿地上的箱子、罐子：站在旁邊按 Z 是撿（不是打）
   if (inp.atk && f.life === 'up' && !f.held && f.z === 0 && (f.act === 'idle' || f.act === 'walk')) {
     const pr = w.pr.find((p) => p[1] !== 0 && Math.abs(p[2] - f.x) < GRAB_REACH && Math.abs(p[3] - f.y) < 8);
@@ -444,6 +448,7 @@ function stepMe(inp: Input, revive: boolean, dt: number) {
     if (f.downT <= 0) { f.life = 'ghost'; hooks.sfx('close'); }
   }
   const ev = stepFighter(f, inp, s.stats.speed, dt, minX, maxX);
+  s.view = viewX(f.x, lo, hi);
   const atk = s.stats.atk;
   const hits: [number, number, number][] = [];
   const ff: [number, number][] = [];
@@ -466,7 +471,7 @@ function stepMe(inp: Input, revive: boolean, dt: number) {
     if (ev.cast === 'shield') f.shieldT = pw.seconds;
     else {
       const box = ev.cast === 'fire' ? frontBox(f, pw.range, 12)
-        : ev.cast === 'thunder' ? { x0: w.cam, x1: w.cam + VIEW_W, y0: -99, y1: 999, z0: -999, z1: 999 }
+        : ev.cast === 'thunder' ? { x0: s.view, x1: s.view + VIEW_W, y0: -99, y1: 999, z0: -999, z1: 999 }
         : aroundBox(f, pw.range);
       strike(box, pw.damage, (ev.cast === 'whirl' ? 30 : 12) * f.face);
     }
@@ -474,7 +479,7 @@ function stepMe(inp: Input, revive: boolean, dt: number) {
   // 自己丟出去的東西
   const enemyBodies = w.e.filter((e) => e[5] > 0).map((e) => ({ id: e[0], x: e[2], y: e[3], z: e[4], mate: 0 }));
   const mates = teammates().map((m) => ({ id: -1, x: m.p!.x, y: m.p!.y, z: m.p!.z, mate: m.conn }));
-  for (const { shot, target } of stepShots(s.myShots, dt, w.cam, w.cam + VIEW_W, [...enemyBodies, ...mates], () => true)) {
+  for (const { shot, target } of stepShots(s.myShots, dt, lo, hi, [...enemyBodies, ...mates], () => true)) {
     s.fx.push({ kind: 'break', x: shot.x, y: shot.y, t: 0, face: shot.vx > 0 ? 1 : -1, range: SHOT_KIND[shot.kind] });
     if (target.mate) ff.push([target.mate, hit(shot.dmg, atk, true)]);
     else hits.push([target.id, hit(shot.dmg, atk, false), Math.sign(shot.vx) * 20]);
@@ -519,7 +524,7 @@ function stepMe(inp: Input, revive: boolean, dt: number) {
 
 function castFx(kind: Special, x: number, y: number, face: 1 | -1, range: number) {
   const w = s.world;
-  const pts = kind === 'thunder' && w ? w.e.filter((e) => e[5] > 0 && e[2] >= w.cam && e[2] <= w.cam + VIEW_W).map((e) => [e[2], e[3]] as [number, number]) : undefined;
+  const pts = kind === 'thunder' && w ? w.e.filter((e) => e[5] > 0 && e[2] >= s.view && e[2] <= s.view + VIEW_W).map((e) => [e[2], e[3]] as [number, number]) : undefined;
   s.fx.push({ kind, x, y, t: 0, face, range: Number.isFinite(range) ? range : VIEW_W, pts });
 }
 

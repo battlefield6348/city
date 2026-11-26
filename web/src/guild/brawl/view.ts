@@ -17,7 +17,7 @@ const STONE = [[1, 13], [1, 14], [6, 14], [6, 13]] as const;
 const TINTS = ['none', 'hue-rotate(160deg) saturate(0.8)', 'hue-rotate(260deg)', 'hue-rotate(60deg) brightness(0.85)', 'grayscale(0.6) brightness(0.8)'];
 
 const img = (path: string) => image(`${A}/${path}`) as HTMLImageElement | null;
-const sx = (x: number) => Math.round(x - (s.world?.cam ?? 0));
+const sx = (x: number) => Math.round(x - s.view);
 const sy = (y: number, z = 0) => Math.round(GROUND + y - z);
 
 function row(a: Act, t: number): number {
@@ -86,7 +86,7 @@ function bubble(ctx: CanvasRenderingContext2D, str: string, x: number, y: number
 }
 
 function background(ctx: CanvasRenderingContext2D) {
-  const cam = s.world?.cam ?? 0;
+  const cam = s.view;
   ctx.fillStyle = '#20161a';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   ctx.save();
@@ -329,6 +329,13 @@ export function draw(ctx: CanvasRenderingContext2D) {
     const peer = s.peers.get(c);
     if (!peer?.p) continue;
     drawPlayer(peer.p, peer.user, personName(peer.user), false, peer.bubble && peer.bubble.until > t ? peer.bubble.text : null);
+  }
+  // 隊友在畫面外：邊緣標名字與方向（倒地的紅字，才知道要回去救）
+  for (const m of [...teammates('up'), ...teammates('down')]) {
+    const x = sx(m.p!.x);
+    if (x >= 0 && x <= VIEW_W) continue;
+    const left = x < 0;
+    text(ctx, `${left ? '◀ ' : ''}${personName(m.user)}${left ? '' : ' ▶'}`, left ? 4 : VIEW_W - 4, GROUND - 4, m.p!.l === 'down' ? '#ff8080' : '#d8c8b0', left ? 'left' : 'right');
   }
   const f = s.f;
   drawPlayer({ x: f.x, y: f.y, z: f.z, f: f.face, a: f.act, hp: f.hp, mh: s.stats.maxHp, l: f.life, av: s.avatar, sp: null, sh: f.shieldT > 0 ? 1 : undefined, held: f.held === 'crate' ? 1 : f.held === 'rock' ? 2 : 0, rv: s.reviveT ? s.reviveT / 2 : undefined, pj: s.myShots.map((x) => [x.x, x.y, x.z, SHOT_KIND[x.kind] * Math.sign(x.vx)]) },

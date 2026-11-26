@@ -123,7 +123,7 @@ function renderPanel() {
   const waiting = s.world?.ph === 'wait';
   if (s.screen === 'lobby' || waiting) {
     const rooms = ses.lobbyList();
-    key = `lobby|${s.room}|${s.members.join(',')}|${rooms.map((r) => `${r.room}:${r.host}:${r.n}`).join(',')}|${s.notice}`;
+    key = `lobby|${s.room}|${s.members.join(',')}|${s.room ? '' : rooms.map((r) => `${r.room}:${r.host}:${r.n}`).join(',')}|${s.notice}`; // 進房後不看清單，不然清單一變就重畫、按鈕點不到
     if (key !== panelKey) {
       if (!s.room) {
         html = `<h3>⚔️ 地下城</h3>${s.notice ? `<p style="color:#ff9a7a">${esc(s.notice)}</p>` : ''}

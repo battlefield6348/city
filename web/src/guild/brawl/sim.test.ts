@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ATTACK_SECONDS, RUN, STAR_COOLDOWN, cameraX, COMBO_WINDOW, DEPTH, frontBox, inBox, makeFighter, SEG, spawnEnemies, stepEnemies, stepFighter, stepShots, VIEW_W, WALK, type Input, type Shot } from './sim';
+import { ATTACK_SECONDS, RUN, STAR_COOLDOWN, viewX, COMBO_WINDOW, DEPTH, frontBox, inBox, makeFighter, SEG, spawnEnemies, stepEnemies, stepFighter, stepShots, VIEW_W, WALK, type Input, type Shot } from './sim';
 
 const none: Input = { dx: 0, dy: 0, atk: false, jump: false, run: false, tap: 0, shoot: false, special: false };
 const run = (f: ReturnType<typeof makeFighter>, inp: Partial<Input>, secs: number, min = 0, max = 1000) => {
@@ -129,10 +129,9 @@ describe('brawl sim', () => {
     expect(shots).toHaveLength(0);
   });
 
-  it('鏡頭：戰鬥中固定、GO 跟著走但不甩掉最左的人、不往回', () => {
-    expect(cameraX(0, 1, true, [SEG + 300])).toBe(SEG);
-    const go = cameraX(SEG, 1, false, [SEG + 100, SEG + 400]);
-    expect(go).toBeLessThanOrEqual(SEG + 100 - 16);
-    expect(cameraX(go, 1, false, [SEG])).toBe(go);
+  it('鏡頭：各自跟著自己、夾在能走的範圍裡', () => {
+    expect(viewX(SEG + 300, SEG, SEG + 640)).toBe(SEG + 300 - VIEW_W / 2);
+    expect(viewX(SEG + 10, SEG, SEG + 640)).toBe(SEG);
+    expect(viewX(SEG + 630, SEG, SEG + 640)).toBe(SEG + 640 - VIEW_W);
   });
 });

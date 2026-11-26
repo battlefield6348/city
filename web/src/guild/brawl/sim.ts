@@ -5,7 +5,8 @@ import { GHOST_SPEED, type EnemyKind, type Life, type Special, type Spawn } from
 export const VIEW_W = 320;
 export const VIEW_H = 180;
 export const DEPTH = 64;
-export const SEG = 400; // 每段的間距：第 n 段的戰場從 x = n*SEG 開始、寬一個畫面
+export const ARENA = VIEW_W * 2; // 每段戰場寬兩個畫面：鏡頭各自跟著自己，隊友可以走出我的畫面（使用者要求）
+export const SEG = ARENA + 80; // 每段的間距：第 n 段的戰場從 x = n*SEG 開始
 export const WALK = 70; // 每秒像素（橫）；深度方向 0.65 倍
 export const GRAVITY = 520;
 export const JUMP_V = 160;
@@ -186,7 +187,7 @@ export function spawnEnemies(spawns: Spawn[], arenaX: number, firstId: number, r
     const right = s.kind === 'boss' || rand() < 0.7;
     return {
       id: firstId + i, kind: s.kind, hp: s.hp, maxHp: s.hp, dmg: s.dmg, speed: s.speed, cd: 0.8 + rand(), hurtT: 0, windT: 0,
-      x: arenaX + (right ? VIEW_W + 10 + rand() * 60 : -10 - rand() * 40), y: rand() * DEPTH, z: 0, face: right ? -1 : 1,
+      x: arenaX + (right ? ARENA + 10 + rand() * 60 : -10 - rand() * 40), y: rand() * DEPTH, z: 0, face: right ? -1 : 1,
     };
   });
 }
@@ -249,11 +250,7 @@ export function stepShots<T extends { x: number; y: number; z: number }>(shots: 
   return out;
 }
 
-/** 鏡頭左緣：戰鬥中固定在這段戰場；GO 階段跟著隊伍中間往右，最左的人不被甩出去，不往回。 */
-export function cameraX(prev: number, stage: number, fighting: boolean, xs: number[]): number {
-  const arena = stage * SEG;
-  if (fighting || !xs.length) return Math.max(prev, arena);
-  const mid = xs.reduce((a, b) => a + b, 0) / xs.length - VIEW_W / 2;
-  const leftmost = Math.min(...xs) - 16;
-  return Math.max(prev, Math.min(mid, leftmost, arena + SEG));
+/** 我的鏡頭：跟著自己，夾在能走的範圍 lo～hi 裡。 */
+export function viewX(x: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi - VIEW_W, x - VIEW_W / 2));
 }
