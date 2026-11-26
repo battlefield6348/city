@@ -393,3 +393,49 @@ func TestCityLeaveNotifiesPeers(t *testing.T) {
 		t.Fatalf("離開城市頁應立即收到 left，實際 %+v %v", ev, err)
 	}
 }
+
+// 公會地下城（S190）：brawl 只轉給同一房的連線，不在房裡、別房、在城市頁沒進房的都收不到
+func TestBrawlRoomRelay(t *testing.T) {
+	e := testutil.NewEnv(t, "realtime")
+	rubyID := e.SeedUser("ruby", "ruby-pass", user.RoleMember)
+	e.SeedUser("sam", "sam-pass", user.RoleMember)
+	srv := httptest.NewServer(e.R)
+	defer srv.Close()
+	ruby, sam := e.Login("ruby", "ruby-pass"), e.Login("sam", "sam-pass")
+
+	a, aID := authed(t, srv, ruby)
+	b, _ := authed(t, srv, sam)
+	other, _ := authed(t, srv, sam)
+	city, _ := authed(t, srv, sam)
+	joinCity(t, city)
+	a.WriteJSON(map[string]any{"type": "brawl-room", "room": aID})
+	b.WriteJSON(map[string]any{"type": "brawl-room", "room": aID})
+	other.WriteJSON(map[string]any{"type": "brawl-room", "room": aID + 100})
+	time.Sleep(100 * time.Millisecond)
+
+	a.WriteJSON(map[string]any{"type": "brawl", "data": map[string]any{"w": 1}})
+	if ev, err := read(t, b); err != nil || ev.Type != "brawl" || ev.From != aID || ev.User != rubyID || string(ev.Data) != `{"w":1}` {
+		t.Fatalf("同房應收到 brawl，實際 %+v data=%s %v", ev, ev.Data, err)
+	}
+	for name, c := range map[string]*websocket.Conn{"自己": a, "別房": other, "城市頁": city} {
+		if ev, err := read(t, c); err == nil {
+			t.Fatalf("%s不應收到，實際 %+v", name, ev)
+		}
+	}
+	// 不是物件不轉；離開房間（0）就收不到
+	a.WriteJSON(map[string]any{"type": "brawl", "data": 5})
+	b.WriteJSON(map[string]any{"type": "brawl-room", "room": 0})
+	time.Sleep(100 * time.Millisecond)
+	a.WriteJSON(map[string]any{"type": "brawl", "data": map[string]any{"w": 2}})
+	if ev, err := read(t, b); err == nil {
+		t.Fatalf("離房後不應收到，實際 %+v", ev)
+	}
+	// 同房的人斷線，沒在城市頁也要收到 left（主機換手用；讀逾時過的連線不能再讀，另開一條）
+	d, _ := authed(t, srv, sam)
+	d.WriteJSON(map[string]any{"type": "brawl-room", "room": aID})
+	time.Sleep(100 * time.Millisecond)
+	a.Close()
+	if ev, err := read(t, d); err != nil || ev.Type != "left" || ev.From != aID {
+		t.Fatalf("同房斷線應收到 left，實際 %+v %v", ev, err)
+	}
+}

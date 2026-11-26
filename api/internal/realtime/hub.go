@@ -18,6 +18,7 @@ import (
 )
 
 // Event 是推給前端的訊息。Type：ready（登入成功）、changed（資料變了）、city（別人在城市裡的狀態）、left（某條連線斷了）、
+// brawl（S190 公會地下城：同一房的人互傳，From、User 同 city）、
 // summon（管理員在冒險者公會召回所有人，User 是誰召回的；S136，見 internal/guild/summon.go，送給所有登入中的連線）。
 type Event struct {
 	Type string `json:"type"`
@@ -74,7 +75,9 @@ type client struct {
 	id int64
 	// inCity：送過 city、還沒送 city-leave（在城市頁）；只有這些連線收 city、left。用 Hub.mu 保護
 	inCity bool
-	send   chan Event
+	// room：公會地下城（S190）的房號，0 是沒在房裡；brawl 只轉給同房的連線。用 Hub.mu 保護
+	room int64
+	send chan Event
 	// send 可能被 Publish（太慢）與 remove（斷線）各關一次，用 once 只關一次
 	once sync.Once
 }
@@ -95,19 +98,43 @@ func (h *Hub) Publish(e Event) { h.publishExcept(e, nil) }
 // publishExcept 同 Publish，但不送給 skip（送出 city 的那條連線）；city、left 只送給在城市頁的連線
 // （車流主機每則帶整個車流，看板、Backlog 頁收了也只是丟掉，連線慢的還會因此塞滿 sendBuffer 被斷線）。
 func (h *Hub) publishExcept(e Event, skip *client) {
-	cityOnly := e.Type == "city" || e.Type == "left"
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for c := range h.clients {
-		if c == skip || (cityOnly && !c.inCity) {
+		if c == skip || (e.Type == "city" && !c.inCity) || (e.Type == "left" && !c.inCity && c.room == 0) {
 			continue
 		}
-		select {
-		case c.send <- e:
-		default:
-			delete(h.clients, c)
-			c.close()
+		h.deliver(c, e)
+	}
+}
+
+// publishRoom 只送給同一個地下城房間的其他連線（S190：主機每秒十包快照，不灌給沒參加的人）。
+func (h *Hub) publishRoom(e Event, from *client) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if from.room == 0 {
+		return
+	}
+	for c := range h.clients {
+		if c != from && c.room == from.room {
+			h.deliver(c, e)
 		}
+	}
+}
+
+func (h *Hub) setRoom(c *client, room int64) {
+	h.mu.Lock()
+	c.room = room
+	h.mu.Unlock()
+}
+
+// deliver 要在持有 h.mu 時呼叫；對方積滿就斷掉它。
+func (h *Hub) deliver(c *client, e Event) {
+	select {
+	case c.send <- e:
+	default:
+		delete(h.clients, c)
+		c.close()
 	}
 }
 
@@ -203,7 +230,7 @@ func (h *Hub) Handler(authenticate Authenticator) gin.HandlerFunc {
 		}()
 		go func() {
 			defer close(done)
-			limit := newBucket()
+			limit, brawlLimit := newBucket(), newBucket()
 			for {
 				_, raw, err := conn.ReadMessage()
 				if err != nil {
@@ -212,6 +239,7 @@ func (h *Hub) Handler(authenticate Authenticator) gin.HandlerFunc {
 				var msg struct {
 					Type string          `json:"type"`
 					Data json.RawMessage `json:"data"`
+					Room int64           `json:"room"`
 				}
 				if json.Unmarshal(raw, &msg) != nil {
 					continue
@@ -219,6 +247,19 @@ func (h *Hub) Handler(authenticate Authenticator) gin.HandlerFunc {
 				if msg.Type == "city-leave" {
 					if h.setInCity(cl, false) {
 						h.publishExcept(Event{Type: "left", From: cl.id}, cl)
+					}
+					continue
+				}
+				// 公會地下城（S190）：brawl-room 進房（0 離開），brawl 只轉同房、自己一個限流額度
+				if msg.Type == "brawl-room" {
+					if msg.Room >= 0 {
+						h.setRoom(cl, msg.Room)
+					}
+					continue
+				}
+				if msg.Type == "brawl" {
+					if len(msg.Data) > 0 && msg.Data[0] == '{' && brawlLimit.take() {
+						h.publishRoom(Event{Type: "brawl", From: cl.id, User: userID, Data: msg.Data}, cl)
 					}
 					continue
 				}
