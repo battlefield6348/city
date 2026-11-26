@@ -841,6 +841,15 @@ function loop(ts) {
       keys.clear();
       hooks.interact('dungeon');
     }
+    // 走進異世界傳送門漩渦也直接觸發（S192，與地下城樓梯平行於同一列）
+    if (INTERACTABLES.otherworld.rect) {
+      const [ox, oy, ow] = INTERACTABLES.otherworld.rect;
+      if (!paused && ptx >= ox && ptx < ox + ow && pty === oy) {
+        Object.assign(player, tileCenter(...INTERACTABLES.otherworld.spot), { path: [], onArrive: null, dir: 'up' });
+        keys.clear();
+        hooks.interact('otherworld');
+      }
+    }
     updateCamera(dt, false);
   }
 

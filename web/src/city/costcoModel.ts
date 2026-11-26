@@ -2580,6 +2580,78 @@ export function makeHomeView(home: Home): HomeView {
 
   const tvX = sofaX;
   addBox(0.96, 0.55, 0.02, '#0f172a', tvX, 0.2, D / 2 - T / 2 - 0.03); // 電視框（約 3.6 公尺寬、160 吋嵌在大理石主牆上，2026-11-19 使用者兩次說電視不夠大；螢幕要播影片）
+
+  // 住家客廳高級 Hi-Fi 劇院音響組（S192：電視左右旗艦落地塔型喇叭＋香檳金單體＋電視下全景聲 Soundbar＋右側重低音）
+  const spkZ = D / 2 - T / 2 - 0.11;
+  const spkGoldMat = new THREE.MeshStandardMaterial({ color: '#d4af37', metalness: 0.72, roughness: 0.26 });
+  const spkConeMat = new THREE.MeshStandardMaterial({ color: '#1b1f27', metalness: 0.35, roughness: 0.45 });
+  const spkLedMat = new THREE.MeshBasicMaterial({ color: '#60a5fa' });
+  const makeTowerSpeaker = (sx: number) => {
+    const g = new THREE.Group();
+    g.position.set(sx, 0.04, spkZ);
+    // 香檳金避震底座
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.018, 0.145), spkGoldMat);
+    base.position.y = 0.009;
+    base.castShadow = true;
+    g.add(base);
+    // 鋼琴黑主箱體
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.52, 0.125), mat('#111318'));
+    body.position.y = 0.018 + 0.26;
+    body.castShadow = true;
+    body.receiveShadow = true;
+    g.add(body);
+    // 兩側胡桃木高級飾板
+    for (const side of [-1, 1]) {
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.48, 0.11), mat('#5c3a24'));
+      panel.position.set(side * 0.064, 0.278, 0);
+      g.add(panel);
+    }
+    // 正面三顆同軸／低音單體（朝 -z 面對沙發：高音＋中音＋大低音）
+    const drivers: [number, number][] = [
+      [0.45, 0.022], // 高音單體
+      [0.34, 0.036], // 中音單體
+      [0.19, 0.046], // 低音單體
+    ];
+    for (const [dy, r] of drivers) {
+      const ring = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.006, r + 0.006, 0.006, 16), spkGoldMat);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(0, dy, -0.064);
+      g.add(ring);
+      const cone = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.65, 0.008, 16), spkConeMat);
+      cone.rotation.x = Math.PI / 2;
+      cone.position.set(0, dy, -0.066);
+      g.add(cone);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.3, r * 0.3, 0.01, 12), spkGoldMat);
+      cap.rotation.x = Math.PI / 2;
+      cap.position.set(0, dy, -0.068);
+      g.add(cap);
+    }
+    // 頂部藍光 Hi-Fi 指示燈條
+    const led = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.006, 0.006), spkLedMat);
+    led.position.set(0, 0.525, -0.064);
+    g.add(led);
+    root.add(g);
+  };
+  makeTowerSpeaker(tvX - 0.59);
+  makeTowerSpeaker(tvX + 0.59);
+
+  // 電視正下方全景聲 Soundbar（黑鋼琴烤漆＋金色邊飾）
+  addBox(0.62, 0.032, 0.055, '#111318', tvX, 0.145, D / 2 - T / 2 - 0.065);
+  const sbTrim = new THREE.Mesh(new THREE.BoxGeometry(0.624, 0.005, 0.006), spkGoldMat);
+  sbTrim.position.set(tvX, 0.161, D / 2 - T / 2 - 0.094);
+  root.add(sbTrim);
+
+  // 右側地板重低音 Subwoofer
+  const subX = tvX + 0.76;
+  addBox(0.16, 0.18, 0.16, '#111318', subX, 0.04, spkZ);
+  const subRing = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.006, 16), spkGoldMat);
+  subRing.rotation.x = Math.PI / 2;
+  subRing.position.set(subX, 0.13, spkZ - 0.082);
+  root.add(subRing);
+  const subCone = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.032, 0.008, 16), spkConeMat);
+  subCone.rotation.x = Math.PI / 2;
+  subCone.position.set(subX, 0.13, spkZ - 0.084);
+  root.add(subCone);
   const tvPaint = screenCanvas(480, 270);
   const tvMat = new THREE.MeshBasicMaterial({ color: '#07080c', map: tvPaint?.tex ?? null });
   const tvScreen = new THREE.Mesh(new THREE.PlaneGeometry(HOME_TV.w, HOME_TV.h), tvMat);

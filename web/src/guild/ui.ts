@@ -9,6 +9,7 @@ import {
 import { paintFace, EMOTE } from './art';
 import * as sfx from './sfx';
 import * as game from './game';
+import { getDungeonRecord } from './dungeon';
 import { AVATARS, avatarOf } from '@/city/avatars';
 import { useAuthStore } from '@/stores/auth';
 import { cityUserIds } from './presence';
@@ -871,6 +872,28 @@ BUILDERS.records = async () => {
   } catch (e) {
     box.textContent = `讀不到紀錄：${e.message}`;
   }
+  sfx.play('chest');
+};
+
+// 異世界闖關紀錄（S192）：顯示最高紀錄、歷次排行（先比層數再比擊殺）與近期挑戰紀錄
+BUILDERS.otherworldRecords = () => {
+  const rec = getDungeonRecord();
+  const history = rec.history ?? [];
+  const ranked = [...history]
+    .sort((a, b) => b.floor - a.floor || b.kills - a.kills || b.durationSec - a.durationSec)
+    .slice(0, 10);
+  const fmtTime = (sec) => `${Math.floor(sec / 60)}分${String(sec % 60).padStart(2, '0')}秒`;
+  const fmtDate = (iso) => {
+    try {
+      const d = new Date(iso);
+      return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    } catch { return ''; }
+  };
+  const row = (r, i) => `<div class="fame-title" style="text-align:left">#${i + 1}　${esc(r.playerName)}　B${r.floor}F　擊殺 ${r.kills}　${fmtTime(r.durationSec)}　${r.outcome === 'died' ? '💀 陣亡' : '🚪 撤退'}　<span style="opacity:.65">${fmtDate(r.at)}</span></div>`;
+  panel.innerHTML = head('🌀 異世界闖關紀錄', `最高到達 B${rec.bestFloor}F · 最高擊殺 ${rec.bestKills} 隻 · 共挑戰 ${rec.totalRuns ?? history.length} 次`)
+    + `<div class="fame-wall scroll" data-testid="guild-otherworld-records">${
+      ranked.length ? ranked.map(row).join('') : '<p>還沒有異世界闖關紀錄。快踏入旋轉漩渦挑戰吧！</p>'
+    }</div>`;
   sfx.play('chest');
 };
 

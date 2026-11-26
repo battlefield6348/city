@@ -129,6 +129,8 @@ export const INTERACTABLES = {
   // 地下城（S190）：往下的樓梯（E 開地下城的房間清單）與旁邊的紀錄碑（E 看排行）；在雕像園小徑最北端（使用者：不要放公會裡），列數照花園大小，layoutStatues 填
   dungeon: { name: '地下城', face: 'up' }, // 一格（使用者：兩格太大）
   records: { name: '地下城紀錄碑', face: 'up' },
+  // 異世界傳送門（S192）：雕像園北端東側的獨立符文拱門＋旋轉奇幻漩渦，走進去／按 E／點擊進入第一人稱奇幻 DOOM 迷宮（純探索）
+  otherworld: { name: '🌀 異世界入口', face: 'up' },
   vault: { name: '榮譽寶庫', spot: [34, 21], face: 'up', zone: [31, 21, 7, 2], rect: [32, 20, 5, 1], label: [34.5, 19.2] },
 };
 
@@ -398,7 +400,7 @@ export function buildStatic(people = []) {
   for (const dx of DOOR) unblock(dx, BY1);
   for (let y = BY0; y < FY0; y++) for (const dx of BACK_DOOR) unblock(dx, y);
   { const [fx, fy, fw, fh] = INTERACTABLES.fame.rect; block(fx, fy, fw, fh); } // 石碑擋路
-  { const [x, y, w, h] = INTERACTABLES.records.rect; block(x, y, w, h); } // 紀錄碑擋路；樓梯不擋，走上去就進地下城（game.ts）
+  { const [x, y, w, h] = INTERACTABLES.records.rect; block(x, y, w, h); } // 紀錄碑擋路；樓梯與異世界漩渦入口都不擋，走上去就觸發（game.ts）
   for (const st of STATUES) block(st.x, st.y); // 台座擋路
   block(0, -GY, COLS, 1);
   for (let y = -GY; y < ROWS; y++) { block(0, y); block(COLS - 1, y); }
@@ -411,6 +413,7 @@ export function buildStatic(people = []) {
   drawStele(g);
   drawInterior(g);
   drawStairs(g);
+  drawOtherworldGate(g);
   drawWalls(g);
   drawBackDoor(g);
   drawBoardFrame(g);
@@ -489,6 +492,56 @@ export function drawDynamic(ctx, t, data) {
   ctx.fillRect(32 * T + 4 + tw * 12, 20 * T + 3, 1, 1);
 
   drawItem(ctx, 'cup', 39 * T + 8, 20 * T + 6);
+
+  // 異世界傳送門（S192）：與同事地下城平行，中央持續旋轉的奇幻漩渦、發光門柱符文與飄升星光粒子
+  if (INTERACTABLES.otherworld.rect) {
+    const [ox, oy] = INTERACTABLES.otherworld.rect;
+    const cx = (ox + 1) * T;
+    const cy = oy * T + 4;
+    // 外層深紫光暈
+    const glow = 0.28 + 0.12 * Math.sin(t * 4);
+    ctx.fillStyle = `rgba(125, 70, 235, ${glow.toFixed(2)})`;
+    ctx.fillRect(Math.round(cx - 10), Math.round(cy - 11), 20, 22);
+    // 橢圓漩渦底
+    ctx.fillStyle = '#1a0c36';
+    ctx.fillRect(Math.round(cx - 8), Math.round(cy - 9), 16, 18);
+    ctx.fillStyle = '#2d1659';
+    ctx.fillRect(Math.round(cx - 7), Math.round(cy - 8), 14, 16);
+    // 三條旋轉的 8-bit 像素漩渦臂
+    const arms = 3;
+    const steps = 10;
+    for (let a = 0; a < arms; a++) {
+      const baseAng = t * 3.8 + (a * Math.PI * 2) / arms;
+      for (let s = 0; s < steps; s++) {
+        const k = s / (steps - 1);
+        const ang = baseAng + k * 2.9;
+        const px = Math.round(cx + Math.cos(ang) * (k * 6.8)) - 1;
+        const py = Math.round(cy + Math.sin(ang) * (k * 8.2)) - 1;
+        ctx.fillStyle = k < 0.25 ? '#ffffff' : k < 0.55 ? '#5ef2ff' : k < 0.8 ? '#b86bff' : '#6c34d8';
+        ctx.fillRect(px, py, 2, 2);
+      }
+    }
+    // 中心星核脈動
+    const core = Math.floor(t * 6) % 2;
+    ctx.fillStyle = core ? '#ffffff' : '#8ef8ff';
+    ctx.fillRect(Math.round(cx - 2), Math.round(cy - 2), 4, 4);
+    // 兩側符文柱發光點
+    const runeCol = core ? '#66f6ff' : '#c084ff';
+    for (const rx of [ox * T + 3, (ox + 2) * T - 5]) {
+      ctx.fillStyle = runeCol;
+      ctx.fillRect(rx, oy * T - 3, 2, 2);
+      ctx.fillRect(rx, oy * T + 3, 2, 2);
+      ctx.fillRect(rx, oy * T + 9, 2, 2);
+    }
+    // 向上飄散的魔法星塵粒子
+    for (let i = 0; i < 4; i++) {
+      const p = (t * 0.7 + i * 0.25) % 1;
+      const sx = Math.round(cx + Math.sin(t * 2.5 + i * 1.9) * 7);
+      const sy = Math.round(cy + 8 - p * 22);
+      ctx.fillStyle = i % 2 ? '#7be8ff' : '#ffd86b';
+      ctx.fillRect(sx, sy, 1, 1);
+    }
+  }
 }
 
 // 座位上有人在做事時，桌上放一張攤開的卷軸
@@ -579,10 +632,11 @@ function layoutStatues(people) {
   const rank = (p) => (p.removed ? 2 : p.active ? 0 : 1);
   const list = [...people].sort((a, b) => rank(a) - rank(b) || a.display_name.localeCompare(b.display_name, 'zh-Hant'));
   const rows = Math.max(1, Math.ceil(list.length / STATUE_COLS.length));
-  GY = rows * STATUE_ROW_GAP + 2; // 最北兩列是樹籬
-  const end = -GY + 2; // 小徑最北那列（樹籬前）
+  GY = rows * STATUE_ROW_GAP + 2; // 維持原本整齊的花園大小，最北兩列是樹籬
+  const end = -GY + 2; // 小徑最北那列（樹籬前）：地下城、紀錄碑與異世界入口三者平行排在同一列
   Object.assign(INTERACTABLES.dungeon, { spot: [BACK_DOOR[0], end + 1], zone: [BACK_DOOR[0] - 1, end + 1, 3, 2], rect: [BACK_DOOR[0], end, 1, 1], label: [BACK_DOOR[0] + 0.5, end - 0.6] });
   Object.assign(INTERACTABLES.records, { spot: [BACK_DOOR[1] + 2, end + 1], zone: [BACK_DOOR[1] + 1, end + 1, 3, 2], rect: [BACK_DOOR[1] + 2, end, 1, 1], label: [BACK_DOOR[1] + 2.5, end - 0.8] });
+  Object.assign(INTERACTABLES.otherworld, { spot: [19, end + 1], zone: [18, end + 1, 4, 2], rect: [19, end, 2, 1], label: [20, end - 1.1] });
   STATUES.length = 0;
   list.forEach((p, i) => {
     const x = STATUE_COLS[i % STATUE_COLS.length], y = -1 - STATUE_ROW_GAP * Math.floor(i / STATUE_COLS.length);
@@ -650,13 +704,51 @@ function drawGarden(g) {
     tile(g, 'floor', 0, 8, BACK_DOOR[0], y);
     tile(g, 'floor', 2, 8, BACK_DOOR[1], y);
   }
+  const end = -GY + 2;
   for (let y = -GY + 2; y < 0; y++) for (let x = 1; x < COLS - 1; x++) {
     if (x >= BACK_DOOR[0] - 1 && x <= BACK_DOOR[1] + 1) continue;
     if (x === INTERACTABLES.records.rect[0] && y === INTERACTABLES.records.rect[1]) continue;
+    if (x >= 19 && x <= 20 && y === end) continue;
     if (STATUES.some((st) => st.x === x && (st.y === y || st.y - 1 === y))) continue;
     const h = hashStr(`gf${x},${y}`) % 100;
     if (h < 7) region(g, 'nature', [1, 3, 6][h % 3], 11, 1, 1, x, y); // 小花
   }
+}
+
+// 異世界傳送門（S192）：與同事地下城樓梯平行於同一列，兩格寬獨立式 8-bit 符文拱門＋門前微光魔法陣（旋轉漩渦由 drawDynamic 繪製）
+function drawOtherworldGate(g) {
+  if (!INTERACTABLES.otherworld.rect) return;
+  const [ox, oy] = INTERACTABLES.otherworld.rect;
+  const x = ox * T, y = oy * T;
+  const px = (col, a, b, ww, hh) => { g.fillStyle = col; g.fillRect(x + a, y + b, ww, hh); };
+
+  // 門前草地微光魔法陣
+  px('rgba(110, 70, 220, 0.25)', 6, 13, 20, 6);
+  px('rgba(120, 235, 255, 0.45)', 9, 15, 14, 1);
+  px('rgba(224, 176, 80, 0.65)', 14, 16, 4, 2);
+
+  // 門柱底部陰影
+  px('rgba(30, 15, 10, 0.35)', 0, 13, 8, 4);
+  px('rgba(30, 15, 10, 0.35)', 24, 13, 8, 4);
+
+  // 左右纖細符文石柱（往上延伸出拱門高度，與石碑視覺齊高）
+  for (const colX of [1, 25]) {
+    px('#2a1914', colX - 1, 11, 8, 5);
+    px('#6f687a', colX, 12, 6, 3);
+    px('#2a1914', colX, -7, 6, 19);
+    px('#595266', colX + 1, -6, 4, 17);
+    px('#8d84a0', colX + 1, -6, 1, 17);
+    px('#e0b050', colX, -7, 6, 2);
+  }
+
+  // 上方弧形拱門橫樑與頂端懸浮魔晶石
+  px('#2a1914', 3, -10, 26, 5);
+  px('#595266', 5, -9, 22, 3);
+  px('#8d84a0', 7, -9, 18, 1);
+  px('#e0b050', 8, -6, 16, 1);
+  px('#2a1914', 13, -14, 6, 6);
+  px('#e0b050', 14, -13, 4, 4);
+  px('#5ef2ff', 15, -12, 2, 2);
 }
 
 // 石碑（站點 fame）：刻著「勇者雕像園」的灰石板，E 打開完整名冊

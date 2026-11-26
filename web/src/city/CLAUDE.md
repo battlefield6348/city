@@ -652,3 +652,7 @@
 - Messages、Match、Moment 的資料與狀態在 `peach/`；格式、遊戲排程、虛構改編與發布限制見 `peach/CLAUDE.md`。聊天日期依遊戲日差顯示今天／昨天，不能把世界時鐘的 epoch 日數顯示給玩家。
 - 這輪原始素材與對話補寫正在使用者檢視，未標為完成驗收。家人朋友語錄、來源授權、Trends 25～30／32 修圖、31 文案衝突仍待處理，完整清單在主設計文件 S183。
 - 指南影響：無需更新；只修改城市內手機，核對 articles、tours、operationDemos、practiceSession、GuideView，沒有三款 App 教學、共用入口或權限變更。
+
+## S192 住家客廳電視旁高級劇院音響組
+
+- `costcoModel.ts`：`makeHomeView` 在 160 吋客廳電視兩側（`tvX ± 0.59`）擺放鋼琴黑＋胡桃木飾板＋香檳金三單體落地塔型喇叭與頂部藍光狀態燈條，電視正下方加全景聲 Soundbar，右側地板（`tvX + 0.76`）擺放重低音 Subwoofer（純外觀，不影響既有碰撞與電視互動）。

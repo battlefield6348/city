@@ -13,6 +13,7 @@ import { W, H, top } from './world';
 import { initPresence, startPresence, stopPresence, notify, myConnection } from './presence';
 import { initChat, startChat, stopChat, openInput, chatOpen } from './chat';
 import * as brawl from './brawl/main';
+import { openDungeon, closeDungeon, isDungeonOpen, getDungeonRecord } from './dungeon';
 
 const $ = (s) => root.querySelector(s);
 let active = false;
@@ -76,8 +77,49 @@ function go(id) {
   game.touch(id, () => station(id));
 }
 
-// 站點：地下城樓梯（S190）開另一個畫面，其他開公會的視窗
+// 異世界傳送門（S192）：雕像園北端東側的漩渦門，進入第一人稱奇幻 DOOM 迷宮
+function enterOtherworldPrompt() {
+  sfx.play('select');
+  const rec = getDungeonRecord();
+  const formerCount = [...state.peopleById.values()].filter((p) => p.removed || !p.active).length;
+  const lore = formerCount > 0
+    ? `旋轉的奇幻漩渦通往公會背後的異世界迷宮……據說有 ${formerCount} 位離去勇者的殘影仍徘徊其中。`
+    : '旋轉的奇幻漩渦通往公會背後的異世界迷宮……準備好展開第一人稱冒險了嗎？';
+  ui.showDialog(
+    '🌀 異世界傳送門',
+    `${lore}\n本機最高紀錄：B${rec.bestFloor}F · 擊殺 ${rec.bestKills} 隻魔物（已挑戰 ${rec.totalRuns ?? 0} 次）。`,
+    [
+      { label: '🌀 踏入異世界', fn: () => launchOtherworld() },
+      { label: '🏆 異世界闖關紀錄', fn: () => ui.openPanel('otherworldRecords') },
+      { label: '👋 先等等', fn: () => {} },
+    ],
+    game.player.sprite,
+  );
+}
+
+function launchOtherworld() {
+  if (!active || !state.me) return;
+  const formerHeroes = [...state.peopleById.values()]
+    .filter((p) => p.removed || !p.active)
+    .map((p) => ({ id: p.id, name: p.display_name, sprite: game.spriteOf(p) }));
+  game.pause();
+  sfx.silence();
+  openDungeon({
+    container: root,
+    playerName: state.me.display_name || '冒險者',
+    playerSprite: game.spriteOf(state.me),
+    formerHeroes,
+    onExit: () => {
+      if (!active) return;
+      game.resume();
+      sfx.unlock();
+    },
+  });
+}
+
+// 站點：地下城樓梯（S190）開橫向闖關、異世界傳送門（S192）開第一人稱奇幻迷宮，其他開公會視窗
 function station(id) {
+  if (id === 'otherworld') return enterOtherworldPrompt();
   if (id !== 'dungeon') return ui.openPanel(id);
   game.setPaused(true);
   brawl.open({ exit: () => game.setPaused(false) });
@@ -113,7 +155,7 @@ async function summonAll() {
 
 // 公會開著時才收按鍵（掛在 window 的 capture，城市自己的按鍵處理在城市暫停時本來就不動）
 function onKey(e) {
-  if (!active) return;
+  if (!active || isDungeonOpen()) return;
   if (ui.dialogKey(e)) { e.preventDefault(); return; }
   if (e.key === 'Escape') {
     e.preventDefault();
@@ -243,6 +285,7 @@ export function close() {
   ui.closePanel();
   ui.closeDialog(true);
   if (brawl.isOpen()) brawl.close();
+  closeDungeon();
   game.pause();
   if (booted) stopPresence();
   stopChat();
