@@ -32,6 +32,7 @@ var all = []*gormigrate.Migration{
 	allowReviewItemAttachments,
 	createCityNotebook,
 	createCityRebuilds,
+	createBrawlRecords,
 }
 
 // Run 套用尚未執行的 migration。
