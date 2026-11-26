@@ -3,6 +3,9 @@
 // 版面參考 byte-sized-algorithms；網站的 /lab（LabView 同步網址）與城市實驗室的疊層共用這一個。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import IsoScene from './IsoScene.vue';
+import TableScene from './TableScene.vue';
+import UrlScene from './UrlScene.vue';
+import { isIso } from './iso';
 import { COURSE, LESSONS, STEP_KIND_LABEL, chapterOf, isReady, lessonById, nextReady } from './lessons';
 import { readStore, writeStore } from '@/issues/safeStorage';
 
@@ -97,7 +100,12 @@ const hl = computed(() => new Set(step.value?.hl ?? []));
         </div>
       </div>
       <template v-else>
-      <div class="stage"><IsoScene :scene="step.scene" /></div>
+      <div class="stage">
+        <!-- 每一步照內容換呈現方式（斜角方塊、網址列、資料表），風格與動畫節奏一樣 -->
+        <IsoScene v-if="isIso(step.scene)" :scene="step.scene" />
+        <UrlScene v-else-if="step.scene.kind === 'url'" :scene="step.scene" />
+        <TableScene v-else :scene="step.scene" />
+      </div>
       <nav class="dots" aria-label="這一課的步驟">
         <span class="dots-head"><b>這一課</b><span class="muted">第 {{ index + 1 }} 步，共 {{ lesson.steps.length }} 步</span></span>
         <div class="dots-row">

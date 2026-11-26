@@ -1,6 +1,6 @@
 // 實驗室課程內容（S193）：團隊工作技能，一課一個主題、一步只講一件事。
 // 每一步一個完整場景（IsoScene 照 id 對應做過場），說明用短句，**粗體** 標重點；code 是這課右邊那段程式碼，hl 是這一步要反白的行（從 1 算）。
-import type { Block, Link, Scene, Tag, Zone } from './iso';
+import type { AnyScene, Block, Link, TableRow, TableScene, Tag, UrlScene, Zone } from './iso';
 
 export type StepKind = 'concept' | 'step' | 'tip';
 export const STEP_KIND_LABEL: Record<StepKind, string> = { concept: '觀念', step: '步驟', tip: '注意' };
@@ -9,7 +9,7 @@ export interface Step {
   title: string;
   kind: StepKind;
   text: string[];
-  scene: Scene;
+  scene: AnyScene;
   hl?: number[];
   stats?: [string, string | number][];
 }
@@ -130,6 +130,8 @@ const proxy = (more: Partial<Block> = {}) => blk('proxy', 4, 0, { label: 'RP', t
 const vm = (more: Partial<Block> = {}) => blk('vm', 8, 0, { label: 'VM', tone: 'plain', name: '智管家 VM :80', ...more });
 const path4 = () => [pc(), dns(), proxy(), vm()];
 const pkt = (x: number, y: number, label: string, more: Partial<Block> = {}) => blk('pkt', x, y, { small: true, tone: 'accent', z: 1.2, label, from: 'pc', ...more }); // 第一次出現從你的電腦飛出去
+/** 網址列場景。 */
+const url = (parts: UrlScene['parts'], mode: UrlScene['mode'], caption?: string): UrlScene => ({ kind: 'url', parts, mode, caption });
 const code = (id: string, x: number, y: number, label: string, name: string, tone: Block['tone'] = 'plain') => blk(id, x, y, { small: true, label, name, tone });
 
 const http: Lesson = {
@@ -177,7 +179,7 @@ const http: Lesson = {
       title: '網址拆開來看',
       kind: 'concept',
       text: ['一個網址由幾塊組成：**協定** `https`、**網域** `htsprout-ehsm.efaipd-test.com`、**埠號**（https 沒寫就是 443、http 是 80）、**路徑** `/` 後面那段。', '網域是寫給人看的名字，電腦真正要連的是 IP，所以第一步要把名字換成 IP。'],
-      scene: { blocks: [blk('u1', 0, 0, { label: 'https', name: '協定', tone: 'plain' }), blk('u2', 1.6, 0, { label: '網域', name: 'htsprout-ehsm.efaipd-test.com' }), blk('u3', 3.2, 0, { label: '443', name: '埠號（沒寫＝預設）', tone: 'plain' }), blk('u4', 4.8, 0, { label: '/…', name: '路徑', tone: 'plain' })], links: chain(['u1', 'u2', 'u3', 'u4']) },
+      scene: url([{ text: 'https', label: '協定', note: '加密連線（http 是明文）' }, { text: '://' }, { text: 'htsprout-ehsm.efaipd-test.com', label: '網域', note: 'DNS 會把它換成 IP', focus: true }, { text: ':443', label: '埠號', note: 'https 沒寫就是 443', ghost: true }, { text: '/', label: '路徑', note: '伺服器上的哪一頁' }], 'split', '網址列上看不到 :443，但連線時一定有'),
       hl: [5, 17],
       stats: [['https 預設埠', 443], ['http 預設埠', 80]],
     },
@@ -249,7 +251,7 @@ const http: Lesson = {
       title: '前端怎麼組出 API 網址',
       kind: 'concept',
       text: ['web-admin 呼叫 API 時，網址的前半段（**origin**＝協定＋網域＋埠）來自 `VITE_API_BASE_URL`，前端會自動接上 `/api-admin`，後面才是各支 API 的路徑。', '實際值看 web-admin 的 `.env`，或在 DevTools 裡直接看請求打到哪。`VITE_` 開頭的設定在 **build 時** 就寫死進前端，改了要重新 build、重新部署才會生效。'],
-      scene: { blocks: [blk('o1', 0, 0, { label: 'origin', name: 'VITE_API_BASE_URL' }), blk('o2', 1.8, 0, { label: '前綴', name: '/api-admin', tone: 'plain' }), blk('o3', 3.6, 0, { label: '/…', name: '各支 API 的路徑', tone: 'plain' })], links: chain(['o1', 'o2', 'o3']), tags: [tag('o1', 'build 時決定')] },
+      scene: url([{ text: '<API 的網址>', label: 'origin', note: 'VITE_API_BASE_URL（build 時決定）', focus: true }, { text: '/api-admin', label: '前綴', note: '前端自動加上' }, { text: '/<路徑>', label: '路徑', note: '各支 API 自己的' }], 'join', '三塊接起來，就是 DevTools 裡看到的 Request URL'),
       hl: [20, 21, 22, 23],
       stats: [['origin', '協定＋網域＋埠'], ['改了要', '重新 build']],
     },
@@ -266,21 +268,24 @@ const http: Lesson = {
 
 // ---------------------------------------------------------------- SQL 查詢
 
-interface Row { id: string; key: string; pts: number; done: boolean }
+interface Row { id: string; key: string; title: string; pts: number; done: boolean }
 const ROWS: Row[] = [
-  { id: 'r1', key: 'IINI-11', pts: 3, done: false },
-  { id: 'r2', key: 'IINI-12', pts: 8, done: true },
-  { id: 'r3', key: 'IINI-13', pts: 5, done: false },
-  { id: 'r4', key: 'IINI-14', pts: 1, done: false },
-  { id: 'r5', key: 'IINI-15', pts: 2, done: true },
-  { id: 'r6', key: 'IINI-16', pts: 8, done: false },
+  { id: 'r1', key: 'IINI-11', title: '登入頁', pts: 3, done: false },
+  { id: 'r2', key: 'IINI-12', title: '匯出報表', pts: 8, done: true },
+  { id: 'r3', key: 'IINI-13', title: '權限設定', pts: 5, done: false },
+  { id: 'r4', key: 'IINI-14', title: '修正錯字', pts: 1, done: false },
+  { id: 'r5', key: 'IINI-15', title: '首頁改版', pts: 2, done: true },
+  { id: 'r6', key: 'IINI-16', title: '串接金流', pts: 8, done: false },
 ];
-const TABLE: Zone = { id: 'z-table', x: -0.7, y: -0.7, w: 6.4, d: 1.4, label: 'issues 資料表' };
-const OUT: Zone = { id: 'z-out', x: -0.7, y: 2.3, w: 6.4, d: 1.4, label: '查詢結果' };
-/** 每一列一顆方塊，左側面寫點數；open 的是 In Progress。 */
-const rowBlock = (r: Row, x: number, y: number, tone: Block['tone'], name = r.key) => blk(r.id, x, y, { label: String(r.pts), tone, name });
 const open = ROWS.filter((r) => !r.done);
 const sorted = [...open].sort((a, b) => b.pts - a.pts);
+const COLS = [{ key: 'key', label: 'key' }, { key: 'title', label: 'title' }, { key: 'points', label: 'points' }, { key: 'status', label: 'status' }];
+/** 資料表場景（SQL 一步一步篩資料：使用者 2026-11-26 要照情境換呈現方式，表格比方塊直覺）。 */
+const table = (rows: Row[], more: Partial<TableScene> = {}, state: (r: Row, i: number) => TableRow['state'] = () => undefined): TableScene => ({
+  kind: 'table', name: 'issues', columns: COLS,
+  rows: rows.map((r, i) => ({ id: r.id, cells: { key: r.key, title: r.title, points: r.pts, status: r.done ? 'Done' : 'In Progress' }, state: state(r, i) })),
+  ...more,
+});
 
 const sql: Lesson = {
   id: 'sql',
@@ -301,15 +306,15 @@ const sql: Lesson = {
     {
       title: '資料表就是一張大表格',
       kind: 'concept',
-      text: ['資料庫把資料存成一張張**表**。`issues` 表裡，每一**列**是一張工單，每一**欄**是一種資料：單號、標題、點數、狀態……', '這裡每顆方塊是一列，上面的數字是點數；有斜線的是 In Progress，白的是 Done。'],
-      scene: { zones: [TABLE], blocks: ROWS.map((r, i) => rowBlock(r, i, 0, r.done ? 'plain' : 'hatch')) },
+      text: ['資料庫把資料存成一張張**表**。`issues` 表裡，每一**列**是一張工單，每一**欄**是一種資料：單號、標題、點數、狀態……', '下面就是這張表的樣子：六張工單、四個欄位。'],
+      scene: table(ROWS),
       stats: [['列數', 6], ['欄位', 'key, title, points, status…']],
     },
     {
       title: 'FROM：先決定查哪張表',
       kind: 'step',
       text: ['雖然 `SELECT` 寫在最前面，資料庫其實**先看 FROM**：要從哪張表拿。', '這一句是 `FROM issues`，所以整張工單表都先拿進來。'],
-      scene: { zones: [TABLE], blocks: ROWS.map((r, i) => rowBlock(r, i, 0, r.done ? 'plain' : 'hatch')), tags: [tag('r3', 'FROM issues', { tone: 'plain' })] },
+      scene: table(ROWS, { badge: 'FROM issues' }),
       hl: [2],
       stats: [['列數', 6]],
     },
@@ -317,7 +322,7 @@ const sql: Lesson = {
       title: 'WHERE：只留符合條件的',
       kind: 'step',
       text: ["`WHERE status = 'In Progress'` 一列一列檢查，**不符合的直接丟掉**。", 'Done 的兩張被濾掉了，剩四列繼續往下走。'],
-      scene: { zones: [TABLE, OUT], blocks: ROWS.map((r, i) => (r.done ? rowBlock(r, i, 0, 'ghost') : rowBlock(r, open.indexOf(r) + 1, 3, 'hatch'))) },
+      scene: table(ROWS, { badge: "WHERE status = 'In Progress'", hlCol: 'status' }, (r) => (r.done ? 'out' : undefined)),
       hl: [3],
       stats: [['列數', 4], ['濾掉', 2]],
     },
@@ -325,7 +330,7 @@ const sql: Lesson = {
       title: 'SELECT：只要這幾欄',
       kind: 'step',
       text: ['接著才輪到 `SELECT`：每一列只留 `key`、`title`、`points` 三欄，其他欄位不帶出來。', '要的欄位寫清楚，比 `SELECT *` 全部拿回來快，也不會把不該給的欄位送出去。'],
-      scene: { zones: [OUT], blocks: open.map((r) => rowBlock(r, open.indexOf(r) + 1, 3, 'hatch', `${r.key}・${r.pts} 點`)), tags: [tag(open[1]!.id, '只留 key、title、points')] },
+      scene: table(open, { badge: 'SELECT key, title, points', hideCols: ['status'] }),
       hl: [1],
       stats: [['列數', 4], ['欄位', 3]],
     },
@@ -333,7 +338,7 @@ const sql: Lesson = {
       title: 'ORDER BY：排順序',
       kind: 'step',
       text: ['`ORDER BY points DESC`：照點數**由大到小**排（`DESC` 是大到小，`ASC` 或不寫是小到大）。', '同樣的四列，換了位置。'],
-      scene: { zones: [OUT], blocks: sorted.map((r, i) => rowBlock(r, i + 1, 3, 'hatch', `${r.key}・${r.pts} 點`)), tags: [tag(sorted[0]!.id, '最大的在最前面', { tone: 'plain' })] },
+      scene: table(sorted, { badge: 'ORDER BY points DESC', hideCols: ['status'], hlCol: 'points' }),
       hl: [4],
       stats: [['列數', 4], ['排序', '點數大到小']],
     },
@@ -341,7 +346,7 @@ const sql: Lesson = {
       title: 'LIMIT：只拿前幾筆',
       kind: 'step',
       text: ['`LIMIT 3` 只留排好之後的**前三列**，第四列不要了。', '「點數最大的三張進行中工單」就這樣查出來了。'],
-      scene: { zones: [OUT], blocks: sorted.map((r, i) => rowBlock(r, i + 1, 3, i < 3 ? 'accent' : 'ghost', `${r.key}・${r.pts} 點`)), tags: [tag(sorted[1]!.id, '結果：3 列')] },
+      scene: table(sorted, { badge: 'LIMIT 3', hideCols: ['status'] }, (_, i) => (i < 3 ? 'focus' : 'cut')),
       hl: [5],
       stats: [['列數', 3]],
     },

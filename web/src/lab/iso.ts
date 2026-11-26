@@ -63,3 +63,16 @@ export function brokenRefs(sc: Scene): string[] {
   for (const id of all) if (all.indexOf(id) !== all.lastIndexOf(id)) bad.push(`重複 ${id}`);
   return [...new Set(bad)];
 }
+
+// ---------------------------------------------------------------- 其他呈現方式（S193，使用者 2026-11-26：照情境換，風格與動畫節奏一致）
+
+/** 網址列：一條網址拆成幾塊、底下用括號標名字。split 先完整再拆開；join 先分開再合成一條。 */
+export interface UrlPart { text: string; label?: string; note?: string; focus?: boolean; ghost?: boolean } // ghost：網址上看不到但存在（例如 https 預設的 :443）
+export interface UrlScene { kind: 'url'; parts: UrlPart[]; mode?: 'split' | 'join'; caption?: string }
+
+/** 資料表：列照 rows 的順序排（換順序會滑過去）；state out＝被濾掉（劃掉）、cut＝被截掉、focus＝結果；hideCols 收起來的欄位、hlCol 標出來的欄位。 */
+export interface TableRow { id: string; cells: Record<string, string | number>; state?: 'out' | 'cut' | 'focus' }
+export interface TableScene { kind: 'table'; name: string; columns: { key: string; label: string }[]; rows: TableRow[]; hideCols?: string[]; hlCol?: string; badge?: string }
+
+export type AnyScene = Scene | UrlScene | TableScene;
+export const isIso = (s: AnyScene): s is Scene => !('kind' in s);

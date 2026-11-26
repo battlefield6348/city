@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { brokenRefs, project, sceneBounds } from './iso';
+import { brokenRefs, isIso, project, sceneBounds } from './iso';
 import { COURSE, LESSONS, isReady, lessonById, nextReady } from './lessons';
 
 describe('實驗室課程資料', () => {
   it('每一步的場景引用都存在、id 不重複', () => {
-    for (const l of LESSONS) l.steps.forEach((s, i) => expect(brokenRefs(s.scene), `${l.id} 第 ${i + 1} 步`).toEqual([]));
+    for (const l of LESSONS) l.steps.forEach((s, i) => { if (isIso(s.scene)) expect(brokenRefs(s.scene), `${l.id} 第 ${i + 1} 步`).toEqual([]); });
   });
   it('反白的行在程式碼範圍內、每課至少 3 步、課程 id 不重複', () => {
     for (const l of LESSONS.filter(isReady)) {
