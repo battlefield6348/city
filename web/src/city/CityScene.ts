@@ -179,7 +179,7 @@ import { cumulative, isGrand, MIN_FLOORS, relative, type Offset, type Rebuild } 
 import { HANG, release, startGame, stepGame, type RebuildGame } from './rebuildGame';
 import { makeCarpet, makeHook, makePlaque, makeSearchlights, makeSpire } from './rebuildModel';
 import { lampPosts, LOT_PAD, ROAD, ROADSIDE, type Building, type CityLayout, type District, type SignalPost } from './layout';
-import { AVATARS, avatarModelUrl, type Avatar } from './avatars';
+import { AVATARS, SCOUT_BASE, avatarModelUrl, type Avatar } from './avatars';
 import { addCar, carPose, carUnder, createTraffic, LANE_OFFSET, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
 import { CAR_HALF_LEN, CAR_HALF_W, CAR_MODELS, CAR_RADIUS, carBox, carExtent, carsOverlap, drive, handlingOf, KILL_SPEED, knock, lean, MOTO, rammed, MOTO_VARIANT, AE86_VARIANT, NSR_VARIANT, BICYCLE, BICYCLE_VARIANT, SCOOTER, SCOOTER_VARIANT, CHAIR, CHAIR_VARIANT, isChair, isBicycle, isPedaled, isScooter, isMotorcycle, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, touchesCar, type DriveInput, type DriveState, type Handling, type Pose, type Slide } from './drive';
 import { BIKE_RESPAWN, bikeSpots } from './bikes';
@@ -13047,9 +13047,9 @@ export class CityScene {
     return out;
   }
 
-  // 居民同一套 Kenney 角色換成鉤索兵的衣服（dressNpc 'scout'）；飛的時候播 fall、死了播 die 一次
+  // 調查兵團角色同一個 Kenney 模型（SCOUT_BASE）換成鉤索兵的衣服（dressNpc 'scout'）；飛的時候播 fall、死了播 die 一次
   private makeScoutView(id: number): ScoutView | null {
-    const kit = this.resKit?.[id % this.resKit.length];
+    const kit = this.resKit?.[AVATARS.indexOf(SCOUT_BASE)]; // 全部用調查兵團角色那個（2026-11-26 使用者挑 female-e）
     if (!kit) return null;
     const root = cloneSkinned(kit.scene);
     root.scale.setScalar(kit.scale);
