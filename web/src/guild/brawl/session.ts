@@ -253,13 +253,26 @@ function warmup() {
   if (!isHost()) return;
   s.hostState = { enemies: [], shots: [], props: [], drops: [], nextId: 1, rand: rng(Date.now() & 0xffffff), kills: new Map(), lastHitter: new Map(), picked: new Set(), hits: [] };
   s.world = { s: 0, ph: 'wait', cam: 0, seed: 0, t: 0, e: [], sh: [], pr: [], d: [], hit: [], kc: [] };
+  const h = s.hostState; // 一開房就擺好，之後被拿走才等 REFILL_SECONDS
+  for (const [k, x, y] of WARMUP_PROPS) h.props.push([h.nextId++, k, x, y]);
+  for (const [k, x, y] of WARMUP_DROPS) h.drops.push([h.nextId++, k, x, y, -1]);
 }
 
-/** 暖身區的道具：該在的位置上沒有同種類的就補一個（照位置比對，換主機也不會重複補）。 */
+const REFILL_SECONDS = 1; // 被拿走、打破後隔多久補（使用者要求）
+const emptySince = new Map<string, number>(); // 哪個位置從什麼時候開始空著
+/** 暖身區的道具：該在的位置上沒有同種類的，空了 REFILL_SECONDS 秒就補一個（照位置比對，換主機也不會重複補）。 */
 function refill(h: HostState) {
   const at = (x: number, y: number, px: number, py: number) => Math.abs(x - px) < 1 && Math.abs(y - py) < 1;
-  for (const [k, x, y] of WARMUP_PROPS) if (!h.props.some((p) => p[1] === k && at(p[2], p[3], x, y))) h.props.push([h.nextId++, k, x, y]);
-  for (const [k, x, y] of WARMUP_DROPS) if (!h.drops.some((d) => d[1] === k && at(d[2], d[3], x, y))) h.drops.push([h.nextId++, k, x, y, -1]);
+  const due = (key: string, there: boolean) => {
+    if (there) { emptySince.delete(key); return false; }
+    const since = emptySince.get(key);
+    if (since === undefined) { emptySince.set(key, s.time); return false; }
+    if (s.time - since < REFILL_SECONDS) return false;
+    emptySince.delete(key);
+    return true;
+  };
+  WARMUP_PROPS.forEach(([k, x, y], i) => { if (due(`p${i}`, h.props.some((p) => p[1] === k && at(p[2], p[3], x, y)))) h.props.push([h.nextId++, k, x, y]); });
+  WARMUP_DROPS.forEach(([k, x, y], i) => { if (due(`d${i}`, h.drops.some((d) => d[1] === k && at(d[2], d[3], x, y)))) h.drops.push([h.nextId++, k, x, y, -1]); });
 }
 
 function startPlay() {
@@ -291,6 +304,7 @@ function reset(me: number) {
   s.peers.clear();
   gone.clear();
   enemyHp.clear();
+  emptySince.clear();
   out = {};
 }
 
