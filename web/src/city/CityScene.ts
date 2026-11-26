@@ -8276,8 +8276,10 @@ export class CityScene {
     this.weatherPatchAt -= dt;
     if (this.weatherPatchAt <= 0) {
       this.weatherPatchAt = 1;
-      patchWeatherTree(this.city);
-      if (this.suburbGroup) patchWeatherTree(this.suburbGroup);
+      const fresh = patchWeatherTree(this.city) + (this.suburbGroup ? patchWeatherTree(this.suburbGroup) : 0);
+      // 改了材質要重編著色器：three 照「第一次出現在畫面上」才編，轉頭看到新東西時一格卡幾百毫秒、畫面跳一段（2026-11-26 使用者錄影，
+      // Windows 編得特別慢）。改完就把整個場景先在背景編好（compileAsync 有平行編譯時不擋畫面），之後轉頭不再現編
+      if (fresh) this.renderer.compileAsync(this.scene, this.camera).catch(() => {});
     }
     const g = this.weatherFx.ground();
     const k = this.pixelOn ? 0 : this.timeMix;
