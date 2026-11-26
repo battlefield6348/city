@@ -22,7 +22,8 @@ export class DungeonRaycaster {
     this.zBuffer = new Float32Array(viewW);
   }
 
-  render(ctx: CanvasRenderingContext2D, run: DungeonRun, tex: DungeonTextures): void {
+  /** headers：有給就只把怪物名牌的位置收進來（呼叫端在高解析度畫布上另外畫，字才清楚），不給照舊直接畫。 */
+  render(ctx: CanvasRenderingContext2D, run: DungeonRun, tex: DungeonTextures, headers?: EnemyHeader[]): void {
     const w = this.viewW;
     const h = this.viewH;
     const halfH = h / 2;
@@ -233,7 +234,8 @@ export class DungeonRaycaster {
 
           // 已逝勇者菁英怪或準心瞄準中的怪物顯示頭頂名牌與血條
           if (!e.dead && (e.elite || e === aimedEnemy) && dist < 8.5) {
-            drawEnemyHeader(ctx, e, sx + sw / 2, sy - 3);
+            if (headers) headers.push([e, sx + sw / 2, sy - 3]);
+            else drawEnemyHeader(ctx, e, sx + sw / 2, sy - 3);
           }
         },
       });
@@ -368,7 +370,9 @@ function findAimedEnemy(run: DungeonRun): EnemyState | null {
   return best;
 }
 
-function drawEnemyHeader(ctx: CanvasRenderingContext2D, e: EnemyState, cx: number, bottomY: number): void {
+export type EnemyHeader = [e: EnemyState, cx: number, bottomY: number];
+
+export function drawEnemyHeader(ctx: CanvasRenderingContext2D, e: EnemyState, cx: number, bottomY: number): void {
   const barW = 34;
   const bx = Math.round(cx - barW / 2);
   const by = Math.round(bottomY - 5);

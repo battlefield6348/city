@@ -12,3 +12,4 @@
 - `hud.ts`：DOOM 經典排版 × 公會木框金邊底部 HUD（`MP`、`HP%`、武器 1–4、玩家自己的公會像素大頭貼、`ARMOR%`、三色符文鑰匙、`B?F / KILLS / BEST`）、Automap 探索圖與復古像素暫停／陣亡選單
 - `audio.ts`：8-bit Web Audio 地下城音效與小調冒險 BGM（共用 `guild/sfx.ts` 的靜音開關）
 - `index.ts`：覆蓋層 Canvas 掛載、Pointer Lock（含 `←/→` 鍵盤轉向備援）、輸入攔截與生命週期管理
+  - 畫面清晰度（使用者：維持相同風格，但文字選單類要清楚）：主畫布用螢幕實際解析度（CSS 顯示大小 × `devicePixelRatio`），每格 `setTransform` 放大、關平滑。3D 畫面仍先畫在 `VIEW_W×VIEW_H` 的低解析度 `world` 畫布再整張貼上——直接在放大的畫布上畫一條條 1 像素寬的牆，倍數不是整數時會出現縫；`raycaster.render` 給 `headers` 時只收怪物名牌位置，貼完再用 `drawEnemyHeader` 在高解析度上畫。HUD、上方訊息、地圖、選單本來就直接畫在主畫布，跟著清楚

@@ -3,7 +3,7 @@
 import { playDungeonSound, startDungeonBgm, stopDungeonBgm } from './audio';
 import { createRun, cycleWeapon, loadRecord, recordRunResult, stepDungeon } from './engine';
 import { HUD_HEIGHT, drawAutomap, drawDoomHud, drawMenuOverlay, type MenuKind, drawTopMessages } from './hud';
-import { DungeonRaycaster } from './raycaster';
+import { DungeonRaycaster, drawEnemyHeader, type EnemyHeader } from './raycaster';
 import { DungeonTextures } from './textures';
 import type { DungeonRun, FormerHero, WeaponId } from './types';
 
@@ -125,6 +125,13 @@ export function openDungeon(opts: OpenDungeonOptions): void {
 
   const ctx = canvas.getContext('2d')!;
   ctx.imageSmoothingEnabled = false;
+  // 3D 畫面照原本的低解析度畫在這張，再整張放大貼上（直接放大畫一條條 1 像素寬的牆會出現縫）
+  const world = document.createElement('canvas');
+  world.width = VIEW_W;
+  world.height = VIEW_H;
+  const wctx = world.getContext('2d')!;
+  wctx.imageSmoothingEnabled = false;
+  const headers: EnemyHeader[] = [];
 
   const keys = new Set<string>();
   let mouseDown = false;
@@ -357,8 +364,18 @@ export function openDungeon(opts: OpenDungeonOptions): void {
         }
       }
 
-      // 繪製 2.5D 第一人稱視角 + 底部 DOOM 公會風 HUD
-      raycaster.render(ctx, currentRun, tex);
+      // 畫布用螢幕實際解析度、整個放大畫（關平滑，像素照樣方正），文字、選單才清楚（使用者回報）
+      const box = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+      const bw = Math.max(VIEW_W, Math.round(box.width * dpr)), bh = Math.max(TOTAL_H, Math.round(box.height * dpr));
+      if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; }
+      ctx.setTransform(bw / VIEW_W, 0, 0, bh / TOTAL_H, 0, 0);
+      ctx.imageSmoothingEnabled = false;
+
+      // 繪製 2.5D 第一人稱視角 + 底部 DOOM 公會風 HUD；怪物名牌、文字、選單在高解析度上畫
+      headers.length = 0;
+      raycaster.render(wctx, currentRun, tex, headers);
+      ctx.drawImage(world, 0, 0);
+      for (const [e, cx, by] of headers) drawEnemyHeader(ctx, e, cx, by);
       drawTopMessages(ctx, VIEW_W, VIEW_H, currentRun);
       if (showMap && menu === 'none') drawAutomap(ctx, VIEW_W, VIEW_H, currentRun);
       drawDoomHud(ctx, VIEW_W, VIEW_H, HUD_HEIGHT, currentRun, opts.playerSprite);
