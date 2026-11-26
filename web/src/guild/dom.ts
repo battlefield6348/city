@@ -35,6 +35,7 @@ root.innerHTML = `
     <button class="px-btn action" data-go="sprint"><span class="key">3</span>🗺 會議桌</button>
     <button class="px-btn action" data-go="pantry"><span class="key">4</span>🍺 酒館</button>
     <button class="px-btn action" data-go="fame" data-testid="guild-go-fame"><span class="key">8</span>🗿 雕像園</button>
+    <button class="px-btn action" data-go="dungeon" data-testid="guild-go-dungeon"><span class="key">9</span>⚔️ 地下城</button>
   </div>
   <canvas id="minimap" class="hud-box"></canvas>
   <div id="guild-chat" data-testid="guild-chat">

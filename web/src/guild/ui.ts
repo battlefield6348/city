@@ -859,6 +859,21 @@ function renderFame() {
   $$('[data-fame]', box).forEach((c) => paintFace(c, game.spriteOf(state.peopleById.get(Number(c.dataset.fame)))));
 }
 
+// 地下城紀錄碑（S190）：前 10 名與自己的最佳（GET /city/brawl/records）
+BUILDERS.records = async () => {
+  panel.innerHTML = head('🏆 地下城紀錄碑', '每人只記最佳一局：先比段數，同段比擊倒') + '<div class="fame-wall scroll" data-testid="guild-records">讀取中…</div>';
+  const box = panel.querySelector('[data-testid="guild-records"]');
+  try {
+    const { top, mine } = await api.get('/city/brawl/records');
+    const row = (r, i) => `<div class="fame-title" style="text-align:left">${i == null ? '我' : `#${i + 1}`}　${esc(r.name)}　第 ${r.stage} 段　擊倒 ${r.kills}　最高連擊 ${r.max_combo}</div>`;
+    box.innerHTML = (top.length ? top.map((r, i) => row(r, i)).join('') : '<p>還沒有人闖過地下城。樓梯就在旁邊！</p>')
+      + `<hr style="opacity:.3;margin:8px 0">${mine ? row(mine, null) : '<p>你還沒有紀錄</p>'}`;
+  } catch (e) {
+    box.textContent = `讀不到紀錄：${e.message}`;
+  }
+  sfx.play('chest');
+};
+
 // ---------------------------------------------------------------- 說明
 
 BUILDERS.help = () => {
@@ -874,6 +889,7 @@ BUILDERS.help = () => {
     <p>💬 <kbd>Enter</kbd> 聊天（跟城市聊天同一個頻道，城市裡的人也看得到），Enter 送出、Esc 取消。</p>
     <p>🚪 離開：<kbd>Esc</kbd>、右上角🚪，或從大門沿小徑一直往下走出公會。</p>
     <p>🗿 <kbd>8</kbd> 勇者雕像園（從大廳北牆的後門出去）：每個待過公會的人都有一座自己角色的石像，在職的乾乾淨淨、已經離開的爬滿藤蔓；點雕像或站在前面按 <kbd>E</kbd> 看是誰，入口的石碑是完整名冊。</p>
+    <p>⚔️ <kbd>9</kbd> 地下城（大廳裡往下的樓梯）：開房或加入別人的房（最多 4 人），往右一段一段打下去，每段過關三選一升級、撿卷軸放絕招；打到隊友會被碎嘴。旁邊的紀錄碑看排行。</p>
     <p>💬 公會裡的人都是此刻也開著公會的同事：點他可以聊聊、看他的任務、開委託給他。布告欄上的便條就是待辦委託。</p>
     <p>🪑 站在空椅子旁按 <kbd>S</kbd> 坐下，坐著再按 <kbd>S</kbd> 站起來（一張椅子只能坐一個人）。</p>
     <p>🔒 所有操作都是用你自己的帳號與權限；刪單等管理動作請到網站的工單頁操作。</p>

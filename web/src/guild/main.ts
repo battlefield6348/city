@@ -12,6 +12,7 @@ import { useAuthStore } from '@/stores/auth';
 import { W, H, top } from './world';
 import { initPresence, startPresence, stopPresence, notify, myConnection } from './presence';
 import { initChat, startChat, stopChat, openInput, chatOpen } from './chat';
+import * as brawl from './brawl/main';
 
 const $ = (s) => root.querySelector(s);
 let active = false;
@@ -72,7 +73,14 @@ function go(id) {
   if (ui.isOpen()) ui.closePanel();
   sfx.play('select');
   if (id === 'avatar') return ui.openPanel('avatar'); // 不是站點，不用走過去
-  game.touch(id, () => ui.openPanel(id));
+  game.touch(id, () => station(id));
+}
+
+// 站點：地下城樓梯（S190）開另一個畫面，其他開公會的視窗
+function station(id) {
+  if (id !== 'dungeon') return ui.openPanel(id);
+  game.setPaused(true);
+  brawl.open({ exit: () => game.setPaused(false) });
 }
 
 let hudBound = false; // 只綁一次（第一次 boot 失敗再開時 boot 會重跑）
@@ -114,7 +122,7 @@ function onKey(e) {
   }
   if (e.target.closest?.('input, textarea, select')) return;
   if (!state.me) return;
-  const map = { 1: 'board', 2: 'manage', 3: 'sprint', 4: 'pantry', 5: 'desk', 6: 'review', 7: 'vault', 8: 'fame' };
+  const map = { 1: 'board', 2: 'manage', 3: 'sprint', 4: 'pantry', 5: 'desk', 6: 'review', 7: 'vault', 8: 'fame', 9: 'dungeon' };
   if (map[e.key]) { go(map[e.key]); return; }
   if (ui.isOpen()) return;
   // Enter 是聊天（同城市）；調查用 E 或空白鍵
@@ -156,7 +164,7 @@ async function boot() {
   bindHud();
   await document.fonts.load('16px Cubic11').catch(() => {});
   await Promise.all([loadAll(), preload(CHARACTERS)]);
-  game.setHooks({ interact: (id) => game.touch(id, () => ui.openPanel(id)), talk: talkTo, notify, myConnection, leave: () => exitHook(), statue: lookStatue });
+  game.setHooks({ interact: (id) => game.touch(id, () => station(id)), talk: talkTo, notify, myConnection, leave: () => exitHook(), statue: lookStatue });
   // 在線的人（S130-4）：名字照伺服器補的帳號 id 查成員名單（不信對方送的），角色照他送的城市角色
   initPresence({
     mine: () => (state.me ? { ...game.myWire(), a: state.me.avatar ?? null } : null),
@@ -234,6 +242,7 @@ export function close() {
   root.style.display = 'none';
   ui.closePanel();
   ui.closeDialog(true);
+  if (brawl.isOpen()) brawl.close();
   game.pause();
   if (booted) stopPresence();
   stopChat();

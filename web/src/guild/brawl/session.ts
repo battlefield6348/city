@@ -1,0 +1,538 @@
+// 公會地下城（S190）的一局：房間、主機（開房的人；離開時連線編號最小的接手）、自己的角色、同步。
+// 主機算敵人、投射物、掉落與段數流程，每 100 毫秒廣播 WorldWire；每個人算自己的角色，打中敵人送 hits 給主機、
+// 打到隊友送 ff 給對方自己扣（友軍 30%、冒碎嘴）；被敵人打到由主機判定、放在 WorldWire.hit 通知那個人。
+import { connectionId, onBrawl, onCity, sendBrawl, sendCity, setBrawlRoom } from '@/realtime';
+import {
+  BASE, CHATTER, CHATTER_GAP, DOWN_SECONDS, MAX_PLAYERS, PICK_SECONDS, RESPAWN_HP, REVIVE_HP, REVIVE_SECONDS, SPECIALS,
+  applyUpgrade, hit, isBoss, pickChatter, rng, rollDrop, rollUpgrades, specialPower, stageSpawns, wiped, zeroHp,
+  type Life, type Special, type Stats, type Upgrade,
+} from './rules';
+import {
+  DAMAGE, DEPTH, KNOCK, SEG, THROW_DAMAGE, VIEW_W, GRAB_REACH, aroundBox, cameraX, frontBox, inBox, knock, makeFighter,
+  spawnEnemies, stepEnemies, stepFighter, stepShots, type Enemy, type Fighter, type Input, type Shot,
+} from './sim';
+import { ENEMY_KINDS, FOOD, PROP_KINDS, packWorld, parseLobby, parseMsg, type Lobby, type Msg, type PlayerWire, type WorldWire } from './wire';
+
+const SEND_EVERY = 0.1;
+const LOBBY_EVERY = 1;
+const STALE = 5; // 秒：房間清單、主機多久沒消息算不在
+const REVIVE_REACH = 22;
+const FOOD_HEAL = 0.25;
+const FOOD_CHANCE = 0.3;
+const BUBBLE_SECONDS = 2.2;
+
+export interface Peer { conn: number; user: number; p: PlayerWire | null; at: number; bubble: { text: string; until: number } | null }
+export interface Fx { kind: Special | 'hit' | 'smoke'; x: number; y: number; t: number; face: 1 | -1; range: number }
+interface HostState {
+  enemies: Enemy[]; shots: Shot[]; props: WorldWire['pr']; drops: WorldWire['d']; nextId: number;
+  rand: () => number; kills: Map<number, number>; lastHitter: Map<number, number>; picked: Set<number>; hits: WorldWire['hit'];
+}
+
+export type Screen = 'lobby' | 'play';
+export const s = {
+  screen: 'lobby' as Screen,
+  me: 0, // 自己的連線編號
+  myUser: 0,
+  room: 0,
+  host: 0,
+  members: [] as number[],
+  open: true,
+  joinedAt: 0,
+  lobbies: new Map<number, Lobby & { user: number; at: number }>(),
+  peers: new Map<number, Peer>(),
+  f: makeFighter(40, DEPTH / 2),
+  stats: { ...BASE } as Stats,
+  avatar: null as string | null,
+  world: null as WorldWire | null,
+  hostState: null as HostState | null,
+  stage: 0,
+  pick: null as Upgrade[] | null,
+  pickedStage: 0,
+  combo: 0,
+  comboT: 0,
+  maxCombo: 0,
+  reviveT: 0,
+  reviveTarget: 0,
+  chatterAt: -99,
+  bubble: null as { text: string; until: number } | null,
+  myShots: [] as Shot[],
+  fx: [] as Fx[],
+  time: 0,
+  over: false,
+  reported: false,
+  notice: '' as string,
+};
+
+// 下一則要送的
+let out: Msg = {};
+let sendT = 0;
+let lobbyT = 0;
+let joinT = 0;
+let hooks: { onOver(stage: number, kills: number, maxCombo: number): void; sfx(name: string): void } = { onOver: () => {}, sfx: () => {} };
+
+export function setHooks(h: typeof hooks) { hooks = h; }
+
+const isHost = () => s.room !== 0 && s.host === s.me;
+export const amHost = isHost;
+export const myKills = () => s.world?.kc.find(([c]) => c === s.me)?.[1] ?? 0;
+export const lives = (): Life[] => s.members.map((c) => (c === s.me ? s.f.life : s.peers.get(c)?.p?.l ?? 'up'));
+
+// ---------------------------------------------------------------- 收
+
+let inited = false;
+export function init() {
+  if (inited) return;
+  inited = true;
+  onCity((e) => {
+    if (e.type === 'reset') { s.lobbies.clear(); return; }
+    if (e.type === 'left') { s.lobbies.delete(e.from); return memberLeft(e.from); }
+    const l = parseLobby(e.data);
+    if (l === undefined) return;
+    if (l === null || !l.open) s.lobbies.delete(e.from);
+    else s.lobbies.set(e.from, { ...l, user: e.user, at: s.time });
+  });
+  onBrawl((e) => {
+    if (!s.room) return;
+    const m = parseMsg(e.data);
+    if (!m) return;
+    receive(e.from, e.user, m);
+  });
+}
+
+function peer(conn: number, user: number): Peer {
+  let p = s.peers.get(conn);
+  if (!p) s.peers.set(conn, (p = { conn, user, p: null, at: s.time, bubble: null }));
+  p.at = s.time;
+  return p;
+}
+
+function receive(from: number, user: number, m: Msg) {
+  const p = peer(from, user);
+  if (m.room && from === s.host) {
+    s.members = m.room.members;
+    s.open = m.room.open;
+    if (!s.members.includes(s.me) && s.time - s.joinedAt > 3) return leave('房間已滿或已經開打');
+    if (!s.open && s.screen === 'lobby') startPlay();
+  }
+  if (m.p) {
+    const firstC = m.p.c !== undefined && m.p.c !== p.p?.c;
+    p.p = m.p;
+    if (firstC && m.p.c !== undefined) p.bubble = { text: CHATTER[m.p.c % CHATTER.length]!, until: s.time + BUBBLE_SECONDS };
+  }
+  if (m.w && from === s.host && !isHost()) applyWorld(m.w);
+  if (m.ff) for (const [to, dmg] of m.ff) if (to === s.me) hurtMe(dmg, p.p?.x ?? s.f.x, true);
+  if (m.rv === s.me && s.f.life === 'down') {
+    s.f.life = 'up';
+    s.f.hp = Math.round(s.stats.maxHp * REVIVE_HP);
+    hooks.sfx('magic');
+  }
+  if (!isHost()) return;
+  // 以下是主機收的
+  const h = s.hostState;
+  if (m.j && s.open && !s.members.includes(from) && s.members.length < MAX_PLAYERS) s.members = [...s.members, from];
+  if (m.lv) memberLeft(from);
+  if (!h) return;
+  if (m.hits) for (const [id, dmg, k] of m.hits) damageEnemy(h, id, dmg, k, from);
+  if (m.take !== undefined) h.drops = h.drops.filter((d) => d[0] !== m.take);
+  if (m.grab !== undefined) h.props = h.props.filter((pr) => pr[0] !== m.grab);
+  if (m.brk !== undefined) breakBarrel(h, m.brk);
+  if (m.pick !== undefined && s.world && m.pick === s.world.s) h.picked.add(from);
+}
+
+function memberLeft(conn: number) {
+  if (!s.members.includes(conn)) return;
+  s.peers.delete(conn);
+  s.members = s.members.filter((c) => c !== conn);
+  if (conn === s.host) migrate();
+}
+
+/** 主機不在了：剩下的人裡連線編號最小的接手，從最後一份世界接著跑。 */
+function migrate() {
+  s.host = Math.min(...s.members.filter((c) => c !== s.host), s.me);
+  if (!s.members.includes(s.me)) s.members = [...s.members, s.me];
+  if (isHost() && s.screen === 'play' && s.world && !s.hostState) s.hostState = hostFromWorld(s.world);
+  s.notice = isHost() ? '房主離開了，由你接手主持' : '房主離開了，換人主持';
+}
+
+function hostFromWorld(w: WorldWire): HostState {
+  return {
+    enemies: w.e.map(([id, k, x, y, z, hp, maxHp, face]) => {
+      const kind = ENEMY_KINDS[k] ?? 'grunt';
+      const sp = stageSpawns(w.s, s.members.length, () => 0).find((x) => x.kind === kind);
+      return { id, kind, x, y, z, hp, maxHp, face: face >= 0 ? 1 : -1, dmg: sp?.dmg ?? 10, speed: sp?.speed ?? 35, cd: 1, hurtT: 0, windT: 0 };
+    }),
+    shots: w.sh.map(([x, y, z]) => ({ x, y, z, vx: 0, dmg: 0, kind: 'rock', owner: -1 })),
+    props: w.pr, drops: w.d, nextId: 1 + Math.max(0, ...w.e.map((e) => e[0]), ...w.pr.map((p) => p[0]), ...w.d.map((d) => d[0])),
+    rand: rng(w.seed + w.s * 7919), kills: new Map(w.kc), lastHitter: new Map(), picked: new Set(), hits: [],
+  };
+}
+
+// ---------------------------------------------------------------- 房間
+
+export function lobbyList() {
+  for (const [k, l] of s.lobbies) if (s.time - l.at > STALE) s.lobbies.delete(k);
+  return [...s.lobbies.entries()].map(([conn, l]) => ({ conn, ...l }));
+}
+
+export function createRoom(): boolean {
+  const me = connectionId();
+  if (!me) return false;
+  reset(me);
+  s.room = me;
+  s.host = me;
+  s.members = [me];
+  s.open = true;
+  setBrawlRoom(me);
+  return true;
+}
+
+export function joinRoom(host: number): boolean {
+  const me = connectionId();
+  if (!me) return false;
+  reset(me);
+  s.room = host;
+  s.host = host;
+  s.members = [host];
+  s.joinedAt = s.time;
+  setBrawlRoom(host);
+  return true;
+}
+
+export function start() {
+  if (!isHost() || !s.open) return;
+  s.open = false;
+  sendCity({ brawlLobby: null });
+  startPlay();
+}
+
+function startPlay() {
+  s.screen = 'play';
+  s.f = makeFighter(40 + s.members.indexOf(s.me) * 18 + SEG, 12 + (s.members.indexOf(s.me) % 4) * 14);
+  if (isHost()) {
+    s.hostState = { enemies: [], shots: [], props: [], drops: [], nextId: 1, rand: rng(Date.now() & 0xffffff), kills: new Map(), lastHitter: new Map(), picked: new Set(), hits: [] };
+    s.world = { s: 0, ph: 'go', cam: SEG, seed: Math.floor(s.hostState.rand() * 2 ** 31), t: 0, e: [], sh: [], pr: [], d: [], hit: [], kc: [] };
+    nextStage(s.hostState, s.world);
+  }
+}
+
+export function leave(notice = '') {
+  if (s.room) {
+    sendBrawl({ lv: 1 });
+    if (isHost() && s.open) sendCity({ brawlLobby: null });
+  }
+  setBrawlRoom(0);
+  reset(s.me);
+  s.notice = notice;
+}
+
+function reset(me: number) {
+  Object.assign(s, {
+    screen: 'lobby', me, room: 0, host: 0, members: [], open: true, world: null, hostState: null, stage: 0, pick: null, pickedStage: 0,
+    combo: 0, comboT: 0, maxCombo: 0, reviveT: 0, reviveTarget: 0, bubble: null, myShots: [], fx: [], over: false, reported: false, notice: '',
+    f: makeFighter(40, DEPTH / 2), stats: { ...BASE },
+  });
+  s.peers.clear();
+  out = {};
+}
+
+export function choose(u: Upgrade) {
+  if (!s.pick || !s.world) return;
+  const was = s.stats.maxHp;
+  s.stats = applyUpgrade(s.stats, u, isBoss(s.world.s));
+  if (s.f.life === 'up') s.f.hp += s.stats.maxHp - was;
+  s.pick = null;
+  s.pickedStage = s.world.s;
+  out.pick = s.world.s;
+  if (isHost()) s.hostState?.picked.add(s.me);
+  hooks.sfx('confirm');
+}
+
+// ---------------------------------------------------------------- 主機
+
+function nextStage(h: HostState, w: WorldWire) {
+  w.s += 1;
+  w.ph = 'fight';
+  w.cam = w.s * SEG;
+  h.picked.clear();
+  h.enemies = spawnEnemies(stageSpawns(w.s, s.members.length, h.rand), w.cam, h.nextId, h.rand);
+  h.nextId += h.enemies.length;
+  h.props = [];
+  const kinds = [0, 0, 1, 2]; // 兩個木桶、一個箱子、一個罐子
+  for (const k of kinds) h.props.push([h.nextId++, k, w.cam + 40 + h.rand() * (VIEW_W - 80), h.rand() * DEPTH]);
+  h.drops = h.drops.filter((d) => d[2] >= w.cam);
+}
+
+function damageEnemy(h: HostState, id: number, dmg: number, k: number, from: number) {
+  const e = h.enemies.find((x) => x.id === id);
+  if (!e || e.hp <= 0) return;
+  e.hp -= dmg;
+  e.windT = 0;
+  if (e.kind !== 'boss') { e.x += k; e.hurtT = 0.3; }
+  h.lastHitter.set(id, from);
+  if (e.hp > 0) return;
+  h.kills.set(from, (h.kills.get(from) ?? 0) + 1);
+  // 各自掉落：每個還站著的人各擲一次，卷軸只有他撿得到
+  for (const c of s.members) {
+    const life = c === s.me ? s.f.life : s.peers.get(c)?.p?.l;
+    if (life !== 'up') continue;
+    const sp = rollDrop(e.kind === 'boss' ? 'boss' : 'minion', h.rand);
+    if (sp) h.drops.push([h.nextId++, SPECIALS.indexOf(sp), e.x + (h.rand() - 0.5) * 16, e.y, c]);
+  }
+}
+
+function breakBarrel(h: HostState, id: number) {
+  const b = h.props.find((p) => p[0] === id && p[1] === 0);
+  if (!b) return;
+  h.props = h.props.filter((p) => p !== b);
+  if (h.rand() < FOOD_CHANCE) h.drops.push([h.nextId++, FOOD, b[2], b[3], -1]);
+  for (const c of s.members) {
+    const sp = rollDrop('barrel', h.rand);
+    if (sp) h.drops.push([h.nextId++, SPECIALS.indexOf(sp), b[2] + 6, b[3], c]);
+  }
+}
+
+function stepHost(dt: number) {
+  const h = s.hostState, w = s.world;
+  if (!h || !w || w.ph === 'over') return;
+  const targets = s.members.map((c) => {
+    const p = c === s.me ? { x: s.f.x, y: s.f.y, z: s.f.z, l: s.f.life } : s.peers.get(c)?.p;
+    return { id: c, x: p?.x ?? 0, y: p?.y ?? 0, z: p?.z ?? 0, life: (p?.l ?? 'ghost') as Life };
+  });
+  const minX = w.cam, maxX = w.cam + VIEW_W;
+  if (w.ph === 'fight') {
+    for (const hit of stepEnemies(h.enemies, targets, h.shots, dt, minX, maxX)) {
+      const e = h.enemies.find((x) => x.id === hit.enemy);
+      h.hits.push([hit.to, hit.dmg, e?.x ?? 0]);
+    }
+    for (const { shot, target } of stepShots(h.shots, dt, minX, maxX, targets, (_, t) => t.life === 'up')) h.hits.push([target.id, shot.dmg, shot.x]);
+    h.enemies = h.enemies.filter((e) => e.hp > 0);
+    if (!h.enemies.length) {
+      w.ph = 'pick';
+      w.t = PICK_SECONDS;
+    }
+  } else if (w.ph === 'pick') {
+    w.t = Math.max(0, w.t - dt);
+    if (w.t === 0 || s.members.every((c) => h.picked.has(c))) w.ph = 'go';
+  } else if (w.ph === 'go') {
+    const up = targets.filter((t) => t.life !== 'ghost' && t.life !== 'down');
+    w.cam = cameraX(w.cam, w.s, false, up.map((t) => t.x));
+    const next = (w.s + 1) * SEG;
+    if (up.length && up.reduce((a, t) => a + t.x, 0) / up.length >= next + 60) nextStage(h, w);
+  }
+  if (w.ph !== 'pick' && wiped(lives())) w.ph = 'over';
+  w.e = h.enemies.map((e) => [e.id, ENEMY_KINDS.indexOf(e.kind), e.x, e.y, e.z, e.hp, e.maxHp, e.face, e.windT > 0 ? 1 : 0]);
+  w.sh = h.shots.map((x) => [x.x, x.y, x.z]);
+  w.pr = h.props;
+  w.d = h.drops;
+  w.kc = [...h.kills.entries()];
+  // 打到自己的直接處理；別人的跟著下一則世界送出去
+  for (const [to, dmg, fx] of h.hits) if (to === s.me) hurtMe(dmg, fx, false);
+  h.hits = h.hits.filter(([to]) => to !== s.me);
+  applyWorld(w);
+}
+
+// ---------------------------------------------------------------- 自己
+
+function applyWorld(w: WorldWire) {
+  if (!isHost()) {
+    for (const [to, dmg, fx] of w.hit) if (to === s.me) hurtMe(dmg, fx, false);
+  }
+  s.world = w;
+  if (w.s !== s.stage) onNewStage(w);
+  if (w.ph === 'pick' && s.pickedStage !== w.s && !s.pick) s.pick = rollUpgrades(s.stats, Math.random);
+  if (w.ph !== 'pick') s.pick = null;
+  if (w.ph === 'over' && !s.over) {
+    s.over = true;
+    s.pick = null;
+  }
+}
+
+function onNewStage(w: WorldWire) {
+  s.stage = w.s;
+  s.f.downs = 0;
+  if (s.f.life !== 'up') {
+    s.f.life = 'up';
+    s.f.hp = Math.round(s.stats.maxHp * RESPAWN_HP);
+    s.f.x = w.cam + 30;
+    s.f.act = 'idle';
+  }
+  if (w.s > 1) hooks.sfx('success');
+}
+
+function hurtMe(dmg: number, fromX: number, friendly: boolean) {
+  const f = s.f;
+  if (f.life !== 'up' || f.shieldT > 0) return;
+  f.hp -= dmg;
+  knock(f, fromX, friendly ? 4 : 10);
+  s.combo = 0;
+  hooks.sfx('thud');
+  if (friendly && s.time - s.chatterAt >= CHATTER_GAP) {
+    s.chatterAt = s.time;
+    const c = pickChatter(Math.random);
+    s.bubble = { text: CHATTER[c]!, until: s.time + BUBBLE_SECONDS };
+    pendingChatter = c;
+  }
+  if (f.hp > 0) return;
+  f.hp = 0;
+  f.life = zeroHp(f.downs);
+  f.downs += 1;
+  f.held = null;
+  if (f.life === 'down') f.downT = DOWN_SECONDS;
+  hooks.sfx('error');
+}
+let pendingChatter: number | null = null;
+
+/** 自己的一格：輸入、出招判定、撿東西、救人。revive：這格有沒有按住 E。 */
+function stepMe(inp: Input, revive: boolean, dt: number) {
+  const w = s.world;
+  if (!w) return;
+  const f = s.f;
+  const minX = w.cam + 8, maxX = w.cam + VIEW_W - 8;
+  // 撿地上的箱子、罐子：站在旁邊按 Z 是撿（不是打）
+  if (inp.atk && f.life === 'up' && !f.held && f.z === 0 && (f.act === 'idle' || f.act === 'walk')) {
+    const pr = w.pr.find((p) => p[1] !== 0 && Math.abs(p[2] - f.x) < GRAB_REACH && Math.abs(p[3] - f.y) < 8);
+    if (pr) {
+      f.held = PROP_KINDS[pr[1]] === 'crate' ? 'crate' : 'rock';
+      w.pr = w.pr.filter((p) => p !== pr);
+      if (isHost()) s.hostState!.props = s.hostState!.props.filter((p) => p[0] !== pr[0]);
+      else out.grab = pr[0];
+      hooks.sfx('pickup');
+      inp = { ...inp, atk: false };
+    }
+  }
+  if (f.life === 'down') {
+    f.downT -= dt;
+    if (f.downT <= 0) { f.life = 'ghost'; hooks.sfx('close'); }
+  }
+  const ev = stepFighter(f, inp, s.stats.speed, dt, minX, maxX);
+  const atk = s.stats.atk;
+  const hits: [number, number, number][] = [];
+  const ff: [number, number][] = [];
+  const strike = (box: ReturnType<typeof frontBox>, dmg: number, k: number) => {
+    for (const e of w.e) if (e[5] > 0 && inBox(box, { x: e[2], y: e[3], z: e[4] })) hits.push([e[0], hit(dmg, atk, false), k]);
+    for (const p of w.pr) if (p[1] === 0 && inBox(box, { x: p[2], y: p[3], z: 0 })) breakIt(p[0]);
+    for (const peerP of teammates()) if (inBox(box, peerP.p!)) ff.push([peerP.conn, hit(dmg, atk, true)]);
+  };
+  if (ev.melee) strike(frontBox(f), DAMAGE[ev.melee] ?? 10, (KNOCK[ev.melee] ?? 6) * f.face);
+  if (ev.thrown) s.myShots.push({ x: f.x + f.face * 8, y: f.y, z: 10, vx: f.face * 220, dmg: THROW_DAMAGE, kind: ev.thrown, owner: s.me });
+  if (ev.cast) {
+    const pw = specialPower(ev.cast, s.stats.special);
+    s.fx.push({ kind: ev.cast, x: f.x, y: f.y, t: 0, face: f.face, range: Number.isFinite(pw.range) ? pw.range : VIEW_W });
+    hooks.sfx('magic');
+    if (ev.cast === 'shield') f.shieldT = pw.seconds;
+    else {
+      const box = ev.cast === 'fire' ? frontBox(f, pw.range, 12)
+        : ev.cast === 'thunder' ? { x0: w.cam, x1: w.cam + VIEW_W, y0: -99, y1: 999, z0: -999, z1: 999 }
+        : aroundBox(f, pw.range);
+      strike(box, pw.damage, (ev.cast === 'whirl' ? 30 : 12) * f.face);
+    }
+  }
+  // 自己丟出去的東西
+  const enemyBodies = w.e.filter((e) => e[5] > 0).map((e) => ({ id: e[0], x: e[2], y: e[3], z: e[4], mate: 0 }));
+  const mates = teammates().map((m) => ({ id: -1, x: m.p!.x, y: m.p!.y, z: m.p!.z, mate: m.conn }));
+  for (const { shot, target } of stepShots(s.myShots, dt, w.cam, w.cam + VIEW_W, [...enemyBodies, ...mates], () => true)) {
+    if (target.mate) ff.push([target.mate, hit(shot.dmg, atk, true)]);
+    else hits.push([target.id, hit(shot.dmg, atk, false), Math.sign(shot.vx) * 20]);
+  }
+  if (hits.length) {
+    s.combo = s.comboT < 1.5 ? s.combo + 1 : 1;
+    s.comboT = 0;
+    s.maxCombo = Math.max(s.maxCombo, s.combo);
+    hooks.sfx('thud');
+    for (const [id] of hits) {
+      const e = w.e.find((x) => x[0] === id);
+      if (e) s.fx.push({ kind: 'hit', x: e[2], y: e[3], t: 0, face: 1, range: 0 });
+    }
+    if (isHost()) for (const [id, dmg, k] of hits) damageEnemy(s.hostState!, id, dmg, k, s.me);
+    else out.hits = [...(out.hits ?? []), ...hits];
+  }
+  if (ff.length) out.ff = [...(out.ff ?? []), ...ff];
+  s.comboT += dt;
+  // 撿掉落：自己的卷軸、誰都能吃的食物
+  if (f.life === 'up') {
+    for (const d of w.d) {
+      if ((d[4] !== s.me && d[4] !== -1) || Math.abs(d[2] - f.x) > 10 || Math.abs(d[3] - f.y) > 8) continue;
+      if (d[1] === FOOD) f.hp = Math.min(s.stats.maxHp, f.hp + Math.round(s.stats.maxHp * FOOD_HEAL));
+      else f.special = SPECIALS[d[1]] ?? null;
+      w.d = w.d.filter((x) => x !== d);
+      if (isHost()) s.hostState!.drops = s.hostState!.drops.filter((x) => x[0] !== d[0]);
+      else out.take = d[0];
+      hooks.sfx('coin');
+      break;
+    }
+  }
+  // 救人：站在倒地的隊友旁按住 E
+  const downed = f.life === 'up' && revive ? teammates('down').find((m) => Math.abs(m.p!.x - f.x) < REVIVE_REACH && Math.abs(m.p!.y - f.y) < 12) : undefined;
+  if (downed && downed.conn === s.reviveTarget) s.reviveT += dt;
+  else { s.reviveT = 0; s.reviveTarget = downed?.conn ?? 0; }
+  if (downed && s.reviveT >= REVIVE_SECONDS) {
+    out.rv = downed.conn;
+    s.reviveT = 0;
+    hooks.sfx('magic');
+  }
+}
+
+function breakIt(id: number) {
+  if (isHost()) breakBarrel(s.hostState!, id);
+  else out.brk = id;
+}
+
+/** 同房、此刻站著（或指定狀態）的隊友。 */
+export function teammates(life: Life = 'up'): Peer[] {
+  return s.members.filter((c) => c !== s.me).map((c) => s.peers.get(c)).filter((p): p is Peer => !!p?.p && p.p.l === life);
+}
+
+function myWire(): PlayerWire {
+  const f = s.f;
+  const p: PlayerWire = {
+    x: Math.round(f.x * 10) / 10, y: Math.round(f.y * 10) / 10, z: Math.round(f.z * 10) / 10, f: f.face, a: f.act,
+    hp: Math.round(f.hp), mh: s.stats.maxHp, l: f.life, av: s.avatar, sp: f.special, held: f.held === 'crate' ? 1 : f.held === 'rock' ? 2 : 0,
+  };
+  if (pendingChatter !== null) { p.c = pendingChatter; pendingChatter = null; }
+  if (f.shieldT > 0) p.sh = 1;
+  if (s.reviveT > 0) p.rv = Math.min(1, s.reviveT / REVIVE_SECONDS);
+  if (s.myShots.length) p.pj = s.myShots.slice(0, 6).map((x) => [Math.round(x.x), Math.round(x.y), Math.round(x.z)]);
+  return p;
+}
+
+// ---------------------------------------------------------------- 每格
+
+export function step(inp: Input, revive: boolean, dt: number) {
+  s.time += dt;
+  if (!s.room) return;
+  if (s.screen === 'play') {
+    if (!s.over) stepMe(inp, revive, dt);
+    if (isHost()) stepHost(dt);
+    s.fx = s.fx.filter((x) => (x.t += dt) < 0.6);
+    if (s.over && !s.reported && s.world) {
+      s.reported = true;
+      hooks.onOver(Math.max(1, s.world.s), myKills(), s.maxCombo);
+    }
+  }
+  // 主機太久沒消息（沒收到 left 的斷線）
+  if (!isHost() && s.screen === 'play' && (s.peers.get(s.host)?.at ?? s.time) < s.time - STALE) memberLeft(s.host);
+  sendT += dt;
+  lobbyT += dt;
+  joinT += dt;
+  if (isHost() && s.open && lobbyT >= LOBBY_EVERY) {
+    lobbyT = 0;
+    sendCity({ brawlLobby: { host: s.me, open: true, n: s.members.length } });
+  }
+  if (!isHost() && s.screen === 'lobby' && !s.members.includes(s.me) && joinT >= 0.5) {
+    joinT = 0;
+    sendBrawl({ j: 1 });
+  }
+  if (sendT < SEND_EVERY) return;
+  sendT = 0;
+  const msg: Msg = out;
+  out = {};
+  if (s.screen === 'play') msg.p = myWire();
+  if (isHost()) {
+    msg.room = { members: s.members, open: s.open };
+    if (s.world && s.hostState) {
+      msg.w = packWorld({ ...s.world, hit: s.hostState.hits });
+      s.hostState.hits = [];
+    }
+  }
+  if (Object.keys(msg).length) sendBrawl(msg);
+}

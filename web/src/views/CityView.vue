@@ -1284,7 +1284,7 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   if (e.type === 'left') return dropPeer(e.from);
   if (kitchen.receive(e.from, e.data)) return;
   // 公會的位置（S130，{guild}）是另外一則，由 guild/presence.ts 自己收
-  if (e.data && typeof e.data === 'object' && 'guild' in e.data) return;
+  if (e.data && typeof e.data === 'object' && ('guild' in e.data || 'brawlLobby' in e.data)) return; // 公會在線、地下城房間清單（S190）不是城市狀態
   // 聊天是另外一則，不是狀態（交給 parsePeer 會被當成壞資料把人移掉）
   const dn = parseDeathNote(e.data);
   if (dn !== null) return onDeathNote(e.from, dn);

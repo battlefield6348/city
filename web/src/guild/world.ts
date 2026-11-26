@@ -126,6 +126,9 @@ export const INTERACTABLES = {
   pantry: { name: '酒館吧台', spot: [6, 15], face: 'up', zone: [4, 15, 5, 2], rect: [5, 13, 3, 2], label: [6.5, 12.4] },
   // 勇者雕像園的石碑（S130）：北牆後門出去的小廣場上，E 打開完整名冊（雕像本身另外點）
   fame: { name: '勇者雕像園', spot: [17, 2], face: 'up', zone: [15, 1, 5, 2], rect: [16, 0, 3, 1], label: [17.5, -0.6] },
+  // 地下城（S190）：大廳往下的樓梯（E 開地下城的房間清單）與旁邊的紀錄碑（E 看排行）
+  dungeon: { name: '地下城', spot: [25, 10], face: 'up', zone: [24, 10, 3, 2], rect: [24, 8, 2, 2], label: [25, 7.4] },
+  records: { name: '地下城紀錄碑', spot: [28, 10], face: 'up', zone: [27, 10, 3, 2], rect: [28, 9, 1, 1], label: [28.5, 8.2] },
   vault: { name: '榮譽寶庫', spot: [34, 21], face: 'up', zone: [31, 21, 7, 2], rect: [32, 20, 5, 1], label: [34.5, 19.2] },
 };
 
@@ -395,6 +398,7 @@ export function buildStatic(people = []) {
   for (const dx of DOOR) unblock(dx, BY1);
   for (let y = BY0; y < FY0; y++) for (const dx of BACK_DOOR) unblock(dx, y);
   { const [fx, fy, fw, fh] = INTERACTABLES.fame.rect; block(fx, fy, fw, fh); } // 石碑擋路
+  for (const id of ['dungeon', 'records']) { const [x, y, w, h] = INTERACTABLES[id].rect; block(x, y, w, h); } // 樓梯洞口、紀錄碑擋路
   for (const st of STATUES) block(st.x, st.y); // 台座擋路
   block(0, -GY, COLS, 1);
   for (let y = -GY; y < ROWS; y++) { block(0, y); block(COLS - 1, y); }
@@ -406,6 +410,7 @@ export function buildStatic(people = []) {
   drawGarden(g);
   drawStele(g);
   drawInterior(g);
+  drawStairs(g);
   drawWalls(g);
   drawBackDoor(g);
   drawBoardFrame(g);
@@ -660,6 +665,28 @@ function drawStele(g) {
   g.fillStyle = '#cfc8b6'; g.fillRect(x + 2, y - 4, w - 4, 2);
   g.fillStyle = '#6b6756';
   for (let r = 0; r < 4; r++) g.fillRect(x + 6, y + 1 + r * 3, w - 12 - (r % 2) * 6, 1); // 刻字
+}
+
+// 地下城樓梯（S190）：地板上往下的洞口，一階一階越來越暗；旁邊的紀錄碑同石碑畫法、小一號
+function drawStairs(g) {
+  const [x0, y0, w, h] = INTERACTABLES.dungeon.rect;
+  const x = x0 * T, y = y0 * T, pw = w * T, ph = h * T;
+  g.fillStyle = '#3e2a20'; g.fillRect(x - 2, y - 2, pw + 4, ph + 4);
+  for (let i = 0; i < 5; i++) {
+    const shade = 150 - i * 28;
+    g.fillStyle = `rgb(${shade},${shade - 10},${shade - 20})`;
+    g.fillRect(x + i * 2, y + i * 6, pw - i * 4, 6);
+    g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(x + i * 2, y + i * 6 + 5, pw - i * 4, 1);
+  }
+  g.fillStyle = '#0c0808'; g.fillRect(x + 10, y + 30, pw - 20, 2);
+  const [rx, ry] = INTERACTABLES.records.rect;
+  const sx = rx * T, sy = ry * T;
+  g.fillStyle = 'rgba(40,20,10,0.3)'; g.fillRect(sx + 2, sy + 13, T, 3);
+  g.fillStyle = '#5d5a4e'; g.fillRect(sx, sy - 8, T, 22);
+  g.fillStyle = '#a29c8c'; g.fillRect(sx + 2, sy - 6, T - 4, 18);
+  g.fillStyle = '#e0b040'; g.fillRect(sx + 5, sy - 4, 6, 4); // 小獎盃
+  g.fillStyle = '#6b6756';
+  for (let r = 0; r < 3; r++) g.fillRect(sx + 4, sy + 3 + r * 3, T - 8, 1);
 }
 
 // 北牆後門（S130）：兩格寬的門洞，木頭門框（兩側門柱、上面橫樑）、門檻石、門內一塊門墊；使用者回報一格寬直接挖穿像硬鑿出來的
