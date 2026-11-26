@@ -1,0 +1,17 @@
+# web/src/lab/
+
+實驗室（S193）：步驟式動畫教學課程，教團隊工作技能。版面與動畫參考 byte-sized-algorithms（使用者指定）：左邊課程目錄、中間斜角方塊畫布、畫布下步驟圓點、右邊步驟卡（上一步／下一步：下一步的標題）、程式碼（這一步反白）、數字小卡。網站的 `/lab`（`views/LabView.vue`）與城市市郊實驗室共用 `LabCourse.vue`。內容是全新的教學，跟 `guide/` 的工作指南無關（使用者 2026-11-26 決定兩邊都保留）。
+
+## 關鍵檔案
+
+- `iso.ts`（純函式，`lessons.test.ts` 一起測）：場景型別（`Block` 方塊：`tone` hatch 一面斜線／plain／accent／ghost 被濾掉／dark、`label` 左側面短字、`name` 左下小字、`small`；`Link` 連線〔`flow` 跑光點、`dashed`〕；`Tag` 方塊上方的標籤框；`Zone` 地面範圍）、`project` 斜角投影（x 右下、y 左下、z 上，`UNIT` 64 像素一格，方塊邊長約 0.72 格才有空隙）、`sceneBounds` 整課所有步驟的範圍（換步驟鏡頭不跳）、`brokenRefs` 檢查引用
+- `IsoScene.vue`：SVG 畫場景。方塊與標籤的位置放在 CSS `transform`，**同一個 id 在下一步換位置就過場移過去**（這就是「按下一步圖就動一點」），新的淡入、不見的淡出（`TransitionGroup`，不用它的 move）；連線端點變了用 key 重建（SVG 線段屬性不能過場）。SVG 照 1:1 像素畫、畫布不夠才縮（拉滿會把字跟方塊一起放大，第一版就是這樣）；區塊名稱寫在右下邊尾端、方塊名字寫在左下空地（一排方塊往右下排，寫在正下方會壓到隔壁）
+- `lessons.ts`：`COURSE`（章 → 課 → 步）。每一步一個完整場景、`text` 段落（`**粗體**`、`` `程式碼` ``）、`hl` 反白哪幾行（從 1 算）、`stats` 數字小卡；`STEP_KIND_LABEL` 觀念／步驟／注意。第一批：Git 分支與 rebase、HTTP 請求與回應、SQL 查詢（各 7 步）
+- `LabCourse.vue`：版面。props `lessonId`、`step`（從 0 算），換步驟 `emit('go', 課, 步)` 交給外層（網頁改網址、城市改自己的狀態）；← → 換步驟（輸入框裡不算）；最後一步的下一步是下一課；看完的課記 localStorage `iini.lab.done`（只是方便，走 `issues/safeStorage`）
+
+## 慣例與約束
+
+- 寫課程：一步只講一件事，兩段以內短句，先說用途再給例子；用團隊實際會碰到的例子（工單、API token、`issues` 表）。同一個東西前後步驟用同一個 id，才會移動而不是消失再出現
+- 配色是實驗室自己的（米白格線底、珊瑚紅），`--lab-*` 變數在 `LabCourse.vue` 的**非 scoped** `<style>`：要跟著 `<html data-theme>` 換深色，scoped 裡寫 `:global(:root[data-theme='dark']) .lab` 編出來的選擇器不對（實測深色沒套到）
+- 標題不用 `<h2>`（`architecture.test.ts` 規定 `<h2>` 只能在 `PageHeading`）；課名 `<h1>`、步驟標題 `<h3>`
+- 測試：`npx vitest run src/lab`；畫面用 playwright 開 `/lab/<課>/<步>` 截圖（淺、深、手機寬）

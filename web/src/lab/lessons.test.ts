@@ -1,0 +1,27 @@
+import { describe, expect, it } from 'vitest';
+import { brokenRefs, project, sceneBounds } from './iso';
+import { COURSE, LESSONS, lessonById } from './lessons';
+
+describe('實驗室課程資料', () => {
+  it('每一步的場景引用都存在、id 不重複', () => {
+    for (const l of LESSONS) l.steps.forEach((s, i) => expect(brokenRefs(s.scene), `${l.id} 第 ${i + 1} 步`).toEqual([]));
+  });
+  it('反白的行在程式碼範圍內、每課至少 3 步、課程 id 不重複', () => {
+    for (const l of LESSONS) {
+      expect(l.steps.length).toBeGreaterThanOrEqual(3);
+      for (const s of l.steps) for (const n of s.hl ?? []) expect(n >= 1 && n <= l.code.length, `${l.id}「${s.title}」第 ${n} 行`).toBe(true);
+    }
+    expect(new Set(LESSONS.map((l) => l.id)).size).toBe(LESSONS.length);
+    expect(COURSE.every((c) => c.lessons.length > 0)).toBe(true);
+    expect(lessonById('nope')).toBeNull();
+  });
+  it('斜角投影：往 x 是右下、往 y 是左下、往 z 是上；範圍包住所有方塊', () => {
+    const o = project(0, 0), x = project(1, 0), y = project(0, 1), z = project(0, 0, 1);
+    expect(x.px).toBeGreaterThan(o.px); expect(x.py).toBeGreaterThan(o.py);
+    expect(y.px).toBeLessThan(o.px); expect(y.py).toBeGreaterThan(o.py);
+    expect(z.py).toBeLessThan(o.py);
+    const b = sceneBounds([{ blocks: [{ id: 'a', x: 0, y: 0 }, { id: 'b', x: 5, y: 0 }] }]);
+    const far = project(5, 0);
+    expect(far.px).toBeLessThan(b.x + b.w); expect(far.px).toBeGreaterThan(b.x);
+  });
+});

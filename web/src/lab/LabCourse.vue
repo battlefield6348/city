@@ -1,0 +1,219 @@
+<script setup lang="ts">
+// 實驗室課程版面（S193）：左邊課程目錄、中間斜角動畫畫布與步驟圓點、右邊步驟卡（上一步／下一步）、程式碼（這一步反白）、數字小卡。
+// 版面參考 byte-sized-algorithms；網站的 /lab（LabView 同步網址）與城市實驗室的疊層共用這一個。
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import IsoScene from './IsoScene.vue';
+import { sceneBounds } from './iso';
+import { COURSE, LESSONS, STEP_KIND_LABEL, chapterOf, lessonById } from './lessons';
+import { readStore, writeStore } from '@/issues/safeStorage';
+
+const props = defineProps<{ lessonId: string; step: number }>();
+const emit = defineEmits<{ go: [lessonId: string, step: number] }>();
+
+const lesson = computed(() => lessonById(props.lessonId) ?? LESSONS[0]!);
+const index = computed(() => Math.min(Math.max(0, props.step), lesson.value.steps.length - 1));
+const step = computed(() => lesson.value.steps[index.value]!);
+const chapter = computed(() => chapterOf(lesson.value.id));
+const chapterNo = computed(() => String(COURSE.indexOf(chapter.value!) + 1).padStart(2, '0'));
+const lessonNo = computed(() => (chapter.value?.lessons.indexOf(lesson.value) ?? 0) + 1);
+const view = computed(() => sceneBounds(lesson.value.steps.map((s) => s.scene)));
+const last = computed(() => index.value === lesson.value.steps.length - 1);
+const nextLesson = computed(() => LESSONS[LESSONS.indexOf(lesson.value) + 1] ?? null);
+const nextLabel = computed(() => (last.value ? (nextLesson.value ? `下一課：${nextLesson.value.title}` : '完成這門課') : `下一步：${lesson.value.steps[index.value + 1]!.title}`));
+
+// 看完的課記在這台電腦（只是方便，不同步；存不了就每次重來）
+const DONE_KEY = 'iini.lab.done';
+const done = ref<Set<string>>(new Set());
+try { done.value = new Set(JSON.parse(readStore(DONE_KEY) ?? '[]') as string[]); } catch { /* 壞資料當沒看過 */ }
+watch([() => lesson.value.id, last], ([id, end]) => {
+  if (!end || done.value.has(id)) return;
+  done.value = new Set([...done.value, id]);
+  writeStore(DONE_KEY, JSON.stringify([...done.value]));
+}, { immediate: true });
+const doneIn = (c: (typeof COURSE)[number]) => c.lessons.filter((l) => done.value.has(l.id)).length;
+const open = ref(new Set(COURSE.map((c) => c.id)));
+const toggle = (id: string) => { const s = new Set(open.value); if (s.has(id)) s.delete(id); else s.add(id); open.value = s; };
+
+const go = (i: number) => emit('go', lesson.value.id, Math.min(Math.max(0, i), lesson.value.steps.length - 1));
+function next() {
+  if (!last.value) go(index.value + 1);
+  else if (nextLesson.value) emit('go', nextLesson.value.id, 0);
+}
+const back = () => go(index.value - 1);
+
+// ← → 換步驟（在輸入框裡不算）
+function onKey(e: KeyboardEvent) {
+  const t = e.target as HTMLElement | null;
+  if (e.altKey || e.ctrlKey || e.metaKey || t?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+  if (e.key === 'ArrowRight') { e.preventDefault(); next(); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); back(); }
+}
+onMounted(() => window.addEventListener('keydown', onKey));
+onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
+
+// 說明的 **粗體** 與 `程式碼`；先跳脫再換標記，內容是寫死的課程文字
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+const rich = (s: string) => esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`(.+?)`/g, '<code>$1</code>');
+const hl = computed(() => new Set(step.value.hl ?? []));
+</script>
+
+<template>
+  <div class="lab" data-testid="lab-course">
+    <aside class="lab-tree" aria-label="課程目錄">
+      <div class="tree-head"><span>課程</span><span class="muted">{{ LESSONS.length }} 課</span></div>
+      <div v-for="(c, ci) in COURSE" :key="c.id" class="tree-chapter">
+        <button type="button" class="tree-row chapter" :aria-expanded="open.has(c.id)" @click="toggle(c.id)">
+          <span class="caret" :class="{ open: open.has(c.id) }">›</span>
+          <span class="grow">{{ String(ci + 1).padStart(2, '0') }}. {{ c.title }}</span>
+          <span class="muted">{{ doneIn(c) }}/{{ c.lessons.length }}</span>
+        </button>
+        <template v-if="open.has(c.id)">
+          <button v-for="l in c.lessons" :key="l.id" type="button" class="tree-row lesson" :class="{ active: l.id === lesson.id }" :aria-current="l.id === lesson.id ? 'page' : undefined" @click="emit('go', l.id, 0)">
+            <span class="grow">{{ l.title }}</span>
+            <span v-if="done.has(l.id)" class="check" aria-label="看完了">✓</span>
+          </button>
+        </template>
+      </div>
+    </aside>
+
+    <main class="lab-main">
+      <header class="lesson-head">
+        <div>
+          <h1>{{ lesson.title }}</h1>
+          <p class="muted">{{ lesson.summary }}</p>
+        </div>
+        <div class="badge">
+          <span><b>{{ chapterNo }}</b> {{ chapter?.title }}</span>
+          <small>第 {{ lessonNo }} 課，共 {{ chapter?.lessons.length }} 課</small>
+        </div>
+      </header>
+      <div class="stage"><IsoScene :scene="step.scene" :view="view" /></div>
+      <nav class="dots" aria-label="這一課的步驟">
+        <span class="dots-head"><b>這一課</b><span class="muted">第 {{ index + 1 }} 步，共 {{ lesson.steps.length }} 步</span></span>
+        <div class="dots-row">
+          <button type="button" class="dot-nav" aria-label="上一步" :disabled="index === 0" @click="back">‹</button>
+          <template v-for="(s, i) in lesson.steps" :key="i">
+            <span v-if="i" class="bar" :class="{ on: i <= index }" />
+            <button type="button" class="dot" :class="{ on: i === index, past: i < index }" :title="s.title" :aria-label="`第 ${i + 1} 步：${s.title}`" :aria-current="i === index ? 'step' : undefined" @click="go(i)">{{ i + 1 }}</button>
+          </template>
+          <button type="button" class="dot-nav" aria-label="下一步" :disabled="last && !nextLesson" @click="next">›</button>
+        </div>
+      </nav>
+    </main>
+
+    <section class="lab-side">
+      <article class="card step-card" aria-live="polite">
+        <div class="step-meta"><span>STEP {{ index + 1 }} / {{ lesson.steps.length }}</span><span class="kind" :class="step.kind">{{ STEP_KIND_LABEL[step.kind] }}</span></div>
+        <h3 class="step-title">{{ step.title }}</h3>
+        <!-- eslint-disable-next-line vue/no-v-html -- rich() 先跳脫，內容是寫死的課程文字 -->
+        <p v-for="(t, i) in step.text" :key="i" v-html="rich(t)" />
+        <div class="step-actions">
+          <button type="button" class="btn ghost" :disabled="index === 0" @click="back">← 上一步</button>
+          <button type="button" class="btn primary" :disabled="last && !nextLesson" @click="next">{{ nextLabel }} →</button>
+        </div>
+      </article>
+      <article class="card code-card">
+        <h4>{{ lesson.codeTitle }}</h4>
+        <pre><code><span v-for="(line, i) in lesson.code" :key="i" class="code-line" :class="{ hl: hl.has(i + 1), dim: hl.size && !hl.has(i + 1) }"><span class="ln">{{ i + 1 }}</span>{{ line || ' ' }}
+</span></code></pre>
+      </article>
+      <article v-if="step.stats?.length" class="card stats-card">
+        <h4>{{ lesson.statsTitle }}</h4>
+        <div v-for="[k, v] in step.stats" :key="k" class="stat"><span>{{ k }}</span><b>{{ v }}</b></div>
+      </article>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.lab {
+  display: grid; grid-template-columns: 240px minmax(0, 1fr) 380px; gap: 16px; padding: 16px; min-height: 100%;
+  background: var(--lab-bg); color: var(--lab-ink); box-sizing: border-box;
+}
+.muted { color: var(--lab-muted); font-size: 12px; }
+.grow { flex: 1; min-width: 0; text-align: left; }
+button { font: inherit; color: inherit; }
+
+.lab-tree { border-right: 1px solid var(--lab-line); padding-right: 12px; overflow: auto; }
+.tree-head { display: flex; justify-content: space-between; align-items: baseline; font-weight: 700; padding: 4px 8px 10px; }
+.tree-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 8px; border: 0; background: none; border-radius: 8px; cursor: pointer; }
+.tree-row:hover { background: var(--lab-zone); }
+.tree-row:focus-visible, .btn:focus-visible, .dot:focus-visible, .dot-nav:focus-visible { outline: 2px solid var(--lab-accent); outline-offset: 2px; }
+.chapter { font-weight: 600; }
+.caret { display: inline-block; transition: transform 0.2s; color: var(--lab-muted); }
+.caret.open { transform: rotate(90deg); }
+.lesson { padding-left: 28px; font-size: 14px; color: var(--lab-muted); }
+.lesson.active { background: var(--lab-accent-soft); color: var(--lab-ink); font-weight: 600; }
+.check { color: var(--lab-accent); font-weight: 700; }
+
+.lab-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.lesson-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.lesson-head h1 { margin: 0; font-size: 26px; letter-spacing: -0.01em; }
+.lesson-head p { margin: 4px 0 0; }
+.badge { display: flex; flex-direction: column; align-items: flex-end; font-weight: 600; white-space: nowrap; }
+.badge b { background: var(--lab-ink); color: var(--lab-bg); border-radius: 4px; padding: 0 5px; margin-right: 4px; font-size: 12px; }
+.badge small { color: var(--lab-muted); letter-spacing: 0.06em; font-size: 11px; margin-top: 2px; }
+.stage {
+  flex: 1; min-height: 360px; border: 1px solid var(--lab-line); border-radius: 14px; padding: 12px;
+  background-color: var(--lab-card);
+  background-image: linear-gradient(30deg, var(--lab-grid) 1px, transparent 1px), linear-gradient(150deg, var(--lab-grid) 1px, transparent 1px);
+  background-size: 34px 20px;
+  display: flex; align-items: center; justify-content: center;
+}
+.dots { border: 1px solid var(--lab-line); border-radius: 14px; background: var(--lab-card); padding: 10px 14px; }
+.dots-head { display: flex; justify-content: space-between; font-size: 12px; letter-spacing: 0.06em; margin-bottom: 8px; }
+.dots-row { display: flex; align-items: center; }
+.dot, .dot-nav { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 1.5px solid var(--lab-line); background: var(--lab-card); cursor: pointer; font-size: 13px; font-weight: 600; }
+.dot-nav { border-radius: 8px; color: var(--lab-muted); }
+.dot-nav:disabled { opacity: 0.4; cursor: default; }
+.dot.past { border-color: var(--lab-accent); color: var(--lab-accent); }
+.dot.on { background: var(--lab-accent); border-color: var(--lab-accent); color: #fff; box-shadow: 0 0 0 4px var(--lab-accent-soft); }
+.bar { flex: 1; height: 2px; background: var(--lab-line); margin: 0 4px; transition: background 0.4s; }
+.bar.on { background: var(--lab-accent); }
+.dots-row > .dot-nav:first-child { margin-right: 10px; }
+.dots-row > .dot-nav:last-child { margin-left: 10px; }
+
+.lab-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.card { border: 1px solid var(--lab-line); border-radius: 14px; background: var(--lab-card); padding: 16px 18px; }
+.card h4 { margin: 0 0 10px; font-size: 15px; }
+.step-card { min-height: 280px; display: flex; flex-direction: column; }
+.step-meta { display: flex; justify-content: space-between; align-items: center; font-size: 12px; letter-spacing: 0.08em; color: var(--lab-muted); font-weight: 600; }
+.kind { font-size: 11px; padding: 2px 8px; border-radius: 4px; background: var(--lab-accent-soft); color: var(--lab-accent); }
+.kind.tip { background: var(--lab-ink); color: var(--lab-bg); }
+.step-title { margin: 8px 0 6px; font-size: 21px; }
+.step-card p { margin: 0 0 8px; line-height: 1.7; font-size: 14.5px; }
+.step-card :deep(code) { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.88em; background: var(--lab-zone); border: 1px solid var(--lab-line); border-radius: 4px; padding: 0 4px; }
+.step-actions { margin-top: auto; padding-top: 10px; display: flex; gap: 8px; }
+.btn { border-radius: 8px; padding: 9px 14px; cursor: pointer; border: 1px solid var(--lab-line); background: var(--lab-card); white-space: nowrap; }
+.btn:disabled { opacity: 0.45; cursor: default; }
+.btn.primary { flex: 1; background: var(--lab-accent); border-color: var(--lab-accent); color: #fff; font-weight: 600; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.code-card { padding: 14px 0 0; overflow: hidden; }
+.code-card h4 { padding: 0 18px; }
+pre { margin: 0; background: var(--lab-code); color: #e9e2da; font-size: 12.5px; line-height: 1.75; padding: 10px 0; overflow-x: auto; }
+.code-line { display: block; padding: 0 14px 0 0; white-space: pre; transition: background 0.3s, opacity 0.3s; }
+.code-line.hl { background: rgba(217, 96, 74, 0.32); }
+.code-line.dim { opacity: 0.45; }
+.ln { display: inline-block; width: 34px; text-align: right; padding-right: 12px; color: #8a817a; user-select: none; }
+.stat { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; font-size: 14px; }
+.stat b { background: var(--lab-zone); border: 1px solid var(--lab-line); border-radius: 6px; padding: 1px 8px; font-size: 13px; }
+
+@media (max-width: 1180px) {
+  .lab { grid-template-columns: minmax(0, 1fr); }
+  .lab-tree { border-right: 0; border-bottom: 1px solid var(--lab-line); padding: 0 0 8px; max-height: 220px; }
+  .stage { min-height: 280px; }
+}
+</style>
+
+<style>
+/* 實驗室配色（米白格線底、珊瑚紅）：要跟著 <html data-theme> 切換，scoped 的 :global() 編不出這種選擇器，所以放全域 */
+.lab {
+  --lab-bg: #f3efe8; --lab-card: #fbf8f3; --lab-ink: #2b2522; --lab-muted: #7a706a; --lab-line: #e4ddd3;
+  --lab-accent: #d9604a; --lab-accent-soft: #f6d3c9; --lab-face-top: #faf7f2; --lab-face-left: #f1ece4; --lab-face-right: #e6dfd5;
+  --lab-zone: rgba(217, 96, 74, 0.05); --lab-grid: rgba(120, 100, 80, 0.1); --lab-code: #2a2624;
+}
+:root[data-theme='dark'] .lab {
+  --lab-bg: #1c1918; --lab-card: #252120; --lab-ink: #efe7df; --lab-muted: #a89d95; --lab-line: #3a3431;
+  --lab-accent: #e8745d; --lab-accent-soft: #5a2f27; --lab-face-top: #3a3431; --lab-face-left: #2e2927; --lab-face-right: #262120;
+  --lab-zone: rgba(232, 116, 93, 0.06); --lab-grid: rgba(255, 255, 255, 0.05); --lab-code: #141211;
+}
+</style>

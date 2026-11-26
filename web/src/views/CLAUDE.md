@@ -101,6 +101,7 @@
 
 ### S110 工作指南與新手導覽
 
+- `LabView.vue`（S193）：`/lab/:lesson?/:step?`（step 從 1 算，路由 `meta.bleed` 不留邊）包 `lab/LabCourse.vue`，換步驟 `router.replace` 改網址（可以直接分享某一步，不塞瀏覽器上一頁）；課不存在就開第一課。導覽列「實驗室」所有登入的人都看得到（內容不碰資料）
 - `GuideView.vue` 提供 `/guide`、`/guide/:article`，可搜尋／分類（點目錄連結一律捲到文章開頭，點目前這篇網址不變也要捲，所以連結 click 也呼叫 `showArticle`）；入口是 App 右上角主題按鈕旁的書本圖示，HomeView 可主動開始教學。
 - `guide/` 集中知識、票種提示、角色分流與導覽；完整流程由 App 的 GuideTourHost 跨頁承接。各頁只加 data-tour，不把步驟控制塞在頁面裡。團隊用大型工作區分專案。
 - 新增單的類型下只放用途；描述編輯時才顯示完整寫作提示。完整說明見 `docs/designs/2026-11-09-guide-center.md`。
