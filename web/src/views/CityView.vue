@@ -764,7 +764,7 @@ const gossipOpen = ref(false);
 const civicOpen = ref(false);
 // 市郊實驗室的課程（S193）：門口按 E 打開，看到哪一課哪一步記著，下次打開接著看
 const labOpen = ref(false);
-const labAt = ref({ lesson: 'git-rebase', step: 0 });
+const labAt = ref({ lesson: 'http', step: 0 });
 const guildOpen = ref(false);
 const ps6Open = ref(false);
 const workOpen = ref(false);

@@ -4,21 +4,23 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import IsoScene from './IsoScene.vue';
 import { sceneBounds } from './iso';
-import { COURSE, LESSONS, STEP_KIND_LABEL, chapterOf, lessonById } from './lessons';
+import { COURSE, LESSONS, STEP_KIND_LABEL, chapterOf, isReady, lessonById, nextReady } from './lessons';
 import { readStore, writeStore } from '@/issues/safeStorage';
 
 const props = defineProps<{ lessonId: string; step: number }>();
 const emit = defineEmits<{ go: [lessonId: string, step: number] }>();
 
 const lesson = computed(() => lessonById(props.lessonId) ?? LESSONS[0]!);
-const index = computed(() => Math.min(Math.max(0, props.step), lesson.value.steps.length - 1));
-const step = computed(() => lesson.value.steps[index.value]!);
+const ready = computed(() => isReady(lesson.value)); // 準備中的課沒有步驟，只顯示說明卡
+const index = computed(() => Math.max(0, Math.min(props.step, lesson.value.steps.length - 1)));
+const step = computed(() => lesson.value.steps[index.value]); // 準備中是 undefined，模板只在 ready 時用
 const chapter = computed(() => chapterOf(lesson.value.id));
 const chapterNo = computed(() => String(COURSE.indexOf(chapter.value!) + 1).padStart(2, '0'));
 const lessonNo = computed(() => (chapter.value?.lessons.indexOf(lesson.value) ?? 0) + 1);
 const view = computed(() => sceneBounds(lesson.value.steps.map((s) => s.scene)));
 const last = computed(() => index.value === lesson.value.steps.length - 1);
-const nextLesson = computed(() => LESSONS[LESSONS.indexOf(lesson.value) + 1] ?? null);
+const nextLesson = computed(() => nextReady(lesson.value)); // 跳過準備中的課
+const pad = (n: number) => String(n).padStart(2, '0');
 const nextLabel = computed(() => (last.value ? (nextLesson.value ? `下一課：${nextLesson.value.title}` : '完成這門課') : `下一步：${lesson.value.steps[index.value + 1]!.title}`));
 
 // 看完的課記在這台電腦（只是方便，不同步；存不了就每次重來）
@@ -26,7 +28,7 @@ const DONE_KEY = 'iini.lab.done';
 const done = ref<Set<string>>(new Set());
 try { done.value = new Set(JSON.parse(readStore(DONE_KEY) ?? '[]') as string[]); } catch { /* 壞資料當沒看過 */ }
 watch([() => lesson.value.id, last], ([id, end]) => {
-  if (!end || done.value.has(id)) return;
+  if (!end || !ready.value || done.value.has(id)) return;
   done.value = new Set([...done.value, id]);
   writeStore(DONE_KEY, JSON.stringify([...done.value]));
 }, { immediate: true });
@@ -36,7 +38,7 @@ const toggle = (id: string) => { const s = new Set(open.value); if (s.has(id)) s
 
 const go = (i: number) => emit('go', lesson.value.id, Math.min(Math.max(0, i), lesson.value.steps.length - 1));
 function next() {
-  if (!last.value) go(index.value + 1);
+  if (ready.value && !last.value) go(index.value + 1);
   else if (nextLesson.value) emit('go', nextLesson.value.id, 0);
 }
 const back = () => go(index.value - 1);
@@ -54,7 +56,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
 // 說明的 **粗體** 與 `程式碼`；先跳脫再換標記，內容是寫死的課程文字
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const rich = (s: string) => esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`(.+?)`/g, '<code>$1</code>');
-const hl = computed(() => new Set(step.value.hl ?? []));
+const hl = computed(() => new Set(step.value?.hl ?? []));
 </script>
 
 <template>
@@ -69,24 +71,34 @@ const hl = computed(() => new Set(step.value.hl ?? []));
         </button>
         <template v-if="open.has(c.id)">
           <button v-for="l in c.lessons" :key="l.id" type="button" class="tree-row lesson" :class="{ active: l.id === lesson.id }" :aria-current="l.id === lesson.id ? 'page' : undefined" @click="emit('go', l.id, 0)">
+            <span class="no">{{ pad(l.no) }}</span>
             <span class="grow">{{ l.title }}</span>
-            <span v-if="done.has(l.id)" class="check" aria-label="看完了">✓</span>
+            <span v-if="!isReady(l)" class="soon">準備中</span>
+            <span v-else-if="done.has(l.id)" class="check" aria-label="看完了">✓</span>
           </button>
         </template>
       </div>
     </aside>
 
-    <main class="lab-main">
+    <main class="lab-main" :class="{ wide: !ready }">
       <header class="lesson-head">
         <div>
           <h1>{{ lesson.title }}</h1>
-          <p class="muted">{{ lesson.summary }}</p>
+          <p class="muted"><span class="side">{{ lesson.side }}</span> 分享 {{ pad(lesson.no) }} · {{ lesson.summary }}</p>
         </div>
         <div class="badge">
           <span><b>{{ chapterNo }}</b> {{ chapter?.title }}</span>
           <small>第 {{ lessonNo }} 課，共 {{ chapter?.lessons.length }} 課</small>
         </div>
       </header>
+      <div v-if="!ready || !step" class="stage soon-card" data-testid="lab-soon">
+        <div>
+          <p class="soon-big">準備中</p>
+          <p>這一課的內容還在準備，之後會一步一步帶你看。</p>
+          <button v-if="nextLesson" type="button" class="btn primary" @click="emit('go', nextLesson.id, 0)">先看下一個有內容的：分享 {{ pad(nextLesson.no) }} {{ nextLesson.title }} →</button>
+        </div>
+      </div>
+      <template v-else>
       <div class="stage"><IsoScene :scene="step.scene" :view="view" /></div>
       <nav class="dots" aria-label="這一課的步驟">
         <span class="dots-head"><b>這一課</b><span class="muted">第 {{ index + 1 }} 步，共 {{ lesson.steps.length }} 步</span></span>
@@ -99,9 +111,10 @@ const hl = computed(() => new Set(step.value.hl ?? []));
           <button type="button" class="dot-nav" aria-label="下一步" :disabled="last && !nextLesson" @click="next">›</button>
         </div>
       </nav>
+      </template>
     </main>
 
-    <section class="lab-side">
+    <section v-if="ready && step" class="lab-side">
       <article class="card step-card" aria-live="polite">
         <div class="step-meta"><span>STEP {{ index + 1 }} / {{ lesson.steps.length }}</span><span class="kind" :class="step.kind">{{ STEP_KIND_LABEL[step.kind] }}</span></div>
         <h3 class="step-title">{{ step.title }}</h3>
@@ -127,7 +140,7 @@ const hl = computed(() => new Set(step.value.hl ?? []));
 
 <style scoped>
 .lab {
-  display: grid; grid-template-columns: 240px minmax(0, 1fr) 380px; gap: 16px; padding: 16px; min-height: 100%;
+  display: grid; grid-template-columns: 280px minmax(0, 1fr) 380px; gap: 16px; padding: 16px; min-height: 100%;
   background: var(--lab-bg); color: var(--lab-ink); box-sizing: border-box;
 }
 .muted { color: var(--lab-muted); font-size: 12px; }
@@ -147,6 +160,14 @@ button { font: inherit; color: inherit; }
 .check { color: var(--lab-accent); font-weight: 700; }
 
 .lab-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.lab-main.wide { grid-column: span 2; }
+.no { color: var(--lab-muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+.soon { font-size: 11px; color: var(--lab-muted); border: 1px dashed var(--lab-line); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+.side { display: inline-block; font-size: 11px; font-weight: 600; color: var(--lab-accent); background: var(--lab-accent-soft); border-radius: 4px; padding: 0 6px; margin-right: 4px; }
+.soon-card { text-align: center; }
+.soon-card p { margin: 0 0 12px; }
+.soon-big { font-size: 28px; font-weight: 700; letter-spacing: 0.1em; color: var(--lab-muted); }
+.soon-card .btn { flex: none; white-space: normal; }
 .lesson-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .lesson-head h1 { margin: 0; font-size: 26px; letter-spacing: -0.01em; }
 .lesson-head p { margin: 4px 0 0; }
@@ -198,6 +219,7 @@ pre { margin: 0; background: var(--lab-code); color: #e9e2da; font-size: 12.5px;
 .stat b { background: var(--lab-zone); border: 1px solid var(--lab-line); border-radius: 6px; padding: 1px 8px; font-size: 13px; }
 
 @media (max-width: 1180px) {
+  .lab-main.wide { grid-column: auto; }
   .lab { grid-template-columns: minmax(0, 1fr); }
   .lab-tree { border-right: 0; border-bottom: 1px solid var(--lab-line); padding: 0 0 8px; max-height: 220px; }
   .stage { min-height: 280px; }

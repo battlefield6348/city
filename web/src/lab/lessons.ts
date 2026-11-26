@@ -13,14 +13,17 @@ export interface Step {
   hl?: number[];
   stats?: [string, string | number][];
 }
+export type Side = '後端' | '前端' | '後端+前端';
 export interface Lesson {
   id: string;
+  no: number; // 分享編號（使用者 2026-11-26 給的 01～11 順序）
+  side: Side;
   title: string;
   summary: string;
   codeTitle: string;
   code: string[];
   statsTitle: string;
-  steps: Step[];
+  steps: Step[]; // 空的＝準備中
 }
 export interface Chapter { id: string; title: string; lessons: Lesson[] }
 
@@ -39,8 +42,10 @@ const theirs = () => [blk('F', 3, 0, { label: 'F', tone: 'plain' }), blk('G', 4,
 
 const git: Lesson = {
   id: 'git-rebase',
-  title: 'Git 分支與 rebase',
-  summary: '自己的分支怎麼跟上 main，推上去之前要做什麼',
+  no: 7,
+  side: '後端+前端',
+  title: 'Git 與版本控制：基本操作、分支策略與 Code Review 流程',
+  summary: '先從自己的分支怎麼跟上 main 開始（分支策略、Code Review 準備中）',
   codeTitle: '終端機',
   code: [
     'git switch -c feature/login     # 開自己的分支',
@@ -121,8 +126,10 @@ const pkt = (x: number, more: Partial<Block> = {}) => blk('pkt', x, 0, { small: 
 
 const http: Lesson = {
   id: 'http',
-  title: 'HTTP 請求與回應',
-  summary: '點一下按鈕，網頁、API、資料庫之間發生了什麼',
+  no: 1,
+  side: '後端+前端',
+  title: '網域與存取：從 emp-health.cmuh.org.tw 追到後台 API',
+  summary: '先看一次請求怎麼從瀏覽器走到 API 和資料庫（網域、DNS 那段準備中）',
   codeTitle: '請求與回應的原文',
   code: [
     'GET /api/issues/IINI-42 HTTP/1.1',
@@ -211,8 +218,10 @@ const sorted = [...open].sort((a, b) => b.pts - a.pts);
 
 const sql: Lesson = {
   id: 'sql',
-  title: 'SQL 查詢：從資料表拿資料',
-  summary: '一句 SELECT 是怎麼一步一步把資料篩出來的',
+  no: 5,
+  side: '後端',
+  title: 'DB 與 Redis：PostgreSQL 基礎、Redis 快取應用與連線維運',
+  summary: '先從一句 SELECT 怎麼把資料篩出來開始（Redis、連線維運準備中）',
   codeTitle: 'SQL',
   code: [
     'SELECT key, title, points',
@@ -281,12 +290,35 @@ const sql: Lesson = {
   ],
 };
 
+/** 準備中的課：只有標題，沒有步驟。 */
+const soon = (id: string, no: number, side: Side, title: string): Lesson => ({ id, no, side, title, summary: '準備中', codeTitle: '', code: [], statsTitle: '', steps: [] });
+
+// 照分享 01～11 的順序排（使用者 2026-11-26 給的工單清單），相似的連續幾個分成一章（分類是 AI 先分的），按「下一課」照編號往下
 export const COURSE: Chapter[] = [
-  { id: 'git', title: '版本控制', lessons: [git] },
-  { id: 'web', title: '網路與 API', lessons: [http] },
-  { id: 'data', title: '資料庫', lessons: [sql] },
+  { id: 'entry', title: '網路與入口', lessons: [
+    http,
+    soon('load-balance', 2, '後端', '負載平衡：概念、常見部署情境與搭配 Nginx'),
+    soon('nginx', 3, '前端', 'Nginx：反向代理、路由轉發、HTTPS 設定與 Load Balance 整合'),
+  ] },
+  { id: 'runtime', title: '容器與資料', lessons: [
+    soon('docker', 4, '後端+前端', '應用程式容器：Docker 基礎、建置 image 與容器部署'),
+    sql,
+  ] },
+  { id: 'delivery', title: '開發與交付流程', lessons: [
+    soon('cicd', 6, '後端+前端', 'CI/CD：GitLab CI 設定、build/test 流程與自動部署'),
+    git,
+    soon('env', 8, '後端+前端', '環境設定與管理：設定檔結構、多環境切換與部署整合'),
+  ] },
+  { id: 'ops', title: '維運與安全', lessons: [
+    soon('logs', 9, '後端+前端', '日誌與排查：從 502 一路查到後端錯誤'),
+    soon('registry', 10, '後端+前端', '映像檔倉庫與部署流程：image 版本、ECR 與退版'),
+    soon('auth', 11, '後端+前端', '認證與 API 安全：JWT 登入、API key 與常見坑'),
+  ] },
 ];
 
 export const LESSONS: Lesson[] = COURSE.flatMap((c) => c.lessons);
 export const lessonById = (id: string) => LESSONS.find((l) => l.id === id) ?? null;
+export const isReady = (l: Lesson) => l.steps.length > 0;
+/** 這一課之後第一個有內容的課（跳過準備中）。 */
+export const nextReady = (l: Lesson) => LESSONS.slice(LESSONS.indexOf(l) + 1).find(isReady) ?? null;
 export const chapterOf = (id: string) => COURSE.find((c) => c.lessons.some((l) => l.id === id)) ?? null;
