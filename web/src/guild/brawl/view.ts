@@ -180,9 +180,22 @@ function bolt(ctx: CanvasRenderingContext2D, x: number, y: number, seed: number)
 }
 
 // 丟出去的箱子、罐子：地上一塊影子、本體每 1/12 秒轉 90 度（像素圖不轉任意角度），後面拖兩個淡淡的殘影
+// 豪火球：一顆方塊拼的大火球（外紅、中橙、芯黃，邊緣跳動），後面拖幾顆火星
+function fireball(ctx: CanvasRenderingContext2D, x: number, y: number, z: number, t: number, dir: number) {
+  const cx = sx(x), cy = sy(y, z) - 6, f = Math.floor(t * 12) % 2;
+  block(ctx, cx - 7, sy(y) - 1, 14, 2, 'rgba(0,0,0,0.28)');
+  for (let i = 1; i <= 3; i++) block(ctx, cx - dir * (8 + i * 5), cy - 1 + ((i + f) % 2) * 2, 4 - i, 4 - i, i % 2 ? '#ff9a2a' : '#e8501c');
+  block(ctx, cx - 8, cy - 6 - f, 16, 12 + f * 2, '#a8261c');
+  block(ctx, cx - 6, cy - 8, 12, 16, '#a8261c');
+  block(ctx, cx - 6, cy - 5, 12, 10, '#e8501c');
+  block(ctx, cx - 4 + dir, cy - 3, 8, 6, '#ff9a2a');
+  block(ctx, cx - 2 + dir * 2, cy - 2, 4, 4, '#ffe14a');
+}
+
 function thrown(ctx: CanvasRenderingContext2D, x: number, y: number, z: number, k: number, t: number, house: HTMLImageElement | null, element: HTMLImageElement | null) {
   const dir = Math.sign(k);
   if (Math.abs(k) === SHOT_KIND.star) return star(ctx, x, y, z, t, dir);
+  if (Math.abs(k) === SHOT_KIND.fireball) return fireball(ctx, x, y, z, t, dir);
   const [sheet, cx, cy] = Math.abs(k) === SHOT_KIND.crate ? [house, 19, 15] : [element, 2, 9];
   block(ctx, sx(x) - 5, sy(y) - 1, 10, 2, 'rgba(0,0,0,0.28)');
   if (!sheet) return;
@@ -245,16 +258,11 @@ function drawFx(ctx: CanvasRenderingContext2D, fx: Fx) {
       }
       break;
     }
-    case 'fire': {
-      if (fx.v) { // 爆炎：身邊一圈火團往外竄
-        for (let k = 0; k < 8; k++) {
-          const a = (k * Math.PI) / 4, r = fx.range * Math.min(1, t * 5);
-          flame(ctx, x + Math.cos(a) * r, ground + Math.sin(a) * r * 0.4, t - (k % 2) * 0.04, k);
-        }
-        break;
+    case 'fire': { // 爆炎、豪火球爆炸：身邊一圈火團往外竄
+      for (let k = 0; k < 8; k++) {
+        const a = (k * Math.PI) / 4, r = fx.range * Math.min(1, t * 5);
+        flame(ctx, x + Math.cos(a) * r, ground + Math.sin(a) * r * 0.4, t - (k % 2) * 0.04, k);
       }
-      const n = Math.max(3, Math.floor(fx.range / 16));
-      for (let k = 0; k < n; k++) flame(ctx, x + fx.face * (14 + k * 16), ground - (k % 2) * 3, t - k * 0.03, k);
       break;
     }
     case 'thunder': {
@@ -275,10 +283,12 @@ function drawFx(ctx: CanvasRenderingContext2D, fx: Fx) {
       break;
     }
     case 'whirl': {
-      if (fx.v) { // 旋風衝刺：沿路一串塵圈與樹葉
-        for (let i = 0; i <= fx.range; i += 24) {
-          strip(ctx, FX_SHEET.dust, t, x + fx.face * i, ground - 4, 1);
-          strip(ctx, FX_SHEET.leaf, t, x + fx.face * i, ground - 12 - (i % 3) * 4, 1, true, Math.floor(t * 10) + i);
+      if (fx.v) { // 狂風：從人往兩邊掃出去的塵圈與樹葉
+        const r = fx.range * Math.min(1, t * 3);
+        for (const d of [-1, 1]) for (let i = 0; i < 4; i++) {
+          const px = x + d * r * (1 - i * 0.2), py = ground - 4 - ((i * 9) % 20);
+          strip(ctx, FX_SHEET.dust, t, px, ground - 2, 1);
+          strip(ctx, FX_SHEET.leaf, t, px, py, 1, true, Math.floor(t * 10) + i);
         }
         break;
       }

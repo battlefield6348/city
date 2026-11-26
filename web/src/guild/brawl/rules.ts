@@ -13,15 +13,16 @@ export const SPECIAL_LABEL: Record<Special, string> = { fire: '🔥 火焰', thu
 /** 絕招分支（使用者要求）：拿著卷軸按 S 切換。0／1 各是什麼招。 */
 export type Variant = 0 | 1;
 export const VARIANT_LABEL: Record<Special, [string, string]> = {
-  fire: ['火焰噴射', '爆炎'], thunder: ['雷閃', '落雷'], whirl: ['旋風', '旋風衝刺'], shield: ['護盾', '治癒'],
+  fire: ['豪火球', '爆炎'], thunder: ['雷閃', '落雷'], whirl: ['旋風', '狂風'], shield: ['護盾', '治癒'],
 };
-/** 招式的打法：line 往前一長條、around 身邊一圈、dash 人衝到停止點並打中間一排、guard 護盾、heal 補血。 */
+/** 招式的打法：ball 射出火球〔碰到人或飛到最遠就爆炸，area 是爆炸半徑〕、line 往前一長條、around 身邊一圈、dash 人衝到停止點並打中間一排、guard 護盾、heal 補血、push 把畫面裡的敵人推向畫面兩邊（左邊的推到左緣、右邊的推到右緣）。 */
 export const VARIANT_SHAPE: Record<Special, [Shape, Shape]> = {
-  fire: ['line', 'around'], thunder: ['dash', 'around'], whirl: ['around', 'dash'], shield: ['guard', 'heal'],
+  fire: ['ball', 'around'], thunder: ['dash', 'around'], whirl: ['around', 'push'], shield: ['guard', 'heal'],
 };
-export type Shape = 'line' | 'around' | 'dash' | 'guard' | 'heal';
+export type Shape = 'ball' | 'line' | 'around' | 'dash' | 'guard' | 'heal' | 'push';
 
 export const FRIENDLY = 0.3;
+const VIEW_HALF = 160; // 半個畫面（sim.VIEW_W / 2；rules 不 import sim）
 export const DROP = { minion: 0.1, barrel: 0.15, boss: 1 } as const;
 export const DOWN_SECONDS = 15;
 export const REVIVE_SECONDS = 2;
@@ -69,16 +70,16 @@ export function hit(base: number, atk: number, friendly: boolean): number {
 }
 
 /** 絕招威力：range 像素（dash 是衝多遠）、damage 每次、seconds 持續（護盾的強化加在 seconds）、heal 補最大血量的幾成。 */
-export function specialPower(k: Special, bonus: number, v: Variant = 0): { range: number; damage: number; seconds: number; heal: number } {
+export function specialPower(k: Special, bonus: number, v: Variant = 0): { range: number; damage: number; seconds: number; heal: number; area: number } {
   const m = 1 + bonus;
-  const p = (range: number, damage: number, seconds = 0.5, heal = 0) => ({ range, damage, seconds, heal });
+  const p = (range: number, damage: number, seconds = 0.5, heal = 0, area = 0) => ({ range, damage, seconds, heal, area });
   switch (`${k}${v}`) {
-    case 'fire0': return p(140 * m, 30 * m, 0.6);
+    case 'fire0': return p(180 * m, 40 * m, 0.5, 0, 48 * m); // 豪火球：飛 range 遠，爆炸半徑 area
     case 'fire1': return p(56 * m, 45 * m); // 爆炎：範圍小、傷害高
     case 'thunder0': return p(130 * m, 60 * m); // 雷閃：衝過去，中間一排巨量傷害
     case 'thunder1': return p(150 * m, 25 * m); // 落雷：傷害一般、範圍廣
     case 'whirl0': return p(48 * m, 20 * m, 1);
-    case 'whirl1': return p(110 * m, 18 * m, 0.6); // 旋風衝刺
+    case 'whirl1': return p(VIEW_HALF, 10 * m, 0.6); // 狂風：整個畫面，傷害低
     case 'shield0': return p(24, 10, 4 * m);
     default: return p(24, 0, 0.5, 0.35 * m); // 治癒
   }

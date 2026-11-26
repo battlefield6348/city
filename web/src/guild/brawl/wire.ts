@@ -21,8 +21,9 @@ export interface PlayerWire {
   c?: number; // 剛被隊友打到冒的碎嘴（CHATTER 第幾句），只帶一次
   rv?: number; // 救人進度 0～1（大家看得到圈圈）
   sh?: 1; // 護盾生效中
+  bm?: [x: number, y: number, r: number]; // 剛爆的豪火球（位置、半徑），只帶一次
   k?: number; // 剛放的絕招（SPECIALS 第幾個＋第二招再加 SPECIALS.length），只帶一次，隊友照它畫特效
-  pj?: [number, number, number, number][]; // 自己丟出去還在飛的東西 [x, y, z, 1 箱子／2 罐子／3 飛鏢，往左飛是負的]（只畫）
+  pj?: [number, number, number, number][]; // 自己丟出去還在飛的東西 [x, y, z, 1 箱子／2 罐子／3 飛鏢／4 豪火球，往左飛是負的]（只畫）
 }
 export interface RoomWire { members: number[]; open: boolean }
 export type EnemyWire = [id: number, kind: number, x: number, y: number, z: number, hp: number, maxHp: number, face: number, wind: number];
@@ -81,8 +82,9 @@ function parsePlayer(v: unknown): PlayerWire {
   if (p.c !== undefined) { need(int(p.c, 0, 99)); out.c = p.c as number; }
   if (p.rv !== undefined) { need(num(p.rv, 0, 1)); out.rv = p.rv as number; }
   if (p.sh === 1) out.sh = 1;
+  if (p.bm !== undefined) { need(Array.isArray(p.bm) && p.bm.length === 3 && p.bm.every((x) => num(x)) && num(p.bm[2], 0, 400)); out.bm = p.bm as [number, number, number]; }
   if (p.k !== undefined) { need(int(p.k, 0, SPECIALS.length * 2 - 1)); out.k = p.k as number; }
-  if (p.pj !== undefined) out.pj = tuples(p.pj, LIMIT.pj, 4, (t) => num(t[0]) && num(t[1]) && num(t[2]) && int(Math.abs(t[3] as number), 1, 3)) as [number, number, number, number][];
+  if (p.pj !== undefined) out.pj = tuples(p.pj, LIMIT.pj, 4, (t) => num(t[0]) && num(t[1]) && num(t[2]) && int(Math.abs(t[3] as number), 1, 4)) as [number, number, number, number][];
   return out;
 }
 
@@ -117,7 +119,7 @@ export function parseMsg(data: unknown): Msg | undefined {
     }
     if (m.p !== undefined) out.p = parsePlayer(m.p);
     if (m.w !== undefined) out.w = parseWorld(m.w);
-    if (m.hits !== undefined) out.hits = tuples(m.hits, LIMIT.hits, 3, (t) => int(t[0]) && num(t[1], 0, 10000) && num(t[2], -200, 200)) as Msg['hits'];
+    if (m.hits !== undefined) out.hits = tuples(m.hits, LIMIT.hits, 3, (t) => int(t[0]) && num(t[1], 0, 10000) && num(t[2], -400, 400)) as Msg['hits']; // 擊退：狂風可以推一整個畫面
     if (m.ff !== undefined) out.ff = tuples(m.ff, LIMIT.ff, 2, (t) => int(t[0], 1) && num(t[1], 0, 10000)) as Msg['ff'];
     for (const k of ['rv', 'pick'] as const) {
       if (m[k] !== undefined) { need(int(m[k])); out[k] = m[k] as number; }

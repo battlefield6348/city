@@ -144,4 +144,17 @@ describe('brawl sim', () => {
     const ev = stepFighter(f, { ...none, special: true }, 1, 1 / 60, 0, 999);
     expect(ev).toMatchObject({ cast: 'thunder', variant: 1 });
   });
+  it('豪火球：碰到人就回報那個人；沒碰到飛到最遠回報 null（原地爆）', () => {
+    const ball = (): Shot => ({ x: 0, y: 30, z: 10, vx: 200, dmg: 40, kind: 'fireball', owner: 1, left: 100, area: 48 });
+    const near = [{ x: 30, y: 30, z: 0 }];
+    const a = [ball()];
+    const got: unknown[] = [];
+    for (let t = 0; t < 1; t += 1 / 60) got.push(...stepShots(a, 1 / 60, 0, 999, near, () => true).map((r) => r.target));
+    expect(got).toEqual([near[0]]);
+    const b = [ball()];
+    const far: unknown[] = [];
+    for (let t = 0; t < 1; t += 1 / 60) far.push(...stepShots(b, 1 / 60, 0, 999, [{ x: 500, y: 30, z: 0 }], () => true).map((r) => r.target));
+    expect(far).toEqual([null]);
+    expect(b).toHaveLength(0);
+  });
 });

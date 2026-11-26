@@ -178,7 +178,8 @@ export interface Enemy extends Body {
   hurtT: number;
   windT: number; // 出手前搖（>0 時站著不動，數到 0 判定）
 }
-export interface Shot { x: number; y: number; z: number; vx: number; dmg: number; kind: 'rock' | 'crate' | 'star'; owner: number /*-1 敵人；玩家是連線編號*/ }
+/** left：還能飛多遠（豪火球；到 0 就在原地爆，stepShots 回傳 target null）；area：爆炸半徑。 */
+export interface Shot { x: number; y: number; z: number; vx: number; dmg: number; kind: 'rock' | 'crate' | 'star' | 'fireball'; owner: number /*-1 敵人；玩家是連線編號*/; left?: number; area?: number }
 export interface Target { id: number; x: number; y: number; z: number; life: Life }
 export interface EnemyHit { enemy: number; to: number; dmg: number }
 
@@ -243,14 +244,16 @@ export function stepEnemies(es: Enemy[], targets: Target[], shots: Shot[], dt: n
 }
 
 /** 投射物走一格：碰到 hit 的東西就回傳並移掉；飛出畫面也移掉。 */
-export function stepShots<T extends { x: number; y: number; z: number }>(shots: Shot[], dt: number, minX: number, maxX: number, others: T[], hit: (s: Shot, o: T) => boolean): { shot: Shot; target: T }[] {
-  const out: { shot: Shot; target: T }[] = [];
+export function stepShots<T extends { x: number; y: number; z: number }>(shots: Shot[], dt: number, minX: number, maxX: number, others: T[], hit: (s: Shot, o: T) => boolean): { shot: Shot; target: T | null }[] {
+  const out: { shot: Shot; target: T | null }[] = [];
   for (let i = shots.length - 1; i >= 0; i--) {
     const s = shots[i]!;
     s.x += s.vx * dt;
+    if (s.left !== undefined) s.left -= Math.abs(s.vx * dt);
     const t = others.find((o) => hit(s, o) && Math.abs(o.x - s.x) < 10 && Math.abs(o.y - s.y) < 8 && Math.abs(o.z + 8 - s.z) < 16);
-    if (t) out.push({ shot: s, target: t });
-    if (t || s.x < minX - 30 || s.x > maxX + 30) shots.splice(i, 1);
+    const spent = s.left !== undefined && (s.left <= 0 || s.x < minX || s.x > maxX); // 飛到最遠（或撞牆）
+    if (t || spent) out.push({ shot: s, target: t ?? null });
+    if (t || spent || s.x < minX - 30 || s.x > maxX + 30) shots.splice(i, 1);
   }
   return out;
 }

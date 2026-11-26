@@ -24,7 +24,7 @@ const BUBBLE_SECONDS = 2.2;
 const WARMUP_PROPS: [number, number, number][] = [[0, 70, 14], [0, 100, 50], [1, 140, 20], [1, 160, 44], [2, 190, 14], [2, 210, 50]];
 const WARMUP_DROPS: [number, number, number][] = [...SPECIALS.map((_, i): [number, number, number] => [i, 240 + i * 16, 24]), [FOOD, 260, 48], [FOOD, 290, 48]];
 /** 丟出去的東西在線上的編號（PlayerWire.pj 第 4 欄、break 特效的 range）。 */
-export const SHOT_KIND = { crate: 1, rock: 2, star: 3 } as const;
+export const SHOT_KIND = { crate: 1, rock: 2, star: 3, fireball: 4 } as const;
 
 export interface Peer { conn: number; user: number; p: PlayerWire | null; at: number; bubble: { text: string; until: number } | null }
 /** 特效：pts 是雷電打到的位置（畫面上的敵人）。 */
@@ -83,6 +83,7 @@ let sendT = 0;
 let lobbyT = 0;
 let joinT = 0;
 let pendingChatter: number | null = null; // 剛被隊友打到抽的碎嘴，下一則 PlayerWire 帶一次
+let pendingBoom: [number, number, number] | null = null; // 豪火球爆炸的位置與半徑，下一則帶一次給隊友畫
 let pendingCast: number | null = null; // 剛放的絕招（SPECIALS 第幾個），下一則帶一次給隊友畫特效
 let hooks: { onOver(stage: number, kills: number, maxCombo: number): void; sfx(name: string): void } = { onOver: () => {}, sfx: () => {} };
 
@@ -147,12 +148,13 @@ function receive(from: number, user: number, m: Msg) {
   }
   if (m.p) {
     const sp = m.p.k === undefined ? undefined : SPECIALS[m.p.k % SPECIALS.length];
-    if (sp) { // 隊友放的絕招：照基本範圍畫；衝刺的話他送來的位置已經是停止點
-      const v: Variant = m.p.k! >= SPECIALS.length ? 1 : 0;
+    const v: Variant = (m.p.k ?? 0) >= SPECIALS.length ? 1 : 0;
+    if (sp && VARIANT_SHAPE[sp][v] !== 'ball') { // 隊友放的絕招：照基本範圍畫；衝刺的話他送來的位置已經是停止點（豪火球看 pj 與 bm）
       const r = specialPower(sp, 0, v).range;
       castFx(sp, v, VARIANT_SHAPE[sp][v] === 'dash' ? m.p.x - m.p.f * r : m.p.x, m.p.x, m.p.y, m.p.f, r);
     }
     if (p.p && p.p.l === 'up' && m.p.hp < p.p.hp) dmgNum(m.p.x, m.p.y, p.p.hp - m.p.hp, '#ffb060');
+    if (m.p.bm) s.fx.push({ kind: 'fire', v: 1, x: m.p.bm[0], y: m.p.bm[1], t: 0, face: 1, range: m.p.bm[2] }); // 隊友的豪火球爆了
     if (m.p.c !== undefined && m.p.c !== p.p?.c) p.bubble = { text: CHATTER[m.p.c % CHATTER.length]!, until: s.time + BUBBLE_SECONDS };
     p.p = m.p;
   }
@@ -362,7 +364,7 @@ function stepHost(dt: number) {
       const e = h.enemies.find((x) => x.id === hit.enemy);
       h.hits.push([hit.to, hit.dmg, e?.x ?? 0]);
     }
-    for (const { shot, target } of stepShots(h.shots, dt, minX, maxX, targets, (_, t) => t.life === 'up')) h.hits.push([target.id, shot.dmg, shot.x]);
+    for (const { shot, target } of stepShots(h.shots, dt, minX, maxX, targets, (_, t) => t.life === 'up')) if (target) h.hits.push([target.id, shot.dmg, shot.x]);
     h.enemies = h.enemies.filter((e) => e.hp > 0);
     if (!h.enemies.length) {
       w.ph = 'pick';
@@ -492,7 +494,8 @@ function stepMe(inp: Input, revive: boolean, dt: number) {
     const pw = specialPower(ev.cast, s.stats.special, v);
     const from = f.x;
     if (shape === 'dash') f.x = Math.min(maxX, Math.max(minX, f.x + f.face * pw.range)); // 一閃到停止點
-    castFx(ev.cast, v, from, f.x, f.y, f.face, pw.range);
+    if (shape === 'ball') s.myShots.push({ x: f.x + f.face * 10, y: f.y, z: 10, vx: f.face * 190, dmg: pw.damage, kind: 'fireball', owner: s.me, left: pw.range, area: pw.area });
+    else castFx(ev.cast, v, from, f.x, f.y, f.face, pw.range);
     pendingCast = SPECIALS.indexOf(ev.cast) + v * SPECIALS.length;
     hooks.sfx('magic');
     if (shape === 'guard') f.shieldT = pw.seconds;
@@ -500,7 +503,14 @@ function stepMe(inp: Input, revive: boolean, dt: number) {
       const add = Math.min(s.stats.maxHp - f.hp, Math.round(s.stats.maxHp * pw.heal));
       f.hp += add;
       if (add > 0) s.fx.push({ kind: 'num', x: f.x, y: f.y, t: 0, face: 1, range: -add, color: '#7ee08a', h: 28 });
-    } else {
+    } else if (shape === 'push') {
+      // 狂風：畫面裡的敵人照在我哪一邊，推到畫面那一邊的邊緣（Boss 主機那邊本來就不擊退）
+      for (const e of w.e) {
+        if (e[5] <= 0 || e[2] < s.view || e[2] > s.view + VIEW_W) continue;
+        const edge = e[2] < f.x ? s.view + 10 : s.view + VIEW_W - 10;
+        hits.push([e[0], hit(pw.damage, atk, false), edge - e[2]]);
+      }
+    } else if (shape !== 'ball') {
       const box = shape === 'line' ? frontBox(f, pw.range, 12) : shape === 'dash' ? lineBox(from, f.x, f.y) : aroundBox(f, pw.range);
       strike(box, pw.damage, (ev.cast === 'whirl' ? 30 : 12) * f.face);
     }
@@ -509,6 +519,15 @@ function stepMe(inp: Input, revive: boolean, dt: number) {
   const enemyBodies = w.e.filter((e) => e[5] > 0).map((e) => ({ id: e[0], x: e[2], y: e[3], z: e[4], mate: 0 }));
   const mates = teammates().map((m) => ({ id: -1, x: m.p!.x, y: m.p!.y, z: m.p!.z, mate: m.conn }));
   for (const { shot, target } of stepShots(s.myShots, dt, lo, hi, [...enemyBodies, ...mates], () => true)) {
+    if (shot.kind === 'fireball') { // 碰到人或飛到最遠：原地爆，範圍內都打
+      const r = shot.area ?? 40, face = shot.vx > 0 ? 1 : -1;
+      s.fx.push({ kind: 'fire', v: 1, x: shot.x, y: shot.y, t: 0, face, range: r });
+      pendingBoom = [Math.round(shot.x), Math.round(shot.y), Math.round(r)];
+      strike(aroundBox({ x: shot.x, y: shot.y, z: 0, face }, r), shot.dmg, 16 * face);
+      hooks.sfx('thud');
+      continue;
+    }
+    if (!target) continue;
     s.fx.push({ kind: 'break', x: shot.x, y: shot.y, t: 0, face: shot.vx > 0 ? 1 : -1, range: SHOT_KIND[shot.kind] });
     if (target.mate) ff.push([target.mate, hit(shot.dmg, atk, true)]);
     else hits.push([target.id, hit(shot.dmg, atk, false), Math.sign(shot.vx) * 20]);
@@ -578,6 +597,7 @@ function myWire(): PlayerWire {
   };
   if (pendingChatter !== null) { p.c = pendingChatter; pendingChatter = null; }
   if (pendingCast !== null) { p.k = pendingCast; pendingCast = null; }
+  if (pendingBoom) { p.bm = pendingBoom; pendingBoom = null; }
   if (f.shieldT > 0) p.sh = 1;
   if (s.reviveT > 0) p.rv = Math.min(1, s.reviveT / REVIVE_SECONDS);
   if (s.myShots.length) p.pj = s.myShots.slice(0, 6).map((x) => [Math.round(x.x), Math.round(x.y), Math.round(x.z), SHOT_KIND[x.kind] * Math.sign(x.vx)]);
