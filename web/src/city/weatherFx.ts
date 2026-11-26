@@ -1,3 +1,4 @@
+import {depositTexture} from './depositTexture';
 import * as THREE from 'three';
 
 import type { Box, Point } from './walk';
@@ -18,7 +19,7 @@ const RAIN_SPEED = 14;
 const SNOW_SPEED = 1.1;
 const LEAF_SPEED = 0.3; // 輕緩飄落：2.5 高的樹冠約 8 秒落地
 // 積雪、積水由近到遠三圈（2026-11-25 使用者：只畫身邊一個方塊很突兀，遠的要用便宜的方式看個大概）：
-// 近的格子小、一塊一塊細；越外面格子越大、一塊蓋一大片、塊數不變多，也比較久才重算；最外圈往外漸小消失
+// 近處細，遠處降低採樣密度與重算頻率；斑塊尺寸限1.8倍，避免遠處放大成巨大圓斑。最外圈漸小消失
 const DEPOSIT_RINGS = [
   { cell: 1.65, reach: 6, refresh: 0.75 }, // 約 ±10
   { cell: 4.5, reach: 7, refresh: 3 }, // 約 ±32
@@ -82,12 +83,32 @@ export class WeatherFx {
   private wetness = 0;
   private snowCover = 0;
   private deposits = new THREE.Group();
-  // 積水是比柏油深、帶一點反光的濕地（2026-11-24 使用者回報原本淺藍灰、硬邊的圓滿地都是，看起來像一片片燈光）；邊緣用 dot 淡出
-  private puddles = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 14),
-    new THREE.MeshStandardMaterial({ color: '#1c252d', transparent: true, opacity: 0, depthWrite: false, roughness: 0.18 }), DEPOSIT_MAX);
-  private snowBanks = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 18),
-    new THREE.MeshStandardMaterial({ color: '#edf5fa', transparent: true, opacity: 0, depthWrite: false, roughness: 0.95 }), DEPOSIT_MAX);
+  private waterMap=depositTexture('water');
+  private snowMap=depositTexture('snow');
+  // 積水與積雪各用不規則透明輪廓及表面細節；保留批次繪製與固定密度上限。
+  private puddles = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2),
+    new THREE.MeshStandardMaterial({ color: '#ffffff', map:this.waterMap, transparent: true, opacity: 0, depthWrite: false, roughness: 0.12, metalness:0.15 }), DEPOSIT_MAX);
+  private snowBanks = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2),
+    new THREE.MeshStandardMaterial({ color: '#ffffff', map:this.snowMap, transparent: true, opacity: 0, depthWrite: false, roughness: 0.95 }), DEPOSIT_MAX);
   private depositTransform = new THREE.Object3D();
+  private roadEdges:{a:Point&{y:number};b:Point&{y:number};width:number}[]=[];
+  setDepositRoads(roads:readonly {points:readonly (Point&{y:number})[];width:number}[]){
+    this.roadEdges=roads.flatMap(r=>r.points.slice(1).map((b,i)=>({a:r.points[i]!,b,width:r.width})));
+    for(const ring of this.rings)ring.refresh=0;
+  }
+  private roadEdge(p:Point,y:number){
+    let best:{x:number;z:number;angle:number;distance:number}|null=null;
+    for(const e of this.roadEdges){
+      if(Math.abs(e.a.y-y)>.3||p.x<Math.min(e.a.x,e.b.x)-e.width||p.x>Math.max(e.a.x,e.b.x)+e.width||p.z<Math.min(e.a.z,e.b.z)-e.width||p.z>Math.max(e.a.z,e.b.z)+e.width)continue;
+      const dx=e.b.x-e.a.x,dz=e.b.z-e.a.z,length=Math.hypot(dx,dz);if(length<.01)continue;
+      const t=THREE.MathUtils.clamp(((p.x-e.a.x)*dx+(p.z-e.a.z)*dz)/(length*length),0,1),x=e.a.x+dx*t,z=e.a.z+dz*t,distance=Math.hypot(p.x-x,p.z-z);
+      if(distance>e.width/2+.5||best&&best.distance<=distance)continue;
+      const side=(p.x-x)*-dz+(p.z-z)*dx>=0?1:-1,offset=(e.width/2-.15)*side;
+      best={x:x-dz/length*offset,z:z+dx/length*offset,angle:Math.atan2(dz,dx),distance};
+    }
+    return best;
+  }
+
   // 每圈各自快取算好的矩陣（puddle、snow），只有那圈的格子換了或到了重算時間才重算
   private rings = DEPOSIT_RINGS.map(() => ({ cell: '', refresh: 0, wet: [] as THREE.Matrix4[], white: [] as THREE.Matrix4[] }));
 
@@ -114,7 +135,7 @@ export class WeatherFx {
       changed = true;
       const inner = k > 0 ? DEPOSIT_RINGS[k - 1]!.cell * (DEPOSIT_RINGS[k - 1]!.reach + 0.5) : 0; // 裡面那圈蓋住的範圍
       const outer = ring.cell * ring.reach;
-      const size = ring.cell / DEPOSIT_RINGS[0]!.cell; // 格子大幾倍，一塊就畫大幾倍
+      const size = Math.min(1.8,Math.sqrt(ring.cell / DEPOSIT_RINGS[0]!.cell)); // 遠處只適度放大，保留實際斑塊尺度
       const transform = this.depositTransform;
       for (let i = gx - ring.reach; i <= gx + ring.reach; i++) for (let j = gz - ring.reach; j <= gz + ring.reach; j++) {
         const rnd = lcg(Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ Math.imul(k, 83492791));
@@ -125,16 +146,22 @@ export class WeatherFx {
         const taper = k === DEPOSIT_RINGS.length - 1 ? 1 - THREE.MathUtils.smoothstep(Math.hypot(dx, dz), outer * 0.6, outer) : 1;
         if (taper <= 0.05) continue;
         if (sheltered(p.x, -Infinity, p.z, shelters, 0.92 * size)) continue;
-        const y = outdoorGround(p);
+        let y = outdoorGround(p);
         if (y === null) continue;
+        const roadside=this.roadEdge(p,y);
+        if(roadside){
+          // Only nearby samples settle at the curb; keep the lane centre mostly clear.
+          if(Math.hypot(roadside.x-p.x,roadside.z-p.z)>Math.min(.8,ring.cell*.45))continue;
+          p.x=roadside.x;p.z=roadside.z;y=outdoorGround(p);if(y===null)continue;
+        }
         const reach = 0.55 * size; // 大塊的要整片都平才放（不然插進坡裡或浮在路緣上）
         const edge = outdoorGround({ x: p.x + reach, z: p.z + reach });
         if (edge === null || Math.abs(edge - y) > 0.09) continue;
-        transform.rotation.set(-Math.PI / 2, 0, rnd() * Math.PI);
+        transform.rotation.set(-Math.PI / 2, 0, roadside?-roadside.angle+rnd()*.25:rnd()*Math.PI);
         transform.position.set(p.x, y + 0.027, p.z);
-        transform.scale.set((0.38 + rnd() * 0.45) * size * taper, (0.23 + rnd() * 0.22) * size * taper, 1);
+        transform.scale.set((0.25 + rnd() * 0.6) * size * taper, (0.12 + rnd() * 0.32) * size * taper, 1);
         transform.updateMatrix();
-        if (rnd() > 0.28) cache.wet.push(transform.matrix.clone());
+        if (roadside && rnd() > 0.28) cache.wet.push(transform.matrix.clone());
         transform.position.y += 0.009;
         transform.scale.multiplyScalar(1.28);
         transform.updateMatrix();
@@ -195,7 +222,7 @@ export class WeatherFx {
       this.group.add(o);
     }
     for (const mesh of [this.puddles, this.snowBanks]) {
-      mesh.material.alphaMap = this.dot; // 邊緣漸層淡出（dot 在 dispose 統一放）
+      // Each surface has its own irregular alpha footprint and detail texture.
       mesh.count = 0;
       mesh.frustumCulled = false;
       this.deposits.add(mesh);
@@ -317,5 +344,6 @@ export class WeatherFx {
     this.leaves.dispose();
     this.dot.dispose();
     this.leafMap.dispose();
+    this.waterMap.dispose();this.snowMap.dispose();
   }
 }

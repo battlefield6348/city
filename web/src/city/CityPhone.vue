@@ -136,6 +136,7 @@ function load() {
     dismissed.value = Array.isArray(read) ? read.filter(id => typeof id === 'string').slice(-300) : [];
   } catch { preferences.value = { ...defaults }; }
 }
+defineExpose({openApp});
 watch(preferences, prefs => { try { localStorage.setItem(stateKey.value, JSON.stringify({ version: 1, ...prefs })); } catch { /* 本機可能停用儲存 */ } }, { deep: true });
 watch(() => session.dock, ids => { try { localStorage.setItem(stateKey.value + '.dock', JSON.stringify(ids)); } catch { /* 同上 */ } });
 watch(dismissed, ids => { try { localStorage.setItem(stateKey.value + '.read', JSON.stringify(ids)); } catch { /* 同上 */ } });

@@ -1,8 +1,11 @@
+import {IncidentOcclusion} from './hop/incidentOcclusion';
+import {driftTarget,incidentFrame} from './hop/presentation';
 import {hopOptions,type HopTier} from './hop/options';
 import { hopRoofMark } from './hop/mark';
-import { HopService, active as hopActive, type Ride as HopRide, type Command as HopCommand, type Member as HopMember, type Destination as HopDestination, type Obstacle as HopObstacle } from './hop/service';
+import { HopService, HOP_CRASH_WAIT, active as hopActive, type Ride as HopRide, type Command as HopCommand, type Member as HopMember, type Destination as HopDestination, type Obstacle as HopObstacle } from './hop/service';
 import { roadGraph } from './hop/world';
-import { nearestStop as nearestHopStop, type Position as HopPosition } from './hop/roads';
+import { towTruck } from './emergencyVehicles';
+import { outsideRoad as outsideHopRoad, nearestStop as nearestHopStop, pointOnRoute as pointOnHopRoute, type Position as HopPosition } from './hop/roads';
 import { walkReachable } from './hop/walking';
 import { parseCommand as parseHopCommand, commandNonce } from './hop/protocol';
 import type { HopView, HopQuote } from './hop/ui';
@@ -1458,6 +1461,7 @@ export interface LapTimer {
 
 export interface CitySceneEvents {
   hopNotice?: (text:string)=>void;
+  hopCrash?: ()=>void;
   // 模型載入進度（S75）：done／total 組，載入失敗的也算完成；建構時就會開始發
   loading: (done: number, total: number) => void;
   // 點到建築（單號）；點到空白處給 null
@@ -1744,7 +1748,32 @@ const SCOOTER_SEAT = { up: 0.47, fwd: -0.02, left: 0 }; // 站著騎的第一人
 type BikeSpot = Pose & { v?: number; level?: number }; // 停車點；v 沒給是摩托車；level 是停在哪一層（OFFICE 的辦公椅在地圖底下）
 // 滑板車（S158，Poly Pizza「Scooter」by jeremy，CC-BY 3.0）：SCOOTER_VARIANT
 // 辦公椅（S163，Kenney「Desk Chair」CC0，web/public/models/office/）：CHAIR_VARIANT，只在 OFFICE 房間裡
-const VEHICLES = [...CAR_MODELS, 'motorcycle', 'ae86', 'nsr250r', 'bicycle', 'scooter', 'officeChair'];
+const HOP_CUT_PAD = 0.4; // 阿伯在郊區抄捷徑時車身離東西至少多遠（車半寬 0.3 加一點）
+const HOP_CHASE_FROM = 0.15; // 阿伯載客跑過全程多少比例後警車開始追
+const HOP_CHASE_GAP = 2.2; // 警車跟在後面多遠（車速快再拉開一點）
+// 出事後的配角（S191）：離事故車多遠、幾秒後出現、從多遠開過來、花幾秒（救護車從後面、拖吊車倒車從前面）
+const HOP_CREW = { cop: 4.6, amb: 2.5, ambSide: -1.0, ambAt: 0.8, ambRun: 14, ambSecs: 4, tow: 1.5, towAt: 1.8, towRun: 16, towSecs: 5 };
+// 管制三角錐（S191）：[離事故車多遠（負的是後方）, 往路中間偏多少]，斜斜一排把車道收起來
+const HOP_CONES: [number, number][] = [[-1.4, 0.35], [-2.3, 0], [-3.2, -0.35], [-4.1, -0.7]];
+const HOP_CONE_MAX = 24;
+const HOP_TOW_HOOKED = HOP_CREW.towAt + HOP_CREW.towSecs; // 拖吊車到位、車頭吊起來的時間點
+const HOP_FLIP = { roll: 1, right: 0.9, bounce: 0.35 };
+/** 出事後第 e 秒的翻車角度（繞車頭方向）與彈起高度；扶正之後回 null */
+function hopFlip(e: number): { roll: number; hop: number } | null {
+  const sm = (k: number) => k * k * (3 - 2 * k), start = HOP_TOW_HOOKED - HOP_FLIP.right;
+  if (e < HOP_FLIP.roll) { const k = Math.max(0, e) / HOP_FLIP.roll; return { roll: 3 * Math.PI * sm(k), hop: Math.sin(Math.PI * k) * HOP_FLIP.bounce }; }
+  if (e < start) return { roll: 3 * Math.PI, hop: 0 };
+  if (e < HOP_TOW_HOOKED) { const k = (e - start) / HOP_FLIP.right; return { roll: 3 * Math.PI + Math.PI * sm(k), hop: Math.sin(Math.PI * k) * HOP_FLIP.bounce * 0.5 }; }
+  return null;
+}
+const HOP_CREW_LOOK = {
+  cop: { model: 'police', colors: ['#ff2a2a', '#2a6bff'], y: 0.42 },
+  amb: { model: 'ambulance', colors: ['#ff2a2a', '#ffffff'], y: 0.62 },
+  tow: { model: 'towtruck', colors: ['#ff9a1f', '#ff9a1f'], y: 0.6 }
+} as const;
+// 救護車（Poly Pizza「Ambulance」by jeremy，CC-BY 3.0）、拖吊車（皮卡加拖架）只給 Hop 事故畫面用（S191），排在最後
+const VEHICLES = [...CAR_MODELS, 'motorcycle', 'ae86', 'nsr250r', 'bicycle', 'scooter', 'officeChair', 'ambulance', 'towtruck'];
+const AMBULANCE_YAW = Math.PI; // 救護車模型車頭原本朝 −z
 const CHAIR_YAW = Math.PI; // 辦公椅模型原檔椅面朝 −z，轉 180 度（截圖：椅背朝房間、騎的時候椅背在人前面）
 const CHAIR_SEAT = 0.1; // 坐在辦公椅上腳底（坐姿的原點）離地多高
 const CHAIR_SPIN = 6; // 撞牆時打轉多快（照撞擊力道，弧度／秒；可愛的回彈）
@@ -2938,7 +2967,12 @@ export class CityScene {
     const chair = loadMeshes(loader, `${OFFICE_URL}chair.glb`)
       .then(fitVehicle(CHAIR_YAW, 2 * CHAIR.body.len))
       .catch((err) => (console.error('辦公椅模型載入失敗', err), null));
-    this.track(Promise.all([...cars, moto, ae86, nsr, bicycle, scooter, chair])
+    // 救護車、拖吊車（S191）載入失敗只是事故時沒有它們
+    const ambulance = loadMeshes(loader, `${POLY_URL}ambulance.glb`)
+      .then(fitVehicle(AMBULANCE_YAW, 1.4))
+      .catch((err) => (console.error('救護車模型載入失敗', err), null));
+    const tow = cars[CAR_MODELS.indexOf('van')]!.then((meshes) => towTruck(meshes)).catch(() => null);
+    this.track(Promise.all([...cars, moto, ae86, nsr, bicycle, scooter, chair, ambulance, tow])
       .then((all) => this.useKit(Object.fromEntries(VEHICLES.flatMap((m, i) => (all[i] ? [[m, all[i]]] : []))), disposeKit, (k) => (this.carKit = k)))
       .catch((err) => console.error('車的模型載入失敗，路上不畫車', err)));
     this.track(Promise.all(['helicopter', 'jet'].map((n) => loadMeshes(loader, `${POLY_URL}${n}.glb`)))
@@ -4116,6 +4150,7 @@ export class CityScene {
 
   /** 切 2D／3D（S125）：人和車留在原地，只換鏡頭、畫法、輸入。 */
   setView2d(on: boolean) {
+    this.stopHopCrashCamera();
     if (on === this.pixelOn) return;
     if (on) this.endRebuild(true); // 擺盪重蓋（S189）只有 3D
     this.pixelOn = on;
@@ -4748,6 +4783,7 @@ export class CityScene {
    */
   exitWalk() {
     stopTitanTheme();
+    this.stopHopCrashCamera();
     if(this.hopRiding){this.events.hopNotice?.('Hop 乘車中，請抵達後按 E 下車。');return;}
     this.endRebuild(true);
     this.seaCombat?.stop();
@@ -5737,11 +5773,43 @@ export class CityScene {
   private hopNotice = '';
   private hopNoticePhase = '';
   private hopRiding: string | null = null;
+  private hopCrashCamera:{ride:string;look:THREE.Quaternion;position:THREE.Vector3;third:boolean;fov:number}|null=null;
+  private stopHopCrashCamera(){
+    this.hopRecoverLeft=0;
+    const view=this.hopCrashCamera;if(!view)return;this.hopCrashCamera=null;this.hopIncidentOcclusion.restore();this.renderer.localClippingEnabled=this.hopClipBefore;this.thirdPerson=view.third;this.camera.fov=view.fov;this.camera.updateProjectionMatrix();
+    if(this.mode!=='walk'||this.flight||this.aboard||this.driving||this.tower||this.following||this.rebuildPlay)return;
+    const toward=new THREE.Vector3(0,0,-1).applyQuaternion(view.look);this.standAt({x:this.eye.x,z:this.eye.z},this.feet(),toward);this.applyView(WALK_VIEW);
+  }
+  private updateHopCrashCamera(dt:number){
+    const view=this.hopCrashCamera;if(!view)return;
+    const r=this.hop?.rides.find(r=>r.id===view.ride);
+    if(!r||this.mode!=='walk'||this.flight||this.aboard||this.driving||this.tower||this.following||this.rebuildPlay||this.pixelOn){this.stopHopCrashCamera();return;}
+    const points:HopPosition[]=[r.pose];for(const c of Object.values(this.hopCrew.get(r.id)??{}))if(c)points.push(c.p);
+    const frame=incidentFrame(points,r.pose.heading,this.camera.aspect,view.fov,{x:this.eye.x,y:this.feet(),z:this.eye.z});
+    this.camera.fov=frame.fov;this.camera.updateProjectionMatrix();
+    const at=new THREE.Vector3(frame.camera.x,frame.camera.y,frame.camera.z);
+    view.position.lerp(at,Math.min(1,dt*5));this.camera.position.copy(view.position);this.camera.lookAt(frame.look.x,frame.look.y,frame.look.z);
+    if(this.avatar){this.avatar.root.visible=true;this.avatar.root.rotation.y=Math.atan2(frame.look.x-this.eye.x,frame.look.z-this.eye.z);}
+    this.hopOcclusionTick-=dt;if(this.hopOcclusionTick<=0){this.hopOcclusionTick=.25;this.hopIncidentOcclusion.update(this.city,this.camera,points,HIGH_LAYER);}
+  }
+  private hopIncidentOcclusion=new IncidentOcclusion();
+  private hopClipBefore=false;
+  private hopOcclusionTick=0;
+  private updateHopRecovery(dt:number){
+    if(this.hopRecoverLeft>0){
+      if(this.mode!=='walk'||this.dead!==null||this.flight||this.driving||this.aboard)this.hopRecoverLeft=0;
+      else {
+        this.hopRecoverLeft=Math.max(0,this.hopRecoverLeft-dt);this.myPose=this.hopRecoverLeft>0?'pillion':'idle';
+        if(this.avatar){setPose(this.avatar,this.myPose);this.avatar.root.position.y=this.feet();}
+      }
+    }
+  }
+  private hopRecoverLeft=0;
   private hopSickLeft=0;
   private hopSway=0;
   private hopCrashApplied=new Set<string>();
   hopNausea(){return this.hopSickLeft/7;}
-  private hopCars = new Map<string,{shown:HopPosition&{heading:number};car:NonNullable<Peer['car']>;driver:Rig|null;mark:THREE.Mesh}>();
+  private hopCars = new Map<string,{shown:HopPosition&{heading:number};car:NonNullable<Peer['car']>;driver:Rig|null;mark:THREE.Mesh;drift:number;smoke:number}>();
   private hopQuoteCache: {key:string;value:HopQuote|null}|null = null;
   private hopLastRide: HopView['ride'] = null;
 
@@ -5778,7 +5846,7 @@ export class CityScene {
     this.hop=new HopService({graph,destinations,origin:p=>this.hopOrigin(p),safeWalk:(p,from)=>{
       if(Math.abs(this.groundAt(p,p.y)-p.y)>.4)return false;
       return walkReachable(from,p,this.walkBoxes);
-    },weather:()=>this.peachWeather(),redLight:(p,h)=>{
+    },weather:()=>this.peachWeather(),forceCrash:()=>this.hopForceCrash,offroad:(a,b)=>this.hopOffroad(a,b),redLight:(p,h)=>{
       if(p.y<-.1)return false;
       const fx=Math.sin(h),fz=Math.cos(h);
       return this.layout!.intersections.some(n=>{
@@ -5787,6 +5855,7 @@ export class CityScene {
         return ahead>ROAD/2+.4&&ahead<ROAD/2+1.1&&Math.abs(dx*fz-dz*fx)<ROAD/2&&signalColor(Math.abs(fx)>.7?'ew':'ns',Date.now()/1000)!=='green';
       });
     }});
+    this.weatherFx.setDepositRoads(graph.roads);
     this.hopQuoteCache=null;
     this.hopPending=null;
     this.hopLastRide=interrupted&&hopActive(interrupted.phase)?{...interrupted,phase:'FAILED',reason:'城市道路已更新，原行程已結束，請重新叫車。'}:null;
@@ -5815,7 +5884,7 @@ export class CityScene {
   hopView():HopView {
     const r=this.hopUser===null?null:this.hop?.forUser(this.hopUser);
     if(r)this.hopLastRide={id:r.id,phase:r.phase,destination:r.destination,tier:r.tier,pickup:r.pickup,dropoff:r.dropoff,pose:r.pose,route:r.phase==='PICKUP_EN_ROUTE'?r.plan:r.trip,travel:r.travel,seconds:Math.max(0,r.plan.seconds*(1-r.travel/(r.plan.length||1))),reason:r.reason,driver:`阿${['哲','宏','仁','凱'][r.user%4]}`};
-    return {roads:this.hop?.world.graph.roads??[],destinations:this.hop?.world.destinations??[],position:this.hop&&this.walkArea?this.hopOrigin({x:this.eye.x,y:this.feet(),z:this.eye.z}):{x:this.eye.x,y:this.feet(),z:this.eye.z},location:this.hopLocation(),weather:this.peachWeather(),available:this.hopAvailable(),pending:!!this.hopPending,error:this.hopError,notice:this.hopNotice,ride:this.hopLastRide};
+    return {roads:this.hop?.world.graph.roads??[],destinations:this.hop?.world.destinations??[],position:this.hop&&this.walkArea?this.hopOrigin({x:this.eye.x,y:this.feet(),z:this.eye.z}):{x:this.eye.x,y:this.feet(),z:this.eye.z},location:this.hopLocation(),weather:this.peachWeather(),rescuing:!!r?.crashed,available:this.hopAvailable(),pending:!!this.hopPending,error:this.hopError,notice:this.hopNotice,ride:this.hopLastRide};
   }
   hopAction(action:HopCommand['action'],destination?:string,tier?:HopTier) {
     if(this.hopPending)return;
@@ -5868,13 +5937,57 @@ export class CityScene {
     if(r?.phase==='WAITING_PASSENGER'&&this.hopHint()){this.hopAction('board');return true;}
     return false;
   }
+  // 阿伯抄捷徑（S191，使用者決定只在郊區：城裡要算路人行走，不再多算）：城市範圍（外加 1）內、海邊自行車道一律不抄；
+  // a→b 直線每 0.25 檢查一次車身（`driveBoxes` 外加 HOP_CUT_PAD）、不上高架、不進地下道坑道、
+  // 不下海不進溫泉、`keep` 不推、坡度不陡；可以就回每 1 單位一點的貼地路線。只看靜態東西，換主機重算結果一樣。
+  private hopCutIndex:{src:Box[];n:number;cells:Map<string,Box[]>;memo:Map<string,number|null>}|null=null;
+  private hopOffroad(a:HopPosition,b:HopPosition):HopPosition[]|null {
+    const d=Math.hypot(b.x-a.x,b.z-a.z);if(d<1||this.hopInCity(a)||this.hopInCity(b))return null;
+    const n=Math.ceil(d/.25),out:HopPosition[]=[];let y=a.y;
+    for(let k=1;k<=n;k++){
+      const t=k/n,p={x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t};if(this.hopInCity(p))return null;const g=this.hopClear(p,y);
+      if(g===null||Math.abs(g-y)>.1)return null;
+      y=g;if(k%4===0||k===n)out.push({x:p.x,y,z:p.z});
+    }
+    return Math.abs(y-b.y)<.15?out:null;
+  }
+  private hopClear(p:{x:number;z:number},y:number):number|null {
+    const src=this.driveBoxes;let ix=this.hopCutIndex;
+    if(!ix||ix.src!==src||ix.n!==src.length){
+      const cells=new Map<string,Box[]>();
+      for(const b of src)for(let x=Math.floor((b.minX-HOP_CUT_PAD)/4);x<=Math.floor((b.maxX+HOP_CUT_PAD)/4);x++)for(let z=Math.floor((b.minZ-HOP_CUT_PAD)/4);z<=Math.floor((b.maxZ+HOP_CUT_PAD)/4);z++){
+        const k=`${x},${z}`;const l=cells.get(k);if(l)l.push(b);else cells.set(k,[b]);
+      }
+      ix=this.hopCutIndex={src,n:src.length,cells,memo:new Map()};
+    }
+    const key=`${Math.round(p.x*4)},${Math.round(p.z*4)},${Math.round(y*2)}`;
+    if(ix.memo.has(key))return ix.memo.get(key)!;
+    const ok=():number|null=>{
+      for(const b of ix!.cells.get(`${Math.floor(p.x/4)},${Math.floor(p.z/4)}`)??[])
+        if(p.x>b.minX-HOP_CUT_PAD&&p.x<b.maxX+HOP_CUT_PAD&&p.z>b.minZ-HOP_CUT_PAD&&p.z<b.maxZ+HOP_CUT_PAD)return null;
+      if(inSpringWater(this.leisure,p)||onBikeway(this.suburbs?.bikeway??null,this.suburbs?.beach??null,p,.3))return null;
+      const g=this.groundAt(p,y);if(this.onDeck(g,p))return null;
+      const k=this.keep({...p},.3,false,g);if(Math.hypot(k.x-p.x,k.z-p.z)>.01)return null;
+      return g;
+    };
+    const v=ok();ix.memo.set(key,v);return v;
+  }
+  private hopInCity(p:{x:number;z:number}){const c=this.cityArea;return !!c&&p.x>c.minX-1&&p.x<c.maxX+1&&p.z>c.minZ-1&&p.z<c.maxZ+1;}
   private leaveHop(prior?:HopRide) {
     const r=prior??this.hop?.rides.find(r=>r.id===this.hopRiding);
-    const near=r?.phase==='COMPLETED'?r.dropoff.walk:r?nearestHopStop(this.hop!.world.graph,r.pose,p=>walkReachable(r.pose,p,this.walkBoxes),6)?.walk:null;
+    const near=r?.phase==='COMPLETED'?r.dropoff.walk:r?nearestHopStop(this.hop!.world.graph,r.pose,p=>{
+      if(!walkReachable(r.pose,p,this.walkBoxes))return false;
+      if(!r.crashed)return true;
+      if(!outsideHopRoad(this.hop!.world.graph,p,PLAYER_RADIUS+.08)||Math.abs(this.groundAt(p,p.y)-p.y)>.3)return false;
+      const landed=landingSpot(p,this.walkBoxes,this.walkArea!);if(Math.hypot(landed.x-p.x,landed.z-p.z)>.05)return false;
+      return !(this.traffic?.state.cars??[]).some(c=>{const car=carPose(this.traffic!.state,c);return Math.abs(this.carLevelOf(c)-p.y)<.6&&Math.hypot(car.x-p.x,car.z-p.z)<CAR_RADIUS+PLAYER_RADIUS+.2;});
+    },r.crashed?12:6)?.walk:null;
     if(r?.tier==='uncle')this.hopSickLeft=7;
+    if(r?.crashed)this.hopRecoverLeft=near?4:0;
     this.hopRiding=null;this.keys.clear();
     const p=landingSpot(near??this.eye,this.walkBoxes,this.walkArea!);
     this.standAt(p,near?.y??this.groundAt(p,0),this.camera.getWorldDirection(new THREE.Vector3()));
+    if(r?.crashed&&!this.pixelOn){this.hopClipBefore=this.renderer.localClippingEnabled;this.renderer.localClippingEnabled=true;this.hopOcclusionTick=0;this.hopCrashCamera={ride:r.id,look:this.camera.quaternion.clone(),position:this.camera.position.clone(),third:this.thirdPerson,fov:this.camera.fov};this.thirdPerson=true;this.applyView(FLY_VIEW);}
   }
   private stepHop(dt:number) {
     if(!this.hop)return;
@@ -5899,7 +6012,8 @@ export class CityScene {
       if(!seen.includes(r.id)){
         try{localStorage.setItem(key,JSON.stringify([...seen,r.id].slice(-64)));}catch{}
         this.hp=Math.max(1,this.hp-30);this.hurtAt=performance.now()/1000;this.events.hp(this.hp,true);
-        this.events.hopNotice?.('阿伯快車打滑擦撞，扣 30 血，行程已終止。');
+        this.events.hopNotice?.('阿伯出事了！打滑擦撞，扣 30 血，行程已終止。');
+        this.events.hopCrash?.();
       }
     }
     if(r&&['IN_TRANSIT','ARRIVED'].includes(r.phase)&&!this.hopRiding){
@@ -5916,7 +6030,7 @@ export class CityScene {
     for(const ride of this.hop.rides){
       let v=this.hopCars.get(ride.id);
       if(!v){const car=this.makePeerCar(VEHICLES.indexOf(hopOptions[ride.tier].model));if(!car)continue;
-        const mark=hopRoofMark();mark.position.y=new THREE.Box3().setFromObject(car.obj).max.y/CAR_SCALE+.11;car.obj.add(mark);v={car,driver:null,mark,shown:{...ride.pose}};this.hopCars.set(ride.id,v);
+        const mark=hopRoofMark();mark.position.y=new THREE.Box3().setFromObject(car.obj).max.y/CAR_SCALE+.11;car.obj.add(mark);v={car,driver:null,mark,drift:0,smoke:0,shown:{...ride.pose}};this.hopCars.set(ride.id,v);
         const entry=v;void loadRig(AVATARS[ride.user%AVATARS.length]!).then(rig=>{
           if(this.disposed||this.hopCars.get(ride.id)!==entry){disposeObject(rig.root);return;}
           entry.driver=rig;this.scene.add(rig.root);setPose(rig,'ride');
@@ -5929,12 +6043,78 @@ export class CityScene {
           s.x+=(target.x-s.x)*t;s.y+=(target.y-s.y)*t;s.z+=(target.z-s.z)*t;s.heading+=Math.atan2(Math.sin(target.heading-s.heading),Math.cos(target.heading-s.heading))*t;
         }
       }
-      const p=v.shown;v.car.obj.position.set(p.x,p.y+v.car.lift*CAR_SCALE,p.z);v.car.obj.rotation.y=p.heading+(ride.crashed?.3:0);
+      const p=v.shown;v.car.obj.position.set(p.x,p.y+v.car.lift*CAR_SCALE,p.z);const hooked=ride.crashed&&HOP_CRASH_WAIT-Math.max(0,ride.wait)>HOP_TOW_HOOKED,wrecked=ride.crashed&&!hooked;v.drift+=(driftTarget(ride)-v.drift)*Math.min(1,dt*8);v.car.obj.rotation.y=p.heading+(wrecked?.3:v.drift);
+      if(!this.pixelOn&&Math.abs(v.drift)>.1){v.smoke+=dt;if(v.smoke>.16){v.smoke=0;this.addPuff(new THREE.Vector3(p.x-Math.sin(p.heading)*.4,p.y+.06,p.z-Math.cos(p.heading)*.4),.09,.35,'#bdbbb4');}}v.car.obj.rotation.x=hooked?-.14:0;if(hooked)v.car.obj.position.y+=.06;
       if(ride.crashed&&!v.car.obj.userData.hopCrashed){v.car.obj.userData.hopCrashed=true;v.car.obj.traverse(o=>{if(o instanceof THREE.Mesh){const m=o.material as THREE.MeshLambertMaterial;m.color?.multiplyScalar(.55);}});}
-      v.car.obj.rotation.z=ride.crashed?.12:ride.tier==='uncle'&&ride.speed>1?Math.sin(ride.travel*1.7)*.045:0;
+      v.car.obj.rotation.z=-v.drift*.13;
+      // 翻車（S191，使用者要四輪朝天、拖吊車到了再扶正）：出事 HOP_FLIP.roll 秒內翻一圈半、繞車身中心轉並彈起，
+      // 之後朝天停著，拖吊車到位前 HOP_FLIP.right 秒再翻半圈扶正；只是畫面
+      const flip=ride.crashed?hopFlip(HOP_CRASH_WAIT-Math.max(0,ride.wait)):null;
+      if(flip){
+        const h=(v.mark.position.y-.11)*CAR_SCALE,s=Math.sin(flip.roll),side=h/2*s;
+        v.car.obj.rotation.z=flip.roll;
+        v.car.obj.position.x+=Math.cos(p.heading)*side;v.car.obj.position.z-=Math.sin(p.heading)*side;
+        v.car.obj.position.y+=h/2*(1-Math.cos(flip.roll))+flip.hop;
+      }
+      v.mark.visible=!ride.crashed||hooked;
       this.placeHeadlights(v.car.lights,!this.pixelOn&&ride.flashing&&Math.floor(ride.age*8)%2===0,p.x,p.y,p.z,p.heading);
       v.car.obj.visible=!this.pixelOn;
-      if(v.driver){const s={x:p.x+Math.cos(p.heading)*.11,z:p.z-Math.sin(p.heading)*.11,heading:p.heading};placeSeated(v.driver,s,p.y,0,0,-.16);v.driver.root.visible=!this.pixelOn;v.driver.mixer.update(dt);}
+      if(v.driver){const s={x:p.x+Math.cos(p.heading)*.11,z:p.z-Math.sin(p.heading)*.11,heading:p.heading};placeSeated(v.driver,s,p.y,0,0,-.16);v.driver.root.visible=!this.pixelOn&&!ride.crashed;v.driver.mixer.update(dt);}
+    }
+    this.chaseUncles(dt);
+  }
+  // 阿伯的配角（S191，只是畫面、不擋人車、不同步，每台電腦照同步來的行程自己畫）：
+  // 載客跑過 HOP_CHASE_FROM 起警車沿同路線跟在後面閃燈；出事後救護車從後面開來停旁邊、拖吊車倒車到車頭前，
+  // 停留結束拖吊車吊起車頭拖走，救護車、警車跟在後面；行程收掉就一起收。位置都往目標平滑靠（換階段不瞬移）
+  /** 開發時網址 `?hopcrash`：阿伯每趟必定出事（只有車流主機判定；正式建置不會呼叫） */
+  private hopForceCrash=false;
+  setHopForceCrash(on:boolean){this.hopForceCrash=on;}
+  private hopCrew=new Map<string,Partial<Record<'cop'|'amb'|'tow',{v:CruiserView;p:HopPosition&{heading:number}}>>>();
+  private chaseUncles(dt:number) {
+    const live=new Set<string>(),blink=Math.floor(performance.now()/250)%2,cones:{x:number;y:number;z:number;ry:number}[]=[];
+    const smooth=(k:number)=>k<=0?0:k>=1?1:k*k*(3-2*k);
+    for(const r of this.hop?.rides??[]){
+      if(r.tier!=='uncle')continue;
+      const chasing=r.phase==='IN_TRANSIT'&&r.travel>r.trip.length*HOP_CHASE_FROM,crew=this.hopCrew.get(r.id)??{};
+      const goals:Partial<Record<'cop'|'amb'|'tow',HopPosition&{heading:number}>>={};
+      // 沿路線的位置；s 是負的就從起點往後延伸（事故現場在路線起點）
+      const along=(s:number,side=0)=>{
+        const base=s>=0?pointOnHopRoute(r.plan,s):(()=>{const p=pointOnHopRoute(r.plan,0);return {...p,x:p.x-Math.sin(p.heading)*-s,z:p.z-Math.cos(p.heading)*-s};})();
+        return {...base,x:base.x-Math.cos(base.heading)*side,z:base.z+Math.sin(base.heading)*side};
+      };
+      // 管制三角錐：出事地點（離場路線起點）後方斜斜一排往路中間收，拖吊離開現場後立即收掉，不等待車隊走完整段
+      if(r.crashed&&(r.wait>0||r.departing&&r.travel<4))for(const [s,side] of HOP_CONES){const c=along(s,side);cones.push({x:c.x,y:c.y,z:c.z,ry:c.heading});}
+      if(chasing)goals.cop=pointOnHopRoute(r.plan,Math.max(0,r.travel-HOP_CHASE_GAP-r.speed*.25));
+      else if(r.crashed&&(r.wait>0||r.departing)){
+        const e=HOP_CRASH_WAIT-Math.max(0,r.wait),t=r.departing&&r.wait<=0?r.travel:0;
+        if(crew.cop)goals.cop=along(t-HOP_CREW.cop);
+        if(e>HOP_CREW.ambAt)goals.amb=along(t-HOP_CREW.amb-HOP_CREW.ambRun*(1-smooth((e-HOP_CREW.ambAt)/HOP_CREW.ambSecs)),HOP_CREW.ambSide*Math.max(0,1-t/4));
+        if(e>HOP_CREW.towAt)goals.tow=along(t+HOP_CREW.tow+HOP_CREW.towRun*(1-smooth((e-HOP_CREW.towAt)/HOP_CREW.towSecs)));
+      }
+      for(const k of ['cop','amb','tow'] as const){
+        const g=goals[k];if(!g)continue;
+        let c=crew[k];
+        if(!c){const v=this.makeCruiserView(VEHICLES.indexOf(HOP_CREW_LOOK[k].model),HOP_CREW_LOOK[k].colors,HOP_CREW_LOOK[k].y);if(!v)continue;c={v,p:{...g}};crew[k]=c;}
+        const a=Math.min(1,dt*6);
+        c.p.x+=(g.x-c.p.x)*a;c.p.y+=(g.y-c.p.y)*a;c.p.z+=(g.z-c.p.z)*a;c.p.heading+=Math.atan2(Math.sin(g.heading-c.p.heading),Math.cos(g.heading-c.p.heading))*a;
+        c.v.obj.position.set(c.p.x,c.p.y+c.v.lift*CAR_SCALE,c.p.z);c.v.obj.rotation.set(0,c.p.heading,0);
+        this.paintCruiserView(c.v,false,k==='tow'?Math.floor(performance.now()/400)%2:blink);c.v.obj.visible=!this.pixelOn;
+      }
+      for(const k of ['cop','amb','tow'] as const)if(crew[k]&&!goals[k]){this.freeCruiserView(crew[k]!.v);delete crew[k];}
+      if(crew.cop||crew.amb||crew.tow){this.hopCrew.set(r.id,crew);live.add(r.id);}
+    }
+    for(const [id,crew] of this.hopCrew)if(!live.has(id)){for(const c of Object.values(crew))if(c)this.freeCruiserView(c.v);this.hopCrew.delete(id);}
+    this.placeHopCones(cones);
+  }
+  // 全部事故共用一組 InstancedMesh（道路零件的三角錐，幾何共用不釋放），最多 HOP_CONE_MAX 個
+  private hopCones:THREE.InstancedMesh[]|null=null;
+  private placeHopCones(list:{x:number;y:number;z:number;ry:number}[]) {
+    const kit=this.roadKit?.cone;if(!kit||(!list.length&&!this.hopCones))return;
+    this.hopCones??=kit.map(km=>{const m=new THREE.InstancedMesh(km.geo,new THREE.MeshLambertMaterial({map:km.map,color:km.color}),HOP_CONE_MAX);m.frustumCulled=false;m.userData.mover=true;m.count=0;this.scene.add(m);return m;});
+    const n=Math.min(list.length,HOP_CONE_MAX),mat=new THREE.Matrix4(),q=new THREE.Quaternion(),pos=new THREE.Vector3(),scale=new THREE.Vector3(PROP_SCALE,PROP_SCALE,PROP_SCALE),up=new THREE.Vector3(0,1,0);
+    for(const m of this.hopCones){
+      for(let i=0;i<n;i++){const c=list[i]!;mat.compose(pos.set(c.x,c.y,c.z),q.setFromAxisAngle(up,c.ry),scale);m.setMatrixAt(i,mat);}
+      m.count=n;m.instanceMatrix.needsUpdate=true;m.visible=n>0&&!this.pixelOn;
     }
   }
   private rideHop(dt:number) {
@@ -5955,7 +6135,7 @@ export class CityScene {
     v.car.obj.traverse(o=>{if(o instanceof THREE.Mesh)(o.material as THREE.Material).dispose();});
     v.mark.geometry.dispose();(v.mark.userData.hopTexture as THREE.Texture)?.dispose();this.hopCars.delete(id);
   }
-  private clearHopCars(){for(const id of this.hopCars.keys())this.dropHopCar(id);}
+  private clearHopCars(){for(const id of this.hopCars.keys())this.dropHopCar(id);for(const crew of this.hopCrew.values())for(const c of Object.values(crew))if(c)this.freeCruiserView(c.v);this.hopCrew.clear();for(const m of this.hopCones??[]){this.scene.remove(m);(m.material as THREE.Material).dispose();m.dispose();}this.hopCones=null;}
 
   setTrafficHost(host: boolean, alone: boolean, connId: number | null, hostId: number|null = null) {
     if(hostId!==this.seaHostId)this.hopAcceptOlder=true;
@@ -12508,6 +12688,7 @@ export class CityScene {
   }
 
   private fly(to: THREE.Vector3, fromLook: THREE.Vector3, toLook: THREE.Vector3, toFov: number, done = () => {}) {
+    this.stopHopCrashCamera();
     if (this.pixelOn) {
       // 2D 沒有鏡頭動畫：3D 鏡頭直接擺到終點（切回 3D 時是對的），馬上落地
       this.camera.position.copy(to);
@@ -14970,6 +15151,8 @@ export class CityScene {
   private onKeyDown = (e: KeyboardEvent) => {
     // 組合鍵（Ctrl+S、Ctrl+D…）是瀏覽器或面板的快捷鍵，不算走路
     if (isEditable(e.target)) return;
+    if(this.hopRecoverLeft>0&&['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))this.hopRecoverLeft=0;
+    if(this.hopCrashCamera&&['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyT','KeyE','KeyV','KeyQ','Escape'].includes(e.code))this.stopHopCrashCamera();
     // 標記輪盤：按住 Alt（像 LOL），位置是按下那刻準心對到的；preventDefault 讓瀏覽器不把焦點移到選單
     if (e.code === 'AltLeft' || e.code === 'AltRight') {
       if (this.mode !== 'walk') return;
@@ -15119,6 +15302,7 @@ export class CityScene {
 
   // 開車時滑鼠繞著車看（PointerLockControls 轉的會被追車鏡頭的 lookAt 蓋掉）；靈敏度跟它一樣 0.002
   private onDriveLook = (e: MouseEvent) => {
+    if(this.hopCrashCamera&&this.look.isLocked&&(e.movementX||e.movementY))this.stopHopCrashCamera();
     // 開直升機也一樣（S35，使用者要求），上下看的範圍大一點
     const d = this.driving ?? (this.aboard || this.seaCombat?.active || this.seaPilot || this.aaGun ? this.heliLook : null); // 艦砲（S145）也用 heliLook，yaw 是絕對方向
     if (!d || !this.look.isLocked || this.paused || this.wheel || this.pingWheel || this.summonWheel) return; // 選盤開著時滑鼠是選格子
@@ -15724,14 +15908,14 @@ export class CityScene {
   }
 
   // 一台警車的樣子：車款 police 加紅藍閃燈（自己的、別人的警察共用）
-  private makeCruiserView(): CruiserView | null {
-    const car = this.makePeerCar(POLICE_VARIANT);
+  private makeCruiserView(variant = POLICE_VARIANT, colors: readonly string[] = ['#ff2a2a', '#2a6bff'], sirenY = 0.42): CruiserView | null {
+    const car = this.makePeerCar(variant);
     if (!car) return null;
     if (car.lights) car.lights.visible = false;
-    const siren = ['#ff2a2a', '#2a6bff'].map((color, i) => {
+    const siren = colors.map((color, i) => {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowMap, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
       sp.scale.setScalar(0.35);
-      sp.position.set(i ? -0.12 : 0.12, 0.42, 0);
+      sp.position.set(i ? -0.12 : 0.12, sirenY, 0);
       car.obj.add(sp);
       return sp;
     });
@@ -17850,10 +18034,13 @@ export class CityScene {
       // 死掉的人不擋（S33）
       if (d) list.push({ x: d.x, z: d.z, r: CAR_RADIUS, under: this.driving!.under && (inTrench(this.unders, d) || inUnderNode(this.unders, d)) });
       // 看詳細面板（暫停）時當一般障礙：車一直等，不會被撞（使用者決定）
-      else if (this.dead === null && !this.aboard) list.push({ x: this.eye.x, z: this.eye.z, r: PLAYER_RADIUS, person: !this.paused, under: this.walkUnder });
+      else if (this.dead === null && !this.aboard) list.push({ x: this.eye.x, z: this.eye.z, r: PLAYER_RADIUS, person: !this.paused&&this.hopRecoverLeft<=0, under: this.walkUnder });
     }
     for(const r of this.hop?.rides??[])if(r.pose.y<.1)list.push({x:r.pose.x,z:r.pose.z,r:CAR_RADIUS,under:r.pose.y<-.1});
-    for (const p of this.peerPoses('walk', 0).filter(p=>!(this.hop?.rides??[]).some(r=>['IN_TRANSIT','ARRIVED'].includes(r.phase)&&Math.hypot(r.pose.x-p.x,r.pose.z-p.z)<1))) list.push({ x: p.x, z: p.z, r: PLAYER_RADIUS, person: true });
+    for (const p of this.peerPoses('walk', 0).filter(p=>!(this.hop?.rides??[]).some(r=>['IN_TRANSIT','ARRIVED'].includes(r.phase)&&Math.hypot(r.pose.x-p.x,r.pose.z-p.z)<1))) {
+      const recovering=[...this.peers.values()].some(peer=>peer.state.mode==='walk'&&peer.state.pose==='pillion'&&Math.hypot(peer.shown.x-p.x,peer.shown.z-p.z)<.05);
+      list.push({ x:p.x,z:p.z,r:PLAYER_RADIUS,person:!recovering });
+    }
     for (const p of this.peers.values()) {
       if (p.state.mode === 'drive' && p.state.pose !== 'die' && !this.onDeck(p.lift, p.shown)) list.push({ x: p.shown.x, z: p.shown.z, r: CAR_RADIUS, under: p.lift < -0.05 && inUnderNode(this.unders, p.shown) || inTrench(this.unders, p.shown) });
     }
@@ -18372,6 +18559,7 @@ export class CityScene {
   }
 
   private clearCity() {
+    this.stopHopCrashCamera();
     this.hallObj = null;
     this.clubObj = null;
     this.pixelCovered = null;
@@ -18654,7 +18842,10 @@ export class CityScene {
     for (const o of objs) {
       o.updateMatrixWorld(true);
       o.traverse((c) => {
-        if ((c as THREE.Mesh).isMesh && box.setFromObject(c, true).min.y >= HIGH_MIN_Y) c.layers.enable(HIGH_LAYER);
+        if ((c as THREE.Mesh).isMesh) {
+          c.userData.hopBridge=true;
+          if(box.setFromObject(c, true).min.y >= HIGH_MIN_Y)c.layers.enable(HIGH_LAYER);
+        }
       });
     }
   }
@@ -19498,6 +19689,7 @@ export class CityScene {
     const dt = Math.min((now - this.lastFrame) / 1000, 0.1); // 分頁切回來時不要一步跨太遠
     this.lastFrame = now;
     if(this.hopSway){this.camera.rotateZ(-this.hopSway);this.hopSway=0;}
+    if(this.hopCrashCamera)this.camera.quaternion.copy(this.hopCrashCamera.look);
     this.updateAtmosphere(dt);
     // 角色只在這格有跑 walk()、updateTower 時由 updateAvatar 決定顯示（飛行中、落地那格、俯瞰都不畫）；傘只在空中開傘時畫
     if (this.avatar) this.avatar.root.visible = false;
@@ -19629,6 +19821,8 @@ export class CityScene {
       this.lastPromptLabel = label;
       this.events.promptLabel?.(label);
     }
+    this.updateHopRecovery(dt);
+    this.updateHopCrashCamera(dt);
     this.hopSickLeft=Math.max(0,this.hopSickLeft-dt);
     if(this.hopSickLeft>0&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches){this.hopSway=Math.sin(now/360)*.018*this.hopNausea();this.camera.rotateZ(this.hopSway);}
     this.updateTowerHint();
@@ -19642,7 +19836,9 @@ export class CityScene {
     this.weatherFx.update(dt, this.camera, this.weather, this.timeMix, weatherShelter,
       this.pixelOn ? undefined : (point) => {
         if (this.swimmingAt(point, 0) || inHomePool(this.home, point)) return null;
-        return this.groundAt(point, 0);
+        const ground=this.groundAt(point,0),deck=this.highway?highwayHeight(this.highway,point):null;
+        if(deck!==null&&deck>ground+.4)return null; // 橋下遮雨，不直接累積雪與水。
+        return ground;
       });
     this.skyBodies.update(this.camera, this.atm.bodies, this.atm.night, Math.max(this.weather.rain, this.weather.snow * 0.6), this.timeMix);
     this.updateFireworks();

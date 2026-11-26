@@ -7,7 +7,7 @@ import {hopOptions,crashChance,type HopTier} from './options';
 import type {HopQuote,HopView} from './ui';
 const props=defineProps<{scene:CityScene|null}>();
 const view=ref<HopView|null>(null),selected=ref(''),search=ref(''),preview=ref<HopQuote|null>(null),unreachable=ref(false);
-const tier=ref<HopTier>('standard');
+const tier=ref<HopTier>('standard'),dismissed=ref('');
 function selectTier(value:HopTier){tier.value=value;if(selected.value)choose(selected.value);}
 let timer:ReturnType<typeof setInterval>|undefined;
 function refresh(){view.value=props.scene?.hopView()??null;}
@@ -59,6 +59,12 @@ const eta=(s:number)=>s<60?`${Math.max(1,Math.ceil(s))} 秒`:`${Math.ceil(s/60)}
     <p v-else>車已安全停靠。按 E 下車，或點下方按鈕。</p>
     <button v-if="phase==='WAITING_PASSENGER' || phase==='ARRIVED'" :disabled="view.pending" @click="scene?.hopAction(phase==='ARRIVED'?'exit':'board');refresh()">{{phase==='ARRIVED'?'下車':'上車（請先靠近自己的車）'}}</button>
     <button v-if="['PICKUP_EN_ROUTE','WAITING_PASSENGER'].includes(phase!)" :disabled="view.pending" class="secondary" @click="scene?.hopAction('cancel');refresh()">取消行程</button>
+   </template>
+   <template v-else-if="view.ride?.phase==='FAILED' && dismissed!==view.ride.id">
+    <PageHeading title="行程已終止" />
+    <p>{{view.ride.reason}}</p>
+    <p v-if="view.rescuing" role="status">事故救援處理中，叫車服務暫停。</p>
+    <button v-else @click="dismissed=view.ride.id;selected='';preview=null">重新選擇行程</button>
    </template>
    <template v-else-if="selected">
     <small>確認接送</small><PageHeading :title="target?.name ?? ''" />

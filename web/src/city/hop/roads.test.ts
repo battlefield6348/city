@@ -1,7 +1,15 @@
 import { describe,it,expect } from 'vitest';
-import { buildGraph,nearestStop,route,pointOnRoute,routeSpeed,type Road } from './roads';
+import { buildGraph,outsideRoad,nearestStop,route,pointOnRoute,routeSpeed,type Road } from './roads';
 const road=(id:string,x1:number,z1:number,x2:number,z2:number,y=0):Road=>({id,width:2.4,speed:3,points:[{x:x1,z:z1,y},{x:x2,z:z2,y}]});
 describe('Hop real road routing',()=>{
+ it('keeps an accident exit outside both roads at a crossing and ignores another height',()=>{
+  const graph=buildGraph([road('street',-15,0,15,0),road('cross',0,-15,0,15)]);
+  expect(outsideRoad(graph,{x:.8,y:0,z:1.45})).toBe(false);
+  const stop=nearestStop(graph,{x:.8,y:0,z:.6},p=>outsideRoad(graph,p),12);
+  expect(stop).not.toBeNull();expect(outsideRoad(graph,stop!.walk)).toBe(true);
+  expect(outsideRoad(graph,{x:0,y:2,z:0})).toBe(true);
+ });
+
  it('splits a T junction in the middle of a road and follows the right-hand lane through it',()=>{
   const graph=buildGraph([road('street',0,0,30,0),road('branch',15,0,15,30)]);
   const a=nearestStop(graph,{x:4,y:0,z:2})!,b=nearestStop(graph,{x:17,y:0,z:25})!;
@@ -37,6 +45,11 @@ describe('Hop real road routing',()=>{
   let before=pointOnRoute(plan,1).heading,max=0;
   for(let s=1.01;s<plan.length-.1;s+=.01){const h=pointOnRoute(plan,s).heading;max=Math.max(max,Math.abs(Math.atan2(Math.sin(h-before),Math.cos(h-before))));before=h;}
   expect(max).toBeLessThan(.08);
+ });
+
+ it('holds lane position and cruise speed when crossing consecutive straight junctions',()=>{
+  const g=buildGraph([road('street',0,0,80,0),road('a',20,0,20,20),road('b',40,0,40,-20)]),r=route(g,nearestStop(g,{x:4,y:0,z:2})!,nearestStop(g,{x:75,y:0,z:2})!)!;
+  for(let s=8;s<55;s+=.02){const p=pointOnRoute(r,s);expect(p.z).toBeCloseTo(.6,6);expect(p.heading).toBeCloseTo(Math.PI/2,6);expect(p.speed).toBe(3);}
  });
 
 });

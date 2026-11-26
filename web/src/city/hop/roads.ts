@@ -70,6 +70,13 @@ function offset(edge:Edge,along:number,amount:number):Position {
   const p=mix(edge.a,edge.b,along/edge.length);
   return {x:p.x-dz*amount,y:p.y,z:p.z+dx*amount};
 }
+/** Full road footprint including crossing roads, not just the selected curb. */
+export function outsideRoad(graph:Graph,p:Position,margin=.15):boolean {
+  return !graph.edges.some(e=>{
+    const q=projection(e.a,e.b,p);
+    return Math.abs(q.y-p.y)<.5&&Math.hypot(q.x-p.x,q.z-p.z)<e.width/2+margin;
+  });
+}
 export function nearestStop(graph:Graph,p:Position,safe:(p:Position)=>boolean=()=>true,maxWalk=35,allow:(edge:Edge)=>boolean=()=>true):Stop|null {
   let best:Stop|null=null,score=maxWalk;
   for(const e of graph.edges) {
@@ -85,8 +92,30 @@ export function nearestStop(graph:Graph,p:Position,safe:(p:Position)=>boolean=()
   }
   return best;
 }
+/** Nearby alternative curbs, one safe position per directed edge. */
+export function nearbyStops(graph:Graph,p:Position,safe:(p:Position)=>boolean,maxWalk=35,limit=8):Stop[]{
+  const candidates:Stop[]=[];
+  for(const e of graph.edges){
+    if(e.length<1.8||graph.components[e.from]!==graph.primary)continue;
+    const q=projection(e.a,e.b,p);if(Math.abs(q.y-p.y)>1.2)continue;
+    for(const shift of [0,-1,1,-2,2,-3,3]){
+      const along=Math.max(.85,Math.min(e.length-.85,q.t*e.length+shift)),walk=offset(e,along,e.width/2+.25);if(distance(walk,p)>maxWalk)continue;
+      const car=offset(e,along,Math.max(.3,e.width/2-.34));candidates.push({edge:e.id,along,walk,car:{...car,heading:Math.atan2(e.b.x-e.a.x,e.b.z-e.a.z)}});
+    }
+  }
+  candidates.sort((a,b)=>distance(a.walk,p)-distance(b.walk,p));
+  const result:Stop[]=[],seen=new Set<number>();
+  for(const s of candidates){
+    if(seen.has(s.edge)||!safe(s.walk))continue;
+    if(result.length&&distance(s.walk,p)>distance(result[0]!.walk,p)+4)break;
+    result.push(s);seen.add(s.edge);if(result.length===limit)break;
+  }
+  return result;
+}
 /** A* on directed road edges. Same-height crossings are the only permitted joins. */
-export function route(graph:Graph,from:Stop,to:Stop):Route|null {
+/** `shortest`：阿伯只看距離、不管哪條路比較快（會鑽小段、山路）。 */
+export function route(graph:Graph,from:Stop,to:Stop,shortest=false):Route|null {
+  const h=shortest?1:4;
   const start=graph.edges[from.edge],goal=graph.edges[to.edge];if(!start||!goal)return null;
   let path:number[]=[];
   if(start.id!==goal.id||to.along<from.along) {
@@ -95,13 +124,13 @@ export function route(graph:Graph,from:Stop,to:Stop):Route|null {
     const open=[start.id],cost=new Map([[start.id,0]]),parent=new Map<number,number>(),closed=new Set<number>();
     let found:number|null=null;
     while(open.length){
-      let k=0;for(let i=1;i<open.length;i++)if(cost.get(open[i]!)!+distance(graph.edges[open[i]!]!.b,goal.a)/4<cost.get(open[k]!)!+distance(graph.edges[open[k]!]!.b,goal.a)/4)k=i;
+      let k=0;for(let i=1;i<open.length;i++)if(cost.get(open[i]!)!+distance(graph.edges[open[i]!]!.b,goal.a)/h<cost.get(open[k]!)!+distance(graph.edges[open[k]!]!.b,goal.a)/h)k=i;
       const id=open.splice(k,1)[0]!;if(closed.has(id))continue;closed.add(id);
       const prev=graph.edges[id]!,deadEnd=(graph.out[prev.to]?.length??0)===1;
       if(prev.to===goal.from&&(goal.to!==prev.from||deadEnd)){found=id;break;}
       for(const next of graph.out[prev.to]??[]){
         const e=graph.edges[next]!;if(e.to===prev.from&&!deadEnd)continue;
-        const value=cost.get(id)!+e.length/e.speed;if(value>=(cost.get(next)??Infinity))continue;
+        const value=cost.get(id)!+(shortest?e.length:e.length/e.speed);if(value>=(cost.get(next)??Infinity))continue;
         cost.set(next,value);parent.set(next,id);open.push(next);
       }
     }
@@ -118,9 +147,14 @@ export function route(graph:Graph,from:Stop,to:Stop):Route|null {
     const a=offset(e,begin,side),b=offset(e,Math.max(begin,end),side);
     add(a,e.speed);add(b,e.speed);
     const next=graph.edges[chain[i+1]??-1];if(!next)continue;
-    add(b,1.5);
     const p2=offset(next,Math.min(.7,next.length/3),Math.min(.65,next.width/4));
     const u=sub(e.b,e.a),v=sub(next.b,next.a),det=cross(u,v);
+    if(Math.abs(det)<1e-8&&u.x*v.x+u.z*v.z>0){
+      // Straight junction: stay in the lane. A centreline control point made
+      // every straight crossing veer inward and back out again.
+      add(b,Math.min(e.speed,next.speed));add(p2,next.speed);continue;
+    }
+    add(b,1.5);
     let control=graph.nodes[e.to]!;
     if(Math.abs(det)>1e-8){const t=cross(sub(p2,b),v)/det;control={x:b.x+u.x*t,z:b.z+u.z*t,y:(b.y+p2.y)/2};}
     for(let k=1;k<=6;k++){const t=k/6,s=1-t;add({x:s*s*b.x+2*s*t*control.x+t*t*p2.x,z:s*s*b.z+2*s*t*control.z+t*t*p2.z,y:b.y+(p2.y-b.y)*t},1.5);}

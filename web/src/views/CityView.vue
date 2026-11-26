@@ -2,7 +2,7 @@
 import type { SwimStatus } from '@/city/swimming';
 import CityLoadingTips from '@/components/CityLoadingTips.vue';
 import { countdownText, LAUNCH_AT, launchPhase } from '@/city/launchEvent';
-import { computed, defineAsyncComponent, reactive, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, defineAsyncComponent, reactive, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { NButton, NDrawer, NDrawerContent, NModal, NSelect, NSpin, useMessage, type GlobalThemeOverrides } from 'naive-ui';
 
@@ -526,6 +526,7 @@ onMounted(async () => {
     },
     car: (h) => (carHint.value = h),
     hopNotice: (text)=>{hopNotice.value=text;if(text)message.info(`Hop · ${text}`,{duration:5000});},
+    hopCrash: ()=>openHopIncident(),
     promptLabel: (label) => (promptLabel.value = label),
     rush: (info) => (rushHud.value = info),
     rushHit: (cause) => (rushHit.value = { cause, n: (rushHit.value?.n ?? 0) + 1 }),
@@ -640,6 +641,7 @@ onMounted(async () => {
   if (import.meta.env.DEV) {
     scene.value.setClockOverride(typeof route.query.time === 'string' ? parseClock(route.query.time) : null);
     scene.value.setSeasonOverride(typeof route.query.season === 'string' ? parseSeason(route.query.season) : null);
+    scene.value.setHopForceCrash(route.query.hopcrash !== undefined); // ?hopcrash：Hop 阿伯每趟必定出事（測事故畫面）
     if (typeof route.query.rush === 'string') scene.value.setRushTest(Number(route.query.rush) || 20); // ?rush=秒：下一場 PS5 搶購賽幾秒後開跑
   }
   scene.value.setPaused(!!openKey.value);
@@ -750,6 +752,7 @@ function onUpdated(updated: IssueDetail) {
 }
 // 遊戲內手機（S31）：走路、開車時按 T 開關；暫停時場景不處理按鍵，所以 T 由這裡聽
 const phoneOpen = ref(false);
+const phoneRef=ref<InstanceType<typeof CityPhone>|null>(null);
 // 武器店（S35）：場景在櫃台前按 E 時打開；開著時跟手機一樣暫停
 // 郊區聖地（S38-2 起）：站在平台上按 E 打開那座的面板；開著時跟武器店一樣暫停
 const templeOpen = ref<SiteKind | null>(null);
@@ -1179,6 +1182,10 @@ function setPhone(open: boolean) {
     tickClock();
   }
   phoneOpen.value = open;
+}
+function openHopIncident(){
+  peachSession.locked=false;peachSession.tab='hop';setPhone(true);
+  void nextTick(()=>phoneRef.value?.openApp('hop'));
 }
 function setMap(open: boolean) {
   if (open) phoneOpen.value = false;
@@ -1848,6 +1855,7 @@ onBeforeUnmount(offChange);
           <div v-if="cityMode === 'walk' && !rebuildHud && carHint !== 'gunnery' && !locked && !cookView && !view2d && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
         </div>
         <city-phone
+          ref="phoneRef"
           v-if="phoneOpen"
           :minute="peachMinute"
           :game-day="peachDay"
