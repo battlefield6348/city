@@ -8,7 +8,7 @@ import {
   type Life, type Special, type Stats, type Upgrade,
 } from './rules';
 import {
-  DAMAGE, DEPTH, KNOCK, SEG, THROW_DAMAGE, VIEW_W, GRAB_REACH, aroundBox, cameraX, frontBox, inBox, knock, makeFighter,
+  DAMAGE, DEPTH, KNOCK, SEG, STAR_DAMAGE, THROW_DAMAGE, VIEW_W, GRAB_REACH, aroundBox, cameraX, frontBox, inBox, knock, makeFighter,
   spawnEnemies, stepEnemies, stepFighter, stepShots, type Enemy, type Fighter, type Input, type Shot,
 } from './sim';
 import { ENEMY_KINDS, FOOD, PROP_KINDS, packWorld, parseLobby, parseMsg, type Lobby, type Msg, type PlayerWire, type WorldWire } from './wire';
@@ -20,10 +20,12 @@ const REVIVE_REACH = 22;
 const FOOD_HEAL = 0.25;
 const FOOD_CHANCE = 0.3;
 const BUBBLE_SECONDS = 2.2;
+/** 丟出去的東西在線上的編號（PlayerWire.pj 第 4 欄、break 特效的 range）。 */
+export const SHOT_KIND = { crate: 1, rock: 2, star: 3 } as const;
 
 export interface Peer { conn: number; user: number; p: PlayerWire | null; at: number; bubble: { text: string; until: number } | null }
 /** 特效：pts 是雷電打到的位置（畫面上的敵人）。 */
-export interface Fx { kind: Special | 'hit'; x: number; y: number; t: number; face: 1 | -1; range: number; pts?: [number, number][] }
+export interface Fx { kind: Special | 'hit' | 'break'; x: number; y: number; t: number; face: 1 | -1; range: number; pts?: [number, number][] }
 interface HostState {
   enemies: Enemy[]; shots: Shot[]; props: WorldWire['pr']; drops: WorldWire['d']; nextId: number;
   rand: () => number; kills: Map<number, number>; lastHitter: Map<number, number>; picked: Set<number>; hits: WorldWire['hit'];
@@ -427,7 +429,11 @@ function stepMe(inp: Input, revive: boolean, dt: number) {
     for (const peerP of teammates()) if (inBox(box, peerP.p!)) ff.push([peerP.conn, hit(dmg, atk, true)]);
   };
   if (ev.melee) strike(frontBox(f), DAMAGE[ev.melee] ?? 10, (KNOCK[ev.melee] ?? 6) * f.face);
-  if (ev.thrown) s.myShots.push({ x: f.x + f.face * 8, y: f.y, z: 10, vx: f.face * 220, dmg: THROW_DAMAGE, kind: ev.thrown, owner: s.me });
+  if (ev.thrown) {
+    const star = ev.thrown === 'star';
+    s.myShots.push({ x: f.x + f.face * 8, y: f.y, z: 10, vx: f.face * (star ? 280 : 220), dmg: star ? STAR_DAMAGE : THROW_DAMAGE, kind: ev.thrown, owner: s.me });
+    hooks.sfx('blip');
+  }
   if (ev.cast) {
     const pw = specialPower(ev.cast, s.stats.special);
     castFx(ev.cast, f.x, f.y, f.face, pw.range);
@@ -445,6 +451,7 @@ function stepMe(inp: Input, revive: boolean, dt: number) {
   const enemyBodies = w.e.filter((e) => e[5] > 0).map((e) => ({ id: e[0], x: e[2], y: e[3], z: e[4], mate: 0 }));
   const mates = teammates().map((m) => ({ id: -1, x: m.p!.x, y: m.p!.y, z: m.p!.z, mate: m.conn }));
   for (const { shot, target } of stepShots(s.myShots, dt, w.cam, w.cam + VIEW_W, [...enemyBodies, ...mates], () => true)) {
+    s.fx.push({ kind: 'break', x: shot.x, y: shot.y, t: 0, face: shot.vx > 0 ? 1 : -1, range: SHOT_KIND[shot.kind] });
     if (target.mate) ff.push([target.mate, hit(shot.dmg, atk, true)]);
     else hits.push([target.id, hit(shot.dmg, atk, false), Math.sign(shot.vx) * 20]);
   }
@@ -512,7 +519,7 @@ function myWire(): PlayerWire {
   if (pendingCast !== null) { p.k = pendingCast; pendingCast = null; }
   if (f.shieldT > 0) p.sh = 1;
   if (s.reviveT > 0) p.rv = Math.min(1, s.reviveT / REVIVE_SECONDS);
-  if (s.myShots.length) p.pj = s.myShots.slice(0, 6).map((x) => [Math.round(x.x), Math.round(x.y), Math.round(x.z)]);
+  if (s.myShots.length) p.pj = s.myShots.slice(0, 6).map((x) => [Math.round(x.x), Math.round(x.y), Math.round(x.z), SHOT_KIND[x.kind] * Math.sign(x.vx)]);
   return p;
 }
 

@@ -6,7 +6,7 @@ import { avatarOf } from '@/city/avatars';
 import { SPECIALS, SPECIAL_LABEL, isBoss, type Special } from './rules';
 import { VIEW_H, VIEW_W, attacking, type Act } from './sim';
 import { ENEMY_KINDS, FOOD, type PlayerWire } from './wire';
-import { myKills, s, teammates, type Fx } from './session';
+import { SHOT_KIND, myKills, s, teammates, type Fx } from './session';
 import { personName } from '../store';
 
 const A = '/guild/assets';
@@ -179,12 +179,66 @@ function bolt(ctx: CanvasRenderingContext2D, x: number, y: number, seed: number)
   }
 }
 
+// 丟出去的箱子、罐子：地上一塊影子、本體每 1/12 秒轉 90 度（像素圖不轉任意角度），後面拖兩個淡淡的殘影
+function thrown(ctx: CanvasRenderingContext2D, x: number, y: number, z: number, k: number, t: number, house: HTMLImageElement | null, element: HTMLImageElement | null) {
+  const dir = Math.sign(k);
+  if (Math.abs(k) === SHOT_KIND.star) return star(ctx, x, y, z, t, dir);
+  const [sheet, cx, cy] = Math.abs(k) === SHOT_KIND.crate ? [house, 19, 15] : [element, 2, 9];
+  block(ctx, sx(x) - 5, sy(y) - 1, 10, 2, 'rgba(0,0,0,0.28)');
+  if (!sheet) return;
+  const turn = Math.floor(t * 12) % 4;
+  for (const [back, alpha] of [[14, 0.2], [7, 0.4], [0, 1]] as const) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(sx(x) - back * dir, sy(y, z) - 6);
+    ctx.rotate((dir * turn * Math.PI) / 2);
+    ctx.drawImage(sheet, cx * 16, cy * 16, 16, 16, -8, -8, 16, 16);
+    ctx.restore();
+  }
+}
+
+// 飛鏢（手裡劍）：2×2 方塊拼的四角星，逐格轉 45 度，後面一道淡淡的殘影
+function star(ctx: CanvasRenderingContext2D, x: number, y: number, z: number, t: number, dir: number) {
+  const px = sx(x), py = sy(y, z) - 6, diag = Math.floor(t * 16) % 2;
+  block(ctx, px - 3, sy(y) - 1, 6, 2, 'rgba(0,0,0,0.25)');
+  ctx.save();
+  ctx.globalAlpha = 0.35;
+  block(ctx, px - dir * 8 - 3, py - 1, 6, 2, '#b8c4d0');
+  ctx.restore();
+  const arms: [number, number][] = diag ? [[-4, -4], [2, -4], [-4, 2], [2, 2]] : [[-1, -5], [-1, 3], [-5, -1], [3, -1]];
+  for (const [ax, ay] of arms) block(ctx, px + ax, py + ay, 2, 2, '#9aa6b4');
+  block(ctx, px - 2, py - 2, 4, 4, '#dfe6ee');
+  block(ctx, px - 1, py - 1, 2, 2, '#4a5260');
+}
+
+// 敵人丟的石頭：2×2 方塊拼的小石頭，亮面跟著翻，地上一塊影子
+function pebble(ctx: CanvasRenderingContext2D, x: number, y: number, z: number, t: number) {
+  const px = sx(x), py = sy(y, z) - 4, f = Math.floor(t * 12) % 2;
+  block(ctx, px - 3, sy(y) - 1, 6, 2, 'rgba(0,0,0,0.28)');
+  block(ctx, px - 3, py - 2, 6, 5, '#4a4a52');
+  block(ctx, px - 2, py - 3, 4, 6, '#4a4a52');
+  block(ctx, px - 2, py - 2, 4, 4, '#8a8a92');
+  block(ctx, f ? px : px - 2, f ? py : py - 2, 2, 2, '#c8c8d0');
+}
+
 function drawFx(ctx: CanvasRenderingContext2D, fx: Fx) {
   const x = sx(fx.x), ground = sy(fx.y), t = fx.t;
   switch (fx.kind) {
     case 'hit':
       strip(ctx, FX_SHEET.spark, t, x, ground - 10, 1.5);
       break;
+    case 'break': {
+      // 砸中：一團煙，加四片碎屑往外噴再落下（箱子木頭色、罐子陶土色）
+      if (fx.range === SHOT_KIND.star) { strip(ctx, FX_SHEET.spark, t, x, ground - 10, 1.5); break; }
+      strip(ctx, FX_SHEET.smoke, t, x, ground - 10, 0.7);
+      const [c1, c2] = fx.range === SHOT_KIND.crate ? ['#a8703a', '#6a4422'] : ['#e07a3a', '#8a3a1a'];
+      for (let i = 0; i < 4; i++) {
+        const vx = (i - 1.5) * 26 + fx.face * 10, vy = -50 - (i % 2) * 20;
+        const cx = x + vx * t, cy = ground - 10 + vy * t + 160 * t * t;
+        if (cy < ground) block(ctx, cx, cy, 2, 2, i % 2 ? c1 : c2);
+      }
+      break;
+    }
     case 'fire': {
       const n = Math.max(3, Math.floor(fx.range / 16));
       for (let k = 0; k < n; k++) flame(ctx, x + fx.face * (14 + k * 16), ground - (k % 2) * 3, t - k * 0.03, k);
@@ -250,7 +304,7 @@ export function draw(ctx: CanvasRenderingContext2D) {
       if (!boss) bar(ctx, sx(x) - 8, sy(y, z) - 19, 16, hp / maxHp, '#e04848');
     } });
   }
-  for (const [x, y, z] of w.sh) list.push({ y, draw: () => { ctx.fillStyle = '#8a8a92'; ctx.fillRect(sx(x) - 2, sy(y, z) - 2, 4, 4); } });
+  for (const [x, y, z] of w.sh) list.push({ y, draw: () => pebble(ctx, x, y, z, t) });
   const drawPlayer = (p: PlayerWire, user: number, name: string, mine: boolean, bubbleText: string | null) => {
     list.push({ y: p.y, draw: () => {
       const ghost = p.l === 'ghost';
@@ -266,7 +320,7 @@ export function draw(ctx: CanvasRenderingContext2D) {
         text(ctx, mine ? `倒地 ${Math.ceil(s.f.downT)}` : '倒地！按住 E 救', sx(p.x), sy(p.y) - 26, '#ff8080');
       }
       if (p.rv) bar(ctx, sx(p.x) - 10, sy(p.y, z) + 4, 20, p.rv, '#7ee08a');
-      for (const [px, py, pz] of p.pj ?? []) { ctx.fillStyle = '#b07a4a'; ctx.fillRect(sx(px) - 3, sy(py, pz) - 3, 6, 6); }
+      for (const [px, py, pz, k] of p.pj ?? []) thrown(ctx, px, py, pz, k, t, house, element);
       if (bubbleText) bubble(ctx, bubbleText, sx(p.x), sy(p.y, z) - 28);
     } });
   };
@@ -277,7 +331,7 @@ export function draw(ctx: CanvasRenderingContext2D) {
     drawPlayer(peer.p, peer.user, personName(peer.user), false, peer.bubble && peer.bubble.until > t ? peer.bubble.text : null);
   }
   const f = s.f;
-  drawPlayer({ x: f.x, y: f.y, z: f.z, f: f.face, a: f.act, hp: f.hp, mh: s.stats.maxHp, l: f.life, av: s.avatar, sp: null, sh: f.shieldT > 0 ? 1 : undefined, held: f.held === 'crate' ? 1 : f.held === 'rock' ? 2 : 0, rv: s.reviveT ? s.reviveT / 2 : undefined, pj: s.myShots.map((x) => [x.x, x.y, x.z]) },
+  drawPlayer({ x: f.x, y: f.y, z: f.z, f: f.face, a: f.act, hp: f.hp, mh: s.stats.maxHp, l: f.life, av: s.avatar, sp: null, sh: f.shieldT > 0 ? 1 : undefined, held: f.held === 'crate' ? 1 : f.held === 'rock' ? 2 : 0, rv: s.reviveT ? s.reviveT / 2 : undefined, pj: s.myShots.map((x) => [x.x, x.y, x.z, SHOT_KIND[x.kind] * Math.sign(x.vx)]) },
     s.myUser, '我', true, s.bubble && s.bubble.until > t ? s.bubble.text : null);
   list.sort((a, b) => a.y - b.y);
   for (const d of list) d.draw();

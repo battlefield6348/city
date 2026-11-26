@@ -9,7 +9,7 @@ export const SEG = 400; // 每段的間距：第 n 段的戰場從 x = n*SEG 開
 export const WALK = 70; // 每秒像素（橫）；深度方向 0.65 倍
 export const GRAVITY = 520;
 export const JUMP_V = 160;
-export const DASH_SECONDS = 0.25;
+export const RUN = 2; // 跑步的速度倍率
 export const COMBO_WINDOW = 0.35;
 export const ATTACK_SECONDS = 0.28;
 export const HIT_AT = 0.1; // 出手後第幾秒判定（只判一次）
@@ -23,9 +23,13 @@ export const ACTS: readonly Act[] = ['idle', 'walk', 'atk1', 'atk2', 'atk3', 'ju
 export const DAMAGE: Partial<Record<Act, number>> = { atk1: 10, atk2: 10, atk3: 16, jatk: 14 };
 export const KNOCK: Partial<Record<Act, number>> = { atk1: 6, atk2: 6, atk3: 28, jatk: 18 };
 export const THROW_DAMAGE = 18;
+// 遠程基本攻擊（使用者：只有近戰不夠）：A 丟飛鏢，比近戰弱、有冷卻、子彈無限
+export const STAR_DAMAGE = 7;
+export const STAR_COOLDOWN = 0.5;
 
 export interface Body { x: number; y: number; z: number; face: 1 | -1 }
-export interface Input { dx: number; dy: number; atk: boolean; jump: boolean; dash: boolean; special: boolean }
+/** tap：這格剛按下的左右（1／-1，0 沒按）；run：那一下是連按第二下。按下放開可能落在同一格，所以不能只看 dx。 */
+export interface Input { dx: number; dy: number; atk: boolean; jump: boolean; run: boolean; tap: number; shoot: boolean; special: boolean }
 export type Held = 'crate' | 'rock' | null;
 export interface Fighter extends Body {
   vz: number;
@@ -35,29 +39,31 @@ export interface Fighter extends Body {
   hitDone: boolean;
   combo: number; // 上一招是第幾段
   comboT: number; // 距離上一招結束多久
-  dashT: number;
+  run: 0 | 1 | -1; // 跑步中的方向（使用者：連按兩下持續跑，按反方向才停）
   downs: number;
   life: Life;
   downT: number;
   held: Held;
   special: Special | null;
   shieldT: number;
+  shootCd: number;
 }
 
 export function makeFighter(x: number, y: number): Fighter {
-  return { x, y, z: 0, vz: 0, face: 1, hp: 100, act: 'idle', actT: 0, hitDone: false, combo: 0, comboT: 9, dashT: 0, downs: 0, life: 'up', downT: 0, held: null, special: null, shieldT: 0 };
+  return { x, y, z: 0, vz: 0, face: 1, hp: 100, act: 'idle', actT: 0, hitDone: false, combo: 0, comboT: 9, run: 0, downs: 0, life: 'up', downT: 0, held: null, special: null, shieldT: 0, shootCd: 0 };
 }
 
 export const attacking = (a: Act) => a === 'atk1' || a === 'atk2' || a === 'atk3' || a === 'jatk' || a === 'throw' || a === 'cast';
 
 /** 這一格發生的事：出手判定（melee）、丟出東西、放絕招。 */
-export interface FighterEvents { melee?: Act; thrown?: Exclude<Held, null>; cast?: Special }
+export interface FighterEvents { melee?: Act; thrown?: Exclude<Held, null> | 'star'; cast?: Special }
 
 /** 走一格：bounds 是可以走的 x 範圍（鏡頭左右緣）。speed 是升級後的移速倍率。 */
 export function stepFighter(f: Fighter, inp: Input, speed: number, dt: number, minX: number, maxX: number): FighterEvents {
   const ev: FighterEvents = {};
   f.comboT += dt;
   f.shieldT = Math.max(0, f.shieldT - dt);
+  f.shootCd = Math.max(0, f.shootCd - dt);
   if (f.life === 'down') {
     f.act = 'down';
     f.z = 0;
@@ -71,7 +77,7 @@ export function stepFighter(f: Fighter, inp: Input, speed: number, dt: number, m
     f.actT += dt;
     if (!f.hitDone && f.actT >= HIT_AT) {
       f.hitDone = true;
-      if (f.act === 'throw') ev.thrown = f.held ?? 'rock';
+      if (f.act === 'throw') ev.thrown = f.held ?? 'star';
       else if (f.act !== 'cast') ev.melee = f.act;
     }
     if (f.actT >= ATTACK_SECONDS) {
@@ -94,20 +100,27 @@ export function stepFighter(f: Fighter, inp: Input, speed: number, dt: number, m
         f.combo = next;
         start(f, (`atk${next}`) as Act);
       }
+    } else if (inp.shoot && (f.held || f.shootCd <= 0)) {
+      if (!f.held) f.shootCd = STAR_COOLDOWN;
+      start(f, 'throw');
     } else if (inp.jump && f.z === 0) {
       f.vz = JUMP_V;
       f.act = 'jump';
     }
-    if (inp.dash && f.dashT <= 0) f.dashT = DASH_SECONDS;
   }
   // 移動：出手中（地面）不能走；跳躍攻擊照樣飄
   const canMove = ghost || !(f.act === 'hurt' || (attacking(f.act) && f.act !== 'jatk'));
-  f.dashT = Math.max(0, f.dashT - dt);
+  // 跑步：連按兩下開始、按反方向停（那一格不往反方向走）；被打、地面出手也停
+  let dx = inp.dx;
+  if (!canMove) f.run = 0;
+  else if (inp.run && inp.tap) f.run = inp.tap > 0 ? 1 : -1;
+  else if (f.run && (inp.tap === -f.run || inp.dx === -f.run)) { f.run = 0; dx = 0; }
+  if (f.run) dx = f.run;
   if (canMove) {
-    const k = WALK * speed * (ghost ? GHOST_SPEED : 1) * (f.dashT > 0 ? 2.5 : 1);
-    f.x += inp.dx * k * dt;
+    const k = WALK * speed * (ghost ? GHOST_SPEED : 1) * (f.run ? RUN : 1);
+    f.x += dx * k * dt;
     f.y += inp.dy * k * 0.65 * dt;
-    if (inp.dx) f.face = inp.dx > 0 ? 1 : -1;
+    if (dx) f.face = dx > 0 ? 1 : -1;
   }
   f.x = Math.min(maxX, Math.max(minX, f.x));
   f.y = Math.min(DEPTH, Math.max(0, f.y));
@@ -117,7 +130,7 @@ export function stepFighter(f: Fighter, inp: Input, speed: number, dt: number, m
     if (f.z === 0) { f.vz = 0; if (f.act === 'jump' || f.act === 'jatk') f.act = 'idle'; }
   }
   if (ghost) f.act = 'ghost';
-  else if (f.act === 'idle' || f.act === 'walk') f.act = inp.dx || inp.dy ? 'walk' : 'idle';
+  else if (f.act === 'idle' || f.act === 'walk') f.act = dx || inp.dy ? 'walk' : 'idle';
   return ev;
 }
 
@@ -159,7 +172,7 @@ export interface Enemy extends Body {
   hurtT: number;
   windT: number; // 出手前搖（>0 時站著不動，數到 0 判定）
 }
-export interface Shot { x: number; y: number; z: number; vx: number; dmg: number; kind: 'rock' | 'crate'; owner: number /*-1 敵人；玩家是連線編號*/ }
+export interface Shot { x: number; y: number; z: number; vx: number; dmg: number; kind: 'rock' | 'crate' | 'star'; owner: number /*-1 敵人；玩家是連線編號*/ }
 export interface Target { id: number; x: number; y: number; z: number; life: Life }
 export interface EnemyHit { enemy: number; to: number; dmg: number }
 

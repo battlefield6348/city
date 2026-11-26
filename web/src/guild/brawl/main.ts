@@ -18,7 +18,7 @@ el.innerHTML = `
   <canvas width="${VIEW_W}" height="${VIEW_H}" style="image-rendering:pixelated;display:block"></canvas>
   <div data-panel class="hud-box" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);min-width:320px;max-width:90vw;padding:16px;display:none;text-align:center;line-height:1.8"></div>
   <div data-hint style="position:absolute;left:0;right:0;bottom:8px;text-align:center;color:#d8c8b0;font-size:13px;pointer-events:none">
-    方向鍵移動　Z 攻擊／撿起丟出　X 跳　連按兩下左右衝刺　C 絕招　按住 E 救人　Esc 離開
+    方向鍵移動　Z 攻擊／撿起丟出　A 飛鏢　X 跳　連按兩下左右跑步（按反方向停）　C 絕招　按住 E 救人　Esc 離開
   </div>`;
 root.appendChild(el);
 const canvas = el.querySelector('canvas')!;
@@ -32,7 +32,8 @@ let exitHook = () => {};
 const held = new Set<string>();
 const pressed = new Set<string>();
 const lastTap: Record<string, number> = {};
-let dash = false;
+let run = false;
+let tap = 0;
 let panelKey = '';
 
 export const isOpen = () => active;
@@ -80,10 +81,11 @@ function input(): Input {
   const inp: Input = {
     dx: (held.has('ArrowRight') ? 1 : 0) - (held.has('ArrowLeft') ? 1 : 0),
     dy: (held.has('ArrowDown') ? 1 : 0) - (held.has('ArrowUp') ? 1 : 0),
-    atk: pressed.has('z'), jump: pressed.has('x'), special: pressed.has('c'), dash,
+    atk: pressed.has('z'), jump: pressed.has('x'), special: pressed.has('c'), shoot: pressed.has('a'), run, tap,
   };
   pressed.clear();
-  dash = false;
+  run = false;
+  tap = 0;
   return inp;
 }
 
@@ -91,7 +93,7 @@ function loop(now: number) {
   if (!active) return;
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  ses.step(ses.s.screen === 'play' && !ses.s.pick ? input() : (pressed.clear(), { dx: 0, dy: 0, atk: false, jump: false, dash: false, special: false }), held.has('e'), dt);
+  ses.step(ses.s.screen === 'play' && !ses.s.pick ? input() : (pressed.clear(), { dx: 0, dy: 0, atk: false, jump: false, run: false, tap: 0, shoot: false, special: false }), held.has('e'), dt);
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   if (ses.s.screen === 'play') draw(ctx);
   else { ctx.fillStyle = '#120c10'; ctx.fillRect(0, 0, VIEW_W, VIEW_H); }
@@ -199,7 +201,8 @@ function onKey(e: KeyboardEvent) {
   if (e.repeat) return;
   if (k === 'ArrowLeft' || k === 'ArrowRight') {
     const now = performance.now();
-    if (now - (lastTap[k] ?? 0) < 250) dash = true;
+    tap = k === 'ArrowRight' ? 1 : -1;
+    if (now - (lastTap[k] ?? 0) < 250) run = true;
     lastTap[k] = now;
   }
   held.add(k);

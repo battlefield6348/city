@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { ATTACK_SECONDS, cameraX, COMBO_WINDOW, DEPTH, frontBox, inBox, makeFighter, SEG, spawnEnemies, stepEnemies, stepFighter, stepShots, VIEW_W, WALK, type Input, type Shot } from './sim';
+import { ATTACK_SECONDS, RUN, STAR_COOLDOWN, cameraX, COMBO_WINDOW, DEPTH, frontBox, inBox, makeFighter, SEG, spawnEnemies, stepEnemies, stepFighter, stepShots, VIEW_W, WALK, type Input, type Shot } from './sim';
 
-const none: Input = { dx: 0, dy: 0, atk: false, jump: false, dash: false, special: false };
+const none: Input = { dx: 0, dy: 0, atk: false, jump: false, run: false, tap: 0, shoot: false, special: false };
 const run = (f: ReturnType<typeof makeFighter>, inp: Partial<Input>, secs: number, min = 0, max = 1000) => {
   const evs = [];
   for (let t = 0; t < secs; t += 1 / 60) evs.push(stepFighter(f, { ...none, ...inp }, 1, 1 / 60, min, max));
@@ -15,6 +15,26 @@ describe('brawl sim', () => {
     expect(f.x).toBe(40);
     expect(f.y).toBe(DEPTH);
     expect(f.face).toBe(-1);
+  });
+
+  it('連按兩下持續跑、放開也繼續，按反方向才停', () => {
+    const f = makeFighter(0, 30);
+    stepFighter(f, { ...none, run: true, tap: 1 }, 1, 1 / 60, 0, 9999); // 按下放開在同一格，dx 是 0
+    run(f, {}, 1, 0, 9999);
+    expect(f.x).toBeCloseTo(WALK * RUN, -1);
+    stepFighter(f, { ...none, tap: -1 }, 1, 1 / 60, 0, 9999);
+    const stopped = f.x;
+    run(f, {}, 0.5, 0, 9999);
+    expect(f.x).toBe(stopped);
+    expect(f.face).toBe(1);
+  });
+
+  it('跑步中被打就停', () => {
+    const f = makeFighter(0, 30);
+    stepFighter(f, { ...none, run: true, tap: 1 }, 1, 1 / 60, 0, 9999);
+    f.act = 'hurt'; f.actT = 0;
+    run(f, {}, 1, 0, 9999);
+    expect(f.run).toBe(0);
   });
 
   it('跳起來會落地', () => {
@@ -50,6 +70,18 @@ describe('brawl sim', () => {
     stepFighter(f, { ...none, atk: true }, 1, 1 / 60, 0, 999);
     expect(run(f, {}, ATTACK_SECONDS + 0.05).filter((e) => e.thrown === 'crate')).toHaveLength(1);
     expect(f.held).toBeNull();
+  });
+
+  it('A 丟飛鏢：有冷卻；拿著東西時是丟那個東西', () => {
+    const f = makeFighter(50, 30);
+    stepFighter(f, { ...none, shoot: true }, 1, 1 / 60, 0, 999);
+    expect(run(f, {}, ATTACK_SECONDS).filter((e) => e.thrown === 'star')).toHaveLength(1);
+    stepFighter(f, { ...none, shoot: true }, 1, 1 / 60, 0, 999);
+    expect(f.act).not.toBe('throw'); // 冷卻中
+    run(f, {}, STAR_COOLDOWN);
+    f.held = 'crate';
+    stepFighter(f, { ...none, shoot: true }, 1, 1 / 60, 0, 999);
+    expect(run(f, {}, ATTACK_SECONDS + 0.05).filter((e) => e.thrown === 'crate')).toHaveLength(1);
   });
 
   it('攻擊框：面前才中、高度差太大不中', () => {
