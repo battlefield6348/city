@@ -20,6 +20,9 @@ const REVIVE_REACH = 22;
 const FOOD_HEAL = 0.25;
 const FOOD_CHANCE = 0.3;
 const BUBBLE_SECONDS = 2.2;
+// 暖身區（開房等待時能活動，使用者要求）：所有道具擺好，被拿走、打破就原地補回。[種類, x, y]；卷軸與食物誰都能撿
+const WARMUP_PROPS: [number, number, number][] = [[0, 70, 14], [0, 100, 50], [1, 140, 20], [1, 160, 44], [2, 190, 14], [2, 210, 50]];
+const WARMUP_DROPS: [number, number, number][] = [...SPECIALS.map((_, i): [number, number, number] => [i, 240 + i * 16, 24]), [FOOD, 260, 48], [FOOD, 290, 48]];
 /** 丟出去的東西在線上的編號（PlayerWire.pj 第 4 欄、break 特效的 range）。 */
 export const SHOT_KIND = { crate: 1, rock: 2, star: 3 } as const;
 
@@ -128,7 +131,8 @@ function receive(from: number, user: number, m: Msg) {
     s.open = m.room.open;
     const inRoom = s.members.includes(s.me);
     if (!inRoom && s.time - s.joinedAt > 3) return leave('房間已滿或已經開打');
-    if (inRoom && !s.open && s.screen === 'lobby') startPlay();
+    if (inRoom && !s.open && (s.screen === 'lobby' || s.world?.ph === 'wait')) startPlay();
+    else if (inRoom && s.open && s.screen === 'lobby') warmup();
   }
   if (m.p) {
     const sp = m.p.k === undefined ? undefined : SPECIALS[m.p.k];
@@ -200,6 +204,7 @@ export function createRoom(): boolean {
   s.members = [me];
   s.open = true;
   setBrawlRoom(me);
+  warmup();
   return true;
 }
 
@@ -220,6 +225,22 @@ export function start() {
   s.open = false;
   sendCity({ brawlLobby: null });
   startPlay();
+}
+
+/** 開房等待：進第 0 段的暖身區，可以走動、打木桶、互丟道具；主機負責補道具。 */
+function warmup() {
+  s.screen = 'play';
+  s.f = makeFighter(40 + (s.members.indexOf(s.me) % 4) * 18, 12 + (s.members.indexOf(s.me) % 4) * 14);
+  if (!isHost()) return;
+  s.hostState = { enemies: [], shots: [], props: [], drops: [], nextId: 1, rand: rng(Date.now() & 0xffffff), kills: new Map(), lastHitter: new Map(), picked: new Set(), hits: [] };
+  s.world = { s: 0, ph: 'wait', cam: 0, seed: 0, t: 0, e: [], sh: [], pr: [], d: [], hit: [], kc: [] };
+}
+
+/** 暖身區的道具：該在的位置上沒有同種類的就補一個（照位置比對，換主機也不會重複補）。 */
+function refill(h: HostState) {
+  const at = (x: number, y: number, px: number, py: number) => Math.abs(x - px) < 1 && Math.abs(y - py) < 1;
+  for (const [k, x, y] of WARMUP_PROPS) if (!h.props.some((p) => p[1] === k && at(p[2], p[3], x, y))) h.props.push([h.nextId++, k, x, y]);
+  for (const [k, x, y] of WARMUP_DROPS) if (!h.drops.some((d) => d[1] === k && at(d[2], d[3], x, y))) h.drops.push([h.nextId++, k, x, y, -1]);
 }
 
 function startPlay() {
@@ -301,6 +322,7 @@ function breakBarrel(h: HostState, id: number) {
   const b = h.props.find((p) => p[0] === id && p[1] === 0);
   if (!b) return;
   h.props = h.props.filter((p) => p !== b);
+  if (s.world?.ph === 'wait') return; // 暖身區不掉東西（道具本來就無限）
   if (h.rand() < FOOD_CHANCE) h.drops.push([h.nextId++, FOOD, b[2], b[3], -1]);
   for (const c of s.members) {
     const sp = rollDrop('barrel', h.rand);
@@ -316,7 +338,8 @@ function stepHost(dt: number) {
     return { id: c, x: p?.x ?? 0, y: p?.y ?? 0, z: p?.z ?? 0, life: (p?.l ?? 'ghost') as Life };
   });
   const minX = w.cam, maxX = w.cam + VIEW_W;
-  if (w.ph === 'fight') {
+  if (w.ph === 'wait') refill(h);
+  else if (w.ph === 'fight') {
     for (const hit of stepEnemies(h.enemies, targets, h.shots, dt, minX, maxX)) {
       const e = h.enemies.find((x) => x.id === hit.enemy);
       h.hits.push([hit.to, hit.dmg, e?.x ?? 0]);
@@ -336,7 +359,7 @@ function stepHost(dt: number) {
     const next = (w.s + 1) * SEG;
     if (up.length && up.reduce((a, t) => a + t.x, 0) / up.length >= next + 60) nextStage(h, w);
   }
-  if (w.ph !== 'pick' && wiped(lives())) w.ph = 'over';
+  if (w.ph !== 'pick' && w.ph !== 'wait' && wiped(lives())) w.ph = 'over';
   w.e = h.enemies.map((e) => [e.id, ENEMY_KINDS.indexOf(e.kind), e.x, e.y, e.z, e.hp, e.maxHp, e.face, e.windT > 0 ? 1 : 0]);
   w.sh = h.shots.map((x) => [x.x, x.y, x.z]);
   w.pr = h.props;
@@ -389,6 +412,7 @@ function hurtMe(dmg: number, fromX: number, friendly: boolean) {
     pendingChatter = c;
   }
   if (f.hp > 0) return;
+  if (s.world?.ph === 'wait') { f.hp = s.stats.maxHp; return; } // 暖身區打不死，直接補滿
   f.hp = 0;
   f.life = zeroHp(f.downs);
   f.downs += 1;

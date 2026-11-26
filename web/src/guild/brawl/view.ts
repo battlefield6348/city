@@ -353,7 +353,7 @@ function hud(ctx: CanvasRenderingContext2D) {
     if (r.sp) { const im = img(`Items/Scroll/${SCROLL[r.sp]}.png`); if (im) ctx.drawImage(im, 98, y - 3, 10, 10); }
   });
   // 右上：段數、擊倒、連擊
-  text(ctx, `第 ${w.s} 段${isBoss(w.s) ? ' 👑BOSS' : ''}`, VIEW_W - 4, 12, '#ffe680', 'right');
+  text(ctx, w.ph === 'wait' ? '暖身區（道具無限補充）' : `第 ${w.s} 段${isBoss(w.s) ? ' 👑BOSS' : ''}`, VIEW_W - 4, 12, '#ffe680', 'right');
   text(ctx, `擊倒 ${myKills()}  連擊 ${s.combo}`, VIEW_W - 4, 23, '#fff', 'right');
   if (s.f.special) text(ctx, `C：${SPECIAL_LABEL[s.f.special]}`, VIEW_W - 4, 34, '#9fe0ff', 'right');
   const boss = w.e.find((e) => ENEMY_KINDS[e[1]] === 'boss');

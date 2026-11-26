@@ -9,7 +9,7 @@ export const PROP_KINDS = ['barrel', 'crate', 'rock'] as const;
 /** 掉落：絕招卷軸 0～3（照 SPECIALS），4 是回血的食物。 */
 export const FOOD = 4;
 export const LIVES: readonly Life[] = ['up', 'down', 'ghost'];
-export const PHASES = ['fight', 'pick', 'go', 'over'] as const;
+export const PHASES = ['fight', 'pick', 'go', 'over', 'wait'] as const; // wait：開房等待的暖身區（第 0 段）
 export type Phase = (typeof PHASES)[number];
 
 /** room：伺服器上的房號（開房的人當時的連線編號；換主機後跟 host 不同）。 */
@@ -89,7 +89,7 @@ function parsePlayer(v: unknown): PlayerWire {
 function parseWorld(v: unknown): WorldWire {
   need(!!v && typeof v === 'object');
   const w = v as Record<string, unknown>;
-  need(int(w.s, 1, 100000) && PHASES.includes(w.ph as Phase) && num(w.cam) && int(w.seed, 0, 2 ** 32) && num(w.t, 0, 1000));
+  need(int(w.s, 0, 100000) && PHASES.includes(w.ph as Phase) && num(w.cam) && int(w.seed, 0, 2 ** 32) && num(w.t, 0, 1000));
   return {
     s: w.s as number, ph: w.ph as Phase, cam: w.cam as number, seed: w.seed as number, t: w.t as number,
     e: tuples(w.e, LIMIT.e, 9, (t) => int(t[0]) && int(t[1], 0, ENEMY_KINDS.length - 1) && t.slice(2).every((x) => num(x))) as EnemyWire[],

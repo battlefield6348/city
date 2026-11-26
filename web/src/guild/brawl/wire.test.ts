@@ -23,6 +23,11 @@ describe('brawl wire', () => {
     expect(parseMsg({ p: { ...player, c: 1.5 } })).toBeUndefined();
   });
 
+  it('暖身區（第 0 段、wait）收得進來', () => {
+    expect(parseMsg({ w: { ...world, s: 0, ph: 'wait', cam: 0 } })?.w?.ph).toBe('wait');
+    expect(parseMsg({ w: { ...world, s: -1 } })).toBeUndefined();
+  });
+
   it('壞資料整則丟掉', () => {
     expect(parseMsg({ p: { ...player, a: 'fly' } })).toBeUndefined();
     expect(parseMsg({ p: { ...player, x: NaN } })).toBeUndefined();

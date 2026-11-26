@@ -126,9 +126,9 @@ export const INTERACTABLES = {
   pantry: { name: '酒館吧台', spot: [6, 15], face: 'up', zone: [4, 15, 5, 2], rect: [5, 13, 3, 2], label: [6.5, 12.4] },
   // 勇者雕像園的石碑（S130）：北牆後門出去的小廣場上，E 打開完整名冊（雕像本身另外點）
   fame: { name: '勇者雕像園', spot: [17, 2], face: 'up', zone: [15, 1, 5, 2], rect: [16, 0, 3, 1], label: [17.5, -0.6] },
-  // 地下城（S190）：大廳往下的樓梯（E 開地下城的房間清單）與旁邊的紀錄碑（E 看排行）
-  dungeon: { name: '地下城', spot: [25, 10], face: 'up', zone: [24, 10, 3, 2], rect: [25, 9, 1, 1], label: [25.5, 8.4] }, // 一格（使用者：兩格太大）
-  records: { name: '地下城紀錄碑', spot: [28, 10], face: 'up', zone: [27, 10, 3, 2], rect: [28, 9, 1, 1], label: [28.5, 8.2] },
+  // 地下城（S190）：往下的樓梯（E 開地下城的房間清單）與旁邊的紀錄碑（E 看排行）；在雕像園小徑最北端（使用者：不要放公會裡），列數照花園大小，layoutStatues 填
+  dungeon: { name: '地下城', face: 'up' }, // 一格（使用者：兩格太大）
+  records: { name: '地下城紀錄碑', face: 'up' },
   vault: { name: '榮譽寶庫', spot: [34, 21], face: 'up', zone: [31, 21, 7, 2], rect: [32, 20, 5, 1], label: [34.5, 19.2] },
 };
 
@@ -580,6 +580,9 @@ function layoutStatues(people) {
   const list = [...people].sort((a, b) => rank(a) - rank(b) || a.display_name.localeCompare(b.display_name, 'zh-Hant'));
   const rows = Math.max(1, Math.ceil(list.length / STATUE_COLS.length));
   GY = rows * STATUE_ROW_GAP + 2; // 最北兩列是樹籬
+  const end = -GY + 2; // 小徑最北那列（樹籬前）
+  Object.assign(INTERACTABLES.dungeon, { spot: [BACK_DOOR[0], end + 1], zone: [BACK_DOOR[0] - 1, end + 1, 3, 2], rect: [BACK_DOOR[0], end, 1, 1], label: [BACK_DOOR[0] + 0.5, end - 0.6] });
+  Object.assign(INTERACTABLES.records, { spot: [BACK_DOOR[1] + 2, end + 1], zone: [BACK_DOOR[1] + 1, end + 1, 3, 2], rect: [BACK_DOOR[1] + 2, end, 1, 1], label: [BACK_DOOR[1] + 2.5, end - 0.8] });
   STATUES.length = 0;
   list.forEach((p, i) => {
     const x = STATUE_COLS[i % STATUE_COLS.length], y = -1 - STATUE_ROW_GAP * Math.floor(i / STATUE_COLS.length);
@@ -649,6 +652,7 @@ function drawGarden(g) {
   }
   for (let y = -GY + 2; y < 0; y++) for (let x = 1; x < COLS - 1; x++) {
     if (x >= BACK_DOOR[0] - 1 && x <= BACK_DOOR[1] + 1) continue;
+    if (x === INTERACTABLES.records.rect[0] && y === INTERACTABLES.records.rect[1]) continue;
     if (STATUES.some((st) => st.x === x && (st.y === y || st.y - 1 === y))) continue;
     const h = hashStr(`gf${x},${y}`) % 100;
     if (h < 7) region(g, 'nature', [1, 3, 6][h % 3], 11, 1, 1, x, y); // 小花
@@ -667,7 +671,7 @@ function drawStele(g) {
   for (let r = 0; r < 4; r++) g.fillRect(x + 6, y + 1 + r * 3, w - 12 - (r % 2) * 6, 1); // 刻字
 }
 
-// 地下城樓梯（S190）：地板上往下的洞口，一階一階越來越暗；旁邊的紀錄碑同石碑畫法、小一號
+// 地下城樓梯（S190）：雕像園小徑盡頭往下的洞口，一階一階越來越暗；旁邊的紀錄碑同石碑畫法、小一號
 function drawStairs(g) {
   const [x0, y0, w, h] = INTERACTABLES.dungeon.rect;
   const x = x0 * T, y = y0 * T, pw = w * T, ph = h * T;

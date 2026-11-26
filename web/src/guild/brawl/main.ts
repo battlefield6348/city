@@ -120,7 +120,8 @@ function renderPanel() {
   const s = ses.s;
   let key: string;
   let html = '';
-  if (s.screen === 'lobby') {
+  const waiting = s.world?.ph === 'wait';
+  if (s.screen === 'lobby' || waiting) {
     const rooms = ses.lobbyList();
     key = `lobby|${s.room}|${s.members.join(',')}|${rooms.map((r) => `${r.room}:${r.host}:${r.n}`).join(',')}|${s.notice}`;
     if (key !== panelKey) {
@@ -158,6 +159,8 @@ function renderPanel() {
   if (key === panelKey) return;
   panelKey = key;
   panel.style.display = key ? 'block' : 'none';
+  panel.style.top = waiting ? '8px' : '50%'; // 暖身區：房間面板移到上方，不擋場地
+  panel.style.transform = waiting ? 'translateX(-50%)' : 'translate(-50%,-50%)';
   panel.innerHTML = html;
   panel.querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.addEventListener('click', () => click(b)));
 }
@@ -189,7 +192,7 @@ function onKey(e: KeyboardEvent) {
   if (e.type === 'keyup') { held.delete(k); return; }
   e.preventDefault();
   if (k === 'Escape') {
-    if (ses.s.screen === 'play' && !ses.s.over && !window.confirm('離開地下城？這局不會存紀錄')) return;
+    if (ses.s.screen === 'play' && !ses.s.over && ses.s.world?.ph !== 'wait' && !window.confirm('離開地下城？這局不會存紀錄')) return;
     close();
     return;
   }
