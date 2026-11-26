@@ -37,8 +37,8 @@ const chain = (ids: string[], more: Partial<Link> = {}) => ids.slice(1).map((id,
 const MAIN: Zone = { id: 'lane-main', x: -0.6, y: -0.6, w: 8.2, d: 1.2, label: 'main' };
 const FEAT: Zone = { id: 'lane-feat', x: -0.6, y: 1.4, w: 8.2, d: 1.2, label: 'feature/login（你的分支）' };
 const base = () => [blk('A', 0, 0, { label: 'A', tone: 'plain' }), blk('B', 1, 0, { label: 'B', tone: 'plain' }), blk('C', 2, 0, { label: 'C', tone: 'plain' })];
-const mine = (x: number, y: number, prime = false, tone: Block['tone'] = 'hatch') => [blk('D', x, y, { label: prime ? 'D′' : 'D', tone }), blk('E', x + 1, y, { label: prime ? 'E′' : 'E', tone })];
-const theirs = () => [blk('F', 3, 0, { label: 'F', tone: 'plain' }), blk('G', 4, 0, { label: 'G', tone: 'plain' })];
+const mine = (x: number, y: number, prime = false, tone: Block['tone'] = 'hatch') => [blk('D', x, y, { label: prime ? 'D′' : 'D', tone, from: 'C' }), blk('E', x + 1, y, { label: prime ? 'E′' : 'E', tone, from: 'D' })]; // from：第一次出現時從前一個 commit 長出來
+const theirs = () => [blk('F', 3, 0, { label: 'F', tone: 'plain', from: 'C' }), blk('G', 4, 0, { label: 'G', tone: 'plain', from: 'F' })];
 
 const git: Lesson = {
   id: 'git-rebase',
@@ -129,7 +129,7 @@ const dns = (more: Partial<Block> = {}) => blk('dns', 0, -3, { label: 'DNS', ton
 const proxy = (more: Partial<Block> = {}) => blk('proxy', 4, 0, { label: 'RP', tone: 'hatch', name: '反向代理 :443', ...more });
 const vm = (more: Partial<Block> = {}) => blk('vm', 8, 0, { label: 'VM', tone: 'plain', name: '智管家 VM :80', ...more });
 const path4 = () => [pc(), dns(), proxy(), vm()];
-const pkt = (x: number, y: number, label: string, more: Partial<Block> = {}) => blk('pkt', x, y, { small: true, tone: 'accent', z: 1.2, label, ...more });
+const pkt = (x: number, y: number, label: string, more: Partial<Block> = {}) => blk('pkt', x, y, { small: true, tone: 'accent', z: 1.2, label, from: 'pc', ...more }); // 第一次出現從你的電腦飛出去
 const code = (id: string, x: number, y: number, label: string, name: string, tone: Block['tone'] = 'plain') => blk(id, x, y, { small: true, label, name, tone });
 
 const http: Lesson = {

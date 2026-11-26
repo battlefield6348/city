@@ -13,6 +13,7 @@ export interface Block {
   name?: string; // 方塊底下的小字說明
   tone?: Tone;
   small?: boolean; // 小一號（封包、資料）
+  from?: string; // 第一次出現時從哪顆方塊的位置飛出來（沒給就從上方落下）
 }
 export interface Link { id: string; from: string; to: string; dashed?: boolean; flow?: boolean }
 /** 方塊上方的標籤框，用細線連到方塊頂。 */

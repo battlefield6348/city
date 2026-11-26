@@ -3,7 +3,6 @@
 // 版面參考 byte-sized-algorithms；網站的 /lab（LabView 同步網址）與城市實驗室的疊層共用這一個。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import IsoScene from './IsoScene.vue';
-import { sceneBounds } from './iso';
 import { COURSE, LESSONS, STEP_KIND_LABEL, chapterOf, isReady, lessonById, nextReady } from './lessons';
 import { readStore, writeStore } from '@/issues/safeStorage';
 
@@ -17,7 +16,6 @@ const step = computed(() => lesson.value.steps[index.value]); // 準備中是 un
 const chapter = computed(() => chapterOf(lesson.value.id));
 const chapterNo = computed(() => String(COURSE.indexOf(chapter.value!) + 1).padStart(2, '0'));
 const lessonNo = computed(() => (chapter.value?.lessons.indexOf(lesson.value) ?? 0) + 1);
-const view = computed(() => sceneBounds(lesson.value.steps.map((s) => s.scene)));
 const last = computed(() => index.value === lesson.value.steps.length - 1);
 const nextLesson = computed(() => nextReady(lesson.value)); // 跳過準備中的課
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -99,7 +97,7 @@ const hl = computed(() => new Set(step.value?.hl ?? []));
         </div>
       </div>
       <template v-else>
-      <div class="stage"><IsoScene :scene="step.scene" :view="view" /></div>
+      <div class="stage"><IsoScene :scene="step.scene" /></div>
       <nav class="dots" aria-label="這一課的步驟">
         <span class="dots-head"><b>這一課</b><span class="muted">第 {{ index + 1 }} 步，共 {{ lesson.steps.length }} 步</span></span>
         <div class="dots-row">
@@ -177,8 +175,6 @@ button { font: inherit; color: inherit; }
 .stage {
   flex: none; height: clamp(360px, calc(100vh - 330px), 640px); box-sizing: border-box; border: 1px solid var(--lab-line); border-radius: 14px; padding: 12px; /* 高度有上限、不跟著整排撐高（右欄比較長時 flex: 1 會把它撐到上千像素）：大的場景照比例縮，步驟圓點不會被擠出畫面 */
   background-color: var(--lab-card);
-  background-image: linear-gradient(30deg, var(--lab-grid) 1px, transparent 1px), linear-gradient(150deg, var(--lab-grid) 1px, transparent 1px);
-  background-size: 34px 20px;
   display: flex; align-items: center; justify-content: center;
 }
 .dots { border: 1px solid var(--lab-line); border-radius: 14px; background: var(--lab-card); padding: 10px 14px; }
@@ -231,11 +227,11 @@ pre { margin: 0; background: var(--lab-code); color: #e9e2da; font-size: 12.5px;
 .lab {
   --lab-bg: #f3efe8; --lab-card: #fbf8f3; --lab-ink: #2b2522; --lab-muted: #7a706a; --lab-line: #e4ddd3;
   --lab-accent: #d9604a; --lab-accent-soft: #f6d3c9; --lab-face-top: #faf7f2; --lab-face-left: #f1ece4; --lab-face-right: #e6dfd5;
-  --lab-zone: rgba(217, 96, 74, 0.05); --lab-grid: rgba(120, 100, 80, 0.1); --lab-code: #2a2624;
+  --lab-zone: rgba(217, 96, 74, 0.05); --lab-grid: rgba(120, 100, 80, 0.1); --lab-grid-line: rgba(120, 100, 80, 0.16); --lab-code: #2a2624;
 }
 :root[data-theme='dark'] .lab {
   --lab-bg: #1c1918; --lab-card: #252120; --lab-ink: #efe7df; --lab-muted: #a89d95; --lab-line: #3a3431;
   --lab-accent: #e8745d; --lab-accent-soft: #5a2f27; --lab-face-top: #3a3431; --lab-face-left: #2e2927; --lab-face-right: #262120;
-  --lab-zone: rgba(232, 116, 93, 0.06); --lab-grid: rgba(255, 255, 255, 0.05); --lab-code: #141211;
+  --lab-zone: rgba(232, 116, 93, 0.06); --lab-grid: rgba(255, 255, 255, 0.05); --lab-grid-line: rgba(255, 255, 255, 0.07); --lab-code: #141211;
 }
 </style>
