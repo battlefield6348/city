@@ -127,7 +127,7 @@ export const INTERACTABLES = {
   // 勇者雕像園的石碑（S130）：北牆後門出去的小廣場上，E 打開完整名冊（雕像本身另外點）
   fame: { name: '勇者雕像園', spot: [17, 2], face: 'up', zone: [15, 1, 5, 2], rect: [16, 0, 3, 1], label: [17.5, -0.6] },
   // 地下城（S190）：大廳往下的樓梯（E 開地下城的房間清單）與旁邊的紀錄碑（E 看排行）
-  dungeon: { name: '地下城', spot: [25, 10], face: 'up', zone: [24, 10, 3, 2], rect: [24, 8, 2, 2], label: [25, 7.4] },
+  dungeon: { name: '地下城', spot: [25, 10], face: 'up', zone: [24, 10, 3, 2], rect: [25, 9, 1, 1], label: [25.5, 8.4] }, // 一格（使用者：兩格太大）
   records: { name: '地下城紀錄碑', spot: [28, 10], face: 'up', zone: [27, 10, 3, 2], rect: [28, 9, 1, 1], label: [28.5, 8.2] },
   vault: { name: '榮譽寶庫', spot: [34, 21], face: 'up', zone: [31, 21, 7, 2], rect: [32, 20, 5, 1], label: [34.5, 19.2] },
 };
@@ -671,14 +671,13 @@ function drawStele(g) {
 function drawStairs(g) {
   const [x0, y0, w, h] = INTERACTABLES.dungeon.rect;
   const x = x0 * T, y = y0 * T, pw = w * T, ph = h * T;
-  g.fillStyle = '#3e2a20'; g.fillRect(x - 2, y - 2, pw + 4, ph + 4);
-  for (let i = 0; i < 5; i++) {
-    const shade = 150 - i * 28;
+  g.fillStyle = '#3e2a20'; g.fillRect(x - 1, y - 1, pw + 2, ph + 2);
+  for (let i = 0; i < 4; i++) {
+    const shade = 150 - i * 34;
     g.fillStyle = `rgb(${shade},${shade - 10},${shade - 20})`;
-    g.fillRect(x + i * 2, y + i * 6, pw - i * 4, 6);
-    g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(x + i * 2, y + i * 6 + 5, pw - i * 4, 1);
+    g.fillRect(x + i, y + i * 4, pw - i * 2, 4);
+    g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(x + i, y + i * 4 + 3, pw - i * 2, 1);
   }
-  g.fillStyle = '#0c0808'; g.fillRect(x + 10, y + 30, pw - 20, 2);
   const [rx, ry] = INTERACTABLES.records.rect;
   const sx = rx * T, sy = ry * T;
   g.fillStyle = 'rgba(40,20,10,0.3)'; g.fillRect(sx + 2, sy + 13, T, 3);
