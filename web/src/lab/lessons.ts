@@ -338,7 +338,7 @@ const loadBalance: Lesson = {
       title: '智管家現在長這樣',
       kind: 'concept',
       text: ['現在 **管理網站** 和 **行動後端** 各只有一台 VM，前面是醫院的反向代理。每一種服務都只有一台，**沒有負載平衡**。', '這一課用智管家當例子：「如果有一天一台不夠用，要怎麼加機器」。'],
-      scene: { zones: [HOSPITAL], blocks: [lbPc({ name: '你的電腦' }), proxy({ x: 3 }), blk('web', 6, -1.5, { label: 'VM', tone: 'plain', name: '管理網站（一台）' }), blk('app', 6, 1.5, { label: 'VM', tone: 'plain', name: '行動後端（一台）' })], links: [lnk('pc', 'proxy'), lnk('proxy', 'web'), lnk('proxy', 'app')] },
+      scene: { zones: [{ id: 'z-hospital', x: 2.3, y: -2.3, w: 4.6, d: 4.6, label: '醫院（內部網路）' }], blocks: [lbPc({ name: '你的電腦' }), proxy({ x: 3 }), blk('web', 6, -1.5, { label: 'VM', tone: 'plain', name: '管理網站（一台）' }), blk('app', 6, 1.5, { label: 'VM', tone: 'plain', name: '行動後端（一台）' })], links: [lnk('pc', 'proxy'), lnk('proxy', 'web'), lnk('proxy', 'app')] },
       stats: [['管理網站', '1 台'], ['行動後端', '1 台']],
     },
     {
