@@ -116,84 +116,150 @@ const git: Lesson = {
   ],
 };
 
-// ---------------------------------------------------------------- HTTP 請求與回應
+// ---------------------------------------------------------------- 分享 01 網域與存取
+// 內容照工單 IINI-1184（使用者 2026-11-26 貼的 Summary／Description／驗收條件）：院內架構——醫院反向代理在 443 做憑證卸載再轉到 VM 的 80；
+// 前端呼叫 API 的 origin 是 VITE_API_BASE_URL、自動加 /api-admin。
+// 使用者要求：教學一律用公開可用的網址——範例網址是使用者指定的測試站 https://htsprout-ehsm.efaipd-test.com/，院內真實網址上課實際操作時自己補，不寫進教材；
+// 終端機輸出照 2026-11-26 實際對測試站跑的結果（萬用字元憑證 *.efaipd-test.com、Amazon 簽的、HTTP/2），會變的（IP、到期日）用 <…>／… 佔位；
+// VITE_API_BASE_URL 的實際值不知道，寫 <API 的網址>
 
-const WEB: Zone = { id: 'z-web', x: -0.9, y: -0.9, w: 1.8, d: 1.8, label: '瀏覽器' };
-const API: Zone = { id: 'z-api', x: 3.1, y: -0.9, w: 1.8, d: 1.8, label: 'API 伺服器' };
-const DB: Zone = { id: 'z-db', x: 7.1, y: -0.9, w: 1.8, d: 1.8, label: '資料庫' };
-const ends = () => [blk('web', 0, 0, { label: '網頁', tone: 'plain' }), blk('api', 4, 0, { label: 'Go', tone: 'hatch' }), blk('db', 8, 0, { label: 'DB', tone: 'dark' })];
-const pkt = (x: number, more: Partial<Block> = {}) => blk('pkt', x, 0, { small: true, tone: 'accent', z: 1.2, ...more });
+const HOSPITAL: Zone = { id: 'z-hospital', x: 2.9, y: -0.9, w: 6.2, d: 1.8, label: '醫院（內部網路）' };
+const pc = (more: Partial<Block> = {}) => blk('pc', 0, 0, { label: 'PC', tone: 'plain', name: '你的電腦', ...more });
+const dns = (more: Partial<Block> = {}) => blk('dns', 0, -3, { label: 'DNS', tone: 'dark', name: 'DNS 伺服器', ...more });
+const proxy = (more: Partial<Block> = {}) => blk('proxy', 4, 0, { label: 'RP', tone: 'hatch', name: '反向代理 :443', ...more });
+const vm = (more: Partial<Block> = {}) => blk('vm', 8, 0, { label: 'VM', tone: 'plain', name: '智管家 VM :80', ...more });
+const path4 = () => [pc(), dns(), proxy(), vm()];
+const pkt = (x: number, y: number, label: string, more: Partial<Block> = {}) => blk('pkt', x, y, { small: true, tone: 'accent', z: 1.2, label, ...more });
+const code = (id: string, x: number, y: number, label: string, name: string, tone: Block['tone'] = 'plain') => blk(id, x, y, { small: true, label, name, tone });
 
 const http: Lesson = {
   id: 'http',
   no: 1,
   side: '後端+前端',
-  title: '網域與存取：從 emp-health.cmuh.org.tw 追到後台 API',
-  summary: '先看一次請求怎麼從瀏覽器走到 API 和資料庫（網域、DNS 那段準備中）',
-  codeTitle: '請求與回應的原文',
+  title: '網域與存取：從網址一路追到後台 API',
+  summary: 'HTTP／HTTPS、網域與 DNS、SSL/TLS 憑證，帶一次請求從瀏覽器走到後台 API（範例用測試站 htsprout-ehsm.efaipd-test.com，院內實際網址上課時補）',
+  codeTitle: '終端機與設定',
   code: [
-    'GET /api/issues/IINI-42 HTTP/1.1',
-    'Authorization: Bearer <你的 token>',
-    'Accept: application/json',
+    '$ nslookup htsprout-ehsm.efaipd-test.com',
+    'Name:    htsprout-ehsm.efaipd-test.com',
+    'Address: <IP>',
     '',
-    'HTTP/1.1 200 OK',
-    'Content-Type: application/json',
-    '{"key":"IINI-42","title":"登入頁","status":"In Progress"}',
+    '$ curl -v https://htsprout-ehsm.efaipd-test.com/',
+    '* Host htsprout-ehsm.efaipd-test.com:443 was resolved.',
+    '*   Trying <IP>:443...',
+    '* Connected to htsprout-ehsm.efaipd-test.com (<IP>) port 443',
+    '* SSL connection using TLSv1.3 / …',
+    '* Server certificate:',
+    '*  subject: CN=efaipd-test.com',
+    '*  expire date: …（到期日）',
+    '*  subjectAltName: host "htsprout-ehsm.efaipd-test.com" matched cert\'s "*.efaipd-test.com"',
+    '*  issuer: C=US; O=Amazon; CN=Amazon RSA 2048 M01',
+    '*  SSL certificate verify ok.',
+    '> GET / HTTP/2',
+    '> Host: htsprout-ehsm.efaipd-test.com',
+    '< HTTP/2 200',
+    '',
+    '# web-admin 的 .env（build 時寫進前端）',
+    'VITE_API_BASE_URL=<API 的網址>',
+    '# 前端呼叫 API 時自動加上 /api-admin：',
+    '# <API 的網址>/api-admin/<路徑>',
   ],
-  statsTitle: '這一趟',
+  statsTitle: '這一段',
   steps: [
     {
-      title: '點一下，背後發生什麼',
+      title: '輸入網址之後',
       kind: 'concept',
-      text: ['在網頁上打開一張工單，畫面上只是一瞬間。', '背後其實是三個角色在傳話：**瀏覽器**負責畫畫面，**API 伺服器**負責判斷能不能給、要給什麼，**資料庫**負責保存。'],
-      scene: { zones: [WEB, API, DB], blocks: ends(), links: [lnk('web', 'api', { dashed: true }), lnk('api', 'db', { dashed: true })] },
-      stats: [['送出的請求', 0], ['花的時間', '—']],
+      text: ['在瀏覽器打一個網址，到看見畫面，中間會經過好幾站：先問 **DNS** 這個網域在哪，再連到 **反向代理**，最後才轉到真正跑程式的 **VM**。我們的後台就是這樣：醫院的反向代理收進來，再轉給智管家的 VM。', '連不上、憑證錯誤時，先想清楚是卡在哪一站，就知道該從哪裡查起。'],
+      scene: { zones: [HOSPITAL], blocks: path4(), links: [lnk('pc', 'dns', { dashed: true }), lnk('pc', 'proxy', { dashed: true }), lnk('proxy', 'vm', { dashed: true })] },
+      stats: [['經過幾站', 3], ['我們的後台', '只在內部網路']],
     },
     {
-      title: '瀏覽器送出請求',
-      kind: 'step',
-      text: ['瀏覽器寫一張「請求」寄給 API。第一行說**要做什麼**、**對誰做**。', '`GET` 讀取、`POST` 新增、`PATCH` 修改、`DELETE` 刪除；後面的 `/api/issues/IINI-42` 是要找的東西。'],
-      scene: { zones: [WEB, API, DB], blocks: [...ends(), pkt(2, { label: 'GET' })], links: [lnk('web', 'api', { flow: true }), lnk('api', 'db', { dashed: true })], tags: [tag('pkt', 'GET /api/issues/IINI-42')] },
+      title: '網址拆開來看',
+      kind: 'concept',
+      text: ['一個網址由幾塊組成：**協定** `https`、**網域** `htsprout-ehsm.efaipd-test.com`、**埠號**（https 沒寫就是 443、http 是 80）、**路徑** `/` 後面那段。', '網域是寫給人看的名字，電腦真正要連的是 IP，所以第一步要把名字換成 IP。'],
+      scene: { blocks: [blk('u1', 0, 0, { label: 'https', name: '協定', tone: 'plain' }), blk('u2', 1.6, 0, { label: '網域', name: 'htsprout-ehsm.efaipd-test.com' }), blk('u3', 3.2, 0, { label: '443', name: '埠號（沒寫＝預設）', tone: 'plain' }), blk('u4', 4.8, 0, { label: '/…', name: '路徑', tone: 'plain' })], links: chain(['u1', 'u2', 'u3', 'u4']) },
+      hl: [5, 17],
+      stats: [['https 預設埠', 443], ['http 預設埠', 80]],
+    },
+    {
+      title: 'DNS：把網域換成 IP',
+      kind: 'concept',
+      text: ['電腦先看自己記不記得（瀏覽器與系統的快取、`hosts` 檔），沒有才去問設定好的 **DNS 伺服器**；它不知道就再往上問，最後由管這個網域的伺服器回答 IP。', '只開在內部網路的網站（例如我們的後台），在院外通常查不到、或查到也連不進去。'],
+      scene: { zones: [HOSPITAL], blocks: [...path4(), pkt(0, -1.5, '?')], links: [lnk('pc', 'dns', { flow: true }), lnk('pc', 'proxy', { dashed: true }), lnk('proxy', 'vm', { dashed: true })], tags: [tag('dns', '網域 → IP')] },
       hl: [1],
-      stats: [['送出的請求', 1], ['花的時間', '約 5 毫秒']],
+      stats: [['問 DNS', '取得 IP'], ['查不到', 'DNS 這段的問題']],
     },
     {
-      title: '帶上身分證明',
+      title: '自己查：nslookup／dig',
       kind: 'step',
-      text: ['請求裡夾著一張通行證：`Authorization: Bearer <token>`。登入後網頁會自動帶，用 API Token 時要自己放。', 'API 先看這張證：**沒帶或過期回 401**，帶了但權限不夠（例如檢視者要改單）回 **403**。'],
-      scene: { zones: [WEB, API, DB], blocks: [...ends(), pkt(4, { label: '證' })], links: [lnk('web', 'api'), lnk('api', 'db', { dashed: true })], tags: [tag('pkt', '驗證 token：是誰？能不能看？')] },
-      hl: [2],
-      stats: [['送出的請求', 1], ['身分', '已確認']],
+      text: ['在終端機打 `nslookup htsprout-ehsm.efaipd-test.com`（Windows、Mac、Linux 都有），或 `dig +short htsprout-ehsm.efaipd-test.com`（Mac、Linux）。上課時換成我們自己的網域再查一次。', '有 `Address` 就是查到了（大網站常回好幾個 IP）；出現 `NXDOMAIN`、`can\'t find` 代表 **DNS 查不到**，先確認網域有沒有打錯、查內部網站時電腦是不是在院內網路。'],
+      scene: { zones: [HOSPITAL], blocks: [...path4(), pkt(0, -1.5, 'IP', { tone: 'hatch' })], links: [lnk('dns', 'pc', { flow: true }), lnk('pc', 'proxy', { dashed: true }), lnk('proxy', 'vm', { dashed: true })], tags: [tag('pc', 'nslookup / dig', { tone: 'plain' })] },
+      hl: [1, 2, 3],
+      stats: [['查到', 'Address: <IP>'], ['查不到', 'NXDOMAIN']],
     },
     {
-      title: 'API 去資料庫拿',
-      kind: 'step',
-      text: ['通過檢查後，API 把請求翻成資料庫看得懂的 **SQL** 去查。', '瀏覽器從頭到尾**碰不到資料庫**，所有存取都要經過 API。這樣規則（誰能看、誰能改）只要寫在一個地方。'],
-      scene: { zones: [WEB, API, DB], blocks: [...ends(), pkt(6, { label: 'SQL' })], links: [lnk('web', 'api'), lnk('api', 'db', { flow: true })], tags: [tag('pkt', 'SELECT … WHERE key = \'IINI-42\'')] },
-      stats: [['送出的請求', 1], ['資料庫查詢', 1]],
+      title: 'HTTP 與 HTTPS 差在哪',
+      kind: 'concept',
+      text: ['**HTTP** 是明文：路上任何一站都看得到、改得到內容。**HTTPS** 是把 HTTP 包在 **TLS** 裡傳：內容加密，而且會先驗證對方真的是這個網域。', 'HTTP 預設走 80、HTTPS 走 443。網址列有鎖頭就是 HTTPS。'],
+      scene: { zones: [HOSPITAL], blocks: [...path4(), pkt(2, 0, 'TLS')], links: [lnk('pc', 'proxy', { flow: true }), lnk('proxy', 'vm', { dashed: true }), lnk('pc', 'dns', { dashed: true })], tags: [tag('pkt', 'HTTPS ＝ HTTP 包在 TLS 裡')] },
+      hl: [9],
+      stats: [['HTTP', '明文 · 80'], ['HTTPS', '加密＋驗身分 · 443']],
     },
     {
-      title: '回應：狀態碼加內容',
-      kind: 'step',
-      text: ['API 把查到的資料包成「回應」寄回來。第一行是**狀態碼**，`200 OK` 代表成功。', '內容通常是 **JSON**：一堆「欄位：值」。瀏覽器拿到後照著畫出工單頁。'],
-      scene: { zones: [WEB, API, DB], blocks: [...ends(), pkt(1.5, { label: '200', tone: 'hatch' })], links: [lnk('api', 'web', { flow: true }), lnk('api', 'db')], tags: [tag('pkt', '200 OK + JSON')] },
-      hl: [5, 6, 7],
-      stats: [['來回一趟', '約 40 毫秒'], ['狀態碼', 200]],
+      title: '憑證：證明「我就是這個網域」',
+      kind: 'concept',
+      text: ['TLS 握手時，伺服器先拿出 **憑證**。瀏覽器檢查三件事：還沒過期、上面寫的網域涵蓋你連的網域、一路往上簽得到系統內建信任的 **根憑證**。', '看 curl 的輸出：憑證的 `subject` 寫 `efaipd-test.com`，但 `subjectAltName` 那行說它是 **萬用字元憑證** `*.efaipd-test.com`，涵蓋所有一層子網域，所以連 `htsprout-ehsm.efaipd-test.com` 也算數。這一串叫 **憑證鏈**：網站憑證由中繼 CA（這裡是 Amazon）簽、中繼 CA 由根 CA 簽；伺服器要把網站憑證加中繼憑證一起送出來。'],
+      scene: { blocks: [blk('c1', 0, 0, { label: '網站', name: '網站憑證', tone: 'hatch' }), blk('c2', 2, 0, { label: '中繼', name: '中繼 CA', tone: 'plain' }), blk('c3', 4, 0, { label: '根', name: '根 CA（內建在系統）', tone: 'dark' })], links: [lnk('c2', 'c1'), lnk('c3', 'c2')], tags: [tag('c1', '*.efaipd-test.com 涵蓋它'), tag('c3', '瀏覽器信任它', { tone: 'plain' })] },
+      hl: [10, 11, 12, 13, 14, 15],
+      stats: [['檢查', '日期・網域・簽章鏈'], ['這張是誰簽的', 'Amazon']],
     },
     {
-      title: '狀態碼看第一個數字',
+      title: '憑證出錯會看到什麼',
       kind: 'tip',
-      text: ['出問題時先看狀態碼的**第一個數字**，就知道該找誰：', '**2xx** 成功；**3xx** 轉到別處；**4xx** 請求這邊有問題（401 沒登入、403 沒權限、404 找不到）；**5xx** 伺服器壞了，回報給開發者。'],
-      scene: { blocks: [blk('s2', 0, 0, { label: '2xx', tone: 'plain', name: '成功' }), blk('s3', 1.6, 0, { label: '3xx', tone: 'plain', name: '轉址' }), blk('s4', 3.2, 0, { label: '4xx', tone: 'hatch', name: '請求的問題' }), blk('s5', 4.8, 0, { label: '5xx', tone: 'dark', name: '伺服器的問題' })], tags: [tag('s4', '401 403 404'), tag('s5', '500', { tone: 'plain' })] },
-      stats: [['你這邊能修', '4xx'], ['要回報', '5xx']],
+      text: ['**過期**：Chrome 顯示 `NET::ERR_CERT_DATE_INVALID`，curl 顯示 `certificate has expired`。**網域不符**（憑證的名字與萬用字元都涵蓋不到）：`ERR_CERT_COMMON_NAME_INVALID`。**少了中繼憑證**：curl 顯示 `unable to get local issuer certificate`（有些瀏覽器自己補得回來，所以「瀏覽器可以、curl 不行」常是這個）。', '這些都是 **TLS 那一段** 的問題，跟後端程式無關，要找管憑證的人（在我們的架構是反向代理那邊）。'],
+      scene: { blocks: [blk('c1', 0, 0, { label: '網站', name: '過期 → ERR_CERT_DATE_INVALID', tone: 'accent' }), blk('c2', 2, 0, { label: '中繼', name: '沒送 → unable to get local issuer', tone: 'ghost' }), blk('c3', 4, 0, { label: '根', name: '根 CA（內建在系統）', tone: 'dark' })], links: [lnk('c2', 'c1', { dashed: true }), lnk('c3', 'c2', { dashed: true })], tags: [tag('c1', '看到期日：expire date')] },
+      hl: [12, 13, 15],
+      stats: [['過期', 'DATE_INVALID'], ['網域不符', 'COMMON_NAME_INVALID']],
     },
     {
-      title: '自己打一次看看',
-      kind: 'tip',
-      text: ['到「API Token」頁產生一組 token，就能在終端機用 `curl` 送出跟網頁一模一樣的請求：', '`curl -H "Authorization: Bearer <token>" http://<網址>/api/issues/IINI-42`。可以用的端點都寫在「API 說明」頁。'],
-      scene: { zones: [WEB, API, DB], blocks: [blk('web', 0, 0, { label: 'curl', tone: 'dark' }), blk('api', 4, 0, { label: 'Go', tone: 'hatch' }), blk('db', 8, 0, { label: 'DB', tone: 'dark' }), pkt(2, { label: 'GET' })], links: [lnk('web', 'api', { flow: true }), lnk('api', 'db', { dashed: true })], tags: [tag('web', '終端機也是一種用戶端', { tone: 'plain' })] },
-      hl: [1, 2],
-      stats: [['需要', 'API Token'], ['端點說明', 'API 說明頁']],
+      title: '憑證卸載：443 在代理就結束',
+      kind: 'concept',
+      text: ['在院內架構裡，**醫院的反向代理** 在 443 接 HTTPS、用它的憑證解密，再用 **HTTP 轉到 VM 的 80**。這叫 **憑證卸載**（TLS termination）：加解密的工作和憑證都放在代理，VM 不用管憑證。', '所以憑證過期要換的是 **代理上的憑證**；VM 收到的是 http，要知道使用者原本用的是 https，通常看代理加的標頭（例如 `X-Forwarded-Proto`）。'],
+      scene: { zones: [HOSPITAL], blocks: [pc(), dns(), proxy({ tone: 'accent' }), vm(), pkt(2, 0, 'TLS'), blk('pkt2', 6, 0, { small: true, tone: 'plain', z: 1.2, label: 'HTTP' })], links: [lnk('pc', 'proxy', { flow: true }), lnk('proxy', 'vm', { flow: true }), lnk('pc', 'dns', { dashed: true })], tags: [tag('proxy', '憑證在這、在這解密', { up: 1.6 }), tag('pkt2', '內部走 80', { tone: 'plain' })] },
+      hl: [7, 8],
+      stats: [['外面', 'HTTPS :443'], ['裡面', 'HTTP :80']],
+    },
+    {
+      title: '狀態碼看出卡在哪一段',
+      kind: 'concept',
+      text: ['回應第一行的數字就是狀態碼。**200** 成功；**301** 叫你改去另一個網址（常見是 http 轉 https）；**401** 沒登入或 token 失效；**404** 路徑錯、或後端沒有這個路由。', '**502** 代理連不上後端、或後端回應壞掉；**504** 代理等後端等到逾時。看到 502、504，問題在 **代理到 VM 這段或 VM 本身**，不是你的電腦。'],
+      scene: { zones: [HOSPITAL], blocks: [...path4(), code('s200', 0, 1.6, '200', '成功'), code('s301', 4, 1.6, '301', '轉址'), code('s502', 6, 1.6, '502', '代理連不上後端', 'accent'), code('s504', 6, -1.6, '504', '等後端逾時', 'accent'), code('s401', 8, 1.6, '401', '沒登入'), code('s404', 9.6, 1.6, '404', '路徑錯')], links: [lnk('pc', 'proxy'), lnk('proxy', 'vm', { dashed: true }), lnk('pc', 'dns', { dashed: true })] },
+      hl: [18],
+      stats: [['你這邊', '401・404'], ['代理到後端', '502・504']],
+    },
+    {
+      title: '實作：curl -v 分三段看',
+      kind: 'step',
+      text: ['打 `curl -v https://htsprout-ehsm.efaipd-test.com/`（上課時換成我們的網址再打一次）。`*` 開頭是 curl 自己的過程、`>` 是送出去的、`<` 是收回來的。', '找出三段：① **DNS 解析**（`was resolved`、`Trying <IP>`）② **TLS 握手**（`SSL connection`、`Server certificate`、`verify ok`）③ **HTTP 回應**（`> GET` 之後的 `< HTTP/2 200`；有的網站是 `HTTP/1.1`）。卡在哪一段，錯誤就會停在那裡。'],
+      scene: { zones: [HOSPITAL], blocks: [pc({ label: 'curl', tone: 'dark' }), dns(), proxy(), vm()], links: [lnk('pc', 'dns', { flow: true }), lnk('pc', 'proxy', { flow: true }), lnk('proxy', 'vm', { flow: true })], tags: [tag('dns', '① DNS 解析'), tag('proxy', '② TLS 握手'), tag('vm', '③ HTTP 回應')] },
+      hl: [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18],
+      stats: [['① DNS', '第 6～8 行'], ['② TLS', '第 9～15 行'], ['③ HTTP', '第 16～18 行']],
+    },
+    {
+      title: '前端怎麼組出 API 網址',
+      kind: 'concept',
+      text: ['web-admin 呼叫 API 時，網址的前半段（**origin**＝協定＋網域＋埠）來自 `VITE_API_BASE_URL`，前端會自動接上 `/api-admin`，後面才是各支 API 的路徑。', '實際值看 web-admin 的 `.env`，或在 DevTools 裡直接看請求打到哪。`VITE_` 開頭的設定在 **build 時** 就寫死進前端，改了要重新 build、重新部署才會生效。'],
+      scene: { blocks: [blk('o1', 0, 0, { label: 'origin', name: 'VITE_API_BASE_URL' }), blk('o2', 1.8, 0, { label: '前綴', name: '/api-admin', tone: 'plain' }), blk('o3', 3.6, 0, { label: '/…', name: '各支 API 的路徑', tone: 'plain' })], links: chain(['o1', 'o2', 'o3']), tags: [tag('o1', 'build 時決定')] },
+      hl: [20, 21, 22, 23],
+      stats: [['origin', '協定＋網域＋埠'], ['改了要', '重新 build']],
+    },
+    {
+      title: '實作：DevTools 看 /api-admin',
+      kind: 'step',
+      text: ['打開測試站 `https://htsprout-ehsm.efaipd-test.com/`（上課時換成院內網址再做一次），登入後按 `F12` → **Network** 分頁，篩選欄打 `api-admin`，點一個請求看 **Headers**：`Request URL` 是完整網址（看 origin 跟路徑怎麼接起來）、`Status Code` 是狀態碼、`Remote Address` 是實際連到的 IP 和埠。', '狀態碼紅色時，對照上一頁的表，就知道是哪一段的問題。'],
+      scene: { zones: [HOSPITAL], blocks: [pc({ label: 'F12', tone: 'dark', name: 'DevTools Network' }), dns(), proxy(), vm(), pkt(6, 0, 'api')], links: [lnk('pc', 'proxy', { flow: true }), lnk('proxy', 'vm', { flow: true }), lnk('pc', 'dns', { dashed: true })], tags: [tag('pc', '篩選 api-admin', { tone: 'plain' }), tag('pkt', '<origin>/api-admin/…')] },
+      hl: [23],
+      stats: [['看', 'Request URL'], ['再看', 'Status Code・Remote Address']],
     },
   ],
 };

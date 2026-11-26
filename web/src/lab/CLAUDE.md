@@ -11,6 +11,8 @@
 
 ## 慣例與約束
 
+- 課程內容的來源：分享 01 照工單 IINI-1184（使用者 2026-11-26 貼的 Summary／Description／驗收條件，12 步對應每條驗收條件；「完成一場分享」是實體活動不做）。**教材一律用公開可用的網址**（使用者要求）：範例網址是使用者指定的測試站 `https://htsprout-ehsm.efaipd-test.com/`，院內真實網址（工單裡的 emp-health…）不寫進教材、上課實際操作時自己補；終端機輸出照實際對測試站跑的結果寫（會變的 IP、到期日用 `<…>`／`…`），工單沒給的值（`VITE_API_BASE_URL` 實際設什麼）寫佔位、不要編
+- 畫布 `.stage` 固定高度上限、`flex: none`（`flex: 1` 會被右欄撐到上千像素，步驟圓點擠出畫面；大場景靠 SVG 的 `max-height` 等比縮小）
 - 寫課程：一步只講一件事，兩段以內短句，先說用途再給例子；用團隊實際會碰到的例子（工單、API token、`issues` 表）。同一個東西前後步驟用同一個 id，才會移動而不是消失再出現
 - 配色是實驗室自己的（米白格線底、珊瑚紅），`--lab-*` 變數在 `LabCourse.vue` 的**非 scoped** `<style>`：要跟著 `<html data-theme>` 換深色，scoped 裡寫 `:global(:root[data-theme='dark']) .lab` 編出來的選擇器不對（實測深色沒套到）
 - 標題不用 `<h2>`（`architecture.test.ts` 規定 `<h2>` 只能在 `PageHeading`）；課名 `<h1>`、步驟標題 `<h3>`

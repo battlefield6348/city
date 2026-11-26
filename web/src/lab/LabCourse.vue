@@ -175,7 +175,7 @@ button { font: inherit; color: inherit; }
 .badge b { background: var(--lab-ink); color: var(--lab-bg); border-radius: 4px; padding: 0 5px; margin-right: 4px; font-size: 12px; }
 .badge small { color: var(--lab-muted); letter-spacing: 0.06em; font-size: 11px; margin-top: 2px; }
 .stage {
-  flex: 1; min-height: 360px; border: 1px solid var(--lab-line); border-radius: 14px; padding: 12px;
+  flex: none; height: clamp(360px, calc(100vh - 330px), 640px); box-sizing: border-box; border: 1px solid var(--lab-line); border-radius: 14px; padding: 12px; /* 高度有上限、不跟著整排撐高（右欄比較長時 flex: 1 會把它撐到上千像素）：大的場景照比例縮，步驟圓點不會被擠出畫面 */
   background-color: var(--lab-card);
   background-image: linear-gradient(30deg, var(--lab-grid) 1px, transparent 1px), linear-gradient(150deg, var(--lab-grid) 1px, transparent 1px);
   background-size: 34px 20px;
@@ -222,7 +222,7 @@ pre { margin: 0; background: var(--lab-code); color: #e9e2da; font-size: 12.5px;
   .lab-main.wide { grid-column: auto; }
   .lab { grid-template-columns: minmax(0, 1fr); }
   .lab-tree { border-right: 0; border-bottom: 1px solid var(--lab-line); padding: 0 0 8px; max-height: 220px; }
-  .stage { min-height: 280px; }
+  .stage { height: clamp(280px, 55vh, 480px); }
 }
 </style>
 
