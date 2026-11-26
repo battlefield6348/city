@@ -55,10 +55,14 @@ export const isScooter = (variant: number | null | undefined) => variant === SCO
 export const CHAIR_VARIANT = MOTO_VARIANT + 5;
 export const CHAIR: Handling = { body: { len: 0.09, w: 0.09 }, top: 1.3, accel: 2.2, cap: 1.3, turnRate: 4, turnFull: 0.05 };
 export const isChair = (variant: number | null | undefined) => variant === CHAIR_VARIANT;
-/** 人力的（腳踏車、滑板車、辦公椅）：沒有大燈、H 是車鈴、撞人只推開、哪裡都能下車。 */
-export const isPedaled = (variant: number | null | undefined) => isBicycle(variant) || isScooter(variant) || isChair(variant);
+// 馬（S197，調查兵團角色叫的）：排在所有車款最後（VEHICLES 的 horse）；約 2.6 公尺長，跑起來約時速 70、起步快、轉得急、草坡爬得上去
+export const HORSE_VARIANT = MOTO_VARIANT + 8;
+export const HORSE: Handling = { body: { len: 0.32, w: 0.1 }, top: 5.2, accel: 5, cap: 5.2, turnRate: 3.2, turnFull: 0.9, climb: 0.6 };
+export const isHorse = (variant: number | null | undefined) => variant === HORSE_VARIANT;
+/** 人力的（腳踏車、滑板車、辦公椅），還有馬：沒有大燈、H 是車鈴、撞人只推開、哪裡都能下車。 */
+export const isPedaled = (variant: number | null | undefined) => isBicycle(variant) || isScooter(variant) || isChair(variant) || isHorse(variant);
 export const isMotorcycle = (variant: number | null | undefined) => variant === MOTO_VARIANT || variant === NSR_VARIANT || isPedaled(variant);
-export const handlingOf = (variant: number) => (isBicycle(variant) ? BICYCLE : isScooter(variant) ? SCOOTER : isChair(variant) ? CHAIR : isMotorcycle(variant) ? MOTO : CAR);
+export const handlingOf = (variant: number) => (isHorse(variant) ? HORSE : isBicycle(variant) ? BICYCLE : isScooter(variant) ? SCOOTER : isChair(variant) ? CHAIR : isMotorcycle(variant) ? MOTO : CAR);
 const LEAN = 0.05; // 摩托車轉彎傾斜：每（弧度/秒 × 單位/秒）傾斜幾弧度
 export const MAX_LEAN = 0.6;
 

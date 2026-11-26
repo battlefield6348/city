@@ -157,6 +157,7 @@ import { disposeBolt, makeBolt, makeTitan, stepBolt, titanTemplate } from './tit
 import { HOOK_YANK, NAPE_REACH, ODM_MAX_SPEED, ODM_RANGE, stepOdm } from './odm';
 import { SCOUT_AREA, SCOUT_COUNT, SCOUT_DEAD_KEEP, SCOUT_RESPAWN, blastScouts, hookPoint, spawnScout, spawnScouts, stepScout, type Scout, type TitanFrame } from './scouts';
 import { aimRope, scoutRope } from './scoutModel';
+import { HORSE_SEAT, dropHorse, horseKit, makeHorse, poseHorse, type HorseKit, type HorseRig } from './horseModel';
 import { fuse, isLocked, LOCK_RANGE, LOCK_SECONDS, MISSILE_BOOST, MISSILE_HIT, MISSILE_RANGE, MISSILE_SPEED, NO_LOCK, pickTarget, packLockWarn, steer, stepLock, type Lock, type LockWarn, type LockWire } from './lockOn';
 import { PuffCloud } from './puffs';
 import { beamHits, blastUnits, DRIVABLE, driveUnit, packArmy, parseArmy, spawnArmy, stepArmy, type Army, type ArmyWire, type UnitKind, type UnitView } from './army';
@@ -184,11 +185,11 @@ import { makeCarpet, makeHook, makePlaque, makeSearchlights, makeSpire } from '.
 import { lampPosts, LOT_PAD, ROAD, ROADSIDE, type Building, type CityLayout, type District, type SignalPost } from './layout';
 import { AVATARS, SCOUT_BASE, avatarModelUrl, type Avatar } from './avatars';
 import { addCar, carPose, carUnder, createTraffic, LANE_OFFSET, signalColor, stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
-import { CAR_HALF_LEN, CAR_HALF_W, CAR_MODELS, CAR_RADIUS, carBox, carExtent, carsOverlap, drive, handlingOf, KILL_SPEED, knock, lean, MOTO, rammed, MOTO_VARIANT, AE86_VARIANT, NSR_VARIANT, BICYCLE, BICYCLE_VARIANT, SCOOTER, SCOOTER_VARIANT, CHAIR, CHAIR_VARIANT, isChair, isBicycle, isPedaled, isScooter, isMotorcycle, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, touchesCar, type DriveInput, type DriveState, type Handling, type Pose, type Slide } from './drive';
+import { CAR_HALF_LEN, CAR_HALF_W, CAR_MODELS, CAR_RADIUS, carBox, carExtent, carsOverlap, drive, handlingOf, KILL_SPEED, knock, lean, MOTO, rammed, MOTO_VARIANT, AE86_VARIANT, NSR_VARIANT, BICYCLE, BICYCLE_VARIANT, HORSE_VARIANT, isHorse, SCOOTER, SCOOTER_VARIANT, CHAIR, CHAIR_VARIANT, isChair, isBicycle, isPedaled, isScooter, isMotorcycle, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, touchesCar, type DriveInput, type DriveState, type Handling, type Pose, type Slide } from './drive';
 import { BIKE_RESPAWN, bikeSpots } from './bikes';
 import { roadTiles, type TileKind } from './roadTiles';
 import { DEFAULT_VEHICLE, SUMMON_COOLDOWN } from './myVehicle';
-import { randomCar, summonSlot, type SummonKind } from './summonWheel';
+import { randomCar, summonSlot, summonSlots, type SummonKind } from './summonWheel';
 import { blockers, clearDistance, grow, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, sidewalkSpot, walkBounds, type Box, type Point } from './walk';
 import { cushions, door, DOOR_RANGE, helipadBuilding, landing, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
 import { grounded, HELI_SPEED, LAND_GAP, stepHeli, type HeliState } from './heli';
@@ -494,6 +495,7 @@ const LAND_SHAKE = 0.012; // 落地每單位／秒震多大
 const CRASH_SHAKE = 0.006; // 撞擊每單位/秒震多大（弧度）
 const NAPE_AIM = 0.12; // 準心離後頸紅點幾弧度內，左鍵就往後頸射繩（S188）
 const ZIP_SPEED = 18; // 左鍵射後頸那條繩子把人直直拉過去的速度
+const HORSE_GONE = 25; // 自己叫的馬沒人騎、人離開這麼遠就收掉（S197）
 const SLAY_WATCH_MS = 3000; // 砍了巨人後頸之後多久內看到牠倒下才算自己砍倒的（S197）
 const TITAN_BODY_R = 2.2; // 鉤索飛行時巨人身體擋人的圓柱半徑（後頸在中心後 1.2，NAPE_REACH 3 砍得到）
 const NAPE_HOOK = 20; // 離後頸多近才射得到（約 75 公尺）
@@ -1806,7 +1808,9 @@ const HOP_CREW_LOOK = {
   tow: { model: 'towtruck', colors: ['#ff9a1f', '#ff9a1f'], y: 0.6 }
 } as const;
 // 救護車（Poly Pizza「Ambulance」by jeremy，CC-BY 3.0）、拖吊車（皮卡加拖架）只給 Hop 事故畫面用（S191），排在最後
-const VEHICLES = [...CAR_MODELS, 'motorcycle', 'ae86', 'nsr250r', 'bicycle', 'scooter', 'officeChair', 'ambulance', 'towtruck'];
+// 馬（S197，調查兵團角色叫的）排在最後；carKit 沒有它（骨架動畫另外畫，updateHorses），編號要等於 drive.ts 的 HORSE_VARIANT
+const VEHICLES = [...CAR_MODELS, 'motorcycle', 'ae86', 'nsr250r', 'bicycle', 'scooter', 'officeChair', 'ambulance', 'towtruck', 'horse'];
+if (VEHICLES.indexOf('horse') !== HORSE_VARIANT) throw new Error('VEHICLES 的 horse 要跟 HORSE_VARIANT 一樣');
 const AMBULANCE_YAW = Math.PI; // 救護車模型車頭原本朝 −z
 const CHAIR_YAW = Math.PI; // 辦公椅模型原檔椅面朝 −z，轉 180 度（截圖：椅背朝房間、騎的時候椅背在人前面）
 const CHAIR_SEAT = 0.1; // 坐在辦公椅上腳底（坐姿的原點）離地多高
@@ -3710,6 +3714,13 @@ export class CityScene {
         this.kaijuKit = kaijuTemplate(g);
       })
       .catch((err) => console.error('怪獸模型載入失敗，秘技不能用', err)));
+    // 調查兵團叫的馬（S197）：骨架動畫模板；失敗只是叫不出馬
+    void (new GLTFLoader().loadAsync(`${POLY_URL}horse.glb`)
+      .then((g) => {
+        if (this.disposed) return disposeObject(g.scene);
+        this.horseKit = horseKit(g);
+      })
+      .catch((err) => console.error('馬的模型載入失敗', err)));
     // 巨人（S188）：市民模型放大；失敗只是變身一律是怪獸
     void (new GLTFLoader().loadAsync(avatarModelUrl('male-b'))
       .then((g) => {
@@ -5172,8 +5183,9 @@ export class CityScene {
     if (!this.wheel && !this.pingWheel) this.look.enabled = true;
     this.events.summonWheel?.(false, null);
     if (!choose) return;
-    const kind = summonSlot(sw.dx, sw.dy);
+    const kind = summonSlot(sw.dx, sw.dy, summonSlots(this.scoutUniform));
     if (!kind) return this.summonCar(this.myVehicle);
+    if (kind === 'horse') return this.summonCar(HORSE_VARIANT); // 調查兵團（S197）：叫一匹馬到身旁，F 騎上去
     if (kind === 'car' || kind === 'supercar') return this.summonCar(VEHICLES.indexOf(kind === 'car' ? randomCar() : 'supercar'));
     this.summonSpecial(kind);
   }
@@ -5204,7 +5216,7 @@ export class CityScene {
 
   // 叫特殊載具（S144）：直升機、飛機、坦克、戰鬥機都只有固定那幾台，叫來放到身旁就直接坐上去——
   // 直升機不是主機的話停著會被主機的位置（hl）拉回停機坪，所以不停著等你按 F；坦克、戰鬥機借基地停著的那台，下車照舊開回基地
-  private summonSpecial(kind: Exclude<SummonKind, 'car' | 'supercar'>) {
+  private summonSpecial(kind: Exclude<SummonKind, 'car' | 'supercar' | 'horse'>) {
     const now = performance.now() / 1000;
     if (this.summonBlocked()) return this.events.summon?.('blocked');
     const left = this.summonAt + SUMMON_COOLDOWN - now;
@@ -5491,7 +5503,7 @@ export class CityScene {
       // 騎士跟著車傾；滑板車站著（腳在板上）、一腳往後踢，腳踏車踩踏板
       d.lean = followLean(d.lean, startHeading, d.state.heading, d.state.speed, dt);
       const scooter = isScooter(d.car.variant);
-      this.seatAvatar(d.state, pos.y - EYE_HEIGHT, d.lean, scooter ? 'idle' : 'ride', 0, dt, scooter ? SCOOTER_DECK : SEAT_Y);
+      this.seatAvatar(d.state, pos.y - EYE_HEIGHT, d.lean, scooter ? 'idle' : 'ride', 0, dt, scooter ? SCOOTER_DECK : isHorse(d.car.variant) ? HORSE_SEAT : SEAT_Y);
       if (this.avatar && isBicycle(d.car.variant)) pedal(this.avatar.root, d.state.speed, dt);
       if (this.avatar && scooter) kick(this.avatar.root, d.state.speed, SCOOTER.top);
     }
@@ -5563,7 +5575,7 @@ export class CityScene {
   // 側滑夠大時從上一格的兩個後輪位置各拉一段輪胎痕到這一格；沒在滑就斷開，下次重新起頭
   private addSkids(f: THREE.Vector3, left: THREE.Vector3) {
     const s = this.driving!.state;
-    if (Math.abs(s.slip) < SKID_SLIP) {
+    if (Math.abs(s.slip) < SKID_SLIP || isHorse(this.driving!.car.variant)) { // 馬沒有輪胎痕（S197）
       this.lastWheels = null;
       return;
     }
@@ -13233,6 +13245,45 @@ export class CityScene {
     this.uniforms.delete(root);
   }
 
+  // ── 馬（S197）：車流裡的馬（自己騎的、停著的）照車號、別人騎的照連線編號各一匹骨架，照速度換走跑；別人騎的順便把騎士擺上馬背。
+  // 自己叫的馬沒人騎、人離開 HORSE_GONE 外就收掉（使用者：騎馬時射鉤索飛走，馬等人飛遠就消失）
+  private horseKit: HorseKit | null = null;
+  private horses = new Map<string, HorseRig>();
+  private updateHorses(dt: number) {
+    const kit = this.horseKit;
+    const seen = new Set<string>();
+    const tr = this.traffic?.state;
+    const put = (key: string, x: number, y: number, z: number, heading: number, speed: number) => {
+      if (!kit) return;
+      let h = this.horses.get(key);
+      if (!h) this.scene.add((h = makeHorse(kit)).root);
+      this.horses.set(key, h);
+      seen.add(key);
+      h.root.position.set(x, y, z);
+      h.root.rotation.y = heading;
+      poseHorse(h, speed, dt);
+    };
+    for (const c of tr?.cars ?? []) {
+      if (!isHorse(c.variant) || !c.free || !tr) continue;
+      if (this.isSummoned(c) && Math.hypot(c.free.x - this.eye.x, c.free.z - this.eye.z) > HORSE_GONE) {
+        this.dropSummoned(tr, c);
+        this.summoned = null;
+        continue;
+      }
+      const p = carPose(tr, c);
+      const mine = c === this.driving?.car;
+      const y = mine ? this.driving!.air?.y ?? this.roadY(p, false, this.feet()) : this.roadY(p, false, c.level ?? 0);
+      const slide = this.slides.get(c);
+      put(`t${c.id}`, p.x, y, p.z, p.heading, mine ? this.driving!.state.speed : slide ? Math.hypot(slide.vx, slide.vz) : 0);
+    }
+    for (const [id, p] of this.peers) {
+      if (p.state.mode !== 'drive' || !isHorse(p.state.variant)) continue;
+      put(`p${id}`, p.shown.x, p.lift, p.shown.z, p.shown.heading, p.state.speed);
+      if (p.rig) placeSeated(p.rig, p.shown, p.lift, 0, 0, HORSE_SEAT);
+    }
+    for (const [key, h] of this.horses) if (!seen.has(key)) { dropHorse(h); this.horses.delete(key); }
+  }
+
   // 巨人長大：變身後 TITAN_GROW 秒從 0.1 長到原大（先快後慢）
   private titanGrow(rig: KaijuRig) {
     const born = rig.root.userData.born as number | undefined;
@@ -13298,7 +13349,7 @@ export class CityScene {
   // 有沒有：自己不是巨人、城裡有活著的別人變的巨人、走路、不在載具裡、不是 2D
   // S197：調查兵團角色在選盤挑了立體機動裝置（odmChosen）時，沒有巨人也有
   private odmGear() {
-    return !this.kaiju && !this.pixelOn && this.mode === 'walk' && !this.inVehicle && !this.driving && this.dead === null && (this.liveTitans().length > 0 || (this.scoutUniform && this.odmChosen));
+    return !this.kaiju && !this.pixelOn && this.mode === 'walk' && !this.inVehicle && (!this.driving || isHorse(this.driving.car.variant)) && this.dead === null && (this.liveTitans().length > 0 || (this.scoutUniform && this.odmChosen));
   }
 
   // 從立體機動裝置換回一般武器（選盤挑了別的、換掉調查兵團角色）：繩子收掉、手上先放回原本的武器；有巨人時照樣只有刀
@@ -13435,6 +13486,7 @@ export class CityScene {
     if (!this.odmGear() || this.tower || !this.look.isLocked) return;
     const t = this.hookTarget(ODM_RANGE);
     if (!t || t.at.distanceTo(this.eye) > ODM_RANGE) return;
+    if (this.driving) this.getOut(false, false); // 騎馬時射繩（S197）：直接從馬上飛走，馬留在原地（人飛遠了就消失，updateHorses）
     const grounded = !this.odm || this.odm.vel.lengthSq() < 0.01;
     const o = this.startOdm();
     o.anchor = t.at;
@@ -15815,7 +15867,7 @@ export class CityScene {
     if (sw) {
       sw.dx += e.movementX;
       sw.dy += e.movementY;
-      this.events.summonWheel?.(true, summonSlot(sw.dx, sw.dy));
+      this.events.summonWheel?.(true, summonSlot(sw.dx, sw.dy, summonSlots(this.scoutUniform)));
     }
     if (!this.wheel) return;
     this.wheel.dx += e.movementX;
@@ -17040,6 +17092,8 @@ export class CityScene {
   dispose() {
     stopTitanTheme();
     this.clearScouts();
+    for (const h of this.horses.values()) dropHorse(h);
+    this.horses.clear();
     this.dropBouncers();
     this.clearHopCars();
     this.drunkFx?.dispose();
@@ -20300,6 +20354,7 @@ export class CityScene {
       stepTraffic(this.traffic.state, world, wall, this.obstacles());
       this.placeCars();
     }
+    this.updateHorses(dt);
     // 車這格動完才算提示，跟按 F 時看到的車位置一致
     this.checkRunOver();
     this.updateCarHint();

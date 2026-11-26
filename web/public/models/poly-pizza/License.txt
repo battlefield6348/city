@@ -39,3 +39,4 @@
   - ambulance.glb：「Ambulance」by jeremy — https://poly.pizza/m/a27WN4TXbwk（CC-BY 3.0，Hop 阿伯事故的救護車）
   - bench.glb：「Bench」by Quaternius — https://poly.pizza/m/jLxjFxFRpw（CC0，不用標示作者；觀海平台的長椅）
 - S159 車道散步的人頭上的驚嘆號：exclamation.glb：「Cube Exclamation」by Quaternius — https://poly.pizza/m/5UhMsny9iP（CC0，不用標示作者；載入時只切出一面的白色驚嘆號、改成黃色，原始檔未修改）
+- S197 調查兵團叫的馬：horse.glb：「Horse」by Quaternius — https://poly.pizza/m/qvTrSG9pZF（CC0，不用標示作者；有骨架與走、跑、待機動作，原始檔未修改，載入時轉向、縮放）

@@ -8,21 +8,25 @@ export const SUMMON_SLOTS = [
   { kind: 'plane', label: '🛩️ 飛機' },
   { kind: 'car', label: '🚗 私家車', note: '隨機一款' }
 ] as const;
-export type SummonKind = (typeof SUMMON_SLOTS)[number]['kind'];
+// 調查兵團角色（S197）多一格馬，排在最後
+export const HORSE_SLOT = { kind: 'horse', label: '🐎 馬' } as const;
+export type SummonKind = (typeof SUMMON_SLOTS)[number]['kind'] | 'horse';
+type SummonItem = { kind: SummonKind; label: string; note?: string };
+export const summonSlots = (horse: boolean): readonly SummonItem[] => (horse ? [...SUMMON_SLOTS, HORSE_SLOT] : SUMMON_SLOTS);
 
 // 「一般私家車」那格從這幾款隨機挑（名稱同場景的 VEHICLES）；計程車、貨車、警車不是私家車，超跑、AE86、機車不算一般
 export const RANDOM_CARS = ['sedan', 'suv', 'van', 'hatchback-sports'] as const;
 
 const DEAD = 20; // 滑鼠離中心這麼多像素內不選（放開就叫「我的車」）
 
-export const summonAngle = (i: number) => (i * 2 * Math.PI) / SUMMON_SLOTS.length;
+export const summonAngle = (i: number, n: number = SUMMON_SLOTS.length) => (i * 2 * Math.PI) / n;
 
 /** 滑鼠累計移動的方向 → 指到哪一格；0 是正上方、順時針。 */
-export function summonSlot(dx: number, dy: number): SummonKind | null {
+export function summonSlot(dx: number, dy: number, slots: readonly SummonItem[] = SUMMON_SLOTS): SummonKind | null {
   if (Math.hypot(dx, dy) < DEAD) return null;
-  const n = SUMMON_SLOTS.length;
+  const n = slots.length;
   const k = Math.round(Math.atan2(dx, -dy) / ((2 * Math.PI) / n));
-  return SUMMON_SLOTS[(k + n) % n]!.kind;
+  return slots[(k + n) % n]!.kind;
 }
 
 export function randomCar(random = Math.random): (typeof RANDOM_CARS)[number] {

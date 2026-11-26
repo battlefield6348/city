@@ -81,7 +81,7 @@ import { parseSnacks } from '@/city/snacks';
 import { parsePolice, parsePoliceHits, type PoliceHit } from '@/city/police';
 import { parseArmy, type ArmyWire } from '@/city/army';
 import { parseLockWarn, type LockWarn, type LockWire } from '@/city/lockOn';
-import { SUMMON_SLOTS, summonAngle, type SummonKind } from '@/city/summonWheel';
+import { summonAngle, summonSlots, type SummonKind } from '@/city/summonWheel';
 import { allowHit, GUN_LABELS, MAX_HITS, type HitBudget, MAX_HP, MAG, parseAirBursts, parseHits, parseTires, parseBooms, parseShots, type ShotWire, wheelSlots, wheelAngle, ODM_LABEL, type WheelPick, type Gun, type Hit, type Weapon, isGun, WEAPON_LABELS } from '@/city/combat';
 import { myTasks } from '@/city/phone';
 import type { TrafficEvent, TrafficWire } from '@/city/trafficSync';
@@ -479,7 +479,11 @@ const reloading = ref(false);
 const wheel = ref<WheelPick | null | undefined>(undefined);
 const pingWheel = ref<PingKind | null | undefined>(undefined); // 標記輪盤：undefined 是沒開
 const summonWheel = ref<SummonKind | null | undefined>(undefined); // 叫車輪盤（S144）：undefined 是沒開、null 是在中間（放開叫我的車）
-const SUMMON_ITEMS = SUMMON_SLOTS.map((s, i) => ({ ...s, style: { left: `${50 + 36 * Math.sin(summonAngle(i))}%`, top: `${50 - 36 * Math.cos(summonAngle(i))}%` } }));
+// 調查兵團角色（S197）多一格馬，格數變了角度跟著重排（場景用同一份 summonSlots）
+const SUMMON_ITEMS = computed(() => {
+  const slots = summonSlots(isScout(auth.user));
+  return slots.map((s, i) => ({ ...s, style: { left: `${50 + 36 * Math.sin(summonAngle(i, slots.length))}%`, top: `${50 - 36 * Math.cos(summonAngle(i, slots.length))}%` } }));
+});
 const scoped = ref(false);
 // 命中標記（S35 射擊回饋）：每次打中加一（換 key 重播），kill 是打倒
 const hitMark = ref({ n: 0, kill: false });
