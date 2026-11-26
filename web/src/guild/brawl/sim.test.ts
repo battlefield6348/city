@@ -1,0 +1,106 @@
+import { describe, expect, it } from 'vitest';
+import { ATTACK_SECONDS, cameraX, COMBO_WINDOW, DEPTH, frontBox, inBox, makeFighter, SEG, spawnEnemies, stepEnemies, stepFighter, stepShots, VIEW_W, WALK, type Input, type Shot } from './sim';
+
+const none: Input = { dx: 0, dy: 0, atk: false, jump: false, dash: false, special: false };
+const run = (f: ReturnType<typeof makeFighter>, inp: Partial<Input>, secs: number, min = 0, max = 1000) => {
+  const evs = [];
+  for (let t = 0; t < secs; t += 1 / 60) evs.push(stepFighter(f, { ...none, ...inp }, 1, 1 / 60, min, max));
+  return evs;
+};
+
+describe('brawl sim', () => {
+  it('走路夾在畫面與深度裡', () => {
+    const f = makeFighter(50, 30);
+    run(f, { dx: -1, dy: 1 }, 3, 40, 360);
+    expect(f.x).toBe(40);
+    expect(f.y).toBe(DEPTH);
+    expect(f.face).toBe(-1);
+  });
+
+  it('跳起來會落地', () => {
+    const f = makeFighter(50, 30);
+    stepFighter(f, { ...none, jump: true }, 1, 1 / 60, 0, 999);
+    run(f, {}, 0.3);
+    expect(f.z).toBeGreaterThan(0);
+    run(f, {}, 1);
+    expect(f.z).toBe(0);
+    expect(f.act).toBe('idle');
+  });
+
+  it('連按 Z 接三段，隔太久重來', () => {
+    const f = makeFighter(50, 30);
+    const acts: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      stepFighter(f, { ...none, atk: true }, 1, 1 / 60, 0, 999);
+      acts.push(f.act);
+      run(f, {}, ATTACK_SECONDS + 0.02);
+    }
+    expect(acts).toEqual(['atk1', 'atk2', 'atk3', 'atk1']);
+    run(f, {}, COMBO_WINDOW + 0.1);
+    stepFighter(f, { ...none, atk: true }, 1, 1 / 60, 0, 999);
+    expect(f.act).toBe('atk1');
+  });
+
+  it('出手只判定一次、拿著東西變成丟', () => {
+    const f = makeFighter(50, 30);
+    stepFighter(f, { ...none, atk: true }, 1, 1 / 60, 0, 999);
+    expect(run(f, {}, ATTACK_SECONDS).filter((e) => e.melee)).toHaveLength(1);
+    f.held = 'crate';
+    run(f, {}, 0.5);
+    stepFighter(f, { ...none, atk: true }, 1, 1 / 60, 0, 999);
+    expect(run(f, {}, ATTACK_SECONDS + 0.05).filter((e) => e.thrown === 'crate')).toHaveLength(1);
+    expect(f.held).toBeNull();
+  });
+
+  it('攻擊框：面前才中、高度差太大不中', () => {
+    const f = makeFighter(100, 30);
+    const box = frontBox(f);
+    expect(inBox(box, { x: 110, y: 32, z: 0 })).toBe(true);
+    expect(inBox(box, { x: 90, y: 30, z: 0 })).toBe(false);
+    expect(inBox(box, { x: 110, y: 30, z: 40 })).toBe(false);
+  });
+
+  it('倒地不能動、幽靈兩倍速且不能出手', () => {
+    const down = makeFighter(50, 30);
+    down.life = 'down';
+    run(down, { dx: 1, atk: true }, 1);
+    expect(down.x).toBe(50);
+    const g = makeFighter(0, 30);
+    g.life = 'ghost';
+    const evs = run(g, { dx: 1, atk: true }, 1);
+    expect(g.x).toBeCloseTo(WALK * 2, -1);
+    expect(evs.some((e) => e.melee)).toBe(false);
+  });
+
+  it('敵人走向最近站著的人，不理倒地與幽靈，貼近後出手', () => {
+    const es = spawnEnemies([{ kind: 'grunt', hp: 30, dmg: 8, speed: 38 }], 0, 1, () => 0.1);
+    es[0]!.x = 200; es[0]!.y = 30;
+    const targets = [
+      { id: 1, x: 190, y: 30, z: 0, life: 'down' as const },
+      { id: 2, x: 100, y: 30, z: 0, life: 'up' as const },
+      { id: 3, x: 205, y: 30, z: 0, life: 'ghost' as const },
+    ];
+    const shots: Shot[] = [];
+    const hits = [];
+    for (let t = 0; t < 6; t += 1 / 60) hits.push(...stepEnemies(es, targets, shots, 1 / 60, 0, VIEW_W));
+    expect(es[0]!.x).toBeLessThan(130);
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits.every((h) => h.to === 2)).toBe(true);
+  });
+
+  it('投射物打中就消失、飛出畫面也消失', () => {
+    const shots: Shot[] = [{ x: 0, y: 30, z: 8, vx: 200, dmg: 5, kind: 'rock', owner: -1 }, { x: 0, y: 0, z: 8, vx: -200, dmg: 5, kind: 'rock', owner: -1 }];
+    const target = { x: 20, y: 30, z: 0 };
+    const got = [];
+    for (let t = 0; t < 1; t += 1 / 60) got.push(...stepShots(shots, 1 / 60, 0, VIEW_W, [target], () => true));
+    expect(got).toHaveLength(1);
+    expect(shots).toHaveLength(0);
+  });
+
+  it('鏡頭：戰鬥中固定、GO 跟著走但不甩掉最左的人、不往回', () => {
+    expect(cameraX(0, 1, true, [SEG + 300])).toBe(SEG);
+    const go = cameraX(SEG, 1, false, [SEG + 100, SEG + 400]);
+    expect(go).toBeLessThanOrEqual(SEG + 100 - 16);
+    expect(cameraX(go, 1, false, [SEG])).toBe(go);
+  });
+});

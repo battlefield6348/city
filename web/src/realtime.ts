@@ -25,6 +25,10 @@ export type CityEvent = { type: 'city'; from: number; user: number; data: unknow
 const cityHandlers = new Set<(e: CityEvent) => void>();
 // 管理員在冒險者公會召回所有人（S136）：user 是誰召回的（伺服器補的）
 const summonHandlers = new Set<(user: number) => void>();
+// 公會地下城（S190）：同房的人互傳（伺服器只轉同房）；房號記著，重連後補送
+export type BrawlEvent = { from: number; user: number; data: unknown };
+const brawlHandlers = new Set<(e: BrawlEvent) => void>();
+let brawlRoom = 0;
 let ready = false;
 let connId: number | null = null;
 let socket: WebSocket | null = null;
@@ -51,6 +55,9 @@ function open() {
     if (e.type === 'city' || e.type === 'left') {
       const ce = e as unknown as CityEvent;
       cityHandlers.forEach((h) => h(ce));
+    } else if (e.type === 'brawl') {
+      const be = e as unknown as BrawlEvent;
+      brawlHandlers.forEach((h) => h(be));
     } else if (e.type === 'summon') {
       const user = (e as { user?: number }).user;
       if (typeof user === 'number') summonHandlers.forEach((h) => h(user));
@@ -58,6 +65,7 @@ function open() {
       retry = 0;
       ready = true;
       connId = (e as { id?: number }).id ?? null;
+      if (brawlRoom) ws.send(JSON.stringify({ type: 'brawl-room', room: brawlRoom }));
       // 重連成功：斷線期間可能漏了通知，叫各頁面整個重抓一次
       if (everConnected) emit({ type: 'resync' });
       everConnected = true;
@@ -114,6 +122,21 @@ export function leaveCity() {
 // connectionId 是自己這條連線的編號（伺服器在 ready 給的，從 1 起）；沒連上是 null。城市選車流主機用
 export function connectionId(): number | null {
   return connId;
+}
+
+// 公會地下城（S190）：進房（0 離開）、送給同房的人、收同房的人送的（離開、斷線照樣走 onCity 的 left）
+export function setBrawlRoom(room: number) {
+  brawlRoom = room;
+  if (socket && ready) socket.send(JSON.stringify({ type: 'brawl-room', room }));
+}
+export function sendBrawl(data: object): boolean {
+  if (!socket || !ready || !brawlRoom) return false;
+  socket.send(JSON.stringify({ type: 'brawl', data }));
+  return true;
+}
+export function onBrawl(handler: (e: BrawlEvent) => void): () => void {
+  brawlHandlers.add(handler);
+  return () => brawlHandlers.delete(handler);
 }
 
 // onCity 收別人的城市狀態與離開；回傳取消訂閱
