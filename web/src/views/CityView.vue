@@ -367,6 +367,7 @@ let driveHintTimer: ReturnType<typeof setTimeout> | undefined;
 const inCar = computed(() => carHint.value === 'drive' || carHint.value === 'carride');
 const piloting = computed(() => inCar.value || carHint.value === 'army-drive' || carHint.value === 'army-fly' || carHint.value === 'pilot' || carHint.value === 'ride' || carHint.value === 'flying' || carHint.value === 'boating' || carHint.value === 'platform' || carHint.value === 'transfer' || carHint.value === 'board' || carHint.value === 'train-stop');
 const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
+  hop: 'Hop 專屬接送 · E 上下車',
   'army-drive': 'W／S 前進後退 · A／D 轉向 · 空白鍵 手煞車 · 滑鼠 瞄準 · 左鍵 開火 · F 下車',
   'army-fly': 'W／S 油門 · A／D 轉彎 · 空白鍵 拉起（要夠快才飛得起來） · Shift 壓低 · 滑鼠 瞄準 · 左鍵 發射飛彈 · F 下機（在空中是跳傘）',
   'gondola-board': '纜車到站 · 車門開了 · 按 F 上車（也可以直接走進車廂）',
@@ -522,6 +523,7 @@ onMounted(async () => {
       locked.value = l;
     },
     car: (h) => (carHint.value = h),
+    hopNotice: (text)=>{hopNotice.value=text;if(text)message.info(`Hop · ${text}`,{duration:5000});},
     promptLabel: (label) => (promptLabel.value = label),
     rush: (info) => (rushHud.value = info),
     rushHit: (cause) => (rushHit.value = { cause, n: (rushHit.value?.n ?? 0) + 1 }),
@@ -657,6 +659,10 @@ watch(
 const nightNow = ref(false);
 const MomentApp = defineAsyncComponent(() => import('@/city/peach/MomentApp.vue'));
 const MessagesApp = defineAsyncComponent(() => import('@/city/peach/MessagesApp.vue'));
+const HopApp = defineAsyncComponent(() => import('@/city/hop/HopApp.vue'));
+const hopNotice=ref('');
+const hopNausea=ref(0);
+let hopTick=0;
 const MatchApp = defineAsyncComponent(() => import('@/city/peach/MatchApp.vue'));
 const peachWeather = ref<'rain' | 'snow' | 'clear'>('clear');
 const peachSession = reactive(createPeachSession());
@@ -1261,6 +1267,7 @@ function dropPeer(id: number) {
   setLockedBy(id, 0);
   if (online.delete(id)) onlineVersion.value++;
   for (const k of lastHits.keys()) if (k.startsWith(`${id}:`)) lastHits.delete(k);
+  scene.value?.dropHopMember(id);
   scene.value?.removePeer(id);
 }
 // 車流主機（S32-3）：在城市頁、分頁沒在背景的人（含自己）裡連線編號最小的；還沒連上就自己跑。
@@ -1282,6 +1289,19 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
     return;
   }
   if (e.type === 'left') return dropPeer(e.from);
+  if(e.data&&typeof e.data==='object'&&'hop' in e.data){
+    const packet=(e.data as {hop:unknown}).hop;
+    if(!packet||typeof packet!=='object')return;
+    const p=packet as {command?:unknown;snapshot?:unknown;reply?:{user:number;nonce:unknown;error:unknown}};
+    const th=trafficHost();
+    scene.value?.setTrafficHost(th.me,!online.size,connectionId(),th.host);
+    if(th.me&&p.command)scene.value?.receiveHopCommand(p.command,e.user,e.from);
+    if(!th.me&&e.from===th.host){
+      if(p.snapshot)scene.value?.applyHop(p.snapshot);
+      if(p.reply)scene.value?.receiveHopReply(p.reply.user,p.reply.nonce,p.reply.error);
+    }
+    return;
+  }
   if (kitchen.receive(e.from, e.data)) return;
   // 公會的位置（S130，{guild}）是另外一則，由 guild/presence.ts 自己收
   if (e.data && typeof e.data === 'object' && ('guild' in e.data || 'brawlLobby' in e.data)) return; // 公會在線、地下城房間清單（S190）不是城市狀態
@@ -1318,6 +1338,7 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   race.receive(e.from, e.data); // 比賽（S88-4）：主持人帶 rc、報名的人帶 rp
   online.set(e.from, peer);
   scene.value?.setPeer(e.from, people.nameOf(e.user), s.avatar ?? avatarOf({ id: e.user, avatar: null }), s);
+  scene.value?.setHopMember(e.user,e.from,(e.data as {hopBusy?:unknown}).hopBusy!==false);
   // 追他的警察（S56-4）：沒帶 po 就收掉
   scene.value?.setPeerSea(e.from, (e.data as {sm?:unknown}).sm);
   const dc = parseDisco((e.data as { dc?: unknown }).dc);
@@ -1448,6 +1469,14 @@ const presence = !PLAY ? undefined : setInterval(() => {
   inGuild = false;
   const { me: host,host:hostId } = trafficHost();
   sc.setTrafficHost(host, !online.size, connectionId(),hostId);
+  sc.setHopIdentity(auth.user?.id??null);
+  hopNausea.value=sc.hopNausea();
+  if(++hopTick%5===0){
+    const hop=sc.hopNetworkTick();
+    if(hop.command&&!host)sendCity({hop:{command:hop.command}});
+    for(const reply of hop.replies)sendCity({hop:{reply}});
+    if(host&&online.size&&hop.snapshot)sendCity({hop:{snapshot:hop.snapshot}});
+  }
   const state: ReturnType<typeof sc.myState> & {
     e?: TrafficEvent[];
     t?: TrafficWire;
@@ -1793,6 +1822,7 @@ onBeforeUnmount(offChange);
           @stop="scene?.stopRite()"
           @close="templeOpen = null"
         />
+        <div v-if="hopNausea>0" class="hop-nausea" :style="{opacity:hopNausea}" role="status"><span>有點暈車… 緩一下</span></div>
         <!-- 操作提示（2026-11-17 使用者：不要在畫面中間擋遊戲；放右下會跟聊天混在一起，改放左下小地圖上方）：往上疊 -->
         <div class="hint-stack">
           <div ref="sceneHints" class="scene-hints" />
@@ -1816,6 +1846,7 @@ onBeforeUnmount(offChange);
           :tasks="phoneTasks"
           :gossip-unread="gossipUnread"
           :race-invite="race.invite.value?.w.i"
+          :hop-notice="hopNotice"
           :sprint="activeSprint"
           :my-points="myPoints"
           :can-edit="auth.canEdit"
@@ -1825,6 +1856,7 @@ onBeforeUnmount(offChange);
           @select="selectTask"
           @close="setPhone(false)"
         >
+          <template v-if="PLAY" #hop><HopApp :scene="scene" /></template>
           <template #gossip><CityGossipReader @count="scene?.setGossipCount($event)" @read="markGossipRead" /></template>
           <template v-if="PLAY" #garage><city-garage-app :selected="myVehicle" @pick="pickVehicle" /></template>
           <template v-if="PLAY && inOffice" #club><city-tv-app club :in-home="inOffice" :state="clubTv" :screen-on="clubScreenOn" @screen="toggleClubScreen" @play="clubPlaySrc" @pause="clubPauseNow" @resume="clubResumeNow" @stop="clubStopNow" /></template>
@@ -2971,4 +3003,8 @@ onBeforeUnmount(offChange);
   opacity: 0.7;
   box-shadow: none;
 }
+</style>
+
+<style scoped>
+.hop-nausea{position:absolute;inset:0;pointer-events:none;z-index:4;box-shadow:inset 0 0 110px 35px #52674385;backdrop-filter:blur(1px)}.hop-nausea span{position:absolute;bottom:100px;left:50%;transform:translateX(-50%);padding:8px 16px;background:#283222dd;color:#f5f5e7;border-radius:5px}
 </style>

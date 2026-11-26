@@ -4,6 +4,8 @@
 
 ## 關鍵檔案
 
+- `test-hop-browser.mjs`（S191）：真實雙帳號／WebSocket 的 Hop 接送煙霧測試，遊戲時間以 0.1 秒步進加速；人物測試起點直接設定。帳號密碼全由 `HOP_TEST_*` 環境變數傳入，Playwright／Chromium 路徑也可設定；操作原有門口、Hop 確認與 E 上下車，驗整頁重連及主機交接。詳見 `web/src/city/hop/README.md`。
+
 - `check-guide-impact.mjs`（S157）：唯讀的範圍提醒。`node tools/check-guide-impact.mjs --base <本段起點>` 列出起點以來（含未追蹤檔）城市以外、非測試、非 CLAUDE.md 的 `api/`、`web/src/` 改動與指南檔改動，印 JSON（`nonCityChanges`、`changedGuideFiles`、要核對的指南檔、`requiredConclusion`）；只提醒，指南內容對不對仍要人工核對（規則見根目錄 `AGENTS.md`）
 - `verify-guide-access.cjs`（S157）：工作指南的角色可見性煙霧測試。讀 `GUIDE_SESSION_FILE`（預設 `/tmp/iini-login-result.json`，要有 `token`、`user`）登入，只 mock `/api/me` 換成 admin／member／viewer，檢查目錄、搜尋、直連 `/guide/reviews-admin` 依角色顯示或擋下；不寫資料。`CITY_URL` 預設 `http://127.0.0.1:5186`
 - `bake-pixel-actors.cjs`：把 Kenney 角色與機車模型烤成 32px 像素精靈，寫到 `web/public/sprites/baked-actors/`；要先開 5173 dev server

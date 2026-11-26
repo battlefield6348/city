@@ -1,5 +1,7 @@
 # web/src/
 
+- S191：PeachOS 新增 Hop，`CityView` 獨立 Hop 封包沿用既有 WebSocket／車流主機，手機不控制模擬；其餘登入與共用導覽不變。
+
 前端原始碼根目錄。
 
 ## 關鍵檔案

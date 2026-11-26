@@ -22,6 +22,7 @@ const props = defineProps<{
   selected: string | null;
   gossipUnread?: boolean;
   raceInvite?: string;
+  hopNotice?: string;
   minute: number;
   gameDay: number;
   connected: boolean;
@@ -49,6 +50,7 @@ const clock = computed(() => peachTime(props.minute));
 const appointments = computed(() => props.tasks.filter(task => `${task.key} ${task.summary} ${task.district}`.toLocaleLowerCase().includes(taskQuery.value.trim().toLocaleLowerCase())));
 const dismissed = ref<string[]>([]);
 const notifications = computed(() => [
+  ...(props.hopNotice ? [{ id: `hop:${props.hopNotice}`, app: 'hop' as const, title: 'Hop', text: props.hopNotice }] : []),
   ...(preferences.value.taskAlerts && props.canEdit ? props.tasks.map(task => ({ id: task.key, app: 'tasks' as const, title: task.key, text: task.summary })) : []),
   ...(props.raceInvite ? [{ id: `race:${props.raceInvite}`, app: 'race' as const, title: '賽車邀請', text: '有玩家發起城市賽車' }] : []),
   ...(preferences.value.gossipAlerts && props.gossipUnread ? [{ id: 'gossip', app: 'gossip' as const, title: '八卦板', text: '有一則或多則未讀留言' }] : [])
@@ -290,6 +292,7 @@ const distance = (m: number | null) => (m === null ? '' : m >= 1000 ? `${(m / 10
     <div v-else-if="tab === 'garage'" class="phone-body"><slot name="garage" /></div>
     <div v-else-if="tab === 'tv'" class="phone-body"><slot name="tv" /></div>
 
+    <div v-else-if="tab === 'hop'" class="phone-body"><slot name="hop" /></div>
     <div v-else-if="tab === 'messages'" class="phone-body"><slot name="messages" /></div>
     <div v-else-if="tab === 'moment'" class="phone-body"><slot name="moment" /></div>
     <div v-else-if="tab === 'match'" class="phone-body"><slot name="match" /></div>

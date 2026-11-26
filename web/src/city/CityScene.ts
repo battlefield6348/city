@@ -1,3 +1,11 @@
+import {hopOptions,type HopTier} from './hop/options';
+import { hopRoofMark } from './hop/mark';
+import { HopService, active as hopActive, type Ride as HopRide, type Command as HopCommand, type Member as HopMember, type Destination as HopDestination, type Obstacle as HopObstacle } from './hop/service';
+import { roadGraph } from './hop/world';
+import { nearestStop as nearestHopStop, type Position as HopPosition } from './hop/roads';
+import { walkReachable } from './hop/walking';
+import { parseCommand as parseHopCommand, commandNonce } from './hop/protocol';
+import type { HopView, HopQuote } from './hop/ui';
 import { KitchenAudio } from './homeCookingAudio';
 import { HomeCooking, groundIndexNear, groundNear, throwTarget } from './homeCooking';
 import { ingredients } from './homeCookingRules';
@@ -580,6 +588,7 @@ const HELI_RADIUS = 0.3; // 算腳下有沒有建築時機身多寬（太大的�
 const HELI_ENTER = 0.9; // 離直升機多近按 F 上得去
 const HELI_EXIT = 0.6; // 下機站到機身左邊多遠
 // 追機鏡頭：在機尾後多遠（distance）、多高（height），離地面、屋頂至少 floor，看向機頭前 ahead、高 lookY 的地方
+const HOP_CAM = {distance:3.3,height:1.6,floor:.3,ahead:1,lookY:.35};
 const HELI_CAM = { distance: 3.2, height: 1.3, floor: 0.15, ahead: 2, lookY: 0.3 };
 const ROTOR_SPEED = 28; // 旋翼轉速（弧度／秒）
 const RIDE_PITCH = [-0.75, 1.2] as const; // 當乘客：往上看到快正上方（打天上的直升機）
@@ -1444,6 +1453,7 @@ export interface LapTimer {
 }
 
 export interface CitySceneEvents {
+  hopNotice?: (text:string)=>void;
   // 模型載入進度（S75）：done／total 組，載入失敗的也算完成；建構時就會開始發
   loading: (done: number, total: number) => void;
   // 點到建築（單號）；點到空白處給 null
@@ -1551,7 +1561,7 @@ export interface RushHud {
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
 export interface RebuildHud { floor: number; total: number; flash: 'perfect' | 'miss' | null }
-export type CarHint = 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-notebook' | 'home-chair' | 'home-use' | 'costco-door' | 'costco-lift' | 'rush-bell' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'office-screen' | 'office-bar' | 'chair' | null;
+export type CarHint = 'hop' | 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-notebook' | 'home-chair' | 'home-use' | 'costco-door' | 'costco-lift' | 'rush-bell' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'office-screen' | 'office-bar' | 'chair' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall' | 'drown';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -2586,7 +2596,7 @@ export class CityScene {
   }
   /** 開飛的、當乘客：不能打、不畫手上的槍；環狀線車站、車廂裡照常能用武器（2026-11-04 使用者要求） */
   private get inVehicle() {
-    return this.piloting || !!this.riding || this.flying || !!this.armyRide || !!this.boating || this.atHelm || this.aaGun || !!this.interior;
+    return !!this.hopRiding || this.piloting || !!this.riding || this.flying || !!this.armyRide || !!this.boating || this.atHelm || this.aaGun || !!this.interior;
   }
   /** 開車、騎車、坐別人的汽車機車：車上也能開槍（2026-11-05 使用者要求；直升機、飛機不行） */
   private get inCar() {
@@ -3035,6 +3045,7 @@ export class CityScene {
   /** 自己現在的狀態（S32 送給別人）：飛行中、選點、俯瞰都算 orbit；座標取到小數兩位，沒動時字串一樣、不用重送。 */
   myState(): PeerWire {
     const w = this.stateWire();
+    (w as PeerWire & {hopBusy?:boolean}).hopBusy=!this.hopAvailable();
     if (this.seaLife) w.sm = this.seaLife.wire();
     if (this.warship) (w as PeerWire & { wr?: unknown }).wr = this.trafficHost ? { p: packRequest(this.warshipReq), h: packHost(this.warship) } : { p: packRequest(this.warshipReq) };
     // 開軍隊的車墜毀（S126）：人已經不在車上了，最後一次的 av（炸了）附在下一則狀態送給變身的人
@@ -3814,6 +3825,7 @@ export class CityScene {
       if (c.free && c !== this.driving?.car && !isChair(c.variant)) c.free = { ...landingSpot(c.free, grow(this.driveBoxes, carExtent(c.free.heading, handlingOf(c.variant).body)), area), heading: c.free.heading }; // 辦公椅在地圖底下的 OFFICE（S163），不在城市範圍裡，不能推
     }
     this.updateWalkBoxes();
+    this.initHop();
     // 行走中重建（即時同步、換主題）：人留在原地；原地被新建築占住就推到最近的可走位置（還在飛就等落地再推）
     if (this.mode === 'walk') {
       // 在頂樓或電梯裡（S36）：關詳細面板會重新載入、即時同步也會重建，那棟沒變就留在原地；變矮、移位或不見了才回到門口
@@ -4260,6 +4272,7 @@ export class CityScene {
 
   /** 移到那棟的門口外面、面向建築；開車中先下車。不在行走中或找不到那棟時回 false。 */
   travelTo(key: string): boolean {
+    if(this.hopRiding)return false;
     this.leaveOffice(true); // OFFICE（S162）
     const layout = this.layout;
     const b = layout?.buildings.find((x) => x.key === key);
@@ -4729,6 +4742,7 @@ export class CityScene {
    * 走進去的飛行還沒結束也可以按，直接從半路飛回去；重複按就從目前位置重新飛。
    */
   exitWalk() {
+    if(this.hopRiding){this.events.hopNotice?.('Hop 乘車中，請抵達後按 E 下車。');return;}
     this.endRebuild(true);
     this.seaCombat?.stop();
     this.endSeaPilot(false);
@@ -4928,6 +4942,7 @@ export class CityScene {
 
   // 上下車提示：有變才發事件（每格都會算）
   private updateCarHint() {
+    if(this.hopHint()){if(this.carHint!=='hop'){this.carHint='hop';this.events.car('hop');}return;}
     const cable = this.gondolaHint();
     if (cable) { if (cable !== this.carHint) { this.carHint = cable; this.events.car(cable); } return; }
     let hint: CarHint = null;
@@ -5704,7 +5719,240 @@ export class CityScene {
   }
 
   /** 車流主機（S32-3）：在城市頁的人裡連線編號最小的；自己一個人或還沒連上時也是。 */
+  // Hop shares the existing traffic authority; phone components never drive vehicles.
+  private hop: HopService | null = null;
+  private hopUser: number | null = null;
+  private hopMembers = new Map<number,HopMember>();
+  private hopPending: HopCommand | null = null;
+  private hopReplies: {user:number;nonce:string;error:string|null}[] = [];
+  private hopHandled = new Map<string,string|null>();
+  private hopAcceptOlder=true;
+  private hopError = '';
+  private hopNotice = '';
+  private hopNoticePhase = '';
+  private hopRiding: string | null = null;
+  private hopSickLeft=0;
+  private hopSway=0;
+  private hopCrashApplied=new Set<string>();
+  hopNausea(){return this.hopSickLeft/7;}
+  private hopCars = new Map<string,{shown:HopPosition&{heading:number};car:NonNullable<Peer['car']>;driver:Rig|null;mark:THREE.Mesh}>();
+  private hopQuoteCache: {key:string;value:HopQuote|null}|null = null;
+  private hopLastRide: HopView['ride'] = null;
+
+  setHopIdentity(user:number|null) { this.hopUser=user; }
+  setHopMember(user:number,connection:number,busy:boolean) {
+    const p=this.peers.get(connection);if(!p)return;
+    this.hopMembers.set(connection,{user,connection,position:{x:p.state.x??0,z:p.state.z??0,y:(p.state.mode==='drive'?0:this.groundAt(p.shown,p.state.level??undefined))+p.lift},alive:p.state.pose!=='die',available:p.state.mode==='walk'&&!busy&&p.state.pose!=='die'});
+  }
+  dropHopMember(connection:number) {this.hopMembers.delete(connection);}
+  private hopAvailable() {
+    return this.mode==='walk'&&!this.flight&&!this.driving&&!this.aboard&&!this.kaiju&&!this.seaPilot&&!this.seaCombat?.active&&!this.tower&&!this.odm&&!this.rebuildPlay&&!this.homeCooking.active&&!this.cookingParticipants.has(this.connId??-1)&&!this.race&&this.dead===null;
+  }
+  private hopPeople():HopMember[] {
+    const members=[...this.hopMembers.values()];
+    if(this.hopUser!==null&&this.connId!==null)members.push({user:this.hopUser,connection:this.connId,position:{x:this.eye.x,y:this.feet(),z:this.eye.z},available:this.hopAvailable(),alive:this.dead===null});
+    return members;
+  }
+  private initHop() {
+    if(!this.layout)return;
+    const graph=roadGraph(this.layout,this.highway,this.suburbs,this.leisure);
+    if(this.hop?.world.graph.signature===graph.signature)return;
+    const interrupted=this.hopView().ride;
+    if(this.hopRiding)this.leaveHop();
+    this.clearHopCars();
+    const at=(p:Point):HopPosition=>{const safe=landingSpot(p,this.walkBoxes,this.walkArea!);return {...safe,y:this.groundAt(safe,0)};};
+    const destinations:HopDestination[]=[];
+    if(this.home)destinations.push({id:'home',name:'回家',entry:at(homeDoorSpot(this.home,'out'))});
+    if(this.officeAt)destinations.push({id:'office',name:'OFFICE',entry:at(officeDoorOutside(this.officeAt))});
+    if(this.suburbs?.costco)destinations.push({id:'costco',name:'好市多',entry:at(costcoDoorSpot(this.suburbs.costco,'out'))});
+    for(const p of this.suburbs?.plazas??[])destinations.push({id:`site:${p.kind}`,name:({mazu:'媽祖廟',sansa:'三峽祖師廟',church:'教堂',shrine:'神社',pyramid:'金字塔'})[p.kind],entry:{...p.gate,y:p.y}});
+    for(const s of this.leisure?.sites??[]){const shrine=this.suburbs?.plazas.find(p=>p.kind==='shrine');destinations.push({id:`leisure:${s.kind}`,name:s.kind==='spring'&&shrine?`${s.name}（神社步道入口）`:s.name,entry:at(s.kind==='spring'&&shrine?shrine.gate:s.entry)});}
+    if(this.leisure)destinations.push({id:'mountain-parking',name:'八卦山停車場',entry:at(this.leisure.parking)});
+    for(const b of this.layout.buildings){if(!b.key)continue;destinations.push({id:`building:${b.key}`,name:`${b.key} ${b.summary}`,entry:at(this.outsideDoor(b))});}
+    this.hop=new HopService({graph,destinations,origin:p=>this.hopOrigin(p),safeWalk:(p,from)=>{
+      if(Math.abs(this.groundAt(p,p.y)-p.y)>.4)return false;
+      return walkReachable(from,p,this.walkBoxes);
+    },weather:()=>this.peachWeather(),redLight:(p,h)=>{
+      if(p.y<-.1)return false;
+      const fx=Math.sin(h),fz=Math.cos(h);
+      return this.layout!.intersections.some(n=>{
+        if(n.arms<3)return false;
+        const dx=n.x-p.x,dz=n.z-p.z,ahead=dx*fx+dz*fz;
+        return ahead>ROAD/2+.4&&ahead<ROAD/2+1.1&&Math.abs(dx*fz-dz*fx)<ROAD/2&&signalColor(Math.abs(fx)>.7?'ew':'ns',Date.now()/1000)!=='green';
+      });
+    }});
+    this.hopQuoteCache=null;
+    this.hopPending=null;
+    this.hopLastRide=interrupted&&hopActive(interrupted.phase)?{...interrupted,phase:'FAILED',reason:'城市道路已更新，原行程已結束，請重新叫車。'}:null;
+    if(this.hopLastRide){this.hopError=this.hopLastRide.reason;this.events.hopNotice?.(this.hopError);}
+  }
+  private hopOrigin(p:HopPosition):HopPosition {
+    let out:Point|null=null;
+    if(inOffice(p)&&this.officeAt)out=officeDoorOutside(this.officeAt);
+    else if(this.home&&insideBox(this.home.box,p))out=homeDoorSpot(this.home,'out');
+    else if(this.suburbs?.costco?.inner&&insideBox(this.suburbs.costco.inner,p))out=costcoDoorSpot(this.suburbs.costco,'out');
+    if(out){const safe=landingSpot(out,this.walkBoxes,this.walkArea!);return {...safe,y:this.groundAt(safe,0)};}
+    const safe=landingSpot(p,this.walkBoxes,this.walkArea!);return {...safe,y:p.y};
+  }
+  hopPreview(destination:string,tier:HopTier='standard'):HopQuote|null {
+    const me=this.hopPeople().find(m=>m.user===this.hopUser);if(!me||!this.hop)return null;
+    const key=`${tier}:${destination}:${Math.round(me.position.x*2)}:${Math.round(me.position.z*2)}:${Math.round(me.position.y)}`;
+    if(this.hopQuoteCache?.key===key)return this.hopQuoteCache.value;
+    const q=this.hop.preview(me,destination,this.hopPeople(),tier),value=q?{...q,pickupLabel:this.hopLocation()}:null;this.hopQuoteCache={key,value};return value;
+  }
+  private hopLocation(){
+    if(inOffice(this.eye))return 'OFFICE 室內 · 請先出門';
+    if(this.home&&insideBox(this.home.box,this.eye))return '住家室內 · 請先出門';
+    if(this.suburbs?.costco?.inner&&insideBox(this.suburbs.costco.inner,this.eye))return '好市多室內 · 請先出門';
+    return `道路旁 ${this.eye.x.toFixed(0)}, ${this.eye.z.toFixed(0)}`;
+  }
+  hopView():HopView {
+    const r=this.hopUser===null?null:this.hop?.forUser(this.hopUser);
+    if(r)this.hopLastRide={id:r.id,phase:r.phase,destination:r.destination,tier:r.tier,pickup:r.pickup,dropoff:r.dropoff,pose:r.pose,route:r.phase==='PICKUP_EN_ROUTE'?r.plan:r.trip,travel:r.travel,seconds:Math.max(0,r.plan.seconds*(1-r.travel/(r.plan.length||1))),reason:r.reason,driver:`阿${['哲','宏','仁','凱'][r.user%4]}`};
+    return {roads:this.hop?.world.graph.roads??[],destinations:this.hop?.world.destinations??[],position:this.hop&&this.walkArea?this.hopOrigin({x:this.eye.x,y:this.feet(),z:this.eye.z}):{x:this.eye.x,y:this.feet(),z:this.eye.z},location:this.hopLocation(),weather:this.peachWeather(),available:this.hopAvailable(),pending:!!this.hopPending,error:this.hopError,notice:this.hopNotice,ride:this.hopLastRide};
+  }
+  hopAction(action:HopCommand['action'],destination?:string,tier?:HopTier) {
+    if(this.hopPending)return;
+    const ride=this.hopUser===null?null:this.hop?.forUser(this.hopUser);
+    if(this.connId===null){this.hopError='目前尚未連線，請恢復連線後再操作 Hop。';return;}
+    this.hopError='';this.hopPending={nonce:commandNonce(),action,destination,tier,ride:ride?.id};
+    if(action==='board'||action==='exit')this.events.hopNotice?.(action==='board'?'正在上車…':'正在下車…');
+  }
+  hopNetworkTick() {
+    const pending=this.hopPending;
+    if(pending&&this.trafficHost&&this.hopUser!==null&&this.connId!==null)this.receiveHopCommand(pending,this.hopUser,this.connId);
+    return {command:this.hopPending,replies:this.hopReplies.splice(0),snapshot:this.trafficHost?this.hop?.snapshot():null};
+  }
+  receiveHopCommand(data:unknown,user:number,connection:number) {
+    if(!this.trafficHost||!this.hop)return;
+    const command=parseHopCommand(data),member=this.hopPeople().find(m=>m.user===user&&m.connection===connection);
+    if(!command||!member)return;
+    const key=`${user}:${command.nonce}`;
+    let error=this.hopHandled.get(key);
+    if(!this.hopHandled.has(key)){
+      error=this.hop.command(member,command,this.hopPeople());this.hopHandled.set(key,error??null);
+      if(this.hopHandled.size>500)this.hopHandled.delete(this.hopHandled.keys().next().value!);
+    }
+    if(user===this.hopUser)this.receiveHopReply(user,command.nonce,error??null);
+    else this.hopReplies.push({user,nonce:command.nonce,error:error??null});
+  }
+  receiveHopReply(user:number,nonce:unknown,error:unknown) {
+    if(user!==this.hopUser||nonce!==this.hopPending?.nonce||!(error===null||typeof error==='string'))return;
+    this.hopPending=null;this.hopError=typeof error==='string'?error.slice(0,200):'';
+  }
+  applyHop(data:unknown) {
+    if(this.trafficHost||!this.hop)return;
+    const prior=this.hopUser===null?null:this.hop.forUser(this.hopUser),view=this.hopView().ride;
+    if(!this.hop.apply(data,this.hopAcceptOlder))return;
+    if(this.hopAcceptOlder&&prior&&hopActive(prior.phase)&&!this.hop.rides.some(r=>r.id===prior.id)){
+      if(this.hopRiding)this.leaveHop(prior);
+      const reason='車隊主機已切換，未同步的行程已結束，請重新叫車。';
+      this.hopLastRide=view?{...view,phase:'FAILED',reason}:null;this.hopError=reason;this.events.hopNotice?.(reason);
+    }
+    this.hopAcceptOlder=false;
+  }
+  private hopHint() {
+    const r=this.hopUser===null?null:this.hop?.forUser(this.hopUser);
+    if(this.hopRiding)return r?.phase==='ARRIVED'?'Hop 已抵達 · E 下車':'Hop 乘車中 · T 開啟手機';
+    return r?.phase==='WAITING_PASSENGER'&&Math.hypot(this.eye.x-r.pose.x,this.eye.z-r.pose.z)<2&&Math.abs(this.feet()-r.pose.y)<1?'Hop 專屬接送 · E 上車':null;
+  }
+  private hopInteract() {
+    const r=this.hopUser===null?null:this.hop?.forUser(this.hopUser);
+    if(this.hopRiding){if(r?.phase==='ARRIVED')this.hopAction('exit');else this.events.hopNotice?.('車輛仍在行駛，停妥後才能下車。');return true;}
+    if(r?.phase==='WAITING_PASSENGER'&&this.hopHint()){this.hopAction('board');return true;}
+    return false;
+  }
+  private leaveHop(prior?:HopRide) {
+    const r=prior??this.hop?.rides.find(r=>r.id===this.hopRiding);
+    const near=r?.phase==='COMPLETED'?r.dropoff.walk:r?nearestHopStop(this.hop!.world.graph,r.pose,p=>walkReachable(r.pose,p,this.walkBoxes),6)?.walk:null;
+    if(r?.tier==='uncle')this.hopSickLeft=7;
+    this.hopRiding=null;this.keys.clear();
+    const p=landingSpot(near??this.eye,this.walkBoxes,this.walkArea!);
+    this.standAt(p,near?.y??this.groundAt(p,0),this.camera.getWorldDirection(new THREE.Vector3()));
+  }
+  private stepHop(dt:number) {
+    if(!this.hop)return;
+    if(this.trafficHost){
+      const obstacles:HopObstacle[]=[];
+      for(const c of this.traffic?.state.cars??[]){const p=carPose(this.traffic!.state,c);obstacles.push({...p,y:this.carLevelOf(c),radius:CAR_RADIUS});}
+      for(const r of this.residents?.list??[])if(r.state!=='down')obstacles.push({x:r.x,z:r.z,y:this.groundAt(r,0),radius:PLAYER_RADIUS});
+      for(const m of this.hopPeople())if(m.available)obstacles.push({...m.position,radius:PLAYER_RADIUS,user:m.user});
+      for(const p of this.peers.values())if(p.state.mode==='drive')obstacles.push({...p.shown,y:p.lift,radius:CAR_RADIUS});
+      // Static geometry is authoritative as well: a newly blocked road cannot be driven through.
+      for(const r of this.hop.rides){if(!hopActive(r.phase)&&!r.departing)continue;for(const b of this.driveBoxes){
+        const x=Math.max(b.minX,Math.min(b.maxX,r.pose.x)),z=Math.max(b.minZ,Math.min(b.maxZ,r.pose.z));
+        if(Math.hypot(x-r.pose.x,z-r.pose.z)<Math.max(4,r.speed*r.speed/(2*hopOptions[r.tier].braking)+2)&&Math.abs(this.groundAt({x,z},r.pose.y)-r.pose.y)<.6)obstacles.push({x,z,y:r.pose.y,radius:0,box:b});
+      }}
+      this.hop.step(dt,this.hopPeople(),obstacles);
+    }
+    const r=this.hopUser===null?null:this.hop.forUser(this.hopUser);
+    if(r?.crashed&&!this.hopCrashApplied.has(r.id)){
+      this.hopCrashApplied.add(r.id);
+      const key=`iini.hop.crash.${this.hopUser}`;let seen:string[]=[];
+      try{const saved=JSON.parse(localStorage.getItem(key)??'[]');if(Array.isArray(saved))seen=saved.filter(v=>typeof v==='string');}catch{}
+      if(!seen.includes(r.id)){
+        try{localStorage.setItem(key,JSON.stringify([...seen,r.id].slice(-64)));}catch{}
+        this.hp=Math.max(1,this.hp-30);this.hurtAt=performance.now()/1000;this.events.hp(this.hp,true);
+        this.events.hopNotice?.('阿伯快車打滑擦撞，扣 30 血，行程已終止。');
+      }
+    }
+    if(r&&['IN_TRANSIT','ARRIVED'].includes(r.phase)&&!this.hopRiding){
+      if(this.mode!=='walk'){this.orbitPose={position:this.camera.position.clone(),target:this.controls.target.clone()};this.controls.enabled=false;this.setMode('walk');this.flight=null;this.applyView(WALK_VIEW);this.followHeli(r.pose,1,HOP_CAM);}
+      this.hopRiding=r.id;this.heliLook={yaw:0,pitch:.1};this.keys.clear();this.rite=null;this.autoWalk=null;this.stopAiming();}
+    if(this.hopRiding&&(!r||!['IN_TRANSIT','ARRIVED'].includes(r.phase)))this.leaveHop();
+    const phase=r?`${r.id}:${r.phase}`:'';
+    if(phase!==this.hopNoticePhase){this.hopNoticePhase=phase;
+      this.hopNotice=r?.phase==='WAITING_PASSENGER'?'車輛已抵達上車點，走到有 Hop 車頂標誌的接送車旁按 E 上車。':r?.phase==='ARRIVED'?'已抵達目的地，按 E 安全下車。':r?.phase==='FAILED'?r.reason:'';
+      this.events.hopNotice?.(this.hopNotice);
+    }
+    const ids=new Set(this.hop.rides.map(r=>r.id));
+    for(const [id] of this.hopCars)if(!ids.has(id))this.dropHopCar(id);
+    for(const ride of this.hop.rides){
+      let v=this.hopCars.get(ride.id);
+      if(!v){const car=this.makePeerCar(VEHICLES.indexOf(hopOptions[ride.tier].model));if(!car)continue;
+        const mark=hopRoofMark();mark.position.y=new THREE.Box3().setFromObject(car.obj).max.y/CAR_SCALE+.11;car.obj.add(mark);v={car,driver:null,mark,shown:{...ride.pose}};this.hopCars.set(ride.id,v);
+        const entry=v;void loadRig(AVATARS[ride.user%AVATARS.length]!).then(rig=>{
+          if(this.disposed||this.hopCars.get(ride.id)!==entry){disposeObject(rig.root);return;}
+          entry.driver=rig;this.scene.add(rig.root);setPose(rig,'ride');
+        }).catch(()=>{});
+      }
+      const target=ride.pose;
+      if(this.trafficHost)v.shown={...target};else{
+        const t=Math.min(1,dt*9),s=v.shown;
+        if(Math.hypot(target.x-s.x,target.z-s.z)>8)v.shown={...target};else{
+          s.x+=(target.x-s.x)*t;s.y+=(target.y-s.y)*t;s.z+=(target.z-s.z)*t;s.heading+=Math.atan2(Math.sin(target.heading-s.heading),Math.cos(target.heading-s.heading))*t;
+        }
+      }
+      const p=v.shown;v.car.obj.position.set(p.x,p.y+v.car.lift*CAR_SCALE,p.z);v.car.obj.rotation.y=p.heading+(ride.crashed?.3:0);
+      if(ride.crashed&&!v.car.obj.userData.hopCrashed){v.car.obj.userData.hopCrashed=true;v.car.obj.traverse(o=>{if(o instanceof THREE.Mesh){const m=o.material as THREE.MeshLambertMaterial;m.color?.multiplyScalar(.55);}});}
+      v.car.obj.rotation.z=ride.crashed?.12:ride.tier==='uncle'&&ride.speed>1?Math.sin(ride.travel*1.7)*.045:0;
+      this.placeHeadlights(v.car.lights,!this.pixelOn&&ride.flashing&&Math.floor(ride.age*8)%2===0,p.x,p.y,p.z,p.heading);
+      v.car.obj.visible=!this.pixelOn;
+      if(v.driver){const s={x:p.x+Math.cos(p.heading)*.11,z:p.z-Math.sin(p.heading)*.11,heading:p.heading};placeSeated(v.driver,s,p.y,0,0,-.16);v.driver.root.visible=!this.pixelOn;v.driver.mixer.update(dt);}
+    }
+  }
+  private rideHop(dt:number) {
+    const r=this.hop?.rides.find(r=>r.id===this.hopRiding);if(!r)return;
+    const p=this.hopCars.get(r.id)?.shown??r.pose;this.followHeli(p,dt,HOP_CAM);
+    this.seatAvatar({x:p.x-Math.cos(p.heading)*.12,z:p.z+Math.sin(p.heading)*.12,heading:p.heading},p.y,0,'pillion',.14,dt,-.16);
+  }
+  private seatHopPeers(dt:number) {
+    for(const r of this.hop?.rides??[]){if(!['IN_TRANSIT','ARRIVED'].includes(r.phase))continue;
+      const p=this.peers.get(r.connection),s=this.hopCars.get(r.id)?.shown??r.pose;if(!p?.rig)continue;
+      placeSeated(p.rig,{x:s.x-Math.cos(s.heading)*.12,z:s.z+Math.sin(s.heading)*.12,heading:s.heading},s.y,0,.14,-.16);setPose(p.rig,'pillion');p.rig.mixer.update(dt);
+    }
+  }
+  private dropHopCar(id:string) {
+    const v=this.hopCars.get(id);if(!v)return;
+    if(v.driver){this.scene.remove(v.driver.root);disposeObject(v.driver.root);}
+    this.scene.remove(v.car.obj,v.car.lights);
+    v.car.obj.traverse(o=>{if(o instanceof THREE.Mesh)(o.material as THREE.Material).dispose();});
+    v.mark.geometry.dispose();(v.mark.userData.hopTexture as THREE.Texture)?.dispose();this.hopCars.delete(id);
+  }
+  private clearHopCars(){for(const id of this.hopCars.keys())this.dropHopCar(id);}
+
   setTrafficHost(host: boolean, alone: boolean, connId: number | null, hostId: number|null = null) {
+    if(hostId!==this.seaHostId)this.hopAcceptOlder=true;
     this.seaHostId=hostId;
     this.seaLife?.setAuthority(hostId);
     this.trafficHost = host;
@@ -14681,7 +14929,9 @@ export class CityScene {
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (this.mode === 'choose' && e.code === 'Escape') this.cancelChoose();
+    if(this.mode==='walk'&&e.code==='KeyE'&&!e.repeat&&this.hopInteract()){e.preventDefault();return;}
     if (this.mode !== 'walk' || this.paused) return;
+    if(this.hopRiding&&e.code!=='KeyT'&&e.code!=='Escape'){e.preventDefault();return;}
     // 擺盪重蓋（S189）：空白鍵鬆鉤、Esc 放棄，其他鍵不理
     if (this.rebuildPlay) {
       if (e.code === 'Space' || e.code === 'Escape') e.preventDefault();
@@ -16071,6 +16321,7 @@ export class CityScene {
   }
 
   dispose() {
+    this.clearHopCars();
     this.drunkFx?.dispose();
     this.cookingAudio.dispose();
     this.rushView?.dispose();
@@ -17549,7 +17800,8 @@ export class CityScene {
       // 看詳細面板（暫停）時當一般障礙：車一直等，不會被撞（使用者決定）
       else if (this.dead === null && !this.aboard) list.push({ x: this.eye.x, z: this.eye.z, r: PLAYER_RADIUS, person: !this.paused, under: this.walkUnder });
     }
-    for (const p of this.peerPoses('walk', 0)) list.push({ x: p.x, z: p.z, r: PLAYER_RADIUS, person: true });
+    for(const r of this.hop?.rides??[])if(r.pose.y<.1)list.push({x:r.pose.x,z:r.pose.z,r:CAR_RADIUS,under:r.pose.y<-.1});
+    for (const p of this.peerPoses('walk', 0).filter(p=>!(this.hop?.rides??[]).some(r=>['IN_TRANSIT','ARRIVED'].includes(r.phase)&&Math.hypot(r.pose.x-p.x,r.pose.z-p.z)<1))) list.push({ x: p.x, z: p.z, r: PLAYER_RADIUS, person: true });
     for (const p of this.peers.values()) {
       if (p.state.mode === 'drive' && p.state.pose !== 'die' && !this.onDeck(p.lift, p.shown)) list.push({ x: p.shown.x, z: p.shown.z, r: CAR_RADIUS, under: p.lift < -0.05 && inUnderNode(this.unders, p.shown) || inTrench(this.unders, p.shown) });
     }
@@ -19182,6 +19434,7 @@ export class CityScene {
       const variant = p.car?.variant ?? p.state.variant;
       list.push({ id: `d${id}`, ...at(p.shown, this.groundAt(p.shown, p.state.level ?? undefined)), heading: p.shown.heading, variant, kind: isMotorcycle(variant) ? 'moto' : 'car', occupied: true, rider: p.rigName ?? AVATARS[0], passenger: this.riding?.kind === 'car' && this.riding.pilot === id ? this.avatarName ?? AVATARS[0] : [...this.peers.values()].find(q => q.state.mode === 'carride' && q.state.ride === id)?.rigName ?? undefined });
     }
+    for(const r of this.hop?.rides??[])list.push({id:r.id,...at(r.pose,r.pose.y),heading:r.pose.heading,variant:VEHICLES.indexOf(hopOptions[r.tier].model),kind:'car',occupied:true,rider:AVATARS[r.user%AVATARS.length]});
     for (const c of this.police.cruisers) list.push({ id: `p${c.id}`, ...at(c.state, 0), heading: c.state.heading, variant: 0, kind: 'police', burnt: c.burnt });
     this.peerCruisers().forEach((c, i) => list.push({ id: `q${i}`, ...at(c, 0), heading: c.heading, variant: 0, kind: 'police' }));
     return list;
@@ -19192,6 +19445,7 @@ export class CityScene {
     const now = performance.now();
     const dt = Math.min((now - this.lastFrame) / 1000, 0.1); // 分頁切回來時不要一步跨太遠
     this.lastFrame = now;
+    if(this.hopSway){this.camera.rotateZ(-this.hopSway);this.hopSway=0;}
     this.updateAtmosphere(dt);
     // 角色只在這格有跑 walk()、updateTower 時由 updateAvatar 決定顯示（飛行中、落地那格、俯瞰都不畫）；傘只在空中開傘時畫
     if (this.avatar) this.avatar.root.visible = false;
@@ -19207,7 +19461,9 @@ export class CityScene {
     this.updateTrains(); // 列車先擺好，車廂裡的人照它算位置
     this.updateWarship(dt); // 軍艦（S147）也先動，甲板上的人跟著
     this.updateOdmGear();
-    if (this.flight) this.updateFlight(now);
+    this.stepHop(dt);
+    if(this.mode==='walk'&&this.hopRiding)this.rideHop(dt);
+    else if (this.flight) this.updateFlight(now);
     else if (this.mode === 'walk' && this.rebuildPlay) this.stepRebuild(dt);
     else if (this.mode === 'walk' && this.kaiju) this.walkKaiju(dt);
     else if (this.mode === 'walk' && this.piloting) this.flyHeli(dt);
@@ -19254,6 +19510,7 @@ export class CityScene {
     this.updateReapers();
     this.updateAA(dt);
     this.updatePeers(world);
+    this.seatHopPeers(world);
     this.placeSelfBubble();
     this.updateHp(dt);
     this.updateReload();
@@ -19314,11 +19571,13 @@ export class CityScene {
     // 車這格動完才算提示，跟按 F 時看到的車位置一致
     this.checkRunOver();
     this.updateCarHint();
-    const label = this.costcoPromptLabel();
+    const label = this.hopHint() ?? this.costcoPromptLabel();
     if (label !== this.lastPromptLabel) {
       this.lastPromptLabel = label;
       this.events.promptLabel?.(label);
     }
+    this.hopSickLeft=Math.max(0,this.hopSickLeft-dt);
+    if(this.hopSickLeft>0&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches){this.hopSway=Math.sin(now/360)*.018*this.hopNausea();this.camera.rotateZ(this.hopSway);}
     this.updateTowerHint();
     this.updateTreeDamage();
     const weatherShelter = this.home ? [

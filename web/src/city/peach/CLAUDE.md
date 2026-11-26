@@ -1,5 +1,7 @@
 # PeachOS App 與本機狀態
 
+- S190：`state.ts` 新增獨立 Hop App，圖示 `public/peach/hop.svg`、內容由 `hop/HopApp.vue` 插槽提供；Messages、Match、Moment 的素材與資料沒有再次匯入。
+
 - `state.ts` 註冊 App 與手機偏好；`navigation.ts` 接手機返回，不自行重建路由或手機外殼。Messages 的入口和既有 Match／Moment 同樣限遊玩模式、可編輯角色。
 - `assets.ts` 提供素材路徑、固定頭像及發布判斷。頭像按穩定身份雜湊，不依性別、優先級或排序重新分配。只匯入 base／trends 兩包，不再匯入獨立舊頭像包。
 - `messages.ts` 使用 `data/relationships.json` 唯一來源（原 MATCH ID 不改名），排除 game_text 為 null 的條目。按帳號保留接收／已讀 ID，後續條目每 90 遊戲分鐘出現；媽的 01／02／03 問候圖僅在對應遊戲早午晚出現，其餘長輩圖保留但不排程。損友「幹不揪」依 UI 參考及使用者本輪確認納入。另依使用者授權增加家族／下班／吃飯群組的虛構聊天，不冒充投稿。
