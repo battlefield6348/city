@@ -1820,6 +1820,7 @@ export const CAR_VARIANTS = VEHICLES.length;
 // 汽車 up 原本 0.3，跟儀表板頂（0.26）幾乎一樣高、前方路面被擋住（2026-11-09 使用者截圖），抬到 0.33：儀表與方向盤落在畫面下三分之一
 const CAR_SEAT = { up: 0.33, fwd: -0.02, left: 0.06 };
 const MOTO_SEAT = { up: 0.42, fwd: 0, left: 0 };
+const HORSE_EYE = { up: HORSE_SEAT + 0.3, fwd: 0.02, left: 0 }; // 騎馬第一人稱（S197）：馬背上的眼睛高度，往前看得到馬頭
 const SEAT_Y = 0.1;
 
 // 開車第一人稱的車內（車模型沒有內裝）：本地座標 +x 往左、+z 往車頭、y 離路面，跟著車擺；頭在 CAR_SEAT／MOTO_SEAT
@@ -3546,7 +3547,7 @@ export class CityScene {
       if (p.held && p.rig) placeHeld(p.held.obj, p.rig.root);
       if (p.car) {
         const moto = isMotorcycle(p.car.variant);
-        if (moto && dt > 0 && p.car.heading !== null) p.car.lean = followLean(p.car.lean, p.car.heading, heading, p.state.speed, dt);
+        if (moto && dt > 0 && p.car.heading !== null && !isHorse(p.car.variant)) p.car.lean = followLean(p.car.lean, p.car.heading, heading, p.state.speed, dt);
         p.car.heading = heading;
         p.car.obj.position.set(x, p.car.lift + p.lift, z); // 他送的路面高度（高架、地下道）
         p.car.obj.rotation.set(0, heading, p.car.lean);
@@ -5501,7 +5502,7 @@ export class CityScene {
     this.placeHeadlights(this.myLights, !pedaled && this.lightsOn(), pos.x, pos.y - EYE_HEIGHT, pos.z, d.state.heading, moto);
     if (moto && dt > 0) {
       // 騎士跟著車傾；滑板車站著（腳在板上）、一腳往後踢，腳踏車踩踏板
-      d.lean = followLean(d.lean, startHeading, d.state.heading, d.state.speed, dt);
+      d.lean = isHorse(d.car.variant) ? 0 : followLean(d.lean, startHeading, d.state.heading, d.state.speed, dt); // 騎馬不傾斜（S197，使用者要求）
       const scooter = isScooter(d.car.variant);
       this.seatAvatar(d.state, pos.y - EYE_HEIGHT, d.lean, scooter ? 'idle' : 'ride', 0, dt, scooter ? SCOOTER_DECK : isHorse(d.car.variant) ? HORSE_SEAT : SEAT_Y);
       if (this.avatar && isBicycle(d.car.variant)) pedal(this.avatar.root, d.state.speed, dt);
@@ -5551,10 +5552,11 @@ export class CityScene {
 
   // 開車第一人稱（2026-11-06 使用者要求，V 切換）：鏡頭在駕駛座頭的位置，看的方向照車頭（加上滑鼠轉的 yaw、pitch）；騎機車時藏起自己
   private driverView(d: NonNullable<CityScene['driving']>, pos: THREE.Vector3, dir: THREE.Vector3, moto: boolean) {
-    const seat = isScooter(d.car.variant) ? SCOOTER_SEAT : moto ? MOTO_SEAT : CAR_SEAT;
+    const horse = isHorse(d.car.variant);
+    const seat = horse ? HORSE_EYE : isScooter(d.car.variant) ? SCOOTER_SEAT : moto ? MOTO_SEAT : CAR_SEAT;
     if (moto && this.avatar) this.avatar.root.visible = false;
     const c = (this.cockpit ??= makeCockpit(this.scene));
-    c.root.visible = true;
+    c.root.visible = !horse; // 騎馬（S197，使用者：第一人稱不要看到機車龍頭）：不畫儀表與龍頭，眼前就是馬頭
     c.car.visible = !moto;
     c.moto.visible = moto;
     // 機車轉彎人車一起往內傾（同 seatAvatar 的 placeSeated：XYZ 先繞前後軸傾 lean，再轉到車頭方向）；汽車 lean 是 0
