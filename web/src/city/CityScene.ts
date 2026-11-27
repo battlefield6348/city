@@ -161,7 +161,7 @@ import { gltfLoader } from './gltfLoader';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { BREATH_BOOM, KAIJU_BODY, BREATH_MIN, BREATH_RANGE, BREATH_TICK, stepEnergy, KAIJU_DEATH, KAIJU_HP, KAIJU_REGEN, KAIJU_REGEN_DELAY, kaijuDamage, kaijuDistance, rayKaiju, KAIJU_CAM, KAIJU_HEIGHT, KAIJU_RUN, KAIJU_SECONDS, KAIJU_WALK, KONAMI, KONAMI_REVERSE, kaijuLeft, konami, NPC_KAIJU_FOCUS, NPC_KAIJU_NAME, NPC_KAIJU_REACH, npcKaijuId, npcKaijuOwner, pickPrey, TITAN_ARRIVAL_R, TITAN_CAM, TITAN_CODE, TITAN_CODE_REVERSE, TITAN_RUN, TITAN_WALK, VENT_CHARGE, VENT_COOLDOWN, VENT_MIN, VENT_SHOW, ventRadius } from './kaiju';
 import { disposeBolt, makeBolt, makeTitan, stepBolt, titanTemplate } from './titanModel';
-import { HOOK_YANK, NAPE_REACH, ODM_MAX_SPEED, ODM_RANGE, stepOdm } from './odm';
+import { HOOK_YANK, NAPE_BACK, NAPE_REACH, ODM_MAX_SPEED, ODM_RANGE, napeInReach, stepOdm } from './odm';
 import { SCOUT_AREA, SCOUT_COUNT, SCOUT_DEAD_KEEP, SCOUT_RESPAWN, blastScouts, hookPoint, spawnScout, spawnScouts, stepScout, type Scout, type TitanFrame } from './scouts';
 import { aimRope, scoutRope } from './scoutModel';
 import { HORSE_SEAT, dropHorse, horseKit, makeHorse, poseHorse, type HorseKit, type HorseRig } from './horseModel';
@@ -498,6 +498,8 @@ const TUMBLE_KEEP = 0.5;
 const TUMBLE_FRICTION = 4;
 const ODM_SLIDE_FRICTION = 8; // 鉤索沒繩子貼地滑行的減速（每秒少多少速度；最快 20 約 2.5 秒滑停）
 const ODM_SLIDE_STOP = 0.5; // 滑到比這慢才停下、回到走路／停在屋頂
+const LEVI_PULL = 6; // 旋轉斬時後頸在這麼近內才會被吸過去（約 22 公尺，比砍得到的 NAPE_REACH 多一點；2026-11-27 使用者：太遠就吸很怪）
+const LEVI_PULL_ACCEL = 30; // 吸過去的加速度
 const LEVI_NEAR = 15; // 旋轉斬：巨人後頸在水平這麼近內才算「在巨人上方」
 const ODM_ROOF_WALK = WALK_SPEED * RUN_FACTOR; // 沒繩子站在頂上時 WASD 走的速度（Shift 是噴氣，所以直接用跑的速度）
 const MOTO_THROW_KMH = 35;
@@ -506,7 +508,7 @@ const LAND_SHAKE = 0.012; // 落地每單位／秒震多大
 const CRASH_SHAKE = 0.006; // 撞擊每單位/秒震多大（弧度）
 const HORSE_GONE = 25; // 自己叫的馬沒人騎、人離開這麼遠就收掉（S197）
 const SLAY_WATCH_MS = 3000; // 砍了巨人後頸之後多久內看到牠倒下才算自己砍倒的（S197）
-const TITAN_BODY_R = 2.2; // 鉤索飛行時巨人身體擋人的圓柱半徑（後頸在中心後 1.2，NAPE_REACH 3 砍得到）
+const TITAN_BODY_R = 2.2; // 鉤索飛行時巨人身體擋人的圓柱半徑（後頸在中心後 1.2，NAPE_CLOSE 3 內砍得到）
 const NPC_PLAYER_CHANCE = 0.15; // 電腦怪獸挑目標時把玩家列進去的機率（S188）
 const NPC_TITAN_REACH = 5; // 電腦巨人走到離目標多近開始爆發
 const NPC_VENT_R = 12; // 電腦巨人蒸氣爆發的半徑
@@ -10861,7 +10863,7 @@ export class CityScene {
     this.resThreats.push({ x: this.eye.x, z: this.eye.z, r: SCARE.melee }); // 打人嚇到旁邊的居民（S53）
     // 巨人的後頸（S188）：刀砍得到就一刀斃命（巨人那邊照距離再驗一次）
     for (const [id, p] of this.peers) {
-      if (w !== 'knife' || !p.kaiju?.titan || p.state.kaijuHp <= 0 || this.napeOf(p.kaiju).distanceTo(this.eye) > NAPE_REACH) continue;
+      if (w !== 'knife' || !p.kaiju?.titan || p.state.kaijuHp <= 0 || !napeInReach(this.napeOf(p.kaiju).distanceTo(this.eye), this.behindTitan(p.kaiju))) continue;
       this.hitKaiju(id, w); // 自己叫的電腦巨人直接扣
       this.markHit(id);
       for (let i = 0; i < 12; i++) this.addPuff(this.napeOf(p.kaiju).add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5)), 0.15, 1.5, '#f2efea');
@@ -13743,6 +13745,23 @@ export class CityScene {
 
   private leviFlash: THREE.Mesh | null = null; // 自己旋轉斬的刀光（第一次轉才建）
 
+  // 人在不在巨人背後左右 NAPE_BACK 內（水平看）
+  private behindTitan(rig: KaijuRig) {
+    const h = rig.root.rotation.y;
+    const from = this.eye.clone().sub(this.napeOf(rig)).setY(0);
+    return from.lengthSq() > 1e-6 && new THREE.Vector3(-Math.sin(h), 0, -Math.cos(h)).angleTo(from) <= NAPE_BACK;
+  }
+
+  // 旋轉斬吸附：最近的後頸在 LEVI_PULL 內就往它加速（不是瞬間拉過去，還要自己轉著掉過去）
+  private leviPull(vel: THREE.Vector3, dt: number) {
+    let best: THREE.Vector3 | null = null;
+    for (const [, p] of this.liveTitans()) {
+      const d = this.napeOf(p.kaiju).sub(this.eye);
+      if (d.length() < LEVI_PULL && (!best || d.length() < best.length())) best = d;
+    }
+    if (best && best.lengthSq() > 1e-6) vel.addScaledVector(best.normalize(), LEVI_PULL_ACCEL * dt).clampLength(0, ODM_MAX_SPEED);
+  }
+
   private dropOdm() {
     this.odm = null;
     if (this.avatar) clearLeviSpin(this.avatar.root);
@@ -13841,7 +13860,10 @@ export class CityScene {
     // 旋轉斬（兵長那樣）：比巨人後頸高一段時按住左鍵開始轉，之後一路轉到落地或放開左鍵；轉的時候一直出刀，經過後頸就砍到
     const spinning = !!this.odm && this.firing && this.weapon === 'knife' && !standing && !this.paused && (this.leviT !== null || this.aboveTitan());
     this.leviT = spinning ? (this.leviT ?? 0) + dt : null;
-    if (spinning) this.melee('knife');
+    if (spinning) {
+      this.leviPull(this.odm!.vel, dt);
+      this.melee('knife');
+    }
     if (this.avatar) clearLeviSpin(this.avatar.root);
     this.updateAvatar(v && Math.hypot(v.x, v.z) > 0.5 ? { x: v.x, z: v.z } : null, dt);
     if (this.leviT !== null && this.avatar) applyLeviSpin(this.avatar.root, this.leviT * LEVI_RATE);

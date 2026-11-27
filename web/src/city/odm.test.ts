@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ODM_MAX_SPEED, stepOdm } from './odm';
+import { ODM_MAX_SPEED, napeInReach, stepOdm } from './odm';
 
 type V = { x: number; y: number; z: number };
 const run = (pos: V, vel: V, anchor: V | null, steps: number, ground = -Infinity, dt = 1 / 60) => {
@@ -55,5 +55,14 @@ describe('鉤索（S188）', () => {
     expect(Math.hypot(f.vel.x, f.vel.y, f.vel.z)).toBeLessThanOrEqual(ODM_MAX_SPEED + 1e-9);
     const g = stepOdm({ x: 0, y: 10, z: 0 }, { x: 0, y: 0, z: 0 }, null, 0, { steer: null, reel: false, gas: { x: 1, y: 0, z: 0 } }, 0.1);
     expect(g.vel.x).toBeGreaterThan(0.5);
+  });
+});
+
+describe('napeInReach', () => {
+  it('近距離哪個方向都砍得到，放寬的範圍只有背後才算', () => {
+    expect(napeInReach(2.9, false)).toBe(true);
+    expect(napeInReach(4.5, false)).toBe(false);
+    expect(napeInReach(4.5, true)).toBe(true);
+    expect(napeInReach(5.4, true)).toBe(false);
   });
 });
