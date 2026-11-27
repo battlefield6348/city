@@ -38,6 +38,7 @@ export interface PeerState {
   avatar: Avatar | null; // null：用帳號 id 輪流的那個
   scout?: boolean; // 一直穿調查兵團衣服（S197，選了調查兵團角色的人送 sc: 1）
   gas?: 1 | 2; // 鉤索飛行噴瓦斯：1 一般、2 噴氣／收繩噴得多（og）
+  hook?: { x: number; y: number; z: number }; // 鉤索釘點（oa），別人畫一條繩子從他腰拉過去
   hidden: boolean; // 分頁在背景：照樣顯示（使用者決定），但不當車流主機（背景分頁不畫也不跑車流）
   speed: number; // 開車的車速（S33：別人用它判斷有沒有被撞死）
   gun: HeldKind | null; // 手上拿的槍或小刀（S35：畫在他手上）
@@ -89,6 +90,7 @@ export interface PeerWire {
   a?: Avatar;
   sc?: 1; // 一直穿調查兵團衣服（S197）
   og?: 1 | 2; // 鉤索飛行噴瓦斯（別人照他的位置畫白煙）
+  oa?: [number, number, number]; // 鉤索釘點（世界座標）
   bg?: 1; // 分頁在背景
   s?: number; // 開車的車速（絕對值）
   g?: HeldKind; // 手上拿的槍或小刀
@@ -180,6 +182,7 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     avatar,
     ...(d.sc === 1 ? { scout: true } : {}),
     ...(d.m === 'walk' && (d.og === 1 || d.og === 2) ? { gas: d.og } : {}),
+    ...(d.m === 'walk' && Array.isArray(d.oa) && d.oa.length === 3 && d.oa.every((n) => finite(n) && Math.abs(n) <= MAX_COORD) ? { hook: { x: d.oa[0], y: d.oa[1], z: d.oa[2] } } : {}),
     hidden: base.hidden,
     speed: finite(d.s) && (d.m === 'boat' || d.s >= 0) && Math.abs(d.s) < MAX_SPEED ? d.s : 0,
     gun: GUNS.includes(d.g as Gun) || d.g === 'knife' ? (d.g as HeldKind) : null,

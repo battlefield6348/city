@@ -14,6 +14,9 @@ describe('parsePeer', () => {
     expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, og: 2 }, 7)?.gas).toBe(2);
     expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, og: 5 }, 7)?.gas).toBeUndefined();
     expect(parsePeer({ m: 'drive', x: 0, z: 0, h: 0, og: 1 }, 7)?.gas).toBeUndefined();
+    // 鉤索釘點 oa：走路時三個有限數字才收
+    expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, oa: [1, 2, 3] }, 7)?.hook).toEqual({ x: 1, y: 2, z: 3 });
+    expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, oa: [1, 'a', 3] }, 7)?.hook).toBeUndefined();
     // 閃大燈只算開車的
     expect(parsePeer({ m: 'drive', x: 0, z: 0, h: 0, lt: 1 }, 7)).toMatchObject({ lights: true });
     expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, lt: 1 }, 7)).toMatchObject({ lights: false });

@@ -1653,6 +1653,7 @@ interface Peer {
   lift: number;
   canopy: THREE.Group | null;
   gasT?: number; // 鉤索噴瓦斯的倒數（他送 og 時照畫）
+  rope?: THREE.Mesh; // 他射出的鉤索（oa），幾何材質整頁共用
   held?: Held | null; // 手上的槍（S35-3）
   heli?: HeliModel | null; // 開著的直升機（S35）
   plane?: SmallPlane | null; // 開著的小飛機（S40-3）
@@ -3152,6 +3153,8 @@ export class CityScene {
     if (this.npc) w.nk = packNpcKaiju(this.npcWire());
     if (this.scoutUniform) w.sc = 1; // 選了調查兵團角色：別人也畫成一直穿制服（S197）
     if (w.m === 'walk' && this.odmGasOn) w.og = this.odmGasOn;
+    const oa = this.odm?.anchor;
+    if (w.m === 'walk' && oa) w.oa = [Math.round(oa.x * 100) / 100, Math.round(oa.y * 100) / 100, Math.round(oa.z * 100) / 100]; // 鉤索釘點：別人也畫得到繩子
     return w;
   }
 
@@ -3421,6 +3424,7 @@ export class CityScene {
     this.dropPeerCar(p);
     if (p.kaiju) dropKaiju(p.kaiju);
     if (p.beam) disposeBeam(p.beam);
+    if (p.rope) this.scene.remove(p.rope);
     if (p.canopy) {
       this.scene.remove(p.canopy);
       disposeCanopy(p.canopy);
@@ -3557,6 +3561,12 @@ export class CityScene {
       if (p.state.gas && p.rig && !helm) {
         const m = p.motion;
         p.gasT = this.puffGas((p.gasT ?? 0) - dt, p.rig.root.position.clone().setY(p.rig.root.position.y + EYE_HEIGHT * 0.55), new THREE.Vector3(m.x, m.jump, m.z), p.state.gas === 2, new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading)));
+      }
+      const hook = p.rig && !helm ? p.state.hook : undefined;
+      if (hook && !p.rope) this.scene.add((p.rope = scoutRope()));
+      if (p.rope) {
+        p.rope.visible = !!hook;
+        if (hook) aimRope(p.rope, p.rig!.root.position.clone().setY(p.rig!.root.position.y + EYE_HEIGHT * 0.5), new THREE.Vector3(hook.x, hook.y, hook.z));
       }
       if (helm) p.tag.visible = false;
       // 別人手上的槍（S35-3）
