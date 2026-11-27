@@ -5,11 +5,12 @@
 
 export interface FlightRoute {
   id: string;
-  name: string;
+  name: string; // 航線名稱（畫面上方「富士山航線」、「直接看富士山」用）
+  title: string; // 選航線卡片上的大字（使用者指定）
   blurb: string;
 }
 
-export const ROUTES: FlightRoute[] = [{ id: 'fuji', name: '富士山', blurb: '約 5 分鐘：起飛、穿過雲層，從右窗看富士山從旁經過，再降落回機場' }];
+export const ROUTES: FlightRoute[] = [{ id: 'fuji', name: '富士山', title: '凡事不承擔，上班就像富士山。', blurb: '約 5 分鐘：起飛、穿過雲層，從右窗看富士山從旁經過，再降落回機場' }];
 
 export type FlightPhase = 'boarding' | 'takeoff' | 'climb' | 'cloud' | 'cruise' | 'fuji' | 'leaving' | 'descent' | 'approach' | 'landed';
 export const PHASE_LABEL: Record<FlightPhase, string> = {

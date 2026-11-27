@@ -1,7 +1,8 @@
 // 機窗外與機艙的 3D 場景（S205）：自己的 renderer，跟城市分開。乘客坐右側靠窗，像第一人稱遊戲一樣鎖定滑鼠直接轉頭（使用者不要拖曳）、滾輪縮放，
 // 飛機照 route.ts 的時間軸自己飛；到站停妥後呼叫 onDone。單位公尺，遠到 16 萬公尺，用 logarithmicDepthBuffer。
 import * as THREE from 'three';
-import { EYE, makeCabin, seatPassengers, seatScreen } from './cabin';
+import { EYE, FLOOR, makeCabin, MY_SEAT, ROW, seatPassengers } from './cabin';
+import { seatScreen } from './screen';
 import { cabinNoise } from './cabinNoise';
 import { isSoundMuted } from '../sacredSound';
 import { atAirport, cloudiness, PHASE_LABEL, phaseAt, poseAt, SKIP_TO, T_END, type FlightPhase } from './route';
@@ -14,7 +15,7 @@ const HAZE = new THREE.Color('#a9c0de'); // 高空往下看的藍色大氣
 const CLOUD = new THREE.Color('#eef2f7');
 const FOG_FAR = 42000;
 // 預設看窗外：往右、往下約 28 度（機翼斜在畫面上半、地面與山在下面，照使用者給的照片）
-const LOOK = { yaw: -1.66, pitch: -0.49 };
+const LOOK = { yaw: -1.31, pitch: -0.49 }; // 略朝前（約 15 度）：左下邊緣是引擎、右上是翼尖
 const PITCH_MAX = 1.25;
 
 export class FlightView {
@@ -80,6 +81,8 @@ export class FlightView {
     seatPassengers(cabin.obj, cabin.rows).then((f) => (this.animate = f)).catch((e) => console.warn('乘客載入失敗', e));
     this.rig.rotation.order = 'YXZ';
     this.camera.rotation.order = 'YXZ';
+    this.screen.obj.position.set(MY_SEAT.x, FLOOR + 1.0, MY_SEAT.z - ROW + 0.345);
+    this.screen.obj.rotation.x = 0.12; // 跟前座椅背一樣往後仰
     this.rig.add(this.wing.obj, cabin.obj, this.screen.obj, this.camera);
     this.scene.add(this.rig);
 
@@ -98,6 +101,13 @@ export class FlightView {
   /** 跳過起飛，直接到富士山在右前方。 */
   skip() {
     if (this.t < SKIP_TO) this.t = SKIP_TO;
+  }
+
+  /** 自己按的靜音（城市的靜音另外算）。 */
+  muted = false;
+  /** 椅背螢幕的 canvas：子母畫面直接把它放進 DOM 顯示。 */
+  get screenCanvas() {
+    return this.screen.canvas;
   }
 
   /** 轉回看窗外。 */
@@ -145,7 +155,7 @@ export class FlightView {
     this.rig.rotation.set(p.pitch + (Math.random() - 0.5) * rough, p.heading, p.bank + (Math.random() - 0.5) * rough);
     // 看窗外時頭往窗邊靠，轉回艙內坐回椅子
     const out = Math.max(0, -Math.sin(this.yaw)) * Math.max(0, Math.cos(this.pitch));
-    this.camera.position.set(EYE.x + 0.06 * out, EYE.y - 0.04 * out, EYE.z);
+    this.camera.position.set(EYE.x + 0.28 * out, EYE.y - 0.04 * out, EYE.z); // 臉貼近窗，窗看出去的角度才夠寬
     this.camera.rotation.set(this.pitch, this.yaw, 0);
     const c = cloudiness(t, p.y);
     const fog = this.scene.fog as THREE.Fog;
@@ -158,14 +168,14 @@ export class FlightView {
     this.cloudsB.visible = !home;
     if (this.terrain) this.terrain.visible = !home;
     this.wing.tick(t);
-    this.noise.setMuted(isSoundMuted());
+    this.noise.setMuted(this.muted || isSoundMuted());
     this.noise.update(t);
     this.animate?.(dt);
     const ph = phaseAt(t);
     if (ph !== this.phase) this.onPhase((this.phase = ph));
     if (t - this.screenAt > 0.5) {
       const q = poseAt(t + 0.5);
-      this.screen.draw({ phase: PHASE_LABEL[ph], alt: Math.max(0, p.y - 3), kmh: Math.hypot(q.x - p.x, q.z - p.z) * 7.2, progress: t / T_END, left: Math.max(0, T_END - t) });
+      this.screen.draw({ x: p.x, z: p.z, heading: p.heading, phase: PHASE_LABEL[ph], alt: Math.max(0, p.y - 3), kmh: Math.hypot(q.x - p.x, q.z - p.z) * 7.2, t, total: T_END });
       this.screenAt = t;
     }
     if (t >= T_END && !this.done) {

@@ -87,9 +87,9 @@ export function makeWing() {
   const cone = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.6, 16).rotateX(-Math.PI / 2), grey);
   cone.position.z = 3.7;
   nac.add(body, lip, fan, cone);
-  nac.position.set(-10, -1.95, leZ(-10) - 2.4);
+  nac.position.set(-10, -1.95, leZ(-10) - 1.6);
   const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.35, 1.3, 4.6), skin);
-  pylon.position.set(-10, -0.6, leZ(-10) - 0.6);
+  pylon.position.set(-10, -0.6, leZ(-10) + 0.1);
   g.add(nac, pylon);
 
   // 翼尖航行燈（右翼綠燈）與閃光燈

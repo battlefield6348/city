@@ -8,10 +8,10 @@ import { gltfLoader } from '../gltfLoader';
 
 export const FLOOR = 1.5;
 const WALL_X = 2.95, CEIL = 3.95, Z_FRONT = -24, Z_BACK = 24;
-export const WIN = { y: 2.58, w: 0.38, h: 0.52, pitch: 1.0 };
-const ROW = 0.86;
-export const MY_SEAT = { x: 2.45, z: 8.5 };
-export const EYE = { x: 2.42, y: FLOOR + 1.2, z: 8.62 }; // 坐好的眼睛（頭靠近自己椅背）；看窗外時往窗邊靠一點
+export const WIN = { y: 2.58, w: 0.42, h: 0.52, pitch: 0.53 }; // 窗距同真實客機，往前轉頭時從前一扇窗看得到引擎
+export const ROW = 0.86;
+export const MY_SEAT = { x: 2.45, z: 5.9 }; // 翼根後緣稍後：往下看得到地面，臉貼窗往右前方看得到翼下引擎（翼根正上方時整個窗只看到機翼）
+export const EYE = { x: 2.42, y: FLOOR + 1.2, z: 6.02 }; // 坐好的眼睛（頭靠近自己椅背）；看窗外時往窗邊靠一點
 const COLS = [-2.45, -1.95, -1.45, -0.5, 0, 0.5, 1.45, 1.95, 2.45];
 const WIN_Z0 = EYE.z; // 自己這扇窗正對眼睛
 
@@ -87,60 +87,6 @@ function seats() {
     g.add(im);
   }
   return { obj: g, rows };
-}
-
-/** 前座椅背的航班資訊螢幕：draw 由場景照時間更新。 */
-export function seatScreen() {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 320;
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.27, 0.17), new THREE.MeshBasicMaterial({ map: tex, fog: false }));
-  m.position.set(MY_SEAT.x, FLOOR + 1.0, MY_SEAT.z - ROW + 0.345);
-  m.rotation.x = 0.12; // 跟椅背一樣往後仰
-  const draw = (info: { phase: string; alt: number; kmh: number; progress: number; left: number }) => {
-    const g = c.getContext('2d')!;
-    const bg = g.createLinearGradient(0, 0, 0, 320);
-    bg.addColorStop(0, '#0d1b33');
-    bg.addColorStop(1, '#16335c');
-    g.fillStyle = bg;
-    g.fillRect(0, 0, 512, 320);
-    // 航線圖：機場 → 富士山 → 機場（往返）
-    g.strokeStyle = 'rgba(255,255,255,0.35)';
-    g.lineWidth = 4;
-    g.setLineDash([10, 8]);
-    g.beginPath();
-    g.moveTo(60, 230);
-    g.quadraticCurveTo(256, 40, 452, 230);
-    g.stroke();
-    g.setLineDash([]);
-    g.fillStyle = '#e8eefc';
-    g.font = 'bold 22px sans-serif';
-    g.fillText('IINI', 40, 268);
-    g.fillText('IINI', 430, 268);
-    g.fillStyle = '#ffffff';
-    g.beginPath(); // 富士山小圖示
-    g.moveTo(226, 150); g.lineTo(256, 112); g.lineTo(286, 150); g.closePath();
-    g.fill();
-    g.fillText('富士山', 222, 176);
-    const u = Math.min(1, Math.max(0, info.progress));
-    const px = (1 - u) ** 2 * 60 + 2 * (1 - u) * u * 256 + u * u * 452, py = (1 - u) ** 2 * 230 + 2 * (1 - u) * u * 40 + u * u * 230;
-    g.fillStyle = '#ffcc33';
-    g.beginPath();
-    g.arc(px, py, 9, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#9fb4d9';
-    g.font = '18px sans-serif';
-    g.fillText(`高度 ${Math.round(info.alt).toLocaleString()} m`, 24, 34);
-    g.fillText(`地速 ${Math.round(info.kmh)} km/h`, 200, 34);
-    g.fillText(`剩餘 ${Math.floor(info.left / 60)}:${String(Math.floor(info.left % 60)).padStart(2, '0')}`, 392, 34);
-    g.fillStyle = '#ffffff';
-    g.font = 'bold 20px sans-serif';
-    g.fillText(info.phase, 24, 304);
-    tex.needsUpdate = true;
-  };
-  return { obj: m, draw };
 }
 
 export function makeCabin() {
