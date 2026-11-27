@@ -14817,7 +14817,48 @@ export class CityScene {
   // 停車位 i 有人開走了（自己或別人）
   private baseSlotTaken(i: number) {
     const r = this.armyRide;
-    return (r?.owner === BASE_OWNER && r.id === BASE_RIDE + i) || [...this.peerBaseRides.values()].some((v) => v.slot === i);
+    return (r?.owner === BASE_OWNER && r.id === BASE_RIDE + i) || [...this.peerBaseRides.values()].some((v) => v.slot === i) || this.ditched.some((d) => d.slot === i); // 跳機丟下還在墜落的那架，墜毀前停機位空著
+  }
+
+  // 跳機丟下的基地戰鬥機（2026-11-27 使用者：叫出來的飛機跳機後直接消失）：原本下機就算回基地停機位、空中那架瞬間不見；
+  // 改成照跳機當下的速度往前滑、機頭慢慢往下、墜地炸成碎片（爆炸送 bm 給別人；shortcut: 別人看不到墜落過程，只看到爆炸）
+  private ditched: { view: ReturnType<CityScene['makeArmyView']>; slot: number; s: PlaneState; v: THREE.Vector3; done: number | null }[] = [];
+  private updateDitched(dt: number) {
+    for (const d of [...this.ditched]) {
+      const s = d.s, o = d.view.obj;
+      if (d.done === null) {
+        d.v.y -= FALL_G * dt;
+        const keep = Math.max(0, 1 - 0.2 * dt);
+        d.v.x *= keep;
+        d.v.z *= keep;
+        const next = { x: s.x + d.v.x * dt, y: s.y + d.v.y * dt, z: s.z + d.v.z * dt };
+        if (this.heliFloor(next) > s.y) { // 撞到比自己高的建築側面：不再往前
+          next.x = s.x;
+          next.z = s.z;
+          d.v.x = d.v.z = 0;
+        }
+        s.x = next.x;
+        s.z = next.z;
+        s.pitch += (-0.6 - s.pitch) * Math.min(1, dt * 0.8);
+        s.roll += dt * 0.8;
+        const floor = this.heliFloor(next);
+        if (next.y <= floor) {
+          s.y = floor;
+          d.done = 0;
+          const at = new THREE.Vector3(s.x, floor + 0.4, s.z);
+          this.smashWreck(o, at, 1.3);
+          this.myBooms.push([Math.round(at.x * 100) / 100, Math.round(at.y * 100) / 100, Math.round(at.z * 100) / 100]);
+        } else s.y = next.y;
+      } else if ((d.done += dt) > 3) {
+        this.dropArmyView(d.view);
+        this.ditched.splice(this.ditched.indexOf(d), 1);
+        continue;
+      }
+      o.position.set(s.x, s.y, s.z);
+      o.rotation.order = 'YXZ';
+      o.rotation.set(-s.pitch, s.heading, -s.roll);
+      stepGear(d.view.gear, s.y - this.heliFloor(s), dt);
+    }
   }
 
   // 走路時旁邊能開的軍隊的車（S126）：別人變身時他軍隊裡的坦克、飛彈車、機場停著的戰鬥機，沒人開、沒被打爆
@@ -14866,7 +14907,15 @@ export class CityScene {
     const r = this.armyRide!;
     this.armyRide = null;
     const p = r.plane;
-    if (p && p.y - this.groundAt(p, p.y) > 0.05) return this.bailOut({ ...p, vx: Math.sin(p.heading) * p.speed, vz: Math.cos(p.heading) * p.speed } as unknown as HeliState);
+    if (p && p.y - this.groundAt(p, p.y) > 0.05) {
+      // 基地借的戰鬥機在空中跳機：飛機留在原地照慣性往下墜（不然一跳機就瞬間回基地，看起來直接消失）
+      if (r.owner === BASE_OWNER) {
+        const h = Math.cos(p.pitch) * p.speed;
+        const view = this.makeArmyView('jet'); // 自己會加進場景
+        this.ditched.push({ view, slot: r.id - BASE_RIDE, s: { ...p }, v: new THREE.Vector3(Math.sin(p.heading) * h, Math.sin(p.pitch) * p.speed, Math.cos(p.heading) * h), done: null });
+      }
+      return this.bailOut({ ...p, vx: Math.sin(p.heading) * p.speed, vz: Math.cos(p.heading) * p.speed } as unknown as HeliState);
+    }
     const s = p ?? r.drive!;
     this.keys.clear();
     const side = r.kind === 'jet' ? 2 : 1;
@@ -18136,6 +18185,8 @@ export class CityScene {
     this.stopAiming();
     if (this.held) dropModel(this.scene, this.held.obj);
     for (const t of this.tracers) this.scene.remove(t.obj);
+    for (const d of this.ditched) this.dropArmyView(d.view);
+    this.ditched = [];
     if (this.wreckBitsMesh) {
       this.scene.remove(this.wreckBitsMesh);
       this.wreckBitsMesh.geometry.dispose();
@@ -21326,6 +21377,7 @@ export class CityScene {
     this.updateScouts(dt);
     this.updateHeli(dt);
     this.updatePlane(dt);
+    this.updateDitched(dt);
     this.updateBoats(dt);
     this.updateSeaCombat(dt);
     this.updateSeaLife(dt);
