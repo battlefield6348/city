@@ -88,20 +88,25 @@ export function parseBooms(data: unknown): Vec3[] {
 }
 
 /** 飛行中的火箭、手榴彈（S35，使用者問別人看不看得到彈道）：火箭是起點與終點、手榴彈是起點與初速，別人照著畫一份（只有畫面）。 */
-export type Shot = { kind: 'rocket' | 'shell'; from: Vec3; to: Vec3 } | { kind: 'grenade'; from: Vec3; vel: Vec3 };
-export type ShotWire = [kind: 0 | 1 | 2, x: number, y: number, z: number, a: number, b: number, c: number];
+export type Shot = { kind: 'rocket' | 'shell' | 'bullet'; from: Vec3; to: Vec3 } | { kind: 'grenade'; from: Vec3; vel: Vec3 };
+export type ShotWire = [kind: 0 | 1 | 2 | 3, x: number, y: number, z: number, a: number, b: number, c: number];
 
-/** 別人狀態裡的 `sh: [[0 火箭／1 手榴彈／2 坦克砲彈（S128；舊分頁不認得的種類照樣跳過）, 起點 xyz, 終點或初速 xyz], …]`（不可信，最多 MAX_HITS 個、數字要合理）。 */
+/** 別人狀態裡的 `sh: [[0 火箭／1 手榴彈／2 坦克砲彈（S128）／3 子彈曳光彈（S206）；舊分頁不認得的種類照樣跳過, 起點 xyz, 終點或初速 xyz], …]`（不可信，最多 MAX_HITS 個、數字要合理）。 */
+/** 這一則要送的彈道：火箭、手榴彈、砲彈排前面，子彈只用剩下的名額（S206：火神機砲連發會把火箭擠掉；少畫幾發子彈沒關係）。 */
+export function capShots(list: ShotWire[]): ShotWire[] {
+  return [...list.filter((s) => s[0] !== 3), ...list.filter((s) => s[0] === 3)].slice(0, MAX_HITS);
+}
+
 export function parseShots(data: unknown): Shot[] {
   const list = (data as { sh?: unknown } | null)?.sh;
   if (!Array.isArray(list)) return [];
   const ok = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 10000;
   const out: Shot[] = [];
   for (const s of list.slice(0, MAX_HITS)) {
-    if (!Array.isArray(s) || s.length !== 7 || (s[0] !== 0 && s[0] !== 1 && s[0] !== 2) || !s.slice(1).every(ok)) continue;
+    if (!Array.isArray(s) || s.length !== 7 || ![0, 1, 2, 3].includes(s[0]) || !s.slice(1).every(ok)) continue;
     const [k, x, y, z, a, b, c] = s as number[];
     const from = { x: x!, y: y!, z: z! };
-    if (k === 0 || k === 2) out.push({ kind: k === 2 ? 'shell' : 'rocket', from, to: { x: a!, y: b!, z: c! } });
+    if (k === 0 || k === 2 || k === 3) out.push({ kind: k === 3 ? 'bullet' : k === 2 ? 'shell' : 'rocket', from, to: { x: a!, y: b!, z: c! } });
     // 手榴彈的初速要合理（丟出去約 5～6），太大的當壞資料
     else if (Math.hypot(a!, b!, c!) < 20) out.push({ kind: 'grenade', from, vel: { x: a!, y: b!, z: c! } });
   }

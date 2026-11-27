@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { IssueSummary } from '@/api/issues';
-import { MAX_HP, PICK_RANGE, rayBox, rayCar, rayGround, PUNCH_RANGE, WEAPONS, allowHit, hurt, parseHits, punchTarget, regen, reloadPose, carTire, parseTires, shotTarget, wheelSlot, wheelSlots, blastTargets, parseBooms, parseShots, isGun, isExplosive, breaksVehicles, MAG, wearDown, VEHICLE_HP, WEAR_RESET, type Wear } from './combat';
+import { MAX_HP, PICK_RANGE, rayBox, rayCar, rayGround, PUNCH_RANGE, WEAPONS, allowHit, hurt, parseHits, punchTarget, regen, reloadPose, carTire, parseTires, shotTarget, wheelSlot, wheelSlots, blastTargets, parseBooms, parseShots, capShots, isGun, isExplosive, breaksVehicles, MAG, wearDown, VEHICLE_HP, WEAR_RESET, type Wear } from './combat';
 import { layoutCity } from './layout';
 import { DOOR_DIR, doorSide } from './model';
 import { blockers, propBlockers } from './walk';
@@ -221,12 +221,23 @@ describe('小刀與手榴彈（S35）', () => {
 
 describe('parseShots（別人的火箭、手榴彈彈道，S35）', () => {
   it('收合法的，壞的跳過', () => {
-    expect(parseShots({ sh: [[0, 1, 2, 3, 4, 5, 6], [1, 0, 1, 0, 3, 1.5, 4], [2, 0, 0, 0, 7, 8, 9], [3, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 99, 0, 0], [0, 1, 2]] })).toEqual([
+    expect(parseShots({ sh: [[0, 1, 2, 3, 4, 5, 6], [1, 0, 1, 0, 3, 1.5, 4], [2, 0, 0, 0, 7, 8, 9], [4, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 99, 0, 0], [0, 1, 2]] })).toEqual([
       { kind: 'rocket', from: { x: 1, y: 2, z: 3 }, to: { x: 4, y: 5, z: 6 } },
       { kind: 'grenade', from: { x: 0, y: 1, z: 0 }, vel: { x: 3, y: 1.5, z: 4 } },
       { kind: 'shell', from: { x: 0, y: 0, z: 0 }, to: { x: 7, y: 8, z: 9 } } // 坦克砲彈（S128）
     ]);
     expect(parseShots(null)).toEqual([]);
+  });
+
+  it('子彈曳光彈（S206）是種類 3：起點、終點', () => {
+    expect(parseShots({ sh: [[3, 1, 2, 3, 4, 5, 6]] })).toEqual([{ kind: 'bullet', from: { x: 1, y: 2, z: 3 }, to: { x: 4, y: 5, z: 6 } }]);
+  });
+
+  it('capShots：火箭手榴彈先送，子彈只用剩下的名額', () => {
+    const b = (i: number): [3, number, number, number, number, number, number] => [3, i, 0, 0, 0, 0, 0];
+    const out = capShots([b(1), b(2), b(3), [0, 9, 9, 9, 9, 9, 9], b(4), [1, 8, 8, 8, 1, 1, 1]]);
+    expect(out.map((s) => s[0])).toEqual([0, 1, 3, 3]);
+    expect(out[2]![1]).toBe(1); // 子彈照原本順序
   });
 });
 

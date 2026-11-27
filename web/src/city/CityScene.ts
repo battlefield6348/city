@@ -254,7 +254,7 @@ import { cleaningLine, cleaningMood, dirtSpots, finished, MOOD_EMOJI, pileNear, 
 import { pyramidSandAt } from './roadPyramid';
 import { jiaoCups, jiaoOf, ritePose, JIAO_LANDED, JIAO_RELEASE, newSeed, PAPER_IN, PAPER_LAST, packRite, RITE_SPOTS, riteOver, SPOT_RANGE, spotWorld, type Rite, type RiteKind, type RiteSpot, type SpotId } from './rites';
 import { addRiteMats, makeBroom, poseRite, setHomeDrink } from './riteModel';
-import { type BlastCause, GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, MAG, MAX_HP, PICK_RANGE, PUNCH_RANGE, punchTarget, regen, hurt, RELOAD, shotTarget, WEAPONS, wheelSlot, wheelSlots, type WheelPick, type Gun, type Hit, type Weapon, isGun, isExplosive, breaksVehicles, wearDown, VEHICLE_HP, type Wear, type HeldKind, type Shot, type ShotWire } from './combat';
+import { type BlastCause, capShots, GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, MAG, MAX_HP, PICK_RANGE, PUNCH_RANGE, punchTarget, regen, hurt, RELOAD, shotTarget, WEAPONS, wheelSlot, wheelSlots, type WheelPick, type Gun, type Hit, type Weapon, isGun, isExplosive, breaksVehicles, wearDown, VEHICLE_HP, type Wear, type HeldKind, type Shot, type ShotWire } from './combat';
 import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
 import { MINUTES_PER_DAY, atmosphereAt, gameMinute, nightAt } from './atmosphere';
 import { NO_WEATHER, dominantSeason, onlySeason, seasonColor, seasonEnv, seasonWeights, weatherAt, type ColorKind, type Season, type SeasonWeights, type Weather } from './season';
@@ -462,7 +462,8 @@ const DEATH_SLOWMO = 0.3; // 死亡畫面的慢動作倍率
 const PUNCH_SECONDS = 0.4; // 出拳動作多久（這段時間 myPose 是 punch，別人也看得到）
 const SHOOT_SECONDS = 0.25; // 開槍動作多久
 const SCOPE_FOV = 12; // 狙擊鏡的垂直視角
-const TRACER_SECONDS = 0.08; // 彈道線留多久
+const TRACER_SPEED = 180; // 曳光彈飛多快（單位／秒，約每秒 680 公尺；S206 使用者要看得到子彈飛過去，比真的子彈慢一點才看得清楚）
+const TRACER_LEN = 2.2; // 曳光彈拖的光尾多長
 const WHEEL_SLOWMO = 0.3; // 選盤開著時世界放慢（只有自己一個人時）
 // 手上的槍：第三人稱放在角色右手附近（角色座標：右 −x、上 y、前 +z；模型正面是 +z），第一人稱放在鏡頭右下角
 const HELD_OFFSET = new THREE.Vector3(-0.075, 0.2, 0.08);
@@ -2698,7 +2699,11 @@ export class CityScene {
   private pixelHill: PixelHill | null = null; // 山寺那座山的像素地形（2D 第一次看到城外才建，terrainPixel.ts）
   private pointerAt: { x: number; y: number } | null = null;
   private held: Held | null = null;
-  private tracers: { line: THREE.Line; age: number }[] = [];
+  // 曳光彈（S206）：從起點飛到終點，飛到時跑 land（扣血、噴碎屑、彈孔）；幾何、材質全部共用
+  private tracers: { obj: THREE.Object3D; from: THREE.Vector3; dir: THREE.Vector3; len: number; d: number; land: (() => void) | null }[] = [];
+  private tracerCore = new THREE.MeshBasicMaterial({ color: '#ffd27a', transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending });
+  private tracerGeo = new THREE.BoxGeometry(0.035, 0.035, 1);
+  private tracerGlow: THREE.SpriteMaterial | null = null;
   // 頂樓跳傘（S36）：tower 不是 null 時不跑 walk()；nearTower 是站在哪棟能上頂樓的門口（按 R 搭電梯）
   private tower: Tower | null = null;
   private nearTower: Building | null = null;
@@ -10163,12 +10168,11 @@ export class CityScene {
     if (baseHit) consider(baseHit.dist, 'concrete', baseHit.normal);
     const people = this.fighters().map(([id, p]) => ({ id, x: p.shown.x, y: this.groundAt(p.shown, p.state.level ?? undefined) + p.state.jump, z: p.shown.z }));
     const to = shotTarget(origin, dir, people, range, wall);
+    // 打中後要做的事（S206）：開槍當下判定好，等曳光彈飛到命中點才做（扣血、命中標記、碎屑、彈孔）
+    const land: (() => void)[] = [];
     if (to !== null) {
       // 火箭不直接算打中：飛到了才爆炸，那時候範圍內的人才算
-      if (gun !== 'rocket') {
-        this.hits.push({ to, w: gun });
-        this.markHit(to);
-      }
+      if (gun !== 'rocket') land.push(() => { this.hits.push({ to, w: gun }); this.markHit(to); });
       const p = this.peers.get(to)!.shown;
       // 射線上水平走到那個人的那一點（dir 有仰角，水平距離要換算回沿射線的距離）
       consider(Math.hypot(p.x - origin.x, p.z - origin.z) / Math.hypot(dir.x, dir.z), 'person');
@@ -10267,27 +10271,30 @@ export class CityScene {
     const seaDist = this.seaLife?.ray(origin,dir,Math.min(range,wall)) ?? null;
     consider(seaDist,'metal');
     consider(this.rayFloor(origin, dir), 'ground', new THREE.Vector3(0, 1, 0));
-    if (kaijuId !== null && gun !== 'rocket' && hit.dist === kaijuDist) {
-      this.hitKaiju(kaijuId, gun);
-      this.markHit(kaijuId);
-    }
-    if (rid !== null && gun !== 'rocket' && hit.dist === resDist) this.hitResident(rid);
-    if (cid !== null && gun !== 'rocket' && hit.dist === copDist) this.hitCop(cid, WEAPONS[gun].damage);
-    if (pcid !== null && gun !== 'rocket' && hit.dist === pcDist) this.hitPeerPolice(pcops[pcid]!.owner, 'cop', pcops[pcid]!.cop, gun);
+    const k = kaijuId, r = rid, c = cid, pc = pcid; // 給 land 用（閉包裡要非 null 的值）
+    if (k !== null && gun !== 'rocket' && hit.dist === kaijuDist) land.push(() => { this.hitKaiju(k, gun); this.markHit(k); });
+    if (r !== null && gun !== 'rocket' && hit.dist === resDist) land.push(() => this.hitResident(r));
+    if (c !== null && gun !== 'rocket' && hit.dist === copDist) land.push(() => this.hitCop(c, WEAPONS[gun].damage));
+    if (pc !== null && gun !== 'rocket' && hit.dist === pcDist) land.push(() => this.hitPeerPolice(pcops[pc]!.owner, 'cop', pcops[pc]!.cop, gun));
     const end = origin.clone().addScaledVector(dir, hit.dist);
-    if (seaDist !== null && hit.dist === seaDist && gun !== 'rocket') this.seaLife?.hit(end,WEAPONS[gun].damage,0.3);
+    if (seaDist !== null && hit.dist === seaDist && gun !== 'rocket') land.push(() => this.seaLife?.hit(end, WEAPONS[gun].damage, 0.3));
     if (gun === 'rocket') this.launch(this.muzzle(), end, false, false, false, this.lockShot()); // 鎖上天上的戰鬥機就追（2026-11-12）
     else {
-      if (gun === 'minigun' && hit.wreck) hit.wreck();
-      if (shipDist !== null && hit.dist === shipDist) this.hurtWarship(WEAPONS[gun].damage * SHIP_GUN);
-      else if (hit.car) this.shootTire(hit.car, carTire(origin, dir, hit.dist, hit.car.pose), gun);
-      if (hit.dist < range) this.impact(end, hit.normal ?? dir.clone().negate(), hit.kind);
+      const h = hit;
+      if (gun === 'minigun' && h.wreck) land.push(h.wreck);
+      if (shipDist !== null && h.dist === shipDist) land.push(() => this.hurtWarship(WEAPONS[gun].damage * SHIP_GUN));
+      else if (h.car) { const car = h.car; land.push(() => this.shootTire(car, carTire(origin, dir, h.dist, car.pose), gun)); }
+      if (h.dist < range) land.push(() => this.impact(end, h.normal ?? dir.clone().negate(), h.kind));
     }
     this.kick(RECOIL[gun]);
     this.flash.position.copy(this.muzzle());
     this.flash.visible = true;
     this.flashAge = 0;
-    if (gun !== 'rocket') this.addTracer(this.muzzle(), end);
+    if (gun !== 'rocket') {
+      const from = this.muzzle();
+      this.addTracer(from, end, () => land.forEach((f) => f()));
+      this.myShots.push([3, ...r2v(from), ...r2v(end)]); // 別人也看得到曳光彈（S206）
+    }
     this.spend(gun, left);
   }
 
@@ -10338,12 +10345,13 @@ export class CityScene {
   ghostShot(s: Shot) {
     const v = (p: { x: number; y: number; z: number }) => new THREE.Vector3(p.x, p.y, p.z);
     if (s.kind === 'grenade') this.spawnGrenade(v(s.from), v(s.vel), true);
+    else if (s.kind === 'bullet') this.addTracer(v(s.from), v(s.to)); // 別人的子彈：只畫曳光彈，打中由他那邊算（S206）
     else this.launch(v(s.from), v(s.to), true, false, s.kind === 'shell');
   }
 
   /** 自己剛發射、丟出去的（CityView 放進狀態的 sh）。 */
   takeShots() {
-    const s = this.myShots;
+    const s = capShots(this.myShots); // 一則最多 MAX_HITS 個：火箭手榴彈優先、子彈用剩下的（S206）
     this.myShots = [];
     return s;
   }
@@ -10703,13 +10711,33 @@ export class CityScene {
     return this.held ? this.held.obj.localToWorld(new THREE.Vector3(0.15, 0, 0)) : this.eye.clone();
   }
 
-  private addTracer(from: THREE.Vector3, to: THREE.Vector3) {
-    const line = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints([from, to]),
-      new THREE.LineBasicMaterial({ color: '#ffe08a', transparent: true, opacity: 0.9 })
-    );
-    this.scene.add(line);
-    this.tracers.push({ line, age: 0 });
+  /** 射出一發曳光彈（S206）：從 from 飛到 to，飛到時跑 land（開槍當下已經判定好打中什麼，只是效果等子彈飛到才出現）。 */
+  private addTracer(from: THREE.Vector3, to: THREE.Vector3, land: (() => void) | null = null) {
+    const len = from.distanceTo(to);
+    if (len < 0.05) return void land?.();
+    const obj = new THREE.Group();
+    const core = new THREE.Mesh(this.tracerGeo, this.tracerCore);
+    core.name = 'core';
+    const glow = new THREE.Sprite((this.tracerGlow ??= new THREE.SpriteMaterial({ map: this.glowMap, color: '#ffc861', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
+    glow.scale.setScalar(0.32);
+    glow.name = 'glow';
+    obj.add(core, glow);
+    this.scene.add(obj);
+    const t = { obj, from: from.clone(), dir: to.clone().sub(from).normalize(), len, d: 0, land };
+    this.tracers.push(t);
+    this.placeTracer(t);
+  }
+
+  // 彈頭在 d、光尾往回拖 TRACER_LEN（剛出槍口時短一點），光點在彈頭
+  private placeTracer(t: CityScene['tracers'][number]) {
+    const head = Math.min(t.d, t.len), tail = Math.max(0, head - TRACER_LEN);
+    const core = t.obj.getObjectByName('core')!, glow = t.obj.getObjectByName('glow')!;
+    const a = t.from.clone().addScaledVector(t.dir, tail), b = t.from.clone().addScaledVector(t.dir, head);
+    core.position.copy(a).add(b).multiplyScalar(0.5);
+    core.lookAt(b);
+    core.scale.z = Math.max(0.01, head - tail);
+    glow.position.copy(b);
+    glow.visible = t.d <= t.len;
   }
 
   // 打到東西：噴一小團碎屑（人紅、建築水泥灰白、車與桿子火花、地面土色、樹綠），打到建築留彈孔
@@ -10873,12 +10901,21 @@ export class CityScene {
     this.shake *= Math.max(0, 1 - 6 * dt);
   }
 
+  // 曳光彈每格往前飛；彈頭到終點就跑 land（只跑一次），光尾收完才拿掉
   private fadeTracers(dt: number) {
     this.tracers = this.tracers.filter((t) => {
-      t.age += dt;
-      if (t.age < TRACER_SECONDS) return true;
-      dropModel(this.scene, t.line);
-      return false;
+      t.d += TRACER_SPEED * dt;
+      if (t.d >= t.len && t.land) {
+        const land = t.land;
+        t.land = null;
+        land();
+      }
+      if (t.d >= t.len + TRACER_LEN) {
+        this.scene.remove(t.obj);
+        return false;
+      }
+      this.placeTracer(t);
+      return true;
     });
   }
 
@@ -14688,10 +14725,7 @@ export class CityScene {
       const g = this.groundAt(s.from, 0);
       const from = new THREE.Vector3(s.from.x, g + s.from.y, s.from.z);
       const to = new THREE.Vector3(s.to.x, ground + s.to.y, s.to.z);
-      if (s.kind === 'bullet') {
-        this.addTracer(from, to);
-        if (Math.random() < 0.3) this.impact(to, from.clone().sub(to).normalize(), 'metal');
-      } else this.launch(from, to, false, true, s.kind === 'shell'); // 坦克打砲彈、飛彈車與飛機打飛彈
+      if (s.kind === 'bullet') this.addTracer(from, to, Math.random() < 0.3 ? () => this.impact(to, from.clone().sub(to).normalize(), 'metal') : null); else this.launch(from, to, false, true, s.kind === 'shell'); // 坦克打砲彈、飛彈車與飛機打飛彈
     }
   }
 
@@ -17017,9 +17051,8 @@ export class CityScene {
     const hit = Math.random() < hitChance(dist);
     const aim = this.kaiju ? new THREE.Vector3(this.eye.x, this.eye.y - EYE_HEIGHT + KAIJU_HEIGHT * (0.3 + Math.random() * 0.4), this.eye.z) : this.driving ? new THREE.Vector3(this.driving.state.x, this.eye.y - EYE_HEIGHT + 0.25, this.driving.state.z) : new THREE.Vector3(this.eye.x, this.eye.y - 0.15, this.eye.z);
     if (!hit) aim.add(new THREE.Vector3((Math.random() - 0.5) * 1.2, (Math.random() - 0.3) * 0.6, (Math.random() - 0.5) * 1.2));
-    this.addTracer(from, aim);
+    this.addTracer(from, aim, hit ? () => this.copHurt() : null); // 中了等子彈飛到才扣血（S206）
     this.resThreats.push({ x: cop.x, z: cop.z, r: SCARE.shot });
-    if (hit) this.copHurt();
   }
 
   // 軍事基地的衛兵（S128）：自己闖進圍牆裡就加通緝，看得到的衛兵（範圍內、沒被城裡建築與基地建築擋）輪流開槍。
@@ -17067,8 +17100,7 @@ export class CityScene {
       const hit = Math.random() < hitChance(d);
       const aim = this.driving ? new THREE.Vector3(this.driving.state.x, this.eye.y - EYE_HEIGHT + 0.25, this.driving.state.z) : new THREE.Vector3(this.eye.x, this.eye.y - 0.15, this.eye.z);
       if (!hit) aim.add(new THREE.Vector3((Math.random() - 0.5) * 1.2, (Math.random() - 0.3) * 0.6, (Math.random() - 0.5) * 1.2));
-      this.addTracer(from, aim);
-      if (hit) this.copHurt(GUARD_DAMAGE, 'rifle');
+      this.addTracer(from, aim, hit ? () => this.copHurt(GUARD_DAMAGE, 'rifle') : null);
     });
   }
 
@@ -17951,7 +17983,10 @@ export class CityScene {
     document.removeEventListener('pointerlockchange', this.onLockChange);
     this.stopAiming();
     if (this.held) dropModel(this.scene, this.held.obj);
-    for (const t of this.tracers) dropModel(this.scene, t.line);
+    for (const t of this.tracers) this.scene.remove(t.obj);
+    this.tracerGeo.dispose();
+    this.tracerCore.dispose();
+    this.tracerGlow?.dispose();
     for (const b of this.bursts) dropModel(this.scene, b.pts);
     for (const b of this.booms) dropModel(this.scene, b.group);
     for (const b of this.bolts) disposeBolt(b.group);
@@ -20475,7 +20510,7 @@ export class CityScene {
   private renderFx(cam: THREE.Camera) {
     // 光束吐息、路面焦坑（S126）也疊在像素城市上面（使用者回報 2D 光束被蓋在下面）
     const kaijuFx: THREE.Object3D[] = [...(this.kaiju ? [this.kaiju.beam] : []), ...[...this.peers.values()].flatMap((p) => (p.beam ? [p.beam] : [])), ...(this.scars ? [this.scars.pit, this.scars.rubble] : []), ...(this.debrisMesh ? [this.debrisMesh] : [])];
-    const fx = [this.beachTrails.root, this.mud, ...(this.seaLife ? [this.seaLife.root] : []), ...(this.seaCombat ? [this.seaCombat.root] : []), ...kaijuFx, ...this.tracers.map((t) => t.line), ...this.grenades.map((g) => g.obj), ...this.rockets.map((r) => r.obj), ...this.booms.map((b) => b.group), ...(this.puffs.size ? [this.puffs.mesh] : []), ...this.bursts.map((b) => b.pts), this.hemi, this.sun];
+    const fx = [this.beachTrails.root, this.mud, ...(this.seaLife ? [this.seaLife.root] : []), ...(this.seaCombat ? [this.seaCombat.root] : []), ...kaijuFx, ...this.tracers.map((t) => t.obj), ...this.grenades.map((g) => g.obj), ...this.rockets.map((r) => r.obj), ...this.booms.map((b) => b.group), ...(this.puffs.size ? [this.puffs.mesh] : []), ...this.bursts.map((b) => b.pts), this.hemi, this.sun];
     if (fx.length === 2) return;
     for (const o of fx) o.traverse((c) => c.layers.enable(FX_LAYER));
     // renderPixel 已經拿掉霧與天空、關掉自動清除
