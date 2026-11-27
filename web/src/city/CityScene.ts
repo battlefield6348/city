@@ -182,6 +182,8 @@ import { drawPort, type PortView } from './portModel';
 import { addHole, clearHoles, holeCount, patchHoles } from './holes';
 import { disposeBeam, dropKaiju, kaijuTemplate, makeBeam, makeKaiju, placeBeam, setKaijuPose, type KaijuKit, type KaijuRig } from './kaijuModel';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
+import { combinerPads, combinerSites, hatchOpen, leaderGo, packCombiner, roster, RUN_END, ROLE_LABELS, ROLES, slotOf, vehiclePose, type Entry, type Pad, type Role } from './combiner';
+import { makeCombinerPad, makeCombinerVehicle, makeHatch, makeMonsterMark } from './combinerModel';
 import { CSS3DObject, CSS3DRenderer } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
 import { DrunkFx } from './drunkFx';
 import { addDrink, blackedOut, BLACKOUT_SECONDS, drunkAt, DRINKS, SOBER, stagger, swayAngles, swayOf, type Drunk } from './drink';
@@ -1508,6 +1510,7 @@ export interface LapTimer {
 }
 
 export interface CitySceneEvents {
+  combiner?: (view: { mine: Role | null; names: (string | null)[]; left: number | null; running: boolean }) => void; // 合體出擊報到名單與倒數（S207）
   hopNotice?: (text:string)=>void;
   homeToast?: (text: string) => void; // 住家的小提示（S200 沖水）
   hopCrash?: ()=>void;
@@ -1629,7 +1632,7 @@ export interface RushHud {
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
 export interface RebuildHud { floor: number; total: number; flash: 'perfect' | 'miss' | null }
-export type CarHint = 'hop' | 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'lab' | 'terminal' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-arcade' | 'home-notebook' | 'home-chair' | 'home-study-chair' | 'home-study-desk' | 'home-pig' | 'home-pig-bowl' | 'home-cat' | 'home-use' | 'costco-door' | 'costco-lift' | 'rush-bell' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'office-screen' | 'office-bar' | 'chair' | null;
+export type CarHint = 'hop' | 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'lab' | 'terminal' | 'combiner-pad' | 'combiner-wait' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-arcade' | 'home-notebook' | 'home-chair' | 'home-study-chair' | 'home-study-desk' | 'home-pig' | 'home-pig-bowl' | 'home-cat' | 'home-use' | 'costco-door' | 'costco-lift' | 'rush-bell' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'office-screen' | 'office-bar' | 'chair' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall' | 'drown';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -2650,6 +2653,14 @@ export class CityScene {
   private hits: Hit[] = [];
   private reapers: { g: THREE.Group; at: number }[] = []; // 死亡筆記的死神（S171）
   private connId: number | null = null;
+  // 三人合體機器人（S207）：平台位置、我站哪座、我送的出擊時間、正在出擊的那一輪、畫出來的載具
+  private cbPads: Record<Role, Pad> | null = null;
+  private cbSites: { join: Point; monster: Point } | null = null;
+  private cbRole: Role | null = null;
+  private cbGo: number | null = null;
+  private cbRun: { role: Role; go: number } | null = null;
+  private cbView: { vehicles: Map<Role, THREE.Group>; hatches: Map<Role, ReturnType<typeof makeHatch>>; mark: ReturnType<typeof makeMonsterMark> } | null = null;
+  private cbLast = '';
   // PS5 開賣搶購賽（S180，見 ps5Rush.ts）
   private rush: RushState | null = null;
   private rushView: RushView | null = null;
@@ -3247,6 +3258,7 @@ export class CityScene {
     // 開軍隊的車墜毀（S126）：人已經不在車上了，最後一次的 av（炸了）附在下一則狀態送給變身的人
     if (this.armyCrash) [w.av, this.armyCrash] = [this.armyCrash, null];
     if (this.npc) w.nk = packNpcKaiju(this.npcWire());
+    if (w.m === 'walk' && this.cbRole) w.cb = packCombiner(this.cbRole, this.cbGo); // 合體出擊報到（S207）
     if (this.scoutUniform) w.sc = 1; // 選了調查兵團角色：別人也畫成一直穿制服（S197）
     if (w.m === 'walk' && this.pigForm) w.pg = this.pigFormKind === 'gold' ? 2 : this.pigFormKind === 'black' ? 3 : 1; // /pig 變身大豬（粉紅／黃金／全黑）同步給其他玩家
     if (w.m === 'walk' && this.odmGasOn) w.og = this.odmGasOn;
@@ -3632,7 +3644,7 @@ export class CityScene {
 
   private updatePeers(dt: number) {
     for (const [id, p] of this.peers) {
-      const helm = this.peerAtHelm(id);
+      const helm = this.peerAtHelm(id) || this.peerInCombiner(p.state); // 合體出擊中（S207）跟掌舵一樣不畫人與名牌
       const target = predict(p.state, p.motion, performance.now() / 1000 - p.at);
       p.shown = approach(p.shown, target, dt);
       const { x, z, heading } = p.shown;
@@ -5067,6 +5079,7 @@ export class CityScene {
    */
   exitWalk() {
     stopTitanTheme();
+    this.cbRole = null; this.cbGo = null; this.cbRun = null; // 回俯瞰取消合體報到、離開出擊（S207）
     this.stopHopCrashCamera();
     if(this.hopRiding){this.events.hopNotice?.('Hop 乘車中，請抵達後按 E 下車。');return;}
     this.endRebuild(true);
@@ -5277,7 +5290,7 @@ export class CityScene {
       const cleaning = this.cleanHint();
       const rw = this.railWalk;
       const t = rw?.kind === 'train' ? trainsAt(this.activeRail!, this.railClock())[rw.k] : null;
-      hint = this.seaPilot ? 'sea-monster' : this.atHelm ? 'warship-steer' : this.aaGun ? 'aa-gun' : this.seaCombat?.active ? 'gunnery' : !this.warship && this.seaCombat?.near(this.eye, this.feet()) ? 'cannon' : this.interior ? this.roomHint() : this.atDoor('helm') ? 'warship-helm' : this.atDoor('turret') ? 'warship-load' : this.atDoor('aa') ? 'warship-aa' : this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.boating ? 'boating' : this.nearBoat() ? 'boat' : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.inOfficeRoom && !this.driving && atOfficeExit(this.eye) && !this.lying() ? 'office-exit' : this.inOfficeRoom && !this.driving && atClubSwitch(this.eye) ? 'office-screen' : this.inOfficeRoom && !this.driving && atBar(this.eye) && this.blackoutAt === null ? 'office-bar' : !this.inOfficeRoom && atOfficeDoor(this.officeAt, this.eye) ? 'office-door' : null) ?? this.costcoOrHomeHint() ?? (this.nearCityHall() ? 'civic' : null) ?? (this.nearLab() ? 'lab' : null) ?? (this.nearGate() ? 'terminal' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? (this.loungerHere()!.kind === 'lie' ? 'lounge' : this.inOfficeRoom ? 'office-seat' : 'cafe-seat') : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? (isChair(this.driving.car.variant) ? 'chair' : 'drive') : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
+      hint = this.seaPilot ? 'sea-monster' : this.atHelm ? 'warship-steer' : this.aaGun ? 'aa-gun' : this.seaCombat?.active ? 'gunnery' : !this.warship && this.seaCombat?.near(this.eye, this.feet()) ? 'cannon' : this.interior ? this.roomHint() : this.atDoor('helm') ? 'warship-helm' : this.atDoor('turret') ? 'warship-load' : this.atDoor('aa') ? 'warship-aa' : this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.boating ? 'boating' : this.nearBoat() ? 'boat' : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.inOfficeRoom && !this.driving && atOfficeExit(this.eye) && !this.lying() ? 'office-exit' : this.inOfficeRoom && !this.driving && atClubSwitch(this.eye) ? 'office-screen' : this.inOfficeRoom && !this.driving && atBar(this.eye) && this.blackoutAt === null ? 'office-bar' : !this.inOfficeRoom && atOfficeDoor(this.officeAt, this.eye) ? 'office-door' : null) ?? this.costcoOrHomeHint() ?? (this.nearCityHall() ? 'civic' : null) ?? (this.nearLab() ? 'lab' : null) ?? (this.cbPadHere() ? (this.cbRole ? 'combiner-wait' : 'combiner-pad') : null) ?? (this.nearGate() ? 'terminal' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? (this.loungerHere()!.kind === 'lie' ? 'lounge' : this.inOfficeRoom ? 'office-seat' : 'cafe-seat') : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? (isChair(this.driving.car.variant) ? 'chair' : 'drive') : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
     }
     if (hint === this.carHint) return;
     this.carHint = hint;
@@ -6680,8 +6693,13 @@ export class CityScene {
     }
   }
 
+  private peerInCombiner(s: PeerState) {
+    const go = s.combiner?.go;
+    return !!go && Date.now() >= go && Date.now() < go + RUN_END * 1000;
+  }
+
   private die(cause: DeathCause, kill: Kill) {
-    if (this.kaiju) return; // 變身怪獸無敵（S126）
+    if (this.kaiju || this.cbRun) return; // 變身怪獸無敵（S126）
     this.shove = null; // 被保鏢推到一半死掉（S195）：照死掉那套
     this.endRebuild(true);
     if (this.avatar) { clearSwimPose(this.avatar.root); setSwimRing(this.avatar.root, false); }
@@ -10037,7 +10055,7 @@ export class CityScene {
   // 能打人、被打的狀態：走路中（不是開車、飛行、看面板、死掉）
   // 搭電梯、空中（S36）不能打也不會被打；頂樓可以（2026-11-03 使用者要求：頂樓也能跑跳、開槍）
   private canFight() {
-    return !this.kaiju && this.mode === 'walk' && !this.driving && !this.inVehicle && !this.flight && !this.paused && this.dead === null && (!this.tower || this.tower.phase === 'roof') && !this.inSanctuary() && !this.inOfficeRoom; // OFFICE（S162）全年齡：裡面不能打、也不會被打
+    return !this.kaiju && !this.cbRun && this.mode === 'walk' && !this.driving && !this.inVehicle && !this.flight && !this.paused && this.dead === null && (!this.tower || this.tower.phase === 'roof') && !this.inSanctuary() && !this.inOfficeRoom; // OFFICE（S162）全年齡：裡面不能打、也不會被打
   }
 
   // 能開槍、換槍、換彈匣：能打的時候，或在汽車機車上（被打照舊只看 canFight：車上只怕打得爛車的武器）
@@ -11332,6 +11350,7 @@ export class CityScene {
       this.fwAt = { origin: beachWorld(bc, from.x * lat.x + from.z * lat.z, bc.shore + FIREWORK_OFFSHORE), lat, y: WATER_Y };
     }
     this.placePier();
+    this.placeCombinerPads(g);
     // 園區地墊外緣的漸層帶（S125 邊緣柔化）：內圈是地墊色、外圈是那裡的草地色，外緣不規則
     const feather = (poly: Point[], inner: THREE.Color, y: number) => {
       const { inner: a, outer: o } = featherRing(poly, FEATHER, 1.5, 0.7);
@@ -16633,6 +16652,134 @@ export class CityScene {
     return true;
   }
 
+  /** 合體出擊平台（S207）：機場、碼頭、基地都有才放，掛在郊區群組（重建、dropSuburbs 一起收，CSS2D 的 DOM 也是）。 */
+  private placeCombinerPads(g: THREE.Group) {
+    const airport = this.highway?.airport ?? null;
+    this.cbPads = PLAY && this.suburbs ? combinerPads(airport, seaLayout(this.suburbs), this.suburbs.base) : null;
+    this.cbSites = this.cbPads && airport && this.layout ? combinerSites(walkBounds(this.layout), airport.side) : null;
+    if (!this.cbPads) return;
+    for (const role of ROLES) {
+      const at = this.cbPads[role].stand;
+      const pad = makeCombinerPad();
+      pad.position.set(at.x, this.groundAt(at, 0), at.z);
+      const label = document.createElement('div');
+      label.className = 'city-combiner-pad';
+      label.textContent = `出擊平台・${ROLE_LABELS[role]}`;
+      const tag = new CSS2DObject(label);
+      tag.position.set(0, 1.6, 0);
+      pad.add(tag);
+      g.add(pad);
+    }
+  }
+
+  /** 站在哪座出擊平台上（S207）：走路、不在載具、沒在出擊。 */
+  private cbPadHere(): Role | null {
+    if (!this.cbPads || this.mode !== 'walk' || this.driving || this.inVehicle || this.tower || this.dead !== null || this.cbRun || this.kaiju) return null;
+    for (const role of ROLES) {
+      const at = this.cbPads[role].stand;
+      if (Math.hypot(this.eye.x - at.x, this.eye.z - at.z) < 1) return role;
+    }
+    return null;
+  }
+
+  private toggleCombinerPad() {
+    if (this.paused) return false;
+    const here = this.cbPadHere();
+    if (!here) return false;
+    this.cbRole = this.cbRole === here ? null : here;
+    this.cbGo = null;
+    return true;
+  }
+
+  /** 報到名單與出擊（S207）：走出平台就取消；三人到齊由編號最小的人定出擊時間；時間到了進入出擊。 */
+  private updateCombiner() {
+    if (!this.cbPads) return;
+    const me = this.connId ?? -1;
+    if (this.cbRole && !this.cbRun && this.cbPadHere() !== this.cbRole) { this.cbRole = null; this.cbGo = null; }
+    const entries: Entry[] = [];
+    if (this.cbRole) entries.push({ id: me, role: this.cbRole, go: this.cbGo });
+    for (const [id, p] of this.peers) if (p.state.combiner) entries.push({ id, role: p.state.combiner.role, go: p.state.combiner.go });
+    const r = roster(entries);
+    if (this.cbRole && !this.cbRun) this.cbGo = r.slots[this.cbRole] === me ? leaderGo(r, me, this.cbGo, Date.now()) : null;
+    const go = r.go;
+    if (!this.cbRun && this.cbRole && r.slots[this.cbRole] === me && go !== null && Date.now() >= go) {
+      this.cbRun = { role: this.cbRole, go };
+      this.cbGo = go;
+      this.stopAiming();
+      this.keys.clear();
+    }
+    const names = ROLES.map((role) => {
+      const id = r.slots[role];
+      return id === null ? null : id === me ? '你' : (this.peers.get(id)?.name.textContent ?? '?');
+    });
+    const left = go !== null && !this.cbRun ? Math.max(0, Math.ceil((go - Date.now()) / 1000)) : null;
+    const view = { mine: this.cbRole, names, left, running: !!this.cbRun };
+    const key = JSON.stringify(view);
+    if (key !== this.cbLast) { this.cbLast = key; this.events.combiner?.(view); }
+  }
+
+  /** 出擊中（S207）：人不動、角色不畫，鏡頭跟著自己的載具（前 2 秒從側面看地面打開）；結束時站到合體地點。 */
+  private runCombiner() {
+    const run = this.cbRun!;
+    const t = (Date.now() - run.go) / 1000;
+    const pad = this.cbPads?.[run.role];
+    if (!pad || !this.cbSites || t >= RUN_END) {
+      const slot = this.cbSites ? slotOf(run.role, this.cbSites.join) : null;
+      this.cbRun = null; this.cbRole = null; this.cbGo = null;
+      if (slot) { this.eye.set(slot.x, this.groundAt(slot, 0) + EYE_HEIGHT, slot.z); this.settle(); }
+      return;
+    }
+    const v = vehiclePose(pad, this.cbSites.join, t);
+    this.eye.set(v.x, Math.max(v.y, 0) + EYE_HEIGHT, v.z); // 別人那邊照這個位置收（名牌、小地圖）
+    const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+    const side = t < 2;
+    const cam = side
+      ? new THREE.Vector3(pad.from.x + Math.cos(pad.heading) * 8, 4, pad.from.z - Math.sin(pad.heading) * 8)
+      : new THREE.Vector3(v.x - fx * 10, v.y + 3.5, v.z - fz * 10);
+    this.camera.position.lerp(cam, side ? 1 : 0.15);
+    this.camera.lookAt(v.x, v.y + 1, v.z);
+  }
+
+  /** 出擊時間內有沒有在畫面上（S207）：自己或任何人送的出擊時間已經到了、還沒結束。 */
+  private combinerTime(): number | null {
+    let go = this.cbRun?.go ?? null;
+    if (go === null) for (const p of this.peers.values()) {
+      const g = p.state.combiner?.go;
+      if (g && Date.now() >= g) { go = g; break; }
+    }
+    return go === null ? null : (Date.now() - go) / 1000;
+  }
+
+  /** 畫合體出擊（S207）：照出擊時間畫三台載具、三個地面開口、怪獸標記，所有分頁（含旁觀者）各自算；結束後收掉。 */
+  private drawCombiner() {
+    if (!this.cbPads || !this.cbSites) return;
+    const t = this.combinerTime();
+    if (t === null || t > RUN_END + 4) { this.dropCombinerView(); return; }
+    if (!this.cbView) {
+      const vehicles = new Map(ROLES.map((r) => [r, makeCombinerVehicle(r)] as const));
+      const hatches = new Map(ROLES.map((r) => [r, makeHatch(this.cbPads![r])] as const));
+      const mark = makeMonsterMark();
+      mark.obj.position.set(this.cbSites.monster.x, 0, this.cbSites.monster.z);
+      for (const o of [...vehicles.values(), ...[...hatches.values()].map((h) => h.obj), mark.obj]) this.scene.add(o);
+      this.cbView = { vehicles, hatches, mark };
+    }
+    for (const role of ROLES) {
+      const v = vehiclePose(this.cbPads[role], this.cbSites.join, t);
+      const o = this.cbView.vehicles.get(role)!;
+      o.visible = t <= RUN_END;
+      o.position.set(v.x, v.y, v.z);
+      o.rotation.set(-v.pitch, v.heading, 0, 'YXZ');
+      this.cbView.hatches.get(role)!.set(hatchOpen(t));
+    }
+    this.cbView.mark.update(t);
+  }
+
+  private dropCombinerView() {
+    if (!this.cbView) return;
+    for (const o of [...this.cbView.vehicles.values(), ...[...this.cbView.hatches.values()].map((h) => h.obj), this.cbView.mark.obj]) dropModel(this.scene, o);
+    this.cbView = null;
+  }
+
   /** 站在航廈入口（S205）：條件同實驗室門口。 */
   private nearGate() {
     if (!this.highway?.airport || this.mode !== 'walk' || this.driving || this.inVehicle || this.flight || this.tower || this.dead !== null) return false;
@@ -16775,6 +16922,7 @@ export class CityScene {
     else if (e.code === 'KeyE' && !e.repeat && this.interactCostcoOrHome()) e.preventDefault();
     else if (e.code === 'KeyE' && !e.repeat && this.openCivic()) e.preventDefault();
     else if (e.code === 'KeyE' && !e.repeat && this.openLab()) e.preventDefault();
+    else if (e.code === 'KeyE' && !e.repeat && this.toggleCombinerPad()) e.preventDefault();
     else if (e.code === 'KeyE' && !e.repeat && this.openGate()) e.preventDefault();
     else if (e.code === 'KeyE' && !e.repeat && this.interactLeisure()) e.preventDefault();
     else if (e.code === 'KeyE' && !e.repeat && this.transferLine()) e.preventDefault();
@@ -18117,6 +18265,7 @@ export class CityScene {
   }
 
   dispose() {
+    this.dropCombinerView();
     if (this.leviFlash) disposeLeviFlash(this.leviFlash);
     stopTitanTheme();
     this.clearScouts();
@@ -21328,6 +21477,7 @@ export class CityScene {
     this.stepHop(dt);
     if(this.mode==='walk'&&this.hopRiding)this.rideHop(dt);
     else if (this.flight) this.updateFlight(now);
+    else if (this.mode === 'walk' && this.cbRun) this.runCombiner(); // 合體出擊中（S207）
     else if (this.mode === 'walk' && this.shove) this.updateShove(dt); // 被夜店保鏢推倒（S195）：不吃按鍵
     else if (this.mode === 'walk' && this.rebuildPlay) this.stepRebuild(dt);
     else if (this.mode === 'walk' && this.kaiju) this.walkKaiju(dt);
@@ -21439,6 +21589,8 @@ export class CityScene {
       stepTraffic(this.traffic.state, world, wall, this.obstacles());
       this.placeCars();
     }
+    this.updateCombiner();
+    this.drawCombiner();
     this.updateHorses(dt);
     // 車這格動完才算提示，跟按 F 時看到的車位置一致
     this.checkRunOver();

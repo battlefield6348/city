@@ -391,6 +391,8 @@ const swimStatus = ref<SwimStatus | null>(null);
 const DRIVE_HINT_MS = 5000;
 const driveHintShown = ref(false);
 const wanted = ref({ stars: 0, evading: false }); // 通緝（S56）
+const combinerView = ref<{ names: (string | null)[]; left: number | null; running: boolean } | null>(null); // 合體出擊報到名單（S207）
+const COMBINER_SLOTS = ['頭胸・噴射機', '手・裝甲車', '腳・鑽頭戰車'];
 const kaiju = ref<{ left: number; hp: number; mine: boolean; name: string; energy: number; npc: boolean; titan: boolean; cool: number } | null>(null); // 城裡的怪獸（S126）：倒數、血條
 const speedoShown = ref(false); // 時速表（S54）在右下角時提示、聊天往上讓開
 const chatBottom = computed(() => (speedoShown.value ? 178 : 12)); // 右下角聊天離底多遠（時速表在時讓開）
@@ -414,6 +416,8 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   civic: '市政大樓大門口 · 按 E 進去看看',
   lab: '高級實驗室 · 按 E 進入課程',
   terminal: '機場航廈 · 按 E 選景點航線',
+  'combiner-pad': '合體出擊平台 · 按 E 待命（三座平台都有人就出擊）',
+  'combiner-wait': '待命中 · 再按 E 或走開取消',
   'home-door': '住家門口 · 按 E 進門或出門',
   'home-console': '沙發 · 按 E 坐下，坐下後按 I 看電視、按 P 開 PS5',
   'home-bed': '床 · 按 E 躺下',
@@ -681,6 +685,7 @@ onMounted(async () => {
     follow: (id) => (followId.value = id),
     wanted: (stars, evading) => (wanted.value = { stars, evading }),
     kaiju: (s) => (kaiju.value = s),
+    combiner: (v) => (combinerView.value = v.mine || v.running ? v : null),
     kaijuBusy: () => message.warning('已經有人變身成怪獸了，同時只能一隻'),
     // 砍倒巨人的獎勵（S197）：第一次砍倒才存、提示去換角色
     titanSlain: () => {
@@ -1821,6 +1826,10 @@ onBeforeUnmount(offChange);
         </div>
         <div v-if="lockWarn && cityMode === 'walk' && !dead" :class="['lock-warn', `lock-warn--${lockWarn}`]" role="alert" data-testid="city-lock-warn">{{ LOCK_WARN_TEXT[lockWarn] }}</div>
         <div v-if="lockWarn >= 2 && cityMode === 'walk' && !dead" class="lock-edge" aria-hidden="true" />
+        <div v-if="combinerView && cityMode === 'walk'" class="combiner-roster" role="status" data-testid="city-combiner">
+          <div class="combiner-title">{{ combinerView.running ? '出擊！' : combinerView.left !== null ? `${combinerView.left} 秒後出擊` : '三軸合神・出擊待命' }}</div>
+          <div v-for="(n, i) in combinerView.names" :key="i">{{ COMBINER_SLOTS[i] }}：{{ n ?? '（空）' }}</div>
+        </div>
         <div v-if="kaiju && cityMode === 'walk'" class="kaiju-timer" role="timer" aria-label="怪獸剩下時間與血量" data-testid="city-kaiju">
           <div class="kaiju-title">{{ kaiju.mine ? (kaiju.titan ? '巨人模式' : '怪獸模式') : kaiju.npc ? `失控${kaiju.titan ? '巨人' : '怪獸'}出現了！` : `${kaiju.name} 變成${kaiju.titan ? '巨人' : '怪獸'}了！` }} · {{ kaijuClock(kaiju.left) }}</div>
           <div class="kaiju-hp" role="meter" aria-label="怪獸血量" :aria-valuenow="Math.round(kaiju.hp)" aria-valuemin="0" :aria-valuemax="KAIJU_HP"><span :style="{ width: `${(kaiju.hp / KAIJU_HP) * 100}%` }" /></div>
@@ -2231,6 +2240,8 @@ onBeforeUnmount(offChange);
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
+.combiner-roster { position: absolute; top: 120px; left: 50%; transform: translateX(-50%); background: #0d1630e0; color: #fff; border: 1px solid #46d8ff; border-radius: 8px; padding: 8px 14px; pointer-events: none; font-size: 14px; line-height: 1.6; }
+.combiner-title { font-weight: 700; color: #46d8ff; text-align: center; }
 .kaiju-title {
   color: #ff9a3c;
   font-weight: 700;
@@ -3115,6 +3126,7 @@ onBeforeUnmount(offChange);
   border-top-color: #ffffff;
 }
 /* 標記（像 LOL 的 ping）：圖示在那一點正上方，下面一行是誰標的 */
+.city-combiner-pad { color: #46d8ff; font-weight: 700; font-size: 13px; text-shadow: 0 0 4px #000; white-space: nowrap; }
 .city-ping {
   display: flex;
   flex-direction: column;
