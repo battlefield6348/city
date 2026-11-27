@@ -77,4 +77,4 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 - S188：`public/sounds/titan/theme.mp3` 巨人變身時城裡的人播放的音樂（使用者 2026-11-26 提供），來源與授權未記錄，見同層 `License.txt`
 - S197：`public/textures/scout/emblem.png` 鉤索兵披風背後的徽章（使用者 2026-11-26 提供的圖，去白底裁切），來源與授權沒記錄，見同層 `License.txt`；`src/city/scoutModel.ts` 用
 - S202：`public/models/poly-pizza/sprayer.glb`（milanesa0639）、`hose-reel.glb`（J-Toastie），CC-BY 3.0，後院幫寵物豬洗澡的噴壺與水管捲盤，作者寫在同層 `License.txt`
-- S205：`public/flight/fuji/`（`photo.jpg`、`height.bin`）是富士山一帶的國土地理院航空照片與標高（出典要標示，見同層 `License.txt`），由 `tools/fetch-fuji-terrain.cjs` 產生，`src/city/flight/terrain.ts` 讀
+- S205：`public/flight/<航線>/`（`photo.jpg`、`height.bin`、`meta.json`）是景點航線地標一帶的航空照片與標高：`fuji/` 國土地理院、`yushan/` 內政部國土測繪中心照片＋USGS SRTM 地形（出典要標示，見各自的 `License.txt`），由 `tools/fetch-flight-terrain.cjs` 產生，`src/city/flight/terrain.ts` 讀

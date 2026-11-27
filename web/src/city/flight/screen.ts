@@ -1,27 +1,28 @@
 // 前座椅背的機上娛樂螢幕（S205）：動態航線地圖。真實航照當底圖、北朝上、跟著飛機平移；預定航線虛線、飛過的航跡實線；
 // 上方航空公司／航班號／當地時間，下方高度、地速、外部溫度、飛行時間、剩餘時間與進度條。canvas 由場景每 0.5 秒重畫一次。
 import * as THREE from 'three';
-import { bX, FUJI, PASS_Z, T_SWITCH, T_SWITCH2, T_TOUCH, TAOYUAN, TOKYO } from './route';
-import { TERRAIN_SIZE } from './terrain';
+import { bPos, T_SWITCH, T_SWITCH2, T_TOUCH, type FlightRoute } from './route';
+import { terrainBase, type TerrainMeta } from './terrain';
 
 const W = 1024, H = 640;
 const MAP = { top: 64, bottom: 500 }; // 地圖區（上方標題列、下方資訊列）
 const M_PER_PX = 110; // 地圖比例：1 像素幾公尺
-// 富士山頂在航照圖上的位置（height.bin 最高點 282, 345／640，跟圖磚座標推算一致）
-const PEAK_UV = { u: 282.5 / 640, v: 345.5 / 640 };
-// 預定航線（地圖座標：富士山頂為原點，x 東、z 南）：羽田 → 富士山南側往西 → 桃園
-const B0: [number, number] = [bX(T_SWITCH), PASS_Z], B1: [number, number] = [bX(T_SWITCH2), PASS_Z];
-const PLAN: [number, number][] = [[TOKYO.x, TOKYO.z], B0, B1, [TAOYUAN.x, TAOYUAN.z]];
 const headingOf = (dx: number, dz: number) => Math.atan2(-dx, -dz);
-/** 飛機在地圖上的位置：B 段照真實位置；A、C 段（羽田、桃園的機場場景）照時間放在羽田→航線起點、往桃園最後 30 公里上。 */
-function mapPose(t: number, x: number, z: number, heading: number) {
+/** 預定航線（地圖座標：地標山頂為原點，x 東、z 南）：出發地 → 地標旁直飛 → 目的地。 */
+function plan(r: FlightRoute) {
+  const b0 = bPos(r, T_SWITCH), b1 = bPos(r, T_SWITCH2);
+  return { b0, b1, pts: [[r.from.x, r.from.z], [b0.x, b0.z], [b1.x, b1.z], [r.to.x, r.to.z]] as [number, number][] };
+}
+/** 飛機在地圖上的位置：B 段照真實位置；A、C 段（起降，窗外是城市）照時間放在出發地→航線起點、往目的地最後 30 公里上（示意）。 */
+function mapPose(r: FlightRoute, t: number, x: number, z: number, heading: number) {
+  const { b0, b1 } = plan(r);
   if (t < T_SWITCH) {
-    const s = t / T_SWITCH, dx = B0[0] - TOKYO.x, dz = B0[1] - TOKYO.z;
-    return { x: TOKYO.x + dx * s, z: TOKYO.z + dz * s, heading: headingOf(dx, dz) };
+    const s = t / T_SWITCH, dx = b0.x - r.from.x, dz = b0.z - r.from.z;
+    return { x: r.from.x + dx * s, z: r.from.z + dz * s, heading: headingOf(dx, dz) };
   }
   if (t < T_SWITCH2) return { x, z, heading };
-  const s = Math.min(1, (t - T_SWITCH2) / (T_TOUCH - T_SWITCH2)), dx = TAOYUAN.x - B1[0], dz = TAOYUAN.z - B1[1], len = Math.hypot(dx, dz);
-  return { x: TAOYUAN.x - (dx / len) * 30000 * (1 - s), z: TAOYUAN.z - (dz / len) * 30000 * (1 - s), heading: headingOf(dx, dz) };
+  const s = Math.min(1, (t - T_SWITCH2) / (T_TOUCH - T_SWITCH2)), dx = r.to.x - b1.x, dz = r.to.z - b1.z, len = Math.hypot(dx, dz);
+  return { x: r.to.x - (dx / len) * 30000 * (1 - s), z: r.to.z - (dz / len) * 30000 * (1 - s), heading: headingOf(dx, dz) };
 }
 
 export interface ScreenInfo {
@@ -62,7 +63,10 @@ function plane(g: CanvasRenderingContext2D) {
 
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
-export function seatScreen() {
+/** 航線的椅背螢幕；meta 載好後呼叫 setMeta，航照底圖才放得到正確位置。 */
+export function seatScreen(r: FlightRoute) {
+  let meta: TerrainMeta | null = null;
+  const PLAN = plan(r).pts;
   const c = document.createElement('canvas');
   c.width = W;
   c.height = H;
@@ -77,12 +81,12 @@ export function seatScreen() {
   led.position.set(0.125, -0.086, 0.0075);
   group.add(bezel, glass, led);
   const photo = new Image();
-  photo.src = `${import.meta.env.BASE_URL}flight/fuji/photo.jpg`; // 跟窗外地形同一張，瀏覽器快取
+  photo.src = `${terrainBase(r)}photo.jpg`; // 跟窗外地形同一張，瀏覽器快取
   const trail: [number, number][] = [];
   const g = c.getContext('2d')!;
 
   const draw = (raw: ScreenInfo) => {
-    const info = { ...raw, ...mapPose(raw.t, raw.x, raw.z, raw.heading) };
+    const info = { ...raw, ...mapPose(r, raw.t, raw.x, raw.z, raw.heading) };
     const last = trail[trail.length - 1];
     if (!last || Math.hypot(last[0] - info.x, last[1] - info.z) > 400) trail.push([info.x, info.z]);
     const cx = W / 2, cy = (MAP.top + MAP.bottom) / 2 + 40;
@@ -101,10 +105,10 @@ export function seatScreen() {
     g.fillStyle = land;
     g.fillRect(0, MAP.top, W, MAP.bottom - MAP.top);
     if (photo.complete && photo.naturalWidth) {
-      const size = TERRAIN_SIZE / M_PER_PX;
-      const [px, py] = toMap(FUJI.x, FUJI.z);
+      const size = (meta?.size ?? 80000) / M_PER_PX;
+      const [px, py] = toMap(0, 0);
       g.globalAlpha = 0.85;
-      g.drawImage(photo, px - PEAK_UV.u * size, py - PEAK_UV.v * size, size, size);
+      if (meta) g.drawImage(photo, px - meta.peak[0] * size, py - meta.peak[1] * size, size, size);
       g.globalAlpha = 1;
     }
     g.fillStyle = 'rgba(8, 20, 45, 0.28)'; // 壓暗一點，線和字才清楚
@@ -145,14 +149,15 @@ export function seatScreen() {
       g.fillStyle = '#ffffff';
       g.fillText(text, x, y);
     };
-    const [fx, fy] = toMap(FUJI.x, FUJI.z);
+    const [fx, fy] = toMap(0, 0);
     g.fillStyle = '#ffffff';
     g.beginPath(); g.moveTo(fx, fy - 16); g.lineTo(fx + 15, fy + 10); g.lineTo(fx - 15, fy + 10); g.closePath(); g.fill();
     g.fillStyle = '#5b6b7f';
     g.beginPath(); g.moveTo(fx - 8, fy + 2); g.lineTo(fx, fy - 2); g.lineTo(fx + 8, fy + 2); g.lineTo(fx + 15, fy + 10); g.lineTo(fx - 15, fy + 10); g.closePath(); g.fill();
-    label('富士山', fx + 20, fy - 2, 'bold 26px sans-serif');
-    label('3,776 m', fx + 20, fy + 24, '18px sans-serif');
-    for (const [name, p] of [['東京（羽田）', TOKYO], ['桃園', TAOYUAN]] as const) {
+    label(r.name, fx + 20, fy - 2, 'bold 26px sans-serif');
+    label(r.elev, fx + 20, fy + 24, '18px sans-serif');
+    for (const p of [r.from, r.to]) {
+      const name = p.name;
       const [ax, ay] = toMap(p.x, p.z);
       g.fillStyle = '#ffffff';
       g.beginPath(); g.arc(ax, ay, 9, 0, Math.PI * 2); g.fill();
@@ -201,7 +206,7 @@ export function seatScreen() {
     g.fillText('✈ IINI Air', 22, 42);
     g.fillStyle = '#c8d6ee';
     g.font = '22px sans-serif';
-    g.fillText('IN 205 · 東京（羽田） → 台北（桃園）', 190, 41);
+    g.fillText(`IN 205 · ${r.from.name} → ${r.name} → ${r.to.name}`, 190, 41);
     const now = new Date();
     g.textAlign = 'right';
     g.fillStyle = '#ffffff';
@@ -263,5 +268,5 @@ export function seatScreen() {
     g.fillRect(0, 0, W, H);
     tex.needsUpdate = true;
   };
-  return { obj: group, draw };
+  return { obj: group, draw, setMeta: (m: TerrainMeta) => (meta = m) };
 }

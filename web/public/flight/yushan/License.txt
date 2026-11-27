@@ -1,0 +1,13 @@
+玉山一帶的地形與航空照片（S205 景點航線「玉山」）
+
+航空照片：內政部國土測繪中心（國土測繪圖資服務雲 WMTS，圖層 PHOTO2 正射影像(混合)）
+- https://wmts.nlsc.gov.tw/wmts/PHOTO2/default/GoogleMapsCompatible/{z}/{y}/{x}（z12）
+- 授權：該中心網站資料開放宣告採「政府資料開放授權條款－第1版」（https://www.nlsc.gov.tw/cp.aspx?n=1632），使用時應註明出處。
+  條款沒有明講圖磚下載後再散布；本專案是公司內部工具，畫面右下角標示出處。
+
+地形：AWS Open Data Terrain Tiles（terrarium，https://registry.opendata.aws/terrain-tiles/）
+- https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png（z11）
+- 台灣一帶的來源推定為 SRTM：「SRTM terrain data courtesy of the U.S. Geological Survey.」（https://github.com/tilezen/joerd/blob/master/docs/attribution.md）
+
+範圍：z12 圖磚 x 3420–3429、y 1768–1777（約 90 × 90 公里，玉山主峰在中間）
+產生方式：tools/fetch-flight-terrain.cjs yushan；photo.jpg 2048²、height.bin 640² Uint16（0.1 公尺，北在上）、meta.json

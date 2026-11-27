@@ -5,13 +5,13 @@ import { onBeforeUnmount, ref, shallowRef, watch, nextTick } from 'vue';
 import CitySeatMap from './CitySeatMap.vue';
 import { DEFAULT_SEAT } from './flight/cabin';
 import { FlightView, type Backdrop } from './flight/flightScene';
-import { PHASE_LABEL, ROUTES, type FlightPhase, type FlightRoute } from './flight/route';
+import { phaseLabel, ROUTES, type FlightPhase, type FlightRoute } from './flight/route';
 
 const props = defineProps<{ backdrop?: Backdrop }>(); // 起降時窗外畫城市（CityView 給城市場景的 flightBackdrop）
 const emit = defineEmits<{ close: [] }>();
 const route = ref<FlightRoute | null>(null);
 const phase = ref<FlightPhase>('boarding');
-const seenFuji = ref(false); // 看過富士山就不再顯示「直接看富士山」
+const seenSight = ref(false); // 看過地標就不再顯示「直接看〇〇」
 const stage = ref<HTMLElement | null>(null);
 const view = shallowRef<FlightView | null>(null);
 const muted = ref(false);
@@ -63,9 +63,9 @@ watch(route, async (r) => {
   view.value = null;
   if (!r) return;
   await nextTick();
-  seenFuji.value = false;
+  seenSight.value = false;
   if (stage.value) {
-    view.value = new FlightView(stage.value, (p) => { phase.value = p; if (p === 'fuji') seenFuji.value = true; }, () => emit('close'), props.backdrop);
+    view.value = new FlightView(stage.value, r, (p) => { phase.value = p; if (p === 'sight') seenSight.value = true; }, () => emit('close'), props.backdrop);
     view.value.muted = muted.value;
     view.value.setSeat(seat.value);
   }
@@ -90,8 +90,8 @@ onBeforeUnmount(() => {
     <template v-else>
       <div ref="stage" class="flight-stage" />
       <div class="flight-hud">
-        <span class="flight-phase" data-testid="flight-phase">{{ route.name }}航線 · {{ PHASE_LABEL[phase] }}</span>
-        <button v-if="!seenFuji" type="button" @click="view?.skip()">直接看{{ route.name }}</button>
+        <span class="flight-phase" data-testid="flight-phase">{{ route.name }}航線 · {{ phaseLabel(route, phase) }}</span>
+        <button v-if="!seenSight" type="button" @click="view?.skip()">直接看{{ route.name }}</button>
         <button type="button" @click="view?.lookOut()">看窗外</button>
         <div class="flight-seat">
           <button type="button" :aria-expanded="seatMenu" data-testid="flight-seat" @click="seatMenu = !seatMenu">💺 換座位（{{ seat }}）</button>
@@ -102,7 +102,7 @@ onBeforeUnmount(() => {
         <button type="button" @click="emit('close')">✕ 下飛機（Esc）</button>
       </div>
       <p class="flight-tip">移動滑鼠轉頭 · 滾輪拉近拉遠 · Esc 放開滑鼠（點畫面再鎖定）</p>
-      <p class="flight-credit">地形・航空写真：国土地理院</p>
+      <p class="flight-credit">{{ route.credit }}</p>
     </template>
   </div>
 </template>

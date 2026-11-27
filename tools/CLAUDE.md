@@ -8,7 +8,7 @@
 
 - `check-guide-impact.mjs`（S157）：唯讀的範圍提醒。`node tools/check-guide-impact.mjs --base <本段起點>` 列出起點以來（含未追蹤檔）城市以外、非測試、非 CLAUDE.md 的 `api/`、`web/src/` 改動與指南檔改動，印 JSON（`nonCityChanges`、`changedGuideFiles`、要核對的指南檔、`requiredConclusion`）；只提醒，指南內容對不對仍要人工核對（規則見根目錄 `AGENTS.md`）
 - `verify-guide-access.cjs`（S157）：工作指南的角色可見性煙霧測試。讀 `GUIDE_SESSION_FILE`（預設 `/tmp/iini-login-result.json`，要有 `token`、`user`）登入，只 mock `/api/me` 換成 admin／member／viewer，檢查目錄、搜尋、直連 `/guide/reviews-admin` 依角色顯示或擋下；不寫資料。`CITY_URL` 預設 `http://127.0.0.1:5186`
-- `fetch-fuji-terrain.cjs`（S205）：抓國土地理院標高圖磚與航空照片，用 Chromium canvas 拼成 `web/public/flight/fuji/photo.jpg`、`height.bin`（範圍與格式見檔頭）；要網路、要設 `PLAYWRIGHT_MODULE`／`CHROMIUM_PATH`，不用開 dev server
+- `fetch-flight-terrain.cjs <fuji|yushan>`（S205）：抓景點航線地標一帶的標高圖磚與航空照片（富士山：國土地理院；玉山：國土測繪中心照片＋AWS Terrarium 地形），用 Chromium canvas 拼成 `web/public/flight/<航線>/photo.jpg`、`height.bin`、`meta.json`（範圍與格式見檔頭，加航線在 `ROUTES` 加一組）；要網路、要設 `PLAYWRIGHT_MODULE`／`CHROMIUM_PATH`，不用開 dev server
 - `bake-pixel-actors.cjs`：把 Kenney 角色與機車模型烤成 32px 像素精靈，寫到 `web/public/sprites/baked-actors/`；要先開 5173 dev server
 - `bake-sea-sprites.cjs`（S156）：把海怪、海軍、直升機、郵輪、快艇模型烤成 16 方向透明像素圖，寫到 `web/public/sprites/sea/<kind>.png`（`city/pixel/seaSprites.ts`、`moverPixel.ts` 讀）；`CITY_URL` 預設 5173
 - `verify-sea.cjs`（S156）：游泳、跳船登船、Shift 衝刺、海邊效果的煙霧測試，印 JSON 結果與頁面錯誤

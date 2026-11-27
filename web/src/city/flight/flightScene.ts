@@ -5,9 +5,9 @@ import { DEFAULT_SEAT, eyeAt, FLOOR, makeCabin, ROW, SEATS, seatPassengers, Z_FR
 import { seatScreen } from './screen';
 import { cabinNoise } from './cabinNoise';
 import { isSoundMuted } from '../sacredSound';
-import { cloudiness, RUNWAY_START, sceneAt, PHASE_LABEL, phaseAt, poseAt, SKIP_TO, T_END, type FlightPhase } from './route';
+import { cloudiness, RUNWAY_START, sceneAt, phaseLabel, phaseAt, poseAt, SKIP_TO, T_END, type FlightPhase, type FlightRoute } from './route';
 import { makeAirport } from './airportScene';
-import { airportClouds, cloudTexture, fujiClouds, fujiTerrain, groundMesh } from './terrain';
+import { airportClouds, cloudTexture, groundMesh, landmarkClouds, landmarkTerrain, loadMeta } from './terrain';
 import { makeWing } from './wing';
 
 const SKY_TOP = new THREE.Color('#2f6fd0');
@@ -30,10 +30,10 @@ export class FlightView {
   private sky: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
   private cloudsA: THREE.Group;
   private cloudsB: THREE.Group;
-  private tokyo: THREE.Group;
-  private taoyuan: THREE.Group;
+  private tokyo: THREE.Group; // 出發機場（城市畫不了時才看得到）
+  private taoyuan: THREE.Group; // 抵達機場
   private terrain: THREE.Mesh | null = null;
-  private screen = seatScreen();
+  private screen: ReturnType<typeof seatScreen>;
   private ground: THREE.Mesh;
   // 起降畫城市時的雲：天空球不畫，改這層白色半透明球（MeshBasic 才走對數深度，被機艙、機翼擋住）
   private whiteout = new THREE.Mesh(new THREE.SphereGeometry(40000, 24, 12), new THREE.MeshBasicMaterial({ color: '#eef2f7', side: THREE.BackSide, transparent: true, opacity: 0, depthWrite: false, fog: false }));
@@ -55,7 +55,8 @@ export class FlightView {
   private resize: ResizeObserver;
   private disposed = false;
 
-  constructor(private el: HTMLElement, private onPhase: (p: FlightPhase) => void, private onDone: () => void, private backdrop?: Backdrop) {
+  constructor(private el: HTMLElement, private route: FlightRoute, private onPhase: (p: FlightPhase) => void, private onDone: () => void, private backdrop?: Backdrop) {
+    this.screen = seatScreen(route);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true, alpha: true }); // 起降畫城市時這層要透明
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -82,15 +83,16 @@ export class FlightView {
     this.sky.renderOrder = -1; // 最先畫，其他東西蓋在上面
     this.ground = groundMesh();
     this.scene.add(this.sky, this.ground, this.whiteout);
-    this.tokyo = makeAirport('東京國際空港 HANEDA');
-    this.taoyuan = makeAirport('台灣桃園國際機場 TAOYUAN');
+    this.tokyo = makeAirport(route.airports[0]);
+    this.taoyuan = makeAirport(route.airports[1]);
     const tex = cloudTexture();
     this.cloudsA = airportClouds(tex);
-    this.cloudsB = fujiClouds(tex);
+    this.cloudsB = landmarkClouds(tex, route);
     this.scene.add(this.tokyo, this.taoyuan, this.cloudsA, this.cloudsB);
-    fujiTerrain()
+    loadMeta(route)
+      .then((meta) => { this.screen.setMeta(meta); return landmarkTerrain(route, meta); })
       .then((m) => { if (this.disposed) disposeTree(m); else { this.terrain = m; this.scene.add(m); } })
-      .catch((e) => console.warn('富士山圖資載入失敗', e));
+      .catch((e) => console.warn(`${route.name}圖資載入失敗`, e));
 
     const cabin = makeCabin();
     seatPassengers(cabin.obj, this.seat).then((f) => { if (!this.disposed) { this.sitAt = f; f(this.seat.x, this.seat.z); } }).catch((e) => console.warn('乘客載入失敗', e));
@@ -178,7 +180,7 @@ export class FlightView {
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     this.t += dt;
-    const t = this.t, p = poseAt(t);
+    const t = this.t, p = poseAt(this.route, t);
     this.rig.position.set(p.x, p.y + 2.5, p.z);
     const rough = p.y < 10 && phaseAt(t) !== 'boarding' ? 0.01 : 0.0012; // 跑道上顛簸
     this.rig.rotation.set(p.pitch + (Math.random() - 0.5) * rough, p.heading, p.bank + (Math.random() - 0.5) * rough);
@@ -187,7 +189,7 @@ export class FlightView {
     const out = Math.max(0, -s.side * Math.sin(this.yaw)) * Math.max(0, Math.cos(this.pitch));
     this.camera.position.set(eye.x + s.side * 0.28 * out, eye.y - 0.04 * out, eye.z); // 臉貼近窗，窗看出去的角度才夠寬
     this.camera.rotation.set(this.pitch, this.yaw, 0);
-    const c = cloudiness(t, p.y);
+    const c = cloudiness(this.route, t, p.y);
     const fog = this.scene.fog as THREE.Fog;
     fog.far = FOG_FAR * Math.pow(140 / FOG_FAR, c);
     fog.color.copy(HAZE).lerp(CLOUD, c);
@@ -198,16 +200,16 @@ export class FlightView {
     this.camera.updateWorldMatrix(true, false);
     this.camera.getWorldPosition(this.camWorld);
     this.camera.getWorldQuaternion(this.camQuat);
-    const city = where !== 'fuji' && !!this.backdrop?.({ x: this.camWorld.x, y: this.camWorld.y, z: this.camWorld.z - RUNWAY_START }, this.camQuat, this.camera.fov);
+    const city = where !== 'sight' && !!this.backdrop?.({ x: this.camWorld.x, y: this.camWorld.y, z: this.camWorld.z - RUNWAY_START }, this.camQuat, this.camera.fov);
     this.sky.visible = this.ground.visible = !city;
     this.whiteout.visible = city;
     this.whiteout.position.copy(this.rig.position);
     (this.whiteout.material as THREE.MeshBasicMaterial).opacity = c;
-    this.tokyo.visible = !city && where === 'tokyo';
-    this.taoyuan.visible = !city && where === 'taoyuan';
-    this.cloudsA.visible = where !== 'fuji';
-    this.cloudsB.visible = where === 'fuji';
-    if (this.terrain) this.terrain.visible = where === 'fuji';
+    this.tokyo.visible = !city && where === 'from';
+    this.taoyuan.visible = !city && where === 'to';
+    this.cloudsA.visible = where !== 'sight';
+    this.cloudsB.visible = where === 'sight';
+    if (this.terrain) this.terrain.visible = where === 'sight';
     this.wing.tick(t);
     this.leftWing.tick(t + 0.4);
     this.noise.setMuted(this.muted || isSoundMuted());
@@ -215,8 +217,8 @@ export class FlightView {
     const ph = phaseAt(t);
     if (ph !== this.phase) this.onPhase((this.phase = ph));
     if (t - this.screenAt > 0.5) {
-      const q = poseAt(t + 0.5);
-      this.screen.draw({ x: p.x, z: p.z, heading: p.heading, phase: PHASE_LABEL[ph], alt: Math.max(0, p.y - 3), kmh: Math.hypot(q.x - p.x, q.z - p.z) * 7.2, t, total: T_END });
+      const q = poseAt(this.route, t + 0.5);
+      this.screen.draw({ x: p.x, z: p.z, heading: p.heading, phase: phaseLabel(this.route, ph), alt: Math.max(0, p.y - 3), kmh: Math.hypot(q.x - p.x, q.z - p.z) * 7.2, t, total: T_END });
       this.screenAt = t;
     }
     if (t >= T_END && !this.done) {

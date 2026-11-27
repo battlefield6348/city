@@ -1,11 +1,14 @@
-// 窗外的地面（S205）：富士山一帶是國土地理院的真實標高與航空照片（tools/fetch-fuji-terrain.cjs 拼好放 public/flight/fuji/），
-// 外面用程式畫的丘陵補滿；雲是 Sprite。出發／降落機場在 airportScene.ts。
+// 窗外的地面（S205）：地標一帶是真實標高與航空照片（tools/fetch-flight-terrain.cjs 拼好放 public/flight/<航線>/），
+// 外面用程式畫的丘陵補滿；雲是 Sprite。出發／降落機場在 airportScene.ts（起降平常畫城市本身）。
 import * as THREE from 'three';
-import { AIRPORT_Z, CLOUD_A, CLOUD_B, FUJI } from './route';
+import { AIRPORT_Z, CLOUD_A, type FlightRoute } from './route';
 
-const TILE = 7979; // z12 圖磚在北緯 35.36 度的寬（公尺）
-export const TERRAIN_SIZE = 10 * TILE;
-const DEM = 640; // height.bin 每邊幾點（Uint16，0.1 公尺）
+/** public/flight/<航線>/meta.json：size 整張的邊長（公尺）、dem height.bin 每邊幾點（Uint16，0.1 公尺，北在上）、peak 山頂在照片上的 u, v（0～1，v 往下）。 */
+export interface TerrainMeta { size: number; dem: number; peak: [number, number] }
+export const terrainBase = (r: FlightRoute) => `${import.meta.env.BASE_URL}flight/${r.data}/`;
+export const loadMeta = (r: FlightRoute): Promise<TerrainMeta> =>
+  fetch(`${terrainBase(r)}meta.json`).then((res) => { if (!res.ok) throw new Error(`meta.json ${res.status}`); return res.json(); });
+const GROUND_FLAT = 52000; // 程式地面在地標周圍這個範圍內壓到 GROUND_Y，給真實地形蓋住（圖資約 80～90 公里見方、山頂不一定在正中間）
 const GROUND_Y = -150; // 真實地形外面的程式地面在富士山附近壓多低（真實地形邊緣往這裡收）
 const FADE = 4000; // 真實地形邊緣幾公尺內收到 GROUND_Y
 
@@ -13,9 +16,10 @@ const noise = (x: number, z: number) =>
   Math.sin(x * 0.00031 + 1.3) * Math.cos(z * 0.00027 - 0.4) + 0.5 * Math.sin(x * 0.0011 - z * 0.0009 + 2.1) + 0.25 * Math.sin(x * 0.0037 + z * 0.0029);
 const smooth = (v: number) => { const c = Math.min(1, Math.max(0, v)); return c * c * (3 - 2 * c); };
 
-/** 富士山一帶的真實地形：照片貼圖、標高；頂點另外帶「雪」的量（照高度與山溝），在著色器裡往白色混。 */
-export async function fujiTerrain(): Promise<THREE.Mesh> {
-  const base = `${import.meta.env.BASE_URL}flight/fuji/`;
+/** 地標一帶的真實地形：照片貼圖、標高，山頂放在原點；航線有 snow 時頂點另外帶「雪」的量（照高度與山溝），在著色器裡往白色混。 */
+export async function landmarkTerrain(r: FlightRoute, meta: TerrainMeta): Promise<THREE.Mesh> {
+  const base = terrainBase(r);
+  const TERRAIN_SIZE = meta.size, DEM = meta.dem;
   const [buf, map] = await Promise.all([
     fetch(`${base}height.bin`).then((r) => { if (!r.ok) throw new Error(`height.bin ${r.status}`); return r.arrayBuffer(); }),
     new THREE.TextureLoader().loadAsync(`${base}photo.jpg`)
@@ -23,11 +27,9 @@ export async function fujiTerrain(): Promise<THREE.Mesh> {
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 8;
   const h = new Uint16Array(buf);
-  let top = 0;
-  for (let i = 1; i < h.length; i++) if (h[i]! > h[top]!) top = i;
   const cell = TERRAIN_SIZE / DEM;
-  // 最高點（劍峰）放在原點；平面中心相對它的位移
-  const ox = TERRAIN_SIZE / 2 - ((top % DEM) + 0.5) * cell, oz = TERRAIN_SIZE / 2 - (Math.floor(top / DEM) + 0.5) * cell;
+  // 山頂（meta.peak）放在原點；平面中心相對它的位移
+  const ox = TERRAIN_SIZE / 2 - meta.peak[0] * TERRAIN_SIZE, oz = TERRAIN_SIZE / 2 - meta.peak[1] * TERRAIN_SIZE;
   const at = (fx: number, fy: number) => {
     const x0 = Math.min(DEM - 2, Math.max(0, Math.floor(fx))), y0 = Math.min(DEM - 2, Math.max(0, Math.floor(fy)));
     const tx = Math.min(1, Math.max(0, fx - x0)), ty = Math.min(1, Math.max(0, fy - y0));
@@ -45,11 +47,12 @@ export async function fujiTerrain(): Promise<THREE.Mesh> {
     const edge = Math.min(TERRAIN_SIZE / 2 - Math.abs(x), TERRAIN_SIZE / 2 - Math.abs(z));
     const k = smooth(edge / FADE);
     p.setY(i, hh * k + GROUND_Y * (1 - k));
-    // 雪線約 2500 公尺，順著山溝往下拉長、山稜上露出岩石（照使用者給的冬季照片）
-    const wx = x + ox - FUJI.x, wz = z + oz - FUJI.z, a = Math.atan2(wz, wx);
+    if (!r.snow) continue;
+    // 雪線順著山溝往下拉長、山稜上露出岩石（富士山照使用者給的冬季照片；照片本身就有一點雪，這裡只把雪線往下補）
+    const wx = x + ox, wz = z + oz, a = Math.atan2(wz, wx);
     const wob = Math.sin(a * 9 + Math.sin(a * 3) * 2) + 0.5 * Math.sin(a * 19 + 1.7);
-    const line = 2750 - Math.max(0, wob) * 220 + Math.sin(a * 2 + 0.6) * 100;
-    snow[i] = 0.85 * smooth((hh - line) / 420 + 0.5) * (Math.hypot(wx, wz) < 9000 ? 1 : 0); // 照片本身就有雪，這裡只把冬天的雪線往下補
+    const line = r.snow.line - Math.max(0, wob) * 220 + Math.sin(a * 2 + 0.6) * 100;
+    snow[i] = 0.85 * smooth((hh - line) / 420 + 0.5) * (Math.hypot(wx, wz) < r.snow.radius ? 1 : 0);
   }
   geo.setAttribute('aSnow', new THREE.BufferAttribute(snow, 1));
   geo.translate(ox, 0, oz);
@@ -62,7 +65,7 @@ export async function fujiTerrain(): Promise<THREE.Mesh> {
   return new THREE.Mesh(geo, mat);
 }
 
-/** 真實地形外面的大地：丘陵與田地，富士山一帶壓平到 GROUND_Y（給真實地形蓋住）、跑道附近壓平。 */
+/** 真實地形外面的大地：丘陵與田地，地標一帶壓平到 GROUND_Y（給真實地形蓋住）、跑道附近壓平。 */
 export function groundMesh() {
   const size = 300000, seg = 220;
   const geo = new THREE.PlaneGeometry(size, size, seg, seg);
@@ -71,11 +74,11 @@ export function groundMesh() {
   const p = geo.attributes.position!;
   const col: number[] = [];
   const green = new THREE.Color('#6f8c5a'), brown = new THREE.Color('#9c9576'), town = new THREE.Color('#a3a39f'), c = new THREE.Color();
-  const half = TERRAIN_SIZE / 2 + 2000;
+  const half = GROUND_FLAT;
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), z = p.getZ(i);
     const ra = Math.hypot(x, z - AIRPORT_Z);
-    const out = Math.min(1, Math.max(0, (Math.max(Math.abs(x - FUJI.x), Math.abs(z - FUJI.z)) - half) / 6000));
+    const out = Math.min(1, Math.max(0, (Math.max(Math.abs(x), Math.abs(z)) - half) / 6000));
     const hills = Math.max(0, noise(x, z)) * 900 * Math.min(1, ra / 15000);
     p.setY(i, GROUND_Y + (hills - 30 - GROUND_Y) * out);
     c.copy(green).lerp(brown, 0.5 + 0.5 * Math.sin(x * 0.0021 + z * 0.0017)).multiplyScalar(0.85 + 0.12 * noise(x * 5, z * 5));
@@ -152,9 +155,9 @@ const rand = (a: number, b: number) => a + Math.random() * (b - a);
 /** 機場上空的雲（起飛、降落穿過）。 */
 export const airportClouds = (tex: THREE.Texture) =>
   clouds(tex, 520, () => new THREE.Vector3(rand(-6000, 6000), rand(CLOUD_A.base, CLOUD_A.top), rand(AIRPORT_Z - 9000, AIRPORT_Z + 6000)), [250, 700]);
-/** 富士山周圍的雲海：只放在山腰以外，插進山坡會切出硬邊。 */
-export const fujiClouds = (tex: THREE.Texture) =>
+/** 地標周圍的雲海（高度照航線）：只放在山腰以外，插進山坡會切出硬邊。 */
+export const landmarkClouds = (tex: THREE.Texture, r: FlightRoute) =>
   clouds(tex, 1100, () => {
-    const r = rand(7000, 32000), a = rand(0, Math.PI * 2);
-    return new THREE.Vector3(FUJI.x + r * Math.cos(a), rand(CLOUD_B.base, CLOUD_B.top), FUJI.z + r * Math.sin(a));
+    const d = rand(7000, 32000), a = rand(0, Math.PI * 2);
+    return new THREE.Vector3(d * Math.cos(a), rand(r.cloud.base, r.cloud.top), d * Math.sin(a));
   }, [500, 1800]);
