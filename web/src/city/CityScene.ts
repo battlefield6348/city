@@ -16,6 +16,7 @@ import { updateShiftKeys } from './shiftInput';
 import { slideSeaBodies } from './swimCollision';
 import { BeachTrails } from './beachTrails';
 import { applySwimPose, clearSwimPose } from './swimPose';
+import { LEVI_ABOVE, LEVI_RATE, applyLeviSpin, clearLeviSpin, disposeLeviFlash, makeLeviFlash, placeLeviFlash } from './leviSpin';
 import { seaSurfaceAt, shoreIsWet } from './seaSurface';
 import { freshSwim, hitSwimRing, stepSwimming, swimSink, swimSpeed, SWIM_SECONDS, type SwimStatus } from './swimming';
 import { setSwimRing } from './swimRing';
@@ -497,6 +498,7 @@ const TUMBLE_KEEP = 0.5;
 const TUMBLE_FRICTION = 4;
 const ODM_SLIDE_FRICTION = 8; // 鉤索沒繩子貼地滑行的減速（每秒少多少速度；最快 20 約 2.5 秒滑停）
 const ODM_SLIDE_STOP = 0.5; // 滑到比這慢才停下、回到走路／停在屋頂
+const LEVI_NEAR = 15; // 旋轉斬：巨人後頸在水平這麼近內才算「在巨人上方」
 const ODM_ROOF_WALK = WALK_SPEED * RUN_FACTOR; // 沒繩子站在頂上時 WASD 走的速度（Shift 是噴氣，所以直接用跑的速度）
 const MOTO_THROW_KMH = 35;
 const LAND_SHAKE_MIN = 0.6; // 落地往下速度超過這個才震鏡頭（S50）
@@ -1653,6 +1655,8 @@ interface Peer {
   canopy: THREE.Group | null;
   gasT?: number; // 鉤索噴瓦斯的倒數（他送 og 時照畫）
   rope?: THREE.Mesh; // 他射出的鉤索（oa），幾何材質整頁共用
+  leviT?: number; // 他旋轉斬（lv）轉了幾秒
+  leviFlash?: THREE.Mesh; // 他旋轉斬的刀光
   held?: Held | null; // 手上的槍（S35-3）
   heli?: HeliModel | null; // 開著的直升機（S35）
   plane?: SmallPlane | null; // 開著的小飛機（S40-3）
@@ -3151,6 +3155,7 @@ export class CityScene {
     if (this.npc) w.nk = packNpcKaiju(this.npcWire());
     if (this.scoutUniform) w.sc = 1; // 選了調查兵團角色：別人也畫成一直穿制服（S197）
     if (w.m === 'walk' && this.odmGasOn) w.og = this.odmGasOn;
+    if (w.m === 'walk' && this.odm && this.leviT !== null) w.lv = 1; // 旋轉斬：別人照畫
     const oa = this.odm?.anchor;
     if (w.m === 'walk' && oa) w.oa = [Math.round(oa.x * 100) / 100, Math.round(oa.y * 100) / 100, Math.round(oa.z * 100) / 100]; // 鉤索釘點：別人也畫得到繩子
     return w;
@@ -3423,6 +3428,7 @@ export class CityScene {
     if (p.kaiju) dropKaiju(p.kaiju);
     if (p.beam) disposeBeam(p.beam);
     if (p.rope) this.scene.remove(p.rope);
+    if (p.leviFlash) disposeLeviFlash(p.leviFlash);
     if (p.canopy) {
       this.scene.remove(p.canopy);
       disposeCanopy(p.canopy);
@@ -3545,10 +3551,16 @@ export class CityScene {
         p.rig.root.rotation.set(0, heading, 0);
         // 騎摩托車、坐後座（S43）的動作照模式給：carride 的封包不帶動作，照 p.state.pose 會每格 idle／pillion 來回重設（審查抓到）
         clearSwimPose(p.rig.root);
+        clearLeviSpin(p.rig.root);
         setPose(p.rig, p.state.mode === 'drive' ? (isScooter(p.car?.variant ?? p.state.variant) ? 'idle' : isChair(p.car?.variant ?? p.state.variant) ? 'pillion' : 'ride') : p.state.mode === 'carride' ? 'pillion' : p.state.pose); // 滑板車（S158）站著騎、辦公椅（S163）坐著
         p.rig.mixer.update(this.animDt(p.rig, p.rig.root.position, dt));
         if (p.state.mode === 'walk' && p.state.pose !== 'die' && this.floatingAt(p.shown, ground + p.lift)) applySwimPose(p.rig.root, Math.hypot(p.motion.x, p.motion.z) > 0.05, (p.state.swim?.drowning ?? 0) > 0, Date.now()/1000);
         poseRite(p.rig.root, p.state.rite, Date.now() / 1000);
+        p.leviT = p.state.levi ? (p.leviT ?? 0) + dt : 0;
+        const spun = p.state.levi && !helm ? p.leviT : null;
+        if (spun !== null) applyLeviSpin(p.rig.root, spun * LEVI_RATE);
+        if (spun !== null && !p.leviFlash) this.scene.add((p.leviFlash = makeLeviFlash()));
+        if (p.leviFlash) placeLeviFlash(p.leviFlash, p.rig.root, spun);
         this.poseCookingArm(p.rig.root, this.cookingPeerAction.get(id));
         this.homeView?.setCookingCarry(p.rig.root, this.cookingPeerCarry.get(id) ?? null);
         if (p.state.rite?.kind === 'pew') this.alignHomeSeat(p.rig.root, p.shown);
@@ -10795,6 +10807,14 @@ export class CityScene {
         b.position.copy(new THREE.Vector3(HELD_OFFSET.x * side, HELD_OFFSET.y, HELD_OFFSET.z)).applyAxisAngle(UP, r.rotation.y).add(r.position);
         b.rotation.set(0, r.rotation.y - Math.PI / 2, 0);
         b.scale.setScalar(1);
+        const spin = this.odm && this.leviT !== null ? this.leviT * LEVI_RATE : null;
+        if (spin !== null) {
+          // 旋轉斬：刀跟著身體繞前方的軸轉（同 applyLeviSpin 的中心）
+          const fwd = new THREE.Vector3(Math.sin(r.rotation.y), 0, Math.cos(r.rotation.y));
+          const c = r.position.clone().setY(r.position.y + 0.23);
+          b.position.sub(c).applyAxisAngle(fwd, spin).add(c);
+          b.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(fwd, spin));
+        }
       }
       b.rotateZ(0.45 - swing * 1.3); // 平常刀尖往上翹（2026-11-25 使用者：往下怪怪的），揮刀往前下劈
     });
@@ -13711,8 +13731,23 @@ export class CityScene {
     }
   }
 
+  // 腳比附近（水平 LEVI_NEAR 內）活著的巨人後頸高 LEVI_ABOVE 以上
+  private aboveTitan() {
+    const feet = this.feet();
+    return this.liveTitans().some(([, p]) => {
+      const n = this.napeOf(p.kaiju);
+      return Math.hypot(n.x - this.eye.x, n.z - this.eye.z) < LEVI_NEAR && feet > n.y + LEVI_ABOVE;
+    });
+  }
+
+
+  private leviFlash: THREE.Mesh | null = null; // 自己旋轉斬的刀光（第一次轉才建）
+
   private dropOdm() {
     this.odm = null;
+    if (this.avatar) clearLeviSpin(this.avatar.root);
+    this.leviT = null;
+    if (this.leviFlash) this.leviFlash.visible = false;
     if (this.odmFx) this.odmFx.rope.visible = this.odmFx.tip.visible = false;
   }
 
@@ -13740,7 +13775,8 @@ export class CityScene {
     const perched = standing && o.vel.lengthSq() < 1e-6;
     if (perched && this.keys.has('Space')) o.vel.set(look.x * 4, 6, look.z * 4); // 屋頂上空白鍵跳下去
     if (!this.paused && !(perched && !o.vel.lengthSq())) {
-      const gas = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? look : null;
+      // 沒繩子站在地上、頂上不噴氣（Shift 在地上是跑步：落地滑行時按著 Shift 會一直往前噴、回不到走路，2026-11-27 使用者回報）
+      const gas = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) && !standing ? look : null;
       gasOn = !!gas || (!!o.anchor && this.keys.has('Space'));
       const r = stepOdm({ x: pos.x, y: feet, z: pos.z }, o.vel, o.anchor && { x: o.anchor.x, y: o.anchor.y - EYE_HEIGHT, z: o.anchor.z }, o.rope, { steer, reel: !!o.anchor && this.keys.has('Space'), gas }, dt);
       o.rope = r.rope;
@@ -13802,7 +13838,15 @@ export class CityScene {
     }
     const v = this.odm?.vel;
     this.myPose = performance.now() / 1000 - this.attackAt < PUNCH_SECONDS ? 'punch' : this.odm ? (standing ? (v && Math.hypot(v.x, v.z) > 0.1 ? 'sprint' : 'idle') : 'fall') : 'idle';
+    // 旋轉斬（兵長那樣）：比巨人後頸高一段時按住左鍵開始轉，之後一路轉到落地或放開左鍵；轉的時候一直出刀，經過後頸就砍到
+    const spinning = !!this.odm && this.firing && this.weapon === 'knife' && !standing && !this.paused && (this.leviT !== null || this.aboveTitan());
+    this.leviT = spinning ? (this.leviT ?? 0) + dt : null;
+    if (spinning) this.melee('knife');
+    if (this.avatar) clearLeviSpin(this.avatar.root);
     this.updateAvatar(v && Math.hypot(v.x, v.z) > 0.5 ? { x: v.x, z: v.z } : null, dt);
+    if (this.leviT !== null && this.avatar) applyLeviSpin(this.avatar.root, this.leviT * LEVI_RATE);
+    if (this.leviT !== null && !this.leviFlash) this.scene.add((this.leviFlash = makeLeviFlash()));
+    if (this.leviFlash && this.avatar) placeLeviFlash(this.leviFlash, this.avatar.root, this.leviT);
     this.updateSigns();
   }
 
@@ -13821,6 +13865,7 @@ export class CityScene {
   // 立體機動裝置噴瓦斯（2026-11-25 使用者：飛的時候後方要像進擊的巨人那樣噴瓦斯前進）：腰後兩管往飛行反方向噴白氣，
   // Shift 噴氣、空白鍵收繩時噴得多又大；停在屋頂上不噴。odmGasOn 送 og 給別人照畫（2026-11-27 使用者：全部的人都要看得到）
   private odmGasT = 0;
+  private leviT: number | null = null; // 旋轉斬轉了幾秒（沒在轉是 null，leviSpin.ts）
   private odmGasOn: 0 | 1 | 2 = 0;
   private odmGasJets(dt: number, boost: boolean, sliding: boolean) {
     const o = this.odm;
@@ -17231,6 +17276,7 @@ export class CityScene {
   }
 
   dispose() {
+    if (this.leviFlash) disposeLeviFlash(this.leviFlash);
     stopTitanTheme();
     this.clearScouts();
     for (const h of this.horses.values()) dropHorse(h);
