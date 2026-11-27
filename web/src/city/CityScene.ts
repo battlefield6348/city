@@ -1652,6 +1652,7 @@ interface Peer {
   // 頂樓跳傘（S36）：畫出來的離地高度（往收到的 jump 平滑靠近，每秒只收十則，掉下來會一格一格跳）、開傘時才建的傘
   lift: number;
   canopy: THREE.Group | null;
+  gasT?: number; // 鉤索噴瓦斯的倒數（他送 og 時照畫）
   held?: Held | null; // 手上的槍（S35-3）
   heli?: HeliModel | null; // 開著的直升機（S35）
   plane?: SmallPlane | null; // 開著的小飛機（S40-3）
@@ -3150,6 +3151,7 @@ export class CityScene {
     if (this.armyCrash) [w.av, this.armyCrash] = [this.armyCrash, null];
     if (this.npc) w.nk = packNpcKaiju(this.npcWire());
     if (this.scoutUniform) w.sc = 1; // 選了調查兵團角色：別人也畫成一直穿制服（S197）
+    if (w.m === 'walk' && this.odmGasOn) w.og = this.odmGasOn;
     return w;
   }
 
@@ -3551,6 +3553,10 @@ export class CityScene {
         // 泡湯（S122）：畫在池底只露頭肩；位置本來就照池底高度，rest 確保對方送的層不對時也不會浮在水面上
         if (p.state.rest === 'soak') p.rig.root.position.y = Math.min(p.rig.root.position.y, SPRING.floor + Math.max(0, p.lift));
         p.rig.root.visible = !helm;
+      }
+      if (p.state.gas && p.rig && !helm) {
+        const m = p.motion;
+        p.gasT = this.puffGas((p.gasT ?? 0) - dt, p.rig.root.position.clone().setY(p.rig.root.position.y + EYE_HEIGHT * 0.55), new THREE.Vector3(m.x, m.jump, m.z), p.state.gas === 2, new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading)));
       }
       if (helm) p.tag.visible = false;
       // 別人手上的槍（S35-3）
@@ -13826,19 +13832,21 @@ export class CityScene {
   }
 
   // 立體機動裝置噴瓦斯（2026-11-25 使用者：飛的時候後方要像進擊的巨人那樣噴瓦斯前進）：腰後兩管往飛行反方向噴白氣，
-  // Shift 噴氣、空白鍵收繩時噴得多又大；停在屋頂上不噴。shortcut：只有自己看得到（別人那邊沒同步）
+  // Shift 噴氣、空白鍵收繩時噴得多又大；停在屋頂上不噴。odmGasOn 送 og 給別人照畫（2026-11-27 使用者：全部的人都要看得到）
   private odmGasT = 0;
+  private odmGasOn: 0 | 1 | 2 = 0;
   private odmGasJets(dt: number, boost: boolean) {
     const o = this.odm;
-    if (!o || this.paused) return;
-    const speed = o.vel.length();
-    if (speed < 1.5 && !boost) return;
-    this.odmGasT -= dt;
-    if (this.odmGasT > 0) return;
-    this.odmGasT = boost ? 0.02 : 0.05;
-    const back = speed > 0.1 ? o.vel.clone().normalize().negate() : this.camera.getWorldDirection(new THREE.Vector3()).negate();
+    this.odmGasOn = !o || this.paused || (o.vel.length() < 1.5 && !boost) ? 0 : boost ? 2 : 1;
+    if (!this.odmGasOn) return;
+    this.odmGasT = this.puffGas(this.odmGasT - dt, this.eye.clone().setY(this.eye.y - EYE_HEIGHT * 0.45), o!.vel, boost, this.camera.getWorldDirection(new THREE.Vector3()));
+  }
+
+  /** 腰後兩管白煙（自己與別人共用）：t 是倒數，到了才噴一次，回傳新的倒數；vel 太小時往 look 反方向噴。 */
+  private puffGas(t: number, waist: THREE.Vector3, vel: THREE.Vector3, boost: boolean, look: THREE.Vector3): number {
+    if (t > 0) return t;
+    const back = vel.length() > 0.1 ? vel.clone().normalize().negate() : look.clone().negate();
     const side = new THREE.Vector3(-back.z, 0, back.x).normalize();
-    const waist = this.eye.clone().setY(this.eye.y - EYE_HEIGHT * 0.45);
     for (const s of [-1, 1]) {
       const at = waist.clone().addScaledVector(back, 0.2).addScaledVector(side, s * 0.07);
       // 每團往後拉開一點，連起來像一道噴流
@@ -13847,6 +13855,7 @@ export class CityScene {
         this.addPuff(p, (boost ? 0.06 : 0.04) + k * 0.02, boost ? 0.9 : 0.6, '#f4f2ee');
       }
     }
+    return boost ? 0.02 : 0.05;
   }
 
   // 蒸氣爆發（S188，巨人的左鍵）：按住蓄力（energy 0→1，VENT_CHARGE 秒蓄滿、全身發紅冒煙），放開照蓄力的半徑在腳下 titanBlast；
