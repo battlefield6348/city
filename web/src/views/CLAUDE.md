@@ -210,3 +210,5 @@ CityView 載入時 `loadRebuilds`（`GET /api/city/rebuilds`，`parseRebuilds`�
 - S193：`CityView` 收場景的 `lab` 事件（市郊實驗室門口按 E）開 `lab/LabCourse.vue` 疊層 `.city-lab`（`labOpen` 併進暫停的 watch、`onPhoneKey` 先收 Esc，← → 由 LabCourse 自己聽；`labAt` 記看到哪一課哪一步）；提示文字 `lab`
 
 - S195：CityView 掛 `CityAgeGate`（開著時暫停城市）、`answerAgeGate`／`pickAgeGate` 存 `auth.setAgeGate`，場景事件 `ageGate`／`bouncer`；手機 `CityPhone` 的 `age-gate` prop 只在遊玩模式給。
+
+- S205 機場景點航線：`CityView` 的 `flightOpen`（場景 `flight` 事件開、Esc 關、暫停城市）掛 `city/CityFlight.vue`，同時 `scene.setSuspended(flightOpen)` 讓城市迴圈整個停掉、下飛機接著跑；細節見 `city/flight/CLAUDE.md`。

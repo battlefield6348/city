@@ -18,6 +18,7 @@ export interface Airport {
   blocks: { box: Box; height: number; kind: 'terminal' | 'tower' }[]; // 擋人擋車的建築
   stand: Stand; // 可以開的那台停在哪（機頭朝跑道）
   entry: Point; // 聯絡道接進機場那一點（局部 u0 的地方）
+  gate: Point; // 航廈中間走道的入口（S205：站這裡按 E 選景點航線）
   u0: number; // 機場內緣（局部 u）：跑道中心線在 u0 + RUNWAY_U、滑行道在 u0 + TAXI_U
 }
 
@@ -79,6 +80,10 @@ export function airportAt(side: AirportSide, edge: number, lat: number): Airport
     ],
     stand: at(13, 0, 1, 0),
     entry: world(u0 + 1, vc),
+    gate: world(u0 + 2.4, vc),
     u0
   };
 }
+
+export const GATE_REACH = 1.6;
+export const atGate = (a: Airport | null | undefined, p: Point) => !!a && Math.hypot(p.x - a.gate.x, p.z - a.gate.z) <= GATE_REACH;

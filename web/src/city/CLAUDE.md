@@ -1,5 +1,7 @@
 # web/src/city/
 
+- S205 機場景點航線：航廈入口（`airport.ts` 的 `gate`／`atGate`）按 E（`nearGate`／`openGate`，提示 `terminal`）發 `flight` 事件，`CityFlight.vue` 先選航線再開 `flight/` 的獨立機窗場景；開著時 `CityScene.setSuspended(true)` 停掉整個城市迴圈（不模擬不渲染），關掉接著跑。細節見 `flight/CLAUDE.md`、設計文件 S205。
+
 - S204 住家遊戲室雙街機：`arcade/` 擁有兩個延遲載入的 Canvas 遊戲與機台模型，`CityArcade.vue` 只畫操作列／放大紙條，實際遊戲畫面同一張 canvas 綁在 3D CRT 材質上。`HomeArcades` 在看得到遊戲室時跑低頻 demo、操作時跑 play，城市重建沿用同一實例；`CityScene.openHomeArcade` 暫停城市並把鏡頭推近機台，離開還原位置與 pointer lock。玩法、輸入、秘技及測試慣例見 `arcade/CLAUDE.md`。
 
 - S203 陽光照進住家：`homeSun.ts`（`sunPatches` 南面玻璃沿光線投到地板、裁在屋內；`sunnySpot`）、`homeSunModel.ts`（光斑每扇窗一張柔邊加窗框暗條的貼圖、UV 照投影仿射反算；光柱）；場景 `updateHomeSun`（光線＝`sunBase` 反向，強度照夜色、陰天、`timeMix`），豬 `sunbathe` 照 `pig.sunSpot`。`homePigModel.ts` 的曬太陽姿勢會依模型實際身寬抬高並緩慢翻成側躺，離開狀態再平順起身，不再用壓扁模型假裝躺下。城市太陽軌跡轉向海，南面玻璃只有下午照得進來。

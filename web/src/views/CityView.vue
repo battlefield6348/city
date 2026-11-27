@@ -41,6 +41,7 @@ import CityShrine from '@/city/CityShrine.vue';
 import CityTemple from '@/city/CityTemple.vue';
 import CityCivic from '@/city/CityCivic.vue';
 import LabCourse from '@/lab/LabCourse.vue';
+import CityFlight from '@/city/CityFlight.vue';
 import CityPs6Modal from '@/city/CityPs6Modal.vue';
 import CityWorkModal from '@/city/CityWorkModal.vue';
 import CityArcade from '@/city/CityArcade.vue';
@@ -412,6 +413,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   gossip: '山頂傳聞板 · 按 E 看傳聞／留紙條',
   civic: '市政大樓大門口 · 按 E 進去看看',
   lab: '高級實驗室 · 按 E 進入課程',
+  terminal: '機場航廈 · 按 E 選景點航線',
   'home-door': '住家門口 · 按 E 進門或出門',
   'home-console': '沙發 · 按 E 坐下，坐下後按 I 看電視、按 P 開 PS5',
   'home-bed': '床 · 按 E 躺下',
@@ -586,6 +588,7 @@ onMounted(async () => {
     gossip: () => { gossipOpen.value = true; },
     civic: () => { civicOpen.value = true; },
     lab: () => { labOpen.value = true; },
+    flight: () => { flightOpen.value = true; },
     ps6: () => { ps6Open.value = true; },
     work: () => { workOpen.value = true; },
     arcade: session => { arcadeSession.value = session; },
@@ -845,6 +848,8 @@ const gossipOpen = ref(false);
 const civicOpen = ref(false);
 // 市郊實驗室的課程（S193）：門口按 E 打開，看到哪一課哪一步記著，下次打開接著看
 const labOpen = ref(false);
+const flightOpen = ref(false); // 機場景點航線（S205）
+watch(flightOpen, (on) => scene.value?.setSuspended(on)); // 搭機時城市整個停掉，下飛機接著跑、人還在航廈入口
 const labAt = ref({ lesson: 'http', step: 0 });
 const guildOpen = ref(false);
 const ps6Open = ref(false);
@@ -878,7 +883,7 @@ onBeforeUnmount(() => {
 // 管理員在公會按「召回所有人」（S136）：在城市頁的人直接進公會（收起手機、地圖、聊天、市政選單，放開游標）；
 // 從別頁的通知按「前往」進來的帶 ?guild=1，城市載好就開。自己召回的不理
 function summonToGuild() {
-  cityHelpOpen.value = phoneOpen.value = mapOpen.value = chatOpen.value = civicOpen.value = labOpen.value = false;
+  cityHelpOpen.value = phoneOpen.value = mapOpen.value = chatOpen.value = civicOpen.value = labOpen.value = flightOpen.value = false;
   if (document.pointerLockElement) document.exitPointerLock();
   guildOpen.value = true;
 }
@@ -1271,7 +1276,7 @@ function sendChat(text: string) {
   scene.value?.say(null, text);
 }
 // 聖地面板不暫停（使用者要參拜時也能走動）：WASD 照走，走離聖地面板自動收起（場景的 templeAway）
-watch([cityHelpOpen, openKey, phoneOpen, mapOpen, chatOpen, gossipOpen, springBoardOpen, springScanning, springCloseup, civicOpen, guildOpen, ps6Open, workOpen, studyDockOpen, notebookOpen, labOpen, ageGateOpen, arcadeSession], ([help, key, phone, map, chat, gossip, board, scanning, closeup, civic, guild, ps6, work, studyDock, notebook, lab, age, arcade]) => scene.value?.setPaused(help || !!key || phone || map || chat || gossip || board || scanning || closeup || civic || guild || ps6 || work || studyDock || notebook || lab || age || !!arcade));
+watch([cityHelpOpen, openKey, phoneOpen, mapOpen, chatOpen, gossipOpen, springBoardOpen, springScanning, springCloseup, civicOpen, guildOpen, ps6Open, workOpen, studyDockOpen, notebookOpen, labOpen, flightOpen, ageGateOpen, arcadeSession], ([help, key, phone, map, chat, gossip, board, scanning, closeup, civic, guild, ps6, work, studyDock, notebook, lab, flight, age, arcade]) => scene.value?.setPaused(help || !!key || phone || map || chat || gossip || board || scanning || closeup || civic || guild || ps6 || work || studyDock || notebook || lab || flight || age || !!arcade));
 // 打開那一刻人站的位置（手機開著人不會動）
 const phoneFrom = ref<Point | null>(null);
 const phoneTasks = computed(() => myTasks(issues.value, auth.user?.id ?? null, phoneFrom.value, layout.value.buildings));
@@ -1314,6 +1319,7 @@ function onPhoneKey(e: KeyboardEvent) {
   if (isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
   if (civicOpen.value || guildOpen.value || notebookOpen.value) return; // 選單（naive-ui 自己處理 Esc）與公會自己收按鍵
   if (rebuildHud.value) return; // 擺盪重蓋中（S189）按鍵都給場景
+  if (flightOpen.value) { if (e.code === 'Escape') flightOpen.value = false; return; } // 景點航線（S205）
   if (labOpen.value) { if (e.code === 'Escape') labOpen.value = false; return; } // 實驗室課程（S193）：← → 由 LabCourse 自己收
   if (ps6Open.value) { if (e.code === 'Escape') ps6Open.value = false; return; }
   if (workOpen.value) { if (e.code === 'Escape') workOpen.value = false; return; }
@@ -1900,6 +1906,7 @@ onBeforeUnmount(offChange);
         <CitySpringScan v-if="springScanning" :pixel="view2d" @arrive="springScanArrive" @done="springScanning = false" />
         <CityCivic v-if="civicOpen" @close="civicOpen = false" @open="openCivicFeature" />
         <CityAgeGate v-if="ageGateOpen" @answer="answerAgeGate" />
+        <CityFlight v-if="flightOpen" @close="flightOpen = false" />
         <div v-if="labOpen" class="city-lab" role="dialog" aria-label="實驗室課程" data-testid="city-lab">
           <button type="button" class="city-lab-close" aria-label="離開實驗室" @click="labOpen = false">✕ 離開實驗室（Esc）</button>
           <LabCourse :lesson-id="labAt.lesson" :step="labAt.step" @go="(lesson, step) => (labAt = { lesson, step })" />
