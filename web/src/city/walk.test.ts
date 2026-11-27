@@ -5,28 +5,29 @@ import { ROAD, ROADSIDE, lampPosts, layoutCity } from './layout';
 import { decorSpots } from './decor';
 import { PLAYER_RADIUS, blockers, clearDistance, landingSpot, moveWithin, propBlockers, sidewalkSpot, walkBounds } from './walk';
 
-function building(key: string, x: number, z: number, floors: number, size = 2): Building {
+// built：蓋好了（Done）；沒蓋好的有樓層也只是藍圖
+function building(key: string, x: number, z: number, floors: number, size = 2, built = floors > 0): Building {
   return {
     key,
     summary: key,
     assignee: null,
     type: 'story',
-    status: floors > 0 ? 'in_progress' : 'todo',
-    stage: floors > 0 ? 'construction' : 'lot',
+    status: built ? 'done' : floors > 0 ? 'in_progress' : 'todo',
+    stage: built ? 'done' : floors > 0 ? 'construction' : 'lot',
     districtKey: null,
     x,
     z,
     floors,
-    builtFloors: 0,
+    builtFloors: built ? floors : 0,
     size
   };
 }
 
-// 20 x 20 的城市：原點一棟 2 x 2 的建築、(6, 0) 一塊 To Do 空地
+// 20 x 20 的城市：原點一棟 2 x 2 蓋好的建築、(6, 0) 一塊 To Do 空地、(-6, 0) 一棟 3 層藍圖
 function city(): CityLayout {
   return {
     districts: [],
-    buildings: [building('IINI-1', 0, 0, 3), building('IINI-2', 6, 0, 0)],
+    buildings: [building('IINI-1', 0, 0, 3), building('IINI-2', 6, 0, 0), building('IINI-3', -6, 0, 3, 2, false)],
     roads: [],
     intersections: [],
     signals: [],
@@ -41,7 +42,7 @@ describe('walk', () => {
   const bounds = walkBounds(layout);
   const edge = 1 + PLAYER_RADIUS; // 建築半寬加上人的半徑
 
-  it('有樓層的建築擋路，To Do 空地走得過去', () => {
+  it('蓋好的建築擋路，To Do 空地與藍圖走得過去', () => {
     expect(boxes).toHaveLength(1);
     // 從空地西邊一路往東走過整塊空地
     const p = moveWithin({ x: 4, z: 0 }, 4, 0, boxes, bounds);

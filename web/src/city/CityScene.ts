@@ -6893,7 +6893,7 @@ export class CityScene {
       return;
     }
     const b = this.layout?.buildings.find((x) => x.key === key);
-    if (!b || b.floors <= 0 || this.collapses.has(key)) return;
+    if (!b || b.builtFloors <= 0 || this.collapses.has(key)) return;
     this.collapses.set(key, { at: performance.now() / 1000, dir: heading, hold });
     if (send) this.myCollapses.push(key);
     const h = b.builtFloors * FLOOR_HEIGHT;
@@ -13414,11 +13414,11 @@ export class CityScene {
   private scoutSpots(t: TitanFrame) {
     const out: { x: number; y: number; z: number }[] = [];
     for (const b of this.layout?.buildings ?? []) {
-      if (b.floors <= 0 || this.collapses.has(b.key)) continue;
+      if (b.builtFloors <= 0 || this.collapses.has(b.key)) continue;
       const dx = t.x - b.x, dz = t.z - b.z, d = Math.hypot(dx, dz);
       if (d > SCOUT_AREA || d < 1e-6) continue;
       const k = (b.size / 2 + 0.3) / d;
-      out.push({ x: b.x + dx * k, y: this.groundAt(b) + b.floors * FLOOR_HEIGHT * 0.75, z: b.z + dz * k });
+      out.push({ x: b.x + dx * k, y: this.groundAt(b) + b.builtFloors * FLOOR_HEIGHT * 0.75, z: b.z + dz * k });
     }
     return out;
   }
@@ -13587,7 +13587,7 @@ export class CityScene {
   private titanBlast(at: THREE.Vector3, r: number, npc = false) {
     const away = (x: number, z: number) => Math.atan2(x - at.x, z - at.z);
     for (const b of this.layout?.buildings ?? []) {
-      if (b.floors <= 0 || this.collapses.has(b.key)) continue;
+      if (b.builtFloors <= 0 || this.collapses.has(b.key)) continue;
       if (Math.hypot(b.x - at.x, b.z - at.z) < r + b.size / 2) this.collapse(b.key, null, true, away(b.x, b.z));
     }
     for (const [key, lm] of this.landmarks) if (!this.collapses.has(key) && Math.hypot(lm.x - at.x, lm.z - at.z) < r + lm.r) this.collapse(key, null, true, away(lm.x, lm.z));
@@ -13781,9 +13781,9 @@ export class CityScene {
     const r = PLAYER_RADIUS;
     const out: { box: Box; bottom: number; top: number }[] = [];
     for (const b of this.layout?.buildings ?? []) {
-      if (b.floors <= 0) continue;
+      if (b.builtFloors <= 0) continue; // 藍圖不擋（2026-11-27 使用者）
       const g = this.groundAt(b, 0) + PLATE_TOP;
-      const top = this.collapses.has(b.key) ? this.roofTop(b) : g + b.floors * FLOOR_HEIGHT;
+      const top = this.collapses.has(b.key) ? this.roofTop(b) : g + b.builtFloors * FLOOR_HEIGHT;
       const h = b.size / 2 + r;
       out.push({ box: { minX: b.x - h, maxX: b.x + h, minZ: b.z - h, maxZ: b.z + h }, bottom: -Infinity, top });
     }
@@ -14207,7 +14207,7 @@ export class CityScene {
     type Prey = { x: number; z: number; at: () => THREE.Vector3 | null };
     const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
     const blocks: Prey[] = (this.layout?.buildings ?? [])
-      .filter((b) => b.floors > 0 && !this.collapses.has(b.key)) // 藍圖樓層也算（S188 起踩得倒；原本只算蓋好的，測試庫幾乎沒有，常挑到玩家）
+      .filter((b) => b.builtFloors > 0 && !this.collapses.has(b.key)) // 只算蓋好的：藍圖不是實體、踩不倒（2026-11-27 使用者）
       .map((b) => ({ x: b.x, z: b.z, at: () => (this.collapses.has(b.key) ? null : v(b.x, this.groundAt(b, 0) + 1, b.z)) }));
     for (const [key, lm] of this.landmarks) if (!this.collapses.has(key)) blocks.push({ x: lm.x, z: lm.z, at: () => (this.collapses.has(key) ? null : v(lm.x, lm.y + 1, lm.z)) });
     const walkers: Prey[] = this.residentTargets().map((r) => ({
@@ -14318,7 +14318,7 @@ export class CityScene {
     k.stomp = (running ? 0.25 : 0.45) * (k.titan ? 2.2 : 1); // 一步多久（巨人步子慢，S188）
     const at = { x: pos.x, y: this.groundAt(pos, 0), z: pos.z, heading: k.heading };
     for (const b of this.layout?.buildings ?? []) {
-      if (b.floors <= 0 || this.collapses.has(b.key)) continue;
+      if (b.builtFloors <= 0 || this.collapses.has(b.key)) continue;
       if (kaijuDistance({ x: b.x, y: at.y + 1, z: b.z }, at) < b.size / 2) this.collapse(b.key, null, true, k.heading);
     }
     // 城外地標（聖地、基地）：身體碰到就倒
@@ -19351,7 +19351,11 @@ export class CityScene {
     mesh.raycast = (rc, out) => {
       const from = out.length;
       raycast(rc, out);
-      for (let i = out.length - 1; i >= from; i--) if (this.collapses.has(items[out[i]!.instanceId!]?.b.key ?? '')) out.splice(i, 1);
+      // 藍圖（還沒蓋好的，2026-11-27 使用者：還在規劃的不是實體）也打不到，只有準心選建築（firstHit：顯示工單、E 開單、俯瞰點選）照樣對得到
+      for (let i = out.length - 1; i >= from; i--) {
+        const b = items[out[i]!.instanceId!]?.b;
+        if (!b || this.collapses.has(b.key) || (b.builtFloors <= 0 && !this.pickBlueprint)) out.splice(i, 1);
+      }
     };
     this.layers.push({ mesh, owners: items.map((it) => it.b), base: items.map((it) => it.color.clone()), pickable: !!opts.pickable, ghost: !!opts.ghost, dim });
   }
@@ -19359,7 +19363,11 @@ export class CityScene {
   private addProp(obj: THREE.Object3D, b: Building, top: number) {
     obj.position.set(b.x, top, b.z);
     obj.userData.owner = b.key;
-    obj.traverse((o) => (o.castShadow = true));
+    // 起重機、驗收旗都插在藍圖頂上：只是畫面，射線打不到（鉤索釘不上去、子彈穿過去）
+    obj.traverse((o) => {
+      o.castShadow = true;
+      o.raycast = () => {};
+    });
     this.city.add(obj);
     this.props.push(obj);
   }
@@ -19466,9 +19474,12 @@ export class CityScene {
 
   // raycaster 打到的第一棟建築與打到的點。dimmedBlocks 為 false 時穿過篩掉的建築（俯瞰點擊）；
   // true 時篩掉的建築擋住射線、回傳 null（行走準心）
+  private pickBlueprint = false; // firstHit 的射線才對得到藍圖（見 addLayer 的 raycast）
   private firstHit(dimmedBlocks: boolean): { b: Building; point: THREE.Vector3 } | null {
     const pickable = this.layers.filter((l) => l.pickable);
+    this.pickBlueprint = true;
     const hits = this.raycaster.intersectObjects(pickable.map((l) => l.mesh), false);
+    this.pickBlueprint = false;
     for (const h of hits) {
       const layer = pickable.find((l) => l.mesh === h.object);
       const b = layer && h.instanceId !== undefined ? layer.owners[h.instanceId] : undefined;
