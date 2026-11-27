@@ -191,39 +191,67 @@ export function makeCabin() {
   return { obj: g, rows: s.rows };
 }
 
-/** 乘客：隨機坐一部分座位（自己的位子與隔壁空著），模型載好才放進去；回傳每格要跑的動畫更新。 */
+/** 一款角色擺成坐姿：播一格 sit、兩手往內收到最窄（這套 Q 版角色坐著時兩手外張，寬度跟身高差不多，
+ *  直接放進 0.46 寬的座位會穿過扶手和隔壁的人，使用者截圖兩次），量出寬、髖關節高、背與膝蓋的前後位置。 */
+function posedTemplate(src: { scene: THREE.Object3D; animations: THREE.AnimationClip[] }) {
+  const body = cloneSkinned(src.scene);
+  const clip = THREE.AnimationClip.findByName(src.animations, 'sit');
+  if (clip) {
+    const mixer = new THREE.AnimationMixer(body);
+    mixer.clipAction(clip).play();
+    mixer.update(0.5);
+  }
+  const box = () => { body.updateMatrixWorld(true); return new THREE.Box3().setFromObject(body, true); };
+  const l = body.getObjectByName('arm-left'), r = body.getObjectByName('arm-right');
+  if (l && r) {
+    const z0 = l.rotation.z, z1 = r.rotation.z;
+    let best = 0, width = Infinity;
+    for (let a = -1.4; a <= 1.4; a += 0.2) {
+      l.rotation.z = z0 + a;
+      r.rotation.z = z1 - a;
+      const b = box(), w = b.max.x - b.min.x;
+      if (w < width) { width = w; best = a; }
+    }
+    l.rotation.z = z0 + best;
+    r.rotation.z = z1 - best;
+  }
+  const b = box();
+  const hip = body.getObjectByName('leg-left')?.getWorldPosition(new THREE.Vector3()).y ?? 0;
+  body.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    m.material = (m.material as THREE.Material).clone();
+    (m.material as THREE.MeshStandardMaterial).fog = false;
+  });
+  return { body, width: b.max.x - b.min.x, hip, back: b.min.z, front: b.max.z };
+}
+
+const SEAT_TOP = FLOOR + 0.485; // 椅墊面
+const BACK_FRONT = 0.21; // 椅背前緣離座位中心
+/** 乘客：隨機坐一部分座位（自己的位子空著、前座一定有人），擺好的靜態坐姿，不跑動畫。 */
 export async function seatPassengers(cabin: THREE.Group, rows: number[]) {
   const loader = gltfLoader();
   const kinds = AVATARS.filter((_, i) => i % 2 === 0);
   const gltfs = await Promise.all(kinds.map((a) => loader.loadAsync(avatarModelUrl(a)).catch(() => null)));
-  const mixers: THREE.AnimationMixer[] = [];
+  const tpls = gltfs.filter((g) => !!g).map((g) => {
+    const t = posedTemplate(g!);
+    const s = Math.min(0.42 / t.width, (BACK_FRONT + ROW - 0.36) / (t.front - t.back)); // 塞得進座位寬、膝蓋不伸進前排椅背
+    return { ...t, s };
+  });
+  if (!tpls.length) return () => {};
   let seed = 11;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   for (const z of rows) for (const x of COLS) {
     const mine = Math.abs(z - MY_SEAT.z) < 0.1 && Math.abs(x - MY_SEAT.x) < 0.6;
-    const front = Math.abs(z - (MY_SEAT.z - ROW)) < 0.1 && x === MY_SEAT.x; // 前座一定有人（看得到頭頂）
+    const front = Math.abs(z - (MY_SEAT.z - ROW)) < 0.1 && x === MY_SEAT.x; // 前座一定有人
     if (mine || (!front && rnd() > 0.55)) continue;
-    const src = gltfs[Math.floor(rnd() * gltfs.length)];
-    if (!src) continue;
-    const clip = THREE.AnimationClip.findByName(src.animations, 'sit');
-    const body = cloneSkinned(src.scene);
-    const box = new THREE.Box3().setFromObject(src.scene);
-    body.scale.setScalar(0.92 / (box.max.y - box.min.y));
-    body.position.set(x, FLOOR + 0.12, z - 0.12); // 坐進椅子裡：頭不穿出椅背、腳不伸進前排（使用者截圖穿模）
-    body.rotation.y = Math.PI; // 模型正面 +z，座位朝 -z（不轉的話整艙乘客臉朝後，截圖抓到）
-    body.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (!m.isMesh) return;
-      m.material = (m.material as THREE.Material).clone();
-      (m.material as THREE.MeshStandardMaterial).fog = false;
-    });
-    if (clip) {
-      const mixer = new THREE.AnimationMixer(body);
-      mixer.clipAction(clip).play();
-      mixer.setTime(rnd() * 2);
-      mixers.push(mixer);
-    }
+    const t = tpls[Math.floor(rnd() * tpls.length)]!;
+    const body = cloneSkinned(t.body);
+    body.scale.setScalar(t.s);
+    body.rotation.y = Math.PI; // 模型正面 +z，座位朝 -z
+    // 屁股坐在椅墊上、背貼椅背（轉 π 後模型的背 back 在 +z 那邊）
+    body.position.set(x, SEAT_TOP - t.hip * t.s, z + BACK_FRONT + t.back * t.s);
     cabin.add(body);
   }
-  return (dt: number) => mixers.forEach((m) => m.update(dt));
+  return () => {};
 }
