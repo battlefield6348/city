@@ -19194,6 +19194,13 @@ export class CityScene {
       !!opts.shadow
     );
     if (!mesh) return;
+    // 倒掉的樓（正在倒、瓦礫）射線打不到：準心、子彈、飛彈、鉤索都穿過去（2026-11-27 使用者：瞄準被倒掉的房子干擾）
+    const raycast = mesh.raycast.bind(mesh);
+    mesh.raycast = (rc, out) => {
+      const from = out.length;
+      raycast(rc, out);
+      for (let i = out.length - 1; i >= from; i--) if (this.collapses.has(items[out[i]!.instanceId!]?.b.key ?? '')) out.splice(i, 1);
+    };
     this.layers.push({ mesh, owners: items.map((it) => it.b), base: items.map((it) => it.color.clone()), pickable: !!opts.pickable, ghost: !!opts.ghost, dim });
   }
 
