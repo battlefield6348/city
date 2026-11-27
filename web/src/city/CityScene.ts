@@ -211,7 +211,7 @@ import { atGate, RUNWAY_LENGTH, RUNWAY_U, RUNWAY_WIDTH, TAXI_U, type Airport } f
 import { PLAY } from '@/play';
 import { METERS_PER_UNIT } from './phone';
 import { commit, evading, shareStars, tickWanted, WANTED_NONE, MAX_STARS, type Crime, type Wanted } from './wanted';
-import { JET_COUNT, JET_RESPAWN, JET_SEE, leaveJet, missOffset, spawnJet, stepJet, type PoliceJet } from './policeJets';
+import { fallJet, JET_COUNT, JET_RESPAWN, JET_SEE, leaveJet, missOffset, spawnJet, stepJet, type PoliceJet } from './policeJets';
 import { cornerRange, GHOST_SECONDS, POLICE_CAR, JAM_SECONDS, laneAim, lineClear, PATROLS, waypoint, chaseInput, COP_HP, COP_RUN, copThink, CREW, cruisersFor, DISMOUNT, dismount, SLOW_DOWN, hitChance, RESPAWN_SECONDS as POLICE_RESPAWN, SEE_RANGE, spawnSpot, updateStuck, type Cop, type Cruiser, packPolice, type PoliceHit, type PoliceView, type PoliceWire } from './police';
 import { applyResidents, createResidents, knockDown, packResidents, relayoutResidents, RESIDENT_MODELS, scare, SCARE, stepResidents, type ResidentState, type ResidentWire, type Residents, type Threat } from './residents';
 import { makeSmallPlane, smallPlaneKit, stepGear, withGear, type SmallPlane } from './planeModel';
@@ -17396,11 +17396,10 @@ export class CityScene {
     for (const p of [...this.policeJets]) {
       const j = p.jet;
       if (j.wreck !== null) {
-        // 被打下來：打轉往下掉，落地爆炸燒黑，8 秒後收掉、開始補一架的倒數
+        // 被打下來：沿原本航向帶著速度往前衝下去（2026-11-27 使用者：不是原地掉），落地爆炸燒黑，8 秒後收掉、開始補一架的倒數
         j.wreck += dt;
-        j.heading += dt * 4;
-        const ground = this.groundAt(j, j.y);
-        j.y = Math.max(ground, j.y - dt * (4 + j.wreck * 8));
+        fallJet(j, this.heliFloor(j), dt);
+        const ground = this.heliFloor(j);
         if (!p.boomed && (j.wreck < dt * 1.5 || j.y <= ground + 0.01)) {
           p.boomed = true;
           this.boom(new THREE.Vector3(j.x, j.y + 0.3, j.z));
@@ -17431,7 +17430,9 @@ export class CityScene {
       }
       const o = p.view.obj;
       o.position.set(j.x, j.y, j.z);
-      o.rotation.set(0, j.heading, j.wreck !== null ? j.wreck * 3 : 0);
+      // 墜落中機頭朝下、沿機頭方向翻滾（YXZ：先繞機身滾、再壓機頭、最後轉航向）
+      o.rotation.order = 'YXZ';
+      o.rotation.set(j.wreck !== null && j.y > this.heliFloor(j) + 0.05 ? 0.55 : 0, j.heading, j.wreck !== null ? j.wreck * 3 : 0);
     }
     if (me && this.rockets.some((r) => !r.ghost && r.police && r.lock?.key === 'me')) lock = 3; // 死了、下機之後還在飛的不算
     this.setJetLock(lock);
@@ -17735,6 +17736,11 @@ export class CityScene {
           o.userData.burnt = true;
         }
         near(o, j.x, j.y, j.z, j.heading);
+        if (j.wreck) { // 墜落中機頭朝下、翻滾（2026-11-27）
+          o.rotation.order = 'YXZ';
+          o.rotation.x = 0.55;
+          o.rotation.z += 3 * dt;
+        }
       }
     }
   }

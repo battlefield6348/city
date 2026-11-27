@@ -35,6 +35,7 @@ export interface PoliceJet {
   cool: number; // 離下一枚還要幾秒
   wreck: number | null; // 被打下來幾秒了（還在飛是 null）
   leaving: boolean;
+  fall?: { v: number; vy: number }; // 打下來後的水平速度、往下的速度（2026-11-27 使用者：要帶著速度往前衝下去，不是原地掉）
 }
 
 export type Point3 = { x: number; y: number; z: number };
@@ -52,6 +53,24 @@ export function spawnJet(id: number, target: Point3, angle: number): PoliceJet {
  * 追一格：朝目標轉、往前飛、高度往目標靠（不低於 floor）。機頭對著目標（水平與垂直都在 LOCK_ANGLE 內）而且在 LOCK_RANGE 內就累積鎖定，
  * 滿 LOCK_SECONDS 而且冷卻好了就開火（回 fire）。lock 是給被鎖的人看的警告：0 沒在鎖、1 鎖定中、2 鎖上了。
  */
+const FALL_G = 6; // 打下來往下掉的重力（同 army.ts）
+const FALL_DRAG = 0.3; // 水平速度每秒少幾成
+
+/** 打下來的警方戰鬥機往下墜一格：沿原本的航向帶著 JET_SPEED 往前衝、受重力往下、慢慢變慢，落地（ground）停住。不打轉（戰鬥機不是直升機）。 */
+export function fallJet(j: PoliceJet, ground: number, dt: number) {
+  const f = (j.fall ??= { v: JET_SPEED, vy: 0 });
+  if (j.y <= ground) {
+    j.y = ground;
+    f.v = f.vy = 0;
+    return;
+  }
+  f.vy -= FALL_G * dt;
+  f.v *= Math.max(0, 1 - FALL_DRAG * dt);
+  j.x += Math.sin(j.heading) * f.v * dt;
+  j.z += Math.cos(j.heading) * f.v * dt;
+  j.y = Math.max(ground, j.y + f.vy * dt);
+}
+
 export function stepJet(j: PoliceJet, target: Point3, floor: number, dt: number): { fire: boolean; lock: 0 | 1 | 2 } {
   const dx = target.x - j.x;
   const dz = target.z - j.z;

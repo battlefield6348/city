@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { LOCK_SECONDS } from './lockOn';
-import { JET_FIRE_EVERY, JET_GONE, JET_HIT_CHANCE, JET_MISS_BY, JET_SEE, JET_SPAWN, leaveJet, missOffset, packJets, parseJets, spawnJet, stepJet, type PoliceJet } from './policeJets';
+import { fallJet, JET_FIRE_EVERY, JET_GONE, JET_HIT_CHANCE, JET_MISS_BY, JET_SEE, JET_SPAWN, leaveJet, missOffset, packJets, parseJets, spawnJet, stepJet, type PoliceJet } from './policeJets';
 
 const target = { x: 0, y: 20, z: 0 };
 
@@ -100,5 +100,18 @@ describe('policeJets', () => {
     const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     for (let i = 0; i < 5000; i++) if (!missOffset(rand)) hits++;
     expect(hits / 5000).toBeCloseTo(JET_HIT_CHANCE, 1);
+  });
+
+  it('打下來的警方戰鬥機沿航向帶著速度往前衝下去、落地停住、不打轉（2026-11-27 使用者：不是原地掉）', () => {
+    const j: PoliceJet = { id: 1, x: 0, y: 30, z: 0, heading: Math.PI / 2, lockT: 0, cool: 0, wreck: 0, leaving: false }; // 朝 +x
+    let t = 0;
+    while (j.y > 0 && t < 20) { fallJet(j, 0, 1 / 30); t += 1 / 30; }
+    expect(j.y).toBe(0);
+    expect(j.x).toBeGreaterThan(60); // 往前衝了一大段
+    expect(Math.abs(j.z)).toBeLessThan(1e-6);
+    expect(j.heading).toBe(Math.PI / 2); // 不打轉
+    const x = j.x;
+    fallJet(j, 0, 0.5);
+    expect(j.x).toBe(x); // 落地停住
   });
 });
