@@ -2,9 +2,9 @@
 // 貼圖都用 canvas 畫（柏油、水泥、玻璃帷幕、機身塗裝），不帶外部素材；dispose 由場景統一走 disposeTree。
 import * as THREE from 'three';
 import { makeEngine } from './engine';
-import { AIRPORT_Z } from './route';
+import { RUNWAY_START } from './route';
 
-const RUNWAY = { len: 3400, w: 60, z0: AIRPORT_Z + 200 }; // z0：南端跑道頭（飛機在這附近起飛、接地）
+const RUNWAY = { len: 3400, w: 60, z0: RUNWAY_START }; // z0：南端跑道頭（飛機在這附近起飛、接地）
 const TAXI_X = 180;
 const TERMINAL_X = 470;
 const STANDS = 6;

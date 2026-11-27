@@ -678,6 +678,7 @@ const PLANE_CAM = { distance: 7, height: 2.5, floor: 0.3, ahead: 6, lookY: -0.5 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const FAR_AIM_PER_PX = 0.06; // 艦砲落點視角：滑鼠移一像素落點動多少
 const SHELL_MAX_RANGE = CANNON_SPEED ** 2 / SHELL_GRAVITY - 2; // 艦砲最遠（45° 平地射程），落點拖不出去
+const FLIGHT_SCALE = 0.11; // 景點航線起降（S205）：航線的 1 公尺在城市是幾單位（城市 1 單位約 3.75 公尺，再壓到約 0.4 倍：從跑道 21 單位處起跑、76 單位離地，90 單位的跑道才放得下）
 const DOOR_LABEL_RANGE = 25; // 軍艦入口光圈上的標籤多近才顯示（S147）
 // 砲塔室的 matcap（S147）：左上亮、邊緣暗的漸層，地圖底下沒有光也看得出立體（整頁一張；測試環境沒有 canvas 回 null）
 let roomMatcapTex: THREE.Texture | null = null;
@@ -4505,11 +4506,42 @@ export class CityScene {
   }
 
   /** 詳細面板、手機開著時暫停行走：移動鍵、Q 都交給面板（方向鍵才能捲面板），按著的鍵當成放開，游標放開才點得到。 */
+  /** 景點航線（S205）起飛、降落時窗外畫城市本身（使用者要求）：rel 是機上鏡頭相對航線跑道頭的位置（公尺，航線的跑道沿 -z）、
+   *  quat 鏡頭朝向、fov 視角；照 FLIGHT_SCALE 換到城市機場的跑道上（挑城市在右手邊的方向起降），用城市自己的 renderer 畫在城市畫布上，
+   *  航線那層畫布在上面留透明。城市照樣停著（車流不動），只是用這個角度重畫。2D 模式或沒有機場回 false，讓航線畫自己的機場。 */
+  private flightCam: THREE.PerspectiveCamera | null = null;
+  flightBackdrop(rel: { x: number; y: number; z: number }, quat: THREE.Quaternion, fov: number): boolean {
+    const ap = this.highway?.airport;
+    if (!ap || this.pixelOn) return false;
+    // 起飛方向挑讓城市在右手邊的那頭（右窗看得到城市；城市在原點附近）：右手邊＝(−前進z, 前進x)
+    let { a, b } = ap.runway;
+    if (-(b.z - a.z) * (0 - (a.x + b.x) / 2) + (b.x - a.x) * (0 - (a.z + b.z) / 2) < 0) [a, b] = [b, a];
+    const len = Math.hypot(b.x - a.x, b.z - a.z);
+    const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-(b.x - a.x) / len, -(b.z - a.z) / len));
+    const p = new THREE.Vector3(rel.x, rel.y, rel.z).multiplyScalar(FLIGHT_SCALE).applyQuaternion(turn);
+    const cam = (this.flightCam ??= new THREE.PerspectiveCamera(60, 1, 0.05, 8000));
+    cam.position.set(a.x + p.x, p.y, a.z + p.z);
+    cam.quaternion.copy(turn).multiply(quat);
+    cam.fov = fov;
+    cam.aspect = this.camera.aspect;
+    cam.updateProjectionMatrix();
+    const fog = this.scene.fog instanceof THREE.Fog ? this.scene.fog : null;
+    const keep = fog ? [fog.near, fog.far] as const : null;
+    if (fog) { fog.near = 300; fog.far = 2500; } // 走路的霧太近，從空中看整城會被洗成天空色
+    try {
+      this.renderer.render(this.scene, cam);
+    } finally {
+      if (fog && keep) [fog.near, fog.far] = keep;
+    }
+    return true;
+  }
+
   /** 整個城市停掉（S205 搭景點航線時：不模擬、不渲染，效能全給機窗畫面），false 接著跑。 */
   private suspended = false;
   setSuspended(on: boolean) {
     if (on === this.suspended) return;
     this.suspended = on;
+    this.labels.domElement.style.visibility = on ? 'hidden' : ''; // 路牌、名牌是網頁標籤，停著時不會跟著重畫，起降畫城市時會浮在窗外
     cancelAnimationFrame(this.frame);
     if (!on) { this.lastFrame = performance.now(); this.loop(); }
   }

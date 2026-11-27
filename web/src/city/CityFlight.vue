@@ -4,9 +4,10 @@
 import { onBeforeUnmount, ref, shallowRef, watch, nextTick } from 'vue';
 import CitySeatMap from './CitySeatMap.vue';
 import { DEFAULT_SEAT } from './flight/cabin';
-import { FlightView } from './flight/flightScene';
+import { FlightView, type Backdrop } from './flight/flightScene';
 import { PHASE_LABEL, ROUTES, type FlightPhase, type FlightRoute } from './flight/route';
 
+const props = defineProps<{ backdrop?: Backdrop }>(); // 起降時窗外畫城市（CityView 給城市場景的 flightBackdrop）
 const emit = defineEmits<{ close: [] }>();
 const route = ref<FlightRoute | null>(null);
 const phase = ref<FlightPhase>('boarding');
@@ -64,7 +65,7 @@ watch(route, async (r) => {
   await nextTick();
   seenFuji.value = false;
   if (stage.value) {
-    view.value = new FlightView(stage.value, (p) => { phase.value = p; if (p === 'fuji') seenFuji.value = true; }, () => emit('close'));
+    view.value = new FlightView(stage.value, (p) => { phase.value = p; if (p === 'fuji') seenFuji.value = true; }, () => emit('close'), props.backdrop);
     view.value.muted = muted.value;
     view.value.setSeat(seat.value);
   }
@@ -76,7 +77,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flight" data-testid="city-flight">
+  <div class="flight" :class="{ flying: !!route }" data-testid="city-flight">
     <div v-if="!route" class="flight-pick" role="dialog" aria-label="選擇景點航線">
       <h3>✈ IINI 機場 · 景點航線</h3>
       <p class="flight-sub">選一條航線，坐在靠窗位欣賞窗外。</p>
@@ -108,6 +109,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .flight { position: absolute; inset: 0; z-index: 40; background: #0e1116; }
+.flight.flying { background: transparent; } /* 起降時機艙畫布透明，看得到底下城市畫布畫的城市 */
 .flight-pick { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; background: var(--iini-page); color: var(--iini-text-strong); }
 .flight-pick h3 { margin: 0; font-size: 22px; }
 .flight-sub { margin: 0 0 8px; color: var(--iini-text-muted); }

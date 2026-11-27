@@ -14,7 +14,7 @@ export const ROUTES: FlightRoute[] = [{ id: 'fuji', name: '富士山', title: '�
 
 export type FlightPhase = 'boarding' | 'takeoff' | 'climb' | 'cloud' | 'cruise' | 'fuji' | 'leaving' | 'descent' | 'approach' | 'landed';
 export const PHASE_LABEL: Record<FlightPhase, string> = {
-  boarding: '準備起飛',
+  boarding: '準備起飛 · IINI City',
   takeoff: '起飛中',
   climb: '爬升中',
   cloud: '穿越雲層',
@@ -22,12 +22,13 @@ export const PHASE_LABEL: Record<FlightPhase, string> = {
   fuji: '富士山就在右手邊',
   leaving: '巡航中 · 前往桃園',
   descent: '開始下降',
-  approach: '進場中 · 台灣桃園國際機場',
-  landed: '已降落 · 歡迎來到桃園'
+  approach: '進場中',
+  landed: '已降落 · 歡迎回到 IINI City'
 };
 
 export const FUJI = { x: 0, z: 0, peak: 3776 };
 export const AIRPORT_Z = 90000; // A、C 機場場景的跑道位置（富士山南方遠處，霧擋住看不到山）
+export const RUNWAY_START = AIRPORT_Z + 200; // 南端跑道頭：起飛從這裡往 -z 滑跑、降落在它後面 200 公尺接地
 // 椅背地圖用的真實相對位置（富士山頂為原點，x 東、z 南，公尺）
 export const TOKYO = { x: 95000, z: -21000 }; // 羽田
 export const TAOYUAN = { x: -1690000, z: 1143000 }; // 桃園
@@ -47,6 +48,8 @@ const APPROACH = 28; // C 段進場到接地
 const T_BREAK = T_SWITCH2 + 6; // C 段降到雲底
 export const T_TOUCH = T_SWITCH2 + APPROACH;
 const ROLLOUT = 10;
+const CLIMB_V = 140, CLIMB_TURN = 0.12; // 起飛後繞城市爬升：速度（公尺／秒）、每秒右轉幾弧度（半徑約 1170 公尺，城市裡約 130 單位）
+const APP_V = 90, FINAL = 10, APP_R = (APP_V * (APPROACH - FINAL)) / (Math.PI / 2); // 進場：速度、最後直線幾秒、轉彎半徑（剛好轉 90 度）
 export const T_END = T_TOUCH + ROLLOUT + 4; // 停妥後幾秒自動下飛機
 export const SKIP_TO = 115; // 「直接看富士山」：山在右前方約 16 度、已經在窗裡（使用者回報 70 秒時還要飛一段才看得到；窗只看得到正橫前後約 20 度）
 
@@ -85,11 +88,19 @@ export interface Pose {
 /** t 秒時飛機在哪、什麼姿態（y 是輪子底離地，跑道上是 3）。 */
 export function poseAt(t: number): Pose {
   if (t < T_SWITCH) {
-    // A：跑道沿 -z，滑跑等加速，離地後爬升（時間壓縮，看起來快一點）
+    // A：跑道沿 -z 滑跑加速，離地後右轉繞著城市爬升（右翼下壓、右窗往下看得到城市；起降窗外畫的是我們的城市，使用者要求）
     const groundRun = Math.min(Math.max(0, t - T_ROLL), T_LIFT - T_ROLL);
     const air = Math.max(0, t - T_LIFT);
-    const dist = 0.5 * 7 * groundRun * groundRun + air * 300;
-    return { x: 0, y: 3 + 90 * air + 2 * air * air, z: AIRPORT_Z - dist, heading: 0, pitch: 0.17 * smooth((t - (T_LIFT - 1.5)) / 1.5), bank: 0 };
+    const lift = AIRPORT_Z - 0.5 * 7 * groundRun * groundRun;
+    const th = CLIMB_TURN * air; // 右轉：heading 往負的走
+    return {
+      x: (CLIMB_V / CLIMB_TURN) * (1 - Math.cos(th)),
+      y: 3 + 90 * air + 2 * air * air,
+      z: lift - (CLIMB_V / CLIMB_TURN) * Math.sin(th),
+      heading: -th,
+      pitch: 0.17 * smooth((t - (T_LIFT - 1.5)) / 1.5),
+      bank: -0.35 * smooth((air - 1) / 3)
+    };
   }
   if (t < T_SWITCH2) {
     // B：直線往西，先爬到巡航高度，最後下降進雲
@@ -99,15 +110,19 @@ export function poseAt(t: number): Pose {
     const sway = Math.sin(t * 0.21) * 0.012; // 巡航時機身微微晃
     return { x: bX(t), y, z: PASS_Z, heading: Math.PI / 2, pitch: 0.1 * (1 - up) - 0.07 * Math.sin(Math.PI * down), bank: sway };
   }
-  // C：桃園，從跑道南方雲裡進場，速度 160 → 80 收到接地，接地後滑行減速停住
+  // C：雲裡出來先往右轉切入（繞著城市、右翼下壓），最後 FINAL 秒對正跑道直線下降、接地，滑行減速停住
   if (t < T_TOUCH) {
-    const left = (T_TOUCH - t) / APPROACH; // 1 → 0
-    const d = APPROACH * left * (80 + 40 * left);
+    const u = T_TOUCH - t; // 離接地還有幾秒
     const flare = smooth((t - (T_TOUCH - 3)) / 3);
-    return { x: 0, y: 3 + 1900 * Math.pow(left, 1.3), z: AIRPORT_Z + d, heading: 0, pitch: -0.07 + 0.12 * flare, bank: 0 };
+    const y = 3 + 1900 * Math.pow(u / APPROACH, 1.3);
+    if (u <= FINAL) return { x: 0, y, z: AIRPORT_Z + APP_V * u, heading: 0, pitch: -0.07 + 0.12 * flare, bank: -0.3 * (1 - smooth((FINAL - u) / 4)) };
+    // 轉彎：圓心在最後進場起點東邊 APP_R，倒著時間往回繞（往前看就是向西飛、右轉接上往北的跑道方向）
+    const a = Math.min(Math.PI / 2, ((u - FINAL) * APP_V) / APP_R), z0 = AIRPORT_Z + APP_V * FINAL;
+    const extra = Math.max(0, (u - FINAL) * APP_V - (APP_R * Math.PI) / 2); // 轉彎以前直飛向西的那段
+    return { x: APP_R - APP_R * Math.cos(a) + extra, y, z: z0 + APP_R * Math.sin(a), heading: a, pitch: -0.07, bank: -0.3 };
   }
   const r = Math.min(t - T_TOUCH, ROLLOUT);
-  return { x: 0, y: 3, z: AIRPORT_Z - (80 * r - 4 * r * r), heading: 0, pitch: 0.05 * (1 - smooth(r / 2)), bank: 0 };
+  return { x: 0, y: 3, z: AIRPORT_Z - (APP_V * r - (APP_V / (2 * ROLLOUT)) * r * r), heading: 0, pitch: 0.05 * (1 - smooth(r / 2)), bank: 0 };
 }
 
 /** 霧多濃（0 晴、1 雲裡全白）：照高度跟那一段的雲層算，換段前後強制全白讓畫面不跳。 */

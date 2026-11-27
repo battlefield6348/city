@@ -1908,7 +1908,7 @@ onBeforeUnmount(offChange);
         <CitySpringScan v-if="springScanning" :pixel="view2d" @arrive="springScanArrive" @done="springScanning = false" />
         <CityCivic v-if="civicOpen" @close="civicOpen = false" @open="openCivicFeature" />
         <CityAgeGate v-if="ageGateOpen" @answer="answerAgeGate" />
-        <CityFlight v-if="flightOpen" @close="flightOpen = false" />
+        <CityFlight v-if="flightOpen" :backdrop="(r, q, f) => scene?.flightBackdrop(r, q, f) ?? false" @close="flightOpen = false" />
         <div v-if="labOpen" class="city-lab" role="dialog" aria-label="實驗室課程" data-testid="city-lab">
           <button type="button" class="city-lab-close" aria-label="離開實驗室" @click="labOpen = false">✕ 離開實驗室（Esc）</button>
           <LabCourse :lesson-id="labAt.lesson" :step="labAt.step" @go="(lesson, step) => (labAt = { lesson, step })" />

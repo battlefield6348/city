@@ -5,7 +5,7 @@ import { DEFAULT_SEAT, eyeAt, FLOOR, makeCabin, ROW, SEATS, seatPassengers, Z_FR
 import { seatScreen } from './screen';
 import { cabinNoise } from './cabinNoise';
 import { isSoundMuted } from '../sacredSound';
-import { cloudiness, sceneAt, PHASE_LABEL, phaseAt, poseAt, SKIP_TO, T_END, type FlightPhase } from './route';
+import { cloudiness, RUNWAY_START, sceneAt, PHASE_LABEL, phaseAt, poseAt, SKIP_TO, T_END, type FlightPhase } from './route';
 import { makeAirport } from './airportScene';
 import { airportClouds, cloudTexture, fujiClouds, fujiTerrain, groundMesh } from './terrain';
 import { makeWing } from './wing';
@@ -19,6 +19,9 @@ const FOG_FAR = 42000;
 const LOOK_PITCH = -0.49; // 坐下時往下約 28 度看窗外（預設座位：右前方約 15 度，左下邊緣是引擎、右上是翼尖）
 const PITCH_MAX = 1.25;
 
+/** 起飛、降落時窗外改畫城市（S205）：給機上鏡頭相對跑道頭的位置（公尺）與朝向，城市畫得了回 true。 */
+export type Backdrop = (rel: { x: number; y: number; z: number }, quat: THREE.Quaternion, fov: number) => boolean;
+
 export class FlightView {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -31,6 +34,11 @@ export class FlightView {
   private taoyuan: THREE.Group;
   private terrain: THREE.Mesh | null = null;
   private screen = seatScreen();
+  private ground: THREE.Mesh;
+  // 起降畫城市時的雲：天空球不畫，改這層白色半透明球（MeshBasic 才走對數深度，被機艙、機翼擋住）
+  private whiteout = new THREE.Mesh(new THREE.SphereGeometry(40000, 24, 12), new THREE.MeshBasicMaterial({ color: '#eef2f7', side: THREE.BackSide, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+  private camWorld = new THREE.Vector3();
+  private camQuat = new THREE.Quaternion();
   private wing = makeWing();
   private leftWing = makeWing(-1);
   private seat: SeatSpot = DEFAULT_SEAT;
@@ -47,8 +55,9 @@ export class FlightView {
   private resize: ResizeObserver;
   private disposed = false;
 
-  constructor(private el: HTMLElement, private onPhase: (p: FlightPhase) => void, private onDone: () => void) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+  constructor(private el: HTMLElement, private onPhase: (p: FlightPhase) => void, private onDone: () => void, private backdrop?: Backdrop) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true, alpha: true }); // 起降畫城市時這層要透明
+    this.renderer.setClearColor(0x000000, 0);
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     el.appendChild(this.renderer.domElement);
 
@@ -71,7 +80,8 @@ export class FlightView {
       })
     );
     this.sky.renderOrder = -1; // 最先畫，其他東西蓋在上面
-    this.scene.add(this.sky, groundMesh());
+    this.ground = groundMesh();
+    this.scene.add(this.sky, this.ground, this.whiteout);
     this.tokyo = makeAirport('東京國際空港 HANEDA');
     this.taoyuan = makeAirport('台灣桃園國際機場 TAOYUAN');
     const tex = cloudTexture();
@@ -184,8 +194,17 @@ export class FlightView {
     this.sky.position.copy(this.rig.position);
     this.sky.material.uniforms.white!.value = c;
     const where = sceneAt(t);
-    this.tokyo.visible = where === 'tokyo';
-    this.taoyuan.visible = where === 'taoyuan';
+    // 起降：窗外先叫城市用這個角度畫（畫在下層的城市畫布），畫得了這層就只畫機艙、機翼、雲
+    this.camera.updateWorldMatrix(true, false);
+    this.camera.getWorldPosition(this.camWorld);
+    this.camera.getWorldQuaternion(this.camQuat);
+    const city = where !== 'fuji' && !!this.backdrop?.({ x: this.camWorld.x, y: this.camWorld.y, z: this.camWorld.z - RUNWAY_START }, this.camQuat, this.camera.fov);
+    this.sky.visible = this.ground.visible = !city;
+    this.whiteout.visible = city;
+    this.whiteout.position.copy(this.rig.position);
+    (this.whiteout.material as THREE.MeshBasicMaterial).opacity = c;
+    this.tokyo.visible = !city && where === 'tokyo';
+    this.taoyuan.visible = !city && where === 'taoyuan';
     this.cloudsA.visible = where !== 'fuji';
     this.cloudsB.visible = where === 'fuji';
     if (this.terrain) this.terrain.visible = where === 'fuji';
