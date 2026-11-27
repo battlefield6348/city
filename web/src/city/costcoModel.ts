@@ -4,6 +4,7 @@ import { dishes, ingredients } from './homeCookingRules';
 import { COOKING_START, COOKING_STATIONS, type HomeCooking } from './homeCooking';
 import type { HomePig } from './homePig';
 import { makeHomePigView } from './homePigModel';
+import { HomeArcades } from './arcade/cabinets';
 import type { Point } from './walk';
 // 好市多（Costco）超大型旗艦倉儲賣場（52×36）與城市邊陲我的住家（電玩小屋）的 3D 模型（S160，Three.js）
 // 比例基準：場景 1 單位 ≈ 3.75 公尺，人物高 AVATAR_HEIGHT = 0.48（約 180cm）、人眼高 EYE_HEIGHT = 0.43：
@@ -856,6 +857,7 @@ async function loadGif(url: string): Promise<{ frames: ImageBitmap[]; delays: nu
 }
 
 export interface HomeView {
+  arcades: HomeArcades;
   root: THREE.Group;
   ps5Console: THREE.Object3D;
   gta6Case: THREE.Object3D;
@@ -985,7 +987,6 @@ const HOME_FILES: Record<string, { url: string; fit: HomeFit; yaw?: number }> = 
   towelRack: { url: 'home/towel-rack.glb', fit: { len: 0.2 } },
   toiletPaper: { url: 'home/toilet-paper.glb', fit: { len: 0.055 } },
   bathVanity: { url: 'home/wardrobe.glb', fit: { len: 0.7, height: 0.16 } },
-  arcade: { url: 'home/arcade.glb', fit: { height: 0.48 }, yaw: -Math.PI / 2 }, // 約 1.8 公尺高的街機台（原本用鐵管、圓環拼的賽車模擬器，2026-11-19 使用者：素材不真實）
   monitor: { url: 'home/monitor.glb', fit: { len: 0.29 }, yaw: Math.PI }, // 約 34 吋（2026-11-20 使用者：螢幕還是太小） // 約 27 吋螢幕（原本用方塊當螢幕框，2026-11-19 使用者：電競室物品像色塊）
   keyboard: { url: 'home/keyboard.glb', fit: { len: 0.12 }, yaw: Math.PI },
   // 車庫擺著看的車（2026-11-20 使用者：超跑先擺著看）：沿用城裡的車模型，車頭朝車庫門（北）
@@ -1132,8 +1133,6 @@ function homeItems(home: Home, sofaX: number, sofaZ: number, bedX: number, bedZ:
     it('controller', -0.95, -1.6, -0.6, 0.12),
     it('beanbag', -1.42, -2.0, -Math.PI / 2 + 0.3, 0, '#17365d'),
     it('beanbag', -1.42, -1.7, -Math.PI / 2 - 0.3, 0, '#17365d'),
-    it('arcade', -2.2, -0.5, Math.PI, 0),
-    it('arcade', -1.9, -0.5, Math.PI, 0),
     // 二樓・西南：南牆書架（單人沙發椅、閱讀燈原本擺在樓梯上來的走道正中間，2026-11-19 使用者：路中間很奇怪，拿掉）
     // 西翼車庫：北排兩台超跑、南邊一台 SUV（擋路方框在 costco.ts）
     it('garageSupercar', -4.75, -1.55, 0, 0.02),
@@ -1180,7 +1179,7 @@ function marbleTexture(): THREE.CanvasTexture | null {
   return marbleTex;
 }
 
-export function makeHomeView(home: Home): HomeView {
+export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView {
   const root = new THREE.Group();
   root.position.set(home.center.x, 0, home.center.z);
 
@@ -1272,6 +1271,7 @@ export function makeHomeView(home: Home): HomeView {
     addBox(T, 0.04, 1.45, '#44484c', R, 0.25, 0.925)
   ];
   const interior = new THREE.Group();
+  arcades.attach(interior);
   // S186 Kitchen v2.18 原版廚房常駐（櫥櫃、水槽、爐區、延長中島、雙格暫放、盤墊、高腳椅），料理狀態只動食材與動畫
   const kitchenStage = buildKitchenStage();
   root.add(kitchenStage.root);
@@ -3055,6 +3055,7 @@ export function makeHomeView(home: Home): HomeView {
   applyInside();
   return {
     root,
+    arcades,
     ps5Console,
     gta6Case,
     setDoor,
