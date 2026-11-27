@@ -208,8 +208,8 @@ export async function seatPassengers(cabin: THREE.Group, rows: number[]) {
     const clip = THREE.AnimationClip.findByName(src.animations, 'sit');
     const body = cloneSkinned(src.scene);
     const box = new THREE.Box3().setFromObject(src.scene);
-    body.scale.setScalar(1.1 / (box.max.y - box.min.y));
-    body.position.set(x, FLOOR + 0.1, z);
+    body.scale.setScalar(0.92 / (box.max.y - box.min.y));
+    body.position.set(x, FLOOR + 0.12, z - 0.12); // 坐進椅子裡：頭不穿出椅背、腳不伸進前排（使用者截圖穿模）
     body.rotation.y = Math.PI; // 模型正面 +z，座位朝 -z（不轉的話整艙乘客臉朝後，截圖抓到）
     body.traverse((o) => {
       const m = o as THREE.Mesh;

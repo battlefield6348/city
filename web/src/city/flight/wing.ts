@@ -53,22 +53,25 @@ export function makeWing() {
 
   // 小翼：深藍、往上外翹
   // 形狀 x 是弦長（轉完後 x 大＝往前）、y 往上；頂端偏後＝後掠
-  const wl = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(2.4, 0), new THREE.Vector2(0.9, 3.6), new THREE.Vector2(0.2, 3.6)]);
+  const wl = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(2.6, 0), new THREE.Vector2(0.55, 3.0), new THREE.Vector2(0, 3.0)]);
   const blade = new THREE.Mesh(new THREE.ExtrudeGeometry(wl, { depth: 0.14, bevelEnabled: false }), navy);
   blade.rotation.y = Math.PI / 2;
   const winglet = new THREE.Group();
   winglet.add(blade);
-  winglet.rotation.z = 0.28; // 往外翹
+  winglet.rotation.z = 0.62; // 往外斜翹約 35 度（使用者：太垂直）
   winglet.position.set(-SPAN - 0.1, 0.12, TIP_TE);
   g.add(winglet);
 
   // 襟翼滑軌整流罩：後緣下方往後伸，尾端紅色
+  // 細長、貼在翼下，只在後緣後面露一小截（使用者：太粗、凸太長像避雷針）
   for (const x of [-8, -13, -18.5, -24]) {
-    const z = teZ(x);
-    const fair = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.3, 3.2, 10).rotateX(Math.PI / 2), grey);
-    fair.position.set(x, -0.1, z - 0.6);
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.21, 0.8, 10).rotateX(Math.PI / 2), red);
-    tip.position.set(x, -0.1, z + 1.4);
+    const z = teZ(x), r = x > -15 ? 0.16 : 0.12;
+    const fair = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.75, r, 2.6, 10).rotateX(Math.PI / 2), grey);
+    fair.scale.y = 0.7; // 扁一點，像整流罩不像管子
+    fair.position.set(x, -0.08, z - 1.0);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(r * 0.76, 0.45, 10).rotateX(Math.PI / 2), red);
+    tip.scale.y = 0.7;
+    tip.position.set(x, -0.08, z + 0.52);
     g.add(fair, tip);
   }
 

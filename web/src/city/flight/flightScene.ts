@@ -54,11 +54,11 @@ export class FlightView {
     this.scene.add(sun);
 
     this.sky = new THREE.Mesh(
-      new THREE.SphereGeometry(150000, 32, 16),
+      new THREE.SphereGeometry(50000, 32, 16), // 半徑 15 萬時被遠裁切面切掉一塊塊，露出黑底（使用者回報的閃爍黑塊，實測只畫天空時 14 萬個黑點）；最先畫又不做深度測試，大小不影響其他東西
       new THREE.ShaderMaterial({
         side: THREE.BackSide,
         depthWrite: false,
-        depthTest: false, // 天空球沒走對數深度、又貼著遠裁切面，做深度測試會一格一格漏成黑塊（使用者回報窗外閃黑塊）
+        depthTest: false, // 最先畫的背景，其他東西都蓋在上面
         fog: false,
         uniforms: { top: { value: SKY_TOP.clone() }, horizon: { value: SKY_HORIZON.clone() }, white: { value: 0 } },
         vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
