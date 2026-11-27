@@ -2661,6 +2661,7 @@ export class CityScene {
   private cbGo: number | null = null;
   private cbRun: { role: Role; go: number } | null = null;
   private cbView: { go: number; rig: CombinerRig; hatches: Map<Role, ReturnType<typeof makeHatch>>; mark: ReturnType<typeof makeMonsterMark>; bolts: number } | null = null;
+  private cbCruise: number | null = null; // 前往合體地點時最低飛多高：全城最高的東西再高 4（S207，第一次用到才量，重建清掉）
   private cbSkip = 0; // 按住空白鍵跳過合體動畫：自己這邊的畫面往後推幾秒（S207）
   private cbSpaceAt: number | null = null;
   private cbLast = '';
@@ -16658,6 +16659,7 @@ export class CityScene {
   /** 合體出擊平台（S207）：機場、碼頭、基地都有才放，掛在郊區群組（重建、dropSuburbs 一起收，CSS2D 的 DOM 也是）。 */
   private placeCombinerPads(g: THREE.Group) {
     const airport = this.highway?.airport ?? null;
+    this.cbCruise = null;
     this.cbPads = PLAY && this.suburbs ? combinerPads(airport, seaLayout(this.suburbs), this.suburbs.base) : null;
     this.cbSites = this.cbPads && airport && this.layout ? combinerSites(walkBounds(this.layout), airport.side) : null;
     if (!this.cbPads) return;
@@ -16741,7 +16743,7 @@ export class CityScene {
       return;
     }
     if (t > ARRIVE) { this.combineCamera(t - ARRIVE); return; }
-    const v = vehiclePose(pad, this.cbSites.join, t);
+    const v = vehiclePose(pad, this.cbSites.join, t, this.combinerCruise());
     this.eye.set(v.x, Math.max(v.y, 0) + EYE_HEIGHT, v.z); // 別人那邊照這個位置收（名牌、小地圖）
     const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
     const side = t < 2;
@@ -16796,7 +16798,7 @@ export class CityScene {
     const heading = robotHeading(join, this.cbSites.monster);
     const frames = {} as Record<Role, Frame>;
     for (const role of ROLES) {
-      frames[role] = vehicleFrame(this.cbPads[role], join, heading, t);
+      frames[role] = vehicleFrame(this.cbPads[role], join, heading, t, this.combinerCruise());
       this.cbView.hatches.get(role)!.set(hatchOpen(t));
     }
     this.cbView.rig.obj.visible = t <= RUN_END;
@@ -16812,6 +16814,10 @@ export class CityScene {
         this.bolts.push({ group: bolt, age: 0 });
       }
     }
+  }
+
+  private combinerCruise() {
+    return (this.cbCruise ??= new THREE.Box3().setFromObject(this.city).max.y + 4);
   }
 
   private dropCombinerView() {

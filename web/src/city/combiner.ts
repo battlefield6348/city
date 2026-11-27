@@ -94,7 +94,7 @@ export const ARRIVE = SORTIE + TRAVEL; // 三台到合體地點，接著合體
 export const POSE = 4; // 合體完成擺姿勢多久（第 3 段接駕駛室）
 export const RUN_END = ARRIVE + COMBINE + POSE;
 const DEPTH = 3; // 地下機庫多深
-const HOP = 6; // 地面載具前往途中跳多高越過城市（過場，不被建築擋）
+const LIFT = 8; // 裝甲車、鑽頭戰車出地面後原地噴射升到多高（不往前開，出擊口旁邊的東西撞不到）
 
 export interface VehiclePose { x: number; y: number; z: number; heading: number; pitch: number }
 
@@ -118,16 +118,16 @@ function sortie(role: Role, t: number): { along: number; y: number; pitch: numbe
     return { along: 10 + 40 * k * k, y: 14 * k * k, pitch: 0.12 + 0.25 * smooth(k) };
   }
   if (role === 'arms') {
-    // 碼頭地面裂開，升降台推上來，往前衝
+    // 碼頭地面裂開，升降台推上來，警示燈轉一下，原地噴射升空
     if (t < 2.5) return { along: 0, y: lerp(-DEPTH, 0, smooth(t / 2.5)), pitch: 0 };
-    const k = (t - 2.5) / 3.5;
-    return { along: 15 * k * k, y: 0, pitch: 0 };
+    const k = (t - 3.5) / 2.5;
+    return { along: 0, y: t < 3.5 ? 0 : LIFT * k * k, pitch: 0 };
   }
-  // 腳：地面龜裂，鑽頭戰車鑽破地面往上跳，落地往前開
+  // 腳：地面龜裂，鑽頭戰車鑽破地面往上跳（只往前一點），落地後原地噴射升空
   if (t < 1.5) return { along: 0, y: -DEPTH, pitch: 0.6 };
-  if (t < 3) { const k = (t - 1.5) / 1.5; return { along: 3 * k, y: lerp(-DEPTH, 0, k) + 1.5 * Math.sin(Math.PI * k), pitch: 0.6 * (1 - k) }; }
-  const k = (t - 3) / 3;
-  return { along: 3 + 12 * k * k, y: 0, pitch: 0 };
+  if (t < 3) { const k = (t - 1.5) / 1.5; return { along: 1.2 * k, y: lerp(-DEPTH, 0, k) + 1.5 * Math.sin(Math.PI * k), pitch: 0.6 * (1 - k) }; }
+  const k = (t - 3.5) / 2.5;
+  return { along: 1.2, y: t < 3.5 ? 0 : LIFT * k * k, pitch: 0 };
 }
 
 function sortiePose(pad: Pad, t: number): VehiclePose {
@@ -135,8 +135,8 @@ function sortiePose(pad: Pad, t: number): VehiclePose {
   return { x: pad.from.x + Math.sin(pad.heading) * s.along, y: s.y, z: pad.from.z + Math.cos(pad.heading) * s.along, heading: pad.heading, pitch: s.pitch };
 }
 
-/** go 之後 t 秒時載具的樣子（t < 0 停在地下）。每個分頁照同一個 go 算，不用同步位置。 */
-export function vehiclePose(pad: Pad, join: Point, t: number): VehiclePose {
+/** go 之後 t 秒時載具的樣子（t < 0 停在地下）。每個分頁照同一個 go 算，不用同步位置。cruise：前往途中最低要飛多高（全城最高的建築再高一點，越過城市不穿樓）。 */
+export function vehiclePose(pad: Pad, join: Point, t: number, cruise = 0): VehiclePose {
   if (t <= SORTIE) return sortiePose(pad, Math.max(0, t));
   // 前往：三次 Hermite 曲線接上出擊結束時的速度（不會在半空急停再出發），到合體位置時速度歸零
   const p0 = sortiePose(pad, SORTIE), before = sortiePose(pad, SORTIE - 0.05);
@@ -145,7 +145,8 @@ export function vehiclePose(pad: Pad, join: Point, t: number): VehiclePose {
   const k = clamp01((t - SORTIE) / TRAVEL);
   const at = (k: number) => {
     const h00 = 2 * k ** 3 - 3 * k ** 2 + 1, h10 = k ** 3 - 2 * k ** 2 + k, h01 = -2 * k ** 3 + 3 * k ** 2;
-    const hop = pad.role === 'head' ? 0 : HOP * Math.sin(Math.PI * k);
+    // 中段抬到 cruise 以上：sin 曲線頭尾為 0，接得上出擊與落地
+    const hop = Math.max(0, cruise - Math.max(p0.y, p1.y)) * Math.sin(Math.PI * k);
     return { x: h00 * p0.x + h10 * m.x + h01 * p1.x, y: h00 * p0.y + h10 * m.y + h01 * p1.y + hop, z: h00 * p0.z + h10 * m.z + h01 * p1.z };
   };
   const p = at(k);
@@ -163,9 +164,9 @@ export interface Frame extends VehiclePose { scale: number }
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** 載具整台的位置（零件「載具時」的座標照它擺）：到合體地點前同 vehiclePose；合體開始後 RISE 秒內升到 FORMATION、轉向、變大 GROW 倍。 */
-export function vehicleFrame(pad: Pad, join: Point, heading: number, t: number): Frame {
-  if (t <= ARRIVE) return { ...vehiclePose(pad, join, t), scale: 1 };
-  const from = vehiclePose(pad, join, ARRIVE);
+export function vehicleFrame(pad: Pad, join: Point, heading: number, t: number, cruise = 0): Frame {
+  if (t <= ARRIVE) return { ...vehiclePose(pad, join, t, cruise), scale: 1 };
+  const from = vehiclePose(pad, join, ARRIVE, cruise);
   const k = smooth((t - ARRIVE) / RISE);
   const f = FORMATION[pad.role];
   const c = Math.cos(heading), s = Math.sin(heading); // 機器人座標 → 世界（同 three 的 rotation.y）

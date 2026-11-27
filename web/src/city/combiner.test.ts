@@ -149,3 +149,23 @@ describe('PARTS／partBlend', () => {
     expect(eyesGlow(COMBINE)).toBe(1);
   });
 });
+
+describe('出擊不撞東西', () => {
+  const pads = combinerPads(airport, sea, base)!;
+  const join = { x: -40, z: 0 };
+  it('裝甲車、鑽頭戰車出地面後原地升空：出擊期間離出擊口水平不超過 1.5', () => {
+    for (const role of ['arms', 'legs'] as const) for (let t = 0; t <= SORTIE; t += 0.1) {
+      const p = vehiclePose(pads[role], join, t);
+      expect(Math.hypot(p.x - pads[role].from.x, p.z - pads[role].from.z)).toBeLessThan(1.5);
+    }
+    expect(vehiclePose(pads.arms, join, SORTIE).y).toBeGreaterThan(5);
+  });
+  it('前往途中越過城市時高過 cruise（全城最高的建築）', () => {
+    for (const role of ['head', 'arms', 'legs'] as const) {
+      const mid = vehiclePose(pads[role], join, SORTIE + TRAVEL / 2, 60);
+      expect(mid.y).toBeGreaterThan(55);
+      const end = vehiclePose(pads[role], join, ARRIVE, 60), slot = slotOf(role, join);
+      expect(end.y).toBeCloseTo(slot.y);
+    }
+  });
+});
