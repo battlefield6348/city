@@ -109,11 +109,12 @@ if (wxHole.z > wxHole.x) {
 const patched = new WeakSet<THREE.Material>();
 
 /** 給一個室外材質加上積雪與濕地（Lambert／Phong／Standard；其他種類、已補過的跳過）。保留原本的 onBeforeCompile 與快取鍵。 */
-export function patchWeather(mat: THREE.Material) {
-  if (patched.has(mat)) return;
+/** 補上積雪濕地；回傳這次有沒有真的改（改了要重編著色器）。 */
+export function patchWeather(mat: THREE.Material): boolean {
+  if (patched.has(mat)) return false;
   patched.add(mat);
-  if (!(mat instanceof THREE.MeshLambertMaterial || mat instanceof THREE.MeshPhongMaterial || mat instanceof THREE.MeshStandardMaterial)) return;
-  if (mat.transparent && mat.opacity < 0.6) return; // 玻璃、光暈不積雪
+  if (!(mat instanceof THREE.MeshLambertMaterial || mat instanceof THREE.MeshPhongMaterial || mat instanceof THREE.MeshStandardMaterial)) return false;
+  if (mat.transparent && mat.opacity < 0.6) return false; // 玻璃、光暈不積雪
   const prev = mat.onBeforeCompile;
   const prevKey = mat.customProgramCacheKey;
   mat.onBeforeCompile = (shader, renderer) => {
@@ -125,14 +126,16 @@ export function patchWeather(mat: THREE.Material) {
   };
   mat.customProgramCacheKey = () => `${prevKey.call(mat)}|wx`;
   mat.needsUpdate = true;
+  return true;
 }
 
-/** 整個群組裡的網格材質都補上（新加的物件下次呼叫才補；已補過的不重做）。 */
+/** 整個群組裡的網格材質都補上（新加的物件下次呼叫才補；已補過的不重做）；回傳這次新改了幾個。 */
 export function patchWeatherTree(root: THREE.Object3D) {
+  let n = 0;
   root.traverse((o) => {
     if (!(o as THREE.Mesh).isMesh || o.userData.noWeather) return;
     const m = (o as THREE.Mesh).material;
-    if (Array.isArray(m)) m.forEach(patchWeather);
-    else if (m) patchWeather(m);
+    for (const mat of Array.isArray(m) ? m : m ? [m] : []) if (patchWeather(mat)) n++;
   });
+  return n;
 }

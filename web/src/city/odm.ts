@@ -1,7 +1,7 @@
 // 鉤索裝置（S188，純函式）：城裡有人變成巨人時，其他走路的人武器換成鉤索加刀。
 // 右鍵射釘，按著就往釘點飛過去（2026-11-25 使用者：改成往錨點前進），原本的速度保留，所以飛的是弧線；
 // 繩子只會變短不會變長（拉直時照單擺約束），放開右鍵就沿當下的速度（切線）飛出去；
-// 空中受重力；左鍵在巨人後頸 NAPE_REACH 內砍一刀就倒（其他攻擊打巨人沒用）。
+// 空中受重力；左鍵砍得到後頸（napeInReach）一刀就倒（其他攻擊打巨人沒用）。
 type V3 = { x: number; y: number; z: number };
 
 export const ODM_RANGE = 30; // 釘槍射多遠（約 110 公尺；2026-11-25 使用者：70 太遠，可以拉到超遠的地方）
@@ -11,7 +11,15 @@ export const ODM_PULL_FAST = 22; // 按住空白鍵拉得更快
 export const ODM_MIN_ROPE = 2; // 拉到這麼近就停在釘點旁
 export const ODM_STEER = 5; // 空中 WASD 微調的加速度
 export const ODM_MAX_SPEED = 20; // 2026-11-25 使用者：太快難操控，40 → 20，拉力、噴氣一起放慢
-export const NAPE_REACH = 3; // 離巨人後頸多近砍得到
+export const NAPE_CLOSE = 3; // 離巨人後頸這麼近，哪個方向都砍得到
+// 2026-11-27 使用者：拿掉自動射後頸後太難砍，折衷放寬到約 20 公尺，但 NAPE_CLOSE 以外只有從背後（NAPE_BACK 內）才算
+export const NAPE_REACH = 5.3;
+export const NAPE_BACK = Math.PI / 3; // 巨人背後左右各 60 度
+
+/** 刀砍不砍得到後頸：dist 是到後頸的距離、behind 是人在不在巨人背後 NAPE_BACK 內。 */
+export function napeInReach(dist: number, behind: boolean) {
+  return dist <= NAPE_CLOSE || (dist <= NAPE_REACH && behind);
+}
 export const ODM_GAS = 8; // 空中按 Shift 往視線方向噴氣的加速度
 export const HOOK_YANK = 7; // 在地上射釘，先往釘點拉一下（直接進入擺盪）
 

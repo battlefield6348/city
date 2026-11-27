@@ -10,6 +10,15 @@ describe('parsePeer', () => {
     // 開小飛機（S40-3）：仰角、傾斜夾住，只算飛機的
     expect(parsePeer({ m: 'plane', x: 0, z: 0, h: 0, j: 20, pi: 0.3, ro: -9 }, 7)).toMatchObject({ mode: 'plane', jump: 20, pitch: 0.3, roll: -1.2 });
     expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, pi: 0.3 }, 7)).toMatchObject({ pitch: 0 });
+    // 鉤索噴瓦斯 og：只收走路時的 1、2
+    expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, og: 2 }, 7)?.gas).toBe(2);
+    expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, og: 5 }, 7)?.gas).toBeUndefined();
+    expect(parsePeer({ m: 'drive', x: 0, z: 0, h: 0, og: 1 }, 7)?.gas).toBeUndefined();
+    // 鉤索釘點 oa：走路時三個有限數字才收
+    expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, oa: [1, 2, 3] }, 7)?.hook).toEqual({ x: 1, y: 2, z: 3 });
+    expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, oa: [1, 'a', 3] }, 7)?.hook).toBeUndefined();
+    expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, lv: 1 }, 7)?.levi).toBe(true);
+    expect(parsePeer({ m: 'drive', x: 0, z: 0, h: 0, lv: 1 }, 7)?.levi).toBeUndefined();
     // 閃大燈只算開車的
     expect(parsePeer({ m: 'drive', x: 0, z: 0, h: 0, lt: 1 }, 7)).toMatchObject({ lights: true });
     expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, lt: 1 }, 7)).toMatchObject({ lights: false });

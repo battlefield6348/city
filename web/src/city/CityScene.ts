@@ -16,6 +16,7 @@ import { updateShiftKeys } from './shiftInput';
 import { slideSeaBodies } from './swimCollision';
 import { BeachTrails } from './beachTrails';
 import { applySwimPose, clearSwimPose } from './swimPose';
+import { LEVI_ABOVE, LEVI_RATE, applyLeviSpin, clearLeviSpin, disposeLeviFlash, makeLeviFlash, placeLeviFlash } from './leviSpin';
 import { seaSurfaceAt, shoreIsWet } from './seaSurface';
 import { freshSwim, hitSwimRing, stepSwimming, swimSink, swimSpeed, SWIM_SECONDS, type SwimStatus } from './swimming';
 import { setSwimRing } from './swimRing';
@@ -162,7 +163,7 @@ import { gltfLoader } from './gltfLoader';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { BREATH_BOOM, KAIJU_BODY, BREATH_MIN, BREATH_RANGE, BREATH_TICK, stepEnergy, KAIJU_DEATH, KAIJU_HP, KAIJU_REGEN, KAIJU_REGEN_DELAY, kaijuDamage, kaijuDistance, rayKaiju, KAIJU_CAM, KAIJU_HEIGHT, KAIJU_RUN, KAIJU_SECONDS, KAIJU_WALK, KONAMI, KONAMI_REVERSE, kaijuLeft, konami, NPC_KAIJU_FOCUS, NPC_KAIJU_NAME, NPC_KAIJU_REACH, npcKaijuId, npcKaijuOwner, pickPrey, TITAN_ARRIVAL_R, TITAN_CAM, TITAN_CODE, TITAN_CODE_REVERSE, TITAN_RUN, TITAN_WALK, VENT_CHARGE, VENT_COOLDOWN, VENT_MIN, VENT_SHOW, ventRadius } from './kaiju';
 import { disposeBolt, makeBolt, makeTitan, stepBolt, titanTemplate } from './titanModel';
-import { HOOK_YANK, NAPE_REACH, ODM_MAX_SPEED, ODM_RANGE, stepOdm } from './odm';
+import { HOOK_YANK, NAPE_BACK, NAPE_REACH, ODM_MAX_SPEED, ODM_RANGE, napeInReach, stepOdm } from './odm';
 import { SCOUT_AREA, SCOUT_COUNT, SCOUT_DEAD_KEEP, SCOUT_RESPAWN, blastScouts, hookPoint, spawnScout, spawnScouts, stepScout, type Scout, type TitanFrame } from './scouts';
 import { aimRope, scoutRope } from './scoutModel';
 import { HORSE_SEAT, dropHorse, horseKit, makeHorse, poseHorse, type HorseKit, type HorseRig } from './horseModel';
@@ -497,17 +498,19 @@ const BAIL_SAFE_KMH = 20;
 const BAIL_MAX_DAMAGE = 0.9; // 剛好低於致死時速時扣幾成血
 const TUMBLE_KEEP = 0.5;
 const TUMBLE_FRICTION = 4;
+const ODM_SLIDE_FRICTION = 8; // 鉤索沒繩子貼地滑行的減速（每秒少多少速度；最快 20 約 2.5 秒滑停）
+const ODM_SLIDE_STOP = 0.5; // 滑到比這慢才停下、回到走路／停在屋頂
+const LEVI_PULL = 6; // 旋轉斬時後頸在這麼近內才會被吸過去（約 22 公尺，比砍得到的 NAPE_REACH 多一點；2026-11-27 使用者：太遠就吸很怪）
+const LEVI_PULL_ACCEL = 30; // 吸過去的加速度
+const LEVI_NEAR = 15; // 旋轉斬：巨人後頸在水平這麼近內才算「在巨人上方」
+const ODM_ROOF_WALK = WALK_SPEED * RUN_FACTOR; // 沒繩子站在頂上時 WASD 走的速度（Shift 是噴氣，所以直接用跑的速度）
 const MOTO_THROW_KMH = 35;
 const LAND_SHAKE_MIN = 0.6; // 落地往下速度超過這個才震鏡頭（S50）
 const LAND_SHAKE = 0.012; // 落地每單位／秒震多大
 const CRASH_SHAKE = 0.006; // 撞擊每單位/秒震多大（弧度）
-const NAPE_AIM = 0.12; // 準心離後頸紅點幾弧度內，左鍵就往後頸射繩（S188）
-const ZIP_SPEED = 18; // 左鍵射後頸那條繩子把人直直拉過去的速度
 const HORSE_GONE = 25; // 自己叫的馬沒人騎、人離開這麼遠就收掉（S197）
 const SLAY_WATCH_MS = 3000; // 砍了巨人後頸之後多久內看到牠倒下才算自己砍倒的（S197）
-const TITAN_BODY_R = 2.2; // 鉤索飛行時巨人身體擋人的圓柱半徑（後頸在中心後 1.2，NAPE_REACH 3 砍得到）
-const NAPE_HOOK = 20; // 離後頸多近才射得到（約 75 公尺）
-const NAPE_BACK = Math.PI / 3; // 要在巨人背後左右各 60 度內
+const TITAN_BODY_R = 2.2; // 鉤索飛行時巨人身體擋人的圓柱半徑（後頸在中心後 1.2，NAPE_CLOSE 3 內砍得到）
 const NPC_PLAYER_CHANCE = 0.15; // 電腦怪獸挑目標時把玩家列進去的機率（S188）
 const NPC_TITAN_REACH = 5; // 電腦巨人走到離目標多近開始爆發
 const NPC_VENT_R = 12; // 電腦巨人蒸氣爆發的半徑
@@ -1656,6 +1659,10 @@ interface Peer {
   // 頂樓跳傘（S36）：畫出來的離地高度（往收到的 jump 平滑靠近，每秒只收十則，掉下來會一格一格跳）、開傘時才建的傘
   lift: number;
   canopy: THREE.Group | null;
+  gasT?: number; // 鉤索噴瓦斯的倒數（他送 og 時照畫）
+  rope?: THREE.Mesh; // 他射出的鉤索（oa），幾何材質整頁共用
+  leviT?: number; // 他旋轉斬（lv）轉了幾秒
+  leviFlash?: THREE.Mesh; // 他旋轉斬的刀光
   held?: Held | null; // 手上的槍（S35-3）
   heli?: HeliModel | null; // 開著的直升機（S35）
   plane?: SmallPlane | null; // 開著的小飛機（S40-3）
@@ -2689,8 +2696,7 @@ export class CityScene {
   private kaijuKit: KaijuKit | null = null;
   private titanKit: KaijuKit | null = null; // 巨人（S188）：市民模型放大
   // 鉤索裝置（S188）：城裡有別人變成巨人時，武器換成刀、右鍵射釘擺盪（odm.ts）；odm 不是 null 就是在空中（或站在屋頂上等下一次射釘）
-  // slash：繩子釘在那隻巨人的後頸上、拉到砍得到就砍（連線編號、還剩幾秒；2026-11-25 使用者：對後頸按攻擊是射新的線收縮拉過去）
-  private odm: { vel: THREE.Vector3; anchor: THREE.Vector3 | null; rope: number; on: { id: number; off: THREE.Vector3 } | null; slash: { id: number; left: number } | null } | null = null;
+  private odm: { vel: THREE.Vector3; anchor: THREE.Vector3 | null; rope: number; on: { id: number; off: THREE.Vector3 } | null} | null = null;
   private odmPrevWeapon: Weapon | null = null; // 換成刀之前拿的武器，巨人不見了換回來
   private odmFx: { rope: THREE.Mesh; tip: THREE.Mesh; aim: THREE.Mesh; napes: THREE.Mesh[]; blades: THREE.Group[]; aimAt: number } | null = null; // 繩子、釘點、落點提示、後頸標記、雙刀
   // breath：左鍵按著噴光束（tick／boom 是下次拆樓、爆炸的倒數，to 是這格光束終點，送給別人畫）
@@ -3203,6 +3209,10 @@ export class CityScene {
     if (this.armyCrash) [w.av, this.armyCrash] = [this.armyCrash, null];
     if (this.npc) w.nk = packNpcKaiju(this.npcWire());
     if (this.scoutUniform) w.sc = 1; // 選了調查兵團角色：別人也畫成一直穿制服（S197）
+    if (w.m === 'walk' && this.odmGasOn) w.og = this.odmGasOn;
+    if (w.m === 'walk' && this.odm && this.leviT !== null) w.lv = 1; // 旋轉斬：別人照畫
+    const oa = this.odm?.anchor;
+    if (w.m === 'walk' && oa) w.oa = [Math.round(oa.x * 100) / 100, Math.round(oa.y * 100) / 100, Math.round(oa.z * 100) / 100]; // 鉤索釘點：別人也畫得到繩子
     return w;
   }
 
@@ -3472,6 +3482,8 @@ export class CityScene {
     this.dropPeerCar(p);
     if (p.kaiju) dropKaiju(p.kaiju);
     if (p.beam) disposeBeam(p.beam);
+    if (p.rope) this.scene.remove(p.rope);
+    if (p.leviFlash) disposeLeviFlash(p.leviFlash);
     if (p.canopy) {
       this.scene.remove(p.canopy);
       disposeCanopy(p.canopy);
@@ -3594,16 +3606,32 @@ export class CityScene {
         p.rig.root.rotation.set(0, heading, 0);
         // 騎摩托車、坐後座（S43）的動作照模式給：carride 的封包不帶動作，照 p.state.pose 會每格 idle／pillion 來回重設（審查抓到）
         clearSwimPose(p.rig.root);
+        clearLeviSpin(p.rig.root);
         setPose(p.rig, p.state.mode === 'drive' ? (isScooter(p.car?.variant ?? p.state.variant) ? 'idle' : isChair(p.car?.variant ?? p.state.variant) ? 'pillion' : 'ride') : p.state.mode === 'carride' ? 'pillion' : p.state.pose); // 滑板車（S158）站著騎、辦公椅（S163）坐著
         p.rig.mixer.update(this.animDt(p.rig, p.rig.root.position, dt));
         if (p.state.mode === 'walk' && p.state.pose !== 'die' && this.floatingAt(p.shown, ground + p.lift)) applySwimPose(p.rig.root, Math.hypot(p.motion.x, p.motion.z) > 0.05, (p.state.swim?.drowning ?? 0) > 0, Date.now()/1000);
         poseRite(p.rig.root, p.state.rite, Date.now() / 1000);
+        p.leviT = p.state.levi ? (p.leviT ?? 0) + dt : 0;
+        const spun = p.state.levi && !helm ? p.leviT : null;
+        if (spun !== null) applyLeviSpin(p.rig.root, spun * LEVI_RATE);
+        if (spun !== null && !p.leviFlash) this.scene.add((p.leviFlash = makeLeviFlash()));
+        if (p.leviFlash) placeLeviFlash(p.leviFlash, p.rig.root, spun);
         this.poseCookingArm(p.rig.root, this.cookingPeerAction.get(id));
         this.homeView?.setCookingCarry(p.rig.root, this.cookingPeerCarry.get(id) ?? null);
         if (p.state.rite?.kind === 'pew') this.alignHomeSeat(p.rig.root, p.shown);
         // 泡湯（S122）：畫在池底只露頭肩；位置本來就照池底高度，rest 確保對方送的層不對時也不會浮在水面上
         if (p.state.rest === 'soak') p.rig.root.position.y = Math.min(p.rig.root.position.y, SPRING.floor + Math.max(0, p.lift));
         p.rig.root.visible = !helm;
+      }
+      if (p.state.gas && p.rig && !helm) {
+        const m = p.motion;
+        p.gasT = this.puffGas((p.gasT ?? 0) - dt, p.rig.root.position.clone().setY(p.rig.root.position.y + EYE_HEIGHT * 0.55), new THREE.Vector3(m.x, m.jump, m.z), p.state.gas === 2, new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading)));
+      }
+      const hook = p.rig && !helm ? p.state.hook : undefined;
+      if (hook && !p.rope) this.scene.add((p.rope = scoutRope()));
+      if (p.rope) {
+        p.rope.visible = !!hook;
+        if (hook) aimRope(p.rope, p.rig!.root.position.clone().setY(p.rig!.root.position.y + EYE_HEIGHT * 0.5), new THREE.Vector3(hook.x, hook.y, hook.z));
       }
       if (helm) p.tag.visible = false;
       // 別人手上的槍（S35-3）
@@ -8332,8 +8360,10 @@ export class CityScene {
     this.weatherPatchAt -= dt;
     if (this.weatherPatchAt <= 0) {
       this.weatherPatchAt = 1;
-      patchWeatherTree(this.city);
-      if (this.suburbGroup) patchWeatherTree(this.suburbGroup);
+      const fresh = patchWeatherTree(this.city) + (this.suburbGroup ? patchWeatherTree(this.suburbGroup) : 0);
+      // 改了材質要重編著色器：three 照「第一次出現在畫面上」才編，轉頭看到新東西時一格卡幾百毫秒、畫面跳一段（2026-11-26 使用者錄影，
+      // Windows 編得特別慢）。改完就把整個場景先在背景編好（compileAsync 有平行編譯時不擋畫面），之後轉頭不再現編
+      if (fresh) this.renderer.compileAsync(this.scene, this.camera).catch(() => {});
     }
     const g = this.weatherFx.ground();
     const k = this.pixelOn ? 0 : this.timeMix;
@@ -10837,6 +10867,14 @@ export class CityScene {
         b.position.copy(new THREE.Vector3(HELD_OFFSET.x * side, HELD_OFFSET.y, HELD_OFFSET.z)).applyAxisAngle(UP, r.rotation.y).add(r.position);
         b.rotation.set(0, r.rotation.y - Math.PI / 2, 0);
         b.scale.setScalar(1);
+        const spin = this.odm && this.leviT !== null ? this.leviT * LEVI_RATE : null;
+        if (spin !== null) {
+          // 旋轉斬：刀跟著身體繞前方的軸轉（同 applyLeviSpin 的中心）
+          const fwd = new THREE.Vector3(Math.sin(r.rotation.y), 0, Math.cos(r.rotation.y));
+          const c = r.position.clone().setY(r.position.y + 0.23);
+          b.position.sub(c).applyAxisAngle(fwd, spin).add(c);
+          b.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(fwd, spin));
+        }
       }
       b.rotateZ(0.45 - swing * 1.3); // 平常刀尖往上翹（2026-11-25 使用者：往下怪怪的），揮刀往前下劈
     });
@@ -10883,13 +10921,12 @@ export class CityScene {
     this.resThreats.push({ x: this.eye.x, z: this.eye.z, r: SCARE.melee }); // 打人嚇到旁邊的居民（S53）
     // 巨人的後頸（S188）：刀砍得到就一刀斃命（巨人那邊照距離再驗一次）
     for (const [id, p] of this.peers) {
-      if (w !== 'knife' || !p.kaiju?.titan || p.state.kaijuHp <= 0 || this.napeOf(p.kaiju).distanceTo(this.eye) > NAPE_REACH) continue;
+      if (w !== 'knife' || !p.kaiju?.titan || p.state.kaijuHp <= 0 || !napeInReach(this.napeOf(p.kaiju).distanceTo(this.eye), this.behindTitan(p.kaiju))) continue;
       this.hitKaiju(id, w); // 自己叫的電腦巨人直接扣
       this.markHit(id);
       for (let i = 0; i < 12; i++) this.addPuff(this.napeOf(p.kaiju).add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5)), 0.15, 1.5, '#f2efea');
       return;
     }
-    if (w === 'knife' && this.hookNape()) return; // 對著後頸但太遠：射繩拉過去（S188）
     const to = punchTarget(this.eye, { x: look.x, z: look.z }, others, WEAPONS[w].range);
     if (to !== null) {
       this.hits.push({ to, w });
@@ -13712,7 +13749,7 @@ export class CityScene {
   }
 
   private startOdm() {
-    this.odm ??= { vel: new THREE.Vector3(0, 0, 0), anchor: null, rope: 0, on: null, slash: null };
+    this.odm ??= { vel: new THREE.Vector3(0, 0, 0), anchor: null, rope: 0, on: null };
     this.jumpY = this.jumpV = 0;
     return this.odm;
   }
@@ -13727,14 +13764,13 @@ export class CityScene {
     const o = this.startOdm();
     o.anchor = t.at;
     o.on = t.on;
-    o.slash = null;
     o.rope = t.at.distanceTo(this.eye);
     if (grounded) o.vel.copy(t.at).sub(this.eye).normalize().multiplyScalar(HOOK_YANK);
   }
 
   // 放開右鍵：繩子收掉，照當下的速度（切線）飛出去
   private releaseHook() {
-    if (!this.odm || this.odm.slash) return; // 往後頸拉的那條是左鍵射的，放開右鍵不影響
+    if (!this.odm) return;
     this.odm.anchor = null;
     this.odm.on = null;
   }
@@ -13792,30 +13828,40 @@ export class CityScene {
     }
   }
 
-  // 左鍵對著後頸：往後頸射一條新的繩子，快速收繩拉過去，到了自動砍（flyOdm）。
-  // 是盪過去之後的最後一擊（2026-11-25 使用者：在地上就能瞄準後頸拉過去殺掉太怪）：要已經在空中、離後頸 NAPE_HOOK 內、
-  // 在巨人背後 NAPE_BACK 內、準心對準 NAPE_AIM 內
-  private hookNape(): boolean {
-    if (!this.odmGear() || !this.look.isLocked || !this.odm || this.odm.vel.lengthSq() < 0.01) return false;
-    const look = this.camera.getWorldDirection(new THREE.Vector3());
-    for (const [id, p] of this.liveTitans()) {
-      const nape = this.napeOf(p.kaiju);
-      const h = p.kaiju.root.rotation.y;
-      const back = new THREE.Vector3(-Math.sin(h), 0, -Math.cos(h));
-      const fromNape = this.eye.clone().sub(nape).setY(0);
-      if (nape.distanceTo(this.eye) > NAPE_HOOK || back.angleTo(fromNape) > NAPE_BACK || look.angleTo(nape.clone().sub(this.camera.position)) > NAPE_AIM) continue;
-      const o = this.startOdm();
-      o.anchor = nape;
-      o.on = { id, off: p.kaiju.root.worldToLocal(nape.clone()) };
-      o.rope = nape.distanceTo(this.eye);
-      o.slash = { id, left: 5 };
-      return true;
+  // 腳比附近（水平 LEVI_NEAR 內）活著的巨人後頸高 LEVI_ABOVE 以上
+  private aboveTitan() {
+    const feet = this.feet();
+    return this.liveTitans().some(([, p]) => {
+      const n = this.napeOf(p.kaiju);
+      return Math.hypot(n.x - this.eye.x, n.z - this.eye.z) < LEVI_NEAR && feet > n.y + LEVI_ABOVE;
+    });
+  }
+
+
+  private leviFlash: THREE.Mesh | null = null; // 自己旋轉斬的刀光（第一次轉才建）
+
+  // 人在不在巨人背後左右 NAPE_BACK 內（水平看）
+  private behindTitan(rig: KaijuRig) {
+    const h = rig.root.rotation.y;
+    const from = this.eye.clone().sub(this.napeOf(rig)).setY(0);
+    return from.lengthSq() > 1e-6 && new THREE.Vector3(-Math.sin(h), 0, -Math.cos(h)).angleTo(from) <= NAPE_BACK;
+  }
+
+  // 旋轉斬吸附：最近的後頸在 LEVI_PULL 內就往它加速（不是瞬間拉過去，還要自己轉著掉過去）
+  private leviPull(vel: THREE.Vector3, dt: number) {
+    let best: THREE.Vector3 | null = null;
+    for (const [, p] of this.liveTitans()) {
+      const d = this.napeOf(p.kaiju).sub(this.eye);
+      if (d.length() < LEVI_PULL && (!best || d.length() < best.length())) best = d;
     }
-    return false;
+    if (best && best.lengthSq() > 1e-6) vel.addScaledVector(best.normalize(), LEVI_PULL_ACCEL * dt).clampLength(0, ODM_MAX_SPEED);
   }
 
   private dropOdm() {
     this.odm = null;
+    if (this.avatar) clearLeviSpin(this.avatar.root);
+    this.leviT = null;
+    if (this.leviFlash) this.leviFlash.visible = false;
     if (this.odmFx) this.odmFx.rope.visible = this.odmFx.tip.visible = false;
   }
 
@@ -13834,31 +13880,19 @@ export class CityScene {
     const pos = this.eye;
     const feet = pos.y - EYE_HEIGHT;
     const floor = this.heliFloor({ x: pos.x, z: pos.z, y: feet });
-    if (o.slash) {
-      const t = this.peers.get(o.slash.id)?.kaiju;
-      if (!t || !o.anchor || (o.slash.left -= dt) <= 0) o.slash = null;
-      else if (this.napeOf(t).distanceTo(pos) <= NAPE_REACH) {
-        // 拉到了：砍下去、繩子放開、往後彈開
-        this.hitKaiju(o.slash.id, 'knife');
-        this.markHit(o.slash.id);
-        this.attackAt = performance.now() / 1000;
-        for (let i = 0; i < 16; i++) this.addPuff(this.napeOf(t).add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5)), 0.15, 1.5, '#f2efea');
-        o.vel.copy(this.napeOf(t).sub(pos).normalize()).multiplyScalar(-3).setY(4);
-        [o.anchor, o.on, o.slash] = [null, null, null];
-      }
-    }
     const solids = this.odmSolids();
     let gasOn = false; // 這格有沒有在噴氣、收繩（噴的瓦斯多一點）
-    const perched = !o.anchor && o.vel.lengthSq() < 1e-6 && (feet - floor < 0.05 || this.odmBlocked(solids, pos.x, feet - 0.05, pos.z));
+    let sliding = false; // 沒繩子貼地滑行：不噴瓦斯
+    // 沒繩子站在頂上（2026-11-27 使用者截圖：落在樓頂卡住，原本停著時 WASD 不動，只能射繩或跳）：WASD 在頂上走、走出邊緣就掉下去
+    const standing = !o.anchor && o.vel.y <= 0 && (feet - floor < 0.05 || this.odmBlocked(solids, pos.x, feet - 0.05, pos.z));
+    if (standing && steer && !this.paused && Math.hypot(o.vel.x, o.vel.z) < ODM_ROOF_WALK) [o.vel.x, o.vel.z] = [steer.x * ODM_ROOF_WALK, steer.z * ODM_ROOF_WALK];
+    const perched = standing && o.vel.lengthSq() < 1e-6;
     if (perched && this.keys.has('Space')) o.vel.set(look.x * 4, 6, look.z * 4); // 屋頂上空白鍵跳下去
     if (!this.paused && !(perched && !o.vel.lengthSq())) {
-      const gas = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? look : null;
+      // 沒繩子站在地上、頂上不噴氣（Shift 在地上是跑步：落地滑行時按著 Shift 會一直往前噴、回不到走路，2026-11-27 使用者回報）
+      const gas = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) && !standing ? look : null;
       gasOn = !!gas || (!!o.anchor && this.keys.has('Space'));
-      // 往後頸那條（左鍵射的）：沿繩子直直拉過去，不擺盪（2026-11-25 使用者：瞄到就直接拉過去，不要再被盪走）
-      const zip = o.slash && o.anchor ? o.vel.copy(o.anchor).sub(pos).normalize().multiplyScalar(ZIP_SPEED) : null;
-      const r = zip
-        ? { pos: { x: pos.x + zip.x * dt, y: feet + zip.y * dt, z: pos.z + zip.z * dt }, vel: zip, rope: o.rope }
-        : stepOdm({ x: pos.x, y: feet, z: pos.z }, o.vel, o.anchor && { x: o.anchor.x, y: o.anchor.y - EYE_HEIGHT, z: o.anchor.z }, o.rope, { steer, reel: !!o.anchor && (this.keys.has('Space') || !!o.slash), gas }, dt);
+      const r = stepOdm({ x: pos.x, y: feet, z: pos.z }, o.vel, o.anchor && { x: o.anchor.x, y: o.anchor.y - EYE_HEIGHT, z: o.anchor.z }, o.rope, { steer, reel: !!o.anchor && this.keys.has('Space'), gas }, dt);
       o.rope = r.rope;
       o.vel.set(r.vel.x, r.vel.y, r.vel.z);
       // 立體碰撞（2026-11-25 使用者：會穿過巨人與所有建築）：x、z、y 分開試，擋住的那個方向不動、速度歸零＝沿表面滑；
@@ -13872,26 +13906,30 @@ export class CityScene {
       else o.vel.z = 0;
       let y = r.pos.y;
       if (this.odmBlocked(solids, pos.x, y, pos.z)) {
+        const down = o.vel.y <= 0;
         y = feet;
         o.vel.y = 0;
+        if (!o.anchor && down) sliding = this.odmFriction(o.vel, dt, !!steer); // 落在頂上：同地上一樣摩擦滑停
       }
       this.pushOffTitans(pos, o.vel, y);
       const ground = this.heliFloor({ x: pos.x, z: pos.z, y: feet });
       if (y <= ground) {
         y = ground;
         o.vel.y = Math.max(0, o.vel.y);
+        // 沒繩子貼地：照摩擦慢慢停，滑夠慢才停下（2026-11-27 使用者：地上滑行放開右鍵會原地停住，沒有慣性）
         if (!o.anchor) {
-          o.vel.set(0, 0, 0);
-          // 落地：回到一般走路；落在高架路面上也是（2026-11-25 使用者回報掉到高架上卡住：原本當成屋頂停著，只能射釘或跳下去）
-          if (ground - this.groundAt(pos, 0) < 0.5 || this.onDeck(ground, pos)) {
+          if (Math.hypot(o.vel.x, o.vel.z) > ODM_ROOF_WALK) sliding = this.odmFriction(o.vel, dt, false);
+          // 慢到走路的速度就落地：回到一般走路；落在高架路面上也是（2026-11-25 使用者回報掉到高架上卡住：原本當成屋頂停著，只能射釘或跳下去）
+          else if (ground - this.groundAt(pos, 0) < 0.5 || this.onDeck(ground, pos)) {
+            o.vel.set(0, 0, 0);
             pos.y = ground + EYE_HEIGHT;
             this.dropOdm();
-          }
+          } else sliding = this.odmFriction(o.vel, dt, !!steer); // 屋頂上：照樣能走
         }
       }
       if (this.odm) pos.y = y + EYE_HEIGHT;
     }
-    this.odmGasJets(dt, !!gasOn);
+    this.odmGasJets(dt, !!gasOn, sliding);
     // 繩子：從腰拉到釘點，有粗細、發亮
     const fx = this.odmView();
     const anchor = this.odm?.anchor ?? null;
@@ -13913,25 +13951,51 @@ export class CityScene {
       this.camera.updateProjectionMatrix();
     }
     const v = this.odm?.vel;
-    this.myPose = performance.now() / 1000 - this.attackAt < PUNCH_SECONDS ? 'punch' : this.odm ? 'fall' : 'idle';
+    this.myPose = performance.now() / 1000 - this.attackAt < PUNCH_SECONDS ? 'punch' : this.odm ? (standing ? (v && Math.hypot(v.x, v.z) > 0.1 ? 'sprint' : 'idle') : 'fall') : 'idle';
+    // 旋轉斬（兵長那樣）：比巨人後頸高一段時按住左鍵開始轉，之後一路轉到落地或放開左鍵；轉的時候一直出刀，經過後頸就砍到
+    const spinning = !!this.odm && this.firing && this.weapon === 'knife' && !standing && !this.paused && (this.leviT !== null || this.aboveTitan());
+    this.leviT = spinning ? (this.leviT ?? 0) + dt : null;
+    if (spinning) {
+      this.leviPull(this.odm!.vel, dt);
+      this.melee('knife');
+    }
+    if (this.avatar) clearLeviSpin(this.avatar.root);
     this.updateAvatar(v && Math.hypot(v.x, v.z) > 0.5 ? { x: v.x, z: v.z } : null, dt);
+    if (this.leviT !== null && this.avatar) applyLeviSpin(this.avatar.root, this.leviT * LEVI_RATE);
+    if (this.leviT !== null && !this.leviFlash) this.scene.add((this.leviFlash = makeLeviFlash()));
+    if (this.leviFlash && this.avatar) placeLeviFlash(this.leviFlash, this.avatar.root, this.leviT);
     this.updateSigns();
   }
 
+  // 沒繩子貼著地面或頂上滑：照摩擦慢下來，慢過 ODM_SLIDE_STOP 就停（在走 WASD 時不停在原地）；回傳 true＝在滑行
+  private odmFriction(vel: THREE.Vector3, dt: number, walking: boolean): boolean {
+    const flat = Math.hypot(vel.x, vel.z);
+    if (flat <= ODM_SLIDE_STOP && !walking) {
+      vel.x = vel.z = 0;
+      return false;
+    }
+    const k = Math.max(0, flat - ODM_SLIDE_FRICTION * dt) / flat;
+    if (!walking || flat > ODM_ROOF_WALK) [vel.x, vel.z] = [vel.x * k, vel.z * k];
+    return true;
+  }
+
   // 立體機動裝置噴瓦斯（2026-11-25 使用者：飛的時候後方要像進擊的巨人那樣噴瓦斯前進）：腰後兩管往飛行反方向噴白氣，
-  // Shift 噴氣、空白鍵收繩時噴得多又大；停在屋頂上不噴。shortcut：只有自己看得到（別人那邊沒同步）
+  // Shift 噴氣、空白鍵收繩時噴得多又大；停在屋頂上不噴。odmGasOn 送 og 給別人照畫（2026-11-27 使用者：全部的人都要看得到）
   private odmGasT = 0;
-  private odmGasJets(dt: number, boost: boolean) {
+  private leviT: number | null = null; // 旋轉斬轉了幾秒（沒在轉是 null，leviSpin.ts）
+  private odmGasOn: 0 | 1 | 2 = 0;
+  private odmGasJets(dt: number, boost: boolean, sliding: boolean) {
     const o = this.odm;
-    if (!o || this.paused) return;
-    const speed = o.vel.length();
-    if (speed < 1.5 && !boost) return;
-    this.odmGasT -= dt;
-    if (this.odmGasT > 0) return;
-    this.odmGasT = boost ? 0.02 : 0.05;
-    const back = speed > 0.1 ? o.vel.clone().normalize().negate() : this.camera.getWorldDirection(new THREE.Vector3()).negate();
+    this.odmGasOn = !o || this.paused || ((sliding || o.vel.length() < 1.5) && !boost) ? 0 : boost ? 2 : 1;
+    if (!this.odmGasOn) return;
+    this.odmGasT = this.puffGas(this.odmGasT - dt, this.eye.clone().setY(this.eye.y - EYE_HEIGHT * 0.45), o!.vel, boost, this.camera.getWorldDirection(new THREE.Vector3()));
+  }
+
+  /** 腰後兩管白煙（自己與別人共用）：t 是倒數，到了才噴一次，回傳新的倒數；vel 太小時往 look 反方向噴。 */
+  private puffGas(t: number, waist: THREE.Vector3, vel: THREE.Vector3, boost: boolean, look: THREE.Vector3): number {
+    if (t > 0) return t;
+    const back = vel.length() > 0.1 ? vel.clone().normalize().negate() : look.clone().negate();
     const side = new THREE.Vector3(-back.z, 0, back.x).normalize();
-    const waist = this.eye.clone().setY(this.eye.y - EYE_HEIGHT * 0.45);
     for (const s of [-1, 1]) {
       const at = waist.clone().addScaledVector(back, 0.2).addScaledVector(side, s * 0.07);
       // 每團往後拉開一點，連起來像一道噴流
@@ -13940,6 +14004,7 @@ export class CityScene {
         this.addPuff(p, (boost ? 0.06 : 0.04) + k * 0.02, boost ? 0.9 : 0.6, '#f4f2ee');
       }
     }
+    return boost ? 0.02 : 0.05;
   }
 
   // 蒸氣爆發（S188，巨人的左鍵）：按住蓄力（energy 0→1，VENT_CHARGE 秒蓄滿、全身發紅冒煙），放開照蓄力的半徑在腳下 titanBlast；
@@ -17330,6 +17395,7 @@ export class CityScene {
   }
 
   dispose() {
+    if (this.leviFlash) disposeLeviFlash(this.leviFlash);
     stopTitanTheme();
     this.clearScouts();
     for (const h of this.horses.values()) dropHorse(h);
@@ -19280,6 +19346,13 @@ export class CityScene {
       !!opts.shadow
     );
     if (!mesh) return;
+    // 倒掉的樓（正在倒、瓦礫）射線打不到：準心、子彈、飛彈、鉤索都穿過去（2026-11-27 使用者：瞄準被倒掉的房子干擾）
+    const raycast = mesh.raycast.bind(mesh);
+    mesh.raycast = (rc, out) => {
+      const from = out.length;
+      raycast(rc, out);
+      for (let i = out.length - 1; i >= from; i--) if (this.collapses.has(items[out[i]!.instanceId!]?.b.key ?? '')) out.splice(i, 1);
+    };
     this.layers.push({ mesh, owners: items.map((it) => it.b), base: items.map((it) => it.color.clone()), pickable: !!opts.pickable, ghost: !!opts.ghost, dim });
   }
 
