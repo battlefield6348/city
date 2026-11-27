@@ -948,7 +948,7 @@ function screenCanvas(w: number, h: number): { tex: THREE.CanvasTexture; ctx: Ca
 type HomeFit = { len?: number; height?: number; alongZ?: boolean; flat?: boolean }; // flat：最薄的那一軸轉成垂直（手把模型原本立著） // len：水平最長邊；height：高（兩個都給就各縮各的）；alongZ：長邊轉到 z
 // 尺寸照真人比例（2026-11-19 使用者：比例整個跑掉）：角色高 0.47 ≈ 176 公分，1 單位 ≈ 3.75 公尺
 const HOME_FILES: Record<string, { url: string; fit: HomeFit; yaw?: number }> = {
-  lcouch: { url: 'home/lcouch.glb', fit: { len: 1.55, height: 0.27 } }, // 加大 5 人座 L 型沙發（高度維持人體坐高）
+  lcouch: { url: 'home/lcouch.glb', fit: { len: 1.55, height: 0.36 } }, // 加大 5 人座 L 型沙發（維持原版飽滿高度 0.36，不再壓扁）
   coffee: { url: 'home/coffee-table.glb', fit: { len: 0.36, height: 0.11 } },
   tvBench: { url: 'home/coffee-table.glb', fit: { len: 0.6, height: 0.12 } }, // 電視下的低矮長櫃
   counter: { url: 'home/counter.glb', fit: { height: 0.24 } }, // 約 90 公分高

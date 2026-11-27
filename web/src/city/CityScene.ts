@@ -3677,7 +3677,7 @@ export class CityScene {
         const peerOnSofa = peerSeated && !!this.home && this.home.sofaSeats.some((st) => Math.hypot(x - st.x, z - st.z) < 0.14);
         const peerOnPigMat = peerSeated && !!this.home && Math.hypot(x - this.home.pigTvSpot.x, z - this.home.pigTvSpot.z) < 0.25;
         p.pigView.root.visible = true;
-        p.pigView.root.position.set(x, peerOnSofa ? 0.095 : peerOnPigMat ? 0.06 : ground + p.lift, z);
+        p.pigView.root.position.set(x, peerOnSofa ? 0.075 : peerOnPigMat ? 0.06 : ground + p.lift, z);
         p.pigView.root.rotation.set(0, heading, 0);
         const moving = !peerSeated && (p.state.pose === 'walk' || p.state.pose === 'sprint' || Math.hypot(p.motion.x, p.motion.z) > 0.08);
         p.pigView.update(moving, !peerSeated && p.state.pose === 'sprint', dt, peerSeated);
@@ -15968,7 +15968,7 @@ export class CityScene {
       const onPigMat = pigSeated && !!this.home && Math.hypot(this.eye.x - this.home.pigTvSpot.x, this.eye.z - this.home.pigTvSpot.z) < 0.25;
       if (pigSeated) this.pigFormHeading = a.root.rotation.y;
       this.playerPigView.root.visible = showSelf;
-      this.playerPigView.root.position.set(this.eye.x, onSofa ? 0.095 : onPigMat ? 0.06 : this.eye.y - EYE_HEIGHT, this.eye.z);
+      this.playerPigView.root.position.set(this.eye.x, onSofa ? 0.075 : onPigMat ? 0.06 : this.eye.y - EYE_HEIGHT, this.eye.z);
       this.playerPigView.root.rotation.y = this.pigFormHeading;
       this.playerPigView.update(!pigSeated && !!move, !pigSeated && this.myPose === 'sprint', dt, pigSeated);
       return;
@@ -16022,7 +16022,7 @@ export class CityScene {
     bones.root.getWorldPosition(hip);
     bones.torso.getWorldPosition(chest);
     const seat = hip.y + Math.max(0, chest.y - hip.y) * 0.35;
-    root.position.y += (chair ? HOME_CHAIR_SEAT_Y : 0.13) - seat;
+    root.position.y += (chair ? HOME_CHAIR_SEAT_Y : 0.095) - seat;
   }
 
   /** 浴缸與馬桶使用實際座面高度，讓坐姿不穿過器具。 */
