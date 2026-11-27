@@ -255,7 +255,7 @@ import { pyramidSandAt } from './roadPyramid';
 import { jiaoCups, jiaoOf, ritePose, JIAO_LANDED, JIAO_RELEASE, newSeed, PAPER_IN, PAPER_LAST, packRite, RITE_SPOTS, riteOver, SPOT_RANGE, spotWorld, type Rite, type RiteKind, type RiteSpot, type SpotId } from './rites';
 import { addRiteMats, makeBroom, poseRite, setHomeDrink } from './riteModel';
 import { type BlastCause, capShots, GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, MAG, MAX_HP, PICK_RANGE, PUNCH_RANGE, punchTarget, regen, hurt, RELOAD, shotTarget, WEAPONS, wheelSlot, wheelSlots, type WheelPick, type Gun, type Hit, type Weapon, isGun, isExplosive, breaksVehicles, wearDown, VEHICLE_HP, type Wear, type HeldKind, type Shot, type ShotWire } from './combat';
-import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire } from './trafficSync';
+import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire, catchUp } from './trafficSync';
 import { MINUTES_PER_DAY, atmosphereAt, gameMinute, nightAt } from './atmosphere';
 import { NO_WEATHER, dominantSeason, onlySeason, seasonColor, seasonEnv, seasonWeights, weatherAt, type ColorKind, type Season, type SeasonWeights, type Weather } from './season';
 import { WeatherFx } from './weatherFx';
@@ -464,6 +464,7 @@ const SHOOT_SECONDS = 0.25; // 開槍動作多久
 const SCOPE_FOV = 12; // 狙擊鏡的垂直視角
 const TRACER_SPEED = 180; // 曳光彈飛多快（單位／秒，約每秒 680 公尺；S206 使用者要看得到子彈飛過去，比真的子彈慢一點才看得清楚）
 const TRACER_LEN = 2.2; // 曳光彈拖的光尾多長
+const TRAFFIC_LAG_MAX = 0.3; // 車流快照延遲補償最多快轉幾秒
 const WRECK_BITS_KEEP = 20; // 墜機碎片留在地上幾秒（2026-11-27）
 const WHEEL_SLOWMO = 0.3; // 選盤開著時世界放慢（只有自己一個人時）
 // 手上的槍：第三人稱放在角色右手附近（角色座標：右 −x、上 y、前 +z；模型正面是 +z），第一人稱放在鏡頭右下角
@@ -6438,7 +6439,7 @@ export class CityScene {
   /** 主機要廣播的車流（不含自己正在開的車：別人從你的狀態看到它）。 */
   trafficSnapshot(): TrafficWire | null {
     if (!this.traffic) return null;
-    return packTraffic(this.traffic.state, this.traffic.roads, this.driving?.car ?? null, this.slides, this.wrecks);
+    return { ...packTraffic(this.traffic.state, this.traffic.roads, this.driving?.car ?? null, this.slides, this.wrecks), ts: Date.now() };
   }
 
   /** 不是主機時累積的搶車、撞車、停車，交給 CityView 送出。 */
@@ -6484,6 +6485,9 @@ export class CityScene {
     if (mine) cars.push(mine);
     if (cars.length !== tr.cars.length) changed = true;
     tr.cars = cars;
+    // 延遲補償（2026-11-27 使用者錄影：正式版車子一直抖）：快照是主機 ts 時的位置，網路走了一段才到，直接套用每 0.1 秒就把車拉回去一次；
+    // 照兩邊的電腦時間（紅綠燈本來就靠它同步）快轉到現在，最多 TRAFFIC_LAG_MAX 秒（時鐘差太多不亂快轉）
+    if (got.ts !== null) catchUp(tr, Math.min(TRAFFIC_LAG_MAX, (Date.now() - got.ts) / 1000), Date.now() / 1000, this.obstacles());
     if (changed) this.redrawCars();
     this.resolveSummon(tr);
     this.updateWalkBoxes();

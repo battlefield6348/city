@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { IssueSummary } from '@/api/issues';
 import { layoutCity } from './layout';
 import { addCar, carPose, createTraffic, stepTraffic } from './traffic';
-import { packTraffic, parseTrafficEvent, unpackTraffic } from './trafficSync';
+import { catchUp, packTraffic, parseTrafficEvent, unpackTraffic } from './trafficSync';
 import { ROOM_Y } from './warshipRooms';
 
 function city() {
@@ -41,6 +41,25 @@ describe('車的編號', () => {
 });
 
 describe('packTraffic／unpackTraffic', () => {
+  it('收到的快照晚了 0.2 秒（網路延遲），catchUp 快轉後跟主機現在的位置對上（不然每包把車拉回去、正式版車子抖）', () => {
+    const layout = city();
+    const host = createTraffic(layout, 1, VARIANTS);
+    for (let i = 0; i < 100; i++) stepTraffic(host, 0.05, i * 0.05);
+    const wire = JSON.parse(JSON.stringify(packTraffic(host, roads(layout), null, new Map(), new Map())));
+    for (let i = 0; i < 4; i++) stepTraffic(host, 0.05, 5 + (i + 1) * 0.05); // 封包在路上的 0.2 秒
+    const guest = createTraffic(layout, 99, VARIANTS);
+    const got = unpackTraffic(wire, guest, roads(layout), VARIANTS)!;
+    guest.cars = got.cars.map((c) => c.car);
+    guest.seed = got.seed;
+    const gap = () => Math.max(...host.cars.map((c, i) => {
+      const a = carPose(host, c);
+      const b = carPose(guest, guest.cars[i]!);
+      return Math.hypot(a.x - b.x, a.z - b.z);
+    }));
+    expect(gap()).toBeGreaterThan(0.1); // 沒補的話差一段
+    catchUp(guest, 0.2, 5.2);
+    expect(gap()).toBeLessThan(0.05);
+  });
   it('停在地圖底下房間（OFFICE 辦公椅，ROOM_Y）的車照樣收，不會整包丟掉（2026-11-26 線上不是主機的人叫不出車）', () => {
     const layout = city();
     const host = createTraffic(layout, 1, VARIANTS);

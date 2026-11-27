@@ -3,7 +3,7 @@
 
 import { ROOM_Y } from './warshipRooms';
 import type { Slide } from './drive';
-import type { Car, Traffic } from './traffic';
+import { stepTraffic, type Car, type Obstacle, type Traffic } from './traffic';
 import { SNACK_KINDS } from './snacks';
 
 // 一台車；數字取過小數（每秒十包 × 每個人）
@@ -30,6 +30,7 @@ export interface TrafficWire {
   sd: number; // 亂數種子：挑路一樣，兩邊各自跑也不會馬上分岔
   ni: number; // 下一台車的編號
   c: CarWire[];
+  ts?: number; // 主機送出時的電腦時間（毫秒，Date.now）：收的人照它把車流快轉到現在，抵掉網路延遲（2026-11-27 正式版車子每 0.1 秒被拉回一次、前後抖）
 }
 
 export type TrafficEvent =
@@ -102,9 +103,22 @@ export interface SyncedCar {
 }
 
 /** 拆開主機的車流；路網不同或任何一台車壞掉就整包不收（回 null）。 */
+/** 延遲補償（2026-11-27）：剛套用的快照是 ageSec 秒前（主機送出時）的車流，照同一套 stepTraffic 快轉到 nowSec，每步最多 0.05 秒。
+ *  不補的話每收一包就把車拉回網路延遲那麼遠，正式環境看起來車子前後抖。 */
+export function catchUp(tr: Traffic, ageSec: number, nowSec: number, obstacles: Obstacle[] = []) {
+  let left = Math.max(0, ageSec);
+  let t = nowSec - left;
+  while (left > 1e-4) {
+    const h = Math.min(0.05, left);
+    t += h;
+    stepTraffic(tr, h, t, obstacles);
+    left -= h;
+  }
+}
+
 export function unpackTraffic(
   data: unknown, tr: Traffic, roads: string, variants: number
-): { seed: number; nextId: number; cars: SyncedCar[] } | null {
+): { seed: number; nextId: number; cars: SyncedCar[]; ts: number | null } | null {
   if (typeof data !== 'object' || data === null) return null;
   const d = data as Record<string, unknown>;
   if (d.r !== roadsHash(roads) || !int(d.sd, 0, 2147483648) || !int(d.ni, 1, 2 ** 31)) return null;
@@ -167,7 +181,7 @@ export function unpackTraffic(
     }
     cars.push(synced);
   }
-  return { seed: d.sd, nextId: d.ni, cars };
+  return { seed: d.sd, nextId: d.ni, cars, ts: typeof d.ts === 'number' && Number.isFinite(d.ts) ? d.ts : null };
 }
 
 /** 驗證別的分頁送來的車流事件。 */
