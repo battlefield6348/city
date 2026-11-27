@@ -1,6 +1,7 @@
 // 機翼（S205）：照左翼畫（-x 往左、-z 往前、y 往上），場景再 scale.x = -1 鏡射成右翼。
 // 細節照使用者給的照片：後掠、上反角、往上翹的深藍小翼、尾端紅色的襟翼滑軌整流罩、前緣縫翼與後緣襟翼／副翼的接縫、發動機、翼尖航行燈。
 import * as THREE from 'three';
+import { makeEngine, makePylon } from './engine';
 
 const ROOT_LE = -5, ROOT_TE = 4, TIP_LE = 9, TIP_TE = 11.6, SPAN = 32; // 翼根、翼尖前後緣的 z；翼展（從機身中心）
 const edge = (z0: number, z1: number, x: number) => z0 + ((-x - 2) / (SPAN - 2)) * (z1 - z0);
@@ -24,7 +25,6 @@ export function makeWing(side: 1 | -1 = 1) {
   const line = new THREE.MeshBasicMaterial({ color: '#7d848e' });
   const red = new THREE.MeshStandardMaterial({ color: '#c8102e', roughness: 0.5 });
   const navy = new THREE.MeshStandardMaterial({ color: '#1f3f73', roughness: 0.45, metalness: 0.25 });
-  const dark = new THREE.MeshStandardMaterial({ color: '#1b1d22', roughness: 0.7 });
 
   // 翼面：翼根厚、翼尖薄（兩層：上半在中間、下半往後緣變薄的感覺用整體縮放做）
   const shape = new THREE.Shape([new THREE.Vector2(-2, -ROOT_LE), new THREE.Vector2(-SPAN, -TIP_LE), new THREE.Vector2(-SPAN - 0.4, -TIP_TE), new THREE.Vector2(-2, -ROOT_TE)]);
@@ -76,22 +76,12 @@ export function makeWing(side: 1 | -1 = 1) {
     g.add(fair, tip);
   }
 
-  // 發動機：深藍短艙、紅唇、風扇面、尾錐、吊架
-  const nac = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.1, 6.2, 28, 1, true).rotateX(Math.PI / 2), navy);
-  body.material.side = THREE.DoubleSide;
-  const lip = new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.16, 10, 28), red);
-  lip.position.z = -3.1;
-  const fan = new THREE.Mesh(new THREE.CircleGeometry(1.35, 28), dark);
-  fan.position.z = -2.7;
-  fan.rotation.y = Math.PI;
-  const cone = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.6, 16).rotateX(-Math.PI / 2), grey);
-  cone.position.z = 3.7;
-  nac.add(body, lip, fan, cone);
-  nac.position.set(-10, -1.95, leZ(-10) - 1.6);
-  const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.35, 1.3, 4.6), skin);
-  pylon.position.set(-10, -0.6, leZ(-10) + 0.1);
-  g.add(nac, pylon);
+  // 渦扇發動機與吊架（engine.ts，照使用者給的照片）：進氣口在機翼前緣前面約 3.4 公尺
+  const eng = makeEngine();
+  eng.position.set(-10, -1.95, leZ(-10) - 3.4);
+  const pylon = makePylon(1.95, skin);
+  pylon.position.copy(eng.position);
+  g.add(eng, pylon);
 
   // 翼尖航行燈（右翼綠燈）與閃光燈
   const nav = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), new THREE.MeshBasicMaterial({ color: side > 0 ? '#39ff6a' : '#ff3b3b' }));

@@ -1,6 +1,7 @@
 // 出發／降落機場（S205）：跑道沿 -z（x = 0），右側（+x）是滑行道、停機坪、航廈與塔台——起飛、降落時從右窗看得到。
 // 貼圖都用 canvas 畫（柏油、水泥、玻璃帷幕、機身塗裝），不帶外部素材；dispose 由場景統一走 disposeTree。
 import * as THREE from 'three';
+import { makeEngine } from './engine';
 import { AIRPORT_Z } from './route';
 
 const RUNWAY = { len: 3400, w: 60, z0: AIRPORT_Z + 200 }; // z0：南端跑道頭（飛機在這附近起飛、接地）
@@ -127,14 +128,13 @@ function airliner(liv: THREE.Texture) {
     w.scale.x = s;
     w.position.set(0, 3.2, 1);
     w.rotation.z = s * 0.08;
-    const eng = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.15, 5.5, 18).rotateX(Math.PI / 2), navy);
-    eng.position.set(s * 9.5, 1.9, -3);
-    const lip = new THREE.Mesh(new THREE.TorusGeometry(1.33, 0.14, 8, 18), new THREE.MeshLambertMaterial({ color: '#c8102e' }));
-    lip.position.set(s * 9.5, 1.9, -5.75);
+    const eng = makeEngine();
+    eng.scale.setScalar(0.9);
+    eng.position.set(s * 9.5, 1.9, -6.2);
     const stab = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape([new THREE.Vector2(0, 2), new THREE.Vector2(10, -3), new THREE.Vector2(10, -4.5), new THREE.Vector2(0, -3)]), { depth: 0.3, bevelEnabled: false }).rotateX(Math.PI / 2), white);
     stab.scale.x = s;
     stab.position.set(0, 5.6, 26.5);
-    g.add(w, eng, lip, stab);
+    g.add(w, eng, stab);
   }
   const fin = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(8, 0), new THREE.Vector2(10.5, 10), new THREE.Vector2(7.5, 10)]), { depth: 0.4, bevelEnabled: false }).rotateY(-Math.PI / 2), navy);
   fin.position.set(0.2, 6.5, 21);

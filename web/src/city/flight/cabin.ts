@@ -18,10 +18,10 @@ const COLS = [-2.45, -1.95, -1.45, -0.5, 0, 0.5, 1.45, 1.95, 2.45];
 export const ROWS: number[] = [];
 for (let z = MY_SEAT.z - Math.floor((MY_SEAT.z - Z_FRONT - 1) / ROW) * ROW; z < Z_BACK - 1; z += ROW) ROWS.push(z);
 
-/** 靠窗座位（S205 使用者要求：左右兩邊每一排的靠窗位都能換）：A 左窗、K 右窗，side 是窗在哪邊，yaw 是坐下時預設看的方向（往窗外略朝前）。 */
+/** 靠窗座位（S205 使用者要求：左右兩邊每一排的靠窗位都能換）：A 左窗、K 右窗，side 是窗在哪邊，yaw 是坐下時預設看的方向（機翼前方的位子往後約 25 度、對著引擎與機翼；其他往前約 15 度）。 */
 export interface SeatSpot { id: string; row: number; x: number; z: number; side: 1 | -1; yaw: number; overWing: boolean }
 export const SEATS: SeatSpot[] = ROWS.flatMap((z, i) => ([[-1, 'A'], [1, 'K']] as const).map(([side, letter]) => ({
-  id: `${i + 1}${letter}`, row: i + 1, x: side * MY_SEAT.x, z, side, yaw: -side * 1.31, overWing: z > -6 && z < 6.5
+  id: `${i + 1}${letter}`, row: i + 1, x: side * MY_SEAT.x, z, side, yaw: -side * (Math.PI / 2 + (z < -5.5 ? 0.45 : -0.26)), overWing: z > -6 && z < 6.5
 })));
 export const DEFAULT_SEAT = SEATS.find((s) => s.side === 1 && Math.abs(s.z - MY_SEAT.z) < 0.01)!;
 /** 坐在這個位子時眼睛在哪（頭靠近自己椅背、靠窗那側一點）。 */
