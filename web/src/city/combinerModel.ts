@@ -1,7 +1,7 @@
 // 三人合體機器人的樣子（S207）：三台載具、出擊平台、地面開口、怪獸出現標記，全部方塊與基本幾何拼（原創外型：白、深藍、金、核心水藍）。
 import * as THREE from 'three';
 import type { Frame, Pad, Role } from './combiner';
-import { eyesGlow, partBlend, PARTS, SHOCK_AT, type Form, type PartSpec } from './combinerParts';
+import { eyesGlow, partBlend, PARTS, SHOCK_AT, type Form, type PartSpec, type Shape } from './combinerParts';
 
 const CORE = '#46d8ff';
 const mat = (c: string, glow = false) => new THREE.MeshLambertMaterial({ color: c, ...(glow ? { emissive: c, emissiveIntensity: 0.8 } : {}) });
@@ -20,25 +20,41 @@ export interface CombinerRig {
   update: (frames: Record<Role, Frame>, robot: { x: number; z: number; heading: number }, tc: number) => void;
 }
 
-const UNIT_BOX = () => new THREE.BoxGeometry(1, 1, 1);
-const UNIT_CONE = () => new THREE.ConeGeometry(1, 1, 8);
+/** 楔形：盒子上面靠前（+z）那條邊推到後面，前面變成往後斜上的斜面。 */
+function wedgeGeometry() {
+  const g = new THREE.BoxGeometry(1, 1, 1);
+  const pos = g.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) if (pos.getY(i) > 0 && pos.getZ(i) > 0) pos.setZ(i, -0.5);
+  g.computeVertexNormals();
+  return g;
+}
+const GEO: Record<Shape, () => THREE.BufferGeometry> = {
+  box: () => new THREE.BoxGeometry(1, 1, 1),
+  cone: () => new THREE.ConeGeometry(1, 1, 12),
+  cyl: () => new THREE.CylinderGeometry(1, 1, 1, 16),
+  wedge: wedgeGeometry
+};
 
 export function makeCombinerRig(): CombinerRig {
   const obj = new THREE.Group();
-  const mats = new Map<string, THREE.MeshLambertMaterial>();
+  // 同色同質感共用一份材質；機器人裝甲有一點金屬光澤（MeshStandard），載具照城市的 Lambert
+  const mats = new Map<string, THREE.Material>();
   const matOf = (part: PartSpec) => {
-    const key = `${part.color}:${part.glow ?? ''}`;
-    if (!mats.has(key)) mats.set(key, new THREE.MeshLambertMaterial({ color: part.color, ...(part.glow ? { emissive: part.color, emissiveIntensity: part.glow === 'eyes' ? 0 : 0.8 } : {}) }));
+    const key = `${part.color}:${part.glow ?? ''}:${part.metal ? 'm' : ''}`;
+    if (!mats.has(key)) {
+      const glow = part.glow ? { emissive: part.color, emissiveIntensity: part.glow === 'eyes' ? 0 : 0.9 } : {};
+      mats.set(key, part.metal ? new THREE.MeshStandardMaterial({ color: part.color, metalness: 0.12, roughness: 0.42, ...glow }) : new THREE.MeshLambertMaterial({ color: part.color, ...glow }));
+    }
     return mats.get(key)!;
   };
   const meshes = PARTS.map((part) => {
-    const m = new THREE.Mesh(part.shape === 'cone' ? UNIT_CONE() : UNIT_BOX(), matOf(part));
+    const m = new THREE.Mesh(GEO[part.shape](), matOf(part));
     m.castShadow = true;
     m.matrixAutoUpdate = false;
     obj.add(m);
     return { part, m };
   });
-  const eyes = [...mats.entries()].find(([k]) => k.endsWith(':eyes'))?.[1];
+  const eyes = [...mats.entries()].find(([k]) => k.includes(':eyes'))?.[1] as THREE.MeshLambertMaterial | THREE.MeshStandardMaterial | undefined;
   // 落地衝擊波：地上一圈往外擴的光環
   const shockMat = new THREE.MeshBasicMaterial({ color: CORE, transparent: true, side: THREE.DoubleSide, depthWrite: false });
   const shock = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 64), shockMat);
