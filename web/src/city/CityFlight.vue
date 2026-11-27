@@ -26,7 +26,8 @@ onBeforeUnmount(() => view.value?.dispose());
 <template>
   <div class="flight" data-testid="city-flight">
     <div v-if="!route" class="flight-pick" role="dialog" aria-label="選擇景點航線">
-      <h3>✈ IINI 機場 · 景點航線</h3>
+      <h3>凡事不承擔，上班就像富士山。</h3>
+      <p class="flight-sub">✈ IINI 機場 · 景點航線</p>
       <p class="flight-sub">選一條航線，坐在靠窗位欣賞窗外。</p>
       <button v-for="r in ROUTES" :key="r.id" type="button" class="flight-route" :data-testid="`flight-route-${r.id}`" @click="route = r">
         <strong>{{ r.name }}</strong>
