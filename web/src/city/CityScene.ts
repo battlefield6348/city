@@ -3672,7 +3672,7 @@ export class CityScene {
         const peerOnSofa = peerSeated && !!this.home && this.home.sofaSeats.some((st) => Math.hypot(x - st.x, z - st.z) < 0.14);
         const peerOnPigMat = peerSeated && !!this.home && Math.hypot(x - this.home.pigTvSpot.x, z - this.home.pigTvSpot.z) < 0.25;
         p.pigView.root.visible = true;
-        p.pigView.root.position.set(x, peerOnSofa ? 0.16 : peerOnPigMat ? 0.06 : ground + p.lift, z);
+        p.pigView.root.position.set(x, peerOnSofa ? 0.095 : peerOnPigMat ? 0.06 : ground + p.lift, z);
         p.pigView.root.rotation.set(0, heading, 0);
         const moving = !peerSeated && (p.state.pose === 'walk' || p.state.pose === 'sprint' || Math.hypot(p.motion.x, p.motion.z) > 0.08);
         p.pigView.update(moving, !peerSeated && p.state.pose === 'sprint', dt, peerSeated);
@@ -15493,9 +15493,7 @@ export class CityScene {
     if (this.mode !== 'walk' || this.dead !== null || this.driving || this.inVehicle || this.flight || this.kaiju) {
       return { ok: false, active: this.pigForm, msg: '目前狀態無法變身成豬 🐷' };
     }
-    if (this.pigForm) {
-      return { ok: true, active: true, msg: '🐷 你已經是大豬豬了！（輸入 /people 可變回人類）' };
-    }
+    // 已經是豬時再輸入 /pig 可直接重抽款式（無數量上限，大家都能刷出黃金豬／黑豬）
     const r = Math.random();
     this.pigFormKind = r < 0.12 ? 'gold' : r < 0.30 ? 'black' : 'pink';
     this.pigForm = true;
@@ -15936,7 +15934,7 @@ export class CityScene {
       const onPigMat = pigSeated && !!this.home && Math.hypot(this.eye.x - this.home.pigTvSpot.x, this.eye.z - this.home.pigTvSpot.z) < 0.25;
       if (pigSeated) this.pigFormHeading = a.root.rotation.y;
       this.playerPigView.root.visible = showSelf;
-      this.playerPigView.root.position.set(this.eye.x, onSofa ? 0.16 : onPigMat ? 0.06 : this.eye.y - EYE_HEIGHT, this.eye.z);
+      this.playerPigView.root.position.set(this.eye.x, onSofa ? 0.095 : onPigMat ? 0.06 : this.eye.y - EYE_HEIGHT, this.eye.z);
       this.playerPigView.root.rotation.y = this.pigFormHeading;
       this.playerPigView.update(!pigSeated && !!move, !pigSeated && this.myPose === 'sprint', dt, pigSeated);
       return;

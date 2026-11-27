@@ -101,6 +101,17 @@ describe('住家電視 YouTube（2026-11-20）', () => {
       expect(parseTv(packTv(s))).toEqual(s);
     }
   });
+
+  it('分享文字擷取影片名稱、還原原始網址與同步標題', async () => {
+    const { mediaUrl, mediaTitleFallback } = await import('./homeTv');
+    const shared = parseMedia('【周杰倫-半島鐵盒】 https://www.bilibili.com/video/BV1GJ411x7h7/');
+    expect(shared).toEqual({ id: 'bili:BV1GJ411x7h7', list: null, idx: -1, title: '周杰倫-半島鐵盒' });
+    const s = tvPlay(shared!, 3000);
+    expect(parseTv(packTv(s))).toEqual(s);
+    expect(mediaUrl(s)).toBe('https://www.bilibili.com/video/BV1GJ411x7h7');
+    expect(mediaUrl({ id: 'dQw4w9WgXcQ', list: null })).toBe('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+    expect(mediaTitleFallback({ id: 'bili:BV1GJ411x7h7', list: null })).toContain('BV1GJ411x7h7');
+  });
 });
 
 describe('舞廳燈開關同步', () => {

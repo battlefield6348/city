@@ -2,8 +2,8 @@
 // 手機的「電視」分頁（2026-11-20 使用者：用手機控制客廳電視投影、放 YouTube 連結、多人一起看）：
 // 只有人在住家裡才能操作（inHome）；貼連結播放、暫停／繼續、關掉。狀態由 CityView 交給場景並同步給大家。
 // 夜店點歌（S185，club）共用這個畫面。二樓書房電腦（S193）由書桌底部工作列獨立控制，不走手機遙控。
-import { ref } from 'vue';
-import { parseMedia, tvOn, type HomeTvState, type TvSource } from './homeTv';
+import { computed, ref, watch } from 'vue';
+import { fetchMediaTitle, mediaTitleFallback, mediaUrl, parseMedia, tvOn, type HomeTvState, type TvSource } from './homeTv';
 import { canListenTab } from './tabBeat';
 
 const beatSupported = canListenTab();
@@ -13,6 +13,34 @@ const emit = defineEmits<{ play: [src: TvSource]; pause: []; resume: []; stop: [
 
 const link = ref('');
 const error = ref('');
+const fetchedTitle = ref<string | null>(null);
+const copied = ref(false);
+
+const currentUrl = computed(() => (tvOn(props.state) ? mediaUrl(props.state) : null));
+const currentTitle = computed(() => {
+  if (!tvOn(props.state)) return '';
+  return props.state.title || fetchedTitle.value || mediaTitleFallback(props.state);
+});
+
+watch(
+  [currentUrl, () => props.state.title],
+  async ([url, known]) => {
+    fetchedTitle.value = null;
+    if (!url || known) return;
+    const t = await fetchMediaTitle(url);
+    if (currentUrl.value === url) fetchedTitle.value = t;
+  },
+  { immediate: true }
+);
+
+function copyUrl() {
+  const url = currentUrl.value;
+  if (!url) return;
+  void navigator.clipboard?.writeText(url).then(() => {
+    copied.value = true;
+    setTimeout(() => { copied.value = false; }, 1800);
+  }).catch(() => {});
+}
 
 function play() {
   const src = parseMedia(link.value);
@@ -35,12 +63,21 @@ function play() {
       <button type="submit" class="tv-btn primary" :disabled="!props.inHome || !link.trim()" data-testid="tv-play">播放</button>
     </form>
     <p v-if="error" class="tv-error" role="alert">{{ error }}</p>
-    <div v-if="tvOn(props.state)" class="tv-now">
-      <span class="tv-status">{{ props.state.playing ? '▶ 播放中' : '⏸ 已暫停' }}<template v-if="props.state.list"> · 歌單{{ props.state.idx >= 0 ? `第 ${props.state.idx + 1} 首` : '' }}</template></span>
-      <div class="tv-actions">
-        <button v-if="props.state.playing" type="button" class="tv-btn" :disabled="!props.inHome" data-testid="tv-pause" @click="emit('pause')">暫停</button>
-        <button v-else type="button" class="tv-btn" :disabled="!props.inHome" data-testid="tv-resume" @click="emit('resume')">繼續</button>
-        <button type="button" class="tv-btn" :disabled="!props.inHome" data-testid="tv-stop" @click="emit('stop')">關掉</button>
+    <div v-if="tvOn(props.state)" class="tv-now-card">
+      <div class="tv-now">
+        <span class="tv-status">{{ props.state.playing ? '▶ 播放中' : '⏸ 已暫停' }}<template v-if="props.state.list"> · 歌單{{ props.state.idx >= 0 ? `第 ${props.state.idx + 1} 首` : '' }}</template></span>
+        <div class="tv-actions">
+          <button v-if="props.state.playing" type="button" class="tv-btn" :disabled="!props.inHome" data-testid="tv-pause" @click="emit('pause')">暫停</button>
+          <button v-else type="button" class="tv-btn" :disabled="!props.inHome" data-testid="tv-resume" @click="emit('resume')">繼續</button>
+          <button type="button" class="tv-btn" :disabled="!props.inHome" data-testid="tv-stop" @click="emit('stop')">關掉</button>
+        </div>
+      </div>
+      <div v-if="currentUrl" class="tv-meta" data-testid="tv-meta">
+        <div class="tv-title" :title="currentTitle">🎵 {{ currentTitle }}</div>
+        <div class="tv-url-row">
+          <a class="tv-url" :href="currentUrl" target="_blank" rel="noopener noreferrer" :title="currentUrl">{{ currentUrl }}</a>
+          <button type="button" class="tv-copy" @click="copyUrl">{{ copied ? '✓ 已複製' : '📋 複製' }}</button>
+        </div>
       </div>
     </div>
     <div v-if="props.club" class="tv-beat">
@@ -77,9 +114,26 @@ function play() {
 .tv-btn.primary { border-color: var(--iini-accent); color: var(--iini-accent); font-weight: 600; }
 .tv-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .tv-btn:focus-visible, .tv-input:focus-visible { outline: 2px solid var(--iini-accent); outline-offset: 1px; }
-.tv-now { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; }
-.tv-status { font-size: 13px; }
+.tv-now-card {
+  margin-top: 12px; padding: 10px; border: 1px solid var(--iini-border); border-radius: 10px;
+  background: var(--iini-card);
+}
+.tv-now { display: flex; justify-content: space-between; align-items: center; }
+.tv-status { font-size: 13px; font-weight: 600; }
 .tv-actions { display: flex; gap: 6px; }
+.tv-meta { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--iini-border); display: flex; flex-direction: column; gap: 4px; }
+.tv-title { font-size: 13px; font-weight: 600; word-break: break-word; line-height: 1.35; }
+.tv-url-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.tv-url {
+  flex: 1; min-width: 0; font-size: 11px; color: var(--iini-accent); text-decoration: none;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tv-url:hover { text-decoration: underline; }
+.tv-copy {
+  padding: 3px 8px; font-size: 11px; border: 1px solid var(--iini-border); border-radius: 6px;
+  background: transparent; color: inherit; cursor: pointer; white-space: nowrap;
+}
+.tv-copy:hover { border-color: var(--iini-accent); color: var(--iini-accent); }
 .tv-beat { margin-top: 14px; }
 .tv-beat .tv-btn { width: 100%; }
 </style>

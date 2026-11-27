@@ -286,6 +286,58 @@ export function makeHomePigView(): HomePigView {
   return { root, sync };
 }
 
+let cachedSunburstTex: THREE.CanvasTexture | null = null;
+function getGoldSunburstTexture(): THREE.CanvasTexture | null {
+  if (cachedSunburstTex) return cachedSunburstTex;
+  if (typeof document === 'undefined') return null;
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  const cx = size / 2;
+  const cy = size / 2;
+  ctx.clearRect(0, 0, size, size);
+
+  // 柔和淺金中心微光
+  const core = ctx.createRadialGradient(cx, cy, 4, cx, cy, size * 0.34);
+  core.addColorStop(0, 'rgba(255, 250, 220, 0.45)');
+  core.addColorStop(0.45, 'rgba(255, 242, 180, 0.16)');
+  core.addColorStop(1, 'rgba(255, 242, 180, 0)');
+  ctx.fillStyle = core;
+  ctx.fillRect(0, 0, size, size);
+
+  // 線性發散狀聖光射線（長短交錯、漸層淡出）
+  const rays = 18;
+  for (let i = 0; i < rays; i++) {
+    const angle = (i / rays) * Math.PI * 2;
+    const len = size * (i % 2 === 0 ? 0.49 : 0.39);
+    const halfSpread = i % 2 === 0 ? 0.048 : 0.032;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+    const grad = ctx.createLinearGradient(0, 0, len, 0);
+    grad.addColorStop(0, 'rgba(255, 251, 224, 0.55)');
+    grad.addColorStop(0.28, 'rgba(255, 243, 184, 0.32)');
+    grad.addColorStop(0.7, 'rgba(255, 238, 165, 0.09)');
+    grad.addColorStop(1, 'rgba(255, 238, 165, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(len, -Math.tan(halfSpread) * len);
+    ctx.lineTo(len, Math.tan(halfSpread) * len);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedSunburstTex = tex;
+  return tex;
+}
+
 /**
  * `/pig` 玩家變身大豬模型（與寵物豬同款 `models/home/pig.glb`，體型比寵物豬更大、支援平滑四腳走路與跑步動畫）。
  */
@@ -300,11 +352,65 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
   let walkPhase = 0;
   let strideAmt = 0;
 
-  // 黃金豬專屬柔和微光暈（CustomBlending 不影響畫布 alpha，不增光源不重編著色器）
-  const glowMat = new THREE.MeshBasicMaterial({
-    color: '#ffd54f',
+  // 黃金豬專屬：兩層反向慢轉的線性發散聖光（淺暖金色、閃爍呼吸，CustomBlending 不影響電視挖洞 alpha）
+  const rayTex = getGoldSunburstTexture();
+  const makeRayMat = (opacity: number) =>
+    new THREE.SpriteMaterial({
+      map: rayTex,
+      color: '#fff6cc',
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.AddEquation,
+      blendSrc: THREE.SrcAlphaFactor,
+      blendDst: THREE.OneFactor,
+      blendSrcAlpha: THREE.ZeroFactor,
+      blendDstAlpha: THREE.OneFactor
+    });
+  const rayMatA = makeRayMat(0.3);
+  const rayMatB = makeRayMat(0.2);
+  const rayA = new THREE.Sprite(rayMatA);
+  const rayB = new THREE.Sprite(rayMatB);
+  rayA.position.set(0, 0.22, 0);
+  rayB.position.set(0, 0.22, 0);
+  rayA.scale.setScalar(0.78);
+  rayB.scale.setScalar(0.9);
+  rayA.visible = kind === 'gold';
+  rayB.visible = kind === 'gold';
+  // 每次渲染前把聖光微調到「黃金豬背後」（沿鏡頭視線往後退 0.34），避免光面從豬身體中間切過造成一半亮一半暗的色差
+  const worldCenter = new THREE.Vector3();
+  const camDir = new THREE.Vector3();
+  const backOffset = (sprite: THREE.Sprite, dist: number) => {
+    sprite.onBeforeRender = (_r, _s, cam) => {
+      rig.getWorldPosition(worldCenter);
+      worldCenter.y += 0.22;
+      camDir.subVectors(worldCenter, cam.position).normalize();
+      worldCenter.addScaledVector(camDir, dist);
+      rig.worldToLocal(worldCenter);
+      sprite.position.copy(worldCenter);
+      sprite.updateMatrixWorld();
+    };
+  };
+  backOffset(rayA, 0.32);
+  backOffset(rayB, 0.35);
+  rig.add(rayA, rayB);
+
+  // 搭配細碎淺金閃爍星塵粒子（縮小範圍與顆粒大小）
+  const SPARKLE_COUNT = 22;
+  const sparkleSeeds = Array.from({ length: SPARKLE_COUNT }, (_, i) => ({
+    angle: (i / SPARKLE_COUNT) * Math.PI * 2 + (i % 5) * 0.41,
+    elev: ((i * 37) % 100) / 100,
+    phase: (i * 0.6180339887) % 1,
+    speed: 0.38 + ((i * 19) % 10) * 0.04,
+    twinkle: 6.0 + ((i * 23) % 7) * 1.8,
+    baseSize: 0.008 + ((i * 13) % 5) * 0.0025
+  }));
+  const sparkleGeo = new THREE.OctahedronGeometry(1, 0);
+  const sparkleMat = new THREE.MeshBasicMaterial({
+    color: '#fff6cc',
     transparent: true,
-    opacity: 0.16,
+    opacity: 0.65,
     depthWrite: false,
     blending: THREE.CustomBlending,
     blendEquation: THREE.AddEquation,
@@ -313,21 +419,28 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
     blendSrcAlpha: THREE.ZeroFactor,
     blendDstAlpha: THREE.OneFactor
   });
-  const glowHalo = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 12), glowMat);
-  glowHalo.position.set(0, 0.24, 0);
-  glowHalo.visible = kind === 'gold';
-  rig.add(glowHalo);
+  const sparkles = new THREE.InstancedMesh(sparkleGeo, sparkleMat, SPARKLE_COUNT);
+  sparkles.visible = kind === 'gold';
+  sparkles.frustumCulled = false;
+  const sparkleColors = [new THREE.Color('#fffbeb'), new THREE.Color('#fef3c7'), new THREE.Color('#fde68a')];
+  for (let i = 0; i < SPARKLE_COUNT; i++) sparkles.setColorAt(i, sparkleColors[i % sparkleColors.length]!);
+  if (sparkles.instanceColor) sparkles.instanceColor.needsUpdate = true;
+  const sparkleObj = new THREE.Object3D();
+  rig.add(sparkles);
 
   const applyKind = () => {
-    glowHalo.visible = kind === 'gold';
+    const isGold = kind === 'gold';
+    rayA.visible = isGold;
+    rayB.visible = isGold;
+    sparkles.visible = isGold;
     if (!soft) return;
     for (const m of soft.mats) {
       if (kind === 'gold') {
-        m.color.set('#ffd84d');
-        m.emissive.set('#ffae19');
-        m.emissiveIntensity = 0.42;
-        m.metalness = 0.65;
-        m.roughness = 0.24;
+        m.color.set('#ffdf6b');
+        m.emissive.set('#f5b82e');
+        m.emissiveIntensity = 0.34;
+        m.metalness = 0.22;
+        m.roughness = 0.38;
       } else if (kind === 'black') {
         m.color.set('#1f2228');
         m.emissive.set('#000000');
@@ -370,8 +483,32 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
     const step = Math.max(0, Math.min(0.1, dt));
     clock += step;
     if (kind === 'gold') {
-      glowMat.opacity = 0.12 + (Math.sin(clock * 3.4) * 0.5 + 0.5) * 0.08;
-      glowHalo.scale.setScalar(0.96 + Math.sin(clock * 2.8) * 0.05);
+      // 兩層線性發散光芒反向慢轉＋柔和閃爍（縮小版）
+      rayMatA.rotation += step * 0.24;
+      rayMatB.rotation -= step * 0.17;
+      rayMatA.opacity = 0.24 + (Math.sin(clock * 4.2) * 0.5 + 0.5) * 0.14;
+      rayMatB.opacity = 0.16 + (Math.sin(clock * 3.1 + 1.4) * 0.5 + 0.5) * 0.12;
+      rayA.scale.setScalar(0.76 + Math.sin(clock * 2.6) * 0.04);
+      rayB.scale.setScalar(0.88 + Math.cos(clock * 2.1) * 0.05);
+
+      for (let i = 0; i < SPARKLE_COUNT; i++) {
+        const sp = sparkleSeeds[i]!;
+        const life = (clock * sp.speed + sp.phase) % 1;
+        // 由豬身周圍往外發散並微微往上飄（精巧範圍）
+        const r = 0.16 + life * 0.26;
+        const a = sp.angle + clock * 0.3 + life * 0.4;
+        const y = 0.08 + sp.elev * 0.24 + life * 0.16;
+        // 獨立高頻閃爍 × 漸現漸隱生命週期
+        const fade = Math.sin(life * Math.PI);
+        const twinkle = Math.pow(0.5 + 0.5 * Math.sin(clock * sp.twinkle + sp.phase * 19), 2.2);
+        const s = sp.baseSize * fade * (0.25 + 1.15 * twinkle);
+        sparkleObj.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
+        sparkleObj.rotation.set(clock * 2.5 + i, clock * 3.1 + i, 0);
+        sparkleObj.scale.setScalar(Math.max(0.0001, s));
+        sparkleObj.updateMatrix();
+        sparkles.setMatrixAt(i, sparkleObj.matrix);
+      }
+      sparkles.instanceMatrix.needsUpdate = true;
     }
     if (seated) {
       strideAmt = 0;

@@ -10,6 +10,7 @@ export interface HomeTvState {
   base: number; // 播放中：這一首進度 0 秒對應的電腦時間（毫秒）；暫停時不用
   pos: number; // 暫停時停在這一首的第幾秒
   t: number; // 最後一次操作的電腦時間（毫秒），比大小用
+  title?: string; // 影片／歌曲名稱（由分享文字或 oEmbed 取得，選填）
 }
 
 export const TV_OFF: HomeTvState = { id: null, list: null, idx: -1, playing: false, base: 0, pos: 0, t: 0 };
@@ -43,6 +44,54 @@ export interface TvSource {
   id: string | null;
   list: string | null;
   idx: number;
+  title?: string;
+}
+
+/** 將 HomeTvState / TvSource 還原成可開啟與複製的原始網址。 */
+export function mediaUrl(s: { id: string | null; list?: string | null }): string | null {
+  if (s.id) {
+    const k = mediaKind(s.id);
+    if (k.kind === 'bilibili') return `https://www.bilibili.com/video/${k.bvid ?? `av${k.aid}`}`;
+    if (k.kind === 'soundcloud' || k.kind === 'audio') return k.url;
+    if (k.id) return s.list ? `https://www.youtube.com/watch?v=${k.id}&list=${s.list}` : `https://www.youtube.com/watch?v=${k.id}`;
+  }
+  if (s.list) return `https://www.youtube.com/playlist?list=${s.list}`;
+  return null;
+}
+
+/** 尚未取得影片標題時的易讀備援名稱。 */
+export function mediaTitleFallback(s: { id: string | null; list?: string | null }): string {
+  if (s.id) {
+    const k = mediaKind(s.id);
+    if (k.kind === 'bilibili') return `Bilibili 影片（${k.bvid ?? `av${k.aid}`}）`;
+    if (k.kind === 'soundcloud') {
+      const seg = k.url.split('/').filter(Boolean).pop();
+      return seg ? decodeURIComponent(seg).replace(/-/g, ' ') : 'SoundCloud 音樂';
+    }
+    if (k.kind === 'audio') {
+      const seg = k.url.split('?')[0]!.split('/').pop();
+      return seg ? decodeURIComponent(seg) : '音檔串流';
+    }
+    return s.list ? 'YouTube 歌單' : 'YouTube 影片';
+  }
+  return s.list ? 'YouTube 歌單' : '';
+}
+
+/** 嘗試透過公開 oEmbed（noembed.com）取得影片標題；失敗或離線時回傳 null，不拋錯。 */
+export async function fetchMediaTitle(url: string): Promise<string | null> {
+  if (typeof fetch === 'undefined') return null;
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 4000) : null;
+  try {
+    const res = await fetch(`https://noembed.com/embed?url=${encodeURIComponent(url)}`, { signal: ctrl?.signal });
+    if (res.ok) {
+      const data = (await res.json()) as { title?: unknown };
+      if (typeof data.title === 'string' && data.title.trim()) return data.title.trim().slice(0, 120);
+    }
+  } catch { /* ignore CORS / offline */ } finally {
+    if (timer) clearTimeout(timer);
+  }
+  return null;
 }
 
 /** 電視開著沒有（有影片或歌單）。 */
@@ -86,13 +135,27 @@ export function parseYouTube(input: string): TvSource | null {
  * 支援多平台媒體連結：YouTube（影片／直播／Shorts／歌單）、Bilibili（BV／av 號）、SoundCloud 曲目／歌單、以及直接音檔串流（.mp3/.ogg/.wav/.aac/.m4a/.flac）。
  */
 export function parseMedia(input: string): TvSource | null {
-  const yt = parseYouTube(input);
-  if (yt) return yt;
-  const s = input.trim();
+  const raw = input.trim();
+  if (!raw) return null;
+  // 支援從分享文字（例如 B 站「【周杰倫-半島鐵盒】 https://www.bilibili.com/video/BV1...」）同時擷取標題與網址
+  const urlMatch = raw.match(/https?:\/\/[^\s<>"']+/i);
+  const extractedTitle = urlMatch
+    ? raw
+        .replace(urlMatch[0], '')
+        .replace(/^[\s【\[「『]+|[\s】\]」』\-—–:：]+$/g, '')
+        .trim()
+        .slice(0, 120)
+    : '';
+  const target = urlMatch ? urlMatch[0] : raw;
+  const withTitle = (src: TvSource | null): TvSource | null => (src && extractedTitle ? { ...src, title: extractedTitle } : src);
+
+  const yt = parseYouTube(target);
+  if (yt) return withTitle(yt);
+  const s = target.trim();
   if (!s) return null;
   // 直接貼 BV 號或 av 號
-  if (BILI_BV.test(s)) return { id: `bili:${s}`, list: null, idx: -1 };
-  if (BILI_AV.test(s)) return { id: `bili:${s.toLowerCase()}`, list: null, idx: -1 };
+  if (BILI_BV.test(s)) return withTitle({ id: `bili:${s}`, list: null, idx: -1 });
+  if (BILI_AV.test(s)) return withTitle({ id: `bili:${s.toLowerCase()}`, list: null, idx: -1 });
   let u: URL;
   try {
     u = new URL(s.startsWith('http') ? s : `https://${s}`);
@@ -104,20 +167,20 @@ export function parseMedia(input: string): TvSource | null {
   // Bilibili（bilibili.com/video/BV... 或 av...）
   if (host === 'bilibili.com' || host.endsWith('.bilibili.com')) {
     const bv = u.pathname.match(/\/video\/(BV[A-Za-z0-9]{10})/)?.[1] ?? u.searchParams.get('bvid');
-    if (bv && BILI_BV.test(bv)) return { id: `bili:${bv}`, list: null, idx: -1 };
+    if (bv && BILI_BV.test(bv)) return withTitle({ id: `bili:${bv}`, list: null, idx: -1 });
     const av = u.pathname.match(/\/video\/(av\d{1,12})/i)?.[1];
-    if (av && BILI_AV.test(av)) return { id: `bili:${av.toLowerCase()}`, list: null, idx: -1 };
+    if (av && BILI_AV.test(av)) return withTitle({ id: `bili:${av.toLowerCase()}`, list: null, idx: -1 });
     return null;
   }
   // SoundCloud（soundcloud.com/...）
   if (host === 'soundcloud.com' || host === 'on.soundcloud.com') {
     const clean = `${u.origin}${u.pathname}`;
     if (clean.length > 300 || u.pathname.length < 3) return null;
-    return { id: `sc:${clean}`, list: null, idx: -1 };
+    return withTitle({ id: `sc:${clean}`, list: null, idx: -1 });
   }
   // 直接音檔／電台連結
   if (/\.(mp3|ogg|wav|aac|m4a|flac)(?:$|\?)/i.test(u.pathname + u.search) && u.href.length <= 300) {
-    return { id: `aud:${u.href}`, list: null, idx: -1 };
+    return withTitle({ id: `aud:${u.href}`, list: null, idx: -1 });
   }
   return null;
 }
@@ -129,7 +192,7 @@ export function tvPosition(s: HomeTvState, nowMs: number): number {
 }
 
 export function tvPlay(src: TvSource, nowMs: number): HomeTvState {
-  return { id: src.id, list: src.list, idx: src.list ? src.idx : -1, playing: true, base: nowMs, pos: 0, t: nowMs };
+  return { id: src.id, list: src.list, idx: src.list ? src.idx : -1, playing: true, base: nowMs, pos: 0, t: nowMs, ...(src.title ? { title: src.title.slice(0, 120) } : {}) };
 }
 export function tvPause(s: HomeTvState, nowMs: number): HomeTvState {
   if (!tvOn(s) || !s.playing) return s;
@@ -154,23 +217,25 @@ export function tvAdvance(s: HomeTvState, idx: number, sec: number, nowMs: numbe
   return { ...s, idx, base: nowMs - Math.max(0, sec) * 1000, t: nowMs };
 }
 
-/** 線上格式：[id 或空字串, 播放中 1/0, base, pos, t, 歌單或空字串, 第幾首]；S184 以前的版本只有前 5 格。 */
+/** 線上格式：[id 或空字串, 播放中 1/0, base, pos, t, 歌單或空字串, 第幾首, 影片名稱(選填)]；相容舊版 5／7 格。 */
 export type TvWire1 = [string, 0 | 1, number, number, number];
-export type TvWire = [...TvWire1, string, number];
+export type TvWire = [...TvWire1, string, number] | [...TvWire1, string, number, string];
 export function packTv(s: HomeTvState): TvWire | TvWire1 {
   const one: TvWire1 = [s.id ?? '', s.playing ? 1 : 0, Math.round(s.base), +s.pos.toFixed(2), Math.round(s.t)];
-  return s.list ? [...one, s.list, s.idx] : one; // 單支影片照舊送 5 格，推版前開的分頁還收得到
+  if (s.title) return [...one, s.list ?? '', s.list ? s.idx : -1, s.title.slice(0, 120)];
+  return s.list ? [...one, s.list, s.idx] : one; // 單支影片無標題照舊送 5 格，相容舊分頁
 }
 /** 別人送的不可信：格式不對回 null。 */
 export function parseTv(data: unknown): HomeTvState | null {
-  if (!Array.isArray(data) || (data.length !== 5 && data.length !== 7)) return null;
-  const [id, p, base, pos, t, list = '', idx = -1] = data as unknown[];
+  if (!Array.isArray(data) || (data.length !== 5 && data.length !== 7 && data.length !== 8)) return null;
+  const [id, p, base, pos, t, list = '', idx = -1, rawTitle] = data as unknown[];
   if (typeof id !== 'string' || (id !== '' && !MEDIA_ID.test(id))) return null;
   if (typeof list !== 'string' || (list !== '' && !LIST.test(list))) return null;
   if (!Number.isInteger(idx) || (idx as number) < -1) return null;
   if (p !== 0 && p !== 1) return null;
   for (const n of [base, pos, t]) if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) return null;
-  return { id: id || null, list: list || null, idx: list ? (idx as number) : -1, playing: p === 1, base: base as number, pos: pos as number, t: t as number };
+  const title = typeof rawTitle === 'string' && rawTitle.trim() ? rawTitle.trim().slice(0, 120) : undefined;
+  return { id: id || null, list: list || null, idx: list ? (idx as number) : -1, playing: p === 1, base: base as number, pos: pos as number, t: t as number, ...(title ? { title } : {}) };
 }
 
 /** 兩份狀態取比較新的那份（t 一樣時保留自己的）。 */
