@@ -13733,14 +13733,20 @@ export class CityScene {
   private hookTarget(range: number): { at: THREE.Vector3; on: { id: number; off: THREE.Vector3 } | null } | null {
     this.raycaster.setFromCamera(SCREEN_CENTER, this.camera);
     const { origin, direction } = this.raycaster.ray;
+    // 看哪瞄哪（2026-11-27 使用者：人跟巨人重疊時想拉外面的房子，釘點卻一直黏在巨人身上、飛不出去）：
+    // 第三人稱鏡頭在人後面，人之前（鏡頭與人之間）的東西不算；人在巨人身體裡往外看時巨人也不算（射線要從外面打進去才算）
+    const skip = Math.max(0, this.eye.clone().sub(origin).dot(direction));
     this.raycaster.far = range + THIRD_DISTANCE;
-    const hit = this.raycaster.intersectObjects(this.suburbGroup ? [this.city, this.suburbGroup] : [this.city], true).find((h) => h.object.visible && !(h.object instanceof THREE.Sprite));
+    const hit = this.raycaster.intersectObjects(this.suburbGroup ? [this.city, this.suburbGroup] : [this.city], true).find((h) => h.distance > skip && h.object.visible && !(h.object instanceof THREE.Sprite));
     this.raycaster.far = Infinity;
     let best: { at: THREE.Vector3; on: { id: number; off: THREE.Vector3 } | null } | null = hit ? { at: hit.point, on: null } : null;
     let near = hit?.distance ?? Infinity;
+    const start = origin.clone().addScaledVector(direction, skip);
     for (const [id, p] of this.liveTitans()) {
-      const d = rayKaiju(origin, direction, { ...p.shown, y: this.groundAt(p.shown, 0) });
-      if (d === null || d >= near) continue;
+      const t = rayKaiju(start, direction, { ...p.shown, y: this.groundAt(p.shown, 0) });
+      if (t === null || t < 1e-3) continue; // 起點已經在身體裡
+      const d = skip + t;
+      if (d >= near) continue;
       near = d;
       const at = origin.clone().addScaledVector(direction, d);
       best = { at, on: { id, off: p.kaiju.root.worldToLocal(at.clone()) } };
