@@ -42,7 +42,8 @@ export function makeHomePigView(): HomePigView {
   bubbleEl.hidden = true;
   anchor.append(bubbleEl);
   const bubble = new CSS2DObject(anchor);
-  bubble.position.set(0, 0.32, 0);
+  // 貼在頭上（2026-11-27 使用者：第一人稱看不太到泡泡）：原本 0.32 跟第一人稱眼睛一樣高，白泡泡疊在白牆、窗框那一帶看不出來
+  bubble.position.set(0, 0.2, 0);
   root.add(bubble);
   const mudTint = new THREE.Color();
 

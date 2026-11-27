@@ -6,7 +6,7 @@
 
 - 住家泳池（2026-11-27 使用者：落地窗一出去就是池邊、沒有走道）：`costco.ts` 的 `HOME_POOL` 往南移、縮淺（z HOME_D/2 + 0.62～1.24，原本 0.31～1.01），落地窗外留約 0.53 的平台走道；畫面、走路、游泳都照 `HOME_POOL` 自動跟著。
 
-- S202 後院幫 Zark 洗澡：`homePig.ts` 多 `wantout`（落地窗前想出門）／`outing`／`mud`／`yard`／`washed`／`homing` 與 `letPigOut`／`washStage`／`sprayPig`，落地窗開著或玩家開落地窗就出門，`pigWashModel.ts`（泥巴池、噴壺、水管捲盤、水絲肥皂泡），場景 `updatePigWash`／`pickSprayer`／`putSprayerBack`、`aimButton` 拿噴壺時左鍵水右鍵肥皂；豬掛在住家 root 不在 `interior`；`HomeView.setPeek` 後院也畫屋內。
+- S202 後院幫 Zark 洗澡：`homePig.ts` 多 `wantout`（落地窗前想出門）／`outing`／`mud`／`yard`／`washed`／`homing` 與 `letPigOut`／`washStage`／`sprayPig`，落地窗開著或玩家開落地窗就出門，`pigWashModel.ts`（泥巴池、噴壺、水管捲盤、水絲肥皂泡），泡泡掛在豬頭上 0.2（掛高會跟第一人稱眼睛同高、疊在白牆上看不見），樣式 `.pig-bubble .city-bubble` 加外框；場景 `updatePigWash`／`pickSprayer`／`putSprayerBack`、`aimButton` 拿噴壺時左鍵水右鍵肥皂；豬掛在住家 root 不在 `interior`；`HomeView.setPeek` 後院也畫屋內。
 
 - 住家南面落地窗（S176 的泳池門，2026-11-27 使用者截圖）：原本兩扇全高玻璃繞門軸往外轉 90 度，直直插到泳池上；`HomeView.setPoolDoor` 改成推拉門，兩扇沿牆面往左右滑一整片寬、往室內退 0.05 收進牆體厚度裡（門片 `userData.base`）。碰撞照舊開門就拿掉 `poolDoor`。
 

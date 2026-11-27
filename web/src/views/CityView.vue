@@ -3028,6 +3028,11 @@ onBeforeUnmount(offChange);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
   pointer-events: none;
 }
+/* Zark 的泡泡（2026-11-27 使用者：第一人稱看不太到）：第一人稱時背景常是白牆，加深色外框與重一點的陰影 */
+.pig-bubble .city-bubble {
+  border: 1px solid rgba(31, 35, 40, 0.35);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
 .city-bubble::after {
   content: '';
   position: absolute;
