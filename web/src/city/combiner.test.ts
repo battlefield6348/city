@@ -91,11 +91,11 @@ describe('vehiclePose', () => {
       expect(vehiclePose(pads[role], join, SORTIE).y).toBeGreaterThanOrEqual(0); // 出擊完已經出地面
     });
   }
-  it('時間軸長度：出擊 6 秒＋前往 12 秒＋合體 15 秒＋擺姿勢 4 秒', () => {
+  it('時間軸長度：出擊 6 秒＋前往 15 秒＋合體 15 秒＋擺姿勢 4 秒', () => {
     expect(SORTIE).toBe(6);
-    expect(TRAVEL).toBe(12);
+    expect(TRAVEL).toBe(15);
     expect(COMBINE).toBe(15);
-    expect(RUN_END).toBe(37);
+    expect(RUN_END).toBe(40);
   });
 });
 
@@ -158,14 +158,26 @@ describe('出擊不撞東西', () => {
       const p = vehiclePose(pads[role], join, t);
       expect(Math.hypot(p.x - pads[role].from.x, p.z - pads[role].from.z)).toBeLessThan(1.5);
     }
-    expect(vehiclePose(pads.arms, join, SORTIE).y).toBeGreaterThan(5);
+    expect(vehiclePose(pads.arms, join, SORTIE).y).toBe(0);
   });
-  it('前往途中越過城市時高過 cruise（全城最高的建築）', () => {
-    for (const role of ['head', 'arms', 'legs'] as const) {
-      const mid = vehiclePose(pads[role], join, SORTIE + TRAVEL / 2, 60);
-      expect(mid.y).toBeGreaterThan(55);
-      const end = vehiclePose(pads[role], join, ARRIVE, 60), slot = slotOf(role, join);
-      expect(end.y).toBeCloseTo(slot.y);
+  it('噴射機前往途中高過 cruise（全城最高的建築）', () => {
+    expect(vehiclePose(pads.head, join, SORTIE + TRAVEL / 2, 60).y).toBeGreaterThan(55);
+    expect(vehiclePose(pads.head, join, ARRIVE, 60).y).toBeCloseTo(slotOf('head', join).y);
+  });
+  it('裝甲車、鑽頭戰車在地面開：沿城市外圍那圈繞到合體地點，不穿過城市', () => {
+    const ring = { minX: -40, maxX: 40, minZ: -30, maxZ: 30 }; // 城市 ±36、±26 再往外 4
+    const city = { minX: -36, maxX: 36, minZ: -26, maxZ: 26 };
+    for (const role of ['arms', 'legs'] as const) {
+      let prev = vehiclePose(pads[role], join, SORTIE, 0, ring);
+      for (let t = SORTIE; t <= ARRIVE; t += 0.05) {
+        const p = vehiclePose(pads[role], join, t, 0, ring);
+        expect(p.y).toBe(0);
+        expect(p.x > city.minX + 0.01 && p.x < city.maxX - 0.01 && p.z > city.minZ + 0.01 && p.z < city.maxZ - 0.01).toBe(false);
+        expect(Math.hypot(p.x - prev.x, p.z - prev.z)).toBeLessThan(6);
+        prev = p;
+      }
+      const end = vehiclePose(pads[role], join, ARRIVE, 0, ring), slot = slotOf(role, join);
+      expect(Math.hypot(end.x - slot.x, end.z - slot.z)).toBeLessThan(0.01);
     }
   });
 });

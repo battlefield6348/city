@@ -1,6 +1,6 @@
 // 三人合體機器人的樣子（S207）：三台載具、出擊平台、地面開口、怪獸出現標記，全部方塊與基本幾何拼（原創外型：白、深藍、金、核心水藍）。
 import * as THREE from 'three';
-import type { Frame, Pad, Role } from './combiner';
+import { DEPTH, RAMP_L, RAMP_W, type Frame, type Pad, type Role } from './combiner';
 import { eyesGlow, partBlend, PARTS, SHOCK_AT, type Form, type PartSpec, type Shape } from './combinerParts';
 
 const CORE = '#46d8ff';
@@ -51,6 +51,7 @@ export function makeCombinerRig(): CombinerRig {
     const m = new THREE.Mesh(GEO[part.shape](), matOf(part));
     m.castShadow = true;
     m.matrixAutoUpdate = false;
+    m.renderOrder = HOLE_ORDER + 2; // 在出擊口的坑裡也畫得到（坑先畫、無視深度蓋過地面）
     obj.add(m);
     return { part, m };
   });
@@ -111,33 +112,64 @@ export function makeCombinerPad(): THREE.Group {
   return g;
 }
 
-/** 地面開口（只是畫面，人車照原本地面走）：兩片地板照 open（0～1）動——頭胸是跑道一側下沉成斜坡、手左右滑開、腳龜裂翹起。 */
+// 地面挖洞（畫面上的）：地面是整片的，沒辦法真的挖。洞口先寫 stencil，坑裡面（盒子的背面，看得到坑底與坑壁）只畫在洞口範圍內、
+// 而且無視深度蓋過地面，再把坑裡的東西（斜坡、載具）照一般深度畫上去。順序靠 renderOrder：地面 → 洞口 → 坑 → 坑裡的東西。
+// renderer 要開 stencil（CityScene 建 WebGLRenderer 時）。
+export const HOLE_ORDER = 900;
+function makeHole(w: number, l: number, depth: number): { group: THREE.Group; meshes: THREE.Mesh[] } {
+  const group = new THREE.Group();
+  const mask = new THREE.Mesh(new THREE.PlaneGeometry(w, l), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp }));
+  mask.rotation.x = -Math.PI / 2;
+  mask.position.y = 0.03;
+  mask.renderOrder = HOLE_ORDER;
+  const pit = new THREE.Mesh(new THREE.BoxGeometry(w, depth, l), new THREE.MeshLambertMaterial({ color: '#2b3038', side: THREE.BackSide, depthFunc: THREE.AlwaysDepth, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.EqualStencilFunc, stencilFail: THREE.KeepStencilOp, stencilZPass: THREE.KeepStencilOp }));
+  pit.position.y = -depth / 2 + 0.03;
+  pit.renderOrder = HOLE_ORDER + 1;
+  group.add(mask, pit);
+  return { group, meshes: [mask, pit] };
+}
+
+/** 地面開口（只是畫面，人車照原本地面走），open 0～1：
+ *  頭胸（機場）是一段跑道以前緣為軸、後端沉到地下成斜坡；手（碼頭）兩片往左右滑開露出升降台的坑；腳（基地）地面龜裂翹起露出坑。 */
 export function makeHatch(pad: Pad): { obj: THREE.Group; set: (open: number) => void } {
   const g = new THREE.Group();
   g.position.set(pad.from.x, 0, pad.from.z);
   g.rotation.y = pad.heading;
+  if (pad.role === 'head') {
+    const hole = makeHole(RAMP_W, RAMP_L, DEPTH + 0.5);
+    const hinge = new THREE.Group();
+    hinge.position.set(0, 0.04, RAMP_L / 2);
+    const slab = box(RAMP_W, 0.12, RAMP_L, mat('#4a5059'), 0, -0.06, -RAMP_L / 2);
+    const stripe = box(0.14, 0.02, RAMP_L * 0.9, mat('#e0b43a'), 0, 0.01, -RAMP_L / 2); // 斜坡中線
+    for (const o of [slab, stripe]) o.renderOrder = HOLE_ORDER + 2;
+    hinge.add(slab, stripe);
+    g.add(hole.group, hinge);
+    const tilt = Math.asin(Math.min(1, DEPTH / RAMP_L));
+    const set = (open: number) => {
+      hole.group.visible = open > 0.01;
+      hinge.rotation.x = -tilt * open; // 負的：後端（−z）往下
+    };
+    set(0);
+    return { obj: g, set };
+  }
+  const w = 3, l = 5;
+  const hole = makeHole(w, l, DEPTH + 0.3);
   const floor = mat('#5d6470');
-  const pit = box(3, 0.05, 6, mat('#0b0d12'), 0, 0.01, 0); // 打開後露出的黑洞
-  const a = box(1.5, 0.12, 6, floor), b = box(1.5, 0.12, 6, floor);
-  g.add(pit, a, b);
+  const a = box(w / 2, 0.12, l, floor), b = box(w / 2, 0.12, l, floor);
+  for (const o of [a, b]) o.renderOrder = HOLE_ORDER + 2;
+  g.add(hole.group, a, b);
   const set = (open: number) => {
     const on = open > 0.01;
-    pit.visible = a.visible = b.visible = on;
+    hole.group.visible = a.visible = b.visible = on;
     if (!on) return;
-    if (pad.role === 'head') {
-      // 一側往下沉、往前傾成斜坡（噴射機沿坡滑上來）
-      a.position.set(-0.75, 0.06, 0);
-      a.rotation.set(0, 0, 0);
-      b.position.set(0.75, 0.06 - 1.1 * open, 0);
-      b.rotation.set(-0.18 * open, 0, 0.12 * open);
-    } else if (pad.role === 'arms') {
-      a.position.set(-0.75 - 1.6 * open, 0.06, 0);
-      b.position.set(0.75 + 1.6 * open, 0.06, 0);
+    if (pad.role === 'arms') {
+      a.position.set(-w / 4 - (w / 2 + 0.1) * open, 0.06, 0);
+      b.position.set(w / 4 + (w / 2 + 0.1) * open, 0.06, 0);
     } else {
-      a.position.set(-0.75 - 0.6 * open, 0.06 + 0.2 * open, 0);
-      b.position.set(0.75 + 0.6 * open, 0.06 + 0.2 * open, 0);
-      a.rotation.z = 0.35 * open;
-      b.rotation.z = -0.35 * open;
+      a.position.set(-w / 4 - 0.9 * open, 0.06 + 0.25 * open, 0);
+      b.position.set(w / 4 + 0.9 * open, 0.06 + 0.25 * open, 0);
+      a.rotation.z = 0.4 * open;
+      b.rotation.z = -0.4 * open;
     }
   };
   set(0);

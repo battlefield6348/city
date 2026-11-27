@@ -2656,7 +2656,7 @@ export class CityScene {
   private connId: number | null = null;
   // 三人合體機器人（S207）：平台位置、我站哪座、我送的出擊時間、正在出擊的那一輪、畫出來的載具
   private cbPads: Record<Role, Pad> | null = null;
-  private cbSites: { join: Point; monster: Point } | null = null;
+  private cbSites: { join: Point; monster: Point; ring: Box } | null = null;
   private cbRole: Role | null = null;
   private cbGo: number | null = null;
   private cbRun: { role: Role; go: number } | null = null;
@@ -2948,7 +2948,7 @@ export class CityScene {
   ) {
     // 不開抗鋸齒（S135-5，使用者決定）：MSAA 每個像素畫四次，軟體繪圖量到 FPS 3.4 → 6.7，邊緣的鋸齒換得起
     // alpha：客廳電視的 YouTube 疊層放在畫布後面，靠 tvHole 在畫布上挖洞露出來，牆和家具才擋得住它（2026-11-23 使用者截圖電視穿牆）；清除時一樣是不透明
-    this.renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true });
+    this.renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, stencil: true }); // stencil：合體出擊口在地面挖洞（S207）
     this.renderer.setClearAlpha(1);
     this.renderer.domElement.style.position = 'relative'; // 定位元素才照 DOM 順序疊在電視疊層上面
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -16743,7 +16743,7 @@ export class CityScene {
       return;
     }
     if (t > ARRIVE) { this.combineCamera(t - ARRIVE); return; }
-    const v = vehiclePose(pad, this.cbSites.join, t, this.combinerCruise());
+    const v = vehiclePose(pad, this.cbSites.join, t, this.combinerCruise(), this.cbSites.ring);
     this.eye.set(v.x, Math.max(v.y, 0) + EYE_HEIGHT, v.z); // 別人那邊照這個位置收（名牌、小地圖）
     const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
     const side = t < 2;
@@ -16798,7 +16798,7 @@ export class CityScene {
     const heading = robotHeading(join, this.cbSites.monster);
     const frames = {} as Record<Role, Frame>;
     for (const role of ROLES) {
-      frames[role] = vehicleFrame(this.cbPads[role], join, heading, t, this.combinerCruise());
+      frames[role] = vehicleFrame(this.cbPads[role], join, heading, t, this.combinerCruise(), this.cbSites.ring);
       this.cbView.hatches.get(role)!.set(hatchOpen(t));
     }
     this.cbView.rig.obj.visible = t <= RUN_END;
