@@ -464,6 +464,7 @@ const SHOOT_SECONDS = 0.25; // 開槍動作多久
 const SCOPE_FOV = 12; // 狙擊鏡的垂直視角
 const TRACER_SPEED = 180; // 曳光彈飛多快（單位／秒，約每秒 680 公尺；S206 使用者要看得到子彈飛過去，比真的子彈慢一點才看得清楚）
 const TRACER_LEN = 2.2; // 曳光彈拖的光尾多長
+const WRECK_BITS_KEEP = 20; // 墜機碎片留在地上幾秒（2026-11-27）
 const WHEEL_SLOWMO = 0.3; // 選盤開著時世界放慢（只有自己一個人時）
 // 手上的槍：第三人稱放在角色右手附近（角色座標：右 −x、上 y、前 +z；模型正面是 +z），第一人稱放在鏡頭右下角
 const HELD_OFFSET = new THREE.Vector3(-0.075, 0.2, 0.08);
@@ -2723,7 +2724,7 @@ export class CityScene {
   private shake = 0;
   // 直升機（S35）：停機坪在屋頂最高那棟；heli 跨重建保留（停在哪就在哪），piloting 是自己在開
   // wreck：被擊落後剩幾秒換新的一台（null 是好的）；parked：上一格是不是停著（變了才重算擋人的方框）
-  private heli: (HeliModel & { state: HeliState; spin: number; wreck: number | null; parked: boolean }) | null = null;
+  private heli: (HeliModel & { state: HeliState; spin: number; wreck: number | null; parked: boolean; smashed?: boolean }) | null = null; // smashed：殘骸落地炸成碎片了
   private piloting = false;
   private heliRocketAt = -Infinity; // 上次發射直升機火箭（秒）
   // 秘技變身怪獸（S126）：模板、自己變身中的那隻（until 是 Date.now 毫秒）、秘技輸入到第幾個鍵
@@ -7132,7 +7133,10 @@ export class CityScene {
     if (s.y - floor > 0.3) {
       const h = Math.cos(s.pitch) * s.speed;
       pl.fall = { x: Math.sin(s.heading) * h, y: Math.sin(s.pitch) * s.speed, z: Math.cos(s.heading) * h };
-    } else pl.state = { ...s, y: floor, speed: 0, pitch: 0, roll: 0 };
+    } else {
+      pl.state = { ...s, y: floor, speed: 0, pitch: 0, roll: 0 };
+      this.smashWreck(pl.obj, new THREE.Vector3(s.x, floor + 0.4, s.z), 1.1, false); // 在地上被打爆：上面已經炸過，直接碎成一地
+    }
     burn(pl.obj);
     // 坐在上面的乘客（S64）：駕駛跳機或斷線後飛機在自己城裡滑下去墜毀，還沒跳機就跟著陣亡（同直升機）
     if (this.riding?.kind === 'plane') {
@@ -7167,7 +7171,7 @@ export class CityScene {
     if (next.y <= floor) {
       pl.state = { ...s, y: floor, speed: 0, pitch: 0, roll: 0 };
       pl.fall = null;
-      this.boom(new THREE.Vector3(s.x, floor + 0.4, s.z));
+      this.smashWreck(pl.obj, new THREE.Vector3(s.x, floor + 0.4, s.z), 1.1); // 落地再炸一次、碎成一地
     } else s.y = next.y;
   }
 
@@ -7185,7 +7189,7 @@ export class CityScene {
       if (pl.fall) this.fallPlane(pl, pl.fall, dt);
     }
     const other = !this.flying && this.peerPlane();
-    pl.obj.visible = !other;
+    pl.obj.visible = !other && !pl.obj.userData.smashed;
     if (other) return;
     const s = pl.state;
     if (!this.flying && pl.wreck === null && this.walkArea && s.y - this.heliFloor(s) > 0.05 && this.planeStep({ throttle: 0, turn: 0, climb: -0.4 }, dt)) this.crashPlane({ by: null, how: 'crash' });
@@ -9323,7 +9327,7 @@ export class CityScene {
     }
     // 別人在開：同時只有一台，自己城裡這台藏起來、不動也不擋（他不開了再搬到他最後的位置，見 setPeer）
     const hidden = !this.piloting && !!this.peerPilot();
-    h.obj.visible = !hidden;
+    h.obj.visible = !hidden && !h.obj.userData.smashed;
     if (hidden) {
       if (h.parked) {
         h.parked = false;
@@ -9334,9 +9338,15 @@ export class CityScene {
     if (!this.piloting && this.walkArea) {
       const step = stepHeli(h.state, null, dt, this.heliFloor, this.heliBlocked, this.walkArea);
       h.state = step.state;
+      // 被打下來的殘骸落地：再炸一次、碎成一地（2026-11-27）
+      if (h.wreck !== null && !h.smashed && h.state.y - this.heliFloor(h.state) < 0.02) {
+        h.smashed = true;
+        this.smashWreck(h.obj, new THREE.Vector3(h.state.x, h.state.y + HELI_TOP / 2, h.state.z), 1);
+      }
       // 墜毀：爆炸、變成殘骸（每個人城裡各自算，不送給別人，不然會炸好幾次）
       if (step.crashed && h.wreck === null) {
-        this.boom(new THREE.Vector3(h.state.x, h.state.y + HELI_TOP / 2, h.state.z));
+        h.smashed = true;
+        this.smashWreck(h.obj, new THREE.Vector3(h.state.x, h.state.y + HELI_TOP / 2, h.state.z), 1);
         this.shootDownHeli();
         // 還坐在上面沒跳機的乘客跟著陣亡（使用者要求）
         if (this.riding?.kind === 'heli') {
@@ -15081,6 +15091,11 @@ export class CityScene {
         if (v.rig) setCopPose(v.rig, 'down');
         else v.obj.traverse((o) => o instanceof THREE.Mesh && (o.material as THREE.MeshLambertMaterial).color?.copy(BURNT));
       }
+      // 打下來的直升機、戰鬥機落地：再炸一次、碎成一地（2026-11-27；每個人照收到的高度各自畫，不送 bm）
+      if (u.dead && (u.kind === 'jet' || u.kind === 'heli')) {
+        if (u.y > 0.3) v.obj.userData.wasAir = true;
+        else if (u.y <= 0.02 && v.obj.userData.wasAir && !v.obj.userData.smashed) this.smashWreck(v.obj, new THREE.Vector3(v.obj.position.x, g + 0.4, v.obj.position.z), u.kind === 'jet' ? 1.3 : 1);
+      }
       if (v.rig) {
         if (!u.dead) setCopPose(v.rig, 'aim');
         v.rig.mixer.update(this.animDt(v.rig, v.rig.root.position, dt));
@@ -15254,6 +15269,84 @@ export class CityScene {
       if (!(o instanceof THREE.Mesh) || this.layers.some((l) => l.mesh === o)) return;
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m instanceof THREE.MeshLambertMaterial || m instanceof THREE.MeshStandardMaterial || m instanceof THREE.MeshBasicMaterial) patchHoles(m);
     });
+  }
+
+  // 墜機碎片（2026-11-27 使用者：殘骸落地要再爆炸一次、炸成碎片）：一個 InstancedMesh（各片自己的顏色），
+  // 往四周炸開、受重力落地彈一下停住，WRECK_BITS_KEEP 秒後縮小消失；墜落點冒一陣黑煙
+  private wreckBits: { p: THREE.Vector3; v: THREE.Vector3; s: THREE.Vector3; spin: THREE.Euler; w: THREE.Vector3; age: number; rest: boolean; tint: number }[] = [];
+  private wreckBitsMesh: THREE.InstancedMesh | null = null;
+  private wreckSmoke: { at: THREE.Vector3; left: number; next: number }[] = [];
+
+  /** 殘骸落地：再爆炸一次（boom 為 false 時爆炸由別人送的 bm 畫）、把整架模型藏起來換成一堆碎片。size 1 約直升機大小。 */
+  private smashWreck(obj: THREE.Object3D | null, at: THREE.Vector3, size: number, boom = true) {
+    if (boom) this.boom(at, BLAST_RADIUS * (0.8 + size * 0.5));
+    if (obj) {
+      obj.visible = false;
+      obj.userData.smashed = true; // 每格重設顯示的地方要跳過（不然下一格又冒出整架）
+    }
+    const n = Math.round(16 * size);
+    const tints = [0x26272b, 0x323439, 0x45484e, 0x5d6168, 0x8a9098, 0x1b1c1f];
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, out = (2 + Math.random() * 5) * size;
+      const big = i < 3; // 幾片大塊（機身、機翼斷成的）
+      const k = (big ? 0.5 + Math.random() * 0.3 : 0.12 + Math.random() * 0.25) * size;
+      this.wreckBits.push({
+        p: at.clone().add(new THREE.Vector3(Math.cos(a) * 0.3, 0.2, Math.sin(a) * 0.3)),
+        v: new THREE.Vector3(Math.cos(a) * out, (2.5 + Math.random() * 4) * (big ? 0.6 : 1), Math.sin(a) * out),
+        s: new THREE.Vector3(k * (1 + Math.random()), k * (0.3 + Math.random() * 0.4), k * (0.6 + Math.random())),
+        spin: new THREE.Euler(Math.random() * 3, Math.random() * 3, Math.random() * 3),
+        w: new THREE.Vector3((Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12),
+        age: 0,
+        rest: false,
+        tint: tints[i % tints.length]!
+      });
+    }
+    this.wreckSmoke.push({ at: at.clone(), left: 6, next: 0 });
+  }
+
+  private updateWreckBits(dt: number) {
+    for (const f of this.wreckSmoke) {
+      f.left -= dt;
+      f.next -= dt;
+      if (f.next <= 0) {
+        f.next = 0.12;
+        this.addPuff(f.at.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.2, (Math.random() - 0.5) * 0.6)), 0.12 + Math.random() * 0.1, 2.5, Math.random() < 0.5 ? '#2a2a2d' : '#4a4a4e');
+      }
+    }
+    this.wreckSmoke = this.wreckSmoke.filter((f) => f.left > 0);
+    if (!this.wreckBits.length) return;
+    const MAX = 300;
+    if (this.wreckBits.length > MAX) this.wreckBits.splice(0, this.wreckBits.length - MAX);
+    if (!this.wreckBitsMesh) {
+      this.wreckBitsMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: '#ffffff' }), MAX);
+      this.wreckBitsMesh.castShadow = true;
+      this.wreckBitsMesh.frustumCulled = false;
+      this.scene.add(this.wreckBitsMesh);
+    }
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
+    this.wreckBits = this.wreckBits.filter((b) => (b.age += dt) < WRECK_BITS_KEEP);
+    this.wreckBits.forEach((b, i) => {
+      if (!b.rest) {
+        b.v.y -= 9 * dt;
+        b.p.addScaledVector(b.v, dt);
+        b.spin.x += b.w.x * dt;
+        b.spin.y += b.w.y * dt;
+        b.spin.z += b.w.z * dt;
+        const g = this.heliFloor(b.p) + b.s.y * 0.5;
+        if (b.p.y <= g) {
+          b.p.y = g;
+          if (b.v.y < -3) b.v.set(b.v.x * 0.35, -b.v.y * 0.25, b.v.z * 0.35); // 彈一下
+          else b.rest = true;
+        }
+      }
+      const fade = Math.min(1, (WRECK_BITS_KEEP - b.age) / 2); // 最後兩秒縮小消失
+      m.compose(b.p, q.setFromEuler(b.spin), b.s.clone().multiplyScalar(Math.max(0.01, fade)));
+      this.wreckBitsMesh!.setMatrixAt(i, m);
+      this.wreckBitsMesh!.setColorAt(i, col.setHex(b.tint));
+    });
+    this.wreckBitsMesh.count = this.wreckBits.length;
+    this.wreckBitsMesh.instanceMatrix.needsUpdate = true;
+    if (this.wreckBitsMesh.instanceColor) this.wreckBitsMesh.instanceColor.needsUpdate = true;
   }
 
   // 掉下去的碎塊：照重力落到地面停住（一個 InstancedMesh），城裡沒有怪獸了一起清掉
@@ -17406,6 +17499,12 @@ export class CityScene {
           this.myBooms.push([Math.round(j.x * 100) / 100, Math.round((j.y + 0.3) * 100) / 100, Math.round(j.z * 100) / 100]);
           burn(p.view.obj);
         }
+        // 落地：再炸一次、碎成一地（2026-11-27；爆炸送 bm 給別人，碎片別人照收到的高度自己畫）
+        if (j.y <= ground + 0.01 && !p.view.obj.userData.smashed) {
+          const at = new THREE.Vector3(j.x, ground + 0.4, j.z);
+          this.smashWreck(p.view.obj, at, 1.3);
+          this.myBooms.push([Math.round(at.x * 100) / 100, Math.round(at.y * 100) / 100, Math.round(at.z * 100) / 100]);
+        }
         if (j.wreck > 8) {
           this.dropArmyView(p.view);
           this.policeJets.splice(this.policeJets.indexOf(p), 1);
@@ -17485,6 +17584,7 @@ export class CityScene {
         this.boom({ x: c.x, y: c.y + 0.3, z: c.z });
         this.myBooms.push([Math.round(c.x * 100) / 100, Math.round((c.y + 0.3) * 100) / 100, Math.round(c.z * 100) / 100]);
         burn(c.model.obj);
+        this.smashWreck(c.model.obj, new THREE.Vector3(c.x, c.y + 0.3, c.z), 1, false); // 落地碎成一地（2026-11-27），上面已經炸過
       }
       if (c.wreck > 8) {
         this.dropCopter();
@@ -17718,6 +17818,7 @@ export class CityScene {
       if (v.heli && p.heli) {
         near(p.heli.obj, v.heli.x, v.heli.y, v.heli.z, v.heli.heading);
         if (!v.heli.wreck) p.heli.rotor.rotation.y += dt * 25;
+        else if (!p.heli.obj.userData.smashed && v.heli.y <= this.heliFloor(v.heli) + 0.05) this.smashWreck(p.heli.obj, new THREE.Vector3(v.heli.x, v.heli.y + 0.3, v.heli.z), 1, false); // 落地碎片（爆炸照他送的 bm）
       }
       // 警方戰鬥機（S179）：照編號增減，墜毀中的燒黑
       for (const [jid, o] of p.jets) if (!v.jets.some((j) => j.id === jid)) {
@@ -17736,6 +17837,7 @@ export class CityScene {
           o.userData.burnt = true;
         }
         near(o, j.x, j.y, j.z, j.heading);
+        if (j.wreck && !o.userData.smashed && j.y <= this.heliFloor(j) + 0.05) this.smashWreck(o, new THREE.Vector3(j.x, j.y + 0.4, j.z), 1.3, false); // 落地碎片（爆炸照他送的 bm）
         if (j.wreck) { // 墜落中機頭朝下、翻滾（2026-11-27）
           o.rotation.order = 'YXZ';
           o.rotation.x = 0.55;
@@ -18034,6 +18136,12 @@ export class CityScene {
     this.stopAiming();
     if (this.held) dropModel(this.scene, this.held.obj);
     for (const t of this.tracers) this.scene.remove(t.obj);
+    if (this.wreckBitsMesh) {
+      this.scene.remove(this.wreckBitsMesh);
+      this.wreckBitsMesh.geometry.dispose();
+      (this.wreckBitsMesh.material as THREE.Material).dispose();
+      this.wreckBitsMesh.dispose();
+    }
     this.tracerGeo.dispose();
     this.tracerCore.dispose();
     this.tracerGlow?.dispose();
@@ -21212,6 +21320,7 @@ export class CityScene {
     this.drawPeerPolice(dt);
     this.drawArmy(dt);
     this.updateDebris(dt);
+    this.updateWreckBits(dt);
     this.updateWanted(dt);
     this.updateTitanTheme();
     this.updateScouts(dt);
