@@ -114,8 +114,8 @@ import { makeLab } from './labModel';
 import { cabinets, cabinetZ, nearbyCabinet, notesFor } from './arcade/catalog';
 import type { ArcadeAnchor, ArcadeSession } from './arcade/cabinets';
 import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type DiscoMode, type HomeLightMode, type HomeView, type HomeUseState } from './costcoModel';
-import { createHomePig, feedHomePig, letPigOut, nearHomePig, nearHomePigBowl, petHomePig, PIG_MUD, PIG_SPRAYER, slapHomePig, sprayPig, stepHomePig, washProgress, washStage, type HomePig } from './homePig';
-import { makePlayerPigView, type PlayerPigView } from './homePigModel';
+import { createHomePig, feedHomePig, letPigOut, nearHomePig, nearHomePigBowl, nearHomePigMat, petHomePig, PIG_MUD, PIG_SPRAYER, shooHomePigFromMat, slapHomePig, sprayPig, stepHomePig, washProgress, washStage, type HomePig } from './homePig';
+import { makePlayerPigView, type PigFormKind, type PlayerPigView } from './homePigModel';
 import { createHomeCat, nearHomeCat, stepHomeCat, tapHomeCat, type HomeCat } from './homeCat';
 import { makePigWashView, type PigWashView } from './pigWashModel';
 import { sunnySpot, sunPatches } from './homeSun';
@@ -2193,6 +2193,7 @@ export class CityScene {
   private homePig: HomePig | null = null; // 一樓寵物豬（S199）
   private homeCat: HomeCat | null = null; // 一樓窗邊 OIIA 貓咪（S199）
   private pigForm = false; // /pig 玩家變身大豬（從住家走出來自動變回人類並冒煙，/people 手動變回人類）
+  private pigFormKind: PigFormKind = 'pink';
   private pigWasInHome = false;
   private playerPigView: PlayerPigView | null = null;
   private pigFormHeading = 0;
@@ -3236,7 +3237,7 @@ export class CityScene {
     if (this.armyCrash) [w.av, this.armyCrash] = [this.armyCrash, null];
     if (this.npc) w.nk = packNpcKaiju(this.npcWire());
     if (this.scoutUniform) w.sc = 1; // 選了調查兵團角色：別人也畫成一直穿制服（S197）
-    if (w.m === 'walk' && this.pigForm) w.pg = 1; // /pig 變身大豬：同步給其他玩家（S199）
+    if (w.m === 'walk' && this.pigForm) w.pg = this.pigFormKind === 'gold' ? 2 : this.pigFormKind === 'black' ? 3 : 1; // /pig 變身大豬（粉紅／黃金／全黑）同步給其他玩家
     if (w.m === 'walk' && this.odmGasOn) w.og = this.odmGasOn;
     if (w.m === 'walk' && this.odm && this.leviT !== null) w.lv = 1; // 旋轉斬：別人照畫
     const oa = this.odm?.anchor;
@@ -3655,19 +3656,25 @@ export class CityScene {
       const peerPig = p.state.mode === 'walk' && !!p.state.pig && !helm && !p.kaiju;
       if (peerPig !== !!p.wasPig) {
         p.wasPig = peerPig;
-        this.spawnPigSmoke(new THREE.Vector3(x, ground + p.lift, z));
+        this.spawnPigSmoke(new THREE.Vector3(x, ground + p.lift, z), p.state.pig ?? 'pink');
       }
       if (peerPig) {
         if (p.rig) p.rig.root.visible = false;
+        const pKind = p.state.pig ?? 'pink';
         if (!p.pigView) {
-          p.pigView = makePlayerPigView();
+          p.pigView = makePlayerPigView(pKind);
           this.scene.add(p.pigView.root);
+        } else {
+          p.pigView.setKind(pKind);
         }
+        const peerSeated = p.state.rite?.kind === 'pew';
+        const peerOnSofa = peerSeated && !!this.home && this.home.sofaSeats.some((st) => Math.hypot(x - st.x, z - st.z) < 0.14);
+        const peerOnPigMat = peerSeated && !!this.home && Math.hypot(x - this.home.pigTvSpot.x, z - this.home.pigTvSpot.z) < 0.25;
         p.pigView.root.visible = true;
-        p.pigView.root.position.set(x, ground + p.lift, z);
+        p.pigView.root.position.set(x, peerOnSofa ? 0.16 : peerOnPigMat ? 0.06 : ground + p.lift, z);
         p.pigView.root.rotation.set(0, heading, 0);
-        const moving = p.state.pose === 'walk' || p.state.pose === 'sprint' || Math.hypot(p.motion.x, p.motion.z) > 0.08;
-        p.pigView.update(moving, p.state.pose === 'sprint', dt);
+        const moving = !peerSeated && (p.state.pose === 'walk' || p.state.pose === 'sprint' || Math.hypot(p.motion.x, p.motion.z) > 0.08);
+        p.pigView.update(moving, !peerSeated && p.state.pose === 'sprint', dt, peerSeated);
       } else if (p.pigView) {
         p.pigView.root.visible = false;
       }
@@ -9739,7 +9746,11 @@ export class CityScene {
 
   /** 結束正在做的動作（S38：打坐、坐長椅起身）。 */
   stopRite() {
+    const wasSofa = this.rite?.kind === 'pew' && this.home && this.home.sofaSeats.slice(0, 5).some((st) => Math.hypot(this.eye.x - st.x, this.eye.z - st.z) < 0.14);
     this.rite = null;
+    if (wasSofa && this.home) {
+      this.eye.z = this.home.sofaSpot.z + 0.24;
+    }
     const seat = this.homeBathSeat;
     this.homeBathSeat = null;
     if (seat) this.leaveHomeBath(seat);
@@ -11634,7 +11645,8 @@ export class CityScene {
       const playerLocal = this.inHomeNow() && this.feet() < HOME_STORY * 0.5
         ? { x: this.eye.x - this.home.center.x, z: this.eye.z - this.home.center.z }
         : null;
-      stepHomePig(this.homePig, dt, { tvWatching, doorOpen: this.homePoolDoorOpen, playerLocal });
+      const matOccupied = this.pigMatOccupied();
+      stepHomePig(this.homePig, dt, { tvWatching, doorOpen: this.homePoolDoorOpen, playerLocal, matOccupied });
       if (this.homePig.chargeHit) {
         this.homePig.chargeHit = false;
         if (this.mode === 'walk' && this.dead === null && !this.kaiju) {
@@ -12155,6 +12167,7 @@ export class CityScene {
     if (nearHomeStudyChair(this.home, this.eye, feet)) return 'home-study-chair';
     if (nearHomeStudyDesk(this.home, this.eye, feet)) return 'home-study-desk';
     if (nearHomeCat(this.home, this.homeCat, this.eye, feet)) return 'home-cat';
+    if (this.pigForm && nearHomePigMat(this.home, this.eye, feet)) return 'home-pig-bowl';
     if (nearHomePig(this.home, this.homePig, this.eye, feet)) return 'home-pig';
     if (nearHomePigBowl(this.home, this.eye, feet)) return 'home-pig-bowl';
     if (nearHomeNotebook(this.home, this.eye, feet)) return 'home-notebook';
@@ -12202,6 +12215,10 @@ export class CityScene {
     if (nearHomeStudyDesk(this.home, this.eye, feet)) return '書房電腦 · 按 E 操作電腦';
     if (nearHomeCat(this.home, this.homeCat, this.eye, feet)) {
       return this.homeCat?.oiiaLeft ? '🐱 O-I-I-A-I 瘋狂旋轉中！！' : '窗邊的貓 · 按 E 觸發 OIIA';
+    }
+    if (this.pigForm && nearHomePigMat(this.home, this.eye, feet)) {
+      const onMat = this.rite?.kind === 'pew' && !!this.home && Math.hypot(this.eye.x - this.home.pigTvSpot.x, this.eye.z - this.home.pigTvSpot.z) < 0.25;
+      return onMat ? '正霸佔小豬專屬地墊看電視 🐷 · WASD 起身' : '小豬專屬地墊 · 按 E 霸佔坐下（趕走小豬）';
     }
     if (nearHomePig(this.home, this.homePig, this.eye, feet)) {
       return this.homePig?.state === 'charge'
@@ -12688,6 +12705,20 @@ export class CityScene {
       this.events.catReact?.(res.message);
       return true;
     }
+    if (this.pigForm && nearHomePigMat(this.home, this.eye, feet) && this.home) {
+      this.stopAiming();
+      this.keys.clear();
+      this.eye.x = this.home.pigTvSpot.x;
+      this.eye.z = this.home.pigTvSpot.z;
+      const heading = Math.atan2(this.home.sofaSpot.x - this.home.pigTvSpot.x, this.home.box.maxZ - 0.135 - this.home.pigTvSpot.z);
+      this.faceRite(heading);
+      this.thirdPerson = true;
+      this.beginRite({ kind: 'pew', at: Date.now() / 1000, seed: newSeed(), n: 1, plant: false });
+      if (this.homePig) shooHomePigFromMat(this.homePig);
+      this.playPigOink(false);
+      this.events.pigReact?.('happy', '🐷 你霸佔了小豬的專屬地墊！小豬只好默默去別的地方晃晃…');
+      return true;
+    }
     if (nearHomePig(this.home, this.homePig, this.eye, feet) && this.home && this.homePig) {
       const res = petHomePig(this.homePig, { x: this.eye.x - this.home.center.x, z: this.eye.z - this.home.center.z });
       this.playPigOink(res.reaction === 'angry');
@@ -12721,10 +12752,11 @@ export class CityScene {
       this.stopAiming();
       this.keys.clear();
       // 真正坐到客廳紅沙發上（面向南牆 85 吋大電視，切第三人稱看得到自己坐在沙發上；WASD 或空白鍵可隨時起身）
-      // 挑離自己最近、沒人坐的位子（2026-11-19 使用者：沙發要能更多人坐）；都有人就坐 sofaSpot
+      // 挑離自己最近、沒人坐的位子（加大 5 人座沙發＋2 懶骨頭，間距充足且有人坐過就不重疊）
       const taken = [...this.peers.values()].filter((p) => p.state.mode === 'walk').map((p) => p.shown);
-      const free = this.home.sofaSeats.filter((st) => !taken.some((q) => Math.hypot(q.x - st.x, q.z - st.z) < 0.08));
-      const seat = free.sort((a, b) => Math.hypot(a.x - this.eye.x, a.z - this.eye.z) - Math.hypot(b.x - this.eye.x, b.z - this.eye.z))[0] ?? { ...this.home.sofaSpot, heading: this.home.sofaHeading };
+      const free = this.home.sofaSeats.filter((st) => !taken.some((q) => Math.hypot(q.x - st.x, q.z - st.z) < 0.18));
+      const seat = free.sort((a, b) => Math.hypot(a.x - this.eye.x, a.z - this.eye.z) - Math.hypot(b.x - this.eye.x, b.z - this.eye.z))[0];
+      if (!seat) return true;
       this.eye.x = seat.x;
       this.eye.z = seat.z;
       this.faceRite(seat.heading);
@@ -15384,14 +15416,29 @@ export class CityScene {
     }
   };
 
+  private pigMatOccupied(): boolean {
+    const h = this.home;
+    if (!h) return false;
+    if (this.pigForm && this.rite?.kind === 'pew' && Math.hypot(this.eye.x - h.pigTvSpot.x, this.eye.z - h.pigTvSpot.z) < 0.25) return true;
+    for (const p of this.peers.values()) {
+      if (p.state.mode === 'walk' && p.state.pig && p.state.rite?.kind === 'pew' && Math.hypot(p.shown.x - h.pigTvSpot.x, p.shown.z - h.pigTvSpot.z) < 0.25) return true;
+    }
+    return false;
+  }
+
   /** 人在住家（含車庫、二樓、後院平台與泳池）裡、走路中：電視聲音聽得到，手機的電視分頁才能操作。 */
   inHomeNow() {
     if (this.mode !== 'walk') return false;
     return (this.inHome() && this.feet() < HOME_H) || homeYardY(this.home, this.eye) !== null; // 後院（2026-11-23 使用者：二樓、泳池也算住家）
   }
 
-  private spawnPigSmoke(at: THREE.Vector3) {
-    const colors = ['#f8fafc', '#e2e8f0', '#cbd5e1', '#f1f5f9'];
+  private spawnPigSmoke(at: THREE.Vector3, kind: PigFormKind = 'pink') {
+    const colors =
+      kind === 'gold'
+        ? ['#fef08a', '#fde047', '#facc15', '#fffbeb']
+        : kind === 'black'
+          ? ['#475569', '#334155', '#64748b', '#1e293b']
+          : ['#f8fafc', '#e2e8f0', '#cbd5e1', '#f1f5f9'];
     for (let i = 0; i < 20; i++) {
       const a = (i / 20) * Math.PI * 2 + Math.random() * 0.35;
       const r = 0.08 + Math.random() * 0.22;
@@ -15417,11 +15464,15 @@ export class CityScene {
     if (this.pigForm) {
       return { ok: true, active: true, msg: '🐷 你已經是大豬豬了！（輸入 /people 可變回人類）' };
     }
+    const r = Math.random();
+    this.pigFormKind = r < 0.12 ? 'gold' : r < 0.30 ? 'black' : 'pink';
     this.pigForm = true;
     this.pigWasInHome = this.inHomeNow();
     if (!this.playerPigView) {
-      this.playerPigView = makePlayerPigView();
+      this.playerPigView = makePlayerPigView(this.pigFormKind);
       this.scene.add(this.playerPigView.root);
+    } else {
+      this.playerPigView.setKind(this.pigFormKind);
     }
     this.thirdPerson = true;
     this.firstPerson = false;
@@ -15429,9 +15480,15 @@ export class CityScene {
     this.playerPigView.root.position.set(this.eye.x, this.eye.y - EYE_HEIGHT, this.eye.z);
     this.playerPigView.root.rotation.y = this.pigFormHeading;
     this.playerPigView.root.visible = true;
-    this.spawnPigSmoke(new THREE.Vector3(this.eye.x, this.feet(), this.eye.z));
+    this.spawnPigSmoke(new THREE.Vector3(this.eye.x, this.feet(), this.eye.z), this.pigFormKind);
     this.playPigOink(false);
-    return { ok: true, active: true, msg: '💨 砰！你變身成大豬豬了！（從住家走出來或輸入 /people 會變回人類）🐷' };
+    const msg =
+      this.pigFormKind === 'gold'
+        ? '✨💨 傳說降臨！你變身成發光的【黃金大豬】了！！（從住家走出來或輸入 /people 變回人類）🐷✨'
+        : this.pigFormKind === 'black'
+          ? '🖤💨 砰！你變身成稀有的【暗黑黑豬】了！（從住家走出來或輸入 /people 變回人類）🐷'
+          : '💨 砰！你變身成大豬豬了！（從住家走出來或輸入 /people 會變回人類）🐷';
+    return { ok: true, active: true, msg };
   }
 
   private checkPigFormState() {
@@ -15842,10 +15899,14 @@ export class CityScene {
         this.pigFormHeading += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 12);
         a.root.rotation.y = this.pigFormHeading;
       }
+      const pigSeated = this.rite?.kind === 'pew';
+      const onSofa = pigSeated && !!this.home && this.home.sofaSeats.some((st) => Math.hypot(this.eye.x - st.x, this.eye.z - st.z) < 0.14);
+      const onPigMat = pigSeated && !!this.home && Math.hypot(this.eye.x - this.home.pigTvSpot.x, this.eye.z - this.home.pigTvSpot.z) < 0.25;
+      if (pigSeated) this.pigFormHeading = a.root.rotation.y;
       this.playerPigView.root.visible = showSelf;
-      this.playerPigView.root.position.set(this.eye.x, this.eye.y - EYE_HEIGHT, this.eye.z);
+      this.playerPigView.root.position.set(this.eye.x, onSofa ? 0.16 : onPigMat ? 0.06 : this.eye.y - EYE_HEIGHT, this.eye.z);
       this.playerPigView.root.rotation.y = this.pigFormHeading;
-      this.playerPigView.update(!!move, this.myPose === 'sprint', dt);
+      this.playerPigView.update(!pigSeated && !!move, !pigSeated && this.myPose === 'sprint', dt, pigSeated);
       return;
     }
     if (this.playerPigView) this.playerPigView.root.visible = false;

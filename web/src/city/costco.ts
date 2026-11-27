@@ -1046,7 +1046,7 @@ export function homeAt(districts: District[]): Home | null {
     ...KITCHEN_BOXES.map(b => C(b.minX, b.maxX, b.minZ, b.maxZ)), // S186 v2.18 原版廚房：後牆櫃、冰箱、左側爐區、中島、高腳椅
     C(1.89, 2.61, -0.04, 0.24), // 餐桌（中島南邊）
     C(sofaX - 0.3, sofaX + 0.3, iz - 0.17, iz), // 電視矮櫃
-    C(sofaX - 0.42, sofaX + 0.42, sofaZ - 0.35, sofaZ - 0.27), // 沙發椅背（坐墊不擋；模型椅背在中心往後 0.35）
+    C(sofaX - 0.74, sofaX + 0.74, sofaZ - 0.42, sofaZ + 0.06), // 加大 L 型沙發本體（不讓人或變身豬直接穿越；坐下時傳送到坐墊、起身往前踏出）
     C(sofaX - 0.19, sofaX + 0.19, 0.92, 1.1), // 茶几
     C(hw + HOME_EAST - 0.63, hw + HOME_EAST - 0.33, 0.78, 1.08), // 左側窗邊咖啡色地墊上的貓（不讓玩家與小豬穿過）
     C(ix - 0.18, ix, iz - 0.18, iz) // 盆栽
@@ -1118,9 +1118,9 @@ export function homeAt(districts: District[]): Home | null {
     sofaSpot: { x: center.x + sofaX, z: center.z + sofaZ },
     sofaHeading: 0,
     sofaSeats: [
-      ...[0, -0.2, 0.2, -0.36].map((dx) => ({ x: center.x + sofaX + dx, z: center.z + sofaZ - 0.17, heading: 0 })), // 坐墊中間（L 型沙發的外框中心偏前在躺椅那段）
-      { x: center.x + sofaX - 0.68, z: center.z + 1.2, heading: 0.35 }, // 懶骨頭（斜斜面向電視）
-      { x: center.x + sofaX + 0.68, z: center.z + 1.2, heading: -0.35 }
+      ...[0, -0.29, 0.29, -0.58, 0.58].map((dx) => ({ x: center.x + sofaX + dx, z: center.z + sofaZ - 0.17, heading: 0 })), // 加大 L 型沙發 5 個寬敞座位（間距 0.29 不重疊）
+      { x: center.x + sofaX - 1.02, z: center.z + 1.2, heading: 0.35 }, // 懶骨頭（斜斜面向電視）
+      { x: center.x + sofaX + 1.02, z: center.z + 1.2, heading: -0.35 }
     ],
     stair,
     bedSpot: { x: center.x + 1.15, z: center.z - 1.9 },
@@ -1352,7 +1352,9 @@ export function costcoDoorSpot(c: Costco, side: DoorSide): Point {
 /** 玩家是否站在電玩小屋內（或沙發旁）可以按 E 坐上沙發並打開 PS5 / PS6 玩《GTA 6》。 */
 export function nearHomeConsole(home: Home | null, p: Point, feetY = 0): boolean {
   if (!home || feetY > HOME_STORY * 0.4) return false;
-  return inBox(p, home.box, -0.4) && Math.hypot(p.x - home.sofaSpot.x, p.z - home.sofaSpot.z) <= 0.8;
+  if (!inBox(p, home.box, -0.4)) return false;
+  return Math.hypot(p.x - home.sofaSpot.x, p.z - home.sofaSpot.z) <= 1.15
+    || home.sofaSeats.some((st) => Math.hypot(p.x - st.x, p.z - st.z) <= 0.55);
 }
 
 /** 一樓餐桌旁，按 E 打開筆記本（S171）。 */

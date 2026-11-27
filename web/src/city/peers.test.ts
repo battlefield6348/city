@@ -181,10 +181,12 @@ describe('電腦怪獸 nk（S129）', () => {
 });
 
 describe('/pig 變身同步 pg（S199）', () => {
-  it('走路時 pg: 1 解析為 pig: true，其他模式或壞值忽略', () => {
-    expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 1 }, 8)?.pig).toBe(true);
+  it('走路時 pg: 1/2/3 解析為粉紅／黃金／全黑大豬，其他模式或壞值忽略', () => {
+    expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 1 }, 8)?.pig).toBe('pink');
+    expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 2 }, 8)?.pig).toBe('gold');
+    expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 3 }, 8)?.pig).toBe('black');
     expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0 }, 8)?.pig).toBeUndefined();
-    expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 2 }, 8)?.pig).toBeUndefined();
-    expect(parsePeer({ m: 'drive', x: 1, z: 2, h: 0, pg: 1 }, 8)?.pig).toBeUndefined();
+    expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 4 }, 8)?.pig).toBeUndefined();
+    expect(parsePeer({ m: 'drive', x: 1, z: 2, h: 0, pg: 2 }, 8)?.pig).toBeUndefined();
   });
 });

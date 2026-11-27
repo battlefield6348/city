@@ -8,9 +8,12 @@ export interface HomePigView {
   sync: (pig: HomePig) => void;
 }
 
+export type PigFormKind = 'pink' | 'gold' | 'black';
+
 export interface PlayerPigView {
   root: THREE.Group;
-  update: (moving: boolean, running: boolean, dt: number) => void;
+  setKind: (kind: PigFormKind) => void;
+  update: (moving: boolean, running: boolean, dt: number, seated?: boolean) => void;
   dispose: () => void;
 }
 
@@ -286,15 +289,61 @@ export function makeHomePigView(): HomePigView {
 /**
  * `/pig` 玩家變身大豬模型（與寵物豬同款 `models/home/pig.glb`，體型比寵物豬更大、支援平滑四腳走路與跑步動畫）。
  */
-export function makePlayerPigView(): PlayerPigView {
+export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigView {
   const root = new THREE.Group();
   const rig = new THREE.Group();
   root.add(rig);
 
   let soft: SoftRig | null = null;
+  let kind: PigFormKind = initialKind;
   let clock = 0;
   let walkPhase = 0;
   let strideAmt = 0;
+
+  // 黃金豬專屬柔和微光暈（CustomBlending 不影響畫布 alpha，不增光源不重編著色器）
+  const glowMat = new THREE.MeshBasicMaterial({
+    color: '#ffd54f',
+    transparent: true,
+    opacity: 0.16,
+    depthWrite: false,
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.SrcAlphaFactor,
+    blendDst: THREE.OneFactor,
+    blendSrcAlpha: THREE.ZeroFactor,
+    blendDstAlpha: THREE.OneFactor
+  });
+  const glowHalo = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 12), glowMat);
+  glowHalo.position.set(0, 0.24, 0);
+  glowHalo.visible = kind === 'gold';
+  rig.add(glowHalo);
+
+  const applyKind = () => {
+    glowHalo.visible = kind === 'gold';
+    if (!soft) return;
+    for (const m of soft.mats) {
+      if (kind === 'gold') {
+        m.color.set('#ffd84d');
+        m.emissive.set('#ffae19');
+        m.emissiveIntensity = 0.42;
+        m.metalness = 0.65;
+        m.roughness = 0.24;
+      } else if (kind === 'black') {
+        m.color.set('#1f2228');
+        m.emissive.set('#000000');
+        m.emissiveIntensity = 0;
+        m.metalness = 0.15;
+        m.roughness = 0.55;
+      } else {
+        m.color.set('#ffffff');
+        m.emissive.set('#000000');
+        m.emissiveIntensity = 0;
+        m.metalness = 0;
+        m.roughness = 0.65;
+      }
+      m.needsUpdate = true;
+    }
+  };
 
   if (typeof window !== 'undefined') {
     const loader = gltfLoader();
@@ -304,15 +353,34 @@ export function makePlayerPigView(): PlayerPigView {
         const model = gltf.scene;
         soft = setupSoftPigMesh(model, PLAYER_PIG_SCALE);
         rig.add(model);
+        applyKind();
       })
       .catch(() => {
         /* 測試或離線環境略過模型載入 */
       });
   }
 
-  const update = (moving: boolean, running: boolean, dt: number) => {
+  const setKind = (next: PigFormKind) => {
+    if (kind === next) return;
+    kind = next;
+    applyKind();
+  };
+
+  const update = (moving: boolean, running: boolean, dt: number, seated = false) => {
     const step = Math.max(0, Math.min(0.1, dt));
     clock += step;
+    if (kind === 'gold') {
+      glowMat.opacity = 0.12 + (Math.sin(clock * 3.4) * 0.5 + 0.5) * 0.08;
+      glowHalo.scale.setScalar(0.96 + Math.sin(clock * 2.8) * 0.05);
+    }
+    if (seated) {
+      strideAmt = 0;
+      rig.position.y = -0.02 + Math.sin(clock * 2.2) * 0.003;
+      rig.rotation.set(-0.08, 0, 0);
+      rig.scale.set(1.03, 0.92 + Math.sin(clock * 2.2) * 0.012, 1.03);
+      applyLegStride(soft, walkPhase, 0, 1);
+      return;
+    }
     if (moving) {
       walkPhase += step * (running ? 16 : 11);
       const wantStride = running ? 1.25 : 0.95;
@@ -339,5 +407,5 @@ export function makePlayerPigView(): PlayerPigView {
     });
   };
 
-  return { root, update, dispose };
+  return { root, setKind, update, dispose };
 }

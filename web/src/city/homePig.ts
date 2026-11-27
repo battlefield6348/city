@@ -410,7 +410,7 @@ function chooseNextIdle(pig: HomePig, rng: () => number): void {
 export function stepHomePig(
   pig: HomePig,
   dt: number,
-  opts: { tvWatching: boolean; rng?: () => number; doorOpen?: boolean; playerLocal?: Point | null }
+  opts: { tvWatching: boolean; rng?: () => number; doorOpen?: boolean; playerLocal?: Point | null; matOccupied?: boolean }
 ): void {
   const stepDt = Math.max(0, Math.min(0.25, dt));
   const rng = opts.rng ?? Math.random;
@@ -526,6 +526,11 @@ export function stepHomePig(
   // 屋內靜止時也避免與走近的玩家重疊
   if (!pig.moving && opts.playerLocal) resolveCollisions(pig, opts.playerLocal);
 
+  // 大豬霸佔小豬專屬地墊時，趕走小豬去別的地方
+  if (opts.matOccupied && pig.state !== 'flee' && (pig.state === 'watch_tv' || Math.hypot(pig.x - pig.tvSpot.x, pig.z - pig.tvSpot.z) < 0.72)) {
+    shooHomePigFromMat(pig, rng);
+  }
+
   if (pig.state === 'happy' || pig.state === 'flee' || pig.state === 'angry') {
     pig.timer -= stepDt;
     if ((pig.state === 'flee' || pig.state === 'angry') && pig.target) {
@@ -544,7 +549,7 @@ export function stepHomePig(
       pig.speed = 0;
     }
     if (pig.timer <= 0) {
-      if (opts.tvWatching) {
+      if (opts.tvWatching && !opts.matOccupied) {
         pig.state = 'watch_tv';
         pig.target = { ...pig.tvSpot };
         pig.bubble = '📺';
@@ -555,7 +560,7 @@ export function stepHomePig(
     return;
   }
 
-  if (opts.tvWatching) {
+  if (opts.tvWatching && !opts.matOccupied) {
     if (pig.state !== 'watch_tv') {
       pig.state = 'watch_tv';
       pig.target = { ...pig.tvSpot };
@@ -713,7 +718,20 @@ export function nearHomePig(home: Home | null, pig: HomePig | null, player: Poin
   return Math.hypot(wx - player.x, wz - player.z) < 0.92;
 }
 
+export function shooHomePigFromMat(pig: HomePig, rng: () => number = Math.random): void {
+  if (pigOutside(pig) || pig.state === 'charge') return;
+  pig.state = 'flee';
+  pig.timer = 2.8;
+  pig.target = { ...pickWaypoint(pig, rng, pig.tvSpot) };
+  pig.bubble = '小豬的地墊被搶走了，去別處晃晃 🐽';
+}
+
 export function nearHomePigBowl(home: Home | null, player: Point, feet = 0): boolean {
   if (!home || feet >= HOME_STORY * 0.5) return false;
   return Math.hypot(home.pigBowlSpot.x - player.x, home.pigBowlSpot.z - player.z) < 0.65;
+}
+
+export function nearHomePigMat(home: Home | null, player: Point, feet = 0): boolean {
+  if (!home || feet >= HOME_STORY * 0.5) return false;
+  return Math.hypot(home.pigTvSpot.x - player.x, home.pigTvSpot.z - player.z) < 0.65;
 }

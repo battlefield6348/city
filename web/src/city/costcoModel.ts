@@ -948,7 +948,7 @@ function screenCanvas(w: number, h: number): { tex: THREE.CanvasTexture; ctx: Ca
 type HomeFit = { len?: number; height?: number; alongZ?: boolean; flat?: boolean }; // flat：最薄的那一軸轉成垂直（手把模型原本立著） // len：水平最長邊；height：高（兩個都給就各縮各的）；alongZ：長邊轉到 z
 // 尺寸照真人比例（2026-11-19 使用者：比例整個跑掉）：角色高 0.47 ≈ 176 公分，1 單位 ≈ 3.75 公尺
 const HOME_FILES: Record<string, { url: string; fit: HomeFit; yaw?: number }> = {
-  lcouch: { url: 'home/lcouch.glb', fit: { len: 0.9 } }, // 約 3.4 公尺的 L 型沙發
+  lcouch: { url: 'home/lcouch.glb', fit: { len: 1.55, height: 0.27 } }, // 加大 5 人座 L 型沙發（高度維持人體坐高）
   coffee: { url: 'home/coffee-table.glb', fit: { len: 0.36, height: 0.11 } },
   tvBench: { url: 'home/coffee-table.glb', fit: { len: 0.6, height: 0.12 } }, // 電視下的低矮長櫃
   counter: { url: 'home/counter.glb', fit: { height: 0.24 } }, // 約 90 公分高
@@ -957,7 +957,7 @@ const HOME_FILES: Record<string, { url: string; fit: HomeFit; yaw?: number }> = 
   stool: { url: 'office/stool.glb', fit: { height: 0.2 } },
   lowStool: { url: 'office/stool.glb', fit: { height: 0.13 } },
   beanbag: { url: 'home/beanbag.glb', fit: { height: 0.17 } },
-  rug: { url: 'office/rug.glb', fit: { len: 1.05 } },
+  rug: { url: 'office/rug.glb', fit: { len: 1.7 } },
   plant: { url: 'office/plant.glb', fit: { height: 0.36 } },
   lamp: { url: 'office/lamp.glb', fit: { height: 0.43 } },
   armchair: { url: 'office/armchair.glb', fit: { len: 0.24 } },
@@ -1087,9 +1087,9 @@ function homeItems(home: Home, sofaX: number, sofaZ: number, bedX: number, bedZ:
     it('lcouch', sofaX, sofaZ, 0, 0, grey),
     it('coffee', sofaX, 1.0),
     it('tvBench', sofaX, iz - 0.085, Math.PI),
-    it('beanbag', sofaX - 0.68, 1.2, Math.PI + 0.35, 0, '#17365d'),
-    it('beanbag', sofaX + 0.68, 1.2, Math.PI - 0.35, 0, '#17365d'),
-    it('lamp', sofaX - 0.6, sofaZ - 0.02),
+    it('beanbag', sofaX - 1.02, 1.2, Math.PI + 0.35, 0, '#17365d'),
+    it('beanbag', sofaX + 1.02, 1.2, Math.PI - 0.35, 0, '#17365d'),
+    it('lamp', sofaX - 0.95, sofaZ - 0.02),
     // 一樓廚房（S186）：家具改成 v2.18 原版（homeKitchenStage.ts），這裡只留 S176 互動的吐司機，放在原版右段檯面
     it('toaster', KITCHEN_TOASTER.x, KITCHEN_TOASTER.z, 0, 0.232),
     // 長餐桌，六張有椅背的餐椅。
