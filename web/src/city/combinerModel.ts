@@ -1,8 +1,9 @@
 // 三人合體機器人的樣子（S207）：三台載具、出擊平台、地面開口、怪獸出現標記，全部方塊與基本幾何拼（原創外型：白、深藍、金、核心水藍）。
 import * as THREE from 'three';
-import type { Pad, Role } from './combiner';
+import type { Frame, Pad, Role } from './combiner';
+import { eyesGlow, partBlend, PARTS, SHOCK_AT, type Form, type PartSpec } from './combinerParts';
 
-const WHITE = '#eef1f5', NAVY = '#1d2f6b', GOLD = '#e0b43a', CORE = '#46d8ff', DARK = '#2a2f38';
+const CORE = '#46d8ff';
 const mat = (c: string, glow = false) => new THREE.MeshLambertMaterial({ color: c, ...(glow ? { emissive: c, emissiveIntensity: 0.8 } : {}) });
 function box(w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z = 0, name = '') {
   const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
@@ -12,38 +13,76 @@ function box(w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z
   return o;
 }
 
-/** 一台載具，車頭朝 +z、原點在底部中央（同城市的車）。第 2 段合體時零件會拆開重排，所以每塊都命名。 */
-export function makeCombinerVehicle(role: Role): THREE.Group {
-  const g = new THREE.Group();
-  const w = mat(WHITE), n = mat(NAVY), gd = mat(GOLD), d = mat(DARK), c = mat(CORE, true);
-  if (role === 'head') {
-    // 噴射機：白色機身、深藍三角翼、金色機頭、水藍座艙
-    g.add(box(0.9, 0.7, 4.2, w, 0, 0.6, 0, 'body'));
-    g.add(box(0.6, 0.5, 0.9, gd, 0, 0.65, 2.5, 'nose'));
-    g.add(box(0.5, 0.35, 0.9, c, 0, 1.05, 1.3, 'canopy'));
-    g.add(box(4.2, 0.12, 1.6, n, 0, 0.55, -0.4, 'wing'));
-    g.add(box(0.12, 1.1, 0.9, n, 0, 1.3, -1.7, 'fin'));
-    g.add(box(0.5, 0.5, 0.4, mat('#ff8a3a', true), 0, 0.6, -2.2, 'flame'));
-  } else if (role === 'arms') {
-    // 重型裝甲車：深藍車身、白色裝甲、金色肩甲、六個輪子、紅色警示燈
-    g.add(box(2.2, 1.0, 4.4, n, 0, 0.8, 0, 'body'));
-    g.add(box(2.0, 0.6, 2.2, w, 0, 1.6, -0.6, 'armor'));
-    g.add(box(0.7, 0.5, 0.9, gd, -0.8, 2.0, -0.6, 'shoulderL'));
-    g.add(box(0.7, 0.5, 0.9, gd, 0.8, 2.0, -0.6, 'shoulderR'));
-    for (const z of [-1.5, 0, 1.5]) for (const x of [-1.15, 1.15]) g.add(box(0.3, 0.7, 0.7, d, x, 0.35, z, 'wheel'));
-    g.add(box(0.4, 0.2, 0.2, mat('#ff3030', true), 0, 2.0, 1.2, 'beacon'));
-  } else {
-    // 鑽頭戰車：白色車身、深藍履帶、金色鑽頭
-    g.add(box(2.0, 0.9, 3.8, w, 0, 0.9, 0, 'body'));
-    g.add(box(0.5, 0.8, 4.0, n, -1.15, 0.4, 0, 'trackL'));
-    g.add(box(0.5, 0.8, 4.0, n, 1.15, 0.4, 0, 'trackR'));
-    const drill = new THREE.Mesh(new THREE.ConeGeometry(0.8, 1.8, 8), gd);
-    drill.rotation.x = Math.PI / 2;
-    drill.position.set(0, 0.9, 2.8);
-    drill.name = 'drill';
-    g.add(drill);
-  }
-  return g;
+/** 三台載具＋合體後的機器人，同一組零件（`combinerParts.ts` 的 PARTS）：每格照三台的位置（`vehicleFrame`）、機器人的位置與合體進度擺。 */
+export interface CombinerRig {
+  obj: THREE.Group;
+  /** frames：三台載具整台的位置；robot：機器人站哪、朝哪；tc：合體開始後幾秒（還沒開始是負的）。 */
+  update: (frames: Record<Role, Frame>, robot: { x: number; z: number; heading: number }, tc: number) => void;
+}
+
+const UNIT_BOX = () => new THREE.BoxGeometry(1, 1, 1);
+const UNIT_CONE = () => new THREE.ConeGeometry(1, 1, 8);
+
+export function makeCombinerRig(): CombinerRig {
+  const obj = new THREE.Group();
+  const mats = new Map<string, THREE.MeshLambertMaterial>();
+  const matOf = (part: PartSpec) => {
+    const key = `${part.color}:${part.glow ?? ''}`;
+    if (!mats.has(key)) mats.set(key, new THREE.MeshLambertMaterial({ color: part.color, ...(part.glow ? { emissive: part.color, emissiveIntensity: part.glow === 'eyes' ? 0 : 0.8 } : {}) }));
+    return mats.get(key)!;
+  };
+  const meshes = PARTS.map((part) => {
+    const m = new THREE.Mesh(part.shape === 'cone' ? UNIT_CONE() : UNIT_BOX(), matOf(part));
+    m.castShadow = true;
+    m.matrixAutoUpdate = false;
+    obj.add(m);
+    return { part, m };
+  });
+  const eyes = [...mats.entries()].find(([k]) => k.endsWith(':eyes'))?.[1];
+  // 落地衝擊波：地上一圈往外擴的光環
+  const shockMat = new THREE.MeshBasicMaterial({ color: CORE, transparent: true, side: THREE.DoubleSide, depthWrite: false });
+  const shock = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 64), shockMat);
+  shock.rotation.x = -Math.PI / 2;
+  obj.add(shock);
+
+  const fq = new THREE.Quaternion(), lq = new THREE.Quaternion(), e = new THREE.Euler();
+  const pv = new THREE.Vector3(), pr = new THREE.Vector3(), sv = new THREE.Vector3(), sr = new THREE.Vector3(), qv = new THREE.Quaternion(), qr = new THREE.Quaternion();
+  // 某個形態的世界位置、角度、大小：整台（frame）× 零件（form），大小 0 也算得出位置（不能用矩陣分解）
+  const place = (frame: { x: number; y: number; z: number; heading: number; pitch: number; scale: number }, form: Form, pos: THREE.Vector3, q: THREE.Quaternion, sc: THREE.Vector3) => {
+    fq.setFromEuler(e.set(-frame.pitch, frame.heading, 0, 'YXZ'));
+    pos.set(form.p[0], form.p[1], form.p[2]).multiplyScalar(frame.scale).applyQuaternion(fq).add(pv.set(frame.x, frame.y, frame.z));
+    lq.setFromEuler(e.set(form.r?.[0] ?? 0, form.r?.[1] ?? 0, form.r?.[2] ?? 0, 'XYZ'));
+    q.copy(fq).multiply(lq);
+    sc.set(form.s[0], form.s[1], form.s[2]).multiplyScalar(frame.scale);
+  };
+  const pa = new THREE.Vector3();
+  return {
+    obj,
+    update(frames, robot, tc) {
+      const rf = { x: robot.x, y: 0, z: robot.z, heading: robot.heading, pitch: 0, scale: 1 };
+      for (const { part, m } of meshes) {
+        const k = partBlend(part, tc);
+        place(frames[part.role], part.v, pa, qv, sv);
+        place(rf, part.r, pr, qr, sr);
+        m.position.lerpVectors(pa, pr, k);
+        // 變形中往外拋一點弧線（零件是「飛」過去扣上的，不是直線滑過去）
+        m.position.y += Math.sin(Math.PI * k) * 1.2;
+        m.quaternion.slerpQuaternions(qv, qr, k);
+        m.scale.lerpVectors(sv, sr, k);
+        m.visible = Math.max(m.scale.x, m.scale.y, m.scale.z) > 1e-3;
+        m.updateMatrix();
+      }
+      if (eyes) eyes.emissiveIntensity = 1.6 * eyesGlow(tc);
+      const st = tc - SHOCK_AT;
+      shock.visible = st > 0 && st < 1.4;
+      if (shock.visible) {
+        const r = 1 + st * 18;
+        shock.scale.set(r, r, r);
+        shock.position.set(robot.x, 0.1, robot.z);
+        shockMat.opacity = 0.9 * (1 - st / 1.4);
+      }
+    }
+  };
 }
 
 /** 出擊平台：地上發光圓環（部位名稱由場景用 CSS2D 掛上去）。 */

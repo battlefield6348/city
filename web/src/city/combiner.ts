@@ -4,6 +4,7 @@ import type { Airport, AirportSide } from './airport';
 import type { Base } from './base';
 import type { SeaLayout } from './seaLayout';
 import type { Box, Point } from './walk';
+import { COMBINE, FORMATION, GROW, RISE } from './combinerParts';
 
 export type Role = 'head' | 'arms' | 'legs';
 export const ROLES: Role[] = ['head', 'arms', 'legs'];
@@ -89,8 +90,9 @@ export function parseCombiner(d: unknown): { role: Role; go: number | null } | n
 
 export const SORTIE = 6; // 出擊動畫
 export const TRAVEL = 12; // 前往合體地點
-export const HOLD = 3; // 到了停一下（第 2 段接合體動畫）
-export const RUN_END = SORTIE + TRAVEL + HOLD;
+export const ARRIVE = SORTIE + TRAVEL; // 三台到合體地點，接著合體
+export const POSE = 4; // 合體完成擺姿勢多久（第 3 段接駕駛室）
+export const RUN_END = ARRIVE + COMBINE + POSE;
 const DEPTH = 3; // 地下機庫多深
 const HOP = 6; // 地面載具前往途中跳多高越過城市（過場，不被建築擋）
 
@@ -152,6 +154,24 @@ export function vehiclePose(pad: Pad, join: Point, t: number): VehiclePose {
   const dx = b.x - a.x, dz = b.z - a.z, dy = b.y - a.y;
   const flat = Math.hypot(dx, dz);
   return { ...p, heading: flat > 1e-6 ? Math.atan2(dx, dz) : pad.heading, pitch: pad.role === 'head' ? Math.atan2(dy, Math.max(flat, 1e-6)) * 0.6 : 0 };
+}
+
+/** 機器人面向怪獸。 */
+export const robotHeading = (join: Point, monster: Point) => Math.atan2(monster.x - join.x, monster.z - join.z);
+
+export interface Frame extends VehiclePose { scale: number }
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+
+/** 載具整台的位置（零件「載具時」的座標照它擺）：到合體地點前同 vehiclePose；合體開始後 RISE 秒內升到 FORMATION、轉向、變大 GROW 倍。 */
+export function vehicleFrame(pad: Pad, join: Point, heading: number, t: number): Frame {
+  if (t <= ARRIVE) return { ...vehiclePose(pad, join, t), scale: 1 };
+  const from = vehiclePose(pad, join, ARRIVE);
+  const k = smooth((t - ARRIVE) / RISE);
+  const f = FORMATION[pad.role];
+  const c = Math.cos(heading), s = Math.sin(heading); // 機器人座標 → 世界（同 three 的 rotation.y）
+  const to = { x: join.x + f.p[0] * c + f.p[2] * s, y: f.p[1], z: join.z - f.p[0] * s + f.p[2] * c };
+  const h = from.heading + wrap(heading + f.heading - from.heading) * k;
+  return { x: lerp(from.x, to.x, k), y: lerp(from.y, to.y, k), z: lerp(from.z, to.z, k), heading: h, pitch: from.pitch * (1 - k), scale: lerp(1, GROW, k) };
 }
 
 /** 地面開口開多大（0 關、1 全開）：出擊前 1.5 秒打開，出擊結束 2 秒後花 2 秒合回。 */

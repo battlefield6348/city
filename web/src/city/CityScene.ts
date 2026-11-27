@@ -182,8 +182,9 @@ import { drawPort, type PortView } from './portModel';
 import { addHole, clearHoles, holeCount, patchHoles } from './holes';
 import { disposeBeam, dropKaiju, kaijuTemplate, makeBeam, makeKaiju, placeBeam, setKaijuPose, type KaijuKit, type KaijuRig } from './kaijuModel';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
-import { combinerPads, combinerSites, hatchOpen, leaderGo, packCombiner, roster, RUN_END, ROLE_LABELS, ROLES, slotOf, vehiclePose, type Entry, type Pad, type Role } from './combiner';
-import { makeCombinerPad, makeCombinerVehicle, makeHatch, makeMonsterMark } from './combinerModel';
+import { ARRIVE, combinerPads, combinerSites, hatchOpen, leaderGo, packCombiner, robotHeading, roster, RUN_END, ROLE_LABELS, ROLES, slotOf, vehicleFrame, vehiclePose, type Entry, type Frame, type Pad, type Role } from './combiner';
+import { makeCombinerPad, makeCombinerRig, makeHatch, makeMonsterMark, type CombinerRig } from './combinerModel';
+import { COMBINE, TITLE_AT } from './combinerParts';
 import { CSS3DObject, CSS3DRenderer } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
 import { DrunkFx } from './drunkFx';
 import { addDrink, blackedOut, BLACKOUT_SECONDS, drunkAt, DRINKS, SOBER, stagger, swayAngles, swayOf, type Drunk } from './drink';
@@ -1510,7 +1511,7 @@ export interface LapTimer {
 }
 
 export interface CitySceneEvents {
-  combiner?: (view: { mine: Role | null; names: (string | null)[]; left: number | null; running: boolean }) => void; // 合體出擊報到名單與倒數（S207）
+  combiner?: (view: { mine: Role | null; names: (string | null)[]; left: number | null; running: boolean; title: boolean }) => void; // 合體出擊報到名單與倒數（S207）
   hopNotice?: (text:string)=>void;
   homeToast?: (text: string) => void; // 住家的小提示（S200 沖水）
   hopCrash?: ()=>void;
@@ -2659,7 +2660,9 @@ export class CityScene {
   private cbRole: Role | null = null;
   private cbGo: number | null = null;
   private cbRun: { role: Role; go: number } | null = null;
-  private cbView: { vehicles: Map<Role, THREE.Group>; hatches: Map<Role, ReturnType<typeof makeHatch>>; mark: ReturnType<typeof makeMonsterMark> } | null = null;
+  private cbView: { go: number; rig: CombinerRig; hatches: Map<Role, ReturnType<typeof makeHatch>>; mark: ReturnType<typeof makeMonsterMark>; bolts: number } | null = null;
+  private cbSkip = 0; // 按住空白鍵跳過合體動畫：自己這邊的畫面往後推幾秒（S207）
+  private cbSpaceAt: number | null = null;
   private cbLast = '';
   // PS5 開賣搶購賽（S180，見 ps5Rush.ts）
   private rush: RushState | null = null;
@@ -16713,7 +16716,9 @@ export class CityScene {
       return id === null ? null : id === me ? '你' : (this.peers.get(id)?.name.textContent ?? '?');
     });
     const left = go !== null && !this.cbRun ? Math.max(0, Math.ceil((go - Date.now()) / 1000)) : null;
-    const view = { mine: this.cbRole, names, left, running: !!this.cbRun };
+    const vt = this.cbRun ? (Date.now() - this.cbRun.go) / 1000 + this.cbSkip : null;
+    const title = vt !== null && vt >= ARRIVE + TITLE_AT && vt < RUN_END;
+    const view = { mine: this.cbRole, names, left, running: !!this.cbRun, title };
     const key = JSON.stringify(view);
     if (key !== this.cbLast) { this.cbLast = key; this.events.combiner?.(view); }
   }
@@ -16721,14 +16726,21 @@ export class CityScene {
   /** 出擊中（S207）：人不動、角色不畫，鏡頭跟著自己的載具（前 2 秒從側面看地面打開）；結束時站到合體地點。 */
   private runCombiner() {
     const run = this.cbRun!;
-    const t = (Date.now() - run.go) / 1000;
+    let t = (Date.now() - run.go) / 1000 + this.cbSkip;
+    // 合體中按住空白鍵 1 秒跳到合體完成（只跳自己的畫面）
+    if (t > ARRIVE && t < ARRIVE + COMBINE && this.cbSpaceAt !== null && performance.now() - this.cbSpaceAt > 1000) {
+      this.cbSkip += ARRIVE + COMBINE - t;
+      t = ARRIVE + COMBINE;
+      this.cbSpaceAt = null;
+    }
     const pad = this.cbPads?.[run.role];
     if (!pad || !this.cbSites || t >= RUN_END) {
       const slot = this.cbSites ? slotOf(run.role, this.cbSites.join) : null;
-      this.cbRun = null; this.cbRole = null; this.cbGo = null;
+      this.cbRun = null; this.cbRole = null; this.cbGo = null; this.cbSkip = 0;
       if (slot) { this.eye.set(slot.x, this.groundAt(slot, 0) + EYE_HEIGHT, slot.z); this.settle(); }
       return;
     }
+    if (t > ARRIVE) { this.combineCamera(t - ARRIVE); return; }
     const v = vehiclePose(pad, this.cbSites.join, t);
     this.eye.set(v.x, Math.max(v.y, 0) + EYE_HEIGHT, v.z); // 別人那邊照這個位置收（名牌、小地圖）
     const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
@@ -16740,43 +16752,71 @@ export class CityScene {
     this.camera.lookAt(v.x, v.y + 1, v.z);
   }
 
+  /** 合體動畫的運鏡（S207，三人看到同一段）：從機器人正前方偏側繞著慢慢轉、越拉越近，最後停在正面仰角看臉，擺姿勢時退遠看全身。 */
+  private combineCamera(tc: number) {
+    const join = this.cbSites!.join;
+    const h = robotHeading(join, this.cbSites!.monster);
+    this.eye.set(join.x, EYE_HEIGHT, join.z);
+    const k = Math.min(1, tc / COMBINE);
+    const ang = h + 0.9 - 0.9 * k + (tc < COMBINE ? Math.sin(tc * 0.4) * 0.15 : 0); // 從右前方轉到正前方
+    const dist = tc < COMBINE ? 30 - 14 * k : 22;
+    const look = tc < 3 ? 6 + tc * 2 : tc < COMBINE ? 7 + 2.5 * k : 6;
+    const height = tc < COMBINE ? 4 + 3 * k : 5;
+    const cam = new THREE.Vector3(join.x + Math.sin(ang) * dist, height, join.z + Math.cos(ang) * dist);
+    this.camera.position.lerp(cam, 0.08);
+    this.camera.lookAt(join.x, look, join.z);
+  }
+
   /** 出擊時間內有沒有在畫面上（S207）：自己或任何人送的出擊時間已經到了、還沒結束。 */
-  private combinerTime(): number | null {
+  private combinerTime(): { go: number; t: number } | null {
     let go = this.cbRun?.go ?? null;
     if (go === null) for (const p of this.peers.values()) {
       const g = p.state.combiner?.go;
       if (g && Date.now() >= g) { go = g; break; }
     }
-    return go === null ? null : (Date.now() - go) / 1000;
+    return go === null ? null : { go, t: (Date.now() - go) / 1000 + (this.cbRun ? this.cbSkip : 0) };
   }
 
   /** 畫合體出擊（S207）：照出擊時間畫三台載具、三個地面開口、怪獸標記，所有分頁（含旁觀者）各自算；結束後收掉。 */
   private drawCombiner() {
     if (!this.cbPads || !this.cbSites) return;
-    const t = this.combinerTime();
-    if (t === null || t > RUN_END + 4) { this.dropCombinerView(); return; }
+    const now = this.combinerTime();
+    if (now === null || now.t > RUN_END + 4) { this.dropCombinerView(); return; }
+    const t = now.t;
+    if (this.cbView && this.cbView.go !== now.go) this.dropCombinerView(); // 換了一輪
     if (!this.cbView) {
-      const vehicles = new Map(ROLES.map((r) => [r, makeCombinerVehicle(r)] as const));
+      const rig = makeCombinerRig();
       const hatches = new Map(ROLES.map((r) => [r, makeHatch(this.cbPads![r])] as const));
       const mark = makeMonsterMark();
       mark.obj.position.set(this.cbSites.monster.x, 0, this.cbSites.monster.z);
-      for (const o of [...vehicles.values(), ...[...hatches.values()].map((h) => h.obj), mark.obj]) this.scene.add(o);
-      this.cbView = { vehicles, hatches, mark };
+      for (const o of [rig.obj, ...[...hatches.values()].map((h) => h.obj), mark.obj]) this.scene.add(o);
+      this.cbView = { go: now.go, rig, hatches, mark, bolts: 0 };
     }
+    const join = this.cbSites.join;
+    const heading = robotHeading(join, this.cbSites.monster);
+    const frames = {} as Record<Role, Frame>;
     for (const role of ROLES) {
-      const v = vehiclePose(this.cbPads[role], this.cbSites.join, t);
-      const o = this.cbView.vehicles.get(role)!;
-      o.visible = t <= RUN_END;
-      o.position.set(v.x, v.y, v.z);
-      o.rotation.set(-v.pitch, v.heading, 0, 'YXZ');
+      frames[role] = vehicleFrame(this.cbPads[role], join, heading, t);
       this.cbView.hatches.get(role)!.set(hatchOpen(t));
     }
+    this.cbView.rig.obj.visible = t <= RUN_END;
+    this.cbView.rig.update(frames, { x: join.x, z: join.z, heading }, t - ARRIVE);
     this.cbView.mark.update(t);
+    // 合體開始的兩道落雷（S188 巨人變身的那種），每輪各打一次
+    const tc = t - ARRIVE;
+    for (const [i, at] of [[0, 0.4], [1, 1.8], [2, 12.4]] as const) {
+      if (tc >= at && tc < at + 1 && !(this.cbView.bolts & (1 << i))) {
+        this.cbView.bolts |= 1 << i;
+        const bolt = makeBolt(new THREE.Vector3(join.x + (i === 1 ? 5 : i === 0 ? -5 : 0), 0, join.z));
+        this.scene.add(bolt);
+        this.bolts.push({ group: bolt, age: 0 });
+      }
+    }
   }
 
   private dropCombinerView() {
     if (!this.cbView) return;
-    for (const o of [...this.cbView.vehicles.values(), ...[...this.cbView.hatches.values()].map((h) => h.obj), this.cbView.mark.obj]) dropModel(this.scene, o);
+    for (const o of [this.cbView.rig.obj, ...[...this.cbView.hatches.values()].map((h) => h.obj), this.cbView.mark.obj]) dropModel(this.scene, o);
     this.cbView = null;
   }
 
@@ -16817,6 +16857,11 @@ export class CityScene {
     if (this.arcadeCamera || this.suspended) return; // 搭景點航線時城市整個停掉（S205），Alt 標記、Hop 的 E 也不收
     // 組合鍵（Ctrl+S、Ctrl+D…）是瀏覽器或面板的快捷鍵，不算走路
     if (isEditable(e.target)) return;
+    // 合體出擊中（S207）：人不動，只收空白鍵（按住 1 秒跳過合體動畫）
+    if (this.cbRun) {
+      if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) this.cbSpaceAt = performance.now(); }
+      if (e.code !== 'KeyQ') return;
+    }
     if(this.hopRecoverLeft>0&&['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))this.hopRecoverLeft=0;
     if(this.hopCrashCamera&&['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyT','KeyE','KeyV','KeyQ','Escape'].includes(e.code))this.stopHopCrashCamera();
     // 標記輪盤：按住 Alt（像 LOL），位置是按下那刻準心對到的；preventDefault 讓瀏覽器不把焦點移到選單
@@ -16969,6 +17014,7 @@ export class CityScene {
   }
 
   private onKeyUp = (e: KeyboardEvent) => {
+    if (e.code === 'Space') this.cbSpaceAt = null;
     if (this.arcadeCamera) return;
     updateShiftKeys(this.keys, e, false);
     this.keys.delete(e.code);

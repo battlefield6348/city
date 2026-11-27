@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Airport } from './airport';
 import type { Base } from './base';
-import { combinerPads, combinerSites, COUNTDOWN, hatchOpen, leaderGo, packCombiner, parseCombiner, roster, RUN_END, slotOf, SORTIE, TRAVEL, vehiclePose } from './combiner';
+import { ARRIVE, combinerPads, combinerSites, COUNTDOWN, hatchOpen, leaderGo, packCombiner, parseCombiner, robotHeading, roster, RUN_END, slotOf, SORTIE, TRAVEL, vehicleFrame, vehiclePose } from './combiner';
+import { COMBINE, eyesGlow, FORMATION, GROW, partBlend, PARTS, RISE } from './combinerParts';
 import type { SeaLayout } from './seaLayout';
 
 const airport = {
@@ -79,21 +80,22 @@ describe('vehiclePose', () => {
     it(`${role}：出擊前在地下、全程不瞬移、最後停在合體位置`, () => {
       expect(vehiclePose(pads[role], join, -1).y).toBeLessThan(-1);
       let prev = vehiclePose(pads[role], join, 0);
-      for (let t = 0.05; t <= RUN_END; t += 0.05) {
+      for (let t = 0.05; t <= ARRIVE; t += 0.05) {
         const p = vehiclePose(pads[role], join, t);
         expect(Math.hypot(p.x - prev.x, p.y - prev.y, p.z - prev.z)).toBeLessThan(6); // 0.05 秒最多 6（每秒 120）
         prev = p;
       }
-      const end = vehiclePose(pads[role], join, RUN_END);
+      const end = vehiclePose(pads[role], join, ARRIVE);
       const slot = slotOf(role, join);
       expect(Math.hypot(end.x - slot.x, end.y - slot.y, end.z - slot.z)).toBeLessThan(0.01);
       expect(vehiclePose(pads[role], join, SORTIE).y).toBeGreaterThanOrEqual(0); // 出擊完已經出地面
     });
   }
-  it('時間軸長度：出擊 6 秒＋前往 12 秒＋停 3 秒', () => {
+  it('時間軸長度：出擊 6 秒＋前往 12 秒＋合體 15 秒＋擺姿勢 4 秒', () => {
     expect(SORTIE).toBe(6);
     expect(TRAVEL).toBe(12);
-    expect(RUN_END).toBe(21);
+    expect(COMBINE).toBe(15);
+    expect(RUN_END).toBe(37);
   });
 });
 
@@ -104,5 +106,46 @@ describe('hatchOpen', () => {
     expect(hatchOpen(SORTIE + 1)).toBe(1);
     expect(hatchOpen(SORTIE + 3)).toBeGreaterThan(0);
     expect(hatchOpen(SORTIE + 4)).toBe(0);
+  });
+});
+
+describe('vehicleFrame（合體開始升到定位）', () => {
+  const pads = combinerPads(airport, sea, base)!;
+  const join = { x: -40, z: 0 };
+  const h = robotHeading(join, { x: 100, z: 0 });
+  it('機器人面向怪獸', () => expect(h).toBeCloseTo(Math.PI / 2));
+  for (const role of ['head', 'arms', 'legs'] as const) {
+    it(`${role}：接得上前往那段、RISE 秒後在定位且變大`, () => {
+      const a = vehicleFrame(pads[role], join, h, ARRIVE), b = vehicleFrame(pads[role], join, h, ARRIVE + 0.05);
+      expect(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)).toBeLessThan(0.5);
+      const f = vehicleFrame(pads[role], join, h, ARRIVE + RISE);
+      expect(f.scale).toBeCloseTo(GROW);
+      expect(f.y).toBeCloseTo(FORMATION[role].p[1]);
+      expect(Math.abs(Math.atan2(Math.sin(f.heading - h), Math.cos(f.heading - h)))).toBeLessThan(1e-6);
+    });
+  }
+});
+
+describe('PARTS／partBlend', () => {
+  it('每塊零件的變形時間在合體動畫裡、名字不重複、不會兩個形態都沒有', () => {
+    expect(new Set(PARTS.map((p) => `${p.role}:${p.name}`)).size).toBe(PARTS.length);
+    for (const p of PARTS) {
+      expect(p.at[0]).toBeGreaterThanOrEqual(RISE);
+      expect(p.at[1]).toBeLessThanOrEqual(COMBINE);
+      expect(p.v.s.some((n) => n > 0) || p.r.s.some((n) => n > 0)).toBe(true);
+    }
+  });
+  it('時間窗前是載具、後是機器人，中間一路往前不倒退', () => {
+    for (const p of PARTS) {
+      expect(partBlend(p, 0)).toBe(0);
+      expect(partBlend(p, COMBINE)).toBe(1);
+      let prev = 0;
+      for (let t = 0; t <= COMBINE; t += 0.1) { const k = partBlend(p, t); expect(k).toBeGreaterThanOrEqual(prev); prev = k; }
+    }
+  });
+  it('三種部位都有零件；眼睛最後才亮', () => {
+    for (const role of ['head', 'arms', 'legs']) expect(PARTS.some((p) => p.role === role)).toBe(true);
+    expect(eyesGlow(11)).toBe(0);
+    expect(eyesGlow(COMBINE)).toBe(1);
   });
 });
