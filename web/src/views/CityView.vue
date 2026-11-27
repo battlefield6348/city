@@ -125,11 +125,22 @@ const tvResumeNow = () => setTv(tvResume(homeTv.value, Date.now()));
 const tvStopNow = () => setTv(tvStop(Date.now()));
 const studyTv = ref<HomeTvState>(TV_OFF);
 const studyDockOpen = ref(false);
-const homeWarmLight = ref((() => {
-  try { return typeof localStorage !== 'undefined' && localStorage.getItem('iini-city-home-warm-light') === '1'; } catch { return false; }
+const homeLightMode = ref<'off' | 'warm' | 'bright'>((() => {
+  try {
+    if (typeof localStorage === 'undefined') return 'off';
+    const v = localStorage.getItem('iini-city-home-light');
+    if (v === 'warm' || v === 'bright' || v === 'off') return v;
+    return localStorage.getItem('iini-city-home-warm-light') === '1' ? 'warm' : 'off';
+  } catch { return 'off'; }
 })());
-function toggleHomeWarmLight() {
-  scene.value?.toggleHomeWarmLight();
+const homeCurtains = ref((() => {
+  try { return typeof localStorage !== 'undefined' && localStorage.getItem('iini-city-home-curtains') === '1'; } catch { return false; }
+})());
+function cycleHomeLightMode() {
+  scene.value?.cycleHomeLightMode();
+}
+function toggleHomeCurtains() {
+  scene.value?.toggleHomeCurtains();
 }
 function setStudyTv(next: HomeTvState) {
   studyTv.value = next;
@@ -585,9 +596,14 @@ onMounted(async () => {
       else message.success(msg, { duration: 2600 });
     },
     catReact: (msg) => { message.info(msg, { duration: 2800 }); },
-    homeWarmLight: (on) => {
-      homeWarmLight.value = on;
-      message.info(on ? '✨ 住家高級暖黃氛圍燈：已開啟（按 L 切換）' : '💡 住家高級暖黃氛圍燈：已關閉（按 L 切換）', { duration: 2200 });
+    homeLight: (mode) => {
+      homeLightMode.value = mode;
+      const label = mode === 'warm' ? '✨ 住家室內燈：暖黃高級氛圍（按 L 切換）' : mode === 'bright' ? '☀️ 住家室內燈：全亮白光主燈（按 L 切換）' : '💡 住家室內燈：已關閉（自然採光）';
+      message.info(label, { duration: 2200 });
+    },
+    homeCurtains: (closed) => {
+      homeCurtains.value = closed;
+      message.info(closed ? '🪟 住家窗簾：已拉上（按 U 切換）' : '🪟 住家窗簾：已拉開（按 U 切換）', { duration: 2200 });
     },
     notebook: () => { notebookOpen.value = true; },
     rebuild: onRebuild,
@@ -1973,15 +1989,24 @@ onBeforeUnmount(offChange);
             </div>
           </transition>
           <div v-if="cityMode === 'walk' && !rebuildHud && carHint !== 'gunnery' && !locked && !cookView && !view2d && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !arcadeSession && !studyDockOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
-          <button
-            v-if="cityMode === 'walk' && tvInHome && !dead && !view2d && !cookView"
-            type="button"
-            class="home-light-btn"
-            :class="{ 'home-light-btn--on': homeWarmLight }"
-            @click.stop="toggleHomeWarmLight"
-          >
-            {{ homeWarmLight ? '✨ 暖黃氛圍燈：開 (L)' : '💡 暖黃氛圍燈：關 (L)' }}
-          </button>
+          <div v-if="cityMode === 'walk' && tvInHome && !dead && !view2d && !cookView" class="home-env-controls">
+            <button
+              type="button"
+              class="home-light-btn"
+              :class="{ 'home-light-btn--on': homeLightMode === 'warm', 'home-light-btn--bright': homeLightMode === 'bright' }"
+              @click.stop="cycleHomeLightMode"
+            >
+              {{ homeLightMode === 'warm' ? '✨ 室內燈：暖黃氛圍 (L)' : homeLightMode === 'bright' ? '☀️ 室內燈：全亮主燈 (L)' : '💡 室內燈：關 (L)' }}
+            </button>
+            <button
+              type="button"
+              class="home-light-btn"
+              :class="{ 'home-light-btn--curtain': homeCurtains }"
+              @click.stop="toggleHomeCurtains"
+            >
+              {{ homeCurtains ? '🪟 窗簾：拉上 (U)' : '🪟 窗簾：拉開 (U)' }}
+            </button>
+          </div>
         </div>
         <city-phone
           ref="phoneRef"
@@ -3170,6 +3195,12 @@ onBeforeUnmount(offChange);
 
 <style scoped>
 .hop-nausea{position:absolute;inset:0;pointer-events:none;z-index:4;box-shadow:inset 0 0 110px 35px #52674385;backdrop-filter:blur(1px)}.hop-nausea span{position:absolute;bottom:100px;left:50%;transform:translateX(-50%);padding:8px 16px;background:#283222dd;color:#f5f5e7;border-radius:5px}
+.home-env-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  pointer-events: none;
+}
 .home-light-btn {
   pointer-events: auto;
   align-self: flex-start;
@@ -3193,5 +3224,16 @@ onBeforeUnmount(offChange);
   border-color: rgba(253, 224, 71, 0.75);
   color: #fef3c7;
   box-shadow: 0 0 14px rgba(251, 191, 36, 0.35);
+}
+.home-light-btn--bright {
+  background: rgba(241, 245, 249, 0.88);
+  border-color: rgba(255, 255, 255, 0.95);
+  color: #0f172a;
+  box-shadow: 0 0 14px rgba(255, 255, 255, 0.45);
+}
+.home-light-btn--curtain {
+  background: rgba(51, 65, 85, 0.88);
+  border-color: rgba(148, 163, 184, 0.75);
+  color: #f8fafc;
 }
 </style>

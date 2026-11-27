@@ -89,13 +89,19 @@ export function makeHomeSunView(): HomeSunView {
   });
 
   // 光柱：玻璃上下緣四個角連到地上四個角，畫四個側面；頂點帶亮度（玻璃那端亮、地上那端淡）
+  // 使用 CustomBlending 只疊加 RGB、不改寫畫布 alpha，避免光柱蓋住客廳電視 CSS3D 透明挖洞造成破圖變黑
   const shaftMat = new THREE.ShaderMaterial({
     uniforms: { color: { value: WARM }, strength: { value: 0 } },
     vertexShader: 'attribute float glow; varying float vGlow; void main() { vGlow = glow; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: 'uniform vec3 color; uniform float strength; varying float vGlow; void main() { gl_FragColor = vec4(color * strength * vGlow, 1.0); }',
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneFactor,
+    blendSrcAlpha: THREE.ZeroFactor,
+    blendDstAlpha: THREE.OneFactor,
     side: THREE.DoubleSide,
   });
   const shafts = SUN_WINDOWS.map(() => {

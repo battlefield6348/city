@@ -113,7 +113,7 @@ import { fadeOutTitanTheme, playSacred, playTitanTheme, stopTitanTheme, titanThe
 import { makeLab } from './labModel';
 import { cabinets, cabinetZ, nearbyCabinet, notesFor } from './arcade/catalog';
 import type { ArcadeAnchor, ArcadeSession } from './arcade/cabinets';
-import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type DiscoMode, type HomeView, type HomeUseState } from './costcoModel';
+import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type DiscoMode, type HomeLightMode, type HomeView, type HomeUseState } from './costcoModel';
 import { createHomePig, feedHomePig, letPigOut, nearHomePig, nearHomePigBowl, petHomePig, PIG_MUD, PIG_SPRAYER, slapHomePig, sprayPig, stepHomePig, washProgress, washStage, type HomePig } from './homePig';
 import { makePlayerPigView, type PlayerPigView } from './homePigModel';
 import { createHomeCat, nearHomeCat, stepHomeCat, tapHomeCat, type HomeCat } from './homeCat';
@@ -1591,7 +1591,8 @@ export interface CitySceneEvents {
   studyPc?: () => void; // 二樓書房電腦底部控制列（S193）
   pigReact?: (reaction: 'happy' | 'flee' | 'angry' | 'feed', message: string) => void; // 住家一樓寵物豬互動反應（S199）
   catReact?: (message: string) => void; // 住家窗邊 OIIA 貓咪互動反應（S199）
-  homeWarmLight?: (on: boolean) => void; // 住家高級暖黃氛圍燈開關狀態
+  homeLight?: (mode: HomeLightMode) => void; // 住家室內燈模式（關／暖黃氛圍／明亮主燈）
+  homeCurtains?: (closed: boolean) => void; // 住家手動窗簾開關狀態
   notebook?: () => void; // 一樓餐桌的筆記本（S171）
   rebuild?: (hud: RebuildHud | null) => void; // 擺盪重蓋（S189）進行中：第幾層、剛剛完美或太歪；null 是結束
   rebuilt?: (key: string, offsets: Offset[]) => void; // 擺盪重蓋蓋完：每層相對下一層的錯開量
@@ -2195,8 +2196,16 @@ export class CityScene {
   private playerPigView: PlayerPigView | null = null;
   private pigFormHeading = 0;
   private oiiaAudio: HTMLAudioElement | null = null;
-  private homeWarmLight = (() => {
-    try { return typeof localStorage !== 'undefined' && localStorage.getItem('iini-city-home-warm-light') === '1'; } catch { return false; }
+  private homeLightMode: HomeLightMode = (() => {
+    try {
+      if (typeof localStorage === 'undefined') return 'off';
+      const v = localStorage.getItem('iini-city-home-light');
+      if (v === 'warm' || v === 'bright' || v === 'off') return v;
+      return localStorage.getItem('iini-city-home-warm-light') === '1' ? 'warm' : 'off';
+    } catch { return 'off'; }
+  })();
+  private homeCurtains = (() => {
+    try { return typeof localStorage !== 'undefined' && localStorage.getItem('iini-city-home-curtains') === '1'; } catch { return false; }
   })();
   // S202 後院幫小豬洗澡：畫面、手上有沒有拿噴壺、正在噴什麼（左鍵水、右鍵肥皂）
   private pigWash: PigWashView | null = null;
@@ -3929,6 +3938,8 @@ export class CityScene {
       this.putSprayerBack();
       this.homeView.update(this.lootBag, this.ownedLoot);
       this.homeView.setDisco(this.homeDisco);
+      this.homeView.setIndoorLight(this.homeLightMode);
+      this.homeView.setCurtains(this.homeCurtains);
       this.homeView.setBeat(this.homeBeat);
       this.city.add(this.homeView.root);
       const homeSign = document.createElement('div');
@@ -12563,7 +12574,8 @@ export class CityScene {
     const light = this.sunBase.clone().negate().normalize();
     const overcast = Math.max(this.weather.rain, this.weather.snow * 0.6);
     const strength = Math.max(0, 1 - this.nightShown * 1.4) * (1 - overcast) * this.timeMix;
-    this.homeSun.update(light, this.pixelOn ? 0 : strength);
+    const curtainFactor = 1 - (this.homeView?.curtainClosed() ?? 0);
+    this.homeSun.update(light, this.pixelOn ? 0 : strength * curtainFactor);
     const now = performance.now() / 1000;
     if (now - this.homeSunAt < 1) return;
     this.homeSunAt = now;
@@ -15319,8 +15331,9 @@ export class CityScene {
   private tvHole = (() => {
     const m = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1), // 照螢幕大小 scale（客廳電視、夜店銀幕共用）
-      new THREE.MeshBasicMaterial({ color: 0x000000, opacity: 0, transparent: true, blending: THREE.NoBlending, fog: false, toneMapped: false, side: THREE.DoubleSide })
+      new THREE.MeshBasicMaterial({ color: 0x000000, opacity: 0, transparent: true, depthWrite: false, blending: THREE.NoBlending, fog: false, toneMapped: false, side: THREE.DoubleSide })
     );
+    m.renderOrder = 100; // 在所有半透明（折疊門玻璃、陽光光柱、舞廳光束）之後挖洞，但照 depthTest 仍會被不透明牆壁家具正常遮擋
     m.visible = false;
     m.userData.mover = true; // 不投影子
     return m;
@@ -15434,19 +15447,33 @@ export class CityScene {
     if (notify) this.events.pigReact?.('happy', '💨 離開住家，一陣煙霧後變回人類了！');
   }
 
-  homeWarmLightOn(): boolean {
-    return this.homeWarmLight;
+  homeLightModeNow(): HomeLightMode {
+    return this.homeLightMode;
   }
 
-  toggleHomeWarmLight(): boolean {
-    this.homeWarmLight = !this.homeWarmLight;
+  cycleHomeLightMode(): HomeLightMode {
+    const next: Record<HomeLightMode, HomeLightMode> = { off: 'warm', warm: 'bright', bright: 'off' };
+    this.homeLightMode = next[this.homeLightMode];
+    this.homeView?.setIndoorLight(this.homeLightMode);
     try {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem('iini-city-home-warm-light', this.homeWarmLight ? '1' : '0');
-      }
+      if (typeof localStorage !== 'undefined') localStorage.setItem('iini-city-home-light', this.homeLightMode);
     } catch { /* ignore */ }
-    this.events.homeWarmLight?.(this.homeWarmLight);
-    return this.homeWarmLight;
+    this.events.homeLight?.(this.homeLightMode);
+    return this.homeLightMode;
+  }
+
+  homeCurtainsClosed(): boolean {
+    return this.homeCurtains;
+  }
+
+  toggleHomeCurtains(): boolean {
+    this.homeCurtains = !this.homeCurtains;
+    this.homeView?.setCurtains(this.homeCurtains);
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem('iini-city-home-curtains', this.homeCurtains ? '1' : '0');
+    } catch { /* ignore */ }
+    this.events.homeCurtains?.(this.homeCurtains);
+    return this.homeCurtains;
   }
 
   /** 舞廳燈開關：自己切的、或別人送來比較新的（CityView 收狀態 dc）。 */
@@ -16331,9 +16358,14 @@ export class CityScene {
       }
       if (this.inHomeNow()) {
         e.preventDefault();
-        this.toggleHomeWarmLight();
+        this.cycleHomeLightMode();
         return;
       }
+    }
+    if (e.code === 'KeyU' && !e.repeat && this.inHomeNow()) {
+      e.preventDefault();
+      this.toggleHomeCurtains();
+      return;
     }
     if (this.homeCookingKey(e)) {
       e.preventDefault();
@@ -21111,12 +21143,20 @@ export class CityScene {
         this.hemi.intensity += tint.amount * 0.5;
         for (const c of [this.hemi.color, this.hemi.groundColor, this.sun.color]) c.lerp(tint.color, Math.min(1, tint.amount * 1.2));
       }
-      if (this.homeWarmLight && !cooking && dark < 0.05 && this.inHome() && this.feet() < HOME_H) {
-        this.hemi.intensity = Math.max(this.hemi.intensity, 1.85);
-        this.sun.intensity = Math.max(this.sun.intensity, 0.95);
-        this.hemi.color.lerp(new THREE.Color('#fff2d6'), 0.65);
-        this.hemi.groundColor.lerp(new THREE.Color('#d8a86a'), 0.55);
-        this.sun.color.lerp(new THREE.Color('#ffe0a3'), 0.6);
+      if (this.homeLightMode !== 'off' && !cooking && this.homeDisco === 'off' && this.inHome() && this.feet() < HOME_H) {
+        if (this.homeLightMode === 'warm') {
+          this.hemi.intensity = Math.max(this.hemi.intensity, 1.9);
+          this.sun.intensity = Math.max(this.sun.intensity, 0.98);
+          this.hemi.color.lerp(new THREE.Color('#fff2d6'), 0.65);
+          this.hemi.groundColor.lerp(new THREE.Color('#d8a86a'), 0.55);
+          this.sun.color.lerp(new THREE.Color('#ffe0a3'), 0.6);
+        } else {
+          this.hemi.intensity = Math.max(this.hemi.intensity, 2.25);
+          this.sun.intensity = Math.max(this.sun.intensity, 1.15);
+          this.hemi.color.lerp(new THREE.Color('#ffffff'), 0.72);
+          this.hemi.groundColor.lerp(new THREE.Color('#e2e8f0'), 0.55);
+          this.sun.color.lerp(new THREE.Color('#fffaf0'), 0.65);
+        }
       }
       this.applyCookingLighting();
       // 喝醉畫面晃（S185）：這格暫時把鏡頭繞視線轉一點、點點頭，畫完放回（不然滑鼠轉頭的角度會被越轉越歪）

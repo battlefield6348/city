@@ -858,6 +858,8 @@ async function loadGif(url: string): Promise<{ frames: ImageBitmap[]; delays: nu
   return { frames, delays };
 }
 
+export type HomeLightMode = 'off' | 'warm' | 'bright';
+
 export interface HomeView {
   arcades: HomeArcades;
   root: THREE.Group;
@@ -883,6 +885,12 @@ export interface HomeView {
   updateCooking: (p: Point | null, cooking: HomeCooking, now: number) => void;
   /** 客廳舞廳燈（2026-11-23 使用者）：開了窗簾慢慢捲下、屋內變暗、天花板彩球轉。 */
   setDisco: (mode: DiscoMode) => void;
+  /** 手動拉上／拉開住家窗簾。 */
+  setCurtains: (closed: boolean) => void;
+  /** 目前窗簾放下比例（0＝全開，1＝全關）。 */
+  curtainClosed: () => number;
+  /** 室內燈光模式（關／暖黃氛圍／明亮主燈）。 */
+  setIndoorLight: (mode: HomeLightMode) => void;
   /** 屋內暗了幾成（0～1，人不在屋裡是 0）；場景照它調暗全場光線。 */
   darkness: () => number;
   /** 屋內光線要染成什麼顏色、染幾成（舞廳燈開著、人在屋裡才有）。 */
@@ -2298,6 +2306,8 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
   addBox(0.012, 0.07, 0.05, '#f7f7f5', R - T - 0.006, 0.3, 1.95, false);
   const discoKnob = addBox(0.014, 0.025, 0.018, '#71717a', R - T - 0.014, 0.322, 1.95, false);
   let disco: DiscoMode = 'off';
+  let manualCurtains = false;
+  let indoorLight: HomeLightMode = 'off';
   let beatOf: (() => BeatLevel) | null = null;
   let rolled = 0; // 捲簾放下幾成
   let lastNow = 0;
@@ -2311,11 +2321,11 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
   const col = new THREE.Color();
   const dir = new THREE.Vector3();
   const updateDisco = (now: number) => {
-    const dt = Math.min(0.5, Math.max(0, now - lastNow)); // 照真實時間，畫面卡的電腦一樣約 4 秒捲完
+    const dt = Math.min(0.5, Math.max(0, now - lastNow)); // 照真實時間，畫面卡的電腦一樣捲完
     lastNow = now;
-    const target = disco === 'off' ? 0 : 1;
-    if (rolled === target && disco === 'off') return;
-    rolled = target > rolled ? Math.min(1, rolled + dt / 4) : Math.max(0, rolled - dt / 4); // 約 4 秒捲完
+    const target = disco !== 'off' || manualCurtains ? 1 : 0;
+    const rollDur = disco !== 'off' ? 4 : 2.2;
+    rolled = target > rolled ? Math.min(1, rolled + dt / rollDur) : Math.max(0, rolled - dt / rollDur);
     for (const b of blinds) {
       b.mesh.visible = rolled > 0.001;
       b.mesh.scale.y = Math.max(0.001, rolled * b.h);
@@ -2344,9 +2354,10 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
     tintAmt = lit * (edm ? (flash > 0 ? 1 : 0.25 + 0.35 * pulse) : 0.3 + 0.15 * pulse); // 夜店：底光很暗、只淡淡染色，靠雷射與光點撐場
     // 屋內自發光的白牆跟著變暗（全場光線由場景照 light() 調）
     const keep = 1 - darkness() * 0.85;
-    // 天花板燈條、圓環吊燈：關燈時暖白；開了變霓虹（EDM 粉、青每拍交替，抒情粉紫），窗簾放下過程中漸變
+    // 天花板燈條、圓環吊燈：一般狀態照室內燈模式（關燈自然／暖黃／明亮白）；開舞廳燈變霓虹
     const neonCol = disco === 'edm' ? (beatNo % 2 ? '#ff2bd6' : '#00e5ff') : '#ff8fb1';
-    cove.color.set('#ffe8b8').lerp(col.set(disco === 'off' ? '#000000' : neonCol), disco === 'off' ? rolled * 0.92 : rolled);
+    const baseCove = indoorLight === 'bright' ? '#ffffff' : indoorLight === 'warm' ? '#ffd98a' : '#ffe8b8';
+    cove.color.set(baseCove).lerp(col.set(neonCol), disco === 'off' ? 0 : rolled);
     neonMat.color.set(neonCol).multiplyScalar(disco === 'off' ? 0 : rolled * (edm ? 0.6 + 0.6 * pulse : 0.7));
     neon.visible = rolled > 0.01 && disco !== 'off';
     for (const m of mats.values()) {
@@ -2427,7 +2438,11 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
     }
   };
   // 打拍白閃時一下子亮回來
-  const darkness = () => (inside ? rolled * (disco === 'edm' ? 0.96 : 0.88) * (1 - flash * 0.8) : 0);
+  const darkness = () => {
+    if (!inside) return 0;
+    if (disco !== 'off') return rolled * (disco === 'edm' ? 0.96 : 0.88) * (1 - flash * 0.8);
+    return manualCurtains && indoorLight === 'off' ? rolled * 0.28 : 0;
+  };
   // 電視主牆：白色大理石紋（參考照片），夾在兩扇落地窗中間、從地板到天花板
   {
     const tex = marbleTexture();
@@ -3217,6 +3232,13 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
     setDisco(mode: DiscoMode) {
       disco = mode;
       discoKnob.material = mat(mode === 'off' ? '#71717a' : mode === 'edm' ? '#22d3ee' : '#f9a8d4');
+    },
+    setCurtains(closed: boolean) {
+      manualCurtains = closed;
+    },
+    curtainClosed: () => rolled,
+    setIndoorLight(mode: HomeLightMode) {
+      indoorLight = mode;
     },
     darkness,
     tint: () => (inside && tintAmt > 0 ? { color: tint, amount: tintAmt } : null),
