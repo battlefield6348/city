@@ -37,6 +37,7 @@ export interface PeerState {
   variant: number; // 開哪款車
   avatar: Avatar | null; // null：用帳號 id 輪流的那個
   scout?: boolean; // 一直穿調查兵團衣服（S197，選了調查兵團角色的人送 sc: 1）
+  pig?: boolean; // /pig 變身大豬（S199，走路時送 pg: 1）
   gas?: 1 | 2; // 鉤索飛行噴瓦斯：1 一般、2 噴氣／收繩噴得多（og）
   hook?: { x: number; y: number; z: number }; // 鉤索釘點（oa），別人畫一條繩子從他腰拉過去
   levi?: boolean; // 鉤索旋轉斬中（lv）
@@ -90,6 +91,7 @@ export interface PeerWire {
   v?: number;
   a?: Avatar;
   sc?: 1; // 一直穿調查兵團衣服（S197）
+  pg?: 1; // /pig 變身大豬（S199）
   og?: 1 | 2; // 鉤索飛行噴瓦斯（別人照他的位置畫白煙）
   oa?: [number, number, number]; // 鉤索釘點（世界座標）
   lv?: 1; // 鉤索旋轉斬中（比巨人高時出刀，leviSpin.ts）
@@ -183,6 +185,7 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     variant: typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < (d.m === 'boat' ? BOAT_FLEET.length : variants) ? v : 0, // 開船時是泊位船號
     avatar,
     ...(d.sc === 1 ? { scout: true } : {}),
+    ...(d.m === 'walk' && d.pg === 1 ? { pig: true } : {}),
     ...(d.m === 'walk' && (d.og === 1 || d.og === 2) ? { gas: d.og } : {}),
     ...(d.m === 'walk' && d.lv === 1 ? { levi: true } : {}),
     ...(d.m === 'walk' && Array.isArray(d.oa) && d.oa.length === 3 && d.oa.every((n) => finite(n) && Math.abs(n) <= MAX_COORD) ? { hook: { x: d.oa[0], y: d.oa[1], z: d.oa[2] } } : {}),

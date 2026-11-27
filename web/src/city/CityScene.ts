@@ -1673,6 +1673,8 @@ interface Peer {
   boat?: BoatView | null; // 開著的船（S139）
   kaiju?: KaijuRig | null; // 變身的怪獸（S126）
   beam?: THREE.Group | null; // 他噴的光束
+  pigView?: PlayerPigView | null; // /pig 變身大豬（S199）
+  wasPig?: boolean;
 }
 
 // 模型的一個 mesh：節點位移已烘進幾何
@@ -3224,6 +3226,7 @@ export class CityScene {
     if (this.armyCrash) [w.av, this.armyCrash] = [this.armyCrash, null];
     if (this.npc) w.nk = packNpcKaiju(this.npcWire());
     if (this.scoutUniform) w.sc = 1; // 選了調查兵團角色：別人也畫成一直穿制服（S197）
+    if (w.m === 'walk' && this.pigForm) w.pg = 1; // /pig 變身大豬：同步給其他玩家（S199）
     if (w.m === 'walk' && this.odmGasOn) w.og = this.odmGasOn;
     if (w.m === 'walk' && this.odm && this.leviT !== null) w.lv = 1; // 旋轉斬：別人照畫
     const oa = this.odm?.anchor;
@@ -3496,6 +3499,7 @@ export class CityScene {
     this.dropPeerRig(p);
     this.dropPeerCar(p);
     if (p.kaiju) dropKaiju(p.kaiju);
+    if (p.pigView) { p.pigView.dispose(); p.pigView = null; }
     if (p.beam) disposeBeam(p.beam);
     if (p.rope) this.scene.remove(p.rope);
     if (p.leviFlash) disposeLeviFlash(p.leviFlash);
@@ -3638,6 +3642,25 @@ export class CityScene {
         if (p.state.rest === 'soak') p.rig.root.position.y = Math.min(p.rig.root.position.y, SPRING.floor + Math.max(0, p.lift));
         p.rig.root.visible = !helm;
       }
+      const peerPig = p.state.mode === 'walk' && !!p.state.pig && !helm && !p.kaiju;
+      if (peerPig !== !!p.wasPig) {
+        p.wasPig = peerPig;
+        this.spawnPigSmoke(new THREE.Vector3(x, ground + p.lift, z));
+      }
+      if (peerPig) {
+        if (p.rig) p.rig.root.visible = false;
+        if (!p.pigView) {
+          p.pigView = makePlayerPigView();
+          this.scene.add(p.pigView.root);
+        }
+        p.pigView.root.visible = true;
+        p.pigView.root.position.set(x, ground + p.lift, z);
+        p.pigView.root.rotation.set(0, heading, 0);
+        const moving = p.state.pose === 'walk' || p.state.pose === 'sprint' || Math.hypot(p.motion.x, p.motion.z) > 0.08;
+        p.pigView.update(moving, p.state.pose === 'sprint', dt);
+      } else if (p.pigView) {
+        p.pigView.root.visible = false;
+      }
       if (p.state.gas && p.rig && !helm) {
         const m = p.motion;
         p.gasT = this.puffGas((p.gasT ?? 0) - dt, p.rig.root.position.clone().setY(p.rig.root.position.y + EYE_HEIGHT * 0.55), new THREE.Vector3(m.x, m.jump, m.z), p.state.gas === 2, new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading)));
@@ -3650,7 +3673,7 @@ export class CityScene {
       }
       if (helm) p.tag.visible = false;
       // 別人手上的槍（S35-3）
-      const gun = p.rig && p.state.mode === 'walk' && p.state.pose !== 'die' && !helm ? p.state.gun : null;
+      const gun = p.rig && p.state.mode === 'walk' && p.state.pose !== 'die' && !helm && !peerPig ? p.state.gun : null;
       p.held = swapHeld(this.scene, p.held, gun);
       if (p.held && p.rig) placeHeld(p.held.obj, p.rig.root);
       if (p.car) {
