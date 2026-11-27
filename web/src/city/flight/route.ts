@@ -23,7 +23,7 @@ export const PHASE_LABEL: Record<FlightPhase, string> = {
 // 時間軸（秒）
 const T_ROLL = 4; // 跑道上等待
 const T_LIFT = 16; // 離地
-const T_CLOUD = 26;
+const T_CLOUD = 29.5; // 爬到雲底（CLOUD_A.base）
 export const T_SWITCH = 34; // A 段雲裡全白時換到 B 段
 const T_CLEAR = 41; // B 段破雲
 const T_VIEW = 56;

@@ -1414,10 +1414,12 @@ function dropPeer(id: number) {
 }
 // 車流主機（S32-3）：在城市頁、分頁沒在背景的人（含自己）裡連線編號最小的；還沒連上就自己跑。
 // 背景分頁不跑畫面也不跑車流，當主機的話大家的車每秒被拉回凍住的那包（審查抓到）
+// 搭景點航線（S205）時城市迴圈停掉，跟背景分頁一樣讓出主機
+const away = () => document.hidden || flightOpen.value;
 function trafficHost() {
   const me = connectionId();
   const ids = [...online].filter(([, p]) => !p.hidden).map(([id]) => id);
-  if (me !== null && !document.hidden) ids.push(me);
+  if (me !== null && !away()) ids.push(me);
   const host = Math.min(...ids);
   return { host, me: me === null || host === me };
 }
@@ -1659,7 +1661,7 @@ const presence = !PLAY ? undefined : setInterval(() => {
   const rr = race.tick();
   if (rr.rc) state.rc = rr.rc;
   if (rr.rp) state.rp = rr.rp;
-  if (document.hidden) state.bg = 1;
+  if (away()) state.bg = 1;
   // 追自己的警察（S56-4）：別人照著畫
   const po = sc.policeSnapshot();
   if (po) state.po = po;

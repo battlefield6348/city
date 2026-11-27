@@ -293,7 +293,7 @@ export class FlightView {
     const textures = new Set<THREE.Texture>();
     this.scene.traverse((o) => {
       const m = o as THREE.Mesh;
-      m.geometry?.dispose();
+      if (!(o as THREE.Sprite).isSprite) m.geometry?.dispose(); // Sprite 的幾何是 three 全域共用的，城市也在用
       for (const mat of ([] as THREE.Material[]).concat(m.material ?? [])) {
         const map = (mat as THREE.SpriteMaterial).map;
         if (map) textures.add(map);

@@ -16345,7 +16345,7 @@ export class CityScene {
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
-    if (this.arcadeCamera) return;
+    if (this.arcadeCamera || this.suspended) return; // 搭景點航線時城市整個停掉（S205），Alt 標記、Hop 的 E 也不收
     // 組合鍵（Ctrl+S、Ctrl+D…）是瀏覽器或面板的快捷鍵，不算走路
     if (isEditable(e.target)) return;
     if(this.hopRecoverLeft>0&&['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))this.hopRecoverLeft=0;
