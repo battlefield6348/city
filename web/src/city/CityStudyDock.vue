@@ -3,7 +3,7 @@
 // 坐在書房電腦前按 E 時，只從畫面最底部滑出細長半透明工具列，完全不遮擋畫面中央的 3D 電腦螢幕。
 // 支援貼任意 YouTube 影片／Shorts／直播／歌單連結直接投影在 3D 電腦螢幕上、暫停／繼續／關掉、快速頻道與我的收藏清單。
 import { ref } from 'vue';
-import { parseYouTube, tvOn, type HomeTvState, type TvSource } from './homeTv';
+import { parseMedia, tvOn, type HomeTvState, type TvSource } from './homeTv';
 
 interface SavedLink {
   id: string;
@@ -54,9 +54,9 @@ function saveBookmarks(): void {
 }
 
 function play() {
-  const src = parseYouTube(link.value);
+  const src = parseMedia(link.value);
   if (!src) {
-    error.value = '看不懂這個連結，請貼 YouTube 影片、Shorts、直播或歌單網址';
+    error.value = '看不懂這個連結，請貼 YouTube、Bilibili（B站）、SoundCloud 或 MP3 音檔網址';
     return;
   }
   error.value = '';
@@ -64,9 +64,9 @@ function play() {
 }
 
 function saveAndPlay() {
-  const src = parseYouTube(link.value);
+  const src = parseMedia(link.value);
   if (!src) {
-    error.value = '請先貼上有效的 YouTube 連結再收藏';
+    error.value = '請先貼上有效的影音連結再收藏';
     return;
   }
   error.value = '';
@@ -122,7 +122,7 @@ function pickSaved(item: SavedLink) {
           v-model="link"
           class="dock-input"
           type="text"
-          placeholder="貼上 YouTube 影片 / Shorts / 直播 / 歌單網址…"
+          placeholder="貼上 YouTube / B站 / SoundCloud / MP3 網址…"
           aria-label="書房電腦 YouTube 連結"
           data-testid="study-link"
           @keydown.stop

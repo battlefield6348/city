@@ -153,8 +153,9 @@ export interface Home {
   studyDeskSpot: Point; // 二樓西北書房書桌（S193）
   studyChairSpot: Point; // 二樓西北書房椅子（S193）
   studyChairHeading: number;
-  pigBowlSpot: Point; // 一樓寵物豬 Zark 飼料盆與水碗（S194）
-  pigTvSpot: Point; // 一樓客廳電視旁 Zark 專屬小墊子（S194）
+  pigBowlSpot: Point; // 一樓寵物豬飼料盆與水碗（S199）
+  pigTvSpot: Point; // 一樓客廳電視旁寵物豬專屬小墊子（S199）
+  catSpot: Point; // 一樓客廳沙發旁固定坐著的貓（OIIA CAT）
   gameSimulator: Box; // 遊戲室賽車模擬器，畫面與碰撞共用
   partitions: { box: Box; level: number }[]; // 分房牆，門口留空；畫面與碰撞共用
   renovationBarriers: Box[]; // 暫緩裝潢的二樓房間門口封板
@@ -1047,6 +1048,7 @@ export function homeAt(districts: District[]): Home | null {
     C(sofaX - 0.3, sofaX + 0.3, iz - 0.17, iz), // 電視矮櫃
     C(sofaX - 0.42, sofaX + 0.42, sofaZ - 0.35, sofaZ - 0.27), // 沙發椅背（坐墊不擋；模型椅背在中心往後 0.35）
     C(sofaX - 0.19, sofaX + 0.19, 0.92, 1.1), // 茶几
+    C(hw + HOME_EAST - 0.63, hw + HOME_EAST - 0.33, 0.78, 1.08), // 左側窗邊咖啡色地墊上的貓（不讓玩家與小豬穿過）
     C(ix - 0.18, ix, iz - 0.18, iz) // 盆栽
   ];
   const upper: Box[] = [
@@ -1130,8 +1132,9 @@ export function homeAt(districts: District[]): Home | null {
     studyDeskSpot: { x: center.x - 1.75, z: center.z - 1.45 }, // S193：二樓西北書房書桌與螢幕
     studyChairSpot: { x: center.x - 1.75, z: center.z - 1.94 }, // 二樓書房椅子（面朝 +z 看向電腦螢幕）
     studyChairHeading: 0,
-    pigBowlSpot: { x: center.x - 2.78, z: center.z + 1.75 }, // S194：一樓西牆南側邊緣的 Zark 飼料盆與水碗
-    pigTvSpot: { x: center.x + 1.78, z: center.z + 1.45 }, // S194：一樓電視旁 Zark 專屬小圓墊（面向 160 吋電視）
+    pigBowlSpot: { x: center.x - 2.78, z: center.z + 1.75 }, // 一樓西牆南側邊緣的寵物豬飼料盆與水碗
+    pigTvSpot: { x: center.x + 1.78, z: center.z + 1.45 }, // 一樓電視旁寵物豬專屬小圓墊（面向 160 吋電視）
+    catSpot: { x: center.x + hw + HOME_EAST - 0.48, z: center.z + 0.93 }, // 家中左側窗邊咖啡色地墊上的貓（OIIA CAT）
     gameSimulator, partitions, renovationBarriers, garage, garageWalls,
     garageGate: C(-hw - 1.72, -hw - 0.27, -hd - t - 0.06, -hd - t),
     poolDoor: C(HOME_POOL_DOOR.x0, HOME_POOL_DOOR.x1, hd - t, hd + t),

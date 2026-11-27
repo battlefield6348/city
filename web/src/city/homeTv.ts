@@ -15,7 +15,28 @@ export interface HomeTvState {
 export const TV_OFF: HomeTvState = { id: null, list: null, idx: -1, playing: false, base: 0, pos: 0, t: 0 };
 
 const ID = /^[A-Za-z0-9_-]{11}$/;
+const BILI_BV = /^BV[A-Za-z0-9]{10}$/;
+const BILI_AV = /^av\d{1,12}$/i;
+const MEDIA_ID = /^(?:[A-Za-z0-9_-]{11}|bili:(?:BV[A-Za-z0-9]{10}|av\d{1,12})|(?:sc|aud):https?:\/\/[^\s<>"']{6,300})$/;
 const LIST = /^[A-Za-z0-9_-]{2,64}$/;
+
+export type MediaKind =
+  | { kind: 'youtube'; id: string | null }
+  | { kind: 'bilibili'; bvid?: string; aid?: string }
+  | { kind: 'soundcloud'; url: string }
+  | { kind: 'audio'; url: string };
+
+/** 辨識 TvSource.id 屬於哪種播放器（YouTube／Bilibili／SoundCloud／直接音檔）。 */
+export function mediaKind(id: string | null): MediaKind {
+  if (!id) return { kind: 'youtube', id: null };
+  if (id.startsWith('bili:')) {
+    const raw = id.slice(5);
+    return BILI_BV.test(raw) ? { kind: 'bilibili', bvid: raw } : { kind: 'bilibili', aid: raw.replace(/^av/i, '') };
+  }
+  if (id.startsWith('sc:')) return { kind: 'soundcloud', url: id.slice(3) };
+  if (id.startsWith('aud:')) return { kind: 'audio', url: id.slice(4) };
+  return { kind: 'youtube', id };
+}
 
 /** 手機貼的連結指到什麼：單支影片（id）、歌單（list，從第 idx 首開始；-1 是從 id 那首開始）。 */
 export interface TvSource {
@@ -61,6 +82,46 @@ export function parseYouTube(input: string): TvSource | null {
   return { id, list, idx };
 }
 
+/**
+ * 支援多平台媒體連結：YouTube（影片／直播／Shorts／歌單）、Bilibili（BV／av 號）、SoundCloud 曲目／歌單、以及直接音檔串流（.mp3/.ogg/.wav/.aac/.m4a/.flac）。
+ */
+export function parseMedia(input: string): TvSource | null {
+  const yt = parseYouTube(input);
+  if (yt) return yt;
+  const s = input.trim();
+  if (!s) return null;
+  // 直接貼 BV 號或 av 號
+  if (BILI_BV.test(s)) return { id: `bili:${s}`, list: null, idx: -1 };
+  if (BILI_AV.test(s)) return { id: `bili:${s.toLowerCase()}`, list: null, idx: -1 };
+  let u: URL;
+  try {
+    u = new URL(s.startsWith('http') ? s : `https://${s}`);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+  const host = u.hostname.replace(/^www\.|^m\./, '').toLowerCase();
+  // Bilibili（bilibili.com/video/BV... 或 av...）
+  if (host === 'bilibili.com' || host.endsWith('.bilibili.com')) {
+    const bv = u.pathname.match(/\/video\/(BV[A-Za-z0-9]{10})/)?.[1] ?? u.searchParams.get('bvid');
+    if (bv && BILI_BV.test(bv)) return { id: `bili:${bv}`, list: null, idx: -1 };
+    const av = u.pathname.match(/\/video\/(av\d{1,12})/i)?.[1];
+    if (av && BILI_AV.test(av)) return { id: `bili:${av.toLowerCase()}`, list: null, idx: -1 };
+    return null;
+  }
+  // SoundCloud（soundcloud.com/...）
+  if (host === 'soundcloud.com' || host === 'on.soundcloud.com') {
+    const clean = `${u.origin}${u.pathname}`;
+    if (clean.length > 300 || u.pathname.length < 3) return null;
+    return { id: `sc:${clean}`, list: null, idx: -1 };
+  }
+  // 直接音檔／電台連結
+  if (/\.(mp3|ogg|wav|aac|m4a|flac)(?:$|\?)/i.test(u.pathname + u.search) && u.href.length <= 300) {
+    return { id: `aud:${u.href}`, list: null, idx: -1 };
+  }
+  return null;
+}
+
 /** 現在播到這一首的第幾秒。 */
 export function tvPosition(s: HomeTvState, nowMs: number): number {
   if (!tvOn(s)) return 0;
@@ -104,7 +165,7 @@ export function packTv(s: HomeTvState): TvWire | TvWire1 {
 export function parseTv(data: unknown): HomeTvState | null {
   if (!Array.isArray(data) || (data.length !== 5 && data.length !== 7)) return null;
   const [id, p, base, pos, t, list = '', idx = -1] = data as unknown[];
-  if (typeof id !== 'string' || (id !== '' && !ID.test(id))) return null;
+  if (typeof id !== 'string' || (id !== '' && !MEDIA_ID.test(id))) return null;
   if (typeof list !== 'string' || (list !== '' && !LIST.test(list))) return null;
   if (!Number.isInteger(idx) || (idx as number) < -1) return null;
   if (p !== 0 && p !== 1) return null;

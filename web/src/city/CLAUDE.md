@@ -695,19 +695,20 @@
 - 場景：`nearLab`（走路、地面、不在載具頂樓）提示 `lab`，E 走 `openLab`（排在市政大樓後面）發 `lab` 事件；`CityView` 開 `lab/LabCourse.vue` 疊層（`labOpen`，暫停城市、Esc 關、看到哪一步記在 `labAt`）
 - shortcut：沒有室內；2D 像素模式只有 3D 底層照常畫（郊區地面是像素，建築本身沒有像素圖）
 
-## S198 住家二樓書房椅子坐下、3D 螢幕直播 YouTube 與獨立底部工作列
+## S198 住家二樓書房椅子坐下、多平台 3D 螢幕直播與獨立底部工作列
 
 - `costco.ts`：`Home` 新增 `studyDeskSpot`（`-1.75, -1.45`）、`studyChairSpot`（`-1.75, -1.94`）、`studyChairHeading`（`0` 朝 `+z` 看向螢幕），以及 `nearHomeStudyChair`、`nearHomeStudyDesk`（限二樓 `feetY >= HOME_STORY * 0.5`）。
 - `costcoModel.ts`：二樓書桌放置 16:9 寬螢幕顯示器外框（`0.34 × 0.20`）與黑底顯示面。
-- `CityScene.ts`：`homeSeated()`／`homeSeatCam()` 支援 `'study-chair'`；`tvWhere`／`tvSpot()`／`loadTv()` 擴充 `'study'`，在二樓且書房電腦播放時透過既有 `CSS3DRenderer` + `tvHole` 直接把 YouTube 投影在 3D 電腦螢幕上（不跳出彈窗），並補齊 YouTube 嵌入 `origin` 與初始 `mute=1` 提升一樓與二樓播放穩定度。
-- `CityStudyDock.vue`（由 `CityView.vue` 在按 E 操作書房電腦時掛載）：底部細長半透明控制列（不遮擋中央 3D 螢幕），支援貼任意 YouTube 連結播放、暫停／繼續／關掉、快速頻道與本機收藏清單（`iini.city.tv.bookmarks`）；`CityTvApp.vue` 職責完全分離，僅控制一樓客廳電視與夜店銀幕。
+- `homeTv.ts`：`parseMedia`／`mediaKind` 擴充支援 YouTube、Bilibili（`bili:BV...`／`av...`）、SoundCloud（`sc:...`）與直接音檔（`aud:...`），相容既有 `packTv`/`parseTv` 同步。
+- `CityScene.ts`：`homeSeated()`／`homeSeatCam()` 支援 `'study-chair'`；`loadTv()` 支援多平台嵌入與 `<audio>` 3D 距離音量，並修正純 HTTP 內網 IP 不送 YouTube `origin` 參數（避免 Error 153）。
+- `CityStudyDock.vue`（由 `CityView.vue` 在按 E 操作書房電腦時掛載）：底部細長半透明控制列（不遮擋中央 3D 螢幕），`CityTvApp.vue` 職責完全分離，僅控制一樓客廳電視與夜店銀幕。
 
-## S199 住家一樓寵物豬「Zark」
+## S199 住家一樓寵物豬與沙發旁 OIIA 貓咪
 
-- `costco.ts` / `costcoModel.ts`：`Home` 新增 `pigBowlSpot`（`-2.78, 1.75` 一樓西牆邊飼料盆／水碗）與 `pigTvSpot`（`1.78, 1.45` 客廳電視旁專屬小圓墊）；`HomeView.syncPig(pig)` 驅動 3D 小豬模型。
-- `homePig.ts` / `homePig.test.ts`：純狀態機（`wander`／`eat`／`sleep`／`play`／`watch_tv`／`happy`／`angry`），限一樓開放區巡航；玩家坐上客廳沙發時會小跑到電視旁小圓墊趴下陪看；`petHomePig()` 在 12 秒內互動達 4 次觸發 `angry` 氣噗噗跑開。
-- `homePigModel.ts`：載入 Poly by Google `public/models/home/pig.glb`（CC-BY 3.0）粉紅小豬遊戲模型，保留原始彩繪貼圖、頭上不掛名牌，搭配搖擺散步／低頭吃飯／趴下睡覺／開心蹦跳／生氣泛紅跺腳動畫。
-- `CityScene.ts` / `CityView.vue`：每格步進並同步 Zark，一樓靠近提示 `摸摸 Zark · 按 E 互動`，按 `E` 觸發互動反應與 Web Audio 哼哼／生氣低吼音效。
+- `costco.ts` / `costcoModel.ts`：`Home` 新增 `pigBowlSpot`（`-2.78, 1.75` 一樓西牆邊飼料盆／水碗）、`pigTvSpot`（`1.78, 1.45` 電視旁專屬小圓墊）與 `catSpot`（左側窗邊咖啡色地墊上固定坐姿貓咪，含碰撞盒不讓玩家或小豬穿過）。
+- `homePig.ts` / `homePig.test.ts`：純狀態機（`wander`／`eat`／`sleep`／`play`／`watch_tv`／`happy`／`flee`／`charge`／`angry`／`sunbathe`／S202 洗澡狀態），含一樓牆壁／家具／沙發／貓／玩家碰撞推回；按 `E` 摸摸或於飼料盆倒飼料，獨立 `F` 鍵拍打／追打；一直煩會發動「豬突猛進」衝撞玩家損失一半生命。
+- `homePigModel.ts`：載入 Poly by Google `public/models/home/pig.glb`（CC-BY 3.0），寵物豬 1.7 倍體型（`PET_PIG_SCALE`）與 `/pig` 玩家變身大豬（`PLAYER_PIG_SCALE`），連續網格平滑頂點權重四腳自然邁步（含曬太陽側躺與豬突猛進蓄力衝鋒）。
+- `homeCat.ts` / `homeCat.test.ts` / `homeCatModel.ts`：載入 Dingus/Maxwell `public/models/home/oiia-cat.glb`（CC-BY 3.0）固定坐於左側窗邊地墊；按一下 `E` 立即觸發「OIIA CAT」旋轉與預載 MP3 音效（略過開頭 1.535s 靜音）。
 
 ## 藍圖不是實體（2026-11-27 使用者：還在規劃的不應該當作實體）
 

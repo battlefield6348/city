@@ -57,3 +57,4 @@
 
 2026-11-26 住家一樓寵物豬（S198）：
 - pig.glb：「Pig」by Poly by Google — https://poly.pizza/m/6XC3XssJIU_（CC-BY 3.0），原始 GLB 未修改。
+- oiia-cat.glb：「Dingus the cat」by alwayshasbean — https://poly.pizza/m/4dXgbKLHD9（CC-BY 3.0），原始 GLB 未修改。

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { newerTv, packTv, parseTv, parseYouTube, tvAdvance, tvKey, tvOn, tvPause, tvPlay, tvPosition, tvResume, tvStop, TV_OFF } from './homeTv';
+import { mediaKind, newerTv, packTv, parseMedia, parseTv, parseYouTube, tvAdvance, tvKey, tvOn, tvPause, tvPlay, tvPosition, tvResume, tvStop, TV_OFF } from './homeTv';
 
 const one = (id: string) => ({ id, list: null, idx: -1 });
 
@@ -80,6 +80,26 @@ describe('住家電視 YouTube（2026-11-20）', () => {
     expect(tvAdvance(tvPlay(one('dQw4w9WgXcQ'), 0), 1, 0, 9)).toBeNull(); // 單支影片
     const from = tvPlay({ id: 'dQw4w9WgXcQ', list: L, idx: -1 }, 1000);
     expect(tvAdvance(from, 7, 4, 3000)).toEqual({ ...from, idx: 7, t: 3000 });
+  });
+
+  it('支援多平台網址：Bilibili、SoundCloud、直接音檔與線上打包還原', () => {
+    const bili = parseMedia('https://www.bilibili.com/video/BV1GJ411x7h7/?p=1');
+    expect(bili).toEqual(one('bili:BV1GJ411x7h7'));
+    expect(mediaKind(bili!.id)).toEqual({ kind: 'bilibili', bvid: 'BV1GJ411x7h7' });
+    expect(parseMedia('BV1GJ411x7h7')).toEqual(one('bili:BV1GJ411x7h7'));
+
+    const sc = parseMedia('https://soundcloud.com/lofi-girl/lofi-beats?si=abc');
+    expect(sc).toEqual(one('sc:https://soundcloud.com/lofi-girl/lofi-beats'));
+    expect(mediaKind(sc!.id)).toEqual({ kind: 'soundcloud', url: 'https://soundcloud.com/lofi-girl/lofi-beats' });
+
+    const aud = parseMedia('https://cdn.example.com/music/chill.mp3');
+    expect(aud).toEqual(one('aud:https://cdn.example.com/music/chill.mp3'));
+    expect(mediaKind(aud!.id)).toEqual({ kind: 'audio', url: 'https://cdn.example.com/music/chill.mp3' });
+
+    for (const src of [bili!, sc!, aud!]) {
+      const s = tvPlay(src, 2000);
+      expect(parseTv(packTv(s))).toEqual(s);
+    }
   });
 });
 

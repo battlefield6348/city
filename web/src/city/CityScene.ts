@@ -114,7 +114,9 @@ import { makeLab } from './labModel';
 import { cabinets, cabinetZ, nearbyCabinet, notesFor } from './arcade/catalog';
 import type { ArcadeAnchor, ArcadeSession } from './arcade/cabinets';
 import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type DiscoMode, type HomeView, type HomeUseState } from './costcoModel';
-import { createHomePig, letPigOut, nearHomePig, petHomePig, PIG_MUD, PIG_SPRAYER, sprayPig, stepHomePig, washProgress, washStage, type HomePig } from './homePig';
+import { createHomePig, feedHomePig, letPigOut, nearHomePig, nearHomePigBowl, petHomePig, PIG_MUD, PIG_SPRAYER, slapHomePig, sprayPig, stepHomePig, washProgress, washStage, type HomePig } from './homePig';
+import { makePlayerPigView, type PlayerPigView } from './homePigModel';
+import { createHomeCat, nearHomeCat, stepHomeCat, tapHomeCat, type HomeCat } from './homeCat';
 import { makePigWashView, type PigWashView } from './pigWashModel';
 import { sunnySpot, sunPatches } from './homeSun';
 import { makeHomeSunView, type HomeSunView } from './homeSunModel';
@@ -183,7 +185,7 @@ import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRe
 import { CSS3DObject, CSS3DRenderer } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
 import { DrunkFx } from './drunkFx';
 import { addDrink, blackedOut, BLACKOUT_SECONDS, drunkAt, DRINKS, SOBER, stagger, swayAngles, swayOf, type Drunk } from './drink';
-import { SCREEN_DEFAULT, tvAdvance, tvKey, tvOn, tvPosition, TV_OFF, type HomeTvState, type ScreenState } from './homeTv';
+import { mediaKind, SCREEN_DEFAULT, tvAdvance, tvKey, tvOn, tvPosition, TV_OFF, type HomeTvState, type ScreenState } from './homeTv';
 
 import type { IssueStatus, IssueType } from '@/api/issues';
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
@@ -1587,7 +1589,9 @@ export interface CitySceneEvents {
   work?: () => void; // 一樓遊戲室電腦：快逃.jpg
   arcade?: (session: ArcadeSession | null) => void;
   studyPc?: () => void; // 二樓書房電腦底部控制列（S193）
-  pigReact?: (reaction: 'happy' | 'angry', message: string) => void; // 住家一樓寵物豬 Zark 互動反應（S194）
+  pigReact?: (reaction: 'happy' | 'flee' | 'angry' | 'feed', message: string) => void; // 住家一樓寵物豬互動反應（S199）
+  catReact?: (message: string) => void; // 住家窗邊 OIIA 貓咪互動反應（S199）
+  homeWarmLight?: (on: boolean) => void; // 住家高級暖黃氛圍燈開關狀態
   notebook?: () => void; // 一樓餐桌的筆記本（S171）
   rebuild?: (hud: RebuildHud | null) => void; // 擺盪重蓋（S189）進行中：第幾層、剛剛完美或太歪；null 是結束
   rebuilt?: (key: string, offsets: Offset[]) => void; // 擺盪重蓋蓋完：每層相對下一層的錯開量
@@ -1619,7 +1623,7 @@ export interface RushHud {
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
 export interface RebuildHud { floor: number; total: number; flash: 'perfect' | 'miss' | null }
-export type CarHint = 'hop' | 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'lab' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-arcade' | 'home-notebook' | 'home-chair' | 'home-study-chair' | 'home-study-desk' | 'home-pig' | 'home-use' | 'costco-door' | 'costco-lift' | 'rush-bell' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'office-screen' | 'office-bar' | 'chair' | null;
+export type CarHint = 'hop' | 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'lab' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-arcade' | 'home-notebook' | 'home-chair' | 'home-study-chair' | 'home-study-desk' | 'home-pig' | 'home-pig-bowl' | 'home-cat' | 'home-use' | 'costco-door' | 'costco-lift' | 'rush-bell' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'office-screen' | 'office-bar' | 'chair' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall' | 'drown';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -2182,12 +2186,21 @@ export class CityScene {
     this.camera.position.lerpVectors(c.position, c.target, ease);
     this.camera.quaternion.slerpQuaternions(c.look, c.facing, ease);
   }
-  private homePig: HomePig | null = null; // 一樓寵物豬 Zark（S194）
-  // S202 後院幫 Zark 洗澡：畫面、手上有沒有拿噴壺、正在噴什麼（左鍵水、右鍵肥皂）
+  private homePig: HomePig | null = null; // 一樓寵物豬（S199）
+  private homeCat: HomeCat | null = null; // 一樓窗邊 OIIA 貓咪（S199）
+  private pigForm = false; // /pig 玩家變身大豬（從住家走出來自動變回人類並冒煙，/people 手動變回人類）
+  private pigWasInHome = false;
+  private playerPigView: PlayerPigView | null = null;
+  private pigFormHeading = 0;
+  private oiiaAudio: HTMLAudioElement | null = null;
+  private homeWarmLight = (() => {
+    try { return typeof localStorage !== 'undefined' && localStorage.getItem('iini-city-home-warm-light') === '1'; } catch { return false; }
+  })();
+  // S202 後院幫小豬洗澡：畫面、手上有沒有拿噴壺、正在噴什麼（左鍵水、右鍵肥皂）
   private pigWash: PigWashView | null = null;
   private sprayHeld = false;
   private sprayKind: 'water' | 'soap' | null = null;
-  private homeSun: HomeSunView | null = null; // 陽光照進住家的光斑與光柱（2026-11-27）
+  private homeSun: HomeSunView | null = null; // 陽光照進住家的光斑與光柱（S203）
   private homeSunAt = 0; // 上次算豬曬太陽位置的時間（秒）
   readonly homeCooking = new HomeCooking();
   private cookCam = { t: 0, az: COOK_CAM.az, el: COOK_CAM.el, dist: COOK_CAM.dist, drag: false, pos: new THREE.Vector3(), quat: new THREE.Quaternion(), on: false };
@@ -3878,6 +3891,9 @@ export class CityScene {
       this.homeView = makeHomeView(this.home, retained);
       this.homePig = createHomePig(this.home);
       this.homeView.syncPig(this.homePig);
+      this.homeCat = createHomeCat(this.home);
+      this.preloadOiiaAudio();
+      this.homeView.syncCat(this.homeCat);
       setGroundHole({ minX: this.home.center.x + HOME_POOL.x0, maxX: this.home.center.x + HOME_POOL.x1, minZ: this.home.center.z + HOME_POOL.z0, maxZ: this.home.center.z + HOME_POOL.z1 }); // 泳池往地下挖，上方地面挖空
       this.pigWash?.dispose();
       document.querySelectorAll('.pig-bubble').forEach((e) => e.remove()); // 舊住家的豬頭上泡泡（新的還沒畫、不在網頁上）
@@ -3902,6 +3918,7 @@ export class CityScene {
     } else {
       this.homeView = null;
       this.homePig = null;
+      this.homeCat = null;
       this.pigWash?.dispose();
       this.pigWash = null;
       this.homeSun?.dispose();
@@ -8957,6 +8974,13 @@ export class CityScene {
   // F：開直升機時下機；直升機旁邊上機；其他照舊上下車（頂樓、空中不能上車）
   private pressF() {
     if (this.odm) return; // 盪在空中不能上車（S188）
+    if (this.mode === 'walk' && !this.driving && !this.inVehicle && nearHomePig(this.home, this.homePig, this.eye, this.feet()) && this.home && this.homePig) {
+      const res = slapHomePig(this.homePig, { x: this.eye.x - this.home.center.x, z: this.eye.z - this.home.center.z });
+      this.playPigOink(res.reaction === 'angry' || res.reaction === 'flee');
+      if (res.bonk) this.camera.rotateX(0.08);
+      this.events.pigReact?.(res.reaction, res.message);
+      return;
+    }
     if (this.seaCombat?.active) { this.seaCombat.stop(); return; }
     if (!this.warship && this.seaCombat?.near(this.eye, this.feet()) && !this.inVehicle) { this.stopAiming(); this.seaCombat.toggle(); this.heliLook = { yaw: this.seaCombat.heading, pitch: 0.15 }; this.keys.clear(); return; }
     // 軍艦舵位（S147）：F 掌舵／離開舵位（離開就放掉油門，船慢慢漂）
@@ -11563,13 +11587,49 @@ export class CityScene {
       this.updateHomeSun();
       this.homePig.showBubble = this.mode === 'walk' && this.feet() < HOME_STORY * 0.5; // 二樓看不到一樓豬的泡泡
       const wasState = this.homePig.state;
-      stepHomePig(this.homePig, dt, { tvWatching, doorOpen: this.homePoolDoorOpen });
+      const playerLocal = this.inHomeNow() && this.feet() < HOME_STORY * 0.5
+        ? { x: this.eye.x - this.home.center.x, z: this.eye.z - this.home.center.z }
+        : null;
+      stepHomePig(this.homePig, dt, { tvWatching, doorOpen: this.homePoolDoorOpen, playerLocal });
+      if (this.homePig.chargeHit) {
+        this.homePig.chargeHit = false;
+        if (this.mode === 'walk' && this.dead === null && !this.kaiju) {
+          const dmg = Math.ceil(MAX_HP / 2);
+          this.hp = Math.max(0, this.hp - dmg);
+          this.hurtAt = performance.now() / 1000;
+          this.events.hp(this.hp, true);
+          this.playPigOink(true);
+          this.camera.rotateX(0.12);
+          if (this.walkArea) {
+            const p = moveWithin(
+              { x: this.eye.x, z: this.eye.z },
+              Math.sin(this.homePig.heading) * 0.45,
+              Math.cos(this.homePig.heading) * 0.45,
+              this.walkBoxes,
+              this.walkArea
+            );
+            this.eye.x = p.x;
+            this.eye.z = p.z;
+          }
+          this.events.pigReact?.('angry', '💥 小豬使出【豬突猛進】把你撞飛了！損失一半生命！💢');
+          if (!this.hp) this.die('hit', { by: null, how: 'punch' });
+        }
+      }
       // 想出門的隨機事件（S202）：人在家裡或後院才提醒
       if (wasState !== 'wantout' && this.homePig.state === 'wantout' && (this.inHome() || homeYardY(this.home, this.eye) !== null)) {
-        this.events.pigReact?.('happy', 'Zark 跑到落地窗前走來走去，好像想出去玩～打開落地窗讓牠出去吧 🚪');
+        this.events.pigReact?.('happy', '小豬跑到落地窗前走來走去，好像想出去玩～打開落地窗讓牠出去吧 🚪');
       }
       this.updatePigWash(dt);
       this.homeView.syncPig(this.homePig);
+    }
+    if (this.home && this.homeCat && this.homeView) {
+      stepHomeCat(this.homeCat, dt);
+      this.homeView.syncCat(this.homeCat);
+    }
+    this.checkPigFormState();
+    if (this.oiiaAudio && !this.oiiaAudio.paused && (this.mode !== 'walk' || !this.inHomeNow())) {
+      this.oiiaAudio.pause();
+      this.oiiaAudio.currentTime = 0;
     }
     const c = this.suburbs?.costco;
     const st = this.costcoState;
@@ -12050,7 +12110,9 @@ export class CityScene {
     if (nearHomeDesk(this.home, this.eye, feet)) return 'home-desk';
     if (nearHomeStudyChair(this.home, this.eye, feet)) return 'home-study-chair';
     if (nearHomeStudyDesk(this.home, this.eye, feet)) return 'home-study-desk';
+    if (nearHomeCat(this.home, this.homeCat, this.eye, feet)) return 'home-cat';
     if (nearHomePig(this.home, this.homePig, this.eye, feet)) return 'home-pig';
+    if (nearHomePigBowl(this.home, this.eye, feet)) return 'home-pig-bowl';
     if (nearHomeNotebook(this.home, this.eye, feet)) return 'home-notebook';
     if (nearHomeConsole(this.home, this.eye, feet)) return 'home-console';
     const prompt = this.rushActive() ? null : costcoPromptAt(this.suburbs?.costco ?? null, this.costcoState, this.lootBag, this.ownedLoot, this.eye); // 比賽期間不搶顧客、不結帳（S180）
@@ -12094,9 +12156,17 @@ export class CityScene {
       return this.homeSeated() === 'study-chair' ? '書房電腦 · 按 E 操作電腦（WASD 起身）' : '書房椅子 · 按 E 坐下';
     }
     if (nearHomeStudyDesk(this.home, this.eye, feet)) return '書房電腦 · 按 E 操作電腦';
-    if (nearHomePig(this.home, this.homePig, this.eye, feet)) {
-      return this.homePig?.state === 'angry' ? 'Zark 正在生氣 💢 · 過一下再按 E 哄哄他' : '摸摸 Zark · 按 E 互動';
+    if (nearHomeCat(this.home, this.homeCat, this.eye, feet)) {
+      return this.homeCat?.oiiaLeft ? '🐱 O-I-I-A-I 瘋狂旋轉中！！' : '窗邊的貓 · 按 E 觸發 OIIA';
     }
+    if (nearHomePig(this.home, this.homePig, this.eye, feet)) {
+      return this.homePig?.state === 'charge'
+        ? '🐗 小豬正在使出【豬突猛進】！快閃開！'
+        : this.homePig?.state === 'angry'
+          ? '小豬正在生氣 💢 · 按 E 哄哄牠 · 按 F 拍打'
+          : '小豬 · 按 E 摸摸牠 · 按 F 拍打追打';
+    }
+    if (nearHomePigBowl(this.home, this.eye, feet)) return '飼料盆 · 按 E 倒飼料叫小豬來吃';
     if (nearHomeConsole(this.home, this.eye, feet)) {
       const sitting = this.rite?.kind === 'pew' && !riteOver(this.rite, Date.now() / 1000);
       if (sitting) {
@@ -12238,7 +12308,64 @@ export class CityScene {
     return true;
   }
 
-  /** S194：Zark 互動音效（開心哼哼／生氣低吼，純 Web Audio 合成）。 */
+  /** S199：貓咪輕喵音效（純 Web Audio 合成）。 */
+  private playCatMeow() {
+    try {
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(760, now + 0.1);
+      osc.frequency.exponentialRampToValueAtTime(460, now + 0.28);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.08, now + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.32);
+      setTimeout(() => { void ctx.close().catch(() => {}); }, 500);
+    } catch { /* ignore */ }
+  }
+
+  /** 預載 OIIA 貓咪 MP3 並定位到實際發聲起點（略過前 1.535 秒靜音），按下去瞬間出聲。 */
+  private preloadOiiaAudio(): HTMLAudioElement | null {
+    try {
+      if (!this.oiiaAudio) {
+        const url = `${import.meta.env.BASE_URL}sounds/${encodeURIComponent('OIIAOIIA CAT but in 4K (Not Actually) copy.mp3')}`;
+        const a = new Audio(url);
+        a.preload = 'auto';
+        a.volume = 0.8;
+        a.load();
+        this.oiiaAudio = a;
+      }
+      return this.oiiaAudio;
+    } catch {
+      return null;
+    }
+  }
+
+  /** S199：OIIA CAT 迷因音效（直接播放 web/public/sounds/OIIAOIIA CAT but in 4K (Not Actually) copy.mp3，略過開頭靜音）。 */
+  private playOiiaMemeAudio() {
+    const a = this.preloadOiiaAudio();
+    if (!a) return;
+    try {
+      const startAt = 1.52;
+      a.pause();
+      if (a.readyState >= 1) {
+        a.currentTime = startAt;
+      } else {
+        a.addEventListener('loadedmetadata', () => { a.currentTime = startAt; }, { once: true });
+      }
+      void a.play().catch(() => {});
+    } catch { /* ignore */ }
+  }
+
+  /** S199：寵物豬互動音效（開心哼哼／生氣低吼，純 Web Audio 合成）。 */
   private playPigOink(angry: boolean) {
     try {
       const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -12449,7 +12576,7 @@ export class CityScene {
     if (stage === 'mud') return `① 左鍵噴水沖掉泥巴 · ${pct}% · E 放回噴壺`;
     if (stage === 'soap') return `② 右鍵噴肥皂抹泡泡 · ${pct}% · E 放回噴壺`;
     if (stage === 'rinse') return `③ 左鍵噴水沖掉泡泡 · ${pct}% · E 放回噴壺`;
-    return pig?.state === 'washed' ? 'Zark 洗乾淨了！· E 放回噴壺' : '噴壺 · 左鍵噴水、右鍵噴肥皂 · E 放回';
+    return pig?.state === 'washed' ? '小豬洗乾淨了！· E 放回噴壺' : '噴壺 · 左鍵噴水、右鍵噴肥皂 · E 放回';
   }
   /** 每格：豬在後院的地面高、手上的噴壺、噴到豬就洗；洗完說謝謝。離開後院或上車就把噴壺放回去。 */
   private updatePigWash(dt: number) {
@@ -12485,7 +12612,7 @@ export class CityScene {
     if (hit) sprayPig(pig, this.sprayKind, dt);
     if (wasWashing && pig.state === 'washed') {
       this.playPigOink(false);
-      this.events.pigReact?.('happy', 'Zark 洗得香噴噴，開心地哼哼叫！💕');
+      this.events.pigReact?.('happy', '小豬洗得香噴噴，開心地哼哼叫！💕');
     }
   }
 
@@ -12509,9 +12636,22 @@ export class CityScene {
     if (nearHomeDesk(this.home, this.eye, feet)) return this.openHomeComputer();
     if (nearHomeStudyChair(this.home, this.eye, feet)) return this.sitOnStudyChair();
     if (nearHomeStudyDesk(this.home, this.eye, feet)) return this.openStudyComputer();
+    if (nearHomeCat(this.home, this.homeCat, this.eye, feet) && this.homeCat) {
+      const res = tapHomeCat(this.homeCat);
+      if (res.triggered) this.playOiiaMemeAudio();
+      else this.playCatMeow();
+      this.events.catReact?.(res.message);
+      return true;
+    }
     if (nearHomePig(this.home, this.homePig, this.eye, feet) && this.home && this.homePig) {
       const res = petHomePig(this.homePig, { x: this.eye.x - this.home.center.x, z: this.eye.z - this.home.center.z });
       this.playPigOink(res.reaction === 'angry');
+      this.events.pigReact?.(res.reaction, res.message);
+      return true;
+    }
+    if (nearHomePigBowl(this.home, this.eye, feet) && this.homePig) {
+      const res = feedHomePig(this.homePig);
+      this.playPigOink(false);
       this.events.pigReact?.(res.reaction, res.message);
       return true;
     }
@@ -15164,6 +15304,7 @@ export class CityScene {
   })();
   private tvObj: CSS3DObject | null = null;
   private tvFrame: HTMLIFrameElement | null = null;
+  private tvAudio: HTMLAudioElement | null = null;
   private tvState: HomeTvState = TV_OFF;
   // 夜店超大銀幕（S185，2026-11-24 使用者：跟住家一樣手機點歌）：同一個播放器，人在哪裡就播哪一台的狀態
   private clubTv: HomeTvState = TV_OFF;
@@ -15201,6 +15342,88 @@ export class CityScene {
   inHomeNow() {
     if (this.mode !== 'walk') return false;
     return (this.inHome() && this.feet() < HOME_H) || homeYardY(this.home, this.eye) !== null; // 後院（2026-11-23 使用者：二樓、泳池也算住家）
+  }
+
+  private spawnPigSmoke(at: THREE.Vector3) {
+    const colors = ['#f8fafc', '#e2e8f0', '#cbd5e1', '#f1f5f9'];
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2 + Math.random() * 0.35;
+      const r = 0.08 + Math.random() * 0.22;
+      const y = 0.08 + Math.random() * 0.44;
+      this.addPuff(
+        new THREE.Vector3(at.x + Math.cos(a) * r, at.y + y, at.z + Math.sin(a) * r),
+        0.075 + Math.random() * 0.055,
+        0.65 + Math.random() * 0.38,
+        colors[i % colors.length]!
+      );
+    }
+  }
+
+  setPigForm(wantPig: boolean): { ok: boolean; active: boolean; msg: string } {
+    if (!wantPig) {
+      if (!this.pigForm) return { ok: false, active: false, msg: '你本來就是人類囉 🙂' };
+      this.exitPigForm(true, false);
+      return { ok: true, active: false, msg: '💨 砰！一陣煙霧後你變回人類了！' };
+    }
+    if (this.mode !== 'walk' || this.dead !== null || this.driving || this.inVehicle || this.flight || this.kaiju) {
+      return { ok: false, active: this.pigForm, msg: '目前狀態無法變身成豬 🐷' };
+    }
+    if (this.pigForm) {
+      return { ok: true, active: true, msg: '🐷 你已經是大豬豬了！（輸入 /people 可變回人類）' };
+    }
+    this.pigForm = true;
+    this.pigWasInHome = this.inHomeNow();
+    if (!this.playerPigView) {
+      this.playerPigView = makePlayerPigView();
+      this.scene.add(this.playerPigView.root);
+    }
+    this.thirdPerson = true;
+    this.firstPerson = false;
+    this.pigFormHeading = this.avatar?.root.rotation.y ?? 0;
+    this.playerPigView.root.position.set(this.eye.x, this.eye.y - EYE_HEIGHT, this.eye.z);
+    this.playerPigView.root.rotation.y = this.pigFormHeading;
+    this.playerPigView.root.visible = true;
+    this.spawnPigSmoke(new THREE.Vector3(this.eye.x, this.feet(), this.eye.z));
+    this.playPigOink(false);
+    return { ok: true, active: true, msg: '💨 砰！你變身成大豬豬了！（從住家走出來或輸入 /people 會變回人類）🐷' };
+  }
+
+  private checkPigFormState() {
+    if (!this.pigForm) return;
+    if (this.mode !== 'walk' || this.driving || this.inVehicle || this.flight || this.dead !== null || this.kaiju) {
+      this.exitPigForm(true, false);
+      return;
+    }
+    const nowInHome = this.inHomeNow();
+    if (this.pigWasInHome && !nowInHome) {
+      this.exitPigForm(true, true);
+      return;
+    }
+    this.pigWasInHome = nowInHome;
+  }
+
+  private exitPigForm(withSmoke: boolean, notify = false) {
+    if (!this.pigForm) return;
+    this.pigForm = false;
+    this.pigWasInHome = false;
+    if (this.playerPigView) this.playerPigView.root.visible = false;
+    if (withSmoke) this.spawnPigSmoke(new THREE.Vector3(this.eye.x, this.feet(), this.eye.z));
+    if (notify) this.events.pigReact?.('happy', '💨 離開住家，一陣煙霧後變回人類了！');
+  }
+
+  homeWarmLightOn(): boolean {
+    return this.homeWarmLight;
+  }
+
+  toggleHomeWarmLight(): boolean {
+    this.homeWarmLight = !this.homeWarmLight;
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('iini-city-home-warm-light', this.homeWarmLight ? '1' : '0');
+      }
+    } catch { /* ignore */ }
+    this.events.homeWarmLight?.(this.homeWarmLight);
+    return this.homeWarmLight;
   }
 
   /** 舞廳燈開關：自己切的、或別人送來比較新的（CityView 收狀態 dc）。 */
@@ -15287,6 +15510,13 @@ export class CityScene {
       this.releaseTv();
       return;
     }
+    if (this.tvAudio) {
+      if (s.playing !== prev.playing) {
+        if (s.playing) void this.tvAudio.play().catch(() => {});
+        else this.tvAudio.pause();
+      }
+      return;
+    }
     if (!this.tvFrame) return;
     // 歌單換了一首、自己的播放器不在那首（別人先換、或慢半拍）：照共用進度載那一首；已經在那首就只對進度
     if (s.list && s.idx >= 0 && s.idx !== prev.idx && s.idx !== this.tvPlayerIdx) {
@@ -15307,6 +15537,12 @@ export class CityScene {
     if (this.tvFrame) {
       this.tvFrame.src = 'about:blank';
       this.tvFrame.remove();
+    }
+    if (this.tvAudio) {
+      this.tvAudio.pause();
+      this.tvAudio.src = '';
+      this.tvAudio.remove();
+      this.tvAudio = null;
     }
     this.tvObj?.element.remove();
     this.tvObj?.removeFromParent();
@@ -15370,31 +15606,55 @@ export class CityScene {
     box.style.height = `${(PX * sh) / sw}px`;
     box.style.background = '#000';
     box.style.pointerEvents = 'none';
-    const frame = document.createElement('iframe');
-    const start = Math.floor(tvPosition(s, Date.now()));
-    // 歌單（S184）：沒指定影片用 videoseries；從某支開始（idx −1）就嵌那支帶 list，播放器自己知道是第幾首
-    const list = s.list ? `list=${s.list}&` : '';
-    const originParam = typeof window !== 'undefined' && /^https?:/.test(window.location.origin)
-      ? `&origin=${encodeURIComponent(window.location.origin)}&widget_referrer=${encodeURIComponent(window.location.href)}`
-      : '';
-    frame.src = `https://www.youtube.com/embed/${s.id ?? 'videoseries'}?${list}autoplay=${s.playing ? 1 : 0}&mute=1&controls=0&rel=0&playsinline=1&enablejsapi=1&start=${start}${originParam}`;
-    frame.referrerPolicy = 'strict-origin-when-cross-origin';
-    frame.allow = 'autoplay; encrypted-media; picture-in-picture';
-    frame.style.cssText = 'width:100%;height:100%;border:0;pointer-events:none';
-    frame.addEventListener('load', () => {
-      if (this.tvFrame !== frame) return; // 舊 iframe 的延遲 load 不可操作新播放器
-      // 播放器準備好後再對一次進度（載入要時間）；暫停的停在那一秒
-      const now = this.tvOf(where);
-      frame.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*'); // 要播放器回報歌單第幾首
-      if (now.list && now.idx >= 0) this.tvSeekList(now);
-      else {
-        this.tvCommand('seekTo', [tvPosition(now, Date.now()), true]);
-        this.tvCommand(now.playing ? 'playVideo' : 'pauseVideo', []);
+    const media = mediaKind(s.id);
+    let frame: HTMLIFrameElement | null = null;
+    if (media.kind === 'audio') {
+      box.style.cssText += ';display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 40%, #1e293b, #020617);color:#f8fafc;font-family:sans-serif;text-align:center;';
+      const title = document.createElement('div');
+      title.textContent = '🎵 音樂播放中';
+      title.style.cssText = 'font-size:44px;font-weight:700;letter-spacing:2px;color:#38bdf8;margin-bottom:14px;';
+      const sub = document.createElement('div');
+      sub.textContent = media.url.split('/').pop()?.split('?')[0] || media.url;
+      sub.style.cssText = 'font-size:22px;color:#cbd5e1;max-width:85%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+      const audio = document.createElement('audio');
+      audio.src = media.url;
+      audio.loop = true;
+      audio.autoplay = s.playing;
+      if (s.playing) void audio.play().catch(() => {});
+      box.append(title, sub, audio);
+      this.tvAudio = audio;
+    } else {
+      frame = document.createElement('iframe');
+      frame.referrerPolicy = 'strict-origin-when-cross-origin';
+      frame.allow = 'autoplay; encrypted-media; picture-in-picture';
+      frame.style.cssText = 'width:100%;height:100%;border:0;pointer-events:none';
+      if (media.kind === 'bilibili') {
+        const q = media.bvid ? `bvid=${encodeURIComponent(media.bvid)}` : `aid=${encodeURIComponent(media.aid ?? '')}`;
+        frame.src = `https://player.bilibili.com/player.html?${q}&autoplay=${s.playing ? 1 : 0}&danmaku=0&high_quality=1`;
+      } else if (media.kind === 'soundcloud') {
+        frame.src = `https://w.soundcloud.com/player/?url=${encodeURIComponent(media.url)}&auto_play=${s.playing ? 'true' : 'false'}&visual=true&show_artwork=true`;
+      } else {
+        const start = Math.floor(tvPosition(s, Date.now()));
+        const list = s.list ? `list=${s.list}&` : '';
+        // 只在 HTTPS 或 localhost 才帶 origin，避免純 HTTP 內網 IP（如 192.168.x.x）觸發 YouTube Error 153
+        const secureHost = typeof window !== 'undefined' && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+        const originParam = secureHost ? `&origin=${encodeURIComponent(window.location.origin)}&widget_referrer=${encodeURIComponent(window.location.href)}` : '';
+        frame.src = `https://www.youtube.com/embed/${s.id ?? 'videoseries'}?${list}autoplay=${s.playing ? 1 : 0}&controls=0&rel=0&playsinline=1&enablejsapi=1&start=${start}${originParam}`;
+        frame.addEventListener('load', () => {
+          if (this.tvFrame !== frame) return;
+          const now = this.tvOf(where);
+          frame!.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*');
+          if (now.list && now.idx >= 0) this.tvSeekList(now);
+          else {
+            this.tvCommand('seekTo', [tvPosition(now, Date.now()), true]);
+            this.tvCommand(now.playing ? 'playVideo' : 'pauseVideo', []);
+          }
+          this.tvCommand('mute', []);
+          this.tvVolume = -1;
+        });
       }
-      this.tvCommand('mute', []);
-      this.tvVolume = -1; // 下一幀 renderTv 依距離設音量並解除靜音
-    });
-    box.appendChild(frame);
+      box.appendChild(frame);
+    }
     const obj = new CSS3DObject(box);
     obj.position.copy(at);
     obj.rotation.y = rotY;
@@ -15417,10 +15677,10 @@ export class CityScene {
     const where = this.tvSpot();
     const s = where ? this.tvOf(where) : null;
     if (!where || !s || !tvOn(s)) {
-      if (this.tvFrame) this.releaseTv();
+      if (this.tvFrame || this.tvAudio) this.releaseTv();
       return;
     }
-    if (!this.tvFrame || this.tvWhere !== where) this.loadTv(s, where);
+    if ((!this.tvFrame && !this.tvAudio) || this.tvWhere !== where) this.loadTv(s, where);
     if (!this.tvLayer || !this.tvObj) return;
     const c = camera.position;
     const b = this.home?.box;
@@ -15437,8 +15697,11 @@ export class CityScene {
     const full = where === 'club' ? 100 : Math.round(100 * Math.min(1, Math.max(0.35, 3 / (this.following ? c : this.eye).distanceTo(this.tvObj.position)))); // 夜店整間都全音量
     const vol = (this.homeCooking.active || this.homeCooking.showResult) && where !== 'club' ? 0 : full; // S186：自己料理中（含結算）聽不到客廳電視（2026-11-24 使用者：料理模式直接忽略客廳燈光跟音樂），只影響自己，結束就恢復
     if (this.tvVolume < 0 || Math.abs(vol - this.tvVolume) >= 3) {
-      this.tvCommand('setVolume', [vol]);
-      if (this.tvVolume < 0) this.tvCommand('unMute', []);
+      if (this.tvAudio) this.tvAudio.volume = Math.max(0, Math.min(1, vol / 100));
+      else {
+        this.tvCommand('setVolume', [vol]);
+        if (this.tvVolume < 0) this.tvCommand('unMute', []);
+      }
       this.tvVolume = vol;
     }
     this.tvLayer.render(this.tvScene, camera);
@@ -15506,7 +15769,27 @@ export class CityScene {
     const a = this.avatar;
     if (!a) return;
     const cam = this.camera.position;
-    a.root.visible = !this.firstPerson && (this.thirdPerson || !!this.rite || this.riteView || !!this.shove) && Math.hypot(cam.x - this.eye.x, cam.z - this.eye.z) > AVATAR_HIDE_WITHIN;
+    this.checkPigFormState();
+    const showSelf = !this.firstPerson && (this.thirdPerson || !!this.rite || this.riteView || !!this.shove) && Math.hypot(cam.x - this.eye.x, cam.z - this.eye.z) > AVATAR_HIDE_WITHIN;
+    if (this.pigForm) {
+      a.root.visible = false;
+      if (!this.playerPigView) {
+        this.playerPigView = makePlayerPigView();
+        this.scene.add(this.playerPigView.root);
+      }
+      if (move) {
+        const turn = Math.atan2(move.x, move.z) - this.pigFormHeading;
+        this.pigFormHeading += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 12);
+        a.root.rotation.y = this.pigFormHeading;
+      }
+      this.playerPigView.root.visible = showSelf;
+      this.playerPigView.root.position.set(this.eye.x, this.eye.y - EYE_HEIGHT, this.eye.z);
+      this.playerPigView.root.rotation.y = this.pigFormHeading;
+      this.playerPigView.update(!!move, this.myPose === 'sprint', dt);
+      return;
+    }
+    if (this.playerPigView) this.playerPigView.root.visible = false;
+    a.root.visible = showSelf;
     a.root.position.set(this.eye.x, this.eye.y - EYE_HEIGHT, this.eye.z);
     setSwimRing(a.root, this.swimmingAt(this.eye, this.feet()) && this.dead === null, this.swimState.ring, this.swimState.breakAge);
     a.root.rotation.z = this.swimState.drowning > 0 ? Math.sin(Date.now()/160)*0.1 : 0; // 坐摩托車時跟著車傾斜過（S43），坐後座被炸死復活後不會一直斜著
@@ -16017,10 +16300,17 @@ export class CityScene {
       e.preventDefault();
       return;
     }
-    if (e.code === 'KeyL' && !e.repeat && this.hovered && this.rebuilds.has(this.hovered) && this.events.resetRebuild) {
-      this.look.unlock(); // 要點確認視窗
-      this.events.resetRebuild(this.hovered);
-      return;
+    if (e.code === 'KeyL' && !e.repeat) {
+      if (this.hovered && this.rebuilds.has(this.hovered) && this.events.resetRebuild) {
+        this.look.unlock(); // 要點確認視窗
+        this.events.resetRebuild(this.hovered);
+        return;
+      }
+      if (this.inHomeNow()) {
+        e.preventDefault();
+        this.toggleHomeWarmLight();
+        return;
+      }
     }
     if (this.homeCookingKey(e)) {
       e.preventDefault();
@@ -17498,6 +17788,12 @@ export class CityScene {
     this.bolts = [];
     for (const r of this.rockets) dropModel(this.scene, r.obj);
     for (const g of this.grenades) dropModel(this.scene, g.obj);
+    if (this.oiiaAudio) {
+      this.oiiaAudio.pause();
+      this.oiiaAudio = null;
+    }
+    this.playerPigView?.dispose();
+    this.playerPigView = null;
     this.puffs.dispose();
     this.beachTrails.dispose();
     this.holes.geometry.dispose();
@@ -20791,6 +21087,13 @@ export class CityScene {
         // 舞廳燈的顏色：暗下來的屋裡整片染上去（EDM 每拍換色、打拍白閃），還要補一點亮度才看得出顏色
         this.hemi.intensity += tint.amount * 0.5;
         for (const c of [this.hemi.color, this.hemi.groundColor, this.sun.color]) c.lerp(tint.color, Math.min(1, tint.amount * 1.2));
+      }
+      if (this.homeWarmLight && !cooking && dark < 0.05 && this.inHome() && this.feet() < HOME_H) {
+        this.hemi.intensity = Math.max(this.hemi.intensity, 1.85);
+        this.sun.intensity = Math.max(this.sun.intensity, 0.95);
+        this.hemi.color.lerp(new THREE.Color('#fff2d6'), 0.65);
+        this.hemi.groundColor.lerp(new THREE.Color('#d8a86a'), 0.55);
+        this.sun.color.lerp(new THREE.Color('#ffe0a3'), 0.6);
       }
       this.applyCookingLighting();
       // 喝醉畫面晃（S185）：這格暫時把鏡頭繞視線轉一點、點點頭，畫完放回（不然滑鼠轉頭的角度會被越轉越歪）

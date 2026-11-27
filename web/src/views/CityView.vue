@@ -125,6 +125,12 @@ const tvResumeNow = () => setTv(tvResume(homeTv.value, Date.now()));
 const tvStopNow = () => setTv(tvStop(Date.now()));
 const studyTv = ref<HomeTvState>(TV_OFF);
 const studyDockOpen = ref(false);
+const homeWarmLight = ref((() => {
+  try { return typeof localStorage !== 'undefined' && localStorage.getItem('iini-city-home-warm-light') === '1'; } catch { return false; }
+})());
+function toggleHomeWarmLight() {
+  scene.value?.toggleHomeWarmLight();
+}
 function setStudyTv(next: HomeTvState) {
   studyTv.value = next;
   scene.value?.setStudyTv(next);
@@ -404,7 +410,9 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   'home-chair': '椅子 · 按 E 坐下',
   'home-study-chair': '書房椅子 · 按 E 坐下',
   'home-study-desk': '書房電腦 · 按 E 操作電腦',
-  'home-pig': '摸摸 Zark · 按 E 互動',
+  'home-pig': '小豬 · 按 E 摸摸牠 · 按 F 拍打追打',
+  'home-pig-bowl': '飼料盆 · 按 E 倒飼料叫小豬來吃',
+  'home-cat': '窗邊的貓 · 按 E 互動（連按兩次觸發 OIIA）',
   'home-use': '住家設備 · 按 E 操作',
   'costco-door': '好市多入口 · 按 E 進門或出門',
   'costco-lift': '電梯 · 按 E 搭乘',
@@ -573,7 +581,13 @@ onMounted(async () => {
     studyPc: () => { studyDockOpen.value = true; },
     pigReact: (reaction, msg) => {
       if (reaction === 'angry') message.warning(msg, { duration: 3200 });
+      else if (reaction === 'flee') message.info(msg, { duration: 2600 });
       else message.success(msg, { duration: 2600 });
+    },
+    catReact: (msg) => { message.info(msg, { duration: 2800 }); },
+    homeWarmLight: (on) => {
+      homeWarmLight.value = on;
+      message.info(on ? '✨ 住家高級暖黃氛圍燈：已開啟（按 L 切換）' : '💡 住家高級暖黃氛圍燈：已關閉（按 L 切換）', { duration: 2200 });
     },
     notebook: () => { notebookOpen.value = true; },
     rebuild: onRebuild,
@@ -1228,6 +1242,14 @@ function sendPing(kind: PingKind, at = scene.value?.pingPoint()) {
   showPing(-1, auth.user?.display_name ?? '我', { kind, ...at });
 }
 function sendChat(text: string) {
+  const cmd = text.trim().toLowerCase();
+  if (cmd === '/pig' || cmd === '/people') {
+    const res = scene.value?.setPigForm(cmd === '/pig');
+    if (!res) return;
+    if (res.ok) message.success(res.msg);
+    else message.info(res.msg);
+    return;
+  }
   if (!sendCity({ chat: text })) return message.warning('連線中斷，訊息沒送出去');
   addChat(auth.user?.display_name ?? '我', text);
   scene.value?.say(null, text);
@@ -1951,6 +1973,15 @@ onBeforeUnmount(offChange);
             </div>
           </transition>
           <div v-if="cityMode === 'walk' && !rebuildHud && carHint !== 'gunnery' && !locked && !cookView && !view2d && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !arcadeSession && !studyDockOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
+          <button
+            v-if="cityMode === 'walk' && tvInHome && !dead && !view2d && !cookView"
+            type="button"
+            class="home-light-btn"
+            :class="{ 'home-light-btn--on': homeWarmLight }"
+            @click.stop="toggleHomeWarmLight"
+          >
+            {{ homeWarmLight ? '✨ 暖黃氛圍燈：開 (L)' : '💡 暖黃氛圍燈：關 (L)' }}
+          </button>
         </div>
         <city-phone
           ref="phoneRef"
@@ -3139,4 +3170,28 @@ onBeforeUnmount(offChange);
 
 <style scoped>
 .hop-nausea{position:absolute;inset:0;pointer-events:none;z-index:4;box-shadow:inset 0 0 110px 35px #52674385;backdrop-filter:blur(1px)}.hop-nausea span{position:absolute;bottom:100px;left:50%;transform:translateX(-50%);padding:8px 16px;background:#283222dd;color:#f5f5e7;border-radius:5px}
+.home-light-btn {
+  pointer-events: auto;
+  align-self: flex-start;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(15, 23, 42, 0.72);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+.home-light-btn:hover {
+  background: rgba(30, 41, 59, 0.88);
+  border-color: rgba(253, 224, 71, 0.55);
+}
+.home-light-btn--on {
+  background: rgba(120, 74, 24, 0.78);
+  border-color: rgba(253, 224, 71, 0.75);
+  color: #fef3c7;
+  box-shadow: 0 0 14px rgba(251, 191, 36, 0.35);
+}
 </style>

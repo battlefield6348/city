@@ -2,6 +2,8 @@ import { KH, KS, ISLAND_PREP_X, ISLAND_PREP_Z, ISLAND_STAGING_X, ISLAND_STAGING_
 import { buildKitchenStage } from './homeKitchenStage';
 import { dishes, ingredients } from './homeCookingRules';
 import { COOKING_START, COOKING_STATIONS, type HomeCooking } from './homeCooking';
+import type { HomeCat } from './homeCat';
+import { makeHomeCatView } from './homeCatModel';
 import type { HomePig } from './homePig';
 import { makeHomePigView } from './homePigModel';
 import { HomeArcades } from './arcade/cabinets';
@@ -889,9 +891,11 @@ export interface HomeView {
   setBeat: (read: (() => BeatLevel) | null) => void;
   /** 遊戲室 RGB 燈光動畫。秒。 */
   updateTime: (now: number) => void;
-  /** S194：同步一樓寵物豬 Zark 的位置與動作。 */
+  /** S199：同步一樓寵物豬的位置與動作。 */
   syncPig: (pig: HomePig) => void;
   setPeek: (on: boolean) => void;
+  /** S199：同步一樓沙發旁貓咪（含 OIIA CAT 迷因旋轉）。 */
+  syncCat: (cat: HomeCat) => void;
   update: (bag: LootBag, owned: OwnedLoot) => void;
 }
 
@@ -1558,7 +1562,7 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
   const applyInside = () => {
     interior.visible = inside || peek;
   };
-  // S194：寵物豬 Zark 的一樓飼料盆／水碗、電視旁專屬小圓墊與粉紅小豬 3D 模型
+  // S199：寵物豬的一樓飼料盆／水碗、電視旁專屬小圓墊、粉紅小豬與沙發旁 OIIA 貓咪 3D 模型
   {
     const bx = home.pigBowlSpot.x - home.center.x;
     const bz = home.pigBowlSpot.z - home.center.z;
@@ -1581,20 +1585,22 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
     waterSurface.position.set(bx - 0.14, 0.075, bz + 0.1);
     interior.add(waterBowl, waterSurface);
 
-    // 客廳電視旁專屬小圓墊（有人看電視時 Zark 會來這裡躺著陪看）
+    // 客廳電視旁專屬小圓墊（放大配合 2 倍體型小豬，有人坐沙發時會來這裡躺著陪看）
     const tx = home.pigTvSpot.x - home.center.x;
     const tz = home.pigTvSpot.z - home.center.z;
-    const cushionBase = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.21, 0.032, 20), mat('#fbcfe8'));
-    cushionBase.position.set(tx, 0.056, tz);
+    const cushionBase = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.31, 0.034, 22), mat('#fbcfe8'));
+    cushionBase.position.set(tx, 0.057, tz);
     cushionBase.receiveShadow = true;
-    const cushionRim = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.028, 10, 24), mat('#f9a8d4'));
+    const cushionRim = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.032, 10, 26), mat('#f9a8d4'));
     cushionRim.rotation.x = Math.PI / 2;
-    cushionRim.position.set(tx, 0.074, tz);
+    cushionRim.position.set(tx, 0.076, tz);
     cushionRim.castShadow = true;
     interior.add(cushionBase, cushionRim);
   }
   const pigView = makeHomePigView();
   root.add(pigView.root); // S202：豬會跑到後院，不能掛在人在屋外就藏起來的 interior
+  const catView = makeHomeCatView();
+  interior.add(catView.root);
   const ext = (w: number, h: number, d: number, color: string, x: number, y: number, z: number, glow = false) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), glow ? new THREE.MeshBasicMaterial({ color }) : mat(color));
     m.position.set(x, y + h / 2, z);
@@ -3277,6 +3283,7 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
       peek = on;
       applyInside();
     },
+    syncCat: catView.sync,
     update(bag: LootBag, owned: OwnedLoot) {
       const hasPs5 = bag.ps5 || owned.ps5;
       const hasGta = bag.gta6 || owned.gta6;

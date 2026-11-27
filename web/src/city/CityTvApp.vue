@@ -3,7 +3,7 @@
 // 只有人在住家裡才能操作（inHome）；貼連結播放、暫停／繼續、關掉。狀態由 CityView 交給場景並同步給大家。
 // 夜店點歌（S185，club）共用這個畫面。二樓書房電腦（S193）由書桌底部工作列獨立控制，不走手機遙控。
 import { ref } from 'vue';
-import { parseYouTube, tvOn, type HomeTvState, type TvSource } from './homeTv';
+import { parseMedia, tvOn, type HomeTvState, type TvSource } from './homeTv';
 import { canListenTab } from './tabBeat';
 
 const beatSupported = canListenTab();
@@ -15,9 +15,9 @@ const link = ref('');
 const error = ref('');
 
 function play() {
-  const src = parseYouTube(link.value);
+  const src = parseMedia(link.value);
   if (!src) {
-    error.value = '看不懂這個連結，請貼 YouTube 影片、直播或歌單的網址';
+    error.value = '看不懂這個連結，請貼 YouTube、Bilibili（B站）、SoundCloud 或 MP3 音檔網址';
     return;
   }
   error.value = '';
@@ -31,7 +31,7 @@ function play() {
     <p v-else class="tv-help">把 YouTube 影片、直播或整套歌單的網址貼上來，一樓客廳電視就會播；屋裡的人看到同一支、同一個進度，歌單會一首接一首放。</p>
     <p v-if="!props.inHome" class="tv-warn" data-testid="tv-not-home">{{ props.club ? '要在夜店裡才能點歌。' : '要在自己家裡才能控制客廳電視。' }}</p>
     <form class="tv-form" @submit.prevent="play">
-      <input v-model="link" class="tv-input" type="text" placeholder="https://www.youtube.com/watch?v=…" :disabled="!props.inHome" aria-label="YouTube 連結" data-testid="tv-link" @keydown.stop />
+      <input v-model="link" class="tv-input" type="text" placeholder="貼上 YouTube / B站 / SoundCloud / MP3 網址…" :disabled="!props.inHome" aria-label="影音連結" data-testid="tv-link" @keydown.stop />
       <button type="submit" class="tv-btn primary" :disabled="!props.inHome || !link.trim()" data-testid="tv-play">播放</button>
     </form>
     <p v-if="error" class="tv-error" role="alert">{{ error }}</p>
