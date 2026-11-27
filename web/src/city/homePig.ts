@@ -370,7 +370,7 @@ function chooseNextIdle(pig: HomePig, rng: () => number): void {
     pig.state = 'sunbathe';
     pig.target = { ...pig.sunSpot };
     pig.timer = 10 + rng() * 6;
-    pig.bubble = '小豬趴在陽光下瞇起眼睛 ☀️';
+    pig.bubble = '小豬側躺在陽光下瞇起眼睛 ☀️';
     return;
   }
   if (roll >= 0.52 && roll < 0.62) {
