@@ -19,14 +19,27 @@ TASEN = {
     'idle': (42, 57), 'walk': (446, 461), 'crouch': (202, 203), 'jump': (308, 315), 'punch': (61, 69), 'kick': (204, 211),
     'cpunch': (540, 548), 'ckick': (549, 558), 'jpunch': (316, 321), 'jkick': (339, 348), 'rising': (196, 201), 'spin': (222, 230),
     'cast': (137, 148), 'hit': (122, 126), 'block': (130, 132), 'down': (127, 129), 'getup': (264, 266), 'win': (291, 299),
+    # 輕／重拳腳：原圖前段（< 190 格）兩位角色格號相同，所以兩份目錄共用同一組範圍
+    'jab': (83, 87), 'hpunch': (100, 106), 'lkick': (114, 120), 'hkick': (107, 111),
+    # 原圖沒有連拳與投技，分別沿用刺拳與重拳那幾格
+    'rush': (83, 87), 'throw': (100, 106),
 }
 MALE = {
     'idle': (42, 57), 'walk': (394, 409), 'crouch': (198, 199), 'jump': (309, 316), 'punch': (61, 69), 'kick': (200, 207),
     'cpunch': (488, 496), 'ckick': (497, 506), 'jpunch': (313, 318), 'jkick': (302, 311), 'rising': (192, 197), 'spin': (218, 226),
     'cast': (137, 148), 'hit': (122, 126), 'block': (130, 132), 'down': (127, 129), 'getup': (254, 256), 'win': (274, 279),
+    'jab': (83, 87), 'hpunch': (100, 106), 'lkick': (114, 120), 'hkick': (107, 111),
+    # 原圖沒有連拳與投技，分別沿用刺拳與重拳那幾格
+    'rush': (83, 87), 'throw': (100, 106),
 }
 CATALOG = {'tasen': TASEN, 'male-tasen': MALE}
 ANIMS = list(TASEN.keys())
+
+
+# 攻擊動畫「伸出去打到」的格（從 duel/atlas.json 量出每格最前面的像素得到：
+# 拳在第 1~2 格、腳在第 4~6 格，兩位角色相同）。sim 的判定生效期間畫面就停在這幾格。
+PEAK = {'punch': [1, 2], 'kick': [4, 6], 'cpunch': [2, 4], 'ckick': [4, 6], 'spin': [3, 5],
+        'jab': [1, 3], 'hpunch': [3, 3], 'throw': [3, 3], 'lkick': [5, 6], 'hkick': [2, 3]}
 
 
 def pack_all(raw, out):
@@ -52,6 +65,6 @@ def pack_all(raw, out):
         os.makedirs(d, exist_ok=True)
         atlas.save(os.path.join(d, f'{who}.png'), optimize=True)
         meta[who] = {'cell': [cw, ch], 'anchor': [ax, ay], 'height': ay - top,
-                     'anims': {anim: {'row': row, 'n': cat[anim][1] - cat[anim][0] + 1} for row, anim in enumerate(ANIMS)}}
+                     'anims': {anim: {'row': row, 'n': cat[anim][1] - cat[anim][0] + 1, **({'peak': PEAK[anim]} if anim in PEAK else {})} for row, anim in enumerate(ANIMS)}}
     here = os.path.dirname(os.path.abspath(__file__))
     json.dump(meta, open(os.path.join(here, '..', 'src', 'city', 'arcade', 'duel', 'atlas.json'), 'w'), indent=1)

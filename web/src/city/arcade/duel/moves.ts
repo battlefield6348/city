@@ -1,12 +1,22 @@
+import { DUEL_KEYS, P1, keyLabel } from '../keymap';
+
 /** Numpad notation relative to facing: 6 = toward the opponent, 4 = away, 2 = down, 8 = up. */
 export type DuelMoveId = 'fireball' | 'rising' | 'spin';
 export interface DuelCommand { id: DuelMoveId; name: string; notation: string; motion: number[]; button: 'punch' | 'kick' }
 
+/** 紙條寫的是 P1 面向右邊時的實際按鍵：6 = D、4 = A；對角要同時按兩個鍵。 */
+function notate(motion: number[], button: 'punch' | 'kick'): string {
+  const dir = { 2: [P1.down], 4: [P1.left], 6: [P1.right], 1: [P1.down, P1.left], 3: [P1.down, P1.right] } as Record<number, string[]>;
+  const steps = motion.map(d => '[' + dir[d]!.map(keyLabel).join('+') + ']');
+  const keys = DUEL_KEYS[0][button].map(keyLabel).join('/');
+  return steps.join(' → ') + ' ＋ [' + keys + '] ' + (button === 'punch' ? '拳' : '腳');
+}
+
 export const duelCommands: DuelCommand[] = [
-  { id: 'fireball', name: '霓光彈', notation: '↓ ↘ → ＋ 拳', motion: [2, 3, 6], button: 'punch' },
-  { id: 'rising', name: '升龍閃', notation: '→ ↓ ↘ ＋ 拳', motion: [6, 2, 3], button: 'punch' },
-  { id: 'spin', name: '旋風腿', notation: '↓ ↙ ← ＋ 腳', motion: [2, 1, 4], button: 'kick' },
-];
+  { id: 'fireball', name: '霓光彈', motion: [2, 3, 6], button: 'punch' as const },
+  { id: 'rising', name: '升龍閃', motion: [6, 2, 3], button: 'punch' as const },
+  { id: 'spin', name: '旋風腿', motion: [2, 1, 4], button: 'kick' as const },
+].map(move => ({ ...move, notation: notate(move.motion, move.button) } as DuelCommand));
 
 /** How many frames back a motion may have started. */
 export const MOTION_WINDOW = 22;

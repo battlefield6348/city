@@ -1,14 +1,30 @@
 # web/src/city/arcade/brawl/
 
-《霧嶺八門》：480×360 縱深合作混戰，支援三波合作與 2v2 隊伍戰。
+《霧嶺八門》：480×360 縱深合作混戰。模式（`sim.ts` 的 `Mode`）：合作闖關三波、隊伍對戰 4v4、自由混戰（8 人各自一隊，玩家全倒即結束）、單人挑戰（輪流 1v1，每場回 40% 血）、練習（木樁不還手、站回來、玩家血技常滿、不會結束）。同場上限 `MAX_ON_FIELD` = 8。`createBrawl` 的 `teamSize` 預設 2（測試當單挑沙盒用），機台開局傳 4。
 
-- `heroes.ts` 是角色數值；外觀在 `look.ts`：赤燼＝Martial Hero、寒潮＝Martial Hero 2、雲掌＝Martial Hero 3、烈拳＝Streets of Fight 的 Brawler Girl、混混與壯漢＝Enemy Punk；隱藏人物霧影是 Martial Hero 2 的色相旋轉。`mist` 是輸入暗號後才加入 roster 的隱藏人物。
+- `heroes.ts` 是角色數值；外觀在 `look.ts`：赤燼＝Martial Hero、寒潮＝Martial Hero 2、雲掌＝Martial Hero 3、烈拳、混混、壯漢＝對打機的 Puffolotti 圖集（woman、proto、meany，空手；`look.ts` 的 `puff()`）；隱藏人物霧影是 Martial Hero 2 的色相旋轉。`mist` 是輸入暗號後才加入 roster 的隱藏人物。
 - `secrets.ts` 統一暗號、低血量門檻與 localStorage key；紙條由 `catalog.ts` 直接讀同一常數，避免提示與實作分歧。
 - `sim.ts` 是固定 60 Hz 純模擬：八方向移動、奔跑、三段連擊、跑攻、跳攻、防禦、倒地、深度排序、三波出生與 CPU。
-- 冰火合流只在赤燼與寒潮同隊、兩人都低於 `lowHealthRatio`、面對面奔跑且碰到時觸發。雲掌覺醒必須先處於 guard，低血量時仍按住防禦，再按上＋跳。
+- 冰火合流只在赤燼與寒潮同隊、兩人都低於 `lowHealthRatio`、面對面奔跑且碰到時觸發。雲掌覺醒是低血量時依序按 防 → ↑ → 跳（`D^J`）。
 - `index.ts` 管標題、模式、選角、遊戲與結果畫面。P1 是 WASD／J／K／L；P2 是方向鍵／逗號／句號／斜線。
 - 玩家標記及被遮擋時的半透明重畫在最上層，避免多人同場找不到自己的角色。
 - `brawl.test.ts` 必須覆蓋暗號、連段、防禦、合流所有前置條件、覺醒所有前置條件、CPU 整場與角色分離。
 - 戰鬥背景三關：森林（Forest Background）、黃昏山（Mountain at Dusk）、幻象堡壘（Fort of Illusion），合作依波數換關，隊伍戰用堡壘；`stages.ts` 管圖層與地平線。
 - 命中、防禦、冰火、覺醒光環、冰火合流都用 PVFX 特效。攻擊動畫用 `t / 總格數` 對齊，不要另外計時，不然動畫和判定會脫節。
 - 攻擊距離與角色分離距離是配合素材尺寸（劍會揮出去）調過的，改素材縮放要一起檢查。
+
+## 技能、道具、合流（2026-11-27）
+
+- 操作照小朋友齊打交：連按兩下方向起跑（放開繼續跑、反方向煞車），跑＋攻擊＝衝刺攻擊、跑＋跳＝遠跳；防禦是按一下擋 `GUARD_FRAMES`（按住延長）。指令是依序按、不是同時按，`readKeys` 看按下的邊緣，`SEQ_GAP` 內沒按完就作廢；CPU 與測試直接給 `Inp.cmd`／`Inp.run`。
+- 受擊用浮空值 `fall`：普通拳 20、重招 70，到 `DIZZY_AT` 暈眩、超過 `FALL_AT` 倒地，會隨時間退。對暈眩的人出拳變重拳 a3；走進暈眩的人會抓住（`grab`／`grabbed`），A 連打、方向＋A 摔出去，摔出去的人撞到別人也倒、落地再扣血。
+- 技能表在 `skills.ts`：防 → 前 → 攻擊＝技能 A，防 → ↑／↓ → 攻擊＝技能 B，吃 MP（`MP_MAX`，打人與被打會回，隨時間慢回）。每位英雄兩招（`SkillKind`：投射物、近戰、地面範圍、爆發、瞬移、投擲；屬性有打擊／火／冰，冰屬性會凍結），`dealHit` 統一算傷害。
+- 道具（棍棒、石頭、包子、補藥）掉在場上，站在上面按攻擊撿起；`items.ts` 用 Canvas 像素畫道具與投射物（素材包沒有）。撿起動畫借用跳躍第 0 格。
+- 冰火合流是真的融合角色（`fusion`，`parts`／`merged`）：兩人合成一個強力角色，時間到或被打碎會分開；規則寫在 `sim.ts` 的 `checkFusion` 註解。雲掌覺醒換成 `awake` 形態。
+- 輸入緩衝 6 格；`P` 暫停（Backspace 回標題），失焦自動暫停；手把用 `keymap.ts` 的 `PADS_BRAWL`。
+- 倒地與防禦：Puffolotti 角色播素材自己的倒地、起身、防禦、蹲下（撿東西）；Martial Hero 系列倒地播到躺平格、起身倒著播（赤燼用衍生的 `down.png`），防禦播待機加護盾弧，撿東西借跳躍起手格。
+
+## 判定對畫面（2026-11-27）
+
+- 攻擊距離是每個英雄自己的 `heroes[].reach`（兩人中心點；劍光型 90、徒手 70、混混 50、壯漢 58），招式只加減（`ATTACKS[].reach`）；`reachOf` 給 sim 與 CPU 用。上下（景深）差 `DEPTH_HIT` 14 內都算同一排。
+- 每個攻擊動畫的 `peak` 格寫在 `look.ts`（劍光伸到最前面那幾格），`frameOfPhase` 讓判定生效期間畫面停在那幾格。
+- 開發版（5173）遊戲中按 H 畫出攻擊範圍（紅＝判定生效中，青＝待命）。

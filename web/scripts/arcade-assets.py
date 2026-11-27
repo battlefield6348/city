@@ -3,7 +3,7 @@
 
 用法：python3 web/scripts/arcade-assets.py [原始素材資料夾]
 預設資料夾 ~/.cache/iini-arcade-assets，內含各素材包解壓後的內容：
-  tasen/ male/ streets/ forest/ mountain/ fort/ mh1/ mh2/ mh3/ ninja/ pvfx/（pvfx/x、mh1/x … 為解壓目錄）
+  tasen/ male/ puff/ streets/ forest/ mountain/ fort/ mh1/ mh2/ mh3/ ninja/ pvfx/（pvfx/x、mh1/x … 為解壓目錄）
 素材名稱、作者、下載頁面與授權見 web/src/city/arcade/OFFICIAL_ASSETS.md。
 只匯入使用到的檔案；沒用到的素材包不會被複製進 repo。
 """
@@ -50,15 +50,13 @@ for hero, (base, files) in MH.items():
     for name, src in files.items():
         put(f'{base}/{src}.png', f'heroes/{hero}/{name}.png')
 
-# ansimuz Streets of Fight：Brawler Girl、Enemy Punk 精靈條，以及官方預覽的街景
+import arcade_mh1_down  # noqa: E402
+import arcade_streets  # noqa: E402
+arcade_mh1_down.build(os.path.join(OUT, 'heroes'))
+
+# ansimuz Streets of Fight：用 Stage Layers 重拼格鬥機的三條街
 SOF = 'streets/Streets of Fight files'
-for who, folder, files in [
-    ('brawler-girl', 'Brawler Girl', ['idle', 'walk', 'jab', 'punch', 'kick', 'jump', 'jump_kick', 'dive_kick', 'hurt']),
-    ('enemy-punk', 'Enemy Punk', ['idle', 'walk', 'punch', 'hurt']),
-]:
-    for f in files:
-        put(f'{SOF}/Spritesheets/{folder}/{f}.png', f'streets/{who}/{f}.png')
-put(f'{SOF}/Previews/Stage/preview_stage.png', 'stages/streets-of-fight.png')
+arcade_streets.build(os.path.join(RAW, SOF, 'Stage Layers'), os.path.join(OUT, 'stages', 'streets'))
 
 # 背景視差層
 F = 'forest/parallax_forest_pack/layers/parallax-forest-'
@@ -77,6 +75,9 @@ FX = [
     'projectiles/fireball-flight', 'projectiles/fireball-impact',
     'fire/phoenix-burst', 'ice/ice-cast', 'ice/frost-nova', 'ice/frost-armor',
     'status/power-up-aura', 'status/frozen-chill', 'melee/uppercut', 'melee/spin-slash',
+    # 蓄力、旋風、落地、衝擊波、KO、必殺
+    'fire/fire-cast', 'wind/whirlwind', 'smoke/landing-dust', 'smoke/dash-dust', 'impacts/ground-slam', 'impacts/crit-hit',
+    'impacts/shockwave-ring', 'impacts/death-poof', 'status/berserk', 'fire/flame-ring',
 ]
 for e in FX:
     fam, name = e.split('/')
@@ -89,9 +90,9 @@ for e in FX:
 
 # Tasen Defender／Male Tasen Defender：只把用到的格子重新打包成小圖集
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-try:
-    from arcade_tasen import pack_all
-    pack_all(RAW, OUT)
-except ImportError:
-    pass
+from arcade_tasen import pack_all
+pack_all(RAW, OUT)
+# Puffolotti 四位（GIF）：併進同一份 atlas.json，必須在 Tasen 之後
+from arcade_puff import pack_all as pack_puff
+pack_puff(RAW, OUT)
 print('arcade assets imported to', os.path.normpath(OUT))

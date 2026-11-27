@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { cabinets, cabinetZ, loadGame, notesFor, type ArcadeId } from './catalog';
-import { drawNote, printMarquee } from './artwork';
+import { drawNote, loadHandFont, paintNote, printMarquee } from './artwork';
 
 export type ArcadeAnchor = { id: ArcadeId; note: number | null };
 export interface ArcadeSession extends ArcadeAnchor {
@@ -70,11 +70,14 @@ function buildCabinet(id: ArcadeId) {
   }
   const notes = notesFor(id).map((note, i) => {
     const paper = drawNote(note,i);
+    const material = mapped(paper,true);
+    // 手寫字載入完再重畫同一張紙（3D 貼圖與放大閱讀共用這張 canvas）
+    void loadHandFont().then(ok => { if (!ok) return; paintNote(paper,note,i); material.map!.needsUpdate = true; });
     const multi = id === 'brawl';
-    const x = multi ? [0.060,-0.044,0.004][i]! : -0.012;
-    const y = multi ? (i === 2 ? 0.066 : 0.142) : 0.130;
+    const x = multi ? [0.060,-0.044,0.060,-0.044][i]! : -0.012;
+    const y = multi ? (i >= 2 ? 0.066 : 0.142) : 0.130;
     const width = multi ? 0.097 : 0.151;
-    const mesh = face(width,width*580/880,x,y,-0.094,mapped(paper,true));
+    const mesh = face(width,width*580/880,x,y,-0.094,material);
     mesh.rotation.z = (i%2 ? -0.048 : 0.065);
     mesh.userData.anchor = { id, note:i } satisfies ArcadeAnchor;
     return { mesh, paper };

@@ -1,6 +1,7 @@
+import { P1, keyLabel } from '../keymap'
 export const unlockCode = 'iini.city'
 export const lowHealthRatio = 0.25
-export const awakeningCommand = '武師「雲掌」低血量時，按住防禦，再按住 ↑ 並按跳躍'
+export const awakeningCommand = `武師「雲掌」低血量時，依序快按 ${keyLabel(P1.guard)} 防禦、${keyLabel(P1.up)}、${keyLabel(P1.jump)} 跳`
 
 /** Rolling buffer of typed characters; true once it ends with the secret code. */
 export function typedUnlock(buffer: string): boolean {
