@@ -5,6 +5,7 @@
 import { computed, ref, watch } from 'vue';
 import { fetchMediaTitle, mediaTitleFallback, mediaUrl, parseMedia, tvOn, type HomeTvState, type TvSource } from './homeTv';
 import { canListenTab } from './tabBeat';
+import { copyText } from '@/clipboard';
 
 const beatSupported = canListenTab();
 
@@ -36,10 +37,12 @@ watch(
 function copyUrl() {
   const url = currentUrl.value;
   if (!url) return;
-  void navigator.clipboard?.writeText(url).then(() => {
+  // 共用 copyText：內網 http 沒有 navigator.clipboard，它會退回舊式複製（architecture.test 擋直接用 navigator.clipboard）
+  void copyText(url).then((ok) => {
+    if (!ok) return void window.prompt('請手動複製網址', url);
     copied.value = true;
     setTimeout(() => { copied.value = false; }, 1800);
-  }).catch(() => {});
+  });
 }
 
 function play() {

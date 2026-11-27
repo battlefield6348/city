@@ -2705,6 +2705,8 @@ export class CityScene {
   private tracerCore = new THREE.MeshBasicMaterial({ color: '#ffd27a', transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending });
   private tracerGeo = new THREE.BoxGeometry(0.035, 0.035, 1);
   private tracerGlow: THREE.SpriteMaterial | null = null;
+  private tracerPool: THREE.Group[] = []; // 用完的曳光彈物件收回來重複用（火神機砲連發不會一直新建）
+  private tracerTmp: [THREE.Vector3, THREE.Vector3] = [new THREE.Vector3(), new THREE.Vector3()];
   // 頂樓跳傘（S36）：tower 不是 null 時不跑 walk()；nearTower 是站在哪棟能上頂樓的門口（按 R 搭電梯）
   private tower: Tower | null = null;
   private nearTower: Building | null = null;
@@ -10756,13 +10758,16 @@ export class CityScene {
   private addTracer(from: THREE.Vector3, to: THREE.Vector3, land: (() => void) | null = null) {
     const len = from.distanceTo(to);
     if (len < 0.05) return void land?.();
-    const obj = new THREE.Group();
-    const core = new THREE.Mesh(this.tracerGeo, this.tracerCore);
-    core.name = 'core';
-    const glow = new THREE.Sprite((this.tracerGlow ??= new THREE.SpriteMaterial({ map: this.glowMap, color: '#ffc861', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
-    glow.scale.setScalar(0.32);
-    glow.name = 'glow';
-    obj.add(core, glow);
+    let obj = this.tracerPool.pop();
+    if (!obj) {
+      obj = new THREE.Group();
+      const core = new THREE.Mesh(this.tracerGeo, this.tracerCore);
+      core.name = 'core';
+      const glow = new THREE.Sprite((this.tracerGlow ??= new THREE.SpriteMaterial({ map: this.glowMap, color: '#ffc861', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
+      glow.scale.setScalar(0.32);
+      glow.name = 'glow';
+      obj.add(core, glow);
+    }
     this.scene.add(obj);
     const t = { obj, from: from.clone(), dir: to.clone().sub(from).normalize(), len, d: 0, land };
     this.tracers.push(t);
@@ -10772,8 +10777,10 @@ export class CityScene {
   // 彈頭在 d、光尾往回拖 TRACER_LEN（剛出槍口時短一點），光點在彈頭
   private placeTracer(t: CityScene['tracers'][number]) {
     const head = Math.min(t.d, t.len), tail = Math.max(0, head - TRACER_LEN);
-    const core = t.obj.getObjectByName('core')!, glow = t.obj.getObjectByName('glow')!;
-    const a = t.from.clone().addScaledVector(t.dir, tail), b = t.from.clone().addScaledVector(t.dir, head);
+    const [core, glow] = t.obj.children as [THREE.Object3D, THREE.Object3D];
+    const [a, b] = this.tracerTmp;
+    a.copy(t.from).addScaledVector(t.dir, tail);
+    b.copy(t.from).addScaledVector(t.dir, head);
     core.position.copy(a).add(b).multiplyScalar(0.5);
     core.lookAt(b);
     core.scale.z = Math.max(0.01, head - tail);
@@ -10953,6 +10960,7 @@ export class CityScene {
       }
       if (t.d >= t.len + TRACER_LEN) {
         this.scene.remove(t.obj);
+        this.tracerPool.push(t.obj as THREE.Group);
         return false;
       }
       this.placeTracer(t);

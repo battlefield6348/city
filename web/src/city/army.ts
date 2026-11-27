@@ -165,7 +165,7 @@ export function stepArmy(army: Army, t: Target, dt: number, rand: Rand = Math.ra
       v.y += (c(u.y - u.last.y) - v.y) * k;
       v.z += (c(u.z - u.last.z) - v.z) * k;
     }
-    u.last = { x: u.x, y: u.y, z: u.z };
+    if (u.last) { u.last.x = u.x; u.last.y = u.y; u.last.z = u.z; } else u.last = { x: u.x, y: u.y, z: u.z }; // 原地改，不每格新建
     if (u.driver !== null && (u.heard += dt) > DRIVER_TIMEOUT) u.driver = null; // 下車、斷線：交還給電腦
     if (u.driver !== null || u.parked) continue;
     const dx = t.x - u.x;

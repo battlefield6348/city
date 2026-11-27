@@ -138,16 +138,32 @@ export function cloudTexture() {
   return new THREE.CanvasTexture(c);
 }
 
+/** 雲：每種透明度一個 InstancedMesh（原本一朵一個 Sprite，上千朵就上千次繪製呼叫），頂點著色器把每朵轉向鏡頭（同 Sprite）。
+ *  shortcut: 同一組裡不照遠近排序，雲重疊處偶爾前後不對；顏色都是白的，看不太出來。 */
 function clouds(tex: THREE.Texture, n: number, place: () => THREE.Vector3, size: [number, number]) {
   const g = new THREE.Group();
-  const mats = [0.75, 0.9, 1].map((o) => new THREE.SpriteMaterial({ alphaMap: tex, color: '#ffffff', transparent: true, opacity: o, depthWrite: false }));
-  for (let i = 0; i < n; i++) {
-    const s = new THREE.Sprite(mats[i % mats.length]);
-    s.position.copy(place());
-    const k = size[0] + Math.random() * (size[1] - size[0]);
-    s.scale.set(k * 1.6, k, 1);
-    g.add(s);
-  }
+  const geo = new THREE.PlaneGeometry(1, 1);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+  [0.75, 0.9, 1].forEach((opacity, k) => {
+    const mat = new THREE.MeshBasicMaterial({ alphaMap: tex, color: '#ffffff', transparent: true, opacity, depthWrite: false });
+    mat.onBeforeCompile = (sh) => {
+      // 每朵雲的中心照 instanceMatrix 換到鏡頭座標，再沿鏡頭的 xy 攤開（大小照 instanceMatrix 的縮放）
+      sh.vertexShader = sh.vertexShader.replace(
+        '#include <project_vertex>',
+        `vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        mvPosition.xy += position.xy * vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));
+        gl_Position = projectionMatrix * mvPosition;`
+      );
+    };
+    const count = Math.ceil((n - k) / 3);
+    const mesh = new THREE.InstancedMesh(geo, mat, count);
+    for (let i = 0; i < count; i++) {
+      const s = size[0] + Math.random() * (size[1] - size[0]);
+      mesh.setMatrixAt(i, m.compose(place(), q, sc.set(s * 1.6, s, 1)));
+    }
+    mesh.frustumCulled = false; // 包圍球照單位平面算，雲散在幾十公里內
+    g.add(mesh);
+  });
   return g;
 }
 

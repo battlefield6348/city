@@ -2,6 +2,7 @@
 // 側牆真的挖出窗洞（看得到外面），窗框、遮光板、行李櫃、天花板燈條、地毯走道、前座椅背的航班資訊螢幕，
 // 以及坐著的乘客（城市角色的 Kenney Mini Characters，播 sit 動作）。材質都不吃霧（雲裡時機艙不會被洗白）。
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { AVATARS, avatarModelUrl } from '../avatars';
 import { gltfLoader } from '../gltfLoader';
@@ -170,19 +171,63 @@ function posedTemplate(src: { scene: THREE.Object3D; animations: THREE.Animation
   }
   const b = box();
   const hip = body.getObjectByName('leg-left')?.getWorldPosition(new THREE.Vector3()).y ?? 0;
+  return { parts: bake(body), width: b.max.x - b.min.x, hip, back: b.min.z, front: b.max.z };
+}
+
+/** 把擺好的坐姿「烤」成一般網格（頂點照骨架變形算好、法線照同樣變形推），之後不用每格算骨架，同款乘客可以共用一個 InstancedMesh。 */
+function bake(body: THREE.Object3D) {
+  body.updateMatrixWorld(true);
+  const parts: { geo: THREE.BufferGeometry; mat: THREE.Material }[] = [];
+  const v = new THREE.Vector3(), tip = new THREE.Vector3(), n = new THREE.Vector3();
   body.traverse((o) => {
-    const m = o as THREE.Mesh;
+    const m = o as THREE.SkinnedMesh;
     if (!m.isMesh) return;
-    m.material = (m.material as THREE.Material).clone();
-    (m.material as THREE.MeshStandardMaterial).fog = false;
+    const geo = m.geometry.clone();
+    const pos = geo.attributes.position!, nor = geo.attributes.normal;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i);
+      tip.copy(v).addScaledVector(nor ? n.fromBufferAttribute(nor, i) : n.set(0, 1, 0), 0.01);
+      if (m.isSkinnedMesh) {
+        m.applyBoneTransform(i, v);
+        m.applyBoneTransform(i, tip);
+      }
+      v.applyMatrix4(m.matrixWorld);
+      tip.applyMatrix4(m.matrixWorld);
+      pos.setXYZ(i, v.x, v.y, v.z);
+      if (nor) {
+        n.subVectors(tip, v).normalize();
+        nor.setXYZ(i, n.x, n.y, n.z);
+      }
+    }
+    geo.deleteAttribute('skinIndex');
+    geo.deleteAttribute('skinWeight');
+    geo.computeBoundingSphere();
+    const mat = (m.material as THREE.Material).clone();
+    (mat as THREE.MeshStandardMaterial).fog = false;
+    parts.push({ geo, mat });
   });
-  return { body, width: b.max.x - b.min.x, hip, back: b.min.z, front: b.max.z };
+  // 同一個材質的部件（Mini Characters 的身體、頭）併成一個網格，一款乘客只畫一次
+  const byMat = new Map<string, { geo: THREE.BufferGeometry[]; mat: THREE.Material }>();
+  for (const p of parts) {
+    const k = (p.mat as THREE.MeshStandardMaterial).map?.uuid ?? p.mat.uuid;
+    const e = byMat.get(k);
+    if (e) {
+      e.geo.push(p.geo);
+      p.mat.dispose();
+    } else byMat.set(k, { geo: [p.geo], mat: p.mat });
+  }
+  return [...byMat.values()].map((e) => {
+    const geo = e.geo.length > 1 ? mergeGeometries(e.geo) ?? e.geo[0]! : e.geo[0]!;
+    if (geo !== e.geo[0]) e.geo.forEach((g) => g.dispose());
+    return { geo, mat: e.mat };
+  });
 }
 
 const SEAT_TOP = FLOOR + 0.485; // 椅墊面
+const ZERO = new THREE.Matrix4().makeScale(0, 0, 0); // 讓位的乘客縮成 0
 const BACK_FRONT = 0.21; // 椅背前緣離座位中心
-/** 乘客：隨機坐一部分座位（前座一定有人），擺好的靜態坐姿，不跑動畫。回傳 `sitAt(x, z)`：
- *  自己換到哪個位子，那位乘客先讓位（藏起來），換走時再坐回去。 */
+/** 乘客：隨機坐一部分座位（前座一定有人），烤好的靜態坐姿、同款共用一個 InstancedMesh（原本一人一個骨架網格，約 50 人每格都在算骨架）。
+ *  回傳 `sitAt(x, z)`：自己換到哪個位子，那位乘客先讓位（縮成 0 藏起來），換走時再坐回去。 */
 export async function seatPassengers(cabin: THREE.Group, mine: { x: number; z: number }) {
   const loader = gltfLoader();
   const kinds = AVATARS.filter((_, i) => i % 2 === 0);
@@ -192,23 +237,51 @@ export async function seatPassengers(cabin: THREE.Group, mine: { x: number; z: n
     const s = Math.min(0.42 / t.width, (BACK_FRONT + ROW - 0.36) / (t.front - t.back)); // 塞得進座位寬、膝蓋不伸進前排椅背
     return { ...t, s };
   });
-  const taken = new Map<string, THREE.Object3D>();
   const key = (x: number, z: number) => `${x.toFixed(2)}:${z.toFixed(2)}`;
-  const sitAt = (x: number, z: number) => taken.forEach((b, k) => (b.visible = k !== key(x, z)));
+  // 照前後分 SECTIONS 段、每段每款一組：整組包住整艙的話看窗外時背後的乘客也一直畫（三角形多兩成），分段後畫面外的整段被剔除
+  const SECTIONS = 4, sec = (z: number) => Math.min(SECTIONS - 1, Math.floor(((z - ROWS[0]!) / (ROWS[ROWS.length - 1]! - ROWS[0]! + 1e-6)) * SECTIONS));
+  const seated = new Map<string, { tpl: number; sec: number; i: number; m: THREE.Matrix4 }>();
+  const meshes = new Map<string, THREE.InstancedMesh[]>(); // `${款}:${段}` → 那組的各個部件
+  let hidden: string | null = null;
+  const place = (k: string, show: boolean) => {
+    const at = seated.get(k);
+    if (!at) return;
+    for (const im of meshes.get(`${at.tpl}:${at.sec}`) ?? []) {
+      im.setMatrixAt(at.i, show ? at.m : ZERO);
+      im.instanceMatrix.needsUpdate = true;
+    }
+  };
+  const sitAt = (x: number, z: number) => {
+    if (hidden) place(hidden, true);
+    hidden = key(x, z);
+    place(hidden, false);
+  };
   if (!tpls.length) return sitAt;
   let seed = 11;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI); // 模型正面 +z，座位朝 -z
+  const counts = new Map<string, number>();
   for (const z of ROWS) for (const x of COLS) {
     const front = Math.abs(z - (MY_SEAT.z - ROW)) < 0.1 && x === MY_SEAT.x; // 預設座位的前座一定有人
     if (!front && rnd() > 0.55) continue;
-    const t = tpls[Math.floor(rnd() * tpls.length)]!;
-    const body = cloneSkinned(t.body);
-    body.scale.setScalar(t.s);
-    body.rotation.y = Math.PI; // 模型正面 +z，座位朝 -z
+    const ti = Math.floor(rnd() * tpls.length), t = tpls[ti]!;
     // 屁股坐在椅墊上、背貼椅背（轉 π 後模型的背 back 在 +z 那邊）
-    body.position.set(x, SEAT_TOP - t.hip * t.s, z + BACK_FRONT + t.back * t.s);
-    cabin.add(body);
-    taken.set(key(x, z), body);
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(x, SEAT_TOP - t.hip * t.s, z + BACK_FRONT + t.back * t.s), turn, new THREE.Vector3(t.s, t.s, t.s));
+    const g = `${ti}:${sec(z)}`, i = counts.get(g) ?? 0;
+    counts.set(g, i + 1);
+    seated.set(key(x, z), { tpl: ti, sec: sec(z), i, m });
+  }
+  for (const [g, n] of counts) {
+    const [ti, si] = g.split(':').map(Number) as [number, number];
+    const list: THREE.InstancedMesh[] = [];
+    for (const part of tpls[ti]!.parts) {
+      const im = new THREE.InstancedMesh(part.geo, part.mat, n); // 幾何、材質各段共用
+      for (const at of seated.values()) if (at.tpl === ti && at.sec === si) im.setMatrixAt(at.i, at.m);
+      im.computeBoundingSphere();
+      list.push(im);
+      cabin.add(im);
+    }
+    meshes.set(g, list);
   }
   sitAt(mine.x, mine.z);
   return sitAt;
