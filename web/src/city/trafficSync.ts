@@ -105,6 +105,25 @@ export interface SyncedCar {
 /** 拆開主機的車流；路網不同或任何一台車壞掉就整包不收（回 null）。 */
 /** 延遲補償（2026-11-27）：剛套用的快照是 ageSec 秒前（主機送出時）的車流，照同一套 stepTraffic 快轉到 nowSec，每步最多 0.05 秒。
  *  不補的話每收一包就把車拉回網路延遲那麼遠，正式環境看起來車子前後抖。 */
+/** 畫面上的位置跟模擬位置的差（2026-11-27 正式版車子抖：時鐘差、哪台 FPS 不到 10 都讓收到的快照跟本機算的差一截，
+ *  直接套用就每 0.1 秒跳一下）。套用快照時記下差多少，畫的時候照 LAG_TAU 指數收掉；差超過 LAG_SNAP 當瞬移，直接跳。 */
+export interface CarLag { dx: number; dz: number; dh: number; at: number }
+export const LAG_TAU = 0.1;
+const LAG_SNAP = 3;
+type Spot = { x: number; z: number; heading: number };
+/** nowSec 時還剩多少差。 */
+export function lagNow(l: CarLag, nowSec: number): CarLag {
+  const k = Math.exp(-Math.max(0, nowSec - l.at) / LAG_TAU);
+  return { dx: l.dx * k, dz: l.dz * k, dh: l.dh * k, at: nowSec };
+}
+/** 畫面上原本在 shown、模擬換成 next：要補多少差才看起來沒跳（瞬移回 null）。 */
+export function carryLag(shown: Spot, next: Spot, nowSec: number): CarLag | null {
+  const dx = shown.x - next.x, dz = shown.z - next.z;
+  if (Math.hypot(dx, dz) > LAG_SNAP) return null;
+  const dh = Math.atan2(Math.sin(shown.heading - next.heading), Math.cos(shown.heading - next.heading));
+  return { dx, dz, dh, at: nowSec };
+}
+
 export function catchUp(tr: Traffic, ageSec: number, nowSec: number, obstacles: Obstacle[] = []) {
   let left = Math.max(0, ageSec);
   let t = nowSec - left;

@@ -255,7 +255,7 @@ import { pyramidSandAt } from './roadPyramid';
 import { jiaoCups, jiaoOf, ritePose, JIAO_LANDED, JIAO_RELEASE, newSeed, PAPER_IN, PAPER_LAST, packRite, RITE_SPOTS, riteOver, SPOT_RANGE, spotWorld, type Rite, type RiteKind, type RiteSpot, type SpotId } from './rites';
 import { addRiteMats, makeBroom, poseRite, setHomeDrink } from './riteModel';
 import { type BlastCause, capShots, GUNS, rayBox, rayCar, rayGround, carTire, reloadPose, BLAST_RADIUS, blastTargets, MAG, MAX_HP, PICK_RANGE, PUNCH_RANGE, punchTarget, regen, hurt, RELOAD, shotTarget, WEAPONS, wheelSlot, wheelSlots, type WheelPick, type Gun, type Hit, type Weapon, isGun, isExplosive, breaksVehicles, wearDown, VEHICLE_HP, type Wear, type HeldKind, type Shot, type ShotWire } from './combat';
-import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire, catchUp } from './trafficSync';
+import { packTraffic, parseTrafficEvent, unpackTraffic, type TrafficEvent, type TrafficWire, catchUp, carryLag, lagNow, type CarLag } from './trafficSync';
 import { MINUTES_PER_DAY, atmosphereAt, gameMinute, nightAt } from './atmosphere';
 import { NO_WEATHER, dominantSeason, onlySeason, seasonColor, seasonEnv, seasonWeights, weatherAt, type ColorKind, type Season, type SeasonWeights, type Weather } from './season';
 import { WeatherFx } from './weatherFx';
@@ -2614,6 +2614,7 @@ export class CityScene {
   private trafficEvents: TrafficEvent[] = [];
   private lastKnock = { id: 0, at: 0 }; // 不是主機時，車還沒被主機撞開前每格都會撞到，同一台 KNOCK_REPEAT 秒內只送一次
   private syncedAt = 0; // 上次照主機的車流校正成功（performance.now 秒）
+  private carLag = new WeakMap<Car, CarLag>(); // 不是主機時：快照跟本機模擬差的那截，畫的時候慢慢收（shownPose）
   // 被撞死了幾秒（S33）；活著是 null。死掉期間不能動、不能上車，DEATH_SECONDS 後復活
   private dead: number | null = null;
   private deathAngle = 0; // 死亡鏡頭繞到哪個角度
@@ -6461,6 +6462,8 @@ export class CityScene {
     const now = performance.now() / 1000;
     for (const [id, at] of this.police.taken) if (now - at > TAKEN_HOLD) this.police.taken.delete(id);
     const byId = new Map(tr.cars.map((c) => [c.id, c]));
+    // 套用前畫面上每台車在哪（含還沒收完的差），套用後補差、畫的時候慢慢收掉
+    const shown = new Map(tr.cars.map((c) => [c, this.shownPose(tr, c, now)] as const));
     let changed = false;
     const cars: Car[] = [];
     this.slides.clear();
@@ -6488,6 +6491,12 @@ export class CityScene {
     // 延遲補償（2026-11-27 使用者錄影：正式版車子一直抖）：快照是主機 ts 時的位置，網路走了一段才到，直接套用每 0.1 秒就把車拉回去一次；
     // 照兩邊的電腦時間（紅綠燈本來就靠它同步）快轉到現在，最多 TRAFFIC_LAG_MAX 秒（時鐘差太多不亂快轉）
     if (got.ts !== null) catchUp(tr, Math.min(TRAFFIC_LAG_MAX, (Date.now() - got.ts) / 1000), Date.now() / 1000, this.obstacles());
+    for (const c of cars) {
+      const was = shown.get(c);
+      const lag = was && c !== mine ? carryLag(was, carPose(tr, c), now) : null;
+      if (lag) this.carLag.set(c, lag);
+      else this.carLag.delete(c);
+    }
     if (changed) this.redrawCars();
     this.resolveSummon(tr);
     this.updateWalkBoxes();
@@ -19638,9 +19647,19 @@ export class CityScene {
     this.addCars(this.carKit, this.layout);
   }
 
+  /** 畫出來的位置：模擬位置加上還沒收完的快照差（不是主機時才有）。 */
+  private shownPose(tr: Traffic, c: Car, nowSec: number) {
+    const p = carPose(tr, c);
+    const l = this.carLag.get(c);
+    if (!l) return p;
+    const d = lagNow(l, nowSec);
+    return { ...p, x: p.x + d.dx, z: p.z + d.dz, heading: p.heading + d.dh };
+  }
+
   private placeCars() {
     if (!this.traffic) return;
     const tr = this.traffic.state;
+    const now = performance.now() / 1000;
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const pos = new THREE.Vector3();
@@ -19659,7 +19678,7 @@ export class CityScene {
     for (const { meshes, cars, lift } of this.carGroups) {
       let i = 0;
       cars.forEach((c) => {
-        const p = carPose(tr, c);
+        const p = this.shownPose(tr, c, now);
         if (cull) {
           sphere.center.set(p.x, 0, p.z); // 高度不準沒關係：路面在 −0.9（地下道）～2.6（橫貫線），都在半徑 CAR_CULL_PAD 內
           sphere.radius = CAR_CULL_PAD;

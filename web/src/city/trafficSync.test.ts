@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { IssueSummary } from '@/api/issues';
 import { layoutCity } from './layout';
 import { addCar, carPose, createTraffic, stepTraffic } from './traffic';
-import { catchUp, packTraffic, parseTrafficEvent, unpackTraffic } from './trafficSync';
+import { carryLag, catchUp, LAG_TAU, lagNow, packTraffic, parseTrafficEvent, unpackTraffic } from './trafficSync';
 import { ROOM_Y } from './warshipRooms';
 
 function city() {
@@ -37,6 +37,17 @@ describe('車的編號', () => {
     const tr = createTraffic(city(), 1, VARIANTS, 50);
     expect(Math.min(...tr.cars.map((c) => c.id!))).toBe(50);
     expect(tr.nextId).toBe(50 + tr.cars.length);
+  });
+});
+
+describe('carryLag／lagNow', () => {
+  it('快照把車拉回去時畫面不跳、慢慢收掉；差太遠當瞬移', () => {
+    const lag = carryLag({ x: 1, z: 0, heading: 3.1 }, { x: 0.6, z: 0, heading: -3.1 }, 10)!;
+    expect(lag.dx).toBeCloseTo(0.4);
+    expect(Math.abs(lag.dh)).toBeLessThan(0.1); // 角度走短的那邊，不會轉一圈
+    expect(lagNow(lag, 10).dx).toBeCloseTo(0.4);
+    expect(lagNow(lag, 10 + LAG_TAU * 3).dx).toBeLessThan(0.03);
+    expect(carryLag({ x: 10, z: 0, heading: 0 }, { x: 0, z: 0, heading: 0 }, 10)).toBeNull();
   });
 });
 
