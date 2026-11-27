@@ -25,6 +25,8 @@ export function makeHomePigView(): HomePigView {
 
   const tintMats: THREE.MeshStandardMaterial[] = [];
   let lastAnimTime = 0;
+  let halfW = 0.06; // 豬身半寬（模型載好再量），側躺時要抬這麼高才不會陷進地板
+  let side = 0; // 曬太陽側躺的程度 0～1（慢慢倒下、慢慢起來）
   // S202 肥皂泡：身上一圈白色小泡泡（照 foam 多少畫幾顆、大小）
   const foam = new THREE.InstancedMesh(new THREE.SphereGeometry(0.018, 8, 6), new THREE.MeshLambertMaterial({ color: '#ffffff', transparent: true, opacity: 0.92 }), FOAM_COUNT);
   foam.count = 0;
@@ -75,6 +77,7 @@ export function makeHomePigView(): HomePigView {
         const scale = 0.26 / maxHoriz;
         model.scale.multiplyScalar(scale);
         model.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+        halfW = (Math.min(size.x, size.z) * scale) / 2;
         rig.add(model);
       })
       .catch(() => {
@@ -109,7 +112,14 @@ export function makeHomePigView(): HomePigView {
     foam.instanceMatrix.needsUpdate = true;
     for (const m of tintMats) m.color.lerp(targetTint, Math.min(1, dt * 8 + 0.12));
 
-    if (isLying) {
+    // 曬太陽側躺（2026-11-27 使用者：趴著壓扁看起來不像躺著）：整隻繞身體前後軸倒向一邊、腳伸出去，抬起半個身寬貼地，肚子隨呼吸起伏
+    side += ((pig.state === 'sunbathe' && !pig.moving ? 1 : 0) - side) * Math.min(1, dt * 3);
+    if (side > 0.01) {
+      const roll = 1.45 * side;
+      rig.position.y = halfW * Math.sin(roll) - 0.004 * side;
+      rig.rotation.set(0, 0, roll);
+      rig.scale.set(1 + Math.sin(t * 1.8) * 0.02 * side, 1, 1);
+    } else if (isLying) {
       rig.position.y = -0.02 + Math.sin(t * 2.2) * 0.0025;
       rig.rotation.set(pig.state === 'sleep' ? 0.06 : -0.05, 0, pig.state === 'sleep' ? 0.14 : 0);
       rig.scale.set(1.03, 0.86 + Math.sin(t * 2.2) * 0.015, 1.03);
