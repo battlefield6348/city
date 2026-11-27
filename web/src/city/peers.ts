@@ -10,6 +10,7 @@ import { GUNS, type Gun, type HeldKind } from './combat';
 import { parseRite, type Rite, type RiteWire } from './rites';
 import { MAX_STARS } from './wanted';
 import { KAIJU_HP, KAIJU_SECONDS } from './kaiju';
+import { parseCombiner, type Role } from './combiner';
 import { BOAT_FLEET } from './boat';
 
 // ride／pillion（S43）騎摩托車、坐後座，照模式畫、不在線上送；knock／getup（S195）被夜店保鏢推倒跌坐、自己爬起來（不是倒地死掉，別人不當成死人）
@@ -37,6 +38,7 @@ export interface PeerState {
   variant: number; // 開哪款車
   avatar: Avatar | null; // null：用帳號 id 輪流的那個
   scout?: boolean; // 一直穿調查兵團衣服（S197，選了調查兵團角色的人送 sc: 1）
+  combiner?: { role: Role; go: number | null }; // 合體機器人報到（S207，cb）：站哪座出擊平台、出擊時間
   pig?: 'pink' | 'gold' | 'black'; // /pig 變身大豬（S199，走路時送 pg: 1 粉紅／2 黃金／3 全黑）
   gas?: 1 | 2; // 鉤索飛行噴瓦斯：1 一般、2 噴氣／收繩噴得多（og）
   hook?: { x: number; y: number; z: number }; // 鉤索釘點（oa），別人畫一條繩子從他腰拉過去
@@ -91,6 +93,7 @@ export interface PeerWire {
   v?: number;
   a?: Avatar;
   sc?: 1; // 一直穿調查兵團衣服（S197）
+  cb?: number[]; // 合體機器人報到（S207）：[角色 0 頭胸／1 手／2 腳, 出擊時間毫秒]
   pg?: 1 | 2 | 3; // /pig 變身大豬（S199：1 粉紅、2 黃金微光、3 全黑）
   og?: 1 | 2; // 鉤索飛行噴瓦斯（別人照他的位置畫白煙）
   oa?: [number, number, number]; // 鉤索釘點（世界座標）
@@ -172,6 +175,7 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     kaiju: d.m === 'walk' && finite(d.kj) ? Math.min(Math.max(d.kj, 0), KAIJU_SECONDS) : 0,
     kaijuHp: d.m === 'walk' && finite(d.kh) ? Math.min(Math.max(d.kh, 0), KAIJU_HP) : 0,
     titan: d.m === 'walk' && d.kt === 1,
+    ...(d.m === 'walk' && parseCombiner(d.cb) ? { combiner: parseCombiner(d.cb)! } : {}),
     npc: parseNpcKaiju(d.nk),
     breath: d.m === 'walk' && Array.isArray(d.kb) && d.kb.length === 3 && d.kb.every((n) => finite(n) && Math.abs(n) <= MAX_COORD) ? { x: d.kb[0], y: d.kb[1], z: d.kb[2] } : null,
     mode: d.m,

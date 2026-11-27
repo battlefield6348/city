@@ -190,3 +190,13 @@ describe('/pig 變身同步 pg（S199）', () => {
     expect(parsePeer({ m: 'drive', x: 1, z: 2, h: 0, pg: 2 }, 8)?.pig).toBeUndefined();
   });
 });
+
+describe('合體報到 cb（S207）', () => {
+  it('走路時收，壞資料當沒有', () => {
+    const base = { m: 'walk', x: 1, z: 2, h: 0 };
+    expect(parsePeer({ ...base, cb: [1, 1700000000000] }, 8)!.combiner).toEqual({ role: 'arms', go: 1700000000000 });
+    expect(parsePeer({ ...base, cb: [9] }, 8)!.combiner).toBeUndefined();
+    expect(parsePeer(base, 8)!.combiner).toBeUndefined();
+  });
+});
+
