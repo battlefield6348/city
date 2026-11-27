@@ -402,7 +402,7 @@ let driveHintTimer: ReturnType<typeof setTimeout> | undefined;
 // 開車、開直升機、坐直升機都是在載具上（藏血條與槍）；按鍵說明只在剛上去時顯示一陣子
 // 在汽車機車上（駕駛或乘客）：能開槍（2026-11-05），武器與準心照常顯示，準心往上移（CityScene 的 CAR_AIM）
 const inCar = computed(() => carHint.value === 'drive' || carHint.value === 'carride');
-const piloting = computed(() => inCar.value || carHint.value === 'army-drive' || carHint.value === 'army-fly' || carHint.value === 'pilot' || carHint.value === 'ride' || carHint.value === 'flying' || carHint.value === 'boating' || carHint.value === 'platform' || carHint.value === 'transfer' || carHint.value === 'board' || carHint.value === 'train-stop');
+const piloting = computed(() => inCar.value || carHint.value === 'army-drive' || carHint.value === 'army-fly' || carHint.value === 'pilot' || carHint.value === 'ride' || carHint.value === 'flying' || carHint.value === 'boating' || carHint.value === 'platform' || carHint.value === 'transfer' || carHint.value === 'board' || carHint.value === 'train-stop' || carHint.value === 'combiner-run'); // 合體出擊中（S207）也收起血條、武器
 const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   hop: 'Hop 專屬接送 · E 上下車',
   'army-drive': 'W／S 前進後退 · A／D 轉向 · 空白鍵 手煞車 · 滑鼠 瞄準 · 左鍵 開火 · F 下車',
@@ -418,6 +418,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   terminal: '機場航廈 · 按 E 選景點航線',
   'combiner-pad': '合體出擊平台 · 按 E 待命（三座平台都有人就出擊）',
   'combiner-wait': '待命中 · 再按 E 或走開取消',
+  'combiner-run': '合體出擊中 · 合體時按住空白鍵跳過',
   'home-door': '住家門口 · 按 E 進門或出門',
   'home-console': '沙發 · 按 E 坐下，坐下後按 I 看電視、按 P 開 PS5',
   'home-bed': '床 · 按 E 躺下',
@@ -1812,7 +1813,7 @@ onBeforeUnmount(offChange);
         </div>
         <city-help v-if="PLAY" v-model:show="cityHelpOpen" />
         <!-- 2D（S125）用游標當準心，不畫畫面中央的準心 -->
-        <div v-if="cityMode === 'walk' && !rebuildHud && !dead && !view2d && !cookView" class="crosshair" :class="{ 'crosshair--car': inCar }" data-testid="crosshair" />
+        <div v-if="cityMode === 'walk' && !rebuildHud && !dead && !view2d && !cookView && carHint !== 'combiner-run'" class="crosshair" :class="{ 'crosshair--car': inCar }" data-testid="crosshair" />
         <!-- 血量（S35）：走路時下方中間；被打時整個畫面邊緣閃紅 -->
         <city-cooking-hud v-if="cookHud" :hud="cookHud" :can-end="cookCanEnd" @end="endCooking" @leave="leaveCooking" @pick-order="pickCookOrder" @pick-slot="pickCookSlot" @again="cookAgain" @close="closeCookResult" @reset-camera="scene?.resetCookCam()" @skip-tutorial="finishCookTutorial" @replay-tutorial="replayCookTutorial" />
         <city-rush v-if="PLAY && cityMode === 'walk' && rushHud && !dead" :info="rushHud" :hit="rushHit" :name-of="nameOfConn" />
