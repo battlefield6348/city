@@ -495,17 +495,16 @@ const BAIL_SAFE_KMH = 20;
 const BAIL_MAX_DAMAGE = 0.9; // 剛好低於致死時速時扣幾成血
 const TUMBLE_KEEP = 0.5;
 const TUMBLE_FRICTION = 4;
+const ODM_SLIDE_FRICTION = 8; // 鉤索沒繩子貼地滑行的減速（每秒少多少速度；最快 20 約 2.5 秒滑停）
+const ODM_SLIDE_STOP = 0.5; // 滑到比這慢才停下、回到走路／停在屋頂
+const ODM_ROOF_WALK = WALK_SPEED * RUN_FACTOR; // 沒繩子站在頂上時 WASD 走的速度（Shift 是噴氣，所以直接用跑的速度）
 const MOTO_THROW_KMH = 35;
 const LAND_SHAKE_MIN = 0.6; // 落地往下速度超過這個才震鏡頭（S50）
 const LAND_SHAKE = 0.012; // 落地每單位／秒震多大
 const CRASH_SHAKE = 0.006; // 撞擊每單位/秒震多大（弧度）
-const NAPE_AIM = 0.12; // 準心離後頸紅點幾弧度內，左鍵就往後頸射繩（S188）
-const ZIP_SPEED = 18; // 左鍵射後頸那條繩子把人直直拉過去的速度
 const HORSE_GONE = 25; // 自己叫的馬沒人騎、人離開這麼遠就收掉（S197）
 const SLAY_WATCH_MS = 3000; // 砍了巨人後頸之後多久內看到牠倒下才算自己砍倒的（S197）
 const TITAN_BODY_R = 2.2; // 鉤索飛行時巨人身體擋人的圓柱半徑（後頸在中心後 1.2，NAPE_REACH 3 砍得到）
-const NAPE_HOOK = 20; // 離後頸多近才射得到（約 75 公尺）
-const NAPE_BACK = Math.PI / 3; // 要在巨人背後左右各 60 度內
 const NPC_PLAYER_CHANCE = 0.15; // 電腦怪獸挑目標時把玩家列進去的機率（S188）
 const NPC_TITAN_REACH = 5; // 電腦巨人走到離目標多近開始爆發
 const NPC_VENT_R = 12; // 電腦巨人蒸氣爆發的半徑
@@ -2638,8 +2637,7 @@ export class CityScene {
   private kaijuKit: KaijuKit | null = null;
   private titanKit: KaijuKit | null = null; // 巨人（S188）：市民模型放大
   // 鉤索裝置（S188）：城裡有別人變成巨人時，武器換成刀、右鍵射釘擺盪（odm.ts）；odm 不是 null 就是在空中（或站在屋頂上等下一次射釘）
-  // slash：繩子釘在那隻巨人的後頸上、拉到砍得到就砍（連線編號、還剩幾秒；2026-11-25 使用者：對後頸按攻擊是射新的線收縮拉過去）
-  private odm: { vel: THREE.Vector3; anchor: THREE.Vector3 | null; rope: number; on: { id: number; off: THREE.Vector3 } | null; slash: { id: number; left: number } | null } | null = null;
+  private odm: { vel: THREE.Vector3; anchor: THREE.Vector3 | null; rope: number; on: { id: number; off: THREE.Vector3 } | null} | null = null;
   private odmPrevWeapon: Weapon | null = null; // 換成刀之前拿的武器，巨人不見了換回來
   private odmFx: { rope: THREE.Mesh; tip: THREE.Mesh; aim: THREE.Mesh; napes: THREE.Mesh[]; blades: THREE.Group[]; aimAt: number } | null = null; // 繩子、釘點、落點提示、後頸標記、雙刀
   // breath：左鍵按著噴光束（tick／boom 是下次拆樓、爆炸的倒數，to 是這格光束終點，送給別人畫）
@@ -10849,7 +10847,6 @@ export class CityScene {
       for (let i = 0; i < 12; i++) this.addPuff(this.napeOf(p.kaiju).add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5)), 0.15, 1.5, '#f2efea');
       return;
     }
-    if (w === 'knife' && this.hookNape()) return; // 對著後頸但太遠：射繩拉過去（S188）
     const to = punchTarget(this.eye, { x: look.x, z: look.z }, others, WEAPONS[w].range);
     if (to !== null) {
       this.hits.push({ to, w });
@@ -13635,7 +13632,7 @@ export class CityScene {
   }
 
   private startOdm() {
-    this.odm ??= { vel: new THREE.Vector3(0, 0, 0), anchor: null, rope: 0, on: null, slash: null };
+    this.odm ??= { vel: new THREE.Vector3(0, 0, 0), anchor: null, rope: 0, on: null };
     this.jumpY = this.jumpV = 0;
     return this.odm;
   }
@@ -13650,14 +13647,13 @@ export class CityScene {
     const o = this.startOdm();
     o.anchor = t.at;
     o.on = t.on;
-    o.slash = null;
     o.rope = t.at.distanceTo(this.eye);
     if (grounded) o.vel.copy(t.at).sub(this.eye).normalize().multiplyScalar(HOOK_YANK);
   }
 
   // 放開右鍵：繩子收掉，照當下的速度（切線）飛出去
   private releaseHook() {
-    if (!this.odm || this.odm.slash) return; // 往後頸拉的那條是左鍵射的，放開右鍵不影響
+    if (!this.odm) return;
     this.odm.anchor = null;
     this.odm.on = null;
   }
@@ -13715,28 +13711,6 @@ export class CityScene {
     }
   }
 
-  // 左鍵對著後頸：往後頸射一條新的繩子，快速收繩拉過去，到了自動砍（flyOdm）。
-  // 是盪過去之後的最後一擊（2026-11-25 使用者：在地上就能瞄準後頸拉過去殺掉太怪）：要已經在空中、離後頸 NAPE_HOOK 內、
-  // 在巨人背後 NAPE_BACK 內、準心對準 NAPE_AIM 內
-  private hookNape(): boolean {
-    if (!this.odmGear() || !this.look.isLocked || !this.odm || this.odm.vel.lengthSq() < 0.01) return false;
-    const look = this.camera.getWorldDirection(new THREE.Vector3());
-    for (const [id, p] of this.liveTitans()) {
-      const nape = this.napeOf(p.kaiju);
-      const h = p.kaiju.root.rotation.y;
-      const back = new THREE.Vector3(-Math.sin(h), 0, -Math.cos(h));
-      const fromNape = this.eye.clone().sub(nape).setY(0);
-      if (nape.distanceTo(this.eye) > NAPE_HOOK || back.angleTo(fromNape) > NAPE_BACK || look.angleTo(nape.clone().sub(this.camera.position)) > NAPE_AIM) continue;
-      const o = this.startOdm();
-      o.anchor = nape;
-      o.on = { id, off: p.kaiju.root.worldToLocal(nape.clone()) };
-      o.rope = nape.distanceTo(this.eye);
-      o.slash = { id, left: 5 };
-      return true;
-    }
-    return false;
-  }
-
   private dropOdm() {
     this.odm = null;
     if (this.odmFx) this.odmFx.rope.visible = this.odmFx.tip.visible = false;
@@ -13757,31 +13731,18 @@ export class CityScene {
     const pos = this.eye;
     const feet = pos.y - EYE_HEIGHT;
     const floor = this.heliFloor({ x: pos.x, z: pos.z, y: feet });
-    if (o.slash) {
-      const t = this.peers.get(o.slash.id)?.kaiju;
-      if (!t || !o.anchor || (o.slash.left -= dt) <= 0) o.slash = null;
-      else if (this.napeOf(t).distanceTo(pos) <= NAPE_REACH) {
-        // 拉到了：砍下去、繩子放開、往後彈開
-        this.hitKaiju(o.slash.id, 'knife');
-        this.markHit(o.slash.id);
-        this.attackAt = performance.now() / 1000;
-        for (let i = 0; i < 16; i++) this.addPuff(this.napeOf(t).add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5)), 0.15, 1.5, '#f2efea');
-        o.vel.copy(this.napeOf(t).sub(pos).normalize()).multiplyScalar(-3).setY(4);
-        [o.anchor, o.on, o.slash] = [null, null, null];
-      }
-    }
     const solids = this.odmSolids();
     let gasOn = false; // 這格有沒有在噴氣、收繩（噴的瓦斯多一點）
-    const perched = !o.anchor && o.vel.lengthSq() < 1e-6 && (feet - floor < 0.05 || this.odmBlocked(solids, pos.x, feet - 0.05, pos.z));
+    let sliding = false; // 沒繩子貼地滑行：不噴瓦斯
+    // 沒繩子站在頂上（2026-11-27 使用者截圖：落在樓頂卡住，原本停著時 WASD 不動，只能射繩或跳）：WASD 在頂上走、走出邊緣就掉下去
+    const standing = !o.anchor && o.vel.y <= 0 && (feet - floor < 0.05 || this.odmBlocked(solids, pos.x, feet - 0.05, pos.z));
+    if (standing && steer && !this.paused && Math.hypot(o.vel.x, o.vel.z) < ODM_ROOF_WALK) [o.vel.x, o.vel.z] = [steer.x * ODM_ROOF_WALK, steer.z * ODM_ROOF_WALK];
+    const perched = standing && o.vel.lengthSq() < 1e-6;
     if (perched && this.keys.has('Space')) o.vel.set(look.x * 4, 6, look.z * 4); // 屋頂上空白鍵跳下去
     if (!this.paused && !(perched && !o.vel.lengthSq())) {
       const gas = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? look : null;
       gasOn = !!gas || (!!o.anchor && this.keys.has('Space'));
-      // 往後頸那條（左鍵射的）：沿繩子直直拉過去，不擺盪（2026-11-25 使用者：瞄到就直接拉過去，不要再被盪走）
-      const zip = o.slash && o.anchor ? o.vel.copy(o.anchor).sub(pos).normalize().multiplyScalar(ZIP_SPEED) : null;
-      const r = zip
-        ? { pos: { x: pos.x + zip.x * dt, y: feet + zip.y * dt, z: pos.z + zip.z * dt }, vel: zip, rope: o.rope }
-        : stepOdm({ x: pos.x, y: feet, z: pos.z }, o.vel, o.anchor && { x: o.anchor.x, y: o.anchor.y - EYE_HEIGHT, z: o.anchor.z }, o.rope, { steer, reel: !!o.anchor && (this.keys.has('Space') || !!o.slash), gas }, dt);
+      const r = stepOdm({ x: pos.x, y: feet, z: pos.z }, o.vel, o.anchor && { x: o.anchor.x, y: o.anchor.y - EYE_HEIGHT, z: o.anchor.z }, o.rope, { steer, reel: !!o.anchor && this.keys.has('Space'), gas }, dt);
       o.rope = r.rope;
       o.vel.set(r.vel.x, r.vel.y, r.vel.z);
       // 立體碰撞（2026-11-25 使用者：會穿過巨人與所有建築）：x、z、y 分開試，擋住的那個方向不動、速度歸零＝沿表面滑；
@@ -13795,26 +13756,30 @@ export class CityScene {
       else o.vel.z = 0;
       let y = r.pos.y;
       if (this.odmBlocked(solids, pos.x, y, pos.z)) {
+        const down = o.vel.y <= 0;
         y = feet;
         o.vel.y = 0;
+        if (!o.anchor && down) sliding = this.odmFriction(o.vel, dt, !!steer); // 落在頂上：同地上一樣摩擦滑停
       }
       this.pushOffTitans(pos, o.vel, y);
       const ground = this.heliFloor({ x: pos.x, z: pos.z, y: feet });
       if (y <= ground) {
         y = ground;
         o.vel.y = Math.max(0, o.vel.y);
+        // 沒繩子貼地：照摩擦慢慢停，滑夠慢才停下（2026-11-27 使用者：地上滑行放開右鍵會原地停住，沒有慣性）
         if (!o.anchor) {
-          o.vel.set(0, 0, 0);
-          // 落地：回到一般走路；落在高架路面上也是（2026-11-25 使用者回報掉到高架上卡住：原本當成屋頂停著，只能射釘或跳下去）
-          if (ground - this.groundAt(pos, 0) < 0.5 || this.onDeck(ground, pos)) {
+          if (Math.hypot(o.vel.x, o.vel.z) > ODM_ROOF_WALK) sliding = this.odmFriction(o.vel, dt, false);
+          // 慢到走路的速度就落地：回到一般走路；落在高架路面上也是（2026-11-25 使用者回報掉到高架上卡住：原本當成屋頂停著，只能射釘或跳下去）
+          else if (ground - this.groundAt(pos, 0) < 0.5 || this.onDeck(ground, pos)) {
+            o.vel.set(0, 0, 0);
             pos.y = ground + EYE_HEIGHT;
             this.dropOdm();
-          }
+          } else sliding = this.odmFriction(o.vel, dt, !!steer); // 屋頂上：照樣能走
         }
       }
       if (this.odm) pos.y = y + EYE_HEIGHT;
     }
-    this.odmGasJets(dt, !!gasOn);
+    this.odmGasJets(dt, !!gasOn, sliding);
     // 繩子：從腰拉到釘點，有粗細、發亮
     const fx = this.odmView();
     const anchor = this.odm?.anchor ?? null;
@@ -13836,18 +13801,30 @@ export class CityScene {
       this.camera.updateProjectionMatrix();
     }
     const v = this.odm?.vel;
-    this.myPose = performance.now() / 1000 - this.attackAt < PUNCH_SECONDS ? 'punch' : this.odm ? 'fall' : 'idle';
+    this.myPose = performance.now() / 1000 - this.attackAt < PUNCH_SECONDS ? 'punch' : this.odm ? (standing ? (v && Math.hypot(v.x, v.z) > 0.1 ? 'sprint' : 'idle') : 'fall') : 'idle';
     this.updateAvatar(v && Math.hypot(v.x, v.z) > 0.5 ? { x: v.x, z: v.z } : null, dt);
     this.updateSigns();
+  }
+
+  // 沒繩子貼著地面或頂上滑：照摩擦慢下來，慢過 ODM_SLIDE_STOP 就停（在走 WASD 時不停在原地）；回傳 true＝在滑行
+  private odmFriction(vel: THREE.Vector3, dt: number, walking: boolean): boolean {
+    const flat = Math.hypot(vel.x, vel.z);
+    if (flat <= ODM_SLIDE_STOP && !walking) {
+      vel.x = vel.z = 0;
+      return false;
+    }
+    const k = Math.max(0, flat - ODM_SLIDE_FRICTION * dt) / flat;
+    if (!walking || flat > ODM_ROOF_WALK) [vel.x, vel.z] = [vel.x * k, vel.z * k];
+    return true;
   }
 
   // 立體機動裝置噴瓦斯（2026-11-25 使用者：飛的時候後方要像進擊的巨人那樣噴瓦斯前進）：腰後兩管往飛行反方向噴白氣，
   // Shift 噴氣、空白鍵收繩時噴得多又大；停在屋頂上不噴。odmGasOn 送 og 給別人照畫（2026-11-27 使用者：全部的人都要看得到）
   private odmGasT = 0;
   private odmGasOn: 0 | 1 | 2 = 0;
-  private odmGasJets(dt: number, boost: boolean) {
+  private odmGasJets(dt: number, boost: boolean, sliding: boolean) {
     const o = this.odm;
-    this.odmGasOn = !o || this.paused || (o.vel.length() < 1.5 && !boost) ? 0 : boost ? 2 : 1;
+    this.odmGasOn = !o || this.paused || ((sliding || o.vel.length() < 1.5) && !boost) ? 0 : boost ? 2 : 1;
     if (!this.odmGasOn) return;
     this.odmGasT = this.puffGas(this.odmGasT - dt, this.eye.clone().setY(this.eye.y - EYE_HEIGHT * 0.45), o!.vel, boost, this.camera.getWorldDirection(new THREE.Vector3()));
   }
