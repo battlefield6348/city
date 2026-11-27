@@ -10,15 +10,17 @@ const airport = {
   runway: { a: { x: 60, z: -45 }, b: { x: 60, z: 45 }, width: 4 }
 } as unknown as Airport;
 const sea = { pier: { u: 0, root: { x: 0, z: 80 }, tip: { x: 0, z: 114 }, heading: 0 } } as unknown as SeaLayout;
-const base = { pads: [{ x: -70, z: 0 }], out: { x: -1, z: 0 } } as unknown as Base;
+const base = { gate: { x: -60, z: 0 }, door: { x: -72, z: 0 }, out: { x: -1, z: 0 } } as unknown as Base;
 
 describe('combinerPads', () => {
-  it('三座平台：頭胸在跑道旁、手在碼頭岸上、腳在基地停機坪旁', () => {
+  it('三座平台：頭胸在跑道旁、手在碼頭岸上、腳在基地大門外的門前廣場（圍牆裡會被衛兵通緝）', () => {
     const p = combinerPads(airport, sea, base)!;
     expect(p.head.from).toEqual({ x: 60, z: 0 }); // 跑道正中間下沉
     expect(p.head.stand.x).toBeLessThan(60 - 2); // 站在跑道靠城市那側，不在跑道上
     expect(p.arms.from.z).toBeLessThan(80); // 碼頭往內陸
-    expect(p.legs.stand.x).toBeLessThan(-70); // 停機坪往外
+    expect(p.legs.from).toEqual({ x: -66, z: 0 }); // 外環入口與大門中間
+    expect(p.legs.stand.x).toBeGreaterThan(-72); // 在大門外
+    expect(Math.abs(p.legs.stand.z)).toBeCloseTo(3);
   });
   it('少任何一個地點（小城市沒機場、沒海）就沒有', () => {
     expect(combinerPads(null, sea, base)).toBeNull();

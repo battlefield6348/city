@@ -16,7 +16,7 @@ const headingOf = (dx: number, dz: number) => Math.atan2(dx, dz);
 
 /** 三座平台；機場、碼頭、基地缺一個就沒有（小城市）。 */
 export function combinerPads(airport: Airport | null, sea: SeaLayout | null, base: Base | null): Record<Role, Pad> | null {
-  if (!airport || !sea || !base?.pads[0]) return null;
+  if (!airport || !sea || !base) return null;
   const { a, b, width } = airport.runway;
   const mid = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
   const o = airport.world(0, 0), u1 = airport.world(1, 0);
@@ -26,8 +26,10 @@ export function combinerPads(airport: Airport | null, sea: SeaLayout | null, bas
   const inX = -Math.sin(h), inZ = -Math.cos(h); // 碼頭往內陸
   const root = sea.pier.root;
   const arms: Pad = { role: 'arms', from: { x: root.x + inX * 5, z: root.z + inZ * 5 }, stand: { x: root.x + inX * 2, z: root.z + inZ * 2 }, heading: h + Math.PI };
-  const pad = base.pads[0];
-  const legs: Pad = { role: 'legs', from: { x: pad.x, z: pad.z }, stand: { x: pad.x + base.out.x * 3, z: pad.z + base.out.z * 3 }, heading: headingOf(-base.out.x, -base.out.z) };
+  // 腳放在基地大門外的門前廣場（外環入口與圍牆大門中間）：圍牆裡面一進去衛兵就通緝（使用者提醒），人站在戰車鑽出來那點的旁邊
+  const mid2 = { x: (base.gate.x + base.door.x) / 2, z: (base.gate.z + base.door.z) / 2 };
+  const side = { x: -base.out.z, z: base.out.x };
+  const legs: Pad = { role: 'legs', from: mid2, stand: { x: mid2.x + side.x * 3, z: mid2.z + side.z * 3 }, heading: headingOf(-base.out.x, -base.out.z) };
   return { head, arms, legs };
 }
 
