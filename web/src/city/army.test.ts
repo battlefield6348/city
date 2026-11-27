@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ARMY_SIZE, beamHits, blastUnits, DRIVER_TIMEOUT, driveUnit, packArmy, PARKED_JETS, parseArmy, spawnArmy, stepArmy, UNIT_ALT, UNIT_KINDS, WRECK_KEEP } from './army';
+import { ARMY_SIZE, beamHits, blastUnits, DRIVER_TIMEOUT, driveUnit, fallWreck, packArmy, PARKED_JETS, parseArmy, spawnArmy, stepArmy, UNIT_ALT, UNIT_KINDS, WRECK_KEEP } from './army';
 
 const seq = (seed = 1) => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
 const t = { x: 0, z: 0, height: 13 };
@@ -139,5 +139,27 @@ describe('軍隊', () => {
     expect(heli.y).toBeGreaterThan(0);
     for (let i = 0; i < 40; i++) stepArmy(a, t, 0.1, seq(i));
     expect(heli.y).toBe(UNIT_ALT.heli);
+  });
+
+  it('打下來的戰鬥機帶著慣性往前下墜、落地停住；直升機邊掉邊打轉（2026-11-27 使用者：不是原地掉）', () => {
+    const a = spawnArmy(t, seq(3));
+    const jet = a.units.find((u) => u.kind === 'jet')!;
+    for (let i = 0; i < 30; i++) stepArmy(a, t, 1 / 30, seq(9)); // 飛一秒，量出速度
+    const v0 = Math.hypot(jet.vel!.x, jet.vel!.z);
+    expect(v0).toBeGreaterThan(15); // 戰鬥機速度 26
+    jet.dead = 0;
+    const start = { x: jet.x, z: jet.z };
+    for (let i = 0; i < 300 && jet.y > 0; i++) stepArmy(a, t, 1 / 30, seq(9));
+    expect(jet.y).toBe(0);
+    expect(Math.hypot(jet.x - start.x, jet.z - start.z)).toBeGreaterThan(30); // 往前滑了一大段，不是原地掉
+    const landed = { x: jet.x, z: jet.z };
+    for (let i = 0; i < 30; i++) stepArmy(a, t, 1 / 30, seq(9));
+    expect(jet.x).toBe(landed.x); // 落地停住
+    const heli = { ...a.units.find((u) => u.kind === 'heli')!, dead: 0, y: 10, vel: { x: 3, y: 0, z: 0 } };
+    const h0 = heli.heading, x0 = heli.x;
+    fallWreck(heli, 0.5);
+    expect(heli.heading).not.toBe(h0);
+    expect(heli.x).toBeGreaterThan(x0);
+    expect(heli.y).toBeLessThan(10);
   });
 });

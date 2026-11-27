@@ -23,6 +23,9 @@ export interface Unit {
   home: number | null; // 從機場第幾個停機位來的（那架打爆了馬上在原位補一架）
   heard: number; // 開的人多久沒送位置了（秒）
   turret?: number; // 玩家開的坦克砲塔指的世界方向（av 第 7 欄；2026-11-17 使用者：別人看得到砲塔轉），沒有就朝車頭
+  // 這格的速度（2026-11-27 使用者：被打下來要帶著慣性往下墜，不是原地掉）：活著時照位置變化量（電腦開、玩家開都一樣），打爆後照它掉
+  vel?: { x: number; y: number; z: number };
+  last?: { x: number; y: number; z: number };
 }
 
 export const DRIVABLE: UnitKind[] = ['tank', 'missile', 'jet'];
@@ -60,6 +63,28 @@ const REINFORCE = 8; // 少了幾秒補一個
 const DEPLOY = 3; // 從基地開過來的地面部隊離停下來的距離還遠（DEPLOY_GAP 外）時，速度乘這個（基地常在一百多單位外，照打仗的速度要開一分鐘）
 const DEPLOY_GAP = 20;
 const CLIMB = 8; // 從基地起飛的直升機、戰鬥機每秒爬多高
+export const FALL_G = 6; // 打下來的飛機往下掉的重力（單位／秒²，比真的小一點，掉得看得清楚）
+const FALL_DRAG = 0.35; // 打下來的飛機水平速度每秒少幾成
+const MAX_VEL = 40; // 量到的速度上限（剛出生、瞬移、玩家開的位置跳一下時不會量成飛很快）
+const HELI_SPIN = 4; // 打下來的直升機每秒打轉幾弧度
+
+/** 打下來的直升機、戰鬥機往下墜一格：帶著被打中當下的速度，受重力往下、水平慢慢變慢，落地停住（直升機邊掉邊打轉）。 */
+export function fallWreck(u: Unit, dt: number) {
+  const v = (u.vel ??= { x: 0, y: 0, z: 0 });
+  if (u.y <= 0) {
+    u.y = 0;
+    v.x = v.y = v.z = 0;
+    return;
+  }
+  v.y -= FALL_G * dt;
+  const keep = Math.max(0, 1 - FALL_DRAG * dt);
+  v.x *= keep;
+  v.z *= keep;
+  u.x += v.x * dt;
+  u.z += v.z * dt;
+  u.y = Math.max(0, u.y + v.y * dt);
+  if (u.kind === 'heli') u.heading += HELI_SPIN * dt;
+}
 
 type Rand = () => number;
 type Target = { x: number; z: number; height: number };
@@ -128,9 +153,19 @@ export function stepArmy(army: Army, t: Target, dt: number, rand: Rand = Math.ra
   for (const u of army.units) {
     if (u.dead !== null) {
       u.dead += dt;
-      if (u.kind === 'heli' || u.kind === 'jet') u.y = Math.max(0, u.y - 12 * dt); // 打下來的往下掉
+      if (u.kind === 'heli' || u.kind === 'jet') fallWreck(u, dt); // 打下來的帶著慣性往下墜
       continue;
     }
+    // 量這格開始前的速度（上一格的位置變化；玩家開的位置是 driveUnit 收到的，一樣量得到）
+    // 平滑平均：玩家開的位置每秒才收十次，逐格量會一下 0 一下很大
+    if (u.last && dt > 0) {
+      const c = (n: number) => Math.max(-MAX_VEL, Math.min(MAX_VEL, n / dt));
+      const v = (u.vel ??= { x: 0, y: 0, z: 0 }), k = Math.min(1, dt * 4);
+      v.x += (c(u.x - u.last.x) - v.x) * k;
+      v.y += (c(u.y - u.last.y) - v.y) * k;
+      v.z += (c(u.z - u.last.z) - v.z) * k;
+    }
+    u.last = { x: u.x, y: u.y, z: u.z };
     if (u.driver !== null && (u.heard += dt) > DRIVER_TIMEOUT) u.driver = null; // 下車、斷線：交還給電腦
     if (u.driver !== null || u.parked) continue;
     const dx = t.x - u.x;

@@ -1,6 +1,6 @@
 # web/src/city/
 
-- S206 曳光彈：`addTracer(from, to, land)` 一發曳光彈以 `TRACER_SPEED` 從槍口飛到命中點（共用幾何材質、`fadeTracers` 每格推進），飛到才跑 `land`；`shoot()` 判定不變、打中後的事全收進 `land`；警察、衛兵、軍隊步槍同樣；同步 `sh` 種類 3（`combat.ts` 的 `capShots` 火箭優先）。細節見設計文件 S206。
+- S206 曳光彈：`addTracer(from, to, land)` 一發曳光彈以 `TRACER_SPEED` 從槍口飛到命中點（共用幾何材質、`fadeTracers` 每格推進），飛到才跑 `land`；`shoot()` 判定不變、打中後的事全收進 `land`；警察、衛兵、軍隊步槍同樣；同步 `sh` 種類 3（`combat.ts` 的 `capShots` 火箭優先）。細節見設計文件 S206。擊落的飛機帶慣性往下墜（`army.ts` 的 `vel`／`fallWreck`、警用直升機 `vx`／`vz`、小飛機 `plane.fall`／`fallPlane`），不再原地垂直掉。
 
 - S205 機場景點航線：航廈入口（`airport.ts` 的 `gate`／`atGate`）按 E（`nearGate`／`openGate`，提示 `terminal`）發 `flight` 事件，`CityFlight.vue` 先選航線再開 `flight/` 的獨立 3D 場景（換座位是 `CitySeatMap.vue` 飛機平面圖：機頭朝上、3-3-3、機翼與引擎畫在對應排兩側，只有靠窗 A／K 選得到）（機艙、真實圖資富士山、約 5 分鐘降落後自動關）；開著時 `CityScene.setSuspended(true)` 停掉整個城市迴圈（不模擬不渲染、`onKeyDown` 不收），關掉接著跑。細節見 `flight/CLAUDE.md`、設計文件 S205。
 

@@ -171,7 +171,7 @@ import { aimRope, scoutRope } from './scoutModel';
 import { HORSE_SEAT, dropHorse, horseKit, makeHorse, poseHorse, type HorseKit, type HorseRig } from './horseModel';
 import { fuse, isLocked, LOCK_RANGE, LOCK_SECONDS, MISSILE_BOOST, MISSILE_HIT, MISSILE_RANGE, MISSILE_SPEED, NO_LOCK, pickTarget, packLockWarn, steer, stepLock, type Lock, type LockWarn, type LockWire } from './lockOn';
 import { PuffCloud } from './puffs';
-import { beamHits, blastUnits, DRIVABLE, driveUnit, packArmy, parseArmy, spawnArmy, stepArmy, type Army, type ArmyWire, type UnitKind, type UnitView } from './army';
+import { beamHits, blastUnits, DRIVABLE, driveUnit, FALL_G, packArmy, parseArmy, spawnArmy, stepArmy, type Army, type ArmyWire, type UnitKind, type UnitView } from './army';
 import { baseSolids, GUARD_CEILING, GUARD_DAMAGE, GUARD_FIRE, GUARD_RANGE, inBase } from './base';
 import { drawBase } from './baseModel';
 import { inPort, keepAboard, keepOnQuay, onDeck, onQuay, portBoatBoxes, portOf, quayFloor, SHIP, shipFloor, shipLocal, shipWorld } from './port';
@@ -2628,7 +2628,7 @@ export class CityScene {
   private cruiserViews = new Map<number, CruiserView>();
   private policeSeen = false;
   // 警用直升機（S56-3）：wreck 是被擊落後過了幾秒（null 是還在飛）
-  private copter: { model: HeliModel; x: number; y: number; z: number; heading: number; fire: number; wreck: number | null; boomed: boolean } | null = null;
+  private copter: { model: HeliModel; x: number; y: number; z: number; heading: number; fire: number; wreck: number | null; boomed: boolean; vx?: number; vz?: number } | null = null; // vx、vz：這格的水平速度，打下來照它往前甩（2026-11-27）
   private copterRespawn = 0;
   // 警方戰鬥機（S179）：通緝 3 星而且在開戰鬥機時派，見 policeJets.ts 與 updatePoliceJets
   private policeJets: { jet: PoliceJet; view: ReturnType<CityScene['makeArmyView']>; boomed: boolean }[] = [];
@@ -2794,7 +2794,7 @@ export class CityScene {
   private railWalk: { kind: 'station'; st: number; a: number; b: number } | { kind: 'train'; k: number; a: number; x: number; h: number } | { kind: 'track'; s: number; off: number } | null = null;
   // 可以開的小飛機（S40-3）：停機坪上一台（不在 city 群組，第一次有機場才放）；flying 是自己在開；wreck 是墜毀後還剩幾秒換一台新的
   // idle：沒人開、停在停機位以外的地方多久了（草地、屋頂走不到，PLANE_RETURN 秒後開回停機位）
-  private plane: (SmallPlane & { state: PlaneState; wreck: number | null; standKey: string; idle: number }) | null = null;
+  private plane: (SmallPlane & { state: PlaneState; wreck: number | null; standKey: string; idle: number; fall?: { x: number; y: number; z: number } | null }) | null = null; // fall：在空中被打下來還在往下墜的速度（2026-11-27）
   private flying = false;
   // 碼頭與船（S139）：pier 照 seaLayout 算（純函式，模型沒載好也走得上去）；boatKit 在 loadRareKits 載；
   // boats 每個人城裡各一艘郵輪、一艘快艇停在碼頭（同小飛機：不同步，別人開走那一種時藏起自己那艘）；boating 是自己在開的那艘
@@ -7127,7 +7127,12 @@ export class CityScene {
     const s = pl.state;
     this.boom(new THREE.Vector3(s.x, s.y + 0.4, s.z));
     pl.wreck = PLANE_RESPAWN;
-    pl.state = { ...s, y: this.heliFloor(s), speed: 0, pitch: 0, roll: 0 };
+    const floor = this.heliFloor(s);
+    // 在空中被打下來：帶著當下的速度往下墜（2026-11-27 使用者：要有慣性），落地再炸一次；在地上的照舊原地變殘骸
+    if (s.y - floor > 0.3) {
+      const h = Math.cos(s.pitch) * s.speed;
+      pl.fall = { x: Math.sin(s.heading) * h, y: Math.sin(s.pitch) * s.speed, z: Math.cos(s.heading) * h };
+    } else pl.state = { ...s, y: floor, speed: 0, pitch: 0, roll: 0 };
     burn(pl.obj);
     // 坐在上面的乘客（S64）：駕駛跳機或斷線後飛機在自己城裡滑下去墜毀，還沒跳機就跟著陣亡（同直升機）
     if (this.riding?.kind === 'plane') {
@@ -7141,6 +7146,31 @@ export class CityScene {
     this.die('hit', kill);
   }
 
+  // 打下來的小飛機往下墜一格（2026-11-27）：重力往下、水平慢慢變慢、機頭往下壓、機身打滾；撞到比自己高的建築側面就不再往前；落地再炸一次停住
+  private fallPlane(pl: NonNullable<CityScene['plane']>, v: { x: number; y: number; z: number }, dt: number) {
+    const s = pl.state;
+    v.y -= FALL_G * dt;
+    const keep = Math.max(0, 1 - 0.35 * dt);
+    v.x *= keep;
+    v.z *= keep;
+    const next = { x: s.x + v.x * dt, z: s.z + v.z * dt, y: s.y + v.y * dt };
+    if (this.heliFloor(next) > s.y) {
+      next.x = s.x;
+      next.z = s.z;
+      v.x = v.z = 0;
+    }
+    const floor = this.heliFloor(next);
+    s.x = next.x;
+    s.z = next.z;
+    s.pitch += (-0.7 - s.pitch) * Math.min(1, dt * 1.5);
+    s.roll += dt * 1.8;
+    if (next.y <= floor) {
+      pl.state = { ...s, y: floor, speed: 0, pitch: 0, roll: 0 };
+      pl.fall = null;
+      this.boom(new THREE.Vector3(s.x, floor + 0.4, s.z));
+    } else s.y = next.y;
+  }
+
   // 每格：沒人開還在空中就往下滑（落地太猛照樣墜毀）；殘骸倒數完換新的；別人在開時藏起來；擺模型、轉螺旋槳
   private updatePlane(dt: number) {
     const pl = this.plane;
@@ -7152,6 +7182,7 @@ export class CityScene {
         this.plane = null;
         return this.placePlane();
       }
+      if (pl.fall) this.fallPlane(pl, pl.fall, dt);
     }
     const other = !this.flying && this.peerPlane();
     pl.obj.visible = !other;
@@ -15033,6 +15064,9 @@ export class CityScene {
         const pitch = Math.atan2(at(ARMY_TILT.len, 0) - at(-ARMY_TILT.len, 0), 2 * ARMY_TILT.len);
         const roll = Math.atan2(at(0, ARMY_TILT.w) - at(0, -ARMY_TILT.w), 2 * ARMY_TILT.w);
         v.obj.rotation.set(-pitch, u.heading, roll);
+      } else if (u.dead && u.y > 0.05 && (u.kind === 'jet' || u.kind === 'heli')) {
+        // 打下來還在空中（2026-11-27）：戰鬥機機頭朝下俯衝、直升機側傾打轉（打轉在 heading）
+        v.obj.rotation.set(u.kind === 'jet' ? 0.55 : 0.25, u.heading, u.kind === 'jet' ? 0.3 : 0.4);
       } else v.obj.rotation.set(0, u.heading, 0);
       // 砲塔（S128）：自己開的照準心方向轉；別人開的照他 av 送的砲塔方向（2026-11-17 使用者：看得到別人砲塔轉），跟位置一樣平滑跟上；電腦開的、停著的朝車頭
       if (v.turret) {
@@ -17437,6 +17471,14 @@ export class CityScene {
       c.wreck += dt;
       c.heading += dt * 6;
       c.y = Math.max(ground, c.y - dt * (2 + c.wreck * 6));
+      // 帶著被打中當下的水平速度往前甩、慢慢變慢，落地停住（2026-11-27 使用者：不是原地往下掉）
+      if (c.y > ground + 0.01) {
+        const keep = Math.max(0, 1 - 0.35 * dt);
+        c.vx = (c.vx ?? 0) * keep;
+        c.vz = (c.vz ?? 0) * keep;
+        c.x += c.vx * dt;
+        c.z += c.vz * dt;
+      }
       if (c.y <= ground + 0.01 && !c.boomed) {
         c.boomed = true;
         this.boom({ x: c.x, y: c.y + 0.3, z: c.z });
@@ -17456,6 +17498,8 @@ export class CityScene {
       const dz = goal.z - c.z;
       const d = Math.hypot(dx, dz);
       const step = Math.min(d, COPTER_SPEED * dt);
+      c.vx = d > 1e-6 && dt > 0 ? ((dx / d) * step) / dt : 0;
+      c.vz = d > 1e-6 && dt > 0 ? ((dz / d) * step) / dt : 0;
       if (d > 1e-6) {
         c.x += (dx / d) * step;
         c.z += (dz / d) * step;
