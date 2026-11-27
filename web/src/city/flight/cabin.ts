@@ -7,13 +7,25 @@ import { AVATARS, avatarModelUrl } from '../avatars';
 import { gltfLoader } from '../gltfLoader';
 
 export const FLOOR = 1.5;
-const WALL_X = 2.95, CEIL = 3.95, Z_FRONT = -24, Z_BACK = 24;
-export const WIN = { y: 2.58, w: 0.36, h: 0.5, pitch: 0.75 }; // 窗之間留一段艙壁（0.53 時窗框加外圈比窗距寬、疊成一整排，使用者嫌太密）；往前轉頭從前一扇窗看得到引擎
+const WALL_X = 2.95, CEIL = 3.95, Z_BACK = 24;
+export const Z_FRONT = -24; // 前隔板
+export const WIN = { y: 2.58, w: 0.36, h: 0.5 }; // 一排座椅一扇窗（使用者要求），窗之間留一段艙壁
 export const ROW = 0.86;
 export const MY_SEAT = { x: 2.45, z: 5.9 }; // 翼根後緣稍後：往下看得到地面，臉貼窗往右前方看得到翼下引擎（翼根正上方時整個窗只看到機翼）
 export const EYE = { x: 2.42, y: FLOOR + 1.2, z: 6.02 }; // 坐好的眼睛（頭靠近自己椅背）；看窗外時往窗邊靠一點
 const COLS = [-2.45, -1.95, -1.45, -0.5, 0, 0.5, 1.45, 1.95, 2.45];
-const WIN_Z0 = EYE.z; // 自己這扇窗正對眼睛
+// 每一排座椅的 z（從前到後；預設座位那排在格線上）
+export const ROWS: number[] = [];
+for (let z = MY_SEAT.z - Math.floor((MY_SEAT.z - Z_FRONT - 1) / ROW) * ROW; z < Z_BACK - 1; z += ROW) ROWS.push(z);
+
+/** 靠窗座位（S205 使用者要求：左右兩邊每一排的靠窗位都能換）：A 左窗、K 右窗，side 是窗在哪邊，yaw 是坐下時預設看的方向（往窗外略朝前）。 */
+export interface SeatSpot { id: string; row: number; x: number; z: number; side: 1 | -1; yaw: number; overWing: boolean }
+export const SEATS: SeatSpot[] = ROWS.flatMap((z, i) => ([[-1, 'A'], [1, 'K']] as const).map(([side, letter]) => ({
+  id: `${i + 1}${letter}`, row: i + 1, x: side * MY_SEAT.x, z, side, yaw: -side * 1.31, overWing: z > -6 && z < 6.5
+})));
+export const DEFAULT_SEAT = SEATS.find((s) => s.side === 1 && Math.abs(s.z - MY_SEAT.z) < 0.01)!;
+/** 坐在這個位子時眼睛在哪（頭靠近自己椅背、靠窗那側一點）。 */
+export const eyeAt = (s: SeatSpot) => ({ x: s.x - s.side * 0.03, y: EYE.y, z: s.z + 0.12 });
 
 const mat = (color: string, glow = 0.35) => new THREE.MeshLambertMaterial({ color, emissive: color, emissiveIntensity: glow, fog: false });
 
@@ -31,11 +43,7 @@ function roundRect(path: THREE.Path, cx: number, cy: number, w: number, h: numbe
   return path;
 }
 
-const winZs = () => {
-  const zs: number[] = [];
-  for (let z = WIN_Z0 - Math.floor((WIN_Z0 - Z_FRONT - 0.5) / WIN.pitch) * WIN.pitch; z < Z_BACK - 0.5; z += WIN.pitch) zs.push(z);
-  return zs;
-};
+const winZs = () => ROWS.map((z) => z + 0.12); // 一排一扇，正對坐著的眼睛
 
 // 形狀平面 (sx, sy) → 側牆：右邊 x = WALL_X − 厚度方向、z = sx；左邊 z = −sx（都是正交旋轉，不鏡射）
 const RIGHT = new THREE.Matrix4().set(0, 0, -1, WALL_X, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1);
@@ -69,8 +77,7 @@ function sideWalls(wall: THREE.Material, frameMat: THREE.Material, shadeMat: THR
 function seats() {
   const g = new THREE.Group();
   const fabric = mat('#2b3f6b', 0.3), cover = mat('#e9e6df', 0.4), arm = mat('#5a5f69', 0.3), tray = mat('#8c9099', 0.35), glass = mat('#15181d', 0.2);
-  const rows: number[] = [];
-  for (let z = MY_SEAT.z - Math.floor((MY_SEAT.z - Z_FRONT - 1) / ROW) * ROW; z < Z_BACK - 1; z += ROW) rows.push(z);
+  const rows = ROWS;
   const n = rows.length * COLS.length;
   const parts = [
     { geo: new THREE.BoxGeometry(0.46, 0.13, 0.48), mat: fabric, at: (x: number, z: number) => new THREE.Matrix4().makeTranslation(x, FLOOR + 0.42, z) },
@@ -134,7 +141,7 @@ export function makeCabin() {
   g.add(gap);
   const s = seats();
   g.add(s.obj);
-  return { obj: g, rows: s.rows };
+  return { obj: g };
 }
 
 /** 一款角色擺成坐姿：播一格 sit、兩手往內收到最窄（這套 Q 版角色坐著時兩手外張，寬度跟身高差不多，
@@ -174,8 +181,9 @@ function posedTemplate(src: { scene: THREE.Object3D; animations: THREE.Animation
 
 const SEAT_TOP = FLOOR + 0.485; // 椅墊面
 const BACK_FRONT = 0.21; // 椅背前緣離座位中心
-/** 乘客：隨機坐一部分座位（自己的位子空著、前座一定有人），擺好的靜態坐姿，不跑動畫。 */
-export async function seatPassengers(cabin: THREE.Group, rows: number[]) {
+/** 乘客：隨機坐一部分座位（前座一定有人），擺好的靜態坐姿，不跑動畫。回傳 `sitAt(x, z)`：
+ *  自己換到哪個位子，那位乘客先讓位（藏起來），換走時再坐回去。 */
+export async function seatPassengers(cabin: THREE.Group, mine: { x: number; z: number }) {
   const loader = gltfLoader();
   const kinds = AVATARS.filter((_, i) => i % 2 === 0);
   const gltfs = await Promise.all(kinds.map((a) => loader.loadAsync(avatarModelUrl(a)).catch(() => null)));
@@ -184,13 +192,15 @@ export async function seatPassengers(cabin: THREE.Group, rows: number[]) {
     const s = Math.min(0.42 / t.width, (BACK_FRONT + ROW - 0.36) / (t.front - t.back)); // 塞得進座位寬、膝蓋不伸進前排椅背
     return { ...t, s };
   });
-  if (!tpls.length) return () => {};
+  const taken = new Map<string, THREE.Object3D>();
+  const key = (x: number, z: number) => `${x.toFixed(2)}:${z.toFixed(2)}`;
+  const sitAt = (x: number, z: number) => taken.forEach((b, k) => (b.visible = k !== key(x, z)));
+  if (!tpls.length) return sitAt;
   let seed = 11;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (const z of rows) for (const x of COLS) {
-    const mine = Math.abs(z - MY_SEAT.z) < 0.1 && Math.abs(x - MY_SEAT.x) < 0.6;
-    const front = Math.abs(z - (MY_SEAT.z - ROW)) < 0.1 && x === MY_SEAT.x; // 前座一定有人
-    if (mine || (!front && rnd() > 0.55)) continue;
+  for (const z of ROWS) for (const x of COLS) {
+    const front = Math.abs(z - (MY_SEAT.z - ROW)) < 0.1 && x === MY_SEAT.x; // 預設座位的前座一定有人
+    if (!front && rnd() > 0.55) continue;
     const t = tpls[Math.floor(rnd() * tpls.length)]!;
     const body = cloneSkinned(t.body);
     body.scale.setScalar(t.s);
@@ -198,6 +208,8 @@ export async function seatPassengers(cabin: THREE.Group, rows: number[]) {
     // 屁股坐在椅墊上、背貼椅背（轉 π 後模型的背 back 在 +z 那邊）
     body.position.set(x, SEAT_TOP - t.hip * t.s, z + BACK_FRONT + t.back * t.s);
     cabin.add(body);
+    taken.set(key(x, z), body);
   }
-  return () => {};
+  sitAt(mine.x, mine.z);
+  return sitAt;
 }

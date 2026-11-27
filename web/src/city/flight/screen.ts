@@ -1,7 +1,7 @@
 // 前座椅背的機上娛樂螢幕（S205）：動態航線地圖。真實航照當底圖、北朝上、跟著飛機平移；預定航線虛線、飛過的航跡實線；
 // 上方航空公司／航班號／當地時間，下方高度、地速、外部溫度、飛行時間、剩餘時間與進度條。canvas 由場景每 0.5 秒重畫一次。
 import * as THREE from 'three';
-import { AIRPORT_Z, FUJI, PASS_X } from './route';
+import { bX, FUJI, PASS_Z, T_SWITCH, T_SWITCH2, T_TOUCH, TAOYUAN, TOKYO } from './route';
 import { TERRAIN_SIZE } from './terrain';
 
 const W = 1024, H = 640;
@@ -9,8 +9,20 @@ const MAP = { top: 64, bottom: 500 }; // 地圖區（上方標題列、下方資
 const M_PER_PX = 110; // 地圖比例：1 像素幾公尺
 // 富士山頂在航照圖上的位置（height.bin 最高點 282, 345／640，跟圖磚座標推算一致）
 const PEAK_UV = { u: 282.5 / 640, v: 345.5 / 640 };
-// 預定航線（世界座標 x, z）：機場往北 → 富士山西側直飛 → 繞過山北邊從東側回南 → 由南邊進場
-const PLAN: [number, number][] = [[0, AIRPORT_Z], [0, 60000], [PASS_X, 26000], [PASS_X, -32000], [0, -42000], [12000, -30000], [14000, 40000], [6000, AIRPORT_Z + 9000], [0, AIRPORT_Z + 3000], [0, AIRPORT_Z]];
+// 預定航線（地圖座標：富士山頂為原點，x 東、z 南）：羽田 → 富士山南側往西 → 桃園
+const B0: [number, number] = [bX(T_SWITCH), PASS_Z], B1: [number, number] = [bX(T_SWITCH2), PASS_Z];
+const PLAN: [number, number][] = [[TOKYO.x, TOKYO.z], B0, B1, [TAOYUAN.x, TAOYUAN.z]];
+const headingOf = (dx: number, dz: number) => Math.atan2(-dx, -dz);
+/** 飛機在地圖上的位置：B 段照真實位置；A、C 段（羽田、桃園的機場場景）照時間放在羽田→航線起點、往桃園最後 30 公里上。 */
+function mapPose(t: number, x: number, z: number, heading: number) {
+  if (t < T_SWITCH) {
+    const s = t / T_SWITCH, dx = B0[0] - TOKYO.x, dz = B0[1] - TOKYO.z;
+    return { x: TOKYO.x + dx * s, z: TOKYO.z + dz * s, heading: headingOf(dx, dz) };
+  }
+  if (t < T_SWITCH2) return { x, z, heading };
+  const s = Math.min(1, (t - T_SWITCH2) / (T_TOUCH - T_SWITCH2)), dx = TAOYUAN.x - B1[0], dz = TAOYUAN.z - B1[1], len = Math.hypot(dx, dz);
+  return { x: TAOYUAN.x - (dx / len) * 30000 * (1 - s), z: TAOYUAN.z - (dz / len) * 30000 * (1 - s), heading: headingOf(dx, dz) };
+}
 
 export interface ScreenInfo {
   x: number;
@@ -69,7 +81,8 @@ export function seatScreen() {
   const trail: [number, number][] = [];
   const g = c.getContext('2d')!;
 
-  const draw = (info: ScreenInfo) => {
+  const draw = (raw: ScreenInfo) => {
+    const info = { ...raw, ...mapPose(raw.t, raw.x, raw.z, raw.heading) };
     const last = trail[trail.length - 1];
     if (!last || Math.hypot(last[0] - info.x, last[1] - info.z) > 400) trail.push([info.x, info.z]);
     const cx = W / 2, cy = (MAP.top + MAP.bottom) / 2 + 40;
@@ -139,10 +152,14 @@ export function seatScreen() {
     g.beginPath(); g.moveTo(fx - 8, fy + 2); g.lineTo(fx, fy - 2); g.lineTo(fx + 8, fy + 2); g.lineTo(fx + 15, fy + 10); g.lineTo(fx - 15, fy + 10); g.closePath(); g.fill();
     label('富士山', fx + 20, fy - 2, 'bold 26px sans-serif');
     label('3,776 m', fx + 20, fy + 24, '18px sans-serif');
-    const [ax, ay] = toMap(0, AIRPORT_Z);
-    g.fillStyle = '#ffffff';
-    g.fillRect(ax - 3, ay - 22, 6, 44);
-    label('IINI 機場', ax + 12, ay + 6, 'bold 20px sans-serif');
+    for (const [name, p] of [['東京（羽田）', TOKYO], ['桃園', TAOYUAN]] as const) {
+      const [ax, ay] = toMap(p.x, p.z);
+      g.fillStyle = '#ffffff';
+      g.beginPath(); g.arc(ax, ay, 9, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#1f3f73';
+      g.beginPath(); g.arc(ax, ay, 4, 0, Math.PI * 2); g.fill();
+      label(name, ax + 14, ay + 7, 'bold 22px sans-serif');
+    }
     // 飛機（照航向轉，北朝上：heading 0 朝 -z＝畫面上方）
     g.save();
     g.translate(nx, ny);
@@ -184,7 +201,7 @@ export function seatScreen() {
     g.fillText('✈ IINI Air', 22, 42);
     g.fillStyle = '#c8d6ee';
     g.font = '22px sans-serif';
-    g.fillText('IN 205 · IINI 機場 → 富士山 → IINI 機場', 190, 41);
+    g.fillText('IN 205 · 東京（羽田） → 台北（桃園）', 190, 41);
     const now = new Date();
     g.textAlign = 'right';
     g.fillStyle = '#ffffff';

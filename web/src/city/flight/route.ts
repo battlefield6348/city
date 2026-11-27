@@ -1,7 +1,7 @@
 // 機場景點航線（S205，純函式）：乘客坐右側靠窗位，滑鼠可以轉頭，飛機照時間軸自己飛。
-// 一趟約 5 分鐘、三段：A 出發機場起飛爬進雲（霧轉白）→ B 在雲裡接到富士山南邊，破雲爬到巡航高度、
-// 直直往北飛過富士山西側（山在右手邊，正橫約 2 分鐘時），再下降進雲 → C 在雲裡接回機場進場、降落、滑行停住。
-// 單位：公尺。世界 y 是高度；飛機 heading 0 朝 -z（北，同 three 的 rotation.y）。富士山頂在原點。
+// 一趟約 5 分鐘、東京（羽田）往桃園（使用者指定方向）三段：A 羽田起飛爬進雲（霧轉白）→ B 在雲裡接到富士山東南，破雲爬到巡航高度、
+// 直直往西飛過富士山南側（山在右手邊，同真實羽田往台灣的航班，正橫約 2 分鐘時），再下降進雲 → C 在雲裡接到桃園進場、降落、滑行停住。
+// A、C 是各自的機場場景（跑道都沿 -z），中間靠雲裡全白換場。單位：公尺。世界 y 是高度；heading 0 朝 -z（北，同 three 的 rotation.y），π/2 朝西。富士山頂在原點。
 
 export interface FlightRoute {
   id: string;
@@ -10,7 +10,7 @@ export interface FlightRoute {
   blurb: string;
 }
 
-export const ROUTES: FlightRoute[] = [{ id: 'fuji', name: '富士山', title: '凡事不承擔，上班就像富士山。', blurb: '約 5 分鐘：起飛、穿過雲層，從右窗看富士山從旁經過，再降落回機場' }];
+export const ROUTES: FlightRoute[] = [{ id: 'fuji', name: '富士山', title: '上班只為等下班，下班直奔富士山', blurb: '約 5 分鐘：東京（羽田）起飛往桃園，途中從右窗看富士山從旁經過，穿過雲層降落桃園' }];
 
 export type FlightPhase = 'boarding' | 'takeoff' | 'climb' | 'cloud' | 'cruise' | 'fuji' | 'leaving' | 'descent' | 'approach' | 'landed';
 export const PHASE_LABEL: Record<FlightPhase, string> = {
@@ -18,16 +18,19 @@ export const PHASE_LABEL: Record<FlightPhase, string> = {
   takeoff: '起飛中',
   climb: '爬升中',
   cloud: '穿越雲層',
-  cruise: '巡航中 · 前往富士山',
+  cruise: '巡航中 · 即將經過富士山',
   fuji: '富士山就在右手邊',
-  leaving: '巡航中',
+  leaving: '巡航中 · 前往桃園',
   descent: '開始下降',
-  approach: '進場中',
-  landed: '已降落 · 歡迎回到 IINI 機場'
+  approach: '進場中 · 台灣桃園國際機場',
+  landed: '已降落 · 歡迎來到桃園'
 };
 
 export const FUJI = { x: 0, z: 0, peak: 3776 };
-export const AIRPORT_Z = 90000; // 出發／降落跑道（富士山南方遠處，霧擋住看不到山）
+export const AIRPORT_Z = 90000; // A、C 機場場景的跑道位置（富士山南方遠處，霧擋住看不到山）
+// 椅背地圖用的真實相對位置（富士山頂為原點，x 東、z 南，公尺）
+export const TOKYO = { x: 95000, z: -21000 }; // 羽田
+export const TAOYUAN = { x: -1690000, z: 1143000 }; // 桃園
 export const CLOUD_A = { base: 1400, top: 2400 }; // 機場上空的雲層
 export const CLOUD_B = { base: 2000, top: 3000 }; // 富士山周圍雲海（山頭冒出雲上）
 
@@ -47,14 +50,14 @@ const ROLLOUT = 10;
 export const T_END = T_TOUCH + ROLLOUT + 4; // 停妥後幾秒自動下飛機
 export const SKIP_TO = 115; // 「直接看富士山」：山在右前方約 16 度、已經在窗裡（使用者回報 70 秒時還要飛一段才看得到；窗只看得到正橫前後約 20 度）
 
-export const PASS_X = -11000; // 航線在山西側多遠（山在右手邊，俯角約 21 度）
+export const PASS_Z = 11000; // 航線在山南側多遠（往西飛、山在右手邊，俯角約 21 度）
 const CRUISE = 8000;
 const SPEED = 258; // 巡航地速（公尺／秒）
-const Z0 = 24000; // B 段起點（山南方），正橫在 t = T_SWITCH + Z0 / SPEED ≈ 127
+const X0 = 24000; // B 段起點（山東邊），正橫在 t = T_SWITCH + X0 / SPEED ≈ 127
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const smooth = (v: number) => { const c = clamp01(v); return c * c * (3 - 2 * c); };
-const bZ = (t: number) => Z0 - (t - T_SWITCH) * SPEED;
+export const bX = (t: number) => X0 - (t - T_SWITCH) * SPEED;
 
 export function phaseAt(t: number): FlightPhase {
   if (t < T_ROLL) return 'boarding';
@@ -63,8 +66,8 @@ export function phaseAt(t: number): FlightPhase {
   if (t < T_CLEAR) return 'cloud';
   if (t < T_SWITCH2 - 10) {
     if (t >= T_DESCENT) return 'descent';
-    const z = bZ(t);
-    return Math.abs(z) < 16000 ? 'fuji' : z > 0 ? 'cruise' : 'leaving';
+    const x = bX(t);
+    return Math.abs(x) < 16000 ? 'fuji' : x > 0 ? 'cruise' : 'leaving';
   }
   if (t < T_BREAK) return 'cloud';
   return t < T_TOUCH ? 'approach' : 'landed';
@@ -89,14 +92,14 @@ export function poseAt(t: number): Pose {
     return { x: 0, y: 3 + 90 * air + 2 * air * air, z: AIRPORT_Z - dist, heading: 0, pitch: 0.17 * smooth((t - (T_LIFT - 1.5)) / 1.5), bank: 0 };
   }
   if (t < T_SWITCH2) {
-    // B：直線往北，先爬到巡航高度，最後下降進雲
+    // B：直線往西，先爬到巡航高度，最後下降進雲
     const up = smooth((t - T_SWITCH) / (T_CRUISE - T_SWITCH));
     const down = smooth((t - T_DESCENT) / (T_SWITCH2 - T_DESCENT));
     const y = 2200 + (CRUISE - 2200) * up - (CRUISE - 2400) * down;
     const sway = Math.sin(t * 0.21) * 0.012; // 巡航時機身微微晃
-    return { x: PASS_X, y, z: bZ(t), heading: 0, pitch: 0.1 * (1 - up) - 0.07 * Math.sin(Math.PI * down), bank: sway };
+    return { x: bX(t), y, z: PASS_Z, heading: Math.PI / 2, pitch: 0.1 * (1 - up) - 0.07 * Math.sin(Math.PI * down), bank: sway };
   }
-  // C：從跑道南方雲裡進場，速度 160 → 80 收到接地，接地後滑行減速停住
+  // C：桃園，從跑道南方雲裡進場，速度 160 → 80 收到接地，接地後滑行減速停住
   if (t < T_TOUCH) {
     const left = (T_TOUCH - t) / APPROACH; // 1 → 0
     const d = APPROACH * left * (80 + 40 * left);
@@ -115,5 +118,5 @@ export function cloudiness(t: number, y: number): number {
   return Math.max(inside, 1 - smooth(near / 3 - 0.3));
 }
 
-/** 這一段該畫出發／降落機場（A、C）還是富士山（B）。 */
-export const atAirport = (t: number) => t < T_SWITCH || t >= T_SWITCH2;
+/** 這一段畫哪裡：羽田（A）、富士山（B）、桃園（C）。 */
+export const sceneAt = (t: number): 'tokyo' | 'fuji' | 'taoyuan' => (t < T_SWITCH ? 'tokyo' : t < T_SWITCH2 ? 'fuji' : 'taoyuan');

@@ -1,5 +1,5 @@
 // 窗外的地面（S205）：富士山一帶是國土地理院的真實標高與航空照片（tools/fetch-fuji-terrain.cjs 拼好放 public/flight/fuji/），
-// 外面用程式畫的丘陵補滿；出發／降落機場是方塊拼的跑道、航廈與停著的飛機；雲是 Sprite。
+// 外面用程式畫的丘陵補滿；雲是 Sprite。出發／降落機場在 airportScene.ts。
 import * as THREE from 'three';
 import { AIRPORT_Z, CLOUD_A, CLOUD_B, FUJI } from './route';
 
@@ -113,52 +113,6 @@ function fieldTexture() {
   t.repeat.set(300, 300);
   t.anisotropy = 8;
   return t;
-}
-
-/** 出發／降落機場：跑道（中線、邊線、接地標線）、右側（+x）航廈、塔台與停著的飛機。 */
-export function airportMeshes() {
-  const g = new THREE.Group();
-  const runway = new THREE.Mesh(new THREE.PlaneGeometry(60, 3400), new THREE.MeshLambertMaterial({ color: '#45484d' }));
-  runway.rotation.x = -Math.PI / 2;
-  runway.position.set(0, 0.05, AIRPORT_Z - 1500);
-  g.add(runway);
-  const white = new THREE.MeshBasicMaterial({ color: '#f2f2f2' });
-  const m = new THREE.Matrix4();
-  const dash = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 30).rotateX(-Math.PI / 2), white, 56);
-  for (let i = 0; i < 56; i++) dash.setMatrixAt(i, m.makeTranslation(0, 0.1, AIRPORT_Z + 150 - i * 60));
-  const marks = new THREE.InstancedMesh(new THREE.PlaneGeometry(3, 45).rotateX(-Math.PI / 2), white, 24); // 跑道頭斑馬紋與接地區
-  for (let i = 0; i < 12; i++) marks.setMatrixAt(i, m.makeTranslation(-26 + i * 4.7, 0.1, AIRPORT_Z + 160));
-  for (let i = 0; i < 12; i++) marks.setMatrixAt(12 + i, m.makeTranslation((i % 2 ? 1 : -1) * (8 + Math.floor(i / 2) % 2 * 5), 0.1, AIRPORT_Z - 150 - Math.floor(i / 4) * 150));
-  const edge = new THREE.Mesh(new THREE.PlaneGeometry(1, 3400).rotateX(-Math.PI / 2), white);
-  for (const x of [-28, 28]) { const e = edge.clone(); e.position.set(x, 0.1, AIRPORT_Z - 1500); g.add(e); }
-  g.add(dash, marks);
-  const apron = new THREE.Mesh(new THREE.PlaneGeometry(260, 900).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#8d9096' }));
-  apron.position.set(230, 0.04, AIRPORT_Z - 300);
-  g.add(apron);
-  const glass = new THREE.MeshLambertMaterial({ color: '#5b86b8' }), roof = new THREE.MeshLambertMaterial({ color: '#e5e7ea' });
-  const hall = new THREE.Mesh(new THREE.BoxGeometry(60, 22, 700), glass);
-  hall.position.set(360, 11, AIRPORT_Z - 300);
-  const lid = new THREE.Mesh(new THREE.BoxGeometry(70, 3, 720), roof);
-  lid.position.set(360, 23, AIRPORT_Z - 300);
-  const tower = new THREE.Mesh(new THREE.CylinderGeometry(5, 7, 70, 12), roof);
-  tower.position.set(300, 35, AIRPORT_Z + 250);
-  const cab = new THREE.Mesh(new THREE.CylinderGeometry(11, 9, 9, 12), glass);
-  cab.position.set(300, 74, AIRPORT_Z + 250);
-  g.add(hall, lid, tower, cab);
-  const body = new THREE.MeshLambertMaterial({ color: '#f4f5f7' }), tail = new THREE.MeshLambertMaterial({ color: '#1f3f73' });
-  for (let i = 0; i < 5; i++) {
-    const p = new THREE.Group();
-    const f = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 45, 12).rotateX(Math.PI / 2), body);
-    const w = new THREE.Mesh(new THREE.BoxGeometry(44, 0.8, 7), body);
-    w.position.y = -1;
-    const t = new THREE.Mesh(new THREE.BoxGeometry(0.8, 9, 6), tail);
-    t.position.set(0, 5, 20);
-    p.add(f, w, t);
-    p.rotation.y = -Math.PI / 2;
-    p.position.set(285, 4, AIRPORT_Z - 600 + i * 140);
-    g.add(p);
-  }
-  return g;
 }
 
 /** 雲的透明度貼圖（黑底白團，亮度＝不透明度）。不用帶透明的彩色貼圖：canvas 透明處存的是黑色，

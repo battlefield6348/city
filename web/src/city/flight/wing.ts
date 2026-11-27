@@ -16,7 +16,8 @@ function seam(x0: number, z0: number, x1: number, z1: number, y: number, mat: TH
   return m;
 }
 
-export function makeWing() {
+/** side 1 是右翼（預設）、-1 是左翼。 */
+export function makeWing(side: 1 | -1 = 1) {
   const g = new THREE.Group();
   const skin = new THREE.MeshStandardMaterial({ color: '#e4e7eb', roughness: 0.4, metalness: 0.3 });
   const grey = new THREE.MeshStandardMaterial({ color: '#b9bec6', roughness: 0.5, metalness: 0.3 });
@@ -93,13 +94,13 @@ export function makeWing() {
   g.add(nac, pylon);
 
   // 翼尖航行燈（右翼綠燈）與閃光燈
-  const nav = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), new THREE.MeshBasicMaterial({ color: '#39ff6a' }));
+  const nav = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), new THREE.MeshBasicMaterial({ color: side > 0 ? '#39ff6a' : '#ff3b3b' }));
   nav.position.set(-SPAN - 0.2, 0.2, TIP_LE + 0.3);
   const strobe = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true }));
   strobe.position.set(-SPAN - 0.3, 0.2, TIP_TE);
   g.add(nav, strobe);
 
-  g.scale.x = -1; // 鏡射成右翼（three 照行列式自動翻面）
-  g.rotation.z = 0.09; // 上反角：鏡射後翼尖在 +x，正的轉角才往上
+  g.scale.x = -side; // 右翼是鏡射（three 照行列式自動翻面）
+  g.rotation.z = 0.09 * side; // 上反角：翼尖往上（右翼在 +x 是正的轉角）
   return { obj: g, tick: (t: number) => ((strobe.material as THREE.MeshBasicMaterial).opacity = t % 1.3 < 0.08 ? 1 : 0) };
 }
