@@ -105,9 +105,9 @@ export class FlightView {
 
   /** 自己按的靜音（城市的靜音另外算）。 */
   muted = false;
-  /** 椅背螢幕的 canvas：子母畫面直接把它放進 DOM 顯示。 */
-  get screenCanvas() {
-    return this.screen.canvas;
+  /** 子母畫面（同城市 S185）：畫面的影像串流，塞進影片再開瀏覽器的子母畫面。 */
+  pipStream(fps = 30): MediaStream {
+    return this.renderer.domElement.captureStream(fps);
   }
 
   /** 轉回看窗外。 */

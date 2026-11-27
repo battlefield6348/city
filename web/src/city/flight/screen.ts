@@ -246,5 +246,5 @@ export function seatScreen() {
     g.fillRect(0, 0, W, H);
     tex.needsUpdate = true;
   };
-  return { obj: group, draw, canvas: c };
+  return { obj: group, draw };
 }

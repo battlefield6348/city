@@ -8,6 +8,6 @@
 - `screen.ts`：前座椅背螢幕 `seatScreen`（canvas 1024×640，場景 0.5 秒重畫一次）：動態航線地圖（真實航照底圖、北朝上跟著飛機平移、預定航線虛線 `PLAN`、飛過航跡實線換段處斷開、富士山與機場標示、指北針、比例尺）、標題列（航空公司、航班號、當地時間）、資訊列（高度、地速、外部溫度、飛行時間、剩餘時間、進度條）、玻璃反光；邊框盒子前面在 +0.006，玻璃要放在它前面。`canvas` 也給子母畫面直接放進 DOM。富士山在航照上的位置 `PEAK_UV` 是 height.bin 最高點。湖名沒核對位置，先不標。
 - `wing.ts`：照左翼畫再 `scale.x = -1` 鏡射成右翼；鏡射後上反角是 `rotation.z` 正的。細節照使用者照片（深藍小翼、紅尖整流罩、襟翼縫線、發動機、綠色航行燈與閃光燈）。
 - `cabinNoise.ts`：Web Audio 合成的機艙噪音（棕噪音＋發動機嗡聲＋風扇聲），`noiseLevel(t)` 照航程（`cabinNoise.test.ts` 驗不跳）；跟城市靜音 `isSoundMuted`。
-- 座位：`MY_SEAT` 在翼根後緣稍後（翼根正上方時整個窗只看到機翼）、窗距 0.53 同真實客機；預設視線右前方約 15 度、往下 28 度，看窗外時臉往窗貼 0.28（窗看出去的角度才夠寬）。引擎要往前轉頭從前一扇窗看。
-- `flightScene.ts`：`FlightView(容器, onPhase, onDone)`、`muted`（自己的靜音，跟城市靜音取聯集）、`screenCanvas` 自己的 `WebGLRenderer`（`logarithmicDepthBuffer`、near 0.03 給機艙、far 16 萬公尺）與迴圈；點畫面 `requestPointerLock`（建好時也試一次，接住被拒的 promise）；天空球半徑 5 萬、`depthTest: false`、`renderOrder -1`（**半徑不能貼近 far**：15 萬時被遠裁切面切掉一塊塊、窗外閃黑塊，使用者回報；查法是對黑點打射線看背後是誰）；`lookOut()` 轉回窗外；`dispose()` 放掉幾何材質貼圖、音訊、context（Sprite 共用幾何不放）。
+- 座位：`MY_SEAT` 在翼根後緣稍後（翼根正上方時整個窗只看到機翼）、窗距 0.75、窗寬 0.36（0.53 時窗框外圈比窗距寬、疊成一整排，使用者嫌太密）；預設視線右前方約 15 度、往下 28 度，看窗外時臉往窗貼 0.28（窗看出去的角度才夠寬）。引擎要往前轉頭從前一扇窗看。
+- `flightScene.ts`：`FlightView(容器, onPhase, onDone)`、`muted`（自己的靜音，跟城市靜音取聯集）、`pipStream()`（子母畫面：錄畫布，`CityFlight.vue` 塞進隱藏影片開瀏覽器子母畫面，同城市 S185；下飛機一起收） 自己的 `WebGLRenderer`（`logarithmicDepthBuffer`、near 0.03 給機艙、far 16 萬公尺）與迴圈；點畫面 `requestPointerLock`（建好時也試一次，接住被拒的 promise）；天空球半徑 5 萬、`depthTest: false`、`renderOrder -1`（**半徑不能貼近 far**：15 萬時被遠裁切面切掉一塊塊、窗外閃黑塊，使用者回報；查法是對黑點打射線看背後是誰）；`lookOut()` 轉回窗外；`dispose()` 放掉幾何材質貼圖、音訊、context（Sprite 共用幾何不放）。
 - 驗證畫面：不用登入，開 dev server 後在任一頁 `page.evaluate(import('/src/city/flight/flightScene.ts'))` 掛到一個 div，直接改 `fv.t`、`fv.yaw`／`fv.pitch` 截圖；headless 下點畫面鎖得到滑鼠、`mouse.move` 會轉頭。

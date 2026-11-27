@@ -8,7 +8,7 @@ import { gltfLoader } from '../gltfLoader';
 
 export const FLOOR = 1.5;
 const WALL_X = 2.95, CEIL = 3.95, Z_FRONT = -24, Z_BACK = 24;
-export const WIN = { y: 2.58, w: 0.42, h: 0.52, pitch: 0.53 }; // 窗距同真實客機，往前轉頭時從前一扇窗看得到引擎
+export const WIN = { y: 2.58, w: 0.36, h: 0.5, pitch: 0.75 }; // 窗之間留一段艙壁（0.53 時窗框加外圈比窗距寬、疊成一整排，使用者嫌太密）；往前轉頭從前一扇窗看得到引擎
 export const ROW = 0.86;
 export const MY_SEAT = { x: 2.45, z: 5.9 }; // 翼根後緣稍後：往下看得到地面，臉貼窗往右前方看得到翼下引擎（翼根正上方時整個窗只看到機翼）
 export const EYE = { x: 2.42, y: FLOOR + 1.2, z: 6.02 }; // 坐好的眼睛（頭靠近自己椅背）；看窗外時往窗邊靠一點
@@ -52,7 +52,7 @@ function sideWalls(wall: THREE.Material, frameMat: THREE.Material, shadeMat: THR
     g.add(new THREE.Mesh(geo, wall));
     // 窗框（往艙內凸出的一圈）與拉下一點的遮光板
     const ring = new THREE.Shape();
-    roundRect(ring, 0, 0, WIN.w + 0.16, WIN.h + 0.16, 0.18);
+    roundRect(ring, 0, 0, WIN.w + 0.1, WIN.h + 0.1, 0.16);
     ring.holes.push(roundRect(new THREE.Path(), 0, 0, WIN.w, WIN.h, 0.12));
     const frame = new THREE.InstancedMesh(new THREE.ExtrudeGeometry(ring, { depth: 0.12, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.02, bevelSegments: 2 }), frameMat, zs.length);
     const shade = new THREE.InstancedMesh(new THREE.PlaneGeometry(WIN.w + 0.02, WIN.h * 0.2), shadeMat, zs.length);
