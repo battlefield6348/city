@@ -89,4 +89,16 @@ describe('對戰模擬', () => {
     expect(g.fighters[0].hp).toBe(MAX_HP);
     expect(g.fighters[0].x).toBe(220);
   });
+  it('時間到鎖定勝負後，未打完的攻擊不能再改血量', () => {
+    const g = fight();
+    g.fighters[0].x = 300; g.fighters[1].x = 340;
+    g.fighters[0].hp = 49; g.fighters[1].hp = 50;
+    g.timer = 1;
+    stepDuel(g, [press({ punch: true }), NO_INPUT]);
+    expect(g.phase).toBe('ko');
+    expect(g.winner).toBe(1);
+    const settled = g.fighters.map(f => f.hp);
+    for (let i = 0; i < 30; i++) stepDuel(g, [NO_INPUT, NO_INPUT]);
+    expect(g.fighters.map(f => f.hp)).toEqual(settled);
+  });
 });

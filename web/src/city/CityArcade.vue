@@ -8,7 +8,7 @@ const emit = defineEmits<{ (e: 'close'): void; (e: 'retry'): void }>();
 
 const paperHost = ref<HTMLElement | null>(null);
 const state = ref('');
-const isNote = computed(() => props.session?.note !== null && props.session !== null);
+const isNote = computed(() => props.session?.note != null);
 const controls = computed(() => props.session?.id === 'duel'
   ? [['P1', 'WASD 移動・跳・蹲　J 拳　K 腳'], ['P2', '方向鍵　, 拳　. 腳']]
   : [['P1', 'WASD 移動　J 攻擊　K 跳　L 防禦'], ['P2', '方向鍵　, 攻擊　. 跳　/ 防禦']]);

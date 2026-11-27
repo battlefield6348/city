@@ -138,7 +138,7 @@ function tickFighter(g: Duel, f: Fighter, o: Fighter, inp: Inp) {
       if (m.advance && f.t > m.startup) f.vx = f.facing * m.advance;
       else if (!f.airborne && !m.advance && f.move !== 'rising') f.vx *= 0.7;
       const active = f.t > m.startup && f.t <= m.startup + m.active;
-      if (active && !f.hit && !untouchable(o)) {
+      if (g.phase === 'fight' && active && !f.hit && !untouchable(o)) {
         const box = hurtbox(o);
         const reachX = f.x + f.facing * m.reach, nearX = f.x + f.facing * 6;
         const l = Math.min(reachX, nearX), r = Math.max(reachX, nearX);
@@ -210,7 +210,7 @@ function tickShots(g: Duel) {
     const o = g.fighters[s.owner === 0 ? 1 : 0];
     const data = MOVES.fireball;
     const box = hurtbox(o);
-    if (!s.spent && !untouchable(o) && s.x >= box.l - 10 && s.x <= box.r + 10 && s.h >= box.lo - 14 && s.h <= box.hi) {
+    if (g.phase === 'fight' && !s.spent && !untouchable(o) && s.x >= box.l - 10 && s.x <= box.r + 10 && s.h >= box.lo - 14 && s.h <= box.hi) {
       s.spent = true;
       land(g, g.fighters[s.owner], o, data, { x: s.x, h: s.h });
     }

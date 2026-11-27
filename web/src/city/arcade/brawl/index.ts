@@ -210,7 +210,7 @@ export function mount(canvas: HTMLCanvasElement, demo: boolean): () => void {
     } else if (scene === 'play') {
       stepBrawl(g, { 1: readInput(keys, 1), 2: readInput(keys, 2) });
       if (g.result && g.resultT > 40 && confirm) go('result');
-    } else if (sceneT > 20 && (confirm || e.has('Enter'))) go('title');
+    } else if (sceneT > 20 && confirm) go('title');
     keys.endFrame();
   };
 

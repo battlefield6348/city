@@ -173,7 +173,7 @@ export class HomeArcades {
     if (upload) this.lastUpload = now;
   }
   dispose() {
-    this.leave();
+    this.active = null;
     for (const cabinet of Object.values(this.machines)) cabinet.setPower('off');
   }
 }

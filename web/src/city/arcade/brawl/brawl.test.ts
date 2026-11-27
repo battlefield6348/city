@@ -134,9 +134,15 @@ describe('整場流程', () => {
   it('合作模式全 CPU 跑完三波不出錯', () => {
     const g = createBrawl('coop', [], 8);
     let maxWave = 0;
-    for (let i = 0; i < 60 * 240 && !g.result; i++) { stepBrawl(g, {}); maxWave = Math.max(maxWave, g.wave); }
+    for (let i = 0; i < 60 * 240 && !g.result; i++) {
+      // 這項驗證關注 CPU 尋敵、出生與換波；避免隨機損血先結束在第一波。
+      for (const f of g.fighters) if (f.team === 0) f.hp = f.maxHp;
+      stepBrawl(g, {});
+      maxWave = Math.max(maxWave, g.wave);
+    }
     for (const f of g.fighters) { expect(Number.isFinite(f.x + f.y + f.hp)).toBe(true); }
-    expect(maxWave).toBeGreaterThanOrEqual(1);
+    expect(maxWave).toBe(3);
+    expect(g.result).toEqual({ win: true, team: 0 });
   });
   it('隊伍模式打到一方全倒', () => {
     const g = createBrawl('teams', [], 9);

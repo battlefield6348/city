@@ -2961,4 +2961,4 @@ S122 提交範圍 `e6e634e..755a6d9`（中間夾著 S121 的 `fcc4244`、`cd7e47
 
 功能已完成，待使用者遊玩驗收。兩台機台共用手作機殼、CRT CanvasTexture 與視角推近／還原流程；人在遊戲室時跑低頻展示，按 E 後延遲載入完整遊戲。第一台《霓街擂台》有單人對 CPU／雙人、跳蹲攻防、飛行物、三組方向指令招式與兩勝回合；第二台《霧嶺八門》有三波合作／2v2、雙人選角、三段連擊、跑攻、跳攻、格擋、隱藏人物暗號、冰火合流與雲掌覺醒。四張機台旁手寫紙條可準心選取並放大閱讀。
 
-驗證：街機 Vitest 25 項通過；`vue-tsc --build`、production build 通過；瀏覽器實際走到兩台機台前完成開啟、單／雙人按鍵、暗號、冰火合流、紙條閱讀及 Escape 還原鏡頭。全站 1254 項既有測試通過、4 項失敗（`architecture`、`homeGarage`、`mazu`、`sansa`），同樣在未含 S204 的 main 重現，非本段引入。指南影響：無需更新；本段僅為城市住家遊戲室，並以 `node tools/check-guide-impact.mjs --base 64a4cf9` 確認沒有城市外功能修改。
+驗證：街機 Vitest 26 項通過；`vue-tsc --build`、production build 通過；瀏覽器實際走到兩台機台前完成開啟、單／雙人按鍵、暗號、冰火合流、紙條閱讀及 Escape 還原鏡頭。全站 1255 項測試通過、4 項失敗（`architecture`、`homeGarage`、`mazu`、`sansa`），同樣在未含 S204 的 main 重現，非本段引入；全量並行測試另有 `roadTiles`、`kaijuArt` 超過 5 秒，兩項單獨重跑共 24 tests 全通過。全量審查修正時間到後未完成攻擊仍能改血量，並加強 CPU 確實跑到合作第三波的測試。指南影響：無需更新；本段僅為城市住家遊戲室，並以 `node tools/check-guide-impact.mjs --base 64a4cf9` 確認沒有城市外功能修改。
