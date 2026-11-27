@@ -1,0 +1,172 @@
+{
+ "tasen": {
+  "cell": [
+   139,
+   121
+  ],
+  "anchor": [
+   63,
+   113
+  ],
+  "height": 78,
+  "anims": {
+   "idle": {
+    "row": 0,
+    "n": 16
+   },
+   "walk": {
+    "row": 1,
+    "n": 16
+   },
+   "crouch": {
+    "row": 2,
+    "n": 2
+   },
+   "jump": {
+    "row": 3,
+    "n": 8
+   },
+   "punch": {
+    "row": 4,
+    "n": 9
+   },
+   "kick": {
+    "row": 5,
+    "n": 8
+   },
+   "cpunch": {
+    "row": 6,
+    "n": 9
+   },
+   "ckick": {
+    "row": 7,
+    "n": 10
+   },
+   "jpunch": {
+    "row": 8,
+    "n": 6
+   },
+   "jkick": {
+    "row": 9,
+    "n": 10
+   },
+   "rising": {
+    "row": 10,
+    "n": 6
+   },
+   "spin": {
+    "row": 11,
+    "n": 9
+   },
+   "cast": {
+    "row": 12,
+    "n": 12
+   },
+   "hit": {
+    "row": 13,
+    "n": 5
+   },
+   "block": {
+    "row": 14,
+    "n": 3
+   },
+   "down": {
+    "row": 15,
+    "n": 3
+   },
+   "getup": {
+    "row": 16,
+    "n": 3
+   },
+   "win": {
+    "row": 17,
+    "n": 9
+   }
+  }
+ },
+ "male-tasen": {
+  "cell": [
+   158,
+   137
+  ],
+  "anchor": [
+   72,
+   128
+  ],
+  "height": 88,
+  "anims": {
+   "idle": {
+    "row": 0,
+    "n": 16
+   },
+   "walk": {
+    "row": 1,
+    "n": 16
+   },
+   "crouch": {
+    "row": 2,
+    "n": 2
+   },
+   "jump": {
+    "row": 3,
+    "n": 8
+   },
+   "punch": {
+    "row": 4,
+    "n": 9
+   },
+   "kick": {
+    "row": 5,
+    "n": 8
+   },
+   "cpunch": {
+    "row": 6,
+    "n": 9
+   },
+   "ckick": {
+    "row": 7,
+    "n": 10
+   },
+   "jpunch": {
+    "row": 8,
+    "n": 6
+   },
+   "jkick": {
+    "row": 9,
+    "n": 10
+   },
+   "rising": {
+    "row": 10,
+    "n": 6
+   },
+   "spin": {
+    "row": 11,
+    "n": 9
+   },
+   "cast": {
+    "row": 12,
+    "n": 12
+   },
+   "hit": {
+    "row": 13,
+    "n": 5
+   },
+   "block": {
+    "row": 14,
+    "n": 3
+   },
+   "down": {
+    "row": 15,
+    "n": 3
+   },
+   "getup": {
+    "row": 16,
+    "n": 3
+   },
+   "win": {
+    "row": 17,
+    "n": 6
+   }
+  }
+ }
+}

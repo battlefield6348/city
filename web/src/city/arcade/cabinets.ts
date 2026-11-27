@@ -134,17 +134,33 @@ export class HomeArcades {
   private lastUpload = -1;
   private ray = new THREE.Raycaster();
   private crosshair = new THREE.Vector2();
+  private tmp = new THREE.Vector3();
   attach(parent: THREE.Group) {
     parent.add(this.machines.duel.model.group,this.machines.brawl.model.group);
   }
   detach() {
     for (const cabinet of Object.values(this.machines)) cabinet.model.group.removeFromParent();
   }
+  /** 準心壓在紙上就算；沒壓準但紙條在準心附近（約 8°）也算，最近的優先，不用瞄得很精準。 */
   target(id: ArcadeId, camera: THREE.Camera): ArcadeAnchor {
     this.ray.setFromCamera(this.crosshair,camera);
     const nearby = this.machines[id].model.notes;
     const hit = this.ray.intersectObjects(nearby.map(n => n.mesh),false)[0];
-    return hit ? hit.object.userData.anchor as ArcadeAnchor : { id,note:null };
+    if (hit) return hit.object.userData.anchor as ArcadeAnchor;
+    const forward = this.ray.ray.direction;
+    let best: ArcadeAnchor | null = null, bestAngle = 0.14;
+    for (const n of nearby) {
+      n.mesh.getWorldPosition(this.tmp);
+      const angle = this.tmp.sub(camera.position).normalize().angleTo(forward);
+      if (angle < bestAngle) { bestAngle = angle; best = n.mesh.userData.anchor as ArcadeAnchor; }
+    }
+    return best ?? { id,note:null };
+  }
+  /** 紙條在世界座標的中心，閱讀時鏡頭往這裡靠。 */
+  notePosition(anchor: ArcadeAnchor): THREE.Vector3 | null {
+    if (anchor.note === null) return null;
+    const mesh = this.machines[anchor.id].model.notes[anchor.note]?.mesh;
+    return mesh ? mesh.getWorldPosition(new THREE.Vector3()) : null;
   }
   session(anchor: ArcadeAnchor): ArcadeSession {
     const cabinet = this.machines[anchor.id];

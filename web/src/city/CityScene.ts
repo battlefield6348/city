@@ -2148,8 +2148,10 @@ export class CityScene {
     if (!near || !this.home || !this.homeView || !this.events.arcade || this.paused || this.dead !== null || this.driving || this.inVehicle || this.flight || this.tower) return false;
     const anchor = note === undefined ? near : { id: near.id, note };
     if (anchor.note !== null && !notesFor(anchor.id)[anchor.note]) return false;
-    const screen = new THREE.Vector3(this.home.center.x + cabinets[anchor.id].x, 0.336, this.home.center.z + cabinetZ - 0.066);
-    const target = screen.clone().add(new THREE.Vector3(0, 0.043, -Math.max(0.285, 0.22 / this.camera.aspect)));
+    const paper = this.homeView.arcades.notePosition(anchor);
+    // 讀紙條：鏡頭貼近紙面（約 0.17）；玩遊戲：退到螢幕前
+    const screen = paper ?? new THREE.Vector3(this.home.center.x + cabinets[anchor.id].x, 0.336, this.home.center.z + cabinetZ - 0.066);
+    const target = paper ? screen.clone().add(new THREE.Vector3(0, 0, -0.17)) : screen.clone().add(new THREE.Vector3(0, 0.043, -Math.max(0.285, 0.22 / this.camera.aspect)));
     this.arcadeCamera = {
       position: this.camera.position.clone(), look: this.camera.quaternion.clone(), target,
       facing: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(target, screen, this.camera.up)),
@@ -12076,7 +12078,7 @@ export class CityScene {
     if (this.sprayHeld) return this.sprayLabel();
     if (this.nearSprayer()) return '噴壺 · 按 E 拿起來幫 Zark 洗澡';
     const anchor = this.nearHomeArcade();
-    if (anchor) return anchor.note === null ? cabinets[anchor.id].title + ' · 按 E 遊玩' : notesFor(anchor.id)[anchor.note]!.title + ' · 按 E 閱讀';
+    if (anchor) return anchor.note === null ? cabinets[anchor.id].title + ' · 按 E 遊玩（對準下方的紙條按 E 可閱讀）' : notesFor(anchor.id)[anchor.note]!.title + ' · 按 E 閱讀';
     const homeUse = this.homeUseAt(feet);
     if (homeUse) return this.homeUseLabel(homeUse);
     if (nearHomeBed(this.home, this.eye, feet)) {

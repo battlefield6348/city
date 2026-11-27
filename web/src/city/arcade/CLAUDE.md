@@ -8,7 +8,12 @@ S204 住家遊戲室的兩台本機街機。遊戲只存在目前瀏覽器，不
 - `cabinets.ts`：Three.js 機台、CRT CanvasTexture、紙條 mesh，以及 off／demo／play 生命週期。離開遊戲室要停 demo；城市重建要 `detach` 後沿用 `HomeArcades`，不可重建 canvas 讓遊戲畫面閃爍。
 - `artwork.ts`：跑馬燈與紙條 Canvas 內容。
 - `input.ts`：遊戲專用鍵盤與固定 60 Hz loop。遊戲鍵在 capture 階段 `stopPropagation`，Escape 留給 `CityArcade` 關閉，不能讓 Enter／E 等漏回城市。
-- `figure.ts`：兩款遊戲共用的積木人物繪製。
+- `sprites.ts`：真實精靈圖的載入快取、`Clip`（橫向條狀圖或圖集單列）、繪製、白閃與色相旋轉。素材放 `web/public/arcade/`。
+- `fx.ts`：PVFX Foundry 特效圖集（圖加瘦身 json）的播放。
+- `text.ts`：畫面文字。
+- `OFFICIAL_ASSETS.md`：所有素材的名稱、作者、來源、授權、可商用／修改／再散布、原檔與實際使用檔。新增或換素材先更新這份。
+- 素材匯入：`python3 web/scripts/arcade-assets.py [原始素材資料夾]`。只會把有用到的檔案複製進 `public/arcade/`，Tasen／Male Tasen 重新打包成小圖集並寫出 `duel/atlas.json`。不准手動把整包素材丟進 repo。
+- 角色與場景一律用素材包裡的精靈與背景，不准再用 Canvas 矩形、圓弧、線條拼人物或場景。
 - `duel/`、`brawl/`：各遊戲規則、畫面和測試，詳見子目錄文件。
 
 ## 生命週期與效能

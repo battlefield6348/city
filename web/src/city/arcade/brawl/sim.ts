@@ -10,11 +10,11 @@ export type AttackKey = 'a1' | 'a2' | 'a3' | 'dash' | 'air';
 
 interface AttackData { mult: number; reach: number; start: number; active: number; recover: number; down?: boolean; adv?: number }
 export const ATTACKS: Record<AttackKey, AttackData> = {
-  a1: { mult: 1, reach: 27, start: 4, active: 3, recover: 10 },
-  a2: { mult: 1, reach: 27, start: 4, active: 3, recover: 10 },
-  a3: { mult: 1.7, reach: 31, start: 6, active: 3, recover: 18, down: true },
-  dash: { mult: 1.8, reach: 31, start: 2, active: 14, recover: 20, down: true, adv: 2.6 },
-  air: { mult: 1.3, reach: 25, start: 2, active: 18, recover: 0 },
+  a1: { mult: 1, reach: 42, start: 4, active: 3, recover: 10 },
+  a2: { mult: 1, reach: 42, start: 4, active: 3, recover: 10 },
+  a3: { mult: 1.7, reach: 48, start: 6, active: 3, recover: 18, down: true },
+  dash: { mult: 1.8, reach: 48, start: 2, active: 14, recover: 20, down: true, adv: 2.6 },
+  air: { mult: 1.3, reach: 40, start: 2, active: 18, recover: 0 },
 };
 
 export interface Inp { dx: number; dy: number; attack: boolean; jump: boolean; guard: boolean }
@@ -139,11 +139,11 @@ function cpuInput(g: Brawl, f: Brawler): Inp {
   if (ai.guard > 0) { ai.guard--; inp.guard = true; return inp; }
   const dx = tgt.x - f.x, dy = tgt.y - f.y;
   const reach = ATTACKS.a1.reach;
-  const standoff = reach - 6;
+  const standoff = reach - 9;
   const rowGap = Math.abs(dy);
   if (rowGap > 6) inp.dy = Math.sign(dy);
   if (Math.abs(dx) > standoff) inp.dx = Math.sign(dx);
-  else if (Math.abs(dx) < 10) inp.dx = -Math.sign(dx || 1);
+  else if (Math.abs(dx) < 15) inp.dx = -Math.sign(dx || 1);
   const near = Math.abs(dx) <= reach && rowGap <= 8;
   if (ai.cool > 0) ai.cool--;
   if (near) {
@@ -253,7 +253,7 @@ function separate(g: Brawl) {
   for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
     const a = list[i]!, b = list[j]!;
     const dx = a.x - b.x, dy = a.y - b.y;
-    if (Math.abs(dx) < 11 && Math.abs(dy) < 5) {
+    if (Math.abs(dx) < 16 && Math.abs(dy) < 6) {
       const s = dx === 0 ? (a.id < b.id ? -1 : 1) : Math.sign(dx);
       a.x += s * 0.6; b.x -= s * 0.6;
     }
@@ -297,7 +297,7 @@ function spawn(g: Brawl) {
 export function stepBrawl(g: Brawl, humans: Record<number, Inp>) {
   g.frame++;
   for (const b of g.bursts) b.t++;
-  g.bursts = g.bursts.filter(b => b.t < 14);
+  g.bursts = g.bursts.filter(b => b.t < 24);
   if (g.banner && --g.banner.t <= 0) g.banner = null;
   if (g.fusion && ++g.fusion.t > 60) g.fusion = null;
   if (g.result) { g.resultT++; }

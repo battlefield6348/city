@@ -1,8 +1,12 @@
-import { drawFigure, drawText, IDLE, type Pose } from '../figure';
+import { drawFx, preloadFx, type FxName } from '../fx';
+import { drawText } from '../text';
+import { drawClip, frameAt, frameOfProgress, preload } from '../sprites';
 import { NO_KEYS, runLoop, trackKeys, type Keys } from '../input';
 import { heroes, rosterFor, type HeroId } from './heroes';
 import { loadUnlocked, pushTyped, saveUnlocked, typedUnlock } from './secrets';
-import { AWAKE_FRAMES, ARENA, createBrawl, stepBrawl, type Brawl, type Brawler, type Inp, type Mode, type Pick } from './sim';
+import { assetPaths, rigs, type Anim } from './look';
+import { drawStage, stageIds, stagePaths, type StageId } from './stages';
+import { ATTACKS, AWAKE_FRAMES, ARENA, createBrawl, stepBrawl, type Brawl, type Brawler, type Inp, type Mode, type Pick } from './sim';
 
 const W = 480, H = 360;
 const TEAM_COLOR = ['#4cc4ff', '#ff6a4c'];
@@ -18,74 +22,68 @@ function readInput(keys: Keys, slot: 1 | 2): Inp {
   };
 }
 
-function poseOf(f: Brawler, frame: number): Pose {
-  const base: Pose = { ...IDLE, flash: f.flash > 0, lift: f.z };
-  const swing = Math.sin(frame * 0.3 + f.id) * 0.55;
+function scaleAt(y: number) { return 0.9 + (y - ARENA.y0) / (ARENA.y1 - ARENA.y0) * 0.2; }
+
+interface Shot { anim: Anim; frame: number; rot: number; lift: number }
+
+/** 遊戲狀態 → 真實精靈動畫與格數。 */
+function shotOf(f: Brawler, g: Brawl): Shot {
+  const rig = rigs[f.hero], c = rig.clips;
+  const tick = g.frame + f.id * 7;
+  const lie = rig.lieRotation ?? 0;
+  const still = { rot: 0, lift: f.z };
+  if (f.dead) return lie ? { anim: 'lie', frame: 0, rot: lie, lift: 0 } : { anim: 'death', frame: frameOfProgress(c.death, f.gone / 36), rot: 0, lift: 0 };
   switch (f.state) {
-    case 'walk': return { ...base, armF: 0.4 + swing, armB: 0.3 - swing, legF: swing, legB: -swing };
-    case 'run': { const s = Math.sin(frame * 0.5 + f.id) * 0.9; return { ...base, lean: 0.35, armF: 0.7 + s, armB: 0.7 - s, legF: s, legB: -s }; }
-    case 'jump': return { ...base, armF: 1.6, armB: 1.2, legF: 0.8, legB: -0.3 };
-    case 'guard': return { ...base, crouch: 0.3, lean: -0.1, armF: 1.9, armB: 1.7 };
-    case 'hurt': return { ...base, lean: -0.35, armF: -0.6, armB: -0.9 };
-    case 'down': return f.z > 0 ? { ...base, tilt: -0.9, armF: -0.8, armB: -0.6 } : { ...base, tilt: -1.5, lift: 0, armF: 0.2, armB: 0.1 };
-    case 'fused': return { ...base, armF: 2.8, armB: 2.5, legF: 0.3, legB: -0.3 };
-    case 'attack': {
-      const p = Math.min(1, f.t / 5);
-      if (f.atk === 'a1') return { ...base, lean: 0.15, armF: 1.57 * p + 0.2, armB: 0.9 };
-      if (f.atk === 'a2') return { ...base, lean: 0.2, armF: 0.5, armB: 1.57 * p + 0.2, legB: -0.3 };
-      if (f.atk === 'a3') return { ...base, lean: -0.2, armF: 0.2, legF: 1.6 * p, legB: -0.2 };
-      if (f.atk === 'dash') return { ...base, lean: 0.55, armF: 1.7, armB: 1.5, legF: 0.9, legB: -0.5 };
-      return { ...base, lean: -0.2, armF: 0.4, legF: 1.5, legB: 0.2 };
+    case 'walk': return { anim: 'walk', frame: frameAt(c.walk, tick), ...still };
+    case 'run': return { anim: 'run', frame: frameAt(c.run, tick), ...still };
+    case 'jump': {
+      if (f.vz > 0.6) return { anim: 'jump', frame: 0, ...still };
+      if (f.vz > -1.4) return { anim: 'jump', frame: Math.min(1, c.jump.n - 1), ...still };
+      return { anim: 'fall', frame: Math.min(c.fall.n - 1, 1), ...still };
     }
-    default: return { ...base, armF: 0.5 + Math.sin(frame * 0.08 + f.id) * 0.05 };
+    case 'guard': return { anim: 'idle', frame: 0, ...still };
+    case 'hurt': return { anim: 'hurt', frame: frameOfProgress(c.hurt, f.t / 16), ...still };
+    case 'down':
+      if (f.z > 0 || f.launched) return lie ? { anim: 'hurt', frame: 0, rot: lie * 0.6, lift: f.z } : { anim: 'fall', frame: f.vz > 0 ? 0 : Math.min(c.fall.n - 1, 1), ...still };
+      return lie ? { anim: 'lie', frame: 0, rot: lie, lift: 0 } : { anim: 'lie', frame: c.lie.n - 1, rot: 0, lift: 0 };
+    case 'fused': return { anim: 'idle', frame: frameAt(c.idle, tick), ...still };
+    case 'attack': {
+      const key = f.atk!, d = ATTACKS[key], anim = key as Anim;
+      const total = key === 'air' ? d.start + d.active : d.start + d.active + d.recover;
+      return { anim, frame: frameOfProgress(c[anim], f.t / total), ...still };
+    }
+    default: return { anim: 'idle', frame: frameAt(c.idle, tick), ...still };
   }
 }
 
-function scaleAt(y: number) { return 0.6 + (y - ARENA.y0) / (ARENA.y1 - ARENA.y0) * 0.13; }
+const BURST_FX: Record<'hit' | 'guard' | 'fire' | 'ice', FxName> = {
+  hit: 'impacts-punch-hit', guard: 'impacts-block-guard', fire: 'projectiles-fireball-impact', ice: 'ice-ice-cast',
+};
+const FX_NEEDED: FxName[] = ['impacts-punch-hit', 'impacts-block-guard', 'projectiles-fireball-impact', 'ice-ice-cast', 'fire-phoenix-burst', 'ice-frost-nova',
+  'status-power-up-aura', 'status-frozen-chill', 'ice-frost-armor'];
 
-function drawBackdrop(ctx: CanvasRenderingContext2D, frame: number) {
-  const sky = ctx.createLinearGradient(0, 0, 0, 230);
-  sky.addColorStop(0, '#b9d5d1'); sky.addColorStop(1, '#6a9b95');
-  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, 230);
-  ctx.fillStyle = '#7ba9a3';
-  ctx.beginPath(); ctx.moveTo(0, 190); for (let x = 0; x <= W; x += 40) ctx.lineTo(x, 100 + Math.abs(Math.sin(x * 0.021)) * 70); ctx.lineTo(W, 190); ctx.fill();
-  ctx.fillStyle = '#4f827d';
-  ctx.beginPath(); ctx.moveTo(0, 200); for (let x = 0; x <= W; x += 30) ctx.lineTo(x, 140 + Math.abs(Math.sin(x * 0.033 + 1)) * 56); ctx.lineTo(W, 200); ctx.fill();
-  // eight-gate frame
-  ctx.fillStyle = '#7a2e2a';
-  for (const x of [70, 200, 280, 410]) ctx.fillRect(x - 6, 96, 12, 140);
-  ctx.fillStyle = '#5d211f'; ctx.fillRect(48, 92, 384, 12); ctx.fillRect(60, 112, 360, 8);
-  ctx.fillStyle = '#e8c872'; for (let i = 0; i < 8; i++) ctx.fillRect(70 + i * 44, 100, 10, 4);
-  // pines
-  ctx.fillStyle = '#2d554f';
-  for (const x of [20, 120, 360, 450]) { for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.moveTo(x, 130 + i * 24); ctx.lineTo(x + 28 - i * 3, 160 + i * 24); ctx.lineTo(x - 28 + i * 3, 160 + i * 24); ctx.fill(); } }
-  ctx.fillStyle = '#9c8566'; ctx.fillRect(0, 226, W, H - 226);
-  ctx.strokeStyle = '#7d694e'; ctx.lineWidth = 1;
-  for (let i = 0; i < 10; i++) { const y = 226 + i * i * 1.4; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
-  for (let i = -8; i <= 8; i++) { ctx.beginPath(); ctx.moveTo(W / 2 + i * 22, 226); ctx.lineTo(W / 2 + i * 60, H); ctx.stroke(); }
-  // mist
-  for (let i = 0; i < 3; i++) {
-    ctx.fillStyle = '#ffffff22';
-    const x = ((frame * (0.2 + i * 0.1) + i * 170) % (W + 240)) - 120;
-    ctx.beginPath(); ctx.ellipse(x, 214 + i * 6, 130, 12 + i * 3, 0, 0, Math.PI * 2); ctx.fill();
-  }
+function stageOf(g: Brawl, scene: string): StageId {
+  if (scene !== 'play') return 'forest';
+  if (g.mode === 'teams') return 'fort';
+  return stageIds[Math.min(2, Math.max(0, g.wave - 1))]!;
 }
 
-function drawFighter(ctx: CanvasRenderingContext2D, f: Brawler, frame: number, alpha = 1) {
-  const sc = scaleAt(f.y);
-  const hero = heroes[f.hero];
-  ctx.globalAlpha = (f.dead ? Math.max(0.25, 1 - f.gone / 90) : 1) * alpha;
+function drawFighter(ctx: CanvasRenderingContext2D, f: Brawler, g: Brawl, alpha = 1) {
+  const sc = scaleAt(f.y), rig = rigs[f.hero];
+  const fade = f.dead ? Math.max(0.25, 1 - f.gone / 90) : 1;
+  ctx.globalAlpha = fade * alpha;
   if (alpha === 1) {
-    ctx.fillStyle = '#0000004d'; ctx.beginPath(); ctx.ellipse(f.x, f.y + 2, 17 * sc - f.z / 10, 5 * sc, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#0000004d'; ctx.beginPath(); ctx.ellipse(f.x, f.y + 2, 19 * sc - f.z / 10, 5.5 * sc, 0, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = TEAM_COLOR[f.team]!; ctx.lineWidth = 2; ctx.globalAlpha *= 0.8;
-    ctx.beginPath(); ctx.ellipse(f.x, f.y + 2, 21 * sc, 6 * sc, 0, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = f.dead ? Math.max(0.25, 1 - f.gone / 90) : 1;
+    ctx.beginPath(); ctx.ellipse(f.x, f.y + 2, 23 * sc, 6.5 * sc, 0, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = fade * alpha;
   }
-  if (f.awake > 0 && alpha === 1) {
-    const pulse = 0.35 + Math.sin(frame * 0.3) * 0.15;
-    ctx.fillStyle = `rgba(255,250,210,${pulse})`; ctx.beginPath(); ctx.ellipse(f.x, f.y - 30 * sc - f.z, 26 * sc, 46 * sc, 0, 0, Math.PI * 2); ctx.fill();
+  if (f.awake > 0 && alpha === 1) drawFx(ctx, 'status-power-up-aura', g.frame, f.x, f.y - f.z + 4, 1.3, { loop: true, alpha: 0.9 });
+  const s = shotOf(f, g);
+  drawClip(ctx, rig.clips[s.anim], s.frame, f.x, f.y, f.face, rig.scale * sc, { flash: f.flash > 0, hue: rig.hue, rot: s.rot, lift: s.lift });
+  if (alpha === 1) {
+    if (f.state === 'guard') drawFx(ctx, 'ice-frost-armor', g.frame + f.id * 5, f.x, f.y - f.z + 6, 0.9, { loop: true, alpha: 0.75 });
+    if (f.slow > 0) drawFx(ctx, 'status-frozen-chill', g.frame + f.id * 3, f.x, f.y - f.z + 4, 0.9, { loop: true, alpha: 0.85 });
   }
-  drawFigure(ctx, f.x, f.y, f.face, hero.look, poseOf(f, frame), sc);
-  if (f.slow > 0 && alpha === 1) { ctx.fillStyle = '#9fe0ff55'; ctx.fillRect(f.x - 9 * sc, f.y - f.z - 80 * sc, 18 * sc, 80 * sc); }
   ctx.globalAlpha = 1;
 }
 
@@ -94,14 +92,14 @@ function covered(g: Brawl, f: Brawler): boolean {
   return g.fighters.some(o => o !== f && !o.dead && o.y > f.y + 2 && Math.abs(o.x - f.x) < 20 && Math.abs(o.z - f.z) < 40);
 }
 
-function drawGame(ctx: CanvasRenderingContext2D, g: Brawl) {
-  drawBackdrop(ctx, g.frame);
+function drawGame(ctx: CanvasRenderingContext2D, g: Brawl, scene: string) {
+  drawStage(ctx, stageOf(g, scene), g.frame, W, H);
   const order = [...g.fighters].sort((a, b) => Number(!a.dead) - Number(!b.dead) || a.y - b.y);
-  for (const f of order) drawFighter(ctx, f, g.frame);
+  for (const f of order) drawFighter(ctx, f, g);
   // anyone a player controls stays readable behind a crowd: ghost outline and a marker on top of everything
   for (const f of g.fighters) {
     if (f.slot === 0) continue;
-    if (!f.dead && covered(g, f)) drawFighter(ctx, f, g.frame, 0.4);
+    if (!f.dead && covered(g, f)) drawFighter(ctx, f, g, 0.4);
     const sc = scaleAt(f.y), x = f.x, y = f.y - f.z - 92 * sc;
     ctx.globalAlpha = f.dead ? 0.35 : 1;
     ctx.fillStyle = f.slot === 1 ? '#ff4f6a' : '#4f8bff';
@@ -110,16 +108,14 @@ function drawGame(ctx: CanvasRenderingContext2D, g: Brawl) {
     ctx.globalAlpha = 1;
   }
   for (const b of g.bursts) {
-    const sc = scaleAt(b.y), r = (6 + b.t * 1.4) * sc * 1.4, cx = b.x, cy = b.y - b.z * sc;
-    const color = { hit: '#fff2a8', guard: '#9fd6ff', fire: '#ff9a3c', ice: '#a8ecff' }[b.kind];
-    ctx.strokeStyle = color; ctx.lineWidth = 2;
-    for (let a = 0; a < 7; a++) { const ang = a * 0.9 + b.t * 0.12; ctx.beginPath(); ctx.moveTo(cx + Math.cos(ang) * r * 0.4, cy + Math.sin(ang) * r * 0.4); ctx.lineTo(cx + Math.cos(ang) * r, cy + Math.sin(ang) * r); ctx.stroke(); }
+    const sc = scaleAt(b.y);
+    drawFx(ctx, BURST_FX[b.kind], b.t * 1.6, b.x, b.y - b.z * sc, 1.25 * sc);
   }
   if (g.fusion) {
-    const t = g.fusion.t, r = t * 9;
-    const grad = ctx.createRadialGradient(g.fusion.x, g.fusion.y - 20, 4, g.fusion.x, g.fusion.y - 20, r + 8);
-    grad.addColorStop(0, 'rgba(255,255,255,0.9)'); grad.addColorStop(0.5, 'rgba(255,160,70,0.5)'); grad.addColorStop(0.75, 'rgba(120,220,255,0.4)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.globalAlpha = Math.max(0, 1 - t / 60); ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
+    const t = g.fusion.t, fx = g.fusion.x, fy = g.fusion.y;
+    drawFx(ctx, 'fire-phoenix-burst', t * 0.9, fx - 34, fy + 10, 1.9);
+    drawFx(ctx, 'ice-frost-nova', t * 0.9, fx + 34, fy + 10, 1.9);
+    if (t < 14) { ctx.globalAlpha = (1 - t / 14) * 0.8; ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
   }
 }
 
@@ -165,6 +161,8 @@ export function mount(canvas: HTMLCanvasElement, demo: boolean): () => void {
   let mode: Mode = 'coop';
   let menu = 0, sceneT = 0, wantP2 = false;
   let picks: [PickState, PickState] = [{ joined: true, idx: 0, team: 0, done: false }, { joined: false, idx: 1, team: 1, done: false }];
+  let ready = false, alive = true;
+  void Promise.all([preload([...assetPaths(), ...stagePaths()]), preloadFx(FX_NEEDED)]).then(() => { ready = alive; canvas.dataset.brawlAssets = '1'; });
   const publish = () => { canvas.dataset.brawlScene = scene; };
   publish();
   const go = (next: Scene) => { scene = next; sceneT = 0; publish(); };
@@ -183,6 +181,7 @@ export function mount(canvas: HTMLCanvasElement, demo: boolean): () => void {
   };
 
   const step = () => {
+    if (!ready) { keys.endFrame(); return; }
     sceneT++;
     if (toast > 0) toast--;
     const e = keys.edge;
@@ -215,7 +214,8 @@ export function mount(canvas: HTMLCanvasElement, demo: boolean): () => void {
   };
 
   const draw = () => {
-    drawGame(ctx, g);
+    if (!ready) { ctx.fillStyle = '#05100e'; ctx.fillRect(0, 0, W, H); drawText(ctx, 'LOADING…', W / 2, H / 2, 22, '#fcf1ce'); return; }
+    drawGame(ctx, g, scene);
     if (scene !== 'title') drawHud(ctx, g);
     if (scene === 'title') {
       ctx.fillStyle = '#05100ecc'; ctx.fillRect(0, 70, W, 220);
@@ -238,7 +238,8 @@ export function mount(canvas: HTMLCanvasElement, demo: boolean): () => void {
         if (!p.joined) { drawText(ctx, 'P2 按 , 加入', x, 190, 16, '#ffffff88'); return; }
         const id: HeroId = roster[p.idx % roster.length]!;
         const hero = heroes[id];
-        drawFigure(ctx, x, 190, 1, hero.look, { ...IDLE, armF: 0.6 + Math.sin(sceneT * 0.1) * 0.05 }, 1.6);
+        const rig = rigs[id];
+        drawClip(ctx, rig.clips.idle, frameAt(rig.clips.idle, sceneT), x, 196, 1, rig.scale * 1.35, { hue: rig.hue });
         drawText(ctx, (i + 1) + 'P ' + hero.name + (p.done ? ' ✔' : ''), x, 232, 20, p.done ? '#8fe3d2' : '#fff2a8');
         drawText(ctx, hero.blurb, x, 254, 13, '#c9d9d4');
         if (mode === 'teams') drawText(ctx, p.team === 0 ? '藍隊' : '紅隊', x, 276, 16, TEAM_COLOR[p.team]!);
@@ -259,5 +260,5 @@ export function mount(canvas: HTMLCanvasElement, demo: boolean): () => void {
   };
   if (import.meta.env.DEV) (canvas as HTMLCanvasElement & { arcadeDebug?: () => unknown }).arcadeDebug = () => g; // 開發驗證用：瀏覽器測試直接讀遊戲狀態
   const stop = runLoop(step, draw);
-  return () => { stop(); keys.stop(); delete canvas.dataset.brawlScene; delete canvas.dataset.brawlUnlocked; };
+  return () => { alive = false; stop(); keys.stop(); delete canvas.dataset.brawlAssets; delete canvas.dataset.brawlScene; delete canvas.dataset.brawlUnlocked; };
 }

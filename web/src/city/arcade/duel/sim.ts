@@ -1,7 +1,7 @@
 import { duelCommands, numpad, recognize, type DuelMoveId } from './moves';
 import { rng } from '../input';
 
-export const STAGE = { left: 52, right: 588, floor: 392 };
+export const STAGE = { left: 52, right: 588, floor: 372 };
 export const MAX_HP = 100;
 export const ROUND_TIME = 60;
 const GRAVITY = 0.55;
@@ -253,7 +253,7 @@ function cpuInput(g: Duel, me: Fighter, o: Fighter): Inp {
 export function stepDuel(g: Duel, human: [Inp, Inp]) {
   g.frame++;
   for (const s of g.sparks) s.t++;
-  g.sparks = g.sparks.filter(s => s.t < 12);
+  g.sparks = g.sparks.filter(s => s.t < 24);
   g.phaseT++;
   const [a, b] = g.fighters;
   if (g.freeze > 0) { g.freeze--; return; }
