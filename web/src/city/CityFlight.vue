@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// 機場航廈的景點航線（S205）：先選路線，再坐上靠窗位、視角固定在機窗，看窗外從起飛、穿雲到抵達景點上空。
-// 只有自己看得到、不同步；Esc 由 CityView 收。
+// 機場航廈的景點航線（S205）：先選路線，再坐上右側靠窗位（鎖定滑鼠直接轉頭環顧機艙），看起飛、穿雲、富士山從旁經過，
+// 約 5 分鐘降落回機場、停妥後自動下飛機。只有自己看得到、不同步；Esc 由 CityView 收。
 import { onBeforeUnmount, ref, shallowRef, watch, nextTick } from 'vue';
 import { FlightView } from './flight/flightScene';
 import { PHASE_LABEL, ROUTES, type FlightPhase, type FlightRoute } from './flight/route';
@@ -8,6 +8,7 @@ import { PHASE_LABEL, ROUTES, type FlightPhase, type FlightRoute } from './fligh
 const emit = defineEmits<{ close: [] }>();
 const route = ref<FlightRoute | null>(null);
 const phase = ref<FlightPhase>('boarding');
+const seenFuji = ref(false); // 看過富士山就不再顯示「直接看富士山」
 const stage = ref<HTMLElement | null>(null);
 const view = shallowRef<FlightView | null>(null);
 
@@ -16,7 +17,8 @@ watch(route, async (r) => {
   view.value = null;
   if (!r) return;
   await nextTick();
-  if (stage.value) view.value = new FlightView(stage.value, (p) => (phase.value = p));
+  seenFuji.value = false;
+  if (stage.value) view.value = new FlightView(stage.value, (p) => { phase.value = p; if (p === 'fuji') seenFuji.value = true; }, () => emit('close'));
 });
 onBeforeUnmount(() => view.value?.dispose());
 </script>
@@ -34,12 +36,14 @@ onBeforeUnmount(() => view.value?.dispose());
     </div>
     <template v-else>
       <div ref="stage" class="flight-stage" />
-      <div class="flight-window" aria-hidden="true" />
       <div class="flight-hud">
         <span class="flight-phase" data-testid="flight-phase">{{ route.name }}航線 · {{ PHASE_LABEL[phase] }}</span>
-        <button v-if="phase !== 'arrive' && phase !== 'view'" type="button" @click="view?.skip()">直接看{{ route.name }}</button>
+        <button v-if="!seenFuji" type="button" @click="view?.skip()">直接看{{ route.name }}</button>
+        <button type="button" @click="view?.lookOut()">看窗外</button>
         <button type="button" @click="emit('close')">✕ 下飛機（Esc）</button>
       </div>
+      <p class="flight-tip">移動滑鼠轉頭 · 滾輪拉近拉遠 · Esc 放開滑鼠（點畫面再鎖定）</p>
+      <p class="flight-credit">地形・航空写真：国土地理院</p>
     </template>
   </div>
 </template>
@@ -55,8 +59,9 @@ onBeforeUnmount(() => view.value?.dispose());
 .flight-leave { margin-top: 8px; border: 1px solid var(--iini-border); background: transparent; color: inherit; border-radius: 8px; padding: 6px 14px; font: inherit; cursor: pointer; }
 .flight-stage { position: absolute; inset: 0; }
 .flight-stage :deep(canvas) { display: block; width: 100%; height: 100%; }
-/* 機艙壁與圓角機窗：中間挖空，外面一大圈陰影當牆 */
-.flight-window { position: absolute; left: 50%; top: 50%; width: min(78vw, 64vh); height: min(96vw, 82vh); transform: translate(-50%, -50%); border-radius: 46% / 40%; box-shadow: 0 0 0 200vmax #d8d4cc, inset 0 0 0 14px #ece9e3, inset 0 0 0 18px #bdb8ae, inset 0 0 40px 22px rgba(0, 0, 0, 0.35); pointer-events: none; }
+.flight-tip, .flight-credit { position: absolute; margin: 0; padding: 4px 10px; border-radius: 6px; background: rgba(20, 24, 32, 0.6); color: #fff; font-size: 12px; pointer-events: none; }
+.flight-tip { bottom: 14px; left: 50%; transform: translateX(-50%); }
+.flight-credit { bottom: 14px; right: 16px; }
 .flight-hud { position: absolute; top: 14px; left: 16px; right: 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
 .flight-phase { margin-right: auto; padding: 6px 12px; border-radius: 8px; background: rgba(20, 24, 32, 0.78); color: #fff; font-weight: 600; }
 .flight-hud button { border: 0; border-radius: 8px; padding: 6px 12px; background: rgba(20, 24, 32, 0.78); color: #fff; font: inherit; cursor: pointer; }

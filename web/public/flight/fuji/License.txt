@@ -1,0 +1,8 @@
+富士山一帶的地形與航空照片（S205 景點航線）
+
+出典：国土地理院（地理院タイル）
+- 標高タイル dem_png（z11）：https://cyberjapandata.gsi.go.jp/xyz/dem_png/{z}/{x}/{y}.png
+- 全国最新写真（シームレス）seamlessphoto（z12）：https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg
+範圍：z12 圖磚 x 3622–3631、y 1612–1621（約 80 × 80 公里，富士山頂在中間偏左上）
+利用規約：https://maps.gsi.go.jp/development/ichiran.html （國土地理院コンテンツ利用規約，相容 CC BY 4.0；使用時要標示出典，畫面右下角已標示）
+產生方式：tools/fetch-fuji-terrain.cjs 拼接；photo.jpg 2048²、height.bin 640² Uint16（0.1 公尺，北在上）

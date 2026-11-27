@@ -1319,7 +1319,7 @@ function onPhoneKey(e: KeyboardEvent) {
   if (isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
   if (civicOpen.value || guildOpen.value || notebookOpen.value) return; // 選單（naive-ui 自己處理 Esc）與公會自己收按鍵
   if (rebuildHud.value) return; // 擺盪重蓋中（S189）按鍵都給場景
-  if (flightOpen.value) { if (e.code === 'Escape') flightOpen.value = false; return; } // 景點航線（S205）
+  if (flightOpen.value) { if (e.code === 'Escape' && !document.pointerLockElement) flightOpen.value = false; return; } // 景點航線（S205）：鎖著滑鼠時 Esc 是放開滑鼠，再按一次才下飛機
   if (labOpen.value) { if (e.code === 'Escape') labOpen.value = false; return; } // 實驗室課程（S193）：← → 由 LabCourse 自己收
   if (ps6Open.value) { if (e.code === 'Escape') ps6Open.value = false; return; }
   if (workOpen.value) { if (e.code === 'Escape') workOpen.value = false; return; }
