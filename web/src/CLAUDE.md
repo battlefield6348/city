@@ -1,5 +1,7 @@
 # web/src/
 
+- S204：`city/arcade/` 是住家遊戲室兩台本機街機；`views/CityView.vue` 只保存目前 `ArcadeSession`，並以 `CityArcade.vue` 顯示操作列或紙條。街機按鍵在 capture 階段攔住，不可漏到 CityView 的聊天及城市快捷鍵。
+
 - S191：PeachOS 新增 Hop，`CityView` 獨立 Hop 封包沿用既有 WebSocket／車流主機，手機不控制模擬；其餘登入與共用導覽不變。
 
 前端原始碼根目錄。

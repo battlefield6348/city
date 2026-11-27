@@ -43,6 +43,8 @@ import CityCivic from '@/city/CityCivic.vue';
 import LabCourse from '@/lab/LabCourse.vue';
 import CityPs6Modal from '@/city/CityPs6Modal.vue';
 import CityWorkModal from '@/city/CityWorkModal.vue';
+import CityArcade from '@/city/CityArcade.vue';
+import type { ArcadeSession } from '@/city/arcade/cabinets';
 import type { LootBag, OwnedLoot } from '@/city/costco';
 import CityGossip from '@/city/CityGossip.vue';
 import CityGossipReader from '@/city/CityGossipReader.vue';
@@ -397,6 +399,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   'home-console': '沙發 · 按 E 坐下，坐下後按 I 看電視、按 P 開 PS5',
   'home-bed': '床 · 按 E 躺下',
   'home-desk': '書桌 · 按 E 打開電腦',
+  'home-arcade': '街機 · 按 E 遊玩',
   'home-notebook': '筆記本 · 按 E 翻開',
   'home-chair': '椅子 · 按 E 坐下',
   'home-study-chair': '書房椅子 · 按 E 坐下',
@@ -565,6 +568,7 @@ onMounted(async () => {
     lab: () => { labOpen.value = true; },
     ps6: () => { ps6Open.value = true; },
     work: () => { workOpen.value = true; },
+    arcade: session => { arcadeSession.value = session; },
     studyPc: () => { studyDockOpen.value = true; },
     pigReact: (reaction, msg) => {
       if (reaction === 'angry') message.warning(msg, { duration: 3200 });
@@ -814,6 +818,7 @@ const labAt = ref({ lesson: 'http', step: 0 });
 const guildOpen = ref(false);
 const ps6Open = ref(false);
 const workOpen = ref(false);
+const arcadeSession = shallowRef<ArcadeSession | null>(null); // 住家遊戲室街機（S204）
 const notebookOpen = ref(false); // 住家餐桌的筆記本（S171）
 const lootBag = ref<LootBag>({ ps5: false, gta6: false, unpaid: false });
 const ownedLoot = ref<OwnedLoot>({ ps5: false, gta6: false, method: null });
@@ -1227,7 +1232,7 @@ function sendChat(text: string) {
   scene.value?.say(null, text);
 }
 // 聖地面板不暫停（使用者要參拜時也能走動）：WASD 照走，走離聖地面板自動收起（場景的 templeAway）
-watch([cityHelpOpen, openKey, phoneOpen, mapOpen, chatOpen, gossipOpen, springBoardOpen, springScanning, springCloseup, civicOpen, guildOpen, ps6Open, workOpen, studyDockOpen, notebookOpen, labOpen, ageGateOpen], ([help, key, phone, map, chat, gossip, board, scanning, closeup, civic, guild, ps6, work, studyDock, notebook, lab, age]) => scene.value?.setPaused(help || !!key || phone || map || chat || gossip || board || scanning || closeup || civic || guild || ps6 || work || studyDock || notebook || lab || age));
+watch([cityHelpOpen, openKey, phoneOpen, mapOpen, chatOpen, gossipOpen, springBoardOpen, springScanning, springCloseup, civicOpen, guildOpen, ps6Open, workOpen, studyDockOpen, notebookOpen, labOpen, ageGateOpen, arcadeSession], ([help, key, phone, map, chat, gossip, board, scanning, closeup, civic, guild, ps6, work, studyDock, notebook, lab, age, arcade]) => scene.value?.setPaused(help || !!key || phone || map || chat || gossip || board || scanning || closeup || civic || guild || ps6 || work || studyDock || notebook || lab || age || !!arcade));
 // 打開那一刻人站的位置（手機開著人不會動）
 const phoneFrom = ref<Point | null>(null);
 const phoneTasks = computed(() => myTasks(issues.value, auth.user?.id ?? null, phoneFrom.value, layout.value.buildings));
@@ -1273,6 +1278,7 @@ function onPhoneKey(e: KeyboardEvent) {
   if (labOpen.value) { if (e.code === 'Escape') labOpen.value = false; return; } // 實驗室課程（S193）：← → 由 LabCourse 自己收
   if (ps6Open.value) { if (e.code === 'Escape') ps6Open.value = false; return; }
   if (workOpen.value) { if (e.code === 'Escape') workOpen.value = false; return; }
+  if (arcadeSession.value) return; // 街機（S204）：Esc 由 CityArcade 收，其他按鍵全給遊戲
   if (studyDockOpen.value) { if (e.code === 'Escape') studyDockOpen.value = false; return; }
   // 跟隨中 Esc 停止（S49）；詳細面板開著時 Esc 先給面板
   if (e.code === 'Escape' && followId.value !== null && !openKey.value) return scene.value?.follow(null);
@@ -1867,6 +1873,7 @@ onBeforeUnmount(offChange);
           @go-costco="ps6Open = false; scene?.goToCostco()"
         />
         <CityWorkModal :show="workOpen" @close="workOpen = false" />
+        <CityArcade :session="arcadeSession" @close="scene?.closeHomeArcade()" @retry="scene?.retryHomeArcade()" />
         <CityStudyDock
           v-if="studyDockOpen"
           :state="studyTv"
@@ -1942,7 +1949,7 @@ onBeforeUnmount(offChange);
               {{ promptLabel ?? CAR_HINT_TEXT[carHint] }}
             </div>
           </transition>
-          <div v-if="cityMode === 'walk' && !rebuildHud && carHint !== 'gunnery' && !locked && !cookView && !view2d && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !studyDockOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
+          <div v-if="cityMode === 'walk' && !rebuildHud && carHint !== 'gunnery' && !locked && !cookView && !view2d && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !arcadeSession && !studyDockOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
         </div>
         <city-phone
           ref="phoneRef"

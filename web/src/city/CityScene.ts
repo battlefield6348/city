@@ -110,6 +110,8 @@ import { RushView } from './ps5RushModel';
 import { atLabDoor } from './lab';
 import { fadeOutTitanTheme, playTitanTheme, stopTitanTheme, titanThemePlaying } from './sacredSound';
 import { makeLab } from './labModel';
+import { cabinets, cabinetZ, nearbyCabinet, notesFor } from './arcade/catalog';
+import type { ArcadeAnchor, ArcadeSession } from './arcade/cabinets';
 import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type DiscoMode, type HomeView, type HomeUseState } from './costcoModel';
 import { createHomePig, letPigOut, nearHomePig, petHomePig, PIG_MUD, PIG_SPRAYER, sprayPig, stepHomePig, washProgress, washStage, type HomePig } from './homePig';
 import { makePigWashView, type PigWashView } from './pigWashModel';
@@ -1579,6 +1581,7 @@ export interface CitySceneEvents {
   summonWheel?: (open: boolean, slot: SummonKind | null) => void; // 叫車輪盤（S144）
   ps6?: () => void; // 打開電玩小屋的 PS6 / PS5《GTA 6》電視畫面（S160）
   work?: () => void; // 一樓遊戲室電腦：快逃.jpg
+  arcade?: (session: ArcadeSession | null) => void;
   studyPc?: () => void; // 二樓書房電腦底部控制列（S193）
   pigReact?: (reaction: 'happy' | 'angry', message: string) => void; // 住家一樓寵物豬 Zark 互動反應（S194）
   notebook?: () => void; // 一樓餐桌的筆記本（S171）
@@ -1612,7 +1615,7 @@ export interface RushHud {
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
 export interface RebuildHud { floor: number; total: number; flash: 'perfect' | 'miss' | null }
-export type CarHint = 'hop' | 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'lab' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-notebook' | 'home-chair' | 'home-study-chair' | 'home-study-desk' | 'home-pig' | 'home-use' | 'costco-door' | 'costco-lift' | 'rush-bell' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'office-screen' | 'office-bar' | 'chair' | null;
+export type CarHint = 'hop' | 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'lab' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-arcade' | 'home-notebook' | 'home-chair' | 'home-study-chair' | 'home-study-desk' | 'home-pig' | 'home-use' | 'costco-door' | 'costco-lift' | 'rush-bell' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'office-screen' | 'office-bar' | 'chair' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall' | 'drown';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -2120,6 +2123,55 @@ export class CityScene {
   private hallObj: THREE.Object3D | null = null; // 市政大樓（S130：俯瞰點它開市政功能選單）
   private home: Home | null = null; // 市區住家（S160）
   private homeView: HomeView | null = null;
+  private arcadeCamera: {
+    position: THREE.Vector3; look: THREE.Quaternion; target: THREE.Vector3; facing: THREE.Quaternion;
+    start: number; relock: boolean;
+  } | null = null;
+
+  private nearHomeArcade(): ArcadeAnchor | null {
+    if (!this.home || !this.homeView || this.pixelOn || this.arcadeCamera || this.mode !== 'walk') return null;
+    const center = this.home.center;
+    const id = nearbyCabinet(this.eye.x - center.x, this.eye.z - center.z, this.feet());
+    return id ? this.homeView.arcades.target(id, this.camera) : null;
+  }
+
+  openHomeArcade(note?: number | null): boolean {
+    const near = this.nearHomeArcade();
+    if (!near || !this.home || !this.homeView || !this.events.arcade || this.paused || this.dead !== null || this.driving || this.inVehicle || this.flight || this.tower) return false;
+    const anchor = note === undefined ? near : { id: near.id, note };
+    if (anchor.note !== null && !notesFor(anchor.id)[anchor.note]) return false;
+    const screen = new THREE.Vector3(this.home.center.x + cabinets[anchor.id].x, 0.336, this.home.center.z + cabinetZ - 0.066);
+    const target = screen.clone().add(new THREE.Vector3(0, 0.043, -Math.max(0.285, 0.22 / this.camera.aspect)));
+    this.arcadeCamera = {
+      position: this.camera.position.clone(), look: this.camera.quaternion.clone(), target,
+      facing: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(target, screen, this.camera.up)),
+      start: performance.now(), relock: this.look.isLocked,
+    };
+    this.setPaused(true);
+    this.events.arcade(this.homeView.arcades.session(anchor));
+    return true;
+  }
+
+  retryHomeArcade() { this.homeView?.arcades.retry(); }
+
+  closeHomeArcade(relock = true) {
+    const previous = this.arcadeCamera;
+    if (!previous) return;
+    this.homeView?.arcades.leave();
+    this.arcadeCamera = null;
+    this.camera.position.copy(previous.position);
+    this.camera.quaternion.copy(previous.look);
+    this.events.arcade?.(null);
+    if (relock && previous.relock && this.mode === 'walk' && !this.disposed) this.lockPointer();
+  }
+
+  private aimHomeArcade(now: number) {
+    const c = this.arcadeCamera!;
+    const t = Math.min(1, (now - c.start) / 440);
+    const ease = t * t * (3 - 2 * t);
+    this.camera.position.lerpVectors(c.position, c.target, ease);
+    this.camera.quaternion.slerpQuaternions(c.look, c.facing, ease);
+  }
   private homePig: HomePig | null = null; // 一樓寵物豬 Zark（S194）
   // S202 後院幫 Zark 洗澡：畫面、手上有沒有拿噴壺、正在噴什麼（左鍵水、右鍵肥皂）
   private pigWash: PigWashView | null = null;
@@ -3777,7 +3829,10 @@ export class CityScene {
     this.shadowDirty = true;
     this.layout = layout;
     this.rebakePixel();
-    this.clearCity();
+    const nextHome = homeAt(layout.districts);
+    const retained = PLAY && nextHome && nextHome.center.x === this.home?.center.x && nextHome.center.z === this.home?.center.z ? this.homeView?.arcades : undefined;
+    retained?.detach();
+    this.clearCity(!!retained);
 
     // 地面整片是道路，街區是墊高的人行道；車行地下道（S35）的坑道挖掉（一片片拼起來，不然坑道的路面被地面蓋住）
     const gw = (layout.width + CITY_GROUND_PAD) / 2;
@@ -3792,10 +3847,10 @@ export class CityScene {
     }
     for (const d of layout.districts) this.addDistrict(d);
     // 城市東南邊陲的住家（S160，不放在市政廣場內，一般住宅，按 E 進門）
-    this.home = homeAt(layout.districts);
+    this.home = nextHome;
     if (this.home && PLAY) {
       this.homeGarage = { open: 0, hold: 0 };
-      this.homeView = makeHomeView(this.home);
+      this.homeView = makeHomeView(this.home, retained);
       this.homePig = createHomePig(this.home);
       this.homeView.syncPig(this.homePig);
       setGroundHole({ minX: this.home.center.x + HOME_POOL.x0, maxX: this.home.center.x + HOME_POOL.x1, minZ: this.home.center.z + HOME_POOL.z0, maxZ: this.home.center.z + HOME_POOL.z1 }); // 泳池往地下挖，上方地面挖空
@@ -11464,6 +11519,11 @@ export class CityScene {
       food: null
     } : this.homeUseState);
     this.homeView?.updateTime(now / 1000);
+    if (this.home && this.homeView) {
+      const x = this.eye.x - this.home.center.x, z = this.eye.z - this.home.center.z;
+      const inRoom = this.mode === 'walk' && !this.pixelOn && !this.covered && Math.abs(this.feet()) < 0.36 && x > -3.4 && x < -0.75 && z > -2.6 && z < -0.34;
+      this.homeView.arcades.update(now / 1000, inRoom);
+    }
     if (this.home && this.homePig && this.homeView) {
       const tvWatching = this.homeSeated() === 'sofa';
       this.updateHomeSun();
@@ -11948,6 +12008,7 @@ export class CityScene {
     if (this.nearRushBell()) return 'rush-bell';
     if (nearCostcoDoor(this.suburbs?.costco ?? null, this.eye)) return 'costco-door';
     if (this.sprayHeld || this.nearSprayer()) return 'home-pig'; // S202 後院噴壺（文字在 costcoOrHome 的提示）
+    if (this.nearHomeArcade()) return 'home-arcade';
     if (this.homeUseAt(feet)) return 'home-use';
     if (nearHomeBed(this.home, this.eye, feet)) return 'home-bed';
     if (nearHomeChair(this.home, this.eye, feet)) return 'home-chair';
@@ -11981,6 +12042,8 @@ export class CityScene {
     if (this.nearRushBell()) return this.rush && rushPhase(this.rushNow().t, this.rush.wonAt) !== 'idle' ? '開賣鈴 · 搶購進行中' : `開賣鈴 · 按 E ${BELL_DELAY} 秒後開搶 PS5`;
     if (this.sprayHeld) return this.sprayLabel();
     if (this.nearSprayer()) return '噴壺 · 按 E 拿起來幫 Zark 洗澡';
+    const anchor = this.nearHomeArcade();
+    if (anchor) return anchor.note === null ? cabinets[anchor.id].title + ' · 按 E 遊玩' : notesFor(anchor.id)[anchor.note]!.title + ' · 按 E 閱讀';
     const homeUse = this.homeUseAt(feet);
     if (homeUse) return this.homeUseLabel(homeUse);
     if (nearHomeBed(this.home, this.eye, feet)) {
@@ -12420,6 +12483,7 @@ export class CityScene {
     const homeUse = this.homeUseAt(feet);
     if (this.sprayHeld) { this.putSprayerBack(); return true; } // S202：拿著噴壺時 E 放回去
     if (this.nearSprayer()) { this.pickSprayer(); return true; }
+    if (this.openHomeArcade()) return true;
     if (homeUse) return this.interactHomeUse(homeUse);
     if (nearHomeBed(this.home, this.eye, feet)) return this.lieOnBed();
     if (nearHomeChair(this.home, this.eye, feet)) return this.sitOnChair();
@@ -15872,6 +15936,7 @@ export class CityScene {
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
+    if (this.arcadeCamera) return;
     // 組合鍵（Ctrl+S、Ctrl+D…）是瀏覽器或面板的快捷鍵，不算走路
     if (isEditable(e.target)) return;
     if(this.hopRecoverLeft>0&&['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))this.hopRecoverLeft=0;
@@ -16012,6 +16077,7 @@ export class CityScene {
   }
 
   private onKeyUp = (e: KeyboardEvent) => {
+    if (this.arcadeCamera) return;
     updateShiftKeys(this.keys, e, false);
     this.keys.delete(e.code);
     if (e.code === 'KeyE') this.loadKey = false;
@@ -19290,7 +19356,8 @@ export class CityScene {
     for (const p of this.props) p.visible = !this.dimmed.has(p.userData.owner);
   }
 
-  private clearCity() {
+  private clearCity(retainArcades = false) {
+    if (!retainArcades) { this.closeHomeArcade(false); this.homeView?.arcades.dispose(); }
     this.stopHopCrashCamera();
     this.hallObj = null;
     this.clubObj = null;
@@ -20466,7 +20533,8 @@ export class CityScene {
     else if (this.mode === 'walk' && this.riding) this.rideHeli(dt);
     else if (this.mode === 'walk' && this.railWalk) this.walkRail(dt);
     else if (this.mode === 'walk' && this.driving) this.driveCar(dt);
-    else if (this.mode === 'walk' && this.dead !== null) this.updateDeath(dt);
+    else if (this.mode === 'walk' && this.dead !== null) { this.closeHomeArcade(false); this.updateDeath(dt); }
+    else if (this.mode === 'walk' && this.arcadeCamera) this.aimHomeArcade(now);
     else if (this.mode === 'walk' && this.tower) this.updateTower(dt, now);
     else if (this.mode === 'walk' && this.odm) this.flyOdm(dt);
     else if (this.mode === 'walk') {

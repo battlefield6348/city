@@ -1,5 +1,7 @@
 # web/
 
+- S204：住家遊戲室的兩款街機是延遲載入的 Canvas 遊戲，入口與規則見 `src/city/arcade/CLAUDE.md`；建置會輸出獨立的 duel／brawl chunk。
+
 - S191：城市 Hop 叫車整合，沿用現有前端與多人車流主機；核心在 `src/city/hop/`，不增加後端端點。
 
 Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與版本照團隊 `categorized-push/efai-pd-smart-888plus-admin` 的 create-vue 架構精簡而來。

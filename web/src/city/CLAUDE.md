@@ -1,5 +1,7 @@
 # web/src/city/
 
+- S204 住家遊戲室雙街機：`arcade/` 擁有兩個延遲載入的 Canvas 遊戲與機台模型，`CityArcade.vue` 只畫操作列／放大紙條，實際遊戲畫面同一張 canvas 綁在 3D CRT 材質上。`HomeArcades` 在看得到遊戲室時跑低頻 demo、操作時跑 play，城市重建沿用同一實例；`CityScene.openHomeArcade` 暫停城市並把鏡頭推近機台，離開還原位置與 pointer lock。玩法、輸入、秘技及測試慣例見 `arcade/CLAUDE.md`。
+
 - S203 陽光照進住家：`homeSun.ts`（`sunPatches` 南面玻璃沿光線投到地板、裁在屋內；`sunnySpot`）、`homeSunModel.ts`（光斑與光柱）；場景 `updateHomeSun`（光線＝`sunBase` 反向，強度照夜色、陰天、`timeMix`），豬 `sunbathe` 照 `pig.sunSpot`。城市太陽軌跡轉向海，南面玻璃只有下午照得進來。
 
 - 住家通往泳池（2026-11-27）：`costco.ts` 的 `HOME_POOL_DOOR` 是加寬的折疊門開口（牆、碰撞、互動、豬路線、S177 舊玻璃／窗簾／捲簾都照它）；`HomeView.setPoolDoor` 只設目標、`updateTime` 動畫。泳池往地下挖：`HOME_DECK_Y` 0.04、`HOME_POOL_FLOOR` −0.2、`HOME_WATER_Y` −0.04，上方地面由 `weatherSurface.ts` 的 `setGroundHole`（著色器 discard 貼地朝上的面，y −0.03～0.02）挖空；新的地面物件要套 `patchWeatherTree`（放進城市或郊區群組就會）才挖得到。
