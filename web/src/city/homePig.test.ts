@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { homeAt } from './costco';
-import { createHomePig, nearHomePig, petHomePig, PIG_ANGRY_THRESHOLD, PIG_PET_WINDOW, stepHomePig } from './homePig';
+import { createHomePig, letPigOut, nearHomePig, petHomePig, PIG_ANGRY_THRESHOLD, PIG_MUD, PIG_PET_WINDOW, pigOutside, sprayPig, stepHomePig, washStage } from './homePig';
 import type { District } from './layout';
 
 const stubDistricts: District[] = [{ key: 'A', name: 'A', status: null, x: 0, z: 0, width: 10, depth: 10, buildingCount: 1 }];
@@ -66,5 +66,71 @@ describe('homePig (S198 Zark)', () => {
     const nearPos = { x: home.center.x + pig.x + 0.2, z: home.center.z + pig.z };
     expect(nearHomePig(home, pig, nearPos, 0)).toBe(true);
     expect(nearHomePig(home, pig, nearPos, 0.88)).toBe(false);
+  });
+});
+
+describe('homePig 後院洗澡（S202）', () => {
+  const always = (v: number) => () => v;
+  const run = (pig: ReturnType<typeof createHomePig>, seconds: number, rng = always(0.5), tvWatching = false) => {
+    for (let t = 0; t < seconds; t += 0.1) stepHomePig(pig, 0.1, { tvWatching, rng });
+  };
+  it('想出門時開落地窗才出去，走到泥巴池打滾變髒，之後在後院等人洗、不跑去看電視', () => {
+    const pig = createHomePig(homeAt(stubDistricts)!);
+    pig.timer = 0;
+    stepHomePig(pig, 0.1, { tvWatching: false, rng: always(0.55) }); // 隨機事件：跑到落地窗前想出門
+    expect(pig.state).toBe('wantout');
+    run(pig, 10); // 門沒開不會出去
+    expect(pig.state).toBe('wantout');
+    stepHomePig(pig, 0.1, { tvWatching: false, doorOpen: true }); // 玩家打開落地窗
+    expect(pig.state).toBe('outing');
+    expect(pig.state).toBe('outing');
+    expect(letPigOut(pig)).toBe(false); // 已經在外面
+    run(pig, 30);
+    expect(['mud', 'yard']).toContain(pig.state);
+    run(pig, 6, always(0.5), true);
+    expect(pig.state).toBe('yard');
+    expect(pig.mud).toBe(1);
+    expect(pigOutside(pig)).toBe(true);
+  });
+  it('沖水 → 抹肥皂 → 再沖，用錯東西不算；洗完說謝謝再自己回屋裡', () => {
+    const pig = createHomePig(homeAt(stubDistricts)!);
+    Object.assign(pig, { state: 'yard', mud: 1, x: PIG_MUD.x, z: PIG_MUD.z });
+    expect(washStage(pig)).toBe('mud');
+    expect(sprayPig(pig, 'soap', 1)).toBe(false);
+    for (let i = 0; i < 40 && washStage(pig) === 'mud'; i++) sprayPig(pig, 'water', 0.1);
+    expect(washStage(pig)).toBe('soap');
+    expect(sprayPig(pig, 'water', 1)).toBe(false);
+    for (let i = 0; i < 40 && washStage(pig) === 'soap'; i++) sprayPig(pig, 'soap', 0.1);
+    expect(washStage(pig)).toBe('rinse');
+    expect(pig.foam).toBe(1);
+    for (let i = 0; i < 40 && pig.state === 'yard'; i++) sprayPig(pig, 'water', 0.1);
+    expect(pig.state).toBe('washed');
+    expect(pig.bubble).toBe('Zark 開心地甩乾身體，蹭了蹭你的腳！💕');
+    expect(washStage(pig)).toBe('none');
+    run(pig, 30);
+    expect(pigOutside(pig)).toBe(false);
+  });
+});
+
+describe('homePig 曬太陽（2026-11-27）', () => {
+  it('有光斑時會走過去趴著，太陽下山就起來', () => {
+    const pig = createHomePig(homeAt(stubDistricts)!);
+    pig.sunSpot = { x: 0.5, z: 1.2 };
+    pig.timer = 0;
+    stepHomePig(pig, 0.1, { tvWatching: false, rng: () => 0.7 });
+    expect(pig.state).toBe('sunbathe');
+    for (let i = 0; i < 80; i++) stepHomePig(pig, 0.1, { tvWatching: false, rng: () => 0.7 });
+    expect(pig.state).toBe('sunbathe');
+    expect(pig.moving).toBe(false);
+    expect(Math.hypot(pig.x - 0.5, pig.z - 1.2)).toBeLessThan(0.06);
+    pig.sunSpot = null;
+    stepHomePig(pig, 0.1, { tvWatching: false, rng: () => 0.9 });
+    expect(pig.state).not.toBe('sunbathe');
+  });
+  it('沒光斑時不會去曬太陽', () => {
+    const pig = createHomePig(homeAt(stubDistricts)!);
+    pig.timer = 0;
+    stepHomePig(pig, 0.1, { tvWatching: false, rng: () => 0.7 });
+    expect(pig.state).not.toBe('sunbathe');
   });
 });

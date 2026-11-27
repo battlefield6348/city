@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { gltfLoader } from './gltfLoader';
 import type { HomePig } from './homePig';
 
@@ -9,6 +10,8 @@ export interface HomePigView {
 
 const TINT_NORMAL = new THREE.Color('#ffffff');
 const TINT_ANGRY = new THREE.Color('#ff8a98');
+const TINT_MUD = new THREE.Color('#6e4a2c'); // S202 滾過泥巴：照 mud 往深褐染
+const FOAM_COUNT = 22;
 
 /**
  * S194：住家一樓粉紅寵物豬「Zark」的 3D 遊戲角色模型（Poly by Google `models/home/pig.glb`，CC-BY 3.0）。
@@ -22,6 +25,26 @@ export function makeHomePigView(): HomePigView {
 
   const tintMats: THREE.MeshStandardMaterial[] = [];
   let lastAnimTime = 0;
+  // S202 肥皂泡：身上一圈白色小泡泡（照 foam 多少畫幾顆、大小）
+  const foam = new THREE.InstancedMesh(new THREE.SphereGeometry(0.018, 8, 6), new THREE.MeshLambertMaterial({ color: '#ffffff', transparent: true, opacity: 0.92 }), FOAM_COUNT);
+  foam.count = 0;
+  rig.add(foam);
+  const foamAt = Array.from({ length: FOAM_COUNT }, (_, i) => {
+    const a = i * 2.39;
+    return new THREE.Vector3(Math.cos(a) * 0.07, 0.1 + ((i * 7) % 5) * 0.012, Math.sin(a) * 0.11);
+  });
+  const foamM = new THREE.Matrix4();
+  // S202 頭上的泡泡：只在想出門、打滾、等洗澡與洗澡中、洗完說謝謝時顯示 pig.bubble（語氣比照 Zark 原本的提示）（樣式同玩家聊天泡泡 .city-bubble）
+  const anchor = document.createElement('div');
+  anchor.className = 'city-bubble-anchor pig-bubble'; // 場景重建住家時照 .pig-bubble 收掉舊的（CSS2D 的祖先被移掉時元素不會自己消失）
+  const bubbleEl = document.createElement('div');
+  bubbleEl.className = 'city-bubble';
+  bubbleEl.hidden = true;
+  anchor.append(bubbleEl);
+  const bubble = new CSS2DObject(anchor);
+  bubble.position.set(0, 0.32, 0);
+  root.add(bubble);
+  const mudTint = new THREE.Color();
 
   if (typeof window !== 'undefined') {
     const loader = gltfLoader();
@@ -64,15 +87,25 @@ export function makeHomePigView(): HomePigView {
     lastAnimTime = t;
 
     const isAngry = pig.state === 'angry';
-    const isLying = pig.state === 'sleep' || (pig.state === 'watch_tv' && !pig.moving);
+    const isLying = pig.state === 'sleep' || ((pig.state === 'watch_tv' || pig.state === 'sunbathe') && !pig.moving); // 曬太陽也趴著
     const isEating = pig.state === 'eat' && !pig.moving;
-    const isPlaying = pig.state === 'play' || pig.state === 'happy';
+    const isPlaying = pig.state === 'play' || pig.state === 'happy' || pig.state === 'washed' || pig.state === 'mud'; // 洗完開心蹦跳、在泥巴裡打滾
 
     // 地板表面高 y = 0.04
-    root.position.set(pig.x, 0.04, pig.z);
+    root.position.set(pig.x, 0.04 + pig.lift, pig.z); // S202：後院平台、草地照場景給的地面高
     root.rotation.y = pig.heading;
 
-    const targetTint = isAngry ? TINT_ANGRY : TINT_NORMAL;
+    const say = pig.state === 'wantout' || pig.state === 'mud' || pig.state === 'yard' || pig.state === 'washed' || (pig.state === 'sunbathe' && !pig.moving) ? pig.bubble : ''; // 想出門、打滾、等洗與洗澡中、洗完
+    if (bubbleEl.textContent !== say) bubbleEl.textContent = say;
+    bubbleEl.hidden = !say;
+    const targetTint = isAngry ? TINT_ANGRY : mudTint.copy(TINT_NORMAL).lerp(TINT_MUD, pig.mud * 0.85);
+    foam.count = Math.round(FOAM_COUNT * pig.foam);
+    for (let i = 0; i < foam.count; i++) {
+      const s = 0.6 + pig.foam * 0.8 + Math.sin(t * 3 + i) * 0.1;
+      foamM.makeScale(s, s, s).setPosition(foamAt[i]!);
+      foam.setMatrixAt(i, foamM);
+    }
+    foam.instanceMatrix.needsUpdate = true;
     for (const m of tintMats) m.color.lerp(targetTint, Math.min(1, dt * 8 + 0.12));
 
     if (isLying) {

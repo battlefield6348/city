@@ -161,7 +161,7 @@ export interface Home {
   garage: Box; // 西側車庫，北面敞開可停車
   garageWalls: Box[];
   garageGate: Box; // 自動門：獨立於固定牆，動畫完全開啟後才解除碰撞
-  poolDoor: Box; // 南面落地窗滑門，打開時移除碰撞
+  poolDoor: Box; // 南面通往泳池的折疊門（HOME_POOL_DOOR），打開時移除碰撞
   walls: Box[]; // 牆（北面正門留開口）
   props: Box[]; // 一樓家具
   upper: Box[]; // 二樓家具（只在人站上二樓時才擋路）
@@ -995,6 +995,8 @@ const HOME_WALL = 0.18;
 export const HOME_DOOR_W = 0.8;
 /** 客廳電視螢幕（南牆中間、照沙發 x）：中心高 y、寬 w、高 h。畫面在 costcoModel.ts，坐沙發第一人稱的視角照它算。 */
 export const HOME_TV = { y: 0.475, w: 0.93, h: 0.52 };
+/** 客廳南牆通往泳池的折疊門開口（本地 x；2026-11-27 使用者：往西加寬到泥巴池那側，在客廳就看得到 Zark；原本 −1.3～−0.3 的兩扇推拉門）。 */
+export const HOME_POOL_DOOR = { x0: -2.95, x1: -0.3 };
 /** 住家中心在外圍道路外側路面外緣再往南這麼遠，庭院才不會鋪到車道上。 */
 const HOME_SOUTH = 4;
 
@@ -1020,8 +1022,8 @@ export function homeAt(districts: District[]): Home | null {
     { minX: x0, maxX: center.x - HOME_DOOR_W / 2, minZ: z0 - t, maxZ: z0 + t }, // 北牆左段
     { minX: center.x + HOME_DOOR_W / 2, maxX: x1, minZ: z0 - t, maxZ: z0 + t }, // 北牆右段
     { minX: center.x - HOME_DOOR_W / 2, maxX: center.x + HOME_DOOR_W / 2, minZ: z0 - t, maxZ: z0 + t }, // 北門（按 E 才傳送進出）
-    { minX: x0, maxX: center.x - 1.3, minZ: z1 - t, maxZ: z1 + t }, // 南牆左段；留落地窗出泳池
-    { minX: center.x - 0.3, maxX: center.x + 1.65, minZ: z1 - t, maxZ: z1 + t }, // 南牆中段
+    { minX: x0, maxX: center.x + HOME_POOL_DOOR.x0, minZ: z1 - t, maxZ: z1 + t }, // 南牆左段（西端一小段收邊）；留折疊門出泳池
+    { minX: center.x + HOME_POOL_DOOR.x1, maxX: center.x + 1.65, minZ: z1 - t, maxZ: z1 + t }, // 南牆中段
     { minX: center.x + 1.65, maxX: center.x + 2.85, minZ: z1 - t, maxZ: z1 + t }, // 南牆右側固定落地窗，不可穿越
     { minX: center.x + 2.85, maxX: x1, minZ: z1 - t, maxZ: z1 + t }, // 南牆右段
     { minX: x0 - t, maxX: x0 + t, minZ: z0, maxZ: center.z + HOME_GARAGE_DOOR.z0 }, // 西牆（樓梯底下留車庫門）
@@ -1132,7 +1134,7 @@ export function homeAt(districts: District[]): Home | null {
     pigTvSpot: { x: center.x + 1.78, z: center.z + 1.45 }, // S194：一樓電視旁 Zark 專屬小圓墊（面向 160 吋電視）
     gameSimulator, partitions, renovationBarriers, garage, garageWalls,
     garageGate: C(-hw - 1.72, -hw - 0.27, -hd - t - 0.06, -hd - t),
-    poolDoor: C(-1.3, -0.3, hd - t, hd + t),
+    poolDoor: C(HOME_POOL_DOOR.x0, HOME_POOL_DOOR.x1, hd - t, hd + t),
     walls,
     props,
     upper
@@ -1140,14 +1142,17 @@ export function homeAt(districts: District[]): Home | null {
 }
 
 /**
- * 後院（2026-11-20 使用者：泳池進得去、跳進去有水花；躺椅能躺）：木平台架高 HOME_DECK_Y，泳池在平台裡、池底就是地面，
+ * 後院（2026-11-20 使用者：泳池進得去、跳進去有水花；躺椅能躺）：木平台高 HOME_DECK_Y（2026-11-27 起跟客廳地板齊平），泳池往地下挖，
  * 所以從平台走（或跳）進池裡往下 HOME_DECK_Y，池邊爬得上來。本地座標（房子中心為原點）。
  */
-export const HOME_DECK_Y = 0.26;
-export const HOME_POOL_FLOOR = 0.02;
-export const HOME_WATER_Y = 0.22;
+// 2026-11-27 使用者：泳池應該在地面以下——原本平台架高 0.26（約 1 公尺）、泳池挖在平台裡，加寬折疊門後從客廳看出去像一道高台；
+// 改成平台跟客廳地板齊平、泳池往地下挖（池底 −0.2、水面 −0.04，水深跟原本差不多），泳池上方那塊地面由 weatherSurface 的 setGroundHole 挖空
+export const HOME_DECK_Y = 0.04;
+export const HOME_POOL_FLOOR = -0.2;
+export const HOME_WATER_Y = -0.04;
 const DECK = { x0: -HOME_W / 2, x1: HOME_W / 2 + HOME_EAST, z0: HOME_D / 2 + 0.14, z1: HOME_D / 2 + 1.39 };
-export const HOME_POOL = { x0: -2.2, x1: 0.4, z0: HOME_D / 2 + 0.31, z1: HOME_D / 2 + 1.01 };
+// 2026-11-27 使用者：落地窗一出去就是池邊、沒有走道空間 → 泳池往南移、縮淺一點，落地窗外留約 0.53（約 2 公尺）的平台走道
+export const HOME_POOL = { x0: -2.2, x1: 0.4, z0: HOME_D / 2 + 0.62, z1: HOME_D / 2 + 1.24 };
 /** 後院躺椅（本地座標）：頭朝房子、面向南；躺椅本身不擋人（躺得上去），只擋車。 */
 export const HOME_LOUNGERS = [1.0, 1.6, 2.2].map((x) => ({ x, z: HOME_D / 2 + 0.66 }));
 
@@ -1232,10 +1237,14 @@ export function nearHomeUse(home: Home | null, p: Point, feetY = 0): HomeUseId |
     ['tub', 2.85 + HOME_EAST, -2.0, HOME_STORY, 0.48],
     ['toilet', 2.94 + HOME_EAST, -1.43, HOME_STORY, 0.38],
     ['shower', 2.26 + HOME_EAST, -2.12, HOME_STORY, 0.38],
-    ['pool-door', -0.8, 2.2, 0, 0.52],
     ['disco', 2.85 + HOME_EAST, 1.95, 0, 0.4] // 客廳東牆舞廳燈開關（costcoModel 畫在牆上）
   ];
-  return fixtures.find(([, fx, fz, fy, radius]) => Math.abs(feetY - fy) < 0.48 && Math.hypot(x - fx, z - fz) <= radius)?.[0] ?? null;
+  const hit = fixtures.find(([, fx, fz, fy, radius]) => Math.abs(feetY - fy) < 0.48 && Math.hypot(x - fx, z - fz) <= radius)?.[0];
+  if (hit) return hit;
+  // 折疊門（S202 加寬到約 10 公尺）：門內外各 0.4 的細長一條都按得到；用圓圈的話半徑要很大，會搶走飼料盆旁摸 Zark 的 E
+  const hd = HOME_D / 2;
+  if (feetY < HOME_STORY * 0.5 && x > HOME_POOL_DOOR.x0 && x < HOME_POOL_DOOR.x1 && z > hd - 0.4 && z < hd + 0.45) return 'pool-door';
+  return null;
 }
 
 /** 電玩小屋擋人、擋車、擋鏡頭的方框。 */

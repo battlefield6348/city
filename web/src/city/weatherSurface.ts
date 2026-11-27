@@ -18,7 +18,14 @@ const U = {
   wxSky: { value: new THREE.Color('#9fb3c8') },
   wxBox: { value: Array.from({ length: MAX_SHELTERS }, () => new THREE.Vector4(0, 0, -1, -1)) },
   wxCut: { value: new Array<number>(MAX_SHELTERS).fill(0) },
+  // 地面挖洞（2026-11-27 住家泳池往地下挖）：世界座標 minX, minZ, maxX, maxZ，範圍裡貼地（y −0.03～0.02：城市柏油 0、郊區草地 −0.02、住家草坪 0.015）、朝上的地面不畫
+  wxHole: { value: new THREE.Vector4(0, 0, -1, -1) },
 };
+
+/** 住家泳池（往地下挖）上方那塊地面挖空；null 收掉。城市柏油地面（y 0）與郊區草地（y −0.02）都套了這組著色器。 */
+export function setGroundHole(box: Box | null) {
+  U.wxHole.value.set(box ? box.minX : 0, box ? box.minZ : 0, box ? box.maxX : -1, box ? box.maxZ : -1);
+}
 
 /** 每格（或天氣變了）由場景呼叫：雪量、濕度 0～1、目前天空色（水面反光）、遮蔽的範圍（方框裡、cut 以下不積不濕）。 */
 export function setWeatherSurface(snow: number, wet: number, sky: THREE.Color, shelters: ReadonlyArray<{ box: Box; cut: number }>) {
@@ -38,6 +45,7 @@ uniform float wxWet;
 uniform vec3 wxSky;
 uniform vec4 wxBox[${MAX_SHELTERS}];
 uniform float wxCut[${MAX_SHELTERS}];
+uniform vec4 wxHole;
 float wxHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float wxNoise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -87,6 +95,17 @@ if ((wxSnow > 0.001 || wxWet > 0.001) && wxDist < ${REACH_HIGH.toFixed(1)}) {
 }
 `;
 
+// 地面挖洞：只挖貼地、朝上的面（照螢幕導數算面的方向），池壁、池底、平台不受影響
+const HOLE = /* glsl */ `
+if (wxHole.z > wxHole.x) {
+  vec3 hp = (-vViewPosition - viewMatrix[3].xyz) * mat3(viewMatrix);
+  if (hp.x > wxHole.x && hp.x < wxHole.z && hp.z > wxHole.y && hp.z < wxHole.w && hp.y > -0.03 && hp.y < 0.02) {
+    vec3 fn = normalize(cross(dFdx(hp), dFdy(hp)));
+    if (abs(fn.y) > 0.9) discard;
+  }
+}
+`;
+
 const patched = new WeakSet<THREE.Material>();
 
 /** 給一個室外材質加上積雪與濕地（Lambert／Phong／Standard；其他種類、已補過的跳過）。保留原本的 onBeforeCompile 與快取鍵。 */
@@ -100,7 +119,9 @@ export function patchWeather(mat: THREE.Material) {
   mat.onBeforeCompile = (shader, renderer) => {
     prev.call(mat, shader, renderer);
     Object.assign(shader.uniforms, U);
-    shader.fragmentShader = HEAD + shader.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${BODY}`);
+    shader.fragmentShader = HEAD + shader.fragmentShader
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${HOLE}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${BODY}`);
   };
   mat.customProgramCacheKey = () => `${prevKey.call(mat)}|wx`;
   mat.needsUpdate = true;

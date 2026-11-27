@@ -26,7 +26,7 @@ import { ExclaimMarks, exclaimGeometry } from './exclaim';
 import { StrollerView } from './strollerView';
 import { bouncerLine, bouncerPosts, packShove, pickBouncer, PUSH_BACK, PUSH_REARM, PUSH_SECONDS, pushAt, type AgeGate } from './bouncer';
 import { BouncerView } from './bouncerModel';
-import { patchWeatherTree, setWeatherSurface, MAX_SHELTERS } from './weatherSurface';
+import { patchWeatherTree, setGroundHole, setWeatherSurface, MAX_SHELTERS } from './weatherSurface';
 import { atBar, BAR, atClubSwitch, atOfficeDoor, atOfficeExit, CLUB_SCREEN, fromOffice, inOffice, nearOfficeSeat, OFFICE, OFFICE_H, officeDoorOutside, officeSite, officeWalk, type OfficeSite } from './office';
 import { buildOfficeRoom, fitOfficeKit, makeClubBuilding, makeOfficeSign, OFFICE_FILES, OFFICE_URL, updateOfficeRoom, type OfficeKit } from './officeModel';
 import { isStreak, LOOK_SECONDS, REACT_RANGE, STUN_SECONDS } from './strollers';
@@ -65,6 +65,7 @@ import {
   HOME_CHAIR_SEAT_Y,
   homeCeiling,
   HOME_D,
+  HOME_W,
   homeYardY,
   inHomePool,
   nearHomeLounger,
@@ -72,6 +73,7 @@ import {
   homeCatPattern,
   HOME_LOUNGERS,
   HOME_WATER_Y,
+  HOME_POOL,
   HOME_TV,
   homeBoxes,
   homeDoorSpot,
@@ -90,6 +92,7 @@ import {
   nearHomeNotebook,
   nearHomeDoor,
   nearHomeUse,
+  HOME_EAST,
   onHome,
   stepCostco,
   type CostcoState,
@@ -108,7 +111,10 @@ import { atLabDoor } from './lab';
 import { fadeOutTitanTheme, playTitanTheme, stopTitanTheme, titanThemePlaying } from './sacredSound';
 import { makeLab } from './labModel';
 import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type DiscoMode, type HomeView, type HomeUseState } from './costcoModel';
-import { createHomePig, nearHomePig, petHomePig, stepHomePig, type HomePig } from './homePig';
+import { createHomePig, letPigOut, nearHomePig, petHomePig, PIG_MUD, PIG_SPRAYER, sprayPig, stepHomePig, washProgress, washStage, type HomePig } from './homePig';
+import { makePigWashView, type PigWashView } from './pigWashModel';
+import { sunnySpot, sunPatches } from './homeSun';
+import { makeHomeSunView, type HomeSunView } from './homeSunModel';
 
 import type { BeatLevel } from './tabBeat';
 import type { DiscoState } from './homeTv';
@@ -2115,6 +2121,12 @@ export class CityScene {
   private home: Home | null = null; // 市區住家（S160）
   private homeView: HomeView | null = null;
   private homePig: HomePig | null = null; // 一樓寵物豬 Zark（S194）
+  // S202 後院幫 Zark 洗澡：畫面、手上有沒有拿噴壺、正在噴什麼（左鍵水、右鍵肥皂）
+  private pigWash: PigWashView | null = null;
+  private sprayHeld = false;
+  private sprayKind: 'water' | 'soap' | null = null;
+  private homeSun: HomeSunView | null = null; // 陽光照進住家的光斑與光柱（2026-11-27）
+  private homeSunAt = 0; // 上次算豬曬太陽位置的時間（秒）
   readonly homeCooking = new HomeCooking();
   private cookCam = { t: 0, az: COOK_CAM.az, el: COOK_CAM.el, dist: COOK_CAM.dist, drag: false, pos: new THREE.Vector3(), quat: new THREE.Quaternion(), on: false };
   /** 自己在料理中、走路、在住家一樓：用料理鏡頭。 */
@@ -3780,6 +3792,16 @@ export class CityScene {
       this.homeView = makeHomeView(this.home);
       this.homePig = createHomePig(this.home);
       this.homeView.syncPig(this.homePig);
+      setGroundHole({ minX: this.home.center.x + HOME_POOL.x0, maxX: this.home.center.x + HOME_POOL.x1, minZ: this.home.center.z + HOME_POOL.z0, maxZ: this.home.center.z + HOME_POOL.z1 }); // 泳池往地下挖，上方地面挖空
+      this.pigWash?.dispose();
+      document.querySelectorAll('.pig-bubble').forEach((e) => e.remove()); // 舊住家的豬頭上泡泡（新的還沒畫、不在網頁上）
+      this.pigWash = makePigWashView();
+      this.homeView.root.add(this.pigWash.root);
+      this.homeSun?.dispose();
+      this.homeSun = makeHomeSunView();
+      this.homeView.root.add(this.homeSun.root);
+      this.scene.add(this.pigWash.held);
+      this.putSprayerBack();
       this.homeView.update(this.lootBag, this.ownedLoot);
       this.homeView.setDisco(this.homeDisco);
       this.homeView.setBeat(this.homeBeat);
@@ -3794,6 +3816,12 @@ export class CityScene {
     } else {
       this.homeView = null;
       this.homePig = null;
+      this.pigWash?.dispose();
+      this.pigWash = null;
+      this.homeSun?.dispose();
+      this.homeSun = null;
+      setGroundHole(null);
+      this.sprayHeld = false;
     }
     this.addStreets(layout);
     if (this.decorKit) this.addTrees(this.decorKit, layout);
@@ -11349,6 +11377,10 @@ export class CityScene {
       const inBoxXZ = (q: { minX: number; maxX: number; minZ: number; maxZ: number }) => c.x > q.minX && c.x < q.maxX && c.z > q.minZ && c.z < q.maxZ;
       // 人在屋裡（含車庫）就一定畫屋內，不只看鏡頭（第三人稱鏡頭被牆擠到外框外時，屋裡會整個變空、只剩草地，2026-11-20 使用者截圖）
       this.homeView?.setInside(((inBoxXZ(b) || inBoxXZ(g)) && c.y < HOME_H + 0.3) || (this.mode === 'walk' && this.inHome() && this.feet() < HOME_H));
+      // 在後院（南面牆外到泥巴坑那一帶，人或鏡頭）：透過落地窗看得到屋裡，屋內照樣畫出來（只畫，不算進屋）
+      const h0 = this.home.center;
+      const southYard = (q: { x: number; z: number }) => q.x > h0.x - HOME_W / 2 - 1 && q.x < h0.x + HOME_W / 2 + HOME_EAST + 1 && q.z > h0.z + HOME_D / 2 - 0.3 && q.z < h0.z + HOME_D / 2 + 4.5;
+      this.homeView?.setPeek(this.mode === 'walk' && this.feet() < HOME_STORY && (southYard(this.eye) || southYard(c)));
       // 後院空躺椅上的貓（2026-11-20 使用者）：照時間挑一張，有人躺（自己或別人）就不放那張
       const others: { x: number; z: number }[] = [...this.peers.values()].filter((q) => q.state.rite?.kind === 'lie').map((q) => q.shown);
       if (this.lying()) others.push(this.eye);
@@ -11426,7 +11458,14 @@ export class CityScene {
     this.homeView?.updateTime(now / 1000);
     if (this.home && this.homePig && this.homeView) {
       const tvWatching = this.homeSeated() === 'sofa';
-      stepHomePig(this.homePig, dt, { tvWatching });
+      this.updateHomeSun();
+      const wasState = this.homePig.state;
+      stepHomePig(this.homePig, dt, { tvWatching, doorOpen: this.homePoolDoorOpen });
+      // 想出門的隨機事件（S202）：人在家裡或後院才提醒
+      if (wasState !== 'wantout' && this.homePig.state === 'wantout' && (this.inHome() || homeYardY(this.home, this.eye) !== null)) {
+        this.events.pigReact?.('happy', 'Zark 跑到落地窗前走來走去，好像想出去玩～打開落地窗讓牠出去吧 🚪');
+      }
+      this.updatePigWash(dt);
       this.homeView.syncPig(this.homePig);
     }
     const c = this.suburbs?.costco;
@@ -11900,6 +11939,7 @@ export class CityScene {
     if (nearCostcoLift(this.suburbs?.costco ?? null, this.eye, feet)) return 'costco-lift';
     if (this.nearRushBell()) return 'rush-bell';
     if (nearCostcoDoor(this.suburbs?.costco ?? null, this.eye)) return 'costco-door';
+    if (this.sprayHeld || this.nearSprayer()) return 'home-pig'; // S202 後院噴壺（文字在 costcoOrHome 的提示）
     if (this.homeUseAt(feet)) return 'home-use';
     if (nearHomeBed(this.home, this.eye, feet)) return 'home-bed';
     if (nearHomeChair(this.home, this.eye, feet)) return 'home-chair';
@@ -11931,6 +11971,8 @@ export class CityScene {
     const costcoSide = nearCostcoDoor(this.suburbs?.costco ?? null, this.eye);
     if (costcoSide) return costcoSide === 'out' ? '好市多入口 · 按 E 進門' : '好市多入口 · 按 E 出門';
     if (this.nearRushBell()) return this.rush && rushPhase(this.rushNow().t, this.rush.wonAt) !== 'idle' ? '開賣鈴 · 搶購進行中' : `開賣鈴 · 按 E ${BELL_DELAY} 秒後開搶 PS5`;
+    if (this.sprayHeld) return this.sprayLabel();
+    if (this.nearSprayer()) return '噴壺 · 按 E 拿起來幫 Zark 洗澡';
     const homeUse = this.homeUseAt(feet);
     if (homeUse) return this.homeUseLabel(homeUse);
     if (nearHomeBed(this.home, this.eye, feet)) {
@@ -12180,6 +12222,11 @@ export class CityScene {
       case 'pool-door':
         this.homePoolDoorOpen = !this.homePoolDoorOpen;
         this.homeView?.setPoolDoor(this.homePoolDoorOpen);
+        // S202（2026-11-27 使用者：人把門打開，豬就跑到後院）：Zark 在屋裡就從落地窗衝去後院泥巴池
+        if (this.homePoolDoorOpen && this.homePig && letPigOut(this.homePig)) {
+          this.playPigOink(false);
+          this.events.pigReact?.('happy', 'Zark 看到落地窗打開，衝去後院玩泥巴了！🐽');
+        }
         this.updateWalkBoxes();
         return true;
       case 'kitchen-tap': this.updateHomeUse({ kitchenTap: !s.kitchenTap }); return true;
@@ -12224,6 +12271,91 @@ export class CityScene {
     }
   }
 
+  /**
+   * 陽光照進住家（2026-11-27 使用者）：照遊戲裡的太陽方向（sunBase 反過來是光線前進方向）投光斑與光柱；
+   * 強度照夜色、陰天（雨雪）與進出遊玩模式的漸變；每秒給豬一次曬太陽的位置（光夠強才給）。
+   */
+  private updateHomeSun() {
+    if (!this.homeSun || !this.homePig) return;
+    const light = this.sunBase.clone().negate().normalize();
+    const overcast = Math.max(this.weather.rain, this.weather.snow * 0.6);
+    const strength = Math.max(0, 1 - this.nightShown * 1.4) * (1 - overcast) * this.timeMix;
+    this.homeSun.update(light, this.pixelOn ? 0 : strength);
+    const now = performance.now() / 1000;
+    if (now - this.homeSunAt < 1) return;
+    this.homeSunAt = now;
+    this.homePig.sunSpot = strength > 0.35 ? sunnySpot(sunPatches(light)) : null;
+  }
+
+  // ===== S202 後院幫 Zark 洗澡 =====
+  /** 住家本地座標 → 世界。 */
+  private homeWorld(p: { x: number; z: number }) {
+    return { x: this.home!.center.x + p.x, z: this.home!.center.z + p.z };
+  }
+  private nearSprayer(): boolean {
+    if (!this.home || !this.pigWash || this.sprayHeld || this.driving || this.inVehicle || this.dead !== null) return false;
+    const s = this.homeWorld(PIG_SPRAYER);
+    return Math.hypot(s.x - this.eye.x, s.z - this.eye.z) < 0.45 && this.feet() < HOME_STORY * 0.5;
+  }
+  private pickSprayer() {
+    this.stopAiming();
+    this.holster();
+    this.sprayHeld = true;
+    this.sprayKind = null;
+    this.pigWash?.setHeld(true);
+  }
+  private putSprayerBack() {
+    this.sprayHeld = false;
+    this.sprayKind = null;
+    this.pigWash?.setHeld(false);
+  }
+  private sprayLabel(): string {
+    const pig = this.homePig;
+    const stage = pig ? washStage(pig) : 'none';
+    const pct = pig ? Math.round(washProgress(pig) * 100) : 0;
+    if (stage === 'mud') return `① 左鍵噴水沖掉泥巴 · ${pct}% · E 放回噴壺`;
+    if (stage === 'soap') return `② 右鍵噴肥皂抹泡泡 · ${pct}% · E 放回噴壺`;
+    if (stage === 'rinse') return `③ 左鍵噴水沖掉泡泡 · ${pct}% · E 放回噴壺`;
+    return pig?.state === 'washed' ? 'Zark 洗乾淨了！· E 放回噴壺' : '噴壺 · 左鍵噴水、右鍵噴肥皂 · E 放回';
+  }
+  /** 每格：豬在後院的地面高、手上的噴壺、噴到豬就洗；洗完說謝謝。離開後院或上車就把噴壺放回去。 */
+  private updatePigWash(dt: number) {
+    const home = this.home;
+    const pig = this.homePig;
+    const view = this.pigWash;
+    if (!home || !pig || !view) return;
+    const pw = this.homeWorld(pig);
+    pig.lift = pig.z > HOME_D / 2 ? (homeYardY(home, pw) ?? 0) - 0.04 : 0;
+    const wasWashing = pig.state === 'yard';
+    const mud = this.homeWorld(PIG_MUD);
+    if (this.sprayHeld && (this.mode !== 'walk' || this.driving || this.inVehicle || this.dead !== null || Math.hypot(mud.x - this.eye.x, mud.z - this.eye.z) > 7)) this.putSprayerBack();
+    if (!this.sprayHeld) return;
+    // 噴壺拿在右手邊（角色朝向的右前方、腰的高度）
+    const h = this.avatar?.root.rotation.y ?? 0;
+    const feet = this.eye.y - EYE_HEIGHT;
+    const hand = new THREE.Vector3(this.eye.x + Math.sin(h) * 0.07 - Math.cos(h) * 0.08, feet + 0.12, this.eye.z + Math.cos(h) * 0.07 + Math.sin(h) * 0.08);
+    view.held.position.copy(hand).y -= 0.08;
+    view.held.rotation.y = h;
+    if (!this.sprayKind) {
+      view.spray(null, null, null, 0);
+      return;
+    }
+    // 準心方向：碰到豬（球、半徑 0.17、3 單位內）就洗，沒碰到就噴到前方 1.4
+    const dir = this.camera.getWorldDirection(new THREE.Vector3());
+    const nozzle = hand.clone().add(new THREE.Vector3(Math.sin(h) * 0.05, 0.09, Math.cos(h) * 0.05));
+    const center = new THREE.Vector3(pw.x, 0.04 + pig.lift + 0.1, pw.z);
+    const ray = new THREE.Ray(this.camera.position.clone(), dir);
+    const hit = ray.distanceSqToPoint(center) < 0.17 * 0.17 && center.distanceTo(nozzle) < 3;
+    const to = hit ? center : nozzle.clone().addScaledVector(dir, 1.4);
+    if (!hit) to.y = Math.max(to.y, this.groundAt(to, feet) + 0.01);
+    view.spray(nozzle, to, this.sprayKind, performance.now() / 1000);
+    if (hit) sprayPig(pig, this.sprayKind, dt);
+    if (wasWashing && pig.state === 'washed') {
+      this.playPigOink(false);
+      this.events.pigReact?.('happy', 'Zark 洗得香噴噴，開心地哼哼叫！💕');
+    }
+  }
+
   private interactCostcoOrHome(): boolean {
     if (this.paused || this.driving || this.inVehicle || this.flight || this.tower || this.dead !== null) return false;
     const feet = this.feet();
@@ -12235,6 +12367,8 @@ export class CityScene {
     if (costcoSide) return this.passDoor('costco', costcoSide === 'out' ? 'in' : 'out');
     if (this.nearRushBell()) return this.ringRushBell();
     const homeUse = this.homeUseAt(feet);
+    if (this.sprayHeld) { this.putSprayerBack(); return true; } // S202：拿著噴壺時 E 放回去
+    if (this.nearSprayer()) { this.pickSprayer(); return true; }
     if (homeUse) return this.interactHomeUse(homeUse);
     if (nearHomeBed(this.home, this.eye, feet)) return this.lieOnBed();
     if (nearHomeChair(this.home, this.eye, feet)) return this.sitOnChair();
@@ -19278,6 +19412,13 @@ export class CityScene {
 
   // 左鍵按下就出手（拳頭、開槍；步槍按著連發），右鍵按著開狙擊鏡（setScope 會檢查手上是不是狙擊槍）（S35）
   private aimButton(button: number, down: boolean) {
+    // S202 拿著噴壺：左鍵噴水、右鍵噴肥皂（不開槍、不開狙擊鏡）
+    if (this.sprayHeld && (button === 0 || button === 2)) {
+      const kind = button === 0 ? 'water' : 'soap';
+      if (down) this.sprayKind = kind;
+      else if (this.sprayKind === kind) this.sprayKind = null;
+      return;
+    }
     if (button === 0) {
       const wasDown = this.firing;
       this.firing = down;

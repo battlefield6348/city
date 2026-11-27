@@ -40,3 +40,6 @@
   - bench.glb：「Bench」by Quaternius — https://poly.pizza/m/jLxjFxFRpw（CC0，不用標示作者；觀海平台的長椅）
 - S159 車道散步的人頭上的驚嘆號：exclamation.glb：「Cube Exclamation」by Quaternius — https://poly.pizza/m/5UhMsny9iP（CC0，不用標示作者；載入時只切出一面的白色驚嘆號、改成黃色，原始檔未修改）
 - S197 調查兵團叫的馬：horse.glb：「Horse」by Quaternius — https://poly.pizza/m/qvTrSG9pZF（CC0，不用標示作者；有骨架與走、跑、待機動作，原始檔未修改，載入時轉向、縮放）
+- S202 後院幫寵物豬洗澡（原始檔未修改，載入後縮放）：
+  - sprayer.glb：「噴霧器」by milanesa0639 — https://poly.pizza/m/HDfEfa2kHZ（CC-BY 3.0，泥巴坑旁的壓力噴壺，拿起來噴水、噴肥皂）
+  - hose-reel.glb：「Reel W/ Hose」by J-Toastie — https://poly.pizza/m/qXBsZPAaYQ（CC-BY 3.0，平台南緣的水管捲盤擺設）

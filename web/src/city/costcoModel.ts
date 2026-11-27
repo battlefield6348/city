@@ -22,7 +22,7 @@ import {
   COSTCO_RAMP_LAND,
   COSTCO_WALL_H,
   HOME_D,
-  HOME_MEZZ, HOME_TV, HOME_GARAGE_DOOR, HOME_POOL, HOME_DECK_Y, HOME_POOL_FLOOR, HOME_WATER_Y, HOME_LOUNGERS,
+  HOME_MEZZ, HOME_TV, HOME_GARAGE_DOOR, HOME_POOL, HOME_POOL_DOOR, HOME_DECK_Y, HOME_POOL_FLOOR, HOME_WATER_Y, HOME_LOUNGERS,
   HOME_DOOR_W,
   HOME_H,
   HOME_STORY,
@@ -889,6 +889,7 @@ export interface HomeView {
   updateTime: (now: number) => void;
   /** S194：同步一樓寵物豬 Zark 的位置與動作。 */
   syncPig: (pig: HomePig) => void;
+  setPeek: (on: boolean) => void;
   update: (bag: LootBag, owned: OwnedLoot) => void;
 }
 
@@ -1088,7 +1089,7 @@ function homeItems(home: Home, sofaX: number, sofaZ: number, bedX: number, bedZ:
     it('lowStool', 0.38, -2.08),
     // 綠植
     it('plant', ix - 0.1, iz - 0.1),
-    it('plant', -0.95, iz - 0.1),
+    it('plant', -3.0, iz - 0.12), // 原本在 x −0.95 擋在折疊門內側，移到西南牆角
     it('plant', -0.5, -iz + 0.1),
     // S172：西北暖木書房，中央更衣室經主臥串接，東側主浴。
     it('bed', bedX, bedZ, 0, story + 0.01),
@@ -1255,8 +1256,9 @@ export function makeHomeView(home: Home): HomeView {
     }),
     addBox(doorW, H - doorH, T, '#f2f1ee', 0, doorH, -D / 2),
     addBox(doorW + 0.12, 0.08, T + 0.02, '#78716c', 0, doorH - 0.02, -D / 2),
-    addBox(R-1.3, H, T, '#f2f1ee', (-W/2-1.3)/2, 0, D / 2),
-    addBox(1.95, H, T, '#f2f1ee', 0.675, 0, D / 2),
+    // 南牆：通往泳池的折疊門開口 HOME_POOL_DOOR（2026-11-27 往西加寬；原本左段寬度寫成 R − 1.3、蓋到一部分開口）
+    addBox(HOME_POOL_DOOR.x0 + W / 2, H, T, '#f2f1ee', (-W / 2 + HOME_POOL_DOOR.x0) / 2, 0, D / 2),
+    addBox(1.65 - HOME_POOL_DOOR.x1, H, T, '#f2f1ee', (HOME_POOL_DOOR.x1 + 1.65) / 2, 0, D / 2),
     addBox(R-2.85, H, T, '#f2f1ee', (R+2.85)/2, 0, D / 2),
     // 西牆：樓梯底下留車庫門（HOME_GARAGE_DOOR，2026-11-20 使用者指定），門洞上方是牆
     addBox(T, H, HOME_GARAGE_DOOR.z0 + D / 2, '#ecebe7', -W / 2, 0, (-D / 2 + HOME_GARAGE_DOOR.z0) / 2),
@@ -1552,8 +1554,9 @@ export function makeHomeView(home: Home): HomeView {
   const exterior = new THREE.Group();
   root.add(exterior);
   let inside = false;
+  let peek = false; // 從後院平台往屋裡看（2026-11-27 使用者截圖：透過落地窗看進去屋裡是空的）：只畫屋內，不動屋內的燈光與調暗
   const applyInside = () => {
-    interior.visible = inside;
+    interior.visible = inside || peek;
   };
   // S194：寵物豬 Zark 的一樓飼料盆／水碗、電視旁專屬小圓墊與粉紅小豬 3D 模型
   {
@@ -1591,7 +1594,7 @@ export function makeHomeView(home: Home): HomeView {
     interior.add(cushionBase, cushionRim);
   }
   const pigView = makeHomePigView();
-  interior.add(pigView.root);
+  root.add(pigView.root); // S202：豬會跑到後院，不能掛在人在屋外就藏起來的 interior
   const ext = (w: number, h: number, d: number, color: string, x: number, y: number, z: number, glow = false) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), glow ? new THREE.MeshBasicMaterial({ color }) : mat(color));
     m.position.set(x, y + h / 2, z);
@@ -1601,7 +1604,27 @@ export function makeHomeView(home: Home): HomeView {
     return m;
   };
   const glassMat = new THREE.MeshLambertMaterial({ color: '#9fc4d6', transparent: true, opacity: 0.45, depthWrite: false });
-  let poolDoorLeaves: [THREE.Group, THREE.Group] | null = null;
+  // 通往泳池的折疊門（2026-11-27 使用者選折疊門）：6 片一樓高的玻璃，左右各 3 片像手風琴一樣往屋內摺到兩側；
+  // poolFold 0 關、1 開，updateTime 照 poolFoldTarget 約 0.6 秒動完
+  let poolPanels: { group: THREE.Group; side: 1 | -1; k: number }[] = [];
+  let poolFold = 0;
+  let poolFoldTarget = 0;
+  let poolFoldAt: number | null = null;
+  const placePoolPanels = () => {
+    const w = HOME_POOL_DOOR.x1 - HOME_POOL_DOOR.x0;
+    const pw = w / 6;
+    const a = poolFold * (Math.PI / 2 - 0.12); // 摺到快垂直，留一點角度看得出是一疊
+    for (const { group, side, k } of poolPanels) {
+      const jamb = side === 1 ? HOME_POOL_DOOR.x0 + 0.015 : HOME_POOL_DOOR.x1 - 0.015;
+      const dx = side * pw * Math.cos(a);
+      const dz = -pw * Math.sin(a); // 往屋內（−z）摺
+      const x0 = jamb + k * dx;
+      const z0 = D / 2 + (k % 2 === 1 ? dz : 0);
+      const ez = k % 2 === 1 ? -dz : dz; // 一片往內、下一片往外，手風琴鋸齒
+      group.position.set(x0 + dx / 2, 0, z0 + ez / 2);
+      group.rotation.y = Math.atan2(-ez, dx);
+    }
+  };
   const pane = (w: number, h: number, x: number, y: number, z: number, along: 'x' | 'z') => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(along === 'x' ? w : 0.01, h, along === 'x' ? 0.01 : w), glassMat);
     m.position.set(x, y + h / 2, z);
@@ -1643,30 +1666,41 @@ export function makeHomeView(home: Home): HomeView {
     pane(0.44, 0.42, x, 0.13, oz - 0.018, 'x');
   }
   // 南面：一樓兩處開口裝整面落地玻璃（牆體在 boxShell 已經留開口，碰撞照舊擋），二樓露臺
-  for (const [x0, x1] of [[-1.3, -0.3], [1.65, 2.85]] as const) {
+  for (const [x0, x1] of [[HOME_POOL_DOOR.x0, HOME_POOL_DOOR.x1], [1.65, 2.85]] as const) {
     const w = x1 - x0;
     const cx = (x0 + x1) / 2;
     if (x0 < 0) {
-      const leaf = (hingeX: number, side: -1 | 1) => {
-        const group = new THREE.Group();
-        group.position.set(hingeX, 0, D / 2);
-        const width = w / 2;
-        const glass = new THREE.Mesh(new THREE.BoxGeometry(width, H - 0.02, 0.012), glassMat);
-        glass.position.set(side * width / 2, H / 2, 0);
-        group.add(glass);
-        for (const dx of [0, side * width]) {
-          const stile = new THREE.Mesh(new THREE.BoxGeometry(0.018, H - 0.02, 0.026), mat(FRAME));
-          stile.position.set(dx, H / 2, 0);
-          group.add(stile);
+      // 折疊門 6 片（一樓高），門上方到屋頂是固定玻璃
+      const pw = w / 6;
+      for (const side of [1, -1] as const) {
+        for (let k = 0; k < 3; k++) {
+          const group = new THREE.Group();
+          const glass = new THREE.Mesh(new THREE.BoxGeometry(pw - 0.012, story - 0.05, 0.012), glassMat);
+          glass.position.y = (story - 0.03) / 2;
+          group.add(glass);
+          for (const dx of [-pw / 2, pw / 2]) {
+            const stile = new THREE.Mesh(new THREE.BoxGeometry(0.016, story - 0.03, 0.024), mat(FRAME));
+            stile.position.set(dx, (story - 0.03) / 2, 0);
+            group.add(stile);
+          }
+          for (const y of [0.012, story - 0.042]) {
+            const rail = new THREE.Mesh(new THREE.BoxGeometry(pw, 0.024, 0.024), mat(FRAME));
+            rail.position.y = y;
+            group.add(rail);
+          }
+          exterior.add(group);
+          poolPanels.push({ group, side, k });
         }
-        exterior.add(group);
-        return group;
-      };
-      poolDoorLeaves = [leaf(x0, 1), leaf(x1, -1)];
+      }
+      placePoolPanels();
+      // 門上方：原本那塊（x −1.3～−0.3）照舊是到屋頂的玻璃，往西加寬的那段二樓保留實牆（二樓房間的南牆）；放進 boxShell 才不會在屋外被藏起來
+      pane(-0.3 - -1.3, H - story - 0.02, -0.8, story, D / 2, 'x');
+      boxShell.push(addBox(-1.3 - x0, H - story, T, '#f2f1ee', (x0 + -1.3) / 2, story, D / 2));
+      ext(w, 0.02, 0.06, FRAME, cx, 0, D / 2); // 地上的軌道
     } else pane(w, H - 0.02, cx, 0, D / 2, 'x');
     ext(0.025, H, 0.03, FRAME, x0, 0, D / 2);
     ext(0.025, H, 0.03, FRAME, x1, 0, D / 2);
-    ext(0.025, H, 0.03, FRAME, cx, 0, D / 2);
+    if (x0 > 0) ext(0.025, H, 0.03, FRAME, cx, 0, D / 2); // 折疊門那個開口中間不立柱
     ext(w, 0.025, 0.03, FRAME, cx, story - 0.03, D / 2);
   }
   // 二樓南面露臺：從牆面伸出的平台加玻璃欄杆（只是外觀，人走不出去）
@@ -1747,11 +1781,11 @@ export function makeHomeView(home: Home): HomeView {
     const pcx = (P.x0 + P.x1) / 2;
     const pcz = (P.z0 + P.z1) / 2;
     ext(pw, 0.01, pd, '#6fc9de', pcx, HOME_POOL_FLOOR - 0.01, pcz); // 池底磁磚
-    // 池壁（內側）與池邊石材壓條
-    ext(pw, HOME_DECK_Y, 0.012, '#cfd8dc', pcx, 0, P.z0 + 0.006);
-    ext(pw, HOME_DECK_Y, 0.012, '#cfd8dc', pcx, 0, P.z1 - 0.006);
-    ext(0.012, HOME_DECK_Y, pd, '#cfd8dc', P.x0 + 0.006, 0, pcz);
-    ext(0.012, HOME_DECK_Y, pd, '#cfd8dc', P.x1 - 0.006, 0, pcz);
+    // 池壁（內側，從池底到平台面）與池邊石材壓條
+    ext(pw, HOME_DECK_Y - HOME_POOL_FLOOR, 0.012, '#cfd8dc', pcx, HOME_POOL_FLOOR, P.z0 + 0.006);
+    ext(pw, HOME_DECK_Y - HOME_POOL_FLOOR, 0.012, '#cfd8dc', pcx, HOME_POOL_FLOOR, P.z1 - 0.006);
+    ext(0.012, HOME_DECK_Y - HOME_POOL_FLOOR, pd, '#cfd8dc', P.x0 + 0.006, HOME_POOL_FLOOR, pcz);
+    ext(0.012, HOME_DECK_Y - HOME_POOL_FLOOR, pd, '#cfd8dc', P.x1 - 0.006, HOME_POOL_FLOOR, pcz);
     ext(pw + 0.08, 0.015, 0.04, '#e3e0d8', pcx, HOME_DECK_Y, P.z0 - 0.02);
     ext(pw + 0.08, 0.015, 0.04, '#e3e0d8', pcx, HOME_DECK_Y, P.z1 + 0.02);
     ext(0.04, 0.015, pd, '#e3e0d8', P.x0 - 0.02, HOME_DECK_Y, pcz);
@@ -2079,7 +2113,8 @@ export function makeHomeView(home: Home): HomeView {
   };
   // 南牆：電視主牆兩側整面挑高落地窗；東牆客廳一整面；二樓北牆床邊與書房各一扇
   // 客廳跨兩層的真正落地玻璃，內外都看得到，牆體在這兩段留空。
-  for (const [x, w] of [[-0.8, 1], [2.25, 1.2]]) {
+  // 2026-11-27：通往泳池那段（原本 x −0.8、寬 1）一樓改成折疊門、上方玻璃在南面那段畫，這裡只剩電視東側那扇
+  for (const [x, w] of [[2.25, 1.2]]) {
     const glazing = new THREE.Mesh(new THREE.BoxGeometry(w!, H-0.1, 0.018), glass);
     glazing.position.set(x!, H/2, D/2);
     root.add(glazing); yard.add(glazing);
@@ -2090,7 +2125,7 @@ export function makeHomeView(home: Home): HomeView {
   addWindow(1.15, story + 0.7, -D / 2 + T / 2, 0.7, 0.12, 'n');
   addWindow(-1.35, story + 0.45, -D / 2 + T / 2, 0.65, 0.32, 'n');
   // 落地窗旁從天花板垂下的淺灰窗簾（參考照片）
-  for (const cx of [-1.32, -0.28, 1.63, 2.87]) addBox(0.1, H - 0.14, 0.03, '#b9b4ab', cx, 0.04, D / 2 - T / 2 - 0.05, false);
+  for (const cx of [HOME_POOL_DOOR.x0 - 0.02, HOME_POOL_DOOR.x1 + 0.02, 1.63, 2.87]) addBox(0.1, H - 0.14, 0.03, '#b9b4ab', cx, 0.04, D / 2 - T / 2 - 0.05, false); // 折疊門兩端（原本 −1.32 那片垂在加寬後的開口中間）
   addBox(0.03, H - 0.14, 0.1, '#b9b4ab', R - T / 2 - 0.05, 0.04, -0.05, false);
   // 舞廳燈的捲簾（2026-11-23 使用者：開關打開後所有窗戶窗簾慢慢捲下來）：[中心, 寬, 頂, 高, 沿哪個軸]，貼在窗內側；頂端捲筒一直在
   const blinds: { mesh: THREE.Mesh; h: number }[] = [];
@@ -2101,7 +2136,8 @@ export function makeHomeView(home: Home): HomeView {
     const up = HOME_H - story - 0.06;
     const fabric = new THREE.MeshLambertMaterial({ color: '#4a4540', side: THREE.DoubleSide });
     const list: [number, number, number, number, number, 'x' | 'z'][] = [
-      [-0.8, sIn, 1.0, H - 0.02, H - 0.04, 'x'],
+      [(HOME_POOL_DOOR.x0 + HOME_POOL_DOOR.x1) / 2, sIn, HOME_POOL_DOOR.x1 - HOME_POOL_DOOR.x0, story - 0.02, story - 0.04, 'x'], // 折疊門那段
+      [-0.8, sIn, 1.0, H - 0.02, H - story - 0.04, 'x'], // 上方挑高玻璃
       [2.25, sIn, 1.2, H - 0.02, H - 0.04, 'x'],
       [-2.12, nIn, 1.24, HOME_H - 0.03, up, 'x'],
       [2.12, nIn, 1.24, HOME_H - 0.03, up, 'x'],
@@ -2990,11 +3026,9 @@ export function makeHomeView(home: Home): HomeView {
     setGarage(open: number) {
       garageDoor.rotation.x = -Math.PI / 2 * Math.max(0, Math.min(1, open));
     },
+    // 通往泳池的折疊門（2026-11-27）：只設目標，updateTime 動畫
     setPoolDoor(open: boolean) {
-      if (!poolDoorLeaves) return;
-      const amount = open ? Math.PI / 2 : 0;
-      poolDoorLeaves[0].rotation.y = -amount;
-      poolDoorLeaves[1].rotation.y = amount;
+      poolFoldTarget = open ? 1 : 0;
     },
     setHomeUse: setHomeApplianceState,
     setCookingCarry(avatar, id) {
@@ -3150,6 +3184,12 @@ export function makeHomeView(home: Home): HomeView {
     setTv: paintTv,
     setComputer: paintPc,
     updateTime(now: number) {
+      const fdt = poolFoldAt === null ? 0 : Math.min(0.1, now - poolFoldAt);
+      poolFoldAt = now;
+      if (poolFold !== poolFoldTarget) {
+        poolFold = poolFoldTarget > poolFold ? Math.min(poolFoldTarget, poolFold + fdt / 0.6) : Math.max(poolFoldTarget, poolFold - fdt / 0.6);
+        placePoolPanels();
+      }
       updateDisco(now);
       // 遊戲室燈條在紫與藍之間慢慢呼吸（2026-11-20 使用者選深灰底＋紫藍燈）
       const k = (Math.sin(now * 0.7) + 1) / 2;
@@ -3197,6 +3237,11 @@ export function makeHomeView(home: Home): HomeView {
       applyInside();
     },
     syncPig: pigView.sync,
+    setPeek(on: boolean) {
+      if (on === peek) return;
+      peek = on;
+      applyInside();
+    },
     update(bag: LootBag, owned: OwnedLoot) {
       const hasPs5 = bag.ps5 || owned.ps5;
       const hasGta = bag.gta6 || owned.gta6;

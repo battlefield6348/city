@@ -1,5 +1,15 @@
 # web/src/city/
 
+- S203 陽光照進住家：`homeSun.ts`（`sunPatches` 南面玻璃沿光線投到地板、裁在屋內；`sunnySpot`）、`homeSunModel.ts`（光斑與光柱）；場景 `updateHomeSun`（光線＝`sunBase` 反向，強度照夜色、陰天、`timeMix`），豬 `sunbathe` 照 `pig.sunSpot`。城市太陽軌跡轉向海，南面玻璃只有下午照得進來。
+
+- 住家通往泳池（2026-11-27）：`costco.ts` 的 `HOME_POOL_DOOR` 是加寬的折疊門開口（牆、碰撞、互動、豬路線、S177 舊玻璃／窗簾／捲簾都照它）；`HomeView.setPoolDoor` 只設目標、`updateTime` 動畫。泳池往地下挖：`HOME_DECK_Y` 0.04、`HOME_POOL_FLOOR` −0.2、`HOME_WATER_Y` −0.04，上方地面由 `weatherSurface.ts` 的 `setGroundHole`（著色器 discard 貼地朝上的面，y −0.03～0.02）挖空；新的地面物件要套 `patchWeatherTree`（放進城市或郊區群組就會）才挖得到。
+
+- 住家泳池（2026-11-27 使用者：落地窗一出去就是池邊、沒有走道）：`costco.ts` 的 `HOME_POOL` 往南移、縮淺（z HOME_D/2 + 0.62～1.24，原本 0.31～1.01），落地窗外留約 0.53 的平台走道；畫面、走路、游泳都照 `HOME_POOL` 自動跟著。
+
+- S202 後院幫 Zark 洗澡：`homePig.ts` 多 `wantout`（落地窗前想出門）／`outing`／`mud`／`yard`／`washed`／`homing` 與 `letPigOut`／`washStage`／`sprayPig`，落地窗開著或玩家開落地窗就出門，`pigWashModel.ts`（泥巴池、噴壺、水管捲盤、水絲肥皂泡），場景 `updatePigWash`／`pickSprayer`／`putSprayerBack`、`aimButton` 拿噴壺時左鍵水右鍵肥皂；豬掛在住家 root 不在 `interior`；`HomeView.setPeek` 後院也畫屋內。
+
+- 住家南面落地窗（S176 的泳池門，2026-11-27 使用者截圖）：原本兩扇全高玻璃繞門軸往外轉 90 度，直直插到泳池上；`HomeView.setPoolDoor` 改成推拉門，兩扇沿牆面往左右滑一整片寬、往室內退 0.05 收進牆體厚度裡（門片 `userData.base`）。碰撞照舊開門就拿掉 `poolDoor`。
+
 - S197 鉤索兵與玩家換裝：怪獸是巨人時不派軍隊與警力；`scouts.ts`（純函式，沿用 `odm.ts` 的 `stepOdm`）一隊 6 個 NPC 從玩家身邊冒出、在巨人身上與附近建築之間用鉤索來回盪，不攻擊；`titanBlast`／`ventFx` 炸得死（`blastScoutsAt`），死了 8 秒補。樣子是 `dressNpc` 的 `scout` 加 `scoutModel.ts` 的披風、徽章、繩子；玩家（巨人本人除外）有巨人時 `wearOutfit(root, 'scout')` 換裝、巨人沒了換回（`updateUniforms`）。只是畫面、不同步、2D 不畫。 披風照使用者照片改成鐘形斗篷、不戴帽兜，背後徽章貼使用者給的圖（`public/textures/scout/emblem.png`）。砍倒巨人的獎勵：`hitKaiju` 用刀砍巨人記 `slayWatch`，`SLAY_WATCH_MS` 內看到牠血量歸零發 `titanSlain`（CityView 存 `POST /me/titan-slain`）；選了調查兵團（`avatars.ts` 的 `SCOUT`，模型 `SCOUT_BASE`）的人 `setScoutUniform` 一直穿制服，狀態送 `sc: 1`（`PeerState.scout`）讓別人也畫成穿制服；選盤多一格立體機動裝置（`wheelSlots`／`WheelPick`，選了 `odmChosen`，`odmGear()` 沒巨人也成立，挑別的 `leaveOdmChoice`）。 叫馬：C 輪盤多「🐎 馬」（`summonSlots`），車款最後一個 `horse`（`HORSE_VARIANT`，carKit 沒有它，`horseModel.ts` 骨架照速度換動作、`updateHorses` 畫自己車流裡的與別人騎的）；騎馬也能射鉤索（`odmGear` 放行騎馬、`fireHook` 先下馬），自己叫的馬沒人騎、人離開 `HORSE_GONE` 外收掉。
 
 - S196 積雪與雨天濕地：`weatherSurface.ts`（`patchWeather`／`patchWeatherTree` 給室外材質加著色器、`setWeatherSurface` 共用 uniform），雪量濕度在 `weatherFx.ground()`；場景 `updateWeatherSurface` 每秒補城市與郊區群組的材質、每格送遮蔽範圍。新的室外物件放進這兩個群組就自動有；不要積雪的網格標 `userData.noWeather`。
