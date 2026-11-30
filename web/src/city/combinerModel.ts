@@ -130,24 +130,54 @@ function makeHole(w: number, l: number, depth: number): { group: THREE.Group; me
 }
 
 /** 地面開口（只是畫面，人車照原本地面走），open 0～1：
- *  頭胸（機場）是一段跑道以前緣為軸、後端沉到地下成斜坡；手（碼頭）兩片往左右滑開露出升降台的坑；腳（基地）地面龜裂翹起露出坑。 */
+ *  頭胸（機場）是一段跑道以前緣為軸、後端沉到地下成斜坡；手（基地門前）兩片往左右滑開露出升降台的坑；腳（八卦山腳）地面龜裂翹起露出坑。 */
 export function makeHatch(pad: Pad): { obj: THREE.Group; set: (open: number) => void } {
   const g = new THREE.Group();
   g.position.set(pad.from.x, 0, pad.from.z);
   g.rotation.y = pad.heading;
+  if (pad.face) {
+    // 破山口：貼在山坡上的黑洞（tilt 讓 +z 往下順著坡）、一圈往外翻的碎岩，開越大洞越大、岩塊推越開
+    g.position.y = pad.face.y;
+    const slope = new THREE.Group();
+    slope.rotation.x = pad.face.tilt;
+    const hole = new THREE.Mesh(new THREE.CircleGeometry(1.7, 24), new THREE.MeshBasicMaterial({ color: '#15110d', polygonOffset: true, polygonOffsetFactor: -4 }));
+    hole.rotation.x = -Math.PI / 2;
+    hole.position.y = 0.12;
+    const rock = mat('#6b5a48');
+    const rocks = Array.from({ length: 10 }, (_, i) => {
+      const r = box(0.7 + (i % 3) * 0.25, 0.5, 0.6, rock);
+      r.rotation.set(i * 0.7, i * 1.3, i * 0.4);
+      return r;
+    });
+    slope.add(hole, ...rocks);
+    g.add(slope);
+    const set = (open: number) => {
+      slope.visible = open > 0.01;
+      hole.scale.setScalar(Math.max(0.01, open));
+      rocks.forEach((r, i) => {
+        const a = (i / rocks.length) * Math.PI * 2, d = 1.4 + 0.9 * open;
+        r.position.set(Math.cos(a) * d, 0.15 + 0.35 * open, Math.sin(a) * d);
+      });
+    };
+    set(0);
+    return { obj: g, set };
+  }
   if (pad.role === 'head') {
-    const hole = makeHole(RAMP_W, RAMP_L, DEPTH + 0.5);
+    // 整條跑道以 B 端為軸、A 端（原點）沉下去：坑涵蓋整條跑道
+    const L = pad.runway?.len ?? RAMP_L, W = pad.runway?.w ?? RAMP_W;
+    const hole = makeHole(W, L, DEPTH + 0.5);
+    hole.group.position.z = L / 2;
     const hinge = new THREE.Group();
-    hinge.position.set(0, 0.04, RAMP_L / 2);
-    const slab = box(RAMP_W, 0.12, RAMP_L, mat('#4a5059'), 0, -0.06, -RAMP_L / 2);
-    const stripe = box(0.14, 0.02, RAMP_L * 0.9, mat('#e0b43a'), 0, 0.01, -RAMP_L / 2); // 斜坡中線
+    hinge.position.set(0, 0.04, L);
+    const slab = box(W, 0.12, L, mat('#4a5059'), 0, -0.06, -L / 2);
+    const stripe = box(0.14, 0.02, L * 0.95, mat('#e0b43a'), 0, 0.01, -L / 2); // 跑道中線
     for (const o of [slab, stripe]) o.renderOrder = HOLE_ORDER + 2;
     hinge.add(slab, stripe);
     g.add(hole.group, hinge);
-    const tilt = Math.asin(Math.min(1, DEPTH / RAMP_L));
+    const tilt = Math.asin(Math.min(1, DEPTH / L));
     const set = (open: number) => {
       hole.group.visible = open > 0.01;
-      hinge.rotation.x = -tilt * open; // 負的：後端（−z）往下
+      hinge.rotation.x = -tilt * open; // 負的：A 端（−z）往下
     };
     set(0);
     return { obj: g, set };

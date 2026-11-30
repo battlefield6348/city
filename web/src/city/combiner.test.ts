@@ -3,30 +3,42 @@ import type { Airport } from './airport';
 import type { Base } from './base';
 import { ARRIVE, combinerPads, combinerSites, COUNTDOWN, hatchOpen, leaderGo, packCombiner, parseCombiner, robotHeading, roster, RUN_END, slotOf, SORTIE, TRAVEL, vehicleFrame, vehiclePose } from './combiner';
 import { COMBINE, eyesGlow, FORMATION, GROW, partBlend, PARTS, RISE } from './combinerParts';
-import type { SeaLayout } from './seaLayout';
+import { mountainSurface, SUMMIT_Y, type Mountain } from './mountain';
+import { highwayFor } from './highway';
+import { layoutCity } from './layout';
+import { leisureFor } from './leisure';
+import { suburbsFor } from './suburbs';
+import { walkBounds } from './walk';
+import { openGround, SITE_R } from './combiner';
+import type { IssueSummary } from '@/api/issues';
 
 const airport = {
   side: 'e',
   world: (u: number, v: number) => ({ x: u, z: v }),
   runway: { a: { x: 60, z: -45 }, b: { x: 60, z: 45 }, width: 4 }
 } as unknown as Airport;
-const sea = { pier: { u: 0, root: { x: 0, z: 80 }, tip: { x: 0, z: 114 }, heading: 0 } } as unknown as SeaLayout;
+const issue = (n: number): IssueSummary => ({ key: `IINI-${n}`, type: 'story', status: 'todo', priority: 'medium', summary: '', parent_key: null, assignee_id: null, reporter_id: null, labels: [], due_date: null, sprint_id: null, story_points: 3, created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z', deleted_at: null });
+const layout = layoutCity(Array.from({ length: 120 }, (_, i) => issue(i + 1)));
+const hw = highwayFor(layout)!;
+const sub = suburbsFor(layout, hw);
+const hill: Mountain = leisureFor(sub.bounds, sub.plazas.find((p) => p.kind === 'shrine'), hw.airport?.side, sub).hill;
 const base = { gate: { x: -60, z: 0 }, door: { x: -72, z: 0 }, out: { x: -1, z: 0 } } as unknown as Base;
 
 describe('combinerPads', () => {
-  it('三座平台：頭胸在跑道旁、手在碼頭岸上、腳在基地大門外的門前廣場（圍牆裡會被衛兵通緝）', () => {
-    const p = combinerPads(airport, sea, base)!;
-    expect(p.head.from).toEqual({ x: 60, z: 0 }); // 跑道正中間下沉
+  it('三座平台：頭胸在跑道旁、手在基地大門外的門前廣場（圍牆裡會被衛兵通緝）、腳在八卦山腳停車場', () => {
+    const p = combinerPads(airport, hill, base)!;
+    expect(p.head.from).toEqual({ x: 60, z: -45 }); // 從跑道 A 端出發
+    expect(p.head.runway!.len).toBeCloseTo(90); // 整條跑道是斜坡
     expect(p.head.stand.x).toBeLessThan(60 - 2); // 站在跑道靠城市那側，不在跑道上
-    expect(p.arms.from.z).toBeLessThan(80); // 碼頭往內陸
-    expect(p.legs.from).toEqual({ x: -66, z: 0 }); // 外環入口與大門中間
-    expect(p.legs.stand.x).toBeGreaterThan(-72); // 在大門外
-    expect(Math.abs(p.legs.stand.z)).toBeCloseTo(3);
+    expect(p.arms.from).toEqual({ x: -66, z: 0 }); // 外環入口與大門中間
+    expect(p.arms.stand.x).toBeGreaterThan(-72); // 在大門外
+    expect(Math.abs(p.arms.stand.z)).toBeCloseTo(3);
+    expect(Math.hypot(p.legs.stand.x - hill.parking.x, p.legs.stand.z - hill.parking.z)).toBeCloseTo(3.5); // 在山腳停車場報到
   });
-  it('少任何一個地點（小城市沒機場、沒海）就沒有', () => {
-    expect(combinerPads(null, sea, base)).toBeNull();
+  it('少任何一個地點（小城市沒機場）就沒有', () => {
+    expect(combinerPads(null, hill, base)).toBeNull();
     expect(combinerPads(airport, null, base)).toBeNull();
-    expect(combinerPads(airport, sea, null)).toBeNull();
+    expect(combinerPads(airport, hill, null)).toBeNull();
   });
 });
 
@@ -74,11 +86,12 @@ describe('packCombiner／parseCombiner', () => {
 });
 
 describe('vehiclePose', () => {
-  const pads = combinerPads(airport, sea, base)!;
+  const pads = combinerPads(airport, hill, base)!;
   const join = { x: -40, z: 0 };
   for (const role of ['head', 'arms', 'legs'] as const) {
     it(`${role}：出擊前在地下、全程不瞬移、最後停在合體位置`, () => {
-      expect(vehiclePose(pads[role], join, -1).y).toBeLessThan(-1);
+      const hidden = vehiclePose(pads[role], join, -1);
+      expect(hidden.y).toBeLessThan(role === 'legs' ? mountainSurface(hill, hidden)! - 1 : -1); // 地下（鑽頭戰車是山體裡）
       let prev = vehiclePose(pads[role], join, 0);
       for (let t = 0.05; t <= ARRIVE; t += 0.05) {
         const p = vehiclePose(pads[role], join, t);
@@ -110,7 +123,7 @@ describe('hatchOpen', () => {
 });
 
 describe('vehicleFrame（合體開始升到定位）', () => {
-  const pads = combinerPads(airport, sea, base)!;
+  const pads = combinerPads(airport, hill, base)!;
   const join = { x: -40, z: 0 };
   const h = robotHeading(join, { x: 100, z: 0 });
   it('機器人面向怪獸', () => expect(h).toBeCloseTo(Math.PI / 2));
@@ -151,10 +164,10 @@ describe('PARTS／partBlend', () => {
 });
 
 describe('出擊不撞東西', () => {
-  const pads = combinerPads(airport, sea, base)!;
+  const pads = combinerPads(airport, hill, base)!;
   const join = { x: -40, z: 0 };
-  it('裝甲車、鑽頭戰車出地面後原地升空：出擊期間離出擊口水平不超過 1.5', () => {
-    for (const role of ['arms', 'legs'] as const) for (let t = 0; t <= SORTIE; t += 0.1) {
+  it('裝甲車出地面後原地升空：出擊期間離出擊口水平不超過 1.5', () => {
+    for (const role of ['arms'] as const) for (let t = 0; t <= SORTIE; t += 0.1) {
       const p = vehiclePose(pads[role], join, t);
       expect(Math.hypot(p.x - pads[role].from.x, p.z - pads[role].from.z)).toBeLessThan(1.5);
     }
@@ -171,7 +184,7 @@ describe('出擊不撞東西', () => {
       let prev = vehiclePose(pads[role], join, SORTIE, 0, ring);
       for (let t = SORTIE; t <= ARRIVE; t += 0.05) {
         const p = vehiclePose(pads[role], join, t, 0, ring);
-        expect(p.y).toBe(0);
+        if (t >= SORTIE + 1) expect(p.y).toBe(0); // 鑽頭戰車落在山腳，第一秒從那個高度開下來
         expect(p.x > city.minX + 0.01 && p.x < city.maxX - 0.01 && p.z > city.minZ + 0.01 && p.z < city.maxZ - 0.01).toBe(false);
         expect(Math.hypot(p.x - prev.x, p.z - prev.z)).toBeLessThan(6);
         prev = p;
@@ -179,5 +192,30 @@ describe('出擊不撞東西', () => {
       const end = vehiclePose(pads[role], join, ARRIVE, 0, ring), slot = slotOf(role, join);
       expect(Math.hypot(end.x - slot.x, end.z - slot.z)).toBeLessThan(0.01);
     }
+  });
+});
+
+describe('合體地點找空地（使用者：原本夾在城市與高架中間看不到）', () => {
+  const s = sub;
+  const open = openGround(s, hw, hill);
+  const sites = combinerSites(walkBounds(layout), hw.airport!.side, open);
+  it('合體地點整塊 SITE_R 內都是空草地：不在高架、公路、園區、八卦山上', () => {
+    for (let a = 0; a < Math.PI * 2; a += 0.2) for (const r of [0, SITE_R / 2, SITE_R]) expect(open({ x: sites.join.x + Math.cos(a) * r, z: sites.join.z + Math.sin(a) * r })).toBe(true);
+  });
+  it('鑽頭戰車從八卦山山體中間破出來：出口在山坡上、車頭背對山頂，一躍不穿進山坡、落在山腳平地', () => {
+    const legs = combinerPads(hw.airport!, hill, s.base)!.legs;
+    expect(Math.sin(legs.heading) * (hill.summit.x - legs.from.x) + Math.cos(legs.heading) * (hill.summit.z - legs.from.z)).toBeLessThan(0);
+    expect(legs.face!.y).toBeGreaterThan(SUMMIT_Y * 0.3);
+    expect(mountainSurface(hill, legs.from)).toBeCloseTo(legs.face!.y, 1);
+    for (let t = 2.5; t <= SORTIE; t += 0.05) {
+      const p = vehiclePose(legs, { x: 0, z: 0 }, t);
+      expect(p.y).toBeGreaterThanOrEqual((mountainSurface(hill, p) ?? 0) - 0.05);
+    }
+    const end = vehiclePose(legs, { x: 0, z: 0 }, SORTIE);
+    expect(end.y).toBeCloseTo(mountainSurface(hill, end) ?? 0, 1); // 落在山腳地面上
+  });
+  it('還是在機場對面那側（跟怪獸隔著城市）', () => {
+    const c = walkBounds(layout), cx = (c.minX + c.maxX) / 2, cz = (c.minZ + c.maxZ) / 2;
+    expect((sites.join.x - cx) * (sites.monster.x - cx) + (sites.join.z - cz) * (sites.monster.z - cz)).toBeLessThan(0);
   });
 });

@@ -182,7 +182,7 @@ import { drawPort, type PortView } from './portModel';
 import { addHole, clearHoles, holeCount, patchHoles } from './holes';
 import { disposeBeam, dropKaiju, kaijuTemplate, makeBeam, makeKaiju, placeBeam, setKaijuPose, type KaijuKit, type KaijuRig } from './kaijuModel';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
-import { ARRIVE, combinerPads, combinerSites, hatchOpen, leaderGo, packCombiner, robotHeading, roster, RUN_END, ROLE_LABELS, ROLES, slotOf, vehicleFrame, vehiclePose, type Entry, type Frame, type Pad, type Role } from './combiner';
+import { ARRIVE, combinerPads, combinerSites, openGround, hatchOpen, leaderGo, packCombiner, robotHeading, roster, RUN_END, ROLE_LABELS, ROLES, slotOf, vehicleFrame, vehiclePose, type Entry, type Frame, type Pad, type Role } from './combiner';
 import { makeCombinerPad, makeCombinerRig, makeHatch, makeMonsterMark, type CombinerRig } from './combinerModel';
 import { COMBINE, TITLE_AT } from './combinerParts';
 import { CSS3DObject, CSS3DRenderer } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
@@ -16656,12 +16656,13 @@ export class CityScene {
     return true;
   }
 
-  /** 合體出擊平台（S207）：機場、碼頭、基地都有才放，掛在郊區群組（重建、dropSuburbs 一起收，CSS2D 的 DOM 也是）。 */
+  /** 合體出擊平台（S207）：機場、基地、八卦山都有才放，掛在郊區群組（重建、dropSuburbs 一起收，CSS2D 的 DOM 也是）。 */
   private placeCombinerPads(g: THREE.Group) {
     const airport = this.highway?.airport ?? null;
     this.cbCruise = null;
-    this.cbPads = PLAY && this.suburbs ? combinerPads(airport, seaLayout(this.suburbs), this.suburbs.base) : null;
-    this.cbSites = this.cbPads && airport && this.layout ? combinerSites(walkBounds(this.layout), airport.side) : null;
+    const hill = this.leisure?.hill ?? null;
+    this.cbPads = PLAY && this.suburbs ? combinerPads(airport, hill, this.suburbs.base) : null;
+    this.cbSites = this.cbPads && airport && this.layout && this.highway ? combinerSites(walkBounds(this.layout), airport.side, openGround(this.suburbs!, this.highway, hill)) : null;
     if (!this.cbPads) return;
     for (const role of ROLES) {
       const at = this.cbPads[role].stand;

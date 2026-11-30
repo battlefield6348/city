@@ -2,7 +2,9 @@
 // 載具位置不同步：每個分頁照同一個出擊時間 go 與固定的平台位置自己算。規格見 docs/designs/2026-11-27-city-combiner.md。
 import type { Airport, AirportSide } from './airport';
 import type { Base } from './base';
-import type { SeaLayout } from './seaLayout';
+import { highwayHeight, type Highway } from './highway';
+import { mountainSurface, SUMMIT_Y, type Mountain } from './mountain';
+import { inCountry, onSand, roadDist, type Suburbs } from './suburbs';
 import type { Box, Point } from './walk';
 import { COMBINE, FORMATION, GROW, RISE } from './combinerParts';
 
@@ -10,35 +12,58 @@ export type Role = 'head' | 'arms' | 'legs';
 export const ROLES: Role[] = ['head', 'arms', 'legs'];
 export const ROLE_LABELS: Record<Role, string> = { head: '頭胸・噴射機', arms: '手・裝甲車', legs: '腳・鑽頭戰車' };
 
-/** 一座出擊平台：玩家站 stand，載具從 from 的地下衝出來、出擊時朝 heading（0 朝 +z，同車）。 */
-export interface Pad { role: Role; stand: Point; from: Point; heading: number }
+/** 一座出擊平台：玩家站 stand，載具從 from 的地下衝出來、出擊時朝 heading（0 朝 +z，同車）。
+ *  runway：噴射機的整條跑道（from 是 A 端、往 B 端）：B 端不動、A 端沉到地下 DEPTH 成一道長斜坡，長 len、寬 w。
+ *  face：鑽頭戰車從山體破出來——出口在山坡上高 y、山坡往外下降的斜度 tilt（弧度）、往前跳 leap 落到山腳高 land 的地面。 */
+export interface Pad { role: Role; stand: Point; from: Point; heading: number; runway?: { len: number; w: number }; face?: { y: number; tilt: number; leap: number; land: number } }
 
 const headingOf = (dx: number, dz: number) => Math.atan2(dx, dz);
 
-/** 三座平台；機場、碼頭、基地缺一個就沒有（小城市）。 */
-export function combinerPads(airport: Airport | null, sea: SeaLayout | null, base: Base | null): Record<Role, Pad> | null {
-  if (!airport || !sea || !base) return null;
+/** 三座平台；機場、八卦山、基地缺一個就沒有（小城市）。 */
+export function combinerPads(airport: Airport | null, hill: Mountain | null, base: Base | null): Record<Role, Pad> | null {
+  if (!airport || !hill || !base) return null;
   const { a, b, width } = airport.runway;
-  const mid = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
   const o = airport.world(0, 0), u1 = airport.world(1, 0);
   const ux = u1.x - o.x, uz = u1.z - o.z; // 從城市往外
-  const head: Pad = { role: 'head', from: mid, stand: { x: mid.x - ux * (width / 2 + 2.5), z: mid.z - uz * (width / 2 + 2.5) }, heading: headingOf(b.x - a.x, b.z - a.z) };
-  const h = sea.pier.heading;
-  const inX = -Math.sin(h), inZ = -Math.cos(h); // 碼頭往內陸
-  const root = sea.pier.root;
-  const arms: Pad = { role: 'arms', from: { x: root.x + inX * 5, z: root.z + inZ * 5 }, stand: { x: root.x + inX * 2, z: root.z + inZ * 2 }, heading: h + Math.PI };
-  // 腳放在基地大門外的門前廣場（外環入口與圍牆大門中間）：圍牆裡面一進去衛兵就通緝（使用者提醒），人站在戰車鑽出來那點的旁邊
-  const mid2 = { x: (base.gate.x + base.door.x) / 2, z: (base.gate.z + base.door.z) / 2 };
+  // 頭胸：整條跑道是斜坡（使用者：B 端不動、A 端下沉，戰機從 A 端底下沿整條跑道往 B 衝出去）；人站在 A 端那頭跑道旁
+  const len = Math.hypot(b.x - a.x, b.z - a.z), dx = (b.x - a.x) / len, dz = (b.z - a.z) / len;
+  const near = { x: a.x + dx * 6, z: a.z + dz * 6 };
+  const head: Pad = { role: 'head', from: a, stand: { x: near.x - ux * (width / 2 + 2.5), z: near.z - uz * (width / 2 + 2.5) }, heading: headingOf(dx, dz), runway: { len, w: width + 0.4 } };
+  // 手（裝甲車）放在基地大門外的門前廣場（外環入口與圍牆大門中間）：圍牆裡面一進去衛兵就通緝（使用者提醒），人站在出擊口旁邊
+  const gate = { x: (base.gate.x + base.door.x) / 2, z: (base.gate.z + base.door.z) / 2 };
   const side = { x: -base.out.z, z: base.out.x };
-  const legs: Pad = { role: 'legs', from: mid2, stand: { x: mid2.x + side.x * 3, z: mid2.z + side.z * 3 }, heading: headingOf(-base.out.x, -base.out.z) };
+  const arms: Pad = { role: 'arms', from: gate, stand: { x: gate.x + side.x * 3, z: gate.z + side.z * 3 }, heading: headingOf(-base.out.x, -base.out.z) };
+  // 腳（鑽頭戰車）從八卦山山體中間破山而出（使用者：畢竟是鑽頭），車頭朝城市；人在山腳停車場報到
+  const lot = hill.parking, back = lot.heading + Math.PI;
+  const legs: Pad = { role: 'legs', from: { x: lot.x, z: lot.z }, stand: { x: lot.x + Math.sin(back) * 3.5, z: lot.z + Math.cos(back) * 3.5 }, heading: back };
+  const face = mountainFace(hill);
+  if (face) Object.assign(legs, face);
   return { head, arms, legs };
+}
+
+export const FACE_AT = 0.4; // 破山出口在山頂高度的幾成
+
+/** 從停車場往山頂走，第一個地面高過 SUMMIT_Y × FACE_AT 的點是出口；再往回找山腳（地面幾乎平了）當落地點。 */
+function mountainFace(hill: Mountain): Pick<Pad, 'from' | 'heading' | 'face'> | null {
+  const lot = hill.parking, top = hill.summit;
+  const len = Math.hypot(top.x - lot.x, top.z - lot.z);
+  const ux = (top.x - lot.x) / len, uz = (top.z - lot.z) / len;
+  const at = (d: number) => ({ x: lot.x + ux * d, z: lot.z + uz * d });
+  const h = (d: number) => mountainSurface(hill, at(d)) ?? 0;
+  let d = 0;
+  while (d < len && h(d) < SUMMIT_Y * FACE_AT) d += 0.5;
+  if (d >= len) return null;
+  let foot = d;
+  while (foot > 0 && h(foot) > 0.15) foot -= 0.5;
+  return { from: at(d), heading: headingOf(-ux, -uz), face: { y: h(d), tilt: Math.atan2(h(d + 1) - h(d - 1), 2), leap: d - foot + 2, land: h(foot - 2) } };
 }
 
 export const SITE_GAP = 4; // 城市外緣再往外多少（高架在 HIGHWAY_GAP 8 外，這塊上方沒有路面）
 const SIDE_DIR: Record<AirportSide, Point> = { n: { x: 0, z: -1 }, s: { x: 0, z: 1 }, e: { x: 1, z: 0 }, w: { x: -1, z: 0 } };
 
-/** 合體地點在機場對面那側城外正中間，怪獸出現在機場那側，隔著整座城市（bounds 是城市範圍 walkBounds）。 */
-export function combinerSites(bounds: Box, airportSide: AirportSide): { join: Point; monster: Point; ring: Box } {
+/** 合體地點在機場對面那側城外正中間，怪獸出現在機場那側，隔著整座城市（bounds 是城市範圍 walkBounds）。
+ *  open：合體地點要找空地（使用者：原本在城市與高架中間，高架擋著看不到合體）——從那一點往外、往兩旁找第一塊 SITE_R 內都是空地的地方。 */
+export function combinerSites(bounds: Box, airportSide: AirportSide, open?: (p: Point) => boolean): { join: Point; monster: Point; ring: Box } {
   const cx = (bounds.minX + bounds.maxX) / 2, cz = (bounds.minZ + bounds.maxZ) / 2;
   const d = SIDE_DIR[airportSide];
   // s 是 1（機場那側）或 −1（對面）
@@ -47,8 +72,34 @@ export function combinerSites(bounds: Box, airportSide: AirportSide): { join: Po
     z: d.z === 0 ? cz : s * d.z > 0 ? bounds.maxZ + SITE_GAP : bounds.minZ - SITE_GAP
   });
   const ring = { minX: bounds.minX - SITE_GAP, maxX: bounds.maxX + SITE_GAP, minZ: bounds.minZ - SITE_GAP, maxZ: bounds.maxZ + SITE_GAP };
-  return { join: reach(-1), monster: reach(1), ring };
+  const edge = reach(-1);
+  return { join: open ? openSpot(edge, { x: -d.x, z: -d.z }, open) ?? edge : edge, monster: reach(1), ring };
 }
+
+export const SITE_R = 16; // 合體地點要多大一塊空地（機器人變大後連翅膀約 ±12，再留一點給落雷、衝擊波）
+
+/** 從 from 沿 out 往外、沿邊往兩旁找，第一個圓心與 SITE_R 圓周上都 open 的點；離 from 越近越好（往兩旁的算一半）。 */
+export function openSpot(from: Point, out: Point, open: (p: Point) => boolean): Point | null {
+  const side = { x: -out.z, z: out.x };
+  const ring = Array.from({ length: 16 }, (_, i) => (i / 16) * Math.PI * 2);
+  const ok = (c: Point) => open(c) && [SITE_R, SITE_R / 2].every((r) => ring.every((a) => open({ x: c.x + Math.cos(a) * r, z: c.z + Math.sin(a) * r })));
+  const tries: { p: Point; cost: number }[] = [];
+  for (let f = 0; f <= 200; f += 4) for (let l = -160; l <= 160; l += 4) tries.push({ p: { x: from.x + out.x * f + side.x * l, z: from.z + out.z * f + side.z * l }, cost: f + Math.abs(l) / 2 });
+  tries.sort((a, b) => a.cost - b.cost);
+  return tries.find((t) => ok(t.p))?.p ?? null;
+}
+
+/** 郊區空草地：在郊區範圍裡，不在高架、公路、山路、園區、好市多、實驗室、基地、八卦山、沙灘海上。 */
+export function openGround(s: Suburbs, hw: Highway, hill: Mountain | null): (p: Point) => boolean {
+  const pad = 2;
+  const boxes: Box[] = [...s.plazas.map((z) => boxOfPts(z.area)), ...s.tracks.map((t) => boxOfPts(t.area)), ...(s.costco ? [s.costco.box] : []), ...(s.lab ? [s.lab.box] : []), ...(s.base ? [s.base.box] : []), ...(hill ? [hill.box] : [])];
+  return (p) =>
+    inCountry(s, p, pad) && !onSand(s, p) && highwayHeight(hw, p) === null &&
+    boxes.every((b) => p.x < b.minX - pad || p.x > b.maxX + pad || p.z < b.minZ - pad || p.z > b.maxZ + pad) &&
+    s.roads.every((r) => roadDist(r.pts, p) > r.w / 2 + pad);
+}
+
+const boxOfPts = (pts: Point[]): Box => ({ minX: Math.min(...pts.map((p) => p.x)), maxX: Math.max(...pts.map((p) => p.x)), minZ: Math.min(...pts.map((p) => p.z)), maxZ: Math.max(...pts.map((p) => p.z)) });
 
 export const COUNTDOWN = 3; // 三人到齊後倒數幾秒出擊
 
@@ -95,7 +146,7 @@ export const ARRIVE = SORTIE + TRAVEL; // 三台到合體地點，接著合體
 export const POSE = 4; // 合體完成擺姿勢多久（第 3 段接駕駛室）
 export const RUN_END = ARRIVE + COMBINE + POSE;
 export const DEPTH = 3; // 地下機庫多深
-export const RAMP_L = 10; // 機場跑道打開的斜坡多長：以前緣為軸、後端沉到地下 DEPTH（使用者：要一道斜坡讓飛機滑出來，不是先升起來再飛）
+export const RAMP_L = 10; // 沒給跑道時的斜坡長（測試用）；實際是整條跑道（Pad.runway）
 export const RAMP_W = 4.6; // 斜坡多寬（比翼展寬）
 
 export interface VehiclePose { x: number; y: number; z: number; heading: number; pitch: number }
@@ -111,30 +162,41 @@ export function slotOf(role: Role, join: Point): { x: number; y: number; z: numb
 }
 
 /** 出擊（0～SORTIE 秒）：各地點自己的衝出方式，回傳離 from 往 heading 走了多遠（along）與高度、仰角。 */
-function sortie(role: Role, t: number): { along: number; y: number; pitch: number } {
+function sortie(pad: Pad, t: number): { along: number; y: number; pitch: number } {
+  const { role, face } = pad;
   if (role === 'head') {
-    // 跑道一段往下斜成斜坡（前緣不動、後端沉到地下）：噴射機在坡底等開好，沿坡滑上地面，出坡頂接著拉起
-    const slope = Math.atan2(DEPTH, RAMP_L);
-    const rampY = (a: number) => -DEPTH * (RAMP_L / 2 - a) / RAMP_L;
-    const bottom = -RAMP_L / 2 + 1.5;
+    // 整條跑道往 A 端斜下去（B 端不動）：噴射機在 A 端坡底等開好，沿整條跑道加速滑上 B 端，出跑道接著拉起
+    const L = pad.runway?.len ?? RAMP_L, slope = Math.atan2(DEPTH, L);
+    const rampY = (a: number) => -DEPTH * (1 - a / L);
+    const bottom = 1.5;
     if (t < 1.5) return { along: bottom, y: rampY(bottom), pitch: slope };
-    if (t < 4) { const k = smooth((t - 1.5) / 2.5); const a = lerp(bottom, RAMP_L / 2, k); return { along: a, y: rampY(a), pitch: slope }; }
-    const k = (t - 4) / 2;
-    return { along: RAMP_L / 2 + 40 * k * k, y: 14 * k * k, pitch: lerp(slope, 0.37, smooth(k)) };
+    if (t < 5) { const k = (t - 1.5) / 3.5, a = lerp(bottom, L, k * k); return { along: a, y: rampY(a), pitch: slope }; }
+    const k = t - 5, v = (2 * (L - bottom)) / 3.5; // 衝出跑道時的速度接著飛
+    return { along: L + v * k + 10 * k * k, y: 12 * k * k, pitch: lerp(slope, 0.37, smooth(k)) };
   }
   if (role === 'arms') {
-    // 碼頭地面裂開，升降台推上來，警示燈轉一下，原地噴射升空
+    // 基地門前地面裂開，升降台推上來，警示燈轉一下，原地噴射升空
     if (t < 2.5) return { along: 0, y: lerp(-DEPTH, 0, smooth(t / 2.5)), pitch: 0 };
     return { along: 0, y: 0, pitch: 0 };
   }
-  // 腳：地面龜裂，鑽頭戰車鑽破地面往上跳（只往前一點），落地後原地噴射升空
+  if (face) {
+    // 腳：山體裡轟鳴、鑽頭破山而出，往前一躍越過山坡落到山腳，再開走
+    const { y, leap, land } = face;
+    if (t < 1.5) return { along: -3, y, pitch: 0 };
+    if (t < 2.5) return { along: lerp(-3, 1.5, smooth(t - 1.5)), y, pitch: 0 };
+    if (t < 5) { const k = (t - 2.5) / 2.5; return { along: lerp(1.5, leap, k), y: lerp(y, land, k * k) + LEAP_HUMP * Math.sin(Math.PI * k), pitch: lerp(0.3, -0.4, k) }; }
+    return { along: leap, y: land, pitch: 0 };
+  }
+  // 腳（沒有山的舊路線）：地面龜裂，鑽頭戰車鑽破地面往上跳（只往前一點）
   if (t < 1.5) return { along: 0, y: -DEPTH, pitch: 0.6 };
   if (t < 3) { const k = (t - 1.5) / 1.5; return { along: 1.2 * k, y: lerp(-DEPTH, 0, k) + 1.5 * Math.sin(Math.PI * k), pitch: 0.6 * (1 - k) }; }
   return { along: 1.2, y: 0, pitch: 0 };
 }
 
+export const LEAP_HUMP = 3; // 破山而出那一躍比直線多高
+
 function sortiePose(pad: Pad, t: number): VehiclePose {
-  const s = sortie(pad.role, t);
+  const s = sortie(pad, t);
   return { x: pad.from.x + Math.sin(pad.heading) * s.along, y: s.y, z: pad.from.z + Math.cos(pad.heading) * s.along, heading: pad.heading, pitch: s.pitch };
 }
 
@@ -231,7 +293,7 @@ function groundPose(pad: Pad, join: Point, t: number, ring: Box): VehiclePose {
   const s = total * smooth((t - SORTIE) / TRAVEL);
   const p = along(pts, s), a = along(pts, Math.max(0, s - 1.5)), b = along(pts, Math.min(total, s + 1.5));
   const heading = Math.hypot(b.x - a.x, b.z - a.z) > 1e-3 ? Math.atan2(b.x - a.x, b.z - a.z) : pad.heading;
-  return { x: p.x, y: 0, z: p.z, heading, pitch: 0 };
+  return { x: p.x, y: start.y * clamp01(1 - (t - SORTIE)), z: p.z, heading, pitch: 0 }; // 山腳落地點比平地高一點，第一秒開下來
 }
 
 /** 地面開口開多大（0 關、1 全開）：出擊前 1.5 秒打開，出擊結束 2 秒後花 2 秒合回。 */
