@@ -158,6 +158,12 @@ describe('PARTS／partBlend', () => {
   });
   it('三種部位都有零件；眼睛最後才亮', () => {
     for (const role of ['head', 'arms', 'legs']) expect(PARTS.some((p) => p.role === role)).toBe(true);
+  });
+  it('沒有憑空出現或消失的零件（使用者：載具的東西要留到機器人上）：每塊兩個形態都有大小', () => {
+    for (const p of PARTS) {
+      expect(p.v.s.some((n) => n > 0), `${p.name} 載具時`).toBe(true);
+      expect(p.r.s.some((n) => n > 0), `${p.name} 機器人時`).toBe(true);
+    }
     expect(eyesGlow(11)).toBe(0);
     expect(eyesGlow(COMBINE)).toBe(1);
   });

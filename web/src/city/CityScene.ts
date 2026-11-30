@@ -182,7 +182,7 @@ import { drawPort, type PortView } from './portModel';
 import { addHole, clearHoles, holeCount, patchHoles } from './holes';
 import { disposeBeam, dropKaiju, kaijuTemplate, makeBeam, makeKaiju, placeBeam, setKaijuPose, type KaijuKit, type KaijuRig } from './kaijuModel';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
-import { ARRIVE, combinerPads, combinerSites, openGround, hatchOpen, leaderGo, packCombiner, robotHeading, roster, RUN_END, ROLE_LABELS, ROLES, slotOf, vehicleFrame, vehiclePose, type Entry, type Frame, type Pad, type Role } from './combiner';
+import { ARRIVE, combinerPads, COUNTDOWN, combinerSites, openGround, hatchOpen, leaderGo, packCombiner, robotHeading, roster, RUN_END, ROLE_LABELS, ROLES, slotOf, vehicleFrame, vehiclePose, type Entry, type Frame, type Pad, type Role } from './combiner';
 import { makeCombinerPad, makeCombinerRig, makeHatch, makeMonsterMark, type CombinerRig } from './combinerModel';
 import { COMBINE, TITLE_AT } from './combinerParts';
 import { CSS3DObject, CSS3DRenderer } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
@@ -2658,6 +2658,7 @@ export class CityScene {
   private cbPads: Record<Role, Pad> | null = null;
   private cbSites: { join: Point; monster: Point; ring: Box } | null = null;
   private cbRole: Role | null = null;
+  private cbSolo = false; // 單人直接出擊（S207 使用者：不用湊滿三人）：出擊時間自己定，另外兩台自動跟著出擊合體
   private cbGo: number | null = null;
   private cbRun: { role: Role; go: number } | null = null;
   private cbView: { go: number; rig: CombinerRig; hatches: Map<Role, ReturnType<typeof makeHatch>>; mark: ReturnType<typeof makeMonsterMark>; bolts: number } | null = null;
@@ -5083,7 +5084,7 @@ export class CityScene {
    */
   exitWalk() {
     stopTitanTheme();
-    this.cbRole = null; this.cbGo = null; this.cbRun = null; // 回俯瞰取消合體報到、離開出擊（S207）
+    this.cbRole = null; this.cbGo = null; this.cbRun = null; this.cbSolo = false; // 回俯瞰取消合體報到、離開出擊（S207）
     this.stopHopCrashCamera();
     if(this.hopRiding){this.events.hopNotice?.('Hop 乘車中，請抵達後按 E 下車。');return;}
     this.endRebuild(true);
@@ -16694,6 +16695,18 @@ export class CityScene {
     if (!here) return false;
     this.cbRole = this.cbRole === here ? null : here;
     this.cbGo = null;
+    this.cbSolo = false;
+    return true;
+  }
+
+  /** 站在平台上按 R：不等別人，自己一個人直接出擊（倒數照舊）；全城已經有一輪在跑就不行。 */
+  private soloCombiner() {
+    if (this.paused || this.cbRun || this.combinerTime()) return false;
+    const here = this.cbPadHere();
+    if (!here) return false;
+    this.cbRole = here;
+    this.cbSolo = true;
+    this.cbGo = Date.now() + COUNTDOWN * 1000;
     return true;
   }
 
@@ -16701,14 +16714,14 @@ export class CityScene {
   private updateCombiner() {
     if (!this.cbPads) return;
     const me = this.connId ?? -1;
-    if (this.cbRole && !this.cbRun && this.cbPadHere() !== this.cbRole) { this.cbRole = null; this.cbGo = null; }
+    if (this.cbRole && !this.cbRun && this.cbPadHere() !== this.cbRole) { this.cbRole = null; this.cbGo = null; this.cbSolo = false; }
     const entries: Entry[] = [];
     if (this.cbRole) entries.push({ id: me, role: this.cbRole, go: this.cbGo });
     for (const [id, p] of this.peers) if (p.state.combiner) entries.push({ id, role: p.state.combiner.role, go: p.state.combiner.go });
     const r = roster(entries);
-    if (this.cbRole && !this.cbRun) this.cbGo = r.slots[this.cbRole] === me ? leaderGo(r, me, this.cbGo, Date.now()) : null;
-    const go = r.go;
-    if (!this.cbRun && this.cbRole && r.slots[this.cbRole] === me && go !== null && Date.now() >= go) {
+    if (this.cbRole && !this.cbRun && !this.cbSolo) this.cbGo = r.slots[this.cbRole] === me ? leaderGo(r, me, this.cbGo, Date.now()) : null;
+    const go = this.cbSolo ? this.cbGo : r.go;
+    if (!this.cbRun && this.cbRole && (this.cbSolo || r.slots[this.cbRole] === me) && go !== null && Date.now() >= go) {
       this.cbRun = { role: this.cbRole, go };
       this.cbGo = go;
       this.stopAiming();
@@ -16716,6 +16729,7 @@ export class CityScene {
     }
     const names = ROLES.map((role) => {
       const id = r.slots[role];
+      if (this.cbSolo) return role === this.cbRole ? '你' : '自動';
       return id === null ? null : id === me ? '你' : (this.peers.get(id)?.name.textContent ?? '?');
     });
     const left = go !== null && !this.cbRun ? Math.max(0, Math.ceil((go - Date.now()) / 1000)) : null;
@@ -16739,7 +16753,7 @@ export class CityScene {
     const pad = this.cbPads?.[run.role];
     if (!pad || !this.cbSites || t >= RUN_END) {
       const slot = this.cbSites ? slotOf(run.role, this.cbSites.join) : null;
-      this.cbRun = null; this.cbRole = null; this.cbGo = null; this.cbSkip = 0;
+      this.cbRun = null; this.cbRole = null; this.cbGo = null; this.cbSkip = 0; this.cbSolo = false;
       if (slot) { this.eye.set(slot.x, this.groundAt(slot, 0) + EYE_HEIGHT, slot.z); this.settle(); }
       return;
     }
@@ -16747,11 +16761,17 @@ export class CityScene {
     const v = vehiclePose(pad, this.cbSites.join, t, this.combinerCruise(), this.cbSites.ring);
     this.eye.set(v.x, Math.max(v.y, 0) + EYE_HEIGHT, v.z); // 別人那邊照這個位置收（名牌、小地圖）
     const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
-    const side = t < 2;
-    const cam = side
-      ? new THREE.Vector3(pad.from.x + Math.cos(pad.heading) * 8, 4, pad.from.z - Math.sin(pad.heading) * 8)
-      : new THREE.Vector3(v.x - fx * 10, v.y + 3.5, v.z - fz * 10);
+    // 鑽頭戰車從山坡破出來（pad.face）：鏡頭在山坡前方斜側看著出口，等牠躍出來才繞到後面跟；鏡頭一律不低於腳下地形（使用者回報埋在山裡破圖）
+    const side = pad.face ? t < 3 : t < 2;
+    const pfx = Math.sin(pad.heading), pfz = Math.cos(pad.heading);
+    const cam = !side
+      ? new THREE.Vector3(v.x - fx * 10, v.y + 3.5, v.z - fz * 10)
+      : pad.face
+        ? new THREE.Vector3(pad.from.x + pfx * 11 + pfz * 6, pad.face.y + 3, pad.from.z + pfz * 11 - pfx * 6)
+        : new THREE.Vector3(pad.from.x + Math.cos(pad.heading) * 8, 4, pad.from.z - Math.sin(pad.heading) * 8);
+    cam.y = Math.max(cam.y, this.groundAt(cam) + 1.5);
     this.camera.position.lerp(cam, side ? 1 : 0.15);
+    if (this.camera.position.y < this.groundAt(this.camera.position) + 1) this.camera.position.y = this.groundAt(this.camera.position) + 1;
     this.camera.lookAt(v.x, v.y + 1, v.z);
   }
 
@@ -16949,6 +16969,7 @@ export class CityScene {
     else if (e.code === 'KeyF' && !this.flight) this.pressF();
     else if (e.code === 'KeyC' && !e.repeat && !this.flight) this.openSummonWheel(); // 按住 C 開叫車輪盤（S144；S131 原本按一下叫車）
     // 搭電梯（S36）：E 是 S35 的開單，使用者決定電梯改按 R；不在門口、頂樓的電梯口時 R 是換彈匣
+    else if (e.code === 'KeyR' && !e.repeat && this.soloCombiner()) e.preventDefault(); // 合體平台上 R 單人直接出擊（S207）
     else if (e.code === 'KeyR' && !this.flight && this.inCar) this.startReload();
     else if (e.code === 'KeyR' && !this.flight && !this.driving && !this.inVehicle) {
       if (!this.useElevator()) this.startReload();

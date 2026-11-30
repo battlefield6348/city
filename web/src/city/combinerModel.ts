@@ -1,7 +1,7 @@
 // 三人合體機器人的樣子（S207）：三台載具、出擊平台、地面開口、怪獸出現標記，全部方塊與基本幾何拼（原創外型：白、深藍、金、核心水藍）。
 import * as THREE from 'three';
 import { DEPTH, RAMP_L, RAMP_W, type Frame, type Pad, type Role } from './combiner';
-import { eyesGlow, partBlend, PARTS, SHOCK_AT, type Form, type PartSpec, type Shape } from './combinerParts';
+import { eyesGlow, partBlend, PARTS, PIVOT, POSE, poseBlend, SHOCK_AT, type Form, type Limb, type PartSpec, type Shape, type Vec3 } from './combinerParts';
 
 const CORE = '#46d8ff';
 const mat = (c: string, glow = false) => new THREE.MeshLambertMaterial({ color: c, ...(glow ? { emissive: c, emissiveIntensity: 0.8 } : {}) });
@@ -28,11 +28,68 @@ function wedgeGeometry() {
   g.computeVertexNormals();
   return g;
 }
+/** 後掠翼：x 翼展（翼根 −0.5）、y 弦長（前緣 +0.5）、z 厚度；翼尖弦長剩 TIP、整段縮到後緣那邊，翼尖也變薄。 */
+function sweptGeometry() {
+  const TIP = 0.35;
+  const g = new THREE.BoxGeometry(1, 1, 1, 1, 1, 1);
+  const pos = g.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    if (pos.getX(i) < 0) continue;
+    pos.setY(i, -0.5 + (pos.getY(i) + 0.5) * TIP);
+    pos.setZ(i, pos.getZ(i) * 0.5);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+/** 履帶：側面是兩頭圓的長條（長 z、高 y 是 5:1 時兩頭是半圓），沿 x 擠出寬度。 */
+function trackGeometry() {
+  const rz = 0.1, s = new THREE.Shape();
+  s.moveTo(-0.5 + rz, -0.5);
+  s.lineTo(0.5 - rz, -0.5);
+  s.absellipse(0.5 - rz, 0, rz, 0.5, -Math.PI / 2, Math.PI / 2, false, 0);
+  s.lineTo(-0.5 + rz, 0.5);
+  s.absellipse(-0.5 + rz, 0, rz, 0.5, Math.PI / 2, (Math.PI * 3) / 2, false, 0);
+  const g = new THREE.ExtrudeGeometry(s, { depth: 1, bevelEnabled: false, curveSegments: 10 });
+  g.rotateY(Math.PI / 2); // 形狀的 x（長）→ −z、擠出方向 → x
+  g.translate(-0.5, 0, 0);
+  return g;
+}
+/** 往 +y 收窄的方塊：+y 那頭的 x、z 剩 TAPER。 */
+function taperGeometry() {
+  const g = new THREE.BoxGeometry(1, 1, 1);
+  const pos = g.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) if (pos.getY(i) > 0) { pos.setX(i, pos.getX(i) * 0.35); pos.setZ(i, pos.getZ(i) * 0.45); }
+  g.computeVertexNormals();
+  return g;
+}
+/** 斜裝甲車身：頂面往內收（side 是只收 +x 那側、其他三面都收）、前後上緣倒角、底部前後也收一點（車頭車尾往下斜）。 */
+function bevelGeometry(oneSide: boolean) {
+  const g = new THREE.BoxGeometry(1, 1, 1);
+  const pos = g.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    if (y > 0) {
+      if (!oneSide) pos.setX(i, x * 0.74);
+      else if (x > 0) pos.setX(i, 0.22);
+      pos.setZ(i, z * 0.8);
+    } else pos.setZ(i, z * 0.9);
+  }
+  g.computeVertexNormals();
+  return g;
+}
 const GEO: Record<Shape, () => THREE.BufferGeometry> = {
+  bevel: () => bevelGeometry(false),
+  bevelSide: () => bevelGeometry(true),
+  taper: taperGeometry,
+  frustum: () => new THREE.CylinderGeometry(0.75, 1, 1, 18),
+  dome: () => new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2),
   box: () => new THREE.BoxGeometry(1, 1, 1),
   cone: () => new THREE.ConeGeometry(1, 1, 12),
   cyl: () => new THREE.CylinderGeometry(1, 1, 1, 16),
-  wedge: wedgeGeometry
+  wedge: wedgeGeometry,
+  swept: sweptGeometry,
+  track: trackGeometry,
+  flame: () => new THREE.ConeGeometry(1, 1, 12, 1, true)
 };
 
 export function makeCombinerRig(): CombinerRig {
@@ -40,7 +97,8 @@ export function makeCombinerRig(): CombinerRig {
   // 同色同質感共用一份材質；機器人裝甲有一點金屬光澤（MeshStandard），載具照城市的 Lambert
   const mats = new Map<string, THREE.Material>();
   const matOf = (part: PartSpec) => {
-    const key = `${part.color}:${part.glow ?? ''}:${part.metal ? 'm' : ''}`;
+    const key = `${part.color}:${part.glow ?? ''}:${part.metal ? 'm' : ''}:${part.shape === 'flame' ? 'f' : ''}`;
+    if (!mats.has(key) && part.shape === 'flame') mats.set(key, new THREE.MeshBasicMaterial({ color: part.color, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
     if (!mats.has(key)) {
       const glow = part.glow ? { emissive: part.color, emissiveIntensity: part.glow === 'eyes' ? 0 : 0.9 } : {};
       mats.set(key, part.metal ? new THREE.MeshStandardMaterial({ color: part.color, metalness: 0.12, roughness: 0.42, ...glow }) : new THREE.MeshLambertMaterial({ color: part.color, ...glow }));
@@ -49,7 +107,7 @@ export function makeCombinerRig(): CombinerRig {
   };
   const meshes = PARTS.map((part) => {
     const m = new THREE.Mesh(GEO[part.shape](), matOf(part));
-    m.castShadow = true;
+    m.castShadow = part.shape !== 'flame';
     m.matrixAutoUpdate = false;
     m.renderOrder = HOLE_ORDER + 2; // 在出擊口的坑裡也畫得到（坑先畫、無視深度蓋過地面）
     obj.add(m);
@@ -72,20 +130,63 @@ export function makeCombinerRig(): CombinerRig {
     q.copy(fq).multiply(lq);
     sc.set(form.s[0], form.s[1], form.s[2]).multiplyScalar(frame.scale);
   };
+  // 招牌姿勢（POSE）：手腳的零件繞關節轉。上臂繞肩膀；前臂先繞手肘（手肘自己的座標）再跟著上臂繞肩膀；腿繞髖關節。左邊鏡射（z 角度反過來）
+  const rx = new THREE.Quaternion(), rz = new THREE.Quaternion(), qs = new THREE.Quaternion(), qe = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0), ZA = new THREE.Vector3(0, 0, 1);
+  const pivot = (v: Vec3, side: number) => new THREE.Vector3(v[0] * side, v[1], v[2]);
+  const turn = (out: THREE.Quaternion, ax: number, az: number) => out.copy(rx.setFromAxisAngle(X, ax)).multiply(rz.setFromAxisAngle(ZA, az));
+  const tmp = new THREE.Vector3();
+  /** 機器人座標的位置 p、角度 q 套上姿勢（k 0 立正、1 擺好）。 */
+  const pose = (limb: Limb, k: number, p: THREE.Vector3, q: THREE.Quaternion) => {
+    const sd = limb.side;
+    if (limb.kind === 'leg') {
+      const hip = pivot(PIVOT.hip, sd);
+      turn(qs, 0, POSE.hipZ * sd * k);
+      p.sub(hip).applyQuaternion(qs).add(hip);
+      q.premultiply(qs);
+      return;
+    }
+    const sh = pivot(PIVOT.shoulder, sd);
+    turn(qs, POSE.shoulderX * k, POSE.shoulderZ * sd * k);
+    if (limb.seg === 'lower') {
+      const el = pivot(PIVOT.elbow, sd);
+      turn(qe, POSE.elbowX * k, POSE.elbowZ * sd * k);
+      p.sub(el).applyQuaternion(qe).add(el);
+      q.premultiply(qe);
+    }
+    p.sub(sh).applyQuaternion(qs).add(sh);
+    q.premultiply(qs);
+  };
+  const lp = new THREE.Vector3(), lr = new THREE.Quaternion();
+  /** 機器人形態的世界位置：零件在機器人座標先擺姿勢，再放到機器人站的地方。 */
+  const placeRobot = (frame: { x: number; z: number; heading: number }, part: PartSpec, k: number, pos: THREE.Vector3, q: THREE.Quaternion, sc: THREE.Vector3) => {
+    const form = part.r;
+    lp.set(form.p[0], form.p[1], form.p[2]);
+    lr.setFromEuler(e.set(form.r?.[0] ?? 0, form.r?.[1] ?? 0, form.r?.[2] ?? 0, 'XYZ'));
+    if (part.limb && k > 0) pose(part.limb, k, lp, lr);
+    fq.setFromEuler(e.set(0, frame.heading, 0, 'YXZ'));
+    pos.copy(lp).applyQuaternion(fq).add(tmp.set(frame.x, 0, frame.z));
+    q.copy(fq).multiply(lr);
+    sc.set(form.s[0], form.s[1], form.s[2]);
+  };
   const pa = new THREE.Vector3();
   return {
     obj,
     update(frames, robot, tc) {
       const rf = { x: robot.x, y: 0, z: robot.z, heading: robot.heading, pitch: 0, scale: 1 };
+      const now = performance.now();
+      const pk = poseBlend(tc);
+      let flick = 0;
       for (const { part, m } of meshes) {
         const k = partBlend(part, tc);
         place(frames[part.role], part.v, pa, qv, sv);
-        place(rf, part.r, pr, qr, sr);
+        placeRobot(rf, part, pk, pr, qr, sr);
         m.position.lerpVectors(pa, pr, k);
         // 變形中往外拋一點弧線（零件是「飛」過去扣上的，不是直線滑過去）
         m.position.y += Math.sin(Math.PI * k) * 1.2;
         m.quaternion.slerpQuaternions(qv, qr, k);
         m.scale.lerpVectors(sv, sr, k);
+        // 尾焰一直閃：長度、粗細各自用兩個不同頻率的波疊出不規則的跳動
+        if (part.shape === 'flame') { const f = now * 0.001 + flick++ * 1.7; m.scale.y *= 0.8 + 0.2 * Math.sin(f * 31) + 0.12 * Math.sin(f * 53); m.scale.x *= 0.9 + 0.1 * Math.sin(f * 41); m.scale.z = m.scale.x; }
         m.visible = Math.max(m.scale.x, m.scale.y, m.scale.z) > 1e-3;
         m.updateMatrix();
       }
