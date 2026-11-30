@@ -44,13 +44,13 @@ export class RetroView {
    * snap 是一個低解析度像素等於幾個世界單位（0 是不對齊）：鏡頭在畫面平面上的位置對齊這個格距，
    * 不然鏡頭每格移動零點幾個像素，整個畫面的像素一格一格閃動、看起來一頓一頓的（S215，使用者回報有點卡）
    */
-  update(target: THREE.Vector3, aspect: number, dt: number, snap = 0) {
+  update(target: THREE.Vector3, aspect: number, dt: number, snap = 0, height = this.params.height) {
     if (!this.placed || this.focus.distanceToSquared(target) > 100) this.focus.copy(target);
     else this.focus.lerp(target, 1 - Math.exp(-FOLLOW * dt));
     this.placed = true;
     const p = this.params;
     const cam = this.camera;
-    const half = p.height / 2;
+    const half = height / 2; // 俯瞰用自己的畫面高（S216），走路用 params.height
     cam.left = -half * aspect;
     cam.right = half * aspect;
     cam.top = half;

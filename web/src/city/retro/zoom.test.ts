@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RETRO } from './camera';
-import { loadZoom, saveZoom, zoomStep, ZOOM_RANGE } from './zoom';
+import { loadZoom, ORBIT_ZOOM_RANGE, orbitZoomStep, saveZoom, zoomStep, ZOOM_RANGE } from './zoom';
 
 const memory = () => {
   const m = new Map<string, string>();
@@ -16,6 +16,14 @@ describe('zoomStep', () => {
   it('夾在範圍裡', () => {
     expect(zoomStep(ZOOM_RANGE[1], 1)).toBe(ZOOM_RANGE[1]);
     expect(zoomStep(ZOOM_RANGE[0], -1)).toBe(ZOOM_RANGE[0]);
+  });
+});
+
+describe('orbitZoomStep（俯瞰）', () => {
+  it('範圍比走路大', () => {
+    expect(orbitZoomStep(60, 1)).toBeCloseTo(69);
+    expect(orbitZoomStep(ORBIT_ZOOM_RANGE[1], 1)).toBe(ORBIT_ZOOM_RANGE[1]);
+    expect(orbitZoomStep(ORBIT_ZOOM_RANGE[0], -1)).toBe(ORBIT_ZOOM_RANGE[0]);
   });
 });
 

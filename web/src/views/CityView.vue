@@ -2161,7 +2161,7 @@ onBeforeUnmount(offChange);
               <n-select v-model:value="assigneeFilter" :options="assigneeOptions" :render-label="renderPersonLabel" clearable filterable placeholder="全部負責人" size="small" style="width: 150px" />
             </div>
             <span class="city-stats">
-              {{ districtCount }} 個街區{{ hasUnsorted ? '＋未分類' : '' }} · 顯示 {{ shown }} / {{ layout.buildings.length }} 棟 · 拖曳旋轉、滾輪縮放、點建築看工單{{ PLAY ? '、Q 或右上角走進城市、Enter 聊天' : '' }} ·
+              {{ districtCount }} 個街區{{ hasUnsorted ? '＋未分類' : '' }} · 顯示 {{ shown }} / {{ layout.buildings.length }} 棟 · {{ viewRetro ? '拖曳平移' : '拖曳旋轉' }}、滾輪縮放、點建築看工單{{ PLAY ? '、Q 或右上角走進城市、Enter 聊天' : '' }} ·
               <router-link :to="{ name: 'issues' }">改用清單</router-link>
             </span>
           </div>

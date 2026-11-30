@@ -13,10 +13,11 @@ Retro 2.5D 畫面（S210 起；主規格與美術規範 `docs/designs/2026-11-30
 ## 接到 CityScene 的地方
 
 - `setRetro(params | null)`：開的時候先關 2D、放開游標；關掉時遮擋與分段光照歸零、**放掉 `LowRes`**（反覆切換資源不累積，S213 實測 Retro↔3D 各 6 次幾何、貼圖不變，著色器程式只在第一次編譯時多）；`setView2d(true)` 會關 Retro。`retroParams()`、`retroCut`、`retroArt`（公開，開發面板直接改）
-- `liveRetro`（有 Retro 而且在走路才回傳鏡頭、接管畫面，俯瞰照 3D）、`freeCursor`（2D 或 Retro 接管畫面：游標不鎖、照樣能打、Tab 換武器、開載具的武器、要記 `pointerAt`）
+- `liveRetro`（S216 起：開著 Retro 就回傳鏡頭，俯瞰、選落腳處、走路都接管畫面）、`walkRetro`（只有走路才回傳：游標瞄準、遮擋、走路縮放用）、`freeCursor`（2D 或 Retro 接管畫面：游標不鎖、照樣能打、Tab 換武器、開載具的武器、要記 `pointerAt`）
 - `loop`：有 `liveRetro` 時 `renderRetro`（每秒補一次城市與郊區群組的遮擋與分段光照，人物骨架也補分段光照；更新鏡頭與遮擋；霧的起訖往後推 `RETRO_DISTANCE`；`retroArt.on` 時用 `LowRes` 畫），標籤用 Retro 鏡頭投影；**不是 Retro 畫面的每一格都把分段光照、遮擋歸零**（共用 uniform，材質補過就一直帶著）；Retro 畫面不跑 `fogCull`
 - 游標互動（S213）：`retroCursorRay`（近遠兩點反投影；鏡頭第一次 `update` 前 `RetroView.ready` 是 false，回 null）、`retroCursorAt(y)`（射線跟水平面交點）、`retroAimTarget`（游標射線離 `aimTargets()` 哪個目標最近、垂直距離在 `RETRO_AIM_SNAP` 內：人 0.35、車 0.6、天上 1.5）；`aimRay` 吸附到目標就往它的實際位置打（打得到直升機、飛機，火箭筒鎖天上目標也靠它），不然從胸口照胸口高度往游標打；手榴彈照游標落點（`lob`，同 2D）；標記（`pingPoint`）落在游標射線跟腳下那層的交點；開 Retro 時丟掉舊的 `pointerAt`、收掉擺盪重蓋；`updateTarget` 照游標射線找第一棟、離人 `TARGET_RANGE` 內才算（E 開的就是它）；`setHovered` 的懸停提示放在游標旁；`startRebuild`（K 擺盪重蓋）在 Retro 不給開
-- 滾輪（`onRiteWheel`）：有 `liveRetro` 時縮放畫面高並記下來；`setRetro` 新建鏡頭時沒指定畫面高就用 `loadZoom()`；`renderRetro` 照小畫面列數（跟 `LowRes` 同一個 `floor` 算法）算 `snap` 傳給 `update`，畫面處理關掉時不對齊
+- Retro 俯瞰（S216）：`retroOrbit`（焦點、畫面高，預設 60、`ORBIT_ZOOM_RANGE` 12～240）；開 Retro 時焦點接到 `controls.target`、**關掉 OrbitControls**（等角不能轉），關 Retro 時照模式打開回來，其他會打開 controls 的地方（`setView2d`、`exitWalk` 飛回後）都擋 `this.retro`；俯瞰、選落腳處按著左右鍵拖曳 `retroPan`（螢幕位移換成地面位移，畫面往上那軸 tilt 照 1/sin(俯角) 放大）；`aim(e)` 改用 `retroCursorRay(事件位置)`，所以點建築開單、懸停、`landingPoint` 都照 Retro 鏡頭；跟別人的視角時焦點跟著他；`exitWalk` 把焦點接到人的位置
+- 滾輪（`onRiteWheel`）：走路（`walkRetro`）縮放走路的畫面高並記下來，俯瞰縮 `retroOrbit.height`（不記）；`setRetro` 新建鏡頭時沒指定畫面高就用 `loadZoom()`；`renderRetro` 照小畫面列數（跟 `LowRes` 同一個 `floor` 算法）算 `snap` 傳給 `update`，畫面處理關掉時不對齊
 - `walk()` 的前方是 `retro.forward()`；`lockPointer` 不鎖；`updateAvatar` 在 Retro 接管畫面時一律畫出自己；住家電視（`renderTv`）照 `eye` 判斷在不在屋裡
 - 效能基準：`benchView('retro')`（美術規範的預設）、`benchSnapshot`／`benchRestore` 含 Retro 鏡頭、整份 `retroArt` 與 `retroCut`（`../bench.ts`）
 - 畫面模式：`CityView` 的 `viewMode`（`3d`／`2d`／`retro`，存 `iini.city.view`；`RETRO` 沒開時存的 retro 退回 3d），`applyView` 呼叫 `setView2d`／`setRetro`；載入畫面在 `RETRO` 開著時多一顆「Retro（開發中）」。`RETRO` 要遊玩模式（`PLAY`）：沒開走不進城市，Retro 選了也跟 3D 一樣

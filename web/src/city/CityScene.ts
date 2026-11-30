@@ -217,7 +217,8 @@ import { atGate, RUNWAY_LENGTH, RUNWAY_U, RUNWAY_WIDTH, TAXI_U, type Airport } f
 import { PLAY } from '@/play';
 import { BenchProbe, type BenchPlace, type BenchState, type BenchView } from './bench';
 import { RETRO_DISTANCE, RetroView } from './retro/RetroView';
-import { loadZoom, saveZoom, zoomStep } from './retro/zoom';
+import { loadZoom, ORBIT_ZOOM_DEFAULT, orbitZoomStep, saveZoom, zoomStep } from './retro/zoom';
+import { screenRight, screenUp } from './retro/camera';
 import { CUT_RADIUS, cutawayOff, patchCutawayTree, setCutaway } from './retro/cutaway';
 import { DEFAULT_RETRO, type RetroCamParams } from './retro/camera';
 import { DEFAULT_ART, LowRes, patchToonTree, setBands, type RetroArt } from './retro/look';
@@ -2987,6 +2988,8 @@ export class CityScene {
   /** 遮擋開不開、半徑（開發面板調） */
   retroCut = CUT_RADIUS;
   private retroPatchAt = 0;
+  /** Retro 俯瞰（S216，使用者：2.5D 的俯瞰也要 2.5D）：鏡頭看的焦點與畫面高；拖曳平移、滾輪縮放，原本的環繞控制關掉 */
+  private retroOrbit = { focus: new THREE.Vector3(), height: ORBIT_ZOOM_DEFAULT };
   /** Retro 畫面處理（S211 起，S212 定案方案 B）：低解析度、分段光照、色階（開發面板調） */
   retroArt: RetroArt = { ...DEFAULT_ART };
   private lowRes: LowRes | null = null;
@@ -3523,7 +3526,7 @@ export class CityScene {
       if (!w || Math.hypot(w.x - this.eye.x, w.z - this.eye.z) > PING_RANGE) return null;
       return { x: w.x, y: 0, z: w.z };
     }
-    if (this.liveRetro) {
+    if (this.walkRetro) {
       // Retro（S213）：游標射線跟腳下那層的交點（aimRay 是水平的，打不到地面）
       const w = this.retroCursorAt(this.feet());
       if (!w || Math.hypot(w.x - this.eye.x, w.z - this.eye.z) > PING_RANGE) return null;
@@ -4518,6 +4521,7 @@ export class CityScene {
       // 小畫面（render target）關掉就放掉，反覆切換不累積（S213）；材質上的分段光照、遮擋留著，uniform 0 時跳過
       this.lowRes?.dispose();
       this.lowRes = null;
+      this.controls.enabled = this.mode === 'orbit' && !this.following && !this.pixelOn;
       return;
     }
     if (this.pixelOn) this.setView2d(false);
@@ -4526,6 +4530,8 @@ export class CityScene {
       this.retro = new RetroView({ height: loadZoom(), ...params }); // 沒指定畫面高就用上次滾輪縮放的（S215）
       this.retroPatchAt = 0;
       this.endRebuild(true); // 擺盪重蓋（S189）只有 3D，同 setView2d
+      this.retroOrbit.focus.set(this.controls.target.x, 0, this.controls.target.z);
+      this.controls.enabled = false; // 俯瞰拖曳改成平移（retroPan），等角不能轉
       this.pointerAt = null; // 3D 走路時不記游標位置，這個是俯瞰時留下的舊點；滑鼠動了才有
       if (document.pointerLockElement) document.exitPointerLock(); // Retro 跟 2D 一樣不鎖游標
     }
@@ -4537,20 +4543,38 @@ export class CityScene {
 
   /** 這格用的 Retro 鏡頭（只在走路時接管畫面），沒有是 null */
   private get liveRetro(): RetroView | null {
+    return this.retro; // S216 起俯瞰、選落腳處也用 Retro 鏡頭（走路以外看 retroOrbit 的焦點）
+  }
+
+  /** Retro 走路中（游標瞄準、遮擋、縮放走路的畫面高） */
+  private get walkRetro(): RetroView | null {
     return this.mode === 'walk' ? this.retro : null;
+  }
+
+  /** Retro 俯瞰拖曳平移（S216）：螢幕上移動幾像素換成地面上的位移（畫面往上那軸照俯角放大，tilt 地面被壓扁） */
+  private retroPan(dx: number, dy: number) {
+    const retro = this.liveRetro;
+    if (!retro) return;
+    const p = retro.params;
+    const unit = this.retroOrbit.height / (this.container.clientHeight || 1);
+    const ground = p.projection === 'tilt' ? 1 / Math.sin((p.pitch * Math.PI) / 180) : 1;
+    const r = screenRight(p);
+    const u = screenUp(p);
+    this.retroOrbit.focus.x += (-r.x * dx + u.x * dy * ground) * unit;
+    this.retroOrbit.focus.z += (-r.z * dx + u.z * dy * ground) * unit;
   }
 
   /**
    * Retro 畫面上游標的射線（S213）：鏡頭是正交加剪切，three 的 setFromCamera 用固定的鏡頭前方當方向會錯，
    * 改成把游標的近、遠兩點各自反投影再連起來。不是 Retro 畫面或游標不在畫面上回 null。
    */
-  private retroCursorRay(): THREE.Ray | null {
+  private retroCursorRay(at = this.pointerAt): THREE.Ray | null {
     const retro = this.liveRetro;
-    if (!retro?.ready || !this.pointerAt) return null;
+    if (!retro?.ready || !at) return null;
     const w = this.container.clientWidth || 1;
     const h = this.container.clientHeight || 1;
-    const x = (this.pointerAt.x / w) * 2 - 1;
-    const y = -(this.pointerAt.y / h) * 2 + 1;
+    const x = (at.x / w) * 2 - 1;
+    const y = -(at.y / h) * 2 + 1;
     const near = new THREE.Vector3(x, y, -1).unproject(retro.camera);
     const far = new THREE.Vector3(x, y, 1).unproject(retro.camera);
     return new THREE.Ray(near, far.sub(near).normalize());
@@ -4581,7 +4605,7 @@ export class CityScene {
 
   /** 游標不鎖、照樣能打能換武器的畫面：2D 與 Retro */
   private get freeCursor(): boolean {
-    return this.pixelOn || !!this.liveRetro;
+    return this.pixelOn || !!this.walkRetro;
   }
 
   /** 效能基準切畫面模式：3D、2D、Retro（照美術規範的預設） */
@@ -4695,7 +4719,7 @@ export class CityScene {
       this.camera.lookAt(f.toLook);
       f.done();
     }
-    this.controls.enabled = !on && this.mode === 'orbit' && !this.following;
+    this.controls.enabled = !on && !this.retro && this.mode === 'orbit' && !this.following;
     if (this.mode === 'walk') this.labels.domElement.style.cursor = on ? 'crosshair' : 'default';
     if (this.hovered !== null) this.setHovered(null);
   }
@@ -5387,12 +5411,14 @@ export class CityScene {
       s.visible = true;
       s.position.y = SIGN_Y;
     }
+    // Retro 俯瞰（S216）的焦點接到人的位置，畫面不會跳回進城前的地方
+    this.retroOrbit.focus.set(this.eye.x, 0, this.eye.z);
     // 先換回俯瞰的霧與遠裁切面，飛高時城市才不會整片淡掉或被裁掉
     this.applyView(ORBIT_VIEW);
     const ahead = this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(5).add(this.camera.position);
     this.fly(pose.position, ahead, pose.target, ORBIT_VIEW.fov, () => {
       this.controls.target.copy(pose.target);
-      this.controls.enabled = !this.pixelOn;
+      this.controls.enabled = !this.pixelOn && !this.retro;
       this.controls.update();
       this.setMode('orbit');
     });
@@ -10651,14 +10677,14 @@ export class CityScene {
       if (dir.lengthSq() < 1e-6) dir.set(0, 0, -1);
       return { origin, dir: dir.normalize() };
     }
-    if (this.liveRetro) {
+    if (this.walkRetro) {
       // Retro（S213）：游標射線靠近人、車、天上的目標就往它的實際位置打（同 2D 的 aimPoint，打得到直升機、飛機）；
       // 不然從胸口照胸口高度往游標打；游標不在畫面上就往畫面上方
       const origin = this.eye.clone().setY(this.eye.y - 0.15);
       const snap = this.retroAimTarget();
       const at = snap ?? this.retroCursorAt(origin.y);
-      const dir = at ? new THREE.Vector3(at.x - origin.x, snap ? at.y - origin.y : 0, at.z - origin.z) : this.liveRetro.forward();
-      if (dir.lengthSq() < 1e-6) dir.copy(this.liveRetro.forward());
+      const dir = at ? new THREE.Vector3(at.x - origin.x, snap ? at.y - origin.y : 0, at.z - origin.z) : this.walkRetro.forward();
+      if (dir.lengthSq() < 1e-6) dir.copy(this.walkRetro.forward());
       return { origin, dir: dir.normalize() };
     }
     this.raycaster.setFromCamera(this.inCar ? CAR_AIM : SCREEN_CENTER, this.camera);
@@ -10679,7 +10705,7 @@ export class CityScene {
     const launch = grenadeLaunch(power);
     const { origin, dir } = this.aimRay();
     const pos = origin.addScaledVector(dir, 0.2);
-    const cursor = this.pixelOn ? this.pixelPoint() : this.liveRetro ? this.retroCursorAt(this.feet()) : null;
+    const cursor = this.pixelOn ? this.pixelPoint() : this.walkRetro ? this.retroCursorAt(this.feet()) : null;
     // 2D、Retro（S213）：落在游標，蓄力只決定最遠到哪（lob）
     const vel = cursor ? new THREE.Vector3().copy(lob(cursor.x - pos.x, cursor.z - pos.z, power, GRENADE_GRAVITY)) : dir.multiplyScalar(launch.speed).add(new THREE.Vector3(0, launch.up, 0));
     this.spawnGrenade(pos, vel, false);
@@ -16636,7 +16662,7 @@ export class CityScene {
     }
     if ((!this.tvFrame && !this.tvAudio) || this.tvWhere !== where) this.loadTv(s, where);
     if (!this.tvLayer || !this.tvObj) return;
-    const c = this.liveRetro ? this.eye : camera.position; // Retro 鏡頭在很遠的地方，看人在不在屋裡（S210）
+    const c = this.walkRetro ? this.eye : camera.position; // Retro 鏡頭在很遠的地方，看人在不在屋裡（S210）
     const b = this.home?.box;
     // 夜店：人在房間裡就看得到（牆、家具照深度擋），銀幕關掉不挖洞
     const show = where === 'club' ? this.clubScreen.on : !!b && c.x > b.minX && c.x < b.maxX && c.z > b.minZ && c.z < b.maxZ && c.y < HOME_H;
@@ -16724,7 +16750,7 @@ export class CityScene {
     if (!a) return;
     const cam = this.camera.position;
     this.checkPigFormState();
-    const showSelf = !!this.liveRetro || !this.firstPerson && (this.thirdPerson || !!this.rite || this.riteView || !!this.shove) && Math.hypot(cam.x - this.eye.x, cam.z - this.eye.z) > AVATAR_HIDE_WITHIN;
+    const showSelf = !!this.walkRetro || !this.firstPerson && (this.thirdPerson || !!this.rite || this.riteView || !!this.shove) && Math.hypot(cam.x - this.eye.x, cam.z - this.eye.z) > AVATAR_HIDE_WITHIN;
     if (this.pigForm) {
       a.root.visible = false;
       if (!this.playerPigView) {
@@ -16832,7 +16858,7 @@ export class CityScene {
       if ((b?.key ?? null) !== this.hovered) this.setHovered(b);
       return;
     }
-    if (this.liveRetro) {
+    if (this.walkRetro) {
       // Retro（S213）：游標沿 Retro 鏡頭的射線打到的第一棟，離人 TARGET_RANGE 內才算；游標不在畫面上就沒有
       let b: Building | null = null;
       const ray = this.retroCursorRay();
@@ -21359,6 +21385,12 @@ export class CityScene {
 
   private aim(e: PointerEvent) {
     const rect = this.labels.domElement.getBoundingClientRect();
+    const ray = this.retroCursorRay({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+    if (ray) {
+      // Retro（S216）：俯瞰點建築、懸停、選落腳處都照 Retro 鏡頭的游標射線
+      this.raycaster.ray.copy(ray);
+      return;
+    }
     this.pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     this.raycaster.setFromCamera(this.pointer, this.camera);
   }
@@ -21412,12 +21444,18 @@ export class CityScene {
       this.cookCam.dist = Math.min(COOK_CAM.distMax, Math.max(COOK_CAM.distMin, this.cookCam.dist * (e.deltaY > 0 ? 1.1 : 1 / 1.1)));
       return;
     }
-    if (this.liveRetro) {
+    if (this.walkRetro) {
       // Retro：滾輪縮放畫面高（S215，使用者要求），記在這台瀏覽器
       e.preventDefault();
-      const height = zoomStep(this.liveRetro.params.height, e.deltaY);
-      this.liveRetro.set({ height });
+      const height = zoomStep(this.walkRetro.params.height, e.deltaY);
+      this.walkRetro.set({ height });
       saveZoom(height);
+      return;
+    }
+    if (this.liveRetro) {
+      // Retro 俯瞰（S216）：縮放看整座城的範圍
+      e.preventDefault();
+      this.retroOrbit.height = orbitZoomStep(this.retroOrbit.height, e.deltaY);
       return;
     }
     if (this.pixelOn) {
@@ -21450,7 +21488,14 @@ export class CityScene {
     if (this.mode !== 'orbit' && !this.freeCursor) return; // 2D、Retro 走路時游標就是準心，要記位置（S213）
     const rect = this.container.getBoundingClientRect();
     this.pointerAt = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-    if (this.mode !== 'orbit' && !(this.pixelOn && this.mode === 'choose')) return;
+    if (this.mode !== 'orbit' && !((this.pixelOn || this.liveRetro) && this.mode === 'choose')) return;
+    if (this.liveRetro && e.buttons & 3) {
+      // Retro 俯瞰、選落腳處（S216）：按著左鍵或右鍵拖曳是平移
+      this.retroPan(e.movementX, e.movementY);
+      if (this.following) this.follow(null);
+      return;
+    }
+    if (this.liveRetro && this.mode === 'choose') return;
     if (this.pixelOn) {
       // 2D 俯瞰、選落腳處：按著左鍵拖曳是平移，不然是懸停（選落腳處不懸停）
       if (e.buttons & 1) {
@@ -22310,11 +22355,16 @@ export class CityScene {
       if (art.on) for (const r of this.characterRoots()) patchToonTree(r);
     }
     setBands(art.on ? art.bands : 0);
+    const walking = this.mode === 'walk';
     const feet = new THREE.Vector3(this.eye.x, this.eye.y - EYE_HEIGHT, this.eye.z);
+    const watched = this.following ? this.peers.get(this.following.id)?.shown : null;
+    if (!walking && watched) this.retroOrbit.focus.set(watched.x, 0, watched.z);
+    const target = walking ? feet : this.retroOrbit.focus;
+    const height = walking ? retro.params.height : this.retroOrbit.height;
     // 開著 Retro 畫面處理時鏡頭對齊低解析度像素格（一個低解析度像素＝畫面高 ÷ 小畫面的列數）
     const rows = Math.floor(this.renderer.getDrawingBufferSize(new THREE.Vector2()).y / Math.max(1, Math.round(art.pixel) || 1)); // 跟 LowRes 同一個算法
-    retro.update(feet, this.camera.aspect, dt, art.on ? retro.params.height / rows : 0);
-    if (this.retroCut > 0) setCutaway({ x: feet.x, y: feet.y + 0.35, z: feet.z }, retro.toward(), this.retroCut);
+    retro.update(target, this.camera.aspect, dt, art.on ? height / rows : 0, height);
+    if (walking && this.retroCut > 0) setCutaway({ x: feet.x, y: feet.y + 0.35, z: feet.z }, retro.toward(), this.retroCut);
     else cutawayOff();
     const fog = this.scene.fog instanceof THREE.Fog ? this.scene.fog : null;
     const span = fog && ([fog.near, fog.far] as const);
