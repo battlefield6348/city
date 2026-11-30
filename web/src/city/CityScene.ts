@@ -115,7 +115,9 @@ import { cabinets, cabinetZ, nearbyCabinet, notesFor } from './arcade/catalog';
 import type { ArcadeAnchor, ArcadeSession } from './arcade/cabinets';
 import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type DiscoMode, type HomeLightMode, type HomeView, type HomeUseState } from './costcoModel';
 import { createHomePig, feedHomePig, letPigOut, nearHomePig, nearHomePigBowl, nearHomePigMat, petHomePig, PIG_MUD, PIG_SPRAYER, shooHomePigFromMat, slapHomePig, sprayPig, stepHomePig, washProgress, washStage, type HomePig } from './homePig';
-import { makePlayerPigView, type PigFormKind, type PlayerPigView } from './homePigModel';
+import { makePlayerPigView, type PlayerPigView } from './homePigModel';
+import { packPigKind, PIG_FORM_MSG, rollPigForm, type PigFormKind, type PigPostureKind, type PigSkillKind } from './pigForm';
+import { PigSkillFx } from './pigSkills';
 import { createHomeCat, nearHomeCat, stepHomeCat, tapHomeCat, type HomeCat } from './homeCat';
 import { makePigWashView, type PigWashView } from './pigWashModel';
 import { sunnySpot, sunPatches } from './homeSun';
@@ -1602,6 +1604,7 @@ export interface CitySceneEvents {
   catReact?: (message: string) => void; // 住家窗邊 OIIA 貓咪互動反應（S199）
   homeLight?: (mode: HomeLightMode) => void; // 住家室內燈模式（關／暖黃氛圍／明亮主燈）
   homeCurtains?: (closed: boolean) => void; // 住家手動窗簾開關狀態
+  pigForm?: (kind: PigFormKind | null) => void; // 目前變身大豬款式（顯示專屬按鍵提示）
   notebook?: () => void; // 一樓餐桌的筆記本（S171）
   rebuild?: (hud: RebuildHud | null) => void; // 擺盪重蓋（S189）進行中：第幾層、剛剛完美或太歪；null 是結束
   rebuilt?: (key: string, offsets: Offset[]) => void; // 擺盪重蓋蓋完：每層相對下一層的錯開量
@@ -1685,6 +1688,9 @@ interface Peer {
   beam?: THREE.Group | null; // 他噴的光束
   pigView?: PlayerPigView | null; // /pig 變身大豬（S199）
   wasPig?: boolean;
+  lastPigKind?: PigFormKind | null;
+  pigActSeq?: number;
+  venomTimer?: number;
 }
 
 // 模型的一個 mesh：節點位移已烘進幾何
@@ -2202,6 +2208,12 @@ export class CityScene {
   private homeCat: HomeCat | null = null; // 一樓窗邊 OIIA 貓咪（S199）
   private pigForm = false; // /pig 玩家變身大豬（從住家走出來自動變回人類並冒煙，/people 手動變回人類）
   private pigFormKind: PigFormKind = 'pink';
+  private pigPosture: PigPostureKind | null = null; // 水豬水窪／木頭豬原地坐下長葉
+  private pigAct: { kind: PigSkillKind; seq: number; until: number } | null = null;
+  private pigActSeq = 0;
+  private pigSkillCd = 0;
+  private pigVenomTimer = 0;
+  private pigSkillFx = new PigSkillFx();
   private pigWasInHome = false;
   private playerPigView: PlayerPigView | null = null;
   private pigFormHeading = 0;
@@ -3265,7 +3277,13 @@ export class CityScene {
     if (this.npc) w.nk = packNpcKaiju(this.npcWire());
     if (w.m === 'walk' && this.cbRole) w.cb = packCombiner(this.cbRole, this.cbGo); // 合體出擊報到（S207）
     if (this.scoutUniform) w.sc = 1; // 選了調查兵團角色：別人也畫成一直穿制服（S197）
-    if (w.m === 'walk' && this.pigForm) w.pg = this.pigFormKind === 'gold' ? 2 : this.pigFormKind === 'black' ? 3 : 1; // /pig 變身大豬（粉紅／黃金／全黑）同步給其他玩家
+    if (w.m === 'walk' && this.pigForm) {
+      w.pg = packPigKind(this.pigFormKind);
+      if (this.pigPosture) w.pp = this.pigPosture === 'puddle' ? 1 : 2;
+      if (this.pigAct && performance.now() < this.pigAct.until) {
+        w.pa = [this.pigAct.kind === 'fire' ? 1 : this.pigAct.kind === 'water' ? 2 : 3, this.pigAct.seq];
+      }
+    }
     if (w.m === 'walk' && this.odmGasOn) w.og = this.odmGasOn;
     if (w.m === 'walk' && this.odm && this.leviT !== null) w.lv = 1; // 旋轉斬：別人照畫
     const oa = this.odm?.anchor;
@@ -3682,9 +3700,11 @@ export class CityScene {
         p.rig.root.visible = !helm;
       }
       const peerPig = p.state.mode === 'walk' && !!p.state.pig && !helm && !p.kaiju;
-      if (peerPig !== !!p.wasPig) {
+      const nextKind: PigFormKind | null = peerPig ? (p.state.pig ?? 'pink') : null;
+      if (peerPig !== !!p.wasPig || nextKind !== (p.lastPigKind ?? null)) {
         p.wasPig = peerPig;
-        this.spawnPigSmoke(new THREE.Vector3(x, ground + p.lift, z), p.state.pig ?? 'pink');
+        p.lastPigKind = nextKind;
+        this.spawnPigSmoke(new THREE.Vector3(x, ground + p.lift, z), nextKind ?? 'pink');
       }
       if (peerPig) {
         if (p.rig) p.rig.root.visible = false;
@@ -3702,7 +3722,28 @@ export class CityScene {
         p.pigView.root.position.set(x, peerOnSofa ? 0.075 : peerOnPigMat ? 0.06 : ground + p.lift, z);
         p.pigView.root.rotation.set(0, heading, 0);
         const moving = !peerSeated && (p.state.pose === 'walk' || p.state.pose === 'sprint' || Math.hypot(p.motion.x, p.motion.z) > 0.08);
-        p.pigView.update(moving, !peerSeated && p.state.pose === 'sprint', dt, peerSeated);
+        p.pigView.update(moving, !peerSeated && p.state.pose === 'sprint', dt, peerSeated, p.state.pigPose ?? null);
+        // 綠豬同伴移動時留下毒液痕跡
+        if (pKind === 'green' && moving) {
+          p.venomTimer = (p.venomTimer ?? 0) - dt;
+          if (p.venomTimer <= 0) {
+            p.venomTimer = 0.24;
+            if (!this.pigSkillFx.root.parent) this.scene.add(this.pigSkillFx.root);
+            this.pigSkillFx.addVenom(x, ground + p.lift, z);
+          }
+        }
+        // 其他玩家施放豬主動技能（噴火／水槍／飛葉快刀）
+        if (p.state.pigAct && p.state.pigAct.seq !== p.pigActSeq) {
+          p.pigActSeq = p.state.pigAct.seq;
+          if (!this.pigSkillFx.root.parent) this.scene.add(this.pigSkillFx.root);
+          const orig = new THREE.Vector3(x, ground + p.lift, z);
+          if (p.state.pigAct.kind === 'fire') {
+            this.pigSkillFx.spawnFlame(orig, heading);
+            this.applyFireRoast(orig, heading, id);
+          }
+          else if (p.state.pigAct.kind === 'water') this.pigSkillFx.spawnWaterJet(orig, heading);
+          else this.pigSkillFx.spawnRazorLeaves(orig, heading, false);
+        }
       } else if (p.pigView) {
         p.pigView.root.visible = false;
       }
@@ -3810,7 +3851,7 @@ export class CityScene {
 
   // 打得到的別人（S35）：走路中、沒倒地；站在頂樓的也打得到（2026-11-03 使用者要求頂樓能開槍，兩邊要對等），空中（掉落、開傘）的打不到
   private fighters() {
-    return [...this.peers].filter(([id, p]) => id >= 0 && p.state.mode === 'walk' && !p.kaiju && p.state.pose !== 'die' && (p.state.jump < PEER_AIRBORNE || (p.state.pose !== 'fall' && p.state.pose !== 'chute')));
+    return [...this.peers].filter(([id, p]) => id >= 0 && p.state.mode === 'walk' && !p.kaiju && p.state.pose !== 'die' && p.state.pig !== 'ghost' && (p.state.jump < PEER_AIRBORNE || (p.state.pose !== 'fall' && p.state.pose !== 'chute')));
   }
 
   private afterLoad: (() => void) | null = null;
@@ -11838,6 +11879,20 @@ export class CityScene {
       this.homeView.syncCat(this.homeCat);
     }
     this.checkPigFormState();
+    if (this.pigSkillFx.root.parent) {
+      this.pigSkillFx.update(dt, (leaf) => {
+        // 木頭豬飛葉快刀命中其他玩家造成 20 點傷害
+        for (const [id, peer] of this.peers) {
+          if (peer.state.mode !== 'walk' || peer.state.pose === 'die' || peer.state.pig === 'ghost') continue;
+          if (Math.hypot(peer.shown.x - leaf.x, peer.shown.z - leaf.z) < 0.36) {
+            this.hits.push({ to: id, w: 'punch' });
+            this.markHit(id);
+            return true;
+          }
+        }
+        return false;
+      });
+    }
     if (this.oiiaAudio && !this.oiiaAudio.paused && (this.mode !== 'walk' || !this.inHomeNow())) {
       this.oiiaAudio.pause();
       this.oiiaAudio.currentTime = 0;
@@ -13545,6 +13600,7 @@ export class CityScene {
 
   /** 被 from 這條連線的人用 weapon 打中（CityView 驗過頻率）：扣血、往後退、畫面閃紅，血歸零就倒地（同被車撞死）。 */
   takeHit(from: number, weapon: Weapon, cop = false, damage?: number, how?: BlastCause) {
+    if (this.pigForm && this.pigFormKind === 'ghost') return; // 幽靈豬不受任何武器影響
     if (!cop && this.rushGunHit(from, weapon)) return; // PS5 搶購賽（S180）：拿著 PS5 的人打中你就傳回起點
     if (!cop && this.rushAlly(from)) return; // 第二階段：除了持有者以外都是盟友，盟友打不到你
     // 變身怪獸（S126）：只有玩家打得痛（NPC、警察的火箭不算），照 kaijuDamage 扣怪獸的血，打光就倒
@@ -15529,24 +15585,31 @@ export class CityScene {
       const speed = WALK_SPEED * (running ? RUN_FACTOR : 1) * (this.floatingAt(pos, this.feet()) ? swimSpeed(this.swimState) : 1) * (this.lootBag.unpaid ? CARRY_LOOT_SLOW : 1) * this.rushSlow() * dt;
       // 在高架上（S39）：底下的建築、路燈、車流都不擋，只有同一層停著的車
       const feet = this.feet();
-      const tr = this.traffic?.state;
-      const deck = this.onDeck(feet, pos);
-      const boxes = this.costcoMoveBoxes(!deck ? [...(this.walkUnder ? this.walkBoxesUnder : this.walkBoxes), ...homeLevelBoxes(this.home, feet, PLAYER_RADIUS)] : (tr?.cars ?? []).filter((c) => c.free && c !== this.driving?.car && this.sameLevel(this.carLevelOf(c), feet)).map((c) => carBox(carPose(tr!, c), PLAYER_RADIUS)), feet, PLAYER_RADIUS);
-      let p = moveWithin({ x: pos.x, z: pos.z }, move.x * speed, move.z * speed, boxes, this.warshipArea() ?? this.walkArea);
-      // 車流的車擋人（停著的車已經在 walkBoxes 裡）
-      if (tr && !deck) p = stopAtCars(pos, p, tr.cars.filter((c) => !c.free && carUnder(tr, c) === this.walkUnder).map((c) => carPose(tr, c)));
-      // 別人的車和人也擋（S32）
-      p = stopAtCars(pos, p, this.peerPoses('drive', feet));
-      if (!deck) p = stopAtCars(pos, p, [...this.police.cruisers.map((c) => c.state), ...this.peerCruisers()]); // 警車擋人（S56；別人的也擋，2026-11-03）
-      const host = this.leisureModel?.hostSpot();
-      p = stopAtPeople(pos, p, host ? [...this.peerPoses('walk', feet, this.cookingView()), host] : this.peerPoses('walk', feet, this.cookingView()), 2 * PLAYER_RADIUS);
-      // 高架（S35）、郊區平台（S38）：走出能走的地方就推回同一層的路面（郊區公路不能走）
-      p = this.keep(p, PLAYER_RADIUS, true, feet, pos);
-      const prevPt = { x: pos.x, z: pos.z };
-      if (homeStepBlocked(this.home, p, feet)) p = prevPt;
-      pos.x = p.x;
-      pos.z = p.z;
-      this.checkZeroDollarWalk(prevPt, p);
+      if (this.pigForm && this.pigFormKind === 'ghost') {
+        // 幽靈豬可穿越一切建築、牆壁、家具、車輛與人（僅夾在地圖總範圍內）
+        const p = moveWithin({ x: pos.x, z: pos.z }, move.x * speed, move.z * speed, [], this.warshipArea() ?? this.walkArea);
+        pos.x = p.x;
+        pos.z = p.z;
+      } else {
+        const tr = this.traffic?.state;
+        const deck = this.onDeck(feet, pos);
+        const boxes = this.costcoMoveBoxes(!deck ? [...(this.walkUnder ? this.walkBoxesUnder : this.walkBoxes), ...homeLevelBoxes(this.home, feet, PLAYER_RADIUS)] : (tr?.cars ?? []).filter((c) => c.free && c !== this.driving?.car && this.sameLevel(this.carLevelOf(c), feet)).map((c) => carBox(carPose(tr!, c), PLAYER_RADIUS)), feet, PLAYER_RADIUS);
+        let p = moveWithin({ x: pos.x, z: pos.z }, move.x * speed, move.z * speed, boxes, this.warshipArea() ?? this.walkArea);
+        // 車流的車擋人（停著的車已經在 walkBoxes 裡）
+        if (tr && !deck) p = stopAtCars(pos, p, tr.cars.filter((c) => !c.free && carUnder(tr, c) === this.walkUnder).map((c) => carPose(tr, c)));
+        // 別人的車和人也擋（S32）
+        p = stopAtCars(pos, p, this.peerPoses('drive', feet));
+        if (!deck) p = stopAtCars(pos, p, [...this.police.cruisers.map((c) => c.state), ...this.peerCruisers()]); // 警車擋人（S56；別人的也擋，2026-11-03）
+        const host = this.leisureModel?.hostSpot();
+        p = stopAtPeople(pos, p, host ? [...this.peerPoses('walk', feet, this.cookingView()), host] : this.peerPoses('walk', feet, this.cookingView()), 2 * PLAYER_RADIUS);
+        // 高架（S35）、郊區平台（S38）：走出能走的地方就推回同一層的路面（郊區公路不能走）
+        p = this.keep(p, PLAYER_RADIUS, true, feet, pos);
+        const prevPt = { x: pos.x, z: pos.z };
+        if (homeStepBlocked(this.home, p, feet)) p = prevPt;
+        pos.x = p.x;
+        pos.z = p.z;
+        this.checkZeroDollarWalk(prevPt, p);
+      }
     }
     }
     if (inTrench(this.unders, pos)) this.walkUnder = true;
@@ -15721,11 +15784,21 @@ export class CityScene {
 
   private spawnPigSmoke(at: THREE.Vector3, kind: PigFormKind = 'pink') {
     const colors =
-      kind === 'gold'
+      kind === 'gold' || kind === 'angel'
         ? ['#fef08a', '#fde047', '#facc15', '#fffbeb']
         : kind === 'black'
           ? ['#475569', '#334155', '#64748b', '#1e293b']
-          : ['#f8fafc', '#e2e8f0', '#cbd5e1', '#f1f5f9'];
+          : kind === 'ghost'
+            ? ['#c4b5fd', '#a5f3fc', '#e2e8f0', '#ddd6fe']
+            : kind === 'green'
+              ? ['#86efac', '#4ade80', '#bbf7d0', '#22c55e']
+              : kind === 'fire'
+                ? ['#fca5a5', '#fb923c', '#fde047', '#ef4444']
+                : kind === 'water' || kind === 'lazy'
+                  ? ['#bae6fd', '#7dd3fc', '#38bdf8', '#e0f2fe']
+                  : kind === 'wood'
+                    ? ['#d6d3d1', '#bbf7d0', '#86efac', '#d4a373']
+                    : ['#f8fafc', '#e2e8f0', '#cbd5e1', '#f1f5f9'];
     for (let i = 0; i < 20; i++) {
       const a = (i / 20) * Math.PI * 2 + Math.random() * 0.35;
       const r = 0.08 + Math.random() * 0.22;
@@ -15749,8 +15822,8 @@ export class CityScene {
       return { ok: false, active: this.pigForm, msg: '目前狀態無法變身成豬 🐷' };
     }
     // 已經是豬時再輸入 /pig 可直接重抽款式（無數量上限，大家都能刷出黃金豬／黑豬）
-    const r = Math.random();
-    this.pigFormKind = r < 0.12 ? 'gold' : r < 0.30 ? 'black' : 'pink';
+    this.pigFormKind = rollPigForm();
+    this.pigPosture = null;
     this.pigForm = true;
     this.pigWasInHome = this.inHomeNow();
     if (!this.playerPigView) {
@@ -15766,14 +15839,9 @@ export class CityScene {
     this.playerPigView.root.rotation.y = this.pigFormHeading;
     this.playerPigView.root.visible = true;
     this.spawnPigSmoke(new THREE.Vector3(this.eye.x, this.feet(), this.eye.z), this.pigFormKind);
-    this.playPigOink(false);
-    const msg =
-      this.pigFormKind === 'gold'
-        ? '✨💨 傳說降臨！你變身成發光的【黃金大豬】了！！（從住家走出來或輸入 /people 變回人類）🐷✨'
-        : this.pigFormKind === 'black'
-          ? '🖤💨 砰！你變身成稀有的【暗黑黑豬】了！（從住家走出來或輸入 /people 變回人類）🐷'
-          : '💨 砰！你變身成大豬豬了！（從住家走出來或輸入 /people 會變回人類）🐷';
-    return { ok: true, active: true, msg };
+    this.playPigOink(this.pigFormKind === 'fire');
+    this.events.pigForm?.(this.pigFormKind);
+    return { ok: true, active: true, msg: PIG_FORM_MSG[this.pigFormKind] };
   }
 
   private checkPigFormState() {
@@ -15794,9 +15862,88 @@ export class CityScene {
     if (!this.pigForm) return;
     this.pigForm = false;
     this.pigWasInHome = false;
+    this.pigPosture = null;
+    this.pigAct = null;
     if (this.playerPigView) this.playerPigView.root.visible = false;
     if (withSmoke) this.spawnPigSmoke(new THREE.Vector3(this.eye.x, this.feet(), this.eye.z));
+    this.events.pigForm?.(null);
     if (notify) this.events.pigReact?.('happy', '💨 離開住家，一陣煙霧後變回人類了！');
+  }
+
+  /** 火焰豬噴火烤焦效果（自己與其他玩家噴火都走同一套，確保所有人同步看到烤焦與冒煙結果）。 */
+  private applyFireRoast(origin: THREE.Vector3, heading: number, shooterPeerId: number | null) {
+    const fx = Math.sin(heading);
+    const fz = Math.cos(heading);
+    // 烤到自己（如果自己也是變身豬，且不是自己噴的火）
+    if (shooterPeerId !== null && this.pigForm && this.playerPigView) {
+      const dx = this.eye.x - origin.x;
+      const dz = this.eye.z - origin.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 2.8 && (dx * fx + dz * fz) / Math.max(0.01, dist) > 0.55) {
+        this.playerPigView.setRoasted(3.5);
+        this.spawnPigSmoke(new THREE.Vector3(this.eye.x, this.feet() + 0.1, this.eye.z), 'black');
+      }
+    }
+    // 烤到其他變身豬
+    for (const [id, peer] of this.peers) {
+      if (id === shooterPeerId) continue;
+      if (peer.state.mode !== 'walk' || !peer.state.pig || !peer.pigView) continue;
+      const dx = peer.shown.x - origin.x;
+      const dz = peer.shown.z - origin.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 2.8 && (dx * fx + dz * fz) / Math.max(0.01, dist) > 0.55) {
+        peer.pigView.setRoasted(3.5);
+        this.spawnPigSmoke(new THREE.Vector3(peer.shown.x, origin.y + 0.1, peer.shown.z), 'black');
+      }
+    }
+    // 烤到住家寵物豬
+    if (this.home && this.homePig) {
+      const px = this.home.center.x + this.homePig.x;
+      const pz = this.home.center.z + this.homePig.z;
+      const dx = px - origin.x;
+      const dz = pz - origin.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 2.8 && (dx * fx + dz * fz) / Math.max(0.01, dist) > 0.55) {
+        slapHomePig(this.homePig, { x: origin.x - this.home.center.x, z: origin.z - this.home.center.z });
+        this.homePig.bubble = '🔥 哇啊！差點變成烤乳豬了！！';
+        this.spawnPigSmoke(new THREE.Vector3(px, origin.y + 0.1, pz), 'black');
+      }
+    }
+  }
+
+  /** X 鍵（支援長按連發）：火焰豬噴火／水豬水槍／木頭豬飛葉快刀（不跳干擾提示）。 */
+  private triggerPigPrimarySkill() {
+    if (!this.pigForm || this.mode !== 'walk' || this.dead !== null) return;
+    const now = performance.now();
+    if (now < this.pigSkillCd) return;
+    const k = this.pigFormKind;
+    if (k !== 'fire' && k !== 'water' && k !== 'wood') return;
+    this.pigSkillCd = now + (k === 'water' ? 120 : k === 'fire' ? 140 : 220);
+    if (!this.pigSkillFx.root.parent) this.scene.add(this.pigSkillFx.root);
+    const origin = new THREE.Vector3(this.eye.x, this.feet(), this.eye.z);
+    const h = this.pigFormHeading;
+
+    if (k === 'fire') {
+      this.pigSkillFx.spawnFlame(origin, h);
+      this.pigAct = { kind: 'fire', seq: ++this.pigActSeq, until: now + 350 };
+      this.applyFireRoast(origin, h, null);
+    } else if (k === 'water') {
+      this.pigSkillFx.spawnWaterJet(origin, h);
+      this.pigAct = { kind: 'water', seq: ++this.pigActSeq, until: now + 350 };
+    } else if (k === 'wood') {
+      this.pigSkillFx.spawnRazorLeaves(origin, h, true);
+      this.pigAct = { kind: 'leaf', seq: ++this.pigActSeq, until: now + 350 };
+    }
+  }
+
+  /** Z 鍵：水豬隨時隨地生成水窪（移動消失）／木頭豬原地坐下並長出更多葉子（不跳干擾提示）。 */
+  private togglePigSecondarySkill() {
+    if (!this.pigForm || this.mode !== 'walk' || this.dead !== null) return;
+    if (this.pigFormKind === 'water') {
+      this.pigPosture = this.pigPosture === 'puddle' ? null : 'puddle';
+    } else if (this.pigFormKind === 'wood') {
+      this.pigPosture = this.pigPosture === 'woodsit' ? null : 'woodsit';
+    }
   }
 
   homeLightModeNow(): HomeLightMode {
@@ -16189,9 +16336,19 @@ export class CityScene {
       const onPigMat = pigSeated && !!this.home && Math.hypot(this.eye.x - this.home.pigTvSpot.x, this.eye.z - this.home.pigTvSpot.z) < 0.25;
       if (pigSeated) this.pigFormHeading = a.root.rotation.y;
       this.playerPigView.root.visible = showSelf;
+      if (move && this.pigPosture) this.pigPosture = null; // 移動時自動收起水窪或木頭豬坐姿
+      if (!this.paused && this.keys.has('KeyX')) this.triggerPigPrimarySkill(); // 長按 X 持續噴火／噴水／飛葉快刀
+      if (this.pigFormKind === 'green' && move && !pigSeated) {
+        this.pigVenomTimer -= dt;
+        if (this.pigVenomTimer <= 0) {
+          this.pigVenomTimer = 0.22;
+          if (!this.pigSkillFx.root.parent) this.scene.add(this.pigSkillFx.root);
+          this.pigSkillFx.addVenom(this.eye.x, this.feet(), this.eye.z);
+        }
+      }
       this.playerPigView.root.position.set(this.eye.x, onSofa ? 0.075 : onPigMat ? 0.06 : this.eye.y - EYE_HEIGHT, this.eye.z);
       this.playerPigView.root.rotation.y = this.pigFormHeading;
-      this.playerPigView.update(!pigSeated && !!move, !pigSeated && this.myPose === 'sprint', dt, pigSeated);
+      this.playerPigView.update(!pigSeated && !!move, !pigSeated && this.myPose === 'sprint', dt, pigSeated, this.pigPosture);
       return;
     }
     if (this.playerPigView) this.playerPigView.root.visible = false;
@@ -16929,6 +17086,17 @@ export class CityScene {
     if (e.code === 'KeyU' && !e.repeat && this.inHomeNow()) {
       e.preventDefault();
       this.toggleHomeCurtains();
+      return;
+    }
+    if (this.pigForm && e.code === 'KeyX') {
+      e.preventDefault();
+      this.keys.add('KeyX');
+      this.triggerPigPrimarySkill();
+      return;
+    }
+    if (this.pigForm && !e.repeat && e.code === 'KeyZ') {
+      e.preventDefault();
+      this.togglePigSecondarySkill();
       return;
     }
     if (this.homeCookingKey(e)) {
@@ -18450,6 +18618,7 @@ export class CityScene {
       this.oiiaAudio.pause();
       this.oiiaAudio = null;
     }
+    this.pigSkillFx.dispose();
     this.playerPigView?.dispose();
     this.playerPigView = null;
     this.puffs.dispose();

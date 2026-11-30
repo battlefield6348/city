@@ -181,12 +181,22 @@ describe('電腦怪獸 nk（S129）', () => {
 });
 
 describe('/pig 變身同步 pg（S199）', () => {
-  it('走路時 pg: 1/2/3 解析為粉紅／黃金／全黑大豬，其他模式或壞值忽略', () => {
+  it('走路時 pg: 1~7 解析為 7 種大豬，且支援 pp 姿勢與 pa 技能同步', () => {
     expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 1 }, 8)?.pig).toBe('pink');
     expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 2 }, 8)?.pig).toBe('gold');
     expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 3 }, 8)?.pig).toBe('black');
+    expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 4 }, 8)?.pig).toBe('green');
+    expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 5, pa: [1, 3] }, 8)).toMatchObject({ pig: 'fire', pigAct: { kind: 'fire', seq: 3 } });
+    expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 6, pp: 1, pa: [2, 5] }, 8)).toMatchObject({ pig: 'water', pigPose: 'puddle', pigAct: { kind: 'water', seq: 5 } });
+    expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 7, pp: 2, pa: [3, 9] }, 8)).toMatchObject({ pig: 'wood', pigPose: 'woodsit', pigAct: { kind: 'leaf', seq: 9 } });
+    expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 8 }, 8)?.pig).toBe('fighter');
+    expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 9 }, 8)?.pig).toBe('angel');
+    expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 10 }, 8)?.pig).toBe('fairy');
+    expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 11 }, 8)?.pig).toBe('lazy');
+    expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 12 }, 8)?.pig).toBe('chubby');
+    expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 13 }, 8)?.pig).toBe('ghost');
     expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0 }, 8)?.pig).toBeUndefined();
-    expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 4 }, 8)?.pig).toBeUndefined();
+    expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 14 }, 8)?.pig).toBeUndefined();
     expect(parsePeer({ m: 'drive', x: 1, z: 2, h: 0, pg: 2 }, 8)?.pig).toBeUndefined();
   });
 });

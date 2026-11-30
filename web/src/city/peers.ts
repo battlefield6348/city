@@ -12,6 +12,7 @@ import { MAX_STARS } from './wanted';
 import { KAIJU_HP, KAIJU_SECONDS } from './kaiju';
 import { parseCombiner, type Role } from './combiner';
 import { BOAT_FLEET } from './boat';
+import { parsePigKind, type PigFormKind, type PigPostureKind, type PigSkillKind, type PigWireCode } from './pigForm';
 
 // ride／pillion（S43）騎摩托車、坐後座，照模式畫、不在線上送；knock／getup（S195）被夜店保鏢推倒跌坐、自己爬起來（不是倒地死掉，別人不當成死人）
 export const AVATAR_POSES = ['idle', 'walk', 'sprint', 'jump', 'die', 'punch', 'shoot', 'fall', 'chute', 'ride', 'pillion', 'knock', 'getup'] as const;
@@ -39,7 +40,9 @@ export interface PeerState {
   avatar: Avatar | null; // null：用帳號 id 輪流的那個
   scout?: boolean; // 一直穿調查兵團衣服（S197，選了調查兵團角色的人送 sc: 1）
   combiner?: { role: Role; go: number | null }; // 合體機器人報到（S207，cb）：站哪座出擊平台、出擊時間
-  pig?: 'pink' | 'gold' | 'black'; // /pig 變身大豬（S199，走路時送 pg: 1 粉紅／2 黃金／3 全黑）
+  pig?: PigFormKind; // /pig 變身大豬（S199，走路時送 pg: 1~13）
+  pigPose?: PigPostureKind; // 水豬水窪（1）／木頭豬坐下長葉（2）
+  pigAct?: { kind: PigSkillKind; seq: number }; // 火焰豬噴火(1)／水豬水槍(2)／木頭豬飛葉快刀(3) + 序號
   gas?: 1 | 2; // 鉤索飛行噴瓦斯：1 一般、2 噴氣／收繩噴得多（og）
   hook?: { x: number; y: number; z: number }; // 鉤索釘點（oa），別人畫一條繩子從他腰拉過去
   levi?: boolean; // 鉤索旋轉斬中（lv）
@@ -94,7 +97,9 @@ export interface PeerWire {
   a?: Avatar;
   sc?: 1; // 一直穿調查兵團衣服（S197）
   cb?: number[]; // 合體機器人報到（S207）：[角色 0 頭胸／1 手／2 腳, 出擊時間毫秒]
-  pg?: 1 | 2 | 3; // /pig 變身大豬（S199：1 粉紅、2 黃金微光、3 全黑）
+  pg?: PigWireCode; // /pig 變身大豬（1~13 種款式）
+  pp?: 1 | 2; // 豬特殊姿勢（1 水窪、2 木頭豬坐下長葉）
+  pa?: [1 | 2 | 3, number]; // 豬主動技能：[1 噴火／2 水槍／3 飛葉快刀, 觸發序號]
   og?: 1 | 2; // 鉤索飛行噴瓦斯（別人照他的位置畫白煙）
   oa?: [number, number, number]; // 鉤索釘點（世界座標）
   lv?: 1; // 鉤索旋轉斬中（比巨人高時出刀，leviSpin.ts）
@@ -189,7 +194,11 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     variant: typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < (d.m === 'boat' ? BOAT_FLEET.length : variants) ? v : 0, // 開船時是泊位船號
     avatar,
     ...(d.sc === 1 ? { scout: true } : {}),
-    ...(d.m === 'walk' && (d.pg === 1 || d.pg === 2 || d.pg === 3) ? { pig: d.pg === 2 ? 'gold' : d.pg === 3 ? 'black' : 'pink' } : {}),
+    ...(d.m === 'walk' && parsePigKind(d.pg) ? { pig: parsePigKind(d.pg) } : {}),
+    ...(d.m === 'walk' && (d.pp === 1 || d.pp === 2) ? { pigPose: d.pp === 1 ? 'puddle' : 'woodsit' } : {}),
+    ...(d.m === 'walk' && Array.isArray(d.pa) && d.pa.length === 2 && (d.pa[0] === 1 || d.pa[0] === 2 || d.pa[0] === 3) && typeof d.pa[1] === 'number' && Number.isInteger(d.pa[1]) && d.pa[1] > 0
+      ? { pigAct: { kind: d.pa[0] === 1 ? 'fire' : d.pa[0] === 2 ? 'water' : 'leaf', seq: d.pa[1] } }
+      : {}),
     ...(d.m === 'walk' && (d.og === 1 || d.og === 2) ? { gas: d.og } : {}),
     ...(d.m === 'walk' && d.lv === 1 ? { levi: true } : {}),
     ...(d.m === 'walk' && Array.isArray(d.oa) && d.oa.length === 3 && d.oa.every((n) => finite(n) && Math.abs(n) <= MAX_COORD) ? { hook: { x: d.oa[0], y: d.oa[1], z: d.oa[2] } } : {}),

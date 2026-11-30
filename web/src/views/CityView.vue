@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { SwimStatus } from '@/city/swimming';
+import { PIG_SKILL_HINT, type PigFormKind } from '@/city/pigForm';
 import CityLoadingTips from '@/components/CityLoadingTips.vue';
 import { countdownText, LAUNCH_AT, launchPhase } from '@/city/launchEvent';
 import { computed, defineAsyncComponent, reactive, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
@@ -137,6 +138,7 @@ const homeLightMode = ref<'off' | 'warm' | 'bright'>((() => {
 const homeCurtains = ref((() => {
   try { return typeof localStorage !== 'undefined' && localStorage.getItem('iini-city-home-curtains') === '1'; } catch { return false; }
 })());
+const activePigForm = ref<PigFormKind | null>(null);
 function cycleHomeLightMode() {
   scene.value?.cycleHomeLightMode();
 }
@@ -613,6 +615,7 @@ onMounted(async () => {
       homeCurtains.value = closed;
       message.info(closed ? '🪟 住家窗簾：已拉上（按 U 切換）' : '🪟 住家窗簾：已拉開（按 U 切換）', { duration: 2200 });
     },
+    pigForm: (kind) => { activePigForm.value = kind; },
     notebook: () => { notebookOpen.value = true; },
     rebuild: onRebuild,
     rebuilt: (key, offsets) => void onRebuilt(key, offsets),
@@ -2008,6 +2011,9 @@ onBeforeUnmount(offChange);
             </div>
           </transition>
           <div v-if="cityMode === 'walk' && !rebuildHud && carHint !== 'gunnery' && !locked && !cookView && !view2d && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !arcadeSession && !studyDockOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
+          <div v-if="cityMode === 'walk' && activePigForm && !dead && !view2d" class="car-hint" data-testid="pig-skill-hint">
+            {{ PIG_SKILL_HINT[activePigForm] }}
+          </div>
           <div v-if="cityMode === 'walk' && tvInHome && !dead && !view2d && !cookView" class="home-env-controls">
             <button
               type="button"

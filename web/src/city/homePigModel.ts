@@ -2,18 +2,20 @@ import * as THREE from 'three';
 import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { gltfLoader } from './gltfLoader';
 import type { HomePig } from './homePig';
+import type { PigFormKind, PigPostureKind } from './pigForm';
+
+export type { PigFormKind };
 
 export interface HomePigView {
   root: THREE.Group;
   sync: (pig: HomePig) => void;
 }
 
-export type PigFormKind = 'pink' | 'gold' | 'black';
-
 export interface PlayerPigView {
   root: THREE.Group;
   setKind: (kind: PigFormKind) => void;
-  update: (moving: boolean, running: boolean, dt: number, seated?: boolean) => void;
+  setRoasted: (sec: number) => void;
+  update: (moving: boolean, running: boolean, dt: number, seated?: boolean, posture?: PigPostureKind | null) => void;
   dispose: () => void;
 }
 
@@ -41,6 +43,7 @@ interface SoftRig {
   legVerts: LegVert[];
   mats: THREE.MeshStandardMaterial[];
   halfW: number;
+  legCenters: [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
 }
 
 /**
@@ -94,7 +97,35 @@ function setupSoftPigMesh(model: THREE.Object3D, targetSize = PET_PIG_SCALE): So
     }
   });
 
-  return posAttr ? { posAttr, legVerts, mats, halfW } : null;
+  const legCenters: [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3] = [
+    new THREE.Vector3(0.08, 0.04, 0.14),
+    new THREE.Vector3(-0.08, 0.04, 0.14),
+    new THREE.Vector3(0.08, 0.04, -0.14),
+    new THREE.Vector3(-0.08, 0.04, -0.14)
+  ];
+  if (posAttr) {
+    // 直接由模型實際縮放後的腳底頂點算出四隻腳精準座標（給格鬥豬拳套直接套在腳上）
+    const sums = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    const counts = [0, 0, 0, 0];
+    const tmp = new THREE.Vector3();
+    let meshRef: THREE.Mesh | null = null;
+    model.traverse((o) => { if (!meshRef && o instanceof THREE.Mesh) meshRef = o; });
+    if (meshRef) {
+      model.updateMatrixWorld(true);
+      const mWorld = (meshRef as THREE.Mesh).matrixWorld;
+      for (const v of legVerts) {
+        if (v.weight < 0.55) continue;
+        tmp.set(v.x0, v.y0, v.z0).applyMatrix4(mWorld);
+        sums[v.leg]!.add(tmp);
+        counts[v.leg]!++;
+      }
+      for (let k = 0; k < 4; k++) {
+        if (counts[k]! > 0) legCenters[k]!.copy(sums[k]!).divideScalar(counts[k]!);
+      }
+    }
+  }
+
+  return posAttr ? { posAttr, legVerts, mats, halfW, legCenters } : null;
 }
 
 function applyLegStride(soft: SoftRig | null, phase: number, amount: number, tuck: number) {
@@ -338,8 +369,187 @@ function getGoldSunburstTexture(): THREE.CanvasTexture | null {
   return tex;
 }
 
+let cachedWoodTex: THREE.CanvasTexture | null = null;
+function getWoodGrainTexture(): THREE.CanvasTexture | null {
+  if (cachedWoodTex) return cachedWoodTex;
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  ctx.fillStyle = '#a47148';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 4) {
+    const shade = 0.88 + Math.sin(y * 0.14) * 0.12;
+    ctx.strokeStyle = `rgba(74, 42, 20, ${(0.22 + (y % 12 === 0 ? 0.18 : 0)) * shade})`;
+    ctx.lineWidth = y % 12 === 0 ? 2.4 : 1.1;
+    ctx.beginPath();
+    for (let x = 0; x <= 256; x += 16) {
+      const wave = Math.sin(x * 0.04 + y * 0.09) * 3.5;
+      if (x === 0) ctx.moveTo(x, y + wave);
+      else ctx.lineTo(x, y + wave);
+    }
+    ctx.stroke();
+  }
+  // 幾個溫潤木結
+  for (const [kx, ky, kr] of [[68, 72, 11], [182, 148, 13], [116, 212, 9]] as const) {
+    ctx.strokeStyle = 'rgba(66, 36, 16, 0.35)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.ellipse(kx, ky, kr * 1.4, kr * 0.65, 0.15, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  cachedWoodTex = tex;
+  return tex;
+}
+
+let cachedGreenGlowTex: THREE.CanvasTexture | null = null;
+function getGreenGlowTexture(): THREE.CanvasTexture | null {
+  if (cachedGreenGlowTex) return cachedGreenGlowTex;
+  if (typeof document === 'undefined') return null;
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  const g = ctx.createRadialGradient(64, 64, 6, 64, 64, 60);
+  g.addColorStop(0, 'rgba(134, 239, 172, 0.55)');
+  g.addColorStop(0.5, 'rgba(74, 222, 128, 0.22)');
+  g.addColorStop(1, 'rgba(74, 222, 128, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedGreenGlowTex = tex;
+  return tex;
+}
+
+let cachedPajamaTex: THREE.CanvasTexture | null = null;
+function getPajamaTexture(): THREE.CanvasTexture | null {
+  if (cachedPajamaTex) return cachedPajamaTex;
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  ctx.fillStyle = '#dbeafe';
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillStyle = '#93c5fd';
+  for (let x = 0; x < 256; x += 24) ctx.fillRect(x, 0, 10, 256);
+  ctx.fillStyle = '#fef08a';
+  for (const [sx, sy] of [[32, 48], [120, 96], [204, 60], [72, 184], [176, 212]] as const) {
+    ctx.beginPath();
+    ctx.arc(sx, sy, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  cachedPajamaTex = tex;
+  return tex;
+}
+
+let cachedZzzTex: THREE.CanvasTexture | null = null;
+function getZzzTexture(): THREE.CanvasTexture | null {
+  if (cachedZzzTex) return cachedZzzTex;
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.font = 'bold 88px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 10;
+  ctx.strokeStyle = 'rgba(30, 58, 138, 0.78)';
+  ctx.strokeText('Z', 64, 68);
+  ctx.fillStyle = '#e0f2fe';
+  ctx.fillText('Z', 64, 68);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedZzzTex = tex;
+  return tex;
+}
+
+function makeBoxingGlove(): THREE.Group {
+  const g = new THREE.Group();
+  const red = new THREE.MeshLambertMaterial({ color: '#dc2626' });
+  const white = new THREE.MeshLambertMaterial({ color: '#f8fafc' });
+  const mitt = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 8), red);
+  mitt.scale.set(0.95, 0.85, 1.25);
+  mitt.position.set(0, 0, 0.02);
+  const thumb = new THREE.Mesh(new THREE.SphereGeometry(0.024, 8, 6), red);
+  thumb.position.set(0.036, 0.012, 0.03);
+  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.038, 0.036, 10), white);
+  cuff.rotation.x = Math.PI / 2;
+  cuff.position.set(0, 0, -0.042);
+  g.add(mitt, thumb, cuff);
+  return g;
+}
+
+function makeFairyWing(side: 1 | -1): THREE.Group {
+  const pivot = new THREE.Group();
+  const mat = new THREE.MeshBasicMaterial({
+    color: '#ffffff',
+    transparent: true,
+    opacity: 0.78,
+    side: THREE.DoubleSide,
+    depthWrite: false
+  });
+  const upperShape = new THREE.Shape();
+  upperShape.moveTo(0, 0);
+  upperShape.bezierCurveTo(side * 0.14, 0.14, side * 0.28, 0.12, side * 0.24, 0.0);
+  upperShape.bezierCurveTo(side * 0.2, -0.06, side * 0.08, -0.05, 0, 0);
+  const upper = new THREE.Mesh(new THREE.ShapeGeometry(upperShape, 10), mat);
+  upper.position.set(0, 0.02, 0);
+
+  const lowerShape = new THREE.Shape();
+  lowerShape.moveTo(0, 0);
+  lowerShape.bezierCurveTo(side * 0.1, -0.02, side * 0.18, -0.1, side * 0.12, -0.14);
+  lowerShape.bezierCurveTo(side * 0.06, -0.15, side * 0.02, -0.06, 0, 0);
+  const lower = new THREE.Mesh(new THREE.ShapeGeometry(lowerShape, 8), mat);
+  lower.position.set(0, 0.01, -0.02);
+
+  pivot.add(upper, lower);
+  return pivot;
+}
+
+function makeLeafCluster(scale = 1): THREE.Group {
+  const g = new THREE.Group();
+  const stem = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.006 * scale, 0.008 * scale, 0.06 * scale, 6),
+    new THREE.MeshLambertMaterial({ color: '#3f6212' })
+  );
+  stem.position.y = 0.03 * scale;
+  g.add(stem);
+
+  const leafShape = new THREE.Shape();
+  leafShape.moveTo(0, 0);
+  leafShape.quadraticCurveTo(0.048 * scale, 0.045 * scale, 0, 0.125 * scale);
+  leafShape.quadraticCurveTo(-0.048 * scale, 0.045 * scale, 0, 0);
+  const leafGeo = new THREE.ShapeGeometry(leafShape, 6);
+  const leaf = new THREE.Mesh(
+    leafGeo,
+    new THREE.MeshLambertMaterial({ color: '#4ade80', side: THREE.DoubleSide })
+  );
+  leaf.position.set(0, 0.055 * scale, 0);
+  leaf.rotation.set(0.45, 0, -0.2);
+  g.add(leaf);
+  return g;
+}
+
 /**
- * `/pig` 玩家變身大豬模型（與寵物豬同款 `models/home/pig.glb`，體型比寵物豬更大、支援平滑四腳走路與跑步動畫）。
+ * `/pig` 玩家變身大豬模型（7 種元素款式：粉紅／黑豬灰塵／綠豬微光／火焰豬怒眉火星／水豬水窪／木頭豬木紋葉片／黃金豬聖光）。
  */
 export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigView {
   const root = new THREE.Group();
@@ -347,12 +557,16 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
   root.add(rig);
 
   let soft: SoftRig | null = null;
+  let origMaps: (THREE.Texture | null)[] = [];
   let kind: PigFormKind = initialKind;
   let clock = 0;
   let walkPhase = 0;
   let strideAmt = 0;
+  let roastedLeft = 0;
+  let extraLeafScale = 0;
+  let puddleOpacity = 0;
 
-  // 黃金豬專屬：兩層反向慢轉的線性發散聖光（淺暖金色、閃爍呼吸，CustomBlending 不影響電視挖洞 alpha）
+  // 1) 黃金豬專屬：兩層反向慢轉的線性發散聖光（維持使用者已滿意的設定）
   const rayTex = getGoldSunburstTexture();
   const makeRayMat = (opacity: number) =>
     new THREE.SpriteMaterial({
@@ -378,7 +592,6 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
   rayB.scale.setScalar(0.9);
   rayA.visible = kind === 'gold';
   rayB.visible = kind === 'gold';
-  // 每次渲染前把聖光微調到「黃金豬背後」（沿鏡頭視線往後退 0.34），避免光面從豬身體中間切過造成一半亮一半暗的色差
   const worldCenter = new THREE.Vector3();
   const camDir = new THREE.Vector3();
   const backOffset = (sprite: THREE.Sprite, dist: number) => {
@@ -396,7 +609,27 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
   backOffset(rayB, 0.35);
   rig.add(rayA, rayB);
 
-  // 搭配細碎淺金閃爍星塵粒子（縮小範圍與顆粒大小）
+  // 2) 綠豬專屬：柔和淡綠微光背光
+  const greenGlowMat = new THREE.SpriteMaterial({
+    map: getGreenGlowTexture(),
+    color: '#86efac',
+    transparent: true,
+    opacity: 0.38,
+    depthWrite: false,
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.SrcAlphaFactor,
+    blendDst: THREE.OneFactor,
+    blendSrcAlpha: THREE.ZeroFactor,
+    blendDstAlpha: THREE.OneFactor
+  });
+  const greenGlow = new THREE.Sprite(greenGlowMat);
+  greenGlow.scale.setScalar(0.82);
+  greenGlow.visible = kind === 'green';
+  backOffset(greenGlow, 0.3);
+  rig.add(greenGlow);
+
+  // 3) 共用周圍微粒池：黃金豬淺金星塵／黑豬飄浮灰塵／綠豬淡綠毒氣微粒／火焰豬偶發火星（水豬、木頭豬、粉紅豬不顯示）
   const SPARKLE_COUNT = 22;
   const sparkleSeeds = Array.from({ length: SPARKLE_COUNT }, (_, i) => ({
     angle: (i / SPARKLE_COUNT) * Math.PI * 2 + (i % 5) * 0.41,
@@ -408,7 +641,7 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
   }));
   const sparkleGeo = new THREE.OctahedronGeometry(1, 0);
   const sparkleMat = new THREE.MeshBasicMaterial({
-    color: '#fff6cc',
+    color: '#ffffff',
     transparent: true,
     opacity: 0.65,
     depthWrite: false,
@@ -420,22 +653,223 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
     blendDstAlpha: THREE.OneFactor
   });
   const sparkles = new THREE.InstancedMesh(sparkleGeo, sparkleMat, SPARKLE_COUNT);
-  sparkles.visible = kind === 'gold';
   sparkles.frustumCulled = false;
-  const sparkleColors = [new THREE.Color('#fffbeb'), new THREE.Color('#fef3c7'), new THREE.Color('#fde68a')];
-  for (let i = 0; i < SPARKLE_COUNT; i++) sparkles.setColorAt(i, sparkleColors[i % sparkleColors.length]!);
-  if (sparkles.instanceColor) sparkles.instanceColor.needsUpdate = true;
   const sparkleObj = new THREE.Object3D();
   rig.add(sparkles);
 
+  const recolorSparkles = () => {
+    const palette =
+      kind === 'gold'
+        ? ['#fffbeb', '#fef3c7', '#fde68a']
+        : kind === 'black'
+          ? ['#9ca3af', '#6b7280', '#d1d5db']
+          : kind === 'green'
+            ? ['#86efac', '#4ade80', '#bbf7d0']
+            : kind === 'ghost'
+              ? ['#c4b5fd', '#a5f3fc', '#e2e8f0']
+              : ['#fb923c', '#fde047', '#ef4444'];
+    const c = new THREE.Color();
+    for (let i = 0; i < SPARKLE_COUNT; i++) {
+      c.set(palette[i % palette.length]!);
+      sparkles.setColorAt(i, c);
+    }
+    if (sparkles.instanceColor) sparkles.instanceColor.needsUpdate = true;
+    sparkleMat.opacity = kind === 'black' ? 0.48 : kind === 'green' ? 0.55 : kind === 'ghost' ? 0.45 : kind === 'fire' ? 0.78 : 0.65;
+  };
+
+  // 4) 火焰豬專屬：生氣倒八字粗眉
+  const angryBrows = new THREE.Group();
+  const browMat = new THREE.MeshBasicMaterial({ color: '#1c1917' });
+  const browGeo = new THREE.BoxGeometry(0.068, 0.016, 0.016);
+  const browL = new THREE.Mesh(browGeo, browMat);
+  browL.position.set(0.052, 0.34, 0.25);
+  browL.rotation.set(0, 0.12, -0.38);
+  const browR = new THREE.Mesh(browGeo, browMat);
+  browR.position.set(-0.052, 0.34, 0.25);
+  browR.rotation.set(0, -0.12, 0.38);
+  angryBrows.add(browL, browR);
+  angryBrows.visible = kind === 'fire';
+  rig.add(angryBrows);
+
+  // 5) 水豬專屬：腳下可隨時生成、移動自動消失的一整灘明顯水窪（多片水花＋雙波紋環）
+  const puddleGroup = new THREE.Group();
+  const puddleMat = new THREE.MeshBasicMaterial({
+    color: '#38bdf8',
+    transparent: true,
+    opacity: 0,
+    depthWrite: false
+  });
+  const puddleLobeMat = new THREE.MeshBasicMaterial({
+    color: '#7dd3fc',
+    transparent: true,
+    opacity: 0,
+    depthWrite: false
+  });
+  const puddleDisc = new THREE.Mesh(new THREE.CircleGeometry(0.46, 28), puddleMat);
+  puddleDisc.rotation.x = -Math.PI / 2;
+  puddleDisc.position.y = 0.025;
+  puddleDisc.renderOrder = 5;
+  puddleGroup.add(puddleDisc);
+  for (const [lx, lz, lr] of [[-0.28, 0.2, 0.22], [0.3, -0.15, 0.2], [0.12, 0.34, 0.18], [-0.24, -0.26, 0.17]] as const) {
+    const lobe = new THREE.Mesh(new THREE.CircleGeometry(lr, 20), puddleLobeMat);
+    lobe.rotation.x = -Math.PI / 2;
+    lobe.position.set(lx, 0.026, lz);
+    lobe.renderOrder = 5;
+    puddleGroup.add(lobe);
+  }
+  const puddleRingMat = new THREE.MeshBasicMaterial({
+    color: '#e0f2fe',
+    transparent: true,
+    opacity: 0,
+    depthWrite: false
+  });
+  const puddleRing = new THREE.Mesh(new THREE.RingGeometry(0.26, 0.30, 28), puddleRingMat);
+  puddleRing.rotation.x = -Math.PI / 2;
+  puddleRing.position.y = 0.03;
+  puddleRing.renderOrder = 6;
+  const puddleRing2 = new THREE.Mesh(new THREE.RingGeometry(0.14, 0.17, 24), puddleRingMat);
+  puddleRing2.rotation.x = -Math.PI / 2;
+  puddleRing2.position.y = 0.031;
+  puddleRing2.renderOrder = 6;
+  puddleGroup.add(puddleRing, puddleRing2);
+  puddleGroup.visible = false;
+  root.add(puddleGroup);
+
+  // 6) 木頭豬專屬：頭頂固定一片綠葉＋坐下時長出的更多茂密葉子
+  const headLeaf = makeLeafCluster(1.0);
+  headLeaf.position.set(0, 0.39, 0.14);
+  headLeaf.visible = kind === 'wood';
+  rig.add(headLeaf);
+
+  const extraLeaves = new THREE.Group();
+  const extraSpots: [number, number, number, number, number, number][] = [
+    [0.08, 0.37, 0.06, 0.25, 0.6, 0.9],
+    [-0.08, 0.37, 0.06, 0.25, -0.6, 0.9],
+    [0, 0.36, -0.05, -0.2, 0.1, 1.05],
+    [0.11, 0.33, -0.11, -0.1, 1.2, 0.85],
+    [-0.11, 0.33, -0.11, -0.1, -1.2, 0.85],
+    [0, 0.34, -0.2, -0.45, 3.14, 0.9]
+  ];
+  for (const [lx, ly, lz, rx, ry, sc] of extraSpots) {
+    const lf = makeLeafCluster(sc);
+    lf.position.set(lx, ly, lz);
+    lf.rotation.set(rx, ry, 0);
+    extraLeaves.add(lf);
+  }
+  extraLeaves.scale.setScalar(0.001);
+  extraLeaves.visible = false;
+  rig.add(extraLeaves);
+
+  // 7) 格鬥豬專屬：四隻腳直接套上紅色拳擊手套（載入模型後自動鎖定到四隻腳掌精準位置）
+  const fighterGloves = new THREE.Group();
+  const gloveAnchors: { mesh: THREE.Group; x: number; y: number; z: number; leg: 0 | 1 | 2 | 3 }[] = [
+    { mesh: makeBoxingGlove(), x: 0.08, y: 0.04, z: 0.14, leg: 0 },
+    { mesh: makeBoxingGlove(), x: -0.08, y: 0.04, z: 0.14, leg: 1 },
+    { mesh: makeBoxingGlove(), x: 0.08, y: 0.04, z: -0.14, leg: 2 },
+    { mesh: makeBoxingGlove(), x: -0.08, y: 0.04, z: -0.14, leg: 3 }
+  ];
+  for (const g of gloveAnchors) {
+    g.mesh.scale.setScalar(0.85);
+    g.mesh.position.set(g.x, g.y, g.z);
+    fighterGloves.add(g.mesh);
+  }
+  fighterGloves.visible = kind === 'fighter';
+  rig.add(fighterGloves);
+
+  // 8) 天使豬專屬：頭頂發光黃金光環＋參考黃金豬的柔和淺金微光
+  const angelGroup = new THREE.Group();
+  const haloRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.115, 0.015, 10, 28),
+    new THREE.MeshStandardMaterial({
+      color: '#ffe066',
+      emissive: '#fbbf24',
+      emissiveIntensity: 0.75,
+      roughness: 0.25,
+      metalness: 0.3
+    })
+  );
+  haloRing.rotation.x = Math.PI / 2;
+  const haloGlowMat = makeRayMat(0.32);
+  const haloGlow = new THREE.Sprite(haloGlowMat);
+  haloGlow.scale.setScalar(0.46);
+  angelGroup.add(haloRing, haloGlow);
+  angelGroup.position.set(0, 0.50, 0.14);
+  angelGroup.visible = kind === 'angel';
+  rig.add(angelGroup);
+
+  // 9) 妖精豬專屬：背上左右白色雙層翅膀
+  const fairyWings = new THREE.Group();
+  const wingL = makeFairyWing(1);
+  wingL.position.set(0.08, 0.34, 0.02);
+  const wingR = makeFairyWing(-1);
+  wingR.position.set(-0.08, 0.34, 0.02);
+  fairyWings.add(wingL, wingR);
+  fairyWings.visible = kind === 'fairy';
+  rig.add(fairyWings);
+
+  // 10) 懶豬專屬：條紋睡帽＋旁邊持續飄出的 Zzz 特效
+  const lazyCap = new THREE.Group();
+  const capMat = new THREE.MeshLambertMaterial({ color: '#60a5fa', map: getPajamaTexture() });
+  const capRim = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.02, 8, 18), new THREE.MeshLambertMaterial({ color: '#f8fafc' }));
+  capRim.rotation.x = Math.PI / 2;
+  const capCone = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.24, 14), capMat);
+  capCone.position.set(0, 0.10, -0.05);
+  capCone.rotation.x = -0.58;
+  const capPom = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 8), new THREE.MeshLambertMaterial({ color: '#ffffff' }));
+  capPom.position.set(0, 0.19, -0.16);
+  lazyCap.add(capRim, capCone, capPom);
+  lazyCap.scale.setScalar(0.58);
+  lazyCap.position.set(0, 0.39, 0.15);
+  lazyCap.visible = kind === 'lazy';
+  rig.add(lazyCap);
+
+  const zzzTex = getZzzTexture();
+  const zzzSprites = Array.from({ length: 4 }, (_, i) => {
+    const mat = new THREE.SpriteMaterial({ map: zzzTex, transparent: true, opacity: 0.9, depthWrite: false });
+    const sp = new THREE.Sprite(mat);
+    sp.visible = kind === 'lazy';
+    rig.add(sp);
+    return { sp, mat, phase: i * 0.25 };
+  });
+
   const applyKind = () => {
     const isGold = kind === 'gold';
+    const hasParticles = isGold || kind === 'black' || kind === 'green' || kind === 'fire' || kind === 'ghost';
     rayA.visible = isGold;
     rayB.visible = isGold;
-    sparkles.visible = isGold;
+    greenGlow.visible = kind === 'green';
+    sparkles.visible = hasParticles;
+    if (hasParticles) recolorSparkles();
+    angryBrows.visible = kind === 'fire';
+    headLeaf.visible = kind === 'wood';
+    fighterGloves.visible = kind === 'fighter';
+    angelGroup.visible = kind === 'angel';
+    fairyWings.visible = kind === 'fairy';
+    lazyCap.visible = kind === 'lazy';
+    for (const z of zzzSprites) z.sp.visible = kind === 'lazy';
+    if (kind !== 'wood') {
+      extraLeaves.visible = false;
+      extraLeafScale = 0;
+    }
+    if (kind !== 'water') {
+      puddleGroup.visible = false;
+      puddleOpacity = 0;
+    }
     if (!soft) return;
-    for (const m of soft.mats) {
-      if (kind === 'gold') {
+    const woodTex = kind === 'wood' ? getWoodGrainTexture() : null;
+    const pajamaTex = kind === 'lazy' ? getPajamaTexture() : null;
+    soft.mats.forEach((m, i) => {
+      m.map = kind === 'wood' && woodTex ? woodTex : kind === 'lazy' && pajamaTex ? pajamaTex : origMaps[i] ?? m.map;
+      m.transparent = kind === 'ghost';
+      m.opacity = kind === 'ghost' ? 0.52 : 1;
+      m.depthWrite = kind !== 'ghost';
+      if (roastedLeft > 0) {
+        m.color.set('#3b2a22');
+        m.emissive.set('#7c2d12');
+        m.emissiveIntensity = 0.28;
+        m.metalness = 0;
+        m.roughness = 0.85;
+      } else if (kind === 'gold') {
         m.color.set('#ffdf6b');
         m.emissive.set('#f5b82e');
         m.emissiveIntensity = 0.34;
@@ -447,6 +881,42 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
         m.emissiveIntensity = 0;
         m.metalness = 0.15;
         m.roughness = 0.55;
+      } else if (kind === 'green') {
+        m.color.set('#34d399');
+        m.emissive.set('#16a34a');
+        m.emissiveIntensity = 0.24;
+        m.metalness = 0.05;
+        m.roughness = 0.52;
+      } else if (kind === 'fire') {
+        m.color.set('#ef4444');
+        m.emissive.set('#dc2626');
+        m.emissiveIntensity = 0.3;
+        m.metalness = 0.08;
+        m.roughness = 0.48;
+      } else if (kind === 'water') {
+        m.color.set('#7dd3fc');
+        m.emissive.set('#0284c7');
+        m.emissiveIntensity = 0.12;
+        m.metalness = 0.1;
+        m.roughness = 0.35;
+      } else if (kind === 'wood') {
+        m.color.set('#d4a373');
+        m.emissive.set('#000000');
+        m.emissiveIntensity = 0;
+        m.metalness = 0;
+        m.roughness = 0.85;
+      } else if (kind === 'lazy') {
+        m.color.set('#ffffff');
+        m.emissive.set('#000000');
+        m.emissiveIntensity = 0;
+        m.metalness = 0;
+        m.roughness = 0.72;
+      } else if (kind === 'ghost') {
+        m.color.set('#f8fafc');
+        m.emissive.set('#cbd5e1');
+        m.emissiveIntensity = 0.28;
+        m.metalness = 0;
+        m.roughness = 0.45;
       } else {
         m.color.set('#ffffff');
         m.emissive.set('#000000');
@@ -455,7 +925,7 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
         m.roughness = 0.65;
       }
       m.needsUpdate = true;
-    }
+    });
   };
 
   if (typeof window !== 'undefined') {
@@ -465,6 +935,16 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
       .then((gltf) => {
         const model = gltf.scene;
         soft = setupSoftPigMesh(model, PLAYER_PIG_SCALE);
+        origMaps = soft ? soft.mats.map((m) => m.map) : [];
+        if (soft) {
+          for (const g of gloveAnchors) {
+            const c = soft.legCenters[g.leg];
+            g.x = c.x;
+            g.y = Math.max(0.032, c.y);
+            g.z = c.z;
+            g.mesh.position.set(g.x, g.y, g.z);
+          }
+        }
         rig.add(model);
         applyKind();
       })
@@ -479,42 +959,132 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
     applyKind();
   };
 
-  const update = (moving: boolean, running: boolean, dt: number, seated = false) => {
+  const setRoasted = (sec: number) => {
+    const was = roastedLeft > 0;
+    roastedLeft = Math.max(roastedLeft, sec);
+    if (!was && roastedLeft > 0) applyKind();
+  };
+
+  const update = (moving: boolean, running: boolean, dt: number, seated = false, posture: PigPostureKind | null = null) => {
     const step = Math.max(0, Math.min(0.1, dt));
     clock += step;
+    if (roastedLeft > 0) {
+      roastedLeft = Math.max(0, roastedLeft - step);
+      if (roastedLeft === 0) applyKind();
+    }
+
     if (kind === 'gold') {
-      // 兩層線性發散光芒反向慢轉＋柔和閃爍（縮小版）
       rayMatA.rotation += step * 0.24;
       rayMatB.rotation -= step * 0.17;
       rayMatA.opacity = 0.24 + (Math.sin(clock * 4.2) * 0.5 + 0.5) * 0.14;
       rayMatB.opacity = 0.16 + (Math.sin(clock * 3.1 + 1.4) * 0.5 + 0.5) * 0.12;
       rayA.scale.setScalar(0.76 + Math.sin(clock * 2.6) * 0.04);
       rayB.scale.setScalar(0.88 + Math.cos(clock * 2.1) * 0.05);
+    } else if (kind === 'green') {
+      greenGlowMat.opacity = 0.28 + (Math.sin(clock * 3.0) * 0.5 + 0.5) * 0.16;
+      greenGlow.scale.setScalar(0.78 + Math.sin(clock * 2.3) * 0.05);
+    }
 
+    if (sparkles.visible) {
       for (let i = 0; i < SPARKLE_COUNT; i++) {
         const sp = sparkleSeeds[i]!;
-        const life = (clock * sp.speed + sp.phase) % 1;
-        // 由豬身周圍往外發散並微微往上飄（精巧範圍）
-        const r = 0.16 + life * 0.26;
-        const a = sp.angle + clock * 0.3 + life * 0.4;
-        const y = 0.08 + sp.elev * 0.24 + life * 0.16;
-        // 獨立高頻閃爍 × 漸現漸隱生命週期
+        const life = (clock * (kind === 'black' || kind === 'ghost' ? sp.speed * 0.55 : sp.speed) + sp.phase) % 1;
+        const r = kind === 'black' ? 0.2 + Math.sin(clock * 0.7 + i) * 0.14 : kind === 'ghost' ? 0.22 + life * 0.24 : 0.16 + life * 0.26;
+        const a = sp.angle + clock * (kind === 'black' ? 0.18 : kind === 'ghost' ? 0.55 : 0.3) + life * 0.4;
+        const y = kind === 'fire' ? 0.14 + life * 0.42 : kind === 'ghost' ? 0.04 + sp.elev * 0.3 + Math.sin(clock * 2 + i) * 0.08 : 0.08 + sp.elev * 0.24 + life * 0.16;
         const fade = Math.sin(life * Math.PI);
         const twinkle = Math.pow(0.5 + 0.5 * Math.sin(clock * sp.twinkle + sp.phase * 19), 2.2);
-        const s = sp.baseSize * fade * (0.25 + 1.15 * twinkle);
+        const s = sp.baseSize * fade * (kind === 'ghost' ? 2.4 : kind === 'black' ? 0.9 : 0.25 + 1.15 * twinkle);
         sparkleObj.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
-        sparkleObj.rotation.set(clock * 2.5 + i, clock * 3.1 + i, 0);
+        sparkleObj.rotation.set(clock * 2.2 + i, clock * 2.9 + i, 0);
         sparkleObj.scale.setScalar(Math.max(0.0001, s));
         sparkleObj.updateMatrix();
         sparkles.setMatrixAt(i, sparkleObj.matrix);
       }
       sparkles.instanceMatrix.needsUpdate = true;
     }
-    if (seated) {
+
+    // 天使豬光環浮動與微光旋轉
+    if (kind === 'angel') {
+      angelGroup.position.y = 0.5 + Math.sin(clock * 3.0) * 0.022;
+      haloGlowMat.rotation += step * 0.3;
+      haloGlowMat.opacity = 0.24 + (Math.sin(clock * 4.0) * 0.5 + 0.5) * 0.14;
+    }
+
+    // 妖精豬白色翅膀拍動
+    if (kind === 'fairy') {
+      const flap = Math.sin(clock * (moving ? 16 : 8)) * (moving ? 0.48 : 0.28);
+      wingL.rotation.set(0, -0.25 + flap, 0.18 + flap * 0.4);
+      wingR.rotation.set(0, 0.25 - flap, -0.18 - flap * 0.4);
+    }
+
+    // 懶豬旁邊持續飄出小巧 Zzz
+    if (kind === 'lazy') {
+      for (const z of zzzSprites) {
+        const life = (clock * 0.48 + z.phase) % 1;
+        z.sp.position.set(0.14 + life * 0.12 + Math.sin(clock * 3 + z.phase * 6) * 0.02, 0.36 + life * 0.26, 0.12);
+        const sc = 0.036 + life * 0.038;
+        z.sp.scale.setScalar(sc);
+        z.mat.opacity = Math.sin(life * Math.PI) * 0.92;
+      }
+    }
+
+    // 肥豬寬厚肉感縮放（不是等比變大，是橫向變肥變圓）
+    const sx = kind === 'chubby' ? 1.52 : 1;
+    const sy = kind === 'chubby' ? 1.06 : 1;
+    const sz = kind === 'chubby' ? 1.04 : 1;
+
+    // 格鬥豬四腳拳套跟著走路擺動
+    if (kind === 'fighter') {
+      for (const g of gloveAnchors) {
+        const legPhase = g.leg === 0 || g.leg === 3 ? 0 : Math.PI;
+        const swing = Math.sin(walkPhase + legPhase) * 0.055 * strideAmt;
+        const lift = Math.max(0, Math.cos(walkPhase + legPhase)) * 0.024 * strideAmt;
+        g.mesh.position.set(g.x, g.y + lift, g.z + swing);
+      }
+    }
+
+    // 幽靈豬永遠浮在半空中（不踩地）
+    if (kind === 'ghost') {
       strideAmt = 0;
-      rig.position.y = -0.02 + Math.sin(clock * 2.2) * 0.003;
+      rig.position.y = 0.28 + Math.sin(clock * 2.6) * 0.06;
+      rig.rotation.set(moving ? 0.14 : Math.sin(clock * 1.6) * 0.05, 0, Math.sin(clock * 1.9) * 0.07);
+      rig.scale.set(sx, sy, sz);
+      applyLegStride(soft, clock * 3, 0.2, 0.25);
+      return;
+    }
+
+    // 水豬水窪淡入／移動自動淡出
+    if (kind === 'water') {
+      const wantPuddle = posture === 'puddle' && !moving ? 1 : 0;
+      puddleOpacity += (wantPuddle - puddleOpacity) * Math.min(1, step * 10);
+      puddleGroup.visible = puddleOpacity > 0.01;
+      if (puddleGroup.visible) {
+        puddleMat.opacity = 0.76 * puddleOpacity;
+        puddleLobeMat.opacity = 0.65 * puddleOpacity;
+        puddleRingMat.opacity = (0.45 + Math.sin(clock * 3.5) * 0.2) * puddleOpacity;
+        puddleRing.scale.setScalar(0.88 + ((clock * 0.55) % 0.35));
+        puddleRing2.scale.setScalar(0.85 + (((clock * 0.55) + 0.18) % 0.35));
+      }
+    }
+
+    // 木頭豬坐下長出更多茂密葉子
+    if (kind === 'wood') {
+      const wantMore = seated || posture === 'woodsit' ? 1 : 0;
+      extraLeafScale += (wantMore - extraLeafScale) * Math.min(1, step * 8);
+      extraLeaves.visible = extraLeafScale > 0.02;
+      if (extraLeaves.visible) {
+        extraLeaves.scale.setScalar(extraLeafScale);
+        headLeaf.rotation.z = Math.sin(clock * 2.5) * 0.08;
+      }
+    }
+
+    const isSitting = seated || posture === 'woodsit' || (kind === 'water' && posture === 'puddle' && !moving);
+    if (isSitting) {
+      strideAmt = 0;
+      rig.position.y = (posture === 'puddle' ? -0.055 : -0.02) + Math.sin(clock * 2.2) * 0.003;
       rig.rotation.set(-0.08, 0, 0);
-      rig.scale.set(1.03, 0.92 + Math.sin(clock * 2.2) * 0.012, 1.03);
+      rig.scale.set(1.03 * sx, (0.92 + Math.sin(clock * 2.2) * 0.012) * sy, 1.03 * sz);
       applyLegStride(soft, walkPhase, 0, 1);
       return;
     }
@@ -524,17 +1094,23 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
       strideAmt += (wantStride - strideAmt) * Math.min(1, step * 10);
       rig.position.y = Math.abs(Math.sin(walkPhase)) * (running ? 0.024 : 0.012);
       rig.rotation.set(Math.sin(walkPhase * 2) * 0.025, 0, Math.sin(walkPhase) * 0.04);
-      rig.scale.set(1, 1, 1);
+      rig.scale.set(sx, sy, sz);
     } else {
       strideAmt *= Math.max(0, 1 - step * 10);
+      const angryShake = kind === 'fire' ? Math.sin(clock * 22) * 0.015 : 0;
       rig.position.y = Math.sin(clock * 2.4) * 0.003;
-      rig.rotation.set(0, Math.sin(clock * 1.3) * 0.03, 0);
-      rig.scale.set(1, 1, 1);
+      rig.rotation.set(kind === 'fire' ? 0.04 : 0, Math.sin(clock * 1.3) * 0.03 + angryShake, angryShake);
+      rig.scale.set(sx, sy, sz);
     }
     applyLegStride(soft, walkPhase, strideAmt, 0);
   };
 
   const dispose = () => {
+    rayMatA.dispose();
+    rayMatB.dispose();
+    greenGlowMat.dispose();
+    haloGlowMat.dispose();
+    for (const z of zzzSprites) z.mat.dispose();
     root.removeFromParent();
     root.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
@@ -544,5 +1120,5 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
     });
   };
 
-  return { root, setKind, update, dispose };
+  return { root, setKind, setRoasted, update, dispose };
 }
