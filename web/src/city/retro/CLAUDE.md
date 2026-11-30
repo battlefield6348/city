@@ -5,8 +5,9 @@ Retro 2.5D 畫面（S210 起；主規格與美術規範 `docs/designs/2026-11-30
 ## 關鍵檔案
 
 - `camera.ts`（純函式，`camera.test.ts`）：鏡頭參數 `RetroCamParams`（`projection` tilt／shear、`pitch` 俯角、`yaw` 畫面上方朝哪〔0 北、順時針〕、`height` 畫面看得到幾個世界單位）、`DEFAULT_RETRO`（美術規範：tilt、35°、方向 45°、畫面高 18）、`clampParams`（`HEIGHT_RANGE` 下限放到 0.2）；`screenUp`／`screenRight`（W 往 `screenUp` 走）、`towardCamera`（沿它排成一列的點畫在同一個位置，遮擋照它判斷）、`shearFactor`、`project`。tilt 留著給開發面板比較
-- `RetroView.ts`：一顆 `OrthographicCamera` 跟著腳下（`update(target, aspect, dt)`，指數平滑 `FOLLOW`、跳太遠直接過去），畫 `CityScene` 同一個 scene。shear 放在正上方、`up` 朝 `screenUp`，投影矩陣再乘剪切（觀察空間 y' = y + k × (z + 距離)），`projectionMatrixInverse` 跟著重算——所以**游標射線不能用 `Raycaster.setFromCamera`**（它用固定的鏡頭前方當方向），要用近、遠兩點各自 `unproject`（`CityScene.retroCursorRay`）。兩種投影都靠深度測試排前後
+- `RetroView.ts`：一顆 `OrthographicCamera` 跟著腳下（`update(target, aspect, dt, snap)`，指數平滑 `FOLLOW`、跳太遠直接過去；`snap` 是一個低解析度像素幾個世界單位，鏡頭在畫面平面上的位置對齊這個格距——不對齊的話鏡頭每格移動零點幾個像素，整個畫面的像素一格一格閃動，S215 使用者回報「有點卡」），畫 `CityScene` 同一個 scene。shear 放在正上方、`up` 朝 `screenUp`，投影矩陣再乘剪切（觀察空間 y' = y + k × (z + 距離)），`projectionMatrixInverse` 跟著重算——所以**游標射線不能用 `Raycaster.setFromCamera`**（它用固定的鏡頭前方當方向），要用近、遠兩點各自 `unproject`（`CityScene.retroCursorRay`）。兩種投影都靠深度測試排前後
 - `cutaway.ts`：遮擋。`patchCutaway`／`patchCutawayTree` 在材質的 `onBeforeCompile` 接一段（同 `holes.ts`）：離人往鏡頭方向 `CUT_NEAR` 以外、垂直於視線 `retroCutRadius` 內、不比腳低的像素用 4×4 Bayer 網點淡掉；`setCutaway`／`cutawayOff` 是共用 uniform。只套城市、郊區群組的 Lambert／Standard／Basic／Phong 材質；網格標 `userData.noCutaway` 不套；影子照舊
+- `zoom.ts`（S215，純函式，`zoom.test.ts`）：滾輪縮放就是改畫面高，`zoomStep(height, dir)` 一格乘除 `ZOOM_STEP` 1.15、夾在 `ZOOM_RANGE` 8～48；`loadZoom`／`saveZoom` 記在 localStorage `iini.city.retroZoom`（只影響自己的畫面）
 - `look.ts`：Retro 畫面處理（美術規範：三件事一起做）。`RetroArt`（`on`、`pixel` 低解析度倍數、`bands` 光照分段、`levels` 色階）、`DEFAULT_ART`（開、3、3、12）；`patchToon`／`patchToonTree` 在 `#include <opaque_fragment>` 前把受光對底色的亮度比例收成幾階、保留光的顏色、最暗那一階以下照原本明暗（Lambert／Phong／Standard，`setBands` 共用 uniform）；`LowRes` 先畫到 1/pixel 大小、存 sRGB 的 render target（最近鄰），再用全螢幕 `MeshBasicMaterial`（透明＋`NoBlending`，alpha 原樣寫回畫布，客廳電視、夜店銀幕的洞才留得住）放大，放大時每個通道收成 `levels` 階；放大那一步暫時關 `renderer.info.autoReset`
 
 ## 接到 CityScene 的地方
@@ -15,6 +16,7 @@ Retro 2.5D 畫面（S210 起；主規格與美術規範 `docs/designs/2026-11-30
 - `liveRetro`（有 Retro 而且在走路才回傳鏡頭、接管畫面，俯瞰照 3D）、`freeCursor`（2D 或 Retro 接管畫面：游標不鎖、照樣能打、Tab 換武器、開載具的武器、要記 `pointerAt`）
 - `loop`：有 `liveRetro` 時 `renderRetro`（每秒補一次城市與郊區群組的遮擋與分段光照，人物骨架也補分段光照；更新鏡頭與遮擋；霧的起訖往後推 `RETRO_DISTANCE`；`retroArt.on` 時用 `LowRes` 畫），標籤用 Retro 鏡頭投影；**不是 Retro 畫面的每一格都把分段光照、遮擋歸零**（共用 uniform，材質補過就一直帶著）；Retro 畫面不跑 `fogCull`
 - 游標互動（S213）：`retroCursorRay`（近遠兩點反投影；鏡頭第一次 `update` 前 `RetroView.ready` 是 false，回 null）、`retroCursorAt(y)`（射線跟水平面交點）、`retroAimTarget`（游標射線離 `aimTargets()` 哪個目標最近、垂直距離在 `RETRO_AIM_SNAP` 內：人 0.35、車 0.6、天上 1.5）；`aimRay` 吸附到目標就往它的實際位置打（打得到直升機、飛機，火箭筒鎖天上目標也靠它），不然從胸口照胸口高度往游標打；手榴彈照游標落點（`lob`，同 2D）；標記（`pingPoint`）落在游標射線跟腳下那層的交點；開 Retro 時丟掉舊的 `pointerAt`、收掉擺盪重蓋；`updateTarget` 照游標射線找第一棟、離人 `TARGET_RANGE` 內才算（E 開的就是它）；`setHovered` 的懸停提示放在游標旁；`startRebuild`（K 擺盪重蓋）在 Retro 不給開
+- 滾輪（`onRiteWheel`）：有 `liveRetro` 時縮放畫面高並記下來；`setRetro` 新建鏡頭時沒指定畫面高就用 `loadZoom()`；`renderRetro` 照小畫面列數（跟 `LowRes` 同一個 `floor` 算法）算 `snap` 傳給 `update`，畫面處理關掉時不對齊
 - `walk()` 的前方是 `retro.forward()`；`lockPointer` 不鎖；`updateAvatar` 在 Retro 接管畫面時一律畫出自己；住家電視（`renderTv`）照 `eye` 判斷在不在屋裡
 - 效能基準：`benchView('retro')`（美術規範的預設）、`benchSnapshot`／`benchRestore` 含 Retro 鏡頭、整份 `retroArt` 與 `retroCut`（`../bench.ts`）
 - 畫面模式：`CityView` 的 `viewMode`（`3d`／`2d`／`retro`，存 `iini.city.view`；`RETRO` 沒開時存的 retro 退回 3d），`applyView` 呼叫 `setView2d`／`setRetro`；載入畫面在 `RETRO` 開著時多一顆「Retro（開發中）」。`RETRO` 要遊玩模式（`PLAY`）：沒開走不進城市，Retro 選了也跟 3D 一樣

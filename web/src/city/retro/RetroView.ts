@@ -39,8 +39,12 @@ export class RetroView {
     return new THREE.Vector3(u.x, 0, u.z);
   }
 
-  /** 每格：平滑跟著目標（腳下）、照畫面比例設正交視窗與投影 */
-  update(target: THREE.Vector3, aspect: number, dt: number) {
+  /**
+   * 每格：平滑跟著目標（腳下）、照畫面比例設正交視窗與投影。
+   * snap 是一個低解析度像素等於幾個世界單位（0 是不對齊）：鏡頭在畫面平面上的位置對齊這個格距，
+   * 不然鏡頭每格移動零點幾個像素，整個畫面的像素一格一格閃動、看起來一頓一頓的（S215，使用者回報有點卡）
+   */
+  update(target: THREE.Vector3, aspect: number, dt: number, snap = 0) {
     if (!this.placed || this.focus.distanceToSquared(target) > 100) this.focus.copy(target);
     else this.focus.lerp(target, 1 - Math.exp(-FOLLOW * dt));
     this.placed = true;
@@ -63,6 +67,16 @@ export class RetroView {
     }
     cam.lookAt(this.focus);
     cam.updateMatrixWorld();
+    if (snap > 0) {
+      // 鏡頭的右方、上方兩軸各自四捨五入到格距（沿視線的前後不用對齊，正交投影不影響畫面）
+      const e = cam.matrixWorld.elements;
+      const right = new THREE.Vector3(e[0], e[1], e[2]);
+      const up = new THREE.Vector3(e[4], e[5], e[6]);
+      const r = cam.position.dot(right);
+      const u = cam.position.dot(up);
+      cam.position.addScaledVector(right, Math.round(r / snap) * snap - r).addScaledVector(up, Math.round(u / snap) * snap - u);
+      cam.updateMatrixWorld();
+    }
     cam.updateProjectionMatrix();
     if (p.projection === 'tilt') return;
     // shear：觀察空間的 z 朝上（世界 y），把 y' = y + k × (z + 距離) 乘進投影

@@ -217,6 +217,7 @@ import { atGate, RUNWAY_LENGTH, RUNWAY_U, RUNWAY_WIDTH, TAXI_U, type Airport } f
 import { PLAY } from '@/play';
 import { BenchProbe, type BenchPlace, type BenchState, type BenchView } from './bench';
 import { RETRO_DISTANCE, RetroView } from './retro/RetroView';
+import { loadZoom, saveZoom, zoomStep } from './retro/zoom';
 import { CUT_RADIUS, cutawayOff, patchCutawayTree, setCutaway } from './retro/cutaway';
 import { DEFAULT_RETRO, type RetroCamParams } from './retro/camera';
 import { DEFAULT_ART, LowRes, patchToonTree, setBands, type RetroArt } from './retro/look';
@@ -4522,7 +4523,7 @@ export class CityScene {
     if (this.pixelOn) this.setView2d(false);
     if (this.retro) this.retro.set(params);
     else {
-      this.retro = new RetroView(params);
+      this.retro = new RetroView({ height: loadZoom(), ...params }); // 沒指定畫面高就用上次滾輪縮放的（S215）
       this.retroPatchAt = 0;
       this.endRebuild(true); // 擺盪重蓋（S189）只有 3D，同 setView2d
       this.pointerAt = null; // 3D 走路時不記游標位置，這個是俯瞰時留下的舊點；滑鼠動了才有
@@ -21411,6 +21412,14 @@ export class CityScene {
       this.cookCam.dist = Math.min(COOK_CAM.distMax, Math.max(COOK_CAM.distMin, this.cookCam.dist * (e.deltaY > 0 ? 1.1 : 1 / 1.1)));
       return;
     }
+    if (this.liveRetro) {
+      // Retro：滾輪縮放畫面高（S215，使用者要求），記在這台瀏覽器
+      e.preventDefault();
+      const height = zoomStep(this.liveRetro.params.height, e.deltaY);
+      this.liveRetro.set({ height });
+      saveZoom(height);
+      return;
+    }
     if (this.pixelOn) {
       // 2D：滾輪縮放（走路最少 1 倍）
       e.preventDefault();
@@ -22302,7 +22311,9 @@ export class CityScene {
     }
     setBands(art.on ? art.bands : 0);
     const feet = new THREE.Vector3(this.eye.x, this.eye.y - EYE_HEIGHT, this.eye.z);
-    retro.update(feet, this.camera.aspect, dt);
+    // 開著 Retro 畫面處理時鏡頭對齊低解析度像素格（一個低解析度像素＝畫面高 ÷ 小畫面的列數）
+    const rows = Math.floor(this.renderer.getDrawingBufferSize(new THREE.Vector2()).y / Math.max(1, Math.round(art.pixel) || 1)); // 跟 LowRes 同一個算法
+    retro.update(feet, this.camera.aspect, dt, art.on ? retro.params.height / rows : 0);
     if (this.retroCut > 0) setCutaway({ x: feet.x, y: feet.y + 0.35, z: feet.z }, retro.toward(), this.retroCut);
     else cutawayOff();
     const fog = this.scene.fog instanceof THREE.Fog ? this.scene.fog : null;
