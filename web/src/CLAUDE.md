@@ -65,3 +65,5 @@
 - S174 快逃電腦已實作：經典 Windows 重複視窗效果，最多 36 窗，E／Esc 離開；瀏覽器九項操作驗證與建置通過，待使用者遊玩確認。見主設計文件 S174 與城市交接文件。
 
 - S183 手機社群整合：Messages／Match／Moment 使用 `city/peach/` 的帳號本機狀態與城市遊戲時鐘；CityView 傳 gameDay／minute，沒有新增共用導覽或帳號權限。資料欄位及發布限制見該目錄 CLAUDE.md。
+
+- S212：`assetRegistry.test.ts` 檢查全城素材清冊（`docs/city-asset-registry.json`／`.md`）跟 `web/public` 一致：每個素材目錄都有登記、路徑與授權檔存在、md 總表列到每一項、狀態只用約定的幾種。加素材到 `web/public` 時同一個 commit 更新清冊。

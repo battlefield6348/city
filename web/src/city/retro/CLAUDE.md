@@ -1,5 +1,7 @@
 # web/src/city/retro/
 
+> S212：使用者選 shear 俯角 50° 與方案 B（沿用 3D 人物）。美術規範在主規格「美術規範」章，數值改了要連規範一起改；方案 A 的 `spriteAtlas.ts`、`bakeSprites.ts`、`spriteActors.ts` 與圖集是不採用的樣板，階段 05 移除。
+
 Retro 2.5D 重製的樣板（S210 起；主規格 `docs/designs/2026-11-30-city-retro-25d.md`）。最終要取代 `pixel/` 俯視 2D；遷移期間兩者並存，`pixel/` 不動。
 
 ## 關鍵檔案
@@ -8,7 +10,7 @@ Retro 2.5D 重製的樣板（S210 起；主規格 `docs/designs/2026-11-30-city-
 - `RetroView.ts`：一顆 `OrthographicCamera` 跟著腳下（`update(target, aspect, dt)`，平滑跟隨、跳太遠直接過去），畫 `CityScene` 同一個 scene。tilt 放在 `towardCamera × RETRO_DISTANCE` 看向目標；shear 放在正上方、`up` 朝 `screenUp`，投影矩陣再乘剪切（觀察空間 y' = y + k × (z + 距離)），`projectionMatrixInverse` 要跟著重算。兩種都靠深度測試排前後（多層高架、建築擋人照真的高度），不靠 Y 軸排序
 - `cutaway.ts`：遮擋（比腳低的地面不挖）。`patchCutaway`／`patchCutawayTree` 在材質的 `onBeforeCompile` 接一段（同 `holes.ts`）：離人往鏡頭方向 `CUT_NEAR` 以外、垂直於視線 `retroCutRadius` 內的像素用 4×4 Bayer 網點淡掉（`discard`），邊緣漸變；`setCutaway(中心, 方向, 半徑)`／`cutawayOff()` 是共用 uniform。只套 Lambert／Standard／Basic／Phong 材質；網格標 `userData.noCutaway` 不套。只是畫面，碰撞與遊戲狀態不變；陰影用的深度材質沒套，影子照舊
 
-- `look.ts`（S211，A/B 共用的復古畫面）：`RetroArt`（`mode` none／a／b、`pixel` 低解析度倍數、`bands` 光照分段、`levels` 色階）、`DEFAULT_ART`；`patchToon`／`patchToonTree` 在 `#include <opaque_fragment>` 前把受光（不含自發光）對底色的亮度比例收成幾階、保留光的顏色（Lambert／Phong／Standard，`setBands` 共用 uniform，0 跳過）；`LowRes` 先畫到 1/pixel 大小、存 sRGB 的 render target（最近鄰），再用一張全螢幕 `MeshBasicMaterial`（透明＋`NoBlending`，alpha 原樣寫回畫布，客廳電視、夜店銀幕的洞才留得住）放大，放大時每個通道收成 `levels` 階；放大那一步暫時關 `renderer.info.autoReset`，數字才是場景加放大
+- `look.ts`（S211，A/B 共用的復古畫面）：`RetroArt`（`mode` none／a／b、`pixel` 低解析度倍數、`bands` 光照分段、`levels` 色階）、`DEFAULT_ART`；`patchToon`／`patchToonTree` 在 `#include <opaque_fragment>` 前把受光（不含自發光）對底色的亮度比例收成幾階、保留光的顏色、最暗那一階以下照原本明暗（不收成全黑；Lambert／Phong／Standard，`setBands` 共用 uniform，0 跳過）；`LowRes` 先畫到 1/pixel 大小、存 sRGB 的 render target（最近鄰），再用一張全螢幕 `MeshBasicMaterial`（透明＋`NoBlending`，alpha 原樣寫回畫布，客廳電視、夜店銀幕的洞才留得住）放大，放大時每個通道收成 `levels` 階；放大那一步暫時關 `renderer.info.autoReset`，數字才是場景加放大
 - `spriteAtlas.ts`（S211，純函式，`spriteAtlas.test.ts`）：方案 A 圖集規格——一格 `FRAME_W`×`FRAME_H`、`SPRITE_PPU`、腳底列 `FOOT_ROW`、8 方向、`SPRITE_CLIPS`（idle 2、walk 6、run〔模型的 sprint〕6）、12 個模型照 `AVATARS` 順序、`ATLAS_COLS` 一列幾格；`frameIndex`／`framePixel`／`frameUv`（flipY）、`dirOf(heading, yaw)`（畫面上看到的方向＝heading + yaw）、`spriteClipOf`（沒烤的動作一律待機）、`frameAt`、`modelIndex`。**改了這裡要重烤**
 - `bakeSprites.ts`（S211）：烤圖，只給 `tools/bake-retro-sprites.cjs` 在瀏覽器裡呼叫（遊戲不 import）。用 `RetroView` 同一種投影烤（shear、`SPRITE_PITCH`、北朝上），鏡頭中心往北挪讓腳底落在 `FOOT_ROW`；模型縮到 0.47 高（同場景）；`pixelize` 半透明邊收硬邊、描 1 像素外框；光從左前上方。產物 `web/public/sprites/retro-actors/actors.png`（CC0 衍生，`License.txt`）
 - `spriteActors.ts`（S211）：`SpriteActors` 一個 `InstancedMesh` 畫全部人物看板（實例屬性 `aFrame` 是分格 UV 偏移、`alphaTest` 0.5、不受光，夜色整體調暗）、一個畫腳下圓影；看板直立、正面朝鏡頭那側（`rotation.y = −yaw`），高度照 shear 換算（`FRAME_H / (PPU × k)`），畫出來跟 3D 角色同大小、同高度，深度跟建築照真的高度比

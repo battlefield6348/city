@@ -65,7 +65,7 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 - S158：`public/models/poly-pizza/` 加 `bicycle.glb`、`scooter.glb`（jeremy，CC-BY 3.0）、`bench.glb`（Quaternius，CC0），作者寫在同層 `License.txt`；海邊自行車道用
 - S159：`public/models/poly-pizza/exclamation.glb`（Quaternius「Cube Exclamation」，CC0），頭上冒的驚嘆號只用其中一面，作者寫在同層 `License.txt`
 - S162～S163：`public/models/office/` 是 OFFICE 室內家具與辦公椅（Kenney、Quaternius，CC0；來源寫在同層 `License.txt`），`src/city/officeModel.ts` 用
-- S160 住家：`public/models/home/` 包含住家室內家具、Grab3D CC0 豪宅／車庫外殼與 Poly Pizza CC-BY 遊戲主機（作者與來源寫在同層 `License.txt`），另外共用 `office/` 的幾件；載入、縮放、遊戲室 RGB 與屋內外切換在 `src/city/costcoModel.ts`
+- S160 住家：`public/models/home/` 包含住家室內家具與 Poly Pizza CC-BY 遊戲主機（Grab3D 豪宅／車庫外殼 S160 整合時已移除）（作者與來源寫在同層 `License.txt`），另外共用 `office/` 的幾件；載入、縮放、遊戲室 RGB 與屋內外切換在 `src/city/costcoModel.ts`
 
 - S172 住家二樓與自動車庫門已實作、待遊玩驗收：書房、主臥、更衣室與主浴開放，車庫門靠近升起、離開延時關閉並防夾；規格與驗證見主設計文件 S172、`web/src/city/CLAUDE.md`。
 

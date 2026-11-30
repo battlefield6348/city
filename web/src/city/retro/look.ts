@@ -43,6 +43,8 @@ export function patchToon(m: THREE.Material): boolean {
   vec3 retroBase = max(diffuseColor.rgb, vec3(0.001));
   float retroShade = dot(retroLit, vec3(0.299, 0.587, 0.114)) / max(dot(retroBase, vec3(0.299, 0.587, 0.114)), 0.001);
   float retroStep = floor(retroShade * retroBands + 0.5) / retroBands;
+  // 最暗那一階以下（夜裡的影子、暗室）照原本的明暗：收成 0 會變全黑（S212 夜景截圖抓到）
+  if (retroStep <= 0.0) retroStep = retroShade;
   outgoingLight = retroLit * (retroStep / max(retroShade, 0.001)) + totalEmissiveRadiance;
 }
 #include <opaque_fragment>`

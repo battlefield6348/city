@@ -285,6 +285,7 @@
 | S209 | Retro 2.5D 效能基準工具 | IN_PROGRESS | S208 | `?bench` 開發用量測（`web/src/city/bench.ts`、`CityBench.vue`、`tools/bench-city.mjs`）可重複執行，量出 Classic 3D 與現有 2D 的 headless 基準；真機數字待使用者量；`docs/designs/2026-11-30-city-retro-25d-perf.md` | `191f919` 起 |
 | S210 | Retro 2.5D 樣板共用底座 | IN_PROGRESS | S209 | 開發環境 `?retro=tilt` 或 `shear` 開斜俯視正交鏡頭（`web/src/city/retro/`）與 Retro Visual Lab 面板，著色器遮擋看得到被擋住的人；`?bench=retro` 比四種畫面；不影響 Classic 3D 與現有 2D；tilt／shear 待使用者選 | `e1ff976` 起 |
 | S211 | Retro 2.5D A/B 美術樣板 | IN_PROGRESS | S210 | 開發環境 `?retro=shear&art=a` 或 `art=b`：A 人物是 8 方向 Sprite、B 沿用 3D 人物，兩者共用低解析度、分段光照、色階；測試街區同條件截圖與 `?bench=retro` 效能比較；**待使用者選定方案**（必要決策點） | `e372d27` 起 |
+| S212 | Retro 2.5D 美術規範與全城素材清冊 | IN_PROGRESS | S211 | 主規格「美術規範」章定案（shear 50°、方案 B、低解析度 3 倍、光照 3 階、色階 12、參考圖與反例）；`docs/city-asset-registry.md`／`.json` 全城素材清冊 33 項，`assetRegistry.test.ts` 檢查跟 `web/public` 一致；正式色盤待定 | `6809655` 起 |
 
 ## 段落與小任務
 
@@ -3123,4 +3124,14 @@ headless（SwiftShader）基準：3D 城中心 4.5 FPS（每格 209 ms，其中 
 
 已知限制：A 只烤了待機、走路、跑步，其他動作（攻擊、跳、倒地、騎乘、參拜）畫待機那張；手上的槍、載具上的人沒換；看板只照夜色調暗，屋內燈光、舞廳燈不影響人物（會比周圍亮）；圖集是每單位 40 像素，只有畫面高 6、繪圖緩衝高 720、低解析度 3 倍時才剛好 1:1，其他解析度像素會不等寬，看板也沒對齊低解析度像素（走動時邊緣會閃）；開槍方向與 E 開單仍照看不見的第三人稱鏡頭（S210 起就是）；色盤只是每個通道收階，正式色盤在美術規範定。
 
-**待使用者決定**：方案 A 還是方案 B（必要決策點，確認前不進階段 04）。
+**使用者 2026-11-30 選方案 B**（復古 3D 人物），進階段 04（S212）。
+
+### S212 Retro 2.5D 美術規範與全城素材清冊
+
+段落起點 `6809655`。使用者 2026-11-30 選方案 B（復古 3D 人物），路線圖階段 04。
+
+- 美術規範：寫進主規格 `docs/designs/2026-11-30-city-retro-25d.md`「美術規範」章，每條追溯到 S210、S211 的樣板——shear 俯角 50°、北朝上、畫面高 6；低解析度 3 倍；受光材質明暗 3 階（保留光色）；色階 12；遮擋半徑 1.6；人物沿用 Kenney Mini Characters 的骨架動畫、不做 Sprite 產生工具。參考圖（白天、夜晚、遮擋）與反例（沒處理、只有全畫面濾鏡）放 `docs/designs/retro-art/`。正式色盤、縮放級距、整數倍縮放留待之後定。
+- 截夜景參考圖時抓到：分段光照把夜裡的影子收成 0、整片全黑。改成最暗那一階以下照原本的明暗（`retro/look.ts`）。
+- 全城素材清冊：`docs/city-asset-registry.json`（資料）＋`.md`（說明、總表、發布前待處理、新增規則、候選素材），33 項。以 `web/public` 實際檔案與授權檔為準（Kenney 各包版本日期逐一核對）。授權狀態：通過 19、需標示作者 5、AI 生成未宣告授權 3、需標示出處 2、第三方著作權 1、缺授權檔 1、來源不明 1、再散布待確認 1。`web/src/assetRegistry.test.ts` 檢查每個素材目錄都有登記、路徑與授權檔存在、md 列到每一項，之後新增素材沒登記會失敗。
+- 發布前要處理（不在這段做）：調查兵團徽章、巨人主題曲、OIIA 貓音效的授權；CC-BY 模型要做作者標示頁；幾份授權檔要補。
+- 審查後修正：清冊測試補上 `web/public` 頂層新目錄、md 總表逐列比對 JSON（編號、路徑、狀態）、略過 `.` 開頭雜檔、路徑合理不重複，並檢查 `poly-pizza`、`home`、`office`、`sprites/sea` 每個模型都寫進授權檔（`sea-monsters` 列為待補）；清冊內容更正住家（Grab3D 外殼已移除）、Poly Pizza 的 CC-BY 清單（武器只有 pistol、m4、minigun；補 lift-pole 等 4 件與作者）、街機作者、RPG Urban 版本；美術規範補跟隨時間、分段光照只套受光材質、夜景大多落在最暗一階、遮擋範圍。
