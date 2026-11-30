@@ -1,11 +1,12 @@
 <script setup lang="ts">
-// Retro Visual Lab（S210，開發用）：網址 ?retro=tilt|shear 開 Retro 2.5D 樣板鏡頭，右下角調投影、俯角、方向、縮放、遮擋半徑，
+// Retro Visual Lab（S210，開發用；S211 加 A/B 人物與復古畫面）：網址 ?retro=shear（或 tilt，可加 &art=a|b）開 Retro 2.5D 樣板鏡頭，右下角調投影、俯角、方向、縮放、遮擋半徑，
 // 即時看 FPS 與這格的繪製呼叫、三角形。可另帶 &pitch=&yaw=&zoom= 當初始值。離開城市頁就關掉。
 // 效能比較用 ?bench=retro（見 docs/designs/2026-11-30-city-retro-25d-perf.md），這裡只是調畫面時順便看。
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import type { CityScene } from './CityScene';
 import { DEFAULT_RETRO, HEIGHT_RANGE, PITCH_RANGE, type RetroProjection } from './retro/camera';
 import { CUT_RADIUS } from './retro/cutaway';
+import { DEFAULT_ART, type RetroArtMode } from './retro/look';
 
 const props = defineProps<{ scene: CityScene; query: Record<string, unknown> }>();
 
@@ -16,11 +17,15 @@ function num(key: string, fallback: number): number {
 }
 
 const p = reactive({
-  projection: (props.query.retro === 'shear' ? 'shear' : 'tilt') as RetroProjection,
+  projection: (props.query.retro === 'tilt' ? 'tilt' : 'shear') as RetroProjection,
   pitch: num('pitch', DEFAULT_RETRO.pitch),
   yaw: num('yaw', DEFAULT_RETRO.yaw),
   height: num('zoom', DEFAULT_RETRO.height),
-  cut: CUT_RADIUS
+  cut: CUT_RADIUS,
+  art: (['a', 'b'].includes(String(props.query.art)) ? props.query.art : 'none') as RetroArtMode,
+  pixel: num('pixel', DEFAULT_ART.pixel),
+  bands: num('bands', DEFAULT_ART.bands),
+  levels: num('levels', DEFAULT_ART.levels)
 });
 const stats = ref({ fps: 0, calls: 0, triangles: 0 });
 const open = ref(true);
@@ -34,6 +39,7 @@ function blurControl(e: Event) {
 function apply() {
   props.scene.setRetro({ projection: p.projection, pitch: p.pitch, yaw: p.yaw, height: p.height });
   props.scene.retroCut = p.cut;
+  props.scene.retroArt = { mode: p.art, pixel: p.pixel, bands: p.bands, levels: p.levels };
 }
 
 onMounted(() => {
@@ -63,7 +69,20 @@ onBeforeUnmount(() => {
       </label>
       <label>俯角 {{ p.pitch }}°<input v-model.number="p.pitch" type="range" :min="PITCH_RANGE[0]" :max="PITCH_RANGE[1]" step="1" @input="apply" /></label>
       <label>方向 {{ p.yaw }}°<input v-model.number="p.yaw" type="range" min="0" max="359" step="15" @input="apply" /></label>
-      <label>畫面高 {{ p.height }}<input v-model.number="p.height" type="range" :min="HEIGHT_RANGE[0]" :max="HEIGHT_RANGE[1]" step="1" @input="apply" /></label>
+      <label>畫面高 {{ p.height }}<input v-model.number="p.height" type="range" min="2" :max="HEIGHT_RANGE[1]" step="1" @input="apply" /></label>
+      <label>
+        人物
+        <select v-model="p.art" @change="apply">
+          <option value="none">原樣（S210，不降解析度）</option>
+          <option value="a">方案 A：Sprite 人物</option>
+          <option value="b">方案 B：復古 3D 人物</option>
+        </select>
+      </label>
+      <template v-if="p.art !== 'none'">
+        <label>低解析度 {{ p.pixel }}×<input v-model.number="p.pixel" type="range" min="1" max="6" step="1" @input="apply" /></label>
+        <label>光照分段 {{ p.bands || '關' }}<input v-model.number="p.bands" type="range" min="0" max="6" step="1" @input="apply" /></label>
+        <label>色階 {{ p.levels || '關' }}<input v-model.number="p.levels" type="range" min="0" max="32" step="2" @input="apply" /></label>
+      </template>
       <label>遮擋半徑 {{ p.cut }}<input v-model.number="p.cut" type="range" min="0" max="4" step="0.2" @input="apply" /></label>
       <p>只在走路時用 Retro 鏡頭；WASD 照畫面方向走，游標不鎖。</p>
     </div>

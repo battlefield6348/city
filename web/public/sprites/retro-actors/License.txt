@@ -1,0 +1,10 @@
+Retro 2.5D 方案 A 人物圖集（S211，actors.png）
+
+來源：由 tools/bake-retro-sprites.cjs（web/src/city/retro/bakeSprites.ts）從專案內的
+Kenney Mini Characters 1（web/public/models/mini-characters/，作者 Kenney，www.kenney.nl）烤出來的衍生圖。
+
+原素材授權：Creative Commons Zero, CC0（見 web/public/models/mini-characters/License.txt）。
+衍生圖同樣以 CC0 釋出，不需要標示作者。
+
+處理：Retro 鏡頭同一種投影（shear、俯角 50°）、8 方向、待機 2 格／走路 6 格／跑步 6 格，
+不反鋸齒、半透明邊收成硬邊、外加 1 像素深色外框。規格見 web/src/city/retro/spriteAtlas.ts。

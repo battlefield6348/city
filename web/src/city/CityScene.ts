@@ -219,6 +219,9 @@ import { BenchProbe, type BenchPlace, type BenchState, type BenchView } from './
 import { RETRO_DISTANCE, RetroView } from './retro/RetroView';
 import { CUT_RADIUS, cutawayOff, patchCutawayTree, setCutaway } from './retro/cutaway';
 import type { RetroCamParams } from './retro/camera';
+import { DEFAULT_ART, LowRes, patchToonTree, setBands, type RetroArt } from './retro/look';
+import { MAX_SPRITE_ACTORS, SpriteActors, type SpriteActor } from './retro/spriteActors';
+import { modelIndex } from './retro/spriteAtlas';
 import { METERS_PER_UNIT } from './phone';
 import { commit, evading, shareStars, tickWanted, WANTED_NONE, MAX_STARS, type Crime, type Wanted } from './wanted';
 import { fallJet, JET_COUNT, JET_RESPAWN, JET_SEE, leaveJet, missOffset, spawnJet, stepJet, type PoliceJet } from './policeJets';
@@ -2983,6 +2986,10 @@ export class CityScene {
   /** 遮擋開不開、半徑（開發面板調） */
   retroCut = CUT_RADIUS;
   private retroPatchAt = 0;
+  /** A/B 美術樣板（S211）：none 是 S210 原本的樣子；a 人物畫成 Sprite、b 沿用 3D 人物，兩者共用低解析度、分段光照、色階（開發面板調） */
+  retroArt: RetroArt = { ...DEFAULT_ART };
+  private lowRes: LowRes | null = null;
+  private sprites: SpriteActors | null = null;
 
   constructor(
     private container: HTMLElement,
@@ -4501,6 +4508,7 @@ export class CityScene {
       if (!this.retro) return;
       this.retro = null;
       cutawayOff();
+      setBands(0);
       return;
     }
     if (this.pixelOn) this.setView2d(false);
@@ -4528,8 +4536,9 @@ export class CityScene {
 
   /** 效能基準切畫面模式：3D、2D、Retro（tilt／shear） */
   benchView(view: BenchView) {
-    if (view === 'tilt' || view === 'shear') {
-      this.setRetro({ projection: view });
+    if (view !== '3d' && view !== '2d') {
+      this.setRetro({ projection: view === 'tilt' ? 'tilt' : 'shear' });
+      this.retroArt.mode = view === 'a' || view === 'b' ? view : 'none';
       return;
     }
     this.setRetro(null);
@@ -4548,7 +4557,7 @@ export class CityScene {
   }
 
   benchSnapshot(): BenchState {
-    return { minute: this.clockOverride, season: this.seasonOverride, walking: this.mode === 'walk', view2d: this.pixelOn, retro: this.retroParams() };
+    return { minute: this.clockOverride, season: this.seasonOverride, walking: this.mode === 'walk', view2d: this.pixelOn, retro: this.retroParams(), art: this.retroArt.mode };
   }
 
   benchRestore(s: BenchState) {
@@ -4557,6 +4566,7 @@ export class CityScene {
     this.setRetro(null);
     this.setView2d(s.view2d);
     if (s.retro) this.setRetro(s.retro);
+    this.retroArt.mode = s.art;
     if (!s.walking) this.benchGo('orbit');
   }
 
@@ -4577,6 +4587,19 @@ export class CityScene {
       return true;
     }
     if (!PLAY || !this.walkArea) return false;
+    if (place === 'block') {
+      // 測試街區（S211）：蓋好的樓最多的那個街區，站在南側人行道正中間、面向北
+      const lay = this.layout;
+      const built = (key: string | null) => lay?.buildings.filter((b) => b.districtKey === key && b.builtFloors > 0).length ?? 0;
+      const d = lay?.districts.filter((d) => !d.civic).sort((a, b) => built(b.key) - built(a.key))[0];
+      if (!d) return false;
+      const at = { x: d.x + d.width / 2, z: d.z + d.depth - 0.3 };
+      if (this.mode !== 'walk') this.enterWalk(at);
+      if (this.driving) this.getOut(false);
+      const spot = landingSpot(at, this.walkBoxes, this.walkArea);
+      this.standAt(spot, this.groundAt(spot, 0), new THREE.Vector3(0, 0, -1));
+      return true;
+    }
     if (place === 'home') {
       if (!this.home) return false;
       this.goToHome();
@@ -19180,6 +19203,11 @@ export class CityScene {
   }
 
   dispose() {
+    this.lowRes?.dispose();
+    if (this.sprites) {
+      this.sprites.group.removeFromParent();
+      this.sprites.dispose();
+    }
     this.dropCombinerView();
     if (this.leviFlash) disposeLeviFlash(this.leviFlash);
     stopTitanTheme();
@@ -22194,11 +22222,17 @@ export class CityScene {
    * 城市、郊區新加進來的材質每秒補一次遮擋（重建城市後的新材質）。
    */
   private renderRetro(retro: RetroView, dt: number, now: number) {
+    const art = this.retroArt;
     if (now - this.retroPatchAt > 1000) {
       this.retroPatchAt = now;
-      patchCutawayTree(this.city);
-      if (this.suburbGroup) patchCutawayTree(this.suburbGroup);
+      for (const g of [this.city, this.suburbGroup]) {
+        if (!g) continue;
+        patchCutawayTree(g);
+        if (art.mode !== 'none') patchToonTree(g);
+      }
+      if (art.mode === 'b') for (const r of this.characterRoots()) patchToonTree(r);
     }
+    setBands(art.mode === 'none' ? 0 : art.bands);
     const feet = new THREE.Vector3(this.eye.x, this.eye.y - EYE_HEIGHT, this.eye.z);
     retro.update(feet, this.camera.aspect, dt);
     if (this.retroCut > 0) setCutaway({ x: feet.x, y: feet.y + 0.35, z: feet.z }, retro.toward(), this.retroCut);
@@ -22209,11 +22243,50 @@ export class CityScene {
       fog.near += RETRO_DISTANCE;
       fog.far += RETRO_DISTANCE;
     }
+    // 方案 A：人物的 3D 骨架這格藏起來，同一個位置畫 Sprite（畫完放回）
+    const hidden: THREE.Object3D[] = [];
     try {
-      this.renderer.render(this.scene, retro.camera);
+      if (art.mode === 'a') this.spriteSwap(retro, hidden);
+      if (art.mode === 'none') this.renderer.render(this.scene, retro.camera);
+      else (this.lowRes ??= new LowRes()).render(this.renderer, this.scene, retro.camera, art.pixel, art.levels);
     } finally {
       if (fog && span) [fog.near, fog.far] = span;
+      for (const o of hidden) o.visible = true;
+      if (this.sprites) this.sprites.group.visible = false;
     }
+  }
+
+  /** 畫得出來的人物骨架：自己、居民、別人（S211 方案 A／B 用） */
+  private characterRoots(): THREE.Object3D[] {
+    const roots: THREE.Object3D[] = [];
+    if (this.avatar) roots.push(this.avatar.root);
+    for (const r of this.resRigs.values()) roots.push(r.root);
+    for (const p of this.peers.values()) if (p.rig) roots.push(p.rig.root);
+    return roots;
+  }
+
+  /** 方案 A（S211）：看得到的人物換成 Sprite，藏起來的骨架放進 hidden（呼叫的人畫完放回，例外也一樣） */
+  private spriteSwap(retro: RetroView, hidden: THREE.Object3D[]) {
+    const sprites = (this.sprites ??= new SpriteActors());
+    if (!sprites.group.parent) this.scene.add(sprites.group);
+    if (!sprites.ready) return;
+    const actors: SpriteActor[] = [];
+    const pos = new THREE.Vector3();
+    const fwd = new THREE.Vector3();
+    const add = (root: THREE.Object3D, model: number, pose: string, action: THREE.AnimationAction | undefined) => {
+      if (!root.visible || actors.length >= MAX_SPRITE_ACTORS) return; // 畫不下的照舊畫 3D，不要藏了又不畫
+      root.getWorldPosition(pos);
+      root.getWorldDirection(fwd);
+      const clip = action?.getClip();
+      actors.push({ x: pos.x, y: pos.y, z: pos.z, heading: Math.atan2(fwd.x, fwd.z), model, pose, phase: clip && clip.duration > 0 ? action!.time / clip.duration : 0 });
+      root.visible = false;
+      hidden.push(root);
+    };
+    if (this.avatar) add(this.avatar.root, modelIndex(this.avatarName), this.avatar.pose, this.avatar.actions[this.avatar.pose]);
+    for (const r of this.resRigs.values()) add(r.root, r.model, r.pose, r.actions[r.pose]);
+    for (const p of this.peers.values()) if (p.rig) add(p.rig.root, modelIndex(p.rigName), p.rig.pose, p.rig.actions[p.rig.pose]);
+    sprites.update(actors, retro.params, this.nightShown);
+    sprites.group.visible = true;
   }
 
   /**
@@ -22566,6 +22639,11 @@ export class CityScene {
     this.updateFireworks();
     this.updateCelebrations();
     this.bench?.renderStart();
+    // 分段光照、遮擋是共用 uniform，材質補過就一直帶著：這格不是 Retro 畫面（回俯瞰、切 2D、關掉 Lab）就歸零，不然一般 3D／2D 也會套到（S211 審查）
+    if (!this.liveRetro) {
+      setBands(0);
+      cutawayOff();
+    }
     // 整個畫面被別的東西蓋住（S130 公會）：照常模擬（車流主機、多人同步），只是不畫
     if (this.covered) {
       // 不畫

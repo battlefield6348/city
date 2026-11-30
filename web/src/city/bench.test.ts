@@ -9,9 +9,10 @@ describe('parseScenarios', () => {
     expect(ALL_SCENARIOS).toHaveLength(6);
   });
 
-  it('retro 是城中心四種畫面', () => {
+  it('retro 是測試街區的五種畫面', () => {
     expect(parseScenarios('retro')).toEqual(RETRO_SCENARIOS);
-    expect(RETRO_SCENARIOS.map((s) => s.view)).toEqual(['3d', '2d', 'tilt', 'shear']);
+    expect(RETRO_SCENARIOS.map((s) => s.view)).toEqual(['3d', '2d', 'shear', 'a', 'b']);
+    expect(RETRO_SCENARIOS.every((s) => s.place === 'block')).toBe(true);
     expect(ALL_SCENARIOS.every((s) => s.view === '3d' || s.view === '2d')).toBe(true);
   });
 
@@ -27,6 +28,7 @@ describe('parseScenarios', () => {
     expect(parseScenarios('3d-center,4d-home')).toBeNull();
     expect(parseScenarios('3d')).toBeNull();
     expect(parseScenarios('tilt-orbit')).toBeNull();
+    expect(parseScenarios('a-orbit')).toBeNull();
   });
 });
 

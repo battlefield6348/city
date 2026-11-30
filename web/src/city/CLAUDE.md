@@ -40,6 +40,7 @@
 
 - S191 Hop（自動化整合完成、待原速遊玩驗收）：`hop/roads.ts` 同高度道路圖／右側車道 A*、`hop/world.ts` 實際城市道路來源、`hop/walking.ts` 停靠點步行碰撞檢查、`hop/service.ts` 權威行程／車輛行駛／快照、`hop/protocol.ts` 指令驗證、`hop/HopApp.vue` 手機。`CityScene` 管車模／司機／座位／鏡頭，`CityView` 接現有車流主機與獨立 Hop 封包。不可用瞬移代替車程；溫泉停神社步道入口；住家仍是既有共用住宅。
 
+- S211 Retro 2.5D A/B 美術樣板：`retro/look.ts`（A/B 共用的低解析度、分段光照、色階）、`retro/spriteAtlas.ts`＋`bakeSprites.ts`＋`spriteActors.ts`（方案 A：Kenney 角色烤成 8 方向 Sprite 圖集，執行時骨架藏起來改畫看板）、方案 B 沿用 3D 骨架套同一套處理；`CityScene.retroArt`、`spriteSwap`；開發面板 `?retro=shear&art=a|b`；效能基準 `a`／`b` 畫面與 `block` 測試街區。細節見 `retro/CLAUDE.md`
 - S210 Retro 2.5D 樣板底座：`retro/`（見該層 CLAUDE.md）斜俯視正交鏡頭（tilt／shear 兩種都做、待使用者選）、著色器遮擋 `cutaway`、開發面板 `CityRetroLab.vue`（網址 `?retro=`，只在開發環境）。`CityScene` 只換最後畫的鏡頭（`setRetro`／`renderRetro`），模擬、碰撞照舊；`bench.ts` 多 `tilt`／`shear` 畫面與 `?bench=retro`
 - S209 效能基準（Retro 2.5D 重製前後比較用，文件 `docs/designs/2026-11-30-city-retro-25d-perf.md`）：`bench.ts`（`BenchProbe` 量測器、固定情境 `ALL_SCENARIOS`〔3d／2d × 俯瞰、城中心、住家門口〕、統計與 `runBench`；`bench.test.ts`）、`CityBench.vue`（網址 `?bench` 跑完列結果、下載／複製 JSON、`window.__cityBench`）。`CityScene` 的接點：`loop` 開頭 `bench?.frameStart`、`covered` 判斷前 `renderStart`、`frames++` 前 `frameEnd`，加上 `startBench`／`stopBench`／`benchReady`／`benchGo`／`benchRenderer`。量測時關掉 `renderer.info.autoReset`、每格自己歸零（2D 一格畫好幾次）。**每格間隔才是效能數字**：`simMs`／`renderMs` 只是 JS 時間，GPU 畫圖不在裡面。天氣用 `minuteForWeather` 照共用 `weatherAt` 挑時間，不另做天氣。新的量測地點加在 `BenchPlace` 與 `benchGo`。量完照 `benchSnapshot` 還原時間、季節覆寫與俯瞰狀態；`runBench` 帶 `AbortSignal`（`CityBench` 卸載時中止，只放開按住的鍵、不再碰場景，丟 `BenchAborted`）；搭 Hop 時 `benchGo` 回 false
 

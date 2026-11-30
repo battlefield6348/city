@@ -217,3 +217,4 @@ CityView 載入時 `loadRebuilds`（`GET /api/city/rebuilds`，`parseRebuilds`�
 - S207 第 3 段：駕駛中另外一個 `pilotSync`（每 `PILOT_EVERY` 33 毫秒）送 `{ cp: scene.pilotWire() }`，有變才送、沒變也每 0.25 秒補；收到的 `cp` 在 `parseChat`／`parsePeer` 前攔下交給 `scene.setPilotWire`。駕駛時準心換成 `.crosshair--pilot` 大十字。
 - S209：`CityView` 在開發環境或建置時 `VITE_BENCH=on`、網址帶 `?bench` 時掛 `city/CityBench.vue` 跑效能基準（`benchOn`），其他情況不掛；用法見 `docs/designs/2026-11-30-city-retro-25d-perf.md`。
 - S210：開發環境網址帶 `?retro=tilt|shear` 時掛 `city/CityRetroLab.vue`（`retroLabOn`），開 Retro 2.5D 樣板鏡頭並顯示調整面板；`CityBench` 不再收 `view2d`（量完由場景 `benchRestore` 還原）。
+- S211：Retro Lab 面板多了人物方案（原樣／A Sprite／B 復古 3D）與低解析度、光照分段、色階，網址可帶 `&art=a|b`；`CityView` 沒有改動。

@@ -14,9 +14,11 @@ export type RetroCamParams = {
   height: number;
 };
 
-export const DEFAULT_RETRO: RetroCamParams = { projection: 'tilt', pitch: 50, yaw: 0, height: 14 };
+/** S211 起預設：使用者選 shear、俯角 50°；畫面高 6 讓人物約 16 個低解析度像素高（像素 RPG 的大小） */
+export const DEFAULT_RETRO: RetroCamParams = { projection: 'shear', pitch: 50, yaw: 0, height: 6 };
 export const PITCH_RANGE = [30, 80] as const;
-export const HEIGHT_RANGE = [8, 80] as const;
+/** 畫面高的範圍：下限放到很小是給烤圖用（一格只看 0.6 單位），開發面板的滑桿另外從 2 起 */
+export const HEIGHT_RANGE = [0.2, 80] as const;
 
 export type Vec3 = { x: number; y: number; z: number };
 
@@ -73,7 +75,7 @@ export function project(p: RetroCamParams, target: Vec3, q: Vec3): { x: number; 
 export function clampParams(p: RetroCamParams): RetroCamParams {
   const clamp = (v: number, [lo, hi]: readonly [number, number], fallback: number) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback);
   return {
-    projection: p.projection === 'shear' ? 'shear' : 'tilt',
+    projection: p.projection === 'tilt' || p.projection === 'shear' ? p.projection : DEFAULT_RETRO.projection,
     pitch: clamp(p.pitch, PITCH_RANGE, DEFAULT_RETRO.pitch),
     yaw: Number.isFinite(p.yaw) ? ((p.yaw % 360) + 360) % 360 : 0,
     height: clamp(p.height, HEIGHT_RANGE, DEFAULT_RETRO.height)

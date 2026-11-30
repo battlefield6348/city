@@ -64,6 +64,6 @@ describe('兩種投影的比例', () => {
 
 describe('clampParams', () => {
   it('超出範圍夾回、看不懂用預設', () => {
-    expect(clampParams({ projection: 'x' as never, pitch: 200, yaw: -90, height: Number.NaN })).toEqual({ projection: 'tilt', pitch: 80, yaw: 270, height: DEFAULT_RETRO.height });
+    expect(clampParams({ projection: 'x' as never, pitch: 200, yaw: -90, height: Number.NaN })).toEqual({ projection: DEFAULT_RETRO.projection, pitch: 80, yaw: 270, height: DEFAULT_RETRO.height });
   });
 });
