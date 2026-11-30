@@ -6694,8 +6694,12 @@ export class CityScene {
     this.planeSweeps = out;
   }
 
+  private isGhostPig() {
+    return this.pigForm && this.pigFormKind === 'ghost';
+  }
+
   private checkRunOver() {
-    if (this.mode !== 'walk' || this.kaiju || this.driving || this.aboard || this.flight || this.tower || this.paused || this.dead !== null || !this.walkArea || this.inSanctuary()) return;
+    if (this.isGhostPig() || this.mode !== 'walk' || this.kaiju || this.driving || this.aboard || this.flight || this.tower || this.paused || this.dead !== null || !this.walkArea || this.inSanctuary()) return;
     const tr = this.traffic?.state;
     // 每台在動的車的實際速度：車流照車頭方向、滑行的照滑的方向、別人開的照車頭方向（shortcut: 別人倒車撞人會被當成往前，要準再讓他送有正負的車速）
     const forward = (pose: { heading: number }, v: number) => ({ x: Math.sin(pose.heading) * v, z: Math.cos(pose.heading) * v });
@@ -6745,6 +6749,7 @@ export class CityScene {
   }
 
   private die(cause: DeathCause, kill: Kill) {
+    if (this.isGhostPig()) return;
     if (this.kaiju || this.cbRun) return; // 變身怪獸無敵（S126）
     this.shove = null; // 被保鏢推到一半死掉（S195）：照死掉那套
     this.endRebuild(true);
@@ -11845,7 +11850,7 @@ export class CityScene {
       stepHomePig(this.homePig, dt, { tvWatching, doorOpen: this.homePoolDoorOpen, playerLocal, matOccupied });
       if (this.homePig.chargeHit) {
         this.homePig.chargeHit = false;
-        if (this.mode === 'walk' && this.dead === null && !this.kaiju) {
+        if (this.mode === 'walk' && this.dead === null && !this.kaiju && !this.isGhostPig()) {
           const dmg = Math.ceil(MAX_HP / 2);
           this.hp = Math.max(0, this.hp - dmg);
           this.hurtAt = performance.now() / 1000;
@@ -15875,7 +15880,7 @@ export class CityScene {
     const fx = Math.sin(heading);
     const fz = Math.cos(heading);
     // 烤到自己（如果自己也是變身豬，且不是自己噴的火）
-    if (shooterPeerId !== null && this.pigForm && this.playerPigView) {
+    if (shooterPeerId !== null && this.pigForm && !this.isGhostPig() && this.playerPigView) {
       const dx = this.eye.x - origin.x;
       const dz = this.eye.z - origin.z;
       const dist = Math.hypot(dx, dz);
@@ -15887,7 +15892,7 @@ export class CityScene {
     // 烤到其他變身豬
     for (const [id, peer] of this.peers) {
       if (id === shooterPeerId) continue;
-      if (peer.state.mode !== 'walk' || !peer.state.pig || !peer.pigView) continue;
+      if (peer.state.mode !== 'walk' || !peer.state.pig || peer.state.pig === 'ghost' || !peer.pigView) continue;
       const dx = peer.shown.x - origin.x;
       const dz = peer.shown.z - origin.z;
       const dist = Math.hypot(dx, dz);
@@ -17694,7 +17699,7 @@ export class CityScene {
   // 被警察（S56）、基地衛兵（S128）打中：扣到 0 就死
   private copHurt(damage = COP_DAMAGE, how: 'pistol' | 'rifle' = 'pistol') {
     // 開車、騎車、開直升機、飛機、當乘客時手槍打不到（同 takeHit；死在載具上不會復活，審查抓到）；看面板、手機時也不算（同 canFight）
-    if (this.kaiju || this.dead !== null || this.tower || this.inSanctuary() || this.flight || this.aboard || this.driving || this.paused || this.inHome()) return; // 住家裡（2026-11-19 使用者）打不到
+    if (this.isGhostPig() || this.kaiju || this.dead !== null || this.tower || this.inSanctuary() || this.flight || this.aboard || this.driving || this.paused || this.inHome()) return; // 幽靈豬／住家裡打不到
     this.hp = Math.max(0, this.hp - damage);
     this.hurtAt = performance.now() / 1000;
     this.events.hp(this.hp, true);
