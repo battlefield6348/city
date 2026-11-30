@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { onlySeason, weatherAt } from './season';
-import { ALL_SCENARIOS, minuteForWeather, parseScenarios, percentile, spread, summarize, type FrameSample } from './bench';
+import { ALL_SCENARIOS, RETRO_SCENARIOS, minuteForWeather, parseScenarios, percentile, spread, summarize, type FrameSample } from './bench';
 
 describe('parseScenarios', () => {
   it('空的或 all 是全部情境', () => {
@@ -9,16 +9,24 @@ describe('parseScenarios', () => {
     expect(ALL_SCENARIOS).toHaveLength(6);
   });
 
+  it('retro 是城中心四種畫面', () => {
+    expect(parseScenarios('retro')).toEqual(RETRO_SCENARIOS);
+    expect(RETRO_SCENARIOS.map((s) => s.view)).toEqual(['3d', '2d', 'tilt', 'shear']);
+    expect(ALL_SCENARIOS.every((s) => s.view === '3d' || s.view === '2d')).toBe(true);
+  });
+
   it('逗號分開的模式-地點', () => {
-    expect(parseScenarios('3d-center, 2d-home')).toEqual([
+    expect(parseScenarios('3d-center, 2d-home, shear-center')).toEqual([
       { view: '3d', place: 'center' },
-      { view: '2d', place: 'home' }
+      { view: '2d', place: 'home' },
+      { view: 'shear', place: 'center' }
     ]);
   });
 
   it('有一個看不懂就整個不收', () => {
     expect(parseScenarios('3d-center,4d-home')).toBeNull();
     expect(parseScenarios('3d')).toBeNull();
+    expect(parseScenarios('tilt-orbit')).toBeNull();
   });
 });
 

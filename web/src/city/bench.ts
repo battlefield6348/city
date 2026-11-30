@@ -4,25 +4,32 @@
 // 量不到的：GPU 負載與顯示卡記憶體（瀏覽器不提供），不填。
 import type * as THREE from 'three';
 import { onlySeason, weatherAt, type Season } from './season';
+import type { RetroCamParams } from './retro/camera';
 
-export type BenchView = '3d' | '2d';
+/** 3d、2d 是現有兩種；tilt、shear 是 Retro 2.5D 樣板的兩種鏡頭（S210） */
+export type BenchView = '3d' | '2d' | 'tilt' | 'shear';
 /** orbit 俯瞰、center 城中心走路、home 住家門口走路 */
 export type BenchPlace = 'orbit' | 'center' | 'home';
 export type BenchScenario = { view: BenchView; place: BenchPlace };
 export type BenchWeather = 'clear' | 'rain' | 'snow';
 
-const VIEWS: readonly BenchView[] = ['3d', '2d'];
+const VIEWS: readonly BenchView[] = ['3d', '2d', 'tilt', 'shear'];
 const PLACES: readonly BenchPlace[] = ['orbit', 'center', 'home'];
-export const ALL_SCENARIOS: BenchScenario[] = PLACES.flatMap((place) => VIEWS.map((view) => ({ view, place })));
+/** `all`：現有兩種模式的基準（3d、2d × 三個地點） */
+export const ALL_SCENARIOS: BenchScenario[] = PLACES.flatMap((place) => (['3d', '2d'] as const).map((view) => ({ view, place })));
+/** `retro`：城中心走路的四種畫面一起比（S210） */
+export const RETRO_SCENARIOS: BenchScenario[] = VIEWS.map((view) => ({ view, place: 'center' }));
 
-/** `?bench=` 的值：空的或 all 是全部情境，否則是逗號分開的「模式-地點」（例如 `3d-center,2d-center`）；有一個認不得回 null。 */
+/** `?bench=` 的值：空的或 all 是現有兩種模式的全部情境、retro 是城中心四種畫面，否則是逗號分開的「模式-地點」（例如 `3d-center,tilt-center`）；有一個認不得回 null。 */
 export function parseScenarios(text: string): BenchScenario[] | null {
   const t = text.trim();
   if (t === '' || t === 'all' || t === '1') return ALL_SCENARIOS;
+  if (t === 'retro') return RETRO_SCENARIOS;
   const out: BenchScenario[] = [];
   for (const part of t.split(',')) {
     const [view, place] = part.trim().split('-') as [BenchView, BenchPlace];
     if (!VIEWS.includes(view) || !PLACES.includes(place)) return null;
+    if ((view === 'tilt' || view === 'shear') && place === 'orbit') return null; // Retro 只在走路時接管畫面，俯瞰量到的其實是 3D
     out.push({ view, place });
   }
   return out;
@@ -139,18 +146,22 @@ export function summarize(scenario: BenchScenario, samples: readonly FrameSample
   };
 }
 
+/** 量測前的時間與季節覆寫、是不是在走路、畫面模式 */
+export type BenchState = { minute: number | null; season: Season | null; walking: boolean; view2d: boolean; retro: RetroCamParams | null };
+
 /** 給量測器用的場景介面（CityScene 實作；不直接 import CityScene，免得互相引用）。 */
 export interface BenchTarget {
   benchReady(): boolean;
   benchGo(place: BenchPlace): boolean;
-  setView2d(on: boolean): void;
+  benchView(view: BenchView): void;
   setClockOverride(minute: number | null): void;
   setSeasonOverride(s: Season | null): void;
   startBench(): BenchProbe;
   stopBench(): void;
   benchRenderer(): THREE.WebGLRenderer;
-  /** 量測前的時間、季節覆寫與是不是在走路（量完照它還原） */
-  benchSnapshot(): { minute: number | null; season: Season | null; walking: boolean };
+  /** 量測前的樣子（量完 `benchRestore` 照它還原） */
+  benchSnapshot(): BenchState;
+  benchRestore(s: BenchState): void;
   player(): { x: number; z: number } | null;
 }
 
@@ -205,10 +216,10 @@ function holdKey(code: string, down: boolean) {
 export class BenchAborted extends Error {}
 
 /**
- * 跑完整套情境。結束後還原成量測前的樣子：2D／3D（`restore2d`）、時間與季節覆寫（網址 `?time=`、`?season=` 設的）、
- * 本來在俯瞰就回俯瞰。`signal` 中止時（CityView 卸載）只放開按住的鍵就停，不再碰已經收掉的場景。
+ * 跑完整套情境。結束後還原成量測前的樣子（`benchSnapshot`：畫面模式、網址 `?time=`／`?season=` 設的覆寫、本來在俯瞰就回俯瞰）。
+ * `signal` 中止時（CityView 卸載）只放開按住的鍵就停，不再碰已經收掉的場景。
  */
-export async function runBench(scene: BenchTarget, opts: BenchOptions, restore2d: boolean, onStep?: (text: string) => void, signal?: AbortSignal): Promise<BenchReport> {
+export async function runBench(scene: BenchTarget, opts: BenchOptions, onStep?: (text: string) => void, signal?: AbortSignal): Promise<BenchReport> {
   const live = async (p: Promise<void>) => {
     await p;
     if (signal?.aborted) throw new BenchAborted('量測中止');
@@ -239,7 +250,7 @@ export async function runBench(scene: BenchTarget, opts: BenchOptions, restore2d
     for (const scenario of opts.scenarios) {
       onStep?.(`${scenario.view} ${scenario.place}`);
       const t = performance.now();
-      scene.setView2d(scenario.view === '2d');
+      scene.benchView(scenario.view);
       if (!scene.benchGo(scenario.place)) {
         results.push({ ...summarize(scenario, [], { switchMs: 0, walked: null, ...resources(renderer) }), skipped: '進不去（遊玩模式沒開、城市沒有這個地點，或正在搭 Hop）' });
         continue;
@@ -274,7 +285,7 @@ export async function runBench(scene: BenchTarget, opts: BenchOptions, restore2d
     }
     if (opts.soakS > 0 && opts.scenarios[0]) {
       onStep?.('長時間運行');
-      scene.setView2d(opts.scenarios[0].view === '2d');
+      scene.benchView(opts.scenarios[0].view);
       scene.benchGo(opts.scenarios[0].place);
       for (let s = 0; s <= opts.soakS; s += 10) {
         soak.push({ atS: s, ...resources(renderer) });
@@ -285,10 +296,7 @@ export async function runBench(scene: BenchTarget, opts: BenchOptions, restore2d
     for (const code of held) holdKey(code, false);
     if (!signal?.aborted) {
       scene.stopBench();
-      scene.setView2d(restore2d);
-      scene.setClockOverride(before.minute);
-      scene.setSeasonOverride(before.season);
-      if (!before.walking) scene.benchGo('orbit');
+      scene.benchRestore(before);
     }
   }
   const canvas = renderer.domElement;

@@ -47,6 +47,7 @@ import CityPs6Modal from '@/city/CityPs6Modal.vue';
 import CityWorkModal from '@/city/CityWorkModal.vue';
 import CityArcade from '@/city/CityArcade.vue';
 import CityBench from '@/city/CityBench.vue';
+import CityRetroLab from '@/city/CityRetroLab.vue';
 import type { ArcadeSession } from '@/city/arcade/cabinets';
 import type { LootBag, OwnedLoot } from '@/city/costco';
 import CityGossip from '@/city/CityGossip.vue';
@@ -225,6 +226,8 @@ const host = ref<HTMLDivElement | null>(null);
 const scene = shallowRef<CityScene | null>(null);
 // 效能基準（S209）：開發環境或建置時 VITE_BENCH=on，網址帶 ?bench 才跑（見 city/bench.ts、docs/designs/2026-11-30-city-retro-25d-perf.md）
 const benchOn = (import.meta.env.DEV || import.meta.env.VITE_BENCH === 'on') && route.query.bench !== undefined;
+// Retro 2.5D 樣板（S210）：只在開發環境，網址帶 ?retro=tilt|shear 才開 Retro Visual Lab（city/CityRetroLab.vue）
+const retroLabOn = import.meta.env.DEV && route.query.retro !== undefined;
 const kitchen = useHomeCookingRoom(scene, text => message.info(text), conn => online.get(conn)?.user, () => online.keys());
 // 多人競賽（S88-4）：手機的「賽車」App 發起、邀請、倒數、名次；狀態與同步在 city/useCityRace
 const trackKinds = ref<TrackKind[]>([]);
@@ -2049,7 +2052,7 @@ onBeforeUnmount(offChange);
               {{ promptLabel ?? CAR_HINT_TEXT[carHint] }}
             </div>
           </transition>
-          <div v-if="cityMode === 'walk' && !rebuildHud && carHint !== 'gunnery' && !locked && !cookView && !view2d && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !arcadeSession && !studyDockOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
+          <div v-if="cityMode === 'walk' && !rebuildHud && carHint !== 'gunnery' && !locked && !cookView && !view2d && !retroLabOn && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !arcadeSession && !studyDockOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
           <div v-if="cityMode === 'walk' && activePigForm && !dead && !view2d" class="car-hint" data-testid="pig-skill-hint">
             {{ PIG_SKILL_HINT[activePigForm] }}
           </div>
@@ -2208,7 +2211,8 @@ onBeforeUnmount(offChange);
         </transition>
       </div>
     </n-spin>
-    <CityBench v-if="benchOn && scene" :scene="scene" :query="route.query" :view2d="view2d" />
+    <CityBench v-if="benchOn && scene" :scene="scene" :query="route.query" />
+    <CityRetroLab v-if="retroLabOn && scene" :scene="scene" :query="route.query" />
   </div>
 
   <n-drawer :show="!!openKey" :width="560" @update:show="(v: boolean) => !v && close()">

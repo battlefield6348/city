@@ -7,7 +7,7 @@ import { parseClock } from './atmosphere';
 import { parseSeason } from './season';
 import { BenchAborted, parseScenarios, runBench, type BenchReport, type BenchTarget, type BenchWeather } from './bench';
 
-const props = defineProps<{ scene: BenchTarget; query: Record<string, unknown>; view2d: boolean }>();
+const props = defineProps<{ scene: BenchTarget; query: Record<string, unknown> }>();
 
 const step = ref('等城市載完');
 const report = ref<BenchReport | null>(null);
@@ -40,7 +40,7 @@ const WEATHERS: readonly BenchWeather[] = ['clear', 'rain', 'snow'];
 onMounted(async () => {
   const scenarios = parseScenarios(text('bench') ?? '');
   if (!scenarios) {
-    fail('?bench= 看不懂：要寫 all，或逗號分開的「模式-地點」，例如 3d-center,2d-center（模式 3d／2d，地點 orbit／center／home）');
+    fail('?bench= 看不懂：要寫 all、retro，或逗號分開的「模式-地點」，例如 3d-center,tilt-center（模式 3d／2d／tilt／shear，地點 orbit／center／home）');
     return;
   }
   const weather = text('weather');
@@ -56,7 +56,6 @@ onMounted(async () => {
         sampleMs: seconds('sample', 10) * 1000,
         soakS: seconds('soak', 0)
       },
-      props.view2d,
       (s) => (step.value = s),
       abort.signal
     );

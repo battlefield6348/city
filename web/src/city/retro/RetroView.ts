@@ -1,0 +1,69 @@
+// Retro 2.5D 的鏡頭（S210）：一顆正交鏡頭跟著人，畫的是 CityScene 同一個 scene（不另建世界）。
+// tilt 是真的傾斜；shear 是從正上方往下看、投影矩陣再乘一個剪切（高度往畫面上方畫），兩種都用深度測試排前後，
+// 所以多層高架、建築擋人都照真的高度，不靠 Y 軸排序。
+import * as THREE from 'three';
+import { clampParams, DEFAULT_RETRO, screenUp, shearFactor, towardCamera, type RetroCamParams, type Vec3 } from './camera';
+
+/** 鏡頭離目標多遠（正交鏡頭的遠近不影響大小，只要夠遠不切到高樓、又不要讓霧把整個畫面吃掉） */
+export const RETRO_DISTANCE = 120;
+/** 跟隨的平滑（每秒往目標靠近的倍率；0.1 秒左右追上） */
+const FOLLOW = 12;
+
+export class RetroView {
+  readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, RETRO_DISTANCE * 3);
+  params: RetroCamParams;
+  private readonly focus = new THREE.Vector3();
+  private placed = false;
+
+  constructor(params: Partial<RetroCamParams> = {}) {
+    this.params = clampParams({ ...DEFAULT_RETRO, ...params });
+  }
+
+  set(params: Partial<RetroCamParams>) {
+    this.params = clampParams({ ...this.params, ...params });
+  }
+
+  /** 從目標往鏡頭的方向（遮擋判斷用） */
+  toward(): Vec3 {
+    return towardCamera(this.params);
+  }
+
+  /** 地面上「畫面往上」的方向（W 往這邊走） */
+  forward(): THREE.Vector3 {
+    const u = screenUp(this.params);
+    return new THREE.Vector3(u.x, 0, u.z);
+  }
+
+  /** 每格：平滑跟著目標（腳下）、照畫面比例設正交視窗與投影 */
+  update(target: THREE.Vector3, aspect: number, dt: number) {
+    if (!this.placed || this.focus.distanceToSquared(target) > 100) this.focus.copy(target);
+    else this.focus.lerp(target, 1 - Math.exp(-FOLLOW * dt));
+    this.placed = true;
+    const p = this.params;
+    const cam = this.camera;
+    const half = p.height / 2;
+    cam.left = -half * aspect;
+    cam.right = half * aspect;
+    cam.top = half;
+    cam.bottom = -half;
+    if (p.projection === 'tilt') {
+      const d = towardCamera(p);
+      cam.up.set(0, 1, 0);
+      cam.position.set(this.focus.x + d.x * RETRO_DISTANCE, this.focus.y + d.y * RETRO_DISTANCE, this.focus.z + d.z * RETRO_DISTANCE);
+    } else {
+      // shear：鏡頭在正上方往下看、畫面上方朝 screenUp
+      const up = screenUp(p);
+      cam.up.set(up.x, 0, up.z);
+      cam.position.set(this.focus.x, this.focus.y + RETRO_DISTANCE, this.focus.z);
+    }
+    cam.lookAt(this.focus);
+    cam.updateMatrixWorld();
+    cam.updateProjectionMatrix();
+    if (p.projection === 'tilt') return;
+    // shear：觀察空間的 z 朝上（世界 y），把 y' = y + k × (z + 距離) 乘進投影
+    const k = shearFactor(p.pitch);
+    const shear = new THREE.Matrix4().set(1, 0, 0, 0, 0, 1, k, k * RETRO_DISTANCE, 0, 0, 1, 0, 0, 0, 0, 1);
+    cam.projectionMatrix.multiply(shear);
+    cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+  }
+}

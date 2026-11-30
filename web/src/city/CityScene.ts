@@ -215,7 +215,10 @@ import { disposeParts, fitMatrix, mergeStatic, partsObject, sliceY, splitTriangl
 import { boxMinus, inTrench, inUnderNode, trenchBoxes, TRENCH_LEN, UNDER_DEPTH, underpassesFor, underpassHeight, underpassWalls, type Underpass } from './underpass';
 import { atGate, RUNWAY_LENGTH, RUNWAY_U, RUNWAY_WIDTH, TAXI_U, type Airport } from './airport';
 import { PLAY } from '@/play';
-import { BenchProbe, type BenchPlace } from './bench';
+import { BenchProbe, type BenchPlace, type BenchState, type BenchView } from './bench';
+import { RETRO_DISTANCE, RetroView } from './retro/RetroView';
+import { CUT_RADIUS, cutawayOff, patchCutawayTree, setCutaway } from './retro/cutaway';
+import type { RetroCamParams } from './retro/camera';
 import { METERS_PER_UNIT } from './phone';
 import { commit, evading, shareStars, tickWanted, WANTED_NONE, MAX_STARS, type Crime, type Wanted } from './wanted';
 import { fallJet, JET_COUNT, JET_RESPAWN, JET_SEE, leaveJet, missOffset, spawnJet, stepJet, type PoliceJet } from './policeJets';
@@ -2975,6 +2978,11 @@ export class CityScene {
   fps = 0;
   /** 效能基準量測器（S209，`bench.ts`；只有開發或 VITE_BENCH 時 CityView 才會開） */
   private bench: BenchProbe | null = null;
+  /** Retro 2.5D 樣板鏡頭（S210，開發用 `?retro=`）：走路時改用它畫，世界與模擬照舊 */
+  private retro: RetroView | null = null;
+  /** 遮擋開不開、半徑（開發面板調） */
+  retroCut = CUT_RADIUS;
+  private retroPatchAt = 0;
 
   constructor(
     private container: HTMLElement,
@@ -4487,6 +4495,47 @@ export class CityScene {
     this.pixel?.setDimmed(keys);
   }
 
+  /** Retro 2.5D 樣板（S210）：給參數就開（會先關掉 2D）、null 關掉。只在走路時接管畫面，俯瞰照舊 */
+  setRetro(params: Partial<RetroCamParams> | null) {
+    if (!params) {
+      if (!this.retro) return;
+      this.retro = null;
+      cutawayOff();
+      return;
+    }
+    if (this.pixelOn) this.setView2d(false);
+    if (this.retro) this.retro.set(params);
+    else {
+      this.retro = new RetroView(params);
+      this.retroPatchAt = 0;
+      if (document.pointerLockElement) document.exitPointerLock(); // Retro 跟 2D 一樣不鎖游標
+    }
+  }
+
+  retroParams(): RetroCamParams | null {
+    return this.retro ? { ...this.retro.params } : null;
+  }
+
+  /** 這格用的 Retro 鏡頭（只在走路時接管畫面），沒有是 null */
+  private get liveRetro(): RetroView | null {
+    return this.mode === 'walk' ? this.retro : null;
+  }
+
+  /** 游標不鎖、照樣能打能換武器的畫面：2D 與 Retro */
+  private get freeCursor(): boolean {
+    return this.pixelOn || !!this.liveRetro;
+  }
+
+  /** 效能基準切畫面模式：3D、2D、Retro（tilt／shear） */
+  benchView(view: BenchView) {
+    if (view === 'tilt' || view === 'shear') {
+      this.setRetro({ projection: view });
+      return;
+    }
+    this.setRetro(null);
+    this.setView2d(view === '2d');
+  }
+
   /** 效能基準（S209）：開始量，每格頭尾記時間與繪製數量 */
   startBench(): BenchProbe {
     this.bench?.detach();
@@ -4498,8 +4547,17 @@ export class CityScene {
     this.bench = null;
   }
 
-  benchSnapshot(): { minute: number | null; season: Season | null; walking: boolean } {
-    return { minute: this.clockOverride, season: this.seasonOverride, walking: this.mode === 'walk' };
+  benchSnapshot(): BenchState {
+    return { minute: this.clockOverride, season: this.seasonOverride, walking: this.mode === 'walk', view2d: this.pixelOn, retro: this.retroParams() };
+  }
+
+  benchRestore(s: BenchState) {
+    this.setClockOverride(s.minute);
+    this.setSeasonOverride(s.season);
+    this.setRetro(null);
+    this.setView2d(s.view2d);
+    if (s.retro) this.setRetro(s.retro);
+    if (!s.walking) this.benchGo('orbit');
   }
 
   benchRenderer(): THREE.WebGLRenderer {
@@ -4535,6 +4593,7 @@ export class CityScene {
 
   /** 切 2D／3D（S125）：人和車留在原地，只換鏡頭、畫法、輸入。 */
   setView2d(on: boolean) {
+    if (on) this.setRetro(null);
     this.stopHopCrashCamera();
     if (on === this.pixelOn) return;
     if (on) this.endRebuild(true); // 擺盪重蓋（S189）只有 3D
@@ -15676,7 +15735,7 @@ export class CityScene {
     const [fw, st] = this.stagger(moveInput(this.keys));
     const pos = this.eye;
     // 2D 的「前方」固定是畫面上方（北），W 往上、D 往右
-    const look = this.pixelOn ? new THREE.Vector3(0, 0, -1) : this.cookLook() ?? this.camera.getWorldDirection(new THREE.Vector3());
+    const look = this.pixelOn ? new THREE.Vector3(0, 0, -1) : this.retro ? this.retro.forward() : this.cookLook() ?? this.camera.getWorldDirection(new THREE.Vector3());
     // 自動走到點位走得快時用跑的動畫
     const running = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || (this.autoWalk?.speed ?? 0) > WALK_SPEED * 2.5;
     let move: Point | null = null;
@@ -16493,7 +16552,7 @@ export class CityScene {
     }
     if ((!this.tvFrame && !this.tvAudio) || this.tvWhere !== where) this.loadTv(s, where);
     if (!this.tvLayer || !this.tvObj) return;
-    const c = camera.position;
+    const c = this.liveRetro ? this.eye : camera.position; // Retro 鏡頭在很遠的地方，看人在不在屋裡（S210）
     const b = this.home?.box;
     // 夜店：人在房間裡就看得到（牆、家具照深度擋），銀幕關掉不挖洞
     const show = where === 'club' ? this.clubScreen.on : !!b && c.x > b.minX && c.x < b.maxX && c.z > b.minZ && c.z < b.maxZ && c.y < HOME_H;
@@ -16581,7 +16640,7 @@ export class CityScene {
     if (!a) return;
     const cam = this.camera.position;
     this.checkPigFormState();
-    const showSelf = !this.firstPerson && (this.thirdPerson || !!this.rite || this.riteView || !!this.shove) && Math.hypot(cam.x - this.eye.x, cam.z - this.eye.z) > AVATAR_HIDE_WITHIN;
+    const showSelf = !!this.liveRetro || !this.firstPerson && (this.thirdPerson || !!this.rite || this.riteView || !!this.shove) && Math.hypot(cam.x - this.eye.x, cam.z - this.eye.z) > AVATAR_HIDE_WITHIN;
     if (this.pigForm) {
       a.root.visible = false;
       if (!this.playerPigView) {
@@ -17751,7 +17810,7 @@ export class CityScene {
     }
     // 換武器（S35-3）：按住 Tab 開選盤（鏡頭不轉，滑鼠移動是選格子）；1～4 快捷鍵使用者要拿掉，統一用選盤
     // 沒鎖游標時不攔 Tab：用鍵盤的人要能切到「回到俯瞰」等按鈕
-    else if (e.code === 'Tab' && (this.look.isLocked || this.pixelOn)) { // 2D 不鎖游標，走路時 Tab 一律是換武器
+    else if (e.code === 'Tab' && (this.look.isLocked || this.freeCursor)) { // 2D 不鎖游標，走路時 Tab 一律是換武器
       e.preventDefault();
       if (!e.repeat && !this.wheel && !this.pingWheel && !this.summonWheel && this.canShoot()) {
         this.cancelGrenade();
@@ -17811,7 +17870,7 @@ export class CityScene {
   // 自己 requestPointerLock 才接得到 promise：Esc 後一秒內再鎖 Chrome 會拒絕，沒接住會變成 Uncaught (in promise)；
   // 被拒時「點一下繼續走」維持顯示，再點一次就好
   private lockPointer() {
-    if (this.pixelOn || this.cookCam.on) return; // 2D、料理鏡頭不鎖游標
+    if (this.pixelOn || this.retro || this.cookCam.on) return; // 2D、Retro、料理鏡頭不鎖游標
     const req = this.labels.domElement.requestPointerLock() as unknown as Promise<void> | undefined;
     req?.catch(() => {});
   }
@@ -21332,13 +21391,13 @@ export class CityScene {
     if (this.cbPilot) { if (this.look.isLocked && !this.paused) this.pilotButton(e.button, true); return; } // 合體駕駛：左右鍵出拳（S207 第 3 段）
     // 開直升機時左鍵發射火箭（S125 使用者要求）：3D 打準心、2D 打游標
     if (e.button === 0 && this.aaGun && this.mode === 'walk' && !this.paused && this.look.isLocked) { this.aaFiring = true; return; }
-    if (e.button === 0 && this.piloting && this.mode === 'walk' && !this.paused && (this.look.isLocked || this.pixelOn)) return this.heliFire();
-    if (e.button === 0 && this.armyRide && this.mode === 'walk' && !this.paused && (this.look.isLocked || this.pixelOn)) return this.armyFire();
-    if (e.button === 0 && this.seaPilot && this.mode === 'walk' && !this.paused && (this.look.isLocked || this.pixelOn)) { const p = this.seaCrosshair(); if (p) this.seaLife?.attackAt(p); return; }
-    if (e.button === 0 && (this.seaCombat?.active || this.boating) && this.mode === 'walk' && !this.paused && (this.look.isLocked || this.pixelOn)) { this.fireCannon(); return; }
+    if (e.button === 0 && this.piloting && this.mode === 'walk' && !this.paused && (this.look.isLocked || this.freeCursor)) return this.heliFire();
+    if (e.button === 0 && this.armyRide && this.mode === 'walk' && !this.paused && (this.look.isLocked || this.freeCursor)) return this.armyFire();
+    if (e.button === 0 && this.seaPilot && this.mode === 'walk' && !this.paused && (this.look.isLocked || this.freeCursor)) { const p = this.seaCrosshair(); if (p) this.seaLife?.attackAt(p); return; }
+    if (e.button === 0 && (this.seaCombat?.active || this.boating) && this.mode === 'walk' && !this.paused && (this.look.isLocked || this.freeCursor)) { this.fireCannon(); return; }
     if (this.kaiju) { // 變身怪獸不用一般武器，左鍵按住噴光束（S126）；右鍵近身攻擊（S207）
-      if (e.button === 0 && !this.paused && (this.look.isLocked || this.pixelOn)) this.kaiju.held = true;
-      if (e.button === 2 && (this.look.isLocked || this.pixelOn)) this.kaijuClaw();
+      if (e.button === 0 && !this.paused && (this.look.isLocked || this.freeCursor)) this.kaiju.held = true;
+      if (e.button === 2 && (this.look.isLocked || this.freeCursor)) this.kaijuClaw();
       return;
     }
     if (this.aiming()) this.aimButton(e.button, true);
@@ -21346,7 +21405,7 @@ export class CityScene {
 
   // 走路鎖著游標、沒開選盤時，滑鼠鍵是攻擊與開鏡
   private aiming() {
-    return this.mode === 'walk' && (this.look.isLocked || this.pixelOn) && !this.wheel && !this.pingWheel && !this.summonWheel; // 2D 不鎖游標也能打（S125 第 3 段）
+    return this.mode === 'walk' && (this.look.isLocked || this.freeCursor) && !this.wheel && !this.pingWheel && !this.summonWheel; // 2D 不鎖游標也能打（S125 第 3 段）
   }
 
   // 左鍵按下就出手（拳頭、開槍；步槍按著連發），右鍵按著開狙擊鏡（setScope 會檢查手上是不是狙擊槍）（S35）
@@ -22130,6 +22189,34 @@ export class CityScene {
   }
 
   /**
+   * Retro 2.5D 樣板這格（S210）：鏡頭跟著腳下、遮擋照人往鏡頭的方向挖，畫同一個 scene。
+   * 霧照畫的鏡頭算距離，正交鏡頭在 RETRO_DISTANCE 外，霧的起訖這格往後推同樣的距離（畫完放回）。
+   * 城市、郊區新加進來的材質每秒補一次遮擋（重建城市後的新材質）。
+   */
+  private renderRetro(retro: RetroView, dt: number, now: number) {
+    if (now - this.retroPatchAt > 1000) {
+      this.retroPatchAt = now;
+      patchCutawayTree(this.city);
+      if (this.suburbGroup) patchCutawayTree(this.suburbGroup);
+    }
+    const feet = new THREE.Vector3(this.eye.x, this.eye.y - EYE_HEIGHT, this.eye.z);
+    retro.update(feet, this.camera.aspect, dt);
+    if (this.retroCut > 0) setCutaway({ x: feet.x, y: feet.y + 0.35, z: feet.z }, retro.toward(), this.retroCut);
+    else cutawayOff();
+    const fog = this.scene.fog instanceof THREE.Fog ? this.scene.fog : null;
+    const span = fog && ([fog.near, fog.far] as const);
+    if (fog) {
+      fog.near += RETRO_DISTANCE;
+      fog.far += RETRO_DISTANCE;
+    }
+    try {
+      this.renderer.render(this.scene, retro.camera);
+    } finally {
+      if (fog && span) [fog.near, fog.far] = span;
+    }
+  }
+
+  /**
    * 霧外面的不畫（S135-2）：走路時霧在 fog.far 就完全是天空色，整個（包圍球）都在那外面的城裡、郊區網格這格先藏起來，畫完放回——畫面不變。
    * 量過：在城市中心走路時八卦山、松樹、園區、海這些都在霧外面，原本照畫，佔約四成三角形。
    * 不管：視錐剔除關掉的（車、特效：包圍球不準）、海（userData.beach：自己的霧比較淡）。俯瞰（霧在 460）不做。
@@ -22528,7 +22615,8 @@ export class CityScene {
       this.blobs.mesh.visible = true;
       const refresh = this.placeSun();
       this.updateBlobs();
-      const fogged = this.fogCull();
+      // Retro 鏡頭看的範圍跟走路鏡頭不同（S210），霧外剔除照走路鏡頭算會讓畫面裡的東西忽隱忽現
+      const fogged = this.liveRetro ? [] : this.fogCull();
       // 重算大陰影圖的這格：會動的（沒標靜態那層的）暫時不投影子，不然它的影子留在重算那一刻的位置（使用者回報坦克、直升機的影子沒跟上）
       // 照 needsUpdate 判斷、不照 refresh：上一格中途拋例外（placeSun 之後、render 之前）時 needsUpdate 會留到這格，
       // refresh 是 false 照樣重算，會動的就被畫進去（2026-11-17 使用者回報飛機、軍艦地上留著形體影子）
@@ -22574,9 +22662,11 @@ export class CityScene {
         this.camera.rotateZ(a.roll);
         this.camera.rotateX(a.pitch);
       }
+      const retro = this.liveRetro;
       try {
         // 醉了：畫面扭曲、重影、模糊（drunkFx.ts，像 GTA 喝醉）；沒醉照常直接畫
-        if (sway) (this.drunkFx ??= new DrunkFx()).render(this.renderer, this.scene, this.camera, sway, now / 1000);
+        if (retro) this.renderRetro(retro, dt, now);
+        else if (sway) (this.drunkFx ??= new DrunkFx()).render(this.renderer, this.scene, this.camera, sway, now / 1000);
         else this.renderer.render(this.scene, this.camera);
         // 合體駕駛艙（S207）：城市畫完清掉深度再畫，外面的機體不會穿進來
         if (this.cbPilot && this.mode === 'walk') {
@@ -22595,7 +22685,7 @@ export class CityScene {
         for (const o of fogged) o.visible = true;
         for (const o of muted) o.castShadow = true;
       }
-      this.renderLabels(this.camera);
+      this.renderLabels(retro ? retro.camera : this.camera);
     }
     flushStaleMaterials(now);
     this.emitKaijuHud();
