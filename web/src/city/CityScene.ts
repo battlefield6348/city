@@ -17076,24 +17076,38 @@ export class CityScene {
   }
 
   /** 左手手砲：砲口在左手往前舉平的前端，往頭胸瞄的方向打，落在地面或最遠 CANNON_RANGE。 */
-  private robotCannon(v: RobotView) {
+  /**
+   * 準心對到的那一點（2026-11-30 使用者：手砲落點跟準心差好遠）：從駕駛艙鏡頭（機器人頭部）沿瞄準方向，最先碰到的建築或地面，
+   * 都沒有就是 range 那麼遠。手砲、光束從自己的砲口打向這一點，不是跟視線平行打（砲口在鏡頭左下好幾單位，平行打會差一大段）。
+   */
+  private robotAimPoint(v: RobotView, range: number) {
     const g = this.groundAt(v, 0);
     const a = aimOf(v);
-    const s = Math.sin(v.heading), c = Math.cos(v.heading);
-    const from = new THREE.Vector3(v.x - 2.6 * c + 4.3 * s, g + 8.1, v.z + 2.6 * s + 4.3 * c); // 手砲那隻手（機器人座標 x −2.6）往前 4.3，同 rig 的 Ry(heading)
+    const eye = new THREE.Vector3(v.x + Math.sin(v.heading) * 0.9, g + 9.92, v.z + Math.cos(v.heading) * 0.9); // 同 pilotCamera
     const dir = new THREE.Vector3(Math.sin(a) * Math.cos(v.pitch), Math.sin(v.pitch), Math.cos(a) * Math.cos(v.pitch)).normalize();
-    const len = Math.min(rayGround(from, dir) ?? Infinity, CANNON_RANGE);
-    return { from, to: from.clone().addScaledVector(dir, len) };
+    this.raycaster.set(eye, dir);
+    this.raycaster.far = range;
+    const hit = this.raycaster.intersectObjects(this.layers.filter((l) => l.pickable).map((l) => l.mesh), false)[0];
+    this.raycaster.far = Infinity;
+    const d = Math.min(hit?.distance ?? Infinity, rayGround(eye, dir) ?? Infinity, range);
+    return eye.addScaledVector(dir, d);
   }
 
-  /** 核心爆流砲：從胸口往瞄準方向打，停在地面或最遠距離。 */
+  /** 左手手砲：砲口在左手往前舉平的前端，打向準心對到的那一點。 */
+  private robotCannon(v: RobotView) {
+    const g = this.groundAt(v, 0);
+    const s = Math.sin(v.heading), c = Math.cos(v.heading);
+    const from = new THREE.Vector3(v.x - 2.6 * c + 4.3 * s, g + 8.1, v.z + 2.6 * s + 4.3 * c); // 手砲那隻手（機器人座標 x −2.6）往前 4.3，同 rig 的 Ry(heading)
+    return { from, to: this.robotAimPoint(v, CANNON_RANGE) };
+  }
+
+  /** 核心爆流砲：從胸口打向準心對到的那一點。 */
   private robotBeam(v: RobotView) {
     const g = this.groundAt(v, 0);
-    const a = aimOf(v);
     const from = new THREE.Vector3(v.x + Math.sin(v.heading) * 2.4, g + 7.85, v.z + Math.cos(v.heading) * 2.4);
-    const dir = new THREE.Vector3(Math.sin(a) * Math.cos(v.pitch), Math.sin(v.pitch), Math.cos(a) * Math.cos(v.pitch)).normalize();
-    const len = Math.min(rayGround(from, dir) ?? Infinity, BREATH_RANGE);
-    return { from, dir, len, to: from.clone().addScaledVector(dir, len) };
+    const to = this.robotAimPoint(v, BREATH_RANGE);
+    const len = from.distanceTo(to);
+    return { from, dir: to.clone().sub(from).normalize(), len, to };
   }
 
   /**
