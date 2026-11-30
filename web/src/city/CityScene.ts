@@ -184,8 +184,9 @@ import { drawPort, type PortView } from './portModel';
 import { addHole, clearHoles, holeCount, patchHoles } from './holes';
 import { disposeBeam, dropKaiju, kaijuTemplate, makeBeam, makeKaiju, placeBeam, setKaijuPose, type KaijuKit, type KaijuRig } from './kaijuModel';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
-import { ARRIVE, combinerPads, COUNTDOWN, combinerSites, openGround, hatchOpen, leaderGo, packCombiner, robotHeading, roster, RUN_END, ROLE_LABELS, ROLES, slotOf, vehicleFrame, vehiclePose, type Entry, type Frame, type Pad, type Role } from './combiner';
-import { makeCombinerPad, makeCombinerRig, makeHatch, makeMonsterMark, type CombinerRig } from './combinerModel';
+import { ARRIVE, combinerPads, COUNTDOWN, crewHost, myRoles, combinerSites, openGround, hatchOpen, leaderGo, packCombiner, robotHeading, roster, RUN_END, ROLE_LABELS, ROLES, slotOf, vehicleFrame, vehiclePose, type Entry, type Frame, type Pad, type Role } from './combiner';
+import { makeCombinerCockpit, makeCombinerPad, makeCombinerRig, makeHatch, makeMonsterMark, type CombinerRig } from './combinerModel';
+import { parseInput, parseRobot, aimOf, CANNON_RANGE, CHARGE_FULL, fPressed, limbAngles, newRobot, NO_INPUT, packInput, packRobot, PILOT_LIMIT, ROBOT_HP, stepRobot, viewOf, type PilotInput, type Robot, type RobotView } from './combinerPilot';
 import { COMBINE, TITLE_AT } from './combinerParts';
 import { CSS3DObject, CSS3DRenderer } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
 import { DrunkFx } from './drunkFx';
@@ -1514,6 +1515,7 @@ export interface LapTimer {
 
 export interface CitySceneEvents {
   combiner?: (view: { mine: Role | null; names: (string | null)[]; left: number | null; running: boolean; title: boolean }) => void; // 合體出擊報到名單與倒數（S207）
+  combinerPilot?: (hud: PilotHud | null) => void; // 合體後駕駛中的 HUD（S207 第 3 段）；結束是 null
   hopNotice?: (text:string)=>void;
   homeToast?: (text: string) => void; // 住家的小提示（S200 沖水）
   hopCrash?: ()=>void;
@@ -1636,7 +1638,9 @@ export interface RushHud {
 // heli：直升機旁邊可以按 F 上機；pilot：開直升機中；ride：坐在別人開的直升機上（S35）
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
 export interface RebuildHud { floor: number; total: number; flash: 'perfect' | 'miss' | null }
-export type CarHint = 'hop' | 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'lab' | 'terminal' | 'combiner-pad' | 'combiner-wait' | 'combiner-run' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-arcade' | 'home-notebook' | 'home-chair' | 'home-study-chair' | 'home-study-desk' | 'home-pig' | 'home-pig-bowl' | 'home-cat' | 'home-use' | 'costco-door' | 'costco-lift' | 'rush-bell' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'office-screen' | 'office-bar' | 'chair' | null;
+/** 駕駛中的 HUD（S207 第 3 段）：機器人血、必殺技能量、三人狀態燈（有人駕駛、按了 F）、自己管哪些部位、剩幾秒。 */
+export interface PilotHud { hp: number; maxHp: number; energy: number; lights: { role: Role; name: string | null; f: boolean; online: boolean }[]; mine: Role[]; left: number }
+export type CarHint = 'hop' | 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'lab' | 'terminal' | 'combiner-pad' | 'combiner-wait' | 'combiner-run' | 'combiner-pilot' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-arcade' | 'home-notebook' | 'home-chair' | 'home-study-chair' | 'home-study-desk' | 'home-pig' | 'home-pig-bowl' | 'home-cat' | 'home-use' | 'costco-door' | 'costco-lift' | 'rush-bell' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'office-screen' | 'office-bar' | 'chair' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall' | 'drown';
 // door 站在能上頂樓的門口、up／down 搭電梯中、roof 在頂樓、fall 自由落體、chute 開傘了；floors 是那棟蓋好的層數（空中是 0）
@@ -2670,10 +2674,13 @@ export class CityScene {
   private cbPads: Record<Role, Pad> | null = null;
   private cbSites: { join: Point; monster: Point; ring: Box } | null = null;
   private cbRole: Role | null = null;
-  private cbSolo = false; // 單人直接出擊（S207 使用者：不用湊滿三人）：出擊時間自己定，另外兩台自動跟著出擊合體
+  private cbForce = false; // 按 R 不等了直接出擊（S207 使用者：不用湊滿三人）：出擊時間自己定，名單上有誰就誰去，缺的部位交給頭胸控制
   private cbGo: number | null = null;
-  private cbRun: { role: Role; go: number } | null = null;
-  private cbView: { go: number; rig: CombinerRig; hatches: Map<Role, ReturnType<typeof makeHatch>>; mark: ReturnType<typeof makeMonsterMark>; bolts: number } | null = null;
+  private cbRun: { role: Role; go: number; crew: Record<Role, number | null> } | null = null; // crew：出擊那一刻每個部位是誰（單人出擊都是自己）
+  // 合體後駕駛中（S207 第 3 段）：host 是頭胸那台（單人出擊是自己），只有它有 robot、算狀態；input 是自己的操作（累計次數），
+  // roles 是自己管的部位（單人三個都是，多人只有自己進來的那個）；cockpit 是大家共用的駕駛艙（同一個視窗），online 是哪些座位有人；hold 是按著蓄力的手與開始時間；trample、fx 是踩踏與光束的計時（同變身怪獸）
+  private cbPilot: { host: boolean; robot: Robot | null; input: PilotInput; roles: Role[]; cockpit: ReturnType<typeof makeCombinerCockpit>; cockpitScene: THREE.Scene; online: Record<Role, boolean>; pilots: Partial<Record<Role, { name: Avatar | null; rig: Rig | null }>>; start: number; seen: number; hold: { side: 1 | -1; at: number } | null; trample: { stomp: number; foot: number; heading: number }; fx: { tick: number; boom: number; heading: number }; hudLast: string } | null = null;
+  private cbView: { go: number; rig: CombinerRig; hatches: Map<Role, ReturnType<typeof makeHatch>>; mark: ReturnType<typeof makeMonsterMark>; bolts: number; beam: THREE.Group } | null = null;
   private cbCruise: number | null = null; // 前往合體地點時最低飛多高：全城最高的東西再高 4（S207，第一次用到才量，重建清掉）
   private cbSkip = 0; // 按住空白鍵跳過合體動畫：自己這邊的畫面往後推幾秒（S207）
   private cbSpaceAt: number | null = null;
@@ -5125,7 +5132,7 @@ export class CityScene {
    */
   exitWalk() {
     stopTitanTheme();
-    this.cbRole = null; this.cbGo = null; this.cbRun = null; this.cbSolo = false; // 回俯瞰取消合體報到、離開出擊（S207）
+    this.cbRole = null; this.cbGo = null; this.cbRun = null; this.cbForce = false; this.dropPilot(); // 回俯瞰取消合體報到、離開出擊（S207）
     this.stopHopCrashCamera();
     if(this.hopRiding){this.events.hopNotice?.('Hop 乘車中，請抵達後按 E 下車。');return;}
     this.endRebuild(true);
@@ -5336,7 +5343,7 @@ export class CityScene {
       const cleaning = this.cleanHint();
       const rw = this.railWalk;
       const t = rw?.kind === 'train' ? trainsAt(this.activeRail!, this.railClock())[rw.k] : null;
-      hint = this.cbRun ? 'combiner-run' : this.seaPilot ? 'sea-monster' : this.atHelm ? 'warship-steer' : this.aaGun ? 'aa-gun' : this.seaCombat?.active ? 'gunnery' : !this.warship && this.seaCombat?.near(this.eye, this.feet()) ? 'cannon' : this.interior ? this.roomHint() : this.atDoor('helm') ? 'warship-helm' : this.atDoor('turret') ? 'warship-load' : this.atDoor('aa') ? 'warship-aa' : this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.boating ? 'boating' : this.nearBoat() ? 'boat' : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.inOfficeRoom && !this.driving && atOfficeExit(this.eye) && !this.lying() ? 'office-exit' : this.inOfficeRoom && !this.driving && atClubSwitch(this.eye) ? 'office-screen' : this.inOfficeRoom && !this.driving && atBar(this.eye) && this.blackoutAt === null ? 'office-bar' : !this.inOfficeRoom && atOfficeDoor(this.officeAt, this.eye) ? 'office-door' : null) ?? this.costcoOrHomeHint() ?? (this.nearCityHall() ? 'civic' : null) ?? (this.nearLab() ? 'lab' : null) ?? (this.cbPadHere() ? (this.cbRole ? 'combiner-wait' : 'combiner-pad') : null) ?? (this.nearGate() ? 'terminal' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? (this.loungerHere()!.kind === 'lie' ? 'lounge' : this.inOfficeRoom ? 'office-seat' : 'cafe-seat') : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? (isChair(this.driving.car.variant) ? 'chair' : 'drive') : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
+      hint = this.cbPilot ? 'combiner-pilot' : this.cbRun ? 'combiner-run' : this.seaPilot ? 'sea-monster' : this.atHelm ? 'warship-steer' : this.aaGun ? 'aa-gun' : this.seaCombat?.active ? 'gunnery' : !this.warship && this.seaCombat?.near(this.eye, this.feet()) ? 'cannon' : this.interior ? this.roomHint() : this.atDoor('helm') ? 'warship-helm' : this.atDoor('turret') ? 'warship-load' : this.atDoor('aa') ? 'warship-aa' : this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.boating ? 'boating' : this.nearBoat() ? 'boat' : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.inOfficeRoom && !this.driving && atOfficeExit(this.eye) && !this.lying() ? 'office-exit' : this.inOfficeRoom && !this.driving && atClubSwitch(this.eye) ? 'office-screen' : this.inOfficeRoom && !this.driving && atBar(this.eye) && this.blackoutAt === null ? 'office-bar' : !this.inOfficeRoom && atOfficeDoor(this.officeAt, this.eye) ? 'office-door' : null) ?? this.costcoOrHomeHint() ?? (this.nearCityHall() ? 'civic' : null) ?? (this.nearLab() ? 'lab' : null) ?? (this.cbPadHere() ? (this.cbRole ? 'combiner-wait' : 'combiner-pad') : null) ?? (this.nearGate() ? 'terminal' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? (this.loungerHere()!.kind === 'lie' ? 'lounge' : this.inOfficeRoom ? 'office-seat' : 'cafe-seat') : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? (isChair(this.driving.car.variant) ? 'chair' : 'drive') : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
     }
     if (hint === this.carHint) return;
     this.carHint = hint;
@@ -6745,7 +6752,7 @@ export class CityScene {
 
   private peerInCombiner(s: PeerState) {
     const go = s.combiner?.go;
-    return !!go && Date.now() >= go && Date.now() < go + RUN_END * 1000;
+    return !!go && Date.now() >= go; // 出擊後一直到駕駛結束（第 3 段，結束時報到收掉）都不畫人
   }
 
   private die(cause: DeathCause, kill: Kill) {
@@ -16857,7 +16864,7 @@ export class CityScene {
     if (!here) return false;
     this.cbRole = this.cbRole === here ? null : here;
     this.cbGo = null;
-    this.cbSolo = false;
+    this.cbForce = false;
     return true;
   }
 
@@ -16867,7 +16874,7 @@ export class CityScene {
     const here = this.cbPadHere();
     if (!here) return false;
     this.cbRole = here;
-    this.cbSolo = true;
+    this.cbForce = true;
     this.cbGo = Date.now() + COUNTDOWN * 1000;
     return true;
   }
@@ -16876,22 +16883,21 @@ export class CityScene {
   private updateCombiner() {
     if (!this.cbPads) return;
     const me = this.connId ?? -1;
-    if (this.cbRole && !this.cbRun && this.cbPadHere() !== this.cbRole) { this.cbRole = null; this.cbGo = null; this.cbSolo = false; }
+    if (this.cbRole && !this.cbRun && this.cbPadHere() !== this.cbRole) { this.cbRole = null; this.cbGo = null; this.cbForce = false; }
     const entries: Entry[] = [];
     if (this.cbRole) entries.push({ id: me, role: this.cbRole, go: this.cbGo });
     for (const [id, p] of this.peers) if (p.state.combiner) entries.push({ id, role: p.state.combiner.role, go: p.state.combiner.go });
     const r = roster(entries);
-    if (this.cbRole && !this.cbRun && !this.cbSolo) this.cbGo = r.slots[this.cbRole] === me ? leaderGo(r, me, this.cbGo, Date.now()) : null;
-    const go = this.cbSolo ? this.cbGo : r.go;
-    if (!this.cbRun && this.cbRole && (this.cbSolo || r.slots[this.cbRole] === me) && go !== null && Date.now() >= go) {
-      this.cbRun = { role: this.cbRole, go };
+    if (this.cbRole && !this.cbRun && !this.cbForce) this.cbGo = r.slots[this.cbRole] === me ? leaderGo(r, me, this.cbGo, Date.now()) : null;
+    const go = r.go;
+    if (!this.cbRun && this.cbRole && r.slots[this.cbRole] === me && go !== null && Date.now() >= go) {
+      this.cbRun = { role: this.cbRole, go, crew: { ...r.slots } };
       this.cbGo = go;
       this.stopAiming();
       this.keys.clear();
     }
     const names = ROLES.map((role) => {
       const id = r.slots[role];
-      if (this.cbSolo) return role === this.cbRole ? '你' : '自動';
       return id === null ? null : id === me ? '你' : (this.peers.get(id)?.name.textContent ?? '?');
     });
     const left = go !== null && !this.cbRun ? Math.max(0, Math.ceil((go - Date.now()) / 1000)) : null;
@@ -16903,7 +16909,7 @@ export class CityScene {
   }
 
   /** 出擊中（S207）：人不動、角色不畫，鏡頭跟著自己的載具（前 2 秒從側面看地面打開）；結束時站到合體地點。 */
-  private runCombiner() {
+  private runCombiner(dt: number) {
     const run = this.cbRun!;
     let t = (Date.now() - run.go) / 1000 + this.cbSkip;
     // 合體中按住空白鍵 1 秒跳到合體完成（只跳自己的畫面）
@@ -16913,11 +16919,11 @@ export class CityScene {
       this.cbSpaceAt = null;
     }
     const pad = this.cbPads?.[run.role];
-    if (!pad || !this.cbSites || t >= RUN_END) {
-      const slot = this.cbSites ? slotOf(run.role, this.cbSites.join) : null;
-      this.cbRun = null; this.cbRole = null; this.cbGo = null; this.cbSkip = 0; this.cbSolo = false;
-      if (slot) { this.eye.set(slot.x, this.groundAt(slot, 0) + EYE_HEIGHT, slot.z); this.settle(); }
-      return;
+    if (!pad || !this.cbSites) return this.endPilot();
+    // 合體動畫、招牌姿勢結束：進駕駛室（第 3 段）
+    if (t >= RUN_END) {
+      if (!this.cbPilot) this.startPilot();
+      return this.pilotStep(dt);
     }
     if (t > ARRIVE) { this.combineCamera(t - ARRIVE); return; }
     const v = vehiclePose(pad, this.cbSites.join, t, this.combinerCruise(), this.cbSites.ring);
@@ -16935,6 +16941,244 @@ export class CityScene {
     this.camera.position.lerp(cam, side ? 1 : 0.15);
     if (this.camera.position.y < this.groundAt(this.camera.position) + 1) this.camera.position.y = this.groundAt(this.camera.position) + 1;
     this.camera.lookAt(v.x, v.y + 1, v.z);
+  }
+
+  // ── 合體後駕駛（S207 第 3 段）──
+
+  private startPilot() {
+    const run = this.cbRun!;
+    const me = this.connId ?? -1;
+    const join = this.cbSites!.join;
+    const heading = robotHeading(join, this.cbSites!.monster);
+    const host = crewHost(run.crew) === me;
+    const roles = myRoles(run.crew, me, run.role); // 自己的部位；算狀態的那台另外管沒人的部位
+    // 駕駛艙自己一個場景、城市畫完清掉深度再畫（2026-11-30 使用者截圖：機器人自己的手臂、肩上飛彈穿進駕駛艙蓋到座位上的人）
+    const cockpit = makeCombinerCockpit();
+    const cockpitScene = new THREE.Scene();
+    const key = new THREE.DirectionalLight('#ffffff', 1.3);
+    key.position.set(0.3, 1, 0.6);
+    cockpitScene.add(new THREE.HemisphereLight('#ffffff', '#3a4260', 1.5), key, cockpit.root);
+    this.cbPilot = { host, robot: host ? newRobot(join.x, join.z, heading) : null, input: { ...NO_INPUT, yaw: heading }, roles, cockpit, cockpitScene, online: { head: true, arms: true, legs: true }, pilots: {}, start: performance.now(), seen: performance.now(), hold: null, trample: { stomp: 0, foot: 1, heading }, fx: { tick: 0, boom: 0, heading }, hudLast: '' };
+    this.keys.clear();
+  }
+
+  /**
+   * 駕駛艙座位上的角色（2026-11-30 使用者：放上該玩家的角色）：每個部位坐的人用他自己的角色（自己是 avatarName、別人照收到的），
+   * 開車的動作；單人出擊只有頭胸坐自己，另外兩個座位空著（自動駕駛）；沒人（離線）的座位也空著。角色換了才重載。
+   */
+  private seatPilots(dt: number) {
+    const p = this.cbPilot!;
+    const run = this.cbRun!;
+    const me = this.connId ?? -1;
+    for (const role of ROLES) {
+      const id = run.crew[role];
+      const want: Avatar | null = id === me ? this.avatarName : id !== null && p.online[role] ? (this.peers.get(id)?.rigName ?? null) : null; // 沒人的部位座位空著（頭胸代管）
+      const cur = p.pilots[role];
+      if ((cur?.name ?? null) !== want) {
+        if (cur?.rig) disposeObject(cur.rig.root);
+        p.cockpit.seat(role, null);
+        const slot: { name: Avatar | null; rig: Rig | null } = { name: want, rig: null };
+        p.pilots[role] = slot;
+        if (want) loadRig(want).then((rig) => {
+          if (this.cbPilot !== p || p.pilots[role] !== slot) return disposeObject(rig.root);
+          slot.rig = rig;
+          rig.root.traverse((o) => (o.castShadow = false));
+          setPose(rig, 'ride');
+          p.cockpit.seat(role, rig.root);
+        }).catch(() => {});
+      }
+      p.pilots[role]?.rig?.mixer.update(dt);
+    }
+  }
+
+  // 駕駛資料快速通道（2026-11-30 使用者：駕駛艙要非常即時知道另外兩人在幹嘛）：CityView 每秒 30 次問 pilotWire、
+  // 另外一則 {cp} 送出（不跟每秒 10 次的一般狀態擠），收到的照連線編號記在這裡（3 秒沒更新當作沒有）
+  private pilotWires = new Map<number, { robot: RobotView | null; pilot: { role: Role; input: PilotInput } | null; at: number }>();
+
+  /** 自己要送的駕駛資料：算狀態那台送機器人狀態 cr，其他駕駛送操作 ci；沒在駕駛是 null。 */
+  pilotWire(): { cr?: number[]; ci?: number[] } | null {
+    const p = this.cbPilot;
+    if (!p || this.mode !== 'walk') return null;
+    return p.robot ? { cr: packRobot(p.robot) } : { ci: packInput(p.roles[0]!, p.input) };
+  }
+
+  /** 別人送的駕駛資料（不可信，照 combinerPilot 的 parse 驗）。 */
+  setPilotWire(from: number, d: unknown) {
+    if (!d || typeof d !== 'object') return;
+    const w = d as { cr?: unknown; ci?: unknown };
+    this.pilotWires.set(from, { robot: w.cr !== undefined ? parseRobot(w.cr) : null, pilot: w.ci !== undefined ? parseInput(w.ci) : null, at: performance.now() });
+  }
+
+  private pilotWireOf(id: number) {
+    const w = this.pilotWires.get(id);
+    if (w && performance.now() - w.at > 3000) { this.pilotWires.delete(id); return null; }
+    return w ?? null;
+  }
+
+  /** 機器人現在的樣子：頭胸那台自己算的，其他人照頭胸那台送的；旁觀的人照任何一台送的。 */
+  private pilotView(): RobotView | null {
+    const p = this.cbPilot;
+    if (p?.robot) return viewOf(p.robot);
+    const head = p && this.cbRun ? crewHost(this.cbRun.crew) : null;
+    if (head !== null && head !== undefined) return this.pilotWireOf(head)?.robot ?? null;
+    for (const id of [...this.pilotWires.keys()]) { const r = this.pilotWireOf(id)?.robot; if (r) return r; }
+    return null;
+  }
+
+  private pilotStep(dt: number) {
+    const p = this.cbPilot!;
+    const run = this.cbRun!;
+    // 自己的操作：腳 WASD／Shift（A 往左轉是 +）、手按著蓄力；頭的瞄準在 onDriveLook 改
+    const [fw, st] = this.paused ? [0, 0] : moveInput(this.keys);
+    p.input.fw = THREE.MathUtils.clamp(fw, -1, 1);
+    p.input.st = -THREE.MathUtils.clamp(st, -1, 1);
+    p.input.run = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    p.input.hold = p.hold?.side ?? 0;
+    if (p.robot) {
+      const r = p.robot;
+      const inputs = {} as Record<Role, PilotInput | null>;
+      for (const role of ROLES) {
+        if (p.roles.includes(role)) { inputs[role] = p.input; continue; }
+        const id = run.crew[role];
+        const pl = id === null ? null : this.pilotWireOf(id)?.pilot;
+        inputs[role] = pl && pl.role === role ? pl.input : null; // 駕駛離線：那個部位停住
+      }
+      const a = this.walkArea;
+      const keep = (q: { x: number; z: number }) => {
+        const c = a ? { x: THREE.MathUtils.clamp(q.x, a.minX, a.maxX), z: THREE.MathUtils.clamp(q.z, a.minZ, a.maxZ) } : q;
+        return this.suburbs ? keepAshore(this.suburbs, c, 3, false) : c;
+      };
+      for (const e of stepRobot(r, inputs, dt, keep)) {
+        const g = this.groundAt('x' in e ? e : r, 0);
+        if (e.kind === 'punch') { this.titanBlast(new THREE.Vector3(e.x, g, e.z), e.r); this.shake = Math.max(this.shake, e.heavy ? SHAKE : SHAKE / 2); }
+        if (e.kind === 'stomp') this.titanBlast(new THREE.Vector3(e.x, g, e.z), e.r);
+        if (e.kind === 'cannon') { const c = this.robotCannon(viewOf(r)); this.launch(c.from, c.to, false, true, true); } // 砲彈照坦克那套（爆炸照樣炸、不算誰犯罪）
+      }
+      // 走路踩壞、光束燒過去（同變身怪獸的踩踏與吐息）
+      p.trample.heading = r.heading;
+      if (r.moving) this.trample(p.trample, r, dt, r.moving === 2);
+      if (r.beam > 0) {
+        const b = this.robotBeam(viewOf(r));
+        p.fx.heading = r.heading;
+        this.beamFx(p.fx, b.from, b.dir, b.len, b.to, dt);
+      }
+      if (r.t >= PILOT_LIMIT) return this.endPilot(); // 十分鐘沒分出勝負：撤退（第 4 段加勝負）
+    }
+    const v = this.pilotView();
+    if (v) p.seen = performance.now();
+    else if (performance.now() - p.seen > 3000) return this.endPilot(); // 頭胸那台離線：合體結束（規格）
+    if (!v) return;
+    const g = this.groundAt(v, 0);
+    this.eye.set(v.x, g + EYE_HEIGHT, v.z); // 別人照這個位置收（名牌、小地圖）
+    this.pilotCamera(v, g);
+    this.emitPilotHud(v);
+    this.seatPilots(dt);
+  }
+
+  /** 左手手砲：砲口在左手往前舉平的前端，往頭胸瞄的方向打，落在地面或最遠 CANNON_RANGE。 */
+  private robotCannon(v: RobotView) {
+    const g = this.groundAt(v, 0);
+    const a = aimOf(v);
+    const s = Math.sin(v.heading), c = Math.cos(v.heading);
+    const from = new THREE.Vector3(v.x - 2.6 * c + 4.3 * s, g + 8.1, v.z + 2.6 * s + 4.3 * c); // 手砲那隻手（機器人座標 x −2.6）往前 4.3，同 rig 的 Ry(heading)
+    const dir = new THREE.Vector3(Math.sin(a) * Math.cos(v.pitch), Math.sin(v.pitch), Math.cos(a) * Math.cos(v.pitch)).normalize();
+    const len = Math.min(rayGround(from, dir) ?? Infinity, CANNON_RANGE);
+    return { from, to: from.clone().addScaledVector(dir, len) };
+  }
+
+  /** 核心爆流砲：從胸口往瞄準方向打，停在地面或最遠距離。 */
+  private robotBeam(v: RobotView) {
+    const g = this.groundAt(v, 0);
+    const a = aimOf(v);
+    const from = new THREE.Vector3(v.x + Math.sin(v.heading) * 2.4, g + 7.85, v.z + Math.cos(v.heading) * 2.4);
+    const dir = new THREE.Vector3(Math.sin(a) * Math.cos(v.pitch), Math.sin(v.pitch), Math.cos(a) * Math.cos(v.pitch)).normalize();
+    const len = Math.min(rayGround(from, dir) ?? Infinity, BREATH_RANGE);
+    return { from, dir, len, to: from.clone().addScaledVector(dir, len) };
+  }
+
+  /**
+   * 駕駛室鏡頭（2026-11-30 使用者：像金剛戰士那樣大家坐在同一個駕駛艙、看同一個視窗，不要肩後視角）：
+   * 三個人的鏡頭都在機器人頭部、往頭胸瞄的方向看（管頭的人用自己的瞄準，不等網路），前面疊共用駕駛艙（視窗框、儀表台、三個座位）。
+   */
+  private pilotCamera(v: RobotView, g: number) {
+    const p = this.cbPilot!;
+    const mineHead = p.roles.includes('head');
+    const yaw = mineHead ? p.input.yaw : v.yaw;
+    const pitch = mineHead ? p.input.pitch : v.pitch;
+    const look = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+    const cam = new THREE.Vector3(v.x + Math.sin(v.heading) * 0.9, g + 9.92, v.z + Math.cos(v.heading) * 0.9);
+    cam.y = Math.max(cam.y, this.groundAt(cam, 0) + 1);
+    this.camera.position.copy(cam);
+    this.camera.lookAt(cam.clone().add(look));
+    const fov = walkFov(this.camera.aspect);
+    if (this.camera.fov !== fov) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
+    p.cockpit.update(this.camera, p.roles);
+  }
+
+  private emitPilotHud(v: RobotView) {
+    const p = this.cbPilot!;
+    const run = this.cbRun!;
+    const me = this.connId ?? -1;
+    const lights = ROLES.map((role) => {
+      const id = run.crew[role];
+      const online = id === null || id === me || this.peers.has(id); // 沒人的部位由算狀態的那台代管，算在線
+      p.online[role] = id !== null && online;
+      const hostId = crewHost(run.crew);
+      const name = id === me ? '你' : id !== null ? (this.peers.get(id)?.name.textContent ?? '?') : `代管：${hostId === me ? '你' : hostId !== null ? (this.peers.get(hostId)?.name.textContent ?? '?') : '—'}`;
+      return { role, name, f: v.f[role], online };
+    });
+    const hud: PilotHud = { hp: Math.round(v.hp), maxHp: ROBOT_HP, energy: Math.round(v.energy * 100) / 100, lights, mine: p.roles, left: Math.max(0, Math.ceil(PILOT_LIMIT - v.t)) };
+    const key = JSON.stringify(hud);
+    if (key !== p.hudLast) { p.hudLast = key; this.events.combinerPilot?.(hud); }
+  }
+
+  /** 駕駛中的按鍵（S207 第 3 段）：回 true 是處理掉了。 */
+  private pilotKey(e: KeyboardEvent) {
+    const p = this.cbPilot!;
+    if (e.code === 'KeyF' && !e.repeat) p.input.f++;
+    else if (e.code === 'Space' && !e.repeat && p.roles.includes('legs')) p.input.stomp++;
+    else if (e.code === 'KeyQ' && !e.repeat) this.endPilot(); // 自己離開；頭胸那台離開等於撤退（不送狀態，別人 3 秒後結束）
+    else if (MOVE_KEYS[e.code] || e.code === 'ShiftLeft' || e.code === 'ShiftRight') { if (p.roles.includes('legs')) this.keys.add(e.code); }
+    else return false;
+    e.preventDefault();
+    return true;
+  }
+
+  /** 駕駛中的滑鼠鍵（2026-11-30 使用者改）：左鍵右拳（按著蓄力，放開打出去）、右鍵左手手砲開一發。只有管手的人。 */
+  private pilotButton(button: number, down: boolean) {
+    const p = this.cbPilot!;
+    if (!p.roles.includes('arms')) return;
+    if (button === 2) { if (down) p.input.shot++; return; }
+    if (button !== 0) return;
+    const side = 1 as const;
+    if (down) { if (!p.hold) p.hold = { side, at: performance.now() }; return; }
+    if (p.hold?.side !== side) return;
+    p.input.charge = Math.min(CHARGE_FULL, (performance.now() - p.hold.at) / 1000);
+    p.input.side = side;
+    p.input.punch++;
+    p.hold = null;
+  }
+
+  /** 結束駕駛：回自己的出發點（規格），平台重新可以報到。 */
+  private endPilot() {
+    const role = this.cbRun?.role ?? this.cbRole;
+    const stand = role && this.cbPads?.[role].stand;
+    this.cbRun = null; this.cbRole = null; this.cbGo = null; this.cbSkip = 0; this.cbForce = false;
+    this.dropPilot();
+    if (stand) { this.eye.set(stand.x, this.groundAt(stand, 0) + EYE_HEIGHT, stand.z); this.settle(); }
+  }
+
+  private dropPilot() {
+    if (!this.cbPilot) return;
+    for (const role of ROLES) {
+      this.cbPilot.cockpit.seat(role, null);
+      const rig = this.cbPilot.pilots[role]?.rig;
+      if (rig) disposeObject(rig.root);
+    }
+    dropModel(this.cbPilot.cockpitScene, this.cbPilot.cockpit.root);
+    this.cbPilot = null;
+    this.keys.clear();
+    this.events.combinerPilot?.(null);
   }
 
   /** 合體動畫的運鏡（S207，三人看到同一段）：從機器人正前方偏側繞著慢慢轉、越拉越近，最後停在正面仰角看臉，擺姿勢時退遠看全身。 */
@@ -16965,18 +17209,40 @@ export class CityScene {
   /** 畫合體出擊（S207）：照出擊時間畫三台載具、三個地面開口、怪獸標記，所有分頁（含旁觀者）各自算；結束後收掉。 */
   private drawCombiner() {
     if (!this.cbPads || !this.cbSites) return;
-    const now = this.combinerTime();
-    if (now === null || now.t > RUN_END + 4) { this.dropCombinerView(); return; }
+    const pv = this.pilotView();
+    const now = this.combinerTime() ?? (pv && this.cbView ? { go: this.cbView.go, t: RUN_END + 5 } : null);
+    if (now === null || (!pv && now.t > RUN_END + 4)) { this.dropCombinerView(); return; }
     const t = now.t;
-    if (this.cbView && this.cbView.go !== now.go) this.dropCombinerView(); // 換了一輪
+    if (this.cbView && this.cbView.go !== now.go && !pv) this.dropCombinerView(); // 換了一輪
     if (!this.cbView) {
       const rig = makeCombinerRig();
       const hatches = new Map(ROLES.map((r) => [r, makeHatch(this.cbPads![r])] as const));
       const mark = makeMonsterMark();
       mark.obj.position.set(this.cbSites.monster.x, 0, this.cbSites.monster.z);
       for (const o of [rig.obj, ...[...hatches.values()].map((h) => h.obj), mark.obj]) this.scene.add(o);
-      this.cbView = { go: now.go, rig, hatches, mark, bolts: 0 };
+      const beam = makeBeam();
+      beam.visible = false;
+      // 核心爆流砲：跟胸口核心同色的水藍、比怪獸的光束粗（材質是這條自己的，dispose 一起放）
+      beam.scale.set(2.4, 2.4, 1);
+      (beam.children as THREE.Mesh[]).forEach((m, i) => (m.material as THREE.MeshBasicMaterial).color.set(i ? '#eafcff' : '#46d8ff'));
+      this.scene.add(beam);
+      this.cbView = { go: now.go, rig, hatches, mark, bolts: 0, beam };
     }
+    // 駕駛中（第 3 段）：機器人照狀態走、擺手腳，核心爆流砲照狀態畫（三個駕駛、旁觀的人都一樣）
+    if (pv && t > RUN_END) {
+      const frames = {} as Record<Role, Frame>;
+      for (const role of ROLES) frames[role] = { x: pv.x, y: 0, z: pv.z, heading: pv.heading, pitch: 0, scale: 1 };
+      this.cbView.rig.obj.visible = true;
+      this.cbView.rig.update(frames, { x: pv.x, z: pv.z, heading: pv.heading }, COMBINE + 5, (side, kind) => limbAngles(pv, side, kind));
+      this.cbView.rig.obj.position.y = this.groundAt(pv, 0);
+      for (const h of this.cbView.hatches.values()) h.set(0);
+      const b = this.cbView.beam;
+      b.visible = pv.beam > 0;
+      if (b.visible) { const rb = this.robotBeam(pv); placeBeam(b, rb.from, rb.to, performance.now() / 1000); }
+      return;
+    }
+    this.cbView.rig.obj.position.y = 0;
+    this.cbView.beam.visible = false;
     const join = this.cbSites.join;
     const heading = robotHeading(join, this.cbSites.monster);
     const frames = {} as Record<Role, Frame>;
@@ -17006,6 +17272,8 @@ export class CityScene {
   private dropCombinerView() {
     if (!this.cbView) return;
     for (const o of [this.cbView.rig.obj, ...[...this.cbView.hatches.values()].map((h) => h.obj), this.cbView.mark.obj]) dropModel(this.scene, o);
+    this.scene.remove(this.cbView.beam);
+    disposeBeam(this.cbView.beam);
     this.cbView = null;
   }
 
@@ -17048,6 +17316,7 @@ export class CityScene {
     if (isEditable(e.target)) return;
     // 合體出擊中（S207）：人不動，只收空白鍵（按住 1 秒跳過合體動畫）
     if (this.cbRun) {
+      if (this.cbPilot) { this.pilotKey(e); return; }
       if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) this.cbSpaceAt = performance.now(); }
       if (e.code !== 'KeyQ') return;
     }
@@ -17230,6 +17499,13 @@ export class CityScene {
 
   // 開車時滑鼠繞著車看（PointerLockControls 轉的會被追車鏡頭的 lookAt 蓋掉）；靈敏度跟它一樣 0.002
   private onDriveLook = (e: MouseEvent) => {
+    // 合體駕駛（S207 第 3 段）：管頭的人用滑鼠轉頭瞄準
+    const cp = this.cbPilot;
+    if (cp && cp.roles.includes('head') && this.look.isLocked && !this.paused) {
+      cp.input.yaw = Math.atan2(Math.sin(cp.input.yaw - e.movementX * 0.002), Math.cos(cp.input.yaw - e.movementX * 0.002));
+      cp.input.pitch = THREE.MathUtils.clamp(cp.input.pitch - e.movementY * 0.002, -0.7, 0.5);
+      return;
+    }
     if(this.hopCrashCamera&&this.look.isLocked&&(e.movementX||e.movementY))this.stopHopCrashCamera();
     // 開直升機也一樣（S35，使用者要求），上下看的範圍大一點
     const d = this.driving ?? (this.aboard || this.seaCombat?.active || this.seaPilot || this.aaGun ? this.heliLook : null); // 艦砲（S145）也用 heliLook，yaw 是絕對方向
@@ -20720,6 +20996,7 @@ export class CityScene {
     }
     this.downAt = { x: e.clientX, y: e.clientY };
     this.downLocked = this.look.isLocked;
+    if (this.cbPilot) { if (this.look.isLocked && !this.paused) this.pilotButton(e.button, true); return; } // 合體駕駛：左右鍵出拳（S207 第 3 段）
     // 開直升機時左鍵發射火箭（S125 使用者要求）：3D 打準心、2D 打游標
     if (e.button === 0 && this.aaGun && this.mode === 'walk' && !this.paused && this.look.isLocked) { this.aaFiring = true; return; }
     if (e.button === 0 && this.piloting && this.mode === 'walk' && !this.paused && (this.look.isLocked || this.pixelOn)) return this.heliFire();
@@ -20787,6 +21064,7 @@ export class CityScene {
     if (this.rebuildPlay) return; // 重蓋中點畫面不鎖游標
     if (e.button === 2) this.cookCam.drag = false;
     if (this.kaiju && e.button === 0) this.kaiju.held = false;
+    if (this.cbPilot) { this.pilotButton(e.button, false); if (this.look.isLocked) return; }
     if (e.button === 0) this.aaFiring = false;
     if (this.riteDrag) {
       this.riteDrag = false;
@@ -21725,7 +22003,7 @@ export class CityScene {
     this.stepHop(dt);
     if(this.mode==='walk'&&this.hopRiding)this.rideHop(dt);
     else if (this.flight) this.updateFlight(now);
-    else if (this.mode === 'walk' && this.cbRun) this.runCombiner(); // 合體出擊中（S207）
+    else if (this.mode === 'walk' && this.cbRun) this.runCombiner(dt); // 合體出擊中（S207）
     else if (this.mode === 'walk' && this.shove) this.updateShove(dt); // 被夜店保鏢推倒（S195）：不吃按鍵
     else if (this.mode === 'walk' && this.rebuildPlay) this.stepRebuild(dt);
     else if (this.mode === 'walk' && this.kaiju) this.walkKaiju(dt);
@@ -21964,6 +22242,14 @@ export class CityScene {
         // 醉了：畫面扭曲、重影、模糊（drunkFx.ts，像 GTA 喝醉）；沒醉照常直接畫
         if (sway) (this.drunkFx ??= new DrunkFx()).render(this.renderer, this.scene, this.camera, sway, now / 1000);
         else this.renderer.render(this.scene, this.camera);
+        // 合體駕駛艙（S207）：城市畫完清掉深度再畫，外面的機體不會穿進來
+        if (this.cbPilot && this.mode === 'walk') {
+          const auto = this.renderer.autoClear;
+          this.renderer.autoClear = false;
+          this.renderer.clearDepth();
+          this.renderer.render(this.cbPilot.cockpitScene, this.camera);
+          this.renderer.autoClear = auto;
+        }
       } finally {
         if (camQ) this.camera.quaternion.copy(camQ);
         [this.hemi.intensity, this.sun.intensity] = lights;

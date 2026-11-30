@@ -61,7 +61,7 @@ import { loadEmas } from '@/city/shrine';
 import { loadView, saveView } from '@/city/pixel/viewPref';
 import { disposeSound, isSoundMuted, playBikeBell, playSeaCombat, playSeaMonster, playFirework, setBeachAmbient, setSacredAmbient, setSoundMuted, setSoundNight, unlockSound } from '@/city/sacredSound';
 import type { SiteKind } from '@/city/suburbs';
-import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type CarHint, type CityMode, type DeathCause, type LapTimer, type RebuildHud, type RushHud, type TowerHint } from '@/city/CityScene';
+import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type PilotHud, type CarHint, type CityMode, type DeathCause, type LapTimer, type RebuildHud, type RushHud, type TowerHint } from '@/city/CityScene';
 import CityRace from '@/city/CityRace.vue';
 import CityKitchenApp from '@/city/CityKitchenApp.vue';
 import { useHomeCookingRoom } from '@/city/useHomeCookingRoom';
@@ -395,6 +395,9 @@ const driveHintShown = ref(false);
 const wanted = ref({ stars: 0, evading: false }); // 通緝（S56）
 const combinerView = ref<{ names: (string | null)[]; left: number | null; running: boolean } | null>(null); // 合體出擊報到名單（S207）
 const COMBINER_SLOTS = ['頭胸・噴射機', '手・裝甲車', '腳・鑽頭戰車'];
+const pilotHud = ref<PilotHud | null>(null); // 合體後駕駛中（S207 第 3 段）
+const PILOT_ROLE_NAMES = { head: '頭胸', arms: '手', legs: '腳' } as const;
+const PILOT_HELP = { legs: 'W／S 前進後退 · A／D 轉身 · Shift 衝刺 · 空白鍵 跺地震波', arms: '左鍵 揮拳（按住蓄力、放開重拳）· 右鍵 左手砲彈', head: '滑鼠 轉頭瞄準（拳頭打向瞄準處）' } as const;
 const kaiju = ref<{ left: number; hp: number; mine: boolean; name: string; energy: number; npc: boolean; titan: boolean; cool: number } | null>(null); // 城裡的怪獸（S126）：倒數、血條
 const speedoShown = ref(false); // 時速表（S54）在右下角時提示、聊天往上讓開
 const chatBottom = computed(() => (speedoShown.value ? 178 : 12)); // 右下角聊天離底多遠（時速表在時讓開）
@@ -404,7 +407,7 @@ let driveHintTimer: ReturnType<typeof setTimeout> | undefined;
 // 開車、開直升機、坐直升機都是在載具上（藏血條與槍）；按鍵說明只在剛上去時顯示一陣子
 // 在汽車機車上（駕駛或乘客）：能開槍（2026-11-05），武器與準心照常顯示，準心往上移（CityScene 的 CAR_AIM）
 const inCar = computed(() => carHint.value === 'drive' || carHint.value === 'carride');
-const piloting = computed(() => inCar.value || carHint.value === 'army-drive' || carHint.value === 'army-fly' || carHint.value === 'pilot' || carHint.value === 'ride' || carHint.value === 'flying' || carHint.value === 'boating' || carHint.value === 'platform' || carHint.value === 'transfer' || carHint.value === 'board' || carHint.value === 'train-stop' || carHint.value === 'combiner-run'); // 合體出擊中（S207）也收起血條、武器
+const piloting = computed(() => inCar.value || carHint.value === 'army-drive' || carHint.value === 'army-fly' || carHint.value === 'pilot' || carHint.value === 'ride' || carHint.value === 'flying' || carHint.value === 'boating' || carHint.value === 'platform' || carHint.value === 'transfer' || carHint.value === 'board' || carHint.value === 'train-stop' || carHint.value === 'combiner-run' || carHint.value === 'combiner-pilot'); // 合體出擊中、駕駛中（S207）也收起血條、武器
 const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   hop: 'Hop 專屬接送 · E 上下車',
   'army-drive': 'W／S 前進後退 · A／D 轉向 · 空白鍵 手煞車 · 滑鼠 瞄準 · 左鍵 開火 · F 下車',
@@ -418,9 +421,10 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   civic: '市政大樓大門口 · 按 E 進去看看',
   lab: '高級實驗室 · 按 E 進入課程',
   terminal: '機場航廈 · 按 E 選景點航線',
-  'combiner-pad': '合體出擊平台 · 按 E 待命（三座平台都有人就出擊）· 按 R 單人直接出擊',
-  'combiner-wait': '待命中 · 按 R 不等了直接出擊 · 再按 E 或走開取消',
+  'combiner-pad': '合體出擊平台 · 按 E 待命（三座平台都有人就出擊）· 按 R 直接出擊（缺的部位交給頭胸控制）',
+  'combiner-wait': '待命中 · 按 R 不等了直接出擊（名單上的人一起去，缺的交給頭胸）· 再按 E 或走開取消',
   'combiner-run': '合體出擊中 · 合體時按住空白鍵跳過',
+  'combiner-pilot': '三軸合神駕駛中 · F 必殺技（大家都按）· Q 撤退',
   'home-door': '住家門口 · 按 E 進門或出門',
   'home-console': '沙發 · 按 E 坐下，坐下後按 I 看電視、按 P 開 PS5',
   'home-bed': '床 · 按 E 躺下',
@@ -690,6 +694,7 @@ onMounted(async () => {
     wanted: (stars, evading) => (wanted.value = { stars, evading }),
     kaiju: (s) => (kaiju.value = s),
     combiner: (v) => (combinerView.value = v.mine || v.running ? v : null),
+    combinerPilot: (h) => (pilotHud.value = h),
     kaijuBusy: () => message.warning('已經有人變身成怪獸了，同時只能一隻'),
     // 砍倒巨人的獎勵（S197）：第一次砍倒才存、提示去換角色
     titanSlain: () => {
@@ -1465,6 +1470,11 @@ const offCity = !PLAY ? () => {} : onCity((e) => {
   if (kill) return addKill(kill, people.nameOf(e.user), false);
   const ping = parsePing(e.data);
   if (ping) return showPing(e.from, people.nameOf(e.user), ping);
+  // 合體駕駛的快速通道（S207 第 3 段）：另外一則 {cp}，交給場景驗
+  if (e.data && typeof e.data === 'object' && 'cp' in e.data) {
+    scene.value?.setPilotWire(e.from, (e.data as { cp: unknown }).cp);
+    return;
+  }
   // 別人按了開賣鈴（S180）：不可信，只收接下來兩分鐘內的時間
   if (e.data && typeof e.data === 'object' && 'rushStart' in e.data) {
     const at = (e.data as { rushStart: unknown }).rushStart;
@@ -1736,8 +1746,22 @@ const presence = !PLAY ? undefined : setInterval(() => {
   lastSent = json;
   sentAt = now;
 }, SEND_EVERY * 1000);
+// 合體駕駛（S207 第 3 段，2026-11-30 使用者：駕駛艙要非常即時知道另外兩人在幹嘛）：駕駛中每 PILOT_EVERY 毫秒另外送一則 {cp}，
+// 有變才送、沒變也每 0.25 秒補一次（後端每條連線每秒 40 則，一般狀態佔 10）
+const PILOT_EVERY = 33;
+let pilotSent = '';
+let pilotAt = 0;
+const pilotSync = PLAY ? setInterval(() => {
+  const w = scene.value?.pilotWire();
+  if (!w) return;
+  const json = JSON.stringify(w);
+  const now = performance.now();
+  if (json === pilotSent && now - pilotAt < 250) return;
+  if (sendCity({ cp: w })) [pilotSent, pilotAt] = [json, now];
+}, PILOT_EVERY) : undefined;
 onBeforeUnmount(() => {
   clearInterval(presence);
+  if (pilotSync) clearInterval(pilotSync);
   offCity();
   if (!PLAY) return;
   sendCity({ m: 'off' });
@@ -1816,7 +1840,7 @@ onBeforeUnmount(offChange);
         </div>
         <city-help v-if="PLAY" v-model:show="cityHelpOpen" />
         <!-- 2D（S125）用游標當準心，不畫畫面中央的準心 -->
-        <div v-if="cityMode === 'walk' && !rebuildHud && !dead && !view2d && !cookView && carHint !== 'combiner-run'" class="crosshair" :class="{ 'crosshair--car': inCar }" data-testid="crosshair" />
+        <div v-if="cityMode === 'walk' && !rebuildHud && !dead && !view2d && !cookView && carHint !== 'combiner-run'" class="crosshair" :class="{ 'crosshair--car': inCar, 'crosshair--pilot': !!pilotHud }" data-testid="crosshair" />
         <!-- 血量（S35）：走路時下方中間；被打時整個畫面邊緣閃紅 -->
         <city-cooking-hud v-if="cookHud" :hud="cookHud" :can-end="cookCanEnd" @end="endCooking" @leave="leaveCooking" @pick-order="pickCookOrder" @pick-slot="pickCookSlot" @again="cookAgain" @close="closeCookResult" @reset-camera="scene?.resetCookCam()" @skip-tutorial="finishCookTutorial" @replay-tutorial="replayCookTutorial" />
         <city-rush v-if="PLAY && cityMode === 'walk' && rushHud && !dead" :info="rushHud" :hit="rushHit" :name-of="nameOfConn" />
@@ -1830,7 +1854,19 @@ onBeforeUnmount(offChange);
         </div>
         <div v-if="lockWarn && cityMode === 'walk' && !dead" :class="['lock-warn', `lock-warn--${lockWarn}`]" role="alert" data-testid="city-lock-warn">{{ LOCK_WARN_TEXT[lockWarn] }}</div>
         <div v-if="lockWarn >= 2 && cityMode === 'walk' && !dead" class="lock-edge" aria-hidden="true" />
-        <div v-if="combinerView && cityMode === 'walk'" class="combiner-roster" role="status" data-testid="city-combiner">
+        <div v-if="pilotHud && cityMode === 'walk'" class="pilot-hud" role="status" data-testid="city-pilot">
+          <div class="pilot-panel">
+            <div class="pilot-row"><span class="pilot-label">機體</span><div class="pilot-bar"><div class="pilot-fill pilot-fill--hp" :style="{ width: `${(pilotHud.hp / pilotHud.maxHp) * 100}%` }" /></div><span>{{ pilotHud.hp }}</span></div>
+            <div class="pilot-row"><span class="pilot-label">怪獸</span><div class="pilot-bar"><div class="pilot-fill pilot-fill--foe" style="width: 0" /></div><span>—</span></div>
+            <div class="pilot-row"><span class="pilot-label">必殺</span><div class="pilot-bar"><div class="pilot-fill" :class="pilotHud.energy >= 1 ? 'pilot-fill--full' : 'pilot-fill--energy'" :style="{ width: `${pilotHud.energy * 100}%` }" /></div><span>{{ pilotHud.energy >= 1 ? 'F！' : `${Math.round(pilotHud.energy * 100)}%` }}</span></div>
+            <div class="pilot-lights">
+              <span v-for="l in pilotHud.lights" :key="l.role" class="pilot-light" :class="{ 'pilot-light--off': !l.online, 'pilot-light--f': l.f }">{{ PILOT_ROLE_NAMES[l.role] }}・{{ l.name ?? '—' }}{{ l.f ? ' F' : '' }}</span>
+            </div>
+            <div v-for="r in pilotHud.mine" :key="r" class="pilot-help">{{ PILOT_ROLE_NAMES[r] }}：{{ PILOT_HELP[r] }}</div>
+            <div class="pilot-help">剩 {{ Math.floor(pilotHud.left / 60) }}:{{ String(pilotHud.left % 60).padStart(2, '0') }}</div>
+          </div>
+        </div>
+        <div v-if="combinerView && !pilotHud && cityMode === 'walk'" class="combiner-roster" role="status" data-testid="city-combiner">
           <div class="combiner-title">{{ combinerView.running ? '出擊！' : combinerView.left !== null ? `${combinerView.left} 秒後出擊` : '三軸合神・出擊待命' }}</div>
           <div v-for="(n, i) in combinerView.names" :key="i">{{ COMBINER_SLOTS[i] }}：{{ n ?? '（空）' }}</div>
         </div>
@@ -2249,6 +2285,22 @@ onBeforeUnmount(offChange);
 }
 .combiner-roster { position: absolute; top: 120px; left: 50%; transform: translateX(-50%); background: #0d1630e0; color: #fff; border: 1px solid #46d8ff; border-radius: 8px; padding: 8px 14px; pointer-events: none; font-size: 14px; line-height: 1.6; }
 .combiner-title { font-weight: 700; color: #46d8ff; text-align: center; }
+/* 合體駕駛 HUD（S207 第 3 段）：固定深藍底、水藍字，不跟深淺主題（同其他城市 HUD） */
+.pilot-hud { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.pilot-panel { position: absolute; left: 50%; top: 120px; transform: translateX(-50%); width: min(460px, calc(100% - 32px)); background: #0d1630e0; color: #fff; border: 1px solid #46d8ff; border-radius: 8px; padding: 8px 12px; font-size: 13px; line-height: 1.5; }
+.pilot-row { display: flex; align-items: center; gap: 8px; }
+.pilot-label { color: #46d8ff; font-weight: 700; width: 32px; }
+.pilot-bar { flex: 1; height: 8px; background: #ffffff22; border-radius: 4px; overflow: hidden; }
+.pilot-fill { height: 100%; }
+.pilot-fill--hp { background: #4ade80; }
+.pilot-fill--foe { background: #ff4d4d; }
+.pilot-fill--energy { background: #46d8ff; }
+.pilot-fill--full { background: #ffd23a; }
+.pilot-lights { display: flex; gap: 6px; margin: 4px 0; flex-wrap: wrap; }
+.pilot-light { padding: 0 6px; border-radius: 4px; background: #46d8ff33; border: 1px solid #46d8ff; }
+.pilot-light--off { opacity: 0.4; }
+.pilot-light--f { background: #ffd23a; color: #1a1a1a; border-color: #ffd23a; }
+.pilot-help { color: #cfe8ff; font-size: 12px; }
 .kaiju-title {
   color: #ff9a3c;
   font-weight: 700;
@@ -2510,6 +2562,17 @@ onBeforeUnmount(offChange);
     linear-gradient(#fff, #fff) center / 2px 100% no-repeat,
     linear-gradient(#fff, #fff) center / 100% 2px no-repeat;
   filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9));
+}
+/* 合體駕駛（S207）：拳頭、光束打向畫面正中央，固定的大十字（不跟著目標算位置），中間留空看得到打到哪 */
+.crosshair--pilot {
+  width: 54px;
+  height: 54px;
+  background:
+    linear-gradient(#46d8ff, #46d8ff) center top / 3px 38% no-repeat,
+    linear-gradient(#46d8ff, #46d8ff) center bottom / 3px 38% no-repeat,
+    linear-gradient(#46d8ff, #46d8ff) left center / 38% 3px no-repeat,
+    linear-gradient(#46d8ff, #46d8ff) right center / 38% 3px no-repeat;
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.9));
 }
 /* 車上開槍瞄的點（CityScene 的 CAR_AIM，NDC y 0.4） */
 .crosshair--car {

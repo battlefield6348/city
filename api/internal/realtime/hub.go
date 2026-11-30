@@ -61,8 +61,8 @@ const (
 // CityBurst、cityPerSecond：每條連線的 city 最多一口氣轉發 CityBurst 則、之後每秒補 cityPerSecond 則，超過的丟掉
 // （前端約每秒 10 則；不擋的話一個分頁就能讓所有人的 sendBuffer 塞滿被斷線）
 const (
-	CityBurst     = 20
-	cityPerSecond = 20
+	CityBurst     = 40 // S207 合體駕駛另外每秒 30 則（駕駛艙要即時看到另外兩人在幹嘛），加上一般狀態每秒 10 則
+	cityPerSecond = 40
 )
 
 // ErrUnauthorized 是 Authenticator 在「token 無效」時要回的錯誤；其他錯誤當成伺服器暫時有問題（前端會重連）。

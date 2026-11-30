@@ -1,6 +1,7 @@
 // 三人合體機器人的樣子（S207）：三台載具、出擊平台、地面開口、怪獸出現標記，全部方塊與基本幾何拼（原創外型：白、深藍、金、核心水藍）。
 import * as THREE from 'three';
 import { DEPTH, RAMP_L, RAMP_W, type Frame, type Pad, type Role } from './combiner';
+import type { LimbAngles } from './combinerPilot';
 import { eyesGlow, partBlend, PARTS, PIVOT, POSE, poseBlend, SHOCK_AT, type Form, type Limb, type PartSpec, type Shape, type Vec3 } from './combinerParts';
 
 const CORE = '#46d8ff';
@@ -17,7 +18,7 @@ function box(w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z
 export interface CombinerRig {
   obj: THREE.Group;
   /** frames：三台載具整台的位置；robot：機器人站哪、朝哪；tc：合體開始後幾秒（還沒開始是負的）。 */
-  update: (frames: Record<Role, Frame>, robot: { x: number; z: number; heading: number }, tc: number) => void;
+  update: (frames: Record<Role, Frame>, robot: { x: number; z: number; heading: number }, tc: number, limbs?: (side: 1 | -1, kind: 'arm' | 'leg') => LimbAngles) => void;
 }
 
 /** 楔形：盒子上面靠前（+z）那條邊推到後面，前面變成往後斜上的斜面。 */
@@ -136,20 +137,23 @@ export function makeCombinerRig(): CombinerRig {
   const turn = (out: THREE.Quaternion, ax: number, az: number) => out.copy(rx.setFromAxisAngle(X, ax)).multiply(rz.setFromAxisAngle(ZA, az));
   const tmp = new THREE.Vector3();
   /** 機器人座標的位置 p、角度 q 套上姿勢（k 0 立正、1 擺好）。 */
+  // 駕駛中（第 3 段）照機器人狀態給的角度（limbs），合體動畫照 POSE × k
+  let limbs: ((side: 1 | -1, kind: 'arm' | 'leg') => LimbAngles) | undefined;
   const pose = (limb: Limb, k: number, p: THREE.Vector3, q: THREE.Quaternion) => {
     const sd = limb.side;
+    const a = limbs ? limbs(sd, limb.kind) : { shoulderX: POSE.shoulderX * k, shoulderZ: POSE.shoulderZ * k, elbowX: POSE.elbowX * k, elbowZ: POSE.elbowZ * k, hipX: 0, hipZ: POSE.hipZ * k };
     if (limb.kind === 'leg') {
       const hip = pivot(PIVOT.hip, sd);
-      turn(qs, 0, POSE.hipZ * sd * k);
+      turn(qs, a.hipX, a.hipZ * sd);
       p.sub(hip).applyQuaternion(qs).add(hip);
       q.premultiply(qs);
       return;
     }
     const sh = pivot(PIVOT.shoulder, sd);
-    turn(qs, POSE.shoulderX * k, POSE.shoulderZ * sd * k);
+    turn(qs, a.shoulderX, a.shoulderZ * sd);
     if (limb.seg === 'lower') {
       const el = pivot(PIVOT.elbow, sd);
-      turn(qe, POSE.elbowX * k, POSE.elbowZ * sd * k);
+      turn(qe, a.elbowX, a.elbowZ * sd);
       p.sub(el).applyQuaternion(qe).add(el);
       q.premultiply(qe);
     }
@@ -162,7 +166,7 @@ export function makeCombinerRig(): CombinerRig {
     const form = part.r;
     lp.set(form.p[0], form.p[1], form.p[2]);
     lr.setFromEuler(e.set(form.r?.[0] ?? 0, form.r?.[1] ?? 0, form.r?.[2] ?? 0, 'XYZ'));
-    if (part.limb && k > 0) pose(part.limb, k, lp, lr);
+    if (part.limb && (k > 0 || limbs)) pose(part.limb, k, lp, lr);
     fq.setFromEuler(e.set(0, frame.heading, 0, 'YXZ'));
     pos.copy(lp).applyQuaternion(fq).add(tmp.set(frame.x, 0, frame.z));
     q.copy(fq).multiply(lr);
@@ -171,7 +175,8 @@ export function makeCombinerRig(): CombinerRig {
   const pa = new THREE.Vector3();
   return {
     obj,
-    update(frames, robot, tc) {
+    update(frames, robot, tc, lim) {
+      limbs = lim;
       const rf = { x: robot.x, y: 0, z: robot.z, heading: robot.heading, pitch: 0, scale: 1 };
       const now = performance.now();
       const pk = poseBlend(tc);
@@ -321,6 +326,80 @@ export function makeMonsterMark(): { obj: THREE.Group; update: (t: number) => vo
       const s = 1 + 0.15 * Math.sin(t * 4);
       ring.scale.set(s, s, s);
       m.opacity = 0.5 + 0.3 * Math.sin(t * 4);
+    }
+  };
+}
+
+/**
+ * 合體後的共用駕駛艙（S207 第 3 段，2026-11-30 使用者：像金剛戰士那樣大家坐在同一個駕駛艙、看同一個視窗）：
+ * 鏡頭在機器人頭部往瞄準方向看，這組東西每格擺在鏡頭前面（鏡頭座標，−z 朝前）：視窗框、前方儀表台，
+ * 前排三個座位（左手、中頭胸、右腳）坐著各自玩家的角色（從背後看，seat 放進來），自己的座位底下亮一條。
+ * 照一般深度測試畫（角色模型不做深度測試會自己穿插）；場景把它放在自己的 Scene、城市畫完清掉深度再畫，外面的機體不會穿進來。
+ */
+/** 座位上的角色縮多少（角色 0.47 高，坐著約 0.3；座位在鏡頭前 0.62，要看起來比椅背高一個頭）。 */
+const PILOT_SCALE = 0.36;
+
+export function makeCombinerCockpit() {
+  const root = new THREE.Group();
+  let order = 2000;
+  const m = (color: string, glow = false) => (glow ? new THREE.MeshBasicMaterial({ color, fog: false }) : new THREE.MeshLambertMaterial({ color, fog: false }));
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material) => {
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.renderOrder = order++;
+    mesh.frustumCulled = false;
+    root.add(mesh);
+    return mesh;
+  };
+  const frame = m('#141c34'), trim = m('#e0b43a'), panel = m('#1d2f6b');
+  const top = add(new THREE.BoxGeometry(1, 1, 0.02), frame), topTrim = add(new THREE.BoxGeometry(1, 1, 0.02), trim);
+  const left = add(new THREE.BoxGeometry(1, 1, 0.02), frame), right = add(new THREE.BoxGeometry(1, 1, 0.02), frame);
+  const console_ = add(new THREE.BoxGeometry(1, 1, 0.02), panel), consoleTrim = add(new THREE.BoxGeometry(1, 1, 0.02), trim);
+  const ROLE_X: Record<Role, number> = { arms: -1, head: 0, legs: 1 };
+  const SEAT: Record<Role, string> = { arms: '#1d2f6b', head: '#eef1f5', legs: '#e0b43a' }; // 椅背上緣的顏色條＝那個部位的顏色
+  const seats = Object.fromEntries((['arms', 'head', 'legs'] as Role[]).map((role) => {
+    const back = add(new THREE.BoxGeometry(1, 1, 1), m('#2a2f38'));
+    const band = add(new THREE.BoxGeometry(1, 1, 1), m(SEAT[role]));
+    const mine = add(new THREE.BoxGeometry(1, 1, 1), m('#46d8ff', true));
+    const pilot = new THREE.Group(); // 坐在這個座位的角色（場景放進來）
+    root.add(pilot);
+    return [role, { back, band, mine, pilot }];
+  })) as Record<Role, { back: THREE.Mesh; band: THREE.Mesh; mine: THREE.Mesh; pilot: THREE.Group }>;
+  const put = (o: THREE.Object3D, x: number, y: number, z: number, w: number, h: number, d = 0.02) => { o.position.set(x, y, z); o.scale.set(w, h, d); };
+  return {
+    root,
+    /** 每格：跟著鏡頭擺、照鏡頭的視角排版（視窗框貼著畫面邊）；seats 是哪些座位有人、自己坐哪些（單人三個都是）。 */
+    /** 把角色放上座位（角色原本 AVATAR_HEIGHT 高、正面 +z；縮到座位的大小、轉成面向前方）；null 拿掉。 */
+    seat(role: Role, avatar: THREE.Object3D | null) {
+      const g = seats[role].pilot;
+      g.clear();
+      if (avatar) g.add(avatar);
+    },
+    update(camera: THREE.PerspectiveCamera, mine: Role[]) {
+      root.position.copy(camera.position);
+      root.quaternion.copy(camera.quaternion);
+      const d = 1;
+      const hh = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * d, hw = hh * camera.aspect;
+      put(top, 0, hh - 0.03, -d, hw * 2 + 0.1, 0.06);
+      put(topTrim, 0, hh - 0.06, -d + 0.001, hw * 2 + 0.1, 0.008);
+      put(left, -hw + 0.02, 0, -d, 0.05, hh * 2);
+      put(right, hw - 0.02, 0, -d, 0.05, hh * 2);
+      put(console_, 0, -hh + 0.07, -d, hw * 2 + 0.1, 0.14);
+      put(consoleTrim, 0, -hh + 0.14, -d + 0.001, hw * 2 + 0.1, 0.008);
+      // 座位在比視窗近的地方（0.62），左右排開；從背後看到椅背上緣與頭盔
+      const sd = 0.62, sh = hh * sd, sw = hw * sd;
+      for (const role of ['arms', 'head', 'legs'] as Role[]) {
+        const s = seats[role];
+        const x = ROLE_X[role] * sw * 0.45;
+        const y = -sh + 0.035;
+        put(s.back, x, y, -sd, 0.1, 0.075, 0.02);
+        put(s.band, x, y + 0.04, -sd, 0.1, 0.008, 0.022);
+        // 角色坐在椅背前面：腳底在椅背下緣、面向前方（背對鏡頭），縮成大約椅背的兩倍高
+        s.pilot.position.set(x, y - 0.06, -sd - 0.035);
+        s.pilot.rotation.set(0, Math.PI, 0);
+        s.pilot.scale.setScalar(PILOT_SCALE);
+        s.mine.visible = mine.includes(role);
+        put(s.mine, x, y - 0.042, -sd, 0.11, 0.006, 0.01);
+      }
     }
   };
 }

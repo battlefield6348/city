@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Airport } from './airport';
 import type { Base } from './base';
-import { ARRIVE, combinerPads, combinerSites, COUNTDOWN, hatchOpen, leaderGo, packCombiner, parseCombiner, robotHeading, roster, RUN_END, slotOf, SORTIE, TRAVEL, vehicleFrame, vehiclePose } from './combiner';
+import { ARRIVE, combinerPads, combinerSites, COUNTDOWN, crewHost, myRoles, hatchOpen, leaderGo, packCombiner, parseCombiner, robotHeading, roster, RUN_END, slotOf, SORTIE, TRAVEL, vehicleFrame, vehiclePose } from './combiner';
 import { COMBINE, eyesGlow, FORMATION, GROW, partBlend, PARTS, RISE } from './combinerParts';
 import { mountainSurface, SUMMIT_Y, type Mountain } from './mountain';
 import { highwayFor } from './highway';
@@ -70,7 +70,18 @@ describe('roster／leaderGo', () => {
   it('出擊時間照帶頭那人送的；有人走掉就沒有', () => {
     const r = roster([{ id: 3, role: 'head', go: 4000 }, { id: 7, role: 'arms', go: null }, { id: 9, role: 'legs', go: null }]);
     expect(r.go).toBe(4000);
-    expect(roster([{ id: 3, role: 'head', go: 4000 }, { id: 7, role: 'arms', go: null }]).go).toBeNull();
+    expect(roster([{ id: 3, role: 'head', go: null }, { id: 7, role: 'arms', go: null }]).go).toBeNull();
+  });
+  it('不齊時有人按 R 不等了：照他送的時間出擊（取最早）；搶輸平台的人送的不算', () => {
+    expect(roster([{ id: 3, role: 'head', go: null }, { id: 7, role: 'arms', go: 5000 }]).go).toBe(5000);
+    expect(roster([{ id: 3, role: 'arms', go: null }, { id: 7, role: 'arms', go: 5000 }]).go).toBeNull();
+  });
+  it('缺的部位交給頭胸；頭胸也沒人就交給編號最小的', () => {
+    expect(crewHost({ head: 9, arms: 3, legs: null })).toBe(9);
+    expect(myRoles({ head: 9, arms: 3, legs: null }, 9, 'head')).toEqual(['head', 'legs']);
+    expect(myRoles({ head: 9, arms: 3, legs: null }, 3, 'arms')).toEqual(['arms']);
+    expect(myRoles({ head: null, arms: 3, legs: 5 }, 3, 'arms')).toEqual(['head', 'arms']);
+    expect(myRoles({ head: null, arms: null, legs: 5 }, 5, 'legs')).toEqual(['head', 'arms', 'legs']);
   });
 });
 

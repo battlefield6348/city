@@ -114,8 +114,22 @@ export function roster(entries: Entry[]): Roster {
   const ids = ROLES.map((r) => slots[r]);
   const full = ids.every((id) => id !== null);
   const leader = full ? Math.min(...(ids as number[])) : null;
-  const go = leader === null ? null : (entries.find((e) => e.id === leader)?.go ?? null);
+  // 出擊時間：三人齊了是帶頭的人定的；不齊時有人按 R「不等了」也會送（2026-11-30 使用者：兩個人也能開，缺的交給頭胸），取最早那個
+  const gos = entries.filter((e) => slots[e.role] === e.id && e.go !== null).map((e) => e.go!);
+  const go = gos.length ? Math.min(...gos) : null;
   return { slots, full, leader, go };
+}
+
+/** 算機器人狀態的那台：頭胸那個人；頭胸沒人就是出擊的人裡連線編號最小的。 */
+export function crewHost(crew: Record<Role, number | null>): number | null {
+  if (crew.head !== null) return crew.head;
+  const ids = ROLES.map((r) => crew[r]).filter((id): id is number => id !== null);
+  return ids.length ? Math.min(...ids) : null;
+}
+
+/** 我管哪些部位：自己進來的那個；我是算狀態的那台的話，沒人的部位也歸我（缺的交給頭胸控制）。 */
+export function myRoles(crew: Record<Role, number | null>, me: number, role: Role): Role[] {
+  return crewHost(crew) === me ? ROLES.filter((r) => r === role || crew[r] === null) : [role];
 }
 
 /** 我（me）要送的出擊時間：我是帶頭的人才定，定了就不改；名單不齊就取消。 */

@@ -212,3 +212,6 @@ CityView 載入時 `loadRebuilds`（`GET /api/city/rebuilds`，`parseRebuilds`�
 - S195：CityView 掛 `CityAgeGate`（開著時暫停城市）、`answerAgeGate`／`pickAgeGate` 存 `auth.setAgeGate`，場景事件 `ageGate`／`bouncer`；手機 `CityPhone` 的 `age-gate` prop 只在遊玩模式給。
 
 - S205 機場景點航線：`CityView` 的 `flightOpen`（場景 `flight` 事件開、Esc 關、暫停城市）掛 `city/CityFlight.vue`，同時 `scene.setSuspended(flightOpen)` 讓城市迴圈整個停掉、下飛機接著跑；細節見 `city/flight/CLAUDE.md`。
+
+- S207 第 3 段：`CityView` 接場景 `combinerPilot` 事件設 `pilotHud`，駕駛中畫 `.pilot-hud`（`data-testid=city-pilot`，`z-index: 2` 才不會被城市標籤層蓋住；駕駛艙本身是場景畫的 3D，這裡只有面板）：上方面板有機體血、怪獸血（第 4 段前是空的）、必殺能量（滿了顯示 F！）、三個部位的狀態燈（誰在開、按了 F 變黃、離線變淡）、自己管的部位的按鍵說明與剩餘時間；`CAR_HINT_TEXT` 多 `combiner-pilot`，駕駛中跟出擊中一樣收起血條與武器，出擊名單在駕駛時藏起來。
+- S207 第 3 段：駕駛中另外一個 `pilotSync`（每 `PILOT_EVERY` 33 毫秒）送 `{ cp: scene.pilotWire() }`，有變才送、沒變也每 0.25 秒補；收到的 `cp` 在 `parseChat`／`parsePeer` 前攔下交給 `scene.setPilotWire`。駕駛時準心換成 `.crosshair--pilot` 大十字。
