@@ -14,7 +14,7 @@ import { avatarOf, isScout } from '@/city/avatars';
 import { parseClock } from '@/city/atmosphere';
 import { parseSeason } from '@/city/season';
 import { KAIJU_HP, kaijuClock, npcKaijuId } from '@/city/kaiju';
-import { PLAY } from '@/play';
+import { PLAY, RETRO } from '@/play';
 import { colorOf } from '@/city/userColors';
 import CityChat, { type ChatLine } from '@/city/CityChat.vue';
 import CityKillFeed, { type KillLine } from '@/city/CityKillFeed.vue';
@@ -60,7 +60,7 @@ import { jiaoOf, type RiteKind } from '@/city/rites';
 import { staleIssues } from '@/city/sansa';
 import { addCandle, packCandles, parseCandles, type Candle } from '@/city/church';
 import { loadEmas } from '@/city/shrine';
-import { loadView, saveView } from '@/city/pixel/viewPref';
+import { loadView, saveView, type CityView as CityViewMode } from '@/city/pixel/viewPref';
 import { disposeSound, isSoundMuted, playBikeBell, playSeaCombat, playSeaMonster, playFirework, setBeachAmbient, setSacredAmbient, setSoundMuted, setSoundNight, unlockSound } from '@/city/sacredSound';
 import type { SiteKind } from '@/city/suburbs';
 import { CAR_VARIANTS, CityScene, ELEVATOR_SECONDS, isEditable, type PilotHud, type CarHint, type CityMode, type DeathCause, type LapTimer, type RebuildHud, type RushHud, type TowerHint } from '@/city/CityScene';
@@ -755,7 +755,7 @@ onMounted(async () => {
   scene.value.setOwnerColors(ownerColors.value);
   scene.value.setRebuilds(rebuilds.value);
   void loadRebuilds();
-  if (view2d.value) scene.value.setView2d(true);
+  applyView();
   scene.value.setEma(loadEmas(auth.user?.id ?? null).length);
   await load(true);
 });
@@ -815,12 +815,26 @@ onBeforeUnmount(() => {
 });
 
 // 聖地音效（S38-7）：AudioContext 要等使用者互動才建，第一次點擊或按鍵時 unlockSound；靜音記在 localStorage
-// 俯視 2D 像素模式（S125，給會 3D 暈的人）：存在這台瀏覽器，只影響自己的畫面
-const view2d = ref(loadView() === '2d');
-function toggleView() {
-  view2d.value = !view2d.value;
-  saveView(view2d.value ? '2d' : '3d');
+// 畫面模式：3D、俯視 2D 像素（S125，給會 3D 暈的人）、Retro 2.5D（S213，只有 RETRO 開著才有）；存在這台瀏覽器，只影響自己的畫面
+const savedView = loadView();
+const viewMode = ref<CityViewMode>(savedView === 'retro' && !RETRO ? '3d' : savedView);
+const view2d = computed(() => viewMode.value === '2d');
+const viewRetro = computed(() => viewMode.value === 'retro');
+const VIEW_LABEL: Record<CityViewMode, string> = { '3d': '畫面：3D', '2d': '畫面：2D', retro: '畫面：Retro' };
+/** 照畫面模式設定場景（Retro 用美術規範的預設鏡頭；開發面板 ?retro= 另外調） */
+function applyView() {
   scene.value?.setView2d(view2d.value);
+  scene.value?.setRetro(viewRetro.value ? {} : null);
+}
+function setViewMode(mode: CityViewMode) {
+  viewMode.value = mode;
+  saveView(mode);
+  applyView();
+}
+/** 右上「畫面」按鈕：3D → 2D →（RETRO 開著才有）Retro → 3D */
+function toggleView() {
+  const order: CityViewMode[] = RETRO ? ['3d', '2d', 'retro'] : ['3d', '2d'];
+  setViewMode(order[(order.indexOf(viewMode.value) + 1) % order.length]!);
 }
 const soundMuted = ref(isSoundMuted());
 function toggleSound() {
@@ -1814,8 +1828,8 @@ onBeforeUnmount(offChange);
             {{ people.nameOf(tipIssue?.assignee_id ?? null) }}
           </div>
           <div v-if="tipRebuild" class="tip-rebuild">🏅 完美重蓋 by {{ tipRebuild.builder }}</div>
-          <div v-if="PLAY && auth.isAdmin && cityMode === 'walk' && !view2d && rebuilds.has(tip.b.key)" class="tip-rebuild" data-testid="city-rebuild-reset">管理員：按 L 重置成原本的樣子</div>
-          <div v-if="PLAY && cityMode === 'walk' && !view2d && !piloting && !inCar && tip.b.stage === 'done' && tip.b.floors >= MIN_FLOORS" class="tip-rebuild" data-testid="city-rebuild-hint">按 K 擺盪重蓋這棟</div>
+          <div v-if="PLAY && auth.isAdmin && cityMode === 'walk' && !view2d && !viewRetro && rebuilds.has(tip.b.key)" class="tip-rebuild" data-testid="city-rebuild-reset">管理員：按 L 重置成原本的樣子</div>
+          <div v-if="PLAY && cityMode === 'walk' && !view2d && !viewRetro && !piloting && !inCar && tip.b.stage === 'done' && tip.b.floors >= MIN_FLOORS" class="tip-rebuild" data-testid="city-rebuild-hint">按 K 擺盪重蓋這棟</div>
         </div>
         <div v-if="rebuildHud" class="rebuild-hud" data-testid="city-rebuild" role="status">
           <strong>擺盪重蓋 · 第 {{ rebuildHud.floor + 1 }}／{{ rebuildHud.total }} 層</strong>
@@ -1834,19 +1848,19 @@ onBeforeUnmount(offChange);
           </template>
           <template v-else>
             <template v-if="cookView" /><!-- 料理中按鍵說明在料理 HUD 右側，頂端這條會被訂單票蓋住 -->
-            <span v-else-if="view2d" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 滾輪 縮放 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 朝滑鼠攻擊 · 按住 Tab 換武器 · E 開滑鼠指的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡）</span>
+            <span v-else-if="view2d || viewRetro || retroLabOn" class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 滾輪 縮放 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 朝滑鼠攻擊 · 按住 Tab 換武器 · E 開滑鼠指的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡）</span>
             <span v-else class="walk-hint">WASD／方向鍵移動 · Shift 跑步 · 空白鍵 跳 · V 切換視角 · F 上下車 · 按住 C 叫車輪盤 · R 電梯／換彈 · T 手機 · M 地圖 · 左鍵 攻擊 · 按住 Tab 換武器 · 右鍵 狙擊鏡 · E 開對到的工單 · Enter 聊天 · 按住 Alt 標記（G 問號 · B 前往這裡） · Esc 放開滑鼠</span>
             <n-button v-if="!cookView" :theme-overrides="cityButtonTheme" size="small" data-testid="walk-exit" @click="exitWalk">回到俯瞰（Q）</n-button>
           </template>
           <n-button :theme-overrides="cityButtonTheme" v-if="templeOpen" size="small" :aria-pressed="immersive" data-testid="city-immersive" @click="immersive = !immersive">{{ immersive ? '臨場模式：開' : '臨場模式' }}</n-button>
-          <n-button :theme-overrides="cityButtonTheme" size="small" :aria-pressed="view2d" data-testid="city-view" @click="toggleView">{{ view2d ? '畫面：2D' : '畫面：3D' }}</n-button>
+          <n-button :theme-overrides="cityButtonTheme" size="small" :aria-pressed="viewMode !== '3d'" data-testid="city-view" @click="toggleView">{{ VIEW_LABEL[viewMode] }}</n-button>
           <n-button :theme-overrides="cityButtonTheme" v-if="pipSupported" size="small" :aria-pressed="pipOn" data-testid="city-pip" @click="togglePip">{{ pipOn ? '子母畫面：開' : '子母畫面' }}</n-button>
           <n-button :theme-overrides="cityButtonTheme" v-if="PLAY" size="small" :aria-pressed="soundMuted" data-testid="city-sound" @click="toggleSound">{{ soundMuted ? '聲音：關' : '聲音：開' }}</n-button>
           <n-button v-if="PLAY" :theme-overrides="cityButtonTheme" size="small" @click="cityHelpOpen=true">城市玩法</n-button>
         </div>
         <city-help v-if="PLAY" v-model:show="cityHelpOpen" />
         <!-- 2D（S125）用游標當準心，不畫畫面中央的準心 -->
-        <div v-if="cityMode === 'walk' && !rebuildHud && !dead && !view2d && !cookView && carHint !== 'combiner-run'" class="crosshair" :class="{ 'crosshair--car': inCar, 'crosshair--pilot': !!pilotHud }" data-testid="crosshair" />
+        <div v-if="cityMode === 'walk' && !rebuildHud && !dead && !view2d && !viewRetro && !retroLabOn && !cookView && carHint !== 'combiner-run'" class="crosshair" :class="{ 'crosshair--car': inCar, 'crosshair--pilot': !!pilotHud }" data-testid="crosshair" />
         <!-- 血量（S35）：走路時下方中間；被打時整個畫面邊緣閃紅 -->
         <city-cooking-hud v-if="cookHud" :hud="cookHud" :can-end="cookCanEnd" @end="endCooking" @leave="leaveCooking" @pick-order="pickCookOrder" @pick-slot="pickCookSlot" @again="cookAgain" @close="closeCookResult" @reset-camera="scene?.resetCookCam()" @skip-tutorial="finishCookTutorial" @replay-tutorial="replayCookTutorial" />
         <city-rush v-if="PLAY && cityMode === 'walk' && rushHud && !dead" :info="rushHud" :hit="rushHit" :name-of="nameOfConn" />
@@ -2052,7 +2066,7 @@ onBeforeUnmount(offChange);
               {{ promptLabel ?? CAR_HINT_TEXT[carHint] }}
             </div>
           </transition>
-          <div v-if="cityMode === 'walk' && !rebuildHud && carHint !== 'gunnery' && !locked && !cookView && !view2d && !retroLabOn && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !arcadeSession && !studyDockOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
+          <div v-if="cityMode === 'walk' && !rebuildHud && carHint !== 'gunnery' && !locked && !cookView && !view2d && !viewRetro && !retroLabOn && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !arcadeSession && !studyDockOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
           <div v-if="cityMode === 'walk' && activePigForm && !dead && !view2d" class="car-hint" data-testid="pig-skill-hint">
             {{ PIG_SKILL_HINT[activePigForm] }}
           </div>
@@ -2203,8 +2217,9 @@ onBeforeUnmount(offChange);
             <!-- 讀取時就能先選畫面（S125，使用者要求：會 3D 暈的人不用先看到 3D 再切）；跟右上角按鈕是同一個設定 -->
             <div class="boot-view" role="group" aria-label="進城後的畫面">
               <span class="boot-step">畫面</span>
-              <n-button :theme-overrides="cityButtonTheme" size="small" :type="view2d ? 'default' : 'primary'" :aria-pressed="!view2d" data-testid="boot-view-3d" @click="view2d && toggleView()">3D</n-button>
-              <n-button :theme-overrides="cityButtonTheme" size="small" :type="view2d ? 'primary' : 'default'" :aria-pressed="view2d" data-testid="boot-view-2d" @click="!view2d && toggleView()">2D 俯視（不易暈）</n-button>
+              <n-button :theme-overrides="cityButtonTheme" size="small" :type="viewMode === '3d' ? 'primary' : 'default'" :aria-pressed="viewMode === '3d'" data-testid="boot-view-3d" @click="setViewMode('3d')">3D</n-button>
+              <n-button :theme-overrides="cityButtonTheme" size="small" :type="view2d ? 'primary' : 'default'" :aria-pressed="view2d" data-testid="boot-view-2d" @click="setViewMode('2d')">2D 俯視（不易暈）</n-button>
+              <n-button v-if="RETRO" :theme-overrides="cityButtonTheme" size="small" :type="viewRetro ? 'primary' : 'default'" :aria-pressed="viewRetro" data-testid="boot-view-retro" @click="setViewMode('retro')">Retro（開發中）</n-button>
             </div>
             <CityLoadingTips v-if="PLAY" />
           </div>

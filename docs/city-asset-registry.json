@@ -248,21 +248,6 @@
       "notes": "機車圖衍生自 CC-BY 模型"
     },
     {
-      "id": "retro-actors",
-      "name": "Retro 方案 A 人物圖集",
-      "author": "衍生自 Kenney Mini Characters",
-      "source": "tools/bake-retro-sprites.cjs",
-      "license": "CC0",
-      "version": "S211",
-      "path": "sprites/retro-actors",
-      "licenseFile": "sprites/retro-actors/License.txt",
-      "use": "S211 方案 A 樣板",
-      "classic": "不使用",
-      "retro": "樣板不採用",
-      "check": "通過",
-      "notes": "使用者選方案 B，階段 05 正式管線取代樣板時一起移除"
-    },
-    {
       "id": "sea-sprites",
       "name": "海上像素圖",
       "author": "衍生自 sea-monsters、watercraft-kit、Poly Pizza 直升機",

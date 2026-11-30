@@ -13,7 +13,7 @@ S212 建立（Retro 2.5D 路線圖階段 04）。記錄城市用到的每一包�
 | 編號 | 清冊裡的代號（JSON 的 `id`） |
 | 路徑、授權檔 | 相對 `web/public` |
 | Classic 3D | 目前 3D 畫面用不用（現有俯視 2D 專用的標「不使用」） |
-| Retro | Retro 2.5D（使用者 2026-11-30 選方案 B：沿用 3D 素材，套 Retro 畫面處理）怎麼處理：**沿用**、**退場**（只服務現有 2D，階段 16 跟 `pixel/` 一起移除）、**樣板不採用**（S211 方案 A）、**不適用**（獨立畫面，不受城市畫面模式影響） |
+| Retro | Retro 2.5D（使用者 2026-11-30 選方案 B：沿用 3D 素材，套 Retro 畫面處理）怎麼處理：**沿用**、**退場**（只服務現有 2D，階段 16 跟 `pixel/` 一起移除）、**不適用**（獨立畫面，不受城市畫面模式影響） |
 | 授權狀態 | **通過**（CC0 等，有授權檔）、**需標示作者**（CC-BY）、**需標示出處**、**缺授權檔**、**來源不明**、**AI 生成未宣告授權**、**第三方著作權**、**再散布待確認** |
 
 ## 總表
@@ -37,7 +37,6 @@ S212 建立（Retro 2.5D 路線圖階段 04）。記錄城市用到的每一包�
 | `sea-monsters` | 海怪與海軍 | Quaternius、S. Paul Michael、Hoai Nguyen、Zsky | CC0 與 CC-BY 3.0 混雜 | — | `models/sea-monsters` | `models/sea-monsters/License.txt` | 北海巨妖、利維坦、怪蝠、海軍船 | 使用中 | 沿用 | 需標示作者 | 授權檔只寫模型名，沒對到 kraken／leviathan／navy／tentacle／bat.glb 檔名，要補對照 |
 | `kenney-rpg-urban` | RPG Urban Pack | Kenney | CC0 | 1.0（2019-01-05） | `sprites/kenney-rpg-urban` | `sprites/kenney-rpg-urban/License.txt` | 現有俯視 2D 的地面、屋頂、人物、車 | 不使用 | 退場 | 通過 | 只服務 pixel/，階段 16 跟 pixel/ 一起移除 |
 | `baked-actors` | 2D 烘焙角色圖 | 衍生自 Kenney Mini Characters（CC0）與 Poly by Google Motorcycle（CC-BY 3.0） | CC0／CC-BY 3.0（機車） | — | `sprites/baked-actors` | `sprites/baked-actors/License.txt` | 現有俯視 2D 的人物與機車 | 不使用 | 退場 | 需標示作者 | 機車圖衍生自 CC-BY 模型 |
-| `retro-actors` | Retro 方案 A 人物圖集 | 衍生自 Kenney Mini Characters | CC0 | S211 | `sprites/retro-actors` | `sprites/retro-actors/License.txt` | S211 方案 A 樣板 | 不使用 | 樣板不採用 | 通過 | 使用者選方案 B，階段 05 正式管線取代樣板時一起移除 |
 | `sea-sprites` | 海上像素圖 | 衍生自 sea-monsters、watercraft-kit、Poly Pizza 直升機 | CC0／CC-BY 3.0 混雜 | 2026-11-17 | `sprites/sea` | `sprites/sea/License.txt` | 現有俯視 2D 的海怪、海軍、船、直升機 | 不使用 | 退場 | 需標示作者 |  |
 | `shrine-pixel` | 神社像素圖 | imagegen 生成 | 未宣告 | — | `sprites/shrine-pixel` | `sprites/shrine-pixel/README.md` | 現有俯視 2D 的神社 | 不使用 | 退場 | AI 生成未宣告授權 | 主規格禁止 AI 圖當正式畫面；Retro 沿用 3D 神社，這組階段 16 移除 |
 | `spring-pixel` | 溫泉大姊像素圖 | imagegen 生成（參考使用者提供的真人照片） | 未宣告 | — | `sprites/spring-pixel` | `sprites/spring-pixel/README.md` | 現有俯視 2D 的溫泉大姊 | 不使用 | 退場 | AI 生成未宣告授權 | 以真人照片當參考，發布前要確認當事人同意；Retro 沿用 3D 大姊，這組階段 16 移除 |
@@ -54,7 +53,7 @@ S212 建立（Retro 2.5D 路線圖階段 04）。記錄城市用到的每一包�
 | `arcade` | 住家街機素材 | Puffolotti、ansimuz、LuizMelo、Pixel VFX Studio、Pixel-boy（Ninja Adventure 音效音樂）、Kenney、cicifyre、qubodup、grizzlymittz、ButTaiwan | 多數 CC0；ansimuz 兩包作者自訂（可商用、修改、再散布）；字型 OFL 1.1；PVFX 附 MIT 致謝聲明 | 2026-11-27 下載 | `arcade` | `arcade/licenses` | S204 兩台街機的遊戲畫面 | 使用中 | 不適用 | 通過 | 獨立畫面；arcade/duel 只有頁面標示 CC0、沒有授權檔（OFFICIAL_ASSETS.md 有記） |
 | `cooking-ui` | 料理 HUD 圖示 | Kenney Food Kit 衍生縮圖＋IINI 原創向量圖 | CC0（縮圖）＋專案原創 | v2.18 | `home-cooking` | `home-cooking/ui/License.txt` | 多人料理的介面圖示 | 使用中 | 沿用 | 通過 |  |
 
-授權狀態統計：通過 19 項、需標示作者 5 項、AI 生成未宣告授權 3 項、需標示出處 2 項、第三方著作權 1 項、缺授權檔 1 項、來源不明 1 項、再散布待確認 1 項（照 JSON 算的，改了清冊要更新）。
+授權狀態統計：通過 18 項、需標示作者 5 項、AI 生成未宣告授權 3 項、需標示出處 2 項、第三方著作權 1 項、缺授權檔 1 項、來源不明 1 項、再散布待確認 1 項（照 JSON 算的，改了清冊要更新）。
 
 ## 發布前要處理的
 
@@ -70,7 +69,7 @@ S212 建立（Retro 2.5D 路線圖階段 04）。記錄城市用到的每一包�
 - 一律看下載套件裡實際的授權檔，不只看網站標籤；原本的 `License.txt` 原樣放在素材旁邊。
 - 不用商業遊戲擷取的素材、不關 SSL 驗證、不用來源不明或把付費素材當免費。
 - 加進 `web/public` 時同一個 commit 更新 `city-asset-registry.json` 與這份總表（測試會擋）。
-- Retro 方案 B 沿用 3D 素材：新素材要先在 Retro 畫面（`?retro=shear&art=b`）看過，合不合美術規範（主規格「美術規範」）。
+- Retro 方案 B 沿用 3D 素材：新素材要先在 Retro 畫面（`?retro=shear`）看過，合不合美術規範（主規格「美術規範」）。
 
 ## 候選素材（主規格列的，還沒下載）
 

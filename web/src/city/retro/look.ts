@@ -1,14 +1,13 @@
-// Retro 2.5D 的復古畫面（S211，A/B 兩個方案共用，比較時只差人物）：
+// Retro 2.5D 的復古畫面（S211 起；S212 定案方案 B：人物、建築都是 3D 模型，畫面處理三件事一起做）：
 // 1. 分段光照：受光材質的明暗收成幾階（卡通式），改的是材質本身，不是整個畫面加濾鏡。
 // 2. 低解析度渲染：先畫到 1/pixel 大小的畫面，再用最近鄰放大，像素邊緣保持銳利。
 // 3. 色階：放大時每個顏色通道收成固定幾階（0 是不收）。
-// 都只在開發面板選了 A 或 B 時才有作用；半徑、階數是共用 uniform，0 就整段跳過。
+// 階數是共用 uniform，0 就整段跳過（CityScene 每格不是 Retro 畫面就歸零）。
 import * as THREE from 'three';
 
-export type RetroArtMode = 'none' | 'a' | 'b';
 export type RetroArt = {
-  /** none：S210 原本的樣子；a：Sprite 人物；b：復古 3D 人物 */
-  mode: RetroArtMode;
+  /** Retro 畫面處理開不開（關掉是 S210 只換鏡頭的樣子，開發面板比較用） */
+  on: boolean;
   /** 低解析度：幾個螢幕像素畫成一個（1 是不降） */
   pixel: number;
   /** 分段光照幾階（0 是不分段） */
@@ -17,7 +16,8 @@ export type RetroArt = {
   levels: number;
 };
 
-export const DEFAULT_ART: RetroArt = { mode: 'none', pixel: 3, bands: 3, levels: 12 };
+/** 美術規範（主規格「美術規範」章，S212）：低解析度 3 倍、光照 3 階、色階 12 */
+export const DEFAULT_ART: RetroArt = { on: true, pixel: 3, bands: 3, levels: 12 };
 
 const bandsUniform = { value: 0 };
 

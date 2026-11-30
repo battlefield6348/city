@@ -7,7 +7,7 @@
 - `grid.ts`：純計算（有測試）。1 世界單位 = 素材 1 格 = 16px × 縮放；縮放級距 ¼～4（走路最少 1）；畫面上方是北（−z）；人物格號（側面朝右，朝左時左右翻）、屋頂 3×3 拼圖表（狀態 → 哪一套）、用到的其他格號都在這裡，換素材只改這個檔
 - `bake.ts`：把佈局畫進 canvas。地面（路網沒變不重烤）、建築與樹（狀態、負責人顏色、篩選一變就重烤）、路燈光暈
 - `PixelView.ts`：自己的 scene 與正交鏡頭；`frame()` 每格跟隨、夜色、畫人；`toWorld()` 螢幕座標換地面座標（2D 的點選、準心、標記都靠它）
-- `viewPref.ts`：localStorage `iini.city.view`（有測試）
+- `viewPref.ts`：localStorage `iini.city.view`（有測試）；S213 起值可以是 `2d`／`3d`／`retro`（Retro 2.5D，`CityView` 在 `RETRO` 沒開時退回 3d）
 - `world.ts`：城外的像素地面（郊區第 1 段，2026-11-12；有測試）。`worldGround(郊區, 高架, 額外停車場)` 組出要畫的面（聖地腹地照 `SITE_GROUND` 換格〔`GROUND_TILE`，森林、竹林多蓋一層 `GROUND_TINT`〕、聖地平台與機場地面 `PLATFORM_TILE`、聖地／賽道／八卦山停車場柏油）與路（郊區公路與進園道路、賽道 `race` 不畫虛線、高架底下整條高度 0 的 `cross`／`link`、跑道 `runway` 長虛線）；`paintChunk` 畫 `CHUNK` × `CHUNK`（32 單位、512px）一塊：格子用 pattern 鋪、原點是塊的左上角（CHUNK 的整數倍），相鄰兩塊、世界格線都對得上；路分三輪畫（全部先白邊、再柏油、最後虛線），不然路口那條的白邊會畫過另一條的柏油；每塊都從頭畫整條路（裁在塊裡），虛線相位才接得起來。`cover.ts`：2D 底層哪些 3D 不用畫（見下面「效能」）
 
 ## 慣例

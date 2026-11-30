@@ -13,6 +13,11 @@ describe('viewPref', () => {
     saveView('2d', s);
     expect(loadView(s)).toBe('2d');
   });
+  it('存了 retro 讀回 retro（S213；RETRO 沒開時由 CityView 退回 3d）', () => {
+    const s = memory();
+    saveView('retro', s);
+    expect(loadView(s)).toBe('retro');
+  });
   it('亂七八糟的值當 3d', () => {
     const s = memory();
     s.setItem('iini.city.view', 'x');

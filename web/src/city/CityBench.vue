@@ -40,7 +40,7 @@ const WEATHERS: readonly BenchWeather[] = ['clear', 'rain', 'snow'];
 onMounted(async () => {
   const scenarios = parseScenarios(text('bench') ?? '');
   if (!scenarios) {
-    fail('?bench= 看不懂：要寫 all、retro，或逗號分開的「模式-地點」，例如 3d-center,tilt-center（模式 3d／2d／tilt／shear，地點 orbit／center／home）');
+    fail('?bench= 看不懂：要寫 all、retro，或逗號分開的「模式-地點」，例如 3d-center,retro-block（模式 3d／2d／retro，地點 orbit／center／home／block；retro 不能配 orbit）');
     return;
   }
   const weather = text('weather');

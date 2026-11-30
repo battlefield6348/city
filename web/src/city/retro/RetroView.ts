@@ -23,6 +23,11 @@ export class RetroView {
     this.params = clampParams({ ...this.params, ...params });
   }
 
+  /** 第一次 update 之前鏡頭矩陣還是預設的，游標射線算不得（S213 審查） */
+  get ready(): boolean {
+    return this.placed;
+  }
+
   /** 從目標往鏡頭的方向（遮擋判斷用） */
   toward(): Vec3 {
     return towardCamera(this.params);

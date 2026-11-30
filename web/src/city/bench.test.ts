@@ -9,26 +9,26 @@ describe('parseScenarios', () => {
     expect(ALL_SCENARIOS).toHaveLength(6);
   });
 
-  it('retro 是測試街區的五種畫面', () => {
+  it('retro 是測試街區的三種畫面', () => {
     expect(parseScenarios('retro')).toEqual(RETRO_SCENARIOS);
-    expect(RETRO_SCENARIOS.map((s) => s.view)).toEqual(['3d', '2d', 'shear', 'a', 'b']);
+    expect(RETRO_SCENARIOS.map((s) => s.view)).toEqual(['3d', '2d', 'retro']);
     expect(RETRO_SCENARIOS.every((s) => s.place === 'block')).toBe(true);
     expect(ALL_SCENARIOS.every((s) => s.view === '3d' || s.view === '2d')).toBe(true);
   });
 
   it('逗號分開的模式-地點', () => {
-    expect(parseScenarios('3d-center, 2d-home, shear-center')).toEqual([
+    expect(parseScenarios('3d-center, 2d-home, retro-block')).toEqual([
       { view: '3d', place: 'center' },
       { view: '2d', place: 'home' },
-      { view: 'shear', place: 'center' }
+      { view: 'retro', place: 'block' }
     ]);
   });
 
   it('有一個看不懂就整個不收', () => {
     expect(parseScenarios('3d-center,4d-home')).toBeNull();
     expect(parseScenarios('3d')).toBeNull();
-    expect(parseScenarios('tilt-orbit')).toBeNull();
-    expect(parseScenarios('a-orbit')).toBeNull();
+    expect(parseScenarios('retro-orbit')).toBeNull();
+    expect(parseScenarios('shear-center')).toBeNull();
   });
 });
 

@@ -5,23 +5,23 @@
 import type * as THREE from 'three';
 import { onlySeason, weatherAt, type Season } from './season';
 import type { RetroCamParams } from './retro/camera';
-import type { RetroArtMode } from './retro/look';
+import type { RetroArt } from './retro/look';
 
-/** 3d、2d 是現有兩種；tilt、shear 是 Retro 2.5D 樣板的兩種鏡頭（S210） */
-export type BenchView = '3d' | '2d' | 'tilt' | 'shear' | 'a' | 'b';
+/** 3d、2d 是現有兩種；retro 是 Retro 2.5D（S213 起照美術規範：shear 50°、方案 B 的畫面處理） */
+export type BenchView = '3d' | '2d' | 'retro';
 /** orbit 俯瞰、center 城中心走路、home 住家門口走路、block 測試街區（蓋好的樓最多那個街區的南側人行道，S211） */
 export type BenchPlace = 'orbit' | 'center' | 'home' | 'block';
 export type BenchScenario = { view: BenchView; place: BenchPlace };
 export type BenchWeather = 'clear' | 'rain' | 'snow';
 
-const VIEWS: readonly BenchView[] = ['3d', '2d', 'tilt', 'shear', 'a', 'b'];
+const VIEWS: readonly BenchView[] = ['3d', '2d', 'retro'];
 const PLACES: readonly BenchPlace[] = ['orbit', 'center', 'home', 'block'];
 /** `all`：現有兩種模式的基準（3d、2d × 三個地點） */
 export const ALL_SCENARIOS: BenchScenario[] = (['orbit', 'center', 'home'] as const).flatMap((place) => (['3d', '2d'] as const).map((view) => ({ view, place })));
-/** `retro`：測試街區的 3D、2D、Retro shear（S210 原本的樣子）、方案 A、方案 B 一起比（S211；tilt 使用者沒選，不放） */
-export const RETRO_SCENARIOS: BenchScenario[] = (['3d', '2d', 'shear', 'a', 'b'] as const).map((view) => ({ view, place: 'block' }));
+/** `retro`：測試街區的 3D、2D、Retro 一起比 */
+export const RETRO_SCENARIOS: BenchScenario[] = VIEWS.map((view) => ({ view, place: 'block' }));
 
-/** `?bench=` 的值：空的或 all 是現有兩種模式的全部情境、retro 是城中心四種畫面，否則是逗號分開的「模式-地點」（例如 `3d-center,tilt-center`）；有一個認不得回 null。 */
+/** `?bench=` 的值：空的或 all 是現有兩種模式的全部情境、retro 是測試街區三種畫面，否則是逗號分開的「模式-地點」（例如 `3d-center,retro-block`）；有一個認不得回 null。 */
 export function parseScenarios(text: string): BenchScenario[] | null {
   const t = text.trim();
   if (t === '' || t === 'all' || t === '1') return ALL_SCENARIOS;
@@ -30,7 +30,7 @@ export function parseScenarios(text: string): BenchScenario[] | null {
   for (const part of t.split(',')) {
     const [view, place] = part.trim().split('-') as [BenchView, BenchPlace];
     if (!VIEWS.includes(view) || !PLACES.includes(place)) return null;
-    if (view !== '3d' && view !== '2d' && place === 'orbit') return null; // Retro 只在走路時接管畫面，俯瞰量到的其實是 3D
+    if (view === 'retro' && place === 'orbit') return null; // Retro 只在走路時接管畫面，俯瞰量到的其實是 3D
     out.push({ view, place });
   }
   return out;
@@ -148,7 +148,7 @@ export function summarize(scenario: BenchScenario, samples: readonly FrameSample
 }
 
 /** 量測前的時間與季節覆寫、是不是在走路、畫面模式 */
-export type BenchState = { minute: number | null; season: Season | null; walking: boolean; view2d: boolean; retro: RetroCamParams | null; art: RetroArtMode };
+export type BenchState = { minute: number | null; season: Season | null; walking: boolean; view2d: boolean; retro: RetroCamParams | null; art: RetroArt; cut: number };
 
 /** 給量測器用的場景介面（CityScene 實作；不直接 import CityScene，免得互相引用）。 */
 export interface BenchTarget {

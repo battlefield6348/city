@@ -13,7 +13,7 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
   - 正式 build 設 `esbuild.minifyIdentifiers: false`（2026-11-24 部署 build 失敗）：esbuild 把變數改名成 `of`，產生 `of/2`，Vite 7.3 內建的舊版 es-module-lexer 當成正規表示式、報 `Parse error @:行:列`（acorn、Rollup、新版 lexer 都解析得過，只有它不行）；改名照整個 chunk 分配，任何改動都可能撞上，所以整個關掉（CityView gzip 多約 86 KB）。Vite 內建 lexer 升到 2.x 再拿掉
   - **驗 build 要開遊玩模式**：`VITE_PLAY_MODE=on npm run build`（部署就是開著的）；沒開時城市玩法大多被 tree-shake 掉，上面那種錯根本不會出現。最保險是照部署跑 `docker build -f deploy/web.Dockerfile --build-arg VITE_PLAY_MODE=on .`
 - `index.html`：`<head>` 裡有一段 inline script，JS 載入前就照 localStorage `iini.theme` 與系統深淺色設好 `<html data-theme>`，深色時先塗 `#101014` 底，重新整理不會閃白；判斷規則要跟 `src/stores/theme.ts` 一致，改一邊要改另一邊
-- `env.d.ts`：Vite 型別與 `VITE_PLAY_MODE`（S52 遊玩模式，`src/play.ts` 讀）、`VITE_BENCH`（S209，`on` 時正式建置也能用網址 `?bench` 跑城市效能基準，見 `src/city/bench.ts`；部署不要開）；開發時寫在 `web/.env.local`（已 gitignore），改了要重開 dev server
+- `env.d.ts`：Vite 型別與 `VITE_PLAY_MODE`（S52 遊玩模式，`src/play.ts` 讀）、`VITE_BENCH`（S209，`on` 時正式建置也能用網址 `?bench` 跑城市效能基準，見 `src/city/bench.ts`；部署不要開）、`VITE_RETRO`（S213，`on` 時正式建置的畫面按鈕多 Retro 2.5D，見 `src/play.ts`；各項功能適配完成前部署不要開）；開發時寫在 `web/.env.local`（已 gitignore），改了要重開 dev server
 - `src/main.ts`：掛 pinia 與 router
 - `src/App.vue`：naive-ui 外框（頁首 + 內容區）；S89 在主題與訊息 provider 內掛載 `issues/CompletionPrompt.vue`，共用父工單完成前的子單確認視窗
 - `src/router/index.ts`：路由表，頁面一律 lazy import
@@ -77,5 +77,4 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
 - S188：`public/sounds/titan/theme.mp3` 巨人變身時城裡的人播放的音樂（使用者 2026-11-26 提供），來源與授權未記錄，見同層 `License.txt`
 - S197：`public/textures/scout/emblem.png` 鉤索兵披風背後的徽章（使用者 2026-11-26 提供的圖，去白底裁切），來源與授權沒記錄，見同層 `License.txt`；`src/city/scoutModel.ts` 用
 - S202：`public/models/poly-pizza/sprayer.glb`（milanesa0639）、`hose-reel.glb`（J-Toastie），CC-BY 3.0，後院幫寵物豬洗澡的噴壺與水管捲盤，作者寫在同層 `License.txt`
-- S211：`public/sprites/retro-actors/actors.png` 是 Retro 2.5D 方案 A 的人物圖集（從 Kenney Mini Characters 烤的 CC0 衍生圖，`tools/bake-retro-sprites.cjs` 產生，見同層 `License.txt`）
 - S205：`public/flight/<航線>/`（`photo.jpg`、`height.bin`、`meta.json`）是景點航線地標一帶的航空照片與標高：`fuji/` 國土地理院、`yushan/` 內政部國土測繪中心照片＋USGS SRTM 地形（出典要標示，見各自的 `License.txt`），由 `tools/fetch-flight-terrain.cjs` 產生，`src/city/flight/terrain.ts` 讀

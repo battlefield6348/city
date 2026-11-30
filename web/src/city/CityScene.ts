@@ -218,10 +218,8 @@ import { PLAY } from '@/play';
 import { BenchProbe, type BenchPlace, type BenchState, type BenchView } from './bench';
 import { RETRO_DISTANCE, RetroView } from './retro/RetroView';
 import { CUT_RADIUS, cutawayOff, patchCutawayTree, setCutaway } from './retro/cutaway';
-import type { RetroCamParams } from './retro/camera';
+import { DEFAULT_RETRO, type RetroCamParams } from './retro/camera';
 import { DEFAULT_ART, LowRes, patchToonTree, setBands, type RetroArt } from './retro/look';
-import { MAX_SPRITE_ACTORS, SpriteActors, type SpriteActor } from './retro/spriteActors';
-import { modelIndex } from './retro/spriteAtlas';
 import { METERS_PER_UNIT } from './phone';
 import { commit, evading, shareStars, tickWanted, WANTED_NONE, MAX_STARS, type Crime, type Wanted } from './wanted';
 import { fallJet, JET_COUNT, JET_RESPAWN, JET_SEE, leaveJet, missOffset, spawnJet, stepJet, type PoliceJet } from './policeJets';
@@ -432,6 +430,8 @@ const THIRD_DISTANCE = 1.6;
 const THIRD_SHOULDER = 0.3;
 // 自己的角色（Kenney Mini Characters，哪一個由 setAvatar 決定）縮到約 1.75 公尺高
 const AVATAR_HEIGHT = 0.47;
+// Retro 瞄準的吸附範圍（S213）：游標射線離目標中心多近就朝它打（人瘦、天上的東西大又快）
+const RETRO_AIM_SNAP = { person: 0.35, car: 0.6, air: 1.5 } as const;
 const EXCLAIM_TOP = AVATAR_HEIGHT + 0.06; // 驚嘆號底部在腳底上多高（S159）
 const HEAD_TURN = 1.1; // 居民轉頭看按鈴的人最多轉多少（S159）
 // 開車（S25）：離車身中心這麼近按 F 上車；下車站在車的左側；追車鏡頭在車後上方
@@ -2986,10 +2986,9 @@ export class CityScene {
   /** 遮擋開不開、半徑（開發面板調） */
   retroCut = CUT_RADIUS;
   private retroPatchAt = 0;
-  /** A/B 美術樣板（S211）：none 是 S210 原本的樣子；a 人物畫成 Sprite、b 沿用 3D 人物，兩者共用低解析度、分段光照、色階（開發面板調） */
+  /** Retro 畫面處理（S211 起，S212 定案方案 B）：低解析度、分段光照、色階（開發面板調） */
   retroArt: RetroArt = { ...DEFAULT_ART };
   private lowRes: LowRes | null = null;
-  private sprites: SpriteActors | null = null;
 
   constructor(
     private container: HTMLElement,
@@ -3522,6 +3521,12 @@ export class CityScene {
       const w = this.pixelPoint();
       if (!w || Math.hypot(w.x - this.eye.x, w.z - this.eye.z) > PING_RANGE) return null;
       return { x: w.x, y: 0, z: w.z };
+    }
+    if (this.liveRetro) {
+      // Retro（S213）：游標射線跟腳下那層的交點（aimRay 是水平的，打不到地面）
+      const w = this.retroCursorAt(this.feet());
+      if (!w || Math.hypot(w.x - this.eye.x, w.z - this.eye.z) > PING_RANGE) return null;
+      return { x: w.x, y: w.y, z: w.z };
     }
     const { origin, dir } = this.aimRay();
     this.raycaster.set(origin, dir);
@@ -4509,6 +4514,9 @@ export class CityScene {
       this.retro = null;
       cutawayOff();
       setBands(0);
+      // 小畫面（render target）關掉就放掉，反覆切換不累積（S213）；材質上的分段光照、遮擋留著，uniform 0 時跳過
+      this.lowRes?.dispose();
+      this.lowRes = null;
       return;
     }
     if (this.pixelOn) this.setView2d(false);
@@ -4516,6 +4524,8 @@ export class CityScene {
     else {
       this.retro = new RetroView(params);
       this.retroPatchAt = 0;
+      this.endRebuild(true); // 擺盪重蓋（S189）只有 3D，同 setView2d
+      this.pointerAt = null; // 3D 走路時不記游標位置，這個是俯瞰時留下的舊點；滑鼠動了才有
       if (document.pointerLockElement) document.exitPointerLock(); // Retro 跟 2D 一樣不鎖游標
     }
   }
@@ -4529,16 +4539,55 @@ export class CityScene {
     return this.mode === 'walk' ? this.retro : null;
   }
 
+  /**
+   * Retro 畫面上游標的射線（S213）：鏡頭是正交加剪切，three 的 setFromCamera 用固定的鏡頭前方當方向會錯，
+   * 改成把游標的近、遠兩點各自反投影再連起來。不是 Retro 畫面或游標不在畫面上回 null。
+   */
+  private retroCursorRay(): THREE.Ray | null {
+    const retro = this.liveRetro;
+    if (!retro?.ready || !this.pointerAt) return null;
+    const w = this.container.clientWidth || 1;
+    const h = this.container.clientHeight || 1;
+    const x = (this.pointerAt.x / w) * 2 - 1;
+    const y = -(this.pointerAt.y / h) * 2 + 1;
+    const near = new THREE.Vector3(x, y, -1).unproject(retro.camera);
+    const far = new THREE.Vector3(x, y, 1).unproject(retro.camera);
+    return new THREE.Ray(near, far.sub(near).normalize());
+  }
+
+  /** Retro：游標指到的、跟 y 這個高度的水平面交點（瞄準照胸口高度平射，同 2D） */
+  private retroCursorAt(y: number): THREE.Vector3 | null {
+    return this.retroCursorRay()?.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), new THREE.Vector3()) ?? null;
+  }
+
+  /** Retro：游標射線離哪個能打的目標最近（垂直距離在吸附範圍內），回它的位置；都不夠近是 null */
+  private retroAimTarget(): { x: number; y: number; z: number } | null {
+    const ray = this.retroCursorRay();
+    if (!ray) return null;
+    let best: { x: number; y: number; z: number } | null = null;
+    let bestD = Infinity;
+    const p = new THREE.Vector3();
+    for (const t of this.aimTargets()) {
+      if (t.wreck) continue;
+      const d = ray.distanceToPoint(p.set(t.at.x, t.at.y, t.at.z));
+      if (d < RETRO_AIM_SNAP[t.kind] && d < bestD) {
+        bestD = d;
+        best = t.at;
+      }
+    }
+    return best;
+  }
+
   /** 游標不鎖、照樣能打能換武器的畫面：2D 與 Retro */
   private get freeCursor(): boolean {
     return this.pixelOn || !!this.liveRetro;
   }
 
-  /** 效能基準切畫面模式：3D、2D、Retro（tilt／shear） */
+  /** 效能基準切畫面模式：3D、2D、Retro（照美術規範的預設） */
   benchView(view: BenchView) {
-    if (view !== '3d' && view !== '2d') {
-      this.setRetro({ projection: view === 'tilt' ? 'tilt' : 'shear' });
-      this.retroArt.mode = view === 'a' || view === 'b' ? view : 'none';
+    if (view === 'retro') {
+      this.setRetro({ ...DEFAULT_RETRO });
+      this.retroArt = { ...DEFAULT_ART };
       return;
     }
     this.setRetro(null);
@@ -4557,7 +4606,7 @@ export class CityScene {
   }
 
   benchSnapshot(): BenchState {
-    return { minute: this.clockOverride, season: this.seasonOverride, walking: this.mode === 'walk', view2d: this.pixelOn, retro: this.retroParams(), art: this.retroArt.mode };
+    return { minute: this.clockOverride, season: this.seasonOverride, walking: this.mode === 'walk', view2d: this.pixelOn, retro: this.retroParams(), art: { ...this.retroArt }, cut: this.retroCut };
   }
 
   benchRestore(s: BenchState) {
@@ -4566,7 +4615,8 @@ export class CityScene {
     this.setRetro(null);
     this.setView2d(s.view2d);
     if (s.retro) this.setRetro(s.retro);
-    this.retroArt.mode = s.art;
+    this.retroArt = { ...s.art };
+    this.retroCut = s.cut;
     if (!s.walking) this.benchGo('orbit');
   }
 
@@ -10600,6 +10650,16 @@ export class CityScene {
       if (dir.lengthSq() < 1e-6) dir.set(0, 0, -1);
       return { origin, dir: dir.normalize() };
     }
+    if (this.liveRetro) {
+      // Retro（S213）：游標射線靠近人、車、天上的目標就往它的實際位置打（同 2D 的 aimPoint，打得到直升機、飛機）；
+      // 不然從胸口照胸口高度往游標打；游標不在畫面上就往畫面上方
+      const origin = this.eye.clone().setY(this.eye.y - 0.15);
+      const snap = this.retroAimTarget();
+      const at = snap ?? this.retroCursorAt(origin.y);
+      const dir = at ? new THREE.Vector3(at.x - origin.x, snap ? at.y - origin.y : 0, at.z - origin.z) : this.liveRetro.forward();
+      if (dir.lengthSq() < 1e-6) dir.copy(this.liveRetro.forward());
+      return { origin, dir: dir.normalize() };
+    }
     this.raycaster.setFromCamera(this.inCar ? CAR_AIM : SCREEN_CENTER, this.camera);
     return { origin: this.raycaster.ray.origin.clone(), dir: this.raycaster.ray.direction.clone() };
   }
@@ -10618,8 +10678,8 @@ export class CityScene {
     const launch = grenadeLaunch(power);
     const { origin, dir } = this.aimRay();
     const pos = origin.addScaledVector(dir, 0.2);
-    const cursor = this.pixelOn ? this.pixelPoint() : null;
-    // 2D：落在游標，蓄力只決定最遠到哪（lob）
+    const cursor = this.pixelOn ? this.pixelPoint() : this.liveRetro ? this.retroCursorAt(this.feet()) : null;
+    // 2D、Retro（S213）：落在游標，蓄力只決定最遠到哪（lob）
     const vel = cursor ? new THREE.Vector3().copy(lob(cursor.x - pos.x, cursor.z - pos.z, power, GRENADE_GRAVITY)) : dir.multiplyScalar(launch.speed).add(new THREE.Vector3(0, launch.up, 0));
     this.spawnGrenade(pos, vel, false);
     this.myShots.push([1, ...r2v(pos), ...r2v(vel)]);
@@ -16771,6 +16831,18 @@ export class CityScene {
       if ((b?.key ?? null) !== this.hovered) this.setHovered(b);
       return;
     }
+    if (this.liveRetro) {
+      // Retro（S213）：游標沿 Retro 鏡頭的射線打到的第一棟，離人 TARGET_RANGE 內才算；游標不在畫面上就沒有
+      let b: Building | null = null;
+      const ray = this.retroCursorRay();
+      if (ray) {
+        this.raycaster.ray.copy(ray);
+        const hit = this.firstHit(true);
+        if (hit && Math.hypot(hit.point.x - this.eye.x, hit.point.z - this.eye.z) <= TARGET_RANGE) b = hit.b;
+      }
+      if ((b?.key ?? null) !== this.hovered) this.setHovered(b);
+      return;
+    }
     this.pointer.set(0, 0);
     this.raycaster.setFromCamera(this.pointer, this.camera);
     this.raycaster.far = TARGET_RANGE;
@@ -16784,7 +16856,7 @@ export class CityScene {
     this.hovered = b?.key ?? null;
     this.paint();
     this.pixel?.setHover(this.pixelOn ? b : null);
-    const at = this.pixelOn && this.pointerAt ? this.pointerAt : { x: this.container.clientWidth / 2, y: this.container.clientHeight / 2 };
+    const at = this.freeCursor && this.pointerAt ? this.pointerAt : { x: this.container.clientWidth / 2, y: this.container.clientHeight / 2 };
     this.events.hover(b, at.x, at.y);
   }
 
@@ -19204,10 +19276,6 @@ export class CityScene {
 
   dispose() {
     this.lowRes?.dispose();
-    if (this.sprites) {
-      this.sprites.group.removeFromParent();
-      this.sprites.dispose();
-    }
     this.dropCombinerView();
     if (this.leviFlash) disposeLeviFlash(this.leviFlash);
     stopTitanTheme();
@@ -20893,7 +20961,7 @@ export class CityScene {
    */
   private startRebuild(): boolean {
     const b = this.hovered && this.layout?.buildings.find((x) => x.key === this.hovered);
-    if (!b || b.stage !== 'done' || b.floors < MIN_FLOORS || !this.models || !this.layout || this.pixelOn || this.driving || this.inVehicle || this.aboard || this.tower || this.kaiju || this.odm || this.seaPilot || this.seaCombat?.active || this.boating || this.interior || this.inOfficeRoom || this.cookCam.on || !this.canFight()) return false;
+    if (!b || b.stage !== 'done' || b.floors < MIN_FLOORS || !this.models || !this.layout || this.pixelOn || this.retro || this.driving || this.inVehicle || this.aboard || this.tower || this.kaiju || this.odm || this.seaPilot || this.seaCombat?.active || this.boating || this.interior || this.inOfficeRoom || this.cookCam.on || !this.canFight()) return false;
     const d = this.layout.districts.find((x) => x.key === b.districtKey);
     const door = d ? doorSide(b, d) : 's';
     const p = pickModel(b, door);
@@ -21370,7 +21438,7 @@ export class CityScene {
     // 開著狙擊鏡（右鍵按著）按左鍵開槍就是這樣（使用者回報開鏡時不能開槍）
     if (e.button >= 0 && this.aiming()) this.aimButton(e.button, (e.buttons & (e.button === 2 ? 2 : 1)) !== 0);
     // 3D 走路時不讀版面：getBoundingClientRect 會逼瀏覽器重新排版（CSS2D 標籤每格都在動），游標鎖著時事件又很密，畫面會卡頓
-    if (this.mode !== 'orbit' && !this.pixelOn) return;
+    if (this.mode !== 'orbit' && !this.freeCursor) return; // 2D、Retro 走路時游標就是準心，要記位置（S213）
     const rect = this.container.getBoundingClientRect();
     this.pointerAt = { x: e.clientX - rect.left, y: e.clientY - rect.top };
     if (this.mode !== 'orbit' && !(this.pixelOn && this.mode === 'choose')) return;
@@ -22228,11 +22296,11 @@ export class CityScene {
       for (const g of [this.city, this.suburbGroup]) {
         if (!g) continue;
         patchCutawayTree(g);
-        if (art.mode !== 'none') patchToonTree(g);
+        if (art.on) patchToonTree(g);
       }
-      if (art.mode === 'b') for (const r of this.characterRoots()) patchToonTree(r);
+      if (art.on) for (const r of this.characterRoots()) patchToonTree(r);
     }
-    setBands(art.mode === 'none' ? 0 : art.bands);
+    setBands(art.on ? art.bands : 0);
     const feet = new THREE.Vector3(this.eye.x, this.eye.y - EYE_HEIGHT, this.eye.z);
     retro.update(feet, this.camera.aspect, dt);
     if (this.retroCut > 0) setCutaway({ x: feet.x, y: feet.y + 0.35, z: feet.z }, retro.toward(), this.retroCut);
@@ -22243,50 +22311,21 @@ export class CityScene {
       fog.near += RETRO_DISTANCE;
       fog.far += RETRO_DISTANCE;
     }
-    // 方案 A：人物的 3D 骨架這格藏起來，同一個位置畫 Sprite（畫完放回）
-    const hidden: THREE.Object3D[] = [];
     try {
-      if (art.mode === 'a') this.spriteSwap(retro, hidden);
-      if (art.mode === 'none') this.renderer.render(this.scene, retro.camera);
+      if (!art.on) this.renderer.render(this.scene, retro.camera);
       else (this.lowRes ??= new LowRes()).render(this.renderer, this.scene, retro.camera, art.pixel, art.levels);
     } finally {
       if (fog && span) [fog.near, fog.far] = span;
-      for (const o of hidden) o.visible = true;
-      if (this.sprites) this.sprites.group.visible = false;
     }
   }
 
-  /** 畫得出來的人物骨架：自己、居民、別人（S211 方案 A／B 用） */
+  /** 畫得出來的人物骨架：自己、居民、別人（分段光照也要套在人物上） */
   private characterRoots(): THREE.Object3D[] {
     const roots: THREE.Object3D[] = [];
     if (this.avatar) roots.push(this.avatar.root);
     for (const r of this.resRigs.values()) roots.push(r.root);
     for (const p of this.peers.values()) if (p.rig) roots.push(p.rig.root);
     return roots;
-  }
-
-  /** 方案 A（S211）：看得到的人物換成 Sprite，藏起來的骨架放進 hidden（呼叫的人畫完放回，例外也一樣） */
-  private spriteSwap(retro: RetroView, hidden: THREE.Object3D[]) {
-    const sprites = (this.sprites ??= new SpriteActors());
-    if (!sprites.group.parent) this.scene.add(sprites.group);
-    if (!sprites.ready) return;
-    const actors: SpriteActor[] = [];
-    const pos = new THREE.Vector3();
-    const fwd = new THREE.Vector3();
-    const add = (root: THREE.Object3D, model: number, pose: string, action: THREE.AnimationAction | undefined) => {
-      if (!root.visible || actors.length >= MAX_SPRITE_ACTORS) return; // 畫不下的照舊畫 3D，不要藏了又不畫
-      root.getWorldPosition(pos);
-      root.getWorldDirection(fwd);
-      const clip = action?.getClip();
-      actors.push({ x: pos.x, y: pos.y, z: pos.z, heading: Math.atan2(fwd.x, fwd.z), model, pose, phase: clip && clip.duration > 0 ? action!.time / clip.duration : 0 });
-      root.visible = false;
-      hidden.push(root);
-    };
-    if (this.avatar) add(this.avatar.root, modelIndex(this.avatarName), this.avatar.pose, this.avatar.actions[this.avatar.pose]);
-    for (const r of this.resRigs.values()) add(r.root, r.model, r.pose, r.actions[r.pose]);
-    for (const p of this.peers.values()) if (p.rig) add(p.rig.root, modelIndex(p.rigName), p.rig.pose, p.rig.actions[p.rig.pose]);
-    sprites.update(actors, retro.params, this.nightShown);
-    sprites.group.visible = true;
   }
 
   /**

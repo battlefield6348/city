@@ -79,7 +79,7 @@ describe('全城素材清冊', () => {
     for (const a of registry.assets) {
       expect(CHECKS, `${a.id} 的 check`).toContain(a.check);
       expect(['使用中', '不使用'], `${a.id} 的 classic`).toContain(a.classic);
-      expect(['沿用', '退場', '樣板不採用', '不適用'], `${a.id} 的 retro`).toContain(a.retro);
+      expect(['沿用', '退場', '不適用'], `${a.id} 的 retro`).toContain(a.retro);
     }
   });
 
