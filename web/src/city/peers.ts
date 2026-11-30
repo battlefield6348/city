@@ -98,8 +98,8 @@ export interface PeerWire {
   sc?: 1; // 一直穿調查兵團衣服（S197）
   cb?: number[]; // 合體機器人報到（S207）：[角色 0 頭胸／1 手／2 腳, 出擊時間毫秒]
   pg?: PigWireCode; // /pig 變身大豬（1~13 種款式）
-  pp?: 1 | 2; // 豬特殊姿勢（1 水窪、2 木頭豬坐下長葉）
-  pa?: [1 | 2 | 3, number]; // 豬主動技能：[1 噴火／2 水槍／3 飛葉快刀, 觸發序號]
+  pp?: 1 | 2 | 3 | 4; // 豬特殊姿勢（1 水窪、2 木頭豬坐下、3 懶豬趴枕頭、4 天使豬念佛經）
+  pa?: [1 | 2 | 3 | 4, number]; // 豬主動技能：[1 噴火／2 水槍／3 飛葉快刀／4 幽靈索命, 觸發序號]
   og?: 1 | 2; // 鉤索飛行噴瓦斯（別人照他的位置畫白煙）
   oa?: [number, number, number]; // 鉤索釘點（世界座標）
   lv?: 1; // 鉤索旋轉斬中（比巨人高時出刀，leviSpin.ts）
@@ -195,9 +195,11 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     avatar,
     ...(d.sc === 1 ? { scout: true } : {}),
     ...(d.m === 'walk' && parsePigKind(d.pg) ? { pig: parsePigKind(d.pg) } : {}),
-    ...(d.m === 'walk' && (d.pp === 1 || d.pp === 2) ? { pigPose: d.pp === 1 ? 'puddle' : 'woodsit' } : {}),
-    ...(d.m === 'walk' && Array.isArray(d.pa) && d.pa.length === 2 && (d.pa[0] === 1 || d.pa[0] === 2 || d.pa[0] === 3) && typeof d.pa[1] === 'number' && Number.isInteger(d.pa[1]) && d.pa[1] > 0
-      ? { pigAct: { kind: d.pa[0] === 1 ? 'fire' : d.pa[0] === 2 ? 'water' : 'leaf', seq: d.pa[1] } }
+    ...(d.m === 'walk' && (d.pp === 1 || d.pp === 2 || d.pp === 3 || d.pp === 4)
+      ? { pigPose: d.pp === 1 ? 'puddle' : d.pp === 2 ? 'woodsit' : d.pp === 3 ? 'lazysleep' : 'chant' }
+      : {}),
+    ...(d.m === 'walk' && Array.isArray(d.pa) && d.pa.length === 2 && (d.pa[0] === 1 || d.pa[0] === 2 || d.pa[0] === 3 || d.pa[0] === 4) && typeof d.pa[1] === 'number' && Number.isInteger(d.pa[1]) && d.pa[1] > 0
+      ? { pigAct: { kind: d.pa[0] === 1 ? 'fire' : d.pa[0] === 2 ? 'water' : d.pa[0] === 3 ? 'leaf' : 'haunt', seq: d.pa[1] } }
       : {}),
     ...(d.m === 'walk' && (d.og === 1 || d.og === 2) ? { gas: d.og } : {}),
     ...(d.m === 'walk' && d.lv === 1 ? { levi: true } : {}),

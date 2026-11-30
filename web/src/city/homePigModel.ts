@@ -481,6 +481,47 @@ function getZzzTexture(): THREE.CanvasTexture | null {
   return tex;
 }
 
+function makeFishShadow(): THREE.Mesh {
+  const s = new THREE.Shape();
+  s.moveTo(0, 0.055);
+  s.quadraticCurveTo(0.028, 0.015, 0.01, -0.032);
+  s.lineTo(0.028, -0.062);
+  s.lineTo(0, -0.048);
+  s.lineTo(-0.028, -0.062);
+  s.lineTo(-0.01, -0.032);
+  s.quadraticCurveTo(-0.028, 0.015, 0, 0.055);
+  const g = new THREE.ShapeGeometry(s, 8);
+  g.rotateX(-Math.PI / 2);
+  return new THREE.Mesh(
+    g,
+    new THREE.MeshBasicMaterial({ color: '#0c4a6e', transparent: true, opacity: 0.56, depthWrite: false })
+  );
+}
+
+const sutraTexCache = new Map<string, THREE.CanvasTexture>();
+function getSutraCharTexture(ch: string): THREE.CanvasTexture | null {
+  const hit = sutraTexCache.get(ch);
+  if (hit) return hit;
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.font = 'bold 84px "Microsoft JhengHei", serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(251, 191, 36, 0.9)';
+  ctx.shadowBlur = 14;
+  ctx.fillStyle = '#fef08a';
+  ctx.fillText(ch, 64, 68);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  sutraTexCache.set(ch, tex);
+  return tex;
+}
+
 function makeBoxingGlove(): THREE.Group {
   const g = new THREE.Group();
   const red = new THREE.MeshLambertMaterial({ color: '#dc2626' });
@@ -731,6 +772,15 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
   puddleRing2.rotation.x = -Math.PI / 2;
   puddleRing2.position.y = 0.031;
   puddleRing2.renderOrder = 6;
+  // 水窪裡悠游的 3 條小魚陰影
+  const puddleFish = Array.from({ length: 3 }, (_, i) => {
+    const f = makeFishShadow();
+    f.position.y = 0.028;
+    f.renderOrder = 6;
+    f.scale.setScalar(0.85 + i * 0.16);
+    puddleGroup.add(f);
+    return { mesh: f, r: 0.18 + i * 0.085, speed: (i % 2 === 0 ? 1 : -1) * (1.1 + i * 0.35), phase: i * 2.1 };
+  });
   puddleGroup.add(puddleRing, puddleRing2);
   puddleGroup.visible = false;
   root.add(puddleGroup);
@@ -831,6 +881,48 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
     rig.add(sp);
     return { sp, mat, phase: i * 0.25 };
   });
+
+  // 懶豬專屬：按 Z 趴下時墊在頭下的澎澎枕頭
+  const lazyPillow = new THREE.Group();
+  const pillowBody = new THREE.Mesh(
+    new THREE.SphereGeometry(0.14, 14, 10),
+    new THREE.MeshLambertMaterial({ color: '#f8fafc' })
+  );
+  pillowBody.scale.set(1.28, 0.34, 0.82);
+  const pillowTrim = new THREE.Mesh(
+    new THREE.TorusGeometry(0.135, 0.012, 8, 22),
+    new THREE.MeshLambertMaterial({ color: '#93c5fd' })
+  );
+  pillowTrim.rotation.x = Math.PI / 2;
+  pillowTrim.scale.set(1.22, 0.8, 1);
+  lazyPillow.add(pillowBody, pillowTrim);
+  lazyPillow.position.set(0, 0.042, 0.22);
+  lazyPillow.visible = false;
+  root.add(lazyPillow);
+
+  // 天使豬專屬：念佛經超度時的金色佛經字環與範圍光圈
+  const sutraGroup = new THREE.Group();
+  const sutraRingMat = new THREE.MeshBasicMaterial({
+    color: '#fde047',
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false
+  });
+  const sutraRing = new THREE.Mesh(new THREE.RingGeometry(2.55, 2.68, 48), sutraRingMat);
+  sutraRing.rotation.x = -Math.PI / 2;
+  sutraRing.position.y = 0.025;
+  sutraRing.renderOrder = 5;
+  sutraGroup.add(sutraRing);
+  const SUTRA_CHARS = ['南', '無', '阿', '彌', '陀', '佛'];
+  const sutraSprites = SUTRA_CHARS.map((ch, i) => {
+    const mat = new THREE.SpriteMaterial({ map: getSutraCharTexture(ch), transparent: true, opacity: 0.92, depthWrite: false });
+    const sp = new THREE.Sprite(mat);
+    sp.scale.setScalar(0.16);
+    sutraGroup.add(sp);
+    return { sp, mat, idx: i };
+  });
+  sutraGroup.visible = false;
+  root.add(sutraGroup);
 
   const applyKind = () => {
     const isGold = kind === 'gold';
@@ -1054,7 +1146,7 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
       return;
     }
 
-    // 水豬水窪淡入／移動自動淡出
+    // 水豬水窪淡入／移動自動淡出＋魚影悠游
     if (kind === 'water') {
       const wantPuddle = posture === 'puddle' && !moving ? 1 : 0;
       puddleOpacity += (wantPuddle - puddleOpacity) * Math.min(1, step * 10);
@@ -1065,6 +1157,30 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
         puddleRingMat.opacity = (0.45 + Math.sin(clock * 3.5) * 0.2) * puddleOpacity;
         puddleRing.scale.setScalar(0.88 + ((clock * 0.55) % 0.35));
         puddleRing2.scale.setScalar(0.85 + (((clock * 0.55) + 0.18) % 0.35));
+        for (const f of puddleFish) {
+          const a = clock * f.speed + f.phase;
+          const x = Math.cos(a) * f.r;
+          const z = Math.sin(a) * f.r;
+          f.mesh.position.set(x, 0.028, z);
+          // 魚頭朝向游動切線方向＋微擺尾
+          const tangent = f.speed > 0 ? Math.atan2(-Math.sin(a), Math.cos(a)) : Math.atan2(Math.sin(a), -Math.cos(a));
+          f.mesh.rotation.y = tangent + Math.sin(clock * 9 + f.phase) * 0.14;
+          (f.mesh.material as THREE.MeshBasicMaterial).opacity = 0.56 * puddleOpacity;
+        }
+      }
+    }
+
+    // 懶豬趴在枕頭上
+    lazyPillow.visible = kind === 'lazy' && posture === 'lazysleep' && !moving;
+
+    // 天使豬念佛經超度光環與佛經字
+    const chanting = kind === 'angel' && posture === 'chant';
+    sutraGroup.visible = chanting;
+    if (chanting) {
+      sutraRingMat.opacity = 0.24 + (Math.sin(clock * 3.2) * 0.5 + 0.5) * 0.18;
+      for (const s of sutraSprites) {
+        const a = clock * 0.9 + (s.idx / sutraSprites.length) * Math.PI * 2;
+        s.sp.position.set(Math.cos(a) * 0.62, 0.34 + Math.sin(clock * 2.4 + s.idx) * 0.07, Math.sin(a) * 0.62);
       }
     }
 
@@ -1077,6 +1193,15 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
         extraLeaves.scale.setScalar(extraLeafScale);
         headLeaf.rotation.z = Math.sin(clock * 2.5) * 0.08;
       }
+    }
+
+    if (kind === 'lazy' && posture === 'lazysleep' && !moving) {
+      strideAmt = 0;
+      rig.position.y = -0.06 + Math.sin(clock * 1.6) * 0.004;
+      rig.rotation.set(0.08, 0, 0.12);
+      rig.scale.set(1.04 * sx, (0.86 + Math.sin(clock * 1.6) * 0.015) * sy, 1.04 * sz);
+      applyLegStride(soft, walkPhase, 0, 1);
+      return;
     }
 
     const isSitting = seated || posture === 'woodsit' || (kind === 'water' && posture === 'puddle' && !moving);
@@ -1111,6 +1236,7 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
     greenGlowMat.dispose();
     haloGlowMat.dispose();
     for (const z of zzzSprites) z.mat.dispose();
+    for (const s of sutraSprites) s.mat.dispose();
     root.removeFromParent();
     root.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;

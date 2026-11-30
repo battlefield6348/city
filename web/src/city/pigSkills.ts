@@ -2,9 +2,12 @@ import * as THREE from 'three';
 
 interface VenomDecal {
   mesh: THREE.Mesh;
+  x: number;
+  z: number;
   age: number;
   life: number;
   baseScale: number;
+  fromPeer: boolean;
 }
 
 interface SkillParticle {
@@ -14,7 +17,7 @@ interface SkillParticle {
   vz: number;
   age: number;
   life: number;
-  kind: 'fire' | 'water';
+  kind: 'fire' | 'water' | 'haunt';
   baseScale: number;
 }
 
@@ -61,8 +64,8 @@ export class PigSkillFx {
     this.venomGeo.rotateX(-Math.PI / 2);
   }
 
-  /** 綠豬移動時在腳下留下毒液痕跡（約 2.8 秒漸淡消失）。 */
-  addVenom(x: number, y: number, z: number) {
+  /** 綠豬移動時在腳下留下毒液痕跡（約 2.8 秒漸淡消失；fromPeer=true 代表別人的毒，踩到會扣血）。 */
+  addVenom(x: number, y: number, z: number, fromPeer = false) {
     if (this.venoms.length >= MAX_VENOM) {
       const old = this.venoms.shift()!;
       this.root.remove(old.mesh);
@@ -77,11 +80,51 @@ export class PigSkillFx {
     const mesh = new THREE.Mesh(this.venomGeo, mat);
     const sx = 0.7 + Math.random() * 0.65;
     const sz = 0.7 + Math.random() * 0.65;
-    mesh.position.set(x + (Math.random() - 0.5) * 0.14, y + 0.012, z + (Math.random() - 0.5) * 0.14);
+    const vx = x + (Math.random() - 0.5) * 0.14;
+    const vz = z + (Math.random() - 0.5) * 0.14;
+    mesh.position.set(vx, y + 0.014, vz);
     mesh.rotation.y = Math.random() * Math.PI * 2;
     mesh.scale.set(sx, 1, sz);
     this.root.add(mesh);
-    this.venoms.push({ mesh, age: 0, life: 2.6 + Math.random() * 0.8, baseScale: 1 });
+    this.venoms.push({ mesh, x: vx, z: vz, age: 0, life: 2.6 + Math.random() * 0.8, baseScale: 1, fromPeer });
+  }
+
+  /** 檢查座標是否踩在別隻毒豬留下的毒液上。 */
+  inPeerVenom(x: number, z: number): boolean {
+    return this.venoms.some((v) => v.fromPeer && Math.hypot(v.x - x, v.z - z) < 0.28);
+  }
+
+  /** 幽靈豬索命波：往前噴出一股詭異紫青幽魂波動。 */
+  spawnGhostCurse(origin: THREE.Vector3, heading: number) {
+    const fx = Math.sin(heading);
+    const fz = Math.cos(heading);
+    const colors = ['#c4b5fd', '#a855f7', '#67e8f9', '#e2e8f0'];
+    for (let i = 0; i < 18; i++) {
+      const spread = (Math.random() - 0.5) * 0.42;
+      const a = heading + spread;
+      const spd = 2.8 + Math.random() * 2.2;
+      const mat = new THREE.MeshBasicMaterial({
+        color: colors[i % colors.length]!,
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false
+      });
+      const mesh = new THREE.Mesh(this.sphereGeo, mat);
+      const baseScale = 0.05 + Math.random() * 0.045;
+      mesh.position.set(origin.x + fx * 0.34, origin.y + 0.36 + (Math.random() - 0.5) * 0.1, origin.z + fz * 0.34);
+      mesh.scale.setScalar(baseScale);
+      this.root.add(mesh);
+      this.particles.push({
+        mesh,
+        vx: Math.sin(a) * spd,
+        vy: (Math.random() - 0.4) * 0.3,
+        vz: Math.cos(a) * spd,
+        age: 0,
+        life: 0.55 + Math.random() * 0.25,
+        kind: 'haunt',
+        baseScale
+      });
+    }
   }
 
   /** 火焰豬噴火：朝 heading 方向噴出一股熾熱橘紅火焰粒子。 */

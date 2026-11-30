@@ -190,11 +190,11 @@ describe('/pig 變身同步 pg（S199）', () => {
     expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 6, pp: 1, pa: [2, 5] }, 8)).toMatchObject({ pig: 'water', pigPose: 'puddle', pigAct: { kind: 'water', seq: 5 } });
     expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 7, pp: 2, pa: [3, 9] }, 8)).toMatchObject({ pig: 'wood', pigPose: 'woodsit', pigAct: { kind: 'leaf', seq: 9 } });
     expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 8 }, 8)?.pig).toBe('fighter');
-    expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 9 }, 8)?.pig).toBe('angel');
+    expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 9, pp: 4 }, 8)).toMatchObject({ pig: 'angel', pigPose: 'chant' });
     expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 10 }, 8)?.pig).toBe('fairy');
-    expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 11 }, 8)?.pig).toBe('lazy');
+    expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 11, pp: 3 }, 8)).toMatchObject({ pig: 'lazy', pigPose: 'lazysleep' });
     expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 12 }, 8)?.pig).toBe('chubby');
-    expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 13 }, 8)?.pig).toBe('ghost');
+    expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 13, pa: [4, 7] }, 8)).toMatchObject({ pig: 'ghost', pigAct: { kind: 'haunt', seq: 7 } });
     expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0 }, 8)?.pig).toBeUndefined();
     expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 14 }, 8)?.pig).toBeUndefined();
     expect(parsePeer({ m: 'drive', x: 1, z: 2, h: 0, pg: 2 }, 8)?.pig).toBeUndefined();

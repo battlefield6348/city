@@ -2217,6 +2217,12 @@ export class CityScene {
   private pigActSeq = 0;
   private pigSkillCd = 0;
   private pigVenomTimer = 0;
+  private ghostAlt = 0; // 幽靈豬自由飛行高度（Space 飛升 / D 下降）
+  private venomHurtAt = 0; // 踩到別隻毒豬毒液的扣血節流
+  private waterHitAt = new Map<number, number>(); // 水豬水槍每個目標的扣血節流
+  private sutraHeard = 0; // 在天使豬旁邊聽佛經的累計秒數（滿 5 秒直接超度）
+  private sutraWarnSec = 0;
+  private sutraBeatAt = 0;
   private pigSkillFx = new PigSkillFx();
   private pigWasInHome = false;
   private playerPigView: PlayerPigView | null = null;
@@ -3286,9 +3292,12 @@ export class CityScene {
     if (this.scoutUniform) w.sc = 1; // 選了調查兵團角色：別人也畫成一直穿制服（S197）
     if (w.m === 'walk' && this.pigForm) {
       w.pg = packPigKind(this.pigFormKind);
-      if (this.pigPosture) w.pp = this.pigPosture === 'puddle' ? 1 : 2;
+      if (this.pigPosture) {
+        w.pp = this.pigPosture === 'puddle' ? 1 : this.pigPosture === 'woodsit' ? 2 : this.pigPosture === 'lazysleep' ? 3 : 4;
+      }
       if (this.pigAct && performance.now() < this.pigAct.until) {
-        w.pa = [this.pigAct.kind === 'fire' ? 1 : this.pigAct.kind === 'water' ? 2 : 3, this.pigAct.seq];
+        const code = this.pigAct.kind === 'fire' ? 1 : this.pigAct.kind === 'water' ? 2 : this.pigAct.kind === 'leaf' ? 3 : 4;
+        w.pa = [code, this.pigAct.seq];
       }
     }
     if (w.m === 'walk' && this.odmGasOn) w.og = this.odmGasOn;
@@ -3736,7 +3745,7 @@ export class CityScene {
           if (p.venomTimer <= 0) {
             p.venomTimer = 0.24;
             if (!this.pigSkillFx.root.parent) this.scene.add(this.pigSkillFx.root);
-            this.pigSkillFx.addVenom(x, ground + p.lift, z);
+            this.pigSkillFx.addVenom(x, ground + p.lift, z, true);
           }
         }
         // 其他玩家施放豬主動技能（噴火／水槍／飛葉快刀）
@@ -3749,7 +3758,20 @@ export class CityScene {
             this.applyFireRoast(orig, heading, id);
           }
           else if (p.state.pigAct.kind === 'water') this.pigSkillFx.spawnWaterJet(orig, heading);
-          else this.pigSkillFx.spawnRazorLeaves(orig, heading, false);
+          else if (p.state.pigAct.kind === 'haunt') {
+            this.pigSkillFx.spawnGhostCurse(orig, heading);
+            // 幽靈豬索命：若自己在前方 3.2 範圍內且不是幽靈豬，強制被變成幽靈豬！
+            if (this.mode === 'walk' && this.dead === null && !this.isGhostPig() && !this.kaiju && !this.driving && !this.inVehicle && !this.flight) {
+              const dx = this.eye.x - orig.x;
+              const dz = this.eye.z - orig.z;
+              const dist = Math.hypot(dx, dz);
+              const fx = Math.sin(heading);
+              const fz = Math.cos(heading);
+              if (dist < 3.2 && (dist < 0.5 || (dx * fx + dz * fz) / dist > 0.5)) {
+                this.forceGhostPig();
+              }
+            }
+          } else this.pigSkillFx.spawnRazorLeaves(orig, heading, false);
         }
       } else if (p.pigView) {
         p.pigView.root.visible = false;
@@ -11891,6 +11913,7 @@ export class CityScene {
       this.homeView.syncCat(this.homeCat);
     }
     this.checkPigFormState();
+    this.updatePigHazards(dt);
     if (this.pigSkillFx.root.parent) {
       this.pigSkillFx.update(dt, (leaf) => {
         // 木頭豬飛葉快刀命中其他玩家造成 20 點傷害
@@ -15602,8 +15625,10 @@ export class CityScene {
       // 在高架上（S39）：底下的建築、路燈、車流都不擋，只有同一層停著的車
       const feet = this.feet();
       if (this.pigForm && this.pigFormKind === 'ghost') {
-        // 幽靈豬可穿越一切建築、牆壁、家具、車輛與人（僅夾在地圖總範圍內）
-        const p = moveWithin({ x: pos.x, z: pos.z }, move.x * speed, move.z * speed, [], this.warshipArea() ?? this.walkArea);
+        // 幽靈豬：D 鍵拿來往下降、不往右平移，並可穿越一切建築、牆壁、家具、車輛與人
+        const gSt = this.keys.has('KeyA') ? -1 : 0;
+        const gMove = fw || gSt ? moveDir(look, fw, gSt) : { x: 0, z: 0 };
+        const p = moveWithin({ x: pos.x, z: pos.z }, gMove.x * speed, gMove.z * speed, [], this.warshipArea() ?? this.walkArea);
         pos.x = p.x;
         pos.z = p.z;
       } else {
@@ -15633,10 +15658,18 @@ export class CityScene {
     // 腳下高度（走上下人行道）平滑跟著變，跳躍的離地高度另外疊上去
     const base = pos.y - this.jumpY;
     const feet = this.feet();
-    if (this.jumpV || this.jumpY) {
-      this.jumpV -= GRAVITY * dt;
-      this.jumpY = Math.max(0, this.jumpY + this.jumpV * dt);
-      if (!this.jumpY) this.jumpV = 0;
+    if (this.isGhostPig() && !this.paused && this.dead === null) {
+      const climb = (this.keys.has('Space') ? 1 : 0) - (this.keys.has('KeyD') ? 1 : 0);
+      if (climb !== 0) this.ghostAlt = Math.max(0, Math.min(35, this.ghostAlt + climb * 3.0 * dt));
+      this.jumpY = this.ghostAlt;
+      this.jumpV = 0;
+    } else {
+      if (this.ghostAlt > 0) this.ghostAlt = 0;
+      if (this.jumpV || this.jumpY) {
+        this.jumpV -= GRAVITY * dt;
+        this.jumpY = Math.max(0, this.jumpY + this.jumpV * dt);
+        if (!this.jumpY) this.jumpV = 0;
+      }
     }
     const floating = this.floatingAt(pos, feet);
     const floor = this.walkGround(pos, feet);
@@ -15840,6 +15873,7 @@ export class CityScene {
     // 已經是豬時再輸入 /pig 可直接重抽款式（無數量上限，大家都能刷出黃金豬／黑豬）
     this.pigFormKind = rollPigForm();
     this.pigPosture = null;
+    if (this.pigFormKind !== 'ghost') this.ghostAlt = 0;
     this.pigForm = true;
     this.pigWasInHome = this.inHomeNow();
     if (!this.playerPigView) {
@@ -15880,6 +15914,7 @@ export class CityScene {
     this.pigWasInHome = false;
     this.pigPosture = null;
     this.pigAct = null;
+    this.ghostAlt = 0;
     if (this.playerPigView) this.playerPigView.root.visible = false;
     if (withSmoke) this.spawnPigSmoke(new THREE.Vector3(this.eye.x, this.feet(), this.eye.z));
     this.events.pigForm?.(null);
@@ -15927,14 +15962,124 @@ export class CityScene {
     }
   }
 
-  /** X 鍵（支援長按連發）：火焰豬噴火／水豬水槍／木頭豬飛葉快刀（不跳干擾提示）。 */
-  private triggerPigPrimarySkill() {
+  /** 幽靈豬索命命中時強制將自己變成幽靈豬。 */
+  private forceGhostPig() {
+    this.pigFormKind = 'ghost';
+    this.pigPosture = null;
+    this.pigForm = true;
+    this.pigWasInHome = this.inHomeNow();
+    if (!this.playerPigView) {
+      this.playerPigView = makePlayerPigView('ghost');
+      this.scene.add(this.playerPigView.root);
+    } else {
+      this.playerPigView.setKind('ghost');
+    }
+    this.thirdPerson = true;
+    this.firstPerson = false;
+    this.pigFormHeading = this.avatar?.root.rotation.y ?? 0;
+    this.playerPigView.root.position.set(this.eye.x, this.eye.y - EYE_HEIGHT, this.eye.z);
+    this.playerPigView.root.rotation.y = this.pigFormHeading;
+    this.playerPigView.root.visible = true;
+    this.spawnPigSmoke(new THREE.Vector3(this.eye.x, this.feet(), this.eye.z), 'ghost');
+    this.events.pigForm?.('ghost');
+    this.events.pigReact?.('angry', '👻💀 你被幽靈豬索命，強制變成幽靈豬了！！');
+  }
+
+  /** 天使豬念佛經木魚聲（低頻柔和節拍）。 */
+  private playWoodenFish() {
+    try {
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const t = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(520, t);
+      osc.frequency.exponentialRampToValueAtTime(210, t + 0.09);
+      g.gain.setValueAtTime(0.08, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.16);
+      setTimeout(() => { void ctx.close().catch(() => {}); }, 250);
+    } catch { /* ignore */ }
+  }
+
+  /** 每格檢查：踩到毒豬毒液扣血＋在天使豬旁聽滿 5 秒佛經直接被超度。 */
+  private updatePigHazards(dt: number) {
+    const now = performance.now();
+    // 自己念佛經也輕敲木魚
+    if (this.pigForm && this.pigFormKind === 'angel' && this.pigPosture === 'chant' && now - this.sutraBeatAt > 650) {
+      this.sutraBeatAt = now;
+      this.playWoodenFish();
+    }
+    if (this.mode !== 'walk' || this.dead !== null || this.isGhostPig() || this.kaiju || this.driving || this.inVehicle || this.flight) {
+      this.sutraHeard = 0;
+      this.sutraWarnSec = 0;
+      return;
+    }
+    // 1) 踩到別隻毒豬留下的毒液：每 0.65 秒扣 8 血
+    if (this.pigSkillFx.inPeerVenom(this.eye.x, this.eye.z) && now - this.venomHurtAt > 650) {
+      this.venomHurtAt = now;
+      this.hp = Math.max(0, this.hp - 8);
+      this.hurtAt = now / 1000;
+      this.events.hp(this.hp, true);
+      if (!this.hp) {
+        this.die('hit', { by: null, how: 'punch' });
+        return;
+      }
+    }
+    // 2) 天使豬念佛經超度：在旁邊 2.8 單位內聽滿 5 秒直接死亡超度
+    let angelId: number | null = null;
+    for (const [id, peer] of this.peers) {
+      if (peer.state.mode === 'walk' && peer.state.pig === 'angel' && peer.state.pigPose === 'chant') {
+        if (Math.hypot(peer.shown.x - this.eye.x, peer.shown.z - this.eye.z) < 2.8) {
+          angelId = id;
+          break;
+        }
+      }
+    }
+    if (angelId !== null) {
+      this.sutraHeard += dt;
+      if (now - this.sutraBeatAt > 650) {
+        this.sutraBeatAt = now;
+        this.playWoodenFish();
+      }
+      const left = Math.max(0, Math.ceil(5 - this.sutraHeard));
+      if (left > 0 && left !== this.sutraWarnSec) {
+        this.sutraWarnSec = left;
+        this.events.pigReact?.('angry', `🙏 正在聽天使豬念佛經… 還剩 ${left} 秒就要被超度了！`);
+      }
+      if (this.sutraHeard >= 5) {
+        this.sutraHeard = 0;
+        this.sutraWarnSec = 0;
+        this.hp = 0;
+        this.hurtAt = now / 1000;
+        this.events.hp(0, true);
+        this.events.pigReact?.('angry', '😇🙏 聽完 5 秒佛經，你被天使豬圓滿超度昇天了！');
+        this.die('hit', { by: angelId, how: 'punch' });
+      }
+    } else if (this.sutraHeard > 0) {
+      this.sutraHeard = Math.max(0, this.sutraHeard - dt * 1.5);
+      if (this.sutraHeard === 0) this.sutraWarnSec = 0;
+    }
+  }
+
+  /** X 鍵（支援長按連發）：火焰豬噴火／水豬水槍（會扣血）／木頭豬飛葉快刀／幽靈豬索命／天使豬開關念佛經。 */
+  private triggerPigPrimarySkill(isRepeat = false) {
     if (!this.pigForm || this.mode !== 'walk' || this.dead !== null) return;
     const now = performance.now();
-    if (now < this.pigSkillCd) return;
     const k = this.pigFormKind;
-    if (k !== 'fire' && k !== 'water' && k !== 'wood') return;
-    this.pigSkillCd = now + (k === 'water' ? 120 : k === 'fire' ? 140 : 220);
+    if (k === 'angel') {
+      if (isRepeat) return;
+      this.pigPosture = this.pigPosture === 'chant' ? null : 'chant';
+      return;
+    }
+    if (now < this.pigSkillCd) return;
+    if (k !== 'fire' && k !== 'water' && k !== 'wood' && k !== 'ghost') return;
+    this.pigSkillCd = now + (k === 'water' ? 120 : k === 'fire' ? 140 : k === 'ghost' ? 450 : 220);
     if (!this.pigSkillFx.root.parent) this.scene.add(this.pigSkillFx.root);
     const origin = new THREE.Vector3(this.eye.x, this.feet(), this.eye.z);
     const h = this.pigFormHeading;
@@ -15946,19 +16091,41 @@ export class CityScene {
     } else if (k === 'water') {
       this.pigSkillFx.spawnWaterJet(origin, h);
       this.pigAct = { kind: 'water', seq: ++this.pigActSeq, until: now + 350 };
+      // 水槍攻擊前方玩家扣血（每人每 450ms 結算一次，幽靈豬免疫）
+      const fx = Math.sin(h);
+      const fz = Math.cos(h);
+      for (const [id, peer] of this.peers) {
+        if (peer.state.mode !== 'walk' || peer.state.pose === 'die' || peer.state.pig === 'ghost') continue;
+        const dx = peer.shown.x - origin.x;
+        const dz = peer.shown.z - origin.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 3.6 && (dist < 0.4 || (dx * fx + dz * fz) / dist > 0.72)) {
+          const last = this.waterHitAt.get(id) ?? 0;
+          if (now - last >= 450) {
+            this.waterHitAt.set(id, now);
+            this.hits.push({ to: id, w: 'punch' });
+            this.markHit(id);
+          }
+        }
+      }
     } else if (k === 'wood') {
       this.pigSkillFx.spawnRazorLeaves(origin, h, true);
       this.pigAct = { kind: 'leaf', seq: ++this.pigActSeq, until: now + 350 };
+    } else if (k === 'ghost') {
+      this.pigSkillFx.spawnGhostCurse(origin, h);
+      this.pigAct = { kind: 'haunt', seq: ++this.pigActSeq, until: now + 450 };
     }
   }
 
-  /** Z 鍵：水豬隨時隨地生成水窪（移動消失）／木頭豬原地坐下並長出更多葉子（不跳干擾提示）。 */
+  /** Z 鍵：水豬生成水窪／木頭豬原地坐下長葉／懶豬趴在枕頭上睡覺（移動皆自動解除）。 */
   private togglePigSecondarySkill() {
     if (!this.pigForm || this.mode !== 'walk' || this.dead !== null) return;
     if (this.pigFormKind === 'water') {
       this.pigPosture = this.pigPosture === 'puddle' ? null : 'puddle';
     } else if (this.pigFormKind === 'wood') {
       this.pigPosture = this.pigPosture === 'woodsit' ? null : 'woodsit';
+    } else if (this.pigFormKind === 'lazy') {
+      this.pigPosture = this.pigPosture === 'lazysleep' ? null : 'lazysleep';
     }
   }
 
@@ -16352,8 +16519,8 @@ export class CityScene {
       const onPigMat = pigSeated && !!this.home && Math.hypot(this.eye.x - this.home.pigTvSpot.x, this.eye.z - this.home.pigTvSpot.z) < 0.25;
       if (pigSeated) this.pigFormHeading = a.root.rotation.y;
       this.playerPigView.root.visible = showSelf;
-      if (move && this.pigPosture) this.pigPosture = null; // 移動時自動收起水窪或木頭豬坐姿
-      if (!this.paused && this.keys.has('KeyX')) this.triggerPigPrimarySkill(); // 長按 X 持續噴火／噴水／飛葉快刀
+      if (move && this.pigPosture && this.pigPosture !== 'chant') this.pigPosture = null; // 移動時自動收起水窪／木頭豬坐姿／懶豬枕頭（天使豬念佛經可邊走邊念）
+      if (!this.paused && this.keys.has('KeyX')) this.triggerPigPrimarySkill(true); // 長按 X 持續噴火／噴水／飛葉快刀／幽靈索命
       if (this.pigFormKind === 'green' && move && !pigSeated) {
         this.pigVenomTimer -= dt;
         if (this.pigVenomTimer <= 0) {
@@ -17443,7 +17610,7 @@ export class CityScene {
     if (this.pigForm && e.code === 'KeyX') {
       e.preventDefault();
       this.keys.add('KeyX');
-      this.triggerPigPrimarySkill();
+      this.triggerPigPrimarySkill(e.repeat);
       return;
     }
     if (this.pigForm && !e.repeat && e.code === 'KeyZ') {
@@ -17535,7 +17702,7 @@ export class CityScene {
       // 開車時按住是手煞車；走路、頂樓是跳（只能從腳下起跳，按住不放不連跳）；空中是開傘（S36）
       e.preventDefault(); // 不要捲動頁面
       const t = this.tower;
-      if (this.driving || this.piloting || this.flying || this.armyRide || this.boating) this.keys.add(e.code); // 開車、坦克是手煞車、開直升機是上升、開飛機、戰鬥機是拉起
+      if (this.driving || this.piloting || this.flying || this.armyRide || this.boating || this.isGhostPig()) this.keys.add(e.code); // 開車、坦克是手煞車、開直升機／幽靈豬是上升、開飛機、戰鬥機是拉起
       else if (e.repeat || this.flight) return;
       else if (t?.phase === 'air') t.fall.chute = !t.fall.chute; // 再按一次收傘（使用者決定，可以再開）
       else if ((!t || t.phase === 'roof') && !this.jumpY) this.jumpV = JUMP_SPEED; // 頂樓也是跳（跳著衝出邊緣才跳傘，見 walkRoof）
