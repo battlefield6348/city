@@ -56,8 +56,8 @@ describe('兩種投影的比例', () => {
   });
 
   it('shear 的地面不變形、tilt 的地面照俯角壓扁', () => {
-    near(project({ ...DEFAULT_RETRO, projection: 'shear' }, O, { x: 0, y: 0, z: -1 }).y, 1);
-    near(project({ ...DEFAULT_RETRO, projection: 'tilt', pitch: 30 }, O, { x: 0, y: 0, z: -1 }).y, 0.5);
+    near(project({ ...DEFAULT_RETRO, projection: 'shear', yaw: 0 }, O, { x: 0, y: 0, z: -1 }).y, 1);
+    near(project({ ...DEFAULT_RETRO, projection: 'tilt', pitch: 30, yaw: 0 }, O, { x: 0, y: 0, z: -1 }).y, 0.5);
     near(shearFactor(45), 1);
   });
 });

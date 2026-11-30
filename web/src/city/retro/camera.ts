@@ -14,8 +14,11 @@ export type RetroCamParams = {
   height: number;
 };
 
-/** S211 起預設：使用者選 shear、俯角 50°；畫面高 6 讓人物約 16 個低解析度像素高（像素 RPG 的大小） */
-export const DEFAULT_RETRO: RetroCamParams = { projection: 'shear', pitch: 50, yaw: 0, height: 6 };
+/**
+ * 預設鏡頭（S214，使用者 2026-11-30 選「等角」：斜 45° 看、看得到建築兩個立面、視野寬，最有 2.5D 的感覺）：
+ * tilt、俯角 35°、方向 45°、畫面高 18。原本 S210 選的 shear 50°、畫面高 6 太像低解析度的 3D 俯視、視野太窄，使用者看過後改掉
+ */
+export const DEFAULT_RETRO: RetroCamParams = { projection: 'tilt', pitch: 35, yaw: 45, height: 18 };
 export const PITCH_RANGE = [30, 80] as const;
 /** 畫面高的範圍：下限放到很小是給烤圖用（一格只看 0.6 單位），開發面板的滑桿另外從 2 起 */
 export const HEIGHT_RANGE = [0.2, 80] as const;

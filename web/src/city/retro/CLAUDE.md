@@ -1,10 +1,10 @@
 # web/src/city/retro/
 
-Retro 2.5D 畫面（S210 起；主規格與美術規範 `docs/designs/2026-11-30-city-retro-25d.md`）。最終取代 `pixel/` 俯視 2D；遷移期間兩者並存，`pixel/` 不動。使用者定案：shear、俯角 50°（S210）、方案 B 沿用 3D 人物與模型（S211）；美術規範 S212；S213 起是正式畫面模式（只有 `play.ts` 的 `RETRO` 開著才選得到）。
+Retro 2.5D 畫面（S210 起；主規格與美術規範 `docs/designs/2026-11-30-city-retro-25d.md`）。最終取代 `pixel/` 俯視 2D；遷移期間兩者並存，`pixel/` 不動。使用者定案：方案 B 沿用 3D 人物與模型（S211）；鏡頭 S214 改等角（tilt、俯角 35°、方向 45°、畫面高 18；S210 原本選 shear 50°，使用者覺得沒有 2.5D 的感受、視線太窄）；美術規範 S212；S213 起是正式畫面模式（只有 `play.ts` 的 `RETRO` 開著才選得到）。
 
 ## 關鍵檔案
 
-- `camera.ts`（純函式，`camera.test.ts`）：鏡頭參數 `RetroCamParams`（`projection` tilt／shear、`pitch` 俯角、`yaw` 畫面上方朝哪〔0 北、順時針〕、`height` 畫面看得到幾個世界單位）、`DEFAULT_RETRO`（美術規範：shear、50°、北朝上、畫面高 6）、`clampParams`（`HEIGHT_RANGE` 下限放到 0.2）；`screenUp`／`screenRight`（W 往 `screenUp` 走）、`towardCamera`（沿它排成一列的點畫在同一個位置，遮擋照它判斷）、`shearFactor`、`project`。tilt 留著給開發面板比較
+- `camera.ts`（純函式，`camera.test.ts`）：鏡頭參數 `RetroCamParams`（`projection` tilt／shear、`pitch` 俯角、`yaw` 畫面上方朝哪〔0 北、順時針〕、`height` 畫面看得到幾個世界單位）、`DEFAULT_RETRO`（美術規範：tilt、35°、方向 45°、畫面高 18）、`clampParams`（`HEIGHT_RANGE` 下限放到 0.2）；`screenUp`／`screenRight`（W 往 `screenUp` 走）、`towardCamera`（沿它排成一列的點畫在同一個位置，遮擋照它判斷）、`shearFactor`、`project`。tilt 留著給開發面板比較
 - `RetroView.ts`：一顆 `OrthographicCamera` 跟著腳下（`update(target, aspect, dt)`，指數平滑 `FOLLOW`、跳太遠直接過去），畫 `CityScene` 同一個 scene。shear 放在正上方、`up` 朝 `screenUp`，投影矩陣再乘剪切（觀察空間 y' = y + k × (z + 距離)），`projectionMatrixInverse` 跟著重算——所以**游標射線不能用 `Raycaster.setFromCamera`**（它用固定的鏡頭前方當方向），要用近、遠兩點各自 `unproject`（`CityScene.retroCursorRay`）。兩種投影都靠深度測試排前後
 - `cutaway.ts`：遮擋。`patchCutaway`／`patchCutawayTree` 在材質的 `onBeforeCompile` 接一段（同 `holes.ts`）：離人往鏡頭方向 `CUT_NEAR` 以外、垂直於視線 `retroCutRadius` 內、不比腳低的像素用 4×4 Bayer 網點淡掉；`setCutaway`／`cutawayOff` 是共用 uniform。只套城市、郊區群組的 Lambert／Standard／Basic／Phong 材質；網格標 `userData.noCutaway` 不套；影子照舊
 - `look.ts`：Retro 畫面處理（美術規範：三件事一起做）。`RetroArt`（`on`、`pixel` 低解析度倍數、`bands` 光照分段、`levels` 色階）、`DEFAULT_ART`（開、3、3、12）；`patchToon`／`patchToonTree` 在 `#include <opaque_fragment>` 前把受光對底色的亮度比例收成幾階、保留光的顏色、最暗那一階以下照原本明暗（Lambert／Phong／Standard，`setBands` 共用 uniform）；`LowRes` 先畫到 1/pixel 大小、存 sRGB 的 render target（最近鄰），再用全螢幕 `MeshBasicMaterial`（透明＋`NoBlending`，alpha 原樣寫回畫布，客廳電視、夜店銀幕的洞才留得住）放大，放大時每個通道收成 `levels` 階；放大那一步暫時關 `renderer.info.autoReset`
@@ -18,11 +18,11 @@ Retro 2.5D 畫面（S210 起；主規格與美術規範 `docs/designs/2026-11-30
 - `walk()` 的前方是 `retro.forward()`；`lockPointer` 不鎖；`updateAvatar` 在 Retro 接管畫面時一律畫出自己；住家電視（`renderTv`）照 `eye` 判斷在不在屋裡
 - 效能基準：`benchView('retro')`（美術規範的預設）、`benchSnapshot`／`benchRestore` 含 Retro 鏡頭、整份 `retroArt` 與 `retroCut`（`../bench.ts`）
 - 畫面模式：`CityView` 的 `viewMode`（`3d`／`2d`／`retro`，存 `iini.city.view`；`RETRO` 沒開時存的 retro 退回 3d），`applyView` 呼叫 `setView2d`／`setRetro`；載入畫面在 `RETRO` 開著時多一顆「Retro（開發中）」。`RETRO` 要遊玩模式（`PLAY`）：沒開走不進城市，Retro 選了也跟 3D 一樣
-- 開發面板 `../CityRetroLab.vue`：網址 `?retro=shear`（或 tilt，可加 `&art=none&pitch=&yaw=&zoom=&pixel=&bands=&levels=`），只在開發環境
+- 開發面板 `../CityRetroLab.vue`：網址 `?retro`（`=tilt`／`=shear` 指定投影，沒指定用預設；可加 `&art=none&pitch=&yaw=&zoom=&pixel=&bands=&levels=`），只在開發環境
 
 ## 還沒做
 
-- 畫面高 6 看得到的範圍很小（人附近約 ±3 × ±5 單位），旁邊街區的大樓常在畫面外；縮放級距在美術規範列為待定
+- 畫面高 18、低解析度 3 倍時人物只有約 5 個低解析度像素高；要不要放大、縮放級距在美術規範列為待定
 - 遮擋挖掉的那一圈仍然點得到、打得到原本的建築（游標射線照真的幾何，不知道哪裡被挖）
 - 開發面板（`?retro=`）跟右上「畫面」按鈕會互相蓋掉：切到 2D 會關掉 Retro，再切回來是預設鏡頭，面板上的數值對不上；面板開著時準心、「點一下繼續走」在 3D 也藏著（只影響開發環境）
 - 開車、搭乘、室內、料理等各自改鏡頭的玩法：照原本的鏡頭邏輯跑，Retro 只換最後畫的那顆（階段 09～13）

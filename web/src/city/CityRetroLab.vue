@@ -17,7 +17,7 @@ function num(key: string, fallback: number): number {
 }
 
 const p = reactive({
-  projection: (props.query.retro === 'tilt' ? 'tilt' : 'shear') as RetroProjection,
+  projection: (props.query.retro === 'tilt' || props.query.retro === 'shear' ? props.query.retro : DEFAULT_RETRO.projection) as RetroProjection,
   pitch: num('pitch', DEFAULT_RETRO.pitch),
   yaw: num('yaw', DEFAULT_RETRO.yaw),
   height: num('zoom', DEFAULT_RETRO.height),

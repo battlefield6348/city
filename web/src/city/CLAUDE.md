@@ -40,6 +40,7 @@
 
 - S191 Hop（自動化整合完成、待原速遊玩驗收）：`hop/roads.ts` 同高度道路圖／右側車道 A*、`hop/world.ts` 實際城市道路來源、`hop/walking.ts` 停靠點步行碰撞檢查、`hop/service.ts` 權威行程／車輛行駛／快照、`hop/protocol.ts` 指令驗證、`hop/HopApp.vue` 手機。`CityScene` 管車模／司機／座位／鏡頭，`CityView` 接現有車流主機與獨立 Hop 封包。不可用瞬移代替車程；溫泉停神社步道入口；住家仍是既有共用住宅。
 
+- S214 Retro 鏡頭改等角：`retro/camera.ts` 的 `DEFAULT_RETRO` 改 tilt、俯角 35°、方向 45°、畫面高 18（使用者覺得 shear 50°、畫面高 6 沒有 2.5D 的感受、視線太窄）；Lab 沒指定投影時用預設
 - S213 Retro 2.5D 正式畫面模式：方案 A 的圖集、烤圖、看板程式拿掉；`play.ts` 的 `RETRO`（開發環境或 `VITE_RETRO=on`）開著時右上「畫面」按鈕 3D → 2D → Retro 循環；Retro 游標互動（`retroCursorRay`、`aimRay`、`updateTarget`）、`freeCursor` 時記 `pointerAt`、關 Retro 放掉小畫面；效能基準畫面只剩 `3d`／`2d`／`retro`。細節見 `retro/CLAUDE.md`
 - S211 Retro 2.5D A/B 美術樣板：方案 A（Sprite 人物）與方案 B（復古 3D 人物）比較，使用者選 B；方案 A 的圖集、烤圖、看板程式 S213 已移除。現行畫法見 `retro/CLAUDE.md`
 - S210 Retro 2.5D 樣板底座：`retro/`（見該層 CLAUDE.md）斜俯視正交鏡頭（tilt／shear 兩種都做、待使用者選）、著色器遮擋 `cutaway`、開發面板 `CityRetroLab.vue`（網址 `?retro=`，只在開發環境）。`CityScene` 只換最後畫的鏡頭（`setRetro`／`renderRetro`），模擬、碰撞照舊；`bench.ts` 多 `tilt`／`shear` 畫面與 `?bench=retro`
