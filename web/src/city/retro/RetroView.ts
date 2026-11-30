@@ -6,12 +6,22 @@ import { clampParams, DEFAULT_RETRO, screenUp, shearFactor, towardCamera, type R
 
 /** 鏡頭離目標多遠（正交鏡頭的遠近不影響大小，只要夠遠不切到高樓、又不要讓霧把整個畫面吃掉） */
 export const RETRO_DISTANCE = 120;
+/**
+ * 畫面要涵蓋的深度（S218）：畫面拉得很遠時，畫面下方（靠鏡頭那側）的地面離焦點超過 RETRO_DISTANCE，會跑到鏡頭後面被近裁切面切掉
+ * （使用者截圖：俯瞰拉到最遠時下方一整塊變天空色）。鏡頭位置不動（海、城市的霧照鏡頭距離算，拉遠會整片變白），
+ * 改成近裁切面伸到鏡頭後面（正交鏡頭可以是負的）、遠裁切面跟著放大
+ */
+export function retroDepth(height: number): number {
+  return Math.max(RETRO_DISTANCE, height * 1.6);
+}
 /** 跟隨的平滑（每秒往目標靠近的倍率；0.1 秒左右追上） */
 const FOLLOW = 12;
 
 export class RetroView {
   readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, RETRO_DISTANCE * 3);
   params: RetroCamParams;
+  /** 鏡頭離焦點多遠（固定；霧照它往後推） */
+  readonly distance = RETRO_DISTANCE;
   private readonly focus = new THREE.Vector3();
   private placed = false;
 
@@ -51,6 +61,9 @@ export class RetroView {
     const p = this.params;
     const cam = this.camera;
     const half = height / 2; // 俯瞰用自己的畫面高（S216），走路用 params.height
+    const depth = retroDepth(height);
+    cam.near = RETRO_DISTANCE - depth + 0.1;
+    cam.far = RETRO_DISTANCE + depth * 2;
     cam.left = -half * aspect;
     cam.right = half * aspect;
     cam.top = half;

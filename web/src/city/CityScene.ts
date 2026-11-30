@@ -216,11 +216,11 @@ import { boxMinus, inTrench, inUnderNode, trenchBoxes, TRENCH_LEN, UNDER_DEPTH, 
 import { atGate, RUNWAY_LENGTH, RUNWAY_U, RUNWAY_WIDTH, TAXI_U, type Airport } from './airport';
 import { PLAY } from '@/play';
 import { BenchProbe, type BenchPlace, type BenchState, type BenchView } from './bench';
-import { RETRO_DISTANCE, RetroView } from './retro/RetroView';
+import { RetroView } from './retro/RetroView';
 import { loadZoom, ORBIT_ZOOM_DEFAULT, orbitZoomStep, saveZoom, zoomStep } from './retro/zoom';
-import { screenRight, screenUp } from './retro/camera';
+import { project, screenRight, screenUp } from './retro/camera';
 import { InstanceCuller } from './retro/instanceCull';
-import { CUT_RADIUS, cutawayOff, patchCutawayTree, setCutaway } from './retro/cutaway';
+import { CUT_RADIUS, cutawayOff, patchCutawayTree, setCutaway, setRoom, type RetroRoom } from './retro/cutaway';
 import { DEFAULT_RETRO, type RetroCamParams } from './retro/camera';
 import { DEFAULT_ART, LowRes, patchToonTree, setBands, type RetroArt } from './retro/look';
 import { METERS_PER_UNIT } from './phone';
@@ -435,6 +435,9 @@ const THIRD_SHOULDER = 0.3;
 const AVATAR_HEIGHT = 0.47;
 // Retro 瞄準的吸附範圍（S213）：游標射線離目標中心多近就朝它打（人瘦、天上的東西大又快）
 const RETRO_AIM_SNAP = { person: 0.35, car: 0.6, air: 1.5 } as const;
+// Retro 室內（S218）：房間背景色、取景畫面高的上限（好市多這種大賣場框不下就照常跟著人）
+const ROOM_BACKDROP = new THREE.Color('#15131c');
+const ROOM_FRAME_MAX = 36;
 // Retro 畫面外的不畫（S217）：實例的包圍球再放大多少才算在畫面附近（畫面邊緣外的高樓影子會投進來）
 const RETRO_CULL_MARGIN = 4;
 const EXCLAIM_TOP = AVATAR_HEIGHT + 0.06; // 驚嘆號底部在腳底上多高（S159）
@@ -22349,14 +22352,14 @@ export class CityScene {
 
   /**
    * Retro 2.5D 樣板這格（S210）：鏡頭跟著腳下、遮擋照人往鏡頭的方向挖，畫同一個 scene。
-   * 霧照畫的鏡頭算距離，正交鏡頭在 RETRO_DISTANCE 外，霧的起訖這格往後推同樣的距離（畫完放回）。
+   * 霧照畫的鏡頭算距離，正交鏡頭在 retro.distance 外，霧的起訖這格往後推同樣的距離（畫完放回）。
    * 城市、郊區新加進來的材質每秒補一次遮擋（重建城市後的新材質）。
    */
   private renderRetro(retro: RetroView, dt: number, now: number) {
     const art = this.retroArt;
     if (now - this.retroPatchAt > 1000) {
       this.retroPatchAt = now;
-      for (const g of [this.city, this.suburbGroup]) {
+      for (const g of [this.city, this.suburbGroup, this.officeRoom]) {
         if (!g) continue;
         patchCutawayTree(g);
         if (art.on) patchToonTree(g);
@@ -22368,21 +22371,49 @@ export class CityScene {
     const feet = new THREE.Vector3(this.eye.x, this.eye.y - EYE_HEIGHT, this.eye.z);
     const watched = this.following ? this.peers.get(this.following.id)?.shown : null;
     if (!walking && watched) this.retroOrbit.focus.set(watched.x, 0, watched.z);
-    const target = walking ? feet : this.retroOrbit.focus;
-    const height = walking ? retro.params.height : this.retroOrbit.height;
+    // 室內（S218）：只畫那個房間、鏡頭固定框住整個房間（房間太大框不下就照常跟著人）
+    const room = walking ? this.retroRoom() : null;
+    const frame = room ? this.roomFrame(room, retro) : null;
+    const target = frame?.focus ?? (walking ? feet : this.retroOrbit.focus);
+    const height = frame?.height ?? (walking ? retro.params.height : this.retroOrbit.height);
     // 開著 Retro 畫面處理時鏡頭對齊低解析度像素格（一個低解析度像素＝畫面高 ÷ 小畫面的列數）
     const rows = Math.floor(this.renderer.getDrawingBufferSize(new THREE.Vector2()).y / Math.max(1, Math.round(art.pixel) || 1)); // 跟 LowRes 同一個算法
     retro.update(target, this.camera.aspect, dt, art.on ? height / rows : 0, height);
     if (walking && this.retroCut > 0) setCutaway({ x: feet.x, y: feet.y + 0.35, z: feet.z }, retro.toward(), this.retroCut);
     else cutawayOff();
+    setRoom(room, retro.toward());
     const fog = this.scene.fog instanceof THREE.Fog ? this.scene.fog : null;
     const span = fog && ([fog.near, fog.far] as const);
     if (fog) {
-      fog.near += RETRO_DISTANCE;
-      fog.far += RETRO_DISTANCE;
+      fog.near += retro.distance;
+      fog.far += retro.distance;
     }
     // 畫面外的不畫（S217）：合併成一批的建築、樹、路燈只畫畫面附近的實例；包圍球多留 RETRO_CULL_MARGIN，畫面邊緣外的大樓影子才不會突然不見
     const cull = this.retroCull ? (this.culler ??= new InstanceCuller()) : null;
+    // 房間模式：房間外的人這格藏起來（人不在城市群組，著色器剖不到）、背景換成深色、不要霧
+    const outside: THREE.Object3D[] = [];
+    const bg = this.scene.background;
+    const fogNow = this.scene.fog;
+    if (room) {
+      const p = new THREE.Vector3();
+      for (const r of this.characterRoots()) {
+        if (!r.visible) continue;
+        r.getWorldPosition(p);
+        const b = room.box;
+        if (p.x < b.minX - 0.3 || p.x > b.maxX + 0.3 || p.z < b.minZ - 0.3 || p.z > b.maxZ + 0.3 || p.y > room.ceil || p.y < room.floor - 0.5) {
+          r.visible = false;
+          outside.push(r);
+        }
+      }
+      this.scene.background = ROOM_BACKDROP;
+      this.scene.fog = null;
+      // 星空日月、天氣粒子、海上煙火不在城市群組（著色器剖不到），房間背景裡會看到星星（使用者截圖）：這格藏起來
+      for (const o of [this.skyBodies.root, this.weatherFx.group, this.fireworks.points]) {
+        if (!o.visible) continue;
+        o.visible = false;
+        outside.push(o);
+      }
+    }
     try {
       if (cull) {
         if (!cull.group.parent) this.scene.add(cull.group);
@@ -22394,7 +22425,56 @@ export class CityScene {
     } finally {
       cull?.restore();
       if (fog && span) [fog.near, fog.far] = span;
+      for (const o of outside) o.visible = true;
+      if (room) {
+        this.scene.background = bg;
+        this.scene.fog = fogNow;
+      }
     }
+  }
+
+  /**
+   * Retro 室內（S218）：人在哪個房間——夜店（地圖底下的房間）、住家（主屋或車庫，照腳下那層算天花板，
+   * 一樓不會看到二樓的地板、二樓拿掉屋頂）、好市多賣場；聖地室內與軍艦房間還沒做（建築是轉過的）。不在室內回 null。
+   */
+  private retroRoom(): RetroRoom | null {
+    const feet = this.feet();
+    if (this.inOfficeRoom) {
+      const { bounds } = officeWalk(0);
+      return { box: bounds, floor: ROOM_Y, ceil: ROOM_Y + OFFICE_H * ROOM_SCALE - 0.05 };
+    }
+    const h = this.home;
+    if (h && this.inHome()) {
+      const garage = insideBox(h.garage, this.eye);
+      const upstairs = !garage && feet >= HOME_STORY * 0.45;
+      return { box: garage ? h.garage : h.box, floor: upstairs ? HOME_STORY : 0, ceil: upstairs ? HOME_H - 0.12 : HOME_STORY - 0.06 };
+    }
+    const shop = this.suburbs?.costco?.inner;
+    if (shop && insideBox(shop, this.eye) && feet < COSTCO_WALL_H - 0.8) return { box: shop, floor: 0, ceil: COSTCO_WALL_H - 0.1 }; // 屋頂停車場不算
+    return null;
+  }
+
+  /** 房間的取景：框住地板到一層樓高的八個角（畫面高照比較大的那一軸，加一成邊）；框不下（超過 ROOM_FRAME_MAX）回 null，照常跟著人 */
+  private roomFrame(room: RetroRoom, retro: RetroView): { focus: THREE.Vector3; height: number } | null {
+    const b = room.box;
+    const focus = new THREE.Vector3((b.minX + b.maxX) / 2, room.floor, (b.minZ + b.maxZ) / 2);
+    const top = room.floor + Math.min(room.ceil - room.floor, 1);
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const x of [b.minX, b.maxX]) for (const z of [b.minZ, b.maxZ]) for (const y of [room.floor, top]) {
+      const q = project(retro.params, focus, { x, y, z });
+      minX = Math.min(minX, q.x); maxX = Math.max(maxX, q.x); minY = Math.min(minY, q.y); maxY = Math.max(maxY, q.y);
+    }
+    const height = Math.max(maxY - minY, (maxX - minX) / (this.camera.aspect || 1)) * 1.1;
+    if (height > ROOM_FRAME_MAX) return null;
+    // 框的中心對到畫面中心（focus 投到畫面的原點，偏移換回地面上的位移）
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    const r = screenRight(retro.params);
+    const u = screenUp(retro.params);
+    const ground = retro.params.projection === 'tilt' ? 1 / Math.sin((retro.params.pitch * Math.PI) / 180) : 1;
+    focus.x += r.x * cx + u.x * cy * ground;
+    focus.z += r.z * cx + u.z * cy * ground;
+    return { focus, height };
   }
 
   /** 畫得出來的人物骨架：自己、居民、別人（分段光照也要套在人物上） */

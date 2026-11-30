@@ -15,8 +15,38 @@ const FEET_BELOW_CENTER = 0.25;
 const uniforms = {
   retroCutCenter: { value: new THREE.Vector3() },
   retroCutDir: { value: new THREE.Vector3(0, 1, 0) },
-  retroCutRadius: { value: 0 }
+  retroCutRadius: { value: 0 },
+  // 房間模式（S218）：範圍 (minX, minZ, maxX, maxZ)、高度 (地板, 天花板)、靠鏡頭要剖開的牆 (西, 東, 北, 南)、開不開
+  retroRoomBox: { value: new THREE.Vector4() },
+  retroRoomY: { value: new THREE.Vector2() },
+  retroRoomSides: { value: new THREE.Vector4() },
+  retroRoomOn: { value: 0 }
 };
+
+/** 剖開的牆留多高的牆腳（從地板算） */
+const WALL_STUB = 0.12;
+/** 牆多厚以內算牆（貼著房間邊緣這麼近的才剖） */
+const WALL_BAND = 0.2;
+/** 房間範圍往外多留一點（外牆本身） */
+const ROOM_PAD = 0.3;
+
+export type RetroRoom = { box: { minX: number; maxX: number; minZ: number; maxZ: number }; floor: number; ceil: number };
+
+/**
+ * 房間模式（S218，使用者：室內要像冒險者公會那樣是整個場景）：房間範圍外、天花板以上、地板以下都不畫，
+ * 靠鏡頭那側的牆（toward 的水平方向指向的兩面）只留牆腳，看得到整個房間。null 關掉。
+ */
+export function setRoom(room: RetroRoom | null, toward: { x: number; z: number }) {
+  if (!room) {
+    uniforms.retroRoomOn.value = 0;
+    return;
+  }
+  const b = room.box;
+  uniforms.retroRoomBox.value.set(b.minX, b.minZ, b.maxX, b.maxZ);
+  uniforms.retroRoomY.value.set(room.floor, room.ceil);
+  uniforms.retroRoomSides.value.set(toward.x < -0.1 ? 1 : 0, toward.x > 0.1 ? 1 : 0, toward.z < -0.1 ? 1 : 0, toward.z > 0.1 ? 1 : 0);
+  uniforms.retroRoomOn.value = 1;
+}
 
 /** 每格設定：人的位置（胸口）、往鏡頭的方向、半徑（0 關掉）。 */
 export function setCutaway(center: Vec3, toward: Vec3, radius: number) {
@@ -27,6 +57,7 @@ export function setCutaway(center: Vec3, toward: Vec3, radius: number) {
 
 export function cutawayOff() {
   uniforms.retroCutRadius.value = 0;
+  uniforms.retroRoomOn.value = 0;
 }
 
 /** 讓這個材質會被挖開（一個材質只改一次）。回傳有沒有改（改了要重新編譯）。 */
@@ -48,10 +79,18 @@ vRetroWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
 #endif`
     );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vRetroWorld;\nuniform vec3 retroCutCenter;\nuniform vec3 retroCutDir;\nuniform float retroCutRadius;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRetroWorld;\nuniform vec3 retroCutCenter;\nuniform vec3 retroCutDir;\nuniform float retroCutRadius;\nuniform vec4 retroRoomBox;\nuniform vec2 retroRoomY;\nuniform vec4 retroRoomSides;\nuniform float retroRoomOn;')
       .replace(
         'void main() {',
         `void main() {
+  if (retroRoomOn > 0.5) {
+    vec3 rw = vRetroWorld;
+    vec4 rb = retroRoomBox;
+    if (rw.x < rb.x - ${ROOM_PAD.toFixed(2)} || rw.x > rb.z + ${ROOM_PAD.toFixed(2)} || rw.z < rb.y - ${ROOM_PAD.toFixed(2)} || rw.z > rb.w + ${ROOM_PAD.toFixed(2)} || rw.y > retroRoomY.y || rw.y < retroRoomY.x - 0.5) discard;
+    if (rw.y > retroRoomY.x + ${WALL_STUB.toFixed(2)} && (
+      (retroRoomSides.x > 0.5 && rw.x < rb.x + ${WALL_BAND.toFixed(2)}) || (retroRoomSides.y > 0.5 && rw.x > rb.z - ${WALL_BAND.toFixed(2)}) ||
+      (retroRoomSides.z > 0.5 && rw.z < rb.y + ${WALL_BAND.toFixed(2)}) || (retroRoomSides.w > 0.5 && rw.z > rb.w - ${WALL_BAND.toFixed(2)}))) discard;
+  }
   // 比腳低的（地面、路面、人行道）不挖：俯角低時人前面的地面也在視線半徑內
   if (retroCutRadius > 0.0 && vRetroWorld.y > retroCutCenter.y - ${FEET_BELOW_CENTER.toFixed(2)}) {
     vec3 rd = vRetroWorld - retroCutCenter;
