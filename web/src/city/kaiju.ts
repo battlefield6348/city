@@ -131,6 +131,12 @@ export function kaijuClock(seconds: number): string {
 // 編號用 npcKaijuId（負的，不會跟連線編號撞），打牠的打擊照這個編號送給召喚的人
 export const NPC_KAIJU_NAME = '失控怪獸';
 export const NPC_KAIJU_REACH = 40; // 離目標多近停下來噴
+// 近身攻擊（2026-11-30 使用者：光束噴完就沒有攻擊方式了）：恐龍咬／甩尾、巨人揮拳，打在身前 CLAW_AHEAD；電腦怪獸能量用光就走近用它
+export const CLAW_REACH = 11; // 電腦怪獸走到離目標多近開始近身攻擊
+export const CLAW_AHEAD = 9; // 打在身前多遠
+export const CLAW_COOLDOWN = 2.2;
+export const CLAW_SHOW = 0.5; // 打出去的那一點在狀態裡帶多久（kc），讓合體機器人那台判得到
+export const CLAW_R = 4; // 近身攻擊的爆炸半徑（倒樓、炸人車）
 export const NPC_KAIJU_FOCUS = 20; // 盯同一個目標最多幾秒，到了換一個
 
 export function npcKaijuId(owner: number): number {

@@ -165,7 +165,7 @@ import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockCont
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { gltfLoader } from './gltfLoader';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { BREATH_BOOM, KAIJU_BODY, BREATH_MIN, BREATH_RANGE, BREATH_TICK, stepEnergy, KAIJU_DEATH, KAIJU_HP, KAIJU_REGEN, KAIJU_REGEN_DELAY, kaijuDamage, kaijuDistance, rayKaiju, KAIJU_CAM, KAIJU_HEIGHT, KAIJU_RUN, KAIJU_SECONDS, KAIJU_WALK, KONAMI, KONAMI_REVERSE, kaijuLeft, konami, NPC_KAIJU_FOCUS, NPC_KAIJU_NAME, NPC_KAIJU_REACH, npcKaijuId, npcKaijuOwner, pickPrey, TITAN_ARRIVAL_R, TITAN_CAM, TITAN_CODE, TITAN_CODE_REVERSE, TITAN_RUN, TITAN_WALK, VENT_CHARGE, VENT_COOLDOWN, VENT_MIN, VENT_SHOW, VENT_MAX_R, ventRadius } from './kaiju';
+import { BREATH_BOOM, KAIJU_BODY, BREATH_MIN, BREATH_RANGE, BREATH_TICK, stepEnergy, KAIJU_DEATH, KAIJU_HP, KAIJU_REGEN, KAIJU_REGEN_DELAY, kaijuDamage, kaijuDistance, rayKaiju, KAIJU_CAM, KAIJU_HEIGHT, KAIJU_RUN, KAIJU_SECONDS, KAIJU_WALK, KONAMI, KONAMI_REVERSE, kaijuLeft, konami, NPC_KAIJU_FOCUS, NPC_KAIJU_NAME, NPC_KAIJU_REACH, npcKaijuId, npcKaijuOwner, pickPrey, TITAN_ARRIVAL_R, TITAN_CAM, TITAN_CODE, TITAN_CODE_REVERSE, TITAN_RUN, TITAN_WALK, VENT_CHARGE, VENT_COOLDOWN, VENT_MIN, VENT_SHOW, VENT_MAX_R, ventRadius, CLAW_AHEAD, CLAW_COOLDOWN, CLAW_R, CLAW_REACH, CLAW_SHOW } from './kaiju';
 import { disposeBolt, makeBolt, makeTitan, stepBolt, titanTemplate } from './titanModel';
 import { HOOK_YANK, NAPE_BACK, NAPE_REACH, ODM_MAX_SPEED, ODM_RANGE, napeInReach, stepOdm } from './odm';
 import { SCOUT_AREA, SCOUT_COUNT, SCOUT_DEAD_KEEP, SCOUT_RESPAWN, blastScouts, hookPoint, spawnScout, spawnScouts, stepScout, type Scout, type TitanFrame } from './scouts';
@@ -186,7 +186,7 @@ import { disposeBeam, dropKaiju, kaijuTemplate, makeBeam, makeKaiju, placeBeam, 
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { ARRIVE, combinerPads, COUNTDOWN, crewHost, myRoles, combinerSites, openGround, hatchOpen, leaderGo, packCombiner, robotHeading, roster, RUN_END, ROLE_LABELS, ROLES, slotOf, vehicleFrame, vehiclePose, type Entry, type Frame, type Pad, type Role } from './combiner';
 import { makeCombinerCockpit, makeCombinerPad, makeCombinerRig, makeHatch, makeMonsterMark, type CombinerRig } from './combinerModel';
-import { ROBOT_SHELL_BLAST, ROBOT_SHELL_SPEED, beamHitsRobot, KAIJU_BEAM_DPS, ROBOT_HIT_R, TITAN_VENT_DPS, parseInput, parseRobot, aimOf, NECK, CANNON_RANGE, CHARGE_FULL, fPressed, limbAngles, newRobot, NO_INPUT, packInput, packRobot, PILOT_LIMIT, ROBOT_HP, stepRobot, viewOf, type PilotInput, type Robot, type RobotView } from './combinerPilot';
+import { KAIJU_CLAW_DMG, ROBOT_SHELL_BLAST, ROBOT_SHELL_SPEED, beamHitsRobot, KAIJU_BEAM_DPS, ROBOT_HIT_R, TITAN_VENT_DPS, parseInput, parseRobot, aimOf, NECK, CANNON_RANGE, CHARGE_FULL, fPressed, limbAngles, newRobot, NO_INPUT, packInput, packRobot, PILOT_LIMIT, ROBOT_HP, stepRobot, viewOf, type PilotInput, type Robot, type RobotView } from './combinerPilot';
 import { COMBINE, TITLE_AT } from './combinerParts';
 import { CSS3DObject, CSS3DRenderer } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
 import { DrunkFx } from './drunkFx';
@@ -2685,7 +2685,7 @@ export class CityScene {
   private cbRun: { role: Role; go: number; crew: Record<Role, number | null> } | null = null; // crew：出擊那一刻每個部位是誰（單人出擊都是自己）
   // 合體後駕駛中（S207 第 3 段）：host 是頭胸那台（單人出擊是自己），只有它有 robot、算狀態；input 是自己的操作（累計次數），
   // roles 是自己管的部位（單人三個都是，多人只有自己進來的那個）；cockpit 是大家共用的駕駛艙（同一個視窗），online 是哪些座位有人；hold 是按著蓄力的手與開始時間；trample、fx 是踩踏與光束的計時（同變身怪獸）
-  private cbPilot: { host: boolean; robot: Robot | null; input: PilotInput; roles: Role[]; cockpit: ReturnType<typeof makeCombinerCockpit>; cockpitScene: THREE.Scene; online: Record<Role, boolean>; pilots: Partial<Record<Role, { name: Avatar | null; rig: Rig | null }>>; start: number; seen: number; hold: { side: 1 | -1; at: number } | null; trample: { stomp: number; foot: number; heading: number }; fx: { tick: number; boom: number; heading: number }; hudLast: string } | null = null;
+  private cbPilot: { host: boolean; robot: Robot | null; input: PilotInput; roles: Role[]; cockpit: ReturnType<typeof makeCombinerCockpit>; cockpitScene: THREE.Scene; clawSeen: Map<number, number>; online: Record<Role, boolean>; pilots: Partial<Record<Role, { name: Avatar | null; rig: Rig | null }>>; start: number; seen: number; hold: { side: 1 | -1; at: number } | null; trample: { stomp: number; foot: number; heading: number }; fx: { tick: number; boom: number; heading: number }; hudLast: string } | null = null;
   private cbView: { go: number; rig: CombinerRig; hatches: Map<Role, ReturnType<typeof makeHatch>>; mark: ReturnType<typeof makeMonsterMark>; bolts: number; beam: THREE.Group } | null = null;
   private cbCruise: number | null = null; // 前往合體地點時最低飛多高：全城最高的東西再高 4（S207，第一次用到才量，重建清掉）
   private cbSkip = 0; // 按住空白鍵跳過合體動畫：自己這邊的畫面往後推幾秒（S207）
@@ -2783,6 +2783,11 @@ export class CityScene {
   // hp／hurtAt：血量與上次被打（S126，只有玩家打得痛）；dying：被打死後倒地幾秒了，killer 是誰打死的
   private kaiju: { until: number; rig: KaijuRig; heading: number; breath: boolean; beam: THREE.Group; tick: number; boom: number; to: THREE.Vector3 | null; hp: number; hurtAt: number; dying: number | null; killer: number | null; energy: number; held: boolean; drained: boolean; stomp: number; foot: number; titan: boolean; vent: number; show: number; killHow: KillHow } | null = null; // killHow：被什麼打死（擊殺通知）；titan：巨人（S188；energy 是蒸氣蓄力，vent 是冷卻，show 是爆發後冒蒸氣還剩幾秒）
   private kaijuHudSent = '';
+  // 怪獸近身攻擊（2026-11-30 使用者：光束噴完就沒攻擊方式了）：自己變的（右鍵）或自己叫的電腦怪獸打出去的那一點，狀態送 kc 給合體機器人那台扣血
+  private claw: { x: number; y: number; z: number; seq: number; until: number } | null = null;
+  private clawSeq = 0;
+  private kaijuClawCd = 0;
+  private npcClawCd = 0;
   private konamiBuf = { n: 0, at: 0 };
   private summonBuf = { n: 0, at: 0 }; // 反過來那串（S129 召喚電腦怪獸）
   private titanBuf = { n: 0, at: 0 }; // 巨人的秘技與反過來那串（S188）
@@ -3288,6 +3293,7 @@ export class CityScene {
     // 開軍隊的車墜毀（S126）：人已經不在車上了，最後一次的 av（炸了）附在下一則狀態送給變身的人
     if (this.armyCrash) [w.av, this.armyCrash] = [this.armyCrash, null];
     if (this.npc) w.nk = packNpcKaiju(this.npcWire());
+    if (w.m === 'walk' && this.claw && this.claw.until > Date.now()) w.kc = [Math.round(this.claw.x * 100) / 100, Math.round(this.claw.y * 100) / 100, Math.round(this.claw.z * 100) / 100, this.claw.seq]; // 怪獸近身攻擊（S207）
     if (w.m === 'walk' && this.cbRole) w.cb = packCombiner(this.cbRole, this.cbGo); // 合體出擊報到（S207）
     if (this.scoutUniform) w.sc = 1; // 選了調查兵團角色：別人也畫成一直穿制服（S197）
     if (w.m === 'walk' && this.pigForm) {
@@ -14084,10 +14090,10 @@ export class CityScene {
   }
 
   // ── 鉤索裝置（S188，使用者：有人變巨人時大家的武器變成鉤索、砍後頸一刀斃命）──
-  // 有沒有：自己不是巨人、城裡有活著的別人變的巨人、走路、不在載具裡、不是 2D
+  // 有沒有：自己不是巨人、不在合體出擊／駕駛中（S207，不然駕駛艙裡一直畫綠色落點）、城裡有活著的別人變的巨人、走路、不在載具裡、不是 2D
   // S197：調查兵團角色在選盤挑了立體機動裝置（odmChosen）時，沒有巨人也有
   private odmGear() {
-    return !this.kaiju && !this.pixelOn && this.mode === 'walk' && !this.inVehicle && (!this.driving || isHorse(this.driving.car.variant)) && this.dead === null && (this.liveTitans().length > 0 || (this.scoutUniform && this.odmChosen));
+    return !this.kaiju && !this.cbRun && !this.pixelOn && this.mode === 'walk' && !this.inVehicle && (!this.driving || isHorse(this.driving.car.variant)) && this.dead === null && (this.liveTitans().length > 0 || (this.scoutUniform && this.odmChosen));
   }
 
   // 從立體機動裝置換回一般武器（選盤挑了別的、換掉調查兵團角色）：繩子收掉、手上先放回原本的武器；有巨人時照樣只有刀
@@ -14621,7 +14627,7 @@ export class CityScene {
       const dx = aim ? aim.x - n.x : 0;
       const dz = aim ? aim.z - n.z : 0;
       const dist = Math.hypot(dx, dz);
-      const reach = n.titan ? NPC_TITAN_REACH : NPC_KAIJU_REACH; // 巨人不噴，要走到旁邊踩、爆發
+      const reach = n.titan ? NPC_TITAN_REACH : n.drained ? CLAW_REACH : NPC_KAIJU_REACH; // 巨人不噴，要走到旁邊踩、爆發；能量噴光了走近用近身攻擊
       const near = !!aim && dist < reach;
       if (aim) {
         const turn = Math.atan2(dx, dz) - n.heading;
@@ -14664,6 +14670,12 @@ export class CityScene {
         n.to = mouth.clone().addScaledVector(dir, len);
         this.beamFx(n, mouth, dir, len, n.to, dt, true);
       } else if (!n.titan) n.to = null;
+      // 近身攻擊：不在噴光束、離目標夠近就咬／甩尾（巨人揮拳），有冷卻
+      this.npcClawCd -= dt;
+      if (aim && !n.breath && dist < CLAW_REACH + 1 && this.npcClawCd <= 0) {
+        this.npcClawCd = CLAW_COOLDOWN;
+        this.kaijuStrike(n.x, n.z, n.heading, true);
+      }
       if (this.army && !this.kaiju) this.fireArmy(stepArmy(this.army, { x: n.x, z: n.z, height: KAIJU_HEIGHT }, dt), ground);
       this.armyGround({ x: n.x, z: n.z });
     }
@@ -14672,6 +14684,23 @@ export class CityScene {
     n.sent = SEND_EVERY;
     const st = this.npcPeerState(this.npcWire());
     if (st) this.setPeer(n.id, NPC_KAIJU_NAME, AVATARS[0]!, st);
+  }
+
+  /** 怪獸近身攻擊：身前 CLAW_AHEAD 打一下（照巨人爆炸那套小範圍倒樓、炸人車；npc 不傷玩家），記下那一點送給合體機器人那台。 */
+  private kaijuStrike(x: number, z: number, heading: number, npc: boolean) {
+    const g = this.groundAt({ x, z }, 0);
+    const at = new THREE.Vector3(x + Math.sin(heading) * CLAW_AHEAD, g + 4, z + Math.cos(heading) * CLAW_AHEAD);
+    this.titanBlast(at.clone().setY(g), CLAW_R, npc);
+    this.claw = { x: at.x, y: at.y, z: at.z, seq: ++this.clawSeq, until: Date.now() + CLAW_SHOW * 1000 };
+  }
+
+  /** 自己變的怪獸按右鍵：近身攻擊（咬、甩尾；巨人揮拳），播吼叫那段動作。 */
+  private kaijuClaw() {
+    const k = this.kaiju;
+    if (!k || k.dying !== null || this.kaijuClawCd > 0 || this.paused) return;
+    this.kaijuClawCd = CLAW_COOLDOWN;
+    setKaijuPose(k.rig, 'roar');
+    this.kaijuStrike(this.eye.x, this.eye.z, k.heading, false);
   }
 
   // 無差別：建築（含城外地標）、行人（居民群眾）、軍隊、玩家（走路、開車的別人與自己）各一類，pickPrey 先挑類別再挑近的
@@ -14717,6 +14746,7 @@ export class CityScene {
     const k = this.kaiju!;
     const left = kaijuLeft(k.until, Date.now());
     if (left <= 0) return this.endKaiju();
+    this.kaijuClawCd -= dt;
     // 兩個人幾乎同時變身（還沒收到對方的狀態）：晚變身的（剩比較多秒）讓，一樣多連線編號大的讓
     const me = this.connId ?? 0;
     if ([...this.peers].some(([id, p]) => p.state.kaiju > 0 && (p.state.kaiju < left - 1 || (Math.abs(p.state.kaiju - left) <= 1 && id < me)))) {
@@ -17129,7 +17159,7 @@ export class CityScene {
     const key = new THREE.DirectionalLight('#ffffff', 1.3);
     key.position.set(0.3, 1, 0.6);
     cockpitScene.add(new THREE.HemisphereLight('#ffffff', '#3a4260', 1.5), key, cockpit.root);
-    this.cbPilot = { host, robot: host ? newRobot(join.x, join.z, heading) : null, input: { ...NO_INPUT }, roles, cockpit, cockpitScene, online: { head: true, arms: true, legs: true }, pilots: {}, start: performance.now(), seen: performance.now(), hold: null, trample: { stomp: 0, foot: 1, heading }, fx: { tick: 0, boom: 0, heading }, hudLast: '' };
+    this.cbPilot = { host, robot: host ? newRobot(join.x, join.z, heading) : null, input: { ...NO_INPUT }, roles, cockpit, cockpitScene, clawSeen: new Map(), online: { head: true, arms: true, legs: true }, pilots: {}, start: performance.now(), seen: performance.now(), hold: null, trample: { stomp: 0, foot: 1, heading }, fx: { tick: 0, boom: 0, heading }, hudLast: '' };
     this.keys.clear();
   }
 
@@ -17241,6 +17271,15 @@ export class CityScene {
         if (peer.state.titan) { if (Math.hypot(b.x - r.x, b.z - r.z) < VENT_MAX_R * 0.6 + ROBOT_HIT_R) r.hp -= TITAN_VENT_DPS * dt; continue; }
         const mouth = peer.kaiju.head.getWorldPosition(new THREE.Vector3());
         if (beamHitsRobot(r, g0, mouth, b)) r.hp -= KAIJU_BEAM_DPS * dt;
+      }
+      // 近身攻擊打在身上：每一下只扣一次（照送的人＋第幾下記）；自己叫的電腦怪獸直接看自己的
+      const claws: [number, { x: number; z: number; seq: number }][] = [...this.peers].filter(([, q]) => q.state.claw).map(([id, q]) => [id, q.state.claw!]);
+      if (this.claw) claws.push([-1, this.claw]); // 自己叫的電腦怪獸：不等狀態、不看時效（照第幾下去重）
+      for (const [id, c] of claws) {
+        if (p.clawSeen.get(id) === c.seq || Math.hypot(c.x - r.x, c.z - r.z) > ROBOT_HIT_R + CLAW_R) continue;
+        p.clawSeen.set(id, c.seq);
+        r.hp -= KAIJU_CLAW_DMG;
+        this.shake = Math.max(this.shake, SHAKE);
       }
       if (r.hp <= 0) { // 被打爆：零件散開（第 4 段做），先炸一大團、解散
         this.titanBlast(new THREE.Vector3(r.x, g0, r.z), 10);
@@ -21248,8 +21287,9 @@ export class CityScene {
     if (e.button === 0 && this.armyRide && this.mode === 'walk' && !this.paused && (this.look.isLocked || this.pixelOn)) return this.armyFire();
     if (e.button === 0 && this.seaPilot && this.mode === 'walk' && !this.paused && (this.look.isLocked || this.pixelOn)) { const p = this.seaCrosshair(); if (p) this.seaLife?.attackAt(p); return; }
     if (e.button === 0 && (this.seaCombat?.active || this.boating) && this.mode === 'walk' && !this.paused && (this.look.isLocked || this.pixelOn)) { this.fireCannon(); return; }
-    if (this.kaiju) { // 變身怪獸不用一般武器，左鍵按住噴光束（S126）
+    if (this.kaiju) { // 變身怪獸不用一般武器，左鍵按住噴光束（S126）；右鍵近身攻擊（S207）
       if (e.button === 0 && !this.paused && (this.look.isLocked || this.pixelOn)) this.kaiju.held = true;
+      if (e.button === 2 && (this.look.isLocked || this.pixelOn)) this.kaijuClaw();
       return;
     }
     if (this.aiming()) this.aimButton(e.button, true);

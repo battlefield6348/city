@@ -34,6 +34,7 @@ export const ROBOT_HIT_R = 3.2; // 機器人身體當成這麼粗的直立圓柱
 export const ROBOT_HEIGHT = 10.6;
 export const KAIJU_BEAM_DPS = 70; // 怪獸光束掃在機器人身上每秒扣多少（約 40 秒打爆）
 export const TITAN_VENT_DPS = 160; // 巨人蒸氣爆發範圍裡每秒扣多少
+export const KAIJU_CLAW_DMG = 260; // 怪獸近身攻擊（咬、甩尾、揮拳）打中機器人一下扣多少
 
 /** 點到線段的最近距離（3D）。 */
 function segDist(p: { x: number; y: number; z: number }, a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) {

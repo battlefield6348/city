@@ -59,6 +59,7 @@ export interface PeerState {
   stars: number; // 通緝幾顆星（ws；沒送是 0）
   kaiju: number; // 變身怪獸剩幾秒（S126，kj；0 是沒在變身）
   breath: { x: number; y: number; z: number } | null; // 變身怪獸噴光束時打到哪（kb）
+  claw: { x: number; y: number; z: number; seq: number } | null; // 怪獸近身攻擊（kc）
   kaijuHp: number; // 變身怪獸剩多少血（kh）
   shove: { side: number; age: number } | null; // 正在被夜店保鏢推（S195，ob；哪個保鏢、推了幾秒），別人照它播保鏢動作
   titan: boolean; // 變身的是巨人不是怪獸（S188，kt: 1；kb 是蒸氣爆發的中心）
@@ -83,6 +84,7 @@ export interface PeerWire {
   rest?: RestPose;
   kj?: number; // 變身怪獸剩幾秒（S126，只有走路時送）
   kb?: [number, number, number]; // 噴光束時的終點
+  kc?: [number, number, number, number]; // 怪獸近身攻擊打在哪（x, y, z, 第幾下）：自己變的或自己叫的電腦怪獸（S207 合體機器人那台照它扣血）
   kh?: number; // 變身怪獸剩多少血
   kt?: 1; // 變的是巨人（S188）
   nk?: number[]; // 召喚的電腦怪獸（S129）：[x, z, 朝向, 剩幾秒, 血, 光束終點 x, y, z（沒在噴就沒有）]
@@ -165,7 +167,7 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
   if (typeof data !== 'object' || data === null) return null;
   const d = data as Record<string, unknown>;
   const avatar = AVATARS.includes(d.a as Avatar) ? (d.a as Avatar) : null;
-  const base: PeerState = { mode: 'off', x: 0, z: 0, heading: 0, jump: 0, pose: 'idle', variant: 0, avatar: null, hidden: d.bg === 1, speed: 0, gun: null, ride: null, seat: 0, level: null, lights: false, pitch: 0, roll: 0, rite: null, stars: 0, kaiju: 0, breath: null, kaijuHp: 0, titan: false, npc: null, shove: null };
+  const base: PeerState = { mode: 'off', x: 0, z: 0, heading: 0, jump: 0, pose: 'idle', variant: 0, avatar: null, hidden: d.bg === 1, speed: 0, gun: null, ride: null, seat: 0, level: null, lights: false, pitch: 0, roll: 0, rite: null, stars: 0, kaiju: 0, breath: null, claw: null, kaijuHp: 0, titan: false, npc: null, shove: null };
   if (d.m === 'off') return base;
   if (d.m === 'orbit') return { ...base, mode: 'orbit', avatar, npc: parseNpcKaiju(d.nk) };
   if (d.m !== 'walk' && d.m !== 'drive' && d.m !== 'heli' && d.m !== 'ride' && d.m !== 'carride' && d.m !== 'plane' && d.m !== 'planeride' && d.m !== 'boat') return null;
@@ -182,6 +184,7 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     titan: d.m === 'walk' && d.kt === 1,
     ...(d.m === 'walk' && parseCombiner(d.cb) ? { combiner: parseCombiner(d.cb)! } : {}),
     npc: parseNpcKaiju(d.nk),
+    claw: d.m === 'walk' && Array.isArray(d.kc) && d.kc.length === 4 && d.kc.every((n) => finite(n) && Math.abs(n) <= MAX_COORD) && Number.isInteger(d.kc[3]) ? { x: d.kc[0], y: d.kc[1], z: d.kc[2], seq: d.kc[3] } : null,
     breath: d.m === 'walk' && Array.isArray(d.kb) && d.kb.length === 3 && d.kb.every((n) => finite(n) && Math.abs(n) <= MAX_COORD) ? { x: d.kb[0], y: d.kb[1], z: d.kb[2] } : null,
     mode: d.m,
     x: d.x,
