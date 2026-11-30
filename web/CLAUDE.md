@@ -13,7 +13,7 @@ Vue 3 前端（Vite + TypeScript + naive-ui + pinia + vue-router）。結構與�
   - 正式 build 設 `esbuild.minifyIdentifiers: false`（2026-11-24 部署 build 失敗）：esbuild 把變數改名成 `of`，產生 `of/2`，Vite 7.3 內建的舊版 es-module-lexer 當成正規表示式、報 `Parse error @:行:列`（acorn、Rollup、新版 lexer 都解析得過，只有它不行）；改名照整個 chunk 分配，任何改動都可能撞上，所以整個關掉（CityView gzip 多約 86 KB）。Vite 內建 lexer 升到 2.x 再拿掉
   - **驗 build 要開遊玩模式**：`VITE_PLAY_MODE=on npm run build`（部署就是開著的）；沒開時城市玩法大多被 tree-shake 掉，上面那種錯根本不會出現。最保險是照部署跑 `docker build -f deploy/web.Dockerfile --build-arg VITE_PLAY_MODE=on .`
 - `index.html`：`<head>` 裡有一段 inline script，JS 載入前就照 localStorage `iini.theme` 與系統深淺色設好 `<html data-theme>`，深色時先塗 `#101014` 底，重新整理不會閃白；判斷規則要跟 `src/stores/theme.ts` 一致，改一邊要改另一邊
-- `env.d.ts`：Vite 型別與 `VITE_PLAY_MODE`（S52 遊玩模式，`src/play.ts` 讀）；開發時寫在 `web/.env.local`（已 gitignore），改了要重開 dev server
+- `env.d.ts`：Vite 型別與 `VITE_PLAY_MODE`（S52 遊玩模式，`src/play.ts` 讀）、`VITE_BENCH`（S209，`on` 時正式建置也能用網址 `?bench` 跑城市效能基準，見 `src/city/bench.ts`；部署不要開）；開發時寫在 `web/.env.local`（已 gitignore），改了要重開 dev server
 - `src/main.ts`：掛 pinia 與 router
 - `src/App.vue`：naive-ui 外框（頁首 + 內容區）；S89 在主題與訊息 provider 內掛載 `issues/CompletionPrompt.vue`，共用父工單完成前的子單確認視窗
 - `src/router/index.ts`：路由表，頁面一律 lazy import

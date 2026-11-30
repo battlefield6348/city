@@ -282,7 +282,7 @@
 | S206 | 曳光彈 | IN_PROGRESS | S35 | 子彈改成看得到、有飛行時間的曳光彈，命中照開槍當下判定、飛到才生效；同步給其他玩家；待遊玩驗收 | `2300f53` 起 |
 | S207 | 三人合體機器人 | IN_PROGRESS | S126、S129 | 第 1 段出擊、第 2 段合體動畫已完成，第 3 段駕駛室與分工實作中（待遊玩驗收）；規格 `docs/designs/2026-11-27-city-combiner.md`、計畫 `docs/designs/2026-11-27-city-combiner-plan-1.md` | `5d03f91` 起 |
 | S208 | Retro 2.5D 主規格與現況盤點 | IN_PROGRESS | S125 | 主規格與路線圖 `docs/designs/2026-11-30-city-retro-25d.md`；盤點與功能相容性矩陣、`pixel/` 程式分類、素材授權現況 `docs/designs/2026-11-30-city-retro-25d-audit.md`；不改遊戲行為 | `505eb96` 起 |
-| S209 | Retro 2.5D 效能基準工具 | TODO | S208 | 開發用量測工具可重複執行，量出 Classic 3D 與現有 2D 的基準（無頭 Chromium 為參考值、真機由使用者量）；`docs/designs/2026-11-30-city-retro-25d-perf.md` | |
+| S209 | Retro 2.5D 效能基準工具 | IN_PROGRESS | S208 | `?bench` 開發用量測（`web/src/city/bench.ts`、`CityBench.vue`、`tools/bench-city.mjs`）可重複執行，量出 Classic 3D 與現有 2D 的 headless 基準；真機數字待使用者量；`docs/designs/2026-11-30-city-retro-25d-perf.md` | `191f919` 起 |
 | S210 | Retro 2.5D 樣板共用底座 | TODO | S209 | 斜俯視正交鏡頭、測試街區、開發用切換、遮擋基本機制；不影響 Classic 3D 與現有 2D | |
 | S211 | Retro 2.5D A/B 美術樣板 | TODO | S210 | 方案 A（Sprite 人物）與方案 B（復古 3D 人物）同條件可操作、截圖與效能比較；使用者選定方案後才進下一階段 | |
 
@@ -3085,3 +3085,10 @@ shortcut：乘客不會動、不同步；機艙只有經濟艙一段（前後是
 
 段落起點 `505eb96`。使用者 2026-11-30 提供 Retro 2.5D 全面重製主規格並確認決策：Retro 2.5D 取代現有 `pixel/` 俯視 2D（正式只留 Classic 3D 與 Retro 兩種模式，`pixel/` 保留到新版驗收）、先做 A/B 可操作樣板再定人物畫法、初版樣板只驗一個街區、錄影不是必要交付、無頭 Chromium 量測只當參考。主規格與路線圖（階段 01～16、S208～S211 已登記）見 `docs/designs/2026-11-30-city-retro-25d.md`；盤點見 `docs/designs/2026-11-30-city-retro-25d-audit.md`。這段只寫文件、不改程式。
 
+### S209 Retro 2.5D 效能基準工具
+
+段落起點 `191f919`。照主規格先做量測工具再重製。網址帶 `?bench` 在頁面裡跑固定情境（3D／2D × 俯瞰、城中心走路、住家門口走路；季節、時間、天氣固定），每格記間隔、模擬與繪製的 JS 時間、繪製呼叫、三角形，結束記幾何、貼圖、著色器程式、JS 記憶體；`?soak=` 記長時間運行的資源變化。只在開發環境或建置時 `VITE_BENCH=on` 才有。`tools/bench-city.mjs` 用 Playwright 自動跑並存 JSON。
+
+headless（SwiftShader）基準：3D 城中心 4.5 FPS（每格 209 ms，其中 JS 只約 21 ms）、2D 城中心 44.2 FPS；3D 俯瞰最重（約 157 萬三角形、1.5～2.8 FPS，波動大要多跑幾次）。2D 站著不動 60 秒幾何與貼圖數一直加，登記待查。GPU 負載與顯示卡記憶體瀏覽器拿不到，不填。真機數字待使用者用正式建置＋`VITE_BENCH=on` 量。細節、用法與解讀見 `docs/designs/2026-11-30-city-retro-25d-perf.md`。
+
+審查後修正：量完還原量測前的時間、季節覆寫與俯瞰狀態（原本一律清掉、停在走路）；離開城市頁中止量測並放開按鍵；走路中換到城中心照 `landingSpot`＋地面那層站（跟從俯瞰進城一樣的起點）；搭 Hop 時略過；暖機後等進城飛行結束才量走路距離；頁面出錯時腳本立刻失敗；沒給 `warmup`／`sample` 時原本變成 0 秒（`Number(null)`）。

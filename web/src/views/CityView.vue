@@ -46,6 +46,7 @@ import CityFlight from '@/city/CityFlight.vue';
 import CityPs6Modal from '@/city/CityPs6Modal.vue';
 import CityWorkModal from '@/city/CityWorkModal.vue';
 import CityArcade from '@/city/CityArcade.vue';
+import CityBench from '@/city/CityBench.vue';
 import type { ArcadeSession } from '@/city/arcade/cabinets';
 import type { LootBag, OwnedLoot } from '@/city/costco';
 import CityGossip from '@/city/CityGossip.vue';
@@ -222,6 +223,8 @@ watch([issuesReady, kits], () => {
 });
 const host = ref<HTMLDivElement | null>(null);
 const scene = shallowRef<CityScene | null>(null);
+// 效能基準（S209）：開發環境或建置時 VITE_BENCH=on，網址帶 ?bench 才跑（見 city/bench.ts、docs/designs/2026-11-30-city-retro-25d-perf.md）
+const benchOn = (import.meta.env.DEV || import.meta.env.VITE_BENCH === 'on') && route.query.bench !== undefined;
 const kitchen = useHomeCookingRoom(scene, text => message.info(text), conn => online.get(conn)?.user, () => online.keys());
 // 多人競賽（S88-4）：手機的「賽車」App 發起、邀請、倒數、名次；狀態與同步在 city/useCityRace
 const trackKinds = ref<TrackKind[]>([]);
@@ -2205,6 +2208,7 @@ onBeforeUnmount(offChange);
         </transition>
       </div>
     </n-spin>
+    <CityBench v-if="benchOn && scene" :scene="scene" :query="route.query" :view2d="view2d" />
   </div>
 
   <n-drawer :show="!!openKey" :width="560" @update:show="(v: boolean) => !v && close()">

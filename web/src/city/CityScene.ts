@@ -215,6 +215,7 @@ import { disposeParts, fitMatrix, mergeStatic, partsObject, sliceY, splitTriangl
 import { boxMinus, inTrench, inUnderNode, trenchBoxes, TRENCH_LEN, UNDER_DEPTH, underpassesFor, underpassHeight, underpassWalls, type Underpass } from './underpass';
 import { atGate, RUNWAY_LENGTH, RUNWAY_U, RUNWAY_WIDTH, TAXI_U, type Airport } from './airport';
 import { PLAY } from '@/play';
+import { BenchProbe, type BenchPlace } from './bench';
 import { METERS_PER_UNIT } from './phone';
 import { commit, evading, shareStars, tickWanted, WANTED_NONE, MAX_STARS, type Crime, type Wanted } from './wanted';
 import { fallJet, JET_COUNT, JET_RESPAWN, JET_SEE, leaveJet, missOffset, spawnJet, stepJet, type PoliceJet } from './policeJets';
@@ -2972,6 +2973,8 @@ export class CityScene {
   private frames = 0;
   private fpsSince = performance.now();
   fps = 0;
+  /** 效能基準量測器（S209，`bench.ts`；只有開發或 VITE_BENCH 時 CityView 才會開） */
+  private bench: BenchProbe | null = null;
 
   constructor(
     private container: HTMLElement,
@@ -4482,6 +4485,52 @@ export class CityScene {
     this.dimmed = keys;
     this.paint();
     this.pixel?.setDimmed(keys);
+  }
+
+  /** 效能基準（S209）：開始量，每格頭尾記時間與繪製數量 */
+  startBench(): BenchProbe {
+    this.bench?.detach();
+    return (this.bench = new BenchProbe(this.renderer));
+  }
+
+  stopBench() {
+    this.bench?.detach();
+    this.bench = null;
+  }
+
+  benchSnapshot(): { minute: number | null; season: Season | null; walking: boolean } {
+    return { minute: this.clockOverride, season: this.seasonOverride, walking: this.mode === 'walk' };
+  }
+
+  benchRenderer(): THREE.WebGLRenderer {
+    return this.renderer;
+  }
+
+  /** 城市載完、建好了沒（模型都載完、有佈局） */
+  benchReady(): boolean {
+    return this.loadTotal > 0 && this.loadDone >= this.loadTotal && !!this.layout;
+  }
+
+  /** 效能基準的固定地點：俯瞰、城中心走路、住家門口走路；去不了（遊玩模式沒開、沒有住家）回 false */
+  benchGo(place: BenchPlace): boolean {
+    if (this.hopRiding) return false; // 搭 Hop 時 exitWalk 不理、也不能被搬走
+    if (place === 'orbit') {
+      if (this.mode === 'walk') this.exitWalk();
+      return true;
+    }
+    if (!PLAY || !this.walkArea) return false;
+    if (place === 'home') {
+      if (!this.home) return false;
+      this.goToHome();
+      return true;
+    }
+    if (this.mode === 'walk') {
+      // 已經在走路：落點照 enterWalk 一樣推出擋路的東西、站在地面那層，兩種進法起點才一樣
+      if (this.driving) this.getOut(false);
+      const spot = landingSpot({ x: 0, z: 0 }, this.walkBoxes, this.walkArea);
+      this.standAt(spot, this.groundAt(spot, 0), new THREE.Vector3(0, 0, -1));
+    } else this.enterWalk({ x: 0, z: 0 });
+    return true;
   }
 
   /** 切 2D／3D（S125）：人和車留在原地，只換鏡頭、畫法、輸入。 */
@@ -22268,6 +22317,7 @@ export class CityScene {
     const now = performance.now();
     const dt = Math.min((now - this.lastFrame) / 1000, 0.1); // 分頁切回來時不要一步跨太遠
     this.lastFrame = now;
+    this.bench?.frameStart(now);
     if(this.hopSway){this.camera.rotateZ(-this.hopSway);this.hopSway=0;}
     if(this.hopCrashCamera)this.camera.quaternion.copy(this.hopCrashCamera.look);
     this.updateAtmosphere(dt);
@@ -22428,6 +22478,7 @@ export class CityScene {
     this.skyBodies.update(this.camera, this.atm.bodies, this.atm.night, Math.max(this.weather.rain, this.weather.snow * 0.6), this.timeMix);
     this.updateFireworks();
     this.updateCelebrations();
+    this.bench?.renderStart();
     // 整個畫面被別的東西蓋住（S130 公會）：照常模擬（車流主機、多人同步），只是不畫
     if (this.covered) {
       // 不畫
@@ -22548,6 +22599,7 @@ export class CityScene {
     }
     flushStaleMaterials(now);
     this.emitKaijuHud();
+    this.bench?.frameEnd();
     this.frames++;
     if (now - this.fpsSince >= 1000) {
       this.fps = Math.round((this.frames * 1000) / (now - this.fpsSince));

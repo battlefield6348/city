@@ -215,3 +215,4 @@ CityView 載入時 `loadRebuilds`（`GET /api/city/rebuilds`，`parseRebuilds`�
 
 - S207 第 3 段：`CityView` 接場景 `combinerPilot` 事件設 `pilotHud`，駕駛中畫 `.pilot-hud`（`data-testid=city-pilot`，`z-index: 2` 才不會被城市標籤層蓋住；駕駛艙本身是場景畫的 3D，這裡只有面板）：上方面板有機體血、怪獸血（第 4 段前是空的）、必殺能量（滿了顯示 F！）、三個部位的狀態燈（誰在開、按了 F 變黃、離線變淡）、自己管的部位的按鍵說明與剩餘時間；`CAR_HINT_TEXT` 多 `combiner-pilot`，駕駛中跟出擊中一樣收起血條與武器，出擊名單在駕駛時藏起來。
 - S207 第 3 段：駕駛中另外一個 `pilotSync`（每 `PILOT_EVERY` 33 毫秒）送 `{ cp: scene.pilotWire() }`，有變才送、沒變也每 0.25 秒補；收到的 `cp` 在 `parseChat`／`parsePeer` 前攔下交給 `scene.setPilotWire`。駕駛時準心換成 `.crosshair--pilot` 大十字。
+- S209：`CityView` 在開發環境或建置時 `VITE_BENCH=on`、網址帶 `?bench` 時掛 `city/CityBench.vue` 跑效能基準（`benchOn`），其他情況不掛；用法見 `docs/designs/2026-11-30-city-retro-25d-perf.md`。
