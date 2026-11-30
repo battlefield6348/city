@@ -186,7 +186,7 @@ import { disposeBeam, dropKaiju, kaijuTemplate, makeBeam, makeKaiju, placeBeam, 
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { ARRIVE, combinerPads, COUNTDOWN, crewHost, myRoles, combinerSites, openGround, hatchOpen, leaderGo, packCombiner, robotHeading, roster, RUN_END, ROLE_LABELS, ROLES, slotOf, vehicleFrame, vehiclePose, type Entry, type Frame, type Pad, type Role } from './combiner';
 import { makeCombinerCockpit, makeCombinerPad, makeCombinerRig, makeHatch, makeMonsterMark, type CombinerRig } from './combinerModel';
-import { parseInput, parseRobot, aimOf, CANNON_RANGE, CHARGE_FULL, fPressed, limbAngles, newRobot, NO_INPUT, packInput, packRobot, PILOT_LIMIT, ROBOT_HP, stepRobot, viewOf, type PilotInput, type Robot, type RobotView } from './combinerPilot';
+import { parseInput, parseRobot, aimOf, NECK, CANNON_RANGE, CHARGE_FULL, fPressed, limbAngles, newRobot, NO_INPUT, packInput, packRobot, PILOT_LIMIT, ROBOT_HP, stepRobot, viewOf, type PilotInput, type Robot, type RobotView } from './combinerPilot';
 import { COMBINE, TITLE_AT } from './combinerParts';
 import { CSS3DObject, CSS3DRenderer } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
 import { DrunkFx } from './drunkFx';
@@ -16958,7 +16958,7 @@ export class CityScene {
     const key = new THREE.DirectionalLight('#ffffff', 1.3);
     key.position.set(0.3, 1, 0.6);
     cockpitScene.add(new THREE.HemisphereLight('#ffffff', '#3a4260', 1.5), key, cockpit.root);
-    this.cbPilot = { host, robot: host ? newRobot(join.x, join.z, heading) : null, input: { ...NO_INPUT, yaw: heading }, roles, cockpit, cockpitScene, online: { head: true, arms: true, legs: true }, pilots: {}, start: performance.now(), seen: performance.now(), hold: null, trample: { stomp: 0, foot: 1, heading }, fx: { tick: 0, boom: 0, heading }, hudLast: '' };
+    this.cbPilot = { host, robot: host ? newRobot(join.x, join.z, heading) : null, input: { ...NO_INPUT }, roles, cockpit, cockpitScene, online: { head: true, arms: true, legs: true }, pilots: {}, start: performance.now(), seen: performance.now(), hold: null, trample: { stomp: 0, foot: 1, heading }, fx: { tick: 0, boom: 0, heading }, hudLast: '' };
     this.keys.clear();
   }
 
@@ -17103,7 +17103,7 @@ export class CityScene {
   private pilotCamera(v: RobotView, g: number) {
     const p = this.cbPilot!;
     const mineHead = p.roles.includes('head');
-    const yaw = mineHead ? p.input.yaw : v.yaw;
+    const yaw = mineHead ? v.heading + p.input.yaw : v.yaw; // 管頭的人用自己的轉頭角度（不等網路），加在身體正面上
     const pitch = mineHead ? p.input.pitch : v.pitch;
     const look = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
     const cam = new THREE.Vector3(v.x + Math.sin(v.heading) * 0.9, g + 9.92, v.z + Math.cos(v.heading) * 0.9);
@@ -17502,7 +17502,7 @@ export class CityScene {
     // 合體駕駛（S207 第 3 段）：管頭的人用滑鼠轉頭瞄準
     const cp = this.cbPilot;
     if (cp && cp.roles.includes('head') && this.look.isLocked && !this.paused) {
-      cp.input.yaw = Math.atan2(Math.sin(cp.input.yaw - e.movementX * 0.002), Math.cos(cp.input.yaw - e.movementX * 0.002));
+      cp.input.yaw = THREE.MathUtils.clamp(cp.input.yaw - e.movementX * 0.002, -NECK, NECK); // 相對身體正面，脖子轉不過肩膀
       cp.input.pitch = THREE.MathUtils.clamp(cp.input.pitch - e.movementY * 0.002, -0.7, 0.5);
       return;
     }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BEAM_SECONDS, CHARGE_FULL, F_WINDOW, NO_INPUT, PUNCH_HIT, PUNCH_R, PUNCH_SECONDS, ROBOT_WALK, STOMP_COOLDOWN, STOMP_SECONDS, aimOf, newRobot, packInput, packRobot, parseInput, parseRobot, stepRobot, type PilotInput } from './combinerPilot';
+import { NECK, BEAM_SECONDS, CHARGE_FULL, F_WINDOW, NO_INPUT, PUNCH_HIT, PUNCH_R, PUNCH_SECONDS, ROBOT_WALK, STOMP_COOLDOWN, STOMP_SECONDS, aimOf, newRobot, packInput, packRobot, parseInput, parseRobot, stepRobot, type PilotInput } from './combinerPilot';
 
 const all = (i: Partial<PilotInput> = {}) => ({ head: { ...NO_INPUT, ...i }, arms: { ...NO_INPUT, ...i }, legs: { ...NO_INPUT, ...i } });
 const run = (r: ReturnType<typeof newRobot>, inputs: ReturnType<typeof all> | Record<string, PilotInput | null>, secs: number) => {
@@ -44,6 +44,14 @@ describe('stepRobot', () => {
 
   it('頭瞄得再偏，拳頭最多偏離正前方約 60 度', () => {
     expect(aimOf({ heading: 0, yaw: 2.5 })).toBeCloseTo(1.05);
+  });
+
+  it('頭只能往左右轉 NECK（相對身體），身體轉身頭跟著轉', () => {
+    const r = newRobot(0, 0, 0);
+    run(r, all({ yaw: 3 }), 0.1);
+    expect(r.yaw).toBeCloseTo(NECK);
+    run(r, { head: { ...NO_INPUT, yaw: 3 }, arms: NO_INPUT, legs: { ...NO_INPUT, st: 1 } }, 1);
+    expect(r.yaw - r.heading).toBeCloseTo(NECK);
   });
 
   it('跺地：踩下那一刻一次震波，冷卻內再按不算', () => {

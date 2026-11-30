@@ -8,6 +8,7 @@ export const ROBOT_WALK = 3.2; // 每秒幾單位（同變身怪獸的步調）
 export const ROBOT_RUN = 6.5; // 按 Shift 衝刺
 export const ROBOT_TURN = 1.1; // A／D 每秒轉幾弧度
 export const AIM_SPREAD = 1.05; // 拳頭、光束最多偏離機器人正前方多少（約 60 度）
+export const NECK = AIM_SPREAD; // 頭最多往左右轉多少（2026-11-30 使用者：脖子轉不過肩膀；跟拳頭能打的範圍一樣，看得到就打得到）
 export const AIM_PITCH: [number, number] = [-0.7, 0.5]; // 頭往下、往上看的範圍
 export const PUNCH_SECONDS = 0.75; // 一拳多久（打出去、伸直停一下、收回）
 export const PUNCH_HIT = 0.25; // 打出去第幾秒命中
@@ -40,7 +41,7 @@ export interface PilotInput {
   charge: number; // 最近一拳蓄力幾秒
   hold: number; // 正在按著蓄力：0 沒有、−1 左、1 右
   f: number; // 按 F 的次數（累計）
-  yaw: number; // 瞄準的水平方向（世界，0 朝 +z）
+  yaw: number; // 頭往左右轉多少（相對機器人正面，夾在 ±NECK；身體轉身頭跟著轉）
   pitch: number;
 }
 export const NO_INPUT: PilotInput = { fw: 0, st: 0, run: false, stomp: 0, punch: 0, shot: 0, side: 1, charge: 0, hold: 0, f: 0, yaw: 0, pitch: 0 };
@@ -50,7 +51,8 @@ export interface Robot {
   x: number;
   z: number;
   heading: number;
-  yaw: number; // 頭瞄的方向（世界）
+  neck: number; // 頭轉了多少（相對正面）
+  yaw: number; // 頭瞄的方向（世界＝正面加上頭轉的角度）
   pitch: number;
   hp: number;
   energy: number; // 0～1
@@ -71,7 +73,7 @@ export interface Robot {
 
 export function newRobot(x: number, z: number, heading: number): Robot {
   const zero = () => ({ stomp: 0, punch: 0, shot: 0, f: 0 });
-  return { x, z, heading, yaw: heading, pitch: 0, hp: ROBOT_HP, energy: 0, walk: 0, moving: 0, punch: null, hold: 0, cool: 0, cannon: 0, cannonCool: 0, stomp: 0, stompCool: 0, beam: 0, fAt: { head: null, arms: null, legs: null }, t: 0, seen: { head: zero(), arms: zero(), legs: zero() } };
+  return { x, z, heading, neck: 0, yaw: heading, pitch: 0, hp: ROBOT_HP, energy: 0, walk: 0, moving: 0, punch: null, hold: 0, cool: 0, cannon: 0, cannonCool: 0, stomp: 0, stompCool: 0, beam: 0, fAt: { head: null, arms: null, legs: null }, t: 0, seen: { head: zero(), arms: zero(), legs: zero() } };
 }
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -121,8 +123,9 @@ export function stepRobot(r: Robot, inputs: Record<Role, PilotInput | null>, dt:
   r.stompCool = Math.max(0, r.stompCool - dt);
   // 頭：瞄準方向
   const head = inputs.head;
+  if (head) r.neck = clamp(head.yaw, -NECK, NECK);
+  r.yaw = wrap(r.heading + r.neck); // 沒人管頭時維持原本的轉頭角度、跟著身體轉
   if (head) {
-    r.yaw = wrap(head.yaw);
     r.pitch = clamp(head.pitch, AIM_PITCH[0], AIM_PITCH[1]);
   }
   // 手：左右鍵出拳（按住蓄力，放開打出）
