@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NECK, BEAM_SECONDS, CHARGE_FULL, F_WINDOW, NO_INPUT, PUNCH_HIT, PUNCH_R, PUNCH_SECONDS, ROBOT_WALK, STOMP_COOLDOWN, STOMP_SECONDS, aimOf, newRobot, packInput, packRobot, parseInput, parseRobot, stepRobot, type PilotInput } from './combinerPilot';
+import { beamHitsRobot, NECK, BEAM_SECONDS, CHARGE_FULL, F_WINDOW, NO_INPUT, PUNCH_HIT, PUNCH_R, PUNCH_SECONDS, ROBOT_WALK, STOMP_COOLDOWN, STOMP_SECONDS, aimOf, newRobot, packInput, packRobot, parseInput, parseRobot, stepRobot, type PilotInput } from './combinerPilot';
 
 const all = (i: Partial<PilotInput> = {}) => ({ head: { ...NO_INPUT, ...i }, arms: { ...NO_INPUT, ...i }, legs: { ...NO_INPUT, ...i } });
 const run = (r: ReturnType<typeof newRobot>, inputs: ReturnType<typeof all> | Record<string, PilotInput | null>, secs: number) => {
@@ -99,5 +99,13 @@ describe('線上格式', () => {
     const bad = packRobot(r);
     bad[5] = 99999;
     expect(parseRobot(bad)).toBeNull();
+  });
+});
+
+describe('beamHitsRobot', () => {
+  it('光束穿過機器人身體才算，從旁邊擦過不算', () => {
+    expect(beamHitsRobot({ x: 0, z: 0 }, 0, { x: -30, y: 6, z: 0 }, { x: 30, y: 6, z: 0 })).toBe(true);
+    expect(beamHitsRobot({ x: 0, z: 0 }, 0, { x: -30, y: 6, z: 8 }, { x: 30, y: 6, z: 8 })).toBe(false);
+    expect(beamHitsRobot({ x: 0, z: 0 }, 0, { x: -30, y: 14, z: -10 }, { x: -2, y: 4, z: -1 })).toBe(true); // 終點打在腳邊
   });
 });

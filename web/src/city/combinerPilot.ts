@@ -20,6 +20,8 @@ export const PUNCH_R: [number, number] = [3.5, 7]; // 輕拳、蓄滿重拳的�
 export const CANNON_COOLDOWN = 1.2; // 左手手砲（右鍵）多久能再打一發
 export const CANNON_SECONDS = 0.45; // 開砲時左手往前舉、後座的動作
 export const CANNON_RANGE = 90;
+export const ROBOT_SHELL_SPEED = 55; // 手砲砲彈每秒飛多遠（看得到它飛過去）
+export const ROBOT_SHELL_BLAST = 6; // 手砲砲彈落地的破壞半徑（同巨人爆炸那套：倒樓、炸人車、打得到怪獸）
 export const STOMP_COOLDOWN = 6;
 export const STOMP_SECONDS = 0.8; // 抬腳、踩下
 export const STOMP_R = 9; // 震波半徑
@@ -28,6 +30,23 @@ export const ENERGY_PER_PUNCH = [0.05, 0.12] as const; // 輕拳、重拳打出�
 export const F_WINDOW = 2; // 三人要在幾秒內都按 F
 export const BEAM_SECONDS = 3; // 核心爆流砲噴多久
 export const PILOT_LIMIT = 600; // 十分鐘沒分出勝負就撤退
+export const ROBOT_HIT_R = 3.2; // 機器人身體當成這麼粗的直立圓柱（被怪獸光束掃到、爆發波及）
+export const ROBOT_HEIGHT = 10.6;
+export const KAIJU_BEAM_DPS = 70; // 怪獸光束掃在機器人身上每秒扣多少（約 40 秒打爆）
+export const TITAN_VENT_DPS = 160; // 巨人蒸氣爆發範圍裡每秒扣多少
+
+/** 點到線段的最近距離（3D）。 */
+function segDist(p: { x: number; y: number; z: number }, a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) {
+  const abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z;
+  const len2 = abx * abx + aby * aby + abz * abz || 1;
+  const t = clamp(((p.x - a.x) * abx + (p.y - a.y) * aby + (p.z - a.z) * abz) / len2, 0, 1);
+  return Math.hypot(a.x + abx * t - p.x, a.y + aby * t - p.y, a.z + abz * t - p.z);
+}
+
+/** 怪獸的光束（嘴到終點）有沒有掃到機器人身體（直立圓柱，地面 g 起 ROBOT_HEIGHT 高）：取身體中線上下三個點量。 */
+export function beamHitsRobot(robot: { x: number; z: number }, g: number, mouth: { x: number; y: number; z: number }, end: { x: number; y: number; z: number }) {
+  return [0.25, 0.55, 0.85].some((k) => segDist({ x: robot.x, y: g + ROBOT_HEIGHT * k, z: robot.z }, mouth, end) < ROBOT_HIT_R);
+}
 
 /** 某個部位的操作（手、腳的人每次送狀態時帶）：移動、衝刺、跺地次數、出拳次數與那一拳、按著哪隻手蓄力、按 F 次數、頭的瞄準。 */
 export interface PilotInput {

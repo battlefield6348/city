@@ -1857,7 +1857,7 @@ onBeforeUnmount(offChange);
         <div v-if="pilotHud && cityMode === 'walk'" class="pilot-hud" role="status" data-testid="city-pilot">
           <div class="pilot-panel">
             <div class="pilot-row"><span class="pilot-label">機體</span><div class="pilot-bar"><div class="pilot-fill pilot-fill--hp" :style="{ width: `${(pilotHud.hp / pilotHud.maxHp) * 100}%` }" /></div><span>{{ pilotHud.hp }}</span></div>
-            <div class="pilot-row"><span class="pilot-label">怪獸</span><div class="pilot-bar"><div class="pilot-fill pilot-fill--foe" style="width: 0" /></div><span>—</span></div>
+            <div class="pilot-row"><span class="pilot-label">怪獸</span><div class="pilot-bar"><div class="pilot-fill pilot-fill--foe" :style="{ width: `${pilotHud.foe ? (pilotHud.foe.hp / pilotHud.foe.max) * 100 : 0}%` }" /></div><span>{{ pilotHud.foe ? pilotHud.foe.hp : '—' }}</span></div>
             <div class="pilot-row"><span class="pilot-label">必殺</span><div class="pilot-bar"><div class="pilot-fill" :class="pilotHud.energy >= 1 ? 'pilot-fill--full' : 'pilot-fill--energy'" :style="{ width: `${pilotHud.energy * 100}%` }" /></div><span>{{ pilotHud.energy >= 1 ? 'F！' : `${Math.round(pilotHud.energy * 100)}%` }}</span></div>
             <div class="pilot-lights">
               <span v-for="l in pilotHud.lights" :key="l.role" class="pilot-light" :class="{ 'pilot-light--off': !l.online, 'pilot-light--f': l.f }">{{ PILOT_ROLE_NAMES[l.role] }}・{{ l.name ?? '—' }}{{ l.f ? ' F' : '' }}</span>

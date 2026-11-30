@@ -165,7 +165,7 @@ import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockCont
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { gltfLoader } from './gltfLoader';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { BREATH_BOOM, KAIJU_BODY, BREATH_MIN, BREATH_RANGE, BREATH_TICK, stepEnergy, KAIJU_DEATH, KAIJU_HP, KAIJU_REGEN, KAIJU_REGEN_DELAY, kaijuDamage, kaijuDistance, rayKaiju, KAIJU_CAM, KAIJU_HEIGHT, KAIJU_RUN, KAIJU_SECONDS, KAIJU_WALK, KONAMI, KONAMI_REVERSE, kaijuLeft, konami, NPC_KAIJU_FOCUS, NPC_KAIJU_NAME, NPC_KAIJU_REACH, npcKaijuId, npcKaijuOwner, pickPrey, TITAN_ARRIVAL_R, TITAN_CAM, TITAN_CODE, TITAN_CODE_REVERSE, TITAN_RUN, TITAN_WALK, VENT_CHARGE, VENT_COOLDOWN, VENT_MIN, VENT_SHOW, ventRadius } from './kaiju';
+import { BREATH_BOOM, KAIJU_BODY, BREATH_MIN, BREATH_RANGE, BREATH_TICK, stepEnergy, KAIJU_DEATH, KAIJU_HP, KAIJU_REGEN, KAIJU_REGEN_DELAY, kaijuDamage, kaijuDistance, rayKaiju, KAIJU_CAM, KAIJU_HEIGHT, KAIJU_RUN, KAIJU_SECONDS, KAIJU_WALK, KONAMI, KONAMI_REVERSE, kaijuLeft, konami, NPC_KAIJU_FOCUS, NPC_KAIJU_NAME, NPC_KAIJU_REACH, npcKaijuId, npcKaijuOwner, pickPrey, TITAN_ARRIVAL_R, TITAN_CAM, TITAN_CODE, TITAN_CODE_REVERSE, TITAN_RUN, TITAN_WALK, VENT_CHARGE, VENT_COOLDOWN, VENT_MIN, VENT_SHOW, VENT_MAX_R, ventRadius } from './kaiju';
 import { disposeBolt, makeBolt, makeTitan, stepBolt, titanTemplate } from './titanModel';
 import { HOOK_YANK, NAPE_BACK, NAPE_REACH, ODM_MAX_SPEED, ODM_RANGE, napeInReach, stepOdm } from './odm';
 import { SCOUT_AREA, SCOUT_COUNT, SCOUT_DEAD_KEEP, SCOUT_RESPAWN, blastScouts, hookPoint, spawnScout, spawnScouts, stepScout, type Scout, type TitanFrame } from './scouts';
@@ -186,7 +186,7 @@ import { disposeBeam, dropKaiju, kaijuTemplate, makeBeam, makeKaiju, placeBeam, 
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { ARRIVE, combinerPads, COUNTDOWN, crewHost, myRoles, combinerSites, openGround, hatchOpen, leaderGo, packCombiner, robotHeading, roster, RUN_END, ROLE_LABELS, ROLES, slotOf, vehicleFrame, vehiclePose, type Entry, type Frame, type Pad, type Role } from './combiner';
 import { makeCombinerCockpit, makeCombinerPad, makeCombinerRig, makeHatch, makeMonsterMark, type CombinerRig } from './combinerModel';
-import { parseInput, parseRobot, aimOf, NECK, CANNON_RANGE, CHARGE_FULL, fPressed, limbAngles, newRobot, NO_INPUT, packInput, packRobot, PILOT_LIMIT, ROBOT_HP, stepRobot, viewOf, type PilotInput, type Robot, type RobotView } from './combinerPilot';
+import { ROBOT_SHELL_BLAST, ROBOT_SHELL_SPEED, beamHitsRobot, KAIJU_BEAM_DPS, ROBOT_HIT_R, TITAN_VENT_DPS, parseInput, parseRobot, aimOf, NECK, CANNON_RANGE, CHARGE_FULL, fPressed, limbAngles, newRobot, NO_INPUT, packInput, packRobot, PILOT_LIMIT, ROBOT_HP, stepRobot, viewOf, type PilotInput, type Robot, type RobotView } from './combinerPilot';
 import { COMBINE, TITLE_AT } from './combinerParts';
 import { CSS3DObject, CSS3DRenderer } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
 import { DrunkFx } from './drunkFx';
@@ -1639,7 +1639,7 @@ export interface RushHud {
 // plane：小飛機旁邊可以按 F 上機；flying：開飛機中（S40-3）
 export interface RebuildHud { floor: number; total: number; flash: 'perfect' | 'miss' | null }
 /** 駕駛中的 HUD（S207 第 3 段）：機器人血、必殺技能量、三人狀態燈（有人駕駛、按了 F）、自己管哪些部位、剩幾秒。 */
-export interface PilotHud { hp: number; maxHp: number; energy: number; lights: { role: Role; name: string | null; f: boolean; online: boolean }[]; mine: Role[]; left: number }
+export interface PilotHud { hp: number; maxHp: number; foe: { hp: number; max: number; name: string } | null; energy: number; lights: { role: Role; name: string | null; f: boolean; online: boolean }[]; mine: Role[]; left: number }
 export type CarHint = 'hop' | 'warship-aa' | 'aa-gun' | 'warship-helm' | 'warship-steer' | 'warship-load' | 'room' | 'room-exit' | 'room-helm' | 'room-sight' | 'room-rack' | 'room-breech' | 'room-carry' | 'cannon' | 'gunnery' | 'sea-monster' | 'civic' | 'lab' | 'terminal' | 'combiner-pad' | 'combiner-wait' | 'combiner-run' | 'combiner-pilot' | 'home-door' | 'home-console' | 'home-bed' | 'home-desk' | 'home-arcade' | 'home-notebook' | 'home-chair' | 'home-study-chair' | 'home-study-desk' | 'home-pig' | 'home-pig-bowl' | 'home-cat' | 'home-use' | 'costco-door' | 'costco-lift' | 'rush-bell' | 'costco-ps5' | 'costco-gta6' | 'costco-snatch' | 'costco-checkout' | 'costco-hotdog' | 'army-drive' | 'army-fly' | 'gondola-board' | 'gondola-wait' | 'gondola-ride' | 'gondola-exit' | 'spring-board' | 'gossip' | 'enter' | 'drive' | 'heli' | 'pilot' | 'ride' | 'carride' | 'plane' | 'flying' | 'boat' | 'boating' | 'station' | 'platform' | 'transfer' | 'board' | 'train-stop' | 'temple' | `rite-${SpotId}` | 'tool' | 'sweep' | 'lounge' | 'cafe-seat' | 'lying' | 'office-door' | 'office-exit' | 'office-seat' | 'office-screen' | 'office-bar' | 'chair' | null;
 // hit：被車撞、被打倒（S35 的朗讀都是「你倒下了」）；fall：跳傘摔死（S36）
 export type DeathCause = 'hit' | 'fall' | 'drown';
@@ -2785,7 +2785,7 @@ export class CityScene {
   private npc: {
     id: number; until: number; x: number; z: number; heading: number; hp: number; hurtAt: number; dying: number | null;
     energy: number; breath: boolean; drained: boolean; to: THREE.Vector3 | null; tick: number; boom: number; stomp: number; foot: number;
-    prey: { x: number; z: number; at: () => THREE.Vector3 | null } | null; focus: number; sent: number;
+    prey: { x: number; z: number; at: () => THREE.Vector3 | null; robot?: true } | null; focus: number; sent: number;
     titan: boolean; vent: number; // 叫出來的是巨人（S188，下下上上下下上上）：不噴光束，走過去踩、蒸氣爆發（vent 冷卻），只有刀砍後頸打得倒
   } | null = null;
   // 軍隊（S126）：自己變身時打自己的（army，自己算）、別人變身時打他的（peerArmies，照他送的畫）；畫的東西照 `擁有者:編號` 記
@@ -14589,7 +14589,8 @@ export class CityScene {
     } else {
       if (performance.now() / 1000 - n.hurtAt > KAIJU_REGEN_DELAY) n.hp = Math.min(KAIJU_HP, n.hp + KAIJU_REGEN * dt);
       let aim = n.prey?.at() ?? null;
-      if (!aim || (n.focus -= dt) <= 0) {
+      // 合體機器人一出現就改打它（不等盯完目前的目標，S207）
+      if (!aim || (n.focus -= dt) <= 0 || (!n.prey?.robot && this.pilotView())) {
         n.prey = this.pickNpcPrey(n);
         n.focus = NPC_KAIJU_FOCUS;
         aim = n.prey?.at() ?? null;
@@ -14681,6 +14682,9 @@ export class CityScene {
     }));
     const meOk = () => this.mode === 'walk' && this.dead === null && !this.aboard;
     if (meOk()) players.push({ x: this.eye.x, z: this.eye.z, at: () => (meOk() ? v(this.eye.x, this.feet() + 0.3, this.eye.z) : null) });
+    // 有合體機器人時專心打它（S207 第 3 段，2026-11-30 使用者：怪獸跟機器人互相攻擊），瞄胸口
+    const robot = this.pilotView();
+    if (robot) return { x: robot.x, z: robot.z, robot: true as const, at: () => { const q = this.pilotView(); return q ? v(q.x, this.groundAt(q, 0) + 6, q.z) : null; } };
     // 玩家只有 NPC_PLAYER_CHANCE 的機率被挑（2026-11-25 使用者：不能以我為優先，不然一直面對我）
     return pickPrey<Prey>(Math.random() < NPC_PLAYER_CHANCE ? [blocks, walkers, units, players] : [blocks, walkers, units], from, Math.random);
   }
@@ -17052,7 +17056,7 @@ export class CityScene {
         const g = this.groundAt('x' in e ? e : r, 0);
         if (e.kind === 'punch') { this.titanBlast(new THREE.Vector3(e.x, g, e.z), e.r); this.shake = Math.max(this.shake, e.heavy ? SHAKE : SHAKE / 2); }
         if (e.kind === 'stomp') this.titanBlast(new THREE.Vector3(e.x, g, e.z), e.r);
-        if (e.kind === 'cannon') { const c = this.robotCannon(viewOf(r)); this.launch(c.from, c.to, false, true, true); } // 砲彈照坦克那套（爆炸照樣炸、不算誰犯罪）
+        if (e.kind === 'cannon') { const c = this.robotCannon(viewOf(r)); this.fireRobotShell(c.from, c.to, false); }
       }
       // 走路踩壞、光束燒過去（同變身怪獸的踩踏與吐息）
       p.trample.heading = r.heading;
@@ -17061,6 +17065,19 @@ export class CityScene {
         const b = this.robotBeam(viewOf(r));
         p.fx.heading = r.heading;
         this.beamFx(p.fx, b.from, b.dir, b.len, b.to, dt);
+      }
+      // 怪獸打機器人（2026-11-30 使用者：先讓現有的怪獸跟機器人能互相攻擊）：光束掃到身體、巨人蒸氣爆發在旁邊就扣血
+      const g0 = this.groundAt(r, 0);
+      for (const peer of this.peers.values()) {
+        const b = peer.state.breath;
+        if (!peer.kaiju || peer.state.kaiju <= 0 || !b) continue;
+        if (peer.state.titan) { if (Math.hypot(b.x - r.x, b.z - r.z) < VENT_MAX_R * 0.6 + ROBOT_HIT_R) r.hp -= TITAN_VENT_DPS * dt; continue; }
+        const mouth = peer.kaiju.head.getWorldPosition(new THREE.Vector3());
+        if (beamHitsRobot(r, g0, mouth, b)) r.hp -= KAIJU_BEAM_DPS * dt;
+      }
+      if (r.hp <= 0) { // 被打爆：零件散開（第 4 段做），先炸一大團、解散
+        this.titanBlast(new THREE.Vector3(r.x, g0, r.z), 10);
+        return this.endPilot();
       }
       if (r.t >= PILOT_LIMIT) return this.endPilot(); // 十分鐘沒分出勝負：撤退（第 4 段加勝負）
     }
@@ -17077,7 +17094,7 @@ export class CityScene {
 
   /** 左手手砲：砲口在左手往前舉平的前端，往頭胸瞄的方向打，落在地面或最遠 CANNON_RANGE。 */
   /**
-   * 準心對到的那一點（2026-11-30 使用者：手砲落點跟準心差好遠）：從駕駛艙鏡頭（機器人頭部）沿瞄準方向，最先碰到的建築或地面，
+   * 準心對到的那一點（2026-11-30 使用者：手砲落點跟準心差好遠）：從駕駛艙鏡頭（機器人頭部）沿瞄準方向，最先碰到的建築、怪獸身體或地面，
    * 都沒有就是 range 那麼遠。手砲、光束從自己的砲口打向這一點，不是跟視線平行打（砲口在鏡頭左下好幾單位，平行打會差一大段）。
    */
   private robotAimPoint(v: RobotView, range: number) {
@@ -17089,8 +17106,45 @@ export class CityScene {
     this.raycaster.far = range;
     const hit = this.raycaster.intersectObjects(this.layers.filter((l) => l.pickable).map((l) => l.mesh), false)[0];
     this.raycaster.far = Infinity;
-    const d = Math.min(hit?.distance ?? Infinity, rayGround(eye, dir) ?? Infinity, range);
+    let d = Math.min(hit?.distance ?? Infinity, rayGround(eye, dir) ?? Infinity, range);
+    for (const p of this.peers.values()) if (p.kaiju && p.state.kaiju > 0) d = Math.min(d, rayKaiju(eye, dir, { ...p.shown, y: this.groundAt(p.shown, 0) }) ?? Infinity); // 準心對著怪獸就打在牠身上
     return eye.addScaledVector(dir, d);
+  }
+
+  // 手砲砲彈（2026-11-30 使用者：要明顯一點、威力大一點）：大顆發亮的水藍砲彈、一路拖煙，落地用巨人爆炸那套（倒樓、炸人車、打得到怪獸）。
+  // 算狀態那台真的炸（爆炸、倒塌照原本同步）；其他人看到機器人開砲動作就照同一個瞄準畫一顆（ghost，不炸）
+  private robotShells: { obj: THREE.Group; from: THREE.Vector3; to: THREE.Vector3; t: number; len: number; ghost: boolean }[] = [];
+  private shellTick = 0;
+  private shellSeen = 0; // 上一格看到的開砲動作剩幾秒（變大＝又開了一砲）
+  private fireRobotShell(from: THREE.Vector3, to: THREE.Vector3, ghost: boolean) {
+    const obj = new THREE.Group();
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.35, 12, 8), new THREE.MeshBasicMaterial({ color: '#eafcff' }));
+    const glow = new THREE.Mesh(new THREE.SphereGeometry(0.85, 12, 8), new THREE.MeshBasicMaterial({ color: '#46d8ff', transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false }));
+    obj.add(core, glow);
+    obj.position.copy(from);
+    this.scene.add(obj);
+    this.robotShells.push({ obj, from: from.clone(), to: to.clone(), t: 0, len: Math.max(0.1, from.distanceTo(to)), ghost });
+    this.addPuff(from.clone(), 0.9, 0.6, '#cfe8ff'); // 砲口煙
+    this.shake = Math.max(this.shake, SHAKE / 3);
+  }
+  private updateRobotShells() {
+    const now = performance.now() / 1000;
+    const dt = Math.min(0.1, now - (this.shellTick || now));
+    this.shellTick = now;
+    this.robotShells = this.robotShells.filter((sh) => {
+      sh.t += (ROBOT_SHELL_SPEED * dt) / sh.len;
+      sh.obj.position.lerpVectors(sh.from, sh.to, Math.min(1, sh.t));
+      (sh.obj.children[1] as THREE.Mesh).scale.setScalar(1 + Math.sin(now * 30) * 0.15);
+      this.addPuff(sh.obj.position.clone(), 0.5, 0.8, '#bfe9ff');
+      if (sh.t < 1) return true;
+      dropModel(this.scene, sh.obj);
+      if (!sh.ghost) {
+        this.titanBlast(sh.to.clone(), ROBOT_SHELL_BLAST);
+        this.explode(sh.to.clone().setY(sh.to.y + 0.5), 'rocket', false, ROBOT_SHELL_BLAST, 'shell'); // 再炸一次：打怪獸一發算兩下（威力大一點；別人那邊的 allowHit 一口氣收得下兩下）
+        this.shake = Math.max(this.shake, SHAKE);
+      }
+      return false;
+    });
   }
 
   /** 左手手砲：砲口在左手往前舉平的前端，打向準心對到的那一點。 */
@@ -17141,7 +17195,14 @@ export class CityScene {
       const name = id === me ? '你' : id !== null ? (this.peers.get(id)?.name.textContent ?? '?') : `代管：${hostId === me ? '你' : hostId !== null ? (this.peers.get(hostId)?.name.textContent ?? '?') : '—'}`;
       return { role, name, f: v.f[role], online };
     });
-    const hud: PilotHud = { hp: Math.round(v.hp), maxHp: ROBOT_HP, energy: Math.round(v.energy * 100) / 100, lights, mine: p.roles, left: Math.max(0, Math.ceil(PILOT_LIMIT - v.t)) };
+    // 怪獸血條：最近那隻（玩家變的、電腦叫的都算）
+    let foe: PilotHud['foe'] = null, best = Infinity;
+    for (const peer of this.peers.values()) {
+      if (!peer.kaiju || peer.state.kaiju <= 0) continue;
+      const d = Math.hypot(peer.shown.x - v.x, peer.shown.z - v.z);
+      if (d < best) [best, foe] = [d, { hp: Math.round(peer.state.kaijuHp), max: KAIJU_HP, name: peer.name.textContent ?? '' }];
+    }
+    const hud: PilotHud = { hp: Math.round(v.hp), maxHp: ROBOT_HP, foe, energy: Math.round(v.energy * 100) / 100, lights, mine: p.roles, left: Math.max(0, Math.ceil(PILOT_LIMIT - v.t)) };
     const key = JSON.stringify(hud);
     if (key !== p.hudLast) { p.hudLast = key; this.events.combinerPilot?.(hud); }
   }
@@ -17222,6 +17283,7 @@ export class CityScene {
 
   /** 畫合體出擊（S207）：照出擊時間畫三台載具、三個地面開口、怪獸標記，所有分頁（含旁觀者）各自算；結束後收掉。 */
   private drawCombiner() {
+    if (this.robotShells.length) this.updateRobotShells();
     if (!this.cbPads || !this.cbSites) return;
     const pv = this.pilotView();
     const now = this.combinerTime() ?? (pv && this.cbView ? { go: this.cbView.go, t: RUN_END + 5 } : null);
@@ -17250,6 +17312,8 @@ export class CityScene {
       this.cbView.rig.update(frames, { x: pv.x, z: pv.z, heading: pv.heading }, COMBINE + 5, (side, kind) => limbAngles(pv, side, kind));
       this.cbView.rig.obj.position.y = this.groundAt(pv, 0);
       for (const h of this.cbView.hatches.values()) h.set(0);
+      if (!this.cbPilot?.robot && pv.cannon > this.shellSeen + 0.05) { const c = this.robotCannon(pv); this.fireRobotShell(c.from, c.to, true); }
+      this.shellSeen = pv.cannon;
       const b = this.cbView.beam;
       b.visible = pv.beam > 0;
       if (b.visible) { const rb = this.robotBeam(pv); placeBeam(b, rb.from, rb.to, performance.now() / 1000); }
