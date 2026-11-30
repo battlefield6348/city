@@ -29,6 +29,7 @@ const p = reactive({
 });
 const stats = ref({ fps: 0, calls: 0, triangles: 0 });
 const open = ref(true);
+const cull = ref(true);
 let timer = 0;
 
 /** 調完把焦點還給畫面，不然 WASD 被滑桿吃掉（面板擋了 keydown 往外傳） */
@@ -74,6 +75,7 @@ onBeforeUnmount(() => window.clearInterval(timer));
         <label>光照分段 {{ p.bands || '關' }}<input v-model.number="p.bands" type="range" min="0" max="6" step="1" @input="apply" /></label>
         <label>色階 {{ p.levels || '關' }}<input v-model.number="p.levels" type="range" min="0" max="32" step="2" @input="apply" /></label>
       </template>
+      <label class="lab-check"><input v-model="cull" type="checkbox" @change="scene.retroCull = cull" />畫面外的不畫（S217）</label>
       <label>遮擋半徑 {{ p.cut }}<input v-model.number="p.cut" type="range" min="0" max="4" step="0.2" @input="apply" /></label>
       <p>只在走路時用 Retro 鏡頭；WASD 照畫面方向走，游標不鎖。</p>
     </div>

@@ -219,6 +219,7 @@ import { BenchProbe, type BenchPlace, type BenchState, type BenchView } from './
 import { RETRO_DISTANCE, RetroView } from './retro/RetroView';
 import { loadZoom, ORBIT_ZOOM_DEFAULT, orbitZoomStep, saveZoom, zoomStep } from './retro/zoom';
 import { screenRight, screenUp } from './retro/camera';
+import { InstanceCuller } from './retro/instanceCull';
 import { CUT_RADIUS, cutawayOff, patchCutawayTree, setCutaway } from './retro/cutaway';
 import { DEFAULT_RETRO, type RetroCamParams } from './retro/camera';
 import { DEFAULT_ART, LowRes, patchToonTree, setBands, type RetroArt } from './retro/look';
@@ -434,6 +435,8 @@ const THIRD_SHOULDER = 0.3;
 const AVATAR_HEIGHT = 0.47;
 // Retro 瞄準的吸附範圍（S213）：游標射線離目標中心多近就朝它打（人瘦、天上的東西大又快）
 const RETRO_AIM_SNAP = { person: 0.35, car: 0.6, air: 1.5 } as const;
+// Retro 畫面外的不畫（S217）：實例的包圍球再放大多少才算在畫面附近（畫面邊緣外的高樓影子會投進來）
+const RETRO_CULL_MARGIN = 4;
 const EXCLAIM_TOP = AVATAR_HEIGHT + 0.06; // 驚嘆號底部在腳底上多高（S159）
 const HEAD_TURN = 1.1; // 居民轉頭看按鈴的人最多轉多少（S159）
 // 開車（S25）：離車身中心這麼近按 F 上車；下車站在車的左側；追車鏡頭在車後上方
@@ -2990,6 +2993,9 @@ export class CityScene {
   private retroPatchAt = 0;
   /** Retro 俯瞰（S216，使用者：2.5D 的俯瞰也要 2.5D）：鏡頭看的焦點與畫面高；拖曳平移、滾輪縮放，原本的環繞控制關掉 */
   private retroOrbit = { focus: new THREE.Vector3(), height: ORBIT_ZOOM_DEFAULT };
+  /** 畫面外的不畫（S217，使用者：比照 2D 把視線範圍外的處理掉）；開發面板可以關掉比較 */
+  retroCull = true;
+  private culler: InstanceCuller | null = null;
   /** Retro 畫面處理（S211 起，S212 定案方案 B）：低解析度、分段光照、色階（開發面板調） */
   retroArt: RetroArt = { ...DEFAULT_ART };
   private lowRes: LowRes | null = null;
@@ -4521,6 +4527,8 @@ export class CityScene {
       // 小畫面（render target）關掉就放掉，反覆切換不累積（S213）；材質上的分段光照、遮擋留著，uniform 0 時跳過
       this.lowRes?.dispose();
       this.lowRes = null;
+      this.culler?.dispose();
+      this.culler = null;
       this.controls.enabled = this.mode === 'orbit' && !this.following && !this.pixelOn;
       return;
     }
@@ -19303,6 +19311,7 @@ export class CityScene {
 
   dispose() {
     this.lowRes?.dispose();
+    this.culler?.dispose();
     this.dropCombinerView();
     if (this.leviFlash) disposeLeviFlash(this.leviFlash);
     stopTitanTheme();
@@ -22372,10 +22381,18 @@ export class CityScene {
       fog.near += RETRO_DISTANCE;
       fog.far += RETRO_DISTANCE;
     }
+    // 畫面外的不畫（S217）：合併成一批的建築、樹、路燈只畫畫面附近的實例；包圍球多留 RETRO_CULL_MARGIN，畫面邊緣外的大樓影子才不會突然不見
+    const cull = this.retroCull ? (this.culler ??= new InstanceCuller()) : null;
     try {
+      if (cull) {
+        if (!cull.group.parent) this.scene.add(cull.group);
+        const cam = retro.camera;
+        cull.apply([this.city, this.suburbGroup], new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)), RETRO_CULL_MARGIN);
+      }
       if (!art.on) this.renderer.render(this.scene, retro.camera);
       else (this.lowRes ??= new LowRes()).render(this.renderer, this.scene, retro.camera, art.pixel, art.levels);
     } finally {
+      cull?.restore();
       if (fog && span) [fog.near, fog.far] = span;
     }
   }
