@@ -632,11 +632,7 @@ export const ZARK_MOUND = { statue: null, x: 0, y: 0, dug: false };
 const STATUE_COLS = [2, 5, 8, 11, 20, 23, 26, 29, 32, 35, 38, 41]; // 中間 12～19 留給後門小徑與石碑（石碑不能擋在雕像前面）
 const STATUE_ROW_GAP = 3;
 
-const isZarkPerson = (p) => {
-  const u = String(p?.username || '').toLowerCase();
-  const n = String(p?.display_name || '').toLowerCase();
-  return u.includes('zark') || n === 'zark' || n.includes('黃彥博');
-};
+const ANCIENT_MEMORIAL_ID = -9001;
 
 export function digZarkMound() {
   if (!ZARK_MOUND.statue || ZARK_MOUND.dug) return false;
@@ -647,19 +643,15 @@ export function digZarkMound() {
 function layoutStatues(people) {
   const rank = (p) => (p.removed ? 2 : p.active ? 0 : 1);
   const src = [...people];
-  const hasFormerZark = src.some((p) => (p.removed || !p.active) && isZarkPerson(p));
-  if (!hasFormerZark) {
-    // 放在離職／停用同仁旁邊，不設特殊位置、不標新立異
-    const activeZark = src.find((p) => isZarkPerson(p));
-    src.push({
-      id: -9001,
-      username: 'zark',
-      display_name: ZARK_MEMORIAL_NAME,
-      active: false,
-      removed: true,
-      avatar: activeZark?.avatar || 'boy',
-    });
-  }
+  // 放在離職／停用同仁旁邊，不設特殊位置、不標新立異，以「遠古的記憶」命名
+  src.push({
+    id: ANCIENT_MEMORIAL_ID,
+    username: 'ancient_memory',
+    display_name: ZARK_MEMORIAL_NAME,
+    active: false,
+    removed: true,
+    avatar: 'boy',
+  });
   const list = src.sort((a, b) => rank(a) - rank(b) || a.display_name.localeCompare(b.display_name, 'zh-Hant'));
   const rows = Math.max(1, Math.ceil(list.length / STATUE_COLS.length));
   GY = rows * STATUE_ROW_GAP + 2; // 維持原本整齊的花園大小，最北兩列是樹籬
@@ -673,7 +665,7 @@ function layoutStatues(people) {
   list.forEach((p, i) => {
     const x = STATUE_COLS[i % STATUE_COLS.length], y = -1 - STATUE_ROW_GAP * Math.floor(i / STATUE_COLS.length);
     const former = p.removed || !p.active;
-    const isZark = former && isZarkPerson(p);
+    const isZark = p.id === ANCIENT_MEMORIAL_ID;
     const prop = { canvas: statueCanvas(p, former), x, y: y - 1, w: 1, h: 2, baseY: (y + 1) * T };
     const st = { person: p, x, y, former, prop, isZark, quote: isZark ? ZARK_MEMORIAL_QUOTE : null };
     STATUES.push(st);

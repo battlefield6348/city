@@ -9,12 +9,12 @@ export interface OffboardingQuest {
   highlight?: boolean;
 }
 
-export const ZARK_MEMORIAL_NAME = 'Zark';
+export const ZARK_MEMORIAL_NAME = '遠古的記憶';
 export const ZARK_MEMORIAL_QUOTE = '只要心態好，上班峇里島';
 
 export const OFFBOARDING_SCROLL = {
   title: '登出職場副本：全流程通關指南',
-  subtitle: '神秘卷軸 · 前人留下的通關秘寶',
+  subtitle: '神秘卷軸 · 遠古的記憶留下的通關秘寶',
   author: ZARK_MEMORIAL_NAME,
   quote: ZARK_MEMORIAL_QUOTE,
   quests: [
