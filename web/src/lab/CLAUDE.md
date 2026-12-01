@@ -17,7 +17,7 @@
 - **對象是初級工程師**（使用者 2026-11-26）：用比喻先講用途（櫃台與叫號員、身分證），進階名詞只點到、不展開；錯誤碼不要求背，教「看到哪個字就是哪一段的問題」
 - 分享 02、03 的範例取自 employee-health-smart-manager（本機 `~/projects/web-admin`、`efai-pd-employee-health-smart-manager-admin-api-service`、`pd-config`）；正式環境的網域與 ECR 位址不寫進教材。實作步驟的設定和輸出要先在本機 docker 實跑（用 nginx 假扮後端即可），不要憑印象寫：實測 `upstream` 沒 `zone` 會全進同一台、容器停掉是 504 不是 502
 
-- 分享 12 Scrum 照使用者 2026-12-01 講的團隊實際流程（兩週一個 Sprint：開案 → 每天早上站會 5–10 分鐘 → Review → Retro → 再開案）；點數「1 點約 1 小時、1 天約 6 點」照團隊開單規則；最後一步對應 IINI City 的 Backlog、看板、開始／結束 Sprint（限管理員）、Sprint 紀錄，這些功能改了要回來改課文。團隊實際的角色分工（PO、Scrum Master 是誰）使用者沒給，課裡不寫
+- 分享 12 Scrum 照使用者 2026-12-01 講的團隊實際流程（兩週一個 Sprint：開案 → 每天早上站會 5–10 分鐘 → Review → Retro → 再開案）；點數「1 點約 1 小時、1 天約 6 點」照團隊開單規則；最後一步對應 IINI City 的 Backlog、看板、開始／結束 Sprint（限管理員）、Sprint 紀錄，這些功能改了要回來改課文。In Review 照工作指南的定義（做好了、等 Review 會議確認後由負責人拖到 Done，`guide/articles.ts`），不是「等 Code Review」；拖卡片、估點檢視者不行（`auth.canEdit`）。團隊實際的角色分工（PO、Scrum Master 是誰）使用者沒給，課裡不寫
 - 課程內容的來源：分享 01 照工單 IINI-1184（使用者 2026-11-26 貼的 Summary／Description／驗收條件，12 步對應每條驗收條件；「完成一場分享」是實體活動不做）。**教材一律用公開可用的網址**（使用者要求）：範例網址是使用者指定的測試站 `https://htsprout-ehsm.efaipd-test.com/`，院內真實網址（工單裡的 emp-health…）不寫進教材、上課實際操作時自己補；終端機輸出照實際對測試站跑的結果寫（會變的 IP、到期日用 `<…>`／`…`），工單沒給的值（`VITE_API_BASE_URL` 實際設什麼）寫佔位、不要編
 - 畫布 `.stage` 固定高度上限、`flex: none`（`flex: 1` 會被右欄撐到上千像素，步驟圓點擠出畫面；大場景靠 SVG 的 `max-height` 等比縮小）
 - 寫課程：一步只講一件事，兩段以內短句，先說用途再給例子；用團隊實際會碰到的例子（工單、API token、`issues` 表）。同一個東西前後步驟用同一個 id，才會移動而不是消失再出現

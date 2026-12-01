@@ -728,15 +728,16 @@ const loop = (more: Partial<Link> = {}) => chain(['plan', 'daily', 'review', 're
 type Lane = 'bl' | 'todo' | 'doing' | 'rev' | 'done';
 const LANE_Y: Record<Lane, number> = { bl: 0, todo: 1.6, doing: 3.2, rev: 4.8, done: 6.4 };
 const lane = (id: Lane, label: string): Zone => ({ id: `lane-${id}`, x: -0.6, y: LANE_Y[id] - 0.6, w: 6.2, d: 1.2, label });
-const L_BL = lane('bl', 'Backlog（還沒排進 Sprint）');
-const BOARD = [L_BL, lane('todo', 'To Do'), lane('doing', 'In Progress'), lane('rev', 'In Review'), lane('done', 'Done')];
+const BOARD = [lane('bl', 'Backlog（還沒排進 Sprint）'), lane('todo', 'To Do'), lane('doing', 'In Progress'), lane('rev', 'In Review'), lane('done', 'Done')];
 const TICKETS = [['t1', 'IINI-21', 3], ['t2', 'IINI-22', 5], ['t3', 'IINI-23', 2], ['t4', 'IINI-24', 8], ['t5', 'IINI-25', 3], ['t6', 'IINI-26', 5]] as const;
 type TicketId = (typeof TICKETS)[number][0];
+// 單的預設 tone：Backlog 素色、Sprint 裡的亮色、Done 斜線
+const LANE_TONE: Record<Lane, Block['tone']> = { bl: 'plain', todo: 'accent', doing: 'accent', rev: 'accent', done: 'hatch' };
 /** 每張單在哪一列（沒給的留在 Backlog），tone 另外指定。 */
 const board = (at: Partial<Record<TicketId, Lane>>, tones: Partial<Record<TicketId, Block['tone']>> = {}) =>
   TICKETS.map(([id, key, pts], i) => {
     const l = at[id] ?? 'bl';
-    return blk(id, i, LANE_Y[l], { small: true, label: String(pts), name: key, tone: tones[id] ?? (l === 'done' ? 'hatch' : l === 'bl' ? 'plain' : 'accent') });
+    return blk(id, i, LANE_Y[l], { small: true, label: String(pts), name: key, tone: tones[id] ?? LANE_TONE[l] });
   });
 const PICKED = { t1: 'todo', t2: 'todo', t3: 'todo', t4: 'todo' } as const;
 
@@ -784,14 +785,14 @@ const scrum: Lesson = {
       title: '開案：估點、訂一個目標',
       kind: 'step',
       text: ['每張單**估好點數**，太大的（例如一張超過一天）先拆小，比較好追進度。', '最後用一句話講這兩週要達成什麼，例如「登入流程能在測試站走完」，就是 **Sprint 目標**。中途要取捨時照它決定。'],
-      scene: { zones: BOARD, blocks: board(PICKED), tags: [tag('t4', '8 點：拆得更小嗎？'), tag('t1', 'Sprint 目標', { tone: 'plain' })] },
+      scene: { zones: BOARD, blocks: board(PICKED), tags: [tag('t4', '8 點：拆得更小嗎？')] },
       hl: [2],
       stats: [['排進來', '4 張'], ['點數', 18]],
     },
     {
       title: '站會：每天早上 5–10 分鐘',
       kind: 'step',
-      text: ['每天早上大家站著快速對一次，每人講三件事：**昨天做了什麼、今天要做什麼、有沒有卡住**。', '開始做的單順手拖到 In Progress，大家看同一張看板就知道進度。'],
+      text: ['每天早上大家站著快速對一次，常見做法是每人講三件事：**昨天做了什麼、今天要做什麼、有沒有卡住**，一人一兩句就好。', '開始做的單順手拖到 In Progress，大家看同一張看板就知道進度。'],
       scene: { zones: BOARD, blocks: board({ ...PICKED, t1: 'doing', t2: 'doing' }), tags: [tag('t1', '昨天開始做', { tone: 'plain' })] },
       hl: [3],
       stats: [['第幾天', '第 2 天'], ['做完', '0 點']],
@@ -807,16 +808,16 @@ const scrum: Lesson = {
     {
       title: '每天看板往下一格走',
       kind: 'concept',
-      text: ['單一路從 To Do → In Progress → In Review（等 Code Review）→ **Done**。', '站會時看一眼：哪張停在同一格好幾天，就是要幫忙的地方。'],
-      scene: { zones: BOARD, blocks: board({ ...PICKED, t1: 'done', t2: 'rev', t3: 'doing' }), tags: [tag('t1', '完成', { tone: 'plain' })] },
+      text: ['單一路從 To Do → In Progress → **In Review**（做好了，等 Review 會議確認）→ Done。', '站會時看一眼：哪張停在同一格好幾天，就是要幫忙的地方。'],
+      scene: { zones: BOARD, blocks: board({ ...PICKED, t1: 'rev', t2: 'rev', t3: 'doing' }), tags: [tag('t2', '做好了，等確認', { tone: 'plain' })] },
       hl: [3],
-      stats: [['第幾天', '第 8 天'], ['做完', '3 點']],
+      stats: [['第幾天', '第 8 天'], ['等確認', '2 張']],
     },
     {
       title: 'Review 會議：展示做完的',
       kind: 'step',
-      text: ['Sprint 尾聲開 **Review**：把做完的東西**實際開給大家看**，不是只念工單標題。', '大家看完的意見（要改的、新想到的）開成新單放進 Backlog，下次開案再挑。'],
-      scene: { zones: BOARD, blocks: board({ ...PICKED, t1: 'done', t2: 'done', t3: 'done', t4: 'doing' }, { t4: 'ghost' }), tags: [tag('t2', '開畫面展示'), tag('t4', '沒做完', { tone: 'plain' })] },
+      text: ['Sprint 尾聲開 **Review**：In Review 的單**實際開給大家看**，不是只念工單標題；確認沒問題，負責人再拖到 **Done**。', '大家看完的意見（要改的、新想到的）開成新單放進 Backlog，下次開案再挑。'],
+      scene: { zones: BOARD, blocks: board({ ...PICKED, t1: 'done', t2: 'done', t3: 'done', t4: 'doing' }, { t4: 'ghost' }), tags: [tag('t2', '確認後拖到 Done'), tag('t4', '沒做完', { tone: 'plain' })] },
       hl: [4],
       stats: [['做完', '3 張・10 點'], ['沒做完', '1 張']],
     },
@@ -857,7 +858,7 @@ const scrum: Lesson = {
         links: [...loop(), lnk('p-bl', 'plan', { dashed: true }), lnk('p-board', 'daily', { dashed: true }), lnk('p-hist', 'review', { dashed: true })],
       },
       hl: [2, 3, 4],
-      stats: [['開始／結束 Sprint', '管理員'], ['拖卡片、估點', '所有人']],
+      stats: [['開始／結束 Sprint', '管理員'], ['拖卡片、估點', '成員（檢視者唯讀）']],
     },
   ],
 };
