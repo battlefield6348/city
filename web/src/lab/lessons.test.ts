@@ -15,12 +15,13 @@ describe('實驗室課程資料', () => {
     expect(COURSE.every((c) => c.lessons.length > 0)).toBe(true);
     expect(lessonById('nope')).toBeNull();
   });
-  it('照分享 01～11 的順序排（使用者給的清單），下一課跳過準備中的', () => {
-    expect(LESSONS.map((l) => l.no)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
-    expect(LESSONS.filter(isReady).map((l) => l.id)).toEqual(['http', 'load-balance', 'nginx', 'sql', 'git-rebase']);
+  it('照分享 01～11 的順序排（使用者給的清單）、12 Scrum 另加在最後，下一課跳過準備中的', () => {
+    expect(LESSONS.map((l) => l.no)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(LESSONS.filter(isReady).map((l) => l.id)).toEqual(['http', 'load-balance', 'nginx', 'sql', 'git-rebase', 'scrum']);
     expect(nextReady(lessonById('http')!)?.id).toBe('load-balance');
     expect(nextReady(lessonById('nginx')!)?.id).toBe('sql');
-    expect(nextReady(lessonById('git-rebase')!)).toBeNull();
+    expect(nextReady(lessonById('git-rebase')!)?.id).toBe('scrum');
+    expect(nextReady(lessonById('scrum')!)).toBeNull();
   });
   it('斜角投影：往 x 是右下、往 y 是左下、往 z 是上；範圍包住所有方塊', () => {
     const o = project(0, 0), x = project(1, 0), y = project(0, 1), z = project(0, 0, 1);

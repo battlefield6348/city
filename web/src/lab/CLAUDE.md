@@ -9,7 +9,7 @@
 - 呈現方式照情境換（使用者 2026-11-26：網址拆解不適合用方塊；風格與動畫節奏一樣就好，不用每一步都同一種）：`iso.ts` 的 `AnyScene`＝斜角方塊 `Scene`（沒有 `kind`，`isIso`）／網址列 `UrlScene`／資料表 `TableScene`，`LabCourse` 照種類選元件。同一課前後兩步同一種時元件會沿用，換位置的動畫才接得起來
 - `UrlScene.vue`：瀏覽器網址列，`split` 先完整再拆開、`join` 先分開再合成一條；拆開後底下的括號一條條畫出、標籤依序彈出（`--i` 錯開）；`focus` 主色斜線底、`ghost` 虛線框（網址上看不到但存在，例如 :443）；相鄰有標籤的塊一上一下交錯兩層（`level`），最左最右的說明往內對齊（`edge`）、連到標籤的短線 `.stem` 固定在每塊正中間
 - `TableScene.vue`：資料表（SQL 篩資料），列 `TransitionGroup` 一列列進來、換順序滑過去（`row-move`）；`out` 劃線淡掉、`cut` 上方珊瑚紅虛線、`focus` 左側主色條；`hideCols` 欄寬縮成 0、`hlCol` 主色底、`badge` 這一步的子句
-- `lessons.ts`：`COURSE`（章 → 課 → 步）。每一步一個完整場景、`text` 段落（`**粗體**`、`` `程式碼` ``）、`hl` 反白哪幾行（從 1 算）、`stats` 數字小卡；`STEP_KIND_LABEL` 觀念／步驟／注意。課程照使用者 2026-11-26 給的工單清單「分享 01～11」排（`Lesson.no`、`side` 後端／前端），相似的連續幾個分成四章（網路與入口、容器與資料、開發與交付流程、維運與安全；分類是 AI 先分的、使用者沒指定）；有內容的五課：01 網域與存取（`http`，12 步）、02 負載平衡（`load-balance`，12 步）、03 Nginx（`nginx`，14 步）、05 DB 與 Redis（`sql`）、07 Git（`git-rebase`）（課 id 不變，舊網址照用），其他六課 `soon()` 只有標題、`steps` 空的＝準備中（使用者選先排目錄）；`isReady`、`nextReady`（下一課跳過準備中的）
+- `lessons.ts`：`COURSE`（章 → 課 → 步）。每一步一個完整場景、`text` 段落（`**粗體**`、`` `程式碼` ``）、`hl` 反白哪幾行（從 1 算）、`stats` 數字小卡；`STEP_KIND_LABEL` 觀念／步驟／注意。課程照使用者 2026-11-26 給的工單清單「分享 01～11」排（`Lesson.no`、`side` 後端／前端），相似的連續幾個分成四章（網路與入口、容器與資料、開發與交付流程、維運與安全；分類是 AI 先分的、使用者沒指定）；有內容的五課：01 網域與存取（`http`，12 步）、02 負載平衡（`load-balance`，12 步）、03 Nginx（`nginx`，14 步）、05 DB 與 Redis（`sql`）、07 Git（`git-rebase`）（課 id 不變，舊網址照用），以及不在原清單、使用者 2026-12-01 另外要的 12 Scrum（`scrum`，12 步，第五章「團隊協作」，`side` 用 `全員`；看板場景一張單固定一欄 x、換狀態換一列 y，`board()` 組），其他六課 `soon()` 只有標題、`steps` 空的＝準備中（使用者選先排目錄）；`isReady`、`nextReady`（下一課跳過準備中的）
 - `LabCourse.vue`：版面。props `lessonId`、`step`（從 0 算），換步驟 `emit('go', 課, 步)` 交給外層（網頁改網址、城市改自己的狀態）；← → 換步驟（輸入框裡不算）；最後一步的下一步是下一個有內容的課；準備中的課顯示說明卡（`lab-soon`，可以跳到下一個有內容的課），不記看完；看完的課記 localStorage `iini.lab.done`（只是方便，走 `issues/safeStorage`）
 
 ## 慣例與約束
@@ -17,6 +17,7 @@
 - **對象是初級工程師**（使用者 2026-11-26）：用比喻先講用途（櫃台與叫號員、身分證），進階名詞只點到、不展開；錯誤碼不要求背，教「看到哪個字就是哪一段的問題」
 - 分享 02、03 的範例取自 employee-health-smart-manager（本機 `~/projects/web-admin`、`efai-pd-employee-health-smart-manager-admin-api-service`、`pd-config`）；正式環境的網域與 ECR 位址不寫進教材。實作步驟的設定和輸出要先在本機 docker 實跑（用 nginx 假扮後端即可），不要憑印象寫：實測 `upstream` 沒 `zone` 會全進同一台、容器停掉是 504 不是 502
 
+- 分享 12 Scrum 照使用者 2026-12-01 講的團隊實際流程（兩週一個 Sprint：開案 → 每天早上站會 5–10 分鐘 → Review → Retro → 再開案）；點數「1 點約 1 小時、1 天約 6 點」照團隊開單規則；最後一步對應 IINI City 的 Backlog、看板、開始／結束 Sprint（限管理員）、Sprint 紀錄，這些功能改了要回來改課文。團隊實際的角色分工（PO、Scrum Master 是誰）使用者沒給，課裡不寫
 - 課程內容的來源：分享 01 照工單 IINI-1184（使用者 2026-11-26 貼的 Summary／Description／驗收條件，12 步對應每條驗收條件；「完成一場分享」是實體活動不做）。**教材一律用公開可用的網址**（使用者要求）：範例網址是使用者指定的測試站 `https://htsprout-ehsm.efaipd-test.com/`，院內真實網址（工單裡的 emp-health…）不寫進教材、上課實際操作時自己補；終端機輸出照實際對測試站跑的結果寫（會變的 IP、到期日用 `<…>`／`…`），工單沒給的值（`VITE_API_BASE_URL` 實際設什麼）寫佔位、不要編
 - 畫布 `.stage` 固定高度上限、`flex: none`（`flex: 1` 會被右欄撐到上千像素，步驟圓點擠出畫面；大場景靠 SVG 的 `max-height` 等比縮小）
 - 寫課程：一步只講一件事，兩段以內短句，先說用途再給例子；用團隊實際會碰到的例子（工單、API token、`issues` 表）。同一個東西前後步驟用同一個 id，才會移動而不是消失再出現

@@ -13,7 +13,7 @@ export interface Step {
   hl?: number[];
   stats?: [string, string | number][];
 }
-export type Side = '後端' | '前端' | '後端+前端';
+export type Side = '後端' | '前端' | '後端+前端' | '全員';
 export interface Lesson {
   id: string;
   no: number; // 分享編號（使用者 2026-11-26 給的 01～11 順序）
@@ -710,6 +710,158 @@ const sql: Lesson = {
   ],
 };
 
+// ---------------------------------------------------------------- 分享 12 Scrum（使用者 2026-12-01 要求，不在原本 01～11 的工單清單裡）
+// 團隊實際流程（使用者提供）：一個 Sprint 兩週，開案 → 每天早上站會 5–10 分鐘 → Review 會議 → 回顧會議（Retro）→ 再開案。
+// 點數規則「1 點約 1 小時、1 天約 6 點」照團隊開單 skill（iini-story）；IINI City 上的對應畫面照 sprints/、views/ 現有功能（開始／結束 Sprint 限管理員，結束時沒做完的移回 Backlog 或下一個 Sprint）。
+
+// 一圈四個會議（第 1、11 步）；回顧會議的三格（第 10 步）
+const meet = (id: string, x: number, y: number, label: string, name: string, tone: Block['tone'] = 'plain') => blk(id, x, y, { label, name, tone });
+const cycle = (hot?: string) => [
+  meet('plan', 0, 0, '開案', 'Sprint Planning', hot === 'plan' ? 'accent' : 'hatch'),
+  meet('daily', 4, 0, '站會', 'Daily（每天早上）', hot === 'daily' ? 'accent' : 'plain'),
+  meet('review', 4, 4, '展示', 'Sprint Review', hot === 'review' ? 'accent' : 'plain'),
+  meet('retro', 0, 4, '回顧', 'Retrospective', hot === 'retro' ? 'accent' : 'plain'),
+];
+const loop = (more: Partial<Link> = {}) => chain(['plan', 'daily', 'review', 'retro', 'plan'], more);
+
+// 看板：一張單固定一欄（x），狀態換一列（y），換狀態就是往下一列走
+type Lane = 'bl' | 'todo' | 'doing' | 'rev' | 'done';
+const LANE_Y: Record<Lane, number> = { bl: 0, todo: 1.6, doing: 3.2, rev: 4.8, done: 6.4 };
+const lane = (id: Lane, label: string): Zone => ({ id: `lane-${id}`, x: -0.6, y: LANE_Y[id] - 0.6, w: 6.2, d: 1.2, label });
+const L_BL = lane('bl', 'Backlog（還沒排進 Sprint）');
+const BOARD = [L_BL, lane('todo', 'To Do'), lane('doing', 'In Progress'), lane('rev', 'In Review'), lane('done', 'Done')];
+const TICKETS = [['t1', 'IINI-21', 3], ['t2', 'IINI-22', 5], ['t3', 'IINI-23', 2], ['t4', 'IINI-24', 8], ['t5', 'IINI-25', 3], ['t6', 'IINI-26', 5]] as const;
+type TicketId = (typeof TICKETS)[number][0];
+/** 每張單在哪一列（沒給的留在 Backlog），tone 另外指定。 */
+const board = (at: Partial<Record<TicketId, Lane>>, tones: Partial<Record<TicketId, Block['tone']>> = {}) =>
+  TICKETS.map(([id, key, pts], i) => {
+    const l = at[id] ?? 'bl';
+    return blk(id, i, LANE_Y[l], { small: true, label: String(pts), name: key, tone: tones[id] ?? (l === 'done' ? 'hatch' : l === 'bl' ? 'plain' : 'accent') });
+  });
+const PICKED = { t1: 'todo', t2: 'todo', t3: 'todo', t4: 'todo' } as const;
+
+const scrum: Lesson = {
+  id: 'scrum',
+  no: 12,
+  side: '全員',
+  title: 'Scrum：兩週一個 Sprint，開案、站會、Review 與回顧',
+  summary: '團隊現在怎麼跑 Sprint：每個會議在做什麼、要準備什麼',
+  codeTitle: '一個 Sprint（兩週）',
+  code: [
+    '# 一個 Sprint = 兩週',
+    '開案    挑單、估點、訂目標',
+    '站會    每天早上 5–10 分鐘',
+    'Review  展示做完的成果',
+    'Retro   檢討做法、訂改進',
+    '→ 下一個 Sprint 再開案',
+  ],
+  statsTitle: '這個 Sprint',
+  steps: [
+    {
+      title: '一個 Sprint：兩週跑一圈',
+      kind: 'concept',
+      text: ['Scrum 把工作切成一段一段，每段叫一個 **Sprint**，我們一個 Sprint 是**兩週**。', '每個 Sprint 都跑同樣的一圈：**開案 → 每天站會 → Review → 回顧**，然後下一個 Sprint 再開案。'],
+      scene: { blocks: cycle('plan'), links: loop({ flow: true }), tags: [tag('plan', '從這裡開始')] },
+      hl: [1, 6],
+      stats: [['一個 Sprint', '兩週'], ['固定的會', '4 種']],
+    },
+    {
+      title: 'Backlog：還沒排的單都在這',
+      kind: 'concept',
+      text: ['所有想做、還沒排進 Sprint 的工單都放在 **Backlog**，像一張待辦清單。', '方塊上的數字是**點數**：我們的單 1 點約 1 小時、1 天約 6 點，估的是要花多少力氣。'],
+      scene: { zones: BOARD, blocks: board({}), tags: [tag('t4', '8 點＝大約一天多')] },
+      stats: [['Backlog', '6 張'], ['Sprint 裡', '0 張']],
+    },
+    {
+      title: '開案：挑這兩週要做的單',
+      kind: 'step',
+      text: ['開案時大家一起從 Backlog **由上往下挑**，排進這個 Sprint 的 To Do。', '挑到大家兩週做得完就停，**不是越多越好**：塞太滿做不完，Review 時就只剩一堆半成品。'],
+      scene: { zones: BOARD, blocks: board(PICKED), tags: [tag('t5', '這次先不排', { tone: 'plain' })] },
+      hl: [2],
+      stats: [['排進來', '4 張'], ['點數', 18]],
+    },
+    {
+      title: '開案：估點、訂一個目標',
+      kind: 'step',
+      text: ['每張單**估好點數**，太大的（例如一張超過一天）先拆小，比較好追進度。', '最後用一句話講這兩週要達成什麼，例如「登入流程能在測試站走完」，就是 **Sprint 目標**。中途要取捨時照它決定。'],
+      scene: { zones: BOARD, blocks: board(PICKED), tags: [tag('t4', '8 點：拆得更小嗎？'), tag('t1', 'Sprint 目標', { tone: 'plain' })] },
+      hl: [2],
+      stats: [['排進來', '4 張'], ['點數', 18]],
+    },
+    {
+      title: '站會：每天早上 5–10 分鐘',
+      kind: 'step',
+      text: ['每天早上大家站著快速對一次，每人講三件事：**昨天做了什麼、今天要做什麼、有沒有卡住**。', '開始做的單順手拖到 In Progress，大家看同一張看板就知道進度。'],
+      scene: { zones: BOARD, blocks: board({ ...PICKED, t1: 'doing', t2: 'doing' }), tags: [tag('t1', '昨天開始做', { tone: 'plain' })] },
+      hl: [3],
+      stats: [['第幾天', '第 2 天'], ['做完', '0 點']],
+    },
+    {
+      title: '卡住就在站會講出來',
+      kind: 'tip',
+      text: ['站會最重要的是**講卡點**：等別人的 API、需求不清楚、環境壞了……早講早有人幫。', '站會不是逐一報告會，細節**會後找相關的人另外談**，才能守住 10 分鐘。'],
+      scene: { zones: BOARD, blocks: board({ ...PICKED, t1: 'rev', t2: 'doing', t3: 'doing' }, { t3: 'dark' }), tags: [tag('t3', '卡住：等 API')] },
+      hl: [3],
+      stats: [['第幾天', '第 4 天'], ['卡住', '1 張']],
+    },
+    {
+      title: '每天看板往下一格走',
+      kind: 'concept',
+      text: ['單一路從 To Do → In Progress → In Review（等 Code Review）→ **Done**。', '站會時看一眼：哪張停在同一格好幾天，就是要幫忙的地方。'],
+      scene: { zones: BOARD, blocks: board({ ...PICKED, t1: 'done', t2: 'rev', t3: 'doing' }), tags: [tag('t1', '完成', { tone: 'plain' })] },
+      hl: [3],
+      stats: [['第幾天', '第 8 天'], ['做完', '3 點']],
+    },
+    {
+      title: 'Review 會議：展示做完的',
+      kind: 'step',
+      text: ['Sprint 尾聲開 **Review**：把做完的東西**實際開給大家看**，不是只念工單標題。', '大家看完的意見（要改的、新想到的）開成新單放進 Backlog，下次開案再挑。'],
+      scene: { zones: BOARD, blocks: board({ ...PICKED, t1: 'done', t2: 'done', t3: 'done', t4: 'doing' }, { t4: 'ghost' }), tags: [tag('t2', '開畫面展示'), tag('t4', '沒做完', { tone: 'plain' })] },
+      hl: [4],
+      stats: [['做完', '3 張・10 點'], ['沒做完', '1 張']],
+    },
+    {
+      title: '沒做完的單怎麼辦',
+      kind: 'tip',
+      text: ['**不延長 Sprint 硬做完**。沒做完的移回 Backlog 或下一個 Sprint，下次開案重新排。', '「做一半」不算 Done，點數也不算進這次。常常做不完，就是開案排太滿，回顧時拿出來談。'],
+      scene: { zones: BOARD, blocks: board({ ...PICKED, t1: 'done', t2: 'done', t3: 'done', t4: 'bl' }, { t4: 'accent' }), tags: [tag('t4', '回 Backlog，下次再排')] },
+      hl: [4],
+      stats: [['做完', '10 點'], ['排了', '18 點']],
+    },
+    {
+      title: '回顧會議：檢討做法，不檢討人',
+      kind: 'step',
+      text: ['**Retro** 回頭看這兩週「怎麼做事」：哪些**做得好**要保留、哪些**卡住**、下次**想試什麼**。', '重點是改流程不是追究誰，每次挑一兩件真的會去做的改進就好。'],
+      scene: {
+        blocks: [meet('retro', 0, 4, '回顧', 'Retrospective', 'accent'), blk('keep', 2, 2, { small: true, label: '好', name: '做得好的', tone: 'plain', from: 'retro' }), blk('prob', 3.5, 0.5, { small: true, label: '卡', name: '卡住的', tone: 'dark', from: 'retro' }), blk('try', 5, -1, { small: true, label: '試', name: '下次試試', tone: 'accent', from: 'retro' })],
+        links: chain(['retro', 'keep', 'prob', 'try']), // 同一排往右：先講好的、再講卡住的、最後訂要試的
+        tags: [tag('prob', '開案排太滿', { tone: 'plain' }), tag('try', '只排 80% 的量')],
+      },
+      hl: [5],
+      stats: [['要改的事', '1 件'], ['負責追的人', '要講好']],
+    },
+    {
+      title: '改進帶進下一次開案',
+      kind: 'step',
+      text: ['Retro 定下的改進，**下一次開案就照著做**，例如這次只排八成的量。', '一圈接一圈，每兩週修正一點，團隊就越跑越順。這就是 Scrum 想要的：**短週期、看結果、持續調整**。'],
+      scene: { blocks: [...cycle('plan'), blk('try', 0, 0, { small: true, z: 1.2, label: '試', tone: 'accent', from: 'retro' })], links: loop({ flow: true }), tags: [tag('try', '帶進開案')] },
+      hl: [5, 6],
+      stats: [['下一個 Sprint', '再開案'], ['帶進來的改進', '1 件']],
+    },
+    {
+      title: '在 IINI City 上對應哪裡',
+      kind: 'tip',
+      text: ['開案在 **Backlog** 頁把單拖進 Sprint、估點，管理員按「開始 Sprint」選兩週期間；站會看 **看板**拖卡片。', 'Sprint 結束時管理員按「結束 Sprint」，沒做完的選擇移回 Backlog 或下一個 Sprint；導覽列的 **Sprint 紀錄**可以回頭查每個月做了哪些單。'],
+      scene: {
+        blocks: [...cycle(), blk('p-bl', -2.2, 0, { small: true, label: 'BL', name: 'Backlog 頁', tone: 'accent' }), blk('p-board', 4, -2.2, { small: true, label: '看板', name: '看板', tone: 'accent' }), blk('p-hist', 6.2, 4, { small: true, label: '紀錄', name: 'Sprint 紀錄', tone: 'accent' })],
+        links: [...loop(), lnk('p-bl', 'plan', { dashed: true }), lnk('p-board', 'daily', { dashed: true }), lnk('p-hist', 'review', { dashed: true })],
+      },
+      hl: [2, 3, 4],
+      stats: [['開始／結束 Sprint', '管理員'], ['拖卡片、估點', '所有人']],
+    },
+  ],
+};
+
 /** 準備中的課：只有標題，沒有步驟。 */
 const soon = (id: string, no: number, side: Side, title: string): Lesson => ({ id, no, side, title, summary: '準備中', codeTitle: '', code: [], statsTitle: '', steps: [] });
 
@@ -734,6 +886,7 @@ export const COURSE: Chapter[] = [
     soon('registry', 10, '後端+前端', '映像檔倉庫與部署流程：image 版本、ECR 與退版'),
     soon('auth', 11, '後端+前端', '認證與 API 安全：JWT 登入、API key 與常見坑'),
   ] },
+  { id: 'team', title: '團隊協作', lessons: [scrum] },
 ];
 
 export const LESSONS: Lesson[] = COURSE.flatMap((c) => c.lessons);
