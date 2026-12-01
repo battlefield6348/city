@@ -116,6 +116,7 @@ import type { ArcadeAnchor, ArcadeSession } from './arcade/cabinets';
 import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type DiscoMode, type HomeLightMode, type HomeView, type HomeUseState } from './costcoModel';
 import { createHomePig, feedHomePig, letPigOut, nearHomePig, nearHomePigBowl, nearHomePigMat, petHomePig, PIG_MUD, PIG_SPRAYER, shooHomePigFromMat, slapHomePig, sprayPig, stepHomePig, washProgress, washStage, type HomePig } from './homePig';
 import { makePlayerPigView, type PlayerPigView } from './homePigModel';
+import { followStep, inCone, type Follower } from './pigHorde';
 import { packPigKind, PIG_FORM_MSG, rollPigForm, type PigFormKind, type PigPostureKind, type PigSkillKind } from './pigForm';
 import { PigSkillFx } from './pigSkills';
 import { createHomeCat, nearHomeCat, stepHomeCat, tapHomeCat, type HomeCat } from './homeCat';
@@ -2262,6 +2263,9 @@ export class CityScene {
   private pigActSeq = 0;
   private pigSkillCd = 0;
   private pigVenomTimer = 0;
+  // 病毒豬感染的豬群（2026-12-01 使用者）：被綠豬噴到的居民藏起來（pigInfected）、換成一隻綠豬跟在後面；變回人類就散掉、居民回來
+  private pigInfected = new Set<number>();
+  private pigHorde: (Follower & { view: PlayerPigView })[] = [];
   private ghostAlt = 0; // 幽靈豬自由飛行高度（Space 飛升 / D 下降）
   private venomHurtAt = 0; // 踩到別隻毒豬毒液的扣血節流
   private waterHitAt = new Map<number, number>(); // 水豬水槍每個目標的扣血節流
@@ -16629,6 +16633,7 @@ export class CityScene {
       this.pigSkillFx.spawnVenomSpray(origin, h, false);
       this.pigAct = { kind: 'venom', seq: ++this.pigActSeq, until: now + 350 };
       this.damagePeersInPigCone(origin, h, 3.4, 0.68, 450);
+      this.infectResidents(origin, h, 3.4, 0.68);
     } else if (k === 'gold') {
       this.pigSkillFx.spawnCashSpray(origin, h);
       this.pigAct = { kind: 'cash', seq: ++this.pigActSeq, until: now + 380 };
@@ -16646,6 +16651,43 @@ export class CityScene {
       this.pigSkillFx.spawnGhostCurse(origin, h);
       this.pigAct = { kind: 'haunt', seq: ++this.pigActSeq, until: now + 450 };
     }
+  }
+
+  // 病毒豬噴毒感染居民：錐形裡還站著的居民變成一隻綠豬跟在後面；不設上限（居民本來就 8～30 人、被感染的不重生），不算犯罪、不加通緝（使用者）
+  private infectResidents(origin: THREE.Vector3, heading: number, range: number, minCos: number) {
+    for (const p of this.residents?.list ?? []) {
+      if (p.state === 'down' || this.pigInfected.has(p.id) || !inCone(origin, heading, p, range, minCos)) continue;
+      this.pigInfected.add(p.id);
+      const view = makePlayerPigView('green');
+      view.root.scale.setScalar(0.7);
+      this.scene.add(view.root);
+      this.pigHorde.push({ x: p.x, z: p.z, heading: p.heading, moving: false, view });
+      this.spawnPigSmoke(new THREE.Vector3(p.x, this.groundAt(p, 0), p.z), 'green');
+    }
+  }
+
+  // 豬群每格：一隻跟一隻排在玩家後面；玩家不是豬了（變回人類、死掉、離開城市）就冒煙散掉
+  private updatePigHorde(dt: number) {
+    if (!this.pigHorde.length) return;
+    if (!this.pigForm) return this.clearPigHorde(true);
+    let lead: { x: number; z: number } = this.eye;
+    for (const f of this.pigHorde) {
+      followStep(f, lead, dt);
+      f.view.root.position.set(f.x, this.groundAt(f, this.feet()), f.z);
+      f.view.root.rotation.y = f.heading;
+      f.view.update(f.moving, f.moving, dt);
+      lead = f;
+    }
+  }
+
+  private clearPigHorde(smoke: boolean) {
+    for (const f of this.pigHorde) {
+      if (smoke) this.spawnPigSmoke(new THREE.Vector3(f.x, this.groundAt(f, this.feet()), f.z), 'green');
+      this.scene.remove(f.view.root);
+      f.view.dispose();
+    }
+    this.pigHorde = [];
+    this.pigInfected.clear();
   }
 
   /** Z 鍵：水豬水窪／木頭豬坐下長葉／懶豬趴枕頭／火焰豬全身怒火／格鬥豬召喚 JOJO 替身酷豬。 */
@@ -19410,7 +19452,7 @@ export class CityScene {
 
   // 還站著的居民（打得到的）
   private residentTargets() {
-    return [...(this.residents?.list ?? []).filter((p) => p.state !== 'down').map((p) => ({ id: p.id, x: p.x, y: this.groundAt(p, 0), z: p.z })), ...(this.leisureModel?.crowdTargets() ?? [])];
+    return [...(this.residents?.list ?? []).filter((p) => p.state !== 'down' && !this.pigInfected.has(p.id)).map((p) => ({ id: p.id, x: p.x, y: this.groundAt(p, 0), z: p.z })), ...(this.leisureModel?.crowdTargets() ?? [])];
   }
 
   gossipSnapshot() { return this.leisureModel?.crowdSnapshot() ?? []; }
@@ -19448,7 +19490,7 @@ export class CityScene {
     for (const p of this.peers.values()) if (p.state.mode === 'drive' && p.state.speed && p.lift > -0.05 && this.sameLevel(p.lift, 0)) cars.push({ pose: this.peerCarPose(p), vel: forward(p.shown.heading, p.state.speed), soft: isPedaled(p.car?.variant ?? p.state.variant) });
     const planes = this.planeSweeps.filter((h) => h.y - this.groundAt(h.to, 0) < PLANE_HIT_LOW); // 低飛、滑行的小飛機（S65）
     for (const p of r.list) {
-      if (p.state === 'down') continue;
+      if (p.state === 'down' || this.pigInfected.has(p.id)) continue;
       const ph = planes.map((h) => ({ h, hit: planeSweep(p, h.from, h.to, h.speed) })).find((x) => x.hit);
       if (ph) {
         if (ph.hit!.kill) this.hitResident(p.id, !!ph.h.mine);
@@ -19500,6 +19542,8 @@ export class CityScene {
         this.scene.add(rig.root);
         this.resRigs.set(p.id, rig);
       }
+      rig.root.visible = !this.pigInfected.has(p.id); // 被病毒豬感染的藏起來（變成跟在後面的豬）
+      if (!rig.root.visible) continue;
       const s = rig.shown;
       const stun = this.resStun.get(p.id);
       const stunned = stun !== undefined && performance.now() / 1000 - stun.at < STUN_SECONDS && p.state !== 'down';
@@ -19595,6 +19639,7 @@ export class CityScene {
     if (this.leviFlash) disposeLeviFlash(this.leviFlash);
     stopTitanTheme();
     stopTitanicTheme();
+    this.clearPigHorde(false);
     this.clearScouts();
     for (const h of this.horses.values()) dropHorse(h);
     this.horses.clear();
@@ -23050,6 +23095,7 @@ export class CityScene {
     this.updateSnacks(dt);
     this.sweepPlanes();
     this.updateResidents(world);
+    this.updatePigHorde(dt);
     this.updateStrollers(world);
     this.updateNpcs(world);
     this.updateCostco(world);
