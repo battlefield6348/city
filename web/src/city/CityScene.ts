@@ -9292,7 +9292,7 @@ export class CityScene {
       const r = stepBoat(before, input, step, h, env);
       if (b === this.boating && r.impact > 0.6 && performance.now() / 1000 - this.navalHitAt > 2) {
         const trial = { x: before.x + Math.sin(before.heading) * before.speed * step * 2, z: before.z + Math.cos(before.heading) * before.speed * step * 2, heading: before.heading, body: h.body };
-        if ((r.hit !== null && r.hit >= navalStart) || military.some(box => carsOverlap(trial, { x: (box.minX+box.maxX)/2, z: (box.minZ+box.maxZ)/2, heading: 0, body: {w:(box.maxX-box.minX)/2,len:(box.maxZ-box.minZ)/2} }))) {
+        if ((r.hit !== null && r.hit >= navalStart && r.hit !== berg) || military.some(box => carsOverlap(trial, { x: (box.minX+box.maxX)/2, z: (box.minZ+box.maxZ)/2, heading: 0, body: {w:(box.maxX-box.minX)/2,len:(box.maxZ-box.minZ)/2} }))) {
           this.navalHitAt = performance.now()/1000; this.crime('navalCollision');
         }
       }
@@ -14130,6 +14130,7 @@ export class CityScene {
     if (this.armyRide?.plane) return breaksVehicles(weapon) ? this.crashArmy(kill) : undefined;
     // 開車時車被炸到（S35）：車燒黑、輪胎全爆變殘骸，人陣亡
     if (this.driving) return breaksVehicles(weapon) ? this.dieInCar(kill) : undefined;
+    if (this.riding?.kind === 'boat') return; // 郵輪乘客（S221）：外面的火力打不到，只有船沉到底或被打爆才跟著陣亡（rideBoat）
     if (this.riding) return breaksVehicles(weapon) ? this.dieRiding(kill) : undefined;
     if (!this.canFight() || !this.walkArea) return;
     this.hp = damage === undefined ? hurt(this.hp, weapon) : Math.max(0, this.hp - damage);
