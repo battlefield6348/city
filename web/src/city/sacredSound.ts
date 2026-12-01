@@ -28,7 +28,15 @@ const REVERB_SECONDS = 3.2; // 殘響長度（程式產生的衰減雜訊）
 const FADE_IN = 1; // 環境音淡入、淡出的時間常數（秒；約三倍時間到位）
 const FADE_OUT = 0.6;
 
-type Bus = { ctx: AudioContext; master: GainNode; fx: GainNode; send: GainNode; noise: AudioBuffer };
+type Bus = { ctx: AudioContext; master: GainNode; fx: GainNode; send: GainNode; amb: GainNode; noise: AudioBuffer };
+const DUCK = 0.15; // 沉船音樂播著時環境音（海浪）剩幾成（2026-12-01 使用者：海浪蓋過音樂）
+let ducked = false;
+/** 環境音壓低／放回（約 1 秒滑過去）。 */
+function duckAmbient(on: boolean) {
+  if (on === ducked) return;
+  ducked = on;
+  if (bus) bus.amb.gain.setTargetAtTime(on ? DUCK : 1, bus.ctx.currentTime, 0.3);
+}
 let bus: Bus | null = null;
 let muted = readMuted();
 let night = false;
@@ -70,6 +78,9 @@ function makeBus(ctx: AudioContext): Bus {
   master.connect(comp);
   const fx = ctx.createGain();
   fx.connect(master);
+  const amb = ctx.createGain();
+  amb.gain.value = ducked ? DUCK : 1;
+  amb.connect(master);
   const reverb = ctx.createConvolver();
   reverb.buffer = impulse(ctx, REVERB_SECONDS, 3);
   const wet = ctx.createBiquadFilter();
@@ -80,7 +91,7 @@ function makeBus(ctx: AudioContext): Bus {
   const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
   const d = noise.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  return { ctx, master, fx, send, noise };
+  return { ctx, master, fx, send, amb, noise };
 }
 
 // 殘響的脈衝響應：兩聲道各自的雜訊、照 (1 − t)^decay 衰減
@@ -111,11 +122,11 @@ export function setSoundMuted(m: boolean) {
 }
 
 // 整首播放的音樂（HTMLAudioElement，跟城市靜音開關，靜音時停）：play 從頭播（已經在播、沒在淡出就不重來）、fadeOut 淡出 fade 秒再停
-function musicTrack(file: string, volume: number, fade: number) {
+function musicTrack(file: string, volume: number, fade: number, onPlaying?: (on: boolean) => void) {
   let el: HTMLAudioElement | null = null;
   let fading: ReturnType<typeof setInterval> | null = null;
   const cancel = () => { if (fading) clearInterval(fading); fading = null; };
-  const stop = () => { cancel(); if (el && !el.paused) el.pause(); };
+  const stop = () => { cancel(); if (el && !el.paused) el.pause(); onPlaying?.(false); };
   return {
     play() {
       if (muted) return;
@@ -124,7 +135,9 @@ function musicTrack(file: string, volume: number, fade: number) {
       cancel();
       el.currentTime = 0;
       el.volume = volume;
-      void el.play().catch(() => {}); // 瀏覽器擋自動播放（還沒點過畫面）、檔案不在就算了
+      onPlaying?.(true);
+      el.onended = () => onPlaying?.(false);
+      void el.play().catch(() => onPlaying?.(false)); // 瀏覽器擋自動播放（還沒點過畫面）、檔案不在就算了
     },
     /** 在播而且還沒開始淡出。 */
     playing: () => !!el && !el.paused && !fading,
@@ -132,6 +145,7 @@ function musicTrack(file: string, volume: number, fade: number) {
       const a = el;
       if (!a || a.paused || fading) return;
       const from = a.volume, start = performance.now();
+      onPlaying?.(false); // 一開始淡出就放回環境音
       fading = setInterval(() => {
         const k = Math.min(1, (performance.now() - start) / (fade * 1000));
         a.volume = from * (1 - k);
@@ -154,7 +168,8 @@ export const stopTitanTheme = titan.stop;
 
 // 郵輪沉船的音樂（2026-12-01 使用者：沉船時播鐵達尼號音樂、人死淡出到復活；音檔由使用者提供，沒放就不出聲）
 // 場景判斷，見 CityScene 的 updateTitanicTheme
-const titanic = musicTrack('sounds/titanic/theme.mp3', 0.6, 3);
+// 播的時候把環境音（海浪）壓到 DUCK，淡出、停掉時放回
+const titanic = musicTrack('sounds/titanic/theme.mp3', 0.6, 3, duckAmbient);
 export const playTitanicTheme = titanic.play;
 export const fadeOutTitanicTheme = titanic.fadeOut;
 export const stopTitanicTheme = titanic.stop;
@@ -501,7 +516,7 @@ function startAmbient(b: Bus, kind: AmbientKind) {
   const bed = ctx.createGain();
   bed.gain.setValueAtTime(0, now);
   bed.gain.setTargetAtTime(1, now, FADE_IN);
-  bed.connect(b.master);
+  bed.connect(b.amb);
   const nodes: AudioScheduledSourceNode[] = [];
   // 風：9.7 秒循環的粉紅雜訊，高通 110、低通在 lp ± 360 慢慢擺，音量也慢慢起伏
   const pink = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 9.7), ctx.sampleRate);
