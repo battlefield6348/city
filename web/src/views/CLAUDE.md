@@ -220,3 +220,7 @@ CityView 載入時 `loadRebuilds`（`GET /api/city/rebuilds`，`parseRebuilds`�
 - S211：Retro Lab 面板比較過 A/B 人物方案（S213 起方案 A 移除，面板改成「Retro 畫面處理」開關，`&art=none` 看沒處理的反例）；`CityView` 沒有改動。
 - S216：俯瞰提示在 Retro 時寫「拖曳平移」（等角不能轉）。
 - S213：`CityView` 的畫面模式改成 `viewMode`（`3d`／`2d`／`retro`，`view2d`、`viewRetro` 是 computed）；`toggleView` 依序循環（`RETRO` 沒開時只有 3D、2D），載入畫面的兩顆按鈕走 `setViewMode`，`applyView` 呼叫場景的 `setView2d`／`setRetro`。Retro 時跟 2D 一樣藏準心、「點一下繼續走」、K 擺盪重蓋的提示，操作提示用 2D 那條（游標當準心）。Lab 面板不再自己關 Retro。
+
+### S220 Sprint 紀錄
+
+- `SprintHistoryView.vue`（`/sprint-history`，所有登入者，唯讀；導覽列在 Backlog 後面）：給每月工時表對照。`FilterBar` 放月份（`n-date-picker type="month"`，`v-model:formatted-value` 存 `YYYY-MM`，預設本月，`history-month`），`ViewOptions` 放「只看我的」（`history-mine`，預設 `auth.canEdit`，檢視者停用）；上方列出當月 Sprint 與實際區間、跨月 `n-tag`（`history-sprints`），下面照統計頁的可收合區塊標題＋`WorkTable`，每個專案一區（張數、點數）。資料：`/sprints`、`/issues?type=epic` 載一次，換月份逐個 Sprint 抓 `/issues?sprint=<id>&type=…` 與 `parent=`（每批 200）再 `assigneeWork`，`seq` 擋舊回應；「只看我的」在前端過濾 `assignee_id`。不訂即時同步（看的是歷史）。

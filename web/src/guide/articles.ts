@@ -362,6 +362,20 @@ Story、Task、Bug、Feature 可以排進 Sprint；Epic 和 Sub-task 不能直�
 工單退回 To Do、In Progress 時會保留原紀錄，但先從追蹤中隱藏，回到 In Review 後再出現；換到另一個專案時，會清除不適用的舊環境勾選。有紀錄的環境可改名或改網址，不能直接刪除。
 
 [前往部署追蹤](/deployments)` },
+  { id: 'sprint-history', category: '安排和追蹤', title: '每月工時表怎麼對照？', summary: '到「Sprint 紀錄」選月份，看那個月的 Sprint 做了哪些工單、各專案幾點。', keywords: ['工時表', '工時', '每月', '月報', '舊 Sprint', '已結束的 Sprint', 'Sprint 紀錄', '做了哪些'], body: `## 查某個月做了哪些工單
+1. 上方選單點「Sprint 紀錄」，選月份。
+2. 上面列出那個月有進行的 Sprint 和日期。標「跨月」的 Sprint 有一部分在別的月份，那部分的工時要自己拆開算。
+3. 底下的工單按專案（Epic）分組，每組寫張數和點數。預設只看自己的，關掉「只看我的」可以看全部人的。
+
+## 怎麼換算成時數
+系統沒有記工時，只能用點數估：團隊慣例是 1 點約 1 小時，或照各專案點數的比例，把這個月的總工時分給各專案。
+
+## 為什麼有些工單沒出現？
+- 有拆 Sub-task 的工單算 Sub-task 的負責人和點數，所以列出來的是你的 Sub-task。
+- Sprint 結束時沒做完的工單（含 In Review）會移到下一個 Sprint，只會出現在最後所在的那個 Sprint。
+- 沒排進 Sprint 就做完的工單不會出現。
+
+[前往 Sprint 紀錄](/sprint-history)` },
   { id: 'reviews-self', roles: ['admin', 'member'], category: '績效自評', title: '怎麼填我的績效？', summary: '選年度、逐項寫成果和自評，送出後等評核，面談完成再確認。', keywords: ['我的績效', '年度', 'OEMI', '草稿', '自評', '工作績效', '附圖'], body: `## 先選對年度
 點畫面最上面那排的「我的績效」，先確認年度再填。可以新增今年或明年的自評；切換年度前先儲存，避免把內容留在錯的年度。
 
@@ -432,7 +446,7 @@ Token 只在建立時顯示完整內容；用完可撤銷，不要貼在工單�
 看板顯示進行中 Sprint 的工作。工單還沒排進 Sprint、排在別的 Sprint，或該 Sprint 還沒開始時，不會出現在目前看板。先到 Backlog 查看工單的 Sprint：自己認領的工單還沒排進 Sprint，就自己拖進進行中的 Sprint；排在別的 Sprint，先和團隊領導者確認。不用重開一張工單。
 
 ## 為什麼 Backlog 或部署追蹤找不到？
-- Backlog 最下面的「Backlog」區塊不列已完成工單；已結束的 Sprint 也不會一直留在工作中的區塊。要查工單，請回「工單」搜尋。
+- Backlog 最下面的「Backlog」區塊不列已完成工單；已結束的 Sprint 也不會一直留在工作中的區塊。要查工單，請回「工單」搜尋；要看某個月的 Sprint 做了哪些，用「Sprint 紀錄」。
 - 部署追蹤只列歸到 Epic、狀態是 In Review 或 Done 的 Story、Task、Bug、Feature。Sub-task 不單獨顯示，To Do、In Progress、Idea 與未分類的工單不會出現。
 - 「不需部署」仍會出現在部署追蹤；它和未記錄環境是不同情況。
 

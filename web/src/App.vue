@@ -83,6 +83,7 @@ watch(
               <router-link v-if="auth.canEdit" :to="{ name: 'city' }">城市</router-link>
               <router-link :to="{ name: 'board' }">看板</router-link>
               <router-link :to="{ name: 'backlog' }">Backlog</router-link>
+              <router-link :to="{ name: 'sprint-history' }">Sprint 紀錄</router-link>
               <router-link :to="{ name: 'issues' }">工單</router-link>
               <router-link :to="{ name: 'deployments' }">部署追蹤</router-link>
               <router-link :to="{ name: 'lab' }">實驗室</router-link>

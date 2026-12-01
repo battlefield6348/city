@@ -29,6 +29,7 @@ const router = createRouter({
     { path: '/board/:key', name: 'board-issue', component: () => import('@/views/BoardView.vue') },
     { path: '/backlog', name: 'backlog', component: () => import('@/views/BacklogView.vue') },
     { path: '/backlog/:key', name: 'backlog-issue', component: () => import('@/views/BacklogView.vue') },
+    { path: '/sprint-history', name: 'sprint-history', component: () => import('@/views/SprintHistoryView.vue') }, // S220 查舊 Sprint，對照每月工時表
     { path: '/city', name: 'city', component: () => import('@/views/CityView.vue'), meta: { bleed: true, writer: true } },
     { path: '/city/:key', name: 'city-issue', component: () => import('@/views/CityView.vue'), meta: { bleed: true, writer: true } },
     { path: '/members', name: 'members', component: () => import('@/views/MembersView.vue'), meta: { admin: true } },

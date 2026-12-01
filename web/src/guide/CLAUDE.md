@@ -82,3 +82,5 @@
 - 非城市功能開發前後必做指南影響檢查，見根目錄 AGENTS.md 與 `tools/check-guide-impact.mjs`。改規則時同步檢查文章、導覽、operationDemos、practiceSession 與角色直連。
 
 - S161：`reviews-self`、`reviews-admin` 兩篇改寫可見範圍——面談完成後成員看得到整體評價與自己在面談中提出的問題或意見；管理員文章說明在「整體評分」區填主管整體評分、主管意見、整體評價。互動示範與導覽沒畫到整體評分，未改。
+
+- S220：`articles.ts` 新增 `sprint-history`（每月工時表怎麼對照，安排和追蹤，全角色），troubleshooting 的「Backlog 找不到」補指向 Sprint 紀錄；`tours.ts` 不變。
