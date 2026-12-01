@@ -211,7 +211,7 @@ import { blockers, clearDistance, grow, landingSpot, moveWithin, PLAYER_RADIUS, 
 import { cushions, door, DOOR_RANGE, helipadBuilding, landing, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
 import { grounded, HELI_SPEED, LAND_GAP, stepHeli, type HeliState } from './heli';
 import { heliKit, makeHeli, makeHelipad, type HeliKit, type HeliModel } from './heliModel';
-import { disposeParts, fitMatrix, mergeStatic, partsObject, sliceY, splitTriangles, type ModelPart } from './kitModel';
+import { disposeParts, ensureGlassIds, fitMatrix, GLASS_BAND, GLASS_CELL, mergeStatic, partsObject, sliceY, splitTriangles, type ModelPart } from './kitModel';
 import { boxMinus, inTrench, inUnderNode, trenchBoxes, TRENCH_LEN, UNDER_DEPTH, underpassesFor, underpassHeight, underpassWalls, type Underpass } from './underpass';
 import { atGate, RUNWAY_LENGTH, RUNWAY_U, RUNWAY_WIDTH, TAXI_U, type Airport } from './airport';
 import { PLAY } from '@/play';
@@ -2114,24 +2114,47 @@ function dimInShader(mat: THREE.MeshLambertMaterial, sky: THREE.Color, accent?: 
     let fs = 'uniform vec3 dimColor;\nvarying float vDim;\n';
     let set = 'vDim = instanceDim;';
     let tint = '';
+    let glow = '';
     if (accent) {
-      vs += 'attribute vec3 instanceAccent;\nvarying vec3 vAccent;\n';
-      fs += 'varying vec3 vAccent;\n';
-      set += ' vAccent = instanceAccent;';
+      vs += 'attribute vec3 instanceAccent;\nvarying vec3 vAccent;\nattribute float glassId;\nvarying float vGlass;\nvarying float vGlassY;\nvarying vec3 vInst;\n';
+      fs += 'varying vec3 vAccent;\nvarying float vGlass;\nvarying float vGlassY;\nvarying vec3 vInst;\nuniform float windowNight;\n';
+      set += ' vAccent = instanceAccent; vGlass = glassId; vGlassY = transformed.y; vInst = instanceMatrix[3].xyz;';
+      shader.uniforms.windowNight = WINDOW_NIGHT;
       // 色格的列從圖片上方數；貼圖 flipY 時 uv 的 y 從下方數
       const row = accent.flipY ? '3.0 - floor(vMapUv.y * 4.0)' : 'floor(vMapUv.y * 4.0)';
       const hit = accent.cells.map(([cx, cy]) => `(cell.x == ${cx.toFixed(1)} && cell.y == ${cy.toFixed(1)})`).join(' || ');
       tint = `\n\tvec2 cell = vec2(floor(vMapUv.x * 8.0), ${row});\n\tif (${hit}) diffuseColor.rgb *= vAccent;`;
+      // 夜間窗戶隨機亮燈（2026-12-01 使用者：生活感、不要每間每層都亮）：玻璃色格，照「哪一棟（instance 位置）× 哪一扇（glassId）」雜湊；
+      // 整片落地玻璃（glassId 小數 .5）再照模型高度切一層一層。每扇各有自己開燈的夜色門檻，天黑時陸續亮起來
+      glow = `
+	if (cell.x == ${GLASS_CELL[0].toFixed(1)} && cell.y == ${GLASS_CELL[1].toFixed(1)} && windowNight > 0.0) {
+		// 常數 varying 內插後會有 1e-6 的誤差，直接 floor 會逐像素跳成斑點（截圖抓到）：先取整
+		vec3 inst = floor(vInst * 10.0 + 0.5) * 0.1;
+		float pane = floor(vGlass + 0.25);
+		float band = fract(vGlass + 0.25) > 0.5 ? floor(vGlassY / ${GLASS_BAND.toFixed(2)}) : 0.0;
+		float home = fract(sin(dot(inst, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+		vec3 key = inst + vec3(pane * 1.731, band * 7.13, pane * 0.37);
+		float pick = fract(sin(dot(key, vec3(39.346, 11.135, 83.155))) * 43758.5453);
+		float on = step(home, ${WINDOW_HOMES.toFixed(2)}) * step(pick, ${WINDOW_LIT.toFixed(2)}) * smoothstep(0.0, 0.08, windowNight - (0.3 + 0.4 * fract(pick * 17.0)));
+		vec3 lamp = mix(vec3(1.0, 0.72, 0.38), vec3(0.85, 0.9, 1.0), step(0.75, fract(pick * 31.0)));
+		totalEmissiveRadiance += lamp * on * (1.0 - vDim) * ${WINDOW_GAIN.toFixed(2)};
+	}`;
     }
     shader.vertexShader = vs + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n\t${set}`);
     shader.fragmentShader =
       fs +
-      shader.fragmentShader.replace(
-        '#include <map_fragment>',
-        `#include <map_fragment>${tint}\n\tdiffuseColor.rgb = mix(diffuseColor.rgb, dimColor, vDim * ${DIM_MIX.toFixed(2)});`
-      );
+      shader.fragmentShader
+        .replace('#include <map_fragment>', `#include <map_fragment>${tint}\n\tdiffuseColor.rgb = mix(diffuseColor.rgb, dimColor, vDim * ${DIM_MIX.toFixed(2)});`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>${glow}`);
   };
 }
+
+// 夜間窗戶燈（2026-12-01）：玻璃色格與帷幕切層見 kitModel.ts 的 ensureGlassIds
+const WINDOW_HOMES = 0.75; // 有人在家的棟（每個 instance；疊樓每層一個 instance，等於每層各自決定）
+const WINDOW_LIT = 0.55; // 有人在家時每扇窗亮的機率
+const WINDOW_GAIN = 1.1;
+const WINDOW_NIGHT = { value: 0 }; // 所有建築材質共用的夜色 uniform，場景照 nightShown 更新
+
 
 /**
  * CityScene 把 layoutCity 的結果畫成方塊城市。
@@ -4478,6 +4501,7 @@ export class CityScene {
     this.sunBase.set(lerp(SUN_REST.x, a.sun.x), lerp(SUN_REST.y, a.sun.y), lerp(SUN_REST.z, a.sun.z)); // 太陽方向；位置在 placeSun 照陰影中心加上去
     const night = lerp(p === NIGHT ? 1 : 0, a.night);
     this.nightShown = night;
+    WINDOW_NIGHT.value = night;
     for (const fx of this.nightFx) fx(night);
     // 被篩掉的（沒貼圖的）建築是繪製時往天空色混的：天色變得夠多就重畫一次，不然白天混進去的顏色到了晚上很突兀
     if (this.dimmed.size && Math.abs(this.paintSky.r - sky.r) + Math.abs(this.paintSky.g - sky.g) + Math.abs(this.paintSky.b - sky.b) > 0.06) this.paint();
@@ -4504,7 +4528,7 @@ export class CityScene {
   // 所以這裡不能看 palette——不然有人呼叫它就會把光線換成白天、回俯瞰時漸變的起點錯成白天（審查抓到這個不變式太脆弱）
   private applyPalette() {
     const p = this.lightPalette;
-    this.nightShown = p === NIGHT ? 1 : 0; // 俯瞰時夜色是深淺色決定的 0 或 1；遊戲時間模式下由 updateAtmosphere 每格更新
+    this.nightShown = WINDOW_NIGHT.value = p === NIGHT ? 1 : 0; // 俯瞰時夜色是深淺色決定的 0 或 1；遊戲時間模式下由 updateAtmosphere 每格更新
     this.dimSky.set(p.sky);
     this.scene.background = new THREE.Color(p.sky);
     (this.scene.fog as THREE.Fog).color.set(p.sky);
@@ -20984,6 +21008,7 @@ export class CityScene {
       for (const part of chunks.values()) {
         const accent = { cells: ACCENT_CELLS[kit], flipY: map.flipY, colors: part.map((it) => this.roofColor(it.b)) };
         set.meshes[model]!.forEach((km, i) => {
+          ensureGlassIds(km.geo); // 原始幾何只算一次，各塊 clone 帶著
           this.addLayer(km.geo.clone(), mats[i]!, part.map((it) => ({ ...it, color: white })), {
             pickable: true,
             dimInShader: true,
@@ -21315,6 +21340,7 @@ export class CityScene {
       dim = new THREE.InstancedBufferAttribute(new Float32Array(items.length), 1);
       geo.setAttribute('instanceDim', dim);
       const a = opts.accent;
+      if (a) ensureGlassIds(geo); // addModels 已在原始幾何算過（clone 帶著）；重蓋的切片幾何在這裡補
       if (a) geo.setAttribute('instanceAccent', new THREE.InstancedBufferAttribute(new Float32Array(a.colors.flatMap((c) => [c.r, c.g, c.b])), 3));
       dimInShader(mat as THREE.MeshLambertMaterial, this.dimSky, a && { cells: a.cells, flipY: a.flipY });
     }

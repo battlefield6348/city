@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { IssueSummary, IssueStatus, IssueType } from '@/api/issues';
-import { BUILDING_SIZE, CELL, CIVIC_KEY, LOT_PAD, ROAD, layoutCity } from './layout';
+import { BUILDING_SIZE, CELL, CIVIC_KEY, LOT_PAD, ROAD, centerOut, layoutCity } from './layout';
 
 let n = 0;
 function issue(type: IssueType, status: IssueStatus, parent: string | null, children = 0, done = 0): IssueSummary {
@@ -190,5 +190,25 @@ describe('路網', () => {
     const empty = layoutCity([]);
     expect(empty.roads).toEqual([]);
     expect(empty.intersections).toEqual([]);
+  });
+});
+
+describe('高樓從街區中間往外', () => {
+  it('centerOut 先中心、再一圈一圈往外', () => {
+    const c = centerOut(3, 3);
+    expect(c[0]).toEqual([1, 1]);
+    expect(c.slice(1, 5).sort()).toEqual([[0, 1], [1, 0], [1, 2], [2, 1]]);
+    expect(c.slice(5).every(([x, z]) => x !== 1 && z !== 1)).toBe(true); // 四個角最後
+  });
+  it('樓層最多的在中間那格、空地在外圈', () => {
+    const epic = issue('epic', 'todo', null);
+    const list = Array.from({ length: 9 }, (_, i) => ({ ...issue('story', i === 0 ? 'todo' : 'done', epic.key), story_points: i + 1 }));
+    const { districts, buildings } = layoutCity([epic, ...list]);
+    const d = districts.find((x) => x.key === epic.key)!;
+    const tallest = buildings.reduce((a, b) => (b.floors > a.floors ? b : a));
+    expect(tallest.x).toBeCloseTo(d.x + d.width / 2);
+    expect(tallest.z).toBeCloseTo(d.z + d.depth / 2);
+    const lot = buildings.find((b) => b.floors === 0)!;
+    expect(lot.x === tallest.x || lot.z === tallest.z).toBe(false); // To Do 空地被排到角落
   });
 });

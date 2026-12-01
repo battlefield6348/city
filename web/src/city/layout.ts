@@ -118,6 +118,16 @@ type Row = { z: number; depth: number; items: Placed[] };
 
 const keyNumber = (key: string) => Number(key.slice(key.indexOf('-') + 1));
 
+/** 街區格子由中心往外的順序 [欄, 列]：照離中心的距離，一樣遠照列、欄 */
+export function centerOut(cols: number, rows: number): [number, number][] {
+  const cx = (cols - 1) / 2;
+  const cz = (rows - 1) / 2;
+  const cells: [number, number][] = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) cells.push([c, r]);
+  const dist = ([c, r]: [number, number]) => (c - cx) ** 2 + (r - cz) ** 2;
+  return cells.sort((a, b) => dist(a) - dist(b) || a[1] - b[1] || a[0] - b[0]);
+}
+
 export function layoutCity(issues: IssueSummary[]): CityLayout {
   const epics = issues.filter((i) => i.type === 'epic');
   const epicKeys = new Set(epics.map((e) => e.key));
@@ -207,11 +217,13 @@ export function layoutCity(issues: IssueSummary[]): CityLayout {
       depth: d.depth,
       buildingCount: d.list.length
     });
-    d.list.forEach((i, idx) => {
-      const col = idx % d.cols;
-      const row = Math.floor(idx / d.cols);
-      // To Do 只有空地（使用者決定），開工後才照點數長出樓層
-      const floors = i.status === 'todo' ? 0 : floorsOf(i.story_points);
+    // 高樓從街區中間往外排（2026-12-01 使用者要求）：樓層多的先挑離中心近的格子，一樣高照單號
+    const cells = centerOut(d.cols, Math.round((d.depth - PADDING * 2) / CELL));
+    const floorsOfIssue = (i: IssueSummary) => (i.status === 'todo' ? 0 : floorsOf(i.story_points)); // To Do 只有空地（使用者決定），開工後才照點數長出樓層
+    const tallFirst = [...d.list].sort((a, b) => floorsOfIssue(b) - floorsOfIssue(a) || keyNumber(a.key) - keyNumber(b.key));
+    tallFirst.forEach((i, idx) => {
+      const [col, row] = cells[idx]!;
+      const floors = floorsOfIssue(i);
       buildings.push({
         key: i.key,
         summary: i.summary,

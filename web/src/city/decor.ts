@@ -1,4 +1,4 @@
-import { CELL, PADDING, type CityLayout } from './layout';
+import { CELL, PADDING, centerOut, type CityLayout } from './layout';
 
 // 街景裝飾（樹、花台）的擺放：純函式，不碰 Three.js。是環境不是單：不能點、不參與篩選、行走時不擋路。
 // 兩種位置：
@@ -74,12 +74,10 @@ export function decorSpots(layout: CityLayout): DecorSpot[] {
       strip((e) => [d.x + e, z], true);
       strip((e) => [d.x + d.width - e, z], true);
     }
-    // 沒有建築的空格（最後一排沒排滿、空街區）；市政廣場整塊是市政大樓，不種
+    // 沒有建築的空格（建築照 centerOut 從中間往外排，空的是外圈那幾格；空街區整塊）；市政廣場整塊是市政大樓，不種
     if (d.civic) continue;
-    for (let c = d.buildingCount; c < cols * rows; c++) {
-      const x = d.x + PADDING + (c % cols) * CELL + CELL / 2;
-      const z = d.z + PADDING + Math.floor(c / cols) * CELL + CELL / 2;
-      add('tree-large', x, z);
+    for (const [c, r] of centerOut(cols, rows).slice(d.buildingCount)) {
+      add('tree-large', d.x + PADDING + c * CELL + CELL / 2, d.z + PADDING + r * CELL + CELL / 2);
     }
   }
   return spots;

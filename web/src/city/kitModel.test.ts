@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { fitMatrix, mergeStatic, partsObject, sliceY, splitTriangles } from './kitModel';
+import { ensureGlassIds, fitMatrix, mergeStatic, partsObject, sliceY, splitTriangles } from './kitModel';
 
 const part = (geo: THREE.BufferGeometry) => ({ geo, map: null, color: new THREE.Color('#ff0000') });
 
@@ -93,5 +93,30 @@ describe('mergeStatic', () => {
     expect(merged.geometry.boundingBox!.min.y).toBeCloseTo(-0.5);
     expect(merged.geometry.boundingBox!.max.y).toBeCloseTo(2.5);
     expect(merged.geometry.boundingBox!.min.x).toBeCloseTo(-0.5); // 沒有把 root 的 x 10 烘進去
+  });
+});
+
+describe('ensureGlassIds', () => {
+  // 玻璃格 (5, 1) 的 uv 中心、牆格 (0, 2)
+  const G = [5.5 / 8, 1.5 / 4];
+  const W = [0.5 / 8, 2.5 / 4];
+  const quad = (x: number, y0: number, y1: number, uv: number[]) => ({
+    pos: [x, y0, 0, x + 0.1, y0, 0, x + 0.1, y1, 0, x, y0, 0, x + 0.1, y1, 0, x, y1, 0],
+    uv: Array.from({ length: 6 }, () => uv).flat()
+  });
+  it('每扇玻璃一個編號（同位置的頂點算相連），高帷幕加 .5，牆是 0', () => {
+    const qs = [quad(0, 0, 0.1, G), quad(1, 0, 0.1, G), quad(2, 0, 1, G), quad(3, 0, 1, W)];
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(qs.flatMap((q) => q.pos), 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(qs.flatMap((q) => q.uv), 2));
+    ensureGlassIds(geo);
+    const ids = [...(geo.getAttribute('glassId').array as Float32Array)];
+    const per = [0, 1, 2, 3].map((q) => new Set(ids.slice(q * 6, q * 6 + 6)));
+    expect(per.map((s) => s.size)).toEqual([1, 1, 1, 1]); // 一扇內同一個編號（沒共用索引也靠位置連起來）
+    const [a, b, c, w] = per.map((s) => [...s][0]!);
+    expect(a).not.toBe(b);
+    expect(Number.isInteger(a) && Number.isInteger(b)).toBe(true);
+    expect(c! % 1).toBe(0.5);
+    expect(w).toBe(0);
   });
 });

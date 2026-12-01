@@ -150,3 +150,55 @@ export function mergeStatic(root: THREE.Object3D, keep: (THREE.Object3D | undefi
   }
   return saved;
 }
+
+// 夜間窗戶燈（2026-12-01）：玻璃在 City Kit 兩包色票都是 (5, 1) 淺藍格；整片帷幕玻璃（摩天樓）每 GLASS_BAND（模型原始單位，約一層窗高）算一層
+export const GLASS_CELL: [number, number] = [5, 1];
+export const GLASS_BAND = 0.25;
+
+// 每個頂點的 glassId：玻璃色格的三角形照相連（同位置算同一點）分成一扇一扇，整數部分是第幾扇，高過 2 倍 GLASS_BAND 的帷幕加 .5；
+// 非玻璃的頂點是 0（shader 只在玻璃色格用它）。算在原始幾何上，clone 會帶著走
+export function ensureGlassIds(geo: THREE.BufferGeometry) {
+  if (geo.getAttribute('glassId')) return;
+  const pos = geo.getAttribute('position');
+  const uv = geo.getAttribute('uv');
+  const ids = new Float32Array(pos.count);
+  geo.setAttribute('glassId', new THREE.BufferAttribute(ids, 1));
+  if (!uv) return;
+  const idx = geo.index;
+  const tri = idx ? idx.count : pos.count;
+  const at = (i: number) => (idx ? idx.getX(i) : i);
+  const parent = Array.from({ length: pos.count }, (_, i) => i);
+  const find = (x: number): number => (parent[x] === x ? x : (parent[x] = find(parent[x]!)));
+  const join = (a: number, b: number) => (parent[find(a)] = find(b));
+  const byPos = new Map<string, number>();
+  const glass = new Set<number>();
+  for (let t = 0; t + 2 < tri; t += 3) {
+    const v = [at(t), at(t + 1), at(t + 2)];
+    const u = (uv.getX(v[0]!) + uv.getX(v[1]!) + uv.getX(v[2]!)) / 3;
+    const w = (uv.getY(v[0]!) + uv.getY(v[1]!) + uv.getY(v[2]!)) / 3;
+    if (Math.floor(u * 8) !== GLASS_CELL[0] || Math.floor(w * 4) !== GLASS_CELL[1]) continue;
+    for (const x of v) {
+      glass.add(x);
+      const k = `${pos.getX(x).toFixed(4)},${pos.getY(x).toFixed(4)},${pos.getZ(x).toFixed(4)}`;
+      const same = byPos.get(k);
+      if (same === undefined) byPos.set(k, x);
+      else join(x, same);
+    }
+    join(v[0]!, v[1]!);
+    join(v[2]!, v[1]!);
+  }
+  const span = new Map<number, [number, number]>();
+  for (const x of glass) {
+    const r = find(x);
+    const s = span.get(r) ?? [Infinity, -Infinity];
+    s[0] = Math.min(s[0], pos.getY(x));
+    s[1] = Math.max(s[1], pos.getY(x));
+    span.set(r, s);
+  }
+  const order = new Map([...span.keys()].map((r, i) => [r, i + 1]));
+  for (const x of glass) {
+    const r = find(x);
+    const [lo, hi] = span.get(r)!;
+    ids[x] = order.get(r)! + (hi - lo > GLASS_BAND * 2 ? 0.5 : 0);
+  }
+}
