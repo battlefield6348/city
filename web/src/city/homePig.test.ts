@@ -6,7 +6,6 @@ import {
   letPigOut,
   nearHomePig,
   petHomePig,
-  slapHomePig,
   PIG_ANGRY_THRESHOLD,
   PIG_MUD,
   PIG_PET_WINDOW,

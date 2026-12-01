@@ -727,7 +727,7 @@
 ## S199 住家一樓寵物豬與沙發旁 OIIA 貓咪
 
 - `costco.ts` / `costcoModel.ts`：`Home` 新增 `pigBowlSpot`（`-2.78, 1.75` 一樓西牆邊飼料盆／水碗）、`pigTvSpot`（`1.78, 1.45` 電視旁專屬小圓墊）與 `catSpot`（左側窗邊咖啡色地墊上固定坐姿貓咪，含碰撞盒不讓玩家或小豬穿過）。
-- `homePig.ts` / `homePig.test.ts`：純狀態機（`wander`／`eat`／`sleep`／`play`／`watch_tv`／`happy`／`flee`／`charge`／`angry`／`sunbathe`／S202 洗澡狀態），含一樓牆壁／家具／沙發／貓／玩家碰撞推回；按 `E` 摸摸或於飼料盆倒飼料，獨立 `F` 鍵拍打／追打；一直煩會發動「豬突猛進」衝撞玩家損失一半生命。
+- `homePig.ts` / `homePig.test.ts`：純狀態機（`wander`／`eat`／`sleep`／`play`／`watch_tv`／`happy`／`flee`／`charge`／`angry`／`sunbathe`／S202 洗澡狀態），含一樓牆壁／家具／沙發／貓／玩家碰撞推回；按 `E` 摸摸或於飼料盆倒飼料，獨立 `F` 鍵拍打／追打；一直煩會發動「豬突猛進」衝撞玩家損失一半生命。測試檔 import 清單合併後要檢查有沒有重複名稱：vitest 不做型別檢查照樣綠燈，只有 `npm run type-check`（部署 build 會跑）報 TS2300 擋下部署。
 - `homePigModel.ts`：載入 Poly by Google `public/models/home/pig.glb`（CC-BY 3.0），寵物豬 1.7 倍體型（`PET_PIG_SCALE`）與 `/pig` 玩家變身大豬（`PLAYER_PIG_SCALE`），連續網格平滑頂點權重四腳自然邁步（含曬太陽側躺與豬突猛進蓄力衝鋒）。
 - `homeCat.ts` / `homeCat.test.ts` / `homeCatModel.ts`：載入 Dingus/Maxwell `public/models/home/oiia-cat.glb`（CC-BY 3.0）固定坐於左側窗邊地墊；按一下 `E` 立即觸發「OIIA CAT」旋轉與預載 MP3 音效（略過開頭 1.535s 靜音）。
 
