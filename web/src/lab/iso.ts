@@ -67,8 +67,34 @@ export function brokenRefs(sc: Scene): string[] {
 // ---------------------------------------------------------------- 其他呈現方式（S193，使用者 2026-11-26：照情境換，風格與動畫節奏一致）
 
 /** 網址列：一條網址拆成幾塊、底下用括號標名字。split 先完整再拆開；join 先分開再合成一條。 */
-export interface UrlPart { text: string; label?: string; note?: string; focus?: boolean; ghost?: boolean } // ghost：網址上看不到但存在（例如 https 預設的 :443）
-export interface UrlScene { kind: 'url'; parts: UrlPart[]; mode?: 'split' | 'join'; caption?: string }
+export interface UrlPart { text: string; label?: string; note?: string; focus?: boolean; ghost?: boolean; role?: 'proto' | 'host' | 'port' } // ghost：網址上看不到但存在（例如 https 預設的 :443）；role：play 時這塊由 tryUrl 改寫
+export interface UrlScene { kind: 'url'; parts: UrlPart[]; mode?: 'split' | 'join'; caption?: string; play?: boolean } // play：底下有協定／主機／埠號可以自己換（使用者 2026-12-01）
+
+/** 網址列互動：照選的協定、主機（網域或 IP）、自己填的埠號，算出每塊要顯示的字、說明與連得上嗎。 */
+export const DEMO_IP = '203.0.113.10'; // 文件專用的示範 IP（RFC 5737），不是測試站的真實 IP
+export function tryUrl(proto: 'http' | 'https', host: 'domain' | 'ip', portInput: string, domain: string) {
+  const def = proto === 'https' ? 443 : 80;
+  const raw = portInput.trim();
+  const n = raw === '' ? def : Number(raw);
+  const valid = Number.isInteger(n) && n >= 1 && n <= 65535;
+  const omit = raw === '' || n === def; // 跟預設一樣，網址列上可以省略
+  const hostText = host === 'ip' ? DEMO_IP : domain;
+  const port = { text: `:${valid ? n : raw}`, ghost: omit,
+    note: !valid ? '埠號要是 1～65535 的整數' : omit ? `${proto} 沒寫就是 ${def}，可以省略` : `不是預設埠，網址上一定要寫` };
+  const warn = !valid ? '埠號不對，瀏覽器不會送出'
+    : proto === 'https' && n === 80 ? '用 https 連 80：那裡講的是 http，通常會連線失敗'
+    : proto === 'http' && n === 443 ? '用 http 連 443：那裡等的是加密連線，通常回 400 或直接斷線'
+    : proto === 'https' && host === 'ip' ? '用 IP 連 https：憑證上寫的是網域，對不上，會看到 ERR_CERT_COMMON_NAME_INVALID'
+    : '';
+  return {
+    lock: proto === 'https',
+    proto: { text: proto, note: proto === 'https' ? '加密連線，網址列有鎖頭' : '明文，路上看得到內容、沒有鎖頭' },
+    host: { text: hostText, label: host === 'ip' ? 'IP' : '網域', note: host === 'ip' ? '直接給 IP，不用查 DNS' : 'DNS 會把它換成 IP' },
+    port,
+    href: `${proto}://${hostText}${omit || !valid ? '' : `:${n}`}/`,
+    warn,
+  };
+}
 
 /** 資料表：列照 rows 的順序排（換順序會滑過去）；state out＝被濾掉（劃掉）、cut＝被截掉、focus＝結果；hideCols 收起來的欄位、hlCol 標出來的欄位。 */
 export interface TableRow { id: string; cells: Record<string, string | number>; state?: 'out' | 'cut' | 'focus' }

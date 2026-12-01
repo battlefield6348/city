@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { brokenRefs, isIso, project, sceneBounds } from './iso';
+import { brokenRefs, isIso, project, sceneBounds, tryUrl } from './iso';
 import { COURSE, LESSONS, isReady, lessonById, nextReady } from './lessons';
 
 describe('實驗室課程資料', () => {
@@ -31,5 +31,24 @@ describe('實驗室課程資料', () => {
     const b = sceneBounds([{ blocks: [{ id: 'a', x: 0, y: 0 }, { id: 'b', x: 5, y: 0 }] }]);
     const far = project(5, 0);
     expect(far.px).toBeLessThan(b.x + b.w); expect(far.px).toBeGreaterThan(b.x);
+  });
+});
+
+describe('網址列互動 tryUrl', () => {
+  const d = 'a.example.com';
+  it('沒填埠號照協定給預設、可以省略', () => {
+    expect(tryUrl('https', 'domain', '', d)).toMatchObject({ href: 'https://a.example.com/', port: { text: ':443', ghost: true }, warn: '', lock: true });
+    expect(tryUrl('http', 'domain', '', d)).toMatchObject({ href: 'http://a.example.com/', port: { text: ':80', ghost: true }, lock: false });
+  });
+  it('填預設值一樣省略、非預設要寫進網址', () => {
+    expect(tryUrl('https', 'domain', '443', d).href).toBe('https://a.example.com/');
+    expect(tryUrl('http', 'domain', '8080', d)).toMatchObject({ href: 'http://a.example.com:8080/', port: { ghost: false } });
+  });
+  it('協定跟埠對不上、https 用 IP、埠號亂填都會警告', () => {
+    expect(tryUrl('https', 'domain', '80', d).warn).toContain('https 連 80');
+    expect(tryUrl('http', 'domain', '443', d).warn).toContain('http 連 443');
+    expect(tryUrl('https', 'ip', '', d).warn).toContain('ERR_CERT_COMMON_NAME_INVALID');
+    expect(tryUrl('http', 'ip', '', d).warn).toBe('');
+    for (const bad of ['0', '70000', 'abc', '8.5']) expect(tryUrl('http', 'domain', bad, d).warn, bad).toContain('埠號不對');
   });
 });

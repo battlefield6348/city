@@ -1,5 +1,6 @@
 // 實驗室課程內容（S193）：團隊工作技能，一課一個主題、一步只講一件事。
 // 每一步一個完整場景（IsoScene 照 id 對應做過場），說明用短句，**粗體** 標重點；code 是這課右邊那段程式碼，hl 是這一步要反白的行（從 1 算）。
+import { HTTP_PRACTICE, type Practice } from './practice';
 import type { AnyScene, Block, Link, TableRow, TableScene, Tag, UrlScene, Zone } from './iso';
 
 export type StepKind = 'concept' | 'step' | 'tip';
@@ -24,6 +25,7 @@ export interface Lesson {
   code: string[];
   statsTitle: string;
   steps: Step[]; // 空的＝準備中
+  practice?: Practice; // 看完課的練習（問答＋模擬終端機，使用者 2026-12-01）
 }
 export interface Chapter { id: string; title: string; lessons: Lesson[] }
 
@@ -140,6 +142,7 @@ const http: Lesson = {
   side: '後端+前端',
   title: '網域與存取：從網址一路追到後台 API',
   summary: 'HTTP／HTTPS、網域與 DNS、SSL/TLS 憑證，帶一次請求從瀏覽器走到後台 API（範例用測試站 htsprout-ehsm.efaipd-test.com，院內實際網址上課時補）',
+  practice: HTTP_PRACTICE,
   codeTitle: '終端機與設定',
   code: [
     '$ nslookup htsprout-ehsm.efaipd-test.com',
@@ -171,15 +174,15 @@ const http: Lesson = {
     {
       title: '輸入網址之後',
       kind: 'concept',
-      text: ['在瀏覽器打一個網址，到看見畫面，中間會經過好幾站：先問 **DNS** 這個網域在哪，再連到 **反向代理**，最後才轉到真正跑程式的 **VM**。我們的後台就是這樣：醫院的反向代理收進來，再轉給智管家的 VM。', '連不上、憑證錯誤時，先想清楚是卡在哪一站，就知道該從哪裡查起。'],
+      text: ['在瀏覽器打一個網址，到看見畫面，中間會經過好幾站：先問 **DNS** 這個網域在哪，再連到 **反向代理**（像大樓櫃台，先收下訪客、再轉給後面的辦公室），最後才轉到真正跑程式的 **VM**（一台租來的伺服器）。我們的後台就是這樣：醫院的反向代理收進來，再轉給智管家的 VM。', '連不上、憑證錯誤時，先想清楚是卡在哪一站，就知道該從哪裡查起。'],
       scene: { zones: [HOSPITAL], blocks: path4(), links: [lnk('pc', 'dns', { dashed: true }), lnk('pc', 'proxy', { dashed: true }), lnk('proxy', 'vm', { dashed: true })] },
       stats: [['經過幾站', 3], ['我們的後台', '只在內部網路']],
     },
     {
       title: '網址拆開來看',
       kind: 'concept',
-      text: ['一個網址由幾塊組成：**協定** `https`、**網域** `htsprout-ehsm.efaipd-test.com`、**埠號**（https 沒寫就是 443、http 是 80）、**路徑** `/` 後面那段。', '網域是寫給人看的名字，電腦真正要連的是 IP，所以第一步要把名字換成 IP。'],
-      scene: url([{ text: 'https', label: '協定', note: '加密連線（http 是明文）' }, { text: '://' }, { text: 'htsprout-ehsm.efaipd-test.com', label: '網域', note: 'DNS 會把它換成 IP', focus: true }, { text: ':443', label: '埠號', note: 'https 沒寫就是 443', ghost: true }, { text: '/', label: '路徑', note: '伺服器上的哪一頁' }], 'split', '網址列上看不到 :443，但連線時一定有'),
+      text: ['一個網址由幾塊組成：**協定** `https`、**網域** `htsprout-ehsm.efaipd-test.com`、**埠號**（https 沒寫就是 443、http 是 80）、**路徑** `/` 後面那段。', '網域是寫給人看的名字，電腦真正要連的是 IP，所以第一步要把名字換成 IP。畫面下方可以自己換協定、網域／IP、埠號試試看。'],
+      scene: { ...url([{ text: 'https', label: '協定', note: '加密連線（http 是明文）', role: 'proto' }, { text: '://' }, { text: 'htsprout-ehsm.efaipd-test.com', label: '網域', note: 'DNS 會把它換成 IP', focus: true, role: 'host' }, { text: ':443', label: '埠號', note: 'https 沒寫就是 443', ghost: true, role: 'port' }, { text: '/', label: '路徑', note: '伺服器上的哪一頁' }], 'split', '網址列上看不到 :443，但連線時一定有'), play: true },
       hl: [5, 17],
       stats: [['https 預設埠', 443], ['http 預設埠', 80]],
     },
@@ -210,7 +213,7 @@ const http: Lesson = {
     {
       title: '憑證：證明「我就是這個網域」',
       kind: 'concept',
-      text: ['憑證像網站的 **身分證**。連線時伺服器先拿出來，瀏覽器檢查三件事：**還沒過期**、**上面的網域跟你連的對得上**、**是可信的單位發的**。', '看 curl 的輸出：`subjectAltName` 那行寫 `*.efaipd-test.com`，`*` 代表「所有子網域都算」，所以 `htsprout-ehsm.efaipd-test.com` 對得上。發證單位是 Amazon；而 Amazon 又是由電腦裡內建信任的 **根憑證** 擔保的，這一串就叫 **憑證鏈**。'],
+      text: ['憑證像網站的 **身分證**。連線時伺服器先拿出來，瀏覽器檢查三件事：**還沒過期**、**上面的網域跟你連的對得上**、**是可信的單位發的**。', '三件都過，網址列才會出現鎖頭。進階：測試站的憑證寫 `*.efaipd-test.com`，`*` 代表所有子網域都算；發證單位再往上由電腦內建的根憑證擔保，這一串叫憑證鏈，先知道有這個名詞就好。'],
       scene: { blocks: [blk('c1', 0, 0, { label: '網站', name: '網站憑證', tone: 'hatch' }), blk('c2', 2, 0, { label: '中繼', name: '中繼 CA', tone: 'plain' }), blk('c3', 4, 0, { label: '根', name: '根 CA（內建在系統）', tone: 'dark' })], links: [lnk('c2', 'c1'), lnk('c3', 'c2')], tags: [tag('c1', '*.efaipd-test.com 涵蓋它'), tag('c3', '瀏覽器信任它', { tone: 'plain' })] },
       hl: [10, 11, 12, 13, 14, 15],
       stats: [['檢查', '日期・網域・簽章鏈'], ['這張是誰簽的', 'Amazon']],
@@ -224,9 +227,9 @@ const http: Lesson = {
       stats: [['過期', 'DATE_INVALID'], ['網域不符', 'COMMON_NAME_INVALID']],
     },
     {
-      title: '憑證卸載：443 在代理就結束',
+      title: '憑證放在櫃台：443 在代理就結束',
       kind: 'concept',
-      text: ['在院內架構裡，**醫院的反向代理** 在 443 接 HTTPS、用它的憑證解密，再用 **HTTP 轉到 VM 的 80**。這叫 **憑證卸載**（TLS termination）：加解密的工作和憑證都放在代理，VM 不用管憑證。', '所以憑證過期要換的是 **代理上的憑證**，不是 VM。'],
+      text: ['在院內架構裡，**醫院的反向代理**（櫃台）在 443 接 HTTPS、用它的憑證解密，再用 **HTTP 轉到 VM 的 80**。憑證只放在櫃台，VM 不用管憑證（這做法叫憑證卸載，TLS termination）。', '所以憑證過期要換的是 **代理上的憑證**，不是 VM。'],
       scene: { zones: [HOSPITAL], blocks: [pc(), dns(), proxy({ tone: 'accent' }), vm(), pkt(2, 0, 'TLS'), blk('pkt2', 6, 0, { small: true, tone: 'plain', z: 1.2, label: 'HTTP' })], links: [lnk('pc', 'proxy', { flow: true }), lnk('proxy', 'vm', { flow: true }), lnk('pc', 'dns', { dashed: true })], tags: [tag('proxy', '憑證在這、在這解密', { up: 1.6 }), tag('pkt2', '內部走 80', { tone: 'plain' })] },
       hl: [7, 8],
       stats: [['外面', 'HTTPS :443'], ['裡面', 'HTTP :80']],
@@ -234,7 +237,7 @@ const http: Lesson = {
     {
       title: '狀態碼看出卡在哪一段',
       kind: 'concept',
-      text: ['回應第一行的數字就是狀態碼。**200** 成功；**301** 叫你改去另一個網址（常見是 http 轉 https）；**401** 沒登入或 token 失效；**404** 路徑錯、或後端沒有這個路由。', '**502** 代理連不上後端、或後端回應壞掉；**504** 代理等後端等到逾時。看到 502、504，問題在 **代理到 VM 這段或 VM 本身**，不是你的電腦。'],
+      text: ['回應第一行的數字就是狀態碼。**200** 成功（偶爾看到 301，是叫你改去另一個網址，例如 http 轉 https）；**401** 沒登入或 token 失效；**404** 路徑錯、或後端沒有這個路由。', '**502** 代理連不上後端、或後端回應壞掉；**504** 代理等後端等到逾時。看到 502、504，問題在 **代理到 VM 這段或 VM 本身**，不是你的電腦。'],
       scene: { zones: [HOSPITAL], blocks: [...path4(), code('s200', 0, 1.6, '200', '成功'), code('s301', 4, 1.6, '301', '轉址'), code('s502', 6, 1.6, '502', '代理連不上後端', 'accent'), code('s504', 6, -1.6, '504', '等後端逾時', 'accent'), code('s401', 8, 1.6, '401', '沒登入'), code('s404', 9.6, 1.6, '404', '路徑錯')], links: [lnk('pc', 'proxy'), lnk('proxy', 'vm', { dashed: true }), lnk('pc', 'dns', { dashed: true })] },
       hl: [18],
       stats: [['你這邊', '401・404'], ['代理到後端', '502・504']],

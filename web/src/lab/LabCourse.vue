@@ -6,6 +6,8 @@ import IsoScene from './IsoScene.vue';
 import CycleScene from './CycleScene.vue';
 import TableScene from './TableScene.vue';
 import UrlScene from './UrlScene.vue';
+import LabPractice from './LabPractice.vue';
+import { rich } from './practice';
 import { isIso } from './iso';
 import { COURSE, LESSONS, STEP_KIND_LABEL, chapterOf, isReady, lessonById, nextReady } from './lessons';
 import { readStore, writeStore } from '@/issues/safeStorage';
@@ -23,7 +25,11 @@ const lessonNo = computed(() => (chapter.value?.lessons.indexOf(lesson.value) ??
 const last = computed(() => index.value === lesson.value.steps.length - 1);
 const nextLesson = computed(() => nextReady(lesson.value)); // 跳過準備中的課
 const pad = (n: number) => String(n).padStart(2, '0');
-const nextLabel = computed(() => (last.value ? (nextLesson.value ? `下一課：${nextLesson.value.title}` : '完成這門課') : `下一步：${lesson.value.steps[index.value + 1]!.title}`));
+// 看完課的練習（使用者 2026-12-01）：最後一步的下一步先進練習，換課就回到課程
+const practicing = ref(false);
+watch(() => props.lessonId, () => { practicing.value = false; });
+const hasPractice = computed(() => ready.value && !!lesson.value.practice);
+const nextLabel = computed(() => (last.value && hasPractice.value ? '下一步：動手練習' : last.value ? (nextLesson.value ? `下一課：${nextLesson.value.title}` : '完成這門課') : `下一步：${lesson.value.steps[index.value + 1]!.title}`));
 
 // 看完的課記在這台電腦（只是方便，不同步；存不了就每次重來）
 const DONE_KEY = 'iini.lab.done';
@@ -41,6 +47,7 @@ const toggle = (id: string) => { const s = new Set(open.value); if (s.has(id)) s
 const go = (i: number) => emit('go', lesson.value.id, Math.min(Math.max(0, i), lesson.value.steps.length - 1));
 function next() {
   if (ready.value && !last.value) go(index.value + 1);
+  else if (hasPractice.value) practicing.value = true;
   else if (nextLesson.value) emit('go', nextLesson.value.id, 0);
 }
 const back = () => go(index.value - 1);
@@ -48,16 +55,13 @@ const back = () => go(index.value - 1);
 // ← → 換步驟（在輸入框裡不算）
 function onKey(e: KeyboardEvent) {
   const t = e.target as HTMLElement | null;
-  if (e.altKey || e.ctrlKey || e.metaKey || t?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+  if (practicing.value || e.altKey || e.ctrlKey || e.metaKey || t?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
   if (e.key === 'ArrowRight') { e.preventDefault(); next(); }
   else if (e.key === 'ArrowLeft') { e.preventDefault(); back(); }
 }
 onMounted(() => window.addEventListener('keydown', onKey));
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
 
-// 說明的 **粗體** 與 `程式碼`；先跳脫再換標記，內容是寫死的課程文字
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-const rich = (s: string) => esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`(.+?)`/g, '<code>$1</code>');
 const hl = computed(() => new Set(step.value?.hl ?? []));
 </script>
 
@@ -82,12 +86,14 @@ const hl = computed(() => new Set(step.value?.hl ?? []));
       </div>
     </aside>
 
-    <main class="lab-main" :class="{ wide: !ready }">
+    <LabPractice v-if="practicing && lesson.practice" :lesson-id="lesson.id" :practice="lesson.practice" @back="practicing = false" />
+    <main v-else class="lab-main" :class="{ wide: !ready }">
       <header class="lesson-head">
         <div>
           <h1>{{ lesson.title }}</h1>
           <p class="muted"><span class="side">{{ lesson.side }}</span> 分享 {{ pad(lesson.no) }} · {{ lesson.summary }}</p>
         </div>
+        <button v-if="hasPractice" type="button" class="btn practice-btn" @click="practicing = true">動手練習</button>
         <div class="badge">
           <span><b>{{ chapterNo }}</b> {{ chapter?.title }}</span>
           <small>第 {{ lessonNo }} 課，共 {{ chapter?.lessons.length }} 課</small>
@@ -116,13 +122,13 @@ const hl = computed(() => new Set(step.value?.hl ?? []));
             <span v-if="i" class="bar" :class="{ on: i <= index }" />
             <button type="button" class="dot" :class="{ on: i === index, past: i < index }" :title="s.title" :aria-label="`第 ${i + 1} 步：${s.title}`" :aria-current="i === index ? 'step' : undefined" @click="go(i)">{{ i + 1 }}</button>
           </template>
-          <button type="button" class="dot-nav" aria-label="下一步" :disabled="last && !nextLesson" @click="next">›</button>
+          <button type="button" class="dot-nav" aria-label="下一步" :disabled="last && !nextLesson && !hasPractice" @click="next">›</button>
         </div>
       </nav>
       </template>
     </main>
 
-    <section v-if="ready && step" class="lab-side">
+    <section v-if="ready && step && !practicing" class="lab-side">
       <article class="card step-card" aria-live="polite">
         <div class="step-meta"><span>STEP {{ index + 1 }} / {{ lesson.steps.length }}</span><span class="kind" :class="step.kind">{{ STEP_KIND_LABEL[step.kind] }}</span></div>
         <h3 class="step-title">{{ step.title }}</h3>
@@ -130,7 +136,7 @@ const hl = computed(() => new Set(step.value?.hl ?? []));
         <p v-for="(t, i) in step.text" :key="i" v-html="rich(t)" />
         <div class="step-actions">
           <button type="button" class="btn ghost" :disabled="index === 0" @click="back">← 上一步</button>
-          <button type="button" class="btn primary" :disabled="last && !nextLesson" @click="next">{{ nextLabel }} →</button>
+          <button type="button" class="btn primary" :disabled="last && !nextLesson && !hasPractice" @click="next">{{ nextLabel }} →</button>
         </div>
       </article>
       <article class="card code-card">
@@ -179,6 +185,7 @@ button { font: inherit; color: inherit; }
 .lesson-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .lesson-head h1 { margin: 0; font-size: 26px; letter-spacing: -0.01em; }
 .lesson-head p { margin: 4px 0 0; }
+.practice-btn { margin-left: auto; flex: none; border-color: var(--lab-accent); color: var(--lab-accent); font-weight: 600; }
 .badge { display: flex; flex-direction: column; align-items: flex-end; font-weight: 600; white-space: nowrap; }
 .badge b { background: var(--lab-ink); color: var(--lab-bg); border-radius: 4px; padding: 0 5px; margin-right: 4px; font-size: 12px; }
 .badge small { color: var(--lab-muted); letter-spacing: 0.06em; font-size: 11px; margin-top: 2px; }
