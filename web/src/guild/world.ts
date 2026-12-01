@@ -1,6 +1,7 @@
 // @ts-nocheck — shortcut: 原型 forInterview/iini-pixel-office 的 world.js 照原樣搬進來（S130），還沒補型別；要大改這個檔時再補
 // 公會大廳地圖：地板、牆面、家具（y 排序）、碰撞、尋路與互動點
 
+import { thanksFor } from './thanks';
 import { T, sheet, makeCanvas, drawItem, hashStr, image, charUrl, spriteOf } from './art';
 
 export const COLS = 44;
@@ -679,6 +680,7 @@ function statueCanvas(p, former) {
     }
     g.putImageData(d, 0, 7);
   }
+  if (thanksFor(p)) drawBouquet(g);
   if (!former) return c;
   // 藤蔓：從台座兩側往上爬（照帳號 id 固定，每次看起來一樣）、青苔與葉子
   let seed = hashStr(`vine${p.id}`);
@@ -696,6 +698,19 @@ function statueCanvas(p, former) {
   for (let i = 0; i < 14; i++) px(['#3f7d2e', '#5fa040', '#2f5a24'][i % 3], 1 + Math.floor(rnd() * 14), 20 + Math.floor(rnd() * 12)); // 台座上的青苔
   for (let i = 0; i < 6; i++) px('#6fb848', 3 + Math.floor(rnd() * 10), 8 + Math.floor(rnd() * 12)); // 身上的葉子
   return c;
+}
+
+// 有感謝信的雕像（thanks.ts）：台座兩側各擺一束花、台座前一封信
+function drawBouquet(g) {
+  const px = (col, x, y) => { g.fillStyle = col; g.fillRect(x, y, 1, 1); };
+  for (const x0 of [0, 12]) {
+    for (let y = 26; y <= 31; y++) px('#3f7d2e', x0 + 2, y); // 花莖
+    px('#5fa040', x0 + 1, 28); px('#5fa040', x0 + 3, 29);
+    [['#e8556d', 1, 24], ['#f7d154', 2, 23], ['#e8556d', 3, 24], ['#ff9fb2', 2, 25], ['#f7d154', 0, 25], ['#ff9fb2', 4, 25]]
+      .forEach(([col, dx, y]) => px(col, x0 + dx, y));
+  }
+  g.fillStyle = '#fff6e0'; g.fillRect(6, 29, 5, 3); // 信封
+  px('#c0392b', 8, 30); // 封蠟
 }
 
 // 花園地面：後門出去的石板小徑一路往北、小廣場、花叢

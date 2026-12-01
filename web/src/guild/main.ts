@@ -11,6 +11,7 @@ import { onDataChange } from '@/realtime';
 import { useAuthStore } from '@/stores/auth';
 import { W, H, top } from './world';
 import { initPresence, startPresence, stopPresence, notify, myConnection } from './presence';
+import { thanksFor } from './thanks';
 import { initChat, startChat, stopChat, openInput, chatOpen } from './chat';
 import * as brawl from './brawl/main';
 import { openDungeon, closeDungeon, isDungeonOpen, getDungeonRecord } from './dungeon';
@@ -56,10 +57,12 @@ function lookStatue(st) {
   sfx.play('select');
   const p = st.person;
   const where = ui.fameStatus(p);
-  const text = st.former
+  const letter = thanksFor(p);
+  const text = (st.former
     ? `${where}。\n藤蔓爬滿了台座——曾經一起在公會裡奮戰過的冒險者。`
-    : `${where}。\n雕像擦得亮亮的，台座上刻著他的名字。`;
+    : `${where}。\n雕像擦得亮亮的，台座上刻著他的名字。`) + (letter ? '\n台座前擺著花束和一封感謝信。' : '');
   ui.showDialog(`🗿 ${p.display_name}`, text, [
+    ...(letter ? [{ label: '💌 Thank you', fn: () => ui.openPanel('thanks', { person: p, letter }) }] : []),
     ...(!st.former ? [
       { label: '📋 看他的任務', fn: () => ui.openPanel('manage', { assignee: String(p.id) }) },
       { label: '📜 開一張委託給他', fn: () => game.touch('board', () => ui.openPanel('board', { prefill: `請 ${p.display_name} ` })) },

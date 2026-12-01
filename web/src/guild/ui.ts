@@ -860,6 +860,16 @@ function renderFame() {
   $$('[data-fame]', box).forEach((c) => paintFace(c, game.spriteOf(state.peopleById.get(Number(c.dataset.fame)))));
 }
 
+// 雕像的感謝信（2026-12-01，信在 thanks.ts）：信紙樣式，左上角是他的像素頭像
+BUILDERS.thanks = ({ person, letter }) => {
+  panel.innerHTML = head('💌 Thank you', esc(person.display_name))
+    + `<div class="thanks-wrap scroll"><article class="thanks-letter" data-testid="guild-thanks">
+      <header class="thanks-head"><canvas class="thanks-face" width="64" height="64"></canvas><h2 class="thanks-title">${esc(letter.title)}</h2></header>
+      ${letter.paragraphs.map((t) => `<p>${esc(t)}</p>`).join('')}
+    </article></div>`;
+  paintFace(panel.querySelector('.thanks-face'), game.spriteOf(person));
+};
+
 // 地下城紀錄碑（S190）：前 10 名與自己的最佳（GET /city/brawl/records）
 BUILDERS.records = async () => {
   panel.innerHTML = head('🏆 地下城紀錄碑', '每人只記最佳一局：先比段數，同段比擊倒') + '<div class="fame-wall scroll" data-testid="guild-records">讀取中…</div>';
