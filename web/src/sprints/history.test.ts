@@ -8,18 +8,19 @@ const sprint = (id: number, state: Sprint['state'], start: string | null, end: s
 const today = new Date(2026, 11, 1);
 
 describe('Sprint 紀錄', () => {
-  it('已結束的照實際結束日，沒開始的不算', () => {
-    expect(sprintRange(sprint(1, 'closed', '2026-03-02', '2026-03-13', '2026-03-17T10:00:00+08:00'), today)).toEqual(['2026-03-02', '2026-03-17']);
+  it('照計畫結束日，晚按結束不往後延；沒有計畫結束日才用實際結束日；沒開始的不算', () => {
+    expect(sprintRange(sprint(1, 'closed', '2026-03-02', '2026-03-13', '2026-03-17T10:00:00+08:00'), today)).toEqual(['2026-03-02', '2026-03-13']);
+    expect(sprintRange(sprint(6, 'closed', '2026-03-02', null, '2026-03-17T10:00:00+08:00'), today)).toEqual(['2026-03-02', '2026-03-17']);
     expect(sprintRange(sprint(2, 'future', '2026-03-02', '2026-03-13'), today)).toBeNull();
     expect(sprintRange(sprint(3, 'active', '2026-11-24', null), today)).toEqual(['2026-11-24', '2026-12-01']);
-    expect(sprintRange(sprint(4, 'active', '2026-11-03', '2026-11-17'), today)).toEqual(['2026-11-03', '2026-12-01']); // 過期還沒結束
+    expect(sprintRange(sprint(4, 'active', '2026-11-03', '2026-11-17'), today)).toEqual(['2026-11-03', '2026-11-17']); // 過期還沒結束也照計畫
     expect(sprintRange(sprint(5, 'active', '2026-11-24', '2026-12-08'), today)).toEqual(['2026-11-24', '2026-12-08']);
   });
 
   it('列出跟月份重疊的 Sprint，跨月的標出來', () => {
     const all = [
-      sprint(3, 'closed', '2026-03-30', '2026-04-10', '2026-04-10T18:00:00+08:00'),
-      sprint(1, 'closed', '2026-02-16', '2026-02-27', '2026-02-27T18:00:00+08:00'),
+      sprint(3, 'closed', '2026-03-30', '2026-04-10', '2026-04-14T18:00:00+08:00'),
+      sprint(1, 'closed', '2026-02-16', '2026-02-27', '2026-03-05T18:00:00+08:00'), // 晚按結束，不算進 3 月
       sprint(2, 'closed', '2026-03-02', '2026-03-13', '2026-03-13T18:00:00+08:00'),
       sprint(4, 'future', null, null)
     ];

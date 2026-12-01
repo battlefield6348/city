@@ -365,15 +365,15 @@ Story、Task、Bug、Feature 可以排進 Sprint；Epic 和 Sub-task 不能直�
   { id: 'sprint-history', category: '安排和追蹤', title: '每月工時表怎麼對照？', summary: '到「Sprint 紀錄」選月份，看那個月的 Sprint 做了哪些工單、各專案幾點。', keywords: ['工時表', '工時', '每月', '月報', '舊 Sprint', '已結束的 Sprint', 'Sprint 紀錄', '做了哪些'], body: `## 查某個月做了哪些工單
 1. 上方選單點「Sprint 紀錄」，選月份。
 2. 上面列出那個月有進行的 Sprint 和日期。標「跨月」的 Sprint 有一部分在別的月份，那部分的工時要自己拆開算。
-3. 底下的工單按專案（Epic）分組，每組寫張數和點數。預設只看自己的，關掉「只看我的」可以看全部人的。
+3. 底下的工單按專案（Epic）分組，每組寫張數和點數。成員預設只看自己的，關掉「只看我的」可以看全部人的；檢視者看的是全部人的。
 
 ## 怎麼換算成時數
 系統沒有記工時，只能用點數估：團隊慣例是 1 點約 1 小時，或照各專案點數的比例，把這個月的總工時分給各專案。
 
 ## 為什麼有些工單沒出現？
 - 有拆 Sub-task 的工單算 Sub-task 的負責人和點數，所以列出來的是你的 Sub-task。
-- Sprint 結束時沒做完的工單（含 In Review）會移到下一個 Sprint，只會出現在最後所在的那個 Sprint。
-- 沒排進 Sprint 就做完的工單不會出現。
+- Sprint 結束時沒做完的工單（含 In Review）會移到下一個 Sprint 或 Backlog，只會出現在最後所在的那個 Sprint。
+- 沒排進 Sprint、或移回 Backlog 後沒再排進 Sprint 就做完的工單不會出現。
 
 [前往 Sprint 紀錄](/sprint-history)` },
   { id: 'reviews-self', roles: ['admin', 'member'], category: '績效自評', title: '怎麼填我的績效？', summary: '選年度、逐項寫成果和自評，送出後等評核，面談完成再確認。', keywords: ['我的績效', '年度', 'OEMI', '草稿', '自評', '工作績效', '附圖'], body: `## 先選對年度

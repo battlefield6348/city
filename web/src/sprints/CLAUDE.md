@@ -24,7 +24,7 @@ Sprint 功能專用的元件。
 - `selection.ts`：`visibleSelection(selected, sections, collapsed)`（S58 審查）回傳「現在看得到的勾選」＝區塊沒收合、而且在該區 `shown`（符合篩選）裡；Backlog 的「已勾選 N 張」與拖曳整批搬移只算這些，隱藏的勾選仍留在 `selected`（有測試 `selection.test.ts`）
 - `points.test.ts`：加總、未估不計入、小數誤差、子任務合計比對（`npm test`）
 
-- `history.ts`（S220 Sprint 紀錄）：`sprintRange(sprint, today?)`（實際區間：已結束用 `completed_at` 那天〔沒有才用計畫結束日〕，進行中過了計畫結束日算到今天，未開始回 null）、`sprintsInMonth(sprints, "YYYY-MM")`（跟月份重疊的，照開始日排）、`crossesMonth`、`groupByProject(rows, epics)`（照 `epic_key` 分組、點數加總四捨五入一位，名稱照中文排，「沒有專案」最後）；`history.test.ts`
+- `history.ts`（S220 Sprint 紀錄）：`sprintRange(sprint, today?)`（結束照計畫結束日 `end_date`——使用者 2026-12-01 決定，晚按結束不把工單拉進下個月；沒有 `end_date` 才用 `completed_at` 那天，進行中的算到今天；未開始回 null）、`sprintsInMonth(sprints, "YYYY-MM")`（跟月份重疊的，照開始日排）、`crossesMonth`、`groupByProject(rows, epics)`（照 `epic_key` 分組、點數加總四捨五入一位，名稱照中文排，「沒有專案」最後）；`history.test.ts`
 
 ## 慣例與約束
 

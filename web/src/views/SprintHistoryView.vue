@@ -27,7 +27,7 @@ const onlyMine = ref(auth.canEdit);
 const sprints = ref<Sprint[]>([]);
 const epics = ref<IssueSummary[]>([]);
 const rows = ref<HistoryRow[]>([]);
-const loading = ref(false);
+const loading = ref(true); // 第一次載入完前別先閃「沒有 Sprint」
 const error = ref('');
 const monthSprints = computed(() => sprintsInMonth(sprints.value, month.value));
 
@@ -37,17 +37,17 @@ async function loadRows() {
   loading.value = true;
   error.value = '';
   try {
-    const out: HistoryRow[] = [];
-    for (const s of monthSprints.value) {
-      const parents = await api<IssueSummary[]>('GET', `/issues?sprint=${s.id}&type=${SPRINT_TYPES.join(',')}`);
-      const children: IssueSummary[] = [];
-      for (let n = 0; n < parents.length; n += 200) {
-        children.push(...await api<IssueSummary[]>('GET', `/issues?parent=${parents.slice(n, n + 200).map(i => i.key).join(',')}`));
-      }
-      // 有拆 Sub-task 的算 Sub-task 的負責人與點數（跟 Backlog 依負責人分區塊、統計一致）
-      out.push(...assigneeWork(parents, children).items.map(i => ({ ...i, sprintName: s.name })));
+    const list = monthSprints.value;
+    const parents = (await Promise.all(list.map(s => api<IssueSummary[]>('GET', `/issues?sprint=${s.id}&type=${SPRINT_TYPES.join(',')}`)))).flat();
+    const children: IssueSummary[] = [];
+    for (let n = 0; n < parents.length; n += 200) {
+      children.push(...await api<IssueSummary[]>('GET', `/issues?parent=${parents.slice(n, n + 200).map(i => i.key).join(',')}`));
     }
-    if (request === seq) rows.value = out;
+    // 有拆 Sub-task 的算 Sub-task 的負責人與點數（跟 Backlog 依負責人分區塊、統計一致）；Sub-task 沒有 sprint_id，照父單找 Sprint 名稱
+    const names = new Map(list.map(s => [s.id, s.name]));
+    const sprintOf = new Map(parents.map(p => [p.key, p.sprint_id]));
+    const nameOf = (i: IssueSummary) => names.get(i.sprint_id ?? (i.parent_key ? sprintOf.get(i.parent_key) : null) ?? 0) ?? '';
+    if (request === seq) rows.value = assigneeWork(parents, children).items.map(i => ({ ...i, sprintName: nameOf(i) }));
   } catch (e) {
     if (request === seq) error.value = (e as Error).message;
   } finally {
@@ -65,6 +65,7 @@ async function load() {
     await loadRows();
   } catch (e) {
     error.value = (e as Error).message;
+    loading.value = false;
   }
 }
 onMounted(load);
@@ -107,14 +108,14 @@ const rangeLabel = (s: Sprint) => sprintRange(s)?.join(' ～ ') ?? '';
     <p v-if="error" role="alert">{{ error }} <n-button size="small" @click="load">重試</n-button></p>
     <template v-else>
       <div class="history-sprints" data-testid="history-sprints">
-        <span v-if="!monthSprints.length" class="history-muted">這個月沒有進行過的 Sprint</span>
+        <span v-if="!loading && !monthSprints.length" class="history-muted">這個月沒有進行過的 Sprint</span>
         <span v-for="s in monthSprints" :key="s.id" class="history-sprint">
           <strong>{{ s.name }}</strong> <span class="history-muted">{{ rangeLabel(s) }}</span>
           <n-tag v-if="crossesMonth(s, month)" size="small" type="warning" title="這個 Sprint 跨到別的月份，工時要自己拆">跨月</n-tag>
         </span>
       </div>
       <p class="history-muted history-note">
-        算法：有拆 Sub-task 的工單算 Sub-task 的負責人與點數。Sprint 結束時沒做完（含 In Review）的工單會移到下一個 Sprint，只會出現在最後所在的那個 Sprint。
+        算法：有拆 Sub-task 的工單算 Sub-task 的負責人與點數。Sprint 結束時沒做完（含 In Review）的工單會移到下一個 Sprint 或 Backlog，只會出現在最後所在的那個 Sprint；移回 Backlog 後沒再排進 Sprint 就做完的查不到。
       </p>
       <n-spin :show="loading">
         <p class="history-total">共 {{ shown.length }} 張 · {{ totalPoints }} 點 · {{ groups.length }} 個專案</p>
@@ -135,6 +136,7 @@ const rangeLabel = (s: Sprint) => sprintRange(s)?.join(' ～ ') ?? '';
             </template>
           </work-table>
         </template>
+        <p v-if="!loading && monthSprints.length && !groups.length" class="history-muted">{{ onlyMine ? '這個月的 Sprint 裡沒有你負責的工單，可以關掉「只看我的」看全部。' : '這個月的 Sprint 裡沒有工單。' }}</p>
       </n-spin>
     </template>
   </div>

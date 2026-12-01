@@ -3220,9 +3220,9 @@ headless（SwiftShader）基準：3D 城中心 4.5 FPS（每格 209 ms，其中 
 ### S220 Sprint 紀錄（對照每月工時表）
 
 - 需求（使用者 2026-12-01）：每月要向公司提報「在哪個專案做了幾小時」。討論過在工單加「記工時」（多筆日期＋時數），使用者擔心忘了填就沒資料，改做查舊 Sprint：不用另外填，以前的月份馬上查得到。記工時仍可之後再加，兩者不衝突。
-- 頁面 `/sprint-history`（`views/SprintHistoryView.vue`，導覽列 Backlog 後面，所有登入者；唯讀）：選月份（預設本月）→ 列出跟這個月重疊的 Sprint 與實際區間（`sprints/history.ts` 的 `sprintRange`：已結束用 `completed_at` 那天，進行中過了計畫結束日算到今天，未開始不算），跨月的標「跨月」→ 工單按專案（Epic）分組、每組張數與點數，「只看我的」預設開（檢視者關且停用）。
+- 頁面 `/sprint-history`（`views/SprintHistoryView.vue`，導覽列 Backlog 後面，所有登入者；唯讀）：選月份（預設本月）→ 列出跟這個月重疊的 Sprint 與區間（`sprints/history.ts` 的 `sprintRange`：結束照計畫結束日——審查指出晚按結束會讓同一批工單也算進下個月，使用者選計畫結束日；沒有計畫結束日才用 `completed_at` 那天、進行中算到今天；未開始不算），跨月的標「跨月」→ 工單按專案（Epic）分組、每組張數與點數，「只看我的」預設開（檢視者關且停用）。
 - 算法沿用 `assigneeWork`：有 Sub-task 的工單換成 Sub-task（負責人與點數照 Sub-task），跟 Backlog 依負責人分區塊、統計一致。
 - 不改後端：`GET /api/sprints` 本來就回已結束的 Sprint，工單用 `GET /api/issues?sprint=<id>` 加 `parent=` 取 Sub-task。
-- 限制（頁面上寫明）：沒有時數，照團隊慣例 1 點約 1 小時自己估；Sprint 結束時沒做完（含 In Review）的工單會移到下一個 Sprint，只出現在最後所在的那個；沒排進 Sprint 就做完的不會出現。
+- 限制（頁面上寫明）：沒有時數，照團隊慣例 1 點約 1 小時自己估；Sprint 結束時沒做完（含 In Review）的工單會移到下一個 Sprint 或 Backlog（結束時選），只出現在最後所在的那個；沒排進 Sprint、或移回 Backlog 後沒再排進就做完的不會出現。
 - 指南影響：已更新。新增文章「每月工時表怎麼對照？」（`sprint-history`，安排和追蹤，全角色）；疑難排解「為什麼 Backlog 或部署追蹤找不到？」補一句指向 Sprint 紀錄。導覽 `tours.ts` 的 areas 步驟只點名工單／看板／Backlog，不用改；沒有互動示範。
 - 驗證：`history.test.ts`；測試庫暫時補兩個已結束 Sprint（10 月、跨 10～11 月）與 12 張工單，playwright 登入切月份、只看我的 5 張／全部 18 張、跨月標記、淺深色截圖，測完還原、臨時帳號停用移除。待使用者驗收。

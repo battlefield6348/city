@@ -3,13 +3,11 @@ import type { IssueSummary } from '@/api/issues';
 import type { Sprint } from '@/api/sprints';
 import { ymd } from './dates';
 
-// Sprint 實際跑的區間；已結束的用結束當天（completed_at，比計畫結束日準），進行中的過了計畫結束日還沒結束就算到今天；沒開始過的回 null
+// Sprint 的區間：結束照計畫結束日（使用者 2026-12-01 決定：晚按結束不該把整批工單拉進下個月）；
+// 沒有計畫結束日才用實際結束那天，進行中的算到今天；沒開始過的回 null
 export function sprintRange(s: Sprint, today = new Date()): [string, string] | null {
   if (s.state === 'future' || !s.start_date) return null;
-  const now = ymd(today);
-  const end = s.state === 'closed'
-    ? (s.completed_at ? ymd(new Date(s.completed_at)) : s.end_date ?? s.start_date)
-    : (s.end_date && s.end_date > now ? s.end_date : now);
+  const end = s.end_date ?? (s.state === 'closed' && s.completed_at ? ymd(new Date(s.completed_at)) : ymd(today));
   return [s.start_date, end < s.start_date ? s.start_date : end];
 }
 
