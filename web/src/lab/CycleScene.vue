@@ -3,7 +3,7 @@
 // 大圓環＝兩週的 Sprint，順時針箭頭；開案在最上面、Review 與回顧在左下；右邊掛一個每天轉的站會小圈（×10）。
 // 跟斜角方塊同一套風格與節奏：圓環一筆畫出 → 會議卡片依序彈出 → 標籤彈出；環上光點照時間跑。
 // carry：一顆小方塊沿著環從回顧飛回開案（回顧的改進帶進下一次開案）。
-import { computed } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import type { CycleScene, CycleStop } from './iso';
 
 const props = defineProps<{ scene: CycleScene }>();
@@ -20,23 +20,31 @@ const STOPS: { id: CycleStop; label: string; sub: string; x: number; y: number }
 ];
 const DAILY = { x: 600, y: CY - 15, r: 34 }; // 站會小圈
 const JOIN = at(0); // 站會小圈接到大環的地方
+const DAILY_ARC = `M ${DAILY.r} 0 A ${DAILY.r} ${DAILY.r} 0 1 1 ${DAILY.r * Math.cos(-0.6)} ${DAILY.r * Math.sin(-0.6)}`; // 小圈上缺一角的箭頭弧
 
 /** 一段順時針的弧（兩頭各留 pad 度，箭頭才不會被卡片蓋住）。 */
 function arc(from: number, to: number, pad = 24) {
   const a = from + pad, b = to - pad, p = at(a), q = at(b);
   return `M ${p.x} ${p.y} A ${R} ${R} 0 ${b - a > 180 ? 1 : 0} 1 ${q.x} ${q.y}`;
 }
-const SEGMENTS = [arc(DEG.plan, DEG.review), arc(DEG.review, DEG.retro), arc(DEG.retro, DEG.plan + 360)];
+const SEGMENTS = [arc(DEG.plan, DEG.review - 4), arc(DEG.review, DEG.retro), arc(DEG.retro, DEG.plan + 360)]; // 第一段終點多留 4 度，箭頭尖才不會壓進 Review 卡片的陰影
 const RING = `M ${CX + R} ${CY} A ${R} ${R} 0 1 1 ${CX - R} ${CY} A ${R} ${R} 0 1 1 ${CX + R} ${CY}`; // 整圈（光點跑的路）
 const CARRY_PATH = arc(DEG.retro, DEG.plan + 360, 0);
+const CARRY_END = at(DEG.plan); // 不放動畫時小方塊直接停在開案上方
 
 const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-const tags = computed(() => STOPS.filter((s) => props.scene.tags?.[s.id]).map((s) => ({ ...s, text: props.scene.tags![s.id]! })));
+const tags = computed(() => STOPS.flatMap((s) => { const text = props.scene.tags?.[s.id]; return text ? [{ ...s, text }] : []; }));
+const TAG_DX: Partial<Record<CycleStop, number>> = { retro: -40 }; // 回顧的標籤往左挪，不蓋住回顧→開案那段箭頭
+// 換步驟時元件會沿用（同一種場景），SVG 的動畫時間軸不會重來；carry 出現時歸零，從第 12 步按回第 11 步才會再飛一次
+const svg = ref<SVGSVGElement | null>(null);
+const restart = () => nextTick(() => { if (props.scene.carry) svg.value?.setCurrentTime?.(0); });
+onMounted(restart);
+watch(() => props.scene.carry, restart);
 const tagW = (t: string) => 22 + [...t].reduce((n, c) => n + (c.charCodeAt(0) > 255 ? 13 : 7.2), 0);
 </script>
 
 <template>
-  <svg class="cycle" viewBox="0 0 720 500" role="img" aria-label="Scrum 循環：開案、每天站會、Review、回顧，再回到開案">
+  <svg ref="svg" class="cycle" viewBox="0 0 720 500" role="img" aria-label="Scrum 循環：開案、每天站會、Review、回顧，再回到開案">
     <defs>
       <marker id="cy-arrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
         <path d="M0 0 L10 5 L0 10 z" style="fill: var(--lab-ink)" />
@@ -54,7 +62,7 @@ const tagW = (t: string) => 22 + [...t].reduce((n, c) => n + (c.charCodeAt(0) > 
     <line :x1="JOIN.x" :y1="JOIN.y" :x2="DAILY.x - DAILY.r" :y2="DAILY.y" class="tie" />
     <g :transform="`translate(${DAILY.x} ${DAILY.y})`" class="daily" :class="{ hot: scene.hot === 'daily' }">
       <circle :r="DAILY.r" class="daily-ring" />
-      <g><animateTransform v-if="!reduce" attributeName="transform" type="rotate" from="0" to="360" dur="2.4s" repeatCount="indefinite" /><path :d="`M ${DAILY.r} 0 A ${DAILY.r} ${DAILY.r} 0 1 1 ${DAILY.r * Math.cos(-0.6)} ${DAILY.r * Math.sin(-0.6)}`" class="daily-arc" marker-end="url(#cy-arrow)" /></g>
+      <g><animateTransform v-if="!reduce" attributeName="transform" type="rotate" from="0" to="360" dur="2.4s" repeatCount="indefinite" /><path :d="DAILY_ARC" class="daily-arc" marker-end="url(#cy-arrow)" /></g>
       <text y="6" class="times">×10</text>
     </g>
 
@@ -72,8 +80,8 @@ const tagW = (t: string) => 22 + [...t].reduce((n, c) => n + (c.charCodeAt(0) > 
     <g v-for="t in tags" :key="`${t.id}:${t.text}`" :transform="`translate(${t.x} ${t.y - 22})`" class="tag" :class="{ hot: scene.hot === t.id }">
       <line x1="0" y1="0" x2="0" y2="-18" class="stem" />
       <g class="pop late">
-        <rect :x="-tagW(t.text) / 2" y="-44" :width="tagW(t.text)" height="26" rx="6" class="tag-box" />
-        <text y="-26" class="tag-text">{{ t.text }}</text>
+        <rect :x="(TAG_DX[t.id] ?? 0) - tagW(t.text) / 2" y="-44" :width="tagW(t.text)" height="26" rx="6" class="tag-box" />
+        <text :x="TAG_DX[t.id] ?? 0" y="-26" class="tag-text">{{ t.text }}</text>
       </g>
     </g>
 
@@ -84,7 +92,7 @@ const tagW = (t: string) => 22 + [...t].reduce((n, c) => n + (c.charCodeAt(0) > 
         <animateMotion :path="CARRY_PATH" dur="1.4s" begin="0.7s" fill="freeze" calcMode="spline" keySplines="0.4 0 0.2 1" keyTimes="0;1" />
         <g transform="translate(0 -40)"><rect x="-13" y="-13" width="26" height="26" rx="5" class="carry-box" /><text y="5" class="carry-text">{{ scene.carry }}</text></g>
       </g>
-      <g v-else :transform="`translate(${STOPS[0]!.x} ${STOPS[0]!.y - 40})`"><rect x="-13" y="-13" width="26" height="26" rx="5" class="carry-box" /><text y="5" class="carry-text">{{ scene.carry }}</text></g>
+      <g v-else :transform="`translate(${CARRY_END.x} ${CARRY_END.y - 40})`"><rect x="-13" y="-13" width="26" height="26" rx="5" class="carry-box" /><text y="5" class="carry-text">{{ scene.carry }}</text></g>
     </g>
   </svg>
 </template>
