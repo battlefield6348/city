@@ -366,6 +366,21 @@
       "notes": "授權檔只是說明，發布前要使用者確認可以使用"
     },
     {
+      "id": "titanic-theme",
+      "name": "沉船音樂",
+      "author": "不明",
+      "source": "使用者提供（2026-12-01），來源未記錄",
+      "license": "不明",
+      "version": "—",
+      "path": "sounds/titanic",
+      "licenseFile": "sounds/titanic/License.txt",
+      "use": "郵輪撞冰山沉船時船上的人聽到的音樂",
+      "classic": "使用中",
+      "retro": "沿用",
+      "check": "來源不明",
+      "notes": "授權檔只是說明，發布前要使用者確認可以使用"
+    },
+    {
       "id": "flight-fuji",
       "name": "富士山航空照片與標高",
       "author": "国土地理院",

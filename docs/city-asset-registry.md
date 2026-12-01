@@ -45,6 +45,7 @@ S212 建立（Retro 2.5D 路線圖階段 04）。記錄城市用到的每一包�
 | `oiia-cat-sound` | OIIA 貓音效 | 不明（網路迷因音訊） | 不明 | — | `sounds/OIIAOIIA CAT but in 4K (Not Actually) copy.mp3` | （無） | 住家貓的 OIIA 旋轉音效 | 使用中 | 沿用 | 缺授權檔 | 沒有授權檔也沒有來源紀錄，第三方權利風險高；發布前要確認或換掉 |
 | `sea-roar` | 海怪吼聲 | Bikkit99（Freesound 837799） | CC0 | — | `sounds/sea` | `sounds/sea/License.txt` | 海怪吼叫 | 使用中 | 沿用 | 通過 |  |
 | `titan-theme` | 巨人主題曲 | 不明 | 不明 | — | `sounds/titan` | `sounds/titan/License.txt` | 巨人變身時城裡播的音樂 | 使用中 | 沿用 | 來源不明 | 授權檔只是說明，發布前要使用者確認可以使用 |
+| `titanic-theme` | 沉船音樂 | 不明 | 不明 | — | `sounds/titanic` | `sounds/titanic/License.txt` | 郵輪撞冰山沉船時船上的人聽到的音樂 | 使用中 | 沿用 | 來源不明 | 授權檔只是說明，發布前要使用者確認可以使用 |
 | `flight-fuji` | 富士山航空照片與標高 | 国土地理院 | 国土地理院コンテンツ利用規約（相容 CC BY 4.0） | z11／z12 | `flight/fuji` | `flight/fuji/License.txt` | S205 景點航線 | 使用中 | 不適用 | 需標示出處 | 獨立畫面；畫面右下角已標出處 |
 | `flight-yushan` | 玉山航空照片與標高 | 內政部國土測繪中心＋AWS Terrain Tiles（SRTM／USGS） | 政府資料開放授權條款第 1 版＋USGS 公有領域 | z11／z12 | `flight/yushan` | `flight/yushan/License.txt` | S205 景點航線 | 使用中 | 不適用 | 再散布待確認 | 授權檔寫明條款沒有明講圖磚下載後再散布 |
 | `ninja-adventure` | Ninja Adventure Asset Pack | Pixel-boy & AAA | CC0 | — | `guild/assets` | `guild/assets/License.txt` | 冒險者公會、地下城；現有俯視 2D 的地表、人物、植栽（src/pixelArt/ninjaAdventure.ts） | 使用中 | 不適用 | 通過 | 公會是獨立畫面照舊；現有 2D 借用的部分階段 16 跟 pixel/ 一起退場 |
@@ -57,7 +58,7 @@ S212 建立（Retro 2.5D 路線圖階段 04）。記錄城市用到的每一包�
 
 ## 發布前要處理的
 
-1. **第三方著作權、來源不明**：`scout-emblem`（調查兵團徽章）、`titan-theme`（巨人主題曲）、`oiia-cat-sound`（OIIA 貓音效，連授權檔都沒有）。要嘛取得授權，要嘛換成原創或 CC0 的。
+1. **第三方著作權、來源不明**：`scout-emblem`（調查兵團徽章）、`titan-theme`（巨人主題曲）、`titanic-theme`（沉船音樂）、`oiia-cat-sound`（OIIA 貓音效，連授權檔都沒有）。要嘛取得授權，要嘛換成原創或 CC0 的。
 2. **CC-BY 要標示作者**：`poly-pizza-vehicles`、`home-furniture`、`sea-monsters`、`baked-actors`、`sea-sprites`。目前畫面上沒有統一的作者標示頁，要做一個（例如城市右上「城市玩法」裡加一頁「素材作者」），列出所有 CC-BY 模型的作者與來源。
 3. **AI 生成、未宣告授權**：`shrine-pixel`、`spring-pixel`（Retro 不用，階段 16 移除）、`peachos`（正式版預設關閉）。
 4. **授權檔要補**：`sea-monsters` 的授權檔對不到檔名、`cubic-11` 沒附 OFL 全文、`kenney-food-kit-cooking` 的 OFFICIAL_ASSETS.md 路徑過時、`arcade` 的 duel 沒有授權檔。

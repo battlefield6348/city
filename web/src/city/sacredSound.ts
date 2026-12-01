@@ -107,42 +107,57 @@ export function setSoundMuted(m: boolean) {
   }
   if (bus) bus.master.gain.setTargetAtTime(m ? 0 : MASTER, bus.ctx.currentTime, 0.08);
   refreshAmbient();
-  if (m) stopTitanTheme();
+  if (m) { stopTitanTheme(); stopTitanicTheme(); }
+}
+
+// 整首播放的音樂（HTMLAudioElement，跟城市靜音開關，靜音時停）：play 從頭播（已經在播、沒在淡出就不重來）、fadeOut 淡出 fade 秒再停
+function musicTrack(file: string, volume: number, fade: number) {
+  let el: HTMLAudioElement | null = null;
+  let fading: ReturnType<typeof setInterval> | null = null;
+  const cancel = () => { if (fading) clearInterval(fading); fading = null; };
+  const stop = () => { cancel(); if (el && !el.paused) el.pause(); };
+  return {
+    play() {
+      if (muted) return;
+      el ??= new Audio(import.meta.env.BASE_URL + file);
+      if (!el.paused && !fading) return;
+      cancel();
+      el.currentTime = 0;
+      el.volume = volume;
+      void el.play().catch(() => {}); // 瀏覽器擋自動播放（還沒點過畫面）、檔案不在就算了
+    },
+    /** 在播而且還沒開始淡出。 */
+    playing: () => !!el && !el.paused && !fading,
+    fadeOut() {
+      const a = el;
+      if (!a || a.paused || fading) return;
+      const from = a.volume, start = performance.now();
+      fading = setInterval(() => {
+        const k = Math.min(1, (performance.now() - start) / (fade * 1000));
+        a.volume = from * (1 - k);
+        if (k >= 1) stop();
+      }, 50);
+    },
+    stop,
+  };
 }
 
 // 巨人變身的音樂（S188，使用者 2026-11-26 提供的音檔）：城裡有人變成巨人時，在城裡走動的人播一次；
 // 已經在播就不重來（淡出中又有人變身就從頭再播）；巨人都消失或被打倒時淡出 TITAN_FADE 秒再停，離開城市直接停
 // （場景判斷，見 CityScene 的 titanArrival／updateTitanTheme）
-const TITAN_VOLUME = 0.6;
 export const TITAN_FADE = 3; // 秒（使用者 2026-11-26）
-let titanTheme: HTMLAudioElement | null = null;
-let titanFade: ReturnType<typeof setInterval> | null = null;
-const cancelFade = () => { if (titanFade) clearInterval(titanFade); titanFade = null; };
-export function playTitanTheme() {
-  if (muted) return;
-  titanTheme ??= new Audio(import.meta.env.BASE_URL + 'sounds/titan/theme.mp3');
-  if (!titanTheme.paused && !titanFade) return;
-  cancelFade();
-  titanTheme.currentTime = 0;
-  titanTheme.volume = TITAN_VOLUME;
-  void titanTheme.play().catch(() => {}); // 瀏覽器擋自動播放（還沒點過畫面）就算了
-}
-/** 在播而且還沒開始淡出。 */
-export const titanThemePlaying = () => !!titanTheme && !titanTheme.paused && !titanFade;
-export function fadeOutTitanTheme() {
-  const el = titanTheme;
-  if (!el || el.paused || titanFade) return;
-  const from = el.volume, start = performance.now();
-  titanFade = setInterval(() => {
-    const k = Math.min(1, (performance.now() - start) / (TITAN_FADE * 1000));
-    el.volume = from * (1 - k);
-    if (k >= 1) stopTitanTheme();
-  }, 50);
-}
-export function stopTitanTheme() {
-  cancelFade();
-  if (titanTheme && !titanTheme.paused) titanTheme.pause();
-}
+const titan = musicTrack('sounds/titan/theme.mp3', 0.6, TITAN_FADE);
+export const playTitanTheme = titan.play;
+export const titanThemePlaying = titan.playing;
+export const fadeOutTitanTheme = titan.fadeOut;
+export const stopTitanTheme = titan.stop;
+
+// 郵輪沉船的音樂（2026-12-01 使用者：沉船時播鐵達尼號音樂、人死淡出到復活；音檔由使用者提供，沒放就不出聲）
+// 場景判斷，見 CityScene 的 updateTitanicTheme
+const titanic = musicTrack('sounds/titanic/theme.mp3', 0.6, 3);
+export const playTitanicTheme = titanic.play;
+export const fadeOutTitanicTheme = titanic.fadeOut;
+export const stopTitanicTheme = titanic.stop;
 
 /** 夜晚（深色模式）沒有鳥叫。 */
 export function setSoundNight(n: boolean) {
@@ -619,6 +634,7 @@ function startAmbient(b: Bus, kind: AmbientKind) {
 /** 離開城市頁面：停掉環境音、關掉 AudioContext。 */
 export function disposeSound() {
   stopTitanTheme();
+  stopTitanicTheme();
   wantAmbient = null;
   wantBeach = false;
   ambient?.stop();

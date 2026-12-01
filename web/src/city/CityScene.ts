@@ -109,7 +109,7 @@ import {
 import { allied, phaseSpeed, stagePendulums, BELL, BELL_DELAY, HOLD_TO_WIN, holderAt, playerHitHolder, playerZap, penSpot, wallBoxes, applyRush, createRush, GOAL, GRAB_R, ITEM_LABELS, obstacleHit, packRush, packRushEvents, parseRush, parseRushEvents, PEN, playerGrab, playerShove, playerUse, rankOf, RUSH_EVERY, RUSH_MAX, rushBoxes, rushClock, rushPhase, rushWorld, BOOST, START_S, LANE_HW, stepRush, type KnockCause, type RushEvent, type RushPlayer, type RushPhase, type RushState } from './ps5Rush';
 import { RushView } from './ps5RushModel';
 import { atLabDoor } from './lab';
-import { fadeOutTitanTheme, playSacred, playTitanTheme, stopTitanTheme, titanThemePlaying } from './sacredSound';
+import { fadeOutTitanicTheme, fadeOutTitanTheme, playSacred, playTitanicTheme, playTitanTheme, stopTitanicTheme, stopTitanTheme, titanThemePlaying } from './sacredSound';
 import { makeLab } from './labModel';
 import { cabinets, cabinetZ, nearbyCabinet, notesFor } from './arcade/catalog';
 import type { ArcadeAnchor, ArcadeSession } from './arcade/cabinets';
@@ -5448,6 +5448,7 @@ export class CityScene {
    */
   exitWalk() {
     stopTitanTheme();
+    stopTitanicTheme();
     this.cbRole = null; this.cbGo = null; this.cbRun = null; this.cbForce = false; this.dropPilot(); // 回俯瞰取消合體報到、離開出擊（S207）
     this.stopHopCrashCamera();
     if(this.hopRiding){this.events.hopNotice?.('Hop 乘車中，請抵達後按 E 下車。');return;}
@@ -14267,6 +14268,23 @@ export class CityScene {
   // 巨人變身的音樂（使用者 2026-11-26）：只給在城裡走動的人。城裡出現一個還沒播過的活巨人（自己變身、別人變身、電腦巨人）就從頭播；
   // 巨人都消失或被打倒（倒地動畫中也算）就淡出 TITAN_FADE 秒再停；自己離開城市（回俯瞰）直接停。
   // 不綁在 titanArrival：那裡只在別人剛變身 3 秒內收到才觸發，畫面卡一點就漏掉。
+  // 郵輪沉船音樂（2026-12-01 使用者）：自己在沉的郵輪上（開船或當乘客）就從頭播；死了淡出、這一輪不再播（復活後不重來）；
+  // 跳船游走活著的話播到那艘沉完再淡出；回俯瞰直接停
+  private titanicSlot: number | null = null; // 這一輪音樂跟著哪個泊位的郵輪
+  private updateTitanicTheme() {
+    if (this.mode !== 'walk') { this.titanicSlot = null; return stopTitanicTheme(); }
+    const sinking = (slot: number) => !!this.boats.find((b) => b.dock.slot === slot)?.titanic
+      || [...this.peers.values()].some((p) => p.state.mode === 'boat' && p.state.variant === slot && p.state.titanic !== undefined);
+    if (this.titanicSlot === null) {
+      const slot = this.boating?.dock.slot ?? (this.riding?.kind === 'boat' ? this.riding.slot : undefined);
+      if (slot === undefined || this.dead !== null || !sinking(slot)) return;
+      this.titanicSlot = slot;
+      return playTitanicTheme();
+    }
+    if (this.dead !== null) return fadeOutTitanicTheme();
+    if (!sinking(this.titanicSlot)) { this.titanicSlot = null; fadeOutTitanicTheme(); }
+  }
+
   // 別人的巨人一時沒收到狀態（網路抖、分頁卡）等 TITAN_GONE_MS 才算消失，不然會淡出又當成新的巨人從頭播（實測抓到）；被打倒馬上算
   private titanHeard = new Map<string, number>(); // 巨人 → 最後一次看到它活著（performance.now）
   private updateTitanTheme() {
@@ -19576,6 +19594,7 @@ export class CityScene {
     this.dropCombinerView();
     if (this.leviFlash) disposeLeviFlash(this.leviFlash);
     stopTitanTheme();
+    stopTitanicTheme();
     this.clearScouts();
     for (const h of this.horses.values()) dropHorse(h);
     this.horses.clear();
@@ -23047,6 +23066,7 @@ export class CityScene {
     this.updateWreckBits(dt);
     this.updateWanted(dt);
     this.updateTitanTheme();
+    this.updateTitanicTheme();
     this.updateScouts(dt);
     this.updateHeli(dt);
     this.updatePlane(dt);
