@@ -5,7 +5,7 @@ import './dom'; // 元素要先建好（見 dom.ts）
 import { T, drawCharacter, drawEmote, drawFx, drawCat, drawItem, sheet, EMOTE, spriteOf } from './art';
 import {
   W, H, COLS, ROWS, buildStatic, drawDynamic, drawTableItems, drawProp, sortedProps, findPath, walkable, nearestWalkable,
-  INTERACTABLES, SEATS, DOOR, STATUES, top, refreshStatue,
+  INTERACTABLES, SEATS, DOOR, STATUES, ZARK_MOUND, digZarkMound, top, refreshStatue,
 } from './world';
 import { state } from './store';
 import { thanksFor } from './thanks';
@@ -38,7 +38,7 @@ let cat = null;
 let dog = null;
 let mySeat = null;
 
-const hooks = { interact: () => {}, talk: () => {}, notify: null, myConnection: null, leave: null, statue: null };
+const hooks = { interact: () => {}, talk: () => {}, notify: null, myConnection: null, leave: null, statue: null, zarkMound: null };
 export function setHooks(h) { Object.assign(hooks, h); }
 export function setPaused(v) { paused = v; if (v) keys.clear(); }
 
@@ -464,6 +464,25 @@ function nearbyStatue() {
 function statueAt(w) {
   return STATUES.find((st) => w.x >= st.x * T && w.x < (st.x + 1) * T && w.y >= (st.y - 1) * T && w.y < (st.y + 1) * T) || null;
 }
+function moundAt(w) {
+  if (!ZARK_MOUND.statue) return false;
+  return w.x >= ZARK_MOUND.x * T && w.x < (ZARK_MOUND.x + 1) * T && w.y >= ZARK_MOUND.y * T && w.y < (ZARK_MOUND.y + 1) * T;
+}
+export function digMound() {
+  if (!digZarkMound()) return false;
+  const cx = ZARK_MOUND.x * T + 8;
+  const cy = ZARK_MOUND.y * T + 8;
+  for (let i = 0; i < 14; i++) {
+    const a = (Math.PI * 2 * i) / 14 + Math.random() * 0.4;
+    const sp = 14 + Math.random() * 20;
+    particles.push({ x: cx, y: cy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 18, life: 0.45 + Math.random() * 0.25, size: 2, color: i % 2 ? '#7a5230' : '#4a2e18' });
+  }
+  floaters.push({ x: cx, y: cy - 8, text: '📜 挖出神秘卷軸！', color: '#ffe07d', life: 1.5 });
+  return true;
+}
+export function isZarkMoundDug() {
+  return ZARK_MOUND.dug;
+}
 
 export function interactNearby() {
   const npc = nearbyNpc();
@@ -524,6 +543,11 @@ canvas.addEventListener('click', (e) => {
   if (st) {
     sfx.play('select');
     player.walkTo(st.x, st.y + 1, () => { player.dir = 'up'; hooks.statue?.(st); });
+    return;
+  }
+  if (moundAt(w)) {
+    sfx.play('select');
+    player.walkTo(ZARK_MOUND.x, ZARK_MOUND.y, () => { player.dir = 'up'; hooks.zarkMound?.(); });
     return;
   }
   const [tx, ty] = toTile(w.x, w.y + 3);
@@ -669,6 +693,77 @@ function render() {
   ctx.drawImage(staticLayer, 0, top());
   drawDynamic(ctx, time, state);
 
+  // Zark 紀念碑正下方的翻土痕跡（未翻開：發光鬆動土堆＋寶物閃光；翻開後：明顯土坑＋發光卷軸）
+  if (ZARK_MOUND.statue) {
+    const mx = ZARK_MOUND.x * T;
+    const my = ZARK_MOUND.y * T;
+    const pulse = 0.5 + 0.5 * Math.sin(time * 4.5);
+    const hoverMound = mouse && !paused && moundAt(mouse);
+    // 柔和金色光暈（讓寶物位置在雕像園裡一眼就看得到）
+    ctx.fillStyle = `rgba(255,220,90,${(ZARK_MOUND.dug ? 0.24 : 0.16) + pulse * 0.22})`;
+    ctx.fillRect(mx, my + 3, 16, 12);
+    ctx.fillStyle = `rgba(255,244,160,${0.14 + pulse * 0.2})`;
+    ctx.fillRect(mx + 2, my + 4, 12, 10);
+
+    if (!ZARK_MOUND.dug) {
+      // 深色外框＋翻動土塊＋挖痕
+      ctx.fillStyle = '#251307';
+      ctx.fillRect(mx + 1, my + 5, 14, 9);
+      ctx.fillStyle = '#5c381e';
+      ctx.fillRect(mx + 2, my + 6, 12, 7);
+      ctx.fillStyle = '#7e512d';
+      ctx.fillRect(mx + 3, my + 5, 10, 5);
+      ctx.fillStyle = '#a47244';
+      ctx.fillRect(mx + 4, my + 6, 3, 2);
+      ctx.fillRect(mx + 9, my + 7, 3, 2);
+      // 中央淺挖洞凹痕＋四周散落土塊
+      ctx.fillStyle = '#2c1608';
+      ctx.fillRect(mx + 6, my + 8, 4, 3);
+      ctx.fillStyle = '#4a2a14';
+      ctx.fillRect(mx + 1, my + 12, 2, 2);
+      ctx.fillRect(mx + 13, my + 11, 2, 2);
+      // 交替閃爍的金色寶物星芒（✦）
+      const s1 = Math.sin(time * 5.2);
+      const s2 = Math.sin(time * 5.2 + 2.1);
+      if (s1 > -0.1) {
+        ctx.fillStyle = `rgba(255,248,185,${0.55 + 0.45 * Math.max(0, s1)})`;
+        ctx.fillRect(mx + 7, my + 6, 2, 4);
+        ctx.fillRect(mx + 6, my + 7, 4, 2);
+      }
+      if (s2 > 0.1) {
+        ctx.fillStyle = `rgba(255,224,95,${0.5 + 0.5 * s2})`;
+        ctx.fillRect(mx + 11, my + 4, 1, 3);
+        ctx.fillRect(mx + 10, my + 5, 3, 1);
+      }
+    } else {
+      // 挖開後的明顯深土坑＋兩側翻出的土堆
+      ctx.fillStyle = '#6c4524';
+      ctx.fillRect(mx, my + 7, 3, 6);
+      ctx.fillRect(mx + 13, my + 7, 3, 6);
+      ctx.fillRect(mx + 2, my + 12, 12, 3);
+      ctx.fillStyle = '#1e0f06';
+      ctx.fillRect(mx + 2, my + 5, 12, 8);
+      ctx.fillStyle = '#361d0d';
+      ctx.fillRect(mx + 3, my + 6, 10, 6);
+      // 金色光柱＋發光浮動卷軸
+      ctx.fillStyle = `rgba(255,232,120,${0.28 + pulse * 0.25})`;
+      ctx.fillRect(mx + 3, my + 2, 10, 10);
+      const sc = sheet('scroll');
+      const bob = Math.round(Math.sin(time * 4.5) * 1.5);
+      if (sc) ctx.drawImage(sc, mx + 1, my + 2 + bob, 14, 14);
+      // 環繞閃光粒子
+      ctx.fillStyle = `rgba(255,250,195,${0.6 + 0.4 * pulse})`;
+      ctx.fillRect(mx + 2, my + 4 + ((Math.floor(time * 4) % 3)), 2, 2);
+      ctx.fillRect(mx + 12, my + 3 + ((Math.floor(time * 4 + 1) % 3)), 2, 2);
+    }
+
+    if (hoverMound) {
+      ctx.strokeStyle = 'rgba(255,236,130,0.95)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(mx + 0.5, my + 3.5, 15, 11);
+    }
+  }
+
   const hoverActor = mouse && !paused ? actorAt(mouse) : null;
   const hoverStation = mouse && !paused && !hoverActor ? stationAt(mouse) : null;
   if (hoverStation) {
@@ -775,6 +870,9 @@ function render() {
   }
 
   if (hoverActor && !hoverActor.isPet) drawTag(sx(hoverActor.x), sy(hoverActor.y - 22) - fontPx, `點擊交談`, '#3e2219', '#ffcd4b');
+  if (mouse && !paused && moundAt(mouse)) {
+    drawTag(sx(ZARK_MOUND.x * T + 8), sy(ZARK_MOUND.y * T + 2) - fontPx, ZARK_MOUND.dug ? '📜 點擊打開卷軸' : '⛏ 點擊翻開泥土', '#3e2219', '#ffcd4b');
+  }
   if (!paused && player && !player.path.length) {
     const npc = nearbyNpc();
     const statue = npc ? null : nearbyStatue();

@@ -6,6 +6,7 @@ import {
   letPigOut,
   nearHomePig,
   petHomePig,
+  slapHomePig,
   PIG_ANGRY_THRESHOLD,
   PIG_MUD,
   PIG_PET_WINDOW,
@@ -159,5 +160,15 @@ describe('homePig 曬太陽（S203）', () => {
     pig.timer = 0;
     stepHomePig(pig, 0.1, { tvWatching: false, rng: () => 0.7 });
     expect(pig.state).not.toBe('sunbathe');
+  });
+
+  it('連續攻擊家豬三次會掉落登出職場神秘卷軸', () => {
+    const pig = createHomePig(homeAt(stubDistricts)!);
+    const p = { x: 0, z: 0 };
+    expect(slapHomePig(pig, p).dropScroll).toBeFalsy();
+    expect(slapHomePig(pig, p).dropScroll).toBeFalsy();
+    const third = slapHomePig(pig, p);
+    expect(third.dropScroll).toBe(true);
+    expect(third.message).toContain('卷軸');
   });
 });

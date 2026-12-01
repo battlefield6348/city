@@ -58,11 +58,20 @@ function lookStatue(st) {
   const p = st.person;
   const where = ui.fameStatus(p);
   const letter = thanksFor(p);
-  const text = (st.former
-    ? `${where}。\n藤蔓爬滿了台座——曾經一起在公會裡奮戰過的冒險者。`
-    : `${where}。\n雕像擦得亮亮的，台座上刻著他的名字。`) + (letter ? '\n台座前擺著花束和一封感謝信。' : '');
+  const quoteLine = st.quote ? `\n碑文：「${st.quote}」` : '';
+  const baseText = st.isZark
+    ? `${where}。${quoteLine}\n藤蔓爬滿了台座——仔細一看，紀念碑正下方的泥土似乎有被翻動過的痕跡…`
+    : st.former
+      ? `${where}。\n藤蔓爬滿了台座——曾經一起在公會裡奮戰過的冒險者。`
+      : `${where}。\n雕像擦得亮亮的，台座上刻著他的名字。`;
+  const text = baseText + (letter ? '\n台座前擺著花束和一封感謝信。' : '');
   ui.showDialog(`🗿 ${p.display_name}`, text, [
     ...(letter ? [{ label: '💌 Thank you', fn: () => ui.openPanel('thanks', { person: p, letter }) }] : []),
+    ...(st.isZark ? [
+      game.isZarkMoundDug()
+        ? { label: '📜 打開土裡的神秘卷軸', fn: () => ui.openPanel('offboardingScroll') }
+        : { label: '⛏ 翻開紀念碑下的泥土', fn: () => inspectZarkMound() },
+    ] : []),
     ...(!st.former ? [
       { label: '📋 看他的任務', fn: () => ui.openPanel('manage', { assignee: String(p.id) }) },
       { label: '📜 開一張委託給他', fn: () => game.touch('board', () => ui.openPanel('board', { prefill: `請 ${p.display_name} ` })) },
@@ -70,6 +79,19 @@ function lookStatue(st) {
     { label: '📖 看完整名冊', fn: () => go('fame') },
     { label: '👋 先這樣', fn: () => {} },
   ], game.spriteOf(p));
+}
+
+function inspectZarkMound() {
+  if (!game.isZarkMoundDug()) {
+    game.digMound();
+    sfx.play('chest');
+    ui.showDialog('⛏ 翻動的泥土', '撥開紀念碑下鬆動的泥土，一卷發著微光的古卷軸露了出來！', [
+      { label: '📜 展開神秘卷軸', fn: () => ui.openPanel('offboardingScroll') },
+      { label: '先放著', fn: () => {} },
+    ]);
+    return;
+  }
+  ui.openPanel('offboardingScroll');
 }
 
 function go(id) {
@@ -209,7 +231,7 @@ async function boot() {
   bindHud();
   await document.fonts.load('16px Cubic11').catch(() => {});
   await Promise.all([loadAll(), preload(CHARACTERS)]);
-  game.setHooks({ interact: (id) => game.touch(id, () => station(id)), talk: talkTo, notify, myConnection, leave: () => exitHook(), statue: lookStatue });
+  game.setHooks({ interact: (id) => game.touch(id, () => station(id)), talk: talkTo, notify, myConnection, leave: () => exitHook(), statue: lookStatue, zarkMound: inspectZarkMound });
   // 在線的人（S130-4）：名字照伺服器補的帳號 id 查成員名單（不信對方送的），角色照他送的城市角色
   initPresence({
     mine: () => (state.me ? { ...game.myWire(), a: state.me.avatar ?? null } : null),

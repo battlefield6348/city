@@ -3,6 +3,7 @@
 
 import { thanksFor } from './thanks';
 import { T, sheet, makeCanvas, drawItem, hashStr, image, charUrl, spriteOf } from './art';
+import { ZARK_MEMORIAL_NAME, ZARK_MEMORIAL_QUOTE } from '../city/offboardingScroll';
 
 export const COLS = 44;
 export const ROWS = 32;
@@ -625,13 +626,41 @@ export function findPath(sx, sy, ex, ey) {
 // ---------------------------------------------------------------- 勇者雕像園（S130）
 
 // 每個人一座雕像：自己的城市角色化成石像。在職的乾淨淺色、停用或已離開的暗色爬滿藤蔓；在職的排在靠後門那邊
-export const STATUES = []; // { person, x, y（台座那一格）, former }
+export const STATUES = []; // { person, x, y（台座那一格）, former, isZark?, quote? }
+/** Zark 紀念碑正下方被翻動過的泥土（唯一差異：翻開後出現秘寶卷軸）。 */
+export const ZARK_MOUND = { statue: null, x: 0, y: 0, dug: false };
 const STATUE_COLS = [2, 5, 8, 11, 20, 23, 26, 29, 32, 35, 38, 41]; // 中間 12～19 留給後門小徑與石碑（石碑不能擋在雕像前面）
 const STATUE_ROW_GAP = 3;
 
+const isZarkPerson = (p) => {
+  const u = String(p?.username || '').toLowerCase();
+  const n = String(p?.display_name || '').toLowerCase();
+  return u.includes('zark') || n === 'zark' || n.includes('黃彥博');
+};
+
+export function digZarkMound() {
+  if (!ZARK_MOUND.statue || ZARK_MOUND.dug) return false;
+  ZARK_MOUND.dug = true;
+  return true;
+}
+
 function layoutStatues(people) {
   const rank = (p) => (p.removed ? 2 : p.active ? 0 : 1);
-  const list = [...people].sort((a, b) => rank(a) - rank(b) || a.display_name.localeCompare(b.display_name, 'zh-Hant'));
+  const src = [...people];
+  const hasFormerZark = src.some((p) => (p.removed || !p.active) && isZarkPerson(p));
+  if (!hasFormerZark) {
+    // 放在離職／停用同仁旁邊，不設特殊位置、不標新立異
+    const activeZark = src.find((p) => isZarkPerson(p));
+    src.push({
+      id: -9001,
+      username: 'zark',
+      display_name: ZARK_MEMORIAL_NAME,
+      active: false,
+      removed: true,
+      avatar: activeZark?.avatar || 'boy',
+    });
+  }
+  const list = src.sort((a, b) => rank(a) - rank(b) || a.display_name.localeCompare(b.display_name, 'zh-Hant'));
   const rows = Math.max(1, Math.ceil(list.length / STATUE_COLS.length));
   GY = rows * STATUE_ROW_GAP + 2; // 維持原本整齊的花園大小，最北兩列是樹籬
   const end = -GY + 2; // 小徑最北那列（樹籬前）：地下城、紀錄碑與異世界入口三者平行排在同一列
@@ -639,15 +668,24 @@ function layoutStatues(people) {
   Object.assign(INTERACTABLES.records, { spot: [BACK_DOOR[1] + 2, end + 1], zone: [BACK_DOOR[1] + 1, end + 1, 3, 2], rect: [BACK_DOOR[1] + 2, end, 1, 1], label: [BACK_DOOR[1] + 2.5, end - 0.8] });
   Object.assign(INTERACTABLES.otherworld, { spot: [19, end + 1], zone: [18, end + 1, 4, 2], rect: [19, end, 2, 1], label: [20, end - 1.1] });
   STATUES.length = 0;
+  ZARK_MOUND.statue = null;
+  ZARK_MOUND.dug = false;
   list.forEach((p, i) => {
     const x = STATUE_COLS[i % STATUE_COLS.length], y = -1 - STATUE_ROW_GAP * Math.floor(i / STATUE_COLS.length);
     const former = p.removed || !p.active;
+    const isZark = former && isZarkPerson(p);
     const prop = { canvas: statueCanvas(p, former), x, y: y - 1, w: 1, h: 2, baseY: (y + 1) * T };
-    STATUES.push({ person: p, x, y, former, prop });
+    const st = { person: p, x, y, former, prop, isZark, quote: isZark ? ZARK_MEMORIAL_QUOTE : null };
+    STATUES.push(st);
     PROPS.push(prop);
     // 有感謝信的（thanks.ts）：雕像左右各兩朵大花圍起來（2026-12-01 使用者：台座上的小花遠看不明顯）；雕像間隔 3 格，左右各一格是空的
     if (thanksFor(p)) {
       [['flowerR', x - 1, y], ['sunflower', x - 1, y - 1], ['flowerW', x + 1, y], ['flowerY', x + 1, y - 1]].forEach(([n, fx, fy]) => place(n, fx, fy, { solid: 'none' }));
+    }
+    if (isZark) {
+      ZARK_MOUND.statue = st;
+      ZARK_MOUND.x = x;
+      ZARK_MOUND.y = y + 1;
     }
   });
 }

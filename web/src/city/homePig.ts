@@ -162,6 +162,8 @@ export interface PigInteractResult {
   reaction: 'happy' | 'flee' | 'angry' | 'feed';
   message: string;
   bonk?: boolean;
+  /** 連續攻擊家豬第 3 次時掉落神秘卷軸（不永久儲存）。 */
+  dropScroll?: boolean;
 }
 
 export const PIG_PET_WINDOW = 12;
@@ -694,6 +696,13 @@ export function slapHomePig(pig: HomePig, playerLocal: Point): PigInteractResult
   pig.state = 'flee';
   pig.timer = pig.slapTimes.length === 1 ? 2.4 : 4.2;
   pig.target = { ...pickWaypoint(pig, Math.random, playerLocal) };
+  if (pig.slapTimes.length === 3) {
+    return {
+      reaction: 'flee',
+      message: '啪！小豬連挨三下，從肚子底下掉出一卷神秘卷軸《登出職場秘寶》！📜',
+      dropScroll: true,
+    };
+  }
   const msg =
     pig.slapTimes.length === 1
       ? '啪！小豬嚇了一跳「嗷嗚！」往前溜開了！'

@@ -13,6 +13,7 @@ import { getDungeonRecord } from './dungeon';
 import { AVATARS, avatarOf } from '@/city/avatars';
 import { useAuthStore } from '@/stores/auth';
 import { cityUserIds } from './presence';
+import { OFFBOARDING_SCROLL, renderOffboardingScrollHtml } from '@/city/offboardingScroll';
 
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
@@ -802,6 +803,12 @@ const FAME_TAG = { here: ['⚔ 在公會裡', '#3c6e34'], city: ['🏙 在城市
 BUILDERS.fame = () => {
   panel.innerHTML = head('🗿 勇者雕像園', '所有待過公會的冒險者，包含已經離開的夥伴；花園裡每個人都有一座雕像') + '<div class="fame-wall scroll" id="g-fame" data-testid="guild-fame"></div>';
   renderFame();
+  sfx.play('chest');
+};
+
+BUILDERS.offboardingScroll = () => {
+  panel.innerHTML = head(`📜 ${OFFBOARDING_SCROLL.title}`, OFFBOARDING_SCROLL.subtitle)
+    + `<div class="scroll" data-testid="guild-offboarding-scroll">${renderOffboardingScrollHtml()}</div>`;
   sfx.play('chest');
 };
 

@@ -1622,6 +1622,7 @@ export interface CitySceneEvents {
   arcade?: (session: ArcadeSession | null) => void;
   studyPc?: () => void; // 二樓書房電腦底部控制列（S193）
   pigReact?: (reaction: 'happy' | 'flee' | 'angry' | 'feed', message: string) => void; // 住家一樓寵物豬互動反應（S199）
+  offboardingScroll?: () => void; // 住家連續攻擊家豬三次掉落神秘卷軸（不永久儲存）
   catReact?: (message: string) => void; // 住家窗邊 OIIA 貓咪互動反應（S199）
   homeLight?: (mode: HomeLightMode) => void; // 住家室內燈模式（關／暖黃氛圍／明亮主燈）
   homeCurtains?: (closed: boolean) => void; // 住家手動窗簾開關狀態
@@ -9549,6 +9550,7 @@ export class CityScene {
       this.playPigOink(res.reaction === 'angry' || res.reaction === 'flee');
       if (res.bonk) this.camera.rotateX(0.08);
       this.events.pigReact?.(res.reaction, res.message);
+      if (res.dropScroll) this.events.offboardingScroll?.();
       return;
     }
     if (this.seaCombat?.active) { this.seaCombat.stop(); return; }
@@ -11570,6 +11572,14 @@ export class CityScene {
     this.attackAt = now;
     // 連續出拳時動作從頭播
     if (this.avatar?.pose === 'punch') this.avatar.actions.punch.reset().play();
+    if (this.home && this.homePig && nearHomePig(this.home, this.homePig, this.eye, this.feet())) {
+      const res = slapHomePig(this.homePig, { x: this.eye.x - this.home.center.x, z: this.eye.z - this.home.center.z });
+      this.playPigOink(res.reaction === 'angry' || res.reaction === 'flee');
+      if (res.bonk) this.camera.rotateX(0.08);
+      this.events.pigReact?.(res.reaction, res.message);
+      if (res.dropScroll) this.events.offboardingScroll?.();
+      return;
+    }
     const look = this.actDir(); // Retro：人朝游標（S219）
     const others = this.fighters().map(([id, p]) => ({ id, ...p.shown }));
     this.resThreats.push({ x: this.eye.x, z: this.eye.z, r: SCARE.melee }); // 打人嚇到旁邊的居民（S53）

@@ -21,6 +21,7 @@ import CityKillFeed, { type KillLine } from '@/city/CityKillFeed.vue';
 import { packKill, parseKill, type Kill } from '@/city/kills';
 import { packDeathNote, parseDeathNote, REAP_DELAY } from '@/city/deathNote';
 import CityNotebook from '@/city/CityNotebook.vue';
+import CityOffboardingScroll from '@/city/CityOffboardingScroll.vue';
 import { MAX_COLLAPSES, parseCollapses } from '@/city/collapse';
 import CityLegend from '@/city/CityLegend.vue';
 import CityMap from '@/city/CityMap.vue';
@@ -615,6 +616,10 @@ onMounted(async () => {
       else if (reaction === 'flee') message.info(msg, { duration: 2600 });
       else message.success(msg, { duration: 2600 });
     },
+    offboardingScroll: () => {
+      offboardingScrollItem.value = true;
+      message.success('📜 獲得物品：神秘卷軸！點擊左下角卷軸按鈕即可打開（不永久儲存）', { duration: 4200 });
+    },
     catReact: (msg) => { message.info(msg, { duration: 2800 }); },
     homeLight: (mode) => {
       homeLightMode.value = mode;
@@ -890,6 +895,16 @@ const ps6Open = ref(false);
 const workOpen = ref(false);
 const arcadeSession = shallowRef<ArcadeSession | null>(null); // 住家遊戲室街機（S204）
 const notebookOpen = ref(false); // 住家餐桌的筆記本（S171）
+const offboardingScrollItem = ref(false); // 住家連續打家豬三次獲得的神秘卷軸（不永久儲存）
+const offboardingScrollOpen = ref(false);
+function openOffboardingScroll() {
+  if (document.pointerLockElement) document.exitPointerLock?.();
+  offboardingScrollOpen.value = true;
+}
+function closeOffboardingScroll() {
+  offboardingScrollOpen.value = false;
+  offboardingScrollItem.value = false;
+}
 const lootBag = ref<LootBag>({ ps5: false, gta6: false, unpaid: false });
 const ownedLoot = ref<OwnedLoot>({ ps5: false, gta6: false, method: null });
 function openCivicFeature(id: 'guild') {
@@ -1310,7 +1325,7 @@ function sendChat(text: string) {
   scene.value?.say(null, text);
 }
 // 聖地面板不暫停（使用者要參拜時也能走動）：WASD 照走，走離聖地面板自動收起（場景的 templeAway）
-watch([cityHelpOpen, openKey, phoneOpen, mapOpen, chatOpen, gossipOpen, springBoardOpen, springScanning, springCloseup, civicOpen, guildOpen, ps6Open, workOpen, studyDockOpen, notebookOpen, labOpen, flightOpen, ageGateOpen, arcadeSession], ([help, key, phone, map, chat, gossip, board, scanning, closeup, civic, guild, ps6, work, studyDock, notebook, lab, flight, age, arcade]) => scene.value?.setPaused(help || !!key || phone || map || chat || gossip || board || scanning || closeup || civic || guild || ps6 || work || studyDock || notebook || lab || flight || age || !!arcade));
+watch([cityHelpOpen, openKey, phoneOpen, mapOpen, chatOpen, gossipOpen, springBoardOpen, springScanning, springCloseup, civicOpen, guildOpen, ps6Open, workOpen, studyDockOpen, notebookOpen, offboardingScrollOpen, labOpen, flightOpen, ageGateOpen, arcadeSession], ([help, key, phone, map, chat, gossip, board, scanning, closeup, civic, guild, ps6, work, studyDock, notebook, offboardScroll, lab, flight, age, arcade]) => scene.value?.setPaused(help || !!key || phone || map || chat || gossip || board || scanning || closeup || civic || guild || ps6 || work || studyDock || notebook || offboardScroll || lab || flight || age || !!arcade));
 // 打開那一刻人站的位置（手機開著人不會動）
 const phoneFrom = ref<Point | null>(null);
 const phoneTasks = computed(() => myTasks(issues.value, auth.user?.id ?? null, phoneFrom.value, layout.value.buildings));
@@ -1351,7 +1366,7 @@ function setMap(open: boolean) {
 }
 function onPhoneKey(e: KeyboardEvent) {
   if (isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
-  if (civicOpen.value || guildOpen.value || notebookOpen.value) return; // 選單（naive-ui 自己處理 Esc）與公會自己收按鍵
+  if (civicOpen.value || guildOpen.value || notebookOpen.value || offboardingScrollOpen.value) return; // 選單（naive-ui 自己處理 Esc）與公會自己收按鍵
   if (rebuildHud.value) return; // 擺盪重蓋中（S189）按鍵都給場景
   if (flightOpen.value) { if (e.code === 'Escape' && !document.pointerLockElement) flightOpen.value = false; return; } // 景點航線（S205）：鎖著滑鼠時 Esc 是放開滑鼠，再按一次才下飛機
   if (labOpen.value) { if (e.code === 'Escape') labOpen.value = false; return; } // 實驗室課程（S193）：← → 由 LabCourse 自己收
@@ -2001,6 +2016,7 @@ onBeforeUnmount(offChange);
           @close="studyDockOpen = false"
         />
         <CityNotebook v-if="notebookOpen" :players="notebookPlayers" @close="notebookOpen = false" @write="writeDeathNote" />
+        <CityOffboardingScroll v-if="offboardingScrollOpen" @close="closeOffboardingScroll" />
         <CityGossip v-if="gossipOpen" @close="gossipOpen = false" @count="scene?.setGossipCount($event)" @read="markGossipRead" />
         <CitySansa
           v-if="templeOpen === 'sansa'"
@@ -2069,6 +2085,16 @@ onBeforeUnmount(offChange);
           <div v-if="cityMode === 'walk' && !rebuildHud && carHint !== 'gunnery' && !locked && !cookView && !view2d && !viewRetro && !retroLabOn && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !arcadeSession && !studyDockOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
           <div v-if="cityMode === 'walk' && activePigForm && !dead && !view2d" class="car-hint" data-testid="pig-skill-hint">
             {{ PIG_SKILL_HINT[activePigForm] }}
+          </div>
+          <div v-if="cityMode === 'walk' && offboardingScrollItem && !dead && !view2d" class="home-env-controls">
+            <button
+              type="button"
+              class="home-light-btn home-light-btn--on"
+              data-testid="offboarding-scroll-item"
+              @click.stop="openOffboardingScroll"
+            >
+              📜 神秘卷軸（點擊打開）
+            </button>
           </div>
           <div v-if="cityMode === 'walk' && tvInHome && !dead && !view2d && !cookView" class="home-env-controls">
             <button
