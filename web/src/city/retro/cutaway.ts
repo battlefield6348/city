@@ -18,7 +18,7 @@ const uniforms = {
   retroCutRadius: { value: 0 },
   // 房間模式（S218）：範圍 (minX, minZ, maxX, maxZ)、高度 (地板, 天花板)、靠鏡頭要剖開的牆 (西, 東, 北, 南)、開不開
   retroRoomBox: { value: new THREE.Vector4() },
-  retroRoomY: { value: new THREE.Vector2() },
+  retroRoomY: { value: new THREE.Vector3() },
   retroRoomSides: { value: new THREE.Vector4() },
   retroRoomOn: { value: 0 }
 };
@@ -30,7 +30,8 @@ const WALL_BAND = 0.2;
 /** 房間範圍往外多留一點（外牆本身） */
 const ROOM_PAD = 0.3;
 
-export type RetroRoom = { box: { minX: number; maxX: number; minZ: number; maxZ: number }; floor: number; ceil: number };
+/** `base`：往下畫到哪（沒給是地板下 0.5）；靠鏡頭的牆腳也從它算——住家二樓設一樓地面，挑空處看得到一樓（S219） */
+export type RetroRoom = { box: { minX: number; maxX: number; minZ: number; maxZ: number }; floor: number; ceil: number; base?: number };
 
 /**
  * 房間模式（S218，使用者：室內要像冒險者公會那樣是整個場景）：房間範圍外、天花板以上、地板以下都不畫，
@@ -43,7 +44,7 @@ export function setRoom(room: RetroRoom | null, toward: { x: number; z: number }
   }
   const b = room.box;
   uniforms.retroRoomBox.value.set(b.minX, b.minZ, b.maxX, b.maxZ);
-  uniforms.retroRoomY.value.set(room.floor, room.ceil);
+  uniforms.retroRoomY.value.set(room.floor, room.ceil, room.base ?? room.floor);
   uniforms.retroRoomSides.value.set(toward.x < -0.1 ? 1 : 0, toward.x > 0.1 ? 1 : 0, toward.z < -0.1 ? 1 : 0, toward.z > 0.1 ? 1 : 0);
   uniforms.retroRoomOn.value = 1;
 }
@@ -79,15 +80,15 @@ vRetroWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
 #endif`
     );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vRetroWorld;\nuniform vec3 retroCutCenter;\nuniform vec3 retroCutDir;\nuniform float retroCutRadius;\nuniform vec4 retroRoomBox;\nuniform vec2 retroRoomY;\nuniform vec4 retroRoomSides;\nuniform float retroRoomOn;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRetroWorld;\nuniform vec3 retroCutCenter;\nuniform vec3 retroCutDir;\nuniform float retroCutRadius;\nuniform vec4 retroRoomBox;\nuniform vec3 retroRoomY;\nuniform vec4 retroRoomSides;\nuniform float retroRoomOn;')
       .replace(
         'void main() {',
         `void main() {
   if (retroRoomOn > 0.5) {
     vec3 rw = vRetroWorld;
     vec4 rb = retroRoomBox;
-    if (rw.x < rb.x - ${ROOM_PAD.toFixed(2)} || rw.x > rb.z + ${ROOM_PAD.toFixed(2)} || rw.z < rb.y - ${ROOM_PAD.toFixed(2)} || rw.z > rb.w + ${ROOM_PAD.toFixed(2)} || rw.y > retroRoomY.y || rw.y < retroRoomY.x - 0.5) discard;
-    if (rw.y > retroRoomY.x + ${WALL_STUB.toFixed(2)} && (
+    if (rw.x < rb.x - ${ROOM_PAD.toFixed(2)} || rw.x > rb.z + ${ROOM_PAD.toFixed(2)} || rw.z < rb.y - ${ROOM_PAD.toFixed(2)} || rw.z > rb.w + ${ROOM_PAD.toFixed(2)} || rw.y > retroRoomY.y || rw.y < retroRoomY.z - 0.5) discard;
+    if (rw.y > retroRoomY.z + ${WALL_STUB.toFixed(2)} && (
       (retroRoomSides.x > 0.5 && rw.x < rb.x + ${WALL_BAND.toFixed(2)}) || (retroRoomSides.y > 0.5 && rw.x > rb.z - ${WALL_BAND.toFixed(2)}) ||
       (retroRoomSides.z > 0.5 && rw.z < rb.y + ${WALL_BAND.toFixed(2)}) || (retroRoomSides.w > 0.5 && rw.z > rb.w - ${WALL_BAND.toFixed(2)}))) discard;
   }

@@ -40,12 +40,13 @@
 
 - S191 Hop（自動化整合完成、待原速遊玩驗收）：`hop/roads.ts` 同高度道路圖／右側車道 A*、`hop/world.ts` 實際城市道路來源、`hop/walking.ts` 停靠點步行碰撞檢查、`hop/service.ts` 權威行程／車輛行駛／快照、`hop/protocol.ts` 指令驗證、`hop/HopApp.vue` 手機。`CityScene` 管車模／司機／座位／鏡頭，`CityView` 接現有車流主機與獨立 Hop 封包。不可用瞬移代替車程；溫泉停神社步道入口；住家仍是既有共用住宅。
 
+- S219 Retro 室內正面斜俯視與互動修正：室內鏡頭換 `ROOM_VIEW`（tilt 55°、北朝上，像 RPG Maker 室內）；特寫（沙發看電視、街機、料理、參拜等）改畫 3D 鏡頭套 Retro 處理；捷運、纜車、頂樓、跳傘的移動照畫面上方（`moveDir`），近戰、噴壺、搶購攻擊照人朝游標（`actDir`）；小地圖固定朝向
 - S218 Retro 室內獨立場景：住家、夜店、好市多進門後只畫那個房間（`retro/cutaway.ts` 的房間模式），屋頂、樓上、靠鏡頭的牆剖開，鏡頭固定框住整個房間；俯瞰拉遠時近裁切面伸到鏡頭後面，畫面下方不再被切掉
 - S217 Retro 畫面外的不畫：`retro/instanceCull.ts` 把合併成一批的建築、樹、路燈只畫畫面附近的實例（代理 InstancedMesh），原本那批不動
 - S216 Retro 俯瞰也是 2.5D：`retroOrbit`、`retroPan`、`walkRetro`／`liveRetro` 分開；Retro 開著時 OrbitControls 關掉，拖曳平移、滾輪縮放，點選與選落腳處照 Retro 游標射線
 - S215 Retro 滾輪縮放與鏡頭對齊像素格：`retro/zoom.ts`（畫面高 8～48、記在 `iini.city.retroZoom`）、`RetroView.update` 的 `snap`（消除低解析度畫面隨鏡頭移動的像素閃動）
 - S214 Retro 鏡頭改等角：`retro/camera.ts` 的 `DEFAULT_RETRO` 改 tilt、俯角 35°、方向 45°、畫面高 18（使用者覺得 shear 50°、畫面高 6 沒有 2.5D 的感受、視線太窄）；Lab 沒指定投影時用預設
-- S213 Retro 2.5D 正式畫面模式：方案 A 的圖集、烤圖、看板程式拿掉；`play.ts` 的 `RETRO`（開發環境或 `VITE_RETRO=on`）開著時右上「畫面」按鈕 3D → 2D → Retro 循環；Retro 游標互動（`retroCursorRay`、`aimRay`、`updateTarget`）、`freeCursor` 時記 `pointerAt`、關 Retro 放掉小畫面；效能基準畫面只剩 `3d`／`2d`／`retro`。細節見 `retro/CLAUDE.md`
+- S213 Retro 2.5D 正式畫面模式：方案 A 的圖集、烤圖、看板程式拿掉；`play.ts` 的 `RETRO`（`VITE_RETRO=on`；2026-12-01 使用者要先隱藏，開發環境不再預設開）開著時右上「畫面」按鈕 3D → 2D → Retro 循環；Retro 游標互動（`retroCursorRay`、`aimRay`、`updateTarget`）、`freeCursor` 時記 `pointerAt`、關 Retro 放掉小畫面；效能基準畫面只剩 `3d`／`2d`／`retro`。細節見 `retro/CLAUDE.md`
 - S211 Retro 2.5D A/B 美術樣板：方案 A（Sprite 人物）與方案 B（復古 3D 人物）比較，使用者選 B；方案 A 的圖集、烤圖、看板程式 S213 已移除。現行畫法見 `retro/CLAUDE.md`
 - S210 Retro 2.5D 樣板底座：`retro/`（見該層 CLAUDE.md）斜俯視正交鏡頭（tilt／shear 兩種都做、待使用者選）、著色器遮擋 `cutaway`、開發面板 `CityRetroLab.vue`（網址 `?retro=`，只在開發環境）。`CityScene` 只換最後畫的鏡頭（`setRetro`／`renderRetro`），模擬、碰撞照舊；`bench.ts` 多 `tilt`／`shear` 畫面與 `?bench=retro`
 - S209 效能基準（Retro 2.5D 重製前後比較用，文件 `docs/designs/2026-11-30-city-retro-25d-perf.md`）：`bench.ts`（`BenchProbe` 量測器、固定情境 `ALL_SCENARIOS`〔3d／2d × 俯瞰、城中心、住家門口〕、統計與 `runBench`；`bench.test.ts`）、`CityBench.vue`（網址 `?bench` 跑完列結果、下載／複製 JSON、`window.__cityBench`）。`CityScene` 的接點：`loop` 開頭 `bench?.frameStart`、`covered` 判斷前 `renderStart`、`frames++` 前 `frameEnd`，加上 `startBench`／`stopBench`／`benchReady`／`benchGo`／`benchRenderer`。量測時關掉 `renderer.info.autoReset`、每格自己歸零（2D 一格畫好幾次）。**每格間隔才是效能數字**：`simMs`／`renderMs` 只是 JS 時間，GPU 畫圖不在裡面。天氣用 `minuteForWeather` 照共用 `weatherAt` 挑時間，不另做天氣。新的量測地點加在 `BenchPlace` 與 `benchGo`。量完照 `benchSnapshot` 還原時間、季節覆寫與俯瞰狀態；`runBench` 帶 `AbortSignal`（`CityBench` 卸載時中止，只放開按住的鍵、不再碰場景，丟 `BenchAborted`）；搭 Hop 時 `benchGo` 回 false

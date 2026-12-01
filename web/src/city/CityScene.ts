@@ -218,7 +218,7 @@ import { PLAY } from '@/play';
 import { BenchProbe, type BenchPlace, type BenchState, type BenchView } from './bench';
 import { RetroView } from './retro/RetroView';
 import { loadZoom, ORBIT_ZOOM_DEFAULT, orbitZoomStep, saveZoom, zoomStep } from './retro/zoom';
-import { project, screenRight, screenUp } from './retro/camera';
+import { project, ROOM_VIEW, screenRight, screenUp } from './retro/camera';
 import { InstanceCuller } from './retro/instanceCull';
 import { CUT_RADIUS, cutawayOff, patchCutawayTree, setCutaway, setRoom, type RetroRoom } from './retro/cutaway';
 import { DEFAULT_RETRO, type RetroCamParams } from './retro/camera';
@@ -4559,14 +4559,39 @@ export class CityScene {
 
   /** Retro 走路中（游標瞄準、遮擋、縮放走路的畫面高） */
   private get walkRetro(): RetroView | null {
-    return this.mode === 'walk' ? this.retro : null;
+    return this.mode === 'walk' && !this.retroCloseup ? this.retro : null;
+  }
+
+  /**
+   * Retro 下改用原本 3D 特寫鏡頭畫的時候（S219，使用者同意）：坐沙發看電視、書房電腦、書桌、街機、料理、參拜臨場、
+   * Hop 事故鏡頭、擺盪重蓋、進出城的飛行。這些玩法會把 3D 鏡頭推到特寫位置，等角畫面看不到；改畫那顆 3D 鏡頭，照樣套 Retro 畫面處理
+   */
+  private get retroCloseup(): boolean {
+    return !!this.retro && this.mode === 'walk' && (this.cookCam.on || !!this.arcadeCamera || !!this.homeSeated() || this.riteView || !!this.hopCrashCamera || !!this.flight || !!this.rebuildPlay);
+  }
+
+  /** 移動用的前方（S219）：Retro 是畫面上方（W 往畫面上方），不然是 3D 鏡頭朝向 */
+  private moveDir(): THREE.Vector3 {
+    return this.walkRetro?.forward() ?? this.camera.getWorldDirection(new THREE.Vector3());
+  }
+
+  /** 動作用的前方（S219，水平）：Retro 是人朝游標（游標不在畫面上用角色朝向），不然是 3D 鏡頭朝向 */
+  private actDir(): THREE.Vector3 {
+    if (this.walkRetro) {
+      const at = this.retroCursorAt(this.feet() + 0.3);
+      const d = at ? new THREE.Vector3(at.x - this.eye.x, 0, at.z - this.eye.z) : null;
+      if (d && d.lengthSq() > 1e-4) return d.normalize();
+      const h = this.avatar?.root.rotation.y ?? 0;
+      return new THREE.Vector3(Math.sin(h), 0, Math.cos(h));
+    }
+    return this.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
   }
 
   /** Retro 俯瞰拖曳平移（S216）：螢幕上移動幾像素換成地面上的位移（畫面往上那軸照俯角放大，tilt 地面被壓扁） */
   private retroPan(dx: number, dy: number) {
     const retro = this.liveRetro;
     if (!retro) return;
-    const p = retro.params;
+    const p = retro.active;
     const unit = this.retroOrbit.height / (this.container.clientHeight || 1);
     const ground = p.projection === 'tilt' ? 1 / Math.sin((p.pitch * Math.PI) / 180) : 1;
     const r = screenRight(p);
@@ -4581,7 +4606,7 @@ export class CityScene {
    */
   private retroCursorRay(at = this.pointerAt): THREE.Ray | null {
     const retro = this.liveRetro;
-    if (!retro?.ready || !at) return null;
+    if (!retro?.ready || !at || this.retroCloseup) return null;
     const w = this.container.clientWidth || 1;
     const h = this.container.clientHeight || 1;
     const x = (at.x / w) * 2 - 1;
@@ -4894,7 +4919,7 @@ export class CityScene {
   mapView(): { x: number; z: number; heading: number; driving: boolean } | null {
     const p = this.player();
     if (!p) return null;
-    const look = this.camera.getWorldDirection(this.mapLook);
+    const look = this.walkRetro ? this.mapLook.copy(this.walkRetro.forward()) : this.camera.getWorldDirection(this.mapLook); // Retro：固定朝畫面上方（S219）
     return { ...p, heading: Math.atan2(look.x, look.z), driving: !!this.driving };
   }
 
@@ -5242,7 +5267,7 @@ export class CityScene {
       return;
     }
     if (this.sync) return this.updateSync(now, dt);
-    const look = this.camera.getWorldDirection(new THREE.Vector3());
+    const look = this.moveDir(); // Retro：W 往畫面上方（S219）
     let move: Point | null = null;
     if (t.phase === 'air' && !this.paused) this.glide(t, look, dt);
     else if (t.phase === 'roof' && !this.paused) move = this.walkRoof(t.b, look, dt);
@@ -11461,7 +11486,7 @@ export class CityScene {
     this.attackAt = now;
     // 連續出拳時動作從頭播
     if (this.avatar?.pose === 'punch') this.avatar.actions.punch.reset().play();
-    const look = this.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
+    const look = this.actDir(); // Retro：人朝游標（S219）
     const others = this.fighters().map(([id, p]) => ({ id, ...p.shown }));
     this.resThreats.push({ x: this.eye.x, z: this.eye.z, r: SCARE.melee }); // 打人嚇到旁邊的居民（S53）
     // 巨人的後頸（S188）：刀砍得到就一刀斃命（巨人那邊照距離再驗一次）
@@ -12487,7 +12512,7 @@ export class CityScene {
     const st = this.rush;
     const c = this.rushStore;
     if (!st || !c || !this.inRush() || this.tumble || rushPhase(this.rushNow().t, st.wonAt) !== 'run') return false;
-    const look = this.camera.getWorldDirection(new THREE.Vector3());
+    const look = this.actDir(); // Retro：人朝游標（S219）
     const h = this.pixelOn ? (this.avatar?.root.rotation.y ?? 0) : Math.atan2(look.x, look.z);
     const dx = Math.sin(h);
     const dz = Math.cos(h);
@@ -13146,9 +13171,11 @@ export class CityScene {
     const dir = this.camera.getWorldDirection(new THREE.Vector3());
     const nozzle = hand.clone().add(new THREE.Vector3(Math.sin(h) * 0.05, 0.09, Math.cos(h) * 0.05));
     const center = new THREE.Vector3(pw.x, 0.04 + pig.lift + 0.1, pw.z);
-    const ray = new THREE.Ray(this.camera.position.clone(), dir);
-    const hit = ray.distanceSqToPoint(center) < 0.17 * 0.17 && center.distanceTo(nozzle) < 3;
-    const to = hit ? center : nozzle.clone().addScaledVector(dir, 1.4);
+    // Retro（S219）：照游標射線判斷有沒有噴到豬（射線從很遠的地方來，範圍放寬一點），沒噴到就往人朝游標的方向噴
+    const cursor = this.walkRetro ? this.retroCursorRay() : null;
+    const ray = cursor ?? new THREE.Ray(this.camera.position.clone(), dir);
+    const hit = ray.distanceSqToPoint(center) < (cursor ? 0.3 * 0.3 : 0.17 * 0.17) && center.distanceTo(nozzle) < 3;
+    const to = hit ? center : nozzle.clone().addScaledVector(cursor ? this.actDir() : dir, 1.4);
     if (!hit) to.y = Math.max(to.y, this.groundAt(to, feet) + 0.01);
     view.spray(nozzle, to, this.sprayKind, performance.now() / 1000);
     if (hit) sprayPig(pig, this.sprayKind, dt);
@@ -13609,7 +13636,7 @@ export class CityScene {
     if (!here || this.driving) return false;
     const npc = this.npcs.get(here.kind);
     if (!npc) return false;
-    const look = this.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
+    const look = this.actDir(); // Retro：人朝游標（S219）
     const to = punchTarget(this.eye, { x: look.x, z: look.z }, [{ id: 0, x: npc.x, z: npc.z }], WEAPONS.punch.range * 2);
     if (to === null) return false;
     this.hitNpc(here.kind);
@@ -17150,7 +17177,7 @@ export class CityScene {
     }
     const c = cabinAt(g, Date.now() / 1000, w.id);
     const [fw, stf] = moveInput(this.keys);
-    const look = this.camera.getWorldDirection(new THREE.Vector3());
+    const look = this.moveDir(); // Retro：W 往畫面上方（S219）
     const running = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
     const step = (fw || stf) && !this.paused ? WALK_SPEED * (running ? RUN_FACTOR : 1) * dt : 0;
     const move = step ? moveDir(look, fw, stf) : null;
@@ -20108,7 +20135,7 @@ export class CityScene {
     const r = this.activeRail;
     const w = this.railWalk!;
     const [fw, stf] = moveInput(this.keys);
-    const look = this.pixelOn ? new THREE.Vector3(0, 0, -1) : this.camera.getWorldDirection(new THREE.Vector3()); // 2D：W 往畫面上方
+    const look = this.pixelOn ? new THREE.Vector3(0, 0, -1) : this.moveDir(); // 2D、Retro：W 往畫面上方
     const running = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
     const step = (fw || stf) && !this.paused ? WALK_SPEED * (running ? RUN_FACTOR : 1) * dt : 0;
     const move = step ? moveDir(look, fw, stf) : null;
@@ -22350,6 +22377,15 @@ export class CityScene {
     return out;
   }
 
+  /** Retro 特寫（S219）：畫原本的 3D 鏡頭，照樣分段光照、低解析度、色階；不剖房間、不挖遮擋 */
+  private renderRetroCloseup() {
+    const art = this.retroArt;
+    setBands(art.on ? art.bands : 0);
+    cutawayOff();
+    if (!art.on) this.renderer.render(this.scene, this.camera);
+    else (this.lowRes ??= new LowRes()).render(this.renderer, this.scene, this.camera, art.pixel, art.levels);
+  }
+
   /**
    * Retro 2.5D 樣板這格（S210）：鏡頭跟著腳下、遮擋照人往鏡頭的方向挖，畫同一個 scene。
    * 霧照畫的鏡頭算距離，正交鏡頭在 retro.distance 外，霧的起訖這格往後推同樣的距離（畫完放回）。
@@ -22373,12 +22409,12 @@ export class CityScene {
     if (!walking && watched) this.retroOrbit.focus.set(watched.x, 0, watched.z);
     // 室內（S218）：只畫那個房間、鏡頭固定框住整個房間（房間太大框不下就照常跟著人）
     const room = walking ? this.retroRoom() : null;
-    const frame = room ? this.roomFrame(room, retro) : null;
+    const frame = room ? this.roomFrame(room, retro, { ...retro.params, ...ROOM_VIEW }) : null;
     const target = frame?.focus ?? (walking ? feet : this.retroOrbit.focus);
     const height = frame?.height ?? (walking ? retro.params.height : this.retroOrbit.height);
     // 開著 Retro 畫面處理時鏡頭對齊低解析度像素格（一個低解析度像素＝畫面高 ÷ 小畫面的列數）
     const rows = Math.floor(this.renderer.getDrawingBufferSize(new THREE.Vector2()).y / Math.max(1, Math.round(art.pixel) || 1)); // 跟 LowRes 同一個算法
-    retro.update(target, this.camera.aspect, dt, art.on ? height / rows : 0, height);
+    retro.update(target, this.camera.aspect, dt, art.on ? height / rows : 0, height, room ? ROOM_VIEW : undefined);
     if (walking && this.retroCut > 0) setCutaway({ x: feet.x, y: feet.y + 0.35, z: feet.z }, retro.toward(), this.retroCut);
     else cutawayOff();
     setRoom(room, retro.toward());
@@ -22447,7 +22483,7 @@ export class CityScene {
     if (h && this.inHome()) {
       const garage = insideBox(h.garage, this.eye);
       const upstairs = !garage && feet >= HOME_STORY * 0.45;
-      return { box: garage ? h.garage : h.box, floor: upstairs ? HOME_STORY : 0, ceil: upstairs ? HOME_H - 0.12 : HOME_STORY - 0.06 };
+      return { box: garage ? h.garage : h.box, floor: upstairs ? HOME_STORY : 0, ceil: upstairs ? HOME_H - 0.12 : HOME_STORY - 0.06, base: 0 }; // 二樓往下畫到一樓：挑空處看得到客廳
     }
     const shop = this.suburbs?.costco?.inner;
     if (shop && insideBox(shop, this.eye) && feet < COSTCO_WALL_H - 0.8) return { box: shop, floor: 0, ceil: COSTCO_WALL_H - 0.1 }; // 屋頂停車場不算
@@ -22455,13 +22491,13 @@ export class CityScene {
   }
 
   /** 房間的取景：框住地板到一層樓高的八個角（畫面高照比較大的那一軸，加一成邊）；框不下（超過 ROOM_FRAME_MAX）回 null，照常跟著人 */
-  private roomFrame(room: RetroRoom, retro: RetroView): { focus: THREE.Vector3; height: number } | null {
+  private roomFrame(room: RetroRoom, retro: RetroView, view: RetroCamParams): { focus: THREE.Vector3; height: number } | null {
     const b = room.box;
     const focus = new THREE.Vector3((b.minX + b.maxX) / 2, room.floor, (b.minZ + b.maxZ) / 2);
     const top = room.floor + Math.min(room.ceil - room.floor, 1);
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     for (const x of [b.minX, b.maxX]) for (const z of [b.minZ, b.maxZ]) for (const y of [room.floor, top]) {
-      const q = project(retro.params, focus, { x, y, z });
+      const q = project(view, focus, { x, y, z });
       minX = Math.min(minX, q.x); maxX = Math.max(maxX, q.x); minY = Math.min(minY, q.y); maxY = Math.max(maxY, q.y);
     }
     const height = Math.max(maxY - minY, (maxX - minX) / (this.camera.aspect || 1)) * 1.1;
@@ -22469,9 +22505,9 @@ export class CityScene {
     // 框的中心對到畫面中心（focus 投到畫面的原點，偏移換回地面上的位移）
     const cx = (minX + maxX) / 2;
     const cy = (minY + maxY) / 2;
-    const r = screenRight(retro.params);
-    const u = screenUp(retro.params);
-    const ground = retro.params.projection === 'tilt' ? 1 / Math.sin((retro.params.pitch * Math.PI) / 180) : 1;
+    const r = screenRight(view);
+    const u = screenUp(view);
+    const ground = view.projection === 'tilt' ? 1 / Math.sin((view.pitch * Math.PI) / 180) : 1;
     focus.x += r.x * cx + u.x * cy * ground;
     focus.z += r.z * cx + u.z * cy * ground;
     return { focus, height };
@@ -22937,10 +22973,11 @@ export class CityScene {
         this.camera.rotateZ(a.roll);
         this.camera.rotateX(a.pitch);
       }
-      const retro = this.liveRetro;
+      const retro = this.retroCloseup ? null : this.liveRetro;
       try {
         // 醉了：畫面扭曲、重影、模糊（drunkFx.ts，像 GTA 喝醉）；沒醉照常直接畫
         if (retro) this.renderRetro(retro, dt, now);
+        else if (this.retroCloseup) this.renderRetroCloseup();
         else if (sway) (this.drunkFx ??= new DrunkFx()).render(this.renderer, this.scene, this.camera, sway, now / 1000);
         else this.renderer.render(this.scene, this.camera);
         // 合體駕駛艙（S207）：城市畫完清掉深度再畫，外面的機體不會穿進來

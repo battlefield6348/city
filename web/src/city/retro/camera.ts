@@ -19,6 +19,11 @@ export type RetroCamParams = {
  * tilt、俯角 35°、方向 45°、畫面高 18。原本 S210 選的 shear 50°、畫面高 6 太像低解析度的 3D 俯視、視野太窄，使用者看過後改掉
  */
 export const DEFAULT_RETRO: RetroCamParams = { projection: 'tilt', pitch: 35, yaw: 45, height: 18 };
+/**
+ * 室內的鏡頭（S219，使用者給 RPG Maker 室內圖：正面看過去、北牆看得到牆面、南牆拿掉）：正北朝上的斜俯視。
+ * 用 tilt 不用 shear：客廳電視、夜店銀幕的播放器（CSS3DRenderer）不支援剪切投影，用 shear 洞的位置會對不上
+ */
+export const ROOM_VIEW: Pick<RetroCamParams, 'projection' | 'pitch' | 'yaw'> = { projection: 'tilt', pitch: 55, yaw: 0 };
 export const PITCH_RANGE = [30, 80] as const;
 /** 畫面高的範圍：下限放到很小是給烤圖用（一格只看 0.6 單位），開發面板的滑桿另外從 2 起 */
 export const HEIGHT_RANGE = [0.2, 80] as const;

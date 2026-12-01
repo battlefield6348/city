@@ -20,6 +20,8 @@ const FOLLOW = 12;
 export class RetroView {
   readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, RETRO_DISTANCE * 3);
   params: RetroCamParams;
+  /** 這格實際用的參數（室內時換成 ROOM_VIEW，S219）；toward、forward 照它 */
+  active: RetroCamParams;
   /** 鏡頭離焦點多遠（固定；霧照它往後推） */
   readonly distance = RETRO_DISTANCE;
   private readonly focus = new THREE.Vector3();
@@ -27,10 +29,12 @@ export class RetroView {
 
   constructor(params: Partial<RetroCamParams> = {}) {
     this.params = clampParams({ ...DEFAULT_RETRO, ...params });
+    this.active = this.params;
   }
 
   set(params: Partial<RetroCamParams>) {
     this.params = clampParams({ ...this.params, ...params });
+    this.active = this.params;
   }
 
   /** 第一次 update 之前鏡頭矩陣還是預設的，游標射線算不得（S213 審查） */
@@ -40,12 +44,12 @@ export class RetroView {
 
   /** 從目標往鏡頭的方向（遮擋判斷用） */
   toward(): Vec3 {
-    return towardCamera(this.params);
+    return towardCamera(this.active);
   }
 
   /** 地面上「畫面往上」的方向（W 往這邊走） */
   forward(): THREE.Vector3 {
-    const u = screenUp(this.params);
+    const u = screenUp(this.active);
     return new THREE.Vector3(u.x, 0, u.z);
   }
 
@@ -54,11 +58,12 @@ export class RetroView {
    * snap 是一個低解析度像素等於幾個世界單位（0 是不對齊）：鏡頭在畫面平面上的位置對齊這個格距，
    * 不然鏡頭每格移動零點幾個像素，整個畫面的像素一格一格閃動、看起來一頓一頓的（S215，使用者回報有點卡）
    */
-  update(target: THREE.Vector3, aspect: number, dt: number, snap = 0, height = this.params.height) {
+  update(target: THREE.Vector3, aspect: number, dt: number, snap = 0, height = this.params.height, view?: Partial<RetroCamParams>) {
+    this.active = view ? { ...this.params, ...view } : this.params;
     if (!this.placed || this.focus.distanceToSquared(target) > 100) this.focus.copy(target);
     else this.focus.lerp(target, 1 - Math.exp(-FOLLOW * dt));
     this.placed = true;
-    const p = this.params;
+    const p = this.active;
     const cam = this.camera;
     const half = height / 2; // 俯瞰用自己的畫面高（S216），走路用 params.height
     const depth = retroDepth(height);
