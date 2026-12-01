@@ -144,7 +144,7 @@ export function mergeStatic(root: THREE.Object3D, keep: (THREE.Object3D | undefi
     for (const o of list) {
       o.removeFromParent();
       o.geometry.dispose();
-      if (o !== first) (o.material as THREE.Material).dispose();
+      if (o !== first && o.material !== first.material) (o.material as THREE.Material).dispose(); // 同色共用一份材質的（市政大樓）不能放，合併後的還在用
     }
     saved += list.length - 1;
   }

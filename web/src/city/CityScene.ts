@@ -402,6 +402,8 @@ const SHADOW_NEAR = 50;
 const ARMY_CAR_R = 0.75; // 坦克、飛彈車撞牆時方框加多少（車頭車尾比一般車長，0.55 的話車頭插進牆裡）
 const MODEL_CHUNK = 20; // addModels 建築模型依位置分組的區塊邊長
 const CAR_CULL_PAD = 4; // placeCars 判斷車看不看得到時，車身外多留這麼多（用的是上一格的鏡頭）
+const TINY_CULL = 0.003; // 半徑 / 距離 小於這個就不畫（垂直視角 70 度、畫面 800 高時約 2 個像素的半徑）
+const TINY_CULL_NEAR = 6; // 這麼近的照畫（手上的東西、身邊的小物件）
 const FOG_CULL_EVERY = 100; // fogCull 名單最久沿用幾毫秒
 const FOG_CULL_MOVE = 3; // 鏡頭動超過這麼多就重算（霧 110 全白，差 3 的地方約九成六是霧色）
 const ANIM_NEAR = 20; // 骨架動畫每格更新的距離（S135-4）
@@ -19508,6 +19510,7 @@ export class CityScene {
     // 市政廣場（市中心）：市政大樓（S130 起開放，俯瞰點它開市政功能選單），路牌只寫名稱
     if (d.civic) {
       const hall = makeCityHall();
+      mergeStatic(hall); // 整棟不會動的方塊照材質合併（2026-11-30 效能：原本 93 塊各畫一次）
       hall.position.set(d.x + d.width / 2, PLATE_TOP, d.z + d.depth / 2);
       this.city.add(hall);
       this.hallObj = hall;
@@ -22524,6 +22527,7 @@ export class CityScene {
 
   /**
    * 霧外面的不畫（S135-2）：走路時霧在 fog.far 就完全是天空色，整個（包圍球）都在那外面的城裡、郊區網格這格先藏起來，畫完放回——畫面不變。
+   * 2026-11-30 起太小（畫面上一兩個像素）的網格一起藏（TINY_CULL）。
    * 量過：在城市中心走路時八卦山、松樹、園區、海這些都在霧外面，原本照畫，佔約四成三角形。
    * 不管：視錐剔除關掉的（車、特效：包圍球不準）、海（userData.beach：自己的霧比較淡）。俯瞰（霧在 460）不做。
    */
@@ -22553,7 +22557,10 @@ export class CityScene {
         const local = inst.isInstancedMesh ? (inst.boundingSphere ?? (inst.computeBoundingSphere(), inst.boundingSphere)) : (m.geometry.boundingSphere ?? (m.geometry.computeBoundingSphere(), m.geometry.boundingSphere));
         if (local) {
           sphere.copy(local).applyMatrix4(o.matrixWorld);
-          if (sphere.center.distanceTo(cam) - sphere.radius > (sea ? far * 2 : far)) {
+          const dist = sphere.center.distanceTo(cam);
+          // 太小、在畫面上只剩一兩個像素的也不畫（2026-11-30 使用者：又開始卡）：住家的碗、燈、浴室用品，市政大樓、神社、好市多的小零件，
+          // 在城裡遠遠看照畫，一個一個都是一次繪製（量到城裡走路時住家一棟就 438 次）；半徑 / 距離 小於 TINY_CULL 就這格先藏
+          if (dist - sphere.radius > (sea ? far * 2 : far) || (dist > TINY_CULL_NEAR && sphere.radius < dist * TINY_CULL)) {
             o.visible = false;
             hidden.push(o);
             return;
