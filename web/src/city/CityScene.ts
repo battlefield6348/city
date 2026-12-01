@@ -116,7 +116,7 @@ import type { ArcadeAnchor, ArcadeSession } from './arcade/cabinets';
 import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, type CostcoView, type DiscoMode, type HomeLightMode, type HomeView, type HomeUseState } from './costcoModel';
 import { createHomePig, feedHomePig, letPigOut, nearHomePig, nearHomePigBowl, nearHomePigMat, petHomePig, PIG_MUD, PIG_SPRAYER, shooHomePigFromMat, slapHomePig, sprayPig, stepHomePig, washProgress, washStage, type HomePig } from './homePig';
 import { makePlayerPigView, type PlayerPigView } from './homePigModel';
-import { followStep, inCone, type Follower } from './pigHorde';
+import { inCone, swarmStep, type Follower } from './pigHorde';
 import { packPigKind, PIG_FORM_MSG, rollPigForm, type PigFormKind, type PigPostureKind, type PigSkillKind } from './pigForm';
 import { PigSkillFx } from './pigSkills';
 import { createHomeCat, nearHomeCat, stepHomeCat, tapHomeCat, type HomeCat } from './homeCat';
@@ -16666,17 +16666,15 @@ export class CityScene {
     }
   }
 
-  // 豬群每格：一隻跟一隻排在玩家後面；玩家不是豬了（變回人類、死掉、離開城市）就冒煙散掉
+  // 豬群每格：以玩家為中心圍成一群跟著走（pigHorde.ts 的 swarmStep）；玩家不是豬了（變回人類、死掉、離開城市）就冒煙散掉
   private updatePigHorde(dt: number) {
     if (!this.pigHorde.length) return;
     if (!this.pigForm) return this.clearPigHorde(true);
-    let lead: { x: number; z: number } = this.eye;
+    swarmStep(this.pigHorde, this.eye, performance.now() / 1000, dt);
     for (const f of this.pigHorde) {
-      followStep(f, lead, dt);
       f.view.root.position.set(f.x, this.groundAt(f, this.feet()), f.z);
       f.view.root.rotation.y = f.heading;
       f.view.update(f.moving, f.moving, dt);
-      lead = f;
     }
   }
 
