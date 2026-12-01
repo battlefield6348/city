@@ -645,6 +645,10 @@ function layoutStatues(people) {
     const prop = { canvas: statueCanvas(p, former), x, y: y - 1, w: 1, h: 2, baseY: (y + 1) * T };
     STATUES.push({ person: p, x, y, former, prop });
     PROPS.push(prop);
+    // 有感謝信的（thanks.ts）：雕像左右各兩朵大花圍起來（2026-12-01 使用者：台座上的小花遠看不明顯）；雕像間隔 3 格，左右各一格是空的
+    if (thanksFor(p)) {
+      [['flowerR', x - 1, y], ['sunflower', x - 1, y - 1], ['flowerW', x + 1, y], ['flowerY', x + 1, y - 1]].forEach(([n, fx, fy]) => place(n, fx, fy, { solid: 'none' }));
+    }
   });
 }
 

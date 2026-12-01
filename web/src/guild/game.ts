@@ -8,6 +8,7 @@ import {
   INTERACTABLES, SEATS, DOOR, STATUES, top, refreshStatue,
 } from './world';
 import { state } from './store';
+import { thanksFor } from './thanks';
 import * as sfx from './sfx';
 
 const canvas = document.getElementById('game');
@@ -741,6 +742,22 @@ function render() {
     drawBubble(sx(a.x), sy(a.y - 18 - (a.emote && time < a.emoteUntil ? 14 : 0)) - 4, a.bubble);
   }
 
+  // 有感謝信的雕像（thanks.ts）：頭上一顆上下飄的愛心泡泡、周圍閃金色星星（2026-12-01 使用者：遠看要明顯）
+  ctx.save();
+  ctx.setTransform(Z, 0, 0, Z, -cam.x * Z, -cam.y * Z);
+  for (const st of STATUES) {
+    if (!thanksFor(st.person)) continue;
+    const cx = st.x * T + 8, topY = (st.y - 1) * T;
+    drawEmote(ctx, EMOTE.heart, cx, topY + 6 + Math.round(Math.sin(time * 3 + st.x) * 2));
+    for (let i = 0; i < 5; i++) {
+      const p = (time * 0.6 + i * 0.2) % 1;
+      if (Math.sin(time * 5 + i * 2.3) < 0.2) continue; // 一閃一閃
+      ctx.fillStyle = i % 2 ? '#ffd86b' : '#ffffff';
+      ctx.fillRect(Math.round(cx + Math.sin(i * 2.7 + time) * 9), Math.round(topY + 28 - p * 30), 1, 1);
+    }
+  }
+  ctx.restore();
+
   // 雕像底下的名牌（使用者要求一直顯示）：只畫畫面上看得到的；雕像間隔 3 格，太長的名字截短（滑鼠指著才顯示全名）
   const hoverStatue = mouse && !paused && !hoverActor && !hoverStation ? statueAt(mouse) : null;
   ctx.font = `${Math.max(11, fontPx - 6)}px Cubic11`;
@@ -753,7 +770,8 @@ function render() {
       while (name.length > 1 && ctx.measureText(name + '…').width > maxW) name = name.slice(0, -1);
       name += '…';
     }
-    drawTag(x, y, name, st.former ? '#c8c8b0' : '#ffffff');
+    if (thanksFor(st.person)) drawTag(x, y, `💌 ${name}`, '#3e2219', '#ffcd4b'); // 有感謝信的名牌金底
+    else drawTag(x, y, name, st.former ? '#c8c8b0' : '#ffffff');
   }
 
   if (hoverActor && !hoverActor.isPet) drawTag(sx(hoverActor.x), sy(hoverActor.y - 22) - fontPx, `點擊交談`, '#3e2219', '#ffcd4b');
