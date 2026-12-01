@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HTTP_PRACTICE, runCommand, type Site } from './practice';
+import { HTTP_PRACTICE, checkAnswer, isAsk, runCommand, shuffled, type Site } from './practice';
 
 const sites: Site[] = [{ host: 'ok.iini.test', ip: '10.20.0.1' }, { host: 'old.iini.test', ip: '10.20.0.2', cert: 'expired' }, { host: 'bad.iini.test', ip: '10.20.0.3', status: 502 }];
 const run = (l: string) => runCommand(sites, l).join('\n');
@@ -28,10 +28,33 @@ describe('模擬終端機 runCommand', () => {
     expect(run('ls')).toContain('command not found');
     expect(run('help')).toContain('nslookup');
   });
-  it('練習題每題剛好一個正解、每個選項都有解釋', () => {
-    for (const q of [...HTTP_PRACTICE.quiz, ...HTTP_PRACTICE.cases.map((c) => c.quiz)]) {
+  it('選擇題剛好一個正解、每個選項都有解釋', () => {
+    for (const q of [...HTTP_PRACTICE.quiz, ...HTTP_PRACTICE.cases.flatMap((c) => c.asks)]) {
+      if (isAsk(q)) continue;
       expect(q.choices.filter((c) => c.ok).length, q.q).toBe(1);
       expect(q.choices.every((c) => c.why), q.q).toBe(true);
     }
+  });
+  it('填答題的答案都查得到：出現在這個任務的指令輸出裡（不會出查不到的題）', () => {
+    for (const c of HTTP_PRACTICE.cases) {
+      const hosts = [...new Set((c.brief + c.asks.map((a) => a.q).join()).match(/[a-z0-9-]+\.iini\.test|10\.20\.\d+\.\d+/g) ?? [])];
+      const out = ['help', ...hosts.flatMap((h) => [`nslookup ${h}`, `curl -v https://${h}/`, `curl -I http://${h}/`])].map((l) => runCommand(c.sites, l).join('\n')).join('\n');
+      for (const a of c.asks.filter(isAsk)) expect(out, `${c.title}：${a.q}`).toContain(a.answers[0]);
+    }
+  });
+  it('填答比對忽略大小寫、空白、反引號與結尾斜線', () => {
+    const a = { q: '', answers: ['https://a.iini.test/'], hint: '', why: '' };
+    for (const ok of ['https://a.iini.test', ' HTTPS://A.iini.test/ ', '`https://a.iini.test/`']) expect(checkAnswer(a, ok), ok).toBe(true);
+    for (const bad of ['', 'http://a.iini.test/', 'a.iini.test']) expect(checkAnswer(a, bad), bad).toBe(false);
+  });
+});
+
+describe('選項打亂 shuffled', () => {
+  it('是 0..n-1 的排列，而且會換順序', () => {
+    const seq = [0.1, 0.9, 0.4, 0.7]; let k = 0;
+    const a = shuffled(4, () => seq[k++ % seq.length]!);
+    expect([...a].sort()).toEqual([0, 1, 2, 3]);
+    expect(a).not.toEqual([0, 1, 2, 3]);
+    expect(new Set(Array.from({ length: 50 }, () => shuffled(3)[0])).size).toBeGreaterThan(1);
   });
 });
