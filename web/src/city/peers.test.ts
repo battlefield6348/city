@@ -187,6 +187,13 @@ describe('電腦怪獸 nk（S129）', () => {
 });
 
 describe('/pig 變身同步 pg（S199）', () => {
+  it('病毒豬感染的居民 ih：是豬才收、壞資料整個不收', () => {
+    expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, pg: 4, ih: [3, 7] }, 8)?.horde).toEqual([3, 7]);
+    expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, ih: [3] }, 8)?.horde).toBeUndefined();
+    expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, pg: 4, ih: [3, -1] }, 8)?.horde).toBeUndefined();
+    expect(parsePeer({ m: 'walk', x: 0, z: 0, h: 0, pg: 4, ih: Array(61).fill(1) }, 8)?.horde).toBeUndefined();
+  });
+
   it('走路時 pg: 1~7 解析為 7 種大豬，且支援 pp 姿勢與 pa 技能同步', () => {
     expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 1 }, 8)?.pig).toBe('pink');
     expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, pg: 2 }, 8)?.pig).toBe('gold');

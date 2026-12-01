@@ -117,6 +117,7 @@ import { HOME_TV_COUNT, homeTvLabel, makeCostcoView, makeHomeView, makeLootBox, 
 import { createHomePig, feedHomePig, letPigOut, nearHomePig, nearHomePigBowl, nearHomePigMat, petHomePig, PIG_MUD, PIG_SPRAYER, shooHomePigFromMat, slapHomePig, sprayPig, stepHomePig, washProgress, washStage, type HomePig } from './homePig';
 import { makePlayerPigView, type PlayerPigView } from './homePigModel';
 import { inCone, swarmStep, type Follower } from './pigHorde';
+type HordePig = Follower & { id: number; view: PlayerPigView };
 import { packPigKind, PIG_FORM_MSG, rollPigForm, type PigFormKind, type PigPostureKind, type PigSkillKind } from './pigForm';
 import { PigSkillFx } from './pigSkills';
 import { createHomeCat, nearHomeCat, stepHomeCat, tapHomeCat, type HomeCat } from './homeCat';
@@ -2263,9 +2264,11 @@ export class CityScene {
   private pigActSeq = 0;
   private pigSkillCd = 0;
   private pigVenomTimer = 0;
-  // 病毒豬感染的豬群（2026-12-01 使用者）：被綠豬噴到的居民藏起來（pigInfected）、換成一隻綠豬跟在後面；變回人類就散掉、居民回來
+  // 病毒豬感染的豬群（2026-12-01 使用者）：被綠豬噴到的居民藏起來、換成一隻綠豬圍著跟；變回人類就散掉、居民回來
+  // 自己的 pigHorde、別人的 peerHordes（照他送的 ih），pigInfected 是兩邊所有被感染的居民（每格 updatePigHorde 重算）
   private pigInfected = new Set<number>();
-  private pigHorde: (Follower & { view: PlayerPigView })[] = [];
+  private pigHorde: HordePig[] = [];
+  private peerHordes = new Map<number, HordePig[]>();
   private ghostAlt = 0; // 幽靈豬自由飛行高度（Space 飛升 / D 下降）
   private venomHurtAt = 0; // 踩到別隻毒豬毒液的扣血節流
   private waterHitAt = new Map<number, number>(); // 水豬水槍每個目標的扣血節流
@@ -3363,6 +3366,7 @@ export class CityScene {
     if (this.scoutUniform) w.sc = 1; // 選了調查兵團角色：別人也畫成一直穿制服（S197）
     if (w.m === 'walk' && this.pigForm) {
       w.pg = packPigKind(this.pigFormKind);
+      if (this.pigHorde.length) w.ih = this.pigHorde.map((f) => f.id); // 病毒豬感染的居民（別人藏起來、畫豬群）
       if (this.pigPosture) {
         const ppMap: Record<PigPostureKind, 1 | 2 | 3 | 4 | 5 | 6 | 7> = {
           puddle: 1, woodsit: 2, lazysleep: 3, chant: 4, rage: 5, swear: 6, stand: 7
@@ -16653,39 +16657,71 @@ export class CityScene {
     }
   }
 
-  // 病毒豬噴毒感染居民：錐形裡還站著的居民變成一隻綠豬跟在後面；不設上限（居民本來就 8～30 人、被感染的不重生），不算犯罪、不加通緝（使用者）
+  // 病毒豬噴毒感染居民：錐形裡還站著的居民變成一隻綠豬圍著跟；不設上限（居民本來就 8～30 人、被感染的不重生），不算犯罪、不加通緝（使用者）
   private infectResidents(origin: THREE.Vector3, heading: number, range: number, minCos: number) {
+    const ids = this.pigHorde.map((f) => f.id);
     for (const p of this.residents?.list ?? []) {
-      if (p.state === 'down' || this.pigInfected.has(p.id) || !inCone(origin, heading, p, range, minCos)) continue;
-      this.pigInfected.add(p.id);
+      if (p.state !== 'down' && !this.pigInfected.has(p.id) && inCone(origin, heading, p, range, minCos)) ids.push(p.id);
+    }
+    this.pigHorde = this.syncHorde(this.pigHorde, ids, this.eye);
+  }
+
+  // 豬群照感染名單增減：新的從那個居民的位置冒煙變豬，不見的冒煙消失
+  private syncHorde(list: HordePig[], ids: number[], center: { x: number; z: number }): HordePig[] {
+    const want = new Set(ids);
+    for (const f of list) if (!want.has(f.id)) this.dropHordePig(f, true);
+    const out = list.filter((f) => want.has(f.id));
+    for (const id of ids) {
+      if (out.some((f) => f.id === id)) continue;
+      const p = this.residents?.list.find((r) => r.id === id) ?? center;
       const view = makePlayerPigView('green');
       view.root.scale.setScalar(0.7);
       this.scene.add(view.root);
-      this.pigHorde.push({ x: p.x, z: p.z, heading: p.heading, moving: false, view });
+      out.push({ id, x: p.x, z: p.z, heading: 0, moving: false, view });
       this.spawnPigSmoke(new THREE.Vector3(p.x, this.groundAt(p, 0), p.z), 'green');
     }
+    return out;
   }
 
-  // 豬群每格：以玩家為中心圍成一群跟著走（pigHorde.ts 的 swarmStep）；玩家不是豬了（變回人類、死掉、離開城市）就冒煙散掉
+  private dropHordePig(f: HordePig, smoke: boolean) {
+    if (smoke) this.spawnPigSmoke(new THREE.Vector3(f.x, this.groundAt(f, 0), f.z), 'green');
+    this.scene.remove(f.view.root);
+    f.view.dispose();
+  }
+
+  // 豬群每格：以玩家為中心圍成一群跟著走（pigHorde.ts 的 swarmStep）；自己不是豬了（變回人類、死掉、離開城市）就冒煙散掉；
+  // 別人的照他送的 ih 增減、圍著他畫出來的位置，他不再送（變回人類、離開）就散掉
   private updatePigHorde(dt: number) {
-    if (!this.pigHorde.length) return;
-    if (!this.pigForm) return this.clearPigHorde(true);
-    swarmStep(this.pigHorde, this.eye, performance.now() / 1000, dt);
-    for (const f of this.pigHorde) {
-      f.view.root.position.set(f.x, this.groundAt(f, this.feet()), f.z);
-      f.view.root.rotation.y = f.heading;
-      f.view.update(f.moving, f.moving, dt);
+    if (this.pigHorde.length && !this.pigForm) this.clearPigHorde(true);
+    const t = performance.now() / 1000;
+    const place = (fs: HordePig[], center: { x: number; z: number }, y: number | undefined) => {
+      swarmStep(fs, center, t, dt);
+      for (const f of fs) {
+        f.view.root.position.set(f.x, this.groundAt(f, y), f.z);
+        f.view.root.rotation.y = f.heading;
+        f.view.update(f.moving, f.moving, dt);
+      }
+    };
+    if (this.pigHorde.length) place(this.pigHorde, this.eye, this.feet());
+    for (const [id, fs] of this.peerHordes) {
+      const p = this.peers.get(id);
+      const next = this.syncHorde(fs, p?.state.horde ?? [], p?.shown ?? fs[0] ?? { x: 0, z: 0 });
+      if (!next.length) { this.peerHordes.delete(id); continue; }
+      this.peerHordes.set(id, next);
+      place(next, p!.shown, p!.state.level ?? undefined);
     }
+    for (const [id, p] of this.peers) if (p.state.horde?.length && !this.peerHordes.has(id)) this.peerHordes.set(id, this.syncHorde([], p.state.horde, p.shown));
+    this.pigInfected = new Set([...this.pigHorde, ...[...this.peerHordes.values()].flat()].map((f) => f.id));
   }
 
-  private clearPigHorde(smoke: boolean) {
-    for (const f of this.pigHorde) {
-      if (smoke) this.spawnPigSmoke(new THREE.Vector3(f.x, this.groundAt(f, this.feet()), f.z), 'green');
-      this.scene.remove(f.view.root);
-      f.view.dispose();
-    }
+  private clearPigHorde(smoke: boolean, all = false) {
+    for (const f of this.pigHorde) this.dropHordePig(f, smoke);
     this.pigHorde = [];
-    this.pigInfected.clear();
+    if (all) {
+      for (const fs of this.peerHordes.values()) for (const f of fs) this.dropHordePig(f, false);
+      this.peerHordes.clear();
+    }
+    this.pigInfected = new Set([...this.peerHordes.values()].flat().map((f) => f.id));
   }
 
   /** Z 鍵：水豬水窪／木頭豬坐下長葉／懶豬趴枕頭／火焰豬全身怒火／格鬥豬召喚 JOJO 替身酷豬。 */
@@ -19637,7 +19673,7 @@ export class CityScene {
     if (this.leviFlash) disposeLeviFlash(this.leviFlash);
     stopTitanTheme();
     stopTitanicTheme();
-    this.clearPigHorde(false);
+    this.clearPigHorde(false, true);
     this.clearScouts();
     for (const h of this.horses.values()) dropHorse(h);
     this.horses.clear();

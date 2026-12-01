@@ -45,6 +45,7 @@ export interface PeerState {
   pig?: PigFormKind; // /pig 變身大豬（S199，走路時送 pg: 1~13）
   pigPose?: PigPostureKind; // 水豬水窪（1）／木頭豬坐下長葉（2）
   pigAct?: { kind: PigSkillKind; seq: number }; // 火焰豬噴火(1)／水豬水槍(2)／木頭豬飛葉快刀(3) + 序號
+  horde?: number[]; // 病毒豬感染的居民編號（送 ih，2026-12-01）：別人把這些居民藏起來、在他身邊畫豬群
   gas?: 1 | 2; // 鉤索飛行噴瓦斯：1 一般、2 噴氣／收繩噴得多（og）
   hook?: { x: number; y: number; z: number }; // 鉤索釘點（oa），別人畫一條繩子從他腰拉過去
   levi?: boolean; // 鉤索旋轉斬中（lv）
@@ -104,6 +105,7 @@ export interface PeerWire {
   sc?: 1; // 一直穿調查兵團衣服（S197）
   cb?: number[]; // 合體機器人報到（S207）：[角色 0 頭胸／1 手／2 腳, 出擊時間毫秒]
   pg?: PigWireCode; // /pig 變身大豬（1~13 種款式）
+  ih?: number[]; // 病毒豬感染的居民編號（最多 MAX_HORDE）
   pp?: 1 | 2 | 3 | 4 | 5 | 6 | 7; // 豬特殊姿勢（1 水窪、2 木頭坐下、3 懶豬趴枕、4 天使念佛、5 火焰怒火、6 黑豬髒話、7 格鬥JOJO替身）
   pa?: [1 | 2 | 3 | 4 | 5 | 6 | 7, number]; // 豬主動技能：[1 噴火／2 水槍／3 飛葉快刀／4 幽靈索命／5 毒液噴射／6 黃金噴鈔／7 替身豬腳連打, 序號]
   og?: 1 | 2; // 鉤索飛行噴瓦斯（別人照他的位置畫白煙）
@@ -131,6 +133,7 @@ export const STALE_AFTER = 5; // 多久沒收到就當離開了（斷線沒發 l
 export const HIDDEN_STALE_AFTER = 90;
 export const TELEPORT = 5; // 一次差這麼遠就直接跳過去（剛出現、「前往」、重新落地）
 const MAX_COORD = 10000;
+export const MAX_HORDE = 60; // 病毒豬感染的居民最多收幾個（居民 8～30 人，留餘裕）
 const MAX_DIP = 2; // 開車時路面最低（地下道約 −0.9）
 const MAX_JUMP = 150; // 離地高度上限：跳躍約 0.27，頂樓跳傘（S36）是蓋好層數 × 0.8，直升機再加離屋頂 MAX_ALT 30（2026-11-04 疊樓後 50 層的樓頂起飛到 70，原本 60 會被夾低）
 const MAX_TILT = 1.2; // 飛機仰角、傾斜上限（實際最多約 0.6）
@@ -208,6 +211,7 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     ...(d.m === 'walk' && Array.isArray(d.pa) && d.pa.length === 2 && typeof d.pa[0] === 'number' && d.pa[0] >= 1 && d.pa[0] <= 7 && Number.isInteger(d.pa[0]) && typeof d.pa[1] === 'number' && Number.isInteger(d.pa[1]) && d.pa[1] > 0
       ? { pigAct: { kind: (['fire', 'water', 'leaf', 'haunt', 'venom', 'cash', 'standpunch'] as const)[d.pa[0] - 1]!, seq: d.pa[1] } }
       : {}),
+    ...(d.m === 'walk' && d.pg !== undefined && Array.isArray(d.ih) && d.ih.length <= MAX_HORDE && d.ih.every((n) => Number.isInteger(n) && n >= 0) ? { horde: d.ih as number[] } : {}),
     ...(d.m === 'walk' && (d.og === 1 || d.og === 2) ? { gas: d.og } : {}),
     ...(d.m === 'walk' && d.lv === 1 ? { levi: true } : {}),
     ...(d.m === 'walk' && Array.isArray(d.oa) && d.oa.length === 3 && d.oa.every((n) => finite(n) && Math.abs(n) <= MAX_COORD) ? { hook: { x: d.oa[0], y: d.oa[1], z: d.oa[2] } } : {}),
