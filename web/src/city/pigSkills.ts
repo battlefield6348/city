@@ -17,8 +17,21 @@ interface SkillParticle {
   vz: number;
   age: number;
   life: number;
-  kind: 'fire' | 'water' | 'haunt';
+  kind: 'fire' | 'water' | 'haunt' | 'venom' | 'standpunch';
   baseScale: number;
+}
+
+interface CashBill {
+  mesh: THREE.Mesh;
+  vx: number;
+  vy: number;
+  vz: number;
+  spinY: number;
+  spinX: number;
+  floorY: number;
+  landed: boolean;
+  age: number;
+  life: number;
 }
 
 export interface LeafProjectile {
@@ -34,6 +47,37 @@ export interface LeafProjectile {
 }
 
 const MAX_VENOM = 48;
+const MAX_CASH = 140;
+
+let cachedCashTex: THREE.CanvasTexture | null = null;
+function getCashTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  if (cachedCashTex) return cachedCashTex;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  ctx.fillStyle = '#dcfce7';
+  ctx.fillRect(0, 0, 128, 64);
+  ctx.strokeStyle = '#15803d';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(4, 4, 120, 56);
+  ctx.fillStyle = '#bbf7d0';
+  ctx.fillRect(10, 10, 108, 44);
+  ctx.strokeStyle = '#ca8a04';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(12, 12, 104, 40);
+  ctx.fillStyle = '#14532d';
+  ctx.font = 'bold 28px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('$1000', 64, 34);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedCashTex = tex;
+  return tex;
+}
 
 /**
  * 7 種元素大豬的世界空間特效管理器：
@@ -47,9 +91,11 @@ export class PigSkillFx {
   private venoms: VenomDecal[] = [];
   private particles: SkillParticle[] = [];
   private leaves: LeafProjectile[] = [];
+  private bills: CashBill[] = [];
 
   private readonly venomGeo = new THREE.CircleGeometry(0.16, 12);
   private readonly sphereGeo = new THREE.SphereGeometry(1, 7, 6);
+  private readonly cashGeo = new THREE.PlaneGeometry(0.17, 0.09);
   private readonly leafGeo = (() => {
     const s = new THREE.Shape();
     s.moveTo(0, -0.09);
@@ -122,6 +168,151 @@ export class PigSkillFx {
         age: 0,
         life: 0.55 + Math.random() * 0.25,
         kind: 'haunt',
+        baseScale
+      });
+    }
+  }
+
+  /** 毒豬噴毒：往前噴射劇毒螢光綠紫毒液霧滴，並在落點留下毒液漬。 */
+  spawnVenomSpray(origin: THREE.Vector3, heading: number, fromPeer = false) {
+    const fx = Math.sin(heading);
+    const fz = Math.cos(heading);
+    const colors = ['#22c55e', '#4ade80', '#86efac', '#a855f7'];
+    for (let i = 0; i < 18; i++) {
+      const spread = (Math.random() - 0.5) * 0.28;
+      const a = heading + spread;
+      const spd = 3.2 + Math.random() * 2.2;
+      const mat = new THREE.MeshBasicMaterial({
+        color: colors[i % colors.length]!,
+        transparent: true,
+        opacity: 0.86,
+        depthWrite: false
+      });
+      const mesh = new THREE.Mesh(this.sphereGeo, mat);
+      const baseScale = 0.038 + Math.random() * 0.032;
+      mesh.position.set(origin.x + fx * 0.34, origin.y + 0.24 + (Math.random() - 0.5) * 0.05, origin.z + fz * 0.34);
+      mesh.scale.setScalar(baseScale);
+      this.root.add(mesh);
+      this.particles.push({
+        mesh,
+        vx: Math.sin(a) * spd,
+        vy: 0.14 + (Math.random() - 0.3) * 0.24,
+        vz: Math.cos(a) * spd,
+        age: 0,
+        life: 0.48 + Math.random() * 0.24,
+        kind: 'venom',
+        baseScale
+      });
+    }
+    this.addVenom(origin.x + fx * 1.15, origin.y, origin.z + fz * 1.15, fromPeer);
+  }
+
+  private pushCashBill(x: number, y: number, z: number, vx: number, vy: number, vz: number, floorY: number) {
+    if (this.bills.length >= MAX_CASH) {
+      const old = this.bills.shift()!;
+      this.root.remove(old.mesh);
+      (old.mesh.material as THREE.Material).dispose();
+    }
+    const tex = getCashTexture();
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex ?? undefined,
+      color: tex ? '#ffffff' : '#86efac',
+      transparent: true,
+      opacity: 0.96,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3
+    });
+    const mesh = new THREE.Mesh(this.cashGeo, mat);
+    mesh.position.set(x, y, z);
+    mesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI * 2, Math.random() * Math.PI);
+    mesh.renderOrder = 8;
+    this.root.add(mesh);
+    this.bills.push({
+      mesh,
+      vx,
+      vy,
+      vz,
+      spinY: (Math.random() - 0.5) * 8,
+      spinX: (Math.random() - 0.5) * 7,
+      floorY: floorY + 0.022 + Math.random() * 0.016,
+      landed: false,
+      age: 0,
+      life: 9.5 + Math.random() * 3.0
+    });
+  }
+
+  /** 黃金豬噴鈔票：朝前方噴出一堆 $1000 鈔票，掉到地上累積一陣子再淡出消失。 */
+  spawnCashSpray(origin: THREE.Vector3, heading: number) {
+    const fx = Math.sin(heading);
+    const fz = Math.cos(heading);
+    for (let i = 0; i < 8; i++) {
+      const a = heading + (Math.random() - 0.5) * 0.55;
+      const spd = 2.0 + Math.random() * 2.4;
+      this.pushCashBill(
+        origin.x + fx * 0.32,
+        origin.y + 0.30 + Math.random() * 0.08,
+        origin.z + fz * 0.32,
+        Math.sin(a) * spd,
+        0.9 + Math.random() * 0.9,
+        Math.cos(a) * spd,
+        origin.y
+      );
+    }
+  }
+
+  /** 黃金豬被打時爆出一地鈔票（向四周散落並累積在地上一段時間後消失）。 */
+  spawnCashBurst(origin: THREE.Vector3) {
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
+      const spd = 0.8 + Math.random() * 1.4;
+      this.pushCashBill(
+        origin.x,
+        origin.y + 0.34 + Math.random() * 0.12,
+        origin.z,
+        Math.sin(a) * spd,
+        1.4 + Math.random() * 1.1,
+        Math.cos(a) * spd,
+        origin.y
+      );
+    }
+  }
+
+  /** 格鬥豬 JOJO 替身豬腳連打衝擊波（紫金歐拉歐拉殘影）。 */
+  spawnStandPunch(origin: THREE.Vector3, heading: number) {
+    const fx = Math.sin(heading);
+    const fz = Math.cos(heading);
+    const rx = Math.cos(heading);
+    const rz = -Math.sin(heading);
+    const colors = ['#a855f7', '#c084fc', '#e879f9', '#fde047'];
+    for (let i = 0; i < 14; i++) {
+      const side = (Math.random() - 0.5) * 0.42;
+      const a = heading + (Math.random() - 0.5) * 0.18;
+      const spd = 4.6 + Math.random() * 2.4;
+      const mat = new THREE.MeshBasicMaterial({
+        color: colors[i % colors.length]!,
+        transparent: true,
+        opacity: 0.82,
+        depthWrite: false
+      });
+      const mesh = new THREE.Mesh(this.sphereGeo, mat);
+      const baseScale = 0.048 + Math.random() * 0.036;
+      mesh.position.set(
+        origin.x + fx * 0.45 + rx * side,
+        origin.y + 0.32 + (Math.random() - 0.5) * 0.24,
+        origin.z + fz * 0.45 + rz * side
+      );
+      mesh.scale.set(baseScale * 0.9, baseScale * 0.9, baseScale * 1.8);
+      this.root.add(mesh);
+      this.particles.push({
+        mesh,
+        vx: Math.sin(a) * spd,
+        vy: (Math.random() - 0.5) * 0.35,
+        vz: Math.cos(a) * spd,
+        age: 0,
+        life: 0.24 + Math.random() * 0.14,
+        kind: 'standpunch',
         baseScale
       });
     }
@@ -255,7 +446,8 @@ export class PigSkillFx {
       p.mesh.position.x += p.vx * step;
       p.mesh.position.y += p.vy * step;
       p.mesh.position.z += p.vz * step;
-      if (p.kind === 'water') p.vy -= 4.2 * step;
+      if (p.kind === 'water' || p.kind === 'venom') p.vy -= 4.2 * step;
+      else if (p.kind === 'standpunch') p.vy *= 0.9;
       else p.vy += 0.5 * step;
       const s = p.baseScale * (p.kind === 'fire' ? 1 + t * 1.4 : 1 - t * 0.35);
       p.mesh.scale.setScalar(Math.max(0.005, s));
@@ -276,18 +468,51 @@ export class PigSkillFx {
         this.leaves.splice(i, 1);
       }
     }
+
+    for (let i = this.bills.length - 1; i >= 0; i--) {
+      const b = this.bills[i]!;
+      b.age += step;
+      if (b.age >= b.life) {
+        this.root.remove(b.mesh);
+        (b.mesh.material as THREE.Material).dispose();
+        this.bills.splice(i, 1);
+        continue;
+      }
+      if (!b.landed) {
+        b.vy -= 4.8 * step;
+        b.vx *= Math.max(0, 1 - 1.6 * step);
+        b.vz *= Math.max(0, 1 - 1.6 * step);
+        b.mesh.position.x += b.vx * step;
+        b.mesh.position.y += b.vy * step;
+        b.mesh.position.z += b.vz * step;
+        b.mesh.rotation.y += b.spinY * step;
+        b.mesh.rotation.x += b.spinX * step;
+        if (b.mesh.position.y <= b.floorY) {
+          b.landed = true;
+          b.mesh.position.y = b.floorY;
+          b.mesh.rotation.set(-Math.PI / 2, b.mesh.rotation.y, 0);
+        }
+      }
+      if (b.age > b.life - 1.5) {
+        const fade = Math.max(0, (b.life - b.age) / 1.5);
+        (b.mesh.material as THREE.MeshBasicMaterial).opacity = 0.96 * fade;
+      }
+    }
   }
 
   dispose() {
     for (const v of this.venoms) (v.mesh.material as THREE.Material).dispose();
     for (const p of this.particles) (p.mesh.material as THREE.Material).dispose();
     for (const l of this.leaves) (l.mesh.material as THREE.Material).dispose();
+    for (const b of this.bills) (b.mesh.material as THREE.Material).dispose();
     this.venoms = [];
     this.particles = [];
     this.leaves = [];
+    this.bills = [];
     this.venomGeo.dispose();
     this.sphereGeo.dispose();
     this.leafGeo.dispose();
+    this.cashGeo.dispose();
     this.root.removeFromParent();
   }
 }

@@ -14,8 +14,8 @@ export type PigFormKind =
   | 'ghost'
   | 'gold';
 
-export type PigSkillKind = 'fire' | 'water' | 'leaf' | 'haunt';
-export type PigPostureKind = 'puddle' | 'woodsit' | 'lazysleep' | 'chant';
+export type PigSkillKind = 'fire' | 'water' | 'leaf' | 'haunt' | 'venom' | 'cash' | 'standpunch';
+export type PigPostureKind = 'puddle' | 'woodsit' | 'lazysleep' | 'chant' | 'rage' | 'swear' | 'stand';
 export type PigWireCode = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13;
 
 const KIND_TO_WIRE: Record<PigFormKind, PigWireCode> = {
@@ -99,16 +99,16 @@ export const PIG_FORM_MSG: Record<PigFormKind, string> = {
 
 export const PIG_SKILL_HINT: Record<PigFormKind, string> = {
   pink: '🐷 粉紅大豬 · 輸入 /pig 重抽 · /people 變回人類',
-  black: '🖤 黑豬（灰塵環繞）· 輸入 /pig 重抽 · /people 變回人類',
-  green: '💚 毒系綠豬（移動留毒液，踩到扣血）· /people 變回人類',
-  fire: '🔥 火焰豬 · 長按 X 噴火烤別的豬 · /people 變回人類',
+  black: '🖤 黑豬 · 按 X 嘴巴飆髒話氣泡（你他媽%^&$@!）· /people 變回人類',
+  green: '💚 毒系綠豬 · 長按 X 噴毒液攻擊 · 移動留毒液踩到扣血',
+  fire: '🔥 火焰豬 · 長按 X 噴火烤別的豬 · 按 Z 全身發出怒火',
   water: '💧 水豬 · 長按 X 噴水槍攻擊 · 按 Z 生成魚游水窪（移動消失）',
   wood: '🌿 木頭豬 · 長按 X 飛葉快刀 · 按 Z 原地坐下長葉子',
-  fighter: '🥊 格鬥豬（腳戴拳套）· 輸入 /pig 重抽 · /people 變回人類',
+  fighter: '🥊 格鬥豬 · 按 Z 召喚 JOJO 替身酷豬 · 按 X 替身豬腳連打攻擊',
   angel: '😇 天使豬 · 按 X 開關念佛經（旁人聽滿 5 秒直接超度）',
   fairy: '🧚 妖精豬（白色翅膀）· 輸入 /pig 重抽 · /people 變回人類',
   lazy: '😴 懶豬 · 按 Z 趴上枕頭睡覺（移動起身）· /people 變回人類',
   chubby: '🐷 肥豬（肉嘟嘟）· 輸入 /pig 重抽 · /people 變回人類',
   ghost: '👻 幽靈豬 · 空白鍵飛升 / D 下降 · 按 X 索命變幽靈豬（穿牆免傷）',
-  gold: '✨ 傳說黃金豬 · 輸入 /pig 重抽 · /people 變回人類'
+  gold: '✨ 傳說黃金豬（無敵不死）· 長按 X 噴鈔票砸人 · 被打也會掉錢滿地'
 };

@@ -15,6 +15,7 @@ export interface PlayerPigView {
   root: THREE.Group;
   setKind: (kind: PigFormKind) => void;
   setRoasted: (sec: number) => void;
+  triggerStandPunch: () => void;
   update: (moving: boolean, running: boolean, dt: number, seated?: boolean, posture?: PigPostureKind | null) => void;
   dispose: () => void;
 }
@@ -522,20 +523,306 @@ function getSutraCharTexture(ch: string): THREE.CanvasTexture | null {
   return tex;
 }
 
-function makeBoxingGlove(): THREE.Group {
+function makeBoxingGlove(side: 1 | -1 = 1): THREE.Group {
   const g = new THREE.Group();
   const red = new THREE.MeshLambertMaterial({ color: '#dc2626' });
+  const darkRed = new THREE.MeshLambertMaterial({ color: '#991b1b' });
   const white = new THREE.MeshLambertMaterial({ color: '#f8fafc' });
-  const mitt = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 8), red);
-  mitt.scale.set(0.95, 0.85, 1.25);
-  mitt.position.set(0, 0, 0.02);
+  // 垂直護腕袖口：直接套在豬腳踝上，讓豬腳「穿進」拳套裡
+  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.048, 0.058, 12), white);
+  cuff.position.set(0, 0.048, 0);
+  const lace = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.042, 0.014), darkRed);
+  lace.position.set(0, 0.048, 0.045);
+  // 紅色厚實拳套主體包覆整個腳掌並往前突出
+  const mitt = new THREE.Mesh(new THREE.SphereGeometry(0.056, 12, 10), red);
+  mitt.scale.set(1.0, 0.82, 1.32);
+  mitt.position.set(0, 0.008, 0.026);
   const thumb = new THREE.Mesh(new THREE.SphereGeometry(0.024, 8, 6), red);
-  thumb.position.set(0.036, 0.012, 0.03);
-  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.038, 0.036, 10), white);
-  cuff.rotation.x = Math.PI / 2;
-  cuff.position.set(0, 0, -0.042);
-  g.add(mitt, thumb, cuff);
+  thumb.position.set(-side * 0.042, 0.014, 0.036);
+  g.add(cuff, lace, mitt, thumb);
   return g;
+}
+
+const SWEAR_LINES = [
+  '你他媽%^&$@!',
+  '幹#$@!%?!',
+  '靠北&%$#@!',
+  '三小*@!#$%',
+  '操!%$#&@!'
+] as const;
+
+const swearTexCache = new Map<string, THREE.CanvasTexture>();
+function getSwearBubbleTexture(text: string): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const hit = swearTexCache.get(text);
+  if (hit) return hit;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 112;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  // 漫畫白底黑框對話框＋指向左下（嘴巴方向）的尖角
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#111827';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.roundRect(10, 8, 236, 74, 18);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(42, 80);
+  ctx.lineTo(22, 106);
+  ctx.lineTo(70, 80);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // 蓋掉三角形接縫
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(42, 74, 28, 10);
+  ctx.fillStyle = '#b91c1c';
+  ctx.font = 'bold 28px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 128, 46);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  swearTexCache.set(text, tex);
+  return tex;
+}
+
+let cachedRageTex: THREE.CanvasTexture | null = null;
+function getRageSunburstTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  if (cachedRageTex) return cachedRageTex;
+  const sz = 256;
+  const c = document.createElement('canvas');
+  c.width = sz;
+  c.height = sz;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  const cx = sz / 2;
+  const cy = sz / 2;
+  const rad = ctx.createRadialGradient(cx, cy, 8, cx, cy, sz / 2);
+  rad.addColorStop(0, 'rgba(255, 245, 180, 0.95)');
+  rad.addColorStop(0.28, 'rgba(251, 146, 60, 0.72)');
+  rad.addColorStop(0.62, 'rgba(239, 68, 68, 0.36)');
+  rad.addColorStop(1, 'rgba(185, 28, 28, 0)');
+  ctx.fillStyle = rad;
+  ctx.fillRect(0, 0, sz, sz);
+  ctx.save();
+  ctx.translate(cx, cy);
+  const rays = 14;
+  for (let i = 0; i < rays; i++) {
+    ctx.rotate((Math.PI * 2) / rays);
+    const g = ctx.createLinearGradient(0, 0, sz / 2, 0);
+    g.addColorStop(0, 'rgba(254, 240, 138, 0.85)');
+    g.addColorStop(0.5, 'rgba(249, 115, 22, 0.48)');
+    g.addColorStop(1, 'rgba(220, 38, 38, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(0, -3);
+    ctx.lineTo(sz / 2, -14);
+    ctx.lineTo(sz / 2, 14);
+    ctx.lineTo(0, 3);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedRageTex = tex;
+  return tex;
+}
+
+let cachedStandAuraTex: THREE.CanvasTexture | null = null;
+function getStandAuraTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  if (cachedStandAuraTex) return cachedStandAuraTex;
+  const sz = 256;
+  const c = document.createElement('canvas');
+  c.width = sz;
+  c.height = sz;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  const cx = sz / 2;
+  const cy = sz / 2;
+  const rad = ctx.createRadialGradient(cx, cy, 10, cx, cy, sz / 2);
+  rad.addColorStop(0, 'rgba(245, 208, 254, 0.92)');
+  rad.addColorStop(0.35, 'rgba(192, 132, 252, 0.65)');
+  rad.addColorStop(0.7, 'rgba(126, 34, 206, 0.3)');
+  rad.addColorStop(1, 'rgba(88, 28, 135, 0)');
+  ctx.fillStyle = rad;
+  ctx.fillRect(0, 0, sz, sz);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedStandAuraTex = tex;
+  return tex;
+}
+
+let cachedMenacingTex: THREE.CanvasTexture | null = null;
+function getMenacingTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  if (cachedMenacingTex) return cachedMenacingTex;
+  const c = document.createElement('canvas');
+  c.width = 96;
+  c.height = 96;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  ctx.font = 'bold 64px serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.strokeStyle = '#1e1b4b';
+  ctx.lineWidth = 8;
+  ctx.strokeText('ゴ', 48, 52);
+  ctx.fillStyle = '#c026d3';
+  ctx.fillText('ゴ', 48, 52);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedMenacingTex = tex;
+  return tex;
+}
+
+/** 格鬥豬 JOJO 替身「白金豬靈」：半透明紫藍酷炫大豬＋紅色圍巾＋金色護肩＋可往前連打的半透明豬腳！ */
+function makeJojoStandPig() {
+  const root = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: '#c4b5fd',
+    emissive: '#7c3aed',
+    emissiveIntensity: 0.65,
+    transparent: true,
+    opacity: 0.56,
+    roughness: 0.25,
+    depthWrite: false
+  });
+  const darkHairMat = new THREE.MeshStandardMaterial({
+    color: '#312e81',
+    emissive: '#4c1d95',
+    emissiveIntensity: 0.55,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false
+  });
+  const scarfMat = new THREE.MeshStandardMaterial({
+    color: '#ef4444',
+    emissive: '#b91c1c',
+    emissiveIntensity: 0.45,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false
+  });
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: '#fde047',
+    emissive: '#f59e0b',
+    emissiveIntensity: 0.6,
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false
+  });
+  const hoofMat = new THREE.MeshStandardMaterial({
+    color: '#e9d5ff',
+    emissive: '#a855f7',
+    emissiveIntensity: 0.85,
+    transparent: true,
+    opacity: 0.68,
+    depthWrite: false
+  });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: '#e0f2fe', transparent: true, opacity: 0.95 });
+
+  // 健壯半透明酷豬上半身
+  const torso = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 12), bodyMat);
+  torso.scale.set(1.18, 1.05, 0.92);
+  torso.position.set(0, 0.14, 0);
+  // 帥氣豬頭＋豬鼻子＋怒視白金雙眼
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.155, 14, 12), bodyMat);
+  head.position.set(0, 0.42, 0.04);
+  const snout = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.068, 0.07, 12), hoofMat);
+  snout.rotation.x = Math.PI / 2;
+  snout.position.set(0, 0.39, 0.19);
+  const earL = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.11, 6), bodyMat);
+  earL.position.set(0.12, 0.54, 0.03);
+  earL.rotation.z = -0.35;
+  const earR = earL.clone();
+  earR.position.x = -0.12;
+  earR.rotation.z = 0.35;
+  const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.016, 0.02), eyeMat);
+  eyeL.position.set(0.055, 0.445, 0.17);
+  eyeL.rotation.z = -0.22;
+  const eyeR = eyeL.clone();
+  eyeR.position.x = -0.055;
+  eyeR.rotation.z = 0.22;
+  // 白金之星風金色頭帶＋狂野刺蝟頭毛
+  const headband = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.014, 8, 22), goldMat);
+  headband.rotation.x = Math.PI / 2;
+  headband.position.set(0, 0.48, 0.04);
+  for (let i = 0; i < 6; i++) {
+    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.17, 6), darkHairMat);
+    const a = -0.9 + (i / 5) * 1.8;
+    spike.position.set(Math.sin(a) * 0.1, 0.57 + Math.cos(a) * 0.04, -0.02 - Math.abs(a) * 0.04);
+    spike.rotation.set(-0.35, 0, -a * 0.65);
+    root.add(spike);
+  }
+  // 經典紅色飄逸圍巾＋寬厚金色護肩
+  const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.036, 10, 22), scarfMat);
+  scarf.rotation.x = Math.PI / 2 + 0.18;
+  scarf.position.set(0, 0.31, 0.02);
+  const pauldronL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.08, 0.15), goldMat);
+  pauldronL.position.set(0.26, 0.28, 0);
+  pauldronL.rotation.z = -0.2;
+  const pauldronR = pauldronL.clone();
+  pauldronR.position.x = -0.26;
+  pauldronR.rotation.z = 0.2;
+
+  // 兩隻粗壯半透明豬腳（可往前猛擊攻擊人！）
+  const makeStandHoof = (side: 1 | -1) => {
+    const leg = new THREE.Group();
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.068, 0.24, 10), bodyMat);
+    arm.rotation.x = Math.PI / 2;
+    arm.position.set(0, 0, 0.12);
+    const hoof = new THREE.Mesh(new THREE.SphereGeometry(0.078, 10, 8), hoofMat);
+    hoof.scale.set(1.0, 0.88, 1.3);
+    hoof.position.set(0, 0, 0.25);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.066, 0.032, 10), goldMat);
+    band.rotation.x = Math.PI / 2;
+    band.position.set(0, 0, 0.17);
+    leg.add(arm, hoof, band);
+    leg.position.set(side * 0.27, 0.15, 0.06);
+    return leg;
+  };
+  const leftHoof = makeStandHoof(1);
+  const rightHoof = makeStandHoof(-1);
+
+  // 紫色 JOJO 替身靈氣光環
+  const auraMat = new THREE.SpriteMaterial({
+    map: getStandAuraTexture() ?? undefined,
+    color: '#e879f9',
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.SrcAlphaFactor,
+    blendDst: THREE.OneFactor,
+    blendEquation: THREE.AddEquation,
+    blendSrcAlpha: THREE.ZeroFactor,
+    blendDstAlpha: THREE.OneFactor,
+    blendEquationAlpha: THREE.AddEquation
+  });
+  const aura = new THREE.Sprite(auraMat);
+  aura.position.set(0, 0.26, -0.05);
+  aura.scale.set(1.15, 1.25, 1);
+
+  // 漂浮「ゴゴゴ」威壓字
+  const menTex = getMenacingTexture();
+  const menSprites = [0, 1].map((i) => {
+    const mat = new THREE.SpriteMaterial({ map: menTex ?? undefined, transparent: true, opacity: 0.85, depthWrite: false });
+    const sp = new THREE.Sprite(mat);
+    sp.scale.setScalar(0.16);
+    sp.position.set(i === 0 ? 0.36 : -0.36, 0.46 + i * 0.1, -0.04);
+    root.add(sp);
+    return { sp, mat, idx: i };
+  });
+
+  root.add(torso, head, snout, earL, earR, eyeL, eyeR, headband, scarf, pauldronL, pauldronR, leftHoof, rightHoof, aura);
+  return { root, leftHoof, rightHoof, aura, auraMat, menSprites };
 }
 
 function makeFairyWing(side: 1 | -1): THREE.Group {
@@ -738,45 +1025,57 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
     color: '#38bdf8',
     transparent: true,
     opacity: 0,
-    depthWrite: false
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4
   });
   const puddleLobeMat = new THREE.MeshBasicMaterial({
     color: '#7dd3fc',
     transparent: true,
     opacity: 0,
-    depthWrite: false
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4
   });
   const puddleDisc = new THREE.Mesh(new THREE.CircleGeometry(0.46, 28), puddleMat);
   puddleDisc.rotation.x = -Math.PI / 2;
-  puddleDisc.position.y = 0.025;
-  puddleDisc.renderOrder = 5;
+  puddleDisc.position.y = 0.044;
+  puddleDisc.renderOrder = 12;
   puddleGroup.add(puddleDisc);
   for (const [lx, lz, lr] of [[-0.28, 0.2, 0.22], [0.3, -0.15, 0.2], [0.12, 0.34, 0.18], [-0.24, -0.26, 0.17]] as const) {
     const lobe = new THREE.Mesh(new THREE.CircleGeometry(lr, 20), puddleLobeMat);
     lobe.rotation.x = -Math.PI / 2;
-    lobe.position.set(lx, 0.026, lz);
-    lobe.renderOrder = 5;
+    lobe.position.set(lx, 0.045, lz);
+    lobe.renderOrder = 12;
     puddleGroup.add(lobe);
   }
   const puddleRingMat = new THREE.MeshBasicMaterial({
     color: '#e0f2fe',
     transparent: true,
     opacity: 0,
-    depthWrite: false
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -5,
+    polygonOffsetUnits: -5
   });
   const puddleRing = new THREE.Mesh(new THREE.RingGeometry(0.26, 0.30, 28), puddleRingMat);
   puddleRing.rotation.x = -Math.PI / 2;
-  puddleRing.position.y = 0.03;
-  puddleRing.renderOrder = 6;
+  puddleRing.position.y = 0.049;
+  puddleRing.renderOrder = 14;
   const puddleRing2 = new THREE.Mesh(new THREE.RingGeometry(0.14, 0.17, 24), puddleRingMat);
   puddleRing2.rotation.x = -Math.PI / 2;
-  puddleRing2.position.y = 0.031;
-  puddleRing2.renderOrder = 6;
+  puddleRing2.position.y = 0.05;
+  puddleRing2.renderOrder = 14;
   // 水窪裡悠游的 3 條小魚陰影
   const puddleFish = Array.from({ length: 3 }, (_, i) => {
     const f = makeFishShadow();
-    f.position.y = 0.028;
-    f.renderOrder = 6;
+    f.position.y = 0.047;
+    f.renderOrder = 13;
     f.scale.setScalar(0.85 + i * 0.16);
     puddleGroup.add(f);
     return { mesh: f, r: 0.18 + i * 0.085, speed: (i % 2 === 0 ? 1 : -1) * (1.1 + i * 0.35), phase: i * 2.1 };
@@ -813,13 +1112,13 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
   // 7) 格鬥豬專屬：四隻腳直接套上紅色拳擊手套（載入模型後自動鎖定到四隻腳掌精準位置）
   const fighterGloves = new THREE.Group();
   const gloveAnchors: { mesh: THREE.Group; x: number; y: number; z: number; leg: 0 | 1 | 2 | 3 }[] = [
-    { mesh: makeBoxingGlove(), x: 0.08, y: 0.04, z: 0.14, leg: 0 },
-    { mesh: makeBoxingGlove(), x: -0.08, y: 0.04, z: 0.14, leg: 1 },
-    { mesh: makeBoxingGlove(), x: 0.08, y: 0.04, z: -0.14, leg: 2 },
-    { mesh: makeBoxingGlove(), x: -0.08, y: 0.04, z: -0.14, leg: 3 }
+    { mesh: makeBoxingGlove(1), x: 0.08, y: 0.05, z: 0.14, leg: 0 },
+    { mesh: makeBoxingGlove(-1), x: -0.08, y: 0.05, z: 0.14, leg: 1 },
+    { mesh: makeBoxingGlove(1), x: 0.08, y: 0.05, z: -0.14, leg: 2 },
+    { mesh: makeBoxingGlove(-1), x: -0.08, y: 0.05, z: -0.14, leg: 3 }
   ];
   for (const g of gloveAnchors) {
-    g.mesh.scale.setScalar(0.85);
+    g.mesh.scale.setScalar(0.88);
     g.mesh.position.set(g.x, g.y, g.z);
     fighterGloves.add(g.mesh);
   }
@@ -923,6 +1222,58 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
   });
   sutraGroup.visible = false;
   root.add(sutraGroup);
+
+  // 12) 火焰豬專屬：按 Z 發出怒火光環（參考黃金豬的背後發散光，改為熾熱紅橘怒火）
+  const rageTex = getRageSunburstTexture();
+  const makeRageMat = (opacity: number) =>
+    new THREE.SpriteMaterial({
+      map: rageTex ?? undefined,
+      color: '#ffedd5',
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.SrcAlphaFactor,
+      blendDst: THREE.OneFactor,
+      blendEquation: THREE.AddEquation,
+      blendSrcAlpha: THREE.ZeroFactor,
+      blendDstAlpha: THREE.OneFactor,
+      blendEquationAlpha: THREE.AddEquation
+    });
+  const rageMatA = makeRageMat(0.38);
+  const rageMatB = makeRageMat(0.28);
+  const rageA = new THREE.Sprite(rageMatA);
+  const rageB = new THREE.Sprite(rageMatB);
+  rageA.position.set(0, 0.24, 0);
+  rageB.position.set(0, 0.24, 0);
+  rageA.scale.setScalar(0.95);
+  rageB.scale.setScalar(1.12);
+  backOffset(rageA, 0.34);
+  backOffset(rageB, 0.38);
+  rageA.visible = false;
+  rageB.visible = false;
+  rig.add(rageA, rageB);
+
+  // 13) 黑豬專屬：嘴巴旁邊飆髒話漫畫氣泡（你他媽%^&$@! 等亂碼輪播）
+  let swearIdx = 0;
+  const swearMat = new THREE.SpriteMaterial({
+    map: getSwearBubbleTexture(SWEAR_LINES[0]) ?? undefined,
+    transparent: true,
+    opacity: 0.96,
+    depthWrite: false
+  });
+  const swearSprite = new THREE.Sprite(swearMat);
+  swearSprite.position.set(0.24, 0.36, 0.30);
+  swearSprite.scale.set(0.56, 0.25, 1);
+  swearSprite.visible = false;
+  rig.add(swearSprite);
+
+  // 14) 格鬥豬專屬：JOJO 替身「白金豬靈」半透明酷豬（浮在背後，按 X 豬腳往前連打）
+  const stand = makeJojoStandPig();
+  stand.root.position.set(0, 0.24, -0.34);
+  stand.root.visible = false;
+  root.add(stand.root);
+  let standPunchLeft = 0;
 
   const applyKind = () => {
     const isGold = kind === 'gold';
@@ -1032,7 +1383,7 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
           for (const g of gloveAnchors) {
             const c = soft.legCenters[g.leg];
             g.x = c.x;
-            g.y = Math.max(0.032, c.y);
+            g.y = Math.max(0.046, c.y + 0.016);
             g.z = c.z;
             g.mesh.position.set(g.x, g.y, g.z);
           }
@@ -1055,6 +1406,10 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
     const was = roastedLeft > 0;
     roastedLeft = Math.max(roastedLeft, sec);
     if (!was && roastedLeft > 0) applyKind();
+  };
+
+  const triggerStandPunch = () => {
+    standPunchLeft = 0.45;
   };
 
   const update = (moving: boolean, running: boolean, dt: number, seated = false, posture: PigPostureKind | null = null) => {
@@ -1161,7 +1516,7 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
           const a = clock * f.speed + f.phase;
           const x = Math.cos(a) * f.r;
           const z = Math.sin(a) * f.r;
-          f.mesh.position.set(x, 0.028, z);
+          f.mesh.position.set(x, 0.047, z);
           // 魚頭朝向游動切線方向＋微擺尾
           const tangent = f.speed > 0 ? Math.atan2(-Math.sin(a), Math.cos(a)) : Math.atan2(Math.sin(a), -Math.cos(a));
           f.mesh.rotation.y = tangent + Math.sin(clock * 9 + f.phase) * 0.14;
@@ -1172,6 +1527,61 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
 
     // 懶豬趴在枕頭上
     lazyPillow.visible = kind === 'lazy' && posture === 'lazysleep' && !moving;
+
+    // 火焰豬全身發出怒火（按 Z 開關）
+    const raging = kind === 'fire' && posture === 'rage';
+    rageA.visible = raging;
+    rageB.visible = raging;
+    if (raging) {
+      rageMatA.rotation += step * 0.55;
+      rageMatB.rotation -= step * 0.38;
+      rageMatA.opacity = 0.36 + (Math.sin(clock * 8.0) * 0.5 + 0.5) * 0.2;
+      rageMatB.opacity = 0.24 + (Math.sin(clock * 6.5 + 1.1) * 0.5 + 0.5) * 0.16;
+      rageA.scale.setScalar(0.92 + Math.sin(clock * 7.2) * 0.08);
+      rageB.scale.setScalar(1.08 + Math.cos(clock * 5.8) * 0.09);
+    }
+
+    // 黑豬嘴巴旁髒話對話框（按 X 開關）
+    const swearing = kind === 'black' && posture === 'swear';
+    swearSprite.visible = swearing;
+    if (swearing) {
+      const nextIdx = Math.floor(clock / 1.4) % SWEAR_LINES.length;
+      if (nextIdx !== swearIdx) {
+        swearIdx = nextIdx;
+        const tex = getSwearBubbleTexture(SWEAR_LINES[swearIdx]!);
+        if (tex) {
+          swearMat.map = tex;
+          swearMat.needsUpdate = true;
+        }
+      }
+      swearSprite.position.set(0.24 + Math.sin(clock * 14) * 0.012, 0.36 + Math.sin(clock * 6) * 0.018, 0.30);
+    }
+
+    // 格鬥豬 JOJO 替身酷豬（按 Z 召喚；按 X 豬腳往前歐拉歐拉連打）
+    if (standPunchLeft > 0) standPunchLeft = Math.max(0, standPunchLeft - step);
+    const standOn = kind === 'fighter' && (posture === 'stand' || standPunchLeft > 0);
+    stand.root.visible = standOn;
+    if (standOn) {
+      const punching = standPunchLeft > 0;
+      const hoverY = 0.24 + Math.sin(clock * 3.2) * 0.05;
+      const lungeZ = punching ? 0.16 : -0.34;
+      stand.root.position.set(0, hoverY, lungeZ);
+      stand.auraMat.opacity = (punching ? 0.52 : 0.34) + (Math.sin(clock * 7) * 0.5 + 0.5) * 0.18;
+      stand.aura.scale.set(1.15 + Math.sin(clock * 5) * 0.08, 1.25 + Math.cos(clock * 5) * 0.08, 1);
+      if (punching) {
+        // 高速交替出豬腳連打
+        const p = clock * 42;
+        stand.leftHoof.position.set(0.24 + Math.sin(p) * 0.04, 0.16 + Math.cos(p) * 0.05, 0.18 + Math.max(0, Math.sin(p)) * 0.34);
+        stand.rightHoof.position.set(-0.24 + Math.cos(p) * 0.04, 0.16 - Math.cos(p) * 0.05, 0.18 + Math.max(0, -Math.sin(p)) * 0.34);
+      } else {
+        stand.leftHoof.position.set(0.27, 0.15 + Math.sin(clock * 3) * 0.02, 0.06);
+        stand.rightHoof.position.set(-0.27, 0.15 - Math.sin(clock * 3) * 0.02, 0.06);
+      }
+      for (const m of stand.menSprites) {
+        m.sp.position.y = 0.48 + m.idx * 0.1 + Math.sin(clock * 4 + m.idx * 2) * 0.04;
+        m.mat.opacity = 0.65 + (Math.sin(clock * 5 + m.idx * 1.7) * 0.5 + 0.5) * 0.3;
+      }
+    }
 
     // 天使豬念佛經超度光環與佛經字
     const chanting = kind === 'angel' && posture === 'chant';
@@ -1237,6 +1647,11 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
     haloGlowMat.dispose();
     for (const z of zzzSprites) z.mat.dispose();
     for (const s of sutraSprites) s.mat.dispose();
+    rageMatA.dispose();
+    rageMatB.dispose();
+    swearMat.dispose();
+    stand.auraMat.dispose();
+    for (const m of stand.menSprites) m.mat.dispose();
     root.removeFromParent();
     root.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
@@ -1246,5 +1661,5 @@ export function makePlayerPigView(initialKind: PigFormKind = 'pink'): PlayerPigV
     });
   };
 
-  return { root, setKind, setRoasted, update, dispose };
+  return { root, setKind, setRoasted, triggerStandPunch, update, dispose };
 }

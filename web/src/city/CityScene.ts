@@ -3360,11 +3360,16 @@ export class CityScene {
     if (w.m === 'walk' && this.pigForm) {
       w.pg = packPigKind(this.pigFormKind);
       if (this.pigPosture) {
-        w.pp = this.pigPosture === 'puddle' ? 1 : this.pigPosture === 'woodsit' ? 2 : this.pigPosture === 'lazysleep' ? 3 : 4;
+        const ppMap: Record<PigPostureKind, 1 | 2 | 3 | 4 | 5 | 6 | 7> = {
+          puddle: 1, woodsit: 2, lazysleep: 3, chant: 4, rage: 5, swear: 6, stand: 7
+        };
+        w.pp = ppMap[this.pigPosture];
       }
       if (this.pigAct && performance.now() < this.pigAct.until) {
-        const code = this.pigAct.kind === 'fire' ? 1 : this.pigAct.kind === 'water' ? 2 : this.pigAct.kind === 'leaf' ? 3 : 4;
-        w.pa = [code, this.pigAct.seq];
+        const paMap: Record<PigSkillKind, 1 | 2 | 3 | 4 | 5 | 6 | 7> = {
+          fire: 1, water: 2, leaf: 3, haunt: 4, venom: 5, cash: 6, standpunch: 7
+        };
+        w.pa = [paMap[this.pigAct.kind], this.pigAct.seq];
       }
     }
     if (w.m === 'walk' && this.odmGasOn) w.og = this.odmGasOn;
@@ -3833,10 +3838,15 @@ export class CityScene {
             this.applyFireRoast(orig, heading, id);
           }
           else if (p.state.pigAct.kind === 'water') this.pigSkillFx.spawnWaterJet(orig, heading);
-          else if (p.state.pigAct.kind === 'haunt') {
+          else if (p.state.pigAct.kind === 'venom') this.pigSkillFx.spawnVenomSpray(orig, heading, true);
+          else if (p.state.pigAct.kind === 'cash') this.pigSkillFx.spawnCashSpray(orig, heading);
+          else if (p.state.pigAct.kind === 'standpunch') {
+            this.pigSkillFx.spawnStandPunch(orig, heading);
+            p.pigView.triggerStandPunch();
+          } else if (p.state.pigAct.kind === 'haunt') {
             this.pigSkillFx.spawnGhostCurse(orig, heading);
-            // 幽靈豬索命：若自己在前方 3.2 範圍內且不是幽靈豬，強制被變成幽靈豬！
-            if (this.mode === 'walk' && this.dead === null && !this.isGhostPig() && !this.kaiju && !this.driving && !this.inVehicle && !this.flight) {
+            // 幽靈豬索命：若自己在前方 3.2 範圍內且不是幽靈豬／黃金豬，強制被變成幽靈豬！
+            if (this.mode === 'walk' && this.dead === null && !this.isPigInvincible() && !this.kaiju && !this.driving && !this.inVehicle && !this.flight) {
               const dx = this.eye.x - orig.x;
               const dz = this.eye.z - orig.z;
               const dist = Math.hypot(dx, dz);
@@ -7013,8 +7023,16 @@ export class CityScene {
     return this.pigForm && this.pigFormKind === 'ghost';
   }
 
+  private isGoldPig() {
+    return this.pigForm && this.pigFormKind === 'gold';
+  }
+
+  private isPigInvincible() {
+    return this.isGhostPig() || this.isGoldPig();
+  }
+
   private checkRunOver() {
-    if (this.isGhostPig() || this.mode !== 'walk' || this.kaiju || this.driving || this.aboard || this.flight || this.tower || this.paused || this.dead !== null || !this.walkArea || this.inSanctuary()) return;
+    if (this.isPigInvincible() || this.mode !== 'walk' || this.kaiju || this.driving || this.aboard || this.flight || this.tower || this.paused || this.dead !== null || !this.walkArea || this.inSanctuary()) return;
     const tr = this.traffic?.state;
     // 每台在動的車的實際速度：車流照車頭方向、滑行的照滑的方向、別人開的照車頭方向（shortcut: 別人倒車撞人會被當成往前，要準再讓他送有正負的車速）
     const forward = (pose: { heading: number }, v: number) => ({ x: Math.sin(pose.heading) * v, z: Math.cos(pose.heading) * v });
@@ -7064,7 +7082,7 @@ export class CityScene {
   }
 
   private die(cause: DeathCause, kill: Kill) {
-    if (this.isGhostPig()) return;
+    if (this.isPigInvincible()) return;
     if (this.kaiju || this.cbRun) return; // 變身怪獸無敵（S126）
     this.shove = null; // 被保鏢推到一半死掉（S195）：照死掉那套
     this.endRebuild(true);
@@ -12316,7 +12334,7 @@ export class CityScene {
       stepHomePig(this.homePig, dt, { tvWatching, doorOpen: this.homePoolDoorOpen, playerLocal, matOccupied });
       if (this.homePig.chargeHit) {
         this.homePig.chargeHit = false;
-        if (this.mode === 'walk' && this.dead === null && !this.kaiju && !this.isGhostPig()) {
+        if (this.mode === 'walk' && this.dead === null && !this.kaiju && !this.isPigInvincible()) {
           const dmg = Math.ceil(MAX_HP / 2);
           this.hp = Math.max(0, this.hp - dmg);
           this.hurtAt = performance.now() / 1000;
@@ -14074,7 +14092,14 @@ export class CityScene {
 
   /** 被 from 這條連線的人用 weapon 打中（CityView 驗過頻率）：扣血、往後退、畫面閃紅，血歸零就倒地（同被車撞死）。 */
   takeHit(from: number, weapon: Weapon, cop = false, damage?: number, how?: BlastCause) {
-    if (this.pigForm && this.pigFormKind === 'ghost') return; // 幽靈豬不受任何武器影響
+    if (this.isGhostPig()) return; // 幽靈豬不受任何武器影響
+    if (this.isGoldPig()) {
+      // 黃金豬無敵不死，被打時爆出滿地鈔票並同步給所有玩家看
+      if (!this.pigSkillFx.root.parent) this.scene.add(this.pigSkillFx.root);
+      this.pigSkillFx.spawnCashBurst(new THREE.Vector3(this.eye.x, this.feet(), this.eye.z));
+      this.pigAct = { kind: 'cash', seq: ++this.pigActSeq, until: performance.now() + 450 };
+      return;
+    }
     if (!cop && this.rushGunHit(from, weapon)) return; // PS5 搶購賽（S180）：拿著 PS5 的人打中你就傳回起點
     if (!cop && this.rushAlly(from)) return; // 第二階段：除了持有者以外都是盟友，盟友打不到你
     // 變身怪獸（S126）：只有玩家打得痛（NPC、警察的火箭不算），照 kaijuDamage 扣怪獸的血，打光就倒
@@ -16478,7 +16503,7 @@ export class CityScene {
       this.sutraBeatAt = now;
       this.playWoodenFish();
     }
-    if (this.mode !== 'walk' || this.dead !== null || this.isGhostPig() || this.kaiju || this.driving || this.inVehicle || this.flight) {
+    if (this.mode !== 'walk' || this.dead !== null || this.isPigInvincible() || this.kaiju || this.driving || this.inVehicle || this.flight) {
       this.sutraHeard = 0;
       this.sutraWarnSec = 0;
       return;
@@ -16530,7 +16555,28 @@ export class CityScene {
     }
   }
 
-  /** X 鍵（支援長按連發）：火焰豬噴火／水豬水槍（會扣血）／木頭豬飛葉快刀／幽靈豬索命／天使豬開關念佛經。 */
+  /** 向前方錐形範圍內的非幽靈豬玩家造成豬技能傷害（每人節流 cooldownMs）。 */
+  private damagePeersInPigCone(origin: THREE.Vector3, h: number, range: number, minDot: number, cooldownMs: number) {
+    const now = performance.now();
+    const fx = Math.sin(h);
+    const fz = Math.cos(h);
+    for (const [id, peer] of this.peers) {
+      if (peer.state.mode !== 'walk' || peer.state.pose === 'die' || peer.state.pig === 'ghost') continue;
+      const dx = peer.shown.x - origin.x;
+      const dz = peer.shown.z - origin.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < range && (dist < 0.45 || (dx * fx + dz * fz) / dist > minDot)) {
+        const last = this.waterHitAt.get(id) ?? 0;
+        if (now - last >= cooldownMs) {
+          this.waterHitAt.set(id, now);
+          this.hits.push({ to: id, w: 'punch' });
+          this.markHit(id);
+        }
+      }
+    }
+  }
+
+  /** X 鍵（支援長按連發）：火焰豬噴火／水豬水槍／毒豬噴毒／黃金豬噴鈔票／格鬥豬替身豬腳連打／木頭豬飛葉快刀／幽靈豬索命／天使豬念佛經／黑豬髒話氣泡。 */
   private triggerPigPrimarySkill(isRepeat = false) {
     if (!this.pigForm || this.mode !== 'walk' || this.dead !== null) return;
     const now = performance.now();
@@ -16540,9 +16586,14 @@ export class CityScene {
       this.pigPosture = this.pigPosture === 'chant' ? null : 'chant';
       return;
     }
+    if (k === 'black') {
+      if (isRepeat) return;
+      this.pigPosture = this.pigPosture === 'swear' ? null : 'swear';
+      return;
+    }
     if (now < this.pigSkillCd) return;
-    if (k !== 'fire' && k !== 'water' && k !== 'wood' && k !== 'ghost') return;
-    this.pigSkillCd = now + (k === 'water' ? 120 : k === 'fire' ? 140 : k === 'ghost' ? 450 : 220);
+    if (k !== 'fire' && k !== 'water' && k !== 'wood' && k !== 'ghost' && k !== 'green' && k !== 'gold' && k !== 'fighter') return;
+    this.pigSkillCd = now + (k === 'water' ? 120 : k === 'fire' ? 140 : k === 'green' ? 150 : k === 'gold' ? 160 : k === 'fighter' ? 150 : k === 'ghost' ? 450 : 220);
     if (!this.pigSkillFx.root.parent) this.scene.add(this.pigSkillFx.root);
     const origin = new THREE.Vector3(this.eye.x, this.feet(), this.eye.z);
     const h = this.pigFormHeading;
@@ -16554,23 +16605,21 @@ export class CityScene {
     } else if (k === 'water') {
       this.pigSkillFx.spawnWaterJet(origin, h);
       this.pigAct = { kind: 'water', seq: ++this.pigActSeq, until: now + 350 };
-      // 水槍攻擊前方玩家扣血（每人每 450ms 結算一次，幽靈豬免疫）
-      const fx = Math.sin(h);
-      const fz = Math.cos(h);
-      for (const [id, peer] of this.peers) {
-        if (peer.state.mode !== 'walk' || peer.state.pose === 'die' || peer.state.pig === 'ghost') continue;
-        const dx = peer.shown.x - origin.x;
-        const dz = peer.shown.z - origin.z;
-        const dist = Math.hypot(dx, dz);
-        if (dist < 3.6 && (dist < 0.4 || (dx * fx + dz * fz) / dist > 0.72)) {
-          const last = this.waterHitAt.get(id) ?? 0;
-          if (now - last >= 450) {
-            this.waterHitAt.set(id, now);
-            this.hits.push({ to: id, w: 'punch' });
-            this.markHit(id);
-          }
-        }
-      }
+      this.damagePeersInPigCone(origin, h, 3.6, 0.72, 450);
+    } else if (k === 'green') {
+      this.pigSkillFx.spawnVenomSpray(origin, h, false);
+      this.pigAct = { kind: 'venom', seq: ++this.pigActSeq, until: now + 350 };
+      this.damagePeersInPigCone(origin, h, 3.4, 0.68, 450);
+    } else if (k === 'gold') {
+      this.pigSkillFx.spawnCashSpray(origin, h);
+      this.pigAct = { kind: 'cash', seq: ++this.pigActSeq, until: now + 380 };
+      this.damagePeersInPigCone(origin, h, 3.4, 0.62, 450);
+    } else if (k === 'fighter') {
+      if (this.pigPosture !== 'stand') this.pigPosture = 'stand';
+      this.playerPigView?.triggerStandPunch();
+      this.pigSkillFx.spawnStandPunch(origin, h);
+      this.pigAct = { kind: 'standpunch', seq: ++this.pigActSeq, until: now + 350 };
+      this.damagePeersInPigCone(origin, h, 3.2, 0.64, 350);
     } else if (k === 'wood') {
       this.pigSkillFx.spawnRazorLeaves(origin, h, true);
       this.pigAct = { kind: 'leaf', seq: ++this.pigActSeq, until: now + 350 };
@@ -16580,7 +16629,7 @@ export class CityScene {
     }
   }
 
-  /** Z 鍵：水豬生成水窪／木頭豬原地坐下長葉／懶豬趴在枕頭上睡覺（移動皆自動解除）。 */
+  /** Z 鍵：水豬水窪／木頭豬坐下長葉／懶豬趴枕頭／火焰豬全身怒火／格鬥豬召喚 JOJO 替身酷豬。 */
   private togglePigSecondarySkill() {
     if (!this.pigForm || this.mode !== 'walk' || this.dead !== null) return;
     if (this.pigFormKind === 'water') {
@@ -16589,6 +16638,10 @@ export class CityScene {
       this.pigPosture = this.pigPosture === 'woodsit' ? null : 'woodsit';
     } else if (this.pigFormKind === 'lazy') {
       this.pigPosture = this.pigPosture === 'lazysleep' ? null : 'lazysleep';
+    } else if (this.pigFormKind === 'fire') {
+      this.pigPosture = this.pigPosture === 'rage' ? null : 'rage';
+    } else if (this.pigFormKind === 'fighter') {
+      this.pigPosture = this.pigPosture === 'stand' ? null : 'stand';
     }
   }
 
@@ -16982,7 +17035,7 @@ export class CityScene {
       const onPigMat = pigSeated && !!this.home && Math.hypot(this.eye.x - this.home.pigTvSpot.x, this.eye.z - this.home.pigTvSpot.z) < 0.25;
       if (pigSeated) this.pigFormHeading = a.root.rotation.y;
       this.playerPigView.root.visible = showSelf;
-      if (move && this.pigPosture && this.pigPosture !== 'chant') this.pigPosture = null; // 移動時自動收起水窪／木頭豬坐姿／懶豬枕頭（天使豬念佛經可邊走邊念）
+      if (move && (this.pigPosture === 'puddle' || this.pigPosture === 'woodsit' || this.pigPosture === 'lazysleep')) this.pigPosture = null; // 移動時只收起坐臥類姿勢（念佛經／怒火／髒話／JOJO替身可邊走邊維持）
       if (!this.paused && this.keys.has('KeyX')) this.triggerPigPrimarySkill(true); // 長按 X 持續噴火／噴水／飛葉快刀／幽靈索命
       if (this.pigFormKind === 'green' && move && !pigSeated) {
         this.pigVenomTimer -= dt;
@@ -18704,7 +18757,7 @@ export class CityScene {
   // 被警察（S56）、基地衛兵（S128）打中：扣到 0 就死
   private copHurt(damage = COP_DAMAGE, how: 'pistol' | 'rifle' = 'pistol') {
     // 開車、騎車、開直升機、飛機、當乘客時手槍打不到（同 takeHit；死在載具上不會復活，審查抓到）；看面板、手機時也不算（同 canFight）
-    if (this.isGhostPig() || this.kaiju || this.dead !== null || this.tower || this.inSanctuary() || this.flight || this.aboard || this.driving || this.paused || this.inHome()) return; // 幽靈豬／住家裡打不到
+    if (this.isPigInvincible() || this.kaiju || this.dead !== null || this.tower || this.inSanctuary() || this.flight || this.aboard || this.driving || this.paused || this.inHome()) return; // 幽靈豬／黃金豬／住家裡打不到
     this.hp = Math.max(0, this.hp - damage);
     this.hurtAt = performance.now() / 1000;
     this.events.hp(this.hp, true);
