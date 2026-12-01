@@ -232,6 +232,8 @@ import { makeSmallPlane, smallPlaneKit, stepGear, withGear, type SmallPlane } fr
 import { PLANE_BODY, planeSweep, stepPlane, type PlaneInput, type PlaneState } from './plane';
 import { beachY } from './beach';
 import { BOARD_SPEED, BOAT_FLEET, BOAT_RESPAWN, BOAT_RETURN, boatBounds, BOATS, keepAfloat, stepBoat, toBoat, type BoatInput, type BoatKind, type BoatState } from './boat';
+import { makeIceberg, makeSinkingShip, placeSinkingShip, type SinkingShip } from './icebergModel';
+import { BREAK_AT, HIT_SPEED, ICEBERG_R, icebergAt, TITANIC_END, titanicPose } from './titanic';
 import { BOAT_FILES, BOAT_URL, bobBuoys, drawPier, fitBoatKit, makeBoatView, placeBoatView, sternOf, Wake, type BoatKit, type BoatView } from './boatModel';
 import { BOAT_REACH, boatToPier, landingOnPier, makePier, onPier, pierBoxes, pierY, SEA_Y, type Dock, type Pier } from './pier';
 import { seaLayout } from './seaLayout';
@@ -2954,7 +2956,8 @@ export class CityScene {
   private seaPilot:{kind:SeaMonsterKind;pose:SeaPilotPose;since:number;confirmed:boolean;dying:boolean;killer:number|null}|null=null;
   private boatFirstPerson = false;
   private navalHitAt = -Infinity;
-  private boats: { kind: BoatKind; view: BoatView; state: BoatState; dock: Dock; wreck: number | null; idle: number }[] = [];
+  private boats: { kind: BoatKind; view: BoatView; state: BoatState; dock: Dock; wreck: number | null; idle: number; titanic?: { t: number; speed: number; view: SinkingShip } }[] = [];
+  private iceberg: { obj: THREE.Group; at: Point } | null = null; // 海上的冰山（2026-12-01，見 titanic.ts）
   private boating: CityScene['boats'][number] | null = null;
   private dockKey = '';
   private wake: Wake | null = null;
@@ -8743,6 +8746,7 @@ export class CityScene {
     const lay = PLAY && s ? seaLayout(s) : null;
     this.pier = lay && s?.beach ? makePier(lay, beachY(s.beach, lay.pier.root) ?? SEA_Y) : null;
     const pier = this.pier;
+    this.placeIceberg(lay);
     if (!pier) return this.dropBoats();
     if (!this.boatKit) return;
     this.pierView = drawPier(this.boatKit, pier);
@@ -8762,6 +8766,51 @@ export class CityScene {
       b.dock = dock;
       if (moved && b !== this.boating) b.state = this.docked(dock);
     });
+  }
+
+  // 冰山：位置照 seaLayout 算（碼頭外海），沒有海就收掉
+  private placeIceberg(lay: ReturnType<typeof seaLayout>) {
+    const at = lay ? icebergAt(lay) : null;
+    if (this.iceberg && (!at || at.x !== this.iceberg.at.x || at.z !== this.iceberg.at.z)) {
+      dropModel(this.scene, this.iceberg.obj);
+      this.iceberg = null;
+    }
+    if (!at || this.iceberg) return;
+    const obj = makeIceberg();
+    obj.position.set(at.x, SEA_Y, at.z);
+    this.scene.add(obj);
+    this.iceberg = { obj, at };
+  }
+
+  // 郵輪撞上冰山（鐵達尼號的沉法，見 titanic.ts）：引擎停了照慣性滑、換成兩截的沉船；wreck 設好讓它不能上、打、撞
+  private startTitanic(b: CityScene['boats'][number], speed: number) {
+    if (b.titanic || !this.boatKit) return;
+    const view = makeSinkingShip(this.boatKit);
+    this.scene.add(view.root);
+    b.view.obj.visible = false;
+    b.titanic = { t: 0, speed, view };
+    b.wreck = BOAT_RESPAWN;
+    if (b === this.boating) this.shake = Math.max(this.shake, SHAKE * 2);
+  }
+
+  private updateTitanic(b: CityScene['boats'][number], dt: number) {
+    const ti = b.titanic!;
+    ti.t += dt;
+    const pose = titanicPose(ti.t, BOATS.cruiser.body.len);
+    const v = ti.speed * pose.speed;
+    b.state = { ...b.state, x: b.state.x + Math.sin(b.state.heading) * v * dt, z: b.state.z + Math.cos(b.state.heading) * v * dt, speed: v, slip: 0 };
+    b.view.obj.visible = false;
+    placeSinkingShip(ti.view, b.state, pose, this.nightness() > 0.3);
+    // 還在船上的人：船尾那截最後垂直沉下去時跟著沉（可以先按 F 跳船游走）
+    if (b === this.boating && ti.t >= BREAK_AT + 31) {
+      this.boating = null;
+      this.eye.set(b.state.x, SEA_Y + EYE_HEIGHT, b.state.z);
+      this.die('hit', { by: null, how: 'sunk' });
+    }
+    if (ti.t < TITANIC_END) return;
+    dropModel(this.scene, ti.view.root);
+    b.titanic = undefined;
+    b.wreck = BOAT_RESPAWN - 8.01; // 接著照一般沉船倒數（藏著），時間到碼頭換新的
   }
 
   // 觀海平台、長椅、租車站看板（S158）：平台用碼頭的 ramp，船與長椅的模型都載好才畫
@@ -9133,7 +9182,10 @@ export class CityScene {
 
   private dropBoats() {
     if (this.boating) this.leaveBoat(true);
-    for (const b of this.boats) dropModel(this.scene, b.view.obj);
+    for (const b of this.boats) {
+      dropModel(this.scene, b.view.obj);
+      if (b.titanic) dropModel(this.scene, b.titanic.view.root);
+    }
     this.boats = [];
     this.dockKey = '';
     if (this.pierView) dropModel(this.scene, this.pierView.group);
@@ -9204,6 +9256,7 @@ export class CityScene {
     for (const p of this.peers.values()) if (p.boat) others.push({ ...p.shown, body: BOATS[p.boat.kind].body });
     const navalStart=others.length;
     others.push(...(this.seaLife?.colliders()??[]));
+    const berg = this.iceberg ? others.push({ x: this.iceberg.at.x, z: this.iceberg.at.z, heading: 0, body: { len: ICEBERG_R, w: ICEBERG_R } }) - 1 : -1;
     const port = this.suburbs ? portOf(this.suburbs) : null;
     const military = port ? portBoatBoxes(port) : [];
     const boxes = [...(this.pier ? pierBoxes(this.pier) : []), ...military];
@@ -9219,6 +9272,7 @@ export class CityScene {
         }
       }
       b.state = { x: r.x, z: r.z, heading: r.heading, speed: r.speed, slip: r.slip };
+      if (r.hit === berg && b.kind === 'cruiser' && Math.abs(before.speed) > HIT_SPEED) return this.startTitanic(b, before.speed * 0.5);
       if (r.impact > 1 && b === this.boating) this.shake = Math.max(this.shake, Math.min(SHAKE * 2, r.impact * CRASH_SHAKE));
     }
   }
@@ -9227,7 +9281,7 @@ export class CityScene {
   private driveBoat(dt: number) {
     const b = this.boating!;
     const [fw, st] = this.paused ? [0, 0] : moveInput(this.keys);
-    this.moveBoat(b, { throttle: Math.sign(fw), steer: -Math.sign(st), sharp: !this.paused && this.keys.has('Space') }, dt);
+    if (!b.titanic) this.moveBoat(b, { throttle: Math.sign(fw), steer: -Math.sign(st), sharp: !this.paused && this.keys.has('Space') }, dt);
     this.followHeli({ ...b.state, y: SEA_Y + 0.3 }, dt, BOAT_CAM[b.kind]);
     if (this.boatFirstPerson) {
       const s = b.state, yaw = s.heading + this.heliLook.yaw;
@@ -9254,6 +9308,10 @@ export class CityScene {
   private updateBoats(dt: number) {
     const t = Date.now() / 1000;
     for (const b of this.boats) {
+      if (b.titanic) {
+        this.updateTitanic(b, dt);
+        continue;
+      }
       if (b.wreck !== null) {
         b.wreck -= dt;
         if (b.wreck <= 0) {

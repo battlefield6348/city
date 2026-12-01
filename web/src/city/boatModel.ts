@@ -12,7 +12,7 @@ export const BOAT_FILES = { cruiser: 'ship-ocean-liner', speedboat: 'boat-speed-
 export type BoatKit = Record<keyof typeof BOAT_FILES, ModelPart[]>;
 
 // 船身吃水（船底在海面下多深）
-const DRAFT: Record<BoatKind, number> = { cruiser: 0.45, speedboat: 0.1 };
+export const DRAFT: Record<BoatKind, number> = { cruiser: 0.45, speedboat: 0.1 };
 // ramp.glb 原始尺寸：寬 2.72、長 2.81；頂面從 z −1.4 高 0.24 斜到 z 1.4 高 1.14
 const RAMP = { w: 2.72, len: 2.81, lo: 0.24, hi: 1.14 };
 const RAMP_TILT = Math.atan2(RAMP.hi - RAMP.lo, RAMP.len - 0.01); // 轉平用的角度
