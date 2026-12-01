@@ -12,6 +12,7 @@ import { MAX_STARS } from './wanted';
 import { KAIJU_HP, KAIJU_SECONDS } from './kaiju';
 import { parseCombiner, type Role } from './combiner';
 import { BOAT_FLEET } from './boat';
+import { TITANIC_END } from './titanic';
 import { parsePigKind, type PigFormKind, type PigPostureKind, type PigSkillKind, type PigWireCode } from './pigForm';
 
 // ride／pillion（S43）騎摩托車、坐後座，照模式畫、不在線上送；knock／getup（S195）被夜店保鏢推倒跌坐、自己爬起來（不是倒地死掉，別人不當成死人）
@@ -22,10 +23,11 @@ export type AvatarPose = (typeof AVATAR_POSES)[number];
 // heli：開直升機（S35，j 是離地高度）；ride：坐在直升機上（S35，r 是駕駛的連線編號、−1 是沒人在開，q 是座位 1～3）；
 // carride：坐在別人開的車上（S35，r 是駕駛、q 是座位）
 // plane：開小飛機（S40-3，j 是離地高度、pi／ro 是機頭仰角與機身傾斜）
-// boat：開船（S139，v 是 boat.ts 的 BOAT_FLEET 索引、s 是船速）
-export type PeerMode = 'orbit' | 'walk' | 'drive' | 'heli' | 'ride' | 'carride' | 'plane' | 'planeride' | 'boat' | 'off';
+// boat：開船（S139，v 是 boat.ts 的 BOAT_FLEET 索引、s 是船速、tt 是撞冰山後幾秒）；boatride：坐在別人開的郵輪上（S221，r 駕駛、q 座位 1～BOAT_SEATS）
+export type PeerMode = 'orbit' | 'walk' | 'drive' | 'heli' | 'ride' | 'carride' | 'plane' | 'planeride' | 'boat' | 'boatride' | 'off';
 export const HELI_SEATS = 3; // 直升機、汽車除了駕駛最多坐幾個人（使用者要求：加駕駛共四個）
 export const PLANE_SEATS = 10; // 小飛機除了駕駛最多坐幾個人（S64 使用者要求）
+export const BOAT_SEATS = 10; // 郵輪除了駕駛最多坐幾個人（S221 使用者要求；快艇不載人）
 
 export interface PeerState {
   swim?: SwimDisplay;
@@ -50,7 +52,8 @@ export interface PeerState {
   speed: number; // 開車的車速（S33：別人用它判斷有沒有被撞死）
   gun: HeldKind | null; // 手上拿的槍或小刀（S35：畫在他手上）
   ride: number | null; // 坐在誰開的直升機（ride，−1 是沒人在開）或車（carride）上
-  seat: number; // 第幾個座位（ride、carride 1～HELI_SEATS；planeride 1～PLANE_SEATS）
+  seat: number; // 第幾個座位（ride、carride 1～HELI_SEATS；planeride 1～PLANE_SEATS；boatride 1～BOAT_SEATS）
+  titanic?: number; // 開的郵輪撞冰山後幾秒（S221，tt；別人照它畫沉船、乘客跟著沉）
   level: number | null; // 走路時腳下路面的高度（l；沒送是 null，畫在最高那層）
   lights: boolean; // 開車時閃大燈（lt）
   pitch: number; // 開飛機時機頭仰角（pi）
@@ -87,6 +90,7 @@ export interface PeerWire {
   kc?: [number, number, number, number]; // 怪獸近身攻擊打在哪（x, y, z, 第幾下）：自己變的或自己叫的電腦怪獸（S207 合體機器人那台照它扣血）
   kh?: number; // 變身怪獸剩多少血
   kt?: 1; // 變的是巨人（S188）
+  tt?: number; // 開的郵輪撞冰山後幾秒（S221）
   nk?: number[]; // 召喚的電腦怪獸（S129）：[x, z, 朝向, 剩幾秒, 血, 光束終點 x, y, z（沒在噴就沒有）]
   av?: number[]; // 開別人軍隊裡的那台（S126）：[編號, x, 離地高度, z, 朝向, 炸了 0/1]，變身的人用 army.ts 的 driveUnit 驗
   m: PeerMode;
@@ -170,11 +174,11 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
   const base: PeerState = { mode: 'off', x: 0, z: 0, heading: 0, jump: 0, pose: 'idle', variant: 0, avatar: null, hidden: d.bg === 1, speed: 0, gun: null, ride: null, seat: 0, level: null, lights: false, pitch: 0, roll: 0, rite: null, stars: 0, kaiju: 0, breath: null, claw: null, kaijuHp: 0, titan: false, npc: null, shove: null };
   if (d.m === 'off') return base;
   if (d.m === 'orbit') return { ...base, mode: 'orbit', avatar, npc: parseNpcKaiju(d.nk) };
-  if (d.m !== 'walk' && d.m !== 'drive' && d.m !== 'heli' && d.m !== 'ride' && d.m !== 'carride' && d.m !== 'plane' && d.m !== 'planeride' && d.m !== 'boat') return null;
+  if (d.m !== 'walk' && d.m !== 'drive' && d.m !== 'heli' && d.m !== 'ride' && d.m !== 'carride' && d.m !== 'plane' && d.m !== 'planeride' && d.m !== 'boat' && d.m !== 'boatride') return null;
   if (!finite(d.x) || !finite(d.z) || !finite(d.h)) return null;
   const int = (n: unknown, lo: number, hi: number): n is number => typeof n === 'number' && Number.isInteger(n) && n >= lo && n <= hi;
-  const riding = d.m === 'ride' || d.m === 'carride' || d.m === 'planeride';
-  if (riding && (!int(d.r, -1, 2 ** 31) || !int(d.q, 1, d.m === 'planeride' ? PLANE_SEATS : HELI_SEATS))) return null;
+  const riding = d.m === 'ride' || d.m === 'carride' || d.m === 'planeride' || d.m === 'boatride';
+  if (riding && (!int(d.r, -1, 2 ** 31) || !int(d.q, 1, d.m === 'planeride' ? PLANE_SEATS : d.m === 'boatride' ? BOAT_SEATS : HELI_SEATS))) return null;
   const v = d.v;
   return {
     ...(d.m === 'walk' && parseSwimDisplay(d.sw) ? { swim: parseSwimDisplay(d.sw) } : {}),
@@ -218,7 +222,8 @@ export function parsePeer(data: unknown, variants: number): PeerState | null {
     roll: d.m === 'plane' && finite(d.ro) ? Math.min(Math.max(d.ro, -MAX_TILT), MAX_TILT) : 0,
     rite: d.m === 'walk' ? parseRite(d.rt) : null,
     shove: d.m === 'walk' ? parseShove(d.ob) : null,
-    stars: int(d.ws, 0, MAX_STARS) ? d.ws : 0
+    stars: int(d.ws, 0, MAX_STARS) ? d.ws : 0,
+    ...(d.m === 'boat' && finite(d.tt) && d.tt >= 0 && d.tt <= TITANIC_END ? { titanic: d.tt } : {})
   };
 }
 

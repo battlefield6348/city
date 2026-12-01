@@ -116,6 +116,12 @@ describe('parsePeer 直升機乘客（S35）', () => {
     // 搭飛機（S64）：座位 1～PLANE_SEATS（10），直升機、汽車還是只到 HELI_SEATS
     expect(parsePeer({ m: 'planeride', x: 1, z: 2, h: 0, r: 9, q: 10 }, 7)).toMatchObject({ mode: 'planeride', ride: 9, seat: 10 });
     expect(parsePeer({ m: 'planeride', x: 1, z: 2, h: 0, r: 9, q: 11 }, 7)).toBeNull();
+    // 郵輪乘客（S221）：座位 1～10；開船的人帶 tt（撞冰山後幾秒），超出劇本範圍或不是開船不收
+    expect(parsePeer({ m: 'boatride', x: 1, z: 2, h: 0, r: 9, q: 10 }, 7)).toMatchObject({ mode: 'boatride', ride: 9, seat: 10 });
+    expect(parsePeer({ m: 'boatride', x: 1, z: 2, h: 0, r: 9, q: 11 }, 7)).toBeNull();
+    expect(parsePeer({ m: 'boat', x: 1, z: 2, h: 0, v: 0, tt: 40 }, 7)?.titanic).toBe(40);
+    expect(parsePeer({ m: 'boat', x: 1, z: 2, h: 0, v: 0, tt: 999 }, 7)?.titanic).toBeUndefined();
+    expect(parsePeer({ m: 'walk', x: 1, z: 2, h: 0, tt: 40 }, 7)?.titanic).toBeUndefined();
     expect(parsePeer({ m: 'carride', x: 1, z: 2, h: 0, r: 9, q: 10 }, 7)).toBeNull();
   });
 });

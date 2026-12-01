@@ -15,6 +15,7 @@ export const TITANIC_END = 172; // 兩截都沉到底
 export const LIGHTS_OUT = 118; // 船上的燈熄掉（斷裂前幾秒）
 export const BREAK_FRAC = 0.3; // 斷點：從船尾往前船長的幾成（第三、四根煙囪之間）
 export const STOP_SECONDS = 12; // 撞上後幾秒停下來（引擎停了照慣性滑）
+export const TITANIC_RATE = 2; // 劇本時間的播放倍速（2026-12-01 使用者：沉船有點慢；實際約 TITANIC_END / 2 = 86 秒）
 
 /** 冰山位置：碼頭尖端往海 ICEBERG_OUT、沿岸往遠離基地那邊 ICEBERG_SIDE。 */
 export function icebergAt(lay: SeaLayout): Point {

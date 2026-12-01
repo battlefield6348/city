@@ -233,7 +233,8 @@ import { PLANE_BODY, planeSweep, stepPlane, type PlaneInput, type PlaneState } f
 import { beachY } from './beach';
 import { BOARD_SPEED, BOAT_FLEET, BOAT_RESPAWN, BOAT_RETURN, boatBounds, BOATS, keepAfloat, stepBoat, toBoat, type BoatInput, type BoatKind, type BoatState } from './boat';
 import { makeIceberg, makeSinkingShip, placeSinkingShip, type SinkingShip } from './icebergModel';
-import { BREAK_AT, HIT_SPEED, ICEBERG_R, icebergAt, TITANIC_END, titanicPose } from './titanic';
+import { BREAK_AT, HIT_SPEED, ICEBERG_R, icebergAt, TITANIC_END, TITANIC_RATE, titanicPose } from './titanic';
+const SUNK_AT = BREAK_AT + 31; // 船尾最後垂直沉下：還在郵輪上（駕駛、乘客）就跟著沉
 import { BOAT_FILES, BOAT_URL, bobBuoys, drawPier, fitBoatKit, makeBoatView, placeBoatView, sternOf, Wake, type BoatKit, type BoatView } from './boatModel';
 import { BOAT_REACH, boatToPier, landingOnPier, makePier, onPier, pierBoxes, pierY, SEA_Y, type Dock, type Pier } from './pier';
 import { seaLayout } from './seaLayout';
@@ -244,7 +245,7 @@ import { MAX_SNACKS, SNACK_KEEP, SNACK_KINDS, SNACK_LIFE, SNACKS, TREE_SNACKS, V
 import { VEND_CHANCE, VEND_COOLDOWN, VEND_HALF, vendBoxes, vendOut, vendSpots, type VendSpot } from './vending';
 import type { Kill, KillHow } from './kills';
 import { makeReaper, poseReaper, REAPER_SECONDS } from './shinigamiModel';
-import { HELI_SEATS, PLANE_SEATS, SEND_EVERY, STILL, approach, motionOf, packNpcKaiju, parsePeer, predict, type NpcKaiju, type AvatarPose, type Motion, type PeerState, type PeerWire, type PingKind, pingSlot } from './peers';
+import { BOAT_SEATS, HELI_SEATS, PLANE_SEATS, SEND_EVERY, STILL, approach, motionOf, packNpcKaiju, parsePeer, predict, type NpcKaiju, type AvatarPose, type Motion, type PeerState, type PeerWire, type PingKind, pingSlot } from './peers';
 import { blessLeft } from './blessing';
 import { addBeach, inSea, inShallow, onSand, keepAshore, type Ground, groundUnder, type Hill, hillGrid, hillY, plantSpots, type Plaza, SITE_GROUND, slopeY, onSuburb, onSuburbRoad, PLAZA, plazaAt, pushOntoSuburb,  siteBoxes, siteCenter, SITE_SIZE, suburbHeight, suburbsFor, tooSteep, type SiteKind, type Suburbs } from './suburbs';
 import { JIAO_LABELS, MAX_LAMPS } from './mazu';
@@ -1708,6 +1709,7 @@ interface Peer {
   heli?: HeliModel | null; // 開著的直升機（S35）
   plane?: SmallPlane | null; // 開著的小飛機（S40-3）
   boat?: BoatView | null; // 開著的船（S139）
+  sinking?: { view: SinkingShip; t: number } | null; // 他開的郵輪撞冰山在沉（S221，照他送的 tt 畫；t 是本機推進的劇本秒數）
   kaiju?: KaijuRig | null; // 變身的怪獸（S126）
   beam?: THREE.Group | null; // 他噴的光束
   pigView?: PlayerPigView | null; // /pig 變身大豬（S199）
@@ -2862,7 +2864,7 @@ export class CityScene {
   private heliPod = 1; // 這發從哪一側的發射架（左右輪流）
   // 當乘客（S35）：直升機或別人開的車；駕駛的連線編號（直升機沒人在開時 −1）、座位、上一格載具的位置（下車、跳機從這裡算）
   // S64 起也能坐別人開的小飛機（kind 'plane'）
-  private riding: { kind: 'heli' | 'car' | 'plane'; pilot: number; seat: number; last: HeliState; moto?: boolean } | null = null; // moto：坐的是機車後座（騎士死了跟著摔死）
+  private riding: { kind: 'heli' | 'car' | 'plane' | 'boat'; pilot: number; seat: number; last: HeliState; moto?: boolean; slot?: number } | null = null; // moto：坐的是機車後座（騎士死了跟著摔死）
   /** 在直升機上（自己開）或當乘客（直升機、汽車）、在環狀線車站或車廂裡：不會被撞、不算車流障礙（自己開車另外看 driving） */
   private get aboard() {
     return this.inVehicle || !!this.railWalk || !!this.gondolaWalk;
@@ -3382,7 +3384,7 @@ export class CityScene {
     const ps = this.flying && this.plane?.state;
     if (ps) return { m: 'plane', x: r2(ps.x), z: r2(ps.z), h: r2(ps.heading), j: r2(ps.y - this.groundAt(ps, ps.y)), pi: r2(ps.pitch), ro: r2(ps.roll), a, ws, l: this.highway ? r2(this.groundAt(ps, ps.y)) : undefined }; // 高架底下滑行時別人照 l 畫在底下那層
     const bt = this.boating;
-    if (bt) return { m: 'boat', x: r2(bt.state.x), z: r2(bt.state.z), h: r2(bt.state.heading), v: bt.dock.slot, s: r2(bt.state.speed), a, ws };
+    if (bt) return { m: 'boat', x: r2(bt.state.x), z: r2(bt.state.z), h: r2(bt.state.heading), v: bt.dock.slot, s: r2(bt.state.speed), a, ws, ...(bt.titanic ? { tt: r2(bt.titanic.t) } : {}) };
     const ar = this.armyRide;
     if (ar) {
       // 開軍隊的車（S126）：別人照變身的人廣播的軍隊畫那台，自己當沒人開的乘客（不畫人、不畫名牌）；av 給變身的人
@@ -3393,8 +3395,8 @@ export class CityScene {
     const ride = this.riding;
     if (ride) {
       const l = ride.last;
-      const m = ride.kind === 'heli' ? 'ride' : ride.kind === 'plane' ? 'planeride' : 'carride';
-      return { m, x: r2(l.x), z: r2(l.z), h: r2(l.heading), j: r2(l.y - this.groundAt(l)), a, r: ride.pilot, q: ride.seat, ws };
+      const m = ride.kind === 'heli' ? 'ride' : ride.kind === 'plane' ? 'planeride' : ride.kind === 'boat' ? 'boatride' : 'carride';
+      return { m, x: r2(l.x), z: r2(l.z), h: r2(l.heading), j: ride.kind === 'boat' ? 0 : r2(l.y - this.groundAt(l)), a, r: ride.pilot, q: ride.seat, ws };
     }
     const d = this.driving;
     if (d) return { m: 'drive', x: r2(d.state.x), z: r2(d.state.z), h: r2(d.state.heading), j: r2(this.inOfficeRoom ? ROOM_Y : d.air?.y ?? this.roadY(d.state, d.under, this.feet())), v: d.car.variant, s: r2(Math.abs(d.state.speed)), a, ws, ...(this.lightsOn() ? { lt: 1 as const } : {}) };
@@ -3475,7 +3477,8 @@ export class CityScene {
       dropModel(this.scene, p.boat.obj);
       p.boat = null;
     }
-    p.tag.visible = state.mode !== 'ride' && state.mode !== 'carride' && state.mode !== 'planeride' && !(state.level === ROOM_Y && !this.interior && !this.inOfficeRoom && this.followSpot() !== 'club'); // 乘客坐在裡面，不畫人也不畫名牌；在軍艦房間裡（地圖底下）的只有房間裡的人看得到
+    if (p.sinking && state.mode !== 'boat') this.dropPeerSinking(p);
+    p.tag.visible = state.mode !== 'ride' && state.mode !== 'carride' && state.mode !== 'planeride' && state.mode !== 'boatride' && !(state.level === ROOM_Y && !this.interior && !this.inOfficeRoom && this.followSpot() !== 'club'); // 乘客坐在裡面，不畫人也不畫名牌；在軍艦房間裡（地圖底下）的只有房間裡的人看得到
     // 變身怪獸（S126）：畫怪獸、不畫人
     // 巨人（S188）：換了種類就換一隻；剛變成巨人（還有很多秒）畫落雷與爆炸火球（倒樓、傷害由他那邊算、照 cl／hit 送來）
     if (p.kaiju && !!p.kaiju.titan !== state.titan) {
@@ -3499,7 +3502,7 @@ export class CityScene {
       this.dropPeerCar(p);
       if (npcKaijuOwner(id) === null) this.loadPeerRig(id, p, avatar); // 電腦怪獸（S129）模型還沒載好時什麼都不畫
       else this.dropPeerRig(p);
-    } else if (state.mode === 'ride' || state.mode === 'carride' || state.mode === 'planeride') {
+    } else if (state.mode === 'ride' || state.mode === 'carride' || state.mode === 'planeride' || state.mode === 'boatride') {
       // 坐摩托車後座（S43）看得到人：載他的是摩托車就載角色
       if (state.mode === 'carride' && isMotorcycle(this.vehicleOf(state.ride))) this.loadPeerRig(id, p, avatar);
       else this.dropPeerRig(p);
@@ -3640,6 +3643,7 @@ export class CityScene {
     this.dropPeerHeli(p);
     if (p.plane) dropModel(this.scene, p.plane.obj);
     if (p.boat) dropModel(this.scene, p.boat.obj);
+    this.dropPeerSinking(p);
     this.dropPeerRig(p);
     this.dropPeerCar(p);
     if (p.kaiju) dropKaiju(p.kaiju);
@@ -3932,6 +3936,8 @@ export class CityScene {
         // 開船（S139）：照畫出來的位置起伏，快艇冒尾浪，名牌在船上方
         const s = { x, z, heading, speed: p.state.speed };
         placeBoatView(p.boat, s, Date.now() / 1000);
+        p.boat.obj.visible = p.state.titanic === undefined;
+        if (p.state.titanic !== undefined) this.placePeerSinking(p, s, dt);
         if (p.boat.kind === 'speedboat') this.wake?.emit(p, sternOf(p.boat.kind, s), p.state.speed, BOATS.speedboat.top, dt);
         p.tag.position.set(x, SEA_Y + BOAT_TOP[p.boat.kind] + 0.3, z);
       }
@@ -5645,7 +5651,7 @@ export class CityScene {
       const cleaning = this.cleanHint();
       const rw = this.railWalk;
       const t = rw?.kind === 'train' ? trainsAt(this.activeRail!, this.railClock())[rw.k] : null;
-      hint = this.cbPilot ? 'combiner-pilot' : this.cbRun ? 'combiner-run' : this.seaPilot ? 'sea-monster' : this.atHelm ? 'warship-steer' : this.aaGun ? 'aa-gun' : this.seaCombat?.active ? 'gunnery' : !this.warship && this.seaCombat?.near(this.eye, this.feet()) ? 'cannon' : this.interior ? this.roomHint() : this.atDoor('helm') ? 'warship-helm' : this.atDoor('turret') ? 'warship-load' : this.atDoor('aa') ? 'warship-aa' : this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.boating ? 'boating' : this.nearBoat() ? 'boat' : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.inOfficeRoom && !this.driving && atOfficeExit(this.eye) && !this.lying() ? 'office-exit' : this.inOfficeRoom && !this.driving && atClubSwitch(this.eye) ? 'office-screen' : this.inOfficeRoom && !this.driving && atBar(this.eye) && this.blackoutAt === null ? 'office-bar' : !this.inOfficeRoom && atOfficeDoor(this.officeAt, this.eye) ? 'office-door' : null) ?? this.costcoOrHomeHint() ?? (this.nearCityHall() ? 'civic' : null) ?? (this.nearLab() ? 'lab' : null) ?? (this.cbPadHere() ? (this.cbRole ? 'combiner-wait' : 'combiner-pad') : null) ?? (this.nearGate() ? 'terminal' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? (this.loungerHere()!.kind === 'lie' ? 'lounge' : this.inOfficeRoom ? 'office-seat' : 'cafe-seat') : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? (isChair(this.driving.car.variant) ? 'chair' : 'drive') : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
+      hint = this.cbPilot ? 'combiner-pilot' : this.cbRun ? 'combiner-run' : this.seaPilot ? 'sea-monster' : this.atHelm ? 'warship-steer' : this.aaGun ? 'aa-gun' : this.seaCombat?.active ? 'gunnery' : !this.warship && this.seaCombat?.near(this.eye, this.feet()) ? 'cannon' : this.interior ? this.roomHint() : this.atDoor('helm') ? 'warship-helm' : this.atDoor('turret') ? 'warship-load' : this.atDoor('aa') ? 'warship-aa' : this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.boating ? 'boating' : this.nearBoat() || this.nearPeerBoat() ? 'boat' : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.inOfficeRoom && !this.driving && atOfficeExit(this.eye) && !this.lying() ? 'office-exit' : this.inOfficeRoom && !this.driving && atClubSwitch(this.eye) ? 'office-screen' : this.inOfficeRoom && !this.driving && atBar(this.eye) && this.blackoutAt === null ? 'office-bar' : !this.inOfficeRoom && atOfficeDoor(this.officeAt, this.eye) ? 'office-door' : null) ?? this.costcoOrHomeHint() ?? (this.nearCityHall() ? 'civic' : null) ?? (this.nearLab() ? 'lab' : null) ?? (this.cbPadHere() ? (this.cbRole ? 'combiner-wait' : 'combiner-pad') : null) ?? (this.nearGate() ? 'terminal' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? (this.loungerHere()!.kind === 'lie' ? 'lounge' : this.inOfficeRoom ? 'office-seat' : 'cafe-seat') : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? (isChair(this.driving.car.variant) ? 'chair' : 'drive') : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
     }
     if (hint === this.carHint) return;
     this.carHint = hint;
@@ -7633,8 +7639,8 @@ export class CityScene {
     }
     this.seaLife.setAuthority(this.seaHostId);
     const targets:SeaTarget[]=[];
-    if(this.mode==='walk'&&this.dead===null&&!this.seaPilot){const ws=this.interior&&this.warship;const p=ws?ws:this.boating?.state??this.eye;const atSea=inSea(this.suburbs!,p)&&this.feet()<=SEA_Y+6;const me=atSea?{x:p.x,z:p.z,y:SEA_Y}:this.seaMe();const air=!atSea&&(this.flying||this.piloting||!!this.armyRide?.plane)&&me.y-this.groundAt(me,0)>1;targets.push({id:this.connId??0,x:me.x,z:me.z,y:atSea?undefined:me.y,air,stars:this.wanted.stars,atSea,boat:!!this.boating});} // 在軍艦房間裡（地圖底下，S147）算在軍艦上
-    for(const[id,p]of this.peers)if(id>=0&&p.state.mode!=='off'&&p.state.mode!=='orbit'&&p.state.pose!=='die')targets.push({id,...(p.state.level===ROOM_Y&&this.warship?{x:this.warship.x,z:this.warship.z}:{x:p.shown.x,z:p.shown.z}),y:(p.state.level??this.groundAt(p.shown,0))+p.lift,air:(p.state.mode==='heli'||p.state.mode==='plane'||p.state.mode==='carride')&&p.lift>1,stars:p.state.stars,atSea:inSea(this.suburbs!,p.shown)&&(p.state.level??this.groundAt(p.shown,0))+p.lift<=SEA_Y+6,boat:p.state.mode==='boat'});
+    if(this.mode==='walk'&&this.dead===null&&!this.seaPilot){const ws=this.interior&&this.warship;const p=ws?ws:this.boating?.state??this.eye;const atSea=inSea(this.suburbs!,p)&&this.feet()<=SEA_Y+6;const me=atSea?{x:p.x,z:p.z,y:SEA_Y}:this.seaMe();const air=!atSea&&(this.flying||this.piloting||!!this.armyRide?.plane)&&me.y-this.groundAt(me,0)>1;targets.push({id:this.connId??0,x:me.x,z:me.z,y:atSea?undefined:me.y,air,stars:this.wanted.stars,atSea,boat:!!this.boating||this.riding?.kind==='boat'});} // 在軍艦房間裡（地圖底下，S147）算在軍艦上
+    for(const[id,p]of this.peers)if(id>=0&&p.state.mode!=='off'&&p.state.mode!=='orbit'&&p.state.pose!=='die')targets.push({id,...(p.state.level===ROOM_Y&&this.warship?{x:this.warship.x,z:this.warship.z}:{x:p.shown.x,z:p.shown.z}),y:(p.state.level??this.groundAt(p.shown,0))+p.lift,air:(p.state.mode==='heli'||p.state.mode==='plane'||p.state.mode==='carride')&&p.lift>1,stars:p.state.stars,atSea:inSea(this.suburbs!,p.shown)&&(p.state.level??this.groundAt(p.shown,0))+p.lift<=SEA_Y+6,boat:p.state.mode==='boat'||p.state.mode==='boatride'});
     const ships:Pose[] = this.boats.filter(b=>b.wreck===null&&!this.peerBoat(b.dock.slot)).map(b=>({...b.state,body:BOATS[b.kind].body}));
     for(const p of this.peers.values())if(p.boat)ships.push({...p.shown,body:BOATS[p.boat.kind].body});
     this.seaLife.tick(Math.min(dt,0.05),this.trafficHost,this.connId??0,targets,b,area,this.port,this.gameDay(),this.clockMinute(),this.mode==='walk',this.pixelOn,this.pier?pierBoxes(this.pier):[],ships,this.nightness());
@@ -8796,14 +8802,14 @@ export class CityScene {
 
   private updateTitanic(b: CityScene['boats'][number], dt: number) {
     const ti = b.titanic!;
-    ti.t += dt;
+    ti.t += dt * TITANIC_RATE;
     const pose = titanicPose(ti.t, BOATS.cruiser.body.len);
     const v = ti.speed * pose.speed;
     b.state = { ...b.state, x: b.state.x + Math.sin(b.state.heading) * v * dt, z: b.state.z + Math.cos(b.state.heading) * v * dt, speed: v, slip: 0 };
     b.view.obj.visible = false;
     placeSinkingShip(ti.view, b.state, pose, this.nightness() > 0.3);
     // 還在船上的人：船尾那截最後垂直沉下去時跟著沉（可以先按 F 跳船游走）
-    if (b === this.boating && ti.t >= BREAK_AT + 31) {
+    if (b === this.boating && ti.t >= SUNK_AT) {
       this.boating = null;
       this.eye.set(b.state.x, SEA_Y + EYE_HEIGHT, b.state.z);
       this.die('hit', { by: null, how: 'sunk' });
@@ -9346,6 +9352,66 @@ export class CityScene {
     if (!b || b === this.boating || b.wreck !== null) return;
     b.state = { x: p.shown.x, z: p.shown.z, heading: p.shown.heading, speed: p.state.speed, slip: 0 };
     b.idle = 0;
+    // 他的郵輪在沉（S221）：自己城裡那艘接著沉完（跳船、陣亡後別人照樣看得到船尾豎直沉下去）
+    if (p.sinking && !b.titanic) {
+      b.view.obj.visible = false;
+      b.titanic = { t: p.sinking.t, speed: 0, view: p.sinking.view };
+      b.wreck = BOAT_RESPAWN;
+      p.sinking = null;
+    }
+  }
+
+  // 別人開的郵輪在沉（S221）：照他送的 tt 畫兩截的沉船，兩則之間本機照 TITANIC_RATE 推進、差太多就對齊
+  private placePeerSinking(p: Peer, s: { x: number; z: number; heading: number }, dt: number) {
+    if (!this.boatKit) return;
+    const tt = p.state.titanic!;
+    if (!p.sinking) this.scene.add((p.sinking = { view: makeSinkingShip(this.boatKit), t: tt }).view.root);
+    p.sinking.t = Math.abs(p.sinking.t + dt * TITANIC_RATE - tt) > 1 ? tt : p.sinking.t + dt * TITANIC_RATE;
+    placeSinkingShip(p.sinking.view, s, titanicPose(p.sinking.t, BOATS.cruiser.body.len), this.nightness() > 0.3);
+  }
+
+  private dropPeerSinking(p: Peer) {
+    if (p.sinking) dropModel(this.scene, p.sinking.view.root);
+    p.sinking = null;
+  }
+
+  // 走到別人開著、夠慢的郵輪旁邊（碼頭上或在水裡），而且還有空位（S221，BOAT_SEATS 個）：回駕駛與空的座位；快艇不載人
+  private nearPeerBoat(): { pilot: number; seat: number } | null {
+    const pier = this.pier;
+    if (!pier || this.aboard || this.driving || this.dead !== null || this.flight || this.tower || this.kaiju) return null;
+    if (!onPier(pier, this.eye, -0.3) && !this.swimmingAt(this.eye, this.feet())) return null;
+    for (const [pilot, p] of this.peers) {
+      if (p.state.mode !== 'boat' || BOAT_FLEET[p.state.variant] !== 'cruiser' || p.state.titanic !== undefined) continue;
+      if (Math.abs(p.state.speed) > BOARD_SPEED || toBoat(this.eye, p.shown, BOATS.cruiser.body) > BOAT_REACH) continue;
+      const taken = new Set([...this.peers.values()].filter((o) => o.state.mode === 'boatride' && o.state.ride === pilot).map((o) => o.state.seat));
+      for (let seat = 1; seat <= BOAT_SEATS; seat++) if (!taken.has(seat)) return { pilot, seat };
+    }
+    return null;
+  }
+
+  // 別人開的郵輪畫出來的狀態（乘客跟著它；高度是海面上一點，同駕駛的鏡頭）
+  private peerBoatState(p: Peer): HeliState {
+    return { x: p.shown.x, z: p.shown.z, y: SEA_Y + 0.3, heading: p.shown.heading, vx: 0, vz: 0, vy: 0, spin: 0, roll: 0 };
+  }
+
+  // 郵輪乘客每格（S221）：跟著駕駛；船沉到最後（SUNK_AT）還在船上就跟著沉；被打爆（駕駛倒地）一起陣亡；駕駛下船、斷線就跟著下船
+  private rideBoat(dt: number) {
+    const ride = this.riding!;
+    const p = this.peers.get(ride.pilot);
+    if (p?.state.mode === 'boat') {
+      ride.last = this.peerBoatState(p);
+      if ((p.sinking?.t ?? 0) < SUNK_AT) return this.followHeli(ride.last, dt, BOAT_CAM.cruiser);
+    } else {
+      const b = this.boats.find((x) => x.dock.slot === ride.slot);
+      if (b?.titanic && b.titanic.t < SUNK_AT) {
+        ride.last = { ...ride.last, x: b.state.x, z: b.state.z, heading: b.state.heading };
+        return this.followHeli(ride.last, dt, BOAT_CAM.cruiser);
+      }
+      if (!b?.titanic && p?.state.pose !== 'die') return this.leaveRide();
+    }
+    this.riding = null;
+    this.eye.set(ride.last.x, SEA_Y + EYE_HEIGHT, ride.last.z);
+    this.die('hit', { by: null, how: 'sunk' });
   }
 
   // 別人在開的直升機（S35：同時只有一台，有人在開時自己城裡那台藏起來）
@@ -9372,13 +9438,13 @@ export class CityScene {
     return null;
   }
 
-  private boardRide(kind: 'heli' | 'car' | 'plane', pilot: number, seat: number) {
+  private boardRide(kind: 'heli' | 'car' | 'plane' | 'boat', pilot: number, seat: number) {
     const p = this.peers.get(pilot);
     if (!p) return;
     this.stopAiming();
     this.tower = null;
     this.sync = null;
-    this.riding = { kind, pilot, seat, last: kind === 'heli' ? this.peerHeliState(p) : kind === 'plane' ? this.peerPlaneState(p) : this.peerCarState(p) };
+    this.riding = { kind, pilot, seat, last: kind === 'heli' ? this.peerHeliState(p) : kind === 'plane' ? this.peerPlaneState(p) : kind === 'boat' ? this.peerBoatState(p) : this.peerCarState(p), ...(kind === 'boat' ? { slot: p.state.variant } : {}) };
     this.heliLook = { yaw: 0, pitch: 0 };
     this.keys.clear();
     this.jumpY = this.jumpV = 0;
@@ -9392,12 +9458,26 @@ export class CityScene {
     this.riding = null;
     this.cancelGrenade(); // 乘客下車也取消蓄力（S96）
     if (ride.kind === 'car') return this.standBesideCar(s);
+    if (ride.kind === 'boat') return this.standBesideBoat(s);
     if (ride.kind === 'plane') {
       if (s.y - this.groundAt(s, s.y) > 0.05) return this.bailOut(s);
       return this.standBesidePlane(s);
     }
     if (s.y - this.heliFloor(s) > 0.08) return this.bailOut(s);
     this.standBesideHeli(s);
+  }
+
+  // 郵輪乘客下船（S221）：靠著碼頭站上碼頭，外海跳到船側水裡（同 leaveBoat，但不動船）
+  private standBesideBoat(s: HeliState) {
+    const pier = this.pier;
+    const body = BOATS.cruiser.body;
+    const side = body.w + PLAYER_RADIUS + 0.25;
+    const close = !!pier && boatToPier(pier, { ...s, len: body.len, w: body.w }) < BOAT_REACH;
+    const p = close ? landingOnPier(pier!, s, PLAYER_RADIUS) : { x: s.x + Math.cos(s.heading) * side, z: s.z - Math.sin(s.heading) * side };
+    this.keys.clear();
+    this.jumpY = this.jumpV = 0;
+    this.eye.set(p.x, this.groundAt(p) + EYE_HEIGHT, p.z);
+    this.avatar?.root.rotation.set(0, s.heading, 0);
   }
 
   // 別人開的小飛機（S64，乘客跟著它）：高度照他送的那層加離地高度；在空中時帶著約最慢飛行速度往機頭方向（跳機用，速度沒同步）
@@ -9463,6 +9543,7 @@ export class CityScene {
   // 直升機跟著現在在開的人（換人開就跟新的），沒人在開時跟著自己城裡那台（駕駛跳機後會往下掉，使用者要乘客自己按 F 跳機，來不及就跟著墜毀）
   private rideHeli(dt: number) {
     const ride = this.riding!;
+    if (ride.kind === 'boat') return this.rideBoat(dt);
     // 小飛機（S64）：跟著駕駛；他不開了（跳機、斷線）就跟著自己城裡那台（takePlaneFrom 搬過來、沒人開往下滑），要自己按 F 跳機
     if (ride.kind === 'plane') {
       const p = this.peers.get(ride.pilot);
@@ -9597,6 +9678,8 @@ export class CityScene {
     if (this.boating) return this.leaveBoat();
     const boat = this.nearBoat();
     if (boat) return this.boardBoat(boat);
+    const deck = this.nearPeerBoat();
+    if (deck) return this.boardRide('boat', deck.pilot, deck.seat);
     if (this.piloting) return this.leaveHeli();
     if (this.riding) return this.leaveRide();
     if (this.nearHeli()) return this.boardHeli();
@@ -18300,7 +18383,7 @@ export class CityScene {
   private crewStars() {
     const crew = new Map<number, number>();
     const ride = this.riding;
-    const mode = ride ? { heli: 'ride', car: 'carride', plane: 'planeride' }[ride.kind] : this.driving ? 'carride' : this.piloting ? 'ride' : this.flying ? 'planeride' : null;
+    const mode = ride ? { heli: 'ride', car: 'carride', plane: 'planeride', boat: 'boatride' }[ride.kind] : this.driving ? 'carride' : this.piloting ? 'ride' : this.flying ? 'planeride' : this.boating ? 'boatride' : null;
     const pilot = ride ? ride.pilot : this.connId;
     if (!mode || pilot === null || pilot < 0) return crew;
     for (const [id, p] of this.peers) {
