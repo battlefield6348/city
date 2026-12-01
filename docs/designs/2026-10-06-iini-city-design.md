@@ -2868,6 +2868,7 @@ S122 提交範圍 `e6e634e..755a6d9`（中間夾著 S121 的 `fcc4244`、`cd7e47
 7. 分享 02 負載平衡（12 步）、03 Nginx（14 步）照使用者 2026-11-26 貼的兩張工單寫，對象是初級工程師（使用者同日要求，進階名詞只點到；01 的憑證鏈、憑證錯誤、憑證卸載三步也改白話）。範例取自 employee-health-smart-manager（admin-api `/v1/ping`、JWT `secret_key`、Redis、62003、匯入資料夾、scheduler；web-admin 的 nginx.conf 照抄）；實作的設定與輸出都在本機 docker 實跑過：`upstream` 不加 `zone` 時各 worker 各自輪、短測全進同一台；停一台時第一個請求等 `proxy_connect_timeout` 改送另一台；502＝連線被拒、整個容器停掉會變 504 逾時；413、拿掉 try_files 的 404、nginx -t、自簽憑證 curl -k 都照實跑結果
 8. 使用者 2026-12-01：實驗室加 Scrum 教學，照團隊實際流程（一個 Sprint 兩週：開案 → 每天早上站會 5–10 分鐘 → Review 會議 → 回顧會議 Retro → 再開案）。不在原本 01～11 清單，編為分享 12、另開第五章「團隊協作」（AI 決定）；12 步：一圈四個會議、Backlog 與點數、開案挑單（不塞滿）、估點與 Sprint 目標、站會三件事、卡點會後談、看板往前推、Review 實際展示、沒做完移回不延長、Retro 好／卡／試、改進帶進下次開案、對應 IINI City 的 Backlog／看板／開始與結束 Sprint／Sprint 紀錄。看板用斜角方塊（一張單一欄、換狀態換一列）
    - 指南影響：工作指南「第一次使用」的實驗室說明補上 Scrum 一章（`check-guide-impact` 列出 `lab/lessons.ts`）；導覽、操作示範、權限都沒變
+   - 使用者 2026-12-01 問總覽改成 Scrum 循環圖是否較好、同意：新增 `CycleScene`（大環＝兩週 Sprint、順時針箭頭、右邊每天轉的站會小圈 ×10），第 1、11（回顧的改進沿環飛回開案）、12 步（各站標 Backlog 頁／看板／Sprint 紀錄）改用；看板與回顧三格仍是斜角方塊
 
 
 ### S194 城市玩法移出工作指南（2026-11-26，起點 `c606de3`）

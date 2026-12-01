@@ -74,5 +74,9 @@ export interface UrlScene { kind: 'url'; parts: UrlPart[]; mode?: 'split' | 'joi
 export interface TableRow { id: string; cells: Record<string, string | number>; state?: 'out' | 'cut' | 'focus' }
 export interface TableScene { kind: 'table'; name: string; columns: { key: string; label: string }[]; rows: TableRow[]; hideCols?: string[]; hlCol?: string; badge?: string }
 
-export type AnyScene = Scene | UrlScene | TableScene;
+/** Scrum 循環圖：大環＝兩週 Sprint、右邊站會小圈；hot 主色的那一站、tags 各站上方的標籤、carry 從回顧沿環飛回開案的小方塊上的字。 */
+export type CycleStop = 'plan' | 'daily' | 'review' | 'retro';
+export interface CycleScene { kind: 'cycle'; hot?: CycleStop; tags?: Partial<Record<CycleStop, string>>; carry?: string }
+
+export type AnyScene = Scene | UrlScene | TableScene | CycleScene;
 export const isIso = (s: AnyScene): s is Scene => !('kind' in s);

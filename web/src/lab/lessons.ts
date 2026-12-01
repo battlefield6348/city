@@ -714,15 +714,8 @@ const sql: Lesson = {
 // 團隊實際流程（使用者提供）：一個 Sprint 兩週，開案 → 每天早上站會 5–10 分鐘 → Review 會議 → 回顧會議（Retro）→ 再開案。
 // 點數規則「1 點約 1 小時、1 天約 6 點」照團隊開單 skill（iini-story）；IINI City 上的對應畫面照 sprints/、views/ 現有功能（開始／結束 Sprint 限管理員，結束時沒做完的移回 Backlog 或下一個 Sprint）。
 
-// 一圈四個會議（第 1、11 步）；回顧會議的三格（第 10 步）
+// 一圈四個會議用循環圖（第 1、11、12 步，CycleScene）；回顧會議的三格（第 10 步）用斜角方塊
 const meet = (id: string, x: number, y: number, label: string, name: string, tone: Block['tone'] = 'plain') => blk(id, x, y, { label, name, tone });
-const cycle = (hot?: string) => [
-  meet('plan', 0, 0, '開案', 'Sprint Planning', hot === 'plan' ? 'accent' : 'hatch'),
-  meet('daily', 4, 0, '站會', 'Daily（每天早上）', hot === 'daily' ? 'accent' : 'plain'),
-  meet('review', 4, 4, '展示', 'Sprint Review', hot === 'review' ? 'accent' : 'plain'),
-  meet('retro', 0, 4, '回顧', 'Retrospective', hot === 'retro' ? 'accent' : 'plain'),
-];
-const loop = (more: Partial<Link> = {}) => chain(['plan', 'daily', 'review', 'retro', 'plan'], more);
 
 // 看板：一張單固定一欄（x），狀態換一列（y），換狀態就是往下一列走
 type Lane = 'bl' | 'todo' | 'doing' | 'rev' | 'done';
@@ -762,7 +755,7 @@ const scrum: Lesson = {
       title: '一個 Sprint：兩週跑一圈',
       kind: 'concept',
       text: ['Scrum 把工作切成一段一段，每段叫一個 **Sprint**，我們一個 Sprint 是**兩週**。', '每個 Sprint 都跑同樣的一圈：**開案 → 每天站會 → Review → 回顧**，然後下一個 Sprint 再開案。'],
-      scene: { blocks: cycle('plan'), links: loop({ flow: true }), tags: [tag('plan', '從這裡開始')] },
+      scene: { kind: 'cycle', hot: 'plan', tags: { plan: '從這裡開始' } },
       hl: [1, 6],
       stats: [['一個 Sprint', '兩週'], ['固定的會', '4 種']],
     },
@@ -845,7 +838,7 @@ const scrum: Lesson = {
       title: '改進帶進下一次開案',
       kind: 'step',
       text: ['Retro 定下的改進，**下一次開案就照著做**，例如這次只排八成的量。', '一圈接一圈，每兩週修正一點，團隊就越跑越順。這就是 Scrum 想要的：**短週期、看結果、持續調整**。'],
-      scene: { blocks: [...cycle('plan'), blk('try', 0, 0, { small: true, z: 1.2, label: '試', tone: 'accent', from: 'retro' })], links: loop({ flow: true }), tags: [tag('try', '帶進開案')] },
+      scene: { kind: 'cycle', hot: 'plan', tags: { retro: '只排 80% 的量' }, carry: '試' },
       hl: [5, 6],
       stats: [['下一個 Sprint', '再開案'], ['帶進來的改進', '1 件']],
     },
@@ -853,10 +846,7 @@ const scrum: Lesson = {
       title: '在 IINI City 上對應哪裡',
       kind: 'tip',
       text: ['開案在 **Backlog** 頁把單拖進 Sprint、估點，管理員按「開始 Sprint」選兩週期間；站會看 **看板**拖卡片。', 'Sprint 結束時管理員按「結束 Sprint」，沒做完的選擇移回 Backlog 或下一個 Sprint；導覽列的 **Sprint 紀錄**可以回頭查每個月做了哪些單。'],
-      scene: {
-        blocks: [...cycle(), blk('p-bl', -2.2, 0, { small: true, label: 'BL', name: 'Backlog 頁', tone: 'accent' }), blk('p-board', 4, -2.2, { small: true, label: '看板', name: '看板', tone: 'accent' }), blk('p-hist', 6.2, 4, { small: true, label: '紀錄', name: 'Sprint 紀錄', tone: 'accent' })],
-        links: [...loop(), lnk('p-bl', 'plan', { dashed: true }), lnk('p-board', 'daily', { dashed: true }), lnk('p-hist', 'review', { dashed: true })],
-      },
+      scene: { kind: 'cycle', tags: { plan: 'Backlog 頁', daily: '看板', review: 'Sprint 紀錄' } },
       hl: [2, 3, 4],
       stats: [['開始／結束 Sprint', '管理員'], ['拖卡片、估點', '成員（檢視者唯讀）']],
     },
