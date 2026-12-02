@@ -1436,6 +1436,7 @@ function makeResRig(kit: ResKit[number], model: number, at: { x: number; z: numb
 
 // 警察（S56-2）：用玩家同一套 Kenney 角色換成深藍制服、戴警帽（使用者選），警車是車款裡的 police
 const COP_AVATARS: Avatar[] = ['male-a', 'female-c'];
+const SWAT_AVATARS: Avatar[] = ['female-c']; // 特警全副武裝看起來都一樣；頭盔比例照這款調（male-a 頭髮蓋住頭盔、male-b 光頭露出頭頂）
 const POLICE_VARIANT = CAR_MODELS.indexOf('police');
 const CIVIL_VARIANTS = CAR_MODELS.map((_, i) => i).filter((i) => i !== POLICE_VARIANT);
 const PATROL_REFILL = 8; // 沒人在被追時，主機每隔幾秒補一台警車回車流（補到 PATROLS 台）
@@ -1458,6 +1459,10 @@ const TANK_YAW = -Math.atan2(222, 163); // 模型（Poly by Google）整台斜�
 // 警用直升機（S56-3）：3 星才派，在你上空繞（半徑 COPTER_ORBIT、離地 COPTER_ALT），每 COPTER_FIRE 秒發一枚火箭（火箭筒的飛彈與爆炸）；被炸下來 COPTER_RESPAWN 秒後再派
 const COPTER_ORBIT = 7;
 const COPTER_ALT = 9;
+// 賽博龐克運兵艇放人（2026-12-02 使用者）：在你旁邊多遠、降到離地多高、放完再停幾秒
+const DROPSHIP_SIDE = 4;
+const DROPSHIP_ALT = 3;
+const DROPSHIP_HOLD = 4;
 const COPTER_SPEED = 9;
 const COPTER_FIRE = 4;
 const COPTER_RANGE = 35; // 多遠以內才發火箭
@@ -1474,7 +1479,7 @@ const SCREEN_CENTER = new THREE.Vector2(0, 0);
 const HOMING_ANGLE = 0.12; // 開火時準心離警用直升機多少弧度內（約 7°）火箭會追著它飛
 type CopClip = 'run' | 'aim' | 'idle' | 'down';
 const COP_CLIPS: Record<CopClip, string> = { run: 'sprint', aim: 'holding-right-shoot', idle: 'idle', down: 'die' };
-type CopKit = { scene: THREE.Object3D; clips: THREE.AnimationClip[]; scale: number; names?: Record<CopClip, string> }[]; // names：動作名稱（特警模型跟 Kenney 角色不一樣）
+type CopKit = { scene: THREE.Object3D; clips: THREE.AnimationClip[]; scale: number }[];
 interface CopRig {
   root: THREE.Object3D;
   mixer: THREE.AnimationMixer;
@@ -1567,28 +1572,83 @@ function makeCopTemplate(scene: THREE.Object3D, soldier = false) {
   }
 }
 
-// 賽博龐克城市的警察換成武裝特警（2026-12-02 使用者：要找像一點的模型）：Quaternius「SWAT」（CC0，有跑、持槍、開槍、倒地動作），
-// 模型沒有槍：右手腕（WristR）掛一把步槍，槍管原本朝 +x、轉到跟手腕骨頭一起朝前
-const SWAT_CLIPS: Record<CopClip, string> = { run: 'Run', aim: 'Idle_Gun_Shoot', idle: 'Idle_Gun', down: 'Death' };
-const SWAT_GUN_LEN = 0.75; // 槍長，模型座標（全身高約 2.6，截圖調的）
-function armSwat(scene: THREE.Object3D, clips: THREE.AnimationClip[]) {
-  const wrist = scene.getObjectByName('WristR'); // GLTFLoader 會拿掉節點名稱裡的「.」（Wrist.R → WristR）
-  if (!wrist) return;
-  // 先擺成瞄準的動作再算方向（綁定姿勢的手是垂下的，照它算的話瞄準時槍口朝天）
-  const aim = THREE.AnimationClip.findByName(clips, SWAT_CLIPS.aim);
-  const mixer = new THREE.AnimationMixer(scene);
-  if (aim) mixer.clipAction(aim).play();
-  mixer.update(0.3);
+// 賽博龐克城市的武裝特警（2026-12-02 使用者：不要太擬人的模型，用原本的 Q 版角色加客製裝備）：
+// 制服換近黑、頭上黑色戰術頭盔加發光青色護目鏡、胸前防彈背心（青色警示條）、右手一把步槍（瞄準動作時槍管朝前）
+const SWAT_BLACK = new THREE.Color('#1b1e25');
+const SWAT_GUN_LEN = 0.3; // 槍長，Kenney 角色模型座標（全身約 0.55）
+function makeSwatTemplate(scene: THREE.Object3D, clips: THREE.AnimationClip[]) {
+  let headMesh: THREE.Mesh | null = null;
+  scene.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    if (o.name.startsWith('head-mesh')) headMesh = o;
+    if (o.name.startsWith('body-mesh')) {
+      const m = (o.material as THREE.MeshStandardMaterial).clone();
+      if (m.map) m.map = policeTexture(m.map, SWAT_BLACK);
+      o.material = m;
+    }
+  });
   scene.updateMatrixWorld(true);
-  const gun = gunModel('rifle', 1);
-  const size = new THREE.Box3().setFromObject(gun).getSize(new THREE.Vector3());
-  gun.scale.setScalar(SWAT_GUN_LEN / Math.max(size.x, 1e-6) / wrist.getWorldScale(new THREE.Vector3()).x);
-  // 瞄準時槍管朝角色正面（+z），換到手腕的座標；跑步時跟著手擺
-  gun.quaternion.copy(wrist.getWorldQuaternion(new THREE.Quaternion()).invert()).multiply(new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, -Math.PI / 2));
-  wrist.add(gun);
-  mixer.stopAllAction();
-  mixer.uncacheRoot(scene);
+  const dark = new THREE.MeshLambertMaterial({ color: '#2a2f3a' });
+  const plate = new THREE.MeshLambertMaterial({ color: '#3d4556' }); // 背心比制服亮一階，看得出來
+  const glow = new THREE.MeshBasicMaterial({ color: '#00f0ff', toneMapped: false });
+  const head = scene.getObjectByName('head');
+  const hm = headMesh as THREE.Mesh | null;
+  if (head && hm) {
+    // 頭的外框換到 head 節點自己的座標（同 makeCopTemplate）
+    const world = new THREE.Box3().setFromObject(hm);
+    const b = new THREE.Box3().setFromPoints([world.min, world.max].map((v) => head.worldToLocal(v.clone())));
+    const w = b.max.x - b.min.x;
+    const h = b.max.y - b.min.y;
+    const cx = (b.min.x + b.max.x) / 2;
+    const cz = (b.min.z + b.max.z) / 2;
+    const d = b.max.z - b.min.z;
+    // 方塊頭盔（Kenney 角色是方頭，圓頭盔像香菇）：從護目鏡上緣蓋到頭頂再高一點
+    // head-mesh 的外框比看得到的頭高很多（約一半是空的），高度照截圖對的比例
+    const top = b.min.y + h * SWAT_HELMET_TOP;
+    const bottom = b.min.y + h * SWAT_HELMET_FROM;
+    const helmet = new THREE.Mesh(new THREE.BoxGeometry(w * 0.82, top - bottom, d * 0.82), dark);
+    helmet.position.set(cx, (top + bottom) / 2, cz);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(w * 0.76, h * 0.07, d * 0.06), glow);
+    visor.position.set(cx, b.min.y + h * SWAT_VISOR_AT, cz + d * 0.41);
+    head.add(helmet, visor);
+  }
+  const torso = scene.getObjectByName('torso');
+  const armR = scene.getObjectByName('arm-right');
+  if (torso && head) {
+    // 背心：torso 到 head 之間，寬照兩肩
+    const neck = head.position.y;
+    const shoulders = armR ? Math.abs(armR.position.x) * 2 : neck;
+    const vest = new THREE.Mesh(new THREE.BoxGeometry(shoulders * SWAT_VEST_W, neck * 0.8, shoulders * SWAT_VEST_D), plate);
+    vest.position.set(0, neck * 0.48, head.position.z * SWAT_VEST_Z);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(shoulders * SWAT_VEST_W * 1.01, neck * 0.08, shoulders * SWAT_VEST_D * 1.02), glow);
+    stripe.position.copy(vest.position).setY(neck * 0.6);
+    torso.add(vest, stripe);
+  }
+  if (armR) {
+    // 先擺成瞄準動作再算槍的方向（綁定姿勢的手是垂下的）
+    const aim = THREE.AnimationClip.findByName(clips, COP_CLIPS.aim);
+    const mixer = new THREE.AnimationMixer(scene);
+    if (aim) mixer.clipAction(aim).play();
+    mixer.update(0.3);
+    scene.updateMatrixWorld(true);
+    const gun = gunModel('rifle', 1);
+    const size = new THREE.Box3().setFromObject(gun).getSize(new THREE.Vector3());
+    gun.scale.setScalar(SWAT_GUN_LEN / Math.max(size.x, 1e-6) / armR.getWorldScale(new THREE.Vector3()).x);
+    gun.quaternion.copy(armR.getWorldQuaternion(new THREE.Quaternion()).invert()).multiply(new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, -Math.PI / 2));
+    gun.position.set(0, -SWAT_HAND, 0); // 手的位置：手臂往下
+    armR.add(gun);
+    mixer.stopAllAction();
+    mixer.uncacheRoot(scene);
+  }
+  scene.traverse((o) => (o.castShadow = o instanceof THREE.Mesh));
 }
+const SWAT_HELMET_FROM = 0.37; // 頭盔下緣（從頭底往上，頭高比例）
+const SWAT_HELMET_TOP = 0.6;
+const SWAT_VISOR_AT = 0.3; // 護目鏡中心（從頭底往上，頭高比例，對到眼睛）
+const SWAT_VEST_W = 1.35;
+const SWAT_VEST_D = 1.0;
+const SWAT_VEST_Z = 0;
+const SWAT_HAND = 0.1; // 手臂節點到手的距離（模型座標）
 
 function makeCopRig(kit: CopKit[number]): CopRig {
   const root = cloneSkinned(kit.scene);
@@ -1596,7 +1656,7 @@ function makeCopRig(kit: CopKit[number]): CopRig {
   root.traverse((o) => (o.castShadow = o instanceof THREE.Mesh));
   const mixer = new THREE.AnimationMixer(root);
   const actions = Object.fromEntries(
-    (Object.keys(COP_CLIPS) as CopClip[]).map((k) => [k, mixer.clipAction(THREE.AnimationClip.findByName(kit.clips, (kit.names ?? COP_CLIPS)[k])!)])
+    (Object.keys(COP_CLIPS) as CopClip[]).map((k) => [k, mixer.clipAction(THREE.AnimationClip.findByName(kit.clips, COP_CLIPS[k])!)])
   ) as Record<CopClip, THREE.AnimationAction>;
   actions.down.setLoop(THREE.LoopOnce, 1);
   actions.down.clampWhenFinished = true;
@@ -3155,7 +3215,7 @@ export class CityScene {
   private cruiserViews = new Map<number, CruiserView>();
   private policeSeen = false;
   // 警用直升機（S56-3）：wreck 是被擊落後過了幾秒（null 是還在飛）
-  private copter: { model: HeliModel; x: number; y: number; z: number; heading: number; fire: number; wreck: number | null; boomed: boolean; vx?: number; vz?: number } | null = null; // vx、vz：這格的水平速度，打下來照它往前甩（2026-11-27）
+  private copter: { model: HeliModel; x: number; y: number; z: number; heading: number; fire: number; wreck: number | null; boomed: boolean; vx?: number; vz?: number; drop?: { x: number; z: number; hold: number } } | null = null; // drop：賽博龐克運兵艇正在下降放人（目標點、放完後再停幾秒）；vx、vz：這格的水平速度，打下來照它往前甩（2026-11-27）
   private copterRespawn = 0;
   // 警方戰鬥機（S179）：通緝 3 星而且在開戰鬥機時派，見 policeJets.ts 與 updatePoliceJets
   private policeJets: { jet: PoliceJet; view: ReturnType<CityScene['makeArmyView']>; boomed: boolean }[] = [];
@@ -3810,14 +3870,14 @@ export class CityScene {
       })
       .catch((err) => console.error('零食模型載入失敗，改用基本幾何', err)));
     // 警察（S56-2）：模板載好就好（換制服色票、戴帽子），出動時才複製
-    this.track(Promise.all((THEME.neon ? [`${POLY_URL}swat.glb`] : COP_AVATARS.map(avatarModelUrl)).map((u) => loader.loadAsync(u)))
+    this.track(Promise.all((THEME.neon ? SWAT_AVATARS : COP_AVATARS).map((a) => loader.loadAsync(avatarModelUrl(a))))
       .then((all) => {
         if (this.disposed) return all.forEach((g) => disposeObject(g.scene));
         this.copKit = all.map((g) => {
           const scale = AVATAR_HEIGHT / new THREE.Box3().setFromObject(g.scene).getSize(new THREE.Vector3()).y;
-          if (THEME.neon) armSwat(g.scene, g.animations);
+          if (THEME.neon) makeSwatTemplate(g.scene, g.animations);
           else makeCopTemplate(g.scene);
-          return { scene: g.scene, clips: g.animations, scale, ...(THEME.neon ? { names: SWAT_CLIPS } : {}) };
+          return { scene: g.scene, clips: g.animations, scale };
         });
       })
       .catch((err) => console.error('警察模型載入失敗', err)));
@@ -21362,7 +21422,7 @@ export class CityScene {
     } else {
       // 繞著你飛：目標點每秒轉一點，平滑飛過去；機頭朝你
       const t = performance.now() / 1000;
-      const goal = { x: target.x + Math.sin(t * 0.25) * COPTER_ORBIT, z: target.z + Math.cos(t * 0.25) * COPTER_ORBIT };
+      const goal = c.drop ?? { x: target.x + Math.sin(t * 0.25) * COPTER_ORBIT, z: target.z + Math.cos(t * 0.25) * COPTER_ORBIT };
       const dx = goal.x - c.x;
       const dz = goal.z - c.z;
       const d = Math.hypot(dx, dz);
@@ -21373,18 +21433,28 @@ export class CityScene {
         c.x += (dx / d) * step;
         c.z += (dz / d) * step;
       }
-      c.y += (this.groundAt(target, 0) + COPTER_ALT - c.y) * Math.min(1, dt);
+      // 放人時降到 DROPSHIP_ALT（看得到特警下來，2026-12-02 使用者：太高完全看不到），但不低於腳下的屋頂
+      const cruise = c.drop ? Math.max(this.groundAt(c.drop, 0) + DROPSHIP_ALT, this.heliFloor(c.drop) + 1.2) : this.groundAt(target, 0) + COPTER_ALT;
+      c.y += (cruise - c.y) * Math.min(1, dt * (c.drop ? 1.5 : 1));
       c.heading = Math.atan2(target.x - c.x, target.z - c.z);
       const dist = Math.hypot(target.x - c.x, target.z - c.z);
       c.fire -= dt;
       if (THEME.neon) {
         // 賽博龐克：不發火箭，上一隊都倒了才在你附近放一隊高級武裝警察下來（2026-12-02 使用者）
         const P = this.police;
-        if (c.fire <= 0 && dist < COPTER_RANGE && !P.cops.some((p) => p.car === ELITE_CAR && p.state !== 'down')) {
-          c.fire = ELITE_EVERY;
-          P.cops.push(...eliteSquad(P.nextId, c.x, c.z, Math.max(0, c.y - this.groundAt(c, 0))));
-          P.nextId += ELITE_CREW;
+        // 先飛到你旁邊 DROPSHIP_SIDE、降到 DROPSHIP_ALT，停穩了才放人，放完再停 DROPSHIP_HOLD 秒才爬回去繞
+        if (!c.drop && c.fire <= 0 && dist < COPTER_RANGE && !P.cops.some((p) => p.car === ELITE_CAR && p.state !== 'down')) {
+          const a = Math.atan2(c.x - target.x, c.z - target.z);
+          c.drop = { x: target.x + Math.sin(a) * DROPSHIP_SIDE, z: target.z + Math.cos(a) * DROPSHIP_SIDE, hold: -1 };
         }
+        const drop = c.drop;
+        if (drop && drop.hold < 0 && Math.hypot(drop.x - c.x, drop.z - c.z) < 0.5 && Math.abs(c.y - cruise) < 0.4) {
+          drop.hold = DROPSHIP_HOLD;
+          c.fire = ELITE_EVERY;
+          P.cops.push(...eliteSquad(P.nextId, c.x, c.z, Math.max(0, c.y - 0.3 - this.groundAt(c, 0))));
+          P.nextId += ELITE_CREW;
+        } else if (drop && drop.hold >= 0 && (drop.hold -= dt) <= 0) c.drop = undefined;
+        else if (drop && drop.hold < 0 && dist > COPTER_RANGE * 1.5) c.drop = undefined; // 你跑遠了就不等，下次再放
       } else if (c.fire <= 0 && dist < COPTER_RANGE) {
         c.fire = COPTER_FIRE;
         const from = new THREE.Vector3(c.x + Math.sin(c.heading) * 0.8, c.y - 0.1, c.z + Math.cos(c.heading) * 0.8);

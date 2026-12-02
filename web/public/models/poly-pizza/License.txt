@@ -64,4 +64,3 @@
   - bike-topbox.glb：「Cooler Box」by MilkAndBanana — https://poly.pizza/m/63CkYTkeQP（後箱、外送箱）
   - bike-sidecase.glb：「Suit Case」by smallbigsquare — https://poly.pizza/m/7DsKpns9FM（側箱）
   - bike-crate.glb：「Crate」by Kay Lousberg — https://poly.pizza/m/yCBoU0iyOk（菜籃）
-- swat.glb：「SWAT」by Quaternius（Public Domain / CC0）— https://poly.pizza/m/Btfn3G5Xv4（S225 賽博龐克城市的武裝特警；只留 Run、Idle_Gun、Idle_Gun_Shoot、Death 四段動作）
