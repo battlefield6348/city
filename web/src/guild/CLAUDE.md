@@ -35,3 +35,5 @@
 
 - 召回所有人（S136，管理員）：右上角 `#btn-summon`（`dom.ts`，`open` 時照 `useAuthStore().isAdmin` 顯示），`main.ts` 的 `summonAll` 先 `confirm` 再 `api.post('/city/guild/summon')`（後端見 `api/internal/guild/summon.go`），成功 toast、失敗（含 429 冷卻）顯示原因；收的那邊在 `views/CityView.vue`（`onSummon` → `summonToGuild`）與 `components/SummonPrompt.vue`
 - 異世界漩渦傳送門（S192）：`world.ts` 在勇者雕像園北端東側（`INTERACTABLES.otherworld`，與 S190 地下城樓梯與紀錄碑並列且互不干擾）放置獨立式 8-bit 符文拱門＋`drawDynamic` 持續旋轉的奇幻漩渦與星塵粒子（純探索、不加底部按鈕）；走進漩渦（`game.ts`）或點擊／按 E 經 `main.ts` 啟動 `dungeon/` 第一人稱奇幻 DOOM 迷宮，細節見 `dungeon/CLAUDE.md`
+
+- S225 團隊城市：公會全公司共用一間（使用者 2026-12-02 決定）——`presence.ts`、`chat.ts`、`brawl/session.ts` 的 `sendCity` 都帶 `GUILD_ROOM`，不管從哪座團隊城市進來都看得到彼此、聊得到、找得到地下城房間。shortcut：`cityUserIds`（勇者之牆「在城市中」）只看得到同一座城市的人。

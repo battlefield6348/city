@@ -1,7 +1,7 @@
 // 公會地下城（S190）的一局：房間、主機（開房的人；離開時連線編號最小的接手）、自己的角色、同步。
 // 主機算敵人、投射物、掉落與段數流程，每 100 毫秒廣播 WorldWire；每個人算自己的角色，打中敵人送 hits 給主機、
 // 打到隊友送 ff 給對方自己扣（友軍 30%、冒碎嘴）；被敵人打到由主機判定、放在 WorldWire.hit 通知那個人。
-import { connectionId, onBrawl, onCity, sendBrawl, sendCity, setBrawlRoom } from '@/realtime';
+import { connectionId, onBrawl, onCity, sendBrawl, sendCity, setBrawlRoom, GUILD_ROOM } from '@/realtime';
 import {
   BASE, CHATTER, CHATTER_GAP, DOWN_SECONDS, MAX_PLAYERS, PICK_SECONDS, RESPAWN_HP, REVIVE_HP, REVIVE_SECONDS, SPECIALS,
   VARIANT_SHAPE, applyUpgrade, hit, isBoss, pickChatter, rng, rollDrop, rollUpgrades, specialPower, stageSpawns, wiped, zeroHp,
@@ -245,7 +245,7 @@ export function joinRoom(room: number, host: number): boolean {
 export function start() {
   if (!isHost() || !s.open) return;
   s.open = false;
-  sendCity({ brawlLobby: null });
+  sendCity({ brawlLobby: null }, GUILD_ROOM);
   startPlay();
 }
 
@@ -291,7 +291,7 @@ function startPlay() {
 export function leave(notice = '') {
   if (s.room) {
     sendBrawl({ lv: 1 });
-    if (isHost() && s.open) sendCity({ brawlLobby: null });
+    if (isHost() && s.open) sendCity({ brawlLobby: null }, GUILD_ROOM);
   }
   setBrawlRoom(0);
   reset(s.me);
@@ -668,7 +668,7 @@ export function step(inp: Input, revive: boolean, dt: number) {
   joinT += dt;
   if (isHost() && s.open && lobbyT >= LOBBY_EVERY) {
     lobbyT = 0;
-    sendCity({ brawlLobby: { room: s.room, host: s.me, open: true, n: s.members.length } });
+    sendCity({ brawlLobby: { room: s.room, host: s.me, open: true, n: s.members.length } }, GUILD_ROOM);
   }
   if (!isHost() && s.screen === 'lobby' && !s.members.includes(s.me) && joinT >= 0.5) {
     joinT = 0;

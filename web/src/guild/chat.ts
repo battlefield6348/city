@@ -2,7 +2,7 @@
 // 公會裡講的城市裡的人看得到、城市裡講的公會裡也看得到；遊玩模式關閉時城市頁沒有聊天，公會裡照樣能聊。
 // Enter 開輸入框、Enter 送出、Esc 取消（攔在輸入框上，不會順便關掉公會）；在公會裡的人說話頭上冒泡泡。
 import { CHAT_MAX, parseChat } from '@/city/peers';
-import { onCity, sendCity } from '@/realtime';
+import { onCity, sendCity, GUILD_ROOM } from '@/realtime';
 
 import { root } from './dom';
 
@@ -66,7 +66,7 @@ export function initChat(h: ChatHooks) {
     else if (e.key === 'Enter') {
       const text = input.value.trim().slice(0, CHAT_MAX);
       if (text) {
-        if (!sendCity({ chat: text })) h.toast('連線中斷，訊息沒送出去');
+        if (!sendCity({ chat: text }, GUILD_ROOM)) h.toast('連線中斷，訊息沒送出去');
         else {
           add(h.myName(), text);
           h.bubble(null, text);

@@ -107,16 +107,18 @@ export function stop() {
   cityHandlers.forEach((h) => h({ type: 'reset' }));
 }
 
-// sendCity 送自己在城市裡的狀態；還沒登入好（連線中、斷線）就丟掉、回 false（帶著車流事件的話呼叫端要留著下次再送）
 // 團隊城市（S225）：在哪座城市（團隊 id，0 預設城市）；每則 city 都帶，伺服器只轉給同一座城市的連線
 let cityRoom = 0;
 export function setCityRoom(room: number) {
   cityRoom = room;
 }
+// 冒險者公會全公司共用一間（S225 使用者決定）：公會的訊息走這個房間，不分團隊城市
+export const GUILD_ROOM = -1;
 
-export function sendCity(data: object): boolean {
+// sendCity 送自己在城市裡的狀態；還沒登入好（連線中、斷線）就丟掉、回 false（帶著車流事件的話呼叫端要留著下次再送）
+export function sendCity(data: object, room = cityRoom): boolean {
   if (!socket || !ready) return false;
-  socket.send(JSON.stringify({ type: 'city', room: cityRoom, data }));
+  socket.send(JSON.stringify({ type: 'city', room, data }));
   return true;
 }
 

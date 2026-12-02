@@ -247,6 +247,10 @@ func TestTeams(t *testing.T) {
 	if w := e.do("GET", "/api/teams", mem, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "AI Team") {
 		t.Fatalf("list: %d %s", w.Code, w.Body)
 	}
+	// 非數字 id 不能被 GORM 當成 SQL 條件（例如 "1 OR 1=1" 會整表刪掉）
+	if w := e.do("DELETE", "/api/teams/0%20OR%201=1", admin, nil); w.Code != 404 {
+		t.Fatalf("delete non-numeric: %d", w.Code)
+	}
 	if w := e.do("DELETE", fmt.Sprintf("/api/teams/%d", team.ID), admin, nil); w.Code != 204 {
 		t.Fatalf("delete: %d", w.Code)
 	}

@@ -39,7 +39,13 @@ func RegisterTeamAdmin(g *gin.RouterGroup, db *gorm.DB) {
 	g.POST("", saveTeam(db))
 	g.PATCH("/:id", saveTeam(db))
 	g.DELETE("/:id", func(c *gin.Context) {
-		res := db.Delete(&Team{}, c.Param("id"))
+		// 先轉數字：GORM 收到非數字字串會當成 SQL 條件
+		id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+		if err != nil {
+			abort(c, http.StatusNotFound, "找不到團隊")
+			return
+		}
+		res := db.Delete(&Team{}, id)
 		if res.Error != nil {
 			abort(c, http.StatusInternalServerError, "刪除團隊失敗")
 			return

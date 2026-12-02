@@ -2,7 +2,7 @@
 // 伺服器只轉送不解讀）。只有此刻開著公會的人會送，所以畫面上就是在線的人；關掉送 {guild: null}，斷線靠伺服器的 left。
 import { AVATARS } from '@/city/avatars';
 import { PLAY } from '@/play';
-import { connectionId, leaveCity, onCity, sendCity } from '@/realtime';
+import { connectionId, leaveCity, onCity, sendCity, GUILD_ROOM } from '@/realtime';
 
 export type Dir = 'up' | 'down' | 'left' | 'right';
 /** 線上格式：公會地圖的像素座標、面向、坐在第幾張椅子（-1 站著）、城市角色、要通知走去布告欄看的帳號（只帶一次）。 */
@@ -114,7 +114,7 @@ function tick() {
   const key = JSON.stringify(me);
   if (key === lastSent && now - lastAt < IDLE_EVERY && !pendingNotify.length) return;
   const msg: GuildWire = pendingNotify.length ? { ...me, n: pendingNotify } : me;
-  if (sendCity({ guild: msg })) {
+  if (sendCity({ guild: msg }, GUILD_ROOM)) {
     lastSent = key;
     lastAt = now;
     pendingNotify = [];
@@ -135,7 +135,7 @@ export function stopPresence() {
   active = false;
   clearInterval(timer);
   pendingNotify = [];
-  sendCity({ guild: null });
+  sendCity({ guild: null }, GUILD_ROOM);
   if (!PLAY) leaveCity();
 }
 

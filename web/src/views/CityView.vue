@@ -221,7 +221,11 @@ const cityButtonTheme: NonNullable<GlobalThemeOverrides['Button']> = {
 
 const issues = ref<IssueSummary[]>([]);
 // 團隊城市（S225）：網址 ?team=<id> 是哪一隊的城市（0＝預設城市），沒帶就是自己隊的；換城市是整頁重新載入（city/teamCity.ts）
-const cityTeam: number | null = route.query.team !== undefined ? Number(route.query.team) || null : (auth.user?.team_id ?? null);
+const teamQuery = Number(route.query.team);
+const cityTeam: number | null =
+  route.query.team !== undefined ? (Number.isSafeInteger(teamQuery) && teamQuery > 0 ? teamQuery : null) : (auth.user?.team_id ?? null);
+// 網址換了城市（導覽列的「城市」、上一頁）：主題是編譯期常數、要整頁重新載入
+watch(() => route.query.team, () => window.location.reload());
 setCityRoom(cityTeam ?? 0);
 const cityTheme = shallowRef<CityTheme>(CITY_THEMES.default);
 const sprints = ref<Sprint[]>([]);
@@ -615,9 +619,9 @@ onMounted(async () => {
   cityTheme.value = themeOf(teams.find((t) => t.id === cityTeam)?.theme);
   setCityTheme(cityTheme.value);
   if (!host.value) return; // 等 /teams 時離開了頁面
-  scene.value = new CityScene(host.value!, {
+  scene.value = new CityScene(host.value, {
     loading: (done, total) => (kits.value = { done, total }),
-    pick: (key) => key && router.push({ name: 'city-issue', params: { key } }),
+    pick: (key) => key && router.push({ name: 'city-issue', params: { key }, query: route.query }),
     hover: (b, x, y) => (tip.value = b ? { b, x, y } : null),
     policeLock: (lv) => setLockedBy(POLICE_LOCK_ID, lv), // S179 警方戰鬥機鎖你，跟別人鎖你同一套警告
     mode: (m, l) => {
@@ -891,10 +895,10 @@ onBeforeUnmount(() => {
 // 詳細面板跟著網址 /city/:key；面板裡改了狀態或子任務，建築外觀要跟著變
 const openKey = computed(() => (typeof route.params.key === 'string' ? route.params.key : null));
 function open(key: string) {
-  router.push({ name: 'city-issue', params: { key } });
+  router.push({ name: 'city-issue', params: { key }, query: route.query });
 }
 function close() {
-  router.push({ name: 'city' });
+  router.push({ name: 'city', query: route.query });
 }
 function onUpdated(updated: IssueDetail) {
   // 比進行中的 load 新，讓它回來時丟掉

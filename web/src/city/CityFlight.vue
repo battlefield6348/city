@@ -98,7 +98,7 @@ onBeforeUnmount(() => {
         <strong>{{ r.title }}</strong>
         <span>{{ r.blurb }}</span>
       </button>
-      <template v-if="teams.length">
+      <template v-if="cities.length">
         <p class="flight-sub">飛往其他團隊的城市（會重新載入）</p>
         <button v-for="c in cities" :key="c.id" type="button" class="flight-route" :data-testid="`flight-city-${c.id}`" @click="flyTo(c.id)">
           <strong>前往{{ c.name }}</strong>
