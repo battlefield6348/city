@@ -472,6 +472,7 @@ const CAR_HINT_TEXT: Record<NonNullable<CarHint>, string> = {
   'home-bed': '床 · 按 E 躺下',
   'home-desk': '書桌 · 按 E 打開電腦',
   'home-calc': '計算機 · 按 E 算算離職的投資報酬率',
+  'home-life-book': '發光的書 · 按 E 翻開《出社會要注意的大小事》',
   'home-arcade': '街機 · 按 E 遊玩',
   'home-notebook': '筆記本 · 按 E 翻開',
   'home-chair': '椅子 · 按 E 坐下',
