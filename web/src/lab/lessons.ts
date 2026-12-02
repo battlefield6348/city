@@ -891,6 +891,7 @@ const scrumTeams: Lesson = {
     '各隊自己開    站會、Review、Retro',
     '維運          少排一點，留給插單',
     '聯合回顧      偶爾開，只談跨隊的事',
+    '對照 LeSS     簡化版，見第 14 課',
   ],
   statsTitle: '這個 Sprint',
   steps: [
@@ -935,6 +936,131 @@ const scrumTeams: Lesson = {
       hl: [4],
       stats: [['聯合回顧', '每 2–3 個 Sprint'], ['談什麼', '跨隊的事']],
     },
+    {
+      title: '跟 LeSS 差在哪',
+      kind: 'tip',
+      text: ['下一課的 **LeSS**（大規模 Scrum）也是多隊**共用一個 Sprint**、站會各隊自己開；但它的前提是**一個產品、一位 PO、一份 Backlog**，每隊都能把功能從頭做到尾。', '所以 LeSS 的 **Review 全產品只開一場**，各隊回顧完還有一場**整體回顧**。我們兩隊做的是不同的事，先用這個簡化版；哪天變成一起做同一個產品，再往 LeSS 靠。'],
+      scene: teamScene([tag('sprint', '這點跟 LeSS 一樣'), tag('a3', 'LeSS：同一個產品', { tone: 'plain' })]),
+      hl: [5],
+      stats: [['一樣', '共用 Sprint、站會'], ['不一樣', 'Review、整體回顧']],
+    },
+  ],
+};
+
+// 分享 14 LeSS（使用者 2026-12-02 要）：內容照 less.works 官方 LeSS Rules（2024-11 版）與 framework 總覽頁，
+// 官方沒寫的（例如整體回顧是不是每次都開）不寫。場景：PO → 一份 Backlog → A／B／C 三隊 → 一個整合好的產品
+const LESS_TEAMS = ['ta', 'tb', 'tc'] as const;
+const lessTeams = () => LESS_TEAMS.map((id, i) => blk(id, 2.6, -0.2 + i * 1.4, { label: 'ABC'[i], name: `${'ABC'[i]} 隊`, tone: 'accent' }));
+const LESS_PO = meet('po', -2, 1.2, 'PO', '一位 PO', 'dark');
+const LESS_PB = meet('pb', 0, 1.2, '單', '一份 Backlog');
+const LESS_PROD = meet('prod', 5.2, 1.2, '產品', '整合好的產品', 'hatch');
+const fan = (from: string, more: Partial<Link> = {}) => LESS_TEAMS.map((t) => lnk(from, t, more));
+const intoProduct = () => LESS_TEAMS.map((t) => lnk(t, 'prod', { flow: true }));
+
+const largeScale: Lesson = {
+  id: 'less',
+  no: 14,
+  side: '全員',
+  title: 'LeSS：大規模 Scrum，多隊一起做同一個產品',
+  summary: '2–8 隊共用一位 PO、一份 Backlog、一個 Sprint 怎麼跑（先看完 12、13）',
+  codeTitle: 'LeSS（照 less.works 官方規則）',
+  code: [
+    '# LeSS = 2–8 隊做同一個產品',
+    '1 位 PO、1 份 Backlog、1 個完成定義',
+    '1 個 Sprint → 1 個整合好的產品',
+    'Planning 一  全部團隊一起挑單',
+    'Planning 二  各隊自己拆怎麼做',
+    '站會        各隊自己開，跨隊直接談',
+    'Refinement  最好多隊一起',
+    'Review      全產品一場',
+    'Retro       各隊 ＋ 整體回顧',
+  ],
+  statsTitle: '這個產品',
+  steps: [
+    {
+      title: 'LeSS：多隊做同一個產品',
+      kind: 'concept',
+      text: ['**LeSS**（Large-Scale Scrum，大規模 Scrum）是讓 **2–8 隊**一起做**同一個產品**的 Scrum；超過 8 隊另有 LeSS Huge。', '它不是在 Scrum 上多加一層管理，而是盡量維持 Scrum 原本的樣子，只把多隊必須對齊的地方講清楚。'],
+      scene: { blocks: [...lessTeams(), LESS_PROD], links: intoProduct(), tags: [tag('prod', '同一個產品')] },
+      hl: [1],
+      stats: [['LeSS', '2–8 隊'], ['8 隊以上', 'LeSS Huge']],
+    },
+    {
+      title: '一位 PO、一份 Backlog',
+      kind: 'concept',
+      text: ['整個產品只有**一位 Product Owner**（PO，決定先做什麼的人）和**一份 Product Backlog**，不是每隊各有一份。', '「做到怎樣才算完成」（Definition of Done）也是**全產品共用一份**，各隊可以自己再加嚴。'],
+      scene: { blocks: [LESS_PO, LESS_PB, ...lessTeams()], links: [lnk('po', 'pb'), ...fan('pb')], tags: [tag('po', '只有一位'), tag('pb', '只有一份', { tone: 'plain' })] },
+      hl: [2],
+      stats: [['PO', '1 位'], ['Backlog', '1 份'], ['完成的定義', '全產品共用']],
+    },
+    {
+      title: '一個 Sprint，整合成一個產品',
+      kind: 'concept',
+      text: ['所有團隊在**同一個 Sprint** 裡，同一天開始、同一天結束，不是每隊各跑各的。', '每個 Sprint 結束都要產出**一個整合好的完整產品**，不是三隊各交一塊、之後再拼。'],
+      scene: { blocks: [LESS_PO, LESS_PB, ...lessTeams(), LESS_PROD], links: [lnk('po', 'pb'), ...fan('pb'), ...intoProduct()], tags: [tag('prod', '每個 Sprint 整合一次')] },
+      hl: [3],
+      stats: [['Sprint', '1 個'], ['產出', '1 個完整產品']],
+    },
+    {
+      title: 'Sprint Planning 一：大家一起挑單',
+      kind: 'step',
+      text: ['開案的第一段**所有團隊和 PO 一起開**：暫定每隊要做哪幾張單，順便找出可以合作的地方、把最後的問題問清楚。', '哪隊拿哪張，由團隊自己協調決定。'],
+      scene: { blocks: [LESS_PO, LESS_PB, ...lessTeams()], links: [lnk('po', 'pb'), ...fan('pb', { flow: true })], tags: [tag('pb', '暫定哪隊做哪張')] },
+      hl: [4],
+      stats: [['參加', 'PO＋各隊'], ['決定', '哪隊做哪張']],
+    },
+    {
+      title: 'Sprint Planning 二：各隊自己拆',
+      kind: 'step',
+      text: ['第二段**通常各隊分開開**：討論選到的單要**怎麼做**、怎麼設計，排出自己的 Sprint 待辦。', '兩隊的單關係很近時，可以在同一個空間一起開第二段。'],
+      scene: { blocks: lessTeams(), links: [lnk('ta', 'tb', { dashed: true })], tags: [tag('tc', '自己決定怎麼做'), tag('ta', '關係近的可一起', { tone: 'plain' })] },
+      hl: [5],
+      stats: [['參加', '各隊自己'], ['決定', '怎麼做']],
+    },
+    {
+      title: '站會各隊開，跨隊直接談',
+      kind: 'step',
+      text: ['**每隊有自己的站會**；別隊的人可以來旁聽，資訊比較流通。', '跨隊怎麼協調**由團隊自己決定**，優先用非正式的方法：**直接找人談**、在程式碼裡溝通、需要時開跨隊會議或派人到別隊待一陣子。'],
+      scene: { blocks: lessTeams(), links: [lnk('ta', 'tb', { flow: true }), lnk('tb', 'tc', { flow: true })], tags: [tag('tb', '有問題直接找人談')] },
+      hl: [6],
+      stats: [['站會', '每隊一場'], ['跨隊協調', '團隊自己決定']],
+    },
+    {
+      title: 'Refinement：最好多隊一起',
+      kind: 'step',
+      text: ['**Backlog Refinement** 是在開案前把單講清楚、拆小、估點。', 'LeSS 建議**多隊一起做**，大家對同一張單有一樣的理解，開案時才好決定哪隊接；也可以加開一場簡短的全產品 Refinement，先看哪些單可能由哪隊做。'],
+      scene: { blocks: [LESS_PB, ...lessTeams()], links: LESS_TEAMS.map((t) => lnk(t, 'pb', { flow: true })), tags: [tag('pb', '一起把單講清楚')] },
+      hl: [7],
+      stats: [['做什麼', '講清楚、拆小、估點'], ['建議', '多隊一起']],
+    },
+    {
+      title: 'Sprint Review：全產品一場',
+      kind: 'step',
+      text: ['**整個產品只開一場 Review**，PO、各隊與相關的使用者、利害關係人都來。', '官方建議用「**市集**」的方式：大房間分幾區，各隊顧一區展示，大家走來走去看、直接給意見。'],
+      scene: { blocks: [...lessTeams(), LESS_PROD, meet('users', 7.4, 1.2, '人', '使用者與利害關係人', 'plain')], links: [...intoProduct(), lnk('users', 'prod', { dashed: true })], tags: [tag('prod', '一場，全產品'), tag('users', '來看、給意見', { tone: 'plain' })] },
+      hl: [8],
+      stats: [['Review', '全產品 1 場'], ['形式', '像市集']],
+    },
+    {
+      title: '回顧：各隊回顧＋整體回顧',
+      kind: 'step',
+      text: ['**每隊先開自己的回顧**；之後再開一場**整體回顧**（Overall Retrospective），談跨隊與整個開發系統的問題，訂出要試的改進。', '參加的是 PO、Scrum Master、各隊輪流派的代表，有主管的話主管也來；時間上限是 Sprint 每一週 45 分鐘（兩週的 Sprint 最多 90 分鐘）。'],
+      scene: {
+        blocks: [...LESS_TEAMS.map((t, i) => meet(`r${t}`, 0, -0.2 + i * 1.4, '回顧', `${'ABC'[i]} 隊回顧`)), meet('overall', 2.8, 1.2, '整體', '整體回顧', 'accent')],
+        links: LESS_TEAMS.map((t) => lnk(`r${t}`, 'overall', { flow: true })),
+        tags: [tag('overall', 'PO、SM、各隊代表')],
+      },
+      hl: [9],
+      stats: [['各隊回顧', '每隊 1 場'], ['整體回顧上限', '每週 45 分']],
+    },
+    {
+      title: '團隊與角色',
+      kind: 'tip',
+      text: ['LeSS 的每一隊都是**面向客戶的功能團隊**：自己管理、跨職能、坐在一起、長期不拆，**不設只有單一專長的團隊**（例如只做 DB 的隊）。', '**Scrum Master 是全職角色**，一位帶 1–3 隊，關注的是整個組織怎麼運作；主管不是必要的，有的話重心會改成改善團隊的開發方式。'],
+      scene: { blocks: [...lessTeams(), LESS_PROD], links: intoProduct(), tags: [tag('ta', '功能團隊：從頭做到尾')] },
+      hl: [1],
+      stats: [['Scrum Master', '1 位帶 1–3 隊'], ['團隊', '跨職能、長期']],
+    },
   ],
 };
 
@@ -962,7 +1088,7 @@ export const COURSE: Chapter[] = [
     soon('registry', 10, '後端+前端', '映像檔倉庫與部署流程：image 版本、ECR 與退版'),
     soon('auth', 11, '後端+前端', '認證與 API 安全：JWT 登入、API key 與常見坑'),
   ] },
-  { id: 'team', title: '團隊協作', lessons: [scrum, scrumTeams] },
+  { id: 'team', title: '團隊協作', lessons: [scrum, scrumTeams, largeScale] },
 ];
 
 export const LESSONS: Lesson[] = COURSE.flatMap((c) => c.lessons);
