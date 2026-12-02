@@ -41,7 +41,9 @@ import {
   type Home,
   type LootBag,
   type LootKind,
-  type OwnedLoot
+  type OwnedLoot,
+  HOME_GARAGE_H,
+  GARAGE_DOOR_TOP,
 } from './costco';
 
 function makeSignTexture(
@@ -1777,7 +1779,7 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
   const gd = gz1 - gz0;
   const gcx = (gx0 + gx1) / 2;
   const gcz = (gz0 + gz1) / 2;
-  const GH = story + 0.04;
+  const GH = HOME_GARAGE_H; // 挑高（2026-12-01 使用者）
   // 車庫亮面地坪：升降平台（S222，原本 S201 的改裝區）那塊挖開成井口，四周拼起來
   const lb = home.garageBay;
   const lx0 = lb.minX - home.center.x, lx1 = lb.maxX - home.center.x, lz0 = lb.minZ - home.center.z, lz1 = lb.maxZ - home.center.z;
@@ -1792,17 +1794,19 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
   ext(gw + 0.2, 0.1, gd + 0.2, '#2b2e33', gcx, GH, gcz); // 平屋頂飾邊
   ext(gw - 0.02, 0.01, gd - 0.02, '#e8e6e1', gcx, GH - 0.012, gcz); // 車庫天花板（屋頂底面是深色飾邊，從裡面看一片黑）
   ext(gw + 0.05, 0.02, gd + 0.05, '#c9c7c1', gcx, GH + 0.1, gcz);
-  // 車庫門：門洞框加橫條木紋門片（貼在北牆外面）
-  const gdw = gw - 0.36;
-  const gdz = gz0 - 0.065;
-  for (const sx of [-1, 1]) ext(0.04, 0.64, 0.04, FRAME, gcx + sx * (gdw / 2 + 0.02), 0, gdz);
-  ext(gdw + 0.12, GH - 0.6, 0.06, '#f2f1ee', gcx, 0.6, gz0 - 0.03);
-  // 2026-12-01 使用者：車庫門要是捲門——金屬橫條往上捲進門頂的捲軸箱，兩側直立導軌
+  // 車庫門（2026-12-01 使用者：改到西牆）：門洞框、門楣，金屬捲門（橫條往上捲進門頂捲軸箱、兩側直立導軌）
+  const gdz0 = home.garageGate.minZ - home.center.z, gdz1 = home.garageGate.maxZ - home.center.z;
+  const gdw = gdz1 - gdz0;
+  const gdcz = (gdz0 + gdz1) / 2;
+  const gdx = gx0 - 0.065;
+  const ROLL_TOP = GARAGE_DOOR_TOP; // 門洞頂（上面是門楣與捲軸箱）
+  for (const sz of [-1, 1]) ext(0.04, ROLL_TOP + 0.04, 0.04, FRAME, gdx, 0, gdcz + sz * (gdw / 2 + 0.02));
+  ext(0.06, GH - ROLL_TOP, gdw + 0.12, '#f2f1ee', gx0 - 0.03, ROLL_TOP, gdcz);
   const garageDoor = new THREE.Group();
   garageDoor.name = 'home-garage-door';
-  garageDoor.position.set(gcx, 0, gdz - 0.012);
+  garageDoor.position.set(gdx - 0.012, 0, gdcz);
+  garageDoor.rotation.y = Math.PI / 2; // 門片的寬（本地 x）沿著西牆（世界 z）
   exterior.add(garageDoor);
-  const ROLL_TOP = 0.6; // 門洞頂（上面是門楣與捲軸箱）
   const SLAT_H = 0.05;
   const slatGeo = new THREE.BoxGeometry(gdw, SLAT_H - 0.004, 0.02);
   const slatMats = [mat('#a7adb3'), mat('#959ba2')];
@@ -1818,11 +1822,11 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
   const bottomBar = new THREE.Mesh(new THREE.BoxGeometry(gdw, 0.02, 0.03), mat('#3f4449'));
   bottomBar.position.y = 0.01;
   garageDoor.add(bottomBar);
-  ext(gdw + 0.1, 0.09, 0.1, '#7d838a', gcx, ROLL_TOP + 0.005, gdz - 0.03); // 捲軸箱
-  for (const sx of [-1, 1]) ext(0.025, ROLL_TOP, 0.04, '#6b7177', gcx + sx * (gdw / 2 + 0.012), 0, gdz - 0.01); // 直立導軌
-  for (const sx of [-1, 1]) ext(0.04, 0.07, 0.03, '#fff1c4', gcx + sx * (gdw / 2 + 0.1), 0.45, gdz, true);
-  // 車道：車庫門前一塊淺灰鋪面
-  ext(gw, 0.012, 1.2, '#b0aea8', gcx, 0.004, gz0 - 0.65);
+  ext(0.1, 0.09, gdw + 0.1, '#7d838a', gdx - 0.03, ROLL_TOP + 0.005, gdcz); // 捲軸箱
+  for (const sz of [-1, 1]) ext(0.04, ROLL_TOP, 0.025, '#6b7177', gdx - 0.01, 0, gdcz + sz * (gdw / 2 + 0.012)); // 直立導軌
+  for (const sz of [-1, 1]) ext(0.03, 0.07, 0.04, '#fff1c4', gdx, ROLL_TOP - 0.15, gdcz + sz * (gdw / 2 + 0.1), true);
+  // 車道：車庫門前（西邊）一塊淺灰鋪面
+  ext(1.4, 0.012, gdw + 0.3, '#b0aea8', gx0 - 0.75, 0.004, gdcz);
   // 車庫裡天花板兩條燈
   for (const dx of [-gw * 0.25, gw * 0.25]) ext(0.04, 0.01, gd * 0.7, '#fff7e0', gcx + dx, GH - 0.03, gcz, true);
   // 升降平台（S222 地下車庫展廳）：原本 S201 的改裝區。井口四周一圈黃黑警示邊，井裡四面暗牆往下；

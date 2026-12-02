@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { bodyParts, paintFactor, parseCarMod, TEXTURE_BOOST } from './carMod';
+import { bodyParts, paintFactor, parseCarMod, STOCK_MOD, TEXTURE_BOOST } from './carMod';
 
 describe('carMod', () => {
   it('壞掉的設定當原廠，顏色轉小寫', () => {
-    expect(parseCarMod(null)).toEqual({ paint: null, neon: null });
-    expect(parseCarMod({ paint: 'red', neon: 3 })).toEqual({ paint: null, neon: null });
-    expect(parseCarMod({ paint: '#C8102E', neon: '#2ec5ff' })).toEqual({ paint: '#c8102e', neon: '#2ec5ff' });
+    expect(parseCarMod(null)).toEqual(STOCK_MOD);
+    expect(parseCarMod({ paint: 'red', neon: 3, wheel: 5, height: -1, neonFx: 'disco' })).toEqual(STOCK_MOD);
+    expect(parseCarMod({ paint: '#C8102E', neon: '#2ec5ff' })).toEqual({ ...STOCK_MOD, paint: '#c8102e', neon: '#2ec5ff' });
+    expect(parseCarMod({ rim: '#202225', wheel: 1.12, height: -0.035, camber: 0.17, light: '#8FD8FF', tint: 0.75, neonFx: 'chase' })).toEqual({ ...STOCK_MOD, rim: '#202225', wheel: 1.12, height: -0.035, camber: 0.17, light: '#8fd8ff', tint: 0.75, neonFx: 'chase' });
   });
 
   it('車身是面積最大、不暗的那塊，顏色接近的一起算；玻璃輪胎燈不算', () => {

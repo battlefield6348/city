@@ -63,6 +63,7 @@ import {
   costcoLiftSpot,
   homeAt,
   HOME_STORY,
+  HOME_GARAGE_H,
   HOME_CHAIR_SEAT_Y,
   homeCeiling,
   HOME_D,
@@ -210,7 +211,7 @@ import { CAR_HALF_LEN, CAR_HALF_W, CAR_MODELS, CAR_RADIUS, carBox, carExtent, ca
 import { BIKE_RESPAWN, bikeSpots } from './bikes';
 import { roadTiles, type TileKind } from './roadTiles';
 import { DEFAULT_VEHICLE, MY_VEHICLES, SUMMON_COOLDOWN } from './myVehicle';
-import { bodyParts, loadCarMod, paintFactor, saveCarMod, type CarMod } from './carMod';
+import { bodyParts, isStock, loadCarMods, paintFactor, saveCarMods, STOCK_MOD, type CarMod, type NeonFx, type RimStyle } from './carMod';
 import { HALL, HALL_SLOTS, HALL_TURNTABLE, HALL_Y, fromHall, garageLiftPose, hallBounds, hallLiftPose, inHall, liftAt, onGarageLift, onHallLift, onTurntable, type LiftDir } from './garageHall';
 import { buildHall, dropHall, type HallView } from './garageHallModel';
 import { randomCar, summonSlot, summonSlots, type SummonKind } from './summonWheel';
@@ -1648,7 +1649,7 @@ export interface CitySceneEvents {
   carModBay?: (on: boolean) => void;
   garageLift?: (dir: LiftDir | null) => void; // S222 站在（開車停在）升降平台上：按 E 往下／往上
   /** 車庫改裝區按 E（S201）：開改裝面板，給正在開的車款名稱 */
-  carMod?: (vehicle: string, current: CarMod) => void;
+  carMod?: (vehicle: string, mods: Record<string, CarMod>) => void; // S224：每款車各一份，面板可以換車款
   summonWheel?: (open: boolean, slot: SummonKind | null) => void; // 叫車輪盤（S144）
   ps6?: () => void; // 打開電玩小屋的 PS6 / PS5《GTA 6》電視畫面（S160）
   work?: () => void; // 一樓遊戲室電腦：快逃.jpg
@@ -1884,6 +1885,11 @@ const SNACK_MODELS: Record<Snack, string> = {
 const VEND_URL = `${import.meta.env.BASE_URL}models/mini-arcade/vending-machine.glb`;
 // 使用者挑的 Poly Pizza 模型（S41 起：直升機、飛機、摩托車、警車、跑車；授權與作者見 License.txt）
 const POLY_URL = `${import.meta.env.BASE_URL}models/poly-pizza/`;
+const CAR_KIT_URL = `${import.meta.env.BASE_URL}models/car-kit/`; // S224 改裝零件（Kenney Car Kit，CC0）：四種輪子、兩種尾翼
+const KIT_WHEELS = { default: 'wheel-default', dark: 'wheel-dark', racing: 'wheel-racing', truck: 'wheel-truck' } as const;
+const KIT_WHEEL_D = 0.6; // Kenney 輪子原檔直徑（軸朝 x）
+const KIT_SPOILER_W = { a: 1.1, b: 1.0 } as const; // 尾翼原檔寬
+type KitRim = Exclude<RimStyle, 'stock'>; // 換成 Kenney 輪子的造型（KIT_WHEELS 的 key）
 type AircraftKit = { heli: HeliKit; plane: ModelPart[] };
 const disposeAircraft = (k: AircraftKit) => [k.heli.body, k.heli.rotor, k.plane].forEach(disposeParts);
 const VEND_SCALE = 0.64;
@@ -1920,7 +1926,7 @@ function showroomCar(meshes: KitMesh[]): KitMesh[] {
       km.geo.dispose();
       continue;
     }
-    const key = `${km.mat ?? ''}|${km.color.getHexString()}|${km.map?.uuid ?? ''}|${km.opacity}|${wheel(km) ? 'w' : ''}`;
+    const key = wheel(km) ? `w${groups.size}` : `${km.mat ?? ''}|${km.color.getHexString()}|${km.map?.uuid ?? ''}|${km.opacity}`; // 輪子一個一個留著（S224 外傾角、尺寸照每個輪子轉）
     const list = groups.get(key);
     if (list) list.push(km);
     else groups.set(key, [km]);
@@ -1942,6 +1948,80 @@ function showroomCar(meshes: KitMesh[]): KitMesh[] {
     return [{ ...list[0]!, geo: merged }];
   });
 }
+// 車的零件分類（S224 改裝）：輪子（名稱）、輪框（輪子裡比較亮的那塊）、車窗（材質名稱）、大燈（材質名稱，不含尾燈）
+const isWheelPart = (km: KitMesh) => /wheel|circle|tire|rim/i.test(km.name ?? '');
+// 左右兩個輪子做在同一塊的（Quaternius 的後輪）照三角形中心的 x 切成左右兩塊，外傾角、尺寸才能各自繞自己的中心
+function splitWheels(meshes: KitMesh[]): KitMesh[] {
+  return meshes.flatMap((km) => {
+    if (!isWheelPart(km)) return [km];
+    km.geo.computeBoundingBox();
+    const b = km.geo.boundingBox!;
+    if (!(b.min.x < -0.05 * (b.max.x - b.min.x) && b.max.x > 0.05 * (b.max.x - b.min.x)) || b.max.x - b.min.x < (b.max.y - b.min.y) * 1.6) return [km];
+    const [right, left] = splitTriangles(km.geo, (a, c2, d) => a.x + c2.x + d.x > 0);
+    km.geo.dispose();
+    return [{ ...km, name: `${km.name}#L`, geo: left }, { ...km, name: `${km.name}#R`, geo: right }];
+  });
+}
+type CarPart = { kind: 'wheel' | 'rim' | 'glass' | 'light' | 'other'; center: THREE.Vector3; r: number; base: [number, number, number]; textured: boolean };
+// 零件分類與外形照車款原件只算一次（S224 審查：redrawCars 很常被叫，carShape 要掃過全部頂點）
+const carLooks = new WeakMap<KitMesh[], { parts: CarPart[]; wheelR: number; shape: CarShape }>();
+function carLook(meshes: KitMesh[]) {
+  let v = carLooks.get(meshes);
+  if (!v) {
+    const parts = carParts(meshes);
+    v = { parts, wheelR: Math.max(0, ...parts.filter(onWheel).map((p) => p.r)), shape: carShape(meshes, parts) };
+    carLooks.set(meshes, v);
+  }
+  return v;
+}
+const onWheel = (p: CarPart) => p.kind === 'wheel' || p.kind === 'rim'; // 輪胎或輪框（外傾角、尺寸、換造型都照輪子算）
+// 改裝後零件的位移（S224，模型座標）：輪子放大時輪心抬高（輪胎還是貼地）；車身再加上車身高度
+const hubRise = (mod: CarMod, wheelR: number) => (mod.wheel - 1) * wheelR;
+const bodyRise = (mod: CarMod, wheelR: number) => hubRise(mod, wheelR) + mod.height / CAR_SCALE;
+// 外傾角：模型 +x 是車的左邊，左右反向，上緣往車身中間
+const camberTilt = (x: number, mod: CarMod) => (x > 0 ? 1 : -1) * mod.camber;
+// 一款車畫出來的那組 InstancedMesh；display：這款是我的車，多留一格畫在展廳轉盤上（S222，只有自己看得到）
+// parts／wheelR／shape 是 S224 改裝用的零件分類、最大輪子半徑、外形，name 是車款名稱
+type CarGroup = { meshes: THREE.InstancedMesh[]; cars: Car[]; lift: number; body: number[]; paint: (hex: string) => THREE.Color; display: boolean; parts: CarPart[]; wheelR: number; shape: CarShape; name: string };
+// 車的外形（S224 放改裝零件用，模型座標）：四個輪子的中心與半徑（同一個輪子的胎、框兩塊合成一個）、車尾頂端（尾翼放這裡）、車寬
+type CarShape = { wheels: { c: THREE.Vector3; r: number }[]; tail: { y: number; z: number } | null; width: number };
+function carShape(meshes: KitMesh[], parts: CarPart[]): CarShape {
+  const wheels: { c: THREE.Vector3; r: number }[] = [];
+  parts.forEach((p) => {
+    if (!onWheel(p)) return;
+    const hit = wheels.find((w) => w.c.distanceTo(p.center) < Math.max(w.r, p.r) * 0.8);
+    if (hit) hit.r = Math.max(hit.r, p.r);
+    else wheels.push({ c: p.center.clone(), r: p.r });
+  });
+  const box = new THREE.Box3();
+  meshes.forEach((km, k) => !onWheel(parts[k]!) && box.union(km.geo.boundingBox!));
+  if (box.isEmpty()) return { wheels, tail: null, width: 0 };
+  const len = box.max.z - box.min.z;
+  let top = -Infinity;
+  const v = new THREE.Vector3();
+  meshes.forEach((km, k) => {
+    if (onWheel(parts[k]!)) return;
+    const pos = km.geo.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i);
+      if (v.z < box.min.z + len * 0.12 && v.y > top) top = v.y;
+    }
+  });
+  return { wheels, tail: Number.isFinite(top) ? { y: top, z: box.min.z + len * 0.07 } : null, width: box.max.x - box.min.x };
+}
+function carParts(meshes: KitMesh[]): CarPart[] {
+  return meshes.map((km) => {
+    km.geo.computeBoundingBox();
+    const b = km.geo.boundingBox!;
+    const center = b.getCenter(new THREE.Vector3());
+    const lum = 0.2126 * km.color.r + 0.7152 * km.color.g + 0.0722 * km.color.b;
+    const mat = km.mat ?? '';
+    const wheel = isWheelPart(km);
+    const kind = wheel ? (lum > 0.06 || km.map ? 'rim' : 'wheel') : /window|glass/i.test(mat) ? 'glass' : /head ?light|front_light|^light$|long headlight/i.test(mat) ? 'light' : 'other';
+    return { kind, center, r: (b.max.y - b.min.y) / 2, base: [km.color.r, km.color.g, km.color.b], textured: !!km.map };
+  });
+}
+
 // 摩托車（S43，使用者挑的 Poly Pizza「Motorcycle」by Poly by Google，CC-BY 3.0）排在汽車後面，車款編號是 MOTO_VARIANT；車流只生 CAR_MODELS
 // 腳踏車（S158，Poly Pizza「Bicycle」by jeremy，CC-BY 3.0）排在最後：BICYCLE_VARIANT
 const BICYCLE_YAW = Math.PI; // 腳踏車模型車頭原本朝 −z，轉 180 度到 +z（S158，使用者實測回報反了）
@@ -2648,13 +2728,16 @@ export class CityScene {
   private roadKit: RoadKit | null = null; // 街道零件（S44），還沒載好照舊畫標線
   private aircraft: AircraftKit | null = null; // 直升機與飛機模型（S41），還沒載入時用基本幾何拼的
   private traffic: { roads: string; state: Traffic } | null = null;
-  // display：這款是我的車，多留一格畫在展廳轉盤上（S222，只有自己看得到）
-  private carGroups: { meshes: THREE.InstancedMesh[]; cars: Car[]; lift: number; body: number[]; paint: (hex: string) => THREE.Color; display: boolean }[] = [];
-  // 我的車改裝（S201，carMod.ts）：只有自己看得到；carModDraft 是改裝面板開著時預覽在正在開的車上的
-  private carMod: CarMod = loadCarMod();
-  private carModDraft: CarMod | null = null;
+  private carGroups: CarGroup[] = [];
+  // 我的車改裝（S201；S224 起每款車各一份，車款名稱 → 改裝）；面板開著時 draft 是正在預覽的車款與改裝，showroom 是展示鏡頭（繞轉盤的角度）
+  private carMods: Record<string, CarMod> = loadCarMods();
+  private carModDraft: { vehicle: number; mod: CarMod } | null = null;
+  private showroom: { yaw: number; dragAt: number } | null = null;
   private carModBayOn = false;
   private neonGlow: THREE.Mesh | null = null;
+  // S224 改裝零件：Kenney 輪子與尾翼（載好才有），畫在我的車與轉盤上那台（key：mine／display），換設定才重建
+  private modKit: { wheels: Record<KitRim, KitMesh[]>; spoilers: Record<'a' | 'b', KitMesh[]> } | null = null;
+  private modExtras = new Map<string, { cfg: string; root: THREE.Group; wheels: THREE.Object3D[]; spoiler: THREE.Object3D | null; mats: THREE.MeshLambertMaterial[] }>();
   private disposed = false;
   private pings = new Map<number, { tag: CSS2DObject; timer: number }>(); // 標記：誰標的 → 畫面上那個
   // 城市居民（S53）：模型模板、居民狀態、每個人畫出來的角色、這格收到的嚇人事件
@@ -3340,7 +3423,7 @@ export class CityScene {
     const moto = loadMeshes(loader, `${POLY_URL}motorcycle.glb`)
       .then(fitVehicle(Math.PI, 2 * MOTO.body.len))
       .catch((err) => (console.error('摩托車模型載入失敗', err), null));
-    const car = (m: string) => loadMeshes(loader, `${POLY_URL}${m}.glb`).then(fitVehicle(0, CAR_LENGTH[m]!));
+    const car = (m: string) => loadMeshes(loader, `${POLY_URL}${m}.glb`).then(fitVehicle(0, CAR_LENGTH[m]!)).then(splitWheels);
     const cars = CAR_MODELS.map(car);
     const ae86 = cars[CAR_MODELS.indexOf('hatchback-sports')]!.then(meshes => mountainVehicle(meshes, 'ae86'));
     const nsr = moto.then(meshes => meshes ? mountainVehicle(meshes, 'nsr250r') : null);
@@ -3360,7 +3443,18 @@ export class CityScene {
       .catch((err) => (console.error('救護車模型載入失敗', err), null));
     const tow = cars[CAR_MODELS.indexOf('van')]!.then((meshes) => towTruck(meshes)).catch(() => null);
     // 展廳新車（S222）：馬沒有 carKit（null 佔位），新車接在後面；載入失敗只是展廳少那台
-    const showroom = SHOWROOM_CARS.map((m) => loadMeshes(loader, `${POLY_URL}${m}.glb`).then((meshes) => fitVehicle(0, CAR_LENGTH[m]!)(showroomCar(meshes))).catch((err) => (console.error(`展廳車款 ${m} 載入失敗`, err), null)));
+    // 改裝零件（S224）：不擋載入畫面，載好就有（沒有的話輪框造型、尾翼照原廠）
+    {
+      const names = [...Object.values(KIT_WHEELS), 'debris-spoiler-a', 'debris-spoiler-b'];
+      Promise.all(names.map((n) => loadMeshes(loader, `${CAR_KIT_URL}${n}.glb`)))
+        .then((all) => {
+          if (this.disposed) return all.forEach((ms) => ms.forEach((km) => km.geo.dispose()));
+          const keys = Object.keys(KIT_WHEELS) as KitRim[];
+          this.modKit = { wheels: Object.fromEntries(keys.map((k, i) => [k, all[i]!])) as Record<KitRim, KitMesh[]>, spoilers: { a: all[keys.length]!, b: all[keys.length + 1]! } };
+        })
+        .catch((err) => console.error('改裝零件載入失敗，輪框造型、尾翼照原廠', err));
+    }
+    const showroom = SHOWROOM_CARS.map((m) => loadMeshes(loader, `${POLY_URL}${m}.glb`).then((meshes) => splitWheels(fitVehicle(0, CAR_LENGTH[m]!)(showroomCar(meshes)))).catch((err) => (console.error(`展廳車款 ${m} 載入失敗`, err), null)));
     this.track(Promise.all([...cars, moto, ae86, nsr, bicycle, scooter, chair, ambulance, tow, null, ...showroom])
       .then((all) => this.useKit(Object.fromEntries(VEHICLES.flatMap((m, i) => (all[i] ? [[m, all[i]]] : []))), disposeKit, (k) => (this.carKit = k)))
       .catch((err) => console.error('車的模型載入失敗，路上不畫車', err)));
@@ -3610,9 +3704,7 @@ export class CityScene {
       p.boat = null;
     }
     if (p.sinking && state.mode !== 'boat') this.dropPeerSinking(p);
-    p.tag.visible = state.mode !== 'ride' && state.mode !== 'carride' && state.mode !== 'planeride' && state.mode !== 'boatride' && !(state.level === ROOM_Y && !this.interior && !this.inOfficeRoom && this.followSpot() !== 'club'); // 乘客坐在裡面，不畫人也不畫名牌；在軍艦房間裡（地圖底下）的只有房間裡的人看得到
-
-    p.tag.visible = state.mode !== 'ride' && state.mode !== 'carride' && state.mode !== 'planeride' && !((state.level === ROOM_Y || (state.mode === 'drive' && Math.abs(state.jump - ROOM_Y) < 2)) && !this.interior && !this.inOfficeRoom && !this.inHall && this.followSpot() !== 'club'); // 乘客坐在裡面，不畫人也不畫名牌；在軍艦房間裡（地圖底下）的只有房間裡的人看得到
+    p.tag.visible = state.mode !== 'ride' && state.mode !== 'carride' && state.mode !== 'planeride' && state.mode !== 'boatride' && !((state.level === ROOM_Y || (state.mode === 'drive' && Math.abs(state.jump - ROOM_Y) < 2)) && !this.interior && !this.inOfficeRoom && !this.inHall && this.followSpot() !== 'club'); // 乘客坐在裡面，不畫人也不畫名牌；在軍艦房間裡（地圖底下）的只有房間裡的人看得到
     // 變身怪獸（S126）：畫怪獸、不畫人
     // 巨人（S188）：換了種類就換一隻；剛變成巨人（還有很多秒）畫落雷與爆炸火球（倒樓、傷害由他那邊算、照 cl／hit 送來）
     if (p.kaiju && !!p.kaiju.titan !== state.titan) {
@@ -7247,6 +7339,8 @@ export class CityScene {
 
   private die(cause: DeathCause, kill: Kill) {
     if (this.isPigInvincible()) return;
+    this.carModDraft = null; // 改裝展示中死掉（S224 審查）：不然 loop 一直走 stepShowroom，updateDeath 跑不到
+    this.showroom = null;
     if (this.kaiju || this.cbRun) return; // 變身怪獸無敵（S126）
     this.shove = null; // 被保鏢推到一半死掉（S195）：照死掉那套
     this.endRebuild(true);
@@ -9313,6 +9407,20 @@ export class CityScene {
 
   // ---------- 地下車庫展廳（S222） ----------
 
+  /** 改裝展示鏡頭（S224）：繞著轉盤上的車、低角度看車身；沒拖曳時自己慢慢轉；夾在展廳裡。 */
+  private stepShowroom(dt: number) {
+    const sr = this.showroom!;
+    if (performance.now() - sr.dragAt > 2500) sr.yaw += dt * 0.18;
+    const c = this.turntableCar();
+    const room = hallBounds(0.15);
+    const R = 2.1;
+    const x = Math.min(room.maxX, Math.max(room.minX, c.x + Math.sin(sr.yaw) * R));
+    const z = Math.min(room.maxZ, Math.max(room.minZ, c.z + Math.cos(sr.yaw) * R));
+    this.camera.position.set(x, HALL_Y + 0.55, z);
+    this.camera.lookAt(c.x, HALL_Y + 0.18, c.z);
+    this.myPose = 'idle';
+  }
+
   /** 展廳裡停著的車擋人擋車的方框（不含自己在開的）。 */
   private hallCarBoxes(radius: number): Box[] {
     const tr = this.traffic?.state;
@@ -9460,10 +9568,11 @@ export class CityScene {
     if (this.inHall) this.hallView!.lift.position.y = at.dy;
     const pose = d ? d.state : { x: this.eye.x, z: this.eye.z, heading: this.avatar?.root.rotation.y ?? 0 };
     this.eye.y = base + at.dy + EYE_HEIGHT;
-    // 鏡頭：地面那頭在車（人）後面高處往下看著沉下去；展廳那頭在平台前面看著降下來
+    // 鏡頭：兩頭都在平台前面（車頭那側）高處往回看著沉下去、降下來。地面那頭不能放車後：
+    // 平台在車庫東側，再往東就是主屋遊戲室，鏡頭會穿進牆裡（2026-12-02 使用者回報）
     const f = { x: Math.sin(pose.heading), z: Math.cos(pose.heading) };
-    const side = this.inHall ? 2.4 : -1.3;
-    const camY = this.inHall ? base + 0.75 : 0.78;
+    const side = this.inHall ? 2.4 : 1.7;
+    const camY = this.inHall ? base + 0.75 : HOME_GARAGE_H - 0.2;
     this.camera.position.set(pose.x + f.x * side, camY, pose.z + f.z * side);
     this.camera.lookAt(pose.x, base + at.dy + 0.15, pose.z);
     this.myPose = 'idle';
@@ -20123,6 +20232,8 @@ export class CityScene {
     if (this.officeSign) dropOfficeObject(this.scene, this.officeSign);
     if (this.officeRoom) dropOfficeObject(this.scene, this.officeRoom);
     if (this.hallView) dropHall(this.scene, this.hallView);
+    for (const x of this.modExtras.values()) this.dropModExtras(x);
+    if (this.modKit) for (const kms of [...Object.values(this.modKit.wheels), ...Object.values(this.modKit.spoilers)]) for (const km of kms) { km.geo.dispose(); km.map?.dispose(); }
     if (this.officeKit) Object.values(this.officeKit).forEach(disposeParts);
     if (this.bikeProps) dropModel(this.scene, this.bikeProps);
     cancelAnimationFrame(this.frame);
@@ -21526,7 +21637,7 @@ export class CityScene {
       const meshes = kit[name];
       if (!meshes) return;
       const mine = cars.filter((c) => c.variant === v);
-      const display = v === this.myVehicle && !!this.home; // 展廳轉盤上的我的車（S222）
+      const display = v === (this.carModDraft?.vehicle ?? this.myVehicle) && !!this.home; // 展廳轉盤上的我的車（S222；S224 面板換車款時換成預覽的那款）
       if (!mine.length && !display) return;
       const lift = carLift(meshes);
       // 先給白色：第一次畫之後才建 instance 顏色的話，材質已照沒有 instance 顏色編譯（轟爆燒黑要用）
@@ -21547,7 +21658,8 @@ export class CityScene {
         mesh.frustumCulled = false;
         return mesh;
       });
-      this.carGroups.push({ meshes: group, cars: mine, lift, body, paint, display });
+      const { parts, wheelR, shape } = carLook(meshes);
+      this.carGroups.push({ meshes: group, cars: mine, lift, body, paint, display, parts, wheelR, shape, name });
     });
     this.placeCars();
   }
@@ -21622,7 +21734,9 @@ export class CityScene {
     const cam = this.camera.position;
     const sphere = this.cullSphere;
     if (this.neonGlow) this.neonGlow.visible = false;
-    for (const { meshes, cars, lift, body, paint, display } of this.carGroups) {
+    for (const x of this.modExtras.values()) x.root.visible = false;
+    for (const grp of this.carGroups) {
+      const { meshes, cars, lift, display } = grp;
       let i = 0;
       cars.forEach((c) => {
         const p = this.shownPose(tr, c, now);
@@ -21649,27 +21763,20 @@ export class CityScene {
         euler.set((fl + fr - rl - rr) / 2 / (2 * REAR_AXLE) - climb, p.heading, tilt);
         const baseY = ground - (fl + fr + rl + rr) / 4;
         m.compose(pos.set(p.x, lift + baseY, p.z), q.setFromEuler(euler), scale);
-        // 我的車改裝（S201）：車身換烤漆（只改車身那幾塊的 instance 顏色）、底下霓虹燈；燒黑的照舊
+        // 我的車改裝（S201、S224）：烤漆、輪框、懸吊、車燈、隔熱紙、霓虹燈；燒黑的照舊
         const mod = c.burnt ? null : this.modFor(c);
-        const coat = mod?.paint ? paint(mod.paint) : null;
-        meshes.forEach((mesh, k) => {
-          mesh.setMatrixAt(i, m);
-          mesh.setColorAt(i, c.burnt ? BURNT : coat && body.includes(k) ? coat : WHITE);
-        });
-        if (mod?.neon) this.placeNeon(p, baseY, handlingOf(c.variant).body, mod.neon);
+        this.drawModded(grp, i, m, mod, c.burnt ? BURNT : null, 'mine');
+        if (mod?.neon) this.placeNeon(p, baseY, handlingOf(c.variant).body, mod.neon, mod.neonFx);
         i++;
       });
       // 展廳轉盤上的我的車（S222，2026-12-01 使用者：轉盤上預設要是我的車）：只有自己看得到，照我的改裝（面板開著照預覽）跟著轉盤轉
       if (display && this.inHall && this.hallView) {
         const at = this.turntableCar();
-        const mod = this.carModDraft ?? this.carMod;
+        const v = this.carModDraft?.vehicle ?? this.myVehicle;
+        const mod = this.carModDraft?.mod ?? this.carMods[VEHICLES[v] ?? ''] ?? STOCK_MOD;
         m.compose(pos.set(at.x, lift + HALL_Y + HALL_TURNTABLE.top, at.z), q.setFromEuler(euler.set(0, at.heading, 0)), scale);
-        const coat = mod.paint ? paint(mod.paint) : null;
-        meshes.forEach((mesh, k) => {
-          mesh.setMatrixAt(i, m);
-          mesh.setColorAt(i, coat && body.includes(k) ? coat : WHITE);
-        });
-        if (mod.neon) this.placeNeon(at, HALL_Y + HALL_TURNTABLE.top, handlingOf(this.myVehicle).body, mod.neon);
+        this.drawModded(grp, i, m, mod, null, 'display');
+        if (mod.neon) this.placeNeon(at, HALL_Y + HALL_TURNTABLE.top, handlingOf(v).body, mod.neon, mod.neonFx);
         i++;
       }
       for (const mesh of meshes) {
@@ -21689,13 +21796,113 @@ export class CityScene {
 
   /** 這台車要畫的改裝（S201）：改裝面板開著時正在開的那台照預覽，我的車照存下來的；其他原廠 */
   private modFor(c: Car): CarMod | null {
-    if (this.carModDraft && c === this.driving?.car) return this.carModDraft;
-    // 只套在手機選的那一款（使用者選：改裝綁「我的車」）；C 輪盤叫的隨機車、超跑、馬不套
-    return this.isMyCar(c) && c.variant === this.myVehicle && (this.carMod.paint || this.carMod.neon) ? this.carMod : null;
+    // 只套在手機選的那一款（使用者選：改裝綁「我的車」）；C 輪盤叫的隨機車、超跑、馬不套；S224 起照那款自己的那份
+    if (!this.isMyCar(c) || c.variant !== this.myVehicle) return null;
+    const mod = this.carMods[VEHICLES[c.variant] ?? ''];
+    return mod && !isStock(mod) ? mod : null;
+  }
+
+  /**
+   * 畫一台車的第 i 個 instance（S224）：m 是整台車的矩陣，每塊零件再乘自己的局部矩陣——
+   * 輪子繞自己的中心放大與外傾（左右反向）、車身照高度上下、輪子放大時整台抬高；顏色照烤漆、輪框、車窗深淺、大燈換。
+   */
+  private drawModded(grp: CarGroup, i: number, m: THREE.Matrix4, mod: CarMod | null, flat: THREE.Color | null, key: string) {
+    const { meshes, body, paint, parts, wheelR } = grp;
+    const local = this.modLocal;
+    const tmp = this.modMat;
+    const col = this.modCol;
+    const coat = mod?.paint ? paint(mod.paint) : null;
+    const kitWheels = !!mod && mod.rimStyle !== 'stock' && !!this.modKit && grp.shape.wheels.length > 0; // 換成 Kenney 的輪子：原廠的藏起來
+    if (mod && this.modKit) this.drawModExtras(key, grp, m, mod);
+    meshes.forEach((mesh, k) => {
+      const part = parts[k]!;
+      if (!mod) mesh.setMatrixAt(i, m);
+      else {
+        const w = mod.wheel;
+        if (onWheel(part)) {
+          if (kitWheels) local.makeScale(0, 0, 0);
+          else {
+            const c = part.center;
+            // 照這個輪子自己的半徑抬：前後輪大小不同時小輪才不會浮起來（S224 審查）
+            local.makeTranslation(c.x, c.y + hubRise(mod, part.r), c.z).multiply(tmp.makeRotationZ(camberTilt(c.x, mod))).multiply(tmp.makeScale(w, w, w)).multiply(tmp.makeTranslation(-c.x, -c.y, -c.z));
+          }
+        } else local.makeTranslation(0, bodyRise(mod, wheelR), 0);
+        mesh.setMatrixAt(i, tmp.multiplyMatrices(m, local));
+      }
+      let color: THREE.Color = WHITE;
+      if (flat) color = flat;
+      else if (mod) {
+        if (coat && body.includes(k)) color = coat;
+        else if (part.kind === 'rim' && mod.rim) color = this.partTint(col, mod.rim, part);
+        else if (part.kind === 'glass' && mod.tint) color = col.setScalar(1 - 0.95 * mod.tint);
+        else if (part.kind === 'light' && mod.light) color = this.partTint(col, mod.light, part);
+      }
+      mesh.setColorAt(i, color);
+    });
+  }
+  /** 改裝零件（S224）：換造型的四個輪子與尾翼，掛在跟車同一個矩陣下（模型座標），設定變了才重建。 */
+  private drawModExtras(key: string, grp: CarGroup, m: THREE.Matrix4, mod: CarMod) {
+    const kit = this.modKit!;
+    const { shape, wheelR } = grp;
+    const wantWheels = mod.rimStyle !== 'stock' && shape.wheels.length > 0;
+    const wantSpoiler = !!mod.spoiler && !!shape.tail && shape.width > 0;
+    if (!wantWheels && !wantSpoiler) return;
+    const cfg = `${grp.name}|${mod.rimStyle}|${mod.spoiler}`;
+    let x = this.modExtras.get(key);
+    if (!x || x.cfg !== cfg) {
+      if (x) this.dropModExtras(x);
+      const root = new THREE.Group();
+      root.matrixAutoUpdate = false;
+      const mats: THREE.MeshLambertMaterial[] = [];
+      const build = (kms: KitMesh[], flat = false) => {
+        const g = new THREE.Group();
+        for (const km of kms) {
+          const mat = new THREE.MeshLambertMaterial({ map: flat ? null : km.map, color: km.color }); // 尾翼不用色票（偏紅，疊上烤漆會變色），直接塗車身色
+          mats.push(mat);
+          g.add(new THREE.Mesh(km.geo, mat));
+        }
+        root.add(g);
+        return g;
+      };
+      const wheels = wantWheels ? shape.wheels.map(() => build(kit.wheels[mod.rimStyle as KitRim])) : [];
+      const spoiler = wantSpoiler ? build(kit.spoilers[mod.spoiler!], true) : null;
+      this.scene.add(root);
+      x = { cfg, root, wheels, spoiler, mats };
+      this.modExtras.set(key, x);
+    }
+    x.root.matrix.copy(m);
+    x.root.matrixWorldNeedsUpdate = true;
+    x.root.visible = true;
+    shape.wheels.forEach((s, j) => {
+      const o = x!.wheels[j];
+      if (!o) return;
+      o.position.set(s.c.x, s.c.y + hubRise(mod, s.r), s.c.z);
+      // 'YXZ' 先轉 z 再轉 y：右側轉了 π 面朝外，z 的角度會跟著反號，所以兩側都給同一個正角度就都是上緣往內（S224 審查）
+      o.rotation.set(0, s.c.x < 0 ? Math.PI : 0, mod.camber, 'YXZ');
+      o.scale.setScalar(((2 * s.r) / KIT_WHEEL_D) * mod.wheel);
+    });
+    if (x.spoiler && shape.tail) {
+      x.spoiler.position.set(0, shape.tail.y + bodyRise(mod, wheelR) - 0.02, shape.tail.z);
+      x.spoiler.scale.setScalar((shape.width * 0.8) / KIT_SPOILER_W[mod.spoiler!]);
+    }
+    // 尾翼跟車身同色（沒烤漆是碳纖黑）；Kenney 的輪子胎和框是同一張色票，不套輪框顏色（會連輪胎一起染）
+    x.spoiler?.traverse((n) => n instanceof THREE.Mesh && (n.material as THREE.MeshLambertMaterial).color.set(mod.paint ?? '#2a2c30'));
+  }
+  private dropModExtras(x: { root: THREE.Group; mats: THREE.MeshLambertMaterial[] }) {
+    this.scene.remove(x.root);
+    for (const m of x.mats) m.dispose(); // 幾何、貼圖是 modKit 原件，共用不放
+  }
+  private modLocal = new THREE.Matrix4();
+  private modMat = new THREE.Matrix4();
+  private modCol = new THREE.Color();
+  private partTint(out: THREE.Color, hex: string, part: CarPart) {
+    const c = new THREE.Color(hex);
+    const [r, g, b] = paintFactor([c.r, c.g, c.b], part.base, part.textured);
+    return out.setRGB(r, g, b);
   }
 
   /** 底盤霓虹燈（S201）：車底一片貼地的疊加光暈（共用路燈的光暈貼圖），只有一台（我的車） */
-  private placeNeon(p: { x: number; z: number; heading: number }, y: number, body: { len: number; w: number }, hex: string) {
+  private placeNeon(p: { x: number; z: number; heading: number }, y: number, body: { len: number; w: number }, hex: string, fx: NeonFx = 'steady') {
     if (!this.neonGlow) {
       const mat = new THREE.MeshBasicMaterial({ map: this.glowMap, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
       this.neonGlow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
@@ -21704,7 +21911,12 @@ export class CityScene {
       this.scene.add(this.neonGlow);
     }
     const g = this.neonGlow;
-    (g.material as THREE.MeshBasicMaterial).color.set(hex);
+    const mat = g.material as THREE.MeshBasicMaterial;
+    const t = performance.now() / 1000;
+    mat.color.set(hex);
+    // 霓虹效果（S224）：呼吸照正弦明暗、跑馬沿色相轉一圈
+    if (fx === 'chase') mat.color.offsetHSL((t * 0.25) % 1, 0, 0);
+    mat.opacity = fx === 'breath' ? 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(t * 2.6)) : 1;
     g.position.set(p.x, y + 0.035, p.z); // 住家車庫地坪比地面高 0.02，貼太低會被蓋掉
     g.rotation.set(-Math.PI / 2, p.heading, 0);
     g.scale.set(body.w * 2 + 0.9, body.len * 2 + 0.8, 1);
@@ -21723,38 +21935,40 @@ export class CityScene {
   /** 改裝區按 E（S201）：開改裝面板（CityView 暫停城市），開著時正在開的車先照目前我的車的改裝預覽 */
   private openCarMod(): boolean {
     if (!this.inCarModBay()) return false;
-    this.carModDraft = { ...this.carMod };
-    this.events.carMod?.(VEHICLES[this.myVehicle] ?? '', { ...this.carMod });
+    const name = VEHICLES[this.myVehicle] ?? '';
+    this.carModDraft = { vehicle: this.myVehicle, mod: { ...(this.carMods[name] ?? STOCK_MOD) } };
+    // 展示鏡頭（S224）：從人站的那一側開始繞著轉盤上的車
+    const tt = fromHall(HALL_TURNTABLE);
+    this.showroom = { yaw: Math.atan2(this.eye.x - tt.x, this.eye.z - tt.z), dragAt: 0 };
+    this.events.carMod?.(name, structuredClone(this.carMods));
     return true;
   }
 
   /** 改裝面板（S201）：預覽（null 是關掉面板、不存） */
-  setCarModDraft(mod: CarMod | null) {
-    this.carModDraft = mod && { ...mod };
-    this.placeCars();
+  setCarModDraft(vehicle: string | null, mod?: CarMod) {
+    const before = this.carModDraft?.vehicle ?? this.myVehicle;
+    const v = vehicle === null ? -1 : VEHICLES.indexOf(vehicle);
+    this.carModDraft = v >= 0 ? { vehicle: v, mod: { ...(mod ?? STOCK_MOD) } } : null;
+    if (!this.carModDraft) this.showroom = null;
+    // 轉盤上換了一款：多留一格的那組要重建（S224 面板 ‹ › 換車款）
+    if ((this.carModDraft?.vehicle ?? this.myVehicle) !== before && this.traffic && this.carKit) this.redrawCars();
+    else this.placeCars();
   }
 
   /**
    * 改裝面板按儲存（S201）：存成我的車的改裝；正在開的那台變成我的車（舊的那台收掉，同時只有一台），
    * 車款是手機「我的車」選得到的就回傳名稱讓 CityView 換選擇；選不到的（警車、腳踏車…）只存改裝
    */
-  saveCarMod(mod: CarMod): string | null {
-    this.carMod = { ...mod };
+  saveCarMod(vehicle: string, mod: CarMod): string | null {
+    if (isStock(mod)) delete this.carMods[vehicle];
+    else this.carMods[vehicle] = { ...mod };
+    saveCarMods(this.carMods);
     this.carModDraft = null;
-    saveCarMod(this.carMod);
-    const d = this.driving;
-    const name = d ? VEHICLES[d.car.variant] : undefined;
-    const pick = name && MY_VEHICLES.some((v) => v.name === name) ? name : null;
-    if (d && pick) {
-      const tr = this.traffic?.state;
-      const old = tr?.cars.find((c) => this.isSummoned(c));
-      if (tr && old && old !== d.car) this.dropSummoned(tr, old);
-      // 不是主機、剛叫的車主機還沒停好（id null）：先留著讓 resolveSummon 認出來再收掉（不然那台沒人認、同時兩台）
-      if (this.summoned?.id !== null) this.summoned = null;
-      this.summonRide = true;
-      this.setMyVehicle(pick);
-    }
-    this.placeCars();
+    this.showroom = null;
+    // 存下來的那款變成我的車（手機的選擇跟著換）；選不到的車款只存改裝
+    const pick = MY_VEHICLES.some((v) => v.name === vehicle) ? vehicle : null;
+    if (pick) this.myVehicle = VEHICLES.indexOf(pick); // 不走 setMyVehicle：它也會 redraw，下面只重建一次
+    if (this.traffic && this.carKit) this.redrawCars();
     return pick;
   }
 
@@ -22327,6 +22541,12 @@ export class CityScene {
   };
 
   private onMove = (e: PointerEvent) => {
+    if (this.showroom && e.buttons & 1) {
+      // 改裝展示（S224）：按住左鍵拖曳繞著車轉
+      this.showroom.yaw -= e.movementX * 0.008;
+      this.showroom.dragAt = performance.now();
+      return;
+    }
     if (this.cookCam.drag) {
       const c = this.cookCam;
       c.az = Math.min(COOK_CAM.azMax, Math.max(COOK_CAM.azMin, c.az - e.movementX * COOK_CAM.drag));
@@ -23301,7 +23521,7 @@ export class CityScene {
     if (h && this.inHome()) {
       const garage = insideBox(h.garage, this.eye);
       const upstairs = !garage && feet >= HOME_STORY * 0.45;
-      return { box: garage ? h.garage : h.box, floor: upstairs ? HOME_STORY : 0, ceil: upstairs ? HOME_H - 0.12 : HOME_STORY - 0.06, base: 0 }; // 二樓往下畫到一樓：挑空處看得到客廳
+      return { box: garage ? h.garage : h.box, floor: upstairs ? HOME_STORY : 0, ceil: garage ? HOME_GARAGE_H - 0.06 : upstairs ? HOME_H - 0.12 : HOME_STORY - 0.06, base: 0 }; // 二樓往下畫到一樓：挑空處看得到客廳
     }
     const shop = this.suburbs?.costco?.inner;
     if (shop && insideBox(shop, this.eye) && feet < COSTCO_WALL_H - 0.8) return { box: shop, floor: 0, ceil: COSTCO_WALL_H - 0.1 }; // 屋頂停車場不算
@@ -23557,6 +23777,7 @@ export class CityScene {
     else if (this.mode === 'walk' && this.shove) this.updateShove(dt); // 被夜店保鏢推倒（S195）：不吃按鍵
     else if (this.mode === 'walk' && this.rebuildPlay) this.stepRebuild(dt);
     else if (this.mode === 'walk' && this.lift) this.stepLift(dt); // 搭升降平台（S222）：不吃按鍵
+    else if (this.mode === 'walk' && this.showroom) this.stepShowroom(dt); // 改裝展示鏡頭（S224）
     else if (this.mode === 'walk' && this.inHall && !this.driving) this.walkHall(dt);
     else if (this.mode === 'walk' && this.kaiju) this.walkKaiju(dt);
     else if (this.mode === 'walk' && this.piloting) this.flyHeli(dt);
@@ -23690,7 +23911,7 @@ export class CityScene {
     this.updateTreeDamage();
     const weatherShelter = this.home ? [
       { box: this.home.box, roof: HOME_H + 0.14 },
-      { box: this.home.garage, roof: HOME_STORY + 0.16 }
+      { box: this.home.garage, roof: HOME_GARAGE_H + 0.16 } // 車庫挑高（S224 審查：原本照一樓高，車庫裡上半層會下雨雪）
     ] : [];
     const store = this.suburbs?.costco;
     if (store) weatherShelter.push({ box: store.inner, roof: COSTCO_WALL_H });

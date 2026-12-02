@@ -10,12 +10,16 @@ export interface GarageVisitor extends Point {
   radius?: number;
 }
 
+// 門朝哪個軸（門板薄的那一邊是門的法線）：S201 門朝北（法線 z），2026-12-01 起改朝西（法線 x）
+const normalX = (b: Box) => b.maxX - b.minX < b.maxZ - b.minZ;
+
 /** 門內外的感應區涵蓋車身與門下；二樓、飛行中的人不會觸發。 */
 export function nearGarageGate(home: Home, p: GarageVisitor): boolean {
   const b = home.garageGate;
   const r = p.radius ?? 0.15;
-  return p.y < 0.65 && p.y > -0.3 && p.x + r > b.minX - 0.4 && p.x - r < b.maxX + 0.4
-    && p.z + r > b.minZ - 1.4 && p.z - r < b.maxZ + 1.4;
+  const [ax, az] = normalX(b) ? [1.4, 0.4] : [0.4, 1.4]; // 門內外（法線方向）感應遠一點、門寬方向多一點
+  return p.y < 0.65 && p.y > -0.3 && p.x + r > b.minX - ax && p.x - r < b.maxX + ax
+    && p.z + r > b.minZ - az && p.z - r < b.maxZ + az;
 }
 
 /** 有人靠近立即回升，離開後延時兩秒。線性升降約一秒。 */
@@ -34,7 +38,8 @@ export function stepGarage(state: GarageState, occupied: boolean, dt: number): G
  */
 export function parkedOnGate(home: Home, car: Box): boolean {
   const b = home.garageGate;
-  return car.maxX > b.minX && car.minX < b.maxX && car.maxZ > b.minZ - 0.1 && car.minZ < b.maxZ + 0.1;
+  const [px, pz] = normalX(b) ? [0.1, 0] : [0, 0.1];
+  return car.maxX > b.minX - px && car.minX < b.maxX + px && car.maxZ > b.minZ - pz && car.minZ < b.maxZ + pz;
 }
 
 export function garageGateBoxes(home: Home | null, open: number, radius: number): Box[] {

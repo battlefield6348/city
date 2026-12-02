@@ -137,13 +137,13 @@ const studyDockOpen = ref(false);
 // 車庫改裝（S201）：開車停在住家車庫改裝區時提示按 E，面板開著時暫停城市；改裝只存在這台電腦、只有自己看得到
 const carModBay = ref(false);
 const garageLift = ref<'down' | 'up' | null>(null); // S222 站在（開車停在）升降平台上
-const carModOpen = ref<{ vehicle: string; current: CarMod } | null>(null);
+const carModOpen = ref<{ vehicle: string; mods: Record<string, CarMod> } | null>(null); // S224：每款車各一份，面板可以換車款
 function closeCarMod() {
   carModOpen.value = null;
   scene.value?.setCarModDraft(null);
 }
-function saveCarModNow(mod: CarMod) {
-  const pick = scene.value?.saveCarMod(mod);
+function saveCarModNow(vehicle: string, mod: CarMod) {
+  const pick = scene.value?.saveCarMod(vehicle, mod);
   carModOpen.value = null;
   if (pick) pickVehicle(pick as MyVehicle);
 }
@@ -754,7 +754,7 @@ onMounted(async () => {
     },
     carModBay: (on) => (carModBay.value = on),
     garageLift: (dir) => (garageLift.value = dir),
-    carMod: (vehicle, current) => (carModOpen.value = { vehicle, current }),
+    carMod: (vehicle, mods) => (carModOpen.value = { vehicle, mods }),
     summon: (r, left) => {
       if (r === 'ok') message.success('你的車停在旁邊了');
       else if (r === 'ride') message.success('叫來了，已經坐上去');
@@ -1903,7 +1903,7 @@ onBeforeUnmount(offChange);
         </div>
         <city-help v-if="PLAY" v-model:show="cityHelpOpen" />
         <!-- 2D（S125）用游標當準心，不畫畫面中央的準心 -->
-        <div v-if="cityMode === 'walk' && !rebuildHud && !dead && !view2d && !viewRetro && !retroLabOn && !cookView && carHint !== 'combiner-run'" class="crosshair" :class="{ 'crosshair--car': inCar, 'crosshair--pilot': !!pilotHud }" data-testid="crosshair" />
+        <div v-if="cityMode === 'walk' && !rebuildHud && !dead && !view2d && !viewRetro && !retroLabOn && !cookView && carHint !== 'combiner-run' && !carModOpen" class="crosshair" :class="{ 'crosshair--car': inCar, 'crosshair--pilot': !!pilotHud }" data-testid="crosshair" />
         <!-- 血量（S35）：走路時下方中間；被打時整個畫面邊緣閃紅 -->
         <city-cooking-hud v-if="cookHud" :hud="cookHud" :can-end="cookCanEnd" @end="endCooking" @leave="leaveCooking" @pick-order="pickCookOrder" @pick-slot="pickCookSlot" @again="cookAgain" @close="closeCookResult" @reset-camera="scene?.resetCookCam()" @skip-tutorial="finishCookTutorial" @replay-tutorial="replayCookTutorial" />
         <city-rush v-if="PLAY && cityMode === 'walk' && rushHud && !dead" :info="rushHud" :hit="rushHit" :name-of="nameOfConn" />
@@ -2043,7 +2043,7 @@ onBeforeUnmount(offChange);
           @stop="studyStopNow"
           @close="studyDockOpen = false"
         />
-        <CityCarMod v-if="carModOpen" :current="carModOpen.current" :vehicle="carModOpen.vehicle" @preview="scene?.setCarModDraft($event)" @save="saveCarModNow" @close="closeCarMod" />
+        <CityCarMod v-if="carModOpen" :mods="carModOpen.mods" :vehicle="carModOpen.vehicle" @preview="(v, m) => scene?.setCarModDraft(v, m)" @save="saveCarModNow" @close="closeCarMod" />
         <CityQuitCalc v-if="quitCalcOpen" @close="quitCalcOpen = false" />
         <CityNotebook v-if="notebookOpen" :players="notebookPlayers" @close="notebookOpen = false" @write="writeDeathNote" />
         <CityOffboardingScroll v-if="offboardingScrollOpen" @close="closeOffboardingScroll" />

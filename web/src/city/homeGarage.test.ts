@@ -25,13 +25,14 @@ describe('S172 自動車庫門', () => {
 
   it('門內外、門下的玩家及車身會感應，二樓與遠處不會', () => {
     const b = home.garageGate;
-    const p = { x: (b.minX + b.maxX) / 2, z: b.minZ, y: 0 };
+    // 2026-12-01 起車庫門在西牆：門內外是 x 方向
+    const p = { x: b.minX, z: (b.minZ + b.maxZ) / 2, y: 0 };
     expect(nearGarageGate(home, p)).toBe(true);
-    expect(nearGarageGate(home, { ...p, z: p.z + 1 })).toBe(true);
-    expect(nearGarageGate(home, { ...p, z: p.z - 1 })).toBe(true);
+    expect(nearGarageGate(home, { ...p, x: p.x + 1 })).toBe(true);
+    expect(nearGarageGate(home, { ...p, x: p.x - 1 })).toBe(true);
     expect(nearGarageGate(home, { ...p, y: HOME_STORY })).toBe(false);
-    expect(nearGarageGate(home, { ...p, z: p.z - 3 })).toBe(false);
-    expect(nearGarageGate(home, { ...p, z: p.z - 2, radius: 0.8 })).toBe(true);
+    expect(nearGarageGate(home, { ...p, x: p.x - 3 })).toBe(false);
+    expect(nearGarageGate(home, { ...p, x: p.x - 2, radius: 0.8 })).toBe(true);
   });
 });
 
@@ -64,7 +65,7 @@ describe('S201 車庫改裝', () => {
   const hit = (a: Box, b: Box) => a.maxX > b.minX && a.minX < b.maxX && a.maxZ > b.minZ && a.minZ < b.maxZ;
   const car = (p: { x: number; z: number; heading: number }) => carBox({ ...p, body: { len: CAR_HALF_LEN, w: CAR_HALF_W } }, 0);
   const bay = home.garageBay;
-  const bayCar = car({ x: (bay.minX + bay.maxX) / 2, z: (bay.minZ + bay.maxZ) / 2, heading: Math.PI });
+  const bayCar = car({ x: (bay.minX + bay.maxX) / 2, z: (bay.minZ + bay.maxZ) / 2, heading: -Math.PI / 2 });
 
   it('三個車位與改裝區都在車庫裡、彼此不重疊、不壓牆與門柱', () => {
     const cars = home.garageSlots.map(car);
@@ -79,11 +80,12 @@ describe('S201 車庫改裝', () => {
     });
   });
 
-  it('前排車位直直往北開出去不擦到門柱', () => {
-    for (const s of home.garageSlots) {
-      const lane = car(s);
-      const out = { ...lane, minZ: home.garageGate.minZ - 1 };
+  it('車庫門在西牆：西邊兩台車位、升降平台的車直直往西開出去不擦到門柱、不撞到前面的車', () => {
+    const cars = home.garageSlots.map(car);
+    for (const lane of [car(home.garageSlots[0]!), car(home.garageSlots[2]!), bayCar]) {
+      const out = { ...lane, minX: home.garageGate.minX - 1 };
       expect(home.garageWalls.some((w) => hit(out, w))).toBe(false);
+      if (lane === bayCar) cars.forEach((c) => expect(hit(out, c)).toBe(false));
     }
   });
 
@@ -91,11 +93,11 @@ describe('S201 車庫改裝', () => {
     for (const s of home.garageSlots) expect(parkedOnGate(home, car(s))).toBe(false);
     expect(parkedOnGate(home, bayCar)).toBe(false);
     const g = home.garageGate;
-    expect(parkedOnGate(home, car({ x: (g.minX + g.maxX) / 2, z: g.minZ, heading: Math.PI }))).toBe(true);
+    expect(parkedOnGate(home, car({ x: g.minX, z: (g.minZ + g.maxZ) / 2, heading: -Math.PI / 2 }))).toBe(true);
   });
 
   it('住家範圍（可以下車）包含整個車庫與門前', () => {
     const g = home.garage;
-    for (const p of [{ x: g.minX + 0.1, z: g.minZ + 0.1 }, { x: g.maxX - 0.1, z: g.maxZ - 0.1 }, { x: (g.minX + g.maxX) / 2, z: g.minZ - 1 }]) expect(onHome(home, p)).toBe(true);
+    for (const p of [{ x: g.minX + 0.1, z: g.minZ + 0.1 }, { x: g.maxX - 0.1, z: g.maxZ - 0.1 }, { x: g.minX - 1, z: (g.minZ + g.maxZ) / 2 }]) expect(onHome(home, p)).toBe(true);
   });
 });

@@ -1,14 +1,27 @@
 /**
- * 我的車改裝（S201，使用者：車身烤漆、底盤霓虹燈；只有自己看得到、存在這台電腦）。
+ * 我的車改裝（S201，使用者：車身烤漆、底盤霓虹燈；S224 加輪框、懸吊、車燈、隔熱紙、霓虹效果，每款車各一份；只有自己看得到、存在這台電腦）。
  * 改裝綁在「我的車」：手機選的那款、按 C 叫出來的那台都照這份畫；在車庫改裝區開什麼車都能預覽，存下來那台就變成我的車。
  */
+
+export type NeonFx = 'steady' | 'breath' | 'chase';
+export type RimStyle = 'stock' | 'default' | 'dark' | 'racing' | 'truck'; // 輪框造型：原廠，或換 Kenney Car Kit 的輪子
+export type Spoiler = null | 'a' | 'b'; // 尾翼：Kenney Car Kit 的 debris-spoiler-a／b
 
 export interface CarMod {
   paint: string | null; // 車身顏色（#rrggbb），null 是原廠
   neon: string | null; // 底盤霓虹燈顏色，null 是關
+  neonFx: NeonFx; // 霓虹燈效果（S224）：恆亮、呼吸、跑馬（換色）
+  rim: string | null; // 輪框顏色（S224），null 是原廠
+  wheel: number; // 輪框尺寸倍率（S224）
+  height: number; // 車身高度（世界單位，負的是趴低，S224）
+  camber: number; // 外傾角（弧度，輪子上緣往內，S224）
+  light: string | null; // 大燈顏色（S224），null 是原廠
+  tint: number; // 隔熱紙深淺 0～1（S224）
+  rimStyle: RimStyle; // 輪框造型（S224）
+  spoiler: Spoiler; // 尾翼（S224）
 }
 
-export const STOCK_MOD: CarMod = { paint: null, neon: null };
+export const STOCK_MOD: CarMod = { paint: null, neon: null, neonFx: 'steady', rim: null, wheel: 1, height: 0, camber: 0, light: null, tint: 0, rimStyle: 'stock', spoiler: null };
 
 export const PAINTS: { name: string; hex: string }[] = [
   { name: '珍珠白', hex: '#f4f4f0' },
@@ -34,34 +47,114 @@ export const NEONS: { name: string; hex: string }[] = [
   { name: '白', hex: '#f5f7ff' }
 ];
 
-const KEY = 'iini.city.carMod';
+// S224 改裝展示畫面的選項（賽車遊戲常見、用現有模型做得到的外觀改裝）
+export const NEON_FX: { name: string; value: NeonFx }[] = [
+  { name: '恆亮', value: 'steady' },
+  { name: '呼吸', value: 'breath' },
+  { name: '跑馬', value: 'chase' }
+];
+export const RIM_STYLES: { name: string; value: RimStyle }[] = [
+  { name: '原廠', value: 'stock' },
+  { name: '經典', value: 'default' },
+  { name: '暗黑', value: 'dark' },
+  { name: '賽車', value: 'racing' },
+  { name: '越野', value: 'truck' }
+];
+export const SPOILERS: { name: string; value: Spoiler }[] = [
+  { name: '無', value: null },
+  { name: '小鴨尾', value: 'a' },
+  { name: 'GT 大尾翼', value: 'b' }
+];
+export const RIMS: { name: string; hex: string }[] = [
+  { name: '亮銀', hex: '#d9dde2' },
+  { name: '消光黑', hex: '#202225' },
+  { name: '香檳金', hex: '#c9a45c' },
+  { name: '槍灰', hex: '#4b5059' },
+  { name: '紅', hex: '#c8102e' },
+  { name: '電光藍', hex: '#2e8bff' }
+];
+export const WHEEL_SIZES: { name: string; value: number }[] = [
+  { name: '小', value: 0.9 },
+  { name: '原廠', value: 1 },
+  { name: '大', value: 1.12 },
+  { name: '特大', value: 1.24 }
+];
+export const HEIGHTS: { name: string; value: number }[] = [
+  { name: '趴地', value: -0.035 },
+  { name: '降低', value: -0.018 },
+  { name: '原廠', value: 0 },
+  { name: '墊高', value: 0.03 }
+];
+export const CAMBERS: { name: string; value: number }[] = [
+  { name: '原廠', value: 0 },
+  { name: '小八字', value: 0.08 },
+  { name: '大八字', value: 0.17 }
+];
+export const LIGHTS: { name: string; hex: string | null }[] = [
+  { name: '原廠', hex: null },
+  { name: '白光', hex: '#ffffff' },
+  { name: '黃光', hex: '#ffcf5a' },
+  { name: '冰藍', hex: '#8fd8ff' }
+];
+export const TINTS: { name: string; value: number }[] = [
+  { name: '無', value: 0 },
+  { name: '淺色', value: 0.4 },
+  { name: '深色', value: 0.75 },
+  { name: '全黑', value: 0.95 }
+];
+
+const KEY = 'iini.city.carMod'; // S201 只有一份（綁我的車）
+const KEY_ALL = 'iini.city.carMods'; // S224 起每款車各一份：{ 車款名稱: CarMod }
 const HEX = /^#[0-9a-f]{6}$/i;
 
-/** 讀進來的不可信（舊版、手改過）：欄位壞掉就當原廠 */
+/** 讀進來的不可信（舊版、手改過）：欄位壞掉就當原廠；數值只收選項裡有的 */
 export function parseCarMod(raw: unknown): CarMod {
   const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const color = (v: unknown) => (typeof v === 'string' && HEX.test(v) ? v.toLowerCase() : null);
-  return { paint: color(o.paint), neon: color(o.neon) };
+  const pick = <T>(v: unknown, list: { value: T }[], d: T): T => (list.some((x) => x.value === v) ? (v as T) : d);
+  return {
+    paint: color(o.paint),
+    neon: color(o.neon),
+    neonFx: pick(o.neonFx, NEON_FX, STOCK_MOD.neonFx),
+    rim: color(o.rim),
+    wheel: pick(o.wheel, WHEEL_SIZES, STOCK_MOD.wheel),
+    height: pick(o.height, HEIGHTS, STOCK_MOD.height),
+    camber: pick(o.camber, CAMBERS, STOCK_MOD.camber),
+    light: color(o.light),
+    tint: pick(o.tint, TINTS, STOCK_MOD.tint),
+    rimStyle: pick(o.rimStyle, RIM_STYLES, STOCK_MOD.rimStyle),
+    spoiler: pick(o.spoiler, SPOILERS, STOCK_MOD.spoiler)
+  };
 }
 
-export function loadCarMod(): CarMod {
+/** 每款車的改裝（S224）；舊版只有一份的，算在當時手機選的那款（沒選過是轎車）。 */
+export function loadCarMods(): Record<string, CarMod> {
+  const out: Record<string, CarMod> = {};
   try {
-    const s = localStorage.getItem(KEY);
-    return s ? parseCarMod(JSON.parse(s)) : { ...STOCK_MOD };
+    const all = localStorage.getItem(KEY_ALL);
+    if (all) {
+      const o = JSON.parse(all) as Record<string, unknown>;
+      if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) out[k] = parseCarMod(v);
+      return out;
+    }
+    const old = localStorage.getItem(KEY);
+    if (old) out[localStorage.getItem('iini.city.vehicle') || 'sedan'] = parseCarMod(JSON.parse(old));
   } catch {
-    return { ...STOCK_MOD };
+    /* 存不了或壞掉：全部原廠 */
   }
+  return out;
 }
 
-export function saveCarMod(mod: CarMod) {
+export function saveCarMods(mods: Record<string, CarMod>) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(mod));
+    localStorage.setItem(KEY_ALL, JSON.stringify(mods));
   } catch {
     /* 私密視窗等存不了：這次照樣套用，只是重新整理後沒了 */
   }
 }
 
-export const sameMod = (a: CarMod, b: CarMod) => a.paint === b.paint && a.neon === b.neon;
+export const sameMod = (a: CarMod, b: CarMod) => (Object.keys(STOCK_MOD) as (keyof CarMod)[]).every((k) => a[k] === b[k]);
+export const isStock = (m: CarMod) => sameMod(m, STOCK_MOD);
 
 /**
  * 哪幾塊零件是車身（烤漆只換這些，玻璃、輪胎、燈不動）：面積最大、不是太暗的那塊（玻璃、輪胎、灰色底盤都很暗），

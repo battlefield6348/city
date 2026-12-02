@@ -1107,15 +1107,18 @@ export function homeAt(districts: District[]): Home | null {
   // S201（使用者：車庫兩倍大、留改裝區）：往西加寬一倍（GARAGE_W），東半邊停三台能開的車、西半邊是改裝區；車庫門跟著加寬
   const gw = HOME_GARAGE_W;
   const garage = C(-hw - gw, -hw - t, -hd - t, 0.55);
+  // 2026-12-01 使用者：車庫門改到西牆（原本朝北跟大門並排）、車庫挑高（HOME_GARAGE_H）。門洞 z 在 GARAGE_DOOR_Z
+  const [gz0, gz1] = GARAGE_DOOR_Z;
   const garageWalls = [
-    C(-hw - gw - 0.06, -hw - gw, -hd - t, 0.61), // 西牆
+    C(-hw - gw - 0.06, -hw - t, -hd - t - 0.06, -hd - t), // 北牆（整面，沒有門了）
     C(-hw - gw, -hw - t, 0.55, 0.61), // 南牆
-    C(-hw - gw - 0.06, -hw - gw + 0.18, -hd - t - 0.06, -hd - t), // 北面門柱
-    C(-hw - 0.27, -hw - t, -hd - t - 0.06, -hd - t)
+    C(-hw - gw - 0.06, -hw - gw, -hd - t, gz0), // 西面門柱（北）
+    C(-hw - gw - 0.06, -hw - gw, gz1, 0.61) // 西面門柱（南）
   ];
-  // 原本擺著看的三台車的位置（東半邊，東側留走道給樓梯下的門）；車頭朝北（heading π）。東邊那台往西挪 0.1，直直開出去才不會擦到東門柱
-  const garageSlots = [{ x: -4.75, z: -1.55 }, { x: -3.85, z: -1.55 }, { x: -4.75, z: -0.1 }].map((p) => ({ x: center.x + p.x, z: center.z + p.z, heading: Math.PI }));
-  const garageBay = C(-hw - gw + 0.35, -hw - gw + 1.45, -1.95, -0.3);
+  // 三台能開的車車頭朝西（門）：北邊兩台、南邊一台，中間留一條車道開到東側的升降平台
+  const garageSlots = [{ x: -5.6, z: -1.92 }, { x: -4.2, z: -1.92 }, { x: -5.6, z: 0.02 }].map((p) => ({ x: center.x + p.x, z: center.z + p.z, heading: -Math.PI / 2 }));
+  // 升降平台（S222）：東側、長邊東西向，車頭朝西停上去
+  const garageBay = C(-5.0, -3.35, -1.45, -0.35);
 
   return {
     center,
@@ -1143,7 +1146,7 @@ export function homeAt(districts: District[]): Home | null {
     pigTvSpot: { x: center.x + 1.78, z: center.z + 1.45 }, // 一樓電視旁寵物豬專屬小圓墊（面向 160 吋電視）
     catSpot: { x: center.x + hw + HOME_EAST - 0.48, z: center.z + 0.93 }, // 家中左側窗邊咖啡色地墊上的貓（OIIA CAT）
     gameSimulator, partitions, renovationBarriers, garage, garageWalls,
-    garageGate: C(-hw - gw + 0.18, -hw - 0.27, -hd - t - 0.06, -hd - t),
+    garageGate: C(-hw - gw - 0.06, -hw - gw, gz0, gz1),
     garageSlots,
     garageBay,
     poolDoor: C(HOME_POOL_DOOR.x0, HOME_POOL_DOOR.x1, hd - t, hd + t),
@@ -1216,6 +1219,9 @@ export function homeCatPattern(nowMs: number): number {
 export const HOME_GARAGE_DOOR = { z0: -0.45, z1: 0.08 };
 /** 車庫寬（東西向，S201 從 1.9 加寬一倍） */
 export const HOME_GARAGE_W = 3.8;
+export const HOME_GARAGE_H = 1.3; // 車庫挑高（2026-12-01 使用者；原本跟一樓一樣 HOME_STORY + 0.04）
+export const GARAGE_DOOR_Z: readonly [number, number] = [-2.27, 0.35]; // 西牆車庫門洞的 z 範圍（離住家中心）
+export const GARAGE_DOOR_TOP = 0.8; // 門洞高（捲門收到這裡）
 /** 樓梯底下多高才算走得過去（人高約 0.47）。 */
 const STAIR_HEADROOM = 0.5;
 
@@ -1227,7 +1233,7 @@ const onMezz = (home: Home, p: Point) => p.x - home.center.x < HOME_MEZZ.x || p.
 export function onHome(home: Home | null, p: Point, m = 0): boolean {
   if (!home) return false;
   const yard: Box = {
-    minX: home.garage.minX - 0.3,
+    minX: home.garage.minX - 1.6, // 西邊車庫門前的車道（2026-12-01 車庫門改朝西）
     maxX: home.box.maxX + 1.2,
     minZ: home.box.minZ - 2.3, // 接到路面外緣，車道中心不算庭院
     maxZ: home.box.maxZ + 0.8
@@ -1300,7 +1306,7 @@ function stairHeight(home: Home, p: Point): number | null {
 /** 人在屋子裡時腳下的地板高度。樓梯是斜坡，其他地方依現在的高度留在一樓或二樓。 */
 /** 鏡頭在這一點最高能到多高：一樓站在夾層底下是夾層樓板下，其他（挑高客廳、二樓）是屋頂下。 */
 export function homeCeiling(home: Home, p: Point, feetY: number): number {
-  if (p.x < home.box.minX) return HOME_STORY - 0.04; // 西翼車庫只有一層
+  if (p.x < home.box.minX) return HOME_GARAGE_H - 0.04; // 西翼車庫只有一層（挑高）
   const x = p.x - home.center.x;
   const z = p.z - home.center.z;
   const s = home.stair;

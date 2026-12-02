@@ -145,6 +145,20 @@
       "check": "通過"
     },
     {
+      "id": "kenney-car-kit",
+      "name": "Car Kit",
+      "author": "Kenney",
+      "source": "https://kenney.nl/assets/car-kit",
+      "license": "CC0",
+      "version": "3.1（2026-04-02）",
+      "path": "models/car-kit",
+      "licenseFile": "models/car-kit/License.txt",
+      "use": "改裝輪框造型（四種輪子）與尾翼（S224，只放用到的 glb 與 Textures/colormap.png）",
+      "classic": "使用中",
+      "retro": "沿用",
+      "check": "通過"
+    },
+    {
       "id": "kenney-watercraft-kit",
       "name": "Watercraft Kit",
       "author": "Kenney",

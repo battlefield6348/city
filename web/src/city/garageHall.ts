@@ -65,7 +65,7 @@ export const onGarageLift = (home: Home | null, p: Point, m = 0) => !!home && in
 /** 兩頭平台的中心與車頭方向：地面那頭車頭朝北對著車庫門（開出去），展廳那頭朝南開進展廳。 */
 export function garageLiftPose(home: Home) {
   const b = home.garageBay;
-  return { x: (b.minX + b.maxX) / 2, z: (b.minZ + b.maxZ) / 2, heading: Math.PI };
+  return { x: (b.minX + b.maxX) / 2, z: (b.minZ + b.maxZ) / 2, heading: -Math.PI / 2 }; // 車頭朝西對著車庫門（2026-12-01 門改朝西）
 }
 export function hallLiftPose() {
   const p = fromHall({ x: (HALL_LIFT.minX + HALL_LIFT.maxX) / 2, z: (HALL_LIFT.minZ + HALL_LIFT.maxZ) / 2 });

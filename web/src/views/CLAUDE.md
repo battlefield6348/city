@@ -1,5 +1,7 @@
 # web/src/views/
 
+- S224：`CityView` 的 `carModOpen` 改成 `{ vehicle, mods }`（每款車一份），`CityCarMod` 的 `preview`／`save` 帶車款名稱；面板開著時藏準心
+
 - S223：`CityView` 接 `quitCalc` 事件開 `CityQuitCalc`（`quitCalcOpen`），納入城市暫停與 `closeOverlays`；`onPhoneKey` 的 Esc 關它（輸入框裡的 Esc 由面板自己收）；提示文字 `home-calc`。
 
 - S222：`CityView` 收 `garageLift` 事件，升降平台上顯示「升降平台 · 按 E 下到地下車庫／回到地面車庫」（`garage-lift-hint`）
