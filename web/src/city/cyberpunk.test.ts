@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { IssueSummary } from '@/api/issues';
-import { cyberDecor, flyerPose, footprint, skyLanes, skylineTowers, SKY_MARGIN, SKYLINE_GAP } from './cyberpunk';
+import { cyberDecor, flyerFall, flyerPose, footprint, skyLanes, skylineTowers, SKY_MARGIN, SKYLINE_GAP } from './cyberpunk';
 import { layoutCity } from './layout';
 import { doorSide, setUrbanOnly } from './model';
 
@@ -105,5 +105,20 @@ describe('skylineTowers', () => {
     const t = skylineTowers(box, { out: { x: 1, z: 0 }, sand: 90 });
     expect(t.length).toBeGreaterThan(10);
     for (const k of t) expect(k.x).toBeLessThan(90);
+  });
+});
+
+describe('flyerFall', () => {
+  const from = { x: 0, y: 10, z: 0, heading: 0 };
+  it('往前甩著往下掉，落地停住', () => {
+    const a = flyerFall(from, 0.5, 0);
+    expect(a.y).toBeLessThan(10);
+    expect(a.z).toBeGreaterThan(0);
+    expect(a.landed).toBe(false);
+    const b = flyerFall(from, 5, 0);
+    const c = flyerFall(from, 9, 0);
+    expect(b.landed).toBe(true);
+    expect(b.y).toBe(0);
+    expect(c).toEqual(b);
   });
 });

@@ -6,7 +6,7 @@ import { lookScale } from './futureLook';
 import { FX, NEON_HEAD, neonSwap } from './futureShaders';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-import { BLADE_TEXTS, FACADE_COLORS, KIT_GROUND, KIT_ROOF, cyberDecor, flyerPose, skyLanes, type KitName, type Tower } from './cyberpunk';
+import { BLADE_TEXTS, FACADE_COLORS, KIT_GROUND, KIT_ROOF, cyberDecor, FLYER_GAP, FLYER_RESPAWN, flyerFall, flyerPose, skyLanes, type KitName, type Tower } from './cyberpunk';
 import type { ModelPart } from './kitModel';
 import { cityHallBodies } from './cityHall';
 import { FLOOR_HEIGHT } from './model';
@@ -19,7 +19,6 @@ import { lampPosts, type CityLayout } from './layout';
 export const CYBER_KIT_URL = '/models/cyberpunk-kit/cyberpunk-kit.glb';
 // 2077 的招牌黃、青、警示紅（2026-12-02 使用者：照電馭叛客 2077 的美術；cyberpunk.ts 的 NEON_COLORS）
 const NEON = ['#fcee0a', '#00f0ff', '#ff003c'];
-const FLYERS_PER_LANE = 3;
 // 路燈（Light_Street_1 高 2.86、燈臂伸 0.58）縮到燈臂伸 0.5，跟 CityScene 的路燈光暈同一點
 const LAMP_SCALE = 0.5 / 0.58;
 const LAMP_LIGHT = 'Light'; // 套件路燈的燈罩材質（白色、沒貼圖），畫成青色發光
@@ -59,7 +58,12 @@ export function disposeCyberKit(kit: CyberKit) {
 
 export interface CyberCity {
   root: THREE.Group;
-  update(t: number): void;
+  /** t 是電腦時間（秒）；回傳這格落地的被打下來的飛行車（場景照它爆炸） */
+  update(t: number): { x: number; y: number; z: number }[];
+  /** 還在飛的飛行車（射擊、爆炸用）；i 是 downFlyer 的編號 */
+  flyerTargets(t: number): { i: number; x: number; y: number; z: number }[];
+  /** 打下第 i 台（已經在掉的不理）。shortcut：只在打的那台電腦掉，別人那邊照常飛，要同步再送編號 */
+  downFlyer(i: number, t: number): boolean;
   /** 遠景巨型大樓（郊區算好之後才知道放哪，所以另外加；跟著 dispose 一起釋放） */
   addSkyline(towers: Tower[]): void;
   /** 全息樹亮度（樹冠、投影頭與地面環）與外框線條強度的倍率，1 是原樣（S228 走路模式調暗、線條加強） */
@@ -406,7 +410,11 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
 
   // 飛天車（S227 重做）：膠囊無人計程車、四旋翼載客機、貨運無人機照編號輪流，沿航道來回；只是背景，不能駕駛、不擋人車
   const lanes = skyLanes(layout.roads);
-  const flyers = lanes.flatMap((lane, li) => Array.from({ length: FLYERS_PER_LANE }, (_, k) => ({ lane, dir: (k % 2 ? -1 : 1) as 1 | -1, phase: (k + li * 0.37) / FLYERS_PER_LANE })));
+  // 航道伸到霧外（S225），台數照長度算，城裡的密度照 FLYER_GAP
+  const flyers = lanes.flatMap((lane, li) => {
+    const n = Math.max(2, Math.round(Math.hypot(lane.x2 - lane.x1, lane.z2 - lane.z1) / FLYER_GAP));
+    return Array.from({ length: n }, (_, k) => ({ lane, dir: (k % 2 ? -1 : 1) as 1 | -1, phase: (k + li * 0.37) / n }));
+  });
   const models = flyerModels();
   const flyerMats = { solid: new THREE.MeshLambertMaterial({ vertexColors: true }), glass: new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#10303a' }), glow: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), holo: holoMaterial(0.8) };
   owned.push(...Object.values(flyerMats));
@@ -426,17 +434,37 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
     return meshes;
   });
 
+  const tilt = new THREE.Euler();
+  // 被打下來的：編號 → 打中的時間與那一刻的姿態
+  const downed = new Map<number, { t0: number; from: ReturnType<typeof flyerPose>; landed: boolean }>();
   const update = (t: number) => {
     holoMat.uniforms.time!.value = t % 1000; // 著色器裡乘 160 倍，時間太大 float 精度不夠、掃描線會跳
     HOLO_TIME.value = t % 1000;
+    const crashes: { x: number; y: number; z: number }[] = [];
+    for (const [i, d] of downed) if (t - d.t0 > FLYER_RESPAWN || t < d.t0) downed.delete(i); // t < t0：電腦時間繞回去了
     flyers.forEach((f, i) => {
-      const p = flyerPose(f.lane, f.dir, f.phase, t);
-      m4.compose(pos.set(p.x, p.y, p.z), q.setFromAxisAngle(up, p.heading), scl.set(1, 1, 1));
+      const d = downed.get(i);
+      const p = d ? flyerFall(d.from, t - d.t0, 0) : flyerPose(f.lane, f.dir, f.phase, t);
+      if (d && !d.landed && 'landed' in p && p.landed) {
+        d.landed = true;
+        crashes.push({ x: p.x, y: 0.2, z: p.z });
+      }
+      // 落地炸掉就藏起來，等 FLYER_RESPAWN 回航道；掉的時候車身歪著打轉
+      q.setFromEuler(tilt.set(d ? 0.5 : 0, p.heading, d ? 0.35 : 0, 'YXZ'));
+      m4.compose(pos.set(p.x, p.y, p.z), q, scl.setScalar(d?.landed ? 0 : 1));
       for (const im of kinds[i % kinds.length]!) im.setMatrixAt(Math.floor(i / kinds.length), m4);
     });
     for (const list of kinds) for (const im of list) im.instanceMatrix.needsUpdate = true;
+    return crashes;
   };
   update(0);
+  const flyerTargets = (t: number) => flyers.flatMap((f, i) => (downed.has(i) ? [] : [{ i, ...flyerPose(f.lane, f.dir, f.phase, t) }]));
+  const downFlyer = (i: number, t: number) => {
+    const f = flyers[i];
+    if (!f || downed.has(i)) return false;
+    downed.set(i, { t0: t, from: flyerPose(f.lane, f.dir, f.phase, t), landed: false });
+    return true;
+  };
 
   // 遠景天際線（S227）：八系列的遠景版本，正面朝城市中心，整圈照材質合成三塊
   // 遠景天際線：同事原本的深色巨塔牆（窗光密、每隔幾層一圈霓虹帶、頂上紅色警示燈），在青綠霧裡一層層淡掉
@@ -478,6 +506,8 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
   return {
     root,
     update,
+    flyerTargets,
+    downFlyer,
     addSkyline,
     setTreeLook,
     dispose() {
@@ -551,4 +581,45 @@ export function futureShopFacade(width: number, height: number, depth: number) {
     pieces.forEach((piece) => piece.dispose());
     return { color, geometry };
   });
+}
+
+/**
+ * 警方浮空運兵艇（2026-12-02 使用者：直升機變成浮空載具、改送高級武裝警察下來）：S227 起用同事的四旋翼載客機（flyerModels 第 2 款）放大到全長 DROPSHIP_LEN、
+ * 實體部分往警用深藍染，底下四個青色噴口；沒有旋翼——rotor 是車頂那組紅藍警示燈（場景照轉旋翼的方式轉，像旋轉警燈），tail 空的。
+ * 原點在機身底、機頭 +z（同直升機）；材質、幾何都是自己的（dropModel 放）。
+ */
+const DROPSHIP_LEN = 2.3;
+export function makeDropship(): { obj: THREE.Group; rotor: THREE.Object3D; tail: THREE.Object3D } {
+  const model = flyerModels()[1]!;
+  const body = new THREE.Group();
+  const mats: Record<keyof typeof model.parts, () => THREE.Material> = {
+    solid: () => new THREE.MeshLambertMaterial({ vertexColors: true, color: '#5a74c4', emissive: '#0c1430' }),
+    glass: () => new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#10303a' }),
+    glow: () => new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
+    holo: () => holoMaterial(0.8)
+  };
+  for (const k of Object.keys(model.parts) as (keyof typeof model.parts)[]) {
+    const geo = model.parts[k];
+    if (geo) body.add(new THREE.Mesh(geo, mats[k]()));
+  }
+  const bb = new THREE.Box3().setFromObject(body);
+  body.scale.setScalar(DROPSHIP_LEN / Math.max(0.01, bb.max.z - bb.min.z));
+  body.position.y = -bb.min.y * body.scale.y;
+  const obj = new THREE.Group();
+  obj.add(body);
+  const glow = (c: string) => new THREE.MeshBasicMaterial({ color: c, toneMapped: false });
+  for (const [x, z] of [[-0.45, 0.7], [0.45, 0.7], [-0.45, -0.7], [0.45, -0.7]] as const) {
+    const jet = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.06, 12), glow('#00f0ff'));
+    jet.position.set(x, 0.1, z);
+    obj.add(jet);
+  }
+  const rotor = new THREE.Group();
+  rotor.position.set(0, 0.75, 0.2);
+  for (const [x, c] of [[-0.14, '#ff1e3c'], [0.14, '#1e5bff']] as const) {
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.06, 0.1), glow(c));
+    lamp.position.x = x;
+    rotor.add(lamp);
+  }
+  obj.add(rotor);
+  return { obj, rotor, tail: new THREE.Group() };
 }

@@ -216,7 +216,7 @@ import { downtownSample, skylineTowers } from './cyberpunk';
 import { futureBuildings, keySeed, type FutureScope, type Series } from './futureCity';
 import { FINISHES, glassHook, holoMaterial, ownerDimHook, seriesGeometry, type Finish } from './futureBuildings';
 import { FUTURE_VEHICLES, futureVehicle } from './futureVehicles';
-import { CYBER_KIT_URL, cyberKit, disposeCyberKit, futureShopFacade, makeFutureCityHall, makeCyberCity, type CyberCity, type CyberKit } from './cyberpunkModel';
+import { CYBER_KIT_URL, cyberKit, disposeCyberKit, futureShopFacade, makeFutureCityHall, makeCyberCity, makeDropship, type CyberCity, type CyberKit } from './cyberpunkModel';
 import { DOOR_DIR, FLOOR_HEIGHT, MODELS, STACKS, doorSide, pickModel, setUrbanOnly, type Kit as ModelKit, type ModelPlacement, type Side } from './model';
 import { cumulative, isGrand, MIN_FLOORS, relative, type Offset, type Rebuild } from './rebuild';
 import { HANG, release, startGame, stepGame, type RebuildGame } from './rebuildGame';
@@ -253,7 +253,7 @@ import { DEFAULT_ART, LowRes, patchToonTree, setBands, type RetroArt } from './r
 import { METERS_PER_UNIT } from './phone';
 import { commit, evading, shareStars, tickWanted, WANTED_NONE, MAX_STARS, type Crime, type Wanted } from './wanted';
 import { fallJet, JET_COUNT, JET_RESPAWN, JET_SEE, leaveJet, missOffset, spawnJet, stepJet, type PoliceJet } from './policeJets';
-import { cornerRange, GHOST_SECONDS, POLICE_CAR, JAM_SECONDS, laneAim, lineClear, PATROLS, waypoint, chaseInput, COP_HP, COP_RUN, copThink, CREW, cruisersFor, DISMOUNT, dismount, SLOW_DOWN, hitChance, RESPAWN_SECONDS as POLICE_RESPAWN, SEE_RANGE, spawnSpot, updateStuck, type Cop, type Cruiser, packPolice, type PoliceHit, type PoliceView, type PoliceWire } from './police';
+import { ELITE_CAR, ELITE_CREW, eliteSquad, stepDrop, cornerRange, GHOST_SECONDS, POLICE_CAR, JAM_SECONDS, laneAim, lineClear, PATROLS, waypoint, chaseInput, COP_HP, COP_RUN, copThink, CREW, cruisersFor, DISMOUNT, dismount, SLOW_DOWN, hitChance, RESPAWN_SECONDS as POLICE_RESPAWN, SEE_RANGE, spawnSpot, updateStuck, type Cop, type Cruiser, packPolice, type PoliceHit, type PoliceView, type PoliceWire } from './police';
 import { applyResidents, createResidents, knockDown, packResidents, relayoutResidents, RESIDENT_MODELS, scare, SCARE, stepResidents, type ResidentState, type ResidentWire, type Residents, type Threat } from './residents';
 import { makeSmallPlane, smallPlaneKit, stepGear, withGear, type SmallPlane } from './planeModel';
 import { PLANE_BODY, planeSweep, stepPlane, type PlaneInput, type PlaneState } from './plane';
@@ -1463,6 +1463,10 @@ const COPTER_FIRE = 4;
 const COPTER_RANGE = 35; // 多遠以內才發火箭
 const COPTER_SEE = 60; // 直升機看得到你的距離
 const COPTER_RESPAWN = 30;
+const ELITE_DAMAGE = COP_DAMAGE * 2; // 高級武裝警察一槍（步槍）
+const ELITE_SCALE = 1.15;
+const ELITE_EVERY = 25; // 運兵艇隔幾秒能再放一隊（上一隊都倒了才放）
+const FLYER_HP = 100; // 飛行車：手槍 3 槍、步槍 4 槍、狙擊 1 槍打下來
 // 車上開槍時準心在畫面上的位置（NDC，2026-11-05）：追車鏡頭往車頭前的路面看，正中央開槍全打在車前地上；
 // 改瞄中間偏上這點，預設大約水平。CityView 的 .crosshair--car 照它放（top = 50% − 0.4 × 50% = 30%），改這裡要一起改
 const CAR_AIM = new THREE.Vector2(0, 0.4);
@@ -1620,7 +1624,16 @@ function bubbleAnchor() {
 }
 
 // 車輪底部貼地要抬多高：模型原點不在輪子底
+// 賽博龐克的警車是懸浮車（2026-12-02 使用者：警車變成飛天車）：載入時幾何整台往上抬 HOVER_LIFT，carLift 不把它壓回地面
+const HOVER_LIFT = 0.2;
+const hoverKits = new WeakSet<KitMesh[]>();
+function hoverCar(meshes: KitMesh[]): KitMesh[] {
+  for (const km of meshes) km.geo.translate(0, HOVER_LIFT / CAR_SCALE, 0);
+  hoverKits.add(meshes);
+  return meshes;
+}
 function carLift(meshes: KitMesh[]) {
+  if (hoverKits.has(meshes)) return 0;
   const bottom = Math.min(
     ...meshes.map((km) => {
       km.geo.computeBoundingBox();
@@ -2562,6 +2575,7 @@ export class CityScene {
   private futureMats: Record<Finish, THREE.Material> | null = null;
   private downtownKit: { meshes: KitMesh[]; size: THREE.Vector3 } | null = null;
   private cyber: CyberCity | null = null;
+  private cyberT = 0; // 飛行車照的時間（update 那格）
   private snackKit: SnackKit | null = null;
   private vendKit: KitMesh[] | null = null;
   private suburbs: Suburbs | null = null;
@@ -3694,7 +3708,9 @@ export class CityScene {
     const car = (m: string) => loadMeshes(loader, `${POLY_URL}${m}.glb`).then(fitVehicle(0, CAR_LENGTH[m]!)).then(splitWheels);
     // AI 城（S227）：車流與我的車換成原創未來車系，AE86、拖吊車仍從原模型改
     const future = (m: string) => (THEME.neon ? futureVehicle(m) : null);
-    const cars = CAR_MODELS.map((m) => { const f = future(m); return f ? Promise.resolve(splitWheels(fitVehicle(0, CAR_LENGTH[m]!)(f))) : car(m); });
+    // 賽博龐克的警車浮起來（S225，2026-12-02 使用者：警車變成飛天車）；外觀照 S227 的未來巡邏車
+    const hover = (m: string) => (ms: KitMesh[]) => (THEME.neon && m === 'police' ? hoverCar(ms) : ms);
+    const cars = CAR_MODELS.map((m) => { const f = future(m); return (f ? Promise.resolve(splitWheels(fitVehicle(0, CAR_LENGTH[m]!)(f))) : car(m)).then(hover(m)); });
     const stock = (m: string) => (THEME.neon && m in FUTURE_VEHICLES ? car(m) : cars[CAR_MODELS.indexOf(m)]!);
     const ae86 = stock('hatchback-sports').then(meshes => mountainVehicle(meshes, 'ae86'));
     const nsr = motoRaw.then(meshes => meshes ? mountainVehicle(meshes, 'nsr250r') : null);
@@ -11767,6 +11783,14 @@ export class CityScene {
       if (d !== null && d < kaijuDist) [kaijuId, kaijuDist] = [id, d];
     }
     if (kaijuId !== null) consider(kaijuDist, 'metal');
+    // 飛行車（2026-12-02 使用者：飛天車要能打下來）：機身當方的，每把槍照傷害累積，FLYER_HP 打下來
+    let flyerDist: number | null = null;
+    let flyerHit = -1;
+    for (const f of this.cyber?.flyerTargets(this.cyberT) ?? []) {
+      const r = rayBox({ x: origin.x, y: origin.y - (f.y - 0.25), z: origin.z }, dir, { minX: f.x - 0.45, maxX: f.x + 0.45, minZ: f.z - 0.45, maxZ: f.z + 0.45 }, 0.45);
+      if (r && (flyerDist === null || r.dist < flyerDist)) [flyerDist, flyerHit] = [r.dist, f.i];
+    }
+    consider(flyerDist, 'metal');
     const seaDist = this.seaLife?.ray(origin,dir,Math.min(range,wall)) ?? null;
     consider(seaDist,'metal');
     consider(this.rayFloor(origin, dir), 'ground', new THREE.Vector3(0, 1, 0));
@@ -11777,6 +11801,8 @@ export class CityScene {
     if (pc !== null && gun !== 'rocket' && hit.dist === pcDist) land.push(() => this.hitPeerPolice(pcops[pc]!.owner, 'cop', pcops[pc]!.cop, gun));
     const end = origin.clone().addScaledVector(dir, hit.dist);
     if (seaDist !== null && hit.dist === seaDist && gun !== 'rocket') land.push(() => this.seaLife?.hit(end, WEAPONS[gun].damage, 0.3));
+    const fi = flyerHit;
+    if (flyerDist !== null && hit.dist === flyerDist && gun !== 'rocket') land.push(() => wearDown(this.wear, `fly${fi}`, FLYER_HP, WEAPONS[gun].damage, performance.now() / 1000) && this.downFlyer(fi));
     if (gun === 'rocket') this.launch(this.muzzle(), end, false, false, false, this.lockShot()); // 鎖上天上的戰鬥機就追（2026-11-12）
     else {
       const h = hit;
@@ -12119,6 +12145,7 @@ export class CityScene {
       this.crime('police');
     }
     if (!police) for (const [owner, p] of this.peerPolice) if (p.view.heli && !p.view.heli.wreck && inBlast(p.view.heli)) this.hitPeerPolice(owner, 'heli', 0, w);
+    for (const f of this.cyber?.flyerTargets(this.cyberT) ?? []) if (Math.hypot(f.x - at.x, f.y - at.y, f.z - at.z) < r + 0.6) this.downFlyer(f.i);
     const tr = this.traffic?.state;
     const near = (p: Point) => Math.hypot(p.x - at.x, p.z - at.z) < r + CAR_HALF_LEN;
     for (const c of tr?.cars ?? []) {
@@ -20848,6 +20875,11 @@ export class CityScene {
     // 下了車的警察：跑、瞄、開槍、跑回車上
     for (const cop of P.cops) {
       if (cop.state === 'aboard' || cop.state === 'down') continue;
+      if (cop.drop) {
+        // 高級武裝警察從運兵艇往下降：降落中不跑不打，落地揚一團灰
+        if (stepDrop(cop, dt)) this.addPuff(new THREE.Vector3(cop.x, this.groundAt(cop, 0) + 0.1, cop.z), 0.5, 0.8, '#8a8f99');
+        continue;
+      }
       const car = P.cruisers.find((c) => c.id === cop.car);
       const wrecked = !car || car.burnt;
       const dist = Math.hypot(target.x - cop.x, target.z - cop.z);
@@ -20875,7 +20907,7 @@ export class CityScene {
     const hit = Math.random() < hitChance(dist);
     const aim = this.kaiju ? new THREE.Vector3(this.eye.x, this.eye.y - EYE_HEIGHT + KAIJU_HEIGHT * (0.3 + Math.random() * 0.4), this.eye.z) : this.driving ? new THREE.Vector3(this.driving.state.x, this.eye.y - EYE_HEIGHT + 0.25, this.driving.state.z) : new THREE.Vector3(this.eye.x, this.eye.y - 0.15, this.eye.z);
     if (!hit) aim.add(new THREE.Vector3((Math.random() - 0.5) * 1.2, (Math.random() - 0.3) * 0.6, (Math.random() - 0.5) * 1.2));
-    this.addTracer(from, aim, hit ? () => this.copHurt() : null); // 中了等子彈飛到才扣血（S206）
+    this.addTracer(from, aim, hit ? () => (cop.elite ? this.copHurt(ELITE_DAMAGE, 'rifle') : this.copHurt()) : null); // 中了等子彈飛到才扣血（S206）
     this.resThreats.push({ x: cop.x, z: cop.z, r: SCARE.shot });
   }
 
@@ -20941,7 +20973,7 @@ export class CityScene {
 
   // 還站著（下了車）的警察，打得到的
   private copTargets() {
-    const cops = this.police.cops.filter((c) => c.state !== 'aboard' && c.state !== 'down').map((c) => ({ id: c.id, x: c.x, y: this.groundAt(c, 0), z: c.z }));
+    const cops = this.police.cops.filter((c) => c.state !== 'aboard' && c.state !== 'down').map((c) => ({ id: c.id, x: c.x, y: this.groundAt(c, 0) + (c.drop ?? 0), z: c.z }));
     // 軍事基地的衛兵（S128 使用者要求殺得掉）：編號 GUARD_ID − i，打法同警察（子彈、近戰、爆炸、車撞），hitCop 轉給 hitGuard
     const guards = (this.suburbs?.base?.guards ?? []).flatMap((g, i) => (this.guards[i]?.down != null ? [] : [{ id: GUARD_ID - i, x: g.x, y: this.groundAt(g, 0) + g.y, z: g.z }]));
     return [...cops, ...guards];
@@ -21064,8 +21096,9 @@ export class CityScene {
         rig.actions[pose].reset().play().crossFadeFrom(rig.actions[rig.pose], 0.15, false);
         rig.pose = pose;
       }
-      rig.root.position.set(cop.x, this.groundAt(cop, 0), cop.z);
+      rig.root.position.set(cop.x, this.groundAt(cop, 0) + (cop.drop ?? 0), cop.z);
       rig.root.rotation.y = cop.heading;
+      if (cop.elite) rig.root.scale.setScalar(kit[cop.id % kit.length]!.scale * ELITE_SCALE); // 高級武裝警察高一個頭
       rig.mixer.update(this.animDt(rig, cop, dt));
     }
   }
@@ -21075,6 +21108,15 @@ export class CityScene {
     const car = this.makePeerCar(variant);
     if (!car) return null;
     if (car.lights) car.lights.visible = false;
+    // 懸浮警車（S225）車身高度不一樣：閃燈放到車頂上（obj 剛建、還在原點，外框換回模型座標）
+    if (hoverKits.has(this.carKit![VEHICLES[variant]!]!)) {
+      sirenY = new THREE.Box3().setFromObject(car.obj).max.y / CAR_SCALE + 0.05;
+      // 底下一片青色光暈，看得出是浮在空中
+      const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 3).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: this.glowMap, color: '#00f0ff', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      glow.position.y = 0.05;
+      glow.userData.own = true; // 幾何是自己的，freeCruiserView 要放
+      car.obj.add(glow);
+    }
     const siren = colors.map((color, i) => {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowMap, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
       sp.scale.setScalar(0.35);
@@ -21103,11 +21145,16 @@ export class CityScene {
     // 幾何、貼圖是車款原件共用的（同 dropPeerCar），只放自己建的材質
     this.scene.remove(v.obj);
     if (v.lights) this.scene.remove(v.lights);
-    v.obj.traverse((o) => (o instanceof THREE.Mesh || o instanceof THREE.Sprite) && (o.material as THREE.Material).dispose());
+    v.obj.traverse((o) => {
+      if (!(o instanceof THREE.Mesh || o instanceof THREE.Sprite)) return;
+      (o.material as THREE.Material).dispose();
+      if (o.userData.own) o.geometry.dispose();
+    });
   }
 
   // 警用直升機的樣子：機身往深藍混、旋翼不動
   private makeCopterModel(): HeliModel {
+    if (THEME.neon) return makeDropship(); // 賽博龐克：浮空運兵艇（S225）
     const model = makeHeli(this.aircraft?.heli);
     model.obj.traverse((o) => {
       if (!(o instanceof THREE.Mesh) || model.rotor === o || model.rotor.children.includes(o)) return;
@@ -21306,7 +21353,15 @@ export class CityScene {
       c.heading = Math.atan2(target.x - c.x, target.z - c.z);
       const dist = Math.hypot(target.x - c.x, target.z - c.z);
       c.fire -= dt;
-      if (c.fire <= 0 && dist < COPTER_RANGE) {
+      if (THEME.neon) {
+        // 賽博龐克：不發火箭，上一隊都倒了才在你附近放一隊高級武裝警察下來（2026-12-02 使用者）
+        const P = this.police;
+        if (c.fire <= 0 && dist < COPTER_RANGE && !P.cops.some((p) => p.car === ELITE_CAR && p.state !== 'down')) {
+          c.fire = ELITE_EVERY;
+          P.cops.push(...eliteSquad(P.nextId, c.x, c.z, Math.max(0, c.y - this.groundAt(c, 0))));
+          P.nextId += ELITE_CREW;
+        }
+      } else if (c.fire <= 0 && dist < COPTER_RANGE) {
         c.fire = COPTER_FIRE;
         const from = new THREE.Vector3(c.x + Math.sin(c.heading) * 0.8, c.y - 0.1, c.z + Math.cos(c.heading) * 0.8);
         // 稍微瞄不準（走路的人有機會躲開）
@@ -21320,6 +21375,13 @@ export class CityScene {
     m.obj.rotation.set(0, c.heading, 0);
     if (c.wreck === null) m.rotor.rotation.y += dt * 25;
     return c.wreck === null && Math.hypot(target.x - c.x, target.z - c.z) < COPTER_SEE;
+  }
+
+  // 打下一台飛行車：空中炸一下、冒煙往下掉（落地再炸，見 loop）
+  private downFlyer(i: number) {
+    const f = this.cyber?.flyerTargets(this.cyberT).find((q) => q.i === i);
+    if (!f || !this.cyber!.downFlyer(i, this.cyberT)) return;
+    this.boom(new THREE.Vector3(f.x, f.y, f.z));
   }
 
   // 還在飛的警用直升機（自己的、別人的）機身中心：火箭追蹤、碰撞用
@@ -21502,7 +21564,7 @@ export class CityScene {
           r.actions[pose].reset().play().crossFadeFrom(r.actions[r.pose], 0.15, false);
           r.pose = pose;
         }
-        near(r.root, c.x, this.groundAt(c, 0), c.z, c.heading);
+        near(r.root, c.x, this.groundAt(c, 0) + (c.drop ?? 0), c.z, c.heading);
         r.mixer.update(this.animDt(r, c, dt));
       });
       if (v.heli && !p.heli) {
@@ -25964,7 +26026,8 @@ export class CityScene {
     if (PLAY) {
       this.updateSignals(wall);
     }
-    this.cyber?.update(wall % 100000); // 照電腦時間，大家看到的飛行車在同一個位置
+    this.cyberT = wall % 100000; // 照電腦時間，大家看到的飛行車在同一個位置
+    for (const at of this.cyber?.update(this.cyberT) ?? []) this.boom(new THREE.Vector3(at.x, at.y, at.z)); // 打下來的落地爆炸
     // 車照跑：俯瞰、行走、詳細面板開著都一樣（環境，不是單）
     if (this.traffic && this.carGroups.length) {
       stepTraffic(this.traffic.state, world, wall, this.obstacles());

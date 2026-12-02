@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { drive, type DriveState } from './drive';
-import { BOARD_RANGE, CORNER_RANGE, cornerRange, DISMOUNT, laneAim, lineClear, packPolice, parsePolice, parsePoliceHits, waypoint, chaseInput, copThink, cruisersFor, dismount, FIRE_EVERY, hitChance, REMOUNT, SHOOT_RANGE, spawnSpot, SPAWN_MAX, SPAWN_MIN, updateStuck, type Cop, type Cruiser } from './police';
+import { BOARD_RANGE, CORNER_RANGE, cornerRange, DISMOUNT, laneAim, lineClear, packPolice, parsePolice, parsePoliceHits, waypoint, chaseInput, copThink, cruisersFor, dismount, eliteSquad, stepDrop, ELITE_CREW, ELITE_HP, FIRE_EVERY, hitChance, REMOUNT, SHOOT_RANGE, spawnSpot, SPAWN_MAX, SPAWN_MIN, updateStuck, type Cop, type Cruiser } from './police';
 import { spawnJet } from './policeJets';
 
 const bounds = { minX: -200, maxX: 200, minZ: -200, maxZ: 200 };
@@ -210,5 +210,21 @@ describe('警方戰鬥機的線上格式（S179）', () => {
     expect(parsePolice(packPolice([], [], null))!.jets).toEqual([]);
     expect(parsePolice({ c: [], p: [], j: [[1, 2]] })).toBeNull();
     expect(parsePoliceHits({ ph: [{ to: 5, k: 'jet', i: 4, w: 'rocket' }] }, 5)).toEqual([{ k: 'jet', i: 4, w: 'rocket' }]);
+  });
+});
+
+describe('高級武裝警察（S225）', () => {
+  it('一隊四個、從離地高度往下降、落地那格回 true，降落中的高度送得過去', () => {
+    const squad = eliteSquad(10, 3, 4, 5);
+    expect(squad).toHaveLength(ELITE_CREW);
+    expect(new Set(squad.map((c) => c.id)).size).toBe(ELITE_CREW);
+    expect(squad.every((c) => c.hp === ELITE_HP && c.drop === 5)).toBe(true);
+    const c = squad[0]!;
+    expect(stepDrop(c, 1)).toBe(false);
+    expect(c.drop).toBeCloseTo(2);
+    expect(stepDrop(c, 1)).toBe(true);
+    expect(stepDrop(c, 1)).toBe(false);
+    const v = parsePolice(JSON.parse(JSON.stringify(packPolice([], squad, null))))!;
+    expect(v.cops.map((p) => p.drop)).toEqual([0, 5, 5, 5]);
   });
 });

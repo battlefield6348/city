@@ -54,6 +54,26 @@ export interface Cop {
   hp: number;
   state: CopState;
   t: number; // aim：距離下一槍幾秒；down：倒地多久了
+  elite?: boolean; // 浮空運兵艇放下來的高級武裝警察（car 是 ELITE_CAR）
+  drop?: number; // 還在往下降：離地多高
+}
+
+// 高級武裝警察（2026-12-02 使用者：賽博龐克城市的直升機改成浮空載具，不發火箭、直接放四個高級武裝警察從天而降）
+export const ELITE_CAR = -1; // 不屬於任何警車（車爛了一樣一直徒步追）
+export const ELITE_CREW = 4;
+export const ELITE_HP = COP_HP * 3;
+export const DROP_SPEED = 3; // 每秒降多少
+
+/** 運兵艇在 (x, z) 離地 drop 放下一隊：四個人排成方陣，編號從 id 起 */
+export function eliteSquad(id: number, x: number, z: number, drop: number): Cop[] {
+  return Array.from({ length: ELITE_CREW }, (_, i) => ({ id: id + i, car: ELITE_CAR, x: x + (i % 2 ? 0.5 : -0.5), z: z + (i < 2 ? 0.5 : -0.5), heading: 0, hp: ELITE_HP, state: 'run' as const, t: 0, elite: true, drop }));
+}
+
+/** 往下降一格，回傳這格是不是剛落地 */
+export function stepDrop(cop: Cop, dt: number): boolean {
+  if (!cop.drop) return false;
+  cop.drop = Math.max(0, cop.drop - DROP_SPEED * dt);
+  return cop.drop === 0;
 }
 
 const angleTo = (from: Point, to: Point) => Math.atan2(to.x - from.x, to.z - from.z);
@@ -284,13 +304,13 @@ const COP_POSES = ['run', 'aim', 'down'] as const;
 export type CopPose = (typeof COP_POSES)[number];
 export interface PoliceView {
   cars: { id: number; x: number; z: number; heading: number; burnt: boolean }[]; // id：舊版沒送是 -1（打不到）
-  cops: { id: number; x: number; z: number; heading: number; pose: CopPose }[];
+  cops: { id: number; x: number; z: number; heading: number; pose: CopPose; drop?: number }[]; // drop：還在往下降的離地高度（高級武裝警察）
   heli: { x: number; y: number; z: number; heading: number; wreck: boolean } | null;
   jets: JetView[]; // S179 警方戰鬥機
 }
 export interface PoliceWire {
   c: [number, number, number, 0 | 1, number][];
-  p: [number, number, number, number, number][];
+  p: ([number, number, number, number, number] | [number, number, number, number, number, number])[]; // 第 6 個是往下降的高度，只有降落中才送
   h?: [number, number, number, number, 0 | 1];
   j?: JetWire[]; // S179，見 policeJets.ts
 }
@@ -307,7 +327,10 @@ export function packPolice(cars: Cruiser[], cops: Cop[], heli: { x: number; y: n
       .filter((c) => c.state !== 'aboard')
       .sort((a, b) => Number(a.state === 'down') - Number(b.state === 'down'))
       .slice(0, MAX_WIRE_COPS)
-      .map((c) => [r2(c.x), r2(c.z), r2(c.heading), c.state === 'down' ? 2 : c.state === 'aim' ? 1 : 0, c.id])
+      .map((c): PoliceWire['p'][number] => {
+        const row = [r2(c.x), r2(c.z), r2(c.heading), c.state === 'down' ? 2 : c.state === 'aim' ? 1 : 0, c.id] as const;
+        return c.drop ? [...row, r2(c.drop)] : [...row];
+      })
   };
   if (heli) w.h = [r2(heli.x), r2(heli.y), r2(heli.z), r2(heli.heading), heli.wreck === null ? 0 : 1];
   if (jets.length) w.j = packJets(jets);
@@ -321,14 +344,14 @@ export function parsePolice(data: unknown): PoliceView | null {
   const ok = (a: unknown, len: number): a is number[] => Array.isArray(a) && a.length === len && a.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < MAX_COORD);
   if (!Array.isArray(d.c) || !Array.isArray(d.p) || d.c.length > MAX_WIRE_CARS || d.p.length > MAX_WIRE_COPS) return null;
   const row = (x: unknown) => ok(x, 4) || ok(x, 5); // 第 5 個是編號（2026-11-03 加，舊版沒有）
-  if (!d.c.every(row) || !d.p.every(row)) return null;
+  if (!d.c.every(row) || !d.p.every((x) => row(x) || ok(x, 6))) return null;
   if (d.h !== undefined && !ok(d.h, 5)) return null;
   const jets = parseJets(d.j);
   if (!jets) return null;
   const h = d.h as number[] | undefined;
   return {
     cars: (d.c as number[][]).map(([x, z, heading, b, id]) => ({ id: id ?? -1, x: x!, z: z!, heading: heading!, burnt: b === 1 })),
-    cops: (d.p as number[][]).map(([x, z, heading, p, id]) => ({ id: id ?? -1, x: x!, z: z!, heading: heading!, pose: COP_POSES[p === 2 ? 2 : p === 1 ? 1 : 0] })),
+    cops: (d.p as number[][]).map(([x, z, heading, p, id, drop]) => ({ id: id ?? -1, x: x!, z: z!, heading: heading!, pose: COP_POSES[p === 2 ? 2 : p === 1 ? 1 : 0], drop: Math.max(0, Math.min(60, drop ?? 0)) })),
     heli: h ? { x: h[0]!, y: h[1]!, z: h[2]!, heading: h[3]!, wreck: h[4] === 1 } : null,
     jets
   };

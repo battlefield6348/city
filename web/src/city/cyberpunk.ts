@@ -196,8 +196,10 @@ export function cyberDecor(layout: CityLayout): CyberDecor {
 
 /** 飛行車的航道：沿一整條街（同一直線的路段併起來）的正上方，兩端伸出城外 */
 export interface SkyLane { x1: number; z1: number; x2: number; z2: number; y: number }
-export const SKY_MARGIN = 12; // 兩端伸出去多遠（車從城外飛進來）
-const FLYER_SPEED = 5;
+// 兩端伸出去多遠：超過俯瞰的霧（ORBIT_VIEW.fogFar 460），飛到盡頭繞回另一頭都在霧裡，看不到車憑空冒出來（2026-12-02 使用者：飛天車不要中途出現、延伸到地圖外）
+export const SKY_MARGIN = 480;
+export const FLYER_GAP = 28; // 同一條航道上平均隔多遠一台（航道拉長了，台數照長度算，城裡的密度跟原本一樣）
+export const FLYER_SPEED = 5;
 const MIN_LANE = 12;
 const MAX_LANES = 12;
 
@@ -237,6 +239,23 @@ export function flyerPose(lane: SkyLane, dir: 1 | -1, phase: number, t: number) 
     z: lane.z1 + dz * k + ux * side,
     y: lane.y + Math.sin(t * 1.7 + phase * 20) * 0.08,
     heading: Math.atan2(ux * dir, uz * dir)
+  };
+}
+
+export const FLYER_RESPAWN = 30; // 打下來的飛行車幾秒後回到航道
+const FALL_G = 7;
+
+/** 被打下來的飛行車（2026-12-02 使用者：飛天車要能打下來）：帶著航道速度往前甩、越轉越快往下掉，落到 ground 停住（landed） */
+export function flyerFall(from: { x: number; y: number; z: number; heading: number }, age: number, ground: number) {
+  const fallT = Math.sqrt((2 * Math.max(0, from.y - ground)) / FALL_G); // 落地的時間
+  const a = Math.min(age, fallT);
+  const glide = FLYER_SPEED * (1 - Math.exp(-a)); // 往前甩、越來越慢（積分 FLYER_SPEED·e^−t）
+  return {
+    x: from.x + Math.sin(from.heading) * glide,
+    z: from.z + Math.cos(from.heading) * glide,
+    y: Math.max(ground, from.y - 0.5 * FALL_G * a * a),
+    heading: from.heading + a * (2 + a * 3),
+    landed: age >= fallT
   };
 }
 
