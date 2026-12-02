@@ -22,3 +22,5 @@ pinia store（setup 寫法）。
 
 - S195：`setAgeGate(adult | minor | null)` 打 `PUT /me/age-gate` 並更新 `user`。
 - S225：`Person.team_id`（所屬團隊，null＝沒有），城市照它分哪些單在哪座城。
+
+- S225：`auth.refreshUser()` 強制重讀 `/me`（`ensureUser` 只在沒有使用者時讀），router 進城市時用；失敗沿用舊的

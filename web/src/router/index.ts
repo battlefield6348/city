@@ -48,9 +48,13 @@ const router = createRouter({
   ]
 });
 
-router.beforeEach(async (to) => {
+const CITY_ROUTES = ['city', 'city-issue'];
+
+router.beforeEach(async (to, from) => {
   const auth = useAuthStore();
   await auth.ensureUser();
+  // 從別頁進城市先重讀自己屬於哪一隊（S225：進哪座城市照 team_id 決定，頁面開著時被分隊不重讀會進預設城市）；城市內開關單不重讀
+  if (from.name && CITY_ROUTES.includes(String(to.name)) && !CITY_ROUTES.includes(String(from.name))) await auth.refreshUser(); // 第一次載入 ensureUser 剛讀過
   if (to.meta.public) {
     return auth.user && to.name === 'login' ? { name: 'home' } : true;
   }

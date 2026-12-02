@@ -17,3 +17,5 @@
 ## 與上層的關係
 
 由 `src/main.ts` 掛載；依賴 `stores/auth`。
+
+- S225：從別頁進城市（`city`、`city-issue`）時 `beforeEach` 先 `auth.refreshUser()` 重讀 `/me`——進哪座城市照 `team_id` 決定，頁面開著時被分進團隊不重讀會一直進預設城市（2026-12-02 使用者回報）；城市內開關單、第一次載入不重讀

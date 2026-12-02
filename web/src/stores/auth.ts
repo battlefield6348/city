@@ -63,6 +63,16 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  // 重新讀一次自己的資料（S225：進城市頁時用——頁面開著時被分進團隊，不重讀會一直進預設城市）；失敗就沿用舊的
+  async function refreshUser() {
+    if (!token.value) return;
+    try {
+      user.value = await api<User>('GET', '/me');
+    } catch {
+      // 401 已由 api() 處理
+    }
+  }
+
   // 選城市角色；null 清回預設（依 id 輪流）
   async function setAvatar(avatar: string | null) {
     user.value = await api<User>('PUT', '/me/avatar', { avatar });
@@ -83,5 +93,6 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = await api<User>('POST', '/me/titan-slain');
   }
 
-  return { token, user, isAdmin, canEdit, clear, login, logout, ensureUser, setAvatar, setColor, setAgeGate, titanSlain };
+  return { token, user, isAdmin, canEdit, clear, login, logout, ensureUser,
+    refreshUser, setAvatar, setColor, setAgeGate, titanSlain };
 });
