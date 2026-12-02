@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 實驗室：看完課的練習（使用者 2026-12-01：問答＋模擬終端機）。題目與指令模擬在 practice.ts；答對的記在這台電腦（只是方便，不同步）。
+// 實驗室：看完課的練習（使用者 2026-12-01：問答＋模擬終端機；沒有 cases 的課只有問答）。題目與指令模擬在 practice.ts；答對的記在這台電腦（只是方便，不同步）。
 import { computed, nextTick, ref, watch } from 'vue';
 import { HELP, checkAnswer, isAsk, rich, runCommand, shuffled, type Ask, type Practice, type Quiz } from './practice';
 import { readStore, writeStore } from '@/issues/safeStorage';
@@ -75,7 +75,7 @@ function recall(d: number) {
     <div class="p-head">
       <div class="tabs" role="tablist">
         <button type="button" role="tab" :aria-selected="tab === 'quiz'" :class="{ on: tab === 'quiz' }" @click="tab = 'quiz'">問答 <small>{{ quizDone }}/{{ practice.quiz.length }}</small></button>
-        <button type="button" role="tab" :aria-selected="tab === 'term'" :class="{ on: tab === 'term' }" @click="tab = 'term'">模擬終端機 <small>{{ casesDone }}/{{ practice.cases.length }}</small></button>
+        <button v-if="practice.cases.length" type="button" role="tab" :aria-selected="tab === 'term'" :class="{ on: tab === 'term' }" @click="tab = 'term'">模擬終端機 <small>{{ casesDone }}/{{ practice.cases.length }}</small></button>
       </div>
       <button type="button" class="btn ghost" @click="emit('back')">← 回到課程</button>
     </div>
@@ -97,7 +97,7 @@ function recall(d: number) {
         <div class="q-nav">
           <button type="button" class="btn" :disabled="qIdx === 0" @click="qIdx--">← 上一題</button>
           <button v-if="qIdx < practice.quiz.length - 1" type="button" class="btn" :class="{ primary: solved.has(qid(qIdx)) }" @click="qIdx++">下一題 →</button>
-          <button v-else-if="quizDone === practice.quiz.length" type="button" class="btn primary" @click="tab = 'term'">問答全對了，到模擬終端機自己查查看 →</button>
+          <button v-else-if="quizDone === practice.quiz.length && practice.cases.length" type="button" class="btn primary" @click="tab = 'term'">問答全對了，到模擬終端機自己查查看 →</button>
         </div>
       </article>
     </div>

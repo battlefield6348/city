@@ -1,6 +1,6 @@
 // 實驗室課程內容（S193）：團隊工作技能，一課一個主題、一步只講一件事。
 // 每一步一個完整場景（IsoScene 照 id 對應做過場），說明用短句，**粗體** 標重點；code 是這課右邊那段程式碼，hl 是這一步要反白的行（從 1 算）。
-import { HTTP_PRACTICE, type Practice } from './practice';
+import { HTTP_PRACTICE, LB_PRACTICE, type Practice } from './practice';
 import type { AnyScene, Block, Link, TableRow, TableScene, Tag, UrlScene, Zone } from './iso';
 
 export type StepKind = 'concept' | 'step' | 'tip';
@@ -293,6 +293,7 @@ const loadBalance: Lesson = {
   side: '後端',
   title: '負載平衡：概念、常見部署情境與搭配 Nginx',
   summary: '請求怎麼分給好幾台、壞一台怎麼辦，用智管家 admin-api 示範「如果要加機器」會怎麼做，最後在自己電腦用 Nginx 跑一次',
+  practice: LB_PRACTICE,
   codeTitle: 'docker-compose.yml、lb.conf 與終端機',
   code: [
     '# docker-compose.yml（實作用，再加上 repo 原本的 postgres、redis）',

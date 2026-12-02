@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HTTP_PRACTICE, checkAnswer, isAsk, runCommand, shuffled, type Site } from './practice';
+import { HTTP_PRACTICE, LB_PRACTICE, checkAnswer, isAsk, runCommand, shuffled, type Site } from './practice';
 
 const sites: Site[] = [{ host: 'ok.iini.test', ip: '10.20.0.1' }, { host: 'old.iini.test', ip: '10.20.0.2', cert: 'expired' }, { host: 'bad.iini.test', ip: '10.20.0.3', status: 502 }];
 const run = (l: string) => runCommand(sites, l).join('\n');
@@ -29,7 +29,7 @@ describe('模擬終端機 runCommand', () => {
     expect(run('help')).toContain('nslookup');
   });
   it('選擇題剛好一個正解、每個選項都有解釋', () => {
-    for (const q of [...HTTP_PRACTICE.quiz, ...HTTP_PRACTICE.cases.flatMap((c) => c.asks)]) {
+    for (const q of [HTTP_PRACTICE, LB_PRACTICE].flatMap((p) => [...p.quiz, ...p.cases.flatMap((c) => c.asks)])) {
       if (isAsk(q)) continue;
       expect(q.choices.filter((c) => c.ok).length, q.q).toBe(1);
       expect(q.choices.every((c) => c.why), q.q).toBe(true);
