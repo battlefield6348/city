@@ -36,7 +36,7 @@ import { NAVY_DAMAGE, NAVY_HIT, PILOT_SPEED, keepSea, type SeaEvent, type SeaMon
 import { SeaCombat } from './seaCombat';
 import { SHELL_BLAST, SHELL_GRAVITY, SHELL_SEA_Y, WARSHIP_SHELL_SPEED as CANNON_SPEED, shellInWater, type ShellArc, type ShellPoint } from './shell';
 import { NINJA_GRASS } from '@/pixelArt/ninjaAdventure';
-import { garageGateBoxes, nearGarageGate, stepGarage, type GarageState } from './homeGarage';
+import { garageGateBoxes, nearGarageGate, parkedOnGate, stepGarage, type GarageState } from './homeGarage';
 import { TreeDamage, applyTreeDamage, markTreeInstances } from './treeDamage';
 import { pixelSurfacePoint, rayTerrain } from './pixel/terrainAim';
 import type { PixelScar } from './pixel/scorchPixel';
@@ -207,7 +207,8 @@ import { addCar, carPose, carUnder, createTraffic, LANE_OFFSET, signalColor, ste
 import { CAR_HALF_LEN, CAR_HALF_W, CAR_MODELS, CAR_RADIUS, carBox, carExtent, carsOverlap, drive, handlingOf, KILL_SPEED, knock, lean, MOTO, rammed, MOTO_VARIANT, AE86_VARIANT, NSR_VARIANT, BICYCLE, BICYCLE_VARIANT, HORSE_VARIANT, isHorse, SCOOTER, SCOOTER_VARIANT, CHAIR, CHAIR_VARIANT, isChair, isBicycle, isPedaled, isScooter, isMotorcycle, runOver, scrape, slide, stopAtCars, stopAtPeople, stronger, touchesCar, type DriveInput, type DriveState, type Handling, type Pose, type Slide } from './drive';
 import { BIKE_RESPAWN, bikeSpots } from './bikes';
 import { roadTiles, type TileKind } from './roadTiles';
-import { DEFAULT_VEHICLE, SUMMON_COOLDOWN } from './myVehicle';
+import { DEFAULT_VEHICLE, MY_VEHICLES, SUMMON_COOLDOWN } from './myVehicle';
+import { bodyParts, loadCarMod, paintFactor, saveCarMod, type CarMod } from './carMod';
 import { randomCar, summonSlot, summonSlots, type SummonKind } from './summonWheel';
 import { blockers, clearDistance, grow, landingSpot, moveWithin, PLAYER_RADIUS, propBlockers, sidewalkSpot, walkBounds, type Box, type Point } from './walk';
 import { cushions, door, DOOR_RANGE, helipadBuilding, landing, leap, roofHeight, stepFall, towerAt, treeBoxes, type Cushion, type Fall } from './parachute';
@@ -404,6 +405,7 @@ const HIGH_LAYER = 6;
 // 會動的車、人改畫貼地圓影（blobShadows.ts）。走路時陰影範圍以自己為中心 SHADOW_NEAR，俯瞰照舊整座城 SHADOW_WIDE
 const STATIC_SHADOW_LAYER = 9;
 const SHADOW_NEAR = 50;
+const GARAGE_CARS = ['supercar', 'hatchback-sports', 'suv']; // 住家車庫三個車位的車款（S201，costco.ts 的 garageSlots 順序）
 const ARMY_CAR_R = 0.75; // 坦克、飛彈車撞牆時方框加多少（車頭車尾比一般車長，0.55 的話車頭插進牆裡）
 const MODEL_CHUNK = 20; // addModels 建築模型依位置分組的區塊邊長
 const CAR_CULL_PAD = 4; // placeCars 判斷車看不看得到時，車身外多留這麼多（用的是上一格的鏡頭）
@@ -1619,6 +1621,10 @@ export interface CitySceneEvents {
   drink?: (n: number, name: string) => void; // 吧檯點了一杯（S185）：第幾杯（醉的程度取整）、什麼酒
   blackout?: (on: boolean) => void; // 喝到斷片（S185）：CityView 畫面漸黑，送回家床上時收掉 // 夜店的歌單自己換到下一首（S185），同上
   summon?: (r: 'ok' | 'ride' | 'wait' | 'blocked' | 'full' | 'lost' | 'busy' | 'none', left?: number) => void;
+  /** 車庫改裝區（S201）：開車停在框裡（可以按 E）有變才發 */
+  carModBay?: (on: boolean) => void;
+  /** 車庫改裝區按 E（S201）：開改裝面板，給正在開的車款名稱 */
+  carMod?: (vehicle: string, current: CarMod) => void;
   summonWheel?: (open: boolean, slot: SummonKind | null) => void; // 叫車輪盤（S144）
   ps6?: () => void; // 打開電玩小屋的 PS6 / PS5《GTA 6》電視畫面（S160）
   work?: () => void; // 一樓遊戲室電腦：快逃.jpg
@@ -1719,6 +1725,28 @@ interface Peer {
   lastPigKind?: PigFormKind | null;
   pigActSeq?: number;
   venomTimer?: number;
+}
+
+/** 幾何的表面積（S201 挑車身零件用）：照車款原件快取，補車、叫車重畫時不用每次重掃三角形 */
+const geoAreas = new WeakMap<THREE.BufferGeometry, number>();
+function geoArea(geo: THREE.BufferGeometry) {
+  const hit = geoAreas.get(geo);
+  if (hit !== undefined) return hit;
+  const pos = geo.getAttribute('position');
+  if (!pos) return 0;
+  const idx = geo.getIndex();
+  const n = idx ? idx.count : pos.count;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  let sum = 0;
+  for (let i = 0; i + 2 < n; i += 3) {
+    const at = (k: number) => (idx ? idx.getX(i + k) : i + k);
+    a.fromBufferAttribute(pos, at(0));
+    b.fromBufferAttribute(pos, at(1)).sub(a);
+    c.fromBufferAttribute(pos, at(2)).sub(a);
+    sum += b.cross(c).length() / 2;
+  }
+  geoAreas.set(geo, sum);
+  return sum;
 }
 
 // 模型的一個 mesh：節點位移已烘進幾何
@@ -2546,7 +2574,12 @@ export class CityScene {
   private roadKit: RoadKit | null = null; // 街道零件（S44），還沒載好照舊畫標線
   private aircraft: AircraftKit | null = null; // 直升機與飛機模型（S41），還沒載入時用基本幾何拼的
   private traffic: { roads: string; state: Traffic } | null = null;
-  private carGroups: { meshes: THREE.InstancedMesh[]; cars: Car[]; lift: number }[] = [];
+  private carGroups: { meshes: THREE.InstancedMesh[]; cars: Car[]; lift: number; body: number[]; paint: (hex: string) => THREE.Color }[] = [];
+  // 我的車改裝（S201，carMod.ts）：只有自己看得到；carModDraft 是改裝面板開著時預覽在正在開的車上的
+  private carMod: CarMod = loadCarMod();
+  private carModDraft: CarMod | null = null;
+  private carModBayOn = false;
+  private neonGlow: THREE.Mesh | null = null;
   private disposed = false;
   private pings = new Map<number, { tag: CSS2DObject; timer: number }>(); // 標記：誰標的 → 畫面上那個
   // 城市居民（S53）：模型模板、居民狀態、每個人畫出來的角色、這格收到的嚇人事件
@@ -5672,6 +5705,11 @@ export class CityScene {
       const t = rw?.kind === 'train' ? trainsAt(this.activeRail!, this.railClock())[rw.k] : null;
       hint = this.cbPilot ? 'combiner-pilot' : this.cbRun ? 'combiner-run' : this.seaPilot ? 'sea-monster' : this.atHelm ? 'warship-steer' : this.aaGun ? 'aa-gun' : this.seaCombat?.active ? 'gunnery' : !this.warship && this.seaCombat?.near(this.eye, this.feet()) ? 'cannon' : this.interior ? this.roomHint() : this.atDoor('helm') ? 'warship-helm' : this.atDoor('turret') ? 'warship-load' : this.atDoor('aa') ? 'warship-aa' : this.armyRide ? (this.armyRide.kind === 'jet' ? 'army-fly' : 'army-drive') : rw ? (rw.kind === 'station' ? (this.openTrainAt(rw.st) !== null ? 'board' : this.activeRail?.stations[rw.st]?.transfer ? 'transfer' : 'platform') : t && doorsOpen(t) > 0 ? 'train-stop' : null) : this.boating ? 'boating' : this.nearBoat() || this.nearPeerBoat() ? 'boat' : this.flying ? 'flying' : this.nearPlane() ? 'plane' : this.piloting ? 'pilot' : this.riding ? (this.riding.kind === 'car' ? 'carride' : 'ride') : this.nearHeli() || this.nearPeerHeli() ? 'heli' : this.nearPeerPlane() ? 'plane' : this.sweeping ? null : this.nearSpringBoard() ? 'spring-board' : (this.inOfficeRoom && !this.driving && atOfficeExit(this.eye) && !this.lying() ? 'office-exit' : this.inOfficeRoom && !this.driving && atClubSwitch(this.eye) ? 'office-screen' : this.inOfficeRoom && !this.driving && atBar(this.eye) && this.blackoutAt === null ? 'office-bar' : !this.inOfficeRoom && atOfficeDoor(this.officeAt, this.eye) ? 'office-door' : null) ?? this.costcoOrHomeHint() ?? (this.nearCityHall() ? 'civic' : null) ?? (this.nearLab() ? 'lab' : null) ?? (this.cbPadHere() ? (this.cbRole ? 'combiner-wait' : 'combiner-pad') : null) ?? (this.nearGate() ? 'terminal' : null) ?? (this.leisureHere()?.kind === 'gossip' ? 'gossip' : null) ?? (cleaning ? cleaning : this.lying() ? 'lying' : this.loungerHere() ? (this.loungerHere()!.kind === 'lie' ? 'lounge' : this.inOfficeRoom ? 'office-seat' : 'cafe-seat') : this.riteSpot() ? `rite-${this.riteSpot()!.id}` : this.nearTemple() ? 'temple' : this.tower ? null : this.driving ? (isChair(this.driving.car.variant) ? 'chair' : 'drive') : this.nearPeerCar() || this.nearestCar() || this.nearCruiser() || this.nearArmyUnit() ? 'enter' : this.nearStation() ? 'station' : null);
     }
+    const bay = this.inCarModBay();
+    if (bay !== this.carModBayOn) {
+      this.carModBayOn = bay;
+      this.events.carModBay?.(bay);
+    }
     if (hint === this.carHint) return;
     this.carHint = hint;
     this.events.car(hint);
@@ -5919,6 +5957,12 @@ export class CityScene {
     if (!s || s.id !== null) return;
     const c = tr.cars.find((k) => k.free && !k.burnt && k.variant === s.v && k.id !== undefined && k.id >= s.floor && Math.hypot(k.free.x - s.x, k.free.z - s.z) < SUMMON_MATCH);
     if (c) {
+      // 等主機停車的期間在改裝區把別台存成我的車（S201）：認出來的這台是舊的，收掉
+      if (this.summonRide && this.driving && this.driving.car !== c) {
+        this.dropSummoned(tr, c);
+        this.summoned = null;
+        return;
+      }
       s.id = c.id!;
       if (s.announce) this.events.summon?.('ok');
     } else if (performance.now() / 1000 - s.sentAt > SUMMON_LOST) {
@@ -6145,9 +6189,12 @@ export class CityScene {
     const chase = moto ? MOTO_CHASE : CAR_CHASE;
     const back = CHASE_DISTANCE * chase * Math.cos(d.pitch);
     const want = pos.clone().addScaledVector(dir, -back);
-    const k = clearDistance(pos, want, this.buildingBoxes) / back;
+    // 住家車庫、屋裡（S201 車庫的車能開）：鏡頭也避住家的牆、壓在天花板下（同走路的第三人稱），不然退到牆外只看到屋頂
+    const home = this.home && this.inHome() ? this.home : null;
+    const k = Math.min(clearDistance(pos, want, this.buildingBoxes), home ? clearDistance(pos, want, homeBoxes(home, 0.08, 'camera')) : Infinity) / back;
     if (k < 1) want.lerpVectors(pos, want, k);
     want.y = pos.y + (CHASE_HEIGHT + CHASE_DISTANCE * Math.sin(d.pitch)) * chase;
+    if (home) want.y = Math.min(want.y, homeCeiling(home, want, this.feet()) - 0.06);
     // 在高架底下（2026-11-03 起開得過去）：鏡頭壓在橋面底下，不然卡進橋面裡、整個畫面只看到橋底
     if (this.highway) {
       const roofs = [pos, want].map((q) => highwayHeight(this.highway!, q)).filter((h): h is number => h != null && h > pos.y + DECK_LEVEL);
@@ -10676,6 +10723,8 @@ export class CityScene {
     if (this.highway && highwayHeight(this.highway, d.state) != null) return false;
     // 腳踏車、滑板車（S158）哪裡都下得了車；任何車停在海邊自行車道上也下得了（郊區其他地方照舊不行）
     if (isPedaled(d.car.variant) || onBikeway(this.suburbs.bikeway, this.suburbs.beach, d.state)) return false;
+    // 住家（S201）：在城市外面、本來算郊區草地下不了車；車庫、門前庭院要能停進來下車
+    if (onHome(this.home, d.state)) return false;
     return onSuburbRoad(this.suburbs, d.state, this.cityArea);
   }
 
@@ -12238,7 +12287,8 @@ export class CityScene {
         if ((p.state.mode === 'walk' || p.state.mode === 'drive' || p.state.mode === 'carride') && nearGarageGate(home, { x: p.shown.x, z: p.shown.z, y: p.state.level ?? 0, radius: p.state.mode === 'drive' ? 0.8 : PLAYER_RADIUS })) { occupied = true; break; }
       }
       // 停在門洞的車也會擋住感應器，避免人下車後門穿過車身。
-      if (!occupied && this.traffic) occupied = this.traffic.state.cars.some(car => car.free && nearGarageGate(home, { ...car.free, y: this.carLevelOf(car), radius: 0.8 }));
+      const tr = this.traffic?.state;
+      if (!occupied && tr) occupied = tr.cars.some(car => car.free && car !== this.driving?.car && this.carLevelOf(car) < 0.65 && parkedOnGate(home, carBox(carPose(tr, car), 0)));
       this.homeGarage = stepGarage(this.homeGarage, occupied, dt);
       this.homeView?.setGarage(this.homeGarage.open);
       const c = this.camera.position;
@@ -14000,7 +14050,12 @@ export class CityScene {
       ...this.suburbs.plazas.map((z) => ({ kind: z.kind as string, slots: z.slots, lot: z.lot, parked: LOT_PARKED, variant: () => Math.floor(Math.random() * (MOTO_VARIANT + 1)) })),
       ...this.suburbs.tracks.map((t) => ({ kind: 'track-car', slots: t.slots.slice(0, TRACK_CARS), lot: t.lot, parked: TRACK_CARS, variant: () => RACE_CARS[Math.floor(Math.random() * RACE_CARS.length)]! })),
       ...(this.suburbs.costco ? [{ kind: 'costco', slots: this.suburbs.costco.slots, lot: this.suburbs.costco.lot, parked: LOT_PARKED, variant: () => Math.floor(Math.random() * (MOTO_VARIANT + 1)) }] : []),
-      ...this.clubLots()
+      ...this.clubLots(),
+      // 住家車庫（S201）：三個車位各停一台固定車款（原本擺著看的超跑、小鋼砲、休旅車），開走照停車場那套補
+      ...(this.home?.garageSlots ?? []).map((slot, i) => {
+        const variant = VEHICLES.indexOf(GARAGE_CARS[i] ?? 'sedan');
+        return { kind: `home-garage-${i}`, slots: [slot], lot: { minX: slot.x - 1.1, maxX: slot.x + 1.1, minZ: slot.z - 1.1, maxZ: slot.z + 1.1 }, parked: 1, variant: () => variant };
+      })
     ];
     if (this.leisure) {
       // 山腳、山頂各備 AE86 與 NSR；每格獨立補車，沿用多人主機同步。
@@ -18310,6 +18365,7 @@ export class CityScene {
     else if (e.code === 'KeyP' && this.toggleHomePs5()) e.preventDefault();
     else if (e.code === 'KeyE' && this.interior?.room === 'turret' && !this.seaCombat?.active) { e.preventDefault(); if (!e.repeat) this.roomUse(); this.loadKey = true; }
     // 準心對到的建築開單（S35 前是左鍵；開面板要用滑鼠，所以放開游標）
+    else if (e.code === 'KeyE' && !e.repeat && this.openCarMod()) e.preventDefault(); // 車庫改裝區（S201）
     else if (e.code === 'KeyE' && !e.repeat && this.officeDoorE()) e.preventDefault(); // OFFICE 側門、出口（S162）：排在開工單前，只在門前一小塊有效
     else if (e.code === 'KeyE' && !e.repeat && this.interactCostcoOrHome()) e.preventDefault();
     else if (e.code === 'KeyE' && !e.repeat && this.openCivic()) e.preventDefault();
@@ -19814,6 +19870,10 @@ export class CityScene {
     (this.mud.material as THREE.Material).dispose();
     this.mud.dispose();
     this.controls.dispose();
+    if (this.neonGlow) {
+      this.neonGlow.geometry.dispose();
+      (this.neonGlow.material as THREE.Material).dispose();
+    }
     this.glowMap.dispose();
     this.headlightMat.dispose();
     this.releaseTv();
@@ -21152,13 +21212,22 @@ export class CityScene {
       const lift = carLift(meshes);
       // 先給白色：第一次畫之後才建 instance 顏色的話，材質已照沒有 instance 顏色編譯（轟爆燒黑要用）
       const placeholders = mine.map(() => ({ x: 0, y: 0, z: 0, color: WHITE }));
+      // 哪幾塊是車身（S201 烤漆只換這些）：照面積與顏色挑，每次重建算一次（幾何很小）
+      const body = bodyParts(meshes.map((km) => ({ rgb: [km.color.r, km.color.g, km.color.b], area: geoArea(km.geo), textured: !!km.map })));
+      const ref = body.length ? meshes[body[0]!]! : null;
+      const paint = (hex: string) => {
+        const c = new THREE.Color(hex);
+        if (!ref) return c;
+        const [r, g, b] = paintFactor([c.r, c.g, c.b], [ref.color.r, ref.color.g, ref.color.b], !!ref.map);
+        return c.setRGB(r, g, b);
+      };
       const group = meshes.map((km) => {
         const mesh = this.addDecor(km.geo.clone(), new THREE.MeshLambertMaterial({ map: km.map, color: km.color, vertexColors: !!km.geo.getAttribute('color') }), placeholders, true)!;
         // 車會動：InstancedMesh 的包圍球只在第一次算，不關掉視錐剔除的話開出原本範圍就看不見
         mesh.frustumCulled = false;
         return mesh;
       });
-      this.carGroups.push({ meshes: group, cars: mine, lift });
+      this.carGroups.push({ meshes: group, cars: mine, lift, body, paint });
     });
     this.placeCars();
   }
@@ -21232,7 +21301,8 @@ export class CityScene {
     const far = this.mode === 'walk' && fog instanceof THREE.Fog ? fog.far + CAR_CULL_PAD : Infinity;
     const cam = this.camera.position;
     const sphere = this.cullSphere;
-    for (const { meshes, cars, lift } of this.carGroups) {
+    if (this.neonGlow) this.neonGlow.visible = false;
+    for (const { meshes, cars, lift, body, paint } of this.carGroups) {
       let i = 0;
       cars.forEach((c) => {
         const p = this.shownPose(tr, c, now);
@@ -21257,11 +21327,16 @@ export class CityScene {
         // 摩托車（S43）：騎著的照轉彎傾斜，停著的用側柱斜一點（不照爆胎沉，兩個輪子沒有左右）
         const tilt = !isMotorcycle(c.variant) ? (fr + rr - fl - rl) / 2 / (2 * REAR_TRACK) : c === this.driving?.car ? this.driving.lean : c.burnt || isChair(c.variant) ? 0 : this.fallen.has(c) ? FALLEN_LEAN : PARKED_LEAN;
         euler.set((fl + fr - rl - rr) / 2 / (2 * REAR_AXLE) - climb, p.heading, tilt);
-        m.compose(pos.set(p.x, lift + ground - (fl + fr + rl + rr) / 4, p.z), q.setFromEuler(euler), scale);
-        for (const mesh of meshes) {
+        const baseY = ground - (fl + fr + rl + rr) / 4;
+        m.compose(pos.set(p.x, lift + baseY, p.z), q.setFromEuler(euler), scale);
+        // 我的車改裝（S201）：車身換烤漆（只改車身那幾塊的 instance 顏色）、底下霓虹燈；燒黑的照舊
+        const mod = c.burnt ? null : this.modFor(c);
+        const coat = mod?.paint ? paint(mod.paint) : null;
+        meshes.forEach((mesh, k) => {
           mesh.setMatrixAt(i, m);
-          mesh.setColorAt(i, c.burnt ? BURNT : WHITE);
-        }
+          mesh.setColorAt(i, c.burnt ? BURNT : coat && body.includes(k) ? coat : WHITE);
+        });
+        if (mod?.neon) this.placeNeon(p, baseY, handlingOf(c.variant).body, mod.neon);
         i++;
       });
       for (const mesh of meshes) {
@@ -21270,6 +21345,82 @@ export class CityScene {
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       }
     }
+  }
+
+  /** 我的車（S201）：正在開的是叫出來的那台（summonRide），或停著的那台（summoned 編號） */
+  private isMyCar(c: Car) {
+    if (c === this.driving?.car) return this.summonRide;
+    const s = this.summoned;
+    return !!s && s.id !== null && c.id === s.id;
+  }
+
+  /** 這台車要畫的改裝（S201）：改裝面板開著時正在開的那台照預覽，我的車照存下來的；其他原廠 */
+  private modFor(c: Car): CarMod | null {
+    if (this.carModDraft && c === this.driving?.car) return this.carModDraft;
+    // 只套在手機選的那一款（使用者選：改裝綁「我的車」）；C 輪盤叫的隨機車、超跑、馬不套
+    return this.isMyCar(c) && c.variant === this.myVehicle && (this.carMod.paint || this.carMod.neon) ? this.carMod : null;
+  }
+
+  /** 底盤霓虹燈（S201）：車底一片貼地的疊加光暈（共用路燈的光暈貼圖），只有一台（我的車） */
+  private placeNeon(p: { x: number; z: number; heading: number }, y: number, body: { len: number; w: number }, hex: string) {
+    if (!this.neonGlow) {
+      const mat = new THREE.MeshBasicMaterial({ map: this.glowMap, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+      this.neonGlow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+      this.neonGlow.rotation.order = 'YXZ';
+      this.neonGlow.renderOrder = 1;
+      this.scene.add(this.neonGlow);
+    }
+    const g = this.neonGlow;
+    (g.material as THREE.MeshBasicMaterial).color.set(hex);
+    g.position.set(p.x, y + 0.035, p.z); // 住家車庫地坪比地面高 0.02，貼太低會被蓋掉
+    g.rotation.set(-Math.PI / 2, p.heading, 0);
+    g.scale.set(body.w * 2 + 0.9, body.len * 2 + 0.8, 1);
+    g.visible = true;
+  }
+
+  /** 開車停在車庫改裝區的框裡、幾乎停住（S201） */
+  private inCarModBay() {
+    const d = this.driving;
+    const h = this.home;
+    return !!d && !!h && !this.paused && this.dead === null && Math.abs(d.state.speed) < 0.3 && insideBox(h.garageBay, d.state);
+  }
+
+  /** 改裝區按 E（S201）：開改裝面板（CityView 暫停城市），開著時正在開的車先照目前我的車的改裝預覽 */
+  private openCarMod(): boolean {
+    if (!this.inCarModBay()) return false;
+    this.carModDraft = { ...this.carMod };
+    this.events.carMod?.(VEHICLES[this.driving!.car.variant] ?? '', { ...this.carMod });
+    return true;
+  }
+
+  /** 改裝面板（S201）：預覽（null 是關掉面板、不存） */
+  setCarModDraft(mod: CarMod | null) {
+    this.carModDraft = mod && { ...mod };
+    this.placeCars();
+  }
+
+  /**
+   * 改裝面板按儲存（S201）：存成我的車的改裝；正在開的那台變成我的車（舊的那台收掉，同時只有一台），
+   * 車款是手機「我的車」選得到的就回傳名稱讓 CityView 換選擇；選不到的（警車、腳踏車…）只存改裝
+   */
+  saveCarMod(mod: CarMod): string | null {
+    this.carMod = { ...mod };
+    this.carModDraft = null;
+    saveCarMod(this.carMod);
+    const d = this.driving;
+    const name = d ? VEHICLES[d.car.variant] : undefined;
+    const pick = name && MY_VEHICLES.some((v) => v.name === name) ? name : null;
+    if (d && pick) {
+      const tr = this.traffic?.state;
+      const old = tr?.cars.find((c) => this.isSummoned(c));
+      if (tr && old && old !== d.car) this.dropSummoned(tr, old);
+      // 不是主機、剛叫的車主機還沒停好（id null）：先留著讓 resolveSummon 認出來再收掉（不然那台沒人認、同時兩台）
+      if (this.summoned?.id !== null) this.summoned = null;
+      this.summonRide = true;
+      this.setMyVehicle(pick);
+    }
+    this.placeCars();
+    return pick;
   }
 
   // 每個「模型 × 類型」一組 InstancedMesh：類型不同用不同的色票（點綴色換好的），instance 色白色（篩選往天空色混）

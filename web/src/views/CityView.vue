@@ -72,6 +72,8 @@ import CityRaceApp from '@/city/CityRaceApp.vue';
 import CityGarageApp from '@/city/CityGarageApp.vue';
 import CityTvApp from '@/city/CityTvApp.vue';
 import CityStudyDock from '@/city/CityStudyDock.vue';
+import CityCarMod from '@/city/CityCarMod.vue';
+import type { CarMod } from '@/city/carMod';
 import CityCookingHud from '@/city/CityCookingHud.vue';
 import { cookingHud, type CookingHudData } from '@/city/homeCooking';
 import { canListenTab, listenTab, type TabBeat } from '@/city/tabBeat';
@@ -130,6 +132,18 @@ const tvResumeNow = () => setTv(tvResume(homeTv.value, Date.now()));
 const tvStopNow = () => setTv(tvStop(Date.now()));
 const studyTv = ref<HomeTvState>(TV_OFF);
 const studyDockOpen = ref(false);
+// 車庫改裝（S201）：開車停在住家車庫改裝區時提示按 E，面板開著時暫停城市；改裝只存在這台電腦、只有自己看得到
+const carModBay = ref(false);
+const carModOpen = ref<{ vehicle: string; current: CarMod } | null>(null);
+function closeCarMod() {
+  carModOpen.value = null;
+  scene.value?.setCarModDraft(null);
+}
+function saveCarModNow(mod: CarMod) {
+  const pick = scene.value?.saveCarMod(mod);
+  carModOpen.value = null;
+  if (pick) pickVehicle(pick as MyVehicle);
+}
 const homeLightMode = ref<'off' | 'warm' | 'bright'>((() => {
   try {
     if (typeof localStorage === 'undefined') return 'off';
@@ -733,6 +747,8 @@ onMounted(async () => {
       // 使用者回報沒跟著音樂閃：預設是固定節奏，要跟著音樂得在手機開、分享分頁音訊
       if (mode !== 'off' && !beatOn.value && canListenTab()) message.info('🎵 想讓燈光跟著音樂閃？打開手機（T）的「電視」分頁按「舞廳燈跟著音樂」，分享這個分頁的音訊', { duration: 5000 });
     },
+    carModBay: (on) => (carModBay.value = on),
+    carMod: (vehicle, current) => (carModOpen.value = { vehicle, current }),
     summon: (r, left) => {
       if (r === 'ok') message.success('你的車停在旁邊了');
       else if (r === 'ride') message.success('叫來了，已經坐上去');
@@ -1325,7 +1341,7 @@ function sendChat(text: string) {
   scene.value?.say(null, text);
 }
 // 聖地面板不暫停（使用者要參拜時也能走動）：WASD 照走，走離聖地面板自動收起（場景的 templeAway）
-watch([cityHelpOpen, openKey, phoneOpen, mapOpen, chatOpen, gossipOpen, springBoardOpen, springScanning, springCloseup, civicOpen, guildOpen, ps6Open, workOpen, studyDockOpen, notebookOpen, offboardingScrollOpen, labOpen, flightOpen, ageGateOpen, arcadeSession], ([help, key, phone, map, chat, gossip, board, scanning, closeup, civic, guild, ps6, work, studyDock, notebook, offboardScroll, lab, flight, age, arcade]) => scene.value?.setPaused(help || !!key || phone || map || chat || gossip || board || scanning || closeup || civic || guild || ps6 || work || studyDock || notebook || offboardScroll || lab || flight || age || !!arcade));
+watch([cityHelpOpen, openKey, phoneOpen, mapOpen, chatOpen, gossipOpen, springBoardOpen, springScanning, springCloseup, civicOpen, guildOpen, ps6Open, workOpen, studyDockOpen, notebookOpen, offboardingScrollOpen, labOpen, flightOpen, ageGateOpen, arcadeSession, carModOpen], ([help, key, phone, map, chat, gossip, board, scanning, closeup, civic, guild, ps6, work, studyDock, notebook, offboardScroll, lab, flight, age, arcade, carMod]) => scene.value?.setPaused(help || !!key || phone || map || chat || gossip || board || scanning || closeup || civic || guild || ps6 || work || studyDock || notebook || offboardScroll || lab || flight || age || !!arcade || !!carMod));
 // 打開那一刻人站的位置（手機開著人不會動）
 const phoneFrom = ref<Point | null>(null);
 const phoneTasks = computed(() => myTasks(issues.value, auth.user?.id ?? null, phoneFrom.value, layout.value.buildings));
@@ -1374,6 +1390,7 @@ function onPhoneKey(e: KeyboardEvent) {
   if (workOpen.value) { if (e.code === 'Escape') workOpen.value = false; return; }
   if (arcadeSession.value) return; // 街機（S204）：Esc 由 CityArcade 收，其他按鍵全給遊戲
   if (studyDockOpen.value) { if (e.code === 'Escape') studyDockOpen.value = false; return; }
+  if (carModOpen.value) { if (e.code === 'Escape') closeCarMod(); return; } // 車庫改裝（S201）：面板開著按鍵不給城市
   // 跟隨中 Esc 停止（S49）；詳細面板開著時 Esc 先給面板
   if (e.code === 'Escape' && followId.value !== null && !openKey.value) return scene.value?.follow(null);
   // Enter 開聊天（詳細面板開著、選落腳點時不行）；輸入框裡的 Enter 由 CityChat 自己處理，焦點在按鈕、連結上的 Enter 照常按下去
@@ -1410,6 +1427,7 @@ function closeOverlays() {
   springCloseup.value = false;
   gossipOpen.value = false;
   studyDockOpen.value = false;
+  if (carModOpen.value) closeCarMod();
   setPhone(false);
   setMap(false);
   templeOpen.value = null;
@@ -2015,6 +2033,7 @@ onBeforeUnmount(offChange);
           @stop="studyStopNow"
           @close="studyDockOpen = false"
         />
+        <CityCarMod v-if="carModOpen" :current="carModOpen.current" :vehicle="carModOpen.vehicle" @preview="scene?.setCarModDraft($event)" @save="saveCarModNow" @close="closeCarMod" />
         <CityNotebook v-if="notebookOpen" :players="notebookPlayers" @close="notebookOpen = false" @write="writeDeathNote" />
         <CityOffboardingScroll v-if="offboardingScrollOpen" @close="closeOffboardingScroll" />
         <CityGossip v-if="gossipOpen" @close="gossipOpen = false" @count="scene?.setGossipCount($event)" @read="markGossipRead" />
@@ -2082,7 +2101,8 @@ onBeforeUnmount(offChange);
               {{ promptLabel ?? CAR_HINT_TEXT[carHint] }}
             </div>
           </transition>
-          <div v-if="cityMode === 'walk' && !rebuildHud && carHint !== 'gunnery' && !locked && !cookView && !view2d && !viewRetro && !retroLabOn && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !arcadeSession && !studyDockOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
+          <div v-if="cityMode === 'walk' && !rebuildHud && carHint !== 'gunnery' && !locked && !cookView && !view2d && !viewRetro && !retroLabOn && !phoneOpen && !mapOpen && !templeOpen && !gossipOpen && !ps6Open && !workOpen && !arcadeSession && !studyDockOpen && !carModOpen && !springBoardOpen && !springScanning && !dead" class="walk-resume" data-testid="walk-resume">點一下繼續走 · Q 回到俯瞰</div>
+          <div v-if="cityMode === 'walk' && carModBay && !carModOpen && !dead" class="car-hint" data-testid="car-mod-hint">按 E 改裝我的車</div>
           <div v-if="cityMode === 'walk' && activePigForm && !dead && !view2d" class="car-hint" data-testid="pig-skill-hint">
             {{ PIG_SKILL_HINT[activePigForm] }}
           </div>

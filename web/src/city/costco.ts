@@ -162,6 +162,8 @@ export interface Home {
   garage: Box; // 西側車庫，北面敞開可停車
   garageWalls: Box[];
   garageGate: Box; // 自動門：獨立於固定牆，動畫完全開啟後才解除碰撞
+  garageSlots: { x: number; z: number; heading: number }[]; // 車庫裡三台能開的車停哪（S201，主機補車，車頭朝車庫門）
+  garageBay: Box; // 車庫西半邊的改裝區（S201）：開車停進來按 E 改裝「我的車」
   poolDoor: Box; // 南面通往泳池的折疊門（HOME_POOL_DOOR），打開時移除碰撞
   walls: Box[]; // 牆（北面正門留開口）
   props: Box[]; // 一樓家具
@@ -1092,8 +1094,6 @@ export function homeAt(districts: District[]): Home | null {
     C(-2.62, -1.62, -2.23, -1.76), // 遊戲室電競桌（靠北牆西段）與桌旁主機，椅子與桌前留通道
     C(-0.7, -0.5, -2.18, -1.68), // 玄關鞋櫃
     C(-3.11, -2.93, -1.6, -0.62), // 遊戲室西牆遊戲片牆（四座書櫃）
-    // 車庫裡擺著看的三台車（costcoModel 的 garageCar），東側留走道給樓梯下的門
-    C(-5.05, -4.45, -2.15, -0.95), C(-4.05, -3.45, -2.15, -0.95), C(-5.05, -4.45, -0.7, 0.5),
     C(-0.98, -0.83, -2.2, -1.55), // 遊戲室東牆電視櫃（大電視與歷代主機）
     gameSimulator);
   upper.push(...partitions.filter(p => p.level > 0).map(p => p.box), ...renovationBarriers,
@@ -1103,13 +1103,18 @@ export function homeAt(districts: District[]): Home | null {
   // 車庫往南挪到讓模型自己的側門（模型 z 約 −0.7，縮放後在中心北邊 0.21）對準樓梯底下的車庫門（2026-11-20 使用者指定門開在樓梯下）
   // 車庫貼著西牆（沒有縫，2026-11-20 使用者：車庫像房子的一部分），模型側門（模型 z −2.375 × 縮放 0.3055 ≈ 中心北邊 0.725）對準車庫門
   // 車庫是主屋西翼（2026-11-20 使用者選外觀自蓋）：正面與主屋齊平、車庫門朝北跟大門並排，從樓梯下的門進屋
-  const garage = C(-hw - 1.9, -hw - t, -hd - t, 0.55);
+  // S201（使用者：車庫兩倍大、留改裝區）：往西加寬一倍（GARAGE_W），東半邊停三台能開的車、西半邊是改裝區；車庫門跟著加寬
+  const gw = HOME_GARAGE_W;
+  const garage = C(-hw - gw, -hw - t, -hd - t, 0.55);
   const garageWalls = [
-    C(-hw - 1.96, -hw - 1.9, -hd - t, 0.61), // 西牆
-    C(-hw - 1.9, -hw - t, 0.55, 0.61), // 南牆
-    C(-hw - 1.96, -hw - 1.72, -hd - t - 0.06, -hd - t), // 北面門柱
+    C(-hw - gw - 0.06, -hw - gw, -hd - t, 0.61), // 西牆
+    C(-hw - gw, -hw - t, 0.55, 0.61), // 南牆
+    C(-hw - gw - 0.06, -hw - gw + 0.18, -hd - t - 0.06, -hd - t), // 北面門柱
     C(-hw - 0.27, -hw - t, -hd - t - 0.06, -hd - t)
   ];
+  // 原本擺著看的三台車的位置（東半邊，東側留走道給樓梯下的門）；車頭朝北（heading π）。東邊那台往西挪 0.1，直直開出去才不會擦到東門柱
+  const garageSlots = [{ x: -4.75, z: -1.55 }, { x: -3.85, z: -1.55 }, { x: -4.75, z: -0.1 }].map((p) => ({ x: center.x + p.x, z: center.z + p.z, heading: Math.PI }));
+  const garageBay = C(-hw - gw + 0.35, -hw - gw + 1.45, -1.95, -0.3);
 
   return {
     center,
@@ -1136,7 +1141,9 @@ export function homeAt(districts: District[]): Home | null {
     pigTvSpot: { x: center.x + 1.78, z: center.z + 1.45 }, // 一樓電視旁寵物豬專屬小圓墊（面向 160 吋電視）
     catSpot: { x: center.x + hw + HOME_EAST - 0.48, z: center.z + 0.93 }, // 家中左側窗邊咖啡色地墊上的貓（OIIA CAT）
     gameSimulator, partitions, renovationBarriers, garage, garageWalls,
-    garageGate: C(-hw - 1.72, -hw - 0.27, -hd - t - 0.06, -hd - t),
+    garageGate: C(-hw - gw + 0.18, -hw - 0.27, -hd - t - 0.06, -hd - t),
+    garageSlots,
+    garageBay,
     poolDoor: C(HOME_POOL_DOOR.x0, HOME_POOL_DOOR.x1, hd - t, hd + t),
     walls,
     props,
@@ -1205,6 +1212,8 @@ export function homeCatPattern(nowMs: number): number {
 
 /** 遊戲室西牆通往車庫的門（本地 z 範圍，約 1.1 公尺寬；車庫模型自己的側門在 z ≈ −1.85，對齊它）。 */
 export const HOME_GARAGE_DOOR = { z0: -0.45, z1: 0.08 };
+/** 車庫寬（東西向，S201 從 1.9 加寬一倍） */
+export const HOME_GARAGE_W = 3.8;
 /** 樓梯底下多高才算走得過去（人高約 0.47）。 */
 const STAIR_HEADROOM = 0.5;
 

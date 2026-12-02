@@ -1001,10 +1001,6 @@ const HOME_FILES: Record<string, { url: string; fit: HomeFit; yaw?: number }> = 
   bathVanity: { url: 'home/wardrobe.glb', fit: { len: 0.7, height: 0.16 } },
   monitor: { url: 'home/monitor.glb', fit: { len: 0.29 }, yaw: Math.PI }, // 約 34 吋（2026-11-20 使用者：螢幕還是太小） // 約 27 吋螢幕（原本用方塊當螢幕框，2026-11-19 使用者：電競室物品像色塊）
   keyboard: { url: 'home/keyboard.glb', fit: { len: 0.12 }, yaw: Math.PI },
-  // 車庫擺著看的車（2026-11-20 使用者：超跑先擺著看）：沿用城裡的車模型，車頭朝車庫門（北）
-  garageSupercar: { url: 'poly-pizza/supercar.glb', fit: { len: 1.2 }, yaw: Math.PI },
-  garageSports: { url: 'poly-pizza/hatchback-sports.glb', fit: { len: 1.2 }, yaw: Math.PI },
-  garageSuv: { url: 'poly-pizza/suv.glb', fit: { len: 1.25 }, yaw: Math.PI },
   gameTv: { url: 'home/monitor.glb', fit: { len: 0.46 }, yaw: Math.PI }, // Kenney 螢幕正面原本朝 −z，轉過來 // 遊戲室大電視（約 75 吋）
   bookcaseOpen: { url: 'home/bookcase-open.glb', fit: { height: 0.5 } }, // 遊戲片牆的開放書櫃
   switchConsole: { url: 'home/switch.glb', fit: { len: 0.065 } },
@@ -1146,10 +1142,6 @@ function homeItems(home: Home, sofaX: number, sofaZ: number, bedX: number, bedZ:
     it('beanbag', -1.42, -2.0, -Math.PI / 2 + 0.3, 0, '#17365d'),
     it('beanbag', -1.42, -1.7, -Math.PI / 2 - 0.3, 0, '#17365d'),
     // 二樓・西南：南牆書架（單人沙發椅、閱讀燈原本擺在樓梯上來的走道正中間，2026-11-19 使用者：路中間很奇怪，拿掉）
-    // 西翼車庫：北排兩台超跑、南邊一台 SUV（擋路方框在 costco.ts）
-    it('garageSupercar', -4.75, -1.55, 0, 0.02),
-    it('garageSports', -3.75, -1.55, 0, 0.02),
-    it('garageSuv', -4.75, -0.1, 0, 0.02),
     // 後院：泳池東邊木平台三張躺椅（頭朝房子）、一把遮陽傘
     ...HOME_LOUNGERS.map((l) => it('yardLounger', l.x, l.z, 0, HOME_DECK_Y)),
     it('yardParasol', 2.8, D2 + 0.66, 0, HOME_DECK_Y),
@@ -1759,23 +1751,46 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
   const gdz = gz0 - 0.065;
   for (const sx of [-1, 1]) ext(0.04, 0.64, 0.04, FRAME, gcx + sx * (gdw / 2 + 0.02), 0, gdz);
   ext(gdw + 0.12, GH - 0.6, 0.06, '#f2f1ee', gcx, 0.6, gz0 - 0.03);
+  // 2026-12-01 使用者：車庫門要是捲門——金屬橫條往上捲進門頂的捲軸箱，兩側直立導軌
   const garageDoor = new THREE.Group();
   garageDoor.name = 'home-garage-door';
-  garageDoor.position.set(gcx, 0.62, gdz - 0.012);
+  garageDoor.position.set(gcx, 0, gdz - 0.012);
   exterior.add(garageDoor);
-  for (let i = 0; i < 8; i++) {
-    const slat = new THREE.Mesh(new THREE.BoxGeometry(gdw, 0.074, 0.035), mat(i % 2 ? '#8a6a4c' : '#7a5c40'));
-    slat.position.y = -0.58 + i * 0.075;
+  const ROLL_TOP = 0.6; // 門洞頂（上面是門楣與捲軸箱）
+  const SLAT_H = 0.05;
+  const slatGeo = new THREE.BoxGeometry(gdw, SLAT_H - 0.004, 0.02);
+  const slatMats = [mat('#a7adb3'), mat('#959ba2')];
+  const rollSlats: THREE.Mesh[] = [];
+  for (let i = 0; i * SLAT_H < ROLL_TOP; i++) {
+    const slat = new THREE.Mesh(slatGeo, slatMats[i % 2]!);
+    slat.userData.y0 = 0.02 + i * SLAT_H + SLAT_H / 2;
+    slat.position.y = slat.userData.y0;
     slat.castShadow = true;
     garageDoor.add(slat);
+    rollSlats.push(slat);
   }
-  // 門升起後平躺在車庫天花板下方，兩側導軌不侵入通道。
-  for (const sx of [-1, 1]) ext(0.018, 0.018, 0.72, '#9ca3af', gcx + sx * (gdw / 2 + 0.025), 0.63, gz0 + 0.33);
+  const bottomBar = new THREE.Mesh(new THREE.BoxGeometry(gdw, 0.02, 0.03), mat('#3f4449'));
+  bottomBar.position.y = 0.01;
+  garageDoor.add(bottomBar);
+  ext(gdw + 0.1, 0.09, 0.1, '#7d838a', gcx, ROLL_TOP + 0.005, gdz - 0.03); // 捲軸箱
+  for (const sx of [-1, 1]) ext(0.025, ROLL_TOP, 0.04, '#6b7177', gcx + sx * (gdw / 2 + 0.012), 0, gdz - 0.01); // 直立導軌
   for (const sx of [-1, 1]) ext(0.04, 0.07, 0.03, '#fff1c4', gcx + sx * (gdw / 2 + 0.1), 0.45, gdz, true);
   // 車道：車庫門前一塊淺灰鋪面
   ext(gw, 0.012, 1.2, '#b0aea8', gcx, 0.004, gz0 - 0.65);
   // 車庫裡天花板兩條燈
   for (const dx of [-gw * 0.25, gw * 0.25]) ext(0.04, 0.01, gd * 0.7, '#fff7e0', gcx + dx, GH - 0.03, gcz, true);
+  // 改裝區（S201）：西半邊地上一圈黃線框、中間斜紋，開車停進框裡按 E
+  {
+    const b = home.garageBay;
+    const bx0 = b.minX - home.center.x, bx1 = b.maxX - home.center.x, bz0 = b.minZ - home.center.z, bz1 = b.maxZ - home.center.z;
+    const bw = bx1 - bx0, bd = bz1 - bz0, bcx = (bx0 + bx1) / 2, bcz = (bz0 + bz1) / 2;
+    const Y = '#f2c230';
+    ext(bw, 0.004, 0.03, Y, bcx, 0.02, bz0);
+    ext(bw, 0.004, 0.03, Y, bcx, 0.02, bz1);
+    ext(0.03, 0.004, bd, Y, bx0, 0.02, bcz);
+    ext(0.03, 0.004, bd, Y, bx1, 0.02, bcz);
+    ext(bw - 0.04, 0.002, bd - 0.04, '#9da3a8', bcx, 0.02, bcz); // 改裝區地坪比車庫亮面地坪深一階
+  }
 
   // 南側後院（2026-11-20 使用者：泳池進得去、跳進去有水花）：木平台架高 HOME_DECK_Y（繞著泳池鋪四塊），泳池池底就是地面、
   // 池壁貼石材、水面半透明看得到池底；範圍與高度在 costco.ts（HOME_POOL、homeYardY），畫面與走路共用
@@ -3081,7 +3096,14 @@ export function makeHomeView(home: Home, arcades = new HomeArcades()): HomeView 
     gta6Case,
     setDoor,
     setGarage(open: number) {
-      garageDoor.rotation.x = -Math.PI / 2 * Math.max(0, Math.min(1, open));
+      // 整片往上收：超過門洞頂的橫條捲進捲軸箱（藏起來），底條跟著上去
+      const lift = Math.max(0, Math.min(1, open)) * ROLL_TOP;
+      for (const slat of rollSlats) {
+        const y = slat.userData.y0 + lift;
+        slat.position.y = y;
+        slat.visible = y < ROLL_TOP - SLAT_H / 2 + 0.001;
+      }
+      bottomBar.position.y = Math.min(ROLL_TOP - 0.01, 0.01 + lift);
     },
     // 通往泳池的折疊門（2026-11-27）：只設目標，updateTime 動畫
     setPoolDoor(open: boolean) {

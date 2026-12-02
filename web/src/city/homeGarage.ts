@@ -28,6 +28,15 @@ export function stepGarage(state: GarageState, occupied: boolean, dt: number): G
   return { open, hold };
 }
 
+/**
+ * 停著的車壓在門洞底下（車身方框碰到門框內外 0.1）：門不能關（S201：車庫裡停的車變成真的車流車之後，
+ * 原本「車中心加半徑 0.8 進感應區」會讓停在前排車位、改裝區的車一直把門撐開）。
+ */
+export function parkedOnGate(home: Home, car: Box): boolean {
+  const b = home.garageGate;
+  return car.maxX > b.minX && car.minX < b.maxX && car.maxZ > b.minZ - 0.1 && car.minZ < b.maxZ + 0.1;
+}
+
 export function garageGateBoxes(home: Home | null, open: number, radius: number): Box[] {
   if (!home || open >= 0.98) return [];
   const b = home.garageGate;
