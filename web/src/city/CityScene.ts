@@ -203,6 +203,7 @@ import { mediaKind, SCREEN_DEFAULT, tvAdvance, tvKey, tvOn, tvPosition, TV_OFF, 
 
 import type { IssueStatus, IssueType } from '@/api/issues';
 import { DECOR_MODELS, decorSpots, type DecorKind } from './decor';
+import { skylineTowers } from './cyberpunk';
 import { CYBER_KIT_URL, cyberKit, disposeCyberKit, makeCyberCity, type CyberCity, type CyberKit } from './cyberpunkModel';
 import { DOOR_DIR, FLOOR_HEIGHT, MODELS, STACKS, doorSide, pickModel, setUrbanOnly, type Kit as ModelKit, type ModelPlacement, type Side } from './model';
 import { cumulative, isGrand, MIN_FLOORS, relative, type Offset, type Rebuild } from './rebuild';
@@ -2357,6 +2358,15 @@ let THEME: CityTheme = CITY_THEMES.default;
 export function setCityTheme(t: CityTheme) {
   THEME = t;
   setUrbanOnly(t.neon);
+}
+/** 城市主題的去綠化（S225 2077 美術）：飽和度只留 THEME.green、亮度跟著壓暗一點；green 是 1 原樣回傳 */
+function themeGreen(hex: string): string {
+  if (THEME.green === 1) return hex;
+  const c = new THREE.Color(hex);
+  const hsl = { h: 0, s: 0, l: 0 };
+  c.getHSL(hsl, THREE.SRGBColorSpace);
+  c.setHSL(hsl.h, hsl.s * THEME.green, hsl.l * (0.5 + 0.5 * THEME.green), THREE.SRGBColorSpace);
+  return '#' + c.getHexString(THREE.SRGBColorSpace);
 }
 const WINDOW_NIGHT = { value: 0 }; // 所有建築材質共用的夜色 uniform，場景照 nightShown 更新
 
@@ -4540,6 +4550,8 @@ export class CityScene {
     }
     // 軍艦會開到外海（S147）：站在甲板上的人跟著出去，走路範圍要包到開船的範圍（海裡照 keepAshore 擋，走不出去）
     if (suburbs.beach && portOf(suburbs)) this.walkArea = boatBounds(this.walkArea, suburbs.beach);
+    // 賽博龐克（S225，2077 美術）：郊區外面一圈遠景巨型大樓
+    this.cyber?.addSkyline(skylineTowers({ minX: Math.min(sb.minX, zb.minX), maxX: Math.max(sb.maxX, zb.maxX), minZ: Math.min(sb.minZ, zb.minZ), maxZ: Math.max(sb.maxZ, zb.maxZ) }, suburbs.beach));
     this.propBoxes.push(...siteBoxes(suburbs, PLAYER_RADIUS), ...homeBoxes(this.home, PLAYER_RADIUS, 'camera', true));
     // 景觀咖啡廳（S133）的牆：擋人、擋車（鏡頭見 updateWalkBoxes 的 camBoxes）
     this.propBoxes.push(...grow(leisure.cafe.walls, { x: PLAYER_RADIUS, z: PLAYER_RADIUS }));
@@ -4672,7 +4684,8 @@ export class CityScene {
 
   /** 建立時烤進底色的季節顏色；俯瞰（沒有季節）原樣回傳。 */
   private tone(hex: string, kind: ColorKind, variant = 0): string {
-    return this.bakedSeason ? seasonColor(hex, kind, this.bakedSeason, variant) : hex;
+    const c = this.bakedSeason ? seasonColor(hex, kind, this.bakedSeason, variant) : hex;
+    return kind === 'ground' ? c : themeGreen(c); // 城市主題去綠化（S225）：草地、樹
   }
 
   /**
@@ -21000,7 +21013,7 @@ export class CityScene {
   private addDistrict(d: District) {
     const plate = new THREE.Mesh(
       new THREE.BoxGeometry(d.width, PLATE_TOP, d.depth),
-      new THREE.MeshLambertMaterial({ color: this.palette.district[d.status ?? 'none'] })
+      new THREE.MeshLambertMaterial({ color: themeGreen(this.palette.district[d.status ?? 'none']) })
     );
     plate.position.set(d.x + d.width / 2, PLATE_TOP / 2, d.z + d.depth / 2);
     plate.receiveShadow = true;

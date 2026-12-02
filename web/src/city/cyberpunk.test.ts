@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { IssueSummary } from '@/api/issues';
-import { cyberDecor, flyerPose, footprint, skyLanes, SKY_MARGIN } from './cyberpunk';
+import { cyberDecor, flyerPose, footprint, skyLanes, skylineTowers, SKY_MARGIN, SKYLINE_GAP } from './cyberpunk';
 import { layoutCity } from './layout';
 import { doorSide, setUrbanOnly } from './model';
 
@@ -77,5 +77,25 @@ describe('skyLanes', () => {
     const back = flyerPose(l, -1, 0.7, 0); // 同一點、反方向
     expect(Math.hypot(fwd.x - back.x, fwd.z - back.z)).toBeCloseTo(0.9, 5);
     expect(Math.abs(fwd.heading - back.heading)).toBeCloseTo(Math.PI, 5);
+  });
+});
+
+describe('skylineTowers', () => {
+  const box = { minX: -100, maxX: 100, minZ: -80, maxZ: 80 };
+
+  it('都在郊區外框外面、同一個外框算出來一樣', () => {
+    const t = skylineTowers(box, null);
+    expect(t.length).toBeGreaterThan(20);
+    expect(skylineTowers(box, null)).toEqual(t);
+    for (const k of t) {
+      const outside = k.x - k.w / 2 >= box.maxX + SKYLINE_GAP - 0.01 || k.x + k.w / 2 <= box.minX - SKYLINE_GAP + 0.01 || k.z - k.d / 2 >= box.maxZ + SKYLINE_GAP - 0.01 || k.z + k.d / 2 <= box.minZ - SKYLINE_GAP + 0.01;
+      expect(outside).toBe(true);
+    }
+  });
+
+  it('海那邊不放', () => {
+    const t = skylineTowers(box, { out: { x: 1, z: 0 }, sand: 90 });
+    expect(t.length).toBeGreaterThan(10);
+    for (const k of t) expect(k.x).toBeLessThan(90);
   });
 });

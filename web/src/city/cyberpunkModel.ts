@@ -4,12 +4,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-import { BLADE_TEXTS, KIT_ROOF, cyberDecor, flyerPose, skyLanes, type KitName } from './cyberpunk';
+import { BLADE_TEXTS, KIT_ROOF, cyberDecor, flyerPose, skyLanes, type KitName, type Tower } from './cyberpunk';
 import type { ModelPart } from './kitModel';
 import type { CityLayout } from './layout';
 
 export const CYBER_KIT_URL = '/models/cyberpunk-kit/cyberpunk-kit.glb';
-const NEON = ['#ff2bd6', '#22e6ff', '#9b5cff']; // 洋紅、青、紫（cyberpunk.ts 的 NEON_COLORS）
+// 2077 的招牌黃、青、警示紅（2026-12-02 使用者：照電馭叛客 2077 的美術；cyberpunk.ts 的 NEON_COLORS）
+const NEON = ['#fcee0a', '#00f0ff', '#ff003c'];
 const FLYERS_PER_LANE = 3;
 
 type KitPart = ModelPart & { name?: string; node?: string; glow?: THREE.Texture };
@@ -45,8 +46,36 @@ export function disposeCyberKit(kit: CyberKit) {
 export interface CyberCity {
   root: THREE.Group;
   update(t: number): void;
+  /** 遠景巨型大樓（郊區算好之後才知道放哪，所以另外加；跟著 dispose 一起釋放） */
+  addSkyline(towers: Tower[]): void;
   dispose(): void;
 }
+
+// 巨塔外牆：深色水泥，一格格窗照世界座標雜湊亮黃或青，每隔幾層一圈霓虹帶；畫在 Lambert 上，霧、光照照常
+const TOWER_VERT = /* glsl */ `
+#include <project_vertex>
+vec4 twp = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+twp = instanceMatrix * twp;
+#endif
+vTowerW = (modelMatrix * twp).xyz;
+vTowerN = objectNormal;`;
+const TOWER_FRAG = /* glsl */ `
+#include <emissivemap_fragment>
+{
+  float side = step(abs(vTowerN.y), 0.5);
+  vec2 f = abs(vTowerN.x) > 0.5 ? vec2(vTowerW.z, vTowerW.y) : vec2(vTowerW.x, vTowerW.y);
+  vec2 g = f / vec2(1.2, 0.8);
+  vec2 cell = floor(g);
+  vec2 q = fract(g);
+  float win = step(0.18, q.x) * step(q.x, 0.82) * step(0.22, q.y) * step(q.y, 0.78);
+  float h = fract(sin(dot(cell + vTowerN.xz * 17.0, vec2(127.1, 311.7))) * 43758.5453);
+  float lit = step(h, 0.2) * win;
+  vec3 lamp = mix(vec3(1.0, 0.86, 0.35), vec3(0.2, 0.85, 1.0), step(0.7, fract(h * 13.0)));
+  float band = step(fract(vTowerW.y / 9.0), 0.04) * step(0.5, fract(floor(vTowerW.y / 9.0) * 0.618 + floor(vTowerW.x * 0.07 + vTowerW.z * 0.05) * 0.37));
+  vec3 bandCol = mix(vec3(0.99, 0.93, 0.04), vec3(1.0, 0.0, 0.24), step(0.5, fract(floor(vTowerW.y / 9.0) * 0.43)));
+  totalEmissiveRadiance += side * (lamp * lit * 0.9 + bandCol * band * 1.4);
+}`;
 
 /** 直立招牌的字：一張圖集，每格一個字串直排，三種顏色各一列 */
 function bladeAtlas() {
@@ -85,22 +114,27 @@ function bladeAtlas() {
 }
 
 const HOLO_VERT = /* glsl */ `
+#include <fog_pars_vertex>
 attribute float seed;
 varying vec2 vUv;
 varying float vSeed;
 void main() {
   vUv = uv;
   vSeed = seed;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
 }`;
-// 全息看板：一格格往上捲的方塊字、掃描線、偶爾閃一下；看板顏色照 seed 在青與洋紅之間
+// 全息看板：一格格往上捲的方塊字、掃描線、偶爾閃一下；看板顏色照 seed 在青、黃、紅之間
 const HOLO_FRAG = /* glsl */ `
+#include <fog_pars_fragment>
 uniform float time;
 varying vec2 vUv;
 varying float vSeed;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void main() {
-  vec3 col = mix(vec3(0.13, 0.9, 1.0), vec3(1.0, 0.17, 0.84), step(0.5, fract(vSeed * 0.37)));
+  float pick = fract(vSeed * 0.37);
+  vec3 col = pick < 0.45 ? vec3(0.0, 0.94, 1.0) : pick < 0.75 ? vec3(0.99, 0.93, 0.04) : vec3(1.0, 0.0, 0.24);
   vec2 g = vec2(vUv.x * 6.0, vUv.y * 4.0 - time * 0.6 - vSeed);
   vec2 cell = floor(g);
   vec2 f = fract(g);
@@ -110,6 +144,14 @@ void main() {
   float edge = step(vUv.x, 0.03) + step(0.97, vUv.x) + step(vUv.y, 0.04) + step(0.96, vUv.y);
   float flicker = 0.75 + 0.25 * step(0.08, fract(sin(floor(time * 12.0) + vSeed) * 91.7));
   float a = clamp((0.18 + glyph * 0.6 + edge * 0.7) * scan * flicker, 0.0, 1.0);
+  // 疊加混色：霧裡照霧的濃淡變透明（不往霧色混，不然遠處的看板浮在天上，2026-12-02 截圖）
+  #ifdef USE_FOG
+  #ifdef FOG_EXP2
+  a *= exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
+  #else
+  a *= 1.0 - smoothstep(fogNear, fogFar, vFogDepth);
+  #endif
+  #endif
   gl_FragColor = vec4(col * (0.6 + glyph), a);
 }`;
 
@@ -164,7 +206,8 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
 
   // 全息看板
   const holoMat = new THREE.ShaderMaterial({
-    uniforms: { time: { value: 0 } },
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { time: { value: 0 } }]),
+    fog: true,
     vertexShader: HOLO_VERT,
     fragmentShader: HOLO_FRAG,
     transparent: true,
@@ -192,13 +235,13 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
     }
   }
 
-  // 飛行車：深色車身、青色座艙、洋紅底盤光、紅色尾燈，沿航道來回
+  // 飛行車：深色車身、青色座艙、黃色底盤光、紅色尾燈，沿航道來回
   const lanes = skyLanes(layout.roads);
   const flyers = lanes.flatMap((lane, li) => Array.from({ length: FLYERS_PER_LANE }, (_, k) => ({ lane, dir: (k % 2 ? -1 : 1) as 1 | -1, phase: (k + li * 0.37) / FLYERS_PER_LANE })));
   const parts: { geo: THREE.BufferGeometry; mat: THREE.Material; at: THREE.Matrix4 }[] = [
     { geo: new THREE.BoxGeometry(0.42, 0.12, 0.9), mat: new THREE.MeshLambertMaterial({ color: '#1b1830' }), at: new THREE.Matrix4() },
-    { geo: new THREE.BoxGeometry(0.3, 0.1, 0.38), mat: new THREE.MeshBasicMaterial({ color: '#22e6ff', toneMapped: false }), at: new THREE.Matrix4().makeTranslation(0, 0.1, 0.02) },
-    { geo: new THREE.BoxGeometry(0.46, 0.02, 0.8), mat: new THREE.MeshBasicMaterial({ color: '#ff2bd6', toneMapped: false }), at: new THREE.Matrix4().makeTranslation(0, -0.07, 0) },
+    { geo: new THREE.BoxGeometry(0.3, 0.1, 0.38), mat: new THREE.MeshBasicMaterial({ color: '#00f0ff', toneMapped: false }), at: new THREE.Matrix4().makeTranslation(0, 0.1, 0.02) },
+    { geo: new THREE.BoxGeometry(0.46, 0.02, 0.8), mat: new THREE.MeshBasicMaterial({ color: '#fcee0a', toneMapped: false }), at: new THREE.Matrix4().makeTranslation(0, -0.07, 0) },
     { geo: new THREE.BoxGeometry(0.38, 0.04, 0.02), mat: new THREE.MeshBasicMaterial({ color: '#ff3040', toneMapped: false }), at: new THREE.Matrix4().makeTranslation(0, 0.01, -0.46) }
   ];
   const cars = parts.map((p) => {
@@ -221,9 +264,42 @@ export function makeCyberCity(layout: CityLayout, kit: CyberKit | null, plate: n
   };
   update(0);
 
+  const addSkyline = (towers: Tower[]) => {
+    if (!towers.length) return;
+    const box = new THREE.BoxGeometry(1, 1, 1);
+    box.translate(0, 0.5, 0);
+    const mat = new THREE.MeshLambertMaterial({ color: '#16181f' });
+    mat.onBeforeCompile = (sh) => {
+      sh.vertexShader = 'varying vec3 vTowerW;\nvarying vec3 vTowerN;\n' + sh.vertexShader.replace('#include <project_vertex>', TOWER_VERT);
+      sh.fragmentShader = 'varying vec3 vTowerW;\nvarying vec3 vTowerN;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', TOWER_FRAG);
+    };
+    mat.customProgramCacheKey = () => 'cyber-tower';
+    const beaconMat = new THREE.MeshBasicMaterial({ color: '#ff003c', toneMapped: false });
+    owned.push(box, mat, beaconMat);
+    const im = add(new THREE.InstancedMesh(box, mat, towers.length));
+    const beacons = add(new THREE.InstancedMesh(box, beaconMat, towers.length));
+    towers.forEach((t, i) => {
+      im.setMatrixAt(i, m4.compose(pos.set(t.x, -1, t.z), q.identity(), scl.set(t.w, t.h + 1, t.d)));
+      beacons.setMatrixAt(i, m4.compose(pos.set(t.x, t.h - 1, t.z), q.identity(), scl.set(0.6, 3, 0.6)));
+    });
+    // 一半的塔面向城市那面掛一塊巨大的全息廣告（2077 夜城大樓側面的大廣告）
+    const ads = towers.filter((_, i) => i % 2 === 0).map((t, i) => {
+      const nx = Math.abs(t.x) > Math.abs(t.z) ? -Math.sign(t.x) : 0;
+      const nz = nx ? 0 : -Math.sign(t.z);
+      const half = nx ? t.w / 2 : t.d / 2;
+      const w = (nx ? t.d : t.w) * 0.75;
+      return { x: t.x + nx * (half + 0.3), y: t.h * (0.45 + (i % 3) * 0.1) - plate, z: t.z + nz * (half + 0.3), ry: Math.atan2(nx, nz), w, h: w * 1.5, seed: i * 1.7 + 0.3 };
+    });
+    if (ads.length) {
+      const geo = planes(ads, (g, h) => g.setAttribute('seed', new THREE.Float32BufferAttribute(new Array(g.getAttribute('position').count).fill(h.seed), 1)));
+      add(new THREE.Mesh(geo, holoMat)).renderOrder = 2;
+    }
+  };
+
   return {
     root,
     update,
+    addSkyline,
     dispose() {
       root.traverse((o) => o instanceof THREE.InstancedMesh && o.dispose());
       root.removeFromParent();

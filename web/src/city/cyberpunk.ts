@@ -2,6 +2,7 @@
 // 每棟蓋好的大樓外牆掛霓虹燈條、直立招牌、全息看板與 Quaternius Cyberpunk Game Kit 的招牌／冷氣／電視／天線，天上沿街道飛的飛行車。
 // 只算位置，畫法在 cyberpunkModel.ts；主題的 neon 開著才用（cityThemes.ts）。
 import type { Building, CityLayout, RoadSegment } from './layout';
+import type { Box } from './walk';
 import { DOOR_DIR, FLOOR_HEIGHT, MODELS, doorSide, pickModel, stackedSize, type Side } from './model';
 
 /** cyberpunk-kit.glb 裡的節點名稱（License.txt 有清單） */
@@ -13,7 +14,7 @@ export type KitName = (typeof KIT_SIGNS)[number] | (typeof KIT_CORNERS)[number] 
 
 /** 直立招牌上的字（cyberpunkModel.ts 照索引畫） */
 export const BLADE_TEXTS = ['拉麵', '網咖', '夜市', '義體', '電腦', '當舖', '旅館', '卡拉OK', '藥局', '電子', '修理', '酒吧', '24H', 'AI'] as const;
-const NEON_COLORS = 3; // 洋紅、青、紫（cyberpunkModel.ts 的 NEON）
+const NEON_COLORS = 3; // 2077 的招牌黃、青、警示紅（cyberpunkModel.ts 的 NEON）
 
 /** 霓虹燈條：方塊中心與尺寸（y 從街區面算） */
 export interface Neon { x: number; y: number; z: number; w: number; h: number; d: number; color: number }
@@ -186,4 +187,40 @@ export function flyerPose(lane: SkyLane, dir: 1 | -1, phase: number, t: number) 
     y: lane.y + Math.sin(t * 1.7 + phase * 20) * 0.08,
     heading: Math.atan2(ux * dir, uz * dir)
   };
+}
+
+/** 遠景巨型大樓（2026-12-02 使用者：照 2077 夜城的天際線）：郊區外框再往外 SKYLINE_GAP 排兩圈，海那邊不放；只是遠景，不擋人車、2D 不畫 */
+export interface Tower { x: number; z: number; w: number; d: number; h: number }
+export const SKYLINE_GAP = 14;
+const SKYLINE_STEP = 16; // 沿外框每隔多遠一棟（再左右亂偏）
+const SKYLINE_ROW = 20; // 第二圈再往外多遠
+
+export function skylineTowers(box: Box, sea: { out: { x: number; z: number }; sand: number } | null): Tower[] {
+  const r = rng('skyline');
+  const out: Tower[] = [];
+  for (let row = 0; row < 2; row++) {
+    const g = SKYLINE_GAP + row * SKYLINE_ROW;
+    const b = { minX: box.minX - g, maxX: box.maxX + g, minZ: box.minZ - g, maxZ: box.maxZ + g };
+    const edges: [number, number, number, number][] = [
+      [b.minX, b.minZ, b.maxX, b.minZ],
+      [b.maxX, b.minZ, b.maxX, b.maxZ],
+      [b.maxX, b.maxZ, b.minX, b.maxZ],
+      [b.minX, b.maxZ, b.minX, b.minZ]
+    ];
+    for (const [x1, z1, x2, z2] of edges) {
+      const len = Math.hypot(x2 - x1, z2 - z1);
+      for (let s = row * SKYLINE_STEP * 0.5; s < len; s += SKYLINE_STEP) {
+        const k = (s + (r() - 0.5) * SKYLINE_STEP * 0.6) / len;
+        const w = 6 + r() * 8;
+        const d = 6 + r() * 8;
+        // 往外推半個寬，裡圈的牆不壓到郊區外框
+        const push = Math.max(w, d) / 2 + r() * 4;
+        const x = x1 + (x2 - x1) * k + Math.sign(Math.round((z2 - z1) / len)) * push;
+        const z = z1 + (z2 - z1) * k - Math.sign(Math.round((x2 - x1) / len)) * push;
+        if (sea && x * sea.out.x + z * sea.out.z > sea.sand - 6) continue; // 沙灘、海那側不放
+        out.push({ x, z, w, d, h: (row ? 70 : 40) + r() * (row ? 90 : 60) });
+      }
+    }
+  }
+  return out;
 }
