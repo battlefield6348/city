@@ -17,7 +17,7 @@ interface SkillParticle {
   vz: number;
   age: number;
   life: number;
-  kind: 'fire' | 'water' | 'haunt' | 'venom' | 'standpunch' | 'fairy';
+  kind: 'fire' | 'water' | 'haunt' | 'venom' | 'standpunch' | 'fairy' | 'bubble';
   baseScale: number;
 }
 
@@ -168,6 +168,39 @@ export class PigSkillFx {
   /** 檢查座標是否踩在別隻毒豬留下的毒液上。 */
   inPeerVenom(x: number, z: number): boolean {
     return this.venoms.some((v) => v.fromPeer && Math.hypot(v.x - x, v.z - z) < 0.28);
+  }
+
+  /** 中毒頭頂綠色冒泡特效：在頭上方冒出漸大爆破的螢光綠泡泡。 */
+  spawnPoisonBubbles(x: number, y: number, z: number) {
+    const colors = ['#22c55e', '#4ade80', '#86efac', '#16a34a'];
+    for (let i = 0; i < 3; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: colors[Math.floor(Math.random() * colors.length)]!,
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false
+      });
+      const mesh = new THREE.Mesh(this.sphereGeo, mat);
+      const baseScale = 0.032 + Math.random() * 0.032;
+      mesh.position.set(
+        x + (Math.random() - 0.5) * 0.34,
+        y + (Math.random() - 0.3) * 0.14,
+        z + (Math.random() - 0.5) * 0.34
+      );
+      mesh.scale.setScalar(baseScale * 0.6);
+      mesh.renderOrder = 9;
+      this.root.add(mesh);
+      this.particles.push({
+        mesh,
+        vx: (Math.random() - 0.5) * 0.22,
+        vy: 0.42 + Math.random() * 0.32,
+        vz: (Math.random() - 0.5) * 0.22,
+        age: 0,
+        life: 0.55 + Math.random() * 0.32,
+        kind: 'bubble',
+        baseScale
+      });
+    }
   }
 
   /** 妖精豬白色毒霧（自己與被感染的小妖精豬都可散發）：飄浮擴散約 3.2 秒，走進去持續扣血並中毒。 */
@@ -597,8 +630,9 @@ export class PigSkillFx {
       p.mesh.position.z += p.vz * step;
       if (p.kind === 'water' || p.kind === 'venom') p.vy -= 4.2 * step;
       else if (p.kind === 'standpunch') p.vy *= 0.9;
+      else if (p.kind === 'bubble') p.vy += 0.15 * step;
       else p.vy += 0.5 * step;
-      const s = p.baseScale * (p.kind === 'fire' ? 1 + t * 1.4 : 1 - t * 0.35);
+      const s = p.baseScale * (p.kind === 'fire' ? 1 + t * 1.4 : p.kind === 'bubble' ? 0.65 + t * 1.05 : 1 - t * 0.35);
       p.mesh.scale.setScalar(Math.max(0.005, s));
       (p.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.85;
     }

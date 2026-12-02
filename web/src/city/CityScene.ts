@@ -2467,6 +2467,13 @@ export class CityScene {
   private fairyMistHurtAt = 0; // 走進白色毒霧持續扣血的節流時間
   private fairyPoisonLeft = 0; // 離開白色毒霧後仍持續扣血的中毒秒數
   private fairyPoisonTickAt = 0; // 中毒持續扣血節流
+  private venomPoisonLeft = 0; // 中了病毒豬劇毒的持續秒數（頭上冒綠泡，毒死變病毒豬）
+  private venomPoisonTickAt = 0; // 病毒豬劇毒持續扣血節流
+  private poisonBubbleAt = 0; // 頭頂綠色中毒冒泡節流
+  private peerPoisonUntil = new Map<number, number>(); // 記錄中毒中的其他玩家（頭上畫綠泡）
+  private copPoisonUntil = new Map<number, number>(); // 記錄中毒中的警察／衛兵（頭上畫綠泡）
+  private resInfectProg = new Map<number, { prog: number; lastAt: number; kind: PigFormKind }>(); // 居民慢慢感染進度（累積滿 1.0 才變小豬）
+  private cruiserPigHits = new Map<number, number>(); // 豬技能打警車累計次數（打滿 3 下炸車）
   private pigNpcHitAt = new Map<string, number>(); // 豬技能打警察／守衛的節流
   private pigMistNpcAt = 0; // 自己白色毒霧／念佛經傷害附近 NPC 的節流
   private hordeBiteAt = 0; // 被別人感染小豬咬的節流
@@ -14687,10 +14694,27 @@ export class CityScene {
     if (this.riding?.kind === 'boat') return; // 郵輪乘客（S221）：外面的火力打不到，只有船沉到底或被打爆才跟著陣亡（rideBoat）
     if (this.riding) return breaksVehicles(weapon) ? this.dieRiding(kill) : undefined;
     if (!this.canFight() || !this.walkArea) return;
+    const attackerPeer = !cop ? this.peers.get(from) : undefined;
+    const fromVirusPig = attackerPeer?.state.mode === 'walk' && attackerPeer.state.pig === 'green' && weapon === 'punch';
+    if (fromVirusPig) {
+      if (this.venomPoisonLeft <= 0) {
+        this.events.pigReact?.('angry', '💚🫧 你中了病毒豬的劇毒，頭上開始冒綠色毒泡！');
+      }
+      this.venomPoisonLeft = 5.0;
+    }
     this.hp = damage === undefined ? hurt(this.hp, weapon) : Math.max(0, this.hp - damage);
     this.hurtAt = performance.now() / 1000;
     this.events.hp(this.hp, true);
-    if (!this.hp) return this.die('hit', kill);
+    if (!this.hp) {
+      if (fromVirusPig) {
+        this.hp = MAX_HP;
+        this.events.hp(this.hp, false);
+        this.venomPoisonLeft = 0;
+        this.forceGreenPig('💚🧟 你被病毒豬毒死了，徹底變成【病毒綠豬】了！！');
+        return;
+      }
+      return this.die('hit', kill);
+    }
     const by = this.peers.get(from)?.shown;
     const d = by ? Math.hypot(this.eye.x - by.x, this.eye.z - by.z) : 0;
     // 頂樓、空中（S36）不擊退：landingSpot 是照街上的牆算的
@@ -17101,8 +17125,8 @@ export class CityScene {
     this.events.pigReact?.('happy', '🧚✨ 你被妖精豬同化，變成【妖精豬】了！！');
   }
 
-  /** 被病毒感染小豬咬死時，強制將自己轉化為病毒綠豬。 */
-  private forceGreenPig() {
+  /** 被病毒豬毒死或被感染小豬咬死時，強制將自己轉化為病毒綠豬。 */
+  private forceGreenPig(msg = '💚🧟 你被感染小豬咬死，徹底變成【病毒綠豬】了！！') {
     this.pigFormKind = 'green';
     this.pigPosture = null;
     this.pigForm = true;
@@ -17121,7 +17145,7 @@ export class CityScene {
     this.playerPigView.root.visible = true;
     this.spawnPigSmoke(new THREE.Vector3(this.eye.x, this.feet(), this.eye.z), 'green');
     this.events.pigForm?.('green');
-    this.events.pigReact?.('angry', '💚🧟 你被感染小豬咬死，徹底變成【病毒綠豬】了！！');
+    this.events.pigReact?.('angry', msg);
   }
 
   /** 天使豬念佛經木魚聲（低頻柔和節拍）。 */
@@ -17204,6 +17228,7 @@ export class CityScene {
       this.sutraHeard = 0;
       this.sutraWarnSec = 0;
       this.fairyPoisonLeft = 0;
+      this.venomPoisonLeft = 0;
       this.fireRoastTime = 0;
       this.fireRoastWarnSec = 0;
       if (this.fireRoastCharred && this.avatar) {
@@ -17313,15 +17338,69 @@ export class CityScene {
         }
       }
     }
-    // 1) 踩到別隻毒豬留下的毒液：每 0.65 秒扣 8 血
-    if (this.pigSkillFx.inPeerVenom(this.eye.x, this.eye.z) && now - this.venomHurtAt > 650) {
-      this.venomHurtAt = now;
-      this.hp = Math.max(0, this.hp - 8);
-      this.hurtAt = now / 1000;
-      this.events.hp(this.hp, true);
-      if (!this.hp) {
-        this.die('hit', { by: null, how: 'punch' });
-        return;
+    // 1) 踩到別隻毒豬留下的毒液：掛上中毒狀態（頭上冒綠泡）＋慢慢毒死；毒死不真死而是直接變成病毒綠豬！
+    if (this.pigSkillFx.inPeerVenom(this.eye.x, this.eye.z)) {
+      if (this.venomPoisonLeft <= 0) {
+        this.events.pigReact?.('angry', '💚🫧 你踩到病毒豬的毒液，頭上開始冒綠色毒泡！');
+      }
+      this.venomPoisonLeft = 4.5;
+      if (now - this.venomHurtAt > 650) {
+        this.venomHurtAt = now;
+        this.hp = Math.max(0, this.hp - 8);
+        this.hurtAt = now / 1000;
+        this.events.hp(this.hp, true);
+        if (!this.hp) {
+          this.hp = MAX_HP;
+          this.events.hp(this.hp, false);
+          this.venomPoisonLeft = 0;
+          this.forceGreenPig('💚🧟 你被病毒豬的毒液毒死了，徹底變成【病毒綠豬】了！！');
+          return;
+        }
+      }
+    } else if (this.venomPoisonLeft > 0) {
+      this.venomPoisonLeft = Math.max(0, this.venomPoisonLeft - dt);
+      if (now - this.venomPoisonTickAt > 850) {
+        this.venomPoisonTickAt = now;
+        this.hp = Math.max(0, this.hp - 6);
+        this.hurtAt = now / 1000;
+        this.events.hp(this.hp, true);
+        if (!this.hp) {
+          this.hp = MAX_HP;
+          this.events.hp(this.hp, false);
+          this.venomPoisonLeft = 0;
+          this.forceGreenPig('💚🧟 你中毒身亡，徹底變成【病毒綠豬】了！！');
+          return;
+        }
+      }
+    }
+    // 頭上綠色冒泡中毒視覺（自己、被毒到的其他玩家、被毒到的警察）
+    if (now - this.poisonBubbleAt > 260) {
+      this.poisonBubbleAt = now;
+      if (this.venomPoisonLeft > 0 || this.fairyPoisonLeft > 0) {
+        if (!this.pigSkillFx.root.parent) this.scene.add(this.pigSkillFx.root);
+        this.pigSkillFx.spawnPoisonBubbles(this.eye.x, this.feet() + (this.pigForm ? 0.62 : 0.98), this.eye.z);
+      }
+      for (const [pid, until] of this.peerPoisonUntil) {
+        if (now >= until) { this.peerPoisonUntil.delete(pid); continue; }
+        const peer = this.peers.get(pid);
+        if (!peer || peer.state.mode !== 'walk' || peer.state.pose === 'die') continue;
+        if (!this.pigSkillFx.root.parent) this.scene.add(this.pigSkillFx.root);
+        const py = this.groundAt(peer.shown, peer.state.level ?? undefined) + peer.lift;
+        this.pigSkillFx.spawnPoisonBubbles(peer.shown.x, py + (peer.state.pig ? 0.62 : 0.98), peer.shown.z);
+      }
+      for (const [cid, until] of this.copPoisonUntil) {
+        if (now >= until) { this.copPoisonUntil.delete(cid); continue; }
+        const cop = this.copTargets().find((c) => c.id === cid);
+        if (!cop) { this.copPoisonUntil.delete(cid); continue; }
+        if (!this.pigSkillFx.root.parent) this.scene.add(this.pigSkillFx.root);
+        this.pigSkillFx.spawnPoisonBubbles(cop.x, this.groundAt(cop, 0) + 0.98, cop.z);
+      }
+      for (const [rid, inf] of this.resInfectProg) {
+        if (now - inf.lastAt > 8000 || this.pigInfected.has(rid)) { this.resInfectProg.delete(rid); continue; }
+        const r = this.residents?.list.find((x) => x.id === rid);
+        if (!r || r.state === 'down') { this.resInfectProg.delete(rid); continue; }
+        if (!this.pigSkillFx.root.parent) this.scene.add(this.pigSkillFx.root);
+        this.pigSkillFx.spawnPoisonBubbles(r.x, this.groundAt(r, 0) + 0.98, r.z);
       }
     }
     // 2) 天使豬念佛經超度：在旁邊 2.8 單位內聽滿 5 秒直接死亡超度
@@ -17361,7 +17440,7 @@ export class CityScene {
   }
 
   /** 向前方錐形範圍內的非幽靈豬玩家造成豬技能傷害（每人節流 cooldownMs）。 */
-  private damagePeersInPigCone(origin: THREE.Vector3, h: number, range: number, minDot: number, cooldownMs: number) {
+  private damagePeersInPigCone(origin: THREE.Vector3, h: number, range: number, minDot: number, cooldownMs: number, poisonBubble = false) {
     const now = performance.now();
     const fx = Math.sin(h);
     const fz = Math.cos(h);
@@ -17371,6 +17450,7 @@ export class CityScene {
       const dz = peer.shown.z - origin.z;
       const dist = Math.hypot(dx, dz);
       if (dist < range && (dist < 0.45 || (dx * fx + dz * fz) / dist > minDot)) {
+        if (poisonBubble && peer.state.pig !== 'gold') this.peerPoisonUntil.set(id, now + 5000);
         const last = this.waterHitAt.get(id) ?? 0;
         if (now - last >= cooldownMs) {
           this.waterHitAt.set(id, now);
@@ -17382,31 +17462,76 @@ export class CityScene {
   }
 
   /** 向前方錐形範圍內的居民、警察與軍事基地衛兵造成豬技能傷害（skipResidents=true 時只打警察／衛兵，居民留給感染）。 */
-  private damageNpcsInPigCone(origin: THREE.Vector3, h: number, range: number, minDot: number, damage: number, cooldownMs: number, skipResidents = false) {
+  private spawnSyntheticHordePig(synId: number, x: number, z: number, kind: PigFormKind, now: number) {
+    if (this.pigHorde.some((p) => p.id === synId)) return;
+    const view = makePlayerPigView(kind);
+    view.root.scale.setScalar(0.7);
+    this.scene.add(view.root);
+    this.pigHorde.push({ id: synId, x, z, heading: 0, moving: false, view, infectedAt: now });
+    this.spawnPigSmoke(new THREE.Vector3(x, this.groundAt({ x, z }, 0), z), kind);
+  }
+
+  private damageNpcsInPigCone(origin: THREE.Vector3, h: number, range: number, minDot: number, damage: number, cooldownMs: number, skipResidents = false, turnCopToPig: PigFormKind | null = null) {
     const now = performance.now();
-    this.resThreats.push({ x: origin.x, z: origin.z, r: range + 1 });
+    const effRange = Math.max(range, 8.5);
+    const effDot = Math.min(minDot, 0.35);
+    const hitInCone = (pt: { x: number; z: number }, r = effRange) =>
+      Math.hypot(pt.x - origin.x, pt.z - origin.z) < 1.2 || inCone(origin, h, pt, r, effDot);
+    this.resThreats.push({ x: origin.x, z: origin.z, r: effRange + 1.5 });
     if (!skipResidents) {
       for (const r of this.residentTargets()) {
-        if (!this.pigInfected.has(r.id) && inCone(origin, h, r, range, minDot)) {
+        if (!this.pigInfected.has(r.id) && hitInCone(r)) {
           this.hitResident(r.id);
         }
       }
+      // 自行車道散步的 NPC 也打得倒
+      const stPos = this.strollers?.positions() ?? [];
+      for (let i = 0; i < stPos.length; i++) {
+        if (hitInCone(stPos[i]!)) this.strollers!.knock(i);
+      }
     }
     for (const c of this.copTargets()) {
-      if (inCone(origin, h, c, range, minDot)) {
+      if (hitInCone(c)) {
+        if (turnCopToPig === 'green') this.copPoisonUntil.set(c.id, now + 4500);
         const key = 'cop:' + c.id;
         if (now - (this.pigNpcHitAt.get(key) ?? 0) >= cooldownMs) {
           this.pigNpcHitAt.set(key, now);
+          const beforeAlive = turnCopToPig !== null && this.copTargets().some((x) => x.id === c.id);
           this.hitCop(c.id, damage);
+          if (beforeAlive && turnCopToPig !== null && !this.copTargets().some((x) => x.id === c.id)) {
+            this.spawnSyntheticHordePig(-2000 - Math.abs(c.id), c.x, c.z, turnCopToPig, now);
+          }
+        }
+      }
+    }
+    // 警車（車裡坐著還沒下車的警察）：連續打滿 2～3 下直接炸車擊倒車上警察（病毒豬炸車也會把車上警察變病毒小豬！）
+    for (const cr of this.police.cruisers) {
+      if (cr.burnt) continue;
+      if (hitInCone(cr.state, effRange + 1.0)) {
+        const key = 'cr:' + cr.id;
+        if (now - (this.pigNpcHitAt.get(key) ?? 0) >= cooldownMs) {
+          this.pigNpcHitAt.set(key, now);
+          const hits = (this.cruiserPigHits.get(cr.id) ?? 0) + 1;
+          this.cruiserPigHits.set(cr.id, hits);
+          if (hits >= (turnCopToPig ? 3 : 2)) {
+            this.cruiserPigHits.delete(cr.id);
+            const aboardCount = this.police.cops.filter((p) => p.car === cr.id && p.state === 'aboard').length;
+            this.blowCruiser(cr, true);
+            if (turnCopToPig) {
+              for (let k = 0; k < Math.max(1, aboardCount); k++) {
+                this.spawnSyntheticHordePig(-2500 - cr.id * 10 - k, cr.state.x + (k - 0.5) * 0.5, cr.state.z, turnCopToPig, now);
+              }
+            }
+          }
         }
       }
     }
     for (const pc of this.peerCopTargets()) {
-      if (inCone(origin, h, pc, range, minDot)) {
+      if (hitInCone(pc)) {
         const key = 'pcop:' + pc.owner + ':' + pc.cop;
         if (now - (this.pigNpcHitAt.get(key) ?? 0) >= cooldownMs) {
           this.pigNpcHitAt.set(key, now);
-          this.hitPeerPolice(pc.owner, 'cop', pc.cop, 'punch');
+          this.hitPeerPolice(pc.owner, 'cop', pc.cop, 'rocket');
         }
       }
     }
@@ -17432,59 +17557,116 @@ export class CityScene {
     this.pigSkillCd = now + (k === 'water' ? 120 : k === 'fire' ? 140 : k === 'green' ? 150 : k === 'gold' ? 160 : k === 'fighter' ? 150 : k === 'fairy' ? 220 : k === 'ghost' ? 450 : 220);
     if (!this.pigSkillFx.root.parent) this.scene.add(this.pigSkillFx.root);
     const origin = new THREE.Vector3(this.eye.x, this.feet(), this.eye.z);
+    // 施放技能時讓豬朝向目前鏡頭準心方向，避免原地轉頭瞄警察卻往舊方向噴
+    const aimDir = this.camera.getWorldDirection(new THREE.Vector3());
+    if (Math.hypot(aimDir.x, aimDir.z) > 0.05) {
+      this.pigFormHeading = Math.atan2(aimDir.x, aimDir.z);
+      if (this.playerPigView) this.playerPigView.root.rotation.y = this.pigFormHeading;
+    }
     const h = this.pigFormHeading;
 
     if (k === 'fire') {
       this.pigSkillFx.spawnFlame(origin, h);
       this.pigAct = { kind: 'fire', seq: ++this.pigActSeq, until: now + 350 };
       this.applyFireRoast(origin, h, null);
-      this.damagePeersInPigCone(origin, h, 3.6, 0.68, 450);
-      this.damageNpcsInPigCone(origin, h, 3.6, 0.68, 22, 420);
+      this.damagePeersInPigCone(origin, h, 3.8, 0.62, 450);
+      this.damageNpcsInPigCone(origin, h, 8.5, 0.35, 55, 260);
     } else if (k === 'water') {
       this.pigSkillFx.spawnWaterJet(origin, h);
       this.pigAct = { kind: 'water', seq: ++this.pigActSeq, until: now + 350 };
-      this.damagePeersInPigCone(origin, h, 3.6, 0.72, 450);
-      this.damageNpcsInPigCone(origin, h, 3.6, 0.72, 20, 420);
+      this.damagePeersInPigCone(origin, h, 3.8, 0.65, 450);
+      this.damageNpcsInPigCone(origin, h, 8.5, 0.35, 55, 260);
     } else if (k === 'green') {
       this.pigSkillFx.spawnVenomSpray(origin, h, false);
       this.pigAct = { kind: 'venom', seq: ++this.pigActSeq, until: now + 350 };
-      this.damagePeersInPigCone(origin, h, 3.4, 0.68, 450);
-      this.infectResidents(origin, h, 3.4, 0.68, 'green');
-      this.damageNpcsInPigCone(origin, h, 3.4, 0.68, 18, 420, true);
+      this.damagePeersInPigCone(origin, h, 3.8, 0.6, 450, true);
+      this.infectResidents(origin, h, 6.5, 0.45, 'green');
+      this.damageNpcsInPigCone(origin, h, 8.5, 0.35, 36, 320, true, 'green');
     } else if (k === 'fairy') {
       this.pigSkillFx.spawnFairyWave(origin, h);
       this.pigAct = { kind: 'fairy', seq: ++this.pigActSeq, until: now + 420 };
-      this.infectResidents(origin, h, 3.6, 0.65, 'fairy');
-      this.damageNpcsInPigCone(origin, h, 3.6, 0.65, 16, 420, true);
+      this.infectResidents(origin, h, 6.5, 0.45, 'fairy');
+      this.damageNpcsInPigCone(origin, h, 8.5, 0.35, 36, 320, true, 'fairy');
     } else if (k === 'gold') {
       this.pigSkillFx.spawnCashSpray(origin, h);
       this.pigAct = { kind: 'cash', seq: ++this.pigActSeq, until: now + 380 };
-      this.damagePeersInPigCone(origin, h, 3.4, 0.62, 450);
-      this.damageNpcsInPigCone(origin, h, 3.4, 0.62, 22, 420);
+      this.damagePeersInPigCone(origin, h, 3.8, 0.58, 450);
+      this.damageNpcsInPigCone(origin, h, 8.5, 0.35, 60, 240);
     } else if (k === 'fighter') {
       if (this.pigPosture !== 'stand') this.pigPosture = 'stand';
       this.playerPigView?.triggerStandPunch();
       this.pigSkillFx.spawnStandPunch(origin, h);
       this.pigAct = { kind: 'standpunch', seq: ++this.pigActSeq, until: now + 350 };
-      this.damagePeersInPigCone(origin, h, 3.2, 0.64, 350);
-      this.damageNpcsInPigCone(origin, h, 3.2, 0.64, 28, 350);
+      this.damagePeersInPigCone(origin, h, 3.8, 0.58, 350);
+      this.damageNpcsInPigCone(origin, h, 8.5, 0.35, 65, 220);
     } else if (k === 'wood') {
       this.pigSkillFx.spawnRazorLeaves(origin, h, true);
       this.pigAct = { kind: 'leaf', seq: ++this.pigActSeq, until: now + 350 };
+      this.damageNpcsInPigCone(origin, h, 8.5, 0.38, 55, 280);
     } else if (k === 'ghost') {
       this.pigSkillFx.spawnGhostCurse(origin, h);
       this.pigAct = { kind: 'haunt', seq: ++this.pigActSeq, until: now + 450 };
-      this.damageNpcsInPigCone(origin, h, 3.2, 0.6, 20, 450);
+      this.damageNpcsInPigCone(origin, h, 8.5, 0.35, 55, 300);
     }
   }
 
-  // 病毒豬／妖精豬感染居民：錐形裡還站著的居民變成對應款式的小豬圍著跟；不設上限，不算犯罪、不加通緝
+  // 病毒豬／妖精豬慢慢感染居民：每次命中累積 0.25 進度（節流 550ms，約需 4 下／2.2 秒才變小豬，期間頭頂冒綠泡）
   private infectResidents(origin: THREE.Vector3, heading: number, range: number, minCos: number, kind: PigFormKind = 'green') {
+    const now = performance.now();
     const ids = this.pigHorde.map((f) => f.id);
+    let converted = false;
     for (const p of this.residents?.list ?? []) {
-      if (p.state !== 'down' && !this.pigInfected.has(p.id) && inCone(origin, heading, p, range, minCos)) ids.push(p.id);
+      if (p.state === 'down' || this.pigInfected.has(p.id) || !inCone(origin, heading, p, range, minCos)) continue;
+      const cur = this.resInfectProg.get(p.id);
+      if (cur && now - cur.lastAt < 550) continue;
+      const nextProg = (cur ? cur.prog : 0) + 0.25;
+      if (nextProg >= 1.0) {
+        this.resInfectProg.delete(p.id);
+        ids.push(p.id);
+        converted = true;
+      } else {
+        this.resInfectProg.set(p.id, { prog: nextProg, lastAt: now, kind });
+      }
     }
-    this.pigHorde = this.syncHorde(this.pigHorde, ids, this.eye, kind);
+    if (converted) this.pigHorde = this.syncHorde(this.pigHorde, ids, this.eye, kind);
+    // 八卦群眾 NPC（leisureModel）也可慢慢感染變成小豬
+    for (const r of this.leisureModel?.crowdTargets() ?? []) {
+      if (!inCone(origin, h, r, range, minCos)) continue;
+      const keyId = -4000 - Math.abs(r.id);
+      if (this.pigHorde.some((x) => x.id === keyId)) continue;
+      const cur = this.resInfectProg.get(keyId);
+      if (cur && now - cur.lastAt < 550) continue;
+      const nextProg = (cur ? cur.prog : 0) + 0.25;
+      if (nextProg >= 1.0) {
+        this.resInfectProg.delete(keyId);
+        this.leisureModel?.hitCrowd(r.id);
+        this.spawnSyntheticHordePig(keyId, r.x, r.z, kind, now);
+      } else {
+        this.resInfectProg.set(keyId, { prog: nextProg, lastAt: now, kind });
+        if (!this.pigSkillFx.root.parent) this.scene.add(this.pigSkillFx.root);
+        this.pigSkillFx.spawnPoisonBubbles(r.x, this.groundAt(r, 0) + 0.98, r.z);
+      }
+    }
+    // 自行車道散步 NPC（strollers）也可慢慢感染變成小豬
+    const stPos = this.strollers?.positions() ?? [];
+    for (let i = 0; i < stPos.length; i++) {
+      const sp = stPos[i]!;
+      if (!inCone(origin, h, sp, range, minCos)) continue;
+      const keyId = -3000 - i;
+      if (this.pigHorde.some((x) => x.id === keyId)) continue;
+      const cur = this.resInfectProg.get(keyId);
+      if (cur && now - cur.lastAt < 550) continue;
+      const nextProg = (cur ? cur.prog : 0) + 0.25;
+      if (nextProg >= 1.0) {
+        this.resInfectProg.delete(keyId);
+        this.strollers?.knock(i);
+        this.spawnSyntheticHordePig(keyId, sp.x, sp.z, kind, now);
+      } else {
+        this.resInfectProg.set(keyId, { prog: nextProg, lastAt: now, kind });
+        if (!this.pigSkillFx.root.parent) this.scene.add(this.pigSkillFx.root);
+        this.pigSkillFx.spawnPoisonBubbles(sp.x, this.groundAt(sp, 0) + 0.98, sp.z);
+      }
+    }
   }
 
   // 豬群照感染名單增減：新的從那個居民的位置冒煙變豬，不見的冒煙消失；既有小豬會同步主人最新豬種（例如被同化成妖精豬）
@@ -17576,7 +17758,16 @@ export class CityScene {
                   this.markHit(target.id);
                 }
               } else if (target.kind === 'res') {
-                newInfectIds.push(target.id);
+                const cur = this.resInfectProg.get(target.id);
+                if (!cur || now - cur.lastAt >= 800) {
+                  const nextProg = (cur ? cur.prog : 0) + 0.25;
+                  if (nextProg >= 1.0) {
+                    this.resInfectProg.delete(target.id);
+                    newInfectIds.push(target.id);
+                  } else {
+                    this.resInfectProg.set(target.id, { prog: nextProg, lastAt: now, kind: myKind });
+                  }
+                }
               } else if (target.kind === 'cop') {
                 const key = 'hc:' + target.id;
                 if (now - (this.pigNpcHitAt.get(key) ?? 0) >= 650) {
